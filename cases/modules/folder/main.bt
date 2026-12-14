@@ -1,0 +1,6 @@
+platform std:cli
+use math as m
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+    return m.inc(6)
+}

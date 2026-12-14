@@ -1,0 +1,1 @@
+fn next(n: u8) -> u8 stores nothing returns nothing

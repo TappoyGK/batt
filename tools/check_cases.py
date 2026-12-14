@@ -30,6 +30,10 @@ def matches(source, expected, result):
     if expected == "ok" or expected.startswith("run "):
         return result.returncode == 0 and not result.stderr
     code, location = expected.split()
+    if location.count(":") > 1:
+        filename, line, column = location.rsplit(":", 2)
+        source = source.parent / filename
+        location = f"{line}:{column}"
     prefix = f"{source}:{location}: error[{code}]: "
     return result.returncode == 1 and re.fullmatch(
         re.escape(prefix) + r"[^\n]+\n", result.stderr

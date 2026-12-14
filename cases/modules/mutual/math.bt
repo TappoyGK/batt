@@ -1,0 +1,2 @@
+use extra
+impl fn inc(x:u8) -> u8 {return extra.next(x)}

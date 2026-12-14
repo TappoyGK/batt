@@ -1,0 +1,1 @@
+fn inc(n: u8) -> u8 stores nothing returns nothing

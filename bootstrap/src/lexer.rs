@@ -4,6 +4,7 @@ use crate::Diagnostic;
 pub enum Kind {
     Word,
     Integer,
+    String,
     Symbol,
     End,
 }
@@ -40,6 +41,26 @@ impl<'a> Lexer<'a> {
         };
         self.pos += 1;
         let kind = match first {
+            b'"' => {
+                loop {
+                    match bytes.get(self.pos) {
+                        Some(b'"') => {
+                            self.pos += 1;
+                            break;
+                        }
+                        Some(b'\n') | None => {
+                            return Err(Diagnostic::new(
+                                start,
+                                "lex.string",
+                                "文字列を閉じてください",
+                            ));
+                        }
+                        Some(b'\\') if self.pos + 1 < bytes.len() => self.pos += 2,
+                        _ => self.pos += 1,
+                    }
+                }
+                Kind::String
+            }
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
                 while bytes
                     .get(self.pos)

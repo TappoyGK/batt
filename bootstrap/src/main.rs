@@ -1,13 +1,14 @@
 mod ast;
 mod build;
+#[cfg(test)]
 mod entry;
 mod lexer;
 mod lower;
 mod parser;
+mod project;
 
 use std::env;
 use std::ffi::OsStr;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -47,12 +48,7 @@ fn check(path: &Path) -> Result<String, String> {
             path.display()
         ));
     }
-    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let source = std::str::from_utf8(&bytes).map_err(|e| {
-        Diagnostic::new(e.valid_up_to(), "source.utf8", "UTF-8 として読めません")
-            .render(path, &bytes)
-    })?;
-    entry::check(source).map_err(|e| e.render(path, &bytes))
+    project::compile(path)
 }
 
 const USAGE: &str = "使い方:

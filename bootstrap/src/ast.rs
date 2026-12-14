@@ -51,6 +51,7 @@ pub struct Name {
 
 #[derive(Debug, Clone)]
 pub struct Func {
+    pub implementation: bool,
     pub name: Name,
     pub params: Vec<(Name, Ty)>,
     pub ret: Ty,
@@ -90,4 +91,35 @@ pub enum Expression {
     Unary(String, Box<Expr>),
     Binary(String, Box<Expr>, Box<Expr>),
     Call(String, Vec<Expr>),
+}
+#[derive(Default, Debug)]
+pub struct Parsed {
+    pub uses: std::collections::BTreeMap<String, Name>,
+    pub funcs: Vec<Func>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Main,
+    Contract,
+    Implementation,
+}
+
+pub fn qualify(module: &str, id: &str) -> String {
+    if module.is_empty() {
+        id.into()
+    } else {
+        format!("{module}::{id}")
+    }
+}
+pub fn mangle(name: &str) -> String {
+    let mut out = String::new();
+    for b in name.bytes() {
+        if b.is_ascii_alphanumeric() {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("_{b:02x}"));
+        }
+    }
+    out
 }

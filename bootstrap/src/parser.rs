@@ -6,30 +6,44 @@ struct Parser<'a> {
     lexer: Lexer<'a>,
     token: Token<'a>,
     depth: usize,
+    module: &'a str,
+    role: Role,
+    uses: std::collections::BTreeMap<String, Name>,
 }
 
-pub fn parse(source: &str) -> Result<Vec<Func>> {
+pub fn parse(source: &str, role: Role, module: &str) -> Result<Parsed> {
     let mut lexer = Lexer::new(source);
     let token = lexer.next()?;
     let mut p = Parser {
         lexer,
         token,
         depth: 0,
+        module,
+        role,
+        uses: Default::default(),
     };
-    for part in ["platform", "std", ":", "cli"] {
-        p.need(part, "entry.platform")?;
+    if role == Role::Main {
+        for part in ["platform", "std", ":", "cli"] {
+            p.need(part, "entry.platform")?;
+        }
+    }
+    while p.eat("use")? {
+        p.import()?;
     }
     let mut funcs = vec![];
     while p.token.kind != Kind::End {
-        if p.token.text != "fn" {
-            return Err(p.error("parse.trailing", "トップレベルには関数宣言が必要です"));
+        if !matches!(p.token.text, "fn" | "impl") {
+            return Err(p.error("parse.trailing", "トップレベルの宣言が必要です"));
         }
         funcs.push(p.function()?);
     }
-    if !funcs.iter().any(|f| f.name.id == "main") {
+    if role == Role::Main && !funcs.iter().any(|f| f.name.id == "main") {
         return Err(p.error("entry.main", "入口の main 関数が必要です"));
     }
-    Ok(funcs)
+    Ok(Parsed {
+        uses: p.uses,
+        funcs,
+    })
 }
 
 impl<'a> Parser<'a> {
@@ -57,6 +71,69 @@ impl<'a> Parser<'a> {
         } else {
             Err(self.error(code, format!("ここには '{s}' が必要です")))
         }
+    }
+
+    fn import(&mut self) -> Result<()> {
+        let pos = self.token.start;
+        let path = if self.token.kind == Kind::String {
+            let s = self.advance()?.text;
+            s[1..s.len() - 1].to_owned()
+        } else {
+            let mut path = self.name("module.path")?.id;
+            if self.eat(":")? {
+                path.push(':');
+                path.push_str(&self.name("module.path")?.id);
+            }
+            while self.eat("/")? {
+                path.push('/');
+                path.push_str(&self.name("module.path")?.id);
+            }
+            path
+        };
+        let path = path.strip_prefix("./").unwrap_or(&path);
+        let (std, rest) = path
+            .strip_prefix("std:")
+            .map_or((false, path), |s| (true, s));
+        if rest
+            .split('/')
+            .any(|s| s.is_empty() || s == "." || s == ".." || s.contains([':', '\\', '\0']))
+        {
+            return Err(Diagnostic::new(
+                pos,
+                "module.path",
+                "入口の親からの相対パスが必要です",
+            ));
+        }
+        if std {
+            return Err(Diagnostic::new(
+                pos,
+                "module.std",
+                "未対応の標準モジュールです",
+            ));
+        }
+        let alias = if self.eat("as")? {
+            self.name("module.alias")?.id
+        } else {
+            rest.rsplit('/').next().unwrap().to_owned()
+        };
+        if self
+            .uses
+            .insert(
+                alias,
+                Name {
+                    pos,
+                    id: path.to_owned(),
+                },
+            )
+            .is_some()
+        {
+            return Err(Diagnostic::new(
+                pos,
+                "module.alias",
+                "use の別名が重複しています",
+            ));
+        }
+        Ok(())
     }
 
     fn name(&mut self, code: &'static str) -> Result<Name> {
@@ -121,8 +198,13 @@ impl<'a> Parser<'a> {
     }
 
     fn function(&mut self) -> Result<Func> {
+        let implementation = self.eat("impl")?;
+        if implementation && self.role != Role::Implementation {
+            return Err(self.error("module.impl", "impl は実装ファイルにだけ書けます"));
+        }
         self.need("fn", "parse.fn")?;
-        let name = self.name("parse.fn")?;
+        let mut name = self.name("parse.fn")?;
+        name.id = qualify(self.module, &name.id);
         let main = name.id == "main";
         let code = if main {
             "entry.signature"
@@ -166,8 +248,17 @@ impl<'a> Parser<'a> {
         } else {
             self.ty()?
         };
-        let body = self.block()?;
+        let body = if self.role == Role::Contract {
+            self.need("stores", "contract.stores")?;
+            self.need("nothing", "contract.stores")?;
+            self.need("returns", "contract.returns")?;
+            self.need("nothing", "contract.returns")?;
+            vec![]
+        } else {
+            self.block()?
+        };
         Ok(Func {
+            implementation,
             name,
             params,
             ret,
@@ -295,6 +386,27 @@ impl<'a> Parser<'a> {
             }
             _ => {
                 let name = self.name("parse.expr")?;
+                let callee = if self.eat(".")? {
+                    let module = self
+                        .uses
+                        .get(&name.id)
+                        .ok_or_else(|| {
+                            Diagnostic::new(
+                                t.start,
+                                "module.alias",
+                                "このファイルに use がありません",
+                            )
+                        })?
+                        .id
+                        .clone();
+                    let member = self.name("parse.member")?;
+                    if self.token.text != "(" {
+                        return Err(self.error("parse.args", "関数の引数が必要です"));
+                    }
+                    qualify(&module, &member.id)
+                } else {
+                    qualify(self.module, &name.id)
+                };
                 if self.eat("(")? {
                     let mut args = vec![];
                     if !self.eat(")")? {
@@ -306,7 +418,7 @@ impl<'a> Parser<'a> {
                             self.need(",", "parse.args")?;
                         }
                     }
-                    Expression::Call(name.id, args)
+                    Expression::Call(callee, args)
                 } else {
                     Expression::Var(name.id)
                 }

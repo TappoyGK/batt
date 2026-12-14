@@ -1,0 +1,2 @@
+fn secret(n:u8)->u8{return n}
+impl fn inc(n:u8)->u8{return secret(n)}

@@ -1,7 +1,8 @@
 use crate::{Diagnostic, lower, parser};
 pub fn check(source: &str) -> Result<String, Diagnostic> {
-    let funcs = parser::parse(source)?;
-    lower::compile(&funcs)
+    let ast = parser::parse(source, crate::ast::Role::Main, "")?;
+    let symbols = ast.funcs.iter().map(|f| (f.name.id.clone(), f)).collect();
+    lower::compile(&ast.funcs[0], &symbols)
 }
 
 #[cfg(test)]

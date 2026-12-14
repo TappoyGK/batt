@@ -20,11 +20,11 @@ fn symbol(f: &Func) -> String {
     if f.name.id == "main" {
         "batt_main".into()
     } else {
-        format!("b_{}", f.name.id)
+        format!("b_{}", mangle(&f.name.id))
     }
 }
 
-fn prototype(f: &Func) -> String {
+pub fn prototype(f: &Func) -> String {
     let mut s = format!("{} {}(BattCtx *ctx", f.ret.c(), symbol(f));
     for (i, (_, ty)) in f.params.iter().enumerate() {
         write!(s, ", {} p{i}", ty.c()).unwrap();
@@ -33,45 +33,28 @@ fn prototype(f: &Func) -> String {
     s
 }
 
-pub fn compile(funcs: &[Func]) -> Result<String> {
-    let mut symbols = BTreeMap::new();
-    for f in funcs {
-        if symbols.insert(f.name.id.clone(), f).is_some() {
-            return Err(Diagnostic::new(
-                f.name.pos,
-                "name.duplicate",
-                "関数名が重複しています",
-            ));
-        }
+pub fn compile(f: &Func, symbols: &BTreeMap<String, &Func>) -> Result<String> {
+    let mut lower = Lower {
+        symbols,
+        locals: BTreeMap::new(),
+        ret: &f.ret,
+        serial: 0,
+        loops: 0,
+        body: String::new(),
+    };
+    lower.line("(void)ctx;");
+    for (i, (name, ty)) in f.params.iter().enumerate() {
+        lower.bind(name, ty.clone(), false, format!("p{i}"))?;
     }
-    let mut out = String::from("#include <batt_cli.h>\n\n");
-    for f in symbols.values() {
-        writeln!(out, "{};", prototype(f)).unwrap();
+    let exits = lower.block(&f.body)?;
+    if !exits && f.ret != Ty::Void {
+        return Err(Diagnostic::new(
+            f.name.pos,
+            "flow.return",
+            "戻り値のない経路があります",
+        ));
     }
-    for f in symbols.values() {
-        let mut lower = Lower {
-            symbols: &symbols,
-            locals: BTreeMap::new(),
-            ret: &f.ret,
-            serial: 0,
-            loops: 0,
-            body: String::new(),
-        };
-        lower.line("(void)ctx;");
-        for (i, (name, ty)) in f.params.iter().enumerate() {
-            lower.bind(name, ty.clone(), false, format!("p{i}"))?;
-        }
-        let exits = lower.block(&f.body)?;
-        if !exits && f.ret != Ty::Void {
-            return Err(Diagnostic::new(
-                f.name.pos,
-                "flow.return",
-                "戻り値のない経路があります",
-            ));
-        }
-        writeln!(out, "\n{} {{\n{}}}", prototype(f), lower.body).unwrap();
-    }
-    Ok(out)
+    Ok(format!("\n{} {{\n{}}}\n", prototype(f), lower.body))
 }
 
 struct Lower<'a> {

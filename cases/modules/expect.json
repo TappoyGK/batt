@@ -1,0 +1,10 @@
+{
+  "folder": "run 7",
+  "mutual": "run 9",
+  "duplicate-alias": "module.alias 3:5",
+  "private": "name.function 5:12",
+  "no-header": "module.contract 2:5",
+  "no-impl": "module.missing math.bh:1:4",
+  "mismatch": "module.impl math.bt:1:9",
+  "cycle": "module.cycle loop.bh:1:5"
+}
