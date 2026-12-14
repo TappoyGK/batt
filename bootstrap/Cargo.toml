@@ -1,0 +1,5 @@
+[package]
+name = "batt"
+version = "0.1.0-dev"
+edition = "2024"
+publish = false

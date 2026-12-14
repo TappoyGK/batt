@@ -1,0 +1,63 @@
+"""Run the same entry cases against any Batt compiler executable."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def load_cases(root):
+    cases = []
+    for manifest in sorted(root.glob("*/expect.json")):
+        directory = manifest.parent
+        expected = json.loads(manifest.read_text(encoding="utf-8"))
+        sources = {p.parent.name: p for p in directory.glob("*/main.bt")}
+        if not isinstance(expected, dict) or not sources or sources.keys() != expected.keys():
+            raise ValueError(f"{manifest}: 仕様例と期待結果の対応を確認してください")
+        for name, source in sorted(sources.items()):
+            cases.append((source, expected[name]))
+    if not cases:
+        raise ValueError(f"{root}: 仕様例がありません")
+    return cases
+
+
+def matches(source, expected, result):
+    if result.stdout:
+        return False
+    if expected == "ok":
+        return result.returncode == 0 and not result.stderr
+    code, location = expected.split()
+    prefix = f"{source}:{location}: error[{code}]: "
+    return result.returncode == 1 and re.fullmatch(
+        re.escape(prefix) + r"[^\n]+\n", result.stderr
+    ) is not None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("compiler", type=Path)
+    args = parser.parse_args()
+    compiler = args.compiler.resolve()
+    root = Path(__file__).resolve().parents[1] / "cases"
+    cases = load_cases(root)
+    failed = 0
+    for source, expected in cases:
+        result = subprocess.run(
+            [compiler, "check", source], capture_output=True, encoding="utf-8", timeout=10
+        )
+        if not matches(source, expected, result):
+            failed += 1
+            print(f"{source.relative_to(root)} expected={expected} "
+                  f"exit={result.returncode} stdout={result.stdout!r} stderr={result.stderr!r}",
+                  file=sys.stderr)
+    print(f"batt check: {len(cases) - failed}/{len(cases)} passed")
+    return int(failed != 0)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        sys.exit(str(error))

@@ -28,9 +28,9 @@ Rust と Batt の両方で書く範囲は [セルフホストに必要な最小�
 | `.bdoc` | 宣言に対応する文書・実装理由 | `foo.bdoc`、`foo.bdoc/` | v0.3.0 以降 |
 | `.btest` | モジュールのテスト | `foo.btest`、`foo.btest/` | v0.3.0 以降 |
 
-## 最初に取り組む1件
+## 最初の1件
 
-**「Rust 製の `batt check` で最小の CLI 入口を検査する」** を最初の作業候補とする。次の `main.bt` を最初の受理例にする。
+**Rust 製の `batt check` で最小の CLI 入口を検査する。** 最初の受理例は [main.bt](cases/entry/minimal/main.bt) とする。
 
 ```text
 platform std:cli
@@ -45,6 +45,11 @@ fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
 3. 正例に加え、`platform` 欠落、`io` の `mut` 欠落、誤った戻り値型、`return 256`、末尾の不正な字句を個別に拒否する。テストが期待結果の取り違えや対象0件を検出することも確かめる。
 
 この1件の完了条件は、`batt check main.bt` が正例で成功し、負例で該当箇所を示して失敗すること。C コンパイラを起動せずに検査でき、Rust の単体テストと外部の仕様例が通るところまでをレビュー対象とする。
+
+### ローカルでの進捗
+
+- [x] 最初の1件。入口の検査、10進整数の範囲検査、位置付き診断、[外部仕様例](cases/entry/expect.json) を実装。診断の列は UTF-8 のバイト単位で、行・列とも1始まりとした。
+- [ ] 工程1。最小の C 生成と実行ファイルのビルド。
 
 ## v0.1.0 の作業順
 

@@ -1,0 +1,5 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> i32 or CliError {
+    return 7
+}
