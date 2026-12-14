@@ -1,0 +1,93 @@
+use crate::Diagnostic;
+
+pub type Result<T> = std::result::Result<T, Diagnostic>;
+pub type Block = Vec<Stmt>;
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Ty {
+    Int(bool, u8),
+    Bool,
+    Void,
+    Cli,
+    Args,
+}
+
+impl Ty {
+    pub const U8: Self = Self::Int(false, 8);
+    pub const DEFAULT_INT: Self = Self::Int(true, 64);
+
+    pub fn primitive(name: &str) -> Option<Self> {
+        Some(match name {
+            "bool" => Self::Bool,
+            "void" => Self::Void,
+            "u8" => Self::U8,
+            "u16" => Self::Int(false, 16),
+            "u32" => Self::Int(false, 32),
+            "u64" => Self::Int(false, 64),
+            "i8" => Self::Int(true, 8),
+            "i16" => Self::Int(true, 16),
+            "i32" => Self::Int(true, 32),
+            "i64" => Self::DEFAULT_INT,
+            _ => return None,
+        })
+    }
+
+    pub fn c(&self) -> String {
+        match self {
+            Self::Int(signed, bits) => format!("{}int{bits}_t", if *signed { "" } else { "u" }),
+            Self::Bool => "bool".into(),
+            Self::Void => "void".into(),
+            Self::Cli => "BattCli *".into(),
+            Self::Args => "BattArgs".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Name {
+    pub pos: usize,
+    pub id: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct Func {
+    pub name: Name,
+    pub params: Vec<(Name, Ty)>,
+    pub ret: Ty,
+    pub body: Block,
+}
+
+#[derive(Debug, Clone)]
+pub struct Stmt {
+    pub pos: usize,
+    pub kind: Statement,
+}
+
+#[derive(Debug, Clone)]
+pub enum Statement {
+    Bind(bool, Name, Option<Ty>, Expr),
+    Assign(Expr, Expr),
+    Return(Option<Expr>),
+    If(Expr, Block, Block),
+    While(Expr, Block),
+    For(Name, Expr, Expr, Block),
+    Break,
+    Continue,
+    Eval(Expr),
+}
+
+#[derive(Debug, Clone)]
+pub struct Expr {
+    pub pos: usize,
+    pub kind: Expression,
+}
+
+#[derive(Debug, Clone)]
+pub enum Expression {
+    Number(String),
+    Bool(bool),
+    Var(String),
+    Unary(String, Box<Expr>),
+    Binary(String, Box<Expr>, Box<Expr>),
+    Call(String, Vec<Expr>),
+}

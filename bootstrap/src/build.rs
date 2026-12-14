@@ -16,18 +16,7 @@ const CC_ARGS: &[&str] = &[
     "program",
 ];
 
-fn write_bundle(dir: &Path, value: u8) -> io::Result<()> {
-    let generated = format!(
-        "#include <batt_cli.h>
-
-uint8_t batt_main(BattCtx *ctx, BattCli *io, BattArgs args) {{
-    (void)ctx;
-    (void)io;
-    (void)args;
-    return {value};
-}}
-"
-    );
+fn write_bundle(dir: &Path, generated: &str) -> io::Result<()> {
     fs::write(dir.join("main.c"), generated)?;
     fs::write(
         dir.join("batt_cli.h"),
@@ -135,7 +124,7 @@ fn run_cc(cc: &OsStr, dir: &Path) -> io::Result<ExitStatus> {
     Command::new(cc).current_dir(dir).args(CC_ARGS).status()
 }
 
-pub fn produce(source: &Path, dest: &Path, value: u8, mode: Output<'_>) -> io::Result<()> {
+pub fn produce(source: &Path, dest: &Path, generated: &str, mode: Output<'_>) -> io::Result<()> {
     let dest = std::path::absolute(dest)?;
     let parent = dest
         .parent()
@@ -154,7 +143,7 @@ pub fn produce(source: &Path, dest: &Path, value: u8, mode: Output<'_>) -> io::R
     let staging = StagingDir::new(parent)?;
     let dir = staging.0.join("bundle");
     fs::create_dir(&dir)?;
-    write_bundle(&dir, value)?;
+    write_bundle(&dir, generated)?;
     match mode {
         Output::Sources => fs::rename(dir, dest),
         Output::Executable(cc) => {

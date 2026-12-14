@@ -1,0 +1,11 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix lo: i64 = -9223372036854775808
+fix hi: i64 = 9223372036854775807
+fix max: u64 = 18446744073709551615
+if -lo != lo || hi + 1 != lo || max + 1 != 0 { return 0 }
+fix s: i8 = 127
+if s + 1 != -128 { return 0 }
+return 42
+}

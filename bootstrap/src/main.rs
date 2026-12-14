@@ -1,6 +1,9 @@
+mod ast;
 mod build;
 mod entry;
 mod lexer;
+mod lower;
+mod parser;
 
 use std::env;
 use std::ffi::OsStr;
@@ -37,7 +40,7 @@ impl Diagnostic {
     }
 }
 
-fn check(path: &Path) -> Result<u8, String> {
+fn check(path: &Path) -> Result<String, String> {
     if path.extension() != Some(OsStr::new("bt")) {
         return Err(format!(
             "{}: 入口には .bt ファイルを指定してください",
@@ -79,7 +82,7 @@ fn run() -> Result<(), (u8, String)> {
         }
     }
     let source = path.ok_or_else(usage)?;
-    let value = check(&source).map_err(|message| (1, message))?;
+    let generated = check(&source).map_err(|message| (1, message))?;
     if command == "check" {
         return Ok(());
     }
@@ -92,7 +95,8 @@ fn run() -> Result<(), (u8, String)> {
         )
     };
     let dest = output.unwrap_or(default_name);
-    build::produce(&source, &dest, value, mode).map_err(|e| (1, format!("{}: {e}", dest.display())))
+    build::produce(&source, &dest, &generated, mode)
+        .map_err(|e| (1, format!("{}: {e}", dest.display())))
 }
 
 fn main() -> ExitCode {

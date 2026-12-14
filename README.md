@@ -11,12 +11,12 @@ cargo build --offline
 ./target/debug/batt check cases/entry/minimal/main.bt
 ```
 
-現在は `platform std:cli` と `fn main(io: mut Cli, args: ref [text]) -> u8 or CliError` を宣言し、本文で10進整数を1つ返すプログラムを検査できる。仮引数名は変更できる。戻り値は 0〜255 とする。
+現在は `platform std:cli` と `fn main(io: mut Cli, args: ref [text]) -> u8 or CliError` を宣言し、入口で 0〜255 の値を返す。仮引数名は変更できる。値を受け取る関数、`fix` / `var`、`if`、`while`、半開区間 `for i in lo..hi`、`break`、`continue`、`bool` と固定幅整数（符号付き・なしの8・16・32・64ビット）を利用できる。型指定のない整数リテラルは文脈に従い、手がかりがなければ `i64` とする。[折り返しの例](cases/values/wrap64/main.bt) と [関数とループの例](cases/values/flow/main.bt) を参照。
 
 `check` は成功時に何も表示せず終了コード0を返す。入力の誤りは1、コマンドの使い方の誤りは2を返す。ソースの診断は標準エラーに出す。行と列は1から数え、列の単位は UTF-8 のバイトとする。
 
 ```text
-cases/entry/overflow/main.bt:4:12: error[int.range]: 戻り値が u8 の範囲（0〜255）を超えています
+cases/entry/overflow/main.bt:4:12: error[int.range]: 整数リテラルが u8 の範囲を超えています
 ```
 
 ## 実行ファイルを作る
@@ -42,7 +42,7 @@ cases/entry/overflow/main.bt:4:12: error[int.range]: 戻り値が u8 の範囲�
 cc -I. -std=c17 main.c runtime.c cli.c -o program
 ```
 
-共通の C とヘッダーは Rust 版のビルド時に埋め込む。現在の C 入口は成功値だけを返す。`CliError` を返す処理、一般の式、モジュールの読込みは今後の工程で実装する。
+共通の C とヘッダーは Rust 版のビルド時に埋め込む。現在の C 入口は成功値だけを返す。`CliError` を返す処理、モジュールの読込みは今後の工程で実装する。
 
 ## 検証
 
@@ -57,4 +57,4 @@ python3 tools/check_cases.py target/debug/batt
 
 Python のテストは標準ライブラリを使う。ビルドの結合テストには C17 対応の `cc` が必要になる。`tools/test_build.py` は `BATT` 環境変数で検証対象を切り替えられる。
 
-`cases/entry/` は開発計画の入口宣言と整数の範囲に対応する。`tools/check_cases.py` は各ディレクトリの `main.bt` を検査し、`expect.json` の `ok` または診断の種類・行・列と照合する。実行するコンパイラは最後の引数で切り替える。
+`cases/entry/` は開発計画の入口宣言と整数の範囲に対応する。`tools/check_cases.py` は各ディレクトリの `main.bt` を検査し、`expect.json` の `ok` または診断の種類・行・列と照合する。`run N` は実行ファイルを作り、終了コード N と出力の有無まで検査する。実行するコンパイラは最後の引数で切り替える。

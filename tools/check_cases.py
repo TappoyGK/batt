@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 
 def load_cases(root):
@@ -26,7 +27,7 @@ def load_cases(root):
 def matches(source, expected, result):
     if result.stdout:
         return False
-    if expected == "ok":
+    if expected == "ok" or expected.startswith("run "):
         return result.returncode == 0 and not result.stderr
     code, location = expected.split()
     prefix = f"{source}:{location}: error[{code}]: "
@@ -47,12 +48,24 @@ def main():
         result = subprocess.run(
             [compiler, "check", source], capture_output=True, encoding="utf-8", timeout=10
         )
-        if not matches(source, expected, result):
-            failed += 1
-            print(f"{source.relative_to(root)} expected={expected} "
+        if matches(source, expected, result) and expected.startswith("run "):
+            with TemporaryDirectory() as tmp:
+                program = Path(tmp) / "program"
+                result = subprocess.run([compiler, "build", source, "-o", program],
+                                        capture_output=True, encoding="utf-8", timeout=30)
+                if result.returncode == 0:
+                    result = subprocess.run([program], cwd=tmp, capture_output=True,
+                                            encoding="utf-8", timeout=10)
+                    if (result.returncode == int(expected.split()[1])
+                            and not result.stdout and not result.stderr):
+                        continue
+        elif matches(source, expected, result):
+            continue
+        failed += 1
+        print(f"{source.relative_to(root)} expected={expected} "
                   f"exit={result.returncode} stdout={result.stdout!r} stderr={result.stderr!r}",
                   file=sys.stderr)
-    print(f"batt check: {len(cases) - failed}/{len(cases)} passed")
+    print(f"batt cases: {len(cases) - failed}/{len(cases)} passed")
     return int(failed != 0)
 
 

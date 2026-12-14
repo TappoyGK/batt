@@ -1,0 +1,11 @@
+{
+  "wrap8": "run 4",
+  "wrap16": "run 1",
+  "wrap64": "run 42",
+  "flow": "run 9",
+  "wrong-type": "type.mismatch 5:8",
+  "readonly": "assign.readonly 5:1",
+  "missing-return": "flow.return 3:4",
+  "bad-break": "flow.loop 4:1",
+  "empty-call": "call.arguments 4:8"
+}

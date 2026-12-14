@@ -50,7 +50,7 @@ fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
 
 - [x] 最初の1件。入口の検査、10進整数の範囲検査、位置付き診断、[外部仕様例](cases/entry/expect.json) を実装。診断の列は UTF-8 のバイト単位で、行・列とも1始まりとした。
 - [x] 工程1。最小の `emit-c` と `build` を実装。[実行手順](README.md) と [ビルドの結合テスト](tools/test_build.py) を追加。C を別の場所で再ビルドし、終了コード7を確認した。
-- [ ] 工程2。値を渡す関数、局所変数、分岐・反復、固定幅整数と `bool`。
+- [x] 工程2。値を渡す関数、局所変数、分岐・反復、固定幅整数と `bool`。[仕様例](cases/values/expect.json) の実行4件を `-O0` と `-O2` で ASan・UBSan 付きでも確認した。
 
 ## v0.1.0 の作業順
 

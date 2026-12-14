@@ -1,6 +1,6 @@
 use crate::Diagnostic;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Word,
     Integer,
@@ -8,7 +8,7 @@ pub enum Kind {
     End,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct Token<'a> {
     pub kind: Kind,
     pub text: &'a str,
@@ -65,11 +65,28 @@ impl<'a> Lexer<'a> {
                 }
                 Kind::Integer
             }
-            b'-' if bytes.get(self.pos) == Some(&b'>') => {
-                self.pos += 1;
+            b'(' | b')' | b'{' | b'}' | b'[' | b']' | b',' | b':' | b'+' | b'-' | b'*' | b'/'
+            | b'%' | b'&' | b'|' | b'^' | b'!' | b'~' | b'<' | b'>' | b'=' | b'.' => {
+                if matches!(
+                    bytes.get(start..start + 2),
+                    Some(
+                        b"->"
+                            | b"=="
+                            | b"!="
+                            | b"<="
+                            | b">="
+                            | b"&&"
+                            | b"||"
+                            | b".."
+                            | b"<<"
+                            | b">>"
+                            | b"=>"
+                    )
+                ) {
+                    self.pos += 1;
+                }
                 Kind::Symbol
             }
-            b'(' | b')' | b'{' | b'}' | b'[' | b']' | b',' | b':' => Kind::Symbol,
             _ => {
                 let ch = self.source[start..].chars().next().unwrap();
                 self.pos = start + ch.len_utf8();
