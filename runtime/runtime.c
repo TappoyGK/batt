@@ -1,5 +1,5 @@
 #include <batt_cli.h>
-#include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 
 typedef struct Block {
@@ -12,8 +12,9 @@ struct BattCtx {
 };
 
 static _Noreturn void out_of_memory(void) {
-    fputs("batt: allocation failed\n", stderr);
-    exit(101);
+    static const char msg[] = "batt: allocation failed\n";
+    (void)write(STDERR_FILENO, msg, sizeof(msg) - 1);
+    _exit(101);
 }
 
 void *batt_alloc(BattCtx *ctx, size_t count, size_t size) {
@@ -44,7 +45,7 @@ bool batt_utf8_check(const uint8_t *data, size_t len) {
         if (len < extra) {
             return false;
         }
-        /* Exclude overlong encodings, surrogates and values above U+10FFFF. */
+        /* 過長形式、サロゲート、U+10FFFF を超える値を除く。 */
         if ((lead == 0xe0 && data[0] < 0xa0) || (lead == 0xed && data[0] >= 0xa0) ||
             (lead == 0xf0 && data[0] < 0x90) || (lead == 0xf4 && data[0] >= 0x90)) {
             return false;

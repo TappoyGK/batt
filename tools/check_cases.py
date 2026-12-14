@@ -32,7 +32,7 @@ def matches(source, expected, result):
     code, location = expected.split()
     if location.count(":") > 1:
         filename, line, column = location.rsplit(":", 2)
-        source = source.parent / filename
+        source = Path(filename)
         location = f"{line}:{column}"
     prefix = f"{source}:{location}: "
     return result.returncode == 1 and re.fullmatch(

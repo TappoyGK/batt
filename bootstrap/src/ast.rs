@@ -52,7 +52,7 @@ pub struct Name {
 
 #[derive(Debug, Clone)]
 pub struct Func {
-    pub implementation: bool,
+    pub implementation: Option<usize>,
     pub name: Name,
     pub params: Vec<(Name, Ty)>,
     pub ret: Ty,
@@ -69,7 +69,7 @@ pub struct Stmt {
 #[derive(Debug, Clone)]
 pub enum Statement {
     Bind(bool, Name, Option<Ty>, Expr),
-    Assign(Expr, String, Expr),
+    Assign(Expr, String, usize, Expr),
     Scope(Block),
     Return(Option<Expr>),
     If(Expr, Block, Block),
@@ -93,11 +93,18 @@ pub enum Expression {
     Var(String),
     Unary(String, Box<Expr>),
     Binary(String, Box<Expr>, Box<Expr>),
-    Call(String, Vec<Expr>),
+    Call(Name, Vec<Expr>),
 }
+#[derive(Debug, Clone)]
+pub struct Import {
+    pub id: String,
+    pub pos: usize,
+    pub alias_pos: usize,
+}
+
 #[derive(Default, Debug)]
 pub struct Parsed {
-    pub uses: std::collections::BTreeMap<String, Name>,
+    pub uses: std::collections::BTreeMap<String, Import>,
     pub funcs: Vec<Func>,
 }
 

@@ -1,7 +1,8 @@
 //! 入口から契約を解決し、各単位を検査して単一 C にまとめる。
-use crate::ast::{Func, Parsed, Role};
-use crate::{Diagnostic, lower, parser};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::ast::{Func, Parsed, Role, qualify};
+use crate::{Diagnostic, Stage, lower, parser};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,30 +12,95 @@ struct File {
     path: PathBuf,
     source: String,
     ast: Parsed,
+    role: Role,
+    module: String,
+    incomplete: bool,
+}
+
+// [diagnostic.stage]、[module.diagnostics]。入口は各段階で最後に置く。
+#[derive(Default)]
+struct Diagnostics {
+    first: Option<Problem>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Order {
+    stage: Stage,
+    entry: bool,
+    module: String,
+    implementation: bool,
+    path: PathBuf,
+    offset: usize,
+}
+
+struct Problem {
+    order: Order,
+    rendered: String,
+}
+
+impl Diagnostics {
+    fn record(&mut self, file: &File, error: Diagnostic) {
+        let order = Order {
+            stage: error.stage,
+            entry: file.role == Role::Main,
+            module: file.module.clone(),
+            implementation: file.role == Role::Implementation,
+            path: file.path.clone(),
+            offset: error.offset,
+        };
+        if self.first.as_ref().is_none_or(|p| order < p.order) {
+            self.first = Some(Problem {
+                order,
+                rendered: error.render(&file.path, file.source.as_bytes()),
+            });
+        }
+    }
 }
 
 impl File {
-    fn read(path: &Path, role: Role, module: &str) -> Result<Self> {
+    fn read(
+        root: &Path,
+        path: &Path,
+        role: Role,
+        module: &str,
+        errors: &mut Diagnostics,
+    ) -> Result<Self> {
         let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let source = String::from_utf8(bytes).map_err(|e| {
-            Diagnostic::new(
-                e.utf8_error().valid_up_to(),
-                "src.encoding",
-                "invalid UTF-8 source",
-            )
-            .render(path, e.as_bytes())
-        })?;
-        let ast =
-            parser::parse(&source, role, module).map_err(|e| e.render(path, source.as_bytes()))?;
-        Ok(Self {
-            path: path.into(),
+        let display = if role == Role::Main {
+            path
+        } else {
+            path.strip_prefix(root).unwrap_or(path)
+        };
+        let (source, encoding) = match String::from_utf8(bytes) {
+            Ok(s) => (s, None),
+            Err(e) => {
+                let pos = e.utf8_error().valid_up_to();
+                (
+                    String::from_utf8_lossy(e.as_bytes()).into_owned(),
+                    Some(Diagnostic::lexical(
+                        pos,
+                        "src.encoding",
+                        "invalid UTF-8 source",
+                    )),
+                )
+            }
+        };
+        let (ast, mut diagnostics) = parser::parse(&source, role, module);
+        if let Some(e) = encoding {
+            diagnostics.insert(0, e);
+        }
+        let file = Self {
+            path: display.to_owned(),
             source,
             ast,
-        })
-    }
-
-    fn error(&self, err: Diagnostic) -> String {
-        err.render(&self.path, self.source.as_bytes())
+            role,
+            module: module.into(),
+            incomplete: !diagnostics.is_empty(),
+        };
+        for e in diagnostics {
+            errors.record(&file, e);
+        }
+        Ok(file)
     }
 }
 
@@ -44,210 +110,387 @@ struct Unit {
     bodies: BTreeMap<String, String>,
 }
 
+// ファイルシステムが大文字小文字を区別しない場合も、各成分の綴りを照合する。
+// 同じ親を持つ多数の契約に対し、列挙は一度だけでよい。
+#[derive(Default)]
+struct DirectoryCache(HashMap<PathBuf, HashSet<OsString>>);
+
+impl DirectoryCache {
+    fn contains(&mut self, path: &Path) -> Result<bool> {
+        let dir = path.parent().unwrap_or(Path::new(""));
+        if !self.0.contains_key(dir) {
+            let base = if dir.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                dir
+            };
+            let list = fs::read_dir(base)
+                .and_then(|entries| entries.map(|entry| entry.map(|e| e.file_name())).collect())
+                .map_err(|e| format!("{}: directory enumeration failed: {e}", base.display()))?;
+            self.0.insert(dir.to_owned(), list);
+        }
+        Ok(path
+            .file_name()
+            .is_some_and(|name| self.0[dir].contains(name)))
+    }
+
+    fn contract(&mut self, root: &Path, id: &str) -> Result<Option<PathBuf>> {
+        let mut path = root.to_owned();
+        let mut parts = id.split('/').peekable();
+        while let Some(part) = parts.next() {
+            path.push(part);
+            let last = parts.peek().is_none();
+            if last {
+                path.set_extension("bh");
+            }
+            if !self.contains(&path)? {
+                return Ok(None);
+            }
+            let meta =
+                fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            if !(if last { meta.is_file() } else { meta.is_dir() }) {
+                return Ok(None);
+            }
+        }
+        Ok(Some(path))
+    }
+}
+
+#[derive(Default)]
 struct Project {
-    root: PathBuf,
     contracts: BTreeMap<String, File>,
+    implementations: BTreeMap<String, Vec<File>>,
 }
 
 impl Project {
-    fn new(root: &Path) -> Self {
-        Self {
-            root: root.into(),
-            contracts: BTreeMap::new(),
-        }
-    }
-
-    fn path(&self, id: &str, ext: &str) -> Result<PathBuf> {
-        let mut path = self.root.clone();
-        let mut parts = id.split('/').peekable();
-        while let Some(part) = parts.next() {
-            if parts.peek().is_none() {
-                path.push(format!("{part}.{ext}"));
-                break;
-            }
-            path.push(part);
-            if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
-                return Err(format!(
-                    "{}: expected a directory, symlinks are not allowed",
-                    path.display()
-                ));
-            }
-        }
-        Ok(path)
-    }
-
-    fn require(&mut self, from: &File, stack: &mut BTreeSet<String>) -> Result<()> {
-        for dep in from.ast.uses.values() {
-            let id = &dep.id;
-            if self.contracts.contains_key(id) {
-                continue;
-            }
-            if !stack.insert(id.clone()) || stack.len() > 128 {
-                return Err(from.error(Diagnostic::new(
-                    dep.pos,
-                    "module.cycle",
-                    "cyclic or excessively deep contract dependency",
-                )));
-            }
-            let path = self.path(id, "bh")?;
-            if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
-                return Err(from.error(Diagnostic::new(
-                    dep.pos,
-                    "module.contract",
-                    format!("missing contract {}", path.display()),
-                )));
-            }
-            let file = File::read(&path, Role::Contract, id)?;
-            self.require(&file, stack)?;
-            stack.remove(id);
-            self.contracts.insert(id.clone(), file);
-        }
-        Ok(())
-    }
-
-    fn implementations(&self, id: &str) -> Result<Vec<File>> {
-        let path = self.path(id, "bt")?;
-        let error = |reason: &str| format!("{}: {reason}", path.display());
-        let meta = match fs::symlink_metadata(&path) {
-            Ok(m) => m,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(error(&e.to_string())),
-        };
-        let mut paths = vec![];
-        if meta.is_file() {
-            paths.push(path.clone());
-        } else if meta.is_dir() {
-            let list = fs::read_dir(&path)
-                .map_err(|e| error(&format!("directory enumeration failed: {e}")))?;
-            for entry in list {
-                let entry =
-                    entry.map_err(|e| error(&format!("directory enumeration failed: {e}")))?;
-                let file = entry.path();
-                if entry.file_name().as_encoded_bytes().starts_with(b".")
-                    || file.extension().is_none_or(|e| e != "bt")
-                {
-                    continue;
-                }
-                let ty = entry
-                    .file_type()
-                    .map_err(|e| error(&format!("directory enumeration failed: {e}")))?;
-                if ty.is_dir() {
-                    continue;
-                }
-                if !ty.is_file() {
-                    return Err(format!("{}: expected a regular file", file.display()));
-                }
-                paths.push(file);
-            }
-            if paths.is_empty() {
-                return Err(error("empty implementation directory"));
-            }
-            paths.sort();
-        } else {
-            return Err(error("unexpected symlink or special file"));
-        }
-        paths
-            .iter()
-            .map(|p| File::read(p, Role::Implementation, id))
-            .collect()
-    }
-
-    // 依存先については公開契約だけでこの単位を検査する。
-    fn unit(&mut self, id: &str, files: &[File]) -> Result<Unit> {
-        for file in files {
-            self.require(file, &mut BTreeSet::new())?;
-        }
-        let mut signatures = BTreeMap::new();
-        for header in self.contracts.values() {
-            for f in &header.ast.funcs {
-                if signatures.insert(f.name.id.clone(), f).is_some() {
-                    return Err(header.error(Diagnostic::new(
+    // 公開名の重複は契約の読込時にだけ調べる。
+    fn register(&mut self, header: File, errors: &mut Diagnostics) {
+        let mut seen = BTreeSet::new();
+        for f in &header.ast.funcs {
+            if !seen.insert(&f.name.id) {
+                errors.record(
+                    &header,
+                    Diagnostic::declaration(
                         f.name.pos,
-                        "name.duplicate",
+                        "decl.duplicate",
                         "duplicate exported name",
-                    )));
+                    ),
+                );
+            }
+        }
+        self.contracts.insert(header.module.clone(), header);
+    }
+
+    fn load(entry: &Path, errors: &mut Diagnostics) -> Result<Self> {
+        let root = entry.parent().unwrap_or(Path::new(""));
+        let mut dirs = DirectoryCache::default();
+        let mut project = Self::default();
+        let main = File::read(root, entry, Role::Main, "", errors)?;
+        if dirs.contains(&entry.with_extension("bh"))? {
+            errors.record(
+                &main,
+                Diagnostic::declaration(0, "module.entry", "the entry file cannot have a contract"),
+            );
+        }
+        let entry_id = entry.file_stem().and_then(|name| name.to_str());
+        // 利用側を先に読み、実装からの相互参照でも各論理パスを一度だけ処理する。
+        let mut queue = VecDeque::from([main]);
+        let mut visited = HashSet::new();
+        while let Some(file) = queue.pop_front() {
+            for dep in file.ast.uses.values() {
+                let id = &dep.id;
+                if Some(id.as_str()) == entry_id {
+                    let rule = if file.role == Role::Main {
+                        "module.use-unique"
+                    } else {
+                        "module.entry"
+                    };
+                    errors.record(
+                        &file,
+                        Diagnostic::declaration(dep.pos, rule, "cannot import the entry module"),
+                    );
+                    continue;
+                }
+                if visited.contains(id) {
+                    continue;
+                }
+                let Some(path) = dirs.contract(root, id)? else {
+                    errors.record(
+                        &file,
+                        Diagnostic::declaration(
+                            dep.pos,
+                            "module.files",
+                            format!("missing contract {id}.bh"),
+                        ),
+                    );
+                    continue;
+                };
+                visited.insert(id.clone());
+                queue.push_back(File::read(root, &path, Role::Contract, id, errors)?);
+                let path = path.with_extension("bt");
+                project.implementations.entry(id.clone()).or_default();
+                if dirs.contains(&path)? {
+                    for p in implementation_paths(&path)? {
+                        queue.push_back(File::read(root, &p, Role::Implementation, id, errors)?);
+                    }
+                }
+            }
+            if file.role == Role::Contract {
+                project.register(file, errors);
+            } else {
+                project
+                    .implementations
+                    .entry(file.module.clone())
+                    .or_default()
+                    .push(file);
+            }
+        }
+        project.check_cycles(errors);
+        Ok(project)
+    }
+
+    // 契約の強連結成分を反復 DFS で求める。閉路を発見した順に依存せず、
+    // 同じ成分内のすべての辺から診断位置を選ぶ。
+    fn check_cycles(&self, errors: &mut Diagnostics) {
+        let mut graph = BTreeMap::<&str, Vec<&str>>::new();
+        let mut reverse = BTreeMap::<&str, Vec<&str>>::new();
+        for (id, file) in &self.contracts {
+            for dep in file
+                .ast
+                .uses
+                .values()
+                .filter(|d| self.contracts.contains_key(&d.id))
+            {
+                graph.entry(id).or_default().push(&dep.id);
+                reverse.entry(&dep.id).or_default().push(id);
+            }
+        }
+        let mut seen = HashSet::new();
+        let mut order = vec![];
+        for &root in graph.keys() {
+            let mut todo = vec![(root, false)];
+            while let Some((id, done)) = todo.pop() {
+                if done {
+                    order.push(id)
+                } else if seen.insert(id) {
+                    todo.push((id, true));
+                    if let Some(next) = graph.get(id) {
+                        todo.extend(next.iter().map(|&n| (n, false)));
+                    }
                 }
             }
         }
+        let mut component = HashMap::new();
+        for root in order.into_iter().rev() {
+            let mut todo = vec![root];
+            while let Some(id) = todo.pop() {
+                if let std::collections::hash_map::Entry::Vacant(slot) = component.entry(id) {
+                    slot.insert(root);
+                    if let Some(next) = reverse.get(id) {
+                        todo.extend(next)
+                    }
+                }
+            }
+        }
+        for &id in graph.keys() {
+            let file = &self.contracts[id];
+            for dep in file.ast.uses.values() {
+                if component.get(id) == component.get(dep.id.as_str()) {
+                    errors.record(
+                        file,
+                        Diagnostic::declaration(
+                            dep.pos,
+                            "module.use-cycle",
+                            "cyclic contract dependency",
+                        ),
+                    );
+                }
+            }
+        }
+    }
 
+    // 依存先の実装を参照せず、自契約と直接 use した契約だけを登録する。
+    fn signatures<'a>(&'a self, id: &str, files: &[File]) -> BTreeMap<String, &'a Func> {
+        let mut signatures = BTreeMap::new();
+        let mut seen = HashSet::new();
+        let imports = files
+            .iter()
+            .flat_map(|file| file.ast.uses.values().map(|d| d.id.as_str()));
+        for module in std::iter::once(id).chain(imports) {
+            if seen.insert(module)
+                && let Some(header) = self.contracts.get(module)
+            {
+                for f in &header.ast.funcs {
+                    signatures.insert(f.name.id.clone(), f);
+                }
+            }
+        }
+        signatures
+    }
+
+    fn unit(&self, id: &str, files: &[File], errors: &mut Diagnostics) -> Unit {
+        let mut signatures = self.signatures(id, files);
+        let header = self.contracts.get(id);
         let mut defs = BTreeSet::new();
         for file in files {
             for f in &file.ast.funcs {
                 let key = &f.name.id;
-                if !defs.insert(key.clone()) {
-                    return Err(file.error(Diagnostic::new(
-                        f.name.pos,
-                        "name.duplicate",
-                        "duplicate function",
-                    )));
+                if !defs.insert(key) {
+                    let (pos, rule) = if let Some(pos) = f.implementation {
+                        (pos, "module.impl-fn")
+                    } else if key == "main" {
+                        (f.name.pos, "prog.main")
+                    } else {
+                        (f.name.pos, "decl.duplicate")
+                    };
+                    errors.record(
+                        file,
+                        Diagnostic::declaration(pos, rule, "duplicate function"),
+                    );
+                    continue;
                 }
-                match signatures.get(key) {
-                    Some(sig) if f.implementation && matches_signature(sig, f) => {}
-                    None if !f.implementation => {
+                match (signatures.get(key), f.implementation) {
+                    (Some(sig), Some(_)) if matches_signature(sig, f) => {}
+                    (None, None) => {
                         signatures.insert(key.clone(), f);
                     }
-                    _ => {
-                        return Err(file.error(Diagnostic::new(
+                    (None, Some(pos)) => errors.record(
+                        file,
+                        Diagnostic::declaration(
+                            pos,
+                            "module.impl-fn",
+                            "no matching public declaration",
+                        ),
+                    ),
+                    _ => errors.record(
+                        file,
+                        Diagnostic::declaration(
                             f.name.pos,
-                            "module.impl",
+                            "module.impl-fn",
                             "implementation does not match contract",
-                        )));
-                    }
+                        ),
+                    ),
                 }
             }
         }
-        if let Some(header) = self.contracts.get(id) {
+        if let Some(header) = header
+            && !files.iter().any(|file| file.incomplete)
+        {
             for decl in &header.ast.funcs {
                 if !defs.contains(&decl.name.id) {
-                    return Err(header.error(Diagnostic::new(
-                        decl.name.pos,
-                        "module.missing",
-                        "missing function implementation",
-                    )));
+                    errors.record(
+                        header,
+                        Diagnostic::declaration(
+                            decl.name.pos,
+                            "module.impl-fn",
+                            "missing function implementation",
+                        ),
+                    );
                 }
             }
         }
-
+        for file in files.iter().chain(header) {
+            for (alias, dep) in &file.ast.uses {
+                if signatures.contains_key(&qualify(id, alias)) {
+                    errors.record(
+                        file,
+                        Diagnostic::declaration(
+                            dep.alias_pos,
+                            "module.use-unique",
+                            "module alias conflicts with a top-level declaration",
+                        ),
+                    );
+                }
+            }
+        }
+        if let Some(header) = header {
+            for f in &header.ast.funcs {
+                if let Err(e) = lower::check_names(f, &signatures) {
+                    errors.record(header, e);
+                }
+            }
+        }
         let mut unit = Unit::default();
         for file in files {
             for f in &file.ast.funcs {
-                let body = lower::compile(f, &signatures).map_err(|e| file.error(e))?;
-                unit.prototypes
-                    .insert(f.name.id.clone(), lower::prototype(f));
-                unit.bodies.insert(f.name.id.clone(), body);
+                match lower::compile(f, &signatures) {
+                    Ok(body) => {
+                        unit.prototypes
+                            .insert(f.name.id.clone(), lower::prototype(f));
+                        unit.bodies.insert(f.name.id.clone(), body);
+                    }
+                    Err(e) => errors.record(file, e),
+                }
             }
         }
-        Ok(unit)
+        unit
     }
+}
+
+fn implementation_paths(path: &Path) -> Result<Vec<PathBuf>> {
+    let error = |reason: &str| format!("{}: {reason}", path.display());
+    let meta = fs::symlink_metadata(path).map_err(|e| error(&e.to_string()))?;
+    let mut paths = vec![];
+    if meta.is_file() {
+        paths.push(path.to_owned());
+    } else if meta.is_dir() {
+        let list =
+            fs::read_dir(path).map_err(|e| error(&format!("directory enumeration failed: {e}")))?;
+        for entry in list {
+            let entry = entry.map_err(|e| error(&format!("directory enumeration failed: {e}")))?;
+            let file = entry.path();
+            if entry.file_name().as_encoded_bytes().starts_with(b".")
+                || file.extension().is_none_or(|e| e != "bt")
+            {
+                continue;
+            }
+            let ty = entry
+                .file_type()
+                .map_err(|e| error(&format!("directory enumeration failed: {e}")))?;
+            if ty.is_dir() {
+                continue;
+            }
+            if !ty.is_file() {
+                return Err(format!("{}: expected a regular file", file.display()));
+            }
+            paths.push(file);
+        }
+        if paths.is_empty() {
+            return Err(error("empty implementation directory"));
+        }
+        paths.sort();
+    } else {
+        return Err(error("unexpected symlink or special file"));
+    }
+
+    Ok(paths)
 }
 
 fn matches_signature(a: &Func, b: &Func) -> bool {
     a.ret == b.ret
         && a.params
             .iter()
-            .map(|p| &p.1)
-            .eq(b.params.iter().map(|p| &p.1))
+            .map(|(n, t)| (&n.id, t))
+            .eq(b.params.iter().map(|(n, t)| (&n.id, t)))
 }
 
 pub fn compile(path: &Path) -> Result<(String, Vec<PathBuf>)> {
     if !fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
         return Err(format!("{}: expected a regular entry file", path.display()));
     }
-    let mut project = Project::new(path.parent().unwrap_or(Path::new(".")));
-    let entry = File::read(path, Role::Main, "")?;
+    let mut errors = Diagnostics::default();
+    let project = Project::load(path, &mut errors)?;
+    let root = path.parent().unwrap_or(Path::new(""));
     let mut inputs = vec![path.to_owned()];
     let mut units = BTreeMap::new();
-    units.insert(String::new(), project.unit("", &[entry])?);
-    while let Some(id) = project
-        .contracts
-        .keys()
-        .find(|id| !units.contains_key(*id))
-        .cloned()
-    {
-        let files = project.implementations(&id)?;
-        inputs.extend(files.iter().map(|file| file.path.clone()));
-        let unit = project.unit(&id, &files)?;
-        units.insert(id, unit);
+    for (id, files) in &project.implementations {
+        if !id.is_empty() {
+            inputs.extend(files.iter().map(|file| root.join(&file.path)));
+        }
+        units.insert(id, project.unit(id, files, &mut errors));
+    }
+    if let Some(first) = errors.first {
+        return Err(first.rendered);
     }
     let mut output = String::from("#include <batt_cli.h>\n\n");
     for unit in units.values() {
@@ -261,7 +504,7 @@ pub fn compile(path: &Path) -> Result<(String, Vec<PathBuf>)> {
             output.push_str(body);
         }
     }
-    inputs.extend(project.contracts.values().map(|file| file.path.clone()));
+    inputs.extend(project.contracts.values().map(|file| root.join(&file.path)));
     Ok((output, inputs))
 }
 
@@ -274,9 +517,14 @@ mod tests {
         let mut bodies = vec![];
         for name in ["no-impl", "mismatch", "folder", "mutual"] {
             let dir = cases.join(name);
-            let mut project = Project::new(&dir);
-            let file = File::read(&dir.join("main.bt"), Role::Main, "").unwrap();
-            let unit = project.unit("", &[file]).unwrap();
+            let mut errors = Diagnostics::default();
+            let project = Project::load(&dir.join("main.bt"), &mut errors).unwrap();
+            let files = &project.implementations[""];
+            let signatures = project.signatures("", files);
+            assert_eq!(signatures.len(), 1);
+            assert!(signatures.contains_key("math::inc"));
+            let unit = project.unit("", files, &mut errors);
+            assert!(errors.first.is_none());
             bodies.push(unit.bodies["main"].clone());
         }
         assert!(bodies.windows(2).all(|p| p[0] == p[1]));

@@ -1,0 +1,11 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix max: u64 = 18446744073709551615
+fix min: i64 = -9223372036854775808
+fix x: u8 = 1
+if max != 18446744073709551615 { return 1 }
+if 0xffff_ffff_ffff_ffff != max { return 2 }
+if x < 300 && min < max && -1 < max { return 42 }
+return 3
+}

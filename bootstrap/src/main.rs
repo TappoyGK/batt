@@ -11,8 +11,17 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Stage {
+    Lexical,
+    Syntax,
+    Declaration,
+    Body,
+}
+
 #[derive(Debug)]
 struct Diagnostic {
+    stage: Stage,
     offset: usize,
     code: &'static str,
     message: String,
@@ -21,10 +30,24 @@ struct Diagnostic {
 impl Diagnostic {
     fn new(offset: usize, code: &'static str, message: impl Into<String>) -> Self {
         Self {
+            stage: Stage::Body,
             offset,
             code,
             message: message.into(),
         }
+    }
+
+    fn at(mut self, stage: Stage) -> Self {
+        self.stage = stage;
+        self
+    }
+
+    fn lexical(offset: usize, code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(offset, code, message).at(Stage::Lexical)
+    }
+
+    fn declaration(offset: usize, code: &'static str, message: impl Into<String>) -> Self {
+        Self::new(offset, code, message).at(Stage::Declaration)
     }
 
     fn render(&self, path: &Path, bytes: &[u8]) -> String {

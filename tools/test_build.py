@@ -86,6 +86,91 @@ class BuildTests(unittest.TestCase):
         self.invoke(BATT, "emit-c", self.main, "-o", "out", env=env)
         self.invoke(BATT, "build", self.main, "-o", "main", env=env, status=2)
 
+    def test_depth_includes_both_operands(self):
+        def nested(n):
+            return "(" * n + "1" + ")" * n
+
+        def check(expr, offset=None):
+            self.main.write_text(
+                "platform std:cli\nfn main(c:mut Cli,a:ref[text])->u8 or CliError {\n"
+                f"return {expr}\n}}\n", encoding="utf-8")
+            result = self.invoke(BATT, "check", "main.bt", status=0 if offset is None else 1)
+            if offset is not None:
+                self.assertTrue(result.stderr.startswith(f"main.bt:3:{8 + offset}: ".encode()),
+                                result.stderr)
+                self.assertIn(b"[src.nesting-limit]", result.stderr)
+
+        check(nested(254))
+        check(nested(253) + " + 0")
+        check(nested(254) + " + 0", len(nested(254)) + 1)
+        check("0 + " + nested(253))
+        check("0 + " + nested(254), 4 + 254)
+        check("0 + " + nested(253) + " + 0", 4 + len(nested(253)) + 1)
+        check(" + ".join(["1"] * 255))
+        check(" + ".join(["1"] * 256), 4 * 254 + 2)
+
+    def test_integer_codegen(self):
+        for case in ("unary-width", "compare-u64", "wrap64"):
+            source = ROOT / "cases/values" / case / "main.bt"
+            bundle = self.work / case
+            self.invoke(BATT, "emit-c", source, "-o", bundle)
+            code = (bundle / "main.c").read_text(encoding="utf-8")
+            self.assertNotIn("batt_i", code)
+            self.assertNotIn("batt_i", (bundle / "batt_cli.h").read_text(encoding="utf-8"))
+            if case == "compare-u64":
+                self.assertIn("UINT64_C(18446744073709551615)", code)
+                self.assertIn("INT64_MIN", code)
+            args = (bundle / "cc-args.txt").read_text(encoding="utf-8").splitlines()
+            self.assertIn("-std=c23", args)
+            for opt in ("-O0", "-O2"):
+                self.invoke("cc", *args, "-Wall", "-Wextra", "-Werror", opt, cwd=bundle)
+                self.invoke(bundle / "program", status=42)
+
+    def test_oom_exits_without_running_atexit(self):
+        self.invoke(BATT, "emit-c", self.main, "-o", "src")
+        bundle = self.work / "src"
+        (bundle / "oom.c").write_text(
+            '#include <batt_cli.h>\n#include <stdlib.h>\n'
+            'static void cleanup(void) { _Exit(7); }\n'
+            'int batt_cli_start(BattCtx *ctx, int argc, char **argv) {\n'
+            '    (void)argc; (void)argv;\n'
+            '    if (atexit(cleanup) != 0) return 2;\n'
+            '    batt_alloc(ctx, SIZE_MAX, 2);\n'
+            '    return 3;\n}\n', encoding="utf-8")
+        self.invoke("cc", "-std=c23", "-I.", "runtime.c", "oom.c", "-o", "oom", cwd=bundle)
+        result = self.invoke(bundle / "oom", status=101)
+        self.assertEqual(result.stderr, b"batt: allocation failed\n")
+
+    def test_exact_module_component_names(self):
+        self.main.write_text("platform std:cli\nuse lib/math\n"
+                             "fn main(c:mut Cli,a:ref[text])->u8 or CliError {return 7}\n",
+                             encoding="utf-8")
+        folder = self.work / "Lib"
+        folder.mkdir()
+        (folder / "math.bh").write_text("fn f()->u8 stores nothing returns nothing\n",
+                                         encoding="utf-8")
+        (folder / "Math.bt").write_text("impl fn f()->u8 {return 7}\n", encoding="utf-8")
+        bad_dir = self.invoke(BATT, "check", self.main, status=1)
+        self.assertIn(b"[module.files]", bad_dir.stderr)
+        folder.rename(self.work / "tmp")
+        (self.work / "tmp").rename(self.work / "lib")
+        bad_file = self.invoke(BATT, "check", self.main, status=1)
+        self.assertTrue(bad_file.stderr.startswith(b"lib/math.bh:1:4: "))
+        self.assertIn(b"[module.impl-fn]", bad_file.stderr)
+
+    def test_long_contract_chain(self):
+        self.main.write_text("platform std:cli\nuse m0\n"
+                             "fn main(c:mut Cli,a:ref[text])->u8 or CliError {return 7}\n",
+                             encoding="utf-8")
+        for i in range(150):
+            next_use = f"use m{i+1}\n" if i < 149 else ""
+            (self.work / f"m{i}.bh").write_text(next_use, encoding="utf-8")
+        self.invoke(BATT, "check", self.main)
+        (self.work / "m149.bh").write_text("use m0\n", encoding="utf-8")
+        cycle = self.invoke(BATT, "check", self.main, status=1)
+        self.assertTrue(cycle.stderr.startswith(b"m0.bh:1:5: "))
+        self.assertIn(b"[module.use-cycle]", cycle.stderr)
+
     def test_invalid_source(self):
         self.main.write_bytes(b"platform std:cli\n\xff")
         result = self.invoke(BATT, "check", "main.bt", status=1)

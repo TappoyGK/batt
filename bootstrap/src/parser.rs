@@ -1,7 +1,7 @@
 //! 字句列を宣言・文・式に分ける。改行、リストの末尾、名前、演算子の優先順位を検査する。
-use crate::Diagnostic;
 use crate::ast::*;
 use crate::lexer::{Kind, Lexer, Token, is_comparison};
+use crate::{Diagnostic, Stage};
 
 struct Parser<'a> {
     src: &'a str,
@@ -10,17 +10,20 @@ struct Parser<'a> {
     lexer: Lexer<'a>,
     token: Token<'a>,
     depth: usize,
+    peak: usize,
+    diagnostics: Vec<Diagnostic>,
     module: &'a str,
     role: Role,
-    uses: std::collections::BTreeMap<String, Name>,
+    uses: std::collections::BTreeMap<String, Import>,
 }
 
-pub fn parse(source: &str, role: Role, module: &str) -> Result<Parsed> {
-    // 構文違反より字句違反を先に選ぶ。
-    let mut scan = Lexer::new(source);
-    while scan.next()?.kind != Kind::End {}
+// 途中で構文違反があっても、読めた use から独立した診断を集める。
+pub fn parse(source: &str, role: Role, module: &str) -> (Parsed, Vec<Diagnostic>) {
     let mut lexer = Lexer::new(source);
-    let token = lexer.next()?;
+    let token = match lexer.next() {
+        Ok(token) => token,
+        Err(e) => return (Parsed::default(), vec![e]),
+    };
     let mut p = Parser {
         src: source,
         prev: 0,
@@ -28,40 +31,64 @@ pub fn parse(source: &str, role: Role, module: &str) -> Result<Parsed> {
         lexer,
         token,
         depth: 0,
+        peak: 0,
+        diagnostics: vec![],
         module,
         role,
         uses: Default::default(),
     };
-    if role == Role::Main {
-        for part in ["platform", "std", ":", "cli"] {
-            p.need(part, "entry.platform")?;
+    let mut ast = Parsed::default();
+    if let Err(e) = p.file(&mut ast) {
+        let scan = e.stage != Stage::Lexical;
+        p.diagnostics.push(e);
+        if scan {
+            loop {
+                match p.lexer.next() {
+                    Ok(token) if token.kind != Kind::End => {}
+                    Ok(_) => break,
+                    Err(e) => {
+                        p.diagnostics.push(e);
+                        break;
+                    }
+                }
+            }
         }
-        p.sep(false)?;
     }
-    while p.eat("use")? {
-        p.import()?;
-        p.sep(false)?;
-    }
-    let mut funcs = vec![];
-    while p.token.kind != Kind::End {
-        if !matches!(p.token.text, "fn" | "impl") {
-            return Err(p.error("parse.trailing", "expected a top-level declaration"));
-        }
-        funcs.push(p.function()?);
-        p.sep(false)?;
-    }
-    if role == Role::Main && !funcs.iter().any(|f| f.name.id == "main") {
-        return Err(p.error("entry.main", "expected the main function"));
-    }
-    Ok(Parsed {
-        uses: p.uses,
-        funcs,
-    })
+    ast.uses = p.uses;
+    (ast, p.diagnostics)
 }
 
 impl<'a> Parser<'a> {
+    fn file(&mut self, ast: &mut Parsed) -> Result<()> {
+        if self.role == Role::Main {
+            for part in ["platform", "std", ":", "cli"] {
+                self.need(part, "prog.platform")?;
+            }
+            self.sep(false)?;
+        }
+        while self.eat("use")? {
+            self.import()?;
+            self.sep(false)?;
+        }
+        while self.token.kind != Kind::End {
+            if !matches!(self.token.text, "fn" | "impl") {
+                return Err(self.error("decl.top-level", "expected a top-level declaration"));
+            }
+            ast.funcs.push(self.function()?);
+            self.sep(false)?;
+        }
+        if self.role == Role::Main && !ast.funcs.iter().any(|f| f.name.id == "main") {
+            return Err(Diagnostic::declaration(
+                self.token.start,
+                "prog.main",
+                "expected the main function",
+            ));
+        }
+        Ok(())
+    }
+
     fn error(&self, code: &'static str, message: impl Into<String>) -> Diagnostic {
-        Diagnostic::new(self.token.start, code, message)
+        Diagnostic::new(self.token.start, code, message).at(Stage::Syntax)
     }
 
     fn advance(&mut self) -> Result<Token<'a>> {
@@ -89,8 +116,9 @@ impl<'a> Parser<'a> {
     }
 
     fn sep(&mut self, block: bool) -> Result<()> {
+        let after_block = self.src.as_bytes().get(self.prev) == Some(&b'}');
         if self.token.kind == Kind::End || block && self.token.text == "}" || self.eat("\n")? {
-            if matches!(self.token.text, "elif" | "else") {
+            if after_block && matches!(self.token.text, "elif" | "else") {
                 return Err(self.error(
                     "expr.else-line",
                     "elif and else must follow '}' on the same line",
@@ -129,65 +157,77 @@ impl<'a> Parser<'a> {
 
     fn import(&mut self) -> Result<()> {
         let pos = self.token.start;
-        let path = if self.token.kind == Kind::String {
-            let s = self.advance()?.text;
-            s[1..s.len() - 1].to_owned()
-        } else {
-            let mut path = self.word("module.path")?.id;
-            if self.eat(":")? {
-                path.push(':');
-                path.push_str(&self.word("module.path")?.id);
+        let mut path = String::new();
+        let mut last;
+        loop {
+            last = self.word("module.files")?;
+            if !snake(&last.id, false) {
+                return Err(Diagnostic::declaration(
+                    last.pos,
+                    "module.name",
+                    "invalid module path component",
+                ));
             }
-            while self.eat("/")? {
-                path.push('/');
-                path.push_str(&self.word("module.path")?.id);
+            path.push_str(&last.id);
+            if path == "std" && self.eat(":")? {
+                return Err(Diagnostic::declaration(
+                    pos,
+                    "module.namespaces",
+                    "unknown standard module",
+                ));
             }
-            path
-        };
-        let path = path.strip_prefix("./").unwrap_or(&path);
-        let (std, rest) = path
-            .strip_prefix("std:")
-            .map_or((false, path), |s| (true, s));
-        if rest
-            .split('/')
-            .any(|s| s.is_empty() || s == "." || s == ".." || s.contains([':', '\\', '\0']))
-        {
-            return Err(Diagnostic::new(
-                pos,
-                "module.path",
-                "expected a path relative to the entry directory",
-            ));
-        }
-        if std {
-            return Err(Diagnostic::new(
-                pos,
-                "module.std",
-                "unknown standard module",
-            ));
+            if !self.eat("/")? {
+                break;
+            }
+            path.push('/');
         }
         let alias = if self.eat("as")? {
-            self.name("module.alias")?.id
+            self.name("module.name")?
         } else {
-            rest.rsplit('/').next().unwrap().to_owned()
+            if reserved(&last.id) {
+                return Err(Diagnostic::declaration(
+                    last.pos,
+                    "module.name",
+                    "expected an explicit module alias",
+                ));
+            }
+            last
         };
-        if self
-            .uses
-            .insert(
-                alias,
-                Name {
-                    pos,
-                    id: path.to_owned(),
-                },
-            )
-            .is_some()
-        {
-            return Err(Diagnostic::new(
+        if self.token.text == "." {
+            return Err(self.error("module.files", "module paths do not include an extension"));
+        }
+        if path == self.module {
+            self.diagnostics.push(Diagnostic::declaration(
                 pos,
-                "module.alias",
+                "module.use-unique",
+                "cannot import this module into itself",
+            ));
+        } else if let std::collections::btree_map::Entry::Vacant(slot) = self.uses.entry(alias.id) {
+            slot.insert(Import {
+                pos,
+                id: path,
+                alias_pos: alias.pos,
+            });
+        } else {
+            self.diagnostics.push(Diagnostic::declaration(
+                alias.pos,
+                "module.use-unique",
                 "duplicate module alias",
             ));
         }
         Ok(())
+    }
+
+    fn binding(&mut self, code: &'static str) -> Result<Name> {
+        let name = self.name(code)?;
+        if let Some(dep) = self.uses.get(&name.id) {
+            self.diagnostics.push(Diagnostic::declaration(
+                dep.alias_pos,
+                "module.use-unique",
+                "module alias conflicts with a binding",
+            ));
+        }
+        Ok(name)
     }
 
     fn word(&mut self, code: &'static str) -> Result<Name> {
@@ -203,60 +243,22 @@ impl<'a> Parser<'a> {
 
     fn name(&mut self, code: &'static str) -> Result<Name> {
         let t = self.token;
-        if t.kind != Kind::Word
-            || Ty::primitive(t.text).is_some()
-            || matches!(
-                t.text,
-                "platform"
-                    | "loop"
-                    | "rev"
-                    | "not"
-                    | "elif"
-                    | "self"
-                    | "textbuf"
-                    | "nothing"
-                    | "fn"
-                    | "mut"
-                    | "ref"
-                    | "or"
-                    | "return"
-                    | "text"
-                    | "Cli"
-                    | "CliError"
-                    | "fix"
-                    | "var"
-                    | "for"
-                    | "in"
-                    | "if"
-                    | "else"
-                    | "while"
-                    | "break"
-                    | "continue"
-                    | "true"
-                    | "false"
-                    | "use"
-                    | "impl"
-                    | "struct"
-                    | "enum"
-                    | "match"
-                    | "len"
-                    | "as"
-                    | "fail"
-                    | "panic"
-                    | "new"
-                    | "idx"
-                    | "scratch"
-                    | "commit"
-                    | "stores"
-                    | "returns"
-                    | "param"
-                    | "TextBuf"
-            )
-        {
+        if t.kind != Kind::Word {
             return Err(self.error(code, "expected an identifier"));
         }
+        if reserved(t.text) {
+            let rule = if Ty::primitive(t.text).is_some()
+                || matches!(t.text, "text" | "idx" | "TextBuf" | "Cli" | "CliError")
+            {
+                "src.type-names"
+            } else {
+                "src.keywords"
+            };
+            return Err(Diagnostic::declaration(t.start, rule, "reserved name"));
+        }
         if !snake(t.text, false) {
-            return Err(self.error(
+            self.diagnostics.push(Diagnostic::declaration(
+                t.start,
                 "name.value",
                 "expected a lowercase name with single separating underscores",
             ));
@@ -265,28 +267,45 @@ impl<'a> Parser<'a> {
     }
 
     fn ty(&mut self) -> Result<Ty> {
-        let ty = Ty::primitive(self.token.text)
-            .ok_or_else(|| self.error("type.unknown", "expected a type name"))?;
+        let ty = Ty::primitive(self.token.text).ok_or_else(|| {
+            Diagnostic::declaration(self.token.start, "type.name", "expected a type name")
+        })?;
         self.advance()?;
         Ok(ty)
     }
 
     fn function(&mut self) -> Result<Func> {
-        let implementation = self.eat("impl")?;
-        if implementation && self.role != Role::Implementation {
-            return Err(self.error("module.impl", "impl is only allowed in implementations"));
+        let implementation = self.eat("impl")?.then_some(self.prev);
+        if let Some(pos) = implementation
+            && self.role != Role::Implementation
+        {
+            return Err(Diagnostic::declaration(
+                pos,
+                "module.impl-fn",
+                "impl is only allowed in implementations",
+            ));
         }
-        self.need("fn", "parse.fn")?;
-        let mut name = self.name("parse.fn")?;
+        self.need("fn", "fn.return-type")?;
+        let mut name = self.name("fn.return-type")?;
+        if name.id == "main" && self.role != Role::Main {
+            self.diagnostics.push(Diagnostic::declaration(
+                name.pos,
+                "prog.main",
+                "main must be defined in the entry file",
+            ));
+        }
         name.id = qualify(self.module, &name.id);
         let main = name.id == "main";
-        let code = if main {
-            "entry.signature"
-        } else {
-            "parse.signature"
+        let code = if main { "prog.main" } else { "fn.parameter" };
+        let signature = |mut e: Diagnostic| {
+            if main && e.stage != Stage::Lexical && e.code == "prog.main" {
+                e.offset = name.pos;
+                e.stage = Stage::Declaration;
+            }
+            e
         };
         let open = self.token.start;
-        self.need("(", code)?;
+        self.need("(", code).map_err(signature)?;
         let mut params = vec![];
         if main {
             for (ty, spec) in [
@@ -294,41 +313,76 @@ impl<'a> Parser<'a> {
                 (Ty::Args, &["ref", "[", "text", "]"][..]),
             ] {
                 if !params.is_empty() {
-                    self.need(",", code)?;
+                    self.need(",", code).map_err(signature)?;
                 }
-                let param = self.name("entry.parameter")?;
-                self.need(":", code)?;
+                if self.token.text == ")" {
+                    return Err(Diagnostic::declaration(
+                        name.pos,
+                        "prog.main",
+                        "expected both entry parameters",
+                    ));
+                }
+                let param = self.binding("fn.parameter")?;
+                self.need(":", code).map_err(signature)?;
                 for part in spec {
-                    self.need(part, code)?;
+                    self.need(part, code).map_err(signature)?;
                 }
                 params.push((param, ty));
             }
             self.more(open, ")")?;
         } else if self.token.text != ")" {
             loop {
-                let param = self.name("parse.parameter")?;
-                self.need(":", code)?;
+                let param = self.binding("fn.parameter")?;
+                self.need(":", code).map_err(signature)?;
                 params.push((param, self.ty()?));
                 if !self.more(open, ")")? {
                     break;
                 }
             }
         }
-        self.need(")", code)?;
-        self.need("->", code)?;
+        self.need(")", code).map_err(signature)?;
+        self.need("->", code).map_err(signature)?;
         let ret = if main {
             for part in ["u8", "or", "CliError"] {
-                self.need(part, code)?;
+                self.need(part, code).map_err(signature)?;
             }
             Ty::U8
         } else {
             self.ty()?
         };
+        if self.role == Role::Contract || implementation.is_some() {
+            for (param, _) in &params {
+                if matches!(param.id.as_str(), "here" | "nothing") {
+                    self.diagnostics.push(Diagnostic::declaration(
+                        param.pos,
+                        "arena.contract",
+                        "parameter name conflicts with a lifetime contract",
+                    ));
+                }
+            }
+        }
         let body = if self.role == Role::Contract {
-            self.need("stores", "contract.stores")?;
-            self.need("nothing", "contract.stores")?;
-            self.need("returns", "contract.returns")?;
-            self.need("nothing", "contract.returns")?;
+            self.eat("\n")?;
+            self.need("stores", "arena.stores")?;
+            self.need("nothing", "arena.stores")?;
+            self.eat("\n")?;
+            self.need("returns", "arena.return-origin")?;
+            if !self.eat("nothing")? {
+                loop {
+                    let origin = self.word("arena.return-origin")?;
+                    if origin.id != "here" && !params.iter().any(|(param, _)| param.id == origin.id)
+                    {
+                        self.diagnostics.push(Diagnostic::declaration(
+                            origin.pos,
+                            "arena.return-origin",
+                            "unknown return origin",
+                        ));
+                    }
+                    if !self.eat(",")? {
+                        break;
+                    }
+                }
+            }
             vec![]
         } else {
             self.block()?
@@ -345,6 +399,7 @@ impl<'a> Parser<'a> {
 
     fn enter(&mut self) -> Result<()> {
         self.depth += 1;
+        self.peak = self.peak.max(self.depth);
         if self.depth > 256 {
             return Err(self.error("src.nesting-limit", "nesting exceeds 256 levels"));
         }
@@ -353,12 +408,12 @@ impl<'a> Parser<'a> {
 
     fn block(&mut self) -> Result<Block> {
         self.enter()?;
-        self.need("{", "parse.body")?;
+        self.need("{", "syntax.grammar")?;
         self.eat("\n")?;
         let mut block = vec![];
         while !self.eat("}")? {
             if self.token.kind == Kind::End {
-                return Err(self.error("parse.body", "expected '}'"));
+                return Err(self.error("syntax.grammar", "expected '}'"));
             }
             block.push(self.stmt()?);
             self.sep(true)?;
@@ -367,18 +422,41 @@ impl<'a> Parser<'a> {
         Ok(block)
     }
 
+    fn conditional(&mut self) -> Result<Statement> {
+        let cond = self.expr()?;
+        let yes = self.block()?;
+        let no = if self.token.text == "elif" {
+            self.enter()?;
+            let pos = self.advance()?.start;
+            let nested = Stmt {
+                pos,
+                kind: self.conditional()?,
+            };
+            self.depth -= 1;
+            vec![nested]
+        } else if self.eat("else")? {
+            if self.token.text == "if" {
+                return Err(self.error("if.elif", "use elif for another condition"));
+            }
+            self.block()?
+        } else {
+            vec![]
+        };
+        Ok(Statement::If(cond, yes, no))
+    }
+
     fn stmt(&mut self) -> Result<Stmt> {
         let pos = self.token.start;
         let kind = match self.token.text {
             "fix" | "var" => {
                 let mutable = self.advance()?.text == "var";
-                let name = self.name("parse.binding")?;
+                let name = self.binding("var.decl")?;
                 let ty = if self.eat(":")? {
                     Some(self.ty()?)
                 } else {
                     None
                 };
-                self.need("=", "parse.binding")?;
+                self.need("=", "var.decl")?;
                 Statement::Bind(mutable, name, ty, self.expr()?)
             }
             "return" => {
@@ -390,24 +468,10 @@ impl<'a> Parser<'a> {
                 })
             }
             "{" => Statement::Scope(self.block()?),
-            "if" | "elif" => {
+            "elif" => return Err(self.error("if.elif", "elif must follow an if branch")),
+            "if" => {
                 self.advance()?;
-                let cond = self.expr()?;
-                let yes = self.block()?;
-                let no = if self.token.text == "elif" {
-                    self.enter()?;
-                    let nested = self.stmt()?;
-                    self.depth -= 1;
-                    vec![nested]
-                } else if self.eat("else")? {
-                    if self.token.text == "if" {
-                        return Err(self.error("if.elif", "use elif for another condition"));
-                    }
-                    self.block()?
-                } else {
-                    vec![]
-                };
-                Statement::If(cond, yes, no)
+                self.conditional()?
             }
             "loop" | "while" => {
                 let test = if self.advance()?.text == "loop" {
@@ -425,7 +489,7 @@ impl<'a> Parser<'a> {
                 let name = if self.token.text == "_" {
                     self.word("for.variable")?
                 } else {
-                    self.name("for.variable")?
+                    self.binding("for.variable")?
                 };
                 self.need("in", "for.range")?;
                 let lo = self.expr()?;
@@ -447,7 +511,7 @@ impl<'a> Parser<'a> {
                 let lhs = self.expr()?;
                 if self.token.text == "=" || crate::lexer::compound(self.token.text).is_some() {
                     let op = self.advance()?.text.trim_end_matches('=').to_owned();
-                    Statement::Assign(lhs, op, self.expr()?)
+                    Statement::Assign(lhs, op, self.prev, self.expr()?)
                 } else {
                     Statement::Eval(lhs)
                 }
@@ -461,13 +525,14 @@ impl<'a> Parser<'a> {
     }
 
     fn prec(&mut self, min: u8) -> Result<Expr> {
+        let outer_peak = std::mem::take(&mut self.peak);
         self.enter()?;
         let t = self.token;
         let kind = match t.text {
             "(" => {
                 self.advance()?;
                 let e = self.expr()?;
-                self.need(")", "parse.paren")?;
+                self.need(")", "syntax.grammar")?;
                 e.kind
             }
             "not" | "~" | "-" => {
@@ -483,23 +548,29 @@ impl<'a> Parser<'a> {
                 Expression::Number(t.text.into())
             }
             _ => {
-                let name = self.name("parse.expr")?;
+                let name = self.name("syntax.grammar")?;
                 let callee = if self.eat(".")? {
                     let module = self
                         .uses
                         .get(&name.id)
                         .ok_or_else(|| {
-                            Diagnostic::new(t.start, "module.alias", "unknown module alias")
+                            Diagnostic::new(t.start, "module.qualified", "unknown module alias")
                         })?
                         .id
                         .clone();
-                    let member = self.name("parse.member")?;
+                    let member = self.name("module.qualified")?;
                     if self.token.text != "(" {
-                        return Err(self.error("parse.args", "expected argument list"));
+                        return Err(self.error("fn.call", "expected argument list"));
                     }
-                    qualify(&module, &member.id)
+                    Name {
+                        pos: member.pos,
+                        id: qualify(&module, &member.id),
+                    }
                 } else {
-                    qualify(self.module, &name.id)
+                    Name {
+                        pos: name.pos,
+                        id: qualify(self.module, &name.id),
+                    }
                 };
                 if self.eat("(")? {
                     let open = self.prev;
@@ -508,7 +579,7 @@ impl<'a> Parser<'a> {
                         loop {
                             args.push(self.expr()?);
                             if !self.more(open, ")")? {
-                                self.need(")", "parse.args")?;
+                                self.need(")", "fn.call")?;
                                 break;
                             }
                         }
@@ -520,7 +591,6 @@ impl<'a> Parser<'a> {
             }
         };
         let mut expr = Expr { pos: t.start, kind };
-        let mut chain = 0;
         loop {
             let op = self.token;
             let level = match op.text {
@@ -538,8 +608,9 @@ impl<'a> Parser<'a> {
             if level < min {
                 break;
             }
-            chain += 1;
-            if chain + self.depth > 256 {
+            // 既に読んだ左辺全体が新しい演算子の子になる。
+            self.peak += 1;
+            if self.peak > 256 {
                 return Err(self.error("src.nesting-limit", "nesting exceeds 256 levels"));
             }
             self.advance()?;
@@ -555,6 +626,7 @@ impl<'a> Parser<'a> {
                 kind: Expression::Binary(op.text.into(), Box::new(expr), Box::new(rhs)),
             };
         }
+        self.peak = self.peak.max(outer_peak);
         self.depth -= 1;
         Ok(expr)
     }
@@ -573,4 +645,137 @@ fn snake(id: &str, upper: bool) -> bool {
         && id
             .chars()
             .all(|c| letter(c) || c == '_' || c.is_ascii_digit())
+}
+
+fn reserved(word: &str) -> bool {
+    Ty::primitive(word).is_some()
+        || matches!(
+            word,
+            "platform"
+                | "loop"
+                | "rev"
+                | "not"
+                | "elif"
+                | "self"
+                | "textbuf"
+                | "allow"
+                | "fn"
+                | "mut"
+                | "ref"
+                | "or"
+                | "return"
+                | "text"
+                | "Cli"
+                | "CliError"
+                | "fix"
+                | "var"
+                | "for"
+                | "in"
+                | "if"
+                | "else"
+                | "while"
+                | "break"
+                | "continue"
+                | "true"
+                | "false"
+                | "use"
+                | "impl"
+                | "struct"
+                | "enum"
+                | "match"
+                | "len"
+                | "as"
+                | "fail"
+                | "panic"
+                | "new"
+                | "idx"
+                | "scratch"
+                | "commit"
+                | "stores"
+                | "returns"
+                | "param"
+                | "TextBuf"
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contract_layout_and_contextual_names() {
+        for first in [" ", "\n    "] {
+            for second in [" ", "\n    "] {
+                for origins in ["nothing", "a, b", "here"] {
+                    let source = format!(
+                        "fn f(a:u8,b:u8)->u8{first}stores nothing{second}returns {origins}"
+                    );
+                    let (_, errors) = parse(&source, Role::Contract, "m");
+                    assert!(errors.is_empty(), "{source}: {errors:?}");
+                }
+            }
+        }
+        for name in ["here", "nothing"] {
+            let decl = format!("fn f({name}:u8)->u8");
+            let (_, errors) = parse(
+                &format!("{decl} stores nothing returns nothing"),
+                Role::Contract,
+                "m",
+            );
+            assert_eq!(errors[0].code, "arena.contract");
+            let (_, errors) = parse(
+                &format!("{decl} {{return {name}}}"),
+                Role::Implementation,
+                "m",
+            );
+            assert!(errors.is_empty());
+        }
+        let (_, errors) = parse(
+            "fn f(x:u8)->u8 stores nothing returns x, y",
+            Role::Contract,
+            "m",
+        );
+        assert_eq!(errors[0].code, "arena.return-origin");
+    }
+
+    #[test]
+    fn aliases_conflict_at_the_use_site() {
+        for stmt in [
+            "fn f(m:u8)->u8{return m}",
+            "fn f()->void{for m in 0..<1 {}}",
+            "fn f()->void{fix m=1}",
+        ] {
+            let source = format!("use lib as m\n{stmt}");
+            let (_, errors) = parse(&source, Role::Implementation, "other");
+            assert_eq!(
+                (errors[0].code, errors[0].offset),
+                ("module.use-unique", 11)
+            );
+        }
+    }
+
+    #[test]
+    fn retired_keywords_are_available_as_names() {
+        for word in [
+            "ifexpr",
+            "matchexpr",
+            "fnshape",
+            "needs",
+            "soa",
+            "nil",
+            "let",
+            "defer",
+            "errdefer",
+            "log",
+            "recover",
+            "expr",
+            "with",
+            "error",
+            "static",
+        ] {
+            let source = format!("fn f({word}: u8) -> u8 {{ return {word} }}");
+            let (_, errors) = parse(&source, Role::Implementation, "m");
+            assert!(errors.is_empty(), "{source}: {errors:?}");
+        }
+    }
 }

@@ -43,7 +43,7 @@ impl<'a> Lexer<'a> {
                 b' ' | b'\t' => (),
                 b'\r' if bytes.get(self.pos + 1) == Some(&b'\n') => (),
                 b'\r' => {
-                    return Err(Diagnostic::new(
+                    return Err(Diagnostic::lexical(
                         self.pos,
                         "src.newline",
                         "unexpected carriage return",
@@ -84,9 +84,9 @@ impl<'a> Lexer<'a> {
                             break;
                         }
                         Some(b'\n') | None => {
-                            return Err(Diagnostic::new(
+                            return Err(Diagnostic::lexical(
                                 start,
-                                "lex.string",
+                                "text.template",
                                 "unterminated string",
                             ));
                         }
@@ -119,7 +119,7 @@ impl<'a> Lexer<'a> {
                     || bytes.get(self.pos) == Some(&b'.')
                         && bytes.get(self.pos + 1).is_some_and(u8::is_ascii_digit)
                 {
-                    return Err(Diagnostic::new(
+                    return Err(Diagnostic::lexical(
                         start,
                         "lit.integer",
                         "invalid integer literal",
@@ -152,7 +152,7 @@ impl<'a> Lexer<'a> {
                         || bytes[start - 1].is_ascii_whitespace()
                         || bytes.get(self.pos).is_none_or(u8::is_ascii_whitespace))
                 {
-                    return Err(Diagnostic::new(
+                    return Err(Diagnostic::lexical(
                         start,
                         "for.range-spacing",
                         "range bounds must touch the operator",
@@ -163,9 +163,9 @@ impl<'a> Lexer<'a> {
             _ => {
                 let ch = self.source[start..].chars().next().unwrap();
                 self.pos = start + ch.len_utf8();
-                return Err(Diagnostic::new(
+                return Err(Diagnostic::lexical(
                     start,
-                    "lex.character",
+                    "syntax.grammar",
                     format!("unexpected character {ch:?}"),
                 ));
             }
@@ -256,7 +256,7 @@ mod tests {
     fn invalid_characters_report_the_first_byte() {
         let mut lexer = Lexer::new("  鈴7");
         let error = lexer.next().unwrap_err();
-        assert_eq!((error.code, error.offset), ("lex.character", 2));
+        assert_eq!((error.code, error.offset), ("syntax.grammar", 2));
         assert_eq!(lexer.next().unwrap().text, "7");
     }
 }

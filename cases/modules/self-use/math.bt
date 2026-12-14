@@ -1,0 +1,2 @@
+use math as other
+impl fn inc(n: u8) -> u8 { return n }

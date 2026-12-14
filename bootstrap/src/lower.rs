@@ -37,7 +37,77 @@ pub fn prototype(f: &Func) -> String {
     s
 }
 
+// 宣言の違反は本体の式の検査よりも先に選ぶ。
+pub fn check_names(f: &Func, symbols: &BTreeMap<String, &Func>) -> Result<()> {
+    let module = f.name.id.rsplit_once("::").map_or("", |p| p.0);
+    let mut scopes = Scopes {
+        module,
+        symbols,
+        names: vec![Default::default()],
+    };
+    for (name, _) in &f.params {
+        scopes.bind(name)?;
+    }
+    scopes.block(&f.body)
+}
+
+struct Scopes<'a> {
+    module: &'a str,
+    symbols: &'a BTreeMap<String, &'a Func>,
+    names: Vec<std::collections::BTreeSet<&'a str>>,
+}
+
+impl<'a> Scopes<'a> {
+    fn bind(&mut self, name: &'a Name) -> Result<()> {
+        if name.id == "_" {
+            return Ok(());
+        }
+        let (current, outer) = self.names.split_last_mut().unwrap();
+        if !current.insert(&name.id) {
+            return Err(Diagnostic::declaration(
+                name.pos,
+                "decl.duplicate",
+                "duplicate declaration",
+            ));
+        }
+        if outer.iter().any(|scope| scope.contains(name.id.as_str()))
+            || self.symbols.contains_key(&qualify(self.module, &name.id))
+        {
+            return Err(Diagnostic::declaration(
+                name.pos,
+                "decl.shadowing",
+                "cannot shadow an outer declaration",
+            ));
+        }
+        Ok(())
+    }
+
+    fn block(&mut self, block: &'a Block) -> Result<()> {
+        self.names.push(Default::default());
+        for stmt in block {
+            match &stmt.kind {
+                Statement::Bind(_, name, ..) => self.bind(name)?,
+                Statement::For(name, _, _, _, _, body) => {
+                    self.names.push(Default::default());
+                    self.bind(name)?;
+                    self.block(body)?;
+                    self.names.pop();
+                }
+                Statement::If(_, yes, no) => {
+                    self.block(yes)?;
+                    self.block(no)?;
+                }
+                Statement::Scope(body) | Statement::While(_, body) => self.block(body)?,
+                _ => {}
+            }
+        }
+        self.names.pop();
+        Ok(())
+    }
+}
+
 pub fn compile(f: &Func, symbols: &BTreeMap<String, &Func>) -> Result<String> {
+    check_names(f, symbols)?;
     let mut lower = Lower {
         symbols,
         locals: BTreeMap::new(),
@@ -109,25 +179,6 @@ impl Lower<'_> {
         if name.id == "_" {
             return Ok(());
         }
-        if self.symbols.contains_key(&qualify(self.module, &name.id))
-            || self
-                .locals
-                .get(&name.id)
-                .is_some_and(|v| v.depth != self.depth)
-        {
-            return Err(Diagnostic::new(
-                name.pos,
-                "decl.shadowing",
-                "cannot shadow an outer declaration",
-            ));
-        }
-        if self.locals.contains_key(&name.id) {
-            return Err(Diagnostic::new(
-                name.pos,
-                "decl.duplicate",
-                "duplicate declaration",
-            ));
-        }
         if ty == Ty::Void {
             return Err(Diagnostic::new(name.pos, "type.void", "cannot store void"));
         }
@@ -177,7 +228,11 @@ impl Lower<'_> {
                 if v.ty == Ty::Void || v.ty == Ty::Cli {
                     return Err(Diagnostic::new(
                         pos,
-                        "type.store",
+                        if v.ty == Ty::Cli {
+                            "cli.capability"
+                        } else {
+                            "type.void"
+                        },
                         "this value cannot be stored",
                     ));
                 }
@@ -190,11 +245,11 @@ impl Lower<'_> {
                 self.line("}");
                 return Ok(exits);
             }
-            Statement::Assign(dest, op, rhs) => {
+            Statement::Assign(dest, op, op_pos, rhs) => {
                 let Expression::Var(id) = &dest.kind else {
                     return Err(Diagnostic::new(
                         pos,
-                        "assign.place",
+                        "assign.target",
                         "expected an assignment target",
                     ));
                 };
@@ -210,7 +265,7 @@ impl Lower<'_> {
                 let value = if op.is_empty() {
                     self.expr(rhs, Some(&local.ty))?
                 } else {
-                    self.binary(pos, op, dest, rhs, Some(&local.ty))?
+                    self.binary(*op_pos, op, dest, rhs, Some(&local.ty))?
                 };
                 self.line(format!("{} = {};", local.c, value.c));
             }
@@ -225,7 +280,7 @@ impl Lower<'_> {
                     _ => {
                         return Err(Diagnostic::new(
                             pos,
-                            "type.return",
+                            "fn.return",
                             "return does not match the function signature",
                         ));
                     }
@@ -328,9 +383,9 @@ impl Lower<'_> {
     }
 
     fn local(&self, id: &str, pos: usize) -> Result<&Local> {
-        self.locals
-            .get(id)
-            .ok_or_else(|| Diagnostic::new(pos, "name.unknown", format!("unknown variable '{id}'")))
+        self.locals.get(id).ok_or_else(|| {
+            Diagnostic::new(pos, "decl.local-scope", format!("unknown variable '{id}'"))
+        })
     }
 
     fn hint(&self, expr: &Expr) -> Option<Ty> {
@@ -339,7 +394,7 @@ impl Lower<'_> {
             Number(_) => None,
             Bool(_) => Some(Ty::Bool),
             Var(id) => self.locals.get(id).map(|v| v.ty.clone()),
-            Call(id, _) => self.symbols.get(id).map(|f| f.ret.clone()),
+            Call(name, _) => self.symbols.get(&name.id).map(|f| f.ret.clone()),
             Binary(op, _, _) if is_comparison(op) || op == "&&" || op == "||" => Some(Ty::Bool),
             Binary(_, a, b) => self.hint(a).or_else(|| self.hint(b)),
             Unary(_, e) => self.hint(e),
@@ -369,14 +424,24 @@ impl Lower<'_> {
                     c: v.c.clone(),
                 }
             }
-            Call(id, args) => {
+            Call(name, args) => {
+                let id = &name.id;
                 let f = *self.symbols.get(id).ok_or_else(|| {
-                    Diagnostic::new(p, "name.function", format!("unknown function '{id}'"))
+                    let code = if name.pos != p
+                        && id
+                            .rsplit_once("::")
+                            .is_some_and(|(module, _)| module != self.module)
+                    {
+                        "module.qualified"
+                    } else {
+                        "fn.call"
+                    };
+                    Diagnostic::new(name.pos, code, format!("unknown function '{id}'"))
                 })?;
                 if id == "main" || args.len() != f.params.len() {
                     return Err(Diagnostic::new(
                         p,
-                        "call.arguments",
+                        "fn.call",
                         "invalid callee or argument count",
                     ));
                 }
@@ -402,14 +467,16 @@ impl Lower<'_> {
                 {
                     return literal(n, p, expected, true);
                 }
-                let v = self.expr(inner, expected)?;
+                // 格納先への拡大は、オペランドの型幅で演算した後に行う。
+                let operand = self.hint(inner);
+                let v = self.expr(inner, operand.as_ref().or(expected))?;
                 let rhs = match (&v.ty, op.as_str()) {
                     (Ty::Bool, "not") => format!("!{}", v.c),
                     (Ty::Int(_, width), "-" | "~") => {
                         let unsigned = unsigned_width(*width);
                         wrap(&v.ty, format!("{op}(({unsigned}){})", v.c))
                     }
-                    _ => return Err(Diagnostic::new(p, "type.unary", "invalid unary operand")),
+                    _ => return Err(Diagnostic::new(p, "type.expected", "invalid unary operand")),
                 };
                 self.temp(v.ty, rhs)
             }
@@ -426,11 +493,22 @@ impl Lower<'_> {
             }
             return Err(Diagnostic::new(
                 p,
-                "type.mismatch",
+                "type.expected",
                 format!("expected {}", target.c()),
             ));
         }
         Ok(v)
+    }
+
+    // 比較に直接書いた数は相手の幅へ切り詰めない。i64 に収まらない
+    // 正のリテラルにも、相手が u64 ならその全範囲を使える。
+    fn comparison_operand(&mut self, expr: &Expr, other: &Expr) -> Result<Value> {
+        if let Expression::Number(n) = &expr.kind
+            && let Some(ty @ Ty::Int(false, 64)) = self.hint(other)
+        {
+            return literal(n, expr.pos, Some(&ty), false);
+        }
+        self.expr(expr, None)
     }
 
     fn binary(
@@ -451,8 +529,8 @@ impl Lower<'_> {
             return Ok(v);
         }
         if is_comparison(op) {
-            let a = self.expr(left, None)?;
-            let b = self.expr(right, None)?;
+            let a = self.comparison_operand(left, right)?;
+            let b = self.comparison_operand(right, left)?;
             let test = match (&a.ty, &b.ty) {
                 (Ty::Int(..), Ty::Int(..)) => {
                     format!("(__int128){} {op} (__int128){}", a.c, b.c)
@@ -463,15 +541,26 @@ impl Lower<'_> {
                 _ => {
                     return Err(Diagnostic::new(
                         p,
-                        "type.compare",
+                        "expr.equality",
                         "incompatible types for comparison",
                     ));
                 }
             };
             return Ok(self.temp(Ty::Bool, test));
         }
-        let hint = self.hint(left).or_else(|| self.hint(right));
-        let ty = hint.as_ref().or(expected);
+        let lhs = self.hint(left);
+        let rhs = self.hint(right);
+        if matches!(op, "+" | "-" | "*" | "/" | "%" | "%%" | "&" | "|" | "^")
+            && matches!((&lhs, &rhs), (Some(Ty::Int(..)), Some(Ty::Int(..))))
+            && lhs != rhs
+        {
+            return Err(Diagnostic::new(
+                p,
+                "width.same-type",
+                "integer operands must have the same type",
+            ));
+        }
+        let ty = lhs.as_ref().or(rhs.as_ref()).or(expected);
         let a = self.expr(left, ty)?;
         let b = self.expr(right, Some(&a.ty))?;
         if let Ty::Int(_, bits) = a.ty
@@ -483,7 +572,7 @@ impl Lower<'_> {
         }
         Err(Diagnostic::new(
             p,
-            "type.binary",
+            "type.expected",
             "invalid operands or unsupported operator",
         ))
     }
@@ -494,7 +583,7 @@ fn literal(text: &str, pos: usize, expected: Option<&Ty>, neg: bool) -> Result<V
     let Ty::Int(signed, bits) = ty else {
         return Err(Diagnostic::new(
             pos,
-            "type.mismatch",
+            "type.expected",
             "expected a non-integer value",
         ));
     };
@@ -513,15 +602,17 @@ fn literal(text: &str, pos: usize, expected: Option<&Ty>, neg: bool) -> Result<V
                 ),
             )
         })?;
-    let value = if neg {
-        0u128.wrapping_sub(magnitude)
+    // INT64_MIN の絶対値は符号付きの C 整数リテラルでは表現できない。
+    let c = if !signed {
+        format!("UINT64_C({magnitude})")
+    } else if neg && magnitude == 1 << 63 {
+        "INT64_MIN".into()
+    } else if neg {
+        format!("(-INT64_C({magnitude}))")
     } else {
-        magnitude
+        format!("INT64_C({magnitude})")
     };
-    Ok(Value {
-        c: wrap(&ty, format!("UINT64_C({})", value & ((1u128 << bits) - 1))),
-        ty,
-    })
+    Ok(Value { c, ty })
 }
 
 fn unsigned_width(bits: u8) -> &'static str {
@@ -530,7 +621,7 @@ fn unsigned_width(bits: u8) -> &'static str {
 
 fn wrap(ty: &Ty, expr: String) -> String {
     match ty {
-        Ty::Int(true, bits) => format!("batt_i{bits}((uint{bits}_t)({expr}))"),
+        Ty::Int(true, bits) => format!("((int{bits}_t)(uint{bits}_t)({expr}))"),
         _ => format!("(({})({expr}))", ty.c()),
     }
 }

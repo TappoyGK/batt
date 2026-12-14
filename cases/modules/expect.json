@@ -1,10 +1,21 @@
 {
   "folder": "run 7",
   "mutual": "run 9",
-  "duplicate-alias": "module.alias 3:5",
-  "private": "name.function 5:12",
-  "no-header": "module.contract 2:5",
-  "no-impl": "module.missing math.bh:1:4",
-  "mismatch": "module.impl math.bt:1:9",
-  "cycle": "module.cycle loop.bh:1:5"
+  "duplicate-alias": "module.use-unique 3:14",
+  "private": "module.qualified 5:14",
+  "no-header": "module.files 2:5",
+  "no-impl": "module.impl-fn math.bh:1:4",
+  "mismatch": "module.impl-fn math.bt:1:9",
+  "cycle": "module.use-cycle loop.bh:1:5",
+  "self-use": "module.use-unique math.bt:1:5",
+  "alias-local": "module.use-unique 2:13",
+  "parameter-name": "module.impl-fn math.bt:1:9",
+  "case-sensitive": "module.files 2:5",
+  "entry-header": "module.entry 1:1",
+  "order-stage": "lit.integer zed.bt:1:26",
+  "order-path": "lit.range alpha.bt:1:23",
+  "order-position": "module.files 2:5",
+  "order-decl": "decl.duplicate beta.bt:3:5",
+  "entry-use": "module.entry math.bh:1:5",
+  "quoted": "module.files 2:5"
 }

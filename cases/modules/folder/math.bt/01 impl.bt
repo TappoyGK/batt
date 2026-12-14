@@ -1,1 +1,1 @@
-impl fn inc(x: u8) -> u8 {return add(x,1)}
+impl fn inc(n: u8) -> u8 {return add(n,1)}

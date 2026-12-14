@@ -6,9 +6,16 @@
   "comparisons": "run 42",
   "bool-chain": "expr.associativity 4:19",
   "range-chain": "expr.associativity 5:11",
-  "wrong-type": "type.mismatch 5:8",
+  "wrong-type": "type.expected 5:8",
   "readonly": "var.fix-assign 5:1",
   "missing-return": "fn.fallthrough 5:1",
   "bad-break": "loop.jump-context 4:1",
-  "empty-call": "call.arguments 4:8"
+  "empty-call": "fn.call 4:8",
+  "unary-width": "run 42",
+  "compare-u64": "run 42",
+  "mixed-add": "width.same-type 6:13",
+  "mixed-bits": "width.same-type 6:13",
+  "mixed-assign": "width.same-type 6:3",
+  "orphan-elif": "if.elif 4:1",
+  "context-names": "run 42"
 }

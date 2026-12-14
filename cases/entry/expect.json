@@ -1,12 +1,12 @@
 {
   "minimal": "ok",
   "max": "ok",
-  "no-platform": "entry.platform 1:1",
-  "immutable-io": "entry.signature 3:13",
-  "mutable-args": "entry.signature 3:28",
-  "bad-result": "entry.signature 3:43",
-  "no-cli-error": "entry.signature 3:46",
+  "no-platform": "prog.platform 1:1",
+  "immutable-io": "prog.main 3:4",
+  "mutable-args": "prog.main 3:4",
+  "bad-result": "prog.main 3:4",
+  "no-cli-error": "prog.main 3:4",
   "overflow": "lit.range 4:12",
-  "trailing-char": "lex.character 6:1",
-  "trailing-word": "parse.trailing 6:1"
+  "trailing-char": "syntax.grammar 6:1",
+  "trailing-word": "decl.top-level 6:1"
 }
