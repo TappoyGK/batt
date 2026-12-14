@@ -1,0 +1,12 @@
+platform std:cli
+use std:option(Item = u8) as build
+use std:option(Item = u8) as also
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix a = build.Option.Some(42)
+fix b: also.Option = a
+return match b {
+    also.Option.None => 0
+    also.Option.Some(n) => n
+}
+}

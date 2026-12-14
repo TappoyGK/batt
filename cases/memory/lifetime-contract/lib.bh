@@ -1,0 +1,1 @@
+fn read(a: text) -> text stores nothing returns nothing

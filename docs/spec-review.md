@@ -1,10 +1,10 @@
 # Batt v0.1.0 言語仕様のレビュー資料
 
-[仕様本文](spec.md)と Suz の規則の対応を示す。[PR #1 のレビュー](https://github.com/TappoyGK/batt/pull/1#issuecomment-7694157059)で決まった内容を当初の案番号に沿って記す。未決の綴りや仮の型名は、仕様例の合否を固定する根拠にしない。
+[仕様本文](spec.md)と Suz の規則の対応を示す。[PR #1 のレビュー](https://github.com/TappoyGK/batt/pull/1#issuecomment-7694157059)で決まった内容を当初の案番号に沿って記す。レビューで決まっていなかった名前や型には、下記の実装上の選択を使った。
 
 ## 読み合わせの基準
 
-1. 拡張子はこのプロジェクトで決めた [5 種類](../PLAN.md#ファイル拡張子)を使う。単体参照、配列の生成、呼び出し時の更新の表記は [Batt #2](https://github.com/TappoyGK/batt/issues/2)、比較連鎖と `text` からの型変換は [Batt #3](https://github.com/TappoyGK/batt/issues/3)、`TextBuf` の等値比較とハッシュは [Batt #4](https://github.com/TappoyGK/batt/issues/4) の決定に従う。以下では当初の案番号を維持し、決定と未決の点を分ける。
+1. 拡張子はこのプロジェクトで決めた [5 種類](../PLAN.md#ファイル拡張子)を使う。単体参照、配列の生成、呼び出し時の更新の表記は [Batt #2](https://github.com/TappoyGK/batt/issues/2)、比較連鎖と `text` からの型変換は [Batt #3](https://github.com/TappoyGK/batt/issues/3)、`TextBuf` の等値比較とハッシュは [Batt #4](https://github.com/TappoyGK/batt/issues/4) の決定に従う。以下では当初の案番号を維持し、決定と実装上の選択を分ける。
 2. 取得済みの Suz #432 本文の第 1 部を v0.1.0 の範囲とする。第 2 部は後の版、第 3 部は不採用。議論中の例が最終決定と異なるときは本文を採る。
 3. 変更が書かれていない規則は Suz を引き継ぐ。手元の Suz `fd0505a` の `docs/spec.md` と仕様例を基準にした。モジュールは同じリポジトリの `142af6d` の `docs/spec.md` にある #81・#82 の `module.*` を参照した。`commit` の字句的な対応は [Suz #406](https://github.com/TappoyGK/suz/issues/406) 本文の §2 と照合した。
 4. 現在のコンパイラの受理・拒否を仕様の根拠にしない。#432 と Suz の規則が重なるところは、変更の及ぶ範囲を以下で示す。
@@ -96,13 +96,13 @@ cannot hash a TextBuf (use buf.text().hash()) [value.hash]
 
 | 対象 | 要件 | 案と確認点 |
 |---|---|---|
-| 等値比較とハッシュ | 通常整数、`idx`、`bool`、`text`、ペイロードなし列挙型。`text` のハッシュは共通 C で計算 | `.hash()` の結果型を `u64` とする案。型の異なる整数を相互に比較できる場合のハッシュの共通化は未決 |
+| 等値比較とハッシュ | 通常整数、`idx`、`bool`、`text`、ペイロードなし列挙型。`text` のハッシュは共通 C で計算 | 実装では結果を `u64` とした。整数は `u64` に変換したビット列、文字列は FNV-1a の64ビット値を使う |
 | `TextBuf` | 追加専用。`#add`、`.text()` と過去の内容の保持。#2 に従い `textbuf[容量] 式` は容量指定、`textbuf (["A"][0])` は配列要素を使う | 容量を `idx` で扱い、Suz の初期容量の規則を引き継ぐ |
-| `text.from_utf8` | 不正な先頭位置を返し、成功時は独立領域にコピー | `enum Utf8Error { Invalid(idx) }` を返す型とする案。不完全な末尾などの位置を例で固定する必要がある |
+| `text.from_utf8` | 不正な先頭位置を返し、成功時は独立領域にコピー | 実装では `enum Utf8Error { Invalid(idx) }` を使う。過長形式、不正な継続バイト、不完全な末尾では不正な列の先頭位置を返す |
 | `std:option` | 型を一つ受け取る通常のタグ付き列挙値 | `Option.None` と `Option.Some(item)` はコメント 7670381684 の具体例を採った |
 | `std:list` | `use std:list(Item = text) as names` で `names.empty() -> names.List`、`#push`、`view() -> ref [Item]`。拡張前のビューを保持 | `#push` は要素の参照と拡張領域の両方、`view` は受け手由来の参照を契約に含める |
 | `std:cli` のパス | 全て `path: text` の値渡しに統一。埋め込み NUL のパスは `InvalidPath` | `io.*#read_text(path)` など。自動参照変換は行わない |
-| `std:cli` の結果 | `list_dir` の失敗と空の成功、`run` の起動失敗と `Code(u8)`・`Signal(u8)` を区別 | ディレクトリ項目と終了結果の型名、`CliError` 全列挙子、標準出力などのメソッド名、診断と終了値の対応は未決 |
+| `std:cli` の結果 | `list_dir` の失敗と空の成功、`run` の起動失敗と `Code(u8)`・`Signal(u8)` を区別 | 実装では `DirEntry`、`Exit` と下記の `CliError` を使う |
 | 入口引数 | `args: ref [text]` から `argv[0]` を除く。不正 UTF-8 なら入口を呼ばず終了コード 1 | `runtime/cli.c` の挙動と一致 |
 
 ## 案5 書き込み経路と参照先全体
@@ -161,18 +161,29 @@ Suz の言語仕様とツール仕様の区別に合わせ、ソースの意味�
 - 通常整数の折り返しは 32 ビット以上の符号なし演算と演算ごとの幅への切り戻しで実現し、C の整数昇格による符号付きオーバーフローを避ける。符号付きの結果は `(intN_t)(uintN_t)(式)` で得る。整数リテラルは C の定数として出力する。`idx` の途中の数学値は別に扱う。
 - 公開型の値の配置は契約から判明する。非公開の指定型の配置は内部ヘッダーで渡す。`std:option` はタグ付き `union` を使う。v0.2.0 まで生成 C は決定的な順で一つにまとめる。分割キャッシュ、並列化、汎用プラットフォーム、`batt run` と `batt test` は v0.3.0 以降である。
 
-## 先行した実装との相違
+## v0.1.0 の実装上の選択
 
-レビュー時点のソースと照合した例。すべての実装差分を列挙したものではない。
+第1部とレビューで具体名や容量が決まらなかった箇所を記録する。これらは PR #1 でレビューする選択である。
 
-| 箇所 | 現在のコード | 仕様本文 |
+- `scratch` の開始時には空の領域を置く。容量の先取りはせず、確保ごとに整列したブロックを領域のリストに追加する。`commit` は確保先を親に切り替える。回収時には抜けた一時領域のブロックだけを解放する。初期容量の選択は [Suz #406](https://github.com/TappoyGK/suz/issues/406) の入れ子規則と独立である。
+- `TextBuf` と `std:list` は確保済み領域の使用末尾を共有する。コピー後の値が末尾に一致しない場合は内容を別領域へ移してから追記する。容量不足時は原則2倍にし、必要量が大きい場合は必要量を使う。
+- `CliError` は `InvalidPath`、`InvalidUtf8`、`Io`、`Spawn`、`Wait`、`InvalidArgument`。入口に到達した失敗は終了コード1にする。呼び出したプログラムの終了状態には `enum Exit { Code(u8), Signal(u8) }` を使う。
+- `DirEntry` は `name: text` と `kind: DirKind` を持つ。`DirKind` は `File`、`Directory`、`Symlink`、`Other`。列挙ではリンクをたどらない。列挙順に依存する処理は利用側で順序を決める。
+
+下表は `io.*#` に続く呼び出しと、成功時の型である。全操作が `or CliError` を返す。
+
+| 呼び出し | 成功型 | 動作 |
 |---|---|---|
-| [parser.rs](../bootstrap/src/parser.rs) | 整数などの公開宣言で `stores nothing`、`returns nothing`、複数の返却元、両句前の改行を受理する | 参照を保存する `stores x -> p` とその寿命検査は未実装 |
-| [project.rs](../bootstrap/src/project.rs) | 通常のモジュールの契約と直接の依存先を照合し、診断を段階・論理パス・位置で選ぶ | 型指定モジュールと寿命の診断は未実装 |
-| 整数 | 固定幅の折り返し、比較、二項ビット演算に対応 | 除算・剰余、`idx` の証明・失敗処理は未実装 |
-| 文字列・標準機能 | 入口が引数列を受け取る | `TextBuf` の型検査、`std:list`、ファイル操作などは未実装 |
+| `read_file(path: text)` | `mut [u8]` | バイト列を読み込む |
+| `read_text(path: text)` | `text` | 読み込んだ領域を UTF-8 として検証する |
+| `write_file(path: text, data: ref [u8])`、`write_text(path: text, data: text)` | `void` | 書き込みとクローズが成功したファイルで置換する |
+| `stdout(data: text)`、`stderr(data: text)` | `void` | NUL を含む全バイトを書き出す |
+| `list_dir(path: text)` | `ref [DirEntry]` | 直下の名前と種類を列挙する |
+| `temp_dir(parent: text)` | `text` | 指定した親に一時ディレクトリを作る |
+| `replace(from: text, to: text)`、`remove(path: text)` | `void` | 原子的に置換する、またはファイルか空ディレクトリを削除する |
+| `run(program: text, args: ref [text])` | `Exit` | 引数を分割せず子を起動し、終了まで待つ |
 
-構造体、失敗の照合、作業領域、ループ不変条件なども、各工程で実装と外部仕様例を規則ごとに照合する。
+`run` はパスにスラッシュがなければ `PATH` の各候補を順に `posix_spawn` に渡す。形式不明の実行ファイルをシェルで再試行しない。環境依存の挙動を避けるため `posix_spawnp` に探索を委ねない。
 
 ## Suz に同名の規則 ID がない箇所
 

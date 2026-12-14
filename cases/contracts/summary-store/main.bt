@@ -1,0 +1,11 @@
+platform std:cli
+fn put(dst: mut text, x: text) -> void { dst.* = x }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix dst = new "old"
+scratch {
+    fix t = "x=${len args}"
+    put(#dst, t)
+}
+return 0
+}

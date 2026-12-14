@@ -1,0 +1,12 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+match text.from_utf8([65, 255]) {
+    ok(_) => { return 0 }
+    fail(e) => {
+        match e {
+            Utf8Error.Invalid(i) => { return if i == 1 { 42 } else { 1 } }
+        }
+    }
+}
+}

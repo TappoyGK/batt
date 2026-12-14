@@ -1,0 +1,9 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix v: u8 = 255
+return match v {
+    0..<128 => 0
+    128..<256 => 42
+}
+}

@@ -1,0 +1,3 @@
+impl fn put(p: mut Proxy, x: text) -> void {
+    p.*.dest.*.item = x
+}

@@ -5,7 +5,17 @@ pub fn check(source: &str) -> Result<String, Diagnostic> {
         return Err(e);
     }
     let symbols = ast.funcs.iter().map(|f| (f.name.id.clone(), f)).collect();
-    lower::compile(&ast.funcs[0], &symbols)
+    lower::compile(
+        &ast.funcs[0],
+        &symbols,
+        &lower::Context {
+            types: &crate::types::Types::standard(),
+            source,
+            file: "main.bt",
+            summaries: &Default::default(),
+        },
+    )
+    .map(|result| result.body)
 }
 
 #[cfg(test)]

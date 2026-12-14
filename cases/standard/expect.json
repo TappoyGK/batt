@@ -1,0 +1,17 @@
+{
+  "views": "run 42",
+  "utf8": "run 42 diagnostic.constant-comparison@8:10 diagnostic.constant-comparison@8:58",
+  "utf8-copy": "run 42",
+  "utf8-error": "run 42",
+  "template": "run 42",
+  "buffer-equal": "expr.equality 5:6",
+  "buffer-hash": "value.hash 5:11",
+  "type-instance": "run 42",
+  "list": "run 42",
+  "user-param": "run 42",
+  "bad-item": "module.argument 2:24",
+  "bad-param": "expr.equality box.bt:1:42",
+  "list-scratch": "arena.store 6:17",
+  "invalid-path": "run 42",
+  "nested": "run 42"
+}

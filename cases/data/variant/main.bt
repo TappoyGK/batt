@@ -1,0 +1,10 @@
+platform std:cli
+enum Token { Number(u8), End }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix a = Token.Number(42)
+return match a {
+    Token.Number(n) => n
+    Token.End => 7
+}
+}

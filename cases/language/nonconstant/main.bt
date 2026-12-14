@@ -1,0 +1,7 @@
+platform std:cli
+fix LIMIT = load()
+fn load() -> u8 { return 42 }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return 0
+}

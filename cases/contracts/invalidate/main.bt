@@ -1,0 +1,11 @@
+platform std:cli
+fn get(a: ref [u8], i: idx) -> u8 {
+    var k = i
+    if k >= len a { return 1 }
+    k = len a
+    return a[k]
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return 0
+}

@@ -1,0 +1,8 @@
+platform std:cli
+enum Color { Red, Green, Blue }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+var n: u8 = 39
+for x in Color { n += x as u8 }
+return n
+}

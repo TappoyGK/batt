@@ -1,0 +1,6 @@
+platform std:cli
+struct Save { io: mut Cli }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return 0
+}

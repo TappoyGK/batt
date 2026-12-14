@@ -1,0 +1,20 @@
+platform std:cli
+@expects(i < len xs)
+@ensures(return <= len xs)
+fn after(xs: ref [u8], i: idx) -> idx {
+    return i + 1
+}
+fn skip(xs: ref [u8]) -> idx {
+    var p: idx = 0
+    while p < len xs @invariant(p <= len xs) @invariant(p <= 18446744073709551615) {
+        if xs[p] != 0 { break }
+        p = after(xs, p)
+    }
+    return p
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix a: ref [u8] = [0, 0, 42]
+fix n = skip(a)
+return a[n] or 1
+}

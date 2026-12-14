@@ -1,0 +1,2 @@
+impl fn make(x: Item) -> Box { return Box { value: x } }
+impl fn get(b: Box) -> Item { return b.value }

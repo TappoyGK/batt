@@ -1,0 +1,1 @@
+fn put(dst: mut text, x: text) -> void stores x -> dst returns nothing

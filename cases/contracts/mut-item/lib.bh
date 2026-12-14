@@ -1,0 +1,2 @@
+param Item
+fn put(dst: mut Item, x: Item) -> void stores x -> dst returns nothing

@@ -1,0 +1,1 @@
+impl fn put(dst: mut Item, x: Item) -> void { dst.* = x }

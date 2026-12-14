@@ -28,7 +28,13 @@ def matches(source, expected, result):
     if result.stdout:
         return False
     if expected == "ok" or expected.startswith("run "):
-        return result.returncode == 0 and not result.stderr
+        warnings = expected.split()[2:]
+        pattern = ""
+        for item in warnings:
+            code, position = item.split("@")
+            pattern += re.escape(f"{source}:{position}: warning: ") + r"[^\n]+ \["
+            pattern += re.escape(code) + r"\]\n +\|\n[0-9]+ \| [^\n]*\n +\| [ \t]*\^+\n"
+        return result.returncode == 0 and re.fullmatch(pattern, result.stderr) is not None
     code, location = expected.split()
     if location.count(":") > 1:
         filename, line, column = location.rsplit(":", 2)

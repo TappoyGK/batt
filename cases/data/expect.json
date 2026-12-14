@@ -1,0 +1,17 @@
+{
+  "point": "run 42",
+  "variant": "run 42",
+  "result": "run 42",
+  "fallback": "run 42",
+  "int-match": "run 42",
+  "missing-arm": "match.exhaustive 5:8",
+  "missing-field": "struct.literal 5:9",
+  "recursive": "struct.recursion 2:8",
+  "or-wrap": "arith.wrap 4:14",
+  "or-fail": "err.or-fail 9:19",
+  "unhandled": "err.must-handle 9:8",
+  "branch-position": "branch.expression 4:13",
+  "public-type": "run 42",
+  "shorthand": "struct.literal 6:17",
+  "void-match": "run 42"
+}

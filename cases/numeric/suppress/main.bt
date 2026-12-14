@@ -1,0 +1,7 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix n: u8 = 42
+fix valid = n < 300 allow [diagnostic.constant-comparison: type boundary]
+return if valid { n } else { 1 }
+}

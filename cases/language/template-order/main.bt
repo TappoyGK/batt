@@ -1,0 +1,12 @@
+platform std:cli
+fn next(x: mut u8) -> u8 {
+x.* += 1
+return x.*
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix x: mut u8 = new 0
+var b = textbuf[2] "A"
+b#add("${next(#x)}${next(#x)}")
+return if b.text() == "A12" { 42 } else { 0 }
+}

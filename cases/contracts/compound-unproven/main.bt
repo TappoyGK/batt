@@ -1,0 +1,10 @@
+platform std:cli
+fn f(a: i8, d: i8) -> i8 {
+    var n = a
+    n /= d
+    return n
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return 0
+}

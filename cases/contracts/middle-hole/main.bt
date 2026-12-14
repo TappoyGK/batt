@@ -1,0 +1,9 @@
+platform std:cli
+fn f(d: i8) -> i8 {
+    if d == 0 { return 1 }
+    return 42 / d
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return 0
+}

@@ -1,0 +1,9 @@
+platform std:cli
+fn f(a: ref [u8], i: idx, j: idx) -> u8 {
+    if i > j || j >= len a { return 0 }
+    return a[i]
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return f([0, 42], 1, 1)
+}

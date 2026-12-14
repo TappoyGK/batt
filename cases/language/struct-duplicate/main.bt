@@ -1,0 +1,6 @@
+platform std:cli
+struct Point { n: u8, n: u8 }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return 0
+}

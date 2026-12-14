@@ -1,0 +1,7 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix m: idx = 18446744073709551615
+fix v: idx = (m + 2) % 3
+return (v as u8) + 40
+}

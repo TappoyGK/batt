@@ -1,0 +1,3 @@
+struct Slot { item: text }
+struct Proxy { dest: mut Slot }
+fn put(p: mut Proxy, x: text) -> void stores x -> p returns nothing

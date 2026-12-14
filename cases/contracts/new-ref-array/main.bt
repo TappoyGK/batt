@@ -1,0 +1,9 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix a: mut ref [u8] = new ([40, 2])
+fix b = a.*
+fix x = b[0] or return 0
+fix y = b[1] or return 0
+return x + y
+}

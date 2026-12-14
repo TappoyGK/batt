@@ -1,0 +1,20 @@
+{
+  "methods": "run 42",
+  "arrays": "run 42",
+  "clone": "run 42",
+  "enum-iteration": "run 42",
+  "read-only": "value.readonly 5:11",
+  "write-index": "array.write 2:38",
+  "marker": "fn.mut-argument 6:3",
+  "scratch-return": "arena.return-lifetime 2:30",
+  "scratch-store": "arena.store 6:5",
+  "scratch-fail": "arena.return-lifetime 5:9",
+  "commit": "run 42",
+  "double": "arena.commit 4:20",
+  "recursive": "arena.recursive-struct 2:8",
+  "lifetime-contract": "arena.return-origin lib.bt:1:33",
+  "proxy": "arena.store-target lib.bt:2:5",
+  "success-proof": "run 42",
+  "cli-copy": "cli.capability 4:14",
+  "cli-save": "cli.capability 2:15"
+}

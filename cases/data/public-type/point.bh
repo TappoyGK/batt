@@ -1,0 +1,2 @@
+struct Pair { x: u8, y: u8 }
+fn sum(p: Pair) -> u8 stores nothing returns nothing

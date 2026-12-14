@@ -1,8 +1,8 @@
 # Batt
 
-v0.1.0 の[言語仕様（レビュー稿）](docs/spec.md)と、[Suz からの変更点・未決事項・先行実装との相違](docs/spec-review.md)を掲載している。以下は開発中のコンパイラの使い方である。
+Batt はモジュールの公開契約に基づいてソースを検査し、C23 を生成する。v0.1.0 のコンパイラは Rust 製で、実行時の領域管理と固定の `std:cli` は C で実装している。
 
-Batt は公開契約から利用側を検査し、C を生成する言語を目指している。現在は Rust 製コンパイラで最小の CLI プログラムをビルドできる。[開発計画](PLAN.md) に版ごとの範囲をまとめている。
+[言語仕様](docs/spec.md) · [Suz との対応とレビューでの決定](docs/spec-review.md) · [仕様例と検証手順](docs/verification.md) · [版ごとの開発計画](PLAN.md)
 
 ## 最小の入口を検査する
 
@@ -13,9 +13,9 @@ cargo build --offline
 ./target/debug/batt check cases/entry/minimal/main.bt
 ```
 
-現在は `platform std:cli` と `fn main(io: mut Cli, args: ref [text]) -> u8 or CliError` を宣言し、入口で 0〜255 の値を返す。仮引数名は変更できる。値を受け取る関数、`fix` / `var`、`if`、`while`、`loop`、`for i in lo..<hi`、`rev i in lo..=hi`、`break`、`continue`、`bool` と固定幅整数（符号付き・なしの8・16・32・64ビット）を利用できる。型指定のない整数リテラルは文脈に従い、手がかりがなければ `i64` とする。[折り返しの例](cases/values/wrap64/main.bt) と [関数とループの例](cases/values/flow/main.bt) を参照。
+入口には `platform std:cli` と `fn main(io: mut Cli, args: ref [text]) -> u8 or CliError` を書く。仮引数名は変更できる。整数リテラルの型は文脈から決め、手がかりがなければ `i64` とする。[折り返し](cases/values/wrap64/main.bt)、[反復中の範囲の証明](cases/numeric/prove/main.bt)、[参照とメソッド](cases/memory/methods/main.bt)、[追記と過去の文字列](cases/standard/views/main.bt) に実行できる例がある。
 
-`check` は成功時に何も表示せず終了コード0を返す。ソースの誤りは1、使い方・入出力・ツールの起動失敗は2、内部エラーは3、起動した C コンパイラの失敗は4を返す。ソースの診断は標準エラーに出す。行と列は1から数え、列の単位は Unicode スカラー値とする。
+`check` は成功時に終了コード0を返す。警告があるときは位置と規則 ID を標準エラーに表示する。ソースの誤りは1、使い方・入出力・ツールの起動失敗は2、内部エラーは3、起動した C コンパイラの失敗は4を返す。ソースの診断は標準エラーに出す。行と列は1から数え、列の単位は Unicode スカラー値とする。
 
 ```text
 cases/entry/overflow/main.bt:4:12: integer literal is out of range for u8 [lit.range]
@@ -44,7 +44,19 @@ cases/entry/overflow/main.bt:4:12: integer literal is out of range for u8 [lit.r
 cc -I. -std=c23 -O0 main.c runtime.c cli.c -o program
 ```
 
-共通の C とヘッダーは Rust 版のビルド時に埋め込む。現在の C 入口は成功値だけを返す。`CliError` を返す処理は今後の工程で実装する。
+共通の C とヘッダーは Rust 版のビルド時に埋め込む。入口で処理しなかった `CliError` は終了コード1となる。プログラム固有の診断には `io.*#stderr(message) or fail` を使う。
+
+## Batt で書いた式の翻訳プログラム
+
+[翻訳プログラム](examples/translate/main.bt)は入力を字句に分け、構文木と記号表を組み立てて C のソースを生成する。出力先の親ディレクトリに一時領域を作り、`cc` が正常終了したときに実行ファイルを置換する。
+
+```sh
+./target/debug/batt build examples/translate/main.bt -o target/translate
+./target/translate examples/translate/input.expr target/translated
+./target/translated
+```
+
+[入力例](examples/translate/input.expr)では `base = 6;` と `extra = 2 * 3;` を定義する。最後の式 `(base + 1) * extra` の結果が終了コード42になる。入力言語は符号なし64ビットの十進数、ASCII の識別子、括弧、加減乗算を扱い、最後の式の下位8ビットを返す。名前の重複、未定義名、範囲外の数、構文の誤りでは行・列を表示して終了コード1を返す。再実行時は翻訳プログラム自身を作り直す場合だけ最初のコマンドに `--force` を付ける。
 
 ## 検証
 
@@ -55,6 +67,7 @@ cargo test --offline
 cargo build --offline
 python3 -m unittest discover -s tools
 python3 tools/check_cases.py target/debug/batt
+python3 tools/check_bundles.py target/debug/batt --sanitize
 ```
 
 Python のテストは標準ライブラリを使う。ビルドの結合テストには C23 対応の `cc` が必要になる。`tools/test_build.py` は `BATT` 環境変数で検証対象を切り替えられる。

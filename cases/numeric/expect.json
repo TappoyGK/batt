@@ -1,0 +1,20 @@
+{
+  "division": "run 42",
+  "wide": "run 42",
+  "shift": "run 42",
+  "prove": "run 42",
+  "unchecked": "arith.division 2:31",
+  "contract": "contract.proof 6:8",
+  "bad-post": "contract.proof 3:21",
+  "backedge": "contract.proof 7:5",
+  "cast": "expr.as 2:31",
+  "wrap-proof": "expr.as 4:18",
+  "constant": "run 42",
+  "cycle": "const.decl 2:9",
+  "overwide": "arith.width 2:37",
+  "idx-store": "idx.store 2:32",
+  "success": "run 42",
+  "no-handler": "array.access-handler 2:43",
+  "suppress": "run 42",
+  "unused-allow": "allow.rule-check 4:22"
+}

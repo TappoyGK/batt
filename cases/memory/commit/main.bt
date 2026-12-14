@@ -1,0 +1,12 @@
+platform std:cli
+fn value() -> mut u8 {
+    scratch {
+        fix p: mut u8 = new 42
+        commit { return new p.* }
+    }
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix p = value()
+return p.*
+}

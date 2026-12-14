@@ -1,0 +1,1 @@
+impl fn get(a: Item) -> u8 { return a.* }

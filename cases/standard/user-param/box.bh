@@ -1,0 +1,4 @@
+param Item
+struct Box { value: Item }
+fn make(x: Item) -> Box stores nothing returns x
+fn get(b: Box) -> Item stores nothing returns b

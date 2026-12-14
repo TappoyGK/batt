@@ -1,0 +1,6 @@
+platform std:cli
+use std:list(Item = Unknown) as items
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return 0
+}

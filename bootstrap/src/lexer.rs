@@ -35,6 +35,15 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    pub fn at(source: &'a str, pos: usize) -> Self {
+        Self {
+            pos,
+            ..Self::new(source)
+        }
+    }
+    pub fn skip_to(&mut self, pos: usize) {
+        self.pos = pos
+    }
     pub fn next(&mut self) -> Result<Token<'a>, Diagnostic> {
         let bytes = self.source.as_bytes();
         let mut nl = None;
@@ -77,23 +86,7 @@ impl<'a> Lexer<'a> {
         self.pos += 1;
         let kind = match first {
             b'"' => {
-                loop {
-                    match bytes.get(self.pos) {
-                        Some(b'"') => {
-                            self.pos += 1;
-                            break;
-                        }
-                        Some(b'\n') | None => {
-                            return Err(Diagnostic::lexical(
-                                start,
-                                "text.template",
-                                "unterminated string",
-                            ));
-                        }
-                        Some(b'\\') if self.pos + 1 < bytes.len() => self.pos += 2,
-                        _ => self.pos += 1,
-                    }
-                }
+                self.pos = string_end(bytes, start, 0)?;
                 Kind::String
             }
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => {
@@ -204,6 +197,44 @@ pub fn is_math(op: &str) -> bool {
 }
 pub fn compound(op: &str) -> Option<&str> {
     op.strip_suffix('=').filter(|s| is_math(s))
+}
+
+fn string_end(b: &[u8], start: usize, depth: usize) -> Result<usize, Diagnostic> {
+    if depth > 256 {
+        return Err(Diagnostic::lexical(
+            start,
+            "src.nesting-limit",
+            "template nesting exceeds 256 levels",
+        ));
+    }
+    let mut i = start + 1;
+    let mut braces = 0;
+    while i < b.len() {
+        match b[i] {
+            b'\r' | b'\n' => break,
+            b'\\' if braces == 0 && !matches!(b.get(i + 1), Some(b'\r' | b'\n')) => i += 2,
+            b'"' if braces == 0 => return Ok(i + 1),
+            b'"' => i = string_end(b, i, depth + 1)?,
+            b'$' if braces == 0 && b.get(i + 1) == Some(&b'{') => {
+                braces = 1;
+                i += 2
+            }
+            b'{' if braces > 0 => {
+                braces += 1;
+                i += 1
+            }
+            b'}' if braces > 0 => {
+                braces -= 1;
+                i += 1
+            }
+            _ => i += 1,
+        }
+    }
+    Err(Diagnostic::lexical(
+        start,
+        "text.template",
+        "unterminated string or interpolation",
+    ))
 }
 
 #[cfg(test)]

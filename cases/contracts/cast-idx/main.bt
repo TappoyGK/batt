@@ -1,0 +1,6 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix i: idx = 255
+return (i as u8) - 213
+}

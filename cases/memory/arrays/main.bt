@@ -1,0 +1,13 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix a: mut [u8] = new [0; 3]
+fix b = a[1:]
+b[0] = 20
+a[2] = 22
+var sum: u8 = 0
+rev i, x in a {
+    sum += a[i]
+}
+return sum
+}

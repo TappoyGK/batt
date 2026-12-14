@@ -1,0 +1,8 @@
+platform std:cli
+fn f(p: mut i64) -> void {}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix p = new 42
+f(p)
+return 0
+}

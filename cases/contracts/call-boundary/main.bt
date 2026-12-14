@@ -1,0 +1,6 @@
+platform std:cli
+fn f(a: ref [u8], i: idx) -> u8 { return a[i] + 1 or 2 }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return 0
+}

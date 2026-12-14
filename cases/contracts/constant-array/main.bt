@@ -1,0 +1,7 @@
+platform std:cli
+fix TABLE: ref [u8] = [3, LIMIT, 4]
+fix LIMIT: u8 = 250 + 48
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return TABLE[1]
+}

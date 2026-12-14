@@ -1,0 +1,6 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix x = "\u{d800}"
+return 0
+}

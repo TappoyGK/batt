@@ -1,0 +1,9 @@
+platform std:cli
+fn seen(p: mut u8) -> u8 { p.* = 1
+return 1 }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix p: mut u8 = new 0
+fix n: u8 = 1 / 0 + seen(#p) or 42
+return n + p.*
+}

@@ -1,0 +1,8 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix n: i64 = -42
+fix a = "x=${n} ${true} ${1 + 2}"
+if a == "x=-42 true 3" { return 42 }
+return 1
+}

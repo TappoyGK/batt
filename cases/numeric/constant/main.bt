@@ -1,0 +1,7 @@
+platform std:cli
+fix VALUE: u8 = BASE + 2
+fix BASE: u8 = 40
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return VALUE
+}

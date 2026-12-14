@@ -1,0 +1,7 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+var b = textbuf "outer"
+scratch { b#add("inner") }
+return 0
+}

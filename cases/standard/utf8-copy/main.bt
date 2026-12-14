@@ -1,0 +1,9 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix bytes: mut [u8] = new [65, 0, 66]
+fix old = text.from_utf8(bytes) or return 1
+bytes[0] = 90
+if old == "A\0B" { return 42 }
+return 0
+}

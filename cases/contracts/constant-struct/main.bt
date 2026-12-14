@@ -1,0 +1,7 @@
+platform std:cli
+struct Box { x: u8 }
+fix ANSWER = Box { x: 42 }.x
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return ANSWER
+}

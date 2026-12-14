@@ -1,0 +1,10 @@
+platform std:cli
+fix FIRST = 2 * 10
+fix LAST = FIRST + 10
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return match 20 {
+    FIRST..<LAST => 42
+    _ => 0
+}
+}

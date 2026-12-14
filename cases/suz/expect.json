@@ -1,6 +1,6 @@
 {
   "range": "run 33",
-  "literal": "run 127",
+  "literal": "run 127 diagnostic.constant-comparison@5:37 diagnostic.constant-comparison@5:47 diagnostic.constant-comparison@5:59",
   "continuation": "run 15",
   "name": "name.value 4:5",
   "shadow": "decl.shadowing 5:7",

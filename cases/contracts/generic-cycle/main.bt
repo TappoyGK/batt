@@ -1,0 +1,7 @@
+platform std:cli
+use a(Item = u8)
+use b(Item = u8)
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return 0
+}

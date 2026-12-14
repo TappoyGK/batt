@@ -1,0 +1,247 @@
+platform std:cli
+use std:list(Item = Binding) as table
+
+enum ParseError { At(idx) }
+enum Kind { Name, Number, Add, Sub, Mul, Open, Close, Equal, End, Eof }
+struct Token { kind: Kind, start: idx, next: idx, value: text }
+struct Pair { op: text, left: ref Expr, right: ref Expr }
+enum Expr { Literal(u64), Symbol(idx), Binary(Pair) }
+struct Binding { name: text, value: ref Expr }
+struct Parser { source: text, token: Token, symbols: table.List }
+
+fn letter(c: u8) -> bool {
+    return (65 <= c && c <= 90) || (97 <= c && c <= 122) || c == 95
+}
+
+fn digit(c: u8) -> bool {
+    return 48 <= c && c <= 57
+}
+
+fn scan(s: text, start: idx) -> Token or ParseError {
+    fix bytes = s.bytes()
+    var p = start
+    while p < len bytes {
+        fix c = bytes[p]
+        if c != 32 && c != 10 && c != 13 && c != 9 { break }
+        p += 1
+    }
+    if p >= len bytes {
+        return Token { kind: Kind.Eof, start: p, next: p, value: "" }
+    }
+    fix first = p
+    fix ch = bytes[first]
+    p += 1
+    var k = Kind.Number
+    if letter(ch) {
+        k = Kind.Name
+        while p < len bytes {
+            fix c = bytes[p]
+            if not letter(c) && not digit(c) { break }
+            p += 1
+        }
+    } elif digit(ch) {
+        while p < len bytes && digit(bytes[p]) { p += 1 }
+    } else {
+        match ch {
+            43 => { k = Kind.Add }
+            45 => { k = Kind.Sub }
+            42 => { k = Kind.Mul }
+            40 => { k = Kind.Open }
+            41 => { k = Kind.Close }
+            61 => { k = Kind.Equal }
+            59 => { k = Kind.End }
+            _ => { fail ParseError.At(first) }
+        }
+    }
+    fix value = s[first:p] or fail ParseError.At(first)
+    return Token { kind: k, start: first, next: p, value: value }
+}
+
+fn Parser#advance() -> void or ParseError {
+    self.token = scan(self.source, self.token.next) or fail
+}
+
+fn Parser.find(name: text) -> idx or ParseError {
+    for i, item in self.symbols.view() {
+        if item.name == name { return i }
+    }
+    fail ParseError.At(self.token.start)
+}
+
+fn Parser#atom() -> ref Expr or ParseError {
+    fix t = self.token
+    if t.kind == Kind.Open {
+        self#advance() or fail
+        fix e = self#expression(1) or fail
+        if self.token.kind != Kind.Close { fail ParseError.At(self.token.start) }
+        self#advance() or fail
+        return e
+    }
+    if t.kind == Kind.Name {
+        fix id = self.find(t.value) or fail
+        self#advance() or fail
+        return new Expr.Symbol(id)
+    }
+    if t.kind != Kind.Number { fail ParseError.At(t.start) }
+    var n: u64 = 0
+    for c in t.value.bytes() {
+        fix d = (c as u64) - 48
+        if n > (18446744073709551615 - d) / 10 { fail ParseError.At(t.start) }
+        n = n * 10 + d
+    }
+    self#advance() or fail
+    return new Expr.Literal(n)
+}
+
+fn precedence(kind: Kind) -> u8 {
+    if kind == Kind.Mul { return 2 }
+    if kind == Kind.Add || kind == Kind.Sub { return 1 }
+    return 0
+}
+
+fn Parser#expression(minimum: u8) -> ref Expr or ParseError {
+    var left = self#atom() or fail
+    loop {
+        fix op = self.token
+        fix rank = precedence(op.kind)
+        if rank < minimum { break }
+        self#advance() or fail
+        fix right = self#expression(rank + 1) or fail
+        left = new Expr.Binary(Pair { op: op.value, left: left, right: right })
+    }
+    return left
+}
+
+fn render(e: ref Expr, out: mut TextBuf) -> void {
+    match e.* {
+        Expr.Literal(n) => { out.*#add("UINT64_C(${n})") }
+        Expr.Symbol(i) => { out.*#add("v${i}") }
+        Expr.Binary(b) => {
+            out.*#add("(")
+            render(b.left, #out)
+            out.*#add(b.op)
+            render(b.right, #out)
+            out.*#add(")")
+        }
+    }
+}
+
+fn translate(s: text) -> text or ParseError {
+    fix first = scan(s, 0) or fail
+    var parser = Parser { source: s, token: first, symbols: table.empty() }
+    while parser.token.kind == Kind.Name {
+        fix t = parser.token
+        fix look = scan(s, t.next) or fail
+        if look.kind != Kind.Equal { break }
+        match parser.find(t.value) {
+            ok(_) => { fail ParseError.At(t.start) }
+            fail(_) => {}
+        }
+        parser.token = look
+        parser#advance() or fail
+        fix expr = parser#expression(1) or fail
+        if parser.token.kind != Kind.End { fail ParseError.At(parser.token.start) }
+        parser.symbols#push(Binding { name: t.value, value: expr })
+        parser#advance() or fail
+    }
+    fix result = parser#expression(1) or fail
+    if parser.token.kind != Kind.Eof { fail ParseError.At(parser.token.start) }
+    fix out = new (textbuf[256] "#include <stdint.h>\nint main(void) {\n")
+    fix bindings = parser.symbols.view()
+    for i, item in bindings {
+        out.*#add("    uint64_t v${i} = ")
+        render(item.value, #out)
+        out.*#add(";\n")
+    }
+    out.*#add("    return (uint8_t)(")
+    render(result, #out)
+    out.*#add(");\n}\n")
+    return out.*.text()
+}
+
+fn parent(path: text) -> text {
+    rev i, c in path.bytes() {
+        if c == 47 { return path[:i + 1] or "." }
+    }
+    return "."
+}
+
+fn publish(io: mut Cli, code: text, dest: text) -> u8 or CliError {
+    fix dir = io.*#temp_dir(parent(dest)) or fail
+    fix src = "${dir}/main.c"
+    fix exe = "${dir}/program"
+    match io.*#write_file(src, code.bytes()) {
+        ok() => {}
+        fail(e) => {
+            io.*#remove(dir) or fail
+            fail e
+        }
+    }
+    fix argv: ref [text] = new ["-std=c23", src, "-o", exe]
+    match io.*#run("cc", argv) {
+        ok(status) => {
+            io.*#remove(src) or fail
+            match status {
+                Exit.Code(c) => {
+                    if c == 0 {
+                        match io.*#replace(exe, dest) {
+                            ok() => {
+                                io.*#remove(dir) or fail
+                                return 0
+                            }
+                            fail(_) => {}
+                        }
+                    }
+                }
+                Exit.Signal(_) => {}
+            }
+            match io.*#remove(exe) {
+                ok() => {}
+                fail(_) => {}
+            }
+            io.*#remove(dir) or fail
+            io.*#stderr("could not publish executable\n") or fail
+            return 4
+        }
+        fail(e) => {
+            io.*#remove(src) or fail
+            io.*#remove(dir) or fail
+            fail e
+        }
+    }
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+    if len args != 2 {
+        io.*#stderr("usage: translate INPUT OUTPUT\n") or fail
+        return 2
+    }
+    fix path = args[0]
+    fix dest = args[1]
+    if path == dest { return 2 }
+    scratch {
+        fix source = io.*#read_text(path) or fail
+        match translate(source) {
+            ok(code) => { return publish(#io, code, dest) or fail }
+            fail(e) => {
+                match e {
+                    ParseError.At(offset) => {
+                        var line: idx = 1
+                        var column: idx = 1
+                        for i, c in source.bytes() {
+                            if i == offset { break }
+                            if c == 10 {
+                                line = line + 1 or return 2
+                                column = 1
+                            } else {
+                                column = column + 1 or return 2
+                            }
+                        }
+                        io.*#stderr("${path}:${line}:${column}: invalid expression\n") or fail
+                        return 1
+                    }
+                }
+            }
+        }
+    }
+}

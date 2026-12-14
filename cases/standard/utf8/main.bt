@@ -1,0 +1,10 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix t = "A鈴"
+fix a = t[1:4] or "bad"
+fix b = t[2:2] or "bad"
+fix c = "\u{9234}\0\${x}"
+if len t == 4 && a == "鈴" && b == "bad" && len c.bytes() == 8 { return 42 }
+return 0
+}

@@ -1,0 +1,7 @@
+platform std:cli
+enum Token { Name(text), End }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix c = Token.Name
+return 0
+}

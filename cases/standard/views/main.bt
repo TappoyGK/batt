@@ -1,0 +1,11 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+var buf = textbuf[8] "ab"
+var saved = buf
+fix key = buf.text()
+buf#add("X${buf.text()}")
+saved#add("zzz")
+if key == "ab" && buf.text() == "abXab" && saved.text() == "abzzz" && key.hash() == "ab".hash() { return 42 }
+return 0
+}

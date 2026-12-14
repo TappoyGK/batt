@@ -1,0 +1,8 @@
+platform std:cli
+use std:list(Item = u8) as nums
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+var items = nums.empty()
+scratch { items#push(1) }
+return 0
+}

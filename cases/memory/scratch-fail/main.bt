@@ -1,0 +1,11 @@
+platform std:cli
+enum Bad { Input(text) }
+fn f(i: u8) -> void or Bad {
+    scratch {
+        fail Bad.Input("bad ${i}")
+    }
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return 0
+}

@@ -1,0 +1,10 @@
+platform std:cli
+struct Cell { n: u8 }
+struct Box { cell: mut Cell }
+fn f(b: Box) -> void {
+    b.cell.*.n = 7
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return 0
+}

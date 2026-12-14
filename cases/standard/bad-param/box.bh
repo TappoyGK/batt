@@ -1,0 +1,2 @@
+param Item
+fn same(a: Item) -> bool stores nothing returns nothing

@@ -1,0 +1,8 @@
+platform std:cli
+struct One { n: u8 }
+struct Two { n: u8 }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix b: Two = One { n: 3 }
+return 0
+}

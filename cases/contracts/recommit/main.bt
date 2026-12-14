@@ -1,0 +1,14 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+var n: mut u8 = new 1
+scratch {
+    commit { n = new 40 }
+    commit {
+        scratch {
+            commit { n = new 42 }
+        }
+    }
+}
+return n.*
+}

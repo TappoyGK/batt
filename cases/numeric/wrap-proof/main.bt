@@ -1,0 +1,11 @@
+platform std:cli
+fn bad(x: u8) -> i8 {
+    if x + 1 <= 1 {
+        return x as i8
+    }
+    return 0
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return 0
+}

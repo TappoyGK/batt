@@ -1,0 +1,7 @@
+platform std:cli
+enum Color: u16 { Red, Blue }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix c = 1 as Color or Color.Red
+return (c as u8) + 41
+}

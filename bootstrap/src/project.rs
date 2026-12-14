@@ -1,5 +1,6 @@
 //! 入口から契約を解決し、各単位を検査して単一 C にまとめる。
-use crate::ast::{Func, Parsed, Role, qualify};
+use crate::ast::{Func, Parsed, Role, Ty, qualify};
+use crate::types::Types;
 use crate::{Diagnostic, Stage, lower, parser};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
@@ -64,6 +65,7 @@ impl File {
         role: Role,
         module: &str,
         errors: &mut Diagnostics,
+        item: Option<Ty>,
     ) -> Result<Self> {
         let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let display = if role == Role::Main {
@@ -85,7 +87,11 @@ impl File {
                 )
             }
         };
-        let (ast, mut diagnostics) = parser::parse(&source, role, module);
+        let (ast, mut diagnostics) = if item.is_none() {
+            parser::parse(&source, role, module)
+        } else {
+            parser::parse_instance(&source, role, module, item)
+        };
         if let Some(e) = encoding {
             diagnostics.insert(0, e);
         }
@@ -158,6 +164,7 @@ impl DirectoryCache {
 
 #[derive(Default)]
 struct Project {
+    types: Types,
     contracts: BTreeMap<String, File>,
     implementations: BTreeMap<String, Vec<File>>,
 }
@@ -185,7 +192,7 @@ impl Project {
         let root = entry.parent().unwrap_or(Path::new(""));
         let mut dirs = DirectoryCache::default();
         let mut project = Self::default();
-        let main = File::read(root, entry, Role::Main, "", errors)?;
+        let main = File::read(root, entry, Role::Main, "", errors, None)?;
         if dirs.contains(&entry.with_extension("bh"))? {
             errors.record(
                 &main,
@@ -195,7 +202,9 @@ impl Project {
         let entry_id = entry.file_stem().and_then(|name| name.to_str());
         // 利用側を先に読み、実装からの相互参照でも各論理パスを一度だけ処理する。
         let mut queue = VecDeque::from([main]);
+        let mut types = Types::standard();
         let mut visited = HashSet::new();
+        let mut parents = BTreeMap::<String, String>::new();
         while let Some(file) = queue.pop_front() {
             for dep in file.ast.uses.values() {
                 let id = &dep.id;
@@ -214,7 +223,50 @@ impl Project {
                 if visited.contains(id) {
                     continue;
                 }
-                let Some(path) = dirs.contract(root, id)? else {
+                if dep.path.starts_with("std:") {
+                    if let Some(t) = &dep.item {
+                        if dep.path == "std:list" {
+                            types.lists.insert(qualify(id, "List"), t.clone());
+                        } else {
+                            types.synthetic(
+                                &qualify(id, "Option"),
+                                vec![("None", Ty::Void), ("Some", t.clone())],
+                                true,
+                            )
+                        }
+                        visited.insert(id.clone());
+                    } else {
+                        errors.record(
+                            &file,
+                            Diagnostic::declaration(dep.pos, "module.argument", "expected Item"),
+                        )
+                    }
+                    continue;
+                }
+                if dep.item.is_some() {
+                    let mut cursor = file.module.as_str();
+                    let mut cycle = false;
+                    while !cursor.is_empty() && cursor.contains('<') {
+                        if cursor.split('<').next() == Some(dep.path.as_str()) {
+                            errors.record(
+                                &file,
+                                Diagnostic::declaration(
+                                    dep.pos,
+                                    "module.use-cycle",
+                                    "recursive module instantiation",
+                                ),
+                            );
+                            cycle = true;
+                            break;
+                        }
+                        cursor = parents.get(cursor).map_or("", String::as_str)
+                    }
+                    if cycle {
+                        continue;
+                    }
+                    parents.insert(id.clone(), file.module.clone());
+                }
+                let Some(path) = dirs.contract(root, &dep.path)? else {
                     errors.record(
                         &file,
                         Diagnostic::declaration(
@@ -226,12 +278,30 @@ impl Project {
                     continue;
                 };
                 visited.insert(id.clone());
-                queue.push_back(File::read(root, &path, Role::Contract, id, errors)?);
+                let header = File::read(root, &path, Role::Contract, id, errors, dep.item.clone())?;
+                if header.ast.param != dep.item.is_some() {
+                    errors.record(
+                        &file,
+                        Diagnostic::declaration(
+                            dep.pos,
+                            "module.argument",
+                            "type argument does not match module declaration",
+                        ),
+                    )
+                }
+                queue.push_back(header);
                 let path = path.with_extension("bt");
                 project.implementations.entry(id.clone()).or_default();
                 if dirs.contains(&path)? {
                     for p in implementation_paths(&path)? {
-                        queue.push_back(File::read(root, &p, Role::Implementation, id, errors)?);
+                        queue.push_back(File::read(
+                            root,
+                            &p,
+                            Role::Implementation,
+                            id,
+                            errors,
+                            dep.item.clone(),
+                        )?);
                     }
                 }
             }
@@ -246,6 +316,162 @@ impl Project {
             }
         }
         project.check_cycles(errors);
+
+        let files = || {
+            project
+                .contracts
+                .values()
+                .chain(project.implementations.values().flatten())
+        };
+        for file in files() {
+            for (n, ty, x) in &file.ast.constants {
+                if file.role == Role::Contract {
+                    types.public_constants.insert(n.id.clone());
+                }
+                if types
+                    .constants
+                    .insert(n.id.clone(), (ty.clone(), x.clone()))
+                    .is_some()
+                {
+                    errors.record(
+                        file,
+                        Diagnostic::declaration(n.pos, "decl.duplicate", "duplicate constant"),
+                    )
+                }
+            }
+            for d in &file.ast.types {
+                if let Err(err) = types.insert(d, file.role == Role::Contract) {
+                    errors.record(file, err);
+                }
+            }
+        }
+        for file in files() {
+            let public = file.role == Role::Contract;
+            let check_type = |t: &Ty, p| -> crate::ast::Result<()> {
+                types.check(t, &file.module, p)?;
+                if !types.visible(t, public) {
+                    return Err(Diagnostic::declaration(
+                        p,
+                        "module.bh-items",
+                        "contract references a private type",
+                    ));
+                }
+                Ok(())
+            };
+            for (n, ty, _) in &file.ast.constants {
+                if let Some(t) = ty
+                    && let Err(err) = check_type(t, n.pos)
+                {
+                    errors.record(file, err)
+                }
+            }
+            for import in file.ast.uses.values() {
+                if let Some(t) = &import.item
+                    && check_type(t, import.pos).is_err()
+                {
+                    errors.record(
+                        file,
+                        Diagnostic::declaration(
+                            import.pos,
+                            "module.argument",
+                            "unknown type argument",
+                        ),
+                    )
+                }
+            }
+            for d in &file.ast.types {
+                for (n, t) in &d.fields {
+                    if t.forbidden() && *t != Ty::Void {
+                        errors.record(
+                            file,
+                            Diagnostic::declaration(
+                                n.pos,
+                                "cli.capability",
+                                "Cli cannot be stored",
+                            ),
+                        )
+                    }
+                    if let Err(err) = check_type(t, n.pos) {
+                        errors.record(file, err);
+                    }
+                }
+            }
+            for f in &file.ast.funcs {
+                if f.method.is_some() {
+                    let (id, name) = f.name.id.rsplit_once('.').unwrap();
+                    match types.items.get(id) {
+                        Some(d)
+                            if !matches!(
+                                id,
+                                "CliError" | "Utf8Error" | "DirKind" | "DirEntry" | "Exit"
+                            ) =>
+                        {
+                            if d.fields.iter().any(|(n, _)| n.id == name) {
+                                errors.record(
+                                    file,
+                                    Diagnostic::declaration(
+                                        f.name.pos,
+                                        "method.name",
+                                        "method conflicts with a field",
+                                    ),
+                                )
+                            }
+                        }
+                        _ => errors.record(
+                            file,
+                            Diagnostic::declaration(
+                                f.name.pos,
+                                "method.target-type",
+                                "expected a local struct or enum",
+                            ),
+                        ),
+                    }
+                }
+                if f.ret != Ty::Void && f.ret.forbidden() {
+                    errors.record(
+                        file,
+                        Diagnostic::declaration(f.name.pos, "cli.capability", "cannot return Cli"),
+                    )
+                }
+                for (n, t) in &f.params {
+                    if t.forbidden() && *t != Ty::Ptr(true, Box::new(Ty::Cli)) {
+                        errors.record(
+                            file,
+                            Diagnostic::declaration(
+                                n.pos,
+                                if *t == Ty::Void {
+                                    "type.void"
+                                } else {
+                                    "cli.capability"
+                                },
+                                "invalid parameter type",
+                            ),
+                        )
+                    }
+                    if let Err(err) = check_type(t, n.pos) {
+                        errors.record(file, err);
+                    }
+                }
+                if let Err(err) = check_type(&f.ret, f.name.pos) {
+                    errors.record(file, err);
+                }
+                if let Some(t) = &f.err
+                    && !types
+                        .get(t, &file.module, f.name.pos)
+                        .is_ok_and(|d| d.base.is_some())
+                {
+                    errors.record(
+                        file,
+                        Diagnostic::declaration(
+                            f.name.pos,
+                            "err.fn-return",
+                            "the error type must be an enum",
+                        ),
+                    );
+                }
+            }
+        }
+        project.types = types;
         Ok(project)
     }
 
@@ -263,6 +489,22 @@ impl Project {
             {
                 graph.entry(id).or_default().push(&dep.id);
                 reverse.entry(&dep.id).or_default().push(id);
+            }
+        }
+        for (id, files) in &self.implementations {
+            if !id.contains('<') {
+                continue;
+            }
+            for file in files {
+                for d in file
+                    .ast
+                    .uses
+                    .values()
+                    .filter(|d| d.item.is_some() && self.contracts.contains_key(&d.id))
+                {
+                    graph.entry(id).or_default().push(&d.id);
+                    reverse.entry(&d.id).or_default().push(id);
+                }
             }
         }
         let mut seen = HashSet::new();
@@ -293,6 +535,22 @@ impl Project {
             }
         }
         for &id in graph.keys() {
+            for part in self.implementations.get(id).into_iter().flatten() {
+                if id.contains('<') {
+                    for d in part.ast.uses.values().filter(|d| d.item.is_some()) {
+                        if component.get(id) == component.get(d.id.as_str()) {
+                            errors.record(
+                                part,
+                                Diagnostic::declaration(
+                                    d.pos,
+                                    "module.use-cycle",
+                                    "cyclic generic module dependency",
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
             let file = &self.contracts[id];
             for dep in file.ast.uses.values() {
                 if component.get(id) == component.get(dep.id.as_str()) {
@@ -411,16 +669,103 @@ impl Project {
             }
         }
         let mut unit = Unit::default();
-        for file in files {
+        let mut summaries = BTreeMap::new();
+        loop {
+            let mut changed = false;
+            for file in files {
+                let name = if file.role == Role::Main {
+                    file.path.file_name().unwrap().to_string_lossy()
+                } else {
+                    file.path.to_string_lossy()
+                };
+                for f in &file.ast.funcs {
+                    if f.implementation.is_some() || f.name.id == "main" {
+                        continue;
+                    }
+                    let ctx = lower::Context {
+                        types: &self.types,
+                        source: &file.source,
+                        file: &name,
+                        summaries: &summaries,
+                    };
+                    if let Ok(out) = lower::compile(f, &signatures, &ctx) {
+                        let current = summaries
+                            .entry(f.name.id.clone())
+                            .or_insert_with(lower::Summary::default);
+                        let count = current.stores.len() + current.returns.len();
+                        current.stores.extend(out.summary.stores);
+                        current.returns.extend(out.summary.returns);
+                        changed |= count != current.stores.len() + current.returns.len()
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        for file in files.iter().chain(header) {
+            let name = if file.role == Role::Main {
+                file.path.file_name().unwrap().to_string_lossy()
+            } else {
+                file.path.to_string_lossy()
+            };
+            let ctx = lower::Context {
+                types: &self.types,
+                source: &file.source,
+                file: &name,
+                summaries: &summaries,
+            };
+            let mut warnings = vec![];
+            for (n, _, _) in &file.ast.constants {
+                if let Err(e) = lower::check_constant(n, &signatures, &ctx) {
+                    errors.record(file, e)
+                }
+            }
+            if file.role == Role::Contract {
+                continue;
+            }
+            for (i, (a, b, n)) in file.ast.allows.iter().enumerate() {
+                if file.ast.allows[..i]
+                    .iter()
+                    .any(|(c, d, m)| m.id == n.id && a < d && c < b)
+                {
+                    errors.record(
+                        file,
+                        Diagnostic::new(
+                            n.pos,
+                            "allow.rule-check",
+                            "duplicate or nested suppression",
+                        ),
+                    )
+                }
+            }
             for f in &file.ast.funcs {
-                match lower::compile(f, &signatures) {
-                    Ok(body) => {
+                match lower::compile(f, &signatures, &ctx) {
+                    Ok(out) => {
                         unit.prototypes
                             .insert(f.name.id.clone(), lower::prototype(f));
-                        unit.bodies.insert(f.name.id.clone(), body);
+                        unit.bodies.insert(f.name.id.clone(), out.body);
+                        warnings.extend(out.warnings)
                     }
                     Err(e) => errors.record(file, e),
                 }
+            }
+            for (a, b, rule) in &file.ast.allows {
+                let count = warnings.len();
+                warnings.retain(|w| w.offset < *a || w.offset >= *b || w.code != rule.id);
+                if count == warnings.len() {
+                    errors.record(
+                        file,
+                        Diagnostic::new(
+                            rule.pos,
+                            "allow.rule-check",
+                            "unknown, repeated or unused warning suppression",
+                        ),
+                    )
+                }
+            }
+            for w in warnings {
+                eprintln!("{}", w.render(&file.path, file.source.as_bytes()))
             }
         }
         unit
@@ -467,7 +812,9 @@ fn implementation_paths(path: &Path) -> Result<Vec<PathBuf>> {
 }
 
 fn matches_signature(a: &Func, b: &Func) -> bool {
-    a.ret == b.ret
+    a.method == b.method
+        && a.ret == b.ret
+        && a.err == b.err
         && a.params
             .iter()
             .map(|(n, t)| (&n.id, t))
@@ -489,10 +836,22 @@ pub fn compile(path: &Path) -> Result<(String, Vec<PathBuf>)> {
         }
         units.insert(id, project.unit(id, files, &mut errors));
     }
+    let layout = project.types.layout().unwrap_or_else(|(id, e)| {
+        if let Some(file) = project
+            .contracts
+            .values()
+            .chain(project.implementations.values().flatten())
+            .find(|f| f.ast.types.iter().any(|t| t.name.id == id))
+        {
+            errors.record(file, e)
+        }
+        String::new()
+    });
     if let Some(first) = errors.first {
         return Err(first.rendered);
     }
     let mut output = String::from("#include <batt_cli.h>\n\n");
+    output.push_str(&layout);
     for unit in units.values() {
         for proto in unit.prototypes.values() {
             output.push_str(proto);
@@ -504,6 +863,7 @@ pub fn compile(path: &Path) -> Result<(String, Vec<PathBuf>)> {
             output.push_str(body);
         }
     }
+    output.push_str("\nuint8_t batt_main(BattCtx *ctx, BattCli *io, BattArgs args) {\n    bool failed = false; t_CliError err = {0};\n    uint8_t code = batt_entry(ctx, io, args, &failed, &err);\n    return failed ? 1 : code;\n}\n");
     inputs.extend(project.contracts.values().map(|file| root.join(&file.path)));
     Ok((output, inputs))
 }

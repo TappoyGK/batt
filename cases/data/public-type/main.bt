@@ -1,0 +1,7 @@
+platform std:cli
+use point
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix p = point.Pair { x: 30, y: 12 }
+return point.sum(p)
+}

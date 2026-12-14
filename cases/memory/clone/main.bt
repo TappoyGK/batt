@@ -1,0 +1,13 @@
+platform std:cli
+struct Counter { n: u8 }
+fn Counter.get() -> u8 { return self.n }
+fn Counter#step() -> void { self.n += 1 }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix p = new Counter { n: 41 }
+fix a = new [p.*; 2]
+fix b = new [p; 2]
+a[0].n = 1
+b[0].*.n = 1
+return a[1].n + b[1].*.n
+}

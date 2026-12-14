@@ -1,0 +1,9 @@
+platform std:cli
+fn next(xs: ref [u8], i: idx) -> idx {
+    fix v = xs[i] or return 0
+    return i + 1 + 40 or 0
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return next([1, 2], 1) as u8 or 0
+}

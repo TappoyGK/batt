@@ -1,0 +1,7 @@
+platform std:cli
+fn g() -> u8 or CliError { return 42 }
+fn f(a: u8) -> u8 { return a }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return f(g() or return 2)
+}

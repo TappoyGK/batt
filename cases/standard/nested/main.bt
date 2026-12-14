@@ -1,0 +1,6 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix x = "a${"b${true}"}c"
+return if x == "abtruec" { 42 } else { 0 }
+}

@@ -5,6 +5,7 @@ mod lexer;
 mod lower;
 mod parser;
 mod project;
+mod types;
 
 use std::env;
 use std::ffi::OsStr;
@@ -17,6 +18,7 @@ enum Stage {
     Syntax,
     Declaration,
     Body,
+    Lifetime,
 }
 
 #[derive(Debug)]
@@ -30,7 +32,19 @@ struct Diagnostic {
 impl Diagnostic {
     fn new(offset: usize, code: &'static str, message: impl Into<String>) -> Self {
         Self {
-            stage: Stage::Body,
+            stage: if matches!(
+                code,
+                "arena.return-lifetime"
+                    | "arena.return-origin"
+                    | "arena.store"
+                    | "arena.store-target"
+                    | "arena.call-store"
+                    | "arena.failure"
+            ) {
+                Stage::Lifetime
+            } else {
+                Stage::Body
+            },
             offset,
             code,
             message: message.into(),
@@ -51,11 +65,12 @@ impl Diagnostic {
     }
 
     fn render(&self, path: &Path, bytes: &[u8]) -> String {
-        let prefix = &bytes[..self.offset];
+        let offset = self.offset.min(bytes.len());
+        let prefix = &bytes[..offset];
         let line = 1 + prefix.iter().filter(|&&ch| ch == b'\n').count();
         let row = String::from_utf8_lossy(prefix.rsplit(|&ch| ch == b'\n').next().unwrap());
         let column = row.chars().count() + 1;
-        let tail = String::from_utf8_lossy(&bytes[self.offset..]);
+        let tail = String::from_utf8_lossy(&bytes[offset..]);
         let rest = tail.split(['\r', '\n']).next().unwrap_or("");
         let width = rest
             .chars()

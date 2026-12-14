@@ -1,0 +1,2 @@
+struct Secret { n: u8 }
+impl fn value(x: Secret) -> u8 { return x.n }

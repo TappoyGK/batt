@@ -1,0 +1,8 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix x: u8 = 255
+var y: u8 = 41
+rev _ in x..=255 { y += 1 }
+return y
+}

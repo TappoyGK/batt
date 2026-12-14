@@ -1,0 +1,8 @@
+platform std:cli
+struct Point { x: u8, y: u8 }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+var pt = Point { y: 7, x: 1 }
+pt.x = 35
+return pt.x + pt.y
+}

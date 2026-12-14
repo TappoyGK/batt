@@ -1,0 +1,8 @@
+platform std:cli
+fix MESSAGE = "鈴=${ANSWER}"
+fix ANSWER: u8 = 7 * 6
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+if MESSAGE == "鈴=42" { return 42 }
+return 1
+}

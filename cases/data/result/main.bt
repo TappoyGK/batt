@@ -1,0 +1,18 @@
+platform std:cli
+enum ReadError { Missing(u8), Empty }
+fn read(okay: bool) -> u8 or ReadError {
+    if not okay { fail ReadError.Missing(42) }
+    return 7
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+match read(false) {
+    ok(n) => { return n }
+    fail(e) => {
+        return match e {
+            ReadError.Missing(n) => n
+            ReadError.Empty => 1
+        }
+    }
+}
+}

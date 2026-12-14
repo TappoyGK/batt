@@ -1,0 +1,8 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+match io.*#read_text("no\0file") {
+    ok(_) => { return 1 }
+    fail(e) => { return if e == CliError.InvalidPath { 42 } else { 2 } }
+}
+}

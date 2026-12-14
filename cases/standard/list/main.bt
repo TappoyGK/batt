@@ -1,0 +1,11 @@
+platform std:cli
+use std:list(Item = u8) as nums
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+var items = nums.empty()
+items#push(42)
+fix old = items.view()
+items#push(1)
+if len old != 1 { return 0 }
+return old[0]
+}

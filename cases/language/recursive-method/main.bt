@@ -1,0 +1,13 @@
+platform std:cli
+struct Count { v: u8 }
+fn Count#up(n: u8) -> void {
+    if n == 0 { return }
+    self.v += 1
+    self#up(n - 1)
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+var n = Count { v: 39 }
+n#up(3)
+return n.v
+}

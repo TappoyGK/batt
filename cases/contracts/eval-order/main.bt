@@ -1,0 +1,9 @@
+platform std:cli
+fn slot(p: mut u8) -> mut u8 { p.* += 2
+return p }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix p: mut u8 = new 0
+slot(#p).* += 40
+return p.*
+}

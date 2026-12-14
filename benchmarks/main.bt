@@ -1,0 +1,56 @@
+platform std:cli
+
+fn scan(bytes: ref [u8]) -> u64 {
+    var sum: u64 = 0
+    var inside = false
+    for c in bytes {
+        if c == 32 {
+            inside = false
+        } elif not inside {
+            sum += 1
+            inside = true
+        }
+    }
+    return sum
+}
+
+fn lookup(source: text) -> u64 {
+    fix keys: ref [text] = ["abc", "abcdefgh", "geh", "dbfa", "eabcdef", "f", "abcde", "h"]
+    var sum: u64 = 0
+    var start: idx = 0
+    for pos, c in source.bytes() {
+        if c == 32 {
+            fix word = source[start:pos] or return 0
+            for i, key in keys {
+                if word == key {
+                    sum += i as u64
+                    break
+                }
+            }
+            start = pos + 1
+        }
+    }
+    return sum
+}
+
+fn build(bytes: ref [u8]) -> u64 {
+    var out = textbuf ""
+    for c in bytes {
+        if c == 32 { out#add(";\n") } else { out#add("x") }
+    }
+    return out.text().hash()
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+    if len args != 2 { return 2 }
+    fix text_in = io.*#read_text(args[1]) or fail
+    fix bytes = text_in.bytes()
+    fix result = match args[0] {
+        "scan" => scan(bytes)
+        "lookup" => lookup(text_in)
+        "build" => build(bytes)
+        _ => 0
+    }
+    io.*#stdout("${result}\n") or fail
+    return 0
+}

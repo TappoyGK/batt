@@ -1,0 +1,7 @@
+platform std:cli
+struct Pair { x: u8, y: u8 }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix p = Pair { x: 1 }
+return 0
+}

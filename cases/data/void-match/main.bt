@@ -1,0 +1,10 @@
+platform std:cli
+enum Oops { Bad }
+fn do_it() -> void or Oops { return }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+match do_it() {
+    ok() => { return 42 }
+    fail(_) => { return 1 }
+}
+}

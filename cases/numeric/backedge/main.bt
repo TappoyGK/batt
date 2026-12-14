@@ -1,0 +1,10 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+var i: idx = 0
+while i < 8 @invariant(i <= 8) @invariant(i <= 3) {
+    i = 5
+    continue
+}
+return 42
+}

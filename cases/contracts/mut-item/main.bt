@@ -1,0 +1,10 @@
+platform std:cli
+use lib(Item = mut u8)
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix p: mut u8 = new 0
+fix q: mut u8 = new 42
+fix dst = new p
+lib.put(#dst, q)
+return dst.*.*
+}

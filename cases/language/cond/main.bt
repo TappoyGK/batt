@@ -1,0 +1,7 @@
+platform std:cli
+struct Kind { ok: bool }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+if Kind { ok: true }.ok { return 1 }
+return 0
+}

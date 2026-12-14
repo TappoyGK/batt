@@ -1,0 +1,2 @@
+param Item
+fn get(a: Item) -> u8 stores nothing returns nothing
