@@ -1,10 +1,11 @@
+mod build;
 mod entry;
 mod lexer;
 
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 #[derive(Debug)]
@@ -51,19 +52,55 @@ fn check(path: &Path) -> Result<u8, String> {
     entry::check(source).map_err(|e| e.render(path, &bytes))
 }
 
-fn main() -> ExitCode {
+const USAGE: &str = "使い方:
+  batt check <main.bt>
+  batt emit-c <main.bt> [-o DIRECTORY]
+  batt build <main.bt> [-o FILE] [--cc PROGRAM]";
+
+fn run() -> Result<(), (u8, String)> {
+    let usage = || (2, USAGE.to_owned());
     let mut args = env::args_os().skip(1);
-    match (args.next(), args.next(), args.next()) {
-        (Some(cmd), Some(path), None) if cmd == "check" => match check(Path::new(&path)) {
-            Ok(_) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("{error}");
-                ExitCode::FAILURE
-            }
-        },
-        _ => {
-            eprintln!("使い方: batt check <main.bt>");
-            ExitCode::from(2)
+    let command = args.next().ok_or_else(usage)?;
+    let mut path = None;
+    let mut output = None;
+    let mut cc = None;
+    if command != "check" && command != "build" && command != "emit-c" {
+        return Err(usage());
+    }
+    while let Some(arg) = args.next() {
+        if arg == "-o" && command != "check" && output.is_none() {
+            output = Some(PathBuf::from(args.next().ok_or_else(usage)?));
+        } else if arg == "--cc" && command == "build" && cc.is_none() {
+            cc = Some(args.next().ok_or_else(usage)?);
+        } else if path.is_none() && !arg.as_encoded_bytes().starts_with(b"-") {
+            path = Some(PathBuf::from(arg));
+        } else {
+            return Err(usage());
+        }
+    }
+    let source = path.ok_or_else(usage)?;
+    let value = check(&source).map_err(|message| (1, message))?;
+    if command == "check" {
+        return Ok(());
+    }
+    let (mode, default_name) = if command == "emit-c" {
+        (build::Output::Sources, source.with_extension("c-src"))
+    } else {
+        (
+            build::Output::Executable(cc.as_deref().unwrap_or(OsStr::new("cc"))),
+            source.with_extension(""),
+        )
+    };
+    let dest = output.unwrap_or(default_name);
+    build::produce(&source, &dest, value, mode).map_err(|e| (1, format!("{}: {e}", dest.display())))
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err((code, message)) => {
+            eprintln!("{message}");
+            ExitCode::from(code)
         }
     }
 }
