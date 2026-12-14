@@ -133,7 +133,7 @@ impl<'a> Lexer<'a> {
                 for op in [
                     ">>>=", ">>>", ">>=", "<<=", "%%=", "..<", "..=", "->", "=>", "==", "!=", "<=",
                     ">=", "&&", "||", "<<", ">>", "%%", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
-                    "^=",
+                    "^=", ".*",
                 ] {
                     if self.source[start..].starts_with(op) {
                         self.pos = start + op.len();
@@ -219,6 +219,34 @@ mod tests {
             let token = lexer.next().unwrap();
             assert_eq!((token.kind, token.text, token.start), (kind, text, start));
         }
+    }
+
+    #[test]
+    fn postfix_dereference_is_one_token() {
+        for (source, tokens) in [
+            ("p.*=v", "p .* = v"),
+            ("p.*==v", "p .* == v"),
+            ("p.* * 2", "p .* * 2"),
+            ("pp.*.*.x", "pp .* .* . x"),
+            ("io.*#run()", "io .* # run ( )"),
+            ("p. *", "p . *"),
+        ] {
+            let mut lexer = Lexer::new(source);
+            for expected in tokens.split_whitespace() {
+                let token = lexer.next().unwrap();
+                assert_eq!(token.text, expected, "{source} at byte {}", token.start);
+            }
+            assert_eq!(lexer.next().unwrap().kind, Kind::End, "{source}");
+        }
+    }
+
+    #[test]
+    fn dereference_ends_a_line_but_multiplication_continues_it() {
+        let mut lexer = Lexer::new("p.*\n[1]\n2 *\np.*");
+        for expected in ["p", ".*", "\n", "[", "1", "]", "\n", "2", "*", "p", ".*"] {
+            assert_eq!(lexer.next().unwrap().text, expected);
+        }
+        assert_eq!(lexer.next().unwrap().kind, Kind::End);
     }
 
     #[test]
