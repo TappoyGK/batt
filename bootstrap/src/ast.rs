@@ -93,7 +93,6 @@ pub enum Expression {
     Var(String),
     Unary(String, Box<Expr>),
     Binary(String, Box<Expr>, Box<Expr>),
-    Compare(Box<Expr>, Vec<(String, Expr)>),
     Call(String, Vec<Expr>),
 }
 #[derive(Default, Debug)]

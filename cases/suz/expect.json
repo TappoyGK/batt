@@ -10,7 +10,7 @@
   "literalbad": "lit.integer 4:8",
   "negative": "lit.range 4:8",
   "comma": "src.trailing-comma 4:12",
-  "chain": "expr.comparison-chain 4:10",
+  "chain": "expr.associativity 4:10",
   "mutable": "for.bound-reference 5:14",
   "elif": "if.elif 4:25",
   "elsewhere": "expr.else-line 5:1",

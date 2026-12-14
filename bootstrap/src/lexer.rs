@@ -171,10 +171,9 @@ impl<'a> Lexer<'a> {
             }
         };
         let word = &self.source[start..self.pos];
-        self.continued = matches!(
-            word,
-            "=" | "or" | "as" | "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||"
-        ) || is_math(word)
+        self.continued = matches!(word, "=" | "or" | "as" | "&&" | "||")
+            || is_comparison(word)
+            || is_math(word)
             || compound(word).is_some();
         Ok(Token {
             kind,
@@ -191,6 +190,10 @@ pub fn digits(raw: &str) -> (&str, u32) {
         }
     }
     (raw, 10)
+}
+
+pub fn is_comparison(op: &str) -> bool {
+    matches!(op, "==" | "!=" | "<" | "<=" | ">" | ">=")
 }
 
 pub fn is_math(op: &str) -> bool {

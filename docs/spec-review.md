@@ -4,7 +4,7 @@
 
 ## 読み合わせの基準
 
-1. 拡張子はこのプロジェクトで決めた [5 種類](../PLAN.md#ファイル拡張子)を使う。 単体参照、配列の生成、呼び出し時の更新の表記は [Batt #2 の決定](https://github.com/TappoyGK/batt/issues/2) を優先する。以下では当初の案番号を維持し、[案5の決定](#案5-書き込み経路と参照先全体)と未決の点を分ける。
+1. 拡張子はこのプロジェクトで決めた [5 種類](../PLAN.md#ファイル拡張子)を使う。 単体参照、配列の生成、呼び出し時の更新の表記は [Batt #2 の決定](https://github.com/TappoyGK/batt/issues/2) を優先する。比較と `text` からの型変換は [Batt #3 の決定](https://github.com/TappoyGK/batt/issues/3) に従う。以下では当初の案番号を維持し、[案5の決定](#案5-書き込み経路と参照先全体)と未決の点を分ける。
 2. 取得済みの Suz #432 本文の第 1 部を v0.1.0 の範囲とする。第 2 部は後の版、第 3 部は不採用。議論中の例が最終決定と異なるときは本文を採る。
 3. 変更が書かれていない規則は Suz を引き継ぐ。手元の Suz `fd0505a` の `docs/spec.md` と仕様例を基準にした。モジュールは同じリポジトリの `142af6d` の `docs/spec.md` にある #81・#82 の `module.*` を参照した。Suz #406 の原文は手元で確認できず、[案7](#案7-作業領域の入れ子)に照合範囲を記した。
 4. 現在のコンパイラの受理・拒否を仕様の根拠にしない。#432 と Suz の規則が重なるところは、変更の及ぶ範囲を以下で示す。
@@ -64,7 +64,21 @@ fn choose(a: text, b: text, first: bool) -> text
 | `idx` の巨大な積 | Suz `[arith.width]` の部分式ごとの 128 ビット制限を継承。`size_t` の幅を途中の計算に使わない。#432 には 128 ビットの上限への直接の言及がない |
 | 符号付き `d` が正負をまたぐときの `d != 0` | 第 1 部 §3 では区間と差制約だけを残す。区間の途中の 1 点だけを除く事実を保持しない案。このとき `d > 0` と `d < 0` の各経路では非ゼロを使えるが、合流後は証明できない |
 
-`text` から通常整数などを読む `as` は Suz の `[text.cast-view]` を残した。`idx` は通常整数とは分離し、`text` から直接読む変換を追加していない。構造体の変換で新しいペイロード付き列挙型などを含む場合の入力形式も追加していない。
+### 比較と文字列の変換について決まったこと
+
+[Batt #3 の結論](https://github.com/TappoyGK/batt/issues/3#issuecomment-7693325258) により、Suz の比較連鎖と `text` からの `as` 変換は採用しない。将来版への持ち越しにも含めない。
+
+- 比較演算子は 6 種とも非結合である。`a < b < c` も `false == false == false` も、二つ目の比較演算子で `[expr.associativity]` の構文エラーとなる。範囲の条件には `lo <= x && x < hi` を使う。
+- 呼び出しで状態が変わる場合、評価する経路と回数を明示する。次の例では `ready` が偽なら `take` を呼ばず、真なら 1 回だけ呼ぶ。
+
+```batt
+if not ready { return false }
+fix x = take(#c)
+return 0 <= x && x < 10
+```
+
+- `idx` の途中値を `fix` に格納すると [idx.store] の検査が加わる。取得済みの `i` と `n` の和を数学値のまま比較するなら `lo <= i + n && i + n < len xs` と書ける。
+- `0xFF` は整数リテラルとして扱う。一方、`"0xFF"` は `text` であり、`as` で数値として読み取れない。外部入力の数値は通常のループなどで解析し、許す表記や入力エラーの扱いを決める。`text.from_utf8` はバイト列を検証して文字列を作る操作であり、この決定の影響を受けない。
 
 ## 案4 標準機能の宣言
 
@@ -146,7 +160,7 @@ Suz の言語仕様とツール仕様の区別に合わせ、ソースの意味�
 
 ## Suz に同名の規則 ID がない箇所
 
-本文の 266 件のうち、220 件は上記のいずれかの Suz 仕様に同名の ID がある。同名でも意味が変わる例が `[src.comment]`、`[assign.target]`、`[len.targets]`、`[prog.main]` である。残る 46 件を下表に示す。ここには旧規則を別の名前で記述したものも含む。
+本文の 261 件のうち、217 件は上記のいずれかの Suz 仕様に同名の ID がある。同名でも意味が変わる例が `[src.comment]`、`[assign.target]`、`[len.targets]`、`[prog.main]` である。残る 44 件を下表に示す。ここには旧規則を別の名前で記述したものも含む。
 
 | 起点 | Batt の規則 ID |
 |---|---|
@@ -157,6 +171,6 @@ Suz の言語仕様とツール仕様の区別に合わせ、ソースの意味�
 | 証明とループ（§3・§4、Suz の `facts.*`） | `facts.closure`、`facts.wrap`、`facts.remainder`、`facts.success`、`facts.loop`、`contract.invariant` |
 | 確保先と寿命（§2・§4） | `arena.scratch`、`arena.commit`、`arena.contract`、`arena.stores`、`arena.store-target`、`arena.failure` |
 | 文字列のバイト操作（§8） | `text.bytes`、`text.from-utf8` |
-| Suz の `text.cast-view`、`symbol.cast-*` とテンプレート規則を `text` に集約（§8、第 3 部） | `text.cast-format`、`text.cast-struct`、`text.template`、`text.escape`、`text.interpolation` |
+| Suz のテンプレート規則を `text` に集約（§8、第 3 部） | `text.template`、`text.escape`、`text.interpolation` |
 | 標準コンテナ（§6） | `std.option`、`std.list`、`std.list-store` |
 | 標準の入口と能力（§7） | `prog.platform`、`cli.capability`、`cli.files`、`cli.publish`、`cli.directory`、`cli.run` |

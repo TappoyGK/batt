@@ -1,7 +1,7 @@
 //! 字句列を宣言・文・式に分ける。改行、リストの末尾、名前、演算子の優先順位を検査する。
 use crate::Diagnostic;
 use crate::ast::*;
-use crate::lexer::{Kind, Lexer, Token};
+use crate::lexer::{Kind, Lexer, Token, is_comparison};
 
 struct Parser<'a> {
     src: &'a str,
@@ -526,7 +526,7 @@ impl<'a> Parser<'a> {
             let level = match op.text {
                 "||" => 1,
                 "&&" => 2,
-                "==" | "!=" | "<" | "<=" | ">" | ">=" => 4,
+                op if is_comparison(op) => 4,
                 "|" => 5,
                 "^" => 6,
                 "&" => 7,
@@ -542,39 +542,14 @@ impl<'a> Parser<'a> {
             if chain + self.depth > 256 {
                 return Err(self.error("src.nesting-limit", "nesting exceeds 256 levels"));
             }
-            if level == 4 {
-                let mut pairs = vec![];
-                let mut dir = None;
-                let mut neq = false;
-                while matches!(self.token.text, "==" | "!=" | "<" | "<=" | ">" | ">=") {
-                    let symbol = self.advance()?;
-                    let here = symbol
-                        .text
-                        .chars()
-                        .next()
-                        .filter(|c| matches!(c, '<' | '>'));
-                    if neq
-                        || symbol.text == "!=" && !pairs.is_empty()
-                        || dir.is_some() && here.is_some() && dir != here
-                    {
-                        return Err(Diagnostic::new(
-                            symbol.start,
-                            "expr.comparison-chain",
-                            "inconsistent comparison chain",
-                        ));
-                    }
-                    dir = dir.or(here);
-                    neq = symbol.text == "!=";
-                    pairs.push((symbol.text.to_owned(), self.prec(5)?));
-                }
-                expr = Expr {
-                    pos: op.start,
-                    kind: Expression::Compare(Box::new(expr), pairs),
-                };
-                continue;
-            }
             self.advance()?;
             let rhs = self.prec(level + 1)?;
+            if is_comparison(op.text) && is_comparison(self.token.text) {
+                return Err(self.error(
+                    "expr.associativity",
+                    "comparison operators cannot be chained",
+                ));
+            }
             expr = Expr {
                 pos: op.start,
                 kind: Expression::Binary(op.text.into(), Box::new(expr), Box::new(rhs)),

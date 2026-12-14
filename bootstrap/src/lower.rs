@@ -1,6 +1,7 @@
 //! 関数ごとの型・制御・評価順を検査し、宣言順に依存しない C の本体を作る。
 use crate::Diagnostic;
 use crate::ast::*;
+use crate::lexer::is_comparison;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -336,10 +337,10 @@ impl Lower<'_> {
         use Expression::*;
         match &expr.kind {
             Number(_) => None,
-            Bool(_) | Compare(..) => Some(Ty::Bool),
+            Bool(_) => Some(Ty::Bool),
             Var(id) => self.locals.get(id).map(|v| v.ty.clone()),
             Call(id, _) => self.symbols.get(id).map(|f| f.ret.clone()),
-            Binary(op, _, _) if comparison(op) || op == "&&" || op == "||" => Some(Ty::Bool),
+            Binary(op, _, _) if is_comparison(op) || op == "&&" || op == "||" => Some(Ty::Bool),
             Binary(_, a, b) => self.hint(a).or_else(|| self.hint(b)),
             Unary(_, e) => self.hint(e),
         }
@@ -412,33 +413,6 @@ impl Lower<'_> {
                 };
                 self.temp(v.ty, rhs)
             }
-            Compare(first, pairs) => {
-                let mut prev = self.expr(first, None)?;
-                let result = self.temp(Ty::Bool, "true".into());
-                for (op, next) in pairs {
-                    self.line(format!("if ({}) {{", result.c));
-                    let right = self.expr(next, None)?;
-                    let test = match (&prev.ty, &right.ty) {
-                        (Ty::Int(..), Ty::Int(..)) => {
-                            format!("(__int128){} {op} (__int128){}", prev.c, right.c)
-                        }
-                        (Ty::Bool, Ty::Bool) if matches!(&**op, "==" | "!=") => {
-                            format!("{} {op} {}", prev.c, right.c)
-                        }
-                        _ => {
-                            return Err(Diagnostic::new(
-                                p,
-                                "type.compare",
-                                "incompatible types for comparison",
-                            ));
-                        }
-                    };
-                    self.line(format!("{} = {test};", result.c));
-                    prev = right;
-                }
-                self.line("}".repeat(pairs.len()));
-                result
-            }
             Binary(op, left, right) => self.binary(p, op, left, right, expected)?,
         };
         if let Some(target) = expected
@@ -475,6 +449,26 @@ impl Lower<'_> {
             let b = self.expr(right, Some(&Ty::Bool))?;
             self.line(format!("{} = {}; }}", v.c, b.c));
             return Ok(v);
+        }
+        if is_comparison(op) {
+            let a = self.expr(left, None)?;
+            let b = self.expr(right, None)?;
+            let test = match (&a.ty, &b.ty) {
+                (Ty::Int(..), Ty::Int(..)) => {
+                    format!("(__int128){} {op} (__int128){}", a.c, b.c)
+                }
+                (Ty::Bool, Ty::Bool) if matches!(op, "==" | "!=") => {
+                    format!("{} {op} {}", a.c, b.c)
+                }
+                _ => {
+                    return Err(Diagnostic::new(
+                        p,
+                        "type.compare",
+                        "incompatible types for comparison",
+                    ));
+                }
+            };
+            return Ok(self.temp(Ty::Bool, test));
         }
         let hint = self.hint(left).or_else(|| self.hint(right));
         let ty = hint.as_ref().or(expected);
@@ -539,8 +533,4 @@ fn wrap(ty: &Ty, expr: String) -> String {
         Ty::Int(true, bits) => format!("batt_i{bits}((uint{bits}_t)({expr}))"),
         _ => format!("(({})({expr}))", ty.c()),
     }
-}
-
-fn comparison(op: &str) -> bool {
-    matches!(op, "==" | "!=" | "<" | "<=" | ">" | ">=")
 }

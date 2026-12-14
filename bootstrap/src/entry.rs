@@ -28,6 +28,20 @@ mod tests {
     }
 
     #[test]
+    fn comparisons_are_non_associative() {
+        let ops = ["<", "<=", ">", ">=", "==", "!="];
+        for first in ops {
+            for second in ops {
+                let prefix = format!("1 {first} 2 ");
+                let source = program(&format!("{prefix}{second} 3"));
+                let error = check(&source).unwrap_err();
+                assert_eq!(error.code, "expr.associativity", "{source}");
+                assert_eq!(error.offset, source.find(&prefix).unwrap() + prefix.len());
+            }
+        }
+    }
+
+    #[test]
     fn rejects_incomplete_programs_and_trailing_input() {
         let source = program("7");
         for end in 0..source.len() {
