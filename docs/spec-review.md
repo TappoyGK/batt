@@ -1,10 +1,10 @@
 # Batt v0.1.0 言語仕様のレビュー資料
 
-[仕様本文](spec.md)のどこで Suz の規則を使い、どこで変更したかを追うための資料。以下の案はレビュー前である。案の中の新しい綴りや仮の型名は、仕様例の合否を固定する根拠にしない。
+[仕様本文](spec.md)のどこで Suz の規則を使い、どこで変更したかを追うための資料。レビューで決まった点は各案に明記する。未決の綴りや仮の型名は、仕様例の合否を固定する根拠にしない。
 
 ## 読み合わせの基準
 
-1. 拡張子はこのプロジェクトで決めた [5 種類](../PLAN.md#ファイル拡張子)を使う。 単体参照、配列の生成、呼び出し時の更新の表記は [Batt #2 の決定](https://github.com/TappoyGK/batt/issues/2) を優先する。比較と `text` からの型変換は [Batt #3 の決定](https://github.com/TappoyGK/batt/issues/3) に従う。以下では当初の案番号を維持し、[案5の決定](#案5-書き込み経路と参照先全体)と未決の点を分ける。
+1. 拡張子はこのプロジェクトで決めた [5 種類](../PLAN.md#ファイル拡張子)を使う。単体参照、配列の生成、呼び出し時の更新の表記は [Batt #2](https://github.com/TappoyGK/batt/issues/2)、比較連鎖と `text` からの型変換は [Batt #3](https://github.com/TappoyGK/batt/issues/3)、`TextBuf` の等値比較とハッシュは [Batt #4](https://github.com/TappoyGK/batt/issues/4) の決定に従う。以下では当初の案番号を維持し、決定と未決の点を分ける。
 2. 取得済みの Suz #432 本文の第 1 部を v0.1.0 の範囲とする。第 2 部は後の版、第 3 部は不採用。議論中の例が最終決定と異なるときは本文を採る。
 3. 変更が書かれていない規則は Suz を引き継ぐ。手元の Suz `fd0505a` の `docs/spec.md` と仕様例を基準にした。モジュールは同じリポジトリの `142af6d` の `docs/spec.md` にある #81・#82 の `module.*` を参照した。Suz #406 の原文は手元で確認できず、[案7](#案7-作業領域の入れ子)に照合範囲を記した。
 4. 現在のコンパイラの受理・拒否を仕様の根拠にしない。#432 と Suz の規則が重なるところは、変更の及ぶ範囲を以下で示す。
@@ -82,12 +82,22 @@ return 0 <= x && x < 10
 
 ## 案4 標準機能の宣言
 
-[7章](spec.md#7-式)・[12章](spec.md#12-文字列)・[13章](spec.md#13-標準モジュールと入口)に関わる。表の中央は第 1 部の要件、右欄は宣言例や境界条件の案である。型名やメソッド名まで示したものも、右欄は未確定である。
+[7章](spec.md#7-式)・[12章](spec.md#12-文字列)・[13章](spec.md#13-標準モジュールと入口)に関わる。表の中央は第 1 部とその後の決定を反映した要件、右欄は宣言例や境界条件の案である。
+
+**`TextBuf` の等値比較とハッシュは確定。** Suz #432 第 1 部 §1 は基本型に `TextBuf` を含め、基本型を比較とハッシュの対象に挙げていた。[Batt #4 の結論](https://github.com/TappoyGK/batt/issues/4#issuecomment-7693830864) に従い、`[expr.equality]` と `[value.hash]` の対象から `TextBuf` を外した。`buf.text()` を呼ぶ位置で、どの時点の内容を使うかを明示する。[追記の例](spec.md#123-追記)では、追記前に得た `text` と値でコピーしたバッファの両方に元の内容が残る。
+
+診断では `buf.text()` を使うよう案内する。次は英語の文面の例である。
+
+```text
+cannot use == with TextBuf (use buf.text() to compare contents) [expr.equality]
+cannot use != with TextBuf (use buf.text() to compare contents) [expr.equality]
+cannot hash a TextBuf (use buf.text().hash()) [value.hash]
+```
 
 | 対象 | 要件 | 案と確認点 |
 |---|---|---|
-| 比較とハッシュ | 基本型、`idx`、`text`、ペイロードなし列挙型。`text` は共通 C で計算 | `x.hash() -> u64`。§1 が基本型に含めた `TextBuf` は、取得時点の `buf.text()` の全バイトで比較・ハッシュし、容量や確保先を無視する案。型の異なる整数を相互に比較できる場合のハッシュの共通化は未決 |
-| `TextBuf` | 追加専用。`#add`、`.text()` と過去の内容の保持 | #2 で `textbuf[容量] 式` の読み方が決まった。`textbuf (["A"][0])` は配列要素を使う。容量を `idx` で扱い、Suz の初期容量の規則を引き継ぐ |
+| 等値比較とハッシュ | 通常整数、`idx`、`bool`、`text`、ペイロードなし列挙型。`text` のハッシュは共通 C で計算 | `.hash()` の結果型を `u64` とする案。型の異なる整数を相互に比較できる場合のハッシュの共通化は未決 |
+| `TextBuf` | 追加専用。`#add`、`.text()` と過去の内容の保持。#2 に従い `textbuf[容量] 式` は容量指定、`textbuf (["A"][0])` は配列要素を使う | 容量を `idx` で扱い、Suz の初期容量の規則を引き継ぐ |
 | `text.from_utf8` | 不正な先頭位置を返し、成功時は独立領域にコピー | `enum Utf8Error { Invalid(idx) }` を返す型とする案。不完全な末尾などの位置を例で固定する必要がある |
 | `std:option` | 型を一つ受け取る通常のタグ付き列挙値 | `Option.None` と `Option.Some(item)` はコメント 7670381684 の具体例を採った |
 | `std:list` | `#push`、`view() -> ref [Item]`。拡張後も古いビューを保持 | `use std:list(Item = text) as names` のときの空列の生成名と型名が未決。`names.empty() -> names.List` は候補。`#push` は要素の参照と拡張領域の両方、`view` は受け手由来の参照を契約に含める |
