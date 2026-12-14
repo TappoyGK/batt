@@ -16,11 +16,11 @@ def load_cases(root):
         expected = json.loads(manifest.read_text(encoding="utf-8"))
         sources = {p.parent.name: p for p in directory.glob("*/main.bt")}
         if not isinstance(expected, dict) or not sources or sources.keys() != expected.keys():
-            raise ValueError(f"{manifest}: 仕様例と期待結果の対応を確認してください")
+            raise ValueError(f"{manifest}: case and expectation sets differ")
         for name, source in sorted(sources.items()):
             cases.append((source, expected[name]))
     if not cases:
-        raise ValueError(f"{root}: 仕様例がありません")
+        raise ValueError(f"{root}: no cases found")
     return cases
 
 
@@ -34,9 +34,10 @@ def matches(source, expected, result):
         filename, line, column = location.rsplit(":", 2)
         source = source.parent / filename
         location = f"{line}:{column}"
-    prefix = f"{source}:{location}: error[{code}]: "
+    prefix = f"{source}:{location}: "
     return result.returncode == 1 and re.fullmatch(
-        re.escape(prefix) + r"[^\n]+\n", result.stderr
+        re.escape(prefix) + r"[^\n]+ \[" + re.escape(code)
+        + r"\]\n +\|\n[0-9]+ \| [^\n]*\n +\| [ \t]*\^+\n", result.stderr
     ) is not None
 
 

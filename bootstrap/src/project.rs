@@ -1,3 +1,4 @@
+//! 入口から契約を解決し、各単位を検査して単一 C にまとめる。
 use crate::ast::{Func, Parsed, Role};
 use crate::{Diagnostic, lower, parser};
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,8 +19,8 @@ impl File {
         let source = String::from_utf8(bytes).map_err(|e| {
             Diagnostic::new(
                 e.utf8_error().valid_up_to(),
-                "source.utf8",
-                "UTF-8 として読めません",
+                "src.encoding",
+                "invalid UTF-8 source",
             )
             .render(path, e.as_bytes())
         })?;
@@ -67,7 +68,7 @@ impl Project {
             path.push(part);
             if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
                 return Err(format!(
-                    "{}: 内部の実ディレクトリが必要です",
+                    "{}: expected a directory, symlinks are not allowed",
                     path.display()
                 ));
             }
@@ -85,7 +86,7 @@ impl Project {
                 return Err(from.error(Diagnostic::new(
                     dep.pos,
                     "module.cycle",
-                    "契約の依存が循環しているか深すぎます",
+                    "cyclic or excessively deep contract dependency",
                 )));
             }
             let path = self.path(id, "bh")?;
@@ -93,7 +94,7 @@ impl Project {
                 return Err(from.error(Diagnostic::new(
                     dep.pos,
                     "module.contract",
-                    format!("契約ファイル {} が必要です", path.display()),
+                    format!("missing contract {}", path.display()),
                 )));
             }
             let file = File::read(&path, Role::Contract, id)?;
@@ -116,9 +117,11 @@ impl Project {
         if meta.is_file() {
             paths.push(path.clone());
         } else if meta.is_dir() {
-            let list = fs::read_dir(&path).map_err(|e| error(&format!("列挙失敗: {e}")))?;
+            let list = fs::read_dir(&path)
+                .map_err(|e| error(&format!("directory enumeration failed: {e}")))?;
             for entry in list {
-                let entry = entry.map_err(|e| error(&format!("列挙失敗: {e}")))?;
+                let entry =
+                    entry.map_err(|e| error(&format!("directory enumeration failed: {e}")))?;
                 let file = entry.path();
                 if entry.file_name().as_encoded_bytes().starts_with(b".")
                     || file.extension().is_none_or(|e| e != "bt")
@@ -127,24 +130,21 @@ impl Project {
                 }
                 let ty = entry
                     .file_type()
-                    .map_err(|e| error(&format!("列挙失敗: {e}")))?;
+                    .map_err(|e| error(&format!("directory enumeration failed: {e}")))?;
                 if ty.is_dir() {
                     continue;
                 }
                 if !ty.is_file() {
-                    return Err(format!(
-                        "{}: 通常ファイルだけを使用できます",
-                        file.display()
-                    ));
+                    return Err(format!("{}: expected a regular file", file.display()));
                 }
                 paths.push(file);
             }
             if paths.is_empty() {
-                return Err(error("実装フォルダに .bt ファイルがありません"));
+                return Err(error("empty implementation directory"));
             }
             paths.sort();
         } else {
-            return Err(error("リンクや特殊ファイルは使用できません"));
+            return Err(error("unexpected symlink or special file"));
         }
         paths
             .iter()
@@ -152,7 +152,7 @@ impl Project {
             .collect()
     }
 
-    // The only implementation files available here belong to this unit.
+    // 依存先については公開契約だけでこの単位を検査する。
     fn unit(&mut self, id: &str, files: &[File]) -> Result<Unit> {
         for file in files {
             self.require(file, &mut BTreeSet::new())?;
@@ -164,7 +164,7 @@ impl Project {
                     return Err(header.error(Diagnostic::new(
                         f.name.pos,
                         "name.duplicate",
-                        "公開名の重複です",
+                        "duplicate exported name",
                     )));
                 }
             }
@@ -178,7 +178,7 @@ impl Project {
                     return Err(file.error(Diagnostic::new(
                         f.name.pos,
                         "name.duplicate",
-                        "関数名の重複です",
+                        "duplicate function",
                     )));
                 }
                 match signatures.get(key) {
@@ -190,7 +190,7 @@ impl Project {
                         return Err(file.error(Diagnostic::new(
                             f.name.pos,
                             "module.impl",
-                            "公開契約と impl fn の宣言が一致しません",
+                            "implementation does not match contract",
                         )));
                     }
                 }
@@ -202,7 +202,7 @@ impl Project {
                     return Err(header.error(Diagnostic::new(
                         decl.name.pos,
                         "module.missing",
-                        "公開関数の実装がありません",
+                        "missing function implementation",
                     )));
                 }
             }
@@ -229,12 +229,13 @@ fn matches_signature(a: &Func, b: &Func) -> bool {
             .eq(b.params.iter().map(|p| &p.1))
 }
 
-pub fn compile(path: &Path) -> Result<String> {
+pub fn compile(path: &Path) -> Result<(String, Vec<PathBuf>)> {
     if !fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
-        return Err(format!("{}: 通常の入口ファイルが必要です", path.display()));
+        return Err(format!("{}: expected a regular entry file", path.display()));
     }
     let mut project = Project::new(path.parent().unwrap_or(Path::new(".")));
     let entry = File::read(path, Role::Main, "")?;
+    let mut inputs = vec![path.to_owned()];
     let mut units = BTreeMap::new();
     units.insert(String::new(), project.unit("", &[entry])?);
     while let Some(id) = project
@@ -244,6 +245,7 @@ pub fn compile(path: &Path) -> Result<String> {
         .cloned()
     {
         let files = project.implementations(&id)?;
+        inputs.extend(files.iter().map(|file| file.path.clone()));
         let unit = project.unit(&id, &files)?;
         units.insert(id, unit);
     }
@@ -259,7 +261,8 @@ pub fn compile(path: &Path) -> Result<String> {
             output.push_str(body);
         }
     }
-    Ok(output)
+    inputs.extend(project.contracts.values().map(|file| file.path.clone()));
+    Ok((output, inputs))
 }
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+//! CLI から受け取った検査済み C と共通ランタイムをステージングし、成果物を公開する。
 #[cfg(unix)]
 use std::env;
 use std::ffi::OsStr;
@@ -8,7 +9,8 @@ use std::process::{self, Command, ExitStatus};
 
 const CC_ARGS: &[&str] = &[
     "-I.",
-    "-std=c17",
+    "-std=c23",
+    "-O0",
     "main.c",
     "runtime.c",
     "cli.c",
@@ -16,7 +18,7 @@ const CC_ARGS: &[&str] = &[
     "program",
 ];
 
-fn write_bundle(dir: &Path, generated: &str) -> io::Result<()> {
+fn write_bundle(dir: &Path, generated: &str, flags: &[&str]) -> io::Result<()> {
     fs::write(dir.join("main.c"), generated)?;
     fs::write(
         dir.join("batt_cli.h"),
@@ -27,10 +29,10 @@ fn write_bundle(dir: &Path, generated: &str) -> io::Result<()> {
         include_bytes!("../../runtime/runtime.c"),
     )?;
     fs::write(dir.join("cli.c"), include_bytes!("../../runtime/cli.c"))?;
-    fs::write(dir.join("cc-args.txt"), CC_ARGS.join("\n") + "\n")
+    fs::write(dir.join("cc-args.txt"), flags.join("\n") + "\n")
 }
 
-// Stage beside the destination so the final rename stays on the same filesystem.
+// 同一ファイルシステム上で確定できるよう、出力先の親に作る。
 struct StagingDir(PathBuf);
 
 impl StagingDir {
@@ -51,7 +53,7 @@ impl StagingDir {
         }
         Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            "一時ディレクトリを作成できません",
+            "cannot create staging directory",
         ))
     }
 }
@@ -63,12 +65,16 @@ impl Drop for StagingDir {
 }
 
 pub enum Output<'a> {
-    Executable(&'a OsStr),
+    Executable {
+        cc: &'a OsStr,
+        force: bool,
+        opt: bool,
+    },
     Sources,
 }
 
 #[cfg(unix)]
-fn run_exact(program: &Path, dir: &Path) -> io::Result<ExitStatus> {
+fn run_exact(program: &Path, dir: &Path, flags: &[&str; CC_ARGS.len()]) -> io::Result<ExitStatus> {
     use std::ffi::{CString, c_char, c_int};
     use std::os::unix::{ffi::OsStrExt, process::CommandExt};
 
@@ -76,15 +82,16 @@ fn run_exact(program: &Path, dir: &Path) -> io::Result<ExitStatus> {
         fn execv(path: *const c_char, argv: *const *const c_char) -> c_int;
     }
 
-    // The default execvp may retry ENOEXEC with /bin/sh. Use execv with the
-    // resolved path, keeping Command's working directory and child reaping.
+    // ENOEXEC 時のシェルへの再試行を避けるため execv を直接使う。
     let executable = CString::new(program.as_os_str().as_bytes())?;
-    let args: Vec<_> = CC_ARGS.iter().map(|s| CString::new(*s).unwrap()).collect();
+    let args: Vec<_> = flags
+        .iter()
+        .map(|s| CString::new(*s))
+        .collect::<Result<_, _>>()?;
     let mut child = Command::new(program);
     child.current_dir(dir);
-    // SAFETY: after fork we only populate a fixed-size stack array and call
-    // execv. All C strings live through that call. On failure, return errno
-    // directly so Command never attempts a second exec.
+    // SAFETY: 文字列を所有したまま、fork 後は固定長の引数列を作り execv を呼ぶ。
+    // 失敗時は errno をそのまま返し、二度目の exec は行わない。
     unsafe {
         child.pre_exec(move || {
             let mut argv = [std::ptr::null(); CC_ARGS.len() + 2];
@@ -100,9 +107,9 @@ fn run_exact(program: &Path, dir: &Path) -> io::Result<ExitStatus> {
 }
 
 #[cfg(unix)]
-fn run_cc(cc: &OsStr, dir: &Path) -> io::Result<ExitStatus> {
+fn run_cc(cc: &OsStr, dir: &Path, flags: &[&str; CC_ARGS.len()]) -> io::Result<ExitStatus> {
     if cc.as_encoded_bytes().contains(&b'/') {
-        return run_exact(&std::path::absolute(cc)?, dir);
+        return run_exact(&std::path::absolute(cc)?, dir, flags);
     }
     let mut error = io::Error::from(io::ErrorKind::NotFound);
     let path = env::var_os("PATH").ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
@@ -111,7 +118,7 @@ fn run_cc(cc: &OsStr, dir: &Path) -> io::Result<ExitStatus> {
         if !candidate.is_file() {
             continue;
         }
-        match run_exact(&candidate, dir) {
+        match run_exact(&candidate, dir, flags) {
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => error = e,
             result => return result,
         }
@@ -120,54 +127,78 @@ fn run_cc(cc: &OsStr, dir: &Path) -> io::Result<ExitStatus> {
 }
 
 #[cfg(not(unix))]
-fn run_cc(cc: &OsStr, dir: &Path) -> io::Result<ExitStatus> {
-    Command::new(cc).current_dir(dir).args(CC_ARGS).status()
+fn run_cc(cc: &OsStr, dir: &Path, flags: &[&str; CC_ARGS.len()]) -> io::Result<ExitStatus> {
+    Command::new(cc).current_dir(dir).args(flags).status()
 }
 
-pub fn produce(source: &Path, dest: &Path, generated: &str, mode: Output<'_>) -> io::Result<()> {
+pub fn produce(
+    inputs: &[PathBuf],
+    dest: &Path,
+    generated: &str,
+    mode: Output<'_>,
+) -> io::Result<()> {
     let dest = std::path::absolute(dest)?;
     let parent = dest
         .parent()
-        .ok_or_else(|| io::Error::other("出力先が不正です"))?;
-    if dest.try_exists()? {
-        if matches!(mode, Output::Sources) {
+        .ok_or_else(|| io::Error::other("invalid output path"))?;
+    let mut flags = [""; CC_ARGS.len()];
+    flags.copy_from_slice(CC_ARGS);
+    if matches!(mode, Output::Executable { opt: true, .. }) {
+        flags[2] = "-O2";
+    }
+    if let Ok(meta) = fs::symlink_metadata(&dest) {
+        if !meta.is_file() || !matches!(mode, Output::Executable { force: true, .. }) {
             return Err(io::Error::other(
-                "出力先には新しいディレクトリを指定してください",
+                "output exists (only --force can replace a regular executable)",
             ));
         }
-        if dest.canonicalize()? == source.canonicalize()? {
-            return Err(io::Error::other("入力ファイルは上書きできません"));
+        for input in inputs {
+            #[cfg(unix)]
+            let same = {
+                use std::os::unix::fs::MetadataExt;
+                let src = input.metadata()?;
+                (src.dev(), src.ino()) == (meta.dev(), meta.ino())
+            };
+            #[cfg(not(unix))]
+            let same = dest.canonicalize()? == input.canonicalize()?;
+            if same {
+                return Err(io::Error::other("refusing to replace an input file"));
+            }
         }
     }
-
     let staging = StagingDir::new(parent)?;
     let dir = staging.0.join("bundle");
     fs::create_dir(&dir)?;
-    write_bundle(&dir, generated)?;
+    write_bundle(&dir, generated, &flags)?;
     match mode {
         Output::Sources => fs::rename(dir, dest),
-        Output::Executable(cc) => {
+        Output::Executable { cc, force, .. } => {
             let command = cc.to_string_lossy();
-            let status = run_cc(cc, &dir)
+            let status = run_cc(cc, &dir, &flags)
                 .map_err(|e| io::Error::new(e.kind(), format!("{command}: {e}")))?;
             if !status.success() {
-                return Err(io::Error::other(format!("{command}: {status}")));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("{command}: {status}"),
+                ));
             }
             let program = dir.join("program");
             let metadata = fs::symlink_metadata(&program)?;
             if !metadata.is_file() {
-                return Err(io::Error::other(
-                    "C コンパイラの出力が通常ファイルではありません",
-                ));
+                return Err(io::Error::other("compiler did not produce a regular file"));
             }
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 if metadata.permissions().mode() & 0o111 == 0 {
-                    return Err(io::Error::other("C コンパイラの出力に実行権限がありません"));
+                    return Err(io::Error::other("compiler output is not executable"));
                 }
             }
-            fs::rename(program, dest)
+            if force {
+                fs::rename(program, dest)
+            } else {
+                fs::hard_link(program, dest)
+            }
         }
     }
 }

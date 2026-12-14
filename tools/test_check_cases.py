@@ -19,11 +19,11 @@ class RunnerTests(unittest.TestCase):
 
     def test_rejection_checks_status_code_location_and_output(self):
         path = Path("main.bt")
-        message = "main.bt:4:12: error[int.range]: 範囲外\n"
+        message = "main.bt:4:12: out of range [lit.range]\n  |\n4 | 256\n  | ^^^\n"
         result = CompletedProcess([], 1, "", message)
-        expected = "int.range 4:12"
+        expected = "lit.range 4:12"
         self.assertTrue(matches(path, expected, result))
-        for wrong in ["ok", "int.range 4:13", "parse.body 4:12"]:
+        for wrong in ["ok", "lit.range 4:13", "parse.body 4:12"]:
             self.assertFalse(matches(path, wrong, result))
         for wrong in [
             CompletedProcess([], 0, "", ""),
