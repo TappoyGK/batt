@@ -1,0 +1,3 @@
+impl fn put(a: mut [ref u8], x: ref u8) -> void {
+    if len a > 0 { a[0] = x }
+}

@@ -1,6 +1,19 @@
 //! メソッド、文字列、標準コンテナと CLI の固定 ABI。
 use super::*;
 
+// 読み取りメソッドでも引数が受け手を更新しうる場合は、引数より先に
+// 受け手の値を退避する。mut 仮引数への # もこの場合に含む。
+fn stable_argument(x: &Expr) -> bool {
+    use Expression::*;
+    match &x.kind {
+        Var(_) | Bool(_) | Text(_) | Number(_) => true,
+        Unary(op, a) => op != "#" && stable_argument(a),
+        Cast(a, _) | Field(a, _) => stable_argument(a),
+        Binary(_, a, b) | Index(a, b) => stable_argument(a) && stable_argument(b),
+        _ => false,
+    }
+}
+
 impl Lower<'_> {
     pub(super) fn buffer(&mut self, p: usize, cap: Option<&Expr>, x: &Expr) -> Result<Value> {
         let n = if let Some(e) = cap {
@@ -106,6 +119,8 @@ impl Lower<'_> {
         let p = n.pos;
         let recv = if w {
             self.place(x)?
+        } else if args.iter().all(stable_argument) {
+            self.read_location(x)?
         } else {
             self.expr(x, None)?
         };

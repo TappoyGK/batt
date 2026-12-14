@@ -4,8 +4,8 @@ use super::*;
 impl Lower<'_> {
     pub(super) fn place(&mut self, e: &Expr) -> Result<Value> {
         match &e.kind {
-            Expression::Unary(op, x) if op == ".*" => self.deref(e.pos, x, true),
-            Expression::Index(..) => self.access(e, true),
+            Expression::Unary(op, x) if op == ".*" => self.deref(e.pos, x, Access::Write),
+            Expression::Index(..) => self.access(e, Access::Write, None),
             Expression::Var(id) => {
                 let v = self.local(id, e.pos)?.clone();
                 if self.bounds && v.mutable {
@@ -51,6 +51,9 @@ impl Lower<'_> {
             ty: self.external(&ty),
             c: format!("({}).f{i}", v.c),
         };
+        if let Some(base) = self.arena.containers.get(&v.c).cloned() {
+            self.arena.containers.insert(field.c.clone(), base);
+        }
         if let Some(t) = self.arena.targets.get(&v.c).cloned() {
             self.arena.targets.insert(field.c.clone(), t);
         }
@@ -247,12 +250,20 @@ impl Lower<'_> {
                 let x = self.temp(f.params[0].1.clone(), format!("&({})", recv.c));
                 let targets = self.arena.targets.get(&recv.c).cloned().unwrap_or_default();
                 self.arena.origins.insert(x.c.clone(), targets);
+                let base = self.arena.containers.get(&recv.c).unwrap_or(&recv.c);
+                self.arena
+                    .objects
+                    .insert(x.c.clone(), self.backing(base).objects);
                 self.forget(&recv);
                 x
             } else {
                 recv
             };
-            write!(call, ", {}", a.c).unwrap();
+            if w {
+                write!(call, ", {}", a.c).unwrap();
+            } else {
+                write!(call, ", &({})", a.c).unwrap();
+            }
             actual.push(a)
         }
         for (arg, (_, ty)) in args.iter().zip(&f.params[skip..]) {

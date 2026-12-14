@@ -7,12 +7,22 @@ pub struct Summary {
     pub returns: Origins,
     pub stores: BTreeSet<(String, String)>,
 }
+#[derive(Default, Clone)]
+pub(super) struct Backing {
+    pub regions: Origins,
+    pub objects: Origins,
+}
 #[derive(Default)]
 pub(super) struct Arena {
     pub scopes: Vec<(String, bool, usize)>,
     pub current: usize,
     pub depth: usize,
     pub origins: BTreeMap<String, Origins>,
+    // 配列・単体参照の実体。要素やフィールドから到達する参照の由来は含めない。
+    pub backing: BTreeMap<String, Backing>,
+    // 同じ領域の別の配列と区別するため、確保した式ごとに別名を追う。
+    pub objects: BTreeMap<String, Origins>,
+    pub containers: BTreeMap<String, String>,
     pub targets: BTreeMap<String, Origins>,
     pub indirect: Origins,
     pub retained: bool,
@@ -26,6 +36,14 @@ fn level(s: &str) -> usize {
         .and_then(|s| s.parse().ok())
         .unwrap_or(0)
 }
+fn region_name(s: &str) -> String {
+    match s.trim_start_matches('!') {
+        "here" | "@0" => "the enclosing arena".into(),
+        "*" => "an indirect destination".into(),
+        name if name.starts_with('@') => format!("scratch depth {}", level(name)),
+        name => format!("parameter '{name}'"),
+    }
+}
 impl Lower<'_> {
     pub(super) fn here(&self) -> String {
         if self.arena.current == 0 {
@@ -36,6 +54,15 @@ impl Lower<'_> {
     }
     pub(super) fn allocated(&mut self, c: &str, p: usize) {
         let origin = self.here();
+        let objects = Origins::from([c.into()]);
+        self.arena.objects.insert(c.into(), objects.clone());
+        self.arena.backing.insert(
+            c.into(),
+            Backing {
+                regions: Origins::from([origin.clone()]),
+                objects,
+            },
+        );
         self.arena
             .origins
             .entry(c.into())
@@ -63,6 +90,13 @@ impl Lower<'_> {
         self.arena.origins.get(c).cloned().unwrap_or_default()
     }
     pub(super) fn inherit(&mut self, c: &str, from: &str) {
+        if let Some(objects) = self.arena.objects.get(from).cloned() {
+            self.arena
+                .objects
+                .entry(c.into())
+                .or_default()
+                .extend(objects);
+        }
         let val = self.origins(from);
         self.arena.origins.entry(c.into()).or_default().extend(val);
         if self.arena.indirect.contains(from) {
@@ -72,15 +106,39 @@ impl Lower<'_> {
             self.arena.readonly.insert(c.into());
         }
     }
-    pub(super) fn target(&mut self, c: &str, from: &str) {
-        let mut targets = self.origins(from);
+    // 実体が不明な参照を含む合流でも、候補を一つも失わない。
+    pub(super) fn backing(&self, c: &str) -> Backing {
+        self.arena
+            .backing
+            .get(c)
+            .cloned()
+            .unwrap_or_else(|| Backing {
+                regions: self.origins(c),
+                objects: self.arena.objects.get(c).cloned().unwrap_or_default(),
+            })
+    }
+    pub(super) fn alias(&mut self, c: &str, from: &str) {
+        let mut possible = self.backing(c);
+        let other = self.backing(from);
+        possible.regions.extend(other.regions);
+        possible.objects.extend(other.objects);
+        self.arena.backing.insert(c.into(), possible);
+        self.inherit(c, from);
+    }
+    fn destinations(&self, from: &str) -> Origins {
+        let mut targets = self.backing(from).regions;
         targets.retain(|s| !s.starts_with('!'));
         if self.arena.indirect.contains(from)
             && targets.iter().any(|s| !s.starts_with('@') && s != "here")
         {
             targets.insert("*".into());
         }
+        targets
+    }
+    pub(super) fn target(&mut self, c: &str, from: &str) {
+        let targets = self.destinations(from);
         self.arena.targets.insert(c.into(), targets);
+        self.arena.containers.insert(c.into(), from.into());
     }
     pub(super) fn region(&mut self, p: usize, commit: bool, body: &Block) -> Result<bool> {
         let old = self.arena.current;
@@ -146,7 +204,9 @@ impl Lower<'_> {
                             "arena.store"
                         },
                         format!(
-                            "reference from {origin} may outlive its arena when stored in {dest}, check stores {source} -> {dest}"
+                            "cannot prove that a reference from {} lives long enough for {}",
+                            region_name(origin),
+                            region_name(dest)
                         ),
                     ));
                 }
@@ -157,6 +217,38 @@ impl Lower<'_> {
         }
         Ok(())
     }
+    // 保存後は、同じ実体を指す別名からも新しい内容に到達できる。
+    // 配列の実体自体の寿命 (backing) はこの書き込みでは変わらない。
+    fn stored_contents(&mut self, dest: &str, source: &str) {
+        let objects = self.backing(dest).objects;
+        if objects.is_empty() {
+            return;
+        }
+        let from = self.origins(source);
+        if from.is_empty() {
+            return;
+        }
+        let aliases: Vec<_> = self
+            .arena
+            .objects
+            .iter()
+            .filter(|(_, set)| !objects.is_disjoint(set))
+            .map(|(name, _)| name.clone())
+            .collect();
+        let added = self.arena.objects.get(source).cloned().unwrap_or_default();
+        for name in aliases {
+            self.arena
+                .origins
+                .entry(name.clone())
+                .or_default()
+                .extend(from.iter().cloned());
+            self.arena
+                .objects
+                .entry(name)
+                .or_default()
+                .extend(added.iter().cloned());
+        }
+    }
     pub(super) fn store_at(&mut self, p: usize, target: &Value, v: &Value) -> Result<()> {
         if self.types.carries(&v.ty) {
             let dest = self
@@ -166,8 +258,10 @@ impl Lower<'_> {
                 .cloned()
                 .unwrap_or_default();
             self.outlives(p, &self.origins(&v.c), &dest)?;
+            if let Some(base) = self.arena.containers.get(&target.c).cloned() {
+                self.stored_contents(&base, &v.c);
+            }
         }
-        self.inherit(&target.c, &v.c);
         Ok(())
     }
     pub(super) fn returning(&mut self, p: usize, v: &Value) -> Result<()> {
@@ -203,9 +297,11 @@ impl Lower<'_> {
         err: Option<&Value>,
     ) -> Result<()> {
         let mut map = BTreeMap::new();
+        let mut bindings = BTreeMap::new();
         map.insert("here".to_owned(), Origins::from([self.here()]));
         for ((n, _), a) in f.params.iter().zip(args) {
             map.insert(n.id.clone(), self.origins(&a.c));
+            bindings.insert(&n.id, &a.c);
         }
         let summary = if f.contract.public {
             Summary {
@@ -217,16 +313,21 @@ impl Lower<'_> {
         };
         for (s, d) in &summary.stores {
             let from = map.get(s).cloned().unwrap_or_default();
-            let mut dest = map.get(d).cloned().unwrap_or_default();
-            dest.retain(|x| !x.starts_with('!'));
-            self.outlives(p, &from, &dest)?;
+            if let Some(dest) = bindings.get(d) {
+                self.outlives(p, &from, &self.destinations(dest))?;
+                if let Some(src) = bindings.get(s) {
+                    self.stored_contents(dest, src);
+                }
+            }
         }
         for r in std::iter::once(v).chain(err) {
             if !self.types.carries(&r.ty) {
                 continue;
             }
             for source in &summary.returns {
-                if let Some(values) = map.get(source) {
+                if let Some(arg) = bindings.get(source) {
+                    self.inherit(&r.c, arg);
+                } else if let Some(values) = map.get(source) {
                     for x in values {
                         self.mark(&r.c, x)
                     }

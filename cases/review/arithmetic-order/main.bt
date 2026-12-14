@@ -1,0 +1,10 @@
+platform std:cli
+fn change(p: mut u8) -> u8 {
+    p.* = 90
+    return 2
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix p: mut u8 = new 10
+return p.* * 4 + change(#p)
+}

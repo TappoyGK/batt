@@ -19,6 +19,24 @@ pub enum Ty {
     Data(String),
 }
 
+impl std::fmt::Display for Ty {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Int(signed, bits) => write!(f, "{}{bits}", if *signed { "i" } else { "u" }),
+            Self::Bool => f.write_str("bool"),
+            Self::Void => f.write_str("void"),
+            Self::Cli => f.write_str("Cli"),
+            Self::Idx => f.write_str("idx"),
+            Self::Buffer => f.write_str("TextBuf"),
+            Self::Text => f.write_str("text"),
+            Self::Ptr(w, t) => write!(f, "{} {t}", if *w { "mut" } else { "ref" }),
+            Self::Slice(w, t) => write!(f, "{} [{t}]", if *w { "mut" } else { "ref" }),
+            Self::Item(..) => f.write_str("Item"),
+            Self::Data(id) => f.write_str(id.rsplit("::").next().unwrap()),
+        }
+    }
+}
+
 impl Ty {
     pub const U8: Self = Self::Int(false, 8);
     pub const DEFAULT_INT: Self = Self::Int(true, 64);
@@ -226,17 +244,18 @@ impl Ty {
 }
 
 impl Ty {
-    pub fn named(module: &str, id: &str) -> Self {
-        Self::Data(
-            if matches!(
-                id,
-                "CliError" | "Exit" | "DirEntry" | "DirKind" | "Utf8Error"
-            ) {
-                id.into()
-            } else {
-                qualify(module, id)
-            },
+    pub fn platform_name(id: &str) -> bool {
+        matches!(
+            id,
+            "Cli" | "CliError" | "Exit" | "DirEntry" | "DirKind" | "Utf8Error"
         )
+    }
+    pub fn named(module: &str, id: &str) -> Self {
+        Self::Data(if Self::platform_name(id) {
+            id.into()
+        } else {
+            qualify(module, id)
+        })
     }
 }
 

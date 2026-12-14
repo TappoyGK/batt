@@ -40,6 +40,13 @@ struct Local {
     c: String,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Access {
+    Read,
+    Borrow,
+    Write,
+}
+
 #[derive(Clone)]
 struct Value {
     ty: Ty,
@@ -57,7 +64,11 @@ fn symbol(f: &Func) -> String {
 pub fn prototype(f: &Func) -> String {
     let mut s = format!("{} {}(BattCtx *ctx", f.ret.c(), symbol(f));
     for (i, (_, ty)) in f.params.iter().enumerate() {
-        write!(s, ", {} p{i}", ty.c()).unwrap();
+        if i == 0 && f.method == Some(false) {
+            write!(s, ", const {} *p0", ty.c()).unwrap();
+        } else {
+            write!(s, ", {} p{i}", ty.c()).unwrap();
+        }
     }
     if let Some(err) = &f.err {
         write!(s, ", bool *failed, {} *error", err.c()).unwrap();
@@ -196,7 +207,7 @@ pub fn compile(
     }
     for (i, (name, ty)) in f.params.iter().enumerate() {
         let update = i == 0 && f.method == Some(true);
-        let c = if update {
+        let c = if i == 0 && f.method.is_some() {
             "(*p0)".into()
         } else {
             format!("p{i}")
@@ -318,6 +329,17 @@ impl Lower<'_> {
 
     fn line(&mut self, s: impl AsRef<str>) {
         writeln!(self.body, "    {}", s.as_ref()).unwrap();
+    }
+
+    // 可変値の読み出しと呼び出しは、ここまでに左から順に取得済み。
+    // 範囲の境界は一度だけ評価し、長い式を分けて、C の括弧の入れ子と証明に使う式の長さを抑える。
+    fn integer_expr(&mut self, ty: Ty, rhs: String) -> Value {
+        if self.bounds || rhs.len() > 512 {
+            return self.temp(ty, rhs);
+        }
+        let value = Value { ty, c: rhs };
+        self.numeric(&value);
+        value
     }
 
     fn temp(&mut self, ty: Ty, rhs: String) -> Value {
@@ -510,8 +532,13 @@ impl Lower<'_> {
                         let v = self.value(expr, Some(self.ret))?;
                         self.returning(pos, &v)?;
                         self.ensures(Some(&v), pos)?;
-                        let value = self.captured(&v);
-                        self.cleanup(0);
+                        let value = if self.arena.scopes.is_empty() {
+                            v
+                        } else {
+                            let saved = self.captured(&v);
+                            self.cleanup(0);
+                            saved
+                        };
                         self.line(format!("return {};", value.c));
                     }
                     None if *self.ret == Ty::Void => {
@@ -579,30 +606,36 @@ impl Lower<'_> {
                 let end = self.expr(hi, Some(&ty))?;
                 self.bounds = false;
                 let i = self.fresh();
-                // 末端に達したかを次の反復の冒頭で調べる。continue も同じ経路を通す。
-                let first = self.fresh();
-                let (initial, limit, step) = if *rev {
-                    (&end.c, &start.c, "--")
-                } else {
-                    (&start.c, &end.c, "++")
-                };
                 let cmp = if *inclusive { "<=" } else { "<" };
                 self.line(format!(
                     "if ((__int128){} {cmp} (__int128){}) {{",
                     start.c, end.c
                 ));
-                self.line(format!(
-                    "{} {i} = {initial}; bool {first}=true; for (;;) {{",
-                    ty.c()
-                ));
-                let init = if *rev && !*inclusive {
-                    format!("--{i};")
-                } else {
-                    String::new()
-                };
-                self.line(format!("if ({first}) {{ {first}=false; {init} }} else {{ if ({i} == {limit}) break; {step}{i}; }}"));
                 if !*rev && !*inclusive {
-                    self.line(format!("if ({i} == {limit}) break;"))
+                    self.line(format!(
+                        "for ({} {i} = {}; {i} != {}; ++{i}) {{",
+                        ty.c(),
+                        start.c,
+                        end.c
+                    ));
+                } else {
+                    // 閉区間と逆順では端点の外へ進めない。continue でも更新前に検査する。
+                    let first = self.fresh();
+                    let (initial, limit, step) = if *rev {
+                        (&end.c, &start.c, "--")
+                    } else {
+                        (&start.c, &end.c, "++")
+                    };
+                    self.line(format!(
+                        "{} {i} = {initial}; bool {first}=true; for (;;) {{",
+                        ty.c()
+                    ));
+                    let init = if *rev && !*inclusive {
+                        format!("--{i};")
+                    } else {
+                        String::new()
+                    };
+                    self.line(format!("if ({first}) {{ {first}=false; {init} }} else {{ if ({i} == {limit}) break; {step}{i}; }}"));
                 }
                 self.loop_head(body);
                 let exit = self.facts.clone();
@@ -669,7 +702,10 @@ impl Lower<'_> {
             Template(_) => Some(Ty::Text),
             Buffer(..) => Some(Ty::Buffer),
             Cast(_, t) => Some(t.clone()),
-            Index(a, _) => self.hint(a)?.inner().cloned(),
+            Index(a, _) => match &a.kind {
+                Array(_, elements, _) => elements.iter().find_map(|v| self.hint(v)),
+                _ => self.hint(a)?.inner().cloned(),
+            },
             Slice(a, ..) => self.hint(a),
             Array(w, v, _) => Some(Ty::Slice(
                 *w,
@@ -686,7 +722,7 @@ impl Lower<'_> {
                 _ => self
                     .symbols
                     .get(&format!("{}.{}", self.hint(a)?.key(), n.id))
-                    .map(|f| f.ret.clone()),
+                    .map(|f| self.external(&f.ret)),
             },
             Unary(op, _) if op == "len" => Some(Ty::Idx),
             Unary(op, a) if op == ".*" => self.hint(a)?.inner().cloned(),
@@ -700,7 +736,7 @@ impl Lower<'_> {
                     .ok()?
                     .member(n)
                     .ok()
-                    .map(|f| f.1)
+                    .map(|f| self.external(&f.1))
             }),
             Choice(_, a, b) => self.hint(a).or_else(|| self.hint(b)),
             Match(..) => None,
@@ -711,7 +747,7 @@ impl Lower<'_> {
                 .get(id)
                 .map(|v| v.ty.clone())
                 .or_else(|| self.types.constants.get(id)?.0.clone()),
-            Call(name, _) => self.symbols.get(&name.id).map(|f| f.ret.clone()),
+            Call(name, _) => self.symbols.get(&name.id).map(|f| self.external(&f.ret)),
             Binary(op, _, _) if is_comparison(op) || op == "&&" || op == "||" => Some(Ty::Bool),
             Binary(op, a, _) if matches!(op.as_str(), "<<" | ">>" | ">>>") => self.hint(a),
             Binary(_, a, b) => self.hint(a).or_else(|| self.hint(b)),
@@ -786,10 +822,10 @@ impl Lower<'_> {
             Buffer(cap, x) => self.buffer(p, cap.as_deref(), x)?,
             Method(base, n, w, args) => self.method(base, n, *w, args, false)?.value,
             Cast(x, t) => self.cast(p, x, t)?,
-            Index(..) | Slice(..) => self.access(expr, false)?,
+            Index(..) | Slice(..) => self.access(expr, Access::Read, expected)?,
             Array(w, values, n) => self.array(p, *w, values, n.as_deref(), expected)?,
             Unary(op, x) if op == "new" => self.new_value(p, x, expected)?,
-            Unary(op, x) if op == ".*" => self.deref(p, x, false)?,
+            Unary(op, x) if op == ".*" => self.deref(p, x, Access::Read)?,
             Unary(op, x) if op == "len" => {
                 let v = self.expr(x, None)?;
                 if !matches!(v.ty, Ty::Slice(..) | Ty::Text) {
@@ -846,7 +882,7 @@ impl Lower<'_> {
             Init(ty, fields) => self.construct(p, ty, fields)?,
             Variant(ty, n, arg) => self.variant(p, ty, n, arg.as_deref())?,
             Field(base, n) => {
-                let v = self.expr(base, None)?;
+                let v = self.read_location(base)?;
                 let field = self.field(v, n)?;
                 let read = self.temp(field.ty.clone(), field.c.clone());
                 self.inherit(&read.c, &field.c);
@@ -873,7 +909,11 @@ impl Lower<'_> {
                     }
                     _ => return Err(Diagnostic::new(p, "type.expected", "invalid unary operand")),
                 };
-                let x = self.temp(v.ty.clone(), rhs);
+                let x = if op == "not" {
+                    self.temp(v.ty.clone(), rhs)
+                } else {
+                    self.integer_expr(v.ty.clone(), rhs)
+                };
                 if op == "not" {
                     self.tests.insert(x.c.clone(), Predicate::Not(v.c));
                 } else if op == "-" {
@@ -927,19 +967,19 @@ impl Lower<'_> {
             return Err(Diagnostic::new(
                 p,
                 "type.expected",
-                format!("expected {}", target.c()),
+                format!("expected {target}"),
             ));
         }
         Ok(v)
     }
 
     // 比較に直接書いた数は相手の幅へ切り詰めない。i64 に収まらない
-    // 正のリテラルにも、相手が u64 ならその全範囲を使える。
+    // 正のリテラルは、相手が通常整数なら u64 の全範囲を使える。
     fn comparison_operand(&mut self, expr: &Expr, other: &Expr) -> Result<Value> {
         if let Expression::Number(n) = &expr.kind
-            && let Some(ty @ (Ty::Int(false, 64) | Ty::Idx)) = self.hint(other)
+            && matches!(self.hint(other), Some(Ty::Int(..)))
         {
-            return literal(n, expr.pos, Some(&ty), false);
+            return literal(n, expr.pos, Some(&Ty::Int(false, 64)), false);
         }
         if self.hint(other) == Some(Ty::Idx) && self.hint(expr).is_none() {
             return self.evaluate(expr, Some(&Ty::Idx), false);

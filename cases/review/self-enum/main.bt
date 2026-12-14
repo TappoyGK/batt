@@ -1,0 +1,13 @@
+platform std:cli
+enum Number { Value(u8), None }
+fn Number.read() -> u8 {
+    return match self {
+        Number.Value(n) => n
+        Number.None => 0
+    }
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix v = new Number.Value(42)
+return v.*.read()
+}

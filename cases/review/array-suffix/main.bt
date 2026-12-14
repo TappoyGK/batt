@@ -1,0 +1,10 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix x: u8 = new [42, 2][0]
+fix y: u8 = new [x; 2][1]
+fix s: mut [u8] = new [21, 2][:]
+fix z: u8 = new [x, 2][:][0]
+if y != 42 || s[0] != 21 || z != 42 { return 1 }
+return x
+}

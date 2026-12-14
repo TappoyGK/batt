@@ -1,0 +1,9 @@
+platform std:cli
+fn mix(h: i64, i: i64) -> i64 { return h * 31 + (i ^ -5) - 3 }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+var h: i64 = 0
+for i in 0..<2 { h = mix(h, i) }
+if h != -257 { return 1 }
+return 42
+}

@@ -99,7 +99,7 @@ impl<'a> Parser<'a> {
             }
             if self.eat("fix")? {
                 let start = self.prev;
-                let mut name = self.word("const.decl")?;
+                let mut name = self.declaration_word("const.decl")?;
                 if !snake(&name.id, true) {
                     return Err(self.error("name.top-level-binding", "expected a constant name"));
                 }
@@ -343,15 +343,25 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn declaration_word(&mut self, code: &'static str) -> Result<Name> {
+        let name = self.word(code)?;
+        if Ty::primitive(&name.id).is_some() || Ty::platform_name(&name.id) {
+            return Err(Diagnostic::declaration(
+                name.pos,
+                "src.type-names",
+                "reserved type name",
+            ));
+        }
+        Ok(name)
+    }
+
     fn name(&mut self, code: &'static str) -> Result<Name> {
         let t = self.token;
         if t.kind != Kind::Word {
             return Err(self.error(code, "expected an identifier"));
         }
         if reserved(t.text) {
-            let rule = if Ty::primitive(t.text).is_some()
-                || matches!(t.text, "text" | "idx" | "TextBuf" | "Cli" | "CliError")
-            {
+            let rule = if Ty::primitive(t.text).is_some() || Ty::platform_name(t.text) {
                 "src.type-names"
             } else {
                 "src.keywords"
@@ -414,8 +424,8 @@ impl<'a> Parser<'a> {
 
     fn data(&mut self) -> Result<Data> {
         let enumeration = self.advance()?.text == "enum";
-        let mut name = self.word("name.type")?;
-        if !type_name(&name.id) || matches!(&*name.id, "Cli" | "CliError" | "TextBuf") {
+        let mut name = self.declaration_word("name.type")?;
+        if !type_name(&name.id) {
             return Err(Diagnostic::new(
                 name.pos,
                 "name.type",
@@ -449,7 +459,7 @@ impl<'a> Parser<'a> {
         let mut names = std::collections::BTreeSet::new();
         loop {
             let field = if enumeration {
-                self.word("name.variant")?
+                self.declaration_word("name.variant")?
             } else {
                 self.name("name.value")?
             };
@@ -1409,6 +1419,7 @@ fn snake(id: &str, upper: bool) -> bool {
 
 fn reserved(word: &str) -> bool {
     Ty::primitive(word).is_some()
+        || Ty::platform_name(word)
         || matches!(
             word,
             "platform"
@@ -1424,9 +1435,6 @@ fn reserved(word: &str) -> bool {
                 | "ref"
                 | "or"
                 | "return"
-                | "text"
-                | "Cli"
-                | "CliError"
                 | "fix"
                 | "var"
                 | "for"

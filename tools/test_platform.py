@@ -138,6 +138,30 @@ return match status {
 }''')
         self.invoke(self.app, status=42)
 
+    def test_cli_error_variants(self):
+        self.build(r'''match io.*#run("", []) {
+    ok(_) => { return 1 }
+    fail(e) => { if e != CliError.InvalidArgument { return 2 } }
+}
+match io.*#run("a\0b", []) {
+    ok(_) => { return 3 }
+    fail(e) => { if e != CliError.InvalidArgument { return 4 } }
+}
+match io.*#run("./no-such-program", []) {
+    ok(_) => { return 5 }
+    fail(e) => { if e != CliError.Spawn { return 6 } }
+}
+match io.*#list_dir("./no-such-dir") {
+    ok(_) => { return 7 }
+    fail(e) => { if e != CliError.Io { return 8 } }
+}
+match io.*#replace("source", "bad\0path") {
+    ok() => { return 9 }
+    fail(e) => { if e != CliError.InvalidPath { return 10 } }
+}
+return 42''')
+        self.invoke(self.app, status=42)
+
     def test_panic(self):
         self.build('panic "鈴"')
         result = self.invoke(self.app, status=101)

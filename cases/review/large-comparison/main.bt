@@ -1,0 +1,9 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix x: u32 = 1
+fix y: u8 = 9
+fix z: i64 = -1
+if x < 9223372036854775808 && 18446744073709551615 > y && z < 0xffff_ffff_ffff_ffff { return 42 }
+return 0
+}

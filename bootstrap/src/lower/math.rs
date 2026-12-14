@@ -271,6 +271,8 @@ impl Lower<'_> {
                 self.facts.add(&c, "", z)
             }
             Value { ty: Ty::Idx, c }
+        } else if matches!(op, "+" | "-" | "*" | "&" | "|" | "^") {
+            self.integer_expr(ty.clone(), rhs)
         } else {
             self.temp(ty.clone(), rhs)
         };

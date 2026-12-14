@@ -400,12 +400,7 @@ impl Project {
                 if f.method.is_some() {
                     let (id, name) = f.name.id.rsplit_once('.').unwrap();
                     match types.items.get(id) {
-                        Some(d)
-                            if !matches!(
-                                id,
-                                "CliError" | "Utf8Error" | "DirKind" | "DirEntry" | "Exit"
-                            ) =>
-                        {
+                        Some(d) if !Ty::platform_name(id) => {
                             if d.fields.iter().any(|(n, _)| n.id == name) {
                                 errors.record(
                                     file,

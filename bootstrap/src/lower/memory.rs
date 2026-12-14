@@ -136,7 +136,36 @@ impl Lower<'_> {
         }
         v
     }
-    pub(super) fn deref(&mut self, p: usize, x: &Expr, place: bool) -> Result<Value> {
+    // 最後のフィールドを読むか、読み取りメソッドを呼ぶまでは場所のまま使う。
+    // 更新用の place と違い、ref も通せて、var への書き込みには数えない。
+    pub(super) fn read_location(&mut self, x: &Expr) -> Result<Value> {
+        use Expression::*;
+        match &x.kind {
+            Var(id) if self.const_stack.is_empty() && self.locals.contains_key(id) => {
+                let v = self.local(id, x.pos)?;
+                if self.bounds && v.mutable {
+                    return Err(Diagnostic::new(
+                        x.pos,
+                        "for.bound-reference",
+                        "copy a var to a fix before using it in a range",
+                    ));
+                }
+                Ok(Value {
+                    ty: v.ty.clone(),
+                    c: v.c.clone(),
+                })
+            }
+            Unary(op, base) if op == ".*" => self.deref(x.pos, base, Access::Borrow),
+            Field(base, n) => {
+                let location = self.read_location(base)?;
+                self.field(location, n)
+            }
+            Index(..) => self.access(x, Access::Borrow, None),
+            _ => self.expr(x, None),
+        }
+    }
+    pub(super) fn deref(&mut self, p: usize, x: &Expr, access: Access) -> Result<Value> {
+        let place = access == Access::Write;
         let base = self.expr(x, None)?;
         let Ty::Ptr(w, t) = &base.ty else {
             return Err(Diagnostic::new(
@@ -163,7 +192,11 @@ impl Lower<'_> {
         if place {
             return Ok(v);
         }
-        let r = self.temp(v.ty, v.c);
+        let r = if access == Access::Borrow {
+            v
+        } else {
+            self.temp(v.ty, v.c)
+        };
         let r = self.read_path(&base, r, !*w);
         if self.types.carries(&r.ty) {
             self.arena.indirect.insert(r.c.clone());
@@ -239,8 +272,9 @@ impl Lower<'_> {
         if new {
             self.allocated(&v.c, p)
         }
+        let storage = self.origins(&v.c);
         for (i, item) in items.iter().enumerate() {
-            self.outlives(p, &self.origins(&item.c), &self.origins(&v.c))?;
+            self.outlives(p, &self.origins(&item.c), &storage)?;
             self.inherit(&v.c, &item.c);
             let lhs = format!("(({ty}*){}.data)", v.c);
             if size.is_some() {
@@ -255,14 +289,33 @@ impl Lower<'_> {
         }
         Ok(v)
     }
-    pub(super) fn access(&mut self, e: &Expr, place: bool) -> Result<Value> {
+    pub(super) fn access(
+        &mut self,
+        e: &Expr,
+        access: Access,
+        expected: Option<&Ty>,
+    ) -> Result<Value> {
+        let place = access == Access::Write;
         let p = e.pos;
         let (x, a, b, index) = match &e.kind {
             Expression::Index(x, i) => (x, Some(i.as_ref()), None, true),
             Expression::Slice(x, a, b) => (x, a.as_deref(), b.as_deref(), false),
             _ => unreachable!(),
         };
-        let base = self.expr(x, None)?;
+        // 新たに作る配列に限り、後置の添字・切り出しから要素の要求型を伝える。
+        // 既存の配列の要素型や権限は変えない。
+        let array_type = expected.and_then(|t| {
+            let mut source = x.as_ref();
+            while let Expression::Slice(base, ..) = &source.kind {
+                source = base;
+            }
+            let Expression::Array(w, ..) = &source.kind else {
+                return None;
+            };
+            let elem = if index { t } else { t.inner()? };
+            Some(Ty::Slice(*w, Box::new(elem.clone())))
+        });
+        let base = self.expr(x, array_type.as_ref())?;
         let size = len(&base);
         let (write, t) = match &base.ty {
             Ty::Slice(w, t) => (*w, t.as_ref().clone()),
@@ -309,8 +362,16 @@ impl Lower<'_> {
             if place {
                 return Ok(v);
             }
-            let value = self.temp(v.ty, v.c);
-            return Ok(self.read_path(&base, value, !write));
+            let value = if access == Access::Borrow {
+                v
+            } else {
+                self.temp(v.ty, v.c)
+            };
+            let value = self.read_path(&base, value, !write);
+            if self.types.carries(&value.ty) {
+                self.arena.indirect.insert(value.c.clone());
+            }
+            return Ok(value);
         }
         let end = if let Some(x) = b {
             self.expr(x, Some(&Ty::Idx))?.c
@@ -350,7 +411,7 @@ impl Lower<'_> {
         {
             self.facts.same(&len(&v), &end, -n)
         }
-        self.inherit(&v.c, &base.c);
+        self.alias(&v.c, &base.c);
         Ok(v)
     }
     pub(super) fn each(

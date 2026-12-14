@@ -1,0 +1,7 @@
+platform std:cli
+struct Cell { n: mut u8 }
+fn write(p: ref Cell) -> void { p.*.n.* = 42 }
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return 0
+}

@@ -1,0 +1,15 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix r: ref u8 = new 1
+fix outer: mut ref u8 = new r
+scratch {
+    fix q: ref u8 = new 7
+    fix slot: mut ref u8 = new q
+    fix a: mut [mut ref u8] = new [slot; 2]
+    fix b = a[:]
+    b[0] = outer
+    a[0].* = q
+}
+return outer.*.*
+}

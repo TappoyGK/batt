@@ -1,0 +1,13 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix hi: u8 = 255
+var sum: u8 = 0
+for i in 252..<hi {
+    if i == 253 { continue }
+    sum += i - 232
+}
+for i in hi..<hi { return 1 }
+for i in hi..<0 { return 2 }
+return sum
+}

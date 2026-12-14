@@ -1,0 +1,16 @@
+platform std:cli
+fn put(a: mut [ref u8], x: ref u8) -> void {
+    if len a > 0 { a[0] = x }
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix r: ref u8 = new 1
+var n: u8 = 0
+scratch {
+    fix q: ref u8 = new 7
+    fix a: mut [ref u8] = new [r; 2]
+    put(#a, q)
+    n = a[0].*
+}
+return n
+}

@@ -1,0 +1,18 @@
+platform std:cli
+struct Cell { n: u8 }
+fn change(c: mut Cell) -> u8 {
+    c.*.n = 22
+    return 0
+}
+fn Cell.read(dummy: u8) -> u8 { return self.n + dummy }
+fn Cell.update(other: mut Cell) -> u8 {
+    other.*.n = 8
+    return self.n
+}
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix p = new Cell { n: 20 }
+fix first = p.*.read(change(#p))
+fix second = p.*.update(#p)
+return first + second
+}

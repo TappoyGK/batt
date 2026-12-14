@@ -101,7 +101,7 @@ as or not len panic fail allow true false
 use impl platform param scratch commit stores returns
 ```
 
-**[src.type-names]** `i8`、`i16`、`i32`、`i64`、`u8`、`u16`、`u32`、`u64`、`idx`、`bool`、`text`、`TextBuf`、`void` は組み込み型名である。`Cli` と `CliError` は [cli.capability] のプラットフォーム型名である。いずれも利用者の識別子には使えない。
+**[src.type-names]** `i8`、`i16`、`i32`、`i64`、`u8`、`u16`、`u32`、`u64`、`idx`、`bool`、`text`、`TextBuf`、`void` は組み込み型名である。`Cli`、`CliError`、`Exit`、`DirEntry`、`DirKind`、`Utf8Error` はプラットフォームが提供する型名である。入口とすべてのモジュールの公開契約・実装から `use` なしで参照できる。これらの組み込み型名とプラットフォーム型名を利用者の宣言名には使えない。違反時はその名前を示す。`Cli` の使用位置は [cli.capability] に従う。
 
 ### 3.2 改行とリスト
 
@@ -356,7 +356,7 @@ enum Expr { Number(u8), Add(Sum) }
 
 ### 7.1 優先順位と評価
 
-**[expr.precedence]** 表の上ほど強く結合する。`or` の結合には [expr.or-binding] を併せて適用する。
+**[expr.precedence]** 表の上ほど強く結合する。`or` の結合には [expr.or-binding] を併せて適用する。`new` の直後が `[` なら、対応する `]` までを `new` と合わせて一つの配列確保とし、その結果に後置の操作を適用する。
 
 | 順位 | 演算 |
 |---|---|
@@ -409,7 +409,7 @@ fix c: u16 = (x as u16) + 10
 
 ### 7.3 比較、変換、ハッシュ
 
-**[conv.compare]** 通常整数は幅や符号が異なっても数学的な値で比較する。比較に直接書いた整数リテラルを相手の幅へ切り詰めない。例えば `x: u8` と `300` の比較では 300 をそのまま使う。`m: u64` と `18446744073709551615` は左右の順によらず `u64` の範囲で比較できる。通常整数の演算を含むときは [arith.wrap] を適用した結果を比較する。`idx` は同じ `idx` または位置として使えるリテラルと比較する。
+**[conv.compare]** 通常整数は幅や符号が異なっても数学的な値で比較する。比較に直接書いた整数リテラルを相手の幅へ切り詰めない。例えば `x: u8` と `300` の比較では 300 をそのまま使う。相手が通常整数なら、幅・符号・左右の順によらず、直接書いた負のリテラルは `i64` の最小値まで、非負のリテラルは `u64` の最大値まで使える。`x: u32` と `9223372036854775808`、`18446744073709551615` と `y: u8` は比較できる。この範囲を外れた場合はリテラルの先頭を示す [lit.range] の違反となる。両側とも型が決まらないときは [type.literal-default] に従う。通常整数の演算を含むときは [arith.wrap] を適用した結果を比較する。`idx` は同じ `idx` または位置として使えるリテラルと比較する。
 
 **[expr.equality]** 整数、`bool`、`text`、ペイロードを持つ列挙子が一つもない同じ列挙型に `==`、`!=` を使える。整数以外は同じ型を要求する。列挙値は同じ列挙子なら等しい。`<`、`<=`、`>`、`>=` は整数と [text.order-view] の `text` に使える。構造体、ペイロード付き列挙型、参照、配列参照に自動の等価比較はない。`==`、`!=` の左右いずれかが `TextBuf` なら型エラーとし、診断では [text.buffer] の `buf.text()` で `text` を取得して比較するよう案内する。
 
@@ -417,7 +417,7 @@ fix c: u16 = (x as u16) + 10
 
 **[expr.enum-conversion]** ペイロードなしの列挙型から整数へはタグを変換する。整数から同型の列挙値を作るには宣言済みのタグに一致する必要がある。失敗しうる場合は [expr.as] と同じ検査を要求する。タグだけからペイロードを生成しない。
 
-**[value.hash]** 通常整数、`idx`、`bool`、`text`、ペイロードなしの列挙型にハッシュを提供する。同じ型の等しい値のハッシュは等しくなければならない。ハッシュが一致しても等価とは限らない。`text` の対象範囲は [text.equal-view] に従う。`TextBuf` に対する `buf.hash()` は型エラーとし、診断では `buf.text().hash()` で取得時点の内容のハッシュを求めるよう案内する。結果型などの実装上の選択は [案4](spec-review.md#案4-標準機能の宣言) に示す。
+**[value.hash]** 通常整数、`idx`、`bool`、`text`、ペイロードなしの列挙型に引数なしの `.hash() -> u64` を提供する。同じ型の等しい値のハッシュは等しくなければならない。ハッシュが一致しても等価とは限らない。`text` の対象範囲は [text.equal-view] に従う。`TextBuf` に対する `buf.hash()` は型エラーとし、診断では `buf.text().hash()` で取得時点の内容のハッシュを求めるよう案内する。
 
 ### 7.4 添字の算術
 
@@ -435,7 +435,7 @@ fix c: u16 = (x as u16) + 10
 
 **[array.new]** `new [1, 2, 3]`、`new [0; n]` は現在の確保先に配列を作り `mut [T]` を返す。要素や長さ `n` は実行時に決まってもよい。`fix a: ref [u8] = new [1, 2]` では [array.readonly-conversion] を適用する。初期値を列挙するときは左から右へ 1 回ずつ評価する。反復初期化は初期値、長さの順に各 1 回評価し、初期値を全要素にコピーする。長さ 0 でも初期値を評価する。参照をコピーしても参照先は複製しない。サイズの検査後に確保し、連続した要素を置く。
 
-`new` の次のトークンが `[` なら常に配列を確保する。`new ([1, 2])` は [arena.new] に従い、定数配列への参照値を一つ格納する場所を確保する。要素型が `T` なら結果は `mut ref [T]` となる。
+`new` の次のトークンが `[` なら常に配列を確保する。`fix x: u8 = new [42, 2][0]` は要素に `u8` を要求し、確保した配列の先頭要素 `42` を読む。`new ([42, 2][0])` は定数配列から取り出した値を一つ格納する場所を確保する。`new ([1, 2])` は [arena.new] に従い、定数配列への参照値を一つ格納する場所を確保する。要素型が `T` なら結果は `mut ref [T]` となる。
 
 ```batt
 struct Cell { n: u8 }
@@ -817,7 +817,7 @@ fn Counter#step() -> void {
 
 **[text.slice-handler]** `s[:]` は失敗しない。それ以外の切り出しは `or` を必要とする。整数の範囲保証だけでは UTF-8 の境界を保証しない。例えば `"A鈴"` は 4 バイトで、`[1:4]` は `"鈴"`、`[2:2]` は失敗となる。
 
-**[text.from-utf8]** `text.from_utf8(bytes)` は `ref [u8]` の全範囲を検証する。正しい場合は独立した領域に内容をコピーし、現在の確保先に属する `text` を返す。入力への可変の別名が後から書き換わっても結果は変わらない。不正なら先頭を 0 とする最初の不正バイト位置を返す。途中までを成功値として渡さない。
+**[text.from-utf8]** `text.from_utf8(bytes: ref [u8]) -> text or Utf8Error` は入力全体を検証する。失敗型の宣言は `enum Utf8Error { Invalid(idx) }` である。正しい場合は独立した領域に内容をコピーし、現在の確保先に属する `text` を返す。入力への可変の別名が後から書き換わっても結果は変わらない。不正な場合は最初の不正なバイト列の開始位置を先頭から 0 起算で数え、`Utf8Error.Invalid(位置)` を返す。過長形式、継続バイトの誤り、末尾の不完全な列でもその列の開始位置を使う。途中までを成功値として渡さない。
 
 ### 12.2 テンプレート
 
@@ -901,15 +901,49 @@ struct Symbol { name: text, parent: ids.Option }
 
 **[cli.capability]** `platform std:cli` は入口に `mut Cli` の能力と `ref [text]` の引数列を供給する。`args` にプログラム名 `argv[0]` は含めない。引数の一つでも不正な UTF-8 を含む場合、プラットフォームは `main` を呼ばず終了コード 1 で終了する。プログラムは `Cli` を生成、複製、格納、返却できない。`io.*#write_file(path, d) or fail` は `Cli` の場所を受け手として使う。`fix copy = io.*` は能力を複製するため拒否する。`mut Cli` を引数に取る関数へは `f(#io)` として貸し出せる。構造体、列挙値、配列、型指定モジュールを経由する保存も禁止する。入出力にはこの能力を使う。
 
-**[prog.exit]** `main` の成功値 `u8` がプロセスの終了コードになる。プラットフォームへ返せる失敗は `CliError` に限る。アプリケーション固有の診断はアプリケーション側で標準エラーへ出力する。`CliError` の具体的な型と操作は [案4](spec-review.md#案4-標準機能の宣言) に示す。
+**[prog.exit]** `main` の成功値 `u8` がプロセスの終了コードになる。プラットフォームへ返せる失敗は `CliError` に限る。アプリケーション固有の診断はアプリケーション側で標準エラーへ出力する。入口から `CliError` を返した場合の終了コードは 1 である。
+
+プラットフォームが提供する型のうち、`Cli` は内部の値を公開しない。ファイル・ディレクトリ操作と子プロセスの起動に使う公開型は次の宣言に従う。
+
+```text
+enum CliError { InvalidPath, InvalidUtf8, Io, Spawn, Wait, InvalidArgument }
+enum DirKind { File, Directory, Symlink, Other }
+struct DirEntry { name: text, kind: DirKind }
+enum Exit { Code(u8), Signal(u8) }
+```
+
+次の表は `io: mut Cli` の `io.*#` に続く操作を示す。各操作の失敗型は `CliError` である。
+
+| 操作と引数 | 成功型 | 動作 |
+|---|---|---|
+| `read_file(path: text)` | `mut [u8]` | バイト列を読み込む |
+| `read_text(path: text)` | `text` | 読み込んだ領域を UTF-8 として検証する |
+| `write_file(path: text, data: ref [u8])` | `void` | バイト列を書き出して置換する |
+| `write_text(path: text, data: text)` | `void` | テキストの全バイトを書き出して置換する |
+| `stdout(data: text)`、`stderr(data: text)` | `void` | NUL を含む全バイトを標準出力、標準エラーにそれぞれ書く |
+| `list_dir(path: text)` | `ref [DirEntry]` | 直下の項目を列挙する |
+| `temp_dir(parent: text)` | `text` | 指定した親の下に一時ディレクトリを作り、作成したパスを返す |
+| `replace(from: text, to: text)` | `void` | `from` の完成品で `to` を原子的に置換する |
+| `run(program: text, args: ref [text])` | `Exit` | プログラムを起動し、終了まで待つ |
+
+| 失敗値 | 条件 |
+|---|---|
+| `CliError.InvalidPath` | ファイル・ディレクトリ操作のパスに NUL が含まれる。両方の置換パスと一時ディレクトリの親にも適用する |
+| `CliError.InvalidUtf8` | `read_text` の内容か `list_dir` の項目名が正しい UTF-8 でない |
+| `CliError.Io` | ファイルの開閉、読み書き、出力のフラッシュ、ディレクトリの作成・列挙、項目の種類の取得、置換などの入出力に失敗した |
+| `CliError.InvalidArgument` | `run` のプログラム名が空、またはプログラム名か引数に NUL が含まれる。空文字列の引数は許す |
+| `CliError.Spawn` | `run` のプログラムを見つけられないか起動できない |
+| `CliError.Wait` | 起動した子の終了を待てないか終了状態を取得できない |
+
+翻訳器が後始末に使う削除操作の詳細は [Batt #5](https://github.com/TappoyGK/batt/issues/5) で検討中である。
 
 **[cli.files]** バイト列とテキストのファイル読み書き、標準出力・標準エラーへの書き込みを提供する。パス中の NUL は `InvalidPath` として拒否し、途中で切って別のファイルを操作してはならない。`io.*#read_text(path)` は読み込んだ領域を検証し、可変の別名を残さず `text` を渡す。検証後の再コピーを要しない。`std:cli` のパスはすべて `path: text` のように値で渡す。
 
-**[cli.publish]** `io.*#write_file` は一時ファイルへ書き込み、クローズに成功してから目的のファイルを原子的に置換する。途中で失敗しても既存の内容を保つ。プラットフォームは一時ディレクトリの作成と完成品の原子的な置換も提供する。
+**[cli.publish]** `io.*#write_file` と `io.*#write_text` は一時ファイルへ書き込み、クローズに成功してから目的のファイルを原子的に置換する。途中で失敗しても既存の内容を保つ。プラットフォームは一時ディレクトリの作成と完成品の原子的な置換も提供する。
 
-**[cli.directory]** `io.*#list_dir` は指定ディレクトリ直下の名前と項目の種類を返す。列挙の失敗を空の成功値に変換しない。モジュールとしての選別、順序、対象 0 件と実装漏れの判定は [module.dir-filename]、[module.dir-empty]、[module.diagnostics] で定める。
+**[cli.directory]** `io.*#list_dir` は指定ディレクトリ直下の名前と項目の種類を `ref [DirEntry]` で返す。`.` と `..` を除き、列挙順は規定しない。通常ファイルは `DirKind.File`、ディレクトリは `DirKind.Directory`、シンボリックリンクはリンク先をたどらず `DirKind.Symlink`、その他は `DirKind.Other` とする。列挙の失敗を空の成功値に変換しない。モジュールとしての選別、順序、対象 0 件と実装漏れの判定は [module.dir-filename]、[module.dir-empty]、[module.diagnostics] で定める。
 
-**[cli.run]** `io.*#run` はプログラム名と引数配列を受け取る。各文字列を独立の引数とし、空白や引用符で分解・展開しない。プログラム名・各引数の NUL を拒否する。シェルを介さず起動し、形式不明でもシェルで再試行しない。終了を待ち、通常終了を `Code(u8)`、シグナルによる終了を `Signal(u8)` で返す。子の非ゼロ終了と起動・待機の失敗は異なる。
+**[cli.run]** `io.*#run` はプログラム名と引数配列を受け取る。各文字列を独立の引数とし、空白や引用符で分解・展開しない。空のプログラム名やプログラム名・各引数の NUL は `CliError.InvalidArgument` で拒否する。シェルを介さず起動し、形式不明でもシェルで再試行しない。終了を待ち、通常終了を `Exit.Code(終了コード)`、シグナルによる終了を `Exit.Signal(シグナル番号)` で返す。子の非ゼロ終了と起動・待機の失敗は異なる。
 
 ## 14. 実行時の検査と資源
 
@@ -1017,7 +1051,7 @@ Returns       ::= "nothing" | Origin ( "," Origin )*
 Origin        ::= IDENT | "self" | "here"
 Type          ::= IntegerType | "bool" | "idx" | "text" | "TextBuf" | PlatformType
                 | Qualified | ( "ref" | "mut" ) ( Type | "[" Type "]" )
-PlatformType  ::= "Cli" | "CliError"
+PlatformType  ::= "Cli" | "CliError" | "Exit" | "DirEntry" | "DirKind" | "Utf8Error"
 IntegerType   ::= "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64"
 ```
 
@@ -1079,7 +1113,7 @@ Product       ::= Cast ( ( "*" | "/" | "%" | "%%" ) Cast )*
 Cast          ::= Unary ( "as" Type Handler? )*
 Unary         ::= Prefix | Postfix
 Prefix        ::= ( "-" | "not" | "~" | "len" ) Unary
-                | "new" ( ArrayInit | NonArrayUnary ) | Buffer
+                | "new" ( ArrayInit Suffix* | NonArrayUnary ) | Buffer
 Buffer        ::= "textbuf" ( "[" Expression "]" Unary | NonArrayUnary )
 NonArrayUnary ::= Prefix | Primary Suffix*
 Postfix       ::= ( Primary | ArrayInit ) Suffix*

@@ -1,0 +1,1 @@
+fn put(a: mut [mut ref u8], x: ref u8) -> void stores x -> a returns nothing

@@ -194,7 +194,11 @@ impl Lower<'_> {
         if matches!(v.ty, Ty::Slice(..) | Ty::Text) {
             self.facts.same(&len(v), &len(x), 0)
         }
-        self.inherit(&v.c, &x.c);
+        if matches!(v.ty, Ty::Ptr(..) | Ty::Slice(..)) {
+            self.alias(&v.c, &x.c);
+        } else {
+            self.inherit(&v.c, &x.c);
+        }
     }
     pub(super) fn numeric(&mut self, v: &Value) {
         if let Some((lo, hi)) = v.ty.limits() {
