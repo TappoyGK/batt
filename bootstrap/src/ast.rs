@@ -1,3 +1,4 @@
+//! パーサーと検査器が共有する構文木と論理名。
 use crate::Diagnostic;
 
 pub type Result<T> = std::result::Result<T, Diagnostic>;
@@ -56,6 +57,7 @@ pub struct Func {
     pub params: Vec<(Name, Ty)>,
     pub ret: Ty,
     pub body: Block,
+    pub end: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -67,11 +69,12 @@ pub struct Stmt {
 #[derive(Debug, Clone)]
 pub enum Statement {
     Bind(bool, Name, Option<Ty>, Expr),
-    Assign(Expr, Expr),
+    Assign(Expr, String, Expr),
+    Scope(Block),
     Return(Option<Expr>),
     If(Expr, Block, Block),
     While(Expr, Block),
-    For(Name, Expr, Expr, Block),
+    For(Name, Expr, Expr, bool, bool, Block),
     Break,
     Continue,
     Eval(Expr),
@@ -90,6 +93,7 @@ pub enum Expression {
     Var(String),
     Unary(String, Box<Expr>),
     Binary(String, Box<Expr>, Box<Expr>),
+    Compare(Box<Expr>, Vec<(String, Expr)>),
     Call(String, Vec<Expr>),
 }
 #[derive(Default, Debug)]

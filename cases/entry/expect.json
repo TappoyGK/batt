@@ -6,7 +6,7 @@
   "mutable-args": "entry.signature 3:28",
   "bad-result": "entry.signature 3:43",
   "no-cli-error": "entry.signature 3:46",
-  "overflow": "int.range 4:12",
+  "overflow": "lit.range 4:12",
   "trailing-char": "lex.character 6:1",
   "trailing-word": "parse.trailing 6:1"
 }

@@ -1,2 +1,2 @@
-use loop
+use loop as loops
 fn inc(n: u8) -> u8 stores nothing returns nothing

@@ -1,0 +1,11 @@
+platform std:cli
+
+fn sum(
+    a: u8,
+    b: u8,
+) -> u8 {return a + b}
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+return sum(1 +
+    4,
+    10)
+}

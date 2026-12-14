@@ -1,0 +1,7 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix a = 0
+{ fix a = 2 }
+return 0
+}

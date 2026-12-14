@@ -1,3 +1,4 @@
+//! 関数ごとの型・制御・評価順を検査し、宣言順に依存しない C の本体を作る。
 use crate::Diagnostic;
 use crate::ast::*;
 use std::collections::BTreeMap;
@@ -7,6 +8,8 @@ use std::fmt::Write;
 struct Local {
     ty: Ty,
     mutable: bool,
+    pos: usize,
+    depth: usize,
     c: String,
 }
 
@@ -39,7 +42,12 @@ pub fn compile(f: &Func, symbols: &BTreeMap<String, &Func>) -> Result<String> {
         locals: BTreeMap::new(),
         ret: &f.ret,
         serial: 0,
-        loops: 0,
+        loops: vec![],
+        returned: false,
+        bounds: false,
+        depth: 0,
+        written: Default::default(),
+        module: f.name.id.rsplit_once("::").map_or("", |p| p.0),
         body: String::new(),
     };
     lower.line("(void)ctx;");
@@ -47,12 +55,21 @@ pub fn compile(f: &Func, symbols: &BTreeMap<String, &Func>) -> Result<String> {
         lower.bind(name, ty.clone(), false, format!("p{i}"))?;
     }
     let exits = lower.block(&f.body)?;
-    if !exits && f.ret != Ty::Void {
-        return Err(Diagnostic::new(
-            f.name.pos,
-            "flow.return",
-            "戻り値のない経路があります",
-        ));
+    if f.ret != Ty::Void {
+        if !lower.returned {
+            return Err(Diagnostic::new(
+                f.end,
+                "fn.value-return-required",
+                "expected a return value, fail or panic",
+            ));
+        }
+        if !exits {
+            return Err(Diagnostic::new(
+                f.end,
+                "fn.fallthrough",
+                "missing return on some paths",
+            ));
+        }
     }
     Ok(format!("\n{} {{\n{}}}\n", prototype(f), lower.body))
 }
@@ -62,7 +79,12 @@ struct Lower<'a> {
     locals: BTreeMap<String, Local>,
     ret: &'a Ty,
     serial: usize,
-    loops: usize,
+    loops: Vec<bool>,
+    module: &'a str,
+    depth: usize,
+    bounds: bool,
+    returned: bool,
+    written: std::collections::BTreeSet<String>,
     body: String,
 }
 
@@ -83,32 +105,65 @@ impl Lower<'_> {
     }
 
     fn bind(&mut self, name: &Name, ty: Ty, mutable: bool, c: String) -> Result<()> {
+        if name.id == "_" {
+            return Ok(());
+        }
+        if self.symbols.contains_key(&qualify(self.module, &name.id))
+            || self
+                .locals
+                .get(&name.id)
+                .is_some_and(|v| v.depth != self.depth)
+        {
+            return Err(Diagnostic::new(
+                name.pos,
+                "decl.shadowing",
+                "cannot shadow an outer declaration",
+            ));
+        }
         if self.locals.contains_key(&name.id) {
             return Err(Diagnostic::new(
                 name.pos,
-                "name.duplicate",
-                "名前が重複しています",
+                "decl.duplicate",
+                "duplicate declaration",
             ));
         }
         if ty == Ty::Void {
-            return Err(Diagnostic::new(
-                name.pos,
-                "type.void",
-                "void は格納できません",
-            ));
+            return Err(Diagnostic::new(name.pos, "type.void", "cannot store void"));
         }
         self.line(format!("(void){c};"));
-        self.locals
-            .insert(name.id.clone(), Local { ty, mutable, c });
+        self.locals.insert(
+            name.id.clone(),
+            Local {
+                ty,
+                mutable,
+                c,
+                pos: name.pos,
+                depth: self.depth,
+            },
+        );
         Ok(())
     }
 
     fn block(&mut self, stmts: &Block) -> Result<bool> {
         let outer = self.locals.clone();
+        self.depth += 1;
         let mut exits = false;
         for stmt in stmts {
             exits |= self.statement(stmt)?;
         }
+        if let Some(v) = self
+            .locals
+            .values()
+            .filter(|v| v.depth == self.depth && v.mutable && !self.written.contains(&v.c))
+            .min_by_key(|v| v.pos)
+        {
+            return Err(Diagnostic::new(
+                v.pos,
+                "var.never-reassigned",
+                "variable is never reassigned, declare it with fix",
+            ));
+        }
+        self.depth -= 1;
         self.locals = outer;
         Ok(exits)
     }
@@ -122,28 +177,44 @@ impl Lower<'_> {
                     return Err(Diagnostic::new(
                         pos,
                         "type.store",
-                        "この値は変数に保存できません",
+                        "this value cannot be stored",
                     ));
                 }
                 let value = self.temp(v.ty, v.c);
                 self.bind(name, value.ty, *mutable, value.c)?;
             }
-            Statement::Assign(dest, rhs) => {
+            Statement::Scope(block) => {
+                self.line("{");
+                let exits = self.block(block)?;
+                self.line("}");
+                return Ok(exits);
+            }
+            Statement::Assign(dest, op, rhs) => {
                 let Expression::Var(id) = &dest.kind else {
-                    return Err(Diagnostic::new(pos, "assign.place", "代入先が必要です"));
+                    return Err(Diagnostic::new(
+                        pos,
+                        "assign.place",
+                        "expected an assignment target",
+                    ));
                 };
                 let local = self.local(id, dest.pos)?.clone();
                 if !local.mutable {
                     return Err(Diagnostic::new(
                         pos,
-                        "assign.readonly",
-                        "読み取り専用の変数です",
+                        "var.fix-assign",
+                        "cannot assign to an immutable binding",
                     ));
                 }
-                let value = self.expr(rhs, Some(&local.ty))?;
+                self.written.insert(local.c.clone());
+                let value = if op.is_empty() {
+                    self.expr(rhs, Some(&local.ty))?
+                } else {
+                    self.binary(pos, op, dest, rhs, Some(&local.ty))?
+                };
                 self.line(format!("{} = {};", local.c, value.c));
             }
             Statement::Return(expr) => {
+                self.returned = true;
                 match expr {
                     Some(expr) if *self.ret != Ty::Void => {
                         let v = self.expr(expr, Some(self.ret))?;
@@ -154,7 +225,7 @@ impl Lower<'_> {
                         return Err(Diagnostic::new(
                             pos,
                             "type.return",
-                            "関数の戻り値宣言と一致しません",
+                            "return does not match the function signature",
                         ));
                     }
                 }
@@ -173,73 +244,99 @@ impl Lower<'_> {
                 self.line("for (;;) {");
                 let test = self.expr(cond, Some(&Ty::Bool))?;
                 self.line(format!("if (!{}) break;", test.c));
-                self.loops += 1;
+                self.loops.push(false);
                 self.block(body)?;
-                self.loops -= 1;
+                let breaks = self.loops.pop() == Some(true);
                 self.line("}");
+                return Ok(!breaks && matches!(cond.kind, Expression::Bool(true)));
             }
-            Statement::For(name, lo, hi, body) => {
+            Statement::For(name, lo, hi, inclusive, rev, body) => {
                 let ty = self
                     .hint(lo)
                     .or_else(|| self.hint(hi))
                     .unwrap_or(Ty::DEFAULT_INT);
-                if !matches!(ty, Ty::Int(..)) {
-                    return Err(Diagnostic::new(pos, "loop.range", "範囲には整数が必要です"));
-                }
-                let start = self.expr(lo, Some(&ty))?;
-                let end = self.expr(hi, Some(&ty))?;
-                let end = self.temp(ty.clone(), end.c);
-                let i = self.fresh();
-                self.line(format!(
-                    "for ({} {i} = {}; {i} < {}; ++{i}) {{",
-                    ty.c(),
-                    start.c,
-                    end.c
-                ));
-                self.bind(name, ty, false, i)?;
-                self.loops += 1;
-                self.block(body)?;
-                self.loops -= 1;
-                self.locals.remove(&name.id);
-                self.line("}");
-            }
-            Statement::Break | Statement::Continue => {
-                if self.loops == 0 {
+                if !matches!(ty, Ty::Int(..)) || self.hint(hi).is_some_and(|other| other != ty) {
                     return Err(Diagnostic::new(
                         pos,
-                        "flow.loop",
-                        "ループの中だけで使えます",
+                        "for.bounds",
+                        "expected bounds of the same integer type",
                     ));
                 }
-                self.line(if matches!(stmt.kind, Statement::Break) {
+                self.bounds = true;
+                let start = self.expr(lo, Some(&ty))?;
+                let end = self.expr(hi, Some(&ty))?;
+                self.bounds = false;
+                let i = self.fresh();
+                // 末端に達したかを次の反復の冒頭で調べる。continue も同じ経路を通す。
+                let first = self.fresh();
+                let (initial, limit, step) = if *rev {
+                    (&end.c, &start.c, "--")
+                } else {
+                    (&start.c, &end.c, "++")
+                };
+                let cmp = if *inclusive { "<=" } else { "<" };
+                self.line(format!(
+                    "if ((__int128){} {cmp} (__int128){}) {{",
+                    start.c, end.c
+                ));
+                self.line(format!(
+                    "{} {i} = {initial}; bool {first}=true; for (;;) {{",
+                    ty.c()
+                ));
+                let init = if *rev && !*inclusive {
+                    format!("--{i};")
+                } else {
+                    String::new()
+                };
+                self.line(format!("if ({first}) {{ {first}=false; {init} }} else {{ if ({i} == {limit}) break; {step}{i}; }}"));
+                if !*rev && !*inclusive {
+                    self.line(format!("if ({i} == {limit}) break;"))
+                }
+                self.bind(name, ty, false, i)?;
+                self.loops.push(false);
+                self.block(body)?;
+                self.loops.pop();
+                self.locals.remove(&name.id);
+                self.line("} }");
+            }
+            Statement::Break | Statement::Continue => {
+                if self.loops.is_empty() {
+                    return Err(Diagnostic::new(
+                        pos,
+                        "loop.jump-context",
+                        "jump outside of a loop",
+                    ));
+                }
+                let jump = if matches!(stmt.kind, Statement::Break) {
+                    *self.loops.last_mut().expect("checked loop") = true;
                     "break;"
                 } else {
                     "continue;"
-                });
+                };
+                self.line(jump);
                 return Ok(true);
             }
             Statement::Eval(e) => {
-                self.expr(e, Some(&Ty::Void))?;
+                let value = self.expr(e, None)?;
+                if value.ty != Ty::Void {
+                    self.line(format!("(void)({});", value.c));
+                }
             }
         }
         Ok(false)
     }
 
     fn local(&self, id: &str, pos: usize) -> Result<&Local> {
-        self.locals.get(id).ok_or_else(|| {
-            Diagnostic::new(
-                pos,
-                "name.unknown",
-                format!("変数 {id} は宣言されていません"),
-            )
-        })
+        self.locals
+            .get(id)
+            .ok_or_else(|| Diagnostic::new(pos, "name.unknown", format!("unknown variable '{id}'")))
     }
 
     fn hint(&self, expr: &Expr) -> Option<Ty> {
         use Expression::*;
         match &expr.kind {
             Number(_) => None,
-            Bool(_) => Some(Ty::Bool),
+            Bool(_) | Compare(..) => Some(Ty::Bool),
             Var(id) => self.locals.get(id).map(|v| v.ty.clone()),
             Call(id, _) => self.symbols.get(id).map(|f| f.ret.clone()),
             Binary(op, _, _) if comparison(op) || op == "&&" || op == "||" => Some(Ty::Bool),
@@ -259,6 +356,13 @@ impl Lower<'_> {
             },
             Var(id) => {
                 let v = self.local(id, p)?;
+                if self.bounds && v.mutable {
+                    return Err(Diagnostic::new(
+                        p,
+                        "for.bound-reference",
+                        "copy a var to a fix before using it in a range",
+                    ));
+                }
                 Value {
                     ty: v.ty.clone(),
                     c: v.c.clone(),
@@ -266,17 +370,13 @@ impl Lower<'_> {
             }
             Call(id, args) => {
                 let f = *self.symbols.get(id).ok_or_else(|| {
-                    Diagnostic::new(
-                        p,
-                        "name.function",
-                        format!("関数 {id} は宣言されていません"),
-                    )
+                    Diagnostic::new(p, "name.function", format!("unknown function '{id}'"))
                 })?;
                 if id == "main" || args.len() != f.params.len() {
                     return Err(Diagnostic::new(
                         p,
                         "call.arguments",
-                        "呼び出せない関数または引数の個数が不正です",
+                        "invalid callee or argument count",
                     ));
                 }
                 let mut call = format!("{}(ctx", symbol(f));
@@ -303,24 +403,57 @@ impl Lower<'_> {
                 }
                 let v = self.expr(inner, expected)?;
                 let rhs = match (&v.ty, op.as_str()) {
-                    (Ty::Bool, "!") => format!("!{}", v.c),
+                    (Ty::Bool, "not") => format!("!{}", v.c),
                     (Ty::Int(_, width), "-" | "~") => {
                         let unsigned = unsigned_width(*width);
                         wrap(&v.ty, format!("{op}(({unsigned}){})", v.c))
                     }
-                    _ => return Err(Diagnostic::new(p, "type.unary", "単項演算の型が不正です")),
+                    _ => return Err(Diagnostic::new(p, "type.unary", "invalid unary operand")),
                 };
                 self.temp(v.ty, rhs)
+            }
+            Compare(first, pairs) => {
+                let mut prev = self.expr(first, None)?;
+                let result = self.temp(Ty::Bool, "true".into());
+                for (op, next) in pairs {
+                    self.line(format!("if ({}) {{", result.c));
+                    let right = self.expr(next, None)?;
+                    let test = match (&prev.ty, &right.ty) {
+                        (Ty::Int(..), Ty::Int(..)) => {
+                            format!("(__int128){} {op} (__int128){}", prev.c, right.c)
+                        }
+                        (Ty::Bool, Ty::Bool) if matches!(&**op, "==" | "!=") => {
+                            format!("{} {op} {}", prev.c, right.c)
+                        }
+                        _ => {
+                            return Err(Diagnostic::new(
+                                p,
+                                "type.compare",
+                                "incompatible types for comparison",
+                            ));
+                        }
+                    };
+                    self.line(format!("{} = {test};", result.c));
+                    prev = right;
+                }
+                self.line("}".repeat(pairs.len()));
+                result
             }
             Binary(op, left, right) => self.binary(p, op, left, right, expected)?,
         };
         if let Some(target) = expected
             && *target != v.ty
         {
+            if let (Ty::Int(sa, a), Ty::Int(sb, b)) = (&v.ty, target)
+                && b > a
+                && (*sb || !sa)
+            {
+                return Ok(self.temp(target.clone(), v.c));
+            }
             return Err(Diagnostic::new(
                 p,
                 "type.mismatch",
-                format!("型が異なります（必要な型は {}）", target.c()),
+                format!("expected {}", target.c()),
             ));
         }
         Ok(v)
@@ -344,18 +477,9 @@ impl Lower<'_> {
             return Ok(v);
         }
         let hint = self.hint(left).or_else(|| self.hint(right));
-        let ty = if comparison(op) {
-            hint.as_ref()
-        } else {
-            expected.or(hint.as_ref())
-        };
+        let ty = hint.as_ref().or(expected);
         let a = self.expr(left, ty)?;
         let b = self.expr(right, Some(&a.ty))?;
-        if comparison(op)
-            && (matches!(a.ty, Ty::Int(..)) || a.ty == Ty::Bool && matches!(op, "==" | "!="))
-        {
-            return Ok(self.temp(Ty::Bool, format!("{} {op} {}", a.c, b.c)));
-        }
         if let Ty::Int(_, bits) = a.ty
             && matches!(op, "+" | "-" | "*" | "&" | "|" | "^")
         {
@@ -366,7 +490,7 @@ impl Lower<'_> {
         Err(Diagnostic::new(
             p,
             "type.binary",
-            "この演算はまだ利用できないか、型が不正です",
+            "invalid operands or unsupported operator",
         ))
     }
 }
@@ -377,20 +501,20 @@ fn literal(text: &str, pos: usize, expected: Option<&Ty>, neg: bool) -> Result<V
         return Err(Diagnostic::new(
             pos,
             "type.mismatch",
-            "整数をここに指定できません",
+            "expected a non-integer value",
         ));
     };
     let limit = (1u128 << (bits - u8::from(signed))) - 1 + u128::from(signed && neg);
-    let magnitude = text
-        .parse::<u128>()
+    let (digits, base) = crate::lexer::digits(text);
+    let magnitude = u128::from_str_radix(&digits.replace('_', ""), base)
         .ok()
-        .filter(|x| *x <= limit)
+        .filter(|x| *x <= limit && (!neg || signed || *x == 0))
         .ok_or_else(|| {
             Diagnostic::new(
                 pos,
-                "int.range",
+                "lit.range",
                 format!(
-                    "整数リテラルが {}{bits} の範囲を超えています",
+                    "integer literal is out of range for {}{bits}",
                     if signed { "i" } else { "u" }
                 ),
             )

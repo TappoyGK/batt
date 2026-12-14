@@ -1,0 +1,7 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix n: u8 = 0x7_F
+if false { return 1 } elif not (0o1 <= n == 127 < 0b1000_0000) { return 2 }
+return n
+}

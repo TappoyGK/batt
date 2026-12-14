@@ -1,8 +1,12 @@
+//! 字句列を宣言・文・式に分ける。改行、リストの末尾、名前、演算子の優先順位を検査する。
 use crate::Diagnostic;
 use crate::ast::*;
 use crate::lexer::{Kind, Lexer, Token};
 
 struct Parser<'a> {
+    src: &'a str,
+    prev: usize,
+    prev_end: usize,
     lexer: Lexer<'a>,
     token: Token<'a>,
     depth: usize,
@@ -12,9 +16,15 @@ struct Parser<'a> {
 }
 
 pub fn parse(source: &str, role: Role, module: &str) -> Result<Parsed> {
+    // 構文違反より字句違反を先に選ぶ。
+    let mut scan = Lexer::new(source);
+    while scan.next()?.kind != Kind::End {}
     let mut lexer = Lexer::new(source);
     let token = lexer.next()?;
     let mut p = Parser {
+        src: source,
+        prev: 0,
+        prev_end: 0,
         lexer,
         token,
         depth: 0,
@@ -26,19 +36,22 @@ pub fn parse(source: &str, role: Role, module: &str) -> Result<Parsed> {
         for part in ["platform", "std", ":", "cli"] {
             p.need(part, "entry.platform")?;
         }
+        p.sep(false)?;
     }
     while p.eat("use")? {
         p.import()?;
+        p.sep(false)?;
     }
     let mut funcs = vec![];
     while p.token.kind != Kind::End {
         if !matches!(p.token.text, "fn" | "impl") {
-            return Err(p.error("parse.trailing", "トップレベルの宣言が必要です"));
+            return Err(p.error("parse.trailing", "expected a top-level declaration"));
         }
         funcs.push(p.function()?);
+        p.sep(false)?;
     }
     if role == Role::Main && !funcs.iter().any(|f| f.name.id == "main") {
-        return Err(p.error("entry.main", "入口の main 関数が必要です"));
+        return Err(p.error("entry.main", "expected the main function"));
     }
     Ok(Parsed {
         uses: p.uses,
@@ -53,6 +66,8 @@ impl<'a> Parser<'a> {
 
     fn advance(&mut self) -> Result<Token<'a>> {
         let current = self.token;
+        self.prev = current.start;
+        self.prev_end = current.start + current.text.len();
         self.token = self.lexer.next()?;
         Ok(current)
     }
@@ -69,8 +84,47 @@ impl<'a> Parser<'a> {
         if self.eat(s)? {
             Ok(())
         } else {
-            Err(self.error(code, format!("ここには '{s}' が必要です")))
+            Err(self.error(code, format!("expected '{s}'")))
         }
+    }
+
+    fn sep(&mut self, block: bool) -> Result<()> {
+        if self.token.kind == Kind::End || block && self.token.text == "}" || self.eat("\n")? {
+            if matches!(self.token.text, "elif" | "else") {
+                return Err(self.error(
+                    "expr.else-line",
+                    "elif and else must follow '}' on the same line",
+                ));
+            }
+            Ok(())
+        } else {
+            Err(self.error("src.statement-end", "expected a newline"))
+        }
+    }
+
+    /// 要素の直後で区切りを読み、次の要素があるかを返す。閉じ括弧は呼び出し元で読む。
+    fn more(&mut self, open: usize, close: &str) -> Result<bool> {
+        let last = self.prev_end;
+        let comma = self.eat(",")?;
+        if close == "}" {
+            self.eat("\n")?;
+        }
+        if self.token.text != close {
+            if !comma {
+                return Err(self.error("src.list-comma", "expected ',' or a closing delimiter"));
+            }
+            return Ok(true);
+        }
+        let multi = self.src[open..self.token.start].contains('\n');
+        if comma && !multi
+            || !comma && multi && (close != ")" || self.src[last..self.token.start].contains('\n'))
+        {
+            return Err(self.error(
+                "src.trailing-comma",
+                "invalid trailing comma for this list layout",
+            ));
+        }
+        Ok(false)
     }
 
     fn import(&mut self) -> Result<()> {
@@ -79,14 +133,14 @@ impl<'a> Parser<'a> {
             let s = self.advance()?.text;
             s[1..s.len() - 1].to_owned()
         } else {
-            let mut path = self.name("module.path")?.id;
+            let mut path = self.word("module.path")?.id;
             if self.eat(":")? {
                 path.push(':');
-                path.push_str(&self.name("module.path")?.id);
+                path.push_str(&self.word("module.path")?.id);
             }
             while self.eat("/")? {
                 path.push('/');
-                path.push_str(&self.name("module.path")?.id);
+                path.push_str(&self.word("module.path")?.id);
             }
             path
         };
@@ -101,14 +155,14 @@ impl<'a> Parser<'a> {
             return Err(Diagnostic::new(
                 pos,
                 "module.path",
-                "入口の親からの相対パスが必要です",
+                "expected a path relative to the entry directory",
             ));
         }
         if std {
             return Err(Diagnostic::new(
                 pos,
                 "module.std",
-                "未対応の標準モジュールです",
+                "unknown standard module",
             ));
         }
         let alias = if self.eat("as")? {
@@ -130,10 +184,21 @@ impl<'a> Parser<'a> {
             return Err(Diagnostic::new(
                 pos,
                 "module.alias",
-                "use の別名が重複しています",
+                "duplicate module alias",
             ));
         }
         Ok(())
+    }
+
+    fn word(&mut self, code: &'static str) -> Result<Name> {
+        if self.token.kind != Kind::Word {
+            return Err(self.error(code, "expected an identifier"));
+        }
+        let t = self.advance()?;
+        Ok(Name {
+            pos: t.start,
+            id: t.text.into(),
+        })
     }
 
     fn name(&mut self, code: &'static str) -> Result<Name> {
@@ -143,6 +208,13 @@ impl<'a> Parser<'a> {
             || matches!(
                 t.text,
                 "platform"
+                    | "loop"
+                    | "rev"
+                    | "not"
+                    | "elif"
+                    | "self"
+                    | "textbuf"
+                    | "nothing"
                     | "fn"
                     | "mut"
                     | "ref"
@@ -181,18 +253,20 @@ impl<'a> Parser<'a> {
                     | "TextBuf"
             )
         {
-            return Err(self.error(code, "識別子が必要です"));
+            return Err(self.error(code, "expected an identifier"));
         }
-        self.advance()?;
-        Ok(Name {
-            pos: t.start,
-            id: t.text.into(),
-        })
+        if !snake(t.text, false) {
+            return Err(self.error(
+                "name.value",
+                "expected a lowercase name with single separating underscores",
+            ));
+        }
+        self.word(code)
     }
 
     fn ty(&mut self) -> Result<Ty> {
         let ty = Ty::primitive(self.token.text)
-            .ok_or_else(|| self.error("type.unknown", "型名が必要です"))?;
+            .ok_or_else(|| self.error("type.unknown", "expected a type name"))?;
         self.advance()?;
         Ok(ty)
     }
@@ -200,7 +274,7 @@ impl<'a> Parser<'a> {
     fn function(&mut self) -> Result<Func> {
         let implementation = self.eat("impl")?;
         if implementation && self.role != Role::Implementation {
-            return Err(self.error("module.impl", "impl は実装ファイルにだけ書けます"));
+            return Err(self.error("module.impl", "impl is only allowed in implementations"));
         }
         self.need("fn", "parse.fn")?;
         let mut name = self.name("parse.fn")?;
@@ -211,6 +285,7 @@ impl<'a> Parser<'a> {
         } else {
             "parse.signature"
         };
+        let open = self.token.start;
         self.need("(", code)?;
         let mut params = vec![];
         if main {
@@ -228,12 +303,13 @@ impl<'a> Parser<'a> {
                 }
                 params.push((param, ty));
             }
+            self.more(open, ")")?;
         } else if self.token.text != ")" {
             loop {
                 let param = self.name("parse.parameter")?;
                 self.need(":", code)?;
                 params.push((param, self.ty()?));
-                if !self.eat(",")? {
+                if !self.more(open, ")")? {
                     break;
                 }
             }
@@ -258,6 +334,7 @@ impl<'a> Parser<'a> {
             self.block()?
         };
         Ok(Func {
+            end: self.prev,
             implementation,
             name,
             params,
@@ -268,8 +345,8 @@ impl<'a> Parser<'a> {
 
     fn enter(&mut self) -> Result<()> {
         self.depth += 1;
-        if self.depth > 128 {
-            return Err(self.error("parse.depth", "構文の入れ子が深すぎます"));
+        if self.depth > 256 {
+            return Err(self.error("src.nesting-limit", "nesting exceeds 256 levels"));
         }
         Ok(())
     }
@@ -277,12 +354,14 @@ impl<'a> Parser<'a> {
     fn block(&mut self) -> Result<Block> {
         self.enter()?;
         self.need("{", "parse.body")?;
+        self.eat("\n")?;
         let mut block = vec![];
         while !self.eat("}")? {
             if self.token.kind == Kind::End {
-                return Err(self.error("parse.body", "閉じる } が必要です"));
+                return Err(self.error("parse.body", "expected '}'"));
             }
             block.push(self.stmt()?);
+            self.sep(true)?;
         }
         self.depth -= 1;
         Ok(block)
@@ -304,39 +383,57 @@ impl<'a> Parser<'a> {
             }
             "return" => {
                 self.advance()?;
-                Statement::Return(if self.token.text == "}" {
+                Statement::Return(if matches!(self.token.text, "}" | "\n" | "") {
                     None
                 } else {
                     Some(self.expr()?)
                 })
             }
-            "if" => {
+            "{" => Statement::Scope(self.block()?),
+            "if" | "elif" => {
                 self.advance()?;
                 let cond = self.expr()?;
                 let yes = self.block()?;
-                let no = if !self.eat("else")? {
-                    vec![]
-                } else if self.token.text == "if" {
+                let no = if self.token.text == "elif" {
                     self.enter()?;
-                    let stmt = self.stmt()?;
+                    let nested = self.stmt()?;
                     self.depth -= 1;
-                    vec![stmt]
-                } else {
+                    vec![nested]
+                } else if self.eat("else")? {
+                    if self.token.text == "if" {
+                        return Err(self.error("if.elif", "use elif for another condition"));
+                    }
                     self.block()?
+                } else {
+                    vec![]
                 };
                 Statement::If(cond, yes, no)
             }
-            "while" => {
-                self.advance()?;
-                Statement::While(self.expr()?, self.block()?)
+            "loop" | "while" => {
+                let test = if self.advance()?.text == "loop" {
+                    Expr {
+                        pos,
+                        kind: Expression::Bool(true),
+                    }
+                } else {
+                    self.expr()?
+                };
+                Statement::While(test, self.block()?)
             }
-            "for" => {
-                self.advance()?;
-                let name = self.name("parse.loop")?;
-                self.need("in", "parse.loop")?;
+            "for" | "rev" => {
+                let rev = self.advance()?.text == "rev";
+                let name = if self.token.text == "_" {
+                    self.word("for.variable")?
+                } else {
+                    self.name("for.variable")?
+                };
+                self.need("in", "for.range")?;
                 let lo = self.expr()?;
-                self.need("..", "parse.loop")?;
-                Statement::For(name, lo, self.expr()?, self.block()?)
+                let inclusive = self.eat("..=")?;
+                if !inclusive {
+                    self.need("..<", "for.range")?;
+                }
+                Statement::For(name, lo, self.expr()?, inclusive, rev, self.block()?)
             }
             "break" => {
                 self.advance()?;
@@ -348,8 +445,9 @@ impl<'a> Parser<'a> {
             }
             _ => {
                 let lhs = self.expr()?;
-                if self.eat("=")? {
-                    Statement::Assign(lhs, self.expr()?)
+                if self.token.text == "=" || crate::lexer::compound(self.token.text).is_some() {
+                    let op = self.advance()?.text.trim_end_matches('=').to_owned();
+                    Statement::Assign(lhs, op, self.expr()?)
                 } else {
                     Statement::Eval(lhs)
                 }
@@ -372,7 +470,7 @@ impl<'a> Parser<'a> {
                 self.need(")", "parse.paren")?;
                 e.kind
             }
-            "!" | "~" | "-" => {
+            "not" | "~" | "-" => {
                 self.advance()?;
                 Expression::Unary(t.text.into(), Box::new(self.prec(12)?))
             }
@@ -391,31 +489,28 @@ impl<'a> Parser<'a> {
                         .uses
                         .get(&name.id)
                         .ok_or_else(|| {
-                            Diagnostic::new(
-                                t.start,
-                                "module.alias",
-                                "このファイルに use がありません",
-                            )
+                            Diagnostic::new(t.start, "module.alias", "unknown module alias")
                         })?
                         .id
                         .clone();
                     let member = self.name("parse.member")?;
                     if self.token.text != "(" {
-                        return Err(self.error("parse.args", "関数の引数が必要です"));
+                        return Err(self.error("parse.args", "expected argument list"));
                     }
                     qualify(&module, &member.id)
                 } else {
                     qualify(self.module, &name.id)
                 };
                 if self.eat("(")? {
+                    let open = self.prev;
                     let mut args = vec![];
                     if !self.eat(")")? {
                         loop {
                             args.push(self.expr()?);
-                            if self.eat(")")? {
+                            if !self.more(open, ")")? {
+                                self.need(")", "parse.args")?;
                                 break;
                             }
-                            self.need(",", "parse.args")?;
                         }
                     }
                     Expression::Call(callee, args)
@@ -431,22 +526,52 @@ impl<'a> Parser<'a> {
             let level = match op.text {
                 "||" => 1,
                 "&&" => 2,
-                "==" | "!=" => 3,
-                "<" | "<=" | ">" | ">=" => 4,
+                "==" | "!=" | "<" | "<=" | ">" | ">=" => 4,
                 "|" => 5,
                 "^" => 6,
                 "&" => 7,
-                "<<" | ">>" => 8,
+                "<<" | ">>" | ">>>" => 8,
                 "+" | "-" => 9,
-                "*" | "/" | "%" => 10,
+                "*" | "/" | "%" | "%%" => 10,
                 _ => break,
             };
             if level < min {
                 break;
             }
             chain += 1;
-            if chain > 128 {
-                return Err(self.error("parse.depth", "式が長すぎます"));
+            if chain + self.depth > 256 {
+                return Err(self.error("src.nesting-limit", "nesting exceeds 256 levels"));
+            }
+            if level == 4 {
+                let mut pairs = vec![];
+                let mut dir = None;
+                let mut neq = false;
+                while matches!(self.token.text, "==" | "!=" | "<" | "<=" | ">" | ">=") {
+                    let symbol = self.advance()?;
+                    let here = symbol
+                        .text
+                        .chars()
+                        .next()
+                        .filter(|c| matches!(c, '<' | '>'));
+                    if neq
+                        || symbol.text == "!=" && !pairs.is_empty()
+                        || dir.is_some() && here.is_some() && dir != here
+                    {
+                        return Err(Diagnostic::new(
+                            symbol.start,
+                            "expr.comparison-chain",
+                            "inconsistent comparison chain",
+                        ));
+                    }
+                    dir = dir.or(here);
+                    neq = symbol.text == "!=";
+                    pairs.push((symbol.text.to_owned(), self.prec(5)?));
+                }
+                expr = Expr {
+                    pos: op.start,
+                    kind: Expression::Compare(Box::new(expr), pairs),
+                };
+                continue;
             }
             self.advance()?;
             let rhs = self.prec(level + 1)?;
@@ -458,4 +583,19 @@ impl<'a> Parser<'a> {
         self.depth -= 1;
         Ok(expr)
     }
+}
+fn snake(id: &str, upper: bool) -> bool {
+    let letter = |c: char| {
+        if upper {
+            c.is_ascii_uppercase()
+        } else {
+            c.is_ascii_lowercase()
+        }
+    };
+    id.starts_with(letter)
+        && !id.ends_with('_')
+        && !id.contains("__")
+        && id
+            .chars()
+            .all(|c| letter(c) || c == '_' || c.is_ascii_digit())
 }

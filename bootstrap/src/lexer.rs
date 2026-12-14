@@ -1,3 +1,4 @@
+//! ソースを位置付きの字句に分け、[src.line-continuation] と [lit.integer] を検査する。
 use crate::Diagnostic;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -7,6 +8,7 @@ pub enum Kind {
     String,
     Symbol,
     End,
+    Newline,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -19,17 +21,50 @@ pub struct Token<'a> {
 pub struct Lexer<'a> {
     source: &'a str,
     pos: usize,
+    group: Vec<u8>,
+    continued: bool,
 }
 
 impl<'a> Lexer<'a> {
     pub fn new(source: &'a str) -> Self {
-        Self { source, pos: 0 }
+        Self {
+            source,
+            pos: 0,
+            group: vec![],
+            continued: true,
+        }
     }
 
     pub fn next(&mut self) -> Result<Token<'a>, Diagnostic> {
         let bytes = self.source.as_bytes();
-        while bytes.get(self.pos).is_some_and(u8::is_ascii_whitespace) {
+        let mut nl = None;
+        while let Some(&ch) = bytes.get(self.pos) {
+            match ch {
+                b' ' | b'\t' => (),
+                b'\r' if bytes.get(self.pos + 1) == Some(&b'\n') => (),
+                b'\r' => {
+                    return Err(Diagnostic::new(
+                        self.pos,
+                        "src.newline",
+                        "unexpected carriage return",
+                    ));
+                }
+                b'\n' => {
+                    nl.get_or_insert(self.pos);
+                }
+                _ => break,
+            }
             self.pos += 1;
+        }
+        if let Some(start) = nl
+            && !self.continued
+            && !matches!(self.group.last(), Some(b'(' | b'['))
+        {
+            return Ok(Token {
+                kind: Kind::Newline,
+                text: "\n",
+                start,
+            });
         }
         let start = self.pos;
         let Some(&first) = bytes.get(start) else {
@@ -52,7 +87,7 @@ impl<'a> Lexer<'a> {
                             return Err(Diagnostic::new(
                                 start,
                                 "lex.string",
-                                "文字列を閉じてください",
+                                "unterminated string",
                             ));
                         }
                         Some(b'\\') if self.pos + 1 < bytes.len() => self.pos += 2,
@@ -71,40 +106,57 @@ impl<'a> Lexer<'a> {
                 Kind::Word
             }
             b'0'..=b'9' => {
-                while bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
+                while bytes
+                    .get(self.pos)
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                {
                     self.pos += 1;
                 }
-                if bytes
-                    .get(self.pos)
-                    .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+                let (digits, base) = digits(&self.source[start..self.pos]);
+                if digits
+                    .split('_')
+                    .any(|part| part.is_empty() || !part.chars().all(|c| c.is_digit(base)))
+                    || bytes.get(self.pos) == Some(&b'.')
+                        && bytes.get(self.pos + 1).is_some_and(u8::is_ascii_digit)
                 {
                     return Err(Diagnostic::new(
-                        self.pos,
-                        "lex.number",
-                        "整数の直後に名前は書けません",
+                        start,
+                        "lit.integer",
+                        "invalid integer literal",
                     ));
                 }
                 Kind::Integer
             }
             b'(' | b')' | b'{' | b'}' | b'[' | b']' | b',' | b':' | b'+' | b'-' | b'*' | b'/'
-            | b'%' | b'&' | b'|' | b'^' | b'!' | b'~' | b'<' | b'>' | b'=' | b'.' => {
-                if matches!(
-                    bytes.get(start..start + 2),
-                    Some(
-                        b"->"
-                            | b"=="
-                            | b"!="
-                            | b"<="
-                            | b">="
-                            | b"&&"
-                            | b"||"
-                            | b".."
-                            | b"<<"
-                            | b">>"
-                            | b"=>"
-                    )
-                ) {
-                    self.pos += 1;
+            | b'%' | b'&' | b'|' | b'^' | b'!' | b'~' | b'<' | b'>' | b'=' | b'.' | b'#' | b'@'
+            | b';' => {
+                for op in [
+                    ">>>=", ">>>", ">>=", "<<=", "%%=", "..<", "..=", "->", "=>", "==", "!=", "<=",
+                    ">=", "&&", "||", "<<", ">>", "%%", "+=", "-=", "*=", "/=", "%=", "&=", "|=",
+                    "^=",
+                ] {
+                    if self.source[start..].starts_with(op) {
+                        self.pos = start + op.len();
+                        break;
+                    }
+                }
+                match first {
+                    b'(' | b'[' | b'{' => self.group.push(first),
+                    b')' | b']' | b'}' => {
+                        self.group.pop();
+                    }
+                    _ => (),
+                }
+                if matches!(&self.source[start..self.pos], "..<" | "..=")
+                    && (start == 0
+                        || bytes[start - 1].is_ascii_whitespace()
+                        || bytes.get(self.pos).is_none_or(u8::is_ascii_whitespace))
+                {
+                    return Err(Diagnostic::new(
+                        start,
+                        "for.range-spacing",
+                        "range bounds must touch the operator",
+                    ));
                 }
                 Kind::Symbol
             }
@@ -114,16 +166,41 @@ impl<'a> Lexer<'a> {
                 return Err(Diagnostic::new(
                     start,
                     "lex.character",
-                    format!("ここでは {ch:?} を使えません"),
+                    format!("unexpected character {ch:?}"),
                 ));
             }
         };
+        let word = &self.source[start..self.pos];
+        self.continued = matches!(
+            word,
+            "=" | "or" | "as" | "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||"
+        ) || is_math(word)
+            || compound(word).is_some();
         Ok(Token {
             kind,
             text: &self.source[start..self.pos],
             start,
         })
     }
+}
+
+pub fn digits(raw: &str) -> (&str, u32) {
+    for (prefix, base) in [("0b", 2), ("0x", 16), ("0o", 8)] {
+        if let Some(s) = raw.strip_prefix(prefix) {
+            return (s, base);
+        }
+    }
+    (raw, 10)
+}
+
+pub fn is_math(op: &str) -> bool {
+    matches!(
+        op,
+        "+" | "-" | "*" | "/" | "%" | "%%" | "&" | "|" | "^" | "<<" | ">>" | ">>>"
+    )
+}
+pub fn compound(op: &str) -> Option<&str> {
+    op.strip_suffix('=').filter(|s| is_math(s))
 }
 
 #[cfg(test)]

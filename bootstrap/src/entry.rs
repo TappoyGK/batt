@@ -22,7 +22,7 @@ mod tests {
         for value in ["256", &"9".repeat(1000)] {
             let source = program(value);
             let error = check(&source).unwrap_err();
-            assert_eq!(error.code, "int.range");
+            assert_eq!(error.code, "lit.range");
             assert_eq!(error.offset, source.find(value).unwrap());
         }
     }
@@ -36,7 +36,7 @@ mod tests {
                 "accepted prefix ending at {end}"
             );
         }
-        assert_eq!(check(&(source + " fn")).unwrap_err().code, "parse.fn");
+        assert_eq!(check(&(source + "\nfn")).unwrap_err().code, "parse.fn");
     }
 
     #[test]
@@ -44,12 +44,12 @@ mod tests {
         let source = program("7");
         assert_eq!(
             check(&source.replace("a:ref", "c:ref")).unwrap_err().code,
-            "name.duplicate"
+            "decl.duplicate"
         );
         assert_eq!(
             check(&source.replace("a:ref", "fn:ref")).unwrap_err().code,
             "entry.parameter"
         );
-        assert_eq!(check(&program("7x")).unwrap_err().code, "lex.number");
+        assert_eq!(check(&program("7x")).unwrap_err().code, "lit.integer");
     }
 }

@@ -2,7 +2,7 @@ platform std:cli
 
 fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
     var sum: u8 = 0
-    for i in 0..10 {
+    for i in 0..<10 {
         if i == 2 {continue}
         if i >= 5 {break}
         sum = plus(sum, 2)

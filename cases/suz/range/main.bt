@@ -1,0 +1,13 @@
+platform std:cli
+
+fn main(io: mut Cli, args: ref [text]) -> u8 or CliError {
+fix hi: u8 = 255
+var n: u8 = 0
+for i in 253..=hi { n += 1 }
+rev j in 0..<hi {
+    if j == 2 { continue }
+    if j < 2 { break }
+}
+rev _ in 0..=2 { n += 10 }
+return n
+}
