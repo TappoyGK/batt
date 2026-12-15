@@ -71,9 +71,10 @@ identifier = letter { letter | digit } .
 次のキーワードは予約されており、識別子として使用できない。
 
 ```text
-break     continue  effect    else      ensures   entry     enum      false
-fn        if        invariant let       match     mut       platform  requires
-result    return    self      struct    true      type      where     while
+arena     break     continue  effect    else      ensures   entry     enum
+extern    false     fn        if        invariant keep      let       match
+mut       new       platform  requires  result    return    self      struct
+true      type      where     while
 ```
 
 ### 演算子と区切り記号
@@ -105,7 +106,7 @@ byte_escape = "\" ( "n" | "r" | "t" | `\` | "'" | "0" ) .
 
 ### 文字列リテラル
 
-文字列リテラルは二重引用符で囲んだ文字の並びであり、`text` 型の値を表す。二重引用符、バックスラッシュおよび改行を含めることはできない。
+文字列リテラルは二重引用符で囲んだ文字の並びであり、`text` 型の値を表す。二重引用符、バックスラッシュおよび改行を含めることはできない。文字列リテラルは静的領域に配置される定数であり、アリーナの寿命に依存しない。
 
 ```ebnf
 string_lit = `"` { text_char } `"` .
@@ -117,9 +118,9 @@ text_char  = /* `"` と `\` を除く unicode_char */ .
 型は値の集合と、その値に適用できる操作を定める。
 
 ```ebnf
-Type          = TypeName | ReferenceType .
-TypeName      = identifier .
-ReferenceType = "mut" TypeName .
+Type        = TypeName | PointerType .
+TypeName    = identifier .
+PointerType = [ "mut" ] TypeName "*" .
 ```
 
 ### 組み込み型
@@ -142,14 +143,14 @@ ReferenceType = "mut" TypeName .
 
 ### 構造体型
 
-構造体型は名前付きのフィールドの組からなる値型である。フィールドの型にエフェクト型および参照型は指定できない。
+構造体型は名前付きのフィールドの組からなる値型である。フィールドの型にエフェクト型（およびエフェクト型へのポインタ型）は指定できない。
 
 ### 列挙型
 
 列挙型には次の 2 種類がある。
 
 - **整数列挙型**: すべてのバリアントに 32 ビット符号付き整数（`0` … `2147483647`）が明示的に対応する列挙型。
-- **タグ付き列挙型（代数的データ型）**: 各バリアントが任意で 1 個のペイロード値を持てる列挙型。ペイロード型にエフェクト型および参照型は指定できない。
+- **タグ付き列挙型（代数的データ型）**: 各バリアントが任意で 1 個のペイロード値を持てる列挙型。ペイロード型にエフェクト型（およびエフェクト型へのポインタ型）は指定できない。
 
 同一の列挙型内で、整数値指定を持つバリアントと持たないバリアントを混在させることはできない。
 
@@ -161,21 +162,29 @@ ReferenceType = "mut" TypeName .
 - 値が精緻型を期待する位置（`let` 宣言、代入、構造体フィールド初期化、実引数、`return`）へ渡されるとき、検証時に `where` 述語が成り立つことを検査する。
 - 仮引数やプラットフォーム操作の戻り値として精緻型の値を受け取るとき、検証時に `where` 述語が成り立つことを仮定する。
 
-### 参照型
+### ポインタ型
 
-`mut T` は、型 `T` の対象を参照し、その対象を更新できる参照型である。`T` と `mut T` は異なる型である。`T` がエフェクト型であるとき、`mut T` もエフェクト型として扱う。
+ポインタ型には読み取り専用と更新可能の 2 種類がある。
+
+- `T*`: 型 `T` の対象を参照する読み取り専用ポインタ型。参照先の更新（`*p = ...` や `p->#op(...)`）はできない。
+- `mut T*`: 型 `T` の対象を参照し、その対象を更新できるポインタ型。`T*` と `mut T*` は異なる型である。
+
+`T` がエフェクト型であるとき、`T*` および `mut T*` もエフェクト型として扱う。
 
 ### 型の同一性
 
 2 つの型は、次のいずれかを満たすときに限り同一である。
 
 - 同じ型宣言を指す型名である。
-- ともに参照型であり、参照先の型が同一である。
+- ともにポインタ型であり、更新可否（`mut` の有無）と参照先の型が同一である。
 
-式・引数・戻り値において暗黙の型変換は行わない。ただし、次の 2 つは許容する。
+式・引数・戻り値において暗黙の型変換は行わない。ただし、次の 3 つは許容する。
 
 - 整数リテラルは文脈から `u8` または `i64`（またはそれらを基底型とする精緻型）が期待される位置ではその型として扱い、文脈がない場合は `i64` 型とする（値はその型の表現範囲内でなければならない）。
-- 精緻型とその基底型（および同じ根本基底型を持つ精緻型どうし）は式・代入・フィールド初期化・引数・戻り値において相互に受け渡しできる（受け入れ先が精緻型の場合は検証時に `where` 述語を検査する）。入口関数のシグネチャ照合では型宣言の完全一致を要求する。
+- 精緻型とその基底型（および同じ根本基底型を持つ精緻型どうし）は式・代入・フィールド初期化・引数・戻り値において相互に受け渡しできる（受け入れ先が精緻型の場合は検証時に `where` 述語を検査する）。
+- `mut T*` は読み取り専用の `T*` を期待する位置へ渡すことができる（逆の `T*` → `mut T*` は不可）。
+
+入口関数のシグネチャ照合では型宣言および `mut` の有無の完全一致を要求する。
 
 ## ブロック
 
@@ -193,7 +202,7 @@ StatementList = Statement { newline Statement } .
 3. **ファイルブロック**: ソースファイル内のすべてのトップレベル宣言が属する。
 4. **関数ブロック**: 各関数の仮引数と本体が属する。
 
-`if`・`else`・`while`・`match` の各本体はそれぞれ独立したブロックを作る。
+`if`・`else`・`while`・`match`・`arena` の各本体はそれぞれ独立したブロックを作る。
 
 ## 宣言とスコープ
 
@@ -238,14 +247,6 @@ FieldDecl  = identifier ":" Type .
 
 構造体型の宣言はプラットフォームファイル・ソースファイルの双方で記述できる。同一構造体内でフィールド名を重複させることはできない。
 
-```batt
-struct FileStats {
-    code: LineCount,
-    blank: LineCount,
-    comment: LineCount,
-}
-```
-
 ### 列挙型の宣言
 
 ```ebnf
@@ -258,19 +259,6 @@ EnumVariant     = identifier [ "(" Type ")" | "=" decimal_lit ] .
 
 - 整数列挙型では、各バリアントに 0 以上 2147483647 以下の整数値を割り当て、同一列挙型内で値を重複させることはできない。
 - タグ付き列挙型では、各バリアントに 0 個または 1 個のペイロード型を指定する。
-
-```batt
-enum Status {
-    Ok = 0,
-    Err = 1,
-}
-
-enum ReadResult {
-    Ok(text),
-    NotFound,
-    IoError,
-}
-```
 
 ### 関数の宣言
 
@@ -312,16 +300,16 @@ EntryDecl = "entry" "fn" identifier Signature [ newline ContractList ] .
 
 シグネチャの一致に仮引数名は影響しない。
 
-### 操作の宣言
+### 外部操作の宣言（`extern fn`）
 
 ```ebnf
-OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
+OperationDecl = "extern" "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
 ```
 
-操作は不透明型またはエフェクト型に属する関数である。対象となる実体は仮引数リストに含めない。同一の型に対して、`#` の有無のみが異なる同名の操作（`T.f` と `T.#f`）を重複して宣言することはできない。
+プラットフォームが C23 で実装して提供する操作は `extern fn` によって宣言する。対象となる実体は仮引数リストに含めない。同一の型に対して、`#` の有無のみが異なる同名の操作（`T.f` と `T.#f`）を重複して宣言することはできない。
 
-- `fn T.f(...)`: 対象を更新しない操作を宣言する。
-- `fn T.#f(...)`: 型 `T` の実体を更新対象とする操作を宣言する。
+- `extern fn T.f(...)`: 対象を更新しない操作を宣言する。
+- `extern fn T.#f(...)`: 型 `T` の実体を更新対象とする操作を宣言する。
 
 ## 式
 
@@ -330,7 +318,9 @@ OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline Contrac
 ```ebnf
 Expression     = BinaryExpr .
 BinaryExpr     = UnaryExpr | BinaryExpr binary_op BinaryExpr .
-UnaryExpr      = PrimaryExpr | unary_op UnaryExpr .
+UnaryExpr      = PrimaryExpr | unary_op UnaryExpr | NewExpr | KeepExpr .
+NewExpr        = "new" Expression .
+KeepExpr       = "keep" Expression .
 PrimaryExpr    = Operand
                | PrimaryExpr Selector
                | PrimaryExpr Arguments .
@@ -340,9 +330,10 @@ StructLit      = TypeName "{" [ newline ] FieldInitList [ "," ] [ newline ] "}" 
 FieldInitList  = FieldInit { "," [ newline ] FieldInit } .
 FieldInit      = identifier ":" Expression .
 Selector       = ( "." | "->" ) [ "#" ] identifier .
-Arguments      = "(" [ EffectArgs ";" [ ExpressionList ] | ExpressionList ] ")" .
-EffectArgs     = ExpressionList .
-ExpressionList = Expression { "," Expression } .
+Arguments      = "(" [ EffectArgs ";" [ CallArgList ] | CallArgList ] ")" .
+EffectArgs     = CallArgList .
+CallArgList    = CallArg { "," CallArg } .
+CallArg        = [ "#" ] Expression .
 unary_op       = "*" | "-" | "!" .
 binary_op      = "||" | "&&" | rel_op | add_op | mul_op .
 rel_op         = "==" | "!=" | "<" | "<=" | ">" | ">=" .
@@ -365,6 +356,25 @@ mul_op         = "*" | "/" | "%" .
 
 `/` および `%` の右辺は 0 であってはならない。
 
+### アリーナ確保（`new` 式）
+
+`new expr` は、現在のアクティブアリーナ上に `expr` の値を確保し、そのアドレスを指す非 NULL ポインタを返す。`expr` の型が `T`（エフェクト型は不可）のとき、文脈が `mut T*` を期待する場合は `mut T*` 型、それ以外の場合は `T*` 型となる。
+
+アリーナ容量を超過した場合は実行時に異常終了し、検証時には容量超過しないことを検査する。
+
+### 親アリーナへの退避（`keep` 式）
+
+`keep expr` は `arena` ブロックの内部でのみ使用できる式である。`expr` の値（ポインタ型、`text`、およびそれらを含む構造体・タグ付き列挙型）を親アリーナへ再帰的にディープコピーし、親アリーナ上の値（`expr` と同じ型）として返す。
+
+```batt
+fn make_val() -> i64* {
+    arena {
+        let a: i64* = new 1
+        return keep a
+    }
+}
+```
+
 ### 構造体リテラル
 
 `TypeName { field: expr, ... }` は構造体型 `TypeName` の値を構築する。その構造体に属するすべてのフィールドをちょうど 1 回ずつ指定しなければならない。
@@ -374,9 +384,9 @@ mul_op         = "*" | "/" | "%" .
 選択は列挙型のバリアント、構造体のフィールド、または型に属する操作を選ぶ。
 
 - **列挙バリアントの選択**: 列挙型 `T` に対して、ペイロードを持たないバリアント `m` は `T.m` で型 `T` の値を表す。ペイロード型 `P` を持つバリアント `m` は `T.m(expr)` で型 `T` の値を構築する。
-- **フィールド選択**: 構造体型 `S` の式 `x` に対して、`x.field` はフィールド `field` の値を表す。
+- **フィールド選択**: 構造体型 `S` の式 `x` に対して、`x.field` はフィールド `field` の値を表す。`S*` または `mut S*` に対しては `p->field` で `(*p).field` と等価にフィールドを選択できる。
 - **直接選択（操作）**: 型 `T` の式 `x` に対して、`x.f` は操作 `T.f` を、`x.#f` は操作 `T.#f` を選択する。`x.#f` では `x` が更新可能でなければならない。組み込み型 `text` に対しては `len`・`byte`・`eq`・`starts_with`・`ends_with` を選択できる。
-- **参照を介する選択**: 型 `mut T` の式 `p` に対して、`p->f` は `(*p).f` と、`p->#f` は `(*p).#f` と等価である。参照型以外の式に `->` は適用できない。
+- **参照を介する選択**: ポインタ型 `T*` または `mut T*` の式 `p` に対して、`p->f` は `(*p).f` と、`p->#f` は `(*p).#f` と等価である。`p->#f` は `mut T*` にのみ適用でき、`T*` に適用するとコンパイル時エラーである。
 
 宣言と呼び出しで `#` の有無は一致しなければならない。`p->#f()` において更新対象は `*p` であり、`p` 自身の参照先は変わらない。
 
@@ -384,9 +394,11 @@ mul_op         = "*" | "/" | "%" .
 
 呼び出しは関数、選択した操作、またはペイロード付き列挙バリアントに実引数を渡す。実引数リストにおける `;` の有無、および左右それぞれの実引数の個数と型は、対応する仮引数と一致しなければならない。戻り値のない呼び出しは値が必要な位置に記述できない。
 
+**更新引数の `#` 明示**: 対応する仮引数の型が `mut T*` である実引数には、呼び出し側で `#` を付けなければならない（例: `inc(#a)`、`helper(#cli; "hi")`）。`#` を付けた実引数は `mut T*` 型でなければならない。`mut T*` 以外の仮引数（読み取り専用の `T*` や値型）に対応する実引数に `#` を付けるとコンパイル時エラーである。
+
 ### 単項演算子
 
-- `*p`: 参照外し。`p` の型が `mut T` のとき、`p` が参照する型 `T` の対象を表す（複製は行われない）。参照型以外の式に `*` は適用できない。
+- `*p`: 参照外し。`p` の型が `T*` または `mut T*` のとき、`p` が参照する型 `T` の対象を表す（複製は行われない）。`p` が `mut T*` のとき `*p` は更新可能、`T*` のとき読み取り専用である。ポインタ型以外の式に `*` は適用できない。
 - `-x`: 符号反転。`x` の型は `i64` でなければならない。
 - `!x`: 論理否定。`x` の型は `bool` でなければならない。
 
@@ -397,7 +409,7 @@ mul_op         = "*" | "/" | "%" .
 文は実行の制御を表す。ブロック内の文は記述順に実行される。
 
 ```ebnf
-Statement = LetStmt | AssignStmt | IfStmt | WhileStmt | MatchStmt | BreakStmt | ContinueStmt | CallStmt | ReturnStmt .
+Statement = LetStmt | AssignStmt | IfStmt | WhileStmt | MatchStmt | ArenaStmt | BreakStmt | ContinueStmt | CallStmt | ReturnStmt .
 ```
 
 ### 変数宣言（`let` 文）
@@ -411,11 +423,12 @@ LetStmt = "let" [ "mut" ] identifier [ ":" Type ] "=" Expression .
 ### 代入文
 
 ```ebnf
-AssignStmt = AssignTarget "=" Expression .
-AssignTarget = identifier { "." identifier } .
+AssignStmt   = AssignTarget "=" Expression .
+AssignTarget = "*" Expression | identifier { "." identifier } .
 ```
 
-`let mut` で宣言されたローカル変数（またはその構造体フィールド）に、互換な型の式の値を代入する。不変変数や仮引数への代入はコンパイル時エラーである。
+- `x = expr` / `x.field = expr`: `let mut` で宣言されたローカル変数（またはその構造体フィールド）に互換な型の値を代入する。不変変数や仮引数への代入はコンパイル時エラーである。
+- `*p = expr`: `mut T*` 型の式 `p` が指す対象に互換な型の値を代入する。読み取り専用の `T*` に対する `*p = expr` はコンパイル時エラーである。
 
 ### `if` 文
 
@@ -428,14 +441,24 @@ IfStmt = "if" Expression Block [ "else" ( IfStmt | Block ) ] .
 ### `while` 文
 
 ```ebnf
-WhileStmt     = "while" Expression [ newline InvariantList ] [ newline ] Block .
-InvariantList = InvariantClause { newline InvariantClause } .
+WhileStmt       = "while" Expression [ newline InvariantList ] [ newline ] Block .
+InvariantList   = InvariantClause { newline InvariantClause } .
 InvariantClause = "invariant" Expression .
 ```
 
 条件式は `bool` 型でなければならない。条件式が `true` であるあいだブロックを繰り返し実行する。
 
 任意で 1 個以上のループ不変条件（`invariant`）を記述できる。各不変条件は `bool` 型の**純粋式**でなければならず、ループ開始前および各反復の末尾で常に成り立つことを検証時に検査する。
+
+### `arena` 文
+
+```ebnf
+ArenaStmt = "arena" Block .
+```
+
+ダブルバッファアリーナのもう片方のレーン（子アリーナ）をアクティブに切り替えてブロックを実行し、ブロック終了時（`return`・`break`・`continue` による脱出を含む）に子アリーナを O(1) で解放して親アリーナへ戻す。
+
+**エスケープ防止規則**: `arena` ブロック内で確保・取得されたポインタおよび `text`（およびそれらを含む構造体・タグ付き列挙型）は、`keep` 式を通さずに `return` 文で返すことや、より外側のスコープで宣言された変数・参照先へ代入することはできない（コンパイル時エラー）。ただし、文字列リテラル定数およびポインタ・`text` を含まない値型はこの制限を受けない。
 
 ### `break` 文・`continue` 文
 
@@ -485,6 +508,7 @@ ReturnStmt = "return" [ Expression ] .
 - `return` 文。
 - `else` 節を持ち、`if` 側と `else` 側の双方が終了文で終わる `if` 文。
 - すべてのアームが終了文で終わる `match` 文。
+- 本体が終了文で終わる `arena` 文。
 
 戻り値のある関数の本体は終了文で終わらなければならない。戻り値のない関数では、本体の末尾に達すると呼び出し元に制御が戻る。
 
@@ -503,9 +527,9 @@ PlatformDecl   = OpaqueTypeDecl | EffectDecl | RefinedTypeDecl | StructDecl | En
 
 ソースファイルは先頭の `platform` 節で使用するプラットフォームを指定する。
 
-実行の制御権はプラットフォームにある。プラットフォームは入口関数を呼び出すたびに実引数を用意し、関数が戻ると制御を受け取る。入口関数の呼び出し条件、順序、回数、引数と戻り値の意味、およびプログラムの終了条件はすべてプラットフォームが定める。
+実行の制御権はプラットフォームにある。プラットフォームは入口関数を呼び出すたびに既定のアリーナおよび実引数を用意し、関数が戻ると制御を受け取る。入口関数の呼び出し条件、順序、回数、引数と戻り値の意味、およびプログラムの終了条件はすべてプラットフォームが定める。
 
 ## 未決事項
 
-- 参照の寿命、同一対象を指す複数参照に対する更新制約、および読み取り専用参照の表記。
-- 複数のソースファイルからなるプログラムの構成。
+- 同じ対象を指す複数の `mut T*` がある場合のエイリアシング制約。
+- ヘッダーファイル（`.bh`）および複数のソースファイルからなるプログラムの構成。

@@ -88,18 +88,18 @@ enum CliStatus {
     IoError = 74,
 }
 
-entry fn cli_main(cli: mut Cli;) -> CliStatus
+entry fn cli_main(cli: mut Cli*;) -> CliStatus
 
-fn Cli.program_name() -> text
+extern fn Cli.program_name() -> text
 
-fn Cli.#print(value: text)
-fn Cli.#println(line: text)
+extern fn Cli.#print(value: text)
+extern fn Cli.#println(line: text)
 
-fn Cli.#eprint(value: text)
-fn Cli.#eprintln(line: text)
+extern fn Cli.#eprint(value: text)
+extern fn Cli.#eprintln(line: text)
 
-fn Cli.#flush()
-fn Cli.output_status() -> CliStatus
+extern fn Cli.#flush()
+extern fn Cli.output_status() -> CliStatus
 ```
 
 ### アプリケーション（`hello.bt`）
@@ -107,7 +107,7 @@ fn Cli.output_status() -> CliStatus
 ```batt
 platform hello
 
-fn cli_main(cli: mut Cli;) -> CliStatus {
+fn cli_main(cli: mut Cli*;) -> CliStatus {
     cli->#println("Hello, world!")
     return CliStatus.Ok
 }
@@ -136,11 +136,11 @@ fn cli_main(cli: mut Cli;) -> CliStatus {
 | --- | --- |
 | `effect Cli` | `typedef struct batt_Cli batt_Cli;` |
 | `enum CliStatus { Ok = 0, ... }` | `typedef enum batt_CliStatus : int32_t { batt_CliStatus_Ok = 0, ... } batt_CliStatus;` |
-| `entry fn cli_main(cli: mut Cli;) -> CliStatus` | `batt_CliStatus batt_cli_main(batt_Cli *cli);` |
-| `fn Cli.#println(line: text)` | `void batt_Cli_println(batt_Cli *cli, batt_text line);` |
-| `fn Cli.output_status() -> CliStatus` | `batt_CliStatus batt_Cli_output_status(const batt_Cli *cli);` |
+| `entry fn cli_main(cli: mut Cli*;) -> CliStatus` | `batt_CliStatus batt_cli_main(batt_arena *arena, batt_Cli *cli);` |
+| `extern fn Cli.#println(line: text)` | `void batt_Cli_println(batt_arena *arena, batt_Cli *cli, batt_text line);` |
+| `extern fn Cli.output_status() -> CliStatus` | `batt_CliStatus batt_Cli_output_status(batt_arena *arena, const batt_Cli *cli);` |
 
-引数のエフェクト分離子 `;` は C23 側では通常の引数区切り `,` として展開される。
+引数のエフェクト分離子 `;` は C23 側では通常の引数区切り `,` として展開され、第 1 引数には暗黙の `batt_arena *arena` が付与される。
 
 プラットフォーム側の `impl/hello.c` では `struct batt_Cli` の実体、各操作の本体、および `main` を定義する。
 
@@ -151,20 +151,23 @@ struct batt_Cli {
     // 出力ストリームや状態など
 };
 
-void batt_Cli_println(batt_Cli *cli, batt_text line) {
+void batt_Cli_println(batt_arena *arena, batt_Cli *cli, batt_text line) {
+    (void)arena;
     // line.ptr から line.len バイトを標準出力へ書き出す
 }
 
 int main(void) {
+    batt_arena arena = batt_arena_init_growable(64 * 1024);
     batt_Cli cli = {0};
-    batt_CliStatus status = batt_cli_main(&cli);
+    batt_CliStatus status = batt_cli_main(&arena, &cli);
+    batt_arena_destroy(&arena);
     return (int)status;
 }
 ```
 
-`main` が `batt_cli_main(&cli)` を呼ぶと、アプリケーション側の入口関数は `cli` への参照を受け取る。
-`hello.bt` 内の `cli->#println("Hello, world!")` は `batt_Cli_println(cli, ...)` に変換され、
-プラットフォーム側の操作に同じアドレスが渡る。`batt_cli_main` が返した `CliStatus.Ok`
+`main` が `batt_cli_main(&arena, &cli)` を呼ぶと、アプリケーション側の入口関数は既定のアリーナと `cli` へのポインタを受け取る。
+`hello.bt` 内の `cli->#println("Hello, world!")` は `batt_Cli_println(arena, cli, ...)` に変換され、
+プラットフォーム側の操作に同じアリーナとアドレスが渡る。`batt_cli_main` が返した `CliStatus.Ok`
 （`batt_CliStatus_Ok`）をどう扱うかは `impl/hello.c` の `main` が定める。
 
 ## ビルドと検証

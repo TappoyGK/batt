@@ -3,7 +3,7 @@
 batt の処理系は、batt のソースを C23 に変換する薄いトランスパイラである。
 生成したコードのコンパイルには Clang を、形式検証には CBMC を使う。
 
-精緻型と網羅性、Perceus + Arena、および権限明示によるエフェクト分離を、
+精緻型と網羅性、ダブルバッファアリーナ、および権限明示によるエフェクト分離を、
 CBMC が素直に検証できる薄い C23 レイヤーとして実現することを基本方針とする。
 
 ## 解析と型検査
@@ -11,8 +11,8 @@ CBMC が素直に検証できる薄い C23 レイヤーとして実現するこ�
 1. ソースファイル（`.bt`）とプラットフォームファイル（`.bp`）を
    [言語仕様](spec.md) に従って字句解析・構文解析する。
 2. 名前を解決し、各 `entry` 宣言とソース側の関数定義のシグネチャを照合する。
-3. 式の型を検査し、操作の宣言と呼び出しで更新対象の指定（`#`）が一致することを確認する。
-4. 仮引数・実引数の `;` によるエフェクト分離、ブランク識別子 `_` を除くエフェクト仮引数の使用、および `match` 文の網羅性を検査する。
+3. 式の型を検査し、操作および `mut T*` 実引数での更新明示（`#`）が一致することを確認する。
+4. 仮引数・実引数の `;` によるエフェクト分離、ブランク識別子 `_` を除くエフェクト仮引数の使用、`match` 文の網羅性、および `arena` ブロックからのエスケープ防止を検査する。
 
 ## C23 変換規約（ABI）
 
@@ -32,7 +32,22 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 | `enum E { V = n, ... }` | `typedef enum batt_E : int32_t { batt_E_V = n, ... } batt_E;` | 整数列挙型。C23 の固定基礎型（`int32_t`）を用いる |
 | `enum E { A(T), B, ... }` | `typedef struct batt_E { batt_E_tag tag; union { ... } data; } batt_E;` | タグ付き列挙型（ADT）。タグは `int32_t` 基礎型付き `enum` |
 | `type R = Base where ...` | `typedef <Base の C 型> batt_R;` | 基底型と同一レイアウト（実行時コストゼロ） |
-| `mut T` | `batt_T *` | 非更新操作のレシーバには `const batt_T *` を用いる |
+| `T*` | `const <T の C 型> *` | 読み取り専用ポインタ |
+| `mut T*` | `<T の C 型> *` | 更新可能ポインタ |
+
+### ダブルバッファアリーナ（`batt_arena`）
+
+共通ヘッダには、グローバル状態を持たず複数インスタンス（スレッド別など）を独立に保持できる `batt_arena` インターフェースを出力する。
+固定バッファモード（伸長なし、組み込み・オーディオスレッド・CBMC モック向け）と、チャンク連結モード（自動伸長、CLI・コンパイラ向け）の 2 つを初期化関数で選択できる。
+
+- `batt_arena_init_fixed(void *buf, size_t size) -> batt_arena`: 1 本の連続バッファを内部で 2 レーンに分割して初期化する。
+- `batt_arena_init_growable(size_t initial_chunk_size) -> batt_arena` / `batt_arena_destroy(batt_arena *arena)`: チャンク連結により自動伸長するアリーナを初期化・破棄する。
+- `batt_arena_alloc(batt_arena *arena, size_t size, size_t align) -> void *`: 現在のアクティブレーンからアライン済みメモリを確保する。
+- `batt_arena_copy_text(batt_arena *arena, const void *src, size_t len) -> batt_text`: 現在のアクティブレーンへ文字列をコピーする。
+- `batt_arena_keep_alloc(batt_arena *arena, size_t size, size_t align) -> void *` / `batt_arena_keep_text(batt_arena *arena, const void *src, size_t len) -> batt_text`: 親レーンへ確保・コピーする（`keep` 相当）。
+- `batt_arena_enter(batt_arena *arena) -> batt_arena_mark` / `batt_arena_leave(batt_arena *arena, batt_arena_mark mark)`: 子レーンへの切り替えと O(1) 巻き戻しを行う。
+
+容量超過時は通常実行で `abort()` し、CBMC 検証時（`#ifdef __CPROVER__`）は `__CPROVER_assert` により容量超過しないことを検査する。
 
 ### 組み込み型の操作
 
@@ -46,11 +61,14 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 
 ### 関数のマングリングと呼び出し規約
 
-- **入口関数**: `entry fn <name>(...)` → `batt_<name>(...)`（外部リンケージ）
-- **更新操作**: `fn <T>.#<op>(...)` → `batt_<T>_<op>(batt_<T> *self, ...)`
-- **非更新操作**: `fn <T>.<op>(...)` → `batt_<T>_<op>(const batt_<T> *self, ...)`
-- **内部関数**: `.bt` 内の非入口関数は `static` とし、`batt_fn_<name>` として生成する。
+すべての `entry fn`、`extern fn` 操作、および `.bt` 内関数は、暗黙の第 1 引数として `batt_arena *arena` を受け取る。
+
+- **入口関数**: `entry fn <name>(...)` → `batt_<name>(batt_arena *arena, ...)`（外部リンケージ）
+- **更新操作**: `extern fn <T>.#<op>(...)` → `batt_<T>_<op>(batt_arena *arena, batt_<T> *self, ...)`
+- **非更新操作**: `extern fn <T>.<op>(...)` → `batt_<T>_<op>(batt_arena *arena, const batt_<T> *self, ...)`
+- **内部関数**: `.bt` 内の非入口関数は `static` とし、`batt_fn_<name>(batt_arena *arena, ...)` として生成する。
 - **エフェクト分離子**: 仮引数・実引数の `;` は C23 側では通常の引数区切り `,` として展開する。
+- **`keep` のディープコピー**: ポインタおよび `text`（構造体・タグ付き列挙型内のフィールド・ペイロードを含む）に対して親レーンへ再帰コピーするヘルパーを生成する。
 
 ## バックエンド
 
@@ -72,11 +90,11 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
   - 呼び出し側では呼び出し先の `requires` を呼び出し前に `__CPROVER_assert(..., "requires failed")` で検査し、プラットフォーム操作の `ensures` および精緻型戻り値の `where` 述語を呼び出し後に `__CPROVER_assume(...)` として仮定する。
 - **ループ不変条件（`invariant`）の変換**:
   - `invariant` を持つ `while` には `#ifdef __CPROVER__` 内に `__CPROVER_loop_invariant(...)` およびループ内で代入されるローカル変数から自動生成した `__CPROVER_assigns(...)` を出力する。
-  - `invariant` を含む検証単位では、`goto-cc` → `goto-instrument --apply-loop-contracts` → `cbmc` のパイプラインで帰納法によるループ契約検証を行う。
+  - `invariant` を含む検証単位では、`goto-cc` → `goto-instrument --dfcc main --apply-loop-contracts` → `cbmc` のパイプラインで帰納法によるループ契約検証を行う。
 - **モジュラー検証（関数単位の分割検証）と診断フィードバック**:
-  - 純粋関数（`;` のない関数）はそれぞれ個別の CBMC ハーネスで単体検証し、検証単位ごとの所要時間を表示する。
+  - 純粋関数（`;` のない関数）はそれぞれ個別の CBMC ハーネス（固定バッファアリーナ付き）で単体検証し、検証単位ごとの所要時間を表示する。
   - モックあり時の全体検証（`main`）では、契約（`ensures` または精緻型戻り値）を持つ純粋関数の本体を展開せず、戻り値の精緻型述語と `ensures` を `__CPROVER_assume` する要約スタブへ差し替えてネストループ爆発を抑える。
-  - 所要時間が閾値を超えた関数やタイムアウトした関数にネストした `while` ループがある場合、該当行と改善ヒント（内側ループの契約付き純粋関数化・`--ci` の利用など）を出力する。
+  - 所要時間が閾値を超えた関数やタイムアウトした関数に `invariant` 未指定のループがある場合、該当行と改善ヒントを出力する。
 - **モックあり**: `platform.toml` の `mock`（または `--mock` 指定）と生成 C23 コードを CBMC に渡し、純粋関数の単体検証に加えて `main` を起点にアプリケーション全体を検証する。
 - **モックなし**: エフェクトを持たない純粋関数（`;` のない関数）のみを個別に検証し、エフェクト関数および入口関数が未検証であることは結果に明記する。
 
