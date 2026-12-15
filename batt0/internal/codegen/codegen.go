@@ -1,6 +1,7 @@
 package codegen
 
 import (
+	_ "embed"
 	"fmt"
 	"sort"
 	"strings"
@@ -9,6 +10,9 @@ import (
 	"batt0/internal/checker"
 	"batt0/internal/token"
 )
+
+//go:embed batt_runtime.h
+var runtimeHeader string
 
 func cTypeName(name string) string {
 	switch name {
@@ -27,8 +31,11 @@ func cTypeName(name string) string {
 
 func cType(te ast.TypeExpr) string {
 	base := cTypeName(te.Name)
-	if te.IsMut {
-		return base + " *"
+	if te.IsPtr {
+		if te.IsMut {
+			return base + " *"
+		}
+		return "const " + base + " *"
 	}
 	return base
 }
@@ -38,8 +45,11 @@ func cResolvedType(t checker.Type) string {
 		return "void"
 	}
 	base := cTypeName(t.Named.Name)
-	if t.IsMut {
-		return base + " *"
+	if t.IsPtr {
+		if t.IsMut {
+			return base + " *"
+		}
+		return "const " + base + " *"
 	}
 	return base
 }
@@ -148,50 +158,8 @@ func emitEnumDef(b *strings.Builder, d *ast.EnumDecl) {
 
 func EmitHeader(pf *ast.PlatformFile) string {
 	var b strings.Builder
-	b.WriteString("#pragma once\n\n")
-	b.WriteString("#include <stdbool.h>\n")
-	b.WriteString("#include <stddef.h>\n")
-	b.WriteString("#include <stdint.h>\n\n")
-	b.WriteString("typedef struct {\n")
-	b.WriteString("    const uint8_t *ptr;\n")
-	b.WriteString("    size_t len;\n")
-	b.WriteString("} batt_text;\n\n")
-
-	b.WriteString("static inline int64_t batt_text_len(batt_text s) {\n")
-	b.WriteString("    return (int64_t)s.len;\n")
-	b.WriteString("}\n\n")
-
-	b.WriteString("static inline uint8_t batt_text_byte(batt_text s, int64_t index) {\n")
-	b.WriteString("#ifdef __CPROVER__\n")
-	b.WriteString("    __CPROVER_assert(index >= 0 && (size_t)index < s.len, \"text.byte index out of bounds\");\n")
-	b.WriteString("#endif\n")
-	b.WriteString("    return s.ptr[index];\n")
-	b.WriteString("}\n\n")
-
-	b.WriteString("static inline bool batt_text_eq(batt_text a, batt_text b) {\n")
-	b.WriteString("    if (a.len != b.len) { return false; }\n")
-	b.WriteString("    for (size_t i = 0; i < a.len; i++) {\n")
-	b.WriteString("        if (a.ptr[i] != b.ptr[i]) { return false; }\n")
-	b.WriteString("    }\n")
-	b.WriteString("    return true;\n")
-	b.WriteString("}\n\n")
-
-	b.WriteString("static inline bool batt_text_starts_with(batt_text s, batt_text prefix) {\n")
-	b.WriteString("    if (prefix.len > s.len) { return false; }\n")
-	b.WriteString("    for (size_t i = 0; i < prefix.len; i++) {\n")
-	b.WriteString("        if (s.ptr[i] != prefix.ptr[i]) { return false; }\n")
-	b.WriteString("    }\n")
-	b.WriteString("    return true;\n")
-	b.WriteString("}\n\n")
-
-	b.WriteString("static inline bool batt_text_ends_with(batt_text s, batt_text suffix) {\n")
-	b.WriteString("    if (suffix.len > s.len) { return false; }\n")
-	b.WriteString("    size_t off = s.len - suffix.len;\n")
-	b.WriteString("    for (size_t i = 0; i < suffix.len; i++) {\n")
-	b.WriteString("        if (s.ptr[off + i] != suffix.ptr[i]) { return false; }\n")
-	b.WriteString("    }\n")
-	b.WriteString("    return true;\n")
-	b.WriteString("}\n\n")
+	b.WriteString(runtimeHeader)
+	b.WriteString("\n")
 
 	for _, decl := range pf.Decls {
 		switch d := decl.(type) {
@@ -206,12 +174,12 @@ func EmitHeader(pf *ast.PlatformFile) string {
 		case *ast.EnumDecl:
 			emitEnumDef(&b, d)
 		case *ast.EntryDecl:
-			params, _ := formatParams(d.Sig, "")
+			params, _ := formatParams(d.Sig, "batt_arena *arena")
 			fmt.Fprintf(&b, "\n%s batt_%s(%s);\n", cReturnType(d.Sig.ReturnType), d.Name, params)
 		case *ast.OperationDecl:
-			recv := fmt.Sprintf("const batt_%s *self", d.TypeName)
+			recv := fmt.Sprintf("batt_arena *arena, const batt_%s *self", d.TypeName)
 			if d.Mutate {
-				recv = fmt.Sprintf("batt_%s *self", d.TypeName)
+				recv = fmt.Sprintf("batt_arena *arena, batt_%s *self", d.TypeName)
 			}
 			params, _ := formatParams(d.Sig, recv)
 			fmt.Fprintf(&b, "%s batt_%s_%s(%s);\n", cReturnType(d.Sig.ReturnType), d.TypeName, d.Name, params)
@@ -221,10 +189,128 @@ func EmitHeader(pf *ast.PlatformFile) string {
 }
 
 type emitter struct {
-	prog        *checker.CheckedProgram
-	curFunc     *checker.FuncInfo
-	paramRename map[string]string
-	matchSeq    int
+	prog           *checker.CheckedProgram
+	curFunc        *checker.FuncInfo
+	paramRename    map[string]string
+	matchSeq       int
+	arenaSeq       int
+	arenaMarks     []string
+	loopArenaDepth []int
+	newHelpers     map[string]checker.Type
+	keepHelpers    map[string]checker.Type
+	helperOrder    []string
+	keepOrder      []string
+}
+
+func typeHelperKey(t checker.Type) string {
+	prefix := "val_"
+	if t.IsPtr {
+		if t.IsMut {
+			prefix = "mutptr_"
+		} else {
+			prefix = "ptr_"
+		}
+	}
+	return prefix + t.Named.Name
+}
+
+func (em *emitter) registerNewHelper(t checker.Type) string {
+	// t is T* or mut T*; helper allocates T and returns T*
+	key := t.Named.Name
+	if _, exists := em.newHelpers[key]; !exists {
+		em.newHelpers[key] = t
+		em.helperOrder = append(em.helperOrder, key)
+	}
+	return "_batt_new_" + key
+}
+
+func (em *emitter) registerKeepHelper(t checker.Type) string {
+	key := typeHelperKey(t)
+	if _, exists := em.keepHelpers[key]; !exists {
+		em.keepHelpers[key] = t
+		if t.IsPtr {
+			em.registerKeepHelper(checker.Type{Named: t.Named})
+		} else if t.Named != nil {
+			u := t.Named.Underlying()
+			switch u.Kind {
+			case checker.KindStruct:
+				for _, f := range u.FieldList {
+					if f.Type.ContainsArenaRef() {
+						em.registerKeepHelper(f.Type)
+					}
+				}
+			case checker.KindTaggedEnum:
+				for _, v := range u.VariantList {
+					if v.Payload != nil && v.Payload.ContainsArenaRef() {
+						em.registerKeepHelper(*v.Payload)
+					}
+				}
+			}
+		}
+		em.keepOrder = append(em.keepOrder, key)
+	}
+	return "_batt_keep_" + key
+}
+
+func (em *emitter) emitNewKeepHelpers(b *strings.Builder) {
+	for _, key := range em.helperOrder {
+		t := em.newHelpers[key]
+		baseCType := cTypeName(t.Named.Name)
+		fmt.Fprintf(b, "static inline %s *_batt_new_%s(batt_arena *arena, %s val) {\n", baseCType, key, baseCType)
+		if t.Named.Kind == checker.KindRefined {
+			emitRefinementCheck(b, t.Named.Name, "val", true, "    ")
+		}
+		fmt.Fprintf(b, "    %s *p = (%s *)batt_arena_alloc(arena, sizeof(%s), _Alignof(%s));\n", baseCType, baseCType, baseCType, baseCType)
+		b.WriteString("    *p = val;\n")
+		b.WriteString("    return p;\n")
+		b.WriteString("}\n\n")
+	}
+	for _, key := range em.keepOrder {
+		t := em.keepHelpers[key]
+		ct := cResolvedType(t)
+		fmt.Fprintf(b, "static inline %s _batt_keep_%s(batt_arena *arena, %s val) {\n", ct, key, ct)
+		if !t.ContainsArenaRef() {
+			b.WriteString("    (void)arena;\n")
+			b.WriteString("    return val;\n")
+		} else if t.IsPtr {
+			pointee := checker.Type{Named: t.Named}
+			baseCType := cTypeName(t.Named.Name)
+			innerFn := "_batt_keep_" + typeHelperKey(pointee)
+			fmt.Fprintf(b, "    %s *p = (%s *)batt_arena_keep_alloc(arena, sizeof(%s), _Alignof(%s));\n", baseCType, baseCType, baseCType, baseCType)
+			fmt.Fprintf(b, "    *p = %s(arena, *val);\n", innerFn)
+			b.WriteString("    return p;\n")
+		} else if t.Named.Underlying().Kind == checker.KindText {
+			b.WriteString("    return batt_arena_keep_text(arena, val.ptr, val.len);\n")
+		} else if t.Named.Underlying().Kind == checker.KindStruct {
+			u := t.Named.Underlying()
+			for _, f := range u.FieldList {
+				if f.Type.ContainsArenaRef() {
+					fn := "_batt_keep_" + typeHelperKey(f.Type)
+					fmt.Fprintf(b, "    val.%s = %s(arena, val.%s);\n", f.Name, fn, f.Name)
+				}
+			}
+			b.WriteString("    return val;\n")
+		} else if t.Named.Underlying().Kind == checker.KindTaggedEnum {
+			u := t.Named.Underlying()
+			b.WriteString("    switch (val.tag) {\n")
+			for _, v := range u.VariantList {
+				if v.Payload != nil && v.Payload.ContainsArenaRef() {
+					fn := "_batt_keep_" + typeHelperKey(*v.Payload)
+					fmt.Fprintf(b, "    case batt_%s_tag_%s:\n", u.Name, v.Name)
+					fmt.Fprintf(b, "        val.data.%s = %s(arena, val.data.%s);\n", v.Name, fn, v.Name)
+					b.WriteString("        break;\n")
+				}
+			}
+			b.WriteString("    default:\n")
+			b.WriteString("        break;\n")
+			b.WriteString("    }\n")
+			b.WriteString("    return val;\n")
+		} else {
+			b.WriteString("    (void)arena;\n")
+			b.WriteString("    return val;\n")
+		}
+		b.WriteString("}\n\n")
+	}
 }
 
 func (em *emitter) emitRefinedPredFunc(b *strings.Builder, d *ast.RefinedTypeDecl) {
@@ -329,6 +415,10 @@ func HasLoopInvariant(stmts []ast.Stmt) bool {
 					return true
 				}
 			}
+		case *ast.ArenaStmt:
+			if HasLoopInvariant(s.Body.Stmts) {
+				return true
+			}
 		}
 	}
 	return false
@@ -344,9 +434,11 @@ func collectLoopAssignedVars(stmts []ast.Stmt, localDecls map[string]bool, assig
 		case *ast.LetStmt:
 			scopeDecls[s.Name] = true
 		case *ast.AssignStmt:
-			root := s.Target[0]
-			if !scopeDecls[root] {
-				assigned[root] = true
+			if s.DerefExpr == nil && len(s.Target) > 0 {
+				root := s.Target[0]
+				if !scopeDecls[root] {
+					assigned[root] = true
+				}
 			}
 		case *ast.IfStmt:
 			collectLoopAssignedVars(s.Then.Stmts, scopeDecls, assigned)
@@ -369,6 +461,8 @@ func collectLoopAssignedVars(stmts []ast.Stmt, localDecls map[string]bool, assig
 				}
 				collectLoopAssignedVars(arm.Body.Stmts, armDecls, assigned)
 			}
+		case *ast.ArenaStmt:
+			collectLoopAssignedVars(s.Body.Stmts, scopeDecls, assigned)
 		}
 	}
 }
@@ -394,6 +488,10 @@ func HasLoop(stmts []ast.Stmt) bool {
 					return true
 				}
 			}
+		case *ast.ArenaStmt:
+			if HasLoop(s.Body.Stmts) {
+				return true
+			}
 		}
 	}
 	return false
@@ -417,7 +515,11 @@ func canSummarize(fi *checker.FuncInfo) bool {
 
 func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular bool) string {
 	var b strings.Builder
-	em := &emitter{prog: prog}
+	em := &emitter{
+		prog:        prog,
+		newHelpers:  map[string]checker.Type{},
+		keepHelpers: map[string]checker.Type{},
+	}
 	fmt.Fprintf(&b, "#include %q\n\n", headerName)
 	if modular {
 		b.WriteString("#ifdef __CPROVER__\n")
@@ -478,12 +580,12 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 		if !em.opNeedsWrapper(opDecl, op) {
 			continue
 		}
-		recv := fmt.Sprintf("const batt_%s *self", opDecl.TypeName)
+		recv := fmt.Sprintf("batt_arena *arena, const batt_%s *self", opDecl.TypeName)
 		if opDecl.Mutate {
-			recv = fmt.Sprintf("batt_%s *self", opDecl.TypeName)
+			recv = fmt.Sprintf("batt_arena *arena, batt_%s *self", opDecl.TypeName)
 		}
 		params, _ := formatParams(opDecl.Sig, recv)
-		argNames := formatArgNames(opDecl.Sig, "self")
+		argNames := formatArgNames(opDecl.Sig, "arena, self")
 		retType := cReturnType(opDecl.Sig.ReturnType)
 		fmt.Fprintf(&b, "static inline %s _batt_call_%s_%s(%s) {\n", retType, opDecl.TypeName, opDecl.Name, params)
 		emitParamRefinementChecks(&b, opDecl.Sig, op.Sig, true, "    ")
@@ -509,7 +611,7 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 		if fi.IsEntry {
 			continue
 		}
-		params, _ := formatParams(fn.Sig, "")
+		params, _ := formatParams(fn.Sig, "batt_arena *arena")
 		fmt.Fprintf(&b, "static %s batt_fn_%s(%s);\n", cReturnType(fn.Sig.ReturnType), fn.Name, params)
 		hasForward = true
 	}
@@ -523,8 +625,8 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 		if !em.funcNeedsCallWrapper(fi) {
 			continue
 		}
-		params, _ := formatParams(fn.Sig, "")
-		argNames := formatArgNames(fn.Sig, "")
+		params, _ := formatParams(fn.Sig, "batt_arena *arena")
+		argNames := formatArgNames(fn.Sig, "arena")
 		retType := cReturnType(fn.Sig.ReturnType)
 		target := "batt_fn_" + fn.Name
 		if fi.IsEntry {
@@ -541,37 +643,43 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 		b.WriteString("}\n\n")
 	}
 
-	// Function definitions
+	// Function definitions (buffered so new/keep helpers can be emitted first)
+	var funcBuf strings.Builder
 	for i, fn := range prog.Source.Funcs {
 		if i > 0 {
-			b.WriteString("\n")
+			funcBuf.WriteString("\n")
 		}
 		fi := prog.Funcs[fn.Name]
 		em.curFunc = fi
-		params, unused := formatParams(fn.Sig, "")
+		em.arenaMarks = nil
+		em.loopArenaDepth = nil
+		params, unused := formatParams(fn.Sig, "batt_arena *arena")
 		if fi.IsEntry {
-			fmt.Fprintf(&b, "%s batt_%s(%s) {\n", cReturnType(fn.Sig.ReturnType), fn.Name, params)
+			fmt.Fprintf(&funcBuf, "%s batt_%s(%s) {\n", cReturnType(fn.Sig.ReturnType), fn.Name, params)
 		} else {
-			fmt.Fprintf(&b, "static %s batt_fn_%s(%s) {\n", cReturnType(fn.Sig.ReturnType), fn.Name, params)
+			fmt.Fprintf(&funcBuf, "static %s batt_fn_%s(%s) {\n", cReturnType(fn.Sig.ReturnType), fn.Name, params)
 		}
+		funcBuf.WriteString("    (void)arena;\n")
 		for _, u := range unused {
-			fmt.Fprintf(&b, "    (void)%s;\n", u)
+			fmt.Fprintf(&funcBuf, "    (void)%s;\n", u)
 		}
 		if modular && canSummarize(fi) {
-			em.emitSummaryBody(&b, fi)
-			b.WriteString("}\n")
+			em.emitSummaryBody(&funcBuf, fi)
+			funcBuf.WriteString("}\n")
 			continue
 		}
-		emitParamRefinementChecks(&b, fn.Sig, fi.Sig, false, "    ")
-		em.emitFuncRequires(&b, fi, false)
+		emitParamRefinementChecks(&funcBuf, fn.Sig, fi.Sig, false, "    ")
+		em.emitFuncRequires(&funcBuf, fi, false)
 		for _, stmt := range fn.Body.Stmts {
-			em.emitStmt(&b, stmt, "    ")
+			em.emitStmt(&funcBuf, stmt, "    ")
 		}
 		if fn.Sig.ReturnType == nil && hasEnsures(fi) {
-			em.emitFuncEnsures(&b, fi, "    ")
+			em.emitFuncEnsures(&funcBuf, fi, "    ")
 		}
-		b.WriteString("}\n")
+		funcBuf.WriteString("}\n")
 	}
+	em.emitNewKeepHelpers(&b)
+	b.WriteString(funcBuf.String())
 	return b.String()
 }
 
@@ -709,7 +817,12 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 
 	case *ast.AssignStmt:
 		t := em.prog.AssignTypes[s]
-		lhs := strings.Join(s.Target, ".")
+		var lhs string
+		if s.DerefExpr != nil {
+			lhs = "(*" + em.emitExpr(s.DerefExpr) + ")"
+		} else {
+			lhs = strings.Join(s.Target, ".")
+		}
 		fmt.Fprintf(b, "%s%s = %s;\n", indent, lhs, em.emitExpr(s.Value))
 		if t.IsRefined() {
 			emitRefinementCheck(b, t.Named.Name, lhs, true, indent)
@@ -755,15 +868,44 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 			b.WriteString("#endif\n")
 			fmt.Fprintf(b, "%s{\n", indent)
 		}
+		em.loopArenaDepth = append(em.loopArenaDepth, len(em.arenaMarks))
 		for _, st := range s.Body.Stmts {
 			em.emitStmt(b, st, indent+"    ")
 		}
+		em.loopArenaDepth = em.loopArenaDepth[:len(em.loopArenaDepth)-1]
+		fmt.Fprintf(b, "%s}\n", indent)
+
+	case *ast.ArenaStmt:
+		mark := fmt.Sprintf("_batt_mark_%d", em.arenaSeq)
+		em.arenaSeq++
+		fmt.Fprintf(b, "%s{\n", indent)
+		fmt.Fprintf(b, "%s    batt_arena_mark %s = batt_arena_enter(arena);\n", indent, mark)
+		em.arenaMarks = append(em.arenaMarks, mark)
+		for _, st := range s.Body.Stmts {
+			em.emitStmt(b, st, indent+"    ")
+		}
+		em.arenaMarks = em.arenaMarks[:len(em.arenaMarks)-1]
+		fmt.Fprintf(b, "%s    batt_arena_leave(arena, %s);\n", indent, mark)
 		fmt.Fprintf(b, "%s}\n", indent)
 
 	case *ast.BreakStmt:
+		base := 0
+		if len(em.loopArenaDepth) > 0 {
+			base = em.loopArenaDepth[len(em.loopArenaDepth)-1]
+		}
+		for i := len(em.arenaMarks) - 1; i >= base; i-- {
+			fmt.Fprintf(b, "%sbatt_arena_leave(arena, %s);\n", indent, em.arenaMarks[i])
+		}
 		fmt.Fprintf(b, "%sbreak;\n", indent)
 
 	case *ast.ContinueStmt:
+		base := 0
+		if len(em.loopArenaDepth) > 0 {
+			base = em.loopArenaDepth[len(em.loopArenaDepth)-1]
+		}
+		for i := len(em.arenaMarks) - 1; i >= base; i-- {
+			fmt.Fprintf(b, "%sbatt_arena_leave(arena, %s);\n", indent, em.arenaMarks[i])
+		}
 		fmt.Fprintf(b, "%scontinue;\n", indent)
 
 	case *ast.MatchStmt:
@@ -809,15 +951,23 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 			if hasEnsures(em.curFunc) {
 				em.emitFuncEnsures(b, em.curFunc, indent)
 			}
+			for i := len(em.arenaMarks) - 1; i >= 0; i-- {
+				fmt.Fprintf(b, "%sbatt_arena_leave(arena, %s);\n", indent, em.arenaMarks[i])
+			}
 			fmt.Fprintf(b, "%sreturn;\n", indent)
-		} else if needsReturnCheck(em.curFunc) {
+		} else if needsReturnCheck(em.curFunc) || len(em.arenaMarks) > 0 {
 			retType := cReturnType(em.curFunc.Decl.Sig.ReturnType)
 			fmt.Fprintf(b, "%s{\n", indent)
 			fmt.Fprintf(b, "%s    %s _batt_result = %s;\n", indent, retType, em.emitExpr(s.Value))
 			if em.curFunc.Sig.ReturnType != nil && em.curFunc.Sig.ReturnType.IsRefined() {
 				emitRefinementCheck(b, em.curFunc.Sig.ReturnType.Named.Name, "_batt_result", true, indent+"    ")
 			}
-			em.emitFuncEnsures(b, em.curFunc, indent+"    ")
+			if hasEnsures(em.curFunc) {
+				em.emitFuncEnsures(b, em.curFunc, indent+"    ")
+			}
+			for i := len(em.arenaMarks) - 1; i >= 0; i-- {
+				fmt.Fprintf(b, "%s    batt_arena_leave(arena, %s);\n", indent, em.arenaMarks[i])
+			}
 			fmt.Fprintf(b, "%s    return _batt_result;\n", indent)
 			fmt.Fprintf(b, "%s}\n", indent)
 		} else {
@@ -901,6 +1051,14 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		return fmt.Sprintf("((batt_%s){ %s })", nt.Name, strings.Join(inits, ", "))
 	case *ast.ParenExpr:
 		return "(" + em.emitExpr(e.Expr) + ")"
+	case *ast.NewExpr:
+		t := em.prog.ExprTypes[e]
+		helper := em.registerNewHelper(t)
+		return fmt.Sprintf("%s(arena, %s)", helper, em.emitExpr(e.Expr))
+	case *ast.KeepExpr:
+		t := em.prog.ExprTypes[e]
+		helper := em.registerKeepHelper(t)
+		return fmt.Sprintf("%s(arena, %s)", helper, em.emitExpr(e.Expr))
 	case *ast.DerefExpr:
 		return "(*" + em.emitExpr(e.Expr) + ")"
 	case *ast.UnaryExpr:
@@ -928,6 +1086,9 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 				return fmt.Sprintf("((batt_%s){ .tag = batt_%s_tag_%s })", sel.EnumType.Name, sel.EnumType.Name, sel.EnumName)
 			}
 			if sel.IsField {
+				if sel.Arrow {
+					return fmt.Sprintf("%s->%s", em.emitExpr(e.X), sel.Field.Name)
+				}
 				return fmt.Sprintf("%s.%s", em.emitExpr(e.X), sel.Field.Name)
 			}
 		}
@@ -936,23 +1097,28 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		res := em.prog.Calls[e]
 		if res.Kind == checker.CallVariant {
 			return fmt.Sprintf("((batt_%s){ .tag = batt_%s_tag_%s, .data = { .%s = %s } })",
-				res.EnumType.Name, res.EnumType.Name, res.Variant.Name, res.Variant.Name, em.emitExpr(e.PureArgs[0]))
+				res.EnumType.Name, res.EnumType.Name, res.Variant.Name, res.Variant.Name, em.emitExpr(e.PureArgs[0].Expr))
 		}
 		var args []string
 		if res.Kind == checker.CallOp {
 			if res.Op.IsBuiltin {
 				args = append(args, em.emitExpr(res.Receiver))
-			} else if res.Arrow {
-				args = append(args, em.emitExpr(res.Receiver))
 			} else {
-				args = append(args, "&("+em.emitExpr(res.Receiver)+")")
+				args = append(args, "arena")
+				if res.Arrow {
+					args = append(args, em.emitExpr(res.Receiver))
+				} else {
+					args = append(args, "&("+em.emitExpr(res.Receiver)+")")
+				}
 			}
+		} else {
+			args = append(args, "arena")
 		}
 		for _, a := range e.EffectArgs {
-			args = append(args, em.emitExpr(a))
+			args = append(args, em.emitExpr(a.Expr))
 		}
 		for _, a := range e.PureArgs {
-			args = append(args, em.emitExpr(a))
+			args = append(args, em.emitExpr(a.Expr))
 		}
 		var callee string
 		if res.Kind == checker.CallOp {
@@ -1025,6 +1191,16 @@ func (em *emitter) emitSummaryBody(b *strings.Builder, fi *checker.FuncInfo) {
 }
 
 func emitNondetInit(b *strings.Builder, prog *checker.CheckedProgram, pt checker.Type, varName, suffix, indent string) {
+	if pt.IsPtr {
+		pointee := checker.Type{Named: pt.Named}
+		valName := varName + "_val"
+		emitNondetInit(b, prog, pointee, valName, suffix+"_pt", indent)
+		if pointee.IsRefined() {
+			fmt.Fprintf(b, "%s__CPROVER_assume(_batt_pred_%s(%s));\n", indent, pointee.Named.Name, valName)
+		}
+		fmt.Fprintf(b, "%s%s %s = &%s;\n", indent, cResolvedType(pt), varName, valName)
+		return
+	}
 	u := pt.Named.Underlying()
 	switch u.Kind {
 	case checker.KindBool:
@@ -1101,7 +1277,9 @@ func EmitPureHarness(prog *checker.CheckedProgram, fn *ast.FuncDecl) string {
 	b.WriteString("extern int32_t nondet_int32_t(void);\n")
 	b.WriteString("extern int64_t nondet_int64_t(void);\n")
 	fmt.Fprintf(&b, "void batt_verify_%s(void) {\n", fn.Name)
-	var callArgs []string
+	b.WriteString("    uint8_t _batt_arena_buf[128];\n")
+	b.WriteString("    batt_arena _batt_arena = batt_arena_init_fixed(_batt_arena_buf, sizeof(_batt_arena_buf));\n")
+	callArgs := []string{"&_batt_arena"}
 	for i, pt := range fi.Sig.PureParams {
 		argName := fmt.Sprintf("arg_%d", i)
 		emitNondetInit(&b, prog, pt, argName, fmt.Sprintf("%d", i), "    ")

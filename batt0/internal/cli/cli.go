@@ -20,7 +20,7 @@ import (
 	"batt0/internal/token"
 )
 
-const Version = "0.1.0-batt0.5"
+const Version = "0.1.0-batt0.6"
 
 type IO struct {
 	Stdout io.Writer
@@ -457,6 +457,8 @@ func findUnannotatedLoops(stmts []ast.Stmt, depth int) []unannotatedLoopInfo {
 			for _, arm := range s.Arms {
 				res = append(res, findUnannotatedLoops(arm.Body.Stmts, depth)...)
 			}
+		case *ast.ArenaStmt:
+			res = append(res, findUnannotatedLoops(s.Body.Stmts, depth)...)
 		}
 	}
 	return res

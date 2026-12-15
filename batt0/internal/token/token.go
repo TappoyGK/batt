@@ -15,6 +15,7 @@ const (
 	STRING
 
 	// Keywords
+	ARENA
 	BREAK
 	CONTINUE
 	EFFECT
@@ -22,13 +23,16 @@ const (
 	ENSURES
 	ENTRY
 	ENUM
+	EXTERN
 	FALSE
 	FN
 	IF
 	INVARIANT
+	KEEP
 	LET
 	MATCH
 	MUT
+	NEW
 	PLATFORM
 	REQUIRES
 	RESULT
@@ -77,6 +81,7 @@ var kindNames = map[Kind]string{
 	DECIMAL:  "decimal_lit",
 	BYTE:     "byte_lit",
 	STRING:   "string_lit",
+	ARENA:    "arena",
 	BREAK:    "break",
 	CONTINUE: "continue",
 	EFFECT:   "effect",
@@ -84,13 +89,16 @@ var kindNames = map[Kind]string{
 	ENSURES:  "ensures",
 	ENTRY:    "entry",
 	ENUM:     "enum",
+	EXTERN:   "extern",
 	FALSE:    "false",
 	FN:       "fn",
 	IF:       "if",
 	INVARIANT: "invariant",
+	KEEP:     "keep",
 	LET:      "let",
 	MATCH:    "match",
 	MUT:      "mut",
+	NEW:      "new",
 	PLATFORM: "platform",
 	REQUIRES: "requires",
 	RESULT:   "result",
@@ -137,21 +145,25 @@ func (k Kind) String() string {
 }
 
 var keywords = map[string]Kind{
-	"break":    BREAK,
-	"continue": CONTINUE,
-	"effect":   EFFECT,
-	"else":     ELSE,
-	"ensures":  ENSURES,
-	"entry":    ENTRY,
-	"enum":     ENUM,
-	"false":    FALSE,
-	"fn":       FN,
+	"arena":     ARENA,
+	"break":     BREAK,
+	"continue":  CONTINUE,
+	"effect":    EFFECT,
+	"else":      ELSE,
+	"ensures":   ENSURES,
+	"entry":     ENTRY,
+	"enum":      ENUM,
+	"extern":    EXTERN,
+	"false":     FALSE,
+	"fn":        FN,
 	"if":        IF,
 	"invariant": INVARIANT,
+	"keep":      KEEP,
 	"let":       LET,
-	"match":    MATCH,
-	"mut":      MUT,
-	"platform": PLATFORM,
+	"match":     MATCH,
+	"mut":       MUT,
+	"new":       NEW,
+	"platform":  PLATFORM,
 	"requires": REQUIRES,
 	"result":   RESULT,
 	"return":   RETURN,

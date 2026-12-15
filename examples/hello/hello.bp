@@ -7,15 +7,15 @@ enum CliStatus {
     IoError = 74,
 }
 
-entry fn cli_main(cli: mut Cli;) -> CliStatus
+entry fn cli_main(cli: mut Cli*;) -> CliStatus
 
-fn Cli.program_name() -> text
+extern fn Cli.program_name() -> text
 
-fn Cli.#print(value: text)
-fn Cli.#println(line: text)
+extern fn Cli.#print(value: text)
+extern fn Cli.#println(line: text)
 
-fn Cli.#eprint(value: text)
-fn Cli.#eprintln(line: text)
+extern fn Cli.#eprint(value: text)
+extern fn Cli.#eprintln(line: text)
 
-fn Cli.#flush()
-fn Cli.output_status() -> CliStatus
+extern fn Cli.#flush()
+extern fn Cli.output_status() -> CliStatus

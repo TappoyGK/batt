@@ -1,6 +1,6 @@
 platform hello
 
-fn cli_main(cli: mut Cli;) -> CliStatus {
+fn cli_main(cli: mut Cli*;) -> CliStatus {
     cli->#println("Hello, world!")
     return CliStatus.Ok
 }

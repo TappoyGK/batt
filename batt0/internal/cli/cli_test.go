@@ -39,7 +39,9 @@ func TestHelloCheckEmitBuildRun(t *testing.T) {
 		t.Fatalf("emit .bp failed (code %d): %s", code, errBuf.String())
 	}
 	if !strings.Contains(out.String(), "typedef struct batt_Cli batt_Cli;") ||
-		!strings.Contains(out.String(), "void batt_Cli_println(batt_Cli *self, batt_text line);") {
+		!strings.Contains(out.String(), "BATT_ARENA_NEW") ||
+		!strings.Contains(out.String(), "BATT_ARENA_KEEP_NEW") ||
+		!strings.Contains(out.String(), "void batt_Cli_println(batt_arena *arena, batt_Cli *self, batt_text line);") {
 		t.Fatalf("unexpected header output:\n%s", out.String())
 	}
 
@@ -96,14 +98,14 @@ func TestVerifyWithFakeCBMC(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pfDir, "platform.toml"), []byte("name = \"nomock\"\nversion = \"0.1.0\"\nbp = \"nomock.bp\"\nimpl = [\"impl/a.c\"]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pfDir, "nomock.bp"), []byte("effect E\nenum S {\n    Ok = 0,\n}\nentry fn main_e(e: mut E;) -> S\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(pfDir, "nomock.bp"), []byte("effect E\nenum S {\n    Ok = 0,\n}\nentry fn main_e(e: mut E*;) -> S\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(pfDir, "impl", "a.c"), []byte("int main(void){return 0;}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	appBT := filepath.Join(tmpPlat, "app.bt")
-	appSrc := "platform nomock\nfn pure_id(s: S) -> S {\n    return s\n}\nfn main_e(_: mut E;) -> S {\n    return pure_id(S.Ok)\n}\n"
+	appSrc := "platform nomock\nfn pure_id(s: S) -> S {\n    return s\n}\nfn main_e(_: mut E*;) -> S {\n    return pure_id(S.Ok)\n}\n"
 	if err := os.WriteFile(appBT, []byte(appSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +170,7 @@ func TestVerifyLoopInvariantWithRealCBMC(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pfDir, "platform.toml"), []byte("name = \"invtest\"\nversion = \"0.1.0\"\nbp = \"invtest.bp\"\nimpl = [\"impl/a.c\"]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pfDir, "invtest.bp"), []byte("effect E\nenum S {\n    Ok = 0,\n}\nentry fn main_e(e: mut E;) -> S\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(pfDir, "invtest.bp"), []byte("effect E\nenum S {\n    Ok = 0,\n}\nentry fn main_e(e: mut E*;) -> S\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(pfDir, "impl", "a.c"), []byte("int main(void){return 0;}\n"), 0o644); err != nil {
@@ -193,7 +195,7 @@ fn count_up(n: i64) -> i64
     return c
 }
 
-fn main_e(_: mut E;) -> S {
+fn main_e(_: mut E*;) -> S {
     let x: i64 = count_up(10)
     if x == 10 {
         return S.Ok
@@ -239,5 +241,108 @@ fn loop_only(n: i64) -> i64 {
 	if !strings.Contains(buf.String(), "loop without `invariant`") ||
 		!strings.Contains(buf.String(), "add a loop `invariant`") {
 		t.Fatalf("expected single-loop invariant hint, got:\n%s", buf.String())
+	}
+}
+
+func TestArenaKeepAndMutPtrRunAndVerify(t *testing.T) {
+	tmpPlat := t.TempDir()
+	pfDir := filepath.Join(tmpPlat, "arenatest")
+	if err := os.MkdirAll(filepath.Join(pfDir, "impl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "platform.toml"), []byte("name = \"arenatest\"\nversion = \"0.1.0\"\nbp = \"arenatest.bp\"\nimpl = [\"impl/a.c\"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bp := `effect Out
+enum Status {
+    Ok = 0,
+    Err = 1,
+}
+entry fn app_main(out: mut Out*;) -> Status
+extern fn Out.#print_i64(n: i64)
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "arenatest.bp"), []byte(bp), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	implC := `#include "arenatest.h"
+#include <inttypes.h>
+#include <stdio.h>
+
+struct batt_Out {
+    int dummy;
+};
+
+void batt_Out_print_i64(batt_arena *, batt_Out *, int64_t n) {
+    printf("%" PRId64 "\n", n);
+}
+
+int main(void) {
+    batt_arena arena = batt_arena_init_growable(64);
+    batt_Out out = {0};
+    batt_Status st = batt_app_main(&arena, &out);
+    batt_arena_destroy(&arena);
+    return (int)st;
+}
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "impl", "a.c"), []byte(implC), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	appBT := filepath.Join(tmpPlat, "app.bt")
+	appSrc := `platform arenatest
+
+struct Node {
+    val: i64*,
+}
+
+fn inc(p: mut i64*)
+    requires *p < 1000
+    ensures *p <= 1000
+{
+    *p = *p + 1
+}
+
+fn make_kept_node(x: i64) -> Node
+    requires x >= 0 && x < 100
+{
+    arena {
+        let p: mut i64* = new x
+        inc(#p)
+        let n: Node = Node { val: p }
+        return keep n
+    }
+}
+
+fn app_main(out: mut Out*;) -> Status {
+    let n: Node = make_kept_node(41)
+    out->#print_i64(*n.val)
+    return Status.Ok
+}
+`
+	if err := os.WriteFile(appBT, []byte(appSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Run with Clang
+	var out, errBuf bytes.Buffer
+	code := Run([]string{"run", appBT, "-P", tmpPlat}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("arenatest run failed (code %d): stderr=%s", code, errBuf.String())
+	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("expected zero compiler/runtime stderr, got: %s", errBuf.String())
+	}
+	if out.String() != "42\n" {
+		t.Fatalf("expected stdout %q, got %q", "42\n", out.String())
+	}
+
+	// 2. Verify pure functions with real CBMC
+	out.Reset()
+	errBuf.Reset()
+	code = Run([]string{"verify", appBT, "-P", tmpPlat}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("arenatest verify failed (code %d): stdout=%s stderr=%s", code, out.String(), errBuf.String())
+	}
+	if !strings.Contains(out.String(), "VERIFICATION SUCCESSFUL") {
+		t.Fatalf("expected VERIFICATION SUCCESSFUL, got:\n%s", out.String())
 	}
 }

@@ -17,8 +17,6 @@ struct batt_Fs {
     char **paths;
     size_t path_count;
     size_t path_cap;
-    uint8_t *buf;
-    size_t len;
 };
 
 static void fs_clear_paths(batt_Fs *fs) {
@@ -50,7 +48,6 @@ static void fs_push_path(batt_Fs *fs, const char *p) {
 static void fs_walk(batt_Fs *fs, const char *path) {
     struct stat st;
     if (stat(path, &st) != 0) {
-        // Keep missing path so read_file reports NotFound cleanly
         fs_push_path(fs, path);
         return;
     }
@@ -90,44 +87,36 @@ static void fs_walk(batt_Fs *fs, const char *path) {
     closedir(dir);
 }
 
-batt_ArgCount batt_Cli_arg_count(const batt_Cli *cli) {
+batt_ArgCount batt_Cli_arg_count(batt_arena *, const batt_Cli *cli) {
     return cli->argc > 1 ? (batt_ArgCount)(cli->argc - 1) : 0;
 }
 
-batt_text batt_Cli_arg(const batt_Cli *cli, batt_ArgIndex index) {
-    if (index < 0 || index >= batt_Cli_arg_count(cli)) {
-        static const uint8_t empty[] = "";
-        return (batt_text){ .ptr = empty, .len = 0 };
+batt_text batt_Cli_arg(batt_arena *arena, const batt_Cli *cli, batt_ArgIndex index) {
+    if (index < 0 || index >= batt_Cli_arg_count(arena, cli)) {
+        return BATT_TEXT("");
     }
-    const char *s = cli->argv[index + 1];
-    return (batt_text){
-        .ptr = (const uint8_t *)s,
-        .len = strlen(s),
-    };
+    return batt_text_from_cstr(cli->argv[index + 1]);
 }
 
-void batt_Cli_print_header(batt_Cli *cli) {
-    (void)cli;
+void batt_Cli_print_header(batt_arena *, batt_Cli *) {
     printf("%-10s %6s %8s %8s %8s %8s\n", "Language", "Files", "Code", "Blank", "Comment", "Total");
     printf("--------------------------------------------------------\n");
 }
 
-void batt_Cli_print_stats(batt_Cli *cli, batt_text label, batt_FileCount files, batt_FileStats stats) {
-    (void)cli;
+void batt_Cli_print_stats(batt_arena *, batt_Cli *, batt_text label, batt_FileCount files, batt_FileStats stats) {
     int64_t total = stats.code + stats.blank + stats.comment;
     printf("%-10.*s %6" PRId64 " %8" PRId64 " %8" PRId64 " %8" PRId64 " %8" PRId64 "\n",
            (int)label.len, (const char *)label.ptr, files, stats.code, stats.blank, stats.comment, total);
 }
 
-void batt_Cli_eprintln(batt_Cli *cli, batt_text line) {
-    (void)cli;
+void batt_Cli_eprintln(batt_arena *, batt_Cli *, batt_text line) {
     if (line.len > 0) {
         fwrite(line.ptr, 1, line.len, stderr);
     }
     fputc('\n', stderr);
 }
 
-batt_FileCount batt_Fs_collect(batt_Fs *fs, batt_text path) {
+batt_FileCount batt_Fs_collect(batt_arena *, batt_Fs *fs, batt_text path) {
     fs_clear_paths(fs);
     char *cpath = malloc(path.len + 1);
     if (cpath == NULL) {
@@ -142,20 +131,14 @@ batt_FileCount batt_Fs_collect(batt_Fs *fs, batt_text path) {
     return (batt_FileCount)fs->path_count;
 }
 
-batt_text batt_Fs_collected_path(const batt_Fs *fs, batt_ArgIndex index) {
+batt_text batt_Fs_collected_path(batt_arena *, const batt_Fs *fs, batt_ArgIndex index) {
     if (index < 0 || (size_t)index >= fs->path_count) {
-        static const uint8_t empty[] = "";
-        return (batt_text){ .ptr = empty, .len = 0 };
+        return BATT_TEXT("");
     }
-    const char *p = fs->paths[index];
-    return (batt_text){ .ptr = (const uint8_t *)p, .len = strlen(p) };
+    return batt_text_from_cstr(fs->paths[index]);
 }
 
-batt_ReadResult batt_Fs_read_file(batt_Fs *fs, batt_text path) {
-    free(fs->buf);
-    fs->buf = NULL;
-    fs->len = 0;
-
+batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *, batt_text path) {
     char *cpath = malloc(path.len + 1);
     if (cpath == NULL) {
         return (batt_ReadResult){ .tag = batt_ReadResult_tag_IoError };
@@ -186,38 +169,31 @@ batt_ReadResult batt_Fs_read_file(batt_Fs *fs, batt_text path) {
 
     if (size == 0) {
         fclose(fp);
-        static const uint8_t empty[] = "";
         return (batt_ReadResult){
             .tag = batt_ReadResult_tag_Ok,
-            .data = { .Ok = { .ptr = empty, .len = 0 } },
+            .data = { .Ok = BATT_TEXT("") },
         };
     }
 
-    uint8_t *buf = malloc((size_t)size);
-    if (buf == NULL) {
-        fclose(fp);
-        return (batt_ReadResult){ .tag = batt_ReadResult_tag_IoError };
-    }
+    uint8_t *buf = (uint8_t *)batt_arena_alloc(arena, (size_t)size, 1);
     size_t nread = fread(buf, 1, (size_t)size, fp);
     fclose(fp);
     if (nread != (size_t)size) {
-        free(buf);
         return (batt_ReadResult){ .tag = batt_ReadResult_tag_IoError };
     }
 
-    fs->buf = buf;
-    fs->len = nread;
     return (batt_ReadResult){
         .tag = batt_ReadResult_tag_Ok,
-        .data = { .Ok = { .ptr = fs->buf, .len = fs->len } },
+        .data = { .Ok = batt_text_from_bytes(buf, nread) },
     };
 }
 
 int main(int argc, char **argv) {
+    batt_arena arena = batt_arena_init_growable(64 * 1024);
     batt_Cli cli = { .argc = argc, .argv = argv };
     batt_Fs fs = {0};
-    batt_LocStatus status = batt_loc_main(&cli, &fs);
+    batt_LocStatus status = batt_loc_main(&arena, &cli, &fs);
     fs_clear_paths(&fs);
-    free(fs.buf);
+    batt_arena_destroy(&arena);
     return (int)status;
 }

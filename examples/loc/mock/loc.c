@@ -22,7 +22,6 @@ struct batt_Cli {
 
 struct batt_Fs {
     int64_t collected;
-    uint8_t buf[LOC_MAX_BUF];
 };
 
 static void check_text(batt_text value) {
@@ -32,33 +31,29 @@ static void check_text(batt_text value) {
     }
 }
 
-batt_ArgCount batt_Cli_arg_count(const batt_Cli *cli) {
+batt_ArgCount batt_Cli_arg_count(batt_arena *, const batt_Cli *cli) {
     return cli->argc;
 }
 
-batt_text batt_Cli_arg(const batt_Cli *cli, batt_ArgIndex index) {
+batt_text batt_Cli_arg(batt_arena *, const batt_Cli *cli, batt_ArgIndex index) {
     __CPROVER_assert(index >= 0 && index < cli->argc, "arg index out of bounds");
-    static const uint8_t name[] = "a.bt";
-    return (batt_text){ .ptr = name, .len = sizeof(name) - 1 };
+    return BATT_TEXT("a.bt");
 }
 
-void batt_Cli_print_header(batt_Cli *cli) {
-    (void)cli;
+void batt_Cli_print_header(batt_arena *, batt_Cli *) {
 }
 
-void batt_Cli_print_stats(batt_Cli *cli, batt_text label, batt_FileCount files, batt_FileStats stats) {
-    (void)cli;
+void batt_Cli_print_stats(batt_arena *, batt_Cli *, batt_text label, batt_FileCount files, batt_FileStats stats) {
     check_text(label);
     __CPROVER_assert(files >= 0, "file count must be non-negative");
     __CPROVER_assert(stats.code >= 0 && stats.blank >= 0 && stats.comment >= 0, "stats must be non-negative");
 }
 
-void batt_Cli_eprintln(batt_Cli *cli, batt_text line) {
-    (void)cli;
+void batt_Cli_eprintln(batt_arena *, batt_Cli *, batt_text line) {
     check_text(line);
 }
 
-batt_FileCount batt_Fs_collect(batt_Fs *fs, batt_text path) {
+batt_FileCount batt_Fs_collect(batt_arena *, batt_Fs *fs, batt_text path) {
     check_text(path);
     int64_t n = nondet_int64_t();
     __CPROVER_assume(n >= 0 && n <= LOC_MAX_FILES);
@@ -66,17 +61,15 @@ batt_FileCount batt_Fs_collect(batt_Fs *fs, batt_text path) {
     return n;
 }
 
-batt_text batt_Fs_collected_path(const batt_Fs *fs, batt_ArgIndex index) {
+batt_text batt_Fs_collected_path(batt_arena *, const batt_Fs *fs, batt_ArgIndex index) {
     __CPROVER_assert(index >= 0 && index < fs->collected, "collected index out of bounds");
-    static const uint8_t p1[] = "a.bt";
-    static const uint8_t p2[] = "b.md";
     if (index == 0) {
-        return (batt_text){ .ptr = p1, .len = sizeof(p1) - 1 };
+        return BATT_TEXT("a.bt");
     }
-    return (batt_text){ .ptr = p2, .len = sizeof(p2) - 1 };
+    return BATT_TEXT("b.md");
 }
 
-batt_ReadResult batt_Fs_read_file(batt_Fs *fs, batt_text path) {
+batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *, batt_text path) {
     check_text(path);
     int32_t tag = nondet_int32_t();
     __CPROVER_assume(tag == batt_ReadResult_tag_Ok ||
@@ -87,21 +80,24 @@ batt_ReadResult batt_Fs_read_file(batt_Fs *fs, batt_text path) {
     }
     int64_t len = nondet_int64_t();
     __CPROVER_assume(len >= 0 && len <= LOC_MAX_BUF);
-    for (int64_t i = 0; i < LOC_MAX_BUF; i++) {
-        fs->buf[i] = nondet_uint8_t();
+    uint8_t *buf = (uint8_t *)batt_arena_alloc(arena, (size_t)len, 1);
+    for (int64_t i = 0; i < len; i++) {
+        buf[i] = nondet_uint8_t();
     }
     return (batt_ReadResult){
         .tag = batt_ReadResult_tag_Ok,
-        .data = { .Ok = { .ptr = fs->buf, .len = (size_t)len } },
+        .data = { .Ok = batt_text_from_bytes(buf, (size_t)len) },
     };
 }
 
 int main(void) {
+    uint8_t arena_buf[128];
+    batt_arena arena = batt_arena_init_fixed(arena_buf, sizeof(arena_buf));
     int64_t argc = nondet_int64_t();
     __CPROVER_assume(argc >= 0 && argc <= LOC_MAX_ARGS);
     batt_Cli cli = { .argc = argc };
     batt_Fs fs = {0};
-    batt_LocStatus status = batt_loc_main(&cli, &fs);
+    batt_LocStatus status = batt_loc_main(&arena, &cli, &fs);
     (void)status;
     return 0;
 }

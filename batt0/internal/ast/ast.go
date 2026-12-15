@@ -5,6 +5,7 @@ import "batt0/internal/token"
 type TypeExpr struct {
 	Pos   token.Pos
 	IsMut bool
+	IsPtr bool
 	Name  string
 }
 
@@ -70,9 +71,10 @@ func (*LetStmt) stmtNode()        {}
 func (s *LetStmt) Span() token.Pos { return s.Pos }
 
 type AssignStmt struct {
-	Pos    token.Pos
-	Target []string // e.g. ["x"] or ["x", "code"]
-	Value  Expr
+	Pos       token.Pos
+	DerefExpr Expr     // non-nil for `*expr = value`
+	Target    []string // e.g. ["x"] or ["x", "code"] when DerefExpr == nil
+	Value     Expr
 }
 
 func (*AssignStmt) stmtNode()        {}
@@ -115,6 +117,14 @@ type MatchStmt struct {
 
 func (*MatchStmt) stmtNode()        {}
 func (s *MatchStmt) Span() token.Pos { return s.Pos }
+
+type ArenaStmt struct {
+	Pos  token.Pos
+	Body *Block
+}
+
+func (*ArenaStmt) stmtNode()        {}
+func (s *ArenaStmt) Span() token.Pos { return s.Pos }
 
 type BreakStmt struct {
 	Pos token.Pos
@@ -245,6 +255,22 @@ type UnaryExpr struct {
 func (*UnaryExpr) exprNode()        {}
 func (e *UnaryExpr) Span() token.Pos { return e.Pos }
 
+type NewExpr struct {
+	Pos  token.Pos
+	Expr Expr
+}
+
+func (*NewExpr) exprNode()        {}
+func (e *NewExpr) Span() token.Pos { return e.Pos }
+
+type KeepExpr struct {
+	Pos  token.Pos
+	Expr Expr
+}
+
+func (*KeepExpr) exprNode()        {}
+func (e *KeepExpr) Span() token.Pos { return e.Pos }
+
 type BinaryExpr struct {
 	Pos   token.Pos
 	Op    token.Kind
@@ -266,12 +292,18 @@ type SelectorExpr struct {
 func (*SelectorExpr) exprNode()        {}
 func (e *SelectorExpr) Span() token.Pos { return e.Pos }
 
+type CallArg struct {
+	Pos    token.Pos
+	Mutate bool // true for `#expr`
+	Expr   Expr
+}
+
 type CallExpr struct {
 	Pos        token.Pos
 	Callee     Expr
 	HasSemi    bool
-	EffectArgs []Expr
-	PureArgs   []Expr
+	EffectArgs []CallArg
+	PureArgs   []CallArg
 }
 
 func (*CallExpr) exprNode()        {}
