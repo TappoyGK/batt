@@ -51,8 +51,11 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 
 ### 組み込み型の操作
 
-共通ヘッダには `text` の組み込み操作を `static inline` 関数として出力する。
+共通ヘッダには `text` の組み込み操作および C 側向け構築ヘルパーを `static inline` 関数・マクロとして出力する。
 
+- `BATT_TEXT(lit)`: 文字列リテラルから `batt_text` を構築するマクロ（`sizeof(lit) - 1` のコンパイル時定数長、`strlen` 不要）。
+- `batt_text_from_cstr(const char *s) -> batt_text`: NUL 終端 C 文字列をコピーなしで `batt_text` として包む（`NULL` 時は空スライス）。
+- `batt_text_from_bytes(const void *ptr, size_t len) -> batt_text`: 任意のバイト列ポインタと長さから `batt_text` を構築する。
 - `batt_text_len(batt_text s) -> int64_t`: `(int64_t)s.len` を返す。
 - `batt_text_byte(batt_text s, int64_t index) -> uint8_t`: CBMC 検証時（`#ifdef __CPROVER__`）に `index >= 0 && (size_t)index < s.len` を `__CPROVER_assert` で検査したうえで `s.ptr[index]` を返す。
 - `batt_text_eq(batt_text a, batt_text b) -> bool`: 長さと全バイトが一致すれば `true` を返す。

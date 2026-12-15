@@ -1,7 +1,6 @@
 #include "hello.h"
 
 #include <stdio.h>
-#include <string.h>
 
 struct batt_Cli {
     const char *program_name;
@@ -19,11 +18,7 @@ static void write_stream(batt_Cli *cli, FILE *stream, batt_text value, bool newl
 }
 
 batt_text batt_Cli_program_name(batt_arena *, const batt_Cli *cli) {
-    const char *name = cli->program_name != NULL ? cli->program_name : "";
-    return (batt_text){
-        .ptr = (const uint8_t *)name,
-        .len = strlen(name),
-    };
+    return batt_text_from_cstr(cli->program_name);
 }
 
 void batt_Cli_print(batt_arena *, batt_Cli *cli, batt_text value) {

@@ -22,11 +22,7 @@ static void model_io(batt_Cli *cli) {
 }
 
 batt_text batt_Cli_program_name(batt_arena *, const batt_Cli *) {
-    static const uint8_t name[] = "hello";
-    return (batt_text){
-        .ptr = name,
-        .len = sizeof(name) - 1,
-    };
+    return BATT_TEXT("hello");
 }
 
 void batt_Cli_print(batt_arena *, batt_Cli *cli, batt_text value) {

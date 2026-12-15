@@ -93,14 +93,9 @@ batt_ArgCount batt_Cli_arg_count(batt_arena *, const batt_Cli *cli) {
 
 batt_text batt_Cli_arg(batt_arena *arena, const batt_Cli *cli, batt_ArgIndex index) {
     if (index < 0 || index >= batt_Cli_arg_count(arena, cli)) {
-        static const uint8_t empty[] = "";
-        return (batt_text){ .ptr = empty, .len = 0 };
+        return BATT_TEXT("");
     }
-    const char *s = cli->argv[index + 1];
-    return (batt_text){
-        .ptr = (const uint8_t *)s,
-        .len = strlen(s),
-    };
+    return batt_text_from_cstr(cli->argv[index + 1]);
 }
 
 void batt_Cli_print_header(batt_arena *, batt_Cli *) {
@@ -138,11 +133,9 @@ batt_FileCount batt_Fs_collect(batt_arena *, batt_Fs *fs, batt_text path) {
 
 batt_text batt_Fs_collected_path(batt_arena *, const batt_Fs *fs, batt_ArgIndex index) {
     if (index < 0 || (size_t)index >= fs->path_count) {
-        static const uint8_t empty[] = "";
-        return (batt_text){ .ptr = empty, .len = 0 };
+        return BATT_TEXT("");
     }
-    const char *p = fs->paths[index];
-    return (batt_text){ .ptr = (const uint8_t *)p, .len = strlen(p) };
+    return batt_text_from_cstr(fs->paths[index]);
 }
 
 batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *, batt_text path) {
@@ -176,10 +169,9 @@ batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *, batt_text path) 
 
     if (size == 0) {
         fclose(fp);
-        static const uint8_t empty[] = "";
         return (batt_ReadResult){
             .tag = batt_ReadResult_tag_Ok,
-            .data = { .Ok = { .ptr = empty, .len = 0 } },
+            .data = { .Ok = BATT_TEXT("") },
         };
     }
 
@@ -192,7 +184,7 @@ batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *, batt_text path) 
 
     return (batt_ReadResult){
         .tag = batt_ReadResult_tag_Ok,
-        .data = { .Ok = { .ptr = buf, .len = nread } },
+        .data = { .Ok = batt_text_from_bytes(buf, nread) },
     };
 }
 

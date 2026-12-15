@@ -37,8 +37,7 @@ batt_ArgCount batt_Cli_arg_count(batt_arena *, const batt_Cli *cli) {
 
 batt_text batt_Cli_arg(batt_arena *, const batt_Cli *cli, batt_ArgIndex index) {
     __CPROVER_assert(index >= 0 && index < cli->argc, "arg index out of bounds");
-    static const uint8_t name[] = "a.bt";
-    return (batt_text){ .ptr = name, .len = sizeof(name) - 1 };
+    return BATT_TEXT("a.bt");
 }
 
 void batt_Cli_print_header(batt_arena *, batt_Cli *) {
@@ -64,12 +63,10 @@ batt_FileCount batt_Fs_collect(batt_arena *, batt_Fs *fs, batt_text path) {
 
 batt_text batt_Fs_collected_path(batt_arena *, const batt_Fs *fs, batt_ArgIndex index) {
     __CPROVER_assert(index >= 0 && index < fs->collected, "collected index out of bounds");
-    static const uint8_t p1[] = "a.bt";
-    static const uint8_t p2[] = "b.md";
     if (index == 0) {
-        return (batt_text){ .ptr = p1, .len = sizeof(p1) - 1 };
+        return BATT_TEXT("a.bt");
     }
-    return (batt_text){ .ptr = p2, .len = sizeof(p2) - 1 };
+    return BATT_TEXT("b.md");
 }
 
 batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *, batt_text path) {
@@ -89,7 +86,7 @@ batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *, batt_text path) 
     }
     return (batt_ReadResult){
         .tag = batt_ReadResult_tag_Ok,
-        .data = { .Ok = { .ptr = buf, .len = (size_t)len } },
+        .data = { .Ok = batt_text_from_bytes(buf, (size_t)len) },
     };
 }
 
