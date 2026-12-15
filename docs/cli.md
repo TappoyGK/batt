@@ -60,14 +60,16 @@ batt <command> [options] <file> [-- <args>...]
 
 | オプション | 説明 |
 | --- | --- |
-| `--unwind <n>` | CBMC のループ展開上限を指定する（`platform.toml` の `[verify].unwind` より優先） |
+| `--ci` | CI 用の重い検証プロファイル（`platform.toml` の `[verify.ci]`）を使用し、CBMC へ `-DBATT_VERIFY_CI` を渡す |
+| `--unwind <n>` | CBMC のループ展開上限を指定する（`platform.toml` の `[verify]` / `[verify.ci]` より優先） |
+| `--timeout <sec>` | 1 検証単位あたりのタイムアウト秒数を指定する |
 | `--mock <path>` | プラットフォーム付属の `mock` の代わりに、指定したモック C ソースファイルを使用する（複数回指定可） |
 | `--cbmc-arg <arg>` | CBMC へそのまま渡す追加引数（複数回指定可） |
 
-`verify` は `platform.toml` の `mock`（または `--mock`）の有無に応じて次のように動作する。
+`verify` は純粋関数（`;` のない関数）を関数単位で単体検証し、各検証単位の所要時間と、重いネストループが検出された場合の改善ヒントを表示する。`platform.toml` の `mock`（または `--mock`）の有無に応じて次のように動作する。
 
-- **モックあり**: 外部 C ライブラリ（`[build]`）をリンクせず、生成 C23 コードとモック C ソースを CBMC に渡し、純粋関数および入口関数（アプリ全体）を検証する。
-- **モックなし**: エフェクトを持たない純粋関数（`;` のない関数）のみを CBMC で検証し、エフェクト関数および入口関数が未検証であることを結果に明記する。
+- **モックあり**: 外部 C ライブラリ（`[build]`）をリンクせず、純粋関数の単体検証とあわせて、契約要約スタブとモックを用いた `main` 起点の全体検証を行う。
+- **モックなし**: エフェクトを持たない純粋関数（`;` のない関数）のみを検証し、エフェクト関数および入口関数が未検証であることを結果に明記する。
 
 ### `emit`
 
@@ -90,8 +92,9 @@ batt run hello.bt -P ./platforms -- --verbose
 # バイナリを出力
 batt build hello.bt -P ./platforms -o ./hello
 
-# CBMC による検証
-batt verify hello.bt -P ./platforms --unwind 16
+# CBMC による検証（普段使い / CI 用）
+batt verify hello.bt -P ./platforms
+batt verify hello.bt -P ./platforms --ci
 
 # 独自モックに差し替えて検証
 batt verify hello.bt -P ./platforms --mock ./test_io_error.c

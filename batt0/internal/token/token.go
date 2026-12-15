@@ -15,6 +15,8 @@ const (
 	STRING
 
 	// Keywords
+	BREAK
+	CONTINUE
 	EFFECT
 	ELSE
 	ENSURES
@@ -23,6 +25,7 @@ const (
 	FALSE
 	FN
 	IF
+	INVARIANT
 	LET
 	MATCH
 	MUT
@@ -31,6 +34,7 @@ const (
 	RESULT
 	RETURN
 	SELF
+	STRUCT
 	TRUE
 	TYPE
 	WHERE
@@ -40,6 +44,8 @@ const (
 	PLUS     // +
 	MINUS    // -
 	STAR     // *
+	SLASH    // /
+	PERCENT  // %
 	BANG     // !
 	EQ       // ==
 	NEQ      // !=
@@ -71,6 +77,8 @@ var kindNames = map[Kind]string{
 	DECIMAL:  "decimal_lit",
 	BYTE:     "byte_lit",
 	STRING:   "string_lit",
+	BREAK:    "break",
+	CONTINUE: "continue",
 	EFFECT:   "effect",
 	ELSE:     "else",
 	ENSURES:  "ensures",
@@ -79,6 +87,7 @@ var kindNames = map[Kind]string{
 	FALSE:    "false",
 	FN:       "fn",
 	IF:       "if",
+	INVARIANT: "invariant",
 	LET:      "let",
 	MATCH:    "match",
 	MUT:      "mut",
@@ -87,6 +96,7 @@ var kindNames = map[Kind]string{
 	RESULT:   "result",
 	RETURN:   "return",
 	SELF:     "self",
+	STRUCT:   "struct",
 	TRUE:     "true",
 	TYPE:     "type",
 	WHERE:    "where",
@@ -94,6 +104,8 @@ var kindNames = map[Kind]string{
 	PLUS:     "+",
 	MINUS:    "-",
 	STAR:     "*",
+	SLASH:    "/",
+	PERCENT:  "%",
 	BANG:     "!",
 	EQ:       "==",
 	NEQ:      "!=",
@@ -125,6 +137,8 @@ func (k Kind) String() string {
 }
 
 var keywords = map[string]Kind{
+	"break":    BREAK,
+	"continue": CONTINUE,
 	"effect":   EFFECT,
 	"else":     ELSE,
 	"ensures":  ENSURES,
@@ -132,8 +146,9 @@ var keywords = map[string]Kind{
 	"enum":     ENUM,
 	"false":    FALSE,
 	"fn":       FN,
-	"if":       IF,
-	"let":      LET,
+	"if":        IF,
+	"invariant": INVARIANT,
+	"let":       LET,
 	"match":    MATCH,
 	"mut":      MUT,
 	"platform": PLATFORM,
@@ -141,6 +156,7 @@ var keywords = map[string]Kind{
 	"result":   RESULT,
 	"return":   RETURN,
 	"self":     SELF,
+	"struct":   STRUCT,
 	"true":     TRUE,
 	"type":     TYPE,
 	"where":    WHERE,

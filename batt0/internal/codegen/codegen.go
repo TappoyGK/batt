@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"batt0/internal/ast"
@@ -101,6 +102,50 @@ func formatArgNames(sig ast.Signature, leading string) string {
 	return strings.Join(parts, ", ")
 }
 
+func emitStructDef(b *strings.Builder, d *ast.StructDecl) {
+	fmt.Fprintf(b, "\ntypedef struct batt_%s {\n", d.Name)
+	for _, f := range d.Fields {
+		fmt.Fprintf(b, "    %s %s;\n", cType(f.Type), f.Name)
+	}
+	fmt.Fprintf(b, "} batt_%s;\n", d.Name)
+}
+
+func emitEnumDef(b *strings.Builder, d *ast.EnumDecl) {
+	if len(d.Items) > 0 && d.Items[0].Value != "" {
+		fmt.Fprintf(b, "\ntypedef enum batt_%s : int32_t {\n", d.Name)
+		for _, item := range d.Items {
+			fmt.Fprintf(b, "    batt_%s_%s = %s,\n", d.Name, item.Name, item.Value)
+		}
+		fmt.Fprintf(b, "} batt_%s;\n", d.Name)
+		return
+	}
+	fmt.Fprintf(b, "\ntypedef enum batt_%s_tag : int32_t {\n", d.Name)
+	for i, item := range d.Items {
+		fmt.Fprintf(b, "    batt_%s_tag_%s = %d,\n", d.Name, item.Name, i)
+	}
+	fmt.Fprintf(b, "} batt_%s_tag;\n", d.Name)
+
+	hasPayload := false
+	for _, item := range d.Items {
+		if item.Payload != nil {
+			hasPayload = true
+			break
+		}
+	}
+	fmt.Fprintf(b, "typedef struct batt_%s {\n", d.Name)
+	fmt.Fprintf(b, "    batt_%s_tag tag;\n", d.Name)
+	if hasPayload {
+		b.WriteString("    union {\n")
+		for _, item := range d.Items {
+			if item.Payload != nil {
+				fmt.Fprintf(b, "        %s %s;\n", cType(*item.Payload), item.Name)
+			}
+		}
+		b.WriteString("    } data;\n")
+	}
+	fmt.Fprintf(b, "} batt_%s;\n", d.Name)
+}
+
 func EmitHeader(pf *ast.PlatformFile) string {
 	var b strings.Builder
 	b.WriteString("#pragma once\n\n")
@@ -123,6 +168,31 @@ func EmitHeader(pf *ast.PlatformFile) string {
 	b.WriteString("    return s.ptr[index];\n")
 	b.WriteString("}\n\n")
 
+	b.WriteString("static inline bool batt_text_eq(batt_text a, batt_text b) {\n")
+	b.WriteString("    if (a.len != b.len) { return false; }\n")
+	b.WriteString("    for (size_t i = 0; i < a.len; i++) {\n")
+	b.WriteString("        if (a.ptr[i] != b.ptr[i]) { return false; }\n")
+	b.WriteString("    }\n")
+	b.WriteString("    return true;\n")
+	b.WriteString("}\n\n")
+
+	b.WriteString("static inline bool batt_text_starts_with(batt_text s, batt_text prefix) {\n")
+	b.WriteString("    if (prefix.len > s.len) { return false; }\n")
+	b.WriteString("    for (size_t i = 0; i < prefix.len; i++) {\n")
+	b.WriteString("        if (s.ptr[i] != prefix.ptr[i]) { return false; }\n")
+	b.WriteString("    }\n")
+	b.WriteString("    return true;\n")
+	b.WriteString("}\n\n")
+
+	b.WriteString("static inline bool batt_text_ends_with(batt_text s, batt_text suffix) {\n")
+	b.WriteString("    if (suffix.len > s.len) { return false; }\n")
+	b.WriteString("    size_t off = s.len - suffix.len;\n")
+	b.WriteString("    for (size_t i = 0; i < suffix.len; i++) {\n")
+	b.WriteString("        if (s.ptr[off + i] != suffix.ptr[i]) { return false; }\n")
+	b.WriteString("    }\n")
+	b.WriteString("    return true;\n")
+	b.WriteString("}\n\n")
+
 	for _, decl := range pf.Decls {
 		switch d := decl.(type) {
 		case *ast.OpaqueTypeDecl:
@@ -131,12 +201,10 @@ func EmitHeader(pf *ast.PlatformFile) string {
 			fmt.Fprintf(&b, "typedef struct batt_%s batt_%s;\n", d.Name, d.Name)
 		case *ast.RefinedTypeDecl:
 			fmt.Fprintf(&b, "typedef %s batt_%s;\n", cTypeName(d.BaseName), d.Name)
+		case *ast.StructDecl:
+			emitStructDef(&b, d)
 		case *ast.EnumDecl:
-			fmt.Fprintf(&b, "\ntypedef enum batt_%s : int32_t {\n", d.Name)
-			for _, item := range d.Items {
-				fmt.Fprintf(&b, "    batt_%s_%s = %s,\n", d.Name, item.Name, item.Value)
-			}
-			fmt.Fprintf(&b, "} batt_%s;\n", d.Name)
+			emitEnumDef(&b, d)
 		case *ast.EntryDecl:
 			params, _ := formatParams(d.Sig, "")
 			fmt.Fprintf(&b, "\n%s batt_%s(%s);\n", cReturnType(d.Sig.ReturnType), d.Name, params)
@@ -156,6 +224,7 @@ type emitter struct {
 	prog        *checker.CheckedProgram
 	curFunc     *checker.FuncInfo
 	paramRename map[string]string
+	matchSeq    int
 }
 
 func (em *emitter) emitRefinedPredFunc(b *strings.Builder, d *ast.RefinedTypeDecl) {
@@ -170,6 +239,34 @@ func (em *emitter) emitRefinedPredFunc(b *strings.Builder, d *ast.RefinedTypeDec
 	fmt.Fprintf(b, "    return %s;\n", cond)
 	b.WriteString("}\n")
 	b.WriteString("#endif\n\n")
+}
+
+func (em *emitter) structHasRefinedField(nt *checker.NamedType) bool {
+	for _, f := range nt.FieldList {
+		if f.Type.IsRefined() {
+			return true
+		}
+	}
+	return false
+}
+
+func (em *emitter) emitStructCtor(b *strings.Builder, nt *checker.NamedType) {
+	var params []string
+	for _, f := range nt.FieldList {
+		params = append(params, fmt.Sprintf("%s %s", cResolvedType(f.Type), f.Name))
+	}
+	fmt.Fprintf(b, "static inline batt_%s _batt_make_%s(%s) {\n", nt.Name, nt.Name, strings.Join(params, ", "))
+	for _, f := range nt.FieldList {
+		if f.Type.IsRefined() {
+			emitRefinementCheck(b, f.Type.Named.Name, f.Name, true, "    ")
+		}
+	}
+	var inits []string
+	for _, f := range nt.FieldList {
+		inits = append(inits, fmt.Sprintf(".%s = %s", f.Name, f.Name))
+	}
+	fmt.Fprintf(b, "    return (batt_%s){ %s };\n", nt.Name, strings.Join(inits, ", "))
+	b.WriteString("}\n\n")
 }
 
 func (em *emitter) opNeedsWrapper(opDecl *ast.OperationDecl, op *checker.OpInfo) bool {
@@ -200,15 +297,148 @@ func (em *emitter) funcNeedsCallWrapper(fi *checker.FuncInfo) bool {
 }
 
 func EmitSource(prog *checker.CheckedProgram, headerName string) string {
+	return emitSourceWithMode(prog, headerName, false)
+}
+
+// EmitSourceModular emits C23 source where pure functions that have loops and contracts/refined return
+// are replaced with contract summary stubs for modular CBMC verification of callers.
+func EmitSourceModular(prog *checker.CheckedProgram, headerName string) string {
+	return emitSourceWithMode(prog, headerName, true)
+}
+
+func HasLoopInvariant(stmts []ast.Stmt) bool {
+	for _, st := range stmts {
+		switch s := st.(type) {
+		case *ast.WhileStmt:
+			if len(s.Invariants) > 0 || HasLoopInvariant(s.Body.Stmts) {
+				return true
+			}
+		case *ast.IfStmt:
+			if HasLoopInvariant(s.Then.Stmts) {
+				return true
+			}
+			if s.ElseIf != nil && HasLoopInvariant([]ast.Stmt{s.ElseIf}) {
+				return true
+			}
+			if s.ElseBody != nil && HasLoopInvariant(s.ElseBody.Stmts) {
+				return true
+			}
+		case *ast.MatchStmt:
+			for _, arm := range s.Arms {
+				if HasLoopInvariant(arm.Body.Stmts) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func collectLoopAssignedVars(stmts []ast.Stmt, localDecls map[string]bool, assigned map[string]bool) {
+	scopeDecls := map[string]bool{}
+	for k, v := range localDecls {
+		scopeDecls[k] = v
+	}
+	for _, st := range stmts {
+		switch s := st.(type) {
+		case *ast.LetStmt:
+			scopeDecls[s.Name] = true
+		case *ast.AssignStmt:
+			root := s.Target[0]
+			if !scopeDecls[root] {
+				assigned[root] = true
+			}
+		case *ast.IfStmt:
+			collectLoopAssignedVars(s.Then.Stmts, scopeDecls, assigned)
+			if s.ElseIf != nil {
+				collectLoopAssignedVars([]ast.Stmt{s.ElseIf}, scopeDecls, assigned)
+			}
+			if s.ElseBody != nil {
+				collectLoopAssignedVars(s.ElseBody.Stmts, scopeDecls, assigned)
+			}
+		case *ast.WhileStmt:
+			collectLoopAssignedVars(s.Body.Stmts, scopeDecls, assigned)
+		case *ast.MatchStmt:
+			for _, arm := range s.Arms {
+				armDecls := map[string]bool{}
+				for k, v := range scopeDecls {
+					armDecls[k] = v
+				}
+				if arm.BindName != "" && arm.BindName != "_" {
+					armDecls[arm.BindName] = true
+				}
+				collectLoopAssignedVars(arm.Body.Stmts, armDecls, assigned)
+			}
+		}
+	}
+}
+
+func HasLoop(stmts []ast.Stmt) bool {
+	for _, st := range stmts {
+		switch s := st.(type) {
+		case *ast.WhileStmt:
+			return true
+		case *ast.IfStmt:
+			if HasLoop(s.Then.Stmts) {
+				return true
+			}
+			if s.ElseIf != nil && HasLoop([]ast.Stmt{s.ElseIf}) {
+				return true
+			}
+			if s.ElseBody != nil && HasLoop(s.ElseBody.Stmts) {
+				return true
+			}
+		case *ast.MatchStmt:
+			for _, arm := range s.Arms {
+				if HasLoop(arm.Body.Stmts) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func canSummarize(fi *checker.FuncInfo) bool {
+	if fi.IsEntry || fi.Sig.HasSemi {
+		return false
+	}
+	if !HasLoop(fi.Decl.Body.Stmts) {
+		return false
+	}
+	if hasEnsures(fi) {
+		return true
+	}
+	if fi.Sig.ReturnType != nil && fi.Sig.ReturnType.IsRefined() {
+		return true
+	}
+	return false
+}
+
+func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular bool) string {
 	var b strings.Builder
 	em := &emitter{prog: prog}
 	fmt.Fprintf(&b, "#include %q\n\n", headerName)
+	if modular {
+		b.WriteString("#ifdef __CPROVER__\n")
+		b.WriteString("extern bool nondet_bool(void);\n")
+		b.WriteString("extern uint8_t nondet_uint8_t(void);\n")
+		b.WriteString("extern int32_t nondet_int32_t(void);\n")
+		b.WriteString("extern int64_t nondet_int64_t(void);\n")
+		b.WriteString("#endif\n\n")
+	}
 
-	// Refined types declared in source file
+	// Types declared in source file
 	for _, d := range prog.Source.Types {
 		fmt.Fprintf(&b, "typedef %s batt_%s;\n", cTypeName(d.BaseName), d.Name)
 	}
-	if len(prog.Source.Types) > 0 {
+	for _, d := range prog.Source.Structs {
+		emitStructDef(&b, d)
+	}
+	for _, d := range prog.Source.Enums {
+		emitEnumDef(&b, d)
+	}
+	if len(prog.Source.Types) > 0 || len(prog.Source.Structs) > 0 || len(prog.Source.Enums) > 0 {
 		b.WriteString("\n")
 	}
 
@@ -220,6 +450,22 @@ func EmitSource(prog *checker.CheckedProgram, headerName string) string {
 	}
 	for _, d := range prog.Source.Types {
 		em.emitRefinedPredFunc(&b, d)
+	}
+
+	// Struct constructors (for checking refined fields on construction)
+	for _, decl := range prog.Platform.Decls {
+		if d, ok := decl.(*ast.StructDecl); ok {
+			nt := prog.Types[d.Name]
+			if em.structHasRefinedField(nt) {
+				em.emitStructCtor(&b, nt)
+			}
+		}
+	}
+	for _, d := range prog.Source.Structs {
+		nt := prog.Types[d.Name]
+		if em.structHasRefinedField(nt) {
+			em.emitStructCtor(&b, nt)
+		}
 	}
 
 	// Contract / refinement call wrappers for platform operations
@@ -310,6 +556,11 @@ func EmitSource(prog *checker.CheckedProgram, headerName string) string {
 		}
 		for _, u := range unused {
 			fmt.Fprintf(&b, "    (void)%s;\n", u)
+		}
+		if modular && canSummarize(fi) {
+			em.emitSummaryBody(&b, fi)
+			b.WriteString("}\n")
+			continue
 		}
 		emitParamRefinementChecks(&b, fn.Sig, fi.Sig, false, "    ")
 		em.emitFuncRequires(&b, fi, false)
@@ -458,9 +709,10 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 
 	case *ast.AssignStmt:
 		t := em.prog.AssignTypes[s]
-		fmt.Fprintf(b, "%s%s = %s;\n", indent, s.Name, em.emitExpr(s.Value))
+		lhs := strings.Join(s.Target, ".")
+		fmt.Fprintf(b, "%s%s = %s;\n", indent, lhs, em.emitExpr(s.Value))
 		if t.IsRefined() {
-			emitRefinementCheck(b, t.Named.Name, s.Name, true, indent)
+			emitRefinementCheck(b, t.Named.Name, lhs, true, indent)
 		}
 
 	case *ast.IfStmt:
@@ -482,23 +734,72 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 		}
 
 	case *ast.WhileStmt:
-		fmt.Fprintf(b, "%swhile (%s) {\n", indent, em.emitCond(s.Cond))
+		if len(s.Invariants) == 0 {
+			fmt.Fprintf(b, "%swhile (%s) {\n", indent, em.emitCond(s.Cond))
+		} else {
+			fmt.Fprintf(b, "%swhile (%s)\n", indent, em.emitCond(s.Cond))
+			b.WriteString("#ifdef __CPROVER__\n")
+			assigned := map[string]bool{}
+			collectLoopAssignedVars(s.Body.Stmts, map[string]bool{}, assigned)
+			if len(assigned) > 0 {
+				var vars []string
+				for v := range assigned {
+					vars = append(vars, v)
+				}
+				sort.Strings(vars)
+				fmt.Fprintf(b, "%s    __CPROVER_assigns(%s)\n", indent, strings.Join(vars, ", "))
+			}
+			for _, inv := range s.Invariants {
+				fmt.Fprintf(b, "%s    __CPROVER_loop_invariant((%s))\n", indent, em.emitExpr(inv))
+			}
+			b.WriteString("#endif\n")
+			fmt.Fprintf(b, "%s{\n", indent)
+		}
 		for _, st := range s.Body.Stmts {
 			em.emitStmt(b, st, indent+"    ")
 		}
 		fmt.Fprintf(b, "%s}\n", indent)
 
+	case *ast.BreakStmt:
+		fmt.Fprintf(b, "%sbreak;\n", indent)
+
+	case *ast.ContinueStmt:
+		fmt.Fprintf(b, "%scontinue;\n", indent)
+
 	case *ast.MatchStmt:
-		fmt.Fprintf(b, "%sswitch (%s) {\n", indent, em.emitExpr(s.Target))
-		for _, arm := range s.Arms {
-			fmt.Fprintf(b, "%scase batt_%s_%s: {\n", indent, arm.TypeName, arm.ItemName)
-			for _, st := range arm.Body.Stmts {
-				em.emitStmt(b, st, indent+"    ")
+		enumType := em.prog.MatchTypes[s]
+		if enumType.Kind == checker.KindEnum {
+			fmt.Fprintf(b, "%sswitch (%s) {\n", indent, em.emitExpr(s.Target))
+			for _, arm := range s.Arms {
+				fmt.Fprintf(b, "%scase batt_%s_%s: {\n", indent, arm.TypeName, arm.ItemName)
+				for _, st := range arm.Body.Stmts {
+					em.emitStmt(b, st, indent+"    ")
+				}
+				fmt.Fprintf(b, "%s    break;\n", indent)
+				fmt.Fprintf(b, "%s}\n", indent)
 			}
-			fmt.Fprintf(b, "%s    break;\n", indent)
+			fmt.Fprintf(b, "%s}\n", indent)
+		} else {
+			tmp := fmt.Sprintf("_batt_match_%d", em.matchSeq)
+			em.matchSeq++
+			fmt.Fprintf(b, "%s{\n", indent)
+			fmt.Fprintf(b, "%s    batt_%s %s = %s;\n", indent, enumType.Name, tmp, em.emitExpr(s.Target))
+			fmt.Fprintf(b, "%s    switch (%s.tag) {\n", indent, tmp)
+			for _, arm := range s.Arms {
+				vi := enumType.Variants[arm.ItemName]
+				fmt.Fprintf(b, "%s    case batt_%s_tag_%s: {\n", indent, arm.TypeName, arm.ItemName)
+				if vi.Payload != nil && arm.BindName != "_" {
+					fmt.Fprintf(b, "%s        %s %s = %s.data.%s;\n", indent, cResolvedType(*vi.Payload), arm.BindName, tmp, arm.ItemName)
+				}
+				for _, st := range arm.Body.Stmts {
+					em.emitStmt(b, st, indent+"        ")
+				}
+				fmt.Fprintf(b, "%s        break;\n", indent)
+				fmt.Fprintf(b, "%s    }\n", indent)
+			}
+			fmt.Fprintf(b, "%s    }\n", indent)
 			fmt.Fprintf(b, "%s}\n", indent)
 		}
-		fmt.Fprintf(b, "%s}\n", indent)
 
 	case *ast.CallStmt:
 		fmt.Fprintf(b, "%s%s;\n", indent, em.emitExpr(s.Expr))
@@ -580,6 +881,24 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		return "false"
 	case *ast.StringLit:
 		return fmt.Sprintf("((batt_text){ .ptr = (const uint8_t *)%s, .len = %d })", cStringLit(e.Value), len(e.Value))
+	case *ast.StructLit:
+		nt := em.prog.Types[e.TypeName]
+		valByName := map[string]string{}
+		for _, f := range e.Fields {
+			valByName[f.Name] = em.emitExpr(f.Value)
+		}
+		if em.structHasRefinedField(nt) {
+			var args []string
+			for _, f := range nt.FieldList {
+				args = append(args, valByName[f.Name])
+			}
+			return fmt.Sprintf("_batt_make_%s(%s)", nt.Name, strings.Join(args, ", "))
+		}
+		var inits []string
+		for _, f := range nt.FieldList {
+			inits = append(inits, fmt.Sprintf(".%s = %s", f.Name, valByName[f.Name]))
+		}
+		return fmt.Sprintf("((batt_%s){ %s })", nt.Name, strings.Join(inits, ", "))
 	case *ast.ParenExpr:
 		return "(" + em.emitExpr(e.Expr) + ")"
 	case *ast.DerefExpr:
@@ -593,14 +912,32 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		}
 		return ""
 	case *ast.BinaryExpr:
+		if e.Op == token.EQ || e.Op == token.NEQ {
+			lt := em.prog.ExprTypes[e.Left]
+			if lt.Named != nil && lt.Named.Underlying().Kind == checker.KindTaggedEnum {
+				return fmt.Sprintf("((%s).tag %s (%s).tag)", em.emitExpr(e.Left), e.Op.String(), em.emitExpr(e.Right))
+			}
+		}
 		return fmt.Sprintf("(%s %s %s)", em.emitExpr(e.Left), e.Op.String(), em.emitExpr(e.Right))
 	case *ast.SelectorExpr:
-		if sel, ok := em.prog.Selectors[e]; ok && sel.IsEnumValue {
-			return fmt.Sprintf("batt_%s_%s", sel.EnumType.Name, sel.EnumName)
+		if sel, ok := em.prog.Selectors[e]; ok {
+			if sel.IsEnumValue {
+				return fmt.Sprintf("batt_%s_%s", sel.EnumType.Name, sel.EnumName)
+			}
+			if sel.IsTaggedValue {
+				return fmt.Sprintf("((batt_%s){ .tag = batt_%s_tag_%s })", sel.EnumType.Name, sel.EnumType.Name, sel.EnumName)
+			}
+			if sel.IsField {
+				return fmt.Sprintf("%s.%s", em.emitExpr(e.X), sel.Field.Name)
+			}
 		}
 		return em.emitExpr(e.X) + "." + e.Name
 	case *ast.CallExpr:
 		res := em.prog.Calls[e]
+		if res.Kind == checker.CallVariant {
+			return fmt.Sprintf("((batt_%s){ .tag = batt_%s_tag_%s, .data = { .%s = %s } })",
+				res.EnumType.Name, res.EnumType.Name, res.Variant.Name, res.Variant.Name, em.emitExpr(e.PureArgs[0]))
+		}
 		var args []string
 		if res.Kind == checker.CallOp {
 			if res.Op.IsBuiltin {
@@ -661,6 +998,100 @@ func cStringLit(s string) string {
 	return b.String()
 }
 
+func (em *emitter) emitSummaryBody(b *strings.Builder, fi *checker.FuncInfo) {
+	if fi.Sig.ReturnType == nil {
+		for _, p := range fi.Decl.Sig.PureParams {
+			if p.Name != "_" {
+				fmt.Fprintf(b, "    (void)%s;\n", p.Name)
+			}
+		}
+		return
+	}
+	rt := *fi.Sig.ReturnType
+	emitNondetInit(b, em.prog, rt, "_batt_result", "ret", "    ")
+	if rt.IsRefined() {
+		emitRefinementCheck(b, rt.Named.Name, "_batt_result", false, "    ")
+	}
+	if rt.Named != nil && rt.Named.Underlying().Kind == checker.KindStruct {
+		st := rt.Named.Underlying()
+		for _, f := range st.FieldList {
+			if f.Type.IsRefined() {
+				emitRefinementCheck(b, f.Type.Named.Name, "_batt_result."+f.Name, false, "    ")
+			}
+		}
+	}
+	emitContractChecksIndented(b, em, fi.Decl.Contracts, true, false, fi.Decl.Name, "    ")
+	b.WriteString("    return _batt_result;\n")
+}
+
+func emitNondetInit(b *strings.Builder, prog *checker.CheckedProgram, pt checker.Type, varName, suffix, indent string) {
+	u := pt.Named.Underlying()
+	switch u.Kind {
+	case checker.KindBool:
+		fmt.Fprintf(b, "%s%s %s = nondet_bool();\n", indent, cResolvedType(pt), varName)
+	case checker.KindU8:
+		fmt.Fprintf(b, "%s%s %s = nondet_uint8_t();\n", indent, cResolvedType(pt), varName)
+	case checker.KindI64:
+		fmt.Fprintf(b, "%s%s %s = nondet_int64_t();\n", indent, cResolvedType(pt), varName)
+	case checker.KindEnum:
+		fmt.Fprintf(b, "%sint32_t raw_%s = nondet_int32_t();\n", indent, suffix)
+		var conds []string
+		for _, item := range u.EnumDecl.Items {
+			conds = append(conds, fmt.Sprintf("raw_%s == batt_%s_%s", suffix, u.Name, item.Name))
+		}
+		if len(conds) > 0 {
+			fmt.Fprintf(b, "%s__CPROVER_assume(%s);\n", indent, strings.Join(conds, " || "))
+		}
+		fmt.Fprintf(b, "%s%s %s = (%s)raw_%s;\n", indent, cResolvedType(pt), varName, cResolvedType(pt), suffix)
+	case checker.KindTaggedEnum:
+		fmt.Fprintf(b, "%sint32_t tag_%s = nondet_int32_t();\n", indent, suffix)
+		var conds []string
+		for _, vi := range u.VariantList {
+			conds = append(conds, fmt.Sprintf("tag_%s == batt_%s_tag_%s", suffix, u.Name, vi.Name))
+		}
+		if len(conds) > 0 {
+			fmt.Fprintf(b, "%s__CPROVER_assume(%s);\n", indent, strings.Join(conds, " || "))
+		}
+		fmt.Fprintf(b, "%s%s %s = {0};\n", indent, cResolvedType(pt), varName)
+		fmt.Fprintf(b, "%s%s.tag = (batt_%s_tag)tag_%s;\n", indent, varName, u.Name, suffix)
+		if u.HasAnyPayload() {
+			for _, vi := range u.VariantList {
+				if vi.Payload != nil {
+					fmt.Fprintf(b, "%sif (%s.tag == batt_%s_tag_%s) {\n", indent, varName, u.Name, vi.Name)
+					emitNondetInit(b, prog, *vi.Payload, fmt.Sprintf("pay_%s_%s", suffix, vi.Name), suffix+"_"+vi.Name, indent+"    ")
+					fmt.Fprintf(b, "%s    %s.data.%s = pay_%s_%s;\n", indent, varName, vi.Name, suffix, vi.Name)
+					fmt.Fprintf(b, "%s}\n", indent)
+				}
+			}
+		}
+	case checker.KindStruct:
+		fmt.Fprintf(b, "%s%s %s;\n", indent, cResolvedType(pt), varName)
+		for _, f := range u.FieldList {
+			fv := fmt.Sprintf("f_%s_%s", suffix, f.Name)
+			emitNondetInit(b, prog, f.Type, fv, suffix+"_"+f.Name, indent)
+			if f.Type.IsRefined() {
+				fmt.Fprintf(b, "%s__CPROVER_assume(_batt_pred_%s(%s));\n", indent, f.Type.Named.Name, fv)
+			}
+			fmt.Fprintf(b, "%s%s.%s = %s;\n", indent, varName, f.Name, fv)
+		}
+	case checker.KindText:
+		b.WriteString("#ifdef BATT_VERIFY_CI\n")
+		fmt.Fprintf(b, "%suint8_t buf_%s[4];\n", indent, suffix)
+		fmt.Fprintf(b, "%sfor (size_t k_%s = 0; k_%s < 4; k_%s++) { buf_%s[k_%s] = nondet_uint8_t(); }\n", indent, suffix, suffix, suffix, suffix, suffix)
+		fmt.Fprintf(b, "%sint64_t len_%s = nondet_int64_t();\n", indent, suffix)
+		fmt.Fprintf(b, "%s__CPROVER_assume(len_%s >= 0 && len_%s <= 4);\n", indent, suffix, suffix)
+		b.WriteString("#else\n")
+		fmt.Fprintf(b, "%suint8_t buf_%s[2];\n", indent, suffix)
+		fmt.Fprintf(b, "%sfor (size_t k_%s = 0; k_%s < 2; k_%s++) { buf_%s[k_%s] = nondet_uint8_t(); }\n", indent, suffix, suffix, suffix, suffix, suffix)
+		fmt.Fprintf(b, "%sint64_t len_%s = nondet_int64_t();\n", indent, suffix)
+		fmt.Fprintf(b, "%s__CPROVER_assume(len_%s >= 0 && len_%s <= 2);\n", indent, suffix, suffix)
+		b.WriteString("#endif\n")
+		fmt.Fprintf(b, "%s%s %s = { .ptr = buf_%s, .len = (size_t)len_%s };\n", indent, cResolvedType(pt), varName, suffix, suffix)
+	default:
+		fmt.Fprintf(b, "%s%s %s = {0};\n", indent, cResolvedType(pt), varName)
+	}
+}
+
 // EmitPureHarness appends a CBMC verification harness for a pure function.
 func EmitPureHarness(prog *checker.CheckedProgram, fn *ast.FuncDecl) string {
 	var b strings.Builder
@@ -673,37 +1104,7 @@ func EmitPureHarness(prog *checker.CheckedProgram, fn *ast.FuncDecl) string {
 	var callArgs []string
 	for i, pt := range fi.Sig.PureParams {
 		argName := fmt.Sprintf("arg_%d", i)
-		u := pt.Named.Underlying()
-		switch u.Kind {
-		case checker.KindBool:
-			fmt.Fprintf(&b, "    %s %s = nondet_bool();\n", cResolvedType(pt), argName)
-		case checker.KindU8:
-			fmt.Fprintf(&b, "    %s %s = nondet_uint8_t();\n", cResolvedType(pt), argName)
-		case checker.KindI64:
-			fmt.Fprintf(&b, "    %s %s = nondet_int64_t();\n", cResolvedType(pt), argName)
-		case checker.KindEnum:
-			fmt.Fprintf(&b, "    int32_t raw_%d = nondet_int32_t();\n", i)
-			var conds []string
-			for _, decl := range prog.Platform.Decls {
-				if ed, ok := decl.(*ast.EnumDecl); ok && ed.Name == u.Name {
-					for _, item := range ed.Items {
-						conds = append(conds, fmt.Sprintf("raw_%d == batt_%s_%s", i, ed.Name, item.Name))
-					}
-				}
-			}
-			if len(conds) > 0 {
-				fmt.Fprintf(&b, "    __CPROVER_assume(%s);\n", strings.Join(conds, " || "))
-			}
-			fmt.Fprintf(&b, "    %s %s = (%s)raw_%d;\n", cResolvedType(pt), argName, cResolvedType(pt), i)
-		case checker.KindText:
-			fmt.Fprintf(&b, "    uint8_t buf_%d[4];\n", i)
-			fmt.Fprintf(&b, "    for (size_t k_%d = 0; k_%d < 4; k_%d++) { buf_%d[k_%d] = nondet_uint8_t(); }\n", i, i, i, i, i)
-			fmt.Fprintf(&b, "    int64_t len_%d = nondet_int64_t();\n", i)
-			fmt.Fprintf(&b, "    __CPROVER_assume(len_%d >= 0 && len_%d <= 4);\n", i, i)
-			fmt.Fprintf(&b, "    %s %s = { .ptr = buf_%d, .len = (size_t)len_%d };\n", cResolvedType(pt), argName, i, i)
-		default:
-			fmt.Fprintf(&b, "    %s %s = {0};\n", cResolvedType(pt), argName)
-		}
+		emitNondetInit(&b, prog, pt, argName, fmt.Sprintf("%d", i), "    ")
 		if pt.IsRefined() {
 			fmt.Fprintf(&b, "    __CPROVER_assume(_batt_pred_%s(%s));\n", pt.Named.Name, argName)
 		}

@@ -5,4 +5,7 @@ impl = ["impl/loc.c"]
 mock = ["mock/loc.c"]
 
 [verify]
+unwind = 4
+
+[verify.ci]
 unwind = 8

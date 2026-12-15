@@ -46,9 +46,13 @@ digit        = "0" … "9" .
 
 文字列リテラルおよびバイトリテラルの外では空白（U+0020）および水平タブ（U+0009）を無視する。
 
+### コメント
+
+`//` から行末（CR または LF の直前）までは行コメントであり、字句解析時に無視する。コメントのみを含む行は空行として扱う。
+
 ### 行終端
 
-空行および空白と水平タブのみからなる行は無視する。残る各行の末尾にはトークン `newline` を 1 個置く。入力の最終行に改行文字がない場合も同様とする。
+空行および空白・水平タブ・コメントのみからなる行は無視する。残る各行の末尾にはトークン `newline` を 1 個置く。入力の最終行に改行文字がない場合も同様とする。
 
 ```ebnf
 newline = /* 空行を除いた各行の終わり */ .
@@ -56,7 +60,7 @@ newline = /* 空行を除いた各行の終わり */ .
 
 ### 識別子
 
-識別子はプログラム内の型、変数、関数、仮引数、列挙値、操作およびプラットフォームに名前を付ける。
+識別子はプログラム内の型、フィールド、変数、関数、仮引数、列挙子、操作およびプラットフォームに名前を付ける。
 
 ```ebnf
 identifier = letter { letter | digit } .
@@ -67,9 +71,9 @@ identifier = letter { letter | digit } .
 次のキーワードは予約されており、識別子として使用できない。
 
 ```text
-effect    else      ensures   entry     enum      false     fn        if
-let       match     mut       platform  requires  result    return    self
-true      type      where     while
+break     continue  effect    else      ensures   entry     enum      false
+fn        if        invariant let       match     mut       platform  requires
+result    return    self      struct    true      type      where     while
 ```
 
 ### 演算子と区切り記号
@@ -77,7 +81,7 @@ true      type      where     while
 次の文字列は演算子および区切り記号を表す。
 
 ```text
-+   -   *   !   ==  !=  <   <=  >   >=  &&  ||
++   -   *   /   %   !   ==  !=  <   <=  >   >=  &&  ||
 .   ->  =>  #   =   :   ;   ,   (   )   {   }
 ```
 
@@ -128,21 +132,33 @@ ReferenceType = "mut" TypeName .
 - `text`: UTF-8 で符号化された不変な文字列の型。次の組み込み操作を持つ。
   - `text.len() -> i64`: 文字列のバイト長を返す。
   - `text.byte(index: i64) -> u8`: `index` 番目のバイトを返す（`0 <= index < self.len()` でなければならない）。
+  - `text.eq(other: text) -> bool`: バイト列が一致すれば `true` を返す。
+  - `text.starts_with(prefix: text) -> bool`: `prefix` で始まれば `true` を返す。
+  - `text.ends_with(suffix: text) -> bool`: `suffix` で終われば `true` を返す。
 
 ### 不透明型とエフェクト型
 
 プラットフォームは内部表現を公開しない型として、純粋な**不透明型**（`type`）と外界への副作用を表す**エフェクト型**（`effect`）を宣言できる。いずれもプラットフォームが宣言した操作を通じてのみ扱う。
 
+### 構造体型
+
+構造体型は名前付きのフィールドの組からなる値型である。フィールドの型にエフェクト型および参照型は指定できない。
+
 ### 列挙型
 
-列挙型は名前付きの離散値の集合からなる型である。各列挙値には整数値が対応する。
+列挙型には次の 2 種類がある。
+
+- **整数列挙型**: すべてのバリアントに 32 ビット符号付き整数（`0` … `2147483647`）が明示的に対応する列挙型。
+- **タグ付き列挙型（代数的データ型）**: 各バリアントが任意で 1 個のペイロード値を持てる列挙型。ペイロード型にエフェクト型および参照型は指定できない。
+
+同一の列挙型内で、整数値指定を持つバリアントと持たないバリアントを混在させることはできない。
 
 ### 精緻型
 
 精緻型は、既存の値型（基底型）に `where` 句で純粋な述語条件を課した部分集合型である。
 
 - 精緻型の値は、その基底型と同じ演算や操作にそのまま使用できる。
-- 値が精緻型を期待する位置（`let` 宣言、代入、実引数、`return`）へ渡されるとき、検証時に `where` 述語が成り立つことを検査する。
+- 値が精緻型を期待する位置（`let` 宣言、代入、構造体フィールド初期化、実引数、`return`）へ渡されるとき、検証時に `where` 述語が成り立つことを検査する。
 - 仮引数やプラットフォーム操作の戻り値として精緻型の値を受け取るとき、検証時に `where` 述語が成り立つことを仮定する。
 
 ### 参照型
@@ -159,7 +175,7 @@ ReferenceType = "mut" TypeName .
 式・引数・戻り値において暗黙の型変換は行わない。ただし、次の 2 つは許容する。
 
 - 整数リテラルは文脈から `u8` または `i64`（またはそれらを基底型とする精緻型）が期待される位置ではその型として扱い、文脈がない場合は `i64` 型とする（値はその型の表現範囲内でなければならない）。
-- 精緻型とその基底型（および同じ根本基底型を持つ精緻型どうし）は式・代入・引数・戻り値において相互に受け渡しできる（受け入れ先が精緻型の場合は検証時に `where` 述語を検査する）。入口関数のシグネチャ照合では型宣言の完全一致を要求する。
+- 精緻型とその基底型（および同じ根本基底型を持つ精緻型どうし）は式・代入・フィールド初期化・引数・戻り値において相互に受け渡しできる（受け入れ先が精緻型の場合は検証時に `where` 述語を検査する）。入口関数のシグネチャ照合では型宣言の完全一致を要求する。
 
 ## ブロック
 
@@ -174,26 +190,27 @@ StatementList = Statement { newline Statement } .
 
 1. **ユニバースブロック**: 組み込み型（`bool`, `u8`, `i64`, `text`）が宣言される。
 2. **プラットフォームブロック**: プラットフォームファイル内のすべてのトップレベル宣言が属する。
-3. **ファイルブロック**: ソースファイル内のすべての関数宣言が属する。
+3. **ファイルブロック**: ソースファイル内のすべてのトップレベル宣言が属する。
 4. **関数ブロック**: 各関数の仮引数と本体が属する。
 
 `if`・`else`・`while`・`match` の各本体はそれぞれ独立したブロックを作る。
 
 ## 宣言とスコープ
 
-宣言は識別子を型、列挙値、関数、操作、仮引数またはローカル変数に結び付ける。同一ブロック内で同じ識別子を重複して宣言することはできない。
+宣言は識別子を型、フィールド、列挙子、関数、操作、仮引数またはローカル変数に結び付ける。同一ブロック内で同じ識別子を重複して宣言することはできない。
 
 各宣言のスコープは次の通りである。
 
 - ユニバースブロック、プラットフォームブロックおよびファイルブロックの宣言は、宣言の順序にかかわらずソースファイル全体で有効である。
 - 仮引数のスコープはその関数の本体である。
 - ローカル変数のスコープは `let` 文の直後から、その宣言を含むブロックの末尾までである。
-- 列挙値および操作の識別子は、それぞれが属する型の名前空間に属する。
+- `match` アームで束縛されたペイロード変数のスコープはそのアームの本体である。
+- 列挙子、構造体フィールドおよび操作の識別子は、それぞれが属する型の名前空間に属する。
 - 入口関数の宣言とソースファイル側の関数定義は同一の関数を指す。
 
 ### ブランク識別子
 
-単独の下線 `_` は**ブランク識別子**である。仮引数名として指定できるが、名前を束縛せず、式の中で参照することはできない。同一ブロック内で `_` を複数回使用しても重複宣言にはならない。
+単独の下線 `_` は**ブランク識別子**である。仮引数名または `match` アームのペイロード束縛名として指定できるが、名前を束縛せず、式の中で参照することはできない。同一ブロック内で `_` を複数回使用しても重複宣言にはならない。
 
 ### 不透明型・エフェクト型・精緻型の宣言
 
@@ -205,26 +222,53 @@ RefinedTypeDecl = "type" TypeName "=" TypeName "where" Expression .
 
 - `type T` は純粋な不透明型 `T` を宣言する（プラットフォームファイルのみ）。
 - `effect E` はエフェクト型 `E` を宣言する（プラットフォームファイルのみ）。
-- `type R = Base where Cond` は基底型 `Base` に述語 `Cond` を課した精緻型 `R` を宣言する（プラットフォームファイル・ソースファイルの双方で宣言できる）。`Base` は組み込み型、列挙型または別の精緻型でなければならない。`Cond` は `bool` 型の純粋式であり、対象の値自身を専用名 `self`（型 `Base`）で参照できる。
+- `type R = Base where Cond` は基底型 `Base` に述語 `Cond` を課した精緻型 `R` を宣言する（プラットフォームファイル・ソースファイルの双方で宣言できる）。`Base` は組み込み型、構造体型、列挙型または別の精緻型でなければならない。`Cond` は `bool` 型の純粋式であり、対象の値自身を専用名 `self`（型 `Base`）で参照できる。
 
 ```batt
 type LineCount = i64 where self >= 0
 ```
 
+### 構造体型の宣言
+
+```ebnf
+StructDecl = "struct" TypeName "{" [ newline ] FieldList [ "," ] [ newline ] "}" .
+FieldList  = FieldDecl { "," [ newline ] FieldDecl } .
+FieldDecl  = identifier ":" Type .
+```
+
+構造体型の宣言はプラットフォームファイル・ソースファイルの双方で記述できる。同一構造体内でフィールド名を重複させることはできない。
+
+```batt
+struct FileStats {
+    code: LineCount,
+    blank: LineCount,
+    comment: LineCount,
+}
+```
+
 ### 列挙型の宣言
 
 ```ebnf
-EnumDecl       = "enum" TypeName "{" [ newline ] EnumeratorList [ "," ] [ newline ] "}" .
-EnumeratorList = Enumerator { "," [ newline ] Enumerator } .
-Enumerator     = identifier "=" decimal_lit .
+EnumDecl        = "enum" TypeName "{" [ newline ] EnumVariantList [ "," ] [ newline ] "}" .
+EnumVariantList = EnumVariant { "," [ newline ] EnumVariant } .
+EnumVariant     = identifier [ "(" Type ")" | "=" decimal_lit ] .
 ```
 
-列挙型の宣言は型とそれに属する列挙値を定義する。各列挙値には 32 ビット符号付き整数の範囲（0 以上 2147483647 以下）の整数値が対応し、同一の列挙型内で同じ整数値を重複して割り当てることはできない。
+列挙型の宣言はプラットフォームファイル・ソースファイルの双方で記述できる。
+
+- 整数列挙型では、各バリアントに 0 以上 2147483647 以下の整数値を割り当て、同一列挙型内で値を重複させることはできない。
+- タグ付き列挙型では、各バリアントに 0 個または 1 個のペイロード型を指定する。
 
 ```batt
 enum Status {
     Ok = 0,
     Err = 1,
+}
+
+enum ReadResult {
+    Ok(text),
+    NotFound,
+    IoError,
 }
 ```
 
@@ -258,14 +302,6 @@ ContractClause = ( "requires" | "ensures" ) Expression .
 - `ensures` の式ではその宣言の仮引数に加え、戻り値のある宣言では専用名 `result`（戻り値の型）を参照できる。戻り値のない宣言で `result` を参照するとコンパイル時エラーである。
 - 関数本体や呼び出し側での契約検査は検証時に評価される。
 
-```batt
-fn count_lines(s: text) -> i64
-    ensures result >= 0 && result <= s.len()
-{
-    ...
-}
-```
-
 ### 入口関数の宣言
 
 ```ebnf
@@ -274,11 +310,7 @@ EntryDecl = "entry" "fn" identifier Signature [ newline ContractList ] .
 
 プラットフォームは `entry` 宣言によって、実行時に呼び出す入口関数を定める。ソースファイルは各 `entry` 宣言に対し、同じ名前とシグネチャを持つ関数をちょうど 1 個定義しなければならない。定義の欠落、重複、またはシグネチャの不一致はコンパイル時エラーである。`entry` 宣言に記述された契約は、対応するソース側の入口関数定義に適用される。
 
-シグネチャの一致に仮引数名は影響しない。例えば、次の宣言に対して仮引数を `q: mut E` や `_: mut E` とする定義は適合し、`q: E` や `;` を欠く定義は適合しない。
-
-```batt
-entry fn run(e: mut E;) -> Status
-```
+シグネチャの一致に仮引数名は影響しない。
 
 ### 操作の宣言
 
@@ -291,11 +323,6 @@ OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline Contrac
 - `fn T.f(...)`: 対象を更新しない操作を宣言する。
 - `fn T.#f(...)`: 型 `T` の実体を更新対象とする操作を宣言する。
 
-```batt
-fn E.name() -> text
-fn E.#write(s: text)
-```
-
 ## 式
 
 式はオペランドに演算子や関数を適用して値の計算または対象の参照を表す。
@@ -307,16 +334,20 @@ UnaryExpr      = PrimaryExpr | unary_op UnaryExpr .
 PrimaryExpr    = Operand
                | PrimaryExpr Selector
                | PrimaryExpr Arguments .
-Operand        = Literal | identifier | "(" Expression ")" .
+Operand        = Literal | StructLit | identifier | "result" | "self" | "(" Expression ")" .
 Literal        = decimal_lit | byte_lit | string_lit | "true" | "false" .
+StructLit      = TypeName "{" [ newline ] FieldInitList [ "," ] [ newline ] "}" .
+FieldInitList  = FieldInit { "," [ newline ] FieldInit } .
+FieldInit      = identifier ":" Expression .
 Selector       = ( "." | "->" ) [ "#" ] identifier .
 Arguments      = "(" [ EffectArgs ";" [ ExpressionList ] | ExpressionList ] ")" .
 EffectArgs     = ExpressionList .
 ExpressionList = Expression { "," Expression } .
 unary_op       = "*" | "-" | "!" .
-binary_op      = "||" | "&&" | rel_op | add_op .
+binary_op      = "||" | "&&" | rel_op | add_op | mul_op .
 rel_op         = "==" | "!=" | "<" | "<=" | ">" | ">=" .
 add_op         = "+" | "-" .
+mul_op         = "*" | "/" | "%" .
 ```
 
 ### 演算子の優先順位
@@ -325,34 +356,33 @@ add_op         = "+" | "-" .
 
 | 優先順位 | 演算子 | 対象型 | 結果型 |
 | --- | --- | --- | --- |
+| 5 | `*` `/` `%` | 同一整数型（`u8` または `i64`） | 同一整数型 |
 | 4 | `+` `-` | 同一整数型（`u8` または `i64`） | 同一整数型 |
-| 3 | `==` `!=` | 同一型（`bool`, `u8`, `i64`, 列挙型） | `bool` |
+| 3 | `==` `!=` | 同一型（`bool`, `u8`, `i64`, 整数列挙型, ペイロードなしタグ付き列挙型） | `bool` |
 | 3 | `<` `<=` `>` `>=` | 同一整数型（`u8` または `i64`） | `bool` |
 | 2 | `&&` | `bool`（短絡評価） | `bool` |
 | 1 | `\|\|` | `bool`（短絡評価） | `bool` |
 
+`/` および `%` の右辺は 0 であってはならない。
+
+### 構造体リテラル
+
+`TypeName { field: expr, ... }` は構造体型 `TypeName` の値を構築する。その構造体に属するすべてのフィールドをちょうど 1 回ずつ指定しなければならない。
+
 ### 選択
 
-選択は列挙型の値または型に属する操作を選ぶ。
+選択は列挙型のバリアント、構造体のフィールド、または型に属する操作を選ぶ。
 
-- **列挙値の選択**: 列挙型 `T` に対して `T.m` は列挙値 `m`（型 `T`）を表す。
-- **直接選択**: 型 `T` の式 `x` に対して、`x.f` は操作 `T.f` を、`x.#f` は操作 `T.#f` を選択する。`x.#f` では `x` が更新可能でなければならない。組み込み型 `text` に対しては `x.len`・`x.byte` を選択できる。
+- **列挙バリアントの選択**: 列挙型 `T` に対して、ペイロードを持たないバリアント `m` は `T.m` で型 `T` の値を表す。ペイロード型 `P` を持つバリアント `m` は `T.m(expr)` で型 `T` の値を構築する。
+- **フィールド選択**: 構造体型 `S` の式 `x` に対して、`x.field` はフィールド `field` の値を表す。
+- **直接選択（操作）**: 型 `T` の式 `x` に対して、`x.f` は操作 `T.f` を、`x.#f` は操作 `T.#f` を選択する。`x.#f` では `x` が更新可能でなければならない。組み込み型 `text` に対しては `len`・`byte`・`eq`・`starts_with`・`ends_with` を選択できる。
 - **参照を介する選択**: 型 `mut T` の式 `p` に対して、`p->f` は `(*p).f` と、`p->#f` は `(*p).#f` と等価である。参照型以外の式に `->` は適用できない。
 
 宣言と呼び出しで `#` の有無は一致しなければならない。`p->#f()` において更新対象は `*p` であり、`p` 自身の参照先は変わらない。
 
 ### 呼び出し
 
-呼び出しは関数または選択した操作に実引数を渡して実行する。実引数リストにおける `;` の有無、および左右それぞれの実引数の個数と型は、対応する仮引数と一致しなければならない。戻り値のない呼び出しは値が必要な位置に記述できない。
-
-`e` の型が `mut E` であり、`E.#write(s: text)` および `Status.Ok` が宣言されているとき、`e->#write("hello")` と `(*e).#write("hello")` はいずれも正当な呼び出しであり、次の式は型エラーとなる。
-
-| 不適合な式 | 理由 |
-| --- | --- |
-| `e.#write("x")` | `mut E` に `#write` の宣言がない |
-| `e->write("x")` | `E.#write` が要求する `#` がない |
-| `e->#write(Status.Ok)` | 引数の型が `text` と一致しない |
-| `*e->#write("x")` | 戻り値のない呼び出しに `*` を適用している |
+呼び出しは関数、選択した操作、またはペイロード付き列挙バリアントに実引数を渡す。実引数リストにおける `;` の有無、および左右それぞれの実引数の個数と型は、対応する仮引数と一致しなければならない。戻り値のない呼び出しは値が必要な位置に記述できない。
 
 ### 単項演算子
 
@@ -367,7 +397,7 @@ add_op         = "+" | "-" .
 文は実行の制御を表す。ブロック内の文は記述順に実行される。
 
 ```ebnf
-Statement = LetStmt | AssignStmt | IfStmt | WhileStmt | MatchStmt | CallStmt | ReturnStmt .
+Statement = LetStmt | AssignStmt | IfStmt | WhileStmt | MatchStmt | BreakStmt | ContinueStmt | CallStmt | ReturnStmt .
 ```
 
 ### 変数宣言（`let` 文）
@@ -376,15 +406,16 @@ Statement = LetStmt | AssignStmt | IfStmt | WhileStmt | MatchStmt | CallStmt | R
 LetStmt = "let" [ "mut" ] identifier [ ":" Type ] "=" Expression .
 ```
 
-ローカル変数を宣言し、右辺の式の値で初期化する。型注釈を省略した場合は初期化式の型から推論する。型注釈がある場合は初期化式の型と一致しなければならない。`mut` を付けた変数は代入文で値を更新できる。エフェクト型はローカル変数に束縛できない。
+ローカル変数を宣言し、右辺の式の値で初期化する。型注釈を省略した場合は初期化式の型から推論する。型注釈がある場合は初期化式の型と互換でなければならない。`mut` を付けた変数は代入文で値を更新できる。エフェクト型はローカル変数に束縛できない。
 
 ### 代入文
 
 ```ebnf
-AssignStmt = identifier "=" Expression .
+AssignStmt = AssignTarget "=" Expression .
+AssignTarget = identifier { "." identifier } .
 ```
 
-`let mut` で宣言されたローカル変数に、同じ型の式の値を代入する。不変変数や仮引数への代入はコンパイル時エラーである。
+`let mut` で宣言されたローカル変数（またはその構造体フィールド）に、互換な型の式の値を代入する。不変変数や仮引数への代入はコンパイル時エラーである。
 
 ### `if` 文
 
@@ -397,21 +428,36 @@ IfStmt = "if" Expression Block [ "else" ( IfStmt | Block ) ] .
 ### `while` 文
 
 ```ebnf
-WhileStmt = "while" Expression Block .
+WhileStmt     = "while" Expression [ newline InvariantList ] [ newline ] Block .
+InvariantList = InvariantClause { newline InvariantClause } .
+InvariantClause = "invariant" Expression .
 ```
 
 条件式は `bool` 型でなければならない。条件式が `true` であるあいだブロックを繰り返し実行する。
+
+任意で 1 個以上のループ不変条件（`invariant`）を記述できる。各不変条件は `bool` 型の**純粋式**でなければならず、ループ開始前および各反復の末尾で常に成り立つことを検証時に検査する。
+
+### `break` 文・`continue` 文
+
+```ebnf
+BreakStmt    = "break" .
+ContinueStmt = "continue" .
+```
+
+`break` 文は最も内側の `while` ループを終了し、`continue` 文は次の反復へ移る。`while` ループの外側に記述するとコンパイル時エラーである。
 
 ### `match` 文
 
 ```ebnf
 MatchStmt = "match" Expression "{" [ newline ] MatchArm { newline MatchArm } [ newline ] "}" .
-MatchArm  = TypeName "." identifier "=>" Block .
+MatchArm  = TypeName "." identifier [ "(" identifier ")" ] "=>" Block .
 ```
 
-対象式は列挙型 `E` でなければならない。実行時には対象式の値に一致するアームのブロックを実行する。
+対象式は列挙型 `E` でなければならない。実行時には対象式のバリアントに一致するアームのブロックを実行する。
 
-**網羅性規則**: `match` 文は対象式の列挙型 `E` に属するすべての列挙子をちょうど 1 回ずつアームとして含まなければならない。列挙子の欠落または重複はコンパイル時エラーである。
+- ペイロード型 `P` を持つバリアントには `(` `identifier` `)` を指定しなければならない（ブランク識別子 `_` を指定した場合は値を束縛しない）。
+- ペイロードを持たないバリアントには `(` `identifier` `)` を指定できない。
+- **網羅性規則**: `match` 文は対象式の列挙型 `E` に属するすべてのバリアントをちょうど 1 回ずつアームとして含まなければならない。バリアントの欠落または重複はコンパイル時エラーである。
 
 ### 呼び出し文
 
@@ -429,7 +475,7 @@ ReturnStmt = "return" [ Expression ] .
 
 `return` 文は現在の関数の実行を終了し、呼び出し元に制御を戻す。
 
-- 戻り値のある関数では、戻り値の型と同一の型の式を 1 つ指定しなければならない。
+- 戻り値のある関数では、戻り値の型と互換な型の式を 1 つ指定しなければならない。
 - 戻り値のない関数では、式を省略しなければならない。
 
 ### 終了文
@@ -448,11 +494,11 @@ ReturnStmt = "return" [ Expression ] .
 
 ```ebnf
 SourceFile     = PlatformClause newline { SourceDecl newline } .
-SourceDecl     = RefinedTypeDecl | FunctionDecl .
+SourceDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FunctionDecl .
 PlatformClause = "platform" PlatformName .
 PlatformName   = identifier .
 PlatformFile   = { PlatformDecl newline } .
-PlatformDecl   = OpaqueTypeDecl | EffectDecl | RefinedTypeDecl | EnumDecl | EntryDecl | OperationDecl .
+PlatformDecl   = OpaqueTypeDecl | EffectDecl | RefinedTypeDecl | StructDecl | EnumDecl | EntryDecl | OperationDecl .
 ```
 
 ソースファイルは先頭の `platform` 節で使用するプラットフォームを指定する。

@@ -20,15 +20,23 @@ type VerifyConfig struct {
 }
 
 type Manifest struct {
-	Dir     string
-	Name    string
-	Version string
-	BP      string
-	Impl    []string
-	Mock    []string
-	Build   BuildConfig
-	BuildOS map[string]BuildConfig
-	Verify  VerifyConfig
+	Dir      string
+	Name     string
+	Version  string
+	BP       string
+	Impl     []string
+	Mock     []string
+	Build    BuildConfig
+	BuildOS  map[string]BuildConfig
+	Verify   VerifyConfig
+	VerifyCI VerifyConfig
+}
+
+func (m *Manifest) EffectiveVerify(ci bool) VerifyConfig {
+	if ci && m.VerifyCI.Unwind > 0 {
+		return m.VerifyCI
+	}
+	return m.Verify
 }
 
 func (m *Manifest) EffectiveBuild() BuildConfig {
@@ -181,6 +189,17 @@ func ParseManifest(filename, content string) (*Manifest, error) {
 				m.Verify.Unwind = n
 			default:
 				return nil, fmt.Errorf("%s:%d: unknown key %q in [verify]", filename, lineNum, key)
+			}
+		case "verify.ci":
+			switch key {
+			case "unwind":
+				n, err := strconv.Atoi(val)
+				if err != nil || n <= 0 {
+					return nil, fmt.Errorf("%s:%d: unwind must be a positive integer", filename, lineNum)
+				}
+				m.VerifyCI.Unwind = n
+			default:
+				return nil, fmt.Errorf("%s:%d: unknown key %q in [verify.ci]", filename, lineNum, key)
 			}
 		default:
 			if strings.HasPrefix(section, "build.") {

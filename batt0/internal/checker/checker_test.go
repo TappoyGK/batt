@@ -398,3 +398,142 @@ fn run(_: mut E;) -> Status {
 		}
 	}
 }
+
+func TestCheckStructTaggedEnumAndLoops(t *testing.T) {
+	valid := `platform test
+// struct and tagged enum test
+struct Pair {
+    a: i64,
+    b: i64,
+}
+
+enum MaybePair {
+    Some(Pair),
+    None,
+}
+
+fn sum_pair(m: MaybePair) -> i64 {
+    match m {
+        MaybePair.Some(p) => {
+            return (p.a + p.b) * 2 / 2 % 10
+        }
+        MaybePair.None => {
+            return 0
+        }
+    }
+}
+
+fn run(_: mut E;) -> Status {
+    let mut p: Pair = Pair { a: 1, b: 2 }
+    p.a = 3
+    let m: MaybePair = MaybePair.Some(p)
+    let mut i: i64 = 0
+    while i < 3 {
+        i = i + 1
+        if i == 1 {
+            continue
+        }
+        break
+    }
+    if sum_pair(m) >= 0 {
+        return Status.Ok
+    }
+    return Status.Err
+}
+`
+	if _, err := checkPair(t, sampleBP, valid); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	cases := []struct {
+		name    string
+		bt      string
+		wantSub string
+	}{
+		{
+			name: "break outside while",
+			bt: `platform test
+fn run(_: mut E;) -> Status {
+    break
+    return Status.Ok
+}`,
+			wantSub: "while loop",
+		},
+		{
+			name: "missing struct field",
+			bt: `platform test
+struct S { a: i64, b: i64 }
+fn run(_: mut E;) -> Status {
+    let s: S = S { a: 1 }
+    return Status.Ok
+}`,
+			wantSub: "incomplete struct literal",
+		},
+		{
+			name: "missing payload binding in match",
+			bt: `platform test
+enum Opt { Some(i64), None }
+fn run(_: mut E;) -> Status {
+    let o: Opt = Opt.None
+    match o {
+        Opt.Some => { return Status.Ok }
+        Opt.None => { return Status.Err }
+    }
+}`,
+			wantSub: "requires a payload binding",
+		},
+		{
+			name: "non-exhaustive tagged enum match",
+			bt: `platform test
+enum Opt { Some(i64), None }
+fn run(_: mut E;) -> Status {
+    let o: Opt = Opt.None
+    match o {
+        Opt.Some(_) => { return Status.Ok }
+    }
+    return Status.Err
+}`,
+			wantSub: "non-exhaustive match",
+		},
+		{
+			name: "non-bool loop invariant",
+			bt: `platform test
+fn run(_: mut E;) -> Status {
+    let mut i: i64 = 0
+    while i < 3
+        invariant i + 1
+    {
+        i = i + 1
+    }
+    return Status.Ok
+}`,
+			wantSub: "loop invariant must be bool",
+		},
+		{
+			name: "effect op inside loop invariant",
+			bt: `platform test
+fn run(e: mut E;) -> Status {
+    let mut i: i64 = 0
+    while i < 3
+        invariant e->name().len() >= 0
+    {
+        e->#write("x")
+        i = i + 1
+    }
+    return Status.Ok
+}`,
+			wantSub: "cannot be called inside a contract",
+		},
+	}
+
+	for _, tc := range cases {
+		_, err := checkPair(t, sampleBP, tc.bt)
+		if err == nil {
+			t.Errorf("%s: expected error containing %q, got nil", tc.name, tc.wantSub)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.wantSub) {
+			t.Errorf("%s: error %q does not contain %q", tc.name, err.Error(), tc.wantSub)
+		}
+	}
+}

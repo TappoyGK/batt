@@ -35,6 +35,8 @@ type SourceFile struct {
 	PlatformPos  token.Pos
 	PlatformName string
 	Types        []*RefinedTypeDecl
+	Structs      []*StructDecl
+	Enums        []*EnumDecl
 	Funcs        []*FuncDecl
 }
 
@@ -68,9 +70,9 @@ func (*LetStmt) stmtNode()        {}
 func (s *LetStmt) Span() token.Pos { return s.Pos }
 
 type AssignStmt struct {
-	Pos   token.Pos
-	Name  string
-	Value Expr
+	Pos    token.Pos
+	Target []string // e.g. ["x"] or ["x", "code"]
+	Value  Expr
 }
 
 func (*AssignStmt) stmtNode()        {}
@@ -88,9 +90,10 @@ func (*IfStmt) stmtNode()        {}
 func (s *IfStmt) Span() token.Pos { return s.Pos }
 
 type WhileStmt struct {
-	Pos  token.Pos
-	Cond Expr
-	Body *Block
+	Pos        token.Pos
+	Cond       Expr
+	Invariants []Expr
+	Body       *Block
 }
 
 func (*WhileStmt) stmtNode()        {}
@@ -100,6 +103,7 @@ type MatchArm struct {
 	Pos      token.Pos
 	TypeName string
 	ItemName string
+	BindName string // non-empty if payload binding (e.g. "content" or "_")
 	Body     *Block
 }
 
@@ -111,6 +115,20 @@ type MatchStmt struct {
 
 func (*MatchStmt) stmtNode()        {}
 func (s *MatchStmt) Span() token.Pos { return s.Pos }
+
+type BreakStmt struct {
+	Pos token.Pos
+}
+
+func (*BreakStmt) stmtNode()        {}
+func (s *BreakStmt) Span() token.Pos { return s.Pos }
+
+type ContinueStmt struct {
+	Pos token.Pos
+}
+
+func (*ContinueStmt) stmtNode()        {}
+func (s *ContinueStmt) Span() token.Pos { return s.Pos }
 
 type CallStmt struct {
 	Pos  token.Pos
@@ -186,6 +204,21 @@ type StringLit struct {
 
 func (*StringLit) exprNode()        {}
 func (e *StringLit) Span() token.Pos { return e.Pos }
+
+type FieldInit struct {
+	Pos   token.Pos
+	Name  string
+	Value Expr
+}
+
+type StructLit struct {
+	Pos      token.Pos
+	TypeName string
+	Fields   []FieldInit
+}
+
+func (*StructLit) exprNode()        {}
+func (e *StructLit) Span() token.Pos { return e.Pos }
 
 type ParenExpr struct {
 	Pos  token.Pos
@@ -282,10 +315,26 @@ type RefinedTypeDecl struct {
 func (*RefinedTypeDecl) platformDeclNode() {}
 func (d *RefinedTypeDecl) Span() token.Pos { return d.Pos }
 
+type FieldDecl struct {
+	Pos  token.Pos
+	Name string
+	Type TypeExpr
+}
+
+type StructDecl struct {
+	Pos    token.Pos
+	Name   string
+	Fields []FieldDecl
+}
+
+func (*StructDecl) platformDeclNode() {}
+func (d *StructDecl) Span() token.Pos { return d.Pos }
+
 type Enumerator struct {
-	Pos   token.Pos
-	Name  string
-	Value string // decimal literal text
+	Pos     token.Pos
+	Name    string
+	Value   string    // non-empty for integer enum
+	Payload *TypeExpr // non-nil for tagged enum variant with payload
 }
 
 type EnumDecl struct {

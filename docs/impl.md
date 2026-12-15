@@ -28,7 +28,9 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 | `i64` | `int64_t` | `<stdint.h>` |
 | `text` | `typedef struct { const uint8_t *ptr; size_t len; } batt_text;` | 不変な UTF-8 バイトスライス。文字列リテラルは静的定数と定数長へ変換する |
 | `type T` / `effect E` | `typedef struct batt_T batt_T;` / `typedef struct batt_E batt_E;` | 構造体本体はプラットフォーム側の `.c` で定義する |
-| `enum E { V = n, ... }` | `typedef enum batt_E : int32_t { batt_E_V = n, ... } batt_E;` | C23 の固定基礎型（`int32_t`）を用いる |
+| `struct S { f: T, ... }` | `typedef struct batt_S { <T の C 型> f; ... } batt_S;` | 値型としてそのまま渡す |
+| `enum E { V = n, ... }` | `typedef enum batt_E : int32_t { batt_E_V = n, ... } batt_E;` | 整数列挙型。C23 の固定基礎型（`int32_t`）を用いる |
+| `enum E { A(T), B, ... }` | `typedef struct batt_E { batt_E_tag tag; union { ... } data; } batt_E;` | タグ付き列挙型（ADT）。タグは `int32_t` 基礎型付き `enum` |
 | `type R = Base where ...` | `typedef <Base の C 型> batt_R;` | 基底型と同一レイアウト（実行時コストゼロ） |
 | `mut T` | `batt_T *` | 非更新操作のレシーバには `const batt_T *` を用いる |
 
@@ -38,6 +40,9 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 
 - `batt_text_len(batt_text s) -> int64_t`: `(int64_t)s.len` を返す。
 - `batt_text_byte(batt_text s, int64_t index) -> uint8_t`: CBMC 検証時（`#ifdef __CPROVER__`）に `index >= 0 && (size_t)index < s.len` を `__CPROVER_assert` で検査したうえで `s.ptr[index]` を返す。
+- `batt_text_eq(batt_text a, batt_text b) -> bool`: 長さと全バイトが一致すれば `true` を返す。
+- `batt_text_starts_with(batt_text s, batt_text prefix) -> bool`: 先頭が `prefix` と一致すれば `true` を返す。
+- `batt_text_ends_with(batt_text s, batt_text suffix) -> bool`: 末尾が `suffix` と一致すれば `true` を返す。
 
 ### 関数のマングリングと呼び出し規約
 
@@ -57,14 +62,22 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 ### 形式検証（CBMC）
 
 生成した C23 コードに対して **CBMC** で有界モデル検査を行う。
-既定で `--bounds-check`・`--pointer-check`・`--signed-overflow-check`・`--unwinding-assertions` を有効化する。
+既定で `--bounds-check`・`--pointer-check`・`--signed-overflow-check`・`--div-by-zero-check`・`--unwinding-assertions` を有効化する。
+検証は既定（普段使いの `[verify]`）と CI 用（`--ci`、`[verify.ci]` + `-DBATT_VERIFY_CI`）の 2 段階を切り替えられる。
 
 - **契約（`requires` / `ensures`）および精緻型（`where`）の変換**: すべて `#ifdef __CPROVER__` 内に生成し、通常ビルド（Clang）の実行時オーバーヘッドをゼロに保つ。
   - 関数入口では `requires` および精緻型仮引数の `where` 述語を `__CPROVER_assume(...)` として展開する。
   - 精緻型を期待する位置（`let`・代入・実引数・`return`）では `where` 述語を `__CPROVER_assert(..., "refinement failed")` として展開する。
   - `return` の直前では戻り値を一時変数 `result` に評価し、`ensures` を `__CPROVER_assert(..., "ensures failed")` として展開する。
   - 呼び出し側では呼び出し先の `requires` を呼び出し前に `__CPROVER_assert(..., "requires failed")` で検査し、プラットフォーム操作の `ensures` および精緻型戻り値の `where` 述語を呼び出し後に `__CPROVER_assume(...)` として仮定する。
-- **モックあり**: `platform.toml` の `mock`（または `--mock` 指定）と生成 C23 コードを CBMC に渡し、`main` を起点にアプリケーション全体を検証する。
-- **モックなし**: エフェクトを持たない純粋関数（`;` のない関数）ごとに、非決定的な引数（`nondet`）を与えて呼び出すハーネス関数を生成し、`--function` で個別に検証する。エフェクト関数および入口関数が未検証であることは結果に明記する。
+- **ループ不変条件（`invariant`）の変換**:
+  - `invariant` を持つ `while` には `#ifdef __CPROVER__` 内に `__CPROVER_loop_invariant(...)` およびループ内で代入されるローカル変数から自動生成した `__CPROVER_assigns(...)` を出力する。
+  - `invariant` を含む検証単位では、`goto-cc` → `goto-instrument --apply-loop-contracts` → `cbmc` のパイプラインで帰納法によるループ契約検証を行う。
+- **モジュラー検証（関数単位の分割検証）と診断フィードバック**:
+  - 純粋関数（`;` のない関数）はそれぞれ個別の CBMC ハーネスで単体検証し、検証単位ごとの所要時間を表示する。
+  - モックあり時の全体検証（`main`）では、契約（`ensures` または精緻型戻り値）を持つ純粋関数の本体を展開せず、戻り値の精緻型述語と `ensures` を `__CPROVER_assume` する要約スタブへ差し替えてネストループ爆発を抑える。
+  - 所要時間が閾値を超えた関数やタイムアウトした関数にネストした `while` ループがある場合、該当行と改善ヒント（内側ループの契約付き純粋関数化・`--ci` の利用など）を出力する。
+- **モックあり**: `platform.toml` の `mock`（または `--mock` 指定）と生成 C23 コードを CBMC に渡し、純粋関数の単体検証に加えて `main` を起点にアプリケーション全体を検証する。
+- **モックなし**: エフェクトを持たない純粋関数（`;` のない関数）のみを個別に検証し、エフェクト関数および入口関数が未検証であることは結果に明記する。
 
 検証結果には、対象とした性質・検証範囲（モック有無）・ループの展開上限を明記する。
