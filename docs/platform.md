@@ -151,8 +151,7 @@ struct batt_Cli {
     // 出力ストリームや状態など
 };
 
-void batt_Cli_println(batt_arena *arena, batt_Cli *cli, batt_text line) {
-    (void)arena;
+void batt_Cli_println(batt_arena *, batt_Cli *cli, batt_text line) {
     // line.ptr から line.len バイトを標準出力へ書き出す
 }
 

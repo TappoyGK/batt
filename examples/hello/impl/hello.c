@@ -18,8 +18,7 @@ static void write_stream(batt_Cli *cli, FILE *stream, batt_text value, bool newl
     }
 }
 
-batt_text batt_Cli_program_name(batt_arena *arena, const batt_Cli *cli) {
-    (void)arena;
+batt_text batt_Cli_program_name(batt_arena *, const batt_Cli *cli) {
     const char *name = cli->program_name != NULL ? cli->program_name : "";
     return (batt_text){
         .ptr = (const uint8_t *)name,
@@ -27,35 +26,29 @@ batt_text batt_Cli_program_name(batt_arena *arena, const batt_Cli *cli) {
     };
 }
 
-void batt_Cli_print(batt_arena *arena, batt_Cli *cli, batt_text value) {
-    (void)arena;
+void batt_Cli_print(batt_arena *, batt_Cli *cli, batt_text value) {
     write_stream(cli, stdout, value, false);
 }
 
-void batt_Cli_println(batt_arena *arena, batt_Cli *cli, batt_text line) {
-    (void)arena;
+void batt_Cli_println(batt_arena *, batt_Cli *cli, batt_text line) {
     write_stream(cli, stdout, line, true);
 }
 
-void batt_Cli_eprint(batt_arena *arena, batt_Cli *cli, batt_text value) {
-    (void)arena;
+void batt_Cli_eprint(batt_arena *, batt_Cli *cli, batt_text value) {
     write_stream(cli, stderr, value, false);
 }
 
-void batt_Cli_eprintln(batt_arena *arena, batt_Cli *cli, batt_text line) {
-    (void)arena;
+void batt_Cli_eprintln(batt_arena *, batt_Cli *cli, batt_text line) {
     write_stream(cli, stderr, line, true);
 }
 
-void batt_Cli_flush(batt_arena *arena, batt_Cli *cli) {
-    (void)arena;
+void batt_Cli_flush(batt_arena *, batt_Cli *cli) {
     if (fflush(stdout) == EOF || fflush(stderr) == EOF) {
         cli->status = batt_CliStatus_IoError;
     }
 }
 
-batt_CliStatus batt_Cli_output_status(batt_arena *arena, const batt_Cli *cli) {
-    (void)arena;
+batt_CliStatus batt_Cli_output_status(batt_arena *, const batt_Cli *cli) {
     return cli->status;
 }
 

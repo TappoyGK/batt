@@ -21,9 +21,7 @@ static void model_io(batt_Cli *cli) {
     }
 }
 
-batt_text batt_Cli_program_name(batt_arena *arena, const batt_Cli *cli) {
-    (void)arena;
-    (void)cli;
+batt_text batt_Cli_program_name(batt_arena *, const batt_Cli *) {
     static const uint8_t name[] = "hello";
     return (batt_text){
         .ptr = name,
@@ -31,37 +29,31 @@ batt_text batt_Cli_program_name(batt_arena *arena, const batt_Cli *cli) {
     };
 }
 
-void batt_Cli_print(batt_arena *arena, batt_Cli *cli, batt_text value) {
-    (void)arena;
+void batt_Cli_print(batt_arena *, batt_Cli *cli, batt_text value) {
     check_text(value);
     model_io(cli);
 }
 
-void batt_Cli_println(batt_arena *arena, batt_Cli *cli, batt_text line) {
-    (void)arena;
+void batt_Cli_println(batt_arena *, batt_Cli *cli, batt_text line) {
     check_text(line);
     model_io(cli);
 }
 
-void batt_Cli_eprint(batt_arena *arena, batt_Cli *cli, batt_text value) {
-    (void)arena;
+void batt_Cli_eprint(batt_arena *, batt_Cli *cli, batt_text value) {
     check_text(value);
     model_io(cli);
 }
 
-void batt_Cli_eprintln(batt_arena *arena, batt_Cli *cli, batt_text line) {
-    (void)arena;
+void batt_Cli_eprintln(batt_arena *, batt_Cli *cli, batt_text line) {
     check_text(line);
     model_io(cli);
 }
 
-void batt_Cli_flush(batt_arena *arena, batt_Cli *cli) {
-    (void)arena;
+void batt_Cli_flush(batt_arena *, batt_Cli *cli) {
     model_io(cli);
 }
 
-batt_CliStatus batt_Cli_output_status(batt_arena *arena, const batt_Cli *cli) {
-    (void)arena;
+batt_CliStatus batt_Cli_output_status(batt_arena *, const batt_Cli *cli) {
     return cli->status;
 }
 

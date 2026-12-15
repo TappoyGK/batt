@@ -87,13 +87,11 @@ static void fs_walk(batt_Fs *fs, const char *path) {
     closedir(dir);
 }
 
-batt_ArgCount batt_Cli_arg_count(batt_arena *arena, const batt_Cli *cli) {
-    (void)arena;
+batt_ArgCount batt_Cli_arg_count(batt_arena *, const batt_Cli *cli) {
     return cli->argc > 1 ? (batt_ArgCount)(cli->argc - 1) : 0;
 }
 
 batt_text batt_Cli_arg(batt_arena *arena, const batt_Cli *cli, batt_ArgIndex index) {
-    (void)arena;
     if (index < 0 || index >= batt_Cli_arg_count(arena, cli)) {
         static const uint8_t empty[] = "";
         return (batt_text){ .ptr = empty, .len = 0 };
@@ -105,32 +103,25 @@ batt_text batt_Cli_arg(batt_arena *arena, const batt_Cli *cli, batt_ArgIndex ind
     };
 }
 
-void batt_Cli_print_header(batt_arena *arena, batt_Cli *cli) {
-    (void)arena;
-    (void)cli;
+void batt_Cli_print_header(batt_arena *, batt_Cli *) {
     printf("%-10s %6s %8s %8s %8s %8s\n", "Language", "Files", "Code", "Blank", "Comment", "Total");
     printf("--------------------------------------------------------\n");
 }
 
-void batt_Cli_print_stats(batt_arena *arena, batt_Cli *cli, batt_text label, batt_FileCount files, batt_FileStats stats) {
-    (void)arena;
-    (void)cli;
+void batt_Cli_print_stats(batt_arena *, batt_Cli *, batt_text label, batt_FileCount files, batt_FileStats stats) {
     int64_t total = stats.code + stats.blank + stats.comment;
     printf("%-10.*s %6" PRId64 " %8" PRId64 " %8" PRId64 " %8" PRId64 " %8" PRId64 "\n",
            (int)label.len, (const char *)label.ptr, files, stats.code, stats.blank, stats.comment, total);
 }
 
-void batt_Cli_eprintln(batt_arena *arena, batt_Cli *cli, batt_text line) {
-    (void)arena;
-    (void)cli;
+void batt_Cli_eprintln(batt_arena *, batt_Cli *, batt_text line) {
     if (line.len > 0) {
         fwrite(line.ptr, 1, line.len, stderr);
     }
     fputc('\n', stderr);
 }
 
-batt_FileCount batt_Fs_collect(batt_arena *arena, batt_Fs *fs, batt_text path) {
-    (void)arena;
+batt_FileCount batt_Fs_collect(batt_arena *, batt_Fs *fs, batt_text path) {
     fs_clear_paths(fs);
     char *cpath = malloc(path.len + 1);
     if (cpath == NULL) {
@@ -145,8 +136,7 @@ batt_FileCount batt_Fs_collect(batt_arena *arena, batt_Fs *fs, batt_text path) {
     return (batt_FileCount)fs->path_count;
 }
 
-batt_text batt_Fs_collected_path(batt_arena *arena, const batt_Fs *fs, batt_ArgIndex index) {
-    (void)arena;
+batt_text batt_Fs_collected_path(batt_arena *, const batt_Fs *fs, batt_ArgIndex index) {
     if (index < 0 || (size_t)index >= fs->path_count) {
         static const uint8_t empty[] = "";
         return (batt_text){ .ptr = empty, .len = 0 };
@@ -155,8 +145,7 @@ batt_text batt_Fs_collected_path(batt_arena *arena, const batt_Fs *fs, batt_ArgI
     return (batt_text){ .ptr = (const uint8_t *)p, .len = strlen(p) };
 }
 
-batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *fs, batt_text path) {
-    (void)fs;
+batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *, batt_text path) {
     char *cpath = malloc(path.len + 1);
     if (cpath == NULL) {
         return (batt_ReadResult){ .tag = batt_ReadResult_tag_IoError };
