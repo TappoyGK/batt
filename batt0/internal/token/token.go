@@ -11,22 +11,45 @@ const (
 
 	IDENT
 	DECIMAL
+	BYTE
 	STRING
 
 	// Keywords
 	EFFECT
+	ELSE
+	ENSURES
 	ENTRY
 	ENUM
+	FALSE
 	FN
+	IF
+	LET
+	MATCH
 	MUT
 	PLATFORM
+	REQUIRES
+	RESULT
 	RETURN
+	TRUE
 	TYPE
+	WHILE
 
 	// Operators and punctuation
+	PLUS     // +
+	MINUS    // -
 	STAR     // *
+	BANG     // !
+	EQ       // ==
+	NEQ      // !=
+	LT       // <
+	LE       // <=
+	GT       // >
+	GE       // >=
+	AND      // &&
+	OR       // ||
 	DOT      // .
 	ARROW    // ->
+	FATARROW // =>
 	HASH     // #
 	ASSIGN   // =
 	COLON    // :
@@ -44,18 +67,41 @@ var kindNames = map[Kind]string{
 	NEWLINE:  "newline",
 	IDENT:    "identifier",
 	DECIMAL:  "decimal_lit",
+	BYTE:     "byte_lit",
 	STRING:   "string_lit",
 	EFFECT:   "effect",
+	ELSE:     "else",
+	ENSURES:  "ensures",
 	ENTRY:    "entry",
 	ENUM:     "enum",
+	FALSE:    "false",
 	FN:       "fn",
+	IF:       "if",
+	LET:      "let",
+	MATCH:    "match",
 	MUT:      "mut",
 	PLATFORM: "platform",
+	REQUIRES: "requires",
+	RESULT:   "result",
 	RETURN:   "return",
+	TRUE:     "true",
 	TYPE:     "type",
+	WHILE:    "while",
+	PLUS:     "+",
+	MINUS:    "-",
 	STAR:     "*",
+	BANG:     "!",
+	EQ:       "==",
+	NEQ:      "!=",
+	LT:       "<",
+	LE:       "<=",
+	GT:       ">",
+	GE:       ">=",
+	AND:      "&&",
+	OR:       "||",
 	DOT:      ".",
 	ARROW:    "->",
+	FATARROW: "=>",
 	HASH:     "#",
 	ASSIGN:   "=",
 	COLON:    ":",
@@ -76,13 +122,23 @@ func (k Kind) String() string {
 
 var keywords = map[string]Kind{
 	"effect":   EFFECT,
+	"else":     ELSE,
+	"ensures":  ENSURES,
 	"entry":    ENTRY,
 	"enum":     ENUM,
+	"false":    FALSE,
 	"fn":       FN,
+	"if":       IF,
+	"let":      LET,
+	"match":    MATCH,
 	"mut":      MUT,
 	"platform": PLATFORM,
+	"requires": REQUIRES,
+	"result":   RESULT,
 	"return":   RETURN,
+	"true":     TRUE,
 	"type":     TYPE,
+	"while":    WHILE,
 }
 
 func LookupIdent(s string) Kind {

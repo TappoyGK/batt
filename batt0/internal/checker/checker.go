@@ -3,6 +3,7 @@ package checker
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 
 	"batt0/internal/ast"
@@ -12,7 +13,10 @@ import (
 type TypeKind int
 
 const (
-	KindText TypeKind = iota
+	KindBool TypeKind = iota
+	KindU8
+	KindI64
+	KindText
 	KindOpaque
 	KindEffect
 	KindEnum
@@ -48,6 +52,10 @@ func (t Type) IsEffect() bool {
 	return t.Named != nil && t.Named.Kind == KindEffect
 }
 
+func (t Type) IsInt() bool {
+	return !t.IsMut && t.Named != nil && (t.Named.Kind == KindU8 || t.Named.Kind == KindI64)
+}
+
 type ResolvedSig struct {
 	HasSemi      bool
 	EffectParams []Type
@@ -81,17 +89,25 @@ func (s ResolvedSig) Equal(other ResolvedSig) bool {
 	return true
 }
 
+type EntryInfo struct {
+	Decl *ast.EntryDecl
+	Sig  ResolvedSig
+}
+
 type OpInfo struct {
-	Owner  *NamedType
-	Mutate bool
-	Name   string
-	Sig    ResolvedSig
+	Decl      *ast.OperationDecl // nil for builtin ops
+	IsBuiltin bool
+	Owner     *NamedType
+	Mutate    bool
+	Name      string
+	Sig       ResolvedSig
 }
 
 type FuncInfo struct {
 	Decl    *ast.FuncDecl
 	Sig     ResolvedSig
 	IsEntry bool
+	Entry   *EntryInfo // non-nil when IsEntry
 }
 
 type CallTargetKind int
@@ -105,8 +121,8 @@ type CallResolution struct {
 	Kind     CallTargetKind
 	Func     *FuncInfo
 	Op       *OpInfo
-	Receiver ast.Expr // for CallOp (already unwrapped if Arrow is true? No, stores SelectorExpr.X)
-	Arrow    bool     // true if p->op(...)
+	Receiver ast.Expr
+	Arrow    bool
 }
 
 type SelectorResolution struct {
@@ -117,38 +133,82 @@ type SelectorResolution struct {
 }
 
 type CheckedProgram struct {
-	Platform   *ast.PlatformFile
-	Source     *ast.SourceFile
-	Types      map[string]*NamedType
-	Entries    map[string]ResolvedSig
-	Funcs      map[string]*FuncInfo
-	Calls      map[*ast.CallExpr]*CallResolution
-	Selectors  map[*ast.SelectorExpr]*SelectorResolution
-	ExprTypes  map[ast.Expr]Type
+	Platform  *ast.PlatformFile
+	Source    *ast.SourceFile
+	Types     map[string]*NamedType
+	Entries   map[string]*EntryInfo
+	Funcs     map[string]*FuncInfo
+	Calls     map[*ast.CallExpr]*CallResolution
+	Selectors map[*ast.SelectorExpr]*SelectorResolution
+	ExprTypes map[ast.Expr]Type
+	LetTypes  map[*ast.LetStmt]Type
+}
+
+type varInfo struct {
+	typ     Type
+	isMut   bool
+	isParam bool
 }
 
 type checker struct {
-	prog      *CheckedProgram
-	textType  *NamedType
-	curFunc   *FuncInfo
-	params    map[string]Type
-	usedEffs  map[string]bool
-	effParams map[string]token.Pos
+	prog            *CheckedProgram
+	boolType        *NamedType
+	u8Type          *NamedType
+	i64Type         *NamedType
+	textType        *NamedType
+	curFunc         *FuncInfo
+	scopes          []map[string]*varInfo
+	usedEffs        map[string]bool
+	effParams       map[string]token.Pos
+	inContract      bool
+	allowResult     bool
+	contractRetType *Type
 }
 
 func Check(pf *ast.PlatformFile, sf *ast.SourceFile) (*CheckedProgram, error) {
-	textType := &NamedType{Name: "text", Kind: KindText}
+	boolType := &NamedType{Name: "bool", Kind: KindBool, Ops: map[string]*OpInfo{}}
+	u8Type := &NamedType{Name: "u8", Kind: KindU8, Ops: map[string]*OpInfo{}}
+	i64Type := &NamedType{Name: "i64", Kind: KindI64, Ops: map[string]*OpInfo{}}
+	textType := &NamedType{Name: "text", Kind: KindText, Ops: map[string]*OpInfo{}}
+
+	i64Ret := Type{Named: i64Type}
+	u8Ret := Type{Named: u8Type}
+	textType.Ops["len"] = &OpInfo{
+		IsBuiltin: true,
+		Owner:     textType,
+		Name:      "len",
+		Sig:       ResolvedSig{ReturnType: &i64Ret},
+	}
+	textType.Ops["byte"] = &OpInfo{
+		IsBuiltin: true,
+		Owner:     textType,
+		Name:      "byte",
+		Sig:       ResolvedSig{PureParams: []Type{{Named: i64Type}}, ReturnType: &u8Ret},
+	}
+
 	prog := &CheckedProgram{
-		Platform:  pf,
-		Source:    sf,
-		Types:     map[string]*NamedType{"text": textType},
-		Entries:   map[string]ResolvedSig{},
+		Platform: pf,
+		Source:   sf,
+		Types: map[string]*NamedType{
+			"bool": boolType,
+			"u8":   u8Type,
+			"i64":  i64Type,
+			"text": textType,
+		},
+		Entries:   map[string]*EntryInfo{},
 		Funcs:     map[string]*FuncInfo{},
 		Calls:     map[*ast.CallExpr]*CallResolution{},
 		Selectors: map[*ast.SelectorExpr]*SelectorResolution{},
 		ExprTypes: map[ast.Expr]Type{},
+		LetTypes:  map[*ast.LetStmt]Type{},
 	}
-	c := &checker{prog: prog, textType: textType}
+	c := &checker{
+		prog:     prog,
+		boolType: boolType,
+		u8Type:   u8Type,
+		i64Type:  i64Type,
+		textType: textType,
+	}
 
 	if err := c.checkPlatform(pf); err != nil {
 		return nil, err
@@ -162,8 +222,34 @@ func Check(pf *ast.PlatformFile, sf *ast.SourceFile) (*CheckedProgram, error) {
 	return prog, nil
 }
 
+func (c *checker) pushScope() {
+	c.scopes = append(c.scopes, map[string]*varInfo{})
+}
+
+func (c *checker) popScope() {
+	c.scopes = c.scopes[:len(c.scopes)-1]
+}
+
+func (c *checker) lookupVar(name string) (*varInfo, bool) {
+	for i := len(c.scopes) - 1; i >= 0; i-- {
+		if v, ok := c.scopes[i][name]; ok {
+			return v, true
+		}
+	}
+	return nil, false
+}
+
+func (c *checker) declareVar(pos token.Pos, name string, info *varInfo) error {
+	top := c.scopes[len(c.scopes)-1]
+	if _, exists := top[name]; exists {
+		return fmt.Errorf("%s: duplicate variable declaration %q in the same block", pos, name)
+	}
+	top[name] = info
+	return nil
+}
+
 func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
-	// Pass 1: register types (opaque, effect, enum)
+	// Pass 1: register types
 	for _, decl := range pf.Decls {
 		switch d := decl.(type) {
 		case *ast.OpaqueTypeDecl:
@@ -195,9 +281,26 @@ func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
 			if err != nil {
 				return err
 			}
-			c.prog.Entries[d.Name] = sig
+			c.prog.Entries[d.Name] = &EntryInfo{Decl: d, Sig: sig}
 		case *ast.OperationDecl:
 			if err := c.declareOperation(d); err != nil {
+				return err
+			}
+		}
+	}
+
+	// Pass 3: check contracts on platform declarations
+	for _, decl := range pf.Decls {
+		switch d := decl.(type) {
+		case *ast.EntryDecl:
+			ei := c.prog.Entries[d.Name]
+			if err := c.checkContracts(d.Sig, ei.Sig, d.Contracts); err != nil {
+				return err
+			}
+		case *ast.OperationDecl:
+			nt := c.prog.Types[d.TypeName]
+			op := nt.Ops[d.Name]
+			if err := c.checkContracts(d.Sig, op.Sig, d.Contracts); err != nil {
 				return err
 			}
 		}
@@ -268,6 +371,7 @@ func (c *checker) declareOperation(d *ast.OperationDecl) error {
 		return err
 	}
 	nt.Ops[d.Name] = &OpInfo{
+		Decl:   d,
 		Owner:  nt,
 		Mutate: d.Mutate,
 		Name:   d.Name,
@@ -332,6 +436,47 @@ func (c *checker) resolveSignature(sig ast.Signature) (ResolvedSig, error) {
 	return rs, nil
 }
 
+func (c *checker) checkContracts(astSig ast.Signature, sig ResolvedSig, contracts []ast.ContractClause) error {
+	if len(contracts) == 0 {
+		return nil
+	}
+	prevScopes := c.scopes
+	c.scopes = nil
+	c.pushScope()
+	for i, p := range astSig.EffectParams {
+		if p.Name != "_" {
+			c.scopes[0][p.Name] = &varInfo{typ: sig.EffectParams[i], isParam: true}
+		}
+	}
+	for i, p := range astSig.PureParams {
+		if p.Name != "_" {
+			c.scopes[0][p.Name] = &varInfo{typ: sig.PureParams[i], isParam: true}
+		}
+	}
+
+	c.inContract = true
+	c.contractRetType = sig.ReturnType
+	defer func() {
+		c.inContract = false
+		c.allowResult = false
+		c.contractRetType = nil
+		c.scopes = prevScopes
+	}()
+
+	boolT := Type{Named: c.boolType}
+	for _, cl := range contracts {
+		c.allowResult = cl.IsEnsures
+		t, _, err := c.checkExprExpected(cl.Cond, &boolT)
+		if err != nil {
+			return err
+		}
+		if !t.Equal(boolT) {
+			return fmt.Errorf("%s: contract condition must be bool, got %s", cl.Pos, t)
+		}
+	}
+	return nil
+}
+
 func (c *checker) checkSource(sf *ast.SourceFile) error {
 	// Pass 1: register all functions
 	for _, fn := range sf.Funcs {
@@ -345,28 +490,32 @@ func (c *checker) checkSource(sf *ast.SourceFile) error {
 		if err != nil {
 			return err
 		}
-		_, isEntry := c.prog.Entries[fn.Name]
+		ei, isEntry := c.prog.Entries[fn.Name]
 		c.prog.Funcs[fn.Name] = &FuncInfo{
 			Decl:    fn,
 			Sig:     sig,
 			IsEntry: isEntry,
+			Entry:   ei,
 		}
 	}
 
 	// Verify every entry declaration has a matching definition
-	for name, entrySig := range c.prog.Entries {
+	for name, ei := range c.prog.Entries {
 		fn, ok := c.prog.Funcs[name]
 		if !ok {
 			return fmt.Errorf("%s: missing definition for entry function %q", sf.Filename, name)
 		}
-		if !fn.Sig.Equal(entrySig) {
+		if !fn.Sig.Equal(ei.Sig) {
 			return fmt.Errorf("%s: entry function %q signature does not match platform declaration", fn.Decl.Pos, name)
 		}
 	}
 
-	// Pass 2: type-check function bodies
+	// Pass 2: check contracts and function bodies
 	for _, fn := range sf.Funcs {
 		fi := c.prog.Funcs[fn.Name]
+		if err := c.checkContracts(fn.Sig, fi.Sig, fn.Contracts); err != nil {
+			return err
+		}
 		if err := c.checkFuncBody(fi); err != nil {
 			return err
 		}
@@ -376,19 +525,20 @@ func (c *checker) checkSource(sf *ast.SourceFile) error {
 
 func (c *checker) checkFuncBody(fi *FuncInfo) error {
 	c.curFunc = fi
-	c.params = map[string]Type{}
+	c.scopes = nil
+	c.pushScope()
 	c.usedEffs = map[string]bool{}
 	c.effParams = map[string]token.Pos{}
 
 	for i, p := range fi.Decl.Sig.EffectParams {
 		if p.Name != "_" {
-			c.params[p.Name] = fi.Sig.EffectParams[i]
+			c.scopes[0][p.Name] = &varInfo{typ: fi.Sig.EffectParams[i], isParam: true}
 			c.effParams[p.Name] = p.Pos
 		}
 	}
 	for i, p := range fi.Decl.Sig.PureParams {
 		if p.Name != "_" {
-			c.params[p.Name] = fi.Sig.PureParams[i]
+			c.scopes[0][p.Name] = &varInfo{typ: fi.Sig.PureParams[i], isParam: true}
 		}
 	}
 
@@ -399,13 +549,8 @@ func (c *checker) checkFuncBody(fi *FuncInfo) error {
 	}
 
 	// Terminating statement check
-	if fi.Sig.ReturnType != nil {
-		if len(fi.Decl.Body.Stmts) == 0 {
-			return fmt.Errorf("%s: function %q with return type must end with a return statement", fi.Decl.Pos, fi.Decl.Name)
-		}
-		if _, ok := fi.Decl.Body.Stmts[len(fi.Decl.Body.Stmts)-1].(*ast.ReturnStmt); !ok {
-			return fmt.Errorf("%s: function %q with return type must end with a return statement", fi.Decl.Pos, fi.Decl.Name)
-		}
+	if fi.Sig.ReturnType != nil && !endsWithTerminating(fi.Decl.Body.Stmts) {
+		return fmt.Errorf("%s: function %q with return type must end with a return statement", fi.Decl.Pos, fi.Decl.Name)
 	}
 
 	// Unused effect parameter check (excluding '_')
@@ -417,8 +562,168 @@ func (c *checker) checkFuncBody(fi *FuncInfo) error {
 	return nil
 }
 
+func endsWithTerminating(stmts []ast.Stmt) bool {
+	if len(stmts) == 0 {
+		return false
+	}
+	switch last := stmts[len(stmts)-1].(type) {
+	case *ast.ReturnStmt:
+		return true
+	case *ast.IfStmt:
+		if !endsWithTerminating(last.Then.Stmts) {
+			return false
+		}
+		if last.ElseIf != nil {
+			return endsWithTerminating([]ast.Stmt{last.ElseIf})
+		}
+		if last.ElseBody != nil {
+			return endsWithTerminating(last.ElseBody.Stmts)
+		}
+		return false
+	case *ast.MatchStmt:
+		if len(last.Arms) == 0 {
+			return false
+		}
+		for _, arm := range last.Arms {
+			if !endsWithTerminating(arm.Body.Stmts) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *checker) checkBlock(b *ast.Block) error {
+	c.pushScope()
+	defer c.popScope()
+	for _, stmt := range b.Stmts {
+		if err := c.checkStmt(stmt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c *checker) checkStmt(stmt ast.Stmt) error {
 	switch s := stmt.(type) {
+	case *ast.LetStmt:
+		if s.Name == "_" {
+			return fmt.Errorf("%s: variable name cannot be '_'", s.Pos)
+		}
+		var expected *Type
+		if s.Type != nil {
+			t, err := c.resolveType(*s.Type)
+			if err != nil {
+				return err
+			}
+			expected = &t
+		}
+		valType, _, err := c.checkExprExpected(s.Value, expected)
+		if err != nil {
+			return err
+		}
+		if valType.IsEffect() {
+			return fmt.Errorf("%s: effect type %s cannot be bound to a local variable", s.Pos, valType)
+		}
+		if expected != nil && !valType.Equal(*expected) {
+			return fmt.Errorf("%s: variable %q type mismatch: got %s, want %s", s.Pos, s.Name, valType, *expected)
+		}
+		if err := c.declareVar(s.Pos, s.Name, &varInfo{typ: valType, isMut: s.IsMut}); err != nil {
+			return err
+		}
+		c.prog.LetTypes[s] = valType
+		return nil
+
+	case *ast.AssignStmt:
+		if s.Name == "_" {
+			return fmt.Errorf("%s: cannot assign to '_'", s.Pos)
+		}
+		v, ok := c.lookupVar(s.Name)
+		if !ok {
+			return fmt.Errorf("%s: undefined variable %q", s.Pos, s.Name)
+		}
+		if !v.isMut {
+			return fmt.Errorf("%s: cannot assign to immutable variable %q", s.Pos, s.Name)
+		}
+		valType, _, err := c.checkExprExpected(s.Value, &v.typ)
+		if err != nil {
+			return err
+		}
+		if !valType.Equal(v.typ) {
+			return fmt.Errorf("%s: assignment type mismatch for %q: got %s, want %s", s.Pos, s.Name, valType, v.typ)
+		}
+		return nil
+
+	case *ast.IfStmt:
+		boolT := Type{Named: c.boolType}
+		condType, _, err := c.checkExprExpected(s.Cond, &boolT)
+		if err != nil {
+			return err
+		}
+		if !condType.Equal(boolT) {
+			return fmt.Errorf("%s: if condition must be bool, got %s", s.Cond.Span(), condType)
+		}
+		if err := c.checkBlock(s.Then); err != nil {
+			return err
+		}
+		if s.ElseIf != nil {
+			return c.checkStmt(s.ElseIf)
+		}
+		if s.ElseBody != nil {
+			return c.checkBlock(s.ElseBody)
+		}
+		return nil
+
+	case *ast.WhileStmt:
+		boolT := Type{Named: c.boolType}
+		condType, _, err := c.checkExprExpected(s.Cond, &boolT)
+		if err != nil {
+			return err
+		}
+		if !condType.Equal(boolT) {
+			return fmt.Errorf("%s: while condition must be bool, got %s", s.Cond.Span(), condType)
+		}
+		return c.checkBlock(s.Body)
+
+	case *ast.MatchStmt:
+		targetType, _, err := c.checkExprExpected(s.Target, nil)
+		if err != nil {
+			return err
+		}
+		if targetType.IsMut || targetType.Named == nil || targetType.Named.Kind != KindEnum {
+			return fmt.Errorf("%s: match target must be an enum type, got %s", s.Target.Span(), targetType)
+		}
+		enumType := targetType.Named
+		seen := map[string]bool{}
+		for _, arm := range s.Arms {
+			if arm.TypeName != enumType.Name {
+				return fmt.Errorf("%s: match arm type %q does not match target enum %q", arm.Pos, arm.TypeName, enumType.Name)
+			}
+			if _, ok := enumType.EnumValues[arm.ItemName]; !ok {
+				return fmt.Errorf("%s: enum %q has no enumerator %q", arm.Pos, enumType.Name, arm.ItemName)
+			}
+			if seen[arm.ItemName] {
+				return fmt.Errorf("%s: duplicate match arm %s.%s", arm.Pos, enumType.Name, arm.ItemName)
+			}
+			seen[arm.ItemName] = true
+			if err := c.checkBlock(arm.Body); err != nil {
+				return err
+			}
+		}
+		if len(seen) != len(enumType.EnumValues) {
+			var missing []string
+			for name := range enumType.EnumValues {
+				if !seen[name] {
+					missing = append(missing, enumType.Name+"."+name)
+				}
+			}
+			sort.Strings(missing)
+			return fmt.Errorf("%s: non-exhaustive match on %s (missing: %s)", s.Pos, enumType.Name, joinNames(missing))
+		}
+		return nil
+
 	case *ast.CallStmt:
 		call, ok := s.Expr.(*ast.CallExpr)
 		if !ok {
@@ -426,6 +731,7 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		}
 		_, _, err := c.checkCall(call)
 		return err
+
 	case *ast.ReturnStmt:
 		if c.curFunc.Sig.ReturnType == nil {
 			if s.Value != nil {
@@ -436,7 +742,7 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		if s.Value == nil {
 			return fmt.Errorf("%s: missing return value of type %s", s.Pos, *c.curFunc.Sig.ReturnType)
 		}
-		vt, _, err := c.checkExpr(s.Value)
+		vt, _, err := c.checkExprExpected(s.Value, c.curFunc.Sig.ReturnType)
 		if err != nil {
 			return err
 		}
@@ -444,9 +750,21 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 			return fmt.Errorf("%s: return type mismatch: got %s, want %s", s.Pos, vt, *c.curFunc.Sig.ReturnType)
 		}
 		return nil
+
 	default:
 		return fmt.Errorf("%s: unsupported statement", stmt.Span())
 	}
+}
+
+func joinNames(names []string) string {
+	out := ""
+	for i, n := range names {
+		if i > 0 {
+			out += ", "
+		}
+		out += n
+	}
+	return out
 }
 
 func (c *checker) markEffectUsed(expr ast.Expr) {
@@ -462,29 +780,73 @@ func (c *checker) markEffectUsed(expr ast.Expr) {
 	}
 }
 
-// checkExpr returns (type, isMutableTarget, error).
 func (c *checker) checkExpr(expr ast.Expr) (Type, bool, error) {
+	return c.checkExprExpected(expr, nil)
+}
+
+func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, error) {
 	switch e := expr.(type) {
 	case *ast.IdentExpr:
 		if e.Name == "_" {
 			return Type{}, false, fmt.Errorf("%s: cannot reference blank identifier '_' in expression", e.Pos)
 		}
-		if t, ok := c.params[e.Name]; ok {
-			c.prog.ExprTypes[e] = t
-			return t, false, nil
+		if v, ok := c.lookupVar(e.Name); ok {
+			c.prog.ExprTypes[e] = v.typ
+			return v.typ, false, nil
 		}
 		return Type{}, false, fmt.Errorf("%s: undefined identifier %q", e.Pos, e.Name)
+
+	case *ast.ResultExpr:
+		if !c.inContract || !c.allowResult {
+			return Type{}, false, fmt.Errorf("%s: 'result' can only be used inside an ensures clause", e.Pos)
+		}
+		if c.contractRetType == nil {
+			return Type{}, false, fmt.Errorf("%s: 'result' cannot be used in a void function", e.Pos)
+		}
+		c.prog.ExprTypes[e] = *c.contractRetType
+		return *c.contractRetType, false, nil
+
+	case *ast.IntLit:
+		target := Type{Named: c.i64Type}
+		if expected != nil && expected.IsInt() {
+			target = *expected
+		}
+		v, err := strconv.ParseUint(e.Value, 10, 64)
+		if err != nil {
+			return Type{}, false, fmt.Errorf("%s: integer literal %s out of range", e.Pos, e.Value)
+		}
+		if target.Named.Kind == KindU8 && v > math.MaxUint8 {
+			return Type{}, false, fmt.Errorf("%s: integer literal %s out of range for u8 (0..255)", e.Pos, e.Value)
+		}
+		if target.Named.Kind == KindI64 && v > math.MaxInt64 {
+			return Type{}, false, fmt.Errorf("%s: integer literal %s out of range for i64", e.Pos, e.Value)
+		}
+		c.prog.ExprTypes[e] = target
+		return target, false, nil
+
+	case *ast.ByteLit:
+		t := Type{Named: c.u8Type}
+		c.prog.ExprTypes[e] = t
+		return t, false, nil
+
+	case *ast.BoolLit:
+		t := Type{Named: c.boolType}
+		c.prog.ExprTypes[e] = t
+		return t, false, nil
+
 	case *ast.StringLit:
 		t := Type{Named: c.textType}
 		c.prog.ExprTypes[e] = t
 		return t, false, nil
+
 	case *ast.ParenExpr:
-		t, mut, err := c.checkExpr(e.Expr)
+		t, mut, err := c.checkExprExpected(e.Expr, expected)
 		if err != nil {
 			return Type{}, false, err
 		}
 		c.prog.ExprTypes[e] = t
 		return t, mut, nil
+
 	case *ast.DerefExpr:
 		t, _, err := c.checkExpr(e.Expr)
 		if err != nil {
@@ -496,11 +858,42 @@ func (c *checker) checkExpr(expr ast.Expr) (Type, bool, error) {
 		deref := Type{IsMut: false, Named: t.Named}
 		c.prog.ExprTypes[e] = deref
 		return deref, true, nil
+
+	case *ast.UnaryExpr:
+		switch e.Op {
+		case token.MINUS:
+			i64T := Type{Named: c.i64Type}
+			t, _, err := c.checkExprExpected(e.Expr, &i64T)
+			if err != nil {
+				return Type{}, false, err
+			}
+			if !t.Equal(i64T) {
+				return Type{}, false, fmt.Errorf("%s: unary '-' requires i64, got %s", e.Pos, t)
+			}
+			c.prog.ExprTypes[e] = i64T
+			return i64T, false, nil
+		case token.BANG:
+			boolT := Type{Named: c.boolType}
+			t, _, err := c.checkExprExpected(e.Expr, &boolT)
+			if err != nil {
+				return Type{}, false, err
+			}
+			if !t.Equal(boolT) {
+				return Type{}, false, fmt.Errorf("%s: unary '!' requires bool, got %s", e.Pos, t)
+			}
+			c.prog.ExprTypes[e] = boolT
+			return boolT, false, nil
+		default:
+			return Type{}, false, fmt.Errorf("%s: unsupported unary operator %s", e.Pos, e.Op)
+		}
+
+	case *ast.BinaryExpr:
+		return c.checkBinaryExpr(e, expected)
+
 	case *ast.SelectorExpr:
-		// Enum value selection: T.m
 		if !e.Arrow && !e.Mutate {
 			if id, ok := e.X.(*ast.IdentExpr); ok {
-				if _, isParam := c.params[id.Name]; !isParam {
+				if _, isVar := c.lookupVar(id.Name); !isVar {
 					if nt, isType := c.prog.Types[id.Name]; isType && nt.Kind == KindEnum {
 						if _, ok := nt.EnumValues[e.Name]; !ok {
 							return Type{}, false, fmt.Errorf("%s: enum %q has no enumerator %q", e.Pos, nt.Name, e.Name)
@@ -518,6 +911,7 @@ func (c *checker) checkExpr(expr ast.Expr) (Type, bool, error) {
 			}
 		}
 		return Type{}, false, fmt.Errorf("%s: operation selector can only be used as a call target", e.Pos)
+
 	case *ast.CallExpr:
 		rt, hasRet, err := c.checkCall(e)
 		if err != nil {
@@ -528,9 +922,94 @@ func (c *checker) checkExpr(expr ast.Expr) (Type, bool, error) {
 		}
 		c.prog.ExprTypes[e] = rt
 		return rt, false, nil
+
 	default:
 		return Type{}, false, fmt.Errorf("%s: unsupported expression", expr.Span())
 	}
+}
+
+func (c *checker) checkBinaryExpr(e *ast.BinaryExpr, expected *Type) (Type, bool, error) {
+	boolT := Type{Named: c.boolType}
+	switch e.Op {
+	case token.AND, token.OR:
+		lt, _, err := c.checkExprExpected(e.Left, &boolT)
+		if err != nil {
+			return Type{}, false, err
+		}
+		rt, _, err := c.checkExprExpected(e.Right, &boolT)
+		if err != nil {
+			return Type{}, false, err
+		}
+		if !lt.Equal(boolT) || !rt.Equal(boolT) {
+			return Type{}, false, fmt.Errorf("%s: operator %s requires bool operands, got %s and %s", e.Pos, e.Op, lt, rt)
+		}
+		c.prog.ExprTypes[e] = boolT
+		return boolT, false, nil
+
+	case token.PLUS, token.MINUS:
+		lt, rt, err := c.checkBinaryOperands(e.Left, e.Right, expected)
+		if err != nil {
+			return Type{}, false, err
+		}
+		if !lt.IsInt() || !lt.Equal(rt) {
+			return Type{}, false, fmt.Errorf("%s: operator %s requires matching integer operands, got %s and %s", e.Pos, e.Op, lt, rt)
+		}
+		c.prog.ExprTypes[e] = lt
+		return lt, false, nil
+
+	case token.LT, token.LE, token.GT, token.GE:
+		lt, rt, err := c.checkBinaryOperands(e.Left, e.Right, nil)
+		if err != nil {
+			return Type{}, false, err
+		}
+		if !lt.IsInt() || !lt.Equal(rt) {
+			return Type{}, false, fmt.Errorf("%s: operator %s requires matching integer operands, got %s and %s", e.Pos, e.Op, lt, rt)
+		}
+		c.prog.ExprTypes[e] = boolT
+		return boolT, false, nil
+
+	case token.EQ, token.NEQ:
+		lt, rt, err := c.checkBinaryOperands(e.Left, e.Right, nil)
+		if err != nil {
+			return Type{}, false, err
+		}
+		if !lt.Equal(rt) {
+			return Type{}, false, fmt.Errorf("%s: operator %s requires matching operand types, got %s and %s", e.Pos, e.Op, lt, rt)
+		}
+		if lt.IsMut || (lt.Named.Kind != KindBool && lt.Named.Kind != KindU8 && lt.Named.Kind != KindI64 && lt.Named.Kind != KindEnum) {
+			return Type{}, false, fmt.Errorf("%s: operator %s is not supported for type %s", e.Pos, e.Op, lt)
+		}
+		c.prog.ExprTypes[e] = boolT
+		return boolT, false, nil
+
+	default:
+		return Type{}, false, fmt.Errorf("%s: unsupported binary operator %s", e.Pos, e.Op)
+	}
+}
+
+func (c *checker) checkBinaryOperands(left, right ast.Expr, expected *Type) (Type, Type, error) {
+	_, leftIsIntLit := left.(*ast.IntLit)
+	_, rightIsIntLit := right.(*ast.IntLit)
+	if leftIsIntLit && !rightIsIntLit {
+		rt, _, err := c.checkExprExpected(right, expected)
+		if err != nil {
+			return Type{}, Type{}, err
+		}
+		lt, _, err := c.checkExprExpected(left, &rt)
+		if err != nil {
+			return Type{}, Type{}, err
+		}
+		return lt, rt, nil
+	}
+	lt, _, err := c.checkExprExpected(left, expected)
+	if err != nil {
+		return Type{}, Type{}, err
+	}
+	rt, _, err := c.checkExprExpected(right, &lt)
+	if err != nil {
+		return Type{}, Type{}, err
+	}
+	return lt, rt, nil
 }
 
 func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, error) {
@@ -542,6 +1021,9 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, error) {
 		fi, ok := c.prog.Funcs[callee.Name]
 		if !ok {
 			return Type{}, false, fmt.Errorf("%s: undefined function %q", callee.Pos, callee.Name)
+		}
+		if c.inContract && fi.Sig.HasSemi {
+			return Type{}, false, fmt.Errorf("%s: effectful function %q cannot be called inside a contract", callee.Pos, callee.Name)
 		}
 		if err := c.checkCallArgs(call, fi.Sig); err != nil {
 			return Type{}, false, err
@@ -574,6 +1056,10 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, error) {
 			}
 			targetType = recvType.Named
 			canMutate = recvMutable
+		}
+
+		if c.inContract && targetType.Kind == KindEffect {
+			return Type{}, false, fmt.Errorf("%s: effect operation %s.%s cannot be called inside a contract", callee.Pos, targetType.Name, callee.Name)
 		}
 
 		op, ok := targetType.Ops[callee.Name]
@@ -628,7 +1114,7 @@ func (c *checker) checkCallArgs(call *ast.CallExpr, sig ResolvedSig) error {
 		return fmt.Errorf("%s: wrong number of arguments: got %d, want %d", call.Pos, len(call.PureArgs), len(sig.PureParams))
 	}
 	for i, arg := range call.EffectArgs {
-		t, _, err := c.checkExpr(arg)
+		t, _, err := c.checkExprExpected(arg, &sig.EffectParams[i])
 		if err != nil {
 			return err
 		}
@@ -638,7 +1124,7 @@ func (c *checker) checkCallArgs(call *ast.CallExpr, sig ResolvedSig) error {
 		c.markEffectUsed(arg)
 	}
 	for i, arg := range call.PureArgs {
-		t, _, err := c.checkExpr(arg)
+		t, _, err := c.checkExprExpected(arg, &sig.PureParams[i])
 		if err != nil {
 			return err
 		}

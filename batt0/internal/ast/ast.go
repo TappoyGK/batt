@@ -22,6 +22,12 @@ type Signature struct {
 	ReturnType   *TypeExpr
 }
 
+type ContractClause struct {
+	Pos       token.Pos
+	IsEnsures bool // false = requires, true = ensures
+	Cond      Expr
+}
+
 // SourceFile (.bt)
 
 type SourceFile struct {
@@ -32,10 +38,11 @@ type SourceFile struct {
 }
 
 type FuncDecl struct {
-	Pos  token.Pos
-	Name string
-	Sig  Signature
-	Body *Block
+	Pos       token.Pos
+	Name      string
+	Sig       Signature
+	Contracts []ContractClause
+	Body      *Block
 }
 
 type Block struct {
@@ -47,6 +54,62 @@ type Stmt interface {
 	stmtNode()
 	Span() token.Pos
 }
+
+type LetStmt struct {
+	Pos   token.Pos
+	IsMut bool
+	Name  string
+	Type  *TypeExpr // optional
+	Value Expr
+}
+
+func (*LetStmt) stmtNode()        {}
+func (s *LetStmt) Span() token.Pos { return s.Pos }
+
+type AssignStmt struct {
+	Pos   token.Pos
+	Name  string
+	Value Expr
+}
+
+func (*AssignStmt) stmtNode()        {}
+func (s *AssignStmt) Span() token.Pos { return s.Pos }
+
+type IfStmt struct {
+	Pos      token.Pos
+	Cond     Expr
+	Then     *Block
+	ElseIf   *IfStmt // optional
+	ElseBody *Block  // optional
+}
+
+func (*IfStmt) stmtNode()        {}
+func (s *IfStmt) Span() token.Pos { return s.Pos }
+
+type WhileStmt struct {
+	Pos  token.Pos
+	Cond Expr
+	Body *Block
+}
+
+func (*WhileStmt) stmtNode()        {}
+func (s *WhileStmt) Span() token.Pos { return s.Pos }
+
+type MatchArm struct {
+	Pos      token.Pos
+	TypeName string
+	ItemName string
+	Body     *Block
+}
+
+type MatchStmt struct {
+	Pos    token.Pos
+	Target Expr
+	Arms   []MatchArm
+}
+
+func (*MatchStmt) stmtNode()        {}
+func (s *MatchStmt) Span() token.Pos { return s.Pos }
 
 type CallStmt struct {
 	Pos  token.Pos
@@ -77,6 +140,37 @@ type IdentExpr struct {
 func (*IdentExpr) exprNode()        {}
 func (e *IdentExpr) Span() token.Pos { return e.Pos }
 
+type ResultExpr struct {
+	Pos token.Pos
+}
+
+func (*ResultExpr) exprNode()        {}
+func (e *ResultExpr) Span() token.Pos { return e.Pos }
+
+type IntLit struct {
+	Pos   token.Pos
+	Value string
+}
+
+func (*IntLit) exprNode()        {}
+func (e *IntLit) Span() token.Pos { return e.Pos }
+
+type ByteLit struct {
+	Pos   token.Pos
+	Value byte
+}
+
+func (*ByteLit) exprNode()        {}
+func (e *ByteLit) Span() token.Pos { return e.Pos }
+
+type BoolLit struct {
+	Pos   token.Pos
+	Value bool
+}
+
+func (*BoolLit) exprNode()        {}
+func (e *BoolLit) Span() token.Pos { return e.Pos }
+
 type StringLit struct {
 	Pos   token.Pos
 	Value string
@@ -100,6 +194,25 @@ type DerefExpr struct {
 
 func (*DerefExpr) exprNode()        {}
 func (e *DerefExpr) Span() token.Pos { return e.Pos }
+
+type UnaryExpr struct {
+	Pos  token.Pos
+	Op   token.Kind // MINUS or BANG
+	Expr Expr
+}
+
+func (*UnaryExpr) exprNode()        {}
+func (e *UnaryExpr) Span() token.Pos { return e.Pos }
+
+type BinaryExpr struct {
+	Pos   token.Pos
+	Op    token.Kind
+	Left  Expr
+	Right Expr
+}
+
+func (*BinaryExpr) exprNode()        {}
+func (e *BinaryExpr) Span() token.Pos { return e.Pos }
 
 type SelectorExpr struct {
 	Pos    token.Pos
@@ -167,20 +280,22 @@ func (*EnumDecl) platformDeclNode() {}
 func (d *EnumDecl) Span() token.Pos { return d.Pos }
 
 type EntryDecl struct {
-	Pos  token.Pos
-	Name string
-	Sig  Signature
+	Pos       token.Pos
+	Name      string
+	Sig       Signature
+	Contracts []ContractClause
 }
 
 func (*EntryDecl) platformDeclNode() {}
 func (d *EntryDecl) Span() token.Pos { return d.Pos }
 
 type OperationDecl struct {
-	Pos      token.Pos
-	TypeName string
-	Mutate   bool
-	Name     string
-	Sig      Signature
+	Pos       token.Pos
+	TypeName  string
+	Mutate    bool
+	Name      string
+	Sig       Signature
+	Contracts []ContractClause
 }
 
 func (*OperationDecl) platformDeclNode() {}

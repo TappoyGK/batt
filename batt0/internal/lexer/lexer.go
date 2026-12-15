@@ -82,6 +82,56 @@ func Lex(filename, src string) ([]token.Token, error) {
 			continue
 		}
 
+		// Byte literal
+		if ch == '\'' {
+			i++
+			col++
+			if i >= len(src) {
+				return nil, fmt.Errorf("%s: unterminated byte literal", p)
+			}
+			var val byte
+			if src[i] == '\\' {
+				i++
+				col++
+				if i >= len(src) {
+					return nil, fmt.Errorf("%s: unterminated byte literal", p)
+				}
+				switch src[i] {
+				case 'n':
+					val = '\n'
+				case 'r':
+					val = '\r'
+				case 't':
+					val = '\t'
+				case '\\':
+					val = '\\'
+				case '\'':
+					val = '\''
+				case '0':
+					val = 0
+				default:
+					return nil, fmt.Errorf("%s: invalid byte escape '\\%c'", pos(), src[i])
+				}
+				i++
+				col++
+			} else {
+				b := src[i]
+				if b < 0x20 || b > 0x7E || b == '\'' {
+					return nil, fmt.Errorf("%s: invalid byte literal", p)
+				}
+				val = b
+				i++
+				col++
+			}
+			if i >= len(src) || src[i] != '\'' {
+				return nil, fmt.Errorf("%s: unterminated byte literal", p)
+			}
+			i++
+			col++
+			emit(token.BYTE, string([]byte{val}), p)
+			continue
+		}
+
 		// String literal
 		if ch == '"' {
 			i++
@@ -115,6 +165,8 @@ func Lex(filename, src string) ([]token.Token, error) {
 
 		// Operators and punctuation (longest match)
 		switch ch {
+		case '+':
+			emit(token.PLUS, "+", p)
 		case '-':
 			if i+1 < len(src) && src[i+1] == '>' {
 				emit(token.ARROW, "->", p)
@@ -122,15 +174,67 @@ func Lex(filename, src string) ([]token.Token, error) {
 				col += 2
 				continue
 			}
-			return nil, fmt.Errorf("%s: unexpected character '-'", p)
+			emit(token.MINUS, "-", p)
 		case '*':
 			emit(token.STAR, "*", p)
+		case '!':
+			if i+1 < len(src) && src[i+1] == '=' {
+				emit(token.NEQ, "!=", p)
+				i += 2
+				col += 2
+				continue
+			}
+			emit(token.BANG, "!", p)
+		case '=':
+			if i+1 < len(src) && src[i+1] == '=' {
+				emit(token.EQ, "==", p)
+				i += 2
+				col += 2
+				continue
+			}
+			if i+1 < len(src) && src[i+1] == '>' {
+				emit(token.FATARROW, "=>", p)
+				i += 2
+				col += 2
+				continue
+			}
+			emit(token.ASSIGN, "=", p)
+		case '<':
+			if i+1 < len(src) && src[i+1] == '=' {
+				emit(token.LE, "<=", p)
+				i += 2
+				col += 2
+				continue
+			}
+			emit(token.LT, "<", p)
+		case '>':
+			if i+1 < len(src) && src[i+1] == '=' {
+				emit(token.GE, ">=", p)
+				i += 2
+				col += 2
+				continue
+			}
+			emit(token.GT, ">", p)
+		case '&':
+			if i+1 < len(src) && src[i+1] == '&' {
+				emit(token.AND, "&&", p)
+				i += 2
+				col += 2
+				continue
+			}
+			return nil, fmt.Errorf("%s: unexpected character '&'", p)
+		case '|':
+			if i+1 < len(src) && src[i+1] == '|' {
+				emit(token.OR, "||", p)
+				i += 2
+				col += 2
+				continue
+			}
+			return nil, fmt.Errorf("%s: unexpected character '|'", p)
 		case '.':
 			emit(token.DOT, ".", p)
 		case '#':
 			emit(token.HASH, "#", p)
-		case '=':
-			emit(token.ASSIGN, "=", p)
 		case ':':
 			emit(token.COLON, ":", p)
 		case ';':

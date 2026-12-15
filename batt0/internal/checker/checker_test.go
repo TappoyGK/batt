@@ -195,3 +195,127 @@ fn E.#op()
 		t.Errorf("expected error for duplicate enum integer value")
 	}
 }
+
+func TestCheckMatchExhaustivenessAndContracts(t *testing.T) {
+	valid := `platform test
+fn calc(x: i64) -> i64
+    requires x >= 0
+    ensures result >= x
+{
+    let mut y: i64 = x
+    if y == 0 {
+        y = 1
+    } else {
+        y = y + 1
+    }
+    return y
+}
+fn run(e: mut E;) -> Status {
+    let s: Status = Status.Ok
+    match s {
+        Status.Ok => {
+            e->#write("ok")
+            return Status.Ok
+        }
+        Status.Err => {
+            e->#write("err")
+            return Status.Err
+        }
+    }
+}
+`
+	if _, err := checkPair(t, sampleBP, valid); err != nil {
+		t.Fatalf("unexpected error for valid match/contracts: %v", err)
+	}
+
+	cases := []struct {
+		name    string
+		bt      string
+		wantSub string
+	}{
+		{
+			name: "non-exhaustive match",
+			bt: `platform test
+fn run(_: mut E;) -> Status {
+    let s: Status = Status.Ok
+    match s {
+        Status.Ok => {
+            return Status.Ok
+        }
+    }
+    return Status.Err
+}`,
+			wantSub: "non-exhaustive match",
+		},
+		{
+			name: "duplicate match arm",
+			bt: `platform test
+fn run(_: mut E;) -> Status {
+    let s: Status = Status.Ok
+    match s {
+        Status.Ok => {
+            return Status.Ok
+        }
+        Status.Ok => {
+            return Status.Err
+        }
+    }
+}`,
+			wantSub: "duplicate match arm",
+		},
+		{
+			name: "assign to immutable let",
+			bt: `platform test
+fn run(_: mut E;) -> Status {
+    let x: i64 = 1
+    x = 2
+    return Status.Ok
+}`,
+			wantSub: "immutable variable",
+		},
+		{
+			name: "result inside requires",
+			bt: `platform test
+fn f(x: i64) -> i64
+    requires result > 0
+{
+    return x
+}
+fn run(_: mut E;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "ensures clause",
+		},
+		{
+			name: "effect op inside contract",
+			bt: `platform test
+fn run(e: mut E;) -> Status
+    requires e->name().len() >= 0
+{
+    e->#write("x")
+    return Status.Ok
+}`,
+			wantSub: "cannot be called inside a contract",
+		},
+		{
+			name: "bind effect to let",
+			bt: `platform test
+fn run(e: mut E;) -> Status {
+    let x = e
+    return Status.Ok
+}`,
+			wantSub: "effect type",
+		},
+	}
+
+	for _, tc := range cases {
+		_, err := checkPair(t, sampleBP, tc.bt)
+		if err == nil {
+			t.Errorf("%s: expected error containing %q, got nil", tc.name, tc.wantSub)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.wantSub) {
+			t.Errorf("%s: error %q does not contain %q", tc.name, err.Error(), tc.wantSub)
+		}
+	}
+}
