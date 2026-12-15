@@ -707,3 +707,135 @@ fn run(_: mut E*;) -> Status {
 		}
 	}
 }
+
+func TestCheckSlicesAndSubslices(t *testing.T) {
+	valid := `platform test
+fn fill(buf: mut i64[], v: i64) {
+    let mut i: i64 = 0
+    while i < buf.len() {
+        buf[i] = v
+        i = i + 1
+    }
+}
+
+fn sum(xs: i64[]) -> i64 {
+    let mut s: i64 = 0
+    let mut i: i64 = 0
+    while i < xs.len() {
+        s = s + xs[i]
+        i = i + 1
+    }
+    return s
+}
+
+fn make_kept() -> i64[] {
+    arena {
+        let a: mut i64[] = new [0; 4]
+        fill(#a, 3)
+        let sub: i64[] = a[1:3]
+        let head: i64[] = a[:2]
+        let tail: i64[] = a[2:]
+        let all: i64[] = a[:]
+        let _total: i64 = sum(sub) + sum(head) + sum(tail) + sum(all)
+        return keep sub
+    }
+}
+
+fn run(_: mut E*;) -> Status {
+    let empty: i64[] = new []
+    let lit: i64[] = new [1, 2, 3]
+    let kept: i64[] = make_kept()
+    let s: text = "hello"
+    let t: text = s[1:4]
+    if empty.len() == 0 && lit.len() == 3 && kept.len() == 2 && t.len() == 3 {
+        return Status.Ok
+    }
+    return Status.Err
+}
+`
+	if _, err := checkPair(t, sampleBP, valid); err != nil {
+		t.Fatalf("unexpected error for valid slices: %v", err)
+	}
+
+	cases := []struct {
+		name    string
+		bt      string
+		wantSub string
+	}{
+		{
+			name: "assign to readonly slice element",
+			bt: `platform test
+fn run(_: mut E*;) -> Status {
+    let a: i64[] = new [1, 2]
+    a[0] = 3
+    return Status.Ok
+}`,
+			wantSub: "non-mutable slice",
+		},
+		{
+			name: "missing hash on mut slice arg",
+			bt: `platform test
+fn fill(buf: mut i64[]) { buf[0] = 1 }
+fn run(_: mut E*;) -> Status {
+    let a: mut i64[] = new [0; 2]
+    fill(a)
+    return Status.Ok
+}`,
+			wantSub: "requires '#'",
+		},
+		{
+			name: "hash on readonly slice arg",
+			bt: `platform test
+fn read_s(xs: i64[]) -> i64 { return xs.len() }
+fn run(_: mut E*;) -> Status {
+    let a: mut i64[] = new [0; 2]
+    let _n: i64 = read_s(#a)
+    return Status.Ok
+}`,
+			wantSub: "cannot use '#'",
+		},
+		{
+			name: "escape slice via return without keep",
+			bt: `platform test
+fn bad() -> i64[] {
+    arena {
+        let a: i64[] = new [1, 2]
+        return a
+    }
+}
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "without 'keep'",
+		},
+		{
+			name: "empty new [] without type context",
+			bt: `platform test
+fn run(_: mut E*;) -> Status {
+    let a = new []
+    return Status.Ok
+}`,
+			wantSub: "requires a slice type",
+		},
+		{
+			name: "slice of effect type",
+			bt: `platform test
+fn bad(es: E[]) {}
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "cannot create slice of effect type",
+		},
+	}
+
+	for _, tc := range cases {
+		_, err := checkPair(t, sampleBP, tc.bt)
+		if err == nil {
+			t.Errorf("%s: expected error containing %q, got nil", tc.name, tc.wantSub)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.wantSub) {
+			t.Errorf("%s: error %q does not contain %q", tc.name, err.Error(), tc.wantSub)
+		}
+	}
+}

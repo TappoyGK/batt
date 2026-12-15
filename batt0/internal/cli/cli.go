@@ -20,7 +20,7 @@ import (
 	"batt0/internal/token"
 )
 
-const Version = "0.1.0-batt0.6"
+const Version = "0.1.0-batt0.7"
 
 type IO struct {
 	Stdout io.Writer

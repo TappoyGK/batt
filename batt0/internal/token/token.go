@@ -71,6 +71,8 @@ const (
 	RPAREN   // )
 	LBRACE   // {
 	RBRACE   // }
+	LBRACK   // [
+	RBRACK   // ]
 )
 
 var kindNames = map[Kind]string{
@@ -135,6 +137,8 @@ var kindNames = map[Kind]string{
 	RPAREN:   ")",
 	LBRACE:   "{",
 	RBRACE:   "}",
+	LBRACK:   "[",
+	RBRACK:   "]",
 }
 
 func (k Kind) String() string {

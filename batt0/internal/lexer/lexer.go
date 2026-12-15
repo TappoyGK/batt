@@ -263,6 +263,10 @@ func Lex(filename, src string) ([]token.Token, error) {
 			emit(token.LBRACE, "{", p)
 		case '}':
 			emit(token.RBRACE, "}", p)
+		case '[':
+			emit(token.LBRACK, "[", p)
+		case ']':
+			emit(token.RBRACK, "]", p)
 		default:
 			r, _ := utf8.DecodeRuneInString(src[i:])
 			return nil, fmt.Errorf("%s: unexpected character %q", p, r)

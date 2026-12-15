@@ -3,10 +3,11 @@ package ast
 import "batt0/internal/token"
 
 type TypeExpr struct {
-	Pos   token.Pos
-	IsMut bool
-	IsPtr bool
-	Name  string
+	Pos     token.Pos
+	IsMut   bool
+	IsPtr   bool
+	IsSlice bool
+	Name    string
 }
 
 type Param struct {
@@ -71,10 +72,12 @@ func (*LetStmt) stmtNode()        {}
 func (s *LetStmt) Span() token.Pos { return s.Pos }
 
 type AssignStmt struct {
-	Pos       token.Pos
-	DerefExpr Expr     // non-nil for `*expr = value`
-	Target    []string // e.g. ["x"] or ["x", "code"] when DerefExpr == nil
-	Value     Expr
+	Pos         token.Pos
+	DerefExpr   Expr     // non-nil for `*expr = value`
+	IndexTarget string   // non-empty for `ident[index] = value`
+	IndexExpr   Expr     // non-nil when IndexTarget != ""
+	Target      []string // e.g. ["x"] or ["x", "code"] when DerefExpr == nil and IndexTarget == ""
+	Value       Expr
 }
 
 func (*AssignStmt) stmtNode()        {}
@@ -262,6 +265,35 @@ type NewExpr struct {
 
 func (*NewExpr) exprNode()        {}
 func (e *NewExpr) Span() token.Pos { return e.Pos }
+
+type NewSliceExpr struct {
+	Pos     token.Pos
+	Elems   []Expr // non-empty for `new [e1, e2, ...]`, empty for `new []` (when Init == nil)
+	Init    Expr   // non-nil for `new [init; len]`
+	LenExpr Expr   // non-nil for `new [init; len]`
+}
+
+func (*NewSliceExpr) exprNode()        {}
+func (e *NewSliceExpr) Span() token.Pos { return e.Pos }
+
+type IndexExpr struct {
+	Pos   token.Pos
+	X     Expr
+	Index Expr
+}
+
+func (*IndexExpr) exprNode()        {}
+func (e *IndexExpr) Span() token.Pos { return e.Pos }
+
+type SliceExpr struct {
+	Pos  token.Pos
+	X    Expr
+	Low  Expr // nil if omitted
+	High Expr // nil if omitted
+}
+
+func (*SliceExpr) exprNode()        {}
+func (e *SliceExpr) Span() token.Pos { return e.Pos }
 
 type KeepExpr struct {
 	Pos  token.Pos

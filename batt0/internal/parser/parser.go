@@ -544,14 +544,21 @@ func (p *Parser) parseType() (ast.TypeExpr, error) {
 		return ast.TypeExpr{}, err
 	}
 	isPtr := false
+	isSlice := false
 	if p.cur().Kind == token.STAR {
 		isPtr = true
 		p.next()
+	} else if p.cur().Kind == token.LBRACK {
+		p.next()
+		if _, err := p.expect(token.RBRACK); err != nil {
+			return ast.TypeExpr{}, err
+		}
+		isSlice = true
 	}
-	if isMut && !isPtr {
-		return ast.TypeExpr{}, fmt.Errorf("%s: 'mut' type requires pointer '*' (did you mean 'mut %s*'?)", tok.Pos, nameTok.Lit)
+	if isMut && !isPtr && !isSlice {
+		return ast.TypeExpr{}, fmt.Errorf("%s: 'mut' type requires pointer '*' or slice '[]' (did you mean 'mut %s*' or 'mut %s[]'?)", tok.Pos, nameTok.Lit, nameTok.Lit)
 	}
-	return ast.TypeExpr{Pos: tok.Pos, IsMut: isMut, IsPtr: isPtr, Name: nameTok.Lit}, nil
+	return ast.TypeExpr{Pos: tok.Pos, IsMut: isMut, IsPtr: isPtr, IsSlice: isSlice, Name: nameTok.Lit}, nil
 }
 
 // Block = "{" [ newline ] [ StatementList [ newline ] ] "}" .
@@ -638,6 +645,26 @@ func (p *Parser) parseStmt() (ast.Stmt, error) {
 		}
 		return &ast.ReturnStmt{Pos: tok.Pos, Value: val}, nil
 	case token.IDENT:
+		if p.isIndexAssignTarget() {
+			startPos := tok.Pos
+			idTok := p.next()
+			p.next() // '['
+			idxExpr, err := p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(token.RBRACK); err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(token.ASSIGN); err != nil {
+				return nil, err
+			}
+			val, err := p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			return &ast.AssignStmt{Pos: startPos, IndexTarget: idTok.Lit, IndexExpr: idxExpr, Value: val}, nil
+		}
 		if p.isAssignTarget() {
 			startPos := tok.Pos
 			var target []string
@@ -703,6 +730,27 @@ func (p *Parser) parseLetStmt() (*ast.LetStmt, error) {
 		Type:  typ,
 		Value: val,
 	}, nil
+}
+
+func (p *Parser) isIndexAssignTarget() bool {
+	if p.peekAt(1).Kind != token.LBRACK {
+		return false
+	}
+	depth := 0
+	for off := 1; ; off++ {
+		k := p.peekAt(off).Kind
+		if k == token.EOF || k == token.NEWLINE {
+			return false
+		}
+		if k == token.LBRACK {
+			depth++
+		} else if k == token.RBRACK {
+			depth--
+			if depth == 0 {
+				return p.peekAt(off+1).Kind == token.ASSIGN
+			}
+		}
+	}
 }
 
 func (p *Parser) isAssignTarget() bool {
@@ -959,6 +1007,44 @@ func (p *Parser) parseUnary() (ast.Expr, error) {
 	switch p.cur().Kind {
 	case token.NEW:
 		tok := p.next()
+		if p.cur().Kind == token.LBRACK {
+			p.next() // '['
+			if p.cur().Kind == token.RBRACK {
+				p.next() // ']'
+				return &ast.NewSliceExpr{Pos: tok.Pos}, nil
+			}
+			first, err := p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			if p.cur().Kind == token.SEMI {
+				p.next() // ';'
+				lenExpr, err := p.parseExpr()
+				if err != nil {
+					return nil, err
+				}
+				if _, err := p.expect(token.RBRACK); err != nil {
+					return nil, err
+				}
+				return &ast.NewSliceExpr{Pos: tok.Pos, Init: first, LenExpr: lenExpr}, nil
+			}
+			elems := []ast.Expr{first}
+			for p.cur().Kind == token.COMMA {
+				p.next()
+				if p.cur().Kind == token.RBRACK {
+					break
+				}
+				el, err := p.parseExpr()
+				if err != nil {
+					return nil, err
+				}
+				elems = append(elems, el)
+			}
+			if _, err := p.expect(token.RBRACK); err != nil {
+				return nil, err
+			}
+			return &ast.NewSliceExpr{Pos: tok.Pos, Elems: elems}, nil
+		}
 		inner, err := p.parseExpr()
 		if err != nil {
 			return nil, err
@@ -1024,6 +1110,47 @@ func (p *Parser) parsePrimaryExpr() (ast.Expr, error) {
 				return nil, err
 			}
 			expr = call
+		case token.LBRACK:
+			p.next() // '['
+			if p.cur().Kind == token.COLON {
+				p.next() // ':'
+				var high ast.Expr
+				if p.cur().Kind != token.RBRACK {
+					var err error
+					high, err = p.parseExpr()
+					if err != nil {
+						return nil, err
+					}
+				}
+				if _, err := p.expect(token.RBRACK); err != nil {
+					return nil, err
+				}
+				expr = &ast.SliceExpr{Pos: tok.Pos, X: expr, Low: nil, High: high}
+			} else {
+				first, err := p.parseExpr()
+				if err != nil {
+					return nil, err
+				}
+				if p.cur().Kind == token.COLON {
+					p.next() // ':'
+					var high ast.Expr
+					if p.cur().Kind != token.RBRACK {
+						high, err = p.parseExpr()
+						if err != nil {
+							return nil, err
+						}
+					}
+					if _, err := p.expect(token.RBRACK); err != nil {
+						return nil, err
+					}
+					expr = &ast.SliceExpr{Pos: tok.Pos, X: expr, Low: first, High: high}
+				} else {
+					if _, err := p.expect(token.RBRACK); err != nil {
+						return nil, err
+					}
+					expr = &ast.IndexExpr{Pos: tok.Pos, X: expr, Index: first}
+				}
+			}
 		default:
 			return expr, nil
 		}

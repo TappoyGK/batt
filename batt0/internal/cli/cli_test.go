@@ -346,3 +346,124 @@ fn app_main(out: mut Out*;) -> Status {
 		t.Fatalf("expected VERIFICATION SUCCESSFUL, got:\n%s", out.String())
 	}
 }
+
+func TestSliceRunAndVerify(t *testing.T) {
+	tmpPlat := t.TempDir()
+	pfDir := filepath.Join(tmpPlat, "slicetest")
+	if err := os.MkdirAll(filepath.Join(pfDir, "impl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "platform.toml"), []byte("name = \"slicetest\"\nversion = \"0.1.0\"\nbp = \"slicetest.bp\"\nimpl = [\"impl/a.c\"]\n[verify]\nunwind = 6\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bp := `effect Out
+enum Status {
+    Ok = 0,
+    Err = 1,
+}
+entry fn app_main(out: mut Out*;) -> Status
+extern fn Out.#print_i64(n: i64)
+extern fn Out.#print_text(s: text)
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "slicetest.bp"), []byte(bp), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	implC := `#include "slicetest.h"
+#include <inttypes.h>
+#include <stdio.h>
+
+struct batt_Out {
+    int dummy;
+};
+
+void batt_Out_print_i64(batt_arena *, batt_Out *, int64_t n) {
+    printf("%" PRId64 "\n", n);
+}
+
+void batt_Out_print_text(batt_arena *, batt_Out *, batt_text s) {
+    printf("%.*s\n", (int)s.len, (const char *)s.ptr);
+}
+
+int main(void) {
+    batt_arena arena = batt_arena_init_growable(256);
+    batt_Out out = {0};
+    batt_Status st = batt_app_main(&arena, &out);
+    batt_arena_destroy(&arena);
+    return (int)st;
+}
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "impl", "a.c"), []byte(implC), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	appBT := filepath.Join(tmpPlat, "app.bt")
+	appSrc := `platform slicetest
+
+type SmallInt = i64 where self >= 0 && self <= 1000
+
+fn fill(buf: mut SmallInt[], v: SmallInt) {
+    let mut i: i64 = 0
+    while i < buf.len() {
+        buf[i] = v
+        i = i + 1
+    }
+}
+
+fn sum(xs: SmallInt[]) -> i64 {
+    let mut total: i64 = 0
+    let mut i: i64 = 0
+    while i < xs.len() {
+        total = total + xs[i]
+        i = i + 1
+    }
+    return total
+}
+
+fn make_kept_slice() -> SmallInt[] {
+    arena {
+        let a: mut SmallInt[] = new [0; 4]
+        fill(#a, 5)
+        a[1] = 10
+        a[2] = 20
+        return keep a[1:3]
+    }
+}
+
+fn app_main(out: mut Out*;) -> Status {
+    let kept: SmallInt[] = make_kept_slice()
+    let lit: SmallInt[] = new [1, 2, 3]
+    let empty: SmallInt[] = new []
+    out->#print_i64(sum(kept) + sum(lit) + empty.len())
+    let msg: text = "hello, world"
+    out->#print_text(msg[7:])
+    return Status.Ok
+}
+`
+	if err := os.WriteFile(appBT, []byte(appSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Run with Clang
+	var out, errBuf bytes.Buffer
+	code := Run([]string{"run", appBT, "-P", tmpPlat}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("slicetest run failed (code %d): stderr=%s", code, errBuf.String())
+	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("expected zero compiler/runtime stderr, got: %s", errBuf.String())
+	}
+	wantOut := "36\nworld\n"
+	if out.String() != wantOut {
+		t.Fatalf("expected stdout %q, got %q", wantOut, out.String())
+	}
+
+	// 2. Verify pure functions with real CBMC
+	out.Reset()
+	errBuf.Reset()
+	code = Run([]string{"verify", appBT, "-P", tmpPlat}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("slicetest verify failed (code %d): stdout=%s stderr=%s", code, out.String(), errBuf.String())
+	}
+	if !strings.Contains(out.String(), "VERIFICATION SUCCESSFUL") {
+		t.Fatalf("expected VERIFICATION SUCCESSFUL, got:\n%s", out.String())
+	}
+}
