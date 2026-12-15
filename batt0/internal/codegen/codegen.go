@@ -296,9 +296,69 @@ func (em *emitter) funcNeedsCallWrapper(fi *checker.FuncInfo) bool {
 }
 
 func EmitSource(prog *checker.CheckedProgram, headerName string) string {
+	return emitSourceWithMode(prog, headerName, false)
+}
+
+// EmitSourceModular emits C23 source where pure functions that have loops and contracts/refined return
+// are replaced with contract summary stubs for modular CBMC verification of callers.
+func EmitSourceModular(prog *checker.CheckedProgram, headerName string) string {
+	return emitSourceWithMode(prog, headerName, true)
+}
+
+func HasLoop(stmts []ast.Stmt) bool {
+	for _, st := range stmts {
+		switch s := st.(type) {
+		case *ast.WhileStmt:
+			return true
+		case *ast.IfStmt:
+			if HasLoop(s.Then.Stmts) {
+				return true
+			}
+			if s.ElseIf != nil && HasLoop([]ast.Stmt{s.ElseIf}) {
+				return true
+			}
+			if s.ElseBody != nil && HasLoop(s.ElseBody.Stmts) {
+				return true
+			}
+		case *ast.MatchStmt:
+			for _, arm := range s.Arms {
+				if HasLoop(arm.Body.Stmts) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func canSummarize(fi *checker.FuncInfo) bool {
+	if fi.IsEntry || fi.Sig.HasSemi {
+		return false
+	}
+	if !HasLoop(fi.Decl.Body.Stmts) {
+		return false
+	}
+	if hasEnsures(fi) {
+		return true
+	}
+	if fi.Sig.ReturnType != nil && fi.Sig.ReturnType.IsRefined() {
+		return true
+	}
+	return false
+}
+
+func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular bool) string {
 	var b strings.Builder
 	em := &emitter{prog: prog}
 	fmt.Fprintf(&b, "#include %q\n\n", headerName)
+	if modular {
+		b.WriteString("#ifdef __CPROVER__\n")
+		b.WriteString("extern bool nondet_bool(void);\n")
+		b.WriteString("extern uint8_t nondet_uint8_t(void);\n")
+		b.WriteString("extern int32_t nondet_int32_t(void);\n")
+		b.WriteString("extern int64_t nondet_int64_t(void);\n")
+		b.WriteString("#endif\n\n")
+	}
 
 	// Types declared in source file
 	for _, d := range prog.Source.Types {
@@ -428,6 +488,11 @@ func EmitSource(prog *checker.CheckedProgram, headerName string) string {
 		}
 		for _, u := range unused {
 			fmt.Fprintf(&b, "    (void)%s;\n", u)
+		}
+		if modular && canSummarize(fi) {
+			em.emitSummaryBody(&b, fi)
+			b.WriteString("}\n")
+			continue
 		}
 		emitParamRefinementChecks(&b, fn.Sig, fi.Sig, false, "    ")
 		em.emitFuncRequires(&b, fi, false)
@@ -845,6 +910,100 @@ func cStringLit(s string) string {
 	return b.String()
 }
 
+func (em *emitter) emitSummaryBody(b *strings.Builder, fi *checker.FuncInfo) {
+	if fi.Sig.ReturnType == nil {
+		for _, p := range fi.Decl.Sig.PureParams {
+			if p.Name != "_" {
+				fmt.Fprintf(b, "    (void)%s;\n", p.Name)
+			}
+		}
+		return
+	}
+	rt := *fi.Sig.ReturnType
+	emitNondetInit(b, em.prog, rt, "_batt_result", "ret", "    ")
+	if rt.IsRefined() {
+		emitRefinementCheck(b, rt.Named.Name, "_batt_result", false, "    ")
+	}
+	if rt.Named != nil && rt.Named.Underlying().Kind == checker.KindStruct {
+		st := rt.Named.Underlying()
+		for _, f := range st.FieldList {
+			if f.Type.IsRefined() {
+				emitRefinementCheck(b, f.Type.Named.Name, "_batt_result."+f.Name, false, "    ")
+			}
+		}
+	}
+	emitContractChecksIndented(b, em, fi.Decl.Contracts, true, false, fi.Decl.Name, "    ")
+	b.WriteString("    return _batt_result;\n")
+}
+
+func emitNondetInit(b *strings.Builder, prog *checker.CheckedProgram, pt checker.Type, varName, suffix, indent string) {
+	u := pt.Named.Underlying()
+	switch u.Kind {
+	case checker.KindBool:
+		fmt.Fprintf(b, "%s%s %s = nondet_bool();\n", indent, cResolvedType(pt), varName)
+	case checker.KindU8:
+		fmt.Fprintf(b, "%s%s %s = nondet_uint8_t();\n", indent, cResolvedType(pt), varName)
+	case checker.KindI64:
+		fmt.Fprintf(b, "%s%s %s = nondet_int64_t();\n", indent, cResolvedType(pt), varName)
+	case checker.KindEnum:
+		fmt.Fprintf(b, "%sint32_t raw_%s = nondet_int32_t();\n", indent, suffix)
+		var conds []string
+		for _, item := range u.EnumDecl.Items {
+			conds = append(conds, fmt.Sprintf("raw_%s == batt_%s_%s", suffix, u.Name, item.Name))
+		}
+		if len(conds) > 0 {
+			fmt.Fprintf(b, "%s__CPROVER_assume(%s);\n", indent, strings.Join(conds, " || "))
+		}
+		fmt.Fprintf(b, "%s%s %s = (%s)raw_%s;\n", indent, cResolvedType(pt), varName, cResolvedType(pt), suffix)
+	case checker.KindTaggedEnum:
+		fmt.Fprintf(b, "%sint32_t tag_%s = nondet_int32_t();\n", indent, suffix)
+		var conds []string
+		for _, vi := range u.VariantList {
+			conds = append(conds, fmt.Sprintf("tag_%s == batt_%s_tag_%s", suffix, u.Name, vi.Name))
+		}
+		if len(conds) > 0 {
+			fmt.Fprintf(b, "%s__CPROVER_assume(%s);\n", indent, strings.Join(conds, " || "))
+		}
+		fmt.Fprintf(b, "%s%s %s = {0};\n", indent, cResolvedType(pt), varName)
+		fmt.Fprintf(b, "%s%s.tag = (batt_%s_tag)tag_%s;\n", indent, varName, u.Name, suffix)
+		if u.HasAnyPayload() {
+			for _, vi := range u.VariantList {
+				if vi.Payload != nil {
+					fmt.Fprintf(b, "%sif (%s.tag == batt_%s_tag_%s) {\n", indent, varName, u.Name, vi.Name)
+					emitNondetInit(b, prog, *vi.Payload, fmt.Sprintf("pay_%s_%s", suffix, vi.Name), suffix+"_"+vi.Name, indent+"    ")
+					fmt.Fprintf(b, "%s    %s.data.%s = pay_%s_%s;\n", indent, varName, vi.Name, suffix, vi.Name)
+					fmt.Fprintf(b, "%s}\n", indent)
+				}
+			}
+		}
+	case checker.KindStruct:
+		fmt.Fprintf(b, "%s%s %s;\n", indent, cResolvedType(pt), varName)
+		for _, f := range u.FieldList {
+			fv := fmt.Sprintf("f_%s_%s", suffix, f.Name)
+			emitNondetInit(b, prog, f.Type, fv, suffix+"_"+f.Name, indent)
+			if f.Type.IsRefined() {
+				fmt.Fprintf(b, "%s__CPROVER_assume(_batt_pred_%s(%s));\n", indent, f.Type.Named.Name, fv)
+			}
+			fmt.Fprintf(b, "%s%s.%s = %s;\n", indent, varName, f.Name, fv)
+		}
+	case checker.KindText:
+		b.WriteString("#ifdef BATT_VERIFY_CI\n")
+		fmt.Fprintf(b, "%suint8_t buf_%s[4];\n", indent, suffix)
+		fmt.Fprintf(b, "%sfor (size_t k_%s = 0; k_%s < 4; k_%s++) { buf_%s[k_%s] = nondet_uint8_t(); }\n", indent, suffix, suffix, suffix, suffix, suffix)
+		fmt.Fprintf(b, "%sint64_t len_%s = nondet_int64_t();\n", indent, suffix)
+		fmt.Fprintf(b, "%s__CPROVER_assume(len_%s >= 0 && len_%s <= 4);\n", indent, suffix, suffix)
+		b.WriteString("#else\n")
+		fmt.Fprintf(b, "%suint8_t buf_%s[2];\n", indent, suffix)
+		fmt.Fprintf(b, "%sfor (size_t k_%s = 0; k_%s < 2; k_%s++) { buf_%s[k_%s] = nondet_uint8_t(); }\n", indent, suffix, suffix, suffix, suffix, suffix)
+		fmt.Fprintf(b, "%sint64_t len_%s = nondet_int64_t();\n", indent, suffix)
+		fmt.Fprintf(b, "%s__CPROVER_assume(len_%s >= 0 && len_%s <= 2);\n", indent, suffix, suffix)
+		b.WriteString("#endif\n")
+		fmt.Fprintf(b, "%s%s %s = { .ptr = buf_%s, .len = (size_t)len_%s };\n", indent, cResolvedType(pt), varName, suffix, suffix)
+	default:
+		fmt.Fprintf(b, "%s%s %s = {0};\n", indent, cResolvedType(pt), varName)
+	}
+}
+
 // EmitPureHarness appends a CBMC verification harness for a pure function.
 func EmitPureHarness(prog *checker.CheckedProgram, fn *ast.FuncDecl) string {
 	var b strings.Builder
@@ -857,37 +1016,7 @@ func EmitPureHarness(prog *checker.CheckedProgram, fn *ast.FuncDecl) string {
 	var callArgs []string
 	for i, pt := range fi.Sig.PureParams {
 		argName := fmt.Sprintf("arg_%d", i)
-		u := pt.Named.Underlying()
-		switch u.Kind {
-		case checker.KindBool:
-			fmt.Fprintf(&b, "    %s %s = nondet_bool();\n", cResolvedType(pt), argName)
-		case checker.KindU8:
-			fmt.Fprintf(&b, "    %s %s = nondet_uint8_t();\n", cResolvedType(pt), argName)
-		case checker.KindI64:
-			fmt.Fprintf(&b, "    %s %s = nondet_int64_t();\n", cResolvedType(pt), argName)
-		case checker.KindEnum:
-			fmt.Fprintf(&b, "    int32_t raw_%d = nondet_int32_t();\n", i)
-			var conds []string
-			for _, decl := range prog.Platform.Decls {
-				if ed, ok := decl.(*ast.EnumDecl); ok && ed.Name == u.Name {
-					for _, item := range ed.Items {
-						conds = append(conds, fmt.Sprintf("raw_%d == batt_%s_%s", i, ed.Name, item.Name))
-					}
-				}
-			}
-			if len(conds) > 0 {
-				fmt.Fprintf(&b, "    __CPROVER_assume(%s);\n", strings.Join(conds, " || "))
-			}
-			fmt.Fprintf(&b, "    %s %s = (%s)raw_%d;\n", cResolvedType(pt), argName, cResolvedType(pt), i)
-		case checker.KindText:
-			fmt.Fprintf(&b, "    uint8_t buf_%d[4];\n", i)
-			fmt.Fprintf(&b, "    for (size_t k_%d = 0; k_%d < 4; k_%d++) { buf_%d[k_%d] = nondet_uint8_t(); }\n", i, i, i, i, i)
-			fmt.Fprintf(&b, "    int64_t len_%d = nondet_int64_t();\n", i)
-			fmt.Fprintf(&b, "    __CPROVER_assume(len_%d >= 0 && len_%d <= 4);\n", i, i)
-			fmt.Fprintf(&b, "    %s %s = { .ptr = buf_%d, .len = (size_t)len_%d };\n", cResolvedType(pt), argName, i, i)
-		default:
-			fmt.Fprintf(&b, "    %s %s = {0};\n", cResolvedType(pt), argName)
-		}
+		emitNondetInit(&b, prog, pt, argName, fmt.Sprintf("%d", i), "    ")
 		if pt.IsRefined() {
 			fmt.Fprintf(&b, "    __CPROVER_assume(_batt_pred_%s(%s));\n", pt.Named.Name, argName)
 		}

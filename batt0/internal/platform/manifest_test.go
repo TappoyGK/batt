@@ -21,6 +21,9 @@ pkg_config = ["sdl3"]
 ldflags = ["-framework", "Cocoa"]
 
 [verify]
+unwind = 8
+
+[verify.ci]
 unwind = 16
 `
 	m, err := ParseManifest("platform.toml", toml)
@@ -33,8 +36,8 @@ unwind = 16
 	if len(m.Build.PkgConfig) != 1 || m.Build.PkgConfig[0] != "sdl3" {
 		t.Fatalf("unexpected pkg_config: %+v", m.Build.PkgConfig)
 	}
-	if m.Verify.Unwind != 16 {
-		t.Fatalf("unexpected unwind: %d", m.Verify.Unwind)
+	if m.EffectiveVerify(false).Unwind != 8 || m.EffectiveVerify(true).Unwind != 16 {
+		t.Fatalf("unexpected verify unwind: default=%d ci=%d", m.EffectiveVerify(false).Unwind, m.EffectiveVerify(true).Unwind)
 	}
 }
 

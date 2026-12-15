@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -9,15 +10,17 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"batt0/internal/ast"
 	"batt0/internal/checker"
 	"batt0/internal/codegen"
 	"batt0/internal/parser"
 	"batt0/internal/platform"
+	"batt0/internal/token"
 )
 
-const Version = "0.1.0-batt0.3"
+const Version = "0.1.0-batt0.4"
 
 type IO struct {
 	Stdout io.Writer
@@ -81,6 +84,8 @@ type commonOpts struct {
 	cbmc          string
 	output        string
 	unwind        int
+	ci            bool
+	timeoutSec    int
 	mocks         []string
 	cbmcArgs      []string
 	file          string
@@ -131,6 +136,24 @@ func parseArgs(cmd string, args []string) (*commonOpts, error) {
 				return nil, fmt.Errorf("%s requires an output path", a)
 			}
 			opts.output = args[i]
+		case "--ci":
+			if cmd != "verify" {
+				return nil, fmt.Errorf("--ci is only allowed with the verify command")
+			}
+			opts.ci = true
+		case "--timeout":
+			if cmd != "verify" {
+				return nil, fmt.Errorf("--timeout is only allowed with the verify command")
+			}
+			i++
+			if i >= len(args) {
+				return nil, fmt.Errorf("--timeout requires an integer (seconds)")
+			}
+			n, err := strconv.Atoi(args[i])
+			if err != nil || n <= 0 {
+				return nil, fmt.Errorf("--timeout must be a positive integer")
+			}
+			opts.timeoutSec = n
 		case "--unwind":
 			if cmd != "verify" {
 				return nil, fmt.Errorf("--unwind is only allowed with the verify command")
@@ -407,6 +430,53 @@ func BuildCBMCBaseArgs(unwind int, extra []string) []string {
 	return args
 }
 
+type nestedLoopInfo struct {
+	pos   token.Pos
+	depth int
+}
+
+func findNestedLoops(stmts []ast.Stmt, depth int) []nestedLoopInfo {
+	var res []nestedLoopInfo
+	for _, st := range stmts {
+		switch s := st.(type) {
+		case *ast.WhileStmt:
+			nextDepth := depth + 1
+			if nextDepth >= 2 {
+				res = append(res, nestedLoopInfo{pos: s.Pos, depth: nextDepth})
+			}
+			res = append(res, findNestedLoops(s.Body.Stmts, nextDepth)...)
+		case *ast.IfStmt:
+			res = append(res, findNestedLoops(s.Then.Stmts, depth)...)
+			if s.ElseIf != nil {
+				res = append(res, findNestedLoops([]ast.Stmt{s.ElseIf}, depth)...)
+			}
+			if s.ElseBody != nil {
+				res = append(res, findNestedLoops(s.ElseBody.Stmts, depth)...)
+			}
+		case *ast.MatchStmt:
+			for _, arm := range s.Arms {
+				res = append(res, findNestedLoops(arm.Body.Stmts, depth)...)
+			}
+		}
+	}
+	return res
+}
+
+func printSlowHints(w io.Writer, fnName string, fn *ast.FuncDecl, ci bool) {
+	if fn != nil {
+		loops := findNestedLoops(fn.Body.Stmts, 0)
+		for _, nl := range loops {
+			fmt.Fprintf(w, "  hint: %s: nested loop (depth %d) inside %s\n", nl.pos, nl.depth, fnName)
+		}
+		if len(loops) > 0 {
+			fmt.Fprintf(w, "  hint: extract the inner loop into a pure function with `ensures`, or use `--unwind`\n")
+		}
+	}
+	if !ci {
+		fmt.Fprintf(w, "  hint: use `--ci` for deeper CI verification or `--timeout <sec>` to bound verification time\n")
+	}
+}
+
 func runVerify(args []string, stdio IO) int {
 	opts, err := parseArgs("verify", args)
 	if err != nil {
@@ -423,9 +493,10 @@ func runVerify(args []string, stdio IO) int {
 		return 1
 	}
 
+	vcfg := m.EffectiveVerify(opts.ci)
 	unwind := opts.unwind
 	if unwind == 0 {
-		unwind = m.Verify.Unwind
+		unwind = vcfg.Unwind
 	}
 
 	mockPaths := opts.mocks
@@ -442,76 +513,128 @@ func runVerify(args []string, stdio IO) int {
 
 	headerName := m.Name + ".h"
 	headerPath := filepath.Join(tmpDir, headerName)
-	appCPath := filepath.Join(tmpDir, "app.c")
-
 	if err := os.WriteFile(headerPath, []byte(codegen.EmitHeader(prog.Platform)), 0o644); err != nil {
 		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 1
 	}
 
-	appSrc := codegen.EmitSource(prog, headerName)
-	baseArgs := BuildCBMCBaseArgs(unwind, opts.cbmcArgs)
-
-	if len(mockPaths) > 0 {
-		if err := os.WriteFile(appCPath, []byte(appSrc), 0o644); err != nil {
-			fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
-			return 1
-		}
-		cbmcArgs := []string{"-I", tmpDir, appCPath}
-		cbmcArgs = append(cbmcArgs, mockPaths...)
-		cbmcArgs = append(cbmcArgs, baseArgs...)
-
-		fmt.Fprintf(stdio.Stdout, "[batt verify] scope: full program (with mock), unwind=%d\n", unwind)
-		if code := execCBMC(opts.cbmc, cbmcArgs, stdio); code != 0 {
-			return code
-		}
-		return 0
+	extraArgs := append([]string(nil), opts.cbmcArgs...)
+	if opts.ci {
+		extraArgs = append(extraArgs, "-DBATT_VERIFY_CI")
+	}
+	baseArgs := BuildCBMCBaseArgs(unwind, extraArgs)
+	profileName := "default"
+	if opts.ci {
+		profileName = "ci"
 	}
 
-	// No mock: verify pure functions only
+	// Collect pure functions for modular per-function verification
 	var pureFuncs []*ast.FuncDecl
 	for _, fn := range prog.Source.Funcs {
 		if !fn.Sig.HasSemi {
 			pureFuncs = append(pureFuncs, fn)
 		}
 	}
-	fmt.Fprintf(stdio.Stdout, "[batt verify] scope: pure functions only (no platform mock; effect/entry functions not verified), unwind=%d\n", unwind)
-	if len(pureFuncs) == 0 {
-		fmt.Fprintln(stdio.Stdout, "[batt verify] no pure functions to verify")
-		return 0
+
+	if len(mockPaths) > 0 {
+		fmt.Fprintf(stdio.Stdout, "[batt verify] scope: full program (with mock, modular), profile=%s, unwind=%d\n", profileName, unwind)
+	} else {
+		fmt.Fprintf(stdio.Stdout, "[batt verify] scope: pure functions only (no platform mock; effect/entry functions not verified), profile=%s, unwind=%d\n", profileName, unwind)
+		if len(pureFuncs) == 0 {
+			fmt.Fprintln(stdio.Stdout, "[batt verify] no pure functions to verify")
+			return 0
+		}
 	}
 
-	var combined bytes.Buffer
-	combined.WriteString(appSrc)
-	for _, fn := range pureFuncs {
-		combined.WriteString(codegen.EmitPureHarness(prog, fn))
-	}
-	if err := os.WriteFile(appCPath, combined.Bytes(), 0o644); err != nil {
-		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
-		return 1
+	// 1. Verify each pure function individually
+	if len(pureFuncs) > 0 {
+		pureCPath := filepath.Join(tmpDir, "pure.c")
+		var combined bytes.Buffer
+		combined.WriteString(codegen.EmitSource(prog, headerName))
+		for _, fn := range pureFuncs {
+			combined.WriteString(codegen.EmitPureHarness(prog, fn))
+		}
+		if err := os.WriteFile(pureCPath, combined.Bytes(), 0o644); err != nil {
+			fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
+			return 1
+		}
+		for _, fn := range pureFuncs {
+			cbmcArgs := []string{"-I", tmpDir, pureCPath, "--function", "batt_verify_" + fn.Name}
+			cbmcArgs = append(cbmcArgs, baseArgs...)
+			if code := runCBMCUnit(opts.cbmc, cbmcArgs, fn.Name, fn, opts.timeoutSec, opts.ci, stdio); code != 0 {
+				return code
+			}
+		}
 	}
 
-	for _, fn := range pureFuncs {
-		cbmcArgs := []string{"-I", tmpDir, appCPath, "--function", "batt_verify_" + fn.Name}
+	// 2. If mock is present, verify entry/main using contract summary stubs for verified pure loop functions
+	if len(mockPaths) > 0 {
+		appCPath := filepath.Join(tmpDir, "app.c")
+		if err := os.WriteFile(appCPath, []byte(codegen.EmitSourceModular(prog, headerName)), 0o644); err != nil {
+			fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
+			return 1
+		}
+		cbmcArgs := []string{"-I", tmpDir, appCPath}
+		cbmcArgs = append(cbmcArgs, mockPaths...)
 		cbmcArgs = append(cbmcArgs, baseArgs...)
-		fmt.Fprintf(stdio.Stdout, "[batt verify] verifying pure function %s...\n", fn.Name)
-		if code := execCBMC(opts.cbmc, cbmcArgs, stdio); code != 0 {
+		var entryFn *ast.FuncDecl
+		for _, fn := range prog.Source.Funcs {
+			if prog.Funcs[fn.Name].IsEntry {
+				entryFn = fn
+				break
+			}
+		}
+		if code := runCBMCUnit(opts.cbmc, cbmcArgs, "main", entryFn, opts.timeoutSec, opts.ci, stdio); code != 0 {
 			return code
 		}
 	}
+
+	fmt.Fprintln(stdio.Stdout, "VERIFICATION SUCCESSFUL")
 	return 0
 }
 
-func execCBMC(cbmcBin string, args []string, stdio IO) int {
-	cmd := exec.Command(cbmcBin, args...)
-	cmd.Stdout = stdio.Stdout
-	cmd.Stderr = stdio.Stderr
-	if err := cmd.Run(); err != nil {
+func runCBMCUnit(cbmcBin string, args []string, label string, fn *ast.FuncDecl, timeoutSec int, ci bool, stdio IO) int {
+	ctx := context.Background()
+	var cancel context.CancelFunc
+	if timeoutSec > 0 {
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
+		defer cancel()
+	}
+	start := time.Now()
+	cmd := exec.CommandContext(ctx, cbmcBin, args...)
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	err := cmd.Run()
+	elapsed := time.Since(start)
+
+	if timeoutSec > 0 && ctx.Err() == context.DeadlineExceeded {
+		fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... TIMEOUT (>%ds)\n", label, timeoutSec)
+		printSlowHints(stdio.Stdout, label, fn, ci)
+		return 1
+	}
+	if err != nil {
+		fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... FAIL (%.2fs)\n", label, elapsed.Seconds())
+		if outBuf.Len() > 0 {
+			stdio.Stdout.Write(outBuf.Bytes())
+		}
+		if errBuf.Len() > 0 {
+			stdio.Stderr.Write(errBuf.Bytes())
+		}
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			return exitErr.ExitCode()
 		}
 		fmt.Fprintf(stdio.Stderr, "error: failed to run CBMC (%s): %v\n", cbmcBin, err)
 		return 1
+	}
+
+	status := "PASS"
+	if elapsed >= 3*time.Second {
+		status = "PASS (slow)"
+	}
+	fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... %s (%.2fs)\n", label, status, elapsed.Seconds())
+	if elapsed >= 3*time.Second {
+		printSlowHints(stdio.Stdout, label, fn, ci)
 	}
 	return 0
 }

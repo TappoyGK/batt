@@ -49,6 +49,7 @@ fn has_slash_comment(lang: Lang) -> bool {
 }
 
 fn count_file(s: text, lang: Lang) -> FileStats
+    ensures result.code <= s.len() && result.blank <= s.len() && result.comment <= s.len()
     ensures result.code + result.blank + result.comment <= s.len()
 {
     let n: i64 = s.len()
@@ -94,7 +95,11 @@ fn count_file(s: text, lang: Lang) -> FileStats
     }
 }
 
-fn add_stats(a: FileStats, b: FileStats) -> FileStats {
+fn add_stats(a: FileStats, b: FileStats) -> FileStats
+    requires a.code <= 1000000000 && b.code <= 1000000000
+    requires a.blank <= 1000000000 && b.blank <= 1000000000
+    requires a.comment <= 1000000000 && b.comment <= 1000000000
+{
     return FileStats {
         code: a.code + b.code,
         blank: a.blank + b.blank,
