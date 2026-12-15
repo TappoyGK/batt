@@ -1,6 +1,10 @@
 effect Cli
 effect Fs
 
+type ArgCount = i64 where self >= 0
+type ArgIndex = i64 where self >= 0
+type LineCount = i64 where self >= 0
+
 enum LocStatus {
     Ok = 0,
     UsageError = 64,
@@ -15,15 +19,9 @@ enum FsStatus {
 
 entry fn loc_main(cli: mut Cli, fs: mut Fs;) -> LocStatus
 
-fn Cli.arg_count() -> i64
-    ensures result >= 0
-
-fn Cli.arg(index: i64) -> text
-    requires index >= 0
-
-fn Cli.#print_line_count(count: i64, label: text)
-    requires count >= 0
-
+fn Cli.arg_count() -> ArgCount
+fn Cli.arg(index: ArgIndex) -> text
+fn Cli.#print_line_count(count: LineCount, label: text)
 fn Cli.#eprintln(line: text)
 
 fn Fs.#read_file(path: text) -> text

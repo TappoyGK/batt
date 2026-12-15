@@ -1,11 +1,11 @@
 platform loc
 
-fn count_lines(s: text) -> i64
-    ensures result >= 0 && result <= s.len()
+fn count_lines(s: text) -> LineCount
+    ensures result <= s.len()
 {
     let n: i64 = s.len()
     let mut i: i64 = 0
-    let mut lines: i64 = 0
+    let mut lines: LineCount = 0
     while i < n {
         if s.byte(i) == '\n' {
             lines = lines + 1
@@ -19,20 +19,20 @@ fn count_lines(s: text) -> i64
 }
 
 fn loc_main(cli: mut Cli, fs: mut Fs;) -> LocStatus {
-    let argc: i64 = cli->arg_count()
+    let argc: ArgCount = cli->arg_count()
     if argc == 0 {
         cli->#eprintln("usage: loc <file>...")
         return LocStatus.UsageError
     }
-    let mut i: i64 = 0
-    let mut total: i64 = 0
+    let mut i: ArgIndex = 0
+    let mut total: LineCount = 0
     let mut failed: bool = false
     while i < argc {
         let path: text = cli->arg(i)
         let content: text = fs->#read_file(path)
         match fs->status() {
             FsStatus.Ok => {
-                let lines: i64 = count_lines(content)
+                let lines: LineCount = count_lines(content)
                 cli->#print_line_count(lines, path)
                 total = total + lines
             }

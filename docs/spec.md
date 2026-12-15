@@ -68,8 +68,8 @@ identifier = letter { letter | digit } .
 
 ```text
 effect    else      ensures   entry     enum      false     fn        if
-let       match     mut       platform  requires  result    return    true
-type      while
+let       match     mut       platform  requires  result    return    self
+true      type      where     while
 ```
 
 ### 演算子と区切り記号
@@ -137,6 +137,14 @@ ReferenceType = "mut" TypeName .
 
 列挙型は名前付きの離散値の集合からなる型である。各列挙値には整数値が対応する。
 
+### 精緻型
+
+精緻型は、既存の値型（基底型）に `where` 句で純粋な述語条件を課した部分集合型である。
+
+- 精緻型の値は、その基底型と同じ演算や操作にそのまま使用できる。
+- 値が精緻型を期待する位置（`let` 宣言、代入、実引数、`return`）へ渡されるとき、検証時に `where` 述語が成り立つことを検査する。
+- 仮引数やプラットフォーム操作の戻り値として精緻型の値を受け取るとき、検証時に `where` 述語が成り立つことを仮定する。
+
 ### 参照型
 
 `mut T` は、型 `T` の対象を参照し、その対象を更新できる参照型である。`T` と `mut T` は異なる型である。`T` がエフェクト型であるとき、`mut T` もエフェクト型として扱う。
@@ -148,7 +156,10 @@ ReferenceType = "mut" TypeName .
 - 同じ型宣言を指す型名である。
 - ともに参照型であり、参照先の型が同一である。
 
-式・引数・戻り値において暗黙の型変換は行わない。ただし、整数リテラルは文脈から `u8` または `i64` が期待される位置ではその型として扱い、文脈がない場合は `i64` 型とする（値はその型の表現範囲内でなければならない）。
+式・引数・戻り値において暗黙の型変換は行わない。ただし、次の 2 つは許容する。
+
+- 整数リテラルは文脈から `u8` または `i64`（またはそれらを基底型とする精緻型）が期待される位置ではその型として扱い、文脈がない場合は `i64` 型とする（値はその型の表現範囲内でなければならない）。
+- 精緻型とその基底型（および同じ根本基底型を持つ精緻型どうし）は式・代入・引数・戻り値において相互に受け渡しできる（受け入れ先が精緻型の場合は検証時に `where` 述語を検査する）。入口関数のシグネチャ照合では型宣言の完全一致を要求する。
 
 ## ブロック
 
@@ -184,14 +195,21 @@ StatementList = Statement { newline Statement } .
 
 単独の下線 `_` は**ブランク識別子**である。仮引数名として指定できるが、名前を束縛せず、式の中で参照することはできない。同一ブロック内で `_` を複数回使用しても重複宣言にはならない。
 
-### 不透明型とエフェクト型の宣言
+### 不透明型・エフェクト型・精緻型の宣言
 
 ```ebnf
-OpaqueTypeDecl = "type" TypeName .
-EffectDecl     = "effect" TypeName .
+OpaqueTypeDecl  = "type" TypeName .
+EffectDecl      = "effect" TypeName .
+RefinedTypeDecl = "type" TypeName "=" TypeName "where" Expression .
 ```
 
-`type T` は純粋な不透明型 `T` を、`effect E` はエフェクト型 `E` を宣言する。
+- `type T` は純粋な不透明型 `T` を宣言する（プラットフォームファイルのみ）。
+- `effect E` はエフェクト型 `E` を宣言する（プラットフォームファイルのみ）。
+- `type R = Base where Cond` は基底型 `Base` に述語 `Cond` を課した精緻型 `R` を宣言する（プラットフォームファイル・ソースファイルの双方で宣言できる）。`Base` は組み込み型、列挙型または別の精緻型でなければならない。`Cond` は `bool` 型の純粋式であり、対象の値自身を専用名 `self`（型 `Base`）で参照できる。
+
+```batt
+type LineCount = i64 where self >= 0
+```
 
 ### 列挙型の宣言
 
@@ -429,11 +447,12 @@ ReturnStmt = "return" [ Expression ] .
 プログラムはソースファイル（拡張子 `.bt`）とプラットフォームファイル（拡張子 `.bp`）で構成する。
 
 ```ebnf
-SourceFile     = PlatformClause newline { FunctionDecl newline } .
+SourceFile     = PlatformClause newline { SourceDecl newline } .
+SourceDecl     = RefinedTypeDecl | FunctionDecl .
 PlatformClause = "platform" PlatformName .
 PlatformName   = identifier .
 PlatformFile   = { PlatformDecl newline } .
-PlatformDecl   = OpaqueTypeDecl | EffectDecl | EnumDecl | EntryDecl | OperationDecl .
+PlatformDecl   = OpaqueTypeDecl | EffectDecl | RefinedTypeDecl | EnumDecl | EntryDecl | OperationDecl .
 ```
 
 ソースファイルは先頭の `platform` 節で使用するプラットフォームを指定する。

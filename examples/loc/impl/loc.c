@@ -17,11 +17,11 @@ struct batt_Fs {
     batt_FsStatus status;
 };
 
-int64_t batt_Cli_arg_count(const batt_Cli *cli) {
-    return cli->argc > 1 ? (int64_t)(cli->argc - 1) : 0;
+batt_ArgCount batt_Cli_arg_count(const batt_Cli *cli) {
+    return cli->argc > 1 ? (batt_ArgCount)(cli->argc - 1) : 0;
 }
 
-batt_text batt_Cli_arg(const batt_Cli *cli, int64_t index) {
+batt_text batt_Cli_arg(const batt_Cli *cli, batt_ArgIndex index) {
     if (index < 0 || index >= batt_Cli_arg_count(cli)) {
         static const uint8_t empty[] = "";
         return (batt_text){ .ptr = empty, .len = 0 };
@@ -33,7 +33,7 @@ batt_text batt_Cli_arg(const batt_Cli *cli, int64_t index) {
     };
 }
 
-void batt_Cli_print_line_count(batt_Cli *cli, int64_t count, batt_text label) {
+void batt_Cli_print_line_count(batt_Cli *cli, batt_LineCount count, batt_text label) {
     (void)cli;
     printf("%8" PRId64 " ", count);
     if (label.len > 0) {

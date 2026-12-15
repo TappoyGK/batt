@@ -29,6 +29,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 | `text` | `typedef struct { const uint8_t *ptr; size_t len; } batt_text;` | 不変な UTF-8 バイトスライス。文字列リテラルは静的定数と定数長へ変換する |
 | `type T` / `effect E` | `typedef struct batt_T batt_T;` / `typedef struct batt_E batt_E;` | 構造体本体はプラットフォーム側の `.c` で定義する |
 | `enum E { V = n, ... }` | `typedef enum batt_E : int32_t { batt_E_V = n, ... } batt_E;` | C23 の固定基礎型（`int32_t`）を用いる |
+| `type R = Base where ...` | `typedef <Base の C 型> batt_R;` | 基底型と同一レイアウト（実行時コストゼロ） |
 | `mut T` | `batt_T *` | 非更新操作のレシーバには `const batt_T *` を用いる |
 
 ### 組み込み型の操作
@@ -58,10 +59,11 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 生成した C23 コードに対して **CBMC** で有界モデル検査を行う。
 既定で `--bounds-check`・`--pointer-check`・`--signed-overflow-check`・`--unwinding-assertions` を有効化する。
 
-- **契約（`requires` / `ensures`）の変換**: すべて `#ifdef __CPROVER__` 内に生成し、通常ビルド（Clang）の実行時オーバーヘッドをゼロに保つ。
-  - 関数入口では `requires` を `__CPROVER_assume(...)` として展開する。
+- **契約（`requires` / `ensures`）および精緻型（`where`）の変換**: すべて `#ifdef __CPROVER__` 内に生成し、通常ビルド（Clang）の実行時オーバーヘッドをゼロに保つ。
+  - 関数入口では `requires` および精緻型仮引数の `where` 述語を `__CPROVER_assume(...)` として展開する。
+  - 精緻型を期待する位置（`let`・代入・実引数・`return`）では `where` 述語を `__CPROVER_assert(..., "refinement failed")` として展開する。
   - `return` の直前では戻り値を一時変数 `result` に評価し、`ensures` を `__CPROVER_assert(..., "ensures failed")` として展開する。
-  - 呼び出し側では呼び出し先の `requires` を呼び出し前に `__CPROVER_assert(..., "requires failed")` で検査し、プラットフォーム操作に `ensures` がある場合は呼び出し後に `__CPROVER_assume(...)` として仮定する。
+  - 呼び出し側では呼び出し先の `requires` を呼び出し前に `__CPROVER_assert(..., "requires failed")` で検査し、プラットフォーム操作の `ensures` および精緻型戻り値の `where` 述語を呼び出し後に `__CPROVER_assume(...)` として仮定する。
 - **モックあり**: `platform.toml` の `mock`（または `--mock` 指定）と生成 C23 コードを CBMC に渡し、`main` を起点にアプリケーション全体を検証する。
 - **モックなし**: エフェクトを持たない純粋関数（`;` のない関数）ごとに、非決定的な引数（`nondet`）を与えて呼び出すハーネス関数を生成し、`--function` で個別に検証する。エフェクト関数および入口関数が未検証であることは結果に明記する。
 
