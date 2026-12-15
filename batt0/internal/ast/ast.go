@@ -90,9 +90,10 @@ func (*IfStmt) stmtNode()        {}
 func (s *IfStmt) Span() token.Pos { return s.Pos }
 
 type WhileStmt struct {
-	Pos  token.Pos
-	Cond Expr
-	Body *Block
+	Pos        token.Pos
+	Cond       Expr
+	Invariants []Expr
+	Body       *Block
 }
 
 func (*WhileStmt) stmtNode()        {}

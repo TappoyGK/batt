@@ -20,7 +20,7 @@ import (
 	"batt0/internal/token"
 )
 
-const Version = "0.1.0-batt0.4"
+const Version = "0.1.0-batt0.5"
 
 type IO struct {
 	Stdout io.Writer
@@ -441,7 +441,7 @@ func findNestedLoops(stmts []ast.Stmt, depth int) []nestedLoopInfo {
 		switch s := st.(type) {
 		case *ast.WhileStmt:
 			nextDepth := depth + 1
-			if nextDepth >= 2 {
+			if nextDepth >= 2 && len(s.Invariants) == 0 {
 				res = append(res, nestedLoopInfo{pos: s.Pos, depth: nextDepth})
 			}
 			res = append(res, findNestedLoops(s.Body.Stmts, nextDepth)...)
@@ -469,7 +469,7 @@ func printSlowHints(w io.Writer, fnName string, fn *ast.FuncDecl, ci bool) {
 			fmt.Fprintf(w, "  hint: %s: nested loop (depth %d) inside %s\n", nl.pos, nl.depth, fnName)
 		}
 		if len(loops) > 0 {
-			fmt.Fprintf(w, "  hint: extract the inner loop into a pure function with `ensures`, or use `--unwind`\n")
+			fmt.Fprintf(w, "  hint: extract the inner loop into a pure function with `ensures`, add a loop `invariant`, or use `--unwind`\n")
 		}
 	}
 	if !ci {
@@ -559,9 +559,8 @@ func runVerify(args []string, stdio IO) int {
 			return 1
 		}
 		for _, fn := range pureFuncs {
-			cbmcArgs := []string{"-I", tmpDir, pureCPath, "--function", "batt_verify_" + fn.Name}
-			cbmcArgs = append(cbmcArgs, baseArgs...)
-			if code := runCBMCUnit(opts.cbmc, cbmcArgs, fn.Name, fn, opts.timeoutSec, opts.ci, stdio); code != 0 {
+			useLoopContracts := codegen.HasLoopInvariant(fn.Body.Stmts)
+			if code := runCBMCUnit(opts.cbmc, tmpDir, []string{pureCPath}, "batt_verify_"+fn.Name, baseArgs, opts.ci, useLoopContracts, fn.Name, fn, opts.timeoutSec, stdio); code != 0 {
 				return code
 			}
 		}
@@ -574,17 +573,18 @@ func runVerify(args []string, stdio IO) int {
 			fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 			return 1
 		}
-		cbmcArgs := []string{"-I", tmpDir, appCPath}
-		cbmcArgs = append(cbmcArgs, mockPaths...)
-		cbmcArgs = append(cbmcArgs, baseArgs...)
+		srcFiles := append([]string{appCPath}, mockPaths...)
 		var entryFn *ast.FuncDecl
+		useLoopContracts := false
 		for _, fn := range prog.Source.Funcs {
 			if prog.Funcs[fn.Name].IsEntry {
 				entryFn = fn
-				break
+			}
+			if codegen.HasLoopInvariant(fn.Body.Stmts) {
+				useLoopContracts = true
 			}
 		}
-		if code := runCBMCUnit(opts.cbmc, cbmcArgs, "main", entryFn, opts.timeoutSec, opts.ci, stdio); code != 0 {
+		if code := runCBMCUnit(opts.cbmc, tmpDir, srcFiles, "", baseArgs, opts.ci, useLoopContracts, "main", entryFn, opts.timeoutSec, stdio); code != 0 {
 			return code
 		}
 	}
@@ -593,7 +593,7 @@ func runVerify(args []string, stdio IO) int {
 	return 0
 }
 
-func runCBMCUnit(cbmcBin string, args []string, label string, fn *ast.FuncDecl, timeoutSec int, ci bool, stdio IO) int {
+func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, baseArgs []string, ci bool, useLoopContracts bool, label string, fn *ast.FuncDecl, timeoutSec int, stdio IO) int {
 	ctx := context.Background()
 	var cancel context.CancelFunc
 	if timeoutSec > 0 {
@@ -601,8 +601,58 @@ func runCBMCUnit(cbmcBin string, args []string, label string, fn *ast.FuncDecl, 
 		defer cancel()
 	}
 	start := time.Now()
-	cmd := exec.CommandContext(ctx, cbmcBin, args...)
 	var outBuf, errBuf bytes.Buffer
+
+	var cbmcArgs []string
+	if useLoopContracts {
+		gbPath := filepath.Join(tmpDir, label+".gb")
+		instPath := filepath.Join(tmpDir, label+"_inst.gb")
+		gotoCCArgs := []string{"-D__CPROVER__", "-I", tmpDir}
+		if ci {
+			gotoCCArgs = append(gotoCCArgs, "-DBATT_VERIFY_CI")
+		}
+		gotoCCArgs = append(gotoCCArgs, srcFiles...)
+		if entryFunc != "" {
+			wrapperPath := filepath.Join(tmpDir, label+"_main.c")
+			wrapperSrc := fmt.Sprintf("extern void %s(void);\nint main(void) { %s(); return 0; }\n", entryFunc, entryFunc)
+			if err := os.WriteFile(wrapperPath, []byte(wrapperSrc), 0o644); err != nil {
+				fmt.Fprintf(stdio.Stderr, "error: failed to write harness wrapper: %v\n", err)
+				return 1
+			}
+			gotoCCArgs = append(gotoCCArgs, wrapperPath)
+		}
+		gotoCCArgs = append(gotoCCArgs, "-o", gbPath)
+
+		ccCmd := exec.CommandContext(ctx, "goto-cc", gotoCCArgs...)
+		ccCmd.Stdout = &outBuf
+		ccCmd.Stderr = &errBuf
+		if err := ccCmd.Run(); err != nil {
+			fmt.Fprintf(stdio.Stderr, "error: goto-cc failed for %s: %v\n%s%s", label, err, outBuf.String(), errBuf.String())
+			return 1
+		}
+
+		instCmd := exec.CommandContext(ctx, "goto-instrument", "--dfcc", "main", "--apply-loop-contracts", gbPath, instPath)
+		instCmd.Stdout = &outBuf
+		instCmd.Stderr = &errBuf
+		if err := instCmd.Run(); err != nil {
+			fmt.Fprintf(stdio.Stderr, "error: goto-instrument failed for %s: %v\n%s%s", label, err, outBuf.String(), errBuf.String())
+			return 1
+		}
+
+		cbmcArgs = append(cbmcArgs, instPath)
+		cbmcArgs = append(cbmcArgs, baseArgs...)
+	} else {
+		cbmcArgs = append(cbmcArgs, "-I", tmpDir)
+		cbmcArgs = append(cbmcArgs, srcFiles...)
+		if entryFunc != "" {
+			cbmcArgs = append(cbmcArgs, "--function", entryFunc)
+		}
+		cbmcArgs = append(cbmcArgs, baseArgs...)
+	}
+
+	outBuf.Reset()
+	errBuf.Reset()
+	cmd := exec.CommandContext(ctx, cbmcBin, cbmcArgs...)
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
 	err := cmd.Run()

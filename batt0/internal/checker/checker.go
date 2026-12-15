@@ -992,6 +992,32 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		if !condType.Underlying().Equal(boolT) {
 			return fmt.Errorf("%s: while condition must be bool, got %s", s.Cond.Span(), condType)
 		}
+		if len(s.Invariants) > 0 {
+			prevInContract := c.inContract
+			prevAllowResult := c.allowResult
+			prevAllowSelf := c.allowSelf
+			c.inContract = true
+			c.allowResult = false
+			c.allowSelf = false
+			for _, inv := range s.Invariants {
+				it, _, err := c.checkExprExpected(inv, &boolT)
+				if err != nil {
+					c.inContract = prevInContract
+					c.allowResult = prevAllowResult
+					c.allowSelf = prevAllowSelf
+					return err
+				}
+				if !it.Underlying().Equal(boolT) {
+					c.inContract = prevInContract
+					c.allowResult = prevAllowResult
+					c.allowSelf = prevAllowSelf
+					return fmt.Errorf("%s: loop invariant must be bool, got %s", inv.Span(), it)
+				}
+			}
+			c.inContract = prevInContract
+			c.allowResult = prevAllowResult
+			c.allowSelf = prevAllowSelf
+		}
 		c.loopDepth++
 		err = c.checkBlock(s.Body)
 		c.loopDepth--

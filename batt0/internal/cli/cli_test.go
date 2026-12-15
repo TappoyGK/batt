@@ -156,3 +156,59 @@ func TestLocRunAndVerify(t *testing.T) {
 		t.Fatalf("expected VERIFICATION SUCCESSFUL, got:\n%s", out.String())
 	}
 }
+
+func TestVerifyLoopInvariantWithRealCBMC(t *testing.T) {
+	tmpPlat := t.TempDir()
+	pfDir := filepath.Join(tmpPlat, "invtest")
+	if err := os.MkdirAll(filepath.Join(pfDir, "impl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "platform.toml"), []byte("name = \"invtest\"\nversion = \"0.1.0\"\nbp = \"invtest.bp\"\nimpl = [\"impl/a.c\"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "invtest.bp"), []byte("effect E\nenum S {\n    Ok = 0,\n}\nentry fn main_e(e: mut E;) -> S\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "impl", "a.c"), []byte("int main(void){return 0;}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	appBT := filepath.Join(tmpPlat, "app.bt")
+	appSrc := `platform invtest
+
+fn count_up(n: i64) -> i64
+    requires n >= 0 && n <= 1000000
+    ensures result >= 0 && result <= n
+{
+    let mut i: i64 = 0
+    let mut c: i64 = 0
+    while i < n
+        invariant i >= 0 && i <= n
+        invariant c >= 0 && c <= i
+    {
+        c = c + 1
+        i = i + 1
+    }
+    return c
+}
+
+fn main_e(_: mut E;) -> S {
+    let x: i64 = count_up(10)
+    if x == 10 {
+        return S.Ok
+    }
+    return S.Ok
+}
+`
+	if err := os.WriteFile(appBT, []byte(appSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errBuf bytes.Buffer
+	code := Run([]string{"verify", appBT, "-P", tmpPlat, "--timeout", "10"}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("loop invariant verify failed (code %d): stdout=%s stderr=%s", code, out.String(), errBuf.String())
+	}
+	if !strings.Contains(out.String(), "VERIFICATION SUCCESSFUL") {
+		t.Fatalf("expected VERIFICATION SUCCESSFUL, got:\n%s", out.String())
+	}
+}

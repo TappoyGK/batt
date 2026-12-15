@@ -495,6 +495,35 @@ fn run(_: mut E;) -> Status {
 }`,
 			wantSub: "non-exhaustive match",
 		},
+		{
+			name: "non-bool loop invariant",
+			bt: `platform test
+fn run(_: mut E;) -> Status {
+    let mut i: i64 = 0
+    while i < 3
+        invariant i + 1
+    {
+        i = i + 1
+    }
+    return Status.Ok
+}`,
+			wantSub: "loop invariant must be bool",
+		},
+		{
+			name: "effect op inside loop invariant",
+			bt: `platform test
+fn run(e: mut E;) -> Status {
+    let mut i: i64 = 0
+    while i < 3
+        invariant e->name().len() >= 0
+    {
+        e->#write("x")
+        i = i + 1
+    }
+    return Status.Ok
+}`,
+			wantSub: "cannot be called inside a contract",
+		},
 	}
 
 	for _, tc := range cases {

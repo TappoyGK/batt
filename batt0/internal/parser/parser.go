@@ -739,11 +739,22 @@ func (p *Parser) parseWhileStmt() (*ast.WhileStmt, error) {
 	if err != nil {
 		return nil, err
 	}
+	var invariants []ast.Expr
+	for p.cur().Kind == token.NEWLINE && p.peek().Kind == token.INVARIANT {
+		p.next() // newline
+		p.next() // invariant
+		inv, err := p.parseExprNoStructLit()
+		if err != nil {
+			return nil, err
+		}
+		invariants = append(invariants, inv)
+	}
+	p.skipOptionalNewline()
 	body, err := p.parseBlock()
 	if err != nil {
 		return nil, err
 	}
-	return &ast.WhileStmt{Pos: whileTok.Pos, Cond: cond, Body: body}, nil
+	return &ast.WhileStmt{Pos: whileTok.Pos, Cond: cond, Invariants: invariants, Body: body}, nil
 }
 
 func (p *Parser) parseMatchStmt() (*ast.MatchStmt, error) {

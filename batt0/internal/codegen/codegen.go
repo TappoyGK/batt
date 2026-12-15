@@ -2,6 +2,7 @@ package codegen
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"batt0/internal/ast"
@@ -303,6 +304,73 @@ func EmitSource(prog *checker.CheckedProgram, headerName string) string {
 // are replaced with contract summary stubs for modular CBMC verification of callers.
 func EmitSourceModular(prog *checker.CheckedProgram, headerName string) string {
 	return emitSourceWithMode(prog, headerName, true)
+}
+
+func HasLoopInvariant(stmts []ast.Stmt) bool {
+	for _, st := range stmts {
+		switch s := st.(type) {
+		case *ast.WhileStmt:
+			if len(s.Invariants) > 0 || HasLoopInvariant(s.Body.Stmts) {
+				return true
+			}
+		case *ast.IfStmt:
+			if HasLoopInvariant(s.Then.Stmts) {
+				return true
+			}
+			if s.ElseIf != nil && HasLoopInvariant([]ast.Stmt{s.ElseIf}) {
+				return true
+			}
+			if s.ElseBody != nil && HasLoopInvariant(s.ElseBody.Stmts) {
+				return true
+			}
+		case *ast.MatchStmt:
+			for _, arm := range s.Arms {
+				if HasLoopInvariant(arm.Body.Stmts) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func collectLoopAssignedVars(stmts []ast.Stmt, localDecls map[string]bool, assigned map[string]bool) {
+	scopeDecls := map[string]bool{}
+	for k, v := range localDecls {
+		scopeDecls[k] = v
+	}
+	for _, st := range stmts {
+		switch s := st.(type) {
+		case *ast.LetStmt:
+			scopeDecls[s.Name] = true
+		case *ast.AssignStmt:
+			root := s.Target[0]
+			if !scopeDecls[root] {
+				assigned[root] = true
+			}
+		case *ast.IfStmt:
+			collectLoopAssignedVars(s.Then.Stmts, scopeDecls, assigned)
+			if s.ElseIf != nil {
+				collectLoopAssignedVars([]ast.Stmt{s.ElseIf}, scopeDecls, assigned)
+			}
+			if s.ElseBody != nil {
+				collectLoopAssignedVars(s.ElseBody.Stmts, scopeDecls, assigned)
+			}
+		case *ast.WhileStmt:
+			collectLoopAssignedVars(s.Body.Stmts, scopeDecls, assigned)
+		case *ast.MatchStmt:
+			for _, arm := range s.Arms {
+				armDecls := map[string]bool{}
+				for k, v := range scopeDecls {
+					armDecls[k] = v
+				}
+				if arm.BindName != "" && arm.BindName != "_" {
+					armDecls[arm.BindName] = true
+				}
+				collectLoopAssignedVars(arm.Body.Stmts, armDecls, assigned)
+			}
+		}
+	}
 }
 
 func HasLoop(stmts []ast.Stmt) bool {
@@ -666,7 +734,27 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 		}
 
 	case *ast.WhileStmt:
-		fmt.Fprintf(b, "%swhile (%s) {\n", indent, em.emitCond(s.Cond))
+		if len(s.Invariants) == 0 {
+			fmt.Fprintf(b, "%swhile (%s) {\n", indent, em.emitCond(s.Cond))
+		} else {
+			fmt.Fprintf(b, "%swhile (%s)\n", indent, em.emitCond(s.Cond))
+			b.WriteString("#ifdef __CPROVER__\n")
+			assigned := map[string]bool{}
+			collectLoopAssignedVars(s.Body.Stmts, map[string]bool{}, assigned)
+			if len(assigned) > 0 {
+				var vars []string
+				for v := range assigned {
+					vars = append(vars, v)
+				}
+				sort.Strings(vars)
+				fmt.Fprintf(b, "%s    __CPROVER_assigns(%s)\n", indent, strings.Join(vars, ", "))
+			}
+			for _, inv := range s.Invariants {
+				fmt.Fprintf(b, "%s    __CPROVER_loop_invariant((%s))\n", indent, em.emitExpr(inv))
+			}
+			b.WriteString("#endif\n")
+			fmt.Fprintf(b, "%s{\n", indent)
+		}
 		for _, st := range s.Body.Stmts {
 			em.emitStmt(b, st, indent+"    ")
 		}
