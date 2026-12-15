@@ -69,14 +69,21 @@ func (nt *NamedType) HasAnyPayload() bool {
 }
 
 type Type struct {
-	IsPtr bool
-	IsMut bool // only true when IsPtr == true
-	Named *NamedType
+	IsPtr   bool
+	IsSlice bool
+	IsMut   bool // only true when IsPtr || IsSlice
+	Named   *NamedType
 }
 
 func (t Type) String() string {
 	if t.Named == nil {
 		return "<void>"
+	}
+	if t.IsSlice {
+		if t.IsMut {
+			return "mut " + t.Named.Name + "[]"
+		}
+		return t.Named.Name + "[]"
 	}
 	if t.IsPtr {
 		if t.IsMut {
@@ -88,22 +95,22 @@ func (t Type) String() string {
 }
 
 func (t Type) Equal(other Type) bool {
-	return t.IsPtr == other.IsPtr && t.IsMut == other.IsMut && t.Named == other.Named
+	return t.IsPtr == other.IsPtr && t.IsSlice == other.IsSlice && t.IsMut == other.IsMut && t.Named == other.Named
 }
 
 func (t Type) Underlying() Type {
 	if t.Named == nil {
 		return t
 	}
-	return Type{IsPtr: t.IsPtr, IsMut: t.IsMut, Named: t.Named.Underlying()}
+	return Type{IsPtr: t.IsPtr, IsSlice: t.IsSlice, IsMut: t.IsMut, Named: t.Named.Underlying()}
 }
 
 // Compatible reports whether a value of type t can be passed or assigned where target is expected.
 func (t Type) Compatible(target Type) bool {
-	if t.IsPtr != target.IsPtr {
+	if t.IsPtr != target.IsPtr || t.IsSlice != target.IsSlice {
 		return false
 	}
-	if t.IsPtr && !t.IsMut && target.IsMut {
+	if (t.IsPtr || t.IsSlice) && !t.IsMut && target.IsMut {
 		return false
 	}
 	if t.Named == nil || target.Named == nil {
@@ -117,7 +124,7 @@ func (t Type) IsEffect() bool {
 }
 
 func (t Type) IsInt() bool {
-	if t.IsPtr || t.Named == nil {
+	if t.IsPtr || t.IsSlice || t.Named == nil {
 		return false
 	}
 	u := t.Named.Underlying().Kind
@@ -125,7 +132,11 @@ func (t Type) IsInt() bool {
 }
 
 func (t Type) IsRefined() bool {
-	return !t.IsPtr && t.Named != nil && t.Named.Kind == KindRefined
+	return !t.IsPtr && !t.IsSlice && t.Named != nil && t.Named.Kind == KindRefined
+}
+
+func (t Type) NeedsHashArg() bool {
+	return (t.IsPtr || t.IsSlice) && t.IsMut
 }
 
 func (t Type) ContainsArenaRef() bool {
@@ -133,7 +144,7 @@ func (t Type) ContainsArenaRef() bool {
 }
 
 func (t Type) containsArenaRefSeen(seen map[*NamedType]bool) bool {
-	if t.IsPtr {
+	if t.IsPtr || t.IsSlice {
 		return true
 	}
 	if t.Named == nil {
@@ -224,6 +235,7 @@ const (
 	CallFunc CallTargetKind = iota
 	CallOp
 	CallVariant
+	CallSliceLen
 )
 
 type CallResolution struct {
@@ -689,7 +701,10 @@ func (c *checker) resolveType(te ast.TypeExpr) (Type, error) {
 	if !ok {
 		return Type{}, fmt.Errorf("%s: undefined type %q", te.Pos, te.Name)
 	}
-	return Type{IsPtr: te.IsPtr, IsMut: te.IsMut, Named: nt}, nil
+	if te.IsSlice && nt.Underlying().Kind == KindEffect {
+		return Type{}, fmt.Errorf("%s: cannot create slice of effect type %q", te.Pos, te.Name)
+	}
+	return Type{IsPtr: te.IsPtr, IsSlice: te.IsSlice, IsMut: te.IsMut, Named: nt}, nil
 }
 
 func (c *checker) resolveSignature(sig ast.Signature) (ResolvedSig, error) {
@@ -989,6 +1004,39 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		return nil
 
 	case *ast.AssignStmt:
+		if s.IndexTarget != "" {
+			if s.IndexTarget == "_" {
+				return fmt.Errorf("%s: cannot assign to '_'", s.Pos)
+			}
+			v, ok := c.lookupVar(s.IndexTarget)
+			if !ok {
+				return fmt.Errorf("%s: undefined variable %q", s.Pos, s.IndexTarget)
+			}
+			if !v.typ.IsSlice || !v.typ.IsMut {
+				return fmt.Errorf("%s: cannot assign element of non-mutable slice type %s", s.Pos, v.typ)
+			}
+			i64T := Type{Named: c.i64Type}
+			idxT, _, _, err := c.checkExprExpected(s.IndexExpr, &i64T)
+			if err != nil {
+				return err
+			}
+			if !idxT.Underlying().Equal(i64T) {
+				return fmt.Errorf("%s: slice index must be i64, got %s", s.IndexExpr.Span(), idxT)
+			}
+			elemType := Type{Named: v.typ.Named}
+			valType, _, valDepth, err := c.checkExprExpected(s.Value, &elemType)
+			if err != nil {
+				return err
+			}
+			if !valType.Compatible(elemType) {
+				return fmt.Errorf("%s: slice element assignment type mismatch: got %s, want %s", s.Pos, valType, elemType)
+			}
+			if elemType.ContainsArenaRef() && valDepth > v.valDepth {
+				return fmt.Errorf("%s: cannot store arena-local value into outer slice %q without 'keep'", s.Pos, s.IndexTarget)
+			}
+			c.prog.AssignTypes[s] = elemType
+			return nil
+		}
 		if s.DerefExpr != nil {
 			pt, _, pDepth, err := c.checkExpr(s.DerefExpr)
 			if err != nil {
@@ -1025,7 +1073,7 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		curType := v.typ
 		for _, fieldName := range s.Target[1:] {
 			u := curType.Named.Underlying()
-			if curType.IsPtr || u.Kind != KindStruct {
+			if curType.IsPtr || curType.IsSlice || u.Kind != KindStruct {
 				return fmt.Errorf("%s: type %s has no field %q", s.Pos, curType, fieldName)
 			}
 			fi, exists := u.Fields[fieldName]
@@ -1133,7 +1181,7 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		if err != nil {
 			return err
 		}
-		if targetType.IsPtr || targetType.Named == nil {
+		if targetType.IsPtr || targetType.IsSlice || targetType.Named == nil {
 			return fmt.Errorf("%s: match target must be an enum type, got %s", s.Target.Span(), targetType)
 		}
 		enumType := targetType.Named.Underlying()
@@ -1418,8 +1466,8 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 		if vt.IsEffect() {
 			return Type{}, false, 0, fmt.Errorf("%s: cannot allocate effect type %s with 'new'", e.Pos, vt)
 		}
-		if vt.IsPtr {
-			return Type{}, false, 0, fmt.Errorf("%s: cannot allocate pointer type %s with 'new'", e.Pos, vt)
+		if vt.IsPtr || vt.IsSlice {
+			return Type{}, false, 0, fmt.Errorf("%s: cannot allocate pointer or slice type %s with 'new'", e.Pos, vt)
 		}
 		named := vt.Named
 		isMut := false
@@ -1432,6 +1480,135 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 		res := Type{IsPtr: true, IsMut: isMut, Named: named}
 		c.prog.ExprTypes[e] = res
 		return res, false, c.arenaDepth, nil
+
+	case *ast.NewSliceExpr:
+		if c.inContract {
+			return Type{}, false, 0, fmt.Errorf("%s: 'new' cannot be used inside a contract", e.Pos)
+		}
+		if e.Init != nil {
+			i64T := Type{Named: c.i64Type}
+			lenT, _, _, err := c.checkExprExpected(e.LenExpr, &i64T)
+			if err != nil {
+				return Type{}, false, 0, err
+			}
+			if !lenT.Underlying().Equal(i64T) {
+				return Type{}, false, 0, fmt.Errorf("%s: slice length must be i64, got %s", e.LenExpr.Span(), lenT)
+			}
+			var elemExpected *Type
+			if expected != nil && expected.IsSlice {
+				et := Type{Named: expected.Named}
+				elemExpected = &et
+			}
+			vt, _, _, err := c.checkExprExpected(e.Init, elemExpected)
+			if err != nil {
+				return Type{}, false, 0, err
+			}
+			if vt.IsEffect() || vt.IsPtr || vt.IsSlice {
+				return Type{}, false, 0, fmt.Errorf("%s: cannot create slice of type %s", e.Pos, vt)
+			}
+			named := vt.Named
+			isMut := false
+			if expected != nil && expected.IsSlice {
+				if vt.Compatible(Type{Named: expected.Named}) {
+					named = expected.Named
+				}
+				isMut = expected.IsMut
+			}
+			res := Type{IsSlice: true, IsMut: isMut, Named: named}
+			c.prog.ExprTypes[e] = res
+			return res, false, c.arenaDepth, nil
+		}
+		if len(e.Elems) == 0 {
+			if expected == nil || !expected.IsSlice {
+				return Type{}, false, 0, fmt.Errorf("%s: empty slice 'new []' requires a slice type from context", e.Pos)
+			}
+			c.prog.ExprTypes[e] = *expected
+			return *expected, false, 0, nil
+		}
+		var elemExpected *Type
+		if expected != nil && expected.IsSlice {
+			et := Type{Named: expected.Named}
+			elemExpected = &et
+		}
+		firstT, _, _, err := c.checkExprExpected(e.Elems[0], elemExpected)
+		if err != nil {
+			return Type{}, false, 0, err
+		}
+		if firstT.IsEffect() || firstT.IsPtr || firstT.IsSlice {
+			return Type{}, false, 0, fmt.Errorf("%s: cannot create slice of type %s", e.Pos, firstT)
+		}
+		elemTarget := firstT
+		if elemExpected != nil && firstT.Compatible(*elemExpected) {
+			elemTarget = *elemExpected
+		}
+		for _, el := range e.Elems[1:] {
+			et, _, _, err := c.checkExprExpected(el, &elemTarget)
+			if err != nil {
+				return Type{}, false, 0, err
+			}
+			if !et.Compatible(elemTarget) {
+				return Type{}, false, 0, fmt.Errorf("%s: slice element type mismatch: got %s, want %s", el.Span(), et, elemTarget)
+			}
+		}
+		isMut := expected != nil && expected.IsSlice && expected.IsMut
+		res := Type{IsSlice: true, IsMut: isMut, Named: elemTarget.Named}
+		c.prog.ExprTypes[e] = res
+		return res, false, c.arenaDepth, nil
+
+	case *ast.IndexExpr:
+		xt, _, xd, err := c.checkExpr(e.X)
+		if err != nil {
+			return Type{}, false, 0, err
+		}
+		if !xt.IsSlice {
+			return Type{}, false, 0, fmt.Errorf("%s: cannot index non-slice type %s", e.Pos, xt)
+		}
+		i64T := Type{Named: c.i64Type}
+		idxT, _, _, err := c.checkExprExpected(e.Index, &i64T)
+		if err != nil {
+			return Type{}, false, 0, err
+		}
+		if !idxT.Underlying().Equal(i64T) {
+			return Type{}, false, 0, fmt.Errorf("%s: slice index must be i64, got %s", e.Index.Span(), idxT)
+		}
+		elemType := Type{Named: xt.Named}
+		d := 0
+		if elemType.ContainsArenaRef() {
+			d = xd
+		}
+		c.prog.ExprTypes[e] = elemType
+		return elemType, false, d, nil
+
+	case *ast.SliceExpr:
+		xt, _, xd, err := c.checkExpr(e.X)
+		if err != nil {
+			return Type{}, false, 0, err
+		}
+		isText := !xt.IsPtr && !xt.IsSlice && xt.Named != nil && xt.Named.Underlying().Kind == KindText
+		if !xt.IsSlice && !isText {
+			return Type{}, false, 0, fmt.Errorf("%s: cannot slice type %s", e.Pos, xt)
+		}
+		i64T := Type{Named: c.i64Type}
+		if e.Low != nil {
+			lt, _, _, err := c.checkExprExpected(e.Low, &i64T)
+			if err != nil {
+				return Type{}, false, 0, err
+			}
+			if !lt.Underlying().Equal(i64T) {
+				return Type{}, false, 0, fmt.Errorf("%s: slice low bound must be i64, got %s", e.Low.Span(), lt)
+			}
+		}
+		if e.High != nil {
+			ht, _, _, err := c.checkExprExpected(e.High, &i64T)
+			if err != nil {
+				return Type{}, false, 0, err
+			}
+			if !ht.Underlying().Equal(i64T) {
+				return Type{}, false, 0, fmt.Errorf("%s: slice high bound must be i64, got %s", e.High.Span(), ht)
+			}
+		}
+		c.prog.ExprTypes[e] = xt
+		return xt, false, xd, nil
 
 	case *ast.KeepExpr:
 		if c.inContract {
@@ -1653,7 +1830,7 @@ func (c *checker) checkBinaryExpr(e *ast.BinaryExpr, expected *Type) (Type, bool
 			return Type{}, false, 0, fmt.Errorf("%s: operator %s requires matching operand types, got %s and %s", e.Pos, e.Op, lt, rt)
 		}
 		u := lt.Named.Underlying()
-		okEq := !lt.IsPtr && (u.Kind == KindBool || u.Kind == KindU8 || u.Kind == KindI64 || u.Kind == KindEnum || (u.Kind == KindTaggedEnum && !u.HasAnyPayload()))
+		okEq := !lt.IsPtr && !lt.IsSlice && (u.Kind == KindBool || u.Kind == KindU8 || u.Kind == KindI64 || u.Kind == KindEnum || (u.Kind == KindTaggedEnum && !u.HasAnyPayload()))
 		if !okEq {
 			return Type{}, false, 0, fmt.Errorf("%s: operator %s is not supported for type %s", e.Pos, e.Op, lt)
 		}
@@ -1736,11 +1913,11 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, int, error) {
 							return Type{}, false, 0, fmt.Errorf("%s: variant %s.%s expects exactly 1 payload argument", call.Pos, nt.Name, callee.Name)
 						}
 						parg := call.PureArgs[0]
-						if parg.Mutate && !(vi.Payload.IsPtr && vi.Payload.IsMut) {
+						if parg.Mutate && !vi.Payload.NeedsHashArg() {
 							return Type{}, false, 0, fmt.Errorf("%s: payload argument cannot use '#' for non-mutable type %s", parg.Pos, *vi.Payload)
 						}
-						if !parg.Mutate && (vi.Payload.IsPtr && vi.Payload.IsMut) {
-							return Type{}, false, 0, fmt.Errorf("%s: mutable pointer payload requires '#' at call site", parg.Pos)
+						if !parg.Mutate && vi.Payload.NeedsHashArg() {
+							return Type{}, false, 0, fmt.Errorf("%s: mutable argument payload requires '#' at call site", parg.Pos)
 						}
 						argT, _, argD, err := c.checkExprExpected(parg.Expr, vi.Payload)
 						if err != nil {
@@ -1767,6 +1944,22 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, int, error) {
 		recvType, recvMutable, _, err := c.checkExpr(callee.X)
 		if err != nil {
 			return Type{}, false, 0, err
+		}
+		if recvType.IsSlice {
+			if callee.Arrow {
+				return Type{}, false, 0, fmt.Errorf("%s: cannot use '->' on slice type %s", callee.Pos, recvType)
+			}
+			if callee.Name != "len" || callee.Mutate {
+				return Type{}, false, 0, fmt.Errorf("%s: slice type %s has no operation %q", callee.Pos, recvType, callee.Name)
+			}
+			if call.HasSemi || len(call.EffectArgs) != 0 || len(call.PureArgs) != 0 {
+				return Type{}, false, 0, fmt.Errorf("%s: slice .len() takes no arguments", call.Pos)
+			}
+			c.prog.Calls[call] = &CallResolution{
+				Kind:     CallSliceLen,
+				Receiver: callee.X,
+			}
+			return Type{Named: c.i64Type}, true, 0, nil
 		}
 		var targetType *NamedType
 		var canMutate bool
@@ -1845,9 +2038,9 @@ func (c *checker) checkCallArgs(call *ast.CallExpr, sig ResolvedSig) error {
 	}
 	for i, arg := range call.EffectArgs {
 		pt := sig.EffectParams[i]
-		needsHash := pt.IsPtr && pt.IsMut
+		needsHash := pt.NeedsHashArg()
 		if needsHash && !arg.Mutate {
-			return fmt.Errorf("%s: mutable pointer effect argument %d requires '#' at call site", arg.Pos, i+1)
+			return fmt.Errorf("%s: mutable effect argument %d requires '#' at call site", arg.Pos, i+1)
 		}
 		if !needsHash && arg.Mutate {
 			return fmt.Errorf("%s: effect argument %d cannot use '#' for non-mutable parameter type %s", arg.Pos, i+1, pt)
@@ -1863,9 +2056,9 @@ func (c *checker) checkCallArgs(call *ast.CallExpr, sig ResolvedSig) error {
 	}
 	for i, arg := range call.PureArgs {
 		pt := sig.PureParams[i]
-		needsHash := pt.IsPtr && pt.IsMut
+		needsHash := pt.NeedsHashArg()
 		if needsHash && !arg.Mutate {
-			return fmt.Errorf("%s: mutable pointer argument %d requires '#' at call site", arg.Pos, i+1)
+			return fmt.Errorf("%s: mutable argument %d requires '#' at call site", arg.Pos, i+1)
 		}
 		if !needsHash && arg.Mutate {
 			return fmt.Errorf("%s: argument %d cannot use '#' for non-mutable parameter type %s", arg.Pos, i+1, pt)

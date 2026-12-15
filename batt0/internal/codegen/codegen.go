@@ -30,6 +30,12 @@ func cTypeName(name string) string {
 }
 
 func cType(te ast.TypeExpr) string {
+	if te.IsSlice {
+		if te.IsMut {
+			return "batt_mut_slice_" + te.Name
+		}
+		return "batt_slice_" + te.Name
+	}
 	base := cTypeName(te.Name)
 	if te.IsPtr {
 		if te.IsMut {
@@ -43,6 +49,12 @@ func cType(te ast.TypeExpr) string {
 func cResolvedType(t checker.Type) string {
 	if t.Named == nil {
 		return "void"
+	}
+	if t.IsSlice {
+		if t.IsMut {
+			return "batt_mut_slice_" + t.Named.Name
+		}
+		return "batt_slice_" + t.Named.Name
 	}
 	base := cTypeName(t.Named.Name)
 	if t.IsPtr {
@@ -169,10 +181,13 @@ func EmitHeader(pf *ast.PlatformFile) string {
 			fmt.Fprintf(&b, "typedef struct batt_%s batt_%s;\n", d.Name, d.Name)
 		case *ast.RefinedTypeDecl:
 			fmt.Fprintf(&b, "typedef %s batt_%s;\n", cTypeName(d.BaseName), d.Name)
+			fmt.Fprintf(&b, "BATT_DEFINE_SLICE(%s, batt_%s)\n", d.Name, d.Name)
 		case *ast.StructDecl:
 			emitStructDef(&b, d)
+			fmt.Fprintf(&b, "BATT_DEFINE_SLICE(%s, batt_%s)\n", d.Name, d.Name)
 		case *ast.EnumDecl:
 			emitEnumDef(&b, d)
+			fmt.Fprintf(&b, "BATT_DEFINE_SLICE(%s, batt_%s)\n", d.Name, d.Name)
 		case *ast.EntryDecl:
 			params, _ := formatParams(d.Sig, "batt_arena *arena")
 			fmt.Fprintf(&b, "\n%s batt_%s(%s);\n", cReturnType(d.Sig.ReturnType), d.Name, params)
@@ -204,7 +219,13 @@ type emitter struct {
 
 func typeHelperKey(t checker.Type) string {
 	prefix := "val_"
-	if t.IsPtr {
+	if t.IsSlice {
+		if t.IsMut {
+			prefix = "mutslice_"
+		} else {
+			prefix = "slice_"
+		}
+	} else if t.IsPtr {
 		if t.IsMut {
 			prefix = "mutptr_"
 		} else {
@@ -228,7 +249,7 @@ func (em *emitter) registerKeepHelper(t checker.Type) string {
 	key := typeHelperKey(t)
 	if _, exists := em.keepHelpers[key]; !exists {
 		em.keepHelpers[key] = t
-		if t.IsPtr {
+		if t.IsPtr || t.IsSlice {
 			em.registerKeepHelper(checker.Type{Named: t.Named})
 		} else if t.Named != nil {
 			u := t.Named.Underlying()
@@ -272,6 +293,20 @@ func (em *emitter) emitNewKeepHelpers(b *strings.Builder) {
 		if !t.ContainsArenaRef() {
 			b.WriteString("    (void)arena;\n")
 			b.WriteString("    return val;\n")
+		} else if t.IsSlice {
+			elem := checker.Type{Named: t.Named}
+			baseCType := cTypeName(t.Named.Name)
+			innerFn := "_batt_keep_" + typeHelperKey(elem)
+			fmt.Fprintf(b, "    if (val.len == 0) { return (%s){ .ptr = NULL, .len = 0 }; }\n", ct)
+			fmt.Fprintf(b, "    %s *p = (%s *)batt_arena_keep_alloc(arena, val.len * sizeof(%s), _Alignof(%s));\n", baseCType, baseCType, baseCType, baseCType)
+			if elem.ContainsArenaRef() {
+				b.WriteString("    for (size_t i = 0; i < val.len; i++) {\n")
+				fmt.Fprintf(b, "        p[i] = %s(arena, val.ptr[i]);\n", innerFn)
+				b.WriteString("    }\n")
+			} else {
+				fmt.Fprintf(b, "    memcpy(p, val.ptr, val.len * sizeof(%s));\n", baseCType)
+			}
+			fmt.Fprintf(b, "    return (%s){ .ptr = p, .len = val.len };\n", ct)
 		} else if t.IsPtr {
 			pointee := checker.Type{Named: t.Named}
 			baseCType := cTypeName(t.Named.Name)
@@ -533,12 +568,15 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 	// Types declared in source file
 	for _, d := range prog.Source.Types {
 		fmt.Fprintf(&b, "typedef %s batt_%s;\n", cTypeName(d.BaseName), d.Name)
+		fmt.Fprintf(&b, "BATT_DEFINE_SLICE(%s, batt_%s)\n", d.Name, d.Name)
 	}
 	for _, d := range prog.Source.Structs {
 		emitStructDef(&b, d)
+		fmt.Fprintf(&b, "BATT_DEFINE_SLICE(%s, batt_%s)\n", d.Name, d.Name)
 	}
 	for _, d := range prog.Source.Enums {
 		emitEnumDef(&b, d)
+		fmt.Fprintf(&b, "BATT_DEFINE_SLICE(%s, batt_%s)\n", d.Name, d.Name)
 	}
 	if len(prog.Source.Types) > 0 || len(prog.Source.Structs) > 0 || len(prog.Source.Enums) > 0 {
 		b.WriteString("\n")
@@ -806,24 +844,52 @@ func emitContractChecksIndented(b *strings.Builder, em *emitter, contracts []ast
 	b.WriteString("#endif\n")
 }
 
+func (em *emitter) emitExprAs(expr ast.Expr, target checker.Type) string {
+	val := em.emitExpr(expr)
+	src, ok := em.prog.ExprTypes[expr]
+	if ok && target.IsSlice && src.IsSlice {
+		if !target.IsMut && src.IsMut && target.Named == src.Named {
+			return fmt.Sprintf("_batt_as_ro_slice_%s(%s)", target.Named.Name, val)
+		}
+		if target.Named != src.Named || target.IsMut != src.IsMut {
+			return fmt.Sprintf("((%s){ .ptr = (%s).ptr, .len = (%s).len })", cResolvedType(target), val, val)
+		}
+	}
+	return val
+}
+
 func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 	switch s := stmt.(type) {
 	case *ast.LetStmt:
 		t := em.prog.LetTypes[s]
-		fmt.Fprintf(b, "%s%s %s = %s;\n", indent, cResolvedType(t), s.Name, em.emitExpr(s.Value))
+		fmt.Fprintf(b, "%s%s %s = %s;\n", indent, cResolvedType(t), s.Name, em.emitExprAs(s.Value, t))
 		if t.IsRefined() {
 			emitRefinementCheck(b, t.Named.Name, s.Name, true, indent)
 		}
 
 	case *ast.AssignStmt:
 		t := em.prog.AssignTypes[s]
+		if s.IndexTarget != "" {
+			idx := em.emitExpr(s.IndexExpr)
+			val := em.emitExprAs(s.Value, t)
+			if t.IsRefined() {
+				fmt.Fprintf(b, "%s{\n", indent)
+				fmt.Fprintf(b, "%s    %s _batt_elem = %s;\n", indent, cResolvedType(t), val)
+				emitRefinementCheck(b, t.Named.Name, "_batt_elem", true, indent+"    ")
+				fmt.Fprintf(b, "%s    _batt_mut_slice_set_%s(%s, %s, _batt_elem);\n", indent, t.Named.Name, s.IndexTarget, idx)
+				fmt.Fprintf(b, "%s}\n", indent)
+			} else {
+				fmt.Fprintf(b, "%s_batt_mut_slice_set_%s(%s, %s, %s);\n", indent, t.Named.Name, s.IndexTarget, idx, val)
+			}
+			return
+		}
 		var lhs string
 		if s.DerefExpr != nil {
 			lhs = "(*" + em.emitExpr(s.DerefExpr) + ")"
 		} else {
 			lhs = strings.Join(s.Target, ".")
 		}
-		fmt.Fprintf(b, "%s%s = %s;\n", indent, lhs, em.emitExpr(s.Value))
+		fmt.Fprintf(b, "%s%s = %s;\n", indent, lhs, em.emitExprAs(s.Value, t))
 		if t.IsRefined() {
 			emitRefinementCheck(b, t.Named.Name, lhs, true, indent)
 		}
@@ -958,7 +1024,7 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 		} else if needsReturnCheck(em.curFunc) || len(em.arenaMarks) > 0 {
 			retType := cReturnType(em.curFunc.Decl.Sig.ReturnType)
 			fmt.Fprintf(b, "%s{\n", indent)
-			fmt.Fprintf(b, "%s    %s _batt_result = %s;\n", indent, retType, em.emitExpr(s.Value))
+			fmt.Fprintf(b, "%s    %s _batt_result = %s;\n", indent, retType, em.emitExprAs(s.Value, *em.curFunc.Sig.ReturnType))
 			if em.curFunc.Sig.ReturnType != nil && em.curFunc.Sig.ReturnType.IsRefined() {
 				emitRefinementCheck(b, em.curFunc.Sig.ReturnType.Named.Name, "_batt_result", true, indent+"    ")
 			}
@@ -971,7 +1037,7 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 			fmt.Fprintf(b, "%s    return _batt_result;\n", indent)
 			fmt.Fprintf(b, "%s}\n", indent)
 		} else {
-			fmt.Fprintf(b, "%sreturn %s;\n", indent, em.emitExpr(s.Value))
+			fmt.Fprintf(b, "%sreturn %s;\n", indent, em.emitExprAs(s.Value, *em.curFunc.Sig.ReturnType))
 		}
 	}
 }
@@ -1035,7 +1101,7 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		nt := em.prog.Types[e.TypeName]
 		valByName := map[string]string{}
 		for _, f := range e.Fields {
-			valByName[f.Name] = em.emitExpr(f.Value)
+			valByName[f.Name] = em.emitExprAs(f.Value, nt.Fields[f.Name].Type)
 		}
 		if em.structHasRefinedField(nt) {
 			var args []string
@@ -1055,6 +1121,54 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		t := em.prog.ExprTypes[e]
 		helper := em.registerNewHelper(t)
 		return fmt.Sprintf("%s(arena, %s)", helper, em.emitExpr(e.Expr))
+	case *ast.NewSliceExpr:
+		t := em.prog.ExprTypes[e]
+		elemName := t.Named.Name
+		elemCType := cTypeName(elemName)
+		if e.Init != nil {
+			res := fmt.Sprintf("_batt_new_slice_fill_%s(arena, %s, %s)", elemName, em.emitExpr(e.Init), em.emitExpr(e.LenExpr))
+			if !t.IsMut {
+				return fmt.Sprintf("_batt_as_ro_slice_%s(%s)", elemName, res)
+			}
+			return res
+		}
+		if len(e.Elems) == 0 {
+			return fmt.Sprintf("((%s){ .ptr = NULL, .len = 0 })", cResolvedType(t))
+		}
+		var elemStrs []string
+		for _, el := range e.Elems {
+			elemStrs = append(elemStrs, em.emitExpr(el))
+		}
+		res := fmt.Sprintf("_batt_new_slice_copy_%s(arena, (const %s[]){ %s }, %d)", elemName, elemCType, strings.Join(elemStrs, ", "), len(e.Elems))
+		if !t.IsMut {
+			return fmt.Sprintf("_batt_as_ro_slice_%s(%s)", elemName, res)
+		}
+		return res
+	case *ast.IndexExpr:
+		xt := em.prog.ExprTypes[e.X]
+		if xt.IsMut {
+			return fmt.Sprintf("_batt_mut_slice_get_%s(%s, %s)", xt.Named.Name, em.emitExpr(e.X), em.emitExpr(e.Index))
+		}
+		return fmt.Sprintf("_batt_slice_get_%s(%s, %s)", xt.Named.Name, em.emitExpr(e.X), em.emitExpr(e.Index))
+	case *ast.SliceExpr:
+		xt := em.prog.ExprTypes[e.X]
+		lo := "INT64_C(0)"
+		if e.Low != nil {
+			lo = em.emitExpr(e.Low)
+		}
+		hasHi := "false"
+		hi := "INT64_C(0)"
+		if e.High != nil {
+			hasHi = "true"
+			hi = em.emitExpr(e.High)
+		}
+		if xt.IsSlice {
+			if xt.IsMut {
+				return fmt.Sprintf("_batt_mut_slice_sub_%s(%s, %s, %s, %s)", xt.Named.Name, em.emitExpr(e.X), lo, hasHi, hi)
+			}
+			return fmt.Sprintf("_batt_slice_sub_%s(%s, %s, %s, %s)", xt.Named.Name, em.emitExpr(e.X), lo, hasHi, hi)
+		}
+		return fmt.Sprintf("batt_text_sub(%s, %s, %s, %s)", em.emitExpr(e.X), lo, hasHi, hi)
 	case *ast.KeepExpr:
 		t := em.prog.ExprTypes[e]
 		helper := em.registerKeepHelper(t)
@@ -1095,12 +1209,17 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		return em.emitExpr(e.X) + "." + e.Name
 	case *ast.CallExpr:
 		res := em.prog.Calls[e]
+		if res.Kind == checker.CallSliceLen {
+			return fmt.Sprintf("((int64_t)(%s).len)", em.emitExpr(res.Receiver))
+		}
 		if res.Kind == checker.CallVariant {
 			return fmt.Sprintf("((batt_%s){ .tag = batt_%s_tag_%s, .data = { .%s = %s } })",
-				res.EnumType.Name, res.EnumType.Name, res.Variant.Name, res.Variant.Name, em.emitExpr(e.PureArgs[0].Expr))
+				res.EnumType.Name, res.EnumType.Name, res.Variant.Name, res.Variant.Name, em.emitExprAs(e.PureArgs[0].Expr, *res.Variant.Payload))
 		}
 		var args []string
+		var pureParamTypes []checker.Type
 		if res.Kind == checker.CallOp {
+			pureParamTypes = res.Op.Sig.PureParams
 			if res.Op.IsBuiltin {
 				args = append(args, em.emitExpr(res.Receiver))
 			} else {
@@ -1112,13 +1231,18 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 				}
 			}
 		} else {
+			pureParamTypes = res.Func.Sig.PureParams
 			args = append(args, "arena")
 		}
 		for _, a := range e.EffectArgs {
 			args = append(args, em.emitExpr(a.Expr))
 		}
-		for _, a := range e.PureArgs {
-			args = append(args, em.emitExpr(a.Expr))
+		for i, a := range e.PureArgs {
+			if i < len(pureParamTypes) {
+				args = append(args, em.emitExprAs(a.Expr, pureParamTypes[i]))
+			} else {
+				args = append(args, em.emitExpr(a.Expr))
+			}
 		}
 		var callee string
 		if res.Kind == checker.CallOp {
@@ -1191,6 +1315,35 @@ func (em *emitter) emitSummaryBody(b *strings.Builder, fi *checker.FuncInfo) {
 }
 
 func emitNondetInit(b *strings.Builder, prog *checker.CheckedProgram, pt checker.Type, varName, suffix, indent string) {
+	if pt.IsSlice {
+		elemType := checker.Type{Named: pt.Named}
+		elemC := cTypeName(pt.Named.Name)
+		b.WriteString("#ifdef BATT_VERIFY_CI\n")
+		fmt.Fprintf(b, "%s%s buf_%s[4];\n", indent, elemC, suffix)
+		fmt.Fprintf(b, "%sfor (size_t k_%s = 0; k_%s < 4; k_%s++) {\n", indent, suffix, suffix, suffix)
+		emitNondetInit(b, prog, elemType, "el_"+suffix, suffix+"_ci", indent+"    ")
+		if elemType.IsRefined() {
+			fmt.Fprintf(b, "%s    __CPROVER_assume(_batt_pred_%s(el_%s));\n", indent, elemType.Named.Name, suffix)
+		}
+		fmt.Fprintf(b, "%s    buf_%s[k_%s] = el_%s;\n", indent, suffix, suffix, suffix)
+		fmt.Fprintf(b, "%s}\n", indent)
+		fmt.Fprintf(b, "%sint64_t len_%s = nondet_int64_t();\n", indent, suffix)
+		fmt.Fprintf(b, "%s__CPROVER_assume(len_%s >= 0 && len_%s <= 4);\n", indent, suffix, suffix)
+		b.WriteString("#else\n")
+		fmt.Fprintf(b, "%s%s buf_%s[2];\n", indent, elemC, suffix)
+		fmt.Fprintf(b, "%sfor (size_t k_%s = 0; k_%s < 2; k_%s++) {\n", indent, suffix, suffix, suffix)
+		emitNondetInit(b, prog, elemType, "el_"+suffix, suffix+"_df", indent+"    ")
+		if elemType.IsRefined() {
+			fmt.Fprintf(b, "%s    __CPROVER_assume(_batt_pred_%s(el_%s));\n", indent, elemType.Named.Name, suffix)
+		}
+		fmt.Fprintf(b, "%s    buf_%s[k_%s] = el_%s;\n", indent, suffix, suffix, suffix)
+		fmt.Fprintf(b, "%s}\n", indent)
+		fmt.Fprintf(b, "%sint64_t len_%s = nondet_int64_t();\n", indent, suffix)
+		fmt.Fprintf(b, "%s__CPROVER_assume(len_%s >= 0 && len_%s <= 2);\n", indent, suffix, suffix)
+		b.WriteString("#endif\n")
+		fmt.Fprintf(b, "%s%s %s = { .ptr = buf_%s, .len = (size_t)len_%s };\n", indent, cResolvedType(pt), varName, suffix, suffix)
+		return
+	}
 	if pt.IsPtr {
 		pointee := checker.Type{Named: pt.Named}
 		valName := varName + "_val"

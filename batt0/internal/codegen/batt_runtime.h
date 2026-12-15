@@ -6,6 +6,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef __CPROVER__
+#define _BATT_ASSERT(cond, msg) __CPROVER_assert((cond), (msg))
+#else
+#define _BATT_ASSERT(cond, msg) ((void)0)
+#endif
+
 typedef struct {
     const uint8_t *ptr;
     size_t len;
@@ -58,6 +64,13 @@ static inline bool batt_text_ends_with(batt_text s, batt_text suffix) {
         if (s.ptr[off + i] != suffix.ptr[i]) { return false; }
     }
     return true;
+}
+
+static inline batt_text batt_text_sub(batt_text s, int64_t lo, bool has_hi, int64_t hi) {
+    int64_t end = has_hi ? hi : (int64_t)s.len;
+    _BATT_ASSERT(lo >= 0 && lo <= end && (size_t)end <= s.len, "slice bounds out of range");
+    size_t n = (size_t)(end - lo);
+    return (batt_text){ .ptr = n == 0 ? s.ptr : s.ptr + (size_t)lo, .len = n };
 }
 
 typedef struct batt_arena_chunk {
@@ -230,3 +243,52 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
     }
     arena->active = mark.prev_active;
 }
+
+#define BATT_DEFINE_SLICE(Name, ElemC) \
+    typedef struct { const ElemC *ptr; size_t len; } batt_slice_##Name; \
+    typedef struct { ElemC *ptr; size_t len; } batt_mut_slice_##Name; \
+    static inline batt_slice_##Name _batt_as_ro_slice_##Name(batt_mut_slice_##Name s) { \
+        return (batt_slice_##Name){ .ptr = s.ptr, .len = s.len }; \
+    } \
+    static inline ElemC _batt_slice_get_##Name(batt_slice_##Name s, int64_t idx) { \
+        _BATT_ASSERT(idx >= 0 && (size_t)idx < s.len, "slice index out of bounds"); \
+        return s.ptr[idx]; \
+    } \
+    static inline ElemC _batt_mut_slice_get_##Name(batt_mut_slice_##Name s, int64_t idx) { \
+        _BATT_ASSERT(idx >= 0 && (size_t)idx < s.len, "slice index out of bounds"); \
+        return s.ptr[idx]; \
+    } \
+    static inline void _batt_mut_slice_set_##Name(batt_mut_slice_##Name s, int64_t idx, ElemC val) { \
+        _BATT_ASSERT(idx >= 0 && (size_t)idx < s.len, "slice index out of bounds"); \
+        s.ptr[idx] = val; \
+    } \
+    static inline batt_slice_##Name _batt_slice_sub_##Name(batt_slice_##Name s, int64_t lo, bool has_hi, int64_t hi) { \
+        int64_t end = has_hi ? hi : (int64_t)s.len; \
+        _BATT_ASSERT(lo >= 0 && lo <= end && (size_t)end <= s.len, "slice bounds out of range"); \
+        size_t n = (size_t)(end - lo); \
+        return (batt_slice_##Name){ .ptr = n == 0 ? s.ptr : s.ptr + (size_t)lo, .len = n }; \
+    } \
+    static inline batt_mut_slice_##Name _batt_mut_slice_sub_##Name(batt_mut_slice_##Name s, int64_t lo, bool has_hi, int64_t hi) { \
+        int64_t end = has_hi ? hi : (int64_t)s.len; \
+        _BATT_ASSERT(lo >= 0 && lo <= end && (size_t)end <= s.len, "slice bounds out of range"); \
+        size_t n = (size_t)(end - lo); \
+        return (batt_mut_slice_##Name){ .ptr = n == 0 ? s.ptr : s.ptr + (size_t)lo, .len = n }; \
+    } \
+    static inline batt_mut_slice_##Name _batt_new_slice_fill_##Name(batt_arena *arena, ElemC init, int64_t len) { \
+        _BATT_ASSERT(len >= 0, "slice length must be non-negative"); \
+        if (len <= 0) { return (batt_mut_slice_##Name){ .ptr = NULL, .len = 0 }; } \
+        ElemC *p = (ElemC *)batt_arena_alloc(arena, (size_t)len * sizeof(ElemC), _Alignof(ElemC)); \
+        for (int64_t i = 0; i < len; i++) { p[i] = init; } \
+        return (batt_mut_slice_##Name){ .ptr = p, .len = (size_t)len }; \
+    } \
+    static inline batt_mut_slice_##Name _batt_new_slice_copy_##Name(batt_arena *arena, const ElemC *src, size_t len) { \
+        if (len == 0) { return (batt_mut_slice_##Name){ .ptr = NULL, .len = 0 }; } \
+        ElemC *p = (ElemC *)batt_arena_alloc(arena, len * sizeof(ElemC), _Alignof(ElemC)); \
+        memcpy(p, src, len * sizeof(ElemC)); \
+        return (batt_mut_slice_##Name){ .ptr = p, .len = len }; \
+    }
+
+BATT_DEFINE_SLICE(bool, bool)
+BATT_DEFINE_SLICE(u8, uint8_t)
+BATT_DEFINE_SLICE(i64, int64_t)
+BATT_DEFINE_SLICE(text, batt_text)
