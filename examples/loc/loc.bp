@@ -1,0 +1,24 @@
+effect Cli
+effect Fs
+
+enum LocStatus {
+    Ok = 0,
+    UsageError = 64,
+    IoError = 74,
+}
+
+enum FsStatus {
+    Ok = 0,
+    NotFound = 1,
+    IoError = 2,
+}
+
+entry fn loc_main(cli: mut Cli, fs: mut Fs;) -> LocStatus
+
+fn Cli.arg_count() -> i64
+fn Cli.arg(index: i64) -> text
+fn Cli.#print_line_count(count: i64, label: text)
+fn Cli.#eprintln(line: text)
+
+fn Fs.#read_file(path: text) -> text
+fn Fs.status() -> FsStatus

@@ -12,7 +12,7 @@ CBMC が素直に検証できる薄い C23 レイヤーとして実現するこ�
    [言語仕様](spec.md) に従って字句解析・構文解析する。
 2. 名前を解決し、各 `entry` 宣言とソース側の関数定義のシグネチャを照合する。
 3. 式の型を検査し、操作の宣言と呼び出しで更新対象の指定（`#`）が一致することを確認する。
-4. 仮引数・実引数の `;` によるエフェクト分離と、ブランク識別子 `_` を除くエフェクト仮引数の使用を検査する。
+4. 仮引数・実引数の `;` によるエフェクト分離、ブランク識別子 `_` を除くエフェクト仮引数の使用、および `match` 文の網羅性を検査する。
 
 ## C23 変換規約（ABI）
 
@@ -23,10 +23,20 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 
 | batt の型 | C23 での表現 | 備考 |
 | --- | --- | --- |
+| `bool` | `bool` | `<stdbool.h>` |
+| `u8` | `uint8_t` | `<stdint.h>` |
+| `i64` | `int64_t` | `<stdint.h>` |
 | `text` | `typedef struct { const uint8_t *ptr; size_t len; } batt_text;` | 不変な UTF-8 バイトスライス。文字列リテラルは静的定数と定数長へ変換する |
 | `type T` / `effect E` | `typedef struct batt_T batt_T;` / `typedef struct batt_E batt_E;` | 構造体本体はプラットフォーム側の `.c` で定義する |
 | `enum E { V = n, ... }` | `typedef enum batt_E : int32_t { batt_E_V = n, ... } batt_E;` | C23 の固定基礎型（`int32_t`）を用いる |
 | `mut T` | `batt_T *` | 非更新操作のレシーバには `const batt_T *` を用いる |
+
+### 組み込み型の操作
+
+共通ヘッダには `text` の組み込み操作を `static inline` 関数として出力する。
+
+- `batt_text_len(batt_text s) -> int64_t`: `(int64_t)s.len` を返す。
+- `batt_text_byte(batt_text s, int64_t index) -> uint8_t`: CBMC 検証時（`#ifdef __CPROVER__`）に `index >= 0 && (size_t)index < s.len` を `__CPROVER_assert` で検査したうえで `s.ptr[index]` を返す。
 
 ### 関数のマングリングと呼び出し規約
 
