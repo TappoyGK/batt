@@ -43,8 +43,9 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 - `batt_arena_init_fixed(void *buf, size_t size) -> batt_arena`: 1 本の連続バッファを内部で 2 レーンに分割して初期化する。
 - `batt_arena_init_growable(size_t initial_chunk_size) -> batt_arena` / `batt_arena_destroy(batt_arena *arena)`: チャンク連結により自動伸長するアリーナを初期化・破棄する。
 - `batt_arena_alloc(batt_arena *arena, size_t size, size_t align) -> void *`: 現在のアクティブレーンからアライン済みメモリを確保する。
+- `BATT_ARENA_NEW(arena, T)`: 現在のアクティブレーンに型 `T` の領域を `sizeof(T)`・アライメント付きで確保し `T *` を返すマクロ。
 - `batt_arena_copy_text(batt_arena *arena, const void *src, size_t len) -> batt_text`: 現在のアクティブレーンへ文字列をコピーする。
-- `batt_arena_keep_alloc(batt_arena *arena, size_t size, size_t align) -> void *` / `batt_arena_keep_text(batt_arena *arena, const void *src, size_t len) -> batt_text`: 親レーンへ確保・コピーする（`keep` 相当）。
+- `batt_arena_keep_alloc(batt_arena *arena, size_t size, size_t align) -> void *` / `BATT_ARENA_KEEP_NEW(arena, T)` / `batt_arena_keep_text(batt_arena *arena, const void *src, size_t len) -> batt_text`: 親レーンへ確保・コピーする（`keep` 相当）。
 - `batt_arena_enter(batt_arena *arena) -> batt_arena_mark` / `batt_arena_leave(batt_arena *arena, batt_arena_mark mark)`: 子レーンへの切り替えと O(1) 巻き戻しを行う。
 
 容量超過時は通常実行で `abort()` し、CBMC 検証時（`#ifdef __CPROVER__`）は `__CPROVER_assert` により容量超過しないことを検査する。

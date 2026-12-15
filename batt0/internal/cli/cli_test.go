@@ -39,6 +39,8 @@ func TestHelloCheckEmitBuildRun(t *testing.T) {
 		t.Fatalf("emit .bp failed (code %d): %s", code, errBuf.String())
 	}
 	if !strings.Contains(out.String(), "typedef struct batt_Cli batt_Cli;") ||
+		!strings.Contains(out.String(), "BATT_ARENA_NEW") ||
+		!strings.Contains(out.String(), "BATT_ARENA_KEEP_NEW") ||
 		!strings.Contains(out.String(), "void batt_Cli_println(batt_arena *arena, batt_Cli *self, batt_text line);") {
 		t.Fatalf("unexpected header output:\n%s", out.String())
 	}

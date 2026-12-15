@@ -335,6 +335,9 @@ func EmitHeader(pf *ast.PlatformFile) string {
 	b.WriteString("    return _batt_arena_alloc_lane(arena, 1 - arena->active, size, align);\n")
 	b.WriteString("}\n\n")
 
+	b.WriteString("#define BATT_ARENA_NEW(arena, T) ((T *)batt_arena_alloc((arena), sizeof(T), _Alignof(T)))\n")
+	b.WriteString("#define BATT_ARENA_KEEP_NEW(arena, T) ((T *)batt_arena_keep_alloc((arena), sizeof(T), _Alignof(T)))\n\n")
+
 	b.WriteString("static inline batt_text batt_arena_copy_text(batt_arena *arena, const void *src, size_t len) {\n")
 	b.WriteString("    if (len == 0) { return BATT_TEXT(\"\"); }\n")
 	b.WriteString("    uint8_t *dst = (uint8_t *)batt_arena_alloc(arena, len, 1);\n")
