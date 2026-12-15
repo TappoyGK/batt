@@ -101,6 +101,50 @@ func formatArgNames(sig ast.Signature, leading string) string {
 	return strings.Join(parts, ", ")
 }
 
+func emitStructDef(b *strings.Builder, d *ast.StructDecl) {
+	fmt.Fprintf(b, "\ntypedef struct batt_%s {\n", d.Name)
+	for _, f := range d.Fields {
+		fmt.Fprintf(b, "    %s %s;\n", cType(f.Type), f.Name)
+	}
+	fmt.Fprintf(b, "} batt_%s;\n", d.Name)
+}
+
+func emitEnumDef(b *strings.Builder, d *ast.EnumDecl) {
+	if len(d.Items) > 0 && d.Items[0].Value != "" {
+		fmt.Fprintf(b, "\ntypedef enum batt_%s : int32_t {\n", d.Name)
+		for _, item := range d.Items {
+			fmt.Fprintf(b, "    batt_%s_%s = %s,\n", d.Name, item.Name, item.Value)
+		}
+		fmt.Fprintf(b, "} batt_%s;\n", d.Name)
+		return
+	}
+	fmt.Fprintf(b, "\ntypedef enum batt_%s_tag : int32_t {\n", d.Name)
+	for i, item := range d.Items {
+		fmt.Fprintf(b, "    batt_%s_tag_%s = %d,\n", d.Name, item.Name, i)
+	}
+	fmt.Fprintf(b, "} batt_%s_tag;\n", d.Name)
+
+	hasPayload := false
+	for _, item := range d.Items {
+		if item.Payload != nil {
+			hasPayload = true
+			break
+		}
+	}
+	fmt.Fprintf(b, "typedef struct batt_%s {\n", d.Name)
+	fmt.Fprintf(b, "    batt_%s_tag tag;\n", d.Name)
+	if hasPayload {
+		b.WriteString("    union {\n")
+		for _, item := range d.Items {
+			if item.Payload != nil {
+				fmt.Fprintf(b, "        %s %s;\n", cType(*item.Payload), item.Name)
+			}
+		}
+		b.WriteString("    } data;\n")
+	}
+	fmt.Fprintf(b, "} batt_%s;\n", d.Name)
+}
+
 func EmitHeader(pf *ast.PlatformFile) string {
 	var b strings.Builder
 	b.WriteString("#pragma once\n\n")
@@ -123,6 +167,31 @@ func EmitHeader(pf *ast.PlatformFile) string {
 	b.WriteString("    return s.ptr[index];\n")
 	b.WriteString("}\n\n")
 
+	b.WriteString("static inline bool batt_text_eq(batt_text a, batt_text b) {\n")
+	b.WriteString("    if (a.len != b.len) { return false; }\n")
+	b.WriteString("    for (size_t i = 0; i < a.len; i++) {\n")
+	b.WriteString("        if (a.ptr[i] != b.ptr[i]) { return false; }\n")
+	b.WriteString("    }\n")
+	b.WriteString("    return true;\n")
+	b.WriteString("}\n\n")
+
+	b.WriteString("static inline bool batt_text_starts_with(batt_text s, batt_text prefix) {\n")
+	b.WriteString("    if (prefix.len > s.len) { return false; }\n")
+	b.WriteString("    for (size_t i = 0; i < prefix.len; i++) {\n")
+	b.WriteString("        if (s.ptr[i] != prefix.ptr[i]) { return false; }\n")
+	b.WriteString("    }\n")
+	b.WriteString("    return true;\n")
+	b.WriteString("}\n\n")
+
+	b.WriteString("static inline bool batt_text_ends_with(batt_text s, batt_text suffix) {\n")
+	b.WriteString("    if (suffix.len > s.len) { return false; }\n")
+	b.WriteString("    size_t off = s.len - suffix.len;\n")
+	b.WriteString("    for (size_t i = 0; i < suffix.len; i++) {\n")
+	b.WriteString("        if (s.ptr[off + i] != suffix.ptr[i]) { return false; }\n")
+	b.WriteString("    }\n")
+	b.WriteString("    return true;\n")
+	b.WriteString("}\n\n")
+
 	for _, decl := range pf.Decls {
 		switch d := decl.(type) {
 		case *ast.OpaqueTypeDecl:
@@ -131,12 +200,10 @@ func EmitHeader(pf *ast.PlatformFile) string {
 			fmt.Fprintf(&b, "typedef struct batt_%s batt_%s;\n", d.Name, d.Name)
 		case *ast.RefinedTypeDecl:
 			fmt.Fprintf(&b, "typedef %s batt_%s;\n", cTypeName(d.BaseName), d.Name)
+		case *ast.StructDecl:
+			emitStructDef(&b, d)
 		case *ast.EnumDecl:
-			fmt.Fprintf(&b, "\ntypedef enum batt_%s : int32_t {\n", d.Name)
-			for _, item := range d.Items {
-				fmt.Fprintf(&b, "    batt_%s_%s = %s,\n", d.Name, item.Name, item.Value)
-			}
-			fmt.Fprintf(&b, "} batt_%s;\n", d.Name)
+			emitEnumDef(&b, d)
 		case *ast.EntryDecl:
 			params, _ := formatParams(d.Sig, "")
 			fmt.Fprintf(&b, "\n%s batt_%s(%s);\n", cReturnType(d.Sig.ReturnType), d.Name, params)
@@ -156,6 +223,7 @@ type emitter struct {
 	prog        *checker.CheckedProgram
 	curFunc     *checker.FuncInfo
 	paramRename map[string]string
+	matchSeq    int
 }
 
 func (em *emitter) emitRefinedPredFunc(b *strings.Builder, d *ast.RefinedTypeDecl) {
@@ -170,6 +238,34 @@ func (em *emitter) emitRefinedPredFunc(b *strings.Builder, d *ast.RefinedTypeDec
 	fmt.Fprintf(b, "    return %s;\n", cond)
 	b.WriteString("}\n")
 	b.WriteString("#endif\n\n")
+}
+
+func (em *emitter) structHasRefinedField(nt *checker.NamedType) bool {
+	for _, f := range nt.FieldList {
+		if f.Type.IsRefined() {
+			return true
+		}
+	}
+	return false
+}
+
+func (em *emitter) emitStructCtor(b *strings.Builder, nt *checker.NamedType) {
+	var params []string
+	for _, f := range nt.FieldList {
+		params = append(params, fmt.Sprintf("%s %s", cResolvedType(f.Type), f.Name))
+	}
+	fmt.Fprintf(b, "static inline batt_%s _batt_make_%s(%s) {\n", nt.Name, nt.Name, strings.Join(params, ", "))
+	for _, f := range nt.FieldList {
+		if f.Type.IsRefined() {
+			emitRefinementCheck(b, f.Type.Named.Name, f.Name, true, "    ")
+		}
+	}
+	var inits []string
+	for _, f := range nt.FieldList {
+		inits = append(inits, fmt.Sprintf(".%s = %s", f.Name, f.Name))
+	}
+	fmt.Fprintf(b, "    return (batt_%s){ %s };\n", nt.Name, strings.Join(inits, ", "))
+	b.WriteString("}\n\n")
 }
 
 func (em *emitter) opNeedsWrapper(opDecl *ast.OperationDecl, op *checker.OpInfo) bool {
@@ -204,11 +300,17 @@ func EmitSource(prog *checker.CheckedProgram, headerName string) string {
 	em := &emitter{prog: prog}
 	fmt.Fprintf(&b, "#include %q\n\n", headerName)
 
-	// Refined types declared in source file
+	// Types declared in source file
 	for _, d := range prog.Source.Types {
 		fmt.Fprintf(&b, "typedef %s batt_%s;\n", cTypeName(d.BaseName), d.Name)
 	}
-	if len(prog.Source.Types) > 0 {
+	for _, d := range prog.Source.Structs {
+		emitStructDef(&b, d)
+	}
+	for _, d := range prog.Source.Enums {
+		emitEnumDef(&b, d)
+	}
+	if len(prog.Source.Types) > 0 || len(prog.Source.Structs) > 0 || len(prog.Source.Enums) > 0 {
 		b.WriteString("\n")
 	}
 
@@ -220,6 +322,22 @@ func EmitSource(prog *checker.CheckedProgram, headerName string) string {
 	}
 	for _, d := range prog.Source.Types {
 		em.emitRefinedPredFunc(&b, d)
+	}
+
+	// Struct constructors (for checking refined fields on construction)
+	for _, decl := range prog.Platform.Decls {
+		if d, ok := decl.(*ast.StructDecl); ok {
+			nt := prog.Types[d.Name]
+			if em.structHasRefinedField(nt) {
+				em.emitStructCtor(&b, nt)
+			}
+		}
+	}
+	for _, d := range prog.Source.Structs {
+		nt := prog.Types[d.Name]
+		if em.structHasRefinedField(nt) {
+			em.emitStructCtor(&b, nt)
+		}
 	}
 
 	// Contract / refinement call wrappers for platform operations
@@ -458,9 +576,10 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 
 	case *ast.AssignStmt:
 		t := em.prog.AssignTypes[s]
-		fmt.Fprintf(b, "%s%s = %s;\n", indent, s.Name, em.emitExpr(s.Value))
+		lhs := strings.Join(s.Target, ".")
+		fmt.Fprintf(b, "%s%s = %s;\n", indent, lhs, em.emitExpr(s.Value))
 		if t.IsRefined() {
-			emitRefinementCheck(b, t.Named.Name, s.Name, true, indent)
+			emitRefinementCheck(b, t.Named.Name, lhs, true, indent)
 		}
 
 	case *ast.IfStmt:
@@ -488,17 +607,46 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 		}
 		fmt.Fprintf(b, "%s}\n", indent)
 
+	case *ast.BreakStmt:
+		fmt.Fprintf(b, "%sbreak;\n", indent)
+
+	case *ast.ContinueStmt:
+		fmt.Fprintf(b, "%scontinue;\n", indent)
+
 	case *ast.MatchStmt:
-		fmt.Fprintf(b, "%sswitch (%s) {\n", indent, em.emitExpr(s.Target))
-		for _, arm := range s.Arms {
-			fmt.Fprintf(b, "%scase batt_%s_%s: {\n", indent, arm.TypeName, arm.ItemName)
-			for _, st := range arm.Body.Stmts {
-				em.emitStmt(b, st, indent+"    ")
+		enumType := em.prog.MatchTypes[s]
+		if enumType.Kind == checker.KindEnum {
+			fmt.Fprintf(b, "%sswitch (%s) {\n", indent, em.emitExpr(s.Target))
+			for _, arm := range s.Arms {
+				fmt.Fprintf(b, "%scase batt_%s_%s: {\n", indent, arm.TypeName, arm.ItemName)
+				for _, st := range arm.Body.Stmts {
+					em.emitStmt(b, st, indent+"    ")
+				}
+				fmt.Fprintf(b, "%s    break;\n", indent)
+				fmt.Fprintf(b, "%s}\n", indent)
 			}
-			fmt.Fprintf(b, "%s    break;\n", indent)
+			fmt.Fprintf(b, "%s}\n", indent)
+		} else {
+			tmp := fmt.Sprintf("_batt_match_%d", em.matchSeq)
+			em.matchSeq++
+			fmt.Fprintf(b, "%s{\n", indent)
+			fmt.Fprintf(b, "%s    batt_%s %s = %s;\n", indent, enumType.Name, tmp, em.emitExpr(s.Target))
+			fmt.Fprintf(b, "%s    switch (%s.tag) {\n", indent, tmp)
+			for _, arm := range s.Arms {
+				vi := enumType.Variants[arm.ItemName]
+				fmt.Fprintf(b, "%s    case batt_%s_tag_%s: {\n", indent, arm.TypeName, arm.ItemName)
+				if vi.Payload != nil && arm.BindName != "_" {
+					fmt.Fprintf(b, "%s        %s %s = %s.data.%s;\n", indent, cResolvedType(*vi.Payload), arm.BindName, tmp, arm.ItemName)
+				}
+				for _, st := range arm.Body.Stmts {
+					em.emitStmt(b, st, indent+"        ")
+				}
+				fmt.Fprintf(b, "%s        break;\n", indent)
+				fmt.Fprintf(b, "%s    }\n", indent)
+			}
+			fmt.Fprintf(b, "%s    }\n", indent)
 			fmt.Fprintf(b, "%s}\n", indent)
 		}
-		fmt.Fprintf(b, "%s}\n", indent)
 
 	case *ast.CallStmt:
 		fmt.Fprintf(b, "%s%s;\n", indent, em.emitExpr(s.Expr))
@@ -580,6 +728,24 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		return "false"
 	case *ast.StringLit:
 		return fmt.Sprintf("((batt_text){ .ptr = (const uint8_t *)%s, .len = %d })", cStringLit(e.Value), len(e.Value))
+	case *ast.StructLit:
+		nt := em.prog.Types[e.TypeName]
+		valByName := map[string]string{}
+		for _, f := range e.Fields {
+			valByName[f.Name] = em.emitExpr(f.Value)
+		}
+		if em.structHasRefinedField(nt) {
+			var args []string
+			for _, f := range nt.FieldList {
+				args = append(args, valByName[f.Name])
+			}
+			return fmt.Sprintf("_batt_make_%s(%s)", nt.Name, strings.Join(args, ", "))
+		}
+		var inits []string
+		for _, f := range nt.FieldList {
+			inits = append(inits, fmt.Sprintf(".%s = %s", f.Name, valByName[f.Name]))
+		}
+		return fmt.Sprintf("((batt_%s){ %s })", nt.Name, strings.Join(inits, ", "))
 	case *ast.ParenExpr:
 		return "(" + em.emitExpr(e.Expr) + ")"
 	case *ast.DerefExpr:
@@ -593,14 +759,32 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		}
 		return ""
 	case *ast.BinaryExpr:
+		if e.Op == token.EQ || e.Op == token.NEQ {
+			lt := em.prog.ExprTypes[e.Left]
+			if lt.Named != nil && lt.Named.Underlying().Kind == checker.KindTaggedEnum {
+				return fmt.Sprintf("((%s).tag %s (%s).tag)", em.emitExpr(e.Left), e.Op.String(), em.emitExpr(e.Right))
+			}
+		}
 		return fmt.Sprintf("(%s %s %s)", em.emitExpr(e.Left), e.Op.String(), em.emitExpr(e.Right))
 	case *ast.SelectorExpr:
-		if sel, ok := em.prog.Selectors[e]; ok && sel.IsEnumValue {
-			return fmt.Sprintf("batt_%s_%s", sel.EnumType.Name, sel.EnumName)
+		if sel, ok := em.prog.Selectors[e]; ok {
+			if sel.IsEnumValue {
+				return fmt.Sprintf("batt_%s_%s", sel.EnumType.Name, sel.EnumName)
+			}
+			if sel.IsTaggedValue {
+				return fmt.Sprintf("((batt_%s){ .tag = batt_%s_tag_%s })", sel.EnumType.Name, sel.EnumType.Name, sel.EnumName)
+			}
+			if sel.IsField {
+				return fmt.Sprintf("%s.%s", em.emitExpr(e.X), sel.Field.Name)
+			}
 		}
 		return em.emitExpr(e.X) + "." + e.Name
 	case *ast.CallExpr:
 		res := em.prog.Calls[e]
+		if res.Kind == checker.CallVariant {
+			return fmt.Sprintf("((batt_%s){ .tag = batt_%s_tag_%s, .data = { .%s = %s } })",
+				res.EnumType.Name, res.EnumType.Name, res.Variant.Name, res.Variant.Name, em.emitExpr(e.PureArgs[0]))
+		}
 		var args []string
 		if res.Kind == checker.CallOp {
 			if res.Op.IsBuiltin {

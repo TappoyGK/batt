@@ -19,17 +19,36 @@ const (
 	KindText
 	KindOpaque
 	KindEffect
-	KindEnum
+	KindStruct
+	KindEnum       // integer enum
+	KindTaggedEnum // tagged union / ADT
 	KindRefined
 )
+
+type FieldInfo struct {
+	Name string
+	Type Type
+}
+
+type VariantInfo struct {
+	Name    string
+	Tag     int32
+	Payload *Type // nil if no payload
+}
 
 type NamedType struct {
 	Name        string
 	Kind        TypeKind
-	EnumValues  map[string]int32
+	EnumValues  map[string]int32        // KindEnum
+	Variants    map[string]*VariantInfo // KindTaggedEnum
+	VariantList []*VariantInfo          // KindTaggedEnum (declaration order)
+	Fields      map[string]*FieldInfo   // KindStruct
+	FieldList   []*FieldInfo            // KindStruct (declaration order)
 	Ops         map[string]*OpInfo
-	Base        *NamedType           // non-nil for KindRefined
-	RefinedDecl *ast.RefinedTypeDecl // non-nil for KindRefined
+	Base        *NamedType           // KindRefined
+	RefinedDecl *ast.RefinedTypeDecl // KindRefined
+	StructDecl  *ast.StructDecl      // KindStruct
+	EnumDecl    *ast.EnumDecl        // KindEnum / KindTaggedEnum
 }
 
 func (nt *NamedType) Underlying() *NamedType {
@@ -38,6 +57,15 @@ func (nt *NamedType) Underlying() *NamedType {
 		cur = cur.Base
 	}
 	return cur
+}
+
+func (nt *NamedType) HasAnyPayload() bool {
+	for _, v := range nt.VariantList {
+		if v.Payload != nil {
+			return true
+		}
+	}
+	return false
 }
 
 type Type struct {
@@ -151,6 +179,7 @@ type CallTargetKind int
 const (
 	CallFunc CallTargetKind = iota
 	CallOp
+	CallVariant
 )
 
 type CallResolution struct {
@@ -159,13 +188,18 @@ type CallResolution struct {
 	Op       *OpInfo
 	Receiver ast.Expr
 	Arrow    bool
+	EnumType *NamedType
+	Variant  *VariantInfo
 }
 
 type SelectorResolution struct {
-	IsEnumValue bool
-	EnumType    *NamedType
-	EnumName    string
-	Op          *OpInfo
+	IsEnumValue   bool
+	IsTaggedValue bool
+	IsField       bool
+	EnumType      *NamedType
+	EnumName      string
+	Field         *FieldInfo
+	Op            *OpInfo
 }
 
 type CheckedProgram struct {
@@ -179,6 +213,7 @@ type CheckedProgram struct {
 	ExprTypes   map[ast.Expr]Type
 	LetTypes    map[*ast.LetStmt]Type
 	AssignTypes map[*ast.AssignStmt]Type
+	MatchTypes  map[*ast.MatchStmt]*NamedType
 }
 
 type varInfo struct {
@@ -197,6 +232,7 @@ type checker struct {
 	scopes          []map[string]*varInfo
 	usedEffs        map[string]bool
 	effParams       map[string]token.Pos
+	loopDepth       int
 	inContract      bool
 	allowResult     bool
 	allowSelf       bool
@@ -212,6 +248,9 @@ func Check(pf *ast.PlatformFile, sf *ast.SourceFile) (*CheckedProgram, error) {
 
 	i64Ret := Type{Named: i64Type}
 	u8Ret := Type{Named: u8Type}
+	boolRet := Type{Named: boolType}
+	textParam := Type{Named: textType}
+
 	textType.Ops["len"] = &OpInfo{
 		IsBuiltin: true,
 		Owner:     textType,
@@ -223,6 +262,24 @@ func Check(pf *ast.PlatformFile, sf *ast.SourceFile) (*CheckedProgram, error) {
 		Owner:     textType,
 		Name:      "byte",
 		Sig:       ResolvedSig{PureParams: []Type{{Named: i64Type}}, ReturnType: &u8Ret},
+	}
+	textType.Ops["eq"] = &OpInfo{
+		IsBuiltin: true,
+		Owner:     textType,
+		Name:      "eq",
+		Sig:       ResolvedSig{PureParams: []Type{textParam}, ReturnType: &boolRet},
+	}
+	textType.Ops["starts_with"] = &OpInfo{
+		IsBuiltin: true,
+		Owner:     textType,
+		Name:      "starts_with",
+		Sig:       ResolvedSig{PureParams: []Type{textParam}, ReturnType: &boolRet},
+	}
+	textType.Ops["ends_with"] = &OpInfo{
+		IsBuiltin: true,
+		Owner:     textType,
+		Name:      "ends_with",
+		Sig:       ResolvedSig{PureParams: []Type{textParam}, ReturnType: &boolRet},
 	}
 
 	prog := &CheckedProgram{
@@ -241,6 +298,7 @@ func Check(pf *ast.PlatformFile, sf *ast.SourceFile) (*CheckedProgram, error) {
 		ExprTypes:   map[ast.Expr]Type{},
 		LetTypes:    map[*ast.LetStmt]Type{},
 		AssignTypes: map[*ast.AssignStmt]Type{},
+		MatchTypes:  map[*ast.MatchStmt]*NamedType{},
 	}
 	c := &checker{
 		prog:     prog,
@@ -290,8 +348,10 @@ func (c *checker) declareVar(pos token.Pos, name string, info *varInfo) error {
 
 func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
 	var refinedDecls []*ast.RefinedTypeDecl
+	var structDecls []*ast.StructDecl
+	var enumDecls []*ast.EnumDecl
 
-	// Pass 1: register types
+	// Pass 1: register type names
 	for _, decl := range pf.Decls {
 		switch d := decl.(type) {
 		case *ast.OpaqueTypeDecl:
@@ -302,10 +362,17 @@ func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
 			if err := c.declareType(d.Pos, d.Name, KindEffect); err != nil {
 				return err
 			}
-		case *ast.EnumDecl:
-			if err := c.declareEnum(d); err != nil {
+		case *ast.StructDecl:
+			if err := c.declareType(d.Pos, d.Name, KindStruct); err != nil {
 				return err
 			}
+			c.prog.Types[d.Name].StructDecl = d
+			structDecls = append(structDecls, d)
+		case *ast.EnumDecl:
+			if err := c.registerEnumHeader(d); err != nil {
+				return err
+			}
+			enumDecls = append(enumDecls, d)
 		case *ast.RefinedTypeDecl:
 			if err := c.declareType(d.Pos, d.Name, KindRefined); err != nil {
 				return err
@@ -315,8 +382,14 @@ func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
 		}
 	}
 
-	// Pass 1.5: resolve refined type base types
+	// Pass 1.5: resolve refined bases, struct fields, enum variants
 	if err := c.resolveRefinedBases(refinedDecls); err != nil {
+		return err
+	}
+	if err := c.resolveStructFields(structDecls); err != nil {
+		return err
+	}
+	if err := c.resolveEnumBodies(enumDecls); err != nil {
 		return err
 	}
 
@@ -342,7 +415,7 @@ func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
 		}
 	}
 
-	// Pass 3: check refined type predicates and platform contracts
+	// Pass 3: check refined predicates and platform contracts
 	if err := c.checkRefinedPredicates(refinedDecls); err != nil {
 		return err
 	}
@@ -375,7 +448,6 @@ func (c *checker) resolveRefinedBases(decls []*ast.RefinedTypeDecl) error {
 		}
 		c.prog.Types[d.Name].Base = base
 	}
-	// Cycle check
 	for _, d := range decls {
 		seen := map[*NamedType]bool{}
 		cur := c.prog.Types[d.Name]
@@ -385,6 +457,108 @@ func (c *checker) resolveRefinedBases(decls []*ast.RefinedTypeDecl) error {
 			}
 			seen[cur] = true
 			cur = cur.Base
+		}
+	}
+	return nil
+}
+
+func (c *checker) resolveStructFields(decls []*ast.StructDecl) error {
+	for _, d := range decls {
+		nt := c.prog.Types[d.Name]
+		nt.Fields = map[string]*FieldInfo{}
+		for _, f := range d.Fields {
+			if f.Name == "_" {
+				return fmt.Errorf("%s: struct field name cannot be '_'", f.Pos)
+			}
+			if _, exists := nt.Fields[f.Name]; exists {
+				return fmt.Errorf("%s: duplicate field %q in struct %q", f.Pos, f.Name, d.Name)
+			}
+			ft, err := c.resolveType(f.Type)
+			if err != nil {
+				return err
+			}
+			if ft.IsMut || ft.IsEffect() {
+				return fmt.Errorf("%s: struct field %q cannot have reference or effect type %s", f.Pos, f.Name, ft)
+			}
+			fi := &FieldInfo{Name: f.Name, Type: ft}
+			nt.Fields[f.Name] = fi
+			nt.FieldList = append(nt.FieldList, fi)
+		}
+	}
+	return nil
+}
+
+func (c *checker) registerEnumHeader(d *ast.EnumDecl) error {
+	hasInt := false
+	hasTagged := false
+	for _, item := range d.Items {
+		if item.Value != "" {
+			hasInt = true
+		} else {
+			hasTagged = true
+		}
+	}
+	if hasInt && hasTagged {
+		return fmt.Errorf("%s: enum %q cannot mix integer values and tagged variants", d.Pos, d.Name)
+	}
+	kind := KindTaggedEnum
+	if hasInt {
+		kind = KindEnum
+	}
+	if err := c.declareType(d.Pos, d.Name, kind); err != nil {
+		return err
+	}
+	c.prog.Types[d.Name].EnumDecl = d
+	return nil
+}
+
+func (c *checker) resolveEnumBodies(decls []*ast.EnumDecl) error {
+	for _, d := range decls {
+		nt := c.prog.Types[d.Name]
+		if nt.Kind == KindEnum {
+			nt.EnumValues = map[string]int32{}
+			seenVals := map[int32]string{}
+			for _, item := range d.Items {
+				if item.Name == "_" {
+					return fmt.Errorf("%s: enumerator name cannot be '_'", item.Pos)
+				}
+				if _, exists := nt.EnumValues[item.Name]; exists {
+					return fmt.Errorf("%s: duplicate enumerator %q in enum %q", item.Pos, item.Name, d.Name)
+				}
+				v, err := strconv.ParseInt(item.Value, 10, 64)
+				if err != nil || v < 0 || v > math.MaxInt32 {
+					return fmt.Errorf("%s: enumerator %q value %s out of range (0..%d)", item.Pos, item.Name, item.Value, math.MaxInt32)
+				}
+				iv := int32(v)
+				if prev, dup := seenVals[iv]; dup {
+					return fmt.Errorf("%s: duplicate enum value %d in enum %q (already used by %q)", item.Pos, iv, d.Name, prev)
+				}
+				seenVals[iv] = item.Name
+				nt.EnumValues[item.Name] = iv
+			}
+		} else {
+			nt.Variants = map[string]*VariantInfo{}
+			for i, item := range d.Items {
+				if item.Name == "_" {
+					return fmt.Errorf("%s: variant name cannot be '_'", item.Pos)
+				}
+				if _, exists := nt.Variants[item.Name]; exists {
+					return fmt.Errorf("%s: duplicate variant %q in enum %q", item.Pos, item.Name, d.Name)
+				}
+				vi := &VariantInfo{Name: item.Name, Tag: int32(i)}
+				if item.Payload != nil {
+					pt, err := c.resolveType(*item.Payload)
+					if err != nil {
+						return err
+					}
+					if pt.IsMut || pt.IsEffect() {
+						return fmt.Errorf("%s: enum variant %q payload cannot have reference or effect type %s", item.Pos, item.Name, pt)
+					}
+					vi.Payload = &pt
+				}
+				nt.Variants[item.Name] = vi
+				nt.VariantList = append(nt.VariantList, vi)
+			}
 		}
 	}
 	return nil
@@ -430,35 +604,6 @@ func (c *checker) declareType(pos token.Pos, name string, kind TypeKind) error {
 		Name: name,
 		Kind: kind,
 		Ops:  map[string]*OpInfo{},
-	}
-	return nil
-}
-
-func (c *checker) declareEnum(d *ast.EnumDecl) error {
-	if err := c.declareType(d.Pos, d.Name, KindEnum); err != nil {
-		return err
-	}
-	nt := c.prog.Types[d.Name]
-	nt.EnumValues = map[string]int32{}
-	seenVals := map[int32]string{}
-
-	for _, item := range d.Items {
-		if item.Name == "_" {
-			return fmt.Errorf("%s: enumerator name cannot be '_'", item.Pos)
-		}
-		if _, exists := nt.EnumValues[item.Name]; exists {
-			return fmt.Errorf("%s: duplicate enumerator %q in enum %q", item.Pos, item.Name, d.Name)
-		}
-		v, err := strconv.ParseInt(item.Value, 10, 64)
-		if err != nil || v < 0 || v > math.MaxInt32 {
-			return fmt.Errorf("%s: enumerator %q value %s out of range (0..%d)", item.Pos, item.Name, item.Value, math.MaxInt32)
-		}
-		iv := int32(v)
-		if prev, dup := seenVals[iv]; dup {
-			return fmt.Errorf("%s: duplicate enum value %d in enum %q (already used by %q)", item.Pos, iv, d.Name, prev)
-		}
-		seenVals[iv] = item.Name
-		nt.EnumValues[item.Name] = iv
 	}
 	return nil
 }
@@ -590,7 +735,18 @@ func (c *checker) checkContracts(astSig ast.Signature, sig ResolvedSig, contract
 }
 
 func (c *checker) checkSource(sf *ast.SourceFile) error {
-	// Pass 0: register refined types declared in source file
+	// Pass 0: register types declared in source file
+	for _, d := range sf.Structs {
+		if err := c.declareType(d.Pos, d.Name, KindStruct); err != nil {
+			return err
+		}
+		c.prog.Types[d.Name].StructDecl = d
+	}
+	for _, d := range sf.Enums {
+		if err := c.registerEnumHeader(d); err != nil {
+			return err
+		}
+	}
 	for _, d := range sf.Types {
 		if err := c.declareType(d.Pos, d.Name, KindRefined); err != nil {
 			return err
@@ -598,6 +754,12 @@ func (c *checker) checkSource(sf *ast.SourceFile) error {
 		c.prog.Types[d.Name].RefinedDecl = d
 	}
 	if err := c.resolveRefinedBases(sf.Types); err != nil {
+		return err
+	}
+	if err := c.resolveStructFields(sf.Structs); err != nil {
+		return err
+	}
+	if err := c.resolveEnumBodies(sf.Enums); err != nil {
 		return err
 	}
 
@@ -654,6 +816,7 @@ func (c *checker) checkSource(sf *ast.SourceFile) error {
 func (c *checker) checkFuncBody(fi *FuncInfo) error {
 	c.curFunc = fi
 	c.scopes = nil
+	c.loopDepth = 0
 	c.pushScope()
 	c.usedEffs = map[string]bool{}
 	c.effParams = map[string]token.Pos{}
@@ -676,12 +839,10 @@ func (c *checker) checkFuncBody(fi *FuncInfo) error {
 		}
 	}
 
-	// Terminating statement check
 	if fi.Sig.ReturnType != nil && !endsWithTerminating(fi.Decl.Body.Stmts) {
 		return fmt.Errorf("%s: function %q with return type must end with a return statement", fi.Decl.Pos, fi.Decl.Name)
 	}
 
-	// Unused effect parameter check (excluding '_')
 	for _, p := range fi.Decl.Sig.EffectParams {
 		if p.Name != "_" && !c.usedEffs[p.Name] {
 			return fmt.Errorf("%s: unused effect parameter %q (use '_' to ignore)", p.Pos, p.Name)
@@ -769,24 +930,37 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		return nil
 
 	case *ast.AssignStmt:
-		if s.Name == "_" {
+		rootName := s.Target[0]
+		if rootName == "_" {
 			return fmt.Errorf("%s: cannot assign to '_'", s.Pos)
 		}
-		v, ok := c.lookupVar(s.Name)
+		v, ok := c.lookupVar(rootName)
 		if !ok {
-			return fmt.Errorf("%s: undefined variable %q", s.Pos, s.Name)
+			return fmt.Errorf("%s: undefined variable %q", s.Pos, rootName)
 		}
 		if !v.isMut {
-			return fmt.Errorf("%s: cannot assign to immutable variable %q", s.Pos, s.Name)
+			return fmt.Errorf("%s: cannot assign to immutable variable %q", s.Pos, rootName)
 		}
-		valType, _, err := c.checkExprExpected(s.Value, &v.typ)
+		curType := v.typ
+		for _, fieldName := range s.Target[1:] {
+			u := curType.Named.Underlying()
+			if curType.IsMut || u.Kind != KindStruct {
+				return fmt.Errorf("%s: type %s has no field %q", s.Pos, curType, fieldName)
+			}
+			fi, exists := u.Fields[fieldName]
+			if !exists {
+				return fmt.Errorf("%s: struct %q has no field %q", s.Pos, u.Name, fieldName)
+			}
+			curType = fi.Type
+		}
+		valType, _, err := c.checkExprExpected(s.Value, &curType)
 		if err != nil {
 			return err
 		}
-		if !valType.Compatible(v.typ) {
-			return fmt.Errorf("%s: assignment type mismatch for %q: got %s, want %s", s.Pos, s.Name, valType, v.typ)
+		if !valType.Compatible(curType) {
+			return fmt.Errorf("%s: assignment type mismatch for %q: got %s, want %s", s.Pos, rootName, valType, curType)
 		}
-		c.prog.AssignTypes[s] = v.typ
+		c.prog.AssignTypes[s] = curType
 		return nil
 
 	case *ast.IfStmt:
@@ -818,38 +992,102 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		if !condType.Underlying().Equal(boolT) {
 			return fmt.Errorf("%s: while condition must be bool, got %s", s.Cond.Span(), condType)
 		}
-		return c.checkBlock(s.Body)
+		c.loopDepth++
+		err = c.checkBlock(s.Body)
+		c.loopDepth--
+		return err
+
+	case *ast.BreakStmt:
+		if c.loopDepth == 0 {
+			return fmt.Errorf("%s: 'break' is only allowed inside a while loop", s.Pos)
+		}
+		return nil
+
+	case *ast.ContinueStmt:
+		if c.loopDepth == 0 {
+			return fmt.Errorf("%s: 'continue' is only allowed inside a while loop", s.Pos)
+		}
+		return nil
 
 	case *ast.MatchStmt:
 		targetType, _, err := c.checkExprExpected(s.Target, nil)
 		if err != nil {
 			return err
 		}
-		if targetType.IsMut || targetType.Named == nil || targetType.Named.Underlying().Kind != KindEnum {
+		if targetType.IsMut || targetType.Named == nil {
 			return fmt.Errorf("%s: match target must be an enum type, got %s", s.Target.Span(), targetType)
 		}
 		enumType := targetType.Named.Underlying()
+		if enumType.Kind != KindEnum && enumType.Kind != KindTaggedEnum {
+			return fmt.Errorf("%s: match target must be an enum type, got %s", s.Target.Span(), targetType)
+		}
+		c.prog.MatchTypes[s] = enumType
 		seen := map[string]bool{}
 		for _, arm := range s.Arms {
 			if arm.TypeName != enumType.Name {
 				return fmt.Errorf("%s: match arm type %q does not match target enum %q", arm.Pos, arm.TypeName, enumType.Name)
 			}
-			if _, ok := enumType.EnumValues[arm.ItemName]; !ok {
-				return fmt.Errorf("%s: enum %q has no enumerator %q", arm.Pos, enumType.Name, arm.ItemName)
-			}
 			if seen[arm.ItemName] {
 				return fmt.Errorf("%s: duplicate match arm %s.%s", arm.Pos, enumType.Name, arm.ItemName)
 			}
-			seen[arm.ItemName] = true
-			if err := c.checkBlock(arm.Body); err != nil {
-				return err
+			if enumType.Kind == KindEnum {
+				if _, ok := enumType.EnumValues[arm.ItemName]; !ok {
+					return fmt.Errorf("%s: enum %q has no enumerator %q", arm.Pos, enumType.Name, arm.ItemName)
+				}
+				if arm.BindName != "" {
+					return fmt.Errorf("%s: enum variant %s.%s has no payload", arm.Pos, enumType.Name, arm.ItemName)
+				}
+				seen[arm.ItemName] = true
+				if err := c.checkBlock(arm.Body); err != nil {
+					return err
+				}
+			} else {
+				vi, ok := enumType.Variants[arm.ItemName]
+				if !ok {
+					return fmt.Errorf("%s: enum %q has no variant %q", arm.Pos, enumType.Name, arm.ItemName)
+				}
+				if vi.Payload != nil && arm.BindName == "" {
+					return fmt.Errorf("%s: variant %s.%s requires a payload binding", arm.Pos, enumType.Name, arm.ItemName)
+				}
+				if vi.Payload == nil && arm.BindName != "" {
+					return fmt.Errorf("%s: variant %s.%s has no payload", arm.Pos, enumType.Name, arm.ItemName)
+				}
+				seen[arm.ItemName] = true
+				c.pushScope()
+				if vi.Payload != nil && arm.BindName != "_" {
+					c.scopes[len(c.scopes)-1][arm.BindName] = &varInfo{typ: *vi.Payload, isMut: false}
+				}
+				var armErr error
+				for _, st := range arm.Body.Stmts {
+					if err := c.checkStmt(st); err != nil {
+						armErr = err
+						break
+					}
+				}
+				c.popScope()
+				if armErr != nil {
+					return armErr
+				}
 			}
 		}
-		if len(seen) != len(enumType.EnumValues) {
+
+		total := len(enumType.EnumValues)
+		if enumType.Kind == KindTaggedEnum {
+			total = len(enumType.Variants)
+		}
+		if len(seen) != total {
 			var missing []string
-			for name := range enumType.EnumValues {
-				if !seen[name] {
-					missing = append(missing, enumType.Name+"."+name)
+			if enumType.Kind == KindEnum {
+				for name := range enumType.EnumValues {
+					if !seen[name] {
+						missing = append(missing, enumType.Name+"."+name)
+					}
+				}
+			} else {
+				for _, vi := range enumType.VariantList {
+					if !seen[vi.Name] {
+						missing = append(missing, enumType.Name+"."+vi.Name)
+					}
 				}
 			}
 			sort.Strings(missing)
@@ -979,6 +1217,45 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 		c.prog.ExprTypes[e] = t
 		return t, false, nil
 
+	case *ast.StructLit:
+		nt, ok := c.prog.Types[e.TypeName]
+		if !ok {
+			return Type{}, false, fmt.Errorf("%s: undefined struct type %q", e.Pos, e.TypeName)
+		}
+		if nt.Kind != KindStruct {
+			return Type{}, false, fmt.Errorf("%s: %q is not a struct type", e.Pos, e.TypeName)
+		}
+		seen := map[string]bool{}
+		for _, fi := range e.Fields {
+			fieldInfo, exists := nt.Fields[fi.Name]
+			if !exists {
+				return Type{}, false, fmt.Errorf("%s: struct %q has no field %q", fi.Pos, nt.Name, fi.Name)
+			}
+			if seen[fi.Name] {
+				return Type{}, false, fmt.Errorf("%s: duplicate field %q in struct literal %q", fi.Pos, fi.Name, nt.Name)
+			}
+			seen[fi.Name] = true
+			vt, _, err := c.checkExprExpected(fi.Value, &fieldInfo.Type)
+			if err != nil {
+				return Type{}, false, err
+			}
+			if !vt.Compatible(fieldInfo.Type) {
+				return Type{}, false, fmt.Errorf("%s: field %q type mismatch: got %s, want %s", fi.Pos, fi.Name, vt, fieldInfo.Type)
+			}
+		}
+		if len(seen) != len(nt.Fields) {
+			var missing []string
+			for _, f := range nt.FieldList {
+				if !seen[f.Name] {
+					missing = append(missing, f.Name)
+				}
+			}
+			return Type{}, false, fmt.Errorf("%s: incomplete struct literal %q (missing fields: %s)", e.Pos, nt.Name, joinNames(missing))
+		}
+		t := Type{Named: nt}
+		c.prog.ExprTypes[e] = t
+		return t, false, nil
+
 	case *ast.ParenExpr:
 		t, mut, err := c.checkExprExpected(e.Expr, expected)
 		if err != nil {
@@ -1032,22 +1309,60 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 
 	case *ast.SelectorExpr:
 		if !e.Arrow && !e.Mutate {
+			// Enum value / unit variant: T.m
 			if id, ok := e.X.(*ast.IdentExpr); ok {
 				if _, isVar := c.lookupVar(id.Name); !isVar {
-					if nt, isType := c.prog.Types[id.Name]; isType && nt.Kind == KindEnum {
-						if _, ok := nt.EnumValues[e.Name]; !ok {
-							return Type{}, false, fmt.Errorf("%s: enum %q has no enumerator %q", e.Pos, nt.Name, e.Name)
+					if nt, isType := c.prog.Types[id.Name]; isType {
+						if nt.Kind == KindEnum {
+							if _, ok := nt.EnumValues[e.Name]; !ok {
+								return Type{}, false, fmt.Errorf("%s: enum %q has no enumerator %q", e.Pos, nt.Name, e.Name)
+							}
+							c.prog.Selectors[e] = &SelectorResolution{
+								IsEnumValue: true,
+								EnumType:    nt,
+								EnumName:    e.Name,
+							}
+							t := Type{Named: nt}
+							c.prog.ExprTypes[e] = t
+							return t, false, nil
 						}
-						c.prog.Selectors[e] = &SelectorResolution{
-							IsEnumValue: true,
-							EnumType:    nt,
-							EnumName:    e.Name,
+						if nt.Kind == KindTaggedEnum {
+							vi, ok := nt.Variants[e.Name]
+							if !ok {
+								return Type{}, false, fmt.Errorf("%s: enum %q has no variant %q", e.Pos, nt.Name, e.Name)
+							}
+							if vi.Payload != nil {
+								return Type{}, false, fmt.Errorf("%s: variant %s.%s requires a payload argument", e.Pos, nt.Name, e.Name)
+							}
+							c.prog.Selectors[e] = &SelectorResolution{
+								IsTaggedValue: true,
+								EnumType:      nt,
+								EnumName:      e.Name,
+							}
+							t := Type{Named: nt}
+							c.prog.ExprTypes[e] = t
+							return t, false, nil
 						}
-						t := Type{Named: nt}
-						c.prog.ExprTypes[e] = t
-						return t, false, nil
 					}
 				}
+			}
+			// Struct field access: x.field
+			xt, _, err := c.checkExpr(e.X)
+			if err != nil {
+				return Type{}, false, err
+			}
+			u := xt.Named.Underlying()
+			if !xt.IsMut && u.Kind == KindStruct {
+				fi, ok := u.Fields[e.Name]
+				if !ok {
+					return Type{}, false, fmt.Errorf("%s: struct %q has no field %q", e.Pos, u.Name, e.Name)
+				}
+				c.prog.Selectors[e] = &SelectorResolution{
+					IsField: true,
+					Field:   fi,
+				}
+				c.prog.ExprTypes[e] = fi.Type
+				return fi.Type, false, nil
 			}
 		}
 		return Type{}, false, fmt.Errorf("%s: operation selector can only be used as a call target", e.Pos)
@@ -1086,7 +1401,7 @@ func (c *checker) checkBinaryExpr(e *ast.BinaryExpr, expected *Type) (Type, bool
 		c.prog.ExprTypes[e] = boolT
 		return boolT, false, nil
 
-	case token.PLUS, token.MINUS:
+	case token.PLUS, token.MINUS, token.STAR, token.SLASH, token.PERCENT:
 		lt, rt, err := c.checkBinaryOperands(e.Left, e.Right, expected)
 		if err != nil {
 			return Type{}, false, err
@@ -1117,8 +1432,9 @@ func (c *checker) checkBinaryExpr(e *ast.BinaryExpr, expected *Type) (Type, bool
 		if !lt.Compatible(rt) {
 			return Type{}, false, fmt.Errorf("%s: operator %s requires matching operand types, got %s and %s", e.Pos, e.Op, lt, rt)
 		}
-		uk := lt.Named.Underlying().Kind
-		if lt.IsMut || (uk != KindBool && uk != KindU8 && uk != KindI64 && uk != KindEnum) {
+		u := lt.Named.Underlying()
+		okEq := !lt.IsMut && (u.Kind == KindBool || u.Kind == KindU8 || u.Kind == KindI64 || u.Kind == KindEnum || (u.Kind == KindTaggedEnum && !u.HasAnyPayload()))
+		if !okEq {
 			return Type{}, false, fmt.Errorf("%s: operator %s is not supported for type %s", e.Pos, e.Op, lt)
 		}
 		c.prog.ExprTypes[e] = boolT
@@ -1180,6 +1496,39 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, error) {
 		return *fi.Sig.ReturnType, true, nil
 
 	case *ast.SelectorExpr:
+		// Check tagged enum payload constructor: EnumType.Variant(arg)
+		if !callee.Arrow && !callee.Mutate {
+			if id, ok := callee.X.(*ast.IdentExpr); ok {
+				if _, isVar := c.lookupVar(id.Name); !isVar {
+					if nt, isType := c.prog.Types[id.Name]; isType && nt.Kind == KindTaggedEnum {
+						vi, exists := nt.Variants[callee.Name]
+						if !exists {
+							return Type{}, false, fmt.Errorf("%s: enum %q has no variant %q", callee.Pos, nt.Name, callee.Name)
+						}
+						if vi.Payload == nil {
+							return Type{}, false, fmt.Errorf("%s: variant %s.%s takes no payload", callee.Pos, nt.Name, callee.Name)
+						}
+						if call.HasSemi || len(call.EffectArgs) != 0 || len(call.PureArgs) != 1 {
+							return Type{}, false, fmt.Errorf("%s: variant %s.%s expects exactly 1 payload argument", call.Pos, nt.Name, callee.Name)
+						}
+						argT, _, err := c.checkExprExpected(call.PureArgs[0], vi.Payload)
+						if err != nil {
+							return Type{}, false, err
+						}
+						if !argT.Compatible(*vi.Payload) {
+							return Type{}, false, fmt.Errorf("%s: payload type mismatch for %s.%s: got %s, want %s", call.PureArgs[0].Span(), nt.Name, callee.Name, argT, *vi.Payload)
+						}
+						c.prog.Calls[call] = &CallResolution{
+							Kind:     CallVariant,
+							EnumType: nt,
+							Variant:  vi,
+						}
+						return Type{Named: nt}, true, nil
+					}
+				}
+			}
+		}
+
 		recvType, recvMutable, err := c.checkExpr(callee.X)
 		if err != nil {
 			return Type{}, false, err

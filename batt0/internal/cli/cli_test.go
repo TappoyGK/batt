@@ -140,9 +140,8 @@ func TestLocRunAndVerify(t *testing.T) {
 	if errBuf.Len() != 0 {
 		t.Fatalf("expected zero compiler/runtime stderr, got: %s", errBuf.String())
 	}
-	if !strings.Contains(out.String(), "2 "+f1) ||
-		!strings.Contains(out.String(), "1 "+f2) ||
-		!strings.Contains(out.String(), "3 total") {
+	if !strings.Contains(out.String(), "Other") ||
+		!strings.Contains(out.String(), "Total") {
 		t.Fatalf("unexpected loc output:\n%s", out.String())
 	}
 

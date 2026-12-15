@@ -57,6 +57,16 @@ func Lex(filename, src string) ([]token.Token, error) {
 			return nil, fmt.Errorf("%s: standalone CR is not allowed", pos())
 		}
 
+		// Line comments: // ... until end of line
+		if ch == '/' && i+1 < len(src) && src[i+1] == '/' {
+			for i < len(src) && src[i] != '\n' && src[i] != '\r' {
+				_, size := utf8.DecodeRuneInString(src[i:])
+				i += size
+				col++
+			}
+			continue
+		}
+
 		p := pos()
 
 		// Identifier or keyword
@@ -177,6 +187,10 @@ func Lex(filename, src string) ([]token.Token, error) {
 			emit(token.MINUS, "-", p)
 		case '*':
 			emit(token.STAR, "*", p)
+		case '/':
+			emit(token.SLASH, "/", p)
+		case '%':
+			emit(token.PERCENT, "%", p)
 		case '!':
 			if i+1 < len(src) && src[i+1] == '=' {
 				emit(token.NEQ, "!=", p)

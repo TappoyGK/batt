@@ -17,7 +17,7 @@ import (
 	"batt0/internal/platform"
 )
 
-const Version = "0.1.0-batt0"
+const Version = "0.1.0-batt0.3"
 
 type IO struct {
 	Stdout io.Writer
@@ -397,6 +397,7 @@ func BuildCBMCBaseArgs(unwind int, extra []string) []string {
 		"--bounds-check",
 		"--pointer-check",
 		"--signed-overflow-check",
+		"--div-by-zero-check",
 		"--unwinding-assertions",
 	}
 	if unwind > 0 {
