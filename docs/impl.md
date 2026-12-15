@@ -63,6 +63,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 
 生成した C23 コードに対して **CBMC** で有界モデル検査を行う。
 既定で `--bounds-check`・`--pointer-check`・`--signed-overflow-check`・`--div-by-zero-check`・`--unwinding-assertions` を有効化する。
+検証は既定（普段使いの `[verify]`）と CI 用（`--ci`、`[verify.ci]` + `-DBATT_VERIFY_CI`）の 2 段階を切り替えられる。
 
 - **契約（`requires` / `ensures`）および精緻型（`where`）の変換**: すべて `#ifdef __CPROVER__` 内に生成し、通常ビルド（Clang）の実行時オーバーヘッドをゼロに保つ。
   - 関数入口では `requires` および精緻型仮引数の `where` 述語を `__CPROVER_assume(...)` として展開する。

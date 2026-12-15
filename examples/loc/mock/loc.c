@@ -6,13 +6,23 @@ extern int64_t nondet_int64_t(void);
 extern int32_t nondet_int32_t(void);
 extern uint8_t nondet_uint8_t(void);
 
+#ifdef BATT_VERIFY_CI
+#define LOC_MAX_ARGS 2
+#define LOC_MAX_FILES 2
+#define LOC_MAX_BUF 4
+#else
+#define LOC_MAX_ARGS 1
+#define LOC_MAX_FILES 1
+#define LOC_MAX_BUF 2
+#endif
+
 struct batt_Cli {
     int64_t argc;
 };
 
 struct batt_Fs {
     int64_t collected;
-    uint8_t buf[3];
+    uint8_t buf[LOC_MAX_BUF];
 };
 
 static void check_text(batt_text value) {
@@ -51,7 +61,7 @@ void batt_Cli_eprintln(batt_Cli *cli, batt_text line) {
 batt_FileCount batt_Fs_collect(batt_Fs *fs, batt_text path) {
     check_text(path);
     int64_t n = nondet_int64_t();
-    __CPROVER_assume(n >= 0 && n <= 2);
+    __CPROVER_assume(n >= 0 && n <= LOC_MAX_FILES);
     fs->collected = n;
     return n;
 }
@@ -76,8 +86,8 @@ batt_ReadResult batt_Fs_read_file(batt_Fs *fs, batt_text path) {
         return (batt_ReadResult){ .tag = (batt_ReadResult_tag)tag };
     }
     int64_t len = nondet_int64_t();
-    __CPROVER_assume(len >= 0 && len <= 3);
-    for (int64_t i = 0; i < 3; i++) {
+    __CPROVER_assume(len >= 0 && len <= LOC_MAX_BUF);
+    for (int64_t i = 0; i < LOC_MAX_BUF; i++) {
         fs->buf[i] = nondet_uint8_t();
     }
     return (batt_ReadResult){
@@ -88,7 +98,7 @@ batt_ReadResult batt_Fs_read_file(batt_Fs *fs, batt_text path) {
 
 int main(void) {
     int64_t argc = nondet_int64_t();
-    __CPROVER_assume(argc >= 0 && argc <= 2);
+    __CPROVER_assume(argc >= 0 && argc <= LOC_MAX_ARGS);
     batt_Cli cli = { .argc = argc };
     batt_Fs fs = {0};
     batt_LocStatus status = batt_loc_main(&cli, &fs);

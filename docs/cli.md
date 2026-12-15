@@ -60,7 +60,8 @@ batt <command> [options] <file> [-- <args>...]
 
 | オプション | 説明 |
 | --- | --- |
-| `--unwind <n>` | CBMC のループ展開上限を指定する（`platform.toml` の `[verify].unwind` より優先） |
+| `--ci` | CI 用の重い検証プロファイル（`platform.toml` の `[verify.ci]`）を使用し、CBMC へ `-DBATT_VERIFY_CI` を渡す |
+| `--unwind <n>` | CBMC のループ展開上限を指定する（`platform.toml` の `[verify]` / `[verify.ci]` より優先） |
 | `--mock <path>` | プラットフォーム付属の `mock` の代わりに、指定したモック C ソースファイルを使用する（複数回指定可） |
 | `--cbmc-arg <arg>` | CBMC へそのまま渡す追加引数（複数回指定可） |
 
@@ -90,8 +91,9 @@ batt run hello.bt -P ./platforms -- --verbose
 # バイナリを出力
 batt build hello.bt -P ./platforms -o ./hello
 
-# CBMC による検証
-batt verify hello.bt -P ./platforms --unwind 16
+# CBMC による検証（普段使い / CI 用）
+batt verify hello.bt -P ./platforms
+batt verify hello.bt -P ./platforms --ci
 
 # 独自モックに差し替えて検証
 batt verify hello.bt -P ./platforms --mock ./test_io_error.c

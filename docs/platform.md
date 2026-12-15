@@ -33,7 +33,8 @@
 | `mock` | 任意 | CBMC 検証用モック C ソースファイルの配列（省略時はモック未提供とみなす） |
 | `[build].pkg_config` | 任意 | `pkg-config` で解決する外部 C ライブラリ名の配列 |
 | `[build].cflags` / `ldflags` | 任意 | Clang に渡す追加フラグ（`[build.macos]` / `[build.linux]` 等で OS 別指定可） |
-| `[verify].unwind` | 任意 | CBMC 検証時の既定のループ展開上限 |
+| `[verify].unwind` | 任意 | CBMC 検証時（既定・普段使い）のループ展開上限 |
+| `[verify.ci].unwind` | 任意 | `batt verify --ci` 実行時のループ展開上限（省略時は `[verify].unwind` を使用） |
 
 #### 外部 C ライブラリを使う例（`sdl_app/platform.toml`）
 
@@ -51,6 +52,9 @@ pkg_config = ["sdl3"]
 ldflags = ["-framework", "Cocoa"]
 
 [verify]
+unwind = 8
+
+[verify.ci]
 unwind = 16
 ```
 
@@ -167,5 +171,6 @@ int main(void) {
 
 - **ビルド・実行**: `platform.toml` の `impl` と `[build]` 設定を用いて、プラットフォームとアプリケーションの生成 C ソースを Clang でコンパイル・リンクする。
 - **CBMC による検証**:
+  - 既定（普段使い）では `[verify]` の設定を使い、`--ci` 指定時は `[verify.ci]` の設定とマクロ `-DBATT_VERIFY_CI` を CBMC へ渡す（モック側で `#ifdef BATT_VERIFY_CI` により入力サイズ上限等を切り替えられる）。
   - `platform.toml` に `mock` が定義されている場合（または検証時に独自モックを指定した場合）は、`hello.h` に従うモックと生成 C ソースを CBMC に渡し、純粋関数および入口関数（アプリ全体）を検証する。モデルが `cli_main` を呼び出す条件と各操作の振る舞いが検証結果の前提となる。
   - `mock` が未定義の場合は、エフェクトを持たない純粋関数（`;` のない関数）のみを CBMC で検証し、エフェクト関数および入口関数が未検証であることを結果に明記する。
