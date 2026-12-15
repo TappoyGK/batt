@@ -1,0 +1,101 @@
+# batt CLI 仕様
+
+`batt` は batt プログラムの検査、ビルド、実行、形式検証、および C コード生成を行う単一のコマンドラインツールである。
+
+## 基本形式
+
+```text
+batt <command> [options] <file> [-- <args>...]
+```
+
+第一引数でサブコマンドを指定し、振る舞いを切り替える。
+
+## サブコマンド
+
+| コマンド | 概要 |
+| --- | --- |
+| `check <file.bt>` | 字句・構文・型・エフェクト分離・未使用エフェクト・網羅性を検査する（Clang・CBMC は起動しない） |
+| `build <file.bt>` | C23 へ変換し、プラットフォーム実装と合わせて Clang でコンパイル・リンクする |
+| `run <file.bt>` | `build` した実行ファイルをそのまま実行する。`--` 以降の引数を実行ファイルへ渡す |
+| `verify <file.bt>` | C23 へ変換し、CBMC で有界モデル検査を実行する |
+| `emit <file.bp\|file.bt>` | `.bp` から共通 C ヘッダ（`.h`）、または `.bt` から生成 C23 ソース（`.c`）を出力する |
+
+## プラットフォームの解決
+
+`check`・`build`・`run`・`verify` および `.bt` に対する `emit` では、ソースファイル先頭の `platform <name>` に対応するフォルダを検索パスから探索する。
+
+探索順は次の通りである。
+
+1. `-P` / `--platform-path` で指定されたディレクトリ（指定順）
+2. 環境変数 `BATT_PLATFORM_PATH`（`:` 区切り、先頭優先）
+3. カレントディレクトリ（上記がいずれも未指定の場合）
+
+検索パス内の `<dir>/<name>/platform.toml` が見つかった最初のフォルダを採用し、`platform.toml` の `name` が `<name>` と一致することを検証する。フォルダ構成および `platform.toml` の仕様は [platform.md](platform.md) を参照。
+
+## 共通オプション
+
+| オプション | 説明 |
+| --- | --- |
+| `-P, --platform-path <dir>` | プラットフォーム検索パスを追加する（複数回指定可） |
+| `--cc <path>` | 使用する Clang バイナリを指定する（既定: `PATH` 上の `clang`） |
+| `--cbmc <path>` | 使用する CBMC バイナリを指定する（既定: `PATH` 上の `cbmc`） |
+| `-h, --help` | ヘルプを表示する |
+| `-V, --version` | バージョンを表示する |
+
+## サブコマンド固有オプション
+
+### `build`
+
+| オプション | 説明 |
+| --- | --- |
+| `-o, --output <path>` | 出力バイナリのパスを指定する |
+
+`platform.toml` の `impl` と `[build]`（`pkg_config`・`cflags`・`ldflags`・OS 別設定）を用いて Clang でコンパイル・リンクする。
+
+### `run`
+
+`build` と同様に一時バイナリを生成して実行する。`--` 以降の引数はそのままアプリケーションの実行バイナリへ渡される。終了コードは実行したアプリケーションの終了コードを返す。
+
+### `verify`
+
+| オプション | 説明 |
+| --- | --- |
+| `--unwind <n>` | CBMC のループ展開上限を指定する（`platform.toml` の `[verify].unwind` より優先） |
+| `--mock <path>` | プラットフォーム付属の `mock` の代わりに、指定したモック C ソースファイルを使用する（複数回指定可） |
+| `--cbmc-arg <arg>` | CBMC へそのまま渡す追加引数（複数回指定可） |
+
+`verify` は `platform.toml` の `mock`（または `--mock`）の有無に応じて次のように動作する。
+
+- **モックあり**: 外部 C ライブラリ（`[build]`）をリンクせず、生成 C23 コードとモック C ソースを CBMC に渡し、純粋関数および入口関数（アプリ全体）を検証する。
+- **モックなし**: エフェクトを持たない純粋関数（`;` のない関数）のみを CBMC で検証し、エフェクト関数および入口関数が未検証であることを結果に明記する。
+
+### `emit`
+
+| オプション | 説明 |
+| --- | --- |
+| `-o, --output <path>` | 出力先のファイルパスを指定する（省略時は標準出力） |
+
+- `.bp` を渡した場合は共通 C ヘッダ（`.h`）を出力する。プラットフォーム作者が単独で `impl/` や `mock/` を実装する際のヘッダ生成に用いる。
+- `.bt` を渡した場合は生成 C23 ソース（`.c`）を出力する。
+
+## 使用例
+
+```sh
+# 静的検査のみ
+batt check hello.bt -P ./platforms
+
+# ビルドして実行（-- 以降はアプリへの引数）
+batt run hello.bt -P ./platforms -- --verbose
+
+# バイナリを出力
+batt build hello.bt -P ./platforms -o ./hello
+
+# CBMC による検証
+batt verify hello.bt -P ./platforms --unwind 16
+
+# 独自モックに差し替えて検証
+batt verify hello.bt -P ./platforms --mock ./test_io_error.c
+
+# プラットフォーム宣言から共通ヘッダを生成
+batt emit ./platforms/hello/hello.bp -o ./platforms/hello/hello.h
+```

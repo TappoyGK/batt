@@ -1,0 +1,118 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// batt0/internal/cli -> repo root
+	return filepath.Clean(filepath.Join(wd, "..", "..", ".."))
+}
+
+func TestHelloCheckEmitBuildRun(t *testing.T) {
+	root := repoRoot(t)
+	examplesDir := filepath.Join(root, "examples")
+	helloBT := filepath.Join(examplesDir, "hello", "hello.bt")
+	helloBP := filepath.Join(examplesDir, "hello", "hello.bp")
+
+	// 1. check
+	var out, errBuf bytes.Buffer
+	if code := Run([]string{"check", helloBT, "-P", examplesDir}, IO{Stdout: &out, Stderr: &errBuf}); code != 0 {
+		t.Fatalf("check failed (code %d): %s", code, errBuf.String())
+	}
+
+	// 2. emit header
+	out.Reset()
+	errBuf.Reset()
+	if code := Run([]string{"emit", helloBP}, IO{Stdout: &out, Stderr: &errBuf}); code != 0 {
+		t.Fatalf("emit .bp failed (code %d): %s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "typedef struct batt_Cli batt_Cli;") ||
+		!strings.Contains(out.String(), "void batt_Cli_println(batt_Cli *self, batt_text line);") {
+		t.Fatalf("unexpected header output:\n%s", out.String())
+	}
+
+	// 3. run
+	out.Reset()
+	errBuf.Reset()
+	if code := Run([]string{"run", helloBT, "-P", examplesDir}, IO{Stdout: &out, Stderr: &errBuf}); code != 0 {
+		t.Fatalf("run failed (code %d): stderr=%s", code, errBuf.String())
+	}
+	if out.String() != "Hello, world!\n" {
+		t.Fatalf("unexpected stdout: got %q, want %q", out.String(), "Hello, world!\n")
+	}
+
+	// 4. build
+	binPath := filepath.Join(t.TempDir(), "hello_bin")
+	out.Reset()
+	errBuf.Reset()
+	if code := Run([]string{"build", helloBT, "-P", examplesDir, "-o", binPath}, IO{Stdout: &out, Stderr: &errBuf}); code != 0 {
+		t.Fatalf("build failed (code %d): %s", code, errBuf.String())
+	}
+	if _, err := os.Stat(binPath); err != nil {
+		t.Fatalf("expected built binary at %s: %v", binPath, err)
+	}
+}
+
+func TestVerifyWithFakeCBMC(t *testing.T) {
+	root := repoRoot(t)
+	examplesDir := filepath.Join(root, "examples")
+	helloBT := filepath.Join(examplesDir, "hello", "hello.bt")
+
+	// Fake cbmc script that prints args and exits 0
+	fakeCBMC := filepath.Join(t.TempDir(), "fake_cbmc.sh")
+	script := "#!/bin/sh\necho \"CBMC_ARGS: $*\"\nexit 0\n"
+	if err := os.WriteFile(fakeCBMC, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Case 1: platform with mock
+	var out, errBuf bytes.Buffer
+	code := Run([]string{"verify", helloBT, "-P", examplesDir, "--cbmc", fakeCBMC, "--unwind", "8"}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("verify failed (code %d): %s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "scope: full program (with mock)") || !strings.Contains(out.String(), "--unwind 8") {
+		t.Fatalf("unexpected verify output:\n%s", out.String())
+	}
+
+	// Case 2: platform without mock -> pure function only
+	tmpPlat := t.TempDir()
+	pfDir := filepath.Join(tmpPlat, "nomock")
+	if err := os.MkdirAll(filepath.Join(pfDir, "impl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "platform.toml"), []byte("name = \"nomock\"\nversion = \"0.1.0\"\nbp = \"nomock.bp\"\nimpl = [\"impl/a.c\"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "nomock.bp"), []byte("effect E\nenum S {\n    Ok = 0,\n}\nentry fn main_e(e: mut E;) -> S\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "impl", "a.c"), []byte("int main(void){return 0;}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	appBT := filepath.Join(tmpPlat, "app.bt")
+	appSrc := "platform nomock\nfn pure_id(s: S) -> S {\n    return s\n}\nfn main_e(_: mut E;) -> S {\n    return pure_id(S.Ok)\n}\n"
+	if err := os.WriteFile(appBT, []byte(appSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	code = Run([]string{"verify", appBT, "-P", tmpPlat, "--cbmc", fakeCBMC}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("verify (no mock) failed (code %d): %s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "scope: pure functions only") || !strings.Contains(out.String(), "--function batt_verify_pure_id") {
+		t.Fatalf("unexpected verify (no mock) output:\n%s", out.String())
+	}
+}
