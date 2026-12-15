@@ -34,6 +34,7 @@ type SourceFile struct {
 	Filename     string
 	PlatformPos  token.Pos
 	PlatformName string
+	Types        []*RefinedTypeDecl
 	Funcs        []*FuncDecl
 }
 
@@ -146,6 +147,13 @@ type ResultExpr struct {
 
 func (*ResultExpr) exprNode()        {}
 func (e *ResultExpr) Span() token.Pos { return e.Pos }
+
+type SelfExpr struct {
+	Pos token.Pos
+}
+
+func (*SelfExpr) exprNode()        {}
+func (e *SelfExpr) Span() token.Pos { return e.Pos }
 
 type IntLit struct {
 	Pos   token.Pos
@@ -263,6 +271,16 @@ type EffectDecl struct {
 
 func (*EffectDecl) platformDeclNode() {}
 func (d *EffectDecl) Span() token.Pos { return d.Pos }
+
+type RefinedTypeDecl struct {
+	Pos      token.Pos
+	Name     string
+	BaseName string
+	Cond     Expr
+}
+
+func (*RefinedTypeDecl) platformDeclNode() {}
+func (d *RefinedTypeDecl) Span() token.Pos { return d.Pos }
 
 type Enumerator struct {
 	Pos   token.Pos

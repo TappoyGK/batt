@@ -108,6 +108,17 @@ func (p *Parser) parseSourceFile(filename string) (*ast.SourceFile, error) {
 	}
 
 	for p.cur().Kind != token.EOF {
+		if p.cur().Kind == token.TYPE {
+			rt, err := p.parseRefinedTypeDecl()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(token.NEWLINE); err != nil {
+				return nil, err
+			}
+			sf.Types = append(sf.Types, rt)
+			continue
+		}
 		fn, err := p.parseFuncDecl()
 		if err != nil {
 			return nil, err
@@ -145,6 +156,9 @@ func (p *Parser) parsePlatformDecl() (ast.PlatformDecl, error) {
 		if err != nil {
 			return nil, err
 		}
+		if p.cur().Kind == token.ASSIGN {
+			return p.parseRefinedTypeRest(tok.Pos, name.Lit)
+		}
 		return &ast.OpaqueTypeDecl{Pos: tok.Pos, Name: name.Lit}, nil
 	case token.EFFECT:
 		p.next()
@@ -178,6 +192,41 @@ func (p *Parser) parsePlatformDecl() (ast.PlatformDecl, error) {
 	default:
 		return nil, fmt.Errorf("%s: expected platform declaration, got %s", tok.Pos, tok.Kind)
 	}
+}
+
+func (p *Parser) parseRefinedTypeDecl() (*ast.RefinedTypeDecl, error) {
+	typeTok, err := p.expect(token.TYPE)
+	if err != nil {
+		return nil, err
+	}
+	nameTok, err := p.expect(token.IDENT)
+	if err != nil {
+		return nil, err
+	}
+	return p.parseRefinedTypeRest(typeTok.Pos, nameTok.Lit)
+}
+
+func (p *Parser) parseRefinedTypeRest(pos token.Pos, name string) (*ast.RefinedTypeDecl, error) {
+	if _, err := p.expect(token.ASSIGN); err != nil {
+		return nil, err
+	}
+	baseTok, err := p.expect(token.IDENT)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(token.WHERE); err != nil {
+		return nil, err
+	}
+	cond, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.RefinedTypeDecl{
+		Pos:      pos,
+		Name:     name,
+		BaseName: baseTok.Lit,
+		Cond:     cond,
+	}, nil
 }
 
 // EnumDecl = "enum" TypeName "{" [ newline ] EnumeratorList [ "," ] [ newline ] "}" .
@@ -771,6 +820,9 @@ func (p *Parser) parseOperand() (ast.Expr, error) {
 	case token.RESULT:
 		p.next()
 		return &ast.ResultExpr{Pos: tok.Pos}, nil
+	case token.SELF:
+		p.next()
+		return &ast.SelfExpr{Pos: tok.Pos}, nil
 	case token.DECIMAL:
 		p.next()
 		return &ast.IntLit{Pos: tok.Pos, Value: tok.Lit}, nil

@@ -30,8 +30,10 @@ const (
 	REQUIRES
 	RESULT
 	RETURN
+	SELF
 	TRUE
 	TYPE
+	WHERE
 	WHILE
 
 	// Operators and punctuation
@@ -84,8 +86,10 @@ var kindNames = map[Kind]string{
 	REQUIRES: "requires",
 	RESULT:   "result",
 	RETURN:   "return",
+	SELF:     "self",
 	TRUE:     "true",
 	TYPE:     "type",
+	WHERE:    "where",
 	WHILE:    "while",
 	PLUS:     "+",
 	MINUS:    "-",
@@ -136,8 +140,10 @@ var keywords = map[string]Kind{
 	"requires": REQUIRES,
 	"result":   RESULT,
 	"return":   RETURN,
+	"self":     SELF,
 	"true":     TRUE,
 	"type":     TYPE,
+	"where":    WHERE,
 	"while":    WHILE,
 }
 

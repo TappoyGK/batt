@@ -319,3 +319,82 @@ fn run(e: mut E;) -> Status {
 		}
 	}
 }
+
+func TestCheckRefinedTypes(t *testing.T) {
+	valid := `platform test
+type LineCount = i64 where self >= 0
+type NonEmptyLineCount = LineCount where self > 0
+
+fn inc(n: LineCount) -> NonEmptyLineCount {
+    return n + 1
+}
+
+fn run(_: mut E;) -> Status {
+    let a: LineCount = 0
+    let b: NonEmptyLineCount = inc(a)
+    let c: i64 = b + 1
+    if c > 0 {
+        return Status.Ok
+    }
+    return Status.Err
+}
+`
+	if _, err := checkPair(t, sampleBP, valid); err != nil {
+		t.Fatalf("unexpected error for valid refined types: %v", err)
+	}
+
+	cases := []struct {
+		name    string
+		bt      string
+		wantSub string
+	}{
+		{
+			name: "self outside where",
+			bt: `platform test
+fn run(_: mut E;) -> Status {
+    let x: i64 = self
+    return Status.Ok
+}`,
+			wantSub: "where clause",
+		},
+		{
+			name: "refine effect type",
+			bt: `platform test
+type BadE = E where true
+fn run(_: mut E;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "cannot refine opaque or effect type",
+		},
+		{
+			name: "cyclic refined type",
+			bt: `platform test
+type A = B where true
+type B = A where true
+fn run(_: mut E;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "cyclic refined type",
+		},
+		{
+			name: "non-bool where predicate",
+			bt: `platform test
+type Bad = i64 where self + 1
+fn run(_: mut E;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "must be bool",
+		},
+	}
+
+	for _, tc := range cases {
+		_, err := checkPair(t, sampleBP, tc.bt)
+		if err == nil {
+			t.Errorf("%s: expected error containing %q, got nil", tc.name, tc.wantSub)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.wantSub) {
+			t.Errorf("%s: error %q does not contain %q", tc.name, err.Error(), tc.wantSub)
+		}
+	}
+}

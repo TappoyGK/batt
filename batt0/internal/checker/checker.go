@@ -20,13 +20,24 @@ const (
 	KindOpaque
 	KindEffect
 	KindEnum
+	KindRefined
 )
 
 type NamedType struct {
-	Name       string
-	Kind       TypeKind
-	EnumValues map[string]int32
-	Ops        map[string]*OpInfo
+	Name        string
+	Kind        TypeKind
+	EnumValues  map[string]int32
+	Ops         map[string]*OpInfo
+	Base        *NamedType           // non-nil for KindRefined
+	RefinedDecl *ast.RefinedTypeDecl // non-nil for KindRefined
+}
+
+func (nt *NamedType) Underlying() *NamedType {
+	cur := nt
+	for cur != nil && cur.Kind == KindRefined && cur.Base != nil {
+		cur = cur.Base
+	}
+	return cur
 }
 
 type Type struct {
@@ -48,12 +59,37 @@ func (t Type) Equal(other Type) bool {
 	return t.IsMut == other.IsMut && t.Named == other.Named
 }
 
+func (t Type) Underlying() Type {
+	if t.Named == nil {
+		return t
+	}
+	return Type{IsMut: t.IsMut, Named: t.Named.Underlying()}
+}
+
+func (t Type) Compatible(other Type) bool {
+	if t.IsMut != other.IsMut {
+		return false
+	}
+	if t.Named == nil || other.Named == nil {
+		return t.Named == other.Named
+	}
+	return t.Named.Underlying() == other.Named.Underlying()
+}
+
 func (t Type) IsEffect() bool {
-	return t.Named != nil && t.Named.Kind == KindEffect
+	return t.Named != nil && t.Named.Underlying().Kind == KindEffect
 }
 
 func (t Type) IsInt() bool {
-	return !t.IsMut && t.Named != nil && (t.Named.Kind == KindU8 || t.Named.Kind == KindI64)
+	if t.IsMut || t.Named == nil {
+		return false
+	}
+	u := t.Named.Underlying().Kind
+	return u == KindU8 || u == KindI64
+}
+
+func (t Type) IsRefined() bool {
+	return !t.IsMut && t.Named != nil && t.Named.Kind == KindRefined
 }
 
 type ResolvedSig struct {
@@ -133,15 +169,16 @@ type SelectorResolution struct {
 }
 
 type CheckedProgram struct {
-	Platform  *ast.PlatformFile
-	Source    *ast.SourceFile
-	Types     map[string]*NamedType
-	Entries   map[string]*EntryInfo
-	Funcs     map[string]*FuncInfo
-	Calls     map[*ast.CallExpr]*CallResolution
-	Selectors map[*ast.SelectorExpr]*SelectorResolution
-	ExprTypes map[ast.Expr]Type
-	LetTypes  map[*ast.LetStmt]Type
+	Platform    *ast.PlatformFile
+	Source      *ast.SourceFile
+	Types       map[string]*NamedType
+	Entries     map[string]*EntryInfo
+	Funcs       map[string]*FuncInfo
+	Calls       map[*ast.CallExpr]*CallResolution
+	Selectors   map[*ast.SelectorExpr]*SelectorResolution
+	ExprTypes   map[ast.Expr]Type
+	LetTypes    map[*ast.LetStmt]Type
+	AssignTypes map[*ast.AssignStmt]Type
 }
 
 type varInfo struct {
@@ -162,7 +199,9 @@ type checker struct {
 	effParams       map[string]token.Pos
 	inContract      bool
 	allowResult     bool
+	allowSelf       bool
 	contractRetType *Type
+	selfType        *Type
 }
 
 func Check(pf *ast.PlatformFile, sf *ast.SourceFile) (*CheckedProgram, error) {
@@ -195,12 +234,13 @@ func Check(pf *ast.PlatformFile, sf *ast.SourceFile) (*CheckedProgram, error) {
 			"i64":  i64Type,
 			"text": textType,
 		},
-		Entries:   map[string]*EntryInfo{},
-		Funcs:     map[string]*FuncInfo{},
-		Calls:     map[*ast.CallExpr]*CallResolution{},
-		Selectors: map[*ast.SelectorExpr]*SelectorResolution{},
-		ExprTypes: map[ast.Expr]Type{},
-		LetTypes:  map[*ast.LetStmt]Type{},
+		Entries:     map[string]*EntryInfo{},
+		Funcs:       map[string]*FuncInfo{},
+		Calls:       map[*ast.CallExpr]*CallResolution{},
+		Selectors:   map[*ast.SelectorExpr]*SelectorResolution{},
+		ExprTypes:   map[ast.Expr]Type{},
+		LetTypes:    map[*ast.LetStmt]Type{},
+		AssignTypes: map[*ast.AssignStmt]Type{},
 	}
 	c := &checker{
 		prog:     prog,
@@ -249,6 +289,8 @@ func (c *checker) declareVar(pos token.Pos, name string, info *varInfo) error {
 }
 
 func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
+	var refinedDecls []*ast.RefinedTypeDecl
+
 	// Pass 1: register types
 	for _, decl := range pf.Decls {
 		switch d := decl.(type) {
@@ -264,7 +306,18 @@ func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
 			if err := c.declareEnum(d); err != nil {
 				return err
 			}
+		case *ast.RefinedTypeDecl:
+			if err := c.declareType(d.Pos, d.Name, KindRefined); err != nil {
+				return err
+			}
+			c.prog.Types[d.Name].RefinedDecl = d
+			refinedDecls = append(refinedDecls, d)
 		}
+	}
+
+	// Pass 1.5: resolve refined type base types
+	if err := c.resolveRefinedBases(refinedDecls); err != nil {
+		return err
 	}
 
 	// Pass 2: register entries and operations
@@ -289,7 +342,10 @@ func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
 		}
 	}
 
-	// Pass 3: check contracts on platform declarations
+	// Pass 3: check refined type predicates and platform contracts
+	if err := c.checkRefinedPredicates(refinedDecls); err != nil {
+		return err
+	}
 	for _, decl := range pf.Decls {
 		switch d := decl.(type) {
 		case *ast.EntryDecl:
@@ -303,6 +359,61 @@ func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
 			if err := c.checkContracts(d.Sig, op.Sig, d.Contracts); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+func (c *checker) resolveRefinedBases(decls []*ast.RefinedTypeDecl) error {
+	for _, d := range decls {
+		base, ok := c.prog.Types[d.BaseName]
+		if !ok {
+			return fmt.Errorf("%s: undefined base type %q for refined type %q", d.Pos, d.BaseName, d.Name)
+		}
+		if base.Kind == KindOpaque || base.Kind == KindEffect {
+			return fmt.Errorf("%s: cannot refine opaque or effect type %q", d.Pos, d.BaseName)
+		}
+		c.prog.Types[d.Name].Base = base
+	}
+	// Cycle check
+	for _, d := range decls {
+		seen := map[*NamedType]bool{}
+		cur := c.prog.Types[d.Name]
+		for cur != nil && cur.Kind == KindRefined {
+			if seen[cur] {
+				return fmt.Errorf("%s: cyclic refined type definition involving %q", d.Pos, d.Name)
+			}
+			seen[cur] = true
+			cur = cur.Base
+		}
+	}
+	return nil
+}
+
+func (c *checker) checkRefinedPredicates(decls []*ast.RefinedTypeDecl) error {
+	for _, d := range decls {
+		nt := c.prog.Types[d.Name]
+		selfT := Type{Named: nt.Base}
+		prevScopes := c.scopes
+		c.scopes = nil
+		c.inContract = true
+		c.allowSelf = true
+		c.allowResult = false
+		c.selfType = &selfT
+
+		boolT := Type{Named: c.boolType}
+		t, _, err := c.checkExprExpected(d.Cond, &boolT)
+
+		c.inContract = false
+		c.allowSelf = false
+		c.selfType = nil
+		c.scopes = prevScopes
+
+		if err != nil {
+			return err
+		}
+		if !t.Underlying().Equal(boolT) {
+			return fmt.Errorf("%s: where predicate for %q must be bool, got %s", d.Pos, d.Name, t)
 		}
 	}
 	return nil
@@ -455,6 +566,7 @@ func (c *checker) checkContracts(astSig ast.Signature, sig ResolvedSig, contract
 	}
 
 	c.inContract = true
+	c.allowSelf = false
 	c.contractRetType = sig.ReturnType
 	defer func() {
 		c.inContract = false
@@ -470,7 +582,7 @@ func (c *checker) checkContracts(astSig ast.Signature, sig ResolvedSig, contract
 		if err != nil {
 			return err
 		}
-		if !t.Equal(boolT) {
+		if !t.Underlying().Equal(boolT) {
 			return fmt.Errorf("%s: contract condition must be bool, got %s", cl.Pos, t)
 		}
 	}
@@ -478,6 +590,17 @@ func (c *checker) checkContracts(astSig ast.Signature, sig ResolvedSig, contract
 }
 
 func (c *checker) checkSource(sf *ast.SourceFile) error {
+	// Pass 0: register refined types declared in source file
+	for _, d := range sf.Types {
+		if err := c.declareType(d.Pos, d.Name, KindRefined); err != nil {
+			return err
+		}
+		c.prog.Types[d.Name].RefinedDecl = d
+	}
+	if err := c.resolveRefinedBases(sf.Types); err != nil {
+		return err
+	}
+
 	// Pass 1: register all functions
 	for _, fn := range sf.Funcs {
 		if fn.Name == "_" {
@@ -499,7 +622,7 @@ func (c *checker) checkSource(sf *ast.SourceFile) error {
 		}
 	}
 
-	// Verify every entry declaration has a matching definition
+	// Verify every entry declaration has a matching definition (exact type match)
 	for name, ei := range c.prog.Entries {
 		fn, ok := c.prog.Funcs[name]
 		if !ok {
@@ -508,6 +631,11 @@ func (c *checker) checkSource(sf *ast.SourceFile) error {
 		if !fn.Sig.Equal(ei.Sig) {
 			return fmt.Errorf("%s: entry function %q signature does not match platform declaration", fn.Decl.Pos, name)
 		}
+	}
+
+	// Pass 1.5: check source refined type predicates
+	if err := c.checkRefinedPredicates(sf.Types); err != nil {
+		return err
 	}
 
 	// Pass 2: check contracts and function bodies
@@ -627,13 +755,17 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		if valType.IsEffect() {
 			return fmt.Errorf("%s: effect type %s cannot be bound to a local variable", s.Pos, valType)
 		}
-		if expected != nil && !valType.Equal(*expected) {
-			return fmt.Errorf("%s: variable %q type mismatch: got %s, want %s", s.Pos, s.Name, valType, *expected)
+		finalType := valType
+		if expected != nil {
+			if !valType.Compatible(*expected) {
+				return fmt.Errorf("%s: variable %q type mismatch: got %s, want %s", s.Pos, s.Name, valType, *expected)
+			}
+			finalType = *expected
 		}
-		if err := c.declareVar(s.Pos, s.Name, &varInfo{typ: valType, isMut: s.IsMut}); err != nil {
+		if err := c.declareVar(s.Pos, s.Name, &varInfo{typ: finalType, isMut: s.IsMut}); err != nil {
 			return err
 		}
-		c.prog.LetTypes[s] = valType
+		c.prog.LetTypes[s] = finalType
 		return nil
 
 	case *ast.AssignStmt:
@@ -651,9 +783,10 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		if err != nil {
 			return err
 		}
-		if !valType.Equal(v.typ) {
+		if !valType.Compatible(v.typ) {
 			return fmt.Errorf("%s: assignment type mismatch for %q: got %s, want %s", s.Pos, s.Name, valType, v.typ)
 		}
+		c.prog.AssignTypes[s] = v.typ
 		return nil
 
 	case *ast.IfStmt:
@@ -662,7 +795,7 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		if err != nil {
 			return err
 		}
-		if !condType.Equal(boolT) {
+		if !condType.Underlying().Equal(boolT) {
 			return fmt.Errorf("%s: if condition must be bool, got %s", s.Cond.Span(), condType)
 		}
 		if err := c.checkBlock(s.Then); err != nil {
@@ -682,7 +815,7 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		if err != nil {
 			return err
 		}
-		if !condType.Equal(boolT) {
+		if !condType.Underlying().Equal(boolT) {
 			return fmt.Errorf("%s: while condition must be bool, got %s", s.Cond.Span(), condType)
 		}
 		return c.checkBlock(s.Body)
@@ -692,10 +825,10 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		if err != nil {
 			return err
 		}
-		if targetType.IsMut || targetType.Named == nil || targetType.Named.Kind != KindEnum {
+		if targetType.IsMut || targetType.Named == nil || targetType.Named.Underlying().Kind != KindEnum {
 			return fmt.Errorf("%s: match target must be an enum type, got %s", s.Target.Span(), targetType)
 		}
-		enumType := targetType.Named
+		enumType := targetType.Named.Underlying()
 		seen := map[string]bool{}
 		for _, arm := range s.Arms {
 			if arm.TypeName != enumType.Name {
@@ -746,7 +879,7 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		if err != nil {
 			return err
 		}
-		if !vt.Equal(*c.curFunc.Sig.ReturnType) {
+		if !vt.Compatible(*c.curFunc.Sig.ReturnType) {
 			return fmt.Errorf("%s: return type mismatch: got %s, want %s", s.Pos, vt, *c.curFunc.Sig.ReturnType)
 		}
 		return nil
@@ -806,10 +939,17 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 		c.prog.ExprTypes[e] = *c.contractRetType
 		return *c.contractRetType, false, nil
 
+	case *ast.SelfExpr:
+		if !c.inContract || !c.allowSelf || c.selfType == nil {
+			return Type{}, false, fmt.Errorf("%s: 'self' can only be used inside a where clause", e.Pos)
+		}
+		c.prog.ExprTypes[e] = *c.selfType
+		return *c.selfType, false, nil
+
 	case *ast.IntLit:
 		target := Type{Named: c.i64Type}
 		if expected != nil && expected.IsInt() {
-			target = *expected
+			target = expected.Underlying()
 		}
 		v, err := strconv.ParseUint(e.Value, 10, 64)
 		if err != nil {
@@ -867,7 +1007,7 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 			if err != nil {
 				return Type{}, false, err
 			}
-			if !t.Equal(i64T) {
+			if !t.Underlying().Equal(i64T) {
 				return Type{}, false, fmt.Errorf("%s: unary '-' requires i64, got %s", e.Pos, t)
 			}
 			c.prog.ExprTypes[e] = i64T
@@ -878,7 +1018,7 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 			if err != nil {
 				return Type{}, false, err
 			}
-			if !t.Equal(boolT) {
+			if !t.Underlying().Equal(boolT) {
 				return Type{}, false, fmt.Errorf("%s: unary '!' requires bool, got %s", e.Pos, t)
 			}
 			c.prog.ExprTypes[e] = boolT
@@ -940,7 +1080,7 @@ func (c *checker) checkBinaryExpr(e *ast.BinaryExpr, expected *Type) (Type, bool
 		if err != nil {
 			return Type{}, false, err
 		}
-		if !lt.Equal(boolT) || !rt.Equal(boolT) {
+		if !lt.Underlying().Equal(boolT) || !rt.Underlying().Equal(boolT) {
 			return Type{}, false, fmt.Errorf("%s: operator %s requires bool operands, got %s and %s", e.Pos, e.Op, lt, rt)
 		}
 		c.prog.ExprTypes[e] = boolT
@@ -951,18 +1091,19 @@ func (c *checker) checkBinaryExpr(e *ast.BinaryExpr, expected *Type) (Type, bool
 		if err != nil {
 			return Type{}, false, err
 		}
-		if !lt.IsInt() || !lt.Equal(rt) {
+		if !lt.IsInt() || !lt.Compatible(rt) {
 			return Type{}, false, fmt.Errorf("%s: operator %s requires matching integer operands, got %s and %s", e.Pos, e.Op, lt, rt)
 		}
-		c.prog.ExprTypes[e] = lt
-		return lt, false, nil
+		res := lt.Underlying()
+		c.prog.ExprTypes[e] = res
+		return res, false, nil
 
 	case token.LT, token.LE, token.GT, token.GE:
 		lt, rt, err := c.checkBinaryOperands(e.Left, e.Right, nil)
 		if err != nil {
 			return Type{}, false, err
 		}
-		if !lt.IsInt() || !lt.Equal(rt) {
+		if !lt.IsInt() || !lt.Compatible(rt) {
 			return Type{}, false, fmt.Errorf("%s: operator %s requires matching integer operands, got %s and %s", e.Pos, e.Op, lt, rt)
 		}
 		c.prog.ExprTypes[e] = boolT
@@ -973,10 +1114,11 @@ func (c *checker) checkBinaryExpr(e *ast.BinaryExpr, expected *Type) (Type, bool
 		if err != nil {
 			return Type{}, false, err
 		}
-		if !lt.Equal(rt) {
+		if !lt.Compatible(rt) {
 			return Type{}, false, fmt.Errorf("%s: operator %s requires matching operand types, got %s and %s", e.Pos, e.Op, lt, rt)
 		}
-		if lt.IsMut || (lt.Named.Kind != KindBool && lt.Named.Kind != KindU8 && lt.Named.Kind != KindI64 && lt.Named.Kind != KindEnum) {
+		uk := lt.Named.Underlying().Kind
+		if lt.IsMut || (uk != KindBool && uk != KindU8 && uk != KindI64 && uk != KindEnum) {
 			return Type{}, false, fmt.Errorf("%s: operator %s is not supported for type %s", e.Pos, e.Op, lt)
 		}
 		c.prog.ExprTypes[e] = boolT
@@ -1054,7 +1196,7 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, error) {
 			if recvType.IsMut {
 				return Type{}, false, fmt.Errorf("%s: direct selection on %s has no operation %q", callee.Pos, recvType, callee.Name)
 			}
-			targetType = recvType.Named
+			targetType = recvType.Named.Underlying()
 			canMutate = recvMutable
 		}
 
@@ -1118,7 +1260,7 @@ func (c *checker) checkCallArgs(call *ast.CallExpr, sig ResolvedSig) error {
 		if err != nil {
 			return err
 		}
-		if !t.Equal(sig.EffectParams[i]) {
+		if !t.Compatible(sig.EffectParams[i]) {
 			return fmt.Errorf("%s: effect argument %d type mismatch: got %s, want %s", arg.Span(), i+1, t, sig.EffectParams[i])
 		}
 		c.markEffectUsed(arg)
@@ -1128,7 +1270,7 @@ func (c *checker) checkCallArgs(call *ast.CallExpr, sig ResolvedSig) error {
 		if err != nil {
 			return err
 		}
-		if !t.Equal(sig.PureParams[i]) {
+		if !t.Compatible(sig.PureParams[i]) {
 			return fmt.Errorf("%s: argument %d type mismatch: got %s, want %s", arg.Span(), i+1, t, sig.PureParams[i])
 		}
 	}
