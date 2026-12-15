@@ -72,8 +72,8 @@ identifier = letter { letter | digit } .
 
 ```text
 break     continue  effect    else      ensures   entry     enum      false
-fn        if        let       match     mut       platform  requires  result
-return    self      struct    true      type      where     while
+fn        if        invariant let       match     mut       platform  requires
+result    return    self      struct    true      type      where     while
 ```
 
 ### 演算子と区切り記号
@@ -428,10 +428,14 @@ IfStmt = "if" Expression Block [ "else" ( IfStmt | Block ) ] .
 ### `while` 文
 
 ```ebnf
-WhileStmt = "while" Expression Block .
+WhileStmt     = "while" Expression [ newline InvariantList ] [ newline ] Block .
+InvariantList = InvariantClause { newline InvariantClause } .
+InvariantClause = "invariant" Expression .
 ```
 
 条件式は `bool` 型でなければならない。条件式が `true` であるあいだブロックを繰り返し実行する。
+
+任意で 1 個以上のループ不変条件（`invariant`）を記述できる。各不変条件は `bool` 型の**純粋式**でなければならず、ループ開始前および各反復の末尾で常に成り立つことを検証時に検査する。
 
 ### `break` 文・`continue` 文
 

@@ -70,6 +70,9 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
   - 精緻型を期待する位置（`let`・代入・実引数・`return`）では `where` 述語を `__CPROVER_assert(..., "refinement failed")` として展開する。
   - `return` の直前では戻り値を一時変数 `result` に評価し、`ensures` を `__CPROVER_assert(..., "ensures failed")` として展開する。
   - 呼び出し側では呼び出し先の `requires` を呼び出し前に `__CPROVER_assert(..., "requires failed")` で検査し、プラットフォーム操作の `ensures` および精緻型戻り値の `where` 述語を呼び出し後に `__CPROVER_assume(...)` として仮定する。
+- **ループ不変条件（`invariant`）の変換**:
+  - `invariant` を持つ `while` には `#ifdef __CPROVER__` 内に `__CPROVER_loop_invariant(...)` およびループ内で代入されるローカル変数から自動生成した `__CPROVER_assigns(...)` を出力する。
+  - `invariant` を含む検証単位では、`goto-cc` → `goto-instrument --apply-loop-contracts` → `cbmc` のパイプラインで帰納法によるループ契約検証を行う。
 - **モジュラー検証（関数単位の分割検証）と診断フィードバック**:
   - 純粋関数（`;` のない関数）はそれぞれ個別の CBMC ハーネスで単体検証し、検証単位ごとの所要時間を表示する。
   - モックあり時の全体検証（`main`）では、契約（`ensures` または精緻型戻り値）を持つ純粋関数の本体を展開せず、戻り値の精緻型述語と `ensures` を `__CPROVER_assume` する要約スタブへ差し替えてネストループ爆発を抑える。
