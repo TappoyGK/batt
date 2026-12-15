@@ -116,3 +116,44 @@ func TestVerifyWithFakeCBMC(t *testing.T) {
 		t.Fatalf("unexpected verify (no mock) output:\n%s", out.String())
 	}
 }
+
+func TestLocRunAndVerify(t *testing.T) {
+	root := repoRoot(t)
+	examplesDir := filepath.Join(root, "examples")
+	locBT := filepath.Join(examplesDir, "loc", "loc.bt")
+
+	tmp := t.TempDir()
+	f1 := filepath.Join(tmp, "a.txt")
+	f2 := filepath.Join(tmp, "b.txt")
+	if err := os.WriteFile(f1, []byte("line1\nline2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f2, []byte("only_one_without_nl"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errBuf bytes.Buffer
+	code := Run([]string{"run", locBT, "-P", examplesDir, "--", f1, f2}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("loc run failed (code %d): stderr=%s", code, errBuf.String())
+	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("expected zero compiler/runtime stderr, got: %s", errBuf.String())
+	}
+	if !strings.Contains(out.String(), "2 "+f1) ||
+		!strings.Contains(out.String(), "1 "+f2) ||
+		!strings.Contains(out.String(), "3 total") {
+		t.Fatalf("unexpected loc output:\n%s", out.String())
+	}
+
+	// Verify with real CBMC if available
+	out.Reset()
+	errBuf.Reset()
+	code = Run([]string{"verify", locBT, "-P", examplesDir}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("loc verify failed (code %d): stdout=%s stderr=%s", code, out.String(), errBuf.String())
+	}
+	if !strings.Contains(out.String(), "VERIFICATION SUCCESSFUL") {
+		t.Fatalf("expected VERIFICATION SUCCESSFUL, got:\n%s", out.String())
+	}
+}

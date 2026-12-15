@@ -38,6 +38,13 @@ func (p *Parser) cur() token.Token {
 	return p.tokens[p.pos]
 }
 
+func (p *Parser) peek() token.Token {
+	if p.pos+1 >= len(p.tokens) {
+		return p.tokens[len(p.tokens)-1]
+	}
+	return p.tokens[p.pos+1]
+}
+
 func (p *Parser) next() token.Token {
 	tok := p.cur()
 	if p.pos < len(p.tokens)-1 {
@@ -61,6 +68,25 @@ func (p *Parser) skipOptionalNewline() {
 	}
 }
 
+// parseContracts parses zero or more (newline ("requires" | "ensures") Expression) clauses.
+func (p *Parser) parseContracts() ([]ast.ContractClause, error) {
+	var list []ast.ContractClause
+	for p.cur().Kind == token.NEWLINE && (p.peek().Kind == token.REQUIRES || p.peek().Kind == token.ENSURES) {
+		p.next() // consume newline
+		kw := p.next()
+		cond, err := p.parseExpr()
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, ast.ContractClause{
+			Pos:       kw.Pos,
+			IsEnsures: kw.Kind == token.ENSURES,
+			Cond:      cond,
+		})
+	}
+	return list, nil
+}
+
 // SourceFile = PlatformClause newline { FunctionDecl newline } .
 func (p *Parser) parseSourceFile(filename string) (*ast.SourceFile, error) {
 	platTok, err := p.expect(token.PLATFORM)
@@ -82,6 +108,17 @@ func (p *Parser) parseSourceFile(filename string) (*ast.SourceFile, error) {
 	}
 
 	for p.cur().Kind != token.EOF {
+		if p.cur().Kind == token.TYPE {
+			rt, err := p.parseRefinedTypeDecl()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(token.NEWLINE); err != nil {
+				return nil, err
+			}
+			sf.Types = append(sf.Types, rt)
+			continue
+		}
 		fn, err := p.parseFuncDecl()
 		if err != nil {
 			return nil, err
@@ -119,6 +156,9 @@ func (p *Parser) parsePlatformDecl() (ast.PlatformDecl, error) {
 		if err != nil {
 			return nil, err
 		}
+		if p.cur().Kind == token.ASSIGN {
+			return p.parseRefinedTypeRest(tok.Pos, name.Lit)
+		}
 		return &ast.OpaqueTypeDecl{Pos: tok.Pos, Name: name.Lit}, nil
 	case token.EFFECT:
 		p.next()
@@ -142,12 +182,51 @@ func (p *Parser) parsePlatformDecl() (ast.PlatformDecl, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &ast.EntryDecl{Pos: tok.Pos, Name: name.Lit, Sig: sig}, nil
+		contracts, err := p.parseContracts()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.EntryDecl{Pos: tok.Pos, Name: name.Lit, Sig: sig, Contracts: contracts}, nil
 	case token.FN:
 		return p.parseOperationDecl()
 	default:
 		return nil, fmt.Errorf("%s: expected platform declaration, got %s", tok.Pos, tok.Kind)
 	}
+}
+
+func (p *Parser) parseRefinedTypeDecl() (*ast.RefinedTypeDecl, error) {
+	typeTok, err := p.expect(token.TYPE)
+	if err != nil {
+		return nil, err
+	}
+	nameTok, err := p.expect(token.IDENT)
+	if err != nil {
+		return nil, err
+	}
+	return p.parseRefinedTypeRest(typeTok.Pos, nameTok.Lit)
+}
+
+func (p *Parser) parseRefinedTypeRest(pos token.Pos, name string) (*ast.RefinedTypeDecl, error) {
+	if _, err := p.expect(token.ASSIGN); err != nil {
+		return nil, err
+	}
+	baseTok, err := p.expect(token.IDENT)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(token.WHERE); err != nil {
+		return nil, err
+	}
+	cond, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.RefinedTypeDecl{
+		Pos:      pos,
+		Name:     name,
+		BaseName: baseTok.Lit,
+		Cond:     cond,
+	}, nil
 }
 
 // EnumDecl = "enum" TypeName "{" [ newline ] EnumeratorList [ "," ] [ newline ] "}" .
@@ -205,7 +284,7 @@ func (p *Parser) parseEnumerator() (ast.Enumerator, error) {
 	return ast.Enumerator{Pos: nameTok.Pos, Name: nameTok.Lit, Value: valTok.Lit}, nil
 }
 
-// OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature .
+// OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
 func (p *Parser) parseOperationDecl() (*ast.OperationDecl, error) {
 	fnTok, err := p.expect(token.FN)
 	if err != nil {
@@ -231,16 +310,21 @@ func (p *Parser) parseOperationDecl() (*ast.OperationDecl, error) {
 	if err != nil {
 		return nil, err
 	}
+	contracts, err := p.parseContracts()
+	if err != nil {
+		return nil, err
+	}
 	return &ast.OperationDecl{
-		Pos:      fnTok.Pos,
-		TypeName: typeTok.Lit,
-		Mutate:   mutate,
-		Name:     nameTok.Lit,
-		Sig:      sig,
+		Pos:       fnTok.Pos,
+		TypeName:  typeTok.Lit,
+		Mutate:    mutate,
+		Name:      nameTok.Lit,
+		Sig:       sig,
+		Contracts: contracts,
 	}, nil
 }
 
-// FunctionDecl = "fn" identifier Signature Block .
+// FunctionDecl = "fn" identifier Signature [ newline ContractList ] [ newline ] Block .
 func (p *Parser) parseFuncDecl() (*ast.FuncDecl, error) {
 	fnTok, err := p.expect(token.FN)
 	if err != nil {
@@ -254,15 +338,21 @@ func (p *Parser) parseFuncDecl() (*ast.FuncDecl, error) {
 	if err != nil {
 		return nil, err
 	}
+	contracts, err := p.parseContracts()
+	if err != nil {
+		return nil, err
+	}
+	p.skipOptionalNewline()
 	body, err := p.parseBlock()
 	if err != nil {
 		return nil, err
 	}
 	return &ast.FuncDecl{
-		Pos:  fnTok.Pos,
-		Name: nameTok.Lit,
-		Sig:  sig,
-		Body: body,
+		Pos:       fnTok.Pos,
+		Name:      nameTok.Lit,
+		Sig:       sig,
+		Contracts: contracts,
+		Body:      body,
 	}, nil
 }
 
@@ -394,7 +484,16 @@ func (p *Parser) parseBlock() (*ast.Block, error) {
 
 func (p *Parser) parseStmt() (ast.Stmt, error) {
 	tok := p.cur()
-	if tok.Kind == token.RETURN {
+	switch tok.Kind {
+	case token.LET:
+		return p.parseLetStmt()
+	case token.IF:
+		return p.parseIfStmt()
+	case token.WHILE:
+		return p.parseWhileStmt()
+	case token.MATCH:
+		return p.parseMatchStmt()
+	case token.RETURN:
 		p.next()
 		if p.cur().Kind == token.NEWLINE || p.cur().Kind == token.RBRACE {
 			return &ast.ReturnStmt{Pos: tok.Pos}, nil
@@ -404,6 +503,16 @@ func (p *Parser) parseStmt() (ast.Stmt, error) {
 			return nil, err
 		}
 		return &ast.ReturnStmt{Pos: tok.Pos, Value: val}, nil
+	case token.IDENT:
+		if p.peek().Kind == token.ASSIGN {
+			nameTok := p.next()
+			p.next() // '='
+			val, err := p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			return &ast.AssignStmt{Pos: nameTok.Pos, Name: nameTok.Lit, Value: val}, nil
+		}
 	}
 	expr, err := p.parsePrimaryExpr()
 	if err != nil {
@@ -412,18 +521,254 @@ func (p *Parser) parseStmt() (ast.Stmt, error) {
 	return &ast.CallStmt{Pos: tok.Pos, Expr: expr}, nil
 }
 
-// Expression = UnaryExpr .
-// UnaryExpr  = PrimaryExpr | "*" UnaryExpr .
+func (p *Parser) parseLetStmt() (*ast.LetStmt, error) {
+	letTok, err := p.expect(token.LET)
+	if err != nil {
+		return nil, err
+	}
+	isMut := false
+	if p.cur().Kind == token.MUT {
+		isMut = true
+		p.next()
+	}
+	nameTok, err := p.expect(token.IDENT)
+	if err != nil {
+		return nil, err
+	}
+	var typ *ast.TypeExpr
+	if p.cur().Kind == token.COLON {
+		p.next()
+		t, err := p.parseType()
+		if err != nil {
+			return nil, err
+		}
+		typ = &t
+	}
+	if _, err := p.expect(token.ASSIGN); err != nil {
+		return nil, err
+	}
+	val, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.LetStmt{
+		Pos:   letTok.Pos,
+		IsMut: isMut,
+		Name:  nameTok.Lit,
+		Type:  typ,
+		Value: val,
+	}, nil
+}
+
+func (p *Parser) parseIfStmt() (*ast.IfStmt, error) {
+	ifTok, err := p.expect(token.IF)
+	if err != nil {
+		return nil, err
+	}
+	cond, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	thenBlock, err := p.parseBlock()
+	if err != nil {
+		return nil, err
+	}
+	stmt := &ast.IfStmt{
+		Pos:  ifTok.Pos,
+		Cond: cond,
+		Then: thenBlock,
+	}
+	if p.cur().Kind == token.ELSE {
+		p.next()
+		if p.cur().Kind == token.IF {
+			elseIf, err := p.parseIfStmt()
+			if err != nil {
+				return nil, err
+			}
+			stmt.ElseIf = elseIf
+		} else {
+			elseBlock, err := p.parseBlock()
+			if err != nil {
+				return nil, err
+			}
+			stmt.ElseBody = elseBlock
+		}
+	}
+	return stmt, nil
+}
+
+func (p *Parser) parseWhileStmt() (*ast.WhileStmt, error) {
+	whileTok, err := p.expect(token.WHILE)
+	if err != nil {
+		return nil, err
+	}
+	cond, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	body, err := p.parseBlock()
+	if err != nil {
+		return nil, err
+	}
+	return &ast.WhileStmt{Pos: whileTok.Pos, Cond: cond, Body: body}, nil
+}
+
+func (p *Parser) parseMatchStmt() (*ast.MatchStmt, error) {
+	matchTok, err := p.expect(token.MATCH)
+	if err != nil {
+		return nil, err
+	}
+	target, err := p.parseExpr()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(token.LBRACE); err != nil {
+		return nil, err
+	}
+	p.skipOptionalNewline()
+
+	arm, err := p.parseMatchArm()
+	if err != nil {
+		return nil, err
+	}
+	arms := []ast.MatchArm{arm}
+
+	for p.cur().Kind == token.NEWLINE {
+		p.next()
+		if p.cur().Kind == token.RBRACE {
+			break
+		}
+		arm, err := p.parseMatchArm()
+		if err != nil {
+			return nil, err
+		}
+		arms = append(arms, arm)
+	}
+	if _, err := p.expect(token.RBRACE); err != nil {
+		return nil, err
+	}
+	return &ast.MatchStmt{Pos: matchTok.Pos, Target: target, Arms: arms}, nil
+}
+
+func (p *Parser) parseMatchArm() (ast.MatchArm, error) {
+	typeTok, err := p.expect(token.IDENT)
+	if err != nil {
+		return ast.MatchArm{}, err
+	}
+	if _, err := p.expect(token.DOT); err != nil {
+		return ast.MatchArm{}, err
+	}
+	itemTok, err := p.expect(token.IDENT)
+	if err != nil {
+		return ast.MatchArm{}, err
+	}
+	if _, err := p.expect(token.FATARROW); err != nil {
+		return ast.MatchArm{}, err
+	}
+	body, err := p.parseBlock()
+	if err != nil {
+		return ast.MatchArm{}, err
+	}
+	return ast.MatchArm{
+		Pos:      typeTok.Pos,
+		TypeName: typeTok.Lit,
+		ItemName: itemTok.Lit,
+		Body:     body,
+	}, nil
+}
+
+// Expressions with precedence: || < && < rel_op < add_op < unary < primary
 func (p *Parser) parseExpr() (ast.Expr, error) {
-	if p.cur().Kind == token.STAR {
+	return p.parseOr()
+}
+
+func (p *Parser) parseOr() (ast.Expr, error) {
+	left, err := p.parseAnd()
+	if err != nil {
+		return nil, err
+	}
+	for p.cur().Kind == token.OR {
+		op := p.next()
+		right, err := p.parseAnd()
+		if err != nil {
+			return nil, err
+		}
+		left = &ast.BinaryExpr{Pos: op.Pos, Op: op.Kind, Left: left, Right: right}
+	}
+	return left, nil
+}
+
+func (p *Parser) parseAnd() (ast.Expr, error) {
+	left, err := p.parseRel()
+	if err != nil {
+		return nil, err
+	}
+	for p.cur().Kind == token.AND {
+		op := p.next()
+		right, err := p.parseRel()
+		if err != nil {
+			return nil, err
+		}
+		left = &ast.BinaryExpr{Pos: op.Pos, Op: op.Kind, Left: left, Right: right}
+	}
+	return left, nil
+}
+
+func (p *Parser) parseRel() (ast.Expr, error) {
+	left, err := p.parseAdd()
+	if err != nil {
+		return nil, err
+	}
+	for {
+		k := p.cur().Kind
+		if k != token.EQ && k != token.NEQ && k != token.LT && k != token.LE && k != token.GT && k != token.GE {
+			break
+		}
+		op := p.next()
+		right, err := p.parseAdd()
+		if err != nil {
+			return nil, err
+		}
+		left = &ast.BinaryExpr{Pos: op.Pos, Op: op.Kind, Left: left, Right: right}
+	}
+	return left, nil
+}
+
+func (p *Parser) parseAdd() (ast.Expr, error) {
+	left, err := p.parseUnary()
+	if err != nil {
+		return nil, err
+	}
+	for p.cur().Kind == token.PLUS || p.cur().Kind == token.MINUS {
+		op := p.next()
+		right, err := p.parseUnary()
+		if err != nil {
+			return nil, err
+		}
+		left = &ast.BinaryExpr{Pos: op.Pos, Op: op.Kind, Left: left, Right: right}
+	}
+	return left, nil
+}
+
+func (p *Parser) parseUnary() (ast.Expr, error) {
+	switch p.cur().Kind {
+	case token.STAR:
 		tok := p.next()
-		inner, err := p.parseExpr()
+		inner, err := p.parseUnary()
 		if err != nil {
 			return nil, err
 		}
 		return &ast.DerefExpr{Pos: tok.Pos, Expr: inner}, nil
+	case token.MINUS, token.BANG:
+		tok := p.next()
+		inner, err := p.parseUnary()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.UnaryExpr{Pos: tok.Pos, Op: tok.Kind, Expr: inner}, nil
+	default:
+		return p.parsePrimaryExpr()
 	}
-	return p.parsePrimaryExpr()
 }
 
 // PrimaryExpr = Operand { Selector | Arguments } .
@@ -472,6 +817,24 @@ func (p *Parser) parseOperand() (ast.Expr, error) {
 	case token.IDENT:
 		p.next()
 		return &ast.IdentExpr{Pos: tok.Pos, Name: tok.Lit}, nil
+	case token.RESULT:
+		p.next()
+		return &ast.ResultExpr{Pos: tok.Pos}, nil
+	case token.SELF:
+		p.next()
+		return &ast.SelfExpr{Pos: tok.Pos}, nil
+	case token.DECIMAL:
+		p.next()
+		return &ast.IntLit{Pos: tok.Pos, Value: tok.Lit}, nil
+	case token.BYTE:
+		p.next()
+		return &ast.ByteLit{Pos: tok.Pos, Value: tok.Lit[0]}, nil
+	case token.TRUE:
+		p.next()
+		return &ast.BoolLit{Pos: tok.Pos, Value: true}, nil
+	case token.FALSE:
+		p.next()
+		return &ast.BoolLit{Pos: tok.Pos, Value: false}, nil
 	case token.STRING:
 		p.next()
 		return &ast.StringLit{Pos: tok.Pos, Value: tok.Lit}, nil
