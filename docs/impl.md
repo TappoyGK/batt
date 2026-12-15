@@ -34,6 +34,8 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 | `type R = Base where ...` | `typedef <Base の C 型> batt_R;` | 基底型と同一レイアウト（実行時コストゼロ） |
 | `T*` | `const <T の C 型> *` | 読み取り専用ポインタ |
 | `mut T*` | `<T の C 型> *` | 更新可能ポインタ |
+| `T[]` | `typedef struct { const <T の C 型> *ptr; size_t len; } batt_slice_<T>;` | 読み取り専用スライス |
+| `mut T[]` | `typedef struct { <T の C 型> *ptr; size_t len; } batt_mut_slice_<T>;` | 更新可能スライス |
 
 ### ダブルバッファアリーナ（`batt_arena`）
 
@@ -72,7 +74,8 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 - **非更新操作**: `extern fn <T>.<op>(...)` → `batt_<T>_<op>(batt_arena *arena, const batt_<T> *self, ...)`
 - **内部関数**: `.bt` 内の非入口関数は `static` とし、`batt_fn_<name>(batt_arena *arena, ...)` として生成する。
 - **エフェクト分離子**: 仮引数・実引数の `;` は C23 側では通常の引数区切り `,` として展開する。
-- **`keep` のディープコピー**: ポインタおよび `text`（構造体・タグ付き列挙型内のフィールド・ペイロードを含む）に対して親レーンへ再帰コピーするヘルパーを生成する。
+- **`keep` のディープコピー**: ポインタ、スライスおよび `text`（構造体・タグ付き列挙型内のフィールド・ペイロードを含む）に対して親レーンへ再帰コピーするヘルパーを生成する。
+- **スライス境界検査**: 添字アクセス（`a[i]`・`a[i] = v`）、部分スライス（`a[s:e]`・`text[s:e]`）、および長さ指定確保（`new [init; len]`）では、`#ifdef __CPROVER__` 内に `__CPROVER_assert` による境界・非負検査を生成する。
 
 ## バックエンド
 
