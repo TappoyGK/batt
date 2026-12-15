@@ -67,8 +67,9 @@ identifier = letter { letter | digit } .
 次のキーワードは予約されており、識別子として使用できない。
 
 ```text
-effect    else      entry     enum      false     fn        if        let
-match     mut       platform  return    true      type      while
+effect    else      ensures   entry     enum      false     fn        if
+let       match     mut       platform  requires  result    return    true
+type      while
 ```
 
 ### 演算子と区切り記号
@@ -212,12 +213,14 @@ enum Status {
 ### 関数の宣言
 
 ```ebnf
-FunctionDecl  = "fn" identifier Signature Block .
-Signature     = Parameters [ "->" Type ] .
-Parameters    = "(" [ EffectParams ";" [ ParameterList ] | ParameterList ] ")" .
-EffectParams  = ParameterList .
-ParameterList = Parameter { "," Parameter } .
-Parameter     = identifier ":" Type .
+FunctionDecl   = "fn" identifier Signature [ newline ContractList ] [ newline ] Block .
+Signature      = Parameters [ "->" Type ] .
+Parameters     = "(" [ EffectParams ";" [ ParameterList ] | ParameterList ] ")" .
+EffectParams   = ParameterList .
+ParameterList  = Parameter { "," Parameter } .
+Parameter      = identifier ":" Type .
+ContractList   = ContractClause { newline ContractClause } .
+ContractClause = ( "requires" | "ensures" ) Expression .
 ```
 
 シグネチャは仮引数の型の並び（`;` による区切りの有無を含む）と、戻り値の有無およびその型からなる。`-> Type` を省略した関数は値を返さない。
@@ -228,13 +231,30 @@ Parameter     = identifier ":" Type .
 - `;` の右側および `;` のない仮引数リストにはエフェクト型を指定できない。
 - ブランク識別子 `_` 以外のエフェクト仮引数は、関数本体内で 1 回以上使用されなければならない（その仮引数に対する操作の呼び出し、または別の呼び出しにおけるエフェクト実引数としての受け渡し）。未使用のエフェクト仮引数はコンパイル時エラーである。
 
+### 契約（`requires` / `ensures`）
+
+関数、入口関数および操作の宣言には、シグネチャに続けて事前条件（`requires`）および事後条件（`ensures`）を記述できる。
+
+- 各条件式は `bool` 型でなければならず、**純粋式**のみ記述できる（エフェクト型の操作および `;` を持つ関数の呼び出しは不可）。
+- `requires` の式ではその宣言の仮引数を参照できる。`result` は参照できない。
+- `ensures` の式ではその宣言の仮引数に加え、戻り値のある宣言では専用名 `result`（戻り値の型）を参照できる。戻り値のない宣言で `result` を参照するとコンパイル時エラーである。
+- 関数本体や呼び出し側での契約検査は検証時に評価される。
+
+```batt
+fn count_lines(s: text) -> i64
+    ensures result >= 0 && result <= s.len()
+{
+    ...
+}
+```
+
 ### 入口関数の宣言
 
 ```ebnf
-EntryDecl = "entry" "fn" identifier Signature .
+EntryDecl = "entry" "fn" identifier Signature [ newline ContractList ] .
 ```
 
-プラットフォームは `entry` 宣言によって、実行時に呼び出す入口関数を定める。ソースファイルは各 `entry` 宣言に対し、同じ名前とシグネチャを持つ関数をちょうど 1 個定義しなければならない。定義の欠落、重複、またはシグネチャの不一致はコンパイル時エラーである。
+プラットフォームは `entry` 宣言によって、実行時に呼び出す入口関数を定める。ソースファイルは各 `entry` 宣言に対し、同じ名前とシグネチャを持つ関数をちょうど 1 個定義しなければならない。定義の欠落、重複、またはシグネチャの不一致はコンパイル時エラーである。`entry` 宣言に記述された契約は、対応するソース側の入口関数定義に適用される。
 
 シグネチャの一致に仮引数名は影響しない。例えば、次の宣言に対して仮引数を `q: mut E` や `_: mut E` とする定義は適合し、`q: E` や `;` を欠く定義は適合しない。
 
@@ -245,7 +265,7 @@ entry fn run(e: mut E;) -> Status
 ### 操作の宣言
 
 ```ebnf
-OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature .
+OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
 ```
 
 操作は不透明型またはエフェクト型に属する関数である。対象となる実体は仮引数リストに含めない。同一の型に対して、`#` の有無のみが異なる同名の操作（`T.f` と `T.#f`）を重複して宣言することはできない。

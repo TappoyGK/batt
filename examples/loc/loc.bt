@@ -1,6 +1,8 @@
 platform loc
 
-fn count_lines(s: text) -> i64 {
+fn count_lines(s: text) -> i64
+    ensures result >= 0 && result <= s.len()
+{
     let n: i64 = s.len()
     let mut i: i64 = 0
     let mut lines: i64 = 0
