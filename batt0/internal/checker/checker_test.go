@@ -15,10 +15,10 @@ enum Status {
     Err = 1,
 }
 
-entry fn run(e: mut E;) -> Status
+entry fn run(e: mut E*;) -> Status
 
-fn E.name() -> text
-fn E.#write(s: text)
+extern fn E.name() -> text
+extern fn E.#write(s: text)
 `
 
 func checkPair(t *testing.T, bp, bt string) (*CheckedProgram, error) {
@@ -37,25 +37,25 @@ func checkPair(t *testing.T, bp, bt string) (*CheckedProgram, error) {
 func TestCheckValidPrograms(t *testing.T) {
 	validCases := []string{
 		`platform test
-fn run(e: mut E;) -> Status {
+fn run(e: mut E*;) -> Status {
     e->#write("hello")
     return Status.Ok
 }`,
 		`platform test
-fn run(e: mut E;) -> Status {
+fn run(e: mut E*;) -> Status {
     (*e).#write("hello")
     return Status.Ok
 }`,
 		`platform test
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     return Status.Ok
 }`,
 		`platform test
-fn helper(e: mut E; msg: text) {
+fn helper(e: mut E*; msg: text) {
     e->#write(msg)
 }
-fn run(e: mut E;) -> Status {
-    helper(e; "hello")
+fn run(e: mut E*;) -> Status {
+    helper(#e; "hello")
     return Status.Ok
 }`,
 	}
@@ -73,9 +73,9 @@ func TestCheckTypeAndEffectErrors(t *testing.T) {
 		wantSub string
 	}{
 		{
-			name: "direct select on mut ref",
+			name: "direct select on mut ptr",
 			bt: `platform test
-fn run(e: mut E;) -> Status {
+fn run(e: mut E*;) -> Status {
     e.#write("x")
     return Status.Ok
 }`,
@@ -84,7 +84,7 @@ fn run(e: mut E;) -> Status {
 		{
 			name: "missing hash on mutating op",
 			bt: `platform test
-fn run(e: mut E;) -> Status {
+fn run(e: mut E*;) -> Status {
     e->write("x")
     return Status.Ok
 }`,
@@ -93,7 +93,7 @@ fn run(e: mut E;) -> Status {
 		{
 			name: "arg type mismatch",
 			bt: `platform test
-fn run(e: mut E;) -> Status {
+fn run(e: mut E*;) -> Status {
     e->#write(Status.Ok)
     return Status.Ok
 }`,
@@ -102,7 +102,7 @@ fn run(e: mut E;) -> Status {
 		{
 			name: "deref void call",
 			bt: `platform test
-fn run(e: mut E;) -> Status {
+fn run(e: mut E*;) -> Status {
     e->#write(*e->#write("x"))
     return Status.Ok
 }`,
@@ -111,7 +111,7 @@ fn run(e: mut E;) -> Status {
 		{
 			name: "unused effect param",
 			bt: `platform test
-fn run(e: mut E;) -> Status {
+fn run(e: mut E*;) -> Status {
     return Status.Ok
 }`,
 			wantSub: "unused effect parameter",
@@ -119,10 +119,10 @@ fn run(e: mut E;) -> Status {
 		{
 			name: "effect param on right side of semi",
 			bt: `platform test
-fn bad(e: mut E) {
+fn bad(e: mut E*) {
     e->#write("x")
 }
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     return Status.Ok
 }`,
 			wantSub: "before ';'",
@@ -133,7 +133,7 @@ fn run(_: mut E;) -> Status {
 fn bad(s: text;) {
     return
 }
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     return Status.Ok
 }`,
 			wantSub: "only effect types",
@@ -141,7 +141,7 @@ fn run(_: mut E;) -> Status {
 		{
 			name: "blank ident referenced in expr",
 			bt: `platform test
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     _->#write("x")
     return Status.Ok
 }`,
@@ -150,7 +150,7 @@ fn run(_: mut E;) -> Status {
 		{
 			name: "missing return statement",
 			bt: `platform test
-fn run(e: mut E;) -> Status {
+fn run(e: mut E*;) -> Status {
     e->#write("x")
 }`,
 			wantSub: "must end with a return statement",
@@ -171,8 +171,8 @@ fn run(e: mut E;) -> Status {
 
 func TestCheckPlatformErrors(t *testing.T) {
 	dupOpBP := `effect E
-fn E.op()
-fn E.#op()
+extern fn E.op()
+extern fn E.#op()
 `
 	pf, err := parser.ParsePlatform("dup.bp", dupOpBP)
 	if err != nil {
@@ -210,7 +210,7 @@ fn calc(x: i64) -> i64
     }
     return y
 }
-fn run(e: mut E;) -> Status {
+fn run(e: mut E*;) -> Status {
     let s: Status = Status.Ok
     match s {
         Status.Ok => {
@@ -236,7 +236,7 @@ fn run(e: mut E;) -> Status {
 		{
 			name: "non-exhaustive match",
 			bt: `platform test
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     let s: Status = Status.Ok
     match s {
         Status.Ok => {
@@ -250,7 +250,7 @@ fn run(_: mut E;) -> Status {
 		{
 			name: "duplicate match arm",
 			bt: `platform test
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     let s: Status = Status.Ok
     match s {
         Status.Ok => {
@@ -266,7 +266,7 @@ fn run(_: mut E;) -> Status {
 		{
 			name: "assign to immutable let",
 			bt: `platform test
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     let x: i64 = 1
     x = 2
     return Status.Ok
@@ -281,7 +281,7 @@ fn f(x: i64) -> i64
 {
     return x
 }
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     return Status.Ok
 }`,
 			wantSub: "ensures clause",
@@ -289,7 +289,7 @@ fn run(_: mut E;) -> Status {
 		{
 			name: "effect op inside contract",
 			bt: `platform test
-fn run(e: mut E;) -> Status
+fn run(e: mut E*;) -> Status
     requires e->name().len() >= 0
 {
     e->#write("x")
@@ -300,7 +300,7 @@ fn run(e: mut E;) -> Status
 		{
 			name: "bind effect to let",
 			bt: `platform test
-fn run(e: mut E;) -> Status {
+fn run(e: mut E*;) -> Status {
     let x = e
     return Status.Ok
 }`,
@@ -329,7 +329,7 @@ fn inc(n: LineCount) -> NonEmptyLineCount {
     return n + 1
 }
 
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     let a: LineCount = 0
     let b: NonEmptyLineCount = inc(a)
     let c: i64 = b + 1
@@ -351,7 +351,7 @@ fn run(_: mut E;) -> Status {
 		{
 			name: "self outside where",
 			bt: `platform test
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     let x: i64 = self
     return Status.Ok
 }`,
@@ -361,7 +361,7 @@ fn run(_: mut E;) -> Status {
 			name: "refine effect type",
 			bt: `platform test
 type BadE = E where true
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     return Status.Ok
 }`,
 			wantSub: "cannot refine opaque or effect type",
@@ -371,7 +371,7 @@ fn run(_: mut E;) -> Status {
 			bt: `platform test
 type A = B where true
 type B = A where true
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     return Status.Ok
 }`,
 			wantSub: "cyclic refined type",
@@ -380,7 +380,7 @@ fn run(_: mut E;) -> Status {
 			name: "non-bool where predicate",
 			bt: `platform test
 type Bad = i64 where self + 1
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     return Status.Ok
 }`,
 			wantSub: "must be bool",
@@ -423,7 +423,7 @@ fn sum_pair(m: MaybePair) -> i64 {
     }
 }
 
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     let mut p: Pair = Pair { a: 1, b: 2 }
     p.a = 3
     let m: MaybePair = MaybePair.Some(p)
@@ -453,7 +453,7 @@ fn run(_: mut E;) -> Status {
 		{
 			name: "break outside while",
 			bt: `platform test
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     break
     return Status.Ok
 }`,
@@ -463,7 +463,7 @@ fn run(_: mut E;) -> Status {
 			name: "missing struct field",
 			bt: `platform test
 struct S { a: i64, b: i64 }
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     let s: S = S { a: 1 }
     return Status.Ok
 }`,
@@ -473,7 +473,7 @@ fn run(_: mut E;) -> Status {
 			name: "missing payload binding in match",
 			bt: `platform test
 enum Opt { Some(i64), None }
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     let o: Opt = Opt.None
     match o {
         Opt.Some => { return Status.Ok }
@@ -486,7 +486,7 @@ fn run(_: mut E;) -> Status {
 			name: "non-exhaustive tagged enum match",
 			bt: `platform test
 enum Opt { Some(i64), None }
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     let o: Opt = Opt.None
     match o {
         Opt.Some(_) => { return Status.Ok }
@@ -498,7 +498,7 @@ fn run(_: mut E;) -> Status {
 		{
 			name: "non-bool loop invariant",
 			bt: `platform test
-fn run(_: mut E;) -> Status {
+fn run(_: mut E*;) -> Status {
     let mut i: i64 = 0
     while i < 3
         invariant i + 1
@@ -512,7 +512,7 @@ fn run(_: mut E;) -> Status {
 		{
 			name: "effect op inside loop invariant",
 			bt: `platform test
-fn run(e: mut E;) -> Status {
+fn run(e: mut E*;) -> Status {
     let mut i: i64 = 0
     while i < 3
         invariant e->name().len() >= 0
@@ -523,6 +523,176 @@ fn run(e: mut E;) -> Status {
     return Status.Ok
 }`,
 			wantSub: "cannot be called inside a contract",
+		},
+	}
+
+	for _, tc := range cases {
+		_, err := checkPair(t, sampleBP, tc.bt)
+		if err == nil {
+			t.Errorf("%s: expected error containing %q, got nil", tc.name, tc.wantSub)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.wantSub) {
+			t.Errorf("%s: error %q does not contain %q", tc.name, err.Error(), tc.wantSub)
+		}
+	}
+}
+
+func TestCheckPointersArenaKeepAndHashArgs(t *testing.T) {
+	valid := `platform test
+struct Box {
+    val: i64*,
+}
+
+fn inc(p: mut i64*) {
+    *p = *p + 1
+}
+
+fn read_val(p: i64*) -> i64 {
+    return *p
+}
+
+fn read_eff(e: E*;) -> text {
+    return e->name()
+}
+
+fn make_kept() -> i64* {
+    arena {
+        let a: mut i64* = new 10
+        inc(#a)
+        let _x: i64 = read_val(a)
+        return keep a
+    }
+}
+
+fn make_box() -> Box {
+    arena {
+        let p: i64* = new 42
+        let b: Box = Box { val: p }
+        return keep b
+    }
+}
+
+fn static_text_ok() -> text {
+    arena {
+        return "literal is static"
+    }
+}
+
+fn run(e: mut E*;) -> Status {
+    let _n: text = read_eff(e;)
+    let p: i64* = make_kept()
+    let b: Box = make_box()
+    if *p == 11 && *b.val == 42 {
+        return Status.Ok
+    }
+    return Status.Err
+}
+`
+	if _, err := checkPair(t, sampleBP, valid); err != nil {
+		t.Fatalf("unexpected error for valid pointer/arena/keep: %v", err)
+	}
+
+	cases := []struct {
+		name    string
+		bt      string
+		wantSub string
+	}{
+		{
+			name: "missing hash on mut pointer arg",
+			bt: `platform test
+fn inc(p: mut i64*) { *p = *p + 1 }
+fn run(_: mut E*;) -> Status {
+    let p: mut i64* = new 1
+    inc(p)
+    return Status.Ok
+}`,
+			wantSub: "requires '#'",
+		},
+		{
+			name: "unexpected hash on readonly pointer arg",
+			bt: `platform test
+fn read_v(p: i64*) -> i64 { return *p }
+fn run(_: mut E*;) -> Status {
+    let p: mut i64* = new 1
+    let _v: i64 = read_v(#p)
+    return Status.Ok
+}`,
+			wantSub: "cannot use '#'",
+		},
+		{
+			name: "assign through readonly pointer",
+			bt: `platform test
+fn run(_: mut E*;) -> Status {
+    let p: i64* = new 1
+    *p = 2
+    return Status.Ok
+}`,
+			wantSub: "non-mutable pointer",
+		},
+		{
+			name: "mutating op on readonly effect pointer",
+			bt: `platform test
+fn bad(e: E*;) {
+    e->#write("x")
+}
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "not mutable",
+		},
+		{
+			name: "escape pointer via return without keep",
+			bt: `platform test
+fn bad() -> i64* {
+    arena {
+        let a: i64* = new 1
+        return a
+    }
+}
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "without 'keep'",
+		},
+		{
+			name: "escape pointer via outer var assign without keep",
+			bt: `platform test
+fn run(_: mut E*;) -> Status {
+    let mut out: i64* = new 0
+    arena {
+        let a: i64* = new 1
+        out = a
+    }
+    return Status.Ok
+}`,
+			wantSub: "without 'keep'",
+		},
+		{
+			name: "keep outside arena",
+			bt: `platform test
+fn run(_: mut E*;) -> Status {
+    let a: i64* = new 1
+    let _b: i64* = keep a
+    return Status.Ok
+}`,
+			wantSub: "inside an 'arena' block",
+		},
+		{
+			name: "nested arena single keep cannot return",
+			bt: `platform test
+fn bad() -> i64* {
+    arena {
+        arena {
+            let a: i64* = new 1
+            return keep a
+        }
+    }
+}
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "without 'keep'",
 		},
 	}
 

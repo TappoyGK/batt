@@ -217,7 +217,7 @@ func (p *Parser) parsePlatformDecl() (ast.PlatformDecl, error) {
 			return nil, err
 		}
 		return &ast.EntryDecl{Pos: tok.Pos, Name: name.Lit, Sig: sig, Contracts: contracts}, nil
-	case token.FN:
+	case token.EXTERN:
 		return p.parseOperationDecl()
 	default:
 		return nil, fmt.Errorf("%s: expected platform declaration, got %s", tok.Pos, tok.Kind)
@@ -380,10 +380,13 @@ func (p *Parser) parseEnumerator() (ast.Enumerator, error) {
 	return ast.Enumerator{Pos: nameTok.Pos, Name: nameTok.Lit}, nil
 }
 
-// OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
+// OperationDecl = "extern" "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
 func (p *Parser) parseOperationDecl() (*ast.OperationDecl, error) {
-	fnTok, err := p.expect(token.FN)
+	extTok, err := p.expect(token.EXTERN)
 	if err != nil {
+		return nil, err
+	}
+	if _, err := p.expect(token.FN); err != nil {
 		return nil, err
 	}
 	typeTok, err := p.expect(token.IDENT)
@@ -411,7 +414,7 @@ func (p *Parser) parseOperationDecl() (*ast.OperationDecl, error) {
 		return nil, err
 	}
 	return &ast.OperationDecl{
-		Pos:       fnTok.Pos,
+		Pos:       extTok.Pos,
 		TypeName:  typeTok.Lit,
 		Mutate:    mutate,
 		Name:      nameTok.Lit,
@@ -540,7 +543,15 @@ func (p *Parser) parseType() (ast.TypeExpr, error) {
 	if err != nil {
 		return ast.TypeExpr{}, err
 	}
-	return ast.TypeExpr{Pos: tok.Pos, IsMut: isMut, Name: nameTok.Lit}, nil
+	isPtr := false
+	if p.cur().Kind == token.STAR {
+		isPtr = true
+		p.next()
+	}
+	if isMut && !isPtr {
+		return ast.TypeExpr{}, fmt.Errorf("%s: 'mut' type requires pointer '*' (did you mean 'mut %s*'?)", tok.Pos, nameTok.Lit)
+	}
+	return ast.TypeExpr{Pos: tok.Pos, IsMut: isMut, IsPtr: isPtr, Name: nameTok.Lit}, nil
 }
 
 // Block = "{" [ newline ] [ StatementList [ newline ] ] "}" .
@@ -589,6 +600,27 @@ func (p *Parser) parseStmt() (ast.Stmt, error) {
 		return p.parseWhileStmt()
 	case token.MATCH:
 		return p.parseMatchStmt()
+	case token.ARENA:
+		p.next()
+		body, err := p.parseBlock()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.ArenaStmt{Pos: tok.Pos, Body: body}, nil
+	case token.STAR:
+		p.next()
+		target, err := p.parseUnary()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.expect(token.ASSIGN); err != nil {
+			return nil, err
+		}
+		val, err := p.parseExpr()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.AssignStmt{Pos: tok.Pos, DerefExpr: target, Value: val}, nil
 	case token.BREAK:
 		p.next()
 		return &ast.BreakStmt{Pos: tok.Pos}, nil
@@ -925,6 +957,20 @@ func (p *Parser) parseMul() (ast.Expr, error) {
 
 func (p *Parser) parseUnary() (ast.Expr, error) {
 	switch p.cur().Kind {
+	case token.NEW:
+		tok := p.next()
+		inner, err := p.parseExpr()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.NewExpr{Pos: tok.Pos, Expr: inner}, nil
+	case token.KEEP:
+		tok := p.next()
+		inner, err := p.parseExpr()
+		if err != nil {
+			return nil, err
+		}
+		return &ast.KeepExpr{Pos: tok.Pos, Expr: inner}, nil
 	case token.STAR:
 		tok := p.next()
 		inner, err := p.parseUnary()
@@ -1078,7 +1124,7 @@ func (p *Parser) parseFieldInit() (ast.FieldInit, error) {
 	return ast.FieldInit{Pos: nameTok.Pos, Name: nameTok.Lit, Value: val}, nil
 }
 
-// Arguments = "(" [ EffectArgs ";" [ ExpressionList ] | ExpressionList ] ")" .
+// Arguments = "(" [ EffectArgs ";" [ CallArgList ] | CallArgList ] ")" .
 func (p *Parser) parseArguments(callee ast.Expr) (*ast.CallExpr, error) {
 	lp, err := p.expect(token.LPAREN)
 	if err != nil {
@@ -1087,7 +1133,7 @@ func (p *Parser) parseArguments(callee ast.Expr) (*ast.CallExpr, error) {
 	call := &ast.CallExpr{Pos: lp.Pos, Callee: callee}
 
 	if p.cur().Kind != token.RPAREN {
-		firstList, err := p.parseExprList()
+		firstList, err := p.parseCallArgList()
 		if err != nil {
 			return nil, err
 		}
@@ -1096,7 +1142,7 @@ func (p *Parser) parseArguments(callee ast.Expr) (*ast.CallExpr, error) {
 			call.HasSemi = true
 			call.EffectArgs = firstList
 			if p.cur().Kind != token.RPAREN {
-				pureList, err := p.parseExprList()
+				pureList, err := p.parseCallArgList()
 				if err != nil {
 					return nil, err
 				}
@@ -1113,19 +1159,33 @@ func (p *Parser) parseArguments(callee ast.Expr) (*ast.CallExpr, error) {
 	return call, nil
 }
 
-func (p *Parser) parseExprList() ([]ast.Expr, error) {
-	expr, err := p.parseExpr()
+func (p *Parser) parseCallArgList() ([]ast.CallArg, error) {
+	arg, err := p.parseCallArg()
 	if err != nil {
 		return nil, err
 	}
-	list := []ast.Expr{expr}
+	list := []ast.CallArg{arg}
 	for p.cur().Kind == token.COMMA {
 		p.next()
-		expr, err := p.parseExpr()
+		arg, err := p.parseCallArg()
 		if err != nil {
 			return nil, err
 		}
-		list = append(list, expr)
+		list = append(list, arg)
 	}
 	return list, nil
+}
+
+func (p *Parser) parseCallArg() (ast.CallArg, error) {
+	pos := p.cur().Pos
+	mutate := false
+	if p.cur().Kind == token.HASH {
+		mutate = true
+		p.next()
+	}
+	expr, err := p.parseExpr()
+	if err != nil {
+		return ast.CallArg{}, err
+	}
+	return ast.CallArg{Pos: pos, Mutate: mutate, Expr: expr}, nil
 }

@@ -69,7 +69,8 @@ func (nt *NamedType) HasAnyPayload() bool {
 }
 
 type Type struct {
-	IsMut bool
+	IsPtr bool
+	IsMut bool // only true when IsPtr == true
 	Named *NamedType
 }
 
@@ -77,31 +78,38 @@ func (t Type) String() string {
 	if t.Named == nil {
 		return "<void>"
 	}
-	if t.IsMut {
-		return "mut " + t.Named.Name
+	if t.IsPtr {
+		if t.IsMut {
+			return "mut " + t.Named.Name + "*"
+		}
+		return t.Named.Name + "*"
 	}
 	return t.Named.Name
 }
 
 func (t Type) Equal(other Type) bool {
-	return t.IsMut == other.IsMut && t.Named == other.Named
+	return t.IsPtr == other.IsPtr && t.IsMut == other.IsMut && t.Named == other.Named
 }
 
 func (t Type) Underlying() Type {
 	if t.Named == nil {
 		return t
 	}
-	return Type{IsMut: t.IsMut, Named: t.Named.Underlying()}
+	return Type{IsPtr: t.IsPtr, IsMut: t.IsMut, Named: t.Named.Underlying()}
 }
 
-func (t Type) Compatible(other Type) bool {
-	if t.IsMut != other.IsMut {
+// Compatible reports whether a value of type t can be passed or assigned where target is expected.
+func (t Type) Compatible(target Type) bool {
+	if t.IsPtr != target.IsPtr {
 		return false
 	}
-	if t.Named == nil || other.Named == nil {
-		return t.Named == other.Named
+	if t.IsPtr && !t.IsMut && target.IsMut {
+		return false
 	}
-	return t.Named.Underlying() == other.Named.Underlying()
+	if t.Named == nil || target.Named == nil {
+		return t.Named == target.Named
+	}
+	return t.Named.Underlying() == target.Named.Underlying()
 }
 
 func (t Type) IsEffect() bool {
@@ -109,7 +117,7 @@ func (t Type) IsEffect() bool {
 }
 
 func (t Type) IsInt() bool {
-	if t.IsMut || t.Named == nil {
+	if t.IsPtr || t.Named == nil {
 		return false
 	}
 	u := t.Named.Underlying().Kind
@@ -117,7 +125,43 @@ func (t Type) IsInt() bool {
 }
 
 func (t Type) IsRefined() bool {
-	return !t.IsMut && t.Named != nil && t.Named.Kind == KindRefined
+	return !t.IsPtr && t.Named != nil && t.Named.Kind == KindRefined
+}
+
+func (t Type) ContainsArenaRef() bool {
+	return t.containsArenaRefSeen(map[*NamedType]bool{})
+}
+
+func (t Type) containsArenaRefSeen(seen map[*NamedType]bool) bool {
+	if t.IsPtr {
+		return true
+	}
+	if t.Named == nil {
+		return false
+	}
+	u := t.Named.Underlying()
+	if u.Kind == KindText {
+		return true
+	}
+	if seen[u] {
+		return false
+	}
+	seen[u] = true
+	switch u.Kind {
+	case KindStruct:
+		for _, f := range u.FieldList {
+			if f.Type.containsArenaRefSeen(seen) {
+				return true
+			}
+		}
+	case KindTaggedEnum:
+		for _, v := range u.VariantList {
+			if v.Payload != nil && v.Payload.containsArenaRefSeen(seen) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type ResolvedSig struct {
@@ -196,6 +240,7 @@ type SelectorResolution struct {
 	IsEnumValue   bool
 	IsTaggedValue bool
 	IsField       bool
+	Arrow         bool
 	EnumType      *NamedType
 	EnumName      string
 	Field         *FieldInfo
@@ -217,9 +262,11 @@ type CheckedProgram struct {
 }
 
 type varInfo struct {
-	typ     Type
-	isMut   bool
-	isParam bool
+	typ       Type
+	isMut     bool
+	isParam   bool
+	declDepth int
+	valDepth  int
 }
 
 type checker struct {
@@ -233,6 +280,7 @@ type checker struct {
 	usedEffs        map[string]bool
 	effParams       map[string]token.Pos
 	loopDepth       int
+	arenaDepth      int
 	inContract      bool
 	allowResult     bool
 	allowSelf       bool
@@ -477,8 +525,8 @@ func (c *checker) resolveStructFields(decls []*ast.StructDecl) error {
 			if err != nil {
 				return err
 			}
-			if ft.IsMut || ft.IsEffect() {
-				return fmt.Errorf("%s: struct field %q cannot have reference or effect type %s", f.Pos, f.Name, ft)
+			if ft.IsEffect() {
+				return fmt.Errorf("%s: struct field %q cannot have effect type %s", f.Pos, f.Name, ft)
 			}
 			fi := &FieldInfo{Name: f.Name, Type: ft}
 			nt.Fields[f.Name] = fi
@@ -551,8 +599,8 @@ func (c *checker) resolveEnumBodies(decls []*ast.EnumDecl) error {
 					if err != nil {
 						return err
 					}
-					if pt.IsMut || pt.IsEffect() {
-						return fmt.Errorf("%s: enum variant %q payload cannot have reference or effect type %s", item.Pos, item.Name, pt)
+					if pt.IsEffect() {
+						return fmt.Errorf("%s: enum variant %q payload cannot have effect type %s", item.Pos, item.Name, pt)
 					}
 					vi.Payload = &pt
 				}
@@ -576,7 +624,7 @@ func (c *checker) checkRefinedPredicates(decls []*ast.RefinedTypeDecl) error {
 		c.selfType = &selfT
 
 		boolT := Type{Named: c.boolType}
-		t, _, err := c.checkExprExpected(d.Cond, &boolT)
+		t, _, _, err := c.checkExprExpected(d.Cond, &boolT)
 
 		c.inContract = false
 		c.allowSelf = false
@@ -641,7 +689,7 @@ func (c *checker) resolveType(te ast.TypeExpr) (Type, error) {
 	if !ok {
 		return Type{}, fmt.Errorf("%s: undefined type %q", te.Pos, te.Name)
 	}
-	return Type{IsMut: te.IsMut, Named: nt}, nil
+	return Type{IsPtr: te.IsPtr, IsMut: te.IsMut, Named: nt}, nil
 }
 
 func (c *checker) resolveSignature(sig ast.Signature) (ResolvedSig, error) {
@@ -723,7 +771,7 @@ func (c *checker) checkContracts(astSig ast.Signature, sig ResolvedSig, contract
 	boolT := Type{Named: c.boolType}
 	for _, cl := range contracts {
 		c.allowResult = cl.IsEnsures
-		t, _, err := c.checkExprExpected(cl.Cond, &boolT)
+		t, _, _, err := c.checkExprExpected(cl.Cond, &boolT)
 		if err != nil {
 			return err
 		}
@@ -817,6 +865,7 @@ func (c *checker) checkFuncBody(fi *FuncInfo) error {
 	c.curFunc = fi
 	c.scopes = nil
 	c.loopDepth = 0
+	c.arenaDepth = 0
 	c.pushScope()
 	c.usedEffs = map[string]bool{}
 	c.effParams = map[string]token.Pos{}
@@ -879,6 +928,8 @@ func endsWithTerminating(stmts []ast.Stmt) bool {
 			}
 		}
 		return true
+	case *ast.ArenaStmt:
+		return endsWithTerminating(last.Body.Stmts)
 	default:
 		return false
 	}
@@ -909,7 +960,7 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 			}
 			expected = &t
 		}
-		valType, _, err := c.checkExprExpected(s.Value, expected)
+		valType, _, valDepth, err := c.checkExprExpected(s.Value, expected)
 		if err != nil {
 			return err
 		}
@@ -923,13 +974,43 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 			}
 			finalType = *expected
 		}
-		if err := c.declareVar(s.Pos, s.Name, &varInfo{typ: finalType, isMut: s.IsMut}); err != nil {
+		if !finalType.ContainsArenaRef() {
+			valDepth = 0
+		}
+		if err := c.declareVar(s.Pos, s.Name, &varInfo{
+			typ:       finalType,
+			isMut:     s.IsMut,
+			declDepth: c.arenaDepth,
+			valDepth:  valDepth,
+		}); err != nil {
 			return err
 		}
 		c.prog.LetTypes[s] = finalType
 		return nil
 
 	case *ast.AssignStmt:
+		if s.DerefExpr != nil {
+			pt, _, pDepth, err := c.checkExpr(s.DerefExpr)
+			if err != nil {
+				return err
+			}
+			if !pt.IsPtr || !pt.IsMut {
+				return fmt.Errorf("%s: cannot assign through non-mutable pointer type %s", s.Pos, pt)
+			}
+			targetType := Type{Named: pt.Named}
+			valType, _, valDepth, err := c.checkExprExpected(s.Value, &targetType)
+			if err != nil {
+				return err
+			}
+			if !valType.Compatible(targetType) {
+				return fmt.Errorf("%s: assignment type mismatch: got %s, want %s", s.Pos, valType, targetType)
+			}
+			if targetType.ContainsArenaRef() && valDepth > pDepth {
+				return fmt.Errorf("%s: cannot store arena-local value into outer pointer without 'keep'", s.Pos)
+			}
+			c.prog.AssignTypes[s] = targetType
+			return nil
+		}
 		rootName := s.Target[0]
 		if rootName == "_" {
 			return fmt.Errorf("%s: cannot assign to '_'", s.Pos)
@@ -944,7 +1025,7 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		curType := v.typ
 		for _, fieldName := range s.Target[1:] {
 			u := curType.Named.Underlying()
-			if curType.IsMut || u.Kind != KindStruct {
+			if curType.IsPtr || u.Kind != KindStruct {
 				return fmt.Errorf("%s: type %s has no field %q", s.Pos, curType, fieldName)
 			}
 			fi, exists := u.Fields[fieldName]
@@ -953,19 +1034,25 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 			}
 			curType = fi.Type
 		}
-		valType, _, err := c.checkExprExpected(s.Value, &curType)
+		valType, _, valDepth, err := c.checkExprExpected(s.Value, &curType)
 		if err != nil {
 			return err
 		}
 		if !valType.Compatible(curType) {
 			return fmt.Errorf("%s: assignment type mismatch for %q: got %s, want %s", s.Pos, rootName, valType, curType)
 		}
+		if curType.ContainsArenaRef() && valDepth > v.declDepth {
+			return fmt.Errorf("%s: cannot assign arena-local value to outer variable %q without 'keep'", s.Pos, rootName)
+		}
+		if curType.ContainsArenaRef() && valDepth > v.valDepth {
+			v.valDepth = valDepth
+		}
 		c.prog.AssignTypes[s] = curType
 		return nil
 
 	case *ast.IfStmt:
 		boolT := Type{Named: c.boolType}
-		condType, _, err := c.checkExprExpected(s.Cond, &boolT)
+		condType, _, _, err := c.checkExprExpected(s.Cond, &boolT)
 		if err != nil {
 			return err
 		}
@@ -985,7 +1072,7 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 
 	case *ast.WhileStmt:
 		boolT := Type{Named: c.boolType}
-		condType, _, err := c.checkExprExpected(s.Cond, &boolT)
+		condType, _, _, err := c.checkExprExpected(s.Cond, &boolT)
 		if err != nil {
 			return err
 		}
@@ -1000,7 +1087,7 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 			c.allowResult = false
 			c.allowSelf = false
 			for _, inv := range s.Invariants {
-				it, _, err := c.checkExprExpected(inv, &boolT)
+				it, _, _, err := c.checkExprExpected(inv, &boolT)
 				if err != nil {
 					c.inContract = prevInContract
 					c.allowResult = prevAllowResult
@@ -1023,6 +1110,12 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		c.loopDepth--
 		return err
 
+	case *ast.ArenaStmt:
+		c.arenaDepth++
+		err := c.checkBlock(s.Body)
+		c.arenaDepth--
+		return err
+
 	case *ast.BreakStmt:
 		if c.loopDepth == 0 {
 			return fmt.Errorf("%s: 'break' is only allowed inside a while loop", s.Pos)
@@ -1036,11 +1129,11 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		return nil
 
 	case *ast.MatchStmt:
-		targetType, _, err := c.checkExprExpected(s.Target, nil)
+		targetType, _, targetDepth, err := c.checkExprExpected(s.Target, nil)
 		if err != nil {
 			return err
 		}
-		if targetType.IsMut || targetType.Named == nil {
+		if targetType.IsPtr || targetType.Named == nil {
 			return fmt.Errorf("%s: match target must be an enum type, got %s", s.Target.Span(), targetType)
 		}
 		enumType := targetType.Named.Underlying()
@@ -1081,7 +1174,16 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 				seen[arm.ItemName] = true
 				c.pushScope()
 				if vi.Payload != nil && arm.BindName != "_" {
-					c.scopes[len(c.scopes)-1][arm.BindName] = &varInfo{typ: *vi.Payload, isMut: false}
+					bindDepth := 0
+					if vi.Payload.ContainsArenaRef() {
+						bindDepth = targetDepth
+					}
+					c.scopes[len(c.scopes)-1][arm.BindName] = &varInfo{
+						typ:       *vi.Payload,
+						isMut:     false,
+						declDepth: c.arenaDepth,
+						valDepth:  bindDepth,
+					}
 				}
 				var armErr error
 				for _, st := range arm.Body.Stmts {
@@ -1126,7 +1228,7 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		if !ok {
 			return fmt.Errorf("%s: call statement expression must be a call", s.Pos)
 		}
-		_, _, err := c.checkCall(call)
+		_, _, _, err := c.checkCall(call)
 		return err
 
 	case *ast.ReturnStmt:
@@ -1139,12 +1241,15 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		if s.Value == nil {
 			return fmt.Errorf("%s: missing return value of type %s", s.Pos, *c.curFunc.Sig.ReturnType)
 		}
-		vt, _, err := c.checkExprExpected(s.Value, c.curFunc.Sig.ReturnType)
+		vt, _, valDepth, err := c.checkExprExpected(s.Value, c.curFunc.Sig.ReturnType)
 		if err != nil {
 			return err
 		}
 		if !vt.Compatible(*c.curFunc.Sig.ReturnType) {
 			return fmt.Errorf("%s: return type mismatch: got %s, want %s", s.Pos, vt, *c.curFunc.Sig.ReturnType)
+		}
+		if c.curFunc.Sig.ReturnType.ContainsArenaRef() && valDepth > 0 {
+			return fmt.Errorf("%s: cannot return arena-local value without 'keep'", s.Pos)
 		}
 		return nil
 
@@ -1177,38 +1282,38 @@ func (c *checker) markEffectUsed(expr ast.Expr) {
 	}
 }
 
-func (c *checker) checkExpr(expr ast.Expr) (Type, bool, error) {
+func (c *checker) checkExpr(expr ast.Expr) (Type, bool, int, error) {
 	return c.checkExprExpected(expr, nil)
 }
 
-func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, error) {
+func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, int, error) {
 	switch e := expr.(type) {
 	case *ast.IdentExpr:
 		if e.Name == "_" {
-			return Type{}, false, fmt.Errorf("%s: cannot reference blank identifier '_' in expression", e.Pos)
+			return Type{}, false, 0, fmt.Errorf("%s: cannot reference blank identifier '_' in expression", e.Pos)
 		}
 		if v, ok := c.lookupVar(e.Name); ok {
 			c.prog.ExprTypes[e] = v.typ
-			return v.typ, false, nil
+			return v.typ, false, v.valDepth, nil
 		}
-		return Type{}, false, fmt.Errorf("%s: undefined identifier %q", e.Pos, e.Name)
+		return Type{}, false, 0, fmt.Errorf("%s: undefined identifier %q", e.Pos, e.Name)
 
 	case *ast.ResultExpr:
 		if !c.inContract || !c.allowResult {
-			return Type{}, false, fmt.Errorf("%s: 'result' can only be used inside an ensures clause", e.Pos)
+			return Type{}, false, 0, fmt.Errorf("%s: 'result' can only be used inside an ensures clause", e.Pos)
 		}
 		if c.contractRetType == nil {
-			return Type{}, false, fmt.Errorf("%s: 'result' cannot be used in a void function", e.Pos)
+			return Type{}, false, 0, fmt.Errorf("%s: 'result' cannot be used in a void function", e.Pos)
 		}
 		c.prog.ExprTypes[e] = *c.contractRetType
-		return *c.contractRetType, false, nil
+		return *c.contractRetType, false, 0, nil
 
 	case *ast.SelfExpr:
 		if !c.inContract || !c.allowSelf || c.selfType == nil {
-			return Type{}, false, fmt.Errorf("%s: 'self' can only be used inside a where clause", e.Pos)
+			return Type{}, false, 0, fmt.Errorf("%s: 'self' can only be used inside a where clause", e.Pos)
 		}
 		c.prog.ExprTypes[e] = *c.selfType
-		return *c.selfType, false, nil
+		return *c.selfType, false, 0, nil
 
 	case *ast.IntLit:
 		target := Type{Named: c.i64Type}
@@ -1217,56 +1322,60 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 		}
 		v, err := strconv.ParseUint(e.Value, 10, 64)
 		if err != nil {
-			return Type{}, false, fmt.Errorf("%s: integer literal %s out of range", e.Pos, e.Value)
+			return Type{}, false, 0, fmt.Errorf("%s: integer literal %s out of range", e.Pos, e.Value)
 		}
 		if target.Named.Kind == KindU8 && v > math.MaxUint8 {
-			return Type{}, false, fmt.Errorf("%s: integer literal %s out of range for u8 (0..255)", e.Pos, e.Value)
+			return Type{}, false, 0, fmt.Errorf("%s: integer literal %s out of range for u8 (0..255)", e.Pos, e.Value)
 		}
 		if target.Named.Kind == KindI64 && v > math.MaxInt64 {
-			return Type{}, false, fmt.Errorf("%s: integer literal %s out of range for i64", e.Pos, e.Value)
+			return Type{}, false, 0, fmt.Errorf("%s: integer literal %s out of range for i64", e.Pos, e.Value)
 		}
 		c.prog.ExprTypes[e] = target
-		return target, false, nil
+		return target, false, 0, nil
 
 	case *ast.ByteLit:
 		t := Type{Named: c.u8Type}
 		c.prog.ExprTypes[e] = t
-		return t, false, nil
+		return t, false, 0, nil
 
 	case *ast.BoolLit:
 		t := Type{Named: c.boolType}
 		c.prog.ExprTypes[e] = t
-		return t, false, nil
+		return t, false, 0, nil
 
 	case *ast.StringLit:
 		t := Type{Named: c.textType}
 		c.prog.ExprTypes[e] = t
-		return t, false, nil
+		return t, false, 0, nil
 
 	case *ast.StructLit:
 		nt, ok := c.prog.Types[e.TypeName]
 		if !ok {
-			return Type{}, false, fmt.Errorf("%s: undefined struct type %q", e.Pos, e.TypeName)
+			return Type{}, false, 0, fmt.Errorf("%s: undefined struct type %q", e.Pos, e.TypeName)
 		}
 		if nt.Kind != KindStruct {
-			return Type{}, false, fmt.Errorf("%s: %q is not a struct type", e.Pos, e.TypeName)
+			return Type{}, false, 0, fmt.Errorf("%s: %q is not a struct type", e.Pos, e.TypeName)
 		}
 		seen := map[string]bool{}
+		maxDepth := 0
 		for _, fi := range e.Fields {
 			fieldInfo, exists := nt.Fields[fi.Name]
 			if !exists {
-				return Type{}, false, fmt.Errorf("%s: struct %q has no field %q", fi.Pos, nt.Name, fi.Name)
+				return Type{}, false, 0, fmt.Errorf("%s: struct %q has no field %q", fi.Pos, nt.Name, fi.Name)
 			}
 			if seen[fi.Name] {
-				return Type{}, false, fmt.Errorf("%s: duplicate field %q in struct literal %q", fi.Pos, fi.Name, nt.Name)
+				return Type{}, false, 0, fmt.Errorf("%s: duplicate field %q in struct literal %q", fi.Pos, fi.Name, nt.Name)
 			}
 			seen[fi.Name] = true
-			vt, _, err := c.checkExprExpected(fi.Value, &fieldInfo.Type)
+			vt, _, fd, err := c.checkExprExpected(fi.Value, &fieldInfo.Type)
 			if err != nil {
-				return Type{}, false, err
+				return Type{}, false, 0, err
 			}
 			if !vt.Compatible(fieldInfo.Type) {
-				return Type{}, false, fmt.Errorf("%s: field %q type mismatch: got %s, want %s", fi.Pos, fi.Name, vt, fieldInfo.Type)
+				return Type{}, false, 0, fmt.Errorf("%s: field %q type mismatch: got %s, want %s", fi.Pos, fi.Name, vt, fieldInfo.Type)
+			}
+			if fd > maxDepth {
+				maxDepth = fd
 			}
 		}
 		if len(seen) != len(nt.Fields) {
@@ -1276,198 +1385,283 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 					missing = append(missing, f.Name)
 				}
 			}
-			return Type{}, false, fmt.Errorf("%s: incomplete struct literal %q (missing fields: %s)", e.Pos, nt.Name, joinNames(missing))
+			return Type{}, false, 0, fmt.Errorf("%s: incomplete struct literal %q (missing fields: %s)", e.Pos, nt.Name, joinNames(missing))
 		}
 		t := Type{Named: nt}
+		if !t.ContainsArenaRef() {
+			maxDepth = 0
+		}
 		c.prog.ExprTypes[e] = t
-		return t, false, nil
+		return t, false, maxDepth, nil
 
 	case *ast.ParenExpr:
-		t, mut, err := c.checkExprExpected(e.Expr, expected)
+		t, mut, d, err := c.checkExprExpected(e.Expr, expected)
 		if err != nil {
-			return Type{}, false, err
+			return Type{}, false, 0, err
 		}
 		c.prog.ExprTypes[e] = t
-		return t, mut, nil
+		return t, mut, d, nil
+
+	case *ast.NewExpr:
+		if c.inContract {
+			return Type{}, false, 0, fmt.Errorf("%s: 'new' cannot be used inside a contract", e.Pos)
+		}
+		var innerExpected *Type
+		if expected != nil && expected.IsPtr {
+			et := Type{Named: expected.Named}
+			innerExpected = &et
+		}
+		vt, _, _, err := c.checkExprExpected(e.Expr, innerExpected)
+		if err != nil {
+			return Type{}, false, 0, err
+		}
+		if vt.IsEffect() {
+			return Type{}, false, 0, fmt.Errorf("%s: cannot allocate effect type %s with 'new'", e.Pos, vt)
+		}
+		if vt.IsPtr {
+			return Type{}, false, 0, fmt.Errorf("%s: cannot allocate pointer type %s with 'new'", e.Pos, vt)
+		}
+		named := vt.Named
+		isMut := false
+		if expected != nil && expected.IsPtr {
+			if vt.Compatible(Type{Named: expected.Named}) {
+				named = expected.Named
+			}
+			isMut = expected.IsMut
+		}
+		res := Type{IsPtr: true, IsMut: isMut, Named: named}
+		c.prog.ExprTypes[e] = res
+		return res, false, c.arenaDepth, nil
+
+	case *ast.KeepExpr:
+		if c.inContract {
+			return Type{}, false, 0, fmt.Errorf("%s: 'keep' cannot be used inside a contract", e.Pos)
+		}
+		if c.arenaDepth == 0 {
+			return Type{}, false, 0, fmt.Errorf("%s: 'keep' can only be used inside an 'arena' block", e.Pos)
+		}
+		vt, _, valDepth, err := c.checkExprExpected(e.Expr, expected)
+		if err != nil {
+			return Type{}, false, 0, err
+		}
+		if vt.IsEffect() {
+			return Type{}, false, 0, fmt.Errorf("%s: cannot use 'keep' on effect type %s", e.Pos, vt)
+		}
+		outDepth := valDepth
+		if outDepth >= c.arenaDepth {
+			outDepth = c.arenaDepth - 1
+		}
+		if !vt.ContainsArenaRef() {
+			outDepth = 0
+		}
+		c.prog.ExprTypes[e] = vt
+		return vt, false, outDepth, nil
 
 	case *ast.DerefExpr:
-		t, _, err := c.checkExpr(e.Expr)
+		t, _, d, err := c.checkExpr(e.Expr)
 		if err != nil {
-			return Type{}, false, err
+			return Type{}, false, 0, err
 		}
-		if !t.IsMut {
-			return Type{}, false, fmt.Errorf("%s: cannot dereference non-reference type %s", e.Pos, t)
+		if !t.IsPtr {
+			return Type{}, false, 0, fmt.Errorf("%s: cannot dereference non-pointer type %s", e.Pos, t)
 		}
-		deref := Type{IsMut: false, Named: t.Named}
+		deref := Type{IsPtr: false, IsMut: false, Named: t.Named}
+		if !deref.ContainsArenaRef() {
+			d = 0
+		}
 		c.prog.ExprTypes[e] = deref
-		return deref, true, nil
+		return deref, t.IsMut, d, nil
 
 	case *ast.UnaryExpr:
 		switch e.Op {
 		case token.MINUS:
 			i64T := Type{Named: c.i64Type}
-			t, _, err := c.checkExprExpected(e.Expr, &i64T)
+			t, _, _, err := c.checkExprExpected(e.Expr, &i64T)
 			if err != nil {
-				return Type{}, false, err
+				return Type{}, false, 0, err
 			}
 			if !t.Underlying().Equal(i64T) {
-				return Type{}, false, fmt.Errorf("%s: unary '-' requires i64, got %s", e.Pos, t)
+				return Type{}, false, 0, fmt.Errorf("%s: unary '-' requires i64, got %s", e.Pos, t)
 			}
 			c.prog.ExprTypes[e] = i64T
-			return i64T, false, nil
+			return i64T, false, 0, nil
 		case token.BANG:
 			boolT := Type{Named: c.boolType}
-			t, _, err := c.checkExprExpected(e.Expr, &boolT)
+			t, _, _, err := c.checkExprExpected(e.Expr, &boolT)
 			if err != nil {
-				return Type{}, false, err
+				return Type{}, false, 0, err
 			}
 			if !t.Underlying().Equal(boolT) {
-				return Type{}, false, fmt.Errorf("%s: unary '!' requires bool, got %s", e.Pos, t)
+				return Type{}, false, 0, fmt.Errorf("%s: unary '!' requires bool, got %s", e.Pos, t)
 			}
 			c.prog.ExprTypes[e] = boolT
-			return boolT, false, nil
+			return boolT, false, 0, nil
 		default:
-			return Type{}, false, fmt.Errorf("%s: unsupported unary operator %s", e.Pos, e.Op)
+			return Type{}, false, 0, fmt.Errorf("%s: unsupported unary operator %s", e.Pos, e.Op)
 		}
 
 	case *ast.BinaryExpr:
 		return c.checkBinaryExpr(e, expected)
 
 	case *ast.SelectorExpr:
-		if !e.Arrow && !e.Mutate {
-			// Enum value / unit variant: T.m
-			if id, ok := e.X.(*ast.IdentExpr); ok {
-				if _, isVar := c.lookupVar(id.Name); !isVar {
-					if nt, isType := c.prog.Types[id.Name]; isType {
-						if nt.Kind == KindEnum {
-							if _, ok := nt.EnumValues[e.Name]; !ok {
-								return Type{}, false, fmt.Errorf("%s: enum %q has no enumerator %q", e.Pos, nt.Name, e.Name)
+		if !e.Mutate {
+			if !e.Arrow {
+				// Enum value / unit variant: T.m
+				if id, ok := e.X.(*ast.IdentExpr); ok {
+					if _, isVar := c.lookupVar(id.Name); !isVar {
+						if nt, isType := c.prog.Types[id.Name]; isType {
+							if nt.Kind == KindEnum {
+								if _, ok := nt.EnumValues[e.Name]; !ok {
+									return Type{}, false, 0, fmt.Errorf("%s: enum %q has no enumerator %q", e.Pos, nt.Name, e.Name)
+								}
+								c.prog.Selectors[e] = &SelectorResolution{
+									IsEnumValue: true,
+									EnumType:    nt,
+									EnumName:    e.Name,
+								}
+								t := Type{Named: nt}
+								c.prog.ExprTypes[e] = t
+								return t, false, 0, nil
 							}
-							c.prog.Selectors[e] = &SelectorResolution{
-								IsEnumValue: true,
-								EnumType:    nt,
-								EnumName:    e.Name,
+							if nt.Kind == KindTaggedEnum {
+								vi, ok := nt.Variants[e.Name]
+								if !ok {
+									return Type{}, false, 0, fmt.Errorf("%s: enum %q has no variant %q", e.Pos, nt.Name, e.Name)
+								}
+								if vi.Payload != nil {
+									return Type{}, false, 0, fmt.Errorf("%s: variant %s.%s requires a payload argument", e.Pos, nt.Name, e.Name)
+								}
+								c.prog.Selectors[e] = &SelectorResolution{
+									IsTaggedValue: true,
+									EnumType:      nt,
+									EnumName:      e.Name,
+								}
+								t := Type{Named: nt}
+								c.prog.ExprTypes[e] = t
+								return t, false, 0, nil
 							}
-							t := Type{Named: nt}
-							c.prog.ExprTypes[e] = t
-							return t, false, nil
-						}
-						if nt.Kind == KindTaggedEnum {
-							vi, ok := nt.Variants[e.Name]
-							if !ok {
-								return Type{}, false, fmt.Errorf("%s: enum %q has no variant %q", e.Pos, nt.Name, e.Name)
-							}
-							if vi.Payload != nil {
-								return Type{}, false, fmt.Errorf("%s: variant %s.%s requires a payload argument", e.Pos, nt.Name, e.Name)
-							}
-							c.prog.Selectors[e] = &SelectorResolution{
-								IsTaggedValue: true,
-								EnumType:      nt,
-								EnumName:      e.Name,
-							}
-							t := Type{Named: nt}
-							c.prog.ExprTypes[e] = t
-							return t, false, nil
 						}
 					}
 				}
 			}
-			// Struct field access: x.field
-			xt, _, err := c.checkExpr(e.X)
+			// Struct field access: x.field or p->field
+			xt, _, xd, err := c.checkExpr(e.X)
 			if err != nil {
-				return Type{}, false, err
+				return Type{}, false, 0, err
 			}
 			u := xt.Named.Underlying()
-			if !xt.IsMut && u.Kind == KindStruct {
+			if e.Arrow && xt.IsPtr && u.Kind == KindStruct {
 				fi, ok := u.Fields[e.Name]
 				if !ok {
-					return Type{}, false, fmt.Errorf("%s: struct %q has no field %q", e.Pos, u.Name, e.Name)
+					return Type{}, false, 0, fmt.Errorf("%s: struct %q has no field %q", e.Pos, u.Name, e.Name)
 				}
 				c.prog.Selectors[e] = &SelectorResolution{
 					IsField: true,
+					Arrow:   true,
 					Field:   fi,
 				}
+				fd := 0
+				if fi.Type.ContainsArenaRef() {
+					fd = xd
+				}
 				c.prog.ExprTypes[e] = fi.Type
-				return fi.Type, false, nil
+				return fi.Type, false, fd, nil
+			}
+			if !e.Arrow && !xt.IsPtr && u.Kind == KindStruct {
+				fi, ok := u.Fields[e.Name]
+				if !ok {
+					return Type{}, false, 0, fmt.Errorf("%s: struct %q has no field %q", e.Pos, u.Name, e.Name)
+				}
+				c.prog.Selectors[e] = &SelectorResolution{
+					IsField: true,
+					Arrow:   false,
+					Field:   fi,
+				}
+				fd := 0
+				if fi.Type.ContainsArenaRef() {
+					fd = xd
+				}
+				c.prog.ExprTypes[e] = fi.Type
+				return fi.Type, false, fd, nil
 			}
 		}
-		return Type{}, false, fmt.Errorf("%s: operation selector can only be used as a call target", e.Pos)
+		return Type{}, false, 0, fmt.Errorf("%s: operation selector can only be used as a call target", e.Pos)
 
 	case *ast.CallExpr:
-		rt, hasRet, err := c.checkCall(e)
+		rt, hasRet, d, err := c.checkCall(e)
 		if err != nil {
-			return Type{}, false, err
+			return Type{}, false, 0, err
 		}
 		if !hasRet {
-			return Type{}, false, fmt.Errorf("%s: void call cannot be used as a value", e.Pos)
+			return Type{}, false, 0, fmt.Errorf("%s: void call cannot be used as a value", e.Pos)
 		}
 		c.prog.ExprTypes[e] = rt
-		return rt, false, nil
+		return rt, false, d, nil
 
 	default:
-		return Type{}, false, fmt.Errorf("%s: unsupported expression", expr.Span())
+		return Type{}, false, 0, fmt.Errorf("%s: unsupported expression", expr.Span())
 	}
 }
 
-func (c *checker) checkBinaryExpr(e *ast.BinaryExpr, expected *Type) (Type, bool, error) {
+func (c *checker) checkBinaryExpr(e *ast.BinaryExpr, expected *Type) (Type, bool, int, error) {
 	boolT := Type{Named: c.boolType}
 	switch e.Op {
 	case token.AND, token.OR:
-		lt, _, err := c.checkExprExpected(e.Left, &boolT)
+		lt, _, _, err := c.checkExprExpected(e.Left, &boolT)
 		if err != nil {
-			return Type{}, false, err
+			return Type{}, false, 0, err
 		}
-		rt, _, err := c.checkExprExpected(e.Right, &boolT)
+		rt, _, _, err := c.checkExprExpected(e.Right, &boolT)
 		if err != nil {
-			return Type{}, false, err
+			return Type{}, false, 0, err
 		}
 		if !lt.Underlying().Equal(boolT) || !rt.Underlying().Equal(boolT) {
-			return Type{}, false, fmt.Errorf("%s: operator %s requires bool operands, got %s and %s", e.Pos, e.Op, lt, rt)
+			return Type{}, false, 0, fmt.Errorf("%s: operator %s requires bool operands, got %s and %s", e.Pos, e.Op, lt, rt)
 		}
 		c.prog.ExprTypes[e] = boolT
-		return boolT, false, nil
+		return boolT, false, 0, nil
 
 	case token.PLUS, token.MINUS, token.STAR, token.SLASH, token.PERCENT:
 		lt, rt, err := c.checkBinaryOperands(e.Left, e.Right, expected)
 		if err != nil {
-			return Type{}, false, err
+			return Type{}, false, 0, err
 		}
 		if !lt.IsInt() || !lt.Compatible(rt) {
-			return Type{}, false, fmt.Errorf("%s: operator %s requires matching integer operands, got %s and %s", e.Pos, e.Op, lt, rt)
+			return Type{}, false, 0, fmt.Errorf("%s: operator %s requires matching integer operands, got %s and %s", e.Pos, e.Op, lt, rt)
 		}
 		res := lt.Underlying()
 		c.prog.ExprTypes[e] = res
-		return res, false, nil
+		return res, false, 0, nil
 
 	case token.LT, token.LE, token.GT, token.GE:
 		lt, rt, err := c.checkBinaryOperands(e.Left, e.Right, nil)
 		if err != nil {
-			return Type{}, false, err
+			return Type{}, false, 0, err
 		}
 		if !lt.IsInt() || !lt.Compatible(rt) {
-			return Type{}, false, fmt.Errorf("%s: operator %s requires matching integer operands, got %s and %s", e.Pos, e.Op, lt, rt)
+			return Type{}, false, 0, fmt.Errorf("%s: operator %s requires matching integer operands, got %s and %s", e.Pos, e.Op, lt, rt)
 		}
 		c.prog.ExprTypes[e] = boolT
-		return boolT, false, nil
+		return boolT, false, 0, nil
 
 	case token.EQ, token.NEQ:
 		lt, rt, err := c.checkBinaryOperands(e.Left, e.Right, nil)
 		if err != nil {
-			return Type{}, false, err
+			return Type{}, false, 0, err
 		}
 		if !lt.Compatible(rt) {
-			return Type{}, false, fmt.Errorf("%s: operator %s requires matching operand types, got %s and %s", e.Pos, e.Op, lt, rt)
+			return Type{}, false, 0, fmt.Errorf("%s: operator %s requires matching operand types, got %s and %s", e.Pos, e.Op, lt, rt)
 		}
 		u := lt.Named.Underlying()
-		okEq := !lt.IsMut && (u.Kind == KindBool || u.Kind == KindU8 || u.Kind == KindI64 || u.Kind == KindEnum || (u.Kind == KindTaggedEnum && !u.HasAnyPayload()))
+		okEq := !lt.IsPtr && (u.Kind == KindBool || u.Kind == KindU8 || u.Kind == KindI64 || u.Kind == KindEnum || (u.Kind == KindTaggedEnum && !u.HasAnyPayload()))
 		if !okEq {
-			return Type{}, false, fmt.Errorf("%s: operator %s is not supported for type %s", e.Pos, e.Op, lt)
+			return Type{}, false, 0, fmt.Errorf("%s: operator %s is not supported for type %s", e.Pos, e.Op, lt)
 		}
 		c.prog.ExprTypes[e] = boolT
-		return boolT, false, nil
+		return boolT, false, 0, nil
 
 	default:
-		return Type{}, false, fmt.Errorf("%s: unsupported binary operator %s", e.Pos, e.Op)
+		return Type{}, false, 0, fmt.Errorf("%s: unsupported binary operator %s", e.Pos, e.Op)
 	}
 }
 
@@ -1475,51 +1669,55 @@ func (c *checker) checkBinaryOperands(left, right ast.Expr, expected *Type) (Typ
 	_, leftIsIntLit := left.(*ast.IntLit)
 	_, rightIsIntLit := right.(*ast.IntLit)
 	if leftIsIntLit && !rightIsIntLit {
-		rt, _, err := c.checkExprExpected(right, expected)
+		rt, _, _, err := c.checkExprExpected(right, expected)
 		if err != nil {
 			return Type{}, Type{}, err
 		}
-		lt, _, err := c.checkExprExpected(left, &rt)
+		lt, _, _, err := c.checkExprExpected(left, &rt)
 		if err != nil {
 			return Type{}, Type{}, err
 		}
 		return lt, rt, nil
 	}
-	lt, _, err := c.checkExprExpected(left, expected)
+	lt, _, _, err := c.checkExprExpected(left, expected)
 	if err != nil {
 		return Type{}, Type{}, err
 	}
-	rt, _, err := c.checkExprExpected(right, &lt)
+	rt, _, _, err := c.checkExprExpected(right, &lt)
 	if err != nil {
 		return Type{}, Type{}, err
 	}
 	return lt, rt, nil
 }
 
-func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, error) {
+func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, int, error) {
 	switch callee := call.Callee.(type) {
 	case *ast.IdentExpr:
 		if callee.Name == "_" {
-			return Type{}, false, fmt.Errorf("%s: cannot call '_'", callee.Pos)
+			return Type{}, false, 0, fmt.Errorf("%s: cannot call '_'", callee.Pos)
 		}
 		fi, ok := c.prog.Funcs[callee.Name]
 		if !ok {
-			return Type{}, false, fmt.Errorf("%s: undefined function %q", callee.Pos, callee.Name)
+			return Type{}, false, 0, fmt.Errorf("%s: undefined function %q", callee.Pos, callee.Name)
 		}
 		if c.inContract && fi.Sig.HasSemi {
-			return Type{}, false, fmt.Errorf("%s: effectful function %q cannot be called inside a contract", callee.Pos, callee.Name)
+			return Type{}, false, 0, fmt.Errorf("%s: effectful function %q cannot be called inside a contract", callee.Pos, callee.Name)
 		}
 		if err := c.checkCallArgs(call, fi.Sig); err != nil {
-			return Type{}, false, err
+			return Type{}, false, 0, err
 		}
 		c.prog.Calls[call] = &CallResolution{
 			Kind: CallFunc,
 			Func: fi,
 		}
 		if fi.Sig.ReturnType == nil {
-			return Type{}, false, nil
+			return Type{}, false, 0, nil
 		}
-		return *fi.Sig.ReturnType, true, nil
+		d := 0
+		if fi.Sig.ReturnType.ContainsArenaRef() {
+			d = c.arenaDepth
+		}
+		return *fi.Sig.ReturnType, true, d, nil
 
 	case *ast.SelectorExpr:
 		// Check tagged enum payload constructor: EnumType.Variant(arg)
@@ -1529,71 +1727,82 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, error) {
 					if nt, isType := c.prog.Types[id.Name]; isType && nt.Kind == KindTaggedEnum {
 						vi, exists := nt.Variants[callee.Name]
 						if !exists {
-							return Type{}, false, fmt.Errorf("%s: enum %q has no variant %q", callee.Pos, nt.Name, callee.Name)
+							return Type{}, false, 0, fmt.Errorf("%s: enum %q has no variant %q", callee.Pos, nt.Name, callee.Name)
 						}
 						if vi.Payload == nil {
-							return Type{}, false, fmt.Errorf("%s: variant %s.%s takes no payload", callee.Pos, nt.Name, callee.Name)
+							return Type{}, false, 0, fmt.Errorf("%s: variant %s.%s takes no payload", callee.Pos, nt.Name, callee.Name)
 						}
 						if call.HasSemi || len(call.EffectArgs) != 0 || len(call.PureArgs) != 1 {
-							return Type{}, false, fmt.Errorf("%s: variant %s.%s expects exactly 1 payload argument", call.Pos, nt.Name, callee.Name)
+							return Type{}, false, 0, fmt.Errorf("%s: variant %s.%s expects exactly 1 payload argument", call.Pos, nt.Name, callee.Name)
 						}
-						argT, _, err := c.checkExprExpected(call.PureArgs[0], vi.Payload)
+						parg := call.PureArgs[0]
+						if parg.Mutate && !(vi.Payload.IsPtr && vi.Payload.IsMut) {
+							return Type{}, false, 0, fmt.Errorf("%s: payload argument cannot use '#' for non-mutable type %s", parg.Pos, *vi.Payload)
+						}
+						if !parg.Mutate && (vi.Payload.IsPtr && vi.Payload.IsMut) {
+							return Type{}, false, 0, fmt.Errorf("%s: mutable pointer payload requires '#' at call site", parg.Pos)
+						}
+						argT, _, argD, err := c.checkExprExpected(parg.Expr, vi.Payload)
 						if err != nil {
-							return Type{}, false, err
+							return Type{}, false, 0, err
 						}
 						if !argT.Compatible(*vi.Payload) {
-							return Type{}, false, fmt.Errorf("%s: payload type mismatch for %s.%s: got %s, want %s", call.PureArgs[0].Span(), nt.Name, callee.Name, argT, *vi.Payload)
+							return Type{}, false, 0, fmt.Errorf("%s: payload type mismatch for %s.%s: got %s, want %s", parg.Pos, nt.Name, callee.Name, argT, *vi.Payload)
 						}
 						c.prog.Calls[call] = &CallResolution{
 							Kind:     CallVariant,
 							EnumType: nt,
 							Variant:  vi,
 						}
-						return Type{Named: nt}, true, nil
+						resT := Type{Named: nt}
+						if !resT.ContainsArenaRef() {
+							argD = 0
+						}
+						return resT, true, argD, nil
 					}
 				}
 			}
 		}
 
-		recvType, recvMutable, err := c.checkExpr(callee.X)
+		recvType, recvMutable, _, err := c.checkExpr(callee.X)
 		if err != nil {
-			return Type{}, false, err
+			return Type{}, false, 0, err
 		}
 		var targetType *NamedType
 		var canMutate bool
 		if callee.Arrow {
-			if !recvType.IsMut {
-				return Type{}, false, fmt.Errorf("%s: cannot use '->' on non-reference type %s", callee.Pos, recvType)
+			if !recvType.IsPtr {
+				return Type{}, false, 0, fmt.Errorf("%s: cannot use '->' on non-pointer type %s", callee.Pos, recvType)
 			}
 			targetType = recvType.Named
-			canMutate = true
+			canMutate = recvType.IsMut
 		} else {
-			if recvType.IsMut {
-				return Type{}, false, fmt.Errorf("%s: direct selection on %s has no operation %q", callee.Pos, recvType, callee.Name)
+			if recvType.IsPtr {
+				return Type{}, false, 0, fmt.Errorf("%s: direct selection on pointer type %s requires '->'", callee.Pos, recvType)
 			}
 			targetType = recvType.Named.Underlying()
 			canMutate = recvMutable
 		}
 
 		if c.inContract && targetType.Kind == KindEffect {
-			return Type{}, false, fmt.Errorf("%s: effect operation %s.%s cannot be called inside a contract", callee.Pos, targetType.Name, callee.Name)
+			return Type{}, false, 0, fmt.Errorf("%s: effect operation %s.%s cannot be called inside a contract", callee.Pos, targetType.Name, callee.Name)
 		}
 
 		op, ok := targetType.Ops[callee.Name]
 		if !ok {
-			return Type{}, false, fmt.Errorf("%s: type %q has no operation %q", callee.Pos, targetType.Name, callee.Name)
+			return Type{}, false, 0, fmt.Errorf("%s: type %q has no operation %q", callee.Pos, targetType.Name, callee.Name)
 		}
 		if op.Mutate && !callee.Mutate {
-			return Type{}, false, fmt.Errorf("%s: operation %s.#%s requires '#' at call site", callee.Pos, targetType.Name, callee.Name)
+			return Type{}, false, 0, fmt.Errorf("%s: operation %s.#%s requires '#' at call site", callee.Pos, targetType.Name, callee.Name)
 		}
 		if !op.Mutate && callee.Mutate {
-			return Type{}, false, fmt.Errorf("%s: non-mutating operation %s.%s cannot be called with '#'", callee.Pos, targetType.Name, callee.Name)
+			return Type{}, false, 0, fmt.Errorf("%s: non-mutating operation %s.%s cannot be called with '#'", callee.Pos, targetType.Name, callee.Name)
 		}
 		if op.Mutate && !canMutate {
-			return Type{}, false, fmt.Errorf("%s: target of type %s is not mutable", callee.Pos, targetType.Name)
+			return Type{}, false, 0, fmt.Errorf("%s: target of type %s is not mutable", callee.Pos, targetType.Name)
 		}
 		if err := c.checkCallArgs(call, op.Sig); err != nil {
-			return Type{}, false, err
+			return Type{}, false, 0, err
 		}
 
 		if targetType.Kind == KindEffect {
@@ -1608,12 +1817,16 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, error) {
 			Arrow:    callee.Arrow,
 		}
 		if op.Sig.ReturnType == nil {
-			return Type{}, false, nil
+			return Type{}, false, 0, nil
 		}
-		return *op.Sig.ReturnType, true, nil
+		d := 0
+		if op.Sig.ReturnType.ContainsArenaRef() {
+			d = c.arenaDepth
+		}
+		return *op.Sig.ReturnType, true, d, nil
 
 	default:
-		return Type{}, false, fmt.Errorf("%s: expression is not callable", call.Pos)
+		return Type{}, false, 0, fmt.Errorf("%s: expression is not callable", call.Pos)
 	}
 }
 
@@ -1631,22 +1844,38 @@ func (c *checker) checkCallArgs(call *ast.CallExpr, sig ResolvedSig) error {
 		return fmt.Errorf("%s: wrong number of arguments: got %d, want %d", call.Pos, len(call.PureArgs), len(sig.PureParams))
 	}
 	for i, arg := range call.EffectArgs {
-		t, _, err := c.checkExprExpected(arg, &sig.EffectParams[i])
+		pt := sig.EffectParams[i]
+		needsHash := pt.IsPtr && pt.IsMut
+		if needsHash && !arg.Mutate {
+			return fmt.Errorf("%s: mutable pointer effect argument %d requires '#' at call site", arg.Pos, i+1)
+		}
+		if !needsHash && arg.Mutate {
+			return fmt.Errorf("%s: effect argument %d cannot use '#' for non-mutable parameter type %s", arg.Pos, i+1, pt)
+		}
+		t, _, _, err := c.checkExprExpected(arg.Expr, &pt)
 		if err != nil {
 			return err
 		}
-		if !t.Compatible(sig.EffectParams[i]) {
-			return fmt.Errorf("%s: effect argument %d type mismatch: got %s, want %s", arg.Span(), i+1, t, sig.EffectParams[i])
+		if !t.Compatible(pt) {
+			return fmt.Errorf("%s: effect argument %d type mismatch: got %s, want %s", arg.Pos, i+1, t, pt)
 		}
-		c.markEffectUsed(arg)
+		c.markEffectUsed(arg.Expr)
 	}
 	for i, arg := range call.PureArgs {
-		t, _, err := c.checkExprExpected(arg, &sig.PureParams[i])
+		pt := sig.PureParams[i]
+		needsHash := pt.IsPtr && pt.IsMut
+		if needsHash && !arg.Mutate {
+			return fmt.Errorf("%s: mutable pointer argument %d requires '#' at call site", arg.Pos, i+1)
+		}
+		if !needsHash && arg.Mutate {
+			return fmt.Errorf("%s: argument %d cannot use '#' for non-mutable parameter type %s", arg.Pos, i+1, pt)
+		}
+		t, _, _, err := c.checkExprExpected(arg.Expr, &pt)
 		if err != nil {
 			return err
 		}
-		if !t.Compatible(sig.PureParams[i]) {
-			return fmt.Errorf("%s: argument %d type mismatch: got %s, want %s", arg.Span(), i+1, t, sig.PureParams[i])
+		if !t.Compatible(pt) {
+			return fmt.Errorf("%s: argument %d type mismatch: got %s, want %s", arg.Pos, i+1, t, pt)
 		}
 	}
 	return nil
