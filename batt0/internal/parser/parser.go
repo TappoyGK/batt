@@ -49,7 +49,7 @@ func (p *Parser) next() token.Token {
 func (p *Parser) expect(kind token.Kind) (token.Token, error) {
 	tok := p.cur()
 	if tok.Kind != kind {
-		return token.Token{}, fmt.Errorf("%s: %s が必要ですが %s が見つかりました", tok.Pos, kind, tok.Kind)
+		return token.Token{}, fmt.Errorf("%s: expected %s, got %s", tok.Pos, kind, tok.Kind)
 	}
 	p.next()
 	return tok, nil
@@ -146,7 +146,7 @@ func (p *Parser) parsePlatformDecl() (ast.PlatformDecl, error) {
 	case token.FN:
 		return p.parseOperationDecl()
 	default:
-		return nil, fmt.Errorf("%s: プラットフォーム宣言が必要ですが %s が見つかりました", tok.Pos, tok.Kind)
+		return nil, fmt.Errorf("%s: expected platform declaration, got %s", tok.Pos, tok.Kind)
 	}
 }
 
@@ -486,7 +486,7 @@ func (p *Parser) parseOperand() (ast.Expr, error) {
 		}
 		return &ast.ParenExpr{Pos: tok.Pos, Expr: inner}, nil
 	default:
-		return nil, fmt.Errorf("%s: 式が必要ですが %s が見つかりました", tok.Pos, tok.Kind)
+		return nil, fmt.Errorf("%s: expected expression, got %s", tok.Pos, tok.Kind)
 	}
 }
 

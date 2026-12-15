@@ -1,0 +1,22 @@
+# Local temporary files
+tmp/
+
+# Built binaries and C artifacts
+/batt
+*.o
+*.a
+*.so
+*.dylib
+*.out
+*.dSYM/
+
+# Go test/coverage artifacts
+*.test
+*.prof
+coverage.out
+
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
+*~

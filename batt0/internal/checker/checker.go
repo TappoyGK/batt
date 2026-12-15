@@ -186,10 +186,10 @@ func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
 		switch d := decl.(type) {
 		case *ast.EntryDecl:
 			if d.Name == "_" {
-				return fmt.Errorf("%s: 入口関数名に '_' は使用できません", d.Pos)
+				return fmt.Errorf("%s: entry function name cannot be '_'", d.Pos)
 			}
 			if _, exists := c.prog.Entries[d.Name]; exists {
-				return fmt.Errorf("%s: 入口関数 %q が重複して宣言されています", d.Pos, d.Name)
+				return fmt.Errorf("%s: duplicate entry function declaration %q", d.Pos, d.Name)
 			}
 			sig, err := c.resolveSignature(d.Sig)
 			if err != nil {
@@ -207,10 +207,10 @@ func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
 
 func (c *checker) declareType(pos token.Pos, name string, kind TypeKind) error {
 	if name == "_" {
-		return fmt.Errorf("%s: 型名に '_' は使用できません", pos)
+		return fmt.Errorf("%s: type name cannot be '_'", pos)
 	}
 	if _, exists := c.prog.Types[name]; exists {
-		return fmt.Errorf("%s: 型 %q が重複して宣言されています", pos, name)
+		return fmt.Errorf("%s: duplicate type declaration %q", pos, name)
 	}
 	c.prog.Types[name] = &NamedType{
 		Name: name,
@@ -230,18 +230,18 @@ func (c *checker) declareEnum(d *ast.EnumDecl) error {
 
 	for _, item := range d.Items {
 		if item.Name == "_" {
-			return fmt.Errorf("%s: 列挙値名に '_' は使用できません", item.Pos)
+			return fmt.Errorf("%s: enumerator name cannot be '_'", item.Pos)
 		}
 		if _, exists := nt.EnumValues[item.Name]; exists {
-			return fmt.Errorf("%s: 列挙型 %q 内で列挙値 %q が重複しています", item.Pos, d.Name, item.Name)
+			return fmt.Errorf("%s: duplicate enumerator %q in enum %q", item.Pos, item.Name, d.Name)
 		}
 		v, err := strconv.ParseInt(item.Value, 10, 64)
 		if err != nil || v < 0 || v > math.MaxInt32 {
-			return fmt.Errorf("%s: 列挙値 %q の整数値 %s は 0 以上 %d 以下である必要があります", item.Pos, item.Name, item.Value, math.MaxInt32)
+			return fmt.Errorf("%s: enumerator %q value %s out of range (0..%d)", item.Pos, item.Name, item.Value, math.MaxInt32)
 		}
 		iv := int32(v)
 		if prev, dup := seenVals[iv]; dup {
-			return fmt.Errorf("%s: 列挙型 %q で整数値 %d が %q と重複しています", item.Pos, d.Name, iv, prev)
+			return fmt.Errorf("%s: duplicate enum value %d in enum %q (already used by %q)", item.Pos, iv, d.Name, prev)
 		}
 		seenVals[iv] = item.Name
 		nt.EnumValues[item.Name] = iv
@@ -251,17 +251,17 @@ func (c *checker) declareEnum(d *ast.EnumDecl) error {
 
 func (c *checker) declareOperation(d *ast.OperationDecl) error {
 	if d.Name == "_" {
-		return fmt.Errorf("%s: 操作名に '_' は使用できません", d.Pos)
+		return fmt.Errorf("%s: operation name cannot be '_'", d.Pos)
 	}
 	nt, ok := c.prog.Types[d.TypeName]
 	if !ok {
-		return fmt.Errorf("%s: 未定義の型 %q に対する操作宣言です", d.Pos, d.TypeName)
+		return fmt.Errorf("%s: operation declared on undefined type %q", d.Pos, d.TypeName)
 	}
 	if nt.Kind != KindOpaque && nt.Kind != KindEffect {
-		return fmt.Errorf("%s: 型 %q には操作を宣言できません", d.Pos, d.TypeName)
+		return fmt.Errorf("%s: cannot declare operations on type %q", d.Pos, d.TypeName)
 	}
 	if _, exists := nt.Ops[d.Name]; exists {
-		return fmt.Errorf("%s: 型 %q に操作 %q が重複して宣言されています（# の有無のみが異なる同名操作も不可）", d.Pos, d.TypeName, d.Name)
+		return fmt.Errorf("%s: duplicate operation %q on type %q (cannot differ only by '#')", d.Pos, d.Name, d.TypeName)
 	}
 	sig, err := c.resolveSignature(d.Sig)
 	if err != nil {
@@ -279,7 +279,7 @@ func (c *checker) declareOperation(d *ast.OperationDecl) error {
 func (c *checker) resolveType(te ast.TypeExpr) (Type, error) {
 	nt, ok := c.prog.Types[te.Name]
 	if !ok {
-		return Type{}, fmt.Errorf("%s: 未定義の型 %q", te.Pos, te.Name)
+		return Type{}, fmt.Errorf("%s: undefined type %q", te.Pos, te.Name)
 	}
 	return Type{IsMut: te.IsMut, Named: nt}, nil
 }
@@ -291,7 +291,7 @@ func (c *checker) resolveSignature(sig ast.Signature) (ResolvedSig, error) {
 	for _, p := range sig.EffectParams {
 		if p.Name != "_" {
 			if seenParam[p.Name] {
-				return ResolvedSig{}, fmt.Errorf("%s: 仮引数 %q が重複しています", p.Pos, p.Name)
+				return ResolvedSig{}, fmt.Errorf("%s: duplicate parameter %q", p.Pos, p.Name)
 			}
 			seenParam[p.Name] = true
 		}
@@ -300,7 +300,7 @@ func (c *checker) resolveSignature(sig ast.Signature) (ResolvedSig, error) {
 			return ResolvedSig{}, err
 		}
 		if !t.IsEffect() {
-			return ResolvedSig{}, fmt.Errorf("%s: ';' の左側にはエフェクト型のみ指定できます（%s は非エフェクト型）", p.Pos, t)
+			return ResolvedSig{}, fmt.Errorf("%s: only effect types are allowed before ';' (%s is not an effect type)", p.Pos, t)
 		}
 		rs.EffectParams = append(rs.EffectParams, t)
 	}
@@ -308,7 +308,7 @@ func (c *checker) resolveSignature(sig ast.Signature) (ResolvedSig, error) {
 	for _, p := range sig.PureParams {
 		if p.Name != "_" {
 			if seenParam[p.Name] {
-				return ResolvedSig{}, fmt.Errorf("%s: 仮引数 %q が重複しています", p.Pos, p.Name)
+				return ResolvedSig{}, fmt.Errorf("%s: duplicate parameter %q", p.Pos, p.Name)
 			}
 			seenParam[p.Name] = true
 		}
@@ -317,7 +317,7 @@ func (c *checker) resolveSignature(sig ast.Signature) (ResolvedSig, error) {
 			return ResolvedSig{}, err
 		}
 		if t.IsEffect() {
-			return ResolvedSig{}, fmt.Errorf("%s: エフェクト型 %s は ';' の左側に指定する必要があります", p.Pos, t)
+			return ResolvedSig{}, fmt.Errorf("%s: effect type %s must be declared before ';'", p.Pos, t)
 		}
 		rs.PureParams = append(rs.PureParams, t)
 	}
@@ -336,10 +336,10 @@ func (c *checker) checkSource(sf *ast.SourceFile) error {
 	// Pass 1: register all functions
 	for _, fn := range sf.Funcs {
 		if fn.Name == "_" {
-			return fmt.Errorf("%s: 関数名に '_' は使用できません", fn.Pos)
+			return fmt.Errorf("%s: function name cannot be '_'", fn.Pos)
 		}
 		if _, exists := c.prog.Funcs[fn.Name]; exists {
-			return fmt.Errorf("%s: 関数 %q が重複して定義されています", fn.Pos, fn.Name)
+			return fmt.Errorf("%s: duplicate function definition %q", fn.Pos, fn.Name)
 		}
 		sig, err := c.resolveSignature(fn.Sig)
 		if err != nil {
@@ -357,10 +357,10 @@ func (c *checker) checkSource(sf *ast.SourceFile) error {
 	for name, entrySig := range c.prog.Entries {
 		fn, ok := c.prog.Funcs[name]
 		if !ok {
-			return fmt.Errorf("%s: 入口関数 %q の定義がありません", sf.Filename, name)
+			return fmt.Errorf("%s: missing definition for entry function %q", sf.Filename, name)
 		}
 		if !fn.Sig.Equal(entrySig) {
-			return fmt.Errorf("%s: 入口関数 %q のシグネチャがプラットフォーム宣言と一致しません", fn.Decl.Pos, name)
+			return fmt.Errorf("%s: entry function %q signature does not match platform declaration", fn.Decl.Pos, name)
 		}
 	}
 
@@ -401,17 +401,17 @@ func (c *checker) checkFuncBody(fi *FuncInfo) error {
 	// Terminating statement check
 	if fi.Sig.ReturnType != nil {
 		if len(fi.Decl.Body.Stmts) == 0 {
-			return fmt.Errorf("%s: 戻り値のある関数 %q は return 文で終わる必要があります", fi.Decl.Pos, fi.Decl.Name)
+			return fmt.Errorf("%s: function %q with return type must end with a return statement", fi.Decl.Pos, fi.Decl.Name)
 		}
 		if _, ok := fi.Decl.Body.Stmts[len(fi.Decl.Body.Stmts)-1].(*ast.ReturnStmt); !ok {
-			return fmt.Errorf("%s: 戻り値のある関数 %q は return 文で終わる必要があります", fi.Decl.Pos, fi.Decl.Name)
+			return fmt.Errorf("%s: function %q with return type must end with a return statement", fi.Decl.Pos, fi.Decl.Name)
 		}
 	}
 
 	// Unused effect parameter check (excluding '_')
 	for _, p := range fi.Decl.Sig.EffectParams {
 		if p.Name != "_" && !c.usedEffs[p.Name] {
-			return fmt.Errorf("%s: エフェクト仮引数 %q が関数本体内で使用されていません（不要な場合は '_' を使用してください）", p.Pos, p.Name)
+			return fmt.Errorf("%s: unused effect parameter %q (use '_' to ignore)", p.Pos, p.Name)
 		}
 	}
 	return nil
@@ -422,30 +422,30 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 	case *ast.CallStmt:
 		call, ok := s.Expr.(*ast.CallExpr)
 		if !ok {
-			return fmt.Errorf("%s: 呼び出し文の式は呼び出しである必要があります", s.Pos)
+			return fmt.Errorf("%s: call statement expression must be a call", s.Pos)
 		}
 		_, _, err := c.checkCall(call)
 		return err
 	case *ast.ReturnStmt:
 		if c.curFunc.Sig.ReturnType == nil {
 			if s.Value != nil {
-				return fmt.Errorf("%s: 戻り値のない関数で return に式を指定できません", s.Pos)
+				return fmt.Errorf("%s: cannot return a value from a void function", s.Pos)
 			}
 			return nil
 		}
 		if s.Value == nil {
-			return fmt.Errorf("%s: 戻り値のある関数では return に %s 型の式が必要です", s.Pos, *c.curFunc.Sig.ReturnType)
+			return fmt.Errorf("%s: missing return value of type %s", s.Pos, *c.curFunc.Sig.ReturnType)
 		}
 		vt, _, err := c.checkExpr(s.Value)
 		if err != nil {
 			return err
 		}
 		if !vt.Equal(*c.curFunc.Sig.ReturnType) {
-			return fmt.Errorf("%s: return の型 %s が関数の戻り値型 %s と一致しません", s.Pos, vt, *c.curFunc.Sig.ReturnType)
+			return fmt.Errorf("%s: return type mismatch: got %s, want %s", s.Pos, vt, *c.curFunc.Sig.ReturnType)
 		}
 		return nil
 	default:
-		return fmt.Errorf("%s: 未対応の文です", stmt.Span())
+		return fmt.Errorf("%s: unsupported statement", stmt.Span())
 	}
 }
 
@@ -467,13 +467,13 @@ func (c *checker) checkExpr(expr ast.Expr) (Type, bool, error) {
 	switch e := expr.(type) {
 	case *ast.IdentExpr:
 		if e.Name == "_" {
-			return Type{}, false, fmt.Errorf("%s: ブランク識別子 '_' は式の中で参照できません", e.Pos)
+			return Type{}, false, fmt.Errorf("%s: cannot reference blank identifier '_' in expression", e.Pos)
 		}
 		if t, ok := c.params[e.Name]; ok {
 			c.prog.ExprTypes[e] = t
 			return t, false, nil
 		}
-		return Type{}, false, fmt.Errorf("%s: 未定義の識別子 %q", e.Pos, e.Name)
+		return Type{}, false, fmt.Errorf("%s: undefined identifier %q", e.Pos, e.Name)
 	case *ast.StringLit:
 		t := Type{Named: c.textType}
 		c.prog.ExprTypes[e] = t
@@ -491,7 +491,7 @@ func (c *checker) checkExpr(expr ast.Expr) (Type, bool, error) {
 			return Type{}, false, err
 		}
 		if !t.IsMut {
-			return Type{}, false, fmt.Errorf("%s: 参照型ではない %s に '*' は適用できません", e.Pos, t)
+			return Type{}, false, fmt.Errorf("%s: cannot dereference non-reference type %s", e.Pos, t)
 		}
 		deref := Type{IsMut: false, Named: t.Named}
 		c.prog.ExprTypes[e] = deref
@@ -503,7 +503,7 @@ func (c *checker) checkExpr(expr ast.Expr) (Type, bool, error) {
 				if _, isParam := c.params[id.Name]; !isParam {
 					if nt, isType := c.prog.Types[id.Name]; isType && nt.Kind == KindEnum {
 						if _, ok := nt.EnumValues[e.Name]; !ok {
-							return Type{}, false, fmt.Errorf("%s: 列挙型 %q に値 %q は存在しません", e.Pos, nt.Name, e.Name)
+							return Type{}, false, fmt.Errorf("%s: enum %q has no enumerator %q", e.Pos, nt.Name, e.Name)
 						}
 						c.prog.Selectors[e] = &SelectorResolution{
 							IsEnumValue: true,
@@ -517,19 +517,19 @@ func (c *checker) checkExpr(expr ast.Expr) (Type, bool, error) {
 				}
 			}
 		}
-		return Type{}, false, fmt.Errorf("%s: 操作の選択は呼び出しの対象としてのみ使用できます", e.Pos)
+		return Type{}, false, fmt.Errorf("%s: operation selector can only be used as a call target", e.Pos)
 	case *ast.CallExpr:
 		rt, hasRet, err := c.checkCall(e)
 		if err != nil {
 			return Type{}, false, err
 		}
 		if !hasRet {
-			return Type{}, false, fmt.Errorf("%s: 戻り値のない呼び出しは値が必要な位置に書けません", e.Pos)
+			return Type{}, false, fmt.Errorf("%s: void call cannot be used as a value", e.Pos)
 		}
 		c.prog.ExprTypes[e] = rt
 		return rt, false, nil
 	default:
-		return Type{}, false, fmt.Errorf("%s: 未対応の式です", expr.Span())
+		return Type{}, false, fmt.Errorf("%s: unsupported expression", expr.Span())
 	}
 }
 
@@ -537,11 +537,11 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, error) {
 	switch callee := call.Callee.(type) {
 	case *ast.IdentExpr:
 		if callee.Name == "_" {
-			return Type{}, false, fmt.Errorf("%s: '_' は呼び出せません", callee.Pos)
+			return Type{}, false, fmt.Errorf("%s: cannot call '_'", callee.Pos)
 		}
 		fi, ok := c.prog.Funcs[callee.Name]
 		if !ok {
-			return Type{}, false, fmt.Errorf("%s: 未定義の関数 %q", callee.Pos, callee.Name)
+			return Type{}, false, fmt.Errorf("%s: undefined function %q", callee.Pos, callee.Name)
 		}
 		if err := c.checkCallArgs(call, fi.Sig); err != nil {
 			return Type{}, false, err
@@ -564,13 +564,13 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, error) {
 		var canMutate bool
 		if callee.Arrow {
 			if !recvType.IsMut {
-				return Type{}, false, fmt.Errorf("%s: 参照型ではない %s に '->' は適用できません", callee.Pos, recvType)
+				return Type{}, false, fmt.Errorf("%s: cannot use '->' on non-reference type %s", callee.Pos, recvType)
 			}
 			targetType = recvType.Named
 			canMutate = true
 		} else {
 			if recvType.IsMut {
-				return Type{}, false, fmt.Errorf("%s: 直接選択の対象の型 %s に操作 %q の宣言がありません", callee.Pos, recvType, callee.Name)
+				return Type{}, false, fmt.Errorf("%s: direct selection on %s has no operation %q", callee.Pos, recvType, callee.Name)
 			}
 			targetType = recvType.Named
 			canMutate = recvMutable
@@ -578,16 +578,16 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, error) {
 
 		op, ok := targetType.Ops[callee.Name]
 		if !ok {
-			return Type{}, false, fmt.Errorf("%s: 型 %q に操作 %q の宣言がありません", callee.Pos, targetType.Name, callee.Name)
+			return Type{}, false, fmt.Errorf("%s: type %q has no operation %q", callee.Pos, targetType.Name, callee.Name)
 		}
 		if op.Mutate && !callee.Mutate {
-			return Type{}, false, fmt.Errorf("%s: 操作 %s.#%s の呼び出しには '#' が必要です", callee.Pos, targetType.Name, callee.Name)
+			return Type{}, false, fmt.Errorf("%s: operation %s.#%s requires '#' at call site", callee.Pos, targetType.Name, callee.Name)
 		}
 		if !op.Mutate && callee.Mutate {
-			return Type{}, false, fmt.Errorf("%s: 操作 %s.%s は更新対象を取らないため '#' を付けられません", callee.Pos, targetType.Name, callee.Name)
+			return Type{}, false, fmt.Errorf("%s: non-mutating operation %s.%s cannot be called with '#'", callee.Pos, targetType.Name, callee.Name)
 		}
 		if op.Mutate && !canMutate {
-			return Type{}, false, fmt.Errorf("%s: 更新対象 %s が更新可能ではありません", callee.Pos, targetType.Name)
+			return Type{}, false, fmt.Errorf("%s: target of type %s is not mutable", callee.Pos, targetType.Name)
 		}
 		if err := c.checkCallArgs(call, op.Sig); err != nil {
 			return Type{}, false, err
@@ -610,22 +610,22 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, error) {
 		return *op.Sig.ReturnType, true, nil
 
 	default:
-		return Type{}, false, fmt.Errorf("%s: 呼び出し不可能な式です", call.Pos)
+		return Type{}, false, fmt.Errorf("%s: expression is not callable", call.Pos)
 	}
 }
 
 func (c *checker) checkCallArgs(call *ast.CallExpr, sig ResolvedSig) error {
 	if call.HasSemi != sig.HasSemi {
 		if sig.HasSemi {
-			return fmt.Errorf("%s: エフェクト引数と純粋引数を ';' で区切る必要があります", call.Pos)
+			return fmt.Errorf("%s: call requires ';' to separate effect arguments", call.Pos)
 		}
-		return fmt.Errorf("%s: エフェクトを持たない呼び出しに ';' は書けません", call.Pos)
+		return fmt.Errorf("%s: unexpected ';' in pure call", call.Pos)
 	}
 	if len(call.EffectArgs) != len(sig.EffectParams) {
-		return fmt.Errorf("%s: エフェクト実引数の個数が一致しません（期待 %d, 実際 %d）", call.Pos, len(sig.EffectParams), len(call.EffectArgs))
+		return fmt.Errorf("%s: wrong number of effect arguments: got %d, want %d", call.Pos, len(call.EffectArgs), len(sig.EffectParams))
 	}
 	if len(call.PureArgs) != len(sig.PureParams) {
-		return fmt.Errorf("%s: 実引数の個数が一致しません（期待 %d, 実際 %d）", call.Pos, len(sig.PureParams), len(call.PureArgs))
+		return fmt.Errorf("%s: wrong number of arguments: got %d, want %d", call.Pos, len(call.PureArgs), len(sig.PureParams))
 	}
 	for i, arg := range call.EffectArgs {
 		t, _, err := c.checkExpr(arg)
@@ -633,7 +633,7 @@ func (c *checker) checkCallArgs(call *ast.CallExpr, sig ResolvedSig) error {
 			return err
 		}
 		if !t.Equal(sig.EffectParams[i]) {
-			return fmt.Errorf("%s: エフェクト実引数 %d の型 %s が仮引数の型 %s と一致しません", arg.Span(), i+1, t, sig.EffectParams[i])
+			return fmt.Errorf("%s: effect argument %d type mismatch: got %s, want %s", arg.Span(), i+1, t, sig.EffectParams[i])
 		}
 		c.markEffectUsed(arg)
 	}
@@ -643,7 +643,7 @@ func (c *checker) checkCallArgs(call *ast.CallExpr, sig ResolvedSig) error {
 			return err
 		}
 		if !t.Equal(sig.PureParams[i]) {
-			return fmt.Errorf("%s: 実引数 %d の型 %s が仮引数の型 %s と一致しません", arg.Span(), i+1, t, sig.PureParams[i])
+			return fmt.Errorf("%s: argument %d type mismatch: got %s, want %s", arg.Span(), i+1, t, sig.PureParams[i])
 		}
 	}
 	return nil

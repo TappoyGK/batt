@@ -93,7 +93,7 @@ func Resolve(platformName string, cliPaths []string, envPath string) (*Manifest,
 			if os.IsNotExist(err) {
 				continue
 			}
-			return nil, fmt.Errorf("%s の読み込みに失敗しました: %w", manifestPath, err)
+			return nil, fmt.Errorf("failed to read %s: %w", manifestPath, err)
 		}
 		m, err := ParseManifest(manifestPath, string(data))
 		if err != nil {
@@ -101,11 +101,11 @@ func Resolve(platformName string, cliPaths []string, envPath string) (*Manifest,
 		}
 		m.Dir = dir
 		if m.Name != platformName {
-			return nil, fmt.Errorf("%s: name %q がプラットフォーム名 %q と一致しません", manifestPath, m.Name, platformName)
+			return nil, fmt.Errorf("%s: manifest name %q does not match platform %q", manifestPath, m.Name, platformName)
 		}
 		return m, nil
 	}
-	return nil, fmt.Errorf("プラットフォーム %q が見つかりません（探索先: %s）", platformName, strings.Join(tried, ", "))
+	return nil, fmt.Errorf("platform %q not found (searched: %s)", platformName, strings.Join(tried, ", "))
 }
 
 func ParseManifest(filename, content string) (*Manifest, error) {
@@ -126,7 +126,7 @@ func ParseManifest(filename, content string) (*Manifest, error) {
 		}
 		eq := strings.IndexByte(line, '=')
 		if eq < 0 {
-			return nil, fmt.Errorf("%s:%d: '=' が見つかりません", filename, lineNum)
+			return nil, fmt.Errorf("%s:%d: expected '='", filename, lineNum)
 		}
 		key := strings.TrimSpace(line[:eq])
 		val := strings.TrimSpace(line[eq+1:])
@@ -165,7 +165,7 @@ func ParseManifest(filename, content string) (*Manifest, error) {
 				}
 				m.Mock = arr
 			default:
-				return nil, fmt.Errorf("%s:%d: 未知のキー %q", filename, lineNum, key)
+				return nil, fmt.Errorf("%s:%d: unknown key %q", filename, lineNum, key)
 			}
 		case "build":
 			if err := applyBuildKey(&m.Build, key, val); err != nil {
@@ -176,11 +176,11 @@ func ParseManifest(filename, content string) (*Manifest, error) {
 			case "unwind":
 				n, err := strconv.Atoi(val)
 				if err != nil || n <= 0 {
-					return nil, fmt.Errorf("%s:%d: unwind は正の整数である必要があります", filename, lineNum)
+					return nil, fmt.Errorf("%s:%d: unwind must be a positive integer", filename, lineNum)
 				}
 				m.Verify.Unwind = n
 			default:
-				return nil, fmt.Errorf("%s:%d: [verify] の未知のキー %q", filename, lineNum, key)
+				return nil, fmt.Errorf("%s:%d: unknown key %q in [verify]", filename, lineNum, key)
 			}
 		default:
 			if strings.HasPrefix(section, "build.") {
@@ -191,22 +191,22 @@ func ParseManifest(filename, content string) (*Manifest, error) {
 				}
 				m.BuildOS[osName] = cfg
 			} else {
-				return nil, fmt.Errorf("%s:%d: 未知のセクション [%s]", filename, lineNum, section)
+				return nil, fmt.Errorf("%s:%d: unknown section [%s]", filename, lineNum, section)
 			}
 		}
 	}
 
 	if m.Name == "" {
-		return nil, fmt.Errorf("%s: name は必須です", filename)
+		return nil, fmt.Errorf("%s: missing required field 'name'", filename)
 	}
 	if m.Version == "" {
-		return nil, fmt.Errorf("%s: version は必須です", filename)
+		return nil, fmt.Errorf("%s: missing required field 'version'", filename)
 	}
 	if m.BP == "" {
-		return nil, fmt.Errorf("%s: bp は必須です", filename)
+		return nil, fmt.Errorf("%s: missing required field 'bp'", filename)
 	}
 	if len(m.Impl) == 0 {
-		return nil, fmt.Errorf("%s: impl は 1 件以上指定する必要があります", filename)
+		return nil, fmt.Errorf("%s: 'impl' must contain at least one file", filename)
 	}
 	return m, nil
 }
@@ -224,7 +224,7 @@ func applyBuildKey(cfg *BuildConfig, key, val string) error {
 	case "ldflags":
 		cfg.LDFlags = arr
 	default:
-		return fmt.Errorf("未知のキー %q", key)
+		return fmt.Errorf("unknown key %q", key)
 	}
 	return nil
 }
@@ -255,7 +255,7 @@ func stripComment(line string) string {
 
 func parseTOMLString(val string) (string, error) {
 	if len(val) < 2 || val[0] != '"' || val[len(val)-1] != '"' {
-		return "", fmt.Errorf("二重引用符で囲んだ文字列が必要です: %s", val)
+		return "", fmt.Errorf("expected double-quoted string: %s", val)
 	}
 	s, err := strconv.Unquote(val)
 	if err != nil {
@@ -266,7 +266,7 @@ func parseTOMLString(val string) (string, error) {
 
 func parseTOMLStringArray(val string) ([]string, error) {
 	if len(val) < 2 || val[0] != '[' || val[len(val)-1] != ']' {
-		return nil, fmt.Errorf("配列 [...] が必要です: %s", val)
+		return nil, fmt.Errorf("expected array [...]: %s", val)
 	}
 	inner := strings.TrimSpace(val[1 : len(val)-1])
 	if inner == "" {
@@ -282,7 +282,7 @@ func parseTOMLStringArray(val string) ([]string, error) {
 			break
 		}
 		if inner[i] != '"' {
-			return nil, fmt.Errorf("配列要素は文字列である必要があります")
+			return nil, fmt.Errorf("array elements must be strings")
 		}
 		start := i
 		i++
@@ -308,7 +308,7 @@ func parseTOMLStringArray(val string) ([]string, error) {
 		}
 		if i < len(inner) {
 			if inner[i] != ',' {
-				return nil, fmt.Errorf("配列要素の区切り ',' が必要です")
+				return nil, fmt.Errorf("expected ',' between array elements")
 			}
 			i++
 		}

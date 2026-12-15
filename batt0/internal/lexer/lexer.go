@@ -9,7 +9,7 @@ import (
 
 func Lex(filename, src string) ([]token.Token, error) {
 	if !utf8.ValidString(src) {
-		return nil, fmt.Errorf("%s: ソースコードは妥当な UTF-8 である必要があります", filename)
+		return nil, fmt.Errorf("%s: source code must be valid UTF-8", filename)
 	}
 
 	var tokens []token.Token
@@ -54,7 +54,7 @@ func Lex(filename, src string) ([]token.Token, error) {
 			continue
 		}
 		if ch == '\r' {
-			return nil, fmt.Errorf("%s: 単独の CR は使用できません", pos())
+			return nil, fmt.Errorf("%s: standalone CR is not allowed", pos())
 		}
 
 		p := pos()
@@ -99,16 +99,16 @@ func Lex(filename, src string) ([]token.Token, error) {
 					break
 				}
 				if r == '\\' {
-					return nil, fmt.Errorf("%s: 文字列リテラルにバックスラッシュは含められません", pos())
+					return nil, fmt.Errorf("%s: backslash is not allowed in string literal", pos())
 				}
 				if r == '\n' || r == '\r' {
-					return nil, fmt.Errorf("%s: 文字列リテラルが閉じられていません", p)
+					return nil, fmt.Errorf("%s: unterminated string literal", p)
 				}
 				i += size
 				col++
 			}
 			if !closed {
-				return nil, fmt.Errorf("%s: 文字列リテラルが閉じられていません", p)
+				return nil, fmt.Errorf("%s: unterminated string literal", p)
 			}
 			continue
 		}
@@ -122,7 +122,7 @@ func Lex(filename, src string) ([]token.Token, error) {
 				col += 2
 				continue
 			}
-			return nil, fmt.Errorf("%s: 不正な文字 '-'", p)
+			return nil, fmt.Errorf("%s: unexpected character '-'", p)
 		case '*':
 			emit(token.STAR, "*", p)
 		case '.':
@@ -147,7 +147,7 @@ func Lex(filename, src string) ([]token.Token, error) {
 			emit(token.RBRACE, "}", p)
 		default:
 			r, _ := utf8.DecodeRuneInString(src[i:])
-			return nil, fmt.Errorf("%s: 不正な文字 %q", p, r)
+			return nil, fmt.Errorf("%s: unexpected character %q", p, r)
 		}
 		i++
 		col++

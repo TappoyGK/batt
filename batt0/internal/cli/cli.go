@@ -50,28 +50,28 @@ func Run(args []string, stdio IO) int {
 	case "emit":
 		return runEmit(rest, stdio)
 	default:
-		fmt.Fprintf(stdio.Stderr, "エラー: 未知のコマンド %q\n\n", cmd)
+		fmt.Fprintf(stdio.Stderr, "error: unknown command %q\n\n", cmd)
 		printUsage(stdio.Stderr)
 		return 2
 	}
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprint(w, `使い方: batt <command> [options] <file> [-- <args>...]
+	fmt.Fprint(w, `Usage: batt <command> [options] <file> [-- <args>...]
 
-コマンド:
-  check <file.bt>           構文・型・エフェクト分離・未使用エフェクトを検査
-  build <file.bt>           C23 変換後に Clang でコンパイル・リンク
-  run <file.bt>             ビルドして実行（-- 以降はアプリへ渡す）
-  verify <file.bt>          CBMC による有界モデル検査を実行
-  emit <file.bp|file.bt>    共通 C ヘッダ (.h) または生成 C23 ソース (.c) を出力
+Commands:
+  check <file.bt>           Check syntax, types, effect separation, and unused effects
+  build <file.bt>           Transpile to C23 and compile/link with Clang
+  run <file.bt>             Build and run (arguments after '--' are passed to the program)
+  verify <file.bt>          Run bounded model checking with CBMC
+  emit <file.bp|file.bt>    Emit shared C header (.h) or generated C23 source (.c)
 
-共通オプション:
-  -P, --platform-path <dir> プラットフォーム検索パスを追加（複数回指定可）
-  --cc <path>               Clang バイナリを指定（既定: clang）
-  --cbmc <path>             CBMC バイナリを指定（既定: cbmc）
-  -h, --help                ヘルプを表示
-  -V, --version             バージョンを表示
+Common options:
+  -P, --platform-path <dir> Add a platform search path (repeatable)
+  --cc <path>               Clang binary path (default: clang)
+  --cbmc <path>             CBMC binary path (default: cbmc)
+  -h, --help                Show help
+  -V, --version             Show version
 `)
 }
 
@@ -96,7 +96,7 @@ func parseArgs(cmd string, args []string) (*commonOpts, error) {
 		a := args[i]
 		if a == "--" {
 			if cmd != "run" {
-				return nil, fmt.Errorf("'--' は run コマンドでのみ使用できます")
+				return nil, fmt.Errorf("'--' is only allowed with the run command")
 			}
 			opts.appArgs = args[i+1:]
 			break
@@ -107,73 +107,73 @@ func parseArgs(cmd string, args []string) (*commonOpts, error) {
 		case "-P", "--platform-path":
 			i++
 			if i >= len(args) {
-				return nil, fmt.Errorf("%s にディレクトリが必要です", a)
+				return nil, fmt.Errorf("%s requires a directory path", a)
 			}
 			opts.platformPaths = append(opts.platformPaths, args[i])
 		case "--cc":
 			i++
 			if i >= len(args) {
-				return nil, fmt.Errorf("--cc にパスが必要です")
+				return nil, fmt.Errorf("--cc requires a path")
 			}
 			opts.cc = args[i]
 		case "--cbmc":
 			i++
 			if i >= len(args) {
-				return nil, fmt.Errorf("--cbmc にパスが必要です")
+				return nil, fmt.Errorf("--cbmc requires a path")
 			}
 			opts.cbmc = args[i]
 		case "-o", "--output":
 			if cmd != "build" && cmd != "emit" {
-				return nil, fmt.Errorf("%s は %s コマンドでは使用できません", a, cmd)
+				return nil, fmt.Errorf("%s is not valid for the %s command", a, cmd)
 			}
 			i++
 			if i >= len(args) {
-				return nil, fmt.Errorf("%s に出力先が必要です", a)
+				return nil, fmt.Errorf("%s requires an output path", a)
 			}
 			opts.output = args[i]
 		case "--unwind":
 			if cmd != "verify" {
-				return nil, fmt.Errorf("--unwind は verify コマンドでのみ使用できます")
+				return nil, fmt.Errorf("--unwind is only allowed with the verify command")
 			}
 			i++
 			if i >= len(args) {
-				return nil, fmt.Errorf("--unwind に整数が必要です")
+				return nil, fmt.Errorf("--unwind requires an integer")
 			}
 			n, err := strconv.Atoi(args[i])
 			if err != nil || n <= 0 {
-				return nil, fmt.Errorf("--unwind は正の整数である必要があります")
+				return nil, fmt.Errorf("--unwind must be a positive integer")
 			}
 			opts.unwind = n
 		case "--mock":
 			if cmd != "verify" {
-				return nil, fmt.Errorf("--mock は verify コマンドでのみ使用できます")
+				return nil, fmt.Errorf("--mock is only allowed with the verify command")
 			}
 			i++
 			if i >= len(args) {
-				return nil, fmt.Errorf("--mock にファイルパスが必要です")
+				return nil, fmt.Errorf("--mock requires a file path")
 			}
 			opts.mocks = append(opts.mocks, args[i])
 		case "--cbmc-arg":
 			if cmd != "verify" {
-				return nil, fmt.Errorf("--cbmc-arg は verify コマンドでのみ使用できます")
+				return nil, fmt.Errorf("--cbmc-arg is only allowed with the verify command")
 			}
 			i++
 			if i >= len(args) {
-				return nil, fmt.Errorf("--cbmc-arg に引数が必要です")
+				return nil, fmt.Errorf("--cbmc-arg requires an argument")
 			}
 			opts.cbmcArgs = append(opts.cbmcArgs, args[i])
 		default:
 			if strings.HasPrefix(a, "-") {
-				return nil, fmt.Errorf("未知のオプション %q", a)
+				return nil, fmt.Errorf("unknown option %q", a)
 			}
 			if opts.file != "" {
-				return nil, fmt.Errorf("入力ファイルは 1 つだけ指定してください（余分な引数: %q）", a)
+				return nil, fmt.Errorf("expected a single input file (unexpected argument %q)", a)
 			}
 			opts.file = a
 		}
 	}
 	if opts.file == "" {
-		return nil, fmt.Errorf("入力ファイルが必要です")
+		return nil, fmt.Errorf("missing input file")
 	}
 	return opts, nil
 }
@@ -213,11 +213,11 @@ func runCheck(args []string, stdio IO) int {
 			printUsage(stdio.Stdout)
 			return 0
 		}
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 2
 	}
 	if _, _, err := loadAndCheck(opts.file, opts.platformPaths); err != nil {
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 1
 	}
 	return 0
@@ -230,30 +230,30 @@ func runEmit(args []string, stdio IO) int {
 			printUsage(stdio.Stdout)
 			return 0
 		}
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 2
 	}
 	var out string
 	if strings.HasSuffix(opts.file, ".bp") {
 		data, err := os.ReadFile(opts.file)
 		if err != nil {
-			fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+			fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 			return 1
 		}
 		pf, err := parser.ParsePlatform(opts.file, string(data))
 		if err != nil {
-			fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+			fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 			return 1
 		}
 		if _, err := checker.Check(pf, nil); err != nil {
-			fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+			fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 			return 1
 		}
 		out = codegen.EmitHeader(pf)
 	} else {
 		prog, m, err := loadAndCheck(opts.file, opts.platformPaths)
 		if err != nil {
-			fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+			fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 			return 1
 		}
 		out = codegen.EmitSource(prog, m.Name+".h")
@@ -261,7 +261,7 @@ func runEmit(args []string, stdio IO) int {
 
 	if opts.output != "" {
 		if err := os.WriteFile(opts.output, []byte(out), 0o644); err != nil {
-			fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+			fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 			return 1
 		}
 		return 0
@@ -277,12 +277,12 @@ func resolvePkgConfig(pkgs []string) ([]string, []string, error) {
 	cflagsCmd := exec.Command("pkg-config", append([]string{"--cflags"}, pkgs...)...)
 	cflagsOut, err := cflagsCmd.Output()
 	if err != nil {
-		return nil, nil, fmt.Errorf("pkg-config --cflags に失敗しました: %w", err)
+		return nil, nil, fmt.Errorf("pkg-config --cflags failed: %w", err)
 	}
 	libsCmd := exec.Command("pkg-config", append([]string{"--libs"}, pkgs...)...)
 	libsOut, err := libsCmd.Output()
 	if err != nil {
-		return nil, nil, fmt.Errorf("pkg-config --libs に失敗しました: %w", err)
+		return nil, nil, fmt.Errorf("pkg-config --libs failed: %w", err)
 	}
 	return strings.Fields(string(cflagsOut)), strings.Fields(string(libsOut)), nil
 }
@@ -328,7 +328,7 @@ func compileBinary(opts *commonOpts, outBin string, stdio IO) error {
 	cmd.Stdout = stdio.Stdout
 	cmd.Stderr = stdio.Stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("コンパイルに失敗しました (%s): %w", opts.cc, err)
+		return fmt.Errorf("compilation failed (%s): %w", opts.cc, err)
 	}
 	return nil
 }
@@ -340,7 +340,7 @@ func runBuild(args []string, stdio IO) int {
 			printUsage(stdio.Stdout)
 			return 0
 		}
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 2
 	}
 	outBin := opts.output
@@ -349,7 +349,7 @@ func runBuild(args []string, stdio IO) int {
 		outBin = strings.TrimSuffix(base, filepath.Ext(base))
 	}
 	if err := compileBinary(opts, outBin, stdio); err != nil {
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 1
 	}
 	return 0
@@ -362,19 +362,19 @@ func runExec(args []string, stdio IO) int {
 			printUsage(stdio.Stdout)
 			return 0
 		}
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 2
 	}
 	tmpDir, err := os.MkdirTemp("", "batt-run-*")
 	if err != nil {
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 1
 	}
 	defer os.RemoveAll(tmpDir)
 
 	binPath := filepath.Join(tmpDir, "app")
 	if err := compileBinary(opts, binPath, stdio); err != nil {
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 1
 	}
 
@@ -386,7 +386,7 @@ func runExec(args []string, stdio IO) int {
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			return exitErr.ExitCode()
 		}
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 1
 	}
 	return 0
@@ -413,12 +413,12 @@ func runVerify(args []string, stdio IO) int {
 			printUsage(stdio.Stdout)
 			return 0
 		}
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 2
 	}
 	prog, m, err := loadAndCheck(opts.file, opts.platformPaths)
 	if err != nil {
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 1
 	}
 
@@ -434,7 +434,7 @@ func runVerify(args []string, stdio IO) int {
 
 	tmpDir, err := os.MkdirTemp("", "batt-verify-*")
 	if err != nil {
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 1
 	}
 	defer os.RemoveAll(tmpDir)
@@ -444,7 +444,7 @@ func runVerify(args []string, stdio IO) int {
 	appCPath := filepath.Join(tmpDir, "app.c")
 
 	if err := os.WriteFile(headerPath, []byte(codegen.EmitHeader(prog.Platform)), 0o644); err != nil {
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 1
 	}
 
@@ -453,14 +453,14 @@ func runVerify(args []string, stdio IO) int {
 
 	if len(mockPaths) > 0 {
 		if err := os.WriteFile(appCPath, []byte(appSrc), 0o644); err != nil {
-			fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+			fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 			return 1
 		}
 		cbmcArgs := []string{"-I", tmpDir, appCPath}
 		cbmcArgs = append(cbmcArgs, mockPaths...)
 		cbmcArgs = append(cbmcArgs, baseArgs...)
 
-		fmt.Fprintf(stdio.Stdout, "[batt verify] 対象: 全体（モックあり）, unwind=%d\n", unwind)
+		fmt.Fprintf(stdio.Stdout, "[batt verify] scope: full program (with mock), unwind=%d\n", unwind)
 		if code := execCBMC(opts.cbmc, cbmcArgs, stdio); code != 0 {
 			return code
 		}
@@ -474,9 +474,9 @@ func runVerify(args []string, stdio IO) int {
 			pureFuncs = append(pureFuncs, fn)
 		}
 	}
-	fmt.Fprintf(stdio.Stdout, "[batt verify] 対象: 純粋関数のみ（モック未提供のためエフェクト関数・入口関数は未検証）, unwind=%d\n", unwind)
+	fmt.Fprintf(stdio.Stdout, "[batt verify] scope: pure functions only (no platform mock; effect/entry functions not verified), unwind=%d\n", unwind)
 	if len(pureFuncs) == 0 {
-		fmt.Fprintln(stdio.Stdout, "[batt verify] 検証対象の純粋関数はありません")
+		fmt.Fprintln(stdio.Stdout, "[batt verify] no pure functions to verify")
 		return 0
 	}
 
@@ -486,14 +486,14 @@ func runVerify(args []string, stdio IO) int {
 		combined.WriteString(codegen.EmitPureHarness(prog, fn))
 	}
 	if err := os.WriteFile(appCPath, combined.Bytes(), 0o644); err != nil {
-		fmt.Fprintf(stdio.Stderr, "エラー: %v\n", err)
+		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 1
 	}
 
 	for _, fn := range pureFuncs {
 		cbmcArgs := []string{"-I", tmpDir, appCPath, "--function", "batt_verify_" + fn.Name}
 		cbmcArgs = append(cbmcArgs, baseArgs...)
-		fmt.Fprintf(stdio.Stdout, "[batt verify] 純粋関数 %s を検証中...\n", fn.Name)
+		fmt.Fprintf(stdio.Stdout, "[batt verify] verifying pure function %s...\n", fn.Name)
 		if code := execCBMC(opts.cbmc, cbmcArgs, stdio); code != 0 {
 			return code
 		}
@@ -509,7 +509,7 @@ func execCBMC(cbmcBin string, args []string, stdio IO) int {
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			return exitErr.ExitCode()
 		}
-		fmt.Fprintf(stdio.Stderr, "エラー: CBMC の起動に失敗しました (%s): %v\n", cbmcBin, err)
+		fmt.Fprintf(stdio.Stderr, "error: failed to run CBMC (%s): %v\n", cbmcBin, err)
 		return 1
 	}
 	return 0

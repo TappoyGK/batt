@@ -81,7 +81,7 @@ func TestVerifyWithFakeCBMC(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("verify failed (code %d): %s", code, errBuf.String())
 	}
-	if !strings.Contains(out.String(), "全体（モックあり）") || !strings.Contains(out.String(), "--unwind 8") {
+	if !strings.Contains(out.String(), "scope: full program (with mock)") || !strings.Contains(out.String(), "--unwind 8") {
 		t.Fatalf("unexpected verify output:\n%s", out.String())
 	}
 
@@ -112,7 +112,7 @@ func TestVerifyWithFakeCBMC(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("verify (no mock) failed (code %d): %s", code, errBuf.String())
 	}
-	if !strings.Contains(out.String(), "純粋関数のみ") || !strings.Contains(out.String(), "--function batt_verify_pure_id") {
+	if !strings.Contains(out.String(), "scope: pure functions only") || !strings.Contains(out.String(), "--function batt_verify_pure_id") {
 		t.Fatalf("unexpected verify (no mock) output:\n%s", out.String())
 	}
 }

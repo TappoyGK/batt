@@ -79,7 +79,7 @@ fn run(e: mut E;) -> Status {
     e.#write("x")
     return Status.Ok
 }`,
-			wantSub: "直接選択",
+			wantSub: "direct selection",
 		},
 		{
 			name: "missing hash on mutating op",
@@ -97,7 +97,7 @@ fn run(e: mut E;) -> Status {
     e->#write(Status.Ok)
     return Status.Ok
 }`,
-			wantSub: "一致しません",
+			wantSub: "type mismatch",
 		},
 		{
 			name: "deref void call",
@@ -106,7 +106,7 @@ fn run(e: mut E;) -> Status {
     e->#write(*e->#write("x"))
     return Status.Ok
 }`,
-			wantSub: "戻り値のない呼び出し",
+			wantSub: "void call",
 		},
 		{
 			name: "unused effect param",
@@ -114,7 +114,7 @@ fn run(e: mut E;) -> Status {
 fn run(e: mut E;) -> Status {
     return Status.Ok
 }`,
-			wantSub: "使用されていません",
+			wantSub: "unused effect parameter",
 		},
 		{
 			name: "effect param on right side of semi",
@@ -125,7 +125,7 @@ fn bad(e: mut E) {
 fn run(_: mut E;) -> Status {
     return Status.Ok
 }`,
-			wantSub: "';' の左側",
+			wantSub: "before ';'",
 		},
 		{
 			name: "pure param on left side of semi",
@@ -136,7 +136,7 @@ fn bad(s: text;) {
 fn run(_: mut E;) -> Status {
     return Status.Ok
 }`,
-			wantSub: "エフェクト型のみ",
+			wantSub: "only effect types",
 		},
 		{
 			name: "blank ident referenced in expr",
@@ -145,7 +145,7 @@ fn run(_: mut E;) -> Status {
     _->#write("x")
     return Status.Ok
 }`,
-			wantSub: "ブランク識別子",
+			wantSub: "blank identifier",
 		},
 		{
 			name: "missing return statement",
@@ -153,7 +153,7 @@ fn run(_: mut E;) -> Status {
 fn run(e: mut E;) -> Status {
     e->#write("x")
 }`,
-			wantSub: "return 文で終わる",
+			wantSub: "must end with a return statement",
 		},
 	}
 
