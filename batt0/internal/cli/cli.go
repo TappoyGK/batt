@@ -430,32 +430,32 @@ func BuildCBMCBaseArgs(unwind int, extra []string) []string {
 	return args
 }
 
-type nestedLoopInfo struct {
+type unannotatedLoopInfo struct {
 	pos   token.Pos
 	depth int
 }
 
-func findNestedLoops(stmts []ast.Stmt, depth int) []nestedLoopInfo {
-	var res []nestedLoopInfo
+func findUnannotatedLoops(stmts []ast.Stmt, depth int) []unannotatedLoopInfo {
+	var res []unannotatedLoopInfo
 	for _, st := range stmts {
 		switch s := st.(type) {
 		case *ast.WhileStmt:
 			nextDepth := depth + 1
-			if nextDepth >= 2 && len(s.Invariants) == 0 {
-				res = append(res, nestedLoopInfo{pos: s.Pos, depth: nextDepth})
+			if len(s.Invariants) == 0 {
+				res = append(res, unannotatedLoopInfo{pos: s.Pos, depth: nextDepth})
 			}
-			res = append(res, findNestedLoops(s.Body.Stmts, nextDepth)...)
+			res = append(res, findUnannotatedLoops(s.Body.Stmts, nextDepth)...)
 		case *ast.IfStmt:
-			res = append(res, findNestedLoops(s.Then.Stmts, depth)...)
+			res = append(res, findUnannotatedLoops(s.Then.Stmts, depth)...)
 			if s.ElseIf != nil {
-				res = append(res, findNestedLoops([]ast.Stmt{s.ElseIf}, depth)...)
+				res = append(res, findUnannotatedLoops([]ast.Stmt{s.ElseIf}, depth)...)
 			}
 			if s.ElseBody != nil {
-				res = append(res, findNestedLoops(s.ElseBody.Stmts, depth)...)
+				res = append(res, findUnannotatedLoops(s.ElseBody.Stmts, depth)...)
 			}
 		case *ast.MatchStmt:
 			for _, arm := range s.Arms {
-				res = append(res, findNestedLoops(arm.Body.Stmts, depth)...)
+				res = append(res, findUnannotatedLoops(arm.Body.Stmts, depth)...)
 			}
 		}
 	}
@@ -464,12 +464,20 @@ func findNestedLoops(stmts []ast.Stmt, depth int) []nestedLoopInfo {
 
 func printSlowHints(w io.Writer, fnName string, fn *ast.FuncDecl, ci bool) {
 	if fn != nil {
-		loops := findNestedLoops(fn.Body.Stmts, 0)
-		for _, nl := range loops {
-			fmt.Fprintf(w, "  hint: %s: nested loop (depth %d) inside %s\n", nl.pos, nl.depth, fnName)
+		loops := findUnannotatedLoops(fn.Body.Stmts, 0)
+		hasNested := false
+		for _, l := range loops {
+			if l.depth >= 2 {
+				hasNested = true
+				fmt.Fprintf(w, "  hint: %s: nested loop (depth %d) inside %s\n", l.pos, l.depth, fnName)
+			} else {
+				fmt.Fprintf(w, "  hint: %s: loop without `invariant` inside %s\n", l.pos, fnName)
+			}
 		}
-		if len(loops) > 0 {
+		if hasNested {
 			fmt.Fprintf(w, "  hint: extract the inner loop into a pure function with `ensures`, add a loop `invariant`, or use `--unwind`\n")
+		} else if len(loops) > 0 {
+			fmt.Fprintf(w, "  hint: add a loop `invariant` for unbounded proof, or adjust `--unwind`\n")
 		}
 	}
 	if !ci {

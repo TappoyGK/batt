@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"batt0/internal/parser"
 )
 
 func repoRoot(t *testing.T) string {
@@ -210,5 +212,32 @@ fn main_e(_: mut E;) -> S {
 	}
 	if !strings.Contains(out.String(), "VERIFICATION SUCCESSFUL") {
 		t.Fatalf("expected VERIFICATION SUCCESSFUL, got:\n%s", out.String())
+	}
+}
+
+func TestSlowHintForSingleLoop(t *testing.T) {
+	src := `platform p
+fn loop_only(n: i64) -> i64 {
+    let mut i: i64 = 0
+    while i < n {
+        i = i + 1
+    }
+    return i
+}
+`
+	tmp := t.TempDir()
+	btPath := filepath.Join(tmp, "a.bt")
+	if err := os.WriteFile(btPath, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sf, err := parser.ParseSource(btPath, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	printSlowHints(&buf, "loop_only", sf.Funcs[0], false)
+	if !strings.Contains(buf.String(), "loop without `invariant`") ||
+		!strings.Contains(buf.String(), "add a loop `invariant`") {
+		t.Fatalf("expected single-loop invariant hint, got:\n%s", buf.String())
 	}
 }
