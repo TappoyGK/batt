@@ -28,7 +28,9 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 | `i64` | `int64_t` | `<stdint.h>` |
 | `text` | `typedef struct { const uint8_t *ptr; size_t len; } batt_text;` | 不変な UTF-8 バイトスライス。文字列リテラルは静的定数と定数長へ変換する |
 | `type T` / `effect E` | `typedef struct batt_T batt_T;` / `typedef struct batt_E batt_E;` | 構造体本体はプラットフォーム側の `.c` で定義する |
-| `enum E { V = n, ... }` | `typedef enum batt_E : int32_t { batt_E_V = n, ... } batt_E;` | C23 の固定基礎型（`int32_t`）を用いる |
+| `struct S { f: T, ... }` | `typedef struct batt_S { <T の C 型> f; ... } batt_S;` | 値型としてそのまま渡す |
+| `enum E { V = n, ... }` | `typedef enum batt_E : int32_t { batt_E_V = n, ... } batt_E;` | 整数列挙型。C23 の固定基礎型（`int32_t`）を用いる |
+| `enum E { A(T), B, ... }` | `typedef struct batt_E { batt_E_tag tag; union { ... } data; } batt_E;` | タグ付き列挙型（ADT）。タグは `int32_t` 基礎型付き `enum` |
 | `type R = Base where ...` | `typedef <Base の C 型> batt_R;` | 基底型と同一レイアウト（実行時コストゼロ） |
 | `mut T` | `batt_T *` | 非更新操作のレシーバには `const batt_T *` を用いる |
 
@@ -38,6 +40,9 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 
 - `batt_text_len(batt_text s) -> int64_t`: `(int64_t)s.len` を返す。
 - `batt_text_byte(batt_text s, int64_t index) -> uint8_t`: CBMC 検証時（`#ifdef __CPROVER__`）に `index >= 0 && (size_t)index < s.len` を `__CPROVER_assert` で検査したうえで `s.ptr[index]` を返す。
+- `batt_text_eq(batt_text a, batt_text b) -> bool`: 長さと全バイトが一致すれば `true` を返す。
+- `batt_text_starts_with(batt_text s, batt_text prefix) -> bool`: 先頭が `prefix` と一致すれば `true` を返す。
+- `batt_text_ends_with(batt_text s, batt_text suffix) -> bool`: 末尾が `suffix` と一致すれば `true` を返す。
 
 ### 関数のマングリングと呼び出し規約
 
@@ -57,7 +62,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 ### 形式検証（CBMC）
 
 生成した C23 コードに対して **CBMC** で有界モデル検査を行う。
-既定で `--bounds-check`・`--pointer-check`・`--signed-overflow-check`・`--unwinding-assertions` を有効化する。
+既定で `--bounds-check`・`--pointer-check`・`--signed-overflow-check`・`--div-by-zero-check`・`--unwinding-assertions` を有効化する。
 
 - **契約（`requires` / `ensures`）および精緻型（`where`）の変換**: すべて `#ifdef __CPROVER__` 内に生成し、通常ビルド（Clang）の実行時オーバーヘッドをゼロに保つ。
   - 関数入口では `requires` および精緻型仮引数の `where` 述語を `__CPROVER_assume(...)` として展開する。

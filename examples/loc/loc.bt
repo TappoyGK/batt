@@ -1,55 +1,207 @@
 platform loc
 
-fn count_lines(s: text) -> LineCount
-    ensures result <= s.len()
+enum Lang {
+    Batt,
+    Go,
+    C,
+    Markdown,
+    Other,
+}
+
+fn detect_lang(path: text) -> Lang {
+    if path.ends_with(".bt") || path.ends_with(".bp") {
+        return Lang.Batt
+    }
+    if path.ends_with(".go") {
+        return Lang.Go
+    }
+    if path.ends_with(".c") || path.ends_with(".h") {
+        return Lang.C
+    }
+    if path.ends_with(".md") {
+        return Lang.Markdown
+    }
+    return Lang.Other
+}
+
+fn is_space(b: u8) -> bool {
+    return b == ' ' || b == '\t' || b == '\r'
+}
+
+fn has_slash_comment(lang: Lang) -> bool {
+    match lang {
+        Lang.Batt => {
+            return true
+        }
+        Lang.Go => {
+            return true
+        }
+        Lang.C => {
+            return true
+        }
+        Lang.Markdown => {
+            return false
+        }
+        Lang.Other => {
+            return false
+        }
+    }
+}
+
+fn count_file(s: text, lang: Lang) -> FileStats
+    ensures result.code + result.blank + result.comment <= s.len()
 {
     let n: i64 = s.len()
+    let slash_comment: bool = has_slash_comment(lang)
     let mut i: i64 = 0
-    let mut lines: LineCount = 0
+    let mut code: LineCount = 0
+    let mut blank: LineCount = 0
+    let mut comment: LineCount = 0
+
     while i < n {
-        if s.byte(i) == '\n' {
-            lines = lines + 1
+        // Skip leading whitespace on this line
+        while i < n && is_space(s.byte(i)) {
+            i = i + 1
         }
-        i = i + 1
+        if i >= n {
+            // Trailing spaces on the final line without newline
+            blank = blank + 1
+            break
+        }
+        if s.byte(i) == '\n' {
+            blank = blank + 1
+            i = i + 1
+            continue
+        }
+        if slash_comment && i + 1 < n && s.byte(i) == '/' && s.byte(i + 1) == '/' {
+            comment = comment + 1
+        } else {
+            code = code + 1
+        }
+        // Advance to end of line
+        while i < n && s.byte(i) != '\n' {
+            i = i + 1
+        }
+        if i < n {
+            i = i + 1
+        }
     }
-    if n > 0 && s.byte(n - 1) != '\n' {
-        lines = lines + 1
+
+    return FileStats {
+        code: code,
+        blank: blank,
+        comment: comment,
     }
-    return lines
+}
+
+fn add_stats(a: FileStats, b: FileStats) -> FileStats {
+    return FileStats {
+        code: a.code + b.code,
+        blank: a.blank + b.blank,
+        comment: a.comment + b.comment,
+    }
+}
+
+fn zero_stats() -> FileStats {
+    return FileStats {
+        code: 0,
+        blank: 0,
+        comment: 0,
+    }
 }
 
 fn loc_main(cli: mut Cli, fs: mut Fs;) -> LocStatus {
     let argc: ArgCount = cli->arg_count()
     if argc == 0 {
-        cli->#eprintln("usage: loc <file>...")
+        cli->#eprintln("usage: loc <file-or-dir>...")
         return LocStatus.UsageError
     }
-    let mut i: ArgIndex = 0
-    let mut total: LineCount = 0
+
+    let mut batt_files: FileCount = 0
+    let mut go_files: FileCount = 0
+    let mut c_files: FileCount = 0
+    let mut md_files: FileCount = 0
+    let mut other_files: FileCount = 0
+
+    let mut batt_stats: FileStats = zero_stats()
+    let mut go_stats: FileStats = zero_stats()
+    let mut c_stats: FileStats = zero_stats()
+    let mut md_stats: FileStats = zero_stats()
+    let mut other_stats: FileStats = zero_stats()
+
     let mut failed: bool = false
-    while i < argc {
-        let path: text = cli->arg(i)
-        let content: text = fs->#read_file(path)
-        match fs->status() {
-            FsStatus.Ok => {
-                let lines: LineCount = count_lines(content)
-                cli->#print_line_count(lines, path)
-                total = total + lines
+    let mut arg_i: ArgIndex = 0
+    while arg_i < argc {
+        let target: text = cli->arg(arg_i)
+        let nfiles: FileCount = fs->#collect(target)
+        let mut fi: ArgIndex = 0
+        while fi < nfiles {
+            let path: text = fs->collected_path(fi)
+            let lang: Lang = detect_lang(path)
+            match fs->#read_file(path) {
+                ReadResult.Ok(content) => {
+                    let st: FileStats = count_file(content, lang)
+                    match lang {
+                        Lang.Batt => {
+                            batt_files = batt_files + 1
+                            batt_stats = add_stats(batt_stats, st)
+                        }
+                        Lang.Go => {
+                            go_files = go_files + 1
+                            go_stats = add_stats(go_stats, st)
+                        }
+                        Lang.C => {
+                            c_files = c_files + 1
+                            c_stats = add_stats(c_stats, st)
+                        }
+                        Lang.Markdown => {
+                            md_files = md_files + 1
+                            md_stats = add_stats(md_stats, st)
+                        }
+                        Lang.Other => {
+                            other_files = other_files + 1
+                            other_stats = add_stats(other_stats, st)
+                        }
+                    }
+                }
+                ReadResult.NotFound => {
+                    cli->#eprintln("error: file not found")
+                    failed = true
+                }
+                ReadResult.IoError => {
+                    cli->#eprintln("error: failed to read file")
+                    failed = true
+                }
             }
-            FsStatus.NotFound => {
-                cli->#eprintln("error: file not found")
-                failed = true
-            }
-            FsStatus.IoError => {
-                cli->#eprintln("error: failed to read file")
-                failed = true
-            }
+            fi = fi + 1
         }
-        i = i + 1
+        arg_i = arg_i + 1
     }
-    if argc > 1 {
-        cli->#print_line_count(total, "total")
+
+    cli->#print_header()
+    if batt_files > 0 {
+        cli->#print_stats("batt", batt_files, batt_stats)
     }
+    if go_files > 0 {
+        cli->#print_stats("Go", go_files, go_stats)
+    }
+    if c_files > 0 {
+        cli->#print_stats("C", c_files, c_stats)
+    }
+    if md_files > 0 {
+        cli->#print_stats("Markdown", md_files, md_stats)
+    }
+    if other_files > 0 {
+        cli->#print_stats("Other", other_files, other_stats)
+    }
+
+    let total_files: FileCount = batt_files + go_files + c_files + md_files + other_files
+    let mut total_stats: FileStats = add_stats(batt_stats, go_stats)
+    total_stats = add_stats(total_stats, c_stats)
+    total_stats = add_stats(total_stats, md_stats)
+    total_stats = add_stats(total_stats, other_stats)
+    cli->#print_stats("Total", total_files, total_stats)
+
     if failed {
         return LocStatus.IoError
     }
