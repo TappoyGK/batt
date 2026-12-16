@@ -15,42 +15,15 @@ type BuildConfig struct {
 	LDFlags   []string
 }
 
-type VerifyConfig struct {
-	Unwind int
-	MaxLen int
-}
-
 type Manifest struct {
-	Dir      string
-	Name     string
-	Version  string
-	BP       string
-	Impl     []string
-	Mock     []string
-	Build    BuildConfig
-	BuildOS  map[string]BuildConfig
-	Verify   VerifyConfig
-	VerifyCI VerifyConfig
-}
-
-func (m *Manifest) EffectiveVerify(ci bool) VerifyConfig {
-	cfg := m.Verify
-	if ci {
-		if m.VerifyCI.Unwind > 0 {
-			cfg.Unwind = m.VerifyCI.Unwind
-		}
-		if m.VerifyCI.MaxLen > 0 {
-			cfg.MaxLen = m.VerifyCI.MaxLen
-		}
-	}
-	if cfg.MaxLen == 0 {
-		if ci {
-			cfg.MaxLen = 4
-		} else {
-			cfg.MaxLen = 2
-		}
-	}
-	return cfg
+	Dir     string
+	Name    string
+	Version string
+	BP      string
+	Impl    []string
+	Mock    []string
+	Build   BuildConfig
+	BuildOS map[string]BuildConfig
 }
 
 func (m *Manifest) EffectiveBuild() BuildConfig {
@@ -192,40 +165,6 @@ func ParseManifest(filename, content string) (*Manifest, error) {
 		case "build":
 			if err := applyBuildKey(&m.Build, key, val); err != nil {
 				return nil, fmt.Errorf("%s:%d: %w", filename, lineNum, err)
-			}
-		case "verify":
-			switch key {
-			case "unwind":
-				n, err := strconv.Atoi(val)
-				if err != nil || n <= 0 {
-					return nil, fmt.Errorf("%s:%d: unwind must be a positive integer", filename, lineNum)
-				}
-				m.Verify.Unwind = n
-			case "max_len":
-				n, err := strconv.Atoi(val)
-				if err != nil || n <= 0 {
-					return nil, fmt.Errorf("%s:%d: max_len must be a positive integer", filename, lineNum)
-				}
-				m.Verify.MaxLen = n
-			default:
-				return nil, fmt.Errorf("%s:%d: unknown key %q in [verify]", filename, lineNum, key)
-			}
-		case "verify.ci":
-			switch key {
-			case "unwind":
-				n, err := strconv.Atoi(val)
-				if err != nil || n <= 0 {
-					return nil, fmt.Errorf("%s:%d: unwind must be a positive integer", filename, lineNum)
-				}
-				m.VerifyCI.Unwind = n
-			case "max_len":
-				n, err := strconv.Atoi(val)
-				if err != nil || n <= 0 {
-					return nil, fmt.Errorf("%s:%d: max_len must be a positive integer", filename, lineNum)
-				}
-				m.VerifyCI.MaxLen = n
-			default:
-				return nil, fmt.Errorf("%s:%d: unknown key %q in [verify.ci]", filename, lineNum, key)
 			}
 		default:
 			if strings.HasPrefix(section, "build.") {

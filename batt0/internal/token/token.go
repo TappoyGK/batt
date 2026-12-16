@@ -27,7 +27,6 @@ const (
 	FALSE
 	FN
 	IF
-	INVARIANT
 	KEEP
 	LET
 	MATCH
@@ -96,7 +95,6 @@ var kindNames = map[Kind]string{
 	FALSE:    "false",
 	FN:       "fn",
 	IF:       "if",
-	INVARIANT: "invariant",
 	KEEP:     "keep",
 	LET:      "let",
 	MATCH:    "match",
@@ -163,7 +161,6 @@ var keywords = map[string]Kind{
 	"false":     FALSE,
 	"fn":        FN,
 	"if":        IF,
-	"invariant": INVARIANT,
 	"keep":      KEEP,
 	"let":       LET,
 	"match":     MATCH,

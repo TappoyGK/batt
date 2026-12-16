@@ -139,7 +139,51 @@ func (t Type) IsRefined() bool {
 }
 
 func (t Type) NeedsHashArg() bool {
-	return (t.IsPtr || t.IsSlice) && t.IsMut
+	return t.ContainsMutRef()
+}
+
+func readOnlyView(pos token.Pos, t Type) (Type, error) {
+	if (t.IsPtr || t.IsSlice) && t.IsMut {
+		t.IsMut = false
+		return t, nil
+	}
+	if t.ContainsMutRef() {
+		return Type{}, fmt.Errorf("%s: cannot read value of type %s containing mutable references through read-only reference", pos, t)
+	}
+	return t, nil
+}
+
+func (t Type) ContainsMutRef() bool {
+	return t.containsMutRefSeen(map[*NamedType]bool{})
+}
+
+func (t Type) containsMutRefSeen(seen map[*NamedType]bool) bool {
+	if t.IsPtr || t.IsSlice {
+		return t.IsMut
+	}
+	if t.Named == nil {
+		return false
+	}
+	u := t.Named.Underlying()
+	if seen[u] {
+		return false
+	}
+	seen[u] = true
+	switch u.Kind {
+	case KindStruct:
+		for _, f := range u.FieldList {
+			if f.Type.containsMutRefSeen(seen) {
+				return true
+			}
+		}
+	case KindTaggedEnum:
+		for _, v := range u.VariantList {
+			if v.Payload != nil && v.Payload.containsMutRefSeen(seen) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (t Type) ContainsArenaRef() bool {
@@ -228,47 +272,16 @@ type OpInfo struct {
 }
 
 type FuncInfo struct {
-	Module                  string     // empty for main .bt
-	RecvType                *NamedType // non-nil for struct/enum methods
-	RecvMutate              bool
-	CName                   string // e.g. "batt_cli_main", "batt_fn_foo", "batt_m_lex_tokenize"
-	Decl                    *ast.FuncDecl
-	HeaderDecl              *ast.FuncSigDecl // non-nil when public in .bh
-	Sig                     ResolvedSig
-	IsEntry                 bool
-	IsPublic                bool
-	Entry                   *EntryInfo // non-nil when IsEntry
-	IsRecursive             bool
-	RecursionGroup          int    // > 0 for recursive SCC members
-	UnverifiedReason        string // non-empty when this recursive function is out of verification scope
-	ReachesUnverifiedReason string // non-empty when this function reaches an unverified recursive function
-}
-
-func (fi *FuncInfo) HasMutPureParam() bool {
-	for _, pt := range fi.Sig.PureParams {
-		if pt.IsMut {
-			return true
-		}
-	}
-	return false
-}
-
-func (fi *FuncInfo) DisplayName() string {
-	name := fi.Decl.Name
-	if fi.RecvType != nil {
-		name = fi.RecvType.Name + "." + name
-	}
-	if fi.Module != "" {
-		name = fi.Module + "." + name
-	}
-	return name
-}
-
-func (fi *FuncInfo) EffectiveUnverifiedReason() string {
-	if fi.UnverifiedReason != "" {
-		return fi.UnverifiedReason
-	}
-	return fi.ReachesUnverifiedReason
+	Module     string     // empty for main .bt
+	RecvType   *NamedType // non-nil for struct/enum methods
+	RecvMutate bool
+	CName      string // e.g. "batt_cli_main", "batt_fn_foo", "batt_m_lex_tokenize"
+	Decl       *ast.FuncDecl
+	HeaderDecl *ast.FuncSigDecl // non-nil when public in .bh
+	Sig        ResolvedSig
+	IsEntry    bool
+	IsPublic   bool
+	Entry      *EntryInfo // non-nil when IsEntry
 }
 
 type ModuleInfo struct {
@@ -475,9 +488,6 @@ func CheckProgram(pf *ast.PlatformFile, modules []*ast.Module, sf *ast.SourceFil
 		return nil, err
 	}
 	if err := c.checkSource(sf); err != nil {
-		return nil, err
-	}
-	if err := analyzeRecursion(prog); err != nil {
 		return nil, err
 	}
 	return prog, nil
@@ -1814,32 +1824,6 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		if !condType.Underlying().Equal(boolT) {
 			return fmt.Errorf("%s: while condition must be bool, got %s", s.Cond.Span(), condType)
 		}
-		if len(s.Invariants) > 0 {
-			prevInContract := c.inContract
-			prevAllowResult := c.allowResult
-			prevAllowSelf := c.allowSelf
-			c.inContract = true
-			c.allowResult = false
-			c.allowSelf = false
-			for _, inv := range s.Invariants {
-				it, _, _, err := c.checkExprExpected(inv, &boolT)
-				if err != nil {
-					c.inContract = prevInContract
-					c.allowResult = prevAllowResult
-					c.allowSelf = prevAllowSelf
-					return err
-				}
-				if !it.Underlying().Equal(boolT) {
-					c.inContract = prevInContract
-					c.allowResult = prevAllowResult
-					c.allowSelf = prevAllowSelf
-					return fmt.Errorf("%s: loop invariant must be bool, got %s", inv.Span(), it)
-				}
-			}
-			c.inContract = prevInContract
-			c.allowResult = prevAllowResult
-			c.allowSelf = prevAllowSelf
-		}
 		c.loopDepth++
 		err = c.checkBlock(s.Body)
 		c.loopDepth--
@@ -2267,6 +2251,12 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 			return Type{}, false, 0, fmt.Errorf("%s: slice index must be i64, got %s", e.Index.Span(), idxT)
 		}
 		elemType := Type{Named: xt.Named}
+		if !xt.IsMut {
+			elemType, err = readOnlyView(e.Pos, elemType)
+			if err != nil {
+				return Type{}, false, 0, err
+			}
+		}
 		d := 0
 		if elemType.ContainsArenaRef() {
 			d = xd
@@ -2338,6 +2328,12 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 			return Type{}, false, 0, fmt.Errorf("%s: cannot dereference non-pointer type %s", e.Pos, t)
 		}
 		deref := Type{IsPtr: false, IsMut: false, Named: t.Named}
+		if !t.IsMut {
+			deref, err = readOnlyView(e.Pos, deref)
+			if err != nil {
+				return Type{}, false, 0, err
+			}
+		}
 		if !deref.ContainsArenaRef() {
 			d = 0
 		}
@@ -2443,17 +2439,24 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 				if !ok {
 					return Type{}, false, 0, fmt.Errorf("%s: struct %q has no field %q", e.Pos, u.Name, e.Name)
 				}
+				ft := fi.Type
+				if !xt.IsMut {
+					ft, err = readOnlyView(e.Pos, ft)
+					if err != nil {
+						return Type{}, false, 0, err
+					}
+				}
 				c.prog.Selectors[e] = &SelectorResolution{
 					IsField: true,
 					Arrow:   true,
 					Field:   fi,
 				}
 				fd := 0
-				if fi.Type.ContainsArenaRef() {
+				if ft.ContainsArenaRef() {
 					fd = xd
 				}
-				c.prog.ExprTypes[e] = fi.Type
-				return fi.Type, false, fd, nil
+				c.prog.ExprTypes[e] = ft
+				return ft, false, fd, nil
 			}
 			if !e.Arrow && !xt.IsPtr && u.Kind == KindStruct {
 				fi, ok := u.Fields[e.Name]

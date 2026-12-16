@@ -72,9 +72,9 @@ identifier = letter { letter | digit } .
 
 ```text
 arena     as        break     continue  effect    else      ensures   entry
-enum      false     fn        if        invariant keep      let       match
-mut       new       platform  requires  result    return    self      struct
-true      type      use       where     while
+enum      false     fn        if        keep      let       match     mut
+new       platform  requires  result    return    self      struct    true
+type      use       where     while
 ```
 
 ### 演算子と区切り記号
@@ -304,9 +304,7 @@ ContractClause = ( "requires" | "ensures" ) Expression .
 - 各条件式は `bool` 型でなければならず、**純粋式**のみ記述できる（エフェクト型の操作および `;` を持つ関数の呼び出しは不可）。
 - `requires` の式ではその宣言の仮引数を参照できる。`result` は参照できない。
 - `ensures` の式ではその宣言の仮引数に加え、戻り値のある宣言では専用名 `result`（戻り値の型）を参照できる。戻り値のない宣言で `result` を参照するとコンパイル時エラーである。
-- 契約式から、同じ再帰グループ（自己再帰・相互再帰の強連結成分）に属する関数・メソッドを呼び出すことはできない（コンパイル時エラー）。
-- 関数本体や呼び出し側での契約検査は検証時に評価される。
-- 再帰関数（自己再帰および相互再帰）の契約検証では停止性は検査せず、**戻った場合に限り契約が成り立つことを検査する（部分正当性）**。`mut T*` / `mut T[]` 引数を持つ再帰関数、更新メソッド（`#`）の再帰、およびエフェクト引数（`;`）を持つ再帰関数は、現時点では契約置換による検証の対象外（`UNVERIFIED`）とする。
+- 関数本体や呼び出し側での契約検査は、既定で実行時に評価される（違反時は位置とメッセージを標準エラー出力へ出して `abort()` する）。`--no-contracts`（契約・精緻型のみ無効化）または `--unchecked`（境界・オーバーフロー・ゼロ除算を含む全検査を無効化）で無効化でき、無効化時は単に検査を行わない。
 
 ### 入口関数の宣言
 
@@ -423,7 +421,7 @@ fn make_val() -> i64* {
 選択は列挙型のバリアント、構造体のフィールド、または型に属する操作を選ぶ。
 
 - **列挙バリアントの選択**: 列挙型 `T` に対して、ペイロードを持たないバリアント `m` は `T.m` で型 `T` の値を表す。ペイロード型 `P` を持つバリアント `m` は `T.m(expr)` で型 `T` の値を構築する。
-- **フィールド選択**: 構造体型 `S` の式 `x` に対して、`x.field` はフィールド `field` の値を表す。`S*` または `mut S*` に対しては `p->field` で `(*p).field` と等価にフィールドを選択できる。
+- **フィールド選択**: 構造体型 `S` の式 `x` に対して、`x.field` はフィールド `field` の値を表す。`S*` または `mut S*` に対しては `p->field` で `(*p).field` と等価にフィールドを選択できる。読み取り専用のポインタやスライス（`T*` / `T[]`）の先から読んだ値（`p->field`・`*p`・`a[i]`・`match *h` 等）では、`mut T*` / `mut T[]` は読み取り専用（`T*` / `T[]`）になり、内部に `mut` 参照を含む構造体・列挙型を値として取り出すことはできない（コンパイル時エラー）。
 - **直接選択（操作）**: 型 `T` の式 `x` に対して、`x.f` は操作 `T.f` を、`x.#f` は操作 `T.#f` を選択する。`x.#f` では `x` が更新可能でなければならない。組み込み型 `text` に対しては `len`・`byte`・`eq`・`starts_with`・`ends_with` を選択できる。
 - **参照を介する選択**: ポインタ型 `T*` または `mut T*` の式 `p` に対して、`p->f` は `(*p).f` と、`p->#f` は `(*p).#f` と等価である。`p->#f` は `mut T*` にのみ適用でき、`T*` に適用するとコンパイル時エラーである。
 
@@ -433,7 +431,7 @@ fn make_val() -> i64* {
 
 呼び出しは関数、選択した操作、またはペイロード付き列挙バリアントに実引数を渡す。実引数リストにおける `;` の有無、および左右それぞれの実引数の個数と型は、対応する仮引数と一致しなければならない。戻り値のない呼び出しは値が必要な位置に記述できない。
 
-**更新引数の `#` 明示**: 対応する仮引数の型が `mut T*` または `mut T[]` である実引数には、呼び出し側で `#` を付けなければならない（例: `inc(#a)`、`fill(#buf, 0)`、`helper(#cli; "hi")`）。`#` を付けた実引数は `mut T*` または `mut T[]` 型でなければならない。それ以外の仮引数（読み取り専用の `T*`・`T[]` や値型）に対応する実引数に `#` を付けるとコンパイル時エラーである。
+**更新引数の `#` 明示**: 対応する仮引数の型が `mut T*`、`mut T[]`、または内部に `mut` 参照を含む構造体・列挙型である実引数には、呼び出し側で `#` を付けなければならない（例: `inc(#a)`、`fill(#buf, 0)`、`mutate_wrap(#b)`、`helper(#cli; "hi")`）。それ以外の仮引数（読み取り専用の `T*`・`T[]` や `mut` 参照を含まない値型）に対応する実引数に `#` を付けるとコンパイル時エラーである。
 
 ### 添字アクセスと部分スライス
 
@@ -490,14 +488,10 @@ IfStmt = "if" Expression Block [ "else" ( IfStmt | Block ) ] .
 ### `while` 文
 
 ```ebnf
-WhileStmt       = "while" Expression [ newline InvariantList ] [ newline ] Block .
-InvariantList   = InvariantClause { newline InvariantClause } .
-InvariantClause = "invariant" Expression .
+WhileStmt = "while" Expression [ newline ] Block .
 ```
 
 条件式は `bool` 型でなければならない。条件式が `true` であるあいだブロックを繰り返し実行する。
-
-任意で 1 個以上のループ不変条件（`invariant`）を記述できる。各不変条件は `bool` 型の**純粋式**でなければならず、ループ開始前および各反復の末尾で常に成り立つことを検証時に検査する。
 
 ### `arena` 文
 

@@ -3,7 +3,7 @@
 [言語仕様](spec.md) で定めるプラットフォームを C23 で実装する。
 プラットフォームの作者は、型・入口関数・操作を宣言する `.bp`、
 実行を制御する C の `main` および操作の本体を定義する `.c`、
-必要に応じて CBMC 検証用モックの `.c`、およびこれらをまとめるマニフェスト `platform.toml` を
+必要に応じてテスト用モックの `.c`、およびこれらをまとめるマニフェスト `platform.toml` を
 1 つのフォルダに収めて提供する。
 
 ## プラットフォームの構成
@@ -16,7 +16,7 @@
   <name>.bp        # プラットフォーム宣言（必須）
   impl/            # 実行用 C23 実装（必須）
     ...
-  mock/            # CBMC 検証用モック（任意）
+  mock/            # テスト用モック（任意）
     ...
   modules/         # プラットフォーム同梱の batt モジュール（任意: *.bh / *.bt）
     ...
@@ -32,13 +32,9 @@
 | `version` | 必須 | プラットフォームのバージョン |
 | `bp` | 必須 | `.bp` ファイルの相対パス |
 | `impl` | 必須 | 実行用 C23 ソースファイルの配列 |
-| `mock` | 任意 | CBMC 検証用モック C ソースファイルの配列（省略時はモック未提供とみなす） |
+| `mock` | 任意 | テスト用モック C ソースファイルの配列（省略可） |
 | `[build].pkg_config` | 任意 | `pkg-config` で解決する外部 C ライブラリ名の配列 |
 | `[build].cflags` / `ldflags` | 任意 | Clang に渡す追加フラグ（`[build.macos]` / `[build.linux]` 等で OS 別指定可） |
-| `[verify].unwind` | 任意 | CBMC 検証時（既定・普段使い）のループ展開上限 |
-| `[verify].max_len` | 任意 | CBMC 検証時（既定）の純粋関数ハーネスが生成する `text`・スライス入力の最大長（既定: `2`） |
-| `[verify.ci].unwind` | 任意 | `batt verify --ci` 実行時のループ展開上限（省略時は `[verify].unwind` を使用） |
-| `[verify.ci].max_len` | 任意 | `batt verify --ci` 実行時の `text`・スライス入力の最大長（省略時は `[verify].max_len` または既定: `4`） |
 
 #### 外部 C ライブラリを使う例（`sdl_app/platform.toml`）
 
@@ -54,16 +50,9 @@ pkg_config = ["sdl3"]
 
 [build.macos]
 ldflags = ["-framework", "Cocoa"]
-
-[verify]
-unwind = 8
-
-[verify.ci]
-unwind = 16
 ```
 
 `build` / `run` 時は `pkg-config` 等の依存を解決して `impl` を Clang でリンクする。
-`verify` 時は外部 C ライブラリ（SDL3 等）をリンクせず、`mock` と生成 C コードだけを CBMC に渡す。
 
 ## 例 — `hello`
 
@@ -77,7 +66,6 @@ name = "hello"
 version = "0.1.0"
 bp = "hello.bp"
 impl = ["impl/hello.c"]
-mock = ["mock/hello.c"]
 ```
 
 ### プラットフォーム宣言（`hello/hello.bp`）
@@ -173,10 +161,6 @@ int main(void) {
 プラットフォーム側の操作に同じアリーナとアドレスが渡る。`batt_cli_main` が返した `CliStatus.Ok`
 （`batt_CliStatus_Ok`）をどう扱うかは `impl/hello.c` の `main` が定める。
 
-## ビルドと検証
+## ビルドと実行
 
-- **ビルド・実行**: `platform.toml` の `impl` と `[build]` 設定を用いて、プラットフォームとアプリケーションの生成 C ソースを Clang でコンパイル・リンクする。
-- **CBMC による検証**:
-  - 既定（普段使い）では `[verify]` の設定を使い、`--ci` 指定時は `[verify.ci]` の設定とマクロ `-DBATT_VERIFY_CI` を CBMC へ渡す（モック側で `#ifdef BATT_VERIFY_CI` により入力サイズ上限等を切り替えられる）。
-  - `platform.toml` に `mock` が定義されている場合（または検証時に独自モックを指定した場合）は、`hello.h` に従うモックと生成 C ソースを CBMC に渡し、純粋関数および入口関数（アプリ全体）を検証する。モデルが `cli_main` を呼び出す条件と各操作の振る舞いが検証結果の前提となる。
-  - `mock` が未定義の場合は、エフェクトを持たない純粋関数（`;` のない関数）のみを CBMC で検証し、エフェクト関数および入口関数が未検証であることを結果に明記する。
+- **ビルド・実行**: `platform.toml` の `impl` と `[build]` 設定を用いて、プラットフォームとアプリケーションの生成 C ソースを Clang でコンパイル・リンクする。既定では契約（`requires` / `ensures` / `where`）および境界・範囲検査が実行時に有効であり、`--unchecked` 指定時のみ無効化される。
