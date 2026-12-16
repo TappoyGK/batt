@@ -69,12 +69,10 @@ static int64_t batt_fn_inspect_toml(batt_arena *arena, batt_Cli *cli, batt_Fs *f
     case batt_ReadResult_tag_NotFound: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, path, INT64_C(0), INT64_C(0)), BATT_TEXT("file not found"))));
         return INT64_C(1);
-        break;
     }
     case batt_ReadResult_tag_IoError: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, path, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read file"))));
         return INT64_C(1);
-        break;
     }
     }
     batt_text content = _batt_m_0.data.Ok;
@@ -85,7 +83,6 @@ static int64_t batt_fn_inspect_toml(batt_arena *arena, batt_Cli *cli, batt_Fs *f
         batt_m_diag_Diag d = _batt_m_1.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_m_toml_Document doc = _batt_m_1.data.Ok;
@@ -135,12 +132,10 @@ static int64_t batt_fn_inspect_parse(batt_arena *arena, batt_Cli *cli, batt_Fs *
     case batt_ReadResult_tag_NotFound: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, path, INT64_C(0), INT64_C(0)), BATT_TEXT("file not found"))));
         return INT64_C(1);
-        break;
     }
     case batt_ReadResult_tag_IoError: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, path, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read file"))));
         return INT64_C(1);
-        break;
     }
     }
     batt_text content = _batt_m_3.data.Ok;
@@ -152,7 +147,6 @@ static int64_t batt_fn_inspect_parse(batt_arena *arena, batt_Cli *cli, batt_Fs *
             batt_m_diag_Diag d = _batt_m_4.data.Err;
             batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
             return INT64_C(1);
-            break;
         }
         }
         batt_m_ast_PlatformFile pf = _batt_m_4.data.Ok;
@@ -167,7 +161,6 @@ static int64_t batt_fn_inspect_parse(batt_arena *arena, batt_Cli *cli, batt_Fs *
             batt_m_diag_Diag d = _batt_m_5.data.Err;
             batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
             return INT64_C(1);
-            break;
         }
         }
         batt_m_ast_HeaderFile hf = _batt_m_5.data.Ok;
@@ -181,7 +174,6 @@ static int64_t batt_fn_inspect_parse(batt_arena *arena, batt_Cli *cli, batt_Fs *
         batt_m_diag_Diag d = _batt_m_6.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_m_ast_SourceFile sf = _batt_m_6.data.Ok;
@@ -197,12 +189,10 @@ static int64_t batt_fn_inspect_load(batt_arena *arena, batt_Cli *cli, batt_Fs *f
     case batt_ReadResult_tag_NotFound: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, main_path, INT64_C(0), INT64_C(0)), BATT_TEXT("file not found"))));
         return INT64_C(1);
-        break;
     }
     case batt_ReadResult_tag_IoError: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, main_path, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read file"))));
         return INT64_C(1);
-        break;
     }
     }
     batt_text content = _batt_m_7.data.Ok;
@@ -213,7 +203,6 @@ static int64_t batt_fn_inspect_load(batt_arena *arena, batt_Cli *cli, batt_Fs *f
         batt_m_diag_Diag d = _batt_m_8.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_m_ast_SourceFile sf = _batt_m_8.data.Ok;
@@ -228,7 +217,6 @@ static int64_t batt_fn_inspect_load(batt_arena *arena, batt_Cli *cli, batt_Fs *f
         batt_m_diag_Diag d = _batt_m_9.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_m_manifest_Manifest m = _batt_m_9.data.Ok;
@@ -239,12 +227,10 @@ static int64_t batt_fn_inspect_load(batt_arena *arena, batt_Cli *cli, batt_Fs *f
     case batt_ReadResult_tag_NotFound: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, bp_p, INT64_C(0), INT64_C(0)), BATT_TEXT("platform .bp file not found"))));
         return INT64_C(1);
-        break;
     }
     case batt_ReadResult_tag_IoError: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, bp_p, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read platform .bp file"))));
         return INT64_C(1);
-        break;
     }
     }
     batt_text bp_src = _batt_m_10.data.Ok;
@@ -255,7 +241,6 @@ static int64_t batt_fn_inspect_load(batt_arena *arena, batt_Cli *cli, batt_Fs *f
         batt_m_diag_Diag d = _batt_m_11.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_m_loader_LoadResult _batt_m_12 = batt_m_loader_load(arena, fs, sf, batt_m_strbuf_path_dir(arena, main_path), batt_m_manifest_modules_dir(arena, m));
@@ -265,7 +250,6 @@ static int64_t batt_fn_inspect_load(batt_arena *arena, batt_Cli *cli, batt_Fs *f
         batt_m_diag_Diag d = _batt_m_12.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_slice_m_loader_Module mods = _batt_m_12.data.Ok;
@@ -292,7 +276,6 @@ static int64_t batt_fn_run_check(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
                 batt_arena_leave(arena, _batt_am_0);
                 return _batt_result;
             }
-            break;
         }
         case batt_ReadResult_tag_IoError: {
             batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, main_path, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read file"))));
@@ -301,7 +284,6 @@ static int64_t batt_fn_run_check(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
                 batt_arena_leave(arena, _batt_am_0);
                 return _batt_result;
             }
-            break;
         }
         }
         batt_text content = _batt_m_13.data.Ok;
@@ -316,7 +298,6 @@ static int64_t batt_fn_run_check(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
                 batt_arena_leave(arena, _batt_am_0);
                 return _batt_result;
             }
-            break;
         }
         }
         batt_m_ast_SourceFile sf = _batt_m_14.data.Ok;
@@ -339,7 +320,6 @@ static int64_t batt_fn_run_check(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
                 batt_arena_leave(arena, _batt_am_0);
                 return _batt_result;
             }
-            break;
         }
         }
         batt_m_manifest_Manifest m = _batt_m_15.data.Ok;
@@ -354,7 +334,6 @@ static int64_t batt_fn_run_check(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
                 batt_arena_leave(arena, _batt_am_0);
                 return _batt_result;
             }
-            break;
         }
         case batt_ReadResult_tag_IoError: {
             batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, bp_p, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read platform .bp file"))));
@@ -363,7 +342,6 @@ static int64_t batt_fn_run_check(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
                 batt_arena_leave(arena, _batt_am_0);
                 return _batt_result;
             }
-            break;
         }
         }
         batt_text bp_src = _batt_m_16.data.Ok;
@@ -378,7 +356,6 @@ static int64_t batt_fn_run_check(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
                 batt_arena_leave(arena, _batt_am_0);
                 return _batt_result;
             }
-            break;
         }
         }
         batt_m_ast_PlatformFile pf = _batt_m_17.data.Ok;
@@ -393,7 +370,6 @@ static int64_t batt_fn_run_check(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
                 batt_arena_leave(arena, _batt_am_0);
                 return _batt_result;
             }
-            break;
         }
         }
         batt_slice_m_loader_Module mods = _batt_m_18.data.Ok;
@@ -408,7 +384,6 @@ static int64_t batt_fn_run_check(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
                 batt_arena_leave(arena, _batt_am_0);
                 return _batt_result;
             }
-            break;
         }
         }
         {
@@ -435,7 +410,6 @@ static int64_t batt_fn_run_emit_bp(batt_arena *arena, batt_Cli *cli, batt_Fs *fs
                 batt_arena_leave(arena, _batt_am_1);
                 return _batt_result;
             }
-            break;
         }
         case batt_ReadResult_tag_IoError: {
             batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, bp_path, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read file"))));
@@ -444,7 +418,6 @@ static int64_t batt_fn_run_emit_bp(batt_arena *arena, batt_Cli *cli, batt_Fs *fs
                 batt_arena_leave(arena, _batt_am_1);
                 return _batt_result;
             }
-            break;
         }
         }
         batt_text src = _batt_m_20.data.Ok;
@@ -459,7 +432,6 @@ static int64_t batt_fn_run_emit_bp(batt_arena *arena, batt_Cli *cli, batt_Fs *fs
                 batt_arena_leave(arena, _batt_am_1);
                 return _batt_result;
             }
-            break;
         }
         }
         batt_m_ast_PlatformFile pf = _batt_m_21.data.Ok;
@@ -483,12 +455,10 @@ static int64_t batt_fn_emit_loaded_source(batt_arena *arena, batt_Cli *cli, batt
     case batt_ReadResult_tag_NotFound: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, bp_p, INT64_C(0), INT64_C(0)), BATT_TEXT("platform .bp file not found"))));
         return INT64_C(1);
-        break;
     }
     case batt_ReadResult_tag_IoError: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, bp_p, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read platform .bp file"))));
         return INT64_C(1);
-        break;
     }
     }
     batt_text bp_src = _batt_m_22.data.Ok;
@@ -499,7 +469,6 @@ static int64_t batt_fn_emit_loaded_source(batt_arena *arena, batt_Cli *cli, batt
         batt_m_diag_Diag d = _batt_m_23.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_m_ast_PlatformFile pf = _batt_m_23.data.Ok;
@@ -510,7 +479,6 @@ static int64_t batt_fn_emit_loaded_source(batt_arena *arena, batt_Cli *cli, batt
         batt_m_diag_Diag d = _batt_m_24.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_slice_m_loader_Module mods = _batt_m_24.data.Ok;
@@ -521,7 +489,6 @@ static int64_t batt_fn_emit_loaded_source(batt_arena *arena, batt_Cli *cli, batt
         batt_m_diag_Diag d = _batt_m_25.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_m_checker_CheckedProgram prog = _batt_m_25.data.Ok;
@@ -534,7 +501,6 @@ static int64_t batt_fn_emit_loaded_source(batt_arena *arena, batt_Cli *cli, batt
     default: {
         batt_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated header"));
         return INT64_C(1);
-        break;
     }
     }
     batt_IoStatus _batt_m_27 = batt_Fs_write_file(arena, fs, batt_m_strbuf_path_join(arena, out_dir, plat_hdr_name), batt_m_codegen_emit_platform_header(arena, prog, hdr_name, false));
@@ -543,7 +509,6 @@ static int64_t batt_fn_emit_loaded_source(batt_arena *arena, batt_Cli *cli, batt
     default: {
         batt_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write platform header"));
         return INT64_C(1);
-        break;
     }
     }
     int64_t mi = INT64_C(0);
@@ -556,7 +521,6 @@ static int64_t batt_fn_emit_loaded_source(batt_arena *arena, batt_Cli *cli, batt
         default: {
             batt_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated module header"));
             return INT64_C(1);
-            break;
         }
         }
         batt_text mod_c_file = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("mod_"), (_batt_slice_get_m_checker_ModuleInfo((prog.modules), mi, __FILE__, __LINE__).name), BATT_TEXT(".c") }, 3);
@@ -567,7 +531,6 @@ static int64_t batt_fn_emit_loaded_source(batt_arena *arena, batt_Cli *cli, batt
         default: {
             batt_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated module C file"));
             return INT64_C(1);
-            break;
         }
         }
         mi = batt_add_i64(mi, INT64_C(1));
@@ -579,7 +542,6 @@ static int64_t batt_fn_emit_loaded_source(batt_arena *arena, batt_Cli *cli, batt
     default: {
         batt_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated main.c"));
         return INT64_C(1);
-        break;
     }
     }
     return INT64_C(0);
@@ -606,7 +568,6 @@ static int64_t batt_fn_run_emit(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, b
                 batt_arena_leave(arena, _batt_am_2);
                 return _batt_result;
             }
-            break;
         }
         case batt_ReadResult_tag_IoError: {
             batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, target, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read file"))));
@@ -615,7 +576,6 @@ static int64_t batt_fn_run_emit(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, b
                 batt_arena_leave(arena, _batt_am_2);
                 return _batt_result;
             }
-            break;
         }
         }
         batt_text content = _batt_m_31.data.Ok;
@@ -630,7 +590,6 @@ static int64_t batt_fn_run_emit(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, b
                 batt_arena_leave(arena, _batt_am_2);
                 return _batt_result;
             }
-            break;
         }
         }
         batt_m_ast_SourceFile sf = _batt_m_32.data.Ok;
@@ -653,7 +612,6 @@ static int64_t batt_fn_run_emit(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, b
                 batt_arena_leave(arena, _batt_am_2);
                 return _batt_result;
             }
-            break;
         }
         }
         batt_m_manifest_Manifest m = _batt_m_33.data.Ok;
@@ -819,7 +777,6 @@ static batt_text batt_fn_compile_unit_cached(batt_arena *arena, batt_Cli *cli, b
         switch (_batt_m_36) {
         case batt_PathKind_File: {
             return obj_path;
-            break;
         }
         case batt_PathKind_Missing:
         case batt_PathKind_Dir:
@@ -840,7 +797,6 @@ static batt_text batt_fn_compile_unit_cached(batt_arena *arena, batt_Cli *cli, b
             case batt_IoStatus_Err: {
                 batt_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated C unit"));
                 return BATT_TEXT("");
-                break;
             }
             }
         }
@@ -917,12 +873,10 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
     case batt_ReadResult_tag_NotFound: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, (opts.target), INT64_C(0), INT64_C(0)), BATT_TEXT("file not found"))));
         return INT64_C(1);
-        break;
     }
     case batt_ReadResult_tag_IoError: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, (opts.target), INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read file"))));
         return INT64_C(1);
-        break;
     }
     }
     batt_text src_content = _batt_m_38.data.Ok;
@@ -933,7 +887,6 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
         batt_m_diag_Diag d = _batt_m_39.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_m_ast_SourceFile sf = _batt_m_39.data.Ok;
@@ -948,7 +901,6 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
         batt_m_diag_Diag d = _batt_m_40.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_m_manifest_Manifest m = _batt_m_40.data.Ok;
@@ -959,12 +911,10 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
     case batt_ReadResult_tag_NotFound: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, bp_p, INT64_C(0), INT64_C(0)), BATT_TEXT("platform .bp file not found"))));
         return INT64_C(1);
-        break;
     }
     case batt_ReadResult_tag_IoError: {
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, batt_m_diag_make(arena, batt_m_diag_make_pos(arena, bp_p, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read platform .bp file"))));
         return INT64_C(1);
-        break;
     }
     }
     batt_text bp_src = _batt_m_41.data.Ok;
@@ -975,7 +925,6 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
         batt_m_diag_Diag d = _batt_m_42.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_m_ast_PlatformFile pf = _batt_m_42.data.Ok;
@@ -986,7 +935,6 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
         batt_m_diag_Diag d = _batt_m_43.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_slice_m_loader_Module mods = _batt_m_43.data.Ok;
@@ -997,7 +945,6 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
         batt_m_diag_Diag d = _batt_m_44.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_m_checker_CheckedProgram prog = _batt_m_44.data.Ok;
@@ -1013,7 +960,6 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
     default: {
         batt_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated header"));
         return INT64_C(1);
-        break;
     }
     }
     batt_IoStatus _batt_m_46 = batt_Fs_write_file(arena, fs, plat_hdr_path, plat_hdr_code);
@@ -1022,7 +968,6 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
     default: {
         batt_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write platform header"));
         return INT64_C(1);
-        break;
     }
     }
     batt_mut_slice_text mod_hdr_codes = _batt_new_slice_fill_text(arena, BATT_TEXT(""), ((int64_t)((prog.modules)).len), __FILE__, __LINE__);
@@ -1037,7 +982,6 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
         default: {
             batt_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write module header"));
             return INT64_C(1);
-            break;
         }
         }
         mhi = batt_add_i64(mhi, INT64_C(1));
@@ -1050,7 +994,6 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
         batt_m_diag_Diag d = _batt_m_48.data.Err;
         batt_Cli_eprintln(arena, cli, batt_m_diag_format(arena, d));
         return INT64_C(1);
-        break;
     }
     }
     batt_m_manifest_ResolvedFlags flags = _batt_m_48.data.Ok;
@@ -1129,12 +1072,10 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
         case batt_ReadResult_tag_NotFound: {
             batt_Cli_eprintln(arena, cli, BATT_TEXT("error: platform impl C file not found"));
             return INT64_C(1);
-            break;
         }
         case batt_ReadResult_tag_IoError: {
             batt_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to read platform impl C file"));
             return INT64_C(1);
-            break;
         }
         }
         batt_text impl_src = _batt_m_49.data.Ok;
@@ -1196,7 +1137,6 @@ static int64_t batt_fn_run_build(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
                 batt_arena_leave(arena, _batt_am_3);
                 return _batt_result;
             }
-            break;
         }
         }
         batt_text tmp_dir = _batt_m_50.data.Ok;
@@ -1226,7 +1166,6 @@ static int64_t batt_fn_run_exec(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, b
                 batt_arena_leave(arena, _batt_am_4);
                 return _batt_result;
             }
-            break;
         }
         }
         batt_text tmp_dir = _batt_m_51.data.Ok;

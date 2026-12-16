@@ -195,7 +195,6 @@ static void batt_m_loader_fn_load_one(batt_arena *arena, batt_Fs *fs, batt_m_loa
     default: {
         batt_m_loader_LoaderState_fail(arena, st, ref_pos, BATT_TEXT("failed to read module header"));
         return;
-        break;
     }
     }
     batt_text bh_src = _batt_m_2.data.Ok;
@@ -206,7 +205,6 @@ static void batt_m_loader_fn_load_one(batt_arena *arena, batt_Fs *fs, batt_m_loa
         batt_m_diag_Diag d = _batt_m_3.data.Err;
         batt_m_loader_LoaderState_fail(arena, st, (d.pos), (d.message));
         return;
-        break;
     }
     }
     batt_m_ast_HeaderFile hf = _batt_m_3.data.Ok;
@@ -257,7 +255,6 @@ static void batt_m_loader_fn_load_one(batt_arena *arena, batt_Fs *fs, batt_m_loa
                                         case batt_ReadResult_tag_IoError: {
                                             batt_m_loader_LoaderState_fail(arena, st, batt_m_diag_make_pos(arena, fp, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read module file"));
                                             return;
-                                            break;
                                         }
                                         }
                                     }
@@ -268,7 +265,6 @@ static void batt_m_loader_fn_load_one(batt_arena *arena, batt_Fs *fs, batt_m_loa
                                             batt_m_diag_Diag d = _batt_m_8.data.Err;
                                             batt_m_loader_LoaderState_fail(arena, st, (d.pos), (d.message));
                                             return;
-                                            break;
                                         }
                                         case batt_m_parser_ParseSourceResult_tag_Ok: {
                                             batt_m_ast_SourceFile sf = _batt_m_8.data.Ok;
@@ -315,7 +311,6 @@ static void batt_m_loader_fn_load_one(batt_arena *arena, batt_Fs *fs, batt_m_loa
                 case batt_DirListResult_tag_IoError: {
                     batt_m_loader_LoaderState_fail(arena, st, ref_pos, BATT_TEXT("failed to list module directory"));
                     return;
-                    break;
                 }
                 }
             }
@@ -335,7 +330,6 @@ static void batt_m_loader_fn_load_one(batt_arena *arena, batt_Fs *fs, batt_m_loa
                 case batt_ReadResult_tag_IoError: {
                     batt_m_loader_LoaderState_fail(arena, st, batt_m_diag_make_pos(arena, impl_path, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read module file"));
                     return;
-                    break;
                 }
                 }
             }
@@ -346,7 +340,6 @@ static void batt_m_loader_fn_load_one(batt_arena *arena, batt_Fs *fs, batt_m_loa
                     batt_m_diag_Diag d = _batt_m_10.data.Err;
                     batt_m_loader_LoaderState_fail(arena, st, (d.pos), (d.message));
                     return;
-                    break;
                 }
                 case batt_m_parser_ParseSourceResult_tag_Ok: {
                     batt_m_ast_SourceFile sf = _batt_m_10.data.Ok;

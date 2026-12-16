@@ -18,7 +18,6 @@ batt_m_manifest_ResolveResult batt_m_manifest_parse_manifest(batt_arena *arena, 
     case batt_m_toml_ParseResult_tag_Err: {
         batt_m_diag_Diag d = _batt_m_0.data.Err;
         return ((batt_m_manifest_ResolveResult){ .tag = batt_m_manifest_ResolveResult_tag_Err, .data = { .Err = d } });
-        break;
     }
     }
     batt_m_toml_Document doc = _batt_m_0.data.Ok;
@@ -47,7 +46,6 @@ batt_m_manifest_ResolveResult batt_m_manifest_parse_manifest(batt_arena *arena, 
                     }
                     case batt_m_toml_Value_tag_StrList: {
                         return ((batt_m_manifest_ResolveResult){ .tag = batt_m_manifest_ResolveResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, (e.line), INT64_C(0)), BATT_TEXT("name: expected string")) } });
-                        break;
                     }
                     }
                 }
@@ -62,7 +60,6 @@ batt_m_manifest_ResolveResult batt_m_manifest_parse_manifest(batt_arena *arena, 
                     }
                     case batt_m_toml_Value_tag_StrList: {
                         return ((batt_m_manifest_ResolveResult){ .tag = batt_m_manifest_ResolveResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, (e.line), INT64_C(0)), BATT_TEXT("version: expected string")) } });
-                        break;
                     }
                     }
                 }
@@ -77,7 +74,6 @@ batt_m_manifest_ResolveResult batt_m_manifest_parse_manifest(batt_arena *arena, 
                     }
                     case batt_m_toml_Value_tag_StrList: {
                         return ((batt_m_manifest_ResolveResult){ .tag = batt_m_manifest_ResolveResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, (e.line), INT64_C(0)), BATT_TEXT("bp: expected string")) } });
-                        break;
                     }
                     }
                 }
@@ -92,7 +88,6 @@ batt_m_manifest_ResolveResult batt_m_manifest_parse_manifest(batt_arena *arena, 
                     }
                     case batt_m_toml_Value_tag_Str: {
                         return ((batt_m_manifest_ResolveResult){ .tag = batt_m_manifest_ResolveResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, (e.line), INT64_C(0)), BATT_TEXT("impl: expected string array")) } });
-                        break;
                     }
                     }
                 }
@@ -107,7 +102,6 @@ batt_m_manifest_ResolveResult batt_m_manifest_parse_manifest(batt_arena *arena, 
                     }
                     case batt_m_toml_Value_tag_Str: {
                         return ((batt_m_manifest_ResolveResult){ .tag = batt_m_manifest_ResolveResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, (e.line), INT64_C(0)), BATT_TEXT("mock: expected string array")) } });
-                        break;
                     }
                     }
                 }
@@ -206,7 +200,6 @@ batt_m_manifest_ResolveResult batt_m_manifest_resolve(batt_arena *arena, batt_Fs
                     case batt_m_manifest_ResolveResult_tag_Err: {
                         batt_m_diag_Diag d = _batt_m_8.data.Err;
                         return ((batt_m_manifest_ResolveResult){ .tag = batt_m_manifest_ResolveResult_tag_Err, .data = { .Err = d } });
-                        break;
                     }
                     case batt_m_manifest_ResolveResult_tag_Ok: {
                         batt_m_manifest_Manifest m = _batt_m_8.data.Ok;
@@ -214,7 +207,6 @@ batt_m_manifest_ResolveResult batt_m_manifest_resolve(batt_arena *arena, batt_Fs
                             return ((batt_m_manifest_ResolveResult){ .tag = batt_m_manifest_ResolveResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, manifest_path, INT64_C(0), INT64_C(0)), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("manifest name '"), (m.name), BATT_TEXT("' does not match platform '"), platform_name, BATT_TEXT("'") }, 5)) } });
                         }
                         return ((batt_m_manifest_ResolveResult){ .tag = batt_m_manifest_ResolveResult_tag_Ok, .data = { .Ok = ((batt_m_manifest_Manifest){ .dir = dir, .name = (m.name), .version = (m.version), .bp = (m.bp), .impl_files = (m.impl_files), .mock_files = (m.mock_files), .build = (m.build), .build_os = (m.build_os) }) } });
-                        break;
                     }
                     }
                 }
@@ -225,7 +217,6 @@ batt_m_manifest_ResolveResult batt_m_manifest_resolve(batt_arena *arena, batt_Fs
             }
             case batt_ReadResult_tag_IoError: {
                 return ((batt_m_manifest_ResolveResult){ .tag = batt_m_manifest_ResolveResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, manifest_path, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read platform.toml")) } });
-                break;
             }
             }
         }
@@ -416,7 +407,6 @@ static batt_m_diag_Diag batt_m_manifest_BuildConfig_apply_key(batt_arena *arena,
         switch (_batt_m_9.tag) {
         case batt_m_toml_Value_tag_Str: {
             return batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, line, INT64_C(0)), batt_text_join(arena, (const batt_text[]){ key, BATT_TEXT(": expected string array") }, 2));
-            break;
         }
         case batt_m_toml_Value_tag_StrList: {
             batt_slice_text arr = _batt_m_9.data.StrList;
@@ -433,7 +423,6 @@ static batt_m_diag_Diag batt_m_manifest_BuildConfig_apply_key(batt_arena *arena,
                 return batt_m_diag_make(arena, batt_m_diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0)), BATT_TEXT(""));
             }
             return batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, line, INT64_C(0)), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("unknown key '"), key, BATT_TEXT("'") }, 3));
-            break;
         }
         }
     }

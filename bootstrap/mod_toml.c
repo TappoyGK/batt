@@ -95,7 +95,6 @@ batt_m_toml_ParseResult batt_m_toml_parse(batt_arena *arena, batt_text filename,
                         case batt_m_toml_StrParseResult_tag_Err: {
                             batt_text msg = _batt_m_0.data.Err;
                             return ((batt_m_toml_ParseResult){ .tag = batt_m_toml_ParseResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, line_num, INT64_C(0)), msg) } });
-                            break;
                         }
                         }
                     }
@@ -111,7 +110,6 @@ batt_m_toml_ParseResult batt_m_toml_parse(batt_arena *arena, batt_text filename,
                         case batt_m_toml_ListParseResult_tag_Err: {
                             batt_text msg = _batt_m_1.data.Err;
                             return ((batt_m_toml_ParseResult){ .tag = batt_m_toml_ParseResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, line_num, INT64_C(0)), msg) } });
-                            break;
                         }
                         }
                     }
@@ -223,12 +221,10 @@ static batt_m_toml_StrParseResult batt_m_toml_fn_parse_string_exact(batt_arena *
                 return ((batt_m_toml_StrParseResult){ .tag = batt_m_toml_StrParseResult_tag_Err, .data = { .Err = BATT_TEXT("unexpected trailing characters after string") } });
             }
             return ((batt_m_toml_StrParseResult){ .tag = batt_m_toml_StrParseResult_tag_Ok, .data = { .Ok = parsed } });
-            break;
         }
         case batt_m_toml_StrParseResult_tag_Err: {
             batt_text msg = _batt_m_2.data.Err;
             return ((batt_m_toml_StrParseResult){ .tag = batt_m_toml_StrParseResult_tag_Err, .data = { .Err = msg } });
-            break;
         }
         }
     }
@@ -282,7 +278,6 @@ static batt_m_toml_ListParseResult batt_m_toml_fn_parse_string_list(batt_arena *
             case batt_m_toml_StrParseResult_tag_Err: {
                 batt_text msg = _batt_m_3.data.Err;
                 return ((batt_m_toml_ListParseResult){ .tag = batt_m_toml_ListParseResult_tag_Err, .data = { .Err = msg } });
-                break;
             }
             }
         }

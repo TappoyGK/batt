@@ -2036,7 +2036,6 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
             }
             batt_m_checker_VarInfo v = _batt_mut_slice_get_m_checker_VarInfo((self->vars), vi, __FILE__, __LINE__);
             return ((batt_m_checker_ExprRes){ .typ = (v.typ), .is_mut = (v.is_mut), .depth = (v.val_depth) });
-            break;
         }
         case batt_m_ast_Expr_tag_Result: {
             batt_m_diag_Pos pos = _batt_m_6.data.Result;
@@ -2049,7 +2048,6 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
                 return batt_m_checker_fn_empty_expr_res(arena);
             }
             return ((batt_m_checker_ExprRes){ .typ = (self->contract_ret), .is_mut = false, .depth = INT64_C(0) });
-            break;
         }
         case batt_m_ast_Expr_tag_SelfExpr: {
             batt_m_diag_Pos pos = _batt_m_6.data.SelfExpr;
@@ -2061,7 +2059,6 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
             }
             batt_m_checker_Checker_fail(arena, self, pos, BATT_TEXT("'self' is only allowed inside a 'where' predicate or method"));
             return batt_m_checker_fn_empty_expr_res(arena);
-            break;
         }
         case batt_m_ast_Expr_tag_Int: {
             batt_m_ast_IntLit e = _batt_m_6.data.Int;
@@ -2081,19 +2078,15 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
                 }
             }
             return ((batt_m_checker_ExprRes){ .typ = batt_m_checker_fn_value_type(arena, (self->i64_id)), .is_mut = false, .depth = INT64_C(0) });
-            break;
         }
         case batt_m_ast_Expr_tag_Byte: {
             return ((batt_m_checker_ExprRes){ .typ = batt_m_checker_fn_value_type(arena, (self->u8_id)), .is_mut = false, .depth = INT64_C(0) });
-            break;
         }
         case batt_m_ast_Expr_tag_Bool: {
             return ((batt_m_checker_ExprRes){ .typ = batt_m_checker_fn_value_type(arena, (self->bool_id)), .is_mut = false, .depth = INT64_C(0) });
-            break;
         }
         case batt_m_ast_Expr_tag_String: {
             return ((batt_m_checker_ExprRes){ .typ = batt_m_checker_fn_value_type(arena, (self->text_id)), .is_mut = false, .depth = INT64_C(0) });
-            break;
         }
         case batt_m_ast_Expr_tag_Interp: {
             batt_m_ast_InterpExpr e = _batt_m_6.data.Interp;
@@ -2157,12 +2150,10 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
                 i = batt_add_i64(i, INT64_C(1));
             }
             return ((batt_m_checker_ExprRes){ .typ = batt_m_checker_fn_value_type(arena, (self->text_id)), .is_mut = false, .depth = (self->arena_depth) });
-            break;
         }
         case batt_m_ast_Expr_tag_Paren: {
             batt_m_ast_ParenExpr e = _batt_m_6.data.Paren;
             return batt_m_checker_Checker_check_expr_expected(arena, self, (e.expr), has_exp, exp_t);
-            break;
         }
         case batt_m_ast_Expr_tag_Deref: {
             batt_m_ast_DerefExpr e = _batt_m_6.data.Deref;
@@ -2186,7 +2177,6 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
                 d = (r.depth);
             }
             return ((batt_m_checker_ExprRes){ .typ = inner, .is_mut = ((r.typ).is_mut), .depth = d });
-            break;
         }
         case batt_m_ast_Expr_tag_Unary: {
             batt_m_ast_UnaryExpr e = _batt_m_6.data.Unary;
@@ -2216,7 +2206,6 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
             }
             batt_m_checker_Checker_fail(arena, self, (e.pos), BATT_TEXT("unsupported unary operator"));
             return batt_m_checker_fn_empty_expr_res(arena);
-            break;
         }
         case batt_m_ast_Expr_tag_New: {
             batt_m_ast_NewExpr e = _batt_m_6.data.New;
@@ -2251,7 +2240,6 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
                 is_mut = false;
             }
             return ((batt_m_checker_ExprRes){ .typ = ((batt_m_checker_Type){ .is_ptr = true, .is_slice = false, .is_mut = is_mut, .type_id = res_tid }), .is_mut = false, .depth = (self->arena_depth) });
-            break;
         }
         case batt_m_ast_Expr_tag_NewSlice: {
             batt_m_ast_NewSliceExpr e = _batt_m_6.data.NewSlice;
@@ -2310,7 +2298,6 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
                         elem_tid = (elem_exp.type_id);
                     }
                     return ((batt_m_checker_ExprRes){ .typ = ((batt_m_checker_Type){ .is_ptr = false, .is_slice = true, .is_mut = is_mut, .type_id = elem_tid }), .is_mut = false, .depth = (self->arena_depth) });
-                    break;
                 }
                 case batt_m_ast_OptExpr_tag_None: {
                     if (((int64_t)((e.elems)).len) == INT64_C(0)) {
@@ -2345,7 +2332,6 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
                         i = batt_add_i64(i, INT64_C(1));
                     }
                     return ((batt_m_checker_ExprRes){ .typ = ((batt_m_checker_Type){ .is_ptr = false, .is_slice = true, .is_mut = is_mut, .type_id = (elem_t.type_id) }), .is_mut = false, .depth = (self->arena_depth) });
-                    break;
                 }
                 }
             }
@@ -2370,7 +2356,6 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
                 nd = batt_sub_i64((self->arena_depth), INT64_C(1));
             }
             return ((batt_m_checker_ExprRes){ .typ = (r.typ), .is_mut = false, .depth = nd });
-            break;
         }
         case batt_m_ast_Expr_tag_Index: {
             batt_m_ast_IndexExpr e = _batt_m_6.data.Index;
@@ -2403,7 +2388,6 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
                 d = (xr.depth);
             }
             return ((batt_m_checker_ExprRes){ .typ = elem_t, .is_mut = ((xr.typ).is_mut), .depth = d });
-            break;
         }
         case batt_m_ast_Expr_tag_Slice: {
             batt_m_ast_SliceExpr e = _batt_m_6.data.Slice;
@@ -2458,7 +2442,6 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
                 }
             }
             return ((batt_m_checker_ExprRes){ .typ = (xr.typ), .is_mut = false, .depth = (xr.depth) });
-            break;
         }
         case batt_m_ast_Expr_tag_StructLit: {
             batt_m_ast_StructLit e = _batt_m_6.data.StructLit;
@@ -2510,22 +2493,18 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
                 k = batt_add_i64(k, INT64_C(1));
             }
             return ((batt_m_checker_ExprRes){ .typ = batt_m_checker_fn_value_type(arena, tid), .is_mut = false, .depth = max_d });
-            break;
         }
         case batt_m_ast_Expr_tag_Binary: {
             batt_m_ast_BinaryExpr e = _batt_m_6.data.Binary;
             return batt_m_checker_Checker_check_binary_expr(arena, self, e);
-            break;
         }
         case batt_m_ast_Expr_tag_Selector: {
             batt_m_ast_SelectorExpr e = _batt_m_6.data.Selector;
             return batt_m_checker_Checker_check_selector_expr(arena, self, e);
-            break;
         }
         case batt_m_ast_Expr_tag_Call: {
             batt_m_ast_CallExpr e = _batt_m_6.data.Call;
             return batt_m_checker_Checker_check_call(arena, self, e);
-            break;
         }
         }
     }
@@ -2895,7 +2874,6 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_call(batt_arena *aren
                 d = (self->arena_depth);
             }
             return ((batt_m_checker_ExprRes){ .typ = ((fi.sig).return_type), .is_mut = false, .depth = d });
-            break;
         }
         case batt_m_ast_Expr_tag_Selector: {
             batt_m_ast_SelectorExpr sel = _batt_m_13.data.Selector;
@@ -3106,12 +3084,10 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_call(batt_arena *aren
                 d = (self->arena_depth);
             }
             return ((batt_m_checker_ExprRes){ .typ = ((op.sig).return_type), .is_mut = false, .depth = d });
-            break;
         }
         default: {
             batt_m_checker_Checker_fail(arena, self, (call.pos), BATT_TEXT("expression is not callable"));
             return batt_m_checker_fn_empty_expr_res(arena);
-            break;
         }
         }
     }
@@ -3128,7 +3104,6 @@ static bool batt_m_checker_fn_ends_with_terminating(batt_arena *arena, batt_slic
         switch (_batt_m_16.tag) {
         case batt_m_ast_Stmt_tag_Return: {
             return true;
-            break;
         }
         case batt_m_ast_Stmt_tag_If: {
             batt_m_ast_IfStmt x = _batt_m_16.data.If;
@@ -3140,24 +3115,20 @@ static bool batt_m_checker_fn_ends_with_terminating(batt_arena *arena, batt_slic
                 switch (_batt_m_17.tag) {
                 case batt_m_ast_ElseBranch_tag_None: {
                     return false;
-                    break;
                 }
                 case batt_m_ast_ElseBranch_tag_ElseBlock: {
                     const batt_m_ast_Block *eb = _batt_m_17.data.ElseBlock;
                     return batt_m_checker_fn_ends_with_terminating(arena, (eb->stmts));
-                    break;
                 }
                 case batt_m_ast_ElseBranch_tag_ElseIf: {
                     const batt_m_ast_IfStmt *ei = _batt_m_17.data.ElseIf;
                     batt_slice_m_ast_Stmt s = _batt_as_ro_slice_m_ast_Stmt(_batt_new_slice_copy_m_ast_Stmt(arena, (const batt_m_ast_Stmt[]){ ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_If, .data = { .If = (*(ei)) } }) }, 1));
                     return batt_m_checker_fn_ends_with_terminating(arena, s);
-                    break;
                 }
                 case batt_m_ast_ElseBranch_tag_ElseIfLet: {
                     const batt_m_ast_IfLetStmt *eil = _batt_m_17.data.ElseIfLet;
                     batt_slice_m_ast_Stmt s = _batt_as_ro_slice_m_ast_Stmt(_batt_new_slice_copy_m_ast_Stmt(arena, (const batt_m_ast_Stmt[]){ ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_IfLet, .data = { .IfLet = (*(eil)) } }) }, 1));
                     return batt_m_checker_fn_ends_with_terminating(arena, s);
-                    break;
                 }
                 }
             }
@@ -3173,24 +3144,20 @@ static bool batt_m_checker_fn_ends_with_terminating(batt_arena *arena, batt_slic
                 switch (_batt_m_18.tag) {
                 case batt_m_ast_ElseBranch_tag_None: {
                     return false;
-                    break;
                 }
                 case batt_m_ast_ElseBranch_tag_ElseBlock: {
                     const batt_m_ast_Block *eb = _batt_m_18.data.ElseBlock;
                     return batt_m_checker_fn_ends_with_terminating(arena, (eb->stmts));
-                    break;
                 }
                 case batt_m_ast_ElseBranch_tag_ElseIf: {
                     const batt_m_ast_IfStmt *ei = _batt_m_18.data.ElseIf;
                     batt_slice_m_ast_Stmt s = _batt_as_ro_slice_m_ast_Stmt(_batt_new_slice_copy_m_ast_Stmt(arena, (const batt_m_ast_Stmt[]){ ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_If, .data = { .If = (*(ei)) } }) }, 1));
                     return batt_m_checker_fn_ends_with_terminating(arena, s);
-                    break;
                 }
                 case batt_m_ast_ElseBranch_tag_ElseIfLet: {
                     const batt_m_ast_IfLetStmt *eil = _batt_m_18.data.ElseIfLet;
                     batt_slice_m_ast_Stmt s = _batt_as_ro_slice_m_ast_Stmt(_batt_new_slice_copy_m_ast_Stmt(arena, (const batt_m_ast_Stmt[]){ ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_IfLet, .data = { .IfLet = (*(eil)) } }) }, 1));
                     return batt_m_checker_fn_ends_with_terminating(arena, s);
-                    break;
                 }
                 }
             }
@@ -3209,16 +3176,13 @@ static bool batt_m_checker_fn_ends_with_terminating(batt_arena *arena, batt_slic
                 i = batt_add_i64(i, INT64_C(1));
             }
             return true;
-            break;
         }
         case batt_m_ast_Stmt_tag_Arena: {
             batt_m_ast_ArenaStmt x = _batt_m_16.data.Arena;
             return batt_m_checker_fn_ends_with_terminating(arena, ((x.body)->stmts));
-            break;
         }
         default: {
             return false;
-            break;
         }
         }
     }
@@ -3237,7 +3201,6 @@ static bool batt_m_checker_fn_ends_with_diverging(batt_arena *arena, batt_slice_
         case batt_m_ast_Stmt_tag_Break:
         case batt_m_ast_Stmt_tag_Continue: {
             return true;
-            break;
         }
         case batt_m_ast_Stmt_tag_If: {
             batt_m_ast_IfStmt x = _batt_m_19.data.If;
@@ -3249,24 +3212,20 @@ static bool batt_m_checker_fn_ends_with_diverging(batt_arena *arena, batt_slice_
                 switch (_batt_m_20.tag) {
                 case batt_m_ast_ElseBranch_tag_None: {
                     return false;
-                    break;
                 }
                 case batt_m_ast_ElseBranch_tag_ElseBlock: {
                     const batt_m_ast_Block *eb = _batt_m_20.data.ElseBlock;
                     return batt_m_checker_fn_ends_with_diverging(arena, (eb->stmts));
-                    break;
                 }
                 case batt_m_ast_ElseBranch_tag_ElseIf: {
                     const batt_m_ast_IfStmt *ei = _batt_m_20.data.ElseIf;
                     batt_slice_m_ast_Stmt s = _batt_as_ro_slice_m_ast_Stmt(_batt_new_slice_copy_m_ast_Stmt(arena, (const batt_m_ast_Stmt[]){ ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_If, .data = { .If = (*(ei)) } }) }, 1));
                     return batt_m_checker_fn_ends_with_diverging(arena, s);
-                    break;
                 }
                 case batt_m_ast_ElseBranch_tag_ElseIfLet: {
                     const batt_m_ast_IfLetStmt *eil = _batt_m_20.data.ElseIfLet;
                     batt_slice_m_ast_Stmt s = _batt_as_ro_slice_m_ast_Stmt(_batt_new_slice_copy_m_ast_Stmt(arena, (const batt_m_ast_Stmt[]){ ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_IfLet, .data = { .IfLet = (*(eil)) } }) }, 1));
                     return batt_m_checker_fn_ends_with_diverging(arena, s);
-                    break;
                 }
                 }
             }
@@ -3282,24 +3241,20 @@ static bool batt_m_checker_fn_ends_with_diverging(batt_arena *arena, batt_slice_
                 switch (_batt_m_21.tag) {
                 case batt_m_ast_ElseBranch_tag_None: {
                     return false;
-                    break;
                 }
                 case batt_m_ast_ElseBranch_tag_ElseBlock: {
                     const batt_m_ast_Block *eb = _batt_m_21.data.ElseBlock;
                     return batt_m_checker_fn_ends_with_diverging(arena, (eb->stmts));
-                    break;
                 }
                 case batt_m_ast_ElseBranch_tag_ElseIf: {
                     const batt_m_ast_IfStmt *ei = _batt_m_21.data.ElseIf;
                     batt_slice_m_ast_Stmt s = _batt_as_ro_slice_m_ast_Stmt(_batt_new_slice_copy_m_ast_Stmt(arena, (const batt_m_ast_Stmt[]){ ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_If, .data = { .If = (*(ei)) } }) }, 1));
                     return batt_m_checker_fn_ends_with_diverging(arena, s);
-                    break;
                 }
                 case batt_m_ast_ElseBranch_tag_ElseIfLet: {
                     const batt_m_ast_IfLetStmt *eil = _batt_m_21.data.ElseIfLet;
                     batt_slice_m_ast_Stmt s = _batt_as_ro_slice_m_ast_Stmt(_batt_new_slice_copy_m_ast_Stmt(arena, (const batt_m_ast_Stmt[]){ ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_IfLet, .data = { .IfLet = (*(eil)) } }) }, 1));
                     return batt_m_checker_fn_ends_with_diverging(arena, s);
-                    break;
                 }
                 }
             }
@@ -3318,16 +3273,13 @@ static bool batt_m_checker_fn_ends_with_diverging(batt_arena *arena, batt_slice_
                 i = batt_add_i64(i, INT64_C(1));
             }
             return true;
-            break;
         }
         case batt_m_ast_Stmt_tag_Arena: {
             batt_m_ast_ArenaStmt x = _batt_m_19.data.Arena;
             return batt_m_checker_fn_ends_with_diverging(arena, ((x.body)->stmts));
-            break;
         }
         default: {
             return false;
-            break;
         }
         }
     }

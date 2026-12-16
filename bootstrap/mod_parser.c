@@ -120,7 +120,6 @@ batt_m_parser_ParseSourceResult batt_m_parser_parse_source(batt_arena *arena, ba
         case batt_m_lexer_LexResult_tag_Err: {
             batt_m_diag_Diag d = _batt_m_0.data.Err;
             return ((batt_m_parser_ParseSourceResult){ .tag = batt_m_parser_ParseSourceResult_tag_Err, .data = { .Err = d } });
-            break;
         }
         case batt_m_lexer_LexResult_tag_Ok: {
             batt_slice_m_token_Token toks = _batt_m_0.data.Ok;
@@ -130,7 +129,6 @@ batt_m_parser_ParseSourceResult batt_m_parser_parse_source(batt_arena *arena, ba
                 return ((batt_m_parser_ParseSourceResult){ .tag = batt_m_parser_ParseSourceResult_tag_Err, .data = { .Err = (p.err) } });
             }
             return ((batt_m_parser_ParseSourceResult){ .tag = batt_m_parser_ParseSourceResult_tag_Ok, .data = { .Ok = sf } });
-            break;
         }
         }
     }
@@ -144,7 +142,6 @@ batt_m_parser_ParseHeaderResult batt_m_parser_parse_header(batt_arena *arena, ba
         case batt_m_lexer_LexResult_tag_Err: {
             batt_m_diag_Diag d = _batt_m_1.data.Err;
             return ((batt_m_parser_ParseHeaderResult){ .tag = batt_m_parser_ParseHeaderResult_tag_Err, .data = { .Err = d } });
-            break;
         }
         case batt_m_lexer_LexResult_tag_Ok: {
             batt_slice_m_token_Token toks = _batt_m_1.data.Ok;
@@ -154,7 +151,6 @@ batt_m_parser_ParseHeaderResult batt_m_parser_parse_header(batt_arena *arena, ba
                 return ((batt_m_parser_ParseHeaderResult){ .tag = batt_m_parser_ParseHeaderResult_tag_Err, .data = { .Err = (p.err) } });
             }
             return ((batt_m_parser_ParseHeaderResult){ .tag = batt_m_parser_ParseHeaderResult_tag_Ok, .data = { .Ok = hf } });
-            break;
         }
         }
     }
@@ -168,7 +164,6 @@ batt_m_parser_ParsePlatformResult batt_m_parser_parse_platform(batt_arena *arena
         case batt_m_lexer_LexResult_tag_Err: {
             batt_m_diag_Diag d = _batt_m_2.data.Err;
             return ((batt_m_parser_ParsePlatformResult){ .tag = batt_m_parser_ParsePlatformResult_tag_Err, .data = { .Err = d } });
-            break;
         }
         case batt_m_lexer_LexResult_tag_Ok: {
             batt_slice_m_token_Token toks = _batt_m_2.data.Ok;
@@ -178,7 +173,6 @@ batt_m_parser_ParsePlatformResult batt_m_parser_parse_platform(batt_arena *arena
                 return ((batt_m_parser_ParsePlatformResult){ .tag = batt_m_parser_ParsePlatformResult_tag_Err, .data = { .Err = (p.err) } });
             }
             return ((batt_m_parser_ParsePlatformResult){ .tag = batt_m_parser_ParsePlatformResult_tag_Ok, .data = { .Ok = pf } });
-            break;
         }
         }
     }
