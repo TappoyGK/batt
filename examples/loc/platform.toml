@@ -1,0 +1,4 @@
+name = "loc"
+version = "0.1.0"
+bp = "loc.bp"
+impl = ["impl/loc.c"]

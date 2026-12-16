@@ -1,0 +1,13 @@
+enum Lang {
+    Batt,
+    Go,
+    C,
+    Markdown,
+    Other,
+}
+
+type LangIdx = i64 where self >= 0 && self < 5
+
+fn detect(path: text) -> Lang
+fn has_slash_comment(l: Lang) -> bool
+fn to_index(l: Lang) -> LangIdx

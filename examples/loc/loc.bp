@@ -1,0 +1,38 @@
+effect Cli
+effect Fs
+
+type ArgCount = i64 where self >= 0
+type ArgIndex = i64 where self >= 0
+type FileCount = i64 where self >= 0
+type LineCount = i64 where self >= 0
+
+enum LocStatus {
+    Ok = 0,
+    UsageError = 64,
+    IoError = 74,
+}
+
+enum ReadResult {
+    Ok(text),
+    NotFound,
+    IoError,
+}
+
+struct FileStats {
+    code: LineCount,
+    blank: LineCount,
+    comment: LineCount,
+}
+
+entry fn loc_main(cli: mut Cli*, fs: mut Fs*;) -> LocStatus
+
+fn Cli.arg_count() -> ArgCount
+fn Cli.arg(index: ArgIndex) -> text
+fn Cli.#print_header()
+fn Cli.#print_stats(label: text, files: FileCount, stats: FileStats)
+fn Cli.#eprintln(line: text)
+
+// Collects all files under the given path (single file or directory recursively).
+fn Fs.#collect(path: text) -> FileCount
+fn Fs.collected_path(index: ArgIndex) -> text
+fn Fs.#read_file(path: text) -> ReadResult

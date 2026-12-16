@@ -1,0 +1,21 @@
+effect Cli
+
+enum CliStatus {
+    Ok = 0,
+    Failed = 1,
+    UsageError = 64,
+    IoError = 74,
+}
+
+entry fn cli_main(cli: mut Cli*;) -> CliStatus
+
+fn Cli.program_name() -> text
+
+fn Cli.#print(value: text)
+fn Cli.#println(line: text)
+
+fn Cli.#eprint(value: text)
+fn Cli.#eprintln(line: text)
+
+fn Cli.#flush()
+fn Cli.output_status() -> CliStatus
