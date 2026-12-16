@@ -21,49 +21,7 @@ fn print_usage(cli: mut Cli*;) {
 }
 
 fn inspect_toml(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
-    match fs->#read_file(path) {
-        ReadResult.Ok(content) => {
-            match toml.parse(path, content) {
-                toml.ParseResult.Ok(doc) => {
-                    let mut i: i64 = 0
-                    while i < doc.entries.len() {
-                        let e: toml.Entry = doc.entries[i]
-                        let mut line: sb.StrBuf = sb.make()
-                        if e.section.len() > 0 {
-                            line.#push_byte('[')
-                            line.#push_text(e.section)
-                            line.#push_text("] ")
-                        }
-                        line.#push_text(e.key)
-                        line.#push_text(" = ")
-                        match e.value {
-                            toml.Value.Str(s) => {
-                                line.#push_text(s)
-                            }
-                            toml.Value.StrList(items) => {
-                                line.#push_byte('[')
-                                let mut j: i64 = 0
-                                while j < items.len() {
-                                    if j > 0 {
-                                        line.#push_text(", ")
-                                    }
-                                    line.#push_text(items[j])
-                                    j = j + 1
-                                }
-                                line.#push_byte(']')
-                            }
-                        }
-                        cli->#println(line.to_text())
-                        i = i + 1
-                    }
-                    return 0
-                }
-                toml.ParseResult.Err(d) => {
-                    cli->#eprintln(diag.format(d))
-                    return 1
-                }
-            }
-        }
+    let ReadResult.Ok(content) = fs->#read_file(path) else {
         ReadResult.NotFound => {
             cli->#eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "file not found")))
             return 1
@@ -73,46 +31,45 @@ fn inspect_toml(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
             return 1
         }
     }
+    let toml.ParseResult.Ok(doc) = toml.parse(path, content) else {
+        toml.ParseResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let mut i: i64 = 0
+    while i < doc.entries.len() {
+        let e: toml.Entry = doc.entries[i]
+        let mut line: sb.StrBuf = sb.make()
+        if e.section.len() > 0 {
+            line.#push_text("[#{e.section}] ")
+        }
+        line.#push_text("#{e.key} = ")
+        match e.value {
+            toml.Value.Str(s) => {
+                line.#push_text(s)
+            }
+            toml.Value.StrList(items) => {
+                line.#push_byte('[')
+                let mut j: i64 = 0
+                while j < items.len() {
+                    if j > 0 {
+                        line.#push_text(", ")
+                    }
+                    line.#push_text(items[j])
+                    j = j + 1
+                }
+                line.#push_byte(']')
+            }
+        }
+        cli->#println(line.to_text())
+        i = i + 1
+    }
+    return 0
 }
 
 fn inspect_parse(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
-    match fs->#read_file(path) {
-        ReadResult.Ok(content) => {
-            if path.ends_with(".bp") {
-                match parser.parse_platform(path, content) {
-                    parser.ParsePlatformResult.Ok(pf) => {
-                        cli->#println("platform #{path}: #{pf.decls.len()} decls")
-                        return 0
-                    }
-                    parser.ParsePlatformResult.Err(d) => {
-                        cli->#eprintln(diag.format(d))
-                        return 1
-                    }
-                }
-            }
-            if path.ends_with(".bh") {
-                match parser.parse_header(path, content) {
-                    parser.ParseHeaderResult.Ok(hf) => {
-                        cli->#println("header #{path}: #{hf.structs.len()} structs, #{hf.enums.len()} enums, #{hf.func_sigs.len()} fns")
-                        return 0
-                    }
-                    parser.ParseHeaderResult.Err(d) => {
-                        cli->#eprintln(diag.format(d))
-                        return 1
-                    }
-                }
-            }
-            match parser.parse_source(path, content) {
-                parser.ParseSourceResult.Ok(sf) => {
-                    cli->#println("source #{path}: #{sf.structs.len()} structs, #{sf.enums.len()} enums, #{sf.funcs.len()} fns")
-                    return 0
-                }
-                parser.ParseSourceResult.Err(d) => {
-                    cli->#eprintln(diag.format(d))
-                    return 1
-                }
-            }
-        }
+    let ReadResult.Ok(content) = fs->#read_file(path) else {
         ReadResult.NotFound => {
             cli->#eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "file not found")))
             return 1
@@ -122,67 +79,38 @@ fn inspect_parse(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
             return 1
         }
     }
+    if path.ends_with(".bp") {
+        let parser.ParsePlatformResult.Ok(pf) = parser.parse_platform(path, content) else {
+            parser.ParsePlatformResult.Err(d) => {
+                cli->#eprintln(diag.format(d))
+                return 1
+            }
+        }
+        cli->#println("platform #{path}: #{pf.decls.len()} decls")
+        return 0
+    }
+    if path.ends_with(".bh") {
+        let parser.ParseHeaderResult.Ok(hf) = parser.parse_header(path, content) else {
+            parser.ParseHeaderResult.Err(d) => {
+                cli->#eprintln(diag.format(d))
+                return 1
+            }
+        }
+        cli->#println("header #{path}: #{hf.structs.len()} structs, #{hf.enums.len()} enums, #{hf.func_sigs.len()} fns")
+        return 0
+    }
+    let parser.ParseSourceResult.Ok(sf) = parser.parse_source(path, content) else {
+        parser.ParseSourceResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+    }
+    cli->#println("source #{path}: #{sf.structs.len()} structs, #{sf.enums.len()} enums, #{sf.funcs.len()} fns")
+    return 0
 }
 
 fn inspect_load(cli: mut Cli*, fs: mut Fs*, env: mut Env*; main_path: text, plat_paths: text[]) -> i64 {
-    match fs->#read_file(main_path) {
-        ReadResult.Ok(content) => {
-            match parser.parse_source(main_path, content) {
-                parser.ParseSourceResult.Err(d) => {
-                    cli->#eprintln(diag.format(d))
-                    return 1
-                }
-                parser.ParseSourceResult.Ok(sf) => {
-                    if sf.platform_name.len() == 0 {
-                        cli->#eprintln(diag.format(diag.make(diag.make_pos(main_path, 1, 1), "missing 'platform' declaration")))
-                        return 1
-                    }
-                    match manifest.resolve(#fs, #env; sf.platform_name, plat_paths) {
-                        manifest.ResolveResult.Err(d) => {
-                            cli->#eprintln(diag.format(d))
-                            return 1
-                        }
-                        manifest.ResolveResult.Ok(m) => {
-                            let bp_p: text = manifest.bp_path(m)
-                            match fs->#read_file(bp_p) {
-                                ReadResult.Ok(bp_src) => {
-                                    match parser.parse_platform(bp_p, bp_src) {
-                                        parser.ParsePlatformResult.Err(d) => {
-                                            cli->#eprintln(diag.format(d))
-                                            return 1
-                                        }
-                                        parser.ParsePlatformResult.Ok(_) => {}
-                                    }
-                                }
-                                ReadResult.NotFound => {
-                                    cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "platform .bp file not found")))
-                                    return 1
-                                }
-                                ReadResult.IoError => {
-                                    cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "failed to read platform .bp file")))
-                                    return 1
-                                }
-                            }
-                            match loader.load(#fs; sf, sb.path_dir(main_path), manifest.modules_dir(m)) {
-                                loader.LoadResult.Err(d) => {
-                                    cli->#eprintln(diag.format(d))
-                                    return 1
-                                }
-                                loader.LoadResult.Ok(mods) => {
-                                    cli->#println("platform #{m.name} (#{m.version}): #{mods.len()} modules")
-                                    let mut i: i64 = 0
-                                    while i < mods.len() {
-                                        cli->#println("  #{mods[i].name} (#{mods[i].files.len()} files)")
-                                        i = i + 1
-                                    }
-                                    return 0
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    let ReadResult.Ok(content) = fs->#read_file(main_path) else {
         ReadResult.NotFound => {
             cli->#eprintln(diag.format(diag.make(diag.make_pos(main_path, 0, 0), "file not found")))
             return 1
@@ -192,119 +120,24 @@ fn inspect_load(cli: mut Cli*, fs: mut Fs*, env: mut Env*; main_path: text, plat
             return 1
         }
     }
-}
-
-fn run_check(cli: mut Cli*, fs: mut Fs*, env: mut Env*; main_path: text, plat_paths: text[]) -> i64 {
-    let mut exit_code: i64 = 0
-    arena {
-        match fs->#read_file(main_path) {
-            ReadResult.Ok(content) => {
-                match parser.parse_source(main_path, content) {
-                    parser.ParseSourceResult.Err(d) => {
-                        cli->#eprintln(diag.format(d))
-                        exit_code = 1
-                    }
-                    parser.ParseSourceResult.Ok(sf) => {
-                        if sf.platform_name.len() == 0 {
-                            cli->#eprintln(diag.format(diag.make(diag.make_pos(main_path, 1, 1), "missing 'platform' declaration")))
-                            exit_code = 1
-                        } else {
-                            match manifest.resolve(#fs, #env; sf.platform_name, plat_paths) {
-                                manifest.ResolveResult.Err(d) => {
-                                    cli->#eprintln(diag.format(d))
-                                    exit_code = 1
-                                }
-                                manifest.ResolveResult.Ok(m) => {
-                                    let bp_p: text = manifest.bp_path(m)
-                                    match fs->#read_file(bp_p) {
-                                        ReadResult.Ok(bp_src) => {
-                                            match parser.parse_platform(bp_p, bp_src) {
-                                                parser.ParsePlatformResult.Err(d) => {
-                                                    cli->#eprintln(diag.format(d))
-                                                    exit_code = 1
-                                                }
-                                                parser.ParsePlatformResult.Ok(pf) => {
-                                                    match loader.load(#fs; sf, sb.path_dir(main_path), manifest.modules_dir(m)) {
-                                                        loader.LoadResult.Err(d) => {
-                                                            cli->#eprintln(diag.format(d))
-                                                            exit_code = 1
-                                                        }
-                                                        loader.LoadResult.Ok(mods) => {
-                                                            match checker.check_program(pf, mods, sf) {
-                                                                checker.CheckResult.Ok(_) => {
-                                                                    exit_code = 0
-                                                                }
-                                                                checker.CheckResult.Err(d) => {
-                                                                    cli->#eprintln(diag.format(d))
-                                                                    exit_code = 1
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        ReadResult.NotFound => {
-                                            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "platform .bp file not found")))
-                                            exit_code = 1
-                                        }
-                                        ReadResult.IoError => {
-                                            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "failed to read platform .bp file")))
-                                            exit_code = 1
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            ReadResult.NotFound => {
-                cli->#eprintln(diag.format(diag.make(diag.make_pos(main_path, 0, 0), "file not found")))
-                exit_code = 1
-            }
-            ReadResult.IoError => {
-                cli->#eprintln(diag.format(diag.make(diag.make_pos(main_path, 0, 0), "failed to read file")))
-                exit_code = 1
-            }
+    let parser.ParseSourceResult.Ok(sf) = parser.parse_source(main_path, content) else {
+        parser.ParseSourceResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
         }
     }
-    return exit_code
-}
-
-fn run_emit_bp(cli: mut Cli*, fs: mut Fs*; bp_path: text) -> i64 {
-    arena {
-        match fs->#read_file(bp_path) {
-            ReadResult.Ok(src) => {
-                match parser.parse_platform(bp_path, src) {
-                    parser.ParsePlatformResult.Err(d) => {
-                        cli->#eprintln(diag.format(d))
-                        return 1
-                    }
-                    parser.ParsePlatformResult.Ok(pf) => {
-                        cli->#print(codegen.emit_header(pf, false))
-                        return 0
-                    }
-                }
-            }
-            ReadResult.NotFound => {
-                cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_path, 0, 0), "file not found")))
-                return 1
-            }
-            ReadResult.IoError => {
-                cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_path, 0, 0), "failed to read file")))
-                return 1
-            }
+    if sf.platform_name.len() == 0 {
+        cli->#eprintln(diag.format(diag.make(diag.make_pos(main_path, 1, 1), "missing 'platform' declaration")))
+        return 1
+    }
+    let manifest.ResolveResult.Ok(m) = manifest.resolve(#fs, #env; sf.platform_name, plat_paths) else {
+        manifest.ResolveResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
         }
     }
-    return 1
-}
-
-fn emit_loaded_source(cli: mut Cli*, fs: mut Fs*; sf: ast.SourceFile, main_path: text, m: manifest.Manifest) -> i64 {
     let bp_p: text = manifest.bp_path(m)
-    let mut bp_src: text = ""
-    match fs->#read_file(bp_p) {
-        ReadResult.Ok(s) => { bp_src = s }
+    let ReadResult.Ok(bp_src) = fs->#read_file(bp_p) else {
         ReadResult.NotFound => {
             cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "platform .bp file not found")))
             return 1
@@ -314,33 +147,146 @@ fn emit_loaded_source(cli: mut Cli*, fs: mut Fs*; sf: ast.SourceFile, main_path:
             return 1
         }
     }
-    match parser.parse_platform(bp_p, bp_src) {
+    let parser.ParsePlatformResult.Ok(_) = parser.parse_platform(bp_p, bp_src) else {
         parser.ParsePlatformResult.Err(d) => {
             cli->#eprintln(diag.format(d))
             return 1
         }
-        parser.ParsePlatformResult.Ok(pf) => {
-            match loader.load(#fs; sf, sb.path_dir(main_path), manifest.modules_dir(m)) {
-                loader.LoadResult.Err(d) => {
-                    cli->#eprintln(diag.format(d))
-                    return 1
-                }
-                loader.LoadResult.Ok(mods) => {
-                    match checker.check_program(pf, mods, sf) {
-                        checker.CheckResult.Err(d) => {
-                            cli->#eprintln(diag.format(d))
-                            return 1
-                        }
-                        checker.CheckResult.Ok(prog) => {
-                            let hdr_name: text = "#{m.name}.h"
-                            cli->#print(codegen.emit_source(prog, hdr_name, false))
-                            return 0
-                        }
-                    }
-                }
-            }
+    }
+    let loader.LoadResult.Ok(mods) = loader.load(#fs; sf, sb.path_dir(main_path), manifest.modules_dir(m)) else {
+        loader.LoadResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
         }
     }
+    cli->#println("platform #{m.name} (#{m.version}): #{mods.len()} modules")
+    let mut i: i64 = 0
+    while i < mods.len() {
+        cli->#println("  #{mods[i].name} (#{mods[i].files.len()} files)")
+        i = i + 1
+    }
+    return 0
+}
+
+fn run_check(cli: mut Cli*, fs: mut Fs*, env: mut Env*; main_path: text, plat_paths: text[]) -> i64 {
+    arena {
+        let ReadResult.Ok(content) = fs->#read_file(main_path) else {
+            ReadResult.NotFound => {
+                cli->#eprintln(diag.format(diag.make(diag.make_pos(main_path, 0, 0), "file not found")))
+                return 1
+            }
+            ReadResult.IoError => {
+                cli->#eprintln(diag.format(diag.make(diag.make_pos(main_path, 0, 0), "failed to read file")))
+                return 1
+            }
+        }
+        let parser.ParseSourceResult.Ok(sf) = parser.parse_source(main_path, content) else {
+            parser.ParseSourceResult.Err(d) => {
+                cli->#eprintln(diag.format(d))
+                return 1
+            }
+        }
+        if sf.platform_name.len() == 0 {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(main_path, 1, 1), "missing 'platform' declaration")))
+            return 1
+        }
+        let manifest.ResolveResult.Ok(m) = manifest.resolve(#fs, #env; sf.platform_name, plat_paths) else {
+            manifest.ResolveResult.Err(d) => {
+                cli->#eprintln(diag.format(d))
+                return 1
+            }
+        }
+        let bp_p: text = manifest.bp_path(m)
+        let ReadResult.Ok(bp_src) = fs->#read_file(bp_p) else {
+            ReadResult.NotFound => {
+                cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "platform .bp file not found")))
+                return 1
+            }
+            ReadResult.IoError => {
+                cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "failed to read platform .bp file")))
+                return 1
+            }
+        }
+        let parser.ParsePlatformResult.Ok(pf) = parser.parse_platform(bp_p, bp_src) else {
+            parser.ParsePlatformResult.Err(d) => {
+                cli->#eprintln(diag.format(d))
+                return 1
+            }
+        }
+        let loader.LoadResult.Ok(mods) = loader.load(#fs; sf, sb.path_dir(main_path), manifest.modules_dir(m)) else {
+            loader.LoadResult.Err(d) => {
+                cli->#eprintln(diag.format(d))
+                return 1
+            }
+        }
+        let checker.CheckResult.Ok(_) = checker.check_program(pf, mods, sf) else {
+            checker.CheckResult.Err(d) => {
+                cli->#eprintln(diag.format(d))
+                return 1
+            }
+        }
+        return 0
+    }
+    return 0
+}
+
+fn run_emit_bp(cli: mut Cli*, fs: mut Fs*; bp_path: text) -> i64 {
+    arena {
+        let ReadResult.Ok(src) = fs->#read_file(bp_path) else {
+            ReadResult.NotFound => {
+                cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_path, 0, 0), "file not found")))
+                return 1
+            }
+            ReadResult.IoError => {
+                cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_path, 0, 0), "failed to read file")))
+                return 1
+            }
+        }
+        let parser.ParsePlatformResult.Ok(pf) = parser.parse_platform(bp_path, src) else {
+            parser.ParsePlatformResult.Err(d) => {
+                cli->#eprintln(diag.format(d))
+                return 1
+            }
+        }
+        cli->#print(codegen.emit_header(pf, false))
+        return 0
+    }
+    return 1
+}
+
+fn emit_loaded_source(cli: mut Cli*, fs: mut Fs*; sf: ast.SourceFile, main_path: text, m: manifest.Manifest) -> i64 {
+    let bp_p: text = manifest.bp_path(m)
+    let ReadResult.Ok(bp_src) = fs->#read_file(bp_p) else {
+        ReadResult.NotFound => {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "platform .bp file not found")))
+            return 1
+        }
+        ReadResult.IoError => {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "failed to read platform .bp file")))
+            return 1
+        }
+    }
+    let parser.ParsePlatformResult.Ok(pf) = parser.parse_platform(bp_p, bp_src) else {
+        parser.ParsePlatformResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let loader.LoadResult.Ok(mods) = loader.load(#fs; sf, sb.path_dir(main_path), manifest.modules_dir(m)) else {
+        loader.LoadResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let checker.CheckResult.Ok(prog) = checker.check_program(pf, mods, sf) else {
+        checker.CheckResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let hdr_name: text = "#{m.name}.h"
+    cli->#print(codegen.emit_source(prog, hdr_name, false))
+    return 0
 }
 
 fn run_emit(cli: mut Cli*, fs: mut Fs*, env: mut Env*; target: text, plat_paths: text[]) -> i64 {
@@ -348,7 +294,7 @@ fn run_emit(cli: mut Cli*, fs: mut Fs*, env: mut Env*; target: text, plat_paths:
         return run_emit_bp(#cli, #fs; target)
     }
     arena {
-        match fs->#read_file(target) {
+        let ReadResult.Ok(content) = fs->#read_file(target) else {
             ReadResult.NotFound => {
                 cli->#eprintln(diag.format(diag.make(diag.make_pos(target, 0, 0), "file not found")))
                 return 1
@@ -357,30 +303,24 @@ fn run_emit(cli: mut Cli*, fs: mut Fs*, env: mut Env*; target: text, plat_paths:
                 cli->#eprintln(diag.format(diag.make(diag.make_pos(target, 0, 0), "failed to read file")))
                 return 1
             }
-            ReadResult.Ok(content) => {
-                match parser.parse_source(target, content) {
-                    parser.ParseSourceResult.Err(d) => {
-                        cli->#eprintln(diag.format(d))
-                        return 1
-                    }
-                    parser.ParseSourceResult.Ok(sf) => {
-                        if sf.platform_name.len() == 0 {
-                            cli->#eprintln(diag.format(diag.make(diag.make_pos(target, 1, 1), "missing 'platform' declaration")))
-                            return 1
-                        }
-                        match manifest.resolve(#fs, #env; sf.platform_name, plat_paths) {
-                            manifest.ResolveResult.Err(d) => {
-                                cli->#eprintln(diag.format(d))
-                                return 1
-                            }
-                            manifest.ResolveResult.Ok(m) => {
-                                return emit_loaded_source(#cli, #fs; sf, target, m)
-                            }
-                        }
-                    }
-                }
+        }
+        let parser.ParseSourceResult.Ok(sf) = parser.parse_source(target, content) else {
+            parser.ParseSourceResult.Err(d) => {
+                cli->#eprintln(diag.format(d))
+                return 1
             }
         }
+        if sf.platform_name.len() == 0 {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(target, 1, 1), "missing 'platform' declaration")))
+            return 1
+        }
+        let manifest.ResolveResult.Ok(m) = manifest.resolve(#fs, #env; sf.platform_name, plat_paths) else {
+            manifest.ResolveResult.Err(d) => {
+                cli->#eprintln(diag.format(d))
+                return 1
+            }
+        }
+        return emit_loaded_source(#cli, #fs; sf, target, m)
     }
     return 1
 }
@@ -592,9 +532,7 @@ fn compile_unit_cached(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*; cache_dir: t
 }
 
 fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*; opts: BuildOpts, out_path: text, tmp_dir: text) -> i64 {
-    let mut src_content: text = ""
-    match fs->#read_file(opts.target) {
-        ReadResult.Ok(s) => { src_content = s }
+    let ReadResult.Ok(src_content) = fs->#read_file(opts.target) else {
         ReadResult.NotFound => {
             cli->#eprintln(diag.format(diag.make(diag.make_pos(opts.target, 0, 0), "file not found")))
             return 1
@@ -604,193 +542,171 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
             return 1
         }
     }
-
-    match parser.parse_source(opts.target, src_content) {
+    let parser.ParseSourceResult.Ok(sf) = parser.parse_source(opts.target, src_content) else {
         parser.ParseSourceResult.Err(d) => {
             cli->#eprintln(diag.format(d))
             return 1
         }
-        parser.ParseSourceResult.Ok(sf) => {
-            if sf.platform_name.len() == 0 {
-                cli->#eprintln(diag.format(diag.make(diag.make_pos(opts.target, 1, 1), "missing 'platform' declaration")))
-                return 1
-            }
-            match manifest.resolve(#fs, #env; sf.platform_name, opts.plat_paths) {
-                manifest.ResolveResult.Err(d) => {
-                    cli->#eprintln(diag.format(d))
-                    return 1
-                }
-                manifest.ResolveResult.Ok(m) => {
-                    let bp_p: text = manifest.bp_path(m)
-                    let mut bp_src: text = ""
-                    match fs->#read_file(bp_p) {
-                        ReadResult.Ok(s) => { bp_src = s }
-                        ReadResult.NotFound => {
-                            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "platform .bp file not found")))
-                            return 1
-                        }
-                        ReadResult.IoError => {
-                            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "failed to read platform .bp file")))
-                            return 1
-                        }
-                    }
-                    match parser.parse_platform(bp_p, bp_src) {
-                        parser.ParsePlatformResult.Err(d) => {
-                            cli->#eprintln(diag.format(d))
-                            return 1
-                        }
-                        parser.ParsePlatformResult.Ok(pf) => {
-                            match loader.load(#fs; sf, sb.path_dir(opts.target), manifest.modules_dir(m)) {
-                                loader.LoadResult.Err(d) => {
-                                    cli->#eprintln(diag.format(d))
-                                    return 1
-                                }
-                                loader.LoadResult.Ok(mods) => {
-                                    match checker.check_program(pf, mods, sf) {
-                                        checker.CheckResult.Err(d) => {
-                                            cli->#eprintln(diag.format(d))
-                                            return 1
-                                        }
-                                        checker.CheckResult.Ok(prog) => {
-                                            let hdr_name: text = "#{m.name}.h"
-                                            let common_name: text = "_batt_common.h"
-                                            let hdr_path: text = sb.path_join(tmp_dir, hdr_name)
-                                            let common_path: text = sb.path_join(tmp_dir, common_name)
-                                            let hdr_code: text = codegen.emit_header(pf, true)
-                                            let common_code: text = codegen.emit_common_header(prog, hdr_name, true)
-                                            match fs->#write_file(hdr_path, hdr_code) {
-                                                IoStatus.Ok => {}
-                                                IoStatus.Err => {
-                                                    cli->#eprintln("error: failed to write generated header")
-                                                    return 1
-                                                }
-                                            }
-                                            match fs->#write_file(common_path, common_code) {
-                                                IoStatus.Ok => {}
-                                                IoStatus.Err => {
-                                                    cli->#eprintln("error: failed to write common header")
-                                                    return 1
-                                                }
-                                            }
-                                            let osn: text = env->os_name()
-                                            match manifest.resolve_build_flags(#proc; m, osn) {
-                                                manifest.FlagsResult.Err(d) => {
-                                                    cli->#eprintln(diag.format(d))
-                                                    return 1
-                                                }
-                                                manifest.FlagsResult.Ok(flags) => {
-                                                    let cache_dir: text = resolve_cache_dir(#fs, #env;)
-                                                    let mut hdr_hash: HashState = make_hash()
-                                                    hdr_hash.#update_text("batt_obj_v1")
-                                                    hdr_hash.#update_text(osn)
-                                                    if opts.no_contracts { hdr_hash.#update_text("NC") }
-                                                    if opts.unchecked { hdr_hash.#update_text("UC") }
-                                                    let mut cfi: i64 = 0
-                                                    while cfi < flags.cflags.len() {
-                                                        hdr_hash.#update_text(flags.cflags[cfi])
-                                                        cfi = cfi + 1
-                                                    }
-                                                    hdr_hash.#update_text(hdr_code)
-
-                                                    let mut mod_base_hash: HashState = hdr_hash
-                                                    mod_base_hash.#update_text(common_code)
-
-                                                    let mut objs: mut text[] = new [""; 16]
-                                                    let mut obj_cnt: i64 = 0
-
-                                                    // 1. Compile each batt module into its own cached .o
-                                                    let mut mi: i64 = 0
-                                                    while mi < prog.modules.len() {
-                                                        let mod_c: text = codegen.emit_module_source(prog, common_name, mi, true)
-                                                        let unit_name: text = "mod_#{prog.modules[mi].name}"
-                                                        let obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, unit_name, mod_c, "", mod_base_hash, opts, flags.cflags)
-                                                        if obj.len() == 0 {
-                                                            return 1
-                                                        }
-                                                        objs = append_text_item(#objs, obj_cnt, obj)
-                                                        obj_cnt = obj_cnt + 1
-                                                        mi = mi + 1
-                                                    }
-
-                                                    // 2. Compile main translation unit into cached .o
-                                                    let main_c: text = codegen.emit_main_source(prog, common_name, true)
-                                                    let main_obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, "main", main_c, "", mod_base_hash, opts, flags.cflags)
-                                                    if main_obj.len() == 0 {
-                                                        return 1
-                                                    }
-                                                    objs = append_text_item(#objs, obj_cnt, main_obj)
-                                                    obj_cnt = obj_cnt + 1
-
-                                                    // 3. Compile platform C impl files into cached .o
-                                                    let impls: text[] = manifest.impl_paths(m)
-                                                    let mut ii: i64 = 0
-                                                    while ii < impls.len() {
-                                                        let impl_p: text = impls[ii]
-                                                        let mut impl_src: text = ""
-                                                        match fs->#read_file(impl_p) {
-                                                            ReadResult.Ok(s) => { impl_src = s }
-                                                            ReadResult.NotFound => {
-                                                                cli->#eprintln("error: platform impl C file not found")
-                                                                return 1
-                                                            }
-                                                            ReadResult.IoError => {
-                                                                cli->#eprintln("error: failed to read platform impl C file")
-                                                                return 1
-                                                            }
-                                                        }
-                                                        let impl_obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, "impl", impl_src, impl_p, hdr_hash, opts, flags.cflags)
-                                                        if impl_obj.len() == 0 {
-                                                            return 1
-                                                        }
-                                                        objs = append_text_item(#objs, obj_cnt, impl_obj)
-                                                        obj_cnt = obj_cnt + 1
-                                                        ii = ii + 1
-                                                    }
-
-                                                    // 4. Link all cached .o files into final binary
-                                                    let mut argv: mut text[] = new [""; 16]
-                                                    let mut ac: i64 = 0
-                                                    argv = append_text_item(#argv, ac, "clang")
-                                                    ac = ac + 1
-                                                    let mut oi: i64 = 0
-                                                    while oi < obj_cnt {
-                                                        argv = append_text_item(#argv, ac, objs[oi])
-                                                        ac = ac + 1
-                                                        oi = oi + 1
-                                                    }
-                                                    let mut li: i64 = 0
-                                                    while li < flags.ldflags.len() {
-                                                        argv = append_text_item(#argv, ac, flags.ldflags[li])
-                                                        ac = ac + 1
-                                                        li = li + 1
-                                                    }
-                                                    argv = append_text_item(#argv, ac, "-o")
-                                                    ac = ac + 1
-                                                    argv = append_text_item(#argv, ac, out_path)
-                                                    ac = ac + 1
-                                                    let res: ProcOutput = proc->#exec(argv[0:ac])
-                                                    if res.exit_code != 0 {
-                                                        if res.err.len() > 0 {
-                                                            cli->#eprint(res.err)
-                                                        } else {
-                                                            cli->#eprintln("error: clang link failed")
-                                                        }
-                                                        return 1
-                                                    }
-                                                    return 0
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+    }
+    if sf.platform_name.len() == 0 {
+        cli->#eprintln(diag.format(diag.make(diag.make_pos(opts.target, 1, 1), "missing 'platform' declaration")))
+        return 1
+    }
+    let manifest.ResolveResult.Ok(m) = manifest.resolve(#fs, #env; sf.platform_name, opts.plat_paths) else {
+        manifest.ResolveResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
         }
     }
-    return 1
+    let bp_p: text = manifest.bp_path(m)
+    let ReadResult.Ok(bp_src) = fs->#read_file(bp_p) else {
+        ReadResult.NotFound => {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "platform .bp file not found")))
+            return 1
+        }
+        ReadResult.IoError => {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "failed to read platform .bp file")))
+            return 1
+        }
+    }
+    let parser.ParsePlatformResult.Ok(pf) = parser.parse_platform(bp_p, bp_src) else {
+        parser.ParsePlatformResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let loader.LoadResult.Ok(mods) = loader.load(#fs; sf, sb.path_dir(opts.target), manifest.modules_dir(m)) else {
+        loader.LoadResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let checker.CheckResult.Ok(prog) = checker.check_program(pf, mods, sf) else {
+        checker.CheckResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+    }
+
+    let hdr_name: text = "#{m.name}.h"
+    let common_name: text = "_batt_common.h"
+    let hdr_path: text = sb.path_join(tmp_dir, hdr_name)
+    let common_path: text = sb.path_join(tmp_dir, common_name)
+    let hdr_code: text = codegen.emit_header(pf, true)
+    let common_code: text = codegen.emit_common_header(prog, hdr_name, true)
+    let IoStatus.Ok = fs->#write_file(hdr_path, hdr_code) else {
+        cli->#eprintln("error: failed to write generated header")
+        return 1
+    }
+    let IoStatus.Ok = fs->#write_file(common_path, common_code) else {
+        cli->#eprintln("error: failed to write common header")
+        return 1
+    }
+
+    let osn: text = env->os_name()
+    let manifest.FlagsResult.Ok(flags) = manifest.resolve_build_flags(#proc; m, osn) else {
+        manifest.FlagsResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let cache_dir: text = resolve_cache_dir(#fs, #env;)
+    let mut hdr_hash: HashState = make_hash()
+    hdr_hash.#update_text("batt_obj_v1")
+    hdr_hash.#update_text(osn)
+    if opts.no_contracts { hdr_hash.#update_text("NC") }
+    if opts.unchecked { hdr_hash.#update_text("UC") }
+    let mut cfi: i64 = 0
+    while cfi < flags.cflags.len() {
+        hdr_hash.#update_text(flags.cflags[cfi])
+        cfi = cfi + 1
+    }
+    hdr_hash.#update_text(hdr_code)
+
+    let mut mod_base_hash: HashState = hdr_hash
+    mod_base_hash.#update_text(common_code)
+
+    let mut objs: mut text[] = new [""; 16]
+    let mut obj_cnt: i64 = 0
+
+    // 1. Compile each batt module into its own cached .o
+    let mut mi: i64 = 0
+    while mi < prog.modules.len() {
+        let mod_c: text = codegen.emit_module_source(prog, common_name, mi, true)
+        let unit_name: text = "mod_#{prog.modules[mi].name}"
+        let obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, unit_name, mod_c, "", mod_base_hash, opts, flags.cflags)
+        if obj.len() == 0 {
+            return 1
+        }
+        objs = append_text_item(#objs, obj_cnt, obj)
+        obj_cnt = obj_cnt + 1
+        mi = mi + 1
+    }
+
+    // 2. Compile main translation unit into cached .o
+    let main_c: text = codegen.emit_main_source(prog, common_name, true)
+    let main_obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, "main", main_c, "", mod_base_hash, opts, flags.cflags)
+    if main_obj.len() == 0 {
+        return 1
+    }
+    objs = append_text_item(#objs, obj_cnt, main_obj)
+    obj_cnt = obj_cnt + 1
+
+    // 3. Compile platform C impl files into cached .o
+    let impls: text[] = manifest.impl_paths(m)
+    let mut ii: i64 = 0
+    while ii < impls.len() {
+        let impl_p: text = impls[ii]
+        let ReadResult.Ok(impl_src) = fs->#read_file(impl_p) else {
+            ReadResult.NotFound => {
+                cli->#eprintln("error: platform impl C file not found")
+                return 1
+            }
+            ReadResult.IoError => {
+                cli->#eprintln("error: failed to read platform impl C file")
+                return 1
+            }
+        }
+        let impl_obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, "impl", impl_src, impl_p, hdr_hash, opts, flags.cflags)
+        if impl_obj.len() == 0 {
+            return 1
+        }
+        objs = append_text_item(#objs, obj_cnt, impl_obj)
+        obj_cnt = obj_cnt + 1
+        ii = ii + 1
+    }
+
+    // 4. Link all cached .o files into final binary
+    let mut argv: mut text[] = new [""; 16]
+    let mut ac: i64 = 0
+    argv = append_text_item(#argv, ac, "clang")
+    ac = ac + 1
+    let mut oi: i64 = 0
+    while oi < obj_cnt {
+        argv = append_text_item(#argv, ac, objs[oi])
+        ac = ac + 1
+        oi = oi + 1
+    }
+    let mut li: i64 = 0
+    while li < flags.ldflags.len() {
+        argv = append_text_item(#argv, ac, flags.ldflags[li])
+        ac = ac + 1
+        li = li + 1
+    }
+    argv = append_text_item(#argv, ac, "-o")
+    ac = ac + 1
+    argv = append_text_item(#argv, ac, out_path)
+    ac = ac + 1
+    let res: ProcOutput = proc->#exec(argv[0:ac])
+    if res.exit_code != 0 {
+        if res.err.len() > 0 {
+            cli->#eprint(res.err)
+        } else {
+            cli->#eprintln("error: clang link failed")
+        }
+        return 1
+    }
+    return 0
 }
 
 fn run_build(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*; opts: BuildOpts) -> i64 {
@@ -799,47 +715,39 @@ fn run_build(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*; opts: B
         out_path = sb.path_trim_ext(sb.path_base(opts.target))
     }
     arena {
-        match fs->#mkdir_temp("batt_build_") {
-            PathResult.IoError => {
-                cli->#eprintln("error: failed to create temporary directory")
-                return 1
-            }
-            PathResult.Ok(tmp_dir) => {
-                let code: i64 = compile_to_binary(#cli, #fs, #proc, #env; opts, out_path, tmp_dir)
-                fs->#remove_all(tmp_dir)
-                return code
-            }
+        let PathResult.Ok(tmp_dir) = fs->#mkdir_temp("batt_build_") else {
+            cli->#eprintln("error: failed to create temporary directory")
+            return 1
         }
+        let code: i64 = compile_to_binary(#cli, #fs, #proc, #env; opts, out_path, tmp_dir)
+        fs->#remove_all(tmp_dir)
+        return code
     }
     return 1
 }
 
 fn run_exec(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*; opts: BuildOpts) -> i64 {
     arena {
-        match fs->#mkdir_temp("batt_run_") {
-            PathResult.IoError => {
-                cli->#eprintln("error: failed to create temporary directory")
-                return 1
-            }
-            PathResult.Ok(tmp_dir) => {
-                let bin_path: text = sb.path_join(tmp_dir, "app")
-                let code: i64 = compile_to_binary(#cli, #fs, #proc, #env; opts, bin_path, tmp_dir)
-                if code != 0 {
-                    fs->#remove_all(tmp_dir)
-                    return code
-                }
-                let mut argv: mut text[] = new [""; opts.run_args.len() + 1]
-                argv[0] = bin_path
-                let mut i: i64 = 0
-                while i < opts.run_args.len() {
-                    argv[i + 1] = opts.run_args[i]
-                    i = i + 1
-                }
-                let run_code: i64 = proc->#run_passthrough(argv[0:opts.run_args.len() + 1])
-                fs->#remove_all(tmp_dir)
-                return run_code
-            }
+        let PathResult.Ok(tmp_dir) = fs->#mkdir_temp("batt_run_") else {
+            cli->#eprintln("error: failed to create temporary directory")
+            return 1
         }
+        let bin_path: text = sb.path_join(tmp_dir, "app")
+        let code: i64 = compile_to_binary(#cli, #fs, #proc, #env; opts, bin_path, tmp_dir)
+        if code != 0 {
+            fs->#remove_all(tmp_dir)
+            return code
+        }
+        let mut argv: mut text[] = new [""; opts.run_args.len() + 1]
+        argv[0] = bin_path
+        let mut i: i64 = 0
+        while i < opts.run_args.len() {
+            argv[i + 1] = opts.run_args[i]
+            i = i + 1
+        }
+        let run_code: i64 = proc->#run_passthrough(argv[0:opts.run_args.len() + 1])
+        fs->#remove_all(tmp_dir)
+        return run_code
     }
     return 1
 }

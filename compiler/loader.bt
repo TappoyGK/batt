@@ -128,15 +128,13 @@ fn LoaderState.#fail(pos: diag.Pos, msg: text) {
 fn find_header(fs: mut Fs*; name: text, from_dir: text, platform_modules_dir: text) -> text {
     let bh_name: text = "#{name}.bh"
     let local_path: text = sb.path_join(from_dir, bh_name)
-    match fs->stat(local_path) {
-        PathKind.File => { return local_path }
-        PathKind.Missing | PathKind.Dir | PathKind.Other => {}
+    if let PathKind.File = fs->stat(local_path) {
+        return local_path
     }
     if platform_modules_dir.len() > 0 {
         let plat_path: text = sb.path_join(platform_modules_dir, bh_name)
-        match fs->stat(plat_path) {
-            PathKind.File => { return plat_path }
-            PathKind.Missing | PathKind.Dir | PathKind.Other => {}
+        if let PathKind.File = fs->stat(plat_path) {
+            return plat_path
         }
     }
     return ""
@@ -160,18 +158,11 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
         return
     }
 
-    let mut bh_src: text = ""
-    match fs->#read_file(bh_path) {
-        ReadResult.Ok(s) => { bh_src = s }
-        ReadResult.NotFound | ReadResult.IoError => {
-            st->#fail(ref_pos, "failed to read module header")
-            return
-        }
+    let ReadResult.Ok(bh_src) = fs->#read_file(bh_path) else {
+        st->#fail(ref_pos, "failed to read module header")
+        return
     }
-
-    let mut hf: ast.HeaderFile = dummy_module().header
-    match parser.parse_header(bh_path, bh_src) {
-        parser.ParseHeaderResult.Ok(parsed) => { hf = parsed }
+    let parser.ParseHeaderResult.Ok(hf) = parser.parse_header(bh_path, bh_src) else {
         parser.ParseHeaderResult.Err(d) => {
             st->#fail(d.pos, d.message)
             return
