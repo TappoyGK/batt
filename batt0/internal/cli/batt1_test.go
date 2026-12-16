@@ -26,8 +26,8 @@ func TestBatt1FoundationBuildAndRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("batt1 version failed: %v\n%s", err, string(got))
 	}
-	if string(got) != "batt 0.2.0-dev\n" {
-		t.Fatalf("version output = %q, want %q", string(got), "batt 0.2.0-dev\n")
+	if string(got) != "batt 0.2.0\n" {
+		t.Fatalf("version output = %q, want %q", string(got), "batt 0.2.0\n")
 	}
 
 	// dump-toml with sections, comments, escapes, and string lists
@@ -597,7 +597,7 @@ func TestBatt1EmitAndCompileWithClang(t *testing.T) {
 		filepath.Join(platformsDir, "sys", "impl", "sys.c"),
 	)
 	got, err = exec.Command(stage2Bin, "version").CombinedOutput()
-	if err != nil || string(got) != "batt 0.2.0-dev\n" {
+	if err != nil || string(got) != "batt 0.2.0\n" {
 		t.Fatalf("stage2 version: err=%v out=%q", err, string(got))
 	}
 	got, err = exec.Command(stage2Bin, "check", "-P", platformsDir, mainBT).CombinedOutput()
