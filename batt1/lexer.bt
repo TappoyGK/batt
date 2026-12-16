@@ -1,0 +1,444 @@
+use diag
+use strbuf as sb
+use token
+
+struct TokenList {
+    data: mut token.Token[],
+    used: i64,
+}
+
+fn make_token_list(cap: i64) -> TokenList {
+    let dummy: token.Token = token.Token {
+        kind: token.Kind.Eof,
+        lit: "",
+        pos: diag.make_pos("", 0, 0),
+    }
+    return TokenList {
+        data: new [dummy; cap],
+        used: 0,
+    }
+}
+
+fn TokenList.#push(t: token.Token) {
+    if self->used == self->data.len() {
+        let next_cap: i64 = self->data.len() * 2
+        let dummy: token.Token = token.Token {
+            kind: token.Kind.Eof,
+            lit: "",
+            pos: diag.make_pos("", 0, 0),
+        }
+        let next_data: mut token.Token[] = new [dummy; next_cap]
+        let mut i: i64 = 0
+        while i < self->used {
+            next_data[i] = self->data[i]
+            i = i + 1
+        }
+        self->data = next_data
+    }
+    self->data[self->used] = t
+    self->used = self->used + 1
+}
+
+fn is_letter(b: u8) -> bool {
+    let v: i64 = b.to_i64()
+    return (v >= 65 && v <= 90) || (v >= 97 && v <= 122) || b == '_'
+}
+
+fn is_digit(b: u8) -> bool {
+    let v: i64 = b.to_i64()
+    return v >= 48 && v <= 57
+}
+
+// Returns UTF-8 sequence length at index i (1..4), or 0 if invalid UTF-8.
+fn utf8_seq_len(s: text, i: i64) -> i64 {
+    let n: i64 = s.len()
+    if i >= n {
+        return 0
+    }
+    let b0: i64 = s.byte(i).to_i64()
+    if b0 < 128 {
+        return 1
+    }
+    if b0 >= 194 && b0 <= 223 {
+        if i + 1 >= n {
+            return 0
+        }
+        let b1: i64 = s.byte(i + 1).to_i64()
+        if b1 < 128 || b1 > 191 {
+            return 0
+        }
+        return 2
+    }
+    if b0 >= 224 && b0 <= 239 {
+        if i + 2 >= n {
+            return 0
+        }
+        let b1: i64 = s.byte(i + 1).to_i64()
+        let b2: i64 = s.byte(i + 2).to_i64()
+        if b2 < 128 || b2 > 191 {
+            return 0
+        }
+        if b0 == 224 && (b1 < 160 || b1 > 191) {
+            return 0
+        }
+        if b0 == 237 && (b1 < 128 || b1 > 159) {
+            return 0
+        }
+        if b0 != 224 && b0 != 237 && (b1 < 128 || b1 > 191) {
+            return 0
+        }
+        return 3
+    }
+    if b0 >= 240 && b0 <= 244 {
+        if i + 3 >= n {
+            return 0
+        }
+        let b1: i64 = s.byte(i + 1).to_i64()
+        let b2: i64 = s.byte(i + 2).to_i64()
+        let b3: i64 = s.byte(i + 3).to_i64()
+        if b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 {
+            return 0
+        }
+        if b0 == 240 && (b1 < 144 || b1 > 191) {
+            return 0
+        }
+        if b0 == 244 && (b1 < 128 || b1 > 143) {
+            return 0
+        }
+        if b0 != 240 && b0 != 244 && (b1 < 128 || b1 > 191) {
+            return 0
+        }
+        return 4
+    }
+    return 0
+}
+
+fn is_valid_utf8(s: text) -> bool {
+    let n: i64 = s.len()
+    let mut i: i64 = 0
+    while i < n {
+        let step: i64 = utf8_seq_len(s, i)
+        if step == 0 {
+            return false
+        }
+        i = i + step
+    }
+    return true
+}
+
+fn single_byte_text(b: u8) -> text {
+    let arr: u8[] = new [b]
+    return arr.to_text()
+}
+
+fn lex(filename: text, src: text) -> LexResult {
+    if !is_valid_utf8(src) {
+        return LexResult.Err(diag.make(diag.make_pos(filename, 0, 0), "source code must be valid UTF-8"))
+    }
+
+    let n: i64 = src.len()
+    let mut tokens: TokenList = make_token_list(128)
+    let mut line: i64 = 1
+    let mut col: i64 = 1
+    let mut i: i64 = 0
+    let mut line_has_token: bool = false
+
+    while i < n {
+        let ch: u8 = src.byte(i)
+
+        // Whitespace: space and horizontal tab
+        if ch == ' ' || ch == '\t' {
+            i = i + 1
+            col = col + 1
+            continue
+        }
+
+        // Line endings: LF or CR LF
+        if ch == '\n' || (ch == '\r' && i + 1 < n && src.byte(i + 1) == '\n') {
+            if line_has_token {
+                tokens.#push(token.Token {
+                    kind: token.Kind.Newline,
+                    lit: single_byte_text('\n'),
+                    pos: diag.make_pos(filename, line, col),
+                })
+                line_has_token = false
+            }
+            if ch == '\r' {
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+            line = line + 1
+            col = 1
+            continue
+        }
+        if ch == '\r' {
+            return LexResult.Err(diag.make(diag.make_pos(filename, line, col), "standalone CR is not allowed"))
+        }
+
+        // Line comments: // ... until end of line
+        if ch == '/' && i + 1 < n && src.byte(i + 1) == '/' {
+            while i < n && src.byte(i) != '\n' && src.byte(i) != '\r' {
+                let step: i64 = utf8_seq_len(src, i)
+                i = i + step
+                col = col + 1
+            }
+            continue
+        }
+
+        let p: diag.Pos = diag.make_pos(filename, line, col)
+
+        // Identifier or keyword
+        if is_letter(ch) {
+            let start: i64 = i
+            while i < n && (is_letter(src.byte(i)) || is_digit(src.byte(i))) {
+                i = i + 1
+                col = col + 1
+            }
+            let lit: text = src[start:i]
+            tokens.#push(token.Token {
+                kind: token.lookup_ident(lit),
+                lit: lit,
+                pos: p,
+            })
+            line_has_token = true
+            continue
+        }
+
+        // Decimal literal
+        if is_digit(ch) {
+            let start: i64 = i
+            while i < n && is_digit(src.byte(i)) {
+                i = i + 1
+                col = col + 1
+            }
+            tokens.#push(token.Token {
+                kind: token.Kind.Decimal,
+                lit: src[start:i],
+                pos: p,
+            })
+            line_has_token = true
+            continue
+        }
+
+        // Byte literal
+        if ch == '\'' {
+            i = i + 1
+            col = col + 1
+            if i >= n {
+                return LexResult.Err(diag.make(p, "unterminated byte literal"))
+            }
+            let mut val: u8 = '\0'
+            if src.byte(i) == '\\' {
+                i = i + 1
+                col = col + 1
+                if i >= n {
+                    return LexResult.Err(diag.make(p, "unterminated byte literal"))
+                }
+                let esc: u8 = src.byte(i)
+                if esc == 'n' {
+                    val = '\n'
+                } else if esc == 'r' {
+                    val = '\r'
+                } else if esc == 't' {
+                    val = '\t'
+                } else if esc == '\\' {
+                    val = '\\'
+                } else if esc == '\'' {
+                    val = '\''
+                } else if esc == '0' {
+                    val = '\0'
+                } else {
+                    return LexResult.Err(diag.make(diag.make_pos(filename, line, col), "invalid byte escape"))
+                }
+                i = i + 1
+                col = col + 1
+            } else {
+                let b: u8 = src.byte(i)
+                let bv: i64 = b.to_i64()
+                if bv < 32 || bv > 126 || b == '\'' {
+                    return LexResult.Err(diag.make(p, "invalid byte literal"))
+                }
+                val = b
+                i = i + 1
+                col = col + 1
+            }
+            if i >= n || src.byte(i) != '\'' {
+                return LexResult.Err(diag.make(p, "unterminated byte literal"))
+            }
+            i = i + 1
+            col = col + 1
+            tokens.#push(token.Token {
+                kind: token.Kind.Byte,
+                lit: single_byte_text(val),
+                pos: p,
+            })
+            line_has_token = true
+            continue
+        }
+
+        // String literal
+        if ch == '"' {
+            i = i + 1
+            col = col + 1
+            let start: i64 = i
+            let mut closed: bool = false
+            while i < n {
+                let sc: u8 = src.byte(i)
+                if sc == '"' {
+                    let lit: text = src[start:i]
+                    i = i + 1
+                    col = col + 1
+                    tokens.#push(token.Token {
+                        kind: token.Kind.String,
+                        lit: lit,
+                        pos: p,
+                    })
+                    line_has_token = true
+                    closed = true
+                    break
+                }
+                if sc == '\\' {
+                    return LexResult.Err(diag.make(diag.make_pos(filename, line, col), "backslash is not allowed in string literal"))
+                }
+                if sc == '\n' || sc == '\r' {
+                    return LexResult.Err(diag.make(p, "unterminated string literal"))
+                }
+                let step: i64 = utf8_seq_len(src, i)
+                i = i + step
+                col = col + 1
+            }
+            if !closed {
+                return LexResult.Err(diag.make(p, "unterminated string literal"))
+            }
+            continue
+        }
+
+        // Operators and punctuation
+        if ch == '+' {
+            tokens.#push(token.Token { kind: token.Kind.Plus, lit: "+", pos: p })
+        } else if ch == '-' {
+            if i + 1 < n && src.byte(i + 1) == '>' {
+                tokens.#push(token.Token { kind: token.Kind.Arrow, lit: "->", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            tokens.#push(token.Token { kind: token.Kind.Minus, lit: "-", pos: p })
+        } else if ch == '*' {
+            tokens.#push(token.Token { kind: token.Kind.Star, lit: "*", pos: p })
+        } else if ch == '/' {
+            tokens.#push(token.Token { kind: token.Kind.Slash, lit: "/", pos: p })
+        } else if ch == '%' {
+            tokens.#push(token.Token { kind: token.Kind.Percent, lit: "%", pos: p })
+        } else if ch == '!' {
+            if i + 1 < n && src.byte(i + 1) == '=' {
+                tokens.#push(token.Token { kind: token.Kind.Neq, lit: "!=", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            tokens.#push(token.Token { kind: token.Kind.Bang, lit: "!", pos: p })
+        } else if ch == '=' {
+            if i + 1 < n && src.byte(i + 1) == '=' {
+                tokens.#push(token.Token { kind: token.Kind.Eq, lit: "==", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            if i + 1 < n && src.byte(i + 1) == '>' {
+                tokens.#push(token.Token { kind: token.Kind.FatArrow, lit: "=>", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            tokens.#push(token.Token { kind: token.Kind.Assign, lit: "=", pos: p })
+        } else if ch == '<' {
+            if i + 1 < n && src.byte(i + 1) == '=' {
+                tokens.#push(token.Token { kind: token.Kind.Le, lit: "<=", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            tokens.#push(token.Token { kind: token.Kind.Lt, lit: "<", pos: p })
+        } else if ch == '>' {
+            if i + 1 < n && src.byte(i + 1) == '=' {
+                tokens.#push(token.Token { kind: token.Kind.Ge, lit: ">=", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            tokens.#push(token.Token { kind: token.Kind.Gt, lit: ">", pos: p })
+        } else if ch == '&' {
+            if i + 1 < n && src.byte(i + 1) == '&' {
+                tokens.#push(token.Token { kind: token.Kind.And, lit: "&&", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            return LexResult.Err(diag.make(p, "unexpected character '&'"))
+        } else if ch == '|' {
+            if i + 1 < n && src.byte(i + 1) == '|' {
+                tokens.#push(token.Token { kind: token.Kind.Or, lit: "||", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            return LexResult.Err(diag.make(p, "unexpected character '|'"))
+        } else if ch == '.' {
+            tokens.#push(token.Token { kind: token.Kind.Dot, lit: ".", pos: p })
+        } else if ch == '#' {
+            tokens.#push(token.Token { kind: token.Kind.Hash, lit: "#", pos: p })
+        } else if ch == ':' {
+            tokens.#push(token.Token { kind: token.Kind.Colon, lit: ":", pos: p })
+        } else if ch == ';' {
+            tokens.#push(token.Token { kind: token.Kind.Semi, lit: ";", pos: p })
+        } else if ch == ',' {
+            tokens.#push(token.Token { kind: token.Kind.Comma, lit: ",", pos: p })
+        } else if ch == '(' {
+            tokens.#push(token.Token { kind: token.Kind.LParen, lit: "(", pos: p })
+        } else if ch == ')' {
+            tokens.#push(token.Token { kind: token.Kind.RParen, lit: ")", pos: p })
+        } else if ch == '{' {
+            tokens.#push(token.Token { kind: token.Kind.LBrace, lit: "{", pos: p })
+        } else if ch == '}' {
+            tokens.#push(token.Token { kind: token.Kind.RBrace, lit: "}", pos: p })
+        } else if ch == '[' {
+            tokens.#push(token.Token { kind: token.Kind.LBrack, lit: "[", pos: p })
+        } else if ch == ']' {
+            tokens.#push(token.Token { kind: token.Kind.RBrack, lit: "]", pos: p })
+        } else {
+            let mut msg: sb.StrBuf = sb.make()
+            msg.#push_text("unexpected character '")
+            msg.#push_byte(ch)
+            msg.#push_byte('\'')
+            return LexResult.Err(diag.make(p, msg.to_text()))
+        }
+        line_has_token = true
+        i = i + 1
+        col = col + 1
+    }
+
+    if line_has_token {
+        tokens.#push(token.Token {
+            kind: token.Kind.Newline,
+            lit: single_byte_text('\n'),
+            pos: diag.make_pos(filename, line, col),
+        })
+    }
+    tokens.#push(token.Token {
+        kind: token.Kind.Eof,
+        lit: "",
+        pos: diag.make_pos(filename, line, col),
+    })
+
+    return LexResult.Ok(tokens.data[0:tokens.used])
+}

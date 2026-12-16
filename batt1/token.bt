@@ -1,0 +1,101 @@
+use diag
+
+fn kind_name(k: Kind) -> text {
+    match k {
+        Kind.Illegal => { return "ILLEGAL" }
+        Kind.Eof => { return "EOF" }
+        Kind.Newline => { return "newline" }
+        Kind.Ident => { return "identifier" }
+        Kind.Decimal => { return "decimal_lit" }
+        Kind.Byte => { return "byte_lit" }
+        Kind.String => { return "string_lit" }
+        Kind.Arena => { return "arena" }
+        Kind.As => { return "as" }
+        Kind.Break => { return "break" }
+        Kind.Continue => { return "continue" }
+        Kind.Effect => { return "effect" }
+        Kind.Else => { return "else" }
+        Kind.Ensures => { return "ensures" }
+        Kind.Entry => { return "entry" }
+        Kind.Enum => { return "enum" }
+        Kind.False => { return "false" }
+        Kind.Fn => { return "fn" }
+        Kind.If => { return "if" }
+        Kind.Keep => { return "keep" }
+        Kind.Let => { return "let" }
+        Kind.Match => { return "match" }
+        Kind.Mut => { return "mut" }
+        Kind.New => { return "new" }
+        Kind.Platform => { return "platform" }
+        Kind.Requires => { return "requires" }
+        Kind.Result => { return "result" }
+        Kind.Return => { return "return" }
+        Kind.Self => { return "self" }
+        Kind.Struct => { return "struct" }
+        Kind.True => { return "true" }
+        Kind.Type => { return "type" }
+        Kind.Use => { return "use" }
+        Kind.Where => { return "where" }
+        Kind.While => { return "while" }
+        Kind.Plus => { return "+" }
+        Kind.Minus => { return "-" }
+        Kind.Star => { return "*" }
+        Kind.Slash => { return "/" }
+        Kind.Percent => { return "%" }
+        Kind.Bang => { return "!" }
+        Kind.Eq => { return "==" }
+        Kind.Neq => { return "!=" }
+        Kind.Lt => { return "<" }
+        Kind.Le => { return "<=" }
+        Kind.Gt => { return ">" }
+        Kind.Ge => { return ">=" }
+        Kind.And => { return "&&" }
+        Kind.Or => { return "||" }
+        Kind.Dot => { return "." }
+        Kind.Arrow => { return "->" }
+        Kind.FatArrow => { return "=>" }
+        Kind.Hash => { return "#" }
+        Kind.Assign => { return "=" }
+        Kind.Colon => { return ":" }
+        Kind.Semi => { return ";" }
+        Kind.Comma => { return "," }
+        Kind.LParen => { return "(" }
+        Kind.RParen => { return ")" }
+        Kind.LBrace => { return "{" }
+        Kind.RBrace => { return "}" }
+        Kind.LBrack => { return "[" }
+        Kind.RBrack => { return "]" }
+    }
+}
+
+fn lookup_ident(s: text) -> Kind {
+    if s.eq("arena") { return Kind.Arena }
+    if s.eq("as") { return Kind.As }
+    if s.eq("break") { return Kind.Break }
+    if s.eq("continue") { return Kind.Continue }
+    if s.eq("effect") { return Kind.Effect }
+    if s.eq("else") { return Kind.Else }
+    if s.eq("ensures") { return Kind.Ensures }
+    if s.eq("entry") { return Kind.Entry }
+    if s.eq("enum") { return Kind.Enum }
+    if s.eq("false") { return Kind.False }
+    if s.eq("fn") { return Kind.Fn }
+    if s.eq("if") { return Kind.If }
+    if s.eq("keep") { return Kind.Keep }
+    if s.eq("let") { return Kind.Let }
+    if s.eq("match") { return Kind.Match }
+    if s.eq("mut") { return Kind.Mut }
+    if s.eq("new") { return Kind.New }
+    if s.eq("platform") { return Kind.Platform }
+    if s.eq("requires") { return Kind.Requires }
+    if s.eq("result") { return Kind.Result }
+    if s.eq("return") { return Kind.Return }
+    if s.eq("self") { return Kind.Self }
+    if s.eq("struct") { return Kind.Struct }
+    if s.eq("true") { return Kind.True }
+    if s.eq("type") { return Kind.Type }
+    if s.eq("use") { return Kind.Use }
+    if s.eq("where") { return Kind.Where }
+    if s.eq("while") { return Kind.While }
+    return Kind.Ident
+}

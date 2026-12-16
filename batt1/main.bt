@@ -2,6 +2,8 @@ platform sys
 use strbuf as sb
 use diag
 use toml
+use ast
+use parser
 
 fn print_usage(cli: mut Cli*;) {
     cli->#eprintln("usage: batt <command> [options] <file.bt>")
@@ -69,6 +71,81 @@ fn inspect_toml(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
     }
 }
 
+fn inspect_parse(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
+    match fs->#read_file(path) {
+        ReadResult.Ok(content) => {
+            if path.ends_with(".bp") {
+                match parser.parse_platform(path, content) {
+                    parser.ParsePlatformResult.Ok(pf) => {
+                        let mut b: sb.StrBuf = sb.make()
+                        b.#push_text("platform ")
+                        b.#push_text(path)
+                        b.#push_text(": ")
+                        b.#push_i64(pf.decls.len())
+                        b.#push_text(" decls")
+                        cli->#println(b.to_text())
+                        return 0
+                    }
+                    parser.ParsePlatformResult.Err(d) => {
+                        cli->#eprintln(diag.format(d))
+                        return 1
+                    }
+                }
+            }
+            if path.ends_with(".bh") {
+                match parser.parse_header(path, content) {
+                    parser.ParseHeaderResult.Ok(hf) => {
+                        let mut b: sb.StrBuf = sb.make()
+                        b.#push_text("header ")
+                        b.#push_text(path)
+                        b.#push_text(": ")
+                        b.#push_i64(hf.structs.len())
+                        b.#push_text(" structs, ")
+                        b.#push_i64(hf.enums.len())
+                        b.#push_text(" enums, ")
+                        b.#push_i64(hf.func_sigs.len())
+                        b.#push_text(" fns")
+                        cli->#println(b.to_text())
+                        return 0
+                    }
+                    parser.ParseHeaderResult.Err(d) => {
+                        cli->#eprintln(diag.format(d))
+                        return 1
+                    }
+                }
+            }
+            match parser.parse_source(path, content) {
+                parser.ParseSourceResult.Ok(sf) => {
+                    let mut b: sb.StrBuf = sb.make()
+                    b.#push_text("source ")
+                    b.#push_text(path)
+                    b.#push_text(": ")
+                    b.#push_i64(sf.structs.len())
+                    b.#push_text(" structs, ")
+                    b.#push_i64(sf.enums.len())
+                    b.#push_text(" enums, ")
+                    b.#push_i64(sf.funcs.len())
+                    b.#push_text(" fns")
+                    cli->#println(b.to_text())
+                    return 0
+                }
+                parser.ParseSourceResult.Err(d) => {
+                    cli->#eprintln(diag.format(d))
+                    return 1
+                }
+            }
+        }
+        ReadResult.NotFound => {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "file not found")))
+            return 1
+        }
+        ReadResult.IoError => {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "failed to read file")))
+            return 1
+        }
+    }
+}
+
 fn app_main(cli: mut Cli*, fs: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
     let argc: i64 = cli->arg_count()
     if argc == 0 {
@@ -90,6 +167,13 @@ fn app_main(cli: mut Cli*, fs: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
             return 2
         }
         return inspect_toml(#cli, #fs; cli->arg(1))
+    }
+    if cmd.eq("parse") {
+        if argc < 2 {
+            cli->#eprintln("usage: batt parse <file.bt|file.bh|file.bp>")
+            return 2
+        }
+        return inspect_parse(#cli, #fs; cli->arg(1))
     }
     if cmd.eq("check") || cmd.eq("build") || cmd.eq("run") || cmd.eq("emit") {
         let mut msg: sb.StrBuf = sb.make()
