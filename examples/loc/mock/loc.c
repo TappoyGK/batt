@@ -91,7 +91,7 @@ batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *, batt_text path) 
 }
 
 int main(void) {
-    uint8_t arena_buf[128];
+    uint8_t arena_buf[1024];
     batt_arena arena = batt_arena_init_fixed(arena_buf, sizeof(arena_buf));
     int64_t argc = nondet_int64_t();
     __CPROVER_assume(argc >= 0 && argc <= LOC_MAX_ARGS);

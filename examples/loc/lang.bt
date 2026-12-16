@@ -1,0 +1,55 @@
+fn detect(path: text) -> Lang {
+    if path.ends_with(".bt") || path.ends_with(".bp") || path.ends_with(".bh") {
+        return Lang.Batt
+    }
+    if path.ends_with(".go") {
+        return Lang.Go
+    }
+    if path.ends_with(".c") || path.ends_with(".h") {
+        return Lang.C
+    }
+    if path.ends_with(".md") {
+        return Lang.Markdown
+    }
+    return Lang.Other
+}
+
+fn has_slash_comment(l: Lang) -> bool {
+    match l {
+        Lang.Batt => {
+            return true
+        }
+        Lang.Go => {
+            return true
+        }
+        Lang.C => {
+            return true
+        }
+        Lang.Markdown => {
+            return false
+        }
+        Lang.Other => {
+            return false
+        }
+    }
+}
+
+fn to_index(l: Lang) -> LangIdx {
+    match l {
+        Lang.Batt => {
+            return 0
+        }
+        Lang.Go => {
+            return 1
+        }
+        Lang.C => {
+            return 2
+        }
+        Lang.Markdown => {
+            return 3
+        }
+        Lang.Other => {
+            return 4
+        }
+    }
+}

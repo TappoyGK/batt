@@ -67,12 +67,13 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 
 ### 関数のマングリングと呼び出し規約
 
-すべての `entry fn`、`extern fn` 操作、および `.bt` 内関数は、暗黙の第 1 引数として `batt_arena *arena` を受け取る。
+すべての `entry fn`、プラットフォーム操作、モジュール公開関数、および内部関数は、暗黙の第 1 引数として `batt_arena *arena` を受け取る。
 
 - **入口関数**: `entry fn <name>(...)` → `batt_<name>(batt_arena *arena, ...)`（外部リンケージ）
-- **更新操作**: `extern fn <T>.#<op>(...)` → `batt_<T>_<op>(batt_arena *arena, batt_<T> *self, ...)`
-- **非更新操作**: `extern fn <T>.<op>(...)` → `batt_<T>_<op>(batt_arena *arena, const batt_<T> *self, ...)`
-- **内部関数**: `.bt` 内の非入口関数は `static` とし、`batt_fn_<name>(batt_arena *arena, ...)` として生成する。
+- **更新操作**: `fn <T>.#<op>(...)` → `batt_<T>_<op>(batt_arena *arena, batt_<T> *self, ...)`
+- **非更新操作**: `fn <T>.<op>(...)` → `batt_<T>_<op>(batt_arena *arena, const batt_<T> *self, ...)`
+- **モジュール宣言**: モジュール `<mod>` の型・関数は `batt_m_<mod>_<name>`（非公開関数は `static batt_m_<mod>_fn_<name>`）としてマングリングし、依存グラフ（DAG）のトポロジカル順に 1 本の C23 ソースへ統合出力する。
+- **内部関数**: メイン `.bt` 内の非入口関数は `static` とし、`batt_fn_<name>(batt_arena *arena, ...)` として生成する。
 - **エフェクト分離子**: 仮引数・実引数の `;` は C23 側では通常の引数区切り `,` として展開する。
 - **`keep` のディープコピー**: ポインタ、スライスおよび `text`（構造体・タグ付き列挙型内のフィールド・ペイロードを含む）に対して親レーンへ再帰コピーするヘルパーを生成する。
 - **スライス境界検査**: 添字アクセス（`a[i]`・`a[i] = v`）、部分スライス（`a[s:e]`・`text[s:e]`）、および長さ指定確保（`new [init; len]`）では、`#ifdef __CPROVER__` 内に `__CPROVER_assert` による境界・非負検査を生成する。

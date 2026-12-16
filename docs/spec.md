@@ -71,10 +71,10 @@ identifier = letter { letter | digit } .
 次のキーワードは予約されており、識別子として使用できない。
 
 ```text
-arena     break     continue  effect    else      ensures   entry     enum
-extern    false     fn        if        invariant keep      let       match
+arena     as        break     continue  effect    else      ensures   entry
+enum      false     fn        if        invariant keep      let       match
 mut       new       platform  requires  result    return    self      struct
-true      type      where     while
+true      type      use       where     while
 ```
 
 ### 演算子と区切り記号
@@ -118,10 +118,11 @@ text_char  = /* `"` と `\` を除く unicode_char */ .
 型は値の集合と、その値に適用できる操作を定める。
 
 ```ebnf
-Type        = TypeName | PointerType | SliceType .
+Type        = TypeRef | PointerType | SliceType .
+TypeRef     = [ identifier "." ] TypeName .
 TypeName    = identifier .
-PointerType = [ "mut" ] TypeName "*" .
-SliceType   = [ "mut" ] TypeName "[" "]" .
+PointerType = [ "mut" ] TypeRef "*" .
+SliceType   = [ "mut" ] TypeRef "[" "]" .
 ```
 
 ### 組み込み型
@@ -312,16 +313,16 @@ EntryDecl = "entry" "fn" identifier Signature [ newline ContractList ] .
 
 シグネチャの一致に仮引数名は影響しない。
 
-### 外部操作の宣言（`extern fn`）
+### プラットフォーム操作の宣言
 
 ```ebnf
-OperationDecl = "extern" "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
+OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
 ```
 
-プラットフォームが C23 で実装して提供する操作は `extern fn` によって宣言する。対象となる実体は仮引数リストに含めない。同一の型に対して、`#` の有無のみが異なる同名の操作（`T.f` と `T.#f`）を重複して宣言することはできない。
+プラットフォームファイル（`.bp`）内で `entry fn` 以外の `fn` として宣言される操作は、すべてプラットフォームの C23 実装が提供する。対象となる実体は仮引数リストに含めない。同一の型に対して、`#` の有無のみが異なる同名の操作（`T.f` と `T.#f`）を重複して宣言することはできない。
 
-- `extern fn T.f(...)`: 対象を更新しない操作を宣言する。
-- `extern fn T.#f(...)`: 型 `T` の実体を更新対象とする操作を宣言する。
+- `fn T.f(...)`: 対象を更新しない操作を宣言する。
+- `fn T.#f(...)`: 型 `T` の実体を更新対象とする操作を宣言する。
 
 ## 式
 
@@ -341,7 +342,7 @@ PrimaryExpr    = Operand
 IndexOrSlice   = "[" ( Expression | [ Expression ] ":" [ Expression ] ) "]" .
 Operand        = Literal | StructLit | identifier | "result" | "self" | "(" Expression ")" .
 Literal        = decimal_lit | byte_lit | string_lit | "true" | "false" .
-StructLit      = TypeName "{" [ newline ] FieldInitList [ "," ] [ newline ] "}" .
+StructLit      = TypeRef "{" [ newline ] FieldInitList [ "," ] [ newline ] "}" .
 FieldInitList  = FieldInit { "," [ newline ] FieldInit } .
 FieldInit      = identifier ":" Expression .
 Selector       = ( "." | "->" ) [ "#" ] identifier .
@@ -501,7 +502,7 @@ ContinueStmt = "continue" .
 
 ```ebnf
 MatchStmt = "match" Expression "{" [ newline ] MatchArm { newline MatchArm } [ newline ] "}" .
-MatchArm  = TypeName "." identifier [ "(" identifier ")" ] "=>" Block .
+MatchArm  = TypeRef "." identifier [ "(" identifier ")" ] "=>" Block .
 ```
 
 対象式は列挙型 `E` でなければならない。実行時には対象式のバリアントに一致するアームのブロックを実行する。
@@ -540,24 +541,35 @@ ReturnStmt = "return" [ Expression ] .
 
 戻り値のある関数の本体は終了文で終わらなければならない。戻り値のない関数では、本体の末尾に達すると呼び出し元に制御が戻る。
 
-## ファイルとプログラムの実行
+## ファイル・モジュールとプログラムの実行
 
-プログラムはソースファイル（拡張子 `.bt`）とプラットフォームファイル（拡張子 `.bp`）で構成する。
+プログラムは、入口関数を定義するメインのソースファイル（`.bt`）、プラットフォームファイル（`.bp`）、および任意のモジュール（ヘッダ `.bh` とその実装 `.bt` または `.bt/*.bt`）で構成する。
 
 ```ebnf
-SourceFile     = PlatformClause newline { SourceDecl newline } .
+SourceFile     = [ PlatformClause newline ] { UseDecl newline } { SourceDecl newline } .
+HeaderFile     = [ PlatformClause newline ] { UseDecl newline } { HeaderDecl newline } .
 SourceDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FunctionDecl .
+HeaderDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FuncSigDecl .
+FuncSigDecl    = "fn" identifier Signature [ newline ContractList ] .
 PlatformClause = "platform" PlatformName .
 PlatformName   = identifier .
+UseDecl        = "use" identifier [ "as" identifier ] .
 PlatformFile   = { PlatformDecl newline } .
 PlatformDecl   = OpaqueTypeDecl | EffectDecl | RefinedTypeDecl | StructDecl | EnumDecl | EntryDecl | OperationDecl .
 ```
 
-ソースファイルは先頭の `platform` 節で使用するプラットフォームを指定する。
+### モジュール（`.bh` / `.bt` / `use`）
+
+- **公開インターフェース（`.bh`）**: モジュール `a` の公開する型（`type` 精緻型・`struct`・`enum`）および公開関数シグネチャ（`fn`、契約 `requires`/`ensures` を記述可）を `a.bh` に宣言する。`.bh` に宣言されたもののみが外部モジュールから参照できる。
+- **モジュール実装（`a.bt` または `a.bt/*.bt`）**: `a.bh` に宣言されたすべての `fn` は、同じ場所にある単一ファイル `a.bt` またはディレクトリ `a.bt/` 配下の `*.bt` ファイル群（モジュール内で連結された 1 つの単位とみなす）で定義されなければならない。`a.bt`（または `a.bt/*.bt`）内にのみ定義された型・関数はそのモジュール内部の非公開宣言となる。
+- **`use` のスコープ**: `use mod`（または別名付き `use mod as alias`）は**ファイル単位**で有効である。`a.bt/*.bt` 内の各ファイルはそれぞれ必要な `use` を記述する。
+- **修飾参照**: `use` したモジュールの型・列挙バリアント・関数は、モジュール名（または `as` で付けた別名）を前置して参照する（例: `token.Token`, `t.Kind.Ident`, `lexer.tokenize(src)`）。
+- **検索順序と循環禁止**: `use name` は ① 現在のファイルと同じディレクトリ、② 使用中プラットフォームの `modules/` ディレクトリ、の順に `name.bh` を探す。モジュールの循環 `use` はコンパイル時エラーである。
+- **`platform` 節**: メインのソースファイルには先頭に `platform` 節が必須である。モジュールの `.bh` / `.bt` は、プラットフォームの型を参照したい場合に限り `platform` 節を記述できる（省略した場合はプラットフォーム非依存の純粋モジュール）。
 
 実行の制御権はプラットフォームにある。プラットフォームは入口関数を呼び出すたびに既定のアリーナおよび実引数を用意し、関数が戻ると制御を受け取る。入口関数の呼び出し条件、順序、回数、引数と戻り値の意味、およびプログラムの終了条件はすべてプラットフォームが定める。
 
 ## 未決事項
 
-- 同じ対象を指す複数の `mut T*` がある場合のエイリアシング制約。
-- ヘッダーファイル（`.bh`）および複数のソースファイルからなるプログラムの構成。
+- 同じ対象を指す複数の `mut T*` / `mut T[]` がある場合のエイリアシング制約。
+- パラメータ付きモジュール（`param T` / `use m(T = X)` による単相化）および純粋 C モジュール（`.ch`）。

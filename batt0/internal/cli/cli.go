@@ -15,12 +15,13 @@ import (
 	"batt0/internal/ast"
 	"batt0/internal/checker"
 	"batt0/internal/codegen"
+	"batt0/internal/module"
 	"batt0/internal/parser"
 	"batt0/internal/platform"
 	"batt0/internal/token"
 )
 
-const Version = "0.1.0-batt0.7"
+const Version = "0.1.0-batt0.8"
 
 type IO struct {
 	Stdout io.Writer
@@ -210,6 +211,9 @@ func loadAndCheck(btPath string, platformPaths []string) (*checker.CheckedProgra
 	if err != nil {
 		return nil, nil, err
 	}
+	if sf.PlatformName == "" {
+		return nil, nil, fmt.Errorf("%s: main source file must start with a 'platform' clause", btPath)
+	}
 	m, err := platform.Resolve(sf.PlatformName, platformPaths, os.Getenv("BATT_PLATFORM_PATH"))
 	if err != nil {
 		return nil, nil, err
@@ -222,7 +226,11 @@ func loadAndCheck(btPath string, platformPaths []string) (*checker.CheckedProgra
 	if err != nil {
 		return nil, nil, err
 	}
-	prog, err := checker.Check(pf, sf)
+	mods, err := module.Load(sf, filepath.Dir(btPath), filepath.Join(m.Dir, "modules"))
+	if err != nil {
+		return nil, nil, err
+	}
+	prog, err := checker.CheckProgram(pf, mods, sf)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -538,11 +546,18 @@ func runVerify(args []string, stdio IO) int {
 		profileName = "ci"
 	}
 
-	// Collect pure functions for modular per-function verification
-	var pureFuncs []*ast.FuncDecl
+	// Collect pure functions from all modules and main source for modular per-function verification
+	var pureFuncs []*checker.FuncInfo
+	for _, mi := range prog.Modules {
+		for _, fi := range mi.FuncOrder {
+			if !fi.Sig.HasSemi {
+				pureFuncs = append(pureFuncs, fi)
+			}
+		}
+	}
 	for _, fn := range prog.Source.Funcs {
 		if !fn.Sig.HasSemi {
-			pureFuncs = append(pureFuncs, fn)
+			pureFuncs = append(pureFuncs, prog.Funcs[fn.Name])
 		}
 	}
 
@@ -561,16 +576,20 @@ func runVerify(args []string, stdio IO) int {
 		pureCPath := filepath.Join(tmpDir, "pure.c")
 		var combined bytes.Buffer
 		combined.WriteString(codegen.EmitSource(prog, headerName))
-		for _, fn := range pureFuncs {
-			combined.WriteString(codegen.EmitPureHarness(prog, fn))
+		for _, fi := range pureFuncs {
+			combined.WriteString(codegen.EmitPureHarness(prog, fi))
 		}
 		if err := os.WriteFile(pureCPath, combined.Bytes(), 0o644); err != nil {
 			fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 			return 1
 		}
-		for _, fn := range pureFuncs {
-			useLoopContracts := codegen.HasLoopInvariant(fn.Body.Stmts)
-			if code := runCBMCUnit(opts.cbmc, tmpDir, []string{pureCPath}, "batt_verify_"+fn.Name, baseArgs, opts.ci, useLoopContracts, fn.Name, fn, opts.timeoutSec, stdio); code != 0 {
+		for _, fi := range pureFuncs {
+			useLoopContracts := codegen.HasLoopInvariant(fi.Decl.Body.Stmts)
+			label := fi.Decl.Name
+			if fi.Module != "" {
+				label = fi.Module + "." + fi.Decl.Name
+			}
+			if code := runCBMCUnit(opts.cbmc, tmpDir, []string{pureCPath}, "batt_verify_"+fi.CName, baseArgs, opts.ci, useLoopContracts, label, fi.Decl, opts.timeoutSec, stdio); code != 0 {
 				return code
 			}
 		}

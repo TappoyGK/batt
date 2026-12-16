@@ -7,6 +7,7 @@ type TypeExpr struct {
 	IsMut   bool
 	IsPtr   bool
 	IsSlice bool
+	Module  string // optional module name or alias
 	Name    string
 }
 
@@ -30,16 +31,49 @@ type ContractClause struct {
 	Cond      Expr
 }
 
+type UseDecl struct {
+	Pos   token.Pos
+	Name  string
+	Alias string
+}
+
+type FuncSigDecl struct {
+	Pos       token.Pos
+	Name      string
+	Sig       Signature
+	Contracts []ContractClause
+}
+
+// HeaderFile (.bh)
+
+type HeaderFile struct {
+	Filename     string
+	PlatformPos  token.Pos
+	PlatformName string // optional
+	Uses         []UseDecl
+	Types        []*RefinedTypeDecl
+	Structs      []*StructDecl
+	Enums        []*EnumDecl
+	FuncSigs     []*FuncSigDecl
+}
+
 // SourceFile (.bt)
 
 type SourceFile struct {
 	Filename     string
 	PlatformPos  token.Pos
-	PlatformName string
+	PlatformName string // optional for module .bt
+	Uses         []UseDecl
 	Types        []*RefinedTypeDecl
 	Structs      []*StructDecl
 	Enums        []*EnumDecl
 	Funcs        []*FuncDecl
+}
+
+type Module struct {
+	Name   string
+	Header *HeaderFile
+	Files  []*SourceFile // a.bt or sorted a.bt/*.bt
 }
 
 type FuncDecl struct {
@@ -106,6 +140,7 @@ func (s *WhileStmt) Span() token.Pos { return s.Pos }
 
 type MatchArm struct {
 	Pos      token.Pos
+	Module   string // optional module name or alias
 	TypeName string
 	ItemName string
 	BindName string // non-empty if payload binding (e.g. "content" or "_")
@@ -226,6 +261,7 @@ type FieldInit struct {
 
 type StructLit struct {
 	Pos      token.Pos
+	Module   string // optional module name or alias
 	TypeName string
 	Fields   []FieldInit
 }
@@ -370,10 +406,11 @@ func (*EffectDecl) platformDeclNode() {}
 func (d *EffectDecl) Span() token.Pos { return d.Pos }
 
 type RefinedTypeDecl struct {
-	Pos      token.Pos
-	Name     string
-	BaseName string
-	Cond     Expr
+	Pos        token.Pos
+	Name       string
+	BaseModule string // optional module name or alias
+	BaseName   string
+	Cond       Expr
 }
 
 func (*RefinedTypeDecl) platformDeclNode() {}

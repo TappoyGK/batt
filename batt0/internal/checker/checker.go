@@ -38,6 +38,9 @@ type VariantInfo struct {
 
 type NamedType struct {
 	Name        string
+	Module      string // empty for builtin/platform/main
+	CName       string // e.g. "int64_t", "batt_Foo", "batt_m_tok_Token"
+	SliceKey    string // e.g. "i64", "Foo", "m_tok_Token"
 	Kind        TypeKind
 	EnumValues  map[string]int32        // KindEnum
 	Variants    map[string]*VariantInfo // KindTaggedEnum
@@ -223,10 +226,25 @@ type OpInfo struct {
 }
 
 type FuncInfo struct {
-	Decl    *ast.FuncDecl
-	Sig     ResolvedSig
-	IsEntry bool
-	Entry   *EntryInfo // non-nil when IsEntry
+	Module     string // empty for main .bt
+	CName      string // e.g. "batt_cli_main", "batt_fn_foo", "batt_m_lex_tokenize"
+	Decl       *ast.FuncDecl
+	HeaderDecl *ast.FuncSigDecl // non-nil when public in .bh
+	Sig        ResolvedSig
+	IsEntry    bool
+	IsPublic   bool
+	Entry      *EntryInfo // non-nil when IsEntry
+}
+
+type ModuleInfo struct {
+	Name      string
+	Module    *ast.Module
+	PubTypes  map[string]*NamedType
+	AllTypes  map[string]*NamedType
+	PubFuncs  map[string]*FuncInfo
+	AllFuncs  map[string]*FuncInfo
+	TypeOrder []*NamedType
+	FuncOrder []*FuncInfo
 }
 
 type CallTargetKind int
@@ -260,17 +278,20 @@ type SelectorResolution struct {
 }
 
 type CheckedProgram struct {
-	Platform    *ast.PlatformFile
-	Source      *ast.SourceFile
-	Types       map[string]*NamedType
-	Entries     map[string]*EntryInfo
-	Funcs       map[string]*FuncInfo
-	Calls       map[*ast.CallExpr]*CallResolution
-	Selectors   map[*ast.SelectorExpr]*SelectorResolution
-	ExprTypes   map[ast.Expr]Type
-	LetTypes    map[*ast.LetStmt]Type
-	AssignTypes map[*ast.AssignStmt]Type
-	MatchTypes  map[*ast.MatchStmt]*NamedType
+	Platform      *ast.PlatformFile
+	Modules       []*ModuleInfo // topological order (dependencies first)
+	ModuleMap     map[string]*ModuleInfo
+	Source        *ast.SourceFile
+	Types         map[string]*NamedType // builtin + platform + main
+	PlatformTypes map[string]*NamedType // platform-only types
+	Entries       map[string]*EntryInfo
+	Funcs         map[string]*FuncInfo
+	Calls         map[*ast.CallExpr]*CallResolution
+	Selectors     map[*ast.SelectorExpr]*SelectorResolution
+	ExprTypes     map[ast.Expr]Type
+	LetTypes      map[*ast.LetStmt]Type
+	AssignTypes   map[*ast.AssignStmt]Type
+	MatchTypes    map[*ast.MatchStmt]*NamedType
 }
 
 type varInfo struct {
@@ -282,29 +303,36 @@ type varInfo struct {
 }
 
 type checker struct {
-	prog            *CheckedProgram
-	boolType        *NamedType
-	u8Type          *NamedType
-	i64Type         *NamedType
-	textType        *NamedType
-	curFunc         *FuncInfo
-	scopes          []map[string]*varInfo
-	usedEffs        map[string]bool
-	effParams       map[string]token.Pos
-	loopDepth       int
-	arenaDepth      int
-	inContract      bool
-	allowResult     bool
-	allowSelf       bool
-	contractRetType *Type
-	selfType        *Type
+	prog             *CheckedProgram
+	boolType         *NamedType
+	u8Type           *NamedType
+	i64Type          *NamedType
+	textType         *NamedType
+	curMod           *ModuleInfo
+	curUses          map[string]*ModuleInfo
+	curAllowPlatform bool
+	curFunc          *FuncInfo
+	scopes           []map[string]*varInfo
+	usedEffs         map[string]bool
+	effParams        map[string]token.Pos
+	loopDepth        int
+	arenaDepth       int
+	inContract       bool
+	allowResult      bool
+	allowSelf        bool
+	contractRetType  *Type
+	selfType         *Type
 }
 
 func Check(pf *ast.PlatformFile, sf *ast.SourceFile) (*CheckedProgram, error) {
-	boolType := &NamedType{Name: "bool", Kind: KindBool, Ops: map[string]*OpInfo{}}
-	u8Type := &NamedType{Name: "u8", Kind: KindU8, Ops: map[string]*OpInfo{}}
-	i64Type := &NamedType{Name: "i64", Kind: KindI64, Ops: map[string]*OpInfo{}}
-	textType := &NamedType{Name: "text", Kind: KindText, Ops: map[string]*OpInfo{}}
+	return CheckProgram(pf, nil, sf)
+}
+
+func CheckProgram(pf *ast.PlatformFile, modules []*ast.Module, sf *ast.SourceFile) (*CheckedProgram, error) {
+	boolType := &NamedType{Name: "bool", CName: "bool", SliceKey: "bool", Kind: KindBool, Ops: map[string]*OpInfo{}}
+	u8Type := &NamedType{Name: "u8", CName: "uint8_t", SliceKey: "u8", Kind: KindU8, Ops: map[string]*OpInfo{}}
+	i64Type := &NamedType{Name: "i64", CName: "int64_t", SliceKey: "i64", Kind: KindI64, Ops: map[string]*OpInfo{}}
+	textType := &NamedType{Name: "text", CName: "batt_text", SliceKey: "text", Kind: KindText, Ops: map[string]*OpInfo{}}
 
 	i64Ret := Type{Named: i64Type}
 	u8Ret := Type{Named: u8Type}
@@ -343,41 +371,107 @@ func Check(pf *ast.PlatformFile, sf *ast.SourceFile) (*CheckedProgram, error) {
 	}
 
 	prog := &CheckedProgram{
-		Platform: pf,
-		Source:   sf,
+		Platform:  pf,
+		ModuleMap: map[string]*ModuleInfo{},
+		Source:    sf,
 		Types: map[string]*NamedType{
 			"bool": boolType,
 			"u8":   u8Type,
 			"i64":  i64Type,
 			"text": textType,
 		},
-		Entries:     map[string]*EntryInfo{},
-		Funcs:       map[string]*FuncInfo{},
-		Calls:       map[*ast.CallExpr]*CallResolution{},
-		Selectors:   map[*ast.SelectorExpr]*SelectorResolution{},
-		ExprTypes:   map[ast.Expr]Type{},
-		LetTypes:    map[*ast.LetStmt]Type{},
-		AssignTypes: map[*ast.AssignStmt]Type{},
-		MatchTypes:  map[*ast.MatchStmt]*NamedType{},
+		PlatformTypes: map[string]*NamedType{},
+		Entries:       map[string]*EntryInfo{},
+		Funcs:         map[string]*FuncInfo{},
+		Calls:         map[*ast.CallExpr]*CallResolution{},
+		Selectors:     map[*ast.SelectorExpr]*SelectorResolution{},
+		ExprTypes:     map[ast.Expr]Type{},
+		LetTypes:      map[*ast.LetStmt]Type{},
+		AssignTypes:   map[*ast.AssignStmt]Type{},
+		MatchTypes:    map[*ast.MatchStmt]*NamedType{},
 	}
 	c := &checker{
-		prog:     prog,
-		boolType: boolType,
-		u8Type:   u8Type,
-		i64Type:  i64Type,
-		textType: textType,
+		prog:             prog,
+		boolType:         boolType,
+		u8Type:           u8Type,
+		i64Type:          i64Type,
+		textType:         textType,
+		curAllowPlatform: true,
 	}
 
 	if err := c.checkPlatform(pf); err != nil {
 		return nil, err
 	}
+	for _, mod := range modules {
+		if err := c.checkModule(mod); err != nil {
+			return nil, err
+		}
+	}
 	if sf == nil {
 		return prog, nil
+	}
+	c.curMod = nil
+	c.curAllowPlatform = true
+	if err := c.setUses(sf.Uses); err != nil {
+		return nil, err
 	}
 	if err := c.checkSource(sf); err != nil {
 		return nil, err
 	}
 	return prog, nil
+}
+
+func (c *checker) setUses(uses []ast.UseDecl) error {
+	m := map[string]*ModuleInfo{}
+	for _, u := range uses {
+		if u.Alias == "_" {
+			return fmt.Errorf("%s: module alias cannot be '_'", u.Pos)
+		}
+		if _, dup := m[u.Alias]; dup {
+			return fmt.Errorf("%s: duplicate module import alias %q", u.Pos, u.Alias)
+		}
+		mi, ok := c.prog.ModuleMap[u.Name]
+		if !ok {
+			return fmt.Errorf("%s: unknown module %q", u.Pos, u.Name)
+		}
+		m[u.Alias] = mi
+	}
+	c.curUses = m
+	return nil
+}
+
+func (c *checker) lookupType(pos token.Pos, modAlias, name string) (*NamedType, error) {
+	if modAlias != "" {
+		mi, ok := c.curUses[modAlias]
+		if !ok {
+			return nil, fmt.Errorf("%s: undefined module %q", pos, modAlias)
+		}
+		nt, ok := mi.PubTypes[name]
+		if !ok {
+			return nil, fmt.Errorf("%s: module %q has no public type %q", pos, mi.Name, name)
+		}
+		return nt, nil
+	}
+	if c.curMod != nil {
+		if nt, ok := c.curMod.AllTypes[name]; ok {
+			return nt, nil
+		}
+		if name == "bool" || name == "u8" || name == "i64" || name == "text" {
+			return c.prog.Types[name], nil
+		}
+		if nt, ok := c.prog.PlatformTypes[name]; ok {
+			if !c.curAllowPlatform {
+				return nil, fmt.Errorf("%s: platform type %q cannot be referenced in a module without a 'platform' clause", pos, name)
+			}
+			return nt, nil
+		}
+		return nil, fmt.Errorf("%s: undefined type %q", pos, name)
+	}
+	nt, ok := c.prog.Types[name]
+	if !ok {
+		return nil, fmt.Errorf("%s: undefined type %q", pos, name)
+	}
+	return nt, nil
 }
 
 func (c *checker) pushScope() {
@@ -415,26 +509,26 @@ func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
 	for _, decl := range pf.Decls {
 		switch d := decl.(type) {
 		case *ast.OpaqueTypeDecl:
-			if err := c.declareType(d.Pos, d.Name, KindOpaque); err != nil {
+			if err := c.declarePlatformType(d.Pos, d.Name, KindOpaque); err != nil {
 				return err
 			}
 		case *ast.EffectDecl:
-			if err := c.declareType(d.Pos, d.Name, KindEffect); err != nil {
+			if err := c.declarePlatformType(d.Pos, d.Name, KindEffect); err != nil {
 				return err
 			}
 		case *ast.StructDecl:
-			if err := c.declareType(d.Pos, d.Name, KindStruct); err != nil {
+			if err := c.declarePlatformType(d.Pos, d.Name, KindStruct); err != nil {
 				return err
 			}
 			c.prog.Types[d.Name].StructDecl = d
 			structDecls = append(structDecls, d)
 		case *ast.EnumDecl:
-			if err := c.registerEnumHeader(d); err != nil {
+			if err := c.registerEnumHeader(d, true, false); err != nil {
 				return err
 			}
 			enumDecls = append(enumDecls, d)
 		case *ast.RefinedTypeDecl:
-			if err := c.declareType(d.Pos, d.Name, KindRefined); err != nil {
+			if err := c.declarePlatformType(d.Pos, d.Name, KindRefined); err != nil {
 				return err
 			}
 			c.prog.Types[d.Name].RefinedDecl = d
@@ -497,20 +591,27 @@ func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
 	return nil
 }
 
+func (c *checker) lookupLocalDeclaredType(name string) *NamedType {
+	if c.curMod != nil {
+		return c.curMod.AllTypes[name]
+	}
+	return c.prog.Types[name]
+}
+
 func (c *checker) resolveRefinedBases(decls []*ast.RefinedTypeDecl) error {
 	for _, d := range decls {
-		base, ok := c.prog.Types[d.BaseName]
-		if !ok {
-			return fmt.Errorf("%s: undefined base type %q for refined type %q", d.Pos, d.BaseName, d.Name)
+		base, err := c.lookupType(d.Pos, d.BaseModule, d.BaseName)
+		if err != nil {
+			return err
 		}
 		if base.Kind == KindOpaque || base.Kind == KindEffect {
 			return fmt.Errorf("%s: cannot refine opaque or effect type %q", d.Pos, d.BaseName)
 		}
-		c.prog.Types[d.Name].Base = base
+		c.lookupLocalDeclaredType(d.Name).Base = base
 	}
 	for _, d := range decls {
 		seen := map[*NamedType]bool{}
-		cur := c.prog.Types[d.Name]
+		cur := c.lookupLocalDeclaredType(d.Name)
 		for cur != nil && cur.Kind == KindRefined {
 			if seen[cur] {
 				return fmt.Errorf("%s: cyclic refined type definition involving %q", d.Pos, d.Name)
@@ -524,7 +625,7 @@ func (c *checker) resolveRefinedBases(decls []*ast.RefinedTypeDecl) error {
 
 func (c *checker) resolveStructFields(decls []*ast.StructDecl) error {
 	for _, d := range decls {
-		nt := c.prog.Types[d.Name]
+		nt := c.lookupLocalDeclaredType(d.Name)
 		nt.Fields = map[string]*FieldInfo{}
 		for _, f := range d.Fields {
 			if f.Name == "_" {
@@ -548,7 +649,7 @@ func (c *checker) resolveStructFields(decls []*ast.StructDecl) error {
 	return nil
 }
 
-func (c *checker) registerEnumHeader(d *ast.EnumDecl) error {
+func (c *checker) registerEnumHeader(d *ast.EnumDecl, isPlatform bool, isModPub bool) error {
 	hasInt := false
 	hasTagged := false
 	for _, item := range d.Items {
@@ -565,16 +666,22 @@ func (c *checker) registerEnumHeader(d *ast.EnumDecl) error {
 	if hasInt {
 		kind = KindEnum
 	}
-	if err := c.declareType(d.Pos, d.Name, kind); err != nil {
+	var err error
+	if isPlatform {
+		err = c.declarePlatformType(d.Pos, d.Name, kind)
+	} else {
+		err = c.declareType(d.Pos, d.Name, kind, isModPub)
+	}
+	if err != nil {
 		return err
 	}
-	c.prog.Types[d.Name].EnumDecl = d
+	c.lookupLocalDeclaredType(d.Name).EnumDecl = d
 	return nil
 }
 
 func (c *checker) resolveEnumBodies(decls []*ast.EnumDecl) error {
 	for _, d := range decls {
-		nt := c.prog.Types[d.Name]
+		nt := c.lookupLocalDeclaredType(d.Name)
 		if nt.Kind == KindEnum {
 			nt.EnumValues = map[string]int32{}
 			seenVals := map[int32]string{}
@@ -626,7 +733,7 @@ func (c *checker) resolveEnumBodies(decls []*ast.EnumDecl) error {
 
 func (c *checker) checkRefinedPredicates(decls []*ast.RefinedTypeDecl) error {
 	for _, d := range decls {
-		nt := c.prog.Types[d.Name]
+		nt := c.lookupLocalDeclaredType(d.Name)
 		selfT := Type{Named: nt.Base}
 		prevScopes := c.scopes
 		c.scopes = nil
@@ -653,17 +760,49 @@ func (c *checker) checkRefinedPredicates(decls []*ast.RefinedTypeDecl) error {
 	return nil
 }
 
-func (c *checker) declareType(pos token.Pos, name string, kind TypeKind) error {
+func (c *checker) declarePlatformType(pos token.Pos, name string, kind TypeKind) error {
+	if err := c.declareType(pos, name, kind, false); err != nil {
+		return err
+	}
+	c.prog.PlatformTypes[name] = c.prog.Types[name]
+	return nil
+}
+
+func (c *checker) declareType(pos token.Pos, name string, kind TypeKind, isModPub bool) error {
 	if name == "_" {
 		return fmt.Errorf("%s: type name cannot be '_'", pos)
+	}
+	if c.curMod != nil {
+		if name == "bool" || name == "u8" || name == "i64" || name == "text" {
+			return fmt.Errorf("%s: cannot redeclare built-in type %q", pos, name)
+		}
+		if _, exists := c.curMod.AllTypes[name]; exists {
+			return fmt.Errorf("%s: duplicate type declaration %q in module %q", pos, name, c.curMod.Name)
+		}
+		nt := &NamedType{
+			Name:     name,
+			Module:   c.curMod.Name,
+			CName:    "batt_m_" + c.curMod.Name + "_" + name,
+			SliceKey: "m_" + c.curMod.Name + "_" + name,
+			Kind:     kind,
+			Ops:      map[string]*OpInfo{},
+		}
+		c.curMod.AllTypes[name] = nt
+		if isModPub {
+			c.curMod.PubTypes[name] = nt
+		}
+		c.curMod.TypeOrder = append(c.curMod.TypeOrder, nt)
+		return nil
 	}
 	if _, exists := c.prog.Types[name]; exists {
 		return fmt.Errorf("%s: duplicate type declaration %q", pos, name)
 	}
 	c.prog.Types[name] = &NamedType{
-		Name: name,
-		Kind: kind,
-		Ops:  map[string]*OpInfo{},
+		Name:     name,
+		CName:    "batt_" + name,
+		SliceKey: name,
+		Kind:     kind,
+		Ops:      map[string]*OpInfo{},
 	}
 	return nil
 }
@@ -697,9 +836,9 @@ func (c *checker) declareOperation(d *ast.OperationDecl) error {
 }
 
 func (c *checker) resolveType(te ast.TypeExpr) (Type, error) {
-	nt, ok := c.prog.Types[te.Name]
-	if !ok {
-		return Type{}, fmt.Errorf("%s: undefined type %q", te.Pos, te.Name)
+	nt, err := c.lookupType(te.Pos, te.Module, te.Name)
+	if err != nil {
+		return Type{}, err
 	}
 	if te.IsSlice && nt.Underlying().Kind == KindEffect {
 		return Type{}, fmt.Errorf("%s: cannot create slice of effect type %q", te.Pos, te.Name)
@@ -797,21 +936,197 @@ func (c *checker) checkContracts(astSig ast.Signature, sig ResolvedSig, contract
 	return nil
 }
 
+func (c *checker) checkModule(mod *ast.Module) error {
+	mi := &ModuleInfo{
+		Name:     mod.Name,
+		Module:   mod,
+		PubTypes: map[string]*NamedType{},
+		AllTypes: map[string]*NamedType{},
+		PubFuncs: map[string]*FuncInfo{},
+		AllFuncs: map[string]*FuncInfo{},
+	}
+	c.curMod = mi
+	defer func() { c.curMod = nil }()
+
+	// 1. Header (.bh) declarations
+	hf := mod.Header
+	c.curAllowPlatform = hf.PlatformName != ""
+	if err := c.setUses(hf.Uses); err != nil {
+		return err
+	}
+	for _, d := range hf.Structs {
+		if err := c.declareType(d.Pos, d.Name, KindStruct, true); err != nil {
+			return err
+		}
+		mi.AllTypes[d.Name].StructDecl = d
+	}
+	for _, d := range hf.Enums {
+		if err := c.registerEnumHeader(d, false, true); err != nil {
+			return err
+		}
+	}
+	for _, d := range hf.Types {
+		if err := c.declareType(d.Pos, d.Name, KindRefined, true); err != nil {
+			return err
+		}
+		mi.AllTypes[d.Name].RefinedDecl = d
+	}
+	if err := c.resolveRefinedBases(hf.Types); err != nil {
+		return err
+	}
+	if err := c.resolveStructFields(hf.Structs); err != nil {
+		return err
+	}
+	if err := c.resolveEnumBodies(hf.Enums); err != nil {
+		return err
+	}
+	for _, fs := range hf.FuncSigs {
+		if fs.Name == "_" {
+			return fmt.Errorf("%s: function name cannot be '_'", fs.Pos)
+		}
+		if _, exists := mi.PubFuncs[fs.Name]; exists {
+			return fmt.Errorf("%s: duplicate function declaration %q in %s.bh", fs.Pos, fs.Name, mod.Name)
+		}
+		sig, err := c.resolveSignature(fs.Sig)
+		if err != nil {
+			return err
+		}
+		fi := &FuncInfo{
+			Module:     mod.Name,
+			CName:      "batt_m_" + mod.Name + "_" + fs.Name,
+			HeaderDecl: fs,
+			Sig:        sig,
+			IsPublic:   true,
+		}
+		mi.PubFuncs[fs.Name] = fi
+		mi.AllFuncs[fs.Name] = fi
+	}
+	if err := c.checkRefinedPredicates(hf.Types); err != nil {
+		return err
+	}
+	for _, fs := range hf.FuncSigs {
+		fi := mi.PubFuncs[fs.Name]
+		if err := c.checkContracts(fs.Sig, fi.Sig, fs.Contracts); err != nil {
+			return err
+		}
+	}
+
+	// 2. Module implementation files (a.bt or a.bt/*.bt)
+	// Pass A: register private types across all files (cat semantics)
+	for _, sf := range mod.Files {
+		for _, d := range sf.Structs {
+			if err := c.declareType(d.Pos, d.Name, KindStruct, false); err != nil {
+				return err
+			}
+			mi.AllTypes[d.Name].StructDecl = d
+		}
+		for _, d := range sf.Enums {
+			if err := c.registerEnumHeader(d, false, false); err != nil {
+				return err
+			}
+		}
+		for _, d := range sf.Types {
+			if err := c.declareType(d.Pos, d.Name, KindRefined, false); err != nil {
+				return err
+			}
+			mi.AllTypes[d.Name].RefinedDecl = d
+		}
+	}
+	// Pass B: resolve types & register functions per file (per-file use & platform)
+	for _, sf := range mod.Files {
+		c.curAllowPlatform = sf.PlatformName != ""
+		if err := c.setUses(sf.Uses); err != nil {
+			return err
+		}
+		if err := c.resolveRefinedBases(sf.Types); err != nil {
+			return err
+		}
+		if err := c.resolveStructFields(sf.Structs); err != nil {
+			return err
+		}
+		if err := c.resolveEnumBodies(sf.Enums); err != nil {
+			return err
+		}
+		for _, fn := range sf.Funcs {
+			if fn.Name == "_" {
+				return fmt.Errorf("%s: function name cannot be '_'", fn.Pos)
+			}
+			sig, err := c.resolveSignature(fn.Sig)
+			if err != nil {
+				return err
+			}
+			if pub, isPub := mi.PubFuncs[fn.Name]; isPub {
+				if pub.Decl != nil {
+					return fmt.Errorf("%s: duplicate function definition %q in module %q", fn.Pos, fn.Name, mod.Name)
+				}
+				if !sig.Equal(pub.Sig) {
+					return fmt.Errorf("%s: function %q signature does not match %s.bh declaration", fn.Pos, fn.Name, mod.Name)
+				}
+				pub.Decl = fn
+				mi.FuncOrder = append(mi.FuncOrder, pub)
+			} else {
+				if _, exists := mi.AllFuncs[fn.Name]; exists {
+					return fmt.Errorf("%s: duplicate function definition %q in module %q", fn.Pos, fn.Name, mod.Name)
+				}
+				fi := &FuncInfo{
+					Module: mod.Name,
+					CName:  "batt_m_" + mod.Name + "_fn_" + fn.Name,
+					Decl:   fn,
+					Sig:    sig,
+				}
+				mi.AllFuncs[fn.Name] = fi
+				mi.FuncOrder = append(mi.FuncOrder, fi)
+			}
+		}
+	}
+
+	// Verify every .bh function has an implementation
+	for _, fs := range hf.FuncSigs {
+		if mi.PubFuncs[fs.Name].Decl == nil {
+			return fmt.Errorf("%s: missing definition for header function %q in module %q", fs.Pos, fs.Name, mod.Name)
+		}
+	}
+
+	// Pass C: check refined predicates, contracts, and function bodies per file
+	for _, sf := range mod.Files {
+		c.curAllowPlatform = sf.PlatformName != ""
+		if err := c.setUses(sf.Uses); err != nil {
+			return err
+		}
+		if err := c.checkRefinedPredicates(sf.Types); err != nil {
+			return err
+		}
+		for _, fn := range sf.Funcs {
+			fi := mi.AllFuncs[fn.Name]
+			if err := c.checkContracts(fn.Sig, fi.Sig, fn.Contracts); err != nil {
+				return err
+			}
+			if err := c.checkFuncBody(fi); err != nil {
+				return err
+			}
+		}
+	}
+
+	c.prog.ModuleMap[mod.Name] = mi
+	c.prog.Modules = append(c.prog.Modules, mi)
+	return nil
+}
+
 func (c *checker) checkSource(sf *ast.SourceFile) error {
 	// Pass 0: register types declared in source file
 	for _, d := range sf.Structs {
-		if err := c.declareType(d.Pos, d.Name, KindStruct); err != nil {
+		if err := c.declareType(d.Pos, d.Name, KindStruct, false); err != nil {
 			return err
 		}
 		c.prog.Types[d.Name].StructDecl = d
 	}
 	for _, d := range sf.Enums {
-		if err := c.registerEnumHeader(d); err != nil {
+		if err := c.registerEnumHeader(d, false, false); err != nil {
 			return err
 		}
 	}
 	for _, d := range sf.Types {
-		if err := c.declareType(d.Pos, d.Name, KindRefined); err != nil {
+		if err := c.declareType(d.Pos, d.Name, KindRefined, false); err != nil {
 			return err
 		}
 		c.prog.Types[d.Name].RefinedDecl = d
@@ -839,7 +1154,12 @@ func (c *checker) checkSource(sf *ast.SourceFile) error {
 			return err
 		}
 		ei, isEntry := c.prog.Entries[fn.Name]
+		cname := "batt_fn_" + fn.Name
+		if isEntry {
+			cname = "batt_" + fn.Name
+		}
 		c.prog.Funcs[fn.Name] = &FuncInfo{
+			CName:   cname,
 			Decl:    fn,
 			Sig:     sig,
 			IsEntry: isEntry,
@@ -1191,7 +1511,11 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		c.prog.MatchTypes[s] = enumType
 		seen := map[string]bool{}
 		for _, arm := range s.Arms {
-			if arm.TypeName != enumType.Name {
+			armType, err := c.lookupType(arm.Pos, arm.Module, arm.TypeName)
+			if err != nil {
+				return err
+			}
+			if armType != enumType {
 				return fmt.Errorf("%s: match arm type %q does not match target enum %q", arm.Pos, arm.TypeName, enumType.Name)
 			}
 			if seen[arm.ItemName] {
@@ -1397,9 +1721,9 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 		return t, false, 0, nil
 
 	case *ast.StructLit:
-		nt, ok := c.prog.Types[e.TypeName]
-		if !ok {
-			return Type{}, false, 0, fmt.Errorf("%s: undefined struct type %q", e.Pos, e.TypeName)
+		nt, err := c.lookupType(e.Pos, e.Module, e.TypeName)
+		if err != nil {
+			return Type{}, false, 0, err
 		}
 		if nt.Kind != KindStruct {
 			return Type{}, false, 0, fmt.Errorf("%s: %q is not a struct type", e.Pos, e.TypeName)
@@ -1683,41 +2007,57 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 	case *ast.SelectorExpr:
 		if !e.Mutate {
 			if !e.Arrow {
-				// Enum value / unit variant: T.m
+				// Enum value / unit variant: T.m or mod.T.m
+				var enumNT *NamedType
 				if id, ok := e.X.(*ast.IdentExpr); ok {
 					if _, isVar := c.lookupVar(id.Name); !isVar {
-						if nt, isType := c.prog.Types[id.Name]; isType {
-							if nt.Kind == KindEnum {
-								if _, ok := nt.EnumValues[e.Name]; !ok {
-									return Type{}, false, 0, fmt.Errorf("%s: enum %q has no enumerator %q", e.Pos, nt.Name, e.Name)
+						if nt, err := c.lookupType(id.Pos, "", id.Name); err == nil {
+							enumNT = nt
+						}
+					}
+				} else if subSel, ok := e.X.(*ast.SelectorExpr); ok && !subSel.Arrow && !subSel.Mutate {
+					if modID, ok := subSel.X.(*ast.IdentExpr); ok {
+						if _, isVar := c.lookupVar(modID.Name); !isVar {
+							if _, isMod := c.curUses[modID.Name]; isMod {
+								nt, err := c.lookupType(subSel.Pos, modID.Name, subSel.Name)
+								if err != nil {
+									return Type{}, false, 0, err
 								}
-								c.prog.Selectors[e] = &SelectorResolution{
-									IsEnumValue: true,
-									EnumType:    nt,
-									EnumName:    e.Name,
-								}
-								t := Type{Named: nt}
-								c.prog.ExprTypes[e] = t
-								return t, false, 0, nil
-							}
-							if nt.Kind == KindTaggedEnum {
-								vi, ok := nt.Variants[e.Name]
-								if !ok {
-									return Type{}, false, 0, fmt.Errorf("%s: enum %q has no variant %q", e.Pos, nt.Name, e.Name)
-								}
-								if vi.Payload != nil {
-									return Type{}, false, 0, fmt.Errorf("%s: variant %s.%s requires a payload argument", e.Pos, nt.Name, e.Name)
-								}
-								c.prog.Selectors[e] = &SelectorResolution{
-									IsTaggedValue: true,
-									EnumType:      nt,
-									EnumName:      e.Name,
-								}
-								t := Type{Named: nt}
-								c.prog.ExprTypes[e] = t
-								return t, false, 0, nil
+								enumNT = nt
 							}
 						}
+					}
+				}
+				if enumNT != nil {
+					if enumNT.Kind == KindEnum {
+						if _, ok := enumNT.EnumValues[e.Name]; !ok {
+							return Type{}, false, 0, fmt.Errorf("%s: enum %q has no enumerator %q", e.Pos, enumNT.Name, e.Name)
+						}
+						c.prog.Selectors[e] = &SelectorResolution{
+							IsEnumValue: true,
+							EnumType:    enumNT,
+							EnumName:    e.Name,
+						}
+						t := Type{Named: enumNT}
+						c.prog.ExprTypes[e] = t
+						return t, false, 0, nil
+					}
+					if enumNT.Kind == KindTaggedEnum {
+						vi, ok := enumNT.Variants[e.Name]
+						if !ok {
+							return Type{}, false, 0, fmt.Errorf("%s: enum %q has no variant %q", e.Pos, enumNT.Name, e.Name)
+						}
+						if vi.Payload != nil {
+							return Type{}, false, 0, fmt.Errorf("%s: variant %s.%s requires a payload argument", e.Pos, enumNT.Name, e.Name)
+						}
+						c.prog.Selectors[e] = &SelectorResolution{
+							IsTaggedValue: true,
+							EnumType:      enumNT,
+							EnumName:      e.Name,
+						}
+						t := Type{Named: enumNT}
+						c.prog.ExprTypes[e] = t
+						return t, false, 0, nil
 					}
 				}
 			}
@@ -1873,7 +2213,13 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, int, error) {
 		if callee.Name == "_" {
 			return Type{}, false, 0, fmt.Errorf("%s: cannot call '_'", callee.Pos)
 		}
-		fi, ok := c.prog.Funcs[callee.Name]
+		var fi *FuncInfo
+		var ok bool
+		if c.curMod != nil {
+			fi, ok = c.curMod.AllFuncs[callee.Name]
+		} else {
+			fi, ok = c.prog.Funcs[callee.Name]
+		}
 		if !ok {
 			return Type{}, false, 0, fmt.Errorf("%s: undefined function %q", callee.Pos, callee.Name)
 		}
@@ -1897,47 +2243,97 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, int, error) {
 		return *fi.Sig.ReturnType, true, d, nil
 
 	case *ast.SelectorExpr:
-		// Check tagged enum payload constructor: EnumType.Variant(arg)
+		// Check module function call: mod.func(...)
 		if !callee.Arrow && !callee.Mutate {
-			if id, ok := callee.X.(*ast.IdentExpr); ok {
-				if _, isVar := c.lookupVar(id.Name); !isVar {
-					if nt, isType := c.prog.Types[id.Name]; isType && nt.Kind == KindTaggedEnum {
-						vi, exists := nt.Variants[callee.Name]
-						if !exists {
-							return Type{}, false, 0, fmt.Errorf("%s: enum %q has no variant %q", callee.Pos, nt.Name, callee.Name)
+			if modID, ok := callee.X.(*ast.IdentExpr); ok {
+				if _, isVar := c.lookupVar(modID.Name); !isVar {
+					if mi, isMod := c.curUses[modID.Name]; isMod {
+						fi, ok := mi.PubFuncs[callee.Name]
+						if !ok {
+							return Type{}, false, 0, fmt.Errorf("%s: module %q has no public function %q", callee.Pos, mi.Name, callee.Name)
 						}
-						if vi.Payload == nil {
-							return Type{}, false, 0, fmt.Errorf("%s: variant %s.%s takes no payload", callee.Pos, nt.Name, callee.Name)
+						if c.inContract && fi.Sig.HasSemi {
+							return Type{}, false, 0, fmt.Errorf("%s: effectful function %s.%s cannot be called inside a contract", callee.Pos, mi.Name, callee.Name)
 						}
-						if call.HasSemi || len(call.EffectArgs) != 0 || len(call.PureArgs) != 1 {
-							return Type{}, false, 0, fmt.Errorf("%s: variant %s.%s expects exactly 1 payload argument", call.Pos, nt.Name, callee.Name)
-						}
-						parg := call.PureArgs[0]
-						if parg.Mutate && !vi.Payload.NeedsHashArg() {
-							return Type{}, false, 0, fmt.Errorf("%s: payload argument cannot use '#' for non-mutable type %s", parg.Pos, *vi.Payload)
-						}
-						if !parg.Mutate && vi.Payload.NeedsHashArg() {
-							return Type{}, false, 0, fmt.Errorf("%s: mutable argument payload requires '#' at call site", parg.Pos)
-						}
-						argT, _, argD, err := c.checkExprExpected(parg.Expr, vi.Payload)
-						if err != nil {
+						if err := c.checkCallArgs(call, fi.Sig); err != nil {
 							return Type{}, false, 0, err
 						}
-						if !argT.Compatible(*vi.Payload) {
-							return Type{}, false, 0, fmt.Errorf("%s: payload type mismatch for %s.%s: got %s, want %s", parg.Pos, nt.Name, callee.Name, argT, *vi.Payload)
-						}
 						c.prog.Calls[call] = &CallResolution{
-							Kind:     CallVariant,
-							EnumType: nt,
-							Variant:  vi,
+							Kind: CallFunc,
+							Func: fi,
 						}
-						resT := Type{Named: nt}
-						if !resT.ContainsArenaRef() {
-							argD = 0
+						if fi.Sig.ReturnType == nil {
+							return Type{}, false, 0, nil
 						}
-						return resT, true, argD, nil
+						d := 0
+						if fi.Sig.ReturnType.ContainsArenaRef() {
+							d = c.arenaDepth
+						}
+						return *fi.Sig.ReturnType, true, d, nil
 					}
 				}
+			}
+		}
+
+		// Check tagged enum payload constructor: EnumType.Variant(arg) or mod.EnumType.Variant(arg)
+		if !callee.Arrow && !callee.Mutate {
+			var nt *NamedType
+			if id, ok := callee.X.(*ast.IdentExpr); ok {
+				if _, isVar := c.lookupVar(id.Name); !isVar {
+					if found, err := c.lookupType(id.Pos, "", id.Name); err == nil && found.Kind == KindTaggedEnum {
+						nt = found
+					}
+				}
+			} else if subSel, ok := callee.X.(*ast.SelectorExpr); ok && !subSel.Arrow && !subSel.Mutate {
+				if modID, ok := subSel.X.(*ast.IdentExpr); ok {
+					if _, isVar := c.lookupVar(modID.Name); !isVar {
+						if _, isMod := c.curUses[modID.Name]; isMod {
+							found, err := c.lookupType(subSel.Pos, modID.Name, subSel.Name)
+							if err != nil {
+								return Type{}, false, 0, err
+							}
+							if found.Kind == KindTaggedEnum {
+								nt = found
+							}
+						}
+					}
+				}
+			}
+			if nt != nil {
+				vi, exists := nt.Variants[callee.Name]
+				if !exists {
+					return Type{}, false, 0, fmt.Errorf("%s: enum %q has no variant %q", callee.Pos, nt.Name, callee.Name)
+				}
+				if vi.Payload == nil {
+					return Type{}, false, 0, fmt.Errorf("%s: variant %s.%s takes no payload", callee.Pos, nt.Name, callee.Name)
+				}
+				if call.HasSemi || len(call.EffectArgs) != 0 || len(call.PureArgs) != 1 {
+					return Type{}, false, 0, fmt.Errorf("%s: variant %s.%s expects exactly 1 payload argument", call.Pos, nt.Name, callee.Name)
+				}
+				parg := call.PureArgs[0]
+				if parg.Mutate && !vi.Payload.NeedsHashArg() {
+					return Type{}, false, 0, fmt.Errorf("%s: payload argument cannot use '#' for non-mutable type %s", parg.Pos, *vi.Payload)
+				}
+				if !parg.Mutate && vi.Payload.NeedsHashArg() {
+					return Type{}, false, 0, fmt.Errorf("%s: mutable argument payload requires '#' at call site", parg.Pos)
+				}
+				argT, _, argD, err := c.checkExprExpected(parg.Expr, vi.Payload)
+				if err != nil {
+					return Type{}, false, 0, err
+				}
+				if !argT.Compatible(*vi.Payload) {
+					return Type{}, false, 0, fmt.Errorf("%s: payload type mismatch for %s.%s: got %s, want %s", parg.Pos, nt.Name, callee.Name, argT, *vi.Payload)
+				}
+				c.prog.Calls[call] = &CallResolution{
+					Kind:     CallVariant,
+					EnumType: nt,
+					Variant:  vi,
+				}
+				resT := Type{Named: nt}
+				if !resT.ContainsArenaRef() {
+					argD = 0
+				}
+				return resT, true, argD, nil
 			}
 		}
 

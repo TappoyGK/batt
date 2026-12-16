@@ -1,118 +1,16 @@
 platform loc
+use lang
+use counter as cnt
 
-enum Lang {
-    Batt,
-    Go,
-    C,
-    Markdown,
-    Other,
-}
-
-fn detect_lang(path: text) -> Lang {
-    if path.ends_with(".bt") || path.ends_with(".bp") {
-        return Lang.Batt
-    }
-    if path.ends_with(".go") {
-        return Lang.Go
-    }
-    if path.ends_with(".c") || path.ends_with(".h") {
-        return Lang.C
-    }
-    if path.ends_with(".md") {
-        return Lang.Markdown
-    }
-    return Lang.Other
-}
-
-fn is_space(b: u8) -> bool {
-    return b == ' ' || b == '\t' || b == '\r'
-}
-
-fn has_slash_comment(lang: Lang) -> bool {
-    match lang {
-        Lang.Batt => {
-            return true
-        }
-        Lang.Go => {
-            return true
-        }
-        Lang.C => {
-            return true
-        }
-        Lang.Markdown => {
-            return false
-        }
-        Lang.Other => {
-            return false
-        }
-    }
-}
-
-fn count_file(s: text, lang: Lang) -> FileStats
-    ensures result.code <= s.len() && result.blank <= s.len() && result.comment <= s.len()
-    ensures result.code + result.blank + result.comment <= s.len()
+fn record_file(counts: mut FileCount[], stats: mut FileStats[], idx: lang.LangIdx, st: FileStats)
+    requires counts.len() == 5 && stats.len() == 5
+    requires counts[idx] <= 1000000000
+    requires stats[idx].code <= 1000000000 && st.code <= 1000000000
+    requires stats[idx].blank <= 1000000000 && st.blank <= 1000000000
+    requires stats[idx].comment <= 1000000000 && st.comment <= 1000000000
 {
-    let n: i64 = s.len()
-    let slash_comment: bool = has_slash_comment(lang)
-    let mut i: i64 = 0
-    let mut code: LineCount = 0
-    let mut blank: LineCount = 0
-    let mut comment: LineCount = 0
-
-    while i < n {
-        // Skip leading whitespace on this line
-        while i < n && is_space(s.byte(i)) {
-            i = i + 1
-        }
-        if i >= n {
-            // Trailing spaces on the final line without newline
-            blank = blank + 1
-            break
-        }
-        if s.byte(i) == '\n' {
-            blank = blank + 1
-            i = i + 1
-            continue
-        }
-        if slash_comment && i + 1 < n && s.byte(i) == '/' && s.byte(i + 1) == '/' {
-            comment = comment + 1
-        } else {
-            code = code + 1
-        }
-        // Advance to end of line
-        while i < n && s.byte(i) != '\n' {
-            i = i + 1
-        }
-        if i < n {
-            i = i + 1
-        }
-    }
-
-    return FileStats {
-        code: code,
-        blank: blank,
-        comment: comment,
-    }
-}
-
-fn add_stats(a: FileStats, b: FileStats) -> FileStats
-    requires a.code <= 1000000000 && b.code <= 1000000000
-    requires a.blank <= 1000000000 && b.blank <= 1000000000
-    requires a.comment <= 1000000000 && b.comment <= 1000000000
-{
-    return FileStats {
-        code: a.code + b.code,
-        blank: a.blank + b.blank,
-        comment: a.comment + b.comment,
-    }
-}
-
-fn zero_stats() -> FileStats {
-    return FileStats {
-        code: 0,
-        blank: 0,
-        comment: 0,
-    }
+    counts[idx] = counts[idx] + 1
+    stats[idx] = cnt.add_stats(stats[idx], st)
 }
 
 fn loc_main(cli: mut Cli*, fs: mut Fs*;) -> LocStatus {
@@ -122,17 +20,9 @@ fn loc_main(cli: mut Cli*, fs: mut Fs*;) -> LocStatus {
         return LocStatus.UsageError
     }
 
-    let mut batt_files: FileCount = 0
-    let mut go_files: FileCount = 0
-    let mut c_files: FileCount = 0
-    let mut md_files: FileCount = 0
-    let mut other_files: FileCount = 0
-
-    let mut batt_stats: FileStats = zero_stats()
-    let mut go_stats: FileStats = zero_stats()
-    let mut c_stats: FileStats = zero_stats()
-    let mut md_stats: FileStats = zero_stats()
-    let mut other_stats: FileStats = zero_stats()
+    let names: text[] = new ["batt", "Go", "C", "Markdown", "Other"]
+    let file_counts: mut FileCount[] = new [0; 5]
+    let stats_list: mut FileStats[] = new [cnt.zero_stats(); 5]
 
     let mut failed: bool = false
     let mut arg_i: ArgIndex = 0
@@ -143,32 +33,12 @@ fn loc_main(cli: mut Cli*, fs: mut Fs*;) -> LocStatus {
         while fi < nfiles {
             arena {
                 let path: text = fs->collected_path(fi)
-                let lang: Lang = detect_lang(path)
+                let l: lang.Lang = lang.detect(path)
                 match fs->#read_file(path) {
                     ReadResult.Ok(content) => {
-                        let st: FileStats = count_file(content, lang)
-                        match lang {
-                            Lang.Batt => {
-                                batt_files = batt_files + 1
-                                batt_stats = add_stats(batt_stats, st)
-                            }
-                            Lang.Go => {
-                                go_files = go_files + 1
-                                go_stats = add_stats(go_stats, st)
-                            }
-                            Lang.C => {
-                                c_files = c_files + 1
-                                c_stats = add_stats(c_stats, st)
-                            }
-                            Lang.Markdown => {
-                                md_files = md_files + 1
-                                md_stats = add_stats(md_stats, st)
-                            }
-                            Lang.Other => {
-                                other_files = other_files + 1
-                                other_stats = add_stats(other_stats, st)
-                            }
-                        }
+                        let st: FileStats = cnt.count_file(content, l)
+                        let idx: lang.LangIdx = lang.to_index(l)
+                        record_file(#file_counts, #stats_list, idx, st)
                     }
                     ReadResult.NotFound => {
                         cli->#eprintln("error: file not found")
@@ -186,27 +56,17 @@ fn loc_main(cli: mut Cli*, fs: mut Fs*;) -> LocStatus {
     }
 
     cli->#print_header()
-    if batt_files > 0 {
-        cli->#print_stats("batt", batt_files, batt_stats)
+    let mut total_files: FileCount = 0
+    let mut total_stats: FileStats = cnt.zero_stats()
+    let mut i: i64 = 0
+    while i < 5 {
+        if file_counts[i] > 0 {
+            cli->#print_stats(names[i], file_counts[i], stats_list[i])
+        }
+        total_files = total_files + file_counts[i]
+        total_stats = cnt.add_stats(total_stats, stats_list[i])
+        i = i + 1
     }
-    if go_files > 0 {
-        cli->#print_stats("Go", go_files, go_stats)
-    }
-    if c_files > 0 {
-        cli->#print_stats("C", c_files, c_stats)
-    }
-    if md_files > 0 {
-        cli->#print_stats("Markdown", md_files, md_stats)
-    }
-    if other_files > 0 {
-        cli->#print_stats("Other", other_files, other_stats)
-    }
-
-    let total_files: FileCount = batt_files + go_files + c_files + md_files + other_files
-    let mut total_stats: FileStats = add_stats(batt_stats, go_stats)
-    total_stats = add_stats(total_stats, c_stats)
-    total_stats = add_stats(total_stats, md_stats)
-    total_stats = add_stats(total_stats, other_stats)
     cli->#print_stats("Total", total_files, total_stats)
 
     if failed {
