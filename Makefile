@@ -3,7 +3,7 @@ CFLAGS ?= -std=c23 -O2
 BUILD_DIR ?= tmp
 BATT ?= $(BUILD_DIR)/batt
 
-.PHONY: all bootstrap selfhost test update-bootstrap clean
+.PHONY: all bootstrap selfhost test loc update-bootstrap clean
 
 all: bootstrap
 
@@ -38,6 +38,11 @@ selfhost: $(BUILD_DIR)/batt_stage0
 # Run full Go-free test suite
 test: bootstrap
 	bash tests/run_tests.sh $(BATT)
+
+# Count repository lines of code using examples/loc
+LOC_TARGETS ?= compiler platforms examples docs tests CHANGELOG.md Makefile
+loc: bootstrap
+	$(BATT) run -P examples examples/loc/loc.bt -- $(LOC_TARGETS)
 
 # Regenerate bootstrap C23 seed from current compiler/
 update-bootstrap: bootstrap
