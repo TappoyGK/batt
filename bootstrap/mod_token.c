@@ -1,4 +1,6 @@
-#include "_batt_common.h"
+#include "_batt_plat.h"
+#include "mod_token.h"
+#include "mod_diag.h"
 
 
 batt_text batt_m_token_kind_name(batt_arena *arena, batt_m_token_Kind k) {

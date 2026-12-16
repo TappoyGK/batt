@@ -1,4 +1,7 @@
-#include "_batt_common.h"
+#include "_batt_plat.h"
+#include "mod_ast.h"
+#include "mod_diag.h"
+#include "mod_token.h"
 
 
 batt_m_diag_Pos batt_m_ast_expr_pos(batt_arena *arena, batt_m_ast_Expr e) {

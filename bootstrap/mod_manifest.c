@@ -1,4 +1,8 @@
-#include "_batt_common.h"
+#include "_batt_plat.h"
+#include "mod_manifest.h"
+#include "mod_diag.h"
+#include "mod_strbuf.h"
+#include "mod_toml.h"
 
 static batt_m_manifest_BuildConfig batt_m_manifest_fn_empty_build_config(batt_arena *arena);
 static batt_slice_text batt_m_manifest_fn_concat_text_slices(batt_arena *arena, batt_slice_text a, batt_slice_text b);

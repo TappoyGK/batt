@@ -1,4 +1,90 @@
-#include "_batt_common.h"
+#include "_batt_plat.h"
+#include "mod_checker.h"
+#include "mod_ast.h"
+#include "mod_diag.h"
+#include "mod_loader.h"
+#include "mod_strbuf.h"
+#include "mod_token.h"
+
+typedef struct batt_m_checker_UseBinding batt_m_checker_UseBinding;
+typedef struct batt_m_checker_VarInfo batt_m_checker_VarInfo;
+typedef struct batt_m_checker_EffParamInfo batt_m_checker_EffParamInfo;
+typedef struct batt_m_checker_Checker batt_m_checker_Checker;
+typedef struct batt_m_checker_ExprRes batt_m_checker_ExprRes;
+BATT_DECLARE_SLICE(m_checker_UseBinding, batt_m_checker_UseBinding)
+BATT_DECLARE_SLICE(m_checker_VarInfo, batt_m_checker_VarInfo)
+BATT_DECLARE_SLICE(m_checker_EffParamInfo, batt_m_checker_EffParamInfo)
+BATT_DECLARE_SLICE(m_checker_Checker, batt_m_checker_Checker)
+BATT_DECLARE_SLICE(m_checker_ExprRes, batt_m_checker_ExprRes)
+struct batt_m_checker_UseBinding {
+    batt_text alias;
+    int64_t mod_idx;
+};
+struct batt_m_checker_VarInfo {
+    batt_text name;
+    batt_m_checker_Type typ;
+    bool is_mut;
+    bool is_param;
+    int64_t decl_depth;
+    int64_t val_depth;
+    int64_t scope_level;
+};
+struct batt_m_checker_EffParamInfo {
+    batt_text name;
+    batt_m_diag_Pos pos;
+    bool used;
+};
+struct batt_m_checker_Checker {
+    batt_mut_slice_m_checker_NamedType types;
+    int64_t type_cnt;
+    batt_mut_slice_i64 platform_type_ids;
+    int64_t platform_type_cnt;
+    batt_mut_slice_i64 main_type_ids;
+    int64_t main_type_cnt;
+    batt_mut_slice_m_checker_ModuleInfo modules;
+    int64_t mod_cnt;
+    batt_mut_slice_m_checker_EntryInfo entries;
+    int64_t entry_cnt;
+    batt_mut_slice_m_checker_FuncInfo funcs;
+    int64_t func_cnt;
+    batt_mut_slice_i64 main_func_ids;
+    int64_t main_func_cnt;
+    int64_t bool_id;
+    int64_t u8_id;
+    int64_t i64_id;
+    int64_t text_id;
+    int64_t cur_mod_idx;
+    batt_slice_m_checker_UseBinding cur_uses;
+    bool cur_allow_platform;
+    int64_t cur_func_id;
+    bool has_method_self;
+    batt_m_checker_Type cur_method_self;
+    batt_mut_slice_m_checker_VarInfo vars;
+    int64_t var_cnt;
+    int64_t scope_level;
+    batt_mut_slice_m_checker_EffParamInfo eff_params;
+    int64_t eff_cnt;
+    int64_t loop_depth;
+    int64_t arena_depth;
+    bool in_contract;
+    bool allow_result;
+    bool allow_self;
+    bool has_contract_ret;
+    batt_m_checker_Type contract_ret;
+    batt_m_checker_Type self_type;
+    bool has_err;
+    batt_m_diag_Diag err;
+};
+struct batt_m_checker_ExprRes {
+    batt_m_checker_Type typ;
+    bool is_mut;
+    int64_t depth;
+};
+BATT_DEFINE_SLICE_OPS(m_checker_UseBinding, batt_m_checker_UseBinding)
+BATT_DEFINE_SLICE_OPS(m_checker_VarInfo, batt_m_checker_VarInfo)
+BATT_DEFINE_SLICE_OPS(m_checker_EffParamInfo, batt_m_checker_EffParamInfo)
+BATT_DEFINE_SLICE_OPS(m_checker_Checker, batt_m_checker_Checker)
+BATT_DEFINE_SLICE_OPS(m_checker_ExprRes, batt_m_checker_ExprRes)
 
 static int64_t batt_m_checker_fn_parse_i64_lit(batt_arena *arena, batt_text s);
 static bool batt_m_checker_fn_is_valid_i64_decimal(batt_arena *arena, batt_text s);

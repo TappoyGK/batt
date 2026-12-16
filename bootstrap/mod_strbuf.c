@@ -1,4 +1,5 @@
-#include "_batt_common.h"
+#include "_batt_plat.h"
+#include "mod_strbuf.h"
 
 static void batt_m_strbuf_fn_ensure_cap(batt_arena *arena, batt_m_strbuf_StrBuf *b, int64_t add);
 static bool batt_m_strbuf_fn_is_ws(batt_arena *arena, uint8_t b);

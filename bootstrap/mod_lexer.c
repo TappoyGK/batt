@@ -1,4 +1,27 @@
-#include "_batt_common.h"
+#include "_batt_plat.h"
+#include "mod_lexer.h"
+#include "mod_diag.h"
+#include "mod_token.h"
+#include "mod_strbuf.h"
+
+typedef struct batt_m_lexer_TokenList batt_m_lexer_TokenList;
+typedef struct batt_m_lexer_StrScanRes batt_m_lexer_StrScanRes;
+BATT_DECLARE_SLICE(m_lexer_TokenList, batt_m_lexer_TokenList)
+BATT_DECLARE_SLICE(m_lexer_StrScanRes, batt_m_lexer_StrScanRes)
+struct batt_m_lexer_TokenList {
+    batt_mut_slice_m_token_Token data;
+    int64_t used;
+};
+struct batt_m_lexer_StrScanRes {
+    bool ok;
+    bool hit_interp;
+    batt_text lit;
+    int64_t next_i;
+    int64_t next_col;
+    batt_m_diag_Diag err;
+};
+BATT_DEFINE_SLICE_OPS(m_lexer_TokenList, batt_m_lexer_TokenList)
+BATT_DEFINE_SLICE_OPS(m_lexer_StrScanRes, batt_m_lexer_StrScanRes)
 
 static batt_m_lexer_TokenList batt_m_lexer_fn_make_token_list(batt_arena *arena, int64_t cap);
 static void batt_m_lexer_TokenList_push(batt_arena *arena, batt_m_lexer_TokenList *self, batt_m_token_Token t);

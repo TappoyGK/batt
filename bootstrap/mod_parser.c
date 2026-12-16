@@ -1,4 +1,29 @@
-#include "_batt_common.h"
+#include "_batt_plat.h"
+#include "mod_parser.h"
+#include "mod_ast.h"
+#include "mod_diag.h"
+#include "mod_lexer.h"
+#include "mod_strbuf.h"
+#include "mod_token.h"
+
+typedef struct batt_m_parser_Parser batt_m_parser_Parser;
+typedef struct batt_m_parser_TypeRef batt_m_parser_TypeRef;
+BATT_DECLARE_SLICE(m_parser_Parser, batt_m_parser_Parser)
+BATT_DECLARE_SLICE(m_parser_TypeRef, batt_m_parser_TypeRef)
+struct batt_m_parser_Parser {
+    batt_slice_m_token_Token tokens;
+    int64_t pos;
+    bool no_struct_lit;
+    bool has_err;
+    batt_m_diag_Diag err;
+};
+struct batt_m_parser_TypeRef {
+    batt_m_diag_Pos pos;
+    batt_text module_name;
+    batt_text name;
+};
+BATT_DEFINE_SLICE_OPS(m_parser_Parser, batt_m_parser_Parser)
+BATT_DEFINE_SLICE_OPS(m_parser_TypeRef, batt_m_parser_TypeRef)
 
 static batt_m_parser_Parser batt_m_parser_fn_make_parser(batt_arena *arena, batt_slice_m_token_Token tokens);
 static batt_m_token_Token batt_m_parser_Parser_cur(batt_arena *arena, const batt_m_parser_Parser *self);

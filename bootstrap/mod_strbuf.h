@@ -1,0 +1,38 @@
+#pragma once
+#include "_batt_plat.h"
+
+typedef struct batt_m_strbuf_StrBuf batt_m_strbuf_StrBuf;
+BATT_DECLARE_SLICE(m_strbuf_StrBuf, batt_m_strbuf_StrBuf)
+struct batt_m_strbuf_StrBuf {
+    batt_mut_slice_u8 data;
+    int64_t used;
+};
+BATT_DEFINE_SLICE_OPS(m_strbuf_StrBuf, batt_m_strbuf_StrBuf)
+
+extern batt_m_strbuf_StrBuf batt_m_strbuf_make(batt_arena *arena);
+extern batt_m_strbuf_StrBuf batt_m_strbuf_with_cap(batt_arena *arena, int64_t cap);
+extern void batt_m_strbuf_StrBuf_push_byte(batt_arena *arena, batt_m_strbuf_StrBuf *self, uint8_t b);
+extern void batt_m_strbuf_StrBuf_push_text(batt_arena *arena, batt_m_strbuf_StrBuf *self, batt_text s);
+extern void batt_m_strbuf_StrBuf_push_line(batt_arena *arena, batt_m_strbuf_StrBuf *self, batt_text s);
+extern void batt_m_strbuf_StrBuf_push_i64(batt_arena *arena, batt_m_strbuf_StrBuf *self, int64_t n);
+extern void batt_m_strbuf_StrBuf_push_c_escaped(batt_arena *arena, batt_m_strbuf_StrBuf *self, batt_text s);
+extern batt_text batt_m_strbuf_StrBuf_to_text(batt_arena *arena, const batt_m_strbuf_StrBuf *self);
+extern int64_t batt_m_strbuf_StrBuf_len(batt_arena *arena, const batt_m_strbuf_StrBuf *self);
+extern batt_text batt_m_strbuf_i64_to_text(batt_arena *arena, int64_t n);
+extern batt_text batt_m_strbuf_text_trim(batt_arena *arena, batt_text s);
+extern int64_t batt_m_strbuf_text_index_byte(batt_arena *arena, batt_text s, uint8_t b);
+extern int64_t batt_m_strbuf_text_last_index_byte(batt_arena *arena, batt_text s, uint8_t b);
+extern batt_text batt_m_strbuf_path_join(batt_arena *arena, batt_text a, batt_text b);
+extern batt_text batt_m_strbuf_path_dir(batt_arena *arena, batt_text p);
+extern batt_text batt_m_strbuf_path_base(batt_arena *arena, batt_text p);
+extern batt_text batt_m_strbuf_path_trim_ext(batt_arena *arena, batt_text p);
+
+static inline batt_m_strbuf_StrBuf _batt_call_fn_batt_m_strbuf_with_cap(batt_arena *arena, int64_t cap, const char *_batt_file, int _batt_line) {
+    (void)_batt_file;
+    (void)_batt_line;
+#ifndef BATT_NO_CONTRACTS
+    _BATT_CONTRACT_AT((cap >= INT64_C(0)), "requires failed: with_cap", _batt_file, _batt_line);
+#endif
+    return batt_m_strbuf_with_cap(arena, cap);
+}
+

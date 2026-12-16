@@ -1,4 +1,43 @@
-#include "_batt_common.h"
+#include "_batt_plat.h"
+#include "mod_toml.h"
+#include "mod_diag.h"
+#include "mod_strbuf.h"
+
+typedef struct batt_m_toml_StrParsed batt_m_toml_StrParsed;
+typedef struct batt_m_toml_StrParseResult batt_m_toml_StrParseResult;
+typedef struct batt_m_toml_ListParseResult batt_m_toml_ListParseResult;
+BATT_DECLARE_SLICE(m_toml_StrParsed, batt_m_toml_StrParsed)
+BATT_DECLARE_SLICE(m_toml_StrParseResult, batt_m_toml_StrParseResult)
+BATT_DECLARE_SLICE(m_toml_ListParseResult, batt_m_toml_ListParseResult)
+struct batt_m_toml_StrParsed {
+    batt_text value;
+    int64_t next_pos;
+};
+typedef enum batt_m_toml_StrParseResult_tag : int32_t {
+    batt_m_toml_StrParseResult_tag_Ok = 0,
+    batt_m_toml_StrParseResult_tag_Err = 1,
+} batt_m_toml_StrParseResult_tag;
+struct batt_m_toml_StrParseResult {
+    batt_m_toml_StrParseResult_tag tag;
+    union {
+        batt_m_toml_StrParsed Ok;
+        batt_text Err;
+    } data;
+};
+typedef enum batt_m_toml_ListParseResult_tag : int32_t {
+    batt_m_toml_ListParseResult_tag_Ok = 0,
+    batt_m_toml_ListParseResult_tag_Err = 1,
+} batt_m_toml_ListParseResult_tag;
+struct batt_m_toml_ListParseResult {
+    batt_m_toml_ListParseResult_tag tag;
+    union {
+        batt_slice_text Ok;
+        batt_text Err;
+    } data;
+};
+BATT_DEFINE_SLICE_OPS(m_toml_StrParsed, batt_m_toml_StrParsed)
+BATT_DEFINE_SLICE_OPS(m_toml_StrParseResult, batt_m_toml_StrParseResult)
+BATT_DEFINE_SLICE_OPS(m_toml_ListParseResult, batt_m_toml_ListParseResult)
 
 static batt_text batt_m_toml_fn_strip_comment(batt_arena *arena, batt_text line);
 static batt_m_toml_StrParseResult batt_m_toml_fn_parse_string_at(batt_arena *arena, batt_text s, int64_t start);

@@ -1,4 +1,5 @@
-#include "_batt_common.h"
+#include "_batt_plat.h"
+#include "mod_diag.h"
 
 
 batt_m_diag_Pos batt_m_diag_make_pos(batt_arena *arena, batt_text file, int64_t line, int64_t col) {

@@ -1,4 +1,25 @@
-#include "_batt_common.h"
+#include "_batt_plat.h"
+#include "mod_loader.h"
+#include "mod_ast.h"
+#include "mod_diag.h"
+#include "mod_parser.h"
+#include "mod_strbuf.h"
+
+typedef struct batt_m_loader_LoaderState batt_m_loader_LoaderState;
+BATT_DECLARE_SLICE(m_loader_LoaderState, batt_m_loader_LoaderState)
+struct batt_m_loader_LoaderState {
+    batt_text platform_name;
+    batt_text platform_modules_dir;
+    batt_mut_slice_text visiting;
+    int64_t visiting_cnt;
+    batt_mut_slice_text visited;
+    int64_t visited_cnt;
+    batt_mut_slice_m_loader_Module order;
+    int64_t order_cnt;
+    bool has_err;
+    batt_m_diag_Diag err;
+};
+BATT_DEFINE_SLICE_OPS(m_loader_LoaderState, batt_m_loader_LoaderState)
 
 static batt_m_loader_Module batt_m_loader_fn_dummy_module(batt_arena *arena);
 static batt_m_loader_LoaderState batt_m_loader_fn_make_loader(batt_arena *arena, batt_text platform_name, batt_text platform_modules_dir);
