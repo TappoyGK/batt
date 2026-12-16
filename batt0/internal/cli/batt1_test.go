@@ -606,6 +606,105 @@ func TestBatt1EmitAndCompileWithClang(t *testing.T) {
 	}
 }
 
+func TestBatt1SelfHostBootstrap(t *testing.T) {
+	root := repoRoot(t)
+	platformsDir := filepath.Join(root, "platforms")
+	examplesDir := filepath.Join(root, "examples")
+	mainBT := filepath.Join(root, "batt1", "main.bt")
+	sysBP := filepath.Join(platformsDir, "sys", "sys.bp")
+
+	dir := t.TempDir()
+	s1 := filepath.Join(dir, "batt1_s1")
+	s2 := filepath.Join(dir, "batt1_s2")
+	s3 := filepath.Join(dir, "batt1_s3")
+
+	// Stage 1: batt0 builds batt1 -> batt1_s1
+	var out, errBuf bytes.Buffer
+	if code := Run([]string{"build", mainBT, "-P", platformsDir, "-o", s1}, IO{Stdout: &out, Stderr: &errBuf}); code != 0 {
+		t.Fatalf("stage1 build failed (code %d): %s", code, errBuf.String())
+	}
+
+	// Stage 2: batt1_s1 builds batt1 -> batt1_s2
+	if got, err := exec.Command(s1, "build", "-P", platformsDir, "-o", s2, mainBT).CombinedOutput(); err != nil {
+		t.Fatalf("stage2 build failed: %v\n%s", err, string(got))
+	}
+
+	// Stage 3: batt1_s2 builds batt1 -> batt1_s3
+	if got, err := exec.Command(s2, "build", "-P", platformsDir, "-o", s3, mainBT).CombinedOutput(); err != nil {
+		t.Fatalf("stage3 build failed: %v\n%s", err, string(got))
+	}
+
+	// Fixed-point check: emitted header and C source from s1, s2, s3 must be byte-identical
+	emitPair := func(bin string) (string, string) {
+		t.Helper()
+		h, err := exec.Command(bin, "emit", sysBP).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s emit .bp failed: %v\n%s", bin, err, string(h))
+		}
+		c, err := exec.Command(bin, "emit", "-P", platformsDir, mainBT).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s emit .bt failed: %v\n%s", bin, err, string(c))
+		}
+		return string(h), string(c)
+	}
+	h1, c1 := emitPair(s1)
+	h2, c2 := emitPair(s2)
+	h3, c3 := emitPair(s3)
+	if h1 != h2 || h2 != h3 {
+		t.Fatalf("header emit did not reach fixed point (len: s1=%d, s2=%d, s3=%d)", len(h1), len(h2), len(h3))
+	}
+	if c1 != c2 || c2 != c3 {
+		t.Fatalf("source emit did not reach fixed point (len: s1=%d, s2=%d, s3=%d)", len(c1), len(c2), len(c3))
+	}
+
+	// Stage 3 runs examples/hello
+	helloBT := filepath.Join(examplesDir, "hello", "hello.bt")
+	if got, err := exec.Command(s3, "run", "-P", examplesDir, helloBT).CombinedOutput(); err != nil || string(got) != "Hello, world!\n" {
+		t.Fatalf("stage3 run hello: err=%v out=%q", err, string(got))
+	}
+
+	// Stage 3 runs examples/loc with passthrough args
+	locBT := filepath.Join(examplesDir, "loc", "loc.bt")
+	if got, err := exec.Command(s3, "run", "-P", examplesDir, locBT, "--", filepath.Join(examplesDir, "hello")).CombinedOutput(); err != nil || !strings.Contains(string(got), "Total") {
+		t.Fatalf("stage3 run loc: err=%v out=%q", err, string(got))
+	}
+
+	// Stage 3 two-tier runtime check flags (--no-contracts / --unchecked)
+	checkSrc := `platform sys
+fn positive(n: i64) -> i64
+    requires n > 0
+{
+    return n
+}
+fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let a: i64 = positive(-1)
+    let xs: i64[] = new [10, 20]
+    if cli->arg_count() > 0 && cli->arg(0).eq("oob") {
+        let _x: i64 = xs[5]
+        return _x
+    }
+    return a + 1
+}
+`
+	checkBT := filepath.Join(dir, "rtcheck.bt")
+	if err := os.WriteFile(checkBT, []byte(checkSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Default: fails on requires at call site
+	if got, err := exec.Command(s3, "run", "-P", platformsDir, checkBT).CombinedOutput(); err == nil || !strings.Contains(string(got), "requires failed") {
+		t.Fatalf("default run should fail requires: err=%v out=%q", err, string(got))
+	}
+	// --no-contracts: skips requires, succeeds when no oob
+	if got, err := exec.Command(s3, "run", "--no-contracts", "-P", platformsDir, checkBT).CombinedOutput(); err != nil {
+		t.Fatalf("--no-contracts run failed: %v\n%s", err, string(got))
+	}
+	// --no-contracts with oob: still catches slice bounds
+	if got, err := exec.Command(s3, "run", "--no-contracts", "-P", platformsDir, checkBT, "--", "oob").CombinedOutput(); err == nil || !strings.Contains(string(got), "slice index out of bounds") {
+		t.Fatalf("--no-contracts oob should fail bounds: err=%v out=%q", err, string(got))
+	}
+}
+
+
 
 
 
