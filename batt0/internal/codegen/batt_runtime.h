@@ -6,10 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef __CPROVER__
-#define _BATT_ASSERT(cond, msg) __CPROVER_assert((cond), (msg))
-#define _BATT_ASSERT_AT(cond, msg, file, line) do { (void)(file); (void)(line); __CPROVER_assert((cond), (msg)); } while (0)
-#elif defined(BATT_UNCHECKED)
+#ifdef BATT_UNCHECKED
 #define _BATT_ASSERT(cond, msg) ((void)0)
 #define _BATT_ASSERT_AT(cond, msg, file, line) do { (void)(file); (void)(line); } while (0)
 #else
@@ -163,9 +160,7 @@ static inline void *_batt_arena_alloc_lane(batt_arena *arena, int lane_idx, size
     if (!arena->growable) {
         size_t off = (lane->fixed_pos + (align - 1)) & ~(align - 1);
         bool ok = (off >= lane->fixed_pos) && (size <= lane->fixed_cap) && (off <= lane->fixed_cap - size);
-#ifdef __CPROVER__
-        __CPROVER_assert(ok, "arena out of memory");
-#elif defined(BATT_UNCHECKED)
+#ifdef BATT_UNCHECKED
         if (!ok) { abort(); }
 #else
         if (!ok) { _batt_fail(__FILE__, __LINE__, "arena out of memory"); }
@@ -190,9 +185,7 @@ static inline void *_batt_arena_alloc_lane(batt_arena *arena, int lane_idx, size
     if (size + align > cap) { cap = size + align; }
     batt_arena_chunk *chunk = (batt_arena_chunk *)malloc(sizeof(batt_arena_chunk));
     uint8_t *base = (uint8_t *)malloc(cap);
-#ifdef __CPROVER__
-    __CPROVER_assert(chunk != NULL && base != NULL, "arena out of memory");
-#elif defined(BATT_UNCHECKED)
+#ifdef BATT_UNCHECKED
     if (chunk == NULL || base == NULL) { abort(); }
 #else
     if (chunk == NULL || base == NULL) { _batt_fail(__FILE__, __LINE__, "arena out of memory"); }

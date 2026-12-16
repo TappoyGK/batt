@@ -495,35 +495,6 @@ fn run(_: mut E*;) -> Status {
 }`,
 			wantSub: "non-exhaustive match",
 		},
-		{
-			name: "non-bool loop invariant",
-			bt: `platform test
-fn run(_: mut E*;) -> Status {
-    let mut i: i64 = 0
-    while i < 3
-        invariant i + 1
-    {
-        i = i + 1
-    }
-    return Status.Ok
-}`,
-			wantSub: "loop invariant must be bool",
-		},
-		{
-			name: "effect op inside loop invariant",
-			bt: `platform test
-fn run(e: mut E*;) -> Status {
-    let mut i: i64 = 0
-    while i < 3
-        invariant e->name().len() >= 0
-    {
-        e->#write("x")
-        i = i + 1
-    }
-    return Status.Ok
-}`,
-			wantSub: "cannot be called inside a contract",
-		},
 	}
 
 	for _, tc := range cases {
@@ -1017,45 +988,108 @@ fn run(_: mut E*;) -> Status {
 			wantSub: "cannot pass outer mutable argument",
 		},
 		{
-			name: "contract calls self in recursive function",
+			name: "struct with mut slice passed by value without hash",
 			bt: `platform test
-fn f(n: i64) -> i64
-    ensures result == f(n)
-{
-    if n <= 0 {
-        return 0
-    }
-    return f(n - 1)
+struct Buf { data: mut i64[] }
+fn touch(b: Buf) {
+    let _x: i64 = b.data[0]
 }
 fn run(_: mut E*;) -> Status {
+    let b: Buf = Buf { data: new [1, 2] }
+    touch(b)
     return Status.Ok
 }`,
-			wantSub: "same recursion group",
+			wantSub: "requires '#' at call site",
 		},
 		{
-			name: "contract calls peer in mutual recursion group",
+			name: "mut slice field read through readonly pointer cannot pass as mut",
 			bt: `platform test
-fn even(n: i64) -> bool
-    requires n >= 0
-    ensures result == odd(n)
-{
-    if n == 0 {
-        return true
-    }
-    return odd(n - 1)
+struct Buf { data: mut i64[] }
+fn write0(xs: mut i64[]) {
+    xs[0] = 99
 }
-fn odd(n: i64) -> bool
-    requires n >= 0
-{
-    if n == 0 {
-        return false
-    }
-    return even(n - 1)
+fn peek(b: Buf*) {
+    write0(#b->data)
 }
 fn run(_: mut E*;) -> Status {
     return Status.Ok
 }`,
-			wantSub: "same recursion group",
+			wantSub: "type mismatch",
+		},
+		{
+			name: "nested struct with mut ref cannot be read through readonly pointer",
+			bt: `platform test
+struct Buf { data: mut i64[] }
+struct Outer { inner: Buf }
+fn peek(o: Outer*) -> i64 {
+    let b: Buf = o->inner
+    return b.data[0]
+}
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "through read-only reference",
+		},
+		{
+			name: "readonly slice index of struct with mut ref forbidden",
+			bt: `platform test
+struct Buf { data: mut i64[] }
+fn bad(a: Buf[]) -> i64 {
+    let d: mut i64[] = a[0].data
+    d[0] = 1
+    return 0
+}
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "through read-only reference",
+		},
+		{
+			name: "readonly pointer deref of struct with mut ref forbidden",
+			bt: `platform test
+struct Buf { data: mut i64[] }
+fn bad(p: Buf*) -> i64 {
+    let b: Buf = *p
+    return b.data[0]
+}
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "through read-only reference",
+		},
+		{
+			name: "readonly pointer deref field access of struct with mut ref forbidden",
+			bt: `platform test
+struct Buf { data: mut i64[] }
+fn bad(p: Buf*) -> i64 {
+    let d: mut i64[] = (*p).data
+    d[0] = 1
+    return 0
+}
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "through read-only reference",
+		},
+		{
+			name: "readonly pointer match deref of tagged enum with mut ref forbidden",
+			bt: `platform test
+struct Buf { data: mut i64[] }
+enum Holder { Wrap(Buf), Empty }
+fn bad(h: Holder*) -> i64 {
+    match *h {
+        Holder.Wrap(b) => {
+            return b.data[0]
+        }
+        Holder.Empty => {
+            return 0
+        }
+    }
+}
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "through read-only reference",
 		},
 	}
 
