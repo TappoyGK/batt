@@ -347,7 +347,7 @@ func TestBatt1ManifestAndLoader(t *testing.T) {
 		t.Fatalf("batt1 load batt1 failed: %v\n%s", err, string(got))
 	}
 	wantBatt1 := strings.Join([]string{
-		"platform sys (0.1.0): 10 modules",
+		"platform sys (0.1.0): 11 modules",
 		"  strbuf (1 files)",
 		"  diag (1 files)",
 		"  toml (1 files)",
@@ -358,6 +358,7 @@ func TestBatt1ManifestAndLoader(t *testing.T) {
 		"  manifest (1 files)",
 		"  loader (1 files)",
 		"  checker (5 files)",
+		"  codegen (5 files)",
 		"",
 	}, "\n")
 	if string(got) != wantBatt1 {
@@ -518,6 +519,93 @@ func TestBatt1Checker(t *testing.T) {
 		}
 	}
 }
+
+func TestBatt1EmitAndCompileWithClang(t *testing.T) {
+	root := repoRoot(t)
+	platformsDir := filepath.Join(root, "platforms")
+	examplesDir := filepath.Join(root, "examples")
+	mainBT := filepath.Join(root, "batt1", "main.bt")
+	batt1Bin := filepath.Join(t.TempDir(), "batt1")
+
+	var out, errBuf bytes.Buffer
+	if code := Run([]string{"build", mainBT, "-P", platformsDir, "-o", batt1Bin}, IO{Stdout: &out, Stderr: &errBuf}); code != 0 {
+		t.Fatalf("build batt1 failed (code %d): %s", code, errBuf.String())
+	}
+
+	// Helper: emit header & source with batt1, compile with clang -std=c23, return binary path
+	emitAndCompile := func(name, pdir, bpFile, btFile, implC string) string {
+		t.Helper()
+		dir := t.TempDir()
+		hdrCmd := exec.Command(batt1Bin, "emit", bpFile)
+		hdrBytes, err := hdrCmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("emit header %s failed: %v\n%s", name, err, string(hdrBytes))
+		}
+		srcCmd := exec.Command(batt1Bin, "emit", "-P", pdir, btFile)
+		srcBytes, err := srcCmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("emit source %s failed: %v\n%s", name, err, string(srcBytes))
+		}
+		hdrPath := filepath.Join(dir, name+".h")
+		srcPath := filepath.Join(dir, name+".c")
+		if err := os.WriteFile(hdrPath, hdrBytes, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(srcPath, srcBytes, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		bin := filepath.Join(dir, name+"_bin")
+		cc := exec.Command("clang", "-std=c23", "-Wall", "-Wextra", "-I", dir, srcPath, implC, "-o", bin)
+		if ccOut, err := cc.CombinedOutput(); err != nil {
+			t.Fatalf("clang %s failed: %v\n%s", name, err, string(ccOut))
+		}
+		return bin
+	}
+
+	// 1. examples/hello
+	helloBin := emitAndCompile(
+		"hello",
+		examplesDir,
+		filepath.Join(examplesDir, "hello", "hello.bp"),
+		filepath.Join(examplesDir, "hello", "hello.bt"),
+		filepath.Join(examplesDir, "hello", "impl", "hello.c"),
+	)
+	got, err := exec.Command(helloBin).CombinedOutput()
+	if err != nil || string(got) != "Hello, world!\n" {
+		t.Fatalf("hello run: err=%v out=%q", err, string(got))
+	}
+
+	// 2. examples/loc
+	locBin := emitAndCompile(
+		"loc",
+		examplesDir,
+		filepath.Join(examplesDir, "loc", "loc.bp"),
+		filepath.Join(examplesDir, "loc", "loc.bt"),
+		filepath.Join(examplesDir, "loc", "impl", "loc.c"),
+	)
+	got, err = exec.Command(locBin, filepath.Join(examplesDir, "hello")).CombinedOutput()
+	if err != nil || !strings.Contains(string(got), "Total") {
+		t.Fatalf("loc run: err=%v out=%q", err, string(got))
+	}
+
+	// 3. Self-emit batt1 itself -> compile with clang -> run check on batt1!
+	stage2Bin := emitAndCompile(
+		"sys",
+		platformsDir,
+		filepath.Join(platformsDir, "sys", "sys.bp"),
+		mainBT,
+		filepath.Join(platformsDir, "sys", "impl", "sys.c"),
+	)
+	got, err = exec.Command(stage2Bin, "version").CombinedOutput()
+	if err != nil || string(got) != "batt 0.2.0-dev\n" {
+		t.Fatalf("stage2 version: err=%v out=%q", err, string(got))
+	}
+	got, err = exec.Command(stage2Bin, "check", "-P", platformsDir, mainBT).CombinedOutput()
+	if err != nil {
+		t.Fatalf("stage2 self-check failed: %v\n%s", err, string(got))
+	}
+}
+
 
 
 
