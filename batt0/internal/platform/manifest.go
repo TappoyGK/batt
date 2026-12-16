@@ -17,6 +17,7 @@ type BuildConfig struct {
 
 type VerifyConfig struct {
 	Unwind int
+	MaxLen int
 }
 
 type Manifest struct {
@@ -33,10 +34,23 @@ type Manifest struct {
 }
 
 func (m *Manifest) EffectiveVerify(ci bool) VerifyConfig {
-	if ci && m.VerifyCI.Unwind > 0 {
-		return m.VerifyCI
+	cfg := m.Verify
+	if ci {
+		if m.VerifyCI.Unwind > 0 {
+			cfg.Unwind = m.VerifyCI.Unwind
+		}
+		if m.VerifyCI.MaxLen > 0 {
+			cfg.MaxLen = m.VerifyCI.MaxLen
+		}
 	}
-	return m.Verify
+	if cfg.MaxLen == 0 {
+		if ci {
+			cfg.MaxLen = 4
+		} else {
+			cfg.MaxLen = 2
+		}
+	}
+	return cfg
 }
 
 func (m *Manifest) EffectiveBuild() BuildConfig {
@@ -187,6 +201,12 @@ func ParseManifest(filename, content string) (*Manifest, error) {
 					return nil, fmt.Errorf("%s:%d: unwind must be a positive integer", filename, lineNum)
 				}
 				m.Verify.Unwind = n
+			case "max_len":
+				n, err := strconv.Atoi(val)
+				if err != nil || n <= 0 {
+					return nil, fmt.Errorf("%s:%d: max_len must be a positive integer", filename, lineNum)
+				}
+				m.Verify.MaxLen = n
 			default:
 				return nil, fmt.Errorf("%s:%d: unknown key %q in [verify]", filename, lineNum, key)
 			}
@@ -198,6 +218,12 @@ func ParseManifest(filename, content string) (*Manifest, error) {
 					return nil, fmt.Errorf("%s:%d: unwind must be a positive integer", filename, lineNum)
 				}
 				m.VerifyCI.Unwind = n
+			case "max_len":
+				n, err := strconv.Atoi(val)
+				if err != nil || n <= 0 {
+					return nil, fmt.Errorf("%s:%d: max_len must be a positive integer", filename, lineNum)
+				}
+				m.VerifyCI.MaxLen = n
 			default:
 				return nil, fmt.Errorf("%s:%d: unknown key %q in [verify.ci]", filename, lineNum, key)
 			}

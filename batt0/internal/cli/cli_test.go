@@ -846,13 +846,15 @@ int main(void) {
 	}
 
 	// Mutually recursive AST module: Expr <-> BinExpr (via Expr*) and Stmt <-> Block (via Stmt[])
-	astBH := `struct BinExpr {
+	astBH := `type SmallNum = i64 where self >= 0 && self <= 100
+
+struct BinExpr {
     left: Expr*,
     right: Expr*,
 }
 
 enum Expr {
-    Num(i64),
+    Num(SmallNum),
     Add(BinExpr),
 }
 
@@ -917,7 +919,7 @@ fn app_main(out: mut Out*;) -> Status {
 		t.Fatal(err)
 	}
 
-	// Run with Clang (zero warnings, verifies recursive types + recursive keep!)
+	// 1. Run with Clang (zero warnings, verifies recursive types + recursive keep!)
 	var out, errBuf bytes.Buffer
 	code := Run([]string{"run", appBT, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
 	if code != 0 {
@@ -928,5 +930,165 @@ fn app_main(out: mut Out*;) -> Status {
 	}
 	if out.String() != "42\n" {
 		t.Fatalf("expected stdout %q, got %q", "42\n", out.String())
+	}
+
+	// 2. Verify recursive AST pure functions with real CBMC (must not fail with dead object)
+	out.Reset()
+	errBuf.Reset()
+	code = Run([]string{"verify", appBT, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("astplat verify failed (code %d): stdout=%s stderr=%s", code, out.String(), errBuf.String())
+	}
+	if !strings.Contains(out.String(), "max_len=2") {
+		t.Fatalf("expected max_len=2 in verify output, got:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "miniast.eval_expr") || !strings.Contains(out.String(), "VERIFICATION SUCCESSFUL") {
+		t.Fatalf("expected recursive AST verification success, got:\n%s", out.String())
+	}
+}
+
+func TestRuntimeBoundsCheckDefaultAndUnchecked(t *testing.T) {
+	tmpRoot := t.TempDir()
+	pfDir := filepath.Join(tmpRoot, "bndplat")
+	if err := os.MkdirAll(filepath.Join(pfDir, "impl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "platform.toml"), []byte("name = \"bndplat\"\nversion = \"0.1.0\"\nbp = \"bndplat.bp\"\nimpl = [\"impl/a.c\"]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bp := `effect Out
+enum Status {
+    Ok = 0,
+    Err = 1,
+}
+entry fn app_main(out: mut Out*;) -> Status
+fn Out.#print_i64(n: i64)
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "bndplat.bp"), []byte(bp), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	implC := `#include "bndplat.h"
+#include <inttypes.h>
+#include <stdio.h>
+
+struct batt_Out { int dummy; };
+void batt_Out_print_i64(batt_arena *, batt_Out *, int64_t n) {
+    printf("%" PRId64 "\n", n);
+}
+int main(void) {
+    batt_arena arena = batt_arena_init_growable(256);
+    batt_Out out = {0};
+    batt_Status st = batt_app_main(&arena, &out);
+    batt_arena_destroy(&arena);
+    return (int)st;
+}
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "impl", "a.c"), []byte(implC), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	oobBT := filepath.Join(tmpRoot, "oob.bt")
+	oobSrc := `platform bndplat
+fn app_main(out: mut Out*;) -> Status {
+    let a: i64[] = new [10, 20, 30]
+    let i: i64 = 5
+    out->#print_i64(a[i])
+    return Status.Ok
+}
+`
+	if err := os.WriteFile(oobBT, []byte(oobSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default build/run must trap out-of-bounds access with abort() (non-zero exit)
+	var out, errBuf bytes.Buffer
+	code := Run([]string{"run", oobBT, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+	if code == 0 {
+		t.Fatalf("expected non-zero exit on out-of-bounds slice access in default run, got code 0 (stdout=%q)", out.String())
+	}
+
+	// Valid program with --unchecked compiles and runs cleanly
+	okBT := filepath.Join(tmpRoot, "ok.bt")
+	okSrc := `platform bndplat
+fn app_main(out: mut Out*;) -> Status {
+    let a: i64[] = new [10, 20, 30]
+    out->#print_i64(a[2])
+    return Status.Ok
+}
+`
+	if err := os.WriteFile(okBT, []byte(okSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	code = Run([]string{"run", "--unchecked", okBT, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("--unchecked run failed (code %d): stderr=%s", code, errBuf.String())
+	}
+	if out.String() != "30\n" {
+		t.Fatalf("expected stdout %q, got %q", "30\n", out.String())
+	}
+}
+
+func TestVerifyMaxLenDisplayAndOverride(t *testing.T) {
+	tmpRoot := t.TempDir()
+	pfDir := filepath.Join(tmpRoot, "lenplat")
+	if err := os.MkdirAll(filepath.Join(pfDir, "impl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "platform.toml"), []byte("name = \"lenplat\"\nversion = \"0.1.0\"\nbp = \"lenplat.bp\"\nimpl = [\"impl/a.c\"]\n[verify]\nunwind = 4\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bp := `effect Out
+enum Status {
+    Ok = 0,
+}
+entry fn app_main(_: mut Out*;) -> Status
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "lenplat.bp"), []byte(bp), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	implC := `#include "lenplat.h"
+struct batt_Out { int dummy; };
+int main(void) { return 0; }
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "impl", "a.c"), []byte(implC), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	btPath := filepath.Join(tmpRoot, "app.bt")
+	btSrc := `platform lenplat
+fn check_len(s: text) -> i64
+    ensures result < 3
+{
+    return s.len()
+}
+fn app_main(_: mut Out*;) -> Status {
+    return Status.Ok
+}
+`
+	if err := os.WriteFile(btPath, []byte(btSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Default max_len=2: ensures result < 3 passes and prints max_len=2
+	var out, errBuf bytes.Buffer
+	code := Run([]string{"verify", btPath, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("verify (default max_len=2) failed (code %d): stdout=%s stderr=%s", code, out.String(), errBuf.String())
+	}
+	if !strings.Contains(out.String(), "max_len=2") {
+		t.Fatalf("expected max_len=2 in verify output, got:\n%s", out.String())
+	}
+
+	// Override --max-len 3: s.len() == 3 violates ensures result < 3 and prints max_len=3
+	out.Reset()
+	errBuf.Reset()
+	code = Run([]string{"verify", "--max-len", "3", btPath, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+	if code == 0 {
+		t.Fatalf("expected verify (--max-len 3) to fail when s.len() == 3, got PASS:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "max_len=3") {
+		t.Fatalf("expected max_len=3 in verify output, got:\n%s", out.String())
 	}
 }

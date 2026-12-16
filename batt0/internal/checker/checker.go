@@ -2674,7 +2674,7 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, int, error) {
 			}
 		}
 
-		recvType, recvMutable, _, err := c.checkExpr(callee.X)
+		recvType, recvMutable, recvDepth, err := c.checkExpr(callee.X)
 		if err != nil {
 			return Type{}, false, 0, err
 		}
@@ -2742,6 +2742,9 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, int, error) {
 		}
 		if op.Mutate && !canMutate {
 			return Type{}, false, 0, fmt.Errorf("%s: target of type %s is not mutable", callee.Pos, targetType.Name)
+		}
+		if c.arenaDepth > 0 && op.Mutate && targetType.Kind != KindEffect && recvDepth < c.arenaDepth && (Type{Named: targetType}).ContainsArenaRef() {
+			return Type{}, false, 0, fmt.Errorf("%s: cannot call mutating method %s.#%s on outer receiver containing references inside an 'arena' block", callee.Pos, targetType.Name, callee.Name)
 		}
 		if err := c.checkCallArgs(call, op.Sig); err != nil {
 			return Type{}, false, 0, err
@@ -2812,12 +2815,15 @@ func (c *checker) checkCallArgs(call *ast.CallExpr, sig ResolvedSig) error {
 		if !needsHash && arg.Mutate {
 			return fmt.Errorf("%s: argument %d cannot use '#' for non-mutable parameter type %s", arg.Pos, i+1, pt)
 		}
-		t, _, _, err := c.checkExprExpected(arg.Expr, &pt)
+		t, _, argDepth, err := c.checkExprExpected(arg.Expr, &pt)
 		if err != nil {
 			return err
 		}
 		if !t.Compatible(pt) {
 			return fmt.Errorf("%s: argument %d type mismatch: got %s, want %s", arg.Pos, i+1, t, pt)
+		}
+		if c.arenaDepth > 0 && needsHash && argDepth < c.arenaDepth && (Type{Named: pt.Named}).ContainsArenaRef() {
+			return fmt.Errorf("%s: cannot pass outer mutable argument %d (type %s) containing references into a call inside an 'arena' block", arg.Pos, i+1, pt)
 		}
 	}
 	return nil

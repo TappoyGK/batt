@@ -8,8 +8,10 @@
 
 #ifdef __CPROVER__
 #define _BATT_ASSERT(cond, msg) __CPROVER_assert((cond), (msg))
-#else
+#elif defined(BATT_UNCHECKED)
 #define _BATT_ASSERT(cond, msg) ((void)0)
+#else
+#define _BATT_ASSERT(cond, msg) do { if (!(cond)) { abort(); } } while (0)
 #endif
 
 typedef struct {
@@ -35,9 +37,7 @@ static inline int64_t batt_text_len(batt_text s) {
 }
 
 static inline uint8_t batt_text_byte(batt_text s, int64_t index) {
-#ifdef __CPROVER__
-    __CPROVER_assert(index >= 0 && (size_t)index < s.len, "text.byte index out of bounds");
-#endif
+    _BATT_ASSERT(index >= 0 && (size_t)index < s.len, "text.byte index out of bounds");
     return s.ptr[index];
 }
 

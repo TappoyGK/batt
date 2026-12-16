@@ -1552,7 +1552,10 @@ func (em *emitter) emitSummaryBody(b *strings.Builder, fi *checker.FuncInfo) {
 		return
 	}
 	rt := *fi.Sig.ReturnType
-	emitNondetInit(b, em.prog, rt, "_batt_result", "ret", "    ")
+	var declBuf, initBuf strings.Builder
+	emitNondetInit(&declBuf, &initBuf, em.prog, rt, "_batt_result", "ret", "    ", "arena")
+	b.WriteString(declBuf.String())
+	b.WriteString(initBuf.String())
 	if rt.IsRefined() {
 		emitRefinementCheck(b, rt.Named.SliceKey, "_batt_result", false, "    ")
 	}
@@ -1573,74 +1576,76 @@ func (em *emitter) emitSummaryBody(b *strings.Builder, fi *checker.FuncInfo) {
 	b.WriteString("    return _batt_result;\n")
 }
 
-func emitNondetInit(b *strings.Builder, prog *checker.CheckedProgram, pt checker.Type, varName, suffix, indent string) {
-	emitNondetInitDepth(b, prog, pt, varName, suffix, indent, 0)
+func emitNondetInit(declBuf, initBuf *strings.Builder, prog *checker.CheckedProgram, pt checker.Type, varName, suffix, indent, allocArena string) {
+	emitNondetInitDepth(declBuf, initBuf, prog, pt, varName, suffix, indent, allocArena, 0)
 }
 
-func emitNondetInitDepth(b *strings.Builder, prog *checker.CheckedProgram, pt checker.Type, varName, suffix, indent string, depth int) {
+func emitNondetInitDepth(declBuf, initBuf *strings.Builder, prog *checker.CheckedProgram, pt checker.Type, varName, suffix, indent, allocArena string, depth int) {
 	if pt.IsSlice {
 		if depth >= 2 {
-			fmt.Fprintf(b, "%s%s %s = { .ptr = NULL, .len = 0 };\n", indent, cResolvedType(pt), varName)
+			fmt.Fprintf(initBuf, "%s%s %s = { .ptr = NULL, .len = 0 };\n", indent, cResolvedType(pt), varName)
 			return
 		}
 		elemType := checker.Type{Named: pt.Named}
 		elemC := pt.Named.CName
-		b.WriteString("#ifdef BATT_VERIFY_CI\n")
-		fmt.Fprintf(b, "%s%s buf_%s[4];\n", indent, elemC, suffix)
-		fmt.Fprintf(b, "%sfor (size_t k_%s = 0; k_%s < 4; k_%s++) {\n", indent, suffix, suffix, suffix)
-		emitNondetInitDepth(b, prog, elemType, "el_"+suffix, suffix+"_ci", indent+"    ", depth+1)
-		if elemType.IsRefined() {
-			fmt.Fprintf(b, "%s    __CPROVER_assume(_batt_pred_%s(el_%s));\n", indent, elemType.Named.SliceKey, suffix)
+		fmt.Fprintf(initBuf, "%sint64_t len_%s = nondet_int64_t();\n", indent, suffix)
+		fmt.Fprintf(initBuf, "%s__CPROVER_assume(len_%s >= 0 && len_%s <= BATT_VERIFY_MAX_LEN);\n", indent, suffix, suffix)
+		bufName := "buf_" + suffix
+		if allocArena != "" {
+			fmt.Fprintf(initBuf, "%s%s *%s = (%s *)batt_arena_alloc(%s, (size_t)len_%s * sizeof(%s), _Alignof(%s));\n", indent, elemC, bufName, elemC, allocArena, suffix, elemC, elemC)
+		} else {
+			fmt.Fprintf(declBuf, "    %s %s[BATT_VERIFY_MAX_LEN];\n", elemC, bufName)
 		}
-		fmt.Fprintf(b, "%s    buf_%s[k_%s] = el_%s;\n", indent, suffix, suffix, suffix)
-		fmt.Fprintf(b, "%s}\n", indent)
-		fmt.Fprintf(b, "%sint64_t len_%s = nondet_int64_t();\n", indent, suffix)
-		fmt.Fprintf(b, "%s__CPROVER_assume(len_%s >= 0 && len_%s <= 4);\n", indent, suffix, suffix)
-		b.WriteString("#else\n")
-		fmt.Fprintf(b, "%s%s buf_%s[2];\n", indent, elemC, suffix)
-		fmt.Fprintf(b, "%sfor (size_t k_%s = 0; k_%s < 2; k_%s++) {\n", indent, suffix, suffix, suffix)
-		emitNondetInitDepth(b, prog, elemType, "el_"+suffix, suffix+"_df", indent+"    ", depth+1)
+		fmt.Fprintf(initBuf, "%sfor (int64_t k_%s = 0; k_%s < len_%s; k_%s++) {\n", indent, suffix, suffix, suffix, suffix)
+		emitNondetInitDepth(declBuf, initBuf, prog, elemType, "el_"+suffix, suffix+"_el", indent+"    ", allocArena, depth+1)
 		if elemType.IsRefined() {
-			fmt.Fprintf(b, "%s    __CPROVER_assume(_batt_pred_%s(el_%s));\n", indent, elemType.Named.SliceKey, suffix)
+			fmt.Fprintf(initBuf, "%s    __CPROVER_assume(_batt_pred_%s(el_%s));\n", indent, elemType.Named.SliceKey, suffix)
 		}
-		fmt.Fprintf(b, "%s    buf_%s[k_%s] = el_%s;\n", indent, suffix, suffix, suffix)
-		fmt.Fprintf(b, "%s}\n", indent)
-		fmt.Fprintf(b, "%sint64_t len_%s = nondet_int64_t();\n", indent, suffix)
-		fmt.Fprintf(b, "%s__CPROVER_assume(len_%s >= 0 && len_%s <= 2);\n", indent, suffix, suffix)
-		b.WriteString("#endif\n")
-		fmt.Fprintf(b, "%s%s %s = { .ptr = buf_%s, .len = (size_t)len_%s };\n", indent, cResolvedType(pt), varName, suffix, suffix)
+		fmt.Fprintf(initBuf, "%s    %s[k_%s] = el_%s;\n", indent, bufName, suffix, suffix)
+		fmt.Fprintf(initBuf, "%s}\n", indent)
+		fmt.Fprintf(initBuf, "%s%s %s = { .ptr = %s, .len = (size_t)len_%s };\n", indent, cResolvedType(pt), varName, bufName, suffix)
 		return
 	}
 	if pt.IsPtr {
 		pointee := checker.Type{Named: pt.Named}
 		valName := varName + "_val"
-		emitNondetInitDepth(b, prog, pointee, valName, suffix+"_pt", indent, depth+1)
+		emitNondetInitDepth(declBuf, initBuf, prog, pointee, valName, suffix+"_pt", indent, allocArena, depth+1)
 		if pointee.IsRefined() {
-			fmt.Fprintf(b, "%s__CPROVER_assume(_batt_pred_%s(%s));\n", indent, pointee.Named.SliceKey, valName)
+			fmt.Fprintf(initBuf, "%s__CPROVER_assume(_batt_pred_%s(%s));\n", indent, pointee.Named.SliceKey, valName)
 		}
-		fmt.Fprintf(b, "%s%s %s = &%s;\n", indent, cResolvedType(pt), varName, valName)
+		elemC := pt.Named.CName
+		if allocArena != "" {
+			fmt.Fprintf(initBuf, "%s%s *%s_ptr = (%s *)batt_arena_alloc(%s, sizeof(%s), _Alignof(%s));\n", indent, elemC, varName, elemC, allocArena, elemC, elemC)
+			fmt.Fprintf(initBuf, "%s*%s_ptr = %s;\n", indent, varName, valName)
+			fmt.Fprintf(initBuf, "%s%s %s = %s_ptr;\n", indent, cResolvedType(pt), varName, varName)
+		} else {
+			slotName := "_batt_nd_slot_" + suffix
+			fmt.Fprintf(declBuf, "    %s %s;\n", elemC, slotName)
+			fmt.Fprintf(initBuf, "%s%s = %s;\n", indent, slotName, valName)
+			fmt.Fprintf(initBuf, "%s%s %s = &%s;\n", indent, cResolvedType(pt), varName, slotName)
+		}
 		return
 	}
 	u := pt.Named.Underlying()
 	switch u.Kind {
 	case checker.KindBool:
-		fmt.Fprintf(b, "%s%s %s = nondet_bool();\n", indent, cResolvedType(pt), varName)
+		fmt.Fprintf(initBuf, "%s%s %s = nondet_bool();\n", indent, cResolvedType(pt), varName)
 	case checker.KindU8:
-		fmt.Fprintf(b, "%s%s %s = nondet_uint8_t();\n", indent, cResolvedType(pt), varName)
+		fmt.Fprintf(initBuf, "%s%s %s = nondet_uint8_t();\n", indent, cResolvedType(pt), varName)
 	case checker.KindI64:
-		fmt.Fprintf(b, "%s%s %s = nondet_int64_t();\n", indent, cResolvedType(pt), varName)
+		fmt.Fprintf(initBuf, "%s%s %s = nondet_int64_t();\n", indent, cResolvedType(pt), varName)
 	case checker.KindEnum:
-		fmt.Fprintf(b, "%sint32_t raw_%s = nondet_int32_t();\n", indent, suffix)
+		fmt.Fprintf(initBuf, "%sint32_t raw_%s = nondet_int32_t();\n", indent, suffix)
 		var conds []string
 		for _, item := range u.EnumDecl.Items {
 			conds = append(conds, fmt.Sprintf("raw_%s == %s_%s", suffix, u.CName, item.Name))
 		}
 		if len(conds) > 0 {
-			fmt.Fprintf(b, "%s__CPROVER_assume(%s);\n", indent, strings.Join(conds, " || "))
+			fmt.Fprintf(initBuf, "%s__CPROVER_assume(%s);\n", indent, strings.Join(conds, " || "))
 		}
-		fmt.Fprintf(b, "%s%s %s = (%s)raw_%s;\n", indent, cResolvedType(pt), varName, cResolvedType(pt), suffix)
+		fmt.Fprintf(initBuf, "%s%s %s = (%s)raw_%s;\n", indent, cResolvedType(pt), varName, cResolvedType(pt), suffix)
 	case checker.KindTaggedEnum:
-		fmt.Fprintf(b, "%sint32_t tag_%s = nondet_int32_t();\n", indent, suffix)
+		fmt.Fprintf(initBuf, "%sint32_t tag_%s = nondet_int32_t();\n", indent, suffix)
 		var conds []string
 		if depth >= 2 {
 			for _, vi := range u.VariantList {
@@ -1655,75 +1660,83 @@ func emitNondetInitDepth(b *strings.Builder, prog *checker.CheckedProgram, pt ch
 			}
 		}
 		if len(conds) > 0 {
-			fmt.Fprintf(b, "%s__CPROVER_assume(%s);\n", indent, strings.Join(conds, " || "))
+			fmt.Fprintf(initBuf, "%s__CPROVER_assume(%s);\n", indent, strings.Join(conds, " || "))
 		}
-		fmt.Fprintf(b, "%s%s %s = {0};\n", indent, cResolvedType(pt), varName)
-		fmt.Fprintf(b, "%s%s.tag = (%s_tag)tag_%s;\n", indent, varName, u.CName, suffix)
+		fmt.Fprintf(initBuf, "%s%s %s = {0};\n", indent, cResolvedType(pt), varName)
+		fmt.Fprintf(initBuf, "%s%s.tag = (%s_tag)tag_%s;\n", indent, varName, u.CName, suffix)
 		if u.HasAnyPayload() {
 			for _, vi := range u.VariantList {
 				if vi.Payload != nil {
 					if depth >= 2 && vi.Payload.ContainsArenaRef() {
 						continue
 					}
-					fmt.Fprintf(b, "%sif (%s.tag == %s_tag_%s) {\n", indent, varName, u.CName, vi.Name)
-					emitNondetInitDepth(b, prog, *vi.Payload, fmt.Sprintf("pay_%s_%s", suffix, vi.Name), suffix+"_"+vi.Name, indent+"    ", depth+1)
-					fmt.Fprintf(b, "%s    %s.data.%s = pay_%s_%s;\n", indent, varName, vi.Name, suffix, vi.Name)
-					fmt.Fprintf(b, "%s}\n", indent)
+					fmt.Fprintf(initBuf, "%sif (%s.tag == %s_tag_%s) {\n", indent, varName, u.CName, vi.Name)
+					payVar := fmt.Sprintf("pay_%s_%s", suffix, vi.Name)
+					emitNondetInitDepth(declBuf, initBuf, prog, *vi.Payload, payVar, suffix+"_"+vi.Name, indent+"    ", allocArena, depth+1)
+					if vi.Payload.IsRefined() {
+						fmt.Fprintf(initBuf, "%s    __CPROVER_assume(_batt_pred_%s(%s));\n", indent, vi.Payload.Named.SliceKey, payVar)
+					}
+					fmt.Fprintf(initBuf, "%s    %s.data.%s = %s;\n", indent, varName, vi.Name, payVar)
+					fmt.Fprintf(initBuf, "%s}\n", indent)
 				}
 			}
 		}
 	case checker.KindStruct:
-		fmt.Fprintf(b, "%s%s %s;\n", indent, cResolvedType(pt), varName)
+		fmt.Fprintf(initBuf, "%s%s %s;\n", indent, cResolvedType(pt), varName)
 		for _, f := range u.FieldList {
 			fv := fmt.Sprintf("f_%s_%s", suffix, f.Name)
-			emitNondetInitDepth(b, prog, f.Type, fv, suffix+"_"+f.Name, indent, depth+1)
+			emitNondetInitDepth(declBuf, initBuf, prog, f.Type, fv, suffix+"_"+f.Name, indent, allocArena, depth+1)
 			if f.Type.IsRefined() {
-				fmt.Fprintf(b, "%s__CPROVER_assume(_batt_pred_%s(%s));\n", indent, f.Type.Named.SliceKey, fv)
+				fmt.Fprintf(initBuf, "%s__CPROVER_assume(_batt_pred_%s(%s));\n", indent, f.Type.Named.SliceKey, fv)
 			}
-			fmt.Fprintf(b, "%s%s.%s = %s;\n", indent, varName, f.Name, fv)
+			fmt.Fprintf(initBuf, "%s%s.%s = %s;\n", indent, varName, f.Name, fv)
 		}
 	case checker.KindText:
-		b.WriteString("#ifdef BATT_VERIFY_CI\n")
-		fmt.Fprintf(b, "%suint8_t buf_%s[4];\n", indent, suffix)
-		fmt.Fprintf(b, "%sfor (size_t k_%s = 0; k_%s < 4; k_%s++) { buf_%s[k_%s] = nondet_uint8_t(); }\n", indent, suffix, suffix, suffix, suffix, suffix)
-		fmt.Fprintf(b, "%sint64_t len_%s = nondet_int64_t();\n", indent, suffix)
-		fmt.Fprintf(b, "%s__CPROVER_assume(len_%s >= 0 && len_%s <= 4);\n", indent, suffix, suffix)
-		b.WriteString("#else\n")
-		fmt.Fprintf(b, "%suint8_t buf_%s[2];\n", indent, suffix)
-		fmt.Fprintf(b, "%sfor (size_t k_%s = 0; k_%s < 2; k_%s++) { buf_%s[k_%s] = nondet_uint8_t(); }\n", indent, suffix, suffix, suffix, suffix, suffix)
-		fmt.Fprintf(b, "%sint64_t len_%s = nondet_int64_t();\n", indent, suffix)
-		fmt.Fprintf(b, "%s__CPROVER_assume(len_%s >= 0 && len_%s <= 2);\n", indent, suffix, suffix)
-		b.WriteString("#endif\n")
-		fmt.Fprintf(b, "%s%s %s = { .ptr = buf_%s, .len = (size_t)len_%s };\n", indent, cResolvedType(pt), varName, suffix, suffix)
+		fmt.Fprintf(initBuf, "%sint64_t len_%s = nondet_int64_t();\n", indent, suffix)
+		fmt.Fprintf(initBuf, "%s__CPROVER_assume(len_%s >= 0 && len_%s <= BATT_VERIFY_MAX_LEN);\n", indent, suffix, suffix)
+		bufName := "buf_" + suffix
+		if allocArena != "" {
+			fmt.Fprintf(initBuf, "%suint8_t *%s = (uint8_t *)batt_arena_alloc(%s, (size_t)len_%s, 1);\n", indent, bufName, allocArena, suffix)
+		} else {
+			fmt.Fprintf(declBuf, "    uint8_t %s[BATT_VERIFY_MAX_LEN];\n", bufName)
+		}
+		fmt.Fprintf(initBuf, "%sfor (int64_t k_%s = 0; k_%s < len_%s; k_%s++) { %s[k_%s] = nondet_uint8_t(); }\n", indent, suffix, suffix, suffix, suffix, bufName, suffix)
+		fmt.Fprintf(initBuf, "%s%s %s = { .ptr = %s, .len = (size_t)len_%s };\n", indent, cResolvedType(pt), varName, bufName, suffix)
 	default:
-		fmt.Fprintf(b, "%s%s %s = {0};\n", indent, cResolvedType(pt), varName)
+		fmt.Fprintf(initBuf, "%s%s %s = {0};\n", indent, cResolvedType(pt), varName)
 	}
 }
 
 // EmitPureHarness appends a CBMC verification harness for a pure function.
 func EmitPureHarness(prog *checker.CheckedProgram, fi *checker.FuncInfo) string {
 	var b strings.Builder
-	b.WriteString("\nextern bool nondet_bool(void);\n")
+	b.WriteString("\n#ifndef BATT_VERIFY_MAX_LEN\n")
+	b.WriteString("#define BATT_VERIFY_MAX_LEN 2\n")
+	b.WriteString("#endif\n")
+	b.WriteString("extern bool nondet_bool(void);\n")
 	b.WriteString("extern uint8_t nondet_uint8_t(void);\n")
 	b.WriteString("extern int32_t nondet_int32_t(void);\n")
 	b.WriteString("extern int64_t nondet_int64_t(void);\n")
 	fmt.Fprintf(&b, "void batt_verify_%s(void) {\n", fi.CName)
-	b.WriteString("    uint8_t _batt_arena_buf[128];\n")
+	b.WriteString("    uint8_t _batt_arena_buf[256];\n")
 	b.WriteString("    batt_arena _batt_arena = batt_arena_init_fixed(_batt_arena_buf, sizeof(_batt_arena_buf));\n")
+	var declBuf, initBuf strings.Builder
 	callArgs := []string{"&_batt_arena"}
 	if fi.RecvType != nil {
 		recvValType := checker.Type{Named: fi.RecvType}
-		emitNondetInit(&b, prog, recvValType, "_self_val", "self", "    ")
+		emitNondetInit(&declBuf, &initBuf, prog, recvValType, "_self_val", "self", "    ", "")
 		callArgs = append(callArgs, "&_self_val")
 	}
 	for i, pt := range fi.Sig.PureParams {
 		argName := fmt.Sprintf("arg_%d", i)
-		emitNondetInit(&b, prog, pt, argName, fmt.Sprintf("%d", i), "    ")
+		emitNondetInit(&declBuf, &initBuf, prog, pt, argName, fmt.Sprintf("%d", i), "    ", "")
 		if pt.IsRefined() {
-			fmt.Fprintf(&b, "    __CPROVER_assume(_batt_pred_%s(%s));\n", pt.Named.SliceKey, argName)
+			fmt.Fprintf(&initBuf, "    __CPROVER_assume(_batt_pred_%s(%s));\n", pt.Named.SliceKey, argName)
 		}
 		callArgs = append(callArgs, argName)
 	}
+	b.WriteString(declBuf.String())
+	b.WriteString(initBuf.String())
 	if fi.Sig.ReturnType == nil {
 		fmt.Fprintf(&b, "    %s(%s);\n", fi.CName, strings.Join(callArgs, ", "))
 	} else {
