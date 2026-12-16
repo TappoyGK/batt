@@ -591,3 +591,4 @@ PlatformDecl   = OpaqueTypeDecl | EffectDecl | RefinedTypeDecl | StructDecl | En
 
 - 同じ対象を指す複数の `mut T*` / `mut T[]` がある場合のエイリアシング制約。
 - パラメータ付きモジュール（`param T` / `use m(T = X)` による単相化）および純粋 C モジュール（`.ch`）。
+- 構造体・列挙型への演算子定義およびスライス型へのメソッド定義（セルフホスティング後に検討）。
