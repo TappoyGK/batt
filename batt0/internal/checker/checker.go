@@ -574,6 +574,9 @@ func (c *checker) checkPlatform(pf *ast.PlatformFile) error {
 	if err := c.resolveEnumBodies(enumDecls); err != nil {
 		return err
 	}
+	if err := c.checkValueCycles(c.collectNamedTypes(structDecls, enumDecls)); err != nil {
+		return err
+	}
 
 	// Pass 2: register entries and operations
 	for _, decl := range pf.Decls {
@@ -754,6 +757,67 @@ func (c *checker) resolveEnumBodies(decls []*ast.EnumDecl) error {
 				nt.Variants[item.Name] = vi
 				nt.VariantList = append(nt.VariantList, vi)
 			}
+		}
+	}
+	return nil
+}
+
+func (c *checker) collectNamedTypes(structs []*ast.StructDecl, enums []*ast.EnumDecl) []*NamedType {
+	var list []*NamedType
+	for _, d := range structs {
+		if nt := c.lookupLocalDeclaredType(d.Name); nt != nil {
+			list = append(list, nt)
+		}
+	}
+	for _, d := range enums {
+		if nt := c.lookupLocalDeclaredType(d.Name); nt != nil {
+			list = append(list, nt)
+		}
+	}
+	return list
+}
+
+func (c *checker) checkValueCycles(types []*NamedType) error {
+	const (
+		unvisited = 0
+		visiting  = 1
+		visited   = 2
+	)
+	state := map[*NamedType]int{}
+	var dfs func(nt *NamedType) error
+	dfs = func(nt *NamedType) error {
+		u := nt.Underlying()
+		if state[u] == visited {
+			return nil
+		}
+		if state[u] == visiting {
+			return fmt.Errorf("cyclic value type definition involving %q (use a pointer or slice to break the cycle)", u.Name)
+		}
+		state[u] = visiting
+		switch u.Kind {
+		case KindStruct:
+			for _, f := range u.FieldList {
+				if !f.Type.IsPtr && !f.Type.IsSlice && f.Type.Named != nil {
+					if err := dfs(f.Type.Named); err != nil {
+						return err
+					}
+				}
+			}
+		case KindTaggedEnum:
+			for _, v := range u.VariantList {
+				if v.Payload != nil && !v.Payload.IsPtr && !v.Payload.IsSlice && v.Payload.Named != nil {
+					if err := dfs(v.Payload.Named); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		state[u] = visited
+		return nil
+	}
+	for _, nt := range types {
+		if err := dfs(nt); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -1015,6 +1079,9 @@ func (c *checker) checkModule(mod *ast.Module) error {
 	if err := c.resolveEnumBodies(hf.Enums); err != nil {
 		return err
 	}
+	if err := c.checkValueCycles(mi.TypeOrder); err != nil {
+		return err
+	}
 	for _, fs := range hf.FuncSigs {
 		if fs.Name == "_" {
 			return fmt.Errorf("%s: function name cannot be '_'", fs.Pos)
@@ -1203,6 +1270,11 @@ func (c *checker) checkModule(mod *ast.Module) error {
 		}
 	}
 
+	// Verify no direct value cycles across module types
+	if err := c.checkValueCycles(mi.TypeOrder); err != nil {
+		return err
+	}
+
 	// Verify every .bh function and method has an implementation
 	for _, fs := range hf.FuncSigs {
 		if fs.RecvType != "" {
@@ -1276,6 +1348,9 @@ func (c *checker) checkSource(sf *ast.SourceFile) error {
 		return err
 	}
 	if err := c.resolveEnumBodies(sf.Enums); err != nil {
+		return err
+	}
+	if err := c.checkValueCycles(c.collectNamedTypes(sf.Structs, sf.Enums)); err != nil {
 		return err
 	}
 

@@ -799,3 +799,134 @@ fn app_main(out: mut Out*;) -> Status {
 		t.Fatalf("expected Builder method verification success, got:\n%s", out.String())
 	}
 }
+
+func TestRecursiveASTTypesRunAndVerify(t *testing.T) {
+	tmpRoot := t.TempDir()
+	pfDir := filepath.Join(tmpRoot, "astplat")
+	if err := os.MkdirAll(filepath.Join(pfDir, "impl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "platform.toml"), []byte("name = \"astplat\"\nversion = \"0.1.0\"\nbp = \"astplat.bp\"\nimpl = [\"impl/a.c\"]\n[verify]\nunwind = 4\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bp := `effect Out
+enum Status {
+    Ok = 0,
+    Err = 1,
+}
+entry fn app_main(out: mut Out*;) -> Status
+fn Out.#print_i64(n: i64)
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "astplat.bp"), []byte(bp), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	implC := `#include "astplat.h"
+#include <inttypes.h>
+#include <stdio.h>
+
+struct batt_Out { int dummy; };
+void batt_Out_print_i64(batt_arena *, batt_Out *, int64_t n) {
+    printf("%" PRId64 "\n", n);
+}
+int main(void) {
+    batt_arena arena = batt_arena_init_growable(256);
+    batt_Out out = {0};
+    batt_Status st = batt_app_main(&arena, &out);
+    batt_arena_destroy(&arena);
+    return (int)st;
+}
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "impl", "a.c"), []byte(implC), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	appDir := filepath.Join(tmpRoot, "app")
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Mutually recursive AST module: Expr <-> BinExpr (via Expr*) and Stmt <-> Block (via Stmt[])
+	astBH := `struct BinExpr {
+    left: Expr*,
+    right: Expr*,
+}
+
+enum Expr {
+    Num(i64),
+    Add(BinExpr),
+}
+
+struct Block {
+    stmts: Stmt[],
+}
+
+enum Stmt {
+    Eval(Expr*),
+    Sub(Block),
+}
+
+fn eval_expr(e: Expr*) -> i64
+fn make_sample_expr() -> Expr*
+`
+	if err := os.WriteFile(filepath.Join(appDir, "miniast.bh"), []byte(astBH), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	astBT := `fn eval_expr(e: Expr*) -> i64 {
+    match *e {
+        Expr.Num(n) => {
+            return n
+        }
+        Expr.Add(b) => {
+            return eval_expr(b.left) + eval_expr(b.right)
+        }
+    }
+}
+
+fn make_sample_expr() -> Expr* {
+    arena {
+        let a: Expr* = new Expr.Num(10)
+        let b: Expr* = new Expr.Num(32)
+        let sum: Expr* = new Expr.Add(BinExpr { left: a, right: b })
+        return keep sum
+    }
+}
+`
+	if err := os.WriteFile(filepath.Join(appDir, "miniast.bt"), []byte(astBT), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	appBT := filepath.Join(appDir, "app.bt")
+	appSrc := `platform astplat
+use miniast as a
+
+fn app_main(out: mut Out*;) -> Status {
+    let e: a.Expr* = a.make_sample_expr()
+    let blk: a.Block = a.Block { stmts: new [a.Stmt.Eval(e)] }
+    match blk.stmts[0] {
+        a.Stmt.Eval(expr) => {
+            out->#print_i64(a.eval_expr(expr))
+        }
+        a.Stmt.Sub(_) => {
+            out->#print_i64(0)
+        }
+    }
+    return Status.Ok
+}
+`
+	if err := os.WriteFile(appBT, []byte(appSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run with Clang (zero warnings, verifies recursive types + recursive keep!)
+	var out, errBuf bytes.Buffer
+	code := Run([]string{"run", appBT, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("astplat run failed (code %d): stderr=%s", code, errBuf.String())
+	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("expected zero compiler/runtime stderr, got: %s", errBuf.String())
+	}
+	if out.String() != "42\n" {
+		t.Fatalf("expected stdout %q, got %q", "42\n", out.String())
+	}
+}

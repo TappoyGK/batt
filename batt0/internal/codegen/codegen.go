@@ -101,33 +101,23 @@ func formatResolvedParams(astSig ast.Signature, sig checker.ResolvedSig, leading
 	return strings.Join(parts, ", "), unusedNames
 }
 
-func emitNamedStructDef(b *strings.Builder, nt *checker.NamedType) {
-	fmt.Fprintf(b, "\ntypedef struct %s {\n", nt.CName)
+func emitNamedStructBody(b *strings.Builder, nt *checker.NamedType) {
+	fmt.Fprintf(b, "\nstruct %s {\n", nt.CName)
 	for _, f := range nt.FieldList {
 		fmt.Fprintf(b, "    %s %s;\n", cResolvedType(f.Type), f.Name)
 	}
-	fmt.Fprintf(b, "} %s;\n", nt.CName)
-	fmt.Fprintf(b, "BATT_DEFINE_SLICE(%s, %s)\n", nt.SliceKey, nt.CName)
+	b.WriteString("};\n")
 }
 
-func emitNamedEnumDef(b *strings.Builder, nt *checker.NamedType) {
+func emitNamedTaggedEnumBody(b *strings.Builder, nt *checker.NamedType) {
 	d := nt.EnumDecl
-	if nt.Kind == checker.KindEnum {
-		fmt.Fprintf(b, "\ntypedef enum %s : int32_t {\n", nt.CName)
-		for _, item := range d.Items {
-			fmt.Fprintf(b, "    %s_%s = %s,\n", nt.CName, item.Name, item.Value)
-		}
-		fmt.Fprintf(b, "} %s;\n", nt.CName)
-		fmt.Fprintf(b, "BATT_DEFINE_SLICE(%s, %s)\n", nt.SliceKey, nt.CName)
-		return
-	}
 	fmt.Fprintf(b, "\ntypedef enum %s_tag : int32_t {\n", nt.CName)
 	for i, item := range d.Items {
 		fmt.Fprintf(b, "    %s_tag_%s = %d,\n", nt.CName, item.Name, i)
 	}
 	fmt.Fprintf(b, "} %s_tag;\n", nt.CName)
 
-	fmt.Fprintf(b, "typedef struct %s {\n", nt.CName)
+	fmt.Fprintf(b, "struct %s {\n", nt.CName)
 	fmt.Fprintf(b, "    %s_tag tag;\n", nt.CName)
 	if nt.HasAnyPayload() {
 		b.WriteString("    union {\n")
@@ -138,8 +128,90 @@ func emitNamedEnumDef(b *strings.Builder, nt *checker.NamedType) {
 		}
 		b.WriteString("    } data;\n")
 	}
+	b.WriteString("};\n")
+}
+
+func emitNamedIntEnumDef(b *strings.Builder, nt *checker.NamedType) {
+	d := nt.EnumDecl
+	fmt.Fprintf(b, "\ntypedef enum %s : int32_t {\n", nt.CName)
+	for _, item := range d.Items {
+		fmt.Fprintf(b, "    %s_%s = %s,\n", nt.CName, item.Name, item.Value)
+	}
 	fmt.Fprintf(b, "} %s;\n", nt.CName)
 	fmt.Fprintf(b, "BATT_DEFINE_SLICE(%s, %s)\n", nt.SliceKey, nt.CName)
+}
+
+func emitNamedTypeGroup(b *strings.Builder, types []*checker.NamedType) {
+	if len(types) == 0 {
+		return
+	}
+	inGroup := map[*checker.NamedType]bool{}
+	for _, nt := range types {
+		inGroup[nt] = true
+	}
+
+	// Pass 1: forward declare structs/tagged-enums & their slice structs; emit int enums & primitive refined types
+	for _, nt := range types {
+		switch nt.Kind {
+		case checker.KindStruct, checker.KindTaggedEnum:
+			fmt.Fprintf(b, "typedef struct %s %s;\n", nt.CName, nt.CName)
+			fmt.Fprintf(b, "BATT_DECLARE_SLICE(%s, %s)\n", nt.SliceKey, nt.CName)
+		case checker.KindEnum:
+			emitNamedIntEnumDef(b, nt)
+		case checker.KindRefined:
+			u := nt.Underlying().Kind
+			if u != checker.KindStruct && u != checker.KindTaggedEnum {
+				fmt.Fprintf(b, "typedef %s %s;\n", nt.Base.CName, nt.CName)
+				fmt.Fprintf(b, "BATT_DEFINE_SLICE(%s, %s)\n", nt.SliceKey, nt.CName)
+			}
+		}
+	}
+
+	// Pass 2: emit struct & tagged-enum bodies in topological order of direct value dependencies
+	emitted := map[*checker.NamedType]bool{}
+	var emitBody func(nt *checker.NamedType)
+	emitBody = func(nt *checker.NamedType) {
+		if emitted[nt] || !inGroup[nt] {
+			return
+		}
+		emitted[nt] = true
+		switch nt.Kind {
+		case checker.KindStruct:
+			for _, f := range nt.FieldList {
+				if !f.Type.IsPtr && !f.Type.IsSlice && f.Type.Named != nil {
+					emitBody(f.Type.Named.Underlying())
+				}
+			}
+			emitNamedStructBody(b, nt)
+		case checker.KindTaggedEnum:
+			for _, v := range nt.VariantList {
+				if v.Payload != nil && !v.Payload.IsPtr && !v.Payload.IsSlice && v.Payload.Named != nil {
+					emitBody(v.Payload.Named.Underlying())
+				}
+			}
+			emitNamedTaggedEnumBody(b, nt)
+		}
+	}
+	for _, nt := range types {
+		if nt.Kind == checker.KindStruct || nt.Kind == checker.KindTaggedEnum {
+			emitBody(nt)
+		}
+	}
+
+	// Pass 3: emit slice ops for structs/tagged-enums & struct/tagged-enum refined types
+	for _, nt := range types {
+		switch nt.Kind {
+		case checker.KindStruct, checker.KindTaggedEnum:
+			fmt.Fprintf(b, "BATT_DEFINE_SLICE_OPS(%s, %s)\n", nt.SliceKey, nt.CName)
+		case checker.KindRefined:
+			u := nt.Underlying().Kind
+			if u == checker.KindStruct || u == checker.KindTaggedEnum {
+				fmt.Fprintf(b, "typedef %s %s;\n", nt.Base.CName, nt.CName)
+				fmt.Fprintf(b, "BATT_DEFINE_SLICE(%s, %s)\n", nt.SliceKey, nt.CName)
+			}
+		}
+	}
+	b.WriteString("\n")
 }
 
 func cReturnType(te *ast.TypeExpr) string {
@@ -361,6 +433,14 @@ func (em *emitter) emitNewKeepHelpers(b *strings.Builder) {
 		b.WriteString("    *p = val;\n")
 		b.WriteString("    return p;\n")
 		b.WriteString("}\n\n")
+	}
+	for _, key := range em.keepOrder {
+		t := em.keepHelpers[key]
+		ct := cResolvedType(t)
+		fmt.Fprintf(b, "static inline %s _batt_keep_%s(batt_arena *arena, %s val);\n", ct, key, ct)
+	}
+	if len(em.keepOrder) > 0 {
+		b.WriteString("\n")
 	}
 	for _, key := range em.keepOrder {
 		t := em.keepHelpers[key]
@@ -651,49 +731,23 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 		b.WriteString("#endif\n\n")
 	}
 
-	// Types declared in modules (topological order; emit enums/primitives before structs, then payload enums)
+	// Types declared in modules (topological order)
 	for _, mi := range prog.Modules {
-		for _, nt := range mi.TypeOrder {
-			if nt.Kind == checker.KindRefined && nt.Underlying().Kind != checker.KindStruct {
-				fmt.Fprintf(&b, "typedef %s %s;\n", nt.Base.CName, nt.CName)
-				fmt.Fprintf(&b, "BATT_DEFINE_SLICE(%s, %s)\n", nt.SliceKey, nt.CName)
-			} else if nt.Kind == checker.KindEnum || (nt.Kind == checker.KindTaggedEnum && !nt.HasAnyPayload()) {
-				emitNamedEnumDef(&b, nt)
-			}
-		}
-		for _, nt := range mi.TypeOrder {
-			if nt.Kind == checker.KindStruct {
-				emitNamedStructDef(&b, nt)
-			}
-		}
-		for _, nt := range mi.TypeOrder {
-			if nt.Kind == checker.KindTaggedEnum && nt.HasAnyPayload() {
-				emitNamedEnumDef(&b, nt)
-			} else if nt.Kind == checker.KindRefined && nt.Underlying().Kind == checker.KindStruct {
-				fmt.Fprintf(&b, "typedef %s %s;\n", nt.Base.CName, nt.CName)
-				fmt.Fprintf(&b, "BATT_DEFINE_SLICE(%s, %s)\n", nt.SliceKey, nt.CName)
-			}
-		}
-		if len(mi.TypeOrder) > 0 {
-			b.WriteString("\n")
-		}
+		emitNamedTypeGroup(&b, mi.TypeOrder)
 	}
 
 	// Types declared in main source file
+	var mainTypes []*checker.NamedType
 	for _, d := range prog.Source.Types {
-		nt := prog.Types[d.Name]
-		fmt.Fprintf(&b, "typedef %s %s;\n", nt.Base.CName, nt.CName)
-		fmt.Fprintf(&b, "BATT_DEFINE_SLICE(%s, %s)\n", nt.SliceKey, nt.CName)
+		mainTypes = append(mainTypes, prog.Types[d.Name])
 	}
 	for _, d := range prog.Source.Structs {
-		emitNamedStructDef(&b, prog.Types[d.Name])
+		mainTypes = append(mainTypes, prog.Types[d.Name])
 	}
 	for _, d := range prog.Source.Enums {
-		emitNamedEnumDef(&b, prog.Types[d.Name])
+		mainTypes = append(mainTypes, prog.Types[d.Name])
 	}
-	if len(prog.Source.Types) > 0 || len(prog.Source.Structs) > 0 || len(prog.Source.Enums) > 0 {
-		b.WriteString("\n")
-	}
+	emitNamedTypeGroup(&b, mainTypes)
 
 	// Refinement predicate helpers for platform, modules, and source refined types
 	for _, decl := range prog.Platform.Decls {
@@ -1520,13 +1574,21 @@ func (em *emitter) emitSummaryBody(b *strings.Builder, fi *checker.FuncInfo) {
 }
 
 func emitNondetInit(b *strings.Builder, prog *checker.CheckedProgram, pt checker.Type, varName, suffix, indent string) {
+	emitNondetInitDepth(b, prog, pt, varName, suffix, indent, 0)
+}
+
+func emitNondetInitDepth(b *strings.Builder, prog *checker.CheckedProgram, pt checker.Type, varName, suffix, indent string, depth int) {
 	if pt.IsSlice {
+		if depth >= 2 {
+			fmt.Fprintf(b, "%s%s %s = { .ptr = NULL, .len = 0 };\n", indent, cResolvedType(pt), varName)
+			return
+		}
 		elemType := checker.Type{Named: pt.Named}
 		elemC := pt.Named.CName
 		b.WriteString("#ifdef BATT_VERIFY_CI\n")
 		fmt.Fprintf(b, "%s%s buf_%s[4];\n", indent, elemC, suffix)
 		fmt.Fprintf(b, "%sfor (size_t k_%s = 0; k_%s < 4; k_%s++) {\n", indent, suffix, suffix, suffix)
-		emitNondetInit(b, prog, elemType, "el_"+suffix, suffix+"_ci", indent+"    ")
+		emitNondetInitDepth(b, prog, elemType, "el_"+suffix, suffix+"_ci", indent+"    ", depth+1)
 		if elemType.IsRefined() {
 			fmt.Fprintf(b, "%s    __CPROVER_assume(_batt_pred_%s(el_%s));\n", indent, elemType.Named.SliceKey, suffix)
 		}
@@ -1537,7 +1599,7 @@ func emitNondetInit(b *strings.Builder, prog *checker.CheckedProgram, pt checker
 		b.WriteString("#else\n")
 		fmt.Fprintf(b, "%s%s buf_%s[2];\n", indent, elemC, suffix)
 		fmt.Fprintf(b, "%sfor (size_t k_%s = 0; k_%s < 2; k_%s++) {\n", indent, suffix, suffix, suffix)
-		emitNondetInit(b, prog, elemType, "el_"+suffix, suffix+"_df", indent+"    ")
+		emitNondetInitDepth(b, prog, elemType, "el_"+suffix, suffix+"_df", indent+"    ", depth+1)
 		if elemType.IsRefined() {
 			fmt.Fprintf(b, "%s    __CPROVER_assume(_batt_pred_%s(el_%s));\n", indent, elemType.Named.SliceKey, suffix)
 		}
@@ -1552,7 +1614,7 @@ func emitNondetInit(b *strings.Builder, prog *checker.CheckedProgram, pt checker
 	if pt.IsPtr {
 		pointee := checker.Type{Named: pt.Named}
 		valName := varName + "_val"
-		emitNondetInit(b, prog, pointee, valName, suffix+"_pt", indent)
+		emitNondetInitDepth(b, prog, pointee, valName, suffix+"_pt", indent, depth+1)
 		if pointee.IsRefined() {
 			fmt.Fprintf(b, "%s__CPROVER_assume(_batt_pred_%s(%s));\n", indent, pointee.Named.SliceKey, valName)
 		}
@@ -1580,8 +1642,17 @@ func emitNondetInit(b *strings.Builder, prog *checker.CheckedProgram, pt checker
 	case checker.KindTaggedEnum:
 		fmt.Fprintf(b, "%sint32_t tag_%s = nondet_int32_t();\n", indent, suffix)
 		var conds []string
-		for _, vi := range u.VariantList {
-			conds = append(conds, fmt.Sprintf("tag_%s == %s_tag_%s", suffix, u.CName, vi.Name))
+		if depth >= 2 {
+			for _, vi := range u.VariantList {
+				if vi.Payload == nil || !vi.Payload.ContainsArenaRef() {
+					conds = append(conds, fmt.Sprintf("tag_%s == %s_tag_%s", suffix, u.CName, vi.Name))
+				}
+			}
+		}
+		if len(conds) == 0 {
+			for _, vi := range u.VariantList {
+				conds = append(conds, fmt.Sprintf("tag_%s == %s_tag_%s", suffix, u.CName, vi.Name))
+			}
 		}
 		if len(conds) > 0 {
 			fmt.Fprintf(b, "%s__CPROVER_assume(%s);\n", indent, strings.Join(conds, " || "))
@@ -1591,8 +1662,11 @@ func emitNondetInit(b *strings.Builder, prog *checker.CheckedProgram, pt checker
 		if u.HasAnyPayload() {
 			for _, vi := range u.VariantList {
 				if vi.Payload != nil {
+					if depth >= 2 && vi.Payload.ContainsArenaRef() {
+						continue
+					}
 					fmt.Fprintf(b, "%sif (%s.tag == %s_tag_%s) {\n", indent, varName, u.CName, vi.Name)
-					emitNondetInit(b, prog, *vi.Payload, fmt.Sprintf("pay_%s_%s", suffix, vi.Name), suffix+"_"+vi.Name, indent+"    ")
+					emitNondetInitDepth(b, prog, *vi.Payload, fmt.Sprintf("pay_%s_%s", suffix, vi.Name), suffix+"_"+vi.Name, indent+"    ", depth+1)
 					fmt.Fprintf(b, "%s    %s.data.%s = pay_%s_%s;\n", indent, varName, vi.Name, suffix, vi.Name)
 					fmt.Fprintf(b, "%s}\n", indent)
 				}
@@ -1602,7 +1676,7 @@ func emitNondetInit(b *strings.Builder, prog *checker.CheckedProgram, pt checker
 		fmt.Fprintf(b, "%s%s %s;\n", indent, cResolvedType(pt), varName)
 		for _, f := range u.FieldList {
 			fv := fmt.Sprintf("f_%s_%s", suffix, f.Name)
-			emitNondetInit(b, prog, f.Type, fv, suffix+"_"+f.Name, indent)
+			emitNondetInitDepth(b, prog, f.Type, fv, suffix+"_"+f.Name, indent, depth+1)
 			if f.Type.IsRefined() {
 				fmt.Fprintf(b, "%s__CPROVER_assume(_batt_pred_%s(%s));\n", indent, f.Type.Named.SliceKey, fv)
 			}

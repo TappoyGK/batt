@@ -947,6 +947,25 @@ fn run(_: mut E*;) -> Status {
 }`,
 			wantSub: "without 'keep'",
 		},
+		{
+			name: "direct value cycle in struct",
+			bt: `platform test
+struct Bad { next: Bad }
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "cyclic value type",
+		},
+		{
+			name: "mutual direct value cycle between struct and enum",
+			bt: `platform test
+struct A { b: B }
+enum B { Wrap(A), Empty }
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "cyclic value type",
+		},
 	}
 
 	for _, tc := range cases {

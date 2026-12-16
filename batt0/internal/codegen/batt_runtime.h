@@ -253,9 +253,11 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
     arena->active = mark.prev_active;
 }
 
-#define BATT_DEFINE_SLICE(Name, ElemC) \
+#define BATT_DECLARE_SLICE(Name, ElemC) \
     typedef struct { const ElemC *ptr; size_t len; } batt_slice_##Name; \
-    typedef struct { ElemC *ptr; size_t len; } batt_mut_slice_##Name; \
+    typedef struct { ElemC *ptr; size_t len; } batt_mut_slice_##Name;
+
+#define BATT_DEFINE_SLICE_OPS(Name, ElemC) \
     static inline batt_slice_##Name _batt_as_ro_slice_##Name(batt_mut_slice_##Name s) { \
         return (batt_slice_##Name){ .ptr = s.ptr, .len = s.len }; \
     } \
@@ -296,6 +298,10 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         memcpy(p, src, len * sizeof(ElemC)); \
         return (batt_mut_slice_##Name){ .ptr = p, .len = len }; \
     }
+
+#define BATT_DEFINE_SLICE(Name, ElemC) \
+    BATT_DECLARE_SLICE(Name, ElemC) \
+    BATT_DEFINE_SLICE_OPS(Name, ElemC)
 
 BATT_DEFINE_SLICE(bool, bool)
 BATT_DEFINE_SLICE(u8, uint8_t)
