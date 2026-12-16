@@ -1,5 +1,3 @@
-use strbuf as sb
-
 fn make_pos(file: text, line: i64, col: i64) -> Pos {
     return Pos {
         file: file,
@@ -16,19 +14,14 @@ fn make(pos: Pos, message: text) -> Diag {
 }
 
 fn format(d: Diag) -> text {
-    let mut b: sb.StrBuf = sb.make()
-    if d.pos.file.len() > 0 {
-        b.#push_text(d.pos.file)
-        if d.pos.line > 0 {
-            b.#push_byte(':')
-            b.#push_i64(d.pos.line)
-            if d.pos.col > 0 {
-                b.#push_byte(':')
-                b.#push_i64(d.pos.col)
-            }
-        }
-        b.#push_text(": ")
+    if d.pos.file.len() == 0 {
+        return d.message
     }
-    b.#push_text(d.message)
-    return b.to_text()
+    if d.pos.line > 0 && d.pos.col > 0 {
+        return "#{d.pos.file}:#{d.pos.line}:#{d.pos.col}: #{d.message}"
+    }
+    if d.pos.line > 0 {
+        return "#{d.pos.file}:#{d.pos.line}: #{d.message}"
+    }
+    return "#{d.pos.file}: #{d.message}"
 }

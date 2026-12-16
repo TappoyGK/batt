@@ -9,22 +9,22 @@ fn c_type_name(name: text) -> text {
     if name.eq("u8") { return "uint8_t" }
     if name.eq("i64") { return "int64_t" }
     if name.eq("text") { return "batt_text" }
-    return "batt_".concat(name)
+    return "batt_#{name}"
 }
 
 fn c_ast_type(te: ast.TypeExpr) -> text {
     if te.is_slice {
         if te.is_mut {
-            return "batt_mut_slice_".concat(te.name)
+            return "batt_mut_slice_#{te.name}"
         }
-        return "batt_slice_".concat(te.name)
+        return "batt_slice_#{te.name}"
     }
     let base: text = c_type_name(te.name)
     if te.is_ptr {
         if te.is_mut {
-            return base.concat(" *")
+            return "#{base} *"
         }
-        return "const ".concat(base).concat(" *")
+        return "const #{base} *"
     }
     return base
 }
@@ -43,15 +43,15 @@ fn c_resolved_type(types: checker.NamedType[], t: checker.Type) -> text {
     let nt: checker.NamedType = types[t.type_id]
     if t.is_slice {
         if t.is_mut {
-            return "batt_mut_slice_".concat(nt.slice_key)
+            return "batt_mut_slice_#{nt.slice_key}"
         }
-        return "batt_slice_".concat(nt.slice_key)
+        return "batt_slice_#{nt.slice_key}"
     }
     if t.is_ptr {
         if t.is_mut {
-            return nt.cname.concat(" *")
+            return "#{nt.cname} *"
         }
-        return "const ".concat(nt.cname).concat(" *")
+        return "const #{nt.cname} *"
     }
     return nt.cname
 }
@@ -85,7 +85,7 @@ fn format_ast_params(sig: ast.Signature, leading: text) -> text {
         if count > 0 { b->#push_text(", ") }
         let mut pname: text = p.name
         if pname.eq("_") {
-            pname = "_batt_unused_".concat(sb.i64_to_text(unused_idx))
+            pname = "_batt_unused_#{unused_idx}"
             unused_idx = unused_idx + 1
         }
         push_param_decl(#b, c_ast_type(p.typ), pname)
@@ -98,7 +98,7 @@ fn format_ast_params(sig: ast.Signature, leading: text) -> text {
         if count > 0 { b->#push_text(", ") }
         let mut pname: text = p.name
         if pname.eq("_") {
-            pname = "_batt_unused_".concat(sb.i64_to_text(unused_idx))
+            pname = "_batt_unused_#{unused_idx}"
             unused_idx = unused_idx + 1
         }
         push_param_decl(#b, c_ast_type(p.typ), pname)
@@ -301,9 +301,9 @@ fn emit_header(pf: ast.PlatformFile, emit_lines: bool) -> text {
                 b->#push_line(");")
             }
             ast.PlatformDecl.Operation(d) => {
-                let mut recv: text = "batt_arena *arena, const batt_".concat(d.type_name).concat(" *self")
+                let mut recv: text = "batt_arena *arena, const batt_#{d.type_name} *self"
                 if d.mutate {
-                    recv = "batt_arena *arena, batt_".concat(d.type_name).concat(" *self")
+                    recv = "batt_arena *arena, batt_#{d.type_name} *self"
                 }
                 b->#push_text(c_ast_return_type(d.sig.return_type))
                 b->#push_text(" batt_")

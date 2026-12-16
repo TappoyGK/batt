@@ -105,10 +105,7 @@ fn split_fields(s: text) -> text[] {
 fn BuildConfig.#apply_key(filename: text, line: i64, key: text, val: toml.Value) -> diag.Diag {
     match val {
         toml.Value.Str(_) => {
-            let mut b: sb.StrBuf = sb.make()
-            b.#push_text(key)
-            b.#push_text(": expected string array")
-            return diag.make(diag.make_pos(filename, line, 0), b.to_text())
+            return diag.make(diag.make_pos(filename, line, 0), "#{key}: expected string array")
         }
         toml.Value.StrList(arr) => {
             if key.eq("pkg_config") {
@@ -123,11 +120,7 @@ fn BuildConfig.#apply_key(filename: text, line: i64, key: text, val: toml.Value)
                 self->ldflags = arr
                 return diag.make(diag.make_pos("", 0, 0), "")
             }
-            let mut b: sb.StrBuf = sb.make()
-            b.#push_text("unknown key '")
-            b.#push_text(key)
-            b.#push_byte('\'')
-            return diag.make(diag.make_pos(filename, line, 0), b.to_text())
+            return diag.make(diag.make_pos(filename, line, 0), "unknown key '#{key}'")
         }
     }
 }
@@ -190,11 +183,7 @@ fn parse_manifest(filename: text, content: text) -> ResolveResult {
                             }
                         }
                     } else {
-                        let mut b: sb.StrBuf = sb.make()
-                        b.#push_text("unknown key '")
-                        b.#push_text(e.key)
-                        b.#push_byte('\'')
-                        return ResolveResult.Err(diag.make(diag.make_pos(filename, e.line, 0), b.to_text()))
+                        return ResolveResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "unknown key '#{e.key}'"))
                     }
                 } else if e.section.eq("build") {
                     let err: diag.Diag = build.#apply_key(filename, e.line, e.key, e.value)
@@ -235,11 +224,7 @@ fn parse_manifest(filename: text, content: text) -> ResolveResult {
                     }
                     os_entries[found] = OsBuildEntry { os_name: os_key, config: cfg }
                 } else {
-                    let mut b: sb.StrBuf = sb.make()
-                    b.#push_text("unknown section [")
-                    b.#push_text(e.section)
-                    b.#push_byte(']')
-                    return ResolveResult.Err(diag.make(diag.make_pos(filename, e.line, 0), b.to_text()))
+                    return ResolveResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "unknown section [#{e.section}]"))
                 }
                 i = i + 1
             }
@@ -301,13 +286,7 @@ fn resolve(fs: mut Fs*, env: mut Env*; platform_name: text, cli_paths: text[]) -
                     }
                     ResolveResult.Ok(m) => {
                         if !m.name.eq(platform_name) {
-                            let mut b: sb.StrBuf = sb.make()
-                            b.#push_text("manifest name '")
-                            b.#push_text(m.name)
-                            b.#push_text("' does not match platform '")
-                            b.#push_text(platform_name)
-                            b.#push_byte('\'')
-                            return ResolveResult.Err(diag.make(diag.make_pos(manifest_path, 0, 0), b.to_text()))
+                            return ResolveResult.Err(diag.make(diag.make_pos(manifest_path, 0, 0), "manifest name '#{m.name}' does not match platform '#{platform_name}'"))
                         }
                         return ResolveResult.Ok(Manifest {
                             dir: dir,
@@ -330,13 +309,7 @@ fn resolve(fs: mut Fs*, env: mut Env*; platform_name: text, cli_paths: text[]) -
         i = i + 1
     }
 
-    let mut msg: sb.StrBuf = sb.make()
-    msg.#push_text("platform '")
-    msg.#push_text(platform_name)
-    msg.#push_text("' not found (searched: ")
-    msg.#push_text(tried.to_text())
-    msg.#push_byte(')')
-    return ResolveResult.Err(diag.make(diag.make_pos("", 0, 0), msg.to_text()))
+    return ResolveResult.Err(diag.make(diag.make_pos("", 0, 0), "platform '#{platform_name}' not found (searched: #{tried.to_text()})"))
 }
 
 fn effective_build(m: Manifest, os_name: text) -> BuildConfig {
@@ -374,24 +347,14 @@ fn resolve_build_flags(proc: mut Proc*; m: Manifest, os_name: text) -> FlagsResu
         let c_argv: text[] = new ["pkg-config", "--cflags", pkg]
         let c_out: ProcOutput = proc->#exec(c_argv)
         if c_out.exit_code != 0 {
-            let mut b: sb.StrBuf = sb.make()
-            b.#push_text("pkg-config --cflags ")
-            b.#push_text(pkg)
-            b.#push_text(" failed: ")
-            b.#push_text(sb.text_trim(c_out.err))
-            return FlagsResult.Err(diag.make(diag.make_pos("", 0, 0), b.to_text()))
+            return FlagsResult.Err(diag.make(diag.make_pos("", 0, 0), "pkg-config --cflags #{pkg} failed: #{sb.text_trim(c_out.err)}"))
         }
         cflags = concat_text_slices(cflags, split_fields(c_out.out))
 
         let l_argv: text[] = new ["pkg-config", "--libs", pkg]
         let l_out: ProcOutput = proc->#exec(l_argv)
         if l_out.exit_code != 0 {
-            let mut b: sb.StrBuf = sb.make()
-            b.#push_text("pkg-config --libs ")
-            b.#push_text(pkg)
-            b.#push_text(" failed: ")
-            b.#push_text(sb.text_trim(l_out.err))
-            return FlagsResult.Err(diag.make(diag.make_pos("", 0, 0), b.to_text()))
+            return FlagsResult.Err(diag.make(diag.make_pos("", 0, 0), "pkg-config --libs #{pkg} failed: #{sb.text_trim(l_out.err)}"))
         }
         ldflags = concat_text_slices(ldflags, split_fields(l_out.out))
         i = i + 1

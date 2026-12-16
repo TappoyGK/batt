@@ -455,6 +455,81 @@ static inline batt_text batt_mut_u8_slice_to_text(batt_arena *arena, batt_mut_sl
     return batt_arena_copy_text(arena, s.ptr, s.len);
 }
 
+static inline batt_text batt_bool_to_text(bool v) {
+    return v ? BATT_TEXT("true") : BATT_TEXT("false");
+}
+
+static inline batt_text batt_u8_to_text(batt_arena *arena, uint8_t v) {
+    uint8_t buf[4];
+    size_t i = 4;
+    do {
+        buf[--i] = (uint8_t)('0' + (v % 10));
+        v = (uint8_t)(v / 10);
+    } while (v > 0);
+    return batt_arena_copy_text(arena, buf + i, 4 - i);
+}
+
+static inline batt_text batt_i64_to_text(batt_arena *arena, int64_t v) {
+    uint8_t buf[24];
+    size_t i = 24;
+    bool neg = v < 0;
+    uint64_t uv = neg ? (uint64_t)(-(v + 1)) + 1u : (uint64_t)v;
+    do {
+        buf[--i] = (uint8_t)('0' + (uv % 10u));
+        uv /= 10u;
+    } while (uv > 0);
+    if (neg) { buf[--i] = '-'; }
+    return batt_arena_copy_text(arena, buf + i, 24 - i);
+}
+
+static inline batt_text batt_text_to_text(batt_text s) {
+    return s;
+}
+
+static inline batt_text batt_text_join(batt_arena *arena, const batt_text *parts, size_t count) {
+    size_t total = 0;
+    for (size_t i = 0; i < count; i++) {
+        total += parts[i].len;
+    }
+    if (total == 0) { return BATT_TEXT(""); }
+    uint8_t *dst = (uint8_t *)batt_arena_alloc(arena, total, 1);
+    size_t off = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (parts[i].len > 0) {
+            memcpy(dst + off, parts[i].ptr, parts[i].len);
+            off += parts[i].len;
+        }
+    }
+    return (batt_text){ .ptr = dst, .len = total };
+}
+
+static inline batt_text batt_inspect_text(batt_arena *arena, batt_text s) {
+    size_t total = 2;
+    for (size_t i = 0; i < s.len; i++) {
+        uint8_t c = s.ptr[i];
+        if (c == 10 || c == 13 || c == 9 || c == 92 || c == 34 || c == 0) {
+            total += 2;
+        } else {
+            total += 1;
+        }
+    }
+    uint8_t *dst = (uint8_t *)batt_arena_alloc(arena, total, 1);
+    size_t pos = 0;
+    dst[pos++] = 34;
+    for (size_t i = 0; i < s.len; i++) {
+        uint8_t c = s.ptr[i];
+        if (c == 10) { dst[pos++] = 92; dst[pos++] = 'n'; }
+        else if (c == 13) { dst[pos++] = 92; dst[pos++] = 'r'; }
+        else if (c == 9) { dst[pos++] = 92; dst[pos++] = 't'; }
+        else if (c == 92) { dst[pos++] = 92; dst[pos++] = 92; }
+        else if (c == 34) { dst[pos++] = 92; dst[pos++] = 34; }
+        else if (c == 0) { dst[pos++] = 92; dst[pos++] = '0'; }
+        else { dst[pos++] = c; }
+    }
+    dst[pos++] = 34;
+    return (batt_text){ .ptr = dst, .len = pos };
+}
+
 typedef struct batt_Cli batt_Cli;
 typedef struct batt_Fs batt_Fs;
 typedef struct batt_Proc batt_Proc;

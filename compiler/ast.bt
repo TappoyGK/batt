@@ -10,6 +10,7 @@ fn expr_pos(e: Expr) -> diag.Pos {
         Expr.Byte(x) => { return x.pos }
         Expr.Bool(x) => { return x.pos }
         Expr.String(x) => { return x.pos }
+        Expr.Interp(x) => { return x.pos }
         Expr.StructLit(x) => { return x.pos }
         Expr.Paren(x) => { return x.pos }
         Expr.Deref(x) => { return x.pos }

@@ -9,6 +9,9 @@ fn kind_name(k: Kind) -> text {
         Kind.Decimal => { return "decimal_lit" }
         Kind.Byte => { return "byte_lit" }
         Kind.String => { return "string_lit" }
+        Kind.InterpStart => { return "interp_start" }
+        Kind.InterpMid => { return "interp_mid" }
+        Kind.InterpEnd => { return "interp_end" }
         Kind.Arena => { return "arena" }
         Kind.As => { return "as" }
         Kind.Break => { return "break" }

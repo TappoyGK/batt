@@ -47,13 +47,7 @@ fn Parser.#parse_type() -> ast.TypeExpr {
         is_slice = true
     }
     if is_mut && !is_ptr && !is_slice {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("'mut' type requires pointer '*' or slice '[]' (did you mean 'mut ")
-        msg.#push_text(tr.name)
-        msg.#push_text("*' or 'mut ")
-        msg.#push_text(tr.name)
-        msg.#push_text("[]'?)")
-        self->#fail(tok.pos, msg.to_text())
+        self->#fail(tok.pos, "'mut' type requires pointer '*' or slice '[]' (did you mean 'mut #{tr.name}*' or 'mut #{tr.name}[]'?)")
         return dummy_type(tok.pos)
     }
     return ast.TypeExpr {

@@ -292,6 +292,12 @@ struct StringLit {
     value: text,
 }
 
+struct InterpExpr {
+    pos: diag.Pos,
+    parts: text[],
+    exprs: Expr[],
+}
+
 struct FieldInit {
     pos: diag.Pos,
     name: text,
@@ -388,6 +394,7 @@ enum Expr {
     Byte(ByteLit),
     Bool(BoolLit),
     String(StringLit),
+    Interp(InterpExpr),
     StructLit(StructLit),
     Paren(ParenExpr),
     Deref(DerefExpr),
