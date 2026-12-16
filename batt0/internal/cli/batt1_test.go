@@ -328,3 +328,95 @@ func TestBatt1ParserAllRepoFiles(t *testing.T) {
 	}
 }
 
+func TestBatt1ManifestAndLoader(t *testing.T) {
+	root := repoRoot(t)
+	platformsDir := filepath.Join(root, "platforms")
+	examplesDir := filepath.Join(root, "examples")
+	mainBT := filepath.Join(root, "batt1", "main.bt")
+	binPath := filepath.Join(t.TempDir(), "batt1")
+
+	var out, errBuf bytes.Buffer
+	if code := Run([]string{"build", mainBT, "-P", platformsDir, "-o", binPath}, IO{Stdout: &out, Stderr: &errBuf}); code != 0 {
+		t.Fatalf("build batt1 failed (code %d): %s", code, errBuf.String())
+	}
+
+	// 1. Load batt1 itself via -P
+	cmd := exec.Command(binPath, "load", "-P", platformsDir, mainBT)
+	got, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("batt1 load batt1 failed: %v\n%s", err, string(got))
+	}
+	wantBatt1 := strings.Join([]string{
+		"platform sys (0.1.0): 9 modules",
+		"  strbuf (1 files)",
+		"  diag (1 files)",
+		"  toml (1 files)",
+		"  token (1 files)",
+		"  ast (1 files)",
+		"  lexer (1 files)",
+		"  parser (4 files)",
+		"  manifest (1 files)",
+		"  loader (1 files)",
+		"",
+	}, "\n")
+	if string(got) != wantBatt1 {
+		t.Fatalf("batt1 load output:\n%s\nwant:\n%s", string(got), wantBatt1)
+	}
+
+	// 2. Load examples/loc via BATT_PLATFORM_PATH
+	locBT := filepath.Join(examplesDir, "loc", "loc.bt")
+	cmd = exec.Command(binPath, "load", locBT)
+	cmd.Env = append(os.Environ(), "BATT_PLATFORM_PATH="+examplesDir)
+	got, err = cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("batt1 load loc failed: %v\n%s", err, string(got))
+	}
+	wantLoc := strings.Join([]string{
+		"platform loc (0.1.0): 2 modules",
+		"  lang (1 files)",
+		"  counter (1 files)",
+		"",
+	}, "\n")
+	if string(got) != wantLoc {
+		t.Fatalf("batt1 load loc output:\n%s\nwant:\n%s", string(got), wantLoc)
+	}
+
+	// 3. Cyclic module dependency detection
+	cycDir := t.TempDir()
+	os.WriteFile(filepath.Join(cycDir, "a.bh"), []byte("use b\nfn fa() -> i64\n"), 0o644)
+	os.WriteFile(filepath.Join(cycDir, "a.bt"), []byte("fn fa() -> i64 { return 1 }\n"), 0o644)
+	os.WriteFile(filepath.Join(cycDir, "b.bh"), []byte("use a\nfn fb() -> i64\n"), 0o644)
+	os.WriteFile(filepath.Join(cycDir, "b.bt"), []byte("fn fb() -> i64 { return 2 }\n"), 0o644)
+	cycMain := filepath.Join(cycDir, "main.bt")
+	os.WriteFile(cycMain, []byte("platform sys\nuse a\nfn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64 { return 0 }\n"), 0o644)
+	cmd = exec.Command(binPath, "load", "-P", platformsDir, cycMain)
+	got, err = cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("expected cyclic dependency error, got success: %s", string(got))
+	}
+	if !strings.Contains(string(got), "cyclic module dependency") {
+		t.Fatalf("unexpected cyclic error output: %q", string(got))
+	}
+
+	// 4. Platform-bundled module resolution
+	platRoot := t.TempDir()
+	platDir := filepath.Join(platRoot, "demo")
+	os.MkdirAll(filepath.Join(platDir, "modules"), 0o755)
+	os.WriteFile(filepath.Join(platDir, "platform.toml"), []byte("name = \"demo\"\nversion = \"0.1.0\"\nbp = \"demo.bp\"\nimpl = [\"demo.c\"]\n"), 0o644)
+	os.WriteFile(filepath.Join(platDir, "demo.bp"), []byte("entry fn demo_main() -> i64\n"), 0o644)
+	os.WriteFile(filepath.Join(platDir, "modules", "helper.bh"), []byte("fn h() -> i64\n"), 0o644)
+	os.WriteFile(filepath.Join(platDir, "modules", "helper.bt"), []byte("fn h() -> i64 { return 7 }\n"), 0o644)
+	appDir := t.TempDir()
+	appMain := filepath.Join(appDir, "app.bt")
+	os.WriteFile(appMain, []byte("platform demo\nuse helper\nfn demo_main() -> i64 { return helper.h() }\n"), 0o644)
+	cmd = exec.Command(binPath, "load", "-P", platRoot, appMain)
+	got, err = cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("bundled module load failed: %v\n%s", err, string(got))
+	}
+	if !strings.Contains(string(got), "  helper (1 files)\n") {
+		t.Fatalf("unexpected bundled module output:\n%s", string(got))
+	}
+}
+
+
