@@ -151,11 +151,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
         return
     }
     if contains_name(st->visiting[0:st->visiting_cnt], st->visiting_cnt, name) {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("cyclic module dependency involving '")
-        msg.#push_text(name)
-        msg.#push_byte('\'')
-        st->#fail(ref_pos, msg.to_text())
+        st->#fail(ref_pos, "cyclic module dependency involving '#{name}'")
         return
     }
     if contains_name(st->visited[0:st->visited_cnt], st->visited_cnt, name) {
@@ -164,13 +160,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
 
     let bh_path: text = find_header(#fs; name, from_dir, st->platform_modules_dir)
     if bh_path.len() == 0 {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("module '")
-        msg.#push_text(name)
-        msg.#push_text("' not found (expected ")
-        msg.#push_text(name)
-        msg.#push_text(".bh)")
-        st->#fail(ref_pos, msg.to_text())
+        st->#fail(ref_pos, "module '#{name}' not found (expected #{name}.bh)")
         return
     }
 
@@ -196,15 +186,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
         }
     }
     if hf.platform_name.len() > 0 && !hf.platform_name.eq(st->platform_name) {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("module '")
-        msg.#push_text(name)
-        msg.#push_text("' declares platform '")
-        msg.#push_text(hf.platform_name)
-        msg.#push_text("', expected '")
-        msg.#push_text(st->platform_name)
-        msg.#push_byte('\'')
-        st->#fail(hf.platform_pos, msg.to_text())
+        st->#fail(hf.platform_pos, "module '#{name}' declares platform '#{hf.platform_name}', expected '#{st->platform_name}'")
         return
     }
 

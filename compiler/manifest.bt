@@ -105,10 +105,7 @@ fn split_fields(s: text) -> text[] {
 fn BuildConfig.#apply_key(filename: text, line: i64, key: text, val: toml.Value) -> diag.Diag {
     match val {
         toml.Value.Str(_) => {
-            let mut b: sb.StrBuf = sb.make()
-            b.#push_text(key)
-            b.#push_text(": expected string array")
-            return diag.make(diag.make_pos(filename, line, 0), b.to_text())
+            return diag.make(diag.make_pos(filename, line, 0), "#{key}: expected string array")
         }
         toml.Value.StrList(arr) => {
             if key.eq("pkg_config") {
@@ -123,11 +120,7 @@ fn BuildConfig.#apply_key(filename: text, line: i64, key: text, val: toml.Value)
                 self->ldflags = arr
                 return diag.make(diag.make_pos("", 0, 0), "")
             }
-            let mut b: sb.StrBuf = sb.make()
-            b.#push_text("unknown key '")
-            b.#push_text(key)
-            b.#push_byte('\'')
-            return diag.make(diag.make_pos(filename, line, 0), b.to_text())
+            return diag.make(diag.make_pos(filename, line, 0), "unknown key '#{key}'")
         }
     }
 }
@@ -190,11 +183,7 @@ fn parse_manifest(filename: text, content: text) -> ResolveResult {
                             }
                         }
                     } else {
-                        let mut b: sb.StrBuf = sb.make()
-                        b.#push_text("unknown key '")
-                        b.#push_text(e.key)
-                        b.#push_byte('\'')
-                        return ResolveResult.Err(diag.make(diag.make_pos(filename, e.line, 0), b.to_text()))
+                        return ResolveResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "unknown key '#{e.key}'"))
                     }
                 } else if e.section.eq("build") {
                     let err: diag.Diag = build.#apply_key(filename, e.line, e.key, e.value)

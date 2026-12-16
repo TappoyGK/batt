@@ -81,13 +81,7 @@ fn inspect_parse(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
             if path.ends_with(".bp") {
                 match parser.parse_platform(path, content) {
                     parser.ParsePlatformResult.Ok(pf) => {
-                        let mut b: sb.StrBuf = sb.make()
-                        b.#push_text("platform ")
-                        b.#push_text(path)
-                        b.#push_text(": ")
-                        b.#push_i64(pf.decls.len())
-                        b.#push_text(" decls")
-                        cli->#println(b.to_text())
+                        cli->#println("platform #{path}: #{pf.decls.len()} decls")
                         return 0
                     }
                     parser.ParsePlatformResult.Err(d) => {
@@ -99,17 +93,7 @@ fn inspect_parse(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
             if path.ends_with(".bh") {
                 match parser.parse_header(path, content) {
                     parser.ParseHeaderResult.Ok(hf) => {
-                        let mut b: sb.StrBuf = sb.make()
-                        b.#push_text("header ")
-                        b.#push_text(path)
-                        b.#push_text(": ")
-                        b.#push_i64(hf.structs.len())
-                        b.#push_text(" structs, ")
-                        b.#push_i64(hf.enums.len())
-                        b.#push_text(" enums, ")
-                        b.#push_i64(hf.func_sigs.len())
-                        b.#push_text(" fns")
-                        cli->#println(b.to_text())
+                        cli->#println("header #{path}: #{hf.structs.len()} structs, #{hf.enums.len()} enums, #{hf.func_sigs.len()} fns")
                         return 0
                     }
                     parser.ParseHeaderResult.Err(d) => {
@@ -894,7 +878,7 @@ fn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64 
     }
     let cmd: text = cli->arg(0)
     if cmd.eq("version") || cmd.eq("--version") || cmd.eq("-v") {
-        cli->#println("batt 0.2.1")
+        cli->#println("batt 0.3.0-dev")
         return 0
     }
     if cmd.eq("help") || cmd.eq("--help") || cmd.eq("-h") {
@@ -1033,11 +1017,7 @@ fn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64 
         }
         return run_exec(#cli, #fs, #proc, #env; opts)
     }
-    let mut err: sb.StrBuf = sb.make()
-    err.#push_text("error: unknown command '")
-    err.#push_text(cmd)
-    err.#push_byte('\'')
-    cli->#eprintln(err.to_text())
+    cli->#eprintln("error: unknown command '#{cmd}'")
     print_usage(#cli;)
     return 2
 }

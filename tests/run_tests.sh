@@ -42,7 +42,7 @@ assert_contains() {
 
 echo "=== 1. CLI & TOML ==="
 ver="$("$BATT" version)"
-assert_contains "version" "$ver" "batt 0.2."
+assert_contains "version" "$ver" "batt 0.3."
 
 cat > "$WORK/sample.toml" <<'EOF'
 # header comment
@@ -348,7 +348,7 @@ assert_contains "builtin inspect" "$interp_out" 'insp=Color.Blue|Opt.None|Opt.So
 # Verify --unchecked build of compiler itself works (regression check for ProcOutput stdout/stderr macro collision)
 "$BATT" build --unchecked -P "$ROOT/platforms" -o "$WORK/batt_unchecked" "$ROOT/compiler/main.bt" && pass "build compiler --unchecked"
 uc_ver="$("$WORK/batt_unchecked" version)"
-assert_contains "run compiler --unchecked" "$uc_ver" "batt 0.2."
+assert_contains "run compiler --unchecked" "$uc_ver" "batt 0.3."
 
 echo "=== 6. 3-Stage Self-Host Fixed Point ==="
 "$BATT" build -P "$ROOT/platforms" -o "$WORK/s2" "$ROOT/compiler/main.bt"
