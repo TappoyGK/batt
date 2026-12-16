@@ -17,8 +17,8 @@ enum Status {
 
 entry fn run(e: mut E*;) -> Status
 
-extern fn E.name() -> text
-extern fn E.#write(s: text)
+fn E.name() -> text
+fn E.#write(s: text)
 `
 
 func checkPair(t *testing.T, bp, bt string) (*CheckedProgram, error) {
@@ -171,8 +171,8 @@ fn run(e: mut E*;) -> Status {
 
 func TestCheckPlatformErrors(t *testing.T) {
 	dupOpBP := `effect E
-extern fn E.op()
-extern fn E.#op()
+fn E.op()
+fn E.#op()
 `
 	pf, err := parser.ParsePlatform("dup.bp", dupOpBP)
 	if err != nil {

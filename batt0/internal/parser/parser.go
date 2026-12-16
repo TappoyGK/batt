@@ -23,6 +23,15 @@ func ParseSource(filename, src string) (*ast.SourceFile, error) {
 	return p.parseSourceFile(filename)
 }
 
+func ParseHeader(filename, src string) (*ast.HeaderFile, error) {
+	toks, err := lexer.Lex(filename, src)
+	if err != nil {
+		return nil, err
+	}
+	p := &Parser{tokens: toks}
+	return p.parseHeaderFile(filename)
+}
+
 func ParsePlatform(filename, src string) (*ast.PlatformFile, error) {
 	toks, err := lexer.Lex(filename, src)
 	if err != nil {
@@ -96,25 +105,136 @@ func (p *Parser) parseContracts() ([]ast.ContractClause, error) {
 	return list, nil
 }
 
-// SourceFile = PlatformClause newline { FunctionDecl newline } .
-func (p *Parser) parseSourceFile(filename string) (*ast.SourceFile, error) {
-	platTok, err := p.expect(token.PLATFORM)
-	if err != nil {
-		return nil, err
+func (p *Parser) parseUseDecls() ([]ast.UseDecl, error) {
+	var uses []ast.UseDecl
+	for p.cur().Kind == token.USE {
+		useTok := p.next()
+		nameTok, err := p.expect(token.IDENT)
+		if err != nil {
+			return nil, err
+		}
+		alias := nameTok.Lit
+		if p.cur().Kind == token.AS {
+			p.next()
+			aliasTok, err := p.expect(token.IDENT)
+			if err != nil {
+				return nil, err
+			}
+			alias = aliasTok.Lit
+		}
+		if _, err := p.expect(token.NEWLINE); err != nil {
+			return nil, err
+		}
+		uses = append(uses, ast.UseDecl{
+			Pos:   useTok.Pos,
+			Name:  nameTok.Lit,
+			Alias: alias,
+		})
 	}
-	nameTok, err := p.expect(token.IDENT)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(token.NEWLINE); err != nil {
-		return nil, err
-	}
+	return uses, nil
+}
 
-	sf := &ast.SourceFile{
-		Filename:     filename,
-		PlatformPos:  platTok.Pos,
-		PlatformName: nameTok.Lit,
+// HeaderFile = [ PlatformClause newline ] { UseDecl newline } { HeaderDecl newline } .
+func (p *Parser) parseHeaderFile(filename string) (*ast.HeaderFile, error) {
+	hf := &ast.HeaderFile{Filename: filename}
+	if p.cur().Kind == token.PLATFORM {
+		platTok := p.next()
+		nameTok, err := p.expect(token.IDENT)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.expect(token.NEWLINE); err != nil {
+			return nil, err
+		}
+		hf.PlatformPos = platTok.Pos
+		hf.PlatformName = nameTok.Lit
 	}
+	uses, err := p.parseUseDecls()
+	if err != nil {
+		return nil, err
+	}
+	hf.Uses = uses
+
+	for p.cur().Kind != token.EOF {
+		switch p.cur().Kind {
+		case token.TYPE:
+			rt, err := p.parseRefinedTypeDecl()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(token.NEWLINE); err != nil {
+				return nil, err
+			}
+			hf.Types = append(hf.Types, rt)
+		case token.STRUCT:
+			st, err := p.parseStructDecl()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(token.NEWLINE); err != nil {
+				return nil, err
+			}
+			hf.Structs = append(hf.Structs, st)
+		case token.ENUM:
+			en, err := p.parseEnumDecl()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(token.NEWLINE); err != nil {
+				return nil, err
+			}
+			hf.Enums = append(hf.Enums, en)
+		case token.FN:
+			fnTok := p.next()
+			nameTok, err := p.expect(token.IDENT)
+			if err != nil {
+				return nil, err
+			}
+			sig, err := p.parseSignature()
+			if err != nil {
+				return nil, err
+			}
+			contracts, err := p.parseContracts()
+			if err != nil {
+				return nil, err
+			}
+			if _, err := p.expect(token.NEWLINE); err != nil {
+				return nil, err
+			}
+			hf.FuncSigs = append(hf.FuncSigs, &ast.FuncSigDecl{
+				Pos:       fnTok.Pos,
+				Name:      nameTok.Lit,
+				Sig:       sig,
+				Contracts: contracts,
+			})
+		default:
+			tok := p.cur()
+			return nil, fmt.Errorf("%s: expected header declaration, got %s", tok.Pos, tok.Kind)
+		}
+	}
+	return hf, nil
+}
+
+// SourceFile = [ PlatformClause newline ] { UseDecl newline } { SourceDecl newline } .
+func (p *Parser) parseSourceFile(filename string) (*ast.SourceFile, error) {
+	sf := &ast.SourceFile{Filename: filename}
+	if p.cur().Kind == token.PLATFORM {
+		platTok := p.next()
+		nameTok, err := p.expect(token.IDENT)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.expect(token.NEWLINE); err != nil {
+			return nil, err
+		}
+		sf.PlatformPos = platTok.Pos
+		sf.PlatformName = nameTok.Lit
+	}
+	uses, err := p.parseUseDecls()
+	if err != nil {
+		return nil, err
+	}
+	sf.Uses = uses
 
 	for p.cur().Kind != token.EOF {
 		switch p.cur().Kind {
@@ -217,7 +337,7 @@ func (p *Parser) parsePlatformDecl() (ast.PlatformDecl, error) {
 			return nil, err
 		}
 		return &ast.EntryDecl{Pos: tok.Pos, Name: name.Lit, Sig: sig, Contracts: contracts}, nil
-	case token.EXTERN:
+	case token.FN:
 		return p.parseOperationDecl()
 	default:
 		return nil, fmt.Errorf("%s: expected platform declaration, got %s", tok.Pos, tok.Kind)
@@ -240,7 +360,7 @@ func (p *Parser) parseRefinedTypeRest(pos token.Pos, name string) (*ast.RefinedT
 	if _, err := p.expect(token.ASSIGN); err != nil {
 		return nil, err
 	}
-	baseTok, err := p.expect(token.IDENT)
+	baseMod, baseName, _, err := p.parseTypeRef()
 	if err != nil {
 		return nil, err
 	}
@@ -252,10 +372,11 @@ func (p *Parser) parseRefinedTypeRest(pos token.Pos, name string) (*ast.RefinedT
 		return nil, err
 	}
 	return &ast.RefinedTypeDecl{
-		Pos:      pos,
-		Name:     name,
-		BaseName: baseTok.Lit,
-		Cond:     cond,
+		Pos:        pos,
+		Name:       name,
+		BaseModule: baseMod,
+		BaseName:   baseName,
+		Cond:       cond,
 	}, nil
 }
 
@@ -380,13 +501,10 @@ func (p *Parser) parseEnumerator() (ast.Enumerator, error) {
 	return ast.Enumerator{Pos: nameTok.Pos, Name: nameTok.Lit}, nil
 }
 
-// OperationDecl = "extern" "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
+// OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
 func (p *Parser) parseOperationDecl() (*ast.OperationDecl, error) {
-	extTok, err := p.expect(token.EXTERN)
+	fnTok, err := p.expect(token.FN)
 	if err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(token.FN); err != nil {
 		return nil, err
 	}
 	typeTok, err := p.expect(token.IDENT)
@@ -414,7 +532,7 @@ func (p *Parser) parseOperationDecl() (*ast.OperationDecl, error) {
 		return nil, err
 	}
 	return &ast.OperationDecl{
-		Pos:       extTok.Pos,
+		Pos:       fnTok.Pos,
 		TypeName:  typeTok.Lit,
 		Mutate:    mutate,
 		Name:      nameTok.Lit,
@@ -532,6 +650,22 @@ func (p *Parser) parseParam() (ast.Param, error) {
 	return ast.Param{Pos: nameTok.Pos, Name: nameTok.Lit, Type: typ}, nil
 }
 
+func (p *Parser) parseTypeRef() (string, string, token.Pos, error) {
+	firstTok, err := p.expect(token.IDENT)
+	if err != nil {
+		return "", "", token.Pos{}, err
+	}
+	if p.cur().Kind == token.DOT {
+		p.next()
+		secondTok, err := p.expect(token.IDENT)
+		if err != nil {
+			return "", "", token.Pos{}, err
+		}
+		return firstTok.Lit, secondTok.Lit, firstTok.Pos, nil
+	}
+	return "", firstTok.Lit, firstTok.Pos, nil
+}
+
 func (p *Parser) parseType() (ast.TypeExpr, error) {
 	tok := p.cur()
 	isMut := false
@@ -539,7 +673,7 @@ func (p *Parser) parseType() (ast.TypeExpr, error) {
 		isMut = true
 		p.next()
 	}
-	nameTok, err := p.expect(token.IDENT)
+	modName, typeName, _, err := p.parseTypeRef()
 	if err != nil {
 		return ast.TypeExpr{}, err
 	}
@@ -556,9 +690,9 @@ func (p *Parser) parseType() (ast.TypeExpr, error) {
 		isSlice = true
 	}
 	if isMut && !isPtr && !isSlice {
-		return ast.TypeExpr{}, fmt.Errorf("%s: 'mut' type requires pointer '*' or slice '[]' (did you mean 'mut %s*' or 'mut %s[]'?)", tok.Pos, nameTok.Lit, nameTok.Lit)
+		return ast.TypeExpr{}, fmt.Errorf("%s: 'mut' type requires pointer '*' or slice '[]' (did you mean 'mut %s*' or 'mut %s[]'?)", tok.Pos, typeName, typeName)
 	}
-	return ast.TypeExpr{Pos: tok.Pos, IsMut: isMut, IsPtr: isPtr, IsSlice: isSlice, Name: nameTok.Lit}, nil
+	return ast.TypeExpr{Pos: tok.Pos, IsMut: isMut, IsPtr: isPtr, IsSlice: isSlice, Module: modName, Name: typeName}, nil
 }
 
 // Block = "{" [ newline ] [ StatementList [ newline ] ] "}" .
@@ -875,16 +1009,29 @@ func (p *Parser) parseMatchStmt() (*ast.MatchStmt, error) {
 }
 
 func (p *Parser) parseMatchArm() (ast.MatchArm, error) {
-	typeTok, err := p.expect(token.IDENT)
+	firstTok, err := p.expect(token.IDENT)
 	if err != nil {
 		return ast.MatchArm{}, err
 	}
 	if _, err := p.expect(token.DOT); err != nil {
 		return ast.MatchArm{}, err
 	}
-	itemTok, err := p.expect(token.IDENT)
+	secondTok, err := p.expect(token.IDENT)
 	if err != nil {
 		return ast.MatchArm{}, err
+	}
+	modName := ""
+	typeName := firstTok.Lit
+	itemName := secondTok.Lit
+	if p.cur().Kind == token.DOT {
+		p.next()
+		thirdTok, err := p.expect(token.IDENT)
+		if err != nil {
+			return ast.MatchArm{}, err
+		}
+		modName = firstTok.Lit
+		typeName = secondTok.Lit
+		itemName = thirdTok.Lit
 	}
 	bindName := ""
 	if p.cur().Kind == token.LPAREN {
@@ -906,9 +1053,10 @@ func (p *Parser) parseMatchArm() (ast.MatchArm, error) {
 		return ast.MatchArm{}, err
 	}
 	return ast.MatchArm{
-		Pos:      typeTok.Pos,
-		TypeName: typeTok.Lit,
-		ItemName: itemTok.Lit,
+		Pos:      firstTok.Pos,
+		Module:   modName,
+		TypeName: typeName,
+		ItemName: itemName,
 		BindName: bindName,
 		Body:     body,
 	}, nil
@@ -1163,7 +1311,12 @@ func (p *Parser) parseOperand() (ast.Expr, error) {
 	case token.IDENT:
 		p.next()
 		if !p.noStructLit && p.cur().Kind == token.LBRACE {
-			return p.parseStructLit(tok.Pos, tok.Lit)
+			return p.parseStructLit(tok.Pos, "", tok.Lit)
+		}
+		if !p.noStructLit && p.cur().Kind == token.DOT && p.peek().Kind == token.IDENT && p.peekAt(2).Kind == token.LBRACE {
+			p.next() // '.'
+			typeTok := p.next()
+			return p.parseStructLit(tok.Pos, tok.Lit, typeTok.Lit)
 		}
 		return &ast.IdentExpr{Pos: tok.Pos, Name: tok.Lit}, nil
 	case token.RESULT:
@@ -1205,7 +1358,7 @@ func (p *Parser) parseOperand() (ast.Expr, error) {
 	}
 }
 
-func (p *Parser) parseStructLit(pos token.Pos, typeName string) (*ast.StructLit, error) {
+func (p *Parser) parseStructLit(pos token.Pos, modName, typeName string) (*ast.StructLit, error) {
 	if _, err := p.expect(token.LBRACE); err != nil {
 		return nil, err
 	}
@@ -1233,7 +1386,7 @@ func (p *Parser) parseStructLit(pos token.Pos, typeName string) (*ast.StructLit,
 	if _, err := p.expect(token.RBRACE); err != nil {
 		return nil, err
 	}
-	return &ast.StructLit{Pos: pos, TypeName: typeName, Fields: fields}, nil
+	return &ast.StructLit{Pos: pos, Module: modName, TypeName: typeName, Fields: fields}, nil
 }
 
 func (p *Parser) parseFieldInit() (ast.FieldInit, error) {

@@ -259,7 +259,7 @@ enum Status {
     Err = 1,
 }
 entry fn app_main(out: mut Out*;) -> Status
-extern fn Out.#print_i64(n: i64)
+fn Out.#print_i64(n: i64)
 `
 	if err := os.WriteFile(filepath.Join(pfDir, "arenatest.bp"), []byte(bp), 0o644); err != nil {
 		t.Fatal(err)
@@ -362,8 +362,8 @@ enum Status {
     Err = 1,
 }
 entry fn app_main(out: mut Out*;) -> Status
-extern fn Out.#print_i64(n: i64)
-extern fn Out.#print_text(s: text)
+fn Out.#print_i64(n: i64)
+fn Out.#print_text(s: text)
 `
 	if err := os.WriteFile(filepath.Join(pfDir, "slicetest.bp"), []byte(bp), 0o644); err != nil {
 		t.Fatal(err)
@@ -465,5 +465,191 @@ fn app_main(out: mut Out*;) -> Status {
 	}
 	if !strings.Contains(out.String(), "VERIFICATION SUCCESSFUL") {
 		t.Fatalf("expected VERIFICATION SUCCESSFUL, got:\n%s", out.String())
+	}
+}
+
+func TestModulesHeaderDirAliasPlatformAndCBMC(t *testing.T) {
+	tmpRoot := t.TempDir()
+	pfDir := filepath.Join(tmpRoot, "modplat")
+	if err := os.MkdirAll(filepath.Join(pfDir, "impl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(pfDir, "modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "platform.toml"), []byte("name = \"modplat\"\nversion = \"0.1.0\"\nbp = \"modplat.bp\"\nimpl = [\"impl/a.c\"]\n[verify]\nunwind = 6\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bp := `effect Out
+enum Status {
+    Ok = 0,
+    Err = 1,
+}
+entry fn app_main(out: mut Out*;) -> Status
+fn Out.#print_i64(n: i64)
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "modplat.bp"), []byte(bp), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	implC := `#include "modplat.h"
+#include <inttypes.h>
+#include <stdio.h>
+
+struct batt_Out { int dummy; };
+void batt_Out_print_i64(batt_arena *, batt_Out *, int64_t n) {
+    printf("%" PRId64 "\n", n);
+}
+int main(void) {
+    batt_arena arena = batt_arena_init_growable(256);
+    batt_Out out = {0};
+    batt_Status st = batt_app_main(&arena, &out);
+    batt_arena_destroy(&arena);
+    return (int)st;
+}
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "impl", "a.c"), []byte(implC), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Platform-provided batt module in modplat/modules/helper.bh + helper.bt
+	if err := os.WriteFile(filepath.Join(pfDir, "modules", "helper.bh"), []byte("platform modplat\nfn emit_double(out: mut Out*; x: i64)\n    requires x >= 0 && x <= 1000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "modules", "helper.bt"), []byte("platform modplat\nfn emit_double(out: mut Out*; x: i64) {\n    out->#print_i64(x + x)\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Local app directory with:
+	// - tok.bh (type-only header, no .bt needed)
+	// - calc.bh + calc.bt/ (multi-file directory: a.bt + b.bt sharing private helper, per-file use)
+	// - app.bt using tok as t, calc, and platform module helper
+	appDir := filepath.Join(tmpRoot, "app")
+	if err := os.MkdirAll(filepath.Join(appDir, "calc.bt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tokBH := `enum Kind {
+    Num,
+    Zero,
+}
+
+struct Tok {
+    kind: Kind,
+    val: i64,
+}
+`
+	if err := os.WriteFile(filepath.Join(appDir, "tok.bh"), []byte(tokBH), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	calcBH := `use tok
+
+fn eval_tok(x: tok.Tok) -> i64
+    requires x.val >= 0 && x.val <= 100
+    ensures result >= 0
+`
+	if err := os.WriteFile(filepath.Join(appDir, "calc.bh"), []byte(calcBH), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// calc.bt/part1.bt defines private helper
+	calcPart1 := `fn private_add(a: i64, b: i64) -> i64
+    requires a >= 0 && a <= 100 && b >= 0 && b <= 100
+    ensures result >= 0
+{
+    return a + b
+}
+`
+	if err := os.WriteFile(filepath.Join(appDir, "calc.bt", "part1.bt"), []byte(calcPart1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// calc.bt/part2.bt uses tok as tk (per-file use) and calls private_add from part1.bt (cat semantics)
+	calcPart2 := `use tok as tk
+
+fn eval_tok(x: tk.Tok) -> i64 {
+    match x.kind {
+        tk.Kind.Num => {
+            return private_add(x.val, 1)
+        }
+        tk.Kind.Zero => {
+            return 0
+        }
+    }
+}
+`
+	if err := os.WriteFile(filepath.Join(appDir, "calc.bt", "part2.bt"), []byte(calcPart2), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	appBT := filepath.Join(appDir, "app.bt")
+	appSrc := `platform modplat
+use tok as t
+use calc
+use helper as h
+
+fn app_main(out: mut Out*;) -> Status {
+    let x: t.Tok = t.Tok { kind: t.Kind.Num, val: 20 }
+    let r: i64 = calc.eval_tok(x)
+    h.emit_double(#out; r)
+    return Status.Ok
+}
+`
+	if err := os.WriteFile(appBT, []byte(appSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Run with Clang
+	var out, errBuf bytes.Buffer
+	code := Run([]string{"run", appBT, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("modplat run failed (code %d): stderr=%s", code, errBuf.String())
+	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("expected zero compiler/runtime stderr, got: %s", errBuf.String())
+	}
+	if out.String() != "42\n" {
+		t.Fatalf("expected stdout %q, got %q", "42\n", out.String())
+	}
+
+	// 2. Verify module pure functions with real CBMC
+	out.Reset()
+	errBuf.Reset()
+	code = Run([]string{"verify", appBT, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("modplat verify failed (code %d): stdout=%s stderr=%s", code, out.String(), errBuf.String())
+	}
+	if !strings.Contains(out.String(), "calc.eval_tok") || !strings.Contains(out.String(), "VERIFICATION SUCCESSFUL") {
+		t.Fatalf("expected calc.eval_tok verification success, got:\n%s", out.String())
+	}
+
+	// 3. Error case: calling private module function from app.bt
+	badPrivateBT := filepath.Join(appDir, "bad_priv.bt")
+	badPrivSrc := `platform modplat
+use calc
+fn app_main(_: mut Out*;) -> Status {
+    let _x: i64 = calc.private_add(1, 2)
+    return Status.Ok
+}
+`
+	if err := os.WriteFile(badPrivateBT, []byte(badPrivSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := Run([]string{"check", badPrivateBT, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf}); code == 0 || !strings.Contains(errBuf.String(), "no public function") {
+		t.Fatalf("expected private function error, got code=%d stderr=%s", code, errBuf.String())
+	}
+
+	// 4. Error case: cyclic module use
+	cycDir := filepath.Join(tmpRoot, "cyc")
+	if err := os.MkdirAll(cycDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(cycDir, "a.bh"), []byte("use b\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(cycDir, "b.bh"), []byte("use a\n"), 0o644)
+	cycBT := filepath.Join(cycDir, "main.bt")
+	_ = os.WriteFile(cycBT, []byte("platform modplat\nuse a\nfn app_main(_: mut Out*;) -> Status {\n    return Status.Ok\n}\n"), 0o644)
+	out.Reset()
+	errBuf.Reset()
+	if code := Run([]string{"check", cycBT, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf}); code == 0 || !strings.Contains(errBuf.String(), "cyclic module dependency") {
+		t.Fatalf("expected cyclic dependency error, got code=%d stderr=%s", code, errBuf.String())
 	}
 }

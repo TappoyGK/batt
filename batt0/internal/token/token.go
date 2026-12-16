@@ -16,6 +16,7 @@ const (
 
 	// Keywords
 	ARENA
+	AS
 	BREAK
 	CONTINUE
 	EFFECT
@@ -23,7 +24,6 @@ const (
 	ENSURES
 	ENTRY
 	ENUM
-	EXTERN
 	FALSE
 	FN
 	IF
@@ -41,6 +41,7 @@ const (
 	STRUCT
 	TRUE
 	TYPE
+	USE
 	WHERE
 	WHILE
 
@@ -84,6 +85,7 @@ var kindNames = map[Kind]string{
 	BYTE:     "byte_lit",
 	STRING:   "string_lit",
 	ARENA:    "arena",
+	AS:       "as",
 	BREAK:    "break",
 	CONTINUE: "continue",
 	EFFECT:   "effect",
@@ -91,7 +93,6 @@ var kindNames = map[Kind]string{
 	ENSURES:  "ensures",
 	ENTRY:    "entry",
 	ENUM:     "enum",
-	EXTERN:   "extern",
 	FALSE:    "false",
 	FN:       "fn",
 	IF:       "if",
@@ -109,6 +110,7 @@ var kindNames = map[Kind]string{
 	STRUCT:   "struct",
 	TRUE:     "true",
 	TYPE:     "type",
+	USE:      "use",
 	WHERE:    "where",
 	WHILE:    "while",
 	PLUS:     "+",
@@ -150,6 +152,7 @@ func (k Kind) String() string {
 
 var keywords = map[string]Kind{
 	"arena":     ARENA,
+	"as":        AS,
 	"break":     BREAK,
 	"continue":  CONTINUE,
 	"effect":    EFFECT,
@@ -157,7 +160,6 @@ var keywords = map[string]Kind{
 	"ensures":   ENSURES,
 	"entry":     ENTRY,
 	"enum":      ENUM,
-	"extern":    EXTERN,
 	"false":     FALSE,
 	"fn":        FN,
 	"if":        IF,
@@ -168,15 +170,16 @@ var keywords = map[string]Kind{
 	"mut":       MUT,
 	"new":       NEW,
 	"platform":  PLATFORM,
-	"requires": REQUIRES,
-	"result":   RESULT,
-	"return":   RETURN,
-	"self":     SELF,
-	"struct":   STRUCT,
-	"true":     TRUE,
-	"type":     TYPE,
-	"where":    WHERE,
-	"while":    WHILE,
+	"requires":  REQUIRES,
+	"result":    RESULT,
+	"return":    RETURN,
+	"self":      SELF,
+	"struct":    STRUCT,
+	"true":      TRUE,
+	"type":      TYPE,
+	"use":       USE,
+	"where":     WHERE,
+	"while":     WHILE,
 }
 
 func LookupIdent(s string) Kind {
