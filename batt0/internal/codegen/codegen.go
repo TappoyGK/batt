@@ -365,9 +365,12 @@ func emitHeaderWithOptions(pf *ast.PlatformFile, emitLines bool) string {
 	return b.String()
 }
 
+const VerifyMaxDepth = 2
+
 type emitter struct {
 	prog           *checker.CheckedProgram
 	emitLines      bool
+	verifyMode     bool
 	curFunc        *checker.FuncInfo
 	paramRename    map[string]string
 	matchSeq       int
@@ -613,17 +616,23 @@ func (em *emitter) funcNeedsCallWrapper(fi *checker.FuncInfo) bool {
 }
 
 func EmitSource(prog *checker.CheckedProgram, headerName string) string {
-	return emitSourceWithMode(prog, headerName, false, false)
+	return emitSourceWithMode(prog, headerName, false, false, false)
 }
 
 func EmitSourceWithLines(prog *checker.CheckedProgram, headerName string) string {
-	return emitSourceWithMode(prog, headerName, false, true)
+	return emitSourceWithMode(prog, headerName, false, true, false)
+}
+
+// EmitSourceVerify emits C23 source for CBMC pure-function verification with #line directives
+// and contract stubs replacing all recursive calls.
+func EmitSourceVerify(prog *checker.CheckedProgram, headerName string) string {
+	return emitSourceWithMode(prog, headerName, false, true, true)
 }
 
 // EmitSourceModular emits C23 source where pure functions that have loops and contracts/refined return
-// are replaced with contract summary stubs for modular CBMC verification of callers.
+// (and recursive calls) are replaced with contract summary stubs for modular CBMC verification of callers.
 func EmitSourceModular(prog *checker.CheckedProgram, headerName string) string {
-	return emitSourceWithMode(prog, headerName, true, true)
+	return emitSourceWithMode(prog, headerName, true, true, true)
 }
 
 func HasLoopInvariant(stmts []ast.Stmt) bool {
@@ -732,7 +741,7 @@ func HasLoop(stmts []ast.Stmt) bool {
 }
 
 func canSummarize(fi *checker.FuncInfo) bool {
-	if fi.IsEntry || fi.Sig.HasSemi || fi.RecvMutate {
+	if fi.IsEntry || fi.Sig.HasSemi || fi.RecvMutate || fi.HasMutPureParam() {
 		return false
 	}
 	if !HasLoop(fi.Decl.Body.Stmts) {
@@ -747,6 +756,10 @@ func canSummarize(fi *checker.FuncInfo) bool {
 	return false
 }
 
+func (em *emitter) funcUseRecStub(fi *checker.FuncInfo) bool {
+	return em.verifyMode && fi != nil && fi.IsRecursive && fi.UnverifiedReason == ""
+}
+
 func funcLeadingParam(fi *checker.FuncInfo) (string, string) {
 	if fi.RecvType == nil {
 		return "batt_arena *arena", "arena"
@@ -757,17 +770,18 @@ func funcLeadingParam(fi *checker.FuncInfo) (string, string) {
 	return fmt.Sprintf("batt_arena *arena, const %s *self", fi.RecvType.CName), "arena, self"
 }
 
-func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular bool, emitLines bool) string {
+func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular bool, emitLines bool, verifyMode bool) string {
 	var b strings.Builder
 	em := &emitter{
 		prog:        prog,
 		emitLines:   emitLines,
+		verifyMode:  verifyMode,
 		newHelpers:  map[string]checker.Type{},
 		keepHelpers: map[string]checker.Type{},
 	}
 	fmt.Fprintf(&b, "#include %q\n\n", headerName)
 	em.emitSyntheticLine(&b, "<batt generated>")
-	if modular {
+	if modular || verifyMode {
 		b.WriteString("#ifdef __CPROVER__\n")
 		b.WriteString("extern bool nondet_bool(void);\n")
 		b.WriteString("extern uint8_t nondet_uint8_t(void);\n")
@@ -913,6 +927,42 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 			fmt.Fprintf(&b, "    return %s(%s);\n", fi.CName, argNames)
 		}
 		b.WriteString("}\n\n")
+	}
+
+	// Contract summary stubs for recursive functions (verification mode only)
+	if verifyMode {
+		for _, fi := range allFuncs {
+			if !em.funcUseRecStub(fi) {
+				continue
+			}
+			leading, _ := funcLeadingParam(fi)
+			params, _ := formatResolvedParams(fi.Decl.Sig, fi.Sig, leading)
+			retType := cResolvedReturnType(fi.Sig.ReturnType)
+			fmt.Fprintf(&b, "static inline %s _batt_rec_stub_%s(%s);\n", retType, fi.CName, params)
+		}
+		for _, fi := range allFuncs {
+			if !em.funcUseRecStub(fi) {
+				continue
+			}
+			em.curFunc = fi
+			leading, _ := funcLeadingParam(fi)
+			params, unused := formatResolvedParams(fi.Decl.Sig, fi.Sig, leading)
+			retType := cResolvedReturnType(fi.Sig.ReturnType)
+			em.emitSyntheticLine(&b, "<batt generated>")
+			fmt.Fprintf(&b, "static inline %s _batt_rec_stub_%s(%s) {\n", retType, fi.CName, params)
+			b.WriteString("    (void)arena;\n")
+			if fi.RecvType != nil {
+				b.WriteString("    (void)self;\n")
+			}
+			for _, u := range unused {
+				fmt.Fprintf(&b, "    (void)%s;\n", u)
+			}
+			em.emitParamRefinementChecks(&b, fi.Decl.Sig, fi.Sig, true, "    ")
+			em.emitFuncRequires(&b, fi, true)
+			em.emitSyntheticLine(&b, "<batt generated>")
+			em.emitSummaryBody(&b, fi)
+			b.WriteString("}\n\n")
+		}
 	}
 	em.curFunc = nil
 
@@ -1563,7 +1613,9 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 			if res.Op.IsBuiltin {
 				callee = fmt.Sprintf("batt_%s_%s", res.Op.Owner.Name, res.Op.Name)
 			} else if res.Op.Func != nil {
-				if em.funcNeedsCallWrapper(res.Op.Func) {
+				if em.funcUseRecStub(res.Op.Func) {
+					callee = "_batt_rec_stub_" + res.Op.Func.CName
+				} else if em.funcNeedsCallWrapper(res.Op.Func) {
 					callee = "_batt_call_fn_" + res.Op.Func.CName
 				} else {
 					callee = res.Op.Func.CName
@@ -1573,6 +1625,8 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 			} else {
 				callee = fmt.Sprintf("batt_%s_%s", res.Op.Owner.Name, res.Op.Name)
 			}
+		} else if em.funcUseRecStub(res.Func) {
+			callee = "_batt_rec_stub_" + res.Func.CName
 		} else if em.funcNeedsCallWrapper(res.Func) {
 			callee = "_batt_call_fn_" + res.Func.CName
 		} else {
@@ -1608,6 +1662,12 @@ func cStringLit(s string) string {
 
 func (em *emitter) emitSummaryBody(b *strings.Builder, fi *checker.FuncInfo) {
 	if fi.Sig.ReturnType == nil {
+		if fi.HeaderDecl != nil && len(fi.HeaderDecl.Contracts) > 0 {
+			em.paramRename = buildParamRename(fi.HeaderDecl.Sig, fi.Decl.Sig)
+			emitContractChecksIndented(b, em, fi.HeaderDecl.Contracts, true, false, fi.Decl.Name, "    ")
+			em.paramRename = nil
+		}
+		emitContractChecksIndented(b, em, fi.Decl.Contracts, true, false, fi.Decl.Name, "    ")
 		for _, p := range fi.Decl.Sig.PureParams {
 			if p.Name != "_" {
 				fmt.Fprintf(b, "    (void)%s;\n", p.Name)
@@ -1646,7 +1706,7 @@ func emitNondetInit(declBuf, initBuf *strings.Builder, prog *checker.CheckedProg
 
 func emitNondetInitDepth(declBuf, initBuf *strings.Builder, prog *checker.CheckedProgram, pt checker.Type, varName, suffix, indent, allocArena string, depth int) {
 	if pt.IsSlice {
-		if depth >= 2 {
+		if depth >= VerifyMaxDepth {
 			fmt.Fprintf(initBuf, "%s%s %s = { .ptr = NULL, .len = 0 };\n", indent, cResolvedType(pt), varName)
 			return
 		}
@@ -1711,7 +1771,7 @@ func emitNondetInitDepth(declBuf, initBuf *strings.Builder, prog *checker.Checke
 	case checker.KindTaggedEnum:
 		fmt.Fprintf(initBuf, "%sint32_t tag_%s = nondet_int32_t();\n", indent, suffix)
 		var conds []string
-		if depth >= 2 {
+		if depth >= VerifyMaxDepth {
 			for _, vi := range u.VariantList {
 				if vi.Payload == nil || !vi.Payload.ContainsArenaRef() {
 					conds = append(conds, fmt.Sprintf("tag_%s == %s_tag_%s", suffix, u.CName, vi.Name))
@@ -1731,7 +1791,7 @@ func emitNondetInitDepth(declBuf, initBuf *strings.Builder, prog *checker.Checke
 		if u.HasAnyPayload() {
 			for _, vi := range u.VariantList {
 				if vi.Payload != nil {
-					if depth >= 2 && vi.Payload.ContainsArenaRef() {
+					if depth >= VerifyMaxDepth && vi.Payload.ContainsArenaRef() {
 						continue
 					}
 					fmt.Fprintf(initBuf, "%sif (%s.tag == %s_tag_%s) {\n", indent, varName, u.CName, vi.Name)

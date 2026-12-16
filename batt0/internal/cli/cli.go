@@ -596,21 +596,27 @@ func runVerify(args []string, stdio IO) int {
 	}
 
 	if len(mockPaths) > 0 {
-		fmt.Fprintf(stdio.Stdout, "[batt verify] scope: full program (with mock, modular), profile=%s, unwind=%d, max_len=%d\n", profileName, unwind, maxLen)
+		fmt.Fprintf(stdio.Stdout, "[batt verify] scope: full program (with mock, modular), profile=%s, unwind=%d, max_len=%d, max_depth=%d\n", profileName, unwind, maxLen, codegen.VerifyMaxDepth)
 	} else {
-		fmt.Fprintf(stdio.Stdout, "[batt verify] scope: pure functions only (no platform mock; effect/entry functions not verified), profile=%s, unwind=%d, max_len=%d\n", profileName, unwind, maxLen)
+		fmt.Fprintf(stdio.Stdout, "[batt verify] scope: pure functions only (no platform mock; effect/entry functions not verified), profile=%s, unwind=%d, max_len=%d, max_depth=%d\n", profileName, unwind, maxLen, codegen.VerifyMaxDepth)
 		if len(pureFuncs) == 0 {
 			fmt.Fprintln(stdio.Stdout, "[batt verify] no pure functions to verify")
+			fmt.Fprintln(stdio.Stdout, "VERIFICATION SUCCESSFUL (pure functions only)")
 			return 0
 		}
 	}
 
-	// 1. Verify each pure function individually
+	var passCount, failCount, timeoutCount, unverifiedCount int
+
+	// 1. Verify each pure function individually (continue even after failures)
 	if len(pureFuncs) > 0 {
 		pureCPath := filepath.Join(tmpDir, "pure.c")
 		var combined bytes.Buffer
-		combined.WriteString(codegen.EmitSourceWithLines(prog, headerName))
+		combined.WriteString(codegen.EmitSourceVerify(prog, headerName))
 		for _, fi := range pureFuncs {
+			if fi.EffectiveUnverifiedReason() != "" {
+				continue
+			}
 			combined.WriteString(codegen.EmitPureHarness(prog, fi))
 		}
 		if err := os.WriteFile(pureCPath, combined.Bytes(), 0o644); err != nil {
@@ -618,48 +624,102 @@ func runVerify(args []string, stdio IO) int {
 			return 1
 		}
 		for _, fi := range pureFuncs {
+			label := fi.DisplayName()
+			if reason := fi.EffectiveUnverifiedReason(); reason != "" {
+				fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... UNVERIFIED (%s)\n", label, reason)
+				unverifiedCount++
+				continue
+			}
 			useLoopContracts := codegen.HasLoopInvariant(fi.Decl.Body.Stmts)
-			label := fi.Decl.Name
-			if fi.RecvType != nil {
-				label = fi.RecvType.Name + "." + label
-			}
-			if fi.Module != "" {
-				label = fi.Module + "." + label
-			}
-			if code := runCBMCUnit(opts.cbmc, tmpDir, []string{pureCPath}, "batt_verify_"+fi.CName, baseArgs, opts.ci, maxLen, useLoopContracts, opts.verbose, label, fi.Decl, opts.timeoutSec, stdio); code != 0 {
-				return code
+			switch runCBMCUnit(opts.cbmc, tmpDir, []string{pureCPath}, "batt_verify_"+fi.CName, baseArgs, opts.ci, maxLen, useLoopContracts, opts.verbose, fi.IsRecursive, label, fi.Decl, opts.timeoutSec, stdio) {
+			case verifyPass:
+				passCount++
+			case verifyTimeout:
+				timeoutCount++
+			default:
+				failCount++
 			}
 		}
 	}
 
-	// 2. If mock is present, verify entry/main using contract summary stubs for verified pure loop functions
+	// 2. If mock is present, report any unverified effectful recursive functions and verify entry/main
 	if len(mockPaths) > 0 {
-		appCPath := filepath.Join(tmpDir, "app.c")
-		if err := os.WriteFile(appCPath, []byte(codegen.EmitSourceModular(prog, headerName)), 0o644); err != nil {
-			fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
-			return 1
+		for _, mi := range prog.Modules {
+			for _, fi := range mi.FuncOrder {
+				if fi.Sig.HasSemi && fi.UnverifiedReason != "" {
+					fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... UNVERIFIED (%s)\n", fi.DisplayName(), fi.UnverifiedReason)
+					unverifiedCount++
+				}
+			}
 		}
-		srcFiles := append([]string{appCPath}, mockPaths...)
+		for _, fi := range prog.MainFuncOrder {
+			if fi.Sig.HasSemi && fi.UnverifiedReason != "" {
+				fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... UNVERIFIED (%s)\n", fi.DisplayName(), fi.UnverifiedReason)
+				unverifiedCount++
+			}
+		}
+
+		var entryFI *checker.FuncInfo
 		var entryFn *ast.FuncDecl
 		useLoopContracts := false
 		for _, fn := range prog.Source.Funcs {
-			if prog.Funcs[fn.Name].IsEntry {
+			fi := prog.Funcs[fn.Name]
+			if fi != nil && fi.IsEntry {
+				entryFI = fi
 				entryFn = fn
 			}
 			if codegen.HasLoopInvariant(fn.Body.Stmts) {
 				useLoopContracts = true
 			}
 		}
-		if code := runCBMCUnit(opts.cbmc, tmpDir, srcFiles, "", baseArgs, opts.ci, maxLen, useLoopContracts, opts.verbose, "main", entryFn, opts.timeoutSec, stdio); code != 0 {
-			return code
+
+		if entryFI != nil && entryFI.EffectiveUnverifiedReason() != "" {
+			fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... UNVERIFIED (%s)\n", "main", entryFI.EffectiveUnverifiedReason())
+			unverifiedCount++
+		} else {
+			appCPath := filepath.Join(tmpDir, "app.c")
+			if err := os.WriteFile(appCPath, []byte(codegen.EmitSourceModular(prog, headerName)), 0o644); err != nil {
+				fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
+				return 1
+			}
+			srcFiles := append([]string{appCPath}, mockPaths...)
+			switch runCBMCUnit(opts.cbmc, tmpDir, srcFiles, "", baseArgs, opts.ci, maxLen, useLoopContracts, opts.verbose, false, "main", entryFn, opts.timeoutSec, stdio) {
+			case verifyPass:
+				passCount++
+			case verifyTimeout:
+				timeoutCount++
+			default:
+				failCount++
+			}
 		}
 	}
 
-	fmt.Fprintln(stdio.Stdout, "VERIFICATION SUCCESSFUL")
+	fmt.Fprintf(stdio.Stdout, "[batt verify] summary: %d passed, %d failed, %d timeout, %d unverified\n", passCount, failCount, timeoutCount, unverifiedCount)
+	if failCount > 0 || timeoutCount > 0 {
+		fmt.Fprintln(stdio.Stdout, "VERIFICATION FAILED")
+		return 1
+	}
+	if unverifiedCount > 0 {
+		fmt.Fprintln(stdio.Stdout, "VERIFICATION INCOMPLETE")
+		return 1
+	}
+	if len(mockPaths) > 0 {
+		fmt.Fprintln(stdio.Stdout, "VERIFICATION SUCCESSFUL")
+	} else {
+		fmt.Fprintln(stdio.Stdout, "VERIFICATION SUCCESSFUL (pure functions only)")
+	}
 	return 0
 }
 
-func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, baseArgs []string, ci bool, maxLen int, useLoopContracts bool, verbose bool, label string, fn *ast.FuncDecl, timeoutSec int, stdio IO) int {
+type verifyOutcome int
+
+const (
+	verifyPass verifyOutcome = iota
+	verifyFail
+	verifyTimeout
+)
+
+func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, baseArgs []string, ci bool, maxLen int, useLoopContracts bool, verbose bool, partial bool, label string, fn *ast.FuncDecl, timeoutSec int, stdio IO) verifyOutcome {
 	ctx := context.Background()
 	var cancel context.CancelFunc
 	if timeoutSec > 0 {
@@ -683,7 +743,7 @@ func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, ba
 			wrapperSrc := fmt.Sprintf("#line 1 \"<batt generated>\"\nextern void %s(void);\nint main(void) { %s(); return 0; }\n", entryFunc, entryFunc)
 			if err := os.WriteFile(wrapperPath, []byte(wrapperSrc), 0o644); err != nil {
 				fmt.Fprintf(stdio.Stderr, "error: failed to write harness wrapper: %v\n", err)
-				return 1
+				return verifyFail
 			}
 			gotoCCArgs = append(gotoCCArgs, wrapperPath)
 		}
@@ -694,7 +754,7 @@ func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, ba
 		ccCmd.Stderr = &errBuf
 		if err := ccCmd.Run(); err != nil {
 			fmt.Fprintf(stdio.Stderr, "error: goto-cc failed for %s: %v\n%s%s", label, err, outBuf.String(), errBuf.String())
-			return 1
+			return verifyFail
 		}
 
 		instCmd := exec.CommandContext(ctx, "goto-instrument", "--dfcc", "main", "--apply-loop-contracts", gbPath, instPath)
@@ -702,7 +762,7 @@ func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, ba
 		instCmd.Stderr = &errBuf
 		if err := instCmd.Run(); err != nil {
 			fmt.Fprintf(stdio.Stderr, "error: goto-instrument failed for %s: %v\n%s%s", label, err, outBuf.String(), errBuf.String())
-			return 1
+			return verifyFail
 		}
 
 		cbmcArgs = append(cbmcArgs, instPath)
@@ -726,12 +786,20 @@ func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, ba
 	elapsed := time.Since(start)
 
 	if timeoutSec > 0 && ctx.Err() == context.DeadlineExceeded {
-		fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... TIMEOUT (>%ds)\n", label, timeoutSec)
+		if partial {
+			fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... TIMEOUT (partial, >%ds)\n", label, timeoutSec)
+		} else {
+			fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... TIMEOUT (>%ds)\n", label, timeoutSec)
+		}
 		printSlowHints(stdio.Stdout, label, fn, ci)
-		return 1
+		return verifyTimeout
 	}
 	if err != nil {
-		fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... FAIL (%.2fs)\n", label, elapsed.Seconds())
+		if partial {
+			fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... FAIL (partial, %.2fs)\n", label, elapsed.Seconds())
+		} else {
+			fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... FAIL (%.2fs)\n", label, elapsed.Seconds())
+		}
 		failures := parseCBMCFailures(outBuf.Bytes())
 		for _, f := range failures {
 			fmt.Fprintf(stdio.Stdout, "%s:%s: %s\n", f.File, f.Line, f.Message)
@@ -744,20 +812,27 @@ func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, ba
 				stdio.Stderr.Write(errBuf.Bytes())
 			}
 		}
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			return exitErr.ExitCode()
+		if _, ok := err.(*exec.ExitError); !ok {
+			fmt.Fprintf(stdio.Stderr, "error: failed to run CBMC (%s): %v\n", cbmcBin, err)
 		}
-		fmt.Fprintf(stdio.Stderr, "error: failed to run CBMC (%s): %v\n", cbmcBin, err)
-		return 1
+		return verifyFail
 	}
 
-	status := "PASS"
-	if elapsed >= 3*time.Second {
-		status = "PASS (slow)"
+	if partial {
+		if elapsed >= 3*time.Second {
+			fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... PASS (partial, slow, %.2fs)\n", label, elapsed.Seconds())
+		} else {
+			fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... PASS (partial, %.2fs)\n", label, elapsed.Seconds())
+		}
+	} else {
+		status := "PASS"
+		if elapsed >= 3*time.Second {
+			status = "PASS (slow)"
+		}
+		fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... %s (%.2fs)\n", label, status, elapsed.Seconds())
 	}
-	fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... %s (%.2fs)\n", label, status, elapsed.Seconds())
 	if elapsed >= 3*time.Second {
 		printSlowHints(stdio.Stdout, label, fn, ci)
 	}
-	return 0
+	return verifyPass
 }

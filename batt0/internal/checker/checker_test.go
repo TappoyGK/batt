@@ -1016,6 +1016,47 @@ fn run(_: mut E*;) -> Status {
 }`,
 			wantSub: "cannot pass outer mutable argument",
 		},
+		{
+			name: "contract calls self in recursive function",
+			bt: `platform test
+fn f(n: i64) -> i64
+    ensures result == f(n)
+{
+    if n <= 0 {
+        return 0
+    }
+    return f(n - 1)
+}
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "same recursion group",
+		},
+		{
+			name: "contract calls peer in mutual recursion group",
+			bt: `platform test
+fn even(n: i64) -> bool
+    requires n >= 0
+    ensures result == odd(n)
+{
+    if n == 0 {
+        return true
+    }
+    return odd(n - 1)
+}
+fn odd(n: i64) -> bool
+    requires n >= 0
+{
+    if n == 0 {
+        return false
+    }
+    return even(n - 1)
+}
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "same recursion group",
+		},
 	}
 
 	for _, tc := range cases {

@@ -873,13 +873,21 @@ fn make_sample_expr() -> Expr*
 	if err := os.WriteFile(filepath.Join(appDir, "miniast.bh"), []byte(astBH), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	astBT := `fn eval_expr(e: Expr*) -> i64 {
+	astBT := `fn eval_expr(e: Expr*) -> i64
+    ensures result >= 0 && result <= 10000
+{
     match *e {
         Expr.Num(n) => {
             return n
         }
         Expr.Add(b) => {
-            return eval_expr(b.left) + eval_expr(b.right)
+            let l: i64 = eval_expr(b.left)
+            let r: i64 = eval_expr(b.right)
+            let sum: i64 = l + r
+            if sum > 10000 {
+                return 10000
+            }
+            return sum
         }
     }
 }
@@ -939,11 +947,11 @@ fn app_main(out: mut Out*;) -> Status {
 	if code != 0 {
 		t.Fatalf("astplat verify failed (code %d): stdout=%s stderr=%s", code, out.String(), errBuf.String())
 	}
-	if !strings.Contains(out.String(), "max_len=2") {
-		t.Fatalf("expected max_len=2 in verify output, got:\n%s", out.String())
+	if !strings.Contains(out.String(), "max_len=2") || !strings.Contains(out.String(), "max_depth=2") {
+		t.Fatalf("expected max_len=2 and max_depth=2 in verify output, got:\n%s", out.String())
 	}
-	if !strings.Contains(out.String(), "miniast.eval_expr") || !strings.Contains(out.String(), "VERIFICATION SUCCESSFUL") {
-		t.Fatalf("expected recursive AST verification success, got:\n%s", out.String())
+	if !strings.Contains(out.String(), "miniast.eval_expr") || !strings.Contains(out.String(), "partial") || !strings.Contains(out.String(), "VERIFICATION SUCCESSFUL (pure functions only)") {
+		t.Fatalf("expected recursive AST partial verification success, got:\n%s", out.String())
 	}
 }
 
@@ -1334,6 +1342,269 @@ fn app_main(_: mut Out*;) -> Status {
 		wantLoc := p + ":6:"
 		if !strings.Contains(out.String(), wantLoc) {
 			t.Fatalf("expected %q in output, got:\n%s", wantLoc, out.String())
+		}
+	})
+}
+
+func TestRecursiveContractVerification(t *testing.T) {
+	tmpRoot := t.TempDir()
+	pfDir := filepath.Join(tmpRoot, "recplat")
+	if err := os.MkdirAll(filepath.Join(pfDir, "impl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(pfDir, "mock"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "platform.toml"), []byte("name = \"recplat\"\nversion = \"0.1.0\"\nbp = \"recplat.bp\"\nimpl = [\"impl/a.c\"]\n[verify]\nunwind = 4\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bp := `effect Out
+enum Status {
+    Ok = 0,
+}
+entry fn app_main(_: mut Out*;) -> Status
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "recplat.bp"), []byte(bp), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	implC := `#include "recplat.h"
+struct batt_Out { int dummy; };
+int main(void) { return 0; }
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "impl", "a.c"), []byte(implC), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mockPath := filepath.Join(pfDir, "mock", "m.c")
+	mockC := `#include "recplat.h"
+struct batt_Out { int dummy; };
+int main(void) {
+    uint8_t buf[512];
+    batt_arena arena = batt_arena_init_fixed(buf, sizeof(buf));
+    batt_Out out = {0};
+    (void)batt_app_main(&arena, &out);
+    return 0;
+}
+`
+	if err := os.WriteFile(mockPath, []byte(mockC), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	writeBT := func(name, src string) string {
+		p := filepath.Join(tmpRoot, name)
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	t.Run("height_unsound_fails_and_saturated_passes_independent_of_unwind", func(t *testing.T) {
+		bad := writeBT("height_bad.bt", `platform recplat
+struct Pair { l: Expr*, r: Expr* }
+enum Expr { Num(i64), Add(Pair) }
+fn height(e: Expr*) -> i64
+    ensures result <= 3
+{
+    match *e {
+        Expr.Num(_) => {
+            return 1
+        }
+        Expr.Add(p) => {
+            let h: i64 = height(p.l)
+            return h + 1
+        }
+    }
+}
+fn app_main(_: mut Out*;) -> Status {
+    return Status.Ok
+}
+`)
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"verify", bad, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected height with ensures result <= 3 to FAIL, got PASS:\n%s", out.String())
+		}
+		if !strings.Contains(out.String(), "partial") || !strings.Contains(out.String(), "VERIFICATION FAILED") {
+			t.Fatalf("expected partial FAIL summary, got:\n%s", out.String())
+		}
+
+		good := writeBT("height_good.bt", `platform recplat
+struct Pair { l: Expr*, r: Expr* }
+enum Expr { Num(i64), Add(Pair) }
+fn height(e: Expr*) -> i64
+    ensures result >= 1 && result <= 3
+{
+    match *e {
+        Expr.Num(_) => {
+            return 1
+        }
+        Expr.Add(p) => {
+            let h: i64 = height(p.l)
+            if h >= 3 {
+                return 3
+            }
+            return h + 1
+        }
+    }
+}
+fn app_main(_: mut Out*;) -> Status {
+    return Status.Ok
+}
+`)
+		for _, unwind := range []string{"1", "8"} {
+			out.Reset()
+			errBuf.Reset()
+			code = Run([]string{"verify", "--unwind", unwind, good, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+			if code != 0 {
+				t.Fatalf("expected saturated height to PASS with --unwind %s (code %d):\n%s\n%s", unwind, code, out.String(), errBuf.String())
+			}
+			if !strings.Contains(out.String(), "PASS (partial,") || !strings.Contains(out.String(), "VERIFICATION SUCCESSFUL (pure functions only)") {
+				t.Fatalf("unexpected output for --unwind %s:\n%s", unwind, out.String())
+			}
+		}
+	})
+
+	t.Run("mutual_recursion_passes_with_contract", func(t *testing.T) {
+		p := writeBT("mutual.bt", `platform recplat
+fn step_a(n: i64) -> i64
+    requires n >= 0 && n <= 100
+    ensures result >= 0 && result <= 100
+{
+    if n == 0 {
+        return 0
+    }
+    return step_b(n - 1)
+}
+fn step_b(n: i64) -> i64
+    requires n >= 0 && n <= 100
+    ensures result >= 0 && result <= 100
+{
+    if n == 0 {
+        return 1
+    }
+    return step_a(n - 1)
+}
+fn app_main(_: mut Out*;) -> Status {
+    return Status.Ok
+}
+`)
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"verify", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code != 0 {
+			t.Fatalf("expected mutual recursion to PASS (code %d):\n%s\n%s", code, out.String(), errBuf.String())
+		}
+		if strings.Count(out.String(), "PASS (partial,") != 2 {
+			t.Fatalf("expected both mutual recursive functions to report partial PASS, got:\n%s", out.String())
+		}
+	})
+
+	t.Run("mut_slice_loop_not_summarized_catches_oob", func(t *testing.T) {
+		p := writeBT("fill_oob.bt", `platform recplat
+fn fill(buf: mut i64[], v: i64) -> i64
+    ensures result == 0
+{
+    let mut i: i64 = 0
+    while i < buf.len() {
+        buf[i] = v
+        i = i + 1
+    }
+    return 0
+}
+fn app_main(_: mut Out*;) -> Status {
+    let buf: mut i64[] = new [0, 0, 0]
+    let _r: i64 = fill(#buf, 9)
+    let _x: i64 = buf[buf[0]]
+    return Status.Ok
+}
+`)
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"verify", "--mock", mockPath, p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected fill + buf[buf[0]] to FAIL with mock, got PASS:\n%s", out.String())
+		}
+		if !strings.Contains(out.String(), "slice index out of bounds") || !strings.Contains(out.String(), "VERIFICATION FAILED") {
+			t.Fatalf("expected slice index out of bounds failure, got:\n%s", out.String())
+		}
+	})
+
+	t.Run("recursive_call_requires_violation_fails", func(t *testing.T) {
+		p := writeBT("rec_req.bt", `platform recplat
+fn bad_rec(n: i64) -> i64
+    requires n >= 0
+    ensures result >= 0
+{
+    if n == 0 {
+        return 0
+    }
+    return bad_rec(n - 2)
+}
+fn app_main(_: mut Out*;) -> Status {
+    return Status.Ok
+}
+`)
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"verify", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected recursive requires violation to FAIL, got PASS:\n%s", out.String())
+		}
+		if !strings.Contains(out.String(), "requires failed: bad_rec") || !strings.Contains(out.String(), "VERIFICATION FAILED") {
+			t.Fatalf("expected requires failed: bad_rec, got:\n%s", out.String())
+		}
+	})
+
+	t.Run("mut_recursive_is_unverified_and_incomplete", func(t *testing.T) {
+		p := writeBT("rec_mut.bt", `platform recplat
+fn walk_mut(p: mut i64*, n: i64) {
+    if n <= 0 {
+        return
+    }
+    *p = *p + 1
+    walk_mut(#p, n - 1)
+}
+fn app_main(_: mut Out*;) -> Status {
+    let p: mut i64* = new 0
+    walk_mut(#p, 3)
+    return Status.Ok
+}
+`)
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"verify", "--mock", mockPath, p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected non-zero exit for VERIFICATION INCOMPLETE, got 0:\n%s", out.String())
+		}
+		if !strings.Contains(out.String(), "UNVERIFIED (recursive function with mut parameter)") ||
+			!strings.Contains(out.String(), "main             ... UNVERIFIED") ||
+			!strings.Contains(out.String(), "VERIFICATION INCOMPLETE") {
+			t.Fatalf("expected walk_mut and main UNVERIFIED + VERIFICATION INCOMPLETE, got:\n%s", out.String())
+		}
+	})
+
+	t.Run("continues_after_first_failure", func(t *testing.T) {
+		p := writeBT("continue.bt", `platform recplat
+fn first_bad(x: i64) -> i64
+    ensures result > 0
+{
+    return 0
+}
+fn second_ok(x: i64) -> i64
+    requires x >= 0 && x <= 10
+    ensures result >= 0
+{
+    return x
+}
+fn app_main(_: mut Out*;) -> Status {
+    return Status.Ok
+}
+`)
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"verify", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected overall FAIL, got PASS:\n%s", out.String())
+		}
+		if !strings.Contains(out.String(), "first_bad") ||
+			!strings.Contains(out.String(), "second_ok") ||
+			!strings.Contains(out.String(), "1 passed, 1 failed") ||
+			!strings.Contains(out.String(), "VERIFICATION FAILED") {
+			t.Fatalf("expected verification to continue to second_ok and report summary, got:\n%s", out.String())
 		}
 	})
 }
