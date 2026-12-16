@@ -257,3 +257,74 @@ fn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64 
 		t.Fatalf("driver output = %q, want %q", string(got), "ALL OK\n")
 	}
 }
+
+func TestBatt1ParserAllRepoFiles(t *testing.T) {
+	root := repoRoot(t)
+	platformsDir := filepath.Join(root, "platforms")
+	mainBT := filepath.Join(root, "batt1", "main.bt")
+	binPath := filepath.Join(t.TempDir(), "batt1")
+
+	var out, errBuf bytes.Buffer
+	if code := Run([]string{"build", mainBT, "-P", platformsDir, "-o", binPath}, IO{Stdout: &out, Stderr: &errBuf}); code != 0 {
+		t.Fatalf("build batt1 failed (code %d): %s", code, errBuf.String())
+	}
+
+	// Parse every .bt, .bh, .bp file across batt1/, examples/, and platforms/.
+	var files []string
+	for _, dir := range []string{"batt1", "examples", "platforms"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				return nil
+			}
+			if strings.HasSuffix(path, ".bt") || strings.HasSuffix(path, ".bh") || strings.HasSuffix(path, ".bp") {
+				files = append(files, path)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(files) < 15 {
+		t.Fatalf("expected at least 15 batt files to parse, found %d", len(files))
+	}
+	for _, f := range files {
+		cmd := exec.Command(binPath, "parse", f)
+		got, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("batt1 parse %s failed: %v\n%s", f, err, string(got))
+		}
+	}
+
+	// Negative cases: lex & parse errors
+	errCases := []struct {
+		name    string
+		ext     string
+		src     string
+		wantSub string
+	}{
+		{"backslash_in_string", ".bt", "fn f() -> text { return \"a\\nb\" }\n", "backslash is not allowed"},
+		{"standalone_cr", ".bt", "fn f() {}\r", "standalone CR"},
+		{"unterminated_string", ".bt", "fn f() -> text { return \"abc\n}\n", "unterminated string"},
+		{"mut_without_ptr_or_slice", ".bt", "fn f(x: mut i64) {}\n", "'mut' type requires pointer"},
+		{"unexpected_token", ".bp", "let x = 1\n", "expected platform declaration"},
+	}
+	for _, tc := range errCases {
+		p := filepath.Join(t.TempDir(), tc.name+tc.ext)
+		if err := os.WriteFile(p, []byte(tc.src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(binPath, "parse", p)
+		got, err := cmd.CombinedOutput()
+		if err == nil {
+			t.Fatalf("%s: expected error, got success: %s", tc.name, string(got))
+		}
+		if !strings.Contains(string(got), tc.wantSub) {
+			t.Fatalf("%s: error %q does not contain %q", tc.name, string(got), tc.wantSub)
+		}
+	}
+}
+
