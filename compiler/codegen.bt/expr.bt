@@ -205,12 +205,9 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                         init_code = self->adapt_slice_ro(ir.code, ir.typ, elem_t)
                     }
                     let mut len_code: text = "0"
-                    match e.len_expr {
-                        ast.OptExpr.Some(le) => {
-                            let lr: EmittedExpr = self->#emit_expr_expected(le, true, val_t(2))
-                            len_code = lr.code
-                        }
-                        ast.OptExpr.None => {}
+                    if let ast.OptExpr.Some(le) = e.len_expr {
+                        let lr: EmittedExpr = self->#emit_expr_expected(le, true, val_t(2))
+                        len_code = lr.code
                     }
                     let sk: text = self->prog.types[final_et.type_id].slice_key
                     let mut code: text = "_batt_new_slice_fill_#{sk}(arena, #{init_code}, #{len_code}, __FILE__, __LINE__)"
@@ -283,22 +280,16 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
         ast.Expr.Slice(e) => {
             let xr: EmittedExpr = self->#emit_expr(e.x)
             let mut lo_code: text = "INT64_C(0)"
-            match e.low {
-                ast.OptExpr.Some(lo) => {
-                    let lr: EmittedExpr = self->#emit_expr_expected(lo, true, val_t(2))
-                    lo_code = lr.code
-                }
-                ast.OptExpr.None => {}
+            if let ast.OptExpr.Some(lo) = e.low {
+                let lr: EmittedExpr = self->#emit_expr_expected(lo, true, val_t(2))
+                lo_code = lr.code
             }
             let mut has_hi: text = "false"
             let mut hi_code: text = "INT64_C(0)"
-            match e.high {
-                ast.OptExpr.Some(hi) => {
-                    let hr: EmittedExpr = self->#emit_expr_expected(hi, true, val_t(2))
-                    has_hi = "true"
-                    hi_code = hr.code
-                }
-                ast.OptExpr.None => {}
+            if let ast.OptExpr.Some(hi) = e.high {
+                let hr: EmittedExpr = self->#emit_expr_expected(hi, true, val_t(2))
+                has_hi = "true"
+                hi_code = hr.code
             }
             if !xr.typ.is_slice {
                 return EmittedExpr { code: "batt_text_sub(#{xr.code}, #{lo_code}, #{has_hi}, #{hi_code})", typ: xr.typ }

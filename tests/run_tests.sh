@@ -271,6 +271,51 @@ fn f(e: E) -> i64 {
     return 0
 }
 fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "duplicate match arm"
+check_err "let_else_no_diverge" 'platform sys
+enum Res { Ok(i64), Err(text) }
+fn f(r: Res) -> i64 {
+    let Res.Ok(x) = r else {
+        let y: i64 = 1
+    }
+    return x
+}
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "let ... else block must diverge"
+check_err "let_else_arm_no_diverge" 'platform sys
+enum Res { Ok(i64), Err(text) }
+fn f(r: Res) -> i64 {
+    let Res.Ok(x) = r else {
+        Res.Err(_) => { let y: i64 = 1 }
+    }
+    return x
+}
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "let ... else arm must diverge"
+check_err "let_else_non_exhaustive" 'platform sys
+enum Res { Ok(i64), NotFound, IoError }
+fn f(r: Res) -> i64 {
+    let Res.Ok(x) = r else {
+        Res.NotFound => { return -1 }
+    }
+    return x
+}
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "non-exhaustive let ... else"
+check_err "let_else_dup" 'platform sys
+enum Res { Ok(i64), Err(text) }
+fn f(r: Res) -> i64 {
+    let Res.Ok(x) = r else {
+        Res.Ok(_) => { return 0 }
+        Res.Err(_) => { return -1 }
+    }
+    return x
+}
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "duplicate match arm"
+check_err "if_let_type_mismatch" 'platform sys
+enum A { X }
+enum B { Y }
+fn f(a: A) -> i64 {
+    if let B.Y = a { return 1 }
+    return 0
+}
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "if let pattern type does not match target enum"
 
 echo "=== 5. Examples & Runtime Checks ==="
 hello_out="$("$BATT" run -P "$ROOT/examples" "$ROOT/examples/hello/hello.bt")"
@@ -428,6 +473,79 @@ EOF
 match_out="$("$BATT" run -P "$ROOT/platforms" "$WORK/match_ext.bt")"
 assert_contains "match wildcard and or int enum" "$match_out" "ab|ab|other|other"
 assert_contains "match or tagged enum" "$match_out" "int:7|tb|tb|empty"
+
+# let ... else (block & arm forms) and if let
+cat > "$WORK/let_else.bt" <<'EOF'
+platform sys
+
+enum Res {
+    Ok(i64),
+    NotFound,
+    Err(text),
+}
+
+enum Opt {
+    None,
+    Some(i64),
+}
+
+fn unwrap_block(r: Res) -> i64 {
+    let Res.Ok(v) = r else {
+        return -1
+    }
+    return v * 2
+}
+
+fn unwrap_arms(r: Res) -> text {
+    let Res.Ok(v) = r else {
+        Res.Err(msg) => { return "err:#{msg}" }
+        Res.NotFound => { return "nf" }
+    }
+    return "ok:#{v}"
+}
+
+fn describe_opt(o: Opt) -> text {
+    if let Opt.Some(n) = o {
+        return "some:#{n}"
+    } else {
+        return "none"
+    }
+}
+
+fn describe_res_if_let(r: Res) -> text {
+    if let Res.Ok(v) = r {
+        return "ok:#{v}"
+    } else if let Res.Err(m) = r {
+        return "err:#{m}"
+    } else {
+        return "nf"
+    }
+}
+
+fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    cli->#println("blk=#{unwrap_block(Res.Ok(5))}|#{unwrap_block(Res.NotFound)}|#{unwrap_block(Res.Err("x"))}")
+    cli->#println("arm=#{unwrap_arms(Res.Ok(9))}|#{unwrap_arms(Res.NotFound)}|#{unwrap_arms(Res.Err("boom"))}")
+    cli->#println("ifl=#{describe_opt(Opt.Some(3))}|#{describe_opt(Opt.None)}|#{describe_res_if_let(Res.Ok(1))}|#{describe_res_if_let(Res.Err("e"))}|#{describe_res_if_let(Res.NotFound)}")
+
+    // let ... else with continue in loop
+    let xs: Opt[] = new [Opt.Some(2), Opt.None, Opt.Some(8)]
+    let mut sum: i64 = 0
+    let mut i: i64 = 0
+    while i < xs.len() {
+        let cur: Opt = xs[i]
+        i = i + 1
+        let Opt.Some(v) = cur else { continue }
+        sum = sum + v
+    }
+    cli->#println("sum=#{sum}")
+    return 0
+}
+EOF
+le_out="$("$BATT" run -P "$ROOT/platforms" "$WORK/let_else.bt")"
+assert_contains "let else block form" "$le_out" "blk=10|-1|-1"
+assert_contains "let else arm form" "$le_out" "arm=ok:9|nf|err:boom"
+assert_contains "if let and else if let" "$le_out" "ifl=some:3|none|ok:1|err:e|nf"
+assert_contains "let else continue in loop" "$le_out" "sum=10"
 
 # Verify --unchecked build of compiler itself works (regression check for ProcOutput stdout/stderr macro collision)
 "$BATT" build --unchecked -P "$ROOT/platforms" -o "$WORK/batt_unchecked" "$ROOT/compiler/main.bt" && pass "build compiler --unchecked"

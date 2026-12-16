@@ -201,6 +201,7 @@ struct AssignStmt {
 enum ElseBranch {
     None,
     ElseIf(IfStmt*),
+    ElseIfLet(IfLetStmt*),
     ElseBlock(Block*),
 }
 
@@ -209,6 +210,23 @@ struct IfStmt {
     cond: Expr*,
     then_block: Block*,
     else_branch: ElseBranch,
+}
+
+struct IfLetStmt {
+    pos: diag.Pos,
+    pattern: MatchPattern,
+    value: Expr*,
+    then_block: Block*,
+    else_branch: ElseBranch,
+}
+
+struct LetElseStmt {
+    pos: diag.Pos,
+    pattern: MatchPattern,
+    value: Expr*,
+    has_arms: bool,
+    else_block: Block*,
+    else_arms: MatchArm[],
 }
 
 struct WhileStmt {
@@ -255,8 +273,10 @@ struct ReturnStmt {
 
 enum Stmt {
     Let(LetStmt),
+    LetElse(LetElseStmt),
     Assign(AssignStmt),
     If(IfStmt),
+    IfLet(IfLetStmt),
     While(WhileStmt),
     Match(MatchStmt),
     Arena(ArenaStmt),

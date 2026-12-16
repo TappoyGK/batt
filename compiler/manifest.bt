@@ -126,11 +126,11 @@ fn BuildConfig.#apply_key(filename: text, line: i64, key: text, val: toml.Value)
 }
 
 fn parse_manifest(filename: text, content: text) -> ResolveResult {
-    match toml.parse(filename, content) {
+    let toml.ParseResult.Ok(doc) = toml.parse(filename, content) else {
         toml.ParseResult.Err(d) => {
             return ResolveResult.Err(d)
         }
-        toml.ParseResult.Ok(doc) => {
+    }
             let mut name: text = ""
             let mut version: text = ""
             let mut bp: text = ""
@@ -252,17 +252,12 @@ fn parse_manifest(filename: text, content: text) -> ResolveResult {
                 build: build,
                 build_os: os_entries[0:os_cnt],
             })
-        }
-    }
 }
 
 fn resolve(fs: mut Fs*, env: mut Env*; platform_name: text, cli_paths: text[]) -> ResolveResult {
     let mut env_paths: text[] = new []
-    match env->get("BATT_PLATFORM_PATH") {
-        EnvResult.Found(v) => {
-            env_paths = split_byte(v, ':')
-        }
-        EnvResult.NotFound => {}
+    if let EnvResult.Found(v) = env->get("BATT_PLATFORM_PATH") {
+        env_paths = split_byte(v, ':')
     }
     let mut search: text[] = concat_text_slices(cli_paths, env_paths)
     if search.len() == 0 {

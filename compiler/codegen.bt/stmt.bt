@@ -56,12 +56,73 @@ fn Emitter.#emit_if_stmt(b: mut sb.StrBuf*, s: ast.IfStmt, indent: text, is_else
             b->#push_text("#{indent}} else ")
             self->#emit_if_stmt(#b, *ei, indent, true)
         }
+        ast.ElseBranch.ElseIfLet(eil) => {
+            b->#push_line("#{indent}} else {")
+            self->#emit_if_let_stmt(#b, *eil, "#{indent}    ")
+            b->#push_line("#{indent}}")
+        }
         ast.ElseBranch.ElseBlock(eb) => {
             b->#push_line("#{indent}} else {")
             self->#emit_block_stmts(#b, eb->stmts, "#{indent}    ")
             b->#push_line("#{indent}}")
         }
     }
+}
+
+fn Emitter.#emit_if_let_stmt(b: mut sb.StrBuf*, s: ast.IfLetStmt, indent: text) {
+    let tr: EmittedExpr = self->#emit_expr(s.value)
+    let enum_tid: i64 = underlying_tid(self->prog.types, tr.typ.type_id)
+    let et: checker.NamedType = self->prog.types[enum_tid]
+    let mvar: text = "_batt_m_#{self->match_seq}"
+    self->match_seq = self->match_seq + 1
+    push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
+    b->#push_line("#{indent}{")
+    let inner: text = "#{indent}    "
+    b->#push_text(inner)
+    push_param_decl(#b, et.cname, mvar)
+    b->#push_line(" = #{tr.code};")
+    let pat: ast.MatchPattern = s.pattern
+    if et.kind == checker.TypeKind.IntEnum {
+        b->#push_line("#{inner}if (#{mvar} == #{et.cname}_#{pat.item_name}) {")
+    } else {
+        b->#push_line("#{inner}if (#{mvar}.tag == #{et.cname}_tag_#{pat.item_name}) {")
+    }
+    let body_ind: text = "#{inner}    "
+    self->#push_scope()
+    if et.kind == checker.TypeKind.TaggedEnum && pat.bind_name.len() > 0 && !pat.bind_name.eq("_") {
+        let vidx: i64 = find_variant_idx(et, pat.item_name)
+        let pt: checker.Type = et.variants[vidx].payload
+        b->#push_text(body_ind)
+        push_param_decl(#b, c_resolved_type(self->prog.types, pt), pat.bind_name)
+        b->#push_line(" = #{mvar}.data.#{pat.item_name};")
+        self->#add_var(pat.bind_name, pt)
+    }
+    let mut si: i64 = 0
+    while si < s.then_block->stmts.len() {
+        self->#emit_stmt(#b, s.then_block->stmts[si], body_ind)
+        si = si + 1
+    }
+    self->#pop_scope()
+    match s.else_branch {
+        ast.ElseBranch.None => {
+            b->#push_line("#{inner}}")
+        }
+        ast.ElseBranch.ElseIf(ei) => {
+            b->#push_text("#{inner}} else ")
+            self->#emit_if_stmt(#b, *ei, inner, true)
+        }
+        ast.ElseBranch.ElseIfLet(eil) => {
+            b->#push_line("#{inner}} else {")
+            self->#emit_if_let_stmt(#b, *eil, body_ind)
+            b->#push_line("#{inner}}")
+        }
+        ast.ElseBranch.ElseBlock(eb) => {
+            b->#push_line("#{inner}} else {")
+            self->#emit_block_stmts(#b, eb->stmts, body_ind)
+            b->#push_line("#{inner}}")
+        }
+    }
+    b->#push_line("#{indent}}")
 }
 
 fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
@@ -179,8 +240,87 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                 }
             }
         }
+        ast.Stmt.LetElse(s) => {
+            let tr: EmittedExpr = self->#emit_expr(s.value)
+            let enum_tid: i64 = underlying_tid(self->prog.types, tr.typ.type_id)
+            let et: checker.NamedType = self->prog.types[enum_tid]
+            let mvar: text = "_batt_m_#{self->match_seq}"
+            self->match_seq = self->match_seq + 1
+            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
+            b->#push_text(indent)
+            push_param_decl(#b, et.cname, mvar)
+            b->#push_line(" = #{tr.code};")
+            let mut sep: text = "_tag_"
+            if et.kind == checker.TypeKind.IntEnum {
+                sep = "_"
+                b->#push_line("#{indent}switch (#{mvar}) {")
+            } else {
+                b->#push_line("#{indent}switch (#{mvar}.tag) {")
+            }
+            let pat: ast.MatchPattern = s.pattern
+            b->#push_line("#{indent}case #{et.cname}#{sep}#{pat.item_name}: break;")
+            let arm_ind: text = "#{indent}    "
+            if s.has_arms {
+                let mut ai: i64 = 0
+                while ai < s.else_arms.len() {
+                    let arm: ast.MatchArm = s.else_arms[ai]
+                    if arm.is_wildcard {
+                        b->#push_line("#{indent}default: {")
+                    } else {
+                        let mut pi: i64 = 0
+                        while pi < arm.patterns.len() {
+                            let ep: ast.MatchPattern = arm.patterns[pi]
+                            if pi == arm.patterns.len() - 1 {
+                                b->#push_line("#{indent}case #{et.cname}#{sep}#{ep.item_name}: {")
+                            } else {
+                                b->#push_line("#{indent}case #{et.cname}#{sep}#{ep.item_name}:")
+                            }
+                            pi = pi + 1
+                        }
+                    }
+                    self->#push_scope()
+                    if !arm.is_wildcard && et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
+                        let ep0: ast.MatchPattern = arm.patterns[0]
+                        if ep0.bind_name.len() > 0 && !ep0.bind_name.eq("_") {
+                            let vidx: i64 = find_variant_idx(et, ep0.item_name)
+                            let pt: checker.Type = et.variants[vidx].payload
+                            b->#push_text(arm_ind)
+                            push_param_decl(#b, c_resolved_type(self->prog.types, pt), ep0.bind_name)
+                            b->#push_line(" = #{mvar}.data.#{ep0.item_name};")
+                            self->#add_var(ep0.bind_name, pt)
+                        }
+                    }
+                    let mut si: i64 = 0
+                    while si < arm.body->stmts.len() {
+                        self->#emit_stmt(#b, arm.body->stmts[si], arm_ind)
+                        si = si + 1
+                    }
+                    self->#pop_scope()
+                    b->#push_line("#{arm_ind}break;")
+                    b->#push_line("#{indent}}")
+                    ai = ai + 1
+                }
+            } else {
+                b->#push_line("#{indent}default: {")
+                self->#emit_block_stmts(#b, s.else_block->stmts, arm_ind)
+                b->#push_line("#{arm_ind}break;")
+                b->#push_line("#{indent}}")
+            }
+            b->#push_line("#{indent}}")
+            if et.kind == checker.TypeKind.TaggedEnum && pat.bind_name.len() > 0 && !pat.bind_name.eq("_") {
+                let vidx: i64 = find_variant_idx(et, pat.item_name)
+                let pt: checker.Type = et.variants[vidx].payload
+                b->#push_text(indent)
+                push_param_decl(#b, c_resolved_type(self->prog.types, pt), pat.bind_name)
+                b->#push_line(" = #{mvar}.data.#{pat.item_name};")
+                self->#add_var(pat.bind_name, pt)
+            }
+        }
         ast.Stmt.If(s) => {
             self->#emit_if_stmt(#b, s, indent, false)
+        }
+        ast.Stmt.IfLet(s) => {
+            self->#emit_if_let_stmt(#b, s, indent)
         }
         ast.Stmt.While(s) => {
             let cond: EmittedExpr = self->#emit_expr(s.cond)
