@@ -38,10 +38,12 @@ type UseDecl struct {
 }
 
 type FuncSigDecl struct {
-	Pos       token.Pos
-	Name      string
-	Sig       Signature
-	Contracts []ContractClause
+	Pos        token.Pos
+	RecvType   string // non-empty for method `fn T.f` or `fn T.#f`
+	RecvMutate bool
+	Name       string
+	Sig        Signature
+	Contracts  []ContractClause
 }
 
 // HeaderFile (.bh)
@@ -77,11 +79,13 @@ type Module struct {
 }
 
 type FuncDecl struct {
-	Pos       token.Pos
-	Name      string
-	Sig       Signature
-	Contracts []ContractClause
-	Body      *Block
+	Pos        token.Pos
+	RecvType   string // non-empty for method `fn T.f` or `fn T.#f`
+	RecvMutate bool
+	Name       string
+	Sig        Signature
+	Contracts  []ContractClause
+	Body       *Block
 }
 
 type Block struct {
@@ -108,9 +112,11 @@ func (s *LetStmt) Span() token.Pos { return s.Pos }
 type AssignStmt struct {
 	Pos         token.Pos
 	DerefExpr   Expr     // non-nil for `*expr = value`
+	PtrTarget   string   // non-empty for `p->field = value` or `p->field[i] = value`
+	PtrField    string   // non-empty when PtrTarget != ""
 	IndexTarget string   // non-empty for `ident[index] = value`
-	IndexExpr   Expr     // non-nil when IndexTarget != ""
-	Target      []string // e.g. ["x"] or ["x", "code"] when DerefExpr == nil and IndexTarget == ""
+	IndexExpr   Expr     // non-nil for `ident[index] = value` or `p->field[index] = value`
+	Target      []string // e.g. ["x"] or ["x", "code"] when others are empty
 	Value       Expr
 }
 

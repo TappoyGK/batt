@@ -653,3 +653,149 @@ fn app_main(_: mut Out*;) -> Status {
 		t.Fatalf("expected cyclic dependency error, got code=%d stderr=%s", code, errBuf.String())
 	}
 }
+
+func TestTextBuilderAndMethodsRunAndVerify(t *testing.T) {
+	tmpRoot := t.TempDir()
+	pfDir := filepath.Join(tmpRoot, "txtplat")
+	if err := os.MkdirAll(filepath.Join(pfDir, "impl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "platform.toml"), []byte("name = \"txtplat\"\nversion = \"0.1.0\"\nbp = \"txtplat.bp\"\nimpl = [\"impl/a.c\"]\n[verify]\nunwind = 6\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bp := `effect Out
+enum Status {
+    Ok = 0,
+    Err = 1,
+}
+entry fn app_main(out: mut Out*;) -> Status
+fn Out.#print_text(s: text)
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "txtplat.bp"), []byte(bp), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	implC := `#include "txtplat.h"
+#include <stdio.h>
+
+struct batt_Out { int dummy; };
+void batt_Out_print_text(batt_arena *, batt_Out *, batt_text s) {
+    printf("%.*s\n", (int)s.len, (const char *)s.ptr);
+}
+int main(void) {
+    batt_arena arena = batt_arena_init_growable(256);
+    batt_Out out = {0};
+    batt_Status st = batt_app_main(&arena, &out);
+    batt_arena_destroy(&arena);
+    return (int)st;
+}
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "impl", "a.c"), []byte(implC), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	appDir := filepath.Join(tmpRoot, "app")
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Module buf.bh + buf.bt: custom-made StringBuilder using struct methods, mut u8[], to_text, to_u8
+	bufBH := `struct Builder {
+    data: mut u8[],
+    len: i64,
+}
+
+fn new_builder(cap: i64) -> mut Builder*
+    requires cap >= 0 && cap <= 4
+
+fn Builder.#push_byte(b: u8)
+    requires self->len >= 0 && self->len < self->data.len()
+
+fn Builder.#push_text(s: text)
+    requires self->len >= 0 && self->len <= self->data.len() && s.len() <= self->data.len() - self->len
+
+fn Builder.to_text() -> text
+    requires self->len >= 0 && self->len <= self->data.len()
+`
+	if err := os.WriteFile(filepath.Join(appDir, "buf.bh"), []byte(bufBH), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bufBT := `fn new_builder(cap: i64) -> mut Builder* {
+    let data: mut u8[] = new [0; cap]
+    return new Builder { data: data, len: 0 }
+}
+
+fn Builder.#push_byte(b: u8) {
+    self->data[self->len] = b
+    self->len = self->len + 1
+}
+
+fn Builder.#push_text(s: text) {
+    let mut i: i64 = 0
+    while i < s.len() {
+        self->#push_byte(s.byte(i))
+        i = i + 1
+    }
+}
+
+fn Builder.to_text() -> text {
+    return self->data[:self->len].to_text()
+}
+`
+	if err := os.WriteFile(filepath.Join(appDir, "buf.bt"), []byte(bufBT), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	appBT := filepath.Join(appDir, "app.bt")
+	appSrc := `platform txtplat
+use buf
+
+fn digit_char(d: i64) -> u8
+    requires d >= 0 && d <= 9
+{
+    let zero: i64 = '0'.to_i64()
+    return (zero + d).to_u8()
+}
+
+fn build_msg() -> text {
+    arena {
+        let b: mut buf.Builder* = buf.new_builder(4)
+        b->#push_text("v=")
+        b->#push_byte(digit_char(7))
+        let res: text = b->to_text().concat("!")
+        return keep res
+    }
+}
+
+fn app_main(out: mut Out*;) -> Status {
+    out->#print_text(build_msg())
+    return Status.Ok
+}
+`
+	if err := os.WriteFile(appBT, []byte(appSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Run with Clang
+	var out, errBuf bytes.Buffer
+	code := Run([]string{"run", appBT, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("txtplat run failed (code %d): stderr=%s", code, errBuf.String())
+	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("expected zero compiler/runtime stderr, got: %s", errBuf.String())
+	}
+	if out.String() != "v=7!\n" {
+		t.Fatalf("expected stdout %q, got %q", "v=7!\n", out.String())
+	}
+
+	// 2. Verify all pure functions & methods with real CBMC
+	out.Reset()
+	errBuf.Reset()
+	code = Run([]string{"verify", appBT, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+	if code != 0 {
+		t.Fatalf("txtplat verify failed (code %d): stdout=%s stderr=%s", code, out.String(), errBuf.String())
+	}
+	if !strings.Contains(out.String(), "buf.Builder.push_byte") || !strings.Contains(out.String(), "VERIFICATION SUCCESSFUL") {
+		t.Fatalf("expected Builder method verification success, got:\n%s", out.String())
+	}
+}

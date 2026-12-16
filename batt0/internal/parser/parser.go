@@ -190,6 +190,22 @@ func (p *Parser) parseHeaderFile(filename string) (*ast.HeaderFile, error) {
 			if err != nil {
 				return nil, err
 			}
+			recvType := ""
+			recvMutate := false
+			fnName := nameTok.Lit
+			if p.cur().Kind == token.DOT {
+				p.next()
+				recvType = nameTok.Lit
+				if p.cur().Kind == token.HASH {
+					recvMutate = true
+					p.next()
+				}
+				mTok, err := p.expect(token.IDENT)
+				if err != nil {
+					return nil, err
+				}
+				fnName = mTok.Lit
+			}
 			sig, err := p.parseSignature()
 			if err != nil {
 				return nil, err
@@ -202,10 +218,12 @@ func (p *Parser) parseHeaderFile(filename string) (*ast.HeaderFile, error) {
 				return nil, err
 			}
 			hf.FuncSigs = append(hf.FuncSigs, &ast.FuncSigDecl{
-				Pos:       fnTok.Pos,
-				Name:      nameTok.Lit,
-				Sig:       sig,
-				Contracts: contracts,
+				Pos:        fnTok.Pos,
+				RecvType:   recvType,
+				RecvMutate: recvMutate,
+				Name:       fnName,
+				Sig:        sig,
+				Contracts:  contracts,
 			})
 		default:
 			tok := p.cur()
@@ -541,7 +559,7 @@ func (p *Parser) parseOperationDecl() (*ast.OperationDecl, error) {
 	}, nil
 }
 
-// FunctionDecl = "fn" identifier Signature [ newline ContractList ] [ newline ] Block .
+// FunctionDecl = "fn" [ TypeName "." [ "#" ] ] identifier Signature [ newline ContractList ] [ newline ] Block .
 func (p *Parser) parseFuncDecl() (*ast.FuncDecl, error) {
 	fnTok, err := p.expect(token.FN)
 	if err != nil {
@@ -550,6 +568,22 @@ func (p *Parser) parseFuncDecl() (*ast.FuncDecl, error) {
 	nameTok, err := p.expect(token.IDENT)
 	if err != nil {
 		return nil, err
+	}
+	recvType := ""
+	recvMutate := false
+	fnName := nameTok.Lit
+	if p.cur().Kind == token.DOT {
+		p.next()
+		recvType = nameTok.Lit
+		if p.cur().Kind == token.HASH {
+			recvMutate = true
+			p.next()
+		}
+		mTok, err := p.expect(token.IDENT)
+		if err != nil {
+			return nil, err
+		}
+		fnName = mTok.Lit
 	}
 	sig, err := p.parseSignature()
 	if err != nil {
@@ -565,11 +599,13 @@ func (p *Parser) parseFuncDecl() (*ast.FuncDecl, error) {
 		return nil, err
 	}
 	return &ast.FuncDecl{
-		Pos:       fnTok.Pos,
-		Name:      nameTok.Lit,
-		Sig:       sig,
-		Contracts: contracts,
-		Body:      body,
+		Pos:        fnTok.Pos,
+		RecvType:   recvType,
+		RecvMutate: recvMutate,
+		Name:       fnName,
+		Sig:        sig,
+		Contracts:  contracts,
+		Body:       body,
 	}, nil
 }
 
@@ -778,8 +814,42 @@ func (p *Parser) parseStmt() (ast.Stmt, error) {
 			return nil, err
 		}
 		return &ast.ReturnStmt{Pos: tok.Pos, Value: val}, nil
-	case token.IDENT:
-		if p.isIndexAssignTarget() {
+	case token.IDENT, token.SELF:
+		if p.isPtrFieldAssignTarget() {
+			startPos := tok.Pos
+			ptrTok := p.next()
+			p.next() // '->'
+			fieldTok, err := p.expect(token.IDENT)
+			if err != nil {
+				return nil, err
+			}
+			var idxExpr ast.Expr
+			if p.cur().Kind == token.LBRACK {
+				p.next() // '['
+				idxExpr, err = p.parseExpr()
+				if err != nil {
+					return nil, err
+				}
+				if _, err := p.expect(token.RBRACK); err != nil {
+					return nil, err
+				}
+			}
+			if _, err := p.expect(token.ASSIGN); err != nil {
+				return nil, err
+			}
+			val, err := p.parseExpr()
+			if err != nil {
+				return nil, err
+			}
+			return &ast.AssignStmt{
+				Pos:       startPos,
+				PtrTarget: ptrTok.Lit,
+				PtrField:  fieldTok.Lit,
+				IndexExpr: idxExpr,
+				Value:     val,
+			}, nil
+		}
+		if tok.Kind == token.IDENT && p.isIndexAssignTarget() {
 			startPos := tok.Pos
 			idTok := p.next()
 			p.next() // '['
@@ -799,7 +869,7 @@ func (p *Parser) parseStmt() (ast.Stmt, error) {
 			}
 			return &ast.AssignStmt{Pos: startPos, IndexTarget: idTok.Lit, IndexExpr: idxExpr, Value: val}, nil
 		}
-		if p.isAssignTarget() {
+		if tok.Kind == token.IDENT && p.isAssignTarget() {
 			startPos := tok.Pos
 			var target []string
 			idTok := p.next()
@@ -864,6 +934,33 @@ func (p *Parser) parseLetStmt() (*ast.LetStmt, error) {
 		Type:  typ,
 		Value: val,
 	}, nil
+}
+
+func (p *Parser) isPtrFieldAssignTarget() bool {
+	if p.peekAt(1).Kind != token.ARROW || p.peekAt(2).Kind != token.IDENT {
+		return false
+	}
+	if p.peekAt(3).Kind == token.ASSIGN {
+		return true
+	}
+	if p.peekAt(3).Kind != token.LBRACK {
+		return false
+	}
+	depth := 0
+	for off := 3; ; off++ {
+		k := p.peekAt(off).Kind
+		if k == token.EOF || k == token.NEWLINE {
+			return false
+		}
+		if k == token.LBRACK {
+			depth++
+		} else if k == token.RBRACK {
+			depth--
+			if depth == 0 {
+				return p.peekAt(off+1).Kind == token.ASSIGN
+			}
+		}
+	}
 }
 
 func (p *Parser) isIndexAssignTarget() bool {

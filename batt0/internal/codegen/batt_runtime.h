@@ -66,6 +66,15 @@ static inline bool batt_text_ends_with(batt_text s, batt_text suffix) {
     return true;
 }
 
+static inline int64_t batt_u8_to_i64(uint8_t b) {
+    return (int64_t)b;
+}
+
+static inline uint8_t batt_i64_to_u8(int64_t n) {
+    _BATT_ASSERT(n >= 0 && n <= 255, "i64.to_u8 out of range");
+    return (uint8_t)n;
+}
+
 static inline batt_text batt_text_sub(batt_text s, int64_t lo, bool has_hi, int64_t hi) {
     int64_t end = has_hi ? hi : (int64_t)s.len;
     _BATT_ASSERT(lo >= 0 && lo <= end && (size_t)end <= s.len, "slice bounds out of range");
@@ -292,3 +301,21 @@ BATT_DEFINE_SLICE(bool, bool)
 BATT_DEFINE_SLICE(u8, uint8_t)
 BATT_DEFINE_SLICE(i64, int64_t)
 BATT_DEFINE_SLICE(text, batt_text)
+
+static inline batt_text batt_text_concat(batt_arena *arena, batt_text a, batt_text b) {
+    if (a.len == 0 && b.len == 0) { return BATT_TEXT(""); }
+    _BATT_ASSERT(a.len <= SIZE_MAX - b.len, "text.concat length overflow");
+    size_t total = a.len + b.len;
+    uint8_t *dst = (uint8_t *)batt_arena_alloc(arena, total, 1);
+    if (a.len > 0) { memcpy(dst, a.ptr, a.len); }
+    if (b.len > 0) { memcpy(dst + a.len, b.ptr, b.len); }
+    return (batt_text){ .ptr = dst, .len = total };
+}
+
+static inline batt_text batt_u8_slice_to_text(batt_arena *arena, batt_slice_u8 s) {
+    return batt_arena_copy_text(arena, s.ptr, s.len);
+}
+
+static inline batt_text batt_mut_u8_slice_to_text(batt_arena *arena, batt_mut_slice_u8 s) {
+    return batt_arena_copy_text(arena, s.ptr, s.len);
+}
