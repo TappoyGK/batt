@@ -228,16 +228,47 @@ type OpInfo struct {
 }
 
 type FuncInfo struct {
-	Module     string     // empty for main .bt
-	RecvType   *NamedType // non-nil for struct/enum methods
-	RecvMutate bool
-	CName      string // e.g. "batt_cli_main", "batt_fn_foo", "batt_m_lex_tokenize"
-	Decl       *ast.FuncDecl
-	HeaderDecl *ast.FuncSigDecl // non-nil when public in .bh
-	Sig        ResolvedSig
-	IsEntry    bool
-	IsPublic   bool
-	Entry      *EntryInfo // non-nil when IsEntry
+	Module                  string     // empty for main .bt
+	RecvType                *NamedType // non-nil for struct/enum methods
+	RecvMutate              bool
+	CName                   string // e.g. "batt_cli_main", "batt_fn_foo", "batt_m_lex_tokenize"
+	Decl                    *ast.FuncDecl
+	HeaderDecl              *ast.FuncSigDecl // non-nil when public in .bh
+	Sig                     ResolvedSig
+	IsEntry                 bool
+	IsPublic                bool
+	Entry                   *EntryInfo // non-nil when IsEntry
+	IsRecursive             bool
+	RecursionGroup          int    // > 0 for recursive SCC members
+	UnverifiedReason        string // non-empty when this recursive function is out of verification scope
+	ReachesUnverifiedReason string // non-empty when this function reaches an unverified recursive function
+}
+
+func (fi *FuncInfo) HasMutPureParam() bool {
+	for _, pt := range fi.Sig.PureParams {
+		if pt.IsMut {
+			return true
+		}
+	}
+	return false
+}
+
+func (fi *FuncInfo) DisplayName() string {
+	name := fi.Decl.Name
+	if fi.RecvType != nil {
+		name = fi.RecvType.Name + "." + name
+	}
+	if fi.Module != "" {
+		name = fi.Module + "." + name
+	}
+	return name
+}
+
+func (fi *FuncInfo) EffectiveUnverifiedReason() string {
+	if fi.UnverifiedReason != "" {
+		return fi.UnverifiedReason
+	}
+	return fi.ReachesUnverifiedReason
 }
 
 type ModuleInfo struct {
@@ -444,6 +475,9 @@ func CheckProgram(pf *ast.PlatformFile, modules []*ast.Module, sf *ast.SourceFil
 		return nil, err
 	}
 	if err := c.checkSource(sf); err != nil {
+		return nil, err
+	}
+	if err := analyzeRecursion(prog); err != nil {
 		return nil, err
 	}
 	return prog, nil
