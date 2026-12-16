@@ -64,6 +64,10 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 - `batt_text_eq(batt_text a, batt_text b) -> bool`: 長さと全バイトが一致すれば `true` を返す。
 - `batt_text_starts_with(batt_text s, batt_text prefix) -> bool`: 先頭が `prefix` と一致すれば `true` を返す。
 - `batt_text_ends_with(batt_text s, batt_text suffix) -> bool`: 末尾が `suffix` と一致すれば `true` を返す。
+- `batt_text_concat(batt_arena *arena, batt_text a, batt_text b) -> batt_text`: 現在のアクティブアリーナに `a` と `b` を連結した新しい `batt_text` を確保して返す。
+- `batt_u8_to_i64(uint8_t b) -> int64_t`: `(int64_t)b` を返す。
+- `batt_i64_to_u8(int64_t n) -> uint8_t`: CBMC 検証時に `0 <= n && n <= 255` を `__CPROVER_assert` で検査したうえで `(uint8_t)n` を返す。
+- `batt_u8_slice_to_text(batt_arena *arena, batt_slice_u8 s) -> batt_text` / `batt_mut_u8_slice_to_text(batt_arena *arena, batt_mut_slice_u8 s) -> batt_text`: `batt_arena_copy_text` で現在のアクティブアリーナへコピーした `batt_text` を返す。
 
 ### 関数のマングリングと呼び出し規約
 
@@ -73,6 +77,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 - **更新操作**: `fn <T>.#<op>(...)` → `batt_<T>_<op>(batt_arena *arena, batt_<T> *self, ...)`
 - **非更新操作**: `fn <T>.<op>(...)` → `batt_<T>_<op>(batt_arena *arena, const batt_<T> *self, ...)`
 - **モジュール宣言**: モジュール `<mod>` の型・関数は `batt_m_<mod>_<name>`（非公開関数は `static batt_m_<mod>_fn_<name>`）としてマングリングし、依存グラフ（DAG）のトポロジカル順に 1 本の C23 ソースへ統合出力する。
+- **構造体・列挙型メソッド**: 型 `T` のメソッド `T.f` / `T.#f` は `static <ret> <T の C 名>_<f>(batt_arena *arena, [const] <T の C 名> *self, ...)` として生成する。
 - **内部関数**: メイン `.bt` 内の非入口関数は `static` とし、`batt_fn_<name>(batt_arena *arena, ...)` として生成する。
 - **エフェクト分離子**: 仮引数・実引数の `;` は C23 側では通常の引数区切り `,` として展開する。
 - **`keep` のディープコピー**: ポインタ、スライスおよび `text`（構造体・タグ付き列挙型内のフィールド・ペイロードを含む）に対して親レーンへ再帰コピーするヘルパーを生成する。

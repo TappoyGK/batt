@@ -21,7 +21,7 @@ import (
 	"batt0/internal/token"
 )
 
-const Version = "0.1.0-batt0.8"
+const Version = "0.1.0-batt0.9"
 
 type IO struct {
 	Stdout io.Writer
@@ -546,7 +546,7 @@ func runVerify(args []string, stdio IO) int {
 		profileName = "ci"
 	}
 
-	// Collect pure functions from all modules and main source for modular per-function verification
+	// Collect pure functions and methods from all modules and main source for modular per-function verification
 	var pureFuncs []*checker.FuncInfo
 	for _, mi := range prog.Modules {
 		for _, fi := range mi.FuncOrder {
@@ -555,9 +555,9 @@ func runVerify(args []string, stdio IO) int {
 			}
 		}
 	}
-	for _, fn := range prog.Source.Funcs {
-		if !fn.Sig.HasSemi {
-			pureFuncs = append(pureFuncs, prog.Funcs[fn.Name])
+	for _, fi := range prog.MainFuncOrder {
+		if !fi.Sig.HasSemi {
+			pureFuncs = append(pureFuncs, fi)
 		}
 	}
 
@@ -586,8 +586,11 @@ func runVerify(args []string, stdio IO) int {
 		for _, fi := range pureFuncs {
 			useLoopContracts := codegen.HasLoopInvariant(fi.Decl.Body.Stmts)
 			label := fi.Decl.Name
+			if fi.RecvType != nil {
+				label = fi.RecvType.Name + "." + label
+			}
 			if fi.Module != "" {
-				label = fi.Module + "." + fi.Decl.Name
+				label = fi.Module + "." + label
 			}
 			if code := runCBMCUnit(opts.cbmc, tmpDir, []string{pureCPath}, "batt_verify_"+fi.CName, baseArgs, opts.ci, useLoopContracts, label, fi.Decl, opts.timeoutSec, stdio); code != 0 {
 				return code

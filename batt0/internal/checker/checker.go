@@ -217,16 +217,20 @@ type EntryInfo struct {
 }
 
 type OpInfo struct {
-	Decl      *ast.OperationDecl // nil for builtin ops
-	IsBuiltin bool
-	Owner     *NamedType
-	Mutate    bool
-	Name      string
-	Sig       ResolvedSig
+	Decl       *ast.OperationDecl // nil for builtin ops or batt-defined methods
+	Func       *FuncInfo          // non-nil for batt-defined struct/enum methods
+	IsBuiltin  bool
+	NeedsArena bool
+	Owner      *NamedType
+	Mutate     bool
+	Name       string
+	Sig        ResolvedSig
 }
 
 type FuncInfo struct {
-	Module     string // empty for main .bt
+	Module     string     // empty for main .bt
+	RecvType   *NamedType // non-nil for struct/enum methods
+	RecvMutate bool
 	CName      string // e.g. "batt_cli_main", "batt_fn_foo", "batt_m_lex_tokenize"
 	Decl       *ast.FuncDecl
 	HeaderDecl *ast.FuncSigDecl // non-nil when public in .bh
@@ -254,6 +258,7 @@ const (
 	CallOp
 	CallVariant
 	CallSliceLen
+	CallSliceToText
 )
 
 type CallResolution struct {
@@ -286,6 +291,7 @@ type CheckedProgram struct {
 	PlatformTypes map[string]*NamedType // platform-only types
 	Entries       map[string]*EntryInfo
 	Funcs         map[string]*FuncInfo
+	MainFuncOrder []*FuncInfo // main functions & methods in declaration order
 	Calls         map[*ast.CallExpr]*CallResolution
 	Selectors     map[*ast.SelectorExpr]*SelectorResolution
 	ExprTypes     map[ast.Expr]Type
@@ -312,6 +318,7 @@ type checker struct {
 	curUses          map[string]*ModuleInfo
 	curAllowPlatform bool
 	curFunc          *FuncInfo
+	curMethodSelf    *Type
 	scopes           []map[string]*varInfo
 	usedEffs         map[string]bool
 	effParams        map[string]token.Pos
@@ -338,6 +345,20 @@ func CheckProgram(pf *ast.PlatformFile, modules []*ast.Module, sf *ast.SourceFil
 	u8Ret := Type{Named: u8Type}
 	boolRet := Type{Named: boolType}
 	textParam := Type{Named: textType}
+	textRet := Type{Named: textType}
+
+	u8Type.Ops["to_i64"] = &OpInfo{
+		IsBuiltin: true,
+		Owner:     u8Type,
+		Name:      "to_i64",
+		Sig:       ResolvedSig{ReturnType: &i64Ret},
+	}
+	i64Type.Ops["to_u8"] = &OpInfo{
+		IsBuiltin: true,
+		Owner:     i64Type,
+		Name:      "to_u8",
+		Sig:       ResolvedSig{ReturnType: &u8Ret},
+	}
 
 	textType.Ops["len"] = &OpInfo{
 		IsBuiltin: true,
@@ -368,6 +389,13 @@ func CheckProgram(pf *ast.PlatformFile, modules []*ast.Module, sf *ast.SourceFil
 		Owner:     textType,
 		Name:      "ends_with",
 		Sig:       ResolvedSig{PureParams: []Type{textParam}, ReturnType: &boolRet},
+	}
+	textType.Ops["concat"] = &OpInfo{
+		IsBuiltin:  true,
+		NeedsArena: true,
+		Owner:      textType,
+		Name:       "concat",
+		Sig:        ResolvedSig{PureParams: []Type{textParam}, ReturnType: &textRet},
 	}
 
 	prog := &CheckedProgram{
@@ -895,11 +923,17 @@ func (c *checker) resolveSignature(sig ast.Signature) (ResolvedSig, error) {
 }
 
 func (c *checker) checkContracts(astSig ast.Signature, sig ResolvedSig, contracts []ast.ContractClause) error {
+	return c.checkContractsWithSelf(astSig, sig, contracts, nil)
+}
+
+func (c *checker) checkContractsWithSelf(astSig ast.Signature, sig ResolvedSig, contracts []ast.ContractClause, methodSelf *Type) error {
 	if len(contracts) == 0 {
 		return nil
 	}
 	prevScopes := c.scopes
+	prevMethodSelf := c.curMethodSelf
 	c.scopes = nil
+	c.curMethodSelf = methodSelf
 	c.pushScope()
 	for i, p := range astSig.EffectParams {
 		if p.Name != "_" {
@@ -919,6 +953,7 @@ func (c *checker) checkContracts(astSig ast.Signature, sig ResolvedSig, contract
 		c.inContract = false
 		c.allowResult = false
 		c.contractRetType = nil
+		c.curMethodSelf = prevMethodSelf
 		c.scopes = prevScopes
 	}()
 
@@ -984,12 +1019,46 @@ func (c *checker) checkModule(mod *ast.Module) error {
 		if fs.Name == "_" {
 			return fmt.Errorf("%s: function name cannot be '_'", fs.Pos)
 		}
-		if _, exists := mi.PubFuncs[fs.Name]; exists {
-			return fmt.Errorf("%s: duplicate function declaration %q in %s.bh", fs.Pos, fs.Name, mod.Name)
-		}
 		sig, err := c.resolveSignature(fs.Sig)
 		if err != nil {
 			return err
+		}
+		if fs.RecvType != "" {
+			nt, ok := mi.AllTypes[fs.RecvType]
+			if !ok {
+				return fmt.Errorf("%s: method declared on undefined type %q in %s.bh", fs.Pos, fs.RecvType, mod.Name)
+			}
+			if nt.Kind != KindStruct && nt.Kind != KindEnum && nt.Kind != KindTaggedEnum {
+				return fmt.Errorf("%s: cannot declare method on type %q", fs.Pos, fs.RecvType)
+			}
+			if nt.Kind == KindStruct {
+				if _, isField := nt.Fields[fs.Name]; isField {
+					return fmt.Errorf("%s: method %q conflicts with field of struct %q", fs.Pos, fs.Name, nt.Name)
+				}
+			}
+			if _, exists := nt.Ops[fs.Name]; exists {
+				return fmt.Errorf("%s: duplicate method %q on type %q (cannot differ only by '#')", fs.Pos, fs.Name, nt.Name)
+			}
+			fi := &FuncInfo{
+				Module:     mod.Name,
+				RecvType:   nt,
+				RecvMutate: fs.RecvMutate,
+				CName:      nt.CName + "_" + fs.Name,
+				HeaderDecl: fs,
+				Sig:        sig,
+				IsPublic:   true,
+			}
+			nt.Ops[fs.Name] = &OpInfo{
+				Func:   fi,
+				Owner:  nt,
+				Mutate: fs.RecvMutate,
+				Name:   fs.Name,
+				Sig:    sig,
+			}
+			continue
+		}
+		if _, exists := mi.PubFuncs[fs.Name]; exists {
+			return fmt.Errorf("%s: duplicate function declaration %q in %s.bh", fs.Pos, fs.Name, mod.Name)
 		}
 		fi := &FuncInfo{
 			Module:     mod.Name,
@@ -1005,9 +1074,18 @@ func (c *checker) checkModule(mod *ast.Module) error {
 		return err
 	}
 	for _, fs := range hf.FuncSigs {
-		fi := mi.PubFuncs[fs.Name]
-		if err := c.checkContracts(fs.Sig, fi.Sig, fs.Contracts); err != nil {
-			return err
+		if fs.RecvType != "" {
+			nt := mi.AllTypes[fs.RecvType]
+			op := nt.Ops[fs.Name]
+			selfT := Type{IsPtr: true, IsMut: fs.RecvMutate, Named: nt}
+			if err := c.checkContractsWithSelf(fs.Sig, op.Sig, fs.Contracts, &selfT); err != nil {
+				return err
+			}
+		} else {
+			fi := mi.PubFuncs[fs.Name]
+			if err := c.checkContracts(fs.Sig, fi.Sig, fs.Contracts); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -1055,6 +1133,51 @@ func (c *checker) checkModule(mod *ast.Module) error {
 			if err != nil {
 				return err
 			}
+			if fn.RecvType != "" {
+				nt, ok := mi.AllTypes[fn.RecvType]
+				if !ok {
+					return fmt.Errorf("%s: method defined on undefined type %q in module %q", fn.Pos, fn.RecvType, mod.Name)
+				}
+				if nt.Kind != KindStruct && nt.Kind != KindEnum && nt.Kind != KindTaggedEnum {
+					return fmt.Errorf("%s: cannot define method on type %q", fn.Pos, fn.RecvType)
+				}
+				if op, exists := nt.Ops[fn.Name]; exists && op.Func != nil && op.Func.HeaderDecl != nil {
+					if op.Func.Decl != nil {
+						return fmt.Errorf("%s: duplicate method definition %s.%s in module %q", fn.Pos, nt.Name, fn.Name, mod.Name)
+					}
+					if op.Mutate != fn.RecvMutate || !sig.Equal(op.Sig) {
+						return fmt.Errorf("%s: method %s.%s signature does not match %s.bh declaration", fn.Pos, nt.Name, fn.Name, mod.Name)
+					}
+					op.Func.Decl = fn
+					mi.FuncOrder = append(mi.FuncOrder, op.Func)
+				} else {
+					if nt.Kind == KindStruct {
+						if _, isField := nt.Fields[fn.Name]; isField {
+							return fmt.Errorf("%s: method %q conflicts with field of struct %q", fn.Pos, fn.Name, nt.Name)
+						}
+					}
+					if _, exists := nt.Ops[fn.Name]; exists {
+						return fmt.Errorf("%s: duplicate method %q on type %q (cannot differ only by '#')", fn.Pos, fn.Name, nt.Name)
+					}
+					fi := &FuncInfo{
+						Module:     mod.Name,
+						RecvType:   nt,
+						RecvMutate: fn.RecvMutate,
+						CName:      nt.CName + "_fn_" + fn.Name,
+						Decl:       fn,
+						Sig:        sig,
+					}
+					nt.Ops[fn.Name] = &OpInfo{
+						Func:   fi,
+						Owner:  nt,
+						Mutate: fn.RecvMutate,
+						Name:   fn.Name,
+						Sig:    sig,
+					}
+					mi.FuncOrder = append(mi.FuncOrder, fi)
+				}
+				continue
+			}
 			if pub, isPub := mi.PubFuncs[fn.Name]; isPub {
 				if pub.Decl != nil {
 					return fmt.Errorf("%s: duplicate function definition %q in module %q", fn.Pos, fn.Name, mod.Name)
@@ -1080,14 +1203,19 @@ func (c *checker) checkModule(mod *ast.Module) error {
 		}
 	}
 
-	// Verify every .bh function has an implementation
+	// Verify every .bh function and method has an implementation
 	for _, fs := range hf.FuncSigs {
-		if mi.PubFuncs[fs.Name].Decl == nil {
+		if fs.RecvType != "" {
+			nt := mi.AllTypes[fs.RecvType]
+			if nt.Ops[fs.Name].Func.Decl == nil {
+				return fmt.Errorf("%s: missing definition for header method %s.%s in module %q", fs.Pos, fs.RecvType, fs.Name, mod.Name)
+			}
+		} else if mi.PubFuncs[fs.Name].Decl == nil {
 			return fmt.Errorf("%s: missing definition for header function %q in module %q", fs.Pos, fs.Name, mod.Name)
 		}
 	}
 
-	// Pass C: check refined predicates, contracts, and function bodies per file
+	// Pass C: check refined predicates, contracts, and function/method bodies per file
 	for _, sf := range mod.Files {
 		c.curAllowPlatform = sf.PlatformName != ""
 		if err := c.setUses(sf.Uses); err != nil {
@@ -1097,8 +1225,18 @@ func (c *checker) checkModule(mod *ast.Module) error {
 			return err
 		}
 		for _, fn := range sf.Funcs {
-			fi := mi.AllFuncs[fn.Name]
-			if err := c.checkContracts(fn.Sig, fi.Sig, fn.Contracts); err != nil {
+			var fi *FuncInfo
+			if fn.RecvType != "" {
+				fi = mi.AllTypes[fn.RecvType].Ops[fn.Name].Func
+			} else {
+				fi = mi.AllFuncs[fn.Name]
+			}
+			var selfT *Type
+			if fi.RecvType != nil {
+				st := Type{IsPtr: true, IsMut: fi.RecvMutate, Named: fi.RecvType}
+				selfT = &st
+			}
+			if err := c.checkContractsWithSelf(fn.Sig, fi.Sig, fn.Contracts, selfT); err != nil {
 				return err
 			}
 			if err := c.checkFuncBody(fi); err != nil {
@@ -1141,30 +1279,68 @@ func (c *checker) checkSource(sf *ast.SourceFile) error {
 		return err
 	}
 
-	// Pass 1: register all functions
+	// Pass 1: register all functions and methods
 	for _, fn := range sf.Funcs {
 		if fn.Name == "_" {
 			return fmt.Errorf("%s: function name cannot be '_'", fn.Pos)
 		}
-		if _, exists := c.prog.Funcs[fn.Name]; exists {
-			return fmt.Errorf("%s: duplicate function definition %q", fn.Pos, fn.Name)
-		}
 		sig, err := c.resolveSignature(fn.Sig)
 		if err != nil {
 			return err
+		}
+		if fn.RecvType != "" {
+			nt, ok := c.prog.Types[fn.RecvType]
+			if !ok {
+				return fmt.Errorf("%s: method defined on undefined type %q", fn.Pos, fn.RecvType)
+			}
+			if _, isPlat := c.prog.PlatformTypes[fn.RecvType]; isPlat {
+				return fmt.Errorf("%s: cannot define method on platform type %q in source file", fn.Pos, fn.RecvType)
+			}
+			if nt.Kind != KindStruct && nt.Kind != KindEnum && nt.Kind != KindTaggedEnum {
+				return fmt.Errorf("%s: cannot define method on type %q", fn.Pos, fn.RecvType)
+			}
+			if nt.Kind == KindStruct {
+				if _, isField := nt.Fields[fn.Name]; isField {
+					return fmt.Errorf("%s: method %q conflicts with field of struct %q", fn.Pos, fn.Name, nt.Name)
+				}
+			}
+			if _, exists := nt.Ops[fn.Name]; exists {
+				return fmt.Errorf("%s: duplicate method %q on type %q (cannot differ only by '#')", fn.Pos, fn.Name, nt.Name)
+			}
+			fi := &FuncInfo{
+				RecvType:   nt,
+				RecvMutate: fn.RecvMutate,
+				CName:      nt.CName + "_" + fn.Name,
+				Decl:       fn,
+				Sig:        sig,
+			}
+			nt.Ops[fn.Name] = &OpInfo{
+				Func:   fi,
+				Owner:  nt,
+				Mutate: fn.RecvMutate,
+				Name:   fn.Name,
+				Sig:    sig,
+			}
+			c.prog.MainFuncOrder = append(c.prog.MainFuncOrder, fi)
+			continue
+		}
+		if _, exists := c.prog.Funcs[fn.Name]; exists {
+			return fmt.Errorf("%s: duplicate function definition %q", fn.Pos, fn.Name)
 		}
 		ei, isEntry := c.prog.Entries[fn.Name]
 		cname := "batt_fn_" + fn.Name
 		if isEntry {
 			cname = "batt_" + fn.Name
 		}
-		c.prog.Funcs[fn.Name] = &FuncInfo{
+		fi := &FuncInfo{
 			CName:   cname,
 			Decl:    fn,
 			Sig:     sig,
 			IsEntry: isEntry,
 			Entry:   ei,
 		}
+		c.prog.Funcs[fn.Name] = fi
+		c.prog.MainFuncOrder = append(c.prog.MainFuncOrder, fi)
 	}
 
 	// Verify every entry declaration has a matching definition (exact type match)
@@ -1183,10 +1359,14 @@ func (c *checker) checkSource(sf *ast.SourceFile) error {
 		return err
 	}
 
-	// Pass 2: check contracts and function bodies
-	for _, fn := range sf.Funcs {
-		fi := c.prog.Funcs[fn.Name]
-		if err := c.checkContracts(fn.Sig, fi.Sig, fn.Contracts); err != nil {
+	// Pass 2: check contracts and function/method bodies
+	for _, fi := range c.prog.MainFuncOrder {
+		var selfT *Type
+		if fi.RecvType != nil {
+			st := Type{IsPtr: true, IsMut: fi.RecvMutate, Named: fi.RecvType}
+			selfT = &st
+		}
+		if err := c.checkContractsWithSelf(fi.Decl.Sig, fi.Sig, fi.Decl.Contracts, selfT); err != nil {
 			return err
 		}
 		if err := c.checkFuncBody(fi); err != nil {
@@ -1198,6 +1378,14 @@ func (c *checker) checkSource(sf *ast.SourceFile) error {
 
 func (c *checker) checkFuncBody(fi *FuncInfo) error {
 	c.curFunc = fi
+	prevMethodSelf := c.curMethodSelf
+	if fi.RecvType != nil {
+		st := Type{IsPtr: true, IsMut: fi.RecvMutate, Named: fi.RecvType}
+		c.curMethodSelf = &st
+	} else {
+		c.curMethodSelf = nil
+	}
+	defer func() { c.curMethodSelf = prevMethodSelf }()
 	c.scopes = nil
 	c.loopDepth = 0
 	c.arenaDepth = 0
@@ -1324,6 +1512,76 @@ func (c *checker) checkStmt(stmt ast.Stmt) error {
 		return nil
 
 	case *ast.AssignStmt:
+		if s.PtrTarget != "" {
+			var pt Type
+			var pDepth int
+			if s.PtrTarget == "self" {
+				if c.curMethodSelf == nil {
+					return fmt.Errorf("%s: 'self' can only be used inside a method", s.Pos)
+				}
+				pt = *c.curMethodSelf
+				pDepth = 0
+			} else {
+				if s.PtrTarget == "_" {
+					return fmt.Errorf("%s: cannot assign to '_'", s.Pos)
+				}
+				v, ok := c.lookupVar(s.PtrTarget)
+				if !ok {
+					return fmt.Errorf("%s: undefined variable %q", s.Pos, s.PtrTarget)
+				}
+				pt = v.typ
+				pDepth = v.valDepth
+			}
+			if !pt.IsPtr || !pt.IsMut {
+				return fmt.Errorf("%s: cannot assign field through non-mutable pointer type %s", s.Pos, pt)
+			}
+			u := pt.Named.Underlying()
+			if u.Kind != KindStruct {
+				return fmt.Errorf("%s: type %s has no field %q", s.Pos, pt, s.PtrField)
+			}
+			fi, exists := u.Fields[s.PtrField]
+			if !exists {
+				return fmt.Errorf("%s: struct %q has no field %q", s.Pos, u.Name, s.PtrField)
+			}
+			if s.IndexExpr != nil {
+				if !fi.Type.IsSlice || !fi.Type.IsMut {
+					return fmt.Errorf("%s: cannot assign element of non-mutable slice field %q (type %s)", s.Pos, s.PtrField, fi.Type)
+				}
+				i64T := Type{Named: c.i64Type}
+				idxT, _, _, err := c.checkExprExpected(s.IndexExpr, &i64T)
+				if err != nil {
+					return err
+				}
+				if !idxT.Underlying().Equal(i64T) {
+					return fmt.Errorf("%s: slice index must be i64, got %s", s.IndexExpr.Span(), idxT)
+				}
+				elemType := Type{Named: fi.Type.Named}
+				valType, _, valDepth, err := c.checkExprExpected(s.Value, &elemType)
+				if err != nil {
+					return err
+				}
+				if !valType.Compatible(elemType) {
+					return fmt.Errorf("%s: slice element assignment type mismatch: got %s, want %s", s.Pos, valType, elemType)
+				}
+				if elemType.ContainsArenaRef() && valDepth > pDepth {
+					return fmt.Errorf("%s: cannot store arena-local value into outer pointer field without 'keep'", s.Pos)
+				}
+				c.prog.AssignTypes[s] = elemType
+				return nil
+			}
+			valType, _, valDepth, err := c.checkExprExpected(s.Value, &fi.Type)
+			if err != nil {
+				return err
+			}
+			if !valType.Compatible(fi.Type) {
+				return fmt.Errorf("%s: field assignment type mismatch for %q: got %s, want %s", s.Pos, s.PtrField, valType, fi.Type)
+			}
+			if fi.Type.ContainsArenaRef() && valDepth > pDepth {
+				return fmt.Errorf("%s: cannot store arena-local value into outer pointer field without 'keep'", s.Pos)
+			}
+			c.prog.AssignTypes[s] = fi.Type
+			return nil
+		}
 		if s.IndexTarget != "" {
 			if s.IndexTarget == "_" {
 				return fmt.Errorf("%s: cannot assign to '_'", s.Pos)
@@ -1666,7 +1924,7 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 		}
 		if v, ok := c.lookupVar(e.Name); ok {
 			c.prog.ExprTypes[e] = v.typ
-			return v.typ, false, v.valDepth, nil
+			return v.typ, v.isMut, v.valDepth, nil
 		}
 		return Type{}, false, 0, fmt.Errorf("%s: undefined identifier %q", e.Pos, e.Name)
 
@@ -1681,11 +1939,15 @@ func (c *checker) checkExprExpected(expr ast.Expr, expected *Type) (Type, bool, 
 		return *c.contractRetType, false, 0, nil
 
 	case *ast.SelfExpr:
-		if !c.inContract || !c.allowSelf || c.selfType == nil {
-			return Type{}, false, 0, fmt.Errorf("%s: 'self' can only be used inside a where clause", e.Pos)
+		if c.inContract && c.allowSelf && c.selfType != nil {
+			c.prog.ExprTypes[e] = *c.selfType
+			return *c.selfType, false, 0, nil
 		}
-		c.prog.ExprTypes[e] = *c.selfType
-		return *c.selfType, false, 0, nil
+		if c.curMethodSelf != nil {
+			c.prog.ExprTypes[e] = *c.curMethodSelf
+			return *c.curMethodSelf, false, 0, nil
+		}
+		return Type{}, false, 0, fmt.Errorf("%s: 'self' can only be used inside a where clause or a method", e.Pos)
 
 	case *ast.IntLit:
 		target := Type{Named: c.i64Type}
@@ -2345,17 +2607,27 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, int, error) {
 			if callee.Arrow {
 				return Type{}, false, 0, fmt.Errorf("%s: cannot use '->' on slice type %s", callee.Pos, recvType)
 			}
-			if callee.Name != "len" || callee.Mutate {
-				return Type{}, false, 0, fmt.Errorf("%s: slice type %s has no operation %q", callee.Pos, recvType, callee.Name)
+			if callee.Name == "len" && !callee.Mutate {
+				if call.HasSemi || len(call.EffectArgs) != 0 || len(call.PureArgs) != 0 {
+					return Type{}, false, 0, fmt.Errorf("%s: slice .len() takes no arguments", call.Pos)
+				}
+				c.prog.Calls[call] = &CallResolution{
+					Kind:     CallSliceLen,
+					Receiver: callee.X,
+				}
+				return Type{Named: c.i64Type}, true, 0, nil
 			}
-			if call.HasSemi || len(call.EffectArgs) != 0 || len(call.PureArgs) != 0 {
-				return Type{}, false, 0, fmt.Errorf("%s: slice .len() takes no arguments", call.Pos)
+			if callee.Name == "to_text" && !callee.Mutate && recvType.Named.Underlying().Kind == KindU8 {
+				if call.HasSemi || len(call.EffectArgs) != 0 || len(call.PureArgs) != 0 {
+					return Type{}, false, 0, fmt.Errorf("%s: u8[].to_text() takes no arguments", call.Pos)
+				}
+				c.prog.Calls[call] = &CallResolution{
+					Kind:     CallSliceToText,
+					Receiver: callee.X,
+				}
+				return Type{Named: c.textType}, true, c.arenaDepth, nil
 			}
-			c.prog.Calls[call] = &CallResolution{
-				Kind:     CallSliceLen,
-				Receiver: callee.X,
-			}
-			return Type{Named: c.i64Type}, true, 0, nil
+			return Type{}, false, 0, fmt.Errorf("%s: slice type %s has no operation %q", callee.Pos, recvType, callee.Name)
 		}
 		var targetType *NamedType
 		var canMutate bool
@@ -2380,6 +2652,12 @@ func (c *checker) checkCall(call *ast.CallExpr) (Type, bool, int, error) {
 		op, ok := targetType.Ops[callee.Name]
 		if !ok {
 			return Type{}, false, 0, fmt.Errorf("%s: type %q has no operation %q", callee.Pos, targetType.Name, callee.Name)
+		}
+		if op.Func != nil && op.Func.Module != "" && (c.curMod == nil || c.curMod.Name != op.Func.Module) && !op.Func.IsPublic {
+			return Type{}, false, 0, fmt.Errorf("%s: method %s.%s is not public", callee.Pos, targetType.Name, callee.Name)
+		}
+		if op.Func != nil && c.inContract && op.Sig.HasSemi {
+			return Type{}, false, 0, fmt.Errorf("%s: effectful method %s.%s cannot be called inside a contract", callee.Pos, targetType.Name, callee.Name)
 		}
 		if op.Mutate && !callee.Mutate {
 			return Type{}, false, 0, fmt.Errorf("%s: operation %s.#%s requires '#' at call site", callee.Pos, targetType.Name, callee.Name)

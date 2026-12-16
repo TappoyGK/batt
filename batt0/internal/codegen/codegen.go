@@ -609,7 +609,7 @@ func HasLoop(stmts []ast.Stmt) bool {
 }
 
 func canSummarize(fi *checker.FuncInfo) bool {
-	if fi.IsEntry || fi.Sig.HasSemi {
+	if fi.IsEntry || fi.Sig.HasSemi || fi.RecvMutate {
 		return false
 	}
 	if !HasLoop(fi.Decl.Body.Stmts) {
@@ -622,6 +622,16 @@ func canSummarize(fi *checker.FuncInfo) bool {
 		return true
 	}
 	return false
+}
+
+func funcLeadingParam(fi *checker.FuncInfo) (string, string) {
+	if fi.RecvType == nil {
+		return "batt_arena *arena", "arena"
+	}
+	if fi.RecvMutate {
+		return fmt.Sprintf("batt_arena *arena, %s *self", fi.RecvType.CName), "arena, self"
+	}
+	return fmt.Sprintf("batt_arena *arena, const %s *self", fi.RecvType.CName), "arena, self"
 }
 
 func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular bool) string {
@@ -759,22 +769,21 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 		b.WriteString("}\n\n")
 	}
 
-	// Collect all functions (modules in topological order, then main source)
+	// Collect all functions and methods (modules in topological order, then main source)
 	var allFuncs []*checker.FuncInfo
 	for _, mi := range prog.Modules {
 		allFuncs = append(allFuncs, mi.FuncOrder...)
 	}
-	for _, fn := range prog.Source.Funcs {
-		allFuncs = append(allFuncs, prog.Funcs[fn.Name])
-	}
+	allFuncs = append(allFuncs, prog.MainFuncOrder...)
 
-	// Forward declarations for non-entry functions
+	// Forward declarations for non-entry functions and methods
 	hasForward := false
 	for _, fi := range allFuncs {
 		if fi.IsEntry {
 			continue
 		}
-		params, _ := formatResolvedParams(fi.Decl.Sig, fi.Sig, "batt_arena *arena")
+		leading, _ := funcLeadingParam(fi)
+		params, _ := formatResolvedParams(fi.Decl.Sig, fi.Sig, leading)
 		fmt.Fprintf(&b, "static %s %s(%s);\n", cResolvedReturnType(fi.Sig.ReturnType), fi.CName, params)
 		hasForward = true
 	}
@@ -782,13 +791,15 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 		b.WriteString("\n")
 	}
 
-	// Contract / refinement call wrappers for all functions
+	// Contract / refinement call wrappers for all functions and methods
 	for _, fi := range allFuncs {
 		if !em.funcNeedsCallWrapper(fi) {
 			continue
 		}
-		params, _ := formatResolvedParams(fi.Decl.Sig, fi.Sig, "batt_arena *arena")
-		argNames := formatArgNames(fi.Decl.Sig, "arena")
+		em.curFunc = fi
+		leading, leadingArgs := funcLeadingParam(fi)
+		params, _ := formatResolvedParams(fi.Decl.Sig, fi.Sig, leading)
+		argNames := formatArgNames(fi.Decl.Sig, leadingArgs)
 		retType := cResolvedReturnType(fi.Sig.ReturnType)
 		fmt.Fprintf(&b, "static inline %s _batt_call_fn_%s(%s) {\n", retType, fi.CName, params)
 		emitParamRefinementChecks(&b, fi.Decl.Sig, fi.Sig, true, "    ")
@@ -800,8 +811,9 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 		}
 		b.WriteString("}\n\n")
 	}
+	em.curFunc = nil
 
-	// Function definitions (buffered so new/keep helpers can be emitted first)
+	// Function and method definitions (buffered so new/keep helpers can be emitted first)
 	var funcBuf strings.Builder
 	for i, fi := range allFuncs {
 		if i > 0 {
@@ -811,13 +823,17 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 		em.curFunc = fi
 		em.arenaMarks = nil
 		em.loopArenaDepth = nil
-		params, unused := formatResolvedParams(fn.Sig, fi.Sig, "batt_arena *arena")
+		leading, _ := funcLeadingParam(fi)
+		params, unused := formatResolvedParams(fn.Sig, fi.Sig, leading)
 		if fi.IsEntry {
 			fmt.Fprintf(&funcBuf, "%s %s(%s) {\n", cResolvedReturnType(fi.Sig.ReturnType), fi.CName, params)
 		} else {
 			fmt.Fprintf(&funcBuf, "static %s %s(%s) {\n", cResolvedReturnType(fi.Sig.ReturnType), fi.CName, params)
 		}
 		funcBuf.WriteString("    (void)arena;\n")
+		if fi.RecvType != nil {
+			funcBuf.WriteString("    (void)self;\n")
+		}
 		for _, u := range unused {
 			fmt.Fprintf(&funcBuf, "    (void)%s;\n", u)
 		}
@@ -1013,6 +1029,29 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 
 	case *ast.AssignStmt:
 		t := em.prog.AssignTypes[s]
+		if s.PtrTarget != "" {
+			if s.IndexExpr != nil {
+				idx := em.emitExpr(s.IndexExpr)
+				val := em.emitExprAs(s.Value, t)
+				target := fmt.Sprintf("%s->%s", s.PtrTarget, s.PtrField)
+				if t.IsRefined() {
+					fmt.Fprintf(b, "%s{\n", indent)
+					fmt.Fprintf(b, "%s    %s _batt_elem = %s;\n", indent, cResolvedType(t), val)
+					emitRefinementCheck(b, t.Named.SliceKey, "_batt_elem", true, indent+"    ")
+					fmt.Fprintf(b, "%s    _batt_mut_slice_set_%s(%s, %s, _batt_elem);\n", indent, t.Named.SliceKey, target, idx)
+					fmt.Fprintf(b, "%s}\n", indent)
+				} else {
+					fmt.Fprintf(b, "%s_batt_mut_slice_set_%s(%s, %s, %s);\n", indent, t.Named.SliceKey, target, idx, val)
+				}
+				return
+			}
+			lhs := fmt.Sprintf("%s->%s", s.PtrTarget, s.PtrField)
+			fmt.Fprintf(b, "%s%s = %s;\n", indent, lhs, em.emitExprAs(s.Value, t))
+			if t.IsRefined() {
+				emitRefinementCheck(b, t.Named.SliceKey, lhs, true, indent)
+			}
+			return
+		}
 		if s.IndexTarget != "" {
 			idx := em.emitExpr(s.IndexExpr)
 			val := em.emitExprAs(s.Value, t)
@@ -1225,6 +1264,9 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 	case *ast.ResultExpr:
 		return "_batt_result"
 	case *ast.SelfExpr:
+		if em.curFunc != nil && em.curFunc.RecvType != nil {
+			return "self"
+		}
 		return "_batt_self"
 	case *ast.IntLit:
 		t := em.prog.ExprTypes[e]
@@ -1356,6 +1398,13 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		if res.Kind == checker.CallSliceLen {
 			return fmt.Sprintf("((int64_t)(%s).len)", em.emitExpr(res.Receiver))
 		}
+		if res.Kind == checker.CallSliceToText {
+			xt := em.prog.ExprTypes[res.Receiver]
+			if xt.IsMut {
+				return fmt.Sprintf("batt_mut_u8_slice_to_text(arena, %s)", em.emitExpr(res.Receiver))
+			}
+			return fmt.Sprintf("batt_u8_slice_to_text(arena, %s)", em.emitExpr(res.Receiver))
+		}
 		if res.Kind == checker.CallVariant {
 			return fmt.Sprintf("((%s){ .tag = %s_tag_%s, .data = { .%s = %s } })",
 				res.EnumType.CName, res.EnumType.CName, res.Variant.Name, res.Variant.Name, em.emitExprAs(e.PureArgs[0].Expr, *res.Variant.Payload))
@@ -1365,6 +1414,9 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		if res.Kind == checker.CallOp {
 			pureParamTypes = res.Op.Sig.PureParams
 			if res.Op.IsBuiltin {
+				if res.Op.NeedsArena {
+					args = append(args, "arena")
+				}
 				args = append(args, em.emitExpr(res.Receiver))
 			} else {
 				args = append(args, "arena")
@@ -1392,6 +1444,12 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		if res.Kind == checker.CallOp {
 			if res.Op.IsBuiltin {
 				callee = fmt.Sprintf("batt_%s_%s", res.Op.Owner.Name, res.Op.Name)
+			} else if res.Op.Func != nil {
+				if em.funcNeedsCallWrapper(res.Op.Func) {
+					callee = "_batt_call_fn_" + res.Op.Func.CName
+				} else {
+					callee = res.Op.Func.CName
+				}
 			} else if res.Op.Decl != nil && em.opNeedsWrapper(res.Op.Decl, res.Op) {
 				callee = fmt.Sprintf("_batt_call_%s_%s", res.Op.Owner.Name, res.Op.Name)
 			} else {
@@ -1579,6 +1637,11 @@ func EmitPureHarness(prog *checker.CheckedProgram, fi *checker.FuncInfo) string 
 	b.WriteString("    uint8_t _batt_arena_buf[128];\n")
 	b.WriteString("    batt_arena _batt_arena = batt_arena_init_fixed(_batt_arena_buf, sizeof(_batt_arena_buf));\n")
 	callArgs := []string{"&_batt_arena"}
+	if fi.RecvType != nil {
+		recvValType := checker.Type{Named: fi.RecvType}
+		emitNondetInit(&b, prog, recvValType, "_self_val", "self", "    ")
+		callArgs = append(callArgs, "&_self_val")
+	}
 	for i, pt := range fi.Sig.PureParams {
 		argName := fmt.Sprintf("arg_%d", i)
 		emitNondetInit(&b, prog, pt, argName, fmt.Sprintf("%d", i), "    ")

@@ -839,3 +839,124 @@ fn run(_: mut E*;) -> Status {
 		}
 	}
 }
+
+func TestCheckTextConversionsAndStructMethods(t *testing.T) {
+	valid := `platform test
+struct Counter {
+    n: i64,
+}
+
+fn Counter.get() -> i64 {
+    return self->n
+}
+
+fn Counter.#add(d: i64) {
+    self->n = self->n + d
+}
+
+fn convert_and_concat(b: u8, n: i64) -> text {
+    arena {
+        let x: i64 = b.to_i64()
+        let y: u8 = n.to_u8()
+        let bs: mut u8[] = new [y; 2]
+        bs[0] = 'a'
+        let t1: text = bs.to_text()
+        let t2: text = t1.concat("!")
+        if x >= 0 {
+            return keep t2
+        }
+        return keep t1
+    }
+}
+
+fn run(_: mut E*;) -> Status {
+    let mut c: Counter = Counter { n: 1 }
+    c.#add(2)
+    let p: mut Counter* = new Counter { n: 10 }
+    p->#add(5)
+    let _s: text = convert_and_concat('A', 65)
+    if c.get() == 3 && p->get() == 15 {
+        return Status.Ok
+    }
+    return Status.Err
+}
+`
+	if _, err := checkPair(t, sampleBP, valid); err != nil {
+		t.Fatalf("unexpected error for valid conversions/methods: %v", err)
+	}
+
+	cases := []struct {
+		name    string
+		bt      string
+		wantSub string
+	}{
+		{
+			name: "mutating method on immutable value",
+			bt: `platform test
+struct C { n: i64 }
+fn C.#inc() { self->n = self->n + 1 }
+fn run(_: mut E*;) -> Status {
+    let c: C = C { n: 0 }
+    c.#inc()
+    return Status.Ok
+}`,
+			wantSub: "not mutable",
+		},
+		{
+			name: "mutating method on readonly pointer",
+			bt: `platform test
+struct C { n: i64 }
+fn C.#inc() { self->n = self->n + 1 }
+fn run(_: mut E*;) -> Status {
+    let c: C* = new C { n: 0 }
+    c->#inc()
+    return Status.Ok
+}`,
+			wantSub: "not mutable",
+		},
+		{
+			name: "field assign in non-mutating method",
+			bt: `platform test
+struct C { n: i64 }
+fn C.bad() { self->n = 1 }
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "non-mutable pointer",
+		},
+		{
+			name: "to_text on i64 slice",
+			bt: `platform test
+fn run(_: mut E*;) -> Status {
+    let a: i64[] = new [1, 2]
+    let _s: text = a.to_text()
+    return Status.Ok
+}`,
+			wantSub: "has no operation",
+		},
+		{
+			name: "concat escapes arena without keep",
+			bt: `platform test
+fn bad(a: text) -> text {
+    arena {
+        return a.concat("x")
+    }
+}
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "without 'keep'",
+		},
+	}
+
+	for _, tc := range cases {
+		_, err := checkPair(t, sampleBP, tc.bt)
+		if err == nil {
+			t.Errorf("%s: expected error containing %q, got nil", tc.name, tc.wantSub)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.wantSub) {
+			t.Errorf("%s: error %q does not contain %q", tc.name, err.Error(), tc.wantSub)
+		}
+	}
+}
