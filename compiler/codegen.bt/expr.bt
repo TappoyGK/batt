@@ -474,46 +474,11 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
                                 }
                             }
                         }
-                        ast.Expr.Result(_) => {}
-                        ast.Expr.SelfExpr(_) => {}
-                        ast.Expr.Int(_) => {}
-                        ast.Expr.Byte(_) => {}
-                        ast.Expr.Bool(_) => {}
-                        ast.Expr.String(_) => {}
-                        ast.Expr.Interp(_) => {}
-                        ast.Expr.StructLit(_) => {}
-                        ast.Expr.Paren(_) => {}
-                        ast.Expr.Deref(_) => {}
-                        ast.Expr.Unary(_) => {}
-                        ast.Expr.New(_) => {}
-                        ast.Expr.NewSlice(_) => {}
-                        ast.Expr.Index(_) => {}
-                        ast.Expr.Slice(_) => {}
-                        ast.Expr.Keep(_) => {}
-                        ast.Expr.Binary(_) => {}
-                        ast.Expr.Selector(_) => {}
-                        ast.Expr.Call(_) => {}
+                        _ => {}
                     }
                 }
             }
-            ast.Expr.Result(_) => {}
-            ast.Expr.SelfExpr(_) => {}
-            ast.Expr.Int(_) => {}
-            ast.Expr.Byte(_) => {}
-            ast.Expr.Bool(_) => {}
-            ast.Expr.String(_) => {}
-            ast.Expr.Interp(_) => {}
-            ast.Expr.StructLit(_) => {}
-            ast.Expr.Paren(_) => {}
-            ast.Expr.Deref(_) => {}
-            ast.Expr.Unary(_) => {}
-            ast.Expr.New(_) => {}
-            ast.Expr.NewSlice(_) => {}
-            ast.Expr.Index(_) => {}
-            ast.Expr.Slice(_) => {}
-            ast.Expr.Keep(_) => {}
-            ast.Expr.Binary(_) => {}
-            ast.Expr.Call(_) => {}
+            _ => {}
         }
     }
 
@@ -624,46 +589,11 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                                         }
                                     }
                                 }
-                                ast.Expr.Result(_) => {}
-                                ast.Expr.SelfExpr(_) => {}
-                                ast.Expr.Int(_) => {}
-                                ast.Expr.Byte(_) => {}
-                                ast.Expr.Bool(_) => {}
-                                ast.Expr.String(_) => {}
-                                ast.Expr.Interp(_) => {}
-                                ast.Expr.StructLit(_) => {}
-                                ast.Expr.Paren(_) => {}
-                                ast.Expr.Deref(_) => {}
-                                ast.Expr.Unary(_) => {}
-                                ast.Expr.New(_) => {}
-                                ast.Expr.NewSlice(_) => {}
-                                ast.Expr.Index(_) => {}
-                                ast.Expr.Slice(_) => {}
-                                ast.Expr.Keep(_) => {}
-                                ast.Expr.Binary(_) => {}
-                                ast.Expr.Selector(_) => {}
-                                ast.Expr.Call(_) => {}
+                                _ => {}
                             }
                         }
                     }
-                    ast.Expr.Result(_) => {}
-                    ast.Expr.SelfExpr(_) => {}
-                    ast.Expr.Int(_) => {}
-                    ast.Expr.Byte(_) => {}
-                    ast.Expr.Bool(_) => {}
-                    ast.Expr.String(_) => {}
-                    ast.Expr.Interp(_) => {}
-                    ast.Expr.StructLit(_) => {}
-                    ast.Expr.Paren(_) => {}
-                    ast.Expr.Deref(_) => {}
-                    ast.Expr.Unary(_) => {}
-                    ast.Expr.New(_) => {}
-                    ast.Expr.NewSlice(_) => {}
-                    ast.Expr.Index(_) => {}
-                    ast.Expr.Slice(_) => {}
-                    ast.Expr.Keep(_) => {}
-                    ast.Expr.Binary(_) => {}
-                    ast.Expr.Call(_) => {}
+                    _ => {}
                 }
             }
 
@@ -784,23 +714,6 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
             }
             return EmittedExpr { code: b->to_text(), typ: op.sig.return_type }
         }
-        ast.Expr.Result(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.SelfExpr(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.Int(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.Byte(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.Bool(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.String(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.Interp(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.StructLit(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.Paren(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.Deref(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.Unary(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.New(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.NewSlice(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.Index(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.Slice(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.Keep(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.Binary(_) => { return EmittedExpr { code: "", typ: void_t() } }
-        ast.Expr.Call(_) => { return EmittedExpr { code: "", typ: void_t() } }
+        _ => { return EmittedExpr { code: "", typ: void_t() } }
     }
 }

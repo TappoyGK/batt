@@ -686,8 +686,7 @@ fn Checker.#check_platform(pf: ast.PlatformFile) {
                 ens[en_cnt] = d
                 en_cnt = en_cnt + 1
             }
-            ast.PlatformDecl.Entry(_) => {}
-            ast.PlatformDecl.Operation(_) => {}
+            ast.PlatformDecl.Entry(_) | ast.PlatformDecl.Operation(_) => {}
         }
         if self->has_err { return }
         i = i + 1
@@ -722,11 +721,7 @@ fn Checker.#check_platform(pf: ast.PlatformFile) {
                 self->#declare_operation(d)
                 if self->has_err { return }
             }
-            ast.PlatformDecl.OpaqueType(_) => {}
-            ast.PlatformDecl.Effect(_) => {}
-            ast.PlatformDecl.RefinedType(_) => {}
-            ast.PlatformDecl.Struct(_) => {}
-            ast.PlatformDecl.Enum(_) => {}
+            ast.PlatformDecl.OpaqueType(_) | ast.PlatformDecl.Effect(_) | ast.PlatformDecl.RefinedType(_) | ast.PlatformDecl.Struct(_) | ast.PlatformDecl.Enum(_) => {}
         }
         j = j + 1
     }

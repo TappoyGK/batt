@@ -531,9 +531,7 @@ fn compile_unit_cached(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*; cache_dir: t
         PathKind.File => {
             return obj_path
         }
-        PathKind.Missing => {}
-        PathKind.Dir => {}
-        PathKind.Other => {}
+        PathKind.Missing | PathKind.Dir | PathKind.Other => {}
     }
 
     let mut c_path: text = existing_c_path

@@ -40,12 +40,7 @@ fn ends_with_terminating(stmts: ast.Stmt[]) -> bool {
         ast.Stmt.Arena(x) => {
             return ends_with_terminating(x.body->stmts)
         }
-        ast.Stmt.Let(_) => { return false }
-        ast.Stmt.Assign(_) => { return false }
-        ast.Stmt.While(_) => { return false }
-        ast.Stmt.Break(_) => { return false }
-        ast.Stmt.Continue(_) => { return false }
-        ast.Stmt.Call(_) => { return false }
+        _ => { return false }
     }
 }
 
@@ -578,25 +573,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 ast.Expr.Call(ce) => {
                     self->#check_call(ce)
                 }
-                ast.Expr.Ident(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.Result(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.SelfExpr(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.Int(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.Byte(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.Bool(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.String(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.Interp(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.StructLit(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.Paren(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.Deref(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.Unary(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.New(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.NewSlice(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.Index(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.Slice(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.Keep(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.Binary(_) => { self->#fail(s.pos, "call statement expression must be a call") }
-                ast.Expr.Selector(_) => { self->#fail(s.pos, "call statement expression must be a call") }
+                _ => { self->#fail(s.pos, "call statement expression must be a call") }
             }
         }
         ast.Stmt.Return(s) => {

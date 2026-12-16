@@ -527,46 +527,11 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                                 }
                             }
                         }
-                        ast.Expr.Result(_) => {}
-                        ast.Expr.SelfExpr(_) => {}
-                        ast.Expr.Int(_) => {}
-                        ast.Expr.Byte(_) => {}
-                        ast.Expr.Bool(_) => {}
-                        ast.Expr.String(_) => {}
-                        ast.Expr.Interp(_) => {}
-                        ast.Expr.StructLit(_) => {}
-                        ast.Expr.Paren(_) => {}
-                        ast.Expr.Deref(_) => {}
-                        ast.Expr.Unary(_) => {}
-                        ast.Expr.New(_) => {}
-                        ast.Expr.NewSlice(_) => {}
-                        ast.Expr.Index(_) => {}
-                        ast.Expr.Slice(_) => {}
-                        ast.Expr.Keep(_) => {}
-                        ast.Expr.Binary(_) => {}
-                        ast.Expr.Selector(_) => {}
-                        ast.Expr.Call(_) => {}
+                        _ => {}
                     }
                 }
             }
-            ast.Expr.Result(_) => {}
-            ast.Expr.SelfExpr(_) => {}
-            ast.Expr.Int(_) => {}
-            ast.Expr.Byte(_) => {}
-            ast.Expr.Bool(_) => {}
-            ast.Expr.String(_) => {}
-            ast.Expr.Interp(_) => {}
-            ast.Expr.StructLit(_) => {}
-            ast.Expr.Paren(_) => {}
-            ast.Expr.Deref(_) => {}
-            ast.Expr.Unary(_) => {}
-            ast.Expr.New(_) => {}
-            ast.Expr.NewSlice(_) => {}
-            ast.Expr.Index(_) => {}
-            ast.Expr.Slice(_) => {}
-            ast.Expr.Keep(_) => {}
-            ast.Expr.Binary(_) => {}
-            ast.Expr.Call(_) => {}
+            _ => {}
         }
     }
 
@@ -864,46 +829,11 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                                         }
                                     }
                                 }
-                                ast.Expr.Result(_) => {}
-                                ast.Expr.SelfExpr(_) => {}
-                                ast.Expr.Int(_) => {}
-                                ast.Expr.Byte(_) => {}
-                                ast.Expr.Bool(_) => {}
-                                ast.Expr.String(_) => {}
-                                ast.Expr.Interp(_) => {}
-                                ast.Expr.StructLit(_) => {}
-                                ast.Expr.Paren(_) => {}
-                                ast.Expr.Deref(_) => {}
-                                ast.Expr.Unary(_) => {}
-                                ast.Expr.New(_) => {}
-                                ast.Expr.NewSlice(_) => {}
-                                ast.Expr.Index(_) => {}
-                                ast.Expr.Slice(_) => {}
-                                ast.Expr.Keep(_) => {}
-                                ast.Expr.Binary(_) => {}
-                                ast.Expr.Selector(_) => {}
-                                ast.Expr.Call(_) => {}
+                                _ => {}
                             }
                         }
                     }
-                    ast.Expr.Result(_) => {}
-                    ast.Expr.SelfExpr(_) => {}
-                    ast.Expr.Int(_) => {}
-                    ast.Expr.Byte(_) => {}
-                    ast.Expr.Bool(_) => {}
-                    ast.Expr.String(_) => {}
-                    ast.Expr.Interp(_) => {}
-                    ast.Expr.StructLit(_) => {}
-                    ast.Expr.Paren(_) => {}
-                    ast.Expr.Deref(_) => {}
-                    ast.Expr.Unary(_) => {}
-                    ast.Expr.New(_) => {}
-                    ast.Expr.NewSlice(_) => {}
-                    ast.Expr.Index(_) => {}
-                    ast.Expr.Slice(_) => {}
-                    ast.Expr.Keep(_) => {}
-                    ast.Expr.Binary(_) => {}
-                    ast.Expr.Call(_) => {}
+                    _ => {}
                 }
             }
 
@@ -1041,41 +971,9 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             }
             return ExprRes { typ: op.sig.return_type, is_mut: false, depth: d }
         }
-        ast.Expr.Result(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.SelfExpr(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.Int(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.Byte(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.Bool(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.String(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.Interp(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.StructLit(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.Paren(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.Deref(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.Unary(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.New(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.NewSlice(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.Index(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.Slice(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.Keep(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.Binary(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
-        ast.Expr.Call(_) => { self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res() }
+        _ => {
+            self->#fail(call.pos, "expression is not callable")
+            return empty_expr_res()
+        }
     }
 }
