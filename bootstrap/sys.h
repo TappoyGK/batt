@@ -536,6 +536,7 @@ batt_PathKind batt_Fs_stat(batt_arena *arena, const batt_Fs *self, batt_text pat
 batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *self, batt_text path);
 batt_IoStatus batt_Fs_write_file(batt_arena *arena, batt_Fs *self, batt_text path, batt_text content);
 batt_DirListResult batt_Fs_list_dir(batt_arena *arena, batt_Fs *self, batt_text path);
+batt_IoStatus batt_Fs_mkdir_all(batt_arena *arena, batt_Fs *self, batt_text path);
 batt_PathResult batt_Fs_mkdir_temp(batt_arena *arena, batt_Fs *self, batt_text prefix);
 batt_IoStatus batt_Fs_remove_all(batt_arena *arena, batt_Fs *self, batt_text path);
 batt_PathResult batt_Fs_cwd(batt_arena *arena, const batt_Fs *self);

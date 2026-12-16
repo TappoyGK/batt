@@ -59,6 +59,7 @@ fn Fs.stat(path: text) -> PathKind
 fn Fs.#read_file(path: text) -> ReadResult
 fn Fs.#write_file(path: text, content: text) -> IoStatus
 fn Fs.#list_dir(path: text) -> DirListResult
+fn Fs.#mkdir_all(path: text) -> IoStatus
 fn Fs.#mkdir_temp(prefix: text) -> PathResult
 fn Fs.#remove_all(path: text) -> IoStatus
 fn Fs.cwd() -> PathResult
