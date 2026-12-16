@@ -448,7 +448,7 @@ static void argv_free(char **argv, size_t len) {
 }
 
 batt_ProcOutput batt_Proc_exec(batt_arena *arena, batt_Proc *, batt_slice_text argv) {
-    batt_ProcOutput fail = { .exit_code = -1, .stdout = BATT_TEXT(""), .stderr = BATT_TEXT("") };
+    batt_ProcOutput fail = { .exit_code = -1, .out = BATT_TEXT(""), .err = BATT_TEXT("") };
     if (argv.len == 0) {
         return fail;
     }
@@ -548,8 +548,8 @@ batt_ProcOutput batt_Proc_exec(batt_arena *arena, batt_Proc *, batt_slice_text a
     free(ebuf.data);
     return (batt_ProcOutput){
         .exit_code = code,
-        .stdout = out_t,
-        .stderr = err_t,
+        .out = out_t,
+        .err = err_t,
     };
 }
 

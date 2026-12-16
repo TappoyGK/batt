@@ -39,8 +39,8 @@ enum EnvResult {
 
 struct ProcOutput {
     exit_code: i64,
-    stdout: text,
-    stderr: text,
+    out: text,
+    err: text,
 }
 
 entry fn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64

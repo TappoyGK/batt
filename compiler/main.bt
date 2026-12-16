@@ -642,8 +642,8 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
                                                     ac = ac + 1
                                                     let res: ProcOutput = proc->#exec(argv[0:ac])
                                                     if res.exit_code != 0 {
-                                                        if res.stderr.len() > 0 {
-                                                            cli->#eprint(res.stderr)
+                                                        if res.err.len() > 0 {
+                                                            cli->#eprint(res.err)
                                                         } else {
                                                             cli->#eprintln("error: clang compilation failed")
                                                         }
