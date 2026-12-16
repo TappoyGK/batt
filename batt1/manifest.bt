@@ -1,0 +1,428 @@
+platform sys
+use diag
+use strbuf as sb
+use toml
+
+fn empty_build_config() -> BuildConfig {
+    let empty: text[] = new []
+    return BuildConfig {
+        pkg_config: empty,
+        cflags: empty,
+        ldflags: empty,
+    }
+}
+
+fn concat_text_slices(a: text[], b: text[]) -> text[] {
+    let total: i64 = a.len() + b.len()
+    if total == 0 {
+        let empty: text[] = new []
+        return empty
+    }
+    let out: mut text[] = new [""; total]
+    let mut i: i64 = 0
+    while i < a.len() {
+        out[i] = a[i]
+        i = i + 1
+    }
+    let mut j: i64 = 0
+    while j < b.len() {
+        out[a.len() + j] = b[j]
+        j = j + 1
+    }
+    return out[0:total]
+}
+
+fn split_byte(s: text, sep: u8) -> text[] {
+    let n: i64 = s.len()
+    if n == 0 {
+        let empty: text[] = new []
+        return empty
+    }
+    let mut cap: i64 = 8
+    let mut items: mut text[] = new [""; cap]
+    let mut count: i64 = 0
+    let mut start: i64 = 0
+    let mut i: i64 = 0
+    while i <= n {
+        if i == n || s.byte(i) == sep {
+            let part: text = s[start:i]
+            if part.len() > 0 {
+                if count == cap {
+                    let nc: i64 = cap * 2
+                    let ni: mut text[] = new [""; nc]
+                    let mut k: i64 = 0
+                    while k < count {
+                        ni[k] = items[k]
+                        k = k + 1
+                    }
+                    items = ni
+                    cap = nc
+                }
+                items[count] = part
+                count = count + 1
+            }
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return items[0:count]
+}
+
+fn split_fields(s: text) -> text[] {
+    let n: i64 = s.len()
+    let mut cap: i64 = 8
+    let mut items: mut text[] = new [""; cap]
+    let mut count: i64 = 0
+    let mut i: i64 = 0
+    while i < n {
+        while i < n && (s.byte(i) == ' ' || s.byte(i) == '\t' || s.byte(i) == '\r' || s.byte(i) == '\n') {
+            i = i + 1
+        }
+        if i >= n {
+            break
+        }
+        let start: i64 = i
+        while i < n && s.byte(i) != ' ' && s.byte(i) != '\t' && s.byte(i) != '\r' && s.byte(i) != '\n' {
+            i = i + 1
+        }
+        if count == cap {
+            let nc: i64 = cap * 2
+            let ni: mut text[] = new [""; nc]
+            let mut k: i64 = 0
+            while k < count {
+                ni[k] = items[k]
+                k = k + 1
+            }
+            items = ni
+            cap = nc
+        }
+        items[count] = s[start:i]
+        count = count + 1
+    }
+    return items[0:count]
+}
+
+fn BuildConfig.#apply_key(filename: text, line: i64, key: text, val: toml.Value) -> diag.Diag {
+    match val {
+        toml.Value.Str(_) => {
+            let mut b: sb.StrBuf = sb.make()
+            b.#push_text(key)
+            b.#push_text(": expected string array")
+            return diag.make(diag.make_pos(filename, line, 0), b.to_text())
+        }
+        toml.Value.StrList(arr) => {
+            if key.eq("pkg_config") {
+                self->pkg_config = arr
+                return diag.make(diag.make_pos("", 0, 0), "")
+            }
+            if key.eq("cflags") {
+                self->cflags = arr
+                return diag.make(diag.make_pos("", 0, 0), "")
+            }
+            if key.eq("ldflags") {
+                self->ldflags = arr
+                return diag.make(diag.make_pos("", 0, 0), "")
+            }
+            let mut b: sb.StrBuf = sb.make()
+            b.#push_text("unknown key '")
+            b.#push_text(key)
+            b.#push_byte('\'')
+            return diag.make(diag.make_pos(filename, line, 0), b.to_text())
+        }
+    }
+}
+
+fn parse_manifest(filename: text, content: text) -> ResolveResult {
+    match toml.parse(filename, content) {
+        toml.ParseResult.Err(d) => {
+            return ResolveResult.Err(d)
+        }
+        toml.ParseResult.Ok(doc) => {
+            let mut name: text = ""
+            let mut version: text = ""
+            let mut bp: text = ""
+            let mut impl_files: text[] = new []
+            let mut mock_files: text[] = new []
+            let mut build: BuildConfig = empty_build_config()
+
+            let dummy_os: OsBuildEntry = OsBuildEntry { os_name: "", config: empty_build_config() }
+            let mut os_cap: i64 = 4
+            let mut os_entries: mut OsBuildEntry[] = new [dummy_os; os_cap]
+            let mut os_cnt: i64 = 0
+
+            let mut i: i64 = 0
+            while i < doc.entries.len() {
+                let e: toml.Entry = doc.entries[i]
+                if e.section.len() == 0 {
+                    if e.key.eq("name") {
+                        match e.value {
+                            toml.Value.Str(s) => { name = s }
+                            toml.Value.StrList(_) => {
+                                return ResolveResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "name: expected string"))
+                            }
+                        }
+                    } else if e.key.eq("version") {
+                        match e.value {
+                            toml.Value.Str(s) => { version = s }
+                            toml.Value.StrList(_) => {
+                                return ResolveResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "version: expected string"))
+                            }
+                        }
+                    } else if e.key.eq("bp") {
+                        match e.value {
+                            toml.Value.Str(s) => { bp = s }
+                            toml.Value.StrList(_) => {
+                                return ResolveResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "bp: expected string"))
+                            }
+                        }
+                    } else if e.key.eq("impl") {
+                        match e.value {
+                            toml.Value.StrList(arr) => { impl_files = arr }
+                            toml.Value.Str(_) => {
+                                return ResolveResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "impl: expected string array"))
+                            }
+                        }
+                    } else if e.key.eq("mock") {
+                        match e.value {
+                            toml.Value.StrList(arr) => { mock_files = arr }
+                            toml.Value.Str(_) => {
+                                return ResolveResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "mock: expected string array"))
+                            }
+                        }
+                    } else {
+                        let mut b: sb.StrBuf = sb.make()
+                        b.#push_text("unknown key '")
+                        b.#push_text(e.key)
+                        b.#push_byte('\'')
+                        return ResolveResult.Err(diag.make(diag.make_pos(filename, e.line, 0), b.to_text()))
+                    }
+                } else if e.section.eq("build") {
+                    let err: diag.Diag = build.#apply_key(filename, e.line, e.key, e.value)
+                    if err.message.len() > 0 {
+                        return ResolveResult.Err(err)
+                    }
+                } else if e.section.starts_with("build.") {
+                    let os_key: text = e.section[6:]
+                    let mut found: i64 = -1
+                    let mut j: i64 = 0
+                    while j < os_cnt {
+                        if os_entries[j].os_name.eq(os_key) {
+                            found = j
+                            break
+                        }
+                        j = j + 1
+                    }
+                    if found < 0 {
+                        if os_cnt == os_cap {
+                            let nc: i64 = os_cap * 2
+                            let ne: mut OsBuildEntry[] = new [dummy_os; nc]
+                            let mut k: i64 = 0
+                            while k < os_cnt {
+                                ne[k] = os_entries[k]
+                                k = k + 1
+                            }
+                            os_entries = ne
+                            os_cap = nc
+                        }
+                        os_entries[os_cnt] = OsBuildEntry { os_name: os_key, config: empty_build_config() }
+                        found = os_cnt
+                        os_cnt = os_cnt + 1
+                    }
+                    let mut cfg: BuildConfig = os_entries[found].config
+                    let err: diag.Diag = cfg.#apply_key(filename, e.line, e.key, e.value)
+                    if err.message.len() > 0 {
+                        return ResolveResult.Err(err)
+                    }
+                    os_entries[found] = OsBuildEntry { os_name: os_key, config: cfg }
+                } else {
+                    let mut b: sb.StrBuf = sb.make()
+                    b.#push_text("unknown section [")
+                    b.#push_text(e.section)
+                    b.#push_byte(']')
+                    return ResolveResult.Err(diag.make(diag.make_pos(filename, e.line, 0), b.to_text()))
+                }
+                i = i + 1
+            }
+
+            if name.len() == 0 {
+                return ResolveResult.Err(diag.make(diag.make_pos(filename, 0, 0), "missing required field 'name'"))
+            }
+            if version.len() == 0 {
+                return ResolveResult.Err(diag.make(diag.make_pos(filename, 0, 0), "missing required field 'version'"))
+            }
+            if bp.len() == 0 {
+                return ResolveResult.Err(diag.make(diag.make_pos(filename, 0, 0), "missing required field 'bp'"))
+            }
+            if impl_files.len() == 0 {
+                return ResolveResult.Err(diag.make(diag.make_pos(filename, 0, 0), "'impl' must contain at least one file"))
+            }
+
+            return ResolveResult.Ok(Manifest {
+                dir: "",
+                name: name,
+                version: version,
+                bp: bp,
+                impl_files: impl_files,
+                mock_files: mock_files,
+                build: build,
+                build_os: os_entries[0:os_cnt],
+            })
+        }
+    }
+}
+
+fn resolve(fs: mut Fs*, env: mut Env*; platform_name: text, cli_paths: text[]) -> ResolveResult {
+    let mut env_paths: text[] = new []
+    match env->get("BATT_PLATFORM_PATH") {
+        EnvResult.Found(v) => {
+            env_paths = split_byte(v, ':')
+        }
+        EnvResult.NotFound => {}
+    }
+    let mut search: text[] = concat_text_slices(cli_paths, env_paths)
+    if search.len() == 0 {
+        search = new ["."]
+    }
+
+    let mut tried: sb.StrBuf = sb.make()
+    let mut i: i64 = 0
+    while i < search.len() {
+        let dir: text = sb.path_join(search[i], platform_name)
+        let manifest_path: text = sb.path_join(dir, "platform.toml")
+        if i > 0 {
+            tried.#push_text(", ")
+        }
+        tried.#push_text(manifest_path)
+        match fs->#read_file(manifest_path) {
+            ReadResult.Ok(content) => {
+                match parse_manifest(manifest_path, content) {
+                    ResolveResult.Err(d) => {
+                        return ResolveResult.Err(d)
+                    }
+                    ResolveResult.Ok(m) => {
+                        if !m.name.eq(platform_name) {
+                            let mut b: sb.StrBuf = sb.make()
+                            b.#push_text("manifest name '")
+                            b.#push_text(m.name)
+                            b.#push_text("' does not match platform '")
+                            b.#push_text(platform_name)
+                            b.#push_byte('\'')
+                            return ResolveResult.Err(diag.make(diag.make_pos(manifest_path, 0, 0), b.to_text()))
+                        }
+                        return ResolveResult.Ok(Manifest {
+                            dir: dir,
+                            name: m.name,
+                            version: m.version,
+                            bp: m.bp,
+                            impl_files: m.impl_files,
+                            mock_files: m.mock_files,
+                            build: m.build,
+                            build_os: m.build_os,
+                        })
+                    }
+                }
+            }
+            ReadResult.NotFound => {}
+            ReadResult.IoError => {
+                return ResolveResult.Err(diag.make(diag.make_pos(manifest_path, 0, 0), "failed to read platform.toml"))
+            }
+        }
+        i = i + 1
+    }
+
+    let mut msg: sb.StrBuf = sb.make()
+    msg.#push_text("platform '")
+    msg.#push_text(platform_name)
+    msg.#push_text("' not found (searched: ")
+    msg.#push_text(tried.to_text())
+    msg.#push_byte(')')
+    return ResolveResult.Err(diag.make(diag.make_pos("", 0, 0), msg.to_text()))
+}
+
+fn effective_build(m: Manifest, os_name: text) -> BuildConfig {
+    let mut os_key: text = os_name
+    if os_name.eq("darwin") {
+        os_key = "macos"
+    }
+    let mut pkg: text[] = m.build.pkg_config
+    let mut cflags: text[] = m.build.cflags
+    let mut ldflags: text[] = m.build.ldflags
+    let mut i: i64 = 0
+    while i < m.build_os.len() {
+        let os_entry: OsBuildEntry = m.build_os[i]
+        if os_entry.os_name.eq(os_key) {
+            pkg = concat_text_slices(pkg, os_entry.config.pkg_config)
+            cflags = concat_text_slices(cflags, os_entry.config.cflags)
+            ldflags = concat_text_slices(ldflags, os_entry.config.ldflags)
+        }
+        i = i + 1
+    }
+    return BuildConfig {
+        pkg_config: pkg,
+        cflags: cflags,
+        ldflags: ldflags,
+    }
+}
+
+fn resolve_build_flags(proc: mut Proc*; m: Manifest, os_name: text) -> FlagsResult {
+    let cfg: BuildConfig = effective_build(m, os_name)
+    let mut cflags: text[] = new []
+    let mut ldflags: text[] = new []
+    let mut i: i64 = 0
+    while i < cfg.pkg_config.len() {
+        let pkg: text = cfg.pkg_config[i]
+        let c_argv: text[] = new ["pkg-config", "--cflags", pkg]
+        let c_out: ProcOutput = proc->#exec(c_argv)
+        if c_out.exit_code != 0 {
+            let mut b: sb.StrBuf = sb.make()
+            b.#push_text("pkg-config --cflags ")
+            b.#push_text(pkg)
+            b.#push_text(" failed: ")
+            b.#push_text(sb.text_trim(c_out.stderr))
+            return FlagsResult.Err(diag.make(diag.make_pos("", 0, 0), b.to_text()))
+        }
+        cflags = concat_text_slices(cflags, split_fields(c_out.stdout))
+
+        let l_argv: text[] = new ["pkg-config", "--libs", pkg]
+        let l_out: ProcOutput = proc->#exec(l_argv)
+        if l_out.exit_code != 0 {
+            let mut b: sb.StrBuf = sb.make()
+            b.#push_text("pkg-config --libs ")
+            b.#push_text(pkg)
+            b.#push_text(" failed: ")
+            b.#push_text(sb.text_trim(l_out.stderr))
+            return FlagsResult.Err(diag.make(diag.make_pos("", 0, 0), b.to_text()))
+        }
+        ldflags = concat_text_slices(ldflags, split_fields(l_out.stdout))
+        i = i + 1
+    }
+    cflags = concat_text_slices(cflags, cfg.cflags)
+    ldflags = concat_text_slices(ldflags, cfg.ldflags)
+    return FlagsResult.Ok(ResolvedFlags {
+        cflags: cflags,
+        ldflags: ldflags,
+    })
+}
+
+fn bp_path(m: Manifest) -> text {
+    return sb.path_join(m.dir, m.bp)
+}
+
+fn impl_paths(m: Manifest) -> text[] {
+    let n: i64 = m.impl_files.len()
+    if n == 0 {
+        let empty: text[] = new []
+        return empty
+    }
+    let out: mut text[] = new [""; n]
+    let mut i: i64 = 0
+    while i < n {
+        out[i] = sb.path_join(m.dir, m.impl_files[i])
+        i = i + 1
+    }
+    return out[0:n]
+}
+
+fn modules_dir(m: Manifest) -> text {
+    return sb.path_join(m.dir, "modules")
+}
