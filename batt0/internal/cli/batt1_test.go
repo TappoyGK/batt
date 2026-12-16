@@ -347,7 +347,7 @@ func TestBatt1ManifestAndLoader(t *testing.T) {
 		t.Fatalf("batt1 load batt1 failed: %v\n%s", err, string(got))
 	}
 	wantBatt1 := strings.Join([]string{
-		"platform sys (0.1.0): 9 modules",
+		"platform sys (0.1.0): 10 modules",
 		"  strbuf (1 files)",
 		"  diag (1 files)",
 		"  toml (1 files)",
@@ -357,6 +357,7 @@ func TestBatt1ManifestAndLoader(t *testing.T) {
 		"  parser (4 files)",
 		"  manifest (1 files)",
 		"  loader (1 files)",
+		"  checker (5 files)",
 		"",
 	}, "\n")
 	if string(got) != wantBatt1 {
@@ -418,5 +419,105 @@ func TestBatt1ManifestAndLoader(t *testing.T) {
 		t.Fatalf("unexpected bundled module output:\n%s", string(got))
 	}
 }
+
+func TestBatt1Checker(t *testing.T) {
+	root := repoRoot(t)
+	platformsDir := filepath.Join(root, "platforms")
+	examplesDir := filepath.Join(root, "examples")
+	mainBT := filepath.Join(root, "batt1", "main.bt")
+	binPath := filepath.Join(t.TempDir(), "batt1")
+
+	var out, errBuf bytes.Buffer
+	if code := Run([]string{"build", mainBT, "-P", platformsDir, "-o", binPath}, IO{Stdout: &out, Stderr: &errBuf}); code != 0 {
+		t.Fatalf("build batt1 failed (code %d): %s", code, errBuf.String())
+	}
+
+	// Positive cases: batt1 itself, examples/hello, examples/loc
+	posCases := []struct {
+		name string
+		pdir string
+		file string
+	}{
+		{"batt1", platformsDir, mainBT},
+		{"hello", examplesDir, filepath.Join(examplesDir, "hello", "hello.bt")},
+		{"loc", examplesDir, filepath.Join(examplesDir, "loc", "loc.bt")},
+	}
+	for _, tc := range posCases {
+		cmd := exec.Command(binPath, "check", "-P", tc.pdir, tc.file)
+		got, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("batt1 check %s failed: %v\n%s", tc.name, err, string(got))
+		}
+	}
+
+	// Negative cases: core batt static safety checks
+	negCases := []struct {
+		name    string
+		src     string
+		wantSub string
+	}{
+		{
+			"type_mismatch",
+			"platform sys\nfn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {\n  let x: i64 = true\n  return x\n}\n",
+			"type mismatch",
+		},
+		{
+			"non_exhaustive_match",
+			"platform sys\nenum E { A, B }\nfn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {\n  let e: E = E.A\n  match e {\n    E.A => { return 0 }\n  }\n  return 1\n}\n",
+			"non-exhaustive match",
+		},
+		{
+			"unused_effect",
+			"platform sys\nfn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {\n  return 0\n}\n",
+			"unused effect parameter",
+		},
+		{
+			"missing_hash_on_mut_op",
+			"platform sys\nfn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {\n  cli->println(\"hi\")\n  return 0\n}\n",
+			"requires '#'",
+		},
+		{
+			"arena_escape_assign",
+			"platform sys\nfn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {\n  let mut p: i64* = new 1\n  arena {\n    p = new 2\n  }\n  return *p\n}\n",
+			"without 'keep'",
+		},
+		{
+			"arena_escape_via_mut_arg",
+			"platform sys\nstruct Box { p: i64* }\nfn set(b: mut Box*, v: i64) { b->p = new v }\nfn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {\n  let b: mut Box* = new Box { p: new 1 }\n  arena {\n    set(#b, 2)\n  }\n  return *(b->p)\n}\n",
+			"cannot pass outer mutable argument",
+		},
+		{
+			"deep_immutability",
+			"platform sys\nstruct Buf { data: mut i64[] }\nfn bad(p: Buf*) -> i64 {\n  let b: Buf = *p\n  return b.data[0]\n}\nfn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }\n",
+			"containing mutable references through read-only reference",
+		},
+		{
+			"value_cycle",
+			"platform sys\nstruct A { b: B }\nstruct B { a: A }\nfn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }\n",
+			"cyclic value type",
+		},
+		{
+			"effect_in_contract",
+			"platform sys\nfn f(cli: mut Cli*;) -> i64\n  requires cli->arg_count() >= 0\n{\n  return cli->arg_count()\n}\nfn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }\n",
+			"effect operation cannot be called inside a contract",
+		},
+	}
+
+	for _, tc := range negCases {
+		p := filepath.Join(t.TempDir(), tc.name+".bt")
+		if err := os.WriteFile(p, []byte(tc.src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(binPath, "check", "-P", platformsDir, p)
+		got, err := cmd.CombinedOutput()
+		if err == nil {
+			t.Fatalf("%s: expected check error, got success", tc.name)
+		}
+		if !strings.Contains(string(got), tc.wantSub) {
+			t.Fatalf("%s: error %q does not contain %q", tc.name, string(got), tc.wantSub)
+		}
+	}
+}
+
 
 
