@@ -1,0 +1,259 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestBatt1FoundationBuildAndRun(t *testing.T) {
+	root := repoRoot(t)
+	platformsDir := filepath.Join(root, "platforms")
+	mainBT := filepath.Join(root, "batt1", "main.bt")
+	binPath := filepath.Join(t.TempDir(), "batt1")
+
+	var out, errBuf bytes.Buffer
+	if code := Run([]string{"build", mainBT, "-P", platformsDir, "-o", binPath}, IO{Stdout: &out, Stderr: &errBuf}); code != 0 {
+		t.Fatalf("build batt1 failed (code %d): %s", code, errBuf.String())
+	}
+
+	// version
+	cmd := exec.Command(binPath, "version")
+	got, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("batt1 version failed: %v\n%s", err, string(got))
+	}
+	if string(got) != "batt 0.2.0-dev\n" {
+		t.Fatalf("version output = %q, want %q", string(got), "batt 0.2.0-dev\n")
+	}
+
+	// dump-toml with sections, comments, escapes, and string lists
+	tomlPath := filepath.Join(t.TempDir(), "sample.toml")
+	sampleTOML := `# header comment
+name = "demo"
+version = "0.1.0"
+impl = ["a.c", "b.c",] # trailing comma
+
+[build]
+cflags = ["-O2", "-DMSG=\"hi\""]
+
+[build.macos]
+ldflags = ["-framework", "Cocoa"]
+`
+	if err := os.WriteFile(tomlPath, []byte(sampleTOML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command(binPath, "dump-toml", tomlPath)
+	got, err = cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("batt1 dump-toml failed: %v\n%s", err, string(got))
+	}
+	want := strings.Join([]string{
+		"name = demo",
+		"version = 0.1.0",
+		"impl = [a.c, b.c]",
+		`[build] cflags = [-O2, -DMSG="hi"]`,
+		"[build.macos] ldflags = [-framework, Cocoa]",
+		"",
+	}, "\n")
+	if string(got) != want {
+		t.Fatalf("dump-toml output:\n%s\nwant:\n%s", string(got), want)
+	}
+
+	// dump-toml error case
+	badTOML := filepath.Join(t.TempDir(), "bad.toml")
+	if err := os.WriteFile(badTOML, []byte("no_equals_here\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command(binPath, "dump-toml", badTOML)
+	got, err = cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("expected dump-toml error, got success: %s", string(got))
+	}
+	if !strings.Contains(string(got), badTOML+":1: expected '='") {
+		t.Fatalf("unexpected error output: %q", string(got))
+	}
+}
+
+func TestSysPlatformAndBatt1Utils(t *testing.T) {
+	root := repoRoot(t)
+	platformsDir := filepath.Join(root, "platforms")
+	batt1Dir := filepath.Join(root, "batt1")
+
+	// Copy batt1 utility modules into a temp dir alongside a test driver.
+	workDir := t.TempDir()
+	for _, name := range []string{"strbuf.bh", "strbuf.bt", "diag.bh", "diag.bt"} {
+		data, err := os.ReadFile(filepath.Join(batt1Dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(workDir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	driver := `platform sys
+use strbuf as sb
+use diag
+
+fn assert_eq(cli: mut Cli*; label: text, got: text, want: text) -> bool {
+    if got.eq(want) {
+        return true
+    }
+    cli->#eprint("FAIL ")
+    cli->#eprint(label)
+    cli->#eprint(": got=")
+    cli->#eprint(got)
+    cli->#eprint(" want=")
+    cli->#eprintln(want)
+    return false
+}
+
+fn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64 {
+    let mut ok: bool = true
+
+    // strbuf & number formatting
+    ok = ok && assert_eq(#cli; "i64 zero", sb.i64_to_text(0), "0")
+    ok = ok && assert_eq(#cli; "i64 pos", sb.i64_to_text(123456), "123456")
+    ok = ok && assert_eq(#cli; "i64 neg", sb.i64_to_text(-42), "-42")
+    ok = ok && assert_eq(#cli; "i64 min", sb.i64_to_text(-9223372036854775807 - 1), "-9223372036854775808")
+
+    let mut esc: sb.StrBuf = sb.make()
+    esc.#push_c_escaped("a")
+    esc.#push_byte('|')
+    let mut raw: sb.StrBuf = sb.make()
+    raw.#push_byte('"')
+    raw.#push_byte('\\')
+    raw.#push_byte('\n')
+    esc.#push_c_escaped(raw.to_text())
+    ok = ok && assert_eq(#cli; "c_escaped", esc.to_text(), "a|".concat(esc.to_text()[2:]))
+    if esc.len() != 8 {
+        cli->#eprintln("FAIL c_escaped len")
+        ok = false
+    }
+
+    // path helpers
+    ok = ok && assert_eq(#cli; "path_join", sb.path_join("a/b", "c.bt"), "a/b/c.bt")
+    ok = ok && assert_eq(#cli; "path_dir", sb.path_dir("a/b/c.bt"), "a/b")
+    ok = ok && assert_eq(#cli; "path_base", sb.path_base("a/b/c.bt"), "c.bt")
+    ok = ok && assert_eq(#cli; "path_trim_ext", sb.path_trim_ext("a/b/c.bt"), "a/b/c")
+    ok = ok && assert_eq(#cli; "trim", sb.text_trim("  hello  "), "hello")
+
+    // diag
+    let d: diag.Diag = diag.make(diag.make_pos("foo.bt", 12, 3), "bad token")
+    ok = ok && assert_eq(#cli; "diag", diag.format(d), "foo.bt:12:3: bad token")
+
+    // Fs: mkdir_temp, write_file, stat, read_file, list_dir, remove_all
+    match fs->#mkdir_temp("batt_sys_test_") {
+        PathResult.Ok(tmp) => {
+            let p1: text = sb.path_join(tmp, "b.txt")
+            let p2: text = sb.path_join(tmp, "a.txt")
+            match fs->#write_file(p1, "hello") {
+                IoStatus.Ok => {}
+                IoStatus.Err => { ok = false }
+            }
+            match fs->#write_file(p2, "world") {
+                IoStatus.Ok => {}
+                IoStatus.Err => { ok = false }
+            }
+            match fs->stat(p1) {
+                PathKind.File => {}
+                PathKind.Missing => { ok = false }
+                PathKind.Dir => { ok = false }
+                PathKind.Other => { ok = false }
+            }
+            match fs->stat(tmp) {
+                PathKind.Dir => {}
+                PathKind.Missing => { ok = false }
+                PathKind.File => { ok = false }
+                PathKind.Other => { ok = false }
+            }
+            match fs->#read_file(p1) {
+                ReadResult.Ok(s) => {
+                    ok = ok && assert_eq(#cli; "read_file", s, "hello")
+                }
+                ReadResult.NotFound => { ok = false }
+                ReadResult.IoError => { ok = false }
+            }
+            match fs->#list_dir(tmp) {
+                DirListResult.Ok(names) => {
+                    if names.len() != 2 {
+                        ok = false
+                    } else {
+                        ok = ok && assert_eq(#cli; "list_dir[0]", names[0], "a.txt")
+                        ok = ok && assert_eq(#cli; "list_dir[1]", names[1], "b.txt")
+                    }
+                }
+                DirListResult.NotFound => { ok = false }
+                DirListResult.IoError => { ok = false }
+            }
+            match fs->#remove_all(tmp) {
+                IoStatus.Ok => {}
+                IoStatus.Err => { ok = false }
+            }
+            match fs->stat(tmp) {
+                PathKind.Missing => {}
+                PathKind.File => { ok = false }
+                PathKind.Dir => { ok = false }
+                PathKind.Other => { ok = false }
+            }
+        }
+        PathResult.IoError => {
+            cli->#eprintln("FAIL mkdir_temp")
+            ok = false
+        }
+    }
+
+    // Proc.exec
+    let argv: text[] = new ["/bin/echo", "hi-proc"]
+    let res: ProcOutput = proc->#exec(argv)
+    if res.exit_code != 0 {
+        ok = false
+    }
+    ok = ok && assert_eq(#cli; "proc stdout", sb.text_trim(res.stdout), "hi-proc")
+
+    // Env
+    match env->get("BATT_TEST_ENV_KEY") {
+        EnvResult.Found(v) => {
+            ok = ok && assert_eq(#cli; "env get", v, "env-ok")
+        }
+        EnvResult.NotFound => {
+            cli->#eprintln("FAIL env get")
+            ok = false
+        }
+    }
+    let osn: text = env->os_name()
+    if osn.len() == 0 {
+        ok = false
+    }
+
+    if !ok {
+        return 1
+    }
+    cli->#println("ALL OK")
+    return 0
+}
+`
+	driverPath := filepath.Join(workDir, "driver.bt")
+	if err := os.WriteFile(driverPath, []byte(driver), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	binPath := filepath.Join(workDir, "driver")
+	var out, errBuf bytes.Buffer
+	if code := Run([]string{"build", driverPath, "-P", platformsDir, "-o", binPath}, IO{Stdout: &out, Stderr: &errBuf}); code != 0 {
+		t.Fatalf("build driver failed (code %d): %s", code, errBuf.String())
+	}
+
+	cmd := exec.Command(binPath)
+	cmd.Env = append(os.Environ(), "BATT_TEST_ENV_KEY=env-ok")
+	got, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("driver failed: %v\n%s", err, string(got))
+	}
+	if string(got) != "ALL OK\n" {
+		t.Fatalf("driver output = %q, want %q", string(got), "ALL OK\n")
+	}
+}

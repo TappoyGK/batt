@@ -1,0 +1,24 @@
+use diag
+
+enum Value {
+    Str(text),
+    StrList(text[]),
+}
+
+struct Entry {
+    section: text,
+    key: text,
+    value: Value,
+    line: i64,
+}
+
+struct Document {
+    entries: Entry[],
+}
+
+enum ParseResult {
+    Ok(Document),
+    Err(diag.Diag),
+}
+
+fn parse(filename: text, content: text) -> ParseResult

@@ -1,0 +1,73 @@
+effect Cli
+effect Fs
+effect Proc
+effect Env
+
+enum PathKind {
+    Missing = 0,
+    File = 1,
+    Dir = 2,
+    Other = 3,
+}
+
+enum IoStatus {
+    Ok = 0,
+    Err = 1,
+}
+
+enum ReadResult {
+    Ok(text),
+    NotFound,
+    IoError,
+}
+
+enum DirListResult {
+    Ok(text[]),
+    NotFound,
+    IoError,
+}
+
+enum PathResult {
+    Ok(text),
+    IoError,
+}
+
+enum EnvResult {
+    Found(text),
+    NotFound,
+}
+
+struct ProcOutput {
+    exit_code: i64,
+    stdout: text,
+    stderr: text,
+}
+
+entry fn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64
+
+fn Cli.program_name() -> text
+fn Cli.arg_count() -> i64
+    ensures result >= 0
+fn Cli.arg(index: i64) -> text
+    requires index >= 0
+fn Cli.#print(value: text)
+fn Cli.#println(line: text)
+fn Cli.#eprint(value: text)
+fn Cli.#eprintln(line: text)
+
+fn Fs.stat(path: text) -> PathKind
+fn Fs.#read_file(path: text) -> ReadResult
+fn Fs.#write_file(path: text, content: text) -> IoStatus
+fn Fs.#list_dir(path: text) -> DirListResult
+fn Fs.#mkdir_temp(prefix: text) -> PathResult
+fn Fs.#remove_all(path: text) -> IoStatus
+fn Fs.cwd() -> PathResult
+fn Fs.abs_path(path: text) -> PathResult
+
+fn Proc.#exec(argv: text[]) -> ProcOutput
+    requires argv.len() > 0
+fn Proc.#run_passthrough(argv: text[]) -> i64
+    requires argv.len() > 0
+
+fn Env.get(name: text) -> EnvResult
+fn Env.os_name() -> text

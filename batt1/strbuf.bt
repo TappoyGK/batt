@@ -1,0 +1,228 @@
+fn make() -> StrBuf {
+    return with_cap(64)
+}
+
+fn with_cap(cap: i64) -> StrBuf {
+    let mut init_cap: i64 = cap
+    if init_cap < 16 {
+        init_cap = 16
+    }
+    return StrBuf {
+        data: new ['\0'; init_cap],
+        used: 0,
+    }
+}
+
+fn ensure_cap(b: mut StrBuf*, add: i64)
+    requires add >= 0
+{
+    let need: i64 = b->used + add
+    if need <= b->data.len() {
+        return
+    }
+    let mut next_cap: i64 = b->data.len()
+    if next_cap < 16 {
+        next_cap = 16
+    }
+    while next_cap < need {
+        next_cap = next_cap * 2
+    }
+    let next_data: mut u8[] = new ['\0'; next_cap]
+    let mut i: i64 = 0
+    while i < b->used {
+        next_data[i] = b->data[i]
+        i = i + 1
+    }
+    b->data = next_data
+}
+
+fn StrBuf.#push_byte(b: u8) {
+    ensure_cap(#self, 1)
+    self->data[self->used] = b
+    self->used = self->used + 1
+}
+
+fn StrBuf.#push_text(s: text) {
+    let n: i64 = s.len()
+    if n == 0 {
+        return
+    }
+    ensure_cap(#self, n)
+    let mut i: i64 = 0
+    while i < n {
+        self->data[self->used + i] = s.byte(i)
+        i = i + 1
+    }
+    self->used = self->used + n
+}
+
+fn StrBuf.#push_line(s: text) {
+    self->#push_text(s)
+    self->#push_byte('\n')
+}
+
+fn StrBuf.#push_i64(n: i64) {
+    if n == 0 {
+        self->#push_byte('0')
+        return
+    }
+    if n == -9223372036854775807 - 1 {
+        self->#push_text("-9223372036854775808")
+        return
+    }
+    let mut v: i64 = n
+    if v < 0 {
+        self->#push_byte('-')
+        v = -v
+    }
+    let digits: mut u8[] = new ['\0'; 24]
+    let mut count: i64 = 0
+    while v > 0 {
+        let d: i64 = v % 10
+        digits[count] = (48 + d).to_u8()
+        count = count + 1
+        v = v / 10
+    }
+    ensure_cap(#self, count)
+    let mut i: i64 = count - 1
+    while i >= 0 {
+        self->data[self->used] = digits[i]
+        self->used = self->used + 1
+        i = i - 1
+    }
+}
+
+fn StrBuf.#push_c_escaped(s: text) {
+    let n: i64 = s.len()
+    let mut i: i64 = 0
+    while i < n {
+        let ch: u8 = s.byte(i)
+        if ch == '\\' {
+            self->#push_byte('\\')
+            self->#push_byte('\\')
+        } else if ch == '"' {
+            self->#push_byte('\\')
+            self->#push_byte('"')
+        } else if ch == '\n' {
+            self->#push_byte('\\')
+            self->#push_byte('n')
+        } else if ch == '\r' {
+            self->#push_byte('\\')
+            self->#push_byte('r')
+        } else if ch == '\t' {
+            self->#push_byte('\\')
+            self->#push_byte('t')
+        } else if ch == '\0' {
+            self->#push_byte('\\')
+            self->#push_byte('0')
+        } else {
+            self->#push_byte(ch)
+        }
+        i = i + 1
+    }
+}
+
+fn StrBuf.to_text() -> text {
+    if self->used == 0 {
+        return ""
+    }
+    return self->data[0:self->used].to_text()
+}
+
+fn StrBuf.len() -> i64 {
+    return self->used
+}
+
+fn i64_to_text(n: i64) -> text {
+    let mut b: StrBuf = with_cap(24)
+    b.#push_i64(n)
+    return b.to_text()
+}
+
+fn is_ws(b: u8) -> bool {
+    return b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+fn text_trim(s: text) -> text {
+    let n: i64 = s.len()
+    let mut start: i64 = 0
+    while start < n && is_ws(s.byte(start)) {
+        start = start + 1
+    }
+    let mut end: i64 = n
+    while end > start && is_ws(s.byte(end - 1)) {
+        end = end - 1
+    }
+    return s[start:end]
+}
+
+fn text_index_byte(s: text, b: u8) -> i64 {
+    let n: i64 = s.len()
+    let mut i: i64 = 0
+    while i < n {
+        if s.byte(i) == b {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn text_last_index_byte(s: text, b: u8) -> i64 {
+    let mut i: i64 = s.len() - 1
+    while i >= 0 {
+        if s.byte(i) == b {
+            return i
+        }
+        i = i - 1
+    }
+    return -1
+}
+
+fn path_join(a: text, b: text) -> text {
+    if a.len() == 0 || a.eq(".") {
+        return b
+    }
+    if b.len() == 0 {
+        return a
+    }
+    if b.byte(0) == '/' {
+        return b
+    }
+    if a.byte(a.len() - 1) == '/' {
+        return a.concat(b)
+    }
+    let mut buf: StrBuf = with_cap(a.len() + 1 + b.len())
+    buf.#push_text(a)
+    buf.#push_byte('/')
+    buf.#push_text(b)
+    return buf.to_text()
+}
+
+fn path_dir(p: text) -> text {
+    let idx: i64 = text_last_index_byte(p, '/')
+    if idx < 0 {
+        return "."
+    }
+    if idx == 0 {
+        return "/"
+    }
+    return p[0:idx]
+}
+
+fn path_base(p: text) -> text {
+    let idx: i64 = text_last_index_byte(p, '/')
+    if idx < 0 {
+        return p
+    }
+    return p[idx + 1:]
+}
+
+fn path_trim_ext(p: text) -> text {
+    let slash: i64 = text_last_index_byte(p, '/')
+    let dot: i64 = text_last_index_byte(p, '.')
+    if dot <= slash + 1 {
+        return p
+    }
+    return p[0:dot]
+}
