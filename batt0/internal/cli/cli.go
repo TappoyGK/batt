@@ -73,6 +73,7 @@ type commonOpts struct {
 	platformPaths []string
 	cc            string
 	output        string
+	noContracts   bool
 	unchecked     bool
 	file          string
 	appArgs       []string
@@ -115,6 +116,11 @@ func parseArgs(cmd string, args []string) (*commonOpts, error) {
 				return nil, fmt.Errorf("%s requires an output path", a)
 			}
 			opts.output = args[i]
+		case "--no-contracts":
+			if cmd != "build" && cmd != "run" {
+				return nil, fmt.Errorf("--no-contracts is only allowed with build or run")
+			}
+			opts.noContracts = true
 		case "--unchecked":
 			if cmd != "build" && cmd != "run" {
 				return nil, fmt.Errorf("--unchecked is only allowed with build or run")
@@ -281,6 +287,9 @@ func compileBinary(opts *commonOpts, outBin string, stdio IO) error {
 	}
 
 	ccArgs := []string{"-std=c23", "-I", tmpDir}
+	if opts.noContracts {
+		ccArgs = append(ccArgs, "-DBATT_NO_CONTRACTS")
+	}
 	if opts.unchecked {
 		ccArgs = append(ccArgs, "-DBATT_UNCHECKED")
 	}

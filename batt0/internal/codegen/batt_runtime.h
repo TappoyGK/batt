@@ -7,6 +7,9 @@
 #include <string.h>
 
 #ifdef BATT_UNCHECKED
+#ifndef BATT_NO_CONTRACTS
+#define BATT_NO_CONTRACTS
+#endif
 #define _BATT_ASSERT(cond, msg) ((void)0)
 #define _BATT_ASSERT_AT(cond, msg, file, line) do { (void)(file); (void)(line); } while (0)
 #else
@@ -18,6 +21,123 @@ static inline void _batt_fail(const char *file, int line, const char *msg) {
 #define _BATT_ASSERT(cond, msg) do { if (!(cond)) { _batt_fail(__FILE__, __LINE__, (msg)); } } while (0)
 #define _BATT_ASSERT_AT(cond, msg, file, line) do { if (!(cond)) { _batt_fail((file), (line), (msg)); } } while (0)
 #endif
+
+#ifdef BATT_NO_CONTRACTS
+#define _BATT_CONTRACT(cond, msg) ((void)0)
+#define _BATT_CONTRACT_AT(cond, msg, file, line) do { (void)(file); (void)(line); } while (0)
+#else
+#define _BATT_CONTRACT(cond, msg) _BATT_ASSERT((cond), (msg))
+#define _BATT_CONTRACT_AT(cond, msg, file, line) _BATT_ASSERT_AT((cond), (msg), (file), (line))
+#endif
+
+static inline int64_t _batt_add_i64_at(int64_t a, int64_t b, const char *file, int line) {
+#ifdef BATT_UNCHECKED
+    (void)file; (void)line;
+    return a + b;
+#else
+    int64_t r = 0;
+    _BATT_ASSERT_AT(!__builtin_add_overflow(a, b, &r), "i64 addition overflow", file, line);
+    return r;
+#endif
+}
+#define batt_add_i64(a, b) _batt_add_i64_at((a), (b), __FILE__, __LINE__)
+
+static inline int64_t _batt_sub_i64_at(int64_t a, int64_t b, const char *file, int line) {
+#ifdef BATT_UNCHECKED
+    (void)file; (void)line;
+    return a - b;
+#else
+    int64_t r = 0;
+    _BATT_ASSERT_AT(!__builtin_sub_overflow(a, b, &r), "i64 subtraction overflow", file, line);
+    return r;
+#endif
+}
+#define batt_sub_i64(a, b) _batt_sub_i64_at((a), (b), __FILE__, __LINE__)
+
+static inline int64_t _batt_mul_i64_at(int64_t a, int64_t b, const char *file, int line) {
+#ifdef BATT_UNCHECKED
+    (void)file; (void)line;
+    return a * b;
+#else
+    int64_t r = 0;
+    _BATT_ASSERT_AT(!__builtin_mul_overflow(a, b, &r), "i64 multiplication overflow", file, line);
+    return r;
+#endif
+}
+#define batt_mul_i64(a, b) _batt_mul_i64_at((a), (b), __FILE__, __LINE__)
+
+static inline int64_t _batt_neg_i64_at(int64_t a, const char *file, int line) {
+#ifdef BATT_UNCHECKED
+    (void)file; (void)line;
+    return -a;
+#else
+    _BATT_ASSERT_AT(a != INT64_MIN, "i64 negation overflow", file, line);
+    return -a;
+#endif
+}
+#define batt_neg_i64(a) _batt_neg_i64_at((a), __FILE__, __LINE__)
+
+static inline int64_t _batt_div_i64_at(int64_t a, int64_t b, const char *file, int line) {
+    _BATT_ASSERT_AT(b != 0, "division by zero", file, line);
+    _BATT_ASSERT_AT(!(a == INT64_MIN && b == -1), "i64 division overflow", file, line);
+    return a / b;
+}
+#define batt_div_i64(a, b) _batt_div_i64_at((a), (b), __FILE__, __LINE__)
+
+static inline int64_t _batt_mod_i64_at(int64_t a, int64_t b, const char *file, int line) {
+    _BATT_ASSERT_AT(b != 0, "division by zero", file, line);
+    _BATT_ASSERT_AT(!(a == INT64_MIN && b == -1), "i64 remainder overflow", file, line);
+    return a % b;
+}
+#define batt_mod_i64(a, b) _batt_mod_i64_at((a), (b), __FILE__, __LINE__)
+
+static inline uint8_t _batt_add_u8_at(uint8_t a, uint8_t b, const char *file, int line) {
+#ifdef BATT_UNCHECKED
+    (void)file; (void)line;
+    return (uint8_t)(a + b);
+#else
+    uint8_t r = 0;
+    _BATT_ASSERT_AT(!__builtin_add_overflow(a, b, &r), "u8 addition overflow", file, line);
+    return r;
+#endif
+}
+#define batt_add_u8(a, b) _batt_add_u8_at((a), (b), __FILE__, __LINE__)
+
+static inline uint8_t _batt_sub_u8_at(uint8_t a, uint8_t b, const char *file, int line) {
+#ifdef BATT_UNCHECKED
+    (void)file; (void)line;
+    return (uint8_t)(a - b);
+#else
+    uint8_t r = 0;
+    _BATT_ASSERT_AT(!__builtin_sub_overflow(a, b, &r), "u8 subtraction overflow", file, line);
+    return r;
+#endif
+}
+#define batt_sub_u8(a, b) _batt_sub_u8_at((a), (b), __FILE__, __LINE__)
+
+static inline uint8_t _batt_mul_u8_at(uint8_t a, uint8_t b, const char *file, int line) {
+#ifdef BATT_UNCHECKED
+    (void)file; (void)line;
+    return (uint8_t)(a * b);
+#else
+    uint8_t r = 0;
+    _BATT_ASSERT_AT(!__builtin_mul_overflow(a, b, &r), "u8 multiplication overflow", file, line);
+    return r;
+#endif
+}
+#define batt_mul_u8(a, b) _batt_mul_u8_at((a), (b), __FILE__, __LINE__)
+
+static inline uint8_t _batt_div_u8_at(uint8_t a, uint8_t b, const char *file, int line) {
+    _BATT_ASSERT_AT(b != 0, "division by zero", file, line);
+    return (uint8_t)(a / b);
+}
+#define batt_div_u8(a, b) _batt_div_u8_at((a), (b), __FILE__, __LINE__)
+
+static inline uint8_t _batt_mod_u8_at(uint8_t a, uint8_t b, const char *file, int line) {
+    _BATT_ASSERT_AT(b != 0, "division by zero", file, line);
+    return (uint8_t)(a % b);
+}
+#define batt_mod_u8(a, b) _batt_mod_u8_at((a), (b), __FILE__, __LINE__)
 
 typedef struct {
     const uint8_t *ptr;

@@ -548,7 +548,7 @@ func (em *emitter) emitNamedRefinedPredFunc(b *strings.Builder, nt *checker.Name
 	if pos.File == "" || pos.Line <= 0 {
 		pos = d.Pos
 	}
-	b.WriteString("#ifndef BATT_UNCHECKED\n")
+	b.WriteString("#ifndef BATT_NO_CONTRACTS\n")
 	em.emitLine(b, pos)
 	fmt.Fprintf(b, "static inline bool _batt_pred_%s(%s _batt_self) {\n", nt.SliceKey, baseCType)
 	em.emitLine(b, pos)
@@ -828,15 +828,15 @@ func emitSourceWithOptions(prog *checker.CheckedProgram, headerName string, emit
 }
 
 func (em *emitter) emitRefinementCheck(b *strings.Builder, pos token.Pos, typeName, exprStr, indent string) {
-	b.WriteString("#ifndef BATT_UNCHECKED\n")
+	b.WriteString("#ifndef BATT_NO_CONTRACTS\n")
 	em.emitLine(b, pos)
-	fmt.Fprintf(b, "%s_BATT_ASSERT(_batt_pred_%s(%s), \"refinement failed: %s\");\n", indent, typeName, exprStr, typeName)
+	fmt.Fprintf(b, "%s_BATT_CONTRACT(_batt_pred_%s(%s), \"refinement failed: %s\");\n", indent, typeName, exprStr, typeName)
 	b.WriteString("#endif\n")
 }
 
 func (em *emitter) emitRefinementCheckAt(b *strings.Builder, typeName, exprStr, indent string) {
-	b.WriteString("#ifndef BATT_UNCHECKED\n")
-	fmt.Fprintf(b, "%s_BATT_ASSERT_AT(_batt_pred_%s(%s), \"refinement failed: %s\", _batt_file, _batt_line);\n", indent, typeName, exprStr, typeName)
+	b.WriteString("#ifndef BATT_NO_CONTRACTS\n")
+	fmt.Fprintf(b, "%s_BATT_CONTRACT_AT(_batt_pred_%s(%s), \"refinement failed: %s\", _batt_file, _batt_line);\n", indent, typeName, exprStr, typeName)
 	b.WriteString("#endif\n")
 }
 
@@ -968,7 +968,7 @@ func emitContractChecksIndented(b *strings.Builder, em *emitter, contracts []ast
 	if len(matching) == 0 {
 		return
 	}
-	b.WriteString("#ifndef BATT_UNCHECKED\n")
+	b.WriteString("#ifndef BATT_NO_CONTRACTS\n")
 	kind := "requires"
 	if wantEnsures {
 		kind = "ensures"
@@ -980,11 +980,11 @@ func emitContractChecksIndented(b *strings.Builder, em *emitter, contracts []ast
 			if cl.Pos.File != "" && cl.Pos.Line > 0 {
 				msg = fmt.Sprintf("%s failed: %s (declared at %s:%d)", kind, label, cl.Pos.File, cl.Pos.Line)
 			}
-			fmt.Fprintf(b, "%s_BATT_ASSERT_AT((%s), %s, _batt_file, _batt_line);\n", indent, cond, cStringLit(msg))
+			fmt.Fprintf(b, "%s_BATT_CONTRACT_AT((%s), %s, _batt_file, _batt_line);\n", indent, cond, cStringLit(msg))
 		} else {
 			em.emitLine(b, cl.Pos)
 			msg := fmt.Sprintf("%s failed: %s", kind, label)
-			fmt.Fprintf(b, "%s_BATT_ASSERT((%s), %s);\n", indent, cond, cStringLit(msg))
+			fmt.Fprintf(b, "%s_BATT_CONTRACT((%s), %s);\n", indent, cond, cStringLit(msg))
 		}
 	}
 	b.WriteString("#endif\n")
@@ -1341,7 +1341,7 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 	case *ast.UnaryExpr:
 		switch e.Op {
 		case token.MINUS:
-			return "(-(" + em.emitExpr(e.Expr) + "))"
+			return "batt_neg_i64(" + em.emitExpr(e.Expr) + ")"
 		case token.BANG:
 			return "(!(" + em.emitExpr(e.Expr) + "))"
 		}
@@ -1352,6 +1352,27 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 			if lt.Named != nil && lt.Named.Underlying().Kind == checker.KindTaggedEnum {
 				return fmt.Sprintf("((%s).tag %s (%s).tag)", em.emitExpr(e.Left), e.Op.String(), em.emitExpr(e.Right))
 			}
+		}
+		switch e.Op {
+		case token.PLUS, token.MINUS, token.STAR, token.SLASH, token.PERCENT:
+			suffix := "i64"
+			if lt := em.prog.ExprTypes[e.Left]; lt.Named != nil && lt.Named.Underlying().Kind == checker.KindU8 {
+				suffix = "u8"
+			}
+			var opName string
+			switch e.Op {
+			case token.PLUS:
+				opName = "add"
+			case token.MINUS:
+				opName = "sub"
+			case token.STAR:
+				opName = "mul"
+			case token.SLASH:
+				opName = "div"
+			case token.PERCENT:
+				opName = "mod"
+			}
+			return fmt.Sprintf("batt_%s_%s(%s, %s)", opName, suffix, em.emitExpr(e.Left), em.emitExpr(e.Right))
 		}
 		return fmt.Sprintf("(%s %s %s)", em.emitExpr(e.Left), e.Op.String(), em.emitExpr(e.Right))
 	case *ast.SelectorExpr:

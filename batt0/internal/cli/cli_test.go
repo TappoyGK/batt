@@ -1028,5 +1028,96 @@ fn app_main(_: mut Dev*;) -> Status {
 			t.Fatalf("expected zero compiler/runtime stderr, got:\n%s", errBuf.String())
 		}
 	})
+
+	t.Run("no_contracts_skips_contracts_but_keeps_safety_checks", func(t *testing.T) {
+		p := writeBT("nocontracts_oob.bt", `platform cplat
+fn need_pos(x: i64) -> i64
+    requires x > 0
+{
+    let a: i64[] = new [1, 2]
+    return a[5]
+}
+fn app_main(_: mut Dev*;) -> Status {
+    let _v: i64 = need_pos(0)
+    return Status.Ok
+}
+`)
+		// Default: fails on requires first (line 9)
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"run", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 || !strings.Contains(errBuf.String(), "requires failed: need_pos") {
+			t.Fatalf("expected requires failure in default run (code=%d): stderr=%s", code, errBuf.String())
+		}
+
+		// With --no-contracts: skips requires, still catches slice index out of bounds at line 6!
+		out.Reset()
+		errBuf.Reset()
+		code = Run([]string{"run", "--no-contracts", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected --no-contracts to still trap out-of-bounds access, got 0")
+		}
+		want := p + ":6: slice index out of bounds"
+		if !strings.Contains(errBuf.String(), want) {
+			t.Fatalf("expected stderr to contain %q, got:\n%s", want, errBuf.String())
+		}
+	})
+
+	t.Run("overflow_and_div_by_zero_runtime_checks", func(t *testing.T) {
+		cases := []struct {
+			name    string
+			body    string
+			wantLine string
+			wantMsg string
+		}{
+			{
+				name: "add_overflow",
+				body: `    let x: i64 = 9223372036854775807
+    let _y: i64 = x + 1`,
+				wantLine: "4",
+				wantMsg:  "i64 addition overflow",
+			},
+			{
+				name: "neg_overflow",
+				body: `    let x: i64 = -9223372036854775807 - 1
+    let _y: i64 = -x`,
+				wantLine: "4",
+				wantMsg:  "i64 negation overflow",
+			},
+			{
+				name: "div_by_zero",
+				body: `    let z: i64 = 0
+    let _y: i64 = 10 / z`,
+				wantLine: "4",
+				wantMsg:  "division by zero",
+			},
+			{
+				name: "mod_by_zero",
+				body: `    let z: i64 = 0
+    let _y: i64 = 10 % z`,
+				wantLine: "4",
+				wantMsg:  "division by zero",
+			},
+			{
+				name: "div_overflow",
+				body: `    let m: i64 = -9223372036854775807 - 1
+    let _y: i64 = m / -1`,
+				wantLine: "4",
+				wantMsg:  "i64 division overflow",
+			},
+		}
+		for _, tc := range cases {
+			p := writeBT(tc.name+".bt", "platform cplat\nfn app_main(_: mut Dev*;) -> Status {\n"+tc.body+"\n    return Status.Ok\n}\n")
+			var out, errBuf bytes.Buffer
+			// Must still catch under --no-contracts as well as default
+			code := Run([]string{"run", "--no-contracts", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+			if code == 0 {
+				t.Fatalf("%s: expected non-zero exit under --no-contracts, got 0", tc.name)
+			}
+			want := p + ":" + tc.wantLine + ": " + tc.wantMsg
+			if !strings.Contains(errBuf.String(), want) {
+				t.Fatalf("%s: expected stderr to contain %q, got:\n%s", tc.name, want, errBuf.String())
+			}
+		}
+	})
 }
 

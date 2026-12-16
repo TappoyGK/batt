@@ -47,15 +47,17 @@ batt <command> [options] <file> [-- <args>...]
 | オプション | 説明 |
 | --- | --- |
 | `-o, --output <path>` | 出力バイナリのパスを指定する |
-| `--unchecked` | 実行時の契約（`requires` / `ensures` / `where`）および境界・範囲検査を無効化する（`-DBATT_UNCHECKED`） |
+| `--no-contracts` | 契約・精緻型（`requires` / `ensures` / `where`）の実行時検査のみを無効化する（`-DBATT_NO_CONTRACTS`）。境界・オーバーフロー・ゼロ除算の安全性検査は残る |
+| `--unchecked` | 契約・精緻型に加えて、境界・範囲・オーバーフロー・ゼロ除算の安全性検査もすべて無効化する（`-DBATT_UNCHECKED`） |
 
-`platform.toml` の `impl` と `[build]`（`pkg_config`・`cflags`・`ldflags`・OS 別設定）を用いて Clang でコンパイル・リンクする。既定では契約・精緻型・境界・範囲検査が有効で、違反時は元の `.bt` / `.bh` / `.bp` 位置とメッセージを標準エラー出力へ出して `abort()` する。
+`platform.toml` の `impl` と `[build]`（`pkg_config`・`cflags`・`ldflags`・OS 別設定）を用いて Clang でコンパイル・リンクする。既定では契約・精緻型および安全性検査（境界・範囲・オーバーフロー・ゼロ除算）が有効で、違反時は元の `.bt` / `.bh` / `.bp` 位置とメッセージを標準エラー出力へ出して `abort()` する。無効化オプションは単に検査を省くだけであり、コンパイラへの最適化仮定（`assume` 等）には用いない。
 
 ### `run`
 
 | オプション | 説明 |
 | --- | --- |
-| `--unchecked` | 実行時の契約（`requires` / `ensures` / `where`）および境界・範囲検査を無効化する（`-DBATT_UNCHECKED`） |
+| `--no-contracts` | 契約・精緻型の実行時検査のみを無効化する（`-DBATT_NO_CONTRACTS`） |
+| `--unchecked` | 契約・精緻型および安全性検査をすべて無効化する（`-DBATT_UNCHECKED`） |
 
 `build` と同様に一時バイナリを生成して実行する。`--` 以降の引数はそのままアプリケーションの実行バイナリへ渡される。終了コードは実行したアプリケーションの終了コードを返す。
 
@@ -77,8 +79,9 @@ batt check hello.bt -P ./platforms
 # ビルドして実行（-- 以降はアプリへの引数）
 batt run hello.bt -P ./platforms -- --verbose
 
-# バイナリを出力（実行時検査あり / リリース用 --unchecked）
+# バイナリを出力（全検査あり / 契約のみ無効化 / 全検査無効化）
 batt build hello.bt -P ./platforms -o ./hello
+batt build --no-contracts hello.bt -P ./platforms -o ./hello
 batt build --unchecked hello.bt -P ./platforms -o ./hello
 
 # プラットフォーム宣言から共通ヘッダを生成
