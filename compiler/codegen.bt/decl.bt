@@ -92,15 +92,6 @@ fn find_field_idx(nt: checker.NamedType, name: text) -> i64 {
     return -1
 }
 
-fn find_enum_val_idx(nt: checker.NamedType, name: text) -> i64 {
-    let mut i: i64 = 0
-    while i < nt.enum_values.len() {
-        if nt.enum_values[i].name.eq(name) { return i }
-        i = i + 1
-    }
-    return -1
-}
-
 fn find_variant_idx(nt: checker.NamedType, name: text) -> i64 {
     let mut i: i64 = 0
     while i < nt.variants.len() {

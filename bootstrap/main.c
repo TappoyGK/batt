@@ -391,7 +391,6 @@ static int64_t batt_fn_run_check(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
             batt_arena_leave(arena, _batt_am_0);
             return _batt_result;
         }
-        batt_arena_leave(arena, _batt_am_0);
     }
     return INT64_C(0);
 }
@@ -441,7 +440,6 @@ static int64_t batt_fn_run_emit_bp(batt_arena *arena, batt_Cli *cli, batt_Fs *fs
             batt_arena_leave(arena, _batt_am_1);
             return _batt_result;
         }
-        batt_arena_leave(arena, _batt_am_1);
     }
     return INT64_C(1);
 }
@@ -620,7 +618,6 @@ static int64_t batt_fn_run_emit(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, b
             batt_arena_leave(arena, _batt_am_2);
             return _batt_result;
         }
-        batt_arena_leave(arena, _batt_am_2);
     }
     return INT64_C(1);
 }
@@ -1147,7 +1144,6 @@ static int64_t batt_fn_run_build(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
             batt_arena_leave(arena, _batt_am_3);
             return _batt_result;
         }
-        batt_arena_leave(arena, _batt_am_3);
     }
     return INT64_C(1);
 }
@@ -1193,7 +1189,6 @@ static int64_t batt_fn_run_exec(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, b
             batt_arena_leave(arena, _batt_am_4);
             return _batt_result;
         }
-        batt_arena_leave(arena, _batt_am_4);
     }
     return INT64_C(1);
 }

@@ -219,7 +219,6 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                 }
                 ast.OptExpr.None => {
                     if e.elems.len() == 0 {
-                        let sk: text = self->prog.types[elem_t.type_id].slice_key
                         let res_t: checker.Type = checker.Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_t.type_id }
                         let ct: text = c_resolved_type(self->prog.types, res_t)
                         return EmittedExpr {

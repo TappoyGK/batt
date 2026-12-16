@@ -373,7 +373,9 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             self->arena_mark_cnt = self->arena_mark_cnt + 1
             self->#emit_block_stmts(#b, s.body->stmts, inner)
             self->arena_mark_cnt = self->arena_mark_cnt - 1
-            b->#push_line("#{inner}batt_arena_leave(arena, #{mark_name});")
+            if !stmts_end_with_return_or_continue(s.body->stmts) {
+                b->#push_line("#{inner}batt_arena_leave(arena, #{mark_name});")
+            }
             b->#push_line("#{indent}}")
         }
         ast.Stmt.Break(pos) => {
