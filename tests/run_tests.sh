@@ -110,7 +110,7 @@ check_parse_err "bad_bp" ".bp" 'let x = 1\n' "expected platform declaration"
 echo "=== 3. Manifest & Module Loader ==="
 load_out="$("$BATT" load -P "$ROOT/platforms" "$ROOT/compiler/main.bt")"
 assert_contains "load compiler" "$load_out" "platform sys (0.1.0): 11 modules"
-assert_contains "load compiler codegen" "$load_out" "  codegen (5 files)"
+assert_contains "load compiler codegen" "$load_out" "  codegen (6 files)"
 
 loc_load_out="$(BATT_PLATFORM_PATH="$ROOT/examples" "$BATT" load "$ROOT/examples/loc/loc.bt")"
 assert_contains "load loc via env" "$loc_load_out" "platform loc (0.1.0): 2 modules"
@@ -241,10 +241,11 @@ else
     fail "runtime default requires" "expected failure"
 fi
 
-"$BATT" run --no-contracts -P "$ROOT/platforms" "$WORK/rtcheck.bt" && pass "runtime --no-contracts skips requires"
+"$BATT" build --no-contracts -P "$ROOT/platforms" -o "$WORK/rtcheck_nc" "$WORK/rtcheck.bt"
+"$WORK/rtcheck_nc" && pass "runtime --no-contracts skips requires"
 
 set +e
-rt2="$("$BATT" run --no-contracts -P "$ROOT/platforms" "$WORK/rtcheck.bt" -- oob 2>&1)"
+rt2="$("$WORK/rtcheck_nc" oob 2>&1)"
 rc2=$?
 set -e
 if [ "$rc2" -ne 0 ]; then
@@ -254,7 +255,7 @@ else
 fi
 
 set +e
-rt3="$("$BATT" run --no-contracts -P "$ROOT/platforms" "$WORK/rtcheck.bt" -- div0 2>&1)"
+rt3="$("$WORK/rtcheck_nc" div0 2>&1)"
 rc3=$?
 set -e
 if [ "$rc3" -ne 0 ]; then

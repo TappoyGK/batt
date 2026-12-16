@@ -250,6 +250,31 @@ batt_DirListResult batt_Fs_list_dir(batt_arena *arena, batt_Fs *, batt_text path
     };
 }
 
+batt_IoStatus batt_Fs_mkdir_all(batt_arena *, batt_Fs *, batt_text path) {
+    char *cpath = text_to_cstr(path);
+    if (cpath == NULL || cpath[0] == '\0') {
+        free(cpath);
+        return batt_IoStatus_Err;
+    }
+    size_t len = strlen(cpath);
+    for (size_t i = 1; i < len; i++) {
+        if (cpath[i] == '/') {
+            cpath[i] = '\0';
+            if (mkdir(cpath, 0755) != 0 && errno != EEXIST) {
+                free(cpath);
+                return batt_IoStatus_Err;
+            }
+            cpath[i] = '/';
+        }
+    }
+    if (mkdir(cpath, 0755) != 0 && errno != EEXIST) {
+        free(cpath);
+        return batt_IoStatus_Err;
+    }
+    free(cpath);
+    return batt_IoStatus_Ok;
+}
+
 batt_PathResult batt_Fs_mkdir_temp(batt_arena *arena, batt_Fs *, batt_text prefix) {
     const char *tmp = getenv("TMPDIR");
     if (tmp == NULL || tmp[0] == '\0') {
