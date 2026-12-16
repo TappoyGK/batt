@@ -85,6 +85,7 @@ type commonOpts struct {
 	cbmc          string
 	output        string
 	unchecked     bool
+	verbose       bool
 	unwind        int
 	maxLen        int
 	ci            bool
@@ -149,6 +150,11 @@ func parseArgs(cmd string, args []string) (*commonOpts, error) {
 				return nil, fmt.Errorf("--ci is only allowed with the verify command")
 			}
 			opts.ci = true
+		case "--verbose":
+			if cmd != "verify" {
+				return nil, fmt.Errorf("--verbose is only allowed with the verify command")
+			}
+			opts.verbose = true
 		case "--max-len":
 			if cmd != "verify" {
 				return nil, fmt.Errorf("--max-len is only allowed with the verify command")
@@ -353,10 +359,10 @@ func compileBinary(opts *commonOpts, outBin string, stdio IO) error {
 	headerPath := filepath.Join(tmpDir, headerName)
 	appCPath := filepath.Join(tmpDir, "app.c")
 
-	if err := os.WriteFile(headerPath, []byte(codegen.EmitHeader(prog.Platform)), 0o644); err != nil {
+	if err := os.WriteFile(headerPath, []byte(codegen.EmitHeaderWithLines(prog.Platform)), 0o644); err != nil {
 		return err
 	}
-	if err := os.WriteFile(appCPath, []byte(codegen.EmitSource(prog, headerName)), 0o644); err != nil {
+	if err := os.WriteFile(appCPath, []byte(codegen.EmitSourceWithLines(prog, headerName)), 0o644); err != nil {
 		return err
 	}
 
@@ -558,7 +564,7 @@ func runVerify(args []string, stdio IO) int {
 
 	headerName := m.Name + ".h"
 	headerPath := filepath.Join(tmpDir, headerName)
-	if err := os.WriteFile(headerPath, []byte(codegen.EmitHeader(prog.Platform)), 0o644); err != nil {
+	if err := os.WriteFile(headerPath, []byte(codegen.EmitHeaderWithLines(prog.Platform)), 0o644); err != nil {
 		fmt.Fprintf(stdio.Stderr, "error: %v\n", err)
 		return 1
 	}
@@ -603,7 +609,7 @@ func runVerify(args []string, stdio IO) int {
 	if len(pureFuncs) > 0 {
 		pureCPath := filepath.Join(tmpDir, "pure.c")
 		var combined bytes.Buffer
-		combined.WriteString(codegen.EmitSource(prog, headerName))
+		combined.WriteString(codegen.EmitSourceWithLines(prog, headerName))
 		for _, fi := range pureFuncs {
 			combined.WriteString(codegen.EmitPureHarness(prog, fi))
 		}
@@ -620,7 +626,7 @@ func runVerify(args []string, stdio IO) int {
 			if fi.Module != "" {
 				label = fi.Module + "." + label
 			}
-			if code := runCBMCUnit(opts.cbmc, tmpDir, []string{pureCPath}, "batt_verify_"+fi.CName, baseArgs, opts.ci, maxLen, useLoopContracts, label, fi.Decl, opts.timeoutSec, stdio); code != 0 {
+			if code := runCBMCUnit(opts.cbmc, tmpDir, []string{pureCPath}, "batt_verify_"+fi.CName, baseArgs, opts.ci, maxLen, useLoopContracts, opts.verbose, label, fi.Decl, opts.timeoutSec, stdio); code != 0 {
 				return code
 			}
 		}
@@ -644,7 +650,7 @@ func runVerify(args []string, stdio IO) int {
 				useLoopContracts = true
 			}
 		}
-		if code := runCBMCUnit(opts.cbmc, tmpDir, srcFiles, "", baseArgs, opts.ci, maxLen, useLoopContracts, "main", entryFn, opts.timeoutSec, stdio); code != 0 {
+		if code := runCBMCUnit(opts.cbmc, tmpDir, srcFiles, "", baseArgs, opts.ci, maxLen, useLoopContracts, opts.verbose, "main", entryFn, opts.timeoutSec, stdio); code != 0 {
 			return code
 		}
 	}
@@ -653,7 +659,7 @@ func runVerify(args []string, stdio IO) int {
 	return 0
 }
 
-func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, baseArgs []string, ci bool, maxLen int, useLoopContracts bool, label string, fn *ast.FuncDecl, timeoutSec int, stdio IO) int {
+func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, baseArgs []string, ci bool, maxLen int, useLoopContracts bool, verbose bool, label string, fn *ast.FuncDecl, timeoutSec int, stdio IO) int {
 	ctx := context.Background()
 	var cancel context.CancelFunc
 	if timeoutSec > 0 {
@@ -674,7 +680,7 @@ func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, ba
 		gotoCCArgs = append(gotoCCArgs, srcFiles...)
 		if entryFunc != "" {
 			wrapperPath := filepath.Join(tmpDir, label+"_main.c")
-			wrapperSrc := fmt.Sprintf("extern void %s(void);\nint main(void) { %s(); return 0; }\n", entryFunc, entryFunc)
+			wrapperSrc := fmt.Sprintf("#line 1 \"<batt generated>\"\nextern void %s(void);\nint main(void) { %s(); return 0; }\n", entryFunc, entryFunc)
 			if err := os.WriteFile(wrapperPath, []byte(wrapperSrc), 0o644); err != nil {
 				fmt.Fprintf(stdio.Stderr, "error: failed to write harness wrapper: %v\n", err)
 				return 1
@@ -709,6 +715,7 @@ func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, ba
 		}
 		cbmcArgs = append(cbmcArgs, baseArgs...)
 	}
+	cbmcArgs = append(cbmcArgs, "--json-ui", "--trace")
 
 	outBuf.Reset()
 	errBuf.Reset()
@@ -725,11 +732,17 @@ func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, ba
 	}
 	if err != nil {
 		fmt.Fprintf(stdio.Stdout, "[batt verify] %-16s ... FAIL (%.2fs)\n", label, elapsed.Seconds())
-		if outBuf.Len() > 0 {
-			stdio.Stdout.Write(outBuf.Bytes())
+		failures := parseCBMCFailures(outBuf.Bytes())
+		for _, f := range failures {
+			fmt.Fprintf(stdio.Stdout, "%s:%s: %s\n", f.File, f.Line, f.Message)
 		}
-		if errBuf.Len() > 0 {
-			stdio.Stderr.Write(errBuf.Bytes())
+		if verbose || len(failures) == 0 {
+			if outBuf.Len() > 0 {
+				stdio.Stdout.Write(outBuf.Bytes())
+			}
+			if errBuf.Len() > 0 {
+				stdio.Stderr.Write(errBuf.Bytes())
+			}
 		}
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			return exitErr.ExitCode()
