@@ -2,6 +2,29 @@
 
 batt の変更履歴を記録します。
 
+## [0.2.1] - 2026-12-16
+
+セルフホスティング後の開発体制へ移行し、Go 依存を完全に撤廃しました（Clang のみでビルド・テスト・3 段階自己検証が完結）。あわせてモジュール単位の分割コンパイルと `.o` キャッシュを導入し、ビルドを大幅に高速化しました。
+
+### 追加
+
+- **C23 ブートストラップ基盤（`bootstrap/`, `Makefile`）**
+  - C23 シード（`bootstrap/sys.h`, `bootstrap/batt.c`）と `Makefile`（`make bootstrap`, `make selfhost`, `make test`, `make loc`, `make update-bootstrap`, `make clean`）を追加
+- **モジュール分割コンパイル＋コンテンツハッシュ `.o` キャッシュ**
+  - `build` / `run` 時に共通ヘッダ（`_batt_common.h`）＋モジュール単位の `.c` → `.o` キャッシュ（`BATT_CACHE_DIR` / `$TMPDIR/batt_cache`）へ分割コンパイルし、`compiler/main.bt` の再ビルドを約 7.6 倍高速化（466 ms → 61.6 ms）
+  - `platforms/sys` に汎用操作 `Fs.#mkdir_all` を追加
+- **Go 非依存テストスイート（`tests/run_tests.sh`）**
+  - CLI・パーサ・ローダー・型検査・サンプル・2 段階実行時検査・`--unchecked` ビルド・3 段階セルフホスト不動点検証の 37 項目を Clang と `batt` のみで実行（約 4.0 秒）
+
+### 変更
+
+- セルフホスティング処理系ディレクトリを `batt1/` から `compiler/` へリネーム
+- `platforms/sys/sys.bp` の `ProcOutput` フィールドを `stdout`/`stderr` から `out`/`err` へ変更（`--unchecked` 時の macOS `<stdio.h>` マクロ衝突を解消）
+
+### 削除
+
+- 初代 Go 実装 `batt0/` を削除（`v0.1.0` / `v0.2.0` タグに保存）
+
 ## [0.2.0] - 2026-12-16
 
 batt 自身によるセルフホスティング処理系 `batt1`（全 11 モジュール）および汎用 OS/CLI プラットフォーム `platforms/sys/` を実装し、3 段階ブートストラップ（Stage 1 → Stage 2 → Stage 3）の不動点（生成ヘッダ・生成 C23 のバイト完全一致）を達成しました。
