@@ -21,7 +21,7 @@ import (
 	"batt0/internal/token"
 )
 
-const Version = "0.1.0-batt0.9"
+const Version = "0.1.0-batt0.10"
 
 type IO struct {
 	Stdout io.Writer
@@ -84,7 +84,9 @@ type commonOpts struct {
 	cc            string
 	cbmc          string
 	output        string
+	unchecked     bool
 	unwind        int
+	maxLen        int
 	ci            bool
 	timeoutSec    int
 	mocks         []string
@@ -137,11 +139,29 @@ func parseArgs(cmd string, args []string) (*commonOpts, error) {
 				return nil, fmt.Errorf("%s requires an output path", a)
 			}
 			opts.output = args[i]
+		case "--unchecked":
+			if cmd != "build" && cmd != "run" {
+				return nil, fmt.Errorf("--unchecked is only allowed with build or run")
+			}
+			opts.unchecked = true
 		case "--ci":
 			if cmd != "verify" {
 				return nil, fmt.Errorf("--ci is only allowed with the verify command")
 			}
 			opts.ci = true
+		case "--max-len":
+			if cmd != "verify" {
+				return nil, fmt.Errorf("--max-len is only allowed with the verify command")
+			}
+			i++
+			if i >= len(args) {
+				return nil, fmt.Errorf("--max-len requires an integer")
+			}
+			n, err := strconv.Atoi(args[i])
+			if err != nil || n <= 0 {
+				return nil, fmt.Errorf("--max-len must be a positive integer")
+			}
+			opts.maxLen = n
 		case "--timeout":
 			if cmd != "verify" {
 				return nil, fmt.Errorf("--timeout is only allowed with the verify command")
@@ -347,6 +367,9 @@ func compileBinary(opts *commonOpts, outBin string, stdio IO) error {
 	}
 
 	ccArgs := []string{"-std=c23", "-I", tmpDir}
+	if opts.unchecked {
+		ccArgs = append(ccArgs, "-DBATT_UNCHECKED")
+	}
 	ccArgs = append(ccArgs, pkgCFlags...)
 	ccArgs = append(ccArgs, bcfg.CFlags...)
 	ccArgs = append(ccArgs, appCPath)
@@ -516,6 +539,10 @@ func runVerify(args []string, stdio IO) int {
 	if unwind == 0 {
 		unwind = vcfg.Unwind
 	}
+	maxLen := opts.maxLen
+	if maxLen == 0 {
+		maxLen = vcfg.MaxLen
+	}
 
 	mockPaths := opts.mocks
 	if len(mockPaths) == 0 {
@@ -540,6 +567,7 @@ func runVerify(args []string, stdio IO) int {
 	if opts.ci {
 		extraArgs = append(extraArgs, "-DBATT_VERIFY_CI")
 	}
+	extraArgs = append(extraArgs, fmt.Sprintf("-DBATT_VERIFY_MAX_LEN=%d", maxLen))
 	baseArgs := BuildCBMCBaseArgs(unwind, extraArgs)
 	profileName := "default"
 	if opts.ci {
@@ -562,9 +590,9 @@ func runVerify(args []string, stdio IO) int {
 	}
 
 	if len(mockPaths) > 0 {
-		fmt.Fprintf(stdio.Stdout, "[batt verify] scope: full program (with mock, modular), profile=%s, unwind=%d\n", profileName, unwind)
+		fmt.Fprintf(stdio.Stdout, "[batt verify] scope: full program (with mock, modular), profile=%s, unwind=%d, max_len=%d\n", profileName, unwind, maxLen)
 	} else {
-		fmt.Fprintf(stdio.Stdout, "[batt verify] scope: pure functions only (no platform mock; effect/entry functions not verified), profile=%s, unwind=%d\n", profileName, unwind)
+		fmt.Fprintf(stdio.Stdout, "[batt verify] scope: pure functions only (no platform mock; effect/entry functions not verified), profile=%s, unwind=%d, max_len=%d\n", profileName, unwind, maxLen)
 		if len(pureFuncs) == 0 {
 			fmt.Fprintln(stdio.Stdout, "[batt verify] no pure functions to verify")
 			return 0
@@ -592,7 +620,7 @@ func runVerify(args []string, stdio IO) int {
 			if fi.Module != "" {
 				label = fi.Module + "." + label
 			}
-			if code := runCBMCUnit(opts.cbmc, tmpDir, []string{pureCPath}, "batt_verify_"+fi.CName, baseArgs, opts.ci, useLoopContracts, label, fi.Decl, opts.timeoutSec, stdio); code != 0 {
+			if code := runCBMCUnit(opts.cbmc, tmpDir, []string{pureCPath}, "batt_verify_"+fi.CName, baseArgs, opts.ci, maxLen, useLoopContracts, label, fi.Decl, opts.timeoutSec, stdio); code != 0 {
 				return code
 			}
 		}
@@ -616,7 +644,7 @@ func runVerify(args []string, stdio IO) int {
 				useLoopContracts = true
 			}
 		}
-		if code := runCBMCUnit(opts.cbmc, tmpDir, srcFiles, "", baseArgs, opts.ci, useLoopContracts, "main", entryFn, opts.timeoutSec, stdio); code != 0 {
+		if code := runCBMCUnit(opts.cbmc, tmpDir, srcFiles, "", baseArgs, opts.ci, maxLen, useLoopContracts, "main", entryFn, opts.timeoutSec, stdio); code != 0 {
 			return code
 		}
 	}
@@ -625,7 +653,7 @@ func runVerify(args []string, stdio IO) int {
 	return 0
 }
 
-func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, baseArgs []string, ci bool, useLoopContracts bool, label string, fn *ast.FuncDecl, timeoutSec int, stdio IO) int {
+func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, baseArgs []string, ci bool, maxLen int, useLoopContracts bool, label string, fn *ast.FuncDecl, timeoutSec int, stdio IO) int {
 	ctx := context.Background()
 	var cancel context.CancelFunc
 	if timeoutSec > 0 {
@@ -639,7 +667,7 @@ func runCBMCUnit(cbmcBin, tmpDir string, srcFiles []string, entryFunc string, ba
 	if useLoopContracts {
 		gbPath := filepath.Join(tmpDir, label+".gb")
 		instPath := filepath.Join(tmpDir, label+"_inst.gb")
-		gotoCCArgs := []string{"-D__CPROVER__", "-I", tmpDir}
+		gotoCCArgs := []string{"-D__CPROVER__", fmt.Sprintf("-DBATT_VERIFY_MAX_LEN=%d", maxLen), "-I", tmpDir}
 		if ci {
 			gotoCCArgs = append(gotoCCArgs, "-DBATT_VERIFY_CI")
 		}

@@ -947,6 +947,75 @@ fn run(_: mut E*;) -> Status {
 }`,
 			wantSub: "without 'keep'",
 		},
+		{
+			name: "direct value cycle in struct",
+			bt: `platform test
+struct Bad { next: Bad }
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "cyclic value type",
+		},
+		{
+			name: "mutual direct value cycle between struct and enum",
+			bt: `platform test
+struct A { b: B }
+enum B { Wrap(A), Empty }
+fn run(_: mut E*;) -> Status {
+    return Status.Ok
+}`,
+			wantSub: "cyclic value type",
+		},
+		{
+			name: "arena outer mut pointer with reference passed to call",
+			bt: `platform test
+struct Box { p: i64* }
+fn set(b: mut Box*, v: i64) {
+    b->p = new v
+}
+fn run(_: mut E*;) -> Status {
+    let b: mut Box* = new Box { p: new 1 }
+    arena {
+        set(#b, 42)
+    }
+    return Status.Ok
+}`,
+			wantSub: "cannot pass outer mutable argument",
+		},
+		{
+			name: "arena outer mut pointer with reference mutating method call",
+			bt: `platform test
+struct Box { p: i64* }
+fn Box.#set(v: i64) {
+    self->p = new v
+}
+fn run(_: mut E*;) -> Status {
+    let b: mut Box* = new Box { p: new 1 }
+    arena {
+        b->#set(42)
+    }
+    return Status.Ok
+}`,
+			wantSub: "cannot call mutating method",
+		},
+		{
+			name: "arena outer mut slice with reference passed to call",
+			bt: `platform test
+struct Box { p: i64* }
+fn put(xs: mut Box[], v: i64) {
+    if xs.len() > 0 {
+        xs[0] = Box { p: new v }
+    }
+}
+fn run(_: mut E*;) -> Status {
+    let xs: mut Box[] = new [Box { p: new 1 }]
+    arena {
+        put(#xs, 42)
+    }
+    return Status.Ok
+}`,
+			wantSub: "cannot pass outer mutable argument",
+		},
 	}
 
 	for _, tc := range cases {
@@ -958,5 +1027,27 @@ fn run(_: mut E*;) -> Status {
 		if !strings.Contains(err.Error(), tc.wantSub) {
 			t.Errorf("%s: error %q does not contain %q", tc.name, err.Error(), tc.wantSub)
 		}
+	}
+}
+
+func TestArenaOuterValueOnlyMutAllowed(t *testing.T) {
+	bt := `platform test
+struct Counter { n: i64 }
+fn inc(c: mut Counter*) {
+    c->n = c->n + 1
+}
+fn Counter.#bump() {
+    self->n = self->n + 1
+}
+fn run(_: mut E*;) -> Status {
+    let c: mut Counter* = new Counter { n: 0 }
+    arena {
+        inc(#c)
+        c->#bump()
+    }
+    return Status.Ok
+}`
+	if _, err := checkPair(t, sampleBP, bt); err != nil {
+		t.Fatalf("unexpected error for value-only outer mut pointer in arena: %v", err)
 	}
 }
