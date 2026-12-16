@@ -29,8 +29,10 @@ fn expr_pos(e: Expr) -> diag.Pos {
 fn stmt_pos(s: Stmt) -> diag.Pos {
     match s {
         Stmt.Let(x) => { return x.pos }
+        Stmt.LetElse(x) => { return x.pos }
         Stmt.Assign(x) => { return x.pos }
         Stmt.If(x) => { return x.pos }
+        Stmt.IfLet(x) => { return x.pos }
         Stmt.While(x) => { return x.pos }
         Stmt.Match(x) => { return x.pos }
         Stmt.Arena(x) => { return x.pos }
