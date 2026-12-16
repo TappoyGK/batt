@@ -15906,7 +15906,7 @@ int64_t batt_app_main(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *
     }
     batt_text cmd = _batt_call_Cli_arg(arena, cli, INT64_C(0), __FILE__, __LINE__);
     if ((batt_text_eq(cmd, BATT_TEXT("version")) || batt_text_eq(cmd, BATT_TEXT("--version"))) || batt_text_eq(cmd, BATT_TEXT("-v"))) {
-        batt_Cli_println(arena, cli, BATT_TEXT("batt 0.2.0"));
+        batt_Cli_println(arena, cli, BATT_TEXT("batt 0.2.1"));
         return INT64_C(0);
     }
     if ((batt_text_eq(cmd, BATT_TEXT("help")) || batt_text_eq(cmd, BATT_TEXT("--help"))) || batt_text_eq(cmd, BATT_TEXT("-h"))) {
