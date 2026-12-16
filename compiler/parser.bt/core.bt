@@ -63,12 +63,7 @@ fn Parser.#fail(pos: diag.Pos, msg: text) {
 }
 
 fn Parser.#fail_expected(pos: diag.Pos, expected: text, got: token.Kind) {
-    let mut b: sb.StrBuf = sb.make()
-    b.#push_text("expected ")
-    b.#push_text(expected)
-    b.#push_text(", got ")
-    b.#push_text(token.kind_name(got))
-    self->#fail(pos, b.to_text())
+    self->#fail(pos, "expected #{expected}, got #{token.kind_name(got)}")
 }
 
 fn Parser.#expect(kind: token.Kind) -> token.Token {

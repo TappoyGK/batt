@@ -530,11 +530,7 @@ fn lex(filename: text, src: text) -> LexResult {
         } else if ch == ']' {
             tokens.#push(token.Token { kind: token.Kind.RBrack, lit: "]", pos: p })
         } else {
-            let mut msg: sb.StrBuf = sb.make()
-            msg.#push_text("unexpected character '")
-            msg.#push_byte(ch)
-            msg.#push_byte('\'')
-            return LexResult.Err(diag.make(p, msg.to_text()))
+            return LexResult.Err(diag.make(p, "unexpected character '#{single_byte_text(ch)}'"))
         }
         line_has_token = true
         i = i + 1

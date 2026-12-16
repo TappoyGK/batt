@@ -1,7 +1,6 @@
 platform sys
 use ast
 use diag
-use strbuf as sb
 
 fn ends_with_terminating(stmts: ast.Stmt[]) -> bool {
     if stmts.len() == 0 {
@@ -125,11 +124,7 @@ fn Checker.#check_func_body(fid: i64) {
     while ei < self->eff_cnt {
         let ep: EffParamInfo = self->eff_params[ei]
         if !ep.used {
-            let mut msg: sb.StrBuf = sb.make()
-            msg.#push_text("unused effect parameter '")
-            msg.#push_text(ep.name)
-            msg.#push_text("' (use '_' if intentionally unused)")
-            self->#fail(ep.pos, msg.to_text())
+            self->#fail(ep.pos, "unused effect parameter '#{ep.name}' (use '_' if intentionally unused)")
             self->var_cnt = 0
             self->scope_level = 0
             self->eff_cnt = 0
@@ -139,11 +134,7 @@ fn Checker.#check_func_body(fid: i64) {
     }
 
     if fi.sig.has_return && !ends_with_terminating(stmts) {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("function '")
-        msg.#push_text(fi.name)
-        msg.#push_text("' may exit without returning a value")
-        self->#fail(fi.decl.pos, msg.to_text())
+        self->#fail(fi.decl.pos, "function '#{fi.name}' may exit without returning a value")
     }
 
     self->var_cnt = 0
@@ -171,10 +162,7 @@ fn Checker.#check_if_stmt(s: ast.IfStmt) {
     let cond: ExprRes = self->#check_expr_expected(s.cond, true, bool_t)
     if self->has_err { return }
     if !type_equal(type_underlying(self->types[0:self->type_cnt], cond.typ), bool_t) {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("if condition must be bool, got ")
-        msg.#push_text(type_str(self->types[0:self->type_cnt], cond.typ))
-        self->#fail(ast.expr_pos(*s.cond), msg.to_text())
+        self->#fail(ast.expr_pos(*s.cond), "if condition must be bool, got #{type_str(self->types[0:self->type_cnt], cond.typ)}")
         return
     }
     self->#check_block(s.then_block)
@@ -210,24 +198,13 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             let val: ExprRes = self->#check_expr_expected(s.value, has_exp, exp_t)
             if self->has_err { return }
             if type_is_effect(self->types[0:self->type_cnt], val.typ) {
-                let mut msg: sb.StrBuf = sb.make()
-                msg.#push_text("effect type ")
-                msg.#push_text(type_str(self->types[0:self->type_cnt], val.typ))
-                msg.#push_text(" cannot be bound to a local variable")
-                self->#fail(s.pos, msg.to_text())
+                self->#fail(s.pos, "effect type #{type_str(self->types[0:self->type_cnt], val.typ)} cannot be bound to a local variable")
                 return
             }
             let mut final_t: Type = val.typ
             if has_exp {
                 if !type_compatible(self->types[0:self->type_cnt], val.typ, exp_t) {
-                    let mut msg: sb.StrBuf = sb.make()
-                    msg.#push_text("variable '")
-                    msg.#push_text(s.name)
-                    msg.#push_text("' type mismatch: got ")
-                    msg.#push_text(type_str(self->types[0:self->type_cnt], val.typ))
-                    msg.#push_text(", want ")
-                    msg.#push_text(type_str(self->types[0:self->type_cnt], exp_t))
-                    self->#fail(s.pos, msg.to_text())
+                    self->#fail(s.pos, "variable '#{s.name}' type mismatch: got #{type_str(self->types[0:self->type_cnt], val.typ)}, want #{type_str(self->types[0:self->type_cnt], exp_t)}")
                     return
                 }
                 final_t = exp_t
@@ -265,21 +242,14 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         }
                         let vi: i64 = self->lookup_var(pf.ptr_name)
                         if vi < 0 {
-                            let mut msg: sb.StrBuf = sb.make()
-                            msg.#push_text("undefined variable '")
-                            msg.#push_text(pf.ptr_name)
-                            msg.#push_byte('\'')
-                            self->#fail(s.pos, msg.to_text())
+                            self->#fail(s.pos, "undefined variable '#{pf.ptr_name}'")
                             return
                         }
                         pt = self->vars[vi].typ
                         p_depth = self->vars[vi].val_depth
                     }
                     if !pt.is_ptr || !pt.is_mut {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("cannot assign field through non-mutable pointer type ")
-                        msg.#push_text(type_str(self->types[0:self->type_cnt], pt))
-                        self->#fail(s.pos, msg.to_text())
+                        self->#fail(s.pos, "cannot assign field through non-mutable pointer type #{type_str(self->types[0:self->type_cnt], pt)}")
                         return
                     }
                     let u: i64 = underlying_id(self->types[0:self->type_cnt], pt.type_id)
@@ -290,13 +260,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     }
                     let fidx: i64 = find_field(nt, pf.field_name)
                     if fidx < 0 {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("struct '")
-                        msg.#push_text(nt.name)
-                        msg.#push_text("' has no field '")
-                        msg.#push_text(pf.field_name)
-                        msg.#push_byte('\'')
-                        self->#fail(s.pos, msg.to_text())
+                        self->#fail(s.pos, "struct '#{nt.name}' has no field '#{pf.field_name}'")
                         return
                     }
                     let ft: Type = nt.fields[fidx].typ
@@ -329,14 +293,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             let val_r: ExprRes = self->#check_expr_expected(s.value, true, ft)
                             if self->has_err { return }
                             if !type_compatible(self->types[0:self->type_cnt], val_r.typ, ft) {
-                                let mut msg: sb.StrBuf = sb.make()
-                                msg.#push_text("field assignment type mismatch for '")
-                                msg.#push_text(pf.field_name)
-                                msg.#push_text("': got ")
-                                msg.#push_text(type_str(self->types[0:self->type_cnt], val_r.typ))
-                                msg.#push_text(", want ")
-                                msg.#push_text(type_str(self->types[0:self->type_cnt], ft))
-                                self->#fail(s.pos, msg.to_text())
+                                self->#fail(s.pos, "field assignment type mismatch for '#{pf.field_name}': got #{type_str(self->types[0:self->type_cnt], val_r.typ)}, want #{type_str(self->types[0:self->type_cnt], ft)}")
                                 return
                             }
                             if type_contains_arena_ref(self->types[0:self->type_cnt], ft) && val_r.depth > p_depth {
@@ -353,11 +310,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     }
                     let vi: i64 = self->lookup_var(ix.name)
                     if vi < 0 {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("undefined variable '")
-                        msg.#push_text(ix.name)
-                        msg.#push_byte('\'')
-                        self->#fail(s.pos, msg.to_text())
+                        self->#fail(s.pos, "undefined variable '#{ix.name}'")
                         return
                     }
                     let v: VarInfo = self->vars[vi]
@@ -411,20 +364,12 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     }
                     let vi: i64 = self->lookup_var(root)
                     if vi < 0 {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("undefined variable '")
-                        msg.#push_text(root)
-                        msg.#push_byte('\'')
-                        self->#fail(s.pos, msg.to_text())
+                        self->#fail(s.pos, "undefined variable '#{root}'")
                         return
                     }
                     let v: VarInfo = self->vars[vi]
                     if !v.is_mut {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("cannot assign to immutable variable '")
-                        msg.#push_text(root)
-                        msg.#push_byte('\'')
-                        self->#fail(s.pos, msg.to_text())
+                        self->#fail(s.pos, "cannot assign to immutable variable '#{root}'")
                         return
                     }
                     let mut cur_t: Type = v.typ
@@ -447,23 +392,12 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     let val_r: ExprRes = self->#check_expr_expected(s.value, true, cur_t)
                     if self->has_err { return }
                     if !type_compatible(self->types[0:self->type_cnt], val_r.typ, cur_t) {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("assignment type mismatch for '")
-                        msg.#push_text(root)
-                        msg.#push_text("': got ")
-                        msg.#push_text(type_str(self->types[0:self->type_cnt], val_r.typ))
-                        msg.#push_text(", want ")
-                        msg.#push_text(type_str(self->types[0:self->type_cnt], cur_t))
-                        self->#fail(s.pos, msg.to_text())
+                        self->#fail(s.pos, "assignment type mismatch for '#{root}': got #{type_str(self->types[0:self->type_cnt], val_r.typ)}, want #{type_str(self->types[0:self->type_cnt], cur_t)}")
                         return
                     }
                     if type_contains_arena_ref(self->types[0:self->type_cnt], cur_t) {
                         if val_r.depth > v.decl_depth {
-                            let mut msg: sb.StrBuf = sb.make()
-                            msg.#push_text("cannot assign arena-local value to outer variable '")
-                            msg.#push_text(root)
-                            msg.#push_text("' without 'keep'")
-                            self->#fail(s.pos, msg.to_text())
+                            self->#fail(s.pos, "cannot assign arena-local value to outer variable '#{root}' without 'keep'")
                             return
                         }
                         if val_r.depth > v.val_depth {
@@ -605,10 +539,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             }
 
             if seen_cnt != total {
-                let mut msg: sb.StrBuf = sb.make()
-                msg.#push_text("non-exhaustive match on ")
-                msg.#push_text(et.name)
-                self->#fail(s.pos, msg.to_text())
+                self->#fail(s.pos, "non-exhaustive match on #{et.name}")
             }
         }
         ast.Stmt.Call(s) => {
@@ -656,12 +587,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     let vr: ExprRes = self->#check_expr_expected(val_expr, true, fi.sig.return_type)
                     if self->has_err { return }
                     if !type_compatible(self->types[0:self->type_cnt], vr.typ, fi.sig.return_type) {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("return type mismatch: got ")
-                        msg.#push_text(type_str(self->types[0:self->type_cnt], vr.typ))
-                        msg.#push_text(", want ")
-                        msg.#push_text(type_str(self->types[0:self->type_cnt], fi.sig.return_type))
-                        self->#fail(s.pos, msg.to_text())
+                        self->#fail(s.pos, "return type mismatch: got #{type_str(self->types[0:self->type_cnt], vr.typ)}, want #{type_str(self->types[0:self->type_cnt], fi.sig.return_type)}")
                         return
                     }
                     if type_contains_arena_ref(self->types[0:self->type_cnt], fi.sig.return_type) && vr.depth > 0 {

@@ -126,7 +126,7 @@ fn LoaderState.#fail(pos: diag.Pos, msg: text) {
 }
 
 fn find_header(fs: mut Fs*; name: text, from_dir: text, platform_modules_dir: text) -> text {
-    let bh_name: text = name.concat(".bh")
+    let bh_name: text = "#{name}.bh"
     let local_path: text = sb.path_join(from_dir, bh_name)
     match fs->stat(local_path) {
         PathKind.File => { return local_path }
@@ -191,7 +191,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
     }
 
     let bh_dir: text = sb.path_dir(bh_path)
-    let impl_path: text = sb.path_join(bh_dir, name.concat(".bt"))
+    let impl_path: text = sb.path_join(bh_dir, "#{name}.bt")
 
     let zpos: diag.Pos = diag.make_pos("", 0, 0)
     let empty_u: ast.UseDecl[] = new []
@@ -243,15 +243,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
                                         }
                                         parser.ParseSourceResult.Ok(sf) => {
                                             if sf.platform_name.len() > 0 && !sf.platform_name.eq(st->platform_name) {
-                                                let mut msg: sb.StrBuf = sb.make()
-                                                msg.#push_text("module '")
-                                                msg.#push_text(name)
-                                                msg.#push_text("' file declares platform '")
-                                                msg.#push_text(sf.platform_name)
-                                                msg.#push_text("', expected '")
-                                                msg.#push_text(st->platform_name)
-                                                msg.#push_byte('\'')
-                                                st->#fail(sf.platform_pos, msg.to_text())
+                                                st->#fail(sf.platform_pos, "module '#{name}' file declares platform '#{sf.platform_name}', expected '#{st->platform_name}'")
                                                 return
                                             }
                                             if f_cnt == f_cap {
@@ -278,11 +270,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
                         i = i + 1
                     }
                     if f_cnt == 0 && hf.func_sigs.len() > 0 {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("module directory ")
-                        msg.#push_text(impl_path)
-                        msg.#push_text(" contains no .bt files")
-                        st->#fail(ref_pos, msg.to_text())
+                        st->#fail(ref_pos, "module directory #{impl_path} contains no .bt files")
                         return
                     }
                 }
@@ -316,15 +304,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
                 }
                 parser.ParseSourceResult.Ok(sf) => {
                     if sf.platform_name.len() > 0 && !sf.platform_name.eq(st->platform_name) {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("module '")
-                        msg.#push_text(name)
-                        msg.#push_text("' file declares platform '")
-                        msg.#push_text(sf.platform_name)
-                        msg.#push_text("', expected '")
-                        msg.#push_text(st->platform_name)
-                        msg.#push_byte('\'')
-                        st->#fail(sf.platform_pos, msg.to_text())
+                        st->#fail(sf.platform_pos, "module '#{name}' file declares platform '#{sf.platform_name}', expected '#{st->platform_name}'")
                         return
                     }
                     files[0] = sf
@@ -334,13 +314,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
         }
         PathKind.Missing => {
             if hf.func_sigs.len() > 0 {
-                let mut msg: sb.StrBuf = sb.make()
-                msg.#push_text("missing implementation for module '")
-                msg.#push_text(name)
-                msg.#push_text("' (expected ")
-                msg.#push_text(impl_path)
-                msg.#push_byte(')')
-                st->#fail(ref_pos, msg.to_text())
+                st->#fail(ref_pos, "missing implementation for module '#{name}' (expected #{impl_path})")
                 return
             }
         }

@@ -199,14 +199,14 @@ fn emit_common_header(prog: checker.CheckedProgram, header_name: text, emit_line
                 em->cur_ret_type = op.sig.return_type
                 em->#set_uses(prog.source_file.uses)
                 em->#setup_param_scope(op.decl.sig, op.sig)
-                let mut recv: text = "batt_arena *arena, const batt_".concat(nt.name).concat(" *self")
+                let mut recv: text = "batt_arena *arena, const batt_#{nt.name} *self"
                 if op.mutate {
-                    recv = "batt_arena *arena, batt_".concat(nt.name).concat(" *self")
+                    recv = "batt_arena *arena, batt_#{nt.name} *self"
                 }
                 let fp: FormattedParams = format_resolved_params(prog.types, op.decl.sig, op.sig, recv)
                 let arg_names: text = format_arg_names(op.decl.sig, "arena, self")
                 let ret_ct: text = c_resolved_return_type(prog.types, op.sig)
-                let label: text = nt.name.concat(".").concat(op.name)
+                let label: text = "#{nt.name}.#{op.name}"
 
                 b->#push_text("static inline ")
                 b->#push_text(ret_ct)

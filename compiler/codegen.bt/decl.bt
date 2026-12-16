@@ -269,12 +269,12 @@ fn Emitter.resolve_type_expr(te: ast.TypeExpr) -> checker.Type {
 fn type_helper_key(types: checker.NamedType[], t: checker.Type) -> text {
     let sk: text = types[t.type_id].slice_key
     if t.is_slice {
-        if t.is_mut { return "mslice_".concat(sk) }
-        return "slice_".concat(sk)
+        if t.is_mut { return "mslice_#{sk}" }
+        return "slice_#{sk}"
     }
     if t.is_ptr {
-        if t.is_mut { return "mptr_".concat(sk) }
-        return "ptr_".concat(sk)
+        if t.is_mut { return "mptr_#{sk}" }
+        return "ptr_#{sk}"
     }
     return sk
 }
@@ -284,7 +284,7 @@ fn Emitter.#register_new_helper(t: checker.Type) -> text {
     let mut i: i64 = 0
     while i < self->new_helper_cnt {
         if self->new_helpers[i].key.eq(key) {
-            return "_batt_new_".concat(key)
+            return "_batt_new_#{key}"
         }
         i = i + 1
     }
@@ -301,7 +301,7 @@ fn Emitter.#register_new_helper(t: checker.Type) -> text {
     }
     self->new_helpers[self->new_helper_cnt] = HelperEntry { key: key, typ: t }
     self->new_helper_cnt = self->new_helper_cnt + 1
-    return "_batt_new_".concat(key)
+    return "_batt_new_#{key}"
 }
 
 fn Emitter.#register_keep_helper(t: checker.Type) -> text {
@@ -309,7 +309,7 @@ fn Emitter.#register_keep_helper(t: checker.Type) -> text {
     let mut i: i64 = 0
     while i < self->keep_helper_cnt {
         if self->keep_helpers[i].key.eq(key) {
-            return "_batt_keep_".concat(key)
+            return "_batt_keep_#{key}"
         }
         i = i + 1
     }
@@ -348,7 +348,7 @@ fn Emitter.#register_keep_helper(t: checker.Type) -> text {
             }
         }
     }
-    return "_batt_keep_".concat(key)
+    return "_batt_keep_#{key}"
 }
 
 fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
@@ -508,7 +508,7 @@ fn Emitter.#register_inspect_helper(t: checker.Type) -> text {
     let mut i: i64 = 0
     while i < self->inspect_helper_cnt {
         if self->inspect_helpers[i].key.eq(key) {
-            return "_batt_inspect_".concat(key)
+            return "_batt_inspect_#{key}"
         }
         i = i + 1
     }
@@ -553,7 +553,7 @@ fn Emitter.#register_inspect_helper(t: checker.Type) -> text {
             }
         }
     }
-    return "_batt_inspect_".concat(key)
+    return "_batt_inspect_#{key}"
 }
 
 fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
@@ -993,7 +993,7 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
         if count > 0 { b->#push_text(", ") }
         let mut pname: text = p.name
         if pname.eq("_") {
-            pname = "_batt_unused_".concat(sb.i64_to_text(unused_cnt))
+            pname = "_batt_unused_#{unused_cnt}"
             unused[unused_cnt] = pname
             unused_cnt = unused_cnt + 1
         }
@@ -1007,7 +1007,7 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
         if count > 0 { b->#push_text(", ") }
         let mut pname: text = p.name
         if pname.eq("_") {
-            pname = "_batt_unused_".concat(sb.i64_to_text(unused_cnt))
+            pname = "_batt_unused_#{unused_cnt}"
             unused[unused_cnt] = pname
             unused_cnt = unused_cnt + 1
         }
@@ -1064,9 +1064,9 @@ fn func_leading_param(types: checker.NamedType[], fi: checker.FuncInfo) -> text 
     if fi.recv_type_id >= 0 {
         let cn: text = types[fi.recv_type_id].cname
         if fi.recv_mutate {
-            return "batt_arena *arena, ".concat(cn).concat(" *self")
+            return "batt_arena *arena, #{cn} *self"
         }
-        return "batt_arena *arena, const ".concat(cn).concat(" *self")
+        return "batt_arena *arena, const #{cn} *self"
     }
     return "batt_arena *arena"
 }
@@ -1449,14 +1449,14 @@ fn emit_source(prog: checker.CheckedProgram, header_name: text, emit_lines: bool
                 em->cur_ret_type = op.sig.return_type
                 em->#set_uses(prog.source_file.uses)
                 em->#setup_param_scope(op.decl.sig, op.sig)
-                let mut recv: text = "batt_arena *arena, const batt_".concat(nt.name).concat(" *self")
+                let mut recv: text = "batt_arena *arena, const batt_#{nt.name} *self"
                 if op.mutate {
-                    recv = "batt_arena *arena, batt_".concat(nt.name).concat(" *self")
+                    recv = "batt_arena *arena, batt_#{nt.name} *self"
                 }
                 let fp: FormattedParams = format_resolved_params(prog.types, op.decl.sig, op.sig, recv)
                 let arg_names: text = format_arg_names(op.decl.sig, "arena, self")
                 let ret_ct: text = c_resolved_return_type(prog.types, op.sig)
-                let label: text = nt.name.concat(".").concat(op.name)
+                let label: text = "#{nt.name}.#{op.name}"
 
                 b->#push_text("static inline ")
                 b->#push_text(ret_ct)

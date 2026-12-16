@@ -2,7 +2,6 @@ platform sys
 use ast
 use diag
 use loader
-use strbuf as sb
 
 fn parse_i64_lit(s: text) -> i64 {
     let mut acc: i64 = 0
@@ -58,42 +57,22 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         return -1
     }
     if self->find_builtin_type(name) >= 0 {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("cannot redeclare built-in type '")
-        msg.#push_text(name)
-        msg.#push_byte('\'')
-        self->#fail(pos, msg.to_text())
+        self->#fail(pos, "cannot redeclare built-in type '#{name}'")
         return -1
     }
     let nt_empty: NamedType = dummy_named_type()
     if self->cur_mod_idx >= 0 {
         let mi: ModuleInfo = self->modules[self->cur_mod_idx]
         if self->find_type_in_list(mi.all_type_ids, name) >= 0 {
-            let mut msg: sb.StrBuf = sb.make()
-            msg.#push_text("duplicate type declaration '")
-            msg.#push_text(name)
-            msg.#push_text("' in module '")
-            msg.#push_text(mi.name)
-            msg.#push_byte('\'')
-            self->#fail(pos, msg.to_text())
+            self->#fail(pos, "duplicate type declaration '#{name}' in module '#{mi.name}'")
             return -1
         }
-        let mut cn: sb.StrBuf = sb.make()
-        cn.#push_text("batt_m_")
-        cn.#push_text(mi.name)
-        cn.#push_byte('_')
-        cn.#push_text(name)
-        let mut sk: sb.StrBuf = sb.make()
-        sk.#push_text("m_")
-        sk.#push_text(mi.name)
-        sk.#push_byte('_')
-        sk.#push_text(name)
         let tid: i64 = self->#add_type(NamedType {
             id: -1,
             name: name,
             module_name: mi.name,
-            cname: cn.to_text(),
-            slice_key: sk.to_text(),
+            cname: "batt_m_#{mi.name}_#{name}",
+            slice_key: "m_#{mi.name}_#{name}",
             kind: kind,
             base_id: -1,
             has_refined_decl: false,
@@ -119,18 +98,14 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         return tid
     }
     if self->find_platform_type(name) >= 0 || self->find_main_type(name) >= 0 {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("duplicate type declaration '")
-        msg.#push_text(name)
-        msg.#push_byte('\'')
-        self->#fail(pos, msg.to_text())
+        self->#fail(pos, "duplicate type declaration '#{name}'")
         return -1
     }
     let tid: i64 = self->#add_type(NamedType {
         id: -1,
         name: name,
         module_name: "",
-        cname: "batt_".concat(name),
+        cname: "batt_#{name}",
         slice_key: name,
         kind: kind,
         base_id: -1,
@@ -165,11 +140,7 @@ fn Checker.#register_enum_header(d: ast.EnumDecl, is_platform: bool, is_mod_pub:
         i = i + 1
     }
     if has_int_val && has_payload {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("enum '")
-        msg.#push_text(d.name)
-        msg.#push_text("' cannot mix integer values and tagged payloads")
-        self->#fail(d.pos, msg.to_text())
+        self->#fail(d.pos, "enum '#{d.name}' cannot mix integer values and tagged payloads")
         return -1
     }
     let mut kind: TypeKind = TypeKind.TaggedEnum
@@ -186,11 +157,7 @@ fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
     }
     let u: i64 = underlying_id(self->types[0:self->type_cnt], tid)
     if te.is_slice && self->types[u].kind == TypeKind.Effect {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("cannot create slice of effect type '")
-        msg.#push_text(te.name)
-        msg.#push_byte('\'')
-        self->#fail(te.pos, msg.to_text())
+        self->#fail(te.pos, "cannot create slice of effect type '#{te.name}'")
         return void_type()
     }
     return Type {
@@ -215,11 +182,7 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
             let mut k: i64 = 0
             while k < seen_cnt {
                 if seen[k].eq(p.name) {
-                    let mut msg: sb.StrBuf = sb.make()
-                    msg.#push_text("duplicate parameter '")
-                    msg.#push_text(p.name)
-                    msg.#push_byte('\'')
-                    self->#fail(p.pos, msg.to_text())
+                    self->#fail(p.pos, "duplicate parameter '#{p.name}'")
                     return dummy_sig()
                 }
                 k = k + 1
@@ -230,11 +193,7 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
         let t: Type = self->#resolve_type(p.typ)
         if self->has_err { return dummy_sig() }
         if !type_is_effect(self->types[0:self->type_cnt], t) {
-            let mut msg: sb.StrBuf = sb.make()
-            msg.#push_text("only effect types are allowed before ';' (")
-            msg.#push_text(type_str(self->types[0:self->type_cnt], t))
-            msg.#push_text(" is not an effect type)")
-            self->#fail(p.pos, msg.to_text())
+            self->#fail(p.pos, "only effect types are allowed before ';' (#{type_str(self->types[0:self->type_cnt], t)} is not an effect type)")
             return dummy_sig()
         }
         ep[i] = t
@@ -248,11 +207,7 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
             let mut k: i64 = 0
             while k < seen_cnt {
                 if seen[k].eq(p.name) {
-                    let mut msg: sb.StrBuf = sb.make()
-                    msg.#push_text("duplicate parameter '")
-                    msg.#push_text(p.name)
-                    msg.#push_byte('\'')
-                    self->#fail(p.pos, msg.to_text())
+                    self->#fail(p.pos, "duplicate parameter '#{p.name}'")
                     return dummy_sig()
                 }
                 k = k + 1
@@ -263,11 +218,7 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
         let t: Type = self->#resolve_type(p.typ)
         if self->has_err { return dummy_sig() }
         if type_is_effect(self->types[0:self->type_cnt], t) {
-            let mut msg: sb.StrBuf = sb.make()
-            msg.#push_text("effect type ")
-            msg.#push_text(type_str(self->types[0:self->type_cnt], t))
-            msg.#push_text(" must be declared before ';'")
-            self->#fail(p.pos, msg.to_text())
+            self->#fail(p.pos, "effect type #{type_str(self->types[0:self->type_cnt], t)} must be declared before ';'")
             return dummy_sig()
         }
         pp[j] = t
@@ -304,11 +255,7 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
         let u: i64 = underlying_id(self->types[0:self->type_cnt], base_id)
         let uk: TypeKind = self->types[u].kind
         if uk == TypeKind.Effect || uk == TypeKind.Opaque {
-            let mut msg: sb.StrBuf = sb.make()
-            msg.#push_text("cannot refine opaque or effect type '")
-            msg.#push_text(d.base_name)
-            msg.#push_byte('\'')
-            self->#fail(d.pos, msg.to_text())
+            self->#fail(d.pos, "cannot refine opaque or effect type '#{d.base_name}'")
             return
         }
         let nt: NamedType = self->types[tid]
@@ -348,13 +295,7 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
             let mut k: i64 = 0
             while k < j {
                 if flist[k].name.eq(f.name) {
-                    let mut msg: sb.StrBuf = sb.make()
-                    msg.#push_text("duplicate field '")
-                    msg.#push_text(f.name)
-                    msg.#push_text("' in struct '")
-                    msg.#push_text(d.name)
-                    msg.#push_byte('\'')
-                    self->#fail(f.pos, msg.to_text())
+                    self->#fail(f.pos, "duplicate field '#{f.name}' in struct '#{d.name}'")
                     return
                 }
                 k = k + 1
@@ -362,11 +303,7 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
             let ft: Type = self->#resolve_type(f.typ)
             if self->has_err { return }
             if type_is_effect(self->types[0:self->type_cnt], ft) {
-                let mut msg: sb.StrBuf = sb.make()
-                msg.#push_text("struct field '")
-                msg.#push_text(f.name)
-                msg.#push_text("' cannot have effect type")
-                self->#fail(f.pos, msg.to_text())
+                self->#fail(f.pos, "struct field '#{f.name}' cannot have effect type")
                 return
             }
             flist[j] = FieldInfo { name: f.name, typ: ft }
@@ -405,43 +342,22 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
             while j < d.items.len() {
                 let it: ast.Enumerator = d.items[j]
                 if it.value.len() == 0 {
-                    let mut msg: sb.StrBuf = sb.make()
-                    msg.#push_text("enumerator '")
-                    msg.#push_text(it.name)
-                    msg.#push_text("' in integer enum '")
-                    msg.#push_text(d.name)
-                    msg.#push_text("' requires an explicit integer value")
-                    self->#fail(it.pos, msg.to_text())
+                    self->#fail(it.pos, "enumerator '#{it.name}' in integer enum '#{d.name}' requires an explicit integer value")
                     return
                 }
                 if !is_valid_i32_decimal(it.value) {
-                    let mut msg: sb.StrBuf = sb.make()
-                    msg.#push_text("enum value out of int32 range: ")
-                    msg.#push_text(it.value)
-                    self->#fail(it.pos, msg.to_text())
+                    self->#fail(it.pos, "enum value out of int32 range: #{it.value}")
                     return
                 }
                 let val: i64 = parse_i64_lit(it.value)
                 let mut k: i64 = 0
                 while k < j {
                     if evs[k].name.eq(it.name) {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("duplicate enumerator '")
-                        msg.#push_text(it.name)
-                        msg.#push_text("' in enum '")
-                        msg.#push_text(d.name)
-                        msg.#push_byte('\'')
-                        self->#fail(it.pos, msg.to_text())
+                        self->#fail(it.pos, "duplicate enumerator '#{it.name}' in enum '#{d.name}'")
                         return
                     }
                     if evs[k].value == val {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("duplicate enum value ")
-                        msg.#push_i64(val)
-                        msg.#push_text(" in enum '")
-                        msg.#push_text(d.name)
-                        msg.#push_byte('\'')
-                        self->#fail(it.pos, msg.to_text())
+                        self->#fail(it.pos, "duplicate enum value #{val} in enum '#{d.name}'")
                         return
                     }
                     k = k + 1
@@ -473,13 +389,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 let mut k: i64 = 0
                 while k < j {
                     if vs[k].name.eq(it.name) {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("duplicate variant '")
-                        msg.#push_text(it.name)
-                        msg.#push_text("' in enum '")
-                        msg.#push_text(d.name)
-                        msg.#push_byte('\'')
-                        self->#fail(it.pos, msg.to_text())
+                        self->#fail(it.pos, "duplicate variant '#{it.name}' in enum '#{d.name}'")
                         return
                     }
                     k = k + 1
@@ -491,11 +401,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                         pt = self->#resolve_type(te)
                         if self->has_err { return }
                         if type_is_effect(self->types[0:self->type_cnt], pt) {
-                            let mut msg: sb.StrBuf = sb.make()
-                            msg.#push_text("enum variant '")
-                            msg.#push_text(it.name)
-                            msg.#push_text("' cannot have effect payload")
-                            self->#fail(it.pos, msg.to_text())
+                            self->#fail(it.pos, "enum variant '#{it.name}' cannot have effect payload")
                             return
                         }
                         has_p = true
@@ -532,11 +438,7 @@ fn Checker.#check_value_cycles_dfs(tid: i64, state: mut i64[]) {
         return
     }
     if state[u] == 1 {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("cyclic value type definition involving '")
-        msg.#push_text(self->types[u].name)
-        msg.#push_text("' (use a pointer or slice to break the cycle)")
-        self->#fail(diag.make_pos("", 0, 0), msg.to_text())
+        self->#fail(diag.make_pos("", 0, 0), "cyclic value type definition involving '#{self->types[u].name}' (use a pointer or slice to break the cycle)")
         return
     }
     state[u] = 1
@@ -599,12 +501,7 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
 
         if self->has_err { return }
         if !type_equal(type_underlying(self->types[0:self->type_cnt], er.typ), bool_t) {
-            let mut msg: sb.StrBuf = sb.make()
-            msg.#push_text("where predicate for '")
-            msg.#push_text(d.name)
-            msg.#push_text("' must be bool, got ")
-            msg.#push_text(type_str(self->types[0:self->type_cnt], er.typ))
-            self->#fail(d.pos, msg.to_text())
+            self->#fail(d.pos, "where predicate for '#{d.name}' must be bool, got #{type_str(self->types[0:self->type_cnt], er.typ)}")
             return
         }
         i = i + 1
@@ -663,10 +560,7 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
             break
         }
         if !type_equal(type_underlying(self->types[0:self->type_cnt], er.typ), bool_t) {
-            let mut msg: sb.StrBuf = sb.make()
-            msg.#push_text("contract condition must be bool, got ")
-            msg.#push_text(type_str(self->types[0:self->type_cnt], er.typ))
-            self->#fail(cl.pos, msg.to_text())
+            self->#fail(cl.pos, "contract condition must be bool, got #{type_str(self->types[0:self->type_cnt], er.typ)}")
             break
         }
         k = k + 1
@@ -688,30 +582,16 @@ fn Checker.#declare_operation(d: ast.OperationDecl) {
     }
     let tid: i64 = self->find_platform_type(d.type_name)
     if tid < 0 {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("operation declared on undefined type '")
-        msg.#push_text(d.type_name)
-        msg.#push_byte('\'')
-        self->#fail(d.pos, msg.to_text())
+        self->#fail(d.pos, "operation declared on undefined type '#{d.type_name}'")
         return
     }
     let nt: NamedType = self->types[tid]
     if nt.kind != TypeKind.Opaque && nt.kind != TypeKind.Effect {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("cannot declare operations on type '")
-        msg.#push_text(d.type_name)
-        msg.#push_byte('\'')
-        self->#fail(d.pos, msg.to_text())
+        self->#fail(d.pos, "cannot declare operations on type '#{d.type_name}'")
         return
     }
     if find_op(nt, d.name) >= 0 {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("duplicate operation '")
-        msg.#push_text(d.name)
-        msg.#push_text("' on type '")
-        msg.#push_text(d.type_name)
-        msg.#push_byte('\'')
-        self->#fail(d.pos, msg.to_text())
+        self->#fail(d.pos, "duplicate operation '#{d.name}' on type '#{d.type_name}'")
         return
     }
     let sig: ResolvedSig = self->#resolve_signature(d.sig)
@@ -831,11 +711,7 @@ fn Checker.#check_platform(pf: ast.PlatformFile) {
         match pf.decls[j] {
             ast.PlatformDecl.Entry(d) => {
                 if self->find_entry(d.name) >= 0 {
-                    let mut msg: sb.StrBuf = sb.make()
-                    msg.#push_text("duplicate entry '")
-                    msg.#push_text(d.name)
-                    msg.#push_byte('\'')
-                    self->#fail(d.pos, msg.to_text())
+                    self->#fail(d.pos, "duplicate entry '#{d.name}'")
                     return
                 }
                 let sig: ResolvedSig = self->#resolve_signature(d.sig)
@@ -887,31 +763,15 @@ fn Checker.#register_method_op(pos: diag.Pos, recv_tid: i64, recv_mutate: bool, 
     }
     let nt: NamedType = self->types[recv_tid]
     if nt.kind != TypeKind.Struct && nt.kind != TypeKind.IntEnum && nt.kind != TypeKind.TaggedEnum {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("cannot define method on type '")
-        msg.#push_text(nt.name)
-        msg.#push_byte('\'')
-        self->#fail(pos, msg.to_text())
+        self->#fail(pos, "cannot define method on type '#{nt.name}'")
         return
     }
     if nt.kind == TypeKind.Struct && find_field(nt, name) >= 0 {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("method '")
-        msg.#push_text(name)
-        msg.#push_text("' conflicts with field of struct '")
-        msg.#push_text(nt.name)
-        msg.#push_byte('\'')
-        self->#fail(pos, msg.to_text())
+        self->#fail(pos, "method '#{name}' conflicts with field of struct '#{nt.name}'")
         return
     }
     if find_op(nt, name) >= 0 {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("duplicate method '")
-        msg.#push_text(name)
-        msg.#push_text("' on type '")
-        msg.#push_text(nt.name)
-        msg.#push_byte('\'')
-        self->#fail(pos, msg.to_text())
+        self->#fail(pos, "duplicate method '#{name}' on type '#{nt.name}'")
         return
     }
     self->#add_op(recv_tid, OpInfo {
@@ -1051,33 +911,16 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         if fsd.recv_type.len() > 0 {
             recv_tid = self->find_type_in_list(self->modules[mi_idx].pub_type_ids, fsd.recv_type)
             if recv_tid < 0 {
-                let mut msg: sb.StrBuf = sb.make()
-                msg.#push_text("method receiver type '")
-                msg.#push_text(fsd.recv_type)
-                msg.#push_text("' must be a public type of module '")
-                msg.#push_text(mod_ast.name)
-                msg.#push_byte('\'')
-                self->#fail(fsd.pos, msg.to_text())
+                self->#fail(fsd.pos, "method receiver type '#{fsd.recv_type}' must be a public type of module '#{mod_ast.name}'")
                 return
             }
-            cname = self->types[recv_tid].cname.concat("_").concat(fsd.name)
+            cname = "#{self->types[recv_tid].cname}_#{fsd.name}"
         } else {
             if self->find_func_in_list(self->modules[mi_idx].pub_func_ids, fsd.name) >= 0 {
-                let mut msg: sb.StrBuf = sb.make()
-                msg.#push_text("duplicate function '")
-                msg.#push_text(fsd.name)
-                msg.#push_text("' in header of module '")
-                msg.#push_text(mod_ast.name)
-                msg.#push_byte('\'')
-                self->#fail(fsd.pos, msg.to_text())
+                self->#fail(fsd.pos, "duplicate function '#{fsd.name}' in header of module '#{mod_ast.name}'")
                 return
             }
-            let mut cn: sb.StrBuf = sb.make()
-            cn.#push_text("batt_m_")
-            cn.#push_text(mod_ast.name)
-            cn.#push_byte('_')
-            cn.#push_text(fsd.name)
-            cname = cn.to_text()
+            cname = "batt_m_#{mod_ast.name}_#{fsd.name}"
         }
         let dummy_f: FuncInfo = dummy_func_info()
         let fid: i64 = self->#add_func(FuncInfo {
@@ -1151,19 +994,11 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 let pfid: i64 = cur_pub_ids[matched_pub]
                 let pfi: FuncInfo = self->funcs[pfid]
                 if pub_implemented[matched_pub] {
-                    let mut msg: sb.StrBuf = sb.make()
-                    msg.#push_text("duplicate implementation of '")
-                    msg.#push_text(fd.name)
-                    msg.#push_byte('\'')
-                    self->#fail(fd.pos, msg.to_text())
+                    self->#fail(fd.pos, "duplicate implementation of '#{fd.name}'")
                     return
                 }
                 if fd.recv_mutate != pfi.recv_mutate || !sig_equal(sig, pfi.sig) {
-                    let mut msg: sb.StrBuf = sb.make()
-                    msg.#push_text("implementation of '")
-                    msg.#push_text(fd.name)
-                    msg.#push_text("' does not match header signature")
-                    self->#fail(fd.pos, msg.to_text())
+                    self->#fail(fd.pos, "implementation of '#{fd.name}' does not match header signature")
                     return
                 }
                 pub_implemented[matched_pub] = true
@@ -1196,33 +1031,16 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 if fd.recv_type.len() > 0 {
                     recv_tid = self->find_type_in_list(self->modules[mi_idx].all_type_ids, fd.recv_type)
                     if recv_tid < 0 {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("method receiver type '")
-                        msg.#push_text(fd.recv_type)
-                        msg.#push_text("' not defined in module '")
-                        msg.#push_text(mod_ast.name)
-                        msg.#push_byte('\'')
-                        self->#fail(fd.pos, msg.to_text())
+                        self->#fail(fd.pos, "method receiver type '#{fd.recv_type}' not defined in module '#{mod_ast.name}'")
                         return
                     }
-                    cname = self->types[recv_tid].cname.concat("_").concat(fd.name)
+                    cname = "#{self->types[recv_tid].cname}_#{fd.name}"
                 } else {
                     if self->find_func_in_list(self->modules[mi_idx].all_func_ids, fd.name) >= 0 {
-                        let mut msg: sb.StrBuf = sb.make()
-                        msg.#push_text("duplicate function '")
-                        msg.#push_text(fd.name)
-                        msg.#push_text("' in module '")
-                        msg.#push_text(mod_ast.name)
-                        msg.#push_byte('\'')
-                        self->#fail(fd.pos, msg.to_text())
+                        self->#fail(fd.pos, "duplicate function '#{fd.name}' in module '#{mod_ast.name}'")
                         return
                     }
-                    let mut cn: sb.StrBuf = sb.make()
-                    cn.#push_text("batt_m_")
-                    cn.#push_text(mod_ast.name)
-                    cn.#push_text("_fn_")
-                    cn.#push_text(fd.name)
-                    cname = cn.to_text()
+                    cname = "batt_m_#{mod_ast.name}_fn_#{fd.name}"
                 }
                 let dummy_f: FuncInfo = dummy_func_info()
                 let fid: i64 = self->#add_func(FuncInfo {
@@ -1269,13 +1087,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     while pi < hf.func_sigs.len() {
         if !pub_implemented[pi] {
             let fsd: ast.FuncSigDecl = hf.func_sigs[pi]
-            let mut msg: sb.StrBuf = sb.make()
-            msg.#push_text("missing implementation for public function '")
-            msg.#push_text(fsd.name)
-            msg.#push_text("' in module '")
-            msg.#push_text(mod_ast.name)
-            msg.#push_byte('\'')
-            self->#fail(fsd.pos, msg.to_text())
+            self->#fail(fsd.pos, "missing implementation for public function '#{fsd.name}' in module '#{mod_ast.name}'")
             return
         }
         pi = pi + 1
@@ -1363,37 +1175,25 @@ fn Checker.#check_source(sf: ast.SourceFile) {
         if fd.recv_type.len() > 0 {
             recv_tid = self->find_main_type(fd.recv_type)
             if recv_tid < 0 {
-                let mut msg: sb.StrBuf = sb.make()
-                msg.#push_text("method receiver type '")
-                msg.#push_text(fd.recv_type)
-                msg.#push_text("' must be defined in the current file")
-                self->#fail(fd.pos, msg.to_text())
+                self->#fail(fd.pos, "method receiver type '#{fd.recv_type}' must be defined in the current file")
                 return
             }
-            cname = self->types[recv_tid].cname.concat("_").concat(fd.name)
+            cname = "#{self->types[recv_tid].cname}_#{fd.name}"
         } else {
             if self->find_func_in_list(self->main_func_ids[0:self->main_func_cnt], fd.name) >= 0 {
-                let mut msg: sb.StrBuf = sb.make()
-                msg.#push_text("duplicate function '")
-                msg.#push_text(fd.name)
-                msg.#push_byte('\'')
-                self->#fail(fd.pos, msg.to_text())
+                self->#fail(fd.pos, "duplicate function '#{fd.name}'")
                 return
             }
             entry_idx = self->find_entry(fd.name)
             if entry_idx >= 0 {
                 is_entry = true
                 if !sig_equal(sig, self->entries[entry_idx].sig) {
-                    let mut msg: sb.StrBuf = sb.make()
-                    msg.#push_text("entry function '")
-                    msg.#push_text(fd.name)
-                    msg.#push_text("' signature does not match platform declaration")
-                    self->#fail(fd.pos, msg.to_text())
+                    self->#fail(fd.pos, "entry function '#{fd.name}' signature does not match platform declaration")
                     return
                 }
-                cname = "batt_".concat(fd.name)
+                cname = "batt_#{fd.name}"
             } else {
-                cname = "batt_fn_".concat(fd.name)
+                cname = "batt_fn_#{fd.name}"
             }
         }
 
@@ -1431,11 +1231,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     while ei < self->entry_cnt {
         let ename: text = self->entries[ei].decl.name
         if self->find_func_in_list(self->main_func_ids[0:self->main_func_cnt], ename) < 0 {
-            let mut msg: sb.StrBuf = sb.make()
-            msg.#push_text("missing implementation for platform entry '")
-            msg.#push_text(ename)
-            msg.#push_byte('\'')
-            self->#fail(diag.make_pos(sf.filename, 1, 1), msg.to_text())
+            self->#fail(diag.make_pos(sf.filename, 1, 1), "missing implementation for platform entry '#{ename}'")
             return
         }
         ei = ei + 1
