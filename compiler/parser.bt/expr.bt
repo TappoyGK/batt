@@ -283,6 +283,77 @@ fn Parser.#parse_operand() -> ast.Expr* {
         self->#next()
         return new ast.Expr.String(ast.StringLit { pos: tok.pos, value: tok.lit })
     }
+    if tok.kind == token.Kind.InterpStart {
+        self->#next()
+        let mut p_cap: i64 = 8
+        let mut parts: mut text[] = new [""; p_cap]
+        parts[0] = tok.lit
+        let mut p_cnt: i64 = 1
+
+        let dummy_e: ast.Expr = ast.Expr.Bool(ast.BoolLit { pos: tok.pos, value: false })
+        let mut e_cap: i64 = 8
+        let mut exprs: mut ast.Expr[] = new [dummy_e; e_cap]
+        let mut e_cnt: i64 = 0
+
+        let prev_nsl: bool = self->no_struct_lit
+        self->no_struct_lit = false
+        while !self->has_err {
+            let ex: ast.Expr* = self->#parse_expr()
+            if self->has_err {
+                break
+            }
+            if e_cnt == e_cap {
+                let nc: i64 = e_cap * 2
+                let ne: mut ast.Expr[] = new [dummy_e; nc]
+                let mut k: i64 = 0
+                while k < e_cnt { ne[k] = exprs[k]
+                    k = k + 1 }
+                exprs = ne
+                e_cap = nc
+            }
+            exprs[e_cnt] = *ex
+            e_cnt = e_cnt + 1
+
+            let cur: token.Token = self->cur()
+            if cur.kind == token.Kind.InterpMid {
+                self->#next()
+                if p_cnt == p_cap {
+                    let nc: i64 = p_cap * 2
+                    let np: mut text[] = new [""; nc]
+                    let mut k: i64 = 0
+                    while k < p_cnt { np[k] = parts[k]
+                        k = k + 1 }
+                    parts = np
+                    p_cap = nc
+                }
+                parts[p_cnt] = cur.lit
+                p_cnt = p_cnt + 1
+            } else if cur.kind == token.Kind.InterpEnd {
+                self->#next()
+                if p_cnt == p_cap {
+                    let nc: i64 = p_cap * 2
+                    let np: mut text[] = new [""; nc]
+                    let mut k: i64 = 0
+                    while k < p_cnt { np[k] = parts[k]
+                        k = k + 1 }
+                    parts = np
+                    p_cap = nc
+                }
+                parts[p_cnt] = cur.lit
+                p_cnt = p_cnt + 1
+                break
+            } else {
+                self->#fail_expected(cur.pos, "'}'", cur.kind)
+                break
+            }
+        }
+        self->no_struct_lit = prev_nsl
+        return new ast.Expr.Interp(ast.InterpExpr {
+            pos: tok.pos,
+            parts: parts[0:p_cnt],
+            exprs: exprs[0:e_cnt],
+        })
+    }
     if tok.kind == token.Kind.LParen {
         self->#next()
         let prev: bool = self->no_struct_lit

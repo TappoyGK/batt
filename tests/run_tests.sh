@@ -101,7 +101,7 @@ check_parse_err() {
         fail "parse-err:$name" "expected error"
     fi
 }
-check_parse_err "backslash_str" ".bt" 'fn f() -> text { return "a\\nb" }\n' "backslash is not allowed"
+check_parse_err "invalid_escape" ".bt" 'fn f() -> text { return "a\\qb" }\n' "invalid string escape"
 check_parse_err "standalone_cr" ".bt" 'fn f() {}\r' "standalone CR"
 check_parse_err "unterminated_str" ".bt" 'fn f() -> text { return "abc\n}\n' "unterminated string"
 check_parse_err "mut_no_ref" ".bt" 'fn f(x: mut i64) {}\n' "'mut' type requires pointer"
@@ -202,6 +202,34 @@ fn f(cli: mut Cli*;) -> i64
     requires cli->arg_count() >= 0
 { return cli->arg_count() }
 fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "effect operation cannot be called inside a contract"
+check_err "interp_ptr" 'platform sys
+fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let p: i64* = new 42
+    cli->#println("#{p}")
+    return 0
+}' "cannot interpolate pointer type directly"
+check_err "interp_no_to_text" 'platform sys
+struct Pt { x: i64, y: i64 }
+fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let p: Pt = Pt { x: 1, y: 2 }
+    cli->#println("#{p}")
+    return 0
+}' "cannot be interpolated: define 'fn Pt.to_text() -> text'"
+check_err "define_inspect" 'platform sys
+struct Pt { x: i64 }
+fn Pt.inspect() -> text { return "x" }
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "'inspect' is a reserved built-in method"
+check_err "inspect_effect" 'platform sys
+fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let s: text = cli->inspect()
+    cli->#println(s)
+    return 0
+}' "'.inspect()' is not supported for opaque or effect types"
+check_err "interp_in_contract" 'platform sys
+fn f(x: i64) -> i64
+    requires "#{x}".len() > 0
+{ return x }
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "string interpolation is not allowed inside a contract"
 
 echo "=== 5. Examples & Runtime Checks ==="
 hello_out="$("$BATT" run -P "$ROOT/examples" "$ROOT/examples/hello/hello.bt")"
@@ -263,6 +291,59 @@ if [ "$rc3" -ne 0 ]; then
 else
     fail "runtime --no-contracts keeps div0" "expected failure"
 fi
+
+# String escapes, interpolation, to_text(), and inspect()
+cat > "$WORK/str_interp.bt" <<'EOF'
+platform sys
+
+enum Color { Red, Blue }
+
+enum Opt {
+    None,
+    Some(i64),
+}
+
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+fn Point.to_text() -> text {
+    return self->inspect()
+}
+
+fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    // 1. Escapes
+    let esc: text = "a\tb\"c\\d\#{x}"
+    cli->#println("esc=#{esc}")
+
+    // 2. Built-in to_text & interpolation
+    let n: i64 = -42
+    let b: u8 = 65
+    let ok: bool = true
+    let bs: u8[] = new ['h', 'i']
+    let p: i64* = new 7
+    cli->#println("vals=#{n},#{b},#{ok},#{false},#{bs},#{*p}")
+
+    // 3. Nested string & struct literal inside #{}
+    let pt: Point = Point { x: 1, y: 2 }
+    cli->#println("pt=#{pt} lit=#{Point { x: 3, y: 4 }} nested=#{"in\"ner"}")
+
+    // 4. Built-in inspect()
+    let c: Color = Color.Blue
+    let o1: Opt = Opt.None
+    let o2: Opt = Opt.Some(9)
+    let xs: i64[] = new [10, 20]
+    let ptp: Point* = new pt
+    cli->#println("insp=#{c.inspect()}|#{o1.inspect()}|#{o2.inspect()}|#{xs.inspect()}|#{ptp->inspect()}|#{"a\nb".inspect()}")
+    return 0
+}
+EOF
+interp_out="$("$BATT" run -P "$ROOT/platforms" "$WORK/str_interp.bt")"
+assert_contains "str escapes" "$interp_out" 'esc=a	b"c\d#{x}'
+assert_contains "str interp builtins" "$interp_out" 'vals=-42,65,true,false,hi,7'
+assert_contains "str interp struct & nested" "$interp_out" 'pt=Point { x: 1, y: 2 } lit=Point { x: 3, y: 4 } nested=in"ner'
+assert_contains "builtin inspect" "$interp_out" 'insp=Color.Blue|Opt.None|Opt.Some(9)|[10, 20]|Point { x: 1, y: 2 }|"a\nb"'
 
 # Verify --unchecked build of compiler itself works (regression check for ProcOutput stdout/stderr macro collision)
 "$BATT" build --unchecked -P "$ROOT/platforms" -o "$WORK/batt_unchecked" "$ROOT/compiler/main.bt" && pass "build compiler --unchecked"

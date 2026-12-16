@@ -105,6 +105,72 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
         ast.Expr.String(_) => {
             return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: 0 }
         }
+        ast.Expr.Interp(e) => {
+            if self->in_contract {
+                self->#fail(e.pos, "string interpolation is not allowed inside a contract")
+                return empty_expr_res()
+            }
+            let mut i: i64 = 0
+            while i < e.exprs.len() {
+                let er: ExprRes = self->#check_expr(new e.exprs[i])
+                if self->has_err { return empty_expr_res() }
+                let ep: diag.Pos = ast.expr_pos(e.exprs[i])
+                if er.typ.is_ptr {
+                    self->#fail(ep, "cannot interpolate pointer type directly; dereference with '*p' or call 'p->to_text()'")
+                    return empty_expr_res()
+                }
+                if er.typ.is_slice {
+                    if self->types[underlying_id(self->types[0:self->type_cnt], er.typ.type_id)].kind != TypeKind.U8 {
+                        self->#fail(ep, "slice type cannot be interpolated; call '.inspect()' or convert to text")
+                        return empty_expr_res()
+                    }
+                } else {
+                    if er.typ.type_id < 0 {
+                        self->#fail(ep, "void expression cannot be interpolated")
+                        return empty_expr_res()
+                    }
+                    let u: i64 = underlying_id(self->types[0:self->type_cnt], er.typ.type_id)
+                    let nt: NamedType = self->types[u]
+                    let op_idx: i64 = find_op(nt, "to_text")
+                    if op_idx < 0 {
+                        let mut msg: sb.StrBuf = sb.make()
+                        msg.#push_text("type '")
+                        msg.#push_text(nt.name)
+                        msg.#push_text("' cannot be interpolated: define 'fn ")
+                        msg.#push_text(nt.name)
+                        msg.#push_text(".to_text() -> text'")
+                        self->#fail(ep, msg.to_text())
+                        return empty_expr_res()
+                    }
+                    let op: OpInfo = nt.ops[op_idx]
+                    if op.func_id >= 0 {
+                        let mfi: FuncInfo = self->funcs[op.func_id]
+                        let mut same_mod: bool = false
+                        if self->cur_mod_idx >= 0 && self->modules[self->cur_mod_idx].name.eq(mfi.module_name) {
+                            same_mod = true
+                        }
+                        if mfi.module_name.len() > 0 && !same_mod && !mfi.is_public {
+                            self->#fail(ep, "method 'to_text' is not public")
+                            return empty_expr_res()
+                        }
+                    }
+                    if op.mutate {
+                        self->#fail(ep, "'to_text' used in string interpolation must not mutate receiver")
+                        return empty_expr_res()
+                    }
+                    if op.sig.has_semi || op.sig.effect_params.len() != 0 || op.sig.pure_params.len() != 0 {
+                        self->#fail(ep, "'to_text' used in string interpolation must be pure and take no arguments")
+                        return empty_expr_res()
+                    }
+                    if !op.sig.has_return || !type_equal(type_underlying(self->types[0:self->type_cnt], op.sig.return_type), value_type(self->text_id)) {
+                        self->#fail(ep, "'to_text' used in string interpolation must return 'text'")
+                        return empty_expr_res()
+                    }
+                }
+                i = i + 1
+            }
+            return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: self->arena_depth }
+        }
         ast.Expr.Paren(e) => {
             return self->#check_expr_expected(e.expr, has_exp, exp_t)
         }
@@ -500,6 +566,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                         ast.Expr.Byte(_) => {}
                         ast.Expr.Bool(_) => {}
                         ast.Expr.String(_) => {}
+                        ast.Expr.Interp(_) => {}
                         ast.Expr.StructLit(_) => {}
                         ast.Expr.Paren(_) => {}
                         ast.Expr.Deref(_) => {}
@@ -521,6 +588,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
             ast.Expr.Byte(_) => {}
             ast.Expr.Bool(_) => {}
             ast.Expr.String(_) => {}
+            ast.Expr.Interp(_) => {}
             ast.Expr.StructLit(_) => {}
             ast.Expr.Paren(_) => {}
             ast.Expr.Deref(_) => {}
@@ -870,6 +938,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                                 ast.Expr.Byte(_) => {}
                                 ast.Expr.Bool(_) => {}
                                 ast.Expr.String(_) => {}
+                                ast.Expr.Interp(_) => {}
                                 ast.Expr.StructLit(_) => {}
                                 ast.Expr.Paren(_) => {}
                                 ast.Expr.Deref(_) => {}
@@ -891,6 +960,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     ast.Expr.Byte(_) => {}
                     ast.Expr.Bool(_) => {}
                     ast.Expr.String(_) => {}
+                    ast.Expr.Interp(_) => {}
                     ast.Expr.StructLit(_) => {}
                     ast.Expr.Paren(_) => {}
                     ast.Expr.Deref(_) => {}
@@ -927,6 +997,21 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     }
                     return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: self->arena_depth }
                 }
+                if sel.name.eq("inspect") {
+                    if sel.mutate {
+                        self->#fail(sel.pos, "non-mutating operation cannot be called with '#'")
+                        return empty_expr_res()
+                    }
+                    if self->in_contract {
+                        self->#fail(sel.pos, "'.inspect()' is not allowed inside a contract")
+                        return empty_expr_res()
+                    }
+                    if call.has_semi || call.effect_args.len() != 0 || call.pure_args.len() != 0 {
+                        self->#fail(call.pos, "'.inspect()' takes no arguments")
+                        return empty_expr_res()
+                    }
+                    return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: self->arena_depth }
+                }
                 self->#fail(sel.pos, "unknown slice operation")
                 return empty_expr_res()
             }
@@ -950,6 +1035,25 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             }
 
             let nt: NamedType = self->types[target_tid]
+            if sel.name.eq("inspect") {
+                if sel.mutate {
+                    self->#fail(sel.pos, "non-mutating operation cannot be called with '#'")
+                    return empty_expr_res()
+                }
+                if self->in_contract {
+                    self->#fail(sel.pos, "'.inspect()' is not allowed inside a contract")
+                    return empty_expr_res()
+                }
+                if nt.kind == TypeKind.Effect || nt.kind == TypeKind.Opaque {
+                    self->#fail(sel.pos, "'.inspect()' is not supported for opaque or effect types")
+                    return empty_expr_res()
+                }
+                if call.has_semi || call.effect_args.len() != 0 || call.pure_args.len() != 0 {
+                    self->#fail(call.pos, "'.inspect()' takes no arguments")
+                    return empty_expr_res()
+                }
+                return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: self->arena_depth }
+            }
             if self->in_contract && nt.kind == TypeKind.Effect {
                 self->#fail(sel.pos, "effect operation cannot be called inside a contract")
                 return empty_expr_res()
@@ -1022,6 +1126,8 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
         ast.Expr.Bool(_) => { self->#fail(call.pos, "expression is not callable")
             return empty_expr_res() }
         ast.Expr.String(_) => { self->#fail(call.pos, "expression is not callable")
+            return empty_expr_res() }
+        ast.Expr.Interp(_) => { self->#fail(call.pos, "expression is not callable")
             return empty_expr_res() }
         ast.Expr.StructLit(_) => { self->#fail(call.pos, "expression is not callable")
             return empty_expr_res() }

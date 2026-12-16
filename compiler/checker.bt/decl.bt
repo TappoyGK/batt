@@ -881,6 +881,10 @@ fn Checker.#check_platform(pf: ast.PlatformFile) {
 }
 
 fn Checker.#register_method_op(pos: diag.Pos, recv_tid: i64, recv_mutate: bool, name: text, sig: ResolvedSig, fid: i64) {
+    if name.eq("inspect") {
+        self->#fail(pos, "'inspect' is a reserved built-in method and cannot be overridden")
+        return
+    }
     let nt: NamedType = self->types[recv_tid]
     if nt.kind != TypeKind.Struct && nt.kind != TypeKind.IntEnum && nt.kind != TypeKind.TaggedEnum {
         let mut msg: sb.StrBuf = sb.make()

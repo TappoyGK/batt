@@ -623,6 +623,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 ast.Expr.Byte(_) => { self->#fail(s.pos, "call statement expression must be a call") }
                 ast.Expr.Bool(_) => { self->#fail(s.pos, "call statement expression must be a call") }
                 ast.Expr.String(_) => { self->#fail(s.pos, "call statement expression must be a call") }
+                ast.Expr.Interp(_) => { self->#fail(s.pos, "call statement expression must be a call") }
                 ast.Expr.StructLit(_) => { self->#fail(s.pos, "call statement expression must be a call") }
                 ast.Expr.Paren(_) => { self->#fail(s.pos, "call statement expression must be a call") }
                 ast.Expr.Deref(_) => { self->#fail(s.pos, "call statement expression must be a call") }

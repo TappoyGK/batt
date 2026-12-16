@@ -131,6 +131,85 @@ fn single_byte_text(b: u8) -> text {
     return arr.to_text()
 }
 
+struct StrScanRes {
+    ok: bool,
+    hit_interp: bool,
+    lit: text,
+    next_i: i64,
+    next_col: i64,
+    err: diag.Diag,
+}
+
+fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_col: i64, tok_pos: diag.Pos) -> StrScanRes {
+    let n: i64 = src.len()
+    let mut b: sb.StrBuf = sb.with_cap(32)
+    let mut i: i64 = start_i
+    let mut col: i64 = start_col
+    while i < n {
+        let sc: u8 = src.byte(i)
+        if sc == '"' {
+            return StrScanRes {
+                ok: true,
+                hit_interp: false,
+                lit: b.to_text(),
+                next_i: i + 1,
+                next_col: col + 1,
+                err: diag.make(tok_pos, ""),
+            }
+        }
+        if sc == '#' && i + 1 < n && src.byte(i + 1) == '{' {
+            return StrScanRes {
+                ok: true,
+                hit_interp: true,
+                lit: b.to_text(),
+                next_i: i + 2,
+                next_col: col + 2,
+                err: diag.make(tok_pos, ""),
+            }
+        }
+        if sc == '\\' {
+            i = i + 1
+            col = col + 1
+            if i >= n {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_col: col, err: diag.make(tok_pos, "unterminated string literal") }
+            }
+            let esc: u8 = src.byte(i)
+            if esc == 'n' {
+                b.#push_byte('\n')
+            } else if esc == 'r' {
+                b.#push_byte('\r')
+            } else if esc == 't' {
+                b.#push_byte('\t')
+            } else if esc == '\\' {
+                b.#push_byte('\\')
+            } else if esc == '"' {
+                b.#push_byte('"')
+            } else if esc == '#' {
+                b.#push_byte('#')
+            } else if esc == '0' {
+                b.#push_byte('\0')
+            } else {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_col: col, err: diag.make(diag.make_pos(filename, line, col), "invalid string escape") }
+            }
+            i = i + 1
+            col = col + 1
+            continue
+        }
+        if sc == '\n' || sc == '\r' {
+            return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_col: col, err: diag.make(tok_pos, "unterminated string literal") }
+        }
+        let step: i64 = utf8_seq_len(src, i)
+        let mut k: i64 = 0
+        while k < step {
+            b.#push_byte(src.byte(i + k))
+            k = k + 1
+        }
+        i = i + step
+        col = col + 1
+    }
+    return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_col: col, err: diag.make(tok_pos, "unterminated string literal") }
+}
+
 fn lex(filename: text, src: text) -> LexResult {
     if !is_valid_utf8(src) {
         return LexResult.Err(diag.make(diag.make_pos(filename, 0, 0), "source code must be valid UTF-8"))
@@ -142,6 +221,8 @@ fn lex(filename: text, src: text) -> LexResult {
     let mut col: i64 = 1
     let mut i: i64 = 0
     let mut line_has_token: bool = false
+    let mut interp_braces: mut i64[] = new [0; 16]
+    let mut interp_depth: i64 = 0
 
     while i < n {
         let ch: u8 = src.byte(i)
@@ -277,40 +358,38 @@ fn lex(filename: text, src: text) -> LexResult {
             continue
         }
 
-        // String literal
+        // String literal (with escapes and #{expr} interpolation)
         if ch == '"' {
-            i = i + 1
-            col = col + 1
-            let start: i64 = i
-            let mut closed: bool = false
-            while i < n {
-                let sc: u8 = src.byte(i)
-                if sc == '"' {
-                    let lit: text = src[start:i]
-                    i = i + 1
-                    col = col + 1
-                    tokens.#push(token.Token {
-                        kind: token.Kind.String,
-                        lit: lit,
-                        pos: p,
-                    })
-                    line_has_token = true
-                    closed = true
-                    break
-                }
-                if sc == '\\' {
-                    return LexResult.Err(diag.make(diag.make_pos(filename, line, col), "backslash is not allowed in string literal"))
-                }
-                if sc == '\n' || sc == '\r' {
-                    return LexResult.Err(diag.make(p, "unterminated string literal"))
-                }
-                let step: i64 = utf8_seq_len(src, i)
-                i = i + step
-                col = col + 1
+            let sr: StrScanRes = scan_string_part(filename, src, i + 1, line, col + 1, p)
+            if !sr.ok {
+                return LexResult.Err(sr.err)
             }
-            if !closed {
-                return LexResult.Err(diag.make(p, "unterminated string literal"))
+            i = sr.next_i
+            col = sr.next_col
+            if sr.hit_interp {
+                if interp_depth == interp_braces.len() {
+                    let nc: i64 = interp_braces.len() * 2
+                    let next_ib: mut i64[] = new [0; nc]
+                    let mut k: i64 = 0
+                    while k < interp_depth { next_ib[k] = interp_braces[k]
+                        k = k + 1 }
+                    interp_braces = next_ib
+                }
+                interp_braces[interp_depth] = 0
+                interp_depth = interp_depth + 1
+                tokens.#push(token.Token {
+                    kind: token.Kind.InterpStart,
+                    lit: sr.lit,
+                    pos: p,
+                })
+            } else {
+                tokens.#push(token.Token {
+                    kind: token.Kind.String,
+                    lit: sr.lit,
+                    pos: p,
+                })
             }
+            line_has_token = true
             continue
         }
 
@@ -408,9 +487,44 @@ fn lex(filename: text, src: text) -> LexResult {
         } else if ch == ')' {
             tokens.#push(token.Token { kind: token.Kind.RParen, lit: ")", pos: p })
         } else if ch == '{' {
+            if interp_depth > 0 {
+                interp_braces[interp_depth - 1] = interp_braces[interp_depth - 1] + 1
+            }
             tokens.#push(token.Token { kind: token.Kind.LBrace, lit: "{", pos: p })
         } else if ch == '}' {
-            tokens.#push(token.Token { kind: token.Kind.RBrace, lit: "}", pos: p })
+            if interp_depth > 0 {
+                if interp_braces[interp_depth - 1] > 0 {
+                    interp_braces[interp_depth - 1] = interp_braces[interp_depth - 1] - 1
+                    tokens.#push(token.Token { kind: token.Kind.RBrace, lit: "}", pos: p })
+                } else {
+                    interp_depth = interp_depth - 1
+                    let sr: StrScanRes = scan_string_part(filename, src, i + 1, line, col + 1, p)
+                    if !sr.ok {
+                        return LexResult.Err(sr.err)
+                    }
+                    i = sr.next_i
+                    col = sr.next_col
+                    if sr.hit_interp {
+                        interp_braces[interp_depth] = 0
+                        interp_depth = interp_depth + 1
+                        tokens.#push(token.Token {
+                            kind: token.Kind.InterpMid,
+                            lit: sr.lit,
+                            pos: p,
+                        })
+                    } else {
+                        tokens.#push(token.Token {
+                            kind: token.Kind.InterpEnd,
+                            lit: sr.lit,
+                            pos: p,
+                        })
+                    }
+                    line_has_token = true
+                    continue
+                }
+            } else {
+                tokens.#push(token.Token { kind: token.Kind.RBrace, lit: "}", pos: p })
+            }
         } else if ch == '[' {
             tokens.#push(token.Token { kind: token.Kind.LBrack, lit: "[", pos: p })
         } else if ch == ']' {

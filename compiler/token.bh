@@ -9,6 +9,9 @@ enum Kind {
     Decimal = 4,
     Byte = 5,
     String = 6,
+    InterpStart = 7,
+    InterpMid = 8,
+    InterpEnd = 9,
 
     // Keywords
     Arena = 10,

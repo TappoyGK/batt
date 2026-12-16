@@ -32,6 +32,8 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         new_helper_cnt: 0,
         keep_helpers: new [dummy_he; 32],
         keep_helper_cnt: 0,
+        inspect_helpers: new [dummy_he; 32],
+        inspect_helper_cnt: 0,
     }
 }
 
@@ -359,6 +361,7 @@ fn emit_module_source(prog: checker.CheckedProgram, common_header: text, mod_idx
     }
 
     em->#emit_new_keep_helpers(#b)
+    em->#emit_inspect_helpers(#b)
     b->#push_text(func_buf->to_text())
     return b->to_text()
 }
@@ -439,6 +442,7 @@ fn emit_main_source(prog: checker.CheckedProgram, common_header: text, emit_line
     }
 
     em->#emit_new_keep_helpers(#b)
+    em->#emit_inspect_helpers(#b)
     b->#push_text(func_buf->to_text())
     return b->to_text()
 }
