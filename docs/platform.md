@@ -18,6 +18,8 @@
     ...
   mock/            # CBMC 検証用モック（任意）
     ...
+  modules/         # プラットフォーム同梱の batt モジュール（任意: *.bh / *.bt）
+    ...
 ```
 
 ### マニフェスト（`platform.toml`）
@@ -90,16 +92,16 @@ enum CliStatus {
 
 entry fn cli_main(cli: mut Cli*;) -> CliStatus
 
-extern fn Cli.program_name() -> text
+fn Cli.program_name() -> text
 
-extern fn Cli.#print(value: text)
-extern fn Cli.#println(line: text)
+fn Cli.#print(value: text)
+fn Cli.#println(line: text)
 
-extern fn Cli.#eprint(value: text)
-extern fn Cli.#eprintln(line: text)
+fn Cli.#eprint(value: text)
+fn Cli.#eprintln(line: text)
 
-extern fn Cli.#flush()
-extern fn Cli.output_status() -> CliStatus
+fn Cli.#flush()
+fn Cli.output_status() -> CliStatus
 ```
 
 ### アプリケーション（`hello.bt`）
@@ -137,8 +139,8 @@ fn cli_main(cli: mut Cli*;) -> CliStatus {
 | `effect Cli` | `typedef struct batt_Cli batt_Cli;` |
 | `enum CliStatus { Ok = 0, ... }` | `typedef enum batt_CliStatus : int32_t { batt_CliStatus_Ok = 0, ... } batt_CliStatus;` |
 | `entry fn cli_main(cli: mut Cli*;) -> CliStatus` | `batt_CliStatus batt_cli_main(batt_arena *arena, batt_Cli *cli);` |
-| `extern fn Cli.#println(line: text)` | `void batt_Cli_println(batt_arena *arena, batt_Cli *cli, batt_text line);` |
-| `extern fn Cli.output_status() -> CliStatus` | `batt_CliStatus batt_Cli_output_status(batt_arena *arena, const batt_Cli *cli);` |
+| `fn Cli.#println(line: text)` | `void batt_Cli_println(batt_arena *arena, batt_Cli *cli, batt_text line);` |
+| `fn Cli.output_status() -> CliStatus` | `batt_CliStatus batt_Cli_output_status(batt_arena *arena, const batt_Cli *cli);` |
 
 引数のエフェクト分離子 `;` は C23 側では通常の引数区切り `,` として展開され、第 1 引数には暗黙の `batt_arena *arena` が付与される。
 
