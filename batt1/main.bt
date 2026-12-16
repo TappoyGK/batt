@@ -7,6 +7,7 @@ use parser
 use manifest
 use loader
 use checker
+use codegen
 
 fn print_usage(cli: mut Cli*;) {
     cli->#eprintln("usage: batt <command> [options] <file.bt>")
@@ -311,6 +312,119 @@ fn run_check(cli: mut Cli*, fs: mut Fs*, env: mut Env*; main_path: text, plat_pa
     return exit_code
 }
 
+fn run_emit_bp(cli: mut Cli*, fs: mut Fs*; bp_path: text) -> i64 {
+    arena {
+        match fs->#read_file(bp_path) {
+            ReadResult.Ok(src) => {
+                match parser.parse_platform(bp_path, src) {
+                    parser.ParsePlatformResult.Err(d) => {
+                        cli->#eprintln(diag.format(d))
+                        return 1
+                    }
+                    parser.ParsePlatformResult.Ok(pf) => {
+                        cli->#print(codegen.emit_header(pf, false))
+                        return 0
+                    }
+                }
+            }
+            ReadResult.NotFound => {
+                cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_path, 0, 0), "file not found")))
+                return 1
+            }
+            ReadResult.IoError => {
+                cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_path, 0, 0), "failed to read file")))
+                return 1
+            }
+        }
+    }
+    return 1
+}
+
+fn emit_loaded_source(cli: mut Cli*, fs: mut Fs*; sf: ast.SourceFile, main_path: text, m: manifest.Manifest) -> i64 {
+    let bp_p: text = manifest.bp_path(m)
+    let mut bp_src: text = ""
+    match fs->#read_file(bp_p) {
+        ReadResult.Ok(s) => { bp_src = s }
+        ReadResult.NotFound => {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "platform .bp file not found")))
+            return 1
+        }
+        ReadResult.IoError => {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "failed to read platform .bp file")))
+            return 1
+        }
+    }
+    match parser.parse_platform(bp_p, bp_src) {
+        parser.ParsePlatformResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+        parser.ParsePlatformResult.Ok(pf) => {
+            match loader.load(#fs; sf, sb.path_dir(main_path), manifest.modules_dir(m)) {
+                loader.LoadResult.Err(d) => {
+                    cli->#eprintln(diag.format(d))
+                    return 1
+                }
+                loader.LoadResult.Ok(mods) => {
+                    match checker.check_program(pf, mods, sf) {
+                        checker.CheckResult.Err(d) => {
+                            cli->#eprintln(diag.format(d))
+                            return 1
+                        }
+                        checker.CheckResult.Ok(prog) => {
+                            let hdr_name: text = m.name.concat(".h")
+                            cli->#print(codegen.emit_source(prog, hdr_name, false))
+                            return 0
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn run_emit(cli: mut Cli*, fs: mut Fs*, env: mut Env*; target: text, plat_paths: text[]) -> i64 {
+    if target.ends_with(".bp") {
+        return run_emit_bp(#cli, #fs; target)
+    }
+    arena {
+        match fs->#read_file(target) {
+            ReadResult.NotFound => {
+                cli->#eprintln(diag.format(diag.make(diag.make_pos(target, 0, 0), "file not found")))
+                return 1
+            }
+            ReadResult.IoError => {
+                cli->#eprintln(diag.format(diag.make(diag.make_pos(target, 0, 0), "failed to read file")))
+                return 1
+            }
+            ReadResult.Ok(content) => {
+                match parser.parse_source(target, content) {
+                    parser.ParseSourceResult.Err(d) => {
+                        cli->#eprintln(diag.format(d))
+                        return 1
+                    }
+                    parser.ParseSourceResult.Ok(sf) => {
+                        if sf.platform_name.len() == 0 {
+                            cli->#eprintln(diag.format(diag.make(diag.make_pos(target, 1, 1), "missing 'platform' declaration")))
+                            return 1
+                        }
+                        match manifest.resolve(#fs, #env; sf.platform_name, plat_paths) {
+                            manifest.ResolveResult.Err(d) => {
+                                cli->#eprintln(diag.format(d))
+                                return 1
+                            }
+                            manifest.ResolveResult.Ok(m) => {
+                                return emit_loaded_source(#cli, #fs; sf, target, m)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return 1
+}
+
 fn app_main(cli: mut Cli*, fs: mut Fs*, _: mut Proc*, env: mut Env*;) -> i64 {
     let argc: i64 = cli->arg_count()
     if argc == 0 {
@@ -408,7 +522,41 @@ fn app_main(cli: mut Cli*, fs: mut Fs*, _: mut Proc*, env: mut Env*;) -> i64 {
         }
         return run_check(#cli, #fs, #env; target, ppaths[0:pcnt])
     }
-    if cmd.eq("build") || cmd.eq("run") || cmd.eq("emit") {
+    if cmd.eq("emit") {
+        let mut cap: i64 = 4
+        let mut ppaths: mut text[] = new [""; cap]
+        let mut pcnt: i64 = 0
+        let mut target: text = ""
+        let mut i: i64 = 1
+        while i < argc {
+            let a: text = cli->arg(i)
+            if a.eq("-P") && i + 1 < argc {
+                if pcnt == cap {
+                    let nc: i64 = cap * 2
+                    let np: mut text[] = new [""; nc]
+                    let mut k: i64 = 0
+                    while k < pcnt {
+                        np[k] = ppaths[k]
+                        k = k + 1
+                    }
+                    ppaths = np
+                    cap = nc
+                }
+                ppaths[pcnt] = cli->arg(i + 1)
+                pcnt = pcnt + 1
+                i = i + 2
+            } else {
+                target = a
+                i = i + 1
+            }
+        }
+        if target.len() == 0 {
+            cli->#eprintln("usage: batt emit [-P <dir>] <file.bt|file.bp>")
+            return 2
+        }
+        return run_emit(#cli, #fs, #env; target, ppaths[0:pcnt])
+    }
+    if cmd.eq("build") || cmd.eq("run") {
         let mut msg: sb.StrBuf = sb.make()
         msg.#push_text("error: command '")
         msg.#push_text(cmd)
