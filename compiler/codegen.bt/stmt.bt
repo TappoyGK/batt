@@ -343,29 +343,45 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             let mut ai: i64 = 0
             while ai < s.arms.len() {
                 let arm: ast.MatchArm = s.arms[ai]
-                b->#push_text(inner)
-                b->#push_text("case ")
-                b->#push_text(et.cname)
-                if et.kind == checker.TypeKind.IntEnum {
-                    b->#push_byte('_')
+                if arm.is_wildcard {
+                    b->#push_line("#{inner}default: {")
                 } else {
-                    b->#push_text("_tag_")
+                    let mut pi: i64 = 0
+                    while pi < arm.patterns.len() {
+                        let pat: ast.MatchPattern = arm.patterns[pi]
+                        b->#push_text(inner)
+                        b->#push_text("case ")
+                        b->#push_text(et.cname)
+                        if et.kind == checker.TypeKind.IntEnum {
+                            b->#push_byte('_')
+                        } else {
+                            b->#push_text("_tag_")
+                        }
+                        b->#push_text(pat.item_name)
+                        if pi == arm.patterns.len() - 1 {
+                            b->#push_line(": {")
+                        } else {
+                            b->#push_line(":")
+                        }
+                        pi = pi + 1
+                    }
                 }
-                b->#push_text(arm.item_name)
-                b->#push_line(": {")
                 let body_ind: text = "#{inner}    "
                 self->#push_scope()
-                if et.kind == checker.TypeKind.TaggedEnum && arm.bind_name.len() > 0 && !arm.bind_name.eq("_") {
-                    let vidx: i64 = find_variant_idx(et, arm.item_name)
-                    let pt: checker.Type = et.variants[vidx].payload
-                    b->#push_text(body_ind)
-                    push_param_decl(#b, c_resolved_type(self->prog.types, pt), arm.bind_name)
-                    b->#push_text(" = ")
-                    b->#push_text(mvar)
-                    b->#push_text(".data.")
-                    b->#push_text(arm.item_name)
-                    b->#push_line(";")
-                    self->#add_var(arm.bind_name, pt)
+                if !arm.is_wildcard && et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
+                    let pat0: ast.MatchPattern = arm.patterns[0]
+                    if pat0.bind_name.len() > 0 && !pat0.bind_name.eq("_") {
+                        let vidx: i64 = find_variant_idx(et, pat0.item_name)
+                        let pt: checker.Type = et.variants[vidx].payload
+                        b->#push_text(body_ind)
+                        push_param_decl(#b, c_resolved_type(self->prog.types, pt), pat0.bind_name)
+                        b->#push_text(" = ")
+                        b->#push_text(mvar)
+                        b->#push_text(".data.")
+                        b->#push_text(pat0.item_name)
+                        b->#push_line(";")
+                        self->#add_var(pat0.bind_name, pt)
+                    }
                 }
                 let mut si: i64 = 0
                 while si < arm.body->stmts.len() {

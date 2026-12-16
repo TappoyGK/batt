@@ -68,6 +68,7 @@ fn kind_name(k: Kind) -> text {
         Kind.RBrace => { return "}" }
         Kind.LBrack => { return "[" }
         Kind.RBrack => { return "]" }
+        Kind.Pipe => { return "|" }
     }
 }
 

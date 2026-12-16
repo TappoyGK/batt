@@ -217,12 +217,18 @@ struct WhileStmt {
     body: Block*,
 }
 
-struct MatchArm {
+struct MatchPattern {
     pos: diag.Pos,
     module_name: text,
     type_name: text,
     item_name: text,
     bind_name: text,
+}
+
+struct MatchArm {
+    pos: diag.Pos,
+    is_wildcard: bool,
+    patterns: MatchPattern[],
     body: Block*,
 }
 

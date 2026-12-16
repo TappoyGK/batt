@@ -178,7 +178,7 @@ fn Parser.#parse_while_stmt() -> ast.Stmt {
     })
 }
 
-fn Parser.#parse_match_arm() -> ast.MatchArm {
+fn Parser.#parse_match_pattern() -> ast.MatchPattern {
     let first: token.Token = self->#expect(token.Kind.Ident)
     self->#expect(token.Kind.Dot)
     let second: token.Token = self->#expect(token.Kind.Ident)
@@ -199,14 +199,56 @@ fn Parser.#parse_match_arm() -> ast.MatchArm {
         bind_name = bind_tok.lit
         self->#expect(token.Kind.RParen)
     }
-    self->#expect(token.Kind.FatArrow)
-    let body: ast.Block* = self->#parse_block()
-    return ast.MatchArm {
+    return ast.MatchPattern {
         pos: first.pos,
         module_name: mod_name,
         type_name: type_name,
         item_name: item_name,
         bind_name: bind_name,
+    }
+}
+
+fn Parser.#parse_match_arm() -> ast.MatchArm {
+    if self->cur().kind == token.Kind.Ident && self->cur().lit.eq("_") {
+        let wt: token.Token = self->#next()
+        self->#expect(token.Kind.FatArrow)
+        let body: ast.Block* = self->#parse_block()
+        let empty: ast.MatchPattern[] = new []
+        return ast.MatchArm {
+            pos: wt.pos,
+            is_wildcard: true,
+            patterns: empty,
+            body: body,
+        }
+    }
+    let first: ast.MatchPattern = self->#parse_match_pattern()
+    let mut cap: i64 = 4
+    let mut pats: mut ast.MatchPattern[] = new [first; cap]
+    let mut count: i64 = 1
+    while !self->has_err && self->cur().kind == token.Kind.Pipe {
+        self->#next()
+        self->#skip_optional_newline()
+        let p: ast.MatchPattern = self->#parse_match_pattern()
+        if count == cap {
+            let nc: i64 = cap * 2
+            let np: mut ast.MatchPattern[] = new [first; nc]
+            let mut i: i64 = 0
+            while i < count {
+                np[i] = pats[i]
+                i = i + 1
+            }
+            pats = np
+            cap = nc
+        }
+        pats[count] = p
+        count = count + 1
+    }
+    self->#expect(token.Kind.FatArrow)
+    let body: ast.Block* = self->#parse_block()
+    return ast.MatchArm {
+        pos: first.pos,
+        is_wildcard: false,
+        patterns: pats[0:count],
         body: body,
     }
 }
