@@ -1,0 +1,180 @@
+#include "_batt_common.h"
+
+
+batt_m_diag_Pos batt_m_ast_expr_pos(batt_arena *arena, batt_m_ast_Expr e) {
+    (void)arena;
+    {
+        batt_m_ast_Expr _batt_m_0 = e;
+        switch (_batt_m_0.tag) {
+        case batt_m_ast_Expr_tag_Ident: {
+            batt_m_ast_IdentExpr x = _batt_m_0.data.Ident;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_Result: {
+            batt_m_diag_Pos p = _batt_m_0.data.Result;
+            return p;
+            break;
+        }
+        case batt_m_ast_Expr_tag_SelfExpr: {
+            batt_m_diag_Pos p = _batt_m_0.data.SelfExpr;
+            return p;
+            break;
+        }
+        case batt_m_ast_Expr_tag_Int: {
+            batt_m_ast_IntLit x = _batt_m_0.data.Int;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_Byte: {
+            batt_m_ast_ByteLit x = _batt_m_0.data.Byte;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_Bool: {
+            batt_m_ast_BoolLit x = _batt_m_0.data.Bool;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_String: {
+            batt_m_ast_StringLit x = _batt_m_0.data.String;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_Interp: {
+            batt_m_ast_InterpExpr x = _batt_m_0.data.Interp;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_StructLit: {
+            batt_m_ast_StructLit x = _batt_m_0.data.StructLit;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_Paren: {
+            batt_m_ast_ParenExpr x = _batt_m_0.data.Paren;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_Deref: {
+            batt_m_ast_DerefExpr x = _batt_m_0.data.Deref;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_Unary: {
+            batt_m_ast_UnaryExpr x = _batt_m_0.data.Unary;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_New: {
+            batt_m_ast_NewExpr x = _batt_m_0.data.New;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_NewSlice: {
+            batt_m_ast_NewSliceExpr x = _batt_m_0.data.NewSlice;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_Index: {
+            batt_m_ast_IndexExpr x = _batt_m_0.data.Index;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_Slice: {
+            batt_m_ast_SliceExpr x = _batt_m_0.data.Slice;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_Keep: {
+            batt_m_ast_KeepExpr x = _batt_m_0.data.Keep;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_Binary: {
+            batt_m_ast_BinaryExpr x = _batt_m_0.data.Binary;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_Selector: {
+            batt_m_ast_SelectorExpr x = _batt_m_0.data.Selector;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Expr_tag_Call: {
+            batt_m_ast_CallExpr x = _batt_m_0.data.Call;
+            return (x.pos);
+            break;
+        }
+        }
+    }
+}
+
+batt_m_diag_Pos batt_m_ast_stmt_pos(batt_arena *arena, batt_m_ast_Stmt s) {
+    (void)arena;
+    {
+        batt_m_ast_Stmt _batt_m_1 = s;
+        switch (_batt_m_1.tag) {
+        case batt_m_ast_Stmt_tag_Let: {
+            batt_m_ast_LetStmt x = _batt_m_1.data.Let;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Stmt_tag_LetElse: {
+            batt_m_ast_LetElseStmt x = _batt_m_1.data.LetElse;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Stmt_tag_Assign: {
+            batt_m_ast_AssignStmt x = _batt_m_1.data.Assign;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Stmt_tag_If: {
+            batt_m_ast_IfStmt x = _batt_m_1.data.If;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Stmt_tag_IfLet: {
+            batt_m_ast_IfLetStmt x = _batt_m_1.data.IfLet;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Stmt_tag_While: {
+            batt_m_ast_WhileStmt x = _batt_m_1.data.While;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Stmt_tag_Match: {
+            batt_m_ast_MatchStmt x = _batt_m_1.data.Match;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Stmt_tag_Arena: {
+            batt_m_ast_ArenaStmt x = _batt_m_1.data.Arena;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Stmt_tag_Break: {
+            batt_m_diag_Pos p = _batt_m_1.data.Break;
+            return p;
+            break;
+        }
+        case batt_m_ast_Stmt_tag_Continue: {
+            batt_m_diag_Pos p = _batt_m_1.data.Continue;
+            return p;
+            break;
+        }
+        case batt_m_ast_Stmt_tag_Call: {
+            batt_m_ast_CallStmt x = _batt_m_1.data.Call;
+            return (x.pos);
+            break;
+        }
+        case batt_m_ast_Stmt_tag_Return: {
+            batt_m_ast_ReturnStmt x = _batt_m_1.data.Return;
+            return (x.pos);
+            break;
+        }
+        }
+    }
+}

@@ -254,7 +254,7 @@ fn run_emit_bp(cli: mut Cli*, fs: mut Fs*; bp_path: text) -> i64 {
     return 1
 }
 
-fn emit_loaded_source(cli: mut Cli*, fs: mut Fs*; sf: ast.SourceFile, main_path: text, m: manifest.Manifest) -> i64 {
+fn emit_loaded_source(cli: mut Cli*, fs: mut Fs*; sf: ast.SourceFile, main_path: text, m: manifest.Manifest, out_dir: text) -> i64 {
     let bp_p: text = manifest.bp_path(m)
     let ReadResult.Ok(bp_src) = fs->#read_file(bp_p) else {
         ReadResult.NotFound => {
@@ -284,14 +284,42 @@ fn emit_loaded_source(cli: mut Cli*, fs: mut Fs*; sf: ast.SourceFile, main_path:
             return 1
         }
     }
+    fs->#mkdir_all(out_dir)
     let hdr_name: text = "#{m.name}.h"
-    cli->#print(codegen.emit_source(prog, hdr_name, false))
+    let common_name: text = "_batt_common.h"
+    let IoStatus.Ok = fs->#write_file(sb.path_join(out_dir, hdr_name), codegen.emit_header(pf, false)) else {
+        cli->#eprintln("error: failed to write generated header")
+        return 1
+    }
+    let IoStatus.Ok = fs->#write_file(sb.path_join(out_dir, common_name), codegen.emit_common_header(prog, hdr_name, false)) else {
+        cli->#eprintln("error: failed to write common header")
+        return 1
+    }
+    let mut mi: i64 = 0
+    while mi < prog.modules.len() {
+        let mod_file: text = "mod_#{prog.modules[mi].name}.c"
+        let mod_c: text = codegen.emit_module_source(prog, common_name, mi, false)
+        let IoStatus.Ok = fs->#write_file(sb.path_join(out_dir, mod_file), mod_c) else {
+            cli->#eprintln("error: failed to write generated module C file")
+            return 1
+        }
+        mi = mi + 1
+    }
+    let main_c: text = codegen.emit_main_source(prog, common_name, false)
+    let IoStatus.Ok = fs->#write_file(sb.path_join(out_dir, "main.c"), main_c) else {
+        cli->#eprintln("error: failed to write generated main.c")
+        return 1
+    }
     return 0
 }
 
-fn run_emit(cli: mut Cli*, fs: mut Fs*, env: mut Env*; target: text, plat_paths: text[]) -> i64 {
+fn run_emit(cli: mut Cli*, fs: mut Fs*, env: mut Env*; target: text, plat_paths: text[], out_dir: text) -> i64 {
     if target.ends_with(".bp") {
         return run_emit_bp(#cli, #fs; target)
+    }
+    if out_dir.len() == 0 {
+        cli->#eprintln("usage: batt emit -o <dir> [-P <dir>] <file.bt>")
+        return 2
     }
     arena {
         let ReadResult.Ok(content) = fs->#read_file(target) else {
@@ -320,7 +348,7 @@ fn run_emit(cli: mut Cli*, fs: mut Fs*, env: mut Env*; target: text, plat_paths:
                 return 1
             }
         }
-        return emit_loaded_source(#cli, #fs; sf, target, m)
+        return emit_loaded_source(#cli, #fs; sf, target, m, out_dir)
     }
     return 1
 }
@@ -853,6 +881,7 @@ fn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64 
         let mut cap: i64 = 4
         let mut ppaths: mut text[] = new [""; cap]
         let mut pcnt: i64 = 0
+        let mut out_dir: text = ""
         let mut target: text = ""
         let mut i: i64 = 1
         while i < argc {
@@ -872,16 +901,19 @@ fn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64 
                 ppaths[pcnt] = cli->arg(i + 1)
                 pcnt = pcnt + 1
                 i = i + 2
+            } else if a.eq("-o") && i + 1 < argc {
+                out_dir = cli->arg(i + 1)
+                i = i + 2
             } else {
                 target = a
                 i = i + 1
             }
         }
         if target.len() == 0 {
-            cli->#eprintln("usage: batt emit [-P <dir>] <file.bt|file.bp>")
+            cli->#eprintln("usage: batt emit [-o <dir>] [-P <dir>] <file.bt|file.bp>")
             return 2
         }
-        return run_emit(#cli, #fs, #env; target, ppaths[0:pcnt])
+        return run_emit(#cli, #fs, #env; target, ppaths[0:pcnt], out_dir)
     }
     if cmd.eq("build") {
         let opts: BuildOpts = parse_build_opts(#cli; 1, argc, true)
