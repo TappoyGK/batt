@@ -503,6 +503,136 @@ fn parse_build_opts(cli: mut Cli*; start_idx: i64, argc: i64, allow_output: bool
     }
 }
 
+struct HashState {
+    h1: i64,
+    h2: i64,
+    total_len: i64,
+}
+
+fn make_hash() -> HashState {
+    return HashState { h1: 5381, h2: 7919, total_len: 0 }
+}
+
+fn HashState.#update_text(s: text) {
+    let n: i64 = s.len()
+    let mut a: i64 = self->h1
+    let mut b: i64 = self->h2
+    let mut i: i64 = 0
+    while i < n {
+        let v: i64 = s.byte(i).to_i64()
+        a = (a * 131 + v) % 2147483647
+        b = (b * 137 + v) % 2147483629
+        i = i + 1
+    }
+    a = (a * 131 + 257) % 2147483647
+    b = (b * 137 + 263) % 2147483629
+    self->h1 = a
+    self->h2 = b
+    self->total_len = self->total_len + n
+}
+
+fn HashState.to_key() -> text {
+    let mut b: sb.StrBuf = sb.with_cap(40)
+    b.#push_i64(self->h1)
+    b.#push_byte('_')
+    b.#push_i64(self->h2)
+    b.#push_byte('_')
+    b.#push_i64(self->total_len)
+    return b.to_text()
+}
+
+fn resolve_cache_dir(fs: mut Fs*, env: mut Env*;) -> text {
+    let mut dir: text = ""
+    match env->get("BATT_CACHE_DIR") {
+        EnvResult.Found(v) => {
+            if v.len() > 0 { dir = v }
+        }
+        EnvResult.NotFound => {}
+    }
+    if dir.len() == 0 {
+        let mut tmp: text = "/tmp"
+        match env->get("TMPDIR") {
+            EnvResult.Found(v) => {
+                if v.len() > 0 { tmp = v }
+            }
+            EnvResult.NotFound => {}
+        }
+        dir = sb.path_join(tmp, "batt_cache")
+    }
+    fs->#mkdir_all(dir)
+    return dir
+}
+
+fn compile_unit_cached(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*; cache_dir: text, tmp_dir: text, unit_name: text, c_code: text, existing_c_path: text, base_hash: HashState, opts: BuildOpts, cflags: text[]) -> text {
+    let mut h: HashState = base_hash
+    h.#update_text(c_code)
+    let obj_path: text = sb.path_join(cache_dir, h.to_key().concat(".o"))
+    match fs->stat(obj_path) {
+        PathKind.File => {
+            return obj_path
+        }
+        PathKind.Missing => {}
+        PathKind.Dir => {}
+        PathKind.Other => {}
+    }
+
+    let mut c_path: text = existing_c_path
+    if c_path.len() == 0 {
+        c_path = sb.path_join(tmp_dir, unit_name.concat(".c"))
+        match fs->#write_file(c_path, c_code) {
+            IoStatus.Ok => {}
+            IoStatus.Err => {
+                cli->#eprintln("error: failed to write generated C unit")
+                return ""
+            }
+        }
+    }
+
+    let mut argv: mut text[] = new [""; 16]
+    let mut ac: i64 = 0
+    argv = append_text_item(#argv, ac, "clang")
+    ac = ac + 1
+    argv = append_text_item(#argv, ac, "-std=c23")
+    ac = ac + 1
+    argv = append_text_item(#argv, ac, "-c")
+    ac = ac + 1
+    argv = append_text_item(#argv, ac, "-I")
+    ac = ac + 1
+    argv = append_text_item(#argv, ac, tmp_dir)
+    ac = ac + 1
+    if opts.no_contracts {
+        argv = append_text_item(#argv, ac, "-DBATT_NO_CONTRACTS")
+        ac = ac + 1
+    }
+    if opts.unchecked {
+        argv = append_text_item(#argv, ac, "-DBATT_UNCHECKED")
+        ac = ac + 1
+    }
+    let mut ci: i64 = 0
+    while ci < cflags.len() {
+        argv = append_text_item(#argv, ac, cflags[ci])
+        ac = ac + 1
+        ci = ci + 1
+    }
+    argv = append_text_item(#argv, ac, c_path)
+    ac = ac + 1
+    argv = append_text_item(#argv, ac, "-o")
+    ac = ac + 1
+    argv = append_text_item(#argv, ac, obj_path)
+    ac = ac + 1
+
+    let res: ProcOutput = proc->#exec(argv[0:ac])
+    if res.exit_code != 0 {
+        if res.err.len() > 0 {
+            cli->#eprint(res.err)
+        } else {
+            cli->#eprintln("error: clang compilation failed")
+        }
+        return ""
+    }
+    return obj_path
+}
+
 fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*; opts: BuildOpts, out_path: text, tmp_dir: text) -> i64 {
     let mut src_content: text = ""
     match fs->#read_file(opts.target) {
@@ -516,10 +646,6 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
             return 1
         }
     }
-    let mut sf_ok: bool = false
-    let mut m_ok: bool = false
-    let mut pf_ok: bool = false
-    let mut mods_ok: bool = false
 
     match parser.parse_source(opts.target, src_content) {
         parser.ParseSourceResult.Err(d) => {
@@ -527,7 +653,6 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
             return 1
         }
         parser.ParseSourceResult.Ok(sf) => {
-            sf_ok = true
             if sf.platform_name.len() == 0 {
                 cli->#eprintln(diag.format(diag.make(diag.make_pos(opts.target, 1, 1), "missing 'platform' declaration")))
                 return 1
@@ -538,7 +663,6 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
                     return 1
                 }
                 manifest.ResolveResult.Ok(m) => {
-                    m_ok = true
                     let bp_p: text = manifest.bp_path(m)
                     let mut bp_src: text = ""
                     match fs->#read_file(bp_p) {
@@ -558,14 +682,12 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
                             return 1
                         }
                         parser.ParsePlatformResult.Ok(pf) => {
-                            pf_ok = true
                             match loader.load(#fs; sf, sb.path_dir(opts.target), manifest.modules_dir(m)) {
                                 loader.LoadResult.Err(d) => {
                                     cli->#eprintln(diag.format(d))
                                     return 1
                                 }
                                 loader.LoadResult.Ok(mods) => {
-                                    mods_ok = true
                                     match checker.check_program(pf, mods, sf) {
                                         checker.CheckResult.Err(d) => {
                                             cli->#eprintln(diag.format(d))
@@ -573,10 +695,11 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
                                         }
                                         checker.CheckResult.Ok(prog) => {
                                             let hdr_name: text = m.name.concat(".h")
+                                            let common_name: text = "_batt_common.h"
                                             let hdr_path: text = sb.path_join(tmp_dir, hdr_name)
-                                            let c_path: text = sb.path_join(tmp_dir, m.name.concat(".c"))
+                                            let common_path: text = sb.path_join(tmp_dir, common_name)
                                             let hdr_code: text = codegen.emit_header(pf, true)
-                                            let c_code: text = codegen.emit_source(prog, hdr_name, true)
+                                            let common_code: text = codegen.emit_common_header(prog, hdr_name, true)
                                             match fs->#write_file(hdr_path, hdr_code) {
                                                 IoStatus.Ok => {}
                                                 IoStatus.Err => {
@@ -584,51 +707,98 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
                                                     return 1
                                                 }
                                             }
-                                            match fs->#write_file(c_path, c_code) {
+                                            match fs->#write_file(common_path, common_code) {
                                                 IoStatus.Ok => {}
                                                 IoStatus.Err => {
-                                                    cli->#eprintln("error: failed to write generated C source")
+                                                    cli->#eprintln("error: failed to write common header")
                                                     return 1
                                                 }
                                             }
-                                            match manifest.resolve_build_flags(#proc; m, env->os_name()) {
+                                            let osn: text = env->os_name()
+                                            match manifest.resolve_build_flags(#proc; m, osn) {
                                                 manifest.FlagsResult.Err(d) => {
                                                     cli->#eprintln(diag.format(d))
                                                     return 1
                                                 }
                                                 manifest.FlagsResult.Ok(flags) => {
+                                                    let cache_dir: text = resolve_cache_dir(#fs, #env;)
+                                                    let mut hdr_hash: HashState = make_hash()
+                                                    hdr_hash.#update_text("batt_obj_v1")
+                                                    hdr_hash.#update_text(osn)
+                                                    if opts.no_contracts { hdr_hash.#update_text("NC") }
+                                                    if opts.unchecked { hdr_hash.#update_text("UC") }
+                                                    let mut cfi: i64 = 0
+                                                    while cfi < flags.cflags.len() {
+                                                        hdr_hash.#update_text(flags.cflags[cfi])
+                                                        cfi = cfi + 1
+                                                    }
+                                                    hdr_hash.#update_text(hdr_code)
+
+                                                    let mut mod_base_hash: HashState = hdr_hash
+                                                    mod_base_hash.#update_text(common_code)
+
+                                                    let mut objs: mut text[] = new [""; 16]
+                                                    let mut obj_cnt: i64 = 0
+
+                                                    // 1. Compile each batt module into its own cached .o
+                                                    let mut mi: i64 = 0
+                                                    while mi < prog.modules.len() {
+                                                        let mod_c: text = codegen.emit_module_source(prog, common_name, mi, true)
+                                                        let unit_name: text = "mod_".concat(prog.modules[mi].name)
+                                                        let obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, unit_name, mod_c, "", mod_base_hash, opts, flags.cflags)
+                                                        if obj.len() == 0 {
+                                                            return 1
+                                                        }
+                                                        objs = append_text_item(#objs, obj_cnt, obj)
+                                                        obj_cnt = obj_cnt + 1
+                                                        mi = mi + 1
+                                                    }
+
+                                                    // 2. Compile main translation unit into cached .o
+                                                    let main_c: text = codegen.emit_main_source(prog, common_name, true)
+                                                    let main_obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, "main", main_c, "", mod_base_hash, opts, flags.cflags)
+                                                    if main_obj.len() == 0 {
+                                                        return 1
+                                                    }
+                                                    objs = append_text_item(#objs, obj_cnt, main_obj)
+                                                    obj_cnt = obj_cnt + 1
+
+                                                    // 3. Compile platform C impl files into cached .o
                                                     let impls: text[] = manifest.impl_paths(m)
+                                                    let mut ii: i64 = 0
+                                                    while ii < impls.len() {
+                                                        let impl_p: text = impls[ii]
+                                                        let mut impl_src: text = ""
+                                                        match fs->#read_file(impl_p) {
+                                                            ReadResult.Ok(s) => { impl_src = s }
+                                                            ReadResult.NotFound => {
+                                                                cli->#eprintln("error: platform impl C file not found")
+                                                                return 1
+                                                            }
+                                                            ReadResult.IoError => {
+                                                                cli->#eprintln("error: failed to read platform impl C file")
+                                                                return 1
+                                                            }
+                                                        }
+                                                        let impl_obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, "impl", impl_src, impl_p, hdr_hash, opts, flags.cflags)
+                                                        if impl_obj.len() == 0 {
+                                                            return 1
+                                                        }
+                                                        objs = append_text_item(#objs, obj_cnt, impl_obj)
+                                                        obj_cnt = obj_cnt + 1
+                                                        ii = ii + 1
+                                                    }
+
+                                                    // 4. Link all cached .o files into final binary
                                                     let mut argv: mut text[] = new [""; 16]
                                                     let mut ac: i64 = 0
                                                     argv = append_text_item(#argv, ac, "clang")
                                                     ac = ac + 1
-                                                    argv = append_text_item(#argv, ac, "-std=c23")
-                                                    ac = ac + 1
-                                                    argv = append_text_item(#argv, ac, "-I")
-                                                    ac = ac + 1
-                                                    argv = append_text_item(#argv, ac, tmp_dir)
-                                                    ac = ac + 1
-                                                    if opts.no_contracts {
-                                                        argv = append_text_item(#argv, ac, "-DBATT_NO_CONTRACTS")
+                                                    let mut oi: i64 = 0
+                                                    while oi < obj_cnt {
+                                                        argv = append_text_item(#argv, ac, objs[oi])
                                                         ac = ac + 1
-                                                    }
-                                                    if opts.unchecked {
-                                                        argv = append_text_item(#argv, ac, "-DBATT_UNCHECKED")
-                                                        ac = ac + 1
-                                                    }
-                                                    let mut ci: i64 = 0
-                                                    while ci < flags.cflags.len() {
-                                                        argv = append_text_item(#argv, ac, flags.cflags[ci])
-                                                        ac = ac + 1
-                                                        ci = ci + 1
-                                                    }
-                                                    argv = append_text_item(#argv, ac, c_path)
-                                                    ac = ac + 1
-                                                    let mut ii: i64 = 0
-                                                    while ii < impls.len() {
-                                                        argv = append_text_item(#argv, ac, impls[ii])
-                                                        ac = ac + 1
-                                                        ii = ii + 1
+                                                        oi = oi + 1
                                                     }
                                                     let mut li: i64 = 0
                                                     while li < flags.ldflags.len() {
@@ -642,10 +812,10 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
                                                     ac = ac + 1
                                                     let res: ProcOutput = proc->#exec(argv[0:ac])
                                                     if res.exit_code != 0 {
-                                                        if res.stderr.len() > 0 {
-                                                            cli->#eprint(res.stderr)
+                                                        if res.err.len() > 0 {
+                                                            cli->#eprint(res.err)
                                                         } else {
-                                                            cli->#eprintln("error: clang compilation failed")
+                                                            cli->#eprintln("error: clang link failed")
                                                         }
                                                         return 1
                                                     }
@@ -661,9 +831,6 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
                 }
             }
         }
-    }
-    if sf_ok && m_ok && pf_ok && mods_ok {
-        return 0
     }
     return 1
 }
@@ -727,7 +894,7 @@ fn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64 
     }
     let cmd: text = cli->arg(0)
     if cmd.eq("version") || cmd.eq("--version") || cmd.eq("-v") {
-        cli->#println("batt 0.2.0")
+        cli->#println("batt 0.2.1")
         return 0
     }
     if cmd.eq("help") || cmd.eq("--help") || cmd.eq("-h") {

@@ -94,10 +94,12 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 生成した共通ヘッダ（`.h`）とアプリケーションの C23 ソースを、
 `platform.toml` の `impl` および `[build]` 設定と合わせて **Clang**（`-std=c23`）でコンパイル・リンクする。
 
-## セルフホスティング（`batt1`）
+## セルフホスティング（`compiler/`）
 
-`batt1/` は batt 自身で実装されたセルフホスティング処理系であり、`batt` の知識を一切持たない汎用 OS/CLI プラットフォーム `platforms/sys/` 上で動作する。
+`compiler/` は batt 自身で実装されたセルフホスティング処理系であり、`batt` の知識を一切持たない汎用 OS/CLI プラットフォーム `platforms/sys/` 上で動作する。
 
 - **モジュール構成（DAG）**: `strbuf`, `diag`, `toml`, `token`, `lexer`, `ast`, `parser`, `manifest`, `loader`, `checker`, `codegen`, `main.bt`
-- **ランタイム生成**: `batt_runtime.h` の内容もプラットフォームへ委ねず、`batt1/codegen.bt/runtime.bt` から純粋な batt コードとして出力する。
-- **3 段階ブートストラップ**: `batt0` → `batt1_s1` → `batt1_s2` → `batt1_s3` をビルドし、生成される C23 ヘッダおよびソースがバイト単位で完全一致すること（不動点）をテストで検証する。
+- **ランタイム生成**: `batt_runtime.h` の内容もプラットフォームへ委ねず、`compiler/codegen.bt/runtime.bt` から純粋な batt コードとして出力する。
+- **分割コンパイルと `.o` キャッシュ**: `build` / `run` 時は共通ヘッダ（`_batt_common.h`）とモジュールごとの `.c` に分割し、コンテンツハッシュに基づく `.o` キャッシュ（`BATT_CACHE_DIR` または `$TMPDIR/batt_cache`）を用いて変更モジュールのみ再コンパイルする。
+- **C23 ブートストラップ**: `bootstrap/sys.h` および `bootstrap/batt.c` をシードとして保持し、Go なしで Clang のみから `make bootstrap` / `make selfhost` / `make test` を実行できる。
+- **3 段階ブートストラップ検証**: Stage 0（`bootstrap/`）→ Stage 1 → Stage 2 → Stage 3 をビルドし、生成される C23 ヘッダおよびソースがバイト単位で完全一致すること（不動点）を `make selfhost` および `make test` で検証する。

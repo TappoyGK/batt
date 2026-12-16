@@ -250,6 +250,31 @@ batt_DirListResult batt_Fs_list_dir(batt_arena *arena, batt_Fs *, batt_text path
     };
 }
 
+batt_IoStatus batt_Fs_mkdir_all(batt_arena *, batt_Fs *, batt_text path) {
+    char *cpath = text_to_cstr(path);
+    if (cpath == NULL || cpath[0] == '\0') {
+        free(cpath);
+        return batt_IoStatus_Err;
+    }
+    size_t len = strlen(cpath);
+    for (size_t i = 1; i < len; i++) {
+        if (cpath[i] == '/') {
+            cpath[i] = '\0';
+            if (mkdir(cpath, 0755) != 0 && errno != EEXIST) {
+                free(cpath);
+                return batt_IoStatus_Err;
+            }
+            cpath[i] = '/';
+        }
+    }
+    if (mkdir(cpath, 0755) != 0 && errno != EEXIST) {
+        free(cpath);
+        return batt_IoStatus_Err;
+    }
+    free(cpath);
+    return batt_IoStatus_Ok;
+}
+
 batt_PathResult batt_Fs_mkdir_temp(batt_arena *arena, batt_Fs *, batt_text prefix) {
     const char *tmp = getenv("TMPDIR");
     if (tmp == NULL || tmp[0] == '\0') {
@@ -448,7 +473,7 @@ static void argv_free(char **argv, size_t len) {
 }
 
 batt_ProcOutput batt_Proc_exec(batt_arena *arena, batt_Proc *, batt_slice_text argv) {
-    batt_ProcOutput fail = { .exit_code = -1, .stdout = BATT_TEXT(""), .stderr = BATT_TEXT("") };
+    batt_ProcOutput fail = { .exit_code = -1, .out = BATT_TEXT(""), .err = BATT_TEXT("") };
     if (argv.len == 0) {
         return fail;
     }
@@ -548,8 +573,8 @@ batt_ProcOutput batt_Proc_exec(batt_arena *arena, batt_Proc *, batt_slice_text a
     free(ebuf.data);
     return (batt_ProcOutput){
         .exit_code = code,
-        .stdout = out_t,
-        .stderr = err_t,
+        .out = out_t,
+        .err = err_t,
     };
 }
 

@@ -39,8 +39,8 @@ enum EnvResult {
 
 struct ProcOutput {
     exit_code: i64,
-    stdout: text,
-    stderr: text,
+    out: text,
+    err: text,
 }
 
 entry fn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64
@@ -59,6 +59,7 @@ fn Fs.stat(path: text) -> PathKind
 fn Fs.#read_file(path: text) -> ReadResult
 fn Fs.#write_file(path: text, content: text) -> IoStatus
 fn Fs.#list_dir(path: text) -> DirListResult
+fn Fs.#mkdir_all(path: text) -> IoStatus
 fn Fs.#mkdir_temp(prefix: text) -> PathResult
 fn Fs.#remove_all(path: text) -> IoStatus
 fn Fs.cwd() -> PathResult

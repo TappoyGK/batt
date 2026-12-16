@@ -454,3 +454,94 @@ static inline batt_text batt_u8_slice_to_text(batt_arena *arena, batt_slice_u8 s
 static inline batt_text batt_mut_u8_slice_to_text(batt_arena *arena, batt_mut_slice_u8 s) {
     return batt_arena_copy_text(arena, s.ptr, s.len);
 }
+
+typedef struct batt_Cli batt_Cli;
+typedef struct batt_Fs batt_Fs;
+typedef struct batt_Proc batt_Proc;
+typedef struct batt_Env batt_Env;
+typedef enum batt_PathKind : int32_t {
+    batt_PathKind_Missing = 0,
+    batt_PathKind_File = 1,
+    batt_PathKind_Dir = 2,
+    batt_PathKind_Other = 3,
+} batt_PathKind;
+BATT_DEFINE_SLICE(PathKind, batt_PathKind)
+typedef enum batt_IoStatus : int32_t {
+    batt_IoStatus_Ok = 0,
+    batt_IoStatus_Err = 1,
+} batt_IoStatus;
+BATT_DEFINE_SLICE(IoStatus, batt_IoStatus)
+typedef enum batt_ReadResult_tag : int32_t {
+    batt_ReadResult_tag_Ok = 0,
+    batt_ReadResult_tag_NotFound = 1,
+    batt_ReadResult_tag_IoError = 2,
+} batt_ReadResult_tag;
+typedef struct batt_ReadResult {
+    batt_ReadResult_tag tag;
+    union {
+        batt_text Ok;
+    } data;
+} batt_ReadResult;
+BATT_DEFINE_SLICE(ReadResult, batt_ReadResult)
+typedef enum batt_DirListResult_tag : int32_t {
+    batt_DirListResult_tag_Ok = 0,
+    batt_DirListResult_tag_NotFound = 1,
+    batt_DirListResult_tag_IoError = 2,
+} batt_DirListResult_tag;
+typedef struct batt_DirListResult {
+    batt_DirListResult_tag tag;
+    union {
+        batt_slice_text Ok;
+    } data;
+} batt_DirListResult;
+BATT_DEFINE_SLICE(DirListResult, batt_DirListResult)
+typedef enum batt_PathResult_tag : int32_t {
+    batt_PathResult_tag_Ok = 0,
+    batt_PathResult_tag_IoError = 1,
+} batt_PathResult_tag;
+typedef struct batt_PathResult {
+    batt_PathResult_tag tag;
+    union {
+        batt_text Ok;
+    } data;
+} batt_PathResult;
+BATT_DEFINE_SLICE(PathResult, batt_PathResult)
+typedef enum batt_EnvResult_tag : int32_t {
+    batt_EnvResult_tag_Found = 0,
+    batt_EnvResult_tag_NotFound = 1,
+} batt_EnvResult_tag;
+typedef struct batt_EnvResult {
+    batt_EnvResult_tag tag;
+    union {
+        batt_text Found;
+    } data;
+} batt_EnvResult;
+BATT_DEFINE_SLICE(EnvResult, batt_EnvResult)
+typedef struct batt_ProcOutput {
+    int64_t exit_code;
+    batt_text out;
+    batt_text err;
+} batt_ProcOutput;
+BATT_DEFINE_SLICE(ProcOutput, batt_ProcOutput)
+
+int64_t batt_app_main(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env);
+batt_text batt_Cli_program_name(batt_arena *arena, const batt_Cli *self);
+int64_t batt_Cli_arg_count(batt_arena *arena, const batt_Cli *self);
+batt_text batt_Cli_arg(batt_arena *arena, const batt_Cli *self, int64_t index);
+void batt_Cli_print(batt_arena *arena, batt_Cli *self, batt_text value);
+void batt_Cli_println(batt_arena *arena, batt_Cli *self, batt_text line);
+void batt_Cli_eprint(batt_arena *arena, batt_Cli *self, batt_text value);
+void batt_Cli_eprintln(batt_arena *arena, batt_Cli *self, batt_text line);
+batt_PathKind batt_Fs_stat(batt_arena *arena, const batt_Fs *self, batt_text path);
+batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *self, batt_text path);
+batt_IoStatus batt_Fs_write_file(batt_arena *arena, batt_Fs *self, batt_text path, batt_text content);
+batt_DirListResult batt_Fs_list_dir(batt_arena *arena, batt_Fs *self, batt_text path);
+batt_IoStatus batt_Fs_mkdir_all(batt_arena *arena, batt_Fs *self, batt_text path);
+batt_PathResult batt_Fs_mkdir_temp(batt_arena *arena, batt_Fs *self, batt_text prefix);
+batt_IoStatus batt_Fs_remove_all(batt_arena *arena, batt_Fs *self, batt_text path);
+batt_PathResult batt_Fs_cwd(batt_arena *arena, const batt_Fs *self);
+batt_PathResult batt_Fs_abs_path(batt_arena *arena, const batt_Fs *self, batt_text path);
+batt_ProcOutput batt_Proc_exec(batt_arena *arena, batt_Proc *self, batt_slice_text argv);
+int64_t batt_Proc_run_passthrough(batt_arena *arena, batt_Proc *self, batt_slice_text argv);
+batt_EnvResult batt_Env_get(batt_arena *arena, const batt_Env *self, batt_text name);
+batt_text batt_Env_os_name(batt_arena *arena, const batt_Env *self);
