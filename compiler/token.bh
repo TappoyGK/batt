@@ -72,6 +72,7 @@ enum Kind {
     RBrace = 75,
     LBrack = 76,
     RBrack = 77,
+    Pipe = 78,
 }
 
 struct Token {

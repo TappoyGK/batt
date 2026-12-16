@@ -230,6 +230,47 @@ fn f(x: i64) -> i64
     requires "#{x}".len() > 0
 { return x }
 fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "string interpolation is not allowed inside a contract"
+check_err "match_wildcard_not_last" 'platform sys
+enum E { A, B, C }
+fn f(e: E) -> i64 {
+    match e {
+        _ => { return 0 }
+        E.A => { return 1 }
+    }
+    return 2
+}
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "wildcard '_' must be the last match arm"
+check_err "match_wildcard_unreachable" 'platform sys
+enum E { A, B }
+fn f(e: E) -> i64 {
+    match e {
+        E.A => { return 1 }
+        E.B => { return 2 }
+        _ => { return 0 }
+    }
+    return 3
+}
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "unreachable wildcard '_' in match"
+check_err "match_or_bind" 'platform sys
+enum E { A(i64), B(i64), C }
+fn f(e: E) -> i64 {
+    match e {
+        E.A(x) | E.B(_) => { return x }
+        E.C => { return 0 }
+    }
+    return 0
+}
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "cannot bind variable in OR match pattern"
+check_err "match_or_dup" 'platform sys
+enum E { A, B, C }
+fn f(e: E) -> i64 {
+    match e {
+        E.A | E.A => { return 1 }
+        _ => { return 0 }
+    }
+    return 0
+}
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "duplicate match arm"
 
 echo "=== 5. Examples & Runtime Checks ==="
 hello_out="$("$BATT" run -P "$ROOT/examples" "$ROOT/examples/hello/hello.bt")"
@@ -344,6 +385,49 @@ assert_contains "str escapes" "$interp_out" 'esc=a	b"c\d#{x}'
 assert_contains "str interp builtins" "$interp_out" 'vals=-42,65,true,false,hi,7'
 assert_contains "str interp struct & nested" "$interp_out" 'pt=Point { x: 1, y: 2 } lit=Point { x: 3, y: 4 } nested=in"ner'
 assert_contains "builtin inspect" "$interp_out" 'insp=Color.Blue|Opt.None|Opt.Some(9)|[10, 20]|Point { x: 1, y: 2 }|"a\nb"'
+
+# Match wildcard (_) and OR patterns (|)
+cat > "$WORK/match_ext.bt" <<'EOF'
+platform sys
+
+enum Kind {
+    A = 1,
+    B = 2,
+    C = 3,
+    D = 4,
+}
+
+enum Val {
+    Int(i64),
+    Text(text),
+    Bool(bool),
+    Empty,
+}
+
+fn classify_kind(k: Kind) -> text {
+    match k {
+        Kind.A | Kind.B => { return "ab" }
+        _ => { return "other" }
+    }
+}
+
+fn classify_val(v: Val) -> text {
+    match v {
+        Val.Int(n) => { return "int:#{n}" }
+        Val.Text(_) | Val.Bool(_) => { return "tb" }
+        Val.Empty => { return "empty" }
+    }
+}
+
+fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    cli->#println("#{classify_kind(Kind.A)}|#{classify_kind(Kind.B)}|#{classify_kind(Kind.C)}|#{classify_kind(Kind.D)}")
+    cli->#println("#{classify_val(Val.Int(7))}|#{classify_val(Val.Text("hi"))}|#{classify_val(Val.Bool(true))}|#{classify_val(Val.Empty)}")
+    return 0
+}
+EOF
+match_out="$("$BATT" run -P "$ROOT/platforms" "$WORK/match_ext.bt")"
+assert_contains "match wildcard and or int enum" "$match_out" "ab|ab|other|other"
+assert_contains "match or tagged enum" "$match_out" "int:7|tb|tb|empty"
 
 # Verify --unchecked build of compiler itself works (regression check for ProcOutput stdout/stderr macro collision)
 "$BATT" build --unchecked -P "$ROOT/platforms" -o "$WORK/batt_unchecked" "$ROOT/compiler/main.bt" && pass "build compiler --unchecked"

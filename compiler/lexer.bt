@@ -471,7 +471,7 @@ fn lex(filename: text, src: text) -> LexResult {
                 line_has_token = true
                 continue
             }
-            return LexResult.Err(diag.make(p, "unexpected character '|'"))
+            tokens.#push(token.Token { kind: token.Kind.Pipe, lit: "|", pos: p })
         } else if ch == '.' {
             tokens.#push(token.Token { kind: token.Kind.Dot, lit: ".", pos: p })
         } else if ch == '#' {

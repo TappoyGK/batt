@@ -130,17 +130,13 @@ fn find_header(fs: mut Fs*; name: text, from_dir: text, platform_modules_dir: te
     let local_path: text = sb.path_join(from_dir, bh_name)
     match fs->stat(local_path) {
         PathKind.File => { return local_path }
-        PathKind.Missing => {}
-        PathKind.Dir => {}
-        PathKind.Other => {}
+        PathKind.Missing | PathKind.Dir | PathKind.Other => {}
     }
     if platform_modules_dir.len() > 0 {
         let plat_path: text = sb.path_join(platform_modules_dir, bh_name)
         match fs->stat(plat_path) {
             PathKind.File => { return plat_path }
-            PathKind.Missing => {}
-            PathKind.Dir => {}
-            PathKind.Other => {}
+            PathKind.Missing | PathKind.Dir | PathKind.Other => {}
         }
     }
     return ""
@@ -167,11 +163,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
     let mut bh_src: text = ""
     match fs->#read_file(bh_path) {
         ReadResult.Ok(s) => { bh_src = s }
-        ReadResult.NotFound => {
-            st->#fail(ref_pos, "failed to read module header")
-            return
-        }
-        ReadResult.IoError => {
+        ReadResult.NotFound | ReadResult.IoError => {
             st->#fail(ref_pos, "failed to read module header")
             return
         }
@@ -227,11 +219,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
                                     let mut src: text = ""
                                     match fs->#read_file(fp) {
                                         ReadResult.Ok(s) => { src = s }
-                                        ReadResult.NotFound => {
-                                            st->#fail(diag.make_pos(fp, 0, 0), "failed to read module file")
-                                            return
-                                        }
-                                        ReadResult.IoError => {
+                                        ReadResult.NotFound | ReadResult.IoError => {
                                             st->#fail(diag.make_pos(fp, 0, 0), "failed to read module file")
                                             return
                                         }
@@ -262,9 +250,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
                                         }
                                     }
                                 }
-                                PathKind.Missing => {}
-                                PathKind.Dir => {}
-                                PathKind.Other => {}
+                                PathKind.Missing | PathKind.Dir | PathKind.Other => {}
                             }
                         }
                         i = i + 1
@@ -274,11 +260,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
                         return
                     }
                 }
-                DirListResult.NotFound => {
-                    st->#fail(ref_pos, "failed to list module directory")
-                    return
-                }
-                DirListResult.IoError => {
+                DirListResult.NotFound | DirListResult.IoError => {
                     st->#fail(ref_pos, "failed to list module directory")
                     return
                 }
@@ -288,11 +270,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
             let mut src: text = ""
             match fs->#read_file(impl_path) {
                 ReadResult.Ok(s) => { src = s }
-                ReadResult.NotFound => {
-                    st->#fail(diag.make_pos(impl_path, 0, 0), "failed to read module file")
-                    return
-                }
-                ReadResult.IoError => {
+                ReadResult.NotFound | ReadResult.IoError => {
                     st->#fail(diag.make_pos(impl_path, 0, 0), "failed to read module file")
                     return
                 }
