@@ -15,7 +15,7 @@ import (
 	"batt0/internal/platform"
 )
 
-const Version = "0.1.0-batt0.11"
+const Version = "0.1.0"
 
 type IO struct {
 	Stdout io.Writer
