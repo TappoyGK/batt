@@ -425,7 +425,301 @@ fn run_emit(cli: mut Cli*, fs: mut Fs*, env: mut Env*; target: text, plat_paths:
     return 1
 }
 
-fn app_main(cli: mut Cli*, fs: mut Fs*, _: mut Proc*, env: mut Env*;) -> i64 {
+struct BuildOpts {
+    target: text,
+    output: text,
+    plat_paths: text[],
+    no_contracts: bool,
+    unchecked: bool,
+    run_args: text[],
+}
+
+fn append_text_item(arr: mut text[], cnt: i64, val: text) -> mut text[] {
+    let mut cur: mut text[] = arr
+    if cnt == cur.len() {
+        let nc: i64 = cur.len() * 2
+        let next: mut text[] = new [""; nc]
+        let mut i: i64 = 0
+        while i < cnt {
+            next[i] = cur[i]
+            i = i + 1
+        }
+        cur = next
+    }
+    cur[cnt] = val
+    return cur
+}
+
+fn parse_build_opts(cli: mut Cli*; start_idx: i64, argc: i64, allow_output: bool) -> BuildOpts {
+    let mut ppaths: mut text[] = new [""; 4]
+    let mut pcnt: i64 = 0
+    let mut rargs: mut text[] = new [""; 8]
+    let mut rcnt: i64 = 0
+    let mut target: text = ""
+    let mut output: text = ""
+    let mut no_contracts: bool = false
+    let mut unchecked: bool = false
+    let mut i: i64 = start_idx
+    while i < argc {
+        let a: text = cli->arg(i)
+        if a.eq("--") {
+            let mut j: i64 = i + 1
+            while j < argc {
+                rargs = append_text_item(#rargs, rcnt, cli->arg(j))
+                rcnt = rcnt + 1
+                j = j + 1
+            }
+            break
+        }
+        if a.eq("-P") && i + 1 < argc {
+            ppaths = append_text_item(#ppaths, pcnt, cli->arg(i + 1))
+            pcnt = pcnt + 1
+            i = i + 2
+        } else if allow_output && a.eq("-o") && i + 1 < argc {
+            output = cli->arg(i + 1)
+            i = i + 2
+        } else if a.eq("--no-contracts") {
+            no_contracts = true
+            i = i + 1
+        } else if a.eq("--unchecked") {
+            unchecked = true
+            i = i + 1
+        } else if target.len() == 0 {
+            target = a
+            i = i + 1
+        } else {
+            rargs = append_text_item(#rargs, rcnt, a)
+            rcnt = rcnt + 1
+            i = i + 1
+        }
+    }
+    return BuildOpts {
+        target: target,
+        output: output,
+        plat_paths: ppaths[0:pcnt],
+        no_contracts: no_contracts,
+        unchecked: unchecked,
+        run_args: rargs[0:rcnt],
+    }
+}
+
+fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*; opts: BuildOpts, out_path: text, tmp_dir: text) -> i64 {
+    let mut src_content: text = ""
+    match fs->#read_file(opts.target) {
+        ReadResult.Ok(s) => { src_content = s }
+        ReadResult.NotFound => {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(opts.target, 0, 0), "file not found")))
+            return 1
+        }
+        ReadResult.IoError => {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(opts.target, 0, 0), "failed to read file")))
+            return 1
+        }
+    }
+    let mut sf_ok: bool = false
+    let mut m_ok: bool = false
+    let mut pf_ok: bool = false
+    let mut mods_ok: bool = false
+
+    match parser.parse_source(opts.target, src_content) {
+        parser.ParseSourceResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+        parser.ParseSourceResult.Ok(sf) => {
+            sf_ok = true
+            if sf.platform_name.len() == 0 {
+                cli->#eprintln(diag.format(diag.make(diag.make_pos(opts.target, 1, 1), "missing 'platform' declaration")))
+                return 1
+            }
+            match manifest.resolve(#fs, #env; sf.platform_name, opts.plat_paths) {
+                manifest.ResolveResult.Err(d) => {
+                    cli->#eprintln(diag.format(d))
+                    return 1
+                }
+                manifest.ResolveResult.Ok(m) => {
+                    m_ok = true
+                    let bp_p: text = manifest.bp_path(m)
+                    let mut bp_src: text = ""
+                    match fs->#read_file(bp_p) {
+                        ReadResult.Ok(s) => { bp_src = s }
+                        ReadResult.NotFound => {
+                            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "platform .bp file not found")))
+                            return 1
+                        }
+                        ReadResult.IoError => {
+                            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "failed to read platform .bp file")))
+                            return 1
+                        }
+                    }
+                    match parser.parse_platform(bp_p, bp_src) {
+                        parser.ParsePlatformResult.Err(d) => {
+                            cli->#eprintln(diag.format(d))
+                            return 1
+                        }
+                        parser.ParsePlatformResult.Ok(pf) => {
+                            pf_ok = true
+                            match loader.load(#fs; sf, sb.path_dir(opts.target), manifest.modules_dir(m)) {
+                                loader.LoadResult.Err(d) => {
+                                    cli->#eprintln(diag.format(d))
+                                    return 1
+                                }
+                                loader.LoadResult.Ok(mods) => {
+                                    mods_ok = true
+                                    match checker.check_program(pf, mods, sf) {
+                                        checker.CheckResult.Err(d) => {
+                                            cli->#eprintln(diag.format(d))
+                                            return 1
+                                        }
+                                        checker.CheckResult.Ok(prog) => {
+                                            let hdr_name: text = m.name.concat(".h")
+                                            let hdr_path: text = sb.path_join(tmp_dir, hdr_name)
+                                            let c_path: text = sb.path_join(tmp_dir, m.name.concat(".c"))
+                                            let hdr_code: text = codegen.emit_header(pf, true)
+                                            let c_code: text = codegen.emit_source(prog, hdr_name, true)
+                                            match fs->#write_file(hdr_path, hdr_code) {
+                                                IoStatus.Ok => {}
+                                                IoStatus.Err => {
+                                                    cli->#eprintln("error: failed to write generated header")
+                                                    return 1
+                                                }
+                                            }
+                                            match fs->#write_file(c_path, c_code) {
+                                                IoStatus.Ok => {}
+                                                IoStatus.Err => {
+                                                    cli->#eprintln("error: failed to write generated C source")
+                                                    return 1
+                                                }
+                                            }
+                                            match manifest.resolve_build_flags(#proc; m, env->os_name()) {
+                                                manifest.FlagsResult.Err(d) => {
+                                                    cli->#eprintln(diag.format(d))
+                                                    return 1
+                                                }
+                                                manifest.FlagsResult.Ok(flags) => {
+                                                    let impls: text[] = manifest.impl_paths(m)
+                                                    let mut argv: mut text[] = new [""; 16]
+                                                    let mut ac: i64 = 0
+                                                    argv = append_text_item(#argv, ac, "clang")
+                                                    ac = ac + 1
+                                                    argv = append_text_item(#argv, ac, "-std=c23")
+                                                    ac = ac + 1
+                                                    argv = append_text_item(#argv, ac, "-I")
+                                                    ac = ac + 1
+                                                    argv = append_text_item(#argv, ac, tmp_dir)
+                                                    ac = ac + 1
+                                                    if opts.no_contracts {
+                                                        argv = append_text_item(#argv, ac, "-DBATT_NO_CONTRACTS")
+                                                        ac = ac + 1
+                                                    }
+                                                    if opts.unchecked {
+                                                        argv = append_text_item(#argv, ac, "-DBATT_UNCHECKED")
+                                                        ac = ac + 1
+                                                    }
+                                                    let mut ci: i64 = 0
+                                                    while ci < flags.cflags.len() {
+                                                        argv = append_text_item(#argv, ac, flags.cflags[ci])
+                                                        ac = ac + 1
+                                                        ci = ci + 1
+                                                    }
+                                                    argv = append_text_item(#argv, ac, c_path)
+                                                    ac = ac + 1
+                                                    let mut ii: i64 = 0
+                                                    while ii < impls.len() {
+                                                        argv = append_text_item(#argv, ac, impls[ii])
+                                                        ac = ac + 1
+                                                        ii = ii + 1
+                                                    }
+                                                    let mut li: i64 = 0
+                                                    while li < flags.ldflags.len() {
+                                                        argv = append_text_item(#argv, ac, flags.ldflags[li])
+                                                        ac = ac + 1
+                                                        li = li + 1
+                                                    }
+                                                    argv = append_text_item(#argv, ac, "-o")
+                                                    ac = ac + 1
+                                                    argv = append_text_item(#argv, ac, out_path)
+                                                    ac = ac + 1
+                                                    let res: ProcOutput = proc->#exec(argv[0:ac])
+                                                    if res.exit_code != 0 {
+                                                        if res.stderr.len() > 0 {
+                                                            cli->#eprint(res.stderr)
+                                                        } else {
+                                                            cli->#eprintln("error: clang compilation failed")
+                                                        }
+                                                        return 1
+                                                    }
+                                                    return 0
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if sf_ok && m_ok && pf_ok && mods_ok {
+        return 0
+    }
+    return 1
+}
+
+fn run_build(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*; opts: BuildOpts) -> i64 {
+    let mut out_path: text = opts.output
+    if out_path.len() == 0 {
+        out_path = sb.path_trim_ext(sb.path_base(opts.target))
+    }
+    arena {
+        match fs->#mkdir_temp("batt_build_") {
+            PathResult.IoError => {
+                cli->#eprintln("error: failed to create temporary directory")
+                return 1
+            }
+            PathResult.Ok(tmp_dir) => {
+                let code: i64 = compile_to_binary(#cli, #fs, #proc, #env; opts, out_path, tmp_dir)
+                fs->#remove_all(tmp_dir)
+                return code
+            }
+        }
+    }
+    return 1
+}
+
+fn run_exec(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*; opts: BuildOpts) -> i64 {
+    arena {
+        match fs->#mkdir_temp("batt_run_") {
+            PathResult.IoError => {
+                cli->#eprintln("error: failed to create temporary directory")
+                return 1
+            }
+            PathResult.Ok(tmp_dir) => {
+                let bin_path: text = sb.path_join(tmp_dir, "app")
+                let code: i64 = compile_to_binary(#cli, #fs, #proc, #env; opts, bin_path, tmp_dir)
+                if code != 0 {
+                    fs->#remove_all(tmp_dir)
+                    return code
+                }
+                let mut argv: mut text[] = new [""; opts.run_args.len() + 1]
+                argv[0] = bin_path
+                let mut i: i64 = 0
+                while i < opts.run_args.len() {
+                    argv[i + 1] = opts.run_args[i]
+                    i = i + 1
+                }
+                let run_code: i64 = proc->#run_passthrough(argv[0:opts.run_args.len() + 1])
+                fs->#remove_all(tmp_dir)
+                return run_code
+            }
+        }
+    }
+    return 1
+}
+
+fn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64 {
     let argc: i64 = cli->arg_count()
     if argc == 0 {
         print_usage(#cli;)
@@ -556,13 +850,21 @@ fn app_main(cli: mut Cli*, fs: mut Fs*, _: mut Proc*, env: mut Env*;) -> i64 {
         }
         return run_emit(#cli, #fs, #env; target, ppaths[0:pcnt])
     }
-    if cmd.eq("build") || cmd.eq("run") {
-        let mut msg: sb.StrBuf = sb.make()
-        msg.#push_text("error: command '")
-        msg.#push_text(cmd)
-        msg.#push_text("' is not implemented yet in batt1")
-        cli->#eprintln(msg.to_text())
-        return 1
+    if cmd.eq("build") {
+        let opts: BuildOpts = parse_build_opts(#cli; 1, argc, true)
+        if opts.target.len() == 0 {
+            cli->#eprintln("usage: batt build [-P <dir>] [-o <out>] [--no-contracts] [--unchecked] <file.bt>")
+            return 2
+        }
+        return run_build(#cli, #fs, #proc, #env; opts)
+    }
+    if cmd.eq("run") {
+        let opts: BuildOpts = parse_build_opts(#cli; 1, argc, false)
+        if opts.target.len() == 0 {
+            cli->#eprintln("usage: batt run [-P <dir>] [--no-contracts] [--unchecked] <file.bt> [-- <args>...]")
+            return 2
+        }
+        return run_exec(#cli, #fs, #proc, #env; opts)
     }
     let mut err: sb.StrBuf = sb.make()
     err.#push_text("error: unknown command '")
