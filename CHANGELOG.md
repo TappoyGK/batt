@@ -2,6 +2,24 @@
 
 batt の変更履歴を記録します。
 
+## [0.2.0] - 2026-12-16
+
+batt 自身によるセルフホスティング処理系 `batt1`（全 11 モジュール）および汎用 OS/CLI プラットフォーム `platforms/sys/` を実装し、3 段階ブートストラップ（Stage 1 → Stage 2 → Stage 3）の不動点（生成ヘッダ・生成 C23 のバイト完全一致）を達成しました。
+
+### 追加
+
+- **汎用 OS/CLI プラットフォーム（`platforms/sys/`）**
+  - `batt` 固有の知識を一切持たない汎用ホストプラットフォーム `sys`（`Cli`, `Fs`, `Proc`, `Env` エフェクト）を追加
+- **セルフホスティング処理系（`batt1/`）**
+  - 共通基盤モジュール: `strbuf`, `diag`, `toml`
+  - フロントエンド: `token`, `lexer`（RFC 3629 UTF-8 検証含む）, `ast`, `parser`（`.bt` / `.bh` / `.bp`）
+  - プラットフォーム・モジュール解決: `manifest`（`-P` / `BATT_PLATFORM_PATH` / `pkg-config` / OS 別フラグ）, `loader`（`.bt` / `<mod>.bt/*.bt` / 同梱モジュール / DAG ソート・循環検出）
+  - 型検査・静的解析: `checker`（ID ベース型環境、値サイクル、網羅 `match`、エフェクト分離・未使用検査、`#` 更新明示、深い不変性、ダブルバッファアリーナ静的エスケープ防止、精緻型・契約検査）
+  - C23 バックエンド: `codegen`（純粋 batt による `batt_runtime.h` 生成、`#line`、`keep` ディープコピー、2 段階実行時検査 `--no-contracts` / `--unchecked`）
+  - CLI: `check` / `build` / `run` / `emit` / `version`
+- **3 段階ブートストラップ検証**
+  - `batt0` → `batt1_s1` → `batt1_s2` → `batt1_s3` の 3 段階ビルドおよび生成 C23・ヘッダのバイト完全一致（不動点）テストを追加
+
 ## [0.1.0] - 2026-12-16
 
 batt プログラミング言語および初代処理系 `batt0`（Go 実装・外部依存ゼロ）の初回リリースです。

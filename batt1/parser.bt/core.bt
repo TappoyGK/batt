@@ -1,0 +1,167 @@
+use ast
+use diag
+use lexer
+use strbuf as sb
+use token
+
+struct Parser {
+    tokens: token.Token[],
+    pos: i64,
+    no_struct_lit: bool,
+    has_err: bool,
+    err: diag.Diag,
+}
+
+fn make_parser(tokens: token.Token[]) -> Parser {
+    return Parser {
+        tokens: tokens,
+        pos: 0,
+        no_struct_lit: false,
+        has_err: false,
+        err: diag.make(diag.make_pos("", 0, 0), ""),
+    }
+}
+
+fn Parser.cur() -> token.Token {
+    let n: i64 = self->tokens.len()
+    if self->pos >= n {
+        return self->tokens[n - 1]
+    }
+    return self->tokens[self->pos]
+}
+
+fn Parser.peek() -> token.Token {
+    let n: i64 = self->tokens.len()
+    if self->pos + 1 >= n {
+        return self->tokens[n - 1]
+    }
+    return self->tokens[self->pos + 1]
+}
+
+fn Parser.peek_at(offset: i64) -> token.Token {
+    let n: i64 = self->tokens.len()
+    let idx: i64 = self->pos + offset
+    if idx >= n {
+        return self->tokens[n - 1]
+    }
+    return self->tokens[idx]
+}
+
+fn Parser.#next() -> token.Token {
+    let tok: token.Token = self->cur()
+    if self->pos < self->tokens.len() - 1 {
+        self->pos = self->pos + 1
+    }
+    return tok
+}
+
+fn Parser.#fail(pos: diag.Pos, msg: text) {
+    if !self->has_err {
+        self->has_err = true
+        self->err = diag.make(pos, msg)
+    }
+}
+
+fn Parser.#fail_expected(pos: diag.Pos, expected: text, got: token.Kind) {
+    let mut b: sb.StrBuf = sb.make()
+    b.#push_text("expected ")
+    b.#push_text(expected)
+    b.#push_text(", got ")
+    b.#push_text(token.kind_name(got))
+    self->#fail(pos, b.to_text())
+}
+
+fn Parser.#expect(kind: token.Kind) -> token.Token {
+    let tok: token.Token = self->cur()
+    if tok.kind != kind {
+        self->#fail_expected(tok.pos, token.kind_name(kind), tok.kind)
+        return tok
+    }
+    return self->#next()
+}
+
+fn Parser.#skip_optional_newline() {
+    if self->cur().kind == token.Kind.Newline {
+        self->#next()
+    }
+}
+
+fn dummy_expr(pos: diag.Pos) -> ast.Expr* {
+    return new ast.Expr.Bool(ast.BoolLit { pos: pos, value: false })
+}
+
+fn dummy_block(pos: diag.Pos) -> ast.Block* {
+    let empty: ast.Stmt[] = new []
+    return new ast.Block { pos: pos, stmts: empty }
+}
+
+fn dummy_type(pos: diag.Pos) -> ast.TypeExpr {
+    return ast.TypeExpr {
+        pos: pos,
+        is_mut: false,
+        is_ptr: false,
+        is_slice: false,
+        module_name: "",
+        name: "",
+    }
+}
+
+fn dummy_sig(pos: diag.Pos) -> ast.Signature {
+    let ep: ast.Param[] = new []
+    let pp: ast.Param[] = new []
+    return ast.Signature {
+        pos: pos,
+        has_semi: false,
+        effect_params: ep,
+        pure_params: pp,
+        return_type: ast.OptTypeExpr.None,
+    }
+}
+
+fn parse_source(filename: text, src: text) -> ParseSourceResult {
+    match lexer.lex(filename, src) {
+        lexer.LexResult.Err(d) => {
+            return ParseSourceResult.Err(d)
+        }
+        lexer.LexResult.Ok(toks) => {
+            let mut p: Parser = make_parser(toks)
+            let sf: ast.SourceFile = p.#parse_source_file(filename)
+            if p.has_err {
+                return ParseSourceResult.Err(p.err)
+            }
+            return ParseSourceResult.Ok(sf)
+        }
+    }
+}
+
+fn parse_header(filename: text, src: text) -> ParseHeaderResult {
+    match lexer.lex(filename, src) {
+        lexer.LexResult.Err(d) => {
+            return ParseHeaderResult.Err(d)
+        }
+        lexer.LexResult.Ok(toks) => {
+            let mut p: Parser = make_parser(toks)
+            let hf: ast.HeaderFile = p.#parse_header_file(filename)
+            if p.has_err {
+                return ParseHeaderResult.Err(p.err)
+            }
+            return ParseHeaderResult.Ok(hf)
+        }
+    }
+}
+
+fn parse_platform(filename: text, src: text) -> ParsePlatformResult {
+    match lexer.lex(filename, src) {
+        lexer.LexResult.Err(d) => {
+            return ParsePlatformResult.Err(d)
+        }
+        lexer.LexResult.Ok(toks) => {
+            let mut p: Parser = make_parser(toks)
+            let pf: ast.PlatformFile = p.#parse_platform_file(filename)
+            if p.has_err {
+                return ParsePlatformResult.Err(p.err)
+            }
+            return ParsePlatformResult.Ok(pf)
+        }
+    }
+}

@@ -1,0 +1,14 @@
+struct Pos {
+    file: text,
+    line: i64,
+    col: i64,
+}
+
+struct Diag {
+    pos: Pos,
+    message: text,
+}
+
+fn make_pos(file: text, line: i64, col: i64) -> Pos
+fn make(pos: Pos, message: text) -> Diag
+fn format(d: Diag) -> text

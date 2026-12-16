@@ -1,0 +1,6 @@
+platform sys
+use ast
+use checker
+
+fn emit_header(pf: ast.PlatformFile, emit_lines: bool) -> text
+fn emit_source(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> text

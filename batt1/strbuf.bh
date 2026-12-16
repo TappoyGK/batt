@@ -1,0 +1,26 @@
+struct StrBuf {
+    data: mut u8[],
+    used: i64,
+}
+
+fn make() -> StrBuf
+fn with_cap(cap: i64) -> StrBuf
+    requires cap >= 0
+
+fn StrBuf.#push_byte(b: u8)
+fn StrBuf.#push_text(s: text)
+fn StrBuf.#push_line(s: text)
+fn StrBuf.#push_i64(n: i64)
+fn StrBuf.#push_c_escaped(s: text)
+fn StrBuf.to_text() -> text
+fn StrBuf.len() -> i64
+    ensures result >= 0
+
+fn i64_to_text(n: i64) -> text
+fn text_trim(s: text) -> text
+fn text_index_byte(s: text, b: u8) -> i64
+fn text_last_index_byte(s: text, b: u8) -> i64
+fn path_join(a: text, b: text) -> text
+fn path_dir(p: text) -> text
+fn path_base(p: text) -> text
+fn path_trim_ext(p: text) -> text

@@ -1,0 +1,273 @@
+platform sys
+use ast
+use diag
+use loader
+use strbuf as sb
+
+fn void_type() -> Type {
+    return Type {
+        is_ptr: false,
+        is_slice: false,
+        is_mut: false,
+        type_id: -1,
+    }
+}
+
+fn value_type(tid: i64) -> Type {
+    return Type {
+        is_ptr: false,
+        is_slice: false,
+        is_mut: false,
+        type_id: tid,
+    }
+}
+
+fn underlying_id(types: NamedType[], tid: i64) -> i64 {
+    let mut cur: i64 = tid
+    while cur >= 0 && types[cur].kind == TypeKind.Refined && types[cur].base_id >= 0 {
+        cur = types[cur].base_id
+    }
+    return cur
+}
+
+fn type_underlying(types: NamedType[], t: Type) -> Type {
+    if t.type_id < 0 {
+        return t
+    }
+    return Type {
+        is_ptr: t.is_ptr,
+        is_slice: t.is_slice,
+        is_mut: t.is_mut,
+        type_id: underlying_id(types, t.type_id),
+    }
+}
+
+fn type_equal(a: Type, b: Type) -> bool {
+    return a.is_ptr == b.is_ptr && a.is_slice == b.is_slice && a.is_mut == b.is_mut && a.type_id == b.type_id
+}
+
+fn type_compatible(types: NamedType[], actual: Type, target: Type) -> bool {
+    if actual.is_ptr != target.is_ptr || actual.is_slice != target.is_slice {
+        return false
+    }
+    if (actual.is_ptr || actual.is_slice) && !actual.is_mut && target.is_mut {
+        return false
+    }
+    if actual.type_id < 0 || target.type_id < 0 {
+        return actual.type_id == target.type_id
+    }
+    return underlying_id(types, actual.type_id) == underlying_id(types, target.type_id)
+}
+
+fn type_is_effect(types: NamedType[], t: Type) -> bool {
+    if t.type_id < 0 {
+        return false
+    }
+    let u: i64 = underlying_id(types, t.type_id)
+    return types[u].kind == TypeKind.Effect
+}
+
+fn type_is_int(types: NamedType[], t: Type) -> bool {
+    if t.is_ptr || t.is_slice || t.type_id < 0 {
+        return false
+    }
+    let u: i64 = underlying_id(types, t.type_id)
+    let k: TypeKind = types[u].kind
+    return k == TypeKind.U8 || k == TypeKind.I64
+}
+
+fn type_str(types: NamedType[], t: Type) -> text {
+    if t.type_id < 0 {
+        return "<void>"
+    }
+    let name: text = types[t.type_id].name
+    let mut b: sb.StrBuf = sb.make()
+    if t.is_slice {
+        if t.is_mut {
+            b.#push_text("mut ")
+        }
+        b.#push_text(name)
+        b.#push_text("[]")
+        return b.to_text()
+    }
+    if t.is_ptr {
+        if t.is_mut {
+            b.#push_text("mut ")
+        }
+        b.#push_text(name)
+        b.#push_byte('*')
+        return b.to_text()
+    }
+    return name
+}
+
+fn contains_mut_ref_dfs(types: NamedType[], t: Type, seen: mut bool[]) -> bool {
+    if t.is_ptr || t.is_slice {
+        return t.is_mut
+    }
+    if t.type_id < 0 {
+        return false
+    }
+    let u: i64 = underlying_id(types, t.type_id)
+    if seen[u] {
+        return false
+    }
+    seen[u] = true
+    let nt: NamedType = types[u]
+    if nt.kind == TypeKind.Struct {
+        let mut i: i64 = 0
+        while i < nt.fields.len() {
+            if contains_mut_ref_dfs(types, nt.fields[i].typ, #seen) {
+                return true
+            }
+            i = i + 1
+        }
+    } else if nt.kind == TypeKind.TaggedEnum {
+        let mut i: i64 = 0
+        while i < nt.variants.len() {
+            let v: VariantInfo = nt.variants[i]
+            if v.has_payload && contains_mut_ref_dfs(types, v.payload, #seen) {
+                return true
+            }
+            i = i + 1
+        }
+    }
+    return false
+}
+
+fn type_contains_mut_ref(types: NamedType[], t: Type) -> bool {
+    if t.is_ptr || t.is_slice {
+        return t.is_mut
+    }
+    if t.type_id < 0 {
+        return false
+    }
+    let seen: mut bool[] = new [false; types.len()]
+    return contains_mut_ref_dfs(types, t, #seen)
+}
+
+fn contains_arena_ref_dfs(types: NamedType[], t: Type, seen: mut bool[]) -> bool {
+    if t.is_ptr || t.is_slice {
+        return true
+    }
+    if t.type_id < 0 {
+        return false
+    }
+    let u: i64 = underlying_id(types, t.type_id)
+    if types[u].kind == TypeKind.Text {
+        return true
+    }
+    if seen[u] {
+        return false
+    }
+    seen[u] = true
+    let nt: NamedType = types[u]
+    if nt.kind == TypeKind.Struct {
+        let mut i: i64 = 0
+        while i < nt.fields.len() {
+            if contains_arena_ref_dfs(types, nt.fields[i].typ, #seen) {
+                return true
+            }
+            i = i + 1
+        }
+    } else if nt.kind == TypeKind.TaggedEnum {
+        let mut i: i64 = 0
+        while i < nt.variants.len() {
+            let v: VariantInfo = nt.variants[i]
+            if v.has_payload && contains_arena_ref_dfs(types, v.payload, #seen) {
+                return true
+            }
+            i = i + 1
+        }
+    }
+    return false
+}
+
+fn type_contains_arena_ref(types: NamedType[], t: Type) -> bool {
+    if t.is_ptr || t.is_slice {
+        return true
+    }
+    if t.type_id < 0 {
+        return false
+    }
+    let u: i64 = underlying_id(types, t.type_id)
+    if types[u].kind == TypeKind.Text {
+        return true
+    }
+    let seen: mut bool[] = new [false; types.len()]
+    return contains_arena_ref_dfs(types, t, #seen)
+}
+
+fn sig_equal(a: ResolvedSig, b: ResolvedSig) -> bool {
+    if a.has_semi != b.has_semi {
+        return false
+    }
+    if a.effect_params.len() != b.effect_params.len() || a.pure_params.len() != b.pure_params.len() {
+        return false
+    }
+    let mut i: i64 = 0
+    while i < a.effect_params.len() {
+        if !type_equal(a.effect_params[i], b.effect_params[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    let mut j: i64 = 0
+    while j < a.pure_params.len() {
+        if !type_equal(a.pure_params[j], b.pure_params[j]) {
+            return false
+        }
+        j = j + 1
+    }
+    if a.has_return != b.has_return {
+        return false
+    }
+    if a.has_return && !type_equal(a.return_type, b.return_type) {
+        return false
+    }
+    return true
+}
+
+fn find_field(nt: NamedType, name: text) -> i64 {
+    let mut i: i64 = 0
+    while i < nt.fields.len() {
+        if nt.fields[i].name.eq(name) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn find_enum_value(nt: NamedType, name: text) -> i64 {
+    let mut i: i64 = 0
+    while i < nt.enum_values.len() {
+        if nt.enum_values[i].name.eq(name) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn find_variant(nt: NamedType, name: text) -> i64 {
+    let mut i: i64 = 0
+    while i < nt.variants.len() {
+        if nt.variants[i].name.eq(name) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+fn find_op(nt: NamedType, name: text) -> i64 {
+    let mut i: i64 = 0
+    while i < nt.ops.len() {
+        if nt.ops[i].name.eq(name) {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}

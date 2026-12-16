@@ -1,0 +1,9 @@
+use diag
+use token
+
+enum LexResult {
+    Ok(token.Token[]),
+    Err(diag.Diag),
+}
+
+fn lex(filename: text, src: text) -> LexResult

@@ -1,0 +1,47 @@
+platform sys
+use diag
+
+struct BuildConfig {
+    pkg_config: text[],
+    cflags: text[],
+    ldflags: text[],
+}
+
+struct OsBuildEntry {
+    os_name: text,
+    config: BuildConfig,
+}
+
+struct Manifest {
+    dir: text,
+    name: text,
+    version: text,
+    bp: text,
+    impl_files: text[],
+    mock_files: text[],
+    build: BuildConfig,
+    build_os: OsBuildEntry[],
+}
+
+enum ResolveResult {
+    Ok(Manifest),
+    Err(diag.Diag),
+}
+
+struct ResolvedFlags {
+    cflags: text[],
+    ldflags: text[],
+}
+
+enum FlagsResult {
+    Ok(ResolvedFlags),
+    Err(diag.Diag),
+}
+
+fn parse_manifest(filename: text, content: text) -> ResolveResult
+fn resolve(fs: mut Fs*, env: mut Env*; platform_name: text, cli_paths: text[]) -> ResolveResult
+fn effective_build(m: Manifest, os_name: text) -> BuildConfig
+fn resolve_build_flags(proc: mut Proc*; m: Manifest, os_name: text) -> FlagsResult
+fn bp_path(m: Manifest) -> text
+fn impl_paths(m: Manifest) -> text[]
+fn modules_dir(m: Manifest) -> text
