@@ -1,0 +1,109 @@
+platform sys
+use strbuf as sb
+use diag
+use toml
+
+fn print_usage(cli: mut Cli*;) {
+    cli->#eprintln("usage: batt <command> [options] <file.bt>")
+    cli->#eprintln("")
+    cli->#eprintln("commands:")
+    cli->#eprintln("  check    type-check and validate a batt program")
+    cli->#eprintln("  build    compile a batt program to an executable")
+    cli->#eprintln("  run      compile and run a batt program")
+    cli->#eprintln("  emit     emit generated C23 source to stdout")
+    cli->#eprintln("  version  print batt version")
+}
+
+fn inspect_toml(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
+    match fs->#read_file(path) {
+        ReadResult.Ok(content) => {
+            match toml.parse(path, content) {
+                toml.ParseResult.Ok(doc) => {
+                    let mut i: i64 = 0
+                    while i < doc.entries.len() {
+                        let e: toml.Entry = doc.entries[i]
+                        let mut line: sb.StrBuf = sb.make()
+                        if e.section.len() > 0 {
+                            line.#push_byte('[')
+                            line.#push_text(e.section)
+                            line.#push_text("] ")
+                        }
+                        line.#push_text(e.key)
+                        line.#push_text(" = ")
+                        match e.value {
+                            toml.Value.Str(s) => {
+                                line.#push_text(s)
+                            }
+                            toml.Value.StrList(items) => {
+                                line.#push_byte('[')
+                                let mut j: i64 = 0
+                                while j < items.len() {
+                                    if j > 0 {
+                                        line.#push_text(", ")
+                                    }
+                                    line.#push_text(items[j])
+                                    j = j + 1
+                                }
+                                line.#push_byte(']')
+                            }
+                        }
+                        cli->#println(line.to_text())
+                        i = i + 1
+                    }
+                    return 0
+                }
+                toml.ParseResult.Err(d) => {
+                    cli->#eprintln(diag.format(d))
+                    return 1
+                }
+            }
+        }
+        ReadResult.NotFound => {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "file not found")))
+            return 1
+        }
+        ReadResult.IoError => {
+            cli->#eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "failed to read file")))
+            return 1
+        }
+    }
+}
+
+fn app_main(cli: mut Cli*, fs: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let argc: i64 = cli->arg_count()
+    if argc == 0 {
+        print_usage(#cli;)
+        return 2
+    }
+    let cmd: text = cli->arg(0)
+    if cmd.eq("version") || cmd.eq("--version") || cmd.eq("-v") {
+        cli->#println("batt 0.2.0-dev")
+        return 0
+    }
+    if cmd.eq("help") || cmd.eq("--help") || cmd.eq("-h") {
+        print_usage(#cli;)
+        return 0
+    }
+    if cmd.eq("dump-toml") {
+        if argc < 2 {
+            cli->#eprintln("usage: batt dump-toml <file.toml>")
+            return 2
+        }
+        return inspect_toml(#cli, #fs; cli->arg(1))
+    }
+    if cmd.eq("check") || cmd.eq("build") || cmd.eq("run") || cmd.eq("emit") {
+        let mut msg: sb.StrBuf = sb.make()
+        msg.#push_text("error: command '")
+        msg.#push_text(cmd)
+        msg.#push_text("' is not implemented yet in batt1")
+        cli->#eprintln(msg.to_text())
+        return 1
+    }
+    let mut err: sb.StrBuf = sb.make()
+    err.#push_text("error: unknown command '")
+    err.#push_text(cmd)
+    err.#push_byte('\'')
+    cli->#eprintln(err.to_text())
+    print_usage(#cli;)
+    return 2
+}
