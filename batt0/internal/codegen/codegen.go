@@ -317,9 +317,23 @@ func emitEnumDef(b *strings.Builder, d *ast.EnumDecl) {
 }
 
 func EmitHeader(pf *ast.PlatformFile) string {
+	return emitHeaderWithOptions(pf, false)
+}
+
+func EmitHeaderWithLines(pf *ast.PlatformFile) string {
+	return emitHeaderWithOptions(pf, true)
+}
+
+func emitHeaderWithOptions(pf *ast.PlatformFile, emitLines bool) string {
 	var b strings.Builder
+	if emitLines {
+		b.WriteString("#line 1 \"<batt runtime>\"\n")
+	}
 	b.WriteString(runtimeHeader)
 	b.WriteString("\n")
+	if emitLines {
+		b.WriteString("#line 1 \"<batt generated>\"\n")
+	}
 
 	for _, decl := range pf.Decls {
 		switch d := decl.(type) {
@@ -353,6 +367,7 @@ func EmitHeader(pf *ast.PlatformFile) string {
 
 type emitter struct {
 	prog           *checker.CheckedProgram
+	emitLines      bool
 	curFunc        *checker.FuncInfo
 	paramRename    map[string]string
 	matchSeq       int
@@ -363,6 +378,20 @@ type emitter struct {
 	keepHelpers    map[string]checker.Type
 	helperOrder    []string
 	keepOrder      []string
+}
+
+func (em *emitter) emitLine(b *strings.Builder, pos token.Pos) {
+	if !em.emitLines || pos.File == "" || pos.Line <= 0 {
+		return
+	}
+	fmt.Fprintf(b, "#line %d %s\n", pos.Line, cStringLit(pos.File))
+}
+
+func (em *emitter) emitSyntheticLine(b *strings.Builder, tag string) {
+	if !em.emitLines {
+		return
+	}
+	fmt.Fprintf(b, "#line 1 %s\n", cStringLit(tag))
 }
 
 func typeHelperKey(t checker.Type) string {
@@ -422,12 +451,15 @@ func (em *emitter) registerKeepHelper(t checker.Type) string {
 }
 
 func (em *emitter) emitNewKeepHelpers(b *strings.Builder) {
+	if len(em.helperOrder) > 0 || len(em.keepOrder) > 0 {
+		em.emitSyntheticLine(b, "<batt generated>")
+	}
 	for _, key := range em.helperOrder {
 		t := em.newHelpers[key]
 		baseCType := t.Named.CName
 		fmt.Fprintf(b, "static inline %s *_batt_new_%s(batt_arena *arena, %s val) {\n", baseCType, key, baseCType)
 		if t.Named.Kind == checker.KindRefined {
-			emitRefinementCheck(b, t.Named.SliceKey, "val", true, "    ")
+			em.emitRefinementCheck(b, token.Pos{}, t.Named.SliceKey, "val", true, "    ")
 		}
 		fmt.Fprintf(b, "    %s *p = (%s *)batt_arena_alloc(arena, sizeof(%s), _Alignof(%s));\n", baseCType, baseCType, baseCType, baseCType)
 		b.WriteString("    *p = val;\n")
@@ -511,10 +543,17 @@ func (em *emitter) emitNamedRefinedPredFunc(b *strings.Builder, nt *checker.Name
 	if nt.Base != nil && nt.Base.Kind == checker.KindRefined {
 		cond = fmt.Sprintf("(_batt_pred_%s(_batt_self) && (%s))", nt.Base.SliceKey, cond)
 	}
+	pos := d.Cond.Span()
+	if pos.File == "" || pos.Line <= 0 {
+		pos = d.Pos
+	}
 	b.WriteString("#ifdef __CPROVER__\n")
+	em.emitLine(b, pos)
 	fmt.Fprintf(b, "static inline bool _batt_pred_%s(%s _batt_self) {\n", nt.SliceKey, baseCType)
+	em.emitLine(b, pos)
 	fmt.Fprintf(b, "    return %s;\n", cond)
 	b.WriteString("}\n")
+	em.emitSyntheticLine(b, "<batt generated>")
 	b.WriteString("#endif\n\n")
 }
 
@@ -535,7 +574,7 @@ func (em *emitter) emitStructCtor(b *strings.Builder, nt *checker.NamedType) {
 	fmt.Fprintf(b, "static inline %s _batt_make_%s(%s) {\n", nt.CName, nt.SliceKey, strings.Join(params, ", "))
 	for _, f := range nt.FieldList {
 		if f.Type.IsRefined() {
-			emitRefinementCheck(b, f.Type.Named.SliceKey, f.Name, true, "    ")
+			em.emitRefinementCheck(b, token.Pos{}, f.Type.Named.SliceKey, f.Name, true, "    ")
 		}
 	}
 	var inits []string
@@ -574,13 +613,17 @@ func (em *emitter) funcNeedsCallWrapper(fi *checker.FuncInfo) bool {
 }
 
 func EmitSource(prog *checker.CheckedProgram, headerName string) string {
-	return emitSourceWithMode(prog, headerName, false)
+	return emitSourceWithMode(prog, headerName, false, false)
+}
+
+func EmitSourceWithLines(prog *checker.CheckedProgram, headerName string) string {
+	return emitSourceWithMode(prog, headerName, false, true)
 }
 
 // EmitSourceModular emits C23 source where pure functions that have loops and contracts/refined return
 // are replaced with contract summary stubs for modular CBMC verification of callers.
 func EmitSourceModular(prog *checker.CheckedProgram, headerName string) string {
-	return emitSourceWithMode(prog, headerName, true)
+	return emitSourceWithMode(prog, headerName, true, true)
 }
 
 func HasLoopInvariant(stmts []ast.Stmt) bool {
@@ -714,14 +757,16 @@ func funcLeadingParam(fi *checker.FuncInfo) (string, string) {
 	return fmt.Sprintf("batt_arena *arena, const %s *self", fi.RecvType.CName), "arena, self"
 }
 
-func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular bool) string {
+func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular bool, emitLines bool) string {
 	var b strings.Builder
 	em := &emitter{
 		prog:        prog,
+		emitLines:   emitLines,
 		newHelpers:  map[string]checker.Type{},
 		keepHelpers: map[string]checker.Type{},
 	}
 	fmt.Fprintf(&b, "#include %q\n\n", headerName)
+	em.emitSyntheticLine(&b, "<batt generated>")
 	if modular {
 		b.WriteString("#ifdef __CPROVER__\n")
 		b.WriteString("extern bool nondet_bool(void);\n")
@@ -807,17 +852,20 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 		argNames := formatArgNames(opDecl.Sig, "arena, self")
 		retType := cResolvedReturnType(op.Sig.ReturnType)
 		fmt.Fprintf(&b, "static inline %s _batt_call_%s_%s(%s) {\n", retType, opDecl.TypeName, opDecl.Name, params)
-		emitParamRefinementChecks(&b, opDecl.Sig, op.Sig, true, "    ")
+		em.emitParamRefinementChecks(&b, opDecl.Sig, op.Sig, true, "    ")
 		emitContractChecks(&b, em, opDecl.Contracts, false, true, opDecl.TypeName+"."+opDecl.Name)
+		em.emitSyntheticLine(&b, "<batt generated>")
 		if opDecl.Sig.ReturnType == nil {
 			fmt.Fprintf(&b, "    batt_%s_%s(%s);\n", opDecl.TypeName, opDecl.Name, argNames)
 			emitContractChecks(&b, em, opDecl.Contracts, true, false, opDecl.TypeName+"."+opDecl.Name)
+			em.emitSyntheticLine(&b, "<batt generated>")
 		} else {
 			fmt.Fprintf(&b, "    %s _batt_result = batt_%s_%s(%s);\n", retType, opDecl.TypeName, opDecl.Name, argNames)
 			if op.Sig.ReturnType.IsRefined() {
-				emitRefinementCheck(&b, op.Sig.ReturnType.Named.SliceKey, "_batt_result", false, "    ")
+				em.emitRefinementCheck(&b, token.Pos{}, op.Sig.ReturnType.Named.SliceKey, "_batt_result", false, "    ")
 			}
 			emitContractChecks(&b, em, opDecl.Contracts, true, false, opDecl.TypeName+"."+opDecl.Name)
+			em.emitSyntheticLine(&b, "<batt generated>")
 			b.WriteString("    return _batt_result;\n")
 		}
 		b.WriteString("}\n\n")
@@ -856,8 +904,9 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 		argNames := formatArgNames(fi.Decl.Sig, leadingArgs)
 		retType := cResolvedReturnType(fi.Sig.ReturnType)
 		fmt.Fprintf(&b, "static inline %s _batt_call_fn_%s(%s) {\n", retType, fi.CName, params)
-		emitParamRefinementChecks(&b, fi.Decl.Sig, fi.Sig, true, "    ")
+		em.emitParamRefinementChecks(&b, fi.Decl.Sig, fi.Sig, true, "    ")
 		em.emitFuncRequires(&b, fi, true)
+		em.emitSyntheticLine(&b, "<batt generated>")
 		if fi.Sig.ReturnType == nil {
 			fmt.Fprintf(&b, "    %s(%s);\n", fi.CName, argNames)
 		} else {
@@ -879,6 +928,7 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 		em.loopArenaDepth = nil
 		leading, _ := funcLeadingParam(fi)
 		params, unused := formatResolvedParams(fn.Sig, fi.Sig, leading)
+		em.emitLine(&funcBuf, fn.Pos)
 		if fi.IsEntry {
 			fmt.Fprintf(&funcBuf, "%s %s(%s) {\n", cResolvedReturnType(fi.Sig.ReturnType), fi.CName, params)
 		} else {
@@ -892,11 +942,12 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 			fmt.Fprintf(&funcBuf, "    (void)%s;\n", u)
 		}
 		if modular && canSummarize(fi) {
+			em.emitSyntheticLine(&funcBuf, "<batt generated>")
 			em.emitSummaryBody(&funcBuf, fi)
 			funcBuf.WriteString("}\n")
 			continue
 		}
-		emitParamRefinementChecks(&funcBuf, fn.Sig, fi.Sig, false, "    ")
+		em.emitParamRefinementChecks(&funcBuf, fn.Sig, fi.Sig, false, "    ")
 		em.emitFuncRequires(&funcBuf, fi, false)
 		for _, stmt := range fn.Body.Stmts {
 			em.emitStmt(&funcBuf, stmt, "    ")
@@ -911,8 +962,9 @@ func emitSourceWithMode(prog *checker.CheckedProgram, headerName string, modular
 	return b.String()
 }
 
-func emitRefinementCheck(b *strings.Builder, typeName, exprStr string, isAssert bool, indent string) {
+func (em *emitter) emitRefinementCheck(b *strings.Builder, pos token.Pos, typeName, exprStr string, isAssert bool, indent string) {
 	b.WriteString("#ifdef __CPROVER__\n")
+	em.emitLine(b, pos)
 	if isAssert {
 		fmt.Fprintf(b, "%s__CPROVER_assert(_batt_pred_%s(%s), \"refinement failed: %s\");\n", indent, typeName, exprStr, typeName)
 	} else {
@@ -921,13 +973,13 @@ func emitRefinementCheck(b *strings.Builder, typeName, exprStr string, isAssert 
 	b.WriteString("#endif\n")
 }
 
-func emitParamRefinementChecks(b *strings.Builder, astSig ast.Signature, sig checker.ResolvedSig, isAssert bool, indent string) {
+func (em *emitter) emitParamRefinementChecks(b *strings.Builder, astSig ast.Signature, sig checker.ResolvedSig, isAssert bool, indent string) {
 	for i, p := range astSig.PureParams {
 		if p.Name == "_" {
 			continue
 		}
 		if sig.PureParams[i].IsRefined() {
-			emitRefinementCheck(b, sig.PureParams[i].Named.SliceKey, p.Name, isAssert, indent)
+			em.emitRefinementCheck(b, token.Pos{}, sig.PureParams[i].Named.SliceKey, p.Name, isAssert, indent)
 		}
 	}
 }
@@ -1048,6 +1100,7 @@ func emitContractChecksIndented(b *strings.Builder, em *emitter, contracts []ast
 		kind = "ensures"
 	}
 	for _, cl := range matching {
+		em.emitLine(b, cl.Pos)
 		cond := em.emitExpr(cl.Cond)
 		if isAssert {
 			fmt.Fprintf(b, "%s__CPROVER_assert((%s), \"%s failed: %s\");\n", indent, cond, kind, label)
@@ -1073,12 +1126,13 @@ func (em *emitter) emitExprAs(expr ast.Expr, target checker.Type) string {
 }
 
 func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
+	em.emitLine(b, stmt.Span())
 	switch s := stmt.(type) {
 	case *ast.LetStmt:
 		t := em.prog.LetTypes[s]
 		fmt.Fprintf(b, "%s%s %s = %s;\n", indent, cResolvedType(t), s.Name, em.emitExprAs(s.Value, t))
 		if t.IsRefined() {
-			emitRefinementCheck(b, t.Named.SliceKey, s.Name, true, indent)
+			em.emitRefinementCheck(b, s.Pos, t.Named.SliceKey, s.Name, true, indent)
 		}
 
 	case *ast.AssignStmt:
@@ -1091,18 +1145,19 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 				if t.IsRefined() {
 					fmt.Fprintf(b, "%s{\n", indent)
 					fmt.Fprintf(b, "%s    %s _batt_elem = %s;\n", indent, cResolvedType(t), val)
-					emitRefinementCheck(b, t.Named.SliceKey, "_batt_elem", true, indent+"    ")
-					fmt.Fprintf(b, "%s    _batt_mut_slice_set_%s(%s, %s, _batt_elem);\n", indent, t.Named.SliceKey, target, idx)
+					em.emitRefinementCheck(b, s.Pos, t.Named.SliceKey, "_batt_elem", true, indent+"    ")
+					em.emitLine(b, s.Pos)
+					fmt.Fprintf(b, "%s    _batt_mut_slice_set_%s(%s, %s, _batt_elem, __FILE__, __LINE__);\n", indent, t.Named.SliceKey, target, idx)
 					fmt.Fprintf(b, "%s}\n", indent)
 				} else {
-					fmt.Fprintf(b, "%s_batt_mut_slice_set_%s(%s, %s, %s);\n", indent, t.Named.SliceKey, target, idx, val)
+					fmt.Fprintf(b, "%s_batt_mut_slice_set_%s(%s, %s, %s, __FILE__, __LINE__);\n", indent, t.Named.SliceKey, target, idx, val)
 				}
 				return
 			}
 			lhs := fmt.Sprintf("%s->%s", s.PtrTarget, s.PtrField)
 			fmt.Fprintf(b, "%s%s = %s;\n", indent, lhs, em.emitExprAs(s.Value, t))
 			if t.IsRefined() {
-				emitRefinementCheck(b, t.Named.SliceKey, lhs, true, indent)
+				em.emitRefinementCheck(b, s.Pos, t.Named.SliceKey, lhs, true, indent)
 			}
 			return
 		}
@@ -1112,11 +1167,12 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 			if t.IsRefined() {
 				fmt.Fprintf(b, "%s{\n", indent)
 				fmt.Fprintf(b, "%s    %s _batt_elem = %s;\n", indent, cResolvedType(t), val)
-				emitRefinementCheck(b, t.Named.SliceKey, "_batt_elem", true, indent+"    ")
-				fmt.Fprintf(b, "%s    _batt_mut_slice_set_%s(%s, %s, _batt_elem);\n", indent, t.Named.SliceKey, s.IndexTarget, idx)
+				em.emitRefinementCheck(b, s.Pos, t.Named.SliceKey, "_batt_elem", true, indent+"    ")
+				em.emitLine(b, s.Pos)
+				fmt.Fprintf(b, "%s    _batt_mut_slice_set_%s(%s, %s, _batt_elem, __FILE__, __LINE__);\n", indent, t.Named.SliceKey, s.IndexTarget, idx)
 				fmt.Fprintf(b, "%s}\n", indent)
 			} else {
-				fmt.Fprintf(b, "%s_batt_mut_slice_set_%s(%s, %s, %s);\n", indent, t.Named.SliceKey, s.IndexTarget, idx, val)
+				fmt.Fprintf(b, "%s_batt_mut_slice_set_%s(%s, %s, %s, __FILE__, __LINE__);\n", indent, t.Named.SliceKey, s.IndexTarget, idx, val)
 			}
 			return
 		}
@@ -1128,7 +1184,7 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 		}
 		fmt.Fprintf(b, "%s%s = %s;\n", indent, lhs, em.emitExprAs(s.Value, t))
 		if t.IsRefined() {
-			emitRefinementCheck(b, t.Named.SliceKey, lhs, true, indent)
+			em.emitRefinementCheck(b, s.Pos, t.Named.SliceKey, lhs, true, indent)
 		}
 
 	case *ast.IfStmt:
@@ -1166,6 +1222,7 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 				fmt.Fprintf(b, "%s    __CPROVER_assigns(%s)\n", indent, strings.Join(vars, ", "))
 			}
 			for _, inv := range s.Invariants {
+				em.emitLine(b, inv.Span())
 				fmt.Fprintf(b, "%s    __CPROVER_loop_invariant((%s))\n", indent, em.emitExpr(inv))
 			}
 			b.WriteString("#endif\n")
@@ -1263,10 +1320,11 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 			fmt.Fprintf(b, "%s{\n", indent)
 			fmt.Fprintf(b, "%s    %s _batt_result = %s;\n", indent, retType, em.emitExprAs(s.Value, *em.curFunc.Sig.ReturnType))
 			if em.curFunc.Sig.ReturnType != nil && em.curFunc.Sig.ReturnType.IsRefined() {
-				emitRefinementCheck(b, em.curFunc.Sig.ReturnType.Named.SliceKey, "_batt_result", true, indent+"    ")
+				em.emitRefinementCheck(b, s.Pos, em.curFunc.Sig.ReturnType.Named.SliceKey, "_batt_result", true, indent+"    ")
 			}
 			if hasEnsures(em.curFunc) {
 				em.emitFuncEnsures(b, em.curFunc, indent+"    ")
+				em.emitLine(b, s.Pos)
 			}
 			for i := len(em.arenaMarks) - 1; i >= 0; i-- {
 				fmt.Fprintf(b, "%s    batt_arena_leave(arena, %s);\n", indent, em.arenaMarks[i])
@@ -1280,7 +1338,13 @@ func (em *emitter) emitStmt(b *strings.Builder, stmt ast.Stmt, indent string) {
 }
 
 func (em *emitter) emitElseIf(b *strings.Builder, s *ast.IfStmt, indent string) {
-	fmt.Fprintf(b, "if (%s) {\n", em.emitCond(s.Cond))
+	if em.emitLines && s.Pos.File != "" && s.Pos.Line > 0 {
+		b.WriteString("\n")
+		em.emitLine(b, s.Pos)
+		fmt.Fprintf(b, "%sif (%s) {\n", indent, em.emitCond(s.Cond))
+	} else {
+		fmt.Fprintf(b, "if (%s) {\n", em.emitCond(s.Cond))
+	}
 	for _, st := range s.Then.Stmts {
 		em.emitStmt(b, st, indent+"    ")
 	}
@@ -1366,7 +1430,7 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		elemKey := t.Named.SliceKey
 		elemCType := t.Named.CName
 		if e.Init != nil {
-			res := fmt.Sprintf("_batt_new_slice_fill_%s(arena, %s, %s)", elemKey, em.emitExpr(e.Init), em.emitExpr(e.LenExpr))
+			res := fmt.Sprintf("_batt_new_slice_fill_%s(arena, %s, %s, __FILE__, __LINE__)", elemKey, em.emitExpr(e.Init), em.emitExpr(e.LenExpr))
 			if !t.IsMut {
 				return fmt.Sprintf("_batt_as_ro_slice_%s(%s)", elemKey, res)
 			}
@@ -1387,9 +1451,9 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 	case *ast.IndexExpr:
 		xt := em.prog.ExprTypes[e.X]
 		if xt.IsMut {
-			return fmt.Sprintf("_batt_mut_slice_get_%s(%s, %s)", xt.Named.SliceKey, em.emitExpr(e.X), em.emitExpr(e.Index))
+			return fmt.Sprintf("_batt_mut_slice_get_%s(%s, %s, __FILE__, __LINE__)", xt.Named.SliceKey, em.emitExpr(e.X), em.emitExpr(e.Index))
 		}
-		return fmt.Sprintf("_batt_slice_get_%s(%s, %s)", xt.Named.SliceKey, em.emitExpr(e.X), em.emitExpr(e.Index))
+		return fmt.Sprintf("_batt_slice_get_%s(%s, %s, __FILE__, __LINE__)", xt.Named.SliceKey, em.emitExpr(e.X), em.emitExpr(e.Index))
 	case *ast.SliceExpr:
 		xt := em.prog.ExprTypes[e.X]
 		lo := "INT64_C(0)"
@@ -1404,9 +1468,9 @@ func (em *emitter) emitExpr(expr ast.Expr) string {
 		}
 		if xt.IsSlice {
 			if xt.IsMut {
-				return fmt.Sprintf("_batt_mut_slice_sub_%s(%s, %s, %s, %s)", xt.Named.SliceKey, em.emitExpr(e.X), lo, hasHi, hi)
+				return fmt.Sprintf("_batt_mut_slice_sub_%s(%s, %s, %s, %s, __FILE__, __LINE__)", xt.Named.SliceKey, em.emitExpr(e.X), lo, hasHi, hi)
 			}
-			return fmt.Sprintf("_batt_slice_sub_%s(%s, %s, %s, %s)", xt.Named.SliceKey, em.emitExpr(e.X), lo, hasHi, hi)
+			return fmt.Sprintf("_batt_slice_sub_%s(%s, %s, %s, %s, __FILE__, __LINE__)", xt.Named.SliceKey, em.emitExpr(e.X), lo, hasHi, hi)
 		}
 		return fmt.Sprintf("batt_text_sub(%s, %s, %s, %s)", em.emitExpr(e.X), lo, hasHi, hi)
 	case *ast.KeepExpr:
@@ -1557,13 +1621,13 @@ func (em *emitter) emitSummaryBody(b *strings.Builder, fi *checker.FuncInfo) {
 	b.WriteString(declBuf.String())
 	b.WriteString(initBuf.String())
 	if rt.IsRefined() {
-		emitRefinementCheck(b, rt.Named.SliceKey, "_batt_result", false, "    ")
+		em.emitRefinementCheck(b, token.Pos{}, rt.Named.SliceKey, "_batt_result", false, "    ")
 	}
 	if rt.Named != nil && rt.Named.Underlying().Kind == checker.KindStruct {
 		st := rt.Named.Underlying()
 		for _, f := range st.FieldList {
 			if f.Type.IsRefined() {
-				emitRefinementCheck(b, f.Type.Named.SliceKey, "_batt_result."+f.Name, false, "    ")
+				em.emitRefinementCheck(b, token.Pos{}, f.Type.Named.SliceKey, "_batt_result."+f.Name, false, "    ")
 			}
 		}
 	}
@@ -1710,7 +1774,8 @@ func emitNondetInitDepth(declBuf, initBuf *strings.Builder, prog *checker.Checke
 // EmitPureHarness appends a CBMC verification harness for a pure function.
 func EmitPureHarness(prog *checker.CheckedProgram, fi *checker.FuncInfo) string {
 	var b strings.Builder
-	b.WriteString("\n#ifndef BATT_VERIFY_MAX_LEN\n")
+	b.WriteString("\n#line 1 \"<batt generated>\"\n")
+	b.WriteString("#ifndef BATT_VERIFY_MAX_LEN\n")
 	b.WriteString("#define BATT_VERIFY_MAX_LEN 2\n")
 	b.WriteString("#endif\n")
 	b.WriteString("extern bool nondet_bool(void);\n")

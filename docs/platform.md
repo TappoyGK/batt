@@ -36,7 +36,9 @@
 | `[build].pkg_config` | 任意 | `pkg-config` で解決する外部 C ライブラリ名の配列 |
 | `[build].cflags` / `ldflags` | 任意 | Clang に渡す追加フラグ（`[build.macos]` / `[build.linux]` 等で OS 別指定可） |
 | `[verify].unwind` | 任意 | CBMC 検証時（既定・普段使い）のループ展開上限 |
+| `[verify].max_len` | 任意 | CBMC 検証時（既定）の純粋関数ハーネスが生成する `text`・スライス入力の最大長（既定: `2`） |
 | `[verify.ci].unwind` | 任意 | `batt verify --ci` 実行時のループ展開上限（省略時は `[verify].unwind` を使用） |
+| `[verify.ci].max_len` | 任意 | `batt verify --ci` 実行時の `text`・スライス入力の最大長（省略時は `[verify].max_len` または既定: `4`） |
 
 #### 外部 C ライブラリを使う例（`sdl_app/platform.toml`）
 

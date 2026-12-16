@@ -1000,11 +1000,15 @@ fn app_main(out: mut Out*;) -> Status {
 		t.Fatal(err)
 	}
 
-	// Default build/run must trap out-of-bounds access with abort() (non-zero exit)
+	// Default build/run must trap out-of-bounds access with abort() and print .bt location to stderr
 	var out, errBuf bytes.Buffer
 	code := Run([]string{"run", oobBT, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
 	if code == 0 {
 		t.Fatalf("expected non-zero exit on out-of-bounds slice access in default run, got code 0 (stdout=%q)", out.String())
+	}
+	wantErr := oobBT + ":5: slice index out of bounds"
+	if !strings.Contains(errBuf.String(), wantErr) {
+		t.Fatalf("expected stderr to contain %q, got:\n%s", wantErr, errBuf.String())
 	}
 
 	// Valid program with --unchecked compiles and runs cleanly
@@ -1024,6 +1028,9 @@ fn app_main(out: mut Out*;) -> Status {
 	code = Run([]string{"run", "--unchecked", okBT, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
 	if code != 0 {
 		t.Fatalf("--unchecked run failed (code %d): stderr=%s", code, errBuf.String())
+	}
+	if errBuf.Len() != 0 {
+		t.Fatalf("expected zero compiler/runtime stderr for --unchecked run, got:\n%s", errBuf.String())
 	}
 	if out.String() != "30\n" {
 		t.Fatalf("expected stdout %q, got %q", "30\n", out.String())
@@ -1091,4 +1098,242 @@ fn app_main(_: mut Out*;) -> Status {
 	if !strings.Contains(out.String(), "max_len=3") {
 		t.Fatalf("expected max_len=3 in verify output, got:\n%s", out.String())
 	}
+}
+
+func TestVerifyErrorSourceLocations(t *testing.T) {
+	tmpRoot := t.TempDir()
+	pfDir := filepath.Join(tmpRoot, "locplat")
+	if err := os.MkdirAll(filepath.Join(pfDir, "impl"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pfDir, "platform.toml"), []byte("name = \"locplat\"\nversion = \"0.1.0\"\nbp = \"locplat.bp\"\nimpl = [\"impl/a.c\"]\n[build]\ncflags = [\"-Wall\", \"-Wextra\"]\n[verify]\nunwind = 4\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bp := `effect Out
+enum Status {
+    Ok = 0,
+}
+entry fn app_main(_: mut Out*;) -> Status
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "locplat.bp"), []byte(bp), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	implC := `#include "locplat.h"
+struct batt_Out { int dummy; };
+int main(void) { return 0; }
+`
+	if err := os.WriteFile(filepath.Join(pfDir, "impl", "a.c"), []byte(implC), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	writeBT := func(name, src string) string {
+		p := filepath.Join(tmpRoot, name)
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	t.Run("out_of_bounds_and_verbose", func(t *testing.T) {
+		p := writeBT("oob.bt", `platform locplat
+fn bad_idx(a: i64[]) -> i64 {
+    let i: i64 = 5
+    return a[i]
+}
+fn app_main(_: mut Out*;) -> Status {
+    return Status.Ok
+}
+`)
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"verify", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected failure, got PASS:\n%s", out.String())
+		}
+		locPrefix := p + ":4:"
+		if !strings.Contains(out.String(), locPrefix) || !strings.Contains(out.String(), "slice index out of bounds") {
+			t.Fatalf("expected %q and slice index out of bounds, got:\n%s", locPrefix, out.String())
+		}
+		if strings.Count(out.String(), locPrefix) != 1 {
+			t.Fatalf("expected deduplicated single report for %q, got:\n%s", locPrefix, out.String())
+		}
+		if strings.Contains(out.String(), `"cProverStatus"`) {
+			t.Fatalf("did not expect raw CBMC JSON output without --verbose, got:\n%s", out.String())
+		}
+
+		// With --verbose, raw CBMC output should be included
+		out.Reset()
+		errBuf.Reset()
+		code = Run([]string{"verify", "--verbose", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected failure with --verbose, got PASS")
+		}
+		if !strings.Contains(out.String(), `"cProverStatus"`) {
+			t.Fatalf("expected raw CBMC JSON output with --verbose, got:\n%s", out.String())
+		}
+
+		// Also verify emit has no #line directives
+		out.Reset()
+		errBuf.Reset()
+		code = Run([]string{"emit", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code != 0 {
+			t.Fatalf("emit failed: %s", errBuf.String())
+		}
+		if strings.Contains(out.String(), "#line") {
+			t.Fatalf("emit output must not contain #line directives")
+		}
+		out.Reset()
+		errBuf.Reset()
+		code = Run([]string{"emit", filepath.Join(pfDir, "locplat.bp")}, IO{Stdout: &out, Stderr: &errBuf})
+		if code != 0 {
+			t.Fatalf("emit .bp failed: %s", errBuf.String())
+		}
+		if strings.Contains(out.String(), "#line") {
+			t.Fatalf("emit .bp output must not contain #line directives")
+		}
+	})
+
+	t.Run("requires_violation", func(t *testing.T) {
+		p := writeBT("req.bt", `platform locplat
+fn need_pos(x: i64) -> i64
+    requires x > 0
+{
+    return x
+}
+fn caller() -> i64 {
+    return need_pos(0)
+}
+fn app_main(_: mut Out*;) -> Status {
+    return Status.Ok
+}
+`)
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"verify", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected requires failure, got PASS:\n%s", out.String())
+		}
+		want := p + ":3: requires failed"
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("expected %q in output, got:\n%s", want, out.String())
+		}
+	})
+
+	t.Run("ensures_violation", func(t *testing.T) {
+		p := writeBT("ens.bt", `platform locplat
+fn bad_ens(x: i64) -> i64
+    ensures result > 0
+{
+    return 0
+}
+fn app_main(_: mut Out*;) -> Status {
+    return Status.Ok
+}
+`)
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"verify", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected ensures failure, got PASS:\n%s", out.String())
+		}
+		want := p + ":3: ensures failed"
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("expected %q in output, got:\n%s", want, out.String())
+		}
+	})
+
+	t.Run("refinement_violation", func(t *testing.T) {
+		p := writeBT("ref.bt", `platform locplat
+type Pos = i64 where self > 0
+fn bad_ref() -> Pos {
+    let x: Pos = 0
+    return x
+}
+fn app_main(_: mut Out*;) -> Status {
+    return Status.Ok
+}
+`)
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"verify", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected refinement failure, got PASS:\n%s", out.String())
+		}
+		want := p + ":4: refinement failed"
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("expected %q in output, got:\n%s", want, out.String())
+		}
+	})
+
+	t.Run("signed_overflow", func(t *testing.T) {
+		p := writeBT("ovf.bt", `platform locplat
+fn bad_add(a: i64) -> i64 {
+    return a + 1
+}
+fn app_main(_: mut Out*;) -> Status {
+    return Status.Ok
+}
+`)
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"verify", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected overflow failure, got PASS:\n%s", out.String())
+		}
+		wantLoc := p + ":3:"
+		if !strings.Contains(out.String(), wantLoc) || !strings.Contains(out.String(), "overflow") {
+			t.Fatalf("expected %q and overflow in output, got:\n%s", wantLoc, out.String())
+		}
+	})
+
+	t.Run("module_function_failure", func(t *testing.T) {
+		modDir := filepath.Join(tmpRoot, "modcase")
+		if err := os.MkdirAll(modDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		bhPath := filepath.Join(modDir, "helper.bh")
+		if err := os.WriteFile(bhPath, []byte("fn bad_mod(a: i64[]) -> i64\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		btModPath := filepath.Join(modDir, "helper.bt")
+		if err := os.WriteFile(btModPath, []byte("fn bad_mod(a: i64[]) -> i64 {\n    return a[9]\n}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mainPath := filepath.Join(modDir, "main.bt")
+		if err := os.WriteFile(mainPath, []byte("platform locplat\nuse helper as h\nfn app_main(_: mut Out*;) -> Status {\n    return Status.Ok\n}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"verify", mainPath, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected module failure, got PASS:\n%s", out.String())
+		}
+		want := btModPath + ":2: slice index out of bounds"
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("expected %q in output, got:\n%s", want, out.String())
+		}
+	})
+
+	t.Run("loop_invariant_failure", func(t *testing.T) {
+		p := writeBT("inv.bt", `platform locplat
+fn bad_loop(n: i64) -> i64
+    requires n >= 0 && n <= 10
+{
+    let mut i: i64 = 0
+    while i < n
+        invariant i >= 0 && i < n
+    {
+        i = i + 1
+    }
+    return i
+}
+fn app_main(_: mut Out*;) -> Status {
+    return Status.Ok
+}
+`)
+		var out, errBuf bytes.Buffer
+		code := Run([]string{"verify", p, "-P", tmpRoot}, IO{Stdout: &out, Stderr: &errBuf})
+		if code == 0 {
+			t.Fatalf("expected loop invariant failure, got PASS:\n%s", out.String())
+		}
+		wantLoc := p + ":6:"
+		if !strings.Contains(out.String(), wantLoc) {
+			t.Fatalf("expected %q in output, got:\n%s", wantLoc, out.String())
+		}
+	})
 }
