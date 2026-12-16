@@ -130,14 +130,17 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
 あらかじめ宣言された組み込み型は次の 4 つである。
 
 - `bool`: 真偽値（`true` または `false`）の型。
-- `u8`: 8 ビット符号なし整数型（`0` … `255`）。
-- `i64`: 64 ビット符号付き整数型（`-2^63` … `2^63 - 1`）。
+- `u8`: 8 ビット符号なし整数型（`0` … `255`）。次の組み込み操作を持つ。
+  - `u8.to_i64() -> i64`: `i64` 型へ変換した値を返す。
+- `i64`: 64 ビット符号付き整数型（`-2^63` … `2^63 - 1`）。次の組み込み操作を持つ。
+  - `i64.to_u8() -> u8`: `u8` 型へ変換した値を返す（検証時に `0 <= self && self <= 255` を検査する）。
 - `text`: UTF-8 で符号化された不変な文字列の型。次の組み込み操作を持つ。
   - `text.len() -> i64`: 文字列のバイト長を返す。
   - `text.byte(index: i64) -> u8`: `index` 番目のバイトを返す（`0 <= index < self.len()` でなければならない）。
   - `text.eq(other: text) -> bool`: バイト列が一致すれば `true` を返す。
   - `text.starts_with(prefix: text) -> bool`: `prefix` で始まれば `true` を返す。
   - `text.ends_with(suffix: text) -> bool`: `suffix` で終われば `true` を返す。
+  - `text.concat(other: text) -> text`: 現在のアクティブアリーナ上に `self` と `other` を連結した新しい `text` を確保して返す。
 
 ### 不透明型とエフェクト型
 
@@ -180,7 +183,7 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
 - `T[]`: 型 `T` の要素列を参照する読み取り専用スライス型。要素の書き換え（`a[i] = ...`）はできない。
 - `mut T[]`: 型 `T` の要素列を参照し、要素を書き換えられるスライス型。`T[]` と `mut T[]` は異なる型である。
 
-エフェクト型をスライスの要素型にすることはできない。すべてのスライス型は組み込み操作 `len() -> i64` を持つ。
+エフェクト型をスライスの要素型にすることはできない。すべてのスライス型は組み込み操作 `len() -> i64` を持つ。また、`u8[]` および `mut u8[]` は、現在のアクティブアリーナへバイト列をコピーして不変な `text` を生成する組み込み操作 `to_text() -> text` を持つ。
 
 ### 型の同一性
 
@@ -324,6 +327,19 @@ OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline Contrac
 - `fn T.f(...)`: 対象を更新しない操作を宣言する。
 - `fn T.#f(...)`: 型 `T` の実体を更新対象とする操作を宣言する。
 
+### 構造体・列挙型のメソッド宣言
+
+```ebnf
+MethodDecl    = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] [ newline ] Block .
+MethodSigDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
+```
+
+ソースファイル（`.bt`）およびヘッダファイル（`.bh`）では、同一モジュール（または同一ファイル）で宣言された構造体型・列挙型 `T` に対してメソッドを定義・公開できる。同一の型に対して `#` の有無のみが異なる同名のメソッド、およびフィールド名と同名のメソッドは宣言できない。
+
+- メソッド本体および契約（`requires` / `ensures`）内では、レシーバを専用名 `self` で参照する。
+- 非更新メソッド（`fn T.f(...)`）では `self` の型は `T*`（読み取り専用）、更新メソッド（`fn T.#f(...)`）では `self` の型は `mut T*`（更新可能）である。
+- 呼び出し規則（`.` / `->` および `#` の一致）はプラットフォーム操作と同一である。
+
 ## 式
 
 式はオペランドに演算子や関数を適用して値の計算または対象の参照を表す。
@@ -451,12 +467,14 @@ LetStmt = "let" [ "mut" ] identifier [ ":" Type ] "=" Expression .
 ```ebnf
 AssignStmt   = AssignTarget "=" Expression .
 AssignTarget = "*" Expression
+             | ( identifier | "self" ) "->" identifier [ "[" Expression "]" ]
              | identifier "[" Expression "]"
              | identifier { "." identifier } .
 ```
 
 - `x = expr` / `x.field = expr`: `let mut` で宣言されたローカル変数（またはその構造体フィールド）に互換な型の値を代入する。不変変数や仮引数への代入はコンパイル時エラーである。
 - `*p = expr`: `mut T*` 型の式 `p` が指す対象に互換な型の値を代入する。読み取り専用の `T*` に対する `*p = expr` はコンパイル時エラーである。
+- `p->field = expr` / `p->field[i] = expr`: `mut S*` 型のポインタ `p`（または更新メソッド内の `self`）が指す構造体のフィールド（またはその `mut T[]` フィールドの要素）に互換な型の値を代入する。読み取り専用の `S*` に対してはコンパイル時エラーである。
 - `a[i] = expr`: `mut T[]` 型の変数 `a` の `i` 番目（`i64` 型）の要素に互換な型の値を代入する。検証時に `0 <= i && i < a.len()` を検査する。読み取り専用の `T[]` に対する `a[i] = expr` はコンパイル時エラーである。
 
 ### `if` 文
@@ -548,8 +566,8 @@ ReturnStmt = "return" [ Expression ] .
 ```ebnf
 SourceFile     = [ PlatformClause newline ] { UseDecl newline } { SourceDecl newline } .
 HeaderFile     = [ PlatformClause newline ] { UseDecl newline } { HeaderDecl newline } .
-SourceDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FunctionDecl .
-HeaderDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FuncSigDecl .
+SourceDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FunctionDecl | MethodDecl .
+HeaderDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FuncSigDecl | MethodSigDecl .
 FuncSigDecl    = "fn" identifier Signature [ newline ContractList ] .
 PlatformClause = "platform" PlatformName .
 PlatformName   = identifier .
