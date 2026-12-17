@@ -955,6 +955,20 @@ fn lex(filename: text, src: text) -> LexResult {
             }
             tokens.#push(token.Token { kind: token.Kind.Pipe, lit: "|", pos: p })
         } else if ch == '.' {
+            if i + 2 < n && src.byte(i + 1) == '.' && src.byte(i + 2) == '<' {
+                tokens.#push(token.Token { kind: token.Kind.DotDotLt, lit: "..<", pos: p })
+                i = i + 3
+                col = col + 3
+                line_has_token = true
+                continue
+            }
+            if i + 2 < n && src.byte(i + 1) == '.' && src.byte(i + 2) == '=' {
+                tokens.#push(token.Token { kind: token.Kind.DotDotEq, lit: "..=", pos: p })
+                i = i + 3
+                col = col + 3
+                line_has_token = true
+                continue
+            }
             tokens.#push(token.Token { kind: token.Kind.Dot, lit: ".", pos: p })
         } else if ch == '#' {
             tokens.#push(token.Token { kind: token.Kind.Hash, lit: "#", pos: p })

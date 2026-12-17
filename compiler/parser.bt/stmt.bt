@@ -329,6 +329,45 @@ fn Parser.#parse_while_stmt() -> ast.Stmt {
     })
 }
 
+fn Parser.#parse_for_stmt() -> ast.Stmt {
+    let for_tok: token.Token = self->#expect(token.Kind.For)
+    let first_tok: token.Token = self->#expect(token.Kind.Ident)
+    let mut has_idx: bool = false
+    let mut idx_var: text = ""
+    let mut val_var: text = first_tok.lit
+    if !self->has_err && self->cur().kind == token.Kind.Comma {
+        self->#next()
+        let second_tok: token.Token = self->#expect(token.Kind.Ident)
+        has_idx = true
+        idx_var = first_tok.lit
+        val_var = second_tok.lit
+    }
+    self->#expect(token.Kind.In)
+    let iter_expr: ast.Expr* = self->#parse_expr_no_struct_lit()
+    let mut is_range: bool = false
+    let mut is_inclusive: bool = false
+    let mut end_expr: ast.Expr* = iter_expr
+    if !self->has_err && (self->cur().kind == token.Kind.DotDotLt || self->cur().kind == token.Kind.DotDotEq) {
+        is_range = true
+        is_inclusive = self->cur().kind == token.Kind.DotDotEq
+        self->#next()
+        end_expr = self->#parse_expr_no_struct_lit()
+    }
+    self->#skip_optional_newline()
+    let body: ast.Block* = self->#parse_block()
+    return ast.Stmt.For(ast.ForStmt {
+        pos: for_tok.pos,
+        has_idx: has_idx,
+        idx_var: idx_var,
+        val_var: val_var,
+        is_range: is_range,
+        is_inclusive: is_inclusive,
+        iter_expr: iter_expr,
+        end_expr: end_expr,
+        body: body,
+    })
+}
+
 fn Parser.#parse_match_pattern() -> ast.MatchPattern {
     let first: token.Token = self->#expect(token.Kind.Ident)
     self->#expect(token.Kind.Dot)
@@ -456,6 +495,9 @@ fn Parser.#parse_stmt() -> ast.Stmt {
     }
     if tok.kind == token.Kind.While {
         return self->#parse_while_stmt()
+    }
+    if tok.kind == token.Kind.For {
+        return self->#parse_for_stmt()
     }
     if tok.kind == token.Kind.Match {
         return self->#parse_match_stmt()

@@ -799,6 +799,65 @@ else
     fail "embed invalid utf8 error" "expected error"
 fi
 
+# for loop (slice, index+elem, text, ..<, ..=, continue/break, _)
+make_sys_pkg "$WORK/for_loop" "main.bt"
+cat > "$WORK/for_loop/main.bt" <<'EOF'
+platform sys
+
+fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let xs: i64[] = new [10, 20, 30]
+    let mut s1: i64 = 0
+    for x in xs {
+        s1 = s1 + x
+    }
+    let mut s2: i64 = 0
+    for i, x in xs {
+        s2 = s2 + i * x
+    }
+    let mut s3: i64 = 0
+    for i in 1..<5 {
+        if i == 3 { continue }
+        s3 = s3 + i
+    }
+    let mut s4: i64 = 0
+    for i in 1..=4 {
+        if i == 3 { continue }
+        s4 = s4 + i
+    }
+    let mut empty_cnt: i64 = 0
+    for _ in 5..<5 {
+        empty_cnt = empty_cnt + 1
+    }
+    for _ in 6..=5 {
+        empty_cnt = empty_cnt + 1
+    }
+    let mut bsum: i64 = 0
+    for i, b in "ABC" {
+        bsum = bsum + i + b.to_i64()
+    }
+    cli->#println("for=#{s1}|#{s2}|#{s3}|#{s4}|#{empty_cnt}|#{bsum}")
+    return 0
+}
+EOF
+for_out="$("$BATT" run "$WORK/for_loop")"
+assert_contains "for loop slice range text" "$for_out" "for=60|80|7|7|0|201"
+
+check_err "for_range_two_vars" 'platform sys
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    for i, j in 0..<3 { return i + j }
+    return 0
+}' "for range loop takes only one loop variable"
+check_err "for_bad_target" 'platform sys
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    for x in 42 { return x }
+    return 0
+}' "for-in target must be a slice, text, or range"
+check_err "for_immutable_var" 'platform sys
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    for i in 0..<3 { i = 5 }
+    return 0
+}' "cannot assign to immutable variable"
+
 # Verify --unchecked build of compiler itself works (regression check for ProcOutput stdout/stderr macro collision)
 "$BATT" build --unchecked -o "$WORK/batt_unchecked" "$ROOT/compiler" && pass "build compiler --unchecked"
 uc_ver="$("$WORK/batt_unchecked" version)"

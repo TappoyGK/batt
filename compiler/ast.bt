@@ -35,6 +35,7 @@ fn stmt_pos(s: Stmt) -> diag.Pos {
         Stmt.If(x) => { return x.pos }
         Stmt.IfLet(x) => { return x.pos }
         Stmt.While(x) => { return x.pos }
+        Stmt.For(x) => { return x.pos }
         Stmt.Match(x) => { return x.pos }
         Stmt.Arena(x) => { return x.pos }
         Stmt.Break(p) => { return p }

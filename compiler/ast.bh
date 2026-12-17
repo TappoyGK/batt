@@ -236,6 +236,18 @@ struct WhileStmt {
     body: Block*,
 }
 
+struct ForStmt {
+    pos: diag.Pos,
+    has_idx: bool,
+    idx_var: text,
+    val_var: text,
+    is_range: bool,
+    is_inclusive: bool,
+    iter_expr: Expr*,
+    end_expr: Expr*,
+    body: Block*,
+}
+
 struct MatchPattern {
     pos: diag.Pos,
     module_name: text,
@@ -279,6 +291,7 @@ enum Stmt {
     If(IfStmt),
     IfLet(IfLetStmt),
     While(WhileStmt),
+    For(ForStmt),
     Match(MatchStmt),
     Arena(ArenaStmt),
     Break(diag.Pos),

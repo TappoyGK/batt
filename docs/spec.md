@@ -72,9 +72,9 @@ identifier = letter { letter | digit } .
 
 ```text
 arena     as        break     continue  effect    else      embed     ensures
-entry     enum      false     fn        if        keep      let       match
-mut       new       platform  requires  result    return    self      struct
-true      type      use       where     while
+entry     enum      false     fn        for       if        in        keep
+let       match     mut       new       platform  requires  result    return
+self      struct    true      type      use       where     while
 ```
 
 ### 演算子と区切り記号
@@ -83,7 +83,7 @@ true      type      use       where     while
 
 ```text
 +   -   *   /   %   !   ==  !=  <   <=  >   >=  &&  ||  |
-.   ->  =>  #   =   :   ;   ,   (   )   {   }   [   ]
+.   ..< ..= ->  =>  #   =   :   ;   ,   (   )   {   }   [   ]
 ```
 
 ### 整数リテラル
@@ -495,7 +495,7 @@ fn make_val() -> i64* {
 文は実行の制御を表す。ブロック内の文は記述順に実行される。
 
 ```ebnf
-Statement = LetStmt | LetElseStmt | AssignStmt | IfStmt | WhileStmt | MatchStmt | ArenaStmt | BreakStmt | ContinueStmt | CallStmt | ReturnStmt .
+Statement = LetStmt | LetElseStmt | AssignStmt | IfStmt | WhileStmt | ForStmt | MatchStmt | ArenaStmt | BreakStmt | ContinueStmt | CallStmt | ReturnStmt .
 ```
 
 ### 変数宣言（`let` 文）
@@ -548,6 +548,19 @@ WhileStmt = "while" Expression [ newline ] Block .
 ```
 
 条件式は `bool` 型でなければならない。条件式が `true` であるあいだブロックを繰り返し実行する。
+
+### `for` 文
+
+```ebnf
+ForStmt = "for" identifier [ "," identifier ] "in" ForIter [ newline ] Block .
+ForIter = Expression [ ( "..<" | "..=" ) Expression ] .
+```
+
+スライス（`T[]` / `mut T[]`）、`text`（`u8` バイト列）、または `i64` 整数レンジを反復走査する。
+
+- **レンジ走査**: `for i in start..<end`（半開区間 `[start, end)`）および `for i in start..=end`（閉区間 `[start, end]`）。両端は `i64` 型でなければならず、ループ開始前に 1 回だけ評価される。`start >= end`（`..<`）または `start > end`（`..=`）の場合は 0 回実行する。レンジ走査ではループ変数は 1 個のみ指定できる。
+- **スライス／`text` 走査**: `for x in xs` またはインデックス付きの `for i, x in xs`（`i` は `i64` 型、不要な側はブランク識別子 `_` を指定可）。スライス要素は値として取り出され、読み取り専用スライス `T[]` には既存の深い不変性規則が適用される。`text` の要素型は `u8` である。
+- **ループ変数**: ループ変数は不変であり、本体内で再代入できない。`break`・`continue` の対象となる。
 
 ### `arena` 文
 

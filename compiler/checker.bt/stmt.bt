@@ -814,6 +814,83 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             self->#check_block(s.body)
             self->loop_depth = self->loop_depth - 1
         }
+        ast.Stmt.For(s) => {
+            let i64_t: Type = value_type(self->i64_id)
+            let mut val_t_res: Type = i64_t
+            let mut val_depth: i64 = 0
+            if s.is_range {
+                if s.has_idx {
+                    self->#fail(s.pos, "for range loop takes only one loop variable")
+                    return
+                }
+                let sr: ExprRes = self->#check_expr_expected(s.iter_expr, true, i64_t)
+                if self->has_err { return }
+                if !type_equal(type_underlying(self->types[0:self->type_cnt], sr.typ), i64_t) {
+                    self->#fail(ast.expr_pos(*s.iter_expr), "for range start must be i64")
+                    return
+                }
+                let er: ExprRes = self->#check_expr_expected(s.end_expr, true, i64_t)
+                if self->has_err { return }
+                if !type_equal(type_underlying(self->types[0:self->type_cnt], er.typ), i64_t) {
+                    self->#fail(ast.expr_pos(*s.end_expr), "for range end must be i64")
+                    return
+                }
+                val_t_res = i64_t
+                val_depth = 0
+            } else {
+                let ir: ExprRes = self->#check_expr(s.iter_expr)
+                if self->has_err { return }
+                if ir.typ.is_slice {
+                    let elem_t: Type = value_type(ir.typ.type_id)
+                    if !ir.typ.is_mut {
+                        val_t_res = self->#read_only_view(s.pos, elem_t)
+                        if self->has_err { return }
+                    } else {
+                        val_t_res = elem_t
+                    }
+                    if type_contains_arena_ref(self->types[0:self->type_cnt], val_t_res) {
+                        val_depth = ir.depth
+                    }
+                } else if !ir.typ.is_ptr && type_equal(type_underlying(self->types[0:self->type_cnt], ir.typ), value_type(self->text_id)) {
+                    val_t_res = value_type(self->u8_id)
+                    val_depth = 0
+                } else {
+                    self->#fail(ast.expr_pos(*s.iter_expr), "for-in target must be a slice, text, or range")
+                    return
+                }
+                if s.has_idx && !s.idx_var.eq("_") && s.idx_var.eq(s.val_var) {
+                    self->#fail(s.pos, "duplicate loop variable '#{s.idx_var}'")
+                    return
+                }
+            }
+            self->#push_scope()
+            if s.has_idx && !s.idx_var.eq("_") {
+                self->#declare_var(s.pos, VarInfo {
+                    name: s.idx_var,
+                    typ: i64_t,
+                    is_mut: false,
+                    is_param: false,
+                    decl_depth: self->arena_depth,
+                    val_depth: 0,
+                    scope_level: self->scope_level,
+                })
+            }
+            if !s.val_var.eq("_") {
+                self->#declare_var(s.pos, VarInfo {
+                    name: s.val_var,
+                    typ: val_t_res,
+                    is_mut: false,
+                    is_param: false,
+                    decl_depth: self->arena_depth,
+                    val_depth: val_depth,
+                    scope_level: self->scope_level,
+                })
+            }
+            self->loop_depth = self->loop_depth + 1
+            self->#check_block(s.body)
+            self->loop_depth = self->loop_depth - 1
+            self->#pop_scope()
+        }
         ast.Stmt.Arena(s) => {
             self->arena_depth = self->arena_depth + 1
             self->#check_block(s.body)
