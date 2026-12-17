@@ -568,30 +568,26 @@ fn compile_unit_cached(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*; cache_dir: t
     return obj_path
 }
 
-fn mark_mod_deps(prog: checker.CheckedProgram, owner_pkg: text, uses: ast.UseDecl[], used: mut bool[]) {
-    let mut i: i64 = 0
-    while i < uses.len() {
-        let u: ast.UseDecl = uses[i]
-        let mut tpkg: text = u.pkg_name
-        if tpkg.len() == 0 {
-            tpkg = owner_pkg
-        }
-        let mut canon: text = u.name
-        if tpkg.len() > 0 {
-            canon = "#{tpkg}__#{u.name}"
-        }
-        let mut j: i64 = 0
-        while j < prog.modules.len() {
-            if prog.modules[j].name.eq(canon) {
-                if !used[j] {
-                    used[j] = true
-                    mark_mod_deps(prog, prog.modules[j].mod_ast.pkg_name, prog.modules[j].mod_ast.header.uses, #used)
+fn mark_mod_by_canon(prog: checker.CheckedProgram, raw_mods: loader.Module[], canon: text, used: mut bool[]) {
+    if canon.len() == 0 { return }
+    for j, m in prog.modules {
+        if m.name.eq(canon) {
+            if !used[j] {
+                used[j] = true
+                for tb in m.mod_ast.type_binds {
+                    mark_mod_by_canon(prog, raw_mods, tb.target_mod, #used)
                 }
-                break
+                mark_mod_deps(prog, raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, m.mod_ast.header.uses, #used)
             }
-            j = j + 1
+            break
         }
-        i = i + 1
+    }
+}
+
+fn mark_mod_deps(prog: checker.CheckedProgram, raw_mods: loader.Module[], owner_pkg: text, owner_binds: loader.TypeParamBind[], uses: ast.UseDecl[], used: mut bool[]) {
+    for u in uses {
+        let canon: text = loader.resolve_use_canon(raw_mods, owner_pkg, uses, owner_binds, u)
+        mark_mod_by_canon(prog, raw_mods, canon, #used)
     }
 }
 
@@ -685,11 +681,13 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
         let used: mut bool[] = new [false; prog.modules.len()]
         used[mi] = true
         let owner_pkg: text = prog.modules[mi].mod_ast.pkg_name
-        mark_mod_deps(prog, owner_pkg, prog.modules[mi].mod_ast.header.uses, #used)
-        let mut ufi: i64 = 0
-        while ufi < prog.modules[mi].mod_ast.files.len() {
-            mark_mod_deps(prog, owner_pkg, prog.modules[mi].mod_ast.files[ufi].uses, #used)
-            ufi = ufi + 1
+        let owner_binds: loader.TypeParamBind[] = prog.modules[mi].mod_ast.type_binds
+        for tb in owner_binds {
+            mark_mod_by_canon(prog, app.mods, tb.target_mod, #used)
+        }
+        mark_mod_deps(prog, app.mods, owner_pkg, owner_binds, prog.modules[mi].mod_ast.header.uses, #used)
+        for sf in prog.modules[mi].mod_ast.files {
+            mark_mod_deps(prog, app.mods, owner_pkg, owner_binds, sf.uses, #used)
         }
         let mut mod_hash: HashState = plat_base_hash
         let mut di: i64 = 0
@@ -712,7 +710,8 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
 
     // 2. Compile main translation unit into cached .o
     let main_used: mut bool[] = new [false; prog.modules.len()]
-    mark_mod_deps(prog, "", prog.source_file.uses, #main_used)
+    let empty_binds: loader.TypeParamBind[] = new []
+    mark_mod_deps(prog, app.mods, "", empty_binds, prog.source_file.uses, #main_used)
     let mut main_hash: HashState = plat_base_hash
     let mut mdi: i64 = 0
     while mdi < prog.modules.len() {

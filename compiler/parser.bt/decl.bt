@@ -84,7 +84,7 @@ fn Parser.#parse_param_list() -> ast.Param[] {
     let mut count: i64 = 1
     while self->cur().kind == token.Kind.Comma {
         self->#next()
-        let param: ast.Param = self->#parse_param()
+        let prm: ast.Param = self->#parse_param()
         if self->has_err {
             let empty: ast.Param[] = new []
             return empty
@@ -100,7 +100,7 @@ fn Parser.#parse_param_list() -> ast.Param[] {
             items = next_items
             cap = next_cap
         }
-        items[count] = param
+        items[count] = prm
         count = count + 1
     }
     return items[0:count]
@@ -193,11 +193,52 @@ fn Parser.#parse_contracts() -> ast.ContractClause[] {
     return items[0:count]
 }
 
+fn Parser.#parse_use_type_args() -> ast.UseTypeArg[] {
+    let zpos: diag.Pos = diag.make_pos("", 0, 0)
+    let dummy_te: ast.TypeExpr = ast.TypeExpr { pos: zpos, is_mut: false, is_ptr: false, is_slice: false, module_name: "", name: "" }
+    let dummy: ast.UseTypeArg = ast.UseTypeArg { pos: zpos, param_name: "", typ: dummy_te }
+    self->#expect(token.Kind.LParen)
+    let mut cap: i64 = 4
+    let mut items: mut ast.UseTypeArg[] = new [dummy; cap]
+    let mut count: i64 = 0
+    while !self->has_err && self->cur().kind != token.Kind.RParen && self->cur().kind != token.Kind.Eof {
+        let ptok: token.Token = self->#expect(token.Kind.Ident)
+        self->#expect(token.Kind.Assign)
+        let te: ast.TypeExpr = self->#parse_type()
+        if self->has_err {
+            let empty: ast.UseTypeArg[] = new []
+            return empty
+        }
+        if count == cap {
+            let nc: i64 = cap * 2
+            let ni: mut ast.UseTypeArg[] = new [dummy; nc]
+            let mut i: i64 = 0
+            while i < count {
+                ni[i] = items[i]
+                i = i + 1
+            }
+            items = ni
+            cap = nc
+        }
+        items[count] = ast.UseTypeArg { pos: ptok.pos, param_name: ptok.lit, typ: te }
+        count = count + 1
+        if self->cur().kind == token.Kind.Comma {
+            self->#next()
+        } else {
+            break
+        }
+    }
+    self->#expect(token.Kind.RParen)
+    return items[0:count]
+}
+
 fn Parser.#parse_use_decls() -> ast.UseDecl[] {
+    let empty_args: ast.UseTypeArg[] = new []
     let dummy: ast.UseDecl = ast.UseDecl {
         pos: diag.make_pos("", 0, 0),
         pkg_name: "",
         name: "",
+        args: empty_args,
         alias: "",
     }
     let mut cap: i64 = 8
@@ -221,6 +262,14 @@ fn Parser.#parse_use_decls() -> ast.UseDecl[] {
             }
             pkg_name = first_tok.lit
             mod_name = second_tok.lit
+        }
+        let mut uargs: ast.UseTypeArg[] = empty_args
+        if self->cur().kind == token.Kind.LParen {
+            uargs = self->#parse_use_type_args()
+            if self->has_err {
+                let empty: ast.UseDecl[] = new []
+                return empty
+            }
         }
         let mut alias: text = mod_name
         if self->cur().kind == token.Kind.As {
@@ -252,8 +301,39 @@ fn Parser.#parse_use_decls() -> ast.UseDecl[] {
             pos: use_tok.pos,
             pkg_name: pkg_name,
             name: mod_name,
+            args: uargs,
             alias: alias,
         }
+        count = count + 1
+    }
+    return items[0:count]
+}
+
+fn Parser.#parse_type_param_decls() -> ast.TypeParamDecl[] {
+    let dummy: ast.TypeParamDecl = ast.TypeParamDecl { pos: diag.make_pos("", 0, 0), name: "" }
+    let mut cap: i64 = 4
+    let mut items: mut ast.TypeParamDecl[] = new [dummy; cap]
+    let mut count: i64 = 0
+    while self->cur().kind == token.Kind.Param {
+        let pt: token.Token = self->#next()
+        let nt: token.Token = self->#expect(token.Kind.Ident)
+        self->#expect(token.Kind.Newline)
+        if self->has_err {
+            let empty: ast.TypeParamDecl[] = new []
+            return empty
+        }
+        if count == cap {
+            let nc: i64 = cap * 2
+            let ni: mut ast.TypeParamDecl[] = new [dummy; nc]
+            let mut i: i64 = 0
+            while i < count {
+                ni[i] = items[i]
+                i = i + 1
+            }
+            items = ni
+            cap = nc
+        }
+        items[count] = ast.TypeParamDecl { pos: pt.pos, name: nt.lit }
         count = count + 1
     }
     return items[0:count]
@@ -532,6 +612,7 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
         plat_pos = pt.pos
         plat_name = nt.lit
     }
+    let type_params: ast.TypeParamDecl[] = self->#parse_type_param_decls()
     let uses: ast.UseDecl[] = self->#parse_use_decls()
 
     let zpos: diag.Pos = diag.make_pos(filename, 0, 0)
@@ -650,6 +731,7 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
         filename: filename,
         platform_pos: plat_pos,
         platform_name: plat_name,
+        type_params: type_params,
         uses: uses,
         types: types[0:t_cnt],
         structs: structs[0:s_cnt],

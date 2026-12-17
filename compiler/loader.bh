@@ -3,11 +3,18 @@ use ast
 use diag
 use manifest
 
+struct TypeParamBind {
+    param_name: text,
+    target_mod: text,
+    target_type: ast.TypeExpr,
+}
+
 struct Module {
     name: text,
     pkg_name: text,
     mod_name: text,
     pkg_dir: text,
+    type_binds: TypeParamBind[],
     header: ast.HeaderFile,
     files: ast.SourceFile[],
 }
@@ -33,3 +40,4 @@ enum LoadResult {
 
 fn load(fs: mut Fs*; main_sf: ast.SourceFile, graph: manifest.PackageGraph) -> LoadResult
 fn collect_embeds(fs: mut Fs*; main_sf: ast.SourceFile, mods: Module[], root_dir: text) -> EmbedResult
+fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) -> text

@@ -2,6 +2,7 @@ platform sys
 use ast
 use checker
 use diag
+use loader
 use strbuf as sb
 
 struct UseMapEntry {
@@ -33,6 +34,7 @@ struct SliceOpEntry {
 
 struct Emitter {
     prog: checker.CheckedProgram,
+    raw_mods: loader.Module[],
     emit_lines: bool,
     cur_mod_idx: i64,
     cur_uses: UseMapEntry[],
@@ -181,33 +183,23 @@ fn Emitter.#set_uses(uses: ast.UseDecl[]) {
         return
     }
     let mut owner_pkg: text = ""
+    let mut owner_binds: loader.TypeParamBind[] = new []
     if self->cur_mod_idx >= 0 {
         owner_pkg = self->prog.modules[self->cur_mod_idx].mod_ast.pkg_name
+        owner_binds = self->prog.modules[self->cur_mod_idx].mod_ast.type_binds
     }
     let dummy: UseMapEntry = UseMapEntry { alias: "", mod_idx: -1 }
     let out: mut UseMapEntry[] = new [dummy; uses.len()]
     let mut cnt: i64 = 0
-    let mut i: i64 = 0
-    while i < uses.len() {
-        let u: ast.UseDecl = uses[i]
-        let mut tpkg: text = u.pkg_name
-        if tpkg.len() == 0 {
-            tpkg = owner_pkg
-        }
-        let mut canon: text = u.name
-        if tpkg.len() > 0 {
-            canon = "#{tpkg}__#{u.name}"
-        }
-        let mut j: i64 = 0
-        while j < self->prog.modules.len() {
-            if self->prog.modules[j].name.eq(canon) {
+    for u in uses {
+        let canon: text = loader.resolve_use_canon(self->raw_mods, owner_pkg, uses, owner_binds, u)
+        for j, m in self->prog.modules {
+            if m.name.eq(canon) {
                 out[cnt] = UseMapEntry { alias: u.alias, mod_idx: j }
                 cnt = cnt + 1
                 break
             }
-            j = j + 1
         }
-        i = i + 1
     }
     self->cur_uses = out[0:cnt]
 }
@@ -270,7 +262,37 @@ fn Emitter.find_func_in_ids(ids: i64[], name: text) -> i64 {
     return -1
 }
 
+fn Emitter.lookup_type_in_canon(canon_mod: text, name: text) -> i64 {
+    if canon_mod.len() > 0 {
+        for m in self->prog.modules {
+            if m.name.eq(canon_mod) {
+                return self->find_type_in_ids(m.pub_type_ids, name)
+            }
+        }
+        return -1
+    }
+    if name.eq("bool") { return 0 }
+    if name.eq("u8") { return 1 }
+    if name.eq("i64") { return 2 }
+    if name.eq("text") { return 3 }
+    return self->find_type_in_ids(self->prog.platform_type_ids, name)
+}
+
 fn Emitter.resolve_type_expr(te: ast.TypeExpr) -> checker.Type {
+    if te.module_name.len() == 0 && self->cur_mod_idx >= 0 {
+        let binds: loader.TypeParamBind[] = self->prog.modules[self->cur_mod_idx].mod_ast.type_binds
+        for b in binds {
+            if b.param_name.eq(te.name) {
+                let tid: i64 = self->lookup_type_in_canon(b.target_mod, b.target_type.name)
+                return checker.Type {
+                    is_ptr: te.is_ptr || b.target_type.is_ptr,
+                    is_slice: te.is_slice || b.target_type.is_slice,
+                    is_mut: te.is_mut || b.target_type.is_mut,
+                    type_id: tid,
+                }
+            }
+        }
+    }
     let tid: i64 = self->lookup_type_id(te.module_name, te.name)
     return checker.Type {
         is_ptr: te.is_ptr,

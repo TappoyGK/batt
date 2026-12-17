@@ -73,8 +73,8 @@ identifier = letter { letter | digit } .
 ```text
 arena     as        break     continue  effect    else      embed     ensures
 entry     enum      false     fn        for       if        in        keep
-let       match     mut       new       platform  requires  result    return
-self      struct    true      type      use       where     while
+let       match     mut       new       param     platform  requires  result
+return    self      struct    true      type      use       where     while
 ```
 
 ### 演算子と区切り記号
@@ -633,13 +633,16 @@ ReturnStmt = "return" [ Expression ] .
 
 ```ebnf
 SourceFile     = [ PlatformClause newline ] { UseDecl newline } { SourceDecl newline } .
-HeaderFile     = [ PlatformClause newline ] { UseDecl newline } { HeaderDecl newline } .
+HeaderFile     = [ PlatformClause newline ] { TypeParamDecl newline } { UseDecl newline } { HeaderDecl newline } .
+TypeParamDecl  = "param" TypeName .
 SourceDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FunctionDecl | MethodDecl .
 HeaderDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FuncSigDecl | MethodSigDecl .
 FuncSigDecl    = "fn" identifier Signature [ newline ContractList ] .
 PlatformClause = "platform" PlatformName .
 PlatformName   = identifier .
-UseDecl        = "use" [ identifier "." ] identifier [ "as" identifier ] .
+UseDecl        = "use" [ identifier "." ] identifier [ "(" UseArgList ")" ] [ "as" identifier ] .
+UseArgList     = UseArg { "," UseArg } [ "," ] .
+UseArg         = identifier "=" Type .
 PlatformFile   = { PlatformDecl newline } .
 PlatformDecl   = OpaqueTypeDecl | EffectDecl | RefinedTypeDecl | StructDecl | EnumDecl | EntryDecl | OperationDecl .
 ```
@@ -650,6 +653,7 @@ PlatformDecl   = OpaqueTypeDecl | EffectDecl | RefinedTypeDecl | StructDecl | En
 - **公開インターフェース（`.bh`）**: モジュール `a` の公開する型（`type` 精緻型・`struct`・`enum`）および公開関数シグネチャ（`fn`、契約 `requires`/`ensures` を記述可）を `a.bh` に宣言する。`.bh` に宣言されたもののみが外部モジュールから参照できる。
 - **モジュール実装（`a.bt` または `a.bt/*.bt`）**: `a.bh` に宣言されたすべての `fn` は、同じ場所にある単一ファイル `a.bt` またはディレクトリ `a.bt/` 配下の `*.bt` ファイル群（モジュール内で連結された 1 つの単位とみなす）で定義されなければならない。`a.bt`（または `a.bt/*.bt`）内にのみ定義された型・関数はそのモジュール内部の非公開宣言となる。
 - **`use` のスコープと名前空間**: `use` は**ファイル単位**で有効である。自パッケージ内のモジュールは `use mod`（または `use mod as alias`）、`batt.toml` の `[dependencies.<pkg>]` で宣言した外部パッケージのモジュールはパッケージ名修飾の `use pkg.mod`（または `use pkg.mod as alias`）で参照する。未宣言の外部パッケージ参照およびパッケージ・モジュールの循環依存はコンパイル時エラーである。
+- **パラメータ付きモジュール（単相化）**: `.bh` の先頭（`platform` 節の後、`use` 宣言の前）に `param T` を 1 個以上宣言したモジュールは、利用側で `use mod(T = Type, ...) [as alias]` のようにすべての型パラメータへ具体型を指定して実体化（単相化）する。型引数の順序は問わない。同一モジュールを異なる型引数で複数回実体化する場合は `as` で別名を付ける。型引数の不足・未知のパラメータ名・重複指定はコンパイル時エラーである。
 - **修飾参照**: `use` したモジュールの型・列挙バリアント・関数は、モジュール名（または `as` で付けた別名）を前置して参照する（例: `token.Token`, `t.Kind.Ident`, `lexer.tokenize(src)`）。
 - **`platform` 節**: アプリのエントリ `.bt` やモジュール `.bh` / `.bt` が `platform <name>` を記述した場合、アプリの `batt.toml` で指定したプラットフォーム名と一致しなければならない（省略時はプラットフォーム非依存の純粋モジュール）。
 
@@ -658,5 +662,5 @@ PlatformDecl   = OpaqueTypeDecl | EffectDecl | RefinedTypeDecl | StructDecl | En
 ## 未決事項
 
 - 同じ対象を指す複数の `mut T*` / `mut T[]` がある場合のエイリアシング制約。
-- パラメータ付きモジュール（`param T` / `use m(T = X)` による単相化）および純粋 C モジュール（`.ch`）。
-- 構造体・列挙型への演算子定義およびスライス型へのメソッド定義（セルフホスティング後に検討）。
+- `.bp` での `param` 宣言および純粋 C モジュール（`.ch`）。
+- 構造体・列挙型への演算子定義およびスライス型へのメソッド定義。

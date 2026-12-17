@@ -2,7 +2,20 @@ platform sys
 use ast
 use checker
 use diag
+use loader
 use strbuf as sb
+
+fn extract_raw_mods(prog: checker.CheckedProgram) -> loader.Module[] {
+    if prog.modules.len() == 0 {
+        let empty: loader.Module[] = new []
+        return empty
+    }
+    let out: mut loader.Module[] = new [prog.modules[0].mod_ast; prog.modules.len()]
+    for i, m in prog.modules {
+        out[i] = m.mod_ast
+    }
+    return out[0:prog.modules.len()]
+}
 
 fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
     let empty_u: UseMapEntry[] = new []
@@ -12,6 +25,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
     let dummy_so: SliceOpEntry = SliceOpEntry { op: "", macro_name: "", type_id: -1 }
     return new Emitter {
         prog: prog,
+        raw_mods: extract_raw_mods(prog),
         emit_lines: emit_lines,
         cur_mod_idx: -1,
         cur_uses: empty_u,
@@ -128,29 +142,33 @@ fn private_type_ids(all_ids: i64[], pub_ids: i64[]) -> i64[] {
     return out[0:cnt]
 }
 
-fn emit_use_includes(b: mut sb.StrBuf*, owner_pkg: text, uses: ast.UseDecl[], emitted: mut text[], emitted_cnt: i64) -> i64 {
+fn emit_include_if_new(b: mut sb.StrBuf*, uname: text, emitted: mut text[], emitted_cnt: i64) -> i64 {
+    if uname.len() == 0 {
+        return emitted_cnt
+    }
+    for k in 0..<emitted_cnt {
+        if emitted[k].eq(uname) {
+            return emitted_cnt
+        }
+    }
+    b->#push_line("#include \"mod_#{uname}.h\"")
+    emitted[emitted_cnt] = uname
+    return emitted_cnt + 1
+}
+
+fn emit_bind_includes(b: mut sb.StrBuf*, binds: loader.TypeParamBind[], emitted: mut text[], emitted_cnt: i64) -> i64 {
+    let mut cnt: i64 = emitted_cnt
+    for tb in binds {
+        cnt = emit_include_if_new(#b, tb.target_mod, #emitted, cnt)
+    }
+    return cnt
+}
+
+fn emit_use_includes(b: mut sb.StrBuf*, raw_mods: loader.Module[], owner_pkg: text, owner_binds: loader.TypeParamBind[], uses: ast.UseDecl[], emitted: mut text[], emitted_cnt: i64) -> i64 {
     let mut cnt: i64 = emitted_cnt
     for u in uses {
-        let mut tpkg: text = u.pkg_name
-        if tpkg.len() == 0 {
-            tpkg = owner_pkg
-        }
-        let mut uname: text = u.name
-        if tpkg.len() > 0 {
-            uname = "#{tpkg}__#{u.name}"
-        }
-        let mut seen: bool = false
-        for k in 0..<cnt {
-            if emitted[k].eq(uname) {
-                seen = true
-                break
-            }
-        }
-        if !seen {
-            b->#push_line("#include \"mod_#{uname}.h\"")
-            emitted[cnt] = uname
-            cnt = cnt + 1
-        }
+        let uname: text = loader.resolve_use_canon(raw_mods, owner_pkg, uses, owner_binds, u)
+        cnt = emit_include_if_new(#b, uname, #emitted, cnt)
     }
     return cnt
 }
@@ -244,7 +262,9 @@ fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: 
     b->#push_line("#pragma once")
     b->#push_line("#include \"#{plat_header}\"")
     let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
-    emit_use_includes(#b, m.mod_ast.pkg_name, m.mod_ast.header.uses, #emitted_inc, 0)
+    let mut inc_cnt: i64 = 0
+    inc_cnt = emit_bind_includes(#b, m.mod_ast.type_binds, #emitted_inc, inc_cnt)
+    emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, m.mod_ast.header.uses, #emitted_inc, inc_cnt)
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
@@ -299,9 +319,10 @@ fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: 
     let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
     emitted_inc[0] = m.name
     let mut inc_cnt: i64 = 1
-    inc_cnt = emit_use_includes(#b, m.mod_ast.pkg_name, m.mod_ast.header.uses, #emitted_inc, inc_cnt)
+    inc_cnt = emit_bind_includes(#b, m.mod_ast.type_binds, #emitted_inc, inc_cnt)
+    inc_cnt = emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, m.mod_ast.header.uses, #emitted_inc, inc_cnt)
     for sf in m.mod_ast.files {
-        inc_cnt = emit_use_includes(#b, m.mod_ast.pkg_name, sf.uses, #emitted_inc, inc_cnt)
+        inc_cnt = emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, sf.uses, #emitted_inc, inc_cnt)
     }
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
@@ -365,7 +386,8 @@ fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines:
 
     b->#push_line("#include \"#{plat_header}\"")
     let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
-    emit_use_includes(#b, "", prog.source_file.uses, #emitted_inc, 0)
+    let empty_binds: loader.TypeParamBind[] = new []
+    emit_use_includes(#b, em->raw_mods, "", empty_binds, prog.source_file.uses, #emitted_inc, 0)
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
