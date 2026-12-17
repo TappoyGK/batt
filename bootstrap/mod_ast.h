@@ -7,6 +7,8 @@ typedef struct batt_m_ast_TypeExpr batt_m_ast_TypeExpr;
 typedef struct batt_m_ast_Param batt_m_ast_Param;
 typedef struct batt_m_ast_Signature batt_m_ast_Signature;
 typedef struct batt_m_ast_ContractClause batt_m_ast_ContractClause;
+typedef struct batt_m_ast_TypeParamDecl batt_m_ast_TypeParamDecl;
+typedef struct batt_m_ast_UseTypeArg batt_m_ast_UseTypeArg;
 typedef struct batt_m_ast_UseDecl batt_m_ast_UseDecl;
 typedef struct batt_m_ast_FieldDecl batt_m_ast_FieldDecl;
 typedef struct batt_m_ast_StructDecl batt_m_ast_StructDecl;
@@ -70,6 +72,8 @@ BATT_DECLARE_SLICE(m_ast_TypeExpr, batt_m_ast_TypeExpr)
 BATT_DECLARE_SLICE(m_ast_Param, batt_m_ast_Param)
 BATT_DECLARE_SLICE(m_ast_Signature, batt_m_ast_Signature)
 BATT_DECLARE_SLICE(m_ast_ContractClause, batt_m_ast_ContractClause)
+BATT_DECLARE_SLICE(m_ast_TypeParamDecl, batt_m_ast_TypeParamDecl)
+BATT_DECLARE_SLICE(m_ast_UseTypeArg, batt_m_ast_UseTypeArg)
 BATT_DECLARE_SLICE(m_ast_UseDecl, batt_m_ast_UseDecl)
 BATT_DECLARE_SLICE(m_ast_FieldDecl, batt_m_ast_FieldDecl)
 BATT_DECLARE_SLICE(m_ast_StructDecl, batt_m_ast_StructDecl)
@@ -147,10 +151,20 @@ struct batt_m_ast_ContractClause {
     bool is_ensures;
     const batt_m_ast_Expr *cond;
 };
+struct batt_m_ast_TypeParamDecl {
+    batt_m_diag_Pos pos;
+    batt_text name;
+};
+struct batt_m_ast_UseTypeArg {
+    batt_m_diag_Pos pos;
+    batt_text param_name;
+    batt_m_ast_TypeExpr typ;
+};
 struct batt_m_ast_UseDecl {
     batt_m_diag_Pos pos;
     batt_text pkg_name;
     batt_text name;
+    batt_slice_m_ast_UseTypeArg args;
     batt_text alias;
 };
 struct batt_m_ast_FieldDecl {
@@ -179,6 +193,7 @@ struct batt_m_ast_HeaderFile {
     batt_text filename;
     batt_m_diag_Pos platform_pos;
     batt_text platform_name;
+    batt_slice_m_ast_TypeParamDecl type_params;
     batt_slice_m_ast_UseDecl uses;
     batt_slice_m_ast_RefinedTypeDecl types;
     batt_slice_m_ast_StructDecl structs;

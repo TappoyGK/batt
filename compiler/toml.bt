@@ -1,5 +1,6 @@
 use diag
 use strbuf as sb
+use list(T = text) as text_list
 
 struct StrParsed {
     value: text,
@@ -112,9 +113,7 @@ fn parse_string_list(val: text) -> ListParseResult {
     }
     let inner: text = val[1:n - 1]
     let m: i64 = inner.len()
-    let mut cap: i64 = 8
-    let mut items: mut text[] = new [""; cap]
-    let mut count: i64 = 0
+    let mut items: text_list.List = text_list.make(8, "")
     let mut i: i64 = 0
 
     while i < m {
@@ -126,19 +125,7 @@ fn parse_string_list(val: text) -> ListParseResult {
         }
         match parse_string_at(inner, i) {
             StrParseResult.Ok(parsed) => {
-                if count == cap {
-                    let next_cap: i64 = cap * 2
-                    let next_items: mut text[] = new [""; next_cap]
-                    let mut j: i64 = 0
-                    while j < count {
-                        next_items[j] = items[j]
-                        j = j + 1
-                    }
-                    items = next_items
-                    cap = next_cap
-                }
-                items[count] = parsed.value
-                count = count + 1
+                items.#push(parsed.value)
                 i = parsed.next_pos
             }
             StrParseResult.Err(msg) => {
@@ -157,8 +144,7 @@ fn parse_string_list(val: text) -> ListParseResult {
         }
     }
 
-    let out: text[] = items[0:count]
-    return ListParseResult.Ok(out)
+    return ListParseResult.Ok(items.slice())
 }
 
 fn parse(filename: text, content: text) -> ParseResult {

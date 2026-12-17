@@ -131,6 +131,9 @@ batt_text batt_m_token_kind_name(batt_arena *arena, batt_m_token_Kind k) {
         case batt_m_token_Kind_In: {
             return BATT_TEXT("in");
         }
+        case batt_m_token_Kind_Param: {
+            return BATT_TEXT("param");
+        }
         case batt_m_token_Kind_Plus: {
             return BATT_TEXT("+");
         }
@@ -322,6 +325,9 @@ batt_m_token_Kind batt_m_token_lookup_ident(batt_arena *arena, batt_text s) {
     }
     if (batt_text_eq(s, BATT_TEXT("in"))) {
         return batt_m_token_Kind_In;
+    }
+    if (batt_text_eq(s, BATT_TEXT("param"))) {
+        return batt_m_token_Kind_Param;
     }
     return batt_m_token_Kind_Ident;
 }

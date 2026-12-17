@@ -1,43 +1,7 @@
 use diag
 use strbuf as sb
 use token
-
-struct TokenList {
-    data: mut token.Token[],
-    used: i64,
-}
-
-fn make_token_list(cap: i64) -> TokenList {
-    let dummy: token.Token = token.Token {
-        kind: token.Kind.Eof,
-        lit: "",
-        pos: diag.make_pos("", 0, 0),
-    }
-    return TokenList {
-        data: new [dummy; cap],
-        used: 0,
-    }
-}
-
-fn TokenList.#push(t: token.Token) {
-    if self->used == self->data.len() {
-        let next_cap: i64 = self->data.len() * 2
-        let dummy: token.Token = token.Token {
-            kind: token.Kind.Eof,
-            lit: "",
-            pos: diag.make_pos("", 0, 0),
-        }
-        let next_data: mut token.Token[] = new [dummy; next_cap]
-        let mut i: i64 = 0
-        while i < self->used {
-            next_data[i] = self->data[i]
-            i = i + 1
-        }
-        self->data = next_data
-    }
-    self->data[self->used] = t
-    self->used = self->used + 1
-}
+use list(T = token.Token) as tok_list
 
 fn is_letter(b: u8) -> bool {
     let v: i64 = b.to_i64()
@@ -654,7 +618,12 @@ fn lex(filename: text, src: text) -> LexResult {
     }
 
     let n: i64 = src.len()
-    let mut tokens: TokenList = make_token_list(128)
+    let dummy_tok: token.Token = token.Token {
+        kind: token.Kind.Eof,
+        lit: "",
+        pos: diag.make_pos("", 0, 0),
+    }
+    let mut tokens: tok_list.List = tok_list.make(128, dummy_tok)
     let mut line: i64 = 1
     let mut col: i64 = 1
     let mut i: i64 = 0
@@ -1054,5 +1023,5 @@ fn lex(filename: text, src: text) -> LexResult {
         pos: diag.make_pos(filename, line, col),
     })
 
-    return LexResult.Ok(tokens.data[0:tokens.used])
+    return LexResult.Ok(tokens.slice())
 }

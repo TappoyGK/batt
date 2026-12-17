@@ -2,6 +2,7 @@
 #include "mod_toml.h"
 #include "mod_diag.h"
 #include "mod_strbuf.h"
+#include "mod_list__T_text.h"
 
 typedef struct batt_m_toml_StrParsed batt_m_toml_StrParsed;
 typedef struct batt_m_toml_StrParseResult batt_m_toml_StrParseResult;
@@ -261,9 +262,7 @@ static batt_m_toml_ListParseResult batt_m_toml_fn_parse_string_list(batt_arena *
     }
     batt_text inner = batt_text_sub(val, INT64_C(1), true, batt_sub_i64(n, INT64_C(1)));
     int64_t m = batt_text_len(inner);
-    int64_t cap = INT64_C(8);
-    batt_mut_slice_text items = _batt_new_slice_fill_text(arena, BATT_TEXT(""), cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(0);
+    batt_m_list__T_text_List items = batt_m_list__T_text_make(arena, INT64_C(8), BATT_TEXT(""));
     int64_t i = INT64_C(0);
     while (i < m) {
         while ((i < m) && batt_m_toml_fn_is_ws(arena, batt_text_byte(inner, i))) {
@@ -277,19 +276,7 @@ static batt_m_toml_ListParseResult batt_m_toml_fn_parse_string_list(batt_arena *
             switch (_batt_m_3.tag) {
             case batt_m_toml_StrParseResult_tag_Ok: {
                 batt_m_toml_StrParsed parsed = _batt_m_3.data.Ok;
-                if (count == cap) {
-                    int64_t next_cap = batt_mul_i64(cap, INT64_C(2));
-                    batt_mut_slice_text next_items = _batt_new_slice_fill_text(arena, BATT_TEXT(""), next_cap, __FILE__, __LINE__);
-                    int64_t j = INT64_C(0);
-                    while (j < count) {
-                        _batt_mut_slice_set_text(next_items, j, _batt_mut_slice_get_text(items, j, __FILE__, __LINE__), __FILE__, __LINE__);
-                        j = batt_add_i64(j, INT64_C(1));
-                    }
-                    items = next_items;
-                    cap = next_cap;
-                }
-                _batt_mut_slice_set_text(items, count, (parsed.value), __FILE__, __LINE__);
-                count = batt_add_i64(count, INT64_C(1));
+                batt_m_list__T_text_List_push(arena, &(items), (parsed.value));
                 i = (parsed.next_pos);
                 break;
             }
@@ -310,6 +297,5 @@ static batt_m_toml_ListParseResult batt_m_toml_fn_parse_string_list(batt_arena *
             }
         }
     }
-    batt_slice_text out = _batt_as_ro_slice_text(_batt_mut_slice_sub_text(items, INT64_C(0), true, count, __FILE__, __LINE__));
-    return ((batt_m_toml_ListParseResult){ .tag = batt_m_toml_ListParseResult_tag_Ok, .data = { .Ok = out } });
+    return ((batt_m_toml_ListParseResult){ .tag = batt_m_toml_ListParseResult_tag_Ok, .data = { .Ok = batt_m_list__T_text_List_slice(arena, &(items)) } });
 }
