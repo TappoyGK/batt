@@ -127,7 +127,7 @@ EOF
 
 echo "=== 3. Manifest & Module Loader ==="
 load_out="$("$BATT" load "$ROOT/compiler")"
-assert_contains "load compiler" "$load_out" "platform sys (0.3.0): 13 modules"
+assert_contains "load compiler" "$load_out" "platform sys (0.3.0): 34 modules"
 assert_contains "load compiler codegen" "$load_out" "  codegen (6 files)"
 
 loc_load_out="$("$BATT" load "$ROOT/examples/loc")"
@@ -996,10 +996,36 @@ echo "=== 6. 3-Stage Self-Host Fixed Point ==="
 "$WORK/s2" emit -o "$WORK/s2_out" "$ROOT/compiler"
 "$WORK/s3" emit -o "$WORK/s3_out" "$ROOT/compiler"
 diff -ru "$WORK/s1_out" "$WORK/s2_out" && diff -ru "$WORK/s2_out" "$WORK/s3_out" && pass "selfhost split C23 fixed point"
-if clang -std=c23 -fsyntax-only -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Werror -I "$WORK/s1_out" "$WORK"/s1_out/*.c; then
+if clang -std=c23 -fsyntax-only -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror -I "$WORK/s1_out" "$WORK"/s1_out/*.c && \
+   clang -std=c23 -fsyntax-only -DBATT_NO_CONTRACTS -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror -I "$WORK/s1_out" "$WORK"/s1_out/*.c && \
+   clang -std=c23 -fsyntax-only -DBATT_UNCHECKED -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror -I "$WORK/s1_out" "$WORK"/s1_out/*.c; then
     pass "generated C23 strict zero warnings"
 else
     fail "generated C23 strict zero warnings"
+fi
+if grep -En '\(void\)|\bNULL\b|_Alignof\b|<stdbool\.h>|maybe_unused' "$WORK"/s1_out/*.c "$WORK"/s1_out/*.h "$ROOT/platforms/sys/impl/sys.c"; then
+    fail "generated C23 hygiene (legacy C99/C11 idiom or maybe_unused found)"
+else
+    pass "generated C23 hygiene (zero (void), NULL, _Alignof, stdbool.h, maybe_unused)"
+fi
+CLANG_TIDY_BIN="$(command -v clang-tidy 2>/dev/null || true)"
+if [ -z "$CLANG_TIDY_BIN" ] && command -v brew >/dev/null 2>&1; then
+    BREW_CT="$(brew --prefix llvm 2>/dev/null)/bin/clang-tidy"
+    if [ -x "$BREW_CT" ]; then
+        CLANG_TIDY_BIN="$BREW_CT"
+    fi
+fi
+if [ -n "$CLANG_TIDY_BIN" ] && "$CLANG_TIDY_BIN" --config-file="$ROOT/.clang-tidy" "$WORK"/s1_out/*.c "$ROOT/platforms/sys/impl/sys.c" -- -std=c23 -I "$WORK/s1_out" >/dev/null 2>&1; then
+    pass "generated C23 clang-tidy (zero warnings)"
+else
+    fail "generated C23 clang-tidy"
+fi
+if command -v cppcheck >/dev/null 2>&1 && \
+   cppcheck --quiet --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I "$WORK/s1_out" "$WORK"/s1_out/*.c "$ROOT/platforms/sys/impl/sys.c" && \
+   cppcheck --quiet --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I "$WORK/s1_out" "$ROOT/platforms/sys/impl/sys.c"; then
+    pass "generated C23 cppcheck (zero warnings)"
+else
+    fail "generated C23 cppcheck"
 fi
 
 echo ""

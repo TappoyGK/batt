@@ -2,14 +2,16 @@ platform sys
 use ast
 use diag
 use loader
+use list(T = i64) as i64_list
+use list(T = ast.RefinedTypeDecl) as rtype_list
+use list(T = ast.StructDecl) as struct_list
+use list(T = ast.EnumDecl) as enum_list
 
 fn parse_i64_lit(s: text) -> i64 {
     let mut acc: i64 = 0
-    let mut i: i64 = 0
-    while i < s.len() {
-        let d: i64 = s.byte(i).to_i64() - 48
+    for ch in s {
+        let d: i64 = ch.to_i64() - 48
         acc = acc * 10 + d
-        i = i + 1
     }
     return acc
 }
@@ -21,13 +23,11 @@ fn is_valid_i64_decimal(s: text) -> bool {
     if s.len() == 19 {
         // Max positive i64 is 9223372036854775807
         let max_s: text = "9223372036854775807"
-        let mut i: i64 = 0
-        while i < 19 {
+        for i in 0..<19 {
             let a: i64 = s.byte(i).to_i64()
             let b: i64 = max_s.byte(i).to_i64()
             if a < b { return true }
             if a > b { return false }
-            i = i + 1
         }
     }
     return true
@@ -39,13 +39,11 @@ fn is_valid_i32_decimal(s: text) -> bool {
     }
     if s.len() == 10 {
         let max_s: text = "2147483647"
-        let mut i: i64 = 0
-        while i < 10 {
+        for i in 0..<10 {
             let a: i64 = s.byte(i).to_i64()
             let b: i64 = max_s.byte(i).to_i64()
             if a < b { return true }
             if a > b { return false }
-            i = i + 1
         }
     }
     return true
@@ -127,17 +125,13 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
 fn Checker.#register_enum_header(d: ast.EnumDecl, is_platform: bool, is_mod_pub: bool) -> i64 {
     let mut has_int_val: bool = false
     let mut has_payload: bool = false
-    let mut i: i64 = 0
-    while i < d.items.len() {
-        let it: ast.Enumerator = d.items[i]
+    for it in d.items {
         if it.value.len() > 0 {
             has_int_val = true
         }
-        match it.payload {
-            ast.OptTypeExpr.Some(_) => { has_payload = true }
-            ast.OptTypeExpr.None => {}
+        if let ast.OptTypeExpr.Some(_) = it.payload {
+            has_payload = true
         }
-        i = i + 1
     }
     if has_int_val && has_payload {
         self->#fail(d.pos, "enum '#{d.name}' cannot mix integer values and tagged payloads")
@@ -204,17 +198,13 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
     let seen: mut text[] = new [""; total_p]
     let mut seen_cnt: i64 = 0
 
-    let mut i: i64 = 0
-    while i < sig.effect_params.len() {
-        let p: ast.Param = sig.effect_params[i]
+    for i, p in sig.effect_params {
         if !p.name.eq("_") {
-            let mut k: i64 = 0
-            while k < seen_cnt {
+            for k in 0..<seen_cnt {
                 if seen[k].eq(p.name) {
                     self->#fail(p.pos, "duplicate parameter '#{p.name}'")
                     return dummy_sig()
                 }
-                k = k + 1
             }
             seen[seen_cnt] = p.name
             seen_cnt = seen_cnt + 1
@@ -226,20 +216,15 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
             return dummy_sig()
         }
         ep[i] = t
-        i = i + 1
     }
 
-    let mut j: i64 = 0
-    while j < sig.pure_params.len() {
-        let p: ast.Param = sig.pure_params[j]
+    for j, p in sig.pure_params {
         if !p.name.eq("_") {
-            let mut k: i64 = 0
-            while k < seen_cnt {
+            for k in 0..<seen_cnt {
                 if seen[k].eq(p.name) {
                     self->#fail(p.pos, "duplicate parameter '#{p.name}'")
                     return dummy_sig()
                 }
-                k = k + 1
             }
             seen[seen_cnt] = p.name
             seen_cnt = seen_cnt + 1
@@ -251,18 +236,14 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
             return dummy_sig()
         }
         pp[j] = t
-        j = j + 1
     }
 
     let mut has_ret: bool = false
     let mut ret_t: Type = void_type()
-    match sig.return_type {
-        ast.OptTypeExpr.Some(rt_ast) => {
-            ret_t = self->#resolve_type(rt_ast)
-            if self->has_err { return dummy_sig() }
-            has_ret = true
-        }
-        ast.OptTypeExpr.None => {}
+    if let ast.OptTypeExpr.Some(rt_ast) = sig.return_type {
+        ret_t = self->#resolve_type(rt_ast)
+        if self->has_err { return dummy_sig() }
+        has_ret = true
     }
 
     return ResolvedSig {
@@ -275,9 +256,7 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
 }
 
 fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
-    let mut i: i64 = 0
-    while i < decls.len() {
-        let d: ast.RefinedTypeDecl = decls[i]
+    for d in decls {
         let tid: i64 = self->find_local_declared_type(d.name)
         let base_id: i64 = self->#lookup_type(d.pos, d.base_module, d.base_name)
         if self->has_err { return }
@@ -303,31 +282,24 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
             variants: nt.variants,
             ops: nt.ops,
         }
-        i = i + 1
     }
 }
 
 fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
-    let mut i: i64 = 0
-    while i < decls.len() {
-        let d: ast.StructDecl = decls[i]
+    for d in decls {
         let tid: i64 = self->find_local_declared_type(d.name)
         let dummy_f: FieldInfo = FieldInfo { name: "", typ: void_type() }
         let flist: mut FieldInfo[] = new [dummy_f; d.fields.len()]
-        let mut j: i64 = 0
-        while j < d.fields.len() {
-            let f: ast.FieldDecl = d.fields[j]
+        for j, f in d.fields {
             if f.name.eq("_") {
                 self->#fail(f.pos, "field name cannot be '_'")
                 return
             }
-            let mut k: i64 = 0
-            while k < j {
+            for k in 0..<j {
                 if flist[k].name.eq(f.name) {
                     self->#fail(f.pos, "duplicate field '#{f.name}' in struct '#{d.name}'")
                     return
                 }
-                k = k + 1
             }
             let ft: Type = self->#resolve_type(f.typ)
             if self->has_err { return }
@@ -336,7 +308,6 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
                 return
             }
             flist[j] = FieldInfo { name: f.name, typ: ft }
-            j = j + 1
         }
         let nt: NamedType = self->types[tid]
         self->types[tid] = NamedType {
@@ -354,22 +325,17 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
             variants: nt.variants,
             ops: nt.ops,
         }
-        i = i + 1
     }
 }
 
 fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
-    let mut i: i64 = 0
-    while i < decls.len() {
-        let d: ast.EnumDecl = decls[i]
+    for d in decls {
         let tid: i64 = self->find_local_declared_type(d.name)
         let nt: NamedType = self->types[tid]
         if nt.kind == TypeKind.IntEnum {
             let dummy_ev: EnumValueInfo = EnumValueInfo { name: "", value: 0 }
             let evs: mut EnumValueInfo[] = new [dummy_ev; d.items.len()]
-            let mut j: i64 = 0
-            while j < d.items.len() {
-                let it: ast.Enumerator = d.items[j]
+            for j, it in d.items {
                 if it.value.len() == 0 {
                     self->#fail(it.pos, "enumerator '#{it.name}' in integer enum '#{d.name}' requires an explicit integer value")
                     return
@@ -379,8 +345,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                     return
                 }
                 let val: i64 = parse_i64_lit(it.value)
-                let mut k: i64 = 0
-                while k < j {
+                for k in 0..<j {
                     if evs[k].name.eq(it.name) {
                         self->#fail(it.pos, "duplicate enumerator '#{it.name}' in enum '#{d.name}'")
                         return
@@ -389,10 +354,8 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                         self->#fail(it.pos, "duplicate enum value #{val} in enum '#{d.name}'")
                         return
                     }
-                    k = k + 1
                 }
                 evs[j] = EnumValueInfo { name: it.name, value: val }
-                j = j + 1
             }
             self->types[tid] = NamedType {
                 id: nt.id,
@@ -412,33 +375,25 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
         } else {
             let dummy_v: VariantInfo = VariantInfo { name: "", tag: 0, has_payload: false, payload: void_type() }
             let vs: mut VariantInfo[] = new [dummy_v; d.items.len()]
-            let mut j: i64 = 0
-            while j < d.items.len() {
-                let it: ast.Enumerator = d.items[j]
-                let mut k: i64 = 0
-                while k < j {
+            for j, it in d.items {
+                for k in 0..<j {
                     if vs[k].name.eq(it.name) {
                         self->#fail(it.pos, "duplicate variant '#{it.name}' in enum '#{d.name}'")
                         return
                     }
-                    k = k + 1
                 }
                 let mut has_p: bool = false
                 let mut pt: Type = void_type()
-                match it.payload {
-                    ast.OptTypeExpr.Some(te) => {
-                        pt = self->#resolve_type(te)
-                        if self->has_err { return }
-                        if type_is_effect(self->types[0:self->type_cnt], pt) {
-                            self->#fail(it.pos, "enum variant '#{it.name}' cannot have effect payload")
-                            return
-                        }
-                        has_p = true
+                if let ast.OptTypeExpr.Some(te) = it.payload {
+                    pt = self->#resolve_type(te)
+                    if self->has_err { return }
+                    if type_is_effect(self->types[0:self->type_cnt], pt) {
+                        self->#fail(it.pos, "enum variant '#{it.name}' cannot have effect payload")
+                        return
                     }
-                    ast.OptTypeExpr.None => {}
+                    has_p = true
                 }
                 vs[j] = VariantInfo { name: it.name, tag: j, has_payload: has_p, payload: pt }
-                j = j + 1
             }
             self->types[tid] = NamedType {
                 id: nt.id,
@@ -456,7 +411,6 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 ops: nt.ops,
             }
         }
-        i = i + 1
     }
 }
 
@@ -473,24 +427,19 @@ fn Checker.#check_value_cycles_dfs(tid: i64, state: mut i64[]) {
     state[u] = 1
     let nt: NamedType = self->types[u]
     if nt.kind == TypeKind.Struct {
-        let mut i: i64 = 0
-        while i < nt.fields.len() {
-            let ft: Type = nt.fields[i].typ
+        for f in nt.fields {
+            let ft: Type = f.typ
             if !ft.is_ptr && !ft.is_slice && ft.type_id >= 0 {
                 self->#check_value_cycles_dfs(ft.type_id, #state)
                 if self->has_err { return }
             }
-            i = i + 1
         }
     } else if nt.kind == TypeKind.TaggedEnum {
-        let mut i: i64 = 0
-        while i < nt.variants.len() {
-            let v: VariantInfo = nt.variants[i]
+        for v in nt.variants {
             if v.has_payload && !v.payload.is_ptr && !v.payload.is_slice && v.payload.type_id >= 0 {
                 self->#check_value_cycles_dfs(v.payload.type_id, #state)
                 if self->has_err { return }
             }
-            i = i + 1
         }
     }
     state[u] = 2
@@ -498,19 +447,15 @@ fn Checker.#check_value_cycles_dfs(tid: i64, state: mut i64[]) {
 
 fn Checker.#check_value_cycles(type_ids: i64[]) {
     let state: mut i64[] = new [0; self->type_cnt]
-    let mut i: i64 = 0
-    while i < type_ids.len() {
-        self->#check_value_cycles_dfs(type_ids[i], #state)
+    for tid in type_ids {
+        self->#check_value_cycles_dfs(tid, #state)
         if self->has_err { return }
-        i = i + 1
     }
 }
 
 fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
     let bool_t: Type = value_type(self->bool_id)
-    let mut i: i64 = 0
-    while i < decls.len() {
-        let d: ast.RefinedTypeDecl = decls[i]
+    for d in decls {
         let tid: i64 = self->find_local_declared_type(d.name)
         let prev_vc: i64 = self->var_cnt
         let prev_sl: i64 = self->scope_level
@@ -533,7 +478,6 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
             self->#fail(d.pos, "where predicate for '#{d.name}' must be bool, got #{type_str(self->types[0:self->type_cnt], er.typ)}")
             return
         }
-        i = i + 1
     }
 }
 
@@ -551,27 +495,21 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
     self->cur_method_self = mself
     self->#push_scope()
 
-    let mut i: i64 = 0
-    while i < ast_sig.effect_params.len() {
-        let p: ast.Param = ast_sig.effect_params[i]
+    for i, p in ast_sig.effect_params {
         if !p.name.eq("_") {
             self->#declare_var(p.pos, VarInfo {
                 name: p.name, typ: sig.effect_params[i], is_mut: false, is_param: true,
                 decl_depth: 0, val_depth: 0, scope_level: 1,
             })
         }
-        i = i + 1
     }
-    let mut j: i64 = 0
-    while j < ast_sig.pure_params.len() {
-        let p: ast.Param = ast_sig.pure_params[j]
+    for j, p in ast_sig.pure_params {
         if !p.name.eq("_") {
             self->#declare_var(p.pos, VarInfo {
                 name: p.name, typ: sig.pure_params[j], is_mut: false, is_param: true,
                 decl_depth: 0, val_depth: 0, scope_level: 1,
             })
         }
-        j = j + 1
     }
 
     self->in_contract = true
@@ -580,9 +518,7 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
     self->contract_ret = sig.return_type
 
     let bool_t: Type = value_type(self->bool_id)
-    let mut k: i64 = 0
-    while k < contracts.len() {
-        let cl: ast.ContractClause = contracts[k]
+    for cl in contracts {
         self->allow_result = cl.is_ensures
         let er: ExprRes = self->#check_expr_expected(cl.cond, true, bool_t)
         if self->has_err {
@@ -592,7 +528,6 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
             self->#fail(cl.pos, "contract condition must be bool, got #{type_str(self->types[0:self->type_cnt], er.typ)}")
             break
         }
-        k = k + 1
     }
 
     self->in_contract = false
@@ -642,29 +577,17 @@ fn Checker.#check_platform(pf: ast.PlatformFile) {
     self->cur_mod_idx = -1
     self->cur_allow_platform = true
 
-    let mut rt_cap: i64 = 8
-    let mut rts: mut ast.RefinedTypeDecl[] = new [dummy_refined_decl(); rt_cap]
-    let mut rt_cnt: i64 = 0
-
+    let mut rts: rtype_list.List = rtype_list.make(8, dummy_refined_decl())
     let zpos: diag.Pos = diag.make_pos("", 0, 0)
     let ef: ast.FieldDecl[] = new []
-    let dummy_st: ast.StructDecl = ast.StructDecl { pos: zpos, name: "", fields: ef }
-    let mut st_cap: i64 = 8
-    let mut sts: mut ast.StructDecl[] = new [dummy_st; st_cap]
-    let mut st_cnt: i64 = 0
-
+    let mut sts: struct_list.List = struct_list.make(8, ast.StructDecl { pos: zpos, name: "", fields: ef })
     let ee: ast.Enumerator[] = new []
-    let dummy_en: ast.EnumDecl = ast.EnumDecl { pos: zpos, name: "", items: ee }
-    let mut en_cap: i64 = 8
-    let mut ens: mut ast.EnumDecl[] = new [dummy_en; en_cap]
-    let mut en_cnt: i64 = 0
-
-    let mut cyc_ids: i64[] = new []
+    let mut ens: enum_list.List = enum_list.make(8, ast.EnumDecl { pos: zpos, name: "", items: ee })
+    let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
 
     // Pass 1: declare type names
-    let mut i: i64 = 0
-    while i < pf.decls.len() {
-        match pf.decls[i] {
+    for decl in pf.decls {
+        match decl {
             ast.PlatformDecl.OpaqueType(d) => {
                 self->#declare_type(d.pos, d.name, TypeKind.Opaque, true, false)
             }
@@ -673,70 +596,39 @@ fn Checker.#check_platform(pf: ast.PlatformFile) {
             }
             ast.PlatformDecl.RefinedType(d) => {
                 self->#declare_type(d.pos, d.name, TypeKind.Refined, true, false)
-                if rt_cnt == rt_cap {
-                    let nc: i64 = rt_cap * 2
-                    let next: mut ast.RefinedTypeDecl[] = new [dummy_refined_decl(); nc]
-                    let mut k: i64 = 0
-                    while k < rt_cnt { next[k] = rts[k]
-                        k = k + 1 }
-                    rts = next
-                    rt_cap = nc
-                }
-                rts[rt_cnt] = d
-                rt_cnt = rt_cnt + 1
+                rts.#push(d)
             }
             ast.PlatformDecl.Struct(d) => {
                 let tid: i64 = self->#declare_type(d.pos, d.name, TypeKind.Struct, true, false)
-                if tid >= 0 { cyc_ids = append_i64(cyc_ids, tid) }
-                if st_cnt == st_cap {
-                    let nc: i64 = st_cap * 2
-                    let next: mut ast.StructDecl[] = new [dummy_st; nc]
-                    let mut k: i64 = 0
-                    while k < st_cnt { next[k] = sts[k]
-                        k = k + 1 }
-                    sts = next
-                    st_cap = nc
-                }
-                sts[st_cnt] = d
-                st_cnt = st_cnt + 1
+                if tid >= 0 { cyc_ids.#push(tid) }
+                sts.#push(d)
             }
             ast.PlatformDecl.Enum(d) => {
                 let tid: i64 = self->#register_enum_header(d, true, false)
-                if tid >= 0 { cyc_ids = append_i64(cyc_ids, tid) }
-                if en_cnt == en_cap {
-                    let nc: i64 = en_cap * 2
-                    let next: mut ast.EnumDecl[] = new [dummy_en; nc]
-                    let mut k: i64 = 0
-                    while k < en_cnt { next[k] = ens[k]
-                        k = k + 1 }
-                    ens = next
-                    en_cap = nc
-                }
-                ens[en_cnt] = d
-                en_cnt = en_cnt + 1
+                if tid >= 0 { cyc_ids.#push(tid) }
+                ens.#push(d)
             }
-            ast.PlatformDecl.Entry(_) | ast.PlatformDecl.Operation(_) => {}
+            _ => {}
         }
         if self->has_err { return }
-        i = i + 1
     }
 
     // Pass 2: resolve bodies & value cycles
-    self->#resolve_refined_bases(rts[0:rt_cnt])
+    let rt_slice: ast.RefinedTypeDecl[] = rts.slice()
+    self->#resolve_refined_bases(rt_slice)
     if self->has_err { return }
-    self->#resolve_struct_fields(sts[0:st_cnt])
+    self->#resolve_struct_fields(sts.slice())
     if self->has_err { return }
-    self->#resolve_enum_bodies(ens[0:en_cnt])
+    self->#resolve_enum_bodies(ens.slice())
     if self->has_err { return }
-    self->#check_value_cycles(cyc_ids)
+    self->#check_value_cycles(cyc_ids.slice())
     if self->has_err { return }
-    self->#check_refined_predicates(rts[0:rt_cnt])
+    self->#check_refined_predicates(rt_slice)
     if self->has_err { return }
 
     // Pass 3: entries and operations
-    let mut j: i64 = 0
-    while j < pf.decls.len() {
-        match pf.decls[j] {
+    for decl in pf.decls {
+        match decl {
             ast.PlatformDecl.Entry(d) => {
                 if self->find_entry(d.name) >= 0 {
                     self->#fail(d.pos, "duplicate entry '#{d.name}'")
@@ -750,33 +642,24 @@ fn Checker.#check_platform(pf: ast.PlatformFile) {
                 self->#declare_operation(d)
                 if self->has_err { return }
             }
-            ast.PlatformDecl.OpaqueType(_) | ast.PlatformDecl.Effect(_) | ast.PlatformDecl.RefinedType(_) | ast.PlatformDecl.Struct(_) | ast.PlatformDecl.Enum(_) => {}
+            _ => {}
         }
-        j = j + 1
     }
 
     // Pass 4: check entry & operation contracts
-    let mut e_i: i64 = 0
-    while e_i < self->entry_cnt {
+    for e_i in 0..<self->entry_cnt {
         let ei: EntryInfo = self->entries[e_i]
         self->#check_contracts_with_self(ei.decl.sig, ei.sig, ei.decl.contracts, false, void_type())
         if self->has_err { return }
-        e_i = e_i + 1
     }
-    let mut t_i: i64 = 0
-    while t_i < self->platform_type_cnt {
-        let tid: i64 = self->platform_type_ids[t_i]
+    for tid in self->platform_type_ids->slice() {
         let nt: NamedType = self->types[tid]
-        let mut o_i: i64 = 0
-        while o_i < nt.ops.len() {
-            let op: OpInfo = nt.ops[o_i]
+        for op in nt.ops {
             if op.has_decl {
                 self->#check_contracts_with_self(op.decl.sig, op.sig, op.decl.contracts, false, void_type())
                 if self->has_err { return }
             }
-            o_i = o_i + 1
         }
-        t_i = t_i + 1
     }
 }
 
@@ -828,55 +711,40 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     self->#set_uses(hf.uses)
     if self->has_err { return }
 
-    let mut cyc_ids: i64[] = new []
+    let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
 
     // 1. Declare header types
-    let mut i: i64 = 0
-    while i < hf.types.len() {
-        self->#declare_type(hf.types[i].pos, hf.types[i].name, TypeKind.Refined, false, true)
+    for ht in hf.types {
+        self->#declare_type(ht.pos, ht.name, TypeKind.Refined, false, true)
         if self->has_err { return }
-        i = i + 1
     }
-    let mut si: i64 = 0
-    while si < hf.structs.len() {
-        let tid: i64 = self->#declare_type(hf.structs[si].pos, hf.structs[si].name, TypeKind.Struct, false, true)
+    for hs in hf.structs {
+        let tid: i64 = self->#declare_type(hs.pos, hs.name, TypeKind.Struct, false, true)
         if self->has_err { return }
-        cyc_ids = append_i64(cyc_ids, tid)
-        si = si + 1
+        cyc_ids.#push(tid)
     }
-    let mut eni: i64 = 0
-    while eni < hf.enums.len() {
-        let tid: i64 = self->#register_enum_header(hf.enums[eni], false, true)
+    for he in hf.enums {
+        let tid: i64 = self->#register_enum_header(he, false, true)
         if self->has_err { return }
-        cyc_ids = append_i64(cyc_ids, tid)
-        eni = eni + 1
+        cyc_ids.#push(tid)
     }
 
     // 2. Declare private types from implementation files
-    let mut fi: i64 = 0
-    while fi < mod_ast.files.len() {
-        let sf: ast.SourceFile = mod_ast.files[fi]
-        let mut ti: i64 = 0
-        while ti < sf.types.len() {
-            self->#declare_type(sf.types[ti].pos, sf.types[ti].name, TypeKind.Refined, false, false)
+    for sf in mod_ast.files {
+        for st in sf.types {
+            self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false)
             if self->has_err { return }
-            ti = ti + 1
         }
-        let mut s2: i64 = 0
-        while s2 < sf.structs.len() {
-            let tid: i64 = self->#declare_type(sf.structs[s2].pos, sf.structs[s2].name, TypeKind.Struct, false, false)
+        for ss in sf.structs {
+            let tid: i64 = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false)
             if self->has_err { return }
-            cyc_ids = append_i64(cyc_ids, tid)
-            s2 = s2 + 1
+            cyc_ids.#push(tid)
         }
-        let mut e2: i64 = 0
-        while e2 < sf.enums.len() {
-            let tid: i64 = self->#register_enum_header(sf.enums[e2], false, false)
+        for se in sf.enums {
+            let tid: i64 = self->#register_enum_header(se, false, false)
             if self->has_err { return }
-            cyc_ids = append_i64(cyc_ids, tid)
-            e2 = e2 + 1
+            cyc_ids.#push(tid)
         }
-        fi = fi + 1
     }
 
     // 3. Resolve header type bodies
@@ -890,9 +758,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     if self->has_err { return }
 
     // 4. Resolve impl file type bodies
-    let mut fi2: i64 = 0
-    while fi2 < mod_ast.files.len() {
-        let sf: ast.SourceFile = mod_ast.files[fi2]
+    for sf in mod_ast.files {
         self->#set_uses(sf.uses)
         if self->has_err { return }
         self->cur_allow_platform = sf.platform_name.len() > 0 || hf.platform_name.len() > 0
@@ -902,32 +768,26 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         if self->has_err { return }
         self->#resolve_enum_bodies(sf.enums)
         if self->has_err { return }
-        fi2 = fi2 + 1
     }
 
     // 5. Value cycles & refined predicates
-    self->#check_value_cycles(cyc_ids)
+    self->#check_value_cycles(cyc_ids.slice())
     if self->has_err { return }
     self->#set_uses(hf.uses)
     self->cur_allow_platform = hf.platform_name.len() > 0
     self->#check_refined_predicates(hf.types)
     if self->has_err { return }
-    let mut fi3: i64 = 0
-    while fi3 < mod_ast.files.len() {
-        let sf: ast.SourceFile = mod_ast.files[fi3]
+    for sf in mod_ast.files {
         self->#set_uses(sf.uses)
         self->cur_allow_platform = sf.platform_name.len() > 0 || hf.platform_name.len() > 0
         self->#check_refined_predicates(sf.types)
         if self->has_err { return }
-        fi3 = fi3 + 1
     }
 
     // 6. Register header public function / method signatures
     self->#set_uses(hf.uses)
     self->cur_allow_platform = hf.platform_name.len() > 0
-    let mut hs_i: i64 = 0
-    while hs_i < hf.func_sigs.len() {
-        let fsd: ast.FuncSigDecl = hf.func_sigs[hs_i]
+    for fsd in hf.func_sigs {
         let sig: ResolvedSig = self->#resolve_signature(fsd.sig)
         if self->has_err { return }
         let mut recv_tid: i64 = -1
@@ -980,26 +840,19 @@ fn Checker.#check_module(mod_ast: loader.Module) {
             pub_func_ids: append_i64(cur_m.pub_func_ids, fid),
             all_func_ids: append_i64(cur_m.all_func_ids, fid),
         }
-        hs_i = hs_i + 1
     }
 
     // 7. Register implementation functions / methods and match against header
     let pub_implemented: mut bool[] = new [false; hf.func_sigs.len()]
-    let mut fi4: i64 = 0
-    while fi4 < mod_ast.files.len() {
-        let sf: ast.SourceFile = mod_ast.files[fi4]
+    for sf in mod_ast.files {
         self->#set_uses(sf.uses)
         self->cur_allow_platform = sf.platform_name.len() > 0 || hf.platform_name.len() > 0
-        let mut fn_i: i64 = 0
-        while fn_i < sf.funcs.len() {
-            let fd: ast.FuncDecl = sf.funcs[fn_i]
+        for fd in sf.funcs {
             let sig: ResolvedSig = self->#resolve_signature(fd.sig)
             if self->has_err { return }
             let mut matched_pub: i64 = -1
-            let mut pub_idx: i64 = 0
             let cur_pub_ids: i64[] = self->modules[mi_idx].pub_func_ids
-            while pub_idx < cur_pub_ids.len() {
-                let pfid: i64 = cur_pub_ids[pub_idx]
+            for pub_idx, pfid in cur_pub_ids {
                 let pfi: FuncInfo = self->funcs[pfid]
                 if fd.recv_type.len() > 0 {
                     if pfi.recv_type_id >= 0 && self->types[pfi.recv_type_id].name.eq(fd.recv_type) && pfi.name.eq(fd.name) {
@@ -1012,7 +865,6 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                         break
                     }
                 }
-                pub_idx = pub_idx + 1
             }
             if matched_pub >= 0 {
                 let pfid: i64 = cur_pub_ids[matched_pub]
@@ -1101,35 +953,24 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     all_func_ids: append_i64(cur_m.all_func_ids, fid),
                 }
             }
-            fn_i = fn_i + 1
         }
-        fi4 = fi4 + 1
     }
 
     // Ensure all public header functions have implementations
-    let mut pi: i64 = 0
-    while pi < hf.func_sigs.len() {
+    for pi, fsd in hf.func_sigs {
         if !pub_implemented[pi] {
-            let fsd: ast.FuncSigDecl = hf.func_sigs[pi]
             self->#fail(fsd.pos, "missing implementation for public function '#{fsd.name}' in module '#{mod_ast.name}'")
             return
         }
-        pi = pi + 1
     }
 
     // 8. Check function bodies per implementation file (with per-file uses)
-    let mut fi5: i64 = 0
-    while fi5 < mod_ast.files.len() {
-        let sf: ast.SourceFile = mod_ast.files[fi5]
+    for sf in mod_ast.files {
         self->#set_uses(sf.uses)
         self->cur_allow_platform = sf.platform_name.len() > 0 || hf.platform_name.len() > 0
         let all_ids: i64[] = self->modules[mi_idx].all_func_ids
-        let mut fn_i: i64 = 0
-        while fn_i < sf.funcs.len() {
-            let fd: ast.FuncDecl = sf.funcs[fn_i]
-            let mut k: i64 = 0
-            while k < all_ids.len() {
-                let fid: i64 = all_ids[k]
+        for fd in sf.funcs {
+            for fid in all_ids {
                 let f: FuncInfo = self->funcs[fid]
                 let pos_match: bool = f.decl.pos.line == fd.pos.line && f.decl.pos.col == fd.pos.col && f.decl.pos.file.eq(fd.pos.file)
                 if pos_match && f.name.eq(fd.name) {
@@ -1137,11 +978,8 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     if self->has_err { return }
                     break
                 }
-                k = k + 1
             }
-            fn_i = fn_i + 1
         }
-        fi5 = fi5 + 1
     }
 }
 
@@ -1151,26 +989,20 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     self->#set_uses(sf.uses)
     if self->has_err { return }
 
-    let mut cyc_ids: i64[] = new []
-    let mut i: i64 = 0
-    while i < sf.types.len() {
-        self->#declare_type(sf.types[i].pos, sf.types[i].name, TypeKind.Refined, false, false)
+    let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
+    for st in sf.types {
+        self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false)
         if self->has_err { return }
-        i = i + 1
     }
-    let mut si: i64 = 0
-    while si < sf.structs.len() {
-        let tid: i64 = self->#declare_type(sf.structs[si].pos, sf.structs[si].name, TypeKind.Struct, false, false)
+    for ss in sf.structs {
+        let tid: i64 = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false)
         if self->has_err { return }
-        cyc_ids = append_i64(cyc_ids, tid)
-        si = si + 1
+        cyc_ids.#push(tid)
     }
-    let mut eni: i64 = 0
-    while eni < sf.enums.len() {
-        let tid: i64 = self->#register_enum_header(sf.enums[eni], false, false)
+    for se in sf.enums {
+        let tid: i64 = self->#register_enum_header(se, false, false)
         if self->has_err { return }
-        cyc_ids = append_i64(cyc_ids, tid)
-        eni = eni + 1
+        cyc_ids.#push(tid)
     }
 
     self->#resolve_refined_bases(sf.types)
@@ -1179,15 +1011,13 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     if self->has_err { return }
     self->#resolve_enum_bodies(sf.enums)
     if self->has_err { return }
-    self->#check_value_cycles(cyc_ids)
+    self->#check_value_cycles(cyc_ids.slice())
     if self->has_err { return }
     self->#check_refined_predicates(sf.types)
     if self->has_err { return }
 
     // Register main functions and methods
-    let mut fi: i64 = 0
-    while fi < sf.funcs.len() {
-        let fd: ast.FuncDecl = sf.funcs[fi]
+    for fd in sf.funcs {
         let sig: ResolvedSig = self->#resolve_signature(fd.sig)
         if self->has_err { return }
 
@@ -1204,7 +1034,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
             }
             cname = "#{self->types[recv_tid].cname}_#{fd.name}"
         } else {
-            if self->find_func_in_list(self->main_func_ids[0:self->main_func_cnt], fd.name) >= 0 {
+            if self->find_func_in_list(self->main_func_ids->slice(), fd.name) >= 0 {
                 self->#fail(fd.pos, "duplicate function '#{fd.name}'")
                 return
             }
@@ -1247,25 +1077,20 @@ fn Checker.#check_source(sf: ast.SourceFile) {
             self->#check_contracts_with_self(fd.sig, sig, fd.contracts, false, void_type())
         }
         if self->has_err { return }
-        fi = fi + 1
     }
 
     // Verify all platform entry points are implemented
-    let mut ei: i64 = 0
-    while ei < self->entry_cnt {
+    for ei in 0..<self->entry_cnt {
         let ename: text = self->entries[ei].decl.name
-        if self->find_func_in_list(self->main_func_ids[0:self->main_func_cnt], ename) < 0 {
+        if self->find_func_in_list(self->main_func_ids->slice(), ename) < 0 {
             self->#fail(diag.make_pos(sf.filename, 1, 1), "missing implementation for platform entry '#{ename}'")
             return
         }
-        ei = ei + 1
     }
 
     // Check function bodies
-    let mut mi: i64 = 0
-    while mi < self->main_func_cnt {
-        self->#check_func_body(self->main_func_ids[mi])
+    for fid in self->main_func_ids->slice() {
+        self->#check_func_body(fid)
         if self->has_err { return }
-        mi = mi + 1
     }
 }

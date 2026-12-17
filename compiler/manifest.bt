@@ -2,6 +2,7 @@ platform sys
 use diag
 use strbuf as sb
 use toml
+use list(T = text) as text_list
 
 fn empty_build_config() -> BuildConfig {
     let empty: text[] = new []
@@ -50,9 +51,7 @@ fn concat_text_slices(a: text[], b: text[]) -> text[] {
 
 fn split_fields(s: text) -> text[] {
     let n: i64 = s.len()
-    let mut cap: i64 = 8
-    let mut items: mut text[] = new [""; cap]
-    let mut count: i64 = 0
+    let mut items: text_list.List = text_list.make(8, "")
     let mut i: i64 = 0
     while i < n {
         while i < n && (s.byte(i) == ' ' || s.byte(i) == '\t' || s.byte(i) == '\r' || s.byte(i) == '\n') {
@@ -65,44 +64,28 @@ fn split_fields(s: text) -> text[] {
         while i < n && s.byte(i) != ' ' && s.byte(i) != '\t' && s.byte(i) != '\r' && s.byte(i) != '\n' {
             i = i + 1
         }
-        if count == cap {
-            let nc: i64 = cap * 2
-            let ni: mut text[] = new [""; nc]
-            let mut k: i64 = 0
-            while k < count {
-                ni[k] = items[k]
-                k = k + 1
-            }
-            items = ni
-            cap = nc
-        }
-        items[count] = s[start:i]
-        count = count + 1
+        items.#push(s[start:i])
     }
-    return items[0:count]
+    return items.slice()
 }
 
 fn BuildConfig.#apply_key(filename: text, line: i64, key: text, val: toml.Value) -> diag.Diag {
-    match val {
-        toml.Value.Str(_) => {
-            return diag.make(diag.make_pos(filename, line, 0), "#{key}: expected string array")
-        }
-        toml.Value.StrList(arr) => {
-            if key.eq("pkg_config") {
-                self->pkg_config = arr
-                return diag.make(diag.make_pos("", 0, 0), "")
-            }
-            if key.eq("cflags") {
-                self->cflags = arr
-                return diag.make(diag.make_pos("", 0, 0), "")
-            }
-            if key.eq("ldflags") {
-                self->ldflags = arr
-                return diag.make(diag.make_pos("", 0, 0), "")
-            }
-            return diag.make(diag.make_pos(filename, line, 0), "unknown key '#{key}'")
-        }
+    let toml.Value.StrList(arr) = val else {
+        return diag.make(diag.make_pos(filename, line, 0), "#{key}: expected string array")
     }
+    if key.eq("pkg_config") {
+        self->pkg_config = arr
+        return diag.make(diag.make_pos("", 0, 0), "")
+    }
+    if key.eq("cflags") {
+        self->cflags = arr
+        return diag.make(diag.make_pos("", 0, 0), "")
+    }
+    if key.eq("ldflags") {
+        self->ldflags = arr
+        return diag.make(diag.make_pos("", 0, 0), "")
+    }
+    return diag.make(diag.make_pos(filename, line, 0), "unknown key '#{key}'")
 }
 
 fn parse_manifest(filename: text, content: text) -> ManifestResult {
@@ -132,74 +115,56 @@ fn parse_manifest(filename: text, content: text) -> ManifestResult {
     let mut os_entries: mut OsBuildEntry[] = new [dummy_os; os_cap]
     let mut os_cnt: i64 = 0
 
-    let mut i: i64 = 0
-    while i < doc.entries.len() {
-        let e: toml.Entry = doc.entries[i]
+    for e in doc.entries {
         if e.section.eq("package") {
             if e.key.eq("name") {
-                match e.value {
-                    toml.Value.Str(s) => { name = s }
-                    toml.Value.StrList(_) => {
-                        return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "package.name: expected string"))
-                    }
+                let toml.Value.Str(s) = e.value else {
+                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "package.name: expected string"))
                 }
+                name = s
             } else if e.key.eq("version") {
-                match e.value {
-                    toml.Value.Str(s) => { version = s }
-                    toml.Value.StrList(_) => {
-                        return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "package.version: expected string"))
-                    }
+                let toml.Value.Str(s) = e.value else {
+                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "package.version: expected string"))
                 }
+                version = s
             } else if e.key.eq("kind") {
-                match e.value {
-                    toml.Value.Str(s) => { kind_str = s }
-                    toml.Value.StrList(_) => {
-                        return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "package.kind: expected string"))
-                    }
+                let toml.Value.Str(s) = e.value else {
+                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "package.kind: expected string"))
                 }
+                kind_str = s
             } else {
                 return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "unknown key '#{e.key}' in [package]"))
             }
         } else if e.section.eq("app") {
             if e.key.eq("entry") {
-                match e.value {
-                    toml.Value.Str(s) => { entry_file = s }
-                    toml.Value.StrList(_) => {
-                        return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "app.entry: expected string"))
-                    }
+                let toml.Value.Str(s) = e.value else {
+                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "app.entry: expected string"))
                 }
+                entry_file = s
             } else if e.key.eq("platform") {
-                match e.value {
-                    toml.Value.Str(s) => { platform_name = s }
-                    toml.Value.StrList(_) => {
-                        return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "app.platform: expected string"))
-                    }
+                let toml.Value.Str(s) = e.value else {
+                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "app.platform: expected string"))
                 }
+                platform_name = s
             } else {
                 return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "unknown key '#{e.key}' in [app]"))
             }
         } else if e.section.eq("platform") {
             if e.key.eq("bp") {
-                match e.value {
-                    toml.Value.Str(s) => { bp = s }
-                    toml.Value.StrList(_) => {
-                        return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "platform.bp: expected string"))
-                    }
+                let toml.Value.Str(s) = e.value else {
+                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "platform.bp: expected string"))
                 }
+                bp = s
             } else if e.key.eq("impl") {
-                match e.value {
-                    toml.Value.StrList(arr) => { impl_files = arr }
-                    toml.Value.Str(_) => {
-                        return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "platform.impl: expected string array"))
-                    }
+                let toml.Value.StrList(arr) = e.value else {
+                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "platform.impl: expected string array"))
                 }
+                impl_files = arr
             } else if e.key.eq("mock") {
-                match e.value {
-                    toml.Value.StrList(arr) => { mock_files = arr }
-                    toml.Value.Str(_) => {
-                        return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "platform.mock: expected string array"))
-                    }
+                let toml.Value.StrList(arr) = e.value else {
+                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "platform.mock: expected string array"))
                 }
+                mock_files = arr
             } else {
                 return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "unknown key '#{e.key}' in [platform]"))
             }
@@ -211,32 +176,19 @@ fn parse_manifest(filename: text, content: text) -> ManifestResult {
             if !e.key.eq("path") {
                 return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "unknown key '#{e.key}' in [#{e.section}] (expected 'path')"))
             }
-            let mut dep_path: text = ""
-            match e.value {
-                toml.Value.Str(s) => { dep_path = s }
-                toml.Value.StrList(_) => {
-                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "#{e.section}.path: expected string"))
-                }
+            let toml.Value.Str(dep_path) = e.value else {
+                return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "#{e.section}.path: expected string"))
             }
-            let mut found: i64 = -1
-            let mut dj: i64 = 0
-            while dj < dep_cnt {
+            for dj in 0..<dep_cnt {
                 if deps[dj].name.eq(dep_name) {
-                    found = dj
-                    break
+                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "duplicate dependency '#{dep_name}'"))
                 }
-                dj = dj + 1
-            }
-            if found >= 0 {
-                return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "duplicate dependency '#{dep_name}'"))
             }
             if dep_cnt == dep_cap {
                 let nc: i64 = dep_cap * 2
                 let nd: mut DepEntry[] = new [dummy_dep; nc]
-                let mut dk: i64 = 0
-                while dk < dep_cnt {
+                for dk in 0..<dep_cnt {
                     nd[dk] = deps[dk]
-                    dk = dk + 1
                 }
                 deps = nd
                 dep_cap = nc
@@ -251,22 +203,18 @@ fn parse_manifest(filename: text, content: text) -> ManifestResult {
         } else if e.section.starts_with("build.") {
             let os_key: text = e.section[6:]
             let mut found: i64 = -1
-            let mut j: i64 = 0
-            while j < os_cnt {
+            for j in 0..<os_cnt {
                 if os_entries[j].os_name.eq(os_key) {
                     found = j
                     break
                 }
-                j = j + 1
             }
             if found < 0 {
                 if os_cnt == os_cap {
                     let nc: i64 = os_cap * 2
                     let ne: mut OsBuildEntry[] = new [dummy_os; nc]
-                    let mut k: i64 = 0
-                    while k < os_cnt {
+                    for k in 0..<os_cnt {
                         ne[k] = os_entries[k]
-                        k = k + 1
                     }
                     os_entries = ne
                     os_cap = nc
@@ -284,7 +232,6 @@ fn parse_manifest(filename: text, content: text) -> ManifestResult {
         } else {
             return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "unknown section [#{e.section}]"))
         }
-        i = i + 1
     }
 
     if name.len() == 0 {
@@ -386,16 +333,15 @@ fn load_manifest(fs: mut Fs*; target: text) -> ManifestResult {
 }
 
 struct GraphBuilder {
-    visiting: mut text[],
-    visiting_cnt: i64,
+    visiting: text_list.List,
     pkgs: mut Manifest[],
     pkg_cnt: i64,
     has_err: bool,
     err: diag.Diag,
 }
 
-fn contains_str(arr: text[], cnt: i64, s: text) -> bool {
-    for x in arr[0:cnt] {
+fn contains_str(arr: text[], s: text) -> bool {
+    for x in arr {
         if x.eq(s) { return true }
     }
     return false
@@ -410,7 +356,7 @@ fn find_pkg_idx(pkgs: Manifest[], cnt: i64, name: text) -> i64 {
 
 fn load_dep_rec(fs: mut Fs*; gb: mut GraphBuilder*, dep_name: text, dep_dir: text) {
     if gb->has_err { return }
-    if contains_str(gb->visiting[0:gb->visiting_cnt], gb->visiting_cnt, dep_name) {
+    if contains_str(gb->visiting.slice(), dep_name) {
         gb->has_err = true
         gb->err = diag.make(diag.make_pos(dep_dir, 0, 0), "cyclic package dependency involving '#{dep_name}'")
         return
@@ -430,35 +376,19 @@ fn load_dep_rec(fs: mut Fs*; gb: mut GraphBuilder*, dep_name: text, dep_dir: tex
         gb->err = diag.make(diag.make_pos(sb.path_join(dep_dir, "batt.toml"), 0, 0), "dependency '#{dep_name}' points to package named '#{m.name}'")
         return
     }
-    if gb->visiting_cnt == gb->visiting.len() {
-        let nc: i64 = gb->visiting.len() * 2
-        let nv: mut text[] = new [""; nc]
-        let mut k: i64 = 0
-        while k < gb->visiting_cnt {
-            nv[k] = gb->visiting[k]
-            k = k + 1
-        }
-        gb->visiting = nv
-    }
-    gb->visiting[gb->visiting_cnt] = dep_name
-    gb->visiting_cnt = gb->visiting_cnt + 1
+    gb->visiting.#push(dep_name)
 
-    let mut i: i64 = 0
-    while i < m.deps.len() {
-        let d: DepEntry = m.deps[i]
+    for d in m.deps {
         load_dep_rec(#fs; #gb, d.name, sb.path_join(m.dir, d.path))
         if gb->has_err { return }
-        i = i + 1
     }
 
-    gb->visiting_cnt = gb->visiting_cnt - 1
+    gb->visiting.#pop()
     if gb->pkg_cnt == gb->pkgs.len() {
         let nc: i64 = gb->pkgs.len() * 2
         let np: mut Manifest[] = new [empty_manifest(); nc]
-        let mut k: i64 = 0
-        while k < gb->pkg_cnt {
+        for k in 0..<gb->pkg_cnt {
             np[k] = gb->pkgs[k]
-            k = k + 1
         }
         gb->pkgs = np
     }
@@ -473,48 +403,38 @@ fn load_graph(fs: mut Fs*; target: text) -> GraphResult {
         }
     }
     let gb: mut GraphBuilder* = new GraphBuilder {
-        visiting: new [""; 16],
-        visiting_cnt: 0,
+        visiting: text_list.make(16, ""),
         pkgs: new [empty_manifest(); 16],
         pkg_cnt: 0,
         has_err: false,
         err: diag.make(diag.make_pos("", 0, 0), ""),
     }
-    gb->visiting[0] = root.name
-    gb->visiting_cnt = 1
+    gb->visiting.#push(root.name)
 
-    let mut i: i64 = 0
-    while i < root.deps.len() {
-        let d: DepEntry = root.deps[i]
+    for d in root.deps {
         load_dep_rec(#fs; #gb, d.name, sb.path_join(root.dir, d.path))
         if gb->has_err {
             return GraphResult.Err(gb->err)
         }
-        i = i + 1
     }
 
     let pkgs: Manifest[] = gb->pkgs[0:gb->pkg_cnt]
     match root.kind {
         PackageKind.App => {
             let mut found_direct: bool = false
-            let mut di: i64 = 0
-            while di < root.deps.len() {
-                if root.deps[di].name.eq(root.platform_name) {
+            for dep in root.deps {
+                if dep.name.eq(root.platform_name) {
                     found_direct = true
                     break
                 }
-                di = di + 1
             }
             if !found_direct {
                 return GraphResult.Err(diag.make(diag.make_pos(sb.path_join(root.dir, "batt.toml"), 0, 0), "app platform '#{root.platform_name}' must be declared in [dependencies.#{root.platform_name}]"))
             }
             let pidx: i64 = find_pkg_idx(pkgs, pkgs.len(), root.platform_name)
             let plat: Manifest = pkgs[pidx]
-            match plat.kind {
-                PackageKind.Platform => {}
-                _ => {
-                    return GraphResult.Err(diag.make(diag.make_pos(sb.path_join(plat.dir, "batt.toml"), 0, 0), "dependency '#{root.platform_name}' is not a platform package"))
-                }
+            let PackageKind.Platform = plat.kind else {
+                return GraphResult.Err(diag.make(diag.make_pos(sb.path_join(plat.dir, "batt.toml"), 0, 0), "dependency '#{root.platform_name}' is not a platform package"))
             }
             return GraphResult.Ok(PackageGraph {
                 root: root,
@@ -568,9 +488,7 @@ fn resolve_build_flags(proc: mut Proc*; m: Manifest, os_name: text) -> FlagsResu
     let cfg: BuildConfig = effective_build(m, os_name)
     let mut cflags: text[] = new []
     let mut ldflags: text[] = new []
-    let mut i: i64 = 0
-    while i < cfg.pkg_config.len() {
-        let pkg: text = cfg.pkg_config[i]
+    for pkg in cfg.pkg_config {
         let c_argv: text[] = new ["pkg-config", "--cflags", pkg]
         let c_out: ProcOutput = proc->#exec(c_argv)
         if c_out.exit_code != 0 {
@@ -584,7 +502,6 @@ fn resolve_build_flags(proc: mut Proc*; m: Manifest, os_name: text) -> FlagsResu
             return FlagsResult.Err(diag.make(diag.make_pos("", 0, 0), "pkg-config --libs #{pkg} failed: #{sb.text_trim(l_out.err)}"))
         }
         ldflags = concat_text_slices(ldflags, split_fields(l_out.out))
-        i = i + 1
     }
     cflags = concat_text_slices(cflags, cfg.cflags)
     ldflags = concat_text_slices(ldflags, cfg.ldflags)
@@ -597,14 +514,12 @@ fn resolve_build_flags(proc: mut Proc*; m: Manifest, os_name: text) -> FlagsResu
 fn resolve_graph_build_flags(proc: mut Proc*; g: PackageGraph, os_name: text) -> FlagsResult {
     let mut cflags: text[] = new []
     let mut ldflags: text[] = new []
-    let mut i: i64 = 0
-    while i < g.packages.len() {
-        let FlagsResult.Ok(rf) = resolve_build_flags(#proc; g.packages[i], os_name) else {
+    for pkg in g.packages {
+        let FlagsResult.Ok(rf) = resolve_build_flags(#proc; pkg, os_name) else {
             FlagsResult.Err(d) => { return FlagsResult.Err(d) }
         }
         cflags = concat_text_slices(cflags, rf.cflags)
         ldflags = concat_text_slices(ldflags, rf.ldflags)
-        i = i + 1
     }
     let FlagsResult.Ok(rf_root) = resolve_build_flags(#proc; g.root, os_name) else {
         FlagsResult.Err(d) => { return FlagsResult.Err(d) }

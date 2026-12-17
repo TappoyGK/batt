@@ -81,22 +81,17 @@ fn type_str(types: NamedType[], t: Type) -> text {
         return "<void>"
     }
     let name: text = types[t.type_id].name
-    let mut b: sb.StrBuf = sb.make()
     if t.is_slice {
         if t.is_mut {
-            b.#push_text("mut ")
+            return "mut #{name}[]"
         }
-        b.#push_text(name)
-        b.#push_text("[]")
-        return b.to_text()
+        return "#{name}[]"
     }
     if t.is_ptr {
         if t.is_mut {
-            b.#push_text("mut ")
+            return "mut #{name}*"
         }
-        b.#push_text(name)
-        b.#push_byte('*')
-        return b.to_text()
+        return "#{name}*"
     }
     return name
 }
@@ -115,21 +110,16 @@ fn contains_mut_ref_dfs(types: NamedType[], t: Type, seen: mut bool[]) -> bool {
     seen[u] = true
     let nt: NamedType = types[u]
     if nt.kind == TypeKind.Struct {
-        let mut i: i64 = 0
-        while i < nt.fields.len() {
-            if contains_mut_ref_dfs(types, nt.fields[i].typ, #seen) {
+        for f in nt.fields {
+            if contains_mut_ref_dfs(types, f.typ, #seen) {
                 return true
             }
-            i = i + 1
         }
     } else if nt.kind == TypeKind.TaggedEnum {
-        let mut i: i64 = 0
-        while i < nt.variants.len() {
-            let v: VariantInfo = nt.variants[i]
+        for v in nt.variants {
             if v.has_payload && contains_mut_ref_dfs(types, v.payload, #seen) {
                 return true
             }
-            i = i + 1
         }
     }
     return false
@@ -163,21 +153,16 @@ fn contains_arena_ref_dfs(types: NamedType[], t: Type, seen: mut bool[]) -> bool
     seen[u] = true
     let nt: NamedType = types[u]
     if nt.kind == TypeKind.Struct {
-        let mut i: i64 = 0
-        while i < nt.fields.len() {
-            if contains_arena_ref_dfs(types, nt.fields[i].typ, #seen) {
+        for f in nt.fields {
+            if contains_arena_ref_dfs(types, f.typ, #seen) {
                 return true
             }
-            i = i + 1
         }
     } else if nt.kind == TypeKind.TaggedEnum {
-        let mut i: i64 = 0
-        while i < nt.variants.len() {
-            let v: VariantInfo = nt.variants[i]
+        for v in nt.variants {
             if v.has_payload && contains_arena_ref_dfs(types, v.payload, #seen) {
                 return true
             }
-            i = i + 1
         }
     }
     return false
@@ -205,19 +190,15 @@ fn sig_equal(a: ResolvedSig, b: ResolvedSig) -> bool {
     if a.effect_params.len() != b.effect_params.len() || a.pure_params.len() != b.pure_params.len() {
         return false
     }
-    let mut i: i64 = 0
-    while i < a.effect_params.len() {
-        if !type_equal(a.effect_params[i], b.effect_params[i]) {
+    for i, ep in a.effect_params {
+        if !type_equal(ep, b.effect_params[i]) {
             return false
         }
-        i = i + 1
     }
-    let mut j: i64 = 0
-    while j < a.pure_params.len() {
-        if !type_equal(a.pure_params[j], b.pure_params[j]) {
+    for j, pp in a.pure_params {
+        if !type_equal(pp, b.pure_params[j]) {
             return false
         }
-        j = j + 1
     }
     if a.has_return != b.has_return {
         return false
@@ -229,45 +210,37 @@ fn sig_equal(a: ResolvedSig, b: ResolvedSig) -> bool {
 }
 
 fn find_field(nt: NamedType, name: text) -> i64 {
-    let mut i: i64 = 0
-    while i < nt.fields.len() {
-        if nt.fields[i].name.eq(name) {
+    for i, f in nt.fields {
+        if f.name.eq(name) {
             return i
         }
-        i = i + 1
     }
     return -1
 }
 
 fn find_enum_value(nt: NamedType, name: text) -> i64 {
-    let mut i: i64 = 0
-    while i < nt.enum_values.len() {
-        if nt.enum_values[i].name.eq(name) {
+    for i, ev in nt.enum_values {
+        if ev.name.eq(name) {
             return i
         }
-        i = i + 1
     }
     return -1
 }
 
 fn find_variant(nt: NamedType, name: text) -> i64 {
-    let mut i: i64 = 0
-    while i < nt.variants.len() {
-        if nt.variants[i].name.eq(name) {
+    for i, v in nt.variants {
+        if v.name.eq(name) {
             return i
         }
-        i = i + 1
     }
     return -1
 }
 
 fn find_op(nt: NamedType, name: text) -> i64 {
-    let mut i: i64 = 0
-    while i < nt.ops.len() {
-        if nt.ops[i].name.eq(name) {
+    for i, op in nt.ops {
+        if op.name.eq(name) {
             return i
         }
-        i = i + 1
     }
     return -1
 }

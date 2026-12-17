@@ -5,14 +5,14 @@ use lexer
 use manifest
 use parser
 use strbuf as sb
+use list(T = text) as text_list
+use list(T = ast.SourceFile) as sf_list
 
 struct LoaderState {
     platform_name: text,
     graph: manifest.PackageGraph,
-    visiting: mut text[],
-    visiting_cnt: i64,
-    visited: mut text[],
-    visited_cnt: i64,
+    visiting: text_list.List,
+    visited: text_list.List,
     order: mut Module[],
     order_cnt: i64,
     has_err: bool,
@@ -54,10 +54,8 @@ fn make_loader(platform_name: text, graph: manifest.PackageGraph) -> LoaderState
     return LoaderState {
         platform_name: platform_name,
         graph: graph,
-        visiting: new [""; 16],
-        visiting_cnt: 0,
-        visited: new [""; 32],
-        visited_cnt: 0,
+        visiting: text_list.make(16, ""),
+        visited: text_list.make(32, ""),
         order: new [dummy_module(); 32],
         order_cnt: 0,
         has_err: false,
@@ -65,61 +63,21 @@ fn make_loader(platform_name: text, graph: manifest.PackageGraph) -> LoaderState
     }
 }
 
-fn contains_name(arr: text[], cnt: i64, name: text) -> bool {
-    let mut i: i64 = 0
-    while i < cnt {
-        if arr[i].eq(name) {
+fn contains_name(arr: text[], name: text) -> bool {
+    for x in arr {
+        if x.eq(name) {
             return true
         }
-        i = i + 1
     }
     return false
-}
-
-fn LoaderState.#push_visiting(name: text) {
-    if self->visiting_cnt == self->visiting.len() {
-        let nc: i64 = self->visiting.len() * 2
-        let next: mut text[] = new [""; nc]
-        let mut i: i64 = 0
-        while i < self->visiting_cnt {
-            next[i] = self->visiting[i]
-            i = i + 1
-        }
-        self->visiting = next
-    }
-    self->visiting[self->visiting_cnt] = name
-    self->visiting_cnt = self->visiting_cnt + 1
-}
-
-fn LoaderState.#pop_visiting() {
-    if self->visiting_cnt > 0 {
-        self->visiting_cnt = self->visiting_cnt - 1
-    }
-}
-
-fn LoaderState.#push_visited(name: text) {
-    if self->visited_cnt == self->visited.len() {
-        let nc: i64 = self->visited.len() * 2
-        let next: mut text[] = new [""; nc]
-        let mut i: i64 = 0
-        while i < self->visited_cnt {
-            next[i] = self->visited[i]
-            i = i + 1
-        }
-        self->visited = next
-    }
-    self->visited[self->visited_cnt] = name
-    self->visited_cnt = self->visited_cnt + 1
 }
 
 fn LoaderState.#push_order(m: Module) {
     if self->order_cnt == self->order.len() {
         let nc: i64 = self->order.len() * 2
         let next: mut Module[] = new [dummy_module(); nc]
-        let mut i: i64 = 0
-        while i < self->order_cnt {
+        for i in 0..<self->order_cnt {
             next[i] = self->order[i]
-            i = i + 1
         }
         self->order = next
     }
@@ -135,23 +93,19 @@ fn LoaderState.#fail(pos: diag.Pos, msg: text) {
 }
 
 fn find_pkg_manifest(g: manifest.PackageGraph, pkg_name: text) -> i64 {
-    let mut i: i64 = 0
-    while i < g.packages.len() {
-        if g.packages[i].name.eq(pkg_name) {
+    for i, p in g.packages {
+        if p.name.eq(pkg_name) {
             return i
         }
-        i = i + 1
     }
     return -1
 }
 
 fn has_dep(m: manifest.Manifest, dep_name: text) -> bool {
-    let mut i: i64 = 0
-    while i < m.deps.len() {
-        if m.deps[i].name.eq(dep_name) {
+    for d in m.deps {
+        if d.name.eq(dep_name) {
             return true
         }
-        i = i + 1
     }
     return false
 }
@@ -418,11 +372,11 @@ fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: man
         canon = cb.to_text()
     }
 
-    if contains_name(st->visiting[0:st->visiting_cnt], st->visiting_cnt, canon) {
+    if contains_name(st->visiting.slice(), canon) {
         st->#fail(u.pos, "cyclic module dependency involving '#{u.name}'")
         return
     }
-    if contains_name(st->visited[0:st->visited_cnt], st->visited_cnt, canon) {
+    if contains_name(st->visited.slice(), canon) {
         return
     }
 
@@ -444,94 +398,57 @@ fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: man
         enums: empty_e,
         funcs: empty_fn,
     }
-    let mut f_cap: i64 = 8
-    let mut files: mut ast.SourceFile[] = new [dummy_sf; f_cap]
-    let mut f_cnt: i64 = 0
+    let mut files: sf_list.List = sf_list.make(8, dummy_sf)
 
     match fs->stat(impl_path) {
         PathKind.Dir => {
-            match fs->#list_dir(impl_path) {
-                DirListResult.Ok(entries) => {
-                    let mut i: i64 = 0
-                    while i < entries.len() {
-                        let ent_name: text = entries[i]
-                        if ent_name.ends_with(".bt") {
-                            let fp: text = sb.path_join(impl_path, ent_name)
-                            match fs->stat(fp) {
-                                PathKind.File => {
-                                    let mut src: text = ""
-                                    match fs->#read_file(fp) {
-                                        ReadResult.Ok(s) => { src = s }
-                                        ReadResult.NotFound | ReadResult.IoError => {
-                                            st->#fail(diag.make_pos(fp, 0, 0), "failed to read module file")
-                                            return
-                                        }
-                                    }
-                                    match parser.parse_source(fp, src) {
-                                        parser.ParseSourceResult.Err(d) => {
-                                            st->#fail(d.pos, d.message)
-                                            return
-                                        }
-                                        parser.ParseSourceResult.Ok(sf) => {
-                                            if sf.platform_name.len() > 0 && !sf.platform_name.eq(st->platform_name) {
-                                                st->#fail(sf.platform_pos, "module '#{u.name}' file declares platform '#{sf.platform_name}', expected '#{st->platform_name}'")
-                                                return
-                                            }
-                                            if f_cnt == f_cap {
-                                                let nc: i64 = f_cap * 2
-                                                let nf: mut ast.SourceFile[] = new [dummy_sf; nc]
-                                                let mut k: i64 = 0
-                                                while k < f_cnt {
-                                                    nf[k] = files[k]
-                                                    k = k + 1
-                                                }
-                                                files = nf
-                                                f_cap = nc
-                                            }
-                                            files[f_cnt] = sf
-                                            f_cnt = f_cnt + 1
-                                        }
-                                    }
-                                }
-                                PathKind.Missing | PathKind.Dir | PathKind.Other => {}
+            let DirListResult.Ok(entries) = fs->#list_dir(impl_path) else {
+                st->#fail(u.pos, "failed to list module directory")
+                return
+            }
+            for ent_name in entries {
+                if ent_name.ends_with(".bt") {
+                    let fp: text = sb.path_join(impl_path, ent_name)
+                    if let PathKind.File = fs->stat(fp) {
+                        let ReadResult.Ok(src) = fs->#read_file(fp) else {
+                            st->#fail(diag.make_pos(fp, 0, 0), "failed to read module file")
+                            return
+                        }
+                        let parser.ParseSourceResult.Ok(sf) = parser.parse_source(fp, src) else {
+                            parser.ParseSourceResult.Err(d) => {
+                                st->#fail(d.pos, d.message)
+                                return
                             }
                         }
-                        i = i + 1
-                    }
-                    if f_cnt == 0 && hf.func_sigs.len() > 0 {
-                        st->#fail(u.pos, "module directory #{impl_path} contains no .bt files")
-                        return
+                        if sf.platform_name.len() > 0 && !sf.platform_name.eq(st->platform_name) {
+                            st->#fail(sf.platform_pos, "module '#{u.name}' file declares platform '#{sf.platform_name}', expected '#{st->platform_name}'")
+                            return
+                        }
+                        files.#push(sf)
                     }
                 }
-                DirListResult.NotFound | DirListResult.IoError => {
-                    st->#fail(u.pos, "failed to list module directory")
-                    return
-                }
+            }
+            if files.len() == 0 && hf.func_sigs.len() > 0 {
+                st->#fail(u.pos, "module directory #{impl_path} contains no .bt files")
+                return
             }
         }
         PathKind.File => {
-            let mut src: text = ""
-            match fs->#read_file(impl_path) {
-                ReadResult.Ok(s) => { src = s }
-                ReadResult.NotFound | ReadResult.IoError => {
-                    st->#fail(diag.make_pos(impl_path, 0, 0), "failed to read module file")
-                    return
-                }
+            let ReadResult.Ok(src) = fs->#read_file(impl_path) else {
+                st->#fail(diag.make_pos(impl_path, 0, 0), "failed to read module file")
+                return
             }
-            match parser.parse_source(impl_path, src) {
+            let parser.ParseSourceResult.Ok(sf) = parser.parse_source(impl_path, src) else {
                 parser.ParseSourceResult.Err(d) => {
                     st->#fail(d.pos, d.message)
                     return
                 }
-                parser.ParseSourceResult.Ok(sf) => {
-                    if sf.platform_name.len() > 0 && !sf.platform_name.eq(st->platform_name) {
-                        st->#fail(sf.platform_pos, "module '#{u.name}' file declares platform '#{sf.platform_name}', expected '#{st->platform_name}'")
-                        return
-                    }
-                    files[0] = sf
-                    f_cnt = 1
-                }
             }
+            if sf.platform_name.len() > 0 && !sf.platform_name.eq(st->platform_name) {
+                st->#fail(sf.platform_pos, "module '#{u.name}' file declares platform '#{sf.platform_name}', expected '#{st->platform_name}'")
+                return
+            }
+            files.#push(sf)
         }
         PathKind.Missing => {
             if hf.func_sigs.len() > 0 {
@@ -547,15 +464,15 @@ fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: man
         }
     }
 
-    st->#push_visiting(canon)
+    st->visiting.#push(canon)
     for hu in hf.uses {
         load_use(#fs; #st, target_pkg_key, target_m, hf.uses, binds, hu)
         if st->has_err {
             return
         }
     }
-    for fi in 0..<f_cnt {
-        let sf: ast.SourceFile = files[fi]
+    let file_slice: ast.SourceFile[] = files.slice()
+    for sf in file_slice {
         for su in sf.uses {
             load_use(#fs; #st, target_pkg_key, target_m, sf.uses, binds, su)
             if st->has_err {
@@ -563,8 +480,8 @@ fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: man
             }
         }
     }
-    st->#pop_visiting()
-    st->#push_visited(canon)
+    st->visiting.#pop()
+    st->visited.#push(canon)
 
     st->#push_order(Module {
         name: canon,
@@ -573,7 +490,7 @@ fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: man
         pkg_dir: target_m.dir,
         type_binds: binds,
         header: hf,
-        files: files[0:f_cnt],
+        files: file_slice,
     })
 }
 
@@ -623,8 +540,7 @@ fn is_safe_embed_path(p: text) -> bool {
         return false
     }
     let mut start: i64 = 0
-    let mut i: i64 = 0
-    while i <= n {
+    for i in 0..=n {
         if i < n && p.byte(i) == '\\' {
             return false
         }
@@ -635,7 +551,6 @@ fn is_safe_embed_path(p: text) -> bool {
             }
             start = i + 1
         }
-        i = i + 1
     }
     return true
 }
@@ -643,16 +558,13 @@ fn is_safe_embed_path(p: text) -> bool {
 fn sanitize_embed_base(p: text) -> text {
     let base: text = sb.path_base(p)
     let mut b: sb.StrBuf = sb.with_cap(base.len())
-    let mut i: i64 = 0
-    while i < base.len() {
-        let ch: u8 = base.byte(i)
+    for ch in base {
         let v: i64 = ch.to_i64()
         if (v >= 65 && v <= 90) || (v >= 97 && v <= 122) || (v >= 48 && v <= 57) || ch == '.' || ch == '_' || ch == '-' {
             b.#push_byte(ch)
         } else {
             b.#push_byte('_')
         }
-        i = i + 1
     }
     if b.len() == 0 {
         return "asset"
@@ -668,15 +580,13 @@ fn collect_embed_expr(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_
                 ec->#fail(e.pos, "embed path must be a relative path within the package (no leading '/' or '..')")
                 return
             }
-            let mut i: i64 = 0
-            while i < ec->cnt {
+            for i in 0..<ec->cnt {
                 if ec->assets[i].pkg_name.eq(pkg_name) && ec->assets[i].rel_path.eq(e.path) {
                     if !e.is_bytes && !ec->assets[i].is_valid_utf8 {
                         ec->#fail(e.pos, "embedded file '#{e.path}' is not valid UTF-8")
                     }
                     return
                 }
-                i = i + 1
             }
             let full_path: text = sb.path_join(pkg_dir, e.path)
             let ReadResult.Ok(content) = fs->#read_file(full_path) else {
@@ -697,10 +607,8 @@ fn collect_embed_expr(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_
             if ec->cnt == ec->assets.len() {
                 let nc: i64 = ec->assets.len() * 2
                 let na: mut EmbedAsset[] = new [dummy_embed_asset(); nc]
-                let mut k: i64 = 0
-                while k < ec->cnt {
+                for k in 0..<ec->cnt {
                     na[k] = ec->assets[k]
-                    k = k + 1
                 }
                 ec->assets = na
             }
@@ -715,17 +623,13 @@ fn collect_embed_expr(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_
             ec->cnt = ec->cnt + 1
         }
         ast.Expr.Interp(e) => {
-            let mut i: i64 = 0
-            while i < e.exprs.len() {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, new e.exprs[i])
-                i = i + 1
+            for ex in e.exprs {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, new ex)
             }
         }
         ast.Expr.StructLit(e) => {
-            let mut i: i64 = 0
-            while i < e.fields.len() {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.fields[i].value)
-                i = i + 1
+            for f in e.fields {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, f.value)
             }
         }
         ast.Expr.Paren(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.expr) }
@@ -739,10 +643,8 @@ fn collect_embed_expr(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_
             if let ast.OptExpr.Some(lv) = e.len_expr {
                 collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, lv)
             }
-            let mut i: i64 = 0
-            while i < e.elems.len() {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, new e.elems[i])
-                i = i + 1
+            for el in e.elems {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, new el)
             }
         }
         ast.Expr.Index(e) => {
@@ -766,15 +668,11 @@ fn collect_embed_expr(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_
         ast.Expr.Selector(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.x) }
         ast.Expr.Call(e) => {
             collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.callee)
-            let mut i: i64 = 0
-            while i < e.effect_args.len() {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.effect_args[i].expr)
-                i = i + 1
+            for ea in e.effect_args {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, ea.expr)
             }
-            let mut j: i64 = 0
-            while j < e.pure_args.len() {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.pure_args[j].expr)
-                j = j + 1
+            for pa in e.pure_args {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, pa.expr)
             }
         }
         _ => {}
@@ -782,11 +680,9 @@ fn collect_embed_expr(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_
 }
 
 fn collect_embed_block(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, blk: ast.Block*) {
-    let mut i: i64 = 0
-    while i < blk->stmts.len() {
-        collect_embed_stmt(#fs; #ec, pkg_name, pkg_dir, blk->stmts[i])
+    for stmt in blk->stmts {
+        collect_embed_stmt(#fs; #ec, pkg_name, pkg_dir, stmt)
         if ec->has_err { return }
-        i = i + 1
     }
 }
 
@@ -816,10 +712,8 @@ fn collect_embed_stmt(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_
         ast.Stmt.LetElse(s) => {
             collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.value)
             if s.has_arms {
-                let mut i: i64 = 0
-                while i < s.else_arms.len() {
-                    collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.else_arms[i].body)
-                    i = i + 1
+                for arm in s.else_arms {
+                    collect_embed_block(#fs; #ec, pkg_name, pkg_dir, arm.body)
                 }
             } else {
                 collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.else_block)
@@ -861,10 +755,8 @@ fn collect_embed_stmt(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_
         }
         ast.Stmt.Match(s) => {
             collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.target)
-            let mut i: i64 = 0
-            while i < s.arms.len() {
-                collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.arms[i].body)
-                i = i + 1
+            for arm in s.arms {
+                collect_embed_block(#fs; #ec, pkg_name, pkg_dir, arm.body)
             }
         }
         ast.Stmt.Arena(s) => { collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.body) }
@@ -879,24 +771,18 @@ fn collect_embed_stmt(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_
 }
 
 fn collect_embed_contracts(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, cs: ast.ContractClause[]) {
-    let mut i: i64 = 0
-    while i < cs.len() {
-        collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, cs[i].cond)
-        i = i + 1
+    for c in cs {
+        collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, c.cond)
     }
 }
 
 fn collect_embed_sf(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, sf: ast.SourceFile) {
-    let mut ti: i64 = 0
-    while ti < sf.types.len() {
-        collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, sf.types[ti].cond)
-        ti = ti + 1
+    for t in sf.types {
+        collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, t.cond)
     }
-    let mut fi: i64 = 0
-    while fi < sf.funcs.len() {
-        collect_embed_contracts(#fs; #ec, pkg_name, pkg_dir, sf.funcs[fi].contracts)
-        collect_embed_block(#fs; #ec, pkg_name, pkg_dir, sf.funcs[fi].body)
-        fi = fi + 1
+    for f in sf.funcs {
+        collect_embed_contracts(#fs; #ec, pkg_name, pkg_dir, f.contracts)
+        collect_embed_block(#fs; #ec, pkg_name, pkg_dir, f.body)
     }
 }
 
@@ -907,28 +793,19 @@ fn collect_embeds(fs: mut Fs*; main_sf: ast.SourceFile, mods: Module[], root_dir
         has_err: false,
         err: diag.make(diag.make_pos("", 0, 0), ""),
     }
-    let mut mi: i64 = 0
-    while mi < mods.len() {
-        let m: Module = mods[mi]
-        let mut hti: i64 = 0
-        while hti < m.header.types.len() {
-            collect_embed_expr(#fs; #ec, m.pkg_name, m.pkg_dir, m.header.types[hti].cond)
-            hti = hti + 1
+    for m in mods {
+        for ht in m.header.types {
+            collect_embed_expr(#fs; #ec, m.pkg_name, m.pkg_dir, ht.cond)
         }
-        let mut hfi: i64 = 0
-        while hfi < m.header.func_sigs.len() {
-            collect_embed_contracts(#fs; #ec, m.pkg_name, m.pkg_dir, m.header.func_sigs[hfi].contracts)
-            hfi = hfi + 1
+        for hf in m.header.func_sigs {
+            collect_embed_contracts(#fs; #ec, m.pkg_name, m.pkg_dir, hf.contracts)
         }
-        let mut sfi: i64 = 0
-        while sfi < m.files.len() {
-            collect_embed_sf(#fs; #ec, m.pkg_name, m.pkg_dir, m.files[sfi])
-            sfi = sfi + 1
+        for sf in m.files {
+            collect_embed_sf(#fs; #ec, m.pkg_name, m.pkg_dir, sf)
         }
         if ec->has_err {
             return EmbedResult.Err(ec->err)
         }
-        mi = mi + 1
     }
     collect_embed_sf(#fs; #ec, "", root_dir, main_sf)
     if ec->has_err {

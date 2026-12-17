@@ -2,6 +2,19 @@ use ast
 use diag
 use strbuf as sb
 use token
+use list(T = ast.Param) as param_list
+use list(T = ast.ContractClause) as contract_list
+use list(T = ast.UseTypeArg) as use_arg_list
+use list(T = ast.UseDecl) as use_list
+use list(T = ast.TypeParamDecl) as tparam_list
+use list(T = ast.FieldDecl) as field_list
+use list(T = ast.Enumerator) as enum_item_list
+use list(T = ast.RefinedTypeDecl) as rtype_list
+use list(T = ast.StructDecl) as struct_list
+use list(T = ast.EnumDecl) as enum_list
+use list(T = ast.FuncSigDecl) as fsig_list
+use list(T = ast.FuncDecl) as func_list
+use list(T = ast.PlatformDecl) as pdecl_list
 
 struct TypeRef {
     pos: diag.Pos,
@@ -79,9 +92,8 @@ fn Parser.#parse_param_list() -> ast.Param[] {
         let empty: ast.Param[] = new []
         return empty
     }
-    let mut cap: i64 = 8
-    let mut items: mut ast.Param[] = new [first; cap]
-    let mut count: i64 = 1
+    let mut items: param_list.List = param_list.make(8, first)
+    items.#push(first)
     while self->cur().kind == token.Kind.Comma {
         self->#next()
         let prm: ast.Param = self->#parse_param()
@@ -89,21 +101,9 @@ fn Parser.#parse_param_list() -> ast.Param[] {
             let empty: ast.Param[] = new []
             return empty
         }
-        if count == cap {
-            let next_cap: i64 = cap * 2
-            let next_items: mut ast.Param[] = new [first; next_cap]
-            let mut i: i64 = 0
-            while i < count {
-                next_items[i] = items[i]
-                i = i + 1
-            }
-            items = next_items
-            cap = next_cap
-        }
-        items[count] = prm
-        count = count + 1
+        items.#push(prm)
     }
-    return items[0:count]
+    return items.slice()
 }
 
 fn Parser.#parse_signature() -> ast.Signature {
@@ -161,9 +161,7 @@ fn Parser.#parse_contracts() -> ast.ContractClause[] {
         is_ensures: false,
         cond: dummy_expr(diag.make_pos("", 0, 0)),
     }
-    let mut cap: i64 = 4
-    let mut items: mut ast.ContractClause[] = new [dummy; cap]
-    let mut count: i64 = 0
+    let mut items: contract_list.List = contract_list.make(4, dummy)
     while self->cur().kind == token.Kind.Newline && (self->peek().kind == token.Kind.Requires || self->peek().kind == token.Kind.Ensures) {
         self->#next()
         let kw: token.Token = self->#next()
@@ -172,25 +170,13 @@ fn Parser.#parse_contracts() -> ast.ContractClause[] {
             let empty: ast.ContractClause[] = new []
             return empty
         }
-        if count == cap {
-            let next_cap: i64 = cap * 2
-            let next_items: mut ast.ContractClause[] = new [dummy; next_cap]
-            let mut i: i64 = 0
-            while i < count {
-                next_items[i] = items[i]
-                i = i + 1
-            }
-            items = next_items
-            cap = next_cap
-        }
-        items[count] = ast.ContractClause {
+        items.#push(ast.ContractClause {
             pos: kw.pos,
             is_ensures: kw.kind == token.Kind.Ensures,
             cond: cond,
-        }
-        count = count + 1
+        })
     }
-    return items[0:count]
+    return items.slice()
 }
 
 fn Parser.#parse_use_type_args() -> ast.UseTypeArg[] {
@@ -198,9 +184,7 @@ fn Parser.#parse_use_type_args() -> ast.UseTypeArg[] {
     let dummy_te: ast.TypeExpr = ast.TypeExpr { pos: zpos, is_mut: false, is_ptr: false, is_slice: false, module_name: "", name: "" }
     let dummy: ast.UseTypeArg = ast.UseTypeArg { pos: zpos, param_name: "", typ: dummy_te }
     self->#expect(token.Kind.LParen)
-    let mut cap: i64 = 4
-    let mut items: mut ast.UseTypeArg[] = new [dummy; cap]
-    let mut count: i64 = 0
+    let mut items: use_arg_list.List = use_arg_list.make(4, dummy)
     while !self->has_err && self->cur().kind != token.Kind.RParen && self->cur().kind != token.Kind.Eof {
         let ptok: token.Token = self->#expect(token.Kind.Ident)
         self->#expect(token.Kind.Assign)
@@ -209,19 +193,7 @@ fn Parser.#parse_use_type_args() -> ast.UseTypeArg[] {
             let empty: ast.UseTypeArg[] = new []
             return empty
         }
-        if count == cap {
-            let nc: i64 = cap * 2
-            let ni: mut ast.UseTypeArg[] = new [dummy; nc]
-            let mut i: i64 = 0
-            while i < count {
-                ni[i] = items[i]
-                i = i + 1
-            }
-            items = ni
-            cap = nc
-        }
-        items[count] = ast.UseTypeArg { pos: ptok.pos, param_name: ptok.lit, typ: te }
-        count = count + 1
+        items.#push(ast.UseTypeArg { pos: ptok.pos, param_name: ptok.lit, typ: te })
         if self->cur().kind == token.Kind.Comma {
             self->#next()
         } else {
@@ -229,7 +201,7 @@ fn Parser.#parse_use_type_args() -> ast.UseTypeArg[] {
         }
     }
     self->#expect(token.Kind.RParen)
-    return items[0:count]
+    return items.slice()
 }
 
 fn Parser.#parse_use_decls() -> ast.UseDecl[] {
@@ -241,9 +213,7 @@ fn Parser.#parse_use_decls() -> ast.UseDecl[] {
         args: empty_args,
         alias: "",
     }
-    let mut cap: i64 = 8
-    let mut items: mut ast.UseDecl[] = new [dummy; cap]
-    let mut count: i64 = 0
+    let mut items: use_list.List = use_list.make(8, dummy)
     while self->cur().kind == token.Kind.Use {
         let use_tok: token.Token = self->#next()
         let first_tok: token.Token = self->#expect(token.Kind.Ident)
@@ -286,34 +256,20 @@ fn Parser.#parse_use_decls() -> ast.UseDecl[] {
             let empty: ast.UseDecl[] = new []
             return empty
         }
-        if count == cap {
-            let next_cap: i64 = cap * 2
-            let next_items: mut ast.UseDecl[] = new [dummy; next_cap]
-            let mut i: i64 = 0
-            while i < count {
-                next_items[i] = items[i]
-                i = i + 1
-            }
-            items = next_items
-            cap = next_cap
-        }
-        items[count] = ast.UseDecl {
+        items.#push(ast.UseDecl {
             pos: use_tok.pos,
             pkg_name: pkg_name,
             name: mod_name,
             args: uargs,
             alias: alias,
-        }
-        count = count + 1
+        })
     }
-    return items[0:count]
+    return items.slice()
 }
 
 fn Parser.#parse_type_param_decls() -> ast.TypeParamDecl[] {
     let dummy: ast.TypeParamDecl = ast.TypeParamDecl { pos: diag.make_pos("", 0, 0), name: "" }
-    let mut cap: i64 = 4
-    let mut items: mut ast.TypeParamDecl[] = new [dummy; cap]
-    let mut count: i64 = 0
+    let mut items: tparam_list.List = tparam_list.make(4, dummy)
     while self->cur().kind == token.Kind.Param {
         let pt: token.Token = self->#next()
         let nt: token.Token = self->#expect(token.Kind.Ident)
@@ -322,21 +278,9 @@ fn Parser.#parse_type_param_decls() -> ast.TypeParamDecl[] {
             let empty: ast.TypeParamDecl[] = new []
             return empty
         }
-        if count == cap {
-            let nc: i64 = cap * 2
-            let ni: mut ast.TypeParamDecl[] = new [dummy; nc]
-            let mut i: i64 = 0
-            while i < count {
-                ni[i] = items[i]
-                i = i + 1
-            }
-            items = ni
-            cap = nc
-        }
-        items[count] = ast.TypeParamDecl { pos: pt.pos, name: nt.lit }
-        count = count + 1
+        items.#push(ast.TypeParamDecl { pos: pt.pos, name: nt.lit })
     }
-    return items[0:count]
+    return items.slice()
 }
 
 fn Parser.#parse_refined_type_rest(pos: diag.Pos, name: text) -> ast.RefinedTypeDecl {
@@ -407,9 +351,8 @@ fn Parser.#parse_struct_decl() -> ast.StructDecl {
     if self->has_err {
         return ast.StructDecl { pos: st_tok.pos, name: "", fields: empty_fields }
     }
-    let mut cap: i64 = 8
-    let mut fields: mut ast.FieldDecl[] = new [first; cap]
-    let mut count: i64 = 1
+    let mut fields: field_list.List = field_list.make(8, first)
+    fields.#push(first)
 
     while self->cur().kind == token.Kind.Comma {
         self->#next()
@@ -421,23 +364,11 @@ fn Parser.#parse_struct_decl() -> ast.StructDecl {
         if self->has_err {
             return ast.StructDecl { pos: st_tok.pos, name: "", fields: empty_fields }
         }
-        if count == cap {
-            let next_cap: i64 = cap * 2
-            let next_fields: mut ast.FieldDecl[] = new [first; next_cap]
-            let mut i: i64 = 0
-            while i < count {
-                next_fields[i] = fields[i]
-                i = i + 1
-            }
-            fields = next_fields
-            cap = next_cap
-        }
-        fields[count] = field
-        count = count + 1
+        fields.#push(field)
     }
     self->#skip_optional_newline()
     self->#expect(token.Kind.RBrace)
-    return ast.StructDecl { pos: st_tok.pos, name: name_tok.lit, fields: fields[0:count] }
+    return ast.StructDecl { pos: st_tok.pos, name: name_tok.lit, fields: fields.slice() }
 }
 
 fn Parser.#parse_enumerator() -> ast.Enumerator {
@@ -482,9 +413,8 @@ fn Parser.#parse_enum_decl() -> ast.EnumDecl {
     if self->has_err {
         return ast.EnumDecl { pos: enum_tok.pos, name: "", items: empty_items }
     }
-    let mut cap: i64 = 8
-    let mut items: mut ast.Enumerator[] = new [first; cap]
-    let mut count: i64 = 1
+    let mut items: enum_item_list.List = enum_item_list.make(8, first)
+    items.#push(first)
 
     while self->cur().kind == token.Kind.Comma {
         self->#next()
@@ -496,23 +426,11 @@ fn Parser.#parse_enum_decl() -> ast.EnumDecl {
         if self->has_err {
             return ast.EnumDecl { pos: enum_tok.pos, name: "", items: empty_items }
         }
-        if count == cap {
-            let next_cap: i64 = cap * 2
-            let next_items: mut ast.Enumerator[] = new [first; next_cap]
-            let mut i: i64 = 0
-            while i < count {
-                next_items[i] = items[i]
-                i = i + 1
-            }
-            items = next_items
-            cap = next_cap
-        }
-        items[count] = item
-        count = count + 1
+        items.#push(item)
     }
     self->#skip_optional_newline()
     self->#expect(token.Kind.RBrace)
-    return ast.EnumDecl { pos: enum_tok.pos, name: name_tok.lit, items: items[0:count] }
+    return ast.EnumDecl { pos: enum_tok.pos, name: name_tok.lit, items: items.slice() }
 }
 
 fn Parser.#parse_func_decl() -> ast.FuncDecl {
@@ -624,66 +542,25 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
     let empty_c: ast.ContractClause[] = new []
     let dummy_fs: ast.FuncSigDecl = ast.FuncSigDecl { pos: zpos, recv_type: "", recv_mutate: false, name: "", sig: dummy_sig(zpos), contracts: empty_c }
 
-    let mut t_cap: i64 = 8
-    let mut types: mut ast.RefinedTypeDecl[] = new [dummy_rt; t_cap]
-    let mut t_cnt: i64 = 0
-
-    let mut s_cap: i64 = 8
-    let mut structs: mut ast.StructDecl[] = new [dummy_st; s_cap]
-    let mut s_cnt: i64 = 0
-
-    let mut e_cap: i64 = 8
-    let mut enums: mut ast.EnumDecl[] = new [dummy_en; e_cap]
-    let mut e_cnt: i64 = 0
-
-    let mut f_cap: i64 = 16
-    let mut funcs: mut ast.FuncSigDecl[] = new [dummy_fs; f_cap]
-    let mut f_cnt: i64 = 0
+    let mut types: rtype_list.List = rtype_list.make(8, dummy_rt)
+    let mut structs: struct_list.List = struct_list.make(8, dummy_st)
+    let mut enums: enum_list.List = enum_list.make(8, dummy_en)
+    let mut funcs: fsig_list.List = fsig_list.make(16, dummy_fs)
 
     while !self->has_err && self->cur().kind != token.Kind.Eof {
         let k: token.Kind = self->cur().kind
         if k == token.Kind.Type {
             let rt: ast.RefinedTypeDecl = self->#parse_refined_type_decl()
             self->#expect(token.Kind.Newline)
-            if t_cnt == t_cap {
-                let nc: i64 = t_cap * 2
-                let nd: mut ast.RefinedTypeDecl[] = new [dummy_rt; nc]
-                let mut i: i64 = 0
-                while i < t_cnt { nd[i] = types[i]
-                    i = i + 1 }
-                types = nd
-                t_cap = nc
-            }
-            types[t_cnt] = rt
-            t_cnt = t_cnt + 1
+            types.#push(rt)
         } else if k == token.Kind.Struct {
             let st: ast.StructDecl = self->#parse_struct_decl()
             self->#expect(token.Kind.Newline)
-            if s_cnt == s_cap {
-                let nc: i64 = s_cap * 2
-                let nd: mut ast.StructDecl[] = new [dummy_st; nc]
-                let mut i: i64 = 0
-                while i < s_cnt { nd[i] = structs[i]
-                    i = i + 1 }
-                structs = nd
-                s_cap = nc
-            }
-            structs[s_cnt] = st
-            s_cnt = s_cnt + 1
+            structs.#push(st)
         } else if k == token.Kind.Enum {
             let en: ast.EnumDecl = self->#parse_enum_decl()
             self->#expect(token.Kind.Newline)
-            if e_cnt == e_cap {
-                let nc: i64 = e_cap * 2
-                let nd: mut ast.EnumDecl[] = new [dummy_en; nc]
-                let mut i: i64 = 0
-                while i < e_cnt { nd[i] = enums[i]
-                    i = i + 1 }
-                enums = nd
-                e_cap = nc
-            }
-            enums[e_cnt] = en
-            e_cnt = e_cnt + 1
+            enums.#push(en)
         } else if k == token.Kind.Fn {
             let fn_tok: token.Token = self->#next()
             let name_tok: token.Token = self->#expect(token.Kind.Ident)
@@ -703,24 +580,14 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
             let sig: ast.Signature = self->#parse_signature()
             let contracts: ast.ContractClause[] = self->#parse_contracts()
             self->#expect(token.Kind.Newline)
-            if f_cnt == f_cap {
-                let nc: i64 = f_cap * 2
-                let nd: mut ast.FuncSigDecl[] = new [dummy_fs; nc]
-                let mut i: i64 = 0
-                while i < f_cnt { nd[i] = funcs[i]
-                    i = i + 1 }
-                funcs = nd
-                f_cap = nc
-            }
-            funcs[f_cnt] = ast.FuncSigDecl {
+            funcs.#push(ast.FuncSigDecl {
                 pos: fn_tok.pos,
                 recv_type: recv_type,
                 recv_mutate: recv_mutate,
                 name: fn_name,
                 sig: sig,
                 contracts: contracts,
-            }
-            f_cnt = f_cnt + 1
+            })
         } else {
             let tok: token.Token = self->cur()
             self->#fail_expected(tok.pos, "header declaration", tok.kind)
@@ -733,10 +600,10 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
         platform_name: plat_name,
         type_params: type_params,
         uses: uses,
-        types: types[0:t_cnt],
-        structs: structs[0:s_cnt],
-        enums: enums[0:e_cnt],
-        func_sigs: funcs[0:f_cnt],
+        types: types.slice(),
+        structs: structs.slice(),
+        enums: enums.slice(),
+        func_sigs: funcs.slice(),
     }
 }
 
@@ -761,80 +628,29 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
     let empty_c: ast.ContractClause[] = new []
     let dummy_fn: ast.FuncDecl = ast.FuncDecl { pos: zpos, recv_type: "", recv_mutate: false, name: "", sig: dummy_sig(zpos), contracts: empty_c, body: dummy_block(zpos) }
 
-    let mut t_cap: i64 = 8
-    let mut types: mut ast.RefinedTypeDecl[] = new [dummy_rt; t_cap]
-    let mut t_cnt: i64 = 0
-
-    let mut s_cap: i64 = 8
-    let mut structs: mut ast.StructDecl[] = new [dummy_st; s_cap]
-    let mut s_cnt: i64 = 0
-
-    let mut e_cap: i64 = 8
-    let mut enums: mut ast.EnumDecl[] = new [dummy_en; e_cap]
-    let mut e_cnt: i64 = 0
-
-    let mut f_cap: i64 = 16
-    let mut funcs: mut ast.FuncDecl[] = new [dummy_fn; f_cap]
-    let mut f_cnt: i64 = 0
+    let mut types: rtype_list.List = rtype_list.make(8, dummy_rt)
+    let mut structs: struct_list.List = struct_list.make(8, dummy_st)
+    let mut enums: enum_list.List = enum_list.make(8, dummy_en)
+    let mut funcs: func_list.List = func_list.make(16, dummy_fn)
 
     while !self->has_err && self->cur().kind != token.Kind.Eof {
         let k: token.Kind = self->cur().kind
         if k == token.Kind.Type {
             let rt: ast.RefinedTypeDecl = self->#parse_refined_type_decl()
             self->#expect(token.Kind.Newline)
-            if t_cnt == t_cap {
-                let nc: i64 = t_cap * 2
-                let nd: mut ast.RefinedTypeDecl[] = new [dummy_rt; nc]
-                let mut i: i64 = 0
-                while i < t_cnt { nd[i] = types[i]
-                    i = i + 1 }
-                types = nd
-                t_cap = nc
-            }
-            types[t_cnt] = rt
-            t_cnt = t_cnt + 1
+            types.#push(rt)
         } else if k == token.Kind.Struct {
             let st: ast.StructDecl = self->#parse_struct_decl()
             self->#expect(token.Kind.Newline)
-            if s_cnt == s_cap {
-                let nc: i64 = s_cap * 2
-                let nd: mut ast.StructDecl[] = new [dummy_st; nc]
-                let mut i: i64 = 0
-                while i < s_cnt { nd[i] = structs[i]
-                    i = i + 1 }
-                structs = nd
-                s_cap = nc
-            }
-            structs[s_cnt] = st
-            s_cnt = s_cnt + 1
+            structs.#push(st)
         } else if k == token.Kind.Enum {
             let en: ast.EnumDecl = self->#parse_enum_decl()
             self->#expect(token.Kind.Newline)
-            if e_cnt == e_cap {
-                let nc: i64 = e_cap * 2
-                let nd: mut ast.EnumDecl[] = new [dummy_en; nc]
-                let mut i: i64 = 0
-                while i < e_cnt { nd[i] = enums[i]
-                    i = i + 1 }
-                enums = nd
-                e_cap = nc
-            }
-            enums[e_cnt] = en
-            e_cnt = e_cnt + 1
+            enums.#push(en)
         } else {
             let f: ast.FuncDecl = self->#parse_func_decl()
             self->#expect(token.Kind.Newline)
-            if f_cnt == f_cap {
-                let nc: i64 = f_cap * 2
-                let nd: mut ast.FuncDecl[] = new [dummy_fn; nc]
-                let mut i: i64 = 0
-                while i < f_cnt { nd[i] = funcs[i]
-                    i = i + 1 }
-                funcs = nd
-                f_cap = nc
-            }
-            funcs[f_cnt] = f
-            f_cnt = f_cnt + 1
+            funcs.#push(f)
         }
     }
 
@@ -843,10 +659,10 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
         platform_pos: plat_pos,
         platform_name: plat_name,
         uses: uses,
-        types: types[0:t_cnt],
-        structs: structs[0:s_cnt],
-        enums: enums[0:e_cnt],
-        funcs: funcs[0:f_cnt],
+        types: types.slice(),
+        structs: structs.slice(),
+        enums: enums.slice(),
+        funcs: funcs.slice(),
     }
 }
 
@@ -914,30 +730,16 @@ fn Parser.#parse_platform_file(filename: text) -> ast.PlatformFile {
         pos: diag.make_pos(filename, 0, 0),
         name: "",
     })
-    let mut cap: i64 = 16
-    let mut decls: mut ast.PlatformDecl[] = new [dummy; cap]
-    let mut count: i64 = 0
+    let mut decls: pdecl_list.List = pdecl_list.make(16, dummy)
 
     while !self->has_err && self->cur().kind != token.Kind.Eof {
         let d: ast.PlatformDecl = self->#parse_platform_decl()
         self->#expect(token.Kind.Newline)
-        if count == cap {
-            let nc: i64 = cap * 2
-            let nd: mut ast.PlatformDecl[] = new [dummy; nc]
-            let mut i: i64 = 0
-            while i < count {
-                nd[i] = decls[i]
-                i = i + 1
-            }
-            decls = nd
-            cap = nc
-        }
-        decls[count] = d
-        count = count + 1
+        decls.#push(d)
     }
 
     return ast.PlatformFile {
         filename: filename,
-        decls: decls[0:count],
+        decls: decls.slice(),
     }
 }

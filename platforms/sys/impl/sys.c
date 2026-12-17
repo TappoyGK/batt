@@ -34,8 +34,8 @@ struct batt_Env {
 
 static char *text_to_cstr(batt_text t) {
     char *buf = (char *)malloc(t.len + 1);
-    if (buf == NULL) {
-        return NULL;
+    if (buf == nullptr) {
+        return nullptr;
     }
     if (t.len > 0) {
         memcpy(buf, t.ptr, t.len);
@@ -46,22 +46,22 @@ static char *text_to_cstr(batt_text t) {
 
 /* ---- Cli ---- */
 
-batt_text batt_Cli_program_name(batt_arena *, const batt_Cli *cli) {
-    if (cli->argc <= 0 || cli->argv[0] == NULL) {
+batt_text batt_Cli_program_name(batt_arena *, const batt_Cli *self) {
+    if (self->argc <= 0 || self->argv[0] == nullptr) {
         return BATT_TEXT("");
     }
-    return batt_text_from_cstr(cli->argv[0]);
+    return batt_text_from_cstr(self->argv[0]);
 }
 
-int64_t batt_Cli_arg_count(batt_arena *, const batt_Cli *cli) {
-    return cli->argc > 1 ? (int64_t)(cli->argc - 1) : 0;
+int64_t batt_Cli_arg_count(batt_arena *, const batt_Cli *self) {
+    return self->argc > 1 ? (int64_t)(self->argc - 1) : 0;
 }
 
-batt_text batt_Cli_arg(batt_arena *, const batt_Cli *cli, int64_t index) {
-    if (index < 0 || index >= batt_Cli_arg_count(NULL, cli)) {
+batt_text batt_Cli_arg(batt_arena *, const batt_Cli *self, int64_t index) {
+    if (index < 0 || index >= batt_Cli_arg_count(nullptr, self)) {
         return BATT_TEXT("");
     }
-    return batt_text_from_cstr(cli->argv[index + 1]);
+    return batt_text_from_cstr(self->argv[index + 1]);
 }
 
 void batt_Cli_print(batt_arena *, batt_Cli *, batt_text value) {
@@ -94,7 +94,7 @@ void batt_Cli_eprintln(batt_arena *, batt_Cli *, batt_text line) {
 
 batt_PathKind batt_Fs_stat(batt_arena *, const batt_Fs *, batt_text path) {
     char *cpath = text_to_cstr(path);
-    if (cpath == NULL) {
+    if (cpath == nullptr) {
         return batt_PathKind_Missing;
     }
     struct stat st;
@@ -114,12 +114,12 @@ batt_PathKind batt_Fs_stat(batt_arena *, const batt_Fs *, batt_text path) {
 
 batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *, batt_text path) {
     char *cpath = text_to_cstr(path);
-    if (cpath == NULL) {
+    if (cpath == nullptr) {
         return (batt_ReadResult){ .tag = batt_ReadResult_tag_IoError };
     }
     FILE *fp = fopen(cpath, "rb");
     free(cpath);
-    if (fp == NULL) {
+    if (fp == nullptr) {
         if (errno == ENOENT) {
             return (batt_ReadResult){ .tag = batt_ReadResult_tag_NotFound };
         }
@@ -155,12 +155,12 @@ batt_ReadResult batt_Fs_read_file(batt_arena *arena, batt_Fs *, batt_text path) 
 
 batt_IoStatus batt_Fs_write_file(batt_arena *, batt_Fs *, batt_text path, batt_text content) {
     char *cpath = text_to_cstr(path);
-    if (cpath == NULL) {
+    if (cpath == nullptr) {
         return batt_IoStatus_Err;
     }
     FILE *fp = fopen(cpath, "wb");
     free(cpath);
-    if (fp == NULL) {
+    if (fp == nullptr) {
         return batt_IoStatus_Err;
     }
     if (content.len > 0) {
@@ -184,33 +184,33 @@ static int cmp_cstr_ptr(const void *a, const void *b) {
 
 batt_DirListResult batt_Fs_list_dir(batt_arena *arena, batt_Fs *, batt_text path) {
     char *cpath = text_to_cstr(path);
-    if (cpath == NULL) {
+    if (cpath == nullptr) {
         return (batt_DirListResult){ .tag = batt_DirListResult_tag_IoError };
     }
     DIR *dir = opendir(cpath);
     free(cpath);
-    if (dir == NULL) {
+    if (dir == nullptr) {
         if (errno == ENOENT) {
             return (batt_DirListResult){ .tag = batt_DirListResult_tag_NotFound };
         }
         return (batt_DirListResult){ .tag = batt_DirListResult_tag_IoError };
     }
-    char **names = NULL;
+    char **names = nullptr;
     size_t count = 0;
     size_t cap = 0;
-    struct dirent *ent;
-    while ((ent = readdir(dir)) != NULL) {
+    const struct dirent *ent = nullptr;
+    while ((ent = readdir(dir)) != nullptr) {
         if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) {
             continue;
         }
         if (count == cap) {
             size_t next_cap = cap == 0 ? 16 : cap * 2;
-            char **next = (char **)realloc(names, next_cap * sizeof(char *));
-            if (next == NULL) {
+            char **next = (char **)realloc((void *)names, next_cap * sizeof(char *));
+            if (next == nullptr) {
                 for (size_t i = 0; i < count; i++) {
                     free(names[i]);
                 }
-                free(names);
+                free((void *)names);
                 closedir(dir);
                 return (batt_DirListResult){ .tag = batt_DirListResult_tag_IoError };
             }
@@ -218,11 +218,11 @@ batt_DirListResult batt_Fs_list_dir(batt_arena *arena, batt_Fs *, batt_text path
             cap = next_cap;
         }
         char *dup = strdup(ent->d_name);
-        if (dup == NULL) {
+        if (dup == nullptr) {
             for (size_t i = 0; i < count; i++) {
                 free(names[i]);
             }
-            free(names);
+            free((void *)names);
             closedir(dir);
             return (batt_DirListResult){ .tag = batt_DirListResult_tag_IoError };
         }
@@ -231,19 +231,19 @@ batt_DirListResult batt_Fs_list_dir(batt_arena *arena, batt_Fs *, batt_text path
     closedir(dir);
 
     if (count > 1) {
-        qsort(names, count, sizeof(char *), cmp_cstr_ptr);
+        qsort((void *)names, count, sizeof(char *), cmp_cstr_ptr);
     }
 
-    batt_slice_text out = { .ptr = NULL, .len = count };
+    batt_slice_text out = { .ptr = nullptr, .len = count };
     if (count > 0) {
-        batt_text *items = (batt_text *)batt_arena_alloc(arena, count * sizeof(batt_text), _Alignof(batt_text));
+        batt_text *items = (batt_text *)batt_arena_alloc(arena, count * sizeof(batt_text), alignof(batt_text));
         for (size_t i = 0; i < count; i++) {
             items[i] = batt_arena_copy_text(arena, names[i], strlen(names[i]));
             free(names[i]);
         }
         out.ptr = items;
     }
-    free(names);
+    free((void *)names);
     return (batt_DirListResult){
         .tag = batt_DirListResult_tag_Ok,
         .data = { .Ok = out },
@@ -252,7 +252,7 @@ batt_DirListResult batt_Fs_list_dir(batt_arena *arena, batt_Fs *, batt_text path
 
 batt_IoStatus batt_Fs_mkdir_all(batt_arena *, batt_Fs *, batt_text path) {
     char *cpath = text_to_cstr(path);
-    if (cpath == NULL || cpath[0] == '\0') {
+    if (cpath == nullptr || cpath[0] == '\0') {
         free(cpath);
         return batt_IoStatus_Err;
     }
@@ -277,7 +277,7 @@ batt_IoStatus batt_Fs_mkdir_all(batt_arena *, batt_Fs *, batt_text path) {
 
 batt_PathResult batt_Fs_mkdir_temp(batt_arena *arena, batt_Fs *, batt_text prefix) {
     const char *tmp = getenv("TMPDIR");
-    if (tmp == NULL || tmp[0] == '\0') {
+    if (tmp == nullptr || tmp[0] == '\0') {
         tmp = "/tmp";
     }
     size_t tlen = strlen(tmp);
@@ -286,7 +286,7 @@ batt_PathResult batt_Fs_mkdir_temp(batt_arena *arena, batt_Fs *, batt_text prefi
     }
     size_t total = tlen + 1 + prefix.len + 6 + 1;
     char *tmpl = (char *)malloc(total);
-    if (tmpl == NULL) {
+    if (tmpl == nullptr) {
         return (batt_PathResult){ .tag = batt_PathResult_tag_IoError };
     }
     memcpy(tmpl, tmp, tlen);
@@ -298,8 +298,8 @@ batt_PathResult batt_Fs_mkdir_temp(batt_arena *arena, batt_Fs *, batt_text prefi
     }
     memcpy(tmpl + off, "XXXXXX", 7);
 
-    char *created = mkdtemp(tmpl);
-    if (created == NULL) {
+    const char *created = mkdtemp(tmpl);
+    if (created == nullptr) {
         free(tmpl);
         return (batt_PathResult){ .tag = batt_PathResult_tag_IoError };
     }
@@ -320,19 +320,19 @@ static int remove_tree(const char *path) {
         return unlink(path);
     }
     DIR *dir = opendir(path);
-    if (dir == NULL) {
+    if (dir == nullptr) {
         return -1;
     }
     int err = 0;
-    struct dirent *ent;
-    while ((ent = readdir(dir)) != NULL) {
+    const struct dirent *ent = nullptr;
+    while ((ent = readdir(dir)) != nullptr) {
         if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) {
             continue;
         }
         size_t plen = strlen(path);
         size_t nlen = strlen(ent->d_name);
         char *child = (char *)malloc(plen + 1 + nlen + 1);
-        if (child == NULL) {
+        if (child == nullptr) {
             err = -1;
             break;
         }
@@ -353,7 +353,7 @@ static int remove_tree(const char *path) {
 
 batt_IoStatus batt_Fs_remove_all(batt_arena *, batt_Fs *, batt_text path) {
     char *cpath = text_to_cstr(path);
-    if (cpath == NULL) {
+    if (cpath == nullptr) {
         return batt_IoStatus_Err;
     }
     int rc = remove_tree(cpath);
@@ -363,7 +363,7 @@ batt_IoStatus batt_Fs_remove_all(batt_arena *, batt_Fs *, batt_text path) {
 
 batt_PathResult batt_Fs_cwd(batt_arena *arena, const batt_Fs *) {
     char buf[PATH_MAX];
-    if (getcwd(buf, sizeof(buf)) == NULL) {
+    if (getcwd(buf, sizeof(buf)) == nullptr) {
         return (batt_PathResult){ .tag = batt_PathResult_tag_IoError };
     }
     batt_text res = batt_arena_copy_text(arena, buf, strlen(buf));
@@ -375,11 +375,11 @@ batt_PathResult batt_Fs_cwd(batt_arena *arena, const batt_Fs *) {
 
 batt_PathResult batt_Fs_abs_path(batt_arena *arena, const batt_Fs *, batt_text path) {
     char *cpath = text_to_cstr(path);
-    if (cpath == NULL) {
+    if (cpath == nullptr) {
         return (batt_PathResult){ .tag = batt_PathResult_tag_IoError };
     }
     char resolved[PATH_MAX];
-    if (realpath(cpath, resolved) != NULL) {
+    if (realpath(cpath, resolved) != nullptr) {
         free(cpath);
         batt_text res = batt_arena_copy_text(arena, resolved, strlen(resolved));
         return (batt_PathResult){
@@ -397,7 +397,7 @@ batt_PathResult batt_Fs_abs_path(batt_arena *arena, const batt_Fs *, batt_text p
         };
     }
     char cwd[PATH_MAX];
-    if (getcwd(cwd, sizeof(cwd)) == NULL) {
+    if (getcwd(cwd, sizeof(cwd)) == nullptr) {
         free(cpath);
         return (batt_PathResult){ .tag = batt_PathResult_tag_IoError };
     }
@@ -433,7 +433,7 @@ static void dyn_buf_append(dyn_buf *b, const uint8_t *src, size_t n) {
             next_cap *= 2;
         }
         uint8_t *next = (uint8_t *)realloc(b->data, next_cap);
-        if (next == NULL) {
+        if (next == nullptr) {
             return;
         }
         b->data = next;
@@ -445,31 +445,31 @@ static void dyn_buf_append(dyn_buf *b, const uint8_t *src, size_t n) {
 
 static char **argv_from_slice(batt_slice_text argv) {
     char **out = (char **)calloc(argv.len + 1, sizeof(char *));
-    if (out == NULL) {
-        return NULL;
+    if (out == nullptr) {
+        return nullptr;
     }
     for (size_t i = 0; i < argv.len; i++) {
         out[i] = text_to_cstr(argv.ptr[i]);
-        if (out[i] == NULL) {
+        if (out[i] == nullptr) {
             for (size_t j = 0; j < i; j++) {
                 free(out[j]);
             }
-            free(out);
-            return NULL;
+            free((void *)out);
+            return nullptr;
         }
     }
-    out[argv.len] = NULL;
+    out[argv.len] = nullptr;
     return out;
 }
 
 static void argv_free(char **argv, size_t len) {
-    if (argv == NULL) {
+    if (argv == nullptr) {
         return;
     }
     for (size_t i = 0; i < len; i++) {
         free(argv[i]);
     }
-    free(argv);
+    free((void *)argv);
 }
 
 batt_ProcOutput batt_Proc_exec(batt_arena *arena, batt_Proc *, batt_slice_text argv) {
@@ -478,7 +478,7 @@ batt_ProcOutput batt_Proc_exec(batt_arena *arena, batt_Proc *, batt_slice_text a
         return fail;
     }
     char **cargv = argv_from_slice(argv);
-    if (cargv == NULL) {
+    if (cargv == nullptr) {
         return fail;
     }
     int out_pipe[2];
@@ -538,11 +538,11 @@ batt_ProcOutput batt_Proc_exec(batt_arena *arena, batt_Proc *, batt_slice_text a
             if (pfds[i].fd < 0) {
                 continue;
             }
-            if (pfds[i].revents & (POLLIN | POLLHUP | POLLERR)) {
+            if (((unsigned int)pfds[i].revents & (unsigned int)(POLLIN | POLLHUP | POLLERR)) != 0U) {
                 ssize_t n = read(pfds[i].fd, chunk, sizeof(chunk));
                 if (n > 0) {
                     dyn_buf_append(i == 0 ? &obuf : &ebuf, chunk, (size_t)n);
-                } else if (n == 0 || (n < 0 && errno != EINTR)) {
+                } else if (n == 0 || errno != EINTR) {
                     close(pfds[i].fd);
                     pfds[i].fd = -1;
                     open_cnt--;
@@ -564,7 +564,7 @@ batt_ProcOutput batt_Proc_exec(batt_arena *arena, batt_Proc *, batt_slice_text a
     if (WIFEXITED(status)) {
         code = (int64_t)WEXITSTATUS(status);
     } else if (WIFSIGNALED(status)) {
-        code = (int64_t)(128 + WTERMSIG(status));
+        code = (int64_t)128 + (int64_t)WTERMSIG(status);
     }
 
     batt_text out_t = obuf.len > 0 ? batt_arena_copy_text(arena, obuf.data, obuf.len) : BATT_TEXT("");
@@ -583,7 +583,7 @@ int64_t batt_Proc_run_passthrough(batt_arena *, batt_Proc *, batt_slice_text arg
         return -1;
     }
     char **cargv = argv_from_slice(argv);
-    if (cargv == NULL) {
+    if (cargv == nullptr) {
         return -1;
     }
     fflush(stdout);
@@ -606,7 +606,7 @@ int64_t batt_Proc_run_passthrough(batt_arena *, batt_Proc *, batt_slice_text arg
         return (int64_t)WEXITSTATUS(status);
     }
     if (WIFSIGNALED(status)) {
-        return (int64_t)(128 + WTERMSIG(status));
+        return (int64_t)128 + (int64_t)WTERMSIG(status);
     }
     return -1;
 }
@@ -615,12 +615,12 @@ int64_t batt_Proc_run_passthrough(batt_arena *, batt_Proc *, batt_slice_text arg
 
 batt_EnvResult batt_Env_get(batt_arena *arena, const batt_Env *, batt_text name) {
     char *cname = text_to_cstr(name);
-    if (cname == NULL) {
+    if (cname == nullptr) {
         return (batt_EnvResult){ .tag = batt_EnvResult_tag_NotFound };
     }
     const char *val = getenv(cname);
     free(cname);
-    if (val == NULL) {
+    if (val == nullptr) {
         return (batt_EnvResult){ .tag = batt_EnvResult_tag_NotFound };
     }
     batt_text res = batt_arena_copy_text(arena, val, strlen(val));
@@ -631,11 +631,11 @@ batt_EnvResult batt_Env_get(batt_arena *arena, const batt_Env *, batt_text name)
 }
 
 batt_text batt_Env_os_name(batt_arena *, const batt_Env *) {
-#if defined(__APPLE__)
+#ifdef __APPLE__
     return BATT_TEXT("darwin");
-#elif defined(__linux__)
+#elifdef __linux__
     return BATT_TEXT("linux");
-#elif defined(_WIN32)
+#elifdef _WIN32
     return BATT_TEXT("windows");
 #else
     return BATT_TEXT("other");
@@ -645,7 +645,7 @@ batt_text batt_Env_os_name(batt_arena *, const batt_Env *) {
 /* ---- Entry ---- */
 
 int main(int argc, char **argv) {
-    batt_arena arena = batt_arena_init_growable(256 * 1024);
+    batt_arena arena = batt_arena_init_growable((size_t)256 * (size_t)1024);
     batt_Cli cli = { .argc = argc, .argv = argv };
     batt_Fs fs = {0};
     batt_Proc proc = {0};

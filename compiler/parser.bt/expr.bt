@@ -1,6 +1,10 @@
 use ast
 use diag
 use token
+use list(T = text) as text_list
+use list(T = ast.Expr) as expr_list
+use list(T = ast.FieldInit) as field_init_list
+use list(T = ast.CallArg) as call_arg_list
 
 fn Parser.#parse_expr() -> ast.Expr* {
     return self->#parse_or()
@@ -121,33 +125,20 @@ fn Parser.#parse_unary() -> ast.Expr* {
                     len_expr: ast.OptExpr.Some(len_expr),
                 })
             }
-            let mut cap: i64 = 8
-            let mut elems: mut ast.Expr[] = new [*first; cap]
-            let mut count: i64 = 1
+            let mut elems: expr_list.List = expr_list.make(8, *first)
+            elems.#push(*first)
             while !self->has_err && self->cur().kind == token.Kind.Comma {
                 self->#next()
                 if self->cur().kind == token.Kind.RBrack {
                     break
                 }
                 let el: ast.Expr* = self->#parse_expr()
-                if count == cap {
-                    let nc: i64 = cap * 2
-                    let ne: mut ast.Expr[] = new [*first; nc]
-                    let mut i: i64 = 0
-                    while i < count {
-                        ne[i] = elems[i]
-                        i = i + 1
-                    }
-                    elems = ne
-                    cap = nc
-                }
-                elems[count] = *el
-                count = count + 1
+                elems.#push(*el)
             }
             self->#expect(token.Kind.RBrack)
             return new ast.Expr.NewSlice(ast.NewSliceExpr {
                 pos: tok.pos,
-                elems: elems[0:count],
+                elems: elems.slice(),
                 init: ast.OptExpr.None,
                 len_expr: ast.OptExpr.None,
             })
@@ -323,15 +314,11 @@ fn Parser.#parse_operand() -> ast.Expr* {
     }
     if tok.kind == token.Kind.InterpStart {
         self->#next()
-        let mut p_cap: i64 = 8
-        let mut parts: mut text[] = new [""; p_cap]
-        parts[0] = tok.lit
-        let mut p_cnt: i64 = 1
+        let mut parts: text_list.List = text_list.make(8, "")
+        parts.#push(tok.lit)
 
         let dummy_e: ast.Expr = ast.Expr.Bool(ast.BoolLit { pos: tok.pos, value: false })
-        let mut e_cap: i64 = 8
-        let mut exprs: mut ast.Expr[] = new [dummy_e; e_cap]
-        let mut e_cnt: i64 = 0
+        let mut exprs: expr_list.List = expr_list.make(8, dummy_e)
 
         let prev_nsl: bool = self->no_struct_lit
         self->no_struct_lit = false
@@ -340,45 +327,15 @@ fn Parser.#parse_operand() -> ast.Expr* {
             if self->has_err {
                 break
             }
-            if e_cnt == e_cap {
-                let nc: i64 = e_cap * 2
-                let ne: mut ast.Expr[] = new [dummy_e; nc]
-                let mut k: i64 = 0
-                while k < e_cnt { ne[k] = exprs[k]
-                    k = k + 1 }
-                exprs = ne
-                e_cap = nc
-            }
-            exprs[e_cnt] = *ex
-            e_cnt = e_cnt + 1
+            exprs.#push(*ex)
 
             let cur: token.Token = self->cur()
             if cur.kind == token.Kind.InterpMid {
                 self->#next()
-                if p_cnt == p_cap {
-                    let nc: i64 = p_cap * 2
-                    let np: mut text[] = new [""; nc]
-                    let mut k: i64 = 0
-                    while k < p_cnt { np[k] = parts[k]
-                        k = k + 1 }
-                    parts = np
-                    p_cap = nc
-                }
-                parts[p_cnt] = cur.lit
-                p_cnt = p_cnt + 1
+                parts.#push(cur.lit)
             } else if cur.kind == token.Kind.InterpEnd {
                 self->#next()
-                if p_cnt == p_cap {
-                    let nc: i64 = p_cap * 2
-                    let np: mut text[] = new [""; nc]
-                    let mut k: i64 = 0
-                    while k < p_cnt { np[k] = parts[k]
-                        k = k + 1 }
-                    parts = np
-                    p_cap = nc
-                }
-                parts[p_cnt] = cur.lit
-                p_cnt = p_cnt + 1
+                parts.#push(cur.lit)
                 break
             } else {
                 self->#fail_expected(cur.pos, "'}'", cur.kind)
@@ -388,8 +345,8 @@ fn Parser.#parse_operand() -> ast.Expr* {
         self->no_struct_lit = prev_nsl
         return new ast.Expr.Interp(ast.InterpExpr {
             pos: tok.pos,
-            parts: parts[0:p_cnt],
-            exprs: exprs[0:e_cnt],
+            parts: parts.slice(),
+            exprs: exprs.slice(),
         })
     }
     if tok.kind == token.Kind.LParen {
@@ -417,9 +374,8 @@ fn Parser.#parse_struct_lit(pos: diag.Pos, mod_name: text, type_name: text) -> a
     self->#skip_optional_newline()
 
     let first: ast.FieldInit = self->#parse_field_init()
-    let mut cap: i64 = 8
-    let mut fields: mut ast.FieldInit[] = new [first; cap]
-    let mut count: i64 = 1
+    let mut fields: field_init_list.List = field_init_list.make(8, first)
+    fields.#push(first)
 
     while !self->has_err && self->cur().kind == token.Kind.Comma {
         self->#next()
@@ -427,20 +383,7 @@ fn Parser.#parse_struct_lit(pos: diag.Pos, mod_name: text, type_name: text) -> a
         if self->cur().kind == token.Kind.RBrace {
             break
         }
-        let fi: ast.FieldInit = self->#parse_field_init()
-        if count == cap {
-            let nc: i64 = cap * 2
-            let nf: mut ast.FieldInit[] = new [first; nc]
-            let mut i: i64 = 0
-            while i < count {
-                nf[i] = fields[i]
-                i = i + 1
-            }
-            fields = nf
-            cap = nc
-        }
-        fields[count] = fi
-        count = count + 1
+        fields.#push(self->#parse_field_init())
     }
     self->#skip_optional_newline()
     self->#expect(token.Kind.RBrace)
@@ -448,7 +391,7 @@ fn Parser.#parse_struct_lit(pos: diag.Pos, mod_name: text, type_name: text) -> a
         pos: pos,
         module_name: mod_name,
         type_name: type_name,
-        fields: fields[0:count],
+        fields: fields.slice(),
     })
 }
 
@@ -465,27 +408,13 @@ fn Parser.#parse_call_arg() -> ast.CallArg {
 
 fn Parser.#parse_call_arg_list() -> ast.CallArg[] {
     let first: ast.CallArg = self->#parse_call_arg()
-    let mut cap: i64 = 8
-    let mut items: mut ast.CallArg[] = new [first; cap]
-    let mut count: i64 = 1
+    let mut items: call_arg_list.List = call_arg_list.make(8, first)
+    items.#push(first)
     while !self->has_err && self->cur().kind == token.Kind.Comma {
         self->#next()
-        let arg: ast.CallArg = self->#parse_call_arg()
-        if count == cap {
-            let nc: i64 = cap * 2
-            let ni: mut ast.CallArg[] = new [first; nc]
-            let mut i: i64 = 0
-            while i < count {
-                ni[i] = items[i]
-                i = i + 1
-            }
-            items = ni
-            cap = nc
-        }
-        items[count] = arg
-        count = count + 1
+        items.#push(self->#parse_call_arg())
     }
-    return items[0:count]
+    return items.slice()
 }
 
 fn Parser.#parse_arguments(callee: ast.Expr*) -> ast.Expr* {

@@ -8,4 +8,6 @@ struct List {
 
 fn make(cap: i64, dummy: T) -> List
 fn List.#push(v: T)
+fn List.#pop() -> T
+fn List.len() -> i64
 fn List.slice() -> T[]
