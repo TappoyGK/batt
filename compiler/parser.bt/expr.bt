@@ -259,6 +259,44 @@ fn Parser.#parse_operand() -> ast.Expr* {
         self->#next()
         return new ast.Expr.Result(tok.pos)
     }
+    if tok.kind == token.Kind.Embed {
+        self->#next()
+        let path_tok: token.Token = self->cur()
+        if path_tok.kind == token.Kind.InterpStart {
+            self->#fail(path_tok.pos, "embed path must be a constant string literal without interpolation")
+            return dummy_expr(tok.pos)
+        }
+        if path_tok.kind != token.Kind.String {
+            self->#fail(path_tok.pos, "expected string literal path after 'embed'")
+            return dummy_expr(tok.pos)
+        }
+        self->#next()
+        self->#expect(token.Kind.As)
+        if self->has_err {
+            return dummy_expr(tok.pos)
+        }
+        let type_tok: token.Token = self->cur()
+        if type_tok.kind == token.Kind.Ident && type_tok.lit.eq("text") {
+            self->#next()
+            return new ast.Expr.Embed(ast.EmbedExpr {
+                pos: tok.pos,
+                path: path_tok.lit,
+                is_bytes: false,
+            })
+        }
+        if type_tok.kind == token.Kind.Ident && type_tok.lit.eq("u8") {
+            self->#next()
+            self->#expect(token.Kind.LBrack)
+            self->#expect(token.Kind.RBrack)
+            return new ast.Expr.Embed(ast.EmbedExpr {
+                pos: tok.pos,
+                path: path_tok.lit,
+                is_bytes: true,
+            })
+        }
+        self->#fail(type_tok.pos, "expected 'text' or 'u8[]' after 'as' in embed expression")
+        return dummy_expr(tok.pos)
+    }
     if tok.kind == token.Kind.Self {
         self->#next()
         return new ast.Expr.SelfExpr(tok.pos)

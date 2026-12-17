@@ -413,6 +413,12 @@ struct CallExpr {
     pure_args: CallArg[],
 }
 
+struct EmbedExpr {
+    pos: diag.Pos,
+    path: text,
+    is_bytes: bool,
+}
+
 enum Expr {
     Ident(IdentExpr),
     Result(diag.Pos),
@@ -422,6 +428,7 @@ enum Expr {
     Bool(BoolLit),
     String(StringLit),
     Interp(InterpExpr),
+    Embed(EmbedExpr),
     StructLit(StructLit),
     Paren(ParenExpr),
     Deref(DerefExpr),

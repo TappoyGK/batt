@@ -12,9 +12,24 @@ struct Module {
     files: ast.SourceFile[],
 }
 
+struct EmbedAsset {
+    pkg_name: text,
+    rel_path: text,
+    bundle_name: text,
+    is_empty: bool,
+    is_valid_utf8: bool,
+    content: text,
+}
+
+enum EmbedResult {
+    Ok(EmbedAsset[]),
+    Err(diag.Diag),
+}
+
 enum LoadResult {
     Ok(Module[]),
     Err(diag.Diag),
 }
 
 fn load(fs: mut Fs*; main_sf: ast.SourceFile, graph: manifest.PackageGraph) -> LoadResult
+fn collect_embeds(fs: mut Fs*; main_sf: ast.SourceFile, mods: Module[], root_dir: text) -> EmbedResult

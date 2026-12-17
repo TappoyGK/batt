@@ -58,6 +58,8 @@ struct Emitter {
     inspect_helper_cnt: i64,
     slice_op_helpers: mut SliceOpEntry[],
     slice_op_cnt: i64,
+    embed_helpers: mut i64[],
+    embed_helper_cnt: i64,
     cur_indent: text,
 }
 
@@ -326,6 +328,47 @@ fn Emitter.#use_slice_op(op: text, macro_name: text, tid: i64) {
     }
     self->slice_op_helpers[self->slice_op_cnt] = SliceOpEntry { op: op, macro_name: macro_name, type_id: tid }
     self->slice_op_cnt = self->slice_op_cnt + 1
+}
+
+fn Emitter.#register_embed_helper(asset_idx: i64) -> text {
+    let mut i: i64 = 0
+    while i < self->embed_helper_cnt {
+        if self->embed_helpers[i] == asset_idx {
+            return "_batt_embed_#{asset_idx}"
+        }
+        i = i + 1
+    }
+    if self->embed_helper_cnt == self->embed_helpers.len() {
+        let nc: i64 = self->embed_helpers.len() * 2
+        let next: mut i64[] = new [0; nc]
+        let mut k: i64 = 0
+        while k < self->embed_helper_cnt {
+            next[k] = self->embed_helpers[k]
+            k = k + 1
+        }
+        self->embed_helpers = next
+    }
+    self->embed_helpers[self->embed_helper_cnt] = asset_idx
+    self->embed_helper_cnt = self->embed_helper_cnt + 1
+    return "_batt_embed_#{asset_idx}"
+}
+
+fn Emitter.#emit_embed_helpers(b: mut sb.StrBuf*) {
+    if self->embed_helper_cnt == 0 {
+        return
+    }
+    let mut i: i64 = 0
+    while i < self->embed_helper_cnt {
+        let idx: i64 = self->embed_helpers[i]
+        let bundle_name: text = self->prog.embeds[idx].bundle_name
+        b->#push_line("""
+            static const uint8_t _batt_embed_#{idx}[] = {
+            #embed "embeds/#{bundle_name}"
+            };
+            """)
+        i = i + 1
+    }
+    b->#push_byte('\n')
 }
 
 fn Emitter.#emit_slice_op_helpers(b: mut sb.StrBuf*) {

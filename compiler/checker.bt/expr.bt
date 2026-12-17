@@ -97,6 +97,12 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
         ast.Expr.String(_) => {
             return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: 0 }
         }
+        ast.Expr.Embed(e) => {
+            if e.is_bytes {
+                return ExprRes { typ: Type { is_ptr: false, is_slice: true, is_mut: false, type_id: self->u8_id }, is_mut: false, depth: 0 }
+            }
+            return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: 0 }
+        }
         ast.Expr.Interp(e) => {
             if self->in_contract {
                 self->#fail(e.pos, "string interpolation is not allowed inside a contract")

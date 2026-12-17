@@ -116,6 +116,7 @@ struct CheckedProgram {
     entries: EntryInfo[],
     funcs: FuncInfo[],
     main_func_ids: i64[],
+    embeds: loader.EmbedAsset[],
 }
 
 enum CheckResult {
@@ -123,4 +124,4 @@ enum CheckResult {
     Err(diag.Diag),
 }
 
-fn check_program(pf: ast.PlatformFile, mods: loader.Module[], sf: ast.SourceFile) -> CheckResult
+fn check_program(pf: ast.PlatformFile, mods: loader.Module[], sf: ast.SourceFile, embeds: loader.EmbedAsset[]) -> CheckResult

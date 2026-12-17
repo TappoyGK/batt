@@ -3,9 +3,9 @@ CFLAGS ?= -std=c23 -O2
 BUILD_DIR ?= tmp
 BATT ?= $(BUILD_DIR)/batt
 
-COMPILER_SRCS := $(wildcard compiler/batt.toml compiler/*.bh compiler/*.bt compiler/*/*.bt platforms/sys/* platforms/sys/impl/*)
+COMPILER_SRCS := $(wildcard compiler/batt.toml compiler/*.bh compiler/*.bt compiler/*/*.bt compiler/assets/* platforms/sys/* platforms/sys/impl/*)
 BOOTSTRAP_SRCS := $(wildcard bootstrap/*.c)
-BOOTSTRAP_HDRS := $(wildcard bootstrap/*.h)
+BOOTSTRAP_HDRS := $(wildcard bootstrap/*.h bootstrap/embeds/*)
 
 .PHONY: all bootstrap selfhost test loc update-bootstrap clean
 
@@ -47,7 +47,7 @@ loc: $(BATT)
 
 # Regenerate bootstrap C23 seed from current compiler/
 update-bootstrap: $(BATT)
-	rm -f bootstrap/*.c bootstrap/*.h
+	rm -rf bootstrap/*.c bootstrap/*.h bootstrap/embeds
 	$(BATT) emit -o bootstrap compiler
 	@echo "Updated bootstrap/ split C23 sources"
 

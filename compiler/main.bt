@@ -114,6 +114,7 @@ struct LoadedApp {
     sf: ast.SourceFile,
     pf: ast.PlatformFile,
     mods: loader.Module[],
+    embeds: loader.EmbedAsset[],
 }
 
 enum LoadAppResult {
@@ -173,12 +174,48 @@ fn load_app_from_graph(cli: mut Cli*, fs: mut Fs*; graph: manifest.PackageGraph)
             return LoadAppResult.Err
         }
     }
+    let loader.EmbedResult.Ok(embeds) = loader.collect_embeds(#fs; sf, mods, graph.root.dir) else {
+        loader.EmbedResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return LoadAppResult.Err
+        }
+    }
     return LoadAppResult.Ok(LoadedApp {
         graph: graph,
         sf: sf,
         pf: pf,
         mods: mods,
+        embeds: embeds,
     })
+}
+
+fn write_embed_assets(cli: mut Cli*, fs: mut Fs*; out_dir: text, embeds: loader.EmbedAsset[]) -> i64 {
+    let mut has_non_empty: bool = false
+    let mut i: i64 = 0
+    while i < embeds.len() {
+        if !embeds[i].is_empty {
+            has_non_empty = true
+            break
+        }
+        i = i + 1
+    }
+    if !has_non_empty {
+        return 0
+    }
+    let emb_dir: text = sb.path_join(out_dir, "embeds")
+    fs->#mkdir_all(emb_dir)
+    let mut j: i64 = 0
+    while j < embeds.len() {
+        if !embeds[j].is_empty {
+            let dst: text = sb.path_join(emb_dir, embeds[j].bundle_name)
+            let IoStatus.Ok = fs->#write_file(dst, embeds[j].content) else {
+                cli->#eprintln("error: failed to write embedded asset")
+                return 1
+            }
+        }
+        j = j + 1
+    }
+    return 0
 }
 
 fn inspect_load(cli: mut Cli*, fs: mut Fs*; target: text) -> i64 {
@@ -211,7 +248,7 @@ fn run_check(cli: mut Cli*, fs: mut Fs*; target: text) -> i64 {
         let LoadAppResult.Ok(app) = load_app_from_graph(#cli, #fs; graph) else {
             return 1
         }
-        let checker.CheckResult.Ok(_) = checker.check_program(app.pf, app.mods, app.sf) else {
+        let checker.CheckResult.Ok(_) = checker.check_program(app.pf, app.mods, app.sf, app.embeds) else {
             checker.CheckResult.Err(d) => {
                 cli->#eprintln(diag.format(d))
                 return 1
@@ -255,13 +292,16 @@ fn run_emit_bp(cli: mut Cli*, fs: mut Fs*; bp_path: text, out_path: text) -> i64
 }
 
 fn emit_loaded_app(cli: mut Cli*, fs: mut Fs*; app: LoadedApp, out_dir: text) -> i64 {
-    let checker.CheckResult.Ok(prog) = checker.check_program(app.pf, app.mods, app.sf) else {
+    let checker.CheckResult.Ok(prog) = checker.check_program(app.pf, app.mods, app.sf, app.embeds) else {
         checker.CheckResult.Err(d) => {
             cli->#eprintln(diag.format(d))
             return 1
         }
     }
     fs->#mkdir_all(out_dir)
+    if write_embed_assets(#cli, #fs; out_dir, app.embeds) != 0 {
+        return 1
+    }
     let hdr_name: text = "#{app.graph.plat.name}.h"
     let plat_hdr_name: text = "_batt_plat.h"
     let IoStatus.Ok = fs->#write_file(sb.path_join(out_dir, hdr_name), codegen.emit_header(app.pf, false)) else {
@@ -569,11 +609,14 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
     if out_path.len() == 0 {
         out_path = app.graph.root.name
     }
-    let checker.CheckResult.Ok(prog) = checker.check_program(app.pf, app.mods, app.sf) else {
+    let checker.CheckResult.Ok(prog) = checker.check_program(app.pf, app.mods, app.sf, app.embeds) else {
         checker.CheckResult.Err(d) => {
             cli->#eprintln(diag.format(d))
             return 1
         }
+    }
+    if write_embed_assets(#cli, #fs; tmp_dir, app.embeds) != 0 {
+        return 1
     }
 
     let m: manifest.Manifest = app.graph.plat
@@ -626,6 +669,12 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
 
     let mut plat_base_hash: HashState = hdr_hash
     plat_base_hash.#update_text(plat_hdr_code)
+    let mut ehi: i64 = 0
+    while ehi < app.embeds.len() {
+        plat_base_hash.#update_text(app.embeds[ehi].bundle_name)
+        plat_base_hash.#update_text(app.embeds[ehi].content)
+        ehi = ehi + 1
+    }
 
     let mut objs: mut text[] = new [""; 16]
     let mut obj_cnt: i64 = 0

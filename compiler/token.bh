@@ -42,6 +42,7 @@ enum Kind {
     Use = 35,
     Where = 36,
     While = 37,
+    Embed = 38,
 
     // Operators and punctuation
     Plus = 50,

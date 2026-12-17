@@ -40,6 +40,7 @@ fn kind_name(k: Kind) -> text {
         Kind.Use => { return "use" }
         Kind.Where => { return "where" }
         Kind.While => { return "while" }
+        Kind.Embed => { return "embed" }
         Kind.Plus => { return "+" }
         Kind.Minus => { return "-" }
         Kind.Star => { return "*" }
@@ -101,5 +102,6 @@ fn lookup_ident(s: text) -> Kind {
     if s.eq("use") { return Kind.Use }
     if s.eq("where") { return Kind.Where }
     if s.eq("while") { return Kind.While }
+    if s.eq("embed") { return Kind.Embed }
     return Kind.Ident
 }

@@ -7,3 +7,4 @@ enum LexResult {
 }
 
 fn lex(filename: text, src: text) -> LexResult
+fn is_valid_utf8(s: text) -> bool
