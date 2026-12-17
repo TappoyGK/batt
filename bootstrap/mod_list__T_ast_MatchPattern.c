@@ -29,33 +29,33 @@ batt_m_list__T_ast_MatchPattern_List batt_m_list__T_ast_MatchPattern_make(batt_a
     if (init_cap < INT64_C(4)) {
         init_cap = INT64_C(4);
     }
-    return ((batt_m_list__T_ast_MatchPattern_List){ .data = _batt_new_slice_fill_m_ast_MatchPattern(arena, dummy, init_cap, __FILE__, __LINE__), .used = INT64_C(0), .dummy = dummy });
+    return (batt_m_list__T_ast_MatchPattern_List){ .data = _batt_new_slice_fill_m_ast_MatchPattern(arena, dummy, init_cap, __FILE__, __LINE__), .used = INT64_C(0), .dummy = dummy };
 }
 
 void batt_m_list__T_ast_MatchPattern_List_push(batt_arena *arena, batt_m_list__T_ast_MatchPattern_List *self, batt_m_ast_MatchPattern v) {
-    if ((self->used) == ((int64_t)((self->data)).len)) {
-        batt_mut_slice_m_ast_MatchPattern next = _batt_new_slice_fill_m_ast_MatchPattern(arena, (self->dummy), batt_mul_i64(((int64_t)((self->data)).len), INT64_C(2)), __FILE__, __LINE__);
+    if (self->used == (int64_t)self->data.len) {
+        batt_mut_slice_m_ast_MatchPattern next = _batt_new_slice_fill_m_ast_MatchPattern(arena, self->dummy, batt_mul_i64((int64_t)self->data.len, INT64_C(2)), __FILE__, __LINE__);
         {
-            int64_t _batt_e_0 = (self->used);
+            int64_t _batt_e_0 = self->used;
             for (int64_t i = INT64_C(0); i < _batt_e_0; i++) {
-                _batt_mut_slice_set_m_ast_MatchPattern(next, i, _batt_mut_slice_get_m_ast_MatchPattern((self->data), i, __FILE__, __LINE__), __FILE__, __LINE__);
+                _batt_mut_slice_set_m_ast_MatchPattern(next, i, _batt_mut_slice_get_m_ast_MatchPattern(self->data, i, __FILE__, __LINE__), __FILE__, __LINE__);
             }
         }
         self->data = next;
     }
-    _batt_mut_slice_set_m_ast_MatchPattern(self->data, (self->used), v, __FILE__, __LINE__);
-    self->used = batt_add_i64((self->used), INT64_C(1));
+    _batt_mut_slice_set_m_ast_MatchPattern(self->data, self->used, v, __FILE__, __LINE__);
+    self->used = batt_add_i64(self->used, INT64_C(1));
 }
 
 batt_m_ast_MatchPattern batt_m_list__T_ast_MatchPattern_List_pop(batt_arena *, batt_m_list__T_ast_MatchPattern_List *self) {
-    self->used = batt_sub_i64((self->used), INT64_C(1));
-    return _batt_mut_slice_get_m_ast_MatchPattern((self->data), (self->used), __FILE__, __LINE__);
+    self->used = batt_sub_i64(self->used, INT64_C(1));
+    return _batt_mut_slice_get_m_ast_MatchPattern(self->data, self->used, __FILE__, __LINE__);
 }
 
 int64_t batt_m_list__T_ast_MatchPattern_List_len(batt_arena *, const batt_m_list__T_ast_MatchPattern_List *self) {
-    return (self->used);
+    return self->used;
 }
 
 batt_slice_m_ast_MatchPattern batt_m_list__T_ast_MatchPattern_List_slice(batt_arena *, const batt_m_list__T_ast_MatchPattern_List *self) {
-    return _batt_as_ro_slice_m_ast_MatchPattern(_batt_mut_slice_sub_m_ast_MatchPattern((self->data), INT64_C(0), true, (self->used), __FILE__, __LINE__));
+    return _batt_as_ro_slice_m_ast_MatchPattern(_batt_mut_slice_sub_m_ast_MatchPattern(self->data, INT64_C(0), true, self->used, __FILE__, __LINE__));
 }

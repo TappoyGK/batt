@@ -735,11 +735,9 @@ fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Exp
 fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
     match *call.callee {
         ast.Expr.Ident(id) => {
-            let mut fid: i64 = -1
+            let mut fid: i64 = self->find_func_in_list(self->main_func_ids->slice(), id.name)
             if self->cur_mod_idx >= 0 {
                 fid = self->find_func_in_list(self->modules[self->cur_mod_idx].all_func_ids, id.name)
-            } else {
-                fid = self->find_func_in_list(self->main_func_ids->slice(), id.name)
             }
             if fid < 0 {
                 self->#fail(id.pos, "undefined function '#{id.name}'")
@@ -857,15 +855,13 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 return empty_expr_res()
             }
 
-            let mut target_tid: i64 = -1
-            let mut can_mutate: bool = false
+            let mut target_tid: i64 = recv.typ.type_id
+            let mut can_mutate: bool = recv.typ.is_mut
             if sel.arrow {
                 if !recv.typ.is_ptr {
                     self->#fail(sel.pos, "cannot use '->' on non-pointer type")
                     return empty_expr_res()
                 }
-                target_tid = recv.typ.type_id
-                can_mutate = recv.typ.is_mut
             } else {
                 if recv.typ.is_ptr {
                     self->#fail(sel.pos, "direct selection on pointer type requires '->'")

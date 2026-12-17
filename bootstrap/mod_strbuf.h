@@ -26,10 +26,14 @@ extern batt_text batt_m_strbuf_path_dir(batt_arena *arena, batt_text p);
 extern batt_text batt_m_strbuf_path_base(batt_arena *arena, batt_text p);
 extern batt_text batt_m_strbuf_path_trim_ext(batt_arena *arena, batt_text p);
 
-static inline batt_m_strbuf_StrBuf _batt_call_fn_batt_m_strbuf_with_cap(batt_arena *arena, int64_t cap, _BATT_CONTRACT_AT_PARAMS) {
-#ifndef BATT_NO_CONTRACTS
-    _BATT_CONTRACT_AT((cap >= INT64_C(0)), "requires failed: with_cap", _batt_file, _batt_line);
-#endif
+#ifdef BATT_NO_CONTRACTS
+static inline batt_m_strbuf_StrBuf _batt_call_fn_batt_m_strbuf_with_cap(batt_arena *arena, int64_t cap, const char *, int) {
     return batt_m_strbuf_with_cap(arena, cap);
 }
+#else
+static inline batt_m_strbuf_StrBuf _batt_call_fn_batt_m_strbuf_with_cap(batt_arena *arena, int64_t cap, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT((cap >= INT64_C(0)), "requires failed: with_cap", _batt_file, _batt_line);
+    return batt_m_strbuf_with_cap(arena, cap);
+}
+#endif
 

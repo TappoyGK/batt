@@ -1040,30 +1040,37 @@ fn Emitter.#emit_refined_pred(b: mut sb.StrBuf*, nt: checker.NamedType) {
 }
 
 fn Emitter.#emit_struct_ctor(b: mut sb.StrBuf*, nt: checker.NamedType) {
-    b->#push_text("static inline #{nt.cname} _batt_ctor_#{nt.slice_key}(")
+    let pb: mut sb.StrBuf* = new sb.with_cap(128)
     for i, f in nt.fields {
-        if i > 0 { b->#push_text(", ") }
-        push_param_decl(#b, c_resolved_type(self->prog.types, f.typ), f.name)
+        if i > 0 { pb->#push_text(", ") }
+        push_param_decl(#pb, c_resolved_type(self->prog.types, f.typ), f.name)
     }
-    b->#push_line(", _BATT_CONTRACT_AT_PARAMS) {")
+    let params_str: text = pb->to_text()
+    let ib: mut sb.StrBuf* = new sb.with_cap(128)
+    for k, f in nt.fields {
+        if k > 0 { ib->#push_text(", ") }
+        ib->#push_text(".#{f.name} = #{f.name}")
+    }
+    let init_str: text = ib->to_text()
+
+    b->#push_line("""
+        #ifdef BATT_NO_CONTRACTS
+        static inline #{nt.cname} _batt_ctor_#{nt.slice_key}(#{params_str}, const char *, int) {
+            return (#{nt.cname}){ #{init_str} };
+        }
+        #else
+        static inline #{nt.cname} _batt_ctor_#{nt.slice_key}(#{params_str}, const char *_batt_file, int _batt_line) {
+        """)
     for f in nt.fields {
         if is_refined_type(self->prog.types, f.typ) {
             let rkey: text = self->prog.types[f.typ.type_id].slice_key
-            b->#push_line("""
-                #ifndef BATT_NO_CONTRACTS
-                    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(#{f.name}), "refinement failed: #{rkey}", _batt_file, _batt_line);
-                #endif
-                """)
+            b->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(#{f.name}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
         }
-    }
-    b->#push_text("    return (#{nt.cname}){ ")
-    for k, f in nt.fields {
-        if k > 0 { b->#push_text(", ") }
-        b->#push_text(".#{f.name} = #{f.name}")
     }
     b->#push_line("""
-         };
+            return (#{nt.cname}){ #{init_str} };
         }
+        #endif
         """)
     b->#push_byte('\n')
 }
@@ -1073,14 +1080,14 @@ fn Emitter.#emit_param_refinements(b: mut sb.StrBuf*, ast_sig: ast.Signature, si
         let pt: checker.Type = sig.pure_params[i]
         if !p.name.eq("_") && is_refined_type(self->prog.types, pt) {
             let rkey: text = self->prog.types[pt.type_id].slice_key
-            b->#push_line("#ifndef BATT_NO_CONTRACTS")
             if at_call_site {
                 b->#push_line("#{indent}_BATT_CONTRACT_AT(_batt_pred_#{rkey}(#{p.name}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
             } else {
+                b->#push_line("#ifndef BATT_NO_CONTRACTS")
                 push_line_directive(#b, self->emit_lines, p.pos.file, p.pos.line)
                 b->#push_line("#{indent}_BATT_CONTRACT(_batt_pred_#{rkey}(#{p.name}), \"refinement failed: #{rkey}\");")
+                b->#push_line("#endif")
             }
-            b->#push_line("#endif")
         }
     }
 }
@@ -1123,18 +1130,18 @@ fn Emitter.#emit_contract_list(b: mut sb.StrBuf*, contracts: ast.ContractClause[
             let cond: EmittedExpr = self->#emit_expr(cl.cond)
             let mut kind_s: text = "requires"
             if want_ensures { kind_s = "ensures" }
-            b->#push_line("#ifndef BATT_NO_CONTRACTS")
             if at_call_site {
                 b->#push_text("#{indent}_BATT_CONTRACT_AT(#{cond.code}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
                 b->#push_line("\", _batt_file, _batt_line);")
             } else {
+                b->#push_line("#ifndef BATT_NO_CONTRACTS")
                 push_line_directive(#b, self->emit_lines, cl.pos.file, cl.pos.line)
                 b->#push_text("#{indent}_BATT_CONTRACT(#{cond.code}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
                 b->#push_line("\");")
+                b->#push_line("#endif")
             }
-            b->#push_line("#endif")
         }
     }
 }

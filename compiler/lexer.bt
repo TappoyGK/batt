@@ -780,7 +780,7 @@ fn lex(filename: text, src: text) -> LexResult {
         if ch == '"' {
             let mut is_ml: bool = false
             let mut ml_indent: text = ""
-            let mut sr: StrScanRes = StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(p, "") }
+            let mut sr: StrScanRes = scan_string_part(filename, src, i + 1, line, col + 1, p)
             if is_triple_at(src, i, '"') {
                 is_ml = true
                 let mut body_i: i64 = i + 3
@@ -800,8 +800,6 @@ fn lex(filename: text, src: text) -> LexResult {
                 }
                 ml_indent = ind_res.indent
                 sr = scan_multiline_part(filename, src, body_i, body_line, 1, p, ml_indent, true, false)
-            } else {
-                sr = scan_string_part(filename, src, i + 1, line, col + 1, p)
             }
             if !sr.ok {
                 return LexResult.Err(sr.err)
@@ -957,11 +955,9 @@ fn lex(filename: text, src: text) -> LexResult {
                     tokens.#push(token.Token { kind: token.Kind.RBrace, lit: "}", pos: p })
                 } else {
                     interp_depth = interp_depth - 1
-                    let mut sr: StrScanRes = StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(p, "") }
+                    let mut sr: StrScanRes = scan_string_part(filename, src, i + 1, line, col + 1, p)
                     if top.is_multiline {
                         sr = scan_multiline_part(filename, src, i + 1, line, col + 1, p, top.indent_prefix, false, true)
-                    } else {
-                        sr = scan_string_part(filename, src, i + 1, line, col + 1, p)
                     }
                     if !sr.ok {
                         return LexResult.Err(sr.err)

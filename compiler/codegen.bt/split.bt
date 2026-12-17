@@ -129,7 +129,20 @@ fn Emitter.#emit_func_wrapper(b: mut sb.StrBuf*, fi_idx: i64) {
     let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false)
     let arg_names: text = format_arg_names(fi.decl.sig, func_leading_args(fi))
     let ret_ct: text = c_resolved_return_type(self->prog.types, fi.sig)
-    b->#push_line("static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, _BATT_CONTRACT_AT_PARAMS) {")
+    b->#push_line("""
+        #ifdef BATT_NO_CONTRACTS
+        static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *, int) {
+        """)
+    if !fi.sig.has_return {
+        b->#push_line("    #{fi.cname}(#{arg_names});")
+    } else {
+        b->#push_line("    return #{fi.cname}(#{arg_names});")
+    }
+    b->#push_line("""
+        }
+        #else
+        static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
+        """)
     self->#emit_param_refinements(#b, fi.decl.sig, fi.sig, true, "    ")
     self->#emit_func_contracts(#b, fi, false, true, "    ")
     if !fi.sig.has_return {
@@ -137,7 +150,11 @@ fn Emitter.#emit_func_wrapper(b: mut sb.StrBuf*, fi_idx: i64) {
     } else {
         b->#push_line("    return #{fi.cname}(#{arg_names});")
     }
-    b->#push_line("}\n")
+    b->#push_line("""
+        }
+        #endif
+
+        """)
 }
 
 fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
@@ -277,7 +294,20 @@ fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_li
                 let ret_ct: text = c_resolved_return_type(prog.types, op.sig)
                 let label: text = "#{nt.name}.#{op.name}"
 
-                b->#push_line("static inline #{ret_ct} _batt_call_#{nt.name}_#{op.name}(#{fp.params_str}, _BATT_CONTRACT_AT_PARAMS) {")
+                b->#push_line("""
+                    #ifdef BATT_NO_CONTRACTS
+                    static inline #{ret_ct} _batt_call_#{nt.name}_#{op.name}(#{fp.params_str}, const char *, int) {
+                    """)
+                if !op.sig.has_return {
+                    b->#push_line("    batt_#{nt.name}_#{op.name}(#{arg_names});")
+                } else {
+                    b->#push_line("    return batt_#{nt.name}_#{op.name}(#{arg_names});")
+                }
+                b->#push_line("""
+                    }
+                    #else
+                    static inline #{ret_ct} _batt_call_#{nt.name}_#{op.name}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
+                    """)
                 em->#emit_param_refinements(#b, op.decl.sig, op.sig, true, "    ")
                 em->#emit_contract_list(#b, op.decl.contracts, false, true, label, "    ")
                 if !op.sig.has_return {
@@ -287,16 +317,16 @@ fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_li
                     b->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = batt_#{nt.name}_#{op.name}(#{arg_names});")
                     if is_refined_type(prog.types, op.sig.return_type) {
                         let rkey: text = prog.types[op.sig.return_type.type_id].slice_key
-                        b->#push_line("""
-                            #ifndef BATT_NO_CONTRACTS
-                                _BATT_CONTRACT_AT(_batt_pred_#{rkey}(_batt_result), "refinement failed: #{rkey}", _batt_file, _batt_line);
-                            #endif
-                            """)
+                        b->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
                     }
                     em->#emit_contract_list(#b, op.decl.contracts, true, true, label, "    ")
                     b->#push_line("    return _batt_result;")
                 }
-                b->#push_line("}\n")
+                b->#push_line("""
+                    }
+                    #endif
+
+                    """)
             }
         }
     }

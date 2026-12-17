@@ -381,15 +381,13 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
         ast.Stmt.Assign(s) => {
             match s.target {
                 ast.AssignTarget.PtrField(pf) => {
-                    let mut pt: Type = void_type()
+                    let mut pt: Type = self->cur_method_self
                     let mut p_depth: i64 = 0
                     if pf.ptr_name.eq("self") {
                         if !self->has_method_self {
                             self->#fail(s.pos, "'self' can only be used inside a method")
                             return
                         }
-                        pt = self->cur_method_self
-                        p_depth = 0
                     } else {
                         if pf.ptr_name.eq("_") {
                             self->#fail(s.pos, "cannot assign to '_'")
@@ -803,8 +801,6 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     self->#fail(ast.expr_pos(*s.end_expr), "for range end must be i64")
                     return
                 }
-                val_t_res = i64_t
-                val_depth = 0
             } else {
                 let ir: ExprRes = self->#check_expr(s.iter_expr)
                 if self->has_err { return }

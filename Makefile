@@ -2,12 +2,14 @@ CC ?= clang
 CFLAGS ?= -std=c23 -O2
 BUILD_DIR ?= tmp
 BATT ?= $(BUILD_DIR)/batt
+CLANG_TIDY ?= $(shell command -v clang-tidy 2>/dev/null || (command -v brew >/dev/null 2>&1 && echo "$$(brew --prefix llvm)/bin/clang-tidy"))
+CPPCHECK ?= $(shell command -v cppcheck 2>/dev/null)
 
 COMPILER_SRCS := $(wildcard compiler/batt.toml compiler/*.bh compiler/*.bt compiler/*/*.bt compiler/assets/* platforms/sys/* platforms/sys/impl/*)
 BOOTSTRAP_SRCS := $(wildcard bootstrap/*.c)
 BOOTSTRAP_HDRS := $(wildcard bootstrap/*.h bootstrap/embeds/*)
 
-.PHONY: all bootstrap selfhost test loc update-bootstrap clean
+.PHONY: all bootstrap selfhost test lint loc update-bootstrap clean
 
 all: $(BATT)
 
@@ -39,6 +41,14 @@ selfhost: $(BATT)
 # Run full Go-free test suite (includes 3-stage self-host fixed-point check)
 test: $(BATT)
 	bash tests/run_tests.sh $(BATT)
+
+# Run C23 linters (clang-tidy + cppcheck) on bootstrap/ and platforms/sys/impl/sys.c
+lint:
+	@test -x "$(CLANG_TIDY)" || { echo "error: clang-tidy not found (install llvm)"; exit 1; }
+	@test -x "$(CPPCHECK)" || { echo "error: cppcheck not found (install cppcheck)"; exit 1; }
+	"$(CLANG_TIDY)" $(BOOTSTRAP_SRCS) platforms/sys/impl/sys.c -- -std=c23 -I bootstrap
+	"$(CPPCHECK)" --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I bootstrap $(BOOTSTRAP_SRCS) platforms/sys/impl/sys.c
+	"$(CPPCHECK)" --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I bootstrap platforms/sys/impl/sys.c
 
 # Count repository lines of code using examples/loc
 LOC_TARGETS ?= compiler platforms examples docs tests CHANGELOG.md Makefile
