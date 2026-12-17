@@ -1,9 +1,13 @@
 platform sys
 use ast
 use diag
+use manifest
 
 struct Module {
     name: text,
+    pkg_name: text,
+    mod_name: text,
+    pkg_dir: text,
     header: ast.HeaderFile,
     files: ast.SourceFile[],
 }
@@ -13,4 +17,4 @@ enum LoadResult {
     Err(diag.Diag),
 }
 
-fn load(fs: mut Fs*; main_sf: ast.SourceFile, main_dir: text, platform_modules_dir: text) -> LoadResult
+fn load(fs: mut Fs*; main_sf: ast.SourceFile, graph: manifest.PackageGraph) -> LoadResult

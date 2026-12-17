@@ -145,6 +145,7 @@ struct batt_m_ast_ContractClause {
 };
 struct batt_m_ast_UseDecl {
     batt_m_diag_Pos pos;
+    batt_text pkg_name;
     batt_text name;
     batt_text alias;
 };

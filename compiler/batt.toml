@@ -1,0 +1,11 @@
+[package]
+name = "batt"
+version = "0.3.0"
+kind = "app"
+
+[app]
+entry = "main.bt"
+platform = "sys"
+
+[dependencies.sys]
+path = "../platforms/sys"

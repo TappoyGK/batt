@@ -1870,7 +1870,7 @@ static batt_m_checker_ModuleInfo batt_m_checker_fn_dummy_module_info(batt_arena 
     batt_slice_m_ast_FuncSigDecl ef = ((batt_slice_m_ast_FuncSigDecl){ .ptr = NULL, .len = 0 });
     batt_slice_m_ast_SourceFile esf = ((batt_slice_m_ast_SourceFile){ .ptr = NULL, .len = 0 });
     batt_slice_i64 ei = ((batt_slice_i64){ .ptr = NULL, .len = 0 });
-    return ((batt_m_checker_ModuleInfo){ .name = BATT_TEXT(""), .mod_ast = ((batt_m_loader_Module){ .name = BATT_TEXT(""), .header = ((batt_m_ast_HeaderFile){ .filename = BATT_TEXT(""), .platform_pos = zpos, .platform_name = BATT_TEXT(""), .uses = eu, .types = et, .structs = es, .enums = ee, .func_sigs = ef }), .files = esf }), .pub_type_ids = ei, .all_type_ids = ei, .pub_func_ids = ei, .all_func_ids = ei });
+    return ((batt_m_checker_ModuleInfo){ .name = BATT_TEXT(""), .mod_ast = ((batt_m_loader_Module){ .name = BATT_TEXT(""), .pkg_name = BATT_TEXT(""), .mod_name = BATT_TEXT(""), .pkg_dir = BATT_TEXT(""), .header = ((batt_m_ast_HeaderFile){ .filename = BATT_TEXT(""), .platform_pos = zpos, .platform_name = BATT_TEXT(""), .uses = eu, .types = et, .structs = es, .enums = ee, .func_sigs = ef }), .files = esf }), .pub_type_ids = ei, .all_type_ids = ei, .pub_func_ids = ei, .all_func_ids = ei });
 }
 
 static batt_m_checker_VarInfo batt_m_checker_fn_dummy_var(batt_arena *arena) {
@@ -2088,12 +2088,24 @@ static void batt_m_checker_Checker_set_uses(batt_arena *arena, batt_m_checker_Ch
         self->cur_uses = empty;
         return;
     }
+    batt_text owner_pkg = BATT_TEXT("");
+    if ((self->cur_mod_idx) >= INT64_C(0)) {
+        owner_pkg = ((_batt_mut_slice_get_m_checker_ModuleInfo((self->modules), (self->cur_mod_idx), __FILE__, __LINE__).mod_ast).pkg_name);
+    }
     batt_mut_slice_m_checker_UseBinding out = _batt_new_slice_fill_m_checker_UseBinding(arena, dummy, ((int64_t)(uses).len), __FILE__, __LINE__);
     int64_t cnt = INT64_C(0);
     int64_t i = INT64_C(0);
     while (i < ((int64_t)(uses).len)) {
         batt_m_ast_UseDecl u = _batt_slice_get_m_ast_UseDecl(uses, i, __FILE__, __LINE__);
-        int64_t mi = batt_m_checker_Checker_find_module_by_name(arena, self, (u.name));
+        batt_text tpkg = (u.pkg_name);
+        if (batt_text_len(tpkg) == INT64_C(0)) {
+            tpkg = owner_pkg;
+        }
+        batt_text canon = (u.name);
+        if (batt_text_len(tpkg) > INT64_C(0)) {
+            canon = batt_text_join(arena, (const batt_text[]){ tpkg, BATT_TEXT("__"), (u.name) }, 3);
+        }
+        int64_t mi = batt_m_checker_Checker_find_module_by_name(arena, self, canon);
         if (mi < INT64_C(0)) {
             batt_m_checker_Checker_fail(arena, self, (u.pos), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined module '"), (u.name), BATT_TEXT("'") }, 3));
             return;

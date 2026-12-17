@@ -1,0 +1,8 @@
+[package]
+name = "sys"
+version = "0.3.0"
+kind = "platform"
+
+[platform]
+bp = "sys.bp"
+impl = ["impl/sys.c"]

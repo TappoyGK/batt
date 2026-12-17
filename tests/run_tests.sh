@@ -107,22 +107,43 @@ check_parse_err "unterminated_str" ".bt" 'fn f() -> text { return "abc\n}\n' "un
 check_parse_err "mut_no_ref" ".bt" 'fn f(x: mut i64) {}\n' "'mut' type requires pointer"
 check_parse_err "bad_bp" ".bp" 'let x = 1\n' "expected platform declaration"
 
+make_sys_pkg() {
+    local dir="$1" entry="${2:-main.bt}"
+    mkdir -p "$dir"
+    cat > "$dir/batt.toml" <<EOF
+[package]
+name = "test_app"
+version = "0.1.0"
+kind = "app"
+
+[app]
+entry = "$entry"
+platform = "sys"
+
+[dependencies.sys]
+path = "$ROOT/platforms/sys"
+EOF
+}
+
 echo "=== 3. Manifest & Module Loader ==="
-load_out="$("$BATT" load -P "$ROOT/platforms" "$ROOT/compiler/main.bt")"
-assert_contains "load compiler" "$load_out" "platform sys (0.1.0): 11 modules"
+load_out="$("$BATT" load "$ROOT/compiler")"
+assert_contains "load compiler" "$load_out" "platform sys (0.3.0): 11 modules"
 assert_contains "load compiler codegen" "$load_out" "  codegen (6 files)"
 
-loc_load_out="$(BATT_PLATFORM_PATH="$ROOT/examples" "$BATT" load "$ROOT/examples/loc/loc.bt")"
-assert_contains "load loc via env" "$loc_load_out" "platform loc (0.1.0): 2 modules"
+loc_load_out="$("$BATT" load "$ROOT/examples/loc")"
+assert_contains "load loc" "$loc_load_out" "platform loc (0.1.0): 2 modules"
 
-mkdir -p "$WORK/cyc"
+plat_hdr_out="$("$BATT" emit "$ROOT/platforms/sys")"
+assert_contains "emit platform package header" "$plat_hdr_out" "batt_app_main"
+
+make_sys_pkg "$WORK/cyc" "main.bt"
 printf 'use b\nfn fa() -> i64\n' > "$WORK/cyc/a.bh"
 printf 'fn fa() -> i64 { return 1 }\n' > "$WORK/cyc/a.bt"
 printf 'use a\nfn fb() -> i64\n' > "$WORK/cyc/b.bh"
 printf 'fn fb() -> i64 { return 2 }\n' > "$WORK/cyc/b.bt"
 printf 'platform sys\nuse a\nfn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }\n' > "$WORK/cyc/main.bt"
 set +e
-cyc_out="$("$BATT" load -P "$ROOT/platforms" "$WORK/cyc/main.bt" 2>&1)"
+cyc_out="$("$BATT" load "$WORK/cyc" 2>&1)"
 cyc_rc=$?
 set -e
 if [ "$cyc_rc" -ne 0 ]; then
@@ -131,18 +152,103 @@ else
     fail "load cyclic error" "expected error"
 fi
 
+# Cyclic package dependency error
+mkdir -p "$WORK/pcyc_a" "$WORK/pcyc_b"
+cat > "$WORK/pcyc_a/batt.toml" <<EOF
+[package]
+name = "pcyc_a"
+version = "0.1.0"
+kind = "lib"
+
+[dependencies.pcyc_b]
+path = "../pcyc_b"
+EOF
+cat > "$WORK/pcyc_b/batt.toml" <<EOF
+[package]
+name = "pcyc_b"
+version = "0.1.0"
+kind = "lib"
+
+[dependencies.pcyc_a]
+path = "../pcyc_a"
+EOF
+set +e
+pcyc_out="$("$BATT" check "$WORK/pcyc_a" 2>&1)"
+pcyc_rc=$?
+set -e
+if [ "$pcyc_rc" -ne 0 ]; then
+    assert_contains "cyclic package dep error" "$pcyc_out" "cyclic package dependency"
+else
+    fail "cyclic package dep error" "expected error"
+fi
+
+# External lib package dependency & use pkg.mod [as alias]
+mkdir -p "$WORK/mylib" "$WORK/lib_app"
+cat > "$WORK/mylib/batt.toml" <<'EOF'
+[package]
+name = "mylib"
+version = "0.1.0"
+kind = "lib"
+EOF
+printf 'fn dbl(x: i64) -> i64\n' > "$WORK/mylib/helper.bh"
+printf 'fn dbl(x: i64) -> i64 { return x * 2 }\n' > "$WORK/mylib/helper.bt"
+printf 'fn quad(x: i64) -> i64\n' > "$WORK/mylib/math.bh"
+printf 'use helper\nfn quad(x: i64) -> i64 { return helper.dbl(helper.dbl(x)) }\n' > "$WORK/mylib/math.bt"
+cat > "$WORK/lib_app/batt.toml" <<EOF
+[package]
+name = "lib_app"
+version = "0.1.0"
+kind = "app"
+
+[app]
+entry = "main.bt"
+platform = "sys"
+
+[dependencies.sys]
+path = "$ROOT/platforms/sys"
+
+[dependencies.mylib]
+path = "../mylib"
+EOF
+cat > "$WORK/lib_app/main.bt" <<'EOF'
+platform sys
+use mylib.math
+use mylib.math as m
+
+fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    cli->#println("quad=#{math.quad(3)}|#{m.quad(5)}")
+    return 0
+}
+EOF
+lib_out="$("$BATT" run "$WORK/lib_app")"
+assert_contains "external lib pkg use pkg.mod" "$lib_out" "quad=12|20"
+
+# Undeclared external package dependency error
+make_sys_pkg "$WORK/undecl_dep" "main.bt"
+printf 'platform sys\nuse unknown.mod\nfn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }\n' > "$WORK/undecl_dep/main.bt"
+set +e
+ud_out="$("$BATT" check "$WORK/undecl_dep" 2>&1)"
+ud_rc=$?
+set -e
+if [ "$ud_rc" -ne 0 ]; then
+    assert_contains "undeclared dep error" "$ud_out" "does not declare dependency 'unknown'"
+else
+    fail "undeclared dep error" "expected error"
+fi
+
 echo "=== 4. Type Checker & Static Safety ==="
-"$BATT" check -P "$ROOT/platforms" "$ROOT/compiler/main.bt" && pass "check compiler"
-"$BATT" check -P "$ROOT/examples" "$ROOT/examples/hello/hello.bt" && pass "check hello"
-"$BATT" check -P "$ROOT/examples" "$ROOT/examples/loc/loc.bt" && pass "check loc"
+"$BATT" check "$ROOT/compiler" && pass "check compiler"
+"$BATT" check "$ROOT/examples/hello" && pass "check hello"
+"$BATT" check "$ROOT/examples/loc" && pass "check loc"
 
 check_err() {
     local name="$1" src="$2" want="$3"
-    local f="$WORK/c_${name}.bt"
-    printf '%s\n' "$src" > "$f"
+    local d="$WORK/c_${name}"
+    make_sys_pkg "$d" "main.bt"
+    printf '%s\n' "$src" > "$d/main.bt"
     set +e
     local out
-    out="$("$BATT" check -P "$ROOT/platforms" "$f" 2>&1)"
+    out="$("$BATT" check "$d" 2>&1)"
     local rc=$?
     set -e
     if [ "$rc" -ne 0 ]; then
@@ -352,13 +458,14 @@ fn f(a: A) -> i64 {
 fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "if let pattern type does not match target enum"
 
 echo "=== 5. Examples & Runtime Checks ==="
-hello_out="$("$BATT" run -P "$ROOT/examples" "$ROOT/examples/hello/hello.bt")"
+hello_out="$("$BATT" run "$ROOT/examples/hello")"
 assert_eq "run hello" "$hello_out" "Hello, world!"
 
-loc_out="$("$BATT" run -P "$ROOT/examples" "$ROOT/examples/loc/loc.bt" -- "$ROOT/examples/hello")"
+loc_out="$("$BATT" run "$ROOT/examples/loc" -- "$ROOT/examples/hello")"
 assert_contains "run loc" "$loc_out" "Total"
 
-cat > "$WORK/rtcheck.bt" <<'EOF'
+make_sys_pkg "$WORK/rtcheck" "main.bt"
+cat > "$WORK/rtcheck/main.bt" <<'EOF'
 platform sys
 fn positive(n: i64) -> i64
     requires n > 0
@@ -380,7 +487,7 @@ fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
 EOF
 
 set +e
-rt1="$("$BATT" run -P "$ROOT/platforms" "$WORK/rtcheck.bt" 2>&1)"
+rt1="$("$BATT" run "$WORK/rtcheck" 2>&1)"
 rc1=$?
 set -e
 if [ "$rc1" -ne 0 ]; then
@@ -389,7 +496,7 @@ else
     fail "runtime default requires" "expected failure"
 fi
 
-"$BATT" build --no-contracts -P "$ROOT/platforms" -o "$WORK/rtcheck_nc" "$WORK/rtcheck.bt"
+"$BATT" build --no-contracts -o "$WORK/rtcheck_nc" "$WORK/rtcheck"
 "$WORK/rtcheck_nc" && pass "runtime --no-contracts skips requires"
 
 set +e
@@ -413,7 +520,8 @@ else
 fi
 
 # String escapes, interpolation, to_text(), and inspect()
-cat > "$WORK/str_interp.bt" <<'EOF'
+make_sys_pkg "$WORK/str_interp" "main.bt"
+cat > "$WORK/str_interp/main.bt" <<'EOF'
 platform sys
 
 enum Color { Red, Blue }
@@ -459,14 +567,15 @@ fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
     return 0
 }
 EOF
-interp_out="$("$BATT" run -P "$ROOT/platforms" "$WORK/str_interp.bt")"
+interp_out="$("$BATT" run "$WORK/str_interp")"
 assert_contains "str escapes" "$interp_out" 'esc=a	b"c\d#{x}'
 assert_contains "str interp builtins" "$interp_out" 'vals=-42,65,true,false,hi,7'
 assert_contains "str interp struct & nested" "$interp_out" 'pt=Point { x: 1, y: 2 } lit=Point { x: 3, y: 4 } nested=in"ner'
 assert_contains "builtin inspect" "$interp_out" 'insp=Color.Blue|Opt.None|Opt.Some(9)|[10, 20]|Point { x: 1, y: 2 }|"a\nb"'
 
 # Match wildcard (_) and OR patterns (|)
-cat > "$WORK/match_ext.bt" <<'EOF'
+make_sys_pkg "$WORK/match_ext" "main.bt"
+cat > "$WORK/match_ext/main.bt" <<'EOF'
 platform sys
 
 enum Kind {
@@ -504,12 +613,13 @@ fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
     return 0
 }
 EOF
-match_out="$("$BATT" run -P "$ROOT/platforms" "$WORK/match_ext.bt")"
+match_out="$("$BATT" run "$WORK/match_ext")"
 assert_contains "match wildcard and or int enum" "$match_out" "ab|ab|other|other"
 assert_contains "match or tagged enum" "$match_out" "int:7|tb|tb|empty"
 
 # let ... else (block & arm forms) and if let
-cat > "$WORK/let_else.bt" <<'EOF'
+make_sys_pkg "$WORK/let_else" "main.bt"
+cat > "$WORK/let_else/main.bt" <<'EOF'
 platform sys
 
 enum Res {
@@ -575,14 +685,15 @@ fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
     return 0
 }
 EOF
-le_out="$("$BATT" run -P "$ROOT/platforms" "$WORK/let_else.bt")"
+le_out="$("$BATT" run "$WORK/let_else")"
 assert_contains "let else block form" "$le_out" "blk=10|-1|-1"
 assert_contains "let else arm form" "$le_out" "arm=ok:9|nf|err:boom"
 assert_contains "if let and else if let" "$le_out" "ifl=some:3|none|ok:1|err:e|nf"
 assert_contains "let else continue in loop" "$le_out" "sum=10"
 
 # Multiline template ("""...""") and raw ('''...''') strings
-cat > "$WORK/multiline_str.bt" <<'EOF'
+make_sys_pkg "$WORK/multiline_str" "main.bt"
+cat > "$WORK/multiline_str/main.bt" <<'EOF'
 platform sys
 
 fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
@@ -619,23 +730,23 @@ fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
     return 0
 }
 EOF
-ml_out="$("$BATT" run -P "$ROOT/platforms" "$WORK/multiline_str.bt")"
+ml_out="$("$BATT" run "$WORK/multiline_str")"
 assert_contains "multiline template" "$ml_out" 'tpl="hello \"batt\"\n  indent \"\"keep\"\" #{raw}\n\ncount=3"'
 assert_contains "multiline empty" "$ml_out" "empty=0|0"
 assert_contains "multiline raw" "$ml_out" 'raw="#include <stdio.h>\nint f(void) {\n    printf(\"a\\nb '\''c'\'' '\'''\''d'\'''\'' #{name}\\n\");\n}"'
 assert_contains "multiline nested" "$ml_out" 'nested="outer=inner=3!"'
 
 # Verify --unchecked build of compiler itself works (regression check for ProcOutput stdout/stderr macro collision)
-"$BATT" build --unchecked -P "$ROOT/platforms" -o "$WORK/batt_unchecked" "$ROOT/compiler/main.bt" && pass "build compiler --unchecked"
+"$BATT" build --unchecked -o "$WORK/batt_unchecked" "$ROOT/compiler" && pass "build compiler --unchecked"
 uc_ver="$("$WORK/batt_unchecked" version)"
 assert_contains "run compiler --unchecked" "$uc_ver" "batt 0.3."
 
 echo "=== 6. 3-Stage Self-Host Fixed Point ==="
-"$BATT" build -P "$ROOT/platforms" -o "$WORK/s2" "$ROOT/compiler/main.bt"
-"$WORK/s2" build -P "$ROOT/platforms" -o "$WORK/s3" "$ROOT/compiler/main.bt"
-"$BATT" emit -P "$ROOT/platforms" -o "$WORK/s1_out" "$ROOT/compiler/main.bt"
-"$WORK/s2" emit -P "$ROOT/platforms" -o "$WORK/s2_out" "$ROOT/compiler/main.bt"
-"$WORK/s3" emit -P "$ROOT/platforms" -o "$WORK/s3_out" "$ROOT/compiler/main.bt"
+"$BATT" build -o "$WORK/s2" "$ROOT/compiler"
+"$WORK/s2" build -o "$WORK/s3" "$ROOT/compiler"
+"$BATT" emit -o "$WORK/s1_out" "$ROOT/compiler"
+"$WORK/s2" emit -o "$WORK/s2_out" "$ROOT/compiler"
+"$WORK/s3" emit -o "$WORK/s3_out" "$ROOT/compiler"
 diff -ru "$WORK/s1_out" "$WORK/s2_out" && diff -ru "$WORK/s2_out" "$WORK/s3_out" && pass "selfhost split C23 fixed point"
 if clang -std=c23 -fsyntax-only -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Werror -I "$WORK/s1_out" "$WORK"/s1_out/*.c; then
     pass "generated C23 strict zero warnings"

@@ -3,7 +3,7 @@ CFLAGS ?= -std=c23 -O2
 BUILD_DIR ?= tmp
 BATT ?= $(BUILD_DIR)/batt
 
-COMPILER_SRCS := $(wildcard compiler/*.bh compiler/*.bt compiler/*/*.bt platforms/sys/* platforms/sys/impl/*)
+COMPILER_SRCS := $(wildcard compiler/batt.toml compiler/*.bh compiler/*.bt compiler/*/*.bt platforms/sys/* platforms/sys/impl/*)
 BOOTSTRAP_SRCS := $(wildcard bootstrap/*.c)
 BOOTSTRAP_HDRS := $(wildcard bootstrap/*.h)
 
@@ -20,18 +20,18 @@ $(BUILD_DIR)/batt_stage0: $(BOOTSTRAP_SRCS) $(BOOTSTRAP_HDRS) platforms/sys/impl
 
 # Real file target: only rebuilds tmp/batt when compiler/ or platforms/sys/ changes
 $(BATT): $(BUILD_DIR)/batt_stage0 $(COMPILER_SRCS)
-	$(BUILD_DIR)/batt_stage0 build -P platforms -o $(BATT) compiler/main.bt
+	$(BUILD_DIR)/batt_stage0 build -o $(BATT) compiler
 
 bootstrap: $(BATT)
 
 # 3-stage self-hosting fixed-point verification
 selfhost: $(BATT)
 	rm -rf $(BUILD_DIR)/s1 $(BUILD_DIR)/s2 $(BUILD_DIR)/s3
-	$(BATT) build -P platforms -o $(BUILD_DIR)/batt_s2 compiler/main.bt
-	$(BUILD_DIR)/batt_s2 build -P platforms -o $(BUILD_DIR)/batt_s3 compiler/main.bt
-	$(BATT) emit -P platforms -o $(BUILD_DIR)/s1 compiler/main.bt
-	$(BUILD_DIR)/batt_s2 emit -P platforms -o $(BUILD_DIR)/s2 compiler/main.bt
-	$(BUILD_DIR)/batt_s3 emit -P platforms -o $(BUILD_DIR)/s3 compiler/main.bt
+	$(BATT) build -o $(BUILD_DIR)/batt_s2 compiler
+	$(BUILD_DIR)/batt_s2 build -o $(BUILD_DIR)/batt_s3 compiler
+	$(BATT) emit -o $(BUILD_DIR)/s1 compiler
+	$(BUILD_DIR)/batt_s2 emit -o $(BUILD_DIR)/s2 compiler
+	$(BUILD_DIR)/batt_s3 emit -o $(BUILD_DIR)/s3 compiler
 	diff -ru $(BUILD_DIR)/s1 $(BUILD_DIR)/s2
 	diff -ru $(BUILD_DIR)/s2 $(BUILD_DIR)/s3
 	@echo "SELF-HOST FIXED POINT OK"
@@ -43,12 +43,12 @@ test: $(BATT)
 # Count repository lines of code using examples/loc
 LOC_TARGETS ?= compiler platforms examples docs tests CHANGELOG.md Makefile
 loc: $(BATT)
-	$(BATT) run -P examples examples/loc/loc.bt -- $(LOC_TARGETS)
+	$(BATT) run examples/loc -- $(LOC_TARGETS)
 
 # Regenerate bootstrap C23 seed from current compiler/
 update-bootstrap: $(BATT)
 	rm -f bootstrap/*.c bootstrap/*.h
-	$(BATT) emit -P platforms -o bootstrap compiler/main.bt
+	$(BATT) emit -o bootstrap compiler
 	@echo "Updated bootstrap/ split C23 sources"
 
 clean:
