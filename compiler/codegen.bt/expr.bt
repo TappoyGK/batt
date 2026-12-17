@@ -24,6 +24,60 @@ fn Emitter.#emit_expr_as(expr: ast.Expr*, target: checker.Type) -> text {
     return self->#adapt_slice_ro(r.code, r.typ, target)
 }
 
+fn has_inner_newline(s: text) -> bool {
+    let n: i64 = s.len()
+    let mut k: i64 = 0
+    while k + 1 < n {
+        if s.byte(k) == '\n' {
+            return true
+        }
+        k = k + 1
+    }
+    return false
+}
+
+fn contains_newline(s: text) -> bool {
+    let n: i64 = s.len()
+    let mut k: i64 = 0
+    while k < n {
+        if s.byte(k) == '\n' {
+            return true
+        }
+        k = k + 1
+    }
+    return false
+}
+
+fn emit_c_text_lit(s: text, base_indent: text) -> text {
+    let n: i64 = s.len()
+    let mut b: sb.StrBuf = sb.with_cap(n + 32)
+    if !has_inner_newline(s) {
+        b.#push_text("BATT_TEXT(\"")
+        b.#push_c_escaped(s)
+        b.#push_text("\")")
+        return b.to_text()
+    }
+    let line_ind: text = "#{base_indent}    "
+    b.#push_text("BATT_TEXT(\n")
+    let mut start: i64 = 0
+    while start < n {
+        let mut end: i64 = start
+        while end < n && s.byte(end) != '\n' {
+            end = end + 1
+        }
+        let mut chunk_end: i64 = end
+        if end < n {
+            chunk_end = end + 1
+        }
+        b.#push_text("#{line_ind}\"")
+        b.#push_c_escaped(s[start:chunk_end])
+        b.#push_text("\"\n")
+        start = chunk_end
+    }
+    b.#push_text("#{base_indent})")
+    return b.to_text()
+}
+
 fn Emitter.#emit_expr(expr: ast.Expr*) -> EmittedExpr {
     return self->#emit_expr_expected(expr, false, void_t())
 }
@@ -68,32 +122,37 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             return EmittedExpr { code: "false", typ: val_t(0) }
         }
         ast.Expr.String(e) => {
-            let mut b: sb.StrBuf = sb.make()
-            b.#push_text("BATT_TEXT(")
-            b.#push_byte('"')
-            b.#push_c_escaped(e.value)
-            b.#push_byte('"')
-            b.#push_byte(')')
-            return EmittedExpr { code: b.to_text(), typ: val_t(3) }
+            return EmittedExpr { code: emit_c_text_lit(e.value, self->cur_indent), typ: val_t(3) }
         }
         ast.Expr.Interp(e) => {
+            let mut is_ml: bool = false
+            let mut pi: i64 = 0
+            while pi < e.parts.len() {
+                if has_inner_newline(e.parts[pi]) {
+                    is_ml = true
+                    break
+                }
+                pi = pi + 1
+            }
+            let saved_ind: text = self->cur_indent
+            let item_ind: text = "#{saved_ind}    "
+            if is_ml {
+                self->cur_indent = item_ind
+            }
             let max_parts: i64 = e.parts.len() + e.exprs.len()
             let items: mut text[] = new [""; max_parts]
             let mut cnt: i64 = 0
             let mut i: i64 = 0
             while i < e.parts.len() {
                 if e.parts[i].len() > 0 {
-                    let mut lb: sb.StrBuf = sb.make()
-                    lb.#push_text("BATT_TEXT(")
-                    lb.#push_byte('"')
-                    lb.#push_c_escaped(e.parts[i])
-                    lb.#push_byte('"')
-                    lb.#push_byte(')')
-                    items[cnt] = lb.to_text()
+                    items[cnt] = emit_c_text_lit(e.parts[i], self->cur_indent)
                     cnt = cnt + 1
                 }
                 if i < e.exprs.len() {
                     let er: EmittedExpr = self->#emit_expr(new e.exprs[i])
+                    if contains_newline(er.code) {
+                        is_ml = true
+                    }
                     if er.typ.is_slice {
                         if er.typ.is_mut {
                             items[cnt] = "batt_mut_u8_slice_to_text(arena, #{er.code})"
@@ -127,6 +186,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                 }
                 i = i + 1
             }
+            self->cur_indent = saved_ind
             if cnt == 0 {
                 return EmittedExpr { code: "BATT_TEXT(\"\")", typ: val_t(3) }
             }
@@ -134,16 +194,24 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                 return EmittedExpr { code: items[0], typ: val_t(3) }
             }
             let mut jb: sb.StrBuf = sb.make()
-            jb.#push_text("batt_text_join(arena, (const batt_text[]){ ")
-            let mut k: i64 = 0
-            while k < cnt {
-                if k > 0 { jb.#push_text(", ") }
-                jb.#push_text(items[k])
-                k = k + 1
+            if is_ml {
+                jb.#push_text("batt_text_join(arena, (const batt_text[]){\n")
+                let mut k: i64 = 0
+                while k < cnt {
+                    jb.#push_text("#{item_ind}#{items[k]},\n")
+                    k = k + 1
+                }
+                jb.#push_text("#{saved_ind}}, #{cnt})")
+            } else {
+                jb.#push_text("batt_text_join(arena, (const batt_text[]){ ")
+                let mut k: i64 = 0
+                while k < cnt {
+                    if k > 0 { jb.#push_text(", ") }
+                    jb.#push_text(items[k])
+                    k = k + 1
+                }
+                jb.#push_text(" }, #{cnt})")
             }
-            jb.#push_text(" }, ")
-            jb.#push_i64(cnt)
-            jb.#push_byte(')')
             return EmittedExpr { code: jb.to_text(), typ: val_t(3) }
         }
         ast.Expr.Paren(e) => {

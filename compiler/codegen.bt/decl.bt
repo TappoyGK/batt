@@ -58,6 +58,7 @@ struct Emitter {
     inspect_helper_cnt: i64,
     slice_op_helpers: mut SliceOpEntry[],
     slice_op_cnt: i64,
+    cur_indent: text,
 }
 
 fn void_t() -> checker.Type {
@@ -323,10 +324,12 @@ fn Emitter.#emit_slice_op_helpers(b: mut sb.StrBuf*) {
     while i < self->slice_op_cnt {
         let e: SliceOpEntry = self->slice_op_helpers[i]
         let nt: checker.NamedType = self->prog.types[e.type_id]
-        b->#push_line("#ifndef _BATT_OP_#{e.op}_#{nt.slice_key}")
-        b->#push_line("#define _BATT_OP_#{e.op}_#{nt.slice_key}")
-        b->#push_line("#{e.macro_name}(#{nt.slice_key}, #{nt.cname})")
-        b->#push_line("#endif")
+        b->#push_line("""
+            #ifndef _BATT_OP_#{e.op}_#{nt.slice_key}
+            #define _BATT_OP_#{e.op}_#{nt.slice_key}
+            #{e.macro_name}(#{nt.slice_key}, #{nt.cname})
+            #endif
+            """)
         i = i + 1
     }
     b->#push_byte('\n')
@@ -409,21 +412,13 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
     while i < self->new_helper_cnt {
         let h: HelperEntry = self->new_helpers[i]
         let ct: text = c_resolved_type(self->prog.types, h.typ)
-        b->#push_text("static inline ")
-        b->#push_text(ct)
-        b->#push_text(" *_batt_new_")
-        b->#push_text(h.key)
-        b->#push_text("(batt_arena *arena, ")
-        push_param_decl(#b, ct, "val")
-        b->#push_line(") {")
-        b->#push_text("    ")
-        b->#push_text(ct)
-        b->#push_text(" *p = BATT_ARENA_NEW(arena, ")
-        b->#push_text(ct)
-        b->#push_line(");")
-        b->#push_line("    *p = val;")
-        b->#push_line("    return p;")
-        b->#push_line("}")
+        b->#push_line("""
+            static inline #{ct} *_batt_new_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
+                #{ct} *p = BATT_ARENA_NEW(arena, #{ct});
+                *p = val;
+                return p;
+            }
+            """)
         b->#push_byte('\n')
         i = i + 1
     }
@@ -433,13 +428,7 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
     while f < self->keep_helper_cnt {
         let h: HelperEntry = self->keep_helpers[f]
         let ct: text = c_resolved_type(self->prog.types, h.typ)
-        b->#push_text("static ")
-        b->#push_text(ct)
-        b->#push_text(" _batt_keep_")
-        b->#push_text(h.key)
-        b->#push_text("(batt_arena *arena, ")
-        push_param_decl(#b, ct, "val")
-        b->#push_line(");")
+        b->#push_line("static #{ct} _batt_keep_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")});")
         f = f + 1
     }
     if self->keep_helper_cnt > 0 {
@@ -451,107 +440,77 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
         let h: HelperEntry = self->keep_helpers[k]
         let t: checker.Type = h.typ
         let ct: text = c_resolved_type(self->prog.types, t)
-        b->#push_text("static ")
-        b->#push_text(ct)
-        b->#push_text(" _batt_keep_")
-        b->#push_text(h.key)
-        b->#push_text("(batt_arena *arena, ")
-        push_param_decl(#b, ct, "val")
-        b->#push_line(") {")
+        b->#push_line("static #{ct} _batt_keep_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {")
         if t.is_slice {
             let elem_t: checker.Type = val_t(t.type_id)
             let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
             let elem_key: text = type_helper_key(self->prog.types, elem_t)
-            b->#push_text("    if (val.len == 0) { return (")
-            b->#push_text(ct)
-            b->#push_line("){ .ptr = NULL, .len = 0 }; }")
-            b->#push_text("    ")
-            b->#push_text(elem_ct)
-            b->#push_text(" *p = (")
-            b->#push_text(elem_ct)
-            b->#push_text(" *)batt_arena_keep_alloc(arena, val.len * sizeof(")
-            b->#push_text(elem_ct)
-            b->#push_text("), _Alignof(")
-            b->#push_text(elem_ct)
-            b->#push_line("));")
-            b->#push_line("    for (size_t i = 0; i < val.len; i++) {")
-            b->#push_text("        p[i] = _batt_keep_")
-            b->#push_text(elem_key)
-            b->#push_line("(arena, val.ptr[i]);")
-            b->#push_line("    }")
-            b->#push_text("    return (")
-            b->#push_text(ct)
-            b->#push_line("){ .ptr = p, .len = val.len };")
+            b->#push_line("""
+                    if (val.len == 0) { return (#{ct}){ .ptr = NULL, .len = 0 }; }
+                    #{elem_ct} *p = (#{elem_ct} *)batt_arena_keep_alloc(arena, val.len * sizeof(#{elem_ct}), _Alignof(#{elem_ct}));
+                    for (size_t i = 0; i < val.len; i++) {
+                        p[i] = _batt_keep_#{elem_key}(arena, val.ptr[i]);
+                    }
+                    return (#{ct}){ .ptr = p, .len = val.len };
+                """)
         } else if t.is_ptr {
             let elem_t: checker.Type = val_t(t.type_id)
             let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
             let elem_key: text = type_helper_key(self->prog.types, elem_t)
-            b->#push_text("    ")
-            b->#push_text(elem_ct)
-            b->#push_text(" *p = BATT_ARENA_KEEP_NEW(arena, ")
-            b->#push_text(elem_ct)
-            b->#push_line(");")
-            b->#push_text("    *p = _batt_keep_")
-            b->#push_text(elem_key)
-            b->#push_line("(arena, *val);")
-            b->#push_line("    return p;")
+            b->#push_line("""
+                    #{elem_ct} *p = BATT_ARENA_KEEP_NEW(arena, #{elem_ct});
+                    *p = _batt_keep_#{elem_key}(arena, *val);
+                    return p;
+                """)
         } else {
             let u: i64 = underlying_tid(self->prog.types, t.type_id)
             let nt: checker.NamedType = self->prog.types[u]
             if nt.kind == checker.TypeKind.Text {
                 b->#push_line("    return batt_arena_keep_text(arena, val.ptr, val.len);")
             } else if nt.kind == checker.TypeKind.Struct {
-                b->#push_line("    (void)arena;")
-                b->#push_text("    return (")
-                b->#push_text(ct)
-                b->#push_line("){")
+                b->#push_line("""
+                        (void)arena;
+                        return (#{ct}){
+                    """)
                 let mut fi: i64 = 0
                 while fi < nt.fields.len() {
                     let fkey: text = type_helper_key(self->prog.types, nt.fields[fi].typ)
-                    b->#push_text("        .")
-                    b->#push_text(nt.fields[fi].name)
-                    b->#push_text(" = _batt_keep_")
-                    b->#push_text(fkey)
-                    b->#push_text("(arena, val.")
-                    b->#push_text(nt.fields[fi].name)
-                    b->#push_line("),")
+                    let fname: text = nt.fields[fi].name
+                    b->#push_line("        .#{fname} = _batt_keep_#{fkey}(arena, val.#{fname}),")
                     fi = fi + 1
                 }
                 b->#push_line("    };")
             } else if nt.kind == checker.TypeKind.TaggedEnum {
-                b->#push_line("    (void)arena;")
-                b->#push_line("    switch (val.tag) {")
+                b->#push_line("""
+                        (void)arena;
+                        switch (val.tag) {
+                    """)
                 let mut vi: i64 = 0
                 while vi < nt.variants.len() {
                     let v: checker.VariantInfo = nt.variants[vi]
                     if v.has_payload {
                         let pkey: text = type_helper_key(self->prog.types, v.payload)
-                        b->#push_text("    case ")
-                        b->#push_text(nt.cname)
-                        b->#push_text("_tag_")
-                        b->#push_text(v.name)
-                        b->#push_line(":")
-                        b->#push_text("        val.data.")
-                        b->#push_text(v.name)
-                        b->#push_text(" = _batt_keep_")
-                        b->#push_text(pkey)
-                        b->#push_text("(arena, val.data.")
-                        b->#push_text(v.name)
-                        b->#push_line(");")
-                        b->#push_line("        break;")
+                        b->#push_line("""
+                                case #{nt.cname}_tag_#{v.name}:
+                                    val.data.#{v.name} = _batt_keep_#{pkey}(arena, val.data.#{v.name});
+                                    break;
+                            """)
                     }
                     vi = vi + 1
                 }
-                b->#push_line("    default: break;")
-                b->#push_line("    }")
-                b->#push_line("    return val;")
+                b->#push_line("""
+                        default: break;
+                        }
+                        return val;
+                    """)
             } else {
-                b->#push_line("    (void)arena;")
-                b->#push_line("    return val;")
+                b->#push_line("""
+                        (void)arena;
+                        return val;
+                    """)
             }
         }
-        b->#push_line("}")
-        b->#push_byte('\n')
+        b->#push_line("}\n")
         k = k + 1
     }
 }
@@ -617,11 +576,7 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
     while f < self->inspect_helper_cnt {
         let h: HelperEntry = self->inspect_helpers[f]
         let ct: text = c_resolved_type(self->prog.types, h.typ)
-        b->#push_text("static batt_text _batt_inspect_")
-        b->#push_text(h.key)
-        b->#push_text("(batt_arena *arena, ")
-        push_param_decl(#b, ct, "val")
-        b->#push_line(");")
+        b->#push_line("static batt_text _batt_inspect_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")});")
         f = f + 1
     }
     b->#push_byte('\n')
@@ -631,66 +586,44 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
         let h: HelperEntry = self->inspect_helpers[k]
         let t: checker.Type = h.typ
         let ct: text = c_resolved_type(self->prog.types, t)
-        b->#push_text("static batt_text _batt_inspect_")
-        b->#push_text(h.key)
-        b->#push_text("(batt_arena *arena, ")
-        push_param_decl(#b, ct, "val")
-        b->#push_line(") {")
+        b->#push_line("static batt_text _batt_inspect_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {")
         if t.is_slice {
             let elem_t: checker.Type = val_t(t.type_id)
             let elem_key: text = type_helper_key(self->prog.types, elem_t)
-            b->#push_text("    if (val.len == 0) { return BATT_TEXT(")
-            b->#push_byte('"')
-            b->#push_text("[]")
-            b->#push_byte('"')
-            b->#push_line("); }")
-            b->#push_line("    size_t n = val.len * 2 + 1;")
-            b->#push_line("    batt_text *items = (batt_text *)batt_arena_alloc(arena, n * sizeof(batt_text), _Alignof(batt_text));")
-            b->#push_line("    size_t pos = 0;")
-            b->#push_text("    items[pos++] = BATT_TEXT(")
-            b->#push_byte('"')
-            b->#push_text("[")
-            b->#push_byte('"')
-            b->#push_line(");")
-            b->#push_line("    for (size_t i = 0; i < val.len; i++) {")
-            b->#push_text("        if (i > 0) { items[pos++] = BATT_TEXT(")
-            b->#push_byte('"')
-            b->#push_text(", ")
-            b->#push_byte('"')
-            b->#push_line("); }")
-            b->#push_text("        items[pos++] = _batt_inspect_")
-            b->#push_text(elem_key)
-            b->#push_line("(arena, val.ptr[i]);")
-            b->#push_line("    }")
-            b->#push_text("    items[pos++] = BATT_TEXT(")
-            b->#push_byte('"')
-            b->#push_text("]")
-            b->#push_byte('"')
-            b->#push_line(");")
-            b->#push_line("    return batt_text_join(arena, items, pos);")
+            b->#push_line("""
+                    if (val.len == 0) { return BATT_TEXT("[]"); }
+                    size_t n = val.len * 2 + 1;
+                    batt_text *items = (batt_text *)batt_arena_alloc(arena, n * sizeof(batt_text), _Alignof(batt_text));
+                    size_t pos = 0;
+                    items[pos++] = BATT_TEXT("[");
+                    for (size_t i = 0; i < val.len; i++) {
+                        if (i > 0) { items[pos++] = BATT_TEXT(", "); }
+                        items[pos++] = _batt_inspect_#{elem_key}(arena, val.ptr[i]);
+                    }
+                    items[pos++] = BATT_TEXT("]");
+                    return batt_text_join(arena, items, pos);
+                """)
         } else if t.is_ptr {
             let u: i64 = underlying_tid(self->prog.types, t.type_id)
             let knd: checker.TypeKind = self->prog.types[u].kind
             if knd == checker.TypeKind.Opaque || knd == checker.TypeKind.Effect {
-                b->#push_line("    (void)arena;")
-                b->#push_line("    (void)val;")
-                b->#push_text("    return BATT_TEXT(")
-                b->#push_byte('"')
-                b->#push_text("<opaque>")
-                b->#push_byte('"')
-                b->#push_line(");")
+                b->#push_line("""
+                        (void)arena;
+                        (void)val;
+                        return BATT_TEXT("<opaque>");
+                    """)
             } else {
                 let elem_key: text = type_helper_key(self->prog.types, val_t(t.type_id))
-                b->#push_text("    return _batt_inspect_")
-                b->#push_text(elem_key)
-                b->#push_line("(arena, *val);")
+                b->#push_line("    return _batt_inspect_#{elem_key}(arena, *val);")
             }
         } else {
             let u: i64 = underlying_tid(self->prog.types, t.type_id)
             let nt: checker.NamedType = self->prog.types[u]
             if nt.kind == checker.TypeKind.Bool {
-                b->#push_line("    (void)arena;")
-                b->#push_line("    return batt_bool_to_text(val);")
+                b->#push_line("""
+                        (void)arena;
+                        return batt_bool_to_text(val);
+                    """)
             } else if nt.kind == checker.TypeKind.U8 {
                 b->#push_line("    return batt_u8_to_text(arena, val);")
             } else if nt.kind == checker.TypeKind.I64 {
@@ -698,136 +631,84 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
             } else if nt.kind == checker.TypeKind.Text {
                 b->#push_line("    return batt_inspect_text(arena, val);")
             } else if nt.kind == checker.TypeKind.IntEnum {
-                b->#push_line("    (void)arena;")
-                b->#push_line("    switch (val) {")
+                b->#push_line("""
+                        (void)arena;
+                        switch (val) {
+                    """)
                 let mut ei: i64 = 0
                 while ei < nt.enum_values.len() {
-                    b->#push_text("    case ")
-                    b->#push_text(nt.cname)
-                    b->#push_byte('_')
-                    b->#push_text(nt.enum_values[ei].name)
-                    b->#push_text(": return BATT_TEXT(")
-                    b->#push_byte('"')
-                    b->#push_text(nt.name)
-                    b->#push_byte('.')
-                    b->#push_text(nt.enum_values[ei].name)
-                    b->#push_byte('"')
-                    b->#push_line(");")
+                    let ename: text = nt.enum_values[ei].name
+                    b->#push_line("    case #{nt.cname}_#{ename}: return BATT_TEXT(\"#{nt.name}.#{ename}\");")
                     ei = ei + 1
                 }
-                b->#push_text("    default: return BATT_TEXT(")
-                b->#push_byte('"')
-                b->#push_text(nt.name)
-                b->#push_text(".?")
-                b->#push_byte('"')
-                b->#push_line(");")
-                b->#push_line("    }")
+                b->#push_line("""
+                        default: return BATT_TEXT("#{nt.name}.?");
+                        }
+                    """)
             } else if nt.kind == checker.TypeKind.Struct {
                 if nt.fields.len() == 0 {
-                    b->#push_line("    (void)arena;")
-                    b->#push_line("    (void)val;")
-                    b->#push_text("    return BATT_TEXT(")
-                    b->#push_byte('"')
-                    b->#push_text(nt.name)
-                    b->#push_text(" {}")
-                    b->#push_byte('"')
-                    b->#push_line(");")
+                    b->#push_line("""
+                            (void)arena;
+                            (void)val;
+                            return BATT_TEXT("#{nt.name} {}");
+                        """)
                 } else {
                     let part_cnt: i64 = nt.fields.len() * 2 + 1
                     b->#push_line("    const batt_text parts[] = {")
                     let mut fi: i64 = 0
                     while fi < nt.fields.len() {
                         let fkey: text = type_helper_key(self->prog.types, nt.fields[fi].typ)
-                        b->#push_text("        BATT_TEXT(")
-                        b->#push_byte('"')
+                        let fname: text = nt.fields[fi].name
+                        let mut prefix: text = ", "
                         if fi == 0 {
-                            b->#push_text(nt.name)
-                            b->#push_text(" { ")
-                        } else {
-                            b->#push_text(", ")
+                            prefix = "#{nt.name} { "
                         }
-                        b->#push_text(nt.fields[fi].name)
-                        b->#push_text(": ")
-                        b->#push_byte('"')
-                        b->#push_line("),")
-                        b->#push_text("        _batt_inspect_")
-                        b->#push_text(fkey)
-                        b->#push_text("(arena, val.")
-                        b->#push_text(nt.fields[fi].name)
-                        b->#push_line("),")
+                        b->#push_line("""
+                                    BATT_TEXT("#{prefix}#{fname}: "),
+                                    _batt_inspect_#{fkey}(arena, val.#{fname}),
+                            """)
                         fi = fi + 1
                     }
-                    b->#push_text("        BATT_TEXT(")
-                    b->#push_byte('"')
-                    b->#push_text(" }")
-                    b->#push_byte('"')
-                    b->#push_line("),")
-                    b->#push_line("    };")
-                    b->#push_text("    return batt_text_join(arena, parts, ")
-                    b->#push_i64(part_cnt)
-                    b->#push_line(");")
+                    b->#push_line("""
+                                BATT_TEXT(" }"),
+                            };
+                            return batt_text_join(arena, parts, #{part_cnt});
+                        """)
                 }
             } else if nt.kind == checker.TypeKind.TaggedEnum {
-                b->#push_line("    (void)arena;")
-                b->#push_line("    switch (val.tag) {")
+                b->#push_line("""
+                        (void)arena;
+                        switch (val.tag) {
+                    """)
                 let mut vi: i64 = 0
                 while vi < nt.variants.len() {
                     let v: checker.VariantInfo = nt.variants[vi]
-                    b->#push_text("    case ")
-                    b->#push_text(nt.cname)
-                    b->#push_text("_tag_")
-                    b->#push_text(v.name)
                     if !v.has_payload {
-                        b->#push_text(": return BATT_TEXT(")
-                        b->#push_byte('"')
-                        b->#push_text(nt.name)
-                        b->#push_byte('.')
-                        b->#push_text(v.name)
-                        b->#push_byte('"')
-                        b->#push_line(");")
+                        b->#push_line("    case #{nt.cname}_tag_#{v.name}: return BATT_TEXT(\"#{nt.name}.#{v.name}\");")
                     } else {
                         let pkey: text = type_helper_key(self->prog.types, v.payload)
-                        b->#push_line(": {")
-                        b->#push_text("        const batt_text parts[3] = { BATT_TEXT(")
-                        b->#push_byte('"')
-                        b->#push_text(nt.name)
-                        b->#push_byte('.')
-                        b->#push_text(v.name)
-                        b->#push_text("(")
-                        b->#push_byte('"')
-                        b->#push_text("), _batt_inspect_")
-                        b->#push_text(pkey)
-                        b->#push_text("(arena, val.data.")
-                        b->#push_text(v.name)
-                        b->#push_text("), BATT_TEXT(")
-                        b->#push_byte('"')
-                        b->#push_text(")")
-                        b->#push_byte('"')
-                        b->#push_line(") };")
-                        b->#push_line("        return batt_text_join(arena, parts, 3);")
-                        b->#push_line("    }")
+                        b->#push_line("""
+                                case #{nt.cname}_tag_#{v.name}: {
+                                    const batt_text parts[3] = { BATT_TEXT("#{nt.name}.#{v.name}("), _batt_inspect_#{pkey}(arena, val.data.#{v.name}), BATT_TEXT(")") };
+                                    return batt_text_join(arena, parts, 3);
+                                }
+                            """)
                     }
                     vi = vi + 1
                 }
-                b->#push_text("    default: return BATT_TEXT(")
-                b->#push_byte('"')
-                b->#push_text(nt.name)
-                b->#push_text(".?")
-                b->#push_byte('"')
-                b->#push_line(");")
-                b->#push_line("    }")
+                b->#push_line("""
+                        default: return BATT_TEXT("#{nt.name}.?");
+                        }
+                    """)
             } else {
-                b->#push_line("    (void)arena;")
-                b->#push_line("    (void)val;")
-                b->#push_text("    return BATT_TEXT(")
-                b->#push_byte('"')
-                b->#push_text("<opaque>")
-                b->#push_byte('"')
-                b->#push_line(");")
+                b->#push_line("""
+                        (void)arena;
+                        (void)val;
+                        return BATT_TEXT("<opaque>");
+                    """)
             }
         }
-        b->#push_line("}")
-        b->#push_byte('\n')
+        b->#push_line("}\n")
         k = k + 1
     }
 }
@@ -841,35 +722,17 @@ fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64
     while i < ids.len() {
         let nt: checker.NamedType = types[ids[i]]
         if nt.kind == checker.TypeKind.Refined {
-            b->#push_text("typedef ")
-            b->#push_text(types[nt.base_id].cname)
-            b->#push_byte(' ')
-            b->#push_text(nt.cname)
-            b->#push_line(";")
+            b->#push_line("typedef #{types[nt.base_id].cname} #{nt.cname};")
         } else if nt.kind == checker.TypeKind.IntEnum {
-            b->#push_text("typedef enum ")
-            b->#push_text(nt.cname)
-            b->#push_line(" : int32_t {")
+            b->#push_line("typedef enum #{nt.cname} : int32_t {")
             let mut j: i64 = 0
             while j < nt.enum_values.len() {
-                b->#push_text("    ")
-                b->#push_text(nt.cname)
-                b->#push_byte('_')
-                b->#push_text(nt.enum_values[j].name)
-                b->#push_text(" = ")
-                b->#push_i64(nt.enum_values[j].value)
-                b->#push_line(",")
+                b->#push_line("    #{nt.cname}_#{nt.enum_values[j].name} = #{nt.enum_values[j].value},")
                 j = j + 1
             }
-            b->#push_text("} ")
-            b->#push_text(nt.cname)
-            b->#push_line(";")
+            b->#push_line("} #{nt.cname};")
         } else if nt.kind == checker.TypeKind.Struct || nt.kind == checker.TypeKind.TaggedEnum {
-            b->#push_text("typedef struct ")
-            b->#push_text(nt.cname)
-            b->#push_byte(' ')
-            b->#push_text(nt.cname)
-            b->#push_line(";")
+            b->#push_line("typedef struct #{nt.cname} #{nt.cname};")
         }
         i = i + 1
     }
@@ -879,11 +742,7 @@ fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64
     while s < ids.len() {
         let nt: checker.NamedType = types[ids[s]]
         if nt.kind == checker.TypeKind.Refined || nt.kind == checker.TypeKind.IntEnum || nt.kind == checker.TypeKind.Struct || nt.kind == checker.TypeKind.TaggedEnum {
-            b->#push_text("BATT_DECLARE_SLICE(")
-            b->#push_text(nt.slice_key)
-            b->#push_text(", ")
-            b->#push_text(nt.cname)
-            b->#push_line(")")
+            b->#push_line("BATT_DECLARE_SLICE(#{nt.slice_key}, #{nt.cname})")
         }
         s = s + 1
     }
@@ -922,14 +781,10 @@ fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64
                         fi = fi + 1
                     }
                     if ready {
-                        b->#push_text("struct ")
-                        b->#push_text(nt.cname)
-                        b->#push_line(" {")
+                        b->#push_line("struct #{nt.cname} {")
                         let mut fi2: i64 = 0
                         while fi2 < nt.fields.len() {
-                            b->#push_text("    ")
-                            push_param_decl(#b, c_resolved_type(types, nt.fields[fi2].typ), nt.fields[fi2].name)
-                            b->#push_line(";")
+                            b->#push_line("    #{fmt_param_decl(c_resolved_type(types, nt.fields[fi2].typ), nt.fields[fi2].name)};")
                             fi2 = fi2 + 1
                         }
                         b->#push_line("};")
@@ -959,38 +814,23 @@ fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64
                         vi = vi + 1
                     }
                     if ready {
-                        b->#push_text("typedef enum ")
-                        b->#push_text(nt.cname)
-                        b->#push_line("_tag : int32_t {")
+                        b->#push_line("typedef enum #{nt.cname}_tag : int32_t {")
                         let mut vi2: i64 = 0
                         while vi2 < nt.variants.len() {
-                            b->#push_text("    ")
-                            b->#push_text(nt.cname)
-                            b->#push_text("_tag_")
-                            b->#push_text(nt.variants[vi2].name)
-                            b->#push_text(" = ")
-                            b->#push_i64(nt.variants[vi2].tag)
-                            b->#push_line(",")
+                            b->#push_line("    #{nt.cname}_tag_#{nt.variants[vi2].name} = #{nt.variants[vi2].tag},")
                             vi2 = vi2 + 1
                         }
-                        b->#push_text("} ")
-                        b->#push_text(nt.cname)
-                        b->#push_line("_tag;")
-
-                        b->#push_text("struct ")
-                        b->#push_text(nt.cname)
-                        b->#push_line(" {")
-                        b->#push_text("    ")
-                        b->#push_text(nt.cname)
-                        b->#push_line("_tag tag;")
+                        b->#push_line("""
+                            } #{nt.cname}_tag;
+                            struct #{nt.cname} {
+                                #{nt.cname}_tag tag;
+                            """)
                         if has_any_payload(nt) {
                             b->#push_line("    union {")
                             let mut vi3: i64 = 0
                             while vi3 < nt.variants.len() {
                                 if nt.variants[vi3].has_payload {
-                                    b->#push_text("        ")
-                                    push_param_decl(#b, c_resolved_type(types, nt.variants[vi3].payload), nt.variants[vi3].name)
-                                    b->#push_line(";")
+                                    b->#push_line("        #{fmt_param_decl(c_resolved_type(types, nt.variants[vi3].payload), nt.variants[vi3].name)};")
                                 }
                                 vi3 = vi3 + 1
                             }
@@ -1181,11 +1021,7 @@ fn Emitter.#emit_refined_pred(b: mut sb.StrBuf*, nt: checker.NamedType) {
     let base_ct: text = self->prog.types[nt.base_id].cname
     b->#push_line("#ifndef BATT_NO_CONTRACTS")
     push_line_directive(#b, self->emit_lines, nt.refined_decl.pos.file, nt.refined_decl.pos.line)
-    b->#push_text("static inline bool _batt_pred_")
-    b->#push_text(nt.slice_key)
-    b->#push_text("(")
-    push_param_decl(#b, base_ct, "self")
-    b->#push_line(") {")
+    b->#push_line("static inline bool _batt_pred_#{nt.slice_key}(#{fmt_param_decl(base_ct, "self")}) {")
 
     self->in_refined_pred = true
     self->refined_self_type = val_t(nt.base_id)
@@ -1193,66 +1029,53 @@ fn Emitter.#emit_refined_pred(b: mut sb.StrBuf*, nt: checker.NamedType) {
     self->in_refined_pred = false
 
     if self->prog.types[nt.base_id].kind == checker.TypeKind.Refined {
-        b->#push_text("    if (!_batt_pred_")
-        b->#push_text(self->prog.types[nt.base_id].slice_key)
-        b->#push_line("(self)) { return false; }")
+        b->#push_line("    if (!_batt_pred_#{self->prog.types[nt.base_id].slice_key}(self)) { return false; }")
     }
-    b->#push_text("    return ")
-    b->#push_text(cond.code)
-    b->#push_line(";")
-    b->#push_line("}")
-    b->#push_line("#endif")
+    b->#push_line("""
+            return #{cond.code};
+        }
+        #endif
+        """)
     b->#push_byte('\n')
 }
 
 fn Emitter.#emit_struct_ctor(b: mut sb.StrBuf*, nt: checker.NamedType) {
-    b->#push_text("static inline ")
-    b->#push_text(nt.cname)
-    b->#push_text(" _batt_ctor_")
-    b->#push_text(nt.slice_key)
-    b->#push_byte('(')
+    b->#push_text("static inline #{nt.cname} _batt_ctor_#{nt.slice_key}(")
     let mut i: i64 = 0
     while i < nt.fields.len() {
         if i > 0 { b->#push_text(", ") }
         push_param_decl(#b, c_resolved_type(self->prog.types, nt.fields[i].typ), nt.fields[i].name)
         i = i + 1
     }
-    b->#push_line(", const char *_batt_file, int _batt_line) {")
-    b->#push_line("    (void)_batt_file;")
-    b->#push_line("    (void)_batt_line;")
+    b->#push_line("""
+        , const char *_batt_file, int _batt_line) {
+            (void)_batt_file;
+            (void)_batt_line;
+        """)
     let mut j: i64 = 0
     while j < nt.fields.len() {
         if is_refined_type(self->prog.types, nt.fields[j].typ) {
             let rkey: text = self->prog.types[nt.fields[j].typ.type_id].slice_key
-            b->#push_line("#ifndef BATT_NO_CONTRACTS")
-            b->#push_text("    _BATT_CONTRACT_AT(_batt_pred_")
-            b->#push_text(rkey)
-            b->#push_byte('(')
-            b->#push_text(nt.fields[j].name)
-            b->#push_text("), ")
-            b->#push_byte('"')
-            b->#push_text("refinement failed: ")
-            b->#push_text(rkey)
-            b->#push_byte('"')
-            b->#push_line(", _batt_file, _batt_line);")
-            b->#push_line("#endif")
+            b->#push_line("""
+                #ifndef BATT_NO_CONTRACTS
+                    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(#{nt.fields[j].name}), "refinement failed: #{rkey}", _batt_file, _batt_line);
+                #endif
+                """)
         }
         j = j + 1
     }
-    b->#push_text("    return (")
-    b->#push_text(nt.cname)
-    b->#push_text("){ ")
+    b->#push_text("    return (#{nt.cname}){ ")
     let mut k: i64 = 0
     while k < nt.fields.len() {
         if k > 0 { b->#push_text(", ") }
-        b->#push_byte('.')
-        b->#push_text(nt.fields[k].name)
-        b->#push_text(" = ")
-        b->#push_text(nt.fields[k].name)
+        let fname: text = nt.fields[k].name
+        b->#push_text(".#{fname} = #{fname}")
         k = k + 1
     }
-    b->#push_line(" };")
-    b->#push_line("}")
+    b->#push_line("""
+         };
+        }
+        """)
     b->#push_byte('\n')
 }
 
@@ -1265,30 +1088,10 @@ fn Emitter.#emit_param_refinements(b: mut sb.StrBuf*, ast_sig: ast.Signature, si
             let rkey: text = self->prog.types[pt.type_id].slice_key
             b->#push_line("#ifndef BATT_NO_CONTRACTS")
             if at_call_site {
-                b->#push_text(indent)
-                b->#push_text("_BATT_CONTRACT_AT(_batt_pred_")
-                b->#push_text(rkey)
-                b->#push_byte('(')
-                b->#push_text(p.name)
-                b->#push_text("), ")
-                b->#push_byte('"')
-                b->#push_text("refinement failed: ")
-                b->#push_text(rkey)
-                b->#push_byte('"')
-                b->#push_line(", _batt_file, _batt_line);")
+                b->#push_line("#{indent}_BATT_CONTRACT_AT(_batt_pred_#{rkey}(#{p.name}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
             } else {
                 push_line_directive(#b, self->emit_lines, p.pos.file, p.pos.line)
-                b->#push_text(indent)
-                b->#push_text("_BATT_CONTRACT(_batt_pred_")
-                b->#push_text(rkey)
-                b->#push_byte('(')
-                b->#push_text(p.name)
-                b->#push_text("), ")
-                b->#push_byte('"')
-                b->#push_text("refinement failed: ")
-                b->#push_text(rkey)
-                b->#push_byte('"')
-                b->#push_line(");")
+                b->#push_line("#{indent}_BATT_CONTRACT(_batt_pred_#{rkey}(#{p.name}), \"refinement failed: #{rkey}\");")
             }
             b->#push_line("#endif")
         }
@@ -1338,28 +1141,14 @@ fn Emitter.#emit_contract_list(b: mut sb.StrBuf*, contracts: ast.ContractClause[
             if want_ensures { kind_s = "ensures" }
             b->#push_line("#ifndef BATT_NO_CONTRACTS")
             if at_call_site {
-                b->#push_text(indent)
-                b->#push_text("_BATT_CONTRACT_AT(")
-                b->#push_text(cond.code)
-                b->#push_text(", ")
-                b->#push_byte('"')
-                b->#push_text(kind_s)
-                b->#push_text(" failed: ")
+                b->#push_text("#{indent}_BATT_CONTRACT_AT(#{cond.code}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
-                b->#push_byte('"')
-                b->#push_line(", _batt_file, _batt_line);")
+                b->#push_line("\", _batt_file, _batt_line);")
             } else {
                 push_line_directive(#b, self->emit_lines, cl.pos.file, cl.pos.line)
-                b->#push_text(indent)
-                b->#push_text("_BATT_CONTRACT(")
-                b->#push_text(cond.code)
-                b->#push_text(", ")
-                b->#push_byte('"')
-                b->#push_text(kind_s)
-                b->#push_text(" failed: ")
+                b->#push_text("#{indent}_BATT_CONTRACT(#{cond.code}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
-                b->#push_byte('"')
-                b->#push_line(");")
+                b->#push_line("\");")
             }
             b->#push_line("#endif")
         }
