@@ -17,7 +17,7 @@ batt <command> [options] <file> [-- <args>...]
 | `check <file.bt>` | 字句・構文・型・エフェクト分離・未使用エフェクト・網羅性・アリーナ寿命を検査する（Clang は起動しない） |
 | `build <file.bt>` | C23 へ変換し、プラットフォーム実装と合わせて Clang でコンパイル・リンクする |
 | `run <file.bt>` | `build` した実行ファイルをそのまま実行する。`--` 以降の引数を実行ファイルへ渡す |
-| `emit <file.bp\|file.bt>` | `.bp` から共通 C ヘッダ（`.h`）、または `.bt` から生成 C23 ソース（`.c`）を出力する |
+| `emit <file.bp\|file.bt>` | `.bp` からプラットフォーム C ヘッダ（`.h`）、または `.bt` から分割 C23 ファイル群（`-o <dir>`）を出力する |
 
 ## プラットフォームの解決
 
@@ -65,10 +65,10 @@ batt <command> [options] <file> [-- <args>...]
 
 | オプション | 説明 |
 | --- | --- |
-| `-o, --output <path>` | 出力先のファイルパスを指定する（省略時は標準出力） |
+| `-o, --output <path\|dir>` | `.bp` 時は出力先ファイルパス（省略時は標準出力）。`.bt` 時は出力先ディレクトリ（必須） |
 
-- `.bp` を渡した場合は共通 C ヘッダ（`.h`）を出力する。プラットフォーム作者が単独で `impl/` や `mock/` を実装する際のヘッダ生成に用いる。
-- `.bt` を渡した場合は生成 C23 ソース（`.c`）を出力する。`emit` の出力には `#line` ディレクティブを含めない。
+- `.bp` を渡した場合はプラットフォーム共通 C ヘッダ（`.h`）を出力する。プラットフォーム作者が単独で `impl/` や `mock/` を実装する際のヘッダ生成に用いる。
+- `.bt` を渡した場合は `-o <dir>` で指定したディレクトリへ分割 C23 ファイル群（`<platform>.h`, `_batt_plat.h`, 各モジュールの `mod_<name>.h` / `mod_<name>.c`, `main.c`）を出力する。`build` / `run` と同一のコード生成経路を用い、`emit` の出力には `#line` ディレクティブを含めない。
 
 ## 使用例
 
@@ -86,4 +86,7 @@ batt build --unchecked hello.bt -P ./platforms -o ./hello
 
 # プラットフォーム宣言から共通ヘッダを生成
 batt emit ./platforms/hello/hello.bp -o ./platforms/hello/hello.h
+
+# 分割 C23 ソース群を出力
+batt emit -P ./platforms -o ./out hello.bt
 ```
