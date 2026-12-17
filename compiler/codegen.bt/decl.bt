@@ -58,6 +58,7 @@ struct Emitter {
     inspect_helper_cnt: i64,
     slice_op_helpers: mut SliceOpEntry[],
     slice_op_cnt: i64,
+    cur_indent: text,
 }
 
 fn void_t() -> checker.Type {

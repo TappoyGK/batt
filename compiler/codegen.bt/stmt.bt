@@ -51,6 +51,7 @@ fn strip_outer_parens(s: text) -> text {
 }
 
 fn Emitter.#emit_if_stmt(b: mut sb.StrBuf*, s: ast.IfStmt, indent: text, is_else_if: bool) {
+    self->cur_indent = indent
     let cond: EmittedExpr = self->#emit_expr(s.cond)
     if !is_else_if {
         push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
@@ -80,6 +81,7 @@ fn Emitter.#emit_if_stmt(b: mut sb.StrBuf*, s: ast.IfStmt, indent: text, is_else
 }
 
 fn Emitter.#emit_if_let_stmt(b: mut sb.StrBuf*, s: ast.IfLetStmt, indent: text) {
+    self->cur_indent = indent
     let tr: EmittedExpr = self->#emit_expr(s.value)
     let enum_tid: i64 = underlying_tid(self->prog.types, tr.typ.type_id)
     let et: checker.NamedType = self->prog.types[enum_tid]
@@ -136,6 +138,7 @@ fn Emitter.#emit_if_let_stmt(b: mut sb.StrBuf*, s: ast.IfLetStmt, indent: text) 
 }
 
 fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
+    self->cur_indent = indent
     match stmt {
         ast.Stmt.Let(s) => {
             let mut has_exp: bool = false

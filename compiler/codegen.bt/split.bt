@@ -37,6 +37,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         inspect_helper_cnt: 0,
         slice_op_helpers: new [dummy_so; 32],
         slice_op_cnt: 0,
+        cur_indent: "    ",
     }
 }
 
