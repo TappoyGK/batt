@@ -131,6 +131,7 @@ struct batt_m_checker_CheckedProgram {
     batt_slice_m_checker_EntryInfo entries;
     batt_slice_m_checker_FuncInfo funcs;
     batt_slice_i64 main_func_ids;
+    batt_slice_m_loader_EmbedAsset embeds;
 };
 typedef enum batt_m_checker_CheckResult_tag : int32_t {
     batt_m_checker_CheckResult_tag_Ok = 0,
@@ -144,5 +145,5 @@ struct batt_m_checker_CheckResult {
     } data;
 };
 
-extern batt_m_checker_CheckResult batt_m_checker_check_program(batt_arena *arena, batt_m_ast_PlatformFile pf, batt_slice_m_loader_Module mods, batt_m_ast_SourceFile sf);
+extern batt_m_checker_CheckResult batt_m_checker_check_program(batt_arena *arena, batt_m_ast_PlatformFile pf, batt_slice_m_loader_Module mods, batt_m_ast_SourceFile sf, batt_slice_m_loader_EmbedAsset embeds);
 

@@ -57,6 +57,7 @@ typedef struct batt_m_ast_BinaryExpr batt_m_ast_BinaryExpr;
 typedef struct batt_m_ast_SelectorExpr batt_m_ast_SelectorExpr;
 typedef struct batt_m_ast_CallArg batt_m_ast_CallArg;
 typedef struct batt_m_ast_CallExpr batt_m_ast_CallExpr;
+typedef struct batt_m_ast_EmbedExpr batt_m_ast_EmbedExpr;
 typedef struct batt_m_ast_OptTypeExpr batt_m_ast_OptTypeExpr;
 typedef struct batt_m_ast_PlatformDecl batt_m_ast_PlatformDecl;
 typedef struct batt_m_ast_AssignTarget batt_m_ast_AssignTarget;
@@ -118,6 +119,7 @@ BATT_DECLARE_SLICE(m_ast_BinaryExpr, batt_m_ast_BinaryExpr)
 BATT_DECLARE_SLICE(m_ast_SelectorExpr, batt_m_ast_SelectorExpr)
 BATT_DECLARE_SLICE(m_ast_CallArg, batt_m_ast_CallArg)
 BATT_DECLARE_SLICE(m_ast_CallExpr, batt_m_ast_CallExpr)
+BATT_DECLARE_SLICE(m_ast_EmbedExpr, batt_m_ast_EmbedExpr)
 BATT_DECLARE_SLICE(m_ast_OptTypeExpr, batt_m_ast_OptTypeExpr)
 BATT_DECLARE_SLICE(m_ast_PlatformDecl, batt_m_ast_PlatformDecl)
 BATT_DECLARE_SLICE(m_ast_AssignTarget, batt_m_ast_AssignTarget)
@@ -329,6 +331,11 @@ struct batt_m_ast_CallExpr {
     batt_slice_m_ast_CallArg effect_args;
     batt_slice_m_ast_CallArg pure_args;
 };
+struct batt_m_ast_EmbedExpr {
+    batt_m_diag_Pos pos;
+    batt_text path;
+    bool is_bytes;
+};
 typedef enum batt_m_ast_OptTypeExpr_tag : int32_t {
     batt_m_ast_OptTypeExpr_tag_None = 0,
     batt_m_ast_OptTypeExpr_tag_Some = 1,
@@ -501,18 +508,19 @@ typedef enum batt_m_ast_Expr_tag : int32_t {
     batt_m_ast_Expr_tag_Bool = 5,
     batt_m_ast_Expr_tag_String = 6,
     batt_m_ast_Expr_tag_Interp = 7,
-    batt_m_ast_Expr_tag_StructLit = 8,
-    batt_m_ast_Expr_tag_Paren = 9,
-    batt_m_ast_Expr_tag_Deref = 10,
-    batt_m_ast_Expr_tag_Unary = 11,
-    batt_m_ast_Expr_tag_New = 12,
-    batt_m_ast_Expr_tag_NewSlice = 13,
-    batt_m_ast_Expr_tag_Index = 14,
-    batt_m_ast_Expr_tag_Slice = 15,
-    batt_m_ast_Expr_tag_Keep = 16,
-    batt_m_ast_Expr_tag_Binary = 17,
-    batt_m_ast_Expr_tag_Selector = 18,
-    batt_m_ast_Expr_tag_Call = 19,
+    batt_m_ast_Expr_tag_Embed = 8,
+    batt_m_ast_Expr_tag_StructLit = 9,
+    batt_m_ast_Expr_tag_Paren = 10,
+    batt_m_ast_Expr_tag_Deref = 11,
+    batt_m_ast_Expr_tag_Unary = 12,
+    batt_m_ast_Expr_tag_New = 13,
+    batt_m_ast_Expr_tag_NewSlice = 14,
+    batt_m_ast_Expr_tag_Index = 15,
+    batt_m_ast_Expr_tag_Slice = 16,
+    batt_m_ast_Expr_tag_Keep = 17,
+    batt_m_ast_Expr_tag_Binary = 18,
+    batt_m_ast_Expr_tag_Selector = 19,
+    batt_m_ast_Expr_tag_Call = 20,
 } batt_m_ast_Expr_tag;
 struct batt_m_ast_Expr {
     batt_m_ast_Expr_tag tag;
@@ -525,6 +533,7 @@ struct batt_m_ast_Expr {
         batt_m_ast_BoolLit Bool;
         batt_m_ast_StringLit String;
         batt_m_ast_InterpExpr Interp;
+        batt_m_ast_EmbedExpr Embed;
         batt_m_ast_StructLit StructLit;
         batt_m_ast_ParenExpr Paren;
         batt_m_ast_DerefExpr Deref;

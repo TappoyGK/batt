@@ -1597,6 +1597,36 @@ static const batt_m_ast_Expr * batt_m_parser_Parser_parse_operand(batt_arena *ar
         batt_m_parser_Parser_next(arena, self);
         return _batt_new_m_ast_Expr(arena, ((batt_m_ast_Expr){ .tag = batt_m_ast_Expr_tag_Result, .data = { .Result = (tok.pos) } }));
     }
+    if ((tok.kind) == batt_m_token_Kind_Embed) {
+        batt_m_parser_Parser_next(arena, self);
+        batt_m_token_Token path_tok = batt_m_parser_Parser_cur(arena, self);
+        if ((path_tok.kind) == batt_m_token_Kind_InterpStart) {
+            batt_m_parser_Parser_fail(arena, self, (path_tok.pos), BATT_TEXT("embed path must be a constant string literal without interpolation"));
+            return batt_m_parser_fn_dummy_expr(arena, (tok.pos));
+        }
+        if ((path_tok.kind) != batt_m_token_Kind_String) {
+            batt_m_parser_Parser_fail(arena, self, (path_tok.pos), BATT_TEXT("expected string literal path after 'embed'"));
+            return batt_m_parser_fn_dummy_expr(arena, (tok.pos));
+        }
+        batt_m_parser_Parser_next(arena, self);
+        batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_As);
+        if (self->has_err) {
+            return batt_m_parser_fn_dummy_expr(arena, (tok.pos));
+        }
+        batt_m_token_Token type_tok = batt_m_parser_Parser_cur(arena, self);
+        if (((type_tok.kind) == batt_m_token_Kind_Ident) && batt_text_eq((type_tok.lit), BATT_TEXT("text"))) {
+            batt_m_parser_Parser_next(arena, self);
+            return _batt_new_m_ast_Expr(arena, ((batt_m_ast_Expr){ .tag = batt_m_ast_Expr_tag_Embed, .data = { .Embed = ((batt_m_ast_EmbedExpr){ .pos = (tok.pos), .path = (path_tok.lit), .is_bytes = false }) } }));
+        }
+        if (((type_tok.kind) == batt_m_token_Kind_Ident) && batt_text_eq((type_tok.lit), BATT_TEXT("u8"))) {
+            batt_m_parser_Parser_next(arena, self);
+            batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_LBrack);
+            batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_RBrack);
+            return _batt_new_m_ast_Expr(arena, ((batt_m_ast_Expr){ .tag = batt_m_ast_Expr_tag_Embed, .data = { .Embed = ((batt_m_ast_EmbedExpr){ .pos = (tok.pos), .path = (path_tok.lit), .is_bytes = true }) } }));
+        }
+        batt_m_parser_Parser_fail(arena, self, (type_tok.pos), BATT_TEXT("expected 'text' or 'u8[]' after 'as' in embed expression"));
+        return batt_m_parser_fn_dummy_expr(arena, (tok.pos));
+    }
     if ((tok.kind) == batt_m_token_Kind_Self) {
         batt_m_parser_Parser_next(arena, self);
         return _batt_new_m_ast_Expr(arena, ((batt_m_ast_Expr){ .tag = batt_m_ast_Expr_tag_SelfExpr, .data = { .SelfExpr = (tok.pos) } }));
