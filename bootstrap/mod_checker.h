@@ -143,19 +143,6 @@ struct batt_m_checker_CheckResult {
         batt_m_diag_Diag Err;
     } data;
 };
-BATT_DEFINE_SLICE_OPS(m_checker_Type, batt_m_checker_Type)
-BATT_DEFINE_SLICE_OPS(m_checker_FieldInfo, batt_m_checker_FieldInfo)
-BATT_DEFINE_SLICE_OPS(m_checker_EnumValueInfo, batt_m_checker_EnumValueInfo)
-BATT_DEFINE_SLICE_OPS(m_checker_VariantInfo, batt_m_checker_VariantInfo)
-BATT_DEFINE_SLICE_OPS(m_checker_ResolvedSig, batt_m_checker_ResolvedSig)
-BATT_DEFINE_SLICE_OPS(m_checker_OpInfo, batt_m_checker_OpInfo)
-BATT_DEFINE_SLICE_OPS(m_checker_NamedType, batt_m_checker_NamedType)
-BATT_DEFINE_SLICE_OPS(m_checker_EntryInfo, batt_m_checker_EntryInfo)
-BATT_DEFINE_SLICE_OPS(m_checker_FuncInfo, batt_m_checker_FuncInfo)
-BATT_DEFINE_SLICE_OPS(m_checker_ModuleInfo, batt_m_checker_ModuleInfo)
-BATT_DEFINE_SLICE_OPS(m_checker_CheckedProgram, batt_m_checker_CheckedProgram)
-BATT_DEFINE_SLICE_OPS(m_checker_TypeKind, batt_m_checker_TypeKind)
-BATT_DEFINE_SLICE_OPS(m_checker_CheckResult, batt_m_checker_CheckResult)
 
 extern batt_m_checker_CheckResult batt_m_checker_check_program(batt_arena *arena, batt_m_ast_PlatformFile pf, batt_slice_m_loader_Module mods, batt_m_ast_SourceFile sf);
 

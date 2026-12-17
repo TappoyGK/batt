@@ -7,7 +7,6 @@ struct batt_m_strbuf_StrBuf {
     batt_mut_slice_u8 data;
     int64_t used;
 };
-BATT_DEFINE_SLICE_OPS(m_strbuf_StrBuf, batt_m_strbuf_StrBuf)
 
 extern batt_m_strbuf_StrBuf batt_m_strbuf_make(batt_arena *arena);
 extern batt_m_strbuf_StrBuf batt_m_strbuf_with_cap(batt_arena *arena, int64_t cap);

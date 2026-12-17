@@ -9,6 +9,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
     let empty_r: RenameEntry[] = new []
     let dummy_sv: ScopeVar = ScopeVar { name: "", typ: void_t(), scope_level: 0 }
     let dummy_he: HelperEntry = HelperEntry { key: "", typ: void_t() }
+    let dummy_so: SliceOpEntry = SliceOpEntry { op: "", macro_name: "", type_id: -1 }
     return new Emitter {
         prog: prog,
         emit_lines: emit_lines,
@@ -34,6 +35,8 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         keep_helper_cnt: 0,
         inspect_helpers: new [dummy_he; 32],
         inspect_helper_cnt: 0,
+        slice_op_helpers: new [dummy_so; 32],
+        slice_op_cnt: 0,
     }
 }
 
@@ -305,14 +308,17 @@ fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: 
         b->#push_byte('\n')
     }
 
+    let wrap_buf: mut sb.StrBuf* = new sb.with_cap(4096)
     let mut f5: i64 = 0
     while f5 < pfids.len() {
         let fid: i64 = pfids[f5]
         if func_needs_wrapper(prog, prog.funcs[fid]) {
-            em->#emit_func_wrapper(#b, fid)
+            em->#emit_func_wrapper(#wrap_buf, fid)
         }
         f5 = f5 + 1
     }
+    em->#emit_slice_op_helpers(#b)
+    b->#push_text(wrap_buf->to_text())
 
     return b->to_text()
 }
@@ -371,19 +377,18 @@ fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: 
     }
     b->#push_byte('\n')
 
-    // Call wrappers for private functions/methods in this module
+    // Call wrappers and function bodies (buffered so on-demand helpers go first)
+    let func_buf: mut sb.StrBuf* = new sb.with_cap(16384)
     let mut w: i64 = 0
     while w < fids.len() {
         let fid: i64 = fids[w]
         let fi: checker.FuncInfo = prog.funcs[fid]
         if !fi.is_public && func_needs_wrapper(prog, fi) {
-            em->#emit_func_wrapper(#b, fid)
+            em->#emit_func_wrapper(#func_buf, fid)
         }
         w = w + 1
     }
 
-    // Function bodies (buffered so new/keep/inspect helpers go first)
-    let func_buf: mut sb.StrBuf* = new sb.with_cap(16384)
     let mut f: i64 = 0
     while f < fids.len() {
         if f > 0 {
@@ -395,6 +400,7 @@ fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: 
         f = f + 1
     }
 
+    em->#emit_slice_op_helpers(#b)
     em->#emit_new_keep_helpers(#b)
     em->#emit_inspect_helpers(#b)
     b->#push_text(func_buf->to_text())
@@ -445,18 +451,17 @@ fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines:
     }
     b->#push_byte('\n')
 
-    // Call wrappers for main functions/methods
+    // Call wrappers and main function bodies (buffered so on-demand helpers go first)
+    let func_buf: mut sb.StrBuf* = new sb.with_cap(16384)
     let mut w: i64 = 0
     while w < fids.len() {
         let fid: i64 = fids[w]
         if func_needs_wrapper(prog, prog.funcs[fid]) {
-            em->#emit_func_wrapper(#b, fid)
+            em->#emit_func_wrapper(#func_buf, fid)
         }
         w = w + 1
     }
 
-    // Main function bodies
-    let func_buf: mut sb.StrBuf* = new sb.with_cap(16384)
     let mut f: i64 = 0
     while f < fids.len() {
         if f > 0 {
@@ -468,6 +473,7 @@ fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines:
         f = f + 1
     }
 
+    em->#emit_slice_op_helpers(#b)
     em->#emit_new_keep_helpers(#b)
     em->#emit_inspect_helpers(#b)
     b->#push_text(func_buf->to_text())

@@ -25,6 +25,12 @@ struct HelperEntry {
     typ: checker.Type,
 }
 
+struct SliceOpEntry {
+    op: text,
+    macro_name: text,
+    type_id: i64,
+}
+
 struct Emitter {
     prog: checker.CheckedProgram,
     emit_lines: bool,
@@ -50,6 +56,8 @@ struct Emitter {
     keep_helper_cnt: i64,
     inspect_helpers: mut HelperEntry[],
     inspect_helper_cnt: i64,
+    slice_op_helpers: mut SliceOpEntry[],
+    slice_op_cnt: i64,
 }
 
 fn void_t() -> checker.Type {
@@ -268,6 +276,60 @@ fn type_helper_key(types: checker.NamedType[], t: checker.Type) -> text {
         return "ptr_#{sk}"
     }
     return sk
+}
+
+fn Emitter.is_platform_type_id(tid: i64) -> bool {
+    let mut i: i64 = 0
+    while i < self->prog.platform_type_ids.len() {
+        if self->prog.platform_type_ids[i] == tid {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn Emitter.#use_slice_op(op: text, macro_name: text, tid: i64) {
+    if tid <= 3 || self->is_platform_type_id(tid) {
+        return
+    }
+    let mut i: i64 = 0
+    while i < self->slice_op_cnt {
+        if self->slice_op_helpers[i].type_id == tid && self->slice_op_helpers[i].op.eq(op) {
+            return
+        }
+        i = i + 1
+    }
+    if self->slice_op_cnt == self->slice_op_helpers.len() {
+        let nc: i64 = self->slice_op_helpers.len() * 2
+        let dummy: SliceOpEntry = SliceOpEntry { op: "", macro_name: "", type_id: -1 }
+        let next: mut SliceOpEntry[] = new [dummy; nc]
+        let mut k: i64 = 0
+        while k < self->slice_op_cnt {
+            next[k] = self->slice_op_helpers[k]
+            k = k + 1
+        }
+        self->slice_op_helpers = next
+    }
+    self->slice_op_helpers[self->slice_op_cnt] = SliceOpEntry { op: op, macro_name: macro_name, type_id: tid }
+    self->slice_op_cnt = self->slice_op_cnt + 1
+}
+
+fn Emitter.#emit_slice_op_helpers(b: mut sb.StrBuf*) {
+    if self->slice_op_cnt == 0 {
+        return
+    }
+    let mut i: i64 = 0
+    while i < self->slice_op_cnt {
+        let e: SliceOpEntry = self->slice_op_helpers[i]
+        let nt: checker.NamedType = self->prog.types[e.type_id]
+        b->#push_line("#ifndef _BATT_OP_#{e.op}_#{nt.slice_key}")
+        b->#push_line("#define _BATT_OP_#{e.op}_#{nt.slice_key}")
+        b->#push_line("#{e.macro_name}(#{nt.slice_key}, #{nt.cname})")
+        b->#push_line("#endif")
+        i = i + 1
+    }
+    b->#push_byte('\n')
 }
 
 fn Emitter.#register_new_helper(t: checker.Type) -> text {
@@ -946,19 +1008,6 @@ fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64
         }
     }
 
-    // 4. Define slice ops
-    let mut o: i64 = 0
-    while o < ids.len() {
-        let nt: checker.NamedType = types[ids[o]]
-        if nt.kind == checker.TypeKind.Refined || nt.kind == checker.TypeKind.IntEnum || nt.kind == checker.TypeKind.Struct || nt.kind == checker.TypeKind.TaggedEnum {
-            b->#push_text("BATT_DEFINE_SLICE_OPS(")
-            b->#push_text(nt.slice_key)
-            b->#push_text(", ")
-            b->#push_text(nt.cname)
-            b->#push_line(")")
-        }
-        o = o + 1
-    }
     b->#push_byte('\n')
 }
 

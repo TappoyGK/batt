@@ -16,7 +16,6 @@ struct batt_m_lexer_LexResult {
         batt_m_diag_Diag Err;
     } data;
 };
-BATT_DEFINE_SLICE_OPS(m_lexer_LexResult, batt_m_lexer_LexResult)
 
 extern batt_m_lexer_LexResult batt_m_lexer_lex(batt_arena *arena, batt_text filename, batt_text src);
 

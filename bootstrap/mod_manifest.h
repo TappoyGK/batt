@@ -59,12 +59,6 @@ struct batt_m_manifest_FlagsResult {
         batt_m_diag_Diag Err;
     } data;
 };
-BATT_DEFINE_SLICE_OPS(m_manifest_BuildConfig, batt_m_manifest_BuildConfig)
-BATT_DEFINE_SLICE_OPS(m_manifest_OsBuildEntry, batt_m_manifest_OsBuildEntry)
-BATT_DEFINE_SLICE_OPS(m_manifest_Manifest, batt_m_manifest_Manifest)
-BATT_DEFINE_SLICE_OPS(m_manifest_ResolvedFlags, batt_m_manifest_ResolvedFlags)
-BATT_DEFINE_SLICE_OPS(m_manifest_ResolveResult, batt_m_manifest_ResolveResult)
-BATT_DEFINE_SLICE_OPS(m_manifest_FlagsResult, batt_m_manifest_FlagsResult)
 
 extern batt_m_manifest_ResolveResult batt_m_manifest_parse_manifest(batt_arena *arena, batt_text filename, batt_text content);
 extern batt_m_manifest_ResolveResult batt_m_manifest_resolve(batt_arena *arena, batt_Fs *fs, batt_Env *env, batt_text platform_name, batt_slice_text cli_paths);

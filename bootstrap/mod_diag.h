@@ -14,8 +14,6 @@ struct batt_m_diag_Diag {
     batt_m_diag_Pos pos;
     batt_text message;
 };
-BATT_DEFINE_SLICE_OPS(m_diag_Pos, batt_m_diag_Pos)
-BATT_DEFINE_SLICE_OPS(m_diag_Diag, batt_m_diag_Diag)
 
 extern batt_m_diag_Pos batt_m_diag_make_pos(batt_arena *arena, batt_text file, int64_t line, int64_t col);
 extern batt_m_diag_Diag batt_m_diag_make(batt_arena *arena, batt_m_diag_Pos pos, batt_text message);

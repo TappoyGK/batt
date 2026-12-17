@@ -35,15 +35,33 @@ struct batt_m_toml_ListParseResult {
         batt_text Err;
     } data;
 };
-BATT_DEFINE_SLICE_OPS(m_toml_StrParsed, batt_m_toml_StrParsed)
-BATT_DEFINE_SLICE_OPS(m_toml_StrParseResult, batt_m_toml_StrParseResult)
-BATT_DEFINE_SLICE_OPS(m_toml_ListParseResult, batt_m_toml_ListParseResult)
 
 static batt_text batt_m_toml_fn_strip_comment(batt_arena *arena, batt_text line);
 static batt_m_toml_StrParseResult batt_m_toml_fn_parse_string_at(batt_arena *arena, batt_text s, int64_t start);
 static batt_m_toml_StrParseResult batt_m_toml_fn_parse_string_exact(batt_arena *arena, batt_text val);
 static bool batt_m_toml_fn_is_ws(batt_arena *arena, uint8_t b);
 static batt_m_toml_ListParseResult batt_m_toml_fn_parse_string_list(batt_arena *arena, batt_text val);
+
+#ifndef _BATT_OP_new_fill_m_toml_Entry
+#define _BATT_OP_new_fill_m_toml_Entry
+BATT_DEFINE_NEW_SLICE_FILL(m_toml_Entry, batt_m_toml_Entry)
+#endif
+#ifndef _BATT_OP_mut_get_m_toml_Entry
+#define _BATT_OP_mut_get_m_toml_Entry
+BATT_DEFINE_MUT_SLICE_GET(m_toml_Entry, batt_m_toml_Entry)
+#endif
+#ifndef _BATT_OP_mut_set_m_toml_Entry
+#define _BATT_OP_mut_set_m_toml_Entry
+BATT_DEFINE_MUT_SLICE_SET(m_toml_Entry, batt_m_toml_Entry)
+#endif
+#ifndef _BATT_OP_mut_sub_m_toml_Entry
+#define _BATT_OP_mut_sub_m_toml_Entry
+BATT_DEFINE_MUT_SLICE_SUB(m_toml_Entry, batt_m_toml_Entry)
+#endif
+#ifndef _BATT_OP_as_ro_m_toml_Entry
+#define _BATT_OP_as_ro_m_toml_Entry
+BATT_DEFINE_SLICE_AS_RO(m_toml_Entry, batt_m_toml_Entry)
+#endif
 
 batt_m_toml_ParseResult batt_m_toml_parse(batt_arena *arena, batt_text filename, batt_text content) {
     (void)arena;

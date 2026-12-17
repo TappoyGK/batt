@@ -19,7 +19,6 @@ struct batt_m_loader_LoaderState {
     bool has_err;
     batt_m_diag_Diag err;
 };
-BATT_DEFINE_SLICE_OPS(m_loader_LoaderState, batt_m_loader_LoaderState)
 
 static batt_m_loader_Module batt_m_loader_fn_dummy_module(batt_arena *arena);
 static batt_m_loader_LoaderState batt_m_loader_fn_make_loader(batt_arena *arena, batt_text platform_name, batt_text platform_modules_dir);
@@ -31,6 +30,51 @@ static void batt_m_loader_LoaderState_push_order(batt_arena *arena, batt_m_loade
 static void batt_m_loader_LoaderState_fail(batt_arena *arena, batt_m_loader_LoaderState *self, batt_m_diag_Pos pos, batt_text msg);
 static batt_text batt_m_loader_fn_find_header(batt_arena *arena, batt_Fs *fs, batt_text name, batt_text from_dir, batt_text platform_modules_dir);
 static void batt_m_loader_fn_load_one(batt_arena *arena, batt_Fs *fs, batt_m_loader_LoaderState *st, batt_text name, batt_text from_dir, batt_m_diag_Pos ref_pos);
+
+#ifndef _BATT_OP_get_m_ast_UseDecl
+#define _BATT_OP_get_m_ast_UseDecl
+BATT_DEFINE_SLICE_GET(m_ast_UseDecl, batt_m_ast_UseDecl)
+#endif
+#ifndef _BATT_OP_mut_sub_m_loader_Module
+#define _BATT_OP_mut_sub_m_loader_Module
+BATT_DEFINE_MUT_SLICE_SUB(m_loader_Module, batt_m_loader_Module)
+#endif
+#ifndef _BATT_OP_as_ro_m_loader_Module
+#define _BATT_OP_as_ro_m_loader_Module
+BATT_DEFINE_SLICE_AS_RO(m_loader_Module, batt_m_loader_Module)
+#endif
+#ifndef _BATT_OP_new_fill_m_loader_Module
+#define _BATT_OP_new_fill_m_loader_Module
+BATT_DEFINE_NEW_SLICE_FILL(m_loader_Module, batt_m_loader_Module)
+#endif
+#ifndef _BATT_OP_mut_get_m_loader_Module
+#define _BATT_OP_mut_get_m_loader_Module
+BATT_DEFINE_MUT_SLICE_GET(m_loader_Module, batt_m_loader_Module)
+#endif
+#ifndef _BATT_OP_mut_set_m_loader_Module
+#define _BATT_OP_mut_set_m_loader_Module
+BATT_DEFINE_MUT_SLICE_SET(m_loader_Module, batt_m_loader_Module)
+#endif
+#ifndef _BATT_OP_new_fill_m_ast_SourceFile
+#define _BATT_OP_new_fill_m_ast_SourceFile
+BATT_DEFINE_NEW_SLICE_FILL(m_ast_SourceFile, batt_m_ast_SourceFile)
+#endif
+#ifndef _BATT_OP_mut_get_m_ast_SourceFile
+#define _BATT_OP_mut_get_m_ast_SourceFile
+BATT_DEFINE_MUT_SLICE_GET(m_ast_SourceFile, batt_m_ast_SourceFile)
+#endif
+#ifndef _BATT_OP_mut_set_m_ast_SourceFile
+#define _BATT_OP_mut_set_m_ast_SourceFile
+BATT_DEFINE_MUT_SLICE_SET(m_ast_SourceFile, batt_m_ast_SourceFile)
+#endif
+#ifndef _BATT_OP_mut_sub_m_ast_SourceFile
+#define _BATT_OP_mut_sub_m_ast_SourceFile
+BATT_DEFINE_MUT_SLICE_SUB(m_ast_SourceFile, batt_m_ast_SourceFile)
+#endif
+#ifndef _BATT_OP_as_ro_m_ast_SourceFile
+#define _BATT_OP_as_ro_m_ast_SourceFile
+BATT_DEFINE_SLICE_AS_RO(m_ast_SourceFile, batt_m_ast_SourceFile)
+#endif
 
 static inline batt_m_loader_LoaderState *_batt_new_m_loader_LoaderState(batt_arena *arena, batt_m_loader_LoaderState val) {
     batt_m_loader_LoaderState *p = BATT_ARENA_NEW(arena, batt_m_loader_LoaderState);

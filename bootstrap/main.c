@@ -26,8 +26,6 @@ struct batt_HashState {
     int64_t h2;
     int64_t total_len;
 };
-BATT_DEFINE_SLICE_OPS(BuildOpts, batt_BuildOpts)
-BATT_DEFINE_SLICE_OPS(HashState, batt_HashState)
 
 static void batt_fn_print_usage(batt_arena *arena, batt_Cli *cli);
 static int64_t batt_fn_inspect_toml(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text path);
@@ -48,6 +46,27 @@ static void batt_fn_mark_mod_deps(batt_arena *arena, batt_m_checker_CheckedProgr
 static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env, batt_BuildOpts opts, batt_text out_path, batt_text tmp_dir);
 static int64_t batt_fn_run_build(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env, batt_BuildOpts opts);
 static int64_t batt_fn_run_exec(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env, batt_BuildOpts opts);
+
+#ifndef _BATT_OP_get_m_toml_Entry
+#define _BATT_OP_get_m_toml_Entry
+BATT_DEFINE_SLICE_GET(m_toml_Entry, batt_m_toml_Entry)
+#endif
+#ifndef _BATT_OP_get_m_loader_Module
+#define _BATT_OP_get_m_loader_Module
+BATT_DEFINE_SLICE_GET(m_loader_Module, batt_m_loader_Module)
+#endif
+#ifndef _BATT_OP_get_m_checker_ModuleInfo
+#define _BATT_OP_get_m_checker_ModuleInfo
+BATT_DEFINE_SLICE_GET(m_checker_ModuleInfo, batt_m_checker_ModuleInfo)
+#endif
+#ifndef _BATT_OP_get_m_ast_UseDecl
+#define _BATT_OP_get_m_ast_UseDecl
+BATT_DEFINE_SLICE_GET(m_ast_UseDecl, batt_m_ast_UseDecl)
+#endif
+#ifndef _BATT_OP_get_m_ast_SourceFile
+#define _BATT_OP_get_m_ast_SourceFile
+BATT_DEFINE_SLICE_GET(m_ast_SourceFile, batt_m_ast_SourceFile)
+#endif
 
 static void batt_fn_print_usage(batt_arena *arena, batt_Cli *cli) {
     (void)arena;

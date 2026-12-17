@@ -42,9 +42,6 @@ struct batt_m_parser_ParsePlatformResult {
         batt_m_diag_Diag Err;
     } data;
 };
-BATT_DEFINE_SLICE_OPS(m_parser_ParseSourceResult, batt_m_parser_ParseSourceResult)
-BATT_DEFINE_SLICE_OPS(m_parser_ParseHeaderResult, batt_m_parser_ParseHeaderResult)
-BATT_DEFINE_SLICE_OPS(m_parser_ParsePlatformResult, batt_m_parser_ParsePlatformResult)
 
 extern batt_m_parser_ParseSourceResult batt_m_parser_parse_source(batt_arena *arena, batt_text filename, batt_text src);
 extern batt_m_parser_ParseHeaderResult batt_m_parser_parse_header(batt_arena *arena, batt_text filename, batt_text src);

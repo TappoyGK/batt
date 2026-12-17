@@ -20,8 +20,6 @@ struct batt_m_lexer_StrScanRes {
     int64_t next_col;
     batt_m_diag_Diag err;
 };
-BATT_DEFINE_SLICE_OPS(m_lexer_TokenList, batt_m_lexer_TokenList)
-BATT_DEFINE_SLICE_OPS(m_lexer_StrScanRes, batt_m_lexer_StrScanRes)
 
 static batt_m_lexer_TokenList batt_m_lexer_fn_make_token_list(batt_arena *arena, int64_t cap);
 static void batt_m_lexer_TokenList_push(batt_arena *arena, batt_m_lexer_TokenList *self, batt_m_token_Token t);
@@ -31,6 +29,27 @@ static int64_t batt_m_lexer_fn_utf8_seq_len(batt_arena *arena, batt_text s, int6
 static bool batt_m_lexer_fn_is_valid_utf8(batt_arena *arena, batt_text s);
 static batt_text batt_m_lexer_fn_single_byte_text(batt_arena *arena, uint8_t b);
 static batt_m_lexer_StrScanRes batt_m_lexer_fn_scan_string_part(batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t line, int64_t start_col, batt_m_diag_Pos tok_pos);
+
+#ifndef _BATT_OP_mut_sub_m_token_Token
+#define _BATT_OP_mut_sub_m_token_Token
+BATT_DEFINE_MUT_SLICE_SUB(m_token_Token, batt_m_token_Token)
+#endif
+#ifndef _BATT_OP_as_ro_m_token_Token
+#define _BATT_OP_as_ro_m_token_Token
+BATT_DEFINE_SLICE_AS_RO(m_token_Token, batt_m_token_Token)
+#endif
+#ifndef _BATT_OP_new_fill_m_token_Token
+#define _BATT_OP_new_fill_m_token_Token
+BATT_DEFINE_NEW_SLICE_FILL(m_token_Token, batt_m_token_Token)
+#endif
+#ifndef _BATT_OP_mut_get_m_token_Token
+#define _BATT_OP_mut_get_m_token_Token
+BATT_DEFINE_MUT_SLICE_GET(m_token_Token, batt_m_token_Token)
+#endif
+#ifndef _BATT_OP_mut_set_m_token_Token
+#define _BATT_OP_mut_set_m_token_Token
+BATT_DEFINE_MUT_SLICE_SET(m_token_Token, batt_m_token_Token)
+#endif
 
 batt_m_lexer_LexResult batt_m_lexer_lex(batt_arena *arena, batt_text filename, batt_text src) {
     (void)arena;

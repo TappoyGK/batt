@@ -10,6 +10,35 @@ static batt_slice_text batt_m_manifest_fn_split_byte(batt_arena *arena, batt_tex
 static batt_slice_text batt_m_manifest_fn_split_fields(batt_arena *arena, batt_text s);
 static batt_m_diag_Diag batt_m_manifest_BuildConfig_apply_key(batt_arena *arena, batt_m_manifest_BuildConfig *self, batt_text filename, int64_t line, batt_text key, batt_m_toml_Value val);
 
+#ifndef _BATT_OP_new_fill_m_manifest_OsBuildEntry
+#define _BATT_OP_new_fill_m_manifest_OsBuildEntry
+BATT_DEFINE_NEW_SLICE_FILL(m_manifest_OsBuildEntry, batt_m_manifest_OsBuildEntry)
+#endif
+#ifndef _BATT_OP_get_m_toml_Entry
+#define _BATT_OP_get_m_toml_Entry
+BATT_DEFINE_SLICE_GET(m_toml_Entry, batt_m_toml_Entry)
+#endif
+#ifndef _BATT_OP_mut_get_m_manifest_OsBuildEntry
+#define _BATT_OP_mut_get_m_manifest_OsBuildEntry
+BATT_DEFINE_MUT_SLICE_GET(m_manifest_OsBuildEntry, batt_m_manifest_OsBuildEntry)
+#endif
+#ifndef _BATT_OP_mut_set_m_manifest_OsBuildEntry
+#define _BATT_OP_mut_set_m_manifest_OsBuildEntry
+BATT_DEFINE_MUT_SLICE_SET(m_manifest_OsBuildEntry, batt_m_manifest_OsBuildEntry)
+#endif
+#ifndef _BATT_OP_mut_sub_m_manifest_OsBuildEntry
+#define _BATT_OP_mut_sub_m_manifest_OsBuildEntry
+BATT_DEFINE_MUT_SLICE_SUB(m_manifest_OsBuildEntry, batt_m_manifest_OsBuildEntry)
+#endif
+#ifndef _BATT_OP_as_ro_m_manifest_OsBuildEntry
+#define _BATT_OP_as_ro_m_manifest_OsBuildEntry
+BATT_DEFINE_SLICE_AS_RO(m_manifest_OsBuildEntry, batt_m_manifest_OsBuildEntry)
+#endif
+#ifndef _BATT_OP_get_m_manifest_OsBuildEntry
+#define _BATT_OP_get_m_manifest_OsBuildEntry
+BATT_DEFINE_SLICE_GET(m_manifest_OsBuildEntry, batt_m_manifest_OsBuildEntry)
+#endif
+
 batt_m_manifest_ResolveResult batt_m_manifest_parse_manifest(batt_arena *arena, batt_text filename, batt_text content) {
     (void)arena;
     batt_m_toml_ParseResult _batt_m_0 = batt_m_toml_parse(arena, filename, content);

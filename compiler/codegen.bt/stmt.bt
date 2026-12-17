@@ -152,7 +152,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             let mut code: text = val.code
             if has_exp {
                 final_t = target_t
-                code = self->adapt_slice_ro(val.code, val.typ, target_t)
+                code = self->#adapt_slice_ro(val.code, val.typ, target_t)
             }
             push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
             b->#push_text(indent)
@@ -181,6 +181,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                             let idx_r: EmittedExpr = self->#emit_expr(idx_e)
                             let elem_t: checker.Type = val_t(ft.type_id)
                             let val_code: text = self->#emit_expr_as(s.value, elem_t)
+                            self->#use_slice_op("mut_set", "BATT_DEFINE_MUT_SLICE_SET", ft.type_id)
                             let sk: text = self->prog.types[ft.type_id].slice_key
                             if is_refined_type(self->prog.types, elem_t) {
                                 b->#push_line("#{indent}{")
@@ -208,6 +209,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     let elem_t: checker.Type = val_t(st.type_id)
                     let idx_r: EmittedExpr = self->#emit_expr(ix.index)
                     let val_code: text = self->#emit_expr_as(s.value, elem_t)
+                    self->#use_slice_op("mut_set", "BATT_DEFINE_MUT_SLICE_SET", st.type_id)
                     let sk: text = self->prog.types[st.type_id].slice_key
                     if is_refined_type(self->prog.types, elem_t) {
                         b->#push_line("#{indent}{")

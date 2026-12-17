@@ -79,8 +79,6 @@ struct batt_m_token_Token {
     batt_text lit;
     batt_m_diag_Pos pos;
 };
-BATT_DEFINE_SLICE_OPS(m_token_Token, batt_m_token_Token)
-BATT_DEFINE_SLICE_OPS(m_token_Kind, batt_m_token_Kind)
 
 extern batt_text batt_m_token_kind_name(batt_arena *arena, batt_m_token_Kind k);
 extern batt_m_token_Kind batt_m_token_lookup_ident(batt_arena *arena, batt_text s);

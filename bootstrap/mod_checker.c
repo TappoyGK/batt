@@ -80,11 +80,6 @@ struct batt_m_checker_ExprRes {
     bool is_mut;
     int64_t depth;
 };
-BATT_DEFINE_SLICE_OPS(m_checker_UseBinding, batt_m_checker_UseBinding)
-BATT_DEFINE_SLICE_OPS(m_checker_VarInfo, batt_m_checker_VarInfo)
-BATT_DEFINE_SLICE_OPS(m_checker_EffParamInfo, batt_m_checker_EffParamInfo)
-BATT_DEFINE_SLICE_OPS(m_checker_Checker, batt_m_checker_Checker)
-BATT_DEFINE_SLICE_OPS(m_checker_ExprRes, batt_m_checker_ExprRes)
 
 static int64_t batt_m_checker_fn_parse_i64_lit(batt_arena *arena, batt_text s);
 static bool batt_m_checker_fn_is_valid_i64_decimal(batt_arena *arena, batt_text s);
@@ -178,6 +173,399 @@ static int64_t batt_m_checker_fn_find_field(batt_arena *arena, batt_m_checker_Na
 static int64_t batt_m_checker_fn_find_enum_value(batt_arena *arena, batt_m_checker_NamedType nt, batt_text name);
 static int64_t batt_m_checker_fn_find_variant(batt_arena *arena, batt_m_checker_NamedType nt, batt_text name);
 static int64_t batt_m_checker_fn_find_op(batt_arena *arena, batt_m_checker_NamedType nt, batt_text name);
+
+#ifndef _BATT_OP_get_m_loader_Module
+#define _BATT_OP_get_m_loader_Module
+BATT_DEFINE_SLICE_GET(m_loader_Module, batt_m_loader_Module)
+#endif
+#ifndef _BATT_OP_mut_sub_m_checker_NamedType
+#define _BATT_OP_mut_sub_m_checker_NamedType
+BATT_DEFINE_MUT_SLICE_SUB(m_checker_NamedType, batt_m_checker_NamedType)
+#endif
+#ifndef _BATT_OP_as_ro_m_checker_NamedType
+#define _BATT_OP_as_ro_m_checker_NamedType
+BATT_DEFINE_SLICE_AS_RO(m_checker_NamedType, batt_m_checker_NamedType)
+#endif
+#ifndef _BATT_OP_mut_sub_m_checker_ModuleInfo
+#define _BATT_OP_mut_sub_m_checker_ModuleInfo
+BATT_DEFINE_MUT_SLICE_SUB(m_checker_ModuleInfo, batt_m_checker_ModuleInfo)
+#endif
+#ifndef _BATT_OP_as_ro_m_checker_ModuleInfo
+#define _BATT_OP_as_ro_m_checker_ModuleInfo
+BATT_DEFINE_SLICE_AS_RO(m_checker_ModuleInfo, batt_m_checker_ModuleInfo)
+#endif
+#ifndef _BATT_OP_mut_sub_m_checker_EntryInfo
+#define _BATT_OP_mut_sub_m_checker_EntryInfo
+BATT_DEFINE_MUT_SLICE_SUB(m_checker_EntryInfo, batt_m_checker_EntryInfo)
+#endif
+#ifndef _BATT_OP_as_ro_m_checker_EntryInfo
+#define _BATT_OP_as_ro_m_checker_EntryInfo
+BATT_DEFINE_SLICE_AS_RO(m_checker_EntryInfo, batt_m_checker_EntryInfo)
+#endif
+#ifndef _BATT_OP_mut_sub_m_checker_FuncInfo
+#define _BATT_OP_mut_sub_m_checker_FuncInfo
+BATT_DEFINE_MUT_SLICE_SUB(m_checker_FuncInfo, batt_m_checker_FuncInfo)
+#endif
+#ifndef _BATT_OP_as_ro_m_checker_FuncInfo
+#define _BATT_OP_as_ro_m_checker_FuncInfo
+BATT_DEFINE_SLICE_AS_RO(m_checker_FuncInfo, batt_m_checker_FuncInfo)
+#endif
+#ifndef _BATT_OP_mut_get_m_checker_ModuleInfo
+#define _BATT_OP_mut_get_m_checker_ModuleInfo
+BATT_DEFINE_MUT_SLICE_GET(m_checker_ModuleInfo, batt_m_checker_ModuleInfo)
+#endif
+#ifndef _BATT_OP_mut_set_m_checker_ModuleInfo
+#define _BATT_OP_mut_set_m_checker_ModuleInfo
+BATT_DEFINE_MUT_SLICE_SET(m_checker_ModuleInfo, batt_m_checker_ModuleInfo)
+#endif
+#ifndef _BATT_OP_get_m_ast_Enumerator
+#define _BATT_OP_get_m_ast_Enumerator
+BATT_DEFINE_SLICE_GET(m_ast_Enumerator, batt_m_ast_Enumerator)
+#endif
+#ifndef _BATT_OP_mut_get_m_checker_NamedType
+#define _BATT_OP_mut_get_m_checker_NamedType
+BATT_DEFINE_MUT_SLICE_GET(m_checker_NamedType, batt_m_checker_NamedType)
+#endif
+#ifndef _BATT_OP_new_fill_m_checker_Type
+#define _BATT_OP_new_fill_m_checker_Type
+BATT_DEFINE_NEW_SLICE_FILL(m_checker_Type, batt_m_checker_Type)
+#endif
+#ifndef _BATT_OP_get_m_ast_Param
+#define _BATT_OP_get_m_ast_Param
+BATT_DEFINE_SLICE_GET(m_ast_Param, batt_m_ast_Param)
+#endif
+#ifndef _BATT_OP_mut_set_m_checker_Type
+#define _BATT_OP_mut_set_m_checker_Type
+BATT_DEFINE_MUT_SLICE_SET(m_checker_Type, batt_m_checker_Type)
+#endif
+#ifndef _BATT_OP_mut_sub_m_checker_Type
+#define _BATT_OP_mut_sub_m_checker_Type
+BATT_DEFINE_MUT_SLICE_SUB(m_checker_Type, batt_m_checker_Type)
+#endif
+#ifndef _BATT_OP_as_ro_m_checker_Type
+#define _BATT_OP_as_ro_m_checker_Type
+BATT_DEFINE_SLICE_AS_RO(m_checker_Type, batt_m_checker_Type)
+#endif
+#ifndef _BATT_OP_get_m_ast_RefinedTypeDecl
+#define _BATT_OP_get_m_ast_RefinedTypeDecl
+BATT_DEFINE_SLICE_GET(m_ast_RefinedTypeDecl, batt_m_ast_RefinedTypeDecl)
+#endif
+#ifndef _BATT_OP_mut_set_m_checker_NamedType
+#define _BATT_OP_mut_set_m_checker_NamedType
+BATT_DEFINE_MUT_SLICE_SET(m_checker_NamedType, batt_m_checker_NamedType)
+#endif
+#ifndef _BATT_OP_get_m_ast_StructDecl
+#define _BATT_OP_get_m_ast_StructDecl
+BATT_DEFINE_SLICE_GET(m_ast_StructDecl, batt_m_ast_StructDecl)
+#endif
+#ifndef _BATT_OP_new_fill_m_checker_FieldInfo
+#define _BATT_OP_new_fill_m_checker_FieldInfo
+BATT_DEFINE_NEW_SLICE_FILL(m_checker_FieldInfo, batt_m_checker_FieldInfo)
+#endif
+#ifndef _BATT_OP_get_m_ast_FieldDecl
+#define _BATT_OP_get_m_ast_FieldDecl
+BATT_DEFINE_SLICE_GET(m_ast_FieldDecl, batt_m_ast_FieldDecl)
+#endif
+#ifndef _BATT_OP_mut_get_m_checker_FieldInfo
+#define _BATT_OP_mut_get_m_checker_FieldInfo
+BATT_DEFINE_MUT_SLICE_GET(m_checker_FieldInfo, batt_m_checker_FieldInfo)
+#endif
+#ifndef _BATT_OP_mut_set_m_checker_FieldInfo
+#define _BATT_OP_mut_set_m_checker_FieldInfo
+BATT_DEFINE_MUT_SLICE_SET(m_checker_FieldInfo, batt_m_checker_FieldInfo)
+#endif
+#ifndef _BATT_OP_mut_sub_m_checker_FieldInfo
+#define _BATT_OP_mut_sub_m_checker_FieldInfo
+BATT_DEFINE_MUT_SLICE_SUB(m_checker_FieldInfo, batt_m_checker_FieldInfo)
+#endif
+#ifndef _BATT_OP_as_ro_m_checker_FieldInfo
+#define _BATT_OP_as_ro_m_checker_FieldInfo
+BATT_DEFINE_SLICE_AS_RO(m_checker_FieldInfo, batt_m_checker_FieldInfo)
+#endif
+#ifndef _BATT_OP_get_m_ast_EnumDecl
+#define _BATT_OP_get_m_ast_EnumDecl
+BATT_DEFINE_SLICE_GET(m_ast_EnumDecl, batt_m_ast_EnumDecl)
+#endif
+#ifndef _BATT_OP_new_fill_m_checker_EnumValueInfo
+#define _BATT_OP_new_fill_m_checker_EnumValueInfo
+BATT_DEFINE_NEW_SLICE_FILL(m_checker_EnumValueInfo, batt_m_checker_EnumValueInfo)
+#endif
+#ifndef _BATT_OP_mut_get_m_checker_EnumValueInfo
+#define _BATT_OP_mut_get_m_checker_EnumValueInfo
+BATT_DEFINE_MUT_SLICE_GET(m_checker_EnumValueInfo, batt_m_checker_EnumValueInfo)
+#endif
+#ifndef _BATT_OP_mut_set_m_checker_EnumValueInfo
+#define _BATT_OP_mut_set_m_checker_EnumValueInfo
+BATT_DEFINE_MUT_SLICE_SET(m_checker_EnumValueInfo, batt_m_checker_EnumValueInfo)
+#endif
+#ifndef _BATT_OP_mut_sub_m_checker_EnumValueInfo
+#define _BATT_OP_mut_sub_m_checker_EnumValueInfo
+BATT_DEFINE_MUT_SLICE_SUB(m_checker_EnumValueInfo, batt_m_checker_EnumValueInfo)
+#endif
+#ifndef _BATT_OP_as_ro_m_checker_EnumValueInfo
+#define _BATT_OP_as_ro_m_checker_EnumValueInfo
+BATT_DEFINE_SLICE_AS_RO(m_checker_EnumValueInfo, batt_m_checker_EnumValueInfo)
+#endif
+#ifndef _BATT_OP_new_fill_m_checker_VariantInfo
+#define _BATT_OP_new_fill_m_checker_VariantInfo
+BATT_DEFINE_NEW_SLICE_FILL(m_checker_VariantInfo, batt_m_checker_VariantInfo)
+#endif
+#ifndef _BATT_OP_mut_get_m_checker_VariantInfo
+#define _BATT_OP_mut_get_m_checker_VariantInfo
+BATT_DEFINE_MUT_SLICE_GET(m_checker_VariantInfo, batt_m_checker_VariantInfo)
+#endif
+#ifndef _BATT_OP_mut_set_m_checker_VariantInfo
+#define _BATT_OP_mut_set_m_checker_VariantInfo
+BATT_DEFINE_MUT_SLICE_SET(m_checker_VariantInfo, batt_m_checker_VariantInfo)
+#endif
+#ifndef _BATT_OP_mut_sub_m_checker_VariantInfo
+#define _BATT_OP_mut_sub_m_checker_VariantInfo
+BATT_DEFINE_MUT_SLICE_SUB(m_checker_VariantInfo, batt_m_checker_VariantInfo)
+#endif
+#ifndef _BATT_OP_as_ro_m_checker_VariantInfo
+#define _BATT_OP_as_ro_m_checker_VariantInfo
+BATT_DEFINE_SLICE_AS_RO(m_checker_VariantInfo, batt_m_checker_VariantInfo)
+#endif
+#ifndef _BATT_OP_get_m_checker_FieldInfo
+#define _BATT_OP_get_m_checker_FieldInfo
+BATT_DEFINE_SLICE_GET(m_checker_FieldInfo, batt_m_checker_FieldInfo)
+#endif
+#ifndef _BATT_OP_get_m_checker_VariantInfo
+#define _BATT_OP_get_m_checker_VariantInfo
+BATT_DEFINE_SLICE_GET(m_checker_VariantInfo, batt_m_checker_VariantInfo)
+#endif
+#ifndef _BATT_OP_get_m_checker_Type
+#define _BATT_OP_get_m_checker_Type
+BATT_DEFINE_SLICE_GET(m_checker_Type, batt_m_checker_Type)
+#endif
+#ifndef _BATT_OP_get_m_ast_ContractClause
+#define _BATT_OP_get_m_ast_ContractClause
+BATT_DEFINE_SLICE_GET(m_ast_ContractClause, batt_m_ast_ContractClause)
+#endif
+#ifndef _BATT_OP_new_fill_m_ast_RefinedTypeDecl
+#define _BATT_OP_new_fill_m_ast_RefinedTypeDecl
+BATT_DEFINE_NEW_SLICE_FILL(m_ast_RefinedTypeDecl, batt_m_ast_RefinedTypeDecl)
+#endif
+#ifndef _BATT_OP_new_fill_m_ast_StructDecl
+#define _BATT_OP_new_fill_m_ast_StructDecl
+BATT_DEFINE_NEW_SLICE_FILL(m_ast_StructDecl, batt_m_ast_StructDecl)
+#endif
+#ifndef _BATT_OP_new_fill_m_ast_EnumDecl
+#define _BATT_OP_new_fill_m_ast_EnumDecl
+BATT_DEFINE_NEW_SLICE_FILL(m_ast_EnumDecl, batt_m_ast_EnumDecl)
+#endif
+#ifndef _BATT_OP_get_m_ast_PlatformDecl
+#define _BATT_OP_get_m_ast_PlatformDecl
+BATT_DEFINE_SLICE_GET(m_ast_PlatformDecl, batt_m_ast_PlatformDecl)
+#endif
+#ifndef _BATT_OP_mut_get_m_ast_RefinedTypeDecl
+#define _BATT_OP_mut_get_m_ast_RefinedTypeDecl
+BATT_DEFINE_MUT_SLICE_GET(m_ast_RefinedTypeDecl, batt_m_ast_RefinedTypeDecl)
+#endif
+#ifndef _BATT_OP_mut_set_m_ast_RefinedTypeDecl
+#define _BATT_OP_mut_set_m_ast_RefinedTypeDecl
+BATT_DEFINE_MUT_SLICE_SET(m_ast_RefinedTypeDecl, batt_m_ast_RefinedTypeDecl)
+#endif
+#ifndef _BATT_OP_mut_get_m_ast_StructDecl
+#define _BATT_OP_mut_get_m_ast_StructDecl
+BATT_DEFINE_MUT_SLICE_GET(m_ast_StructDecl, batt_m_ast_StructDecl)
+#endif
+#ifndef _BATT_OP_mut_set_m_ast_StructDecl
+#define _BATT_OP_mut_set_m_ast_StructDecl
+BATT_DEFINE_MUT_SLICE_SET(m_ast_StructDecl, batt_m_ast_StructDecl)
+#endif
+#ifndef _BATT_OP_mut_get_m_ast_EnumDecl
+#define _BATT_OP_mut_get_m_ast_EnumDecl
+BATT_DEFINE_MUT_SLICE_GET(m_ast_EnumDecl, batt_m_ast_EnumDecl)
+#endif
+#ifndef _BATT_OP_mut_set_m_ast_EnumDecl
+#define _BATT_OP_mut_set_m_ast_EnumDecl
+BATT_DEFINE_MUT_SLICE_SET(m_ast_EnumDecl, batt_m_ast_EnumDecl)
+#endif
+#ifndef _BATT_OP_mut_sub_m_ast_RefinedTypeDecl
+#define _BATT_OP_mut_sub_m_ast_RefinedTypeDecl
+BATT_DEFINE_MUT_SLICE_SUB(m_ast_RefinedTypeDecl, batt_m_ast_RefinedTypeDecl)
+#endif
+#ifndef _BATT_OP_as_ro_m_ast_RefinedTypeDecl
+#define _BATT_OP_as_ro_m_ast_RefinedTypeDecl
+BATT_DEFINE_SLICE_AS_RO(m_ast_RefinedTypeDecl, batt_m_ast_RefinedTypeDecl)
+#endif
+#ifndef _BATT_OP_mut_sub_m_ast_StructDecl
+#define _BATT_OP_mut_sub_m_ast_StructDecl
+BATT_DEFINE_MUT_SLICE_SUB(m_ast_StructDecl, batt_m_ast_StructDecl)
+#endif
+#ifndef _BATT_OP_as_ro_m_ast_StructDecl
+#define _BATT_OP_as_ro_m_ast_StructDecl
+BATT_DEFINE_SLICE_AS_RO(m_ast_StructDecl, batt_m_ast_StructDecl)
+#endif
+#ifndef _BATT_OP_mut_sub_m_ast_EnumDecl
+#define _BATT_OP_mut_sub_m_ast_EnumDecl
+BATT_DEFINE_MUT_SLICE_SUB(m_ast_EnumDecl, batt_m_ast_EnumDecl)
+#endif
+#ifndef _BATT_OP_as_ro_m_ast_EnumDecl
+#define _BATT_OP_as_ro_m_ast_EnumDecl
+BATT_DEFINE_SLICE_AS_RO(m_ast_EnumDecl, batt_m_ast_EnumDecl)
+#endif
+#ifndef _BATT_OP_mut_get_m_checker_EntryInfo
+#define _BATT_OP_mut_get_m_checker_EntryInfo
+BATT_DEFINE_MUT_SLICE_GET(m_checker_EntryInfo, batt_m_checker_EntryInfo)
+#endif
+#ifndef _BATT_OP_get_m_checker_OpInfo
+#define _BATT_OP_get_m_checker_OpInfo
+BATT_DEFINE_SLICE_GET(m_checker_OpInfo, batt_m_checker_OpInfo)
+#endif
+#ifndef _BATT_OP_get_m_ast_SourceFile
+#define _BATT_OP_get_m_ast_SourceFile
+BATT_DEFINE_SLICE_GET(m_ast_SourceFile, batt_m_ast_SourceFile)
+#endif
+#ifndef _BATT_OP_get_m_ast_FuncSigDecl
+#define _BATT_OP_get_m_ast_FuncSigDecl
+BATT_DEFINE_SLICE_GET(m_ast_FuncSigDecl, batt_m_ast_FuncSigDecl)
+#endif
+#ifndef _BATT_OP_get_m_ast_FuncDecl
+#define _BATT_OP_get_m_ast_FuncDecl
+BATT_DEFINE_SLICE_GET(m_ast_FuncDecl, batt_m_ast_FuncDecl)
+#endif
+#ifndef _BATT_OP_mut_get_m_checker_FuncInfo
+#define _BATT_OP_mut_get_m_checker_FuncInfo
+BATT_DEFINE_MUT_SLICE_GET(m_checker_FuncInfo, batt_m_checker_FuncInfo)
+#endif
+#ifndef _BATT_OP_mut_set_m_checker_FuncInfo
+#define _BATT_OP_mut_set_m_checker_FuncInfo
+BATT_DEFINE_MUT_SLICE_SET(m_checker_FuncInfo, batt_m_checker_FuncInfo)
+#endif
+#ifndef _BATT_OP_new_fill_m_checker_OpInfo
+#define _BATT_OP_new_fill_m_checker_OpInfo
+BATT_DEFINE_NEW_SLICE_FILL(m_checker_OpInfo, batt_m_checker_OpInfo)
+#endif
+#ifndef _BATT_OP_mut_set_m_checker_OpInfo
+#define _BATT_OP_mut_set_m_checker_OpInfo
+BATT_DEFINE_MUT_SLICE_SET(m_checker_OpInfo, batt_m_checker_OpInfo)
+#endif
+#ifndef _BATT_OP_mut_sub_m_checker_OpInfo
+#define _BATT_OP_mut_sub_m_checker_OpInfo
+BATT_DEFINE_MUT_SLICE_SUB(m_checker_OpInfo, batt_m_checker_OpInfo)
+#endif
+#ifndef _BATT_OP_as_ro_m_checker_OpInfo
+#define _BATT_OP_as_ro_m_checker_OpInfo
+BATT_DEFINE_SLICE_AS_RO(m_checker_OpInfo, batt_m_checker_OpInfo)
+#endif
+#ifndef _BATT_OP_new_fill_m_checker_NamedType
+#define _BATT_OP_new_fill_m_checker_NamedType
+BATT_DEFINE_NEW_SLICE_FILL(m_checker_NamedType, batt_m_checker_NamedType)
+#endif
+#ifndef _BATT_OP_new_fill_m_checker_EntryInfo
+#define _BATT_OP_new_fill_m_checker_EntryInfo
+BATT_DEFINE_NEW_SLICE_FILL(m_checker_EntryInfo, batt_m_checker_EntryInfo)
+#endif
+#ifndef _BATT_OP_mut_set_m_checker_EntryInfo
+#define _BATT_OP_mut_set_m_checker_EntryInfo
+BATT_DEFINE_MUT_SLICE_SET(m_checker_EntryInfo, batt_m_checker_EntryInfo)
+#endif
+#ifndef _BATT_OP_new_fill_m_checker_FuncInfo
+#define _BATT_OP_new_fill_m_checker_FuncInfo
+BATT_DEFINE_NEW_SLICE_FILL(m_checker_FuncInfo, batt_m_checker_FuncInfo)
+#endif
+#ifndef _BATT_OP_new_fill_m_checker_ModuleInfo
+#define _BATT_OP_new_fill_m_checker_ModuleInfo
+BATT_DEFINE_NEW_SLICE_FILL(m_checker_ModuleInfo, batt_m_checker_ModuleInfo)
+#endif
+#ifndef _BATT_OP_get_m_checker_UseBinding
+#define _BATT_OP_get_m_checker_UseBinding
+BATT_DEFINE_SLICE_GET(m_checker_UseBinding, batt_m_checker_UseBinding)
+#endif
+#ifndef _BATT_OP_new_fill_m_checker_UseBinding
+#define _BATT_OP_new_fill_m_checker_UseBinding
+BATT_DEFINE_NEW_SLICE_FILL(m_checker_UseBinding, batt_m_checker_UseBinding)
+#endif
+#ifndef _BATT_OP_get_m_ast_UseDecl
+#define _BATT_OP_get_m_ast_UseDecl
+BATT_DEFINE_SLICE_GET(m_ast_UseDecl, batt_m_ast_UseDecl)
+#endif
+#ifndef _BATT_OP_mut_get_m_checker_UseBinding
+#define _BATT_OP_mut_get_m_checker_UseBinding
+BATT_DEFINE_MUT_SLICE_GET(m_checker_UseBinding, batt_m_checker_UseBinding)
+#endif
+#ifndef _BATT_OP_mut_set_m_checker_UseBinding
+#define _BATT_OP_mut_set_m_checker_UseBinding
+BATT_DEFINE_MUT_SLICE_SET(m_checker_UseBinding, batt_m_checker_UseBinding)
+#endif
+#ifndef _BATT_OP_mut_sub_m_checker_UseBinding
+#define _BATT_OP_mut_sub_m_checker_UseBinding
+BATT_DEFINE_MUT_SLICE_SUB(m_checker_UseBinding, batt_m_checker_UseBinding)
+#endif
+#ifndef _BATT_OP_as_ro_m_checker_UseBinding
+#define _BATT_OP_as_ro_m_checker_UseBinding
+BATT_DEFINE_SLICE_AS_RO(m_checker_UseBinding, batt_m_checker_UseBinding)
+#endif
+#ifndef _BATT_OP_mut_get_m_checker_VarInfo
+#define _BATT_OP_mut_get_m_checker_VarInfo
+BATT_DEFINE_MUT_SLICE_GET(m_checker_VarInfo, batt_m_checker_VarInfo)
+#endif
+#ifndef _BATT_OP_new_fill_m_checker_VarInfo
+#define _BATT_OP_new_fill_m_checker_VarInfo
+BATT_DEFINE_NEW_SLICE_FILL(m_checker_VarInfo, batt_m_checker_VarInfo)
+#endif
+#ifndef _BATT_OP_mut_set_m_checker_VarInfo
+#define _BATT_OP_mut_set_m_checker_VarInfo
+BATT_DEFINE_MUT_SLICE_SET(m_checker_VarInfo, batt_m_checker_VarInfo)
+#endif
+#ifndef _BATT_OP_new_fill_m_checker_EffParamInfo
+#define _BATT_OP_new_fill_m_checker_EffParamInfo
+BATT_DEFINE_NEW_SLICE_FILL(m_checker_EffParamInfo, batt_m_checker_EffParamInfo)
+#endif
+#ifndef _BATT_OP_mut_get_m_checker_EffParamInfo
+#define _BATT_OP_mut_get_m_checker_EffParamInfo
+BATT_DEFINE_MUT_SLICE_GET(m_checker_EffParamInfo, batt_m_checker_EffParamInfo)
+#endif
+#ifndef _BATT_OP_mut_set_m_checker_EffParamInfo
+#define _BATT_OP_mut_set_m_checker_EffParamInfo
+BATT_DEFINE_MUT_SLICE_SET(m_checker_EffParamInfo, batt_m_checker_EffParamInfo)
+#endif
+#ifndef _BATT_OP_new_copy_m_checker_Type
+#define _BATT_OP_new_copy_m_checker_Type
+BATT_DEFINE_NEW_SLICE_COPY(m_checker_Type, batt_m_checker_Type)
+#endif
+#ifndef _BATT_OP_get_m_ast_Expr
+#define _BATT_OP_get_m_ast_Expr
+BATT_DEFINE_SLICE_GET(m_ast_Expr, batt_m_ast_Expr)
+#endif
+#ifndef _BATT_OP_get_m_ast_FieldInit
+#define _BATT_OP_get_m_ast_FieldInit
+BATT_DEFINE_SLICE_GET(m_ast_FieldInit, batt_m_ast_FieldInit)
+#endif
+#ifndef _BATT_OP_get_m_ast_CallArg
+#define _BATT_OP_get_m_ast_CallArg
+BATT_DEFINE_SLICE_GET(m_ast_CallArg, batt_m_ast_CallArg)
+#endif
+#ifndef _BATT_OP_get_m_ast_Stmt
+#define _BATT_OP_get_m_ast_Stmt
+BATT_DEFINE_SLICE_GET(m_ast_Stmt, batt_m_ast_Stmt)
+#endif
+#ifndef _BATT_OP_new_copy_m_ast_Stmt
+#define _BATT_OP_new_copy_m_ast_Stmt
+BATT_DEFINE_NEW_SLICE_COPY(m_ast_Stmt, batt_m_ast_Stmt)
+#endif
+#ifndef _BATT_OP_as_ro_m_ast_Stmt
+#define _BATT_OP_as_ro_m_ast_Stmt
+BATT_DEFINE_SLICE_AS_RO(m_ast_Stmt, batt_m_ast_Stmt)
+#endif
+#ifndef _BATT_OP_get_m_ast_MatchArm
+#define _BATT_OP_get_m_ast_MatchArm
+BATT_DEFINE_SLICE_GET(m_ast_MatchArm, batt_m_ast_MatchArm)
+#endif
+#ifndef _BATT_OP_get_m_ast_MatchPattern
+#define _BATT_OP_get_m_ast_MatchPattern
+BATT_DEFINE_SLICE_GET(m_ast_MatchPattern, batt_m_ast_MatchPattern)
+#endif
+#ifndef _BATT_OP_get_m_checker_NamedType
+#define _BATT_OP_get_m_checker_NamedType
+BATT_DEFINE_SLICE_GET(m_checker_NamedType, batt_m_checker_NamedType)
+#endif
+#ifndef _BATT_OP_get_m_checker_EnumValueInfo
+#define _BATT_OP_get_m_checker_EnumValueInfo
+BATT_DEFINE_SLICE_GET(m_checker_EnumValueInfo, batt_m_checker_EnumValueInfo)
+#endif
 
 static inline batt_m_ast_Expr *_batt_new_m_ast_Expr(batt_arena *arena, batt_m_ast_Expr val) {
     batt_m_ast_Expr *p = BATT_ARENA_NEW(arena, batt_m_ast_Expr);

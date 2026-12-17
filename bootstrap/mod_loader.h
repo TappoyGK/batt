@@ -23,8 +23,6 @@ struct batt_m_loader_LoadResult {
         batt_m_diag_Diag Err;
     } data;
 };
-BATT_DEFINE_SLICE_OPS(m_loader_Module, batt_m_loader_Module)
-BATT_DEFINE_SLICE_OPS(m_loader_LoadResult, batt_m_loader_LoadResult)
 
 extern batt_m_loader_LoadResult batt_m_loader_load(batt_arena *arena, batt_Fs *fs, batt_m_ast_SourceFile main_sf, batt_text main_dir, batt_text platform_modules_dir);
 
