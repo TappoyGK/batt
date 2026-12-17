@@ -802,18 +802,30 @@ static batt_slice_m_ast_ContractClause batt_m_parser_Parser_parse_contracts(batt
 static batt_slice_m_ast_UseDecl batt_m_parser_Parser_parse_use_decls(batt_arena *arena, batt_m_parser_Parser *self) {
     (void)arena;
     (void)self;
-    batt_m_ast_UseDecl dummy = ((batt_m_ast_UseDecl){ .pos = batt_m_diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0)), .name = BATT_TEXT(""), .alias = BATT_TEXT("") });
+    batt_m_ast_UseDecl dummy = ((batt_m_ast_UseDecl){ .pos = batt_m_diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0)), .pkg_name = BATT_TEXT(""), .name = BATT_TEXT(""), .alias = BATT_TEXT("") });
     int64_t cap = INT64_C(8);
     batt_mut_slice_m_ast_UseDecl items = _batt_new_slice_fill_m_ast_UseDecl(arena, dummy, cap, __FILE__, __LINE__);
     int64_t count = INT64_C(0);
     while ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Use) {
         batt_m_token_Token use_tok = batt_m_parser_Parser_next(arena, self);
-        batt_m_token_Token name_tok = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
+        batt_m_token_Token first_tok = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
         if (self->has_err) {
             batt_slice_m_ast_UseDecl empty = ((batt_slice_m_ast_UseDecl){ .ptr = NULL, .len = 0 });
             return empty;
         }
-        batt_text alias = (name_tok.lit);
+        batt_text pkg_name = BATT_TEXT("");
+        batt_text mod_name = (first_tok.lit);
+        if ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Dot) {
+            batt_m_parser_Parser_next(arena, self);
+            batt_m_token_Token second_tok = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
+            if (self->has_err) {
+                batt_slice_m_ast_UseDecl empty = ((batt_slice_m_ast_UseDecl){ .ptr = NULL, .len = 0 });
+                return empty;
+            }
+            pkg_name = (first_tok.lit);
+            mod_name = (second_tok.lit);
+        }
+        batt_text alias = mod_name;
         if ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_As) {
             batt_m_parser_Parser_next(arena, self);
             batt_m_token_Token alias_tok = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
@@ -839,7 +851,7 @@ static batt_slice_m_ast_UseDecl batt_m_parser_Parser_parse_use_decls(batt_arena 
             items = next_items;
             cap = next_cap;
         }
-        _batt_mut_slice_set_m_ast_UseDecl(items, count, ((batt_m_ast_UseDecl){ .pos = (use_tok.pos), .name = (name_tok.lit), .alias = alias }), __FILE__, __LINE__);
+        _batt_mut_slice_set_m_ast_UseDecl(items, count, ((batt_m_ast_UseDecl){ .pos = (use_tok.pos), .pkg_name = pkg_name, .name = mod_name, .alias = alias }), __FILE__, __LINE__);
         count = batt_add_i64(count, INT64_C(1));
     }
     return _batt_as_ro_slice_m_ast_UseDecl(_batt_mut_slice_sub_m_ast_UseDecl(items, INT64_C(0), true, count, __FILE__, __LINE__));

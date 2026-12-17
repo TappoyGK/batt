@@ -37,6 +37,7 @@ struct ContractClause {
 
 struct UseDecl {
     pos: diag.Pos,
+    pkg_name: text,
     name: text,
     alias: text,
 }

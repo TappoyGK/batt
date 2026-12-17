@@ -1,12 +1,13 @@
 platform sys
 use ast
 use diag
+use manifest
 use parser
 use strbuf as sb
 
 struct LoaderState {
     platform_name: text,
-    platform_modules_dir: text,
+    graph: manifest.PackageGraph,
     visiting: mut text[],
     visiting_cnt: i64,
     visited: mut text[],
@@ -27,6 +28,9 @@ fn dummy_module() -> Module {
     let empty_sf: ast.SourceFile[] = new []
     return Module {
         name: "",
+        pkg_name: "",
+        mod_name: "",
+        pkg_dir: "",
         header: ast.HeaderFile {
             filename: "",
             platform_pos: zpos,
@@ -41,10 +45,10 @@ fn dummy_module() -> Module {
     }
 }
 
-fn make_loader(platform_name: text, platform_modules_dir: text) -> LoaderState {
+fn make_loader(platform_name: text, graph: manifest.PackageGraph) -> LoaderState {
     return LoaderState {
         platform_name: platform_name,
-        platform_modules_dir: platform_modules_dir,
+        graph: graph,
         visiting: new [""; 16],
         visiting_cnt: 0,
         visited: new [""; 32],
@@ -125,41 +129,91 @@ fn LoaderState.#fail(pos: diag.Pos, msg: text) {
     }
 }
 
-fn find_header(fs: mut Fs*; name: text, from_dir: text, platform_modules_dir: text) -> text {
-    let bh_name: text = "#{name}.bh"
-    let local_path: text = sb.path_join(from_dir, bh_name)
-    if let PathKind.File = fs->stat(local_path) {
-        return local_path
+fn find_pkg_manifest(g: manifest.PackageGraph, pkg_name: text) -> i64 {
+    let mut i: i64 = 0
+    while i < g.packages.len() {
+        if g.packages[i].name.eq(pkg_name) {
+            return i
+        }
+        i = i + 1
     }
-    if platform_modules_dir.len() > 0 {
-        let plat_path: text = sb.path_join(platform_modules_dir, bh_name)
-        if let PathKind.File = fs->stat(plat_path) {
-            return plat_path
+    return -1
+}
+
+fn has_dep(m: manifest.Manifest, dep_name: text) -> bool {
+    let mut i: i64 = 0
+    while i < m.deps.len() {
+        if m.deps[i].name.eq(dep_name) {
+            return true
+        }
+        i = i + 1
+    }
+    return false
+}
+
+fn find_header_in_pkg(fs: mut Fs*; pkg: manifest.Manifest, mod_name: text) -> text {
+    let bh_name: text = "#{mod_name}.bh"
+    let direct_path: text = sb.path_join(pkg.dir, bh_name)
+    if let PathKind.File = fs->stat(direct_path) {
+        return direct_path
+    }
+    if let manifest.PackageKind.Platform = pkg.kind {
+        let mod_path: text = sb.path_join(manifest.modules_dir(pkg), bh_name)
+        if let PathKind.File = fs->stat(mod_path) {
+            return mod_path
         }
     }
     return ""
 }
 
-fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_pos: diag.Pos) {
+fn canon_mod_name(pkg_name: text, mod_name: text) -> text {
+    if pkg_name.len() == 0 {
+        return mod_name
+    }
+    return "#{pkg_name}__#{mod_name}"
+}
+
+fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifest, u: ast.UseDecl) {
     if st->has_err {
         return
     }
-    if contains_name(st->visiting[0:st->visiting_cnt], st->visiting_cnt, name) {
-        st->#fail(ref_pos, "cyclic module dependency involving '#{name}'")
+    let mut target_pkg_key: text = owner_pkg_key
+    let mut target_m: manifest.Manifest = owner_m
+    if u.pkg_name.len() > 0 {
+        if !has_dep(owner_m, u.pkg_name) {
+            st->#fail(u.pos, "package '#{owner_m.name}' does not declare dependency '#{u.pkg_name}'")
+            return
+        }
+        let pidx: i64 = find_pkg_manifest(st->graph, u.pkg_name)
+        if pidx < 0 {
+            st->#fail(u.pos, "dependency package '#{u.pkg_name}' not found")
+            return
+        }
+        target_pkg_key = u.pkg_name
+        target_m = st->graph.packages[pidx]
+    }
+
+    let canon: text = canon_mod_name(target_pkg_key, u.name)
+    if contains_name(st->visiting[0:st->visiting_cnt], st->visiting_cnt, canon) {
+        st->#fail(u.pos, "cyclic module dependency involving '#{u.name}'")
         return
     }
-    if contains_name(st->visited[0:st->visited_cnt], st->visited_cnt, name) {
+    if contains_name(st->visited[0:st->visited_cnt], st->visited_cnt, canon) {
         return
     }
 
-    let bh_path: text = find_header(#fs; name, from_dir, st->platform_modules_dir)
+    let bh_path: text = find_header_in_pkg(#fs; target_m, u.name)
     if bh_path.len() == 0 {
-        st->#fail(ref_pos, "module '#{name}' not found (expected #{name}.bh)")
+        if target_pkg_key.len() > 0 {
+            st->#fail(u.pos, "module '#{target_pkg_key}.#{u.name}' not found (expected #{u.name}.bh in #{target_m.dir})")
+        } else {
+            st->#fail(u.pos, "module '#{u.name}' not found (expected #{u.name}.bh)")
+        }
         return
     }
 
     let ReadResult.Ok(bh_src) = fs->#read_file(bh_path) else {
-        st->#fail(ref_pos, "failed to read module header")
+        st->#fail(u.pos, "failed to read module header")
         return
     }
     let parser.ParseHeaderResult.Ok(hf) = parser.parse_header(bh_path, bh_src) else {
@@ -169,12 +223,12 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
         }
     }
     if hf.platform_name.len() > 0 && !hf.platform_name.eq(st->platform_name) {
-        st->#fail(hf.platform_pos, "module '#{name}' declares platform '#{hf.platform_name}', expected '#{st->platform_name}'")
+        st->#fail(hf.platform_pos, "module '#{u.name}' declares platform '#{hf.platform_name}', expected '#{st->platform_name}'")
         return
     }
 
     let bh_dir: text = sb.path_dir(bh_path)
-    let impl_path: text = sb.path_join(bh_dir, "#{name}.bt")
+    let impl_path: text = sb.path_join(bh_dir, "#{u.name}.bt")
 
     let zpos: diag.Pos = diag.make_pos("", 0, 0)
     let empty_u: ast.UseDecl[] = new []
@@ -222,7 +276,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
                                         }
                                         parser.ParseSourceResult.Ok(sf) => {
                                             if sf.platform_name.len() > 0 && !sf.platform_name.eq(st->platform_name) {
-                                                st->#fail(sf.platform_pos, "module '#{name}' file declares platform '#{sf.platform_name}', expected '#{st->platform_name}'")
+                                                st->#fail(sf.platform_pos, "module '#{u.name}' file declares platform '#{sf.platform_name}', expected '#{st->platform_name}'")
                                                 return
                                             }
                                             if f_cnt == f_cap {
@@ -247,12 +301,12 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
                         i = i + 1
                     }
                     if f_cnt == 0 && hf.func_sigs.len() > 0 {
-                        st->#fail(ref_pos, "module directory #{impl_path} contains no .bt files")
+                        st->#fail(u.pos, "module directory #{impl_path} contains no .bt files")
                         return
                     }
                 }
                 DirListResult.NotFound | DirListResult.IoError => {
-                    st->#fail(ref_pos, "failed to list module directory")
+                    st->#fail(u.pos, "failed to list module directory")
                     return
                 }
             }
@@ -273,7 +327,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
                 }
                 parser.ParseSourceResult.Ok(sf) => {
                     if sf.platform_name.len() > 0 && !sf.platform_name.eq(st->platform_name) {
-                        st->#fail(sf.platform_pos, "module '#{name}' file declares platform '#{sf.platform_name}', expected '#{st->platform_name}'")
+                        st->#fail(sf.platform_pos, "module '#{u.name}' file declares platform '#{sf.platform_name}', expected '#{st->platform_name}'")
                         return
                     }
                     files[0] = sf
@@ -283,23 +337,22 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
         }
         PathKind.Missing => {
             if hf.func_sigs.len() > 0 {
-                st->#fail(ref_pos, "missing implementation for module '#{name}' (expected #{impl_path})")
+                st->#fail(u.pos, "missing implementation for module '#{u.name}' (expected #{impl_path})")
                 return
             }
         }
         PathKind.Other => {
             if hf.func_sigs.len() > 0 {
-                st->#fail(ref_pos, "invalid module implementation path")
+                st->#fail(u.pos, "invalid module implementation path")
                 return
             }
         }
     }
 
-    st->#push_visiting(name)
+    st->#push_visiting(canon)
     let mut ui: i64 = 0
     while ui < hf.uses.len() {
-        let u: ast.UseDecl = hf.uses[ui]
-        load_one(#fs; #st, u.name, bh_dir, u.pos)
+        load_use(#fs; #st, target_pkg_key, target_m, hf.uses[ui])
         if st->has_err {
             return
         }
@@ -310,8 +363,7 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
         let sf: ast.SourceFile = files[fi]
         let mut su: i64 = 0
         while su < sf.uses.len() {
-            let u: ast.UseDecl = sf.uses[su]
-            load_one(#fs; #st, u.name, bh_dir, u.pos)
+            load_use(#fs; #st, target_pkg_key, target_m, sf.uses[su])
             if st->has_err {
                 return
             }
@@ -320,21 +372,23 @@ fn load_one(fs: mut Fs*; st: mut LoaderState*, name: text, from_dir: text, ref_p
         fi = fi + 1
     }
     st->#pop_visiting()
-    st->#push_visited(name)
+    st->#push_visited(canon)
 
     st->#push_order(Module {
-        name: name,
+        name: canon,
+        pkg_name: target_pkg_key,
+        mod_name: u.name,
+        pkg_dir: target_m.dir,
         header: hf,
         files: files[0:f_cnt],
     })
 }
 
-fn load(fs: mut Fs*; main_sf: ast.SourceFile, main_dir: text, platform_modules_dir: text) -> LoadResult {
-    let st: mut LoaderState* = new make_loader(main_sf.platform_name, platform_modules_dir)
+fn load(fs: mut Fs*; main_sf: ast.SourceFile, graph: manifest.PackageGraph) -> LoadResult {
+    let st: mut LoaderState* = new make_loader(graph.plat.name, graph)
     let mut i: i64 = 0
     while i < main_sf.uses.len() {
-        let u: ast.UseDecl = main_sf.uses[i]
-        load_one(#fs; #st, u.name, main_dir, u.pos)
+        load_use(#fs; #st, "", graph.root, main_sf.uses[i])
         if st->has_err {
             return LoadResult.Err(st->err)
         }

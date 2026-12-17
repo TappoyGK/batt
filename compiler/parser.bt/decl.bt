@@ -196,6 +196,7 @@ fn Parser.#parse_contracts() -> ast.ContractClause[] {
 fn Parser.#parse_use_decls() -> ast.UseDecl[] {
     let dummy: ast.UseDecl = ast.UseDecl {
         pos: diag.make_pos("", 0, 0),
+        pkg_name: "",
         name: "",
         alias: "",
     }
@@ -204,12 +205,24 @@ fn Parser.#parse_use_decls() -> ast.UseDecl[] {
     let mut count: i64 = 0
     while self->cur().kind == token.Kind.Use {
         let use_tok: token.Token = self->#next()
-        let name_tok: token.Token = self->#expect(token.Kind.Ident)
+        let first_tok: token.Token = self->#expect(token.Kind.Ident)
         if self->has_err {
             let empty: ast.UseDecl[] = new []
             return empty
         }
-        let mut alias: text = name_tok.lit
+        let mut pkg_name: text = ""
+        let mut mod_name: text = first_tok.lit
+        if self->cur().kind == token.Kind.Dot {
+            self->#next()
+            let second_tok: token.Token = self->#expect(token.Kind.Ident)
+            if self->has_err {
+                let empty: ast.UseDecl[] = new []
+                return empty
+            }
+            pkg_name = first_tok.lit
+            mod_name = second_tok.lit
+        }
+        let mut alias: text = mod_name
         if self->cur().kind == token.Kind.As {
             self->#next()
             let alias_tok: token.Token = self->#expect(token.Kind.Ident)
@@ -237,7 +250,8 @@ fn Parser.#parse_use_decls() -> ast.UseDecl[] {
         }
         items[count] = ast.UseDecl {
             pos: use_tok.pos,
-            name: name_tok.lit,
+            pkg_name: pkg_name,
+            name: mod_name,
             alias: alias,
         }
         count = count + 1

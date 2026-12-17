@@ -2,6 +2,7 @@
 #include "_batt_plat.h"
 #include "mod_ast.h"
 #include "mod_diag.h"
+#include "mod_manifest.h"
 
 typedef struct batt_m_loader_Module batt_m_loader_Module;
 typedef struct batt_m_loader_LoadResult batt_m_loader_LoadResult;
@@ -9,6 +10,9 @@ BATT_DECLARE_SLICE(m_loader_Module, batt_m_loader_Module)
 BATT_DECLARE_SLICE(m_loader_LoadResult, batt_m_loader_LoadResult)
 struct batt_m_loader_Module {
     batt_text name;
+    batt_text pkg_name;
+    batt_text mod_name;
+    batt_text pkg_dir;
     batt_m_ast_HeaderFile header;
     batt_slice_m_ast_SourceFile files;
 };
@@ -24,5 +28,5 @@ struct batt_m_loader_LoadResult {
     } data;
 };
 
-extern batt_m_loader_LoadResult batt_m_loader_load(batt_arena *arena, batt_Fs *fs, batt_m_ast_SourceFile main_sf, batt_text main_dir, batt_text platform_modules_dir);
+extern batt_m_loader_LoadResult batt_m_loader_load(batt_arena *arena, batt_Fs *fs, batt_m_ast_SourceFile main_sf, batt_m_manifest_PackageGraph graph);
 

@@ -616,19 +616,19 @@ HeaderDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FuncSigDecl | MethodS
 FuncSigDecl    = "fn" identifier Signature [ newline ContractList ] .
 PlatformClause = "platform" PlatformName .
 PlatformName   = identifier .
-UseDecl        = "use" identifier [ "as" identifier ] .
+UseDecl        = "use" [ identifier "." ] identifier [ "as" identifier ] .
 PlatformFile   = { PlatformDecl newline } .
 PlatformDecl   = OpaqueTypeDecl | EffectDecl | RefinedTypeDecl | StructDecl | EnumDecl | EntryDecl | OperationDecl .
 ```
 
-### モジュール（`.bh` / `.bt` / `use`）
+### パッケージ（`batt.toml`）とモジュール（`.bh` / `.bt` / `use`）
 
+- **パッケージマニフェスト（`batt.toml`）**: すべてのアプリ（`kind = "app"`）、ライブラリ（`kind = "lib"`）、およびプラットフォーム（`kind = "platform"`）は、ルートディレクトリに `batt.toml` を持つ。依存パッケージは `[dependencies.<name>]`（`path = "..."`）で宣言し、アプリが使用するプラットフォームも `[app].platform` および `[dependencies.<platform>]` によって解決する。
 - **公開インターフェース（`.bh`）**: モジュール `a` の公開する型（`type` 精緻型・`struct`・`enum`）および公開関数シグネチャ（`fn`、契約 `requires`/`ensures` を記述可）を `a.bh` に宣言する。`.bh` に宣言されたもののみが外部モジュールから参照できる。
 - **モジュール実装（`a.bt` または `a.bt/*.bt`）**: `a.bh` に宣言されたすべての `fn` は、同じ場所にある単一ファイル `a.bt` またはディレクトリ `a.bt/` 配下の `*.bt` ファイル群（モジュール内で連結された 1 つの単位とみなす）で定義されなければならない。`a.bt`（または `a.bt/*.bt`）内にのみ定義された型・関数はそのモジュール内部の非公開宣言となる。
-- **`use` のスコープ**: `use mod`（または別名付き `use mod as alias`）は**ファイル単位**で有効である。`a.bt/*.bt` 内の各ファイルはそれぞれ必要な `use` を記述する。
+- **`use` のスコープと名前空間**: `use` は**ファイル単位**で有効である。自パッケージ内のモジュールは `use mod`（または `use mod as alias`）、`batt.toml` の `[dependencies.<pkg>]` で宣言した外部パッケージのモジュールはパッケージ名修飾の `use pkg.mod`（または `use pkg.mod as alias`）で参照する。未宣言の外部パッケージ参照およびパッケージ・モジュールの循環依存はコンパイル時エラーである。
 - **修飾参照**: `use` したモジュールの型・列挙バリアント・関数は、モジュール名（または `as` で付けた別名）を前置して参照する（例: `token.Token`, `t.Kind.Ident`, `lexer.tokenize(src)`）。
-- **検索順序と循環禁止**: `use name` は ① 現在のファイルと同じディレクトリ、② 使用中プラットフォームの `modules/` ディレクトリ、の順に `name.bh` を探す。モジュールの循環 `use` はコンパイル時エラーである。
-- **`platform` 節**: メインのソースファイルには先頭に `platform` 節が必須である。モジュールの `.bh` / `.bt` は、プラットフォームの型を参照したい場合に限り `platform` 節を記述できる（省略した場合はプラットフォーム非依存の純粋モジュール）。
+- **`platform` 節**: アプリのエントリ `.bt` やモジュール `.bh` / `.bt` が `platform <name>` を記述した場合、アプリの `batt.toml` で指定したプラットフォーム名と一致しなければならない（省略時はプラットフォーム非依存の純粋モジュール）。
 
 実行の制御権はプラットフォームにある。プラットフォームは入口関数を呼び出すたびに既定のアリーナおよび実引数を用意し、関数が戻ると制御を受け取る。入口関数の呼び出し条件、順序、回数、引数と戻り値の意味、およびプログラムの終了条件はすべてプラットフォームが定める。
 

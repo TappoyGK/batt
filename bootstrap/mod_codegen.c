@@ -162,7 +162,7 @@ static void batt_m_codegen_Emitter_emit_func_wrapper(batt_arena *arena, batt_m_c
 static void batt_m_codegen_Emitter_emit_func_def(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_strbuf_StrBuf *b, int64_t fi_idx, bool is_extern);
 static bool batt_m_codegen_fn_contains_i64(batt_arena *arena, batt_slice_i64 ids, int64_t target);
 static batt_slice_i64 batt_m_codegen_fn_private_type_ids(batt_arena *arena, batt_slice_i64 all_ids, batt_slice_i64 pub_ids);
-static int64_t batt_m_codegen_fn_emit_use_includes(batt_arena *arena, batt_m_strbuf_StrBuf *b, batt_slice_m_ast_UseDecl uses, batt_mut_slice_text emitted, int64_t emitted_cnt);
+static int64_t batt_m_codegen_fn_emit_use_includes(batt_arena *arena, batt_m_strbuf_StrBuf *b, batt_text owner_pkg, batt_slice_m_ast_UseDecl uses, batt_mut_slice_text emitted, int64_t emitted_cnt);
 static void batt_m_codegen_Emitter_emit_refinement_stmt(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_strbuf_StrBuf *b, batt_m_diag_Pos pos, batt_m_checker_Type t, batt_text expr_code, batt_text indent);
 static void batt_m_codegen_Emitter_emit_unwind_arenas(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_strbuf_StrBuf *b, int64_t down_to, batt_text indent);
 static void batt_m_codegen_Emitter_emit_block_stmts(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_strbuf_StrBuf *b, batt_slice_m_ast_Stmt stmts, batt_text indent);
@@ -534,7 +534,7 @@ batt_text batt_m_codegen_emit_module_header(batt_arena *arena, batt_m_checker_Ch
     batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#pragma once"));
     batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("#include \""), plat_header, BATT_TEXT("\"") }, 3));
     batt_mut_slice_text emitted_inc = _batt_new_slice_fill_text(arena, BATT_TEXT(""), batt_add_i64(((int64_t)((prog.modules)).len), INT64_C(1)), __FILE__, __LINE__);
-    batt_m_codegen_fn_emit_use_includes(arena, b, (((m.mod_ast).header).uses), emitted_inc, INT64_C(0));
+    batt_m_codegen_fn_emit_use_includes(arena, b, ((m.mod_ast).pkg_name), (((m.mod_ast).header).uses), emitted_inc, INT64_C(0));
     batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
     batt_m_codegen_fn_push_synthetic_line(arena, b, emit_lines, BATT_TEXT("<batt generated>"));
     batt_m_codegen_fn_emit_named_type_group(arena, b, (prog.types), (m.pub_type_ids));
@@ -590,10 +590,10 @@ batt_text batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_checker_Ch
     batt_mut_slice_text emitted_inc = _batt_new_slice_fill_text(arena, BATT_TEXT(""), batt_add_i64(((int64_t)((prog.modules)).len), INT64_C(1)), __FILE__, __LINE__);
     _batt_mut_slice_set_text(emitted_inc, INT64_C(0), (m.name), __FILE__, __LINE__);
     int64_t inc_cnt = INT64_C(1);
-    inc_cnt = batt_m_codegen_fn_emit_use_includes(arena, b, (((m.mod_ast).header).uses), emitted_inc, inc_cnt);
+    inc_cnt = batt_m_codegen_fn_emit_use_includes(arena, b, ((m.mod_ast).pkg_name), (((m.mod_ast).header).uses), emitted_inc, inc_cnt);
     int64_t ufi = INT64_C(0);
     while (ufi < ((int64_t)(((m.mod_ast).files)).len)) {
-        inc_cnt = batt_m_codegen_fn_emit_use_includes(arena, b, (_batt_slice_get_m_ast_SourceFile(((m.mod_ast).files), ufi, __FILE__, __LINE__).uses), emitted_inc, inc_cnt);
+        inc_cnt = batt_m_codegen_fn_emit_use_includes(arena, b, ((m.mod_ast).pkg_name), (_batt_slice_get_m_ast_SourceFile(((m.mod_ast).files), ufi, __FILE__, __LINE__).uses), emitted_inc, inc_cnt);
         ufi = batt_add_i64(ufi, INT64_C(1));
     }
     batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
@@ -661,7 +661,7 @@ batt_text batt_m_codegen_emit_main_source(batt_arena *arena, batt_m_checker_Chec
     batt_m_codegen_Emitter *em = batt_m_codegen_fn_new_emitter(arena, prog, emit_lines);
     batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("#include \""), plat_header, BATT_TEXT("\"") }, 3));
     batt_mut_slice_text emitted_inc = _batt_new_slice_fill_text(arena, BATT_TEXT(""), batt_add_i64(((int64_t)((prog.modules)).len), INT64_C(1)), __FILE__, __LINE__);
-    batt_m_codegen_fn_emit_use_includes(arena, b, ((prog.source_file).uses), emitted_inc, INT64_C(0));
+    batt_m_codegen_fn_emit_use_includes(arena, b, BATT_TEXT(""), ((prog.source_file).uses), emitted_inc, INT64_C(0));
     batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
     batt_m_codegen_fn_push_synthetic_line(arena, b, emit_lines, BATT_TEXT("<batt generated>"));
     batt_m_codegen_fn_emit_named_type_group(arena, b, (prog.types), (prog.main_type_ids));
@@ -858,15 +858,27 @@ static void batt_m_codegen_Emitter_set_uses(batt_arena *arena, batt_m_codegen_Em
         self->cur_uses = empty;
         return;
     }
+    batt_text owner_pkg = BATT_TEXT("");
+    if ((self->cur_mod_idx) >= INT64_C(0)) {
+        owner_pkg = ((_batt_slice_get_m_checker_ModuleInfo(((self->prog).modules), (self->cur_mod_idx), __FILE__, __LINE__).mod_ast).pkg_name);
+    }
     batt_m_codegen_UseMapEntry dummy = ((batt_m_codegen_UseMapEntry){ .alias = BATT_TEXT(""), .mod_idx = batt_neg_i64(INT64_C(1)) });
     batt_mut_slice_m_codegen_UseMapEntry out = _batt_new_slice_fill_m_codegen_UseMapEntry(arena, dummy, ((int64_t)(uses).len), __FILE__, __LINE__);
     int64_t cnt = INT64_C(0);
     int64_t i = INT64_C(0);
     while (i < ((int64_t)(uses).len)) {
         batt_m_ast_UseDecl u = _batt_slice_get_m_ast_UseDecl(uses, i, __FILE__, __LINE__);
+        batt_text tpkg = (u.pkg_name);
+        if (batt_text_len(tpkg) == INT64_C(0)) {
+            tpkg = owner_pkg;
+        }
+        batt_text canon = (u.name);
+        if (batt_text_len(tpkg) > INT64_C(0)) {
+            canon = batt_text_join(arena, (const batt_text[]){ tpkg, BATT_TEXT("__"), (u.name) }, 3);
+        }
         int64_t j = INT64_C(0);
         while (j < ((int64_t)(((self->prog).modules)).len)) {
-            if (batt_text_eq((_batt_slice_get_m_checker_ModuleInfo(((self->prog).modules), j, __FILE__, __LINE__).name), (u.name))) {
+            if (batt_text_eq((_batt_slice_get_m_checker_ModuleInfo(((self->prog).modules), j, __FILE__, __LINE__).name), canon)) {
                 _batt_mut_slice_set_m_codegen_UseMapEntry(out, cnt, ((batt_m_codegen_UseMapEntry){ .alias = (u.alias), .mod_idx = j }), __FILE__, __LINE__);
                 cnt = batt_add_i64(cnt, INT64_C(1));
                 break;
@@ -3918,12 +3930,20 @@ static batt_slice_i64 batt_m_codegen_fn_private_type_ids(batt_arena *arena, batt
     return _batt_as_ro_slice_i64(_batt_mut_slice_sub_i64(out, INT64_C(0), true, cnt, __FILE__, __LINE__));
 }
 
-static int64_t batt_m_codegen_fn_emit_use_includes(batt_arena *arena, batt_m_strbuf_StrBuf *b, batt_slice_m_ast_UseDecl uses, batt_mut_slice_text emitted, int64_t emitted_cnt) {
+static int64_t batt_m_codegen_fn_emit_use_includes(batt_arena *arena, batt_m_strbuf_StrBuf *b, batt_text owner_pkg, batt_slice_m_ast_UseDecl uses, batt_mut_slice_text emitted, int64_t emitted_cnt) {
     (void)arena;
     int64_t cnt = emitted_cnt;
     int64_t i = INT64_C(0);
     while (i < ((int64_t)(uses).len)) {
-        batt_text uname = (_batt_slice_get_m_ast_UseDecl(uses, i, __FILE__, __LINE__).name);
+        batt_m_ast_UseDecl u = _batt_slice_get_m_ast_UseDecl(uses, i, __FILE__, __LINE__);
+        batt_text tpkg = (u.pkg_name);
+        if (batt_text_len(tpkg) == INT64_C(0)) {
+            tpkg = owner_pkg;
+        }
+        batt_text uname = (u.name);
+        if (batt_text_len(tpkg) > INT64_C(0)) {
+            uname = batt_text_join(arena, (const batt_text[]){ tpkg, BATT_TEXT("__"), (u.name) }, 3);
+        }
         bool seen = false;
         int64_t k = INT64_C(0);
         while (k < cnt) {

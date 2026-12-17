@@ -2,18 +2,30 @@
 #include "_batt_plat.h"
 #include "mod_diag.h"
 
+typedef struct batt_m_manifest_DepEntry batt_m_manifest_DepEntry;
 typedef struct batt_m_manifest_BuildConfig batt_m_manifest_BuildConfig;
 typedef struct batt_m_manifest_OsBuildEntry batt_m_manifest_OsBuildEntry;
 typedef struct batt_m_manifest_Manifest batt_m_manifest_Manifest;
+typedef struct batt_m_manifest_PackageGraph batt_m_manifest_PackageGraph;
 typedef struct batt_m_manifest_ResolvedFlags batt_m_manifest_ResolvedFlags;
-typedef struct batt_m_manifest_ResolveResult batt_m_manifest_ResolveResult;
+typedef struct batt_m_manifest_PackageKind batt_m_manifest_PackageKind;
+typedef struct batt_m_manifest_ManifestResult batt_m_manifest_ManifestResult;
+typedef struct batt_m_manifest_GraphResult batt_m_manifest_GraphResult;
 typedef struct batt_m_manifest_FlagsResult batt_m_manifest_FlagsResult;
+BATT_DECLARE_SLICE(m_manifest_DepEntry, batt_m_manifest_DepEntry)
 BATT_DECLARE_SLICE(m_manifest_BuildConfig, batt_m_manifest_BuildConfig)
 BATT_DECLARE_SLICE(m_manifest_OsBuildEntry, batt_m_manifest_OsBuildEntry)
 BATT_DECLARE_SLICE(m_manifest_Manifest, batt_m_manifest_Manifest)
+BATT_DECLARE_SLICE(m_manifest_PackageGraph, batt_m_manifest_PackageGraph)
 BATT_DECLARE_SLICE(m_manifest_ResolvedFlags, batt_m_manifest_ResolvedFlags)
-BATT_DECLARE_SLICE(m_manifest_ResolveResult, batt_m_manifest_ResolveResult)
+BATT_DECLARE_SLICE(m_manifest_PackageKind, batt_m_manifest_PackageKind)
+BATT_DECLARE_SLICE(m_manifest_ManifestResult, batt_m_manifest_ManifestResult)
+BATT_DECLARE_SLICE(m_manifest_GraphResult, batt_m_manifest_GraphResult)
 BATT_DECLARE_SLICE(m_manifest_FlagsResult, batt_m_manifest_FlagsResult)
+struct batt_m_manifest_DepEntry {
+    batt_text name;
+    batt_text path;
+};
 struct batt_m_manifest_BuildConfig {
     batt_slice_text pkg_config;
     batt_slice_text cflags;
@@ -23,30 +35,17 @@ struct batt_m_manifest_OsBuildEntry {
     batt_text os_name;
     batt_m_manifest_BuildConfig config;
 };
-struct batt_m_manifest_Manifest {
-    batt_text dir;
-    batt_text name;
-    batt_text version;
-    batt_text bp;
-    batt_slice_text impl_files;
-    batt_slice_text mock_files;
-    batt_m_manifest_BuildConfig build;
-    batt_slice_m_manifest_OsBuildEntry build_os;
-};
 struct batt_m_manifest_ResolvedFlags {
     batt_slice_text cflags;
     batt_slice_text ldflags;
 };
-typedef enum batt_m_manifest_ResolveResult_tag : int32_t {
-    batt_m_manifest_ResolveResult_tag_Ok = 0,
-    batt_m_manifest_ResolveResult_tag_Err = 1,
-} batt_m_manifest_ResolveResult_tag;
-struct batt_m_manifest_ResolveResult {
-    batt_m_manifest_ResolveResult_tag tag;
-    union {
-        batt_m_manifest_Manifest Ok;
-        batt_m_diag_Diag Err;
-    } data;
+typedef enum batt_m_manifest_PackageKind_tag : int32_t {
+    batt_m_manifest_PackageKind_tag_App = 0,
+    batt_m_manifest_PackageKind_tag_Lib = 1,
+    batt_m_manifest_PackageKind_tag_Platform = 2,
+} batt_m_manifest_PackageKind_tag;
+struct batt_m_manifest_PackageKind {
+    batt_m_manifest_PackageKind_tag tag;
 };
 typedef enum batt_m_manifest_FlagsResult_tag : int32_t {
     batt_m_manifest_FlagsResult_tag_Ok = 0,
@@ -59,11 +58,56 @@ struct batt_m_manifest_FlagsResult {
         batt_m_diag_Diag Err;
     } data;
 };
+struct batt_m_manifest_Manifest {
+    batt_text dir;
+    batt_text name;
+    batt_text version;
+    batt_m_manifest_PackageKind kind;
+    batt_text entry_file;
+    batt_text platform_name;
+    batt_text bp;
+    batt_slice_text impl_files;
+    batt_slice_text mock_files;
+    batt_slice_m_manifest_DepEntry deps;
+    batt_m_manifest_BuildConfig build;
+    batt_slice_m_manifest_OsBuildEntry build_os;
+};
+struct batt_m_manifest_PackageGraph {
+    batt_m_manifest_Manifest root;
+    bool has_platform;
+    batt_m_manifest_Manifest plat;
+    batt_slice_m_manifest_Manifest packages;
+};
+typedef enum batt_m_manifest_ManifestResult_tag : int32_t {
+    batt_m_manifest_ManifestResult_tag_Ok = 0,
+    batt_m_manifest_ManifestResult_tag_Err = 1,
+} batt_m_manifest_ManifestResult_tag;
+struct batt_m_manifest_ManifestResult {
+    batt_m_manifest_ManifestResult_tag tag;
+    union {
+        batt_m_manifest_Manifest Ok;
+        batt_m_diag_Diag Err;
+    } data;
+};
+typedef enum batt_m_manifest_GraphResult_tag : int32_t {
+    batt_m_manifest_GraphResult_tag_Ok = 0,
+    batt_m_manifest_GraphResult_tag_Err = 1,
+} batt_m_manifest_GraphResult_tag;
+struct batt_m_manifest_GraphResult {
+    batt_m_manifest_GraphResult_tag tag;
+    union {
+        batt_m_manifest_PackageGraph Ok;
+        batt_m_diag_Diag Err;
+    } data;
+};
 
-extern batt_m_manifest_ResolveResult batt_m_manifest_parse_manifest(batt_arena *arena, batt_text filename, batt_text content);
-extern batt_m_manifest_ResolveResult batt_m_manifest_resolve(batt_arena *arena, batt_Fs *fs, batt_Env *env, batt_text platform_name, batt_slice_text cli_paths);
+extern batt_m_manifest_ManifestResult batt_m_manifest_parse_manifest(batt_arena *arena, batt_text filename, batt_text content);
+extern batt_m_manifest_ManifestResult batt_m_manifest_load_manifest(batt_arena *arena, batt_Fs *fs, batt_text target);
+extern batt_m_manifest_GraphResult batt_m_manifest_load_graph(batt_arena *arena, batt_Fs *fs, batt_text target);
 extern batt_m_manifest_BuildConfig batt_m_manifest_effective_build(batt_arena *arena, batt_m_manifest_Manifest m, batt_text os_name);
 extern batt_m_manifest_FlagsResult batt_m_manifest_resolve_build_flags(batt_arena *arena, batt_Proc *proc, batt_m_manifest_Manifest m, batt_text os_name);
+extern batt_m_manifest_FlagsResult batt_m_manifest_resolve_graph_build_flags(batt_arena *arena, batt_Proc *proc, batt_m_manifest_PackageGraph g, batt_text os_name);
+extern batt_text batt_m_manifest_entry_path(batt_arena *arena, batt_m_manifest_Manifest m);
 extern batt_text batt_m_manifest_bp_path(batt_arena *arena, batt_m_manifest_Manifest m);
 extern batt_slice_text batt_m_manifest_impl_paths(batt_arena *arena, batt_m_manifest_Manifest m);
 extern batt_text batt_m_manifest_modules_dir(batt_arena *arena, batt_m_manifest_Manifest m);

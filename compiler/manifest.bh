@@ -1,6 +1,17 @@
 platform sys
 use diag
 
+enum PackageKind {
+    App,
+    Lib,
+    Platform,
+}
+
+struct DepEntry {
+    name: text,
+    path: text,
+}
+
 struct BuildConfig {
     pkg_config: text[],
     cflags: text[],
@@ -16,15 +27,31 @@ struct Manifest {
     dir: text,
     name: text,
     version: text,
+    kind: PackageKind,
+    entry_file: text,
+    platform_name: text,
     bp: text,
     impl_files: text[],
     mock_files: text[],
+    deps: DepEntry[],
     build: BuildConfig,
     build_os: OsBuildEntry[],
 }
 
-enum ResolveResult {
+enum ManifestResult {
     Ok(Manifest),
+    Err(diag.Diag),
+}
+
+struct PackageGraph {
+    root: Manifest,
+    has_platform: bool,
+    plat: Manifest,
+    packages: Manifest[],
+}
+
+enum GraphResult {
+    Ok(PackageGraph),
     Err(diag.Diag),
 }
 
@@ -38,10 +65,13 @@ enum FlagsResult {
     Err(diag.Diag),
 }
 
-fn parse_manifest(filename: text, content: text) -> ResolveResult
-fn resolve(fs: mut Fs*, env: mut Env*; platform_name: text, cli_paths: text[]) -> ResolveResult
+fn parse_manifest(filename: text, content: text) -> ManifestResult
+fn load_manifest(fs: mut Fs*; target: text) -> ManifestResult
+fn load_graph(fs: mut Fs*; target: text) -> GraphResult
 fn effective_build(m: Manifest, os_name: text) -> BuildConfig
 fn resolve_build_flags(proc: mut Proc*; m: Manifest, os_name: text) -> FlagsResult
+fn resolve_graph_build_flags(proc: mut Proc*; g: PackageGraph, os_name: text) -> FlagsResult
+fn entry_path(m: Manifest) -> text
 fn bp_path(m: Manifest) -> text
 fn impl_paths(m: Manifest) -> text[]
 fn modules_dir(m: Manifest) -> text

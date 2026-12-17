@@ -1,0 +1,11 @@
+[package]
+name = "hello_app"
+version = "0.1.0"
+kind = "app"
+
+[app]
+entry = "hello.bt"
+platform = "hello"
+
+[dependencies.hello]
+path = "platform"

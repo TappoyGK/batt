@@ -134,11 +134,19 @@ fn private_type_ids(all_ids: i64[], pub_ids: i64[]) -> i64[] {
     return out[0:cnt]
 }
 
-fn emit_use_includes(b: mut sb.StrBuf*, uses: ast.UseDecl[], emitted: mut text[], emitted_cnt: i64) -> i64 {
+fn emit_use_includes(b: mut sb.StrBuf*, owner_pkg: text, uses: ast.UseDecl[], emitted: mut text[], emitted_cnt: i64) -> i64 {
     let mut cnt: i64 = emitted_cnt
     let mut i: i64 = 0
     while i < uses.len() {
-        let uname: text = uses[i].name
+        let u: ast.UseDecl = uses[i]
+        let mut tpkg: text = u.pkg_name
+        if tpkg.len() == 0 {
+            tpkg = owner_pkg
+        }
+        let mut uname: text = u.name
+        if tpkg.len() > 0 {
+            uname = "#{tpkg}__#{u.name}"
+        }
         let mut seen: bool = false
         let mut k: i64 = 0
         while k < cnt {
@@ -254,7 +262,7 @@ fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: 
     b->#push_line("#pragma once")
     b->#push_line("#include \"#{plat_header}\"")
     let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
-    emit_use_includes(#b, m.mod_ast.header.uses, #emitted_inc, 0)
+    emit_use_includes(#b, m.mod_ast.pkg_name, m.mod_ast.header.uses, #emitted_inc, 0)
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
@@ -318,10 +326,10 @@ fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: 
     let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
     emitted_inc[0] = m.name
     let mut inc_cnt: i64 = 1
-    inc_cnt = emit_use_includes(#b, m.mod_ast.header.uses, #emitted_inc, inc_cnt)
+    inc_cnt = emit_use_includes(#b, m.mod_ast.pkg_name, m.mod_ast.header.uses, #emitted_inc, inc_cnt)
     let mut ufi: i64 = 0
     while ufi < m.mod_ast.files.len() {
-        inc_cnt = emit_use_includes(#b, m.mod_ast.files[ufi].uses, #emitted_inc, inc_cnt)
+        inc_cnt = emit_use_includes(#b, m.mod_ast.pkg_name, m.mod_ast.files[ufi].uses, #emitted_inc, inc_cnt)
         ufi = ufi + 1
     }
     b->#push_byte('\n')
@@ -398,7 +406,7 @@ fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines:
 
     b->#push_line("#include \"#{plat_header}\"")
     let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
-    emit_use_includes(#b, prog.source_file.uses, #emitted_inc, 0)
+    emit_use_includes(#b, "", prog.source_file.uses, #emitted_inc, 0)
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 

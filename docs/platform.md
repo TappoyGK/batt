@@ -1,46 +1,71 @@
-# batt プラットフォームの実装
+# batt パッケージマニフェスト（`batt.toml`）とプラットフォーム
 
-[言語仕様](spec.md) で定めるプラットフォームを C23 で実装する。
-プラットフォームの作者は、型・入口関数・操作を宣言する `.bp`、
-実行を制御する C の `main` および操作の本体を定義する `.c`、
-必要に応じてテスト用モックの `.c`、およびこれらをまとめるマニフェスト `platform.toml` を
-1 つのフォルダに収めて提供する。
+batt では、アプリケーション（`app`）、ライブラリ（`lib`）、およびプラットフォーム（`platform`）のすべてを共通のマニフェスト **`batt.toml`** で定義する。
 
-## プラットフォームの構成
+## パッケージ種別と `batt.toml`
 
-プラットフォームは検索パス配下にプラットフォーム名と同じ名前のフォルダとして配置する。
+すべてのパッケージはルートディレクトリに `batt.toml` を持つ。
 
-```text
-<search-path>/<name>/
-  platform.toml    # マニフェスト（必須）
-  <name>.bp        # プラットフォーム宣言（必須）
-  impl/            # 実行用 C23 実装（必須）
-    ...
-  mock/            # テスト用モック（任意）
-    ...
-  modules/         # プラットフォーム同梱の batt モジュール（任意: *.bh / *.bt）
-    ...
-```
-
-### マニフェスト（`platform.toml`）
-
-`platform.toml` はプラットフォームのメタデータ、構成ファイル、C ビルド依存、および検証設定を記述する。
+### `[package]` セクション（必須・全種別共通）
 
 | 項目 | 必須 | 意味 |
 | --- | --- | --- |
-| `name` | 必須 | プラットフォーム名（フォルダ名および `.bt` の `platform` 節と一致させる） |
-| `version` | 必須 | プラットフォームのバージョン |
+| `name` | 必須 | パッケージ名 |
+| `version` | 必須 | パッケージのバージョン（SemVer） |
+| `kind` | 必須 | パッケージ種別（`"app"` / `"lib"` / `"platform"`） |
+
+### `[app]` セクション（`kind = "app"` 時必須）
+
+| 項目 | 必須 | 意味 |
+| --- | --- | --- |
+| `entry` | 必須 | エントリ `.bt` ファイルの相対パス（例: `"main.bt"`） |
+| `platform` | 必須 | 使用するプラットフォーム名（`[dependencies.<platform>]` にも宣言必須） |
+
+### `[platform]` セクション（`kind = "platform"` 時必須）
+
+| 項目 | 必須 | 意味 |
+| --- | --- | --- |
 | `bp` | 必須 | `.bp` ファイルの相対パス |
 | `impl` | 必須 | 実行用 C23 ソースファイルの配列 |
-| `mock` | 任意 | テスト用モック C ソースファイルの配列（省略可） |
-| `[build].pkg_config` | 任意 | `pkg-config` で解決する外部 C ライブラリ名の配列 |
-| `[build].cflags` / `ldflags` | 任意 | Clang に渡す追加フラグ（`[build.macos]` / `[build.linux]` 等で OS 別指定可） |
+| `mock` | 任意 | テスト用モック C ソースファイルの配列 |
 
-#### 外部 C ライブラリを使う例（`sdl_app/platform.toml`）
+### `[dependencies.<name>]` セクション（任意）
+
+依存するライブラリまたはプラットフォームを標準テーブル記法で宣言する。`path` はその `batt.toml` があるディレクトリからの相対パスで解決され、遷移先の `[package].name` と `<name>` が一致しなければならない。
 
 ```toml
+[dependencies.sys]
+path = "../platforms/sys"
+
+[dependencies.mylib]
+path = "../mylib"
+```
+
+### `[build]` / `[build.<os>]` セクション（任意）
+
+- `pkg_config`: `pkg-config` で解決する外部 C ライブラリ名の配列
+- `cflags` / `ldflags`: Clang に渡す追加フラグ（`[build.macos]` / `[build.linux]` 等で OS 別指定可）
+
+## プラットフォームの構成
+
+```text
+<platform-pkg>/
+  batt.toml        # マニフェスト（kind = "platform"）
+  <name>.bp        # プラットフォーム宣言（必須）
+  impl/            # 実行用 C23 実装（必須）
+  mock/            # テスト用モック（任意）
+  modules/         # プラットフォーム同梱の batt モジュール（任意: *.bh / *.bt）
+```
+
+#### 外部 C ライブラリを使うプラットフォームの例（`sdl_app/batt.toml`）
+
+```toml
+[package]
 name = "sdl_app"
 version = "0.1.0"
+kind = "platform"
+
+[platform]
 bp = "sdl_app.bp"
 impl = ["impl/main.c"]
 mock = ["mock/main.c"]
@@ -52,20 +77,35 @@ pkg_config = ["sdl3"]
 ldflags = ["-framework", "Cocoa"]
 ```
 
-`build` / `run` 時は `pkg-config` 等の依存を解決して `impl` を Clang でリンクする。
-
 ## 例 — `hello`
 
-以下では、標準 C ライブラリだけで完結する `hello` プラットフォームを例に、
-プラットフォーム実装と生成コードの関係を示す。
-
-### マニフェスト（`hello/platform.toml`）
+### プラットフォーム側（`examples/hello/platform/batt.toml`）
 
 ```toml
+[package]
 name = "hello"
 version = "0.1.0"
+kind = "platform"
+
+[platform]
 bp = "hello.bp"
 impl = ["impl/hello.c"]
+```
+
+### アプリ側（`examples/hello/batt.toml`）
+
+```toml
+[package]
+name = "hello_app"
+version = "0.1.0"
+kind = "app"
+
+[app]
+entry = "hello.bt"
+platform = "hello"
+
+[dependencies.hello]
+path = "platform"
 ```
 
 ### プラットフォーム宣言（`hello/hello.bp`）
