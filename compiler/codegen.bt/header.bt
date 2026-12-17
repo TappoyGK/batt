@@ -63,12 +63,15 @@ fn c_resolved_return_type(types: checker.NamedType[], sig: checker.ResolvedSig) 
     return c_resolved_type(types, sig.return_type)
 }
 
-fn push_param_decl(b: mut sb.StrBuf*, ctype: text, name: text) {
-    b->#push_text(ctype)
+fn fmt_param_decl(ctype: text, name: text) -> text {
     if ctype.len() == 0 || ctype.byte(ctype.len() - 1) != '*' {
-        b->#push_byte(' ')
+        return "#{ctype} #{name}"
     }
-    b->#push_text(name)
+    return "#{ctype}#{name}"
+}
+
+fn push_param_decl(b: mut sb.StrBuf*, ctype: text, name: text) {
+    b->#push_text(fmt_param_decl(ctype, name))
 }
 
 fn format_ast_params(sig: ast.Signature, leading: text) -> text {
@@ -112,20 +115,14 @@ fn format_ast_params(sig: ast.Signature, leading: text) -> text {
 }
 
 fn emit_bp_struct(b: mut sb.StrBuf*, d: ast.StructDecl) {
-    b->#push_text("typedef struct batt_")
-    b->#push_text(d.name)
-    b->#push_line(" {")
+    b->#push_line("typedef struct batt_#{d.name} {")
     let mut i: i64 = 0
     while i < d.fields.len() {
         let f: ast.FieldDecl = d.fields[i]
-        b->#push_text("    ")
-        push_param_decl(#b, c_ast_type(f.typ), f.name)
-        b->#push_line(";")
+        b->#push_line("    #{fmt_param_decl(c_ast_type(f.typ), f.name)};")
         i = i + 1
     }
-    b->#push_text("} batt_")
-    b->#push_text(d.name)
-    b->#push_line(";")
+    b->#push_line("} batt_#{d.name};")
 }
 
 fn emit_bp_enum(b: mut sb.StrBuf*, d: ast.EnumDecl) {
@@ -139,52 +136,29 @@ fn emit_bp_enum(b: mut sb.StrBuf*, d: ast.EnumDecl) {
         i = i + 1
     }
     if is_int_enum {
-        b->#push_text("typedef enum batt_")
-        b->#push_text(d.name)
-        b->#push_line(" : int32_t {")
+        b->#push_line("typedef enum batt_#{d.name} : int32_t {")
         let mut j: i64 = 0
         while j < d.items.len() {
             let it: ast.Enumerator = d.items[j]
-            b->#push_text("    batt_")
-            b->#push_text(d.name)
-            b->#push_byte('_')
-            b->#push_text(it.name)
-            b->#push_text(" = ")
-            b->#push_text(it.value)
-            b->#push_line(",")
+            b->#push_line("    batt_#{d.name}_#{it.name} = #{it.value},")
             j = j + 1
         }
-        b->#push_text("} batt_")
-        b->#push_text(d.name)
-        b->#push_line(";")
+        b->#push_line("} batt_#{d.name};")
         return
     }
 
-    b->#push_text("typedef enum batt_")
-    b->#push_text(d.name)
-    b->#push_line("_tag : int32_t {")
+    b->#push_line("typedef enum batt_#{d.name}_tag : int32_t {")
     let mut j: i64 = 0
     while j < d.items.len() {
         let it: ast.Enumerator = d.items[j]
-        b->#push_text("    batt_")
-        b->#push_text(d.name)
-        b->#push_text("_tag_")
-        b->#push_text(it.name)
-        b->#push_text(" = ")
-        b->#push_i64(j)
-        b->#push_line(",")
+        b->#push_line("    batt_#{d.name}_tag_#{it.name} = #{j},")
         j = j + 1
     }
-    b->#push_text("} batt_")
-    b->#push_text(d.name)
-    b->#push_line("_tag;")
-
-    b->#push_text("typedef struct batt_")
-    b->#push_text(d.name)
-    b->#push_line(" {")
-    b->#push_text("    batt_")
-    b->#push_text(d.name)
-    b->#push_line("_tag tag;")
+    b->#push_line("""
+        } batt_#{d.name}_tag;
+        typedef struct batt_#{d.name} {
+            batt_#{d.name}_tag tag;
+        """)
     let mut has_payload: bool = false
     let mut k: i64 = 0
     while k < d.items.len() {
@@ -200,9 +174,7 @@ fn emit_bp_enum(b: mut sb.StrBuf*, d: ast.EnumDecl) {
         while p < d.items.len() {
             match d.items[p].payload {
                 ast.OptTypeExpr.Some(te) => {
-                    b->#push_text("        ")
-                    push_param_decl(#b, c_ast_type(te), d.items[p].name)
-                    b->#push_line(";")
+                    b->#push_line("        #{fmt_param_decl(c_ast_type(te), d.items[p].name)};")
                 }
                 ast.OptTypeExpr.None => {}
             }
@@ -210,33 +182,23 @@ fn emit_bp_enum(b: mut sb.StrBuf*, d: ast.EnumDecl) {
         }
         b->#push_line("    } data;")
     }
-    b->#push_text("} batt_")
-    b->#push_text(d.name)
-    b->#push_line(";")
+    b->#push_line("} batt_#{d.name};")
 }
 
 fn push_line_directive(b: mut sb.StrBuf*, emit_lines: bool, file: text, line: i64) {
     if !emit_lines || file.len() == 0 || line <= 0 {
         return
     }
-    b->#push_text("#line ")
-    b->#push_i64(line)
-    b->#push_text(" ")
-    b->#push_byte('"')
+    b->#push_text("#line #{line} \"")
     b->#push_c_escaped(file)
-    b->#push_byte('"')
-    b->#push_byte('\n')
+    b->#push_line("\"")
 }
 
 fn push_synthetic_line(b: mut sb.StrBuf*, emit_lines: bool, tag: text) {
     if !emit_lines {
         return
     }
-    b->#push_text("#line 1 ")
-    b->#push_byte('"')
-    b->#push_text(tag)
-    b->#push_byte('"')
-    b->#push_byte('\n')
+    b->#push_line("#line 1 \"#{tag}\"")
 }
 
 fn emit_header(pf: ast.PlatformFile, emit_lines: bool) -> text {
@@ -250,69 +212,34 @@ fn emit_header(pf: ast.PlatformFile, emit_lines: bool) -> text {
     while i < pf.decls.len() {
         match pf.decls[i] {
             ast.PlatformDecl.OpaqueType(d) => {
-                b->#push_text("typedef struct batt_")
-                b->#push_text(d.name)
-                b->#push_text(" batt_")
-                b->#push_text(d.name)
-                b->#push_line(";")
+                b->#push_line("typedef struct batt_#{d.name} batt_#{d.name};")
             }
             ast.PlatformDecl.Effect(d) => {
-                b->#push_text("typedef struct batt_")
-                b->#push_text(d.name)
-                b->#push_text(" batt_")
-                b->#push_text(d.name)
-                b->#push_line(";")
+                b->#push_line("typedef struct batt_#{d.name} batt_#{d.name};")
             }
             ast.PlatformDecl.RefinedType(d) => {
-                b->#push_text("typedef ")
-                b->#push_text(c_type_name(d.base_name))
-                b->#push_text(" batt_")
-                b->#push_text(d.name)
-                b->#push_line(";")
-                b->#push_text("BATT_DEFINE_SLICE(")
-                b->#push_text(d.name)
-                b->#push_text(", batt_")
-                b->#push_text(d.name)
-                b->#push_line(")")
+                b->#push_line("""
+                    typedef #{c_type_name(d.base_name)} batt_#{d.name};
+                    BATT_DEFINE_SLICE(#{d.name}, batt_#{d.name})
+                    """)
             }
             ast.PlatformDecl.Struct(d) => {
                 emit_bp_struct(#b, d)
-                b->#push_text("BATT_DEFINE_SLICE(")
-                b->#push_text(d.name)
-                b->#push_text(", batt_")
-                b->#push_text(d.name)
-                b->#push_line(")")
+                b->#push_line("BATT_DEFINE_SLICE(#{d.name}, batt_#{d.name})")
             }
             ast.PlatformDecl.Enum(d) => {
                 emit_bp_enum(#b, d)
-                b->#push_text("BATT_DEFINE_SLICE(")
-                b->#push_text(d.name)
-                b->#push_text(", batt_")
-                b->#push_text(d.name)
-                b->#push_line(")")
+                b->#push_line("BATT_DEFINE_SLICE(#{d.name}, batt_#{d.name})")
             }
             ast.PlatformDecl.Entry(d) => {
-                b->#push_byte('\n')
-                b->#push_text(c_ast_return_type(d.sig.return_type))
-                b->#push_text(" batt_")
-                b->#push_text(d.name)
-                b->#push_byte('(')
-                b->#push_text(format_ast_params(d.sig, "batt_arena *arena"))
-                b->#push_line(");")
+                b->#push_line("\n#{c_ast_return_type(d.sig.return_type)} batt_#{d.name}(#{format_ast_params(d.sig, "batt_arena *arena")});")
             }
             ast.PlatformDecl.Operation(d) => {
                 let mut recv: text = "batt_arena *arena, const batt_#{d.type_name} *self"
                 if d.mutate {
                     recv = "batt_arena *arena, batt_#{d.type_name} *self"
                 }
-                b->#push_text(c_ast_return_type(d.sig.return_type))
-                b->#push_text(" batt_")
-                b->#push_text(d.type_name)
-                b->#push_byte('_')
-                b->#push_text(d.name)
-                b->#push_byte('(')
-                b->#push_text(format_ast_params(d.sig, recv))
-                b->#push_line(");")
+                b->#push_line("#{c_ast_return_type(d.sig.return_type)} batt_#{d.type_name}_#{d.name}(#{format_ast_params(d.sig, recv)});")
             }
         }
         i = i + 1

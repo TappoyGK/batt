@@ -49,32 +49,19 @@ fn Emitter.#emit_func_wrapper(b: mut sb.StrBuf*, fi_idx: i64) {
     let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi))
     let arg_names: text = format_arg_names(fi.decl.sig, func_leading_args(fi))
     let ret_ct: text = c_resolved_return_type(self->prog.types, fi.sig)
-    b->#push_text("static inline ")
-    b->#push_text(ret_ct)
-    b->#push_text(" _batt_call_fn_")
-    b->#push_text(fi.cname)
-    b->#push_byte('(')
-    b->#push_text(fp.params_str)
-    b->#push_line(", const char *_batt_file, int _batt_line) {")
-    b->#push_line("    (void)_batt_file;")
-    b->#push_line("    (void)_batt_line;")
+    b->#push_line("""
+        static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
+            (void)_batt_file;
+            (void)_batt_line;
+        """)
     self->#emit_param_refinements(#b, fi.decl.sig, fi.sig, true, "    ")
     self->#emit_func_contracts(#b, fi, false, true, "    ")
     if !fi.sig.has_return {
-        b->#push_text("    ")
-        b->#push_text(fi.cname)
-        b->#push_byte('(')
-        b->#push_text(arg_names)
-        b->#push_line(");")
+        b->#push_line("    #{fi.cname}(#{arg_names});")
     } else {
-        b->#push_text("    return ")
-        b->#push_text(fi.cname)
-        b->#push_byte('(')
-        b->#push_text(arg_names)
-        b->#push_line(");")
+        b->#push_line("    return #{fi.cname}(#{arg_names});")
     }
-    b->#push_line("}")
-    b->#push_byte('\n')
+    b->#push_line("}\n")
 }
 
 fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
@@ -88,24 +75,20 @@ fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
 
     let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi))
     push_line_directive(#b, self->emit_lines, fi.decl.pos.file, fi.decl.pos.line)
+    let mut storage: text = ""
     if !is_extern {
-        b->#push_text("static ")
+        storage = "static "
     }
-    b->#push_text(c_resolved_return_type(self->prog.types, fi.sig))
-    b->#push_byte(' ')
-    b->#push_text(fi.cname)
-    b->#push_byte('(')
-    b->#push_text(fp.params_str)
-    b->#push_line(") {")
-    b->#push_line("    (void)arena;")
+    b->#push_line("""
+        #{storage}#{c_resolved_return_type(self->prog.types, fi.sig)} #{fi.cname}(#{fp.params_str}) {
+            (void)arena;
+        """)
     if fi.recv_type_id >= 0 {
         b->#push_line("    (void)self;")
     }
     let mut ui: i64 = 0
     while ui < fp.unused_names.len() {
-        b->#push_text("    (void)")
-        b->#push_text(fp.unused_names[ui])
-        b->#push_line(";")
+        b->#push_line("    (void)#{fp.unused_names[ui]};")
         ui = ui + 1
     }
     if fi.is_entry {
@@ -229,29 +212,30 @@ fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_li
                 let ret_ct: text = c_resolved_return_type(prog.types, op.sig)
                 let label: text = "#{nt.name}.#{op.name}"
 
-                b->#push_line("static inline #{ret_ct} _batt_call_#{nt.name}_#{op.name}(#{fp.params_str}, const char *_batt_file, int _batt_line) {")
-                b->#push_line("    (void)_batt_file;")
-                b->#push_line("    (void)_batt_line;")
+                b->#push_line("""
+                    static inline #{ret_ct} _batt_call_#{nt.name}_#{op.name}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
+                        (void)_batt_file;
+                        (void)_batt_line;
+                    """)
                 em->#emit_param_refinements(#b, op.decl.sig, op.sig, true, "    ")
                 em->#emit_contract_list(#b, op.decl.contracts, false, true, label, "    ")
                 if !op.sig.has_return {
                     b->#push_line("    batt_#{nt.name}_#{op.name}(#{arg_names});")
                     em->#emit_contract_list(#b, op.decl.contracts, true, true, label, "    ")
                 } else {
-                    b->#push_text("    ")
-                    push_param_decl(#b, ret_ct, "_batt_result")
-                    b->#push_line(" = batt_#{nt.name}_#{op.name}(#{arg_names});")
+                    b->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = batt_#{nt.name}_#{op.name}(#{arg_names});")
                     if is_refined_type(prog.types, op.sig.return_type) {
                         let rkey: text = prog.types[op.sig.return_type.type_id].slice_key
-                        b->#push_line("#ifndef BATT_NO_CONTRACTS")
-                        b->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
-                        b->#push_line("#endif")
+                        b->#push_line("""
+                            #ifndef BATT_NO_CONTRACTS
+                                _BATT_CONTRACT_AT(_batt_pred_#{rkey}(_batt_result), "refinement failed: #{rkey}", _batt_file, _batt_line);
+                            #endif
+                            """)
                     }
                     em->#emit_contract_list(#b, op.decl.contracts, true, true, label, "    ")
                     b->#push_line("    return _batt_result;")
                 }
-                b->#push_line("}")
-                b->#push_byte('\n')
+                b->#push_line("}\n")
             }
             oi = oi + 1
         }
