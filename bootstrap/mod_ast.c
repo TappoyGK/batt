@@ -126,6 +126,10 @@ batt_m_diag_Pos batt_m_ast_stmt_pos(batt_arena *arena, batt_m_ast_Stmt s) {
             batt_m_ast_WhileStmt x = _batt_m_1.data.While;
             return (x.pos);
         }
+        case batt_m_ast_Stmt_tag_For: {
+            batt_m_ast_ForStmt x = _batt_m_1.data.For;
+            return (x.pos);
+        }
         case batt_m_ast_Stmt_tag_Match: {
             batt_m_ast_MatchStmt x = _batt_m_1.data.Match;
             return (x.pos);

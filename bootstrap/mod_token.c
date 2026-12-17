@@ -125,6 +125,12 @@ batt_text batt_m_token_kind_name(batt_arena *arena, batt_m_token_Kind k) {
         case batt_m_token_Kind_Embed: {
             return BATT_TEXT("embed");
         }
+        case batt_m_token_Kind_For: {
+            return BATT_TEXT("for");
+        }
+        case batt_m_token_Kind_In: {
+            return BATT_TEXT("in");
+        }
         case batt_m_token_Kind_Plus: {
             return BATT_TEXT("+");
         }
@@ -211,6 +217,12 @@ batt_text batt_m_token_kind_name(batt_arena *arena, batt_m_token_Kind k) {
         }
         case batt_m_token_Kind_Pipe: {
             return BATT_TEXT("|");
+        }
+        case batt_m_token_Kind_DotDotLt: {
+            return BATT_TEXT("..<");
+        }
+        case batt_m_token_Kind_DotDotEq: {
+            return BATT_TEXT("..=");
         }
         }
     }
@@ -304,6 +316,12 @@ batt_m_token_Kind batt_m_token_lookup_ident(batt_arena *arena, batt_text s) {
     }
     if (batt_text_eq(s, BATT_TEXT("embed"))) {
         return batt_m_token_Kind_Embed;
+    }
+    if (batt_text_eq(s, BATT_TEXT("for"))) {
+        return batt_m_token_Kind_For;
+    }
+    if (batt_text_eq(s, BATT_TEXT("in"))) {
+        return batt_m_token_Kind_In;
     }
     return batt_m_token_Kind_Ident;
 }

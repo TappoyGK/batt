@@ -39,15 +39,11 @@ fn concat_text_slices(a: text[], b: text[]) -> text[] {
         return empty
     }
     let out: mut text[] = new [""; total]
-    let mut i: i64 = 0
-    while i < a.len() {
-        out[i] = a[i]
-        i = i + 1
+    for i, s in a {
+        out[i] = s
     }
-    let mut j: i64 = 0
-    while j < b.len() {
-        out[a.len() + j] = b[j]
-        j = j + 1
+    for j, s in b {
+        out[a.len() + j] = s
     }
     return out[0:total]
 }
@@ -399,19 +395,15 @@ struct GraphBuilder {
 }
 
 fn contains_str(arr: text[], cnt: i64, s: text) -> bool {
-    let mut i: i64 = 0
-    while i < cnt {
-        if arr[i].eq(s) { return true }
-        i = i + 1
+    for x in arr[0:cnt] {
+        if x.eq(s) { return true }
     }
     return false
 }
 
 fn find_pkg_idx(pkgs: Manifest[], cnt: i64, name: text) -> i64 {
-    let mut i: i64 = 0
-    while i < cnt {
-        if pkgs[i].name.eq(name) { return i }
-        i = i + 1
+    for i, p in pkgs[0:cnt] {
+        if p.name.eq(name) { return i }
     }
     return -1
 }
@@ -558,15 +550,12 @@ fn effective_build(m: Manifest, os_name: text) -> BuildConfig {
     let mut pkg: text[] = m.build.pkg_config
     let mut cflags: text[] = m.build.cflags
     let mut ldflags: text[] = m.build.ldflags
-    let mut i: i64 = 0
-    while i < m.build_os.len() {
-        let os_entry: OsBuildEntry = m.build_os[i]
+    for os_entry in m.build_os {
         if os_entry.os_name.eq(os_key) {
             pkg = concat_text_slices(pkg, os_entry.config.pkg_config)
             cflags = concat_text_slices(cflags, os_entry.config.cflags)
             ldflags = concat_text_slices(ldflags, os_entry.config.ldflags)
         }
-        i = i + 1
     }
     return BuildConfig {
         pkg_config: pkg,
@@ -643,10 +632,8 @@ fn impl_paths(m: Manifest) -> text[] {
         return empty
     }
     let out: mut text[] = new [""; n]
-    let mut i: i64 = 0
-    while i < n {
-        out[i] = sb.path_join(m.dir, m.impl_files[i])
-        i = i + 1
+    for i, f in m.impl_files {
+        out[i] = sb.path_join(m.dir, f)
     }
     return out[0:n]
 }

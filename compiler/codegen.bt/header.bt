@@ -82,9 +82,7 @@ fn format_ast_params(sig: ast.Signature, leading: text) -> text {
         count = 1
     }
     let mut unused_idx: i64 = 0
-    let mut i: i64 = 0
-    while i < sig.effect_params.len() {
-        let p: ast.Param = sig.effect_params[i]
+    for p in sig.effect_params {
         if count > 0 { b->#push_text(", ") }
         let mut pname: text = p.name
         if pname.eq("_") {
@@ -93,11 +91,8 @@ fn format_ast_params(sig: ast.Signature, leading: text) -> text {
         }
         push_param_decl(#b, c_ast_type(p.typ), pname)
         count = count + 1
-        i = i + 1
     }
-    let mut j: i64 = 0
-    while j < sig.pure_params.len() {
-        let p: ast.Param = sig.pure_params[j]
+    for p in sig.pure_params {
         if count > 0 { b->#push_text(", ") }
         let mut pname: text = p.name
         if pname.eq("_") {
@@ -106,7 +101,6 @@ fn format_ast_params(sig: ast.Signature, leading: text) -> text {
         }
         push_param_decl(#b, c_ast_type(p.typ), pname)
         count = count + 1
-        j = j + 1
     }
     if count == 0 {
         return "void"
@@ -116,43 +110,32 @@ fn format_ast_params(sig: ast.Signature, leading: text) -> text {
 
 fn emit_bp_struct(b: mut sb.StrBuf*, d: ast.StructDecl) {
     b->#push_line("typedef struct batt_#{d.name} {")
-    let mut i: i64 = 0
-    while i < d.fields.len() {
-        let f: ast.FieldDecl = d.fields[i]
+    for f in d.fields {
         b->#push_line("    #{fmt_param_decl(c_ast_type(f.typ), f.name)};")
-        i = i + 1
     }
     b->#push_line("} batt_#{d.name};")
 }
 
 fn emit_bp_enum(b: mut sb.StrBuf*, d: ast.EnumDecl) {
     let mut is_int_enum: bool = false
-    let mut i: i64 = 0
-    while i < d.items.len() {
-        if d.items[i].value.len() > 0 {
+    for it in d.items {
+        if it.value.len() > 0 {
             is_int_enum = true
             break
         }
-        i = i + 1
     }
     if is_int_enum {
         b->#push_line("typedef enum batt_#{d.name} : int32_t {")
-        let mut j: i64 = 0
-        while j < d.items.len() {
-            let it: ast.Enumerator = d.items[j]
+        for it in d.items {
             b->#push_line("    batt_#{d.name}_#{it.name} = #{it.value},")
-            j = j + 1
         }
         b->#push_line("} batt_#{d.name};")
         return
     }
 
     b->#push_line("typedef enum batt_#{d.name}_tag : int32_t {")
-    let mut j: i64 = 0
-    while j < d.items.len() {
-        let it: ast.Enumerator = d.items[j]
+    for j, it in d.items {
         b->#push_line("    batt_#{d.name}_tag_#{it.name} = #{j},")
-        j = j + 1
     }
     b->#push_line("""
         } batt_#{d.name}_tag;
@@ -160,25 +143,18 @@ fn emit_bp_enum(b: mut sb.StrBuf*, d: ast.EnumDecl) {
             batt_#{d.name}_tag tag;
         """)
     let mut has_payload: bool = false
-    let mut k: i64 = 0
-    while k < d.items.len() {
-        match d.items[k].payload {
-            ast.OptTypeExpr.Some(_) => { has_payload = true }
-            ast.OptTypeExpr.None => {}
+    for it in d.items {
+        if let ast.OptTypeExpr.Some(_) = it.payload {
+            has_payload = true
+            break
         }
-        k = k + 1
     }
     if has_payload {
         b->#push_line("    union {")
-        let mut p: i64 = 0
-        while p < d.items.len() {
-            match d.items[p].payload {
-                ast.OptTypeExpr.Some(te) => {
-                    b->#push_line("        #{fmt_param_decl(c_ast_type(te), d.items[p].name)};")
-                }
-                ast.OptTypeExpr.None => {}
+        for it in d.items {
+            if let ast.OptTypeExpr.Some(te) = it.payload {
+                b->#push_line("        #{fmt_param_decl(c_ast_type(te), it.name)};")
             }
-            p = p + 1
         }
         b->#push_line("    } data;")
     }
@@ -208,9 +184,8 @@ fn emit_header(pf: ast.PlatformFile, emit_lines: bool) -> text {
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
-    let mut i: i64 = 0
-    while i < pf.decls.len() {
-        match pf.decls[i] {
+    for decl in pf.decls {
+        match decl {
             ast.PlatformDecl.OpaqueType(d) => {
                 b->#push_line("typedef struct batt_#{d.name} batt_#{d.name};")
             }
@@ -242,7 +217,6 @@ fn emit_header(pf: ast.PlatformFile, emit_lines: bool) -> text {
                 b->#push_line("#{c_ast_return_type(d.sig.return_type)} batt_#{d.type_name}_#{d.name}(#{format_ast_params(d.sig, recv)});")
             }
         }
-        i = i + 1
     }
     return b->to_text()
 }

@@ -1003,6 +1003,15 @@ static void batt_m_loader_fn_collect_embed_stmt(batt_arena *arena, batt_Fs *fs, 
             batt_m_loader_fn_collect_embed_block(arena, fs, ec, pkg_name, pkg_dir, (s.body));
             break;
         }
+        case batt_m_ast_Stmt_tag_For: {
+            batt_m_ast_ForStmt s = _batt_m_19.data.For;
+            batt_m_loader_fn_collect_embed_expr(arena, fs, ec, pkg_name, pkg_dir, (s.iter_expr));
+            if (s.is_range) {
+                batt_m_loader_fn_collect_embed_expr(arena, fs, ec, pkg_name, pkg_dir, (s.end_expr));
+            }
+            batt_m_loader_fn_collect_embed_block(arena, fs, ec, pkg_name, pkg_dir, (s.body));
+            break;
+        }
         case batt_m_ast_Stmt_tag_Match: {
             batt_m_ast_MatchStmt s = _batt_m_19.data.Match;
             batt_m_loader_fn_collect_embed_expr(arena, fs, ec, pkg_name, pkg_dir, (s.target));

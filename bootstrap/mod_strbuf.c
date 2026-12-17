@@ -43,10 +43,13 @@ void batt_m_strbuf_StrBuf_push_text(batt_arena *arena, batt_m_strbuf_StrBuf *sel
         return;
     }
     _batt_call_fn_batt_m_strbuf_fn_ensure_cap(arena, self, n, __FILE__, __LINE__);
-    int64_t i = INT64_C(0);
-    while (i < n) {
-        _batt_mut_slice_set_u8(self->data, batt_add_i64((self->used), i), batt_text_byte(s, i), __FILE__, __LINE__);
-        i = batt_add_i64(i, INT64_C(1));
+    {
+        batt_text _batt_it_0 = s;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
+            int64_t i = (int64_t)_batt_i_0;
+            uint8_t ch = _batt_it_0.ptr[_batt_i_0];
+            _batt_mut_slice_set_u8(self->data, batt_add_i64((self->used), i), ch, __FILE__, __LINE__);
+        }
     }
     self->used = batt_add_i64((self->used), n);
 }
@@ -94,32 +97,32 @@ void batt_m_strbuf_StrBuf_push_i64(batt_arena *arena, batt_m_strbuf_StrBuf *self
 void batt_m_strbuf_StrBuf_push_c_escaped(batt_arena *arena, batt_m_strbuf_StrBuf *self, batt_text s) {
     (void)arena;
     (void)self;
-    int64_t n = batt_text_len(s);
-    int64_t i = INT64_C(0);
-    while (i < n) {
-        uint8_t ch = batt_text_byte(s, i);
-        if (ch == ((uint8_t)92)) {
-            batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
-            batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
-        } else if (ch == ((uint8_t)34)) {
-            batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
-            batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)34));
-        } else if (ch == ((uint8_t)10)) {
-            batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
-            batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)110));
-        } else if (ch == ((uint8_t)13)) {
-            batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
-            batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)114));
-        } else if (ch == ((uint8_t)9)) {
-            batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
-            batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)116));
-        } else if (ch == ((uint8_t)0)) {
-            batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
-            batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)48));
-        } else {
-            batt_m_strbuf_StrBuf_push_byte(arena, self, ch);
+    {
+        batt_text _batt_it_1 = s;
+        for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1.len; _batt_i_1++) {
+            uint8_t ch = _batt_it_1.ptr[_batt_i_1];
+            if (ch == ((uint8_t)92)) {
+                batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
+                batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
+            } else if (ch == ((uint8_t)34)) {
+                batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
+                batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)34));
+            } else if (ch == ((uint8_t)10)) {
+                batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
+                batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)110));
+            } else if (ch == ((uint8_t)13)) {
+                batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
+                batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)114));
+            } else if (ch == ((uint8_t)9)) {
+                batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
+                batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)116));
+            } else if (ch == ((uint8_t)0)) {
+                batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)92));
+                batt_m_strbuf_StrBuf_push_byte(arena, self, ((uint8_t)48));
+            } else {
+                batt_m_strbuf_StrBuf_push_byte(arena, self, ch);
+            }
         }
-        i = batt_add_i64(i, INT64_C(1));
     }
 }
 
@@ -167,13 +170,15 @@ batt_text batt_m_strbuf_text_trim(batt_arena *arena, batt_text s) {
 
 int64_t batt_m_strbuf_text_index_byte(batt_arena *arena, batt_text s, uint8_t b) {
     (void)arena;
-    int64_t n = batt_text_len(s);
-    int64_t i = INT64_C(0);
-    while (i < n) {
-        if (batt_text_byte(s, i) == b) {
-            return i;
+    {
+        batt_text _batt_it_2 = s;
+        for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2.len; _batt_i_2++) {
+            int64_t i = (int64_t)_batt_i_2;
+            uint8_t ch = _batt_it_2.ptr[_batt_i_2];
+            if (ch == b) {
+                return i;
+            }
         }
-        i = batt_add_i64(i, INT64_C(1));
     }
     return batt_neg_i64(INT64_C(1));
 }
@@ -256,10 +261,11 @@ static void batt_m_strbuf_fn_ensure_cap(batt_arena *arena, batt_m_strbuf_StrBuf 
         next_cap = batt_mul_i64(next_cap, INT64_C(2));
     }
     batt_mut_slice_u8 next_data = _batt_new_slice_fill_u8(arena, ((uint8_t)0), next_cap, __FILE__, __LINE__);
-    int64_t i = INT64_C(0);
-    while (i < (b->used)) {
-        _batt_mut_slice_set_u8(next_data, i, _batt_mut_slice_get_u8((b->data), i, __FILE__, __LINE__), __FILE__, __LINE__);
-        i = batt_add_i64(i, INT64_C(1));
+    {
+        int64_t _batt_e_3 = (b->used);
+        for (int64_t i = INT64_C(0); i < _batt_e_3; i++) {
+            _batt_mut_slice_set_u8(next_data, i, _batt_mut_slice_get_u8((b->data), i, __FILE__, __LINE__), __FILE__, __LINE__);
+        }
     }
     b->data = next_data;
 }
