@@ -5,7 +5,7 @@ BATT ?= $(BUILD_DIR)/batt
 CLANG_TIDY ?= $(shell command -v clang-tidy 2>/dev/null || (command -v brew >/dev/null 2>&1 && echo "$$(brew --prefix llvm)/bin/clang-tidy"))
 CPPCHECK ?= $(shell command -v cppcheck 2>/dev/null)
 
-COMPILER_SRCS := $(wildcard compiler/batt.toml compiler/*.bh compiler/*.bt compiler/*/*.bt compiler/assets/* platforms/sys/* platforms/sys/impl/*)
+COMPILER_SRCS := $(wildcard compiler/batt.toml compiler/*.bh compiler/*.bhp compiler/*.bt compiler/*.btp compiler/*/*.bt compiler/*/*.btp compiler/assets/* platforms/sys/* platforms/sys/impl/*)
 BOOTSTRAP_SRCS := $(wildcard bootstrap/*.c)
 BOOTSTRAP_HDRS := $(wildcard bootstrap/*.h bootstrap/embeds/*)
 

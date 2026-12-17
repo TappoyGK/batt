@@ -700,6 +700,12 @@ static batt_m_ast_HeaderFile batt_m_parser_Parser_parse_header_file(batt_arena *
         plat_pos = pt.pos;
         plat_name = nt.lit;
     }
+    if (batt_text_ends_with(filename, BATT_TEXT(".bh")) && (batt_text_len(plat_name) > INT64_C(0))) {
+        batt_m_parser_Parser_fail(arena, self, plat_pos, BATT_TEXT("pure header '.bh' cannot declare 'platform' (use '.bhp')"));
+    }
+    if (batt_text_ends_with(filename, BATT_TEXT(".bhp")) && (batt_text_len(plat_name) == INT64_C(0))) {
+        batt_m_parser_Parser_fail(arena, self, batt_m_diag_make_pos(arena, filename, INT64_C(1), INT64_C(1)), BATT_TEXT("platform header '.bhp' must declare 'platform <name>'"));
+    }
     batt_slice_m_ast_TypeParamDecl type_params = batt_m_parser_Parser_parse_type_param_decls(arena, self);
     batt_slice_m_ast_UseDecl uses = batt_m_parser_Parser_parse_use_decls(arena, self);
     batt_m_diag_Pos zpos = batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0));
@@ -765,6 +771,12 @@ static batt_m_ast_SourceFile batt_m_parser_Parser_parse_source_file(batt_arena *
         batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Newline);
         plat_pos = pt.pos;
         plat_name = nt.lit;
+    }
+    if (batt_text_ends_with(filename, BATT_TEXT(".bt")) && (batt_text_len(plat_name) > INT64_C(0))) {
+        batt_m_parser_Parser_fail(arena, self, plat_pos, BATT_TEXT("pure source '.bt' cannot declare 'platform' (use '.btp')"));
+    }
+    if (batt_text_ends_with(filename, BATT_TEXT(".btp")) && (batt_text_len(plat_name) == INT64_C(0))) {
+        batt_m_parser_Parser_fail(arena, self, batt_m_diag_make_pos(arena, filename, INT64_C(1), INT64_C(1)), BATT_TEXT("platform source '.btp' must declare 'platform <name>'"));
     }
     batt_slice_m_ast_UseDecl uses = batt_m_parser_Parser_parse_use_decls(arena, self);
     batt_m_diag_Pos zpos = batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0));

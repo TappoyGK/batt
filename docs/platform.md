@@ -18,7 +18,7 @@ batt では、アプリケーション（`app`）、ライブラリ（`lib`）�
 
 | 項目 | 必須 | 意味 |
 | --- | --- | --- |
-| `entry` | 必須 | エントリ `.bt` ファイルの相対パス（例: `"main.bt"`） |
+| `entry` | 必須 | エントリ `.btp` ファイルの相対パス（例: `"main.btp"`） |
 | `platform` | 必須 | 使用するプラットフォーム名（`[dependencies.<platform>]` にも宣言必須） |
 
 ### `[platform]` セクション（`kind = "platform"` 時必須）
@@ -54,7 +54,7 @@ path = "../mylib"
   <name>.bp        # プラットフォーム宣言（必須）
   impl/            # 実行用 C23 実装（必須）
   mock/            # テスト用モック（任意）
-  modules/         # プラットフォーム同梱の batt モジュール（任意: *.bh / *.bt）
+  modules/         # プラットフォーム同梱の batt モジュール（任意: *.bh / *.bt / *.bhp / *.btp）
 ```
 
 #### 外部 C ライブラリを使うプラットフォームの例（`sdl_app/batt.toml`）
@@ -101,7 +101,7 @@ version = "0.1.0"
 kind = "app"
 
 [app]
-entry = "hello.bt"
+entry = "hello.btp"
 platform = "hello"
 
 [dependencies.hello]
@@ -134,7 +134,7 @@ fn Cli.#flush()
 fn Cli.output_status() -> CliStatus
 ```
 
-### アプリケーション（`hello.bt`）
+### アプリケーション（`hello.btp`）
 
 ```batt
 platform hello
@@ -148,14 +148,14 @@ fn cli_main(cli: mut Cli*;) -> CliStatus {
 ## 共通ヘッダと呼び出しの方向
 
 [トランスパイラ](impl.md) は `hello.bp` から共通の C ヘッダ（例: `hello.h`）を、
-`hello.bt` から入口関数 `cli_main` の定義を含む C ソースを生成する。
+`hello.btp` から入口関数 `cli_main` の定義を含む C ソースを生成する。
 プラットフォーム作者が書く `impl/hello.c`（および `mock/hello.c`）と生成した C ソースは
 同じヘッダを読み込む。これにより、両者の関数定義と呼び出しを `hello.bp` に由来する
 同じ宣言に照らして検査できる。
 
 | `.bp` の宣言 | 呼び出す側 | 実装する側 | `hello.bp` の例 |
 | --- | --- | --- | --- |
-| `entry fn` | プラットフォーム（`impl/`・`mock/`） | アプリケーション（`hello.bt`） | `cli_main` |
+| `entry fn` | プラットフォーム（`impl/`・`mock/`） | アプリケーション（`hello.btp`） | `cli_main` |
 | 型に属する操作 `fn` | アプリケーション（`hello.bt`） | プラットフォーム（`impl/`・`mock/`） | `Cli.#println`, `Cli.output_status` |
 
 入口関数をいつ何回呼び出し、戻り値をどう扱うかはプラットフォームが決める。
@@ -197,7 +197,7 @@ int main(void) {
 ```
 
 `main` が `batt_cli_main(&arena, &cli)` を呼ぶと、アプリケーション側の入口関数は既定のアリーナと `cli` へのポインタを受け取る。
-`hello.bt` 内の `cli->#println("Hello, world!")` は `batt_Cli_println(arena, cli, ...)` に変換され、
+`hello.btp` 内の `cli->#println("Hello, world!")` は `batt_Cli_println(arena, cli, ...)` に変換され、
 プラットフォーム側の操作に同じアリーナとアドレスが渡る。`batt_cli_main` が返した `CliStatus.Ok`
 （`batt_CliStatus_Ok`）をどう扱うかは `impl/hello.c` の `main` が定める。
 

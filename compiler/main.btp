@@ -91,7 +91,7 @@ fn inspect_parse(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
         cli->#println("platform #{path}: #{pf.decls.len()} decls")
         return 0
     }
-    if path.ends_with(".bh") {
+    if path.ends_with(".bh") || path.ends_with(".bhp") {
         let parser.ParseHeaderResult.Ok(hf) = parser.parse_header(path, content) else {
             parser.ParseHeaderResult.Err(d) => {
                 cli->#eprintln(diag.format(d))
@@ -278,14 +278,22 @@ fn scan_dir_modules(fs: mut Fs*; dir: text, out: mut mod_src_list.List*) {
     }
     let empty_ent: loader.SourceEntry = loader.SourceEntry { path: "", content: "" }
     for ent_name in entries {
-        if ent_name.ends_with(".bh") {
+        let is_bhp: bool = ent_name.ends_with(".bhp")
+        let is_bh: bool = ent_name.ends_with(".bh")
+        if is_bh || is_bhp {
             let bh_path: text = sb.path_join(dir, ent_name)
             if let PathKind.File = fs->stat(bh_path) {
                 let ReadResult.Ok(bh_src) = fs->#read_file(bh_path) else {
                     continue
                 }
-                let mod_name: text = ent_name[0:ent_name.len() - 3]
-                let impl_path: text = sb.path_join(dir, "#{mod_name}.bt")
+                let mut ext_len: i64 = 3
+                let mut impl_ext: text = ".bt"
+                if is_bhp {
+                    ext_len = 4
+                    impl_ext = ".btp"
+                }
+                let mod_name: text = ent_name[0:ent_name.len() - ext_len]
+                let impl_path: text = sb.path_join(dir, "#{mod_name}#{impl_ext}")
                 let mut impl_files: src_entry_list.List = src_entry_list.make(4, empty_ent)
                 let mut has_impl: bool = false
                 let mut impl_is_dir: bool = false
@@ -301,7 +309,7 @@ fn scan_dir_modules(fs: mut Fs*; dir: text, out: mut mod_src_list.List*) {
                             has_impl = true
                             impl_is_dir = true
                             for sub_name in sub_entries {
-                                if sub_name.ends_with(".bt") {
+                                if sub_name.ends_with(".bt") || (is_bhp && sub_name.ends_with(".btp")) {
                                     let fp: text = sb.path_join(impl_path, sub_name)
                                     if let PathKind.File = fs->stat(fp) {
                                         if let ReadResult.Ok(src) = fs->#read_file(fp) {

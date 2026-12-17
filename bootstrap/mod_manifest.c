@@ -260,6 +260,9 @@ batt_m_manifest_ManifestResult batt_m_manifest_parse_manifest(batt_arena *arena,
         if (batt_text_len(entry_file) == INT64_C(0)) {
             return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("missing required field 'app.entry'")) } };
         }
+        if (!batt_text_ends_with(entry_file, BATT_TEXT(".btp"))) {
+            return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("app.entry must be a '.btp' file")) } };
+        }
         if (batt_text_len(platform_name) == INT64_C(0)) {
             return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("missing required field 'app.platform'")) } };
         }

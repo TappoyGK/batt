@@ -4,7 +4,7 @@ version = "0.1.0"
 kind = "app"
 
 [app]
-entry = "loc.bt"
+entry = "loc.btp"
 platform = "loc"
 
 [dependencies.loc]

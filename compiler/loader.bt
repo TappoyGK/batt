@@ -111,6 +111,27 @@ fn has_dep(m: manifest.Manifest, dep_name: text) -> bool {
     return false
 }
 
+fn count_module_sources(sources: ModuleSource[], pkg: manifest.Manifest, mod_name: text) -> i64 {
+    let mut cnt: i64 = 0
+    for s in sources {
+        if s.pkg_dir.eq(pkg.dir) && s.mod_name.eq(mod_name) {
+            cnt = cnt + 1
+        }
+    }
+    if cnt > 0 {
+        return cnt
+    }
+    if let manifest.PackageKind.Platform = pkg.kind {
+        let mdir: text = manifest.modules_dir(pkg)
+        for s in sources {
+            if s.pkg_dir.eq(mdir) && s.mod_name.eq(mod_name) {
+                cnt = cnt + 1
+            }
+        }
+    }
+    return cnt
+}
+
 fn find_module_source(sources: ModuleSource[], pkg: manifest.Manifest, mod_name: text) -> i64 {
     for i, s in sources {
         if s.pkg_dir.eq(pkg.dir) && s.mod_name.eq(mod_name) {
@@ -266,12 +287,17 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
         target_m = st->graph.packages[pidx]
     }
 
+    let scnt: i64 = count_module_sources(st->sources, target_m, u.name)
+    if scnt > 1 {
+        st->#fail(u.pos, "conflicting module headers '#{u.name}.bh' and '#{u.name}.bhp'")
+        return
+    }
     let sidx: i64 = find_module_source(st->sources, target_m, u.name)
     if sidx < 0 {
         if target_pkg_key.len() > 0 {
-            st->#fail(u.pos, "module '#{target_pkg_key}.#{u.name}' not found (expected #{u.name}.bh in #{target_m.dir})")
+            st->#fail(u.pos, "module '#{target_pkg_key}.#{u.name}' not found (expected #{u.name}.bh or #{u.name}.bhp in #{target_m.dir})")
         } else {
-            st->#fail(u.pos, "module '#{u.name}' not found (expected #{u.name}.bh)")
+            st->#fail(u.pos, "module '#{u.name}' not found (expected #{u.name}.bh or #{u.name}.bhp)")
         }
         return
     }

@@ -4,7 +4,7 @@ version = "0.3.0"
 kind = "app"
 
 [app]
-entry = "main.bt"
+entry = "main.btp"
 platform = "sys"
 
 [dependencies.sys]

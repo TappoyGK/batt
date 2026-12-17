@@ -204,7 +204,7 @@ static int64_t batt_fn_inspect_parse(batt_arena *arena, batt_Cli *cli, batt_Fs *
         batt_Cli_println(arena, cli, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("platform "), path, BATT_TEXT(": "), batt_i64_to_text(arena, (int64_t)pf.decls.len), BATT_TEXT(" decls") }, 5));
         return INT64_C(0);
     }
-    if (batt_text_ends_with(path, BATT_TEXT(".bh"))) {
+    if (batt_text_ends_with(path, BATT_TEXT(".bh")) || batt_text_ends_with(path, BATT_TEXT(".bhp"))) {
         batt_m_parser_ParseHeaderResult _batt_m_7 = batt_m_parser_parse_header(arena, path, content);
         if (_batt_m_7.tag != batt_m_parser_ParseHeaderResult_tag_Ok) {
             batt_m_diag_Diag d = _batt_m_7.data.Err;
@@ -431,7 +431,9 @@ static void batt_fn_scan_dir_modules(batt_arena *arena, batt_Fs *fs, batt_text d
         batt_slice_text _batt_it_24 = entries;
         for (size_t _batt_i_24 = 0; _batt_i_24 < _batt_it_24.len; _batt_i_24++) {
             batt_text ent_name = _batt_it_24.ptr[_batt_i_24];
-            if (batt_text_ends_with(ent_name, BATT_TEXT(".bh"))) {
+            bool is_bhp = batt_text_ends_with(ent_name, BATT_TEXT(".bhp"));
+            bool is_bh = batt_text_ends_with(ent_name, BATT_TEXT(".bh"));
+            if (is_bh || is_bhp) {
                 batt_text bh_path = batt_m_strbuf_path_join(arena, dir, ent_name);
                 {
                     batt_PathKind _batt_m_25 = batt_Fs_stat(arena, fs, bh_path);
@@ -441,8 +443,14 @@ static void batt_fn_scan_dir_modules(batt_arena *arena, batt_Fs *fs, batt_text d
                             continue;
                         }
                         batt_text bh_src = _batt_m_26.data.Ok;
-                        batt_text mod_name = batt_text_sub(ent_name, INT64_C(0), true, batt_sub_i64(batt_text_len(ent_name), INT64_C(3)));
-                        batt_text impl_path = batt_m_strbuf_path_join(arena, dir, batt_text_join(arena, (const batt_text[]){ mod_name, BATT_TEXT(".bt") }, 2));
+                        int64_t ext_len = INT64_C(3);
+                        batt_text impl_ext = BATT_TEXT(".bt");
+                        if (is_bhp) {
+                            ext_len = INT64_C(4);
+                            impl_ext = BATT_TEXT(".btp");
+                        }
+                        batt_text mod_name = batt_text_sub(ent_name, INT64_C(0), true, batt_sub_i64(batt_text_len(ent_name), ext_len));
+                        batt_text impl_path = batt_m_strbuf_path_join(arena, dir, batt_text_join(arena, (const batt_text[]){ mod_name, impl_ext }, 2));
                         batt_m_list__T_loader_SourceEntry_List impl_files = batt_m_list__T_loader_SourceEntry_make(arena, INT64_C(4), empty_ent);
                         bool has_impl = false;
                         bool impl_is_dir = false;
@@ -471,7 +479,7 @@ static void batt_fn_scan_dir_modules(batt_arena *arena, batt_Fs *fs, batt_text d
                                             batt_slice_text _batt_it_30 = sub_entries;
                                             for (size_t _batt_i_30 = 0; _batt_i_30 < _batt_it_30.len; _batt_i_30++) {
                                                 batt_text sub_name = _batt_it_30.ptr[_batt_i_30];
-                                                if (batt_text_ends_with(sub_name, BATT_TEXT(".bt"))) {
+                                                if (batt_text_ends_with(sub_name, BATT_TEXT(".bt")) || (is_bhp && batt_text_ends_with(sub_name, BATT_TEXT(".btp")))) {
                                                     batt_text fp = batt_m_strbuf_path_join(arena, impl_path, sub_name);
                                                     {
                                                         batt_PathKind _batt_m_31 = batt_Fs_stat(arena, fs, fp);

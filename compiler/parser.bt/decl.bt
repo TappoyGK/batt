@@ -530,6 +530,12 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
         plat_pos = pt.pos
         plat_name = nt.lit
     }
+    if filename.ends_with(".bh") && plat_name.len() > 0 {
+        self->#fail(plat_pos, "pure header '.bh' cannot declare 'platform' (use '.bhp')")
+    }
+    if filename.ends_with(".bhp") && plat_name.len() == 0 {
+        self->#fail(diag.make_pos(filename, 1, 1), "platform header '.bhp' must declare 'platform <name>'")
+    }
     let type_params: ast.TypeParamDecl[] = self->#parse_type_param_decls()
     let uses: ast.UseDecl[] = self->#parse_use_decls()
 
@@ -616,6 +622,12 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
         self->#expect(token.Kind.Newline)
         plat_pos = pt.pos
         plat_name = nt.lit
+    }
+    if filename.ends_with(".bt") && plat_name.len() > 0 {
+        self->#fail(plat_pos, "pure source '.bt' cannot declare 'platform' (use '.btp')")
+    }
+    if filename.ends_with(".btp") && plat_name.len() == 0 {
+        self->#fail(diag.make_pos(filename, 1, 1), "platform source '.btp' must declare 'platform <name>'")
     }
     let uses: ast.UseDecl[] = self->#parse_use_decls()
 
