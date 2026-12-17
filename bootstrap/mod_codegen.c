@@ -131,6 +131,7 @@ static void batt_m_codegen_Emitter_setup_param_scope(batt_arena *arena, batt_m_c
 static void batt_m_codegen_Emitter_set_func_context(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_checker_FuncInfo fi);
 static batt_text batt_m_codegen_Emitter_adapt_slice_ro(batt_arena *arena, batt_m_codegen_Emitter *self, batt_text code, batt_m_checker_Type actual, batt_m_checker_Type target);
 static batt_text batt_m_codegen_Emitter_emit_expr_as(batt_arena *arena, batt_m_codegen_Emitter *self, const batt_m_ast_Expr *expr, batt_m_checker_Type target);
+static batt_text batt_m_codegen_fn_emit_c_text_lit(batt_arena *arena, batt_text s);
 static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_expr(batt_arena *arena, batt_m_codegen_Emitter *self, const batt_m_ast_Expr *expr);
 static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_expr_expected(batt_arena *arena, batt_m_codegen_Emitter *self, const batt_m_ast_Expr *expr, bool has_exp, batt_m_checker_Type exp_t);
 static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_binary_expr(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_ast_BinaryExpr e);
@@ -375,7 +376,10 @@ batt_text batt_m_codegen_emit_header(batt_arena *arena, batt_m_ast_PlatformFile 
             }
             case batt_m_ast_PlatformDecl_tag_RefinedType: {
                 batt_m_ast_RefinedTypeDecl d = _batt_m_0.data.RefinedType;
-                batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("typedef "), batt_m_codegen_fn_c_type_name(arena, (d.base_name)), BATT_TEXT(" batt_"), (d.name), BATT_TEXT(";\nBATT_DEFINE_SLICE("), (d.name), BATT_TEXT(", batt_"), (d.name), BATT_TEXT(")") }, 9));
+                batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("typedef "), batt_m_codegen_fn_c_type_name(arena, (d.base_name)), BATT_TEXT(" batt_"), (d.name), BATT_TEXT(
+        ";\n"
+        "BATT_DEFINE_SLICE("
+    ), (d.name), BATT_TEXT(", batt_"), (d.name), BATT_TEXT(")") }, 9));
                 break;
             }
             case batt_m_ast_PlatformDecl_tag_Struct: {
@@ -459,7 +463,11 @@ batt_text batt_m_codegen_emit_platform_header(batt_arena *arena, batt_m_checker_
                 batt_text arg_names = batt_m_codegen_fn_format_arg_names(arena, ((op.decl).sig), BATT_TEXT("arena, self"));
                 batt_text ret_ct = batt_m_codegen_fn_c_resolved_return_type(arena, (prog.types), (op.sig));
                 batt_text label = batt_text_join(arena, (const batt_text[]){ (nt.name), BATT_TEXT("."), (op.name) }, 3);
-                batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("static inline "), ret_ct, BATT_TEXT(" _batt_call_"), (nt.name), BATT_TEXT("_"), (op.name), BATT_TEXT("("), (fp.params_str), BATT_TEXT(", const char *_batt_file, int _batt_line) {\n    (void)_batt_file;\n    (void)_batt_line;") }, 9));
+                batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("static inline "), ret_ct, BATT_TEXT(" _batt_call_"), (nt.name), BATT_TEXT("_"), (op.name), BATT_TEXT("("), (fp.params_str), BATT_TEXT(
+        ", const char *_batt_file, int _batt_line) {\n"
+        "    (void)_batt_file;\n"
+        "    (void)_batt_line;"
+    ) }, 9));
                 batt_m_codegen_Emitter_emit_param_refinements(arena, em, b, ((op.decl).sig), (op.sig), true, BATT_TEXT("    "));
                 batt_m_codegen_Emitter_emit_contract_list(arena, em, b, ((op.decl).contracts), false, true, label, BATT_TEXT("    "));
                 if (!(((op.sig).has_return))) {
@@ -469,7 +477,13 @@ batt_text batt_m_codegen_emit_platform_header(batt_arena *arena, batt_m_checker_
                     batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    "), batt_m_codegen_fn_fmt_param_decl(arena, ret_ct, BATT_TEXT("_batt_result")), BATT_TEXT(" = batt_"), (nt.name), BATT_TEXT("_"), (op.name), BATT_TEXT("("), arg_names, BATT_TEXT(");") }, 9));
                     if (batt_m_codegen_fn_is_refined_type(arena, (prog.types), ((op.sig).return_type))) {
                         batt_text rkey = (_batt_slice_get_m_checker_NamedType((prog.types), (((op.sig).return_type).type_id), __FILE__, __LINE__).slice_key);
-                        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("#ifndef BATT_NO_CONTRACTS\n    _BATT_CONTRACT_AT(_batt_pred_"), rkey, BATT_TEXT("(_batt_result), \"refinement failed: "), rkey, BATT_TEXT("\", _batt_file, _batt_line);\n#endif") }, 5));
+                        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT(
+        "#ifndef BATT_NO_CONTRACTS\n"
+        "    _BATT_CONTRACT_AT(_batt_pred_"
+    ), rkey, BATT_TEXT("(_batt_result), \"refinement failed: "), rkey, BATT_TEXT(
+        "\", _batt_file, _batt_line);\n"
+        "#endif"
+    ) }, 5));
                     }
                     batt_m_codegen_Emitter_emit_contract_list(arena, em, b, ((op.decl).contracts), true, true, label, BATT_TEXT("    "));
                     batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    return _batt_result;"));
@@ -989,7 +1003,13 @@ static void batt_m_codegen_Emitter_emit_slice_op_helpers(batt_arena *arena, batt
     while (i < (self->slice_op_cnt)) {
         batt_m_codegen_SliceOpEntry e = _batt_mut_slice_get_m_codegen_SliceOpEntry((self->slice_op_helpers), i, __FILE__, __LINE__);
         batt_m_checker_NamedType nt = _batt_slice_get_m_checker_NamedType(((self->prog).types), (e.type_id), __FILE__, __LINE__);
-        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("#ifndef _BATT_OP_"), (e.op), BATT_TEXT("_"), (nt.slice_key), BATT_TEXT("\n#define _BATT_OP_"), (e.op), BATT_TEXT("_"), (nt.slice_key), BATT_TEXT("\n"), (e.macro_name), BATT_TEXT("("), (nt.slice_key), BATT_TEXT(", "), (nt.cname), BATT_TEXT(")\n#endif") }, 15));
+        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("#ifndef _BATT_OP_"), (e.op), BATT_TEXT("_"), (nt.slice_key), BATT_TEXT(
+        "\n"
+        "#define _BATT_OP_"
+    ), (e.op), BATT_TEXT("_"), (nt.slice_key), BATT_TEXT("\n"), (e.macro_name), BATT_TEXT("("), (nt.slice_key), BATT_TEXT(", "), (nt.cname), BATT_TEXT(
+        ")\n"
+        "#endif"
+    ) }, 15));
         i = batt_add_i64(i, INT64_C(1));
     }
     batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
@@ -1077,7 +1097,15 @@ static void batt_m_codegen_Emitter_emit_new_keep_helpers(batt_arena *arena, batt
     while (i < (self->new_helper_cnt)) {
         batt_m_codegen_HelperEntry h = _batt_mut_slice_get_m_codegen_HelperEntry((self->new_helpers), i, __FILE__, __LINE__);
         batt_text ct = batt_m_codegen_fn_c_resolved_type(arena, ((self->prog).types), (h.typ));
-        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("static inline "), ct, BATT_TEXT(" *_batt_new_"), (h.key), BATT_TEXT("(batt_arena *arena, "), batt_m_codegen_fn_fmt_param_decl(arena, ct, BATT_TEXT("val")), BATT_TEXT(") {\n    "), ct, BATT_TEXT(" *p = BATT_ARENA_NEW(arena, "), ct, BATT_TEXT(");\n    *p = val;\n    return p;\n}") }, 11));
+        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("static inline "), ct, BATT_TEXT(" *_batt_new_"), (h.key), BATT_TEXT("(batt_arena *arena, "), batt_m_codegen_fn_fmt_param_decl(arena, ct, BATT_TEXT("val")), BATT_TEXT(
+        ") {\n"
+        "    "
+    ), ct, BATT_TEXT(" *p = BATT_ARENA_NEW(arena, "), ct, BATT_TEXT(
+        ");\n"
+        "    *p = val;\n"
+        "    return p;\n"
+        "}"
+    ) }, 11));
         batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
         i = batt_add_i64(i, INT64_C(1));
     }
@@ -1101,19 +1129,39 @@ static void batt_m_codegen_Emitter_emit_new_keep_helpers(batt_arena *arena, batt
             batt_m_checker_Type elem_t = batt_m_codegen_fn_val_t(arena, (t.type_id));
             batt_text elem_ct = batt_m_codegen_fn_c_resolved_type(arena, ((self->prog).types), elem_t);
             batt_text elem_key = batt_m_codegen_fn_type_helper_key(arena, ((self->prog).types), elem_t);
-            batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    if (val.len == 0) { return ("), ct, BATT_TEXT("){ .ptr = NULL, .len = 0 }; }\n    "), elem_ct, BATT_TEXT(" *p = ("), elem_ct, BATT_TEXT(" *)batt_arena_keep_alloc(arena, val.len * sizeof("), elem_ct, BATT_TEXT("), _Alignof("), elem_ct, BATT_TEXT("));\n    for (size_t i = 0; i < val.len; i++) {\n        p[i] = _batt_keep_"), elem_key, BATT_TEXT("(arena, val.ptr[i]);\n    }\n    return ("), ct, BATT_TEXT("){ .ptr = p, .len = val.len };") }, 15));
+            batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    if (val.len == 0) { return ("), ct, BATT_TEXT(
+        "){ .ptr = NULL, .len = 0 }; }\n"
+        "    "
+    ), elem_ct, BATT_TEXT(" *p = ("), elem_ct, BATT_TEXT(" *)batt_arena_keep_alloc(arena, val.len * sizeof("), elem_ct, BATT_TEXT("), _Alignof("), elem_ct, BATT_TEXT(
+        "));\n"
+        "    for (size_t i = 0; i < val.len; i++) {\n"
+        "        p[i] = _batt_keep_"
+    ), elem_key, BATT_TEXT(
+        "(arena, val.ptr[i]);\n"
+        "    }\n"
+        "    return ("
+    ), ct, BATT_TEXT("){ .ptr = p, .len = val.len };") }, 15));
         } else if (t.is_ptr) {
             batt_m_checker_Type elem_t = batt_m_codegen_fn_val_t(arena, (t.type_id));
             batt_text elem_ct = batt_m_codegen_fn_c_resolved_type(arena, ((self->prog).types), elem_t);
             batt_text elem_key = batt_m_codegen_fn_type_helper_key(arena, ((self->prog).types), elem_t);
-            batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    "), elem_ct, BATT_TEXT(" *p = BATT_ARENA_KEEP_NEW(arena, "), elem_ct, BATT_TEXT(");\n    *p = _batt_keep_"), elem_key, BATT_TEXT("(arena, *val);\n    return p;") }, 7));
+            batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    "), elem_ct, BATT_TEXT(" *p = BATT_ARENA_KEEP_NEW(arena, "), elem_ct, BATT_TEXT(
+        ");\n"
+        "    *p = _batt_keep_"
+    ), elem_key, BATT_TEXT(
+        "(arena, *val);\n"
+        "    return p;"
+    ) }, 7));
         } else {
             int64_t u = batt_m_codegen_fn_underlying_tid(arena, ((self->prog).types), (t.type_id));
             batt_m_checker_NamedType nt = _batt_slice_get_m_checker_NamedType(((self->prog).types), u, __FILE__, __LINE__);
             if ((nt.kind) == batt_m_checker_TypeKind_Text) {
                 batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    return batt_arena_keep_text(arena, val.ptr, val.len);"));
             } else if ((nt.kind) == batt_m_checker_TypeKind_Struct) {
-                batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    (void)arena;\n    return ("), ct, BATT_TEXT("){") }, 3));
+                batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT(
+        "    (void)arena;\n"
+        "    return ("
+    ), ct, BATT_TEXT("){") }, 3));
                 int64_t fi = INT64_C(0);
                 while (fi < ((int64_t)((nt.fields)).len)) {
                     batt_text fkey = batt_m_codegen_fn_type_helper_key(arena, ((self->prog).types), (_batt_slice_get_m_checker_FieldInfo((nt.fields), fi, __FILE__, __LINE__).typ));
@@ -1123,19 +1171,35 @@ static void batt_m_codegen_Emitter_emit_new_keep_helpers(batt_arena *arena, batt
                 }
                 batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    };"));
             } else if ((nt.kind) == batt_m_checker_TypeKind_TaggedEnum) {
-                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    (void)arena;\n    switch (val.tag) {"));
+                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "    (void)arena;\n"
+        "    switch (val.tag) {"
+    ));
                 int64_t vi = INT64_C(0);
                 while (vi < ((int64_t)((nt.variants)).len)) {
                     batt_m_checker_VariantInfo v = _batt_slice_get_m_checker_VariantInfo((nt.variants), vi, __FILE__, __LINE__);
                     if (v.has_payload) {
                         batt_text pkey = batt_m_codegen_fn_type_helper_key(arena, ((self->prog).types), (v.payload));
-                        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    case "), (nt.cname), BATT_TEXT("_tag_"), (v.name), BATT_TEXT(":\n        val.data."), (v.name), BATT_TEXT(" = _batt_keep_"), pkey, BATT_TEXT("(arena, val.data."), (v.name), BATT_TEXT(");\n        break;") }, 11));
+                        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    case "), (nt.cname), BATT_TEXT("_tag_"), (v.name), BATT_TEXT(
+        ":\n"
+        "        val.data."
+    ), (v.name), BATT_TEXT(" = _batt_keep_"), pkey, BATT_TEXT("(arena, val.data."), (v.name), BATT_TEXT(
+        ");\n"
+        "        break;"
+    ) }, 11));
                     }
                     vi = batt_add_i64(vi, INT64_C(1));
                 }
-                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    default: break;\n    }\n    return val;"));
+                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "    default: break;\n"
+        "    }\n"
+        "    return val;"
+    ));
             } else {
-                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    (void)arena;\n    return val;"));
+                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "    (void)arena;\n"
+        "    return val;"
+    ));
             }
         }
         batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("}\n"));
@@ -1220,12 +1284,30 @@ static void batt_m_codegen_Emitter_emit_inspect_helpers(batt_arena *arena, batt_
         if (t.is_slice) {
             batt_m_checker_Type elem_t = batt_m_codegen_fn_val_t(arena, (t.type_id));
             batt_text elem_key = batt_m_codegen_fn_type_helper_key(arena, ((self->prog).types), elem_t);
-            batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    if (val.len == 0) { return BATT_TEXT(\"[]\"); }\n    size_t n = val.len * 2 + 1;\n    batt_text *items = (batt_text *)batt_arena_alloc(arena, n * sizeof(batt_text), _Alignof(batt_text));\n    size_t pos = 0;\n    items[pos++] = BATT_TEXT(\"[\");\n    for (size_t i = 0; i < val.len; i++) {\n        if (i > 0) { items[pos++] = BATT_TEXT(\", \"); }\n        items[pos++] = _batt_inspect_"), elem_key, BATT_TEXT("(arena, val.ptr[i]);\n    }\n    items[pos++] = BATT_TEXT(\"]\");\n    return batt_text_join(arena, items, pos);") }, 3));
+            batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT(
+        "    if (val.len == 0) { return BATT_TEXT(\"[]\"); }\n"
+        "    size_t n = val.len * 2 + 1;\n"
+        "    batt_text *items = (batt_text *)batt_arena_alloc(arena, n * sizeof(batt_text), _Alignof(batt_text));\n"
+        "    size_t pos = 0;\n"
+        "    items[pos++] = BATT_TEXT(\"[\");\n"
+        "    for (size_t i = 0; i < val.len; i++) {\n"
+        "        if (i > 0) { items[pos++] = BATT_TEXT(\", \"); }\n"
+        "        items[pos++] = _batt_inspect_"
+    ), elem_key, BATT_TEXT(
+        "(arena, val.ptr[i]);\n"
+        "    }\n"
+        "    items[pos++] = BATT_TEXT(\"]\");\n"
+        "    return batt_text_join(arena, items, pos);"
+    ) }, 3));
         } else if (t.is_ptr) {
             int64_t u = batt_m_codegen_fn_underlying_tid(arena, ((self->prog).types), (t.type_id));
             batt_m_checker_TypeKind knd = (_batt_slice_get_m_checker_NamedType(((self->prog).types), u, __FILE__, __LINE__).kind);
             if ((knd == batt_m_checker_TypeKind_Opaque) || (knd == batt_m_checker_TypeKind_Effect)) {
-                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    (void)arena;\n    (void)val;\n    return BATT_TEXT(\"<opaque>\");"));
+                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "    (void)arena;\n"
+        "    (void)val;\n"
+        "    return BATT_TEXT(\"<opaque>\");"
+    ));
             } else {
                 batt_text elem_key = batt_m_codegen_fn_type_helper_key(arena, ((self->prog).types), batt_m_codegen_fn_val_t(arena, (t.type_id)));
                 batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    return _batt_inspect_"), elem_key, BATT_TEXT("(arena, *val);") }, 3));
@@ -1234,7 +1316,10 @@ static void batt_m_codegen_Emitter_emit_inspect_helpers(batt_arena *arena, batt_
             int64_t u = batt_m_codegen_fn_underlying_tid(arena, ((self->prog).types), (t.type_id));
             batt_m_checker_NamedType nt = _batt_slice_get_m_checker_NamedType(((self->prog).types), u, __FILE__, __LINE__);
             if ((nt.kind) == batt_m_checker_TypeKind_Bool) {
-                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    (void)arena;\n    return batt_bool_to_text(val);"));
+                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "    (void)arena;\n"
+        "    return batt_bool_to_text(val);"
+    ));
             } else if ((nt.kind) == batt_m_checker_TypeKind_U8) {
                 batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    return batt_u8_to_text(arena, val);"));
             } else if ((nt.kind) == batt_m_checker_TypeKind_I64) {
@@ -1242,17 +1327,27 @@ static void batt_m_codegen_Emitter_emit_inspect_helpers(batt_arena *arena, batt_
             } else if ((nt.kind) == batt_m_checker_TypeKind_Text) {
                 batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    return batt_inspect_text(arena, val);"));
             } else if ((nt.kind) == batt_m_checker_TypeKind_IntEnum) {
-                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    (void)arena;\n    switch (val) {"));
+                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "    (void)arena;\n"
+        "    switch (val) {"
+    ));
                 int64_t ei = INT64_C(0);
                 while (ei < ((int64_t)((nt.enum_values)).len)) {
                     batt_text ename = (_batt_slice_get_m_checker_EnumValueInfo((nt.enum_values), ei, __FILE__, __LINE__).name);
                     batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    case "), (nt.cname), BATT_TEXT("_"), ename, BATT_TEXT(": return BATT_TEXT(\""), (nt.name), BATT_TEXT("."), ename, BATT_TEXT("\");") }, 9));
                     ei = batt_add_i64(ei, INT64_C(1));
                 }
-                batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    default: return BATT_TEXT(\""), (nt.name), BATT_TEXT(".?\");\n    }") }, 3));
+                batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    default: return BATT_TEXT(\""), (nt.name), BATT_TEXT(
+        ".?\");\n"
+        "    }"
+    ) }, 3));
             } else if ((nt.kind) == batt_m_checker_TypeKind_Struct) {
                 if (((int64_t)((nt.fields)).len) == INT64_C(0)) {
-                    batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    (void)arena;\n    (void)val;\n    return BATT_TEXT(\""), (nt.name), BATT_TEXT(" {}\");") }, 3));
+                    batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT(
+        "    (void)arena;\n"
+        "    (void)val;\n"
+        "    return BATT_TEXT(\""
+    ), (nt.name), BATT_TEXT(" {}\");") }, 3));
                 } else {
                     int64_t part_cnt = batt_add_i64(batt_mul_i64(((int64_t)((nt.fields)).len), INT64_C(2)), INT64_C(1));
                     batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    const batt_text parts[] = {"));
@@ -1264,13 +1359,23 @@ static void batt_m_codegen_Emitter_emit_inspect_helpers(batt_arena *arena, batt_
                         if (fi == INT64_C(0)) {
                             prefix = batt_text_join(arena, (const batt_text[]){ (nt.name), BATT_TEXT(" { ") }, 2);
                         }
-                        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("        BATT_TEXT(\""), prefix, fname, BATT_TEXT(": \"),\n        _batt_inspect_"), fkey, BATT_TEXT("(arena, val."), fname, BATT_TEXT("),") }, 8));
+                        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("        BATT_TEXT(\""), prefix, fname, BATT_TEXT(
+        ": \"),\n"
+        "        _batt_inspect_"
+    ), fkey, BATT_TEXT("(arena, val."), fname, BATT_TEXT("),") }, 8));
                         fi = batt_add_i64(fi, INT64_C(1));
                     }
-                    batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("        BATT_TEXT(\" }\"),\n    };\n    return batt_text_join(arena, parts, "), batt_i64_to_text(arena, part_cnt), BATT_TEXT(");") }, 3));
+                    batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT(
+        "        BATT_TEXT(\" }\"),\n"
+        "    };\n"
+        "    return batt_text_join(arena, parts, "
+    ), batt_i64_to_text(arena, part_cnt), BATT_TEXT(");") }, 3));
                 }
             } else if ((nt.kind) == batt_m_checker_TypeKind_TaggedEnum) {
-                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    (void)arena;\n    switch (val.tag) {"));
+                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "    (void)arena;\n"
+        "    switch (val.tag) {"
+    ));
                 int64_t vi = INT64_C(0);
                 while (vi < ((int64_t)((nt.variants)).len)) {
                     batt_m_checker_VariantInfo v = _batt_slice_get_m_checker_VariantInfo((nt.variants), vi, __FILE__, __LINE__);
@@ -1278,13 +1383,27 @@ static void batt_m_codegen_Emitter_emit_inspect_helpers(batt_arena *arena, batt_
                         batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    case "), (nt.cname), BATT_TEXT("_tag_"), (v.name), BATT_TEXT(": return BATT_TEXT(\""), (nt.name), BATT_TEXT("."), (v.name), BATT_TEXT("\");") }, 9));
                     } else {
                         batt_text pkey = batt_m_codegen_fn_type_helper_key(arena, ((self->prog).types), (v.payload));
-                        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    case "), (nt.cname), BATT_TEXT("_tag_"), (v.name), BATT_TEXT(": {\n        const batt_text parts[3] = { BATT_TEXT(\""), (nt.name), BATT_TEXT("."), (v.name), BATT_TEXT("(\"), _batt_inspect_"), pkey, BATT_TEXT("(arena, val.data."), (v.name), BATT_TEXT("), BATT_TEXT(\")\") };\n        return batt_text_join(arena, parts, 3);\n    }") }, 13));
+                        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    case "), (nt.cname), BATT_TEXT("_tag_"), (v.name), BATT_TEXT(
+        ": {\n"
+        "        const batt_text parts[3] = { BATT_TEXT(\""
+    ), (nt.name), BATT_TEXT("."), (v.name), BATT_TEXT("(\"), _batt_inspect_"), pkey, BATT_TEXT("(arena, val.data."), (v.name), BATT_TEXT(
+        "), BATT_TEXT(\")\") };\n"
+        "        return batt_text_join(arena, parts, 3);\n"
+        "    }"
+    ) }, 13));
                     }
                     vi = batt_add_i64(vi, INT64_C(1));
                 }
-                batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    default: return BATT_TEXT(\""), (nt.name), BATT_TEXT(".?\");\n    }") }, 3));
+                batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    default: return BATT_TEXT(\""), (nt.name), BATT_TEXT(
+        ".?\");\n"
+        "    }"
+    ) }, 3));
             } else {
-                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    (void)arena;\n    (void)val;\n    return BATT_TEXT(\"<opaque>\");"));
+                batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "    (void)arena;\n"
+        "    (void)val;\n"
+        "    return BATT_TEXT(\"<opaque>\");"
+    ));
             }
         }
         batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("}\n"));
@@ -1402,7 +1521,13 @@ static void batt_m_codegen_fn_emit_named_type_group(batt_arena *arena, batt_m_st
                             batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    "), (nt.cname), BATT_TEXT("_tag_"), (_batt_slice_get_m_checker_VariantInfo((nt.variants), vi2, __FILE__, __LINE__).name), BATT_TEXT(" = "), batt_i64_to_text(arena, (_batt_slice_get_m_checker_VariantInfo((nt.variants), vi2, __FILE__, __LINE__).tag)), BATT_TEXT(",") }, 7));
                             vi2 = batt_add_i64(vi2, INT64_C(1));
                         }
-                        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("} "), (nt.cname), BATT_TEXT("_tag;\nstruct "), (nt.cname), BATT_TEXT(" {\n    "), (nt.cname), BATT_TEXT("_tag tag;") }, 7));
+                        batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("} "), (nt.cname), BATT_TEXT(
+        "_tag;\n"
+        "struct "
+    ), (nt.cname), BATT_TEXT(
+        " {\n"
+        "    "
+    ), (nt.cname), BATT_TEXT("_tag tag;") }, 7));
                         if (batt_m_codegen_fn_has_any_payload(arena, nt)) {
                             batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    union {"));
                             int64_t vi3 = INT64_C(0);
@@ -1641,7 +1766,11 @@ static void batt_m_codegen_Emitter_emit_refined_pred(batt_arena *arena, batt_m_c
     if ((_batt_slice_get_m_checker_NamedType(((self->prog).types), (nt.base_id), __FILE__, __LINE__).kind) == batt_m_checker_TypeKind_Refined) {
         batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    if (!_batt_pred_"), (_batt_slice_get_m_checker_NamedType(((self->prog).types), (nt.base_id), __FILE__, __LINE__).slice_key), BATT_TEXT("(self)) { return false; }") }, 3));
     }
-    batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    return "), (cond.code), BATT_TEXT(";\n}\n#endif") }, 3));
+    batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    return "), (cond.code), BATT_TEXT(
+        ";\n"
+        "}\n"
+        "#endif"
+    ) }, 3));
     batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
 }
 
@@ -1657,12 +1786,22 @@ static void batt_m_codegen_Emitter_emit_struct_ctor(batt_arena *arena, batt_m_co
         batt_m_codegen_fn_push_param_decl(arena, b, batt_m_codegen_fn_c_resolved_type(arena, ((self->prog).types), (_batt_slice_get_m_checker_FieldInfo((nt.fields), i, __FILE__, __LINE__).typ)), (_batt_slice_get_m_checker_FieldInfo((nt.fields), i, __FILE__, __LINE__).name));
         i = batt_add_i64(i, INT64_C(1));
     }
-    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(", const char *_batt_file, int _batt_line) {\n    (void)_batt_file;\n    (void)_batt_line;"));
+    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        ", const char *_batt_file, int _batt_line) {\n"
+        "    (void)_batt_file;\n"
+        "    (void)_batt_line;"
+    ));
     int64_t j = INT64_C(0);
     while (j < ((int64_t)((nt.fields)).len)) {
         if (batt_m_codegen_fn_is_refined_type(arena, ((self->prog).types), (_batt_slice_get_m_checker_FieldInfo((nt.fields), j, __FILE__, __LINE__).typ))) {
             batt_text rkey = (_batt_slice_get_m_checker_NamedType(((self->prog).types), ((_batt_slice_get_m_checker_FieldInfo((nt.fields), j, __FILE__, __LINE__).typ).type_id), __FILE__, __LINE__).slice_key);
-            batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("#ifndef BATT_NO_CONTRACTS\n    _BATT_CONTRACT_AT(_batt_pred_"), rkey, BATT_TEXT("("), (_batt_slice_get_m_checker_FieldInfo((nt.fields), j, __FILE__, __LINE__).name), BATT_TEXT("), \"refinement failed: "), rkey, BATT_TEXT("\", _batt_file, _batt_line);\n#endif") }, 7));
+            batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT(
+        "#ifndef BATT_NO_CONTRACTS\n"
+        "    _BATT_CONTRACT_AT(_batt_pred_"
+    ), rkey, BATT_TEXT("("), (_batt_slice_get_m_checker_FieldInfo((nt.fields), j, __FILE__, __LINE__).name), BATT_TEXT("), \"refinement failed: "), rkey, BATT_TEXT(
+        "\", _batt_file, _batt_line);\n"
+        "#endif"
+    ) }, 7));
         }
         j = batt_add_i64(j, INT64_C(1));
     }
@@ -1676,7 +1815,10 @@ static void batt_m_codegen_Emitter_emit_struct_ctor(batt_arena *arena, batt_m_co
         batt_m_strbuf_StrBuf_push_text(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("."), fname, BATT_TEXT(" = "), fname }, 4));
         k = batt_add_i64(k, INT64_C(1));
     }
-    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(" };\n}"));
+    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        " };\n"
+        "}"
+    ));
     batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
 }
 
@@ -1854,6 +1996,45 @@ static batt_text batt_m_codegen_Emitter_emit_expr_as(batt_arena *arena, batt_m_c
     return batt_m_codegen_Emitter_adapt_slice_ro(arena, self, (r.code), (r.typ), target);
 }
 
+static batt_text batt_m_codegen_fn_emit_c_text_lit(batt_arena *arena, batt_text s) {
+    (void)arena;
+    int64_t n = batt_text_len(s);
+    bool has_inner_nl = false;
+    int64_t k = INT64_C(0);
+    while (batt_add_i64(k, INT64_C(1)) < n) {
+        if (batt_text_byte(s, k) == ((uint8_t)10)) {
+            has_inner_nl = true;
+            break;
+        }
+        k = batt_add_i64(k, INT64_C(1));
+    }
+    batt_m_strbuf_StrBuf b = _batt_call_fn_batt_m_strbuf_with_cap(arena, batt_add_i64(n, INT64_C(32)), __FILE__, __LINE__);
+    if (!(has_inner_nl)) {
+        batt_m_strbuf_StrBuf_push_text(arena, &(b), BATT_TEXT("BATT_TEXT(\""));
+        batt_m_strbuf_StrBuf_push_c_escaped(arena, &(b), s);
+        batt_m_strbuf_StrBuf_push_text(arena, &(b), BATT_TEXT("\")"));
+        return batt_m_strbuf_StrBuf_to_text(arena, &(b));
+    }
+    batt_m_strbuf_StrBuf_push_text(arena, &(b), BATT_TEXT("BATT_TEXT(\n"));
+    int64_t start = INT64_C(0);
+    while (start < n) {
+        int64_t end = start;
+        while ((end < n) && (batt_text_byte(s, end) != ((uint8_t)10))) {
+            end = batt_add_i64(end, INT64_C(1));
+        }
+        int64_t chunk_end = end;
+        if (end < n) {
+            chunk_end = batt_add_i64(end, INT64_C(1));
+        }
+        batt_m_strbuf_StrBuf_push_text(arena, &(b), BATT_TEXT("        \""));
+        batt_m_strbuf_StrBuf_push_c_escaped(arena, &(b), batt_text_sub(s, start, true, chunk_end));
+        batt_m_strbuf_StrBuf_push_text(arena, &(b), BATT_TEXT("\"\n"));
+        start = chunk_end;
+    }
+    batt_m_strbuf_StrBuf_push_text(arena, &(b), BATT_TEXT("    )"));
+    return batt_m_strbuf_StrBuf_to_text(arena, &(b));
+}
+
 static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_expr(batt_arena *arena, batt_m_codegen_Emitter *self, const batt_m_ast_Expr *expr) {
     (void)arena;
     (void)self;
@@ -1909,13 +2090,7 @@ static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_expr_expected(batt
         }
         case batt_m_ast_Expr_tag_String: {
             batt_m_ast_StringLit e = _batt_m_1.data.String;
-            batt_m_strbuf_StrBuf b = batt_m_strbuf_make(arena);
-            batt_m_strbuf_StrBuf_push_text(arena, &(b), BATT_TEXT("BATT_TEXT("));
-            batt_m_strbuf_StrBuf_push_byte(arena, &(b), ((uint8_t)34));
-            batt_m_strbuf_StrBuf_push_c_escaped(arena, &(b), (e.value));
-            batt_m_strbuf_StrBuf_push_byte(arena, &(b), ((uint8_t)34));
-            batt_m_strbuf_StrBuf_push_byte(arena, &(b), ((uint8_t)41));
-            return ((batt_m_codegen_EmittedExpr){ .code = batt_m_strbuf_StrBuf_to_text(arena, &(b)), .typ = batt_m_codegen_fn_val_t(arena, INT64_C(3)) });
+            return ((batt_m_codegen_EmittedExpr){ .code = batt_m_codegen_fn_emit_c_text_lit(arena, (e.value)), .typ = batt_m_codegen_fn_val_t(arena, INT64_C(3)) });
         }
         case batt_m_ast_Expr_tag_Interp: {
             batt_m_ast_InterpExpr e = _batt_m_1.data.Interp;
@@ -1925,13 +2100,7 @@ static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_expr_expected(batt
             int64_t i = INT64_C(0);
             while (i < ((int64_t)((e.parts)).len)) {
                 if (batt_text_len(_batt_slice_get_text((e.parts), i, __FILE__, __LINE__)) > INT64_C(0)) {
-                    batt_m_strbuf_StrBuf lb = batt_m_strbuf_make(arena);
-                    batt_m_strbuf_StrBuf_push_text(arena, &(lb), BATT_TEXT("BATT_TEXT("));
-                    batt_m_strbuf_StrBuf_push_byte(arena, &(lb), ((uint8_t)34));
-                    batt_m_strbuf_StrBuf_push_c_escaped(arena, &(lb), _batt_slice_get_text((e.parts), i, __FILE__, __LINE__));
-                    batt_m_strbuf_StrBuf_push_byte(arena, &(lb), ((uint8_t)34));
-                    batt_m_strbuf_StrBuf_push_byte(arena, &(lb), ((uint8_t)41));
-                    _batt_mut_slice_set_text(items, cnt, batt_m_strbuf_StrBuf_to_text(arena, &(lb)), __FILE__, __LINE__);
+                    _batt_mut_slice_set_text(items, cnt, batt_m_codegen_fn_emit_c_text_lit(arena, _batt_slice_get_text((e.parts), i, __FILE__, __LINE__)), __FILE__, __LINE__);
                     cnt = batt_add_i64(cnt, INT64_C(1));
                 }
                 if (i < ((int64_t)((e.exprs)).len)) {
@@ -2777,7 +2946,13 @@ static void batt_m_codegen_fn_emit_bp_enum(batt_arena *arena, batt_m_strbuf_StrB
         batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("    batt_"), (d.name), BATT_TEXT("_tag_"), (it.name), BATT_TEXT(" = "), batt_i64_to_text(arena, j), BATT_TEXT(",") }, 7));
         j = batt_add_i64(j, INT64_C(1));
     }
-    batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("} batt_"), (d.name), BATT_TEXT("_tag;\ntypedef struct batt_"), (d.name), BATT_TEXT(" {\n    batt_"), (d.name), BATT_TEXT("_tag tag;") }, 7));
+    batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("} batt_"), (d.name), BATT_TEXT(
+        "_tag;\n"
+        "typedef struct batt_"
+    ), (d.name), BATT_TEXT(
+        " {\n"
+        "    batt_"
+    ), (d.name), BATT_TEXT("_tag tag;") }, 7));
     bool has_payload = false;
     int64_t k = INT64_C(0);
     while (k < ((int64_t)((d.items)).len)) {
@@ -2839,21 +3014,570 @@ static void batt_m_codegen_fn_push_synthetic_line(batt_arena *arena, batt_m_strb
 
 static void batt_m_codegen_fn_emit_runtime_header(batt_arena *arena, batt_m_strbuf_StrBuf *b) {
     (void)arena;
-    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#pragma once\n\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n\n#ifdef BATT_UNCHECKED\n#ifndef BATT_NO_CONTRACTS\n#define BATT_NO_CONTRACTS\n#endif\n#define _BATT_ASSERT(cond, msg) ((void)0)\n#define _BATT_ASSERT_AT(cond, msg, file, line) do { (void)(file); (void)(line); } while (0)\n#else\n#include <stdio.h>\nstatic inline void _batt_fail(const char *file, int line, const char *msg) {\n    fprintf(stderr, \"%s:%d: %s\\n\", file, line, msg);\n    abort();\n}\n#define _BATT_ASSERT(cond, msg) do { if (!(cond)) { _batt_fail(__FILE__, __LINE__, (msg)); } } while (0)\n#define _BATT_ASSERT_AT(cond, msg, file, line) do { if (!(cond)) { _batt_fail((file), (line), (msg)); } } while (0)\n#endif\n\n#ifdef BATT_NO_CONTRACTS\n#define _BATT_CONTRACT(cond, msg) ((void)0)\n#define _BATT_CONTRACT_AT(cond, msg, file, line) do { (void)(file); (void)(line); } while (0)\n#else\n#define _BATT_CONTRACT(cond, msg) _BATT_ASSERT((cond), (msg))\n#define _BATT_CONTRACT_AT(cond, msg, file, line) _BATT_ASSERT_AT((cond), (msg), (file), (line))\n#endif"));
+    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "#pragma once\n"
+        "\n"
+        "#include <stdbool.h>\n"
+        "#include <stddef.h>\n"
+        "#include <stdint.h>\n"
+        "#include <stdlib.h>\n"
+        "#include <string.h>\n"
+        "\n"
+        "#ifdef BATT_UNCHECKED\n"
+        "#ifndef BATT_NO_CONTRACTS\n"
+        "#define BATT_NO_CONTRACTS\n"
+        "#endif\n"
+        "#define _BATT_ASSERT(cond, msg) ((void)0)\n"
+        "#define _BATT_ASSERT_AT(cond, msg, file, line) do { (void)(file); (void)(line); } while (0)\n"
+        "#else\n"
+        "#include <stdio.h>\n"
+        "static inline void _batt_fail(const char *file, int line, const char *msg) {\n"
+        "    fprintf(stderr, \"%s:%d: %s\\n\", file, line, msg);\n"
+        "    abort();\n"
+        "}\n"
+        "#define _BATT_ASSERT(cond, msg) do { if (!(cond)) { _batt_fail(__FILE__, __LINE__, (msg)); } } while (0)\n"
+        "#define _BATT_ASSERT_AT(cond, msg, file, line) do { if (!(cond)) { _batt_fail((file), (line), (msg)); } } while (0)\n"
+        "#endif\n"
+        "\n"
+        "#ifdef BATT_NO_CONTRACTS\n"
+        "#define _BATT_CONTRACT(cond, msg) ((void)0)\n"
+        "#define _BATT_CONTRACT_AT(cond, msg, file, line) do { (void)(file); (void)(line); } while (0)\n"
+        "#else\n"
+        "#define _BATT_CONTRACT(cond, msg) _BATT_ASSERT((cond), (msg))\n"
+        "#define _BATT_CONTRACT_AT(cond, msg, file, line) _BATT_ASSERT_AT((cond), (msg), (file), (line))\n"
+        "#endif"
+    ));
     batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
-    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("static inline int64_t _batt_add_i64_at(int64_t a, int64_t b, const char *file, int line) {\n#ifdef BATT_UNCHECKED\n    (void)file; (void)line;\n    return a + b;\n#else\n    int64_t r = 0;\n    _BATT_ASSERT_AT(!__builtin_add_overflow(a, b, &r), \"i64 addition overflow\", file, line);\n    return r;\n#endif\n}\n#define batt_add_i64(a, b) _batt_add_i64_at((a), (b), __FILE__, __LINE__)\n\nstatic inline int64_t _batt_sub_i64_at(int64_t a, int64_t b, const char *file, int line) {\n#ifdef BATT_UNCHECKED\n    (void)file; (void)line;\n    return a - b;\n#else\n    int64_t r = 0;\n    _BATT_ASSERT_AT(!__builtin_sub_overflow(a, b, &r), \"i64 subtraction overflow\", file, line);\n    return r;\n#endif\n}\n#define batt_sub_i64(a, b) _batt_sub_i64_at((a), (b), __FILE__, __LINE__)\n\nstatic inline int64_t _batt_mul_i64_at(int64_t a, int64_t b, const char *file, int line) {\n#ifdef BATT_UNCHECKED\n    (void)file; (void)line;\n    return a * b;\n#else\n    int64_t r = 0;\n    _BATT_ASSERT_AT(!__builtin_mul_overflow(a, b, &r), \"i64 multiplication overflow\", file, line);\n    return r;\n#endif\n}\n#define batt_mul_i64(a, b) _batt_mul_i64_at((a), (b), __FILE__, __LINE__)\n\nstatic inline int64_t _batt_neg_i64_at(int64_t a, const char *file, int line) {\n#ifdef BATT_UNCHECKED\n    (void)file; (void)line;\n    return -a;\n#else\n    _BATT_ASSERT_AT(a != INT64_MIN, \"i64 negation overflow\", file, line);\n    return -a;\n#endif\n}\n#define batt_neg_i64(a) _batt_neg_i64_at((a), __FILE__, __LINE__)\n\nstatic inline int64_t _batt_div_i64_at(int64_t a, int64_t b, const char *file, int line) {\n    _BATT_ASSERT_AT(b != 0, \"division by zero\", file, line);\n    _BATT_ASSERT_AT(!(a == INT64_MIN && b == -1), \"i64 division overflow\", file, line);\n    return a / b;\n}\n#define batt_div_i64(a, b) _batt_div_i64_at((a), (b), __FILE__, __LINE__)\n\nstatic inline int64_t _batt_mod_i64_at(int64_t a, int64_t b, const char *file, int line) {\n    _BATT_ASSERT_AT(b != 0, \"division by zero\", file, line);\n    _BATT_ASSERT_AT(!(a == INT64_MIN && b == -1), \"i64 remainder overflow\", file, line);\n    return a % b;\n}\n#define batt_mod_i64(a, b) _batt_mod_i64_at((a), (b), __FILE__, __LINE__)"));
+    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "static inline int64_t _batt_add_i64_at(int64_t a, int64_t b, const char *file, int line) {\n"
+        "#ifdef BATT_UNCHECKED\n"
+        "    (void)file; (void)line;\n"
+        "    return a + b;\n"
+        "#else\n"
+        "    int64_t r = 0;\n"
+        "    _BATT_ASSERT_AT(!__builtin_add_overflow(a, b, &r), \"i64 addition overflow\", file, line);\n"
+        "    return r;\n"
+        "#endif\n"
+        "}\n"
+        "#define batt_add_i64(a, b) _batt_add_i64_at((a), (b), __FILE__, __LINE__)\n"
+        "\n"
+        "static inline int64_t _batt_sub_i64_at(int64_t a, int64_t b, const char *file, int line) {\n"
+        "#ifdef BATT_UNCHECKED\n"
+        "    (void)file; (void)line;\n"
+        "    return a - b;\n"
+        "#else\n"
+        "    int64_t r = 0;\n"
+        "    _BATT_ASSERT_AT(!__builtin_sub_overflow(a, b, &r), \"i64 subtraction overflow\", file, line);\n"
+        "    return r;\n"
+        "#endif\n"
+        "}\n"
+        "#define batt_sub_i64(a, b) _batt_sub_i64_at((a), (b), __FILE__, __LINE__)\n"
+        "\n"
+        "static inline int64_t _batt_mul_i64_at(int64_t a, int64_t b, const char *file, int line) {\n"
+        "#ifdef BATT_UNCHECKED\n"
+        "    (void)file; (void)line;\n"
+        "    return a * b;\n"
+        "#else\n"
+        "    int64_t r = 0;\n"
+        "    _BATT_ASSERT_AT(!__builtin_mul_overflow(a, b, &r), \"i64 multiplication overflow\", file, line);\n"
+        "    return r;\n"
+        "#endif\n"
+        "}\n"
+        "#define batt_mul_i64(a, b) _batt_mul_i64_at((a), (b), __FILE__, __LINE__)\n"
+        "\n"
+        "static inline int64_t _batt_neg_i64_at(int64_t a, const char *file, int line) {\n"
+        "#ifdef BATT_UNCHECKED\n"
+        "    (void)file; (void)line;\n"
+        "    return -a;\n"
+        "#else\n"
+        "    _BATT_ASSERT_AT(a != INT64_MIN, \"i64 negation overflow\", file, line);\n"
+        "    return -a;\n"
+        "#endif\n"
+        "}\n"
+        "#define batt_neg_i64(a) _batt_neg_i64_at((a), __FILE__, __LINE__)\n"
+        "\n"
+        "static inline int64_t _batt_div_i64_at(int64_t a, int64_t b, const char *file, int line) {\n"
+        "    _BATT_ASSERT_AT(b != 0, \"division by zero\", file, line);\n"
+        "    _BATT_ASSERT_AT(!(a == INT64_MIN && b == -1), \"i64 division overflow\", file, line);\n"
+        "    return a / b;\n"
+        "}\n"
+        "#define batt_div_i64(a, b) _batt_div_i64_at((a), (b), __FILE__, __LINE__)\n"
+        "\n"
+        "static inline int64_t _batt_mod_i64_at(int64_t a, int64_t b, const char *file, int line) {\n"
+        "    _BATT_ASSERT_AT(b != 0, \"division by zero\", file, line);\n"
+        "    _BATT_ASSERT_AT(!(a == INT64_MIN && b == -1), \"i64 remainder overflow\", file, line);\n"
+        "    return a % b;\n"
+        "}\n"
+        "#define batt_mod_i64(a, b) _batt_mod_i64_at((a), (b), __FILE__, __LINE__)"
+    ));
     batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
-    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("static inline uint8_t _batt_add_u8_at(uint8_t a, uint8_t b, const char *file, int line) {\n#ifdef BATT_UNCHECKED\n    (void)file; (void)line;\n    return (uint8_t)(a + b);\n#else\n    uint8_t r = 0;\n    _BATT_ASSERT_AT(!__builtin_add_overflow(a, b, &r), \"u8 addition overflow\", file, line);\n    return r;\n#endif\n}\n#define batt_add_u8(a, b) _batt_add_u8_at((a), (b), __FILE__, __LINE__)\n\nstatic inline uint8_t _batt_sub_u8_at(uint8_t a, uint8_t b, const char *file, int line) {\n#ifdef BATT_UNCHECKED\n    (void)file; (void)line;\n    return (uint8_t)(a - b);\n#else\n    uint8_t r = 0;\n    _BATT_ASSERT_AT(!__builtin_sub_overflow(a, b, &r), \"u8 subtraction overflow\", file, line);\n    return r;\n#endif\n}\n#define batt_sub_u8(a, b) _batt_sub_u8_at((a), (b), __FILE__, __LINE__)\n\nstatic inline uint8_t _batt_mul_u8_at(uint8_t a, uint8_t b, const char *file, int line) {\n#ifdef BATT_UNCHECKED\n    (void)file; (void)line;\n    return (uint8_t)(a * b);\n#else\n    uint8_t r = 0;\n    _BATT_ASSERT_AT(!__builtin_mul_overflow(a, b, &r), \"u8 multiplication overflow\", file, line);\n    return r;\n#endif\n}\n#define batt_mul_u8(a, b) _batt_mul_u8_at((a), (b), __FILE__, __LINE__)\n\nstatic inline uint8_t _batt_div_u8_at(uint8_t a, uint8_t b, const char *file, int line) {\n    _BATT_ASSERT_AT(b != 0, \"division by zero\", file, line);\n    return (uint8_t)(a / b);\n}\n#define batt_div_u8(a, b) _batt_div_u8_at((a), (b), __FILE__, __LINE__)\n\nstatic inline uint8_t _batt_mod_u8_at(uint8_t a, uint8_t b, const char *file, int line) {\n    _BATT_ASSERT_AT(b != 0, \"division by zero\", file, line);\n    return (uint8_t)(a % b);\n}\n#define batt_mod_u8(a, b) _batt_mod_u8_at((a), (b), __FILE__, __LINE__)"));
+    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "static inline uint8_t _batt_add_u8_at(uint8_t a, uint8_t b, const char *file, int line) {\n"
+        "#ifdef BATT_UNCHECKED\n"
+        "    (void)file; (void)line;\n"
+        "    return (uint8_t)(a + b);\n"
+        "#else\n"
+        "    uint8_t r = 0;\n"
+        "    _BATT_ASSERT_AT(!__builtin_add_overflow(a, b, &r), \"u8 addition overflow\", file, line);\n"
+        "    return r;\n"
+        "#endif\n"
+        "}\n"
+        "#define batt_add_u8(a, b) _batt_add_u8_at((a), (b), __FILE__, __LINE__)\n"
+        "\n"
+        "static inline uint8_t _batt_sub_u8_at(uint8_t a, uint8_t b, const char *file, int line) {\n"
+        "#ifdef BATT_UNCHECKED\n"
+        "    (void)file; (void)line;\n"
+        "    return (uint8_t)(a - b);\n"
+        "#else\n"
+        "    uint8_t r = 0;\n"
+        "    _BATT_ASSERT_AT(!__builtin_sub_overflow(a, b, &r), \"u8 subtraction overflow\", file, line);\n"
+        "    return r;\n"
+        "#endif\n"
+        "}\n"
+        "#define batt_sub_u8(a, b) _batt_sub_u8_at((a), (b), __FILE__, __LINE__)\n"
+        "\n"
+        "static inline uint8_t _batt_mul_u8_at(uint8_t a, uint8_t b, const char *file, int line) {\n"
+        "#ifdef BATT_UNCHECKED\n"
+        "    (void)file; (void)line;\n"
+        "    return (uint8_t)(a * b);\n"
+        "#else\n"
+        "    uint8_t r = 0;\n"
+        "    _BATT_ASSERT_AT(!__builtin_mul_overflow(a, b, &r), \"u8 multiplication overflow\", file, line);\n"
+        "    return r;\n"
+        "#endif\n"
+        "}\n"
+        "#define batt_mul_u8(a, b) _batt_mul_u8_at((a), (b), __FILE__, __LINE__)\n"
+        "\n"
+        "static inline uint8_t _batt_div_u8_at(uint8_t a, uint8_t b, const char *file, int line) {\n"
+        "    _BATT_ASSERT_AT(b != 0, \"division by zero\", file, line);\n"
+        "    return (uint8_t)(a / b);\n"
+        "}\n"
+        "#define batt_div_u8(a, b) _batt_div_u8_at((a), (b), __FILE__, __LINE__)\n"
+        "\n"
+        "static inline uint8_t _batt_mod_u8_at(uint8_t a, uint8_t b, const char *file, int line) {\n"
+        "    _BATT_ASSERT_AT(b != 0, \"division by zero\", file, line);\n"
+        "    return (uint8_t)(a % b);\n"
+        "}\n"
+        "#define batt_mod_u8(a, b) _batt_mod_u8_at((a), (b), __FILE__, __LINE__)"
+    ));
     batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
-    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("typedef struct {\n    const uint8_t *ptr;\n    size_t len;\n} batt_text;\n\n#define BATT_TEXT(lit) ((batt_text){ .ptr = (const uint8_t *)(lit), .len = sizeof(lit) - 1 })\n\nstatic inline batt_text batt_text_from_cstr(const char *s) {\n    if (s == NULL) {\n        return (batt_text){ .ptr = NULL, .len = 0 };\n    }\n    return (batt_text){ .ptr = (const uint8_t *)s, .len = strlen(s) };\n}\n\nstatic inline batt_text batt_text_from_bytes(const void *ptr, size_t len) {\n    return (batt_text){ .ptr = (const uint8_t *)ptr, .len = len };\n}\n\nstatic inline int64_t batt_text_len(batt_text s) {\n    return (int64_t)s.len;\n}\n\nstatic inline uint8_t _batt_text_byte_at(batt_text s, int64_t index, const char *file, int line) {\n    _BATT_ASSERT_AT(index >= 0 && (size_t)index < s.len, \"text.byte index out of bounds\", file, line);\n    return s.ptr[index];\n}\n#define batt_text_byte(s, index) _batt_text_byte_at((s), (index), __FILE__, __LINE__)\n\nstatic inline bool batt_text_eq(batt_text a, batt_text b) {\n    if (a.len != b.len) { return false; }\n    for (size_t i = 0; i < a.len; i++) {\n        if (a.ptr[i] != b.ptr[i]) { return false; }\n    }\n    return true;\n}\n\nstatic inline bool batt_text_starts_with(batt_text s, batt_text prefix) {\n    if (prefix.len > s.len) { return false; }\n    for (size_t i = 0; i < prefix.len; i++) {\n        if (s.ptr[i] != prefix.ptr[i]) { return false; }\n    }\n    return true;\n}\n\nstatic inline bool batt_text_ends_with(batt_text s, batt_text suffix) {\n    if (suffix.len > s.len) { return false; }\n    size_t off = s.len - suffix.len;\n    for (size_t i = 0; i < suffix.len; i++) {\n        if (s.ptr[off + i] != suffix.ptr[i]) { return false; }\n    }\n    return true;\n}\n\nstatic inline int64_t batt_u8_to_i64(uint8_t b) {\n    return (int64_t)b;\n}\n\nstatic inline uint8_t _batt_i64_to_u8_at(int64_t n, const char *file, int line) {\n    _BATT_ASSERT_AT(n >= 0 && n <= 255, \"i64.to_u8 out of range\", file, line);\n    return (uint8_t)n;\n}\n#define batt_i64_to_u8(n) _batt_i64_to_u8_at((n), __FILE__, __LINE__)\n\nstatic inline batt_text _batt_text_sub_at(batt_text s, int64_t lo, bool has_hi, int64_t hi, const char *file, int line) {\n    int64_t end = has_hi ? hi : (int64_t)s.len;\n    _BATT_ASSERT_AT(lo >= 0 && lo <= end && (size_t)end <= s.len, \"slice bounds out of range\", file, line);\n    size_t n = (size_t)(end - lo);\n    return (batt_text){ .ptr = n == 0 ? s.ptr : s.ptr + (size_t)lo, .len = n };\n}\n#define batt_text_sub(s, lo, has_hi, hi) _batt_text_sub_at((s), (lo), (has_hi), (hi), __FILE__, __LINE__)"));
+    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "typedef struct {\n"
+        "    const uint8_t *ptr;\n"
+        "    size_t len;\n"
+        "} batt_text;\n"
+        "\n"
+        "#define BATT_TEXT(lit) ((batt_text){ .ptr = (const uint8_t *)(lit), .len = sizeof(lit) - 1 })\n"
+        "\n"
+        "static inline batt_text batt_text_from_cstr(const char *s) {\n"
+        "    if (s == NULL) {\n"
+        "        return (batt_text){ .ptr = NULL, .len = 0 };\n"
+        "    }\n"
+        "    return (batt_text){ .ptr = (const uint8_t *)s, .len = strlen(s) };\n"
+        "}\n"
+        "\n"
+        "static inline batt_text batt_text_from_bytes(const void *ptr, size_t len) {\n"
+        "    return (batt_text){ .ptr = (const uint8_t *)ptr, .len = len };\n"
+        "}\n"
+        "\n"
+        "static inline int64_t batt_text_len(batt_text s) {\n"
+        "    return (int64_t)s.len;\n"
+        "}\n"
+        "\n"
+        "static inline uint8_t _batt_text_byte_at(batt_text s, int64_t index, const char *file, int line) {\n"
+        "    _BATT_ASSERT_AT(index >= 0 && (size_t)index < s.len, \"text.byte index out of bounds\", file, line);\n"
+        "    return s.ptr[index];\n"
+        "}\n"
+        "#define batt_text_byte(s, index) _batt_text_byte_at((s), (index), __FILE__, __LINE__)\n"
+        "\n"
+        "static inline bool batt_text_eq(batt_text a, batt_text b) {\n"
+        "    if (a.len != b.len) { return false; }\n"
+        "    for (size_t i = 0; i < a.len; i++) {\n"
+        "        if (a.ptr[i] != b.ptr[i]) { return false; }\n"
+        "    }\n"
+        "    return true;\n"
+        "}\n"
+        "\n"
+        "static inline bool batt_text_starts_with(batt_text s, batt_text prefix) {\n"
+        "    if (prefix.len > s.len) { return false; }\n"
+        "    for (size_t i = 0; i < prefix.len; i++) {\n"
+        "        if (s.ptr[i] != prefix.ptr[i]) { return false; }\n"
+        "    }\n"
+        "    return true;\n"
+        "}\n"
+        "\n"
+        "static inline bool batt_text_ends_with(batt_text s, batt_text suffix) {\n"
+        "    if (suffix.len > s.len) { return false; }\n"
+        "    size_t off = s.len - suffix.len;\n"
+        "    for (size_t i = 0; i < suffix.len; i++) {\n"
+        "        if (s.ptr[off + i] != suffix.ptr[i]) { return false; }\n"
+        "    }\n"
+        "    return true;\n"
+        "}\n"
+        "\n"
+        "static inline int64_t batt_u8_to_i64(uint8_t b) {\n"
+        "    return (int64_t)b;\n"
+        "}\n"
+        "\n"
+        "static inline uint8_t _batt_i64_to_u8_at(int64_t n, const char *file, int line) {\n"
+        "    _BATT_ASSERT_AT(n >= 0 && n <= 255, \"i64.to_u8 out of range\", file, line);\n"
+        "    return (uint8_t)n;\n"
+        "}\n"
+        "#define batt_i64_to_u8(n) _batt_i64_to_u8_at((n), __FILE__, __LINE__)\n"
+        "\n"
+        "static inline batt_text _batt_text_sub_at(batt_text s, int64_t lo, bool has_hi, int64_t hi, const char *file, int line) {\n"
+        "    int64_t end = has_hi ? hi : (int64_t)s.len;\n"
+        "    _BATT_ASSERT_AT(lo >= 0 && lo <= end && (size_t)end <= s.len, \"slice bounds out of range\", file, line);\n"
+        "    size_t n = (size_t)(end - lo);\n"
+        "    return (batt_text){ .ptr = n == 0 ? s.ptr : s.ptr + (size_t)lo, .len = n };\n"
+        "}\n"
+        "#define batt_text_sub(s, lo, has_hi, hi) _batt_text_sub_at((s), (lo), (has_hi), (hi), __FILE__, __LINE__)"
+    ));
     batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
-    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("typedef struct batt_arena_chunk {\n    struct batt_arena_chunk *next;\n    uint8_t *base;\n    size_t cap;\n    size_t pos;\n} batt_arena_chunk;\n\ntypedef struct batt_arena_lane {\n    uint8_t *fixed_base;\n    size_t fixed_cap;\n    size_t fixed_pos;\n    batt_arena_chunk *head;\n    batt_arena_chunk *cur;\n} batt_arena_lane;\n\ntypedef struct batt_arena {\n    batt_arena_lane lanes[2];\n    int active;\n    bool growable;\n    size_t chunk_size;\n} batt_arena;\n\ntypedef struct batt_arena_mark {\n    int prev_active;\n    batt_arena_chunk *cur;\n    size_t pos;\n} batt_arena_mark;\n\nstatic inline batt_arena batt_arena_init_fixed(void *buf, size_t size) {\n    size_t half = size / 2;\n    uint8_t *raw = (uint8_t *)buf;\n    batt_arena a = {0};\n    a.lanes[0].fixed_base = raw;\n    a.lanes[0].fixed_cap = half;\n    a.lanes[1].fixed_base = raw + half;\n    a.lanes[1].fixed_cap = size - half;\n    a.active = 0;\n    a.growable = false;\n    return a;\n}\n\nstatic inline batt_arena batt_arena_init_growable(size_t initial_chunk_size) {\n    batt_arena a = {0};\n    a.active = 0;\n    a.growable = true;\n    a.chunk_size = initial_chunk_size > 0 ? initial_chunk_size : 4096;\n    return a;\n}\n\nstatic inline void batt_arena_destroy(batt_arena *arena) {\n    if (!arena->growable) { return; }\n    for (int i = 0; i < 2; i++) {\n        batt_arena_chunk *c = arena->lanes[i].head;\n        while (c != NULL) {\n            batt_arena_chunk *next = c->next;\n            free(c->base);\n            free(c);\n            c = next;\n        }\n        arena->lanes[i].head = NULL;\n        arena->lanes[i].cur = NULL;\n    }\n}\n\nstatic inline void *_batt_arena_alloc_lane(batt_arena *arena, int lane_idx, size_t size, size_t align) {\n    if (align == 0) { align = 1; }\n    batt_arena_lane *lane = &arena->lanes[lane_idx];\n    if (!arena->growable) {\n        size_t off = (lane->fixed_pos + (align - 1)) & ~(align - 1);\n        bool ok = (off >= lane->fixed_pos) && (size <= lane->fixed_cap) && (off <= lane->fixed_cap - size);\n#ifdef BATT_UNCHECKED\n        if (!ok) { abort(); }\n#else\n        if (!ok) { _batt_fail(__FILE__, __LINE__, \"arena out of memory\"); }\n#endif\n        void *p = lane->fixed_base + off;\n        lane->fixed_pos = off + size;\n        return p;\n    }\n    while (lane->cur != NULL) {\n        size_t off = (lane->cur->pos + (align - 1)) & ~(align - 1);\n        if (off >= lane->cur->pos && size <= lane->cur->cap && off <= lane->cur->cap - size) {\n            void *p = lane->cur->base + off;\n            lane->cur->pos = off + size;\n            return p;\n        }\n        if (lane->cur->next == NULL) {\n            break;\n        }\n        lane->cur = lane->cur->next;\n    }\n    size_t cap = arena->chunk_size;\n    if (size + align > cap) { cap = size + align; }\n    batt_arena_chunk *chunk = (batt_arena_chunk *)malloc(sizeof(batt_arena_chunk));\n    uint8_t *base = (uint8_t *)malloc(cap);\n#ifdef BATT_UNCHECKED\n    if (chunk == NULL || base == NULL) { abort(); }\n#else\n    if (chunk == NULL || base == NULL) { _batt_fail(__FILE__, __LINE__, \"arena out of memory\"); }\n#endif\n    chunk->next = NULL;\n    chunk->base = base;\n    chunk->cap = cap;\n    chunk->pos = size;\n    if (lane->head == NULL) {\n        lane->head = chunk;\n    } else {\n        lane->cur->next = chunk;\n    }\n    lane->cur = chunk;\n    return base;\n}"));
+    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "typedef struct batt_arena_chunk {\n"
+        "    struct batt_arena_chunk *next;\n"
+        "    uint8_t *base;\n"
+        "    size_t cap;\n"
+        "    size_t pos;\n"
+        "} batt_arena_chunk;\n"
+        "\n"
+        "typedef struct batt_arena_lane {\n"
+        "    uint8_t *fixed_base;\n"
+        "    size_t fixed_cap;\n"
+        "    size_t fixed_pos;\n"
+        "    batt_arena_chunk *head;\n"
+        "    batt_arena_chunk *cur;\n"
+        "} batt_arena_lane;\n"
+        "\n"
+        "typedef struct batt_arena {\n"
+        "    batt_arena_lane lanes[2];\n"
+        "    int active;\n"
+        "    bool growable;\n"
+        "    size_t chunk_size;\n"
+        "} batt_arena;\n"
+        "\n"
+        "typedef struct batt_arena_mark {\n"
+        "    int prev_active;\n"
+        "    batt_arena_chunk *cur;\n"
+        "    size_t pos;\n"
+        "} batt_arena_mark;\n"
+        "\n"
+        "static inline batt_arena batt_arena_init_fixed(void *buf, size_t size) {\n"
+        "    size_t half = size / 2;\n"
+        "    uint8_t *raw = (uint8_t *)buf;\n"
+        "    batt_arena a = {0};\n"
+        "    a.lanes[0].fixed_base = raw;\n"
+        "    a.lanes[0].fixed_cap = half;\n"
+        "    a.lanes[1].fixed_base = raw + half;\n"
+        "    a.lanes[1].fixed_cap = size - half;\n"
+        "    a.active = 0;\n"
+        "    a.growable = false;\n"
+        "    return a;\n"
+        "}\n"
+        "\n"
+        "static inline batt_arena batt_arena_init_growable(size_t initial_chunk_size) {\n"
+        "    batt_arena a = {0};\n"
+        "    a.active = 0;\n"
+        "    a.growable = true;\n"
+        "    a.chunk_size = initial_chunk_size > 0 ? initial_chunk_size : 4096;\n"
+        "    return a;\n"
+        "}\n"
+        "\n"
+        "static inline void batt_arena_destroy(batt_arena *arena) {\n"
+        "    if (!arena->growable) { return; }\n"
+        "    for (int i = 0; i < 2; i++) {\n"
+        "        batt_arena_chunk *c = arena->lanes[i].head;\n"
+        "        while (c != NULL) {\n"
+        "            batt_arena_chunk *next = c->next;\n"
+        "            free(c->base);\n"
+        "            free(c);\n"
+        "            c = next;\n"
+        "        }\n"
+        "        arena->lanes[i].head = NULL;\n"
+        "        arena->lanes[i].cur = NULL;\n"
+        "    }\n"
+        "}\n"
+        "\n"
+        "static inline void *_batt_arena_alloc_lane(batt_arena *arena, int lane_idx, size_t size, size_t align) {\n"
+        "    if (align == 0) { align = 1; }\n"
+        "    batt_arena_lane *lane = &arena->lanes[lane_idx];\n"
+        "    if (!arena->growable) {\n"
+        "        size_t off = (lane->fixed_pos + (align - 1)) & ~(align - 1);\n"
+        "        bool ok = (off >= lane->fixed_pos) && (size <= lane->fixed_cap) && (off <= lane->fixed_cap - size);\n"
+        "#ifdef BATT_UNCHECKED\n"
+        "        if (!ok) { abort(); }\n"
+        "#else\n"
+        "        if (!ok) { _batt_fail(__FILE__, __LINE__, \"arena out of memory\"); }\n"
+        "#endif\n"
+        "        void *p = lane->fixed_base + off;\n"
+        "        lane->fixed_pos = off + size;\n"
+        "        return p;\n"
+        "    }\n"
+        "    while (lane->cur != NULL) {\n"
+        "        size_t off = (lane->cur->pos + (align - 1)) & ~(align - 1);\n"
+        "        if (off >= lane->cur->pos && size <= lane->cur->cap && off <= lane->cur->cap - size) {\n"
+        "            void *p = lane->cur->base + off;\n"
+        "            lane->cur->pos = off + size;\n"
+        "            return p;\n"
+        "        }\n"
+        "        if (lane->cur->next == NULL) {\n"
+        "            break;\n"
+        "        }\n"
+        "        lane->cur = lane->cur->next;\n"
+        "    }\n"
+        "    size_t cap = arena->chunk_size;\n"
+        "    if (size + align > cap) { cap = size + align; }\n"
+        "    batt_arena_chunk *chunk = (batt_arena_chunk *)malloc(sizeof(batt_arena_chunk));\n"
+        "    uint8_t *base = (uint8_t *)malloc(cap);\n"
+        "#ifdef BATT_UNCHECKED\n"
+        "    if (chunk == NULL || base == NULL) { abort(); }\n"
+        "#else\n"
+        "    if (chunk == NULL || base == NULL) { _batt_fail(__FILE__, __LINE__, \"arena out of memory\"); }\n"
+        "#endif\n"
+        "    chunk->next = NULL;\n"
+        "    chunk->base = base;\n"
+        "    chunk->cap = cap;\n"
+        "    chunk->pos = size;\n"
+        "    if (lane->head == NULL) {\n"
+        "        lane->head = chunk;\n"
+        "    } else {\n"
+        "        lane->cur->next = chunk;\n"
+        "    }\n"
+        "    lane->cur = chunk;\n"
+        "    return base;\n"
+        "}"
+    ));
     batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
-    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("static inline void *batt_arena_alloc(batt_arena *arena, size_t size, size_t align) {\n    return _batt_arena_alloc_lane(arena, arena->active, size, align);\n}\n\nstatic inline void *batt_arena_keep_alloc(batt_arena *arena, size_t size, size_t align) {\n    return _batt_arena_alloc_lane(arena, 1 - arena->active, size, align);\n}\n\n#define BATT_ARENA_NEW(arena, T) ((T *)batt_arena_alloc((arena), sizeof(T), _Alignof(T)))\n#define BATT_ARENA_KEEP_NEW(arena, T) ((T *)batt_arena_keep_alloc((arena), sizeof(T), _Alignof(T)))\n\nstatic inline batt_text batt_arena_copy_text(batt_arena *arena, const void *src, size_t len) {\n    if (len == 0) { return BATT_TEXT(\"\"); }\n    uint8_t *dst = (uint8_t *)batt_arena_alloc(arena, len, 1);\n    memcpy(dst, src, len);\n    return (batt_text){ .ptr = dst, .len = len };\n}\n\nstatic inline batt_text batt_arena_keep_text(batt_arena *arena, const void *src, size_t len) {\n    if (len == 0) { return BATT_TEXT(\"\"); }\n    uint8_t *dst = (uint8_t *)batt_arena_keep_alloc(arena, len, 1);\n    memcpy(dst, src, len);\n    return (batt_text){ .ptr = dst, .len = len };\n}\n\nstatic inline batt_arena_mark batt_arena_enter(batt_arena *arena) {\n    int prev = arena->active;\n    int next = 1 - prev;\n    batt_arena_lane *lane = &arena->lanes[next];\n    batt_arena_mark m;\n    m.prev_active = prev;\n    m.cur = lane->cur;\n    m.pos = arena->growable ? (lane->cur != NULL ? lane->cur->pos : 0) : lane->fixed_pos;\n    arena->active = next;\n    return m;\n}\n\nstatic inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {\n    batt_arena_lane *lane = &arena->lanes[arena->active];\n    if (!arena->growable) {\n        lane->fixed_pos = mark.pos;\n    } else {\n        if (mark.cur != NULL) {\n            lane->cur = mark.cur;\n            lane->cur->pos = mark.pos;\n            for (batt_arena_chunk *c = lane->cur->next; c != NULL; c = c->next) {\n                c->pos = 0;\n            }\n        } else {\n            for (batt_arena_chunk *c = lane->head; c != NULL; c = c->next) {\n                c->pos = 0;\n            }\n            lane->cur = lane->head;\n        }\n    }\n    arena->active = mark.prev_active;\n}"));
+    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "static inline void *batt_arena_alloc(batt_arena *arena, size_t size, size_t align) {\n"
+        "    return _batt_arena_alloc_lane(arena, arena->active, size, align);\n"
+        "}\n"
+        "\n"
+        "static inline void *batt_arena_keep_alloc(batt_arena *arena, size_t size, size_t align) {\n"
+        "    return _batt_arena_alloc_lane(arena, 1 - arena->active, size, align);\n"
+        "}\n"
+        "\n"
+        "#define BATT_ARENA_NEW(arena, T) ((T *)batt_arena_alloc((arena), sizeof(T), _Alignof(T)))\n"
+        "#define BATT_ARENA_KEEP_NEW(arena, T) ((T *)batt_arena_keep_alloc((arena), sizeof(T), _Alignof(T)))\n"
+        "\n"
+        "static inline batt_text batt_arena_copy_text(batt_arena *arena, const void *src, size_t len) {\n"
+        "    if (len == 0) { return BATT_TEXT(\"\"); }\n"
+        "    uint8_t *dst = (uint8_t *)batt_arena_alloc(arena, len, 1);\n"
+        "    memcpy(dst, src, len);\n"
+        "    return (batt_text){ .ptr = dst, .len = len };\n"
+        "}\n"
+        "\n"
+        "static inline batt_text batt_arena_keep_text(batt_arena *arena, const void *src, size_t len) {\n"
+        "    if (len == 0) { return BATT_TEXT(\"\"); }\n"
+        "    uint8_t *dst = (uint8_t *)batt_arena_keep_alloc(arena, len, 1);\n"
+        "    memcpy(dst, src, len);\n"
+        "    return (batt_text){ .ptr = dst, .len = len };\n"
+        "}\n"
+        "\n"
+        "static inline batt_arena_mark batt_arena_enter(batt_arena *arena) {\n"
+        "    int prev = arena->active;\n"
+        "    int next = 1 - prev;\n"
+        "    batt_arena_lane *lane = &arena->lanes[next];\n"
+        "    batt_arena_mark m;\n"
+        "    m.prev_active = prev;\n"
+        "    m.cur = lane->cur;\n"
+        "    m.pos = arena->growable ? (lane->cur != NULL ? lane->cur->pos : 0) : lane->fixed_pos;\n"
+        "    arena->active = next;\n"
+        "    return m;\n"
+        "}\n"
+        "\n"
+        "static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {\n"
+        "    batt_arena_lane *lane = &arena->lanes[arena->active];\n"
+        "    if (!arena->growable) {\n"
+        "        lane->fixed_pos = mark.pos;\n"
+        "    } else {\n"
+        "        if (mark.cur != NULL) {\n"
+        "            lane->cur = mark.cur;\n"
+        "            lane->cur->pos = mark.pos;\n"
+        "            for (batt_arena_chunk *c = lane->cur->next; c != NULL; c = c->next) {\n"
+        "                c->pos = 0;\n"
+        "            }\n"
+        "        } else {\n"
+        "            for (batt_arena_chunk *c = lane->head; c != NULL; c = c->next) {\n"
+        "                c->pos = 0;\n"
+        "            }\n"
+        "            lane->cur = lane->head;\n"
+        "        }\n"
+        "    }\n"
+        "    arena->active = mark.prev_active;\n"
+        "}"
+    ));
     batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
-    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#define BATT_DECLARE_SLICE(Name, ElemC) \\\n    typedef struct { const ElemC *ptr; size_t len; } batt_slice_##Name; \\\n    typedef struct { ElemC *ptr; size_t len; } batt_mut_slice_##Name;\n\n#define BATT_DEFINE_SLICE_AS_RO(Name, ElemC) \\\n    static inline batt_slice_##Name _batt_as_ro_slice_##Name(batt_mut_slice_##Name s) { \\\n        return (batt_slice_##Name){ .ptr = s.ptr, .len = s.len }; \\\n    }\n#define BATT_DEFINE_SLICE_GET(Name, ElemC) \\\n    static inline ElemC _batt_slice_get_##Name(batt_slice_##Name s, int64_t idx, const char *file, int line) { \\\n        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s.len, \"slice index out of bounds\", file, line); \\\n        return s.ptr[idx]; \\\n    }\n#define BATT_DEFINE_MUT_SLICE_GET(Name, ElemC) \\\n    static inline ElemC _batt_mut_slice_get_##Name(batt_mut_slice_##Name s, int64_t idx, const char *file, int line) { \\\n        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s.len, \"slice index out of bounds\", file, line); \\\n        return s.ptr[idx]; \\\n    }\n#define BATT_DEFINE_MUT_SLICE_SET(Name, ElemC) \\\n    static inline void _batt_mut_slice_set_##Name(batt_mut_slice_##Name s, int64_t idx, ElemC val, const char *file, int line) { \\\n        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s.len, \"slice index out of bounds\", file, line); \\\n        s.ptr[idx] = val; \\\n    }\n#define BATT_DEFINE_SLICE_SUB(Name, ElemC) \\\n    static inline batt_slice_##Name _batt_slice_sub_##Name(batt_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *file, int line) { \\\n        int64_t end = has_hi ? hi : (int64_t)s.len; \\\n        _BATT_ASSERT_AT(lo >= 0 && lo <= end && (size_t)end <= s.len, \"slice bounds out of range\", file, line); \\\n        size_t n = (size_t)(end - lo); \\\n        return (batt_slice_##Name){ .ptr = n == 0 ? s.ptr : s.ptr + (size_t)lo, .len = n }; \\\n    }\n#define BATT_DEFINE_MUT_SLICE_SUB(Name, ElemC) \\\n    static inline batt_mut_slice_##Name _batt_mut_slice_sub_##Name(batt_mut_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *file, int line) { \\\n        int64_t end = has_hi ? hi : (int64_t)s.len; \\\n        _BATT_ASSERT_AT(lo >= 0 && lo <= end && (size_t)end <= s.len, \"slice bounds out of range\", file, line); \\\n        size_t n = (size_t)(end - lo); \\\n        return (batt_mut_slice_##Name){ .ptr = n == 0 ? s.ptr : s.ptr + (size_t)lo, .len = n }; \\\n    }\n#define BATT_DEFINE_NEW_SLICE_FILL(Name, ElemC) \\\n    static inline batt_mut_slice_##Name _batt_new_slice_fill_##Name(batt_arena *arena, ElemC init, int64_t len, const char *file, int line) { \\\n        _BATT_ASSERT_AT(len >= 0, \"slice length must be non-negative\", file, line); \\\n        if (len <= 0) { return (batt_mut_slice_##Name){ .ptr = NULL, .len = 0 }; } \\\n        ElemC *p = (ElemC *)batt_arena_alloc(arena, (size_t)len * sizeof(ElemC), _Alignof(ElemC)); \\\n        for (int64_t i = 0; i < len; i++) { p[i] = init; } \\\n        return (batt_mut_slice_##Name){ .ptr = p, .len = (size_t)len }; \\\n    }\n#define BATT_DEFINE_NEW_SLICE_COPY(Name, ElemC) \\\n    static inline batt_mut_slice_##Name _batt_new_slice_copy_##Name(batt_arena *arena, const ElemC *src, size_t len) { \\\n        if (len == 0) { return (batt_mut_slice_##Name){ .ptr = NULL, .len = 0 }; } \\\n        ElemC *p = (ElemC *)batt_arena_alloc(arena, len * sizeof(ElemC), _Alignof(ElemC)); \\\n        memcpy(p, src, len * sizeof(ElemC)); \\\n        return (batt_mut_slice_##Name){ .ptr = p, .len = len }; \\\n    }\n\n#define BATT_DEFINE_SLICE_OPS(Name, ElemC) \\\n    BATT_DEFINE_SLICE_AS_RO(Name, ElemC) \\\n    BATT_DEFINE_SLICE_GET(Name, ElemC) \\\n    BATT_DEFINE_MUT_SLICE_GET(Name, ElemC) \\\n    BATT_DEFINE_MUT_SLICE_SET(Name, ElemC) \\\n    BATT_DEFINE_SLICE_SUB(Name, ElemC) \\\n    BATT_DEFINE_MUT_SLICE_SUB(Name, ElemC) \\\n    BATT_DEFINE_NEW_SLICE_FILL(Name, ElemC) \\\n    BATT_DEFINE_NEW_SLICE_COPY(Name, ElemC)\n\n#define BATT_DEFINE_SLICE(Name, ElemC) \\\n    BATT_DECLARE_SLICE(Name, ElemC) \\\n    BATT_DEFINE_SLICE_OPS(Name, ElemC)\n\nBATT_DEFINE_SLICE(bool, bool)\nBATT_DEFINE_SLICE(u8, uint8_t)\nBATT_DEFINE_SLICE(i64, int64_t)\nBATT_DEFINE_SLICE(text, batt_text)"));
+    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "#define BATT_DECLARE_SLICE(Name, ElemC) \\\n"
+        "    typedef struct { const ElemC *ptr; size_t len; } batt_slice_##Name; \\\n"
+        "    typedef struct { ElemC *ptr; size_t len; } batt_mut_slice_##Name;\n"
+        "\n"
+        "#define BATT_DEFINE_SLICE_AS_RO(Name, ElemC) \\\n"
+        "    static inline batt_slice_##Name _batt_as_ro_slice_##Name(batt_mut_slice_##Name s) { \\\n"
+        "        return (batt_slice_##Name){ .ptr = s.ptr, .len = s.len }; \\\n"
+        "    }\n"
+        "#define BATT_DEFINE_SLICE_GET(Name, ElemC) \\\n"
+        "    static inline ElemC _batt_slice_get_##Name(batt_slice_##Name s, int64_t idx, const char *file, int line) { \\\n"
+        "        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s.len, \"slice index out of bounds\", file, line); \\\n"
+        "        return s.ptr[idx]; \\\n"
+        "    }\n"
+        "#define BATT_DEFINE_MUT_SLICE_GET(Name, ElemC) \\\n"
+        "    static inline ElemC _batt_mut_slice_get_##Name(batt_mut_slice_##Name s, int64_t idx, const char *file, int line) { \\\n"
+        "        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s.len, \"slice index out of bounds\", file, line); \\\n"
+        "        return s.ptr[idx]; \\\n"
+        "    }\n"
+        "#define BATT_DEFINE_MUT_SLICE_SET(Name, ElemC) \\\n"
+        "    static inline void _batt_mut_slice_set_##Name(batt_mut_slice_##Name s, int64_t idx, ElemC val, const char *file, int line) { \\\n"
+        "        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s.len, \"slice index out of bounds\", file, line); \\\n"
+        "        s.ptr[idx] = val; \\\n"
+        "    }\n"
+        "#define BATT_DEFINE_SLICE_SUB(Name, ElemC) \\\n"
+        "    static inline batt_slice_##Name _batt_slice_sub_##Name(batt_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *file, int line) { \\\n"
+        "        int64_t end = has_hi ? hi : (int64_t)s.len; \\\n"
+        "        _BATT_ASSERT_AT(lo >= 0 && lo <= end && (size_t)end <= s.len, \"slice bounds out of range\", file, line); \\\n"
+        "        size_t n = (size_t)(end - lo); \\\n"
+        "        return (batt_slice_##Name){ .ptr = n == 0 ? s.ptr : s.ptr + (size_t)lo, .len = n }; \\\n"
+        "    }\n"
+        "#define BATT_DEFINE_MUT_SLICE_SUB(Name, ElemC) \\\n"
+        "    static inline batt_mut_slice_##Name _batt_mut_slice_sub_##Name(batt_mut_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *file, int line) { \\\n"
+        "        int64_t end = has_hi ? hi : (int64_t)s.len; \\\n"
+        "        _BATT_ASSERT_AT(lo >= 0 && lo <= end && (size_t)end <= s.len, \"slice bounds out of range\", file, line); \\\n"
+        "        size_t n = (size_t)(end - lo); \\\n"
+        "        return (batt_mut_slice_##Name){ .ptr = n == 0 ? s.ptr : s.ptr + (size_t)lo, .len = n }; \\\n"
+        "    }\n"
+        "#define BATT_DEFINE_NEW_SLICE_FILL(Name, ElemC) \\\n"
+        "    static inline batt_mut_slice_##Name _batt_new_slice_fill_##Name(batt_arena *arena, ElemC init, int64_t len, const char *file, int line) { \\\n"
+        "        _BATT_ASSERT_AT(len >= 0, \"slice length must be non-negative\", file, line); \\\n"
+        "        if (len <= 0) { return (batt_mut_slice_##Name){ .ptr = NULL, .len = 0 }; } \\\n"
+        "        ElemC *p = (ElemC *)batt_arena_alloc(arena, (size_t)len * sizeof(ElemC), _Alignof(ElemC)); \\\n"
+        "        for (int64_t i = 0; i < len; i++) { p[i] = init; } \\\n"
+        "        return (batt_mut_slice_##Name){ .ptr = p, .len = (size_t)len }; \\\n"
+        "    }\n"
+        "#define BATT_DEFINE_NEW_SLICE_COPY(Name, ElemC) \\\n"
+        "    static inline batt_mut_slice_##Name _batt_new_slice_copy_##Name(batt_arena *arena, const ElemC *src, size_t len) { \\\n"
+        "        if (len == 0) { return (batt_mut_slice_##Name){ .ptr = NULL, .len = 0 }; } \\\n"
+        "        ElemC *p = (ElemC *)batt_arena_alloc(arena, len * sizeof(ElemC), _Alignof(ElemC)); \\\n"
+        "        memcpy(p, src, len * sizeof(ElemC)); \\\n"
+        "        return (batt_mut_slice_##Name){ .ptr = p, .len = len }; \\\n"
+        "    }\n"
+        "\n"
+        "#define BATT_DEFINE_SLICE_OPS(Name, ElemC) \\\n"
+        "    BATT_DEFINE_SLICE_AS_RO(Name, ElemC) \\\n"
+        "    BATT_DEFINE_SLICE_GET(Name, ElemC) \\\n"
+        "    BATT_DEFINE_MUT_SLICE_GET(Name, ElemC) \\\n"
+        "    BATT_DEFINE_MUT_SLICE_SET(Name, ElemC) \\\n"
+        "    BATT_DEFINE_SLICE_SUB(Name, ElemC) \\\n"
+        "    BATT_DEFINE_MUT_SLICE_SUB(Name, ElemC) \\\n"
+        "    BATT_DEFINE_NEW_SLICE_FILL(Name, ElemC) \\\n"
+        "    BATT_DEFINE_NEW_SLICE_COPY(Name, ElemC)\n"
+        "\n"
+        "#define BATT_DEFINE_SLICE(Name, ElemC) \\\n"
+        "    BATT_DECLARE_SLICE(Name, ElemC) \\\n"
+        "    BATT_DEFINE_SLICE_OPS(Name, ElemC)\n"
+        "\n"
+        "BATT_DEFINE_SLICE(bool, bool)\n"
+        "BATT_DEFINE_SLICE(u8, uint8_t)\n"
+        "BATT_DEFINE_SLICE(i64, int64_t)\n"
+        "BATT_DEFINE_SLICE(text, batt_text)"
+    ));
     batt_m_strbuf_StrBuf_push_byte(arena, b, ((uint8_t)10));
-    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("static inline batt_text _batt_text_concat_at(batt_arena *arena, batt_text a, batt_text b, const char *file, int line) {\n    if (a.len == 0 && b.len == 0) { return BATT_TEXT(\"\"); }\n    _BATT_ASSERT_AT(a.len <= SIZE_MAX - b.len, \"text.concat length overflow\", file, line);\n    size_t total = a.len + b.len;\n    uint8_t *dst = (uint8_t *)batt_arena_alloc(arena, total, 1);\n    if (a.len > 0) { memcpy(dst, a.ptr, a.len); }\n    if (b.len > 0) { memcpy(dst + a.len, b.ptr, b.len); }\n    return (batt_text){ .ptr = dst, .len = total };\n}\n#define batt_text_concat(arena, a, b) _batt_text_concat_at((arena), (a), (b), __FILE__, __LINE__)\n\nstatic inline batt_text batt_u8_slice_to_text(batt_arena *arena, batt_slice_u8 s) {\n    return batt_arena_copy_text(arena, s.ptr, s.len);\n}\n\nstatic inline batt_text batt_mut_u8_slice_to_text(batt_arena *arena, batt_mut_slice_u8 s) {\n    return batt_arena_copy_text(arena, s.ptr, s.len);\n}\n\nstatic inline batt_text batt_bool_to_text(bool v) {\n    return v ? BATT_TEXT(\"true\") : BATT_TEXT(\"false\");\n}\n\nstatic inline batt_text batt_u8_to_text(batt_arena *arena, uint8_t v) {\n    uint8_t buf[4];\n    size_t i = 4;\n    do {\n        buf[--i] = (uint8_t)('0' + (v % 10));\n        v = (uint8_t)(v / 10);\n    } while (v > 0);\n    return batt_arena_copy_text(arena, buf + i, 4 - i);\n}\n\nstatic inline batt_text batt_i64_to_text(batt_arena *arena, int64_t v) {\n    uint8_t buf[24];\n    size_t i = 24;\n    bool neg = v < 0;\n    uint64_t uv = neg ? (uint64_t)(-(v + 1)) + 1u : (uint64_t)v;\n    do {\n        buf[--i] = (uint8_t)('0' + (uv % 10u));\n        uv /= 10u;\n    } while (uv > 0);\n    if (neg) { buf[--i] = '-'; }\n    return batt_arena_copy_text(arena, buf + i, 24 - i);\n}\n\nstatic inline batt_text batt_text_to_text(batt_text s) {\n    return s;\n}\n\nstatic inline batt_text batt_text_join(batt_arena *arena, const batt_text *parts, size_t count) {\n    size_t total = 0;\n    for (size_t i = 0; i < count; i++) {\n        total += parts[i].len;\n    }\n    if (total == 0) { return BATT_TEXT(\"\"); }\n    uint8_t *dst = (uint8_t *)batt_arena_alloc(arena, total, 1);\n    size_t off = 0;\n    for (size_t i = 0; i < count; i++) {\n        if (parts[i].len > 0) {\n            memcpy(dst + off, parts[i].ptr, parts[i].len);\n            off += parts[i].len;\n        }\n    }\n    return (batt_text){ .ptr = dst, .len = total };\n}\n\nstatic inline batt_text batt_inspect_text(batt_arena *arena, batt_text s) {\n    size_t total = 2;\n    for (size_t i = 0; i < s.len; i++) {\n        uint8_t c = s.ptr[i];\n        if (c == 10 || c == 13 || c == 9 || c == 92 || c == 34 || c == 0) {\n            total += 2;\n        } else {\n            total += 1;\n        }\n    }\n    uint8_t *dst = (uint8_t *)batt_arena_alloc(arena, total, 1);\n    size_t pos = 0;\n    dst[pos++] = 34;\n    for (size_t i = 0; i < s.len; i++) {\n        uint8_t c = s.ptr[i];\n        if (c == 10) { dst[pos++] = 92; dst[pos++] = 'n'; }\n        else if (c == 13) { dst[pos++] = 92; dst[pos++] = 'r'; }\n        else if (c == 9) { dst[pos++] = 92; dst[pos++] = 't'; }\n        else if (c == 92) { dst[pos++] = 92; dst[pos++] = 92; }\n        else if (c == 34) { dst[pos++] = 92; dst[pos++] = 34; }\n        else if (c == 0) { dst[pos++] = 92; dst[pos++] = '0'; }\n        else { dst[pos++] = c; }\n    }\n    dst[pos++] = 34;\n    return (batt_text){ .ptr = dst, .len = pos };\n}"));
+    batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "static inline batt_text _batt_text_concat_at(batt_arena *arena, batt_text a, batt_text b, const char *file, int line) {\n"
+        "    if (a.len == 0 && b.len == 0) { return BATT_TEXT(\"\"); }\n"
+        "    _BATT_ASSERT_AT(a.len <= SIZE_MAX - b.len, \"text.concat length overflow\", file, line);\n"
+        "    size_t total = a.len + b.len;\n"
+        "    uint8_t *dst = (uint8_t *)batt_arena_alloc(arena, total, 1);\n"
+        "    if (a.len > 0) { memcpy(dst, a.ptr, a.len); }\n"
+        "    if (b.len > 0) { memcpy(dst + a.len, b.ptr, b.len); }\n"
+        "    return (batt_text){ .ptr = dst, .len = total };\n"
+        "}\n"
+        "#define batt_text_concat(arena, a, b) _batt_text_concat_at((arena), (a), (b), __FILE__, __LINE__)\n"
+        "\n"
+        "static inline batt_text batt_u8_slice_to_text(batt_arena *arena, batt_slice_u8 s) {\n"
+        "    return batt_arena_copy_text(arena, s.ptr, s.len);\n"
+        "}\n"
+        "\n"
+        "static inline batt_text batt_mut_u8_slice_to_text(batt_arena *arena, batt_mut_slice_u8 s) {\n"
+        "    return batt_arena_copy_text(arena, s.ptr, s.len);\n"
+        "}\n"
+        "\n"
+        "static inline batt_text batt_bool_to_text(bool v) {\n"
+        "    return v ? BATT_TEXT(\"true\") : BATT_TEXT(\"false\");\n"
+        "}\n"
+        "\n"
+        "static inline batt_text batt_u8_to_text(batt_arena *arena, uint8_t v) {\n"
+        "    uint8_t buf[4];\n"
+        "    size_t i = 4;\n"
+        "    do {\n"
+        "        buf[--i] = (uint8_t)('0' + (v % 10));\n"
+        "        v = (uint8_t)(v / 10);\n"
+        "    } while (v > 0);\n"
+        "    return batt_arena_copy_text(arena, buf + i, 4 - i);\n"
+        "}\n"
+        "\n"
+        "static inline batt_text batt_i64_to_text(batt_arena *arena, int64_t v) {\n"
+        "    uint8_t buf[24];\n"
+        "    size_t i = 24;\n"
+        "    bool neg = v < 0;\n"
+        "    uint64_t uv = neg ? (uint64_t)(-(v + 1)) + 1u : (uint64_t)v;\n"
+        "    do {\n"
+        "        buf[--i] = (uint8_t)('0' + (uv % 10u));\n"
+        "        uv /= 10u;\n"
+        "    } while (uv > 0);\n"
+        "    if (neg) { buf[--i] = '-'; }\n"
+        "    return batt_arena_copy_text(arena, buf + i, 24 - i);\n"
+        "}\n"
+        "\n"
+        "static inline batt_text batt_text_to_text(batt_text s) {\n"
+        "    return s;\n"
+        "}\n"
+        "\n"
+        "static inline batt_text batt_text_join(batt_arena *arena, const batt_text *parts, size_t count) {\n"
+        "    size_t total = 0;\n"
+        "    for (size_t i = 0; i < count; i++) {\n"
+        "        total += parts[i].len;\n"
+        "    }\n"
+        "    if (total == 0) { return BATT_TEXT(\"\"); }\n"
+        "    uint8_t *dst = (uint8_t *)batt_arena_alloc(arena, total, 1);\n"
+        "    size_t off = 0;\n"
+        "    for (size_t i = 0; i < count; i++) {\n"
+        "        if (parts[i].len > 0) {\n"
+        "            memcpy(dst + off, parts[i].ptr, parts[i].len);\n"
+        "            off += parts[i].len;\n"
+        "        }\n"
+        "    }\n"
+        "    return (batt_text){ .ptr = dst, .len = total };\n"
+        "}\n"
+        "\n"
+        "static inline batt_text batt_inspect_text(batt_arena *arena, batt_text s) {\n"
+        "    size_t total = 2;\n"
+        "    for (size_t i = 0; i < s.len; i++) {\n"
+        "        uint8_t c = s.ptr[i];\n"
+        "        if (c == 10 || c == 13 || c == 9 || c == 92 || c == 34 || c == 0) {\n"
+        "            total += 2;\n"
+        "        } else {\n"
+        "            total += 1;\n"
+        "        }\n"
+        "    }\n"
+        "    uint8_t *dst = (uint8_t *)batt_arena_alloc(arena, total, 1);\n"
+        "    size_t pos = 0;\n"
+        "    dst[pos++] = 34;\n"
+        "    for (size_t i = 0; i < s.len; i++) {\n"
+        "        uint8_t c = s.ptr[i];\n"
+        "        if (c == 10) { dst[pos++] = 92; dst[pos++] = 'n'; }\n"
+        "        else if (c == 13) { dst[pos++] = 92; dst[pos++] = 'r'; }\n"
+        "        else if (c == 9) { dst[pos++] = 92; dst[pos++] = 't'; }\n"
+        "        else if (c == 92) { dst[pos++] = 92; dst[pos++] = 92; }\n"
+        "        else if (c == 34) { dst[pos++] = 92; dst[pos++] = 34; }\n"
+        "        else if (c == 0) { dst[pos++] = 92; dst[pos++] = '0'; }\n"
+        "        else { dst[pos++] = c; }\n"
+        "    }\n"
+        "    dst[pos++] = 34;\n"
+        "    return (batt_text){ .ptr = dst, .len = pos };\n"
+        "}"
+    ));
 }
 
 static batt_m_codegen_Emitter * batt_m_codegen_fn_new_emitter(batt_arena *arena, batt_m_checker_CheckedProgram prog, bool emit_lines) {
@@ -2877,7 +3601,11 @@ static void batt_m_codegen_Emitter_emit_func_wrapper(batt_arena *arena, batt_m_c
     batt_m_codegen_FormattedParams fp = batt_m_codegen_fn_format_resolved_params(arena, ((self->prog).types), ((fi.decl).sig), (fi.sig), batt_m_codegen_fn_func_leading_param(arena, ((self->prog).types), fi));
     batt_text arg_names = batt_m_codegen_fn_format_arg_names(arena, ((fi.decl).sig), batt_m_codegen_fn_func_leading_args(arena, fi));
     batt_text ret_ct = batt_m_codegen_fn_c_resolved_return_type(arena, ((self->prog).types), (fi.sig));
-    batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("static inline "), ret_ct, BATT_TEXT(" _batt_call_fn_"), (fi.cname), BATT_TEXT("("), (fp.params_str), BATT_TEXT(", const char *_batt_file, int _batt_line) {\n    (void)_batt_file;\n    (void)_batt_line;") }, 7));
+    batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("static inline "), ret_ct, BATT_TEXT(" _batt_call_fn_"), (fi.cname), BATT_TEXT("("), (fp.params_str), BATT_TEXT(
+        ", const char *_batt_file, int _batt_line) {\n"
+        "    (void)_batt_file;\n"
+        "    (void)_batt_line;"
+    ) }, 7));
     batt_m_codegen_Emitter_emit_param_refinements(arena, self, b, ((fi.decl).sig), (fi.sig), true, BATT_TEXT("    "));
     batt_m_codegen_Emitter_emit_func_contracts(arena, self, b, fi, false, true, BATT_TEXT("    "));
     if (!(((fi.sig).has_return))) {
@@ -2904,7 +3632,10 @@ static void batt_m_codegen_Emitter_emit_func_def(batt_arena *arena, batt_m_codeg
     if (!(is_extern)) {
         storage = BATT_TEXT("static ");
     }
-    batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ storage, batt_m_codegen_fn_c_resolved_return_type(arena, ((self->prog).types), (fi.sig)), BATT_TEXT(" "), (fi.cname), BATT_TEXT("("), (fp.params_str), BATT_TEXT(") {\n    (void)arena;") }, 7));
+    batt_m_strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ storage, batt_m_codegen_fn_c_resolved_return_type(arena, ((self->prog).types), (fi.sig)), BATT_TEXT(" "), (fi.cname), BATT_TEXT("("), (fp.params_str), BATT_TEXT(
+        ") {\n"
+        "    (void)arena;"
+    ) }, 7));
     if ((fi.recv_type_id) >= INT64_C(0)) {
         batt_m_strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    (void)self;"));
     }

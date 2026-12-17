@@ -24,6 +24,44 @@ fn Emitter.#emit_expr_as(expr: ast.Expr*, target: checker.Type) -> text {
     return self->#adapt_slice_ro(r.code, r.typ, target)
 }
 
+fn emit_c_text_lit(s: text) -> text {
+    let n: i64 = s.len()
+    let mut has_inner_nl: bool = false
+    let mut k: i64 = 0
+    while k + 1 < n {
+        if s.byte(k) == '\n' {
+            has_inner_nl = true
+            break
+        }
+        k = k + 1
+    }
+    let mut b: sb.StrBuf = sb.with_cap(n + 32)
+    if !has_inner_nl {
+        b.#push_text("BATT_TEXT(\"")
+        b.#push_c_escaped(s)
+        b.#push_text("\")")
+        return b.to_text()
+    }
+    b.#push_text("BATT_TEXT(\n")
+    let mut start: i64 = 0
+    while start < n {
+        let mut end: i64 = start
+        while end < n && s.byte(end) != '\n' {
+            end = end + 1
+        }
+        let mut chunk_end: i64 = end
+        if end < n {
+            chunk_end = end + 1
+        }
+        b.#push_text("        \"")
+        b.#push_c_escaped(s[start:chunk_end])
+        b.#push_text("\"\n")
+        start = chunk_end
+    }
+    b.#push_text("    )")
+    return b.to_text()
+}
+
 fn Emitter.#emit_expr(expr: ast.Expr*) -> EmittedExpr {
     return self->#emit_expr_expected(expr, false, void_t())
 }
@@ -68,13 +106,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             return EmittedExpr { code: "false", typ: val_t(0) }
         }
         ast.Expr.String(e) => {
-            let mut b: sb.StrBuf = sb.make()
-            b.#push_text("BATT_TEXT(")
-            b.#push_byte('"')
-            b.#push_c_escaped(e.value)
-            b.#push_byte('"')
-            b.#push_byte(')')
-            return EmittedExpr { code: b.to_text(), typ: val_t(3) }
+            return EmittedExpr { code: emit_c_text_lit(e.value), typ: val_t(3) }
         }
         ast.Expr.Interp(e) => {
             let max_parts: i64 = e.parts.len() + e.exprs.len()
@@ -83,13 +115,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             let mut i: i64 = 0
             while i < e.parts.len() {
                 if e.parts[i].len() > 0 {
-                    let mut lb: sb.StrBuf = sb.make()
-                    lb.#push_text("BATT_TEXT(")
-                    lb.#push_byte('"')
-                    lb.#push_c_escaped(e.parts[i])
-                    lb.#push_byte('"')
-                    lb.#push_byte(')')
-                    items[cnt] = lb.to_text()
+                    items[cnt] = emit_c_text_lit(e.parts[i])
                     cnt = cnt + 1
                 }
                 if i < e.exprs.len() {
