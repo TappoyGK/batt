@@ -78,7 +78,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 - **入口関数**: `entry fn <name>(...)` → `batt_<name>(batt_arena *arena, ...)`（外部リンケージ）
 - **更新操作**: `fn <T>.#<op>(...)` → `batt_<T>_<op>(batt_arena *arena, batt_<T> *self, ...)`
 - **非更新操作**: `fn <T>.<op>(...)` → `batt_<T>_<op>(batt_arena *arena, const batt_<T> *self, ...)`
-- **モジュール宣言と分割 C23 出力**: 自パッケージのモジュール `<mod>` は正規名 `<mod>`、外部依存パッケージ `<pkg>` のモジュール `<mod>` は正規名 `<pkg>__<mod>` として管理し、型・関数を `batt_m_<canon>_<name>`（公開関数は外部リンケージ、非公開関数は `static batt_m_<canon>_fn_<name>`）へマングリングする。以下の分割ファイル構成で出力する（`emit -o <dir>` と `build` / `run` は完全に同一の生成経路を使う）。
+- **モジュール宣言と分割 C23 出力**: 自パッケージのモジュール `<mod>` は正規名 `<mod>`、外部依存パッケージ `<pkg>` のモジュール `<mod>` は正規名 `<pkg>__<mod>`、パラメータ付きモジュールの単相化インスタンスは `<base>__<Param>_<MangledType>...` として一意に管理し、型・関数を `batt_m_<canon>_<name>`（公開関数は外部リンケージ、非公開関数は `static batt_m_<canon>_fn_<name>`）へマングリングする。同一型引数での複数回の `use` は 1 つの翻訳単位へ重複排除される。以下の分割ファイル構成で出力する（`emit -o <dir>` と `build` / `run` は完全に同一の生成経路を使う）。
   - `<platform>.h`: ランタイムおよび `.bp` の型・操作プロトタイプ
   - `_batt_plat.h`: プラットフォーム精緻型述語・構造体コンストラクタ・操作契約ラッパー
   - `mod_<mod>.h`: 当該モジュールの公開型定義、`extern` 関数宣言、公開契約ラッパー、および直接 `use` するモジュールの `#include`

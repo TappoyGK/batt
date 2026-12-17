@@ -45,6 +45,7 @@ enum Kind {
     Embed = 38,
     For = 39,
     In = 40,
+    Param = 41,
 
     // Operators and punctuation
     Plus = 50,

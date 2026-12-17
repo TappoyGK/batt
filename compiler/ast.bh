@@ -35,10 +35,22 @@ struct ContractClause {
     cond: Expr*,
 }
 
+struct TypeParamDecl {
+    pos: diag.Pos,
+    name: text,
+}
+
+struct UseTypeArg {
+    pos: diag.Pos,
+    param_name: text,
+    typ: TypeExpr,
+}
+
 struct UseDecl {
     pos: diag.Pos,
     pkg_name: text,
     name: text,
+    args: UseTypeArg[],
     alias: text,
 }
 
@@ -99,6 +111,7 @@ struct HeaderFile {
     filename: text,
     platform_pos: diag.Pos,
     platform_name: text,
+    type_params: TypeParamDecl[],
     uses: UseDecl[],
     types: RefinedTypeDecl[],
     structs: StructDecl[],

@@ -43,6 +43,7 @@ fn kind_name(k: Kind) -> text {
         Kind.Embed => { return "embed" }
         Kind.For => { return "for" }
         Kind.In => { return "in" }
+        Kind.Param => { return "param" }
         Kind.Plus => { return "+" }
         Kind.Minus => { return "-" }
         Kind.Star => { return "*" }
@@ -109,5 +110,6 @@ fn lookup_ident(s: text) -> Kind {
     if s.eq("embed") { return Kind.Embed }
     if s.eq("for") { return Kind.For }
     if s.eq("in") { return Kind.In }
+    if s.eq("param") { return Kind.Param }
     return Kind.Ident
 }

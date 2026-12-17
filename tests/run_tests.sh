@@ -858,6 +858,132 @@ fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
     return 0
 }' "cannot assign to immutable variable"
 
+# Parameterized modules (param T / use mod(T = X) as alias)
+make_sys_pkg "$WORK/param_mod" "main.bt"
+cat > "$WORK/param_mod/item.bh" <<'EOF'
+struct Item {
+    id: i64,
+    label: text,
+}
+EOF
+cat > "$WORK/param_mod/list.bh" <<'EOF'
+param T
+
+struct List {
+    data: mut T[],
+    used: i64,
+    dummy: T,
+}
+
+fn make(cap: i64, dummy: T) -> List
+fn List.#push(v: T)
+fn List.slice() -> T[]
+EOF
+cat > "$WORK/param_mod/list.bt" <<'EOF'
+fn make(cap: i64, dummy: T) -> List {
+    let mut init_cap: i64 = cap
+    if init_cap < 4 { init_cap = 4 }
+    return List {
+        data: new [dummy; init_cap],
+        used: 0,
+        dummy: dummy,
+    }
+}
+
+fn List.#push(v: T) {
+    if self->used == self->data.len() {
+        let next: mut T[] = new [self->dummy; self->data.len() * 2]
+        for i in 0..<self->used {
+            next[i] = self->data[i]
+        }
+        self->data = next
+    }
+    self->data[self->used] = v
+    self->used = self->used + 1
+}
+
+fn List.slice() -> T[] {
+    return self->data[0:self->used]
+}
+EOF
+cat > "$WORK/param_mod/pair.bh" <<'EOF'
+param K
+param V
+
+struct Pair {
+    k: K,
+    v: V,
+}
+
+fn make(k: K, v: V) -> Pair
+EOF
+cat > "$WORK/param_mod/pair.bt" <<'EOF'
+fn make(k: K, v: V) -> Pair {
+    return Pair { k: k, v: v }
+}
+EOF
+cat > "$WORK/param_mod/main.bt" <<'EOF'
+platform sys
+use item as it
+use list(T = i64) as ilist
+use list(T = it.Item) as item_list
+use pair(V = i64, K = text) as kv
+
+fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let mut nums: ilist.List = ilist.make(2, 0)
+    for i in 1..=5 {
+        nums.#push(i * 10)
+    }
+    let mut sum: i64 = 0
+    for n in nums.slice() {
+        sum = sum + n
+    }
+    let mut items: item_list.List = item_list.make(2, it.Item { id: 0, label: "" })
+    items.#push(it.Item { id: 1, label: "a" })
+    items.#push(it.Item { id: 2, label: "b" })
+    let p: kv.Pair = kv.make("k", 7)
+    cli->#println("pm=#{sum}|#{items.slice().len()}|#{items.slice()[1].label}|#{p.k}:#{p.v}")
+    return 0
+}
+EOF
+pm_out="$("$BATT" run "$WORK/param_mod")"
+assert_contains "param module monomorphization" "$pm_out" "pm=150|2|b|k:7"
+
+# Parameterized module error cases: missing type arg, unknown type arg
+make_sys_pkg "$WORK/param_err_missing" "main.bt"
+cp "$WORK/param_mod/list.bh" "$WORK/param_mod/list.bt" "$WORK/param_err_missing/"
+cat > "$WORK/param_err_missing/main.bt" <<'EOF'
+platform sys
+use list
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }
+EOF
+set +e
+pm_miss_out="$("$BATT" check "$WORK/param_err_missing" 2>&1)"
+pm_miss_rc=$?
+set -e
+if [ "$pm_miss_rc" -ne 0 ]; then
+    assert_contains "param module missing arg error" "$pm_miss_out" "missing type argument 'T'"
+else
+    fail "param module missing arg error" "expected error"
+fi
+
+make_sys_pkg "$WORK/param_err_unknown" "main.bt"
+cp "$WORK/param_mod/list.bh" "$WORK/param_mod/list.bt" "$WORK/param_err_unknown/"
+cat > "$WORK/param_err_unknown/main.bt" <<'EOF'
+platform sys
+use list(U = i64)
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }
+EOF
+set +e
+pm_unk_out="$("$BATT" check "$WORK/param_err_unknown" 2>&1)"
+pm_unk_rc=$?
+set -e
+if [ "$pm_unk_rc" -ne 0 ]; then
+    assert_contains "param module unknown arg error" "$pm_unk_out" "unknown type parameter 'U'"
+else
+    fail "param module unknown arg error" "expected error"
+fi
+
 # Verify --unchecked build of compiler itself works (regression check for ProcOutput stdout/stderr macro collision)
 "$BATT" build --unchecked -o "$WORK/batt_unchecked" "$ROOT/compiler" && pass "build compiler --unchecked"
 uc_ver="$("$WORK/batt_unchecked" version)"

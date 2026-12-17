@@ -151,6 +151,35 @@ fn Checker.#register_enum_header(d: ast.EnumDecl, is_platform: bool, is_mod_pub:
 }
 
 fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
+    if te.module_name.len() == 0 && self->cur_mod_idx >= 0 {
+        let binds: loader.TypeParamBind[] = self->modules[self->cur_mod_idx].mod_ast.type_binds
+        for b in binds {
+            if b.param_name.eq(te.name) {
+                let tid: i64 = self->#lookup_type_in_canon(te.pos, b.target_mod, b.target_type.name)
+                if self->has_err || tid < 0 {
+                    return void_type()
+                }
+                if (b.target_type.is_ptr || b.target_type.is_slice) && (te.is_ptr || te.is_slice) {
+                    self->#fail(te.pos, "nested pointer or slice type is not supported for type parameter '#{te.name}'")
+                    return void_type()
+                }
+                let res_slice: bool = te.is_slice || b.target_type.is_slice
+                let res_ptr: bool = te.is_ptr || b.target_type.is_ptr
+                let res_mut: bool = te.is_mut || b.target_type.is_mut
+                let u: i64 = underlying_id(self->types[0:self->type_cnt], tid)
+                if res_slice && self->types[u].kind == TypeKind.Effect {
+                    self->#fail(te.pos, "cannot create slice of effect type '#{b.target_type.name}'")
+                    return void_type()
+                }
+                return Type {
+                    is_ptr: res_ptr,
+                    is_slice: res_slice,
+                    is_mut: res_mut,
+                    type_id: tid,
+                }
+            }
+        }
+    }
     let tid: i64 = self->#lookup_type(te.pos, te.module_name, te.name)
     if self->has_err || tid < 0 {
         return void_type()
