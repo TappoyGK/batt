@@ -1045,7 +1045,7 @@ fn Emitter.#emit_struct_ctor(b: mut sb.StrBuf*, nt: checker.NamedType) {
         if i > 0 { b->#push_text(", ") }
         push_param_decl(#b, c_resolved_type(self->prog.types, f.typ), f.name)
     }
-    b->#push_line(", [[maybe_unused]] const char *_batt_file, [[maybe_unused]] int _batt_line) {")
+    b->#push_line(", _BATT_CONTRACT_AT_PARAMS) {")
     for f in nt.fields {
         if is_refined_type(self->prog.types, f.typ) {
             let rkey: text = self->prog.types[f.typ.type_id].slice_key

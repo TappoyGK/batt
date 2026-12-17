@@ -4,7 +4,7 @@
 static void batt_m_strbuf_fn_ensure_cap(batt_arena *arena, batt_m_strbuf_StrBuf *b, int64_t add);
 static bool batt_m_strbuf_fn_is_ws(batt_arena *arena, uint8_t b);
 
-static inline void _batt_call_fn_batt_m_strbuf_fn_ensure_cap(batt_arena *arena, batt_m_strbuf_StrBuf *b, int64_t add, [[maybe_unused]] const char *_batt_file, [[maybe_unused]] int _batt_line) {
+static inline void _batt_call_fn_batt_m_strbuf_fn_ensure_cap(batt_arena *arena, batt_m_strbuf_StrBuf *b, int64_t add, _BATT_CONTRACT_AT_PARAMS) {
 #ifndef BATT_NO_CONTRACTS
     _BATT_CONTRACT_AT((add >= INT64_C(0)), "requires failed: ensure_cap", _batt_file, _batt_line);
 #endif

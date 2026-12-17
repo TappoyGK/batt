@@ -129,7 +129,7 @@ fn Emitter.#emit_func_wrapper(b: mut sb.StrBuf*, fi_idx: i64) {
     let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false)
     let arg_names: text = format_arg_names(fi.decl.sig, func_leading_args(fi))
     let ret_ct: text = c_resolved_return_type(self->prog.types, fi.sig)
-    b->#push_line("static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, [[maybe_unused]] const char *_batt_file, [[maybe_unused]] int _batt_line) {")
+    b->#push_line("static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, _BATT_CONTRACT_AT_PARAMS) {")
     self->#emit_param_refinements(#b, fi.decl.sig, fi.sig, true, "    ")
     self->#emit_func_contracts(#b, fi, false, true, "    ")
     if !fi.sig.has_return {
@@ -277,7 +277,7 @@ fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_li
                 let ret_ct: text = c_resolved_return_type(prog.types, op.sig)
                 let label: text = "#{nt.name}.#{op.name}"
 
-                b->#push_line("static inline #{ret_ct} _batt_call_#{nt.name}_#{op.name}(#{fp.params_str}, [[maybe_unused]] const char *_batt_file, [[maybe_unused]] int _batt_line) {")
+                b->#push_line("static inline #{ret_ct} _batt_call_#{nt.name}_#{op.name}(#{fp.params_str}, _BATT_CONTRACT_AT_PARAMS) {")
                 em->#emit_param_refinements(#b, op.decl.sig, op.sig, true, "    ")
                 em->#emit_contract_list(#b, op.decl.contracts, false, true, label, "    ")
                 if !op.sig.has_return {
