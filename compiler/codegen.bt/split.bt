@@ -62,14 +62,10 @@ fn Emitter.#emit_func_wrapper(b: mut sb.StrBuf*, fi_idx: i64) {
     self->cur_ret_type = fi.sig.return_type
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
-    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi))
+    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param_def(self->prog.types, fi))
     let arg_names: text = format_arg_names(fi.decl.sig, func_leading_args(fi))
     let ret_ct: text = c_resolved_return_type(self->prog.types, fi.sig)
-    b->#push_line("""
-        static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
-            (void)_batt_file;
-            (void)_batt_line;
-        """)
+    b->#push_line("static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, [[maybe_unused]] const char *_batt_file, [[maybe_unused]] int _batt_line) {")
     self->#emit_param_refinements(#b, fi.decl.sig, fi.sig, true, "    ")
     self->#emit_func_contracts(#b, fi, false, true, "    ")
     if !fi.sig.has_return {
@@ -89,22 +85,13 @@ fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
 
-    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi))
+    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param_def(self->prog.types, fi))
     push_line_directive(#b, self->emit_lines, fi.decl.pos.file, fi.decl.pos.line)
     let mut storage: text = ""
     if !is_extern {
         storage = "static "
     }
-    b->#push_line("""
-        #{storage}#{c_resolved_return_type(self->prog.types, fi.sig)} #{fi.cname}(#{fp.params_str}) {
-            (void)arena;
-        """)
-    if fi.recv_type_id >= 0 {
-        b->#push_line("    (void)self;")
-    }
-    for ui in fp.unused_names {
-        b->#push_line("    (void)#{ui};")
-    }
+    b->#push_line("#{storage}#{c_resolved_return_type(self->prog.types, fi.sig)} #{fi.cname}(#{fp.params_str}) {")
     if fi.is_entry {
         self->#emit_param_refinements(#b, fi.decl.sig, fi.sig, false, "    ")
         self->#emit_func_contracts(#b, fi, false, false, "    ")
@@ -220,11 +207,7 @@ fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_li
                 let ret_ct: text = c_resolved_return_type(prog.types, op.sig)
                 let label: text = "#{nt.name}.#{op.name}"
 
-                b->#push_line("""
-                    static inline #{ret_ct} _batt_call_#{nt.name}_#{op.name}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
-                        (void)_batt_file;
-                        (void)_batt_line;
-                    """)
+                b->#push_line("static inline #{ret_ct} _batt_call_#{nt.name}_#{op.name}(#{fp.params_str}, [[maybe_unused]] const char *_batt_file, [[maybe_unused]] int _batt_line) {")
                 em->#emit_param_refinements(#b, op.decl.sig, op.sig, true, "    ")
                 em->#emit_contract_list(#b, op.decl.contracts, false, true, label, "    ")
                 if !op.sig.has_return {

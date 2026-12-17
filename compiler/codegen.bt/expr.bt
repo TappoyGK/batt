@@ -136,7 +136,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             }
             if found_idx < 0 || self->prog.embeds[found_idx].is_empty {
                 if e.is_bytes {
-                    return EmittedExpr { code: "((batt_slice_u8){ .ptr = NULL, .len = 0 })", typ: out_typ }
+                    return EmittedExpr { code: "((batt_slice_u8){ .ptr = nullptr, .len = 0 })", typ: out_typ }
                 }
                 return EmittedExpr { code: "BATT_TEXT(\"\")", typ: out_typ }
             }
@@ -307,7 +307,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                         let res_t: checker.Type = checker.Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_t.type_id }
                         let ct: text = c_resolved_type(self->prog.types, res_t)
                         return EmittedExpr {
-                            code: "((#{ct}){ .ptr = NULL, .len = 0 })",
+                            code: "((#{ct}){ .ptr = nullptr, .len = 0 })",
                             typ: res_t,
                         }
                     }

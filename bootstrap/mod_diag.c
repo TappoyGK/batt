@@ -2,18 +2,15 @@
 #include "mod_diag.h"
 
 
-batt_m_diag_Pos batt_m_diag_make_pos(batt_arena *arena, batt_text file, int64_t line, int64_t col) {
-    (void)arena;
+batt_m_diag_Pos batt_m_diag_make_pos([[maybe_unused]] batt_arena *arena, batt_text file, int64_t line, int64_t col) {
     return ((batt_m_diag_Pos){ .file = file, .line = line, .col = col });
 }
 
-batt_m_diag_Diag batt_m_diag_make(batt_arena *arena, batt_m_diag_Pos pos, batt_text message) {
-    (void)arena;
+batt_m_diag_Diag batt_m_diag_make([[maybe_unused]] batt_arena *arena, batt_m_diag_Pos pos, batt_text message) {
     return ((batt_m_diag_Diag){ .pos = pos, .message = message });
 }
 
-batt_text batt_m_diag_format(batt_arena *arena, batt_m_diag_Diag d) {
-    (void)arena;
+batt_text batt_m_diag_format([[maybe_unused]] batt_arena *arena, batt_m_diag_Diag d) {
     if (batt_text_len(((d.pos).file)) == INT64_C(0)) {
         return (d.message);
     }

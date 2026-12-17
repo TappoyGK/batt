@@ -1,6 +1,5 @@
 #pragma once
 
-#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -30,9 +29,8 @@ static inline void _batt_fail(const char *file, int line, const char *msg) {
 #define _BATT_CONTRACT_AT(cond, msg, file, line) _BATT_ASSERT_AT((cond), (msg), (file), (line))
 #endif
 
-static inline int64_t _batt_add_i64_at(int64_t a, int64_t b, const char *file, int line) {
+static inline int64_t _batt_add_i64_at(int64_t a, int64_t b, [[maybe_unused]] const char *file, [[maybe_unused]] int line) {
 #ifdef BATT_UNCHECKED
-    (void)file; (void)line;
     return a + b;
 #else
     int64_t r = 0;
@@ -42,9 +40,8 @@ static inline int64_t _batt_add_i64_at(int64_t a, int64_t b, const char *file, i
 }
 #define batt_add_i64(a, b) _batt_add_i64_at((a), (b), __FILE__, __LINE__)
 
-static inline int64_t _batt_sub_i64_at(int64_t a, int64_t b, const char *file, int line) {
+static inline int64_t _batt_sub_i64_at(int64_t a, int64_t b, [[maybe_unused]] const char *file, [[maybe_unused]] int line) {
 #ifdef BATT_UNCHECKED
-    (void)file; (void)line;
     return a - b;
 #else
     int64_t r = 0;
@@ -54,9 +51,8 @@ static inline int64_t _batt_sub_i64_at(int64_t a, int64_t b, const char *file, i
 }
 #define batt_sub_i64(a, b) _batt_sub_i64_at((a), (b), __FILE__, __LINE__)
 
-static inline int64_t _batt_mul_i64_at(int64_t a, int64_t b, const char *file, int line) {
+static inline int64_t _batt_mul_i64_at(int64_t a, int64_t b, [[maybe_unused]] const char *file, [[maybe_unused]] int line) {
 #ifdef BATT_UNCHECKED
-    (void)file; (void)line;
     return a * b;
 #else
     int64_t r = 0;
@@ -66,9 +62,8 @@ static inline int64_t _batt_mul_i64_at(int64_t a, int64_t b, const char *file, i
 }
 #define batt_mul_i64(a, b) _batt_mul_i64_at((a), (b), __FILE__, __LINE__)
 
-static inline int64_t _batt_neg_i64_at(int64_t a, const char *file, int line) {
+static inline int64_t _batt_neg_i64_at(int64_t a, [[maybe_unused]] const char *file, [[maybe_unused]] int line) {
 #ifdef BATT_UNCHECKED
-    (void)file; (void)line;
     return -a;
 #else
     _BATT_ASSERT_AT(a != INT64_MIN, "i64 negation overflow", file, line);
@@ -91,9 +86,8 @@ static inline int64_t _batt_mod_i64_at(int64_t a, int64_t b, const char *file, i
 }
 #define batt_mod_i64(a, b) _batt_mod_i64_at((a), (b), __FILE__, __LINE__)
 
-static inline uint8_t _batt_add_u8_at(uint8_t a, uint8_t b, const char *file, int line) {
+static inline uint8_t _batt_add_u8_at(uint8_t a, uint8_t b, [[maybe_unused]] const char *file, [[maybe_unused]] int line) {
 #ifdef BATT_UNCHECKED
-    (void)file; (void)line;
     return (uint8_t)(a + b);
 #else
     uint8_t r = 0;
@@ -103,9 +97,8 @@ static inline uint8_t _batt_add_u8_at(uint8_t a, uint8_t b, const char *file, in
 }
 #define batt_add_u8(a, b) _batt_add_u8_at((a), (b), __FILE__, __LINE__)
 
-static inline uint8_t _batt_sub_u8_at(uint8_t a, uint8_t b, const char *file, int line) {
+static inline uint8_t _batt_sub_u8_at(uint8_t a, uint8_t b, [[maybe_unused]] const char *file, [[maybe_unused]] int line) {
 #ifdef BATT_UNCHECKED
-    (void)file; (void)line;
     return (uint8_t)(a - b);
 #else
     uint8_t r = 0;
@@ -115,9 +108,8 @@ static inline uint8_t _batt_sub_u8_at(uint8_t a, uint8_t b, const char *file, in
 }
 #define batt_sub_u8(a, b) _batt_sub_u8_at((a), (b), __FILE__, __LINE__)
 
-static inline uint8_t _batt_mul_u8_at(uint8_t a, uint8_t b, const char *file, int line) {
+static inline uint8_t _batt_mul_u8_at(uint8_t a, uint8_t b, [[maybe_unused]] const char *file, [[maybe_unused]] int line) {
 #ifdef BATT_UNCHECKED
-    (void)file; (void)line;
     return (uint8_t)(a * b);
 #else
     uint8_t r = 0;
@@ -147,8 +139,8 @@ typedef struct {
 #define BATT_TEXT(lit) ((batt_text){ .ptr = (const uint8_t *)(lit), .len = sizeof(lit) - 1 })
 
 static inline batt_text batt_text_from_cstr(const char *s) {
-    if (s == NULL) {
-        return (batt_text){ .ptr = NULL, .len = 0 };
+    if (s == nullptr) {
+        return (batt_text){ .ptr = nullptr, .len = 0 };
     }
     return (batt_text){ .ptr = (const uint8_t *)s, .len = strlen(s) };
 }
@@ -263,14 +255,14 @@ static inline void batt_arena_destroy(batt_arena *arena) {
     if (!arena->growable) { return; }
     for (int i = 0; i < 2; i++) {
         batt_arena_chunk *c = arena->lanes[i].head;
-        while (c != NULL) {
+        while (c != nullptr) {
             batt_arena_chunk *next = c->next;
             free(c->base);
             free(c);
             c = next;
         }
-        arena->lanes[i].head = NULL;
-        arena->lanes[i].cur = NULL;
+        arena->lanes[i].head = nullptr;
+        arena->lanes[i].cur = nullptr;
     }
 }
 
@@ -289,14 +281,14 @@ static inline void *_batt_arena_alloc_lane(batt_arena *arena, int lane_idx, size
         lane->fixed_pos = off + size;
         return p;
     }
-    while (lane->cur != NULL) {
+    while (lane->cur != nullptr) {
         size_t off = (lane->cur->pos + (align - 1)) & ~(align - 1);
         if (off >= lane->cur->pos && size <= lane->cur->cap && off <= lane->cur->cap - size) {
             void *p = lane->cur->base + off;
             lane->cur->pos = off + size;
             return p;
         }
-        if (lane->cur->next == NULL) {
+        if (lane->cur->next == nullptr) {
             break;
         }
         lane->cur = lane->cur->next;
@@ -306,15 +298,15 @@ static inline void *_batt_arena_alloc_lane(batt_arena *arena, int lane_idx, size
     batt_arena_chunk *chunk = (batt_arena_chunk *)malloc(sizeof(batt_arena_chunk));
     uint8_t *base = (uint8_t *)malloc(cap);
 #ifdef BATT_UNCHECKED
-    if (chunk == NULL || base == NULL) { abort(); }
+    if (chunk == nullptr || base == nullptr) { abort(); }
 #else
-    if (chunk == NULL || base == NULL) { _batt_fail(__FILE__, __LINE__, "arena out of memory"); }
+    if (chunk == nullptr || base == nullptr) { _batt_fail(__FILE__, __LINE__, "arena out of memory"); }
 #endif
-    chunk->next = NULL;
+    chunk->next = nullptr;
     chunk->base = base;
     chunk->cap = cap;
     chunk->pos = size;
-    if (lane->head == NULL) {
+    if (lane->head == nullptr) {
         lane->head = chunk;
     } else {
         lane->cur->next = chunk;
@@ -331,8 +323,8 @@ static inline void *batt_arena_keep_alloc(batt_arena *arena, size_t size, size_t
     return _batt_arena_alloc_lane(arena, 1 - arena->active, size, align);
 }
 
-#define BATT_ARENA_NEW(arena, T) ((T *)batt_arena_alloc((arena), sizeof(T), _Alignof(T)))
-#define BATT_ARENA_KEEP_NEW(arena, T) ((T *)batt_arena_keep_alloc((arena), sizeof(T), _Alignof(T)))
+#define BATT_ARENA_NEW(arena, T) ((T *)batt_arena_alloc((arena), sizeof(T), alignof(T)))
+#define BATT_ARENA_KEEP_NEW(arena, T) ((T *)batt_arena_keep_alloc((arena), sizeof(T), alignof(T)))
 
 static inline batt_text batt_arena_copy_text(batt_arena *arena, const void *src, size_t len) {
     if (len == 0) { return BATT_TEXT(""); }
@@ -355,7 +347,7 @@ static inline batt_arena_mark batt_arena_enter(batt_arena *arena) {
     batt_arena_mark m;
     m.prev_active = prev;
     m.cur = lane->cur;
-    m.pos = arena->growable ? (lane->cur != NULL ? lane->cur->pos : 0) : lane->fixed_pos;
+    m.pos = arena->growable ? (lane->cur != nullptr ? lane->cur->pos : 0) : lane->fixed_pos;
     arena->active = next;
     return m;
 }
@@ -365,14 +357,14 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
     if (!arena->growable) {
         lane->fixed_pos = mark.pos;
     } else {
-        if (mark.cur != NULL) {
+        if (mark.cur != nullptr) {
             lane->cur = mark.cur;
             lane->cur->pos = mark.pos;
-            for (batt_arena_chunk *c = lane->cur->next; c != NULL; c = c->next) {
+            for (batt_arena_chunk *c = lane->cur->next; c != nullptr; c = c->next) {
                 c->pos = 0;
             }
         } else {
-            for (batt_arena_chunk *c = lane->head; c != NULL; c = c->next) {
+            for (batt_arena_chunk *c = lane->head; c != nullptr; c = c->next) {
                 c->pos = 0;
             }
             lane->cur = lane->head;
@@ -421,15 +413,15 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
 #define BATT_DEFINE_NEW_SLICE_FILL(Name, ElemC) \
     static inline batt_mut_slice_##Name _batt_new_slice_fill_##Name(batt_arena *arena, ElemC init, int64_t len, const char *file, int line) { \
         _BATT_ASSERT_AT(len >= 0, "slice length must be non-negative", file, line); \
-        if (len <= 0) { return (batt_mut_slice_##Name){ .ptr = NULL, .len = 0 }; } \
-        ElemC *p = (ElemC *)batt_arena_alloc(arena, (size_t)len * sizeof(ElemC), _Alignof(ElemC)); \
+        if (len <= 0) { return (batt_mut_slice_##Name){ .ptr = nullptr, .len = 0 }; } \
+        ElemC *p = (ElemC *)batt_arena_alloc(arena, (size_t)len * sizeof(ElemC), alignof(ElemC)); \
         for (int64_t i = 0; i < len; i++) { p[i] = init; } \
         return (batt_mut_slice_##Name){ .ptr = p, .len = (size_t)len }; \
     }
 #define BATT_DEFINE_NEW_SLICE_COPY(Name, ElemC) \
     static inline batt_mut_slice_##Name _batt_new_slice_copy_##Name(batt_arena *arena, const ElemC *src, size_t len) { \
-        if (len == 0) { return (batt_mut_slice_##Name){ .ptr = NULL, .len = 0 }; } \
-        ElemC *p = (ElemC *)batt_arena_alloc(arena, len * sizeof(ElemC), _Alignof(ElemC)); \
+        if (len == 0) { return (batt_mut_slice_##Name){ .ptr = nullptr, .len = 0 }; } \
+        ElemC *p = (ElemC *)batt_arena_alloc(arena, len * sizeof(ElemC), alignof(ElemC)); \
         memcpy(p, src, len * sizeof(ElemC)); \
         return (batt_mut_slice_##Name){ .ptr = p, .len = len }; \
     }

@@ -996,10 +996,15 @@ echo "=== 6. 3-Stage Self-Host Fixed Point ==="
 "$WORK/s2" emit -o "$WORK/s2_out" "$ROOT/compiler"
 "$WORK/s3" emit -o "$WORK/s3_out" "$ROOT/compiler"
 diff -ru "$WORK/s1_out" "$WORK/s2_out" && diff -ru "$WORK/s2_out" "$WORK/s3_out" && pass "selfhost split C23 fixed point"
-if clang -std=c23 -fsyntax-only -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Werror -I "$WORK/s1_out" "$WORK"/s1_out/*.c; then
+if clang -std=c23 -fsyntax-only -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror -I "$WORK/s1_out" "$WORK"/s1_out/*.c; then
     pass "generated C23 strict zero warnings"
 else
     fail "generated C23 strict zero warnings"
+fi
+if grep -En '\(void\)[a-zA-Z_]|\bNULL\b|_Alignof\b|<stdbool\.h>' "$WORK"/s1_out/*.c "$WORK"/s1_out/*.h; then
+    fail "generated C23 hygiene (legacy C99/C11 idiom found)"
+else
+    pass "generated C23 hygiene (no legacy C99/C11 idioms)"
 fi
 
 echo ""

@@ -70,8 +70,7 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
 static int64_t batt_fn_run_build(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env, batt_BuildOpts opts);
 static int64_t batt_fn_run_exec(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env, batt_BuildOpts opts);
 
-static void batt_fn_print_usage(batt_arena *arena, batt_Cli *cli) {
-    (void)arena;
+static void batt_fn_print_usage([[maybe_unused]] batt_arena *arena, batt_Cli *cli) {
     batt_Cli_eprintln(arena, cli, BATT_TEXT(
         "usage: batt <command> [options] [dir|batt.toml]\n"
         "\n"
@@ -84,8 +83,7 @@ static void batt_fn_print_usage(batt_arena *arena, batt_Cli *cli) {
     ));
 }
 
-static int64_t batt_fn_inspect_toml(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text path) {
-    (void)arena;
+static int64_t batt_fn_inspect_toml([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text path) {
     batt_ReadResult _batt_m_0 = batt_Fs_read_file(arena, fs, path);
     switch (_batt_m_0.tag) {
     case batt_ReadResult_tag_Ok: break;
@@ -151,8 +149,7 @@ static int64_t batt_fn_inspect_toml(batt_arena *arena, batt_Cli *cli, batt_Fs *f
     return INT64_C(0);
 }
 
-static int64_t batt_fn_inspect_parse(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text path) {
-    (void)arena;
+static int64_t batt_fn_inspect_parse([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text path) {
     batt_ReadResult _batt_m_5 = batt_Fs_read_file(arena, fs, path);
     switch (_batt_m_5.tag) {
     case batt_ReadResult_tag_Ok: break;
@@ -208,8 +205,7 @@ static int64_t batt_fn_inspect_parse(batt_arena *arena, batt_Cli *cli, batt_Fs *
     return INT64_C(0);
 }
 
-static batt_LoadAppResult batt_fn_load_app_from_graph(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_m_manifest_PackageGraph graph) {
-    (void)arena;
+static batt_LoadAppResult batt_fn_load_app_from_graph([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_m_manifest_PackageGraph graph) {
     batt_m_manifest_PackageKind _batt_m_9 = ((graph.root).kind);
     switch (_batt_m_9.tag) {
     case batt_m_manifest_PackageKind_tag_App: break;
@@ -293,8 +289,7 @@ static batt_LoadAppResult batt_fn_load_app_from_graph(batt_arena *arena, batt_Cl
     return ((batt_LoadAppResult){ .tag = batt_LoadAppResult_tag_Ok, .data = { .Ok = ((batt_LoadedApp){ .graph = graph, .sf = sf, .pf = pf, .mods = mods, .embeds = embeds }) } });
 }
 
-static int64_t batt_fn_write_embed_assets(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text out_dir, batt_slice_m_loader_EmbedAsset embeds) {
-    (void)arena;
+static int64_t batt_fn_write_embed_assets([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text out_dir, batt_slice_m_loader_EmbedAsset embeds) {
     bool has_non_empty = false;
     {
         batt_slice_m_loader_EmbedAsset _batt_it_16 = embeds;
@@ -331,8 +326,7 @@ static int64_t batt_fn_write_embed_assets(batt_arena *arena, batt_Cli *cli, batt
     return INT64_C(0);
 }
 
-static int64_t batt_fn_inspect_load(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text target) {
-    (void)arena;
+static int64_t batt_fn_inspect_load([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text target) {
     batt_m_manifest_GraphResult _batt_m_19 = batt_m_manifest_load_graph(arena, fs, target);
     switch (_batt_m_19.tag) {
     case batt_m_manifest_GraphResult_tag_Ok: break;
@@ -362,8 +356,7 @@ static int64_t batt_fn_inspect_load(batt_arena *arena, batt_Cli *cli, batt_Fs *f
     return INT64_C(0);
 }
 
-static int64_t batt_fn_run_check(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text target) {
-    (void)arena;
+static int64_t batt_fn_run_check([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text target) {
     {
         batt_arena_mark _batt_am_0 = batt_arena_enter(arena);
         batt_m_manifest_GraphResult _batt_m_22 = batt_m_manifest_load_graph(arena, fs, target);
@@ -414,8 +407,7 @@ static int64_t batt_fn_run_check(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
     return INT64_C(0);
 }
 
-static int64_t batt_fn_run_emit_bp(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text bp_path, batt_text out_path) {
-    (void)arena;
+static int64_t batt_fn_run_emit_bp([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text bp_path, batt_text out_path) {
     {
         batt_arena_mark _batt_am_1 = batt_arena_enter(arena);
         batt_ReadResult _batt_m_25 = batt_Fs_read_file(arena, fs, bp_path);
@@ -479,8 +471,7 @@ static int64_t batt_fn_run_emit_bp(batt_arena *arena, batt_Cli *cli, batt_Fs *fs
     return INT64_C(1);
 }
 
-static int64_t batt_fn_emit_loaded_app(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_LoadedApp app, batt_text out_dir) {
-    (void)arena;
+static int64_t batt_fn_emit_loaded_app([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_LoadedApp app, batt_text out_dir) {
     batt_m_checker_CheckResult _batt_m_28 = batt_m_checker_check_program(arena, (app.pf), (app.mods), (app.sf), (app.embeds));
     switch (_batt_m_28.tag) {
     case batt_m_checker_CheckResult_tag_Ok: break;
@@ -552,8 +543,7 @@ static int64_t batt_fn_emit_loaded_app(batt_arena *arena, batt_Cli *cli, batt_Fs
     return INT64_C(0);
 }
 
-static int64_t batt_fn_run_emit(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text target, batt_text out_path) {
-    (void)arena;
+static int64_t batt_fn_run_emit([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_text target, batt_text out_path) {
     if (batt_text_ends_with(target, BATT_TEXT(".bp"))) {
         return batt_fn_run_emit_bp(arena, cli, fs, target, out_path);
     }
@@ -625,8 +615,7 @@ static int64_t batt_fn_run_emit(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, b
     return INT64_C(1);
 }
 
-static batt_BuildOpts batt_fn_parse_build_opts(batt_arena *arena, batt_Cli *cli, int64_t start_idx, int64_t argc, bool allow_output) {
-    (void)arena;
+static batt_BuildOpts batt_fn_parse_build_opts([[maybe_unused]] batt_arena *arena, batt_Cli *cli, int64_t start_idx, int64_t argc, bool allow_output) {
     batt_m_list__T_text_List rargs = batt_m_list__T_text_make(arena, INT64_C(8), BATT_TEXT(""));
     batt_text target = BATT_TEXT("");
     batt_text output = BATT_TEXT("");
@@ -664,14 +653,11 @@ static batt_BuildOpts batt_fn_parse_build_opts(batt_arena *arena, batt_Cli *cli,
     return ((batt_BuildOpts){ .target = target, .output = output, .no_contracts = no_contracts, .unchecked = unchecked, .run_args = batt_m_list__T_text_List_slice(arena, &(rargs)) });
 }
 
-static batt_HashState batt_fn_make_hash(batt_arena *arena) {
-    (void)arena;
+static batt_HashState batt_fn_make_hash([[maybe_unused]] batt_arena *arena) {
     return ((batt_HashState){ .h1 = INT64_C(5381), .h2 = INT64_C(7919), .total_len = INT64_C(0) });
 }
 
-static void batt_HashState_update_text(batt_arena *arena, batt_HashState *self, batt_text s) {
-    (void)arena;
-    (void)self;
+static void batt_HashState_update_text([[maybe_unused]] batt_arena *arena, [[maybe_unused]] batt_HashState *self, batt_text s) {
     int64_t a = (self->h1);
     int64_t b = (self->h2);
     {
@@ -690,14 +676,11 @@ static void batt_HashState_update_text(batt_arena *arena, batt_HashState *self, 
     self->total_len = batt_add_i64((self->total_len), batt_text_len(s));
 }
 
-static batt_text batt_HashState_to_key(batt_arena *arena, const batt_HashState *self) {
-    (void)arena;
-    (void)self;
+static batt_text batt_HashState_to_key([[maybe_unused]] batt_arena *arena, [[maybe_unused]] const batt_HashState *self) {
     return batt_text_join(arena, (const batt_text[]){ batt_i64_to_text(arena, (self->h1)), BATT_TEXT("_"), batt_i64_to_text(arena, (self->h2)), BATT_TEXT("_"), batt_i64_to_text(arena, (self->total_len)) }, 5);
 }
 
-static batt_text batt_fn_resolve_cache_dir(batt_arena *arena, batt_Fs *fs, batt_Env *env) {
-    (void)arena;
+static batt_text batt_fn_resolve_cache_dir([[maybe_unused]] batt_arena *arena, batt_Fs *fs, batt_Env *env) {
     batt_text dir = BATT_TEXT("");
     {
         batt_EnvResult _batt_m_40 = batt_Env_get(arena, env, BATT_TEXT("BATT_CACHE_DIR"));
@@ -725,8 +708,7 @@ static batt_text batt_fn_resolve_cache_dir(batt_arena *arena, batt_Fs *fs, batt_
     return dir;
 }
 
-static batt_text batt_fn_compile_unit_cached(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_text cache_dir, batt_text tmp_dir, batt_text unit_name, batt_text c_code, batt_text existing_c_path, batt_HashState base_hash, batt_BuildOpts opts, batt_slice_text cflags) {
-    (void)arena;
+static batt_text batt_fn_compile_unit_cached([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_text cache_dir, batt_text tmp_dir, batt_text unit_name, batt_text c_code, batt_text existing_c_path, batt_HashState base_hash, batt_BuildOpts opts, batt_slice_text cflags) {
     batt_HashState h = base_hash;
     batt_HashState_update_text(arena, &(h), c_code);
     batt_text obj_path = batt_m_strbuf_path_join(arena, cache_dir, batt_text_join(arena, (const batt_text[]){ batt_HashState_to_key(arena, &(h)), BATT_TEXT(".o") }, 2));
@@ -782,8 +764,7 @@ static batt_text batt_fn_compile_unit_cached(batt_arena *arena, batt_Cli *cli, b
     return obj_path;
 }
 
-static void batt_fn_mark_mod_by_canon(batt_arena *arena, batt_m_checker_CheckedProgram prog, batt_slice_m_loader_Module raw_mods, batt_text canon, batt_mut_slice_bool used) {
-    (void)arena;
+static void batt_fn_mark_mod_by_canon([[maybe_unused]] batt_arena *arena, batt_m_checker_CheckedProgram prog, batt_slice_m_loader_Module raw_mods, batt_text canon, batt_mut_slice_bool used) {
     if (batt_text_len(canon) == INT64_C(0)) {
         return;
     }
@@ -810,8 +791,7 @@ static void batt_fn_mark_mod_by_canon(batt_arena *arena, batt_m_checker_CheckedP
     }
 }
 
-static void batt_fn_mark_mod_deps(batt_arena *arena, batt_m_checker_CheckedProgram prog, batt_slice_m_loader_Module raw_mods, batt_text owner_pkg, batt_slice_m_loader_TypeParamBind owner_binds, batt_slice_m_ast_UseDecl uses, batt_mut_slice_bool used) {
-    (void)arena;
+static void batt_fn_mark_mod_deps([[maybe_unused]] batt_arena *arena, batt_m_checker_CheckedProgram prog, batt_slice_m_loader_Module raw_mods, batt_text owner_pkg, batt_slice_m_loader_TypeParamBind owner_binds, batt_slice_m_ast_UseDecl uses, batt_mut_slice_bool used) {
     {
         batt_slice_m_ast_UseDecl _batt_it_47 = uses;
         for (size_t _batt_i_47 = 0; _batt_i_47 < _batt_it_47.len; _batt_i_47++) {
@@ -822,8 +802,7 @@ static void batt_fn_mark_mod_deps(batt_arena *arena, batt_m_checker_CheckedProgr
     }
 }
 
-static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env, batt_BuildOpts opts, batt_text out_path_in, batt_text tmp_dir) {
-    (void)arena;
+static int64_t batt_fn_compile_to_binary([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env, batt_BuildOpts opts, batt_text out_path_in, batt_text tmp_dir) {
     batt_m_manifest_GraphResult _batt_m_48 = batt_m_manifest_load_graph(arena, fs, (opts.target));
     switch (_batt_m_48.tag) {
     case batt_m_manifest_GraphResult_tag_Ok: break;
@@ -986,7 +965,7 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
         }
     }
     batt_mut_slice_bool main_used = _batt_new_slice_fill_bool(arena, false, ((int64_t)((prog.modules)).len), __FILE__, __LINE__);
-    batt_slice_m_loader_TypeParamBind empty_binds = ((batt_slice_m_loader_TypeParamBind){ .ptr = NULL, .len = 0 });
+    batt_slice_m_loader_TypeParamBind empty_binds = ((batt_slice_m_loader_TypeParamBind){ .ptr = nullptr, .len = 0 });
     batt_fn_mark_mod_deps(arena, prog, (app.mods), BATT_TEXT(""), empty_binds, ((prog.source_file).uses), main_used);
     batt_HashState main_hash = plat_base_hash;
     {
@@ -1059,8 +1038,7 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_Cli *cli, batt_
     return INT64_C(0);
 }
 
-static int64_t batt_fn_run_build(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env, batt_BuildOpts opts) {
-    (void)arena;
+static int64_t batt_fn_run_build([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env, batt_BuildOpts opts) {
     {
         batt_arena_mark _batt_am_3 = batt_arena_enter(arena);
         batt_PathResult _batt_m_67 = batt_Fs_mkdir_temp(arena, fs, BATT_TEXT("batt_build_"));
@@ -1087,8 +1065,7 @@ static int64_t batt_fn_run_build(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, 
     return INT64_C(1);
 }
 
-static int64_t batt_fn_run_exec(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env, batt_BuildOpts opts) {
-    (void)arena;
+static int64_t batt_fn_run_exec([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env, batt_BuildOpts opts) {
     {
         batt_arena_mark _batt_am_4 = batt_arena_enter(arena);
         batt_PathResult _batt_m_68 = batt_Fs_mkdir_temp(arena, fs, BATT_TEXT("batt_run_"));
@@ -1135,8 +1112,7 @@ static int64_t batt_fn_run_exec(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, b
     return INT64_C(1);
 }
 
-int64_t batt_app_main(batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env) {
-    (void)arena;
+int64_t batt_app_main([[maybe_unused]] batt_arena *arena, batt_Cli *cli, batt_Fs *fs, batt_Proc *proc, batt_Env *env) {
     int64_t argc = _batt_call_Cli_arg_count(arena, cli, __FILE__, __LINE__);
     if (argc == INT64_C(0)) {
         batt_fn_print_usage(arena, cli);

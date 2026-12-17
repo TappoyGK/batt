@@ -456,14 +456,14 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
         let h: HelperEntry = self->keep_helpers[k]
         let t: checker.Type = h.typ
         let ct: text = c_resolved_type(self->prog.types, t)
-        b->#push_line("static #{ct} _batt_keep_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {")
+        b->#push_line("static #{ct} _batt_keep_#{h.key}([[maybe_unused]] batt_arena *arena, #{fmt_param_decl(ct, "val")}) {")
         if t.is_slice {
             let elem_t: checker.Type = val_t(t.type_id)
             let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
             let elem_key: text = type_helper_key(self->prog.types, elem_t)
             b->#push_line("""
-                    if (val.len == 0) { return (#{ct}){ .ptr = NULL, .len = 0 }; }
-                    #{elem_ct} *p = (#{elem_ct} *)batt_arena_keep_alloc(arena, val.len * sizeof(#{elem_ct}), _Alignof(#{elem_ct}));
+                    if (val.len == 0) { return (#{ct}){ .ptr = nullptr, .len = 0 }; }
+                    #{elem_ct} *p = (#{elem_ct} *)batt_arena_keep_alloc(arena, val.len * sizeof(#{elem_ct}), alignof(#{elem_ct}));
                     for (size_t i = 0; i < val.len; i++) {
                         p[i] = _batt_keep_#{elem_key}(arena, val.ptr[i]);
                     }
@@ -484,20 +484,14 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
             if nt.kind == checker.TypeKind.Text {
                 b->#push_line("    return batt_arena_keep_text(arena, val.ptr, val.len);")
             } else if nt.kind == checker.TypeKind.Struct {
-                b->#push_line("""
-                        (void)arena;
-                        return (#{ct}){
-                    """)
+                b->#push_line("    return (#{ct}){")
                 for f in nt.fields {
                     let fkey: text = type_helper_key(self->prog.types, f.typ)
                     b->#push_line("        .#{f.name} = _batt_keep_#{fkey}(arena, val.#{f.name}),")
                 }
                 b->#push_line("    };")
             } else if nt.kind == checker.TypeKind.TaggedEnum {
-                b->#push_line("""
-                        (void)arena;
-                        switch (val.tag) {
-                    """)
+                b->#push_line("    switch (val.tag) {")
                 for v in nt.variants {
                     if v.has_payload {
                         let pkey: text = type_helper_key(self->prog.types, v.payload)
@@ -514,10 +508,7 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
                         return val;
                     """)
             } else {
-                b->#push_line("""
-                        (void)arena;
-                        return val;
-                    """)
+                b->#push_line("    return val;")
             }
         }
         b->#push_line("}\n")
@@ -584,14 +575,14 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
         let h: HelperEntry = self->inspect_helpers[k]
         let t: checker.Type = h.typ
         let ct: text = c_resolved_type(self->prog.types, t)
-        b->#push_line("static batt_text _batt_inspect_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {")
+        b->#push_line("static batt_text _batt_inspect_#{h.key}([[maybe_unused]] batt_arena *arena, [[maybe_unused]] #{fmt_param_decl(ct, "val")}) {")
         if t.is_slice {
             let elem_t: checker.Type = val_t(t.type_id)
             let elem_key: text = type_helper_key(self->prog.types, elem_t)
             b->#push_line("""
                     if (val.len == 0) { return BATT_TEXT("[]"); }
                     size_t n = val.len * 2 + 1;
-                    batt_text *items = (batt_text *)batt_arena_alloc(arena, n * sizeof(batt_text), _Alignof(batt_text));
+                    batt_text *items = (batt_text *)batt_arena_alloc(arena, n * sizeof(batt_text), alignof(batt_text));
                     size_t pos = 0;
                     items[pos++] = BATT_TEXT("[");
                     for (size_t i = 0; i < val.len; i++) {
@@ -605,11 +596,7 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
             let u: i64 = underlying_tid(self->prog.types, t.type_id)
             let knd: checker.TypeKind = self->prog.types[u].kind
             if knd == checker.TypeKind.Opaque || knd == checker.TypeKind.Effect {
-                b->#push_line("""
-                        (void)arena;
-                        (void)val;
-                        return BATT_TEXT("<opaque>");
-                    """)
+                b->#push_line("    return BATT_TEXT(\"<opaque>\");")
             } else {
                 let elem_key: text = type_helper_key(self->prog.types, val_t(t.type_id))
                 b->#push_line("    return _batt_inspect_#{elem_key}(arena, *val);")
@@ -618,10 +605,7 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
             let u: i64 = underlying_tid(self->prog.types, t.type_id)
             let nt: checker.NamedType = self->prog.types[u]
             if nt.kind == checker.TypeKind.Bool {
-                b->#push_line("""
-                        (void)arena;
-                        return batt_bool_to_text(val);
-                    """)
+                b->#push_line("    return batt_bool_to_text(val);")
             } else if nt.kind == checker.TypeKind.U8 {
                 b->#push_line("    return batt_u8_to_text(arena, val);")
             } else if nt.kind == checker.TypeKind.I64 {
@@ -629,10 +613,7 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
             } else if nt.kind == checker.TypeKind.Text {
                 b->#push_line("    return batt_inspect_text(arena, val);")
             } else if nt.kind == checker.TypeKind.IntEnum {
-                b->#push_line("""
-                        (void)arena;
-                        switch (val) {
-                    """)
+                b->#push_line("    switch (val) {")
                 for ev in nt.enum_values {
                     b->#push_line("    case #{nt.cname}_#{ev.name}: return BATT_TEXT(\"#{nt.name}.#{ev.name}\");")
                 }
@@ -642,11 +623,7 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
                     """)
             } else if nt.kind == checker.TypeKind.Struct {
                 if nt.fields.len() == 0 {
-                    b->#push_line("""
-                            (void)arena;
-                            (void)val;
-                            return BATT_TEXT("#{nt.name} {}");
-                        """)
+                    b->#push_line("    return BATT_TEXT(\"#{nt.name} {}\");")
                 } else {
                     let part_cnt: i64 = nt.fields.len() * 2 + 1
                     b->#push_line("    const batt_text parts[] = {")
@@ -668,10 +645,7 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
                         """)
                 }
             } else if nt.kind == checker.TypeKind.TaggedEnum {
-                b->#push_line("""
-                        (void)arena;
-                        switch (val.tag) {
-                    """)
+                b->#push_line("    switch (val.tag) {")
                 for v in nt.variants {
                     if !v.has_payload {
                         b->#push_line("    case #{nt.cname}_tag_#{v.name}: return BATT_TEXT(\"#{nt.name}.#{v.name}\");")
@@ -690,11 +664,7 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
                         }
                     """)
             } else {
-                b->#push_line("""
-                        (void)arena;
-                        (void)val;
-                        return BATT_TEXT("<opaque>");
-                    """)
+                b->#push_line("    return BATT_TEXT(\"<opaque>\");")
             }
         }
         b->#push_line("}\n")
@@ -842,6 +812,7 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
         if count > 0 { b->#push_text(", ") }
         let mut pname: text = p.name
         if pname.eq("_") {
+            b->#push_text("[[maybe_unused]] ")
             pname = "_batt_unused_#{unused_cnt}"
             unused[unused_cnt] = pname
             unused_cnt = unused_cnt + 1
@@ -853,6 +824,7 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
         if count > 0 { b->#push_text(", ") }
         let mut pname: text = p.name
         if pname.eq("_") {
+            b->#push_text("[[maybe_unused]] ")
             pname = "_batt_unused_#{unused_cnt}"
             unused[unused_cnt] = pname
             unused_cnt = unused_cnt + 1
@@ -895,6 +867,17 @@ fn format_arg_names(ast_sig: ast.Signature, leading: text) -> text {
         count = count + 1
     }
     return b->to_text()
+}
+
+fn func_leading_param_def(types: checker.NamedType[], fi: checker.FuncInfo) -> text {
+    if fi.recv_type_id >= 0 {
+        let cn: text = types[fi.recv_type_id].cname
+        if fi.recv_mutate {
+            return "[[maybe_unused]] batt_arena *arena, [[maybe_unused]] #{cn} *self"
+        }
+        return "[[maybe_unused]] batt_arena *arena, [[maybe_unused]] const #{cn} *self"
+    }
+    return "[[maybe_unused]] batt_arena *arena"
 }
 
 fn func_leading_param(types: checker.NamedType[], fi: checker.FuncInfo) -> text {
@@ -996,11 +979,7 @@ fn Emitter.#emit_struct_ctor(b: mut sb.StrBuf*, nt: checker.NamedType) {
         if i > 0 { b->#push_text(", ") }
         push_param_decl(#b, c_resolved_type(self->prog.types, f.typ), f.name)
     }
-    b->#push_line("""
-        , const char *_batt_file, int _batt_line) {
-            (void)_batt_file;
-            (void)_batt_line;
-        """)
+    b->#push_line(", [[maybe_unused]] const char *_batt_file, [[maybe_unused]] int _batt_line) {")
     for f in nt.fields {
         if is_refined_type(self->prog.types, f.typ) {
             let rkey: text = self->prog.types[f.typ.type_id].slice_key

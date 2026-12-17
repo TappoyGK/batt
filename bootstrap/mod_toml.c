@@ -64,8 +64,7 @@ BATT_DEFINE_MUT_SLICE_SUB(m_toml_Entry, batt_m_toml_Entry)
 BATT_DEFINE_SLICE_AS_RO(m_toml_Entry, batt_m_toml_Entry)
 #endif
 
-batt_m_toml_ParseResult batt_m_toml_parse(batt_arena *arena, batt_text filename, batt_text content) {
-    (void)arena;
+batt_m_toml_ParseResult batt_m_toml_parse([[maybe_unused]] batt_arena *arena, batt_text filename, batt_text content) {
     int64_t n = batt_text_len(content);
     batt_text section = BATT_TEXT("");
     int64_t line_num = INT64_C(1);
@@ -152,8 +151,7 @@ batt_m_toml_ParseResult batt_m_toml_parse(batt_arena *arena, batt_text filename,
     return ((batt_m_toml_ParseResult){ .tag = batt_m_toml_ParseResult_tag_Ok, .data = { .Ok = ((batt_m_toml_Document){ .entries = _batt_as_ro_slice_m_toml_Entry(_batt_mut_slice_sub_m_toml_Entry(entries, INT64_C(0), true, count, __FILE__, __LINE__)) }) } });
 }
 
-static batt_text batt_m_toml_fn_strip_comment(batt_arena *arena, batt_text line) {
-    (void)arena;
+static batt_text batt_m_toml_fn_strip_comment([[maybe_unused]] batt_arena *arena, batt_text line) {
     bool in_str = false;
     bool escaped = false;
     {
@@ -181,8 +179,7 @@ static batt_text batt_m_toml_fn_strip_comment(batt_arena *arena, batt_text line)
     return line;
 }
 
-static batt_m_toml_StrParseResult batt_m_toml_fn_parse_string_at(batt_arena *arena, batt_text s, int64_t start) {
-    (void)arena;
+static batt_m_toml_StrParseResult batt_m_toml_fn_parse_string_at([[maybe_unused]] batt_arena *arena, batt_text s, int64_t start) {
     int64_t n = batt_text_len(s);
     if ((start >= n) || (batt_text_byte(s, start) != ((uint8_t)34))) {
         return ((batt_m_toml_StrParseResult){ .tag = batt_m_toml_StrParseResult_tag_Err, .data = { .Err = BATT_TEXT("expected quoted string") } });
@@ -222,8 +219,7 @@ static batt_m_toml_StrParseResult batt_m_toml_fn_parse_string_at(batt_arena *are
     return ((batt_m_toml_StrParseResult){ .tag = batt_m_toml_StrParseResult_tag_Err, .data = { .Err = BATT_TEXT("unterminated string") } });
 }
 
-static batt_m_toml_StrParseResult batt_m_toml_fn_parse_string_exact(batt_arena *arena, batt_text val) {
-    (void)arena;
+static batt_m_toml_StrParseResult batt_m_toml_fn_parse_string_exact([[maybe_unused]] batt_arena *arena, batt_text val) {
     batt_m_toml_StrParseResult _batt_m_4 = batt_m_toml_fn_parse_string_at(arena, val, INT64_C(0));
     switch (_batt_m_4.tag) {
     case batt_m_toml_StrParseResult_tag_Ok: break;
@@ -240,13 +236,11 @@ static batt_m_toml_StrParseResult batt_m_toml_fn_parse_string_exact(batt_arena *
     return ((batt_m_toml_StrParseResult){ .tag = batt_m_toml_StrParseResult_tag_Ok, .data = { .Ok = parsed } });
 }
 
-static bool batt_m_toml_fn_is_ws(batt_arena *arena, uint8_t b) {
-    (void)arena;
+static bool batt_m_toml_fn_is_ws([[maybe_unused]] batt_arena *arena, uint8_t b) {
     return ((((b == ((uint8_t)32)) || (b == ((uint8_t)9))) || (b == ((uint8_t)13))) || (b == ((uint8_t)10)));
 }
 
-static batt_m_toml_ListParseResult batt_m_toml_fn_parse_string_list(batt_arena *arena, batt_text val) {
-    (void)arena;
+static batt_m_toml_ListParseResult batt_m_toml_fn_parse_string_list([[maybe_unused]] batt_arena *arena, batt_text val) {
     int64_t n = batt_text_len(val);
     if (((n < INT64_C(2)) || (batt_text_byte(val, INT64_C(0)) != ((uint8_t)91))) || (batt_text_byte(val, batt_sub_i64(n, INT64_C(1))) != ((uint8_t)93))) {
         return ((batt_m_toml_ListParseResult){ .tag = batt_m_toml_ListParseResult_tag_Err, .data = { .Err = BATT_TEXT("expected string array [...]") } });

@@ -3,8 +3,7 @@
 #include "mod_diag.h"
 
 
-batt_text batt_m_token_kind_name(batt_arena *arena, batt_m_token_Kind k) {
-    (void)arena;
+batt_text batt_m_token_kind_name([[maybe_unused]] batt_arena *arena, batt_m_token_Kind k) {
     {
         batt_m_token_Kind _batt_m_0 = k;
         switch (_batt_m_0) {
@@ -231,8 +230,7 @@ batt_text batt_m_token_kind_name(batt_arena *arena, batt_m_token_Kind k) {
     }
 }
 
-batt_m_token_Kind batt_m_token_lookup_ident(batt_arena *arena, batt_text s) {
-    (void)arena;
+batt_m_token_Kind batt_m_token_lookup_ident([[maybe_unused]] batt_arena *arena, batt_text s) {
     if (batt_text_eq(s, BATT_TEXT("arena"))) {
         return batt_m_token_Kind_Arena;
     }

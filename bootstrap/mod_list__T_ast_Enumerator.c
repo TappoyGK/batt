@@ -24,8 +24,7 @@ BATT_DEFINE_MUT_SLICE_SUB(m_ast_Enumerator, batt_m_ast_Enumerator)
 BATT_DEFINE_SLICE_AS_RO(m_ast_Enumerator, batt_m_ast_Enumerator)
 #endif
 
-batt_m_list__T_ast_Enumerator_List batt_m_list__T_ast_Enumerator_make(batt_arena *arena, int64_t cap, batt_m_ast_Enumerator dummy) {
-    (void)arena;
+batt_m_list__T_ast_Enumerator_List batt_m_list__T_ast_Enumerator_make([[maybe_unused]] batt_arena *arena, int64_t cap, batt_m_ast_Enumerator dummy) {
     int64_t init_cap = cap;
     if (init_cap < INT64_C(4)) {
         init_cap = INT64_C(4);
@@ -33,9 +32,7 @@ batt_m_list__T_ast_Enumerator_List batt_m_list__T_ast_Enumerator_make(batt_arena
     return ((batt_m_list__T_ast_Enumerator_List){ .data = _batt_new_slice_fill_m_ast_Enumerator(arena, dummy, init_cap, __FILE__, __LINE__), .used = INT64_C(0), .dummy = dummy });
 }
 
-void batt_m_list__T_ast_Enumerator_List_push(batt_arena *arena, batt_m_list__T_ast_Enumerator_List *self, batt_m_ast_Enumerator v) {
-    (void)arena;
-    (void)self;
+void batt_m_list__T_ast_Enumerator_List_push([[maybe_unused]] batt_arena *arena, [[maybe_unused]] batt_m_list__T_ast_Enumerator_List *self, batt_m_ast_Enumerator v) {
     if ((self->used) == ((int64_t)((self->data)).len)) {
         batt_mut_slice_m_ast_Enumerator next = _batt_new_slice_fill_m_ast_Enumerator(arena, (self->dummy), batt_mul_i64(((int64_t)((self->data)).len), INT64_C(2)), __FILE__, __LINE__);
         {
@@ -50,21 +47,15 @@ void batt_m_list__T_ast_Enumerator_List_push(batt_arena *arena, batt_m_list__T_a
     self->used = batt_add_i64((self->used), INT64_C(1));
 }
 
-batt_m_ast_Enumerator batt_m_list__T_ast_Enumerator_List_pop(batt_arena *arena, batt_m_list__T_ast_Enumerator_List *self) {
-    (void)arena;
-    (void)self;
+batt_m_ast_Enumerator batt_m_list__T_ast_Enumerator_List_pop([[maybe_unused]] batt_arena *arena, [[maybe_unused]] batt_m_list__T_ast_Enumerator_List *self) {
     self->used = batt_sub_i64((self->used), INT64_C(1));
     return _batt_mut_slice_get_m_ast_Enumerator((self->data), (self->used), __FILE__, __LINE__);
 }
 
-int64_t batt_m_list__T_ast_Enumerator_List_len(batt_arena *arena, const batt_m_list__T_ast_Enumerator_List *self) {
-    (void)arena;
-    (void)self;
+int64_t batt_m_list__T_ast_Enumerator_List_len([[maybe_unused]] batt_arena *arena, [[maybe_unused]] const batt_m_list__T_ast_Enumerator_List *self) {
     return (self->used);
 }
 
-batt_slice_m_ast_Enumerator batt_m_list__T_ast_Enumerator_List_slice(batt_arena *arena, const batt_m_list__T_ast_Enumerator_List *self) {
-    (void)arena;
-    (void)self;
+batt_slice_m_ast_Enumerator batt_m_list__T_ast_Enumerator_List_slice([[maybe_unused]] batt_arena *arena, [[maybe_unused]] const batt_m_list__T_ast_Enumerator_List *self) {
     return _batt_as_ro_slice_m_ast_Enumerator(_batt_mut_slice_sub_m_ast_Enumerator((self->data), INT64_C(0), true, (self->used), __FILE__, __LINE__));
 }

@@ -4,8 +4,7 @@
 #include "mod_token.h"
 
 
-batt_m_diag_Pos batt_m_ast_expr_pos(batt_arena *arena, batt_m_ast_Expr e) {
-    (void)arena;
+batt_m_diag_Pos batt_m_ast_expr_pos([[maybe_unused]] batt_arena *arena, batt_m_ast_Expr e) {
     {
         batt_m_ast_Expr _batt_m_0 = e;
         switch (_batt_m_0.tag) {
@@ -97,8 +96,7 @@ batt_m_diag_Pos batt_m_ast_expr_pos(batt_arena *arena, batt_m_ast_Expr e) {
     }
 }
 
-batt_m_diag_Pos batt_m_ast_stmt_pos(batt_arena *arena, batt_m_ast_Stmt s) {
-    (void)arena;
+batt_m_diag_Pos batt_m_ast_stmt_pos([[maybe_unused]] batt_arena *arena, batt_m_ast_Stmt s) {
     {
         batt_m_ast_Stmt _batt_m_1 = s;
         switch (_batt_m_1.tag) {

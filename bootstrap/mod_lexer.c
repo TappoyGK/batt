@@ -59,8 +59,7 @@ BATT_DEFINE_MUT_SLICE_GET(m_lexer_InterpFrame, batt_m_lexer_InterpFrame)
 BATT_DEFINE_MUT_SLICE_SET(m_lexer_InterpFrame, batt_m_lexer_InterpFrame)
 #endif
 
-batt_m_lexer_LexResult batt_m_lexer_lex(batt_arena *arena, batt_text filename, batt_text src) {
-    (void)arena;
+batt_m_lexer_LexResult batt_m_lexer_lex([[maybe_unused]] batt_arena *arena, batt_text filename, batt_text src) {
     if (!(batt_m_lexer_is_valid_utf8(arena, src))) {
         return ((batt_m_lexer_LexResult){ .tag = batt_m_lexer_LexResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("source code must be valid UTF-8")) } });
     }
@@ -406,8 +405,7 @@ batt_m_lexer_LexResult batt_m_lexer_lex(batt_arena *arena, batt_text filename, b
     return ((batt_m_lexer_LexResult){ .tag = batt_m_lexer_LexResult_tag_Ok, .data = { .Ok = batt_m_list__T_token_Token_List_slice(arena, &(tokens)) } });
 }
 
-bool batt_m_lexer_is_valid_utf8(batt_arena *arena, batt_text s) {
-    (void)arena;
+bool batt_m_lexer_is_valid_utf8([[maybe_unused]] batt_arena *arena, batt_text s) {
     int64_t n = batt_text_len(s);
     int64_t i = INT64_C(0);
     while (i < n) {
@@ -420,20 +418,17 @@ bool batt_m_lexer_is_valid_utf8(batt_arena *arena, batt_text s) {
     return true;
 }
 
-static bool batt_m_lexer_fn_is_letter(batt_arena *arena, uint8_t b) {
-    (void)arena;
+static bool batt_m_lexer_fn_is_letter([[maybe_unused]] batt_arena *arena, uint8_t b) {
     int64_t v = batt_u8_to_i64(b);
     return (((((v >= INT64_C(65)) && (v <= INT64_C(90)))) || (((v >= INT64_C(97)) && (v <= INT64_C(122))))) || (b == ((uint8_t)95)));
 }
 
-static bool batt_m_lexer_fn_is_digit(batt_arena *arena, uint8_t b) {
-    (void)arena;
+static bool batt_m_lexer_fn_is_digit([[maybe_unused]] batt_arena *arena, uint8_t b) {
     int64_t v = batt_u8_to_i64(b);
     return ((v >= INT64_C(48)) && (v <= INT64_C(57)));
 }
 
-static int64_t batt_m_lexer_fn_utf8_seq_len(batt_arena *arena, batt_text s, int64_t i) {
-    (void)arena;
+static int64_t batt_m_lexer_fn_utf8_seq_len([[maybe_unused]] batt_arena *arena, batt_text s, int64_t i) {
     int64_t n = batt_text_len(s);
     if (i >= n) {
         return INT64_C(0);
@@ -496,14 +491,12 @@ static int64_t batt_m_lexer_fn_utf8_seq_len(batt_arena *arena, batt_text s, int6
     return INT64_C(0);
 }
 
-static batt_text batt_m_lexer_fn_single_byte_text(batt_arena *arena, uint8_t b) {
-    (void)arena;
+static batt_text batt_m_lexer_fn_single_byte_text([[maybe_unused]] batt_arena *arena, uint8_t b) {
     batt_slice_u8 arr = _batt_as_ro_slice_u8(_batt_new_slice_copy_u8(arena, (const uint8_t[]){ b }, 1));
     return batt_u8_slice_to_text(arena, arr);
 }
 
-static bool batt_m_lexer_fn_has_prefix_at(batt_arena *arena, batt_text src, int64_t pos, batt_text prefix) {
-    (void)arena;
+static bool batt_m_lexer_fn_has_prefix_at([[maybe_unused]] batt_arena *arena, batt_text src, int64_t pos, batt_text prefix) {
     int64_t plen = batt_text_len(prefix);
     if (batt_add_i64(pos, plen) > batt_text_len(src)) {
         return false;
@@ -521,8 +514,7 @@ static bool batt_m_lexer_fn_has_prefix_at(batt_arena *arena, batt_text src, int6
     return true;
 }
 
-static int64_t batt_m_lexer_fn_skip_ws_inline(batt_arena *arena, batt_text src, int64_t start_i) {
-    (void)arena;
+static int64_t batt_m_lexer_fn_skip_ws_inline([[maybe_unused]] batt_arena *arena, batt_text src, int64_t start_i) {
     int64_t n = batt_text_len(src);
     int64_t i = start_i;
     while ((i < n) && (((batt_text_byte(src, i) == ((uint8_t)32)) || (batt_text_byte(src, i) == ((uint8_t)9))))) {
@@ -531,13 +523,11 @@ static int64_t batt_m_lexer_fn_skip_ws_inline(batt_arena *arena, batt_text src, 
     return i;
 }
 
-static bool batt_m_lexer_fn_is_triple_at(batt_arena *arena, batt_text src, int64_t pos, uint8_t q) {
-    (void)arena;
+static bool batt_m_lexer_fn_is_triple_at([[maybe_unused]] batt_arena *arena, batt_text src, int64_t pos, uint8_t q) {
     return ((((batt_add_i64(pos, INT64_C(2)) < batt_text_len(src)) && (batt_text_byte(src, pos) == q)) && (batt_text_byte(src, batt_add_i64(pos, INT64_C(1))) == q)) && (batt_text_byte(src, batt_add_i64(pos, INT64_C(2))) == q));
 }
 
-static int64_t batt_m_lexer_fn_skip_raw_multiline_end(batt_arena *arena, batt_text src, int64_t start_i) {
-    (void)arena;
+static int64_t batt_m_lexer_fn_skip_raw_multiline_end([[maybe_unused]] batt_arena *arena, batt_text src, int64_t start_i) {
     int64_t n = batt_text_len(src);
     int64_t i = start_i;
     if ((((i < n) && (batt_text_byte(src, i) == ((uint8_t)13))) && (batt_add_i64(i, INT64_C(1)) < n)) && (batt_text_byte(src, batt_add_i64(i, INT64_C(1))) == ((uint8_t)10))) {
@@ -563,8 +553,7 @@ static int64_t batt_m_lexer_fn_skip_raw_multiline_end(batt_arena *arena, batt_te
     return n;
 }
 
-static int64_t batt_m_lexer_fn_skip_interp_expr(batt_arena *arena, batt_text src, int64_t start_i) {
-    (void)arena;
+static int64_t batt_m_lexer_fn_skip_interp_expr([[maybe_unused]] batt_arena *arena, batt_text src, int64_t start_i) {
     int64_t n = batt_text_len(src);
     int64_t i = start_i;
     int64_t depth = INT64_C(1);
@@ -626,8 +615,7 @@ static int64_t batt_m_lexer_fn_skip_interp_expr(batt_arena *arena, batt_text src
     return i;
 }
 
-static int64_t batt_m_lexer_fn_skip_multiline_tpl_end(batt_arena *arena, batt_text src, int64_t start_i) {
-    (void)arena;
+static int64_t batt_m_lexer_fn_skip_multiline_tpl_end([[maybe_unused]] batt_arena *arena, batt_text src, int64_t start_i) {
     int64_t n = batt_text_len(src);
     int64_t i = start_i;
     if ((((i < n) && (batt_text_byte(src, i) == ((uint8_t)13))) && (batt_add_i64(i, INT64_C(1)) < n)) && (batt_text_byte(src, batt_add_i64(i, INT64_C(1))) == ((uint8_t)10))) {
@@ -670,8 +658,7 @@ static int64_t batt_m_lexer_fn_skip_multiline_tpl_end(batt_arena *arena, batt_te
     return n;
 }
 
-static batt_m_lexer_IndentScanRes batt_m_lexer_fn_find_multiline_close_indent(batt_arena *arena, batt_text src, int64_t start_i, batt_m_diag_Pos tok_pos) {
-    (void)arena;
+static batt_m_lexer_IndentScanRes batt_m_lexer_fn_find_multiline_close_indent([[maybe_unused]] batt_arena *arena, batt_text src, int64_t start_i, batt_m_diag_Pos tok_pos) {
     int64_t n = batt_text_len(src);
     int64_t i = start_i;
     bool at_line_start = true;
@@ -707,8 +694,7 @@ static batt_m_lexer_IndentScanRes batt_m_lexer_fn_find_multiline_close_indent(ba
     return ((batt_m_lexer_IndentScanRes){ .ok = false, .indent = BATT_TEXT(""), .err = batt_m_diag_make(arena, tok_pos, BATT_TEXT("unterminated multiline string literal")) });
 }
 
-static batt_m_lexer_StrScanRes batt_m_lexer_fn_scan_raw_multiline(batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t start_line, batt_m_diag_Pos tok_pos) {
-    (void)arena;
+static batt_m_lexer_StrScanRes batt_m_lexer_fn_scan_raw_multiline([[maybe_unused]] batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t start_line, batt_m_diag_Pos tok_pos) {
     int64_t n = batt_text_len(src);
     int64_t i = start_i;
     int64_t line = start_line;
@@ -790,8 +776,7 @@ static batt_m_lexer_StrScanRes batt_m_lexer_fn_scan_raw_multiline(batt_arena *ar
     return ((batt_m_lexer_StrScanRes){ .ok = true, .hit_interp = false, .lit = batt_m_strbuf_StrBuf_to_text(arena, &(b)), .next_i = end_i, .next_line = end_line, .next_col = end_col, .err = batt_m_diag_make(arena, tok_pos, BATT_TEXT("")) });
 }
 
-static batt_m_lexer_StrScanRes batt_m_lexer_fn_scan_multiline_part(batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t start_line, int64_t start_col, batt_m_diag_Pos tok_pos, batt_text indent_prefix, bool init_at_line_start, bool init_has_prev_line) {
-    (void)arena;
+static batt_m_lexer_StrScanRes batt_m_lexer_fn_scan_multiline_part([[maybe_unused]] batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t start_line, int64_t start_col, batt_m_diag_Pos tok_pos, batt_text indent_prefix, bool init_at_line_start, bool init_has_prev_line) {
     int64_t n = batt_text_len(src);
     int64_t indent_len = batt_text_len(indent_prefix);
     batt_m_strbuf_StrBuf b = _batt_call_fn_batt_m_strbuf_with_cap(arena, INT64_C(64), __FILE__, __LINE__);
@@ -898,8 +883,7 @@ static batt_m_lexer_StrScanRes batt_m_lexer_fn_scan_multiline_part(batt_arena *a
     return ((batt_m_lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = i, .next_line = line, .next_col = col, .err = batt_m_diag_make(arena, tok_pos, BATT_TEXT("unterminated multiline string literal")) });
 }
 
-static batt_m_lexer_StrScanRes batt_m_lexer_fn_scan_string_part(batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t line, int64_t start_col, batt_m_diag_Pos tok_pos) {
-    (void)arena;
+static batt_m_lexer_StrScanRes batt_m_lexer_fn_scan_string_part([[maybe_unused]] batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t line, int64_t start_col, batt_m_diag_Pos tok_pos) {
     int64_t n = batt_text_len(src);
     batt_m_strbuf_StrBuf b = _batt_call_fn_batt_m_strbuf_with_cap(arena, INT64_C(32), __FILE__, __LINE__);
     int64_t i = start_i;
