@@ -254,7 +254,7 @@ fn run_emit_bp(cli: mut Cli*, fs: mut Fs*; bp_path: text) -> i64 {
     return 1
 }
 
-fn emit_loaded_source(cli: mut Cli*, fs: mut Fs*; sf: ast.SourceFile, main_path: text, m: manifest.Manifest) -> i64 {
+fn emit_loaded_source(cli: mut Cli*, fs: mut Fs*; sf: ast.SourceFile, main_path: text, m: manifest.Manifest, out_dir: text) -> i64 {
     let bp_p: text = manifest.bp_path(m)
     let ReadResult.Ok(bp_src) = fs->#read_file(bp_p) else {
         ReadResult.NotFound => {
@@ -284,14 +284,48 @@ fn emit_loaded_source(cli: mut Cli*, fs: mut Fs*; sf: ast.SourceFile, main_path:
             return 1
         }
     }
+    fs->#mkdir_all(out_dir)
     let hdr_name: text = "#{m.name}.h"
-    cli->#print(codegen.emit_source(prog, hdr_name, false))
+    let plat_hdr_name: text = "_batt_plat.h"
+    let IoStatus.Ok = fs->#write_file(sb.path_join(out_dir, hdr_name), codegen.emit_header(pf, false)) else {
+        cli->#eprintln("error: failed to write generated header")
+        return 1
+    }
+    let IoStatus.Ok = fs->#write_file(sb.path_join(out_dir, plat_hdr_name), codegen.emit_platform_header(prog, hdr_name, false)) else {
+        cli->#eprintln("error: failed to write platform header")
+        return 1
+    }
+    let mut mi: i64 = 0
+    while mi < prog.modules.len() {
+        let mod_h_file: text = "mod_#{prog.modules[mi].name}.h"
+        let mod_h: text = codegen.emit_module_header(prog, plat_hdr_name, mi, false)
+        let IoStatus.Ok = fs->#write_file(sb.path_join(out_dir, mod_h_file), mod_h) else {
+            cli->#eprintln("error: failed to write generated module header")
+            return 1
+        }
+        let mod_c_file: text = "mod_#{prog.modules[mi].name}.c"
+        let mod_c: text = codegen.emit_module_source(prog, plat_hdr_name, mi, false)
+        let IoStatus.Ok = fs->#write_file(sb.path_join(out_dir, mod_c_file), mod_c) else {
+            cli->#eprintln("error: failed to write generated module C file")
+            return 1
+        }
+        mi = mi + 1
+    }
+    let main_c: text = codegen.emit_main_source(prog, plat_hdr_name, false)
+    let IoStatus.Ok = fs->#write_file(sb.path_join(out_dir, "main.c"), main_c) else {
+        cli->#eprintln("error: failed to write generated main.c")
+        return 1
+    }
     return 0
 }
 
-fn run_emit(cli: mut Cli*, fs: mut Fs*, env: mut Env*; target: text, plat_paths: text[]) -> i64 {
+fn run_emit(cli: mut Cli*, fs: mut Fs*, env: mut Env*; target: text, plat_paths: text[], out_dir: text) -> i64 {
     if target.ends_with(".bp") {
         return run_emit_bp(#cli, #fs; target)
+    }
+    if out_dir.len() == 0 {
+        cli->#eprintln("usage: batt emit -o <dir> [-P <dir>] <file.bt>")
+        return 2
     }
     arena {
         let ReadResult.Ok(content) = fs->#read_file(target) else {
@@ -320,7 +354,7 @@ fn run_emit(cli: mut Cli*, fs: mut Fs*, env: mut Env*; target: text, plat_paths:
                 return 1
             }
         }
-        return emit_loaded_source(#cli, #fs; sf, target, m)
+        return emit_loaded_source(#cli, #fs; sf, target, m, out_dir)
     }
     return 1
 }
@@ -531,6 +565,25 @@ fn compile_unit_cached(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*; cache_dir: t
     return obj_path
 }
 
+fn mark_mod_deps(prog: checker.CheckedProgram, uses: ast.UseDecl[], used: mut bool[]) {
+    let mut i: i64 = 0
+    while i < uses.len() {
+        let uname: text = uses[i].name
+        let mut j: i64 = 0
+        while j < prog.modules.len() {
+            if prog.modules[j].name.eq(uname) {
+                if !used[j] {
+                    used[j] = true
+                    mark_mod_deps(prog, prog.modules[j].mod_ast.header.uses, #used)
+                }
+                break
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+}
+
 fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*; opts: BuildOpts, out_path: text, tmp_dir: text) -> i64 {
     let ReadResult.Ok(src_content) = fs->#read_file(opts.target) else {
         ReadResult.NotFound => {
@@ -589,18 +642,30 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
     }
 
     let hdr_name: text = "#{m.name}.h"
-    let common_name: text = "_batt_common.h"
+    let plat_hdr_name: text = "_batt_plat.h"
     let hdr_path: text = sb.path_join(tmp_dir, hdr_name)
-    let common_path: text = sb.path_join(tmp_dir, common_name)
+    let plat_hdr_path: text = sb.path_join(tmp_dir, plat_hdr_name)
     let hdr_code: text = codegen.emit_header(pf, true)
-    let common_code: text = codegen.emit_common_header(prog, hdr_name, true)
+    let plat_hdr_code: text = codegen.emit_platform_header(prog, hdr_name, true)
     let IoStatus.Ok = fs->#write_file(hdr_path, hdr_code) else {
         cli->#eprintln("error: failed to write generated header")
         return 1
     }
-    let IoStatus.Ok = fs->#write_file(common_path, common_code) else {
-        cli->#eprintln("error: failed to write common header")
+    let IoStatus.Ok = fs->#write_file(plat_hdr_path, plat_hdr_code) else {
+        cli->#eprintln("error: failed to write platform header")
         return 1
+    }
+    let mod_hdr_codes: mut text[] = new [""; prog.modules.len()]
+    let mut mhi: i64 = 0
+    while mhi < prog.modules.len() {
+        let mh_name: text = "mod_#{prog.modules[mhi].name}.h"
+        let mh_code: text = codegen.emit_module_header(prog, plat_hdr_name, mhi, true)
+        mod_hdr_codes[mhi] = mh_code
+        let IoStatus.Ok = fs->#write_file(sb.path_join(tmp_dir, mh_name), mh_code) else {
+            cli->#eprintln("error: failed to write module header")
+            return 1
+        }
+        mhi = mhi + 1
     }
 
     let osn: text = env->os_name()
@@ -612,7 +677,7 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
     }
     let cache_dir: text = resolve_cache_dir(#fs, #env;)
     let mut hdr_hash: HashState = make_hash()
-    hdr_hash.#update_text("batt_obj_v1")
+    hdr_hash.#update_text("batt_obj_v2")
     hdr_hash.#update_text(osn)
     if opts.no_contracts { hdr_hash.#update_text("NC") }
     if opts.unchecked { hdr_hash.#update_text("UC") }
@@ -623,18 +688,34 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
     }
     hdr_hash.#update_text(hdr_code)
 
-    let mut mod_base_hash: HashState = hdr_hash
-    mod_base_hash.#update_text(common_code)
+    let mut plat_base_hash: HashState = hdr_hash
+    plat_base_hash.#update_text(plat_hdr_code)
 
     let mut objs: mut text[] = new [""; 16]
     let mut obj_cnt: i64 = 0
 
-    // 1. Compile each batt module into its own cached .o
+    // 1. Compile each batt module into its own cached .o (hashed only by its transitive module headers)
     let mut mi: i64 = 0
     while mi < prog.modules.len() {
-        let mod_c: text = codegen.emit_module_source(prog, common_name, mi, true)
+        let used: mut bool[] = new [false; prog.modules.len()]
+        used[mi] = true
+        mark_mod_deps(prog, prog.modules[mi].mod_ast.header.uses, #used)
+        let mut ufi: i64 = 0
+        while ufi < prog.modules[mi].mod_ast.files.len() {
+            mark_mod_deps(prog, prog.modules[mi].mod_ast.files[ufi].uses, #used)
+            ufi = ufi + 1
+        }
+        let mut mod_hash: HashState = plat_base_hash
+        let mut di: i64 = 0
+        while di < prog.modules.len() {
+            if used[di] {
+                mod_hash.#update_text(mod_hdr_codes[di])
+            }
+            di = di + 1
+        }
+        let mod_c: text = codegen.emit_module_source(prog, plat_hdr_name, mi, true)
         let unit_name: text = "mod_#{prog.modules[mi].name}"
-        let obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, unit_name, mod_c, "", mod_base_hash, opts, flags.cflags)
+        let obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, unit_name, mod_c, "", mod_hash, opts, flags.cflags)
         if obj.len() == 0 {
             return 1
         }
@@ -644,8 +725,18 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
     }
 
     // 2. Compile main translation unit into cached .o
-    let main_c: text = codegen.emit_main_source(prog, common_name, true)
-    let main_obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, "main", main_c, "", mod_base_hash, opts, flags.cflags)
+    let main_used: mut bool[] = new [false; prog.modules.len()]
+    mark_mod_deps(prog, prog.source_file.uses, #main_used)
+    let mut main_hash: HashState = plat_base_hash
+    let mut mdi: i64 = 0
+    while mdi < prog.modules.len() {
+        if main_used[mdi] {
+            main_hash.#update_text(mod_hdr_codes[mdi])
+        }
+        mdi = mdi + 1
+    }
+    let main_c: text = codegen.emit_main_source(prog, plat_hdr_name, true)
+    let main_obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, "main", main_c, "", main_hash, opts, flags.cflags)
     if main_obj.len() == 0 {
         return 1
     }
@@ -853,6 +944,7 @@ fn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64 
         let mut cap: i64 = 4
         let mut ppaths: mut text[] = new [""; cap]
         let mut pcnt: i64 = 0
+        let mut out_dir: text = ""
         let mut target: text = ""
         let mut i: i64 = 1
         while i < argc {
@@ -872,16 +964,19 @@ fn app_main(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;) -> i64 
                 ppaths[pcnt] = cli->arg(i + 1)
                 pcnt = pcnt + 1
                 i = i + 2
+            } else if a.eq("-o") && i + 1 < argc {
+                out_dir = cli->arg(i + 1)
+                i = i + 2
             } else {
                 target = a
                 i = i + 1
             }
         }
         if target.len() == 0 {
-            cli->#eprintln("usage: batt emit [-P <dir>] <file.bt|file.bp>")
+            cli->#eprintln("usage: batt emit [-o <dir>] [-P <dir>] <file.bt|file.bp>")
             return 2
         }
-        return run_emit(#cli, #fs, #env; target, ppaths[0:pcnt])
+        return run_emit(#cli, #fs, #env; target, ppaths[0:pcnt], out_dir)
     }
     if cmd.eq("build") {
         let opts: BuildOpts = parse_build_opts(#cli; 1, argc, true)

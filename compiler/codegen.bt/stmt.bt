@@ -33,6 +33,16 @@ fn Emitter.#emit_block_stmts(b: mut sb.StrBuf*, stmts: ast.Stmt[], indent: text)
     self->#pop_scope()
 }
 
+fn stmts_end_with_return_or_continue(stmts: ast.Stmt[]) -> bool {
+    if stmts.len() == 0 {
+        return false
+    }
+    match stmts[stmts.len() - 1] {
+        ast.Stmt.Return(_) | ast.Stmt.Continue(_) => { return true }
+        _ => { return false }
+    }
+}
+
 fn strip_outer_parens(s: text) -> text {
     if s.len() >= 2 && s.byte(0) == '(' && s.byte(s.len() - 1) == ')' {
         return s[1:s.len() - 1]
@@ -142,7 +152,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             let mut code: text = val.code
             if has_exp {
                 final_t = target_t
-                code = self->adapt_slice_ro(val.code, val.typ, target_t)
+                code = self->#adapt_slice_ro(val.code, val.typ, target_t)
             }
             push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
             b->#push_text(indent)
@@ -171,6 +181,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                             let idx_r: EmittedExpr = self->#emit_expr(idx_e)
                             let elem_t: checker.Type = val_t(ft.type_id)
                             let val_code: text = self->#emit_expr_as(s.value, elem_t)
+                            self->#use_slice_op("mut_set", "BATT_DEFINE_MUT_SLICE_SET", ft.type_id)
                             let sk: text = self->prog.types[ft.type_id].slice_key
                             if is_refined_type(self->prog.types, elem_t) {
                                 b->#push_line("#{indent}{")
@@ -198,6 +209,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     let elem_t: checker.Type = val_t(st.type_id)
                     let idx_r: EmittedExpr = self->#emit_expr(ix.index)
                     let val_code: text = self->#emit_expr_as(s.value, elem_t)
+                    self->#use_slice_op("mut_set", "BATT_DEFINE_MUT_SLICE_SET", st.type_id)
                     let sk: text = self->prog.types[st.type_id].slice_key
                     if is_refined_type(self->prog.types, elem_t) {
                         b->#push_line("#{indent}{")
@@ -296,14 +308,18 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                         si = si + 1
                     }
                     self->#pop_scope()
-                    b->#push_line("#{arm_ind}break;")
+                    if !stmts_end_with_return_or_continue(arm.body->stmts) {
+                        b->#push_line("#{arm_ind}break;")
+                    }
                     b->#push_line("#{indent}}")
                     ai = ai + 1
                 }
             } else {
                 b->#push_line("#{indent}default: {")
                 self->#emit_block_stmts(#b, s.else_block->stmts, arm_ind)
-                b->#push_line("#{arm_ind}break;")
+                if !stmts_end_with_return_or_continue(s.else_block->stmts) {
+                    b->#push_line("#{arm_ind}break;")
+                }
                 b->#push_line("#{indent}}")
             }
             b->#push_line("#{indent}}")
@@ -359,7 +375,9 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             self->arena_mark_cnt = self->arena_mark_cnt + 1
             self->#emit_block_stmts(#b, s.body->stmts, inner)
             self->arena_mark_cnt = self->arena_mark_cnt - 1
-            b->#push_line("#{inner}batt_arena_leave(arena, #{mark_name});")
+            if !stmts_end_with_return_or_continue(s.body->stmts) {
+                b->#push_line("#{inner}batt_arena_leave(arena, #{mark_name});")
+            }
             b->#push_line("#{indent}}")
         }
         ast.Stmt.Break(pos) => {
@@ -431,7 +449,9 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     si = si + 1
                 }
                 self->#pop_scope()
-                b->#push_line("#{body_ind}break;")
+                if !stmts_end_with_return_or_continue(arm.body->stmts) {
+                    b->#push_line("#{body_ind}break;")
+                }
                 b->#push_line("#{inner}}")
                 ai = ai + 1
             }
