@@ -1049,8 +1049,8 @@ static void batt_m_checker_Checker_declare_operation(batt_arena *arena, batt_m_c
         return;
     }
     batt_m_checker_NamedType nt = _batt_mut_slice_get_m_checker_NamedType(self->types, tid, __FILE__, __LINE__);
-    if ((nt.kind != batt_m_checker_TypeKind_Opaque) && (nt.kind != batt_m_checker_TypeKind_Effect)) {
-        batt_m_checker_Checker_fail(arena, self, d.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot declare operations on type '"), d.type_name, BATT_TEXT("'") }, 3));
+    if (nt.kind != batt_m_checker_TypeKind_Effect) {
+        batt_m_checker_Checker_fail(arena, self, d.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("platform operations can only be declared on effect types (got '"), d.type_name, BATT_TEXT("')") }, 3));
         return;
     }
     if (batt_m_checker_fn_find_op(arena, nt, d.name) >= INT64_C(0)) {
@@ -1336,7 +1336,7 @@ static void batt_m_checker_Checker_check_module(batt_arena *arena, batt_m_checke
             if (self->has_err) {
                 return;
             }
-            self->cur_allow_platform = ((batt_text_len(sf.platform_name) > INT64_C(0)) || (batt_text_len(hf.platform_name) > INT64_C(0)));
+            self->cur_allow_platform = (batt_text_len(sf.platform_name) > INT64_C(0));
             batt_m_checker_Checker_resolve_refined_bases(arena, self, sf.types);
             if (self->has_err) {
                 return;
@@ -1366,7 +1366,7 @@ static void batt_m_checker_Checker_check_module(batt_arena *arena, batt_m_checke
         for (size_t _batt_i_44 = 0; _batt_i_44 < _batt_it_44.len; _batt_i_44++) {
             batt_m_ast_SourceFile sf = _batt_it_44.ptr[_batt_i_44];
             batt_m_checker_Checker_set_uses(arena, self, sf.uses);
-            self->cur_allow_platform = ((batt_text_len(sf.platform_name) > INT64_C(0)) || (batt_text_len(hf.platform_name) > INT64_C(0)));
+            self->cur_allow_platform = (batt_text_len(sf.platform_name) > INT64_C(0));
             batt_m_checker_Checker_check_refined_predicates(arena, self, sf.types);
             if (self->has_err) {
                 return;
@@ -1424,7 +1424,7 @@ static void batt_m_checker_Checker_check_module(batt_arena *arena, batt_m_checke
         for (size_t _batt_i_46 = 0; _batt_i_46 < _batt_it_46.len; _batt_i_46++) {
             batt_m_ast_SourceFile sf = _batt_it_46.ptr[_batt_i_46];
             batt_m_checker_Checker_set_uses(arena, self, sf.uses);
-            self->cur_allow_platform = ((batt_text_len(sf.platform_name) > INT64_C(0)) || (batt_text_len(hf.platform_name) > INT64_C(0)));
+            self->cur_allow_platform = (batt_text_len(sf.platform_name) > INT64_C(0));
             {
                 batt_slice_m_ast_FuncDecl _batt_it_47 = sf.funcs;
                 for (size_t _batt_i_47 = 0; _batt_i_47 < _batt_it_47.len; _batt_i_47++) {
@@ -1531,7 +1531,7 @@ static void batt_m_checker_Checker_check_module(batt_arena *arena, batt_m_checke
         for (size_t _batt_i_50 = 0; _batt_i_50 < _batt_it_50.len; _batt_i_50++) {
             batt_m_ast_SourceFile sf = _batt_it_50.ptr[_batt_i_50];
             batt_m_checker_Checker_set_uses(arena, self, sf.uses);
-            self->cur_allow_platform = ((batt_text_len(sf.platform_name) > INT64_C(0)) || (batt_text_len(hf.platform_name) > INT64_C(0)));
+            self->cur_allow_platform = (batt_text_len(sf.platform_name) > INT64_C(0));
             batt_slice_i64 all_ids = _batt_mut_slice_get_m_checker_ModuleInfo(self->modules, mi_idx, __FILE__, __LINE__).all_func_ids;
             {
                 batt_slice_m_ast_FuncDecl _batt_it_51 = sf.funcs;

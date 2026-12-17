@@ -549,8 +549,8 @@ fn Checker.#declare_operation(d: ast.OperationDecl) {
         return
     }
     let nt: NamedType = self->types[tid]
-    if nt.kind != TypeKind.Opaque && nt.kind != TypeKind.Effect {
-        self->#fail(d.pos, "cannot declare operations on type '#{d.type_name}'")
+    if nt.kind != TypeKind.Effect {
+        self->#fail(d.pos, "platform operations can only be declared on effect types (got '#{d.type_name}')")
         return
     }
     if find_op(nt, d.name) >= 0 {
@@ -760,7 +760,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     for sf in mod_ast.files {
         self->#set_uses(sf.uses)
         if self->has_err { return }
-        self->cur_allow_platform = sf.platform_name.len() > 0 || hf.platform_name.len() > 0
+        self->cur_allow_platform = sf.platform_name.len() > 0
         self->#resolve_refined_bases(sf.types)
         if self->has_err { return }
         self->#resolve_struct_fields(sf.structs)
@@ -778,7 +778,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     if self->has_err { return }
     for sf in mod_ast.files {
         self->#set_uses(sf.uses)
-        self->cur_allow_platform = sf.platform_name.len() > 0 || hf.platform_name.len() > 0
+        self->cur_allow_platform = sf.platform_name.len() > 0
         self->#check_refined_predicates(sf.types)
         if self->has_err { return }
     }
@@ -845,7 +845,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     let pub_implemented: mut bool[] = new [false; hf.func_sigs.len()]
     for sf in mod_ast.files {
         self->#set_uses(sf.uses)
-        self->cur_allow_platform = sf.platform_name.len() > 0 || hf.platform_name.len() > 0
+        self->cur_allow_platform = sf.platform_name.len() > 0
         for fd in sf.funcs {
             let sig: ResolvedSig = self->#resolve_signature(fd.sig)
             if self->has_err { return }
@@ -966,7 +966,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     // 8. Check function bodies per implementation file (with per-file uses)
     for sf in mod_ast.files {
         self->#set_uses(sf.uses)
-        self->cur_allow_platform = sf.platform_name.len() > 0 || hf.platform_name.len() > 0
+        self->cur_allow_platform = sf.platform_name.len() > 0
         let all_ids: i64[] = self->modules[mi_idx].all_func_ids
         for fd in sf.funcs {
             for fid in all_ids {

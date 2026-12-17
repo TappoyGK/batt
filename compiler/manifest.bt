@@ -249,6 +249,9 @@ fn parse_manifest(filename: text, content: text) -> ManifestResult {
         if entry_file.len() == 0 {
             return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "missing required field 'app.entry'"))
         }
+        if !entry_file.ends_with(".btp") {
+            return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "app.entry must be a '.btp' file"))
+        }
         if platform_name.len() == 0 {
             return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "missing required field 'app.platform'"))
         }
