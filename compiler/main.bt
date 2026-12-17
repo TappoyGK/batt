@@ -9,6 +9,10 @@ use loader
 use checker
 use codegen
 use list(T = text) as text_list
+use list(T = manifest.Manifest) as manifest_list
+use list(T = loader.SourceEntry) as src_entry_list
+use list(T = loader.ModuleSource) as mod_src_list
+use list(T = loader.EmbedAsset) as embed_list
 
 fn print_usage(cli: mut Cli*;) {
     cli->#eprintln("""
@@ -107,6 +111,247 @@ fn inspect_parse(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
     return 0
 }
 
+struct GraphBuilder {
+    visiting: text_list.List,
+    pkgs: manifest_list.List,
+    has_err: bool,
+    err: diag.Diag,
+}
+
+fn contains_str(arr: text[], s: text) -> bool {
+    for x in arr {
+        if x.eq(s) { return true }
+    }
+    return false
+}
+
+fn find_manifest_idx(pkgs: manifest.Manifest[], name: text) -> i64 {
+    for i, p in pkgs {
+        if p.name.eq(name) { return i }
+    }
+    return -1
+}
+
+fn load_manifest_io(fs: mut Fs*; target: text) -> manifest.ManifestResult {
+    let mut t: text = target
+    if t.len() == 0 {
+        t = "."
+    }
+    let mut manifest_path: text = ""
+    let mut dir: text = ""
+    match fs->stat(t) {
+        PathKind.Dir => {
+            dir = t
+            manifest_path = sb.path_join(t, "batt.toml")
+        }
+        PathKind.File => {
+            manifest_path = t
+            dir = sb.path_dir(t)
+        }
+        PathKind.Missing | PathKind.Other => {
+            return manifest.ManifestResult.Err(diag.make(diag.make_pos(t, 0, 0), "package path not found (expected directory containing batt.toml)"))
+        }
+    }
+    let ReadResult.Ok(content) = fs->#read_file(manifest_path) else {
+        ReadResult.NotFound => {
+            return manifest.ManifestResult.Err(diag.make(diag.make_pos(manifest_path, 0, 0), "batt.toml not found"))
+        }
+        ReadResult.IoError => {
+            return manifest.ManifestResult.Err(diag.make(diag.make_pos(manifest_path, 0, 0), "failed to read batt.toml"))
+        }
+    }
+    let manifest.ManifestResult.Ok(m) = manifest.parse_manifest(manifest_path, content) else {
+        manifest.ManifestResult.Err(d) => {
+            return manifest.ManifestResult.Err(d)
+        }
+    }
+    return manifest.ManifestResult.Ok(manifest.with_dir(m, dir))
+}
+
+fn load_dep_rec(fs: mut Fs*; gb: mut GraphBuilder*, dep_name: text, dep_dir: text) {
+    if gb->has_err { return }
+    if contains_str(gb->visiting.slice(), dep_name) {
+        gb->has_err = true
+        gb->err = diag.make(diag.make_pos(dep_dir, 0, 0), "cyclic package dependency involving '#{dep_name}'")
+        return
+    }
+    if find_manifest_idx(gb->pkgs.slice(), dep_name) >= 0 {
+        return
+    }
+    let manifest.ManifestResult.Ok(m) = load_manifest_io(#fs; dep_dir) else {
+        manifest.ManifestResult.Err(d) => {
+            gb->has_err = true
+            gb->err = d
+            return
+        }
+    }
+    if !m.name.eq(dep_name) {
+        gb->has_err = true
+        gb->err = diag.make(diag.make_pos(sb.path_join(dep_dir, "batt.toml"), 0, 0), "dependency '#{dep_name}' points to package named '#{m.name}'")
+        return
+    }
+    gb->visiting.#push(dep_name)
+    for d in m.deps {
+        load_dep_rec(#fs; #gb, d.name, sb.path_join(m.dir, d.path))
+        if gb->has_err { return }
+    }
+    gb->visiting.#pop()
+    gb->pkgs.#push(m)
+}
+
+fn load_graph_io(fs: mut Fs*; target: text) -> manifest.GraphResult {
+    let manifest.ManifestResult.Ok(root) = load_manifest_io(#fs; target) else {
+        manifest.ManifestResult.Err(d) => {
+            return manifest.GraphResult.Err(d)
+        }
+    }
+    let gb: mut GraphBuilder* = new GraphBuilder {
+        visiting: text_list.make(16, ""),
+        pkgs: manifest_list.make(16, manifest.empty_manifest()),
+        has_err: false,
+        err: diag.make(diag.make_pos("", 0, 0), ""),
+    }
+    gb->visiting.#push(root.name)
+    for d in root.deps {
+        load_dep_rec(#fs; #gb, d.name, sb.path_join(root.dir, d.path))
+        if gb->has_err {
+            return manifest.GraphResult.Err(gb->err)
+        }
+    }
+    return manifest.build_graph(root, gb->pkgs.slice())
+}
+
+fn resolve_build_flags_io(proc: mut Proc*; m: manifest.Manifest, os_name: text) -> manifest.FlagsResult {
+    let cfg: manifest.BuildConfig = manifest.effective_build(m, os_name)
+    let mut cflags: text[] = new []
+    let mut ldflags: text[] = new []
+    for pkg in cfg.pkg_config {
+        let c_argv: text[] = new ["pkg-config", "--cflags", pkg]
+        let c_out: ProcOutput = proc->#exec(c_argv)
+        if c_out.exit_code != 0 {
+            return manifest.FlagsResult.Err(diag.make(diag.make_pos("", 0, 0), "pkg-config --cflags #{pkg} failed: #{sb.text_trim(c_out.err)}"))
+        }
+        cflags = manifest.concat_text_slices(cflags, manifest.split_fields(c_out.out))
+
+        let l_argv: text[] = new ["pkg-config", "--libs", pkg]
+        let l_out: ProcOutput = proc->#exec(l_argv)
+        if l_out.exit_code != 0 {
+            return manifest.FlagsResult.Err(diag.make(diag.make_pos("", 0, 0), "pkg-config --libs #{pkg} failed: #{sb.text_trim(l_out.err)}"))
+        }
+        ldflags = manifest.concat_text_slices(ldflags, manifest.split_fields(l_out.out))
+    }
+    cflags = manifest.concat_text_slices(cflags, cfg.cflags)
+    ldflags = manifest.concat_text_slices(ldflags, cfg.ldflags)
+    return manifest.FlagsResult.Ok(manifest.ResolvedFlags {
+        cflags: cflags,
+        ldflags: ldflags,
+    })
+}
+
+fn resolve_graph_build_flags_io(proc: mut Proc*; g: manifest.PackageGraph, os_name: text) -> manifest.FlagsResult {
+    let mut cflags: text[] = new []
+    let mut ldflags: text[] = new []
+    for pkg in g.packages {
+        let manifest.FlagsResult.Ok(rf) = resolve_build_flags_io(#proc; pkg, os_name) else {
+            manifest.FlagsResult.Err(d) => { return manifest.FlagsResult.Err(d) }
+        }
+        cflags = manifest.concat_text_slices(cflags, rf.cflags)
+        ldflags = manifest.concat_text_slices(ldflags, rf.ldflags)
+    }
+    let manifest.FlagsResult.Ok(rf_root) = resolve_build_flags_io(#proc; g.root, os_name) else {
+        manifest.FlagsResult.Err(d) => { return manifest.FlagsResult.Err(d) }
+    }
+    cflags = manifest.concat_text_slices(cflags, rf_root.cflags)
+    ldflags = manifest.concat_text_slices(ldflags, rf_root.ldflags)
+    return manifest.FlagsResult.Ok(manifest.ResolvedFlags {
+        cflags: cflags,
+        ldflags: ldflags,
+    })
+}
+
+fn scan_dir_modules(fs: mut Fs*; dir: text, out: mut mod_src_list.List*) {
+    let PathKind.Dir = fs->stat(dir) else {
+        return
+    }
+    let DirListResult.Ok(entries) = fs->#list_dir(dir) else {
+        return
+    }
+    let empty_ent: loader.SourceEntry = loader.SourceEntry { path: "", content: "" }
+    for ent_name in entries {
+        if ent_name.ends_with(".bh") {
+            let bh_path: text = sb.path_join(dir, ent_name)
+            if let PathKind.File = fs->stat(bh_path) {
+                let ReadResult.Ok(bh_src) = fs->#read_file(bh_path) else {
+                    continue
+                }
+                let mod_name: text = ent_name[0:ent_name.len() - 3]
+                let impl_path: text = sb.path_join(dir, "#{mod_name}.bt")
+                let mut impl_files: src_entry_list.List = src_entry_list.make(4, empty_ent)
+                let mut has_impl: bool = false
+                let mut impl_is_dir: bool = false
+                match fs->stat(impl_path) {
+                    PathKind.File => {
+                        if let ReadResult.Ok(src) = fs->#read_file(impl_path) {
+                            has_impl = true
+                            impl_files.#push(loader.SourceEntry { path: impl_path, content: src })
+                        }
+                    }
+                    PathKind.Dir => {
+                        if let DirListResult.Ok(sub_entries) = fs->#list_dir(impl_path) {
+                            has_impl = true
+                            impl_is_dir = true
+                            for sub_name in sub_entries {
+                                if sub_name.ends_with(".bt") {
+                                    let fp: text = sb.path_join(impl_path, sub_name)
+                                    if let PathKind.File = fs->stat(fp) {
+                                        if let ReadResult.Ok(src) = fs->#read_file(fp) {
+                                            impl_files.#push(loader.SourceEntry { path: fp, content: src })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    PathKind.Missing | PathKind.Other => {}
+                }
+                out->#push(loader.ModuleSource {
+                    pkg_dir: dir,
+                    mod_name: mod_name,
+                    bh_path: bh_path,
+                    bh_src: bh_src,
+                    has_impl: has_impl,
+                    impl_is_dir: impl_is_dir,
+                    impl_path: impl_path,
+                    impl_files: impl_files.slice(),
+                })
+            }
+        }
+    }
+}
+
+fn collect_graph_module_sources(fs: mut Fs*; graph: manifest.PackageGraph) -> loader.ModuleSource[] {
+    let empty_se: loader.SourceEntry[] = new []
+    let dummy_ms: loader.ModuleSource = loader.ModuleSource {
+        pkg_dir: "",
+        mod_name: "",
+        bh_path: "",
+        bh_src: "",
+        has_impl: false,
+        impl_is_dir: false,
+        impl_path: "",
+        impl_files: empty_se,
+    }
+    let out: mut mod_src_list.List* = new mod_src_list.make(32, dummy_ms)
+    scan_dir_modules(#fs; graph.root.dir, #out)
+    for pkg in graph.packages {
+        scan_dir_modules(#fs; pkg.dir, #out)
+        if let manifest.PackageKind.Platform = pkg.kind {
+            scan_dir_modules(#fs; manifest.modules_dir(pkg), #out)
+        }
+    }
+    return out->slice()
+}
+
 struct LoadedApp {
     graph: manifest.PackageGraph,
     sf: ast.SourceFile,
@@ -163,18 +408,49 @@ fn load_app_from_graph(cli: mut Cli*, fs: mut Fs*; graph: manifest.PackageGraph)
             return LoadAppResult.Err
         }
     }
-    let loader.LoadResult.Ok(mods) = loader.load(#fs; sf, graph) else {
+    let mod_sources: loader.ModuleSource[] = collect_graph_module_sources(#fs; graph)
+    let loader.LoadResult.Ok(mods) = loader.load(sf, graph, mod_sources) else {
         loader.LoadResult.Err(d) => {
             cli->#eprintln(diag.format(d))
             return LoadAppResult.Err
         }
     }
-    let loader.EmbedResult.Ok(embeds) = loader.collect_embeds(#fs; sf, mods, graph.root.dir) else {
-        loader.EmbedResult.Err(d) => {
+    let loader.EmbedSpecResult.Ok(specs) = loader.collect_embed_specs(sf, mods, graph.root.dir) else {
+        loader.EmbedSpecResult.Err(d) => {
             cli->#eprintln(diag.format(d))
             return LoadAppResult.Err
         }
     }
+    let dummy_emb: loader.EmbedAsset = loader.EmbedAsset {
+        pkg_name: "",
+        rel_path: "",
+        bundle_name: "",
+        is_empty: true,
+        is_valid_utf8: true,
+        content: "",
+    }
+    let mut emb_list: embed_list.List = embed_list.make(8, dummy_emb)
+    for idx, spec in specs {
+        let full_path: text = sb.path_join(spec.pkg_dir, spec.rel_path)
+        let ReadResult.Ok(emb_content) = fs->#read_file(full_path) else {
+            ReadResult.NotFound => {
+                cli->#eprintln(diag.format(diag.make(spec.pos, "embedded file not found: '#{spec.rel_path}'")))
+                return LoadAppResult.Err
+            }
+            ReadResult.IoError => {
+                cli->#eprintln(diag.format(diag.make(spec.pos, "failed to read embedded file: '#{spec.rel_path}'")))
+                return LoadAppResult.Err
+            }
+        }
+        let loader.EmbedAssetResult.Ok(asset) = loader.build_embed_asset(idx, spec, emb_content) else {
+            loader.EmbedAssetResult.Err(d) => {
+                cli->#eprintln(diag.format(d))
+                return LoadAppResult.Err
+            }
+        }
+        emb_list.#push(asset)
+    }
+    let embeds: loader.EmbedAsset[] = emb_list.slice()
     return LoadAppResult.Ok(LoadedApp {
         graph: graph,
         sf: sf,
@@ -210,7 +486,7 @@ fn write_embed_assets(cli: mut Cli*, fs: mut Fs*; out_dir: text, embeds: loader.
 }
 
 fn inspect_load(cli: mut Cli*, fs: mut Fs*; target: text) -> i64 {
-    let manifest.GraphResult.Ok(graph) = manifest.load_graph(#fs; target) else {
+    let manifest.GraphResult.Ok(graph) = load_graph_io(#fs; target) else {
         manifest.GraphResult.Err(d) => {
             cli->#eprintln(diag.format(d))
             return 1
@@ -228,7 +504,7 @@ fn inspect_load(cli: mut Cli*, fs: mut Fs*; target: text) -> i64 {
 
 fn run_check(cli: mut Cli*, fs: mut Fs*; target: text) -> i64 {
     arena {
-        let manifest.GraphResult.Ok(graph) = manifest.load_graph(#fs; target) else {
+        let manifest.GraphResult.Ok(graph) = load_graph_io(#fs; target) else {
             manifest.GraphResult.Err(d) => {
                 cli->#eprintln(diag.format(d))
                 return 1
@@ -328,7 +604,7 @@ fn run_emit(cli: mut Cli*, fs: mut Fs*; target: text, out_path: text) -> i64 {
         return run_emit_bp(#cli, #fs; target, out_path)
     }
     arena {
-        let manifest.GraphResult.Ok(graph) = manifest.load_graph(#fs; target) else {
+        let manifest.GraphResult.Ok(graph) = load_graph_io(#fs; target) else {
             manifest.GraphResult.Err(d) => {
                 cli->#eprintln(diag.format(d))
                 return 1
@@ -523,7 +799,7 @@ fn mark_mod_deps(prog: checker.CheckedProgram, raw_mods: loader.Module[], owner_
 }
 
 fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*; opts: BuildOpts, out_path_in: text, tmp_dir: text) -> i64 {
-    let manifest.GraphResult.Ok(graph) = manifest.load_graph(#fs; opts.target) else {
+    let manifest.GraphResult.Ok(graph) = load_graph_io(#fs; opts.target) else {
         manifest.GraphResult.Err(d) => {
             cli->#eprintln(diag.format(d))
             return 1
@@ -573,7 +849,7 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
     }
 
     let osn: text = env->os_name()
-    let manifest.FlagsResult.Ok(flags) = manifest.resolve_graph_build_flags(#proc; app.graph, osn) else {
+    let manifest.FlagsResult.Ok(flags) = resolve_graph_build_flags_io(#proc; app.graph, osn) else {
         manifest.FlagsResult.Err(d) => {
             cli->#eprintln(diag.format(d))
             return 1

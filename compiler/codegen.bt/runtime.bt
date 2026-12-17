@@ -1,4 +1,3 @@
-platform sys
 use strbuf as sb
 
 fn emit_runtime_header(b: mut sb.StrBuf*) {

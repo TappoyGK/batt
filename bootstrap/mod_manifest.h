@@ -101,12 +101,13 @@ struct batt_m_manifest_GraphResult {
     } data;
 };
 
+extern batt_m_manifest_Manifest batt_m_manifest_empty_manifest(batt_arena *arena);
+extern batt_m_manifest_Manifest batt_m_manifest_with_dir(batt_arena *arena, batt_m_manifest_Manifest m, batt_text dir);
 extern batt_m_manifest_ManifestResult batt_m_manifest_parse_manifest(batt_arena *arena, batt_text filename, batt_text content);
-extern batt_m_manifest_ManifestResult batt_m_manifest_load_manifest(batt_arena *arena, batt_Fs *fs, batt_text target);
-extern batt_m_manifest_GraphResult batt_m_manifest_load_graph(batt_arena *arena, batt_Fs *fs, batt_text target);
+extern batt_m_manifest_GraphResult batt_m_manifest_build_graph(batt_arena *arena, batt_m_manifest_Manifest root, batt_slice_m_manifest_Manifest pkgs);
 extern batt_m_manifest_BuildConfig batt_m_manifest_effective_build(batt_arena *arena, batt_m_manifest_Manifest m, batt_text os_name);
-extern batt_m_manifest_FlagsResult batt_m_manifest_resolve_build_flags(batt_arena *arena, batt_Proc *proc, batt_m_manifest_Manifest m, batt_text os_name);
-extern batt_m_manifest_FlagsResult batt_m_manifest_resolve_graph_build_flags(batt_arena *arena, batt_Proc *proc, batt_m_manifest_PackageGraph g, batt_text os_name);
+extern batt_slice_text batt_m_manifest_split_fields(batt_arena *arena, batt_text s);
+extern batt_slice_text batt_m_manifest_concat_text_slices(batt_arena *arena, batt_slice_text a, batt_slice_text b);
 extern batt_text batt_m_manifest_entry_path(batt_arena *arena, batt_m_manifest_Manifest m);
 extern batt_text batt_m_manifest_bp_path(batt_arena *arena, batt_m_manifest_Manifest m);
 extern batt_slice_text batt_m_manifest_impl_paths(batt_arena *arena, batt_m_manifest_Manifest m);

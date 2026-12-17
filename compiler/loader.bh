@@ -1,4 +1,3 @@
-platform sys
 use ast
 use diag
 use manifest
@@ -28,8 +27,37 @@ struct EmbedAsset {
     content: text,
 }
 
-enum EmbedResult {
-    Ok(EmbedAsset[]),
+struct SourceEntry {
+    path: text,
+    content: text,
+}
+
+struct ModuleSource {
+    pkg_dir: text,
+    mod_name: text,
+    bh_path: text,
+    bh_src: text,
+    has_impl: bool,
+    impl_is_dir: bool,
+    impl_path: text,
+    impl_files: SourceEntry[],
+}
+
+struct EmbedSpec {
+    pos: diag.Pos,
+    pkg_name: text,
+    pkg_dir: text,
+    rel_path: text,
+    need_utf8: bool,
+}
+
+enum EmbedSpecResult {
+    Ok(EmbedSpec[]),
+    Err(diag.Diag),
+}
+
+enum EmbedAssetResult {
+    Ok(EmbedAsset),
     Err(diag.Diag),
 }
 
@@ -38,6 +66,7 @@ enum LoadResult {
     Err(diag.Diag),
 }
 
-fn load(fs: mut Fs*; main_sf: ast.SourceFile, graph: manifest.PackageGraph) -> LoadResult
-fn collect_embeds(fs: mut Fs*; main_sf: ast.SourceFile, mods: Module[], root_dir: text) -> EmbedResult
+fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph, sources: ModuleSource[]) -> LoadResult
+fn collect_embed_specs(main_sf: ast.SourceFile, mods: Module[], root_dir: text) -> EmbedSpecResult
+fn build_embed_asset(idx: i64, spec: EmbedSpec, content: text) -> EmbedAssetResult
 fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) -> text
