@@ -1,4 +1,3 @@
-platform sys
 use ast
 use diag
 use lexer
@@ -11,6 +10,7 @@ use list(T = ast.SourceFile) as sf_list
 struct LoaderState {
     platform_name: text,
     graph: manifest.PackageGraph,
+    sources: ModuleSource[],
     visiting: text_list.List,
     visited: text_list.List,
     order: mut Module[],
@@ -50,10 +50,11 @@ fn dummy_module() -> Module {
     }
 }
 
-fn make_loader(platform_name: text, graph: manifest.PackageGraph) -> LoaderState {
+fn make_loader(platform_name: text, graph: manifest.PackageGraph, sources: ModuleSource[]) -> LoaderState {
     return LoaderState {
         platform_name: platform_name,
         graph: graph,
+        sources: sources,
         visiting: text_list.make(16, ""),
         visited: text_list.make(32, ""),
         order: new [dummy_module(); 32],
@@ -110,19 +111,21 @@ fn has_dep(m: manifest.Manifest, dep_name: text) -> bool {
     return false
 }
 
-fn find_header_in_pkg(fs: mut Fs*; pkg: manifest.Manifest, mod_name: text) -> text {
-    let bh_name: text = "#{mod_name}.bh"
-    let direct_path: text = sb.path_join(pkg.dir, bh_name)
-    if let PathKind.File = fs->stat(direct_path) {
-        return direct_path
-    }
-    if let manifest.PackageKind.Platform = pkg.kind {
-        let mod_path: text = sb.path_join(manifest.modules_dir(pkg), bh_name)
-        if let PathKind.File = fs->stat(mod_path) {
-            return mod_path
+fn find_module_source(sources: ModuleSource[], pkg: manifest.Manifest, mod_name: text) -> i64 {
+    for i, s in sources {
+        if s.pkg_dir.eq(pkg.dir) && s.mod_name.eq(mod_name) {
+            return i
         }
     }
-    return ""
+    if let manifest.PackageKind.Platform = pkg.kind {
+        let mdir: text = manifest.modules_dir(pkg)
+        for i, s in sources {
+            if s.pkg_dir.eq(mdir) && s.mod_name.eq(mod_name) {
+                return i
+            }
+        }
+    }
+    return -1
 }
 
 fn canon_mod_name(pkg_name: text, mod_name: text) -> text {
@@ -243,7 +246,7 @@ fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[],
     return ""
 }
 
-fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifest, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) {
+fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifest, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) {
     if st->has_err {
         return
     }
@@ -263,8 +266,8 @@ fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: man
         target_m = st->graph.packages[pidx]
     }
 
-    let bh_path: text = find_header_in_pkg(#fs; target_m, u.name)
-    if bh_path.len() == 0 {
+    let sidx: i64 = find_module_source(st->sources, target_m, u.name)
+    if sidx < 0 {
         if target_pkg_key.len() > 0 {
             st->#fail(u.pos, "module '#{target_pkg_key}.#{u.name}' not found (expected #{u.name}.bh in #{target_m.dir})")
         } else {
@@ -272,12 +275,8 @@ fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: man
         }
         return
     }
-
-    let ReadResult.Ok(bh_src) = fs->#read_file(bh_path) else {
-        st->#fail(u.pos, "failed to read module header")
-        return
-    }
-    let parser.ParseHeaderResult.Ok(hf) = parser.parse_header(bh_path, bh_src) else {
+    let msrc: ModuleSource = st->sources[sidx]
+    let parser.ParseHeaderResult.Ok(hf) = parser.parse_header(msrc.bh_path, msrc.bh_src) else {
         parser.ParseHeaderResult.Err(d) => {
             st->#fail(d.pos, d.message)
             return
@@ -337,7 +336,7 @@ fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: man
                 for ou in owner_uses {
                     if ou.alias.eq(ua.typ.module_name) {
                         found_u = true
-                        load_use(#fs; #st, owner_pkg_key, owner_m, owner_uses, owner_binds, ou)
+                        load_use(#st, owner_pkg_key, owner_m, owner_uses, owner_binds, ou)
                         if st->has_err { return }
                         break
                     }
@@ -380,9 +379,6 @@ fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: man
         return
     }
 
-    let bh_dir: text = sb.path_dir(bh_path)
-    let impl_path: text = sb.path_join(bh_dir, "#{u.name}.bt")
-
     let empty_u: ast.UseDecl[] = new []
     let empty_t: ast.RefinedTypeDecl[] = new []
     let empty_s: ast.StructDecl[] = new []
@@ -400,45 +396,14 @@ fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: man
     }
     let mut files: sf_list.List = sf_list.make(8, dummy_sf)
 
-    match fs->stat(impl_path) {
-        PathKind.Dir => {
-            let DirListResult.Ok(entries) = fs->#list_dir(impl_path) else {
-                st->#fail(u.pos, "failed to list module directory")
-                return
-            }
-            for ent_name in entries {
-                if ent_name.ends_with(".bt") {
-                    let fp: text = sb.path_join(impl_path, ent_name)
-                    if let PathKind.File = fs->stat(fp) {
-                        let ReadResult.Ok(src) = fs->#read_file(fp) else {
-                            st->#fail(diag.make_pos(fp, 0, 0), "failed to read module file")
-                            return
-                        }
-                        let parser.ParseSourceResult.Ok(sf) = parser.parse_source(fp, src) else {
-                            parser.ParseSourceResult.Err(d) => {
-                                st->#fail(d.pos, d.message)
-                                return
-                            }
-                        }
-                        if sf.platform_name.len() > 0 && !sf.platform_name.eq(st->platform_name) {
-                            st->#fail(sf.platform_pos, "module '#{u.name}' file declares platform '#{sf.platform_name}', expected '#{st->platform_name}'")
-                            return
-                        }
-                        files.#push(sf)
-                    }
-                }
-            }
-            if files.len() == 0 && hf.func_sigs.len() > 0 {
-                st->#fail(u.pos, "module directory #{impl_path} contains no .bt files")
-                return
-            }
+    if !msrc.has_impl {
+        if hf.func_sigs.len() > 0 {
+            st->#fail(u.pos, "missing implementation for module '#{u.name}' (expected #{msrc.impl_path})")
+            return
         }
-        PathKind.File => {
-            let ReadResult.Ok(src) = fs->#read_file(impl_path) else {
-                st->#fail(diag.make_pos(impl_path, 0, 0), "failed to read module file")
-                return
-            }
-            let parser.ParseSourceResult.Ok(sf) = parser.parse_source(impl_path, src) else {
+    } else {
+        for ent in msrc.impl_files {
+            let parser.ParseSourceResult.Ok(sf) = parser.parse_source(ent.path, ent.content) else {
                 parser.ParseSourceResult.Err(d) => {
                     st->#fail(d.pos, d.message)
                     return
@@ -450,23 +415,15 @@ fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: man
             }
             files.#push(sf)
         }
-        PathKind.Missing => {
-            if hf.func_sigs.len() > 0 {
-                st->#fail(u.pos, "missing implementation for module '#{u.name}' (expected #{impl_path})")
-                return
-            }
-        }
-        PathKind.Other => {
-            if hf.func_sigs.len() > 0 {
-                st->#fail(u.pos, "invalid module implementation path")
-                return
-            }
+        if msrc.impl_is_dir && files.len() == 0 && hf.func_sigs.len() > 0 {
+            st->#fail(u.pos, "module directory #{msrc.impl_path} contains no .bt files")
+            return
         }
     }
 
     st->visiting.#push(canon)
     for hu in hf.uses {
-        load_use(#fs; #st, target_pkg_key, target_m, hf.uses, binds, hu)
+        load_use(#st, target_pkg_key, target_m, hf.uses, binds, hu)
         if st->has_err {
             return
         }
@@ -474,7 +431,7 @@ fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: man
     let file_slice: ast.SourceFile[] = files.slice()
     for sf in file_slice {
         for su in sf.uses {
-            load_use(#fs; #st, target_pkg_key, target_m, sf.uses, binds, su)
+            load_use(#st, target_pkg_key, target_m, sf.uses, binds, su)
             if st->has_err {
                 return
             }
@@ -494,11 +451,11 @@ fn load_use(fs: mut Fs*; st: mut LoaderState*, owner_pkg_key: text, owner_m: man
     })
 }
 
-fn load(fs: mut Fs*; main_sf: ast.SourceFile, graph: manifest.PackageGraph) -> LoadResult {
-    let st: mut LoaderState* = new make_loader(graph.plat.name, graph)
+fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph, sources: ModuleSource[]) -> LoadResult {
+    let st: mut LoaderState* = new make_loader(graph.plat.name, graph, sources)
     let empty_binds: TypeParamBind[] = new []
     for u in main_sf.uses {
-        load_use(#fs; #st, "", graph.root, main_sf.uses, empty_binds, u)
+        load_use(#st, "", graph.root, main_sf.uses, empty_binds, u)
         if st->has_err {
             return LoadResult.Err(st->err)
         }
@@ -507,20 +464,19 @@ fn load(fs: mut Fs*; main_sf: ast.SourceFile, graph: manifest.PackageGraph) -> L
 }
 
 struct EmbedCollector {
-    assets: mut EmbedAsset[],
+    specs: mut EmbedSpec[],
     cnt: i64,
     has_err: bool,
     err: diag.Diag,
 }
 
-fn dummy_embed_asset() -> EmbedAsset {
-    return EmbedAsset {
+fn dummy_embed_spec() -> EmbedSpec {
+    return EmbedSpec {
+        pos: diag.make_pos("", 0, 0),
         pkg_name: "",
+        pkg_dir: "",
         rel_path: "",
-        bundle_name: "",
-        is_empty: true,
-        is_valid_utf8: true,
-        content: "",
+        need_utf8: false,
     }
 }
 
@@ -572,7 +528,22 @@ fn sanitize_embed_base(p: text) -> text {
     return b.to_text()
 }
 
-fn collect_embed_expr(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, expr: ast.Expr*) {
+fn build_embed_asset(idx: i64, spec: EmbedSpec, content: text) -> EmbedAssetResult {
+    let valid_utf8: bool = lexer.is_valid_utf8(content)
+    if spec.need_utf8 && !valid_utf8 {
+        return EmbedAssetResult.Err(diag.make(spec.pos, "embedded file '#{spec.rel_path}' is not valid UTF-8"))
+    }
+    return EmbedAssetResult.Ok(EmbedAsset {
+        pkg_name: spec.pkg_name,
+        rel_path: spec.rel_path,
+        bundle_name: "e#{idx}_#{sanitize_embed_base(spec.rel_path)}",
+        is_empty: content.len() == 0,
+        is_valid_utf8: valid_utf8,
+        content: content,
+    })
+}
+
+fn collect_embed_expr(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, expr: ast.Expr*) {
     if ec->has_err { return }
     match *expr {
         ast.Expr.Embed(e) => {
@@ -581,235 +552,225 @@ fn collect_embed_expr(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_
                 return
             }
             for i in 0..<ec->cnt {
-                if ec->assets[i].pkg_name.eq(pkg_name) && ec->assets[i].rel_path.eq(e.path) {
-                    if !e.is_bytes && !ec->assets[i].is_valid_utf8 {
-                        ec->#fail(e.pos, "embedded file '#{e.path}' is not valid UTF-8")
+                if ec->specs[i].pkg_name.eq(pkg_name) && ec->specs[i].rel_path.eq(e.path) {
+                    if !e.is_bytes && !ec->specs[i].need_utf8 {
+                        let cur: EmbedSpec = ec->specs[i]
+                        ec->specs[i] = EmbedSpec {
+                            pos: e.pos,
+                            pkg_name: cur.pkg_name,
+                            pkg_dir: cur.pkg_dir,
+                            rel_path: cur.rel_path,
+                            need_utf8: true,
+                        }
                     }
                     return
                 }
             }
-            let full_path: text = sb.path_join(pkg_dir, e.path)
-            let ReadResult.Ok(content) = fs->#read_file(full_path) else {
-                ReadResult.NotFound => {
-                    ec->#fail(e.pos, "embedded file not found: '#{e.path}'")
-                    return
-                }
-                ReadResult.IoError => {
-                    ec->#fail(e.pos, "failed to read embedded file: '#{e.path}'")
-                    return
-                }
-            }
-            let valid_utf8: bool = lexer.is_valid_utf8(content)
-            if !e.is_bytes && !valid_utf8 {
-                ec->#fail(e.pos, "embedded file '#{e.path}' is not valid UTF-8")
-                return
-            }
-            if ec->cnt == ec->assets.len() {
-                let nc: i64 = ec->assets.len() * 2
-                let na: mut EmbedAsset[] = new [dummy_embed_asset(); nc]
+            if ec->cnt == ec->specs.len() {
+                let nc: i64 = ec->specs.len() * 2
+                let ns: mut EmbedSpec[] = new [dummy_embed_spec(); nc]
                 for k in 0..<ec->cnt {
-                    na[k] = ec->assets[k]
+                    ns[k] = ec->specs[k]
                 }
-                ec->assets = na
+                ec->specs = ns
             }
-            ec->assets[ec->cnt] = EmbedAsset {
+            ec->specs[ec->cnt] = EmbedSpec {
+                pos: e.pos,
                 pkg_name: pkg_name,
+                pkg_dir: pkg_dir,
                 rel_path: e.path,
-                bundle_name: "e#{ec->cnt}_#{sanitize_embed_base(e.path)}",
-                is_empty: content.len() == 0,
-                is_valid_utf8: valid_utf8,
-                content: content,
+                need_utf8: !e.is_bytes,
             }
             ec->cnt = ec->cnt + 1
         }
         ast.Expr.Interp(e) => {
             for ex in e.exprs {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, new ex)
+                collect_embed_expr(#ec, pkg_name, pkg_dir, new ex)
             }
         }
         ast.Expr.StructLit(e) => {
             for f in e.fields {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, f.value)
+                collect_embed_expr(#ec, pkg_name, pkg_dir, f.value)
             }
         }
-        ast.Expr.Paren(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.expr) }
-        ast.Expr.Deref(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.expr) }
-        ast.Expr.Unary(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.expr) }
-        ast.Expr.New(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.expr) }
+        ast.Expr.Paren(e) => { collect_embed_expr(#ec, pkg_name, pkg_dir, e.expr) }
+        ast.Expr.Deref(e) => { collect_embed_expr(#ec, pkg_name, pkg_dir, e.expr) }
+        ast.Expr.Unary(e) => { collect_embed_expr(#ec, pkg_name, pkg_dir, e.expr) }
+        ast.Expr.New(e) => { collect_embed_expr(#ec, pkg_name, pkg_dir, e.expr) }
         ast.Expr.NewSlice(e) => {
             if let ast.OptExpr.Some(iv) = e.init {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, iv)
+                collect_embed_expr(#ec, pkg_name, pkg_dir, iv)
             }
             if let ast.OptExpr.Some(lv) = e.len_expr {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, lv)
+                collect_embed_expr(#ec, pkg_name, pkg_dir, lv)
             }
             for el in e.elems {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, new el)
+                collect_embed_expr(#ec, pkg_name, pkg_dir, new el)
             }
         }
         ast.Expr.Index(e) => {
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.x)
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.index)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, e.x)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, e.index)
         }
         ast.Expr.Slice(e) => {
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.x)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, e.x)
             if let ast.OptExpr.Some(lo) = e.low {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, lo)
+                collect_embed_expr(#ec, pkg_name, pkg_dir, lo)
             }
             if let ast.OptExpr.Some(hi) = e.high {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, hi)
+                collect_embed_expr(#ec, pkg_name, pkg_dir, hi)
             }
         }
-        ast.Expr.Keep(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.expr) }
+        ast.Expr.Keep(e) => { collect_embed_expr(#ec, pkg_name, pkg_dir, e.expr) }
         ast.Expr.Binary(e) => {
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.left)
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.right)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, e.left)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, e.right)
         }
-        ast.Expr.Selector(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.x) }
+        ast.Expr.Selector(e) => { collect_embed_expr(#ec, pkg_name, pkg_dir, e.x) }
         ast.Expr.Call(e) => {
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.callee)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, e.callee)
             for ea in e.effect_args {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, ea.expr)
+                collect_embed_expr(#ec, pkg_name, pkg_dir, ea.expr)
             }
             for pa in e.pure_args {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, pa.expr)
+                collect_embed_expr(#ec, pkg_name, pkg_dir, pa.expr)
             }
         }
         _ => {}
     }
 }
 
-fn collect_embed_block(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, blk: ast.Block*) {
+fn collect_embed_block(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, blk: ast.Block*) {
     for stmt in blk->stmts {
-        collect_embed_stmt(#fs; #ec, pkg_name, pkg_dir, stmt)
+        collect_embed_stmt(#ec, pkg_name, pkg_dir, stmt)
         if ec->has_err { return }
     }
 }
 
-fn collect_embed_else(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, eb: ast.ElseBranch) {
+fn collect_embed_else(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, eb: ast.ElseBranch) {
     match eb {
         ast.ElseBranch.None => {}
         ast.ElseBranch.ElseIf(ei) => {
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, ei->cond)
-            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, ei->then_block)
-            collect_embed_else(#fs; #ec, pkg_name, pkg_dir, ei->else_branch)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, ei->cond)
+            collect_embed_block(#ec, pkg_name, pkg_dir, ei->then_block)
+            collect_embed_else(#ec, pkg_name, pkg_dir, ei->else_branch)
         }
         ast.ElseBranch.ElseIfLet(eil) => {
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, eil->value)
-            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, eil->then_block)
-            collect_embed_else(#fs; #ec, pkg_name, pkg_dir, eil->else_branch)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, eil->value)
+            collect_embed_block(#ec, pkg_name, pkg_dir, eil->then_block)
+            collect_embed_else(#ec, pkg_name, pkg_dir, eil->else_branch)
         }
         ast.ElseBranch.ElseBlock(b) => {
-            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, b)
+            collect_embed_block(#ec, pkg_name, pkg_dir, b)
         }
     }
 }
 
-fn collect_embed_stmt(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, stmt: ast.Stmt) {
+fn collect_embed_stmt(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, stmt: ast.Stmt) {
     if ec->has_err { return }
     match stmt {
-        ast.Stmt.Let(s) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.value) }
+        ast.Stmt.Let(s) => { collect_embed_expr(#ec, pkg_name, pkg_dir, s.value) }
         ast.Stmt.LetElse(s) => {
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.value)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, s.value)
             if s.has_arms {
                 for arm in s.else_arms {
-                    collect_embed_block(#fs; #ec, pkg_name, pkg_dir, arm.body)
+                    collect_embed_block(#ec, pkg_name, pkg_dir, arm.body)
                 }
             } else {
-                collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.else_block)
+                collect_embed_block(#ec, pkg_name, pkg_dir, s.else_block)
             }
         }
         ast.Stmt.Assign(s) => {
             match s.target {
-                ast.AssignTarget.Deref(p) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, p) }
-                ast.AssignTarget.Index(idx) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, idx.index) }
+                ast.AssignTarget.Deref(p) => { collect_embed_expr(#ec, pkg_name, pkg_dir, p) }
+                ast.AssignTarget.Index(idx) => { collect_embed_expr(#ec, pkg_name, pkg_dir, idx.index) }
                 ast.AssignTarget.PtrField(pf) => {
                     if let ast.OptExpr.Some(idx) = pf.index {
-                        collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, idx)
+                        collect_embed_expr(#ec, pkg_name, pkg_dir, idx)
                     }
                 }
                 ast.AssignTarget.Var(_) => {}
             }
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.value)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, s.value)
         }
         ast.Stmt.If(s) => {
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.cond)
-            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.then_block)
-            collect_embed_else(#fs; #ec, pkg_name, pkg_dir, s.else_branch)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, s.cond)
+            collect_embed_block(#ec, pkg_name, pkg_dir, s.then_block)
+            collect_embed_else(#ec, pkg_name, pkg_dir, s.else_branch)
         }
         ast.Stmt.IfLet(s) => {
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.value)
-            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.then_block)
-            collect_embed_else(#fs; #ec, pkg_name, pkg_dir, s.else_branch)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, s.value)
+            collect_embed_block(#ec, pkg_name, pkg_dir, s.then_block)
+            collect_embed_else(#ec, pkg_name, pkg_dir, s.else_branch)
         }
         ast.Stmt.While(s) => {
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.cond)
-            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.body)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, s.cond)
+            collect_embed_block(#ec, pkg_name, pkg_dir, s.body)
         }
         ast.Stmt.For(s) => {
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.iter_expr)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, s.iter_expr)
             if s.is_range {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.end_expr)
+                collect_embed_expr(#ec, pkg_name, pkg_dir, s.end_expr)
             }
-            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.body)
+            collect_embed_block(#ec, pkg_name, pkg_dir, s.body)
         }
         ast.Stmt.Match(s) => {
-            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.target)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, s.target)
             for arm in s.arms {
-                collect_embed_block(#fs; #ec, pkg_name, pkg_dir, arm.body)
+                collect_embed_block(#ec, pkg_name, pkg_dir, arm.body)
             }
         }
-        ast.Stmt.Arena(s) => { collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.body) }
-        ast.Stmt.Call(s) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.expr) }
+        ast.Stmt.Arena(s) => { collect_embed_block(#ec, pkg_name, pkg_dir, s.body) }
+        ast.Stmt.Call(s) => { collect_embed_expr(#ec, pkg_name, pkg_dir, s.expr) }
         ast.Stmt.Return(s) => {
             if let ast.OptExpr.Some(v) = s.value {
-                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, v)
+                collect_embed_expr(#ec, pkg_name, pkg_dir, v)
             }
         }
         ast.Stmt.Break(_) | ast.Stmt.Continue(_) => {}
     }
 }
 
-fn collect_embed_contracts(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, cs: ast.ContractClause[]) {
+fn collect_embed_contracts(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, cs: ast.ContractClause[]) {
     for c in cs {
-        collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, c.cond)
+        collect_embed_expr(#ec, pkg_name, pkg_dir, c.cond)
     }
 }
 
-fn collect_embed_sf(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, sf: ast.SourceFile) {
+fn collect_embed_sf(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, sf: ast.SourceFile) {
     for t in sf.types {
-        collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, t.cond)
+        collect_embed_expr(#ec, pkg_name, pkg_dir, t.cond)
     }
     for f in sf.funcs {
-        collect_embed_contracts(#fs; #ec, pkg_name, pkg_dir, f.contracts)
-        collect_embed_block(#fs; #ec, pkg_name, pkg_dir, f.body)
+        collect_embed_contracts(#ec, pkg_name, pkg_dir, f.contracts)
+        collect_embed_block(#ec, pkg_name, pkg_dir, f.body)
     }
 }
 
-fn collect_embeds(fs: mut Fs*; main_sf: ast.SourceFile, mods: Module[], root_dir: text) -> EmbedResult {
+fn collect_embed_specs(main_sf: ast.SourceFile, mods: Module[], root_dir: text) -> EmbedSpecResult {
     let ec: mut EmbedCollector* = new EmbedCollector {
-        assets: new [dummy_embed_asset(); 8],
+        specs: new [dummy_embed_spec(); 8],
         cnt: 0,
         has_err: false,
         err: diag.make(diag.make_pos("", 0, 0), ""),
     }
     for m in mods {
         for ht in m.header.types {
-            collect_embed_expr(#fs; #ec, m.pkg_name, m.pkg_dir, ht.cond)
+            collect_embed_expr(#ec, m.pkg_name, m.pkg_dir, ht.cond)
         }
         for hf in m.header.func_sigs {
-            collect_embed_contracts(#fs; #ec, m.pkg_name, m.pkg_dir, hf.contracts)
+            collect_embed_contracts(#ec, m.pkg_name, m.pkg_dir, hf.contracts)
         }
         for sf in m.files {
-            collect_embed_sf(#fs; #ec, m.pkg_name, m.pkg_dir, sf)
+            collect_embed_sf(#ec, m.pkg_name, m.pkg_dir, sf)
         }
         if ec->has_err {
-            return EmbedResult.Err(ec->err)
+            return EmbedSpecResult.Err(ec->err)
         }
     }
-    collect_embed_sf(#fs; #ec, "", root_dir, main_sf)
+    collect_embed_sf(#ec, "", root_dir, main_sf)
     if ec->has_err {
-        return EmbedResult.Err(ec->err)
+        return EmbedSpecResult.Err(ec->err)
     }
-    return EmbedResult.Ok(ec->assets[0:ec->cnt])
+    return EmbedSpecResult.Ok(ec->specs[0:ec->cnt])
 }

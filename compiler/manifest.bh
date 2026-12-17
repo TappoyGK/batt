@@ -1,4 +1,3 @@
-platform sys
 use diag
 
 enum PackageKind {
@@ -65,12 +64,13 @@ enum FlagsResult {
     Err(diag.Diag),
 }
 
+fn empty_manifest() -> Manifest
+fn with_dir(m: Manifest, dir: text) -> Manifest
 fn parse_manifest(filename: text, content: text) -> ManifestResult
-fn load_manifest(fs: mut Fs*; target: text) -> ManifestResult
-fn load_graph(fs: mut Fs*; target: text) -> GraphResult
+fn build_graph(root: Manifest, pkgs: Manifest[]) -> GraphResult
 fn effective_build(m: Manifest, os_name: text) -> BuildConfig
-fn resolve_build_flags(proc: mut Proc*; m: Manifest, os_name: text) -> FlagsResult
-fn resolve_graph_build_flags(proc: mut Proc*; g: PackageGraph, os_name: text) -> FlagsResult
+fn split_fields(s: text) -> text[]
+fn concat_text_slices(a: text[], b: text[]) -> text[]
 fn entry_path(m: Manifest) -> text
 fn bp_path(m: Manifest) -> text
 fn impl_paths(m: Manifest) -> text[]

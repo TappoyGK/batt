@@ -1,4 +1,3 @@
-platform sys
 use ast
 use checker
 

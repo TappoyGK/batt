@@ -1,4 +1,3 @@
-platform sys
 use ast
 use diag
 use strbuf as sb

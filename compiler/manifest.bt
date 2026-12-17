@@ -1,4 +1,3 @@
-platform sys
 use diag
 use strbuf as sb
 use toml
@@ -283,40 +282,8 @@ fn parse_manifest(filename: text, content: text) -> ManifestResult {
     })
 }
 
-fn load_manifest(fs: mut Fs*; target: text) -> ManifestResult {
-    let mut t: text = target
-    if t.len() == 0 {
-        t = "."
-    }
-    let mut manifest_path: text = ""
-    let mut dir: text = ""
-    match fs->stat(t) {
-        PathKind.Dir => {
-            dir = t
-            manifest_path = sb.path_join(t, "batt.toml")
-        }
-        PathKind.File => {
-            manifest_path = t
-            dir = sb.path_dir(t)
-        }
-        PathKind.Missing | PathKind.Other => {
-            return ManifestResult.Err(diag.make(diag.make_pos(t, 0, 0), "package path not found (expected directory containing batt.toml)"))
-        }
-    }
-    let ReadResult.Ok(content) = fs->#read_file(manifest_path) else {
-        ReadResult.NotFound => {
-            return ManifestResult.Err(diag.make(diag.make_pos(manifest_path, 0, 0), "batt.toml not found"))
-        }
-        ReadResult.IoError => {
-            return ManifestResult.Err(diag.make(diag.make_pos(manifest_path, 0, 0), "failed to read batt.toml"))
-        }
-    }
-    let ManifestResult.Ok(m) = parse_manifest(manifest_path, content) else {
-        ManifestResult.Err(d) => {
-            return ManifestResult.Err(d)
-        }
-    }
-    return ManifestResult.Ok(Manifest {
+fn with_dir(m: Manifest, dir: text) -> Manifest {
+    return Manifest {
         dir: dir,
         name: m.name,
         version: m.version,
@@ -329,22 +296,7 @@ fn load_manifest(fs: mut Fs*; target: text) -> ManifestResult {
         deps: m.deps,
         build: m.build,
         build_os: m.build_os,
-    })
-}
-
-struct GraphBuilder {
-    visiting: text_list.List,
-    pkgs: mut Manifest[],
-    pkg_cnt: i64,
-    has_err: bool,
-    err: diag.Diag,
-}
-
-fn contains_str(arr: text[], s: text) -> bool {
-    for x in arr {
-        if x.eq(s) { return true }
     }
-    return false
 }
 
 fn find_pkg_idx(pkgs: Manifest[], cnt: i64, name: text) -> i64 {
@@ -354,71 +306,7 @@ fn find_pkg_idx(pkgs: Manifest[], cnt: i64, name: text) -> i64 {
     return -1
 }
 
-fn load_dep_rec(fs: mut Fs*; gb: mut GraphBuilder*, dep_name: text, dep_dir: text) {
-    if gb->has_err { return }
-    if contains_str(gb->visiting.slice(), dep_name) {
-        gb->has_err = true
-        gb->err = diag.make(diag.make_pos(dep_dir, 0, 0), "cyclic package dependency involving '#{dep_name}'")
-        return
-    }
-    if find_pkg_idx(gb->pkgs[0:gb->pkg_cnt], gb->pkg_cnt, dep_name) >= 0 {
-        return
-    }
-    let ManifestResult.Ok(m) = load_manifest(#fs; dep_dir) else {
-        ManifestResult.Err(d) => {
-            gb->has_err = true
-            gb->err = d
-            return
-        }
-    }
-    if !m.name.eq(dep_name) {
-        gb->has_err = true
-        gb->err = diag.make(diag.make_pos(sb.path_join(dep_dir, "batt.toml"), 0, 0), "dependency '#{dep_name}' points to package named '#{m.name}'")
-        return
-    }
-    gb->visiting.#push(dep_name)
-
-    for d in m.deps {
-        load_dep_rec(#fs; #gb, d.name, sb.path_join(m.dir, d.path))
-        if gb->has_err { return }
-    }
-
-    gb->visiting.#pop()
-    if gb->pkg_cnt == gb->pkgs.len() {
-        let nc: i64 = gb->pkgs.len() * 2
-        let np: mut Manifest[] = new [empty_manifest(); nc]
-        for k in 0..<gb->pkg_cnt {
-            np[k] = gb->pkgs[k]
-        }
-        gb->pkgs = np
-    }
-    gb->pkgs[gb->pkg_cnt] = m
-    gb->pkg_cnt = gb->pkg_cnt + 1
-}
-
-fn load_graph(fs: mut Fs*; target: text) -> GraphResult {
-    let ManifestResult.Ok(root) = load_manifest(#fs; target) else {
-        ManifestResult.Err(d) => {
-            return GraphResult.Err(d)
-        }
-    }
-    let gb: mut GraphBuilder* = new GraphBuilder {
-        visiting: text_list.make(16, ""),
-        pkgs: new [empty_manifest(); 16],
-        pkg_cnt: 0,
-        has_err: false,
-        err: diag.make(diag.make_pos("", 0, 0), ""),
-    }
-    gb->visiting.#push(root.name)
-
-    for d in root.deps {
-        load_dep_rec(#fs; #gb, d.name, sb.path_join(root.dir, d.path))
-        if gb->has_err {
-            return GraphResult.Err(gb->err)
-        }
-    }
-
-    let pkgs: Manifest[] = gb->pkgs[0:gb->pkg_cnt]
+fn build_graph(root: Manifest, pkgs: Manifest[]) -> GraphResult {
     match root.kind {
         PackageKind.App => {
             let mut found_direct: bool = false
@@ -482,54 +370,6 @@ fn effective_build(m: Manifest, os_name: text) -> BuildConfig {
         cflags: cflags,
         ldflags: ldflags,
     }
-}
-
-fn resolve_build_flags(proc: mut Proc*; m: Manifest, os_name: text) -> FlagsResult {
-    let cfg: BuildConfig = effective_build(m, os_name)
-    let mut cflags: text[] = new []
-    let mut ldflags: text[] = new []
-    for pkg in cfg.pkg_config {
-        let c_argv: text[] = new ["pkg-config", "--cflags", pkg]
-        let c_out: ProcOutput = proc->#exec(c_argv)
-        if c_out.exit_code != 0 {
-            return FlagsResult.Err(diag.make(diag.make_pos("", 0, 0), "pkg-config --cflags #{pkg} failed: #{sb.text_trim(c_out.err)}"))
-        }
-        cflags = concat_text_slices(cflags, split_fields(c_out.out))
-
-        let l_argv: text[] = new ["pkg-config", "--libs", pkg]
-        let l_out: ProcOutput = proc->#exec(l_argv)
-        if l_out.exit_code != 0 {
-            return FlagsResult.Err(diag.make(diag.make_pos("", 0, 0), "pkg-config --libs #{pkg} failed: #{sb.text_trim(l_out.err)}"))
-        }
-        ldflags = concat_text_slices(ldflags, split_fields(l_out.out))
-    }
-    cflags = concat_text_slices(cflags, cfg.cflags)
-    ldflags = concat_text_slices(ldflags, cfg.ldflags)
-    return FlagsResult.Ok(ResolvedFlags {
-        cflags: cflags,
-        ldflags: ldflags,
-    })
-}
-
-fn resolve_graph_build_flags(proc: mut Proc*; g: PackageGraph, os_name: text) -> FlagsResult {
-    let mut cflags: text[] = new []
-    let mut ldflags: text[] = new []
-    for pkg in g.packages {
-        let FlagsResult.Ok(rf) = resolve_build_flags(#proc; pkg, os_name) else {
-            FlagsResult.Err(d) => { return FlagsResult.Err(d) }
-        }
-        cflags = concat_text_slices(cflags, rf.cflags)
-        ldflags = concat_text_slices(ldflags, rf.ldflags)
-    }
-    let FlagsResult.Ok(rf_root) = resolve_build_flags(#proc; g.root, os_name) else {
-        FlagsResult.Err(d) => { return FlagsResult.Err(d) }
-    }
-    cflags = concat_text_slices(cflags, rf_root.cflags)
-    ldflags = concat_text_slices(ldflags, rf_root.ldflags)
-    return FlagsResult.Ok(ResolvedFlags {
-        cflags: cflags,
-        ldflags: ldflags,
-    })
 }
 
 fn entry_path(m: Manifest) -> text {
