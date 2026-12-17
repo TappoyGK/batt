@@ -230,6 +230,40 @@ fn f(x: i64) -> i64
     requires "#{x}".len() > 0
 { return x }
 fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "string interpolation is not allowed inside a contract"
+check_err "multiline_tpl_same_line" 'platform sys
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let s: text = """hello
+    """
+    return s.len()
+}' "multiline string must start with a newline"
+check_err "multiline_raw_same_line" "platform sys
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let s: text = '''hello
+    '''
+    return s.len()
+}" "multiline string must start with a newline"
+check_err "multiline_tpl_bad_indent" 'platform sys
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let s: text = """
+  too_short
+    """
+    return s.len()
+}' "multiline string line has insufficient indentation"
+check_err "multiline_raw_bad_indent" "platform sys
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let s: text = '''
+  too_short
+    '''
+    return s.len()
+}" "multiline string line has insufficient indentation"
+check_err "multiline_tpl_unterminated" 'platform sys
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let s: text = """
+    hello' "unterminated multiline string literal"
+check_err "multiline_raw_unterminated" "platform sys
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let s: text = '''
+    hello" "unterminated multiline string literal"
 check_err "match_wildcard_not_last" 'platform sys
 enum E { A, B, C }
 fn f(e: E) -> i64 {
@@ -546,6 +580,50 @@ assert_contains "let else block form" "$le_out" "blk=10|-1|-1"
 assert_contains "let else arm form" "$le_out" "arm=ok:9|nf|err:boom"
 assert_contains "if let and else if let" "$le_out" "ifl=some:3|none|ok:1|err:e|nf"
 assert_contains "let else continue in loop" "$le_out" "sum=10"
+
+# Multiline template ("""...""") and raw ('''...''') strings
+cat > "$WORK/multiline_str.bt" <<'EOF'
+platform sys
+
+fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let name: text = "batt"
+    let n: i64 = 3
+    let tpl: text = """
+        hello "#{name}"
+          indent ""keep"" \#{raw}
+        
+        count=#{n}
+        """
+    cli->#println("tpl=#{tpl.inspect()}")
+
+    let empty_tpl: text = """
+        """
+    let empty_raw: text = '''
+        '''
+    cli->#println("empty=#{empty_tpl.len()}|#{empty_raw.len()}")
+
+    let raw: text = '''
+        #include <stdio.h>
+        int f(void) {
+            printf("a\nb 'c' ''d'' #{name}\n");
+        }
+        '''
+    cli->#println("raw=#{raw.inspect()}")
+
+    let nested: text = """
+        outer=#{"""
+            inner=#{n}
+            """}!
+        """
+    cli->#println("nested=#{nested.inspect()}")
+    return 0
+}
+EOF
+ml_out="$("$BATT" run -P "$ROOT/platforms" "$WORK/multiline_str.bt")"
+assert_contains "multiline template" "$ml_out" 'tpl="hello \"batt\"\n  indent \"\"keep\"\" #{raw}\n\ncount=3"'
+assert_contains "multiline empty" "$ml_out" "empty=0|0"
+assert_contains "multiline raw" "$ml_out" 'raw="#include <stdio.h>\nint f(void) {\n    printf(\"a\\nb '\''c'\'' '\'''\''d'\'''\'' #{name}\\n\");\n}"'
+assert_contains "multiline nested" "$ml_out" 'nested="outer=inner=3!"'
 
 # Verify --unchecked build of compiler itself works (regression check for ProcOutput stdout/stderr macro collision)
 "$BATT" build --unchecked -P "$ROOT/platforms" -o "$WORK/batt_unchecked" "$ROOT/compiler/main.bt" && pass "build compiler --unchecked"

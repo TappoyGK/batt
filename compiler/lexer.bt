@@ -136,26 +136,394 @@ struct StrScanRes {
     hit_interp: bool,
     lit: text,
     next_i: i64,
+    next_line: i64,
     next_col: i64,
     err: diag.Diag,
 }
 
-fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_col: i64, tok_pos: diag.Pos) -> StrScanRes {
+struct InterpFrame {
+    braces: i64,
+    is_multiline: bool,
+    indent_prefix: text,
+}
+
+struct IndentScanRes {
+    ok: bool,
+    indent: text,
+    err: diag.Diag,
+}
+
+fn has_prefix_at(src: text, pos: i64, prefix: text) -> bool {
+    let plen: i64 = prefix.len()
+    if pos + plen > src.len() {
+        return false
+    }
+    let mut k: i64 = 0
+    while k < plen {
+        if src.byte(pos + k) != prefix.byte(k) {
+            return false
+        }
+        k = k + 1
+    }
+    return true
+}
+
+fn skip_ws_inline(src: text, start_i: i64) -> i64 {
     let n: i64 = src.len()
-    let mut b: sb.StrBuf = sb.with_cap(32)
     let mut i: i64 = start_i
-    let mut col: i64 = start_col
+    while i < n && (src.byte(i) == ' ' || src.byte(i) == '\t') {
+        i = i + 1
+    }
+    return i
+}
+
+fn is_triple_at(src: text, pos: i64, q: u8) -> bool {
+    return pos + 2 < src.len() && src.byte(pos) == q && src.byte(pos + 1) == q && src.byte(pos + 2) == q
+}
+
+fn skip_raw_multiline_end(src: text, start_i: i64) -> i64 {
+    let n: i64 = src.len()
+    let mut i: i64 = start_i
+    if i < n && src.byte(i) == '\r' && i + 1 < n && src.byte(i + 1) == '\n' {
+        i = i + 2
+    } else if i < n && src.byte(i) == '\n' {
+        i = i + 1
+    } else {
+        return i
+    }
     while i < n {
-        let sc: u8 = src.byte(i)
-        if sc == '"' {
-            return StrScanRes {
-                ok: true,
-                hit_interp: false,
-                lit: b.to_text(),
-                next_i: i + 1,
-                next_col: col + 1,
-                err: diag.make(tok_pos, ""),
+        let ws_end: i64 = skip_ws_inline(src, i)
+        if is_triple_at(src, ws_end, '\'') {
+            return ws_end + 3
+        }
+        i = ws_end
+        while i < n && src.byte(i) != '\n' {
+            i = i + 1
+        }
+        if i < n {
+            i = i + 1
+        }
+    }
+    return n
+}
+
+fn skip_interp_expr(src: text, start_i: i64) -> i64 {
+    let n: i64 = src.len()
+    let mut i: i64 = start_i
+    let mut depth: i64 = 1
+    while i < n && depth > 0 {
+        let c: u8 = src.byte(i)
+        if c == '{' {
+            depth = depth + 1
+            i = i + 1
+        } else if c == '}' {
+            depth = depth - 1
+            i = i + 1
+        } else if c == '/' && i + 1 < n && src.byte(i + 1) == '/' {
+            while i < n && src.byte(i) != '\n' {
+                i = i + 1
             }
+        } else if c == '\'' {
+            if is_triple_at(src, i, '\'') {
+                i = skip_raw_multiline_end(src, i + 3)
+            } else {
+                i = i + 1
+                if i < n && src.byte(i) == '\\' {
+                    i = i + 2
+                } else if i < n {
+                    i = i + 1
+                }
+                if i < n && src.byte(i) == '\'' {
+                    i = i + 1
+                }
+            }
+        } else if c == '"' {
+            if is_triple_at(src, i, '"') {
+                i = skip_multiline_tpl_end(src, i + 3)
+            } else {
+                i = i + 1
+                while i < n {
+                    let sc: u8 = src.byte(i)
+                    if sc == '"' {
+                        i = i + 1
+                        break
+                    }
+                    if sc == '\\' {
+                        i = i + 2
+                        continue
+                    }
+                    if sc == '#' && i + 1 < n && src.byte(i + 1) == '{' {
+                        i = skip_interp_expr(src, i + 2)
+                        continue
+                    }
+                    if sc == '\n' {
+                        break
+                    }
+                    i = i + 1
+                }
+            }
+        } else {
+            i = i + 1
+        }
+    }
+    return i
+}
+
+fn skip_multiline_tpl_end(src: text, start_i: i64) -> i64 {
+    let n: i64 = src.len()
+    let mut i: i64 = start_i
+    if i < n && src.byte(i) == '\r' && i + 1 < n && src.byte(i + 1) == '\n' {
+        i = i + 2
+    } else if i < n && src.byte(i) == '\n' {
+        i = i + 1
+    } else {
+        return i
+    }
+    let mut at_line_start: bool = true
+    while i < n {
+        if at_line_start {
+            let ws_end: i64 = skip_ws_inline(src, i)
+            if is_triple_at(src, ws_end, '"') {
+                return ws_end + 3
+            }
+            i = ws_end
+            at_line_start = false
+            continue
+        }
+        let c: u8 = src.byte(i)
+        if c == '\n' {
+            i = i + 1
+            at_line_start = true
+        } else if c == '\r' && i + 1 < n && src.byte(i + 1) == '\n' {
+            i = i + 2
+            at_line_start = true
+        } else if c == '\\' {
+            if i + 1 < n {
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+        } else if c == '#' && i + 1 < n && src.byte(i + 1) == '{' {
+            i = skip_interp_expr(src, i + 2)
+        } else {
+            i = i + 1
+        }
+    }
+    return n
+}
+
+fn find_multiline_close_indent(src: text, start_i: i64, tok_pos: diag.Pos) -> IndentScanRes {
+    let n: i64 = src.len()
+    let mut i: i64 = start_i
+    let mut at_line_start: bool = true
+    while i < n {
+        if at_line_start {
+            let ws_end: i64 = skip_ws_inline(src, i)
+            if is_triple_at(src, ws_end, '"') {
+                return IndentScanRes {
+                    ok: true,
+                    indent: src[i:ws_end],
+                    err: diag.make(tok_pos, ""),
+                }
+            }
+            i = ws_end
+            at_line_start = false
+            continue
+        }
+        let c: u8 = src.byte(i)
+        if c == '\n' {
+            i = i + 1
+            at_line_start = true
+        } else if c == '\r' && i + 1 < n && src.byte(i + 1) == '\n' {
+            i = i + 2
+            at_line_start = true
+        } else if c == '\\' {
+            if i + 1 < n {
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+        } else if c == '#' && i + 1 < n && src.byte(i + 1) == '{' {
+            i = skip_interp_expr(src, i + 2)
+        } else {
+            i = i + 1
+        }
+    }
+    return IndentScanRes {
+        ok: false,
+        indent: "",
+        err: diag.make(tok_pos, "unterminated multiline string literal"),
+    }
+}
+
+fn scan_raw_multiline(filename: text, src: text, start_i: i64, start_line: i64, tok_pos: diag.Pos) -> StrScanRes {
+    let n: i64 = src.len()
+    let mut i: i64 = start_i
+    let mut line: i64 = start_line
+    if i < n && src.byte(i) == '\r' && i + 1 < n && src.byte(i + 1) == '\n' {
+        i = i + 2
+        line = line + 1
+    } else if i < n && src.byte(i) == '\n' {
+        i = i + 1
+        line = line + 1
+    } else {
+        return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: 1, err: diag.make(tok_pos, "multiline string must start with a newline") }
+    }
+
+    let body_start_i: i64 = i
+    let body_start_line: i64 = line
+    let mut close_line_start: i64 = -1
+    let mut indent_prefix: text = ""
+    let mut end_i: i64 = i
+    let mut end_line: i64 = line
+    let mut end_col: i64 = 1
+
+    while i < n {
+        let line_start: i64 = i
+        let ws_end: i64 = skip_ws_inline(src, i)
+        if is_triple_at(src, ws_end, '\'') {
+            close_line_start = line_start
+            indent_prefix = src[line_start:ws_end]
+            end_i = ws_end + 3
+            end_line = line
+            end_col = (ws_end - line_start) + 4
+            break
+        }
+        i = ws_end
+        while i < n && src.byte(i) != '\n' && src.byte(i) != '\r' {
+            i = i + 1
+        }
+        if i < n && src.byte(i) == '\r' {
+            if i + 1 < n && src.byte(i + 1) == '\n' {
+                i = i + 2
+                line = line + 1
+            } else {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: 1, err: diag.make(diag.make_pos(filename, line, 1), "standalone CR is not allowed") }
+            }
+        } else if i < n && src.byte(i) == '\n' {
+            i = i + 1
+            line = line + 1
+        }
+    }
+
+    if close_line_start < 0 {
+        return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: n, next_line: line, next_col: 1, err: diag.make(tok_pos, "unterminated multiline string literal") }
+    }
+
+    let mut b: sb.StrBuf = sb.with_cap(64)
+    let indent_len: i64 = indent_prefix.len()
+    let mut cur_i: i64 = body_start_i
+    let mut cur_line: i64 = body_start_line
+    let mut has_prev_line: bool = false
+
+    while cur_i < close_line_start {
+        if has_prev_line {
+            b.#push_byte('\n')
+        }
+        let line_start: i64 = cur_i
+        while cur_i < close_line_start && src.byte(cur_i) != '\n' && src.byte(cur_i) != '\r' {
+            cur_i = cur_i + 1
+        }
+        let line_end: i64 = cur_i
+        if cur_i < close_line_start && src.byte(cur_i) == '\r' {
+            cur_i = cur_i + 2
+        } else if cur_i < close_line_start && src.byte(cur_i) == '\n' {
+            cur_i = cur_i + 1
+        }
+        let ws_end: i64 = skip_ws_inline(src, line_start)
+        if ws_end < line_end {
+            if !has_prefix_at(src, line_start, indent_prefix) {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: cur_i, next_line: cur_line, next_col: 1, err: diag.make(diag.make_pos(filename, cur_line, 1), "multiline string line has insufficient indentation") }
+            }
+            b.#push_text(src[line_start + indent_len:line_end])
+        }
+        has_prev_line = true
+        cur_line = cur_line + 1
+    }
+
+    return StrScanRes {
+        ok: true,
+        hit_interp: false,
+        lit: b.to_text(),
+        next_i: end_i,
+        next_line: end_line,
+        next_col: end_col,
+        err: diag.make(tok_pos, ""),
+    }
+}
+
+fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64, start_col: i64, tok_pos: diag.Pos, indent_prefix: text, init_at_line_start: bool, init_has_prev_line: bool) -> StrScanRes {
+    let n: i64 = src.len()
+    let indent_len: i64 = indent_prefix.len()
+    let mut b: sb.StrBuf = sb.with_cap(64)
+    let mut i: i64 = start_i
+    let mut line: i64 = start_line
+    let mut col: i64 = start_col
+    let mut at_line_start: bool = init_at_line_start
+    let mut has_prev_line: bool = init_has_prev_line
+
+    while i < n {
+        if at_line_start {
+            let ws_end: i64 = skip_ws_inline(src, i)
+            if is_triple_at(src, ws_end, '"') {
+                return StrScanRes {
+                    ok: true,
+                    hit_interp: false,
+                    lit: b.to_text(),
+                    next_i: ws_end + 3,
+                    next_line: line,
+                    next_col: (ws_end - i) + 4,
+                    err: diag.make(tok_pos, ""),
+                }
+            }
+            if has_prev_line {
+                b.#push_byte('\n')
+            }
+            if ws_end < n && src.byte(ws_end) == '\n' {
+                i = ws_end + 1
+                line = line + 1
+                col = 1
+                has_prev_line = true
+                continue
+            }
+            if ws_end < n && src.byte(ws_end) == '\r' && ws_end + 1 < n && src.byte(ws_end + 1) == '\n' {
+                i = ws_end + 2
+                line = line + 1
+                col = 1
+                has_prev_line = true
+                continue
+            }
+            if ws_end >= n {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: n, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated multiline string literal") }
+            }
+            if !has_prefix_at(src, i, indent_prefix) {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: 1, err: diag.make(diag.make_pos(filename, line, 1), "multiline string line has insufficient indentation") }
+            }
+            i = i + indent_len
+            col = 1 + indent_len
+            at_line_start = false
+            continue
+        }
+
+        let sc: u8 = src.byte(i)
+        if sc == '\n' {
+            i = i + 1
+            line = line + 1
+            col = 1
+            at_line_start = true
+            has_prev_line = true
+            continue
+        }
+        if sc == '\r' {
+            if i + 1 < n && src.byte(i + 1) == '\n' {
+                i = i + 2
+                line = line + 1
+                col = 1
+                at_line_start = true
+                has_prev_line = true
+                continue
+            }
+            return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(diag.make_pos(filename, line, col), "standalone CR is not allowed") }
         }
         if sc == '#' && i + 1 < n && src.byte(i + 1) == '{' {
             return StrScanRes {
@@ -163,6 +531,7 @@ fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_co
                 hit_interp: true,
                 lit: b.to_text(),
                 next_i: i + 2,
+                next_line: line,
                 next_col: col + 2,
                 err: diag.make(tok_pos, ""),
             }
@@ -171,7 +540,7 @@ fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_co
             i = i + 1
             col = col + 1
             if i >= n {
-                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_col: col, err: diag.make(tok_pos, "unterminated string literal") }
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated multiline string literal") }
             }
             let esc: u8 = src.byte(i)
             if esc == 'n' {
@@ -189,14 +558,11 @@ fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_co
             } else if esc == '0' {
                 b.#push_byte('\0')
             } else {
-                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_col: col, err: diag.make(diag.make_pos(filename, line, col), "invalid string escape") }
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(diag.make_pos(filename, line, col), "invalid string escape") }
             }
             i = i + 1
             col = col + 1
             continue
-        }
-        if sc == '\n' || sc == '\r' {
-            return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_col: col, err: diag.make(tok_pos, "unterminated string literal") }
         }
         let step: i64 = utf8_seq_len(src, i)
         let mut k: i64 = 0
@@ -207,7 +573,79 @@ fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_co
         i = i + step
         col = col + 1
     }
-    return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_col: col, err: diag.make(tok_pos, "unterminated string literal") }
+    return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated multiline string literal") }
+}
+
+fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_col: i64, tok_pos: diag.Pos) -> StrScanRes {
+    let n: i64 = src.len()
+    let mut b: sb.StrBuf = sb.with_cap(32)
+    let mut i: i64 = start_i
+    let mut col: i64 = start_col
+    while i < n {
+        let sc: u8 = src.byte(i)
+        if sc == '"' {
+            return StrScanRes {
+                ok: true,
+                hit_interp: false,
+                lit: b.to_text(),
+                next_i: i + 1,
+                next_line: line,
+                next_col: col + 1,
+                err: diag.make(tok_pos, ""),
+            }
+        }
+        if sc == '#' && i + 1 < n && src.byte(i + 1) == '{' {
+            return StrScanRes {
+                ok: true,
+                hit_interp: true,
+                lit: b.to_text(),
+                next_i: i + 2,
+                next_line: line,
+                next_col: col + 2,
+                err: diag.make(tok_pos, ""),
+            }
+        }
+        if sc == '\\' {
+            i = i + 1
+            col = col + 1
+            if i >= n {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated string literal") }
+            }
+            let esc: u8 = src.byte(i)
+            if esc == 'n' {
+                b.#push_byte('\n')
+            } else if esc == 'r' {
+                b.#push_byte('\r')
+            } else if esc == 't' {
+                b.#push_byte('\t')
+            } else if esc == '\\' {
+                b.#push_byte('\\')
+            } else if esc == '"' {
+                b.#push_byte('"')
+            } else if esc == '#' {
+                b.#push_byte('#')
+            } else if esc == '0' {
+                b.#push_byte('\0')
+            } else {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(diag.make_pos(filename, line, col), "invalid string escape") }
+            }
+            i = i + 1
+            col = col + 1
+            continue
+        }
+        if sc == '\n' || sc == '\r' {
+            return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated string literal") }
+        }
+        let step: i64 = utf8_seq_len(src, i)
+        let mut k: i64 = 0
+        while k < step {
+            b.#push_byte(src.byte(i + k))
+            k = k + 1
+        }
+        i = i + step
+        col = col + 1
+    }
+    return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated string literal") }
 }
 
 fn lex(filename: text, src: text) -> LexResult {
@@ -221,7 +659,8 @@ fn lex(filename: text, src: text) -> LexResult {
     let mut col: i64 = 1
     let mut i: i64 = 0
     let mut line_has_token: bool = false
-    let mut interp_braces: mut i64[] = new [0; 16]
+    let empty_frame: InterpFrame = InterpFrame { braces: 0, is_multiline: false, indent_prefix: "" }
+    let mut interp_stack: mut InterpFrame[] = new [empty_frame; 16]
     let mut interp_depth: i64 = 0
 
     while i < n {
@@ -302,8 +741,24 @@ fn lex(filename: text, src: text) -> LexResult {
             continue
         }
 
-        // Byte literal
+        // Raw multiline string literal ('''...''') or Byte literal ('a')
         if ch == '\'' {
+            if is_triple_at(src, i, '\'') {
+                let sr: StrScanRes = scan_raw_multiline(filename, src, i + 3, line, p)
+                if !sr.ok {
+                    return LexResult.Err(sr.err)
+                }
+                i = sr.next_i
+                line = sr.next_line
+                col = sr.next_col
+                tokens.#push(token.Token {
+                    kind: token.Kind.String,
+                    lit: sr.lit,
+                    pos: p,
+                })
+                line_has_token = true
+                continue
+            }
             i = i + 1
             col = col + 1
             if i >= n {
@@ -358,24 +813,51 @@ fn lex(filename: text, src: text) -> LexResult {
             continue
         }
 
-        // String literal (with escapes and #{expr} interpolation)
+        // String literal ("..." or multiline """...""" with escapes and #{expr} interpolation)
         if ch == '"' {
-            let sr: StrScanRes = scan_string_part(filename, src, i + 1, line, col + 1, p)
+            let mut is_ml: bool = false
+            let mut ml_indent: text = ""
+            let mut sr: StrScanRes = StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(p, "") }
+            if is_triple_at(src, i, '"') {
+                is_ml = true
+                let mut body_i: i64 = i + 3
+                let mut body_line: i64 = line
+                if body_i < n && src.byte(body_i) == '\r' && body_i + 1 < n && src.byte(body_i + 1) == '\n' {
+                    body_i = body_i + 2
+                    body_line = body_line + 1
+                } else if body_i < n && src.byte(body_i) == '\n' {
+                    body_i = body_i + 1
+                    body_line = body_line + 1
+                } else {
+                    return LexResult.Err(diag.make(p, "multiline string must start with a newline"))
+                }
+                let ind_res: IndentScanRes = find_multiline_close_indent(src, body_i, p)
+                if !ind_res.ok {
+                    return LexResult.Err(ind_res.err)
+                }
+                ml_indent = ind_res.indent
+                sr = scan_multiline_part(filename, src, body_i, body_line, 1, p, ml_indent, true, false)
+            } else {
+                sr = scan_string_part(filename, src, i + 1, line, col + 1, p)
+            }
             if !sr.ok {
                 return LexResult.Err(sr.err)
             }
             i = sr.next_i
+            line = sr.next_line
             col = sr.next_col
             if sr.hit_interp {
-                if interp_depth == interp_braces.len() {
-                    let nc: i64 = interp_braces.len() * 2
-                    let next_ib: mut i64[] = new [0; nc]
+                if interp_depth == interp_stack.len() {
+                    let nc: i64 = interp_stack.len() * 2
+                    let next_is: mut InterpFrame[] = new [empty_frame; nc]
                     let mut k: i64 = 0
-                    while k < interp_depth { next_ib[k] = interp_braces[k]
-                        k = k + 1 }
-                    interp_braces = next_ib
+                    while k < interp_depth {
+                        next_is[k] = interp_stack[k]
+                        k = k + 1
+                    }
+                    interp_stack = next_is
                 }
-                interp_braces[interp_depth] = 0
+                interp_stack[interp_depth] = InterpFrame { braces: 0, is_multiline: is_ml, indent_prefix: ml_indent }
                 interp_depth = interp_depth + 1
                 tokens.#push(token.Token {
                     kind: token.Kind.InterpStart,
@@ -488,24 +970,32 @@ fn lex(filename: text, src: text) -> LexResult {
             tokens.#push(token.Token { kind: token.Kind.RParen, lit: ")", pos: p })
         } else if ch == '{' {
             if interp_depth > 0 {
-                interp_braces[interp_depth - 1] = interp_braces[interp_depth - 1] + 1
+                let top: InterpFrame = interp_stack[interp_depth - 1]
+                interp_stack[interp_depth - 1] = InterpFrame { braces: top.braces + 1, is_multiline: top.is_multiline, indent_prefix: top.indent_prefix }
             }
             tokens.#push(token.Token { kind: token.Kind.LBrace, lit: "{", pos: p })
         } else if ch == '}' {
             if interp_depth > 0 {
-                if interp_braces[interp_depth - 1] > 0 {
-                    interp_braces[interp_depth - 1] = interp_braces[interp_depth - 1] - 1
+                let top: InterpFrame = interp_stack[interp_depth - 1]
+                if top.braces > 0 {
+                    interp_stack[interp_depth - 1] = InterpFrame { braces: top.braces - 1, is_multiline: top.is_multiline, indent_prefix: top.indent_prefix }
                     tokens.#push(token.Token { kind: token.Kind.RBrace, lit: "}", pos: p })
                 } else {
                     interp_depth = interp_depth - 1
-                    let sr: StrScanRes = scan_string_part(filename, src, i + 1, line, col + 1, p)
+                    let mut sr: StrScanRes = StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(p, "") }
+                    if top.is_multiline {
+                        sr = scan_multiline_part(filename, src, i + 1, line, col + 1, p, top.indent_prefix, false, true)
+                    } else {
+                        sr = scan_string_part(filename, src, i + 1, line, col + 1, p)
+                    }
                     if !sr.ok {
                         return LexResult.Err(sr.err)
                     }
                     i = sr.next_i
+                    line = sr.next_line
                     col = sr.next_col
                     if sr.hit_interp {
-                        interp_braces[interp_depth] = 0
+                        interp_stack[interp_depth] = InterpFrame { braces: 0, is_multiline: top.is_multiline, indent_prefix: top.indent_prefix }
                         interp_depth = interp_depth + 1
                         tokens.#push(token.Token {
                             kind: token.Kind.InterpMid,
