@@ -51,12 +51,10 @@ fn ends_with_terminating(stmts: ast.Stmt[]) -> bool {
             if x.arms.len() == 0 {
                 return false
             }
-            let mut i: i64 = 0
-            while i < x.arms.len() {
-                if !ends_with_terminating(x.arms[i].body->stmts) {
+            for arm in x.arms {
+                if !ends_with_terminating(arm.body->stmts) {
                     return false
                 }
-                i = i + 1
             }
             return true
         }
@@ -112,12 +110,10 @@ fn ends_with_diverging(stmts: ast.Stmt[]) -> bool {
             if x.arms.len() == 0 {
                 return false
             }
-            let mut i: i64 = 0
-            while i < x.arms.len() {
-                if !ends_with_diverging(x.arms[i].body->stmts) {
+            for arm in x.arms {
+                if !ends_with_diverging(arm.body->stmts) {
                     return false
                 }
-                i = i + 1
             }
             return true
         }
@@ -151,9 +147,7 @@ fn Checker.#check_func_body(fid: i64) {
     self->arena_depth = 0
     self->#push_scope()
 
-    let mut i: i64 = 0
-    while i < fi.decl.sig.effect_params.len() {
-        let p: ast.Param = fi.decl.sig.effect_params[i]
+    for i, p in fi.decl.sig.effect_params {
         if !p.name.eq("_") {
             self->#declare_var(p.pos, VarInfo {
                 name: p.name,
@@ -166,11 +160,8 @@ fn Checker.#check_func_body(fid: i64) {
             })
             self->#add_eff_param(p.name, p.pos)
         }
-        i = i + 1
     }
-    let mut j: i64 = 0
-    while j < fi.decl.sig.pure_params.len() {
-        let p: ast.Param = fi.decl.sig.pure_params[j]
+    for j, p in fi.decl.sig.pure_params {
         if !p.name.eq("_") {
             self->#declare_var(p.pos, VarInfo {
                 name: p.name,
@@ -182,25 +173,21 @@ fn Checker.#check_func_body(fid: i64) {
                 scope_level: 1,
             })
         }
-        j = j + 1
     }
 
     let stmts: ast.Stmt[] = fi.decl.body->stmts
-    let mut k: i64 = 0
-    while k < stmts.len() {
-        self->#check_stmt(stmts[k])
+    for st in stmts {
+        self->#check_stmt(st)
         if self->has_err {
             self->var_cnt = 0
             self->scope_level = 0
             self->eff_cnt = 0
             return
         }
-        k = k + 1
     }
 
     // Verify all named effect parameters were used
-    let mut ei: i64 = 0
-    while ei < self->eff_cnt {
+    for ei in 0..<self->eff_cnt {
         let ep: EffParamInfo = self->eff_params[ei]
         if !ep.used {
             self->#fail(ep.pos, "unused effect parameter '#{ep.name}' (use '_' if intentionally unused)")
@@ -209,7 +196,6 @@ fn Checker.#check_func_body(fid: i64) {
             self->eff_cnt = 0
             return
         }
-        ei = ei + 1
     }
 
     if fi.sig.has_return && !ends_with_terminating(stmts) {
@@ -224,14 +210,12 @@ fn Checker.#check_func_body(fid: i64) {
 
 fn Checker.#check_block(b: ast.Block*) {
     self->#push_scope()
-    let mut i: i64 = 0
-    while i < b->stmts.len() {
-        self->#check_stmt(b->stmts[i])
+    for st in b->stmts {
+        self->#check_stmt(st)
         if self->has_err {
             self->#pop_scope()
             return
         }
-        i = i + 1
     }
     self->#pop_scope()
 }
@@ -330,14 +314,12 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
             }
         }
     }
-    let mut si: i64 = 0
-    while si < s.then_block->stmts.len() {
-        self->#check_stmt(s.then_block->stmts[si])
+    for st in s.then_block->stmts {
+        self->#check_stmt(st)
         if self->has_err {
             self->#pop_scope()
             return
         }
-        si = si + 1
     }
     self->#pop_scope()
     match s.else_branch {
@@ -363,13 +345,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             }
             let mut has_exp: bool = false
             let mut exp_t: Type = void_type()
-            match s.typ {
-                ast.OptTypeExpr.Some(te) => {
-                    exp_t = self->#resolve_type(te)
-                    if self->has_err { return }
-                    has_exp = true
-                }
-                ast.OptTypeExpr.None => {}
+            if let ast.OptTypeExpr.Some(te) = s.typ {
+                exp_t = self->#resolve_type(te)
+                if self->has_err { return }
+                has_exp = true
             }
             let val: ExprRes = self->#check_expr_expected(s.value, has_exp, exp_t)
             if self->has_err { return }
@@ -549,8 +528,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         return
                     }
                     let mut cur_t: Type = v.typ
-                    let mut pi: i64 = 1
-                    while pi < parts.len() {
+                    for pi in 1..<parts.len() {
                         let fname: text = parts[pi]
                         let u: i64 = underlying_id(self->types[0:self->type_cnt], cur_t.type_id)
                         if cur_t.is_ptr || cur_t.is_slice || self->types[u].kind != TypeKind.Struct {
@@ -563,7 +541,6 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             return
                         }
                         cur_t = self->types[u].fields[fidx].typ
-                        pi = pi + 1
                     }
                     let val_r: ExprRes = self->#check_expr_expected(s.value, true, cur_t)
                     if self->has_err { return }
@@ -652,9 +629,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
 
             if s.has_arms {
                 let mut has_wildcard: bool = false
-                let mut ai: i64 = 0
-                while ai < s.else_arms.len() {
-                    let arm: ast.MatchArm = s.else_arms[ai]
+                for ai, arm in s.else_arms {
                     if arm.is_wildcard {
                         if ai != s.else_arms.len() - 1 {
                             self->#fail(arm.pos, "wildcard '_' must be the last match arm")
@@ -671,13 +646,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             self->#fail(arm.pos, "let ... else arm must diverge (return, break, or continue)")
                             return
                         }
-                        ai = ai + 1
                         continue
                     }
                     let is_or: bool = arm.patterns.len() > 1
-                    let mut pi: i64 = 0
-                    while pi < arm.patterns.len() {
-                        let ep: ast.MatchPattern = arm.patterns[pi]
+                    for ep in arm.patterns {
                         let ep_tid: i64 = self->#lookup_type(ep.pos, ep.module_name, ep.type_name)
                         if self->has_err { return }
                         if ep_tid != enum_id {
@@ -726,7 +698,6 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             seen[vidx] = true
                             seen_cnt = seen_cnt + 1
                         }
-                        pi = pi + 1
                     }
                     if et.kind == TypeKind.TaggedEnum && !is_or {
                         let ep0: ast.MatchPattern = arm.patterns[0]
@@ -747,14 +718,12 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                                 scope_level: self->scope_level,
                             })
                         }
-                        let mut si: i64 = 0
-                        while si < arm.body->stmts.len() {
-                            self->#check_stmt(arm.body->stmts[si])
+                        for st in arm.body->stmts {
+                            self->#check_stmt(st)
                             if self->has_err {
                                 self->#pop_scope()
                                 return
                             }
-                            si = si + 1
                         }
                         self->#pop_scope()
                     } else {
@@ -765,7 +734,6 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         self->#fail(arm.pos, "let ... else arm must diverge (return, break, or continue)")
                         return
                     }
-                    ai = ai + 1
                 }
                 if !has_wildcard && seen_cnt != total {
                     self->#fail(s.pos, "non-exhaustive let ... else on #{et.name}")
@@ -927,9 +895,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             let mut seen_cnt: i64 = 0
             let mut has_wildcard: bool = false
 
-            let mut ai: i64 = 0
-            while ai < s.arms.len() {
-                let arm: ast.MatchArm = s.arms[ai]
+            for ai, arm in s.arms {
                 if arm.is_wildcard {
                     if ai != s.arms.len() - 1 {
                         self->#fail(arm.pos, "wildcard '_' must be the last match arm")
@@ -942,13 +908,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     has_wildcard = true
                     self->#check_block(arm.body)
                     if self->has_err { return }
-                    ai = ai + 1
                     continue
                 }
                 let is_or: bool = arm.patterns.len() > 1
-                let mut pi: i64 = 0
-                while pi < arm.patterns.len() {
-                    let pat: ast.MatchPattern = arm.patterns[pi]
+                for pat in arm.patterns {
                     let pat_tid: i64 = self->#lookup_type(pat.pos, pat.module_name, pat.type_name)
                     if self->has_err { return }
                     if pat_tid != enum_id {
@@ -997,7 +960,6 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         seen[vidx] = true
                         seen_cnt = seen_cnt + 1
                     }
-                    pi = pi + 1
                 }
                 if et.kind == TypeKind.TaggedEnum && !is_or {
                     let pat0: ast.MatchPattern = arm.patterns[0]
@@ -1018,21 +980,18 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             scope_level: self->scope_level,
                         })
                     }
-                    let mut si: i64 = 0
-                    while si < arm.body->stmts.len() {
-                        self->#check_stmt(arm.body->stmts[si])
+                    for st in arm.body->stmts {
+                        self->#check_stmt(st)
                         if self->has_err {
                             self->#pop_scope()
                             return
                         }
-                        si = si + 1
                     }
                     self->#pop_scope()
                 } else {
                     self->#check_block(arm.body)
                     if self->has_err { return }
                 }
-                ai = ai + 1
             }
 
             if !has_wildcard && seen_cnt != total {
@@ -1040,21 +999,17 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             }
         }
         ast.Stmt.Call(s) => {
-            match *s.expr {
-                ast.Expr.Call(ce) => {
-                    self->#check_call(ce)
-                }
-                _ => { self->#fail(s.pos, "call statement expression must be a call") }
+            if let ast.Expr.Call(ce) = *s.expr {
+                self->#check_call(ce)
+            } else {
+                self->#fail(s.pos, "call statement expression must be a call")
             }
         }
         ast.Stmt.Return(s) => {
             let fi: FuncInfo = self->funcs[self->cur_func_id]
             if !fi.sig.has_return {
-                match s.value {
-                    ast.OptExpr.Some(_) => {
-                        self->#fail(s.pos, "cannot return a value from a void function")
-                    }
-                    ast.OptExpr.None => {}
+                if let ast.OptExpr.Some(_) = s.value {
+                    self->#fail(s.pos, "cannot return a value from a void function")
                 }
                 return
             }

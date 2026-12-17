@@ -8,16 +8,19 @@ use manifest
 use loader
 use checker
 use codegen
+use list(T = text) as text_list
 
 fn print_usage(cli: mut Cli*;) {
-    cli->#eprintln("usage: batt <command> [options] [dir|batt.toml]")
-    cli->#eprintln("")
-    cli->#eprintln("commands:")
-    cli->#eprintln("  check    type-check and validate a batt package")
-    cli->#eprintln("  build    compile a batt app package to an executable")
-    cli->#eprintln("  run      compile and run a batt app package")
-    cli->#eprintln("  emit     emit generated C23 sources (-o <dir>) or platform header")
-    cli->#eprintln("  version  print batt version")
+    cli->#eprintln("""
+        usage: batt <command> [options] [dir|batt.toml]
+
+        commands:
+          check    type-check and validate a batt package
+          build    compile a batt app package to an executable
+          run      compile and run a batt app package
+          emit     emit generated C23 sources (-o <dir>) or platform header
+          version  print batt version
+        """)
 }
 
 fn inspect_toml(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
@@ -37,9 +40,7 @@ fn inspect_toml(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
             return 1
         }
     }
-    let mut i: i64 = 0
-    while i < doc.entries.len() {
-        let e: toml.Entry = doc.entries[i]
+    for e in doc.entries {
         let mut line: sb.StrBuf = sb.make()
         if e.section.len() > 0 {
             line.#push_text("[#{e.section}] ")
@@ -51,19 +52,16 @@ fn inspect_toml(cli: mut Cli*, fs: mut Fs*; path: text) -> i64 {
             }
             toml.Value.StrList(items) => {
                 line.#push_byte('[')
-                let mut j: i64 = 0
-                while j < items.len() {
+                for j, item in items {
                     if j > 0 {
                         line.#push_text(", ")
                     }
-                    line.#push_text(items[j])
-                    j = j + 1
+                    line.#push_text(item)
                 }
                 line.#push_byte(']')
             }
         }
         cli->#println(line.to_text())
-        i = i + 1
     }
     return 0
 }
@@ -123,12 +121,9 @@ enum LoadAppResult {
 }
 
 fn load_app_from_graph(cli: mut Cli*, fs: mut Fs*; graph: manifest.PackageGraph) -> LoadAppResult {
-    match graph.root.kind {
-        manifest.PackageKind.App => {}
-        _ => {
-            cli->#eprintln(diag.format(diag.make(diag.make_pos(sb.path_join(graph.root.dir, "batt.toml"), 0, 0), "expected package.kind = \"app\"")))
-            return LoadAppResult.Err
-        }
+    let manifest.PackageKind.App = graph.root.kind else {
+        cli->#eprintln(diag.format(diag.make(diag.make_pos(sb.path_join(graph.root.dir, "batt.toml"), 0, 0), "expected package.kind = \"app\"")))
+        return LoadAppResult.Err
     }
     let main_path: text = manifest.entry_path(graph.root)
     let ReadResult.Ok(content) = fs->#read_file(main_path) else {
@@ -191,29 +186,25 @@ fn load_app_from_graph(cli: mut Cli*, fs: mut Fs*; graph: manifest.PackageGraph)
 
 fn write_embed_assets(cli: mut Cli*, fs: mut Fs*; out_dir: text, embeds: loader.EmbedAsset[]) -> i64 {
     let mut has_non_empty: bool = false
-    let mut i: i64 = 0
-    while i < embeds.len() {
-        if !embeds[i].is_empty {
+    for emb in embeds {
+        if !emb.is_empty {
             has_non_empty = true
             break
         }
-        i = i + 1
     }
     if !has_non_empty {
         return 0
     }
     let emb_dir: text = sb.path_join(out_dir, "embeds")
     fs->#mkdir_all(emb_dir)
-    let mut j: i64 = 0
-    while j < embeds.len() {
-        if !embeds[j].is_empty {
-            let dst: text = sb.path_join(emb_dir, embeds[j].bundle_name)
-            let IoStatus.Ok = fs->#write_file(dst, embeds[j].content) else {
+    for emb in embeds {
+        if !emb.is_empty {
+            let dst: text = sb.path_join(emb_dir, emb.bundle_name)
+            let IoStatus.Ok = fs->#write_file(dst, emb.content) else {
                 cli->#eprintln("error: failed to write embedded asset")
                 return 1
             }
         }
-        j = j + 1
     }
     return 0
 }
@@ -229,10 +220,8 @@ fn inspect_load(cli: mut Cli*, fs: mut Fs*; target: text) -> i64 {
         return 1
     }
     cli->#println("platform #{app.graph.plat.name} (#{app.graph.plat.version}): #{app.mods.len()} modules")
-    let mut i: i64 = 0
-    while i < app.mods.len() {
-        cli->#println("  #{app.mods[i].name} (#{app.mods[i].files.len()} files)")
-        i = i + 1
+    for m in app.mods {
+        cli->#println("  #{m.name} (#{m.files.len()} files)")
     }
     return 0
 }
@@ -312,21 +301,19 @@ fn emit_loaded_app(cli: mut Cli*, fs: mut Fs*; app: LoadedApp, out_dir: text) ->
         cli->#eprintln("error: failed to write platform header")
         return 1
     }
-    let mut mi: i64 = 0
-    while mi < prog.modules.len() {
-        let mod_h_file: text = "mod_#{prog.modules[mi].name}.h"
+    for mi, pm in prog.modules {
+        let mod_h_file: text = "mod_#{pm.name}.h"
         let mod_h: text = codegen.emit_module_header(prog, plat_hdr_name, mi, false)
         let IoStatus.Ok = fs->#write_file(sb.path_join(out_dir, mod_h_file), mod_h) else {
             cli->#eprintln("error: failed to write generated module header")
             return 1
         }
-        let mod_c_file: text = "mod_#{prog.modules[mi].name}.c"
+        let mod_c_file: text = "mod_#{pm.name}.c"
         let mod_c: text = codegen.emit_module_source(prog, plat_hdr_name, mi, false)
         let IoStatus.Ok = fs->#write_file(sb.path_join(out_dir, mod_c_file), mod_c) else {
             cli->#eprintln("error: failed to write generated module C file")
             return 1
         }
-        mi = mi + 1
     }
     let main_c: text = codegen.emit_main_source(prog, plat_hdr_name, false)
     let IoStatus.Ok = fs->#write_file(sb.path_join(out_dir, "main.c"), main_c) else {
@@ -378,25 +365,8 @@ struct BuildOpts {
     run_args: text[],
 }
 
-fn append_text_item(arr: mut text[], cnt: i64, val: text) -> mut text[] {
-    let mut cur: mut text[] = arr
-    if cnt == cur.len() {
-        let nc: i64 = cur.len() * 2
-        let next: mut text[] = new [""; nc]
-        let mut i: i64 = 0
-        while i < cnt {
-            next[i] = cur[i]
-            i = i + 1
-        }
-        cur = next
-    }
-    cur[cnt] = val
-    return cur
-}
-
 fn parse_build_opts(cli: mut Cli*; start_idx: i64, argc: i64, allow_output: bool) -> BuildOpts {
-    let mut rargs: mut text[] = new [""; 8]
-    let mut rcnt: i64 = 0
+    let mut rargs: text_list.List = text_list.make(8, "")
     let mut target: text = ""
     let mut output: text = ""
     let mut no_contracts: bool = false
@@ -405,11 +375,8 @@ fn parse_build_opts(cli: mut Cli*; start_idx: i64, argc: i64, allow_output: bool
     while i < argc {
         let a: text = cli->arg(i)
         if a.eq("--") {
-            let mut j: i64 = i + 1
-            while j < argc {
-                rargs = append_text_item(#rargs, rcnt, cli->arg(j))
-                rcnt = rcnt + 1
-                j = j + 1
+            for j in i + 1..<argc {
+                rargs.#push(cli->arg(j))
             }
             break
         }
@@ -426,8 +393,7 @@ fn parse_build_opts(cli: mut Cli*; start_idx: i64, argc: i64, allow_output: bool
             target = a
             i = i + 1
         } else {
-            rargs = append_text_item(#rargs, rcnt, a)
-            rcnt = rcnt + 1
+            rargs.#push(a)
             i = i + 1
         }
     }
@@ -436,7 +402,7 @@ fn parse_build_opts(cli: mut Cli*; start_idx: i64, argc: i64, allow_output: bool
         output: output,
         no_contracts: no_contracts,
         unchecked: unchecked,
-        run_args: rargs[0:rcnt],
+        run_args: rargs.slice(),
     }
 }
 
@@ -451,48 +417,33 @@ fn make_hash() -> HashState {
 }
 
 fn HashState.#update_text(s: text) {
-    let n: i64 = s.len()
     let mut a: i64 = self->h1
     let mut b: i64 = self->h2
-    let mut i: i64 = 0
-    while i < n {
-        let v: i64 = s.byte(i).to_i64()
+    for ch in s {
+        let v: i64 = ch.to_i64()
         a = (a * 131 + v) % 2147483647
         b = (b * 137 + v) % 2147483629
-        i = i + 1
     }
     a = (a * 131 + 257) % 2147483647
     b = (b * 137 + 263) % 2147483629
     self->h1 = a
     self->h2 = b
-    self->total_len = self->total_len + n
+    self->total_len = self->total_len + s.len()
 }
 
 fn HashState.to_key() -> text {
-    let mut b: sb.StrBuf = sb.with_cap(40)
-    b.#push_i64(self->h1)
-    b.#push_byte('_')
-    b.#push_i64(self->h2)
-    b.#push_byte('_')
-    b.#push_i64(self->total_len)
-    return b.to_text()
+    return "#{self->h1}_#{self->h2}_#{self->total_len}"
 }
 
 fn resolve_cache_dir(fs: mut Fs*, env: mut Env*;) -> text {
     let mut dir: text = ""
-    match env->get("BATT_CACHE_DIR") {
-        EnvResult.Found(v) => {
-            if v.len() > 0 { dir = v }
-        }
-        EnvResult.NotFound => {}
+    if let EnvResult.Found(v) = env->get("BATT_CACHE_DIR") {
+        if v.len() > 0 { dir = v }
     }
     if dir.len() == 0 {
         let mut tmp: text = "/tmp"
-        match env->get("TMPDIR") {
-            EnvResult.Found(v) => {
-                if v.len() > 0 { tmp = v }
-            }
-            EnvResult.NotFound => {}
+        if let EnvResult.Found(v) = env->get("TMPDIR") {
+            if v.len() > 0 { tmp = v }
         }
         dir = sb.path_join(tmp, "batt_cache")
     }
@@ -504,59 +455,39 @@ fn compile_unit_cached(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*; cache_dir: t
     let mut h: HashState = base_hash
     h.#update_text(c_code)
     let obj_path: text = sb.path_join(cache_dir, "#{h.to_key()}.o")
-    match fs->stat(obj_path) {
-        PathKind.File => {
-            return obj_path
-        }
-        PathKind.Missing | PathKind.Dir | PathKind.Other => {}
+    if let PathKind.File = fs->stat(obj_path) {
+        return obj_path
     }
 
     let mut c_path: text = existing_c_path
     if c_path.len() == 0 {
         c_path = sb.path_join(tmp_dir, "#{unit_name}.c")
-        match fs->#write_file(c_path, c_code) {
-            IoStatus.Ok => {}
-            IoStatus.Err => {
-                cli->#eprintln("error: failed to write generated C unit")
-                return ""
-            }
+        let IoStatus.Ok = fs->#write_file(c_path, c_code) else {
+            cli->#eprintln("error: failed to write generated C unit")
+            return ""
         }
     }
 
-    let mut argv: mut text[] = new [""; 16]
-    let mut ac: i64 = 0
-    argv = append_text_item(#argv, ac, "clang")
-    ac = ac + 1
-    argv = append_text_item(#argv, ac, "-std=c23")
-    ac = ac + 1
-    argv = append_text_item(#argv, ac, "-c")
-    ac = ac + 1
-    argv = append_text_item(#argv, ac, "-I")
-    ac = ac + 1
-    argv = append_text_item(#argv, ac, tmp_dir)
-    ac = ac + 1
+    let mut argv: text_list.List = text_list.make(16, "")
+    argv.#push("clang")
+    argv.#push("-std=c23")
+    argv.#push("-c")
+    argv.#push("-I")
+    argv.#push(tmp_dir)
     if opts.no_contracts {
-        argv = append_text_item(#argv, ac, "-DBATT_NO_CONTRACTS")
-        ac = ac + 1
+        argv.#push("-DBATT_NO_CONTRACTS")
     }
     if opts.unchecked {
-        argv = append_text_item(#argv, ac, "-DBATT_UNCHECKED")
-        ac = ac + 1
+        argv.#push("-DBATT_UNCHECKED")
     }
-    let mut ci: i64 = 0
-    while ci < cflags.len() {
-        argv = append_text_item(#argv, ac, cflags[ci])
-        ac = ac + 1
-        ci = ci + 1
+    for cf in cflags {
+        argv.#push(cf)
     }
-    argv = append_text_item(#argv, ac, c_path)
-    ac = ac + 1
-    argv = append_text_item(#argv, ac, "-o")
-    ac = ac + 1
-    argv = append_text_item(#argv, ac, obj_path)
-    ac = ac + 1
+    argv.#push(c_path)
+    argv.#push("-o")
+    argv.#push(obj_path)
 
-    let res: ProcOutput = proc->#exec(argv[0:ac])
+    let res: ProcOutput = proc->#exec(argv.slice())
     if res.exit_code != 0 {
         if res.err.len() > 0 {
             cli->#eprint(res.err)
@@ -631,16 +562,14 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
         return 1
     }
     let mod_hdr_codes: mut text[] = new [""; prog.modules.len()]
-    let mut mhi: i64 = 0
-    while mhi < prog.modules.len() {
-        let mh_name: text = "mod_#{prog.modules[mhi].name}.h"
+    for mhi, pm in prog.modules {
+        let mh_name: text = "mod_#{pm.name}.h"
         let mh_code: text = codegen.emit_module_header(prog, plat_hdr_name, mhi, true)
         mod_hdr_codes[mhi] = mh_code
         let IoStatus.Ok = fs->#write_file(sb.path_join(tmp_dir, mh_name), mh_code) else {
             cli->#eprintln("error: failed to write module header")
             return 1
         }
-        mhi = mhi + 1
     }
 
     let osn: text = env->os_name()
@@ -656,56 +585,46 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
     hdr_hash.#update_text(osn)
     if opts.no_contracts { hdr_hash.#update_text("NC") }
     if opts.unchecked { hdr_hash.#update_text("UC") }
-    let mut cfi: i64 = 0
-    while cfi < flags.cflags.len() {
-        hdr_hash.#update_text(flags.cflags[cfi])
-        cfi = cfi + 1
+    for cf in flags.cflags {
+        hdr_hash.#update_text(cf)
     }
     hdr_hash.#update_text(hdr_code)
 
     let mut plat_base_hash: HashState = hdr_hash
     plat_base_hash.#update_text(plat_hdr_code)
-    let mut ehi: i64 = 0
-    while ehi < app.embeds.len() {
-        plat_base_hash.#update_text(app.embeds[ehi].bundle_name)
-        plat_base_hash.#update_text(app.embeds[ehi].content)
-        ehi = ehi + 1
+    for emb in app.embeds {
+        plat_base_hash.#update_text(emb.bundle_name)
+        plat_base_hash.#update_text(emb.content)
     }
 
-    let mut objs: mut text[] = new [""; 16]
-    let mut obj_cnt: i64 = 0
+    let mut objs: text_list.List = text_list.make(16, "")
 
     // 1. Compile each batt module into its own cached .o (hashed only by its transitive module headers)
-    let mut mi: i64 = 0
-    while mi < prog.modules.len() {
+    for mi, pm in prog.modules {
         let used: mut bool[] = new [false; prog.modules.len()]
         used[mi] = true
-        let owner_pkg: text = prog.modules[mi].mod_ast.pkg_name
-        let owner_binds: loader.TypeParamBind[] = prog.modules[mi].mod_ast.type_binds
+        let owner_pkg: text = pm.mod_ast.pkg_name
+        let owner_binds: loader.TypeParamBind[] = pm.mod_ast.type_binds
         for tb in owner_binds {
             mark_mod_by_canon(prog, app.mods, tb.target_mod, #used)
         }
-        mark_mod_deps(prog, app.mods, owner_pkg, owner_binds, prog.modules[mi].mod_ast.header.uses, #used)
-        for sf in prog.modules[mi].mod_ast.files {
+        mark_mod_deps(prog, app.mods, owner_pkg, owner_binds, pm.mod_ast.header.uses, #used)
+        for sf in pm.mod_ast.files {
             mark_mod_deps(prog, app.mods, owner_pkg, owner_binds, sf.uses, #used)
         }
         let mut mod_hash: HashState = plat_base_hash
-        let mut di: i64 = 0
-        while di < prog.modules.len() {
-            if used[di] {
+        for di, is_used in used {
+            if is_used {
                 mod_hash.#update_text(mod_hdr_codes[di])
             }
-            di = di + 1
         }
         let mod_c: text = codegen.emit_module_source(prog, plat_hdr_name, mi, true)
-        let unit_name: text = "mod_#{prog.modules[mi].name}"
+        let unit_name: text = "mod_#{pm.name}"
         let obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, unit_name, mod_c, "", mod_hash, opts, flags.cflags)
         if obj.len() == 0 {
             return 1
         }
-        objs = append_text_item(#objs, obj_cnt, obj)
-        obj_cnt = obj_cnt + 1
-        mi = mi + 1
+        objs.#push(obj)
     }
 
     // 2. Compile main translation unit into cached .o
@@ -713,26 +632,20 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
     let empty_binds: loader.TypeParamBind[] = new []
     mark_mod_deps(prog, app.mods, "", empty_binds, prog.source_file.uses, #main_used)
     let mut main_hash: HashState = plat_base_hash
-    let mut mdi: i64 = 0
-    while mdi < prog.modules.len() {
-        if main_used[mdi] {
+    for mdi, is_used in main_used {
+        if is_used {
             main_hash.#update_text(mod_hdr_codes[mdi])
         }
-        mdi = mdi + 1
     }
     let main_c: text = codegen.emit_main_source(prog, plat_hdr_name, true)
     let main_obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, "main", main_c, "", main_hash, opts, flags.cflags)
     if main_obj.len() == 0 {
         return 1
     }
-    objs = append_text_item(#objs, obj_cnt, main_obj)
-    obj_cnt = obj_cnt + 1
+    objs.#push(main_obj)
 
     // 3. Compile platform C impl files into cached .o
-    let impls: text[] = manifest.impl_paths(m)
-    let mut ii: i64 = 0
-    while ii < impls.len() {
-        let impl_p: text = impls[ii]
+    for impl_p in manifest.impl_paths(m) {
         let ReadResult.Ok(impl_src) = fs->#read_file(impl_p) else {
             ReadResult.NotFound => {
                 cli->#eprintln("error: platform impl C file not found")
@@ -747,33 +660,21 @@ fn compile_to_binary(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*;
         if impl_obj.len() == 0 {
             return 1
         }
-        objs = append_text_item(#objs, obj_cnt, impl_obj)
-        obj_cnt = obj_cnt + 1
-        ii = ii + 1
+        objs.#push(impl_obj)
     }
 
     // 4. Link all cached .o files into final binary
-    let mut argv: mut text[] = new [""; 16]
-    let mut ac: i64 = 0
-    argv = append_text_item(#argv, ac, "clang")
-    ac = ac + 1
-    let mut oi: i64 = 0
-    while oi < obj_cnt {
-        argv = append_text_item(#argv, ac, objs[oi])
-        ac = ac + 1
-        oi = oi + 1
+    let mut argv: text_list.List = text_list.make(16, "")
+    argv.#push("clang")
+    for obj in objs.slice() {
+        argv.#push(obj)
     }
-    let mut li: i64 = 0
-    while li < flags.ldflags.len() {
-        argv = append_text_item(#argv, ac, flags.ldflags[li])
-        ac = ac + 1
-        li = li + 1
+    for lf in flags.ldflags {
+        argv.#push(lf)
     }
-    argv = append_text_item(#argv, ac, "-o")
-    ac = ac + 1
-    argv = append_text_item(#argv, ac, out_path)
-    ac = ac + 1
-    let res: ProcOutput = proc->#exec(argv[0:ac])
+    argv.#push("-o")
+    argv.#push(out_path)
+    let res: ProcOutput = proc->#exec(argv.slice())
     if res.exit_code != 0 {
         if res.err.len() > 0 {
             cli->#eprint(res.err)
@@ -812,10 +713,8 @@ fn run_exec(cli: mut Cli*, fs: mut Fs*, proc: mut Proc*, env: mut Env*; opts: Bu
         }
         let mut argv: mut text[] = new [""; opts.run_args.len() + 1]
         argv[0] = bin_path
-        let mut i: i64 = 0
-        while i < opts.run_args.len() {
-            argv[i + 1] = opts.run_args[i]
-            i = i + 1
+        for i, arg in opts.run_args {
+            argv[i + 1] = arg
         }
         let run_code: i64 = proc->#run_passthrough(argv[0:opts.run_args.len() + 1])
         fs->#remove_all(tmp_dir)

@@ -122,12 +122,10 @@ fn has_prefix_at(src: text, pos: i64, prefix: text) -> bool {
     if pos + plen > src.len() {
         return false
     }
-    let mut k: i64 = 0
-    while k < plen {
-        if src.byte(pos + k) != prefix.byte(k) {
+    for k, ch in prefix {
+        if src.byte(pos + k) != ch {
             return false
         }
-        k = k + 1
     }
     return true
 }
@@ -529,10 +527,8 @@ fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64,
             continue
         }
         let step: i64 = utf8_seq_len(src, i)
-        let mut k: i64 = 0
-        while k < step {
+        for k in 0..<step {
             b.#push_byte(src.byte(i + k))
-            k = k + 1
         }
         i = i + step
         col = col + 1
@@ -601,10 +597,8 @@ fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_co
             return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated string literal") }
         }
         let step: i64 = utf8_seq_len(src, i)
-        let mut k: i64 = 0
-        while k < step {
+        for k in 0..<step {
             b.#push_byte(src.byte(i + k))
-            k = k + 1
         }
         i = i + step
         col = col + 1
@@ -819,10 +813,8 @@ fn lex(filename: text, src: text) -> LexResult {
                 if interp_depth == interp_stack.len() {
                     let nc: i64 = interp_stack.len() * 2
                     let next_is: mut InterpFrame[] = new [empty_frame; nc]
-                    let mut k: i64 = 0
-                    while k < interp_depth {
+                    for k in 0..<interp_depth {
                         next_is[k] = interp_stack[k]
-                        k = k + 1
                     }
                     interp_stack = next_is
                 }

@@ -207,13 +207,9 @@ batt_text batt_m_strbuf_path_join(batt_arena *arena, batt_text a, batt_text b) {
         return b;
     }
     if (batt_text_byte(a, batt_sub_i64(batt_text_len(a), INT64_C(1))) == ((uint8_t)47)) {
-        return batt_text_concat(arena, a, b);
+        return batt_text_join(arena, (const batt_text[]){ a, b }, 2);
     }
-    batt_m_strbuf_StrBuf buf = _batt_call_fn_batt_m_strbuf_with_cap(arena, batt_add_i64(batt_add_i64(batt_text_len(a), INT64_C(1)), batt_text_len(b)), __FILE__, __LINE__);
-    batt_m_strbuf_StrBuf_push_text(arena, &(buf), a);
-    batt_m_strbuf_StrBuf_push_byte(arena, &(buf), ((uint8_t)47));
-    batt_m_strbuf_StrBuf_push_text(arena, &(buf), b);
-    return batt_m_strbuf_StrBuf_to_text(arena, &(buf));
+    return batt_text_join(arena, (const batt_text[]){ a, BATT_TEXT("/"), b }, 3);
 }
 
 batt_text batt_m_strbuf_path_dir(batt_arena *arena, batt_text p) {

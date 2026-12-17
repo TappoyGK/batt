@@ -16,19 +16,18 @@ fn Emitter.#emit_refinement_stmt(b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Ty
 }
 
 fn Emitter.#emit_unwind_arenas(b: mut sb.StrBuf*, down_to: i64, indent: text) {
-    let mut i: i64 = self->arena_mark_cnt - 1
+    let marks: text[] = self->arena_marks->slice()
+    let mut i: i64 = marks.len() - 1
     while i >= down_to {
-        b->#push_line("#{indent}batt_arena_leave(arena, #{self->arena_marks[i]});")
+        b->#push_line("#{indent}batt_arena_leave(arena, #{marks[i]});")
         i = i - 1
     }
 }
 
 fn Emitter.#emit_block_stmts(b: mut sb.StrBuf*, stmts: ast.Stmt[], indent: text) {
     self->#push_scope()
-    let mut i: i64 = 0
-    while i < stmts.len() {
-        self->#emit_stmt(#b, stmts[i], indent)
-        i = i + 1
+    for st in stmts {
+        self->#emit_stmt(#b, st, indent)
     }
     self->#pop_scope()
 }
@@ -109,10 +108,8 @@ fn Emitter.#emit_if_let_stmt(b: mut sb.StrBuf*, s: ast.IfLetStmt, indent: text) 
         b->#push_line(" = #{mvar}.data.#{pat.item_name};")
         self->#add_var(pat.bind_name, pt)
     }
-    let mut si: i64 = 0
-    while si < s.then_block->stmts.len() {
-        self->#emit_stmt(#b, s.then_block->stmts[si], body_ind)
-        si = si + 1
+    for st in s.then_block->stmts {
+        self->#emit_stmt(#b, st, body_ind)
     }
     self->#pop_scope()
     match s.else_branch {
@@ -143,12 +140,9 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
         ast.Stmt.Let(s) => {
             let mut has_exp: bool = false
             let mut target_t: checker.Type = void_t()
-            match s.typ {
-                ast.OptTypeExpr.Some(te) => {
-                    target_t = self->resolve_type_expr(te)
-                    has_exp = true
-                }
-                ast.OptTypeExpr.None => {}
+            if let ast.OptTypeExpr.Some(te) = s.typ {
+                target_t = self->resolve_type_expr(te)
+                has_exp = true
             }
             let val: EmittedExpr = self->#emit_expr_expected(s.value, has_exp, target_t)
             let mut final_t: checker.Type = val.typ
@@ -239,14 +233,11 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     let mut cur_t: checker.Type = self->vars[vi].typ
                     let mut lhs_b: sb.StrBuf = sb.make()
                     lhs_b.#push_text(parts[0])
-                    let mut pi: i64 = 1
-                    while pi < parts.len() {
+                    for pi in 1..<parts.len() {
                         let u: i64 = underlying_tid(self->prog.types, cur_t.type_id)
                         let fidx: i64 = find_field_idx(self->prog.types[u], parts[pi])
                         cur_t = self->prog.types[u].fields[fidx].typ
-                        lhs_b.#push_byte('.')
-                        lhs_b.#push_text(parts[pi])
-                        pi = pi + 1
+                        lhs_b.#push_text(".#{parts[pi]}")
                     }
                     let lhs: text = lhs_b.to_text()
                     let val_code: text = self->#emit_expr_as(s.value, cur_t)
@@ -276,21 +267,16 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             b->#push_line("#{indent}case #{et.cname}#{sep}#{pat.item_name}: break;")
             let arm_ind: text = "#{indent}    "
             if s.has_arms {
-                let mut ai: i64 = 0
-                while ai < s.else_arms.len() {
-                    let arm: ast.MatchArm = s.else_arms[ai]
+                for arm in s.else_arms {
                     if arm.is_wildcard {
                         b->#push_line("#{indent}default: {")
                     } else {
-                        let mut pi: i64 = 0
-                        while pi < arm.patterns.len() {
-                            let ep: ast.MatchPattern = arm.patterns[pi]
+                        for pi, ep in arm.patterns {
                             if pi == arm.patterns.len() - 1 {
                                 b->#push_line("#{indent}case #{et.cname}#{sep}#{ep.item_name}: {")
                             } else {
                                 b->#push_line("#{indent}case #{et.cname}#{sep}#{ep.item_name}:")
                             }
-                            pi = pi + 1
                         }
                     }
                     self->#push_scope()
@@ -305,17 +291,14 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                             self->#add_var(ep0.bind_name, pt)
                         }
                     }
-                    let mut si: i64 = 0
-                    while si < arm.body->stmts.len() {
-                        self->#emit_stmt(#b, arm.body->stmts[si], arm_ind)
-                        si = si + 1
+                    for st in arm.body->stmts {
+                        self->#emit_stmt(#b, st, arm_ind)
                     }
                     self->#pop_scope()
                     if !stmts_end_with_return_or_continue(arm.body->stmts) {
                         b->#push_line("#{arm_ind}break;")
                     }
                     b->#push_line("#{indent}}")
-                    ai = ai + 1
                 }
             } else {
                 b->#push_line("#{indent}default: {")
@@ -345,18 +328,9 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             let cond: EmittedExpr = self->#emit_expr(s.cond)
             push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
             b->#push_line("#{indent}while (#{strip_outer_parens(cond.code)}) {")
-            if self->loop_depth == self->loop_arena_depths.len() {
-                let nc: i64 = self->loop_arena_depths.len() * 2
-                let next: mut i64[] = new [0; nc]
-                let mut i: i64 = 0
-                while i < self->loop_depth { next[i] = self->loop_arena_depths[i]
-                    i = i + 1 }
-                self->loop_arena_depths = next
-            }
-            self->loop_arena_depths[self->loop_depth] = self->arena_mark_cnt
-            self->loop_depth = self->loop_depth + 1
+            self->loop_arena_depths->#push(self->arena_marks->len())
             self->#emit_block_stmts(#b, s.body->stmts, "#{indent}    ")
-            self->loop_depth = self->loop_depth - 1
+            self->loop_arena_depths->#pop()
             b->#push_line("#{indent}}")
         }
         ast.Stmt.For(s) => {
@@ -406,20 +380,9 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     self->#add_var(s.val_var, elem_t)
                 }
             }
-            if self->loop_depth == self->loop_arena_depths.len() {
-                let nc: i64 = self->loop_arena_depths.len() * 2
-                let next: mut i64[] = new [0; nc]
-                let mut i: i64 = 0
-                while i < self->loop_depth {
-                    next[i] = self->loop_arena_depths[i]
-                    i = i + 1
-                }
-                self->loop_arena_depths = next
-            }
-            self->loop_arena_depths[self->loop_depth] = self->arena_mark_cnt
-            self->loop_depth = self->loop_depth + 1
+            self->loop_arena_depths->#push(self->arena_marks->len())
             self->#emit_block_stmts(#b, s.body->stmts, body_ind)
-            self->loop_depth = self->loop_depth - 1
+            self->loop_arena_depths->#pop()
             self->#pop_scope()
             b->#push_line("#{inner}}")
             b->#push_line("#{indent}}")
@@ -431,18 +394,9 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             b->#push_line("#{indent}{")
             let inner: text = "#{indent}    "
             b->#push_line("#{inner}batt_arena_mark #{mark_name} = batt_arena_enter(arena);")
-            if self->arena_mark_cnt == self->arena_marks.len() {
-                let nc: i64 = self->arena_marks.len() * 2
-                let next: mut text[] = new [""; nc]
-                let mut i: i64 = 0
-                while i < self->arena_mark_cnt { next[i] = self->arena_marks[i]
-                    i = i + 1 }
-                self->arena_marks = next
-            }
-            self->arena_marks[self->arena_mark_cnt] = mark_name
-            self->arena_mark_cnt = self->arena_mark_cnt + 1
+            self->arena_marks->#push(mark_name)
             self->#emit_block_stmts(#b, s.body->stmts, inner)
-            self->arena_mark_cnt = self->arena_mark_cnt - 1
+            self->arena_marks->#pop()
             if !stmts_end_with_return_or_continue(s.body->stmts) {
                 b->#push_line("#{inner}batt_arena_leave(arena, #{mark_name});")
             }
@@ -450,13 +404,15 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
         }
         ast.Stmt.Break(pos) => {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-            let base_d: i64 = self->loop_arena_depths[self->loop_depth - 1]
+            let depths: i64[] = self->loop_arena_depths->slice()
+            let base_d: i64 = depths[depths.len() - 1]
             self->#emit_unwind_arenas(#b, base_d, indent)
             b->#push_line("#{indent}break;")
         }
         ast.Stmt.Continue(pos) => {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-            let base_d: i64 = self->loop_arena_depths[self->loop_depth - 1]
+            let depths: i64[] = self->loop_arena_depths->slice()
+            let base_d: i64 = depths[depths.len() - 1]
             self->#emit_unwind_arenas(#b, base_d, indent)
             b->#push_line("#{indent}continue;")
         }
@@ -477,9 +433,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             } else {
                 b->#push_line("#{inner}switch (#{mvar}.tag) {")
             }
-            let mut ai: i64 = 0
-            while ai < s.arms.len() {
-                let arm: ast.MatchArm = s.arms[ai]
+            for arm in s.arms {
                 if arm.is_wildcard {
                     b->#push_line("#{inner}default: {")
                 } else {
@@ -487,15 +441,12 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     if et.kind == checker.TypeKind.IntEnum {
                         sep = "_"
                     }
-                    let mut pi: i64 = 0
-                    while pi < arm.patterns.len() {
-                        let pat: ast.MatchPattern = arm.patterns[pi]
+                    for pi, pat in arm.patterns {
                         if pi == arm.patterns.len() - 1 {
                             b->#push_line("#{inner}case #{et.cname}#{sep}#{pat.item_name}: {")
                         } else {
                             b->#push_line("#{inner}case #{et.cname}#{sep}#{pat.item_name}:")
                         }
-                        pi = pi + 1
                     }
                 }
                 let body_ind: text = "#{inner}    "
@@ -511,17 +462,14 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                         self->#add_var(pat0.bind_name, pt)
                     }
                 }
-                let mut si: i64 = 0
-                while si < arm.body->stmts.len() {
-                    self->#emit_stmt(#b, arm.body->stmts[si], body_ind)
-                    si = si + 1
+                for st in arm.body->stmts {
+                    self->#emit_stmt(#b, st, body_ind)
                 }
                 self->#pop_scope()
                 if !stmts_end_with_return_or_continue(arm.body->stmts) {
                     b->#push_line("#{body_ind}break;")
                 }
                 b->#push_line("#{inner}}")
-                ai = ai + 1
             }
             b->#push_line("#{inner}}")
             b->#push_line("#{indent}}")
@@ -545,7 +493,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                 ast.OptExpr.Some(val_expr) => {
                     let ret_t: checker.Type = fi.sig.return_type
                     let val_code: text = self->#emit_expr_as(val_expr, ret_t)
-                    let needs_tmp: bool = self->arena_mark_cnt > 0 || is_refined_type(self->prog.types, ret_t) || func_has_ensures(self->prog, fi)
+                    let needs_tmp: bool = self->arena_marks->len() > 0 || is_refined_type(self->prog.types, ret_t) || func_has_ensures(self->prog, fi)
                     if needs_tmp {
                         b->#push_line("#{indent}{")
                         let inner: text = "#{indent}    "

@@ -5,6 +5,26 @@
 #include "mod_lexer.h"
 #include "mod_strbuf.h"
 #include "mod_token.h"
+#include "mod_list__T_ast_Param.h"
+#include "mod_list__T_ast_ContractClause.h"
+#include "mod_list__T_ast_UseTypeArg.h"
+#include "mod_list__T_ast_UseDecl.h"
+#include "mod_list__T_ast_TypeParamDecl.h"
+#include "mod_list__T_ast_FieldDecl.h"
+#include "mod_list__T_ast_Enumerator.h"
+#include "mod_list__T_ast_RefinedTypeDecl.h"
+#include "mod_list__T_ast_StructDecl.h"
+#include "mod_list__T_ast_EnumDecl.h"
+#include "mod_list__T_ast_FuncSigDecl.h"
+#include "mod_list__T_ast_FuncDecl.h"
+#include "mod_list__T_ast_PlatformDecl.h"
+#include "mod_list__T_text.h"
+#include "mod_list__T_ast_Expr.h"
+#include "mod_list__T_ast_FieldInit.h"
+#include "mod_list__T_ast_CallArg.h"
+#include "mod_list__T_ast_Stmt.h"
+#include "mod_list__T_ast_MatchArm.h"
+#include "mod_list__T_ast_MatchPattern.h"
 
 typedef struct batt_m_parser_Parser batt_m_parser_Parser;
 typedef struct batt_m_parser_TypeRef batt_m_parser_TypeRef;
@@ -92,386 +112,6 @@ static batt_m_ast_Stmt batt_m_parser_Parser_parse_stmt(batt_arena *arena, batt_m
 #ifndef _BATT_OP_get_m_token_Token
 #define _BATT_OP_get_m_token_Token
 BATT_DEFINE_SLICE_GET(m_token_Token, batt_m_token_Token)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_Param
-#define _BATT_OP_new_fill_m_ast_Param
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_Param, batt_m_ast_Param)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_Param
-#define _BATT_OP_mut_get_m_ast_Param
-BATT_DEFINE_MUT_SLICE_GET(m_ast_Param, batt_m_ast_Param)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_Param
-#define _BATT_OP_mut_set_m_ast_Param
-BATT_DEFINE_MUT_SLICE_SET(m_ast_Param, batt_m_ast_Param)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_Param
-#define _BATT_OP_mut_sub_m_ast_Param
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_Param, batt_m_ast_Param)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_Param
-#define _BATT_OP_as_ro_m_ast_Param
-BATT_DEFINE_SLICE_AS_RO(m_ast_Param, batt_m_ast_Param)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_ContractClause
-#define _BATT_OP_new_fill_m_ast_ContractClause
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_ContractClause, batt_m_ast_ContractClause)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_ContractClause
-#define _BATT_OP_mut_get_m_ast_ContractClause
-BATT_DEFINE_MUT_SLICE_GET(m_ast_ContractClause, batt_m_ast_ContractClause)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_ContractClause
-#define _BATT_OP_mut_set_m_ast_ContractClause
-BATT_DEFINE_MUT_SLICE_SET(m_ast_ContractClause, batt_m_ast_ContractClause)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_ContractClause
-#define _BATT_OP_mut_sub_m_ast_ContractClause
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_ContractClause, batt_m_ast_ContractClause)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_ContractClause
-#define _BATT_OP_as_ro_m_ast_ContractClause
-BATT_DEFINE_SLICE_AS_RO(m_ast_ContractClause, batt_m_ast_ContractClause)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_UseTypeArg
-#define _BATT_OP_new_fill_m_ast_UseTypeArg
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_UseTypeArg, batt_m_ast_UseTypeArg)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_UseTypeArg
-#define _BATT_OP_mut_get_m_ast_UseTypeArg
-BATT_DEFINE_MUT_SLICE_GET(m_ast_UseTypeArg, batt_m_ast_UseTypeArg)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_UseTypeArg
-#define _BATT_OP_mut_set_m_ast_UseTypeArg
-BATT_DEFINE_MUT_SLICE_SET(m_ast_UseTypeArg, batt_m_ast_UseTypeArg)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_UseTypeArg
-#define _BATT_OP_mut_sub_m_ast_UseTypeArg
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_UseTypeArg, batt_m_ast_UseTypeArg)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_UseTypeArg
-#define _BATT_OP_as_ro_m_ast_UseTypeArg
-BATT_DEFINE_SLICE_AS_RO(m_ast_UseTypeArg, batt_m_ast_UseTypeArg)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_UseDecl
-#define _BATT_OP_new_fill_m_ast_UseDecl
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_UseDecl, batt_m_ast_UseDecl)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_UseDecl
-#define _BATT_OP_mut_get_m_ast_UseDecl
-BATT_DEFINE_MUT_SLICE_GET(m_ast_UseDecl, batt_m_ast_UseDecl)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_UseDecl
-#define _BATT_OP_mut_set_m_ast_UseDecl
-BATT_DEFINE_MUT_SLICE_SET(m_ast_UseDecl, batt_m_ast_UseDecl)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_UseDecl
-#define _BATT_OP_mut_sub_m_ast_UseDecl
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_UseDecl, batt_m_ast_UseDecl)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_UseDecl
-#define _BATT_OP_as_ro_m_ast_UseDecl
-BATT_DEFINE_SLICE_AS_RO(m_ast_UseDecl, batt_m_ast_UseDecl)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_TypeParamDecl
-#define _BATT_OP_new_fill_m_ast_TypeParamDecl
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_TypeParamDecl, batt_m_ast_TypeParamDecl)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_TypeParamDecl
-#define _BATT_OP_mut_get_m_ast_TypeParamDecl
-BATT_DEFINE_MUT_SLICE_GET(m_ast_TypeParamDecl, batt_m_ast_TypeParamDecl)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_TypeParamDecl
-#define _BATT_OP_mut_set_m_ast_TypeParamDecl
-BATT_DEFINE_MUT_SLICE_SET(m_ast_TypeParamDecl, batt_m_ast_TypeParamDecl)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_TypeParamDecl
-#define _BATT_OP_mut_sub_m_ast_TypeParamDecl
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_TypeParamDecl, batt_m_ast_TypeParamDecl)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_TypeParamDecl
-#define _BATT_OP_as_ro_m_ast_TypeParamDecl
-BATT_DEFINE_SLICE_AS_RO(m_ast_TypeParamDecl, batt_m_ast_TypeParamDecl)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_FieldDecl
-#define _BATT_OP_new_fill_m_ast_FieldDecl
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_FieldDecl, batt_m_ast_FieldDecl)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_FieldDecl
-#define _BATT_OP_mut_get_m_ast_FieldDecl
-BATT_DEFINE_MUT_SLICE_GET(m_ast_FieldDecl, batt_m_ast_FieldDecl)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_FieldDecl
-#define _BATT_OP_mut_set_m_ast_FieldDecl
-BATT_DEFINE_MUT_SLICE_SET(m_ast_FieldDecl, batt_m_ast_FieldDecl)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_FieldDecl
-#define _BATT_OP_mut_sub_m_ast_FieldDecl
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_FieldDecl, batt_m_ast_FieldDecl)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_FieldDecl
-#define _BATT_OP_as_ro_m_ast_FieldDecl
-BATT_DEFINE_SLICE_AS_RO(m_ast_FieldDecl, batt_m_ast_FieldDecl)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_Enumerator
-#define _BATT_OP_new_fill_m_ast_Enumerator
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_Enumerator, batt_m_ast_Enumerator)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_Enumerator
-#define _BATT_OP_mut_get_m_ast_Enumerator
-BATT_DEFINE_MUT_SLICE_GET(m_ast_Enumerator, batt_m_ast_Enumerator)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_Enumerator
-#define _BATT_OP_mut_set_m_ast_Enumerator
-BATT_DEFINE_MUT_SLICE_SET(m_ast_Enumerator, batt_m_ast_Enumerator)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_Enumerator
-#define _BATT_OP_mut_sub_m_ast_Enumerator
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_Enumerator, batt_m_ast_Enumerator)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_Enumerator
-#define _BATT_OP_as_ro_m_ast_Enumerator
-BATT_DEFINE_SLICE_AS_RO(m_ast_Enumerator, batt_m_ast_Enumerator)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_RefinedTypeDecl
-#define _BATT_OP_new_fill_m_ast_RefinedTypeDecl
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_RefinedTypeDecl, batt_m_ast_RefinedTypeDecl)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_StructDecl
-#define _BATT_OP_new_fill_m_ast_StructDecl
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_StructDecl, batt_m_ast_StructDecl)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_EnumDecl
-#define _BATT_OP_new_fill_m_ast_EnumDecl
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_EnumDecl, batt_m_ast_EnumDecl)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_FuncSigDecl
-#define _BATT_OP_new_fill_m_ast_FuncSigDecl
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_FuncSigDecl, batt_m_ast_FuncSigDecl)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_RefinedTypeDecl
-#define _BATT_OP_mut_get_m_ast_RefinedTypeDecl
-BATT_DEFINE_MUT_SLICE_GET(m_ast_RefinedTypeDecl, batt_m_ast_RefinedTypeDecl)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_RefinedTypeDecl
-#define _BATT_OP_mut_set_m_ast_RefinedTypeDecl
-BATT_DEFINE_MUT_SLICE_SET(m_ast_RefinedTypeDecl, batt_m_ast_RefinedTypeDecl)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_StructDecl
-#define _BATT_OP_mut_get_m_ast_StructDecl
-BATT_DEFINE_MUT_SLICE_GET(m_ast_StructDecl, batt_m_ast_StructDecl)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_StructDecl
-#define _BATT_OP_mut_set_m_ast_StructDecl
-BATT_DEFINE_MUT_SLICE_SET(m_ast_StructDecl, batt_m_ast_StructDecl)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_EnumDecl
-#define _BATT_OP_mut_get_m_ast_EnumDecl
-BATT_DEFINE_MUT_SLICE_GET(m_ast_EnumDecl, batt_m_ast_EnumDecl)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_EnumDecl
-#define _BATT_OP_mut_set_m_ast_EnumDecl
-BATT_DEFINE_MUT_SLICE_SET(m_ast_EnumDecl, batt_m_ast_EnumDecl)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_FuncSigDecl
-#define _BATT_OP_mut_get_m_ast_FuncSigDecl
-BATT_DEFINE_MUT_SLICE_GET(m_ast_FuncSigDecl, batt_m_ast_FuncSigDecl)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_FuncSigDecl
-#define _BATT_OP_mut_set_m_ast_FuncSigDecl
-BATT_DEFINE_MUT_SLICE_SET(m_ast_FuncSigDecl, batt_m_ast_FuncSigDecl)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_RefinedTypeDecl
-#define _BATT_OP_mut_sub_m_ast_RefinedTypeDecl
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_RefinedTypeDecl, batt_m_ast_RefinedTypeDecl)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_RefinedTypeDecl
-#define _BATT_OP_as_ro_m_ast_RefinedTypeDecl
-BATT_DEFINE_SLICE_AS_RO(m_ast_RefinedTypeDecl, batt_m_ast_RefinedTypeDecl)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_StructDecl
-#define _BATT_OP_mut_sub_m_ast_StructDecl
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_StructDecl, batt_m_ast_StructDecl)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_StructDecl
-#define _BATT_OP_as_ro_m_ast_StructDecl
-BATT_DEFINE_SLICE_AS_RO(m_ast_StructDecl, batt_m_ast_StructDecl)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_EnumDecl
-#define _BATT_OP_mut_sub_m_ast_EnumDecl
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_EnumDecl, batt_m_ast_EnumDecl)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_EnumDecl
-#define _BATT_OP_as_ro_m_ast_EnumDecl
-BATT_DEFINE_SLICE_AS_RO(m_ast_EnumDecl, batt_m_ast_EnumDecl)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_FuncSigDecl
-#define _BATT_OP_mut_sub_m_ast_FuncSigDecl
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_FuncSigDecl, batt_m_ast_FuncSigDecl)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_FuncSigDecl
-#define _BATT_OP_as_ro_m_ast_FuncSigDecl
-BATT_DEFINE_SLICE_AS_RO(m_ast_FuncSigDecl, batt_m_ast_FuncSigDecl)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_FuncDecl
-#define _BATT_OP_new_fill_m_ast_FuncDecl
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_FuncDecl, batt_m_ast_FuncDecl)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_FuncDecl
-#define _BATT_OP_mut_get_m_ast_FuncDecl
-BATT_DEFINE_MUT_SLICE_GET(m_ast_FuncDecl, batt_m_ast_FuncDecl)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_FuncDecl
-#define _BATT_OP_mut_set_m_ast_FuncDecl
-BATT_DEFINE_MUT_SLICE_SET(m_ast_FuncDecl, batt_m_ast_FuncDecl)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_FuncDecl
-#define _BATT_OP_mut_sub_m_ast_FuncDecl
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_FuncDecl, batt_m_ast_FuncDecl)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_FuncDecl
-#define _BATT_OP_as_ro_m_ast_FuncDecl
-BATT_DEFINE_SLICE_AS_RO(m_ast_FuncDecl, batt_m_ast_FuncDecl)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_PlatformDecl
-#define _BATT_OP_new_fill_m_ast_PlatformDecl
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_PlatformDecl, batt_m_ast_PlatformDecl)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_PlatformDecl
-#define _BATT_OP_mut_get_m_ast_PlatformDecl
-BATT_DEFINE_MUT_SLICE_GET(m_ast_PlatformDecl, batt_m_ast_PlatformDecl)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_PlatformDecl
-#define _BATT_OP_mut_set_m_ast_PlatformDecl
-BATT_DEFINE_MUT_SLICE_SET(m_ast_PlatformDecl, batt_m_ast_PlatformDecl)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_PlatformDecl
-#define _BATT_OP_mut_sub_m_ast_PlatformDecl
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_PlatformDecl, batt_m_ast_PlatformDecl)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_PlatformDecl
-#define _BATT_OP_as_ro_m_ast_PlatformDecl
-BATT_DEFINE_SLICE_AS_RO(m_ast_PlatformDecl, batt_m_ast_PlatformDecl)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_Expr
-#define _BATT_OP_new_fill_m_ast_Expr
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_Expr, batt_m_ast_Expr)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_Expr
-#define _BATT_OP_mut_get_m_ast_Expr
-BATT_DEFINE_MUT_SLICE_GET(m_ast_Expr, batt_m_ast_Expr)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_Expr
-#define _BATT_OP_mut_set_m_ast_Expr
-BATT_DEFINE_MUT_SLICE_SET(m_ast_Expr, batt_m_ast_Expr)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_Expr
-#define _BATT_OP_mut_sub_m_ast_Expr
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_Expr, batt_m_ast_Expr)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_Expr
-#define _BATT_OP_as_ro_m_ast_Expr
-BATT_DEFINE_SLICE_AS_RO(m_ast_Expr, batt_m_ast_Expr)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_FieldInit
-#define _BATT_OP_new_fill_m_ast_FieldInit
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_FieldInit, batt_m_ast_FieldInit)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_FieldInit
-#define _BATT_OP_mut_get_m_ast_FieldInit
-BATT_DEFINE_MUT_SLICE_GET(m_ast_FieldInit, batt_m_ast_FieldInit)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_FieldInit
-#define _BATT_OP_mut_set_m_ast_FieldInit
-BATT_DEFINE_MUT_SLICE_SET(m_ast_FieldInit, batt_m_ast_FieldInit)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_FieldInit
-#define _BATT_OP_mut_sub_m_ast_FieldInit
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_FieldInit, batt_m_ast_FieldInit)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_FieldInit
-#define _BATT_OP_as_ro_m_ast_FieldInit
-BATT_DEFINE_SLICE_AS_RO(m_ast_FieldInit, batt_m_ast_FieldInit)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_CallArg
-#define _BATT_OP_new_fill_m_ast_CallArg
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_CallArg, batt_m_ast_CallArg)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_CallArg
-#define _BATT_OP_mut_get_m_ast_CallArg
-BATT_DEFINE_MUT_SLICE_GET(m_ast_CallArg, batt_m_ast_CallArg)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_CallArg
-#define _BATT_OP_mut_set_m_ast_CallArg
-BATT_DEFINE_MUT_SLICE_SET(m_ast_CallArg, batt_m_ast_CallArg)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_CallArg
-#define _BATT_OP_mut_sub_m_ast_CallArg
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_CallArg, batt_m_ast_CallArg)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_CallArg
-#define _BATT_OP_as_ro_m_ast_CallArg
-BATT_DEFINE_SLICE_AS_RO(m_ast_CallArg, batt_m_ast_CallArg)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_Stmt
-#define _BATT_OP_new_fill_m_ast_Stmt
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_Stmt, batt_m_ast_Stmt)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_Stmt
-#define _BATT_OP_mut_set_m_ast_Stmt
-BATT_DEFINE_MUT_SLICE_SET(m_ast_Stmt, batt_m_ast_Stmt)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_Stmt
-#define _BATT_OP_mut_get_m_ast_Stmt
-BATT_DEFINE_MUT_SLICE_GET(m_ast_Stmt, batt_m_ast_Stmt)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_Stmt
-#define _BATT_OP_mut_sub_m_ast_Stmt
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_Stmt, batt_m_ast_Stmt)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_Stmt
-#define _BATT_OP_as_ro_m_ast_Stmt
-BATT_DEFINE_SLICE_AS_RO(m_ast_Stmt, batt_m_ast_Stmt)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_MatchArm
-#define _BATT_OP_new_fill_m_ast_MatchArm
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_MatchArm, batt_m_ast_MatchArm)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_MatchArm
-#define _BATT_OP_mut_get_m_ast_MatchArm
-BATT_DEFINE_MUT_SLICE_GET(m_ast_MatchArm, batt_m_ast_MatchArm)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_MatchArm
-#define _BATT_OP_mut_set_m_ast_MatchArm
-BATT_DEFINE_MUT_SLICE_SET(m_ast_MatchArm, batt_m_ast_MatchArm)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_MatchArm
-#define _BATT_OP_mut_sub_m_ast_MatchArm
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_MatchArm, batt_m_ast_MatchArm)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_MatchArm
-#define _BATT_OP_as_ro_m_ast_MatchArm
-BATT_DEFINE_SLICE_AS_RO(m_ast_MatchArm, batt_m_ast_MatchArm)
-#endif
-#ifndef _BATT_OP_new_fill_m_ast_MatchPattern
-#define _BATT_OP_new_fill_m_ast_MatchPattern
-BATT_DEFINE_NEW_SLICE_FILL(m_ast_MatchPattern, batt_m_ast_MatchPattern)
-#endif
-#ifndef _BATT_OP_mut_get_m_ast_MatchPattern
-#define _BATT_OP_mut_get_m_ast_MatchPattern
-BATT_DEFINE_MUT_SLICE_GET(m_ast_MatchPattern, batt_m_ast_MatchPattern)
-#endif
-#ifndef _BATT_OP_mut_set_m_ast_MatchPattern
-#define _BATT_OP_mut_set_m_ast_MatchPattern
-BATT_DEFINE_MUT_SLICE_SET(m_ast_MatchPattern, batt_m_ast_MatchPattern)
-#endif
-#ifndef _BATT_OP_mut_sub_m_ast_MatchPattern
-#define _BATT_OP_mut_sub_m_ast_MatchPattern
-BATT_DEFINE_MUT_SLICE_SUB(m_ast_MatchPattern, batt_m_ast_MatchPattern)
-#endif
-#ifndef _BATT_OP_as_ro_m_ast_MatchPattern
-#define _BATT_OP_as_ro_m_ast_MatchPattern
-BATT_DEFINE_SLICE_AS_RO(m_ast_MatchPattern, batt_m_ast_MatchPattern)
 #endif
 
 static inline batt_m_ast_Expr *_batt_new_m_ast_Expr(batt_arena *arena, batt_m_ast_Expr val) {
@@ -738,9 +378,8 @@ static batt_slice_m_ast_Param batt_m_parser_Parser_parse_param_list(batt_arena *
         batt_slice_m_ast_Param empty = ((batt_slice_m_ast_Param){ .ptr = NULL, .len = 0 });
         return empty;
     }
-    int64_t cap = INT64_C(8);
-    batt_mut_slice_m_ast_Param items = _batt_new_slice_fill_m_ast_Param(arena, first, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(1);
+    batt_m_list__T_ast_Param_List items = batt_m_list__T_ast_Param_make(arena, INT64_C(8), first);
+    batt_m_list__T_ast_Param_List_push(arena, &(items), first);
     while ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Comma) {
         batt_m_parser_Parser_next(arena, self);
         batt_m_ast_Param prm = batt_m_parser_Parser_parse_param(arena, self);
@@ -748,21 +387,9 @@ static batt_slice_m_ast_Param batt_m_parser_Parser_parse_param_list(batt_arena *
             batt_slice_m_ast_Param empty = ((batt_slice_m_ast_Param){ .ptr = NULL, .len = 0 });
             return empty;
         }
-        if (count == cap) {
-            int64_t next_cap = batt_mul_i64(cap, INT64_C(2));
-            batt_mut_slice_m_ast_Param next_items = _batt_new_slice_fill_m_ast_Param(arena, first, next_cap, __FILE__, __LINE__);
-            int64_t i = INT64_C(0);
-            while (i < count) {
-                _batt_mut_slice_set_m_ast_Param(next_items, i, _batt_mut_slice_get_m_ast_Param(items, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                i = batt_add_i64(i, INT64_C(1));
-            }
-            items = next_items;
-            cap = next_cap;
-        }
-        _batt_mut_slice_set_m_ast_Param(items, count, prm, __FILE__, __LINE__);
-        count = batt_add_i64(count, INT64_C(1));
+        batt_m_list__T_ast_Param_List_push(arena, &(items), prm);
     }
-    return _batt_as_ro_slice_m_ast_Param(_batt_mut_slice_sub_m_ast_Param(items, INT64_C(0), true, count, __FILE__, __LINE__));
+    return batt_m_list__T_ast_Param_List_slice(arena, &(items));
 }
 
 static batt_m_ast_Signature batt_m_parser_Parser_parse_signature(batt_arena *arena, batt_m_parser_Parser *self) {
@@ -814,9 +441,7 @@ static batt_slice_m_ast_ContractClause batt_m_parser_Parser_parse_contracts(batt
     (void)arena;
     (void)self;
     batt_m_ast_ContractClause dummy = ((batt_m_ast_ContractClause){ .pos = batt_m_diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0)), .is_ensures = false, .cond = batt_m_parser_fn_dummy_expr(arena, batt_m_diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0))) });
-    int64_t cap = INT64_C(4);
-    batt_mut_slice_m_ast_ContractClause items = _batt_new_slice_fill_m_ast_ContractClause(arena, dummy, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(0);
+    batt_m_list__T_ast_ContractClause_List items = batt_m_list__T_ast_ContractClause_make(arena, INT64_C(4), dummy);
     while (((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Newline) && ((((batt_m_parser_Parser_peek(arena, self).kind) == batt_m_token_Kind_Requires) || ((batt_m_parser_Parser_peek(arena, self).kind) == batt_m_token_Kind_Ensures)))) {
         batt_m_parser_Parser_next(arena, self);
         batt_m_token_Token kw = batt_m_parser_Parser_next(arena, self);
@@ -825,21 +450,9 @@ static batt_slice_m_ast_ContractClause batt_m_parser_Parser_parse_contracts(batt
             batt_slice_m_ast_ContractClause empty = ((batt_slice_m_ast_ContractClause){ .ptr = NULL, .len = 0 });
             return empty;
         }
-        if (count == cap) {
-            int64_t next_cap = batt_mul_i64(cap, INT64_C(2));
-            batt_mut_slice_m_ast_ContractClause next_items = _batt_new_slice_fill_m_ast_ContractClause(arena, dummy, next_cap, __FILE__, __LINE__);
-            int64_t i = INT64_C(0);
-            while (i < count) {
-                _batt_mut_slice_set_m_ast_ContractClause(next_items, i, _batt_mut_slice_get_m_ast_ContractClause(items, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                i = batt_add_i64(i, INT64_C(1));
-            }
-            items = next_items;
-            cap = next_cap;
-        }
-        _batt_mut_slice_set_m_ast_ContractClause(items, count, ((batt_m_ast_ContractClause){ .pos = (kw.pos), .is_ensures = ((kw.kind) == batt_m_token_Kind_Ensures), .cond = cond }), __FILE__, __LINE__);
-        count = batt_add_i64(count, INT64_C(1));
+        batt_m_list__T_ast_ContractClause_List_push(arena, &(items), ((batt_m_ast_ContractClause){ .pos = (kw.pos), .is_ensures = ((kw.kind) == batt_m_token_Kind_Ensures), .cond = cond }));
     }
-    return _batt_as_ro_slice_m_ast_ContractClause(_batt_mut_slice_sub_m_ast_ContractClause(items, INT64_C(0), true, count, __FILE__, __LINE__));
+    return batt_m_list__T_ast_ContractClause_List_slice(arena, &(items));
 }
 
 static batt_slice_m_ast_UseTypeArg batt_m_parser_Parser_parse_use_type_args(batt_arena *arena, batt_m_parser_Parser *self) {
@@ -849,9 +462,7 @@ static batt_slice_m_ast_UseTypeArg batt_m_parser_Parser_parse_use_type_args(batt
     batt_m_ast_TypeExpr dummy_te = ((batt_m_ast_TypeExpr){ .pos = zpos, .is_mut = false, .is_ptr = false, .is_slice = false, .module_name = BATT_TEXT(""), .name = BATT_TEXT("") });
     batt_m_ast_UseTypeArg dummy = ((batt_m_ast_UseTypeArg){ .pos = zpos, .param_name = BATT_TEXT(""), .typ = dummy_te });
     batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_LParen);
-    int64_t cap = INT64_C(4);
-    batt_mut_slice_m_ast_UseTypeArg items = _batt_new_slice_fill_m_ast_UseTypeArg(arena, dummy, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(0);
+    batt_m_list__T_ast_UseTypeArg_List items = batt_m_list__T_ast_UseTypeArg_make(arena, INT64_C(4), dummy);
     while (((!((self->has_err))) && ((batt_m_parser_Parser_cur(arena, self).kind) != batt_m_token_Kind_RParen)) && ((batt_m_parser_Parser_cur(arena, self).kind) != batt_m_token_Kind_Eof)) {
         batt_m_token_Token ptok = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
         batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Assign);
@@ -860,19 +471,7 @@ static batt_slice_m_ast_UseTypeArg batt_m_parser_Parser_parse_use_type_args(batt
             batt_slice_m_ast_UseTypeArg empty = ((batt_slice_m_ast_UseTypeArg){ .ptr = NULL, .len = 0 });
             return empty;
         }
-        if (count == cap) {
-            int64_t nc = batt_mul_i64(cap, INT64_C(2));
-            batt_mut_slice_m_ast_UseTypeArg ni = _batt_new_slice_fill_m_ast_UseTypeArg(arena, dummy, nc, __FILE__, __LINE__);
-            int64_t i = INT64_C(0);
-            while (i < count) {
-                _batt_mut_slice_set_m_ast_UseTypeArg(ni, i, _batt_mut_slice_get_m_ast_UseTypeArg(items, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                i = batt_add_i64(i, INT64_C(1));
-            }
-            items = ni;
-            cap = nc;
-        }
-        _batt_mut_slice_set_m_ast_UseTypeArg(items, count, ((batt_m_ast_UseTypeArg){ .pos = (ptok.pos), .param_name = (ptok.lit), .typ = te }), __FILE__, __LINE__);
-        count = batt_add_i64(count, INT64_C(1));
+        batt_m_list__T_ast_UseTypeArg_List_push(arena, &(items), ((batt_m_ast_UseTypeArg){ .pos = (ptok.pos), .param_name = (ptok.lit), .typ = te }));
         if ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Comma) {
             batt_m_parser_Parser_next(arena, self);
         } else {
@@ -880,7 +479,7 @@ static batt_slice_m_ast_UseTypeArg batt_m_parser_Parser_parse_use_type_args(batt
         }
     }
     batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_RParen);
-    return _batt_as_ro_slice_m_ast_UseTypeArg(_batt_mut_slice_sub_m_ast_UseTypeArg(items, INT64_C(0), true, count, __FILE__, __LINE__));
+    return batt_m_list__T_ast_UseTypeArg_List_slice(arena, &(items));
 }
 
 static batt_slice_m_ast_UseDecl batt_m_parser_Parser_parse_use_decls(batt_arena *arena, batt_m_parser_Parser *self) {
@@ -888,9 +487,7 @@ static batt_slice_m_ast_UseDecl batt_m_parser_Parser_parse_use_decls(batt_arena 
     (void)self;
     batt_slice_m_ast_UseTypeArg empty_args = ((batt_slice_m_ast_UseTypeArg){ .ptr = NULL, .len = 0 });
     batt_m_ast_UseDecl dummy = ((batt_m_ast_UseDecl){ .pos = batt_m_diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0)), .pkg_name = BATT_TEXT(""), .name = BATT_TEXT(""), .args = empty_args, .alias = BATT_TEXT("") });
-    int64_t cap = INT64_C(8);
-    batt_mut_slice_m_ast_UseDecl items = _batt_new_slice_fill_m_ast_UseDecl(arena, dummy, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(0);
+    batt_m_list__T_ast_UseDecl_List items = batt_m_list__T_ast_UseDecl_make(arena, INT64_C(8), dummy);
     while ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Use) {
         batt_m_token_Token use_tok = batt_m_parser_Parser_next(arena, self);
         batt_m_token_Token first_tok = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
@@ -933,30 +530,16 @@ static batt_slice_m_ast_UseDecl batt_m_parser_Parser_parse_use_decls(batt_arena 
             batt_slice_m_ast_UseDecl empty = ((batt_slice_m_ast_UseDecl){ .ptr = NULL, .len = 0 });
             return empty;
         }
-        if (count == cap) {
-            int64_t next_cap = batt_mul_i64(cap, INT64_C(2));
-            batt_mut_slice_m_ast_UseDecl next_items = _batt_new_slice_fill_m_ast_UseDecl(arena, dummy, next_cap, __FILE__, __LINE__);
-            int64_t i = INT64_C(0);
-            while (i < count) {
-                _batt_mut_slice_set_m_ast_UseDecl(next_items, i, _batt_mut_slice_get_m_ast_UseDecl(items, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                i = batt_add_i64(i, INT64_C(1));
-            }
-            items = next_items;
-            cap = next_cap;
-        }
-        _batt_mut_slice_set_m_ast_UseDecl(items, count, ((batt_m_ast_UseDecl){ .pos = (use_tok.pos), .pkg_name = pkg_name, .name = mod_name, .args = uargs, .alias = alias }), __FILE__, __LINE__);
-        count = batt_add_i64(count, INT64_C(1));
+        batt_m_list__T_ast_UseDecl_List_push(arena, &(items), ((batt_m_ast_UseDecl){ .pos = (use_tok.pos), .pkg_name = pkg_name, .name = mod_name, .args = uargs, .alias = alias }));
     }
-    return _batt_as_ro_slice_m_ast_UseDecl(_batt_mut_slice_sub_m_ast_UseDecl(items, INT64_C(0), true, count, __FILE__, __LINE__));
+    return batt_m_list__T_ast_UseDecl_List_slice(arena, &(items));
 }
 
 static batt_slice_m_ast_TypeParamDecl batt_m_parser_Parser_parse_type_param_decls(batt_arena *arena, batt_m_parser_Parser *self) {
     (void)arena;
     (void)self;
     batt_m_ast_TypeParamDecl dummy = ((batt_m_ast_TypeParamDecl){ .pos = batt_m_diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0)), .name = BATT_TEXT("") });
-    int64_t cap = INT64_C(4);
-    batt_mut_slice_m_ast_TypeParamDecl items = _batt_new_slice_fill_m_ast_TypeParamDecl(arena, dummy, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(0);
+    batt_m_list__T_ast_TypeParamDecl_List items = batt_m_list__T_ast_TypeParamDecl_make(arena, INT64_C(4), dummy);
     while ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Param) {
         batt_m_token_Token pt = batt_m_parser_Parser_next(arena, self);
         batt_m_token_Token nt = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
@@ -965,21 +548,9 @@ static batt_slice_m_ast_TypeParamDecl batt_m_parser_Parser_parse_type_param_decl
             batt_slice_m_ast_TypeParamDecl empty = ((batt_slice_m_ast_TypeParamDecl){ .ptr = NULL, .len = 0 });
             return empty;
         }
-        if (count == cap) {
-            int64_t nc = batt_mul_i64(cap, INT64_C(2));
-            batt_mut_slice_m_ast_TypeParamDecl ni = _batt_new_slice_fill_m_ast_TypeParamDecl(arena, dummy, nc, __FILE__, __LINE__);
-            int64_t i = INT64_C(0);
-            while (i < count) {
-                _batt_mut_slice_set_m_ast_TypeParamDecl(ni, i, _batt_mut_slice_get_m_ast_TypeParamDecl(items, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                i = batt_add_i64(i, INT64_C(1));
-            }
-            items = ni;
-            cap = nc;
-        }
-        _batt_mut_slice_set_m_ast_TypeParamDecl(items, count, ((batt_m_ast_TypeParamDecl){ .pos = (pt.pos), .name = (nt.lit) }), __FILE__, __LINE__);
-        count = batt_add_i64(count, INT64_C(1));
+        batt_m_list__T_ast_TypeParamDecl_List_push(arena, &(items), ((batt_m_ast_TypeParamDecl){ .pos = (pt.pos), .name = (nt.lit) }));
     }
-    return _batt_as_ro_slice_m_ast_TypeParamDecl(_batt_mut_slice_sub_m_ast_TypeParamDecl(items, INT64_C(0), true, count, __FILE__, __LINE__));
+    return batt_m_list__T_ast_TypeParamDecl_List_slice(arena, &(items));
 }
 
 static batt_m_ast_RefinedTypeDecl batt_m_parser_Parser_parse_refined_type_rest(batt_arena *arena, batt_m_parser_Parser *self, batt_m_diag_Pos pos, batt_text name) {
@@ -1051,9 +622,8 @@ static batt_m_ast_StructDecl batt_m_parser_Parser_parse_struct_decl(batt_arena *
     if (self->has_err) {
         return ((batt_m_ast_StructDecl){ .pos = (st_tok.pos), .name = BATT_TEXT(""), .fields = empty_fields });
     }
-    int64_t cap = INT64_C(8);
-    batt_mut_slice_m_ast_FieldDecl fields = _batt_new_slice_fill_m_ast_FieldDecl(arena, first, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(1);
+    batt_m_list__T_ast_FieldDecl_List fields = batt_m_list__T_ast_FieldDecl_make(arena, INT64_C(8), first);
+    batt_m_list__T_ast_FieldDecl_List_push(arena, &(fields), first);
     while ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Comma) {
         batt_m_parser_Parser_next(arena, self);
         batt_m_parser_Parser_skip_optional_newline(arena, self);
@@ -1064,23 +634,11 @@ static batt_m_ast_StructDecl batt_m_parser_Parser_parse_struct_decl(batt_arena *
         if (self->has_err) {
             return ((batt_m_ast_StructDecl){ .pos = (st_tok.pos), .name = BATT_TEXT(""), .fields = empty_fields });
         }
-        if (count == cap) {
-            int64_t next_cap = batt_mul_i64(cap, INT64_C(2));
-            batt_mut_slice_m_ast_FieldDecl next_fields = _batt_new_slice_fill_m_ast_FieldDecl(arena, first, next_cap, __FILE__, __LINE__);
-            int64_t i = INT64_C(0);
-            while (i < count) {
-                _batt_mut_slice_set_m_ast_FieldDecl(next_fields, i, _batt_mut_slice_get_m_ast_FieldDecl(fields, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                i = batt_add_i64(i, INT64_C(1));
-            }
-            fields = next_fields;
-            cap = next_cap;
-        }
-        _batt_mut_slice_set_m_ast_FieldDecl(fields, count, field, __FILE__, __LINE__);
-        count = batt_add_i64(count, INT64_C(1));
+        batt_m_list__T_ast_FieldDecl_List_push(arena, &(fields), field);
     }
     batt_m_parser_Parser_skip_optional_newline(arena, self);
     batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_RBrace);
-    return ((batt_m_ast_StructDecl){ .pos = (st_tok.pos), .name = (name_tok.lit), .fields = _batt_as_ro_slice_m_ast_FieldDecl(_batt_mut_slice_sub_m_ast_FieldDecl(fields, INT64_C(0), true, count, __FILE__, __LINE__)) });
+    return ((batt_m_ast_StructDecl){ .pos = (st_tok.pos), .name = (name_tok.lit), .fields = batt_m_list__T_ast_FieldDecl_List_slice(arena, &(fields)) });
 }
 
 static batt_m_ast_Enumerator batt_m_parser_Parser_parse_enumerator(batt_arena *arena, batt_m_parser_Parser *self) {
@@ -1128,9 +686,8 @@ static batt_m_ast_EnumDecl batt_m_parser_Parser_parse_enum_decl(batt_arena *aren
     if (self->has_err) {
         return ((batt_m_ast_EnumDecl){ .pos = (enum_tok.pos), .name = BATT_TEXT(""), .items = empty_items });
     }
-    int64_t cap = INT64_C(8);
-    batt_mut_slice_m_ast_Enumerator items = _batt_new_slice_fill_m_ast_Enumerator(arena, first, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(1);
+    batt_m_list__T_ast_Enumerator_List items = batt_m_list__T_ast_Enumerator_make(arena, INT64_C(8), first);
+    batt_m_list__T_ast_Enumerator_List_push(arena, &(items), first);
     while ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Comma) {
         batt_m_parser_Parser_next(arena, self);
         batt_m_parser_Parser_skip_optional_newline(arena, self);
@@ -1141,23 +698,11 @@ static batt_m_ast_EnumDecl batt_m_parser_Parser_parse_enum_decl(batt_arena *aren
         if (self->has_err) {
             return ((batt_m_ast_EnumDecl){ .pos = (enum_tok.pos), .name = BATT_TEXT(""), .items = empty_items });
         }
-        if (count == cap) {
-            int64_t next_cap = batt_mul_i64(cap, INT64_C(2));
-            batt_mut_slice_m_ast_Enumerator next_items = _batt_new_slice_fill_m_ast_Enumerator(arena, first, next_cap, __FILE__, __LINE__);
-            int64_t i = INT64_C(0);
-            while (i < count) {
-                _batt_mut_slice_set_m_ast_Enumerator(next_items, i, _batt_mut_slice_get_m_ast_Enumerator(items, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                i = batt_add_i64(i, INT64_C(1));
-            }
-            items = next_items;
-            cap = next_cap;
-        }
-        _batt_mut_slice_set_m_ast_Enumerator(items, count, item, __FILE__, __LINE__);
-        count = batt_add_i64(count, INT64_C(1));
+        batt_m_list__T_ast_Enumerator_List_push(arena, &(items), item);
     }
     batt_m_parser_Parser_skip_optional_newline(arena, self);
     batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_RBrace);
-    return ((batt_m_ast_EnumDecl){ .pos = (enum_tok.pos), .name = (name_tok.lit), .items = _batt_as_ro_slice_m_ast_Enumerator(_batt_mut_slice_sub_m_ast_Enumerator(items, INT64_C(0), true, count, __FILE__, __LINE__)) });
+    return ((batt_m_ast_EnumDecl){ .pos = (enum_tok.pos), .name = (name_tok.lit), .items = batt_m_list__T_ast_Enumerator_List_slice(arena, &(items)) });
 }
 
 static batt_m_ast_FuncDecl batt_m_parser_Parser_parse_func_decl(batt_arena *arena, batt_m_parser_Parser *self) {
@@ -1223,68 +768,24 @@ static batt_m_ast_HeaderFile batt_m_parser_Parser_parse_header_file(batt_arena *
     batt_m_ast_EnumDecl dummy_en = ((batt_m_ast_EnumDecl){ .pos = zpos, .name = BATT_TEXT(""), .items = empty_e });
     batt_slice_m_ast_ContractClause empty_c = ((batt_slice_m_ast_ContractClause){ .ptr = NULL, .len = 0 });
     batt_m_ast_FuncSigDecl dummy_fs = ((batt_m_ast_FuncSigDecl){ .pos = zpos, .recv_type = BATT_TEXT(""), .recv_mutate = false, .name = BATT_TEXT(""), .sig = batt_m_parser_fn_dummy_sig(arena, zpos), .contracts = empty_c });
-    int64_t t_cap = INT64_C(8);
-    batt_mut_slice_m_ast_RefinedTypeDecl types = _batt_new_slice_fill_m_ast_RefinedTypeDecl(arena, dummy_rt, t_cap, __FILE__, __LINE__);
-    int64_t t_cnt = INT64_C(0);
-    int64_t s_cap = INT64_C(8);
-    batt_mut_slice_m_ast_StructDecl structs = _batt_new_slice_fill_m_ast_StructDecl(arena, dummy_st, s_cap, __FILE__, __LINE__);
-    int64_t s_cnt = INT64_C(0);
-    int64_t e_cap = INT64_C(8);
-    batt_mut_slice_m_ast_EnumDecl enums = _batt_new_slice_fill_m_ast_EnumDecl(arena, dummy_en, e_cap, __FILE__, __LINE__);
-    int64_t e_cnt = INT64_C(0);
-    int64_t f_cap = INT64_C(16);
-    batt_mut_slice_m_ast_FuncSigDecl funcs = _batt_new_slice_fill_m_ast_FuncSigDecl(arena, dummy_fs, f_cap, __FILE__, __LINE__);
-    int64_t f_cnt = INT64_C(0);
+    batt_m_list__T_ast_RefinedTypeDecl_List types = batt_m_list__T_ast_RefinedTypeDecl_make(arena, INT64_C(8), dummy_rt);
+    batt_m_list__T_ast_StructDecl_List structs = batt_m_list__T_ast_StructDecl_make(arena, INT64_C(8), dummy_st);
+    batt_m_list__T_ast_EnumDecl_List enums = batt_m_list__T_ast_EnumDecl_make(arena, INT64_C(8), dummy_en);
+    batt_m_list__T_ast_FuncSigDecl_List funcs = batt_m_list__T_ast_FuncSigDecl_make(arena, INT64_C(16), dummy_fs);
     while ((!((self->has_err))) && ((batt_m_parser_Parser_cur(arena, self).kind) != batt_m_token_Kind_Eof)) {
         batt_m_token_Kind k = (batt_m_parser_Parser_cur(arena, self).kind);
         if (k == batt_m_token_Kind_Type) {
             batt_m_ast_RefinedTypeDecl rt = batt_m_parser_Parser_parse_refined_type_decl(arena, self);
             batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Newline);
-            if (t_cnt == t_cap) {
-                int64_t nc = batt_mul_i64(t_cap, INT64_C(2));
-                batt_mut_slice_m_ast_RefinedTypeDecl nd = _batt_new_slice_fill_m_ast_RefinedTypeDecl(arena, dummy_rt, nc, __FILE__, __LINE__);
-                int64_t i = INT64_C(0);
-                while (i < t_cnt) {
-                    _batt_mut_slice_set_m_ast_RefinedTypeDecl(nd, i, _batt_mut_slice_get_m_ast_RefinedTypeDecl(types, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                    i = batt_add_i64(i, INT64_C(1));
-                }
-                types = nd;
-                t_cap = nc;
-            }
-            _batt_mut_slice_set_m_ast_RefinedTypeDecl(types, t_cnt, rt, __FILE__, __LINE__);
-            t_cnt = batt_add_i64(t_cnt, INT64_C(1));
+            batt_m_list__T_ast_RefinedTypeDecl_List_push(arena, &(types), rt);
         } else if (k == batt_m_token_Kind_Struct) {
             batt_m_ast_StructDecl st = batt_m_parser_Parser_parse_struct_decl(arena, self);
             batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Newline);
-            if (s_cnt == s_cap) {
-                int64_t nc = batt_mul_i64(s_cap, INT64_C(2));
-                batt_mut_slice_m_ast_StructDecl nd = _batt_new_slice_fill_m_ast_StructDecl(arena, dummy_st, nc, __FILE__, __LINE__);
-                int64_t i = INT64_C(0);
-                while (i < s_cnt) {
-                    _batt_mut_slice_set_m_ast_StructDecl(nd, i, _batt_mut_slice_get_m_ast_StructDecl(structs, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                    i = batt_add_i64(i, INT64_C(1));
-                }
-                structs = nd;
-                s_cap = nc;
-            }
-            _batt_mut_slice_set_m_ast_StructDecl(structs, s_cnt, st, __FILE__, __LINE__);
-            s_cnt = batt_add_i64(s_cnt, INT64_C(1));
+            batt_m_list__T_ast_StructDecl_List_push(arena, &(structs), st);
         } else if (k == batt_m_token_Kind_Enum) {
             batt_m_ast_EnumDecl en = batt_m_parser_Parser_parse_enum_decl(arena, self);
             batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Newline);
-            if (e_cnt == e_cap) {
-                int64_t nc = batt_mul_i64(e_cap, INT64_C(2));
-                batt_mut_slice_m_ast_EnumDecl nd = _batt_new_slice_fill_m_ast_EnumDecl(arena, dummy_en, nc, __FILE__, __LINE__);
-                int64_t i = INT64_C(0);
-                while (i < e_cnt) {
-                    _batt_mut_slice_set_m_ast_EnumDecl(nd, i, _batt_mut_slice_get_m_ast_EnumDecl(enums, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                    i = batt_add_i64(i, INT64_C(1));
-                }
-                enums = nd;
-                e_cap = nc;
-            }
-            _batt_mut_slice_set_m_ast_EnumDecl(enums, e_cnt, en, __FILE__, __LINE__);
-            e_cnt = batt_add_i64(e_cnt, INT64_C(1));
+            batt_m_list__T_ast_EnumDecl_List_push(arena, &(enums), en);
         } else if (k == batt_m_token_Kind_Fn) {
             batt_m_token_Token fn_tok = batt_m_parser_Parser_next(arena, self);
             batt_m_token_Token name_tok = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
@@ -1304,25 +805,13 @@ static batt_m_ast_HeaderFile batt_m_parser_Parser_parse_header_file(batt_arena *
             batt_m_ast_Signature sig = batt_m_parser_Parser_parse_signature(arena, self);
             batt_slice_m_ast_ContractClause contracts = batt_m_parser_Parser_parse_contracts(arena, self);
             batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Newline);
-            if (f_cnt == f_cap) {
-                int64_t nc = batt_mul_i64(f_cap, INT64_C(2));
-                batt_mut_slice_m_ast_FuncSigDecl nd = _batt_new_slice_fill_m_ast_FuncSigDecl(arena, dummy_fs, nc, __FILE__, __LINE__);
-                int64_t i = INT64_C(0);
-                while (i < f_cnt) {
-                    _batt_mut_slice_set_m_ast_FuncSigDecl(nd, i, _batt_mut_slice_get_m_ast_FuncSigDecl(funcs, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                    i = batt_add_i64(i, INT64_C(1));
-                }
-                funcs = nd;
-                f_cap = nc;
-            }
-            _batt_mut_slice_set_m_ast_FuncSigDecl(funcs, f_cnt, ((batt_m_ast_FuncSigDecl){ .pos = (fn_tok.pos), .recv_type = recv_type, .recv_mutate = recv_mutate, .name = fn_name, .sig = sig, .contracts = contracts }), __FILE__, __LINE__);
-            f_cnt = batt_add_i64(f_cnt, INT64_C(1));
+            batt_m_list__T_ast_FuncSigDecl_List_push(arena, &(funcs), ((batt_m_ast_FuncSigDecl){ .pos = (fn_tok.pos), .recv_type = recv_type, .recv_mutate = recv_mutate, .name = fn_name, .sig = sig, .contracts = contracts }));
         } else {
             batt_m_token_Token tok = batt_m_parser_Parser_cur(arena, self);
             batt_m_parser_Parser_fail_expected(arena, self, (tok.pos), BATT_TEXT("header declaration"), (tok.kind));
         }
     }
-    return ((batt_m_ast_HeaderFile){ .filename = filename, .platform_pos = plat_pos, .platform_name = plat_name, .type_params = type_params, .uses = uses, .types = _batt_as_ro_slice_m_ast_RefinedTypeDecl(_batt_mut_slice_sub_m_ast_RefinedTypeDecl(types, INT64_C(0), true, t_cnt, __FILE__, __LINE__)), .structs = _batt_as_ro_slice_m_ast_StructDecl(_batt_mut_slice_sub_m_ast_StructDecl(structs, INT64_C(0), true, s_cnt, __FILE__, __LINE__)), .enums = _batt_as_ro_slice_m_ast_EnumDecl(_batt_mut_slice_sub_m_ast_EnumDecl(enums, INT64_C(0), true, e_cnt, __FILE__, __LINE__)), .func_sigs = _batt_as_ro_slice_m_ast_FuncSigDecl(_batt_mut_slice_sub_m_ast_FuncSigDecl(funcs, INT64_C(0), true, f_cnt, __FILE__, __LINE__)) });
+    return ((batt_m_ast_HeaderFile){ .filename = filename, .platform_pos = plat_pos, .platform_name = plat_name, .type_params = type_params, .uses = uses, .types = batt_m_list__T_ast_RefinedTypeDecl_List_slice(arena, &(types)), .structs = batt_m_list__T_ast_StructDecl_List_slice(arena, &(structs)), .enums = batt_m_list__T_ast_EnumDecl_List_slice(arena, &(enums)), .func_sigs = batt_m_list__T_ast_FuncSigDecl_List_slice(arena, &(funcs)) });
 }
 
 static batt_m_ast_SourceFile batt_m_parser_Parser_parse_source_file(batt_arena *arena, batt_m_parser_Parser *self, batt_text filename) {
@@ -1346,87 +835,31 @@ static batt_m_ast_SourceFile batt_m_parser_Parser_parse_source_file(batt_arena *
     batt_m_ast_EnumDecl dummy_en = ((batt_m_ast_EnumDecl){ .pos = zpos, .name = BATT_TEXT(""), .items = empty_e });
     batt_slice_m_ast_ContractClause empty_c = ((batt_slice_m_ast_ContractClause){ .ptr = NULL, .len = 0 });
     batt_m_ast_FuncDecl dummy_fn = ((batt_m_ast_FuncDecl){ .pos = zpos, .recv_type = BATT_TEXT(""), .recv_mutate = false, .name = BATT_TEXT(""), .sig = batt_m_parser_fn_dummy_sig(arena, zpos), .contracts = empty_c, .body = batt_m_parser_fn_dummy_block(arena, zpos) });
-    int64_t t_cap = INT64_C(8);
-    batt_mut_slice_m_ast_RefinedTypeDecl types = _batt_new_slice_fill_m_ast_RefinedTypeDecl(arena, dummy_rt, t_cap, __FILE__, __LINE__);
-    int64_t t_cnt = INT64_C(0);
-    int64_t s_cap = INT64_C(8);
-    batt_mut_slice_m_ast_StructDecl structs = _batt_new_slice_fill_m_ast_StructDecl(arena, dummy_st, s_cap, __FILE__, __LINE__);
-    int64_t s_cnt = INT64_C(0);
-    int64_t e_cap = INT64_C(8);
-    batt_mut_slice_m_ast_EnumDecl enums = _batt_new_slice_fill_m_ast_EnumDecl(arena, dummy_en, e_cap, __FILE__, __LINE__);
-    int64_t e_cnt = INT64_C(0);
-    int64_t f_cap = INT64_C(16);
-    batt_mut_slice_m_ast_FuncDecl funcs = _batt_new_slice_fill_m_ast_FuncDecl(arena, dummy_fn, f_cap, __FILE__, __LINE__);
-    int64_t f_cnt = INT64_C(0);
+    batt_m_list__T_ast_RefinedTypeDecl_List types = batt_m_list__T_ast_RefinedTypeDecl_make(arena, INT64_C(8), dummy_rt);
+    batt_m_list__T_ast_StructDecl_List structs = batt_m_list__T_ast_StructDecl_make(arena, INT64_C(8), dummy_st);
+    batt_m_list__T_ast_EnumDecl_List enums = batt_m_list__T_ast_EnumDecl_make(arena, INT64_C(8), dummy_en);
+    batt_m_list__T_ast_FuncDecl_List funcs = batt_m_list__T_ast_FuncDecl_make(arena, INT64_C(16), dummy_fn);
     while ((!((self->has_err))) && ((batt_m_parser_Parser_cur(arena, self).kind) != batt_m_token_Kind_Eof)) {
         batt_m_token_Kind k = (batt_m_parser_Parser_cur(arena, self).kind);
         if (k == batt_m_token_Kind_Type) {
             batt_m_ast_RefinedTypeDecl rt = batt_m_parser_Parser_parse_refined_type_decl(arena, self);
             batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Newline);
-            if (t_cnt == t_cap) {
-                int64_t nc = batt_mul_i64(t_cap, INT64_C(2));
-                batt_mut_slice_m_ast_RefinedTypeDecl nd = _batt_new_slice_fill_m_ast_RefinedTypeDecl(arena, dummy_rt, nc, __FILE__, __LINE__);
-                int64_t i = INT64_C(0);
-                while (i < t_cnt) {
-                    _batt_mut_slice_set_m_ast_RefinedTypeDecl(nd, i, _batt_mut_slice_get_m_ast_RefinedTypeDecl(types, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                    i = batt_add_i64(i, INT64_C(1));
-                }
-                types = nd;
-                t_cap = nc;
-            }
-            _batt_mut_slice_set_m_ast_RefinedTypeDecl(types, t_cnt, rt, __FILE__, __LINE__);
-            t_cnt = batt_add_i64(t_cnt, INT64_C(1));
+            batt_m_list__T_ast_RefinedTypeDecl_List_push(arena, &(types), rt);
         } else if (k == batt_m_token_Kind_Struct) {
             batt_m_ast_StructDecl st = batt_m_parser_Parser_parse_struct_decl(arena, self);
             batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Newline);
-            if (s_cnt == s_cap) {
-                int64_t nc = batt_mul_i64(s_cap, INT64_C(2));
-                batt_mut_slice_m_ast_StructDecl nd = _batt_new_slice_fill_m_ast_StructDecl(arena, dummy_st, nc, __FILE__, __LINE__);
-                int64_t i = INT64_C(0);
-                while (i < s_cnt) {
-                    _batt_mut_slice_set_m_ast_StructDecl(nd, i, _batt_mut_slice_get_m_ast_StructDecl(structs, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                    i = batt_add_i64(i, INT64_C(1));
-                }
-                structs = nd;
-                s_cap = nc;
-            }
-            _batt_mut_slice_set_m_ast_StructDecl(structs, s_cnt, st, __FILE__, __LINE__);
-            s_cnt = batt_add_i64(s_cnt, INT64_C(1));
+            batt_m_list__T_ast_StructDecl_List_push(arena, &(structs), st);
         } else if (k == batt_m_token_Kind_Enum) {
             batt_m_ast_EnumDecl en = batt_m_parser_Parser_parse_enum_decl(arena, self);
             batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Newline);
-            if (e_cnt == e_cap) {
-                int64_t nc = batt_mul_i64(e_cap, INT64_C(2));
-                batt_mut_slice_m_ast_EnumDecl nd = _batt_new_slice_fill_m_ast_EnumDecl(arena, dummy_en, nc, __FILE__, __LINE__);
-                int64_t i = INT64_C(0);
-                while (i < e_cnt) {
-                    _batt_mut_slice_set_m_ast_EnumDecl(nd, i, _batt_mut_slice_get_m_ast_EnumDecl(enums, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                    i = batt_add_i64(i, INT64_C(1));
-                }
-                enums = nd;
-                e_cap = nc;
-            }
-            _batt_mut_slice_set_m_ast_EnumDecl(enums, e_cnt, en, __FILE__, __LINE__);
-            e_cnt = batt_add_i64(e_cnt, INT64_C(1));
+            batt_m_list__T_ast_EnumDecl_List_push(arena, &(enums), en);
         } else {
             batt_m_ast_FuncDecl f = batt_m_parser_Parser_parse_func_decl(arena, self);
             batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Newline);
-            if (f_cnt == f_cap) {
-                int64_t nc = batt_mul_i64(f_cap, INT64_C(2));
-                batt_mut_slice_m_ast_FuncDecl nd = _batt_new_slice_fill_m_ast_FuncDecl(arena, dummy_fn, nc, __FILE__, __LINE__);
-                int64_t i = INT64_C(0);
-                while (i < f_cnt) {
-                    _batt_mut_slice_set_m_ast_FuncDecl(nd, i, _batt_mut_slice_get_m_ast_FuncDecl(funcs, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                    i = batt_add_i64(i, INT64_C(1));
-                }
-                funcs = nd;
-                f_cap = nc;
-            }
-            _batt_mut_slice_set_m_ast_FuncDecl(funcs, f_cnt, f, __FILE__, __LINE__);
-            f_cnt = batt_add_i64(f_cnt, INT64_C(1));
+            batt_m_list__T_ast_FuncDecl_List_push(arena, &(funcs), f);
         }
     }
-    return ((batt_m_ast_SourceFile){ .filename = filename, .platform_pos = plat_pos, .platform_name = plat_name, .uses = uses, .types = _batt_as_ro_slice_m_ast_RefinedTypeDecl(_batt_mut_slice_sub_m_ast_RefinedTypeDecl(types, INT64_C(0), true, t_cnt, __FILE__, __LINE__)), .structs = _batt_as_ro_slice_m_ast_StructDecl(_batt_mut_slice_sub_m_ast_StructDecl(structs, INT64_C(0), true, s_cnt, __FILE__, __LINE__)), .enums = _batt_as_ro_slice_m_ast_EnumDecl(_batt_mut_slice_sub_m_ast_EnumDecl(enums, INT64_C(0), true, e_cnt, __FILE__, __LINE__)), .funcs = _batt_as_ro_slice_m_ast_FuncDecl(_batt_mut_slice_sub_m_ast_FuncDecl(funcs, INT64_C(0), true, f_cnt, __FILE__, __LINE__)) });
+    return ((batt_m_ast_SourceFile){ .filename = filename, .platform_pos = plat_pos, .platform_name = plat_name, .uses = uses, .types = batt_m_list__T_ast_RefinedTypeDecl_List_slice(arena, &(types)), .structs = batt_m_list__T_ast_StructDecl_List_slice(arena, &(structs)), .enums = batt_m_list__T_ast_EnumDecl_List_slice(arena, &(enums)), .funcs = batt_m_list__T_ast_FuncDecl_List_slice(arena, &(funcs)) });
 }
 
 static batt_m_ast_PlatformDecl batt_m_parser_Parser_parse_platform_decl(batt_arena *arena, batt_m_parser_Parser *self) {
@@ -1482,27 +915,13 @@ static batt_m_ast_PlatformFile batt_m_parser_Parser_parse_platform_file(batt_are
     (void)arena;
     (void)self;
     batt_m_ast_PlatformDecl dummy = ((batt_m_ast_PlatformDecl){ .tag = batt_m_ast_PlatformDecl_tag_OpaqueType, .data = { .OpaqueType = ((batt_m_ast_OpaqueTypeDecl){ .pos = batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), .name = BATT_TEXT("") }) } });
-    int64_t cap = INT64_C(16);
-    batt_mut_slice_m_ast_PlatformDecl decls = _batt_new_slice_fill_m_ast_PlatformDecl(arena, dummy, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(0);
+    batt_m_list__T_ast_PlatformDecl_List decls = batt_m_list__T_ast_PlatformDecl_make(arena, INT64_C(16), dummy);
     while ((!((self->has_err))) && ((batt_m_parser_Parser_cur(arena, self).kind) != batt_m_token_Kind_Eof)) {
         batt_m_ast_PlatformDecl d = batt_m_parser_Parser_parse_platform_decl(arena, self);
         batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Newline);
-        if (count == cap) {
-            int64_t nc = batt_mul_i64(cap, INT64_C(2));
-            batt_mut_slice_m_ast_PlatformDecl nd = _batt_new_slice_fill_m_ast_PlatformDecl(arena, dummy, nc, __FILE__, __LINE__);
-            int64_t i = INT64_C(0);
-            while (i < count) {
-                _batt_mut_slice_set_m_ast_PlatformDecl(nd, i, _batt_mut_slice_get_m_ast_PlatformDecl(decls, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                i = batt_add_i64(i, INT64_C(1));
-            }
-            decls = nd;
-            cap = nc;
-        }
-        _batt_mut_slice_set_m_ast_PlatformDecl(decls, count, d, __FILE__, __LINE__);
-        count = batt_add_i64(count, INT64_C(1));
+        batt_m_list__T_ast_PlatformDecl_List_push(arena, &(decls), d);
     }
-    return ((batt_m_ast_PlatformFile){ .filename = filename, .decls = _batt_as_ro_slice_m_ast_PlatformDecl(_batt_mut_slice_sub_m_ast_PlatformDecl(decls, INT64_C(0), true, count, __FILE__, __LINE__)) });
+    return ((batt_m_ast_PlatformFile){ .filename = filename, .decls = batt_m_list__T_ast_PlatformDecl_List_slice(arena, &(decls)) });
 }
 
 static const batt_m_ast_Expr * batt_m_parser_Parser_parse_expr(batt_arena *arena, batt_m_parser_Parser *self) {
@@ -1606,31 +1025,18 @@ static const batt_m_ast_Expr * batt_m_parser_Parser_parse_unary(batt_arena *aren
                 batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_RBrack);
                 return _batt_new_m_ast_Expr(arena, ((batt_m_ast_Expr){ .tag = batt_m_ast_Expr_tag_NewSlice, .data = { .NewSlice = ((batt_m_ast_NewSliceExpr){ .pos = (tok.pos), .elems = empty_elems, .init = ((batt_m_ast_OptExpr){ .tag = batt_m_ast_OptExpr_tag_Some, .data = { .Some = first } }), .len_expr = ((batt_m_ast_OptExpr){ .tag = batt_m_ast_OptExpr_tag_Some, .data = { .Some = len_expr } }) }) } }));
             }
-            int64_t cap = INT64_C(8);
-            batt_mut_slice_m_ast_Expr elems = _batt_new_slice_fill_m_ast_Expr(arena, (*(first)), cap, __FILE__, __LINE__);
-            int64_t count = INT64_C(1);
+            batt_m_list__T_ast_Expr_List elems = batt_m_list__T_ast_Expr_make(arena, INT64_C(8), (*(first)));
+            batt_m_list__T_ast_Expr_List_push(arena, &(elems), (*(first)));
             while ((!((self->has_err))) && ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Comma)) {
                 batt_m_parser_Parser_next(arena, self);
                 if ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_RBrack) {
                     break;
                 }
                 const batt_m_ast_Expr *el = batt_m_parser_Parser_parse_expr(arena, self);
-                if (count == cap) {
-                    int64_t nc = batt_mul_i64(cap, INT64_C(2));
-                    batt_mut_slice_m_ast_Expr ne = _batt_new_slice_fill_m_ast_Expr(arena, (*(first)), nc, __FILE__, __LINE__);
-                    int64_t i = INT64_C(0);
-                    while (i < count) {
-                        _batt_mut_slice_set_m_ast_Expr(ne, i, _batt_mut_slice_get_m_ast_Expr(elems, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                        i = batt_add_i64(i, INT64_C(1));
-                    }
-                    elems = ne;
-                    cap = nc;
-                }
-                _batt_mut_slice_set_m_ast_Expr(elems, count, (*(el)), __FILE__, __LINE__);
-                count = batt_add_i64(count, INT64_C(1));
+                batt_m_list__T_ast_Expr_List_push(arena, &(elems), (*(el)));
             }
             batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_RBrack);
-            return _batt_new_m_ast_Expr(arena, ((batt_m_ast_Expr){ .tag = batt_m_ast_Expr_tag_NewSlice, .data = { .NewSlice = ((batt_m_ast_NewSliceExpr){ .pos = (tok.pos), .elems = _batt_as_ro_slice_m_ast_Expr(_batt_mut_slice_sub_m_ast_Expr(elems, INT64_C(0), true, count, __FILE__, __LINE__)), .init = ((batt_m_ast_OptExpr){ .tag = batt_m_ast_OptExpr_tag_None }), .len_expr = ((batt_m_ast_OptExpr){ .tag = batt_m_ast_OptExpr_tag_None }) }) } }));
+            return _batt_new_m_ast_Expr(arena, ((batt_m_ast_Expr){ .tag = batt_m_ast_Expr_tag_NewSlice, .data = { .NewSlice = ((batt_m_ast_NewSliceExpr){ .pos = (tok.pos), .elems = batt_m_list__T_ast_Expr_List_slice(arena, &(elems)), .init = ((batt_m_ast_OptExpr){ .tag = batt_m_ast_OptExpr_tag_None }), .len_expr = ((batt_m_ast_OptExpr){ .tag = batt_m_ast_OptExpr_tag_None }) }) } }));
         }
         const batt_m_ast_Expr *inner = batt_m_parser_Parser_parse_expr(arena, self);
         return _batt_new_m_ast_Expr(arena, ((batt_m_ast_Expr){ .tag = batt_m_ast_Expr_tag_New, .data = { .New = ((batt_m_ast_NewExpr){ .pos = (tok.pos), .expr = inner }) } }));
@@ -1779,14 +1185,10 @@ static const batt_m_ast_Expr * batt_m_parser_Parser_parse_operand(batt_arena *ar
     }
     if ((tok.kind) == batt_m_token_Kind_InterpStart) {
         batt_m_parser_Parser_next(arena, self);
-        int64_t p_cap = INT64_C(8);
-        batt_mut_slice_text parts = _batt_new_slice_fill_text(arena, BATT_TEXT(""), p_cap, __FILE__, __LINE__);
-        _batt_mut_slice_set_text(parts, INT64_C(0), (tok.lit), __FILE__, __LINE__);
-        int64_t p_cnt = INT64_C(1);
+        batt_m_list__T_text_List parts = batt_m_list__T_text_make(arena, INT64_C(8), BATT_TEXT(""));
+        batt_m_list__T_text_List_push(arena, &(parts), (tok.lit));
         batt_m_ast_Expr dummy_e = ((batt_m_ast_Expr){ .tag = batt_m_ast_Expr_tag_Bool, .data = { .Bool = ((batt_m_ast_BoolLit){ .pos = (tok.pos), .value = false }) } });
-        int64_t e_cap = INT64_C(8);
-        batt_mut_slice_m_ast_Expr exprs = _batt_new_slice_fill_m_ast_Expr(arena, dummy_e, e_cap, __FILE__, __LINE__);
-        int64_t e_cnt = INT64_C(0);
+        batt_m_list__T_ast_Expr_List exprs = batt_m_list__T_ast_Expr_make(arena, INT64_C(8), dummy_e);
         bool prev_nsl = (self->no_struct_lit);
         self->no_struct_lit = false;
         while (!((self->has_err))) {
@@ -1794,50 +1196,14 @@ static const batt_m_ast_Expr * batt_m_parser_Parser_parse_operand(batt_arena *ar
             if (self->has_err) {
                 break;
             }
-            if (e_cnt == e_cap) {
-                int64_t nc = batt_mul_i64(e_cap, INT64_C(2));
-                batt_mut_slice_m_ast_Expr ne = _batt_new_slice_fill_m_ast_Expr(arena, dummy_e, nc, __FILE__, __LINE__);
-                int64_t k = INT64_C(0);
-                while (k < e_cnt) {
-                    _batt_mut_slice_set_m_ast_Expr(ne, k, _batt_mut_slice_get_m_ast_Expr(exprs, k, __FILE__, __LINE__), __FILE__, __LINE__);
-                    k = batt_add_i64(k, INT64_C(1));
-                }
-                exprs = ne;
-                e_cap = nc;
-            }
-            _batt_mut_slice_set_m_ast_Expr(exprs, e_cnt, (*(ex)), __FILE__, __LINE__);
-            e_cnt = batt_add_i64(e_cnt, INT64_C(1));
+            batt_m_list__T_ast_Expr_List_push(arena, &(exprs), (*(ex)));
             batt_m_token_Token cur = batt_m_parser_Parser_cur(arena, self);
             if ((cur.kind) == batt_m_token_Kind_InterpMid) {
                 batt_m_parser_Parser_next(arena, self);
-                if (p_cnt == p_cap) {
-                    int64_t nc = batt_mul_i64(p_cap, INT64_C(2));
-                    batt_mut_slice_text np = _batt_new_slice_fill_text(arena, BATT_TEXT(""), nc, __FILE__, __LINE__);
-                    int64_t k = INT64_C(0);
-                    while (k < p_cnt) {
-                        _batt_mut_slice_set_text(np, k, _batt_mut_slice_get_text(parts, k, __FILE__, __LINE__), __FILE__, __LINE__);
-                        k = batt_add_i64(k, INT64_C(1));
-                    }
-                    parts = np;
-                    p_cap = nc;
-                }
-                _batt_mut_slice_set_text(parts, p_cnt, (cur.lit), __FILE__, __LINE__);
-                p_cnt = batt_add_i64(p_cnt, INT64_C(1));
+                batt_m_list__T_text_List_push(arena, &(parts), (cur.lit));
             } else if ((cur.kind) == batt_m_token_Kind_InterpEnd) {
                 batt_m_parser_Parser_next(arena, self);
-                if (p_cnt == p_cap) {
-                    int64_t nc = batt_mul_i64(p_cap, INT64_C(2));
-                    batt_mut_slice_text np = _batt_new_slice_fill_text(arena, BATT_TEXT(""), nc, __FILE__, __LINE__);
-                    int64_t k = INT64_C(0);
-                    while (k < p_cnt) {
-                        _batt_mut_slice_set_text(np, k, _batt_mut_slice_get_text(parts, k, __FILE__, __LINE__), __FILE__, __LINE__);
-                        k = batt_add_i64(k, INT64_C(1));
-                    }
-                    parts = np;
-                    p_cap = nc;
-                }
-                _batt_mut_slice_set_text(parts, p_cnt, (cur.lit), __FILE__, __LINE__);
-                p_cnt = batt_add_i64(p_cnt, INT64_C(1));
+                batt_m_list__T_text_List_push(arena, &(parts), (cur.lit));
                 break;
             } else {
                 batt_m_parser_Parser_fail_expected(arena, self, (cur.pos), BATT_TEXT("'}'"), (cur.kind));
@@ -1845,7 +1211,7 @@ static const batt_m_ast_Expr * batt_m_parser_Parser_parse_operand(batt_arena *ar
             }
         }
         self->no_struct_lit = prev_nsl;
-        return _batt_new_m_ast_Expr(arena, ((batt_m_ast_Expr){ .tag = batt_m_ast_Expr_tag_Interp, .data = { .Interp = ((batt_m_ast_InterpExpr){ .pos = (tok.pos), .parts = _batt_as_ro_slice_text(_batt_mut_slice_sub_text(parts, INT64_C(0), true, p_cnt, __FILE__, __LINE__)), .exprs = _batt_as_ro_slice_m_ast_Expr(_batt_mut_slice_sub_m_ast_Expr(exprs, INT64_C(0), true, e_cnt, __FILE__, __LINE__)) }) } }));
+        return _batt_new_m_ast_Expr(arena, ((batt_m_ast_Expr){ .tag = batt_m_ast_Expr_tag_Interp, .data = { .Interp = ((batt_m_ast_InterpExpr){ .pos = (tok.pos), .parts = batt_m_list__T_text_List_slice(arena, &(parts)), .exprs = batt_m_list__T_ast_Expr_List_slice(arena, &(exprs)) }) } }));
     }
     if ((tok.kind) == batt_m_token_Kind_LParen) {
         batt_m_parser_Parser_next(arena, self);
@@ -1875,33 +1241,19 @@ static const batt_m_ast_Expr * batt_m_parser_Parser_parse_struct_lit(batt_arena 
     batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_LBrace);
     batt_m_parser_Parser_skip_optional_newline(arena, self);
     batt_m_ast_FieldInit first = batt_m_parser_Parser_parse_field_init(arena, self);
-    int64_t cap = INT64_C(8);
-    batt_mut_slice_m_ast_FieldInit fields = _batt_new_slice_fill_m_ast_FieldInit(arena, first, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(1);
+    batt_m_list__T_ast_FieldInit_List fields = batt_m_list__T_ast_FieldInit_make(arena, INT64_C(8), first);
+    batt_m_list__T_ast_FieldInit_List_push(arena, &(fields), first);
     while ((!((self->has_err))) && ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Comma)) {
         batt_m_parser_Parser_next(arena, self);
         batt_m_parser_Parser_skip_optional_newline(arena, self);
         if ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_RBrace) {
             break;
         }
-        batt_m_ast_FieldInit fi = batt_m_parser_Parser_parse_field_init(arena, self);
-        if (count == cap) {
-            int64_t nc = batt_mul_i64(cap, INT64_C(2));
-            batt_mut_slice_m_ast_FieldInit nf = _batt_new_slice_fill_m_ast_FieldInit(arena, first, nc, __FILE__, __LINE__);
-            int64_t i = INT64_C(0);
-            while (i < count) {
-                _batt_mut_slice_set_m_ast_FieldInit(nf, i, _batt_mut_slice_get_m_ast_FieldInit(fields, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                i = batt_add_i64(i, INT64_C(1));
-            }
-            fields = nf;
-            cap = nc;
-        }
-        _batt_mut_slice_set_m_ast_FieldInit(fields, count, fi, __FILE__, __LINE__);
-        count = batt_add_i64(count, INT64_C(1));
+        batt_m_list__T_ast_FieldInit_List_push(arena, &(fields), batt_m_parser_Parser_parse_field_init(arena, self));
     }
     batt_m_parser_Parser_skip_optional_newline(arena, self);
     batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_RBrace);
-    return _batt_new_m_ast_Expr(arena, ((batt_m_ast_Expr){ .tag = batt_m_ast_Expr_tag_StructLit, .data = { .StructLit = ((batt_m_ast_StructLit){ .pos = pos, .module_name = mod_name, .type_name = type_name, .fields = _batt_as_ro_slice_m_ast_FieldInit(_batt_mut_slice_sub_m_ast_FieldInit(fields, INT64_C(0), true, count, __FILE__, __LINE__)) }) } }));
+    return _batt_new_m_ast_Expr(arena, ((batt_m_ast_Expr){ .tag = batt_m_ast_Expr_tag_StructLit, .data = { .StructLit = ((batt_m_ast_StructLit){ .pos = pos, .module_name = mod_name, .type_name = type_name, .fields = batt_m_list__T_ast_FieldInit_List_slice(arena, &(fields)) }) } }));
 }
 
 static batt_m_ast_CallArg batt_m_parser_Parser_parse_call_arg(batt_arena *arena, batt_m_parser_Parser *self) {
@@ -1921,27 +1273,13 @@ static batt_slice_m_ast_CallArg batt_m_parser_Parser_parse_call_arg_list(batt_ar
     (void)arena;
     (void)self;
     batt_m_ast_CallArg first = batt_m_parser_Parser_parse_call_arg(arena, self);
-    int64_t cap = INT64_C(8);
-    batt_mut_slice_m_ast_CallArg items = _batt_new_slice_fill_m_ast_CallArg(arena, first, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(1);
+    batt_m_list__T_ast_CallArg_List items = batt_m_list__T_ast_CallArg_make(arena, INT64_C(8), first);
+    batt_m_list__T_ast_CallArg_List_push(arena, &(items), first);
     while ((!((self->has_err))) && ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Comma)) {
         batt_m_parser_Parser_next(arena, self);
-        batt_m_ast_CallArg arg = batt_m_parser_Parser_parse_call_arg(arena, self);
-        if (count == cap) {
-            int64_t nc = batt_mul_i64(cap, INT64_C(2));
-            batt_mut_slice_m_ast_CallArg ni = _batt_new_slice_fill_m_ast_CallArg(arena, first, nc, __FILE__, __LINE__);
-            int64_t i = INT64_C(0);
-            while (i < count) {
-                _batt_mut_slice_set_m_ast_CallArg(ni, i, _batt_mut_slice_get_m_ast_CallArg(items, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                i = batt_add_i64(i, INT64_C(1));
-            }
-            items = ni;
-            cap = nc;
-        }
-        _batt_mut_slice_set_m_ast_CallArg(items, count, arg, __FILE__, __LINE__);
-        count = batt_add_i64(count, INT64_C(1));
+        batt_m_list__T_ast_CallArg_List_push(arena, &(items), batt_m_parser_Parser_parse_call_arg(arena, self));
     }
-    return _batt_as_ro_slice_m_ast_CallArg(_batt_mut_slice_sub_m_ast_CallArg(items, INT64_C(0), true, count, __FILE__, __LINE__));
+    return batt_m_list__T_ast_CallArg_List_slice(arena, &(items));
 }
 
 static const batt_m_ast_Expr * batt_m_parser_Parser_parse_arguments(batt_arena *arena, batt_m_parser_Parser *self, const batt_m_ast_Expr *callee) {
@@ -1977,16 +1315,13 @@ static const batt_m_ast_Block * batt_m_parser_Parser_parse_block(batt_arena *are
     }
     batt_m_parser_Parser_skip_optional_newline(arena, self);
     batt_m_ast_Stmt dummy_s = ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_Break, .data = { .Break = (lb.pos) } });
-    int64_t cap = INT64_C(16);
-    batt_mut_slice_m_ast_Stmt stmts = _batt_new_slice_fill_m_ast_Stmt(arena, dummy_s, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(0);
+    batt_m_list__T_ast_Stmt_List stmts = batt_m_list__T_ast_Stmt_make(arena, INT64_C(16), dummy_s);
     if ((batt_m_parser_Parser_cur(arena, self).kind) != batt_m_token_Kind_RBrace) {
         batt_m_ast_Stmt first = batt_m_parser_Parser_parse_stmt(arena, self);
         if (self->has_err) {
             return batt_m_parser_fn_dummy_block(arena, (lb.pos));
         }
-        _batt_mut_slice_set_m_ast_Stmt(stmts, INT64_C(0), first, __FILE__, __LINE__);
-        count = INT64_C(1);
+        batt_m_list__T_ast_Stmt_List_push(arena, &(stmts), first);
         while ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Newline) {
             batt_m_parser_Parser_next(arena, self);
             if ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_RBrace) {
@@ -1996,23 +1331,11 @@ static const batt_m_ast_Block * batt_m_parser_Parser_parse_block(batt_arena *are
             if (self->has_err) {
                 return batt_m_parser_fn_dummy_block(arena, (lb.pos));
             }
-            if (count == cap) {
-                int64_t nc = batt_mul_i64(cap, INT64_C(2));
-                batt_mut_slice_m_ast_Stmt ns = _batt_new_slice_fill_m_ast_Stmt(arena, dummy_s, nc, __FILE__, __LINE__);
-                int64_t i = INT64_C(0);
-                while (i < count) {
-                    _batt_mut_slice_set_m_ast_Stmt(ns, i, _batt_mut_slice_get_m_ast_Stmt(stmts, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                    i = batt_add_i64(i, INT64_C(1));
-                }
-                stmts = ns;
-                cap = nc;
-            }
-            _batt_mut_slice_set_m_ast_Stmt(stmts, count, s, __FILE__, __LINE__);
-            count = batt_add_i64(count, INT64_C(1));
+            batt_m_list__T_ast_Stmt_List_push(arena, &(stmts), s);
         }
     }
     batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_RBrace);
-    return _batt_new_m_ast_Block(arena, ((batt_m_ast_Block){ .pos = (lb.pos), .stmts = _batt_as_ro_slice_m_ast_Stmt(_batt_mut_slice_sub_m_ast_Stmt(stmts, INT64_C(0), true, count, __FILE__, __LINE__)) }));
+    return _batt_new_m_ast_Block(arena, ((batt_m_ast_Block){ .pos = (lb.pos), .stmts = batt_m_list__T_ast_Stmt_List_slice(arena, &(stmts)) }));
 }
 
 static bool batt_m_parser_Parser_is_ptr_field_assign_target(batt_arena *arena, const batt_m_parser_Parser *self) {
@@ -2126,41 +1449,24 @@ static batt_m_ast_Stmt batt_m_parser_Parser_parse_let_else_stmt(batt_arena *aren
     batt_m_parser_Parser_skip_optional_newline(arena, self);
     if (batt_m_parser_Parser_is_match_arm_start(arena, self)) {
         batt_m_ast_MatchArm first = batt_m_parser_Parser_parse_match_arm(arena, self);
-        int64_t cap = INT64_C(8);
-        batt_mut_slice_m_ast_MatchArm arms = _batt_new_slice_fill_m_ast_MatchArm(arena, first, cap, __FILE__, __LINE__);
-        int64_t count = INT64_C(1);
+        batt_m_list__T_ast_MatchArm_List arms = batt_m_list__T_ast_MatchArm_make(arena, INT64_C(8), first);
+        batt_m_list__T_ast_MatchArm_List_push(arena, &(arms), first);
         while ((!((self->has_err))) && ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Newline)) {
             batt_m_parser_Parser_next(arena, self);
             if ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_RBrace) {
                 break;
             }
-            batt_m_ast_MatchArm arm = batt_m_parser_Parser_parse_match_arm(arena, self);
-            if (count == cap) {
-                int64_t nc = batt_mul_i64(cap, INT64_C(2));
-                batt_mut_slice_m_ast_MatchArm na = _batt_new_slice_fill_m_ast_MatchArm(arena, first, nc, __FILE__, __LINE__);
-                int64_t i = INT64_C(0);
-                while (i < count) {
-                    _batt_mut_slice_set_m_ast_MatchArm(na, i, _batt_mut_slice_get_m_ast_MatchArm(arms, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                    i = batt_add_i64(i, INT64_C(1));
-                }
-                arms = na;
-                cap = nc;
-            }
-            _batt_mut_slice_set_m_ast_MatchArm(arms, count, arm, __FILE__, __LINE__);
-            count = batt_add_i64(count, INT64_C(1));
+            batt_m_list__T_ast_MatchArm_List_push(arena, &(arms), batt_m_parser_Parser_parse_match_arm(arena, self));
         }
         batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_RBrace);
-        return ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_LetElse, .data = { .LetElse = ((batt_m_ast_LetElseStmt){ .pos = (let_tok.pos), .pattern = pat, .value = val, .has_arms = true, .else_block = batt_m_parser_fn_dummy_block(arena, (lb.pos)), .else_arms = _batt_as_ro_slice_m_ast_MatchArm(_batt_mut_slice_sub_m_ast_MatchArm(arms, INT64_C(0), true, count, __FILE__, __LINE__)) }) } });
+        return ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_LetElse, .data = { .LetElse = ((batt_m_ast_LetElseStmt){ .pos = (let_tok.pos), .pattern = pat, .value = val, .has_arms = true, .else_block = batt_m_parser_fn_dummy_block(arena, (lb.pos)), .else_arms = batt_m_list__T_ast_MatchArm_List_slice(arena, &(arms)) }) } });
     }
     batt_m_ast_Stmt dummy_s = ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_Break, .data = { .Break = (lb.pos) } });
-    int64_t cap = INT64_C(16);
-    batt_mut_slice_m_ast_Stmt stmts = _batt_new_slice_fill_m_ast_Stmt(arena, dummy_s, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(0);
+    batt_m_list__T_ast_Stmt_List stmts = batt_m_list__T_ast_Stmt_make(arena, INT64_C(16), dummy_s);
     if ((batt_m_parser_Parser_cur(arena, self).kind) != batt_m_token_Kind_RBrace) {
         batt_m_ast_Stmt first = batt_m_parser_Parser_parse_stmt(arena, self);
         if (!((self->has_err))) {
-            _batt_mut_slice_set_m_ast_Stmt(stmts, INT64_C(0), first, __FILE__, __LINE__);
-            count = INT64_C(1);
+            batt_m_list__T_ast_Stmt_List_push(arena, &(stmts), first);
             while ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Newline) {
                 batt_m_parser_Parser_next(arena, self);
                 if ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_RBrace) {
@@ -2170,25 +1476,13 @@ static batt_m_ast_Stmt batt_m_parser_Parser_parse_let_else_stmt(batt_arena *aren
                 if (self->has_err) {
                     break;
                 }
-                if (count == cap) {
-                    int64_t nc = batt_mul_i64(cap, INT64_C(2));
-                    batt_mut_slice_m_ast_Stmt ns = _batt_new_slice_fill_m_ast_Stmt(arena, dummy_s, nc, __FILE__, __LINE__);
-                    int64_t i = INT64_C(0);
-                    while (i < count) {
-                        _batt_mut_slice_set_m_ast_Stmt(ns, i, _batt_mut_slice_get_m_ast_Stmt(stmts, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                        i = batt_add_i64(i, INT64_C(1));
-                    }
-                    stmts = ns;
-                    cap = nc;
-                }
-                _batt_mut_slice_set_m_ast_Stmt(stmts, count, s, __FILE__, __LINE__);
-                count = batt_add_i64(count, INT64_C(1));
+                batt_m_list__T_ast_Stmt_List_push(arena, &(stmts), s);
             }
         }
     }
     batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_RBrace);
     batt_slice_m_ast_MatchArm empty_a = ((batt_slice_m_ast_MatchArm){ .ptr = NULL, .len = 0 });
-    return ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_LetElse, .data = { .LetElse = ((batt_m_ast_LetElseStmt){ .pos = (let_tok.pos), .pattern = pat, .value = val, .has_arms = false, .else_block = _batt_new_m_ast_Block(arena, ((batt_m_ast_Block){ .pos = (lb.pos), .stmts = _batt_as_ro_slice_m_ast_Stmt(_batt_mut_slice_sub_m_ast_Stmt(stmts, INT64_C(0), true, count, __FILE__, __LINE__)) })), .else_arms = empty_a }) } });
+    return ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_LetElse, .data = { .LetElse = ((batt_m_ast_LetElseStmt){ .pos = (let_tok.pos), .pattern = pat, .value = val, .has_arms = false, .else_block = _batt_new_m_ast_Block(arena, ((batt_m_ast_Block){ .pos = (lb.pos), .stmts = batt_m_list__T_ast_Stmt_List_slice(arena, &(stmts)) })), .else_arms = empty_a }) } });
 }
 
 static batt_m_ast_Stmt batt_m_parser_Parser_parse_let_stmt(batt_arena *arena, batt_m_parser_Parser *self) {
@@ -2337,30 +1631,16 @@ static batt_m_ast_MatchArm batt_m_parser_Parser_parse_match_arm(batt_arena *aren
         return ((batt_m_ast_MatchArm){ .pos = (wt.pos), .is_wildcard = true, .patterns = empty, .body = body });
     }
     batt_m_ast_MatchPattern first = batt_m_parser_Parser_parse_match_pattern(arena, self);
-    int64_t cap = INT64_C(4);
-    batt_mut_slice_m_ast_MatchPattern pats = _batt_new_slice_fill_m_ast_MatchPattern(arena, first, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(1);
+    batt_m_list__T_ast_MatchPattern_List pats = batt_m_list__T_ast_MatchPattern_make(arena, INT64_C(4), first);
+    batt_m_list__T_ast_MatchPattern_List_push(arena, &(pats), first);
     while ((!((self->has_err))) && ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Pipe)) {
         batt_m_parser_Parser_next(arena, self);
         batt_m_parser_Parser_skip_optional_newline(arena, self);
-        batt_m_ast_MatchPattern p = batt_m_parser_Parser_parse_match_pattern(arena, self);
-        if (count == cap) {
-            int64_t nc = batt_mul_i64(cap, INT64_C(2));
-            batt_mut_slice_m_ast_MatchPattern np = _batt_new_slice_fill_m_ast_MatchPattern(arena, first, nc, __FILE__, __LINE__);
-            int64_t i = INT64_C(0);
-            while (i < count) {
-                _batt_mut_slice_set_m_ast_MatchPattern(np, i, _batt_mut_slice_get_m_ast_MatchPattern(pats, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                i = batt_add_i64(i, INT64_C(1));
-            }
-            pats = np;
-            cap = nc;
-        }
-        _batt_mut_slice_set_m_ast_MatchPattern(pats, count, p, __FILE__, __LINE__);
-        count = batt_add_i64(count, INT64_C(1));
+        batt_m_list__T_ast_MatchPattern_List_push(arena, &(pats), batt_m_parser_Parser_parse_match_pattern(arena, self));
     }
     batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_FatArrow);
     const batt_m_ast_Block *body = batt_m_parser_Parser_parse_block(arena, self);
-    return ((batt_m_ast_MatchArm){ .pos = (first.pos), .is_wildcard = false, .patterns = _batt_as_ro_slice_m_ast_MatchPattern(_batt_mut_slice_sub_m_ast_MatchPattern(pats, INT64_C(0), true, count, __FILE__, __LINE__)), .body = body });
+    return ((batt_m_ast_MatchArm){ .pos = (first.pos), .is_wildcard = false, .patterns = batt_m_list__T_ast_MatchPattern_List_slice(arena, &(pats)), .body = body });
 }
 
 static batt_m_ast_Stmt batt_m_parser_Parser_parse_match_stmt(batt_arena *arena, batt_m_parser_Parser *self) {
@@ -2371,31 +1651,17 @@ static batt_m_ast_Stmt batt_m_parser_Parser_parse_match_stmt(batt_arena *arena, 
     batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_LBrace);
     batt_m_parser_Parser_skip_optional_newline(arena, self);
     batt_m_ast_MatchArm first = batt_m_parser_Parser_parse_match_arm(arena, self);
-    int64_t cap = INT64_C(8);
-    batt_mut_slice_m_ast_MatchArm arms = _batt_new_slice_fill_m_ast_MatchArm(arena, first, cap, __FILE__, __LINE__);
-    int64_t count = INT64_C(1);
+    batt_m_list__T_ast_MatchArm_List arms = batt_m_list__T_ast_MatchArm_make(arena, INT64_C(8), first);
+    batt_m_list__T_ast_MatchArm_List_push(arena, &(arms), first);
     while ((!((self->has_err))) && ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Newline)) {
         batt_m_parser_Parser_next(arena, self);
         if ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_RBrace) {
             break;
         }
-        batt_m_ast_MatchArm arm = batt_m_parser_Parser_parse_match_arm(arena, self);
-        if (count == cap) {
-            int64_t nc = batt_mul_i64(cap, INT64_C(2));
-            batt_mut_slice_m_ast_MatchArm na = _batt_new_slice_fill_m_ast_MatchArm(arena, first, nc, __FILE__, __LINE__);
-            int64_t i = INT64_C(0);
-            while (i < count) {
-                _batt_mut_slice_set_m_ast_MatchArm(na, i, _batt_mut_slice_get_m_ast_MatchArm(arms, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                i = batt_add_i64(i, INT64_C(1));
-            }
-            arms = na;
-            cap = nc;
-        }
-        _batt_mut_slice_set_m_ast_MatchArm(arms, count, arm, __FILE__, __LINE__);
-        count = batt_add_i64(count, INT64_C(1));
+        batt_m_list__T_ast_MatchArm_List_push(arena, &(arms), batt_m_parser_Parser_parse_match_arm(arena, self));
     }
     batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_RBrace);
-    return ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_Match, .data = { .Match = ((batt_m_ast_MatchStmt){ .pos = (match_tok.pos), .target = target, .arms = _batt_as_ro_slice_m_ast_MatchArm(_batt_mut_slice_sub_m_ast_MatchArm(arms, INT64_C(0), true, count, __FILE__, __LINE__)) }) } });
+    return ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_Match, .data = { .Match = ((batt_m_ast_MatchStmt){ .pos = (match_tok.pos), .target = target, .arms = batt_m_list__T_ast_MatchArm_List_slice(arena, &(arms)) }) } });
 }
 
 static batt_m_ast_Stmt batt_m_parser_Parser_parse_stmt(batt_arena *arena, batt_m_parser_Parser *self) {
@@ -2475,30 +1741,16 @@ static batt_m_ast_Stmt batt_m_parser_Parser_parse_stmt(batt_arena *arena, batt_m
         }
         if (((tok.kind) == batt_m_token_Kind_Ident) && batt_m_parser_Parser_is_assign_target(arena, self)) {
             batt_m_token_Token id_tok = batt_m_parser_Parser_next(arena, self);
-            int64_t cap = INT64_C(4);
-            batt_mut_slice_text parts = _batt_new_slice_fill_text(arena, BATT_TEXT(""), cap, __FILE__, __LINE__);
-            _batt_mut_slice_set_text(parts, INT64_C(0), (id_tok.lit), __FILE__, __LINE__);
-            int64_t count = INT64_C(1);
+            batt_m_list__T_text_List parts = batt_m_list__T_text_make(arena, INT64_C(4), BATT_TEXT(""));
+            batt_m_list__T_text_List_push(arena, &(parts), (id_tok.lit));
             while ((batt_m_parser_Parser_cur(arena, self).kind) == batt_m_token_Kind_Dot) {
                 batt_m_parser_Parser_next(arena, self);
                 batt_m_token_Token field_tok = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
-                if (count == cap) {
-                    int64_t nc = batt_mul_i64(cap, INT64_C(2));
-                    batt_mut_slice_text np = _batt_new_slice_fill_text(arena, BATT_TEXT(""), nc, __FILE__, __LINE__);
-                    int64_t i = INT64_C(0);
-                    while (i < count) {
-                        _batt_mut_slice_set_text(np, i, _batt_mut_slice_get_text(parts, i, __FILE__, __LINE__), __FILE__, __LINE__);
-                        i = batt_add_i64(i, INT64_C(1));
-                    }
-                    parts = np;
-                    cap = nc;
-                }
-                _batt_mut_slice_set_text(parts, count, (field_tok.lit), __FILE__, __LINE__);
-                count = batt_add_i64(count, INT64_C(1));
+                batt_m_list__T_text_List_push(arena, &(parts), (field_tok.lit));
             }
             batt_m_parser_Parser_next(arena, self);
             const batt_m_ast_Expr *val = batt_m_parser_Parser_parse_expr(arena, self);
-            return ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_Assign, .data = { .Assign = ((batt_m_ast_AssignStmt){ .pos = (tok.pos), .target = ((batt_m_ast_AssignTarget){ .tag = batt_m_ast_AssignTarget_tag_Var, .data = { .Var = _batt_as_ro_slice_text(_batt_mut_slice_sub_text(parts, INT64_C(0), true, count, __FILE__, __LINE__)) } }), .value = val }) } });
+            return ((batt_m_ast_Stmt){ .tag = batt_m_ast_Stmt_tag_Assign, .data = { .Assign = ((batt_m_ast_AssignStmt){ .pos = (tok.pos), .target = ((batt_m_ast_AssignTarget){ .tag = batt_m_ast_AssignTarget_tag_Var, .data = { .Var = batt_m_list__T_text_List_slice(arena, &(parts)) } }), .value = val }) } });
         }
     }
     const batt_m_ast_Expr *expr = batt_m_parser_Parser_parse_primary_expr(arena, self);

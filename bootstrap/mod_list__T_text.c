@@ -28,6 +28,19 @@ void batt_m_list__T_text_List_push(batt_arena *arena, batt_m_list__T_text_List *
     self->used = batt_add_i64((self->used), INT64_C(1));
 }
 
+batt_text batt_m_list__T_text_List_pop(batt_arena *arena, batt_m_list__T_text_List *self) {
+    (void)arena;
+    (void)self;
+    self->used = batt_sub_i64((self->used), INT64_C(1));
+    return _batt_mut_slice_get_text((self->data), (self->used), __FILE__, __LINE__);
+}
+
+int64_t batt_m_list__T_text_List_len(batt_arena *arena, const batt_m_list__T_text_List *self) {
+    (void)arena;
+    (void)self;
+    return (self->used);
+}
+
 batt_slice_text batt_m_list__T_text_List_slice(batt_arena *arena, const batt_m_list__T_text_List *self) {
     (void)arena;
     (void)self;

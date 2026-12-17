@@ -127,7 +127,7 @@ EOF
 
 echo "=== 3. Manifest & Module Loader ==="
 load_out="$("$BATT" load "$ROOT/compiler")"
-assert_contains "load compiler" "$load_out" "platform sys (0.3.0): 13 modules"
+assert_contains "load compiler" "$load_out" "platform sys (0.3.0): 34 modules"
 assert_contains "load compiler codegen" "$load_out" "  codegen (6 files)"
 
 loc_load_out="$("$BATT" load "$ROOT/examples/loc")"

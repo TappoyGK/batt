@@ -1,6 +1,10 @@
 use ast
 use diag
 use token
+use list(T = text) as text_list
+use list(T = ast.Stmt) as stmt_list
+use list(T = ast.MatchArm) as arm_list
+use list(T = ast.MatchPattern) as pat_list
 
 fn Parser.#parse_block() -> ast.Block* {
     let lb: token.Token = self->#expect(token.Kind.LBrace)
@@ -10,17 +14,14 @@ fn Parser.#parse_block() -> ast.Block* {
     self->#skip_optional_newline()
 
     let dummy_s: ast.Stmt = ast.Stmt.Break(lb.pos)
-    let mut cap: i64 = 16
-    let mut stmts: mut ast.Stmt[] = new [dummy_s; cap]
-    let mut count: i64 = 0
+    let mut stmts: stmt_list.List = stmt_list.make(16, dummy_s)
 
     if self->cur().kind != token.Kind.RBrace {
         let first: ast.Stmt = self->#parse_stmt()
         if self->has_err {
             return dummy_block(lb.pos)
         }
-        stmts[0] = first
-        count = 1
+        stmts.#push(first)
 
         while self->cur().kind == token.Kind.Newline {
             self->#next()
@@ -31,26 +32,14 @@ fn Parser.#parse_block() -> ast.Block* {
             if self->has_err {
                 return dummy_block(lb.pos)
             }
-            if count == cap {
-                let nc: i64 = cap * 2
-                let ns: mut ast.Stmt[] = new [dummy_s; nc]
-                let mut i: i64 = 0
-                while i < count {
-                    ns[i] = stmts[i]
-                    i = i + 1
-                }
-                stmts = ns
-                cap = nc
-            }
-            stmts[count] = s
-            count = count + 1
+            stmts.#push(s)
         }
     }
 
     self->#expect(token.Kind.RBrace)
     return new ast.Block {
         pos: lb.pos,
-        stmts: stmts[0:count],
+        stmts: stmts.slice(),
     }
 }
 
@@ -162,28 +151,14 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
     self->#skip_optional_newline()
     if self->is_match_arm_start() {
         let first: ast.MatchArm = self->#parse_match_arm()
-        let mut cap: i64 = 8
-        let mut arms: mut ast.MatchArm[] = new [first; cap]
-        let mut count: i64 = 1
+        let mut arms: arm_list.List = arm_list.make(8, first)
+        arms.#push(first)
         while !self->has_err && self->cur().kind == token.Kind.Newline {
             self->#next()
             if self->cur().kind == token.Kind.RBrace {
                 break
             }
-            let arm: ast.MatchArm = self->#parse_match_arm()
-            if count == cap {
-                let nc: i64 = cap * 2
-                let na: mut ast.MatchArm[] = new [first; nc]
-                let mut i: i64 = 0
-                while i < count {
-                    na[i] = arms[i]
-                    i = i + 1
-                }
-                arms = na
-                cap = nc
-            }
-            arms[count] = arm
-            count = count + 1
+            arms.#push(self->#parse_match_arm())
         }
         self->#expect(token.Kind.RBrace)
         return ast.Stmt.LetElse(ast.LetElseStmt {
@@ -192,19 +167,16 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
             value: val,
             has_arms: true,
             else_block: dummy_block(lb.pos),
-            else_arms: arms[0:count],
+            else_arms: arms.slice(),
         })
     }
     // Parse normal block body (opening '{' already consumed)
     let dummy_s: ast.Stmt = ast.Stmt.Break(lb.pos)
-    let mut cap: i64 = 16
-    let mut stmts: mut ast.Stmt[] = new [dummy_s; cap]
-    let mut count: i64 = 0
+    let mut stmts: stmt_list.List = stmt_list.make(16, dummy_s)
     if self->cur().kind != token.Kind.RBrace {
         let first: ast.Stmt = self->#parse_stmt()
         if !self->has_err {
-            stmts[0] = first
-            count = 1
+            stmts.#push(first)
             while self->cur().kind == token.Kind.Newline {
                 self->#next()
                 if self->cur().kind == token.Kind.RBrace {
@@ -212,19 +184,7 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
                 }
                 let s: ast.Stmt = self->#parse_stmt()
                 if self->has_err { break }
-                if count == cap {
-                    let nc: i64 = cap * 2
-                    let ns: mut ast.Stmt[] = new [dummy_s; nc]
-                    let mut i: i64 = 0
-                    while i < count {
-                        ns[i] = stmts[i]
-                        i = i + 1
-                    }
-                    stmts = ns
-                    cap = nc
-                }
-                stmts[count] = s
-                count = count + 1
+                stmts.#push(s)
             }
         }
     }
@@ -235,7 +195,7 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
         pattern: pat,
         value: val,
         has_arms: false,
-        else_block: new ast.Block { pos: lb.pos, stmts: stmts[0:count] },
+        else_block: new ast.Block { pos: lb.pos, stmts: stmts.slice() },
         else_arms: empty_a,
     })
 }
@@ -412,33 +372,19 @@ fn Parser.#parse_match_arm() -> ast.MatchArm {
         }
     }
     let first: ast.MatchPattern = self->#parse_match_pattern()
-    let mut cap: i64 = 4
-    let mut pats: mut ast.MatchPattern[] = new [first; cap]
-    let mut count: i64 = 1
+    let mut pats: pat_list.List = pat_list.make(4, first)
+    pats.#push(first)
     while !self->has_err && self->cur().kind == token.Kind.Pipe {
         self->#next()
         self->#skip_optional_newline()
-        let p: ast.MatchPattern = self->#parse_match_pattern()
-        if count == cap {
-            let nc: i64 = cap * 2
-            let np: mut ast.MatchPattern[] = new [first; nc]
-            let mut i: i64 = 0
-            while i < count {
-                np[i] = pats[i]
-                i = i + 1
-            }
-            pats = np
-            cap = nc
-        }
-        pats[count] = p
-        count = count + 1
+        pats.#push(self->#parse_match_pattern())
     }
     self->#expect(token.Kind.FatArrow)
     let body: ast.Block* = self->#parse_block()
     return ast.MatchArm {
         pos: first.pos,
         is_wildcard: false,
-        patterns: pats[0:count],
+        patterns: pats.slice(),
         body: body,
     }
 }
@@ -450,35 +396,21 @@ fn Parser.#parse_match_stmt() -> ast.Stmt {
     self->#skip_optional_newline()
 
     let first: ast.MatchArm = self->#parse_match_arm()
-    let mut cap: i64 = 8
-    let mut arms: mut ast.MatchArm[] = new [first; cap]
-    let mut count: i64 = 1
+    let mut arms: arm_list.List = arm_list.make(8, first)
+    arms.#push(first)
 
     while !self->has_err && self->cur().kind == token.Kind.Newline {
         self->#next()
         if self->cur().kind == token.Kind.RBrace {
             break
         }
-        let arm: ast.MatchArm = self->#parse_match_arm()
-        if count == cap {
-            let nc: i64 = cap * 2
-            let na: mut ast.MatchArm[] = new [first; nc]
-            let mut i: i64 = 0
-            while i < count {
-                na[i] = arms[i]
-                i = i + 1
-            }
-            arms = na
-            cap = nc
-        }
-        arms[count] = arm
-        count = count + 1
+        arms.#push(self->#parse_match_arm())
     }
     self->#expect(token.Kind.RBrace)
     return ast.Stmt.Match(ast.MatchStmt {
         pos: match_tok.pos,
         target: target,
-        arms: arms[0:count],
+        arms: arms.slice(),
     })
 }
 
@@ -576,32 +508,18 @@ fn Parser.#parse_stmt() -> ast.Stmt {
         }
         if tok.kind == token.Kind.Ident && self->is_assign_target() {
             let id_tok: token.Token = self->#next()
-            let mut cap: i64 = 4
-            let mut parts: mut text[] = new [""; cap]
-            parts[0] = id_tok.lit
-            let mut count: i64 = 1
+            let mut parts: text_list.List = text_list.make(4, "")
+            parts.#push(id_tok.lit)
             while self->cur().kind == token.Kind.Dot {
                 self->#next()
                 let field_tok: token.Token = self->#expect(token.Kind.Ident)
-                if count == cap {
-                    let nc: i64 = cap * 2
-                    let np: mut text[] = new [""; nc]
-                    let mut i: i64 = 0
-                    while i < count {
-                        np[i] = parts[i]
-                        i = i + 1
-                    }
-                    parts = np
-                    cap = nc
-                }
-                parts[count] = field_tok.lit
-                count = count + 1
+                parts.#push(field_tok.lit)
             }
             self->#next() // '='
             let val: ast.Expr* = self->#parse_expr()
             return ast.Stmt.Assign(ast.AssignStmt {
                 pos: tok.pos,
-                target: ast.AssignTarget.Var(parts[0:count]),
+                target: ast.AssignTarget.Var(parts.slice()),
                 value: val,
             })
         }

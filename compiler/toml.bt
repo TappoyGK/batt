@@ -18,12 +18,9 @@ enum ListParseResult {
 }
 
 fn strip_comment(line: text) -> text {
-    let n: i64 = line.len()
     let mut in_str: bool = false
     let mut escaped: bool = false
-    let mut i: i64 = 0
-    while i < n {
-        let ch: u8 = line.byte(i)
+    for i, ch in line {
         if in_str {
             if escaped {
                 escaped = false
@@ -39,7 +36,6 @@ fn strip_comment(line: text) -> text {
                 return line[0:i]
             }
         }
-        i = i + 1
     }
     return line
 }
@@ -88,18 +84,16 @@ fn parse_string_at(s: text, start: i64) -> StrParseResult {
 }
 
 fn parse_string_exact(val: text) -> StrParseResult {
-    match parse_string_at(val, 0) {
-        StrParseResult.Ok(parsed) => {
-            let rest: text = sb.text_trim(val[parsed.next_pos:])
-            if rest.len() > 0 {
-                return StrParseResult.Err("unexpected trailing characters after string")
-            }
-            return StrParseResult.Ok(parsed)
-        }
+    let StrParseResult.Ok(parsed) = parse_string_at(val, 0) else {
         StrParseResult.Err(msg) => {
             return StrParseResult.Err(msg)
         }
     }
+    let rest: text = sb.text_trim(val[parsed.next_pos:])
+    if rest.len() > 0 {
+        return StrParseResult.Err("unexpected trailing characters after string")
+    }
+    return StrParseResult.Ok(parsed)
 }
 
 fn is_ws(b: u8) -> bool {
@@ -123,15 +117,13 @@ fn parse_string_list(val: text) -> ListParseResult {
         if i >= m {
             break
         }
-        match parse_string_at(inner, i) {
-            StrParseResult.Ok(parsed) => {
-                items.#push(parsed.value)
-                i = parsed.next_pos
-            }
+        let StrParseResult.Ok(parsed) = parse_string_at(inner, i) else {
             StrParseResult.Err(msg) => {
                 return ListParseResult.Err(msg)
             }
         }
+        items.#push(parsed.value)
+        i = parsed.next_pos
         while i < m && is_ws(inner.byte(i)) {
             i = i + 1
         }
@@ -192,23 +184,19 @@ fn parse(filename: text, content: text) -> ParseResult {
                 }
                 let mut parsed_val: Value = Value.Str("")
                 if val_str.byte(0) == '"' {
-                    match parse_string_exact(val_str) {
-                        StrParseResult.Ok(parsed) => {
-                            parsed_val = Value.Str(parsed.value)
-                        }
+                    let StrParseResult.Ok(parsed) = parse_string_exact(val_str) else {
                         StrParseResult.Err(msg) => {
                             return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), msg))
                         }
                     }
+                    parsed_val = Value.Str(parsed.value)
                 } else if val_str.byte(0) == '[' {
-                    match parse_string_list(val_str) {
-                        ListParseResult.Ok(arr) => {
-                            parsed_val = Value.StrList(arr)
-                        }
+                    let ListParseResult.Ok(arr) = parse_string_list(val_str) else {
                         ListParseResult.Err(msg) => {
                             return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), msg))
                         }
                     }
+                    parsed_val = Value.StrList(arr)
                 } else {
                     return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "unsupported value (expected string or string array)"))
                 }
@@ -216,10 +204,8 @@ fn parse(filename: text, content: text) -> ParseResult {
                 if count == cap {
                     let next_cap: i64 = cap * 2
                     let next_entries: mut Entry[] = new [dummy_entry; next_cap]
-                    let mut j: i64 = 0
-                    while j < count {
+                    for j in 0..<count {
                         next_entries[j] = entries[j]
-                        j = j + 1
                     }
                     entries = next_entries
                     cap = next_cap

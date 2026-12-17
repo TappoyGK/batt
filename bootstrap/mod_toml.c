@@ -103,45 +103,38 @@ batt_m_toml_ParseResult batt_m_toml_parse(batt_arena *arena, batt_text filename,
                 }
                 batt_m_toml_Value parsed_val = ((batt_m_toml_Value){ .tag = batt_m_toml_Value_tag_Str, .data = { .Str = BATT_TEXT("") } });
                 if (batt_text_byte(val_str, INT64_C(0)) == ((uint8_t)34)) {
-                    {
-                        batt_m_toml_StrParseResult _batt_m_0 = batt_m_toml_fn_parse_string_exact(arena, val_str);
-                        switch (_batt_m_0.tag) {
-                        case batt_m_toml_StrParseResult_tag_Ok: {
-                            batt_m_toml_StrParsed parsed = _batt_m_0.data.Ok;
-                            parsed_val = ((batt_m_toml_Value){ .tag = batt_m_toml_Value_tag_Str, .data = { .Str = (parsed.value) } });
-                            break;
-                        }
-                        case batt_m_toml_StrParseResult_tag_Err: {
-                            batt_text msg = _batt_m_0.data.Err;
-                            return ((batt_m_toml_ParseResult){ .tag = batt_m_toml_ParseResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, line_num, INT64_C(0)), msg) } });
-                        }
-                        }
+                    batt_m_toml_StrParseResult _batt_m_0 = batt_m_toml_fn_parse_string_exact(arena, val_str);
+                    switch (_batt_m_0.tag) {
+                    case batt_m_toml_StrParseResult_tag_Ok: break;
+                    case batt_m_toml_StrParseResult_tag_Err: {
+                        batt_text msg = _batt_m_0.data.Err;
+                        return ((batt_m_toml_ParseResult){ .tag = batt_m_toml_ParseResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, line_num, INT64_C(0)), msg) } });
                     }
+                    }
+                    batt_m_toml_StrParsed parsed = _batt_m_0.data.Ok;
+                    parsed_val = ((batt_m_toml_Value){ .tag = batt_m_toml_Value_tag_Str, .data = { .Str = (parsed.value) } });
                 } else if (batt_text_byte(val_str, INT64_C(0)) == ((uint8_t)91)) {
-                    {
-                        batt_m_toml_ListParseResult _batt_m_1 = batt_m_toml_fn_parse_string_list(arena, val_str);
-                        switch (_batt_m_1.tag) {
-                        case batt_m_toml_ListParseResult_tag_Ok: {
-                            batt_slice_text arr = _batt_m_1.data.Ok;
-                            parsed_val = ((batt_m_toml_Value){ .tag = batt_m_toml_Value_tag_StrList, .data = { .StrList = arr } });
-                            break;
-                        }
-                        case batt_m_toml_ListParseResult_tag_Err: {
-                            batt_text msg = _batt_m_1.data.Err;
-                            return ((batt_m_toml_ParseResult){ .tag = batt_m_toml_ParseResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, line_num, INT64_C(0)), msg) } });
-                        }
-                        }
+                    batt_m_toml_ListParseResult _batt_m_1 = batt_m_toml_fn_parse_string_list(arena, val_str);
+                    switch (_batt_m_1.tag) {
+                    case batt_m_toml_ListParseResult_tag_Ok: break;
+                    case batt_m_toml_ListParseResult_tag_Err: {
+                        batt_text msg = _batt_m_1.data.Err;
+                        return ((batt_m_toml_ParseResult){ .tag = batt_m_toml_ParseResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, line_num, INT64_C(0)), msg) } });
                     }
+                    }
+                    batt_slice_text arr = _batt_m_1.data.Ok;
+                    parsed_val = ((batt_m_toml_Value){ .tag = batt_m_toml_Value_tag_StrList, .data = { .StrList = arr } });
                 } else {
                     return ((batt_m_toml_ParseResult){ .tag = batt_m_toml_ParseResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, line_num, INT64_C(0)), BATT_TEXT("unsupported value (expected string or string array)")) } });
                 }
                 if (count == cap) {
                     int64_t next_cap = batt_mul_i64(cap, INT64_C(2));
                     batt_mut_slice_m_toml_Entry next_entries = _batt_new_slice_fill_m_toml_Entry(arena, dummy_entry, next_cap, __FILE__, __LINE__);
-                    int64_t j = INT64_C(0);
-                    while (j < count) {
-                        _batt_mut_slice_set_m_toml_Entry(next_entries, j, _batt_mut_slice_get_m_toml_Entry(entries, j, __FILE__, __LINE__), __FILE__, __LINE__);
-                        j = batt_add_i64(j, INT64_C(1));
+                    {
+                        int64_t _batt_e_2 = count;
+                        for (int64_t j = INT64_C(0); j < _batt_e_2; j++) {
+                            _batt_mut_slice_set_m_toml_Entry(next_entries, j, _batt_mut_slice_get_m_toml_Entry(entries, j, __FILE__, __LINE__), __FILE__, __LINE__);
+                        }
                     }
                     entries = next_entries;
                     cap = next_cap;
@@ -161,28 +154,29 @@ batt_m_toml_ParseResult batt_m_toml_parse(batt_arena *arena, batt_text filename,
 
 static batt_text batt_m_toml_fn_strip_comment(batt_arena *arena, batt_text line) {
     (void)arena;
-    int64_t n = batt_text_len(line);
     bool in_str = false;
     bool escaped = false;
-    int64_t i = INT64_C(0);
-    while (i < n) {
-        uint8_t ch = batt_text_byte(line, i);
-        if (in_str) {
-            if (escaped) {
-                escaped = false;
-            } else if (ch == ((uint8_t)92)) {
-                escaped = true;
-            } else if (ch == ((uint8_t)34)) {
-                in_str = false;
-            }
-        } else {
-            if (ch == ((uint8_t)34)) {
-                in_str = true;
-            } else if (ch == ((uint8_t)35)) {
-                return batt_text_sub(line, INT64_C(0), true, i);
+    {
+        batt_text _batt_it_3 = line;
+        for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3.len; _batt_i_3++) {
+            int64_t i = (int64_t)_batt_i_3;
+            uint8_t ch = _batt_it_3.ptr[_batt_i_3];
+            if (in_str) {
+                if (escaped) {
+                    escaped = false;
+                } else if (ch == ((uint8_t)92)) {
+                    escaped = true;
+                } else if (ch == ((uint8_t)34)) {
+                    in_str = false;
+                }
+            } else {
+                if (ch == ((uint8_t)34)) {
+                    in_str = true;
+                } else if (ch == ((uint8_t)35)) {
+                    return batt_text_sub(line, INT64_C(0), true, i);
+                }
             }
         }
-        i = batt_add_i64(i, INT64_C(1));
     }
     return line;
 }
@@ -230,23 +224,20 @@ static batt_m_toml_StrParseResult batt_m_toml_fn_parse_string_at(batt_arena *are
 
 static batt_m_toml_StrParseResult batt_m_toml_fn_parse_string_exact(batt_arena *arena, batt_text val) {
     (void)arena;
-    {
-        batt_m_toml_StrParseResult _batt_m_2 = batt_m_toml_fn_parse_string_at(arena, val, INT64_C(0));
-        switch (_batt_m_2.tag) {
-        case batt_m_toml_StrParseResult_tag_Ok: {
-            batt_m_toml_StrParsed parsed = _batt_m_2.data.Ok;
-            batt_text rest = batt_m_strbuf_text_trim(arena, batt_text_sub(val, (parsed.next_pos), false, INT64_C(0)));
-            if (batt_text_len(rest) > INT64_C(0)) {
-                return ((batt_m_toml_StrParseResult){ .tag = batt_m_toml_StrParseResult_tag_Err, .data = { .Err = BATT_TEXT("unexpected trailing characters after string") } });
-            }
-            return ((batt_m_toml_StrParseResult){ .tag = batt_m_toml_StrParseResult_tag_Ok, .data = { .Ok = parsed } });
-        }
-        case batt_m_toml_StrParseResult_tag_Err: {
-            batt_text msg = _batt_m_2.data.Err;
-            return ((batt_m_toml_StrParseResult){ .tag = batt_m_toml_StrParseResult_tag_Err, .data = { .Err = msg } });
-        }
-        }
+    batt_m_toml_StrParseResult _batt_m_4 = batt_m_toml_fn_parse_string_at(arena, val, INT64_C(0));
+    switch (_batt_m_4.tag) {
+    case batt_m_toml_StrParseResult_tag_Ok: break;
+    case batt_m_toml_StrParseResult_tag_Err: {
+        batt_text msg = _batt_m_4.data.Err;
+        return ((batt_m_toml_StrParseResult){ .tag = batt_m_toml_StrParseResult_tag_Err, .data = { .Err = msg } });
     }
+    }
+    batt_m_toml_StrParsed parsed = _batt_m_4.data.Ok;
+    batt_text rest = batt_m_strbuf_text_trim(arena, batt_text_sub(val, (parsed.next_pos), false, INT64_C(0)));
+    if (batt_text_len(rest) > INT64_C(0)) {
+        return ((batt_m_toml_StrParseResult){ .tag = batt_m_toml_StrParseResult_tag_Err, .data = { .Err = BATT_TEXT("unexpected trailing characters after string") } });
+    }
+    return ((batt_m_toml_StrParseResult){ .tag = batt_m_toml_StrParseResult_tag_Ok, .data = { .Ok = parsed } });
 }
 
 static bool batt_m_toml_fn_is_ws(batt_arena *arena, uint8_t b) {
@@ -271,21 +262,17 @@ static batt_m_toml_ListParseResult batt_m_toml_fn_parse_string_list(batt_arena *
         if (i >= m) {
             break;
         }
-        {
-            batt_m_toml_StrParseResult _batt_m_3 = batt_m_toml_fn_parse_string_at(arena, inner, i);
-            switch (_batt_m_3.tag) {
-            case batt_m_toml_StrParseResult_tag_Ok: {
-                batt_m_toml_StrParsed parsed = _batt_m_3.data.Ok;
-                batt_m_list__T_text_List_push(arena, &(items), (parsed.value));
-                i = (parsed.next_pos);
-                break;
-            }
-            case batt_m_toml_StrParseResult_tag_Err: {
-                batt_text msg = _batt_m_3.data.Err;
-                return ((batt_m_toml_ListParseResult){ .tag = batt_m_toml_ListParseResult_tag_Err, .data = { .Err = msg } });
-            }
-            }
+        batt_m_toml_StrParseResult _batt_m_5 = batt_m_toml_fn_parse_string_at(arena, inner, i);
+        switch (_batt_m_5.tag) {
+        case batt_m_toml_StrParseResult_tag_Ok: break;
+        case batt_m_toml_StrParseResult_tag_Err: {
+            batt_text msg = _batt_m_5.data.Err;
+            return ((batt_m_toml_ListParseResult){ .tag = batt_m_toml_ListParseResult_tag_Err, .data = { .Err = msg } });
         }
+        }
+        batt_m_toml_StrParsed parsed = _batt_m_5.data.Ok;
+        batt_m_list__T_text_List_push(arena, &(items), (parsed.value));
+        i = (parsed.next_pos);
         while ((i < m) && batt_m_toml_fn_is_ws(arena, batt_text_byte(inner, i))) {
             i = batt_add_i64(i, INT64_C(1));
         }

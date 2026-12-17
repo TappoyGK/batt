@@ -4,6 +4,8 @@ use checker
 use diag
 use loader
 use strbuf as sb
+use list(T = i64) as i64_list
+use list(T = text) as text_list
 
 fn extract_raw_mods(prog: checker.CheckedProgram) -> loader.Module[] {
     if prog.modules.len() == 0 {
@@ -39,10 +41,8 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         renames: empty_r,
         match_seq: 0,
         arena_seq: 0,
-        arena_marks: new [""; 16],
-        arena_mark_cnt: 0,
-        loop_arena_depths: new [0; 16],
-        loop_depth: 0,
+        arena_marks: new text_list.make(16, ""),
+        loop_arena_depths: new i64_list.make(16, 0),
         new_helpers: new [dummy_he; 32],
         new_helper_cnt: 0,
         keep_helpers: new [dummy_he; 32],
@@ -51,8 +51,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         inspect_helper_cnt: 0,
         slice_op_helpers: new [dummy_so; 32],
         slice_op_cnt: 0,
-        embed_helpers: new [0; 16],
-        embed_helper_cnt: 0,
+        embed_helpers: new i64_list.make(16, 0),
         cur_indent: "    ",
     }
 }
@@ -85,8 +84,8 @@ fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
     let fi: checker.FuncInfo = self->prog.funcs[fi_idx]
     self->cur_func_id = fi_idx
     self->cur_ret_type = fi.sig.return_type
-    self->arena_mark_cnt = 0
-    self->loop_depth = 0
+    self->arena_marks = new text_list.make(16, "")
+    self->loop_arena_depths = new i64_list.make(16, 0)
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
 
@@ -187,13 +186,11 @@ fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_li
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
     // 1. Platform refined type predicate helpers
-    let mut pti: i64 = 0
-    while pti < prog.platform_type_ids.len() {
-        let nt: checker.NamedType = prog.types[prog.platform_type_ids[pti]]
+    for pid in prog.platform_type_ids {
+        let nt: checker.NamedType = prog.types[pid]
         if nt.kind == checker.TypeKind.Refined {
             em->#emit_refined_pred(#b, nt)
         }
-        pti = pti + 1
     }
 
     // 2. Platform struct constructors with refined fields

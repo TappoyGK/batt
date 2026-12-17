@@ -179,13 +179,9 @@ fn path_join(a: text, b: text) -> text {
         return b
     }
     if a.byte(a.len() - 1) == '/' {
-        return a.concat(b)
+        return "#{a}#{b}"
     }
-    let mut buf: StrBuf = with_cap(a.len() + 1 + b.len())
-    buf.#push_text(a)
-    buf.#push_byte('/')
-    buf.#push_text(b)
-    return buf.to_text()
+    return "#{a}/#{b}"
 }
 
 fn path_dir(p: text) -> text {
