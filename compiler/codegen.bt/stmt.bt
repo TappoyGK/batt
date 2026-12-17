@@ -359,6 +359,71 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             self->loop_depth = self->loop_depth - 1
             b->#push_line("#{indent}}")
         }
+        ast.Stmt.For(s) => {
+            let seq: i64 = self->match_seq
+            self->match_seq = self->match_seq + 1
+            let inner: text = "#{indent}    "
+            let body_ind: text = "#{inner}    "
+            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
+            b->#push_line("#{indent}{")
+            self->#push_scope()
+            if s.is_range {
+                let sr: EmittedExpr = self->#emit_expr_expected(s.iter_expr, true, val_t(2))
+                let er: EmittedExpr = self->#emit_expr_expected(s.end_expr, true, val_t(2))
+                let mut vname: text = s.val_var
+                if vname.eq("_") {
+                    vname = "_batt_i_#{seq}"
+                } else {
+                    self->#add_var(vname, val_t(2))
+                }
+                if s.is_inclusive {
+                    b->#push_line("#{inner}int64_t _batt_s_#{seq} = #{sr.code};")
+                    b->#push_line("#{inner}int64_t _batt_e_#{seq} = #{er.code};")
+                    b->#push_line("#{inner}bool _batt_go_#{seq} = (_batt_s_#{seq} <= _batt_e_#{seq});")
+                    b->#push_line("#{inner}for (int64_t #{vname} = _batt_s_#{seq}; _batt_go_#{seq}; _batt_go_#{seq} = (#{vname} < _batt_e_#{seq}), #{vname} = _batt_go_#{seq} ? (#{vname} + 1) : #{vname}) {")
+                } else {
+                    b->#push_line("#{inner}int64_t _batt_e_#{seq} = #{er.code};")
+                    b->#push_line("#{inner}for (int64_t #{vname} = #{sr.code}; #{vname} < _batt_e_#{seq}; #{vname}++) {")
+                }
+            } else {
+                let ir: EmittedExpr = self->#emit_expr(s.iter_expr)
+                let iter_ct: text = c_resolved_type(self->prog.types, ir.typ)
+                let it_var: text = "_batt_it_#{seq}"
+                let idx_c: text = "_batt_i_#{seq}"
+                b->#push_line("#{inner}#{fmt_param_decl(iter_ct, it_var)} = #{ir.code};")
+                b->#push_line("#{inner}for (size_t #{idx_c} = 0; #{idx_c} < #{it_var}.len; #{idx_c}++) {")
+                if s.has_idx && !s.idx_var.eq("_") {
+                    b->#push_line("#{body_ind}int64_t #{s.idx_var} = (int64_t)#{idx_c};")
+                    self->#add_var(s.idx_var, val_t(2))
+                }
+                if !s.val_var.eq("_") {
+                    let mut elem_t: checker.Type = val_t(1)
+                    if ir.typ.is_slice {
+                        elem_t = val_t(ir.typ.type_id)
+                    }
+                    let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
+                    b->#push_line("#{body_ind}#{fmt_param_decl(elem_ct, s.val_var)} = #{it_var}.ptr[#{idx_c}];")
+                    self->#add_var(s.val_var, elem_t)
+                }
+            }
+            if self->loop_depth == self->loop_arena_depths.len() {
+                let nc: i64 = self->loop_arena_depths.len() * 2
+                let next: mut i64[] = new [0; nc]
+                let mut i: i64 = 0
+                while i < self->loop_depth {
+                    next[i] = self->loop_arena_depths[i]
+                    i = i + 1
+                }
+                self->loop_arena_depths = next
+            }
+            self->loop_arena_depths[self->loop_depth] = self->arena_mark_cnt
+            self->loop_depth = self->loop_depth + 1
+            self->#emit_block_stmts(#b, s.body->stmts, body_ind)
+            self->loop_depth = self->loop_depth - 1
+            self->#pop_scope()
+            b->#push_line("#{inner}}")
+            b->#push_line("#{indent}}")
+        }
         ast.Stmt.Arena(s) => {
             let mark_name: text = "_batt_am_#{self->arena_seq}"
             self->arena_seq = self->arena_seq + 1

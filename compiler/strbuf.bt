@@ -28,10 +28,8 @@ fn ensure_cap(b: mut StrBuf*, add: i64)
         next_cap = next_cap * 2
     }
     let next_data: mut u8[] = new ['\0'; next_cap]
-    let mut i: i64 = 0
-    while i < b->used {
+    for i in 0..<b->used {
         next_data[i] = b->data[i]
-        i = i + 1
     }
     b->data = next_data
 }
@@ -48,10 +46,8 @@ fn StrBuf.#push_text(s: text) {
         return
     }
     ensure_cap(#self, n)
-    let mut i: i64 = 0
-    while i < n {
-        self->data[self->used + i] = s.byte(i)
-        i = i + 1
+    for i, ch in s {
+        self->data[self->used + i] = ch
     }
     self->used = self->used + n
 }
@@ -93,10 +89,7 @@ fn StrBuf.#push_i64(n: i64) {
 }
 
 fn StrBuf.#push_c_escaped(s: text) {
-    let n: i64 = s.len()
-    let mut i: i64 = 0
-    while i < n {
-        let ch: u8 = s.byte(i)
+    for ch in s {
         if ch == '\\' {
             self->#push_byte('\\')
             self->#push_byte('\\')
@@ -118,7 +111,6 @@ fn StrBuf.#push_c_escaped(s: text) {
         } else {
             self->#push_byte(ch)
         }
-        i = i + 1
     }
 }
 
@@ -157,13 +149,10 @@ fn text_trim(s: text) -> text {
 }
 
 fn text_index_byte(s: text, b: u8) -> i64 {
-    let n: i64 = s.len()
-    let mut i: i64 = 0
-    while i < n {
-        if s.byte(i) == b {
+    for i, ch in s {
+        if ch == b {
             return i
         }
-        i = i + 1
     }
     return -1
 }

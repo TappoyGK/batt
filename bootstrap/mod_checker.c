@@ -4424,6 +4424,77 @@ static void batt_m_checker_Checker_check_stmt(batt_arena *arena, batt_m_checker_
             self->loop_depth = batt_sub_i64((self->loop_depth), INT64_C(1));
             break;
         }
+        case batt_m_ast_Stmt_tag_For: {
+            batt_m_ast_ForStmt s = _batt_m_24.data.For;
+            batt_m_checker_Type i64_t = batt_m_checker_fn_value_type(arena, (self->i64_id));
+            batt_m_checker_Type val_t_res = i64_t;
+            int64_t val_depth = INT64_C(0);
+            if (s.is_range) {
+                if (s.has_idx) {
+                    batt_m_checker_Checker_fail(arena, self, (s.pos), BATT_TEXT("for range loop takes only one loop variable"));
+                    return;
+                }
+                batt_m_checker_ExprRes sr = batt_m_checker_Checker_check_expr_expected(arena, self, (s.iter_expr), true, i64_t);
+                if (self->has_err) {
+                    return;
+                }
+                if (!(batt_m_checker_fn_type_equal(arena, batt_m_checker_fn_type_underlying(arena, _batt_as_ro_slice_m_checker_NamedType(_batt_mut_slice_sub_m_checker_NamedType((self->types), INT64_C(0), true, (self->type_cnt), __FILE__, __LINE__)), (sr.typ)), i64_t))) {
+                    batt_m_checker_Checker_fail(arena, self, batt_m_ast_expr_pos(arena, (*((s.iter_expr)))), BATT_TEXT("for range start must be i64"));
+                    return;
+                }
+                batt_m_checker_ExprRes er = batt_m_checker_Checker_check_expr_expected(arena, self, (s.end_expr), true, i64_t);
+                if (self->has_err) {
+                    return;
+                }
+                if (!(batt_m_checker_fn_type_equal(arena, batt_m_checker_fn_type_underlying(arena, _batt_as_ro_slice_m_checker_NamedType(_batt_mut_slice_sub_m_checker_NamedType((self->types), INT64_C(0), true, (self->type_cnt), __FILE__, __LINE__)), (er.typ)), i64_t))) {
+                    batt_m_checker_Checker_fail(arena, self, batt_m_ast_expr_pos(arena, (*((s.end_expr)))), BATT_TEXT("for range end must be i64"));
+                    return;
+                }
+                val_t_res = i64_t;
+                val_depth = INT64_C(0);
+            } else {
+                batt_m_checker_ExprRes ir = batt_m_checker_Checker_check_expr(arena, self, (s.iter_expr));
+                if (self->has_err) {
+                    return;
+                }
+                if ((ir.typ).is_slice) {
+                    batt_m_checker_Type elem_t = batt_m_checker_fn_value_type(arena, ((ir.typ).type_id));
+                    if (!(((ir.typ).is_mut))) {
+                        val_t_res = batt_m_checker_Checker_read_only_view(arena, self, (s.pos), elem_t);
+                        if (self->has_err) {
+                            return;
+                        }
+                    } else {
+                        val_t_res = elem_t;
+                    }
+                    if (batt_m_checker_fn_type_contains_arena_ref(arena, _batt_as_ro_slice_m_checker_NamedType(_batt_mut_slice_sub_m_checker_NamedType((self->types), INT64_C(0), true, (self->type_cnt), __FILE__, __LINE__)), val_t_res)) {
+                        val_depth = (ir.depth);
+                    }
+                } else if ((!(((ir.typ).is_ptr))) && batt_m_checker_fn_type_equal(arena, batt_m_checker_fn_type_underlying(arena, _batt_as_ro_slice_m_checker_NamedType(_batt_mut_slice_sub_m_checker_NamedType((self->types), INT64_C(0), true, (self->type_cnt), __FILE__, __LINE__)), (ir.typ)), batt_m_checker_fn_value_type(arena, (self->text_id)))) {
+                    val_t_res = batt_m_checker_fn_value_type(arena, (self->u8_id));
+                    val_depth = INT64_C(0);
+                } else {
+                    batt_m_checker_Checker_fail(arena, self, batt_m_ast_expr_pos(arena, (*((s.iter_expr)))), BATT_TEXT("for-in target must be a slice, text, or range"));
+                    return;
+                }
+                if (((s.has_idx) && (!(batt_text_eq((s.idx_var), BATT_TEXT("_"))))) && batt_text_eq((s.idx_var), (s.val_var))) {
+                    batt_m_checker_Checker_fail(arena, self, (s.pos), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate loop variable '"), (s.idx_var), BATT_TEXT("'") }, 3));
+                    return;
+                }
+            }
+            batt_m_checker_Checker_push_scope(arena, self);
+            if ((s.has_idx) && (!(batt_text_eq((s.idx_var), BATT_TEXT("_"))))) {
+                batt_m_checker_Checker_declare_var(arena, self, (s.pos), ((batt_m_checker_VarInfo){ .name = (s.idx_var), .typ = i64_t, .is_mut = false, .is_param = false, .decl_depth = (self->arena_depth), .val_depth = INT64_C(0), .scope_level = (self->scope_level) }));
+            }
+            if (!(batt_text_eq((s.val_var), BATT_TEXT("_")))) {
+                batt_m_checker_Checker_declare_var(arena, self, (s.pos), ((batt_m_checker_VarInfo){ .name = (s.val_var), .typ = val_t_res, .is_mut = false, .is_param = false, .decl_depth = (self->arena_depth), .val_depth = val_depth, .scope_level = (self->scope_level) }));
+            }
+            self->loop_depth = batt_add_i64((self->loop_depth), INT64_C(1));
+            batt_m_checker_Checker_check_block(arena, self, (s.body));
+            self->loop_depth = batt_sub_i64((self->loop_depth), INT64_C(1));
+            batt_m_checker_Checker_pop_scope(arena, self);
+            break;
+        }
         case batt_m_ast_Stmt_tag_Arena: {
             batt_m_ast_ArenaStmt s = _batt_m_24.data.Arena;
             self->arena_depth = batt_add_i64((self->arena_depth), INT64_C(1));

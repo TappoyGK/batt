@@ -43,6 +43,8 @@ typedef enum batt_m_token_Kind : int32_t {
     batt_m_token_Kind_Where = 36,
     batt_m_token_Kind_While = 37,
     batt_m_token_Kind_Embed = 38,
+    batt_m_token_Kind_For = 39,
+    batt_m_token_Kind_In = 40,
     batt_m_token_Kind_Plus = 50,
     batt_m_token_Kind_Minus = 51,
     batt_m_token_Kind_Star = 52,
@@ -72,6 +74,8 @@ typedef enum batt_m_token_Kind : int32_t {
     batt_m_token_Kind_LBrack = 76,
     batt_m_token_Kind_RBrack = 77,
     batt_m_token_Kind_Pipe = 78,
+    batt_m_token_Kind_DotDotLt = 79,
+    batt_m_token_Kind_DotDotEq = 80,
 } batt_m_token_Kind;
 BATT_DECLARE_SLICE(m_token_Token, batt_m_token_Token)
 BATT_DECLARE_SLICE(m_token_Kind, batt_m_token_Kind)

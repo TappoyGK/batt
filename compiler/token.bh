@@ -43,6 +43,8 @@ enum Kind {
     Where = 36,
     While = 37,
     Embed = 38,
+    For = 39,
+    In = 40,
 
     // Operators and punctuation
     Plus = 50,
@@ -74,6 +76,8 @@ enum Kind {
     LBrack = 76,
     RBrack = 77,
     Pipe = 78,
+    DotDotLt = 79,
+    DotDotEq = 80,
 }
 
 struct Token {

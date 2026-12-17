@@ -31,6 +31,7 @@ typedef struct batt_m_ast_IfStmt batt_m_ast_IfStmt;
 typedef struct batt_m_ast_IfLetStmt batt_m_ast_IfLetStmt;
 typedef struct batt_m_ast_LetElseStmt batt_m_ast_LetElseStmt;
 typedef struct batt_m_ast_WhileStmt batt_m_ast_WhileStmt;
+typedef struct batt_m_ast_ForStmt batt_m_ast_ForStmt;
 typedef struct batt_m_ast_MatchPattern batt_m_ast_MatchPattern;
 typedef struct batt_m_ast_MatchArm batt_m_ast_MatchArm;
 typedef struct batt_m_ast_MatchStmt batt_m_ast_MatchStmt;
@@ -93,6 +94,7 @@ BATT_DECLARE_SLICE(m_ast_IfStmt, batt_m_ast_IfStmt)
 BATT_DECLARE_SLICE(m_ast_IfLetStmt, batt_m_ast_IfLetStmt)
 BATT_DECLARE_SLICE(m_ast_LetElseStmt, batt_m_ast_LetElseStmt)
 BATT_DECLARE_SLICE(m_ast_WhileStmt, batt_m_ast_WhileStmt)
+BATT_DECLARE_SLICE(m_ast_ForStmt, batt_m_ast_ForStmt)
 BATT_DECLARE_SLICE(m_ast_MatchPattern, batt_m_ast_MatchPattern)
 BATT_DECLARE_SLICE(m_ast_MatchArm, batt_m_ast_MatchArm)
 BATT_DECLARE_SLICE(m_ast_MatchStmt, batt_m_ast_MatchStmt)
@@ -216,6 +218,17 @@ struct batt_m_ast_IndexTarget {
 struct batt_m_ast_WhileStmt {
     batt_m_diag_Pos pos;
     const batt_m_ast_Expr *cond;
+    const batt_m_ast_Block *body;
+};
+struct batt_m_ast_ForStmt {
+    batt_m_diag_Pos pos;
+    bool has_idx;
+    batt_text idx_var;
+    batt_text val_var;
+    bool is_range;
+    bool is_inclusive;
+    const batt_m_ast_Expr *iter_expr;
+    const batt_m_ast_Expr *end_expr;
     const batt_m_ast_Block *body;
 };
 struct batt_m_ast_MatchPattern {
@@ -560,12 +573,13 @@ typedef enum batt_m_ast_Stmt_tag : int32_t {
     batt_m_ast_Stmt_tag_If = 3,
     batt_m_ast_Stmt_tag_IfLet = 4,
     batt_m_ast_Stmt_tag_While = 5,
-    batt_m_ast_Stmt_tag_Match = 6,
-    batt_m_ast_Stmt_tag_Arena = 7,
-    batt_m_ast_Stmt_tag_Break = 8,
-    batt_m_ast_Stmt_tag_Continue = 9,
-    batt_m_ast_Stmt_tag_Call = 10,
-    batt_m_ast_Stmt_tag_Return = 11,
+    batt_m_ast_Stmt_tag_For = 6,
+    batt_m_ast_Stmt_tag_Match = 7,
+    batt_m_ast_Stmt_tag_Arena = 8,
+    batt_m_ast_Stmt_tag_Break = 9,
+    batt_m_ast_Stmt_tag_Continue = 10,
+    batt_m_ast_Stmt_tag_Call = 11,
+    batt_m_ast_Stmt_tag_Return = 12,
 } batt_m_ast_Stmt_tag;
 struct batt_m_ast_Stmt {
     batt_m_ast_Stmt_tag tag;
@@ -576,6 +590,7 @@ struct batt_m_ast_Stmt {
         batt_m_ast_IfStmt If;
         batt_m_ast_IfLetStmt IfLet;
         batt_m_ast_WhileStmt While;
+        batt_m_ast_ForStmt For;
         batt_m_ast_MatchStmt Match;
         batt_m_ast_ArenaStmt Arena;
         batt_m_diag_Pos Break;

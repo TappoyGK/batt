@@ -661,6 +661,13 @@ fn collect_embed_stmt(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_
             collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.cond)
             collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.body)
         }
+        ast.Stmt.For(s) => {
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.iter_expr)
+            if s.is_range {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.end_expr)
+            }
+            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.body)
+        }
         ast.Stmt.Match(s) => {
             collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.target)
             let mut i: i64 = 0
