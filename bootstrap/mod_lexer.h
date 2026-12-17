@@ -18,4 +18,5 @@ struct batt_m_lexer_LexResult {
 };
 
 extern batt_m_lexer_LexResult batt_m_lexer_lex(batt_arena *arena, batt_text filename, batt_text src);
+extern bool batt_m_lexer_is_valid_utf8(batt_arena *arena, batt_text s);
 

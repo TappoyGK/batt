@@ -71,10 +71,10 @@ identifier = letter { letter | digit } .
 次のキーワードは予約されており、識別子として使用できない。
 
 ```text
-arena     as        break     continue  effect    else      ensures   entry
-enum      false     fn        if        keep      let       match     mut
-new       platform  requires  result    return    self      struct    true
-type      use       where     while
+arena     as        break     continue  effect    else      embed     ensures
+entry     enum      false     fn        if        keep      let       match
+mut       new       platform  requires  result    return    self      struct
+true      type      use       where     while
 ```
 
 ### 演算子と区切り記号
@@ -390,7 +390,8 @@ PrimaryExpr    = Operand
                | PrimaryExpr Arguments
                | PrimaryExpr IndexOrSlice .
 IndexOrSlice   = "[" ( Expression | [ Expression ] ":" [ Expression ] ) "]" .
-Operand        = Literal | StructLit | identifier | "result" | "self" | "(" Expression ")" .
+Operand        = Literal | EmbedExpr | StructLit | identifier | "result" | "self" | "(" Expression ")" .
+EmbedExpr      = "embed" string_lit "as" ( "text" | "u8" "[" "]" ) .
 Literal        = decimal_lit | byte_lit | string_lit | "true" | "false" .
 StructLit      = TypeRef "{" [ newline ] FieldInitList [ "," ] [ newline ] "}" .
 FieldInitList  = FieldInit { "," [ newline ] FieldInit } .
@@ -445,6 +446,15 @@ fn make_val() -> i64* {
     }
 }
 ```
+
+### ファイル埋め込み（`embed` 式）
+
+`embed "path" as text` または `embed "path" as u8[]` は、コンパイル時にパッケージ内の静的ファイルを読み込み、実行バイナリへ埋め込む式である。
+
+- パスは補間を含まない定数文字列リテラルでなければならず、その式を記述したソースファイルが属するパッケージのルート（`batt.toml` があるディレクトリ）からの相対パスとして解決する。
+- 先頭の `/`・`\`（絶対パス）および `..` によるパッケージ外参照はコンパイル時エラーである。
+- `as text` ではコンパイル時に UTF-8 の妥当性を検証する（不正バイト列はコンパイル時エラー）。`as u8[]` は任意のバイナリ列を読み取り専用スライスとして埋め込む。
+- 埋め込まれたデータは静的領域に配置される定数であり、アリーナの寿命に依存しない（`arena` ブロックから `keep` なしで返却できる）。
 
 ### 構造体リテラル
 

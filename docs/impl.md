@@ -86,6 +86,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
   - `main.c`: メイン `.bt` の型定義・関数本体・入口関数定義
 - **オンデマンド補助関数と警告ゼロ生成**: ユーザー定義型のスライス操作（`_batt_slice_get_*` 等）、`new` / `keep` / `inspect` ヘルパーは、翻訳単位内で実際に使用されたものだけをオンデマンド生成する（ヘッダとの重複を防ぐためスライス操作は `#ifndef _BATT_OP_<op>_<key>` でガードする）。また、`return` / `continue` 直後の到達不能な `break;` や `batt_arena_leave` を出力しないことで、生成 C23 全体が `clang -std=c23 -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Werror` を警告ゼロで通過する。
 - **複数行文字列リテラルの C 整形**: 途中に `\n` を含む文字列リテラルおよび複数行テンプレートの `batt_text_join` は、現在の文のインデントに合わせて C の隣接文字列リテラルとして複数行整形出力する。
+- **ファイル埋め込み（C23 `#embed`）**: `embed "path" as text` / `as u8[]` は出力ディレクトリ（`emit -o <dir>` / `bootstrap/` / ビルド一時ディレクトリ）の `embeds/` 配下へ対象ファイルを同梱し、翻訳単位先頭に `static const uint8_t _batt_embed_N[] = { #embed "embeds/..." };` を出力する（空ファイルは `BATT_TEXT("")` / 空スライスへ直接展開）。`.o` キャッシュハッシュには埋め込みファイルの内容も含める。
 - **構造体・列挙型メソッド**: 型 `T` のメソッド `T.f` / `T.#f` は `static <ret> <T の C 名>_<f>(batt_arena *arena, [const] <T の C 名> *self, ...)` として生成する。
 - **内部関数**: メイン `.bt` 内の非入口関数は `static` とし、`batt_fn_<name>(batt_arena *arena, ...)` として生成する。
 - **エフェクト分離子**: 仮引数・実引数の `;` は C23 側では通常の引数区切り `,` として展開する。
@@ -109,7 +110,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 `compiler/` は batt 自身で実装されたセルフホスティング処理系であり、`batt` の知識を一切持たない汎用 OS/CLI プラットフォーム `platforms/sys/` 上で動作する。
 
 - **モジュール構成（DAG）**: `strbuf`, `diag`, `toml`, `token`, `lexer`, `ast`, `parser`, `manifest`, `loader`, `checker`, `codegen`, `main.bt`
-- **ランタイム生成**: `batt_runtime.h` の内容もプラットフォームへ委ねず、`compiler/codegen.bt/runtime.bt` から純粋な batt コード（複数行生文字列 `'''...'''`）として出力する。
+- **ランタイム生成**: `batt_runtime.h` の内容もプラットフォームへ委ねず、`compiler/assets/runtime.h` を `compiler/codegen.bt/runtime.bt` から `embed "assets/runtime.h" as text` で取り込んで出力する。
 - **分割コンパイルと `.o` キャッシュ**: `build` / `run` 時はモジュール別ヘッダ（`_batt_plat.h` + `mod_<name>.h`）とモジュール別 `.c`（`mod_<name>.c` + `main.c`）に分割し、各 `.c` が推移的に依存するヘッダのみをハッシュ対象とした `.o` キャッシュ（`BATT_CACHE_DIR` または `$TMPDIR/batt_cache`）を用いて影響モジュールのみ再コンパイルする。
 - **C23 ブートストラップ**: `bootstrap/` 配下に分割生成された `sys.h`, `_batt_plat.h`, `mod_*.h`, `mod_*.c`, `main.c` をシードとして保持し、Go なしで Clang のみから `make bootstrap` / `make selfhost` / `make test` を実行できる。
 - **3 段階ブートストラップ検証**: Stage 0（`bootstrap/`）→ Stage 1 → Stage 2 → Stage 3 をビルドし、分割出力される C23 ヘッダおよびソース群がディレクトリ全体でバイト単位完全一致すること（不動点）および厳格な Clang 警告ゼロチェックを `make selfhost` および `make test` で検証する。

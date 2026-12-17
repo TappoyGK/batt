@@ -585,7 +585,7 @@ static inline batt_m_checker_Checker *_batt_new_m_checker_Checker(batt_arena *ar
     return p;
 }
 
-batt_m_checker_CheckResult batt_m_checker_check_program(batt_arena *arena, batt_m_ast_PlatformFile pf, batt_slice_m_loader_Module mods, batt_m_ast_SourceFile sf) {
+batt_m_checker_CheckResult batt_m_checker_check_program(batt_arena *arena, batt_m_ast_PlatformFile pf, batt_slice_m_loader_Module mods, batt_m_ast_SourceFile sf, batt_slice_m_loader_EmbedAsset embeds) {
     (void)arena;
     batt_m_checker_Checker *c = batt_m_checker_fn_make_checker(arena);
     batt_m_checker_Checker_check_platform(arena, c, pf);
@@ -604,7 +604,7 @@ batt_m_checker_CheckResult batt_m_checker_check_program(batt_arena *arena, batt_
     if (c->has_err) {
         return ((batt_m_checker_CheckResult){ .tag = batt_m_checker_CheckResult_tag_Err, .data = { .Err = (c->err) } });
     }
-    return ((batt_m_checker_CheckResult){ .tag = batt_m_checker_CheckResult_tag_Ok, .data = { .Ok = ((batt_m_checker_CheckedProgram){ .platform_file = pf, .source_file = sf, .types = _batt_as_ro_slice_m_checker_NamedType(_batt_mut_slice_sub_m_checker_NamedType((c->types), INT64_C(0), true, (c->type_cnt), __FILE__, __LINE__)), .platform_type_ids = _batt_as_ro_slice_i64(_batt_mut_slice_sub_i64((c->platform_type_ids), INT64_C(0), true, (c->platform_type_cnt), __FILE__, __LINE__)), .main_type_ids = _batt_as_ro_slice_i64(_batt_mut_slice_sub_i64((c->main_type_ids), INT64_C(0), true, (c->main_type_cnt), __FILE__, __LINE__)), .modules = _batt_as_ro_slice_m_checker_ModuleInfo(_batt_mut_slice_sub_m_checker_ModuleInfo((c->modules), INT64_C(0), true, (c->mod_cnt), __FILE__, __LINE__)), .entries = _batt_as_ro_slice_m_checker_EntryInfo(_batt_mut_slice_sub_m_checker_EntryInfo((c->entries), INT64_C(0), true, (c->entry_cnt), __FILE__, __LINE__)), .funcs = _batt_as_ro_slice_m_checker_FuncInfo(_batt_mut_slice_sub_m_checker_FuncInfo((c->funcs), INT64_C(0), true, (c->func_cnt), __FILE__, __LINE__)), .main_func_ids = _batt_as_ro_slice_i64(_batt_mut_slice_sub_i64((c->main_func_ids), INT64_C(0), true, (c->main_func_cnt), __FILE__, __LINE__)) }) } });
+    return ((batt_m_checker_CheckResult){ .tag = batt_m_checker_CheckResult_tag_Ok, .data = { .Ok = ((batt_m_checker_CheckedProgram){ .platform_file = pf, .source_file = sf, .types = _batt_as_ro_slice_m_checker_NamedType(_batt_mut_slice_sub_m_checker_NamedType((c->types), INT64_C(0), true, (c->type_cnt), __FILE__, __LINE__)), .platform_type_ids = _batt_as_ro_slice_i64(_batt_mut_slice_sub_i64((c->platform_type_ids), INT64_C(0), true, (c->platform_type_cnt), __FILE__, __LINE__)), .main_type_ids = _batt_as_ro_slice_i64(_batt_mut_slice_sub_i64((c->main_type_ids), INT64_C(0), true, (c->main_type_cnt), __FILE__, __LINE__)), .modules = _batt_as_ro_slice_m_checker_ModuleInfo(_batt_mut_slice_sub_m_checker_ModuleInfo((c->modules), INT64_C(0), true, (c->mod_cnt), __FILE__, __LINE__)), .entries = _batt_as_ro_slice_m_checker_EntryInfo(_batt_mut_slice_sub_m_checker_EntryInfo((c->entries), INT64_C(0), true, (c->entry_cnt), __FILE__, __LINE__)), .funcs = _batt_as_ro_slice_m_checker_FuncInfo(_batt_mut_slice_sub_m_checker_FuncInfo((c->funcs), INT64_C(0), true, (c->func_cnt), __FILE__, __LINE__)), .main_func_ids = _batt_as_ro_slice_i64(_batt_mut_slice_sub_i64((c->main_func_ids), INT64_C(0), true, (c->main_func_cnt), __FILE__, __LINE__)), .embeds = embeds }) } });
 }
 
 static int64_t batt_m_checker_fn_parse_i64_lit(batt_arena *arena, batt_text s) {
@@ -2486,6 +2486,13 @@ static batt_m_checker_ExprRes batt_m_checker_Checker_check_expr_expected(batt_ar
             return ((batt_m_checker_ExprRes){ .typ = batt_m_checker_fn_value_type(arena, (self->bool_id)), .is_mut = false, .depth = INT64_C(0) });
         }
         case batt_m_ast_Expr_tag_String: {
+            return ((batt_m_checker_ExprRes){ .typ = batt_m_checker_fn_value_type(arena, (self->text_id)), .is_mut = false, .depth = INT64_C(0) });
+        }
+        case batt_m_ast_Expr_tag_Embed: {
+            batt_m_ast_EmbedExpr e = _batt_m_6.data.Embed;
+            if (e.is_bytes) {
+                return ((batt_m_checker_ExprRes){ .typ = ((batt_m_checker_Type){ .is_ptr = false, .is_slice = true, .is_mut = false, .type_id = (self->u8_id) }), .is_mut = false, .depth = INT64_C(0) });
+            }
             return ((batt_m_checker_ExprRes){ .typ = batt_m_checker_fn_value_type(arena, (self->text_id)), .is_mut = false, .depth = INT64_C(0) });
         }
         case batt_m_ast_Expr_tag_Interp: {

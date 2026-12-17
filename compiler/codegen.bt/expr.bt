@@ -124,6 +124,36 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
         ast.Expr.String(e) => {
             return EmittedExpr { code: emit_c_text_lit(e.value, self->cur_indent), typ: val_t(3) }
         }
+        ast.Expr.Embed(e) => {
+            let mut owner_pkg: text = ""
+            if self->cur_mod_idx >= 0 {
+                owner_pkg = self->prog.modules[self->cur_mod_idx].mod_ast.pkg_name
+            }
+            let mut found_idx: i64 = -1
+            let mut ei: i64 = 0
+            while ei < self->prog.embeds.len() {
+                if self->prog.embeds[ei].pkg_name.eq(owner_pkg) && self->prog.embeds[ei].rel_path.eq(e.path) {
+                    found_idx = ei
+                    break
+                }
+                ei = ei + 1
+            }
+            let mut out_typ: checker.Type = val_t(3)
+            if e.is_bytes {
+                out_typ = checker.Type { is_ptr: false, is_slice: true, is_mut: false, type_id: 1 }
+            }
+            if found_idx < 0 || self->prog.embeds[found_idx].is_empty {
+                if e.is_bytes {
+                    return EmittedExpr { code: "((batt_slice_u8){ .ptr = NULL, .len = 0 })", typ: out_typ }
+                }
+                return EmittedExpr { code: "BATT_TEXT(\"\")", typ: out_typ }
+            }
+            let sym: text = self->#register_embed_helper(found_idx)
+            if e.is_bytes {
+                return EmittedExpr { code: "((batt_slice_u8){ .ptr = #{sym}, .len = sizeof(#{sym}) })", typ: out_typ }
+            }
+            return EmittedExpr { code: "batt_text_from_bytes(#{sym}, sizeof(#{sym}))", typ: out_typ }
+        }
         ast.Expr.Interp(e) => {
             let mut is_ml: bool = false
             let mut pi: i64 = 0

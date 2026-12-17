@@ -736,6 +736,69 @@ assert_contains "multiline empty" "$ml_out" "empty=0|0"
 assert_contains "multiline raw" "$ml_out" 'raw="#include <stdio.h>\nint f(void) {\n    printf(\"a\\nb '\''c'\'' '\'''\''d'\'''\'' #{name}\\n\");\n}"'
 assert_contains "multiline nested" "$ml_out" 'nested="outer=inner=3!"'
 
+# embed "path" as text / as u8[]
+make_sys_pkg "$WORK/emb_ok" "main.bt"
+mkdir -p "$WORK/emb_ok/assets"
+printf 'hello embed\nline2' > "$WORK/emb_ok/assets/msg.txt"
+printf '\x00\x01\xff\xfe' > "$WORK/emb_ok/assets/raw.bin"
+: > "$WORK/emb_ok/assets/empty.txt"
+cat > "$WORK/emb_ok/main.bt" <<'EOF'
+platform sys
+
+fn get_from_arena() -> text {
+    arena {
+        return embed "assets/msg.txt" as text
+    }
+}
+
+fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let t: text = get_from_arena()
+    let b: u8[] = embed "assets/raw.bin" as u8[]
+    let e1: text = embed "assets/empty.txt" as text
+    let e2: u8[] = embed "assets/empty.txt" as u8[]
+    cli->#println("t=#{t.inspect()}|blen=#{b.len()}|b0=#{b[0]}|b2=#{b[2]}|e=#{e1.len()}|#{e2.len()}")
+    return 0
+}
+EOF
+emb_out="$("$BATT" run "$WORK/emb_ok")"
+assert_contains "embed text bytes empty arena" "$emb_out" 't="hello embed\nline2"|blen=4|b0=0|b2=255|e=0|0'
+
+# embed error cases: missing file, parent traversal (..), invalid UTF-8 as text
+check_err "embed_missing" 'platform sys
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let s: text = embed "assets/nope.txt" as text
+    return s.len()
+}' "embedded file not found"
+check_err "embed_parent" 'platform sys
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let s: text = embed "../secret.txt" as text
+    return s.len()
+}' "no leading '/' or '..'"
+check_err "embed_abs" 'platform sys
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let s: text = embed "/etc/hosts" as text
+    return s.len()
+}' "no leading '/' or '..'"
+
+make_sys_pkg "$WORK/emb_bad_utf8" "main.bt"
+printf '\xff\xfe' > "$WORK/emb_bad_utf8/bad.bin"
+cat > "$WORK/emb_bad_utf8/main.bt" <<'EOF'
+platform sys
+fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+    let s: text = embed "bad.bin" as text
+    return s.len()
+}
+EOF
+set +e
+bad_u8_out="$("$BATT" check "$WORK/emb_bad_utf8" 2>&1)"
+bad_u8_rc=$?
+set -e
+if [ "$bad_u8_rc" -ne 0 ]; then
+    assert_contains "embed invalid utf8 error" "$bad_u8_out" "is not valid UTF-8"
+else
+    fail "embed invalid utf8 error" "expected error"
+fi
+
 # Verify --unchecked build of compiler itself works (regression check for ProcOutput stdout/stderr macro collision)
 "$BATT" build --unchecked -o "$WORK/batt_unchecked" "$ROOT/compiler" && pass "build compiler --unchecked"
 uc_ver="$("$WORK/batt_unchecked" version)"

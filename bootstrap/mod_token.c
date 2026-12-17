@@ -122,6 +122,9 @@ batt_text batt_m_token_kind_name(batt_arena *arena, batt_m_token_Kind k) {
         case batt_m_token_Kind_While: {
             return BATT_TEXT("while");
         }
+        case batt_m_token_Kind_Embed: {
+            return BATT_TEXT("embed");
+        }
         case batt_m_token_Kind_Plus: {
             return BATT_TEXT("+");
         }
@@ -298,6 +301,9 @@ batt_m_token_Kind batt_m_token_lookup_ident(batt_arena *arena, batt_text s) {
     }
     if (batt_text_eq(s, BATT_TEXT("while"))) {
         return batt_m_token_Kind_While;
+    }
+    if (batt_text_eq(s, BATT_TEXT("embed"))) {
+        return batt_m_token_Kind_Embed;
     }
     return batt_m_token_Kind_Ident;
 }

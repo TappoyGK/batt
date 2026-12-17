@@ -41,7 +41,6 @@ static void batt_m_lexer_TokenList_push(batt_arena *arena, batt_m_lexer_TokenLis
 static bool batt_m_lexer_fn_is_letter(batt_arena *arena, uint8_t b);
 static bool batt_m_lexer_fn_is_digit(batt_arena *arena, uint8_t b);
 static int64_t batt_m_lexer_fn_utf8_seq_len(batt_arena *arena, batt_text s, int64_t i);
-static bool batt_m_lexer_fn_is_valid_utf8(batt_arena *arena, batt_text s);
 static batt_text batt_m_lexer_fn_single_byte_text(batt_arena *arena, uint8_t b);
 static bool batt_m_lexer_fn_has_prefix_at(batt_arena *arena, batt_text src, int64_t pos, batt_text prefix);
 static int64_t batt_m_lexer_fn_skip_ws_inline(batt_arena *arena, batt_text src, int64_t start_i);
@@ -89,7 +88,7 @@ BATT_DEFINE_MUT_SLICE_SET(m_token_Token, batt_m_token_Token)
 
 batt_m_lexer_LexResult batt_m_lexer_lex(batt_arena *arena, batt_text filename, batt_text src) {
     (void)arena;
-    if (!(batt_m_lexer_fn_is_valid_utf8(arena, src))) {
+    if (!(batt_m_lexer_is_valid_utf8(arena, src))) {
         return ((batt_m_lexer_LexResult){ .tag = batt_m_lexer_LexResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("source code must be valid UTF-8")) } });
     }
     int64_t n = batt_text_len(src);
@@ -418,6 +417,20 @@ batt_m_lexer_LexResult batt_m_lexer_lex(batt_arena *arena, batt_text filename, b
     return ((batt_m_lexer_LexResult){ .tag = batt_m_lexer_LexResult_tag_Ok, .data = { .Ok = _batt_as_ro_slice_m_token_Token(_batt_mut_slice_sub_m_token_Token((tokens.data), INT64_C(0), true, (tokens.used), __FILE__, __LINE__)) } });
 }
 
+bool batt_m_lexer_is_valid_utf8(batt_arena *arena, batt_text s) {
+    (void)arena;
+    int64_t n = batt_text_len(s);
+    int64_t i = INT64_C(0);
+    while (i < n) {
+        int64_t step = batt_m_lexer_fn_utf8_seq_len(arena, s, i);
+        if (step == INT64_C(0)) {
+            return false;
+        }
+        i = batt_add_i64(i, step);
+    }
+    return true;
+}
+
 static batt_m_lexer_TokenList batt_m_lexer_fn_make_token_list(batt_arena *arena, int64_t cap) {
     (void)arena;
     batt_m_token_Token dummy = ((batt_m_token_Token){ .kind = batt_m_token_Kind_Eof, .lit = BATT_TEXT(""), .pos = batt_m_diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0)) });
@@ -516,20 +529,6 @@ static int64_t batt_m_lexer_fn_utf8_seq_len(batt_arena *arena, batt_text s, int6
         return INT64_C(4);
     }
     return INT64_C(0);
-}
-
-static bool batt_m_lexer_fn_is_valid_utf8(batt_arena *arena, batt_text s) {
-    (void)arena;
-    int64_t n = batt_text_len(s);
-    int64_t i = INT64_C(0);
-    while (i < n) {
-        int64_t step = batt_m_lexer_fn_utf8_seq_len(arena, s, i);
-        if (step == INT64_C(0)) {
-            return false;
-        }
-        i = batt_add_i64(i, step);
-    }
-    return true;
 }
 
 static batt_text batt_m_lexer_fn_single_byte_text(batt_arena *arena, uint8_t b) {

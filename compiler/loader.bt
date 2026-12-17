@@ -1,6 +1,7 @@
 platform sys
 use ast
 use diag
+use lexer
 use manifest
 use parser
 use strbuf as sb
@@ -395,4 +396,345 @@ fn load(fs: mut Fs*; main_sf: ast.SourceFile, graph: manifest.PackageGraph) -> L
         i = i + 1
     }
     return LoadResult.Ok(st->order[0:st->order_cnt])
+}
+
+struct EmbedCollector {
+    assets: mut EmbedAsset[],
+    cnt: i64,
+    has_err: bool,
+    err: diag.Diag,
+}
+
+fn dummy_embed_asset() -> EmbedAsset {
+    return EmbedAsset {
+        pkg_name: "",
+        rel_path: "",
+        bundle_name: "",
+        is_empty: true,
+        is_valid_utf8: true,
+        content: "",
+    }
+}
+
+fn EmbedCollector.#fail(pos: diag.Pos, msg: text) {
+    if !self->has_err {
+        self->has_err = true
+        self->err = diag.make(pos, msg)
+    }
+}
+
+fn is_safe_embed_path(p: text) -> bool {
+    let n: i64 = p.len()
+    if n == 0 {
+        return false
+    }
+    if p.byte(0) == '/' || p.byte(0) == '\\' {
+        return false
+    }
+    let mut start: i64 = 0
+    let mut i: i64 = 0
+    while i <= n {
+        if i < n && p.byte(i) == '\\' {
+            return false
+        }
+        if i == n || p.byte(i) == '/' {
+            let seg: text = p[start:i]
+            if seg.eq("..") {
+                return false
+            }
+            start = i + 1
+        }
+        i = i + 1
+    }
+    return true
+}
+
+fn sanitize_embed_base(p: text) -> text {
+    let base: text = sb.path_base(p)
+    let mut b: sb.StrBuf = sb.with_cap(base.len())
+    let mut i: i64 = 0
+    while i < base.len() {
+        let ch: u8 = base.byte(i)
+        let v: i64 = ch.to_i64()
+        if (v >= 65 && v <= 90) || (v >= 97 && v <= 122) || (v >= 48 && v <= 57) || ch == '.' || ch == '_' || ch == '-' {
+            b.#push_byte(ch)
+        } else {
+            b.#push_byte('_')
+        }
+        i = i + 1
+    }
+    if b.len() == 0 {
+        return "asset"
+    }
+    return b.to_text()
+}
+
+fn collect_embed_expr(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, expr: ast.Expr*) {
+    if ec->has_err { return }
+    match *expr {
+        ast.Expr.Embed(e) => {
+            if !is_safe_embed_path(e.path) {
+                ec->#fail(e.pos, "embed path must be a relative path within the package (no leading '/' or '..')")
+                return
+            }
+            let mut i: i64 = 0
+            while i < ec->cnt {
+                if ec->assets[i].pkg_name.eq(pkg_name) && ec->assets[i].rel_path.eq(e.path) {
+                    if !e.is_bytes && !ec->assets[i].is_valid_utf8 {
+                        ec->#fail(e.pos, "embedded file '#{e.path}' is not valid UTF-8")
+                    }
+                    return
+                }
+                i = i + 1
+            }
+            let full_path: text = sb.path_join(pkg_dir, e.path)
+            let ReadResult.Ok(content) = fs->#read_file(full_path) else {
+                ReadResult.NotFound => {
+                    ec->#fail(e.pos, "embedded file not found: '#{e.path}'")
+                    return
+                }
+                ReadResult.IoError => {
+                    ec->#fail(e.pos, "failed to read embedded file: '#{e.path}'")
+                    return
+                }
+            }
+            let valid_utf8: bool = lexer.is_valid_utf8(content)
+            if !e.is_bytes && !valid_utf8 {
+                ec->#fail(e.pos, "embedded file '#{e.path}' is not valid UTF-8")
+                return
+            }
+            if ec->cnt == ec->assets.len() {
+                let nc: i64 = ec->assets.len() * 2
+                let na: mut EmbedAsset[] = new [dummy_embed_asset(); nc]
+                let mut k: i64 = 0
+                while k < ec->cnt {
+                    na[k] = ec->assets[k]
+                    k = k + 1
+                }
+                ec->assets = na
+            }
+            ec->assets[ec->cnt] = EmbedAsset {
+                pkg_name: pkg_name,
+                rel_path: e.path,
+                bundle_name: "e#{ec->cnt}_#{sanitize_embed_base(e.path)}",
+                is_empty: content.len() == 0,
+                is_valid_utf8: valid_utf8,
+                content: content,
+            }
+            ec->cnt = ec->cnt + 1
+        }
+        ast.Expr.Interp(e) => {
+            let mut i: i64 = 0
+            while i < e.exprs.len() {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, new e.exprs[i])
+                i = i + 1
+            }
+        }
+        ast.Expr.StructLit(e) => {
+            let mut i: i64 = 0
+            while i < e.fields.len() {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.fields[i].value)
+                i = i + 1
+            }
+        }
+        ast.Expr.Paren(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.expr) }
+        ast.Expr.Deref(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.expr) }
+        ast.Expr.Unary(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.expr) }
+        ast.Expr.New(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.expr) }
+        ast.Expr.NewSlice(e) => {
+            if let ast.OptExpr.Some(iv) = e.init {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, iv)
+            }
+            if let ast.OptExpr.Some(lv) = e.len_expr {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, lv)
+            }
+            let mut i: i64 = 0
+            while i < e.elems.len() {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, new e.elems[i])
+                i = i + 1
+            }
+        }
+        ast.Expr.Index(e) => {
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.x)
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.index)
+        }
+        ast.Expr.Slice(e) => {
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.x)
+            if let ast.OptExpr.Some(lo) = e.low {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, lo)
+            }
+            if let ast.OptExpr.Some(hi) = e.high {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, hi)
+            }
+        }
+        ast.Expr.Keep(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.expr) }
+        ast.Expr.Binary(e) => {
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.left)
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.right)
+        }
+        ast.Expr.Selector(e) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.x) }
+        ast.Expr.Call(e) => {
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.callee)
+            let mut i: i64 = 0
+            while i < e.effect_args.len() {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.effect_args[i].expr)
+                i = i + 1
+            }
+            let mut j: i64 = 0
+            while j < e.pure_args.len() {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, e.pure_args[j].expr)
+                j = j + 1
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_embed_block(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, blk: ast.Block*) {
+    let mut i: i64 = 0
+    while i < blk->stmts.len() {
+        collect_embed_stmt(#fs; #ec, pkg_name, pkg_dir, blk->stmts[i])
+        if ec->has_err { return }
+        i = i + 1
+    }
+}
+
+fn collect_embed_else(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, eb: ast.ElseBranch) {
+    match eb {
+        ast.ElseBranch.None => {}
+        ast.ElseBranch.ElseIf(ei) => {
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, ei->cond)
+            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, ei->then_block)
+            collect_embed_else(#fs; #ec, pkg_name, pkg_dir, ei->else_branch)
+        }
+        ast.ElseBranch.ElseIfLet(eil) => {
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, eil->value)
+            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, eil->then_block)
+            collect_embed_else(#fs; #ec, pkg_name, pkg_dir, eil->else_branch)
+        }
+        ast.ElseBranch.ElseBlock(b) => {
+            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, b)
+        }
+    }
+}
+
+fn collect_embed_stmt(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, stmt: ast.Stmt) {
+    if ec->has_err { return }
+    match stmt {
+        ast.Stmt.Let(s) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.value) }
+        ast.Stmt.LetElse(s) => {
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.value)
+            if s.has_arms {
+                let mut i: i64 = 0
+                while i < s.else_arms.len() {
+                    collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.else_arms[i].body)
+                    i = i + 1
+                }
+            } else {
+                collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.else_block)
+            }
+        }
+        ast.Stmt.Assign(s) => {
+            match s.target {
+                ast.AssignTarget.Deref(p) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, p) }
+                ast.AssignTarget.Index(idx) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, idx.index) }
+                ast.AssignTarget.PtrField(pf) => {
+                    if let ast.OptExpr.Some(idx) = pf.index {
+                        collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, idx)
+                    }
+                }
+                ast.AssignTarget.Var(_) => {}
+            }
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.value)
+        }
+        ast.Stmt.If(s) => {
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.cond)
+            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.then_block)
+            collect_embed_else(#fs; #ec, pkg_name, pkg_dir, s.else_branch)
+        }
+        ast.Stmt.IfLet(s) => {
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.value)
+            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.then_block)
+            collect_embed_else(#fs; #ec, pkg_name, pkg_dir, s.else_branch)
+        }
+        ast.Stmt.While(s) => {
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.cond)
+            collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.body)
+        }
+        ast.Stmt.Match(s) => {
+            collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.target)
+            let mut i: i64 = 0
+            while i < s.arms.len() {
+                collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.arms[i].body)
+                i = i + 1
+            }
+        }
+        ast.Stmt.Arena(s) => { collect_embed_block(#fs; #ec, pkg_name, pkg_dir, s.body) }
+        ast.Stmt.Call(s) => { collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, s.expr) }
+        ast.Stmt.Return(s) => {
+            if let ast.OptExpr.Some(v) = s.value {
+                collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, v)
+            }
+        }
+        ast.Stmt.Break(_) | ast.Stmt.Continue(_) => {}
+    }
+}
+
+fn collect_embed_contracts(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, cs: ast.ContractClause[]) {
+    let mut i: i64 = 0
+    while i < cs.len() {
+        collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, cs[i].cond)
+        i = i + 1
+    }
+}
+
+fn collect_embed_sf(fs: mut Fs*; ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, sf: ast.SourceFile) {
+    let mut ti: i64 = 0
+    while ti < sf.types.len() {
+        collect_embed_expr(#fs; #ec, pkg_name, pkg_dir, sf.types[ti].cond)
+        ti = ti + 1
+    }
+    let mut fi: i64 = 0
+    while fi < sf.funcs.len() {
+        collect_embed_contracts(#fs; #ec, pkg_name, pkg_dir, sf.funcs[fi].contracts)
+        collect_embed_block(#fs; #ec, pkg_name, pkg_dir, sf.funcs[fi].body)
+        fi = fi + 1
+    }
+}
+
+fn collect_embeds(fs: mut Fs*; main_sf: ast.SourceFile, mods: Module[], root_dir: text) -> EmbedResult {
+    let ec: mut EmbedCollector* = new EmbedCollector {
+        assets: new [dummy_embed_asset(); 8],
+        cnt: 0,
+        has_err: false,
+        err: diag.make(diag.make_pos("", 0, 0), ""),
+    }
+    let mut mi: i64 = 0
+    while mi < mods.len() {
+        let m: Module = mods[mi]
+        let mut hti: i64 = 0
+        while hti < m.header.types.len() {
+            collect_embed_expr(#fs; #ec, m.pkg_name, m.pkg_dir, m.header.types[hti].cond)
+            hti = hti + 1
+        }
+        let mut hfi: i64 = 0
+        while hfi < m.header.func_sigs.len() {
+            collect_embed_contracts(#fs; #ec, m.pkg_name, m.pkg_dir, m.header.func_sigs[hfi].contracts)
+            hfi = hfi + 1
+        }
+        let mut sfi: i64 = 0
+        while sfi < m.files.len() {
+            collect_embed_sf(#fs; #ec, m.pkg_name, m.pkg_dir, m.files[sfi])
+            sfi = sfi + 1
+        }
+        if ec->has_err {
+            return EmbedResult.Err(ec->err)
+        }
+        mi = mi + 1
+    }
+    collect_embed_sf(#fs; #ec, "", root_dir, main_sf)
+    if ec->has_err {
+        return EmbedResult.Err(ec->err)
+    }
+    return EmbedResult.Ok(ec->assets[0:ec->cnt])
 }

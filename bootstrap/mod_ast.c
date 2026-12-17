@@ -41,6 +41,10 @@ batt_m_diag_Pos batt_m_ast_expr_pos(batt_arena *arena, batt_m_ast_Expr e) {
             batt_m_ast_InterpExpr x = _batt_m_0.data.Interp;
             return (x.pos);
         }
+        case batt_m_ast_Expr_tag_Embed: {
+            batt_m_ast_EmbedExpr x = _batt_m_0.data.Embed;
+            return (x.pos);
+        }
         case batt_m_ast_Expr_tag_StructLit: {
             batt_m_ast_StructLit x = _batt_m_0.data.StructLit;
             return (x.pos);

@@ -37,6 +37,8 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         inspect_helper_cnt: 0,
         slice_op_helpers: new [dummy_so; 32],
         slice_op_cnt: 0,
+        embed_helpers: new [0; 16],
+        embed_helper_cnt: 0,
         cur_indent: "    ",
     }
 }
@@ -311,6 +313,7 @@ fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: 
         f5 = f5 + 1
     }
     em->#emit_slice_op_helpers(#b)
+    em->#emit_embed_helpers(#b)
     b->#push_text(wrap_buf->to_text())
 
     return b->to_text()
@@ -394,6 +397,7 @@ fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: 
     }
 
     em->#emit_slice_op_helpers(#b)
+    em->#emit_embed_helpers(#b)
     em->#emit_new_keep_helpers(#b)
     em->#emit_inspect_helpers(#b)
     b->#push_text(func_buf->to_text())
@@ -467,6 +471,7 @@ fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines:
     }
 
     em->#emit_slice_op_helpers(#b)
+    em->#emit_embed_helpers(#b)
     em->#emit_new_keep_helpers(#b)
     em->#emit_inspect_helpers(#b)
     b->#push_text(func_buf->to_text())
