@@ -146,7 +146,7 @@ static inline batt_m_ast_Expr *_batt_new_m_ast_Expr(batt_arena *arena, batt_m_as
     return p;
 }
 
-batt_m_loader_LoadResult batt_m_loader_load([[maybe_unused]] batt_arena *arena, batt_Fs *fs, batt_m_ast_SourceFile main_sf, batt_m_manifest_PackageGraph graph) {
+batt_m_loader_LoadResult batt_m_loader_load(batt_arena *arena, batt_Fs *fs, batt_m_ast_SourceFile main_sf, batt_m_manifest_PackageGraph graph) {
     batt_m_loader_LoaderState *st = _batt_new_m_loader_LoaderState(arena, batt_m_loader_fn_make_loader(arena, ((graph.plat).name), graph));
     batt_slice_m_loader_TypeParamBind empty_binds = ((batt_slice_m_loader_TypeParamBind){ .ptr = nullptr, .len = 0 });
     {
@@ -162,7 +162,7 @@ batt_m_loader_LoadResult batt_m_loader_load([[maybe_unused]] batt_arena *arena, 
     return ((batt_m_loader_LoadResult){ .tag = batt_m_loader_LoadResult_tag_Ok, .data = { .Ok = _batt_as_ro_slice_m_loader_Module(_batt_mut_slice_sub_m_loader_Module((st->order), INT64_C(0), true, (st->order_cnt), __FILE__, __LINE__)) } });
 }
 
-batt_m_loader_EmbedResult batt_m_loader_collect_embeds([[maybe_unused]] batt_arena *arena, batt_Fs *fs, batt_m_ast_SourceFile main_sf, batt_slice_m_loader_Module mods, batt_text root_dir) {
+batt_m_loader_EmbedResult batt_m_loader_collect_embeds(batt_arena *arena, batt_Fs *fs, batt_m_ast_SourceFile main_sf, batt_slice_m_loader_Module mods, batt_text root_dir) {
     batt_m_loader_EmbedCollector *ec = _batt_new_m_loader_EmbedCollector(arena, ((batt_m_loader_EmbedCollector){ .assets = _batt_new_slice_fill_m_loader_EmbedAsset(arena, batt_m_loader_fn_dummy_embed_asset(arena), INT64_C(8), __FILE__, __LINE__), .cnt = INT64_C(0), .has_err = false, .err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0)), BATT_TEXT("")) }));
     {
         batt_slice_m_loader_Module _batt_it_1 = mods;
@@ -201,7 +201,7 @@ batt_m_loader_EmbedResult batt_m_loader_collect_embeds([[maybe_unused]] batt_are
     return ((batt_m_loader_EmbedResult){ .tag = batt_m_loader_EmbedResult_tag_Ok, .data = { .Ok = _batt_as_ro_slice_m_loader_EmbedAsset(_batt_mut_slice_sub_m_loader_EmbedAsset((ec->assets), INT64_C(0), true, (ec->cnt), __FILE__, __LINE__)) } });
 }
 
-batt_text batt_m_loader_resolve_use_canon([[maybe_unused]] batt_arena *arena, batt_slice_m_loader_Module mods, batt_text owner_pkg, batt_slice_m_ast_UseDecl owner_uses, batt_slice_m_loader_TypeParamBind owner_binds, batt_m_ast_UseDecl u) {
+batt_text batt_m_loader_resolve_use_canon(batt_arena *arena, batt_slice_m_loader_Module mods, batt_text owner_pkg, batt_slice_m_ast_UseDecl owner_uses, batt_slice_m_loader_TypeParamBind owner_binds, batt_m_ast_UseDecl u) {
     batt_text tpkg = (u.pkg_name);
     if (batt_text_len(tpkg) == INT64_C(0)) {
         tpkg = owner_pkg;
@@ -248,7 +248,7 @@ batt_text batt_m_loader_resolve_use_canon([[maybe_unused]] batt_arena *arena, ba
     return BATT_TEXT("");
 }
 
-static batt_m_loader_Module batt_m_loader_fn_dummy_module([[maybe_unused]] batt_arena *arena) {
+static batt_m_loader_Module batt_m_loader_fn_dummy_module(batt_arena *arena) {
     batt_m_diag_Pos zpos = batt_m_diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0));
     batt_slice_m_ast_TypeParamDecl empty_tp = ((batt_slice_m_ast_TypeParamDecl){ .ptr = nullptr, .len = 0 });
     batt_slice_m_loader_TypeParamBind empty_tb = ((batt_slice_m_loader_TypeParamBind){ .ptr = nullptr, .len = 0 });
@@ -261,11 +261,11 @@ static batt_m_loader_Module batt_m_loader_fn_dummy_module([[maybe_unused]] batt_
     return ((batt_m_loader_Module){ .name = BATT_TEXT(""), .pkg_name = BATT_TEXT(""), .mod_name = BATT_TEXT(""), .pkg_dir = BATT_TEXT(""), .type_binds = empty_tb, .header = ((batt_m_ast_HeaderFile){ .filename = BATT_TEXT(""), .platform_pos = zpos, .platform_name = BATT_TEXT(""), .type_params = empty_tp, .uses = empty_u, .types = empty_t, .structs = empty_s, .enums = empty_e, .func_sigs = empty_f }), .files = empty_sf });
 }
 
-static batt_m_loader_LoaderState batt_m_loader_fn_make_loader([[maybe_unused]] batt_arena *arena, batt_text platform_name, batt_m_manifest_PackageGraph graph) {
+static batt_m_loader_LoaderState batt_m_loader_fn_make_loader(batt_arena *arena, batt_text platform_name, batt_m_manifest_PackageGraph graph) {
     return ((batt_m_loader_LoaderState){ .platform_name = platform_name, .graph = graph, .visiting = batt_m_list__T_text_make(arena, INT64_C(16), BATT_TEXT("")), .visited = batt_m_list__T_text_make(arena, INT64_C(32), BATT_TEXT("")), .order = _batt_new_slice_fill_m_loader_Module(arena, batt_m_loader_fn_dummy_module(arena), INT64_C(32), __FILE__, __LINE__), .order_cnt = INT64_C(0), .has_err = false, .err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0)), BATT_TEXT("")) });
 }
 
-static bool batt_m_loader_fn_contains_name([[maybe_unused]] batt_arena *arena, batt_slice_text arr, batt_text name) {
+static bool batt_m_loader_fn_contains_name(batt_arena *, batt_slice_text arr, batt_text name) {
     {
         batt_slice_text _batt_it_8 = arr;
         for (size_t _batt_i_8 = 0; _batt_i_8 < _batt_it_8.len; _batt_i_8++) {
@@ -278,7 +278,7 @@ static bool batt_m_loader_fn_contains_name([[maybe_unused]] batt_arena *arena, b
     return false;
 }
 
-static void batt_m_loader_LoaderState_push_order([[maybe_unused]] batt_arena *arena, [[maybe_unused]] batt_m_loader_LoaderState *self, batt_m_loader_Module m) {
+static void batt_m_loader_LoaderState_push_order(batt_arena *arena, batt_m_loader_LoaderState *self, batt_m_loader_Module m) {
     if ((self->order_cnt) == ((int64_t)((self->order)).len)) {
         int64_t nc = batt_mul_i64(((int64_t)((self->order)).len), INT64_C(2));
         batt_mut_slice_m_loader_Module next = _batt_new_slice_fill_m_loader_Module(arena, batt_m_loader_fn_dummy_module(arena), nc, __FILE__, __LINE__);
@@ -294,14 +294,14 @@ static void batt_m_loader_LoaderState_push_order([[maybe_unused]] batt_arena *ar
     self->order_cnt = batt_add_i64((self->order_cnt), INT64_C(1));
 }
 
-static void batt_m_loader_LoaderState_fail([[maybe_unused]] batt_arena *arena, [[maybe_unused]] batt_m_loader_LoaderState *self, batt_m_diag_Pos pos, batt_text msg) {
+static void batt_m_loader_LoaderState_fail(batt_arena *arena, batt_m_loader_LoaderState *self, batt_m_diag_Pos pos, batt_text msg) {
     if (!((self->has_err))) {
         self->has_err = true;
         self->err = batt_m_diag_make(arena, pos, msg);
     }
 }
 
-static int64_t batt_m_loader_fn_find_pkg_manifest([[maybe_unused]] batt_arena *arena, batt_m_manifest_PackageGraph g, batt_text pkg_name) {
+static int64_t batt_m_loader_fn_find_pkg_manifest(batt_arena *, batt_m_manifest_PackageGraph g, batt_text pkg_name) {
     {
         batt_slice_m_manifest_Manifest _batt_it_10 = (g.packages);
         for (size_t _batt_i_10 = 0; _batt_i_10 < _batt_it_10.len; _batt_i_10++) {
@@ -315,7 +315,7 @@ static int64_t batt_m_loader_fn_find_pkg_manifest([[maybe_unused]] batt_arena *a
     return batt_neg_i64(INT64_C(1));
 }
 
-static bool batt_m_loader_fn_has_dep([[maybe_unused]] batt_arena *arena, batt_m_manifest_Manifest m, batt_text dep_name) {
+static bool batt_m_loader_fn_has_dep(batt_arena *, batt_m_manifest_Manifest m, batt_text dep_name) {
     {
         batt_slice_m_manifest_DepEntry _batt_it_11 = (m.deps);
         for (size_t _batt_i_11 = 0; _batt_i_11 < _batt_it_11.len; _batt_i_11++) {
@@ -328,7 +328,7 @@ static bool batt_m_loader_fn_has_dep([[maybe_unused]] batt_arena *arena, batt_m_
     return false;
 }
 
-static batt_text batt_m_loader_fn_find_header_in_pkg([[maybe_unused]] batt_arena *arena, batt_Fs *fs, batt_m_manifest_Manifest pkg, batt_text mod_name) {
+static batt_text batt_m_loader_fn_find_header_in_pkg(batt_arena *arena, batt_Fs *fs, batt_m_manifest_Manifest pkg, batt_text mod_name) {
     batt_text bh_name = batt_text_join(arena, (const batt_text[]){ mod_name, BATT_TEXT(".bh") }, 2);
     batt_text direct_path = batt_m_strbuf_path_join(arena, (pkg.dir), bh_name);
     {
@@ -352,14 +352,14 @@ static batt_text batt_m_loader_fn_find_header_in_pkg([[maybe_unused]] batt_arena
     return BATT_TEXT("");
 }
 
-static batt_text batt_m_loader_fn_canon_mod_name([[maybe_unused]] batt_arena *arena, batt_text pkg_name, batt_text mod_name) {
+static batt_text batt_m_loader_fn_canon_mod_name(batt_arena *arena, batt_text pkg_name, batt_text mod_name) {
     if (batt_text_len(pkg_name) == INT64_C(0)) {
         return mod_name;
     }
     return batt_text_join(arena, (const batt_text[]){ pkg_name, BATT_TEXT("__"), mod_name }, 3);
 }
 
-static batt_text batt_m_loader_fn_mangle_type_bind([[maybe_unused]] batt_arena *arena, batt_m_loader_TypeParamBind b) {
+static batt_text batt_m_loader_fn_mangle_type_bind(batt_arena *arena, batt_m_loader_TypeParamBind b) {
     batt_m_strbuf_StrBuf s = batt_m_strbuf_make(arena);
     if ((b.target_type).is_mut) {
         batt_m_strbuf_StrBuf_push_text(arena, &(s), BATT_TEXT("mut_"));
@@ -377,7 +377,7 @@ static batt_text batt_m_loader_fn_mangle_type_bind([[maybe_unused]] batt_arena *
     return batt_m_strbuf_StrBuf_to_text(arena, &(s));
 }
 
-static int64_t batt_m_loader_fn_find_bind_by_name([[maybe_unused]] batt_arena *arena, batt_slice_m_loader_TypeParamBind binds, batt_text name) {
+static int64_t batt_m_loader_fn_find_bind_by_name(batt_arena *, batt_slice_m_loader_TypeParamBind binds, batt_text name) {
     {
         batt_slice_m_loader_TypeParamBind _batt_it_15 = binds;
         for (size_t _batt_i_15 = 0; _batt_i_15 < _batt_it_15.len; _batt_i_15++) {
@@ -391,7 +391,7 @@ static int64_t batt_m_loader_fn_find_bind_by_name([[maybe_unused]] batt_arena *a
     return batt_neg_i64(INT64_C(1));
 }
 
-static bool batt_m_loader_fn_type_bind_eq([[maybe_unused]] batt_arena *arena, batt_m_loader_TypeParamBind a, batt_m_loader_TypeParamBind b) {
+static bool batt_m_loader_fn_type_bind_eq(batt_arena *, batt_m_loader_TypeParamBind a, batt_m_loader_TypeParamBind b) {
     if (!(batt_text_eq((a.param_name), (b.param_name)))) {
         return false;
     }
@@ -410,7 +410,7 @@ static bool batt_m_loader_fn_type_bind_eq([[maybe_unused]] batt_arena *arena, ba
     return batt_text_eq(((a.target_type).name), ((b.target_type).name));
 }
 
-static batt_m_loader_TypeParamBind batt_m_loader_fn_resolve_arg_bind([[maybe_unused]] batt_arena *arena, batt_slice_m_loader_Module mods, batt_text owner_pkg, batt_slice_m_ast_UseDecl owner_uses, batt_slice_m_loader_TypeParamBind owner_binds, batt_m_ast_UseTypeArg arg) {
+static batt_m_loader_TypeParamBind batt_m_loader_fn_resolve_arg_bind(batt_arena *arena, batt_slice_m_loader_Module mods, batt_text owner_pkg, batt_slice_m_ast_UseDecl owner_uses, batt_slice_m_loader_TypeParamBind owner_binds, batt_m_ast_UseTypeArg arg) {
     batt_m_ast_TypeExpr te = (arg.typ);
     if (batt_text_len((te.module_name)) > INT64_C(0)) {
         batt_text ref_canon = BATT_TEXT("");
@@ -434,7 +434,7 @@ static batt_m_loader_TypeParamBind batt_m_loader_fn_resolve_arg_bind([[maybe_unu
     return ((batt_m_loader_TypeParamBind){ .param_name = (arg.param_name), .target_mod = BATT_TEXT(""), .target_type = te });
 }
 
-static void batt_m_loader_fn_load_use([[maybe_unused]] batt_arena *arena, batt_Fs *fs, batt_m_loader_LoaderState *st, batt_text owner_pkg_key, batt_m_manifest_Manifest owner_m, batt_slice_m_ast_UseDecl owner_uses, batt_slice_m_loader_TypeParamBind owner_binds, batt_m_ast_UseDecl u) {
+static void batt_m_loader_fn_load_use(batt_arena *arena, batt_Fs *fs, batt_m_loader_LoaderState *st, batt_text owner_pkg_key, batt_m_manifest_Manifest owner_m, batt_slice_m_ast_UseDecl owner_uses, batt_slice_m_loader_TypeParamBind owner_binds, batt_m_ast_UseDecl u) {
     if (st->has_err) {
         return;
     }
@@ -750,18 +750,18 @@ static void batt_m_loader_fn_load_use([[maybe_unused]] batt_arena *arena, batt_F
     batt_m_loader_LoaderState_push_order(arena, st, ((batt_m_loader_Module){ .name = canon, .pkg_name = target_pkg_key, .mod_name = (u.name), .pkg_dir = (target_m.dir), .type_binds = binds, .header = hf, .files = file_slice }));
 }
 
-static batt_m_loader_EmbedAsset batt_m_loader_fn_dummy_embed_asset([[maybe_unused]] batt_arena *arena) {
+static batt_m_loader_EmbedAsset batt_m_loader_fn_dummy_embed_asset(batt_arena *) {
     return ((batt_m_loader_EmbedAsset){ .pkg_name = BATT_TEXT(""), .rel_path = BATT_TEXT(""), .bundle_name = BATT_TEXT(""), .is_empty = true, .is_valid_utf8 = true, .content = BATT_TEXT("") });
 }
 
-static void batt_m_loader_EmbedCollector_fail([[maybe_unused]] batt_arena *arena, [[maybe_unused]] batt_m_loader_EmbedCollector *self, batt_m_diag_Pos pos, batt_text msg) {
+static void batt_m_loader_EmbedCollector_fail(batt_arena *arena, batt_m_loader_EmbedCollector *self, batt_m_diag_Pos pos, batt_text msg) {
     if (!((self->has_err))) {
         self->has_err = true;
         self->err = batt_m_diag_make(arena, pos, msg);
     }
 }
 
-static bool batt_m_loader_fn_is_safe_embed_path([[maybe_unused]] batt_arena *arena, batt_text p) {
+static bool batt_m_loader_fn_is_safe_embed_path(batt_arena *, batt_text p) {
     int64_t n = batt_text_len(p);
     if (n == INT64_C(0)) {
         return false;
@@ -790,7 +790,7 @@ static bool batt_m_loader_fn_is_safe_embed_path([[maybe_unused]] batt_arena *are
     return true;
 }
 
-static batt_text batt_m_loader_fn_sanitize_embed_base([[maybe_unused]] batt_arena *arena, batt_text p) {
+static batt_text batt_m_loader_fn_sanitize_embed_base(batt_arena *arena, batt_text p) {
     batt_text base = batt_m_strbuf_path_base(arena, p);
     batt_m_strbuf_StrBuf b = _batt_call_fn_batt_m_strbuf_with_cap(arena, batt_text_len(base), __FILE__, __LINE__);
     {
@@ -811,7 +811,7 @@ static batt_text batt_m_loader_fn_sanitize_embed_base([[maybe_unused]] batt_aren
     return batt_m_strbuf_StrBuf_to_text(arena, &(b));
 }
 
-static void batt_m_loader_fn_collect_embed_expr([[maybe_unused]] batt_arena *arena, batt_Fs *fs, batt_m_loader_EmbedCollector *ec, batt_text pkg_name, batt_text pkg_dir, const batt_m_ast_Expr *expr) {
+static void batt_m_loader_fn_collect_embed_expr(batt_arena *arena, batt_Fs *fs, batt_m_loader_EmbedCollector *ec, batt_text pkg_name, batt_text pkg_dir, const batt_m_ast_Expr *expr) {
     if (ec->has_err) {
         return;
     }
@@ -1003,7 +1003,7 @@ static void batt_m_loader_fn_collect_embed_expr([[maybe_unused]] batt_arena *are
     }
 }
 
-static void batt_m_loader_fn_collect_embed_block([[maybe_unused]] batt_arena *arena, batt_Fs *fs, batt_m_loader_EmbedCollector *ec, batt_text pkg_name, batt_text pkg_dir, const batt_m_ast_Block *blk) {
+static void batt_m_loader_fn_collect_embed_block(batt_arena *arena, batt_Fs *fs, batt_m_loader_EmbedCollector *ec, batt_text pkg_name, batt_text pkg_dir, const batt_m_ast_Block *blk) {
     {
         batt_slice_m_ast_Stmt _batt_it_54 = (blk->stmts);
         for (size_t _batt_i_54 = 0; _batt_i_54 < _batt_it_54.len; _batt_i_54++) {
@@ -1016,7 +1016,7 @@ static void batt_m_loader_fn_collect_embed_block([[maybe_unused]] batt_arena *ar
     }
 }
 
-static void batt_m_loader_fn_collect_embed_else([[maybe_unused]] batt_arena *arena, batt_Fs *fs, batt_m_loader_EmbedCollector *ec, batt_text pkg_name, batt_text pkg_dir, batt_m_ast_ElseBranch eb) {
+static void batt_m_loader_fn_collect_embed_else(batt_arena *arena, batt_Fs *fs, batt_m_loader_EmbedCollector *ec, batt_text pkg_name, batt_text pkg_dir, batt_m_ast_ElseBranch eb) {
     {
         batt_m_ast_ElseBranch _batt_m_55 = eb;
         switch (_batt_m_55.tag) {
@@ -1046,7 +1046,7 @@ static void batt_m_loader_fn_collect_embed_else([[maybe_unused]] batt_arena *are
     }
 }
 
-static void batt_m_loader_fn_collect_embed_stmt([[maybe_unused]] batt_arena *arena, batt_Fs *fs, batt_m_loader_EmbedCollector *ec, batt_text pkg_name, batt_text pkg_dir, batt_m_ast_Stmt stmt) {
+static void batt_m_loader_fn_collect_embed_stmt(batt_arena *arena, batt_Fs *fs, batt_m_loader_EmbedCollector *ec, batt_text pkg_name, batt_text pkg_dir, batt_m_ast_Stmt stmt) {
     if (ec->has_err) {
         return;
     }
@@ -1178,7 +1178,7 @@ static void batt_m_loader_fn_collect_embed_stmt([[maybe_unused]] batt_arena *are
     }
 }
 
-static void batt_m_loader_fn_collect_embed_contracts([[maybe_unused]] batt_arena *arena, batt_Fs *fs, batt_m_loader_EmbedCollector *ec, batt_text pkg_name, batt_text pkg_dir, batt_slice_m_ast_ContractClause cs) {
+static void batt_m_loader_fn_collect_embed_contracts(batt_arena *arena, batt_Fs *fs, batt_m_loader_EmbedCollector *ec, batt_text pkg_name, batt_text pkg_dir, batt_slice_m_ast_ContractClause cs) {
     {
         batt_slice_m_ast_ContractClause _batt_it_62 = cs;
         for (size_t _batt_i_62 = 0; _batt_i_62 < _batt_it_62.len; _batt_i_62++) {
@@ -1188,7 +1188,7 @@ static void batt_m_loader_fn_collect_embed_contracts([[maybe_unused]] batt_arena
     }
 }
 
-static void batt_m_loader_fn_collect_embed_sf([[maybe_unused]] batt_arena *arena, batt_Fs *fs, batt_m_loader_EmbedCollector *ec, batt_text pkg_name, batt_text pkg_dir, batt_m_ast_SourceFile sf) {
+static void batt_m_loader_fn_collect_embed_sf(batt_arena *arena, batt_Fs *fs, batt_m_loader_EmbedCollector *ec, batt_text pkg_name, batt_text pkg_dir, batt_m_ast_SourceFile sf) {
     {
         batt_slice_m_ast_RefinedTypeDecl _batt_it_63 = (sf.types);
         for (size_t _batt_i_63 = 0; _batt_i_63 < _batt_it_63.len; _batt_i_63++) {

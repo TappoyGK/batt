@@ -26,7 +26,7 @@ extern batt_text batt_m_strbuf_path_dir(batt_arena *arena, batt_text p);
 extern batt_text batt_m_strbuf_path_base(batt_arena *arena, batt_text p);
 extern batt_text batt_m_strbuf_path_trim_ext(batt_arena *arena, batt_text p);
 
-static inline batt_m_strbuf_StrBuf _batt_call_fn_batt_m_strbuf_with_cap([[maybe_unused]] batt_arena *arena, int64_t cap, [[maybe_unused]] const char *_batt_file, [[maybe_unused]] int _batt_line) {
+static inline batt_m_strbuf_StrBuf _batt_call_fn_batt_m_strbuf_with_cap(batt_arena *arena, int64_t cap, [[maybe_unused]] const char *_batt_file, [[maybe_unused]] int _batt_line) {
 #ifndef BATT_NO_CONTRACTS
     _BATT_CONTRACT_AT((cap >= INT64_C(0)), "requires failed: with_cap", _batt_file, _batt_line);
 #endif

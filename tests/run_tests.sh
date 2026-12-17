@@ -1001,7 +1001,7 @@ if clang -std=c23 -fsyntax-only -Wall -Wextra -Wpedantic -Wunreachable-code -Wsh
 else
     fail "generated C23 strict zero warnings"
 fi
-if grep -En '\(void\)[a-zA-Z_]|\bNULL\b|_Alignof\b|<stdbool\.h>' "$WORK"/s1_out/*.c "$WORK"/s1_out/*.h; then
+if grep -En '\(void\)[a-zA-Z_]|\bNULL\b|_Alignof\b|<stdbool\.h>|\[\[maybe_unused\]\] batt_arena' "$WORK"/s1_out/*.c "$WORK"/s1_out/*.h; then
     fail "generated C23 hygiene (legacy C99/C11 idiom found)"
 else
     pass "generated C23 hygiene (no legacy C99/C11 idioms)"

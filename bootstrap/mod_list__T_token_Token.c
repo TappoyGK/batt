@@ -24,7 +24,7 @@ BATT_DEFINE_MUT_SLICE_SUB(m_token_Token, batt_m_token_Token)
 BATT_DEFINE_SLICE_AS_RO(m_token_Token, batt_m_token_Token)
 #endif
 
-batt_m_list__T_token_Token_List batt_m_list__T_token_Token_make([[maybe_unused]] batt_arena *arena, int64_t cap, batt_m_token_Token dummy) {
+batt_m_list__T_token_Token_List batt_m_list__T_token_Token_make(batt_arena *arena, int64_t cap, batt_m_token_Token dummy) {
     int64_t init_cap = cap;
     if (init_cap < INT64_C(4)) {
         init_cap = INT64_C(4);
@@ -32,7 +32,7 @@ batt_m_list__T_token_Token_List batt_m_list__T_token_Token_make([[maybe_unused]]
     return ((batt_m_list__T_token_Token_List){ .data = _batt_new_slice_fill_m_token_Token(arena, dummy, init_cap, __FILE__, __LINE__), .used = INT64_C(0), .dummy = dummy });
 }
 
-void batt_m_list__T_token_Token_List_push([[maybe_unused]] batt_arena *arena, [[maybe_unused]] batt_m_list__T_token_Token_List *self, batt_m_token_Token v) {
+void batt_m_list__T_token_Token_List_push(batt_arena *arena, batt_m_list__T_token_Token_List *self, batt_m_token_Token v) {
     if ((self->used) == ((int64_t)((self->data)).len)) {
         batt_mut_slice_m_token_Token next = _batt_new_slice_fill_m_token_Token(arena, (self->dummy), batt_mul_i64(((int64_t)((self->data)).len), INT64_C(2)), __FILE__, __LINE__);
         {
@@ -47,15 +47,15 @@ void batt_m_list__T_token_Token_List_push([[maybe_unused]] batt_arena *arena, [[
     self->used = batt_add_i64((self->used), INT64_C(1));
 }
 
-batt_m_token_Token batt_m_list__T_token_Token_List_pop([[maybe_unused]] batt_arena *arena, [[maybe_unused]] batt_m_list__T_token_Token_List *self) {
+batt_m_token_Token batt_m_list__T_token_Token_List_pop(batt_arena *, batt_m_list__T_token_Token_List *self) {
     self->used = batt_sub_i64((self->used), INT64_C(1));
     return _batt_mut_slice_get_m_token_Token((self->data), (self->used), __FILE__, __LINE__);
 }
 
-int64_t batt_m_list__T_token_Token_List_len([[maybe_unused]] batt_arena *arena, [[maybe_unused]] const batt_m_list__T_token_Token_List *self) {
+int64_t batt_m_list__T_token_Token_List_len(batt_arena *, const batt_m_list__T_token_Token_List *self) {
     return (self->used);
 }
 
-batt_slice_m_token_Token batt_m_list__T_token_Token_List_slice([[maybe_unused]] batt_arena *arena, [[maybe_unused]] const batt_m_list__T_token_Token_List *self) {
+batt_slice_m_token_Token batt_m_list__T_token_Token_List_slice(batt_arena *, const batt_m_list__T_token_Token_List *self) {
     return _batt_as_ro_slice_m_token_Token(_batt_mut_slice_sub_m_token_Token((self->data), INT64_C(0), true, (self->used), __FILE__, __LINE__));
 }
