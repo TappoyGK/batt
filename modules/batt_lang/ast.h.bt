@@ -62,6 +62,9 @@ struct FieldDecl {
 
 struct StructDecl {
     pos: diag.Pos,
+    is_impl: bool,
+    is_opaque: bool,
+    is_sealed: bool,
     name: text,
     fields: FieldDecl[],
 }
@@ -75,6 +78,9 @@ struct Enumerator {
 
 struct EnumDecl {
     pos: diag.Pos,
+    is_impl: bool,
+    is_opaque: bool,
+    is_sealed: bool,
     name: text,
     items: Enumerator[],
 }
@@ -133,11 +139,6 @@ struct SourceFile {
 }
 
 // EffectFile (.effect.bt) & PlatformFile (.platform.bt)
-struct OpaqueTypeDecl {
-    pos: diag.Pos,
-    name: text,
-}
-
 struct EffectDecl {
     pos: diag.Pos,
     name: text,
@@ -165,7 +166,6 @@ struct OperationDecl {
 }
 
 enum EffectItem {
-    OpaqueType(OpaqueTypeDecl),
     Effect(EffectDecl),
     RefinedType(RefinedTypeDecl),
     Struct(StructDecl),

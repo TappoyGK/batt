@@ -26,7 +26,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 | `u8` | `uint8_t` | `<stdint.h>` |
 | `i64` | `int64_t` | `<stdint.h>` |
 | `text` | `typedef struct { const uint8_t *ptr; size_t len; } batt_text;` | 不変な UTF-8 バイトスライス。文字列リテラルは静的定数と定数長へ変換する |
-| `type T` / `effect E` | `typedef struct batt_<eff>_T batt_<eff>_T;` / `typedef struct batt_<eff>_E batt_<eff>_E;` | 構造体本体はエフェクト側の `.c` で定義する |
+| `effect E` | `typedef struct batt_<eff>_E batt_<eff>_E;` | 構造体本体はエフェクト側の `.c` で定義する |
 | `struct S { f: T, ... }` | `typedef struct <C名> { <T の C 型> f; ... } <C名>;` | 値型としてそのまま渡す |
 | `enum E { V = n, ... }` | `typedef enum <C名> : int32_t { <C名>_V = n, ... } <C名>;` | 整数列挙型。C23 の固定基礎型（`int32_t`）を用いる |
 | `enum E { A(T), B, ... }` | `typedef struct <C名> { <C名>_tag tag; union { ... } data; } <C名>;` | タグ付き列挙型（ADT）。タグは `int32_t` 基礎型付き `enum` |
@@ -83,8 +83,8 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
   - `<effect>.h`: ランタイムおよび各エフェクト（`.effect.bt`）の型・操作プロトタイプ・`extern C {}` 宣言
   - `<platform>.h`: 依存する `<effect>.h` の `#include` および `.platform.bt` の `entry fn` プロトタイプ
   - `_batt_plat.h`: エフェクトの精緻型述語・構造体コンストラクタ・操作契約ラッパー
-  - `mod_<mod>.h`: 当該モジュールの公開型定義、`extern` 関数宣言、公開契約ラッパー、および直接 `use` するモジュールの `#include`
-  - `mod_<mod>.c`: 当該モジュールの非公開型定義、非公開関数・全関数本体、およびオンデマンド生成ヘルパー
+  - `mod_<mod>.h`: 当該モジュールの公開型定義（`sealed` を含む）、`opaque` 型の前方宣言と `batt_keep_ro_*` / `batt_keep_mut_*` プロトタイプ、`extern` 関数宣言、公開契約ラッパー、および直接 `use` するモジュールの `#include`（`opaque` 型の内部フィールドや内部依存はヘッダへ一切露出しないため、実装変更時に利用側の `.o` キャッシュが維持される）
+  - `mod_<mod>.c`: 当該モジュールの非公開型定義・`opaque` 型の本体定義・`opaque` 型のエクスポート `keep` 関数、非公開関数・全関数本体、およびオンデマンド生成ヘルパー
   - `main.c`: メイン `.p.bt` の型定義・関数本体・入口関数定義
 - **オンデマンド補助関数と警告ゼロ生成**: ユーザー定義型のスライス操作（`_batt_slice_get_*` 等）、`new` / `keep` / `inspect` ヘルパーは、翻訳単位内で実際に使用されたものだけをオンデマンド生成する（ヘッダとの重複を防ぐためスライス操作は `#ifndef _BATT_OP_<op>_<key>` でガードする）。また、`return` / `continue` 直後の到達不能な `break;` や `batt_arena_leave` を出力しないことで、生成 C23 全体が `clang -std=c23 -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Werror`・`clang-tidy`・`cppcheck` を警告ゼロで通過する。
 - **複数行文字列リテラルの C 整形**: 途中に `\n` を含む文字列リテラルおよび複数行テンプレートの `batt_text_join` は、現在の文のインデントに合わせて C の隣接文字列リテラルとして複数行整形出力する。

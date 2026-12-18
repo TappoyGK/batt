@@ -139,6 +139,12 @@ batt_text batt_m_batt_lang__token_kind_name(batt_arena *, batt_m_batt_lang__toke
         case batt_m_batt_lang__token_Kind_Impl: {
             return BATT_TEXT("impl");
         }
+        case batt_m_batt_lang__token_Kind_Opaque: {
+            return BATT_TEXT("opaque");
+        }
+        case batt_m_batt_lang__token_Kind_Sealed: {
+            return BATT_TEXT("sealed");
+        }
         case batt_m_batt_lang__token_Kind_Plus: {
             return BATT_TEXT("+");
         }
@@ -291,6 +297,9 @@ batt_m_batt_lang__token_Kind batt_m_batt_lang__token_lookup_ident(batt_arena *, 
     if (batt_text_eq(s, BATT_TEXT("new"))) {
         return batt_m_batt_lang__token_Kind_New;
     }
+    if (batt_text_eq(s, BATT_TEXT("opaque"))) {
+        return batt_m_batt_lang__token_Kind_Opaque;
+    }
     if (batt_text_eq(s, BATT_TEXT("platform"))) {
         return batt_m_batt_lang__token_Kind_Platform;
     }
@@ -302,6 +311,9 @@ batt_m_batt_lang__token_Kind batt_m_batt_lang__token_lookup_ident(batt_arena *, 
     }
     if (batt_text_eq(s, BATT_TEXT("return"))) {
         return batt_m_batt_lang__token_Kind_Return;
+    }
+    if (batt_text_eq(s, BATT_TEXT("sealed"))) {
+        return batt_m_batt_lang__token_Kind_Sealed;
     }
     if (batt_text_eq(s, BATT_TEXT("self"))) {
         return batt_m_batt_lang__token_Kind_Self;

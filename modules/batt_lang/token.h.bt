@@ -48,6 +48,8 @@ enum Kind {
     Param = 41,
     ExternC = 42,
     Impl = 43,
+    Opaque = 44,
+    Sealed = 45,
 
     // Operators and punctuation
     Plus = 50,

@@ -347,10 +347,25 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
-    // 1. Public types of this module
-    emit_named_type_group(#b, prog.types, m.pub_type_ids)
+    // 1. Public types of this module (opaque types: forward decl + keep prototypes only)
+    let mut non_opaque_pub: i64_list.List = i64_list.make(16, 0)
+    for tid in m.pub_type_ids {
+        let nt: checker.NamedType = prog.types[tid]
+        if nt.is_opaque {
+            if nt.kind == checker.TypeKind.IntEnum {
+                b->#push_line("typedef enum #{nt.cname} : int32_t #{nt.cname};")
+            } else {
+                b->#push_line("typedef struct #{nt.cname} #{nt.cname};")
+            }
+            b->#push_line("extern const #{nt.cname} *batt_keep_ro_#{nt.cname}(batt_arena *arena, batt_keep_map *map, const #{nt.cname} *val);")
+            b->#push_line("extern #{nt.cname} *batt_keep_mut_#{nt.cname}(batt_arena *arena, batt_keep_map *map, #{nt.cname} *val);")
+        } else {
+            non_opaque_pub.#push(tid)
+        }
+    }
+    emit_named_type_group(#b, prog.types, non_opaque_pub.slice())
 
-    // 2. Refined type predicate helpers & struct constructors for public types
+    // 2. Refined type predicate helpers & struct constructors for non-opaque public types
     for tid in m.pub_type_ids {
         let nt: checker.NamedType = prog.types[tid]
         if nt.kind == checker.TypeKind.Refined {
@@ -359,7 +374,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     }
     for tid in m.pub_type_ids {
         let nt: checker.NamedType = prog.types[tid]
-        if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
+        if !nt.is_opaque && nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
             em->#emit_struct_ctor(#b, nt)
         }
     }
@@ -391,6 +406,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
 impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text {
     let b: mut sb.StrBuf* = new sb.with_cap(16384)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
+    em->cur_mod_idx = mod_idx
     let m: checker.ModuleInfo = prog.modules[mod_idx]
 
     b->#push_line("#include \"#{plat_header}\"")
@@ -406,16 +422,26 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
-    // Private types of this module
+    // Private types + opaque public type bodies of this module
     let priv_tids: i64[] = private_type_ids(m.all_type_ids, m.pub_type_ids)
-    emit_named_type_group(#b, prog.types, priv_tids)
+    let mut src_tids: i64_list.List = i64_list.make(16, 0)
+    for tid in m.pub_type_ids {
+        if prog.types[tid].is_opaque {
+            src_tids.#push(tid)
+        }
+    }
     for tid in priv_tids {
+        src_tids.#push(tid)
+    }
+    let src_tid_slice: i64[] = src_tids.slice()
+    emit_named_type_group(#b, prog.types, src_tid_slice)
+    for tid in src_tid_slice {
         let nt: checker.NamedType = prog.types[tid]
         if nt.kind == checker.TypeKind.Refined {
             em->#emit_refined_pred(#b, nt)
         }
     }
-    for tid in priv_tids {
+    for tid in src_tid_slice {
         let nt: checker.NamedType = prog.types[tid]
         if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
             em->#emit_struct_ctor(#b, nt)
@@ -449,6 +475,36 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
         }
         let fi: checker.FuncInfo = prog.funcs[fid]
         em->#emit_func_def(#func_buf, fid, fi.is_public)
+    }
+
+    // Exported keep functions for opaque public types of this module
+    for tid in m.pub_type_ids {
+        let nt: checker.NamedType = prog.types[tid]
+        if nt.is_opaque {
+            let vkey: text = em->#register_keep_helper(val_t(tid))
+            func_buf->#push_line("""
+
+                const #{nt.cname} *batt_keep_ro_#{nt.cname}(batt_arena *arena, batt_keep_map *map, const #{nt.cname} *val) {
+                    if (!batt_arena_in_active_lane(arena, val)) { return val; }
+                    const void *existing = batt_keep_map_get(map, val, 0);
+                    if (existing != nullptr) { return (const #{nt.cname} *)existing; }
+                    #{nt.cname} *p = BATT_ARENA_KEEP_NEW(arena, #{nt.cname});
+                    batt_keep_map_put(arena, map, val, 0, p);
+                    *p = #{vkey}(arena, map, *val);
+                    return p;
+                }
+
+                #{nt.cname} *batt_keep_mut_#{nt.cname}(batt_arena *arena, batt_keep_map *map, #{nt.cname} *val) {
+                    if (!batt_arena_in_active_lane(arena, val)) { return val; }
+                    void *existing = batt_keep_map_get(map, val, 0);
+                    if (existing != nullptr) { return (#{nt.cname} *)existing; }
+                    #{nt.cname} *p = BATT_ARENA_KEEP_NEW(arena, #{nt.cname});
+                    batt_keep_map_put(arena, map, val, 0, p);
+                    *p = #{vkey}(arena, map, *val);
+                    return p;
+                }
+                """)
+        }
     }
 
     em->#emit_slice_op_helpers(#b)

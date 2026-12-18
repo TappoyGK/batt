@@ -343,7 +343,7 @@ impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env
     let s: text = cli->inspect()
     cli->#println(s)
     return 0
-}' "'.inspect()' is not supported for opaque or effect types"
+}' "'.inspect()' is not supported for opaque, sealed, or effect types"
 check_err "interp_in_contract" 'platform sys
 fn f(x: i64) -> i64
     requires "#{x}".len() > 0
@@ -1092,9 +1092,9 @@ else
     fail "conflicting h.bt and ph.bt error" "expected error"
 fi
 
-# Effect operation on OpaqueType is rejected (C ops only on effect types)
-mkdir -p "$WORK/op_opaque/eff" "$WORK/op_opaque/plat"
-cat > "$WORK/op_opaque/eff/batt.toml" <<'EOF'
+# Effect operation on non-effect struct is rejected, and bare 'type T' in .effect.bt is rejected
+mkdir -p "$WORK/op_struct/eff" "$WORK/op_struct/plat"
+cat > "$WORK/op_struct/eff/batt.toml" <<'EOF'
 [package]
 name = "op_eff"
 version = "0.1.0"
@@ -1104,13 +1104,13 @@ kind = "effect"
 def = "op_eff.effect.bt"
 impl = ["dummy.c"]
 EOF
-cat > "$WORK/op_opaque/eff/op_eff.effect.bt" <<'EOF'
-type Handle
+cat > "$WORK/op_struct/eff/op_eff.effect.bt" <<'EOF'
+struct Handle { x: i64 }
 effect Cli
 fn Handle.bad() -> i64
 EOF
-printf '' > "$WORK/op_opaque/eff/dummy.c"
-cat > "$WORK/op_opaque/plat/batt.toml" <<'EOF'
+printf '' > "$WORK/op_struct/eff/dummy.c"
+cat > "$WORK/op_struct/plat/batt.toml" <<'EOF'
 [package]
 name = "op_plat"
 version = "0.1.0"
@@ -1123,12 +1123,12 @@ impl = ["dummy.c"]
 [dependencies.op_eff]
 path = "../eff"
 EOF
-cat > "$WORK/op_opaque/plat/op_plat.platform.bt" <<'EOF'
+cat > "$WORK/op_struct/plat/op_plat.platform.bt" <<'EOF'
 use op_eff
 entry fn app_main(c: mut op_eff.Cli*;) -> i64
 EOF
-printf '' > "$WORK/op_opaque/plat/dummy.c"
-cat > "$WORK/op_opaque/batt.toml" <<'EOF'
+printf '' > "$WORK/op_struct/plat/dummy.c"
+cat > "$WORK/op_struct/batt.toml" <<'EOF'
 [package]
 name = "op_app"
 version = "0.1.0"
@@ -1141,19 +1141,260 @@ platform = "op_plat"
 [dependencies.op_plat]
 path = "plat"
 EOF
-cat > "$WORK/op_opaque/main.p.bt" <<'EOF'
+cat > "$WORK/op_struct/main.p.bt" <<'EOF'
 platform op_plat
 impl fn app_main(_: mut op_eff.Cli*;) -> i64 { return 0 }
 EOF
 set +e
-opq_out="$("$BATT" check "$WORK/op_opaque" 2>&1)"
+opq_out="$("$BATT" check "$WORK/op_struct" 2>&1)"
 opq_rc=$?
 set -e
 if [ "$opq_rc" -ne 0 ]; then
-    assert_contains "check-err:op_on_opaque" "$opq_out" "platform operations can only be declared on effect types"
+    assert_contains "check-err:op_on_non_effect" "$opq_out" "platform operations can only be declared on effect types"
 else
-    fail "check-err:op_on_opaque" "expected error"
+    fail "check-err:op_on_non_effect" "expected error"
 fi
+check_parse_err "effect_opaque_type" ".effect.bt" 'type Handle\n' "opaque 'type' is not allowed in '.effect.bt'"
+
+# opaque struct / opaque enum + cross-module keep + C header isolation
+make_sys_pkg "$WORK/opaque_mod" "main.p.bt"
+cat > "$WORK/opaque_mod/box.h.bt" <<'EOF'
+opaque struct Counter
+opaque enum Mode
+
+fn make_counter(init: i64) -> mut Counter*
+fn Counter.#inc()
+fn Counter.get() -> i64
+
+fn make_mode(v: i64) -> mut Mode*
+fn Mode.val() -> i64
+EOF
+cat > "$WORK/opaque_mod/box.bt" <<'EOF'
+impl struct Counter {
+    cur: i64,
+    label: text,
+}
+
+impl enum Mode {
+    Off,
+    On(i64),
+}
+
+impl fn make_counter(init: i64) -> mut Counter* {
+    return new Counter { cur: init, label: "cnt:#{init}" }
+}
+
+impl fn Counter.#inc() {
+    self->cur = self->cur + 1
+}
+
+impl fn Counter.get() -> i64 {
+    return self->cur
+}
+
+impl fn make_mode(v: i64) -> mut Mode* {
+    if v == 0 {
+        return new Mode.Off
+    }
+    return new Mode.On(v)
+}
+
+impl fn Mode.val() -> i64 {
+    match *self {
+        Mode.Off => { return 0 }
+        Mode.On(n) => { return n }
+    }
+}
+EOF
+cat > "$WORK/opaque_mod/main.p.bt" <<'EOF'
+platform sys
+use box
+
+fn build_in_arena() -> mut box.Counter* {
+    arena {
+        let c: mut box.Counter* = box.make_counter(10)
+        c->#inc()
+        return keep c
+    }
+}
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let c: mut box.Counter* = build_in_arena()
+    c->#inc()
+    let m: mut box.Mode* = box.make_mode(42)
+    cli->#println("c=#{c->get()} m=#{m->val()}")
+    return 0
+}
+EOF
+op_run_out="$("$BATT" run "$WORK/opaque_mod")"
+assert_eq "opaque struct/enum runtime + cross-module keep" "$op_run_out" "c=12 m=42"
+"$BATT" emit -o "$WORK/opaque_emit" "$WORK/opaque_mod"
+assert_contains "opaque C header forward decl" "$(cat "$WORK/opaque_emit/mod_box.h")" "typedef struct batt_m_box_Counter batt_m_box_Counter;"
+if grep -q "int64_t cur;" "$WORK/opaque_emit/mod_box.h"; then
+    fail "opaque C header hides fields" "found private field in mod_box.h"
+else
+    pass "opaque C header hides fields"
+fi
+
+# opaque error checks
+cp -r "$WORK/opaque_mod" "$WORK/opaque_err_val"
+cat > "$WORK/opaque_err_val/main.p.bt" <<'EOF'
+platform sys
+use box
+fn bad(c: box.Counter) -> i64 { return c.get() }
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
+EOF
+set +e; oev_out="$("$BATT" check "$WORK/opaque_err_val" 2>&1)"; oev_rc=$?; set -e
+if [ "$oev_rc" -ne 0 ]; then assert_contains "check-err:opaque_by_value" "$oev_out" "can only be used behind a pointer"; else fail "check-err:opaque_by_value" "expected error"; fi
+
+cp -r "$WORK/opaque_mod" "$WORK/opaque_err_deref"
+cat > "$WORK/opaque_err_deref/main.p.bt" <<'EOF'
+platform sys
+use box
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let c: mut box.Counter* = box.make_counter(1)
+    let _x = *c
+    return 0
+}
+EOF
+set +e; oed_out="$("$BATT" check "$WORK/opaque_err_deref" 2>&1)"; oed_rc=$?; set -e
+if [ "$oed_rc" -ne 0 ]; then assert_contains "check-err:opaque_deref" "$oed_out" "cannot dereference pointer to opaque type"; else fail "check-err:opaque_deref" "expected error"; fi
+
+cp -r "$WORK/opaque_mod" "$WORK/opaque_err_field"
+cat > "$WORK/opaque_err_field/main.p.bt" <<'EOF'
+platform sys
+use box
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let c: mut box.Counter* = box.make_counter(1)
+    return c->cur
+}
+EOF
+set +e; oef_out="$("$BATT" check "$WORK/opaque_err_field" 2>&1)"; oef_rc=$?; set -e
+if [ "$oef_rc" -ne 0 ]; then assert_contains "check-err:opaque_field" "$oef_out" "cannot access field"; else fail "check-err:opaque_field" "expected error"; fi
+
+cp -r "$WORK/opaque_mod" "$WORK/opaque_err_inspect"
+cat > "$WORK/opaque_err_inspect/main.p.bt" <<'EOF'
+platform sys
+use box
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let c: mut box.Counter* = box.make_counter(1)
+    cli->#println(c->inspect())
+    return 0
+}
+EOF
+set +e; oei_out="$("$BATT" check "$WORK/opaque_err_inspect" 2>&1)"; oei_rc=$?; set -e
+if [ "$oei_rc" -ne 0 ]; then assert_contains "check-err:opaque_inspect" "$oei_out" "'.inspect()' is not supported"; else fail "check-err:opaque_inspect" "expected error"; fi
+
+cp -r "$WORK/opaque_mod" "$WORK/opaque_err_noimpl"
+sed 's/^impl struct Counter/struct Counter/' "$WORK/opaque_mod/box.bt" > "$WORK/opaque_err_noimpl/box.bt"
+set +e; oen_out="$("$BATT" check "$WORK/opaque_err_noimpl" 2>&1)"; oen_rc=$?; set -e
+if [ "$oen_rc" -ne 0 ]; then assert_contains "check-err:opaque_missing_impl_kw" "$oen_out" "must be marked with 'impl'"; else fail "check-err:opaque_missing_impl_kw" "expected error"; fi
+
+# sealed struct / sealed enum value usage + encapsulation checks
+make_sys_pkg "$WORK/sealed_mod" "main.p.bt"
+cat > "$WORK/sealed_mod/tok.h.bt" <<'EOF'
+sealed struct Id {
+    raw: i64,
+}
+
+sealed enum State {
+    Ready,
+    Done(i64),
+}
+
+fn make_id(n: i64) -> Id
+fn Id.value() -> i64
+fn make_state(n: i64) -> State
+fn State.code() -> i64
+EOF
+cat > "$WORK/sealed_mod/tok.bt" <<'EOF'
+impl fn make_id(n: i64) -> Id {
+    return Id { raw: n }
+}
+
+impl fn Id.value() -> i64 {
+    return self->raw
+}
+
+impl fn make_state(n: i64) -> State {
+    if n == 0 { return State.Ready }
+    return State.Done(n)
+}
+
+impl fn State.code() -> i64 {
+    match *self {
+        State.Ready => { return 0 }
+        State.Done(v) => { return v }
+    }
+}
+EOF
+cat > "$WORK/sealed_mod/main.p.bt" <<'EOF'
+platform sys
+use tok
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let ids: tok.Id[] = new [tok.make_id(7), tok.make_id(8)]
+    let id0: tok.Id = ids[0]
+    let id1: tok.Id = ids[1]
+    let st: tok.State = tok.make_state(99)
+    cli->#println("ids=#{id0.value()},#{id1.value()} st=#{st.code()}")
+    return 0
+}
+EOF
+sd_run_out="$("$BATT" run "$WORK/sealed_mod")"
+assert_eq "sealed struct/enum value + slice runtime" "$sd_run_out" "ids=7,8 st=99"
+
+cp -r "$WORK/sealed_mod" "$WORK/sealed_err_field"
+cat > "$WORK/sealed_err_field/main.p.bt" <<'EOF'
+platform sys
+use tok
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let id: tok.Id = tok.make_id(1)
+    return id.raw
+}
+EOF
+set +e; sef_out="$("$BATT" check "$WORK/sealed_err_field" 2>&1)"; sef_rc=$?; set -e
+if [ "$sef_rc" -ne 0 ]; then assert_contains "check-err:sealed_field" "$sef_out" "cannot access field"; else fail "check-err:sealed_field" "expected error"; fi
+
+cp -r "$WORK/sealed_mod" "$WORK/sealed_err_lit"
+cat > "$WORK/sealed_err_lit/main.p.bt" <<'EOF'
+platform sys
+use tok
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let id: tok.Id = tok.Id { raw: 1 }
+    return id.value()
+}
+EOF
+set +e; sel_out="$("$BATT" check "$WORK/sealed_err_lit" 2>&1)"; sel_rc=$?; set -e
+if [ "$sel_rc" -ne 0 ]; then assert_contains "check-err:sealed_struct_lit" "$sel_out" "cannot construct opaque or sealed struct"; else fail "check-err:sealed_struct_lit" "expected error"; fi
+
+cp -r "$WORK/sealed_mod" "$WORK/sealed_err_match"
+cat > "$WORK/sealed_err_match/main.p.bt" <<'EOF'
+platform sys
+use tok
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let st: tok.State = tok.make_state(1)
+    match st {
+        tok.State.Ready => { return 0 }
+        tok.State.Done(v) => { return v }
+    }
+}
+EOF
+set +e; sem_out="$("$BATT" check "$WORK/sealed_err_match" 2>&1)"; sem_rc=$?; set -e
+if [ "$sem_rc" -ne 0 ]; then assert_contains "check-err:sealed_enum_match" "$sem_out" "cannot match on opaque or sealed enum"; else fail "check-err:sealed_enum_match" "expected error"; fi
+
+cp -r "$WORK/sealed_mod" "$WORK/sealed_err_inspect"
+cat > "$WORK/sealed_err_inspect/main.p.bt" <<'EOF'
+platform sys
+use tok
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let id: tok.Id = tok.make_id(1)
+    cli->#println(id.inspect())
+    return 0
+}
+EOF
+set +e; sei_out="$("$BATT" check "$WORK/sealed_err_inspect" 2>&1)"; sei_rc=$?; set -e
+if [ "$sei_rc" -ne 0 ]; then assert_contains "check-err:sealed_inspect" "$sei_out" "'.inspect()' is not supported"; else fail "check-err:sealed_inspect" "expected error"; fi
 
 # keep graph preservation: cycles, DAG sharing, parent-lane sharing, nested arena
 make_sys_pkg "$WORK/keep_graph" "main.p.bt"

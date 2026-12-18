@@ -401,6 +401,21 @@ fn Emitter.#register_new_helper(t: checker.Type) -> text {
     return "_batt_new_#{key}"
 }
 
+fn Emitter.is_external_opaque_ptr(t: checker.Type) -> bool {
+    if !t.is_ptr || t.type_id < 0 {
+        return false
+    }
+    let u: i64 = underlying_tid(self->prog.types, t.type_id)
+    let nt: checker.NamedType = self->prog.types[u]
+    if !nt.is_opaque {
+        return false
+    }
+    if self->cur_mod_idx < 0 {
+        return true
+    }
+    return !self->prog.modules[self->cur_mod_idx].name.eq(nt.module_name)
+}
+
 fn Emitter.#register_keep_helper(t: checker.Type) -> text {
     let key: text = type_helper_key(self->prog.types, t)
     for i in 0..<self->keep_helper_cnt {
@@ -421,7 +436,9 @@ fn Emitter.#register_keep_helper(t: checker.Type) -> text {
     self->keep_helper_cnt = self->keep_helper_cnt + 1
 
     if t.is_ptr || t.is_slice {
-        self->#register_keep_helper(val_t(t.type_id))
+        if !self->is_external_opaque_ptr(t) {
+            self->#register_keep_helper(val_t(t.type_id))
+        }
     } else if t.type_id >= 0 {
         let u: i64 = underlying_tid(self->prog.types, t.type_id)
         let nt: checker.NamedType = self->prog.types[u]
@@ -491,21 +508,32 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
                     return (#{ct}){ .ptr = p, .len = val.len };
                 """)
         } else if t.is_ptr {
-            let elem_t: checker.Type = val_t(t.type_id)
-            let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
-            let elem_key: text = type_helper_key(self->prog.types, elem_t)
-            let mut ex_decl: text = "const void *existing"
-            if t.is_mut { ex_decl = "void *existing" }
-            b->#push_line("""
-                static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
-                    if (!batt_arena_in_active_lane(arena, val)) { return val; }
-                    #{ex_decl} = batt_keep_map_get(map, val, 0);
-                    if (existing != nullptr) { return (#{ct})existing; }
-                    #{elem_ct} *p = BATT_ARENA_KEEP_NEW(arena, #{elem_ct});
-                    batt_keep_map_put(arena, map, val, 0, p);
-                    *p = _batt_keep_#{elem_key}(arena, map, *val);
-                    return p;
-                """)
+            if self->is_external_opaque_ptr(t) {
+                let u: i64 = underlying_tid(self->prog.types, t.type_id)
+                let nt: checker.NamedType = self->prog.types[u]
+                let mut kfn: text = "batt_keep_ro_#{nt.cname}"
+                if t.is_mut { kfn = "batt_keep_mut_#{nt.cname}" }
+                b->#push_line("""
+                    static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
+                        return #{kfn}(arena, map, val);
+                    """)
+            } else {
+                let elem_t: checker.Type = val_t(t.type_id)
+                let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
+                let elem_key: text = type_helper_key(self->prog.types, elem_t)
+                let mut ex_decl: text = "const void *existing"
+                if t.is_mut { ex_decl = "void *existing" }
+                b->#push_line("""
+                    static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
+                        if (!batt_arena_in_active_lane(arena, val)) { return val; }
+                        #{ex_decl} = batt_keep_map_get(map, val, 0);
+                        if (existing != nullptr) { return (#{ct})existing; }
+                        #{elem_ct} *p = BATT_ARENA_KEEP_NEW(arena, #{elem_ct});
+                        batt_keep_map_put(arena, map, val, 0, p);
+                        *p = _batt_keep_#{elem_key}(arena, map, *val);
+                        return p;
+                    """)
+            }
         } else {
             let u: i64 = underlying_tid(self->prog.types, t.type_id)
             let nt: checker.NamedType = self->prog.types[u]
@@ -583,7 +611,7 @@ fn Emitter.#register_inspect_helper(t: checker.Type) -> text {
     } else if t.is_ptr {
         let u: i64 = underlying_tid(self->prog.types, t.type_id)
         let knd: checker.TypeKind = self->prog.types[u].kind
-        if knd != checker.TypeKind.Opaque && knd != checker.TypeKind.Effect {
+        if knd != checker.TypeKind.Effect && !self->is_external_opaque_ptr(t) {
             self->#register_inspect_helper(val_t(t.type_id))
         }
     } else if t.type_id >= 0 {
@@ -639,7 +667,7 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
         } else if t.is_ptr {
             let u: i64 = underlying_tid(self->prog.types, t.type_id)
             let knd: checker.TypeKind = self->prog.types[u].kind
-            if knd == checker.TypeKind.Opaque || knd == checker.TypeKind.Effect {
+            if knd == checker.TypeKind.Effect || self->is_external_opaque_ptr(t) {
                 b->#push_line("""
                     static batt_text _batt_inspect_#{h.key}(batt_arena *, #{ct}) {
                         return BATT_TEXT("<opaque>");

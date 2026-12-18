@@ -7,7 +7,6 @@ enum TypeKind {
     U8 = 1,
     I64 = 2,
     Text = 3,
-    Opaque = 4,
     Effect = 5,
     Struct = 6,
     IntEnum = 7,
@@ -66,6 +65,8 @@ struct NamedType {
     cname: text,
     slice_key: text,
     kind: TypeKind,
+    is_opaque: bool,
+    is_sealed: bool,
     base_id: i64, // -1 if not Refined
     has_refined_decl: bool,
     refined_decl: ast.RefinedTypeDecl,
