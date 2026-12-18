@@ -1,0 +1,3 @@
+use loc_io
+
+entry fn loc_main(c: mut loc_io.Cli*, f: mut loc_io.Fs*;) -> loc_io.LocStatus

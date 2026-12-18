@@ -1,0 +1,11 @@
+[package]
+name = "loc"
+version = "0.1.0"
+kind = "platform"
+
+[platform]
+def = "loc.platform.bt"
+impl = ["impl/loc.c"]
+
+[dependencies.loc_io]
+path = "effect"

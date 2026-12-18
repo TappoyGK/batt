@@ -1,16 +1,32 @@
-platform sys
-use ast
-use checker
-use diag
-use strbuf as sb
+use batt_lang.ast
+use batt_lang.checker
+use util.diag
+use batt_lang.loader
+use util.strbuf as sb
+use util.list(T = i64) as i64_list
+use util.list(T = text) as text_list
+
+fn extract_raw_mods(prog: checker.CheckedProgram) -> loader.Module[] {
+    if prog.modules.len() == 0 {
+        let empty: loader.Module[] = new []
+        return empty
+    }
+    let out: mut loader.Module[] = new [prog.modules[0].mod_ast; prog.modules.len()]
+    for i, m in prog.modules {
+        out[i] = m.mod_ast
+    }
+    return out[0:prog.modules.len()]
+}
 
 fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
     let empty_u: UseMapEntry[] = new []
     let empty_r: RenameEntry[] = new []
     let dummy_sv: ScopeVar = ScopeVar { name: "", typ: void_t(), scope_level: 0 }
     let dummy_he: HelperEntry = HelperEntry { key: "", typ: void_t() }
+    let dummy_so: SliceOpEntry = SliceOpEntry { op: "", macro_name: "", type_id: -1 }
     return new Emitter {
         prog: prog,
+        raw_mods: extract_raw_mods(prog),
         emit_lines: emit_lines,
         cur_mod_idx: -1,
         cur_uses: empty_u,
@@ -24,15 +40,87 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         renames: empty_r,
         match_seq: 0,
         arena_seq: 0,
-        arena_marks: new [""; 16],
-        arena_mark_cnt: 0,
-        loop_arena_depths: new [0; 16],
-        loop_depth: 0,
+        arena_marks: new text_list.make(16, ""),
+        loop_arena_depths: new i64_list.make(16, 0),
         new_helpers: new [dummy_he; 32],
         new_helper_cnt: 0,
         keep_helpers: new [dummy_he; 32],
         keep_helper_cnt: 0,
+        inspect_helpers: new [dummy_he; 32],
+        inspect_helper_cnt: 0,
+        slice_op_helpers: new [dummy_so; 32],
+        slice_op_cnt: 0,
+        embed_helpers: new i64_list.make(16, 0),
+        in_anon_fn: false,
+        anon_fn_seq: 0,
+        anon_fns: sb.with_cap(256),
+        fnval_thunks: new i64_list.make(8, 0),
+        cur_indent: "    ",
     }
+}
+
+fn is_c_ident_char(ch: u8) -> bool {
+    let v: i64 = ch.to_i64()
+    return (v >= 65 && v <= 90) || (v >= 97 && v <= 122) || (v >= 48 && v <= 57) || ch == '_'
+}
+
+fn uses_c_ident(code: text, ident: text) -> bool {
+    let n: i64 = code.len()
+    let m: i64 = ident.len()
+    if m == 0 || n < m {
+        return false
+    }
+    let mut in_str: bool = false
+    let mut in_chr: bool = false
+    let mut esc: bool = false
+    for i in 0..<n {
+        let ch: u8 = code.byte(i)
+        if in_str {
+            if esc {
+                esc = false
+            } else if ch == '\\' {
+                esc = true
+            } else if ch == '"' {
+                in_str = false
+            }
+            continue
+        }
+        if in_chr {
+            if esc {
+                esc = false
+            } else if ch == '\\' {
+                esc = true
+            } else if ch == '\'' {
+                in_chr = false
+            }
+            continue
+        }
+        if ch == '"' {
+            in_str = true
+            continue
+        }
+        if ch == '\'' {
+            in_chr = true
+            continue
+        }
+        if i <= n - m && ch == ident.byte(0) {
+            let mut ok: bool = true
+            for k in 1..<m {
+                if code.byte(i + k) != ident.byte(k) {
+                    ok = false
+                    break
+                }
+            }
+            if ok {
+                let before_ok: bool = i == 0 || !is_c_ident_char(code.byte(i - 1))
+                let after_ok: bool = i + m == n || !is_c_ident_char(code.byte(i + m))
+                if before_ok && after_ok {
+                    return true
+                }
+            }
+        }
+    }
+    return false
 }
 
 fn Emitter.#emit_func_wrapper(b: mut sb.StrBuf*, fi_idx: i64) {
@@ -41,85 +129,158 @@ fn Emitter.#emit_func_wrapper(b: mut sb.StrBuf*, fi_idx: i64) {
     self->cur_ret_type = fi.sig.return_type
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
-    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi))
+    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false)
     let arg_names: text = format_arg_names(fi.decl.sig, func_leading_args(fi))
     let ret_ct: text = c_resolved_return_type(self->prog.types, fi.sig)
-    b->#push_text("static inline ")
-    b->#push_text(ret_ct)
-    b->#push_text(" _batt_call_fn_")
-    b->#push_text(fi.cname)
-    b->#push_byte('(')
-    b->#push_text(fp.params_str)
-    b->#push_line(", const char *_batt_file, int _batt_line) {")
-    b->#push_line("    (void)_batt_file;")
-    b->#push_line("    (void)_batt_line;")
+    b->#push_line("""
+        #ifdef BATT_NO_CONTRACTS
+        static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *, int) {
+        """)
+    if !fi.sig.has_return {
+        b->#push_line("    #{fi.cname}(#{arg_names});")
+    } else {
+        b->#push_line("    return #{fi.cname}(#{arg_names});")
+    }
+    b->#push_line("""
+        }
+        #else
+        static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
+        """)
     self->#emit_param_refinements(#b, fi.decl.sig, fi.sig, true, "    ")
     self->#emit_func_contracts(#b, fi, false, true, "    ")
     if !fi.sig.has_return {
-        b->#push_text("    ")
-        b->#push_text(fi.cname)
-        b->#push_byte('(')
-        b->#push_text(arg_names)
-        b->#push_line(");")
+        b->#push_line("    #{fi.cname}(#{arg_names});")
     } else {
-        b->#push_text("    return ")
-        b->#push_text(fi.cname)
-        b->#push_byte('(')
-        b->#push_text(arg_names)
-        b->#push_line(");")
+        b->#push_line("    return #{fi.cname}(#{arg_names});")
     }
-    b->#push_line("}")
-    b->#push_byte('\n')
+    b->#push_line("""
+        }
+        #endif
+
+        """)
+}
+
+fn strip_contract_lines(code: text) -> text {
+    let out: mut sb.StrBuf* = sb.with_cap(code.len())
+    let n: i64 = code.len()
+    let mut start: i64 = 0
+    while start < n {
+        let mut end: i64 = start
+        while end < n && code.byte(end) != '\n' {
+            end = end + 1
+        }
+        let line: text = code[start:end]
+        if !uses_c_ident(line, "_BATT_CONTRACT") && !uses_c_ident(line, "_BATT_CONTRACT_AT") {
+            out->#push_line(line)
+        }
+        start = end + 1
+    }
+    return out->to_text()
 }
 
 fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
     let fi: checker.FuncInfo = self->prog.funcs[fi_idx]
     self->cur_func_id = fi_idx
     self->cur_ret_type = fi.sig.return_type
-    self->arena_mark_cnt = 0
-    self->loop_depth = 0
+    self->arena_marks = new text_list.make(16, "")
+    self->loop_arena_depths = new i64_list.make(16, 0)
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
 
-    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi))
-    push_line_directive(#b, self->emit_lines, fi.decl.pos.file, fi.decl.pos.line)
-    if !is_extern {
-        b->#push_text("static ")
-    }
-    b->#push_text(c_resolved_return_type(self->prog.types, fi.sig))
-    b->#push_byte(' ')
-    b->#push_text(fi.cname)
-    b->#push_byte('(')
-    b->#push_text(fp.params_str)
-    b->#push_line(") {")
-    b->#push_line("    (void)arena;")
-    if fi.recv_type_id >= 0 {
-        b->#push_line("    (void)self;")
-    }
-    let mut ui: i64 = 0
-    while ui < fp.unused_names.len() {
-        b->#push_text("    (void)")
-        b->#push_text(fp.unused_names[ui])
-        b->#push_line(";")
-        ui = ui + 1
-    }
+    let body_b: mut sb.StrBuf* = sb.with_cap(512)
     if fi.is_entry {
-        self->#emit_param_refinements(#b, fi.decl.sig, fi.sig, false, "    ")
-        self->#emit_func_contracts(#b, fi, false, false, "    ")
+        self->#emit_param_refinements(#body_b, fi.decl.sig, fi.sig, false, "    ")
+        self->#emit_func_contracts(#body_b, fi, false, false, "    ")
     }
-    let mut si: i64 = 0
-    while si < fi.decl.body->stmts.len() {
-        self->#emit_stmt(#b, fi.decl.body->stmts[si], "    ")
-        si = si + 1
+    for st in fi.decl.body->stmts {
+        self->#emit_stmt(#body_b, st, "    ")
     }
     if !fi.sig.has_return && func_has_ensures(self->prog, fi) {
-        self->#emit_func_contracts(#b, fi, true, false, "    ")
+        self->#emit_func_contracts(#body_b, fi, true, false, "    ")
     }
+    let body_str: text = body_b->to_text()
+
+    let use_arena: bool = uses_c_ident(body_str, "arena")
+    let use_self: bool = fi.recv_type_id >= 0 && uses_c_ident(body_str, "self")
+    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param_used(self->prog.types, fi, use_arena, use_self), true)
+    let body_nc: text = strip_contract_lines(body_str)
+    let use_arena_nc: bool = uses_c_ident(body_nc, "arena")
+    let use_self_nc: bool = fi.recv_type_id >= 0 && uses_c_ident(body_nc, "self")
+    push_line_directive(#b, self->emit_lines, fi.decl.pos.file, fi.decl.pos.line)
+    let mut storage: text = ""
+    if !is_extern {
+        storage = "static "
+    }
+    let ret_c: text = c_resolved_return_type(self->prog.types, fi.sig)
+    if use_arena != use_arena_nc || use_self != use_self_nc {
+        let fp_nc: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param_used(self->prog.types, fi, use_arena_nc, use_self_nc), true)
+        b->#push_line("""
+            #ifdef BATT_NO_CONTRACTS
+            #{storage}#{ret_c} #{fi.cname}(#{fp_nc.params_str}) {
+            #else
+            #{storage}#{ret_c} #{fi.cname}(#{fp.params_str}) {
+            #endif
+            """)
+    } else {
+        b->#push_line("#{storage}#{ret_c} #{fi.cname}(#{fp.params_str}) {")
+    }
+    b->#push_text(body_str)
     b->#push_line("}")
 }
 
-fn emit_common_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> text {
-    let b: mut sb.StrBuf* = new sb.with_cap(16384)
+fn contains_i64(ids: i64[], target: i64) -> bool {
+    for id in ids {
+        if id == target { return true }
+    }
+    return false
+}
+
+fn private_type_ids(all_ids: i64[], pub_ids: i64[]) -> i64[] {
+    if all_ids.len() == pub_ids.len() {
+        let empty: i64[] = new []
+        return empty
+    }
+    let out: mut i64[] = new [0; all_ids.len()]
+    let mut cnt: i64 = 0
+    for id in all_ids {
+        if !contains_i64(pub_ids, id) {
+            out[cnt] = id
+            cnt = cnt + 1
+        }
+    }
+    return out[0:cnt]
+}
+
+fn emit_include_if_new(b: mut sb.StrBuf*, uname: text, emitted: mut text[], emitted_cnt: mut i64*) {
+    if uname.len() == 0 {
+        return
+    }
+    let cnt: i64 = *emitted_cnt
+    for k in 0..<cnt {
+        if emitted[k].eq(uname) {
+            return
+        }
+    }
+    b->#push_line("#include \"mod_#{uname}.h\"")
+    emitted[cnt] = uname
+    *emitted_cnt = cnt + 1
+}
+
+fn emit_bind_includes(b: mut sb.StrBuf*, binds: loader.TypeParamBind[], emitted: mut text[], emitted_cnt: mut i64*) {
+    for tb in binds {
+        emit_include_if_new(#b, tb.target_mod, #emitted, #emitted_cnt)
+    }
+}
+
+fn emit_use_includes(b: mut sb.StrBuf*, raw_mods: loader.Module[], owner_pkg: text, owner_binds: loader.TypeParamBind[], uses: ast.UseDecl[], emitted: mut text[], emitted_cnt: mut i64*) {
+    for u in uses {
+        let uname: text = loader.resolve_use_canon(raw_mods, owner_pkg, uses, owner_binds, u)
+        emit_include_if_new(#b, uname, #emitted, #emitted_cnt)
+    }
+}
+
+impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> text {
+    let b: mut sb.StrBuf* = sb.with_cap(8192)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
 
     b->#push_line("#pragma once")
@@ -131,314 +292,330 @@ fn emit_common_header(prog: checker.CheckedProgram, header_name: text, emit_line
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
-    // 1. Module types in topological order (main types stay private to main.c)
-    let mut mi: i64 = 0
-    while mi < prog.modules.len() {
-        emit_named_type_group(#b, prog.types, prog.modules[mi].all_type_ids)
-        mi = mi + 1
-    }
-
-    // 2. Refined type predicate helpers for platform & modules
-    let mut pti: i64 = 0
-    while pti < prog.platform_type_ids.len() {
-        let nt: checker.NamedType = prog.types[prog.platform_type_ids[pti]]
+    // 1. Platform refined type predicate helpers
+    for pid in prog.platform_type_ids {
+        let nt: checker.NamedType = prog.types[pid]
         if nt.kind == checker.TypeKind.Refined {
             em->#emit_refined_pred(#b, nt)
         }
-        pti = pti + 1
-    }
-    let mut m2: i64 = 0
-    while m2 < prog.modules.len() {
-        let tids: i64[] = prog.modules[m2].all_type_ids
-        let mut t2: i64 = 0
-        while t2 < tids.len() {
-            let nt: checker.NamedType = prog.types[tids[t2]]
-            if nt.kind == checker.TypeKind.Refined {
-                em->#emit_refined_pred(#b, nt)
-            }
-            t2 = t2 + 1
-        }
-        m2 = m2 + 1
     }
 
-    // 3. Struct constructors for platform & modules
-    let mut ps: i64 = 0
-    while ps < prog.platform_type_ids.len() {
-        let nt: checker.NamedType = prog.types[prog.platform_type_ids[ps]]
+    // 2. Platform struct constructors with refined fields
+    for pid in prog.platform_type_ids {
+        let nt: checker.NamedType = prog.types[pid]
         if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
             em->#emit_struct_ctor(#b, nt)
         }
-        ps = ps + 1
-    }
-    let mut m3: i64 = 0
-    while m3 < prog.modules.len() {
-        let tids: i64[] = prog.modules[m3].all_type_ids
-        let mut t3: i64 = 0
-        while t3 < tids.len() {
-            let nt: checker.NamedType = prog.types[tids[t3]]
-            if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
-                em->#emit_struct_ctor(#b, nt)
-            }
-            t3 = t3 + 1
-        }
-        m3 = m3 + 1
     }
 
-    // 4. Platform operation contract wrappers
-    let mut po: i64 = 0
-    while po < prog.platform_type_ids.len() {
-        let nt: checker.NamedType = prog.types[prog.platform_type_ids[po]]
-        let mut oi: i64 = 0
-        while oi < nt.ops.len() {
-            let op: checker.OpInfo = nt.ops[oi]
+    // 3. Platform operation contract wrappers
+    for pid in prog.platform_type_ids {
+        let nt: checker.NamedType = prog.types[pid]
+        for op in nt.ops {
             if op_needs_wrapper(prog.types, op) {
                 em->cur_mod_idx = -1
                 em->cur_func_id = -1
                 em->cur_ret_type = op.sig.return_type
                 em->#set_uses(prog.source_file.uses)
                 em->#setup_param_scope(op.decl.sig, op.sig)
-                let mut recv: text = "batt_arena *arena, const batt_".concat(nt.name).concat(" *self")
+                let mut recv: text = "batt_arena *arena, const #{nt.cname} *self"
                 if op.mutate {
-                    recv = "batt_arena *arena, batt_".concat(nt.name).concat(" *self")
+                    recv = "batt_arena *arena, #{nt.cname} *self"
                 }
-                let fp: FormattedParams = format_resolved_params(prog.types, op.decl.sig, op.sig, recv)
+                let fp: FormattedParams = format_resolved_params(prog.types, op.decl.sig, op.sig, recv, false)
                 let arg_names: text = format_arg_names(op.decl.sig, "arena, self")
                 let ret_ct: text = c_resolved_return_type(prog.types, op.sig)
-                let label: text = nt.name.concat(".").concat(op.name)
+                let label: text = "#{nt.name}.#{op.name}"
 
-                b->#push_text("static inline ")
-                b->#push_text(ret_ct)
-                b->#push_text(" _batt_call_")
-                b->#push_text(nt.name)
-                b->#push_byte('_')
-                b->#push_text(op.name)
-                b->#push_byte('(')
-                b->#push_text(fp.params_str)
-                b->#push_line(", const char *_batt_file, int _batt_line) {")
-                b->#push_line("    (void)_batt_file;")
-                b->#push_line("    (void)_batt_line;")
+                b->#push_line("""
+                    #ifdef BATT_NO_CONTRACTS
+                    static inline #{ret_ct} _batt_call_#{nt.slice_key}_#{op.name}(#{fp.params_str}, const char *, int) {
+                    """)
+                if !op.sig.has_return {
+                    b->#push_line("    #{nt.cname}_#{op.name}(#{arg_names});")
+                } else {
+                    b->#push_line("    return #{nt.cname}_#{op.name}(#{arg_names});")
+                }
+                b->#push_line("""
+                    }
+                    #else
+                    static inline #{ret_ct} _batt_call_#{nt.slice_key}_#{op.name}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
+                    """)
                 em->#emit_param_refinements(#b, op.decl.sig, op.sig, true, "    ")
                 em->#emit_contract_list(#b, op.decl.contracts, false, true, label, "    ")
                 if !op.sig.has_return {
-                    b->#push_text("    batt_")
-                    b->#push_text(nt.name)
-                    b->#push_byte('_')
-                    b->#push_text(op.name)
-                    b->#push_byte('(')
-                    b->#push_text(arg_names)
-                    b->#push_line(");")
+                    b->#push_line("    #{nt.cname}_#{op.name}(#{arg_names});")
                     em->#emit_contract_list(#b, op.decl.contracts, true, true, label, "    ")
                 } else {
-                    b->#push_text("    ")
-                    push_param_decl(#b, ret_ct, "_batt_result")
-                    b->#push_text(" = batt_")
-                    b->#push_text(nt.name)
-                    b->#push_byte('_')
-                    b->#push_text(op.name)
-                    b->#push_byte('(')
-                    b->#push_text(arg_names)
-                    b->#push_line(");")
+                    b->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = #{nt.cname}_#{op.name}(#{arg_names});")
                     if is_refined_type(prog.types, op.sig.return_type) {
                         let rkey: text = prog.types[op.sig.return_type.type_id].slice_key
-                        b->#push_line("#ifndef BATT_NO_CONTRACTS")
-                        b->#push_text("    _BATT_CONTRACT_AT(_batt_pred_")
-                        b->#push_text(rkey)
-                        b->#push_text("(_batt_result), ")
-                        b->#push_byte('"')
-                        b->#push_text("refinement failed: ")
-                        b->#push_text(rkey)
-                        b->#push_byte('"')
-                        b->#push_line(", _batt_file, _batt_line);")
-                        b->#push_line("#endif")
+                        b->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
                     }
                     em->#emit_contract_list(#b, op.decl.contracts, true, true, label, "    ")
                     b->#push_line("    return _batt_result;")
                 }
-                b->#push_line("}")
-                b->#push_byte('\n')
-            }
-            oi = oi + 1
-        }
-        po = po + 1
-    }
+                b->#push_line("""
+                    }
+                    #endif
 
-    // 5. External prototypes & call wrappers for all public module functions/methods
-    let mut m4: i64 = 0
-    while m4 < prog.modules.len() {
-        let pfids: i64[] = prog.modules[m4].pub_func_ids
-        let mut f4: i64 = 0
-        while f4 < pfids.len() {
-            let fid: i64 = pfids[f4]
-            let fi: checker.FuncInfo = prog.funcs[fid]
-            let fp: FormattedParams = format_resolved_params(prog.types, fi.decl.sig, fi.sig, func_leading_param(prog.types, fi))
-            b->#push_text("extern ")
-            b->#push_text(c_resolved_return_type(prog.types, fi.sig))
-            b->#push_byte(' ')
-            b->#push_text(fi.cname)
-            b->#push_byte('(')
-            b->#push_text(fp.params_str)
-            b->#push_line(");")
-            f4 = f4 + 1
-        }
-        m4 = m4 + 1
-    }
-    b->#push_byte('\n')
-
-    let mut m5: i64 = 0
-    while m5 < prog.modules.len() {
-        let pfids: i64[] = prog.modules[m5].pub_func_ids
-        let mut f5: i64 = 0
-        while f5 < pfids.len() {
-            let fid: i64 = pfids[f5]
-            if func_needs_wrapper(prog, prog.funcs[fid]) {
-                em->#emit_func_wrapper(#b, fid)
+                    """)
             }
-            f5 = f5 + 1
         }
-        m5 = m5 + 1
     }
 
     return b->to_text()
 }
 
-fn emit_module_source(prog: checker.CheckedProgram, common_header: text, mod_idx: i64, emit_lines: bool) -> text {
-    let b: mut sb.StrBuf* = new sb.with_cap(16384)
+impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text {
+    let b: mut sb.StrBuf* = sb.with_cap(8192)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
+    let m: checker.ModuleInfo = prog.modules[mod_idx]
 
-    b->#push_text("#include ")
-    b->#push_byte('"')
-    b->#push_c_escaped(common_header)
-    b->#push_byte('"')
-    b->#push_line("")
+    b->#push_line("#pragma once")
+    b->#push_line("#include \"#{plat_header}\"")
+    let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
+    let inc_cnt: mut i64* = new 0
+    emit_bind_includes(#b, m.mod_ast.type_binds, #emitted_inc, #inc_cnt)
+    emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, m.mod_ast.header.uses, #emitted_inc, #inc_cnt)
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
-    let fids: i64[] = prog.modules[mod_idx].all_func_ids
+    // 1. Public types of this module (opaque types: forward decl + keep prototypes only)
+    let mut non_opaque_pub: i64_list.List = i64_list.make(16, 0)
+    for tid in m.pub_type_ids {
+        let nt: checker.NamedType = prog.types[tid]
+        if nt.is_opaque {
+            if nt.kind == checker.TypeKind.IntEnum {
+                b->#push_line("typedef enum #{nt.cname} : int32_t #{nt.cname};")
+            } else {
+                b->#push_line("typedef struct #{nt.cname} #{nt.cname};")
+            }
+            b->#push_line("extern const #{nt.cname} *batt_keep_ro_#{nt.cname}(batt_arena *arena, batt_keep_map *map, const #{nt.cname} *val);")
+            b->#push_line("extern #{nt.cname} *batt_keep_mut_#{nt.cname}(batt_arena *arena, batt_keep_map *map, #{nt.cname} *val);")
+        } else {
+            non_opaque_pub.#push(tid)
+        }
+    }
+    emit_named_type_group(#b, prog.types, non_opaque_pub.slice())
+
+    // 2. Refined type predicate helpers & struct constructors for non-opaque public types
+    for tid in m.pub_type_ids {
+        let nt: checker.NamedType = prog.types[tid]
+        if nt.kind == checker.TypeKind.Refined {
+            em->#emit_refined_pred(#b, nt)
+        }
+    }
+    for tid in m.pub_type_ids {
+        let nt: checker.NamedType = prog.types[tid]
+        if !nt.is_opaque && nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
+            em->#emit_struct_ctor(#b, nt)
+        }
+    }
+
+    // 3. External prototypes & call wrappers for public functions/methods
+    let pfids: i64[] = m.pub_func_ids
+    for fid in pfids {
+        let fi: checker.FuncInfo = prog.funcs[fid]
+        let fp: FormattedParams = format_resolved_params(prog.types, fi.decl.sig, fi.sig, func_leading_param(prog.types, fi), true)
+        b->#push_line("extern #{c_resolved_return_type(prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
+    }
+    if pfids.len() > 0 {
+        b->#push_byte('\n')
+    }
+
+    let wrap_buf: mut sb.StrBuf* = sb.with_cap(4096)
+    for fid in pfids {
+        if func_needs_wrapper(prog, prog.funcs[fid]) {
+            em->#emit_func_wrapper(#wrap_buf, fid)
+        }
+    }
+    em->#emit_slice_op_helpers(#b)
+    em->#emit_embed_helpers(#b)
+    b->#push_text(wrap_buf->to_text())
+
+    return b->to_text()
+}
+
+impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text {
+    let b: mut sb.StrBuf* = sb.with_cap(16384)
+    let em: mut Emitter* = new_emitter(prog, emit_lines)
+    em->cur_mod_idx = mod_idx
+    let m: checker.ModuleInfo = prog.modules[mod_idx]
+
+    b->#push_line("#include \"#{plat_header}\"")
+    b->#push_line("#include \"mod_#{m.name}.h\"")
+    let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
+    emitted_inc[0] = m.name
+    let inc_cnt: mut i64* = new 1
+    emit_bind_includes(#b, m.mod_ast.type_binds, #emitted_inc, #inc_cnt)
+    emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, m.mod_ast.header.uses, #emitted_inc, #inc_cnt)
+    for sf in m.mod_ast.files {
+        emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, sf.uses, #emitted_inc, #inc_cnt)
+    }
+    b->#push_byte('\n')
+    push_synthetic_line(#b, emit_lines, "<batt generated>")
+
+    // Private types + opaque public type bodies of this module
+    let priv_tids: i64[] = private_type_ids(m.all_type_ids, m.pub_type_ids)
+    let mut src_tids: i64_list.List = i64_list.make(16, 0)
+    for tid in m.pub_type_ids {
+        if prog.types[tid].is_opaque {
+            src_tids.#push(tid)
+        }
+    }
+    for tid in priv_tids {
+        src_tids.#push(tid)
+    }
+    let src_tid_slice: i64[] = src_tids.slice()
+    emit_named_type_group(#b, prog.types, src_tid_slice)
+    for tid in src_tid_slice {
+        let nt: checker.NamedType = prog.types[tid]
+        if nt.kind == checker.TypeKind.Refined {
+            em->#emit_refined_pred(#b, nt)
+        }
+    }
+    for tid in src_tid_slice {
+        let nt: checker.NamedType = prog.types[tid]
+        if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
+            em->#emit_struct_ctor(#b, nt)
+        }
+    }
+
+    let fids: i64[] = m.all_func_ids
 
     // Forward declarations for private functions/methods in this module
-    let mut i: i64 = 0
-    while i < fids.len() {
-        let fid: i64 = fids[i]
+    for fid in fids {
         let fi: checker.FuncInfo = prog.funcs[fid]
         if !fi.is_public {
-            let fp: FormattedParams = format_resolved_params(prog.types, fi.decl.sig, fi.sig, func_leading_param(prog.types, fi))
-            b->#push_text("static ")
-            b->#push_text(c_resolved_return_type(prog.types, fi.sig))
-            b->#push_byte(' ')
-            b->#push_text(fi.cname)
-            b->#push_byte('(')
-            b->#push_text(fp.params_str)
-            b->#push_line(");")
+            let fp: FormattedParams = format_resolved_params(prog.types, fi.decl.sig, fi.sig, func_leading_param(prog.types, fi), true)
+            b->#push_line("static #{c_resolved_return_type(prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
         }
-        i = i + 1
     }
     b->#push_byte('\n')
 
-    // Call wrappers for private functions/methods in this module
-    let mut w: i64 = 0
-    while w < fids.len() {
-        let fid: i64 = fids[w]
+    // Call wrappers and function bodies (buffered so on-demand helpers go first,
+    // and call wrappers precede anon_fns/_batt_fnval_* thunks)
+    let wrap_buf: mut sb.StrBuf* = sb.with_cap(4096)
+    let func_buf: mut sb.StrBuf* = sb.with_cap(16384)
+    for fid in fids {
         let fi: checker.FuncInfo = prog.funcs[fid]
         if !fi.is_public && func_needs_wrapper(prog, fi) {
-            em->#emit_func_wrapper(#b, fid)
+            em->#emit_func_wrapper(#wrap_buf, fid)
         }
-        w = w + 1
     }
 
-    // Function bodies (buffered so new/keep helpers go first)
-    let func_buf: mut sb.StrBuf* = new sb.with_cap(16384)
-    let mut f: i64 = 0
-    while f < fids.len() {
+    for f, fid in fids {
         if f > 0 {
             func_buf->#push_byte('\n')
         }
-        let fid: i64 = fids[f]
         let fi: checker.FuncInfo = prog.funcs[fid]
         em->#emit_func_def(#func_buf, fid, fi.is_public)
-        f = f + 1
     }
 
+    // Exported keep functions for opaque public types of this module
+    for tid in m.pub_type_ids {
+        let nt: checker.NamedType = prog.types[tid]
+        if nt.is_opaque {
+            let vkey: text = em->#register_keep_helper(val_t(tid))
+            func_buf->#push_line("""
+
+                const #{nt.cname} *batt_keep_ro_#{nt.cname}(batt_arena *arena, batt_keep_map *map, const #{nt.cname} *val) {
+                    if (!batt_arena_in_active_lane(arena, val)) { return val; }
+                    const void *existing = batt_keep_map_get(map, val, 0);
+                    if (existing != nullptr) { return (const #{nt.cname} *)existing; }
+                    #{nt.cname} *p = BATT_ARENA_KEEP_NEW(arena, #{nt.cname});
+                    batt_keep_map_put(arena, map, val, 0, p);
+                    *p = #{vkey}(arena, map, *val);
+                    return p;
+                }
+
+                #{nt.cname} *batt_keep_mut_#{nt.cname}(batt_arena *arena, batt_keep_map *map, #{nt.cname} *val) {
+                    if (!batt_arena_in_active_lane(arena, val)) { return val; }
+                    void *existing = batt_keep_map_get(map, val, 0);
+                    if (existing != nullptr) { return (#{nt.cname} *)existing; }
+                    #{nt.cname} *p = BATT_ARENA_KEEP_NEW(arena, #{nt.cname});
+                    batt_keep_map_put(arena, map, val, 0, p);
+                    *p = #{vkey}(arena, map, *val);
+                    return p;
+                }
+                """)
+        }
+    }
+
+    em->#emit_slice_op_helpers(#b)
+    em->#emit_embed_helpers(#b)
     em->#emit_new_keep_helpers(#b)
+    em->#emit_inspect_helpers(#b)
+    b->#push_text(wrap_buf->to_text())
+    b->#push_text(em->anon_fns->to_text())
     b->#push_text(func_buf->to_text())
     return b->to_text()
 }
 
-fn emit_main_source(prog: checker.CheckedProgram, common_header: text, emit_lines: bool) -> text {
-    let b: mut sb.StrBuf* = new sb.with_cap(16384)
+impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> text {
+    let b: mut sb.StrBuf* = sb.with_cap(16384)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
 
-    b->#push_text("#include ")
-    b->#push_byte('"')
-    b->#push_c_escaped(common_header)
-    b->#push_byte('"')
-    b->#push_line("")
+    b->#push_line("#include \"#{plat_header}\"")
+    let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
+    let inc_cnt: mut i64* = new 0
+    let empty_binds: loader.TypeParamBind[] = new []
+    emit_use_includes(#b, em->raw_mods, "", empty_binds, prog.source_file.uses, #emitted_inc, #inc_cnt)
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
     // Main-only types, refined predicates, struct constructors
     emit_named_type_group(#b, prog.types, prog.main_type_ids)
-    let mut ti: i64 = 0
-    while ti < prog.main_type_ids.len() {
-        let nt: checker.NamedType = prog.types[prog.main_type_ids[ti]]
+    for tid in prog.main_type_ids {
+        let nt: checker.NamedType = prog.types[tid]
         if nt.kind == checker.TypeKind.Refined {
             em->#emit_refined_pred(#b, nt)
         }
-        ti = ti + 1
     }
-    let mut si: i64 = 0
-    while si < prog.main_type_ids.len() {
-        let nt: checker.NamedType = prog.types[prog.main_type_ids[si]]
+    for tid in prog.main_type_ids {
+        let nt: checker.NamedType = prog.types[tid]
         if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
             em->#emit_struct_ctor(#b, nt)
         }
-        si = si + 1
     }
 
     let fids: i64[] = prog.main_func_ids
 
     // Forward declarations for non-entry main functions/methods
-    let mut i: i64 = 0
-    while i < fids.len() {
-        let fid: i64 = fids[i]
+    for fid in fids {
         let fi: checker.FuncInfo = prog.funcs[fid]
         if !fi.is_entry {
-            let fp: FormattedParams = format_resolved_params(prog.types, fi.decl.sig, fi.sig, func_leading_param(prog.types, fi))
-            b->#push_text("static ")
-            b->#push_text(c_resolved_return_type(prog.types, fi.sig))
-            b->#push_byte(' ')
-            b->#push_text(fi.cname)
-            b->#push_byte('(')
-            b->#push_text(fp.params_str)
-            b->#push_line(");")
+            let fp: FormattedParams = format_resolved_params(prog.types, fi.decl.sig, fi.sig, func_leading_param(prog.types, fi), true)
+            b->#push_line("static #{c_resolved_return_type(prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
         }
-        i = i + 1
     }
     b->#push_byte('\n')
 
-    // Call wrappers for main functions/methods
-    let mut w: i64 = 0
-    while w < fids.len() {
-        let fid: i64 = fids[w]
+    // Call wrappers and main function bodies (buffered so on-demand helpers go first,
+    // and call wrappers precede anon_fns/_batt_fnval_* thunks)
+    let wrap_buf: mut sb.StrBuf* = sb.with_cap(4096)
+    let func_buf: mut sb.StrBuf* = sb.with_cap(16384)
+    for fid in fids {
         if func_needs_wrapper(prog, prog.funcs[fid]) {
-            em->#emit_func_wrapper(#b, fid)
+            em->#emit_func_wrapper(#wrap_buf, fid)
         }
-        w = w + 1
     }
 
-    // Main function bodies
-    let func_buf: mut sb.StrBuf* = new sb.with_cap(16384)
-    let mut f: i64 = 0
-    while f < fids.len() {
+    for f, fid in fids {
         if f > 0 {
             func_buf->#push_byte('\n')
         }
-        let fid: i64 = fids[f]
         let fi: checker.FuncInfo = prog.funcs[fid]
         em->#emit_func_def(#func_buf, fid, fi.is_entry)
-        f = f + 1
     }
 
+    em->#emit_slice_op_helpers(#b)
+    em->#emit_embed_helpers(#b)
     em->#emit_new_keep_helpers(#b)
+    em->#emit_inspect_helpers(#b)
+    b->#push_text(wrap_buf->to_text())
+    b->#push_text(em->anon_fns->to_text())
     b->#push_text(func_buf->to_text())
     return b->to_text()
 }

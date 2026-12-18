@@ -1,0 +1,40 @@
+impl fn make(cap: i64, dummy: T) -> List {
+    let mut init_cap: i64 = cap
+    if init_cap < 4 {
+        init_cap = 4
+    }
+    return List {
+        data: new [dummy; init_cap],
+        used: 0,
+        dummy: dummy,
+    }
+}
+
+impl fn List.#push(v: T) {
+    if self->used == self->data.len() {
+        let next: mut T[] = new [self->dummy; self->data.len() * 2]
+        for i in 0..<self->used {
+            next[i] = self->data[i]
+        }
+        self->data = next
+    }
+    self->data[self->used] = v
+    self->used = self->used + 1
+}
+
+impl fn List.#pop() -> T {
+    self->used = self->used - 1
+    return self->data[self->used]
+}
+
+impl fn List.#drop() {
+    self->used = self->used - 1
+}
+
+impl fn List.len() -> i64 {
+    return self->used
+}
+
+impl fn List.slice() -> T[] {
+    return self->data[0:self->used]
+}

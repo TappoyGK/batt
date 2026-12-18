@@ -1,0 +1,502 @@
+use util.diag
+use token
+
+struct TypeExpr {
+    pos: diag.Pos,
+    is_mut: bool,
+    is_ptr: bool,
+    is_slice: bool,
+    module_name: text,
+    name: text,
+}
+
+enum OptTypeExpr {
+    None,
+    Some(TypeExpr),
+}
+
+struct Param {
+    pos: diag.Pos,
+    name: text,
+    typ: TypeExpr,
+}
+
+struct Signature {
+    pos: diag.Pos,
+    has_semi: bool,
+    effect_params: Param[],
+    pure_params: Param[],
+    return_type: OptTypeExpr,
+}
+
+struct ContractClause {
+    pos: diag.Pos,
+    is_ensures: bool,
+    cond: Expr*,
+}
+
+struct TypeParamDecl {
+    pos: diag.Pos,
+    name: text,
+}
+
+struct UseTypeArg {
+    pos: diag.Pos,
+    param_name: text,
+    typ: TypeExpr,
+}
+
+struct UseDecl {
+    pos: diag.Pos,
+    pkg_name: text,
+    name: text,
+    args: UseTypeArg[],
+    alias: text,
+}
+
+struct FieldDecl {
+    pos: diag.Pos,
+    name: text,
+    typ: TypeExpr,
+}
+
+struct StructDecl {
+    pos: diag.Pos,
+    is_impl: bool,
+    is_opaque: bool,
+    is_sealed: bool,
+    name: text,
+    fields: FieldDecl[],
+}
+
+struct Enumerator {
+    pos: diag.Pos,
+    name: text,
+    value: text,
+    payload: OptTypeExpr,
+}
+
+struct EnumDecl {
+    pos: diag.Pos,
+    is_impl: bool,
+    is_opaque: bool,
+    is_sealed: bool,
+    name: text,
+    items: Enumerator[],
+}
+
+struct RefinedTypeDecl {
+    pos: diag.Pos,
+    name: text,
+    base_module: text,
+    base_name: text,
+    cond: Expr*,
+}
+
+struct FnShapeDecl {
+    pos: diag.Pos,
+    name: text,
+    sig: Signature,
+}
+
+struct FuncSigDecl {
+    pos: diag.Pos,
+    recv_type: text,
+    recv_mutate: bool,
+    name: text,
+    sig: Signature,
+    contracts: ContractClause[],
+}
+
+struct FuncDecl {
+    pos: diag.Pos,
+    is_impl: bool,
+    recv_type: text,
+    recv_mutate: bool,
+    name: text,
+    sig: Signature,
+    contracts: ContractClause[],
+    body: Block*,
+}
+
+// HeaderFile (.bh)
+struct HeaderFile {
+    filename: text,
+    platform_pos: diag.Pos,
+    platform_name: text,
+    type_params: TypeParamDecl[],
+    uses: UseDecl[],
+    types: RefinedTypeDecl[],
+    fn_shapes: FnShapeDecl[],
+    structs: StructDecl[],
+    enums: EnumDecl[],
+    func_sigs: FuncSigDecl[],
+}
+
+// SourceFile (.bt)
+struct SourceFile {
+    filename: text,
+    platform_pos: diag.Pos,
+    platform_name: text,
+    uses: UseDecl[],
+    types: RefinedTypeDecl[],
+    fn_shapes: FnShapeDecl[],
+    structs: StructDecl[],
+    enums: EnumDecl[],
+    funcs: FuncDecl[],
+}
+
+// EffectFile (.effect.bt) & PlatformFile (.platform.bt)
+struct EffectDecl {
+    pos: diag.Pos,
+    name: text,
+}
+
+struct ExternCDecl {
+    pos: diag.Pos,
+    code: text,
+}
+
+struct EntryDecl {
+    pos: diag.Pos,
+    name: text,
+    sig: Signature,
+    contracts: ContractClause[],
+}
+
+struct OperationDecl {
+    pos: diag.Pos,
+    type_name: text,
+    mutate: bool,
+    name: text,
+    sig: Signature,
+    contracts: ContractClause[],
+}
+
+enum EffectItem {
+    Effect(EffectDecl),
+    RefinedType(RefinedTypeDecl),
+    FnShape(FnShapeDecl),
+    Struct(StructDecl),
+    Enum(EnumDecl),
+    Operation(OperationDecl),
+    ExternC(ExternCDecl),
+}
+
+struct EffectFile {
+    filename: text,
+    decls: EffectItem[],
+}
+
+struct PlatformFile {
+    filename: text,
+    uses: UseDecl[],
+    entries: EntryDecl[],
+}
+
+// Statements
+
+struct Block {
+    pos: diag.Pos,
+    stmts: Stmt[],
+}
+
+struct LetStmt {
+    pos: diag.Pos,
+    is_mut: bool,
+    name: text,
+    typ: OptTypeExpr,
+    value: Expr*,
+}
+
+struct PtrFieldTarget {
+    ptr_name: text,
+    field_name: text,
+    index: OptExpr,
+}
+
+struct IndexTarget {
+    name: text,
+    index: Expr*,
+}
+
+enum AssignTarget {
+    Var(text[]),
+    Deref(Expr*),
+    Index(IndexTarget),
+    PtrField(PtrFieldTarget),
+    Chain(Expr*),
+}
+
+struct AssignStmt {
+    pos: diag.Pos,
+    target: AssignTarget,
+    value: Expr*,
+}
+
+enum ElseBranch {
+    None,
+    ElseIf(IfStmt*),
+    ElseIfLet(IfLetStmt*),
+    ElseBlock(Block*),
+}
+
+struct IfStmt {
+    pos: diag.Pos,
+    cond: Expr*,
+    then_block: Block*,
+    else_branch: ElseBranch,
+}
+
+struct IfLetStmt {
+    pos: diag.Pos,
+    pattern: MatchPattern,
+    value: Expr*,
+    then_block: Block*,
+    else_branch: ElseBranch,
+}
+
+struct LetElseStmt {
+    pos: diag.Pos,
+    pattern: MatchPattern,
+    value: Expr*,
+    has_arms: bool,
+    else_block: Block*,
+    else_arms: MatchArm[],
+}
+
+struct WhileStmt {
+    pos: diag.Pos,
+    cond: Expr*,
+    body: Block*,
+}
+
+struct ForStmt {
+    pos: diag.Pos,
+    has_idx: bool,
+    idx_var: text,
+    val_var: text,
+    is_range: bool,
+    is_inclusive: bool,
+    iter_expr: Expr*,
+    end_expr: Expr*,
+    body: Block*,
+}
+
+struct MatchPattern {
+    pos: diag.Pos,
+    module_name: text,
+    type_name: text,
+    item_name: text,
+    bind_name: text,
+}
+
+struct MatchArm {
+    pos: diag.Pos,
+    is_wildcard: bool,
+    patterns: MatchPattern[],
+    body: Block*,
+}
+
+struct MatchStmt {
+    pos: diag.Pos,
+    target: Expr*,
+    arms: MatchArm[],
+}
+
+struct ArenaStmt {
+    pos: diag.Pos,
+    body: Block*,
+}
+
+struct CallStmt {
+    pos: diag.Pos,
+    expr: Expr*,
+}
+
+struct ReturnStmt {
+    pos: diag.Pos,
+    value: OptExpr,
+}
+
+enum Stmt {
+    Let(LetStmt),
+    LetElse(LetElseStmt),
+    Assign(AssignStmt),
+    If(IfStmt),
+    IfLet(IfLetStmt),
+    While(WhileStmt),
+    For(ForStmt),
+    Match(MatchStmt),
+    Arena(ArenaStmt),
+    Break(diag.Pos),
+    Continue(diag.Pos),
+    Call(CallStmt),
+    Return(ReturnStmt),
+}
+
+// Expressions
+
+enum OptExpr {
+    None,
+    Some(Expr*),
+}
+
+struct IdentExpr {
+    pos: diag.Pos,
+    name: text,
+}
+
+struct IntLit {
+    pos: diag.Pos,
+    value: text,
+}
+
+struct ByteLit {
+    pos: diag.Pos,
+    value: u8,
+}
+
+struct BoolLit {
+    pos: diag.Pos,
+    value: bool,
+}
+
+struct StringLit {
+    pos: diag.Pos,
+    value: text,
+}
+
+struct InterpExpr {
+    pos: diag.Pos,
+    parts: text[],
+    exprs: Expr[],
+}
+
+struct FieldInit {
+    pos: diag.Pos,
+    name: text,
+    value: Expr*,
+}
+
+struct StructLit {
+    pos: diag.Pos,
+    module_name: text,
+    type_name: text,
+    fields: FieldInit[],
+}
+
+struct ParenExpr {
+    pos: diag.Pos,
+    expr: Expr*,
+}
+
+struct DerefExpr {
+    pos: diag.Pos,
+    expr: Expr*,
+}
+
+struct UnaryExpr {
+    pos: diag.Pos,
+    op: token.Kind,
+    expr: Expr*,
+}
+
+struct NewExpr {
+    pos: diag.Pos,
+    expr: Expr*,
+}
+
+struct NewSliceExpr {
+    pos: diag.Pos,
+    elems: Expr[],
+    init: OptExpr,
+    len_expr: OptExpr,
+}
+
+struct IndexExpr {
+    pos: diag.Pos,
+    x: Expr*,
+    index: Expr*,
+}
+
+struct SliceExpr {
+    pos: diag.Pos,
+    x: Expr*,
+    low: OptExpr,
+    high: OptExpr,
+}
+
+struct KeepExpr {
+    pos: diag.Pos,
+    expr: Expr*,
+}
+
+struct BinaryExpr {
+    pos: diag.Pos,
+    op: token.Kind,
+    left: Expr*,
+    right: Expr*,
+}
+
+struct SelectorExpr {
+    pos: diag.Pos,
+    x: Expr*,
+    arrow: bool,
+    mutate: bool,
+    name: text,
+}
+
+struct CallArg {
+    pos: diag.Pos,
+    mutate: bool,
+    expr: Expr*,
+}
+
+struct CallExpr {
+    pos: diag.Pos,
+    callee: Expr*,
+    has_semi: bool,
+    effect_args: CallArg[],
+    pure_args: CallArg[],
+}
+
+struct EmbedExpr {
+    pos: diag.Pos,
+    path: text,
+    is_bytes: bool,
+}
+
+struct AnonFnExpr {
+    pos: diag.Pos,
+    sig: Signature,
+    body: Block*,
+}
+
+enum Expr {
+    Ident(IdentExpr),
+    Result(diag.Pos),
+    SelfExpr(diag.Pos),
+    Int(IntLit),
+    Byte(ByteLit),
+    Bool(BoolLit),
+    String(StringLit),
+    Interp(InterpExpr),
+    Embed(EmbedExpr),
+    StructLit(StructLit),
+    Paren(ParenExpr),
+    Deref(DerefExpr),
+    Unary(UnaryExpr),
+    New(NewExpr),
+    NewSlice(NewSliceExpr),
+    Index(IndexExpr),
+    Slice(SliceExpr),
+    Keep(KeepExpr),
+    Binary(BinaryExpr),
+    Selector(SelectorExpr),
+    Call(CallExpr),
+    AnonFn(AnonFnExpr),
+}
+
+fn expr_pos(e: Expr) -> diag.Pos
+fn stmt_pos(s: Stmt) -> diag.Pos

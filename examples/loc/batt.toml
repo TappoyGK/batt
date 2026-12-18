@@ -1,0 +1,11 @@
+[package]
+name = "loc_app"
+version = "0.1.0"
+kind = "app"
+
+[app]
+entry = "loc.p.bt"
+platform = "loc"
+
+[dependencies.loc]
+path = "platform"

@@ -1,0 +1,7 @@
+[package]
+name = "batt_lang"
+version = "0.1.0"
+kind = "lib"
+
+[dependencies.util]
+path = "../util"

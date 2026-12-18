@@ -1,0 +1,31 @@
+effect Proc
+
+struct ProcOutput {
+    exit_code: i64,
+    out: text,
+    err: text,
+}
+
+struct WaitResult {
+    handle: i64,
+    output: ProcOutput,
+}
+
+fn Proc.#exec(argv: text[]) -> ProcOutput
+    requires argv.len() > 0
+fn Proc.#run_passthrough(argv: text[]) -> i64
+    requires argv.len() > 0
+fn Proc.cpu_count() -> i64
+    ensures result >= 1
+fn Proc.pid() -> i64
+    ensures result > 0
+fn Proc.#spawn(argv: text[]) -> i64
+    requires argv.len() > 0
+fn Proc.#wait(handle: i64) -> ProcOutput
+    requires handle >= 0
+fn Proc.#wait_any() -> WaitResult
+
+extern C {
+    batt_proc_Proc *batt_proc_create();
+    void batt_proc_destroy(batt_proc_Proc *proc);
+}

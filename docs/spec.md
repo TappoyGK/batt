@@ -21,7 +21,7 @@ Repetition  = "{" Expression "}" .
 
 小文字で始まる生成規則名は字句規則、大文字で始まる生成規則名は構文規則を表す。二重引用符またはバッククォートで囲んだ文字列はリテラルトークン、`a … b` は両端を含む文字の範囲を表す。
 
-ソースファイルの開始記号は `SourceFile`、プラットフォームファイルの開始記号は `PlatformFile` である。
+ソースファイルの開始記号は `SourceFile`、ヘッダファイルの開始記号は `HeaderFile`、プラットフォームファイルの開始記号は `PlatformFile`、エフェクトファイルの開始記号は `EffectFile` である。
 
 ## ソースコードの表現
 
@@ -71,9 +71,10 @@ identifier = letter { letter | digit } .
 次のキーワードは予約されており、識別子として使用できない。
 
 ```text
-arena     as        break     continue  effect    else      ensures   entry
-enum      false     fn        if        keep      let       match     mut
-new       platform  requires  result    return    self      struct    true
+arena     as        break     continue  effect    else      embed     ensures
+entry     enum      false     fn        fnshape   for       if        impl
+in        keep      let       match     mut       new       opaque    param
+platform  requires  result    return    sealed    self      struct    true
 type      use       where     while
 ```
 
@@ -82,8 +83,8 @@ type      use       where     while
 次の文字列は演算子および区切り記号を表す。
 
 ```text
-+   -   *   /   %   !   ==  !=  <   <=  >   >=  &&  ||
-.   ->  =>  #   =   :   ;   ,   (   )   {   }   [   ]
++   -   *   /   %   !   ==  !=  <   <=  >   >=  &&  ||  |
+.   ..< ..= ->  =>  #   =   :   ;   ,   (   )   {   }   [   ]
 ```
 
 ### 整数リテラル
@@ -104,14 +105,42 @@ byte_char   = /* `'`, `\` を除く ascii_char */ .
 byte_escape = "\" ( "n" | "r" | "t" | `\` | "'" | "0" ) .
 ```
 
-### 文字列リテラル
+### 文字列リテラルと文字列テンプレート
 
-文字列リテラルは二重引用符で囲んだ文字の並びであり、`text` 型の値を表す。二重引用符、バックスラッシュおよび改行を含めることはできない。文字列リテラルは静的領域に配置される定数であり、アリーナの寿命に依存しない。
+文字列リテラルには次の 3 種類があり、いずれも `text` 型の値を表す。補間（`#{...}`）を含まないリテラルは静的領域に配置される定数であり、アリーナの寿命に依存しない。補間を含む式は現在のアクティブアリーナ上に結合結果を確保する。
+
+#### 単一行文字列リテラル（`"..."`）
+
+二重引用符で囲んだ文字列であり、改行は含められない。エスケープシーケンスと `#{Expression}` による式の埋め込み（文字列テンプレート）に対応する。
 
 ```ebnf
-string_lit = `"` { text_char } `"` .
-text_char  = /* `"` と `\` を除く unicode_char */ .
+string_lit    = `"` { text_char | string_escape | string_interp } `"` .
+text_char     = /* `"`, `\`, CR, LF を除く unicode_char */ .
+string_escape = "\" ( "n" | "r" | "t" | `\` | `"` | "#" | "0" ) .
+string_interp = "#{" Expression "}" .
 ```
+
+#### 複数行テンプレート文字列（`"""..."""`）
+
+3 連二重引用符で囲んだ複数行文字列である。単一行文字列と同じエスケープシーケンスおよび `#{Expression}` 埋め込みに対応するが、本文中の単独の `"` や `""` はエスケープ不要である。
+
+- 開始の `"""` の直後は改行（LF または CR LF）でなければならない（同一行にテキストがあると字句エラー）。
+- 終了の `"""` は行頭にスペース・水平タブのみを先行させた行に置かなければならない。終了行の直前の改行は文字列に含めない（開始行の直後が終了行なら空文字列 `""`）。
+- 終了行の先行空白（スペース・水平タブの並び）を基準インデントとし、空行および空白のみの行を除くすべての本文行はその基準インデントで始まらなければならない（不足・不一致は字句エラー）。各非空行から基準インデントを除去し、空白のみの行は空行 `""` とする。
+- 埋め込まれた `#{Expression}` の評価結果に対してはインデント調整を行わない。
+
+#### 複数行生文字列（`'''...'''`）
+
+3 連単一引用符で囲んだ複数行の生文字列である。エスケープシーケンスおよび `#{...}` 埋め込みは一切解釈されず、単独の `'` や `''` も文字通り扱われる。開始直後の改行必須・終了行基準のインデント除去・終了直前改行の除外規則は `"""..."""` と同一である。
+
+#### 文字列テンプレートの型規則
+
+`#{expr}` 内の式は文字列化されて結合される。
+
+- `text`、`i64`、`u8`、`bool`、`u8[]`、`mut u8[]` は組み込みの `to_text()` によりそのまま埋め込める。
+- 構造体型・列挙型は、`fn T.to_text() -> text` メソッドが定義されていれば埋め込める（未定義の場合はコンパイル時エラー）。
+- ポインタ型（`T*` / `mut T*`）は直接埋め込めない（必要に応じて `#{*p}` や `#{p->to_text()}` と記述する）。
+- 契約（`requires` / `ensures` / `where`）内では文字列補間を使用できない（コンパイル時エラー）。
 
 ## 型
 
@@ -129,11 +158,14 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
 
 あらかじめ宣言された組み込み型は次の 4 つである。
 
-- `bool`: 真偽値（`true` または `false`）の型。
+- `bool`: 真偽値（`true` または `false`）の型。次の組み込み操作を持つ。
+  - `bool.to_text() -> text`: `"true"` または `"false"` を返す。
 - `u8`: 8 ビット符号なし整数型（`0` … `255`）。次の組み込み操作を持つ。
   - `u8.to_i64() -> i64`: `i64` 型へ変換した値を返す。
+  - `u8.to_text() -> text`: 10 進数表記の `text` を返す。
 - `i64`: 64 ビット符号付き整数型（`-2^63` … `2^63 - 1`）。次の組み込み操作を持つ。
   - `i64.to_u8() -> u8`: `u8` 型へ変換した値を返す（検証時に `0 <= self && self <= 255` を検査する）。
+  - `i64.to_text() -> text`: 10 進数表記の `text` を返す。
 - `text`: UTF-8 で符号化された不変な文字列の型。次の組み込み操作を持つ。
   - `text.len() -> i64`: 文字列のバイト長を返す。
   - `text.byte(index: i64) -> u8`: `index` 番目のバイトを返す（`0 <= index < self.len()` でなければならない）。
@@ -141,10 +173,13 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
   - `text.starts_with(prefix: text) -> bool`: `prefix` で始まれば `true` を返す。
   - `text.ends_with(suffix: text) -> bool`: `suffix` で終われば `true` を返す。
   - `text.concat(other: text) -> text`: 現在のアクティブアリーナ上に `self` と `other` を連結した新しい `text` を確保して返す。
+  - `text.to_text() -> text`: 自身をそのまま返す。
 
-### 不透明型とエフェクト型
+また、エフェクト型および定義モジュール外からの `opaque` / `sealed` 型を除くすべての型（組み込み型、構造体、列挙型、スライス、およびそれらへのポインタ `p->inspect()`）には、デバッグ・表示用の文字列表現を返す予約組み込み操作 `inspect() -> text` が自動提供される。`inspect` は予約メソッド名であり、ユーザー定義メソッドとして上書き・定義することはできない（コンパイル時エラー）。
 
-プラットフォームは内部表現を公開しない型として、純粋な**不透明型**（`type`）と外界への副作用を表す**エフェクト型**（`effect`）を宣言できる。いずれもプラットフォームが宣言した操作を通じてのみ扱う。
+### エフェクト型
+
+エフェクト定義ファイル（`.effect.bt`）は外界への副作用を表す**エフェクト型**（`effect`）を宣言できる。エフェクト型はエフェクトが宣言した操作を通じてのみ扱う。
 
 ### 構造体型
 
@@ -166,6 +201,14 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
 - 精緻型の値は、その基底型と同じ演算や操作にそのまま使用できる。
 - 値が精緻型を期待する位置（`let` 宣言、代入、構造体フィールド初期化、実引数、`return`）へ渡されるとき、検証時に `where` 述語が成り立つことを検査する。
 - 仮引数やプラットフォーム操作の戻り値として精緻型の値を受け取るとき、検証時に `where` 述語が成り立つことを仮定する。
+
+### 関数型（`fnshape`）
+
+関数型はキャプチャを行わない関数（トップレベル関数または匿名関数）のシグネチャを表す値型であり、`fnshape` 宣言によって名前を付けて定義する。
+
+- 関数型どうし、および関数値（トップレベル関数・モジュール公開関数・匿名関数）と関数型の間では、**構造的互換**（`;` の有無、エフェクト仮引数の型列、純粋仮引数の型列、および戻り値型がすべて一致）によって相互に代入・受け渡しできる（仮引数名の違いは問わない）。
+- エフェクト仮引数（`;` の左側）を持つ関数型は、プラットフォーム宣言を持つファイル（`.p.bt` / `.ph.bt`）でのみ宣言・使用できる。
+- 関数値は静的コードへのポインタでありアリーナ寿命に依存しない（`keep` では値をそのまま保持し、`.inspect()` は `"<fn>"` を返す）。
 
 ### ポインタ型
 
@@ -199,6 +242,7 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
 - 精緻型とその基底型（および同じ根本基底型を持つ精緻型どうし）は式・代入・フィールド初期化・引数・戻り値において相互に受け渡しできる（受け入れ先が精緻型の場合は検証時に `where` 述語を検査する）。
 - `mut T*` は読み取り専用の `T*` を期待する位置へ渡すことができる（逆の `T*` → `mut T*` は不可）。
 - `mut T[]` は読み取り専用の `T[]` を期待する位置へ渡すことができる（逆の `T[]` → `mut T[]` は不可）。
+- 関数型（`fnshape`）および関数値は、シグネチャ（`;` の有無・仮引数型列・戻り値型）が一致する任意の関数型へ相互に渡すことができる。
 
 入口関数のシグネチャ照合では型宣言および `mut` の有無の完全一致を要求する。
 
@@ -214,7 +258,7 @@ StatementList = Statement { newline Statement } .
 明示的なブロックに加え、次の暗黙のブロックが存在する。
 
 1. **ユニバースブロック**: 組み込み型（`bool`, `u8`, `i64`, `text`）が宣言される。
-2. **プラットフォームブロック**: プラットフォームファイル内のすべてのトップレベル宣言が属する。
+2. **プラットフォーム・エフェクトブロック**: プラットフォームファイル（`.platform.bt`）およびそれが `use` するエフェクトファイル（`.effect.bt`）内のすべてのトップレベル宣言が属する。
 3. **ファイルブロック**: ソースファイル内のすべてのトップレベル宣言が属する。
 4. **関数ブロック**: 各関数の仮引数と本体が属する。
 
@@ -228,42 +272,60 @@ StatementList = Statement { newline Statement } .
 
 - ユニバースブロック、プラットフォームブロックおよびファイルブロックの宣言は、宣言の順序にかかわらずソースファイル全体で有効である。
 - 仮引数のスコープはその関数の本体である。
-- ローカル変数のスコープは `let` 文の直後から、その宣言を含むブロックの末尾までである。
-- `match` アームで束縛されたペイロード変数のスコープはそのアームの本体である。
+- ローカル変数のスコープは `let` 文（および `let ... else` 文）の直後から、その宣言を含むブロックの末尾までである。
+- `match` アームおよび `if let` で束縛されたペイロード変数のスコープは、それぞれのアーム本体または `if let` の本体ブロックである。
 - 列挙子、構造体フィールドおよび操作の識別子は、それぞれが属する型の名前空間に属する。
 - 入口関数の宣言とソースファイル側の関数定義は同一の関数を指す。
 
 ### ブランク識別子
 
-単独の下線 `_` は**ブランク識別子**である。仮引数名または `match` アームのペイロード束縛名として指定できるが、名前を束縛せず、式の中で参照することはできない。同一ブロック内で `_` を複数回使用しても重複宣言にはならない。
+単独の下線 `_` は**ブランク識別子**である。仮引数名、`let _ = expr`（または `let _: T = expr`）による値の明示的破棄、`for` の不要なループ変数、および `match` / `if let` / `let ... else` のペイロード束縛名として指定できるが、名前を束縛せず、式の中で参照することはできない。同一ブロック内で `_` を複数回使用しても重複宣言にはならない。`let mut _ = ...` および戻り値のない式に対する `let _ = ...` はコンパイル時エラーである。
 
-### 不透明型・エフェクト型・精緻型の宣言
+### エフェクト型・精緻型の宣言
 
 ```ebnf
-OpaqueTypeDecl  = "type" TypeName .
 EffectDecl      = "effect" TypeName .
 RefinedTypeDecl = "type" TypeName "=" TypeName "where" Expression .
 ```
 
-- `type T` は純粋な不透明型 `T` を宣言する（プラットフォームファイルのみ）。
-- `effect E` はエフェクト型 `E` を宣言する（プラットフォームファイルのみ）。
-- `type R = Base where Cond` は基底型 `Base` に述語 `Cond` を課した精緻型 `R` を宣言する（プラットフォームファイル・ソースファイルの双方で宣言できる）。`Base` は組み込み型、構造体型、列挙型または別の精緻型でなければならない。`Cond` は `bool` 型の純粋式であり、対象の値自身を専用名 `self`（型 `Base`）で参照できる。
+- `effect E` はエフェクト型 `E` を宣言する（エフェクトファイル `.effect.bt` のみ）。
+- `type R = Base where Cond` は基底型 `Base` に述語 `Cond` を課した精緻型 `R` を宣言する（エフェクトファイル・ヘッダファイル・ソースファイルで宣言できる）。`Base` は組み込み型、構造体型、列挙型または別の精緻型でなければならない（エフェクト型および `opaque` 型は不可）。`Cond` は `bool` 型の純粋式であり、対象の値自身を専用名 `self`（型 `Base`）で参照できる。
 
 ```batt
 type LineCount = i64 where self >= 0
 ```
 
+### 関数型の宣言（`fnshape`）
+
+```ebnf
+FnShapeDecl = "fnshape" TypeName Signature .
+```
+
+`fnshape` 宣言はエフェクトファイル（`.effect.bt`）、ヘッダファイル（`.h.bt` / `.ph.bt`）およびソースファイル（`.bt` / `.p.bt`）で記述できる。通常の `fn` 宣言と同様に仮引数名は必須であり、パラメータ化モジュールの型パラメータも参照できる。`.effect.bt` で宣言した `fnshape` は生成される C ヘッダへ関数ポインタ `typedef` として出力され、C 実装から直接呼び出せる。
+
+```batt
+fnshape Cmp(a: i64, b: i64) -> i64
+fnshape Logger(cli: mut cli.Cli*; msg: text)
+```
+
 ### 構造体型の宣言
 
 ```ebnf
-StructDecl = "struct" TypeName "{" [ newline ] FieldList [ "," ] [ newline ] "}" .
-FieldList  = FieldDecl { "," [ newline ] FieldDecl } .
-FieldDecl  = identifier ":" Type .
+StructDecl       = [ "impl" ] "struct" TypeName "{" [ newline ] FieldList [ "," ] [ newline ] "}" .
+HeaderStructDecl = "opaque" "struct" TypeName
+                 | [ "sealed" ] "struct" TypeName "{" [ newline ] FieldList [ "," ] [ newline ] "}" .
+FieldList        = FieldDecl { "," [ newline ] FieldDecl } .
+FieldDecl        = identifier ":" Type .
 ```
 
-構造体型の宣言はプラットフォームファイル・ソースファイルの双方で記述できる。同一構造体内でフィールド名を重複させることはできない。
+構造体型の宣言はエフェクトファイル・ヘッダファイル・ソースファイルで記述できる。同一構造体内でフィールド名を重複させることはできない。ヘッダファイル（`.h.bt` / `.ph.bt`）では公開レベルとして通常の `struct` に加え、`sealed struct` および `opaque struct` を宣言できる。
+
+- **`sealed struct T { ... }`**: レイアウトはヘッダに記述され、外部モジュールから値型・スライス要素・構造体フィールドとして扱えるが、外部からのフィールド読み書き・構造体リテラル構築・`inspect()` はコンパイル時エラーとなる。
+- **`opaque struct T`**: ヘッダには型名のみ宣言し、実装側（`.bt` / `.p.bt`）で必ず `impl struct T { ... }` として本体を定義する（欠落・重複・`impl` 欠落、および非公開 `struct` への `impl` 付与はコンパイル時エラー）。定義モジュール外および公開ヘッダのシグネチャではポインタ（`T*` / `mut T*`）越しにのみ扱え、値渡し・スライス化・参照外し `*p`・フィールドアクセス・構造体リテラル構築・`inspect()` はコンパイル時エラーとなる。`keep` は定義モジュールがエクスポートする関数経由で安全に動作する。
 
 ### 列挙型の宣言
+
+列挙型も構造体型と同様に、ヘッダファイルで `sealed enum E { ... }` および `opaque enum E`（実装側で `impl enum E { ... }`）を宣言できる。定義モジュール外からのバリアント構築・`match` / `if let` / `let ... else` 分解・`inspect()` はコンパイル時エラーとなる（`opaque enum` はさらにポインタ専用）。
 
 ```ebnf
 EnumDecl        = "enum" TypeName "{" [ newline ] EnumVariantList [ "," ] [ newline ] "}" .
@@ -279,7 +341,7 @@ EnumVariant     = identifier [ "(" Type ")" | "=" decimal_lit ] .
 ### 関数の宣言
 
 ```ebnf
-FunctionDecl   = "fn" identifier Signature [ newline ContractList ] [ newline ] Block .
+FunctionDecl   = [ "impl" ] "fn" identifier Signature [ newline ContractList ] [ newline ] Block .
 Signature      = Parameters [ "->" Type ] .
 Parameters     = "(" [ EffectParams ";" [ ParameterList ] | ParameterList ] ")" .
 EffectParams   = ParameterList .
@@ -312,17 +374,17 @@ ContractClause = ( "requires" | "ensures" ) Expression .
 EntryDecl = "entry" "fn" identifier Signature [ newline ContractList ] .
 ```
 
-プラットフォームは `entry` 宣言によって、実行時に呼び出す入口関数を定める。ソースファイルは各 `entry` 宣言に対し、同じ名前とシグネチャを持つ関数をちょうど 1 個定義しなければならない。定義の欠落、重複、またはシグネチャの不一致はコンパイル時エラーである。`entry` 宣言に記述された契約は、対応するソース側の入口関数定義に適用される。
+プラットフォームは `entry` 宣言によって、実行時に呼び出す入口関数を定める。ソースファイルは各 `entry` 宣言に対し、`impl` を前置した同じ名前とシグネチャを持つ関数（`impl fn ...`）をちょうど 1 個定義しなければならない。`impl` の欠落、入口関数ではない関数・メソッドへの `impl` の付与、定義の欠落、重複、またはシグネチャの不一致はコンパイル時エラーである。`entry` 宣言に記述された契約は、対応するソース側の入口関数定義に適用される。
 
 シグネチャの一致に仮引数名は影響しない。
 
-### プラットフォーム操作の宣言
+### エフェクト操作の宣言
 
 ```ebnf
 OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
 ```
 
-プラットフォームファイル（`.bp`）内で `entry fn` 以外の `fn` として宣言される操作は、すべてプラットフォームの C23 実装が提供する。対象となる実体は仮引数リストに含めない。同一の型に対して、`#` の有無のみが異なる同名の操作（`T.f` と `T.#f`）を重複して宣言することはできない。
+エフェクトファイル（`.effect.bt`）内で宣言される操作は、`effect` 型に対してのみ定義でき、すべてエフェクトパッケージの C23 実装が提供する。対象となる実体は仮引数リストに含めない。同一の型に対して、`#` の有無のみが異なる同名の操作（`T.f` と `T.#f`）を重複して宣言することはできない。
 
 - `fn T.f(...)`: 対象を更新しない操作を宣言する。
 - `fn T.#f(...)`: 型 `T` の実体を更新対象とする操作を宣言する。
@@ -330,11 +392,11 @@ OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline Contrac
 ### 構造体・列挙型のメソッド宣言
 
 ```ebnf
-MethodDecl    = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] [ newline ] Block .
+MethodDecl    = [ "impl" ] "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] [ newline ] Block .
 MethodSigDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
 ```
 
-ソースファイル（`.bt`）およびヘッダファイル（`.bh`）では、同一モジュール（または同一ファイル）で宣言された構造体型・列挙型 `T` に対してメソッドを定義・公開できる。同一の型に対して `#` の有無のみが異なる同名のメソッド、およびフィールド名と同名のメソッドは宣言できない。
+ソースファイル（`.bt` / `.p.bt`）およびヘッダファイル（`.h.bt` / `.ph.bt`）では、同一モジュール（または同一ファイル）で宣言された構造体型・列挙型 `T` に対してメソッドを定義・公開できる。同一の型に対して `#` の有無のみが異なる同名のメソッド、およびフィールド名と同名のメソッドは宣言できない。
 
 - メソッド本体および契約（`requires` / `ensures`）内では、レシーバを専用名 `self` で参照する。
 - 非更新メソッド（`fn T.f(...)`）では `self` の型は `T*`（読み取り専用）、更新メソッド（`fn T.#f(...)`）では `self` の型は `mut T*`（更新可能）である。
@@ -356,7 +418,8 @@ PrimaryExpr    = Operand
                | PrimaryExpr Arguments
                | PrimaryExpr IndexOrSlice .
 IndexOrSlice   = "[" ( Expression | [ Expression ] ":" [ Expression ] ) "]" .
-Operand        = Literal | StructLit | identifier | "result" | "self" | "(" Expression ")" .
+Operand        = Literal | EmbedExpr | StructLit | identifier | "result" | "self" | "(" Expression ")" .
+EmbedExpr      = "embed" string_lit "as" ( "text" | "u8" "[" "]" ) .
 Literal        = decimal_lit | byte_lit | string_lit | "true" | "false" .
 StructLit      = TypeRef "{" [ newline ] FieldInitList [ "," ] [ newline ] "}" .
 FieldInitList  = FieldInit { "," [ newline ] FieldInit } .
@@ -401,7 +464,7 @@ mul_op         = "*" | "/" | "%" .
 
 ### 親アリーナへの退避（`keep` 式）
 
-`keep expr` は `arena` ブロックの内部でのみ使用できる式である。`expr` の値（ポインタ型、スライス型、`text`、およびそれらを含む構造体・タグ付き列挙型）を親アリーナへ再帰的にディープコピーし、親アリーナ上の値（`expr` と同じ型）として返す。
+`keep expr` は `arena` ブロックの内部でのみ使用できる式である。`expr` の値（ポインタ型、スライス型、`text`、およびそれらを含む構造体・タグ付き列挙型）のうち、現在の子アリーナ上に確保された対象のみを親アリーナへコピーし、親アリーナ上の値（`expr` と同じ型）として返す。親アリーナや静的領域上のポインタ・スライス・`text` はコピーせずそのまま保持し、子アリーナ内のポインタグラフの共有関係（DAG）および循環参照も同一性を保ったままコピーする。
 
 ```batt
 fn make_val() -> i64* {
@@ -411,6 +474,15 @@ fn make_val() -> i64* {
     }
 }
 ```
+
+### ファイル埋め込み（`embed` 式）
+
+`embed "path" as text` または `embed "path" as u8[]` は、コンパイル時にパッケージ内の静的ファイルを読み込み、実行バイナリへ埋め込む式である。
+
+- パスは補間を含まない定数文字列リテラルでなければならず、その式を記述したソースファイルが属するパッケージのルート（`batt.toml` があるディレクトリ）からの相対パスとして解決する。
+- 先頭の `/`・`\`（絶対パス）および `..` によるパッケージ外参照はコンパイル時エラーである。
+- `as text` ではコンパイル時に UTF-8 の妥当性を検証する（不正バイト列はコンパイル時エラー）。`as u8[]` は任意のバイナリ列を読み取り専用スライスとして埋め込む。
+- 埋め込まれたデータは静的領域に配置される定数であり、アリーナの寿命に依存しない（`arena` ブロックから `keep` なしで返却できる）。
 
 ### 構造体リテラル
 
@@ -429,7 +501,19 @@ fn make_val() -> i64* {
 
 ### 呼び出し
 
-呼び出しは関数、選択した操作、またはペイロード付き列挙バリアントに実引数を渡す。実引数リストにおける `;` の有無、および左右それぞれの実引数の個数と型は、対応する仮引数と一致しなければならない。戻り値のない呼び出しは値が必要な位置に記述できない。
+呼び出しは関数、関数値（`fnshape` 型の変数・フィールド・スライス要素・匿名関数等）、選択した操作、またはペイロード付き列挙バリアントに実引数を渡す。実引数リストにおける `;` の有無、および左右それぞれの実引数の個数と型は、対応する仮引数と一致しなければならない。戻り値のない呼び出しは値が必要な位置に記述できない。
+
+### 匿名関数
+
+```ebnf
+AnonFnExpr = "fn" Signature Block .
+```
+
+匿名関数式は、その場でキャプチャなしの関数値を生成する。匿名関数本体は外側のローカル変数や `self` を参照できない（参照するとコンパイル時エラー）。戻り値型を持つ匿名関数は、通常の関数と同様にすべての実行経路が `return` で終端しなければならない。
+
+```batt
+let add = fn(a: i64, b: i64) -> i64 { return a + b }
+```
 
 **更新引数の `#` 明示**: 対応する仮引数の型が `mut T*`、`mut T[]`、または内部に `mut` 参照を含む構造体・列挙型である実引数には、呼び出し側で `#` を付けなければならない（例: `inc(#a)`、`fill(#buf, 0)`、`mutate_wrap(#b)`、`helper(#cli; "hi")`）。それ以外の仮引数（読み取り専用の `T*`・`T[]` や `mut` 参照を含まない値型）に対応する実引数に `#` を付けるとコンパイル時エラーである。
 
@@ -451,7 +535,7 @@ fn make_val() -> i64* {
 文は実行の制御を表す。ブロック内の文は記述順に実行される。
 
 ```ebnf
-Statement = LetStmt | AssignStmt | IfStmt | WhileStmt | MatchStmt | ArenaStmt | BreakStmt | ContinueStmt | CallStmt | ReturnStmt .
+Statement = LetStmt | LetElseStmt | AssignStmt | IfStmt | WhileStmt | ForStmt | MatchStmt | ArenaStmt | BreakStmt | ContinueStmt | CallStmt | ReturnStmt .
 ```
 
 ### 変数宣言（`let` 文）
@@ -462,28 +546,35 @@ LetStmt = "let" [ "mut" ] identifier [ ":" Type ] "=" Expression .
 
 ローカル変数を宣言し、右辺の式の値で初期化する。型注釈を省略した場合は初期化式の型から推論する。型注釈がある場合は初期化式の型と互換でなければならない。`mut` を付けた変数は代入文で値を更新できる。エフェクト型はローカル変数に束縛できない。
 
+### パターン分解宣言（`let ... else` 文）
+
+```ebnf
+LetElseStmt = "let" MatchPattern "=" Expression "else" ( Block | "{" [ newline ] MatchArm { newline MatchArm } [ newline ] "}" ) .
+```
+
+列挙型の式を単一パターン `MatchPattern` で照合し、一致した場合はペイロード変数を後続の同一ブロックへ束縛する。一致しなかった場合は `else` 側を実行する。
+
+- **ブロック形式（`else { ... }`）**: 不一致時にブロックを実行する。ブロックは必ず発散（`return`・`break`・`continue` 等で後続の文へ進まないこと）しなければならない。
+- **分岐腕形式（`else { Arm ... }`）**: マッチ対象以外の残りすべてのバリアントを網羅的に記述する（対象バリアントの再掲や重複、網羅漏れはコンパイル時エラー）。すべての腕が発散しなければならない。
+
 ### 代入文
 
 ```ebnf
 AssignStmt   = AssignTarget "=" Expression .
-AssignTarget = "*" Expression
-             | ( identifier | "self" ) "->" identifier [ "[" Expression "]" ]
-             | identifier "[" Expression "]"
-             | identifier { "." identifier } .
+AssignTarget = "*" UnaryExpr
+             | PrimaryExpr .
 ```
 
-- `x = expr` / `x.field = expr`: `let mut` で宣言されたローカル変数（またはその構造体フィールド）に互換な型の値を代入する。不変変数や仮引数への代入はコンパイル時エラーである。
-- `*p = expr`: `mut T*` 型の式 `p` が指す対象に互換な型の値を代入する。読み取り専用の `T*` に対する `*p = expr` はコンパイル時エラーである。
-- `p->field = expr` / `p->field[i] = expr`: `mut S*` 型のポインタ `p`（または更新メソッド内の `self`）が指す構造体のフィールド（またはその `mut T[]` フィールドの要素）に互換な型の値を代入する。読み取り専用の `S*` に対してはコンパイル時エラーである。
-- `a[i] = expr`: `mut T[]` 型の変数 `a` の `i` 番目（`i64` 型）の要素に互換な型の値を代入する。検証時に `0 <= i && i < a.len()` を検査する。読み取り専用の `T[]` に対する `a[i] = expr` はコンパイル時エラーである。
+`AssignTarget` は更新可能な左辺値（`let mut` 変数、更新可能構造体フィールド `x.f`、更新可能ポインタ先の参照外し `*p` やフィールド `p->f`、更新可能スライス要素 `a[i]`、およびそれらの連鎖 `dag.a->v`・`a[i].f`・`p->a->b` 等）でなければならない。不変変数・仮引数・読み取り専用ポインタ／スライス、および定義モジュール外の `opaque` / `sealed` 型フィールドへの代入はコンパイル時エラーである。
 
-### `if` 文
+### `if` 文・`if let` 文
 
 ```ebnf
-IfStmt = "if" Expression Block [ "else" ( IfStmt | Block ) ] .
+IfStmt = "if" ( Expression | "let" MatchPattern "=" Expression ) Block [ "else" ( IfStmt | Block ) ] .
 ```
 
-条件式は `bool` 型でなければならない。条件式が `true` なら直後のブロックを、`false` なら `else` 節があればそれを実行する。
+- 通常の `if` 文では条件式は `bool` 型でなければならない。条件式が `true` なら直後のブロックを、`false` なら `else` 節があればそれを実行する。
+- `if let Pattern = expr { ... }`（および `else if let ...`）では列挙型の式 `expr` が `Pattern` に一致したときにペイロード変数を束縛して直後のブロックを実行し、一致しなければ `else` 節があればそれを実行する。
 
 ### `while` 文
 
@@ -492,6 +583,19 @@ WhileStmt = "while" Expression [ newline ] Block .
 ```
 
 条件式は `bool` 型でなければならない。条件式が `true` であるあいだブロックを繰り返し実行する。
+
+### `for` 文
+
+```ebnf
+ForStmt = "for" identifier [ "," identifier ] "in" ForIter [ newline ] Block .
+ForIter = Expression [ ( "..<" | "..=" ) Expression ] .
+```
+
+スライス（`T[]` / `mut T[]`）、`text`（`u8` バイト列）、または `i64` 整数レンジを反復走査する。
+
+- **レンジ走査**: `for i in start..<end`（半開区間 `[start, end)`）および `for i in start..=end`（閉区間 `[start, end]`）。両端は `i64` 型でなければならず、ループ開始前に 1 回だけ評価される。`start >= end`（`..<`）または `start > end`（`..=`）の場合は 0 回実行する。レンジ走査ではループ変数は 1 個のみ指定できる。
+- **スライス／`text` 走査**: `for x in xs` またはインデックス付きの `for i, x in xs`（`i` は `i64` 型、不要な側はブランク識別子 `_` を指定可）。スライス要素は値として取り出され、読み取り専用スライス `T[]` には既存の深い不変性規則が適用される。`text` の要素型は `u8` である。
+- **ループ変数**: ループ変数は不変であり、本体内で再代入できない。`break`・`continue` の対象となる。
 
 ### `arena` 文
 
@@ -510,20 +614,23 @@ BreakStmt    = "break" .
 ContinueStmt = "continue" .
 ```
 
-`break` 文は最も内側の `while` ループを終了し、`continue` 文は次の反復へ移る。`while` ループの外側に記述するとコンパイル時エラーである。
+`break` 文は最も内側の `while` または `for` ループを終了し、`continue` 文は次の反復へ移る。ループの外側に記述するとコンパイル時エラーである。
 
 ### `match` 文
 
 ```ebnf
-MatchStmt = "match" Expression "{" [ newline ] MatchArm { newline MatchArm } [ newline ] "}" .
-MatchArm  = TypeRef "." identifier [ "(" identifier ")" ] "=>" Block .
+MatchStmt    = "match" Expression "{" [ newline ] MatchArm { newline MatchArm } [ newline ] "}" .
+MatchArm     = ( "_" | MatchPattern { "|" MatchPattern } ) "=>" Block .
+MatchPattern = TypeRef "." identifier [ "(" identifier ")" ] .
 ```
 
 対象式は列挙型 `E` でなければならない。実行時には対象式のバリアントに一致するアームのブロックを実行する。
 
 - ペイロード型 `P` を持つバリアントには `(` `identifier` `)` を指定しなければならない（ブランク識別子 `_` を指定した場合は値を束縛しない）。
 - ペイロードを持たないバリアントには `(` `identifier` `)` を指定できない。
-- **網羅性規則**: `match` 文は対象式の列挙型 `E` に属するすべてのバリアントをちょうど 1 回ずつアームとして含まなければならない。バリアントの欠落または重複はコンパイル時エラーである。
+- **OR パターン（`|`）**: 複数のバリアントを 1 つのアームへまとめられる。OR パターン内ではペイロード変数を束縛できない（ペイロード付きバリアントには `(_)` のみ指定可）。
+- **ワイルドカード（`_`）**: 残りの未出現バリアントをすべて受ける。最後のアームにのみ記述でき、すべてのバリアントが既に網羅済みで到達不能になる場合はコンパイル時エラーである。
+- **網羅性規則**: `match` 文は（ワイルドカードを含めて）対象式の列挙型 `E` に属するすべてのバリアントをちょうど 1 回ずつカバーしなければならない。バリアントの欠落または重複はコンパイル時エラーである。
 
 ### 呼び出し文
 
@@ -531,7 +638,7 @@ MatchArm  = TypeRef "." identifier [ "(" identifier ")" ] "=>" Block .
 CallStmt = PrimaryExpr .
 ```
 
-呼び出し文の式は関数または操作の呼び出しでなければならない。
+呼び出し文の式は、**戻り値を持たない**関数・メソッド・操作の呼び出しでなければならない。種類を問わず（純粋関数・更新メソッド・エフェクト操作のいずれも）、戻り値のある呼び出しをそのまま文として書いて戻り値を暗黙に無視することはコンパイル時エラーである。戻り値を意図的に捨てる場合は `let _ = expr` を用いる。
 
 ### `return` 文
 
@@ -549,7 +656,7 @@ ReturnStmt = "return" [ Expression ] .
 次のいずれかを**終了文**とする。
 
 - `return` 文。
-- `else` 節を持ち、`if` 側と `else` 側の双方が終了文で終わる `if` 文。
+- `else` 節を持ち、本体側と `else` 側の双方が終了文で終わる `if` 文・`if let` 文。
 - すべてのアームが終了文で終わる `match` 文。
 - 本体が終了文で終わる `arena` 文。
 
@@ -557,34 +664,45 @@ ReturnStmt = "return" [ Expression ] .
 
 ## ファイル・モジュールとプログラムの実行
 
-プログラムは、入口関数を定義するメインのソースファイル（`.bt`）、プラットフォームファイル（`.bp`）、および任意のモジュール（ヘッダ `.bh` とその実装 `.bt` または `.bt/*.bt`）で構成する。
+プログラムは、入口関数を定義するメインのプラットフォーム対応ソースファイル（`.p.bt`）、プラットフォーム定義ファイル（`.platform.bt`）、エフェクト定義ファイル（`.effect.bt`）、および任意のモジュール（純粋モジュール: `.h.bt` + `.bt` または `.bt/*.bt`、プラットフォーム対応モジュール: `.ph.bt` + `.p.bt` または `.p.bt/*.{p.bt,bt}`）で構成する。すべての Batt ファイルは `.bt` で終わる。
+
+- **純粋ファイル（`.bt` / `.h.bt`）**: `platform` 節を記述できない（記述するとコンパイルエラー）。プラットフォーム・エフェクトの型を一切参照できない。
+- **プラットフォーム対応ファイル（`.p.bt` / `.ph.bt`）**: 先頭に `platform <name>` 節が必須であり、プラットフォームが `use` したエフェクトの型を修飾名（例: `cli.Cli`, `fs.ReadResult`）で参照できる。アプリのエントリポイント（`batt.toml` の `[app].entry`）は `.p.bt` でなければならない。
+- **エフェクト定義ファイル（`.effect.bt`）**: `kind = "effect"` パッケージに配置し、`effect`・補助型（精緻型 `type`/`struct`/`enum`）・`effect` 型に対する C 実装操作（`OperationDecl`）・プラットフォーム C 側のみへ露出する `extern C { ... }` ブロックを宣言する。C 実装操作は `effect` 型にのみ宣言できる。
+- **プラットフォーム定義ファイル（`.platform.bt`）**: `kind = "platform"` パッケージに配置し、依存するエフェクトパッケージを `use` して `entry fn` のみを宣言する。
 
 ```ebnf
 SourceFile     = [ PlatformClause newline ] { UseDecl newline } { SourceDecl newline } .
-HeaderFile     = [ PlatformClause newline ] { UseDecl newline } { HeaderDecl newline } .
+HeaderFile     = [ PlatformClause newline ] { TypeParamDecl newline } { UseDecl newline } { HeaderDecl newline } .
+TypeParamDecl  = "param" TypeName .
 SourceDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FunctionDecl | MethodDecl .
-HeaderDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FuncSigDecl | MethodSigDecl .
+HeaderDecl     = RefinedTypeDecl | HeaderStructDecl | HeaderEnumDecl | FuncSigDecl | MethodSigDecl .
 FuncSigDecl    = "fn" identifier Signature [ newline ContractList ] .
 PlatformClause = "platform" PlatformName .
 PlatformName   = identifier .
-UseDecl        = "use" identifier [ "as" identifier ] .
-PlatformFile   = { PlatformDecl newline } .
-PlatformDecl   = OpaqueTypeDecl | EffectDecl | RefinedTypeDecl | StructDecl | EnumDecl | EntryDecl | OperationDecl .
+UseDecl        = "use" [ identifier "." ] identifier [ "(" UseArgList ")" ] [ "as" identifier ] .
+UseArgList     = UseArg { "," UseArg } [ "," ] .
+UseArg         = identifier "=" Type .
+PlatformFile   = { UseDecl newline } { EntryDecl newline } .
+EffectFile     = { EffectItem newline } .
+EffectItem     = EffectDecl | RefinedTypeDecl | StructDecl | EnumDecl | OperationDecl | ExternCDecl .
+ExternCDecl    = "extern" "C" "{" raw_c_code "}" .
 ```
 
-### モジュール（`.bh` / `.bt` / `use`）
+### パッケージ（`batt.toml`）とモジュール（`.h.bt` / `.bt` / `.ph.bt` / `.p.bt` / `use`）
 
-- **公開インターフェース（`.bh`）**: モジュール `a` の公開する型（`type` 精緻型・`struct`・`enum`）および公開関数シグネチャ（`fn`、契約 `requires`/`ensures` を記述可）を `a.bh` に宣言する。`.bh` に宣言されたもののみが外部モジュールから参照できる。
-- **モジュール実装（`a.bt` または `a.bt/*.bt`）**: `a.bh` に宣言されたすべての `fn` は、同じ場所にある単一ファイル `a.bt` またはディレクトリ `a.bt/` 配下の `*.bt` ファイル群（モジュール内で連結された 1 つの単位とみなす）で定義されなければならない。`a.bt`（または `a.bt/*.bt`）内にのみ定義された型・関数はそのモジュール内部の非公開宣言となる。
-- **`use` のスコープ**: `use mod`（または別名付き `use mod as alias`）は**ファイル単位**で有効である。`a.bt/*.bt` 内の各ファイルはそれぞれ必要な `use` を記述する。
-- **修飾参照**: `use` したモジュールの型・列挙バリアント・関数は、モジュール名（または `as` で付けた別名）を前置して参照する（例: `token.Token`, `t.Kind.Ident`, `lexer.tokenize(src)`）。
-- **検索順序と循環禁止**: `use name` は ① 現在のファイルと同じディレクトリ、② 使用中プラットフォームの `modules/` ディレクトリ、の順に `name.bh` を探す。モジュールの循環 `use` はコンパイル時エラーである。
-- **`platform` 節**: メインのソースファイルには先頭に `platform` 節が必須である。モジュールの `.bh` / `.bt` は、プラットフォームの型を参照したい場合に限り `platform` 節を記述できる（省略した場合はプラットフォーム非依存の純粋モジュール）。
+- **パッケージマニフェスト（`batt.toml`）**: すべてのアプリ（`kind = "app"`）、ライブラリ（`kind = "lib"`）、プラットフォーム（`kind = "platform"`）、およびエフェクト（`kind = "effect"`）は、ルートディレクトリに `batt.toml` を持つ。依存パッケージは `[dependencies.<name>]`（`path = "..."`）で宣言し、アプリは `[app].platform` でプラットフォームを、プラットフォームは `.platform.bt` の `use` と `[dependencies.<eff>]` でエフェクトを解決する。
+- **公開インターフェース（`.h.bt` / `.ph.bt`）**: モジュール `a` の公開する型（`type` 精緻型・`struct`・`enum`）および公開関数シグネチャ（`fn`、契約 `requires`/`ensures` を記述可）を `a.h.bt`（純粋）または `a.ph.bt`（プラットフォーム対応）に宣言する。同一ディレクトリに `a.h.bt` と `a.ph.bt` の両方を置くことはできない。ヘッダに宣言されたもののみが外部モジュールから参照できる。
+- **モジュール実装（`a.bt` / `a.bt/*.bt` / `a.p.bt` / `a.p.bt/*.{p.bt,bt}`）**: ヘッダに宣言されたすべての `fn`（関数およびメソッド）は、純粋モジュールでは同じ場所にある単一ファイル `a.bt` またはディレクトリ `a.bt/` 配下の純粋 `*.bt` ファイル群、プラットフォーム対応モジュールでは `a.p.bt` または `a.p.bt/` 配下の `*.p.bt`・純粋 `*.bt` ファイル群（`.bt` ファイルは純粋に保たれる）において、必ず `impl` を前置して（`impl fn ...`）定義されなければならない。ヘッダに宣言されていない非公開の関数・メソッドには `impl` を付けることはできず、ヘッダファイル（`.h.bt` / `.ph.bt`）内でも `impl` は記述できない。実装ファイル内にのみ定義された型・関数はそのモジュール内部の非公開宣言となる。
+- **`use` のスコープと名前空間**: `use` は**ファイル単位**で有効である。自パッケージ内のモジュールは `use mod`（または `use mod as alias`）、`batt.toml` の `[dependencies.<pkg>]` で宣言した外部パッケージのモジュールはパッケージ名修飾の `use pkg.mod`（または `use pkg.mod as alias`）で参照する。未宣言の外部パッケージ参照およびパッケージ・モジュールの循環依存はコンパイル時エラーである。
+- **パラメータ付きモジュール（単相化）**: `.h.bt` / `.ph.bt` の先頭（`platform` 節の後、`use` 宣言の前）に `param T` を 1 個以上宣言したモジュールは、利用側で `use mod(T = Type, ...) [as alias]` のようにすべての型パラメータへ具体型を指定して実体化（単相化）する。型引数の順序は問わない。同一モジュールを異なる型引数で複数回実体化する場合は `as` で別名を付ける。型引数の不足・未知のパラメータ名・重複指定はコンパイル時エラーである。
+- **修飾参照**: `use` したモジュールの型・列挙バリアント・関数はモジュール名（または `as` 別名）を前置して参照し、プラットフォームが `use` したエフェクトの型・列挙バリアントは `.p.bt` / `.ph.bt` 内からエフェクト名（または `as` 別名）を前置して参照する（例: `cli.Cli`, `fs.ReadResult.Ok(s)`）。
+- **`platform` 節**: `.p.bt` / `.ph.bt` では `platform <name>` の記述が必須であり、アプリの `batt.toml` で指定したプラットフォーム名と一致しなければならない。`.bt` / `.h.bt` では `platform` 節を記述できない。
 
 実行の制御権はプラットフォームにある。プラットフォームは入口関数を呼び出すたびに既定のアリーナおよび実引数を用意し、関数が戻ると制御を受け取る。入口関数の呼び出し条件、順序、回数、引数と戻り値の意味、およびプログラムの終了条件はすべてプラットフォームが定める。
 
 ## 未決事項
 
 - 同じ対象を指す複数の `mut T*` / `mut T[]` がある場合のエイリアシング制約。
-- パラメータ付きモジュール（`param T` / `use m(T = X)` による単相化）および純粋 C モジュール（`.ch`）。
-- 構造体・列挙型への演算子定義およびスライス型へのメソッド定義（セルフホスティング後に検討）。
+- `.effect.bt` / `.platform.bt` での `param` 宣言。
+- 構造体・列挙型への演算子定義およびスライス型へのメソッド定義。

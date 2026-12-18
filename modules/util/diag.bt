@@ -1,0 +1,27 @@
+impl fn make_pos(file: text, line: i64, col: i64) -> Pos {
+    return Pos {
+        file: file,
+        line: line,
+        col: col,
+    }
+}
+
+impl fn make(pos: Pos, message: text) -> Diag {
+    return Diag {
+        pos: pos,
+        message: message,
+    }
+}
+
+impl fn format(d: Diag) -> text {
+    if d.pos.file.len() == 0 {
+        return d.message
+    }
+    if d.pos.line > 0 && d.pos.col > 0 {
+        return "#{d.pos.file}:#{d.pos.line}:#{d.pos.col}: #{d.message}"
+    }
+    if d.pos.line > 0 {
+        return "#{d.pos.file}:#{d.pos.line}: #{d.message}"
+    }
+    return "#{d.pos.file}: #{d.message}"
+}

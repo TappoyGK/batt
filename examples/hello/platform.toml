@@ -1,4 +1,0 @@
-name = "hello"
-version = "0.1.0"
-bp = "hello.bp"
-impl = ["impl/hello.c"]

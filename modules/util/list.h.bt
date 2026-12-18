@@ -1,0 +1,20 @@
+param T
+
+sealed struct List {
+    data: mut T[],
+    used: i64,
+    dummy: T,
+}
+
+fn List.len() -> i64
+    ensures result >= 0
+fn make(cap: i64, dummy: T) -> List
+    requires cap >= 0
+    ensures result.len() == 0
+fn List.#push(v: T)
+fn List.#pop() -> T
+    requires self->len() > 0
+fn List.#drop()
+    requires self->len() > 0
+fn List.slice() -> T[]
+    ensures result.len() == self->len()

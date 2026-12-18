@@ -1,0 +1,232 @@
+use diag
+use strbuf as sb
+use list(T = text) as text_list
+
+struct StrParsed {
+    value: text,
+    next_pos: i64,
+}
+
+enum StrParseResult {
+    Ok(StrParsed),
+    Err(text),
+}
+
+enum ListParseResult {
+    Ok(text[]),
+    Err(text),
+}
+
+fn strip_comment(line: text) -> text {
+    let mut in_str: bool = false
+    let mut escaped: bool = false
+    for i, ch in line {
+        if in_str {
+            if escaped {
+                escaped = false
+            } else if ch == '\\' {
+                escaped = true
+            } else if ch == '"' {
+                in_str = false
+            }
+        } else {
+            if ch == '"' {
+                in_str = true
+            } else if ch == '#' {
+                return line[0:i]
+            }
+        }
+    }
+    return line
+}
+
+fn parse_string_at(s: text, start: i64) -> StrParseResult {
+    let n: i64 = s.len()
+    if start >= n || s.byte(start) != '"' {
+        return StrParseResult.Err("expected quoted string")
+    }
+    let b: mut sb.StrBuf* = sb.with_cap(32)
+    let mut i: i64 = start + 1
+    while i < n {
+        let ch: u8 = s.byte(i)
+        if ch == '"' {
+            return StrParseResult.Ok(StrParsed {
+                value: b->to_text(),
+                next_pos: i + 1,
+            })
+        }
+        if ch == '\\' {
+            i = i + 1
+            if i >= n {
+                return StrParseResult.Err("unterminated escape sequence")
+            }
+            let esc: u8 = s.byte(i)
+            if esc == '"' {
+                b->#push_byte('"')
+            } else if esc == '\\' {
+                b->#push_byte('\\')
+            } else if esc == 'n' {
+                b->#push_byte('\n')
+            } else if esc == 'r' {
+                b->#push_byte('\r')
+            } else if esc == 't' {
+                b->#push_byte('\t')
+            } else {
+                return StrParseResult.Err("unknown escape sequence")
+            }
+            i = i + 1
+        } else {
+            b->#push_byte(ch)
+            i = i + 1
+        }
+    }
+    return StrParseResult.Err("unterminated string")
+}
+
+fn parse_string_exact(val: text) -> StrParseResult {
+    let StrParseResult.Ok(parsed) = parse_string_at(val, 0) else {
+        StrParseResult.Err(msg) => {
+            return StrParseResult.Err(msg)
+        }
+    }
+    let rest: text = sb.text_trim(val[parsed.next_pos:])
+    if rest.len() > 0 {
+        return StrParseResult.Err("unexpected trailing characters after string")
+    }
+    return StrParseResult.Ok(parsed)
+}
+
+fn is_ws(b: u8) -> bool {
+    return b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+fn parse_string_list(val: text) -> ListParseResult {
+    let n: i64 = val.len()
+    if n < 2 || val.byte(0) != '[' || val.byte(n - 1) != ']' {
+        return ListParseResult.Err("expected string array [...]")
+    }
+    let inner: text = val[1:n - 1]
+    let m: i64 = inner.len()
+    let mut items: text_list.List = text_list.make(8, "")
+    let mut i: i64 = 0
+
+    while i < m {
+        while i < m && is_ws(inner.byte(i)) {
+            i = i + 1
+        }
+        if i >= m {
+            break
+        }
+        let StrParseResult.Ok(parsed) = parse_string_at(inner, i) else {
+            StrParseResult.Err(msg) => {
+                return ListParseResult.Err(msg)
+            }
+        }
+        items.#push(parsed.value)
+        i = parsed.next_pos
+        while i < m && is_ws(inner.byte(i)) {
+            i = i + 1
+        }
+        if i < m {
+            if inner.byte(i) == ',' {
+                i = i + 1
+            } else {
+                return ListParseResult.Err("expected ',' in string array")
+            }
+        }
+    }
+
+    return ListParseResult.Ok(items.slice())
+}
+
+impl fn parse(filename: text, content: text) -> ParseResult {
+    let n: i64 = content.len()
+    let mut section: text = ""
+    let mut line_num: i64 = 1
+    let mut i: i64 = 0
+
+    let dummy_entry: Entry = Entry {
+        section: "",
+        key: "",
+        value: Value.Str(""),
+        line: 0,
+    }
+    let mut cap: i64 = 16
+    let mut entries: mut Entry[] = new [dummy_entry; cap]
+    let mut count: i64 = 0
+
+    while i <= n {
+        let line_start: i64 = i
+        while i < n && content.byte(i) != '\n' {
+            i = i + 1
+        }
+        let raw_line: text = content[line_start:i]
+        let trimmed: text = sb.text_trim(strip_comment(raw_line))
+        if trimmed.len() > 0 {
+            let tn: i64 = trimmed.len()
+            if trimmed.byte(0) == '[' {
+                if tn < 2 || trimmed.byte(tn - 1) != ']' {
+                    return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "invalid section header"))
+                }
+                section = sb.text_trim(trimmed[1:tn - 1])
+            } else {
+                let eq: i64 = sb.text_index_byte(trimmed, '=')
+                if eq < 0 {
+                    return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "expected '='"))
+                }
+                let key: text = sb.text_trim(trimmed[0:eq])
+                let val_str: text = sb.text_trim(trimmed[eq + 1:])
+                if key.len() == 0 {
+                    return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "empty key"))
+                }
+                if val_str.len() == 0 {
+                    return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "empty value"))
+                }
+                let mut parsed_val: Value = Value.Str("")
+                if val_str.byte(0) == '"' {
+                    let StrParseResult.Ok(parsed) = parse_string_exact(val_str) else {
+                        StrParseResult.Err(msg) => {
+                            return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), msg))
+                        }
+                    }
+                    parsed_val = Value.Str(parsed.value)
+                } else if val_str.byte(0) == '[' {
+                    let ListParseResult.Ok(arr) = parse_string_list(val_str) else {
+                        ListParseResult.Err(msg) => {
+                            return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), msg))
+                        }
+                    }
+                    parsed_val = Value.StrList(arr)
+                } else {
+                    return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "unsupported value (expected string or string array)"))
+                }
+
+                if count == cap {
+                    let next_cap: i64 = cap * 2
+                    let next_entries: mut Entry[] = new [dummy_entry; next_cap]
+                    for j in 0..<count {
+                        next_entries[j] = entries[j]
+                    }
+                    entries = next_entries
+                    cap = next_cap
+                }
+                entries[count] = Entry {
+                    section: section,
+                    key: key,
+                    value: parsed_val,
+                    line: line_num,
+                }
+                count = count + 1
+            }
+        }
+        if i == n {
+            break
+        }
+        i = i + 1
+        line_num = line_num + 1
+    }
+
+    return ParseResult.Ok(Document {
+        entries: entries[0:count],
+    })
+}

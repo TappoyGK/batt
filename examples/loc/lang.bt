@@ -1,5 +1,5 @@
-fn detect(path: text) -> Lang {
-    if path.ends_with(".bt") || path.ends_with(".bp") || path.ends_with(".bh") {
+impl fn detect(path: text) -> Lang {
+    if path.ends_with(".bt") {
         return Lang.Batt
     }
     if path.ends_with(".go") {
@@ -14,7 +14,7 @@ fn detect(path: text) -> Lang {
     return Lang.Other
 }
 
-fn has_slash_comment(l: Lang) -> bool {
+impl fn has_slash_comment(l: Lang) -> bool {
     match l {
         Lang.Batt => {
             return true
@@ -34,7 +34,7 @@ fn has_slash_comment(l: Lang) -> bool {
     }
 }
 
-fn to_index(l: Lang) -> LangIdx {
+impl fn to_index(l: Lang) -> LangIdx {
     match l {
         Lang.Batt => {
             return 0
