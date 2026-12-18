@@ -151,11 +151,25 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                 code = self->#adapt_slice_ro(val.code, val.typ, target_t)
             }
             push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-            b->#push_text(indent)
-            push_param_decl(#b, c_resolved_type(self->prog.types, final_t), s.name)
-            b->#push_line(" = #{code};")
-            self->#emit_refinement_stmt(#b, s.pos, final_t, s.name, indent)
-            self->#add_var(s.name, final_t)
+            if s.name.eq("_") {
+                if is_refined_type(self->prog.types, final_t) {
+                    b->#push_line("#{indent}{")
+                    let inner: text = "#{indent}    "
+                    b->#push_text(inner)
+                    push_param_decl(#b, c_resolved_type(self->prog.types, final_t), "_batt_discard")
+                    b->#push_line(" = #{code};")
+                    self->#emit_refinement_stmt(#b, s.pos, final_t, "_batt_discard", inner)
+                    b->#push_line("#{indent}}")
+                } else {
+                    b->#push_line("#{indent}#{code};")
+                }
+            } else {
+                b->#push_text(indent)
+                push_param_decl(#b, c_resolved_type(self->prog.types, final_t), s.name)
+                b->#push_line(" = #{code};")
+                self->#emit_refinement_stmt(#b, s.pos, final_t, s.name, indent)
+                self->#add_var(s.name, final_t)
+            }
         }
         ast.Stmt.Assign(s) => {
             push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
@@ -344,7 +358,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             b->#push_line("#{indent}while (#{strip_outer_parens(cond.code)}) {")
             self->loop_arena_depths->#push(self->arena_marks->len())
             self->#emit_block_stmts(#b, s.body->stmts, "#{indent}    ")
-            self->loop_arena_depths->#pop()
+            let _ = self->loop_arena_depths->#pop()
             b->#push_line("#{indent}}")
         }
         ast.Stmt.For(s) => {
@@ -396,7 +410,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             }
             self->loop_arena_depths->#push(self->arena_marks->len())
             self->#emit_block_stmts(#b, s.body->stmts, body_ind)
-            self->loop_arena_depths->#pop()
+            let _ = self->loop_arena_depths->#pop()
             self->#pop_scope()
             b->#push_line("#{inner}}")
             b->#push_line("#{indent}}")
@@ -410,7 +424,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             b->#push_line("#{inner}batt_arena_mark #{mark_name} = batt_arena_enter(arena);")
             self->arena_marks->#push(mark_name)
             self->#emit_block_stmts(#b, s.body->stmts, inner)
-            self->arena_marks->#pop()
+            let _ = self->arena_marks->#pop()
             if !stmts_end_with_return_or_continue(s.body->stmts) {
                 b->#push_line("#{inner}batt_arena_leave(arena, #{mark_name});")
             }

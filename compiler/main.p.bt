@@ -206,7 +206,7 @@ fn load_dep_rec(fs: mut fs.Fs*; gb: mut GraphBuilder*, dep_name: text, dep_dir: 
         load_dep_rec(#fs; #gb, d.name, sb.path_join(m.dir, d.path))
         if gb->has_err { return }
     }
-    gb->visiting.#pop()
+    let _ = gb->visiting.#pop()
     gb->pkgs.#push(m)
 }
 
@@ -566,7 +566,7 @@ fn write_embed_assets(cli: mut cli.Cli*, fs: mut fs.Fs*; out_dir: text, embeds: 
         return 0
     }
     let emb_dir: text = sb.path_join(out_dir, "embeds")
-    fs->#mkdir_all(emb_dir)
+    let _ = fs->#mkdir_all(emb_dir)
     for emb in embeds {
         if !emb.is_empty {
             let dst: text = sb.path_join(emb_dir, emb.bundle_name)
@@ -692,7 +692,7 @@ fn emit_loaded_app(cli: mut cli.Cli*, fs: mut fs.Fs*; app: LoadedApp, out_dir: t
             return 1
         }
     }
-    fs->#mkdir_all(out_dir)
+    let _ = fs->#mkdir_all(out_dir)
     if write_embed_assets(#cli, #fs; out_dir, app.embeds) != 0 {
         return 1
     }
@@ -870,7 +870,7 @@ fn resolve_cache_dir(fs: mut fs.Fs*, env: mut env.Env*;) -> text {
         }
         dir = sb.path_join(tmp, "batt_cache")
     }
-    fs->#mkdir_all(dir)
+    let _ = fs->#mkdir_all(dir)
     return dir
 }
 
@@ -1161,7 +1161,7 @@ fn run_build(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: mut e
             return 1
         }
         let code: i64 = compile_to_binary(#cli, #fs, #proc, #env; opts, opts.output, tmp_dir)
-        fs->#remove_all(tmp_dir)
+        let _ = fs->#remove_all(tmp_dir)
         return code
     }
     return 1
@@ -1176,7 +1176,7 @@ fn run_exec(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: mut en
         let bin_path: text = sb.path_join(tmp_dir, "app")
         let code: i64 = compile_to_binary(#cli, #fs, #proc, #env; opts, bin_path, tmp_dir)
         if code != 0 {
-            fs->#remove_all(tmp_dir)
+            let _ = fs->#remove_all(tmp_dir)
             return code
         }
         let mut argv: mut text[] = new [""; opts.run_args.len() + 1]
@@ -1185,7 +1185,7 @@ fn run_exec(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: mut en
             argv[i + 1] = arg
         }
         let run_code: i64 = proc->#run_passthrough(argv[0:opts.run_args.len() + 1])
-        fs->#remove_all(tmp_dir)
+        let _ = fs->#remove_all(tmp_dir)
         return run_code
     }
     return 1

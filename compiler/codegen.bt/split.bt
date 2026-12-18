@@ -376,7 +376,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
     let mut inc_cnt: i64 = 0
     inc_cnt = emit_bind_includes(#b, m.mod_ast.type_binds, #emitted_inc, inc_cnt)
-    emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, m.mod_ast.header.uses, #emitted_inc, inc_cnt)
+    let _ = emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, m.mod_ast.header.uses, #emitted_inc, inc_cnt)
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
@@ -555,7 +555,7 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     b->#push_line("#include \"#{plat_header}\"")
     let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
     let empty_binds: loader.TypeParamBind[] = new []
-    emit_use_includes(#b, em->raw_mods, "", empty_binds, prog.source_file.uses, #emitted_inc, 0)
+    let _ = emit_use_includes(#b, em->raw_mods, "", empty_binds, prog.source_file.uses, #emitted_inc, 0)
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 

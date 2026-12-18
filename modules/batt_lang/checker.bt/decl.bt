@@ -712,10 +712,10 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
     for decl in eff.file.decls {
         match decl {
             ast.EffectItem.Effect(d) => {
-                self->#declare_type(d.pos, d.name, TypeKind.Effect, true, false)
+                let _ = self->#declare_type(d.pos, d.name, TypeKind.Effect, true, false)
             }
             ast.EffectItem.RefinedType(d) => {
-                self->#declare_type(d.pos, d.name, TypeKind.Refined, true, false)
+                let _ = self->#declare_type(d.pos, d.name, TypeKind.Refined, true, false)
                 rts.#push(d)
             }
             ast.EffectItem.Struct(d) => {
@@ -784,7 +784,7 @@ fn Checker.#check_platform(pf: ast.PlatformFile, effects: loader.LoadedEffect[])
         }
         let sig: ResolvedSig = self->#resolve_signature(d.sig)
         if self->has_err { return }
-        self->#add_entry(EntryInfo { decl: d, sig: sig })
+        let _ = self->#add_entry(EntryInfo { decl: d, sig: sig })
     }
 
     for e_i in 0..<self->entry_cnt {
@@ -846,7 +846,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
 
     // 1. Declare header types
     for ht in hf.types {
-        self->#declare_type(ht.pos, ht.name, TypeKind.Refined, false, true)
+        let _ = self->#declare_type(ht.pos, ht.name, TypeKind.Refined, false, true)
         if self->has_err { return }
     }
     let opaque_st_tids: mut i64[] = new [-1; hf.structs.len()]
@@ -880,7 +880,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     // 2. Declare private types and match opaque type implementations from implementation files
     for sf in mod_ast.files {
         for st in sf.types {
-            self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false)
+            let _ = self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false)
             if self->has_err { return }
         }
         for ss in sf.structs {
@@ -1237,7 +1237,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
 
     let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
     for st in sf.types {
-        self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false)
+        let _ = self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false)
         if self->has_err { return }
     }
     for ss in sf.structs {

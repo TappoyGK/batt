@@ -77,7 +77,7 @@ fn Parser.#expect(kind: token.Kind) -> token.Token {
 
 fn Parser.#skip_optional_newline() {
     if self->cur().kind == token.Kind.Newline {
-        self->#next()
+        let _ = self->#next()
     }
 }
 

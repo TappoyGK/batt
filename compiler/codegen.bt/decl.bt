@@ -437,19 +437,19 @@ fn Emitter.#register_keep_helper(t: checker.Type) -> text {
 
     if t.is_ptr || t.is_slice {
         if !self->is_external_opaque_ptr(t) {
-            self->#register_keep_helper(val_t(t.type_id))
+            let _ = self->#register_keep_helper(val_t(t.type_id))
         }
     } else if t.type_id >= 0 {
         let u: i64 = underlying_tid(self->prog.types, t.type_id)
         let nt: checker.NamedType = self->prog.types[u]
         if nt.kind == checker.TypeKind.Struct {
             for f in nt.fields {
-                self->#register_keep_helper(f.typ)
+                let _ = self->#register_keep_helper(f.typ)
             }
         } else if nt.kind == checker.TypeKind.TaggedEnum {
             for v in nt.variants {
                 if v.has_payload {
-                    self->#register_keep_helper(v.payload)
+                    let _ = self->#register_keep_helper(v.payload)
                 }
             }
         }
@@ -612,24 +612,24 @@ fn Emitter.#register_inspect_helper(t: checker.Type) -> text {
     self->inspect_helper_cnt = self->inspect_helper_cnt + 1
 
     if t.is_slice {
-        self->#register_inspect_helper(val_t(t.type_id))
+        let _ = self->#register_inspect_helper(val_t(t.type_id))
     } else if t.is_ptr {
         let u: i64 = underlying_tid(self->prog.types, t.type_id)
         let knd: checker.TypeKind = self->prog.types[u].kind
         if knd != checker.TypeKind.Effect && !self->is_external_opaque_ptr(t) {
-            self->#register_inspect_helper(val_t(t.type_id))
+            let _ = self->#register_inspect_helper(val_t(t.type_id))
         }
     } else if t.type_id >= 0 {
         let u: i64 = underlying_tid(self->prog.types, t.type_id)
         let nt: checker.NamedType = self->prog.types[u]
         if nt.kind == checker.TypeKind.Struct {
             for f in nt.fields {
-                self->#register_inspect_helper(f.typ)
+                let _ = self->#register_inspect_helper(f.typ)
             }
         } else if nt.kind == checker.TypeKind.TaggedEnum {
             for v in nt.variants {
                 if v.has_payload {
-                    self->#register_inspect_helper(v.payload)
+                    let _ = self->#register_inspect_helper(v.payload)
                 }
             }
         }

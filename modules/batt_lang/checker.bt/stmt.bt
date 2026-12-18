@@ -342,8 +342,8 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
 fn Checker.#check_stmt(stmt: ast.Stmt) {
     match stmt {
         ast.Stmt.Let(s) => {
-            if s.name.eq("_") {
-                self->#fail(s.pos, "variable name cannot be '_'")
+            if s.name.eq("_") && s.is_mut {
+                self->#fail(s.pos, "cannot use 'mut' with blank identifier '_'")
                 return
             }
             let mut has_exp: bool = false
@@ -355,6 +355,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             }
             let val: ExprRes = self->#check_expr_expected(s.value, has_exp, exp_t)
             if self->has_err { return }
+            if val.typ.type_id < 0 {
+                self->#fail(s.pos, "cannot bind void expression in 'let'")
+                return
+            }
             if type_is_effect(self->types[0:self->type_cnt], val.typ) {
                 self->#fail(s.pos, "effect type #{type_str(self->types[0:self->type_cnt], val.typ)} cannot be bound to a local variable")
                 return
@@ -367,19 +371,21 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 }
                 final_t = exp_t
             }
-            let mut vd: i64 = val.depth
-            if !type_contains_arena_ref(self->types[0:self->type_cnt], final_t) {
-                vd = 0
+            if !s.name.eq("_") {
+                let mut vd: i64 = val.depth
+                if !type_contains_arena_ref(self->types[0:self->type_cnt], final_t) {
+                    vd = 0
+                }
+                self->#declare_var(s.pos, VarInfo {
+                    name: s.name,
+                    typ: final_t,
+                    is_mut: s.is_mut,
+                    is_param: false,
+                    decl_depth: self->arena_depth,
+                    val_depth: vd,
+                    scope_level: self->scope_level,
+                })
             }
-            self->#declare_var(s.pos, VarInfo {
-                name: s.name,
-                typ: final_t,
-                is_mut: s.is_mut,
-                is_param: false,
-                decl_depth: self->arena_depth,
-                val_depth: vd,
-                scope_level: self->scope_level,
-            })
         }
         ast.Stmt.Assign(s) => {
             match s.target {
@@ -1020,7 +1026,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
         }
         ast.Stmt.Call(s) => {
             if let ast.Expr.Call(ce) = *s.expr {
-                self->#check_call(ce)
+                let cr: ExprRes = self->#check_call(ce)
+                if !self->has_err && cr.typ.type_id >= 0 {
+                    self->#fail(s.pos, "return value of type #{type_str(self->types[0:self->type_cnt], cr.typ)} cannot be ignored (use 'let _ = ...' to discard)")
+                }
             } else {
                 self->#fail(s.pos, "call statement expression must be a call")
             }

@@ -4448,11 +4448,25 @@ static void batt_m_codegen_Emitter_emit_stmt(batt_arena *arena, batt_m_codegen_E
                 code = batt_m_codegen_Emitter_adapt_slice_ro(arena, self, val.code, val.typ, target_t);
             }
             batt_m_codegen_fn_push_line_directive(arena, b, self->emit_lines, s.pos.file, s.pos.line);
-            batt_m_util__strbuf_StrBuf_push_text(arena, b, indent);
-            batt_m_codegen_fn_push_param_decl(arena, b, batt_m_codegen_fn_c_resolved_type(arena, self->prog.types, final_t), s.name);
-            batt_m_util__strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT(" = "), code, BATT_TEXT(";") }, 3));
-            batt_m_codegen_Emitter_emit_refinement_stmt(arena, self, b, s.pos, final_t, s.name, indent);
-            batt_m_codegen_Emitter_add_var(arena, self, s.name, final_t);
+            if (batt_text_eq(s.name, BATT_TEXT("_"))) {
+                if (batt_m_codegen_fn_is_refined_type(arena, self->prog.types, final_t)) {
+                    batt_m_util__strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ indent, BATT_TEXT("{") }, 2));
+                    batt_text inner = batt_text_join(arena, (const batt_text[]){ indent, BATT_TEXT("    ") }, 2);
+                    batt_m_util__strbuf_StrBuf_push_text(arena, b, inner);
+                    batt_m_codegen_fn_push_param_decl(arena, b, batt_m_codegen_fn_c_resolved_type(arena, self->prog.types, final_t), BATT_TEXT("_batt_discard"));
+                    batt_m_util__strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT(" = "), code, BATT_TEXT(";") }, 3));
+                    batt_m_codegen_Emitter_emit_refinement_stmt(arena, self, b, s.pos, final_t, BATT_TEXT("_batt_discard"), inner);
+                    batt_m_util__strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ indent, BATT_TEXT("}") }, 2));
+                } else {
+                    batt_m_util__strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ indent, code, BATT_TEXT(";") }, 3));
+                }
+            } else {
+                batt_m_util__strbuf_StrBuf_push_text(arena, b, indent);
+                batt_m_codegen_fn_push_param_decl(arena, b, batt_m_codegen_fn_c_resolved_type(arena, self->prog.types, final_t), s.name);
+                batt_m_util__strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT(" = "), code, BATT_TEXT(";") }, 3));
+                batt_m_codegen_Emitter_emit_refinement_stmt(arena, self, b, s.pos, final_t, s.name, indent);
+                batt_m_codegen_Emitter_add_var(arena, self, s.name, final_t);
+            }
             break;
         }
         case batt_m_batt_lang__ast_Stmt_tag_Assign: {

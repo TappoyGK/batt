@@ -4073,8 +4073,8 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
         switch (_batt_m_116.tag) {
         case batt_m_batt_lang__ast_Stmt_tag_Let: {
             batt_m_batt_lang__ast_LetStmt s = _batt_m_116.data.Let;
-            if (batt_text_eq(s.name, BATT_TEXT("_"))) {
-                batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("variable name cannot be '_'"));
+            if (batt_text_eq(s.name, BATT_TEXT("_")) && s.is_mut) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("cannot use 'mut' with blank identifier '_'"));
                 return;
             }
             bool has_exp = false;
@@ -4094,6 +4094,10 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
             if (self->has_err) {
                 return;
             }
+            if (val.typ.type_id < INT64_C(0)) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("cannot bind void expression in 'let'"));
+                return;
+            }
             if (batt_m_batt_lang__checker_fn_type_is_effect(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), val.typ)) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("effect type "), batt_m_batt_lang__checker_fn_type_str(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), val.typ), BATT_TEXT(" cannot be bound to a local variable") }, 3));
                 return;
@@ -4106,11 +4110,13 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
                 }
                 final_t = exp_t;
             }
-            int64_t vd = val.depth;
-            if (!batt_m_batt_lang__checker_fn_type_contains_arena_ref(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), final_t)) {
-                vd = INT64_C(0);
+            if (!batt_text_eq(s.name, BATT_TEXT("_"))) {
+                int64_t vd = val.depth;
+                if (!batt_m_batt_lang__checker_fn_type_contains_arena_ref(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), final_t)) {
+                    vd = INT64_C(0);
+                }
+                batt_m_batt_lang__checker_Checker_declare_var(arena, self, s.pos, (batt_m_batt_lang__checker_VarInfo){ .name = s.name, .typ = final_t, .is_mut = s.is_mut, .is_param = false, .decl_depth = self->arena_depth, .val_depth = vd, .scope_level = self->scope_level });
             }
-            batt_m_batt_lang__checker_Checker_declare_var(arena, self, s.pos, (batt_m_batt_lang__checker_VarInfo){ .name = s.name, .typ = final_t, .is_mut = s.is_mut, .is_param = false, .decl_depth = self->arena_depth, .val_depth = vd, .scope_level = self->scope_level });
             break;
         }
         case batt_m_batt_lang__ast_Stmt_tag_Assign: {
@@ -4820,7 +4826,10 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
                 batt_m_batt_lang__ast_Expr _batt_m_127 = *s.expr;
                 if (_batt_m_127.tag == batt_m_batt_lang__ast_Expr_tag_Call) {
                     batt_m_batt_lang__ast_CallExpr ce = _batt_m_127.data.Call;
-                    batt_m_batt_lang__checker_Checker_check_call(arena, self, ce);
+                    batt_m_batt_lang__checker_ExprRes cr = batt_m_batt_lang__checker_Checker_check_call(arena, self, ce);
+                    if (!self->has_err && (cr.typ.type_id >= INT64_C(0))) {
+                        batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("return value of type "), batt_m_batt_lang__checker_fn_type_str(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), cr.typ), BATT_TEXT(" cannot be ignored (use 'let _ = ...' to discard)") }, 3));
+                    }
                 } else {
                     batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("call statement expression must be a call"));
                 }
