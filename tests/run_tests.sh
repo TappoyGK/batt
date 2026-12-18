@@ -1512,6 +1512,84 @@ EOF
 kg_out="$("$BATT" run "$WORK/keep_graph")"
 assert_eq "keep graph preservation (cycle, DAG, parent, nested)" "$kg_out" "cyc=100 dag=99 parent=77,2 nested=88,4"
 
+# keep overlapping sub-slice aliasing (full+sub, sub+full, partial overlap, ro+mut, nested arena)
+make_sys_pkg "$WORK/keep_overlap_slice" "main.p.bt"
+cat > "$WORK/keep_overlap_slice/main.p.bt" <<'EOF'
+platform sys
+
+struct SlicePair {
+    a: mut i64[],
+    b: mut i64[],
+}
+
+struct RoMutPair {
+    ro: i64[],
+    rw: mut i64[],
+}
+
+fn keep_full_then_sub() -> SlicePair {
+    arena {
+        let base: mut i64[] = new [10, 20, 30, 40]
+        return keep SlicePair { a: base[0:4], b: base[1:3] }
+    }
+}
+
+fn keep_sub_then_full() -> SlicePair {
+    arena {
+        let base: mut i64[] = new [10, 20, 30, 40]
+        return keep SlicePair { a: base[1:3], b: base[0:4] }
+    }
+}
+
+fn keep_partial_overlap() -> SlicePair {
+    arena {
+        let base: mut i64[] = new [1, 2, 3, 4]
+        return keep SlicePair { a: base[0:3], b: base[1:4] }
+    }
+}
+
+fn keep_ro_and_mut() -> RoMutPair {
+    arena {
+        let base: mut i64[] = new [5, 6, 7, 8]
+        return keep RoMutPair { ro: base[0:4], rw: base[1:3] }
+    }
+}
+
+fn keep_nested_overlap() -> SlicePair {
+    arena {
+        let mut p: SlicePair = SlicePair { a: new [], b: new [] }
+        arena {
+            let base: mut i64[] = new [100, 200, 300, 400]
+            p = keep SlicePair { a: base[1:3], b: base[0:4] }
+        }
+        return keep p
+    }
+}
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let p1: SlicePair = keep_full_then_sub()
+    p1.b[0] = 99
+
+    let p2: SlicePair = keep_sub_then_full()
+    p2.a[0] = 88
+
+    let p3: SlicePair = keep_partial_overlap()
+    p3.b[0] = 77
+    p3.a[2] = 66
+
+    let p4: RoMutPair = keep_ro_and_mut()
+    p4.rw[0] = 55
+
+    let p5: SlicePair = keep_nested_overlap()
+    p5.a[1] = 333
+
+    cli->#println("fs=#{p1.a[1]} sf=#{p2.b[1]} po=#{p3.a[1]},#{p3.b[1]} rm=#{p4.ro[1]} ns=#{p5.b[2]}")
+    return 0
+}
+EOF
+kos_out="$("$BATT" run "$WORK/keep_overlap_slice")"
+assert_eq "keep overlapping sub-slice aliasing" "$kos_out" "fs=99 sf=88 po=77,66 rm=55 ns=333"
+
 # no-discard return value checks + explicit let _ discard
 check_err "ignore_return_pure" 'platform sys
 fn calc() -> i64 { return 42 }

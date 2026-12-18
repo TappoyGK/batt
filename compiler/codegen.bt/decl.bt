@@ -71,7 +71,10 @@ fn val_t(tid: i64) -> checker.Type {
     return checker.Type { is_ptr: false, is_slice: false, is_mut: false, type_id: tid }
 }
 
-fn underlying_tid(types: checker.NamedType[], tid: i64) -> i64 {
+fn underlying_tid(types: checker.NamedType[], tid: i64) -> i64
+    requires tid >= -1 && tid < types.len()
+    ensures result >= -1 && result < types.len()
+{
     let mut cur: i64 = tid
     while cur >= 0 && types[cur].kind == checker.TypeKind.Refined && types[cur].base_id >= 0 {
         cur = types[cur].base_id
@@ -92,39 +95,53 @@ fn has_any_payload(nt: checker.NamedType) -> bool {
     return false
 }
 
-fn find_field_idx(nt: checker.NamedType, name: text) -> i64 {
+fn find_field_idx(nt: checker.NamedType, name: text) -> i64
+    ensures result >= -1 && result < nt.fields.len()
+{
     for i, f in nt.fields {
         if f.name.eq(name) { return i }
     }
     return -1
 }
 
-fn find_variant_idx(nt: checker.NamedType, name: text) -> i64 {
+fn find_variant_idx(nt: checker.NamedType, name: text) -> i64
+    ensures result >= -1 && result < nt.variants.len()
+{
     for i, v in nt.variants {
         if v.name.eq(name) { return i }
     }
     return -1
 }
 
-fn find_op_idx(nt: checker.NamedType, name: text) -> i64 {
+fn find_op_idx(nt: checker.NamedType, name: text) -> i64
+    ensures result >= -1 && result < nt.ops.len()
+{
     for i, op in nt.ops {
         if op.name.eq(name) { return i }
     }
     return -1
 }
 
-fn Emitter.#push_scope() {
+fn Emitter.#push_scope()
+    requires self->scope_level >= 0
+    ensures self->scope_level > 0
+{
     self->scope_level = self->scope_level + 1
 }
 
-fn Emitter.#pop_scope() {
+fn Emitter.#pop_scope()
+    requires self->scope_level > 0
+    ensures self->scope_level >= 0
+{
     while self->var_cnt > 0 && self->vars[self->var_cnt - 1].scope_level == self->scope_level {
         self->var_cnt = self->var_cnt - 1
     }
     self->scope_level = self->scope_level - 1
 }
 
-fn Emitter.#add_var(name: text, typ: checker.Type) {
+fn Emitter.#add_var(name: text, typ: checker.Type)
+    requires self->vars.len() > 0
+{
     if self->var_cnt == self->vars.len() {
         let nc: i64 = self->vars.len() * 2
         let dummy: ScopeVar = ScopeVar { name: "", typ: void_t(), scope_level: 0 }
@@ -142,7 +159,9 @@ fn Emitter.#add_var(name: text, typ: checker.Type) {
     self->var_cnt = self->var_cnt + 1
 }
 
-fn Emitter.lookup_var(name: text) -> i64 {
+fn Emitter.lookup_var(name: text) -> i64
+    ensures result >= -1 && result < self->var_cnt
+{
     let mut i: i64 = self->var_cnt - 1
     while i >= 0 {
         if self->vars[i].name.eq(name) {
@@ -502,14 +521,24 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
             b->#push_line("""
                 static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
                     if (val.len == 0 || !batt_arena_in_active_lane(arena, val.ptr)) { return val; }
-                    #{ex_decl} = batt_keep_map_get(map, val.ptr, val.len);
-                    if (existing != nullptr) { return (#{ct}){ .ptr = (#{ex_cast})existing, .len = val.len }; }
-                    #{elem_ct} *p = (#{elem_ct} *)batt_arena_keep_alloc(arena, val.len * sizeof(#{elem_ct}), alignof(#{elem_ct}));
-                    batt_keep_map_put(arena, map, val.ptr, val.len, p);
-                    for (size_t i = 0; i < val.len; i++) {
-                        p[i] = _batt_keep_#{elem_key}(arena, map, val.ptr[i]);
+                    const batt_slice_span *sp = batt_arena_find_slice_span(arena, val.ptr);
+                    const #{elem_ct} *base = val.ptr;
+                    size_t full_len = val.len;
+                    size_t off = 0;
+                    if (sp != nullptr) {
+                        base = (const #{elem_ct} *)sp->base;
+                        full_len = sp->size / sizeof(#{elem_ct});
+                        off = (size_t)(val.ptr - base);
                     }
-                    return (#{ct}){ .ptr = p, .len = val.len };
+                    #{ex_decl} = batt_keep_map_get(map, base, full_len);
+                    if (existing != nullptr) { return (#{ct}){ .ptr = (#{ex_cast})existing + off, .len = val.len }; }
+                    #{elem_ct} *p = (#{elem_ct} *)batt_arena_keep_alloc(arena, full_len * sizeof(#{elem_ct}), alignof(#{elem_ct}));
+                    batt_arena_record_keep_slice_span(arena, p, full_len * sizeof(#{elem_ct}));
+                    batt_keep_map_put(arena, map, base, full_len, p);
+                    for (size_t i = 0; i < full_len; i++) {
+                        p[i] = _batt_keep_#{elem_key}(arena, map, base[i]);
+                    }
+                    return (#{ct}){ .ptr = p + off, .len = val.len };
                 """)
         } else if t.is_ptr {
             if self->is_external_opaque_ptr(t) {

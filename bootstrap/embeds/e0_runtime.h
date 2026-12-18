@@ -213,12 +213,19 @@ typedef struct batt_arena_chunk {
     size_t pos;
 } batt_arena_chunk;
 
+typedef struct batt_slice_span {
+    struct batt_slice_span *prev;
+    const void *base;
+    size_t size;
+} batt_slice_span;
+
 typedef struct batt_arena_lane {
     uint8_t *fixed_base;
     size_t fixed_cap;
     size_t fixed_pos;
     batt_arena_chunk *head;
     batt_arena_chunk *cur;
+    batt_slice_span *span_head;
 } batt_arena_lane;
 
 typedef struct batt_arena {
@@ -228,14 +235,17 @@ typedef struct batt_arena {
     size_t chunk_size;
     batt_arena_chunk *active_start_cur;
     size_t active_start_pos;
+    batt_slice_span *active_start_span;
 } batt_arena;
 
 typedef struct batt_arena_mark {
-    int prev_active;
     batt_arena_chunk *cur;
     size_t pos;
     batt_arena_chunk *prev_start_cur;
     size_t prev_start_pos;
+    batt_slice_span *span_head;
+    batt_slice_span *prev_start_span;
+    int prev_active;
 } batt_arena_mark;
 
 static inline batt_arena batt_arena_init_fixed(void *buf, size_t size) {
@@ -271,6 +281,7 @@ static inline void batt_arena_destroy(batt_arena *arena) {
         }
         arena->lanes[i].head = nullptr;
         arena->lanes[i].cur = nullptr;
+        arena->lanes[i].span_head = nullptr;
     }
 }
 
@@ -329,6 +340,35 @@ static inline void *batt_arena_alloc(batt_arena *arena, size_t size, size_t alig
 
 static inline void *batt_arena_keep_alloc(batt_arena *arena, size_t size, size_t align) {
     return _batt_arena_alloc_lane(arena, 1 - arena->active, size, align);
+}
+
+static inline void _batt_arena_record_slice_span_lane(batt_arena *arena, int lane_idx, const void *base, size_t size) {
+    batt_slice_span *sp = (batt_slice_span *)_batt_arena_alloc_lane(arena, lane_idx, sizeof(batt_slice_span), alignof(batt_slice_span));
+    sp->prev = arena->lanes[lane_idx].span_head;
+    sp->base = base;
+    sp->size = size;
+    arena->lanes[lane_idx].span_head = sp;
+}
+
+static inline void batt_arena_record_slice_span(batt_arena *arena, const void *base, size_t size) {
+    _batt_arena_record_slice_span_lane(arena, arena->active, base, size);
+}
+
+static inline void batt_arena_record_keep_slice_span(batt_arena *arena, const void *base, size_t size) {
+    _batt_arena_record_slice_span_lane(arena, 1 - arena->active, base, size);
+}
+
+static inline const batt_slice_span *batt_arena_find_slice_span(const batt_arena *arena, const void *ptr) {
+    uintptr_t p = (uintptr_t)ptr;
+    const batt_slice_span *sp = arena->lanes[arena->active].span_head;
+    while (sp != arena->active_start_span && sp != nullptr) {
+        uintptr_t lo = (uintptr_t)sp->base;
+        if (p >= lo && p < lo + sp->size) {
+            return sp;
+        }
+        sp = sp->prev;
+    }
+    return nullptr;
 }
 
 #define BATT_ARENA_NEW(arena, T) ((T *)batt_arena_alloc((arena), sizeof(T), alignof(T)))
@@ -451,6 +491,8 @@ static inline batt_arena_mark batt_arena_enter(batt_arena *arena) {
     m.cur = lane->cur;
     m.prev_start_cur = arena->active_start_cur;
     m.prev_start_pos = arena->active_start_pos;
+    m.span_head = lane->span_head;
+    m.prev_start_span = arena->active_start_span;
     if (!arena->growable) {
         m.pos = lane->fixed_pos;
     } else if (lane->cur != nullptr) {
@@ -461,6 +503,7 @@ static inline batt_arena_mark batt_arena_enter(batt_arena *arena) {
     arena->active = next;
     arena->active_start_cur = lane->cur;
     arena->active_start_pos = m.pos;
+    arena->active_start_span = lane->span_head;
     return m;
 }
 
@@ -482,9 +525,11 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
             lane->cur = lane->head;
         }
     }
+    lane->span_head = mark.span_head;
     arena->active = mark.prev_active;
     arena->active_start_cur = mark.prev_start_cur;
     arena->active_start_pos = mark.prev_start_pos;
+    arena->active_start_span = mark.prev_start_span;
 }
 
 #define BATT_DECLARE_SLICE(Name, ElemC) \
@@ -529,6 +574,7 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         if (len <= 0) { return (batt_mut_slice_##Name){ .ptr = nullptr, .len = 0 }; } \
         ElemC *p = (ElemC *)batt_arena_alloc(arena, (size_t)len * sizeof(ElemC), alignof(ElemC)); \
         for (int64_t i = 0; i < len; i++) { p[i] = init; } \
+        batt_arena_record_slice_span(arena, p, (size_t)len * sizeof(ElemC)); \
         return (batt_mut_slice_##Name){ .ptr = p, .len = (size_t)len }; \
     }
 #else
@@ -572,6 +618,7 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         if (len <= 0) { return (batt_mut_slice_##Name){ .ptr = nullptr, .len = 0 }; } \
         ElemC *p = (ElemC *)batt_arena_alloc(arena, (size_t)len * sizeof(ElemC), alignof(ElemC)); \
         for (int64_t i = 0; i < len; i++) { p[i] = init; } \
+        batt_arena_record_slice_span(arena, p, (size_t)len * sizeof(ElemC)); \
         return (batt_mut_slice_##Name){ .ptr = p, .len = (size_t)len }; \
     }
 #endif
@@ -580,6 +627,7 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         if (len == 0) { return (batt_mut_slice_##Name){ .ptr = nullptr, .len = 0 }; } \
         ElemC *p = (ElemC *)batt_arena_alloc(arena, len * sizeof(ElemC), alignof(ElemC)); \
         memcpy(p, src, len * sizeof(ElemC)); \
+        batt_arena_record_slice_span(arena, p, len * sizeof(ElemC)); \
         return (batt_mut_slice_##Name){ .ptr = p, .len = len }; \
     }
 
