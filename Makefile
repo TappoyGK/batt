@@ -53,7 +53,7 @@ lint:
 	"$(CPPCHECK)" -j $(JOBS) --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I bootstrap $(EFFECT_SRCS) platforms/sys/impl/sys.c
 
 # Count repository lines of code using examples/loc
-LOC_TARGETS ?= compiler modules effects platforms examples docs tests CHANGELOG.md Makefile
+LOC_TARGETS ?= compiler modules effects platforms examples docs tests bootstrap CHANGELOG.md Makefile
 loc: $(BATT)
 	$(BATT) run examples/loc -- $(LOC_TARGETS)
 

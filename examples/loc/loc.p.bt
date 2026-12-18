@@ -3,7 +3,7 @@ use lang
 use counter as cnt
 
 fn record_file(counts: mut loc_io.FileCount[], stats: mut loc_io.FileStats[], idx: lang.LangIdx, st: loc_io.FileStats)
-    requires counts.len() == 5 && stats.len() == 5
+    requires counts.len() == 9 && stats.len() == 9
     requires counts[idx] <= 1000000000
     requires stats[idx].code <= 1000000000 && st.code <= 1000000000
     requires stats[idx].blank <= 1000000000 && st.blank <= 1000000000
@@ -20,9 +20,9 @@ impl fn loc_main(cli: mut loc_io.Cli*, fs: mut loc_io.Fs*;) -> loc_io.LocStatus 
         return loc_io.LocStatus.UsageError
     }
 
-    let names: text[] = new ["batt", "Go", "C", "Markdown", "Other"]
-    let file_counts: mut loc_io.FileCount[] = new [0; 5]
-    let stats_list: mut loc_io.FileStats[] = new [cnt.zero_stats(); 5]
+    let names: text[] = new ["batt", "Go", "C", "bootstrap", "Shell", "Markdown", "TOML", "Makefile", "Other"]
+    let file_counts: mut loc_io.FileCount[] = new [0; 9]
+    let stats_list: mut loc_io.FileStats[] = new [cnt.zero_stats(); 9]
 
     let mut failed: bool = false
     let mut arg_i: loc_io.ArgIndex = 0
@@ -59,7 +59,7 @@ impl fn loc_main(cli: mut loc_io.Cli*, fs: mut loc_io.Fs*;) -> loc_io.LocStatus 
     let mut total_files: loc_io.FileCount = 0
     let mut total_stats: loc_io.FileStats = cnt.zero_stats()
     let mut i: i64 = 0
-    while i < 5 {
+    while i < 9 {
         if file_counts[i] > 0 {
             cli->#print_stats(names[i], file_counts[i], stats_list[i])
         }
