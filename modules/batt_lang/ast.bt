@@ -1,0 +1,46 @@
+use util.diag
+use token
+
+fn expr_pos(e: Expr) -> diag.Pos {
+    match e {
+        Expr.Ident(x) => { return x.pos }
+        Expr.Result(p) => { return p }
+        Expr.SelfExpr(p) => { return p }
+        Expr.Int(x) => { return x.pos }
+        Expr.Byte(x) => { return x.pos }
+        Expr.Bool(x) => { return x.pos }
+        Expr.String(x) => { return x.pos }
+        Expr.Interp(x) => { return x.pos }
+        Expr.Embed(x) => { return x.pos }
+        Expr.StructLit(x) => { return x.pos }
+        Expr.Paren(x) => { return x.pos }
+        Expr.Deref(x) => { return x.pos }
+        Expr.Unary(x) => { return x.pos }
+        Expr.New(x) => { return x.pos }
+        Expr.NewSlice(x) => { return x.pos }
+        Expr.Index(x) => { return x.pos }
+        Expr.Slice(x) => { return x.pos }
+        Expr.Keep(x) => { return x.pos }
+        Expr.Binary(x) => { return x.pos }
+        Expr.Selector(x) => { return x.pos }
+        Expr.Call(x) => { return x.pos }
+    }
+}
+
+fn stmt_pos(s: Stmt) -> diag.Pos {
+    match s {
+        Stmt.Let(x) => { return x.pos }
+        Stmt.LetElse(x) => { return x.pos }
+        Stmt.Assign(x) => { return x.pos }
+        Stmt.If(x) => { return x.pos }
+        Stmt.IfLet(x) => { return x.pos }
+        Stmt.While(x) => { return x.pos }
+        Stmt.For(x) => { return x.pos }
+        Stmt.Match(x) => { return x.pos }
+        Stmt.Arena(x) => { return x.pos }
+        Stmt.Break(p) => { return p }
+        Stmt.Continue(p) => { return p }
+        Stmt.Call(x) => { return x.pos }
+        Stmt.Return(x) => { return x.pos }
+    }
+}

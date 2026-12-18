@@ -9,3 +9,9 @@ platform = "sys"
 
 [dependencies.sys]
 path = "../platforms/sys"
+
+[dependencies.util]
+path = "../modules/util"
+
+[dependencies.batt_lang]
+path = "../modules/batt_lang"

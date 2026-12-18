@@ -5,7 +5,7 @@ BATT ?= $(BUILD_DIR)/batt
 CLANG_TIDY ?= $(shell command -v clang-tidy 2>/dev/null || (command -v brew >/dev/null 2>&1 && echo "$$(brew --prefix llvm)/bin/clang-tidy"))
 CPPCHECK ?= $(shell command -v cppcheck 2>/dev/null)
 
-COMPILER_SRCS := $(wildcard compiler/batt.toml compiler/*.bt compiler/*/*.bt compiler/assets/* effects/*/* effects/*/*/* platforms/sys/* platforms/sys/impl/*)
+COMPILER_SRCS := $(wildcard compiler/batt.toml compiler/*.bt compiler/*/*.bt compiler/assets/* modules/*/* modules/*/*/* effects/*/* effects/*/*/* platforms/sys/* platforms/sys/impl/*)
 EFFECT_SRCS := effects/cli/impl/cli.c effects/fs/impl/fs.c effects/proc/impl/proc.c effects/env/impl/env.c
 BOOTSTRAP_SRCS := $(wildcard bootstrap/*.c)
 BOOTSTRAP_HDRS := $(wildcard bootstrap/*.h bootstrap/embeds/*)
@@ -52,7 +52,7 @@ lint:
 	"$(CPPCHECK)" --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I bootstrap $(EFFECT_SRCS) platforms/sys/impl/sys.c
 
 # Count repository lines of code using examples/loc
-LOC_TARGETS ?= compiler effects platforms examples docs tests CHANGELOG.md Makefile
+LOC_TARGETS ?= compiler modules effects platforms examples docs tests CHANGELOG.md Makefile
 loc: $(BATT)
 	$(BATT) run examples/loc -- $(LOC_TARGETS)
 

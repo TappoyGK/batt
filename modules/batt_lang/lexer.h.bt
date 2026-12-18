@@ -1,0 +1,10 @@
+use util.diag
+use token
+
+enum LexResult {
+    Ok(token.Token[]),
+    Err(diag.Diag),
+}
+
+fn lex(filename: text, src: text) -> LexResult
+fn is_valid_utf8(s: text) -> bool

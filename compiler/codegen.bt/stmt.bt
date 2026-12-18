@@ -1,7 +1,7 @@
-use ast
-use checker
-use diag
-use strbuf as sb
+use batt_lang.ast
+use batt_lang.checker
+use util.diag
+use util.strbuf as sb
 
 fn Emitter.#emit_refinement_stmt(b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Type, expr_code: text, indent: text) {
     if !is_refined_type(self->prog.types, t) {

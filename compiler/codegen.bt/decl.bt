@@ -1,10 +1,10 @@
-use ast
-use checker
-use diag
-use loader
-use strbuf as sb
-use list(T = i64) as i64_list
-use list(T = text) as text_list
+use batt_lang.ast
+use batt_lang.checker
+use util.diag
+use batt_lang.loader
+use util.strbuf as sb
+use util.list(T = i64) as i64_list
+use util.list(T = text) as text_list
 
 struct UseMapEntry {
     alias: text,

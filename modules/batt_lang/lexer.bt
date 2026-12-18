@@ -1,0 +1,1124 @@
+use util.diag
+use util.strbuf as sb
+use token
+use util.list(T = token.Token) as tok_list
+
+fn is_letter(b: u8) -> bool {
+    let v: i64 = b.to_i64()
+    return (v >= 65 && v <= 90) || (v >= 97 && v <= 122) || b == '_'
+}
+
+fn is_digit(b: u8) -> bool {
+    let v: i64 = b.to_i64()
+    return v >= 48 && v <= 57
+}
+
+// Returns UTF-8 sequence length at index i (1..4), or 0 if invalid UTF-8.
+fn utf8_seq_len(s: text, i: i64) -> i64 {
+    let n: i64 = s.len()
+    if i >= n {
+        return 0
+    }
+    let b0: i64 = s.byte(i).to_i64()
+    if b0 < 128 {
+        return 1
+    }
+    if b0 >= 194 && b0 <= 223 {
+        if i + 1 >= n {
+            return 0
+        }
+        let b1: i64 = s.byte(i + 1).to_i64()
+        if b1 < 128 || b1 > 191 {
+            return 0
+        }
+        return 2
+    }
+    if b0 >= 224 && b0 <= 239 {
+        if i + 2 >= n {
+            return 0
+        }
+        let b1: i64 = s.byte(i + 1).to_i64()
+        let b2: i64 = s.byte(i + 2).to_i64()
+        if b2 < 128 || b2 > 191 {
+            return 0
+        }
+        if b0 == 224 && (b1 < 160 || b1 > 191) {
+            return 0
+        }
+        if b0 == 237 && (b1 < 128 || b1 > 159) {
+            return 0
+        }
+        if b0 != 224 && b0 != 237 && (b1 < 128 || b1 > 191) {
+            return 0
+        }
+        return 3
+    }
+    if b0 >= 240 && b0 <= 244 {
+        if i + 3 >= n {
+            return 0
+        }
+        let b1: i64 = s.byte(i + 1).to_i64()
+        let b2: i64 = s.byte(i + 2).to_i64()
+        let b3: i64 = s.byte(i + 3).to_i64()
+        if b2 < 128 || b2 > 191 || b3 < 128 || b3 > 191 {
+            return 0
+        }
+        if b0 == 240 && (b1 < 144 || b1 > 191) {
+            return 0
+        }
+        if b0 == 244 && (b1 < 128 || b1 > 143) {
+            return 0
+        }
+        if b0 != 240 && b0 != 244 && (b1 < 128 || b1 > 191) {
+            return 0
+        }
+        return 4
+    }
+    return 0
+}
+
+fn is_valid_utf8(s: text) -> bool {
+    let n: i64 = s.len()
+    let mut i: i64 = 0
+    while i < n {
+        let step: i64 = utf8_seq_len(s, i)
+        if step == 0 {
+            return false
+        }
+        i = i + step
+    }
+    return true
+}
+
+fn single_byte_text(b: u8) -> text {
+    let arr: u8[] = new [b]
+    return arr.to_text()
+}
+
+struct StrScanRes {
+    ok: bool,
+    hit_interp: bool,
+    lit: text,
+    next_i: i64,
+    next_line: i64,
+    next_col: i64,
+    err: diag.Diag,
+}
+
+struct InterpFrame {
+    braces: i64,
+    is_multiline: bool,
+    indent_prefix: text,
+}
+
+struct IndentScanRes {
+    ok: bool,
+    indent: text,
+    err: diag.Diag,
+}
+
+fn has_prefix_at(src: text, pos: i64, prefix: text) -> bool {
+    let plen: i64 = prefix.len()
+    if pos + plen > src.len() {
+        return false
+    }
+    for k, ch in prefix {
+        if src.byte(pos + k) != ch {
+            return false
+        }
+    }
+    return true
+}
+
+fn skip_ws_inline(src: text, start_i: i64) -> i64 {
+    let n: i64 = src.len()
+    let mut i: i64 = start_i
+    while i < n && (src.byte(i) == ' ' || src.byte(i) == '\t') {
+        i = i + 1
+    }
+    return i
+}
+
+fn is_triple_at(src: text, pos: i64, q: u8) -> bool {
+    return pos + 2 < src.len() && src.byte(pos) == q && src.byte(pos + 1) == q && src.byte(pos + 2) == q
+}
+
+fn skip_raw_multiline_end(src: text, start_i: i64) -> i64 {
+    let n: i64 = src.len()
+    let mut i: i64 = start_i
+    if i < n && src.byte(i) == '\r' && i + 1 < n && src.byte(i + 1) == '\n' {
+        i = i + 2
+    } else if i < n && src.byte(i) == '\n' {
+        i = i + 1
+    } else {
+        return i
+    }
+    while i < n {
+        let ws_end: i64 = skip_ws_inline(src, i)
+        if is_triple_at(src, ws_end, '\'') {
+            return ws_end + 3
+        }
+        i = ws_end
+        while i < n && src.byte(i) != '\n' {
+            i = i + 1
+        }
+        if i < n {
+            i = i + 1
+        }
+    }
+    return n
+}
+
+fn skip_interp_expr(src: text, start_i: i64) -> i64 {
+    let n: i64 = src.len()
+    let mut i: i64 = start_i
+    let mut depth: i64 = 1
+    while i < n && depth > 0 {
+        let c: u8 = src.byte(i)
+        if c == '{' {
+            depth = depth + 1
+            i = i + 1
+        } else if c == '}' {
+            depth = depth - 1
+            i = i + 1
+        } else if c == '/' && i + 1 < n && src.byte(i + 1) == '/' {
+            while i < n && src.byte(i) != '\n' {
+                i = i + 1
+            }
+        } else if c == '\'' {
+            if is_triple_at(src, i, '\'') {
+                i = skip_raw_multiline_end(src, i + 3)
+            } else {
+                i = i + 1
+                if i < n && src.byte(i) == '\\' {
+                    i = i + 2
+                } else if i < n {
+                    i = i + 1
+                }
+                if i < n && src.byte(i) == '\'' {
+                    i = i + 1
+                }
+            }
+        } else if c == '"' {
+            if is_triple_at(src, i, '"') {
+                i = skip_multiline_tpl_end(src, i + 3)
+            } else {
+                i = i + 1
+                while i < n {
+                    let sc: u8 = src.byte(i)
+                    if sc == '"' {
+                        i = i + 1
+                        break
+                    }
+                    if sc == '\\' {
+                        i = i + 2
+                        continue
+                    }
+                    if sc == '#' && i + 1 < n && src.byte(i + 1) == '{' {
+                        i = skip_interp_expr(src, i + 2)
+                        continue
+                    }
+                    if sc == '\n' {
+                        break
+                    }
+                    i = i + 1
+                }
+            }
+        } else {
+            i = i + 1
+        }
+    }
+    return i
+}
+
+fn skip_multiline_tpl_end(src: text, start_i: i64) -> i64 {
+    let n: i64 = src.len()
+    let mut i: i64 = start_i
+    if i < n && src.byte(i) == '\r' && i + 1 < n && src.byte(i + 1) == '\n' {
+        i = i + 2
+    } else if i < n && src.byte(i) == '\n' {
+        i = i + 1
+    } else {
+        return i
+    }
+    let mut at_line_start: bool = true
+    while i < n {
+        if at_line_start {
+            let ws_end: i64 = skip_ws_inline(src, i)
+            if is_triple_at(src, ws_end, '"') {
+                return ws_end + 3
+            }
+            i = ws_end
+            at_line_start = false
+            continue
+        }
+        let c: u8 = src.byte(i)
+        if c == '\n' {
+            i = i + 1
+            at_line_start = true
+        } else if c == '\r' && i + 1 < n && src.byte(i + 1) == '\n' {
+            i = i + 2
+            at_line_start = true
+        } else if c == '\\' {
+            if i + 1 < n {
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+        } else if c == '#' && i + 1 < n && src.byte(i + 1) == '{' {
+            i = skip_interp_expr(src, i + 2)
+        } else {
+            i = i + 1
+        }
+    }
+    return n
+}
+
+fn find_multiline_close_indent(src: text, start_i: i64, tok_pos: diag.Pos) -> IndentScanRes {
+    let n: i64 = src.len()
+    let mut i: i64 = start_i
+    let mut at_line_start: bool = true
+    while i < n {
+        if at_line_start {
+            let ws_end: i64 = skip_ws_inline(src, i)
+            if is_triple_at(src, ws_end, '"') {
+                return IndentScanRes {
+                    ok: true,
+                    indent: src[i:ws_end],
+                    err: diag.make(tok_pos, ""),
+                }
+            }
+            i = ws_end
+            at_line_start = false
+            continue
+        }
+        let c: u8 = src.byte(i)
+        if c == '\n' {
+            i = i + 1
+            at_line_start = true
+        } else if c == '\r' && i + 1 < n && src.byte(i + 1) == '\n' {
+            i = i + 2
+            at_line_start = true
+        } else if c == '\\' {
+            if i + 1 < n {
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+        } else if c == '#' && i + 1 < n && src.byte(i + 1) == '{' {
+            i = skip_interp_expr(src, i + 2)
+        } else {
+            i = i + 1
+        }
+    }
+    return IndentScanRes {
+        ok: false,
+        indent: "",
+        err: diag.make(tok_pos, "unterminated multiline string literal"),
+    }
+}
+
+fn scan_raw_multiline(filename: text, src: text, start_i: i64, start_line: i64, tok_pos: diag.Pos) -> StrScanRes {
+    let n: i64 = src.len()
+    let mut i: i64 = start_i
+    let mut line: i64 = start_line
+    if i < n && src.byte(i) == '\r' && i + 1 < n && src.byte(i + 1) == '\n' {
+        i = i + 2
+        line = line + 1
+    } else if i < n && src.byte(i) == '\n' {
+        i = i + 1
+        line = line + 1
+    } else {
+        return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: 1, err: diag.make(tok_pos, "multiline string must start with a newline") }
+    }
+
+    let body_start_i: i64 = i
+    let body_start_line: i64 = line
+    let mut close_line_start: i64 = -1
+    let mut indent_prefix: text = ""
+    let mut end_i: i64 = i
+    let mut end_line: i64 = line
+    let mut end_col: i64 = 1
+
+    while i < n {
+        let line_start: i64 = i
+        let ws_end: i64 = skip_ws_inline(src, i)
+        if is_triple_at(src, ws_end, '\'') {
+            close_line_start = line_start
+            indent_prefix = src[line_start:ws_end]
+            end_i = ws_end + 3
+            end_line = line
+            end_col = (ws_end - line_start) + 4
+            break
+        }
+        i = ws_end
+        while i < n && src.byte(i) != '\n' && src.byte(i) != '\r' {
+            i = i + 1
+        }
+        if i < n && src.byte(i) == '\r' {
+            if i + 1 < n && src.byte(i + 1) == '\n' {
+                i = i + 2
+                line = line + 1
+            } else {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: 1, err: diag.make(diag.make_pos(filename, line, 1), "standalone CR is not allowed") }
+            }
+        } else if i < n && src.byte(i) == '\n' {
+            i = i + 1
+            line = line + 1
+        }
+    }
+
+    if close_line_start < 0 {
+        return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: n, next_line: line, next_col: 1, err: diag.make(tok_pos, "unterminated multiline string literal") }
+    }
+
+    let mut b: sb.StrBuf = sb.with_cap(64)
+    let indent_len: i64 = indent_prefix.len()
+    let mut cur_i: i64 = body_start_i
+    let mut cur_line: i64 = body_start_line
+    let mut has_prev_line: bool = false
+
+    while cur_i < close_line_start {
+        if has_prev_line {
+            b.#push_byte('\n')
+        }
+        let line_start: i64 = cur_i
+        while cur_i < close_line_start && src.byte(cur_i) != '\n' && src.byte(cur_i) != '\r' {
+            cur_i = cur_i + 1
+        }
+        let line_end: i64 = cur_i
+        if cur_i < close_line_start && src.byte(cur_i) == '\r' {
+            cur_i = cur_i + 2
+        } else if cur_i < close_line_start && src.byte(cur_i) == '\n' {
+            cur_i = cur_i + 1
+        }
+        let ws_end: i64 = skip_ws_inline(src, line_start)
+        if ws_end < line_end {
+            if !has_prefix_at(src, line_start, indent_prefix) {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: cur_i, next_line: cur_line, next_col: 1, err: diag.make(diag.make_pos(filename, cur_line, 1), "multiline string line has insufficient indentation") }
+            }
+            b.#push_text(src[line_start + indent_len:line_end])
+        }
+        has_prev_line = true
+        cur_line = cur_line + 1
+    }
+
+    return StrScanRes {
+        ok: true,
+        hit_interp: false,
+        lit: b.to_text(),
+        next_i: end_i,
+        next_line: end_line,
+        next_col: end_col,
+        err: diag.make(tok_pos, ""),
+    }
+}
+
+fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64, start_col: i64, tok_pos: diag.Pos, indent_prefix: text, init_at_line_start: bool, init_has_prev_line: bool) -> StrScanRes {
+    let n: i64 = src.len()
+    let indent_len: i64 = indent_prefix.len()
+    let mut b: sb.StrBuf = sb.with_cap(64)
+    let mut i: i64 = start_i
+    let mut line: i64 = start_line
+    let mut col: i64 = start_col
+    let mut at_line_start: bool = init_at_line_start
+    let mut has_prev_line: bool = init_has_prev_line
+
+    while i < n {
+        if at_line_start {
+            let ws_end: i64 = skip_ws_inline(src, i)
+            if is_triple_at(src, ws_end, '"') {
+                return StrScanRes {
+                    ok: true,
+                    hit_interp: false,
+                    lit: b.to_text(),
+                    next_i: ws_end + 3,
+                    next_line: line,
+                    next_col: (ws_end - i) + 4,
+                    err: diag.make(tok_pos, ""),
+                }
+            }
+            if has_prev_line {
+                b.#push_byte('\n')
+            }
+            if ws_end < n && src.byte(ws_end) == '\n' {
+                i = ws_end + 1
+                line = line + 1
+                col = 1
+                has_prev_line = true
+                continue
+            }
+            if ws_end < n && src.byte(ws_end) == '\r' && ws_end + 1 < n && src.byte(ws_end + 1) == '\n' {
+                i = ws_end + 2
+                line = line + 1
+                col = 1
+                has_prev_line = true
+                continue
+            }
+            if ws_end >= n {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: n, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated multiline string literal") }
+            }
+            if !has_prefix_at(src, i, indent_prefix) {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: 1, err: diag.make(diag.make_pos(filename, line, 1), "multiline string line has insufficient indentation") }
+            }
+            i = i + indent_len
+            col = 1 + indent_len
+            at_line_start = false
+            continue
+        }
+
+        let sc: u8 = src.byte(i)
+        if sc == '\n' {
+            i = i + 1
+            line = line + 1
+            col = 1
+            at_line_start = true
+            has_prev_line = true
+            continue
+        }
+        if sc == '\r' {
+            if i + 1 < n && src.byte(i + 1) == '\n' {
+                i = i + 2
+                line = line + 1
+                col = 1
+                at_line_start = true
+                has_prev_line = true
+                continue
+            }
+            return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(diag.make_pos(filename, line, col), "standalone CR is not allowed") }
+        }
+        if sc == '#' && i + 1 < n && src.byte(i + 1) == '{' {
+            return StrScanRes {
+                ok: true,
+                hit_interp: true,
+                lit: b.to_text(),
+                next_i: i + 2,
+                next_line: line,
+                next_col: col + 2,
+                err: diag.make(tok_pos, ""),
+            }
+        }
+        if sc == '\\' {
+            i = i + 1
+            col = col + 1
+            if i >= n {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated multiline string literal") }
+            }
+            let esc: u8 = src.byte(i)
+            if esc == 'n' {
+                b.#push_byte('\n')
+            } else if esc == 'r' {
+                b.#push_byte('\r')
+            } else if esc == 't' {
+                b.#push_byte('\t')
+            } else if esc == '\\' {
+                b.#push_byte('\\')
+            } else if esc == '"' {
+                b.#push_byte('"')
+            } else if esc == '#' {
+                b.#push_byte('#')
+            } else if esc == '0' {
+                b.#push_byte('\0')
+            } else {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(diag.make_pos(filename, line, col), "invalid string escape") }
+            }
+            i = i + 1
+            col = col + 1
+            continue
+        }
+        let step: i64 = utf8_seq_len(src, i)
+        for k in 0..<step {
+            b.#push_byte(src.byte(i + k))
+        }
+        i = i + step
+        col = col + 1
+    }
+    return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated multiline string literal") }
+}
+
+fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_col: i64, tok_pos: diag.Pos) -> StrScanRes {
+    let n: i64 = src.len()
+    let mut b: sb.StrBuf = sb.with_cap(32)
+    let mut i: i64 = start_i
+    let mut col: i64 = start_col
+    while i < n {
+        let sc: u8 = src.byte(i)
+        if sc == '"' {
+            return StrScanRes {
+                ok: true,
+                hit_interp: false,
+                lit: b.to_text(),
+                next_i: i + 1,
+                next_line: line,
+                next_col: col + 1,
+                err: diag.make(tok_pos, ""),
+            }
+        }
+        if sc == '#' && i + 1 < n && src.byte(i + 1) == '{' {
+            return StrScanRes {
+                ok: true,
+                hit_interp: true,
+                lit: b.to_text(),
+                next_i: i + 2,
+                next_line: line,
+                next_col: col + 2,
+                err: diag.make(tok_pos, ""),
+            }
+        }
+        if sc == '\\' {
+            i = i + 1
+            col = col + 1
+            if i >= n {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated string literal") }
+            }
+            let esc: u8 = src.byte(i)
+            if esc == 'n' {
+                b.#push_byte('\n')
+            } else if esc == 'r' {
+                b.#push_byte('\r')
+            } else if esc == 't' {
+                b.#push_byte('\t')
+            } else if esc == '\\' {
+                b.#push_byte('\\')
+            } else if esc == '"' {
+                b.#push_byte('"')
+            } else if esc == '#' {
+                b.#push_byte('#')
+            } else if esc == '0' {
+                b.#push_byte('\0')
+            } else {
+                return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(diag.make_pos(filename, line, col), "invalid string escape") }
+            }
+            i = i + 1
+            col = col + 1
+            continue
+        }
+        if sc == '\n' || sc == '\r' {
+            return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated string literal") }
+        }
+        let step: i64 = utf8_seq_len(src, i)
+        for k in 0..<step {
+            b.#push_byte(src.byte(i + k))
+        }
+        i = i + step
+        col = col + 1
+    }
+    return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated string literal") }
+}
+
+fn lex(filename: text, src: text) -> LexResult {
+    if !is_valid_utf8(src) {
+        return LexResult.Err(diag.make(diag.make_pos(filename, 0, 0), "source code must be valid UTF-8"))
+    }
+
+    let n: i64 = src.len()
+    let dummy_tok: token.Token = token.Token {
+        kind: token.Kind.Eof,
+        lit: "",
+        pos: diag.make_pos("", 0, 0),
+    }
+    let mut tokens: tok_list.List = tok_list.make(128, dummy_tok)
+    let mut line: i64 = 1
+    let mut col: i64 = 1
+    let mut i: i64 = 0
+    let mut line_has_token: bool = false
+    let empty_frame: InterpFrame = InterpFrame { braces: 0, is_multiline: false, indent_prefix: "" }
+    let mut interp_stack: mut InterpFrame[] = new [empty_frame; 16]
+    let mut interp_depth: i64 = 0
+
+    while i < n {
+        let ch: u8 = src.byte(i)
+
+        // Whitespace: space and horizontal tab
+        if ch == ' ' || ch == '\t' {
+            i = i + 1
+            col = col + 1
+            continue
+        }
+
+        // Line endings: LF or CR LF
+        if ch == '\n' || (ch == '\r' && i + 1 < n && src.byte(i + 1) == '\n') {
+            if line_has_token {
+                tokens.#push(token.Token {
+                    kind: token.Kind.Newline,
+                    lit: single_byte_text('\n'),
+                    pos: diag.make_pos(filename, line, col),
+                })
+                line_has_token = false
+            }
+            if ch == '\r' {
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+            line = line + 1
+            col = 1
+            continue
+        }
+        if ch == '\r' {
+            return LexResult.Err(diag.make(diag.make_pos(filename, line, col), "standalone CR is not allowed"))
+        }
+
+        // Line comments: // ... until end of line
+        if ch == '/' && i + 1 < n && src.byte(i + 1) == '/' {
+            while i < n && src.byte(i) != '\n' && src.byte(i) != '\r' {
+                let step: i64 = utf8_seq_len(src, i)
+                i = i + step
+                col = col + 1
+            }
+            continue
+        }
+
+        let p: diag.Pos = diag.make_pos(filename, line, col)
+
+        // Identifier or keyword
+        if is_letter(ch) {
+            let start: i64 = i
+            while i < n && (is_letter(src.byte(i)) || is_digit(src.byte(i))) {
+                i = i + 1
+                col = col + 1
+            }
+            let lit: text = src[start:i]
+            if lit.eq("extern") {
+                let mut j: i64 = i
+                let mut jcol: i64 = col
+                while j < n && (src.byte(j) == ' ' || src.byte(j) == '\t') {
+                    j = j + 1
+                    jcol = jcol + 1
+                }
+                if j < n && src.byte(j) == 'C' && (j + 1 >= n || (!is_letter(src.byte(j + 1)) && !is_digit(src.byte(j + 1)))) {
+                    j = j + 1
+                    jcol = jcol + 1
+                    while j < n && (src.byte(j) == ' ' || src.byte(j) == '\t') {
+                        j = j + 1
+                        jcol = jcol + 1
+                    }
+                    if j < n && src.byte(j) == '{' {
+                        j = j + 1
+                        jcol = jcol + 1
+                        let body_start: i64 = j
+                        let mut depth: i64 = 1
+                        let mut jline: i64 = line
+                        while j < n && depth > 0 {
+                            let c: u8 = src.byte(j)
+                            if c == '\r' {
+                                if j + 1 < n && src.byte(j + 1) == '\n' {
+                                    j = j + 2
+                                    jline = jline + 1
+                                    jcol = 1
+                                } else {
+                                    return LexResult.Err(diag.make(diag.make_pos(filename, jline, jcol), "standalone CR is not allowed"))
+                                }
+                            } else if c == '\n' {
+                                j = j + 1
+                                jline = jline + 1
+                                jcol = 1
+                            } else if c == '/' && j + 1 < n && src.byte(j + 1) == '/' {
+                                j = j + 2
+                                jcol = jcol + 2
+                                while j < n && src.byte(j) != '\n' && src.byte(j) != '\r' {
+                                    j = j + 1
+                                    jcol = jcol + 1
+                                }
+                            } else if c == '/' && j + 1 < n && src.byte(j + 1) == '*' {
+                                j = j + 2
+                                jcol = jcol + 2
+                                while j + 1 < n && !(src.byte(j) == '*' && src.byte(j + 1) == '/') {
+                                    if src.byte(j) == '\n' {
+                                        j = j + 1
+                                        jline = jline + 1
+                                        jcol = 1
+                                    } else {
+                                        j = j + 1
+                                        jcol = jcol + 1
+                                    }
+                                }
+                                if j + 1 < n {
+                                    j = j + 2
+                                    jcol = jcol + 2
+                                }
+                            } else if c == '"' || c == '\'' {
+                                let q: u8 = c
+                                j = j + 1
+                                jcol = jcol + 1
+                                while j < n && src.byte(j) != q {
+                                    if src.byte(j) == '\\' && j + 1 < n {
+                                        j = j + 2
+                                        jcol = jcol + 2
+                                    } else if src.byte(j) == '\n' {
+                                        j = j + 1
+                                        jline = jline + 1
+                                        jcol = 1
+                                    } else {
+                                        j = j + 1
+                                        jcol = jcol + 1
+                                    }
+                                }
+                                if j < n {
+                                    j = j + 1
+                                    jcol = jcol + 1
+                                }
+                            } else if c == '{' {
+                                depth = depth + 1
+                                j = j + 1
+                                jcol = jcol + 1
+                            } else if c == '}' {
+                                depth = depth - 1
+                                j = j + 1
+                                jcol = jcol + 1
+                            } else {
+                                j = j + 1
+                                jcol = jcol + 1
+                            }
+                        }
+                        if depth != 0 {
+                            return LexResult.Err(diag.make(p, "unterminated extern C block"))
+                        }
+                        let raw_c: text = src[body_start:j - 1]
+                        i = j
+                        line = jline
+                        col = jcol
+                        tokens.#push(token.Token {
+                            kind: token.Kind.ExternC,
+                            lit: raw_c,
+                            pos: p,
+                        })
+                        line_has_token = true
+                        continue
+                    }
+                }
+            }
+            tokens.#push(token.Token {
+                kind: token.lookup_ident(lit),
+                lit: lit,
+                pos: p,
+            })
+            line_has_token = true
+            continue
+        }
+
+        // Decimal literal
+        if is_digit(ch) {
+            let start: i64 = i
+            while i < n && is_digit(src.byte(i)) {
+                i = i + 1
+                col = col + 1
+            }
+            tokens.#push(token.Token {
+                kind: token.Kind.Decimal,
+                lit: src[start:i],
+                pos: p,
+            })
+            line_has_token = true
+            continue
+        }
+
+        // Raw multiline string literal ('''...''') or Byte literal ('a')
+        if ch == '\'' {
+            if is_triple_at(src, i, '\'') {
+                let sr: StrScanRes = scan_raw_multiline(filename, src, i + 3, line, p)
+                if !sr.ok {
+                    return LexResult.Err(sr.err)
+                }
+                i = sr.next_i
+                line = sr.next_line
+                col = sr.next_col
+                tokens.#push(token.Token {
+                    kind: token.Kind.String,
+                    lit: sr.lit,
+                    pos: p,
+                })
+                line_has_token = true
+                continue
+            }
+            i = i + 1
+            col = col + 1
+            if i >= n {
+                return LexResult.Err(diag.make(p, "unterminated byte literal"))
+            }
+            let mut val: u8 = '\0'
+            if src.byte(i) == '\\' {
+                i = i + 1
+                col = col + 1
+                if i >= n {
+                    return LexResult.Err(diag.make(p, "unterminated byte literal"))
+                }
+                let esc: u8 = src.byte(i)
+                if esc == 'n' {
+                    val = '\n'
+                } else if esc == 'r' {
+                    val = '\r'
+                } else if esc == 't' {
+                    val = '\t'
+                } else if esc == '\\' {
+                    val = '\\'
+                } else if esc == '\'' {
+                    val = '\''
+                } else if esc == '0' {
+                    val = '\0'
+                } else {
+                    return LexResult.Err(diag.make(diag.make_pos(filename, line, col), "invalid byte escape"))
+                }
+                i = i + 1
+                col = col + 1
+            } else {
+                let b: u8 = src.byte(i)
+                let bv: i64 = b.to_i64()
+                if bv < 32 || bv > 126 || b == '\'' {
+                    return LexResult.Err(diag.make(p, "invalid byte literal"))
+                }
+                val = b
+                i = i + 1
+                col = col + 1
+            }
+            if i >= n || src.byte(i) != '\'' {
+                return LexResult.Err(diag.make(p, "unterminated byte literal"))
+            }
+            i = i + 1
+            col = col + 1
+            tokens.#push(token.Token {
+                kind: token.Kind.Byte,
+                lit: single_byte_text(val),
+                pos: p,
+            })
+            line_has_token = true
+            continue
+        }
+
+        // String literal ("..." or multiline """...""" with escapes and #{expr} interpolation)
+        if ch == '"' {
+            let mut is_ml: bool = false
+            let mut ml_indent: text = ""
+            let mut sr: StrScanRes = scan_string_part(filename, src, i + 1, line, col + 1, p)
+            if is_triple_at(src, i, '"') {
+                is_ml = true
+                let mut body_i: i64 = i + 3
+                let mut body_line: i64 = line
+                if body_i < n && src.byte(body_i) == '\r' && body_i + 1 < n && src.byte(body_i + 1) == '\n' {
+                    body_i = body_i + 2
+                    body_line = body_line + 1
+                } else if body_i < n && src.byte(body_i) == '\n' {
+                    body_i = body_i + 1
+                    body_line = body_line + 1
+                } else {
+                    return LexResult.Err(diag.make(p, "multiline string must start with a newline"))
+                }
+                let ind_res: IndentScanRes = find_multiline_close_indent(src, body_i, p)
+                if !ind_res.ok {
+                    return LexResult.Err(ind_res.err)
+                }
+                ml_indent = ind_res.indent
+                sr = scan_multiline_part(filename, src, body_i, body_line, 1, p, ml_indent, true, false)
+            }
+            if !sr.ok {
+                return LexResult.Err(sr.err)
+            }
+            i = sr.next_i
+            line = sr.next_line
+            col = sr.next_col
+            if sr.hit_interp {
+                if interp_depth == interp_stack.len() {
+                    let nc: i64 = interp_stack.len() * 2
+                    let next_is: mut InterpFrame[] = new [empty_frame; nc]
+                    for k in 0..<interp_depth {
+                        next_is[k] = interp_stack[k]
+                    }
+                    interp_stack = next_is
+                }
+                interp_stack[interp_depth] = InterpFrame { braces: 0, is_multiline: is_ml, indent_prefix: ml_indent }
+                interp_depth = interp_depth + 1
+                tokens.#push(token.Token {
+                    kind: token.Kind.InterpStart,
+                    lit: sr.lit,
+                    pos: p,
+                })
+            } else {
+                tokens.#push(token.Token {
+                    kind: token.Kind.String,
+                    lit: sr.lit,
+                    pos: p,
+                })
+            }
+            line_has_token = true
+            continue
+        }
+
+        // Operators and punctuation
+        if ch == '+' {
+            tokens.#push(token.Token { kind: token.Kind.Plus, lit: "+", pos: p })
+        } else if ch == '-' {
+            if i + 1 < n && src.byte(i + 1) == '>' {
+                tokens.#push(token.Token { kind: token.Kind.Arrow, lit: "->", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            tokens.#push(token.Token { kind: token.Kind.Minus, lit: "-", pos: p })
+        } else if ch == '*' {
+            tokens.#push(token.Token { kind: token.Kind.Star, lit: "*", pos: p })
+        } else if ch == '/' {
+            tokens.#push(token.Token { kind: token.Kind.Slash, lit: "/", pos: p })
+        } else if ch == '%' {
+            tokens.#push(token.Token { kind: token.Kind.Percent, lit: "%", pos: p })
+        } else if ch == '!' {
+            if i + 1 < n && src.byte(i + 1) == '=' {
+                tokens.#push(token.Token { kind: token.Kind.Neq, lit: "!=", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            tokens.#push(token.Token { kind: token.Kind.Bang, lit: "!", pos: p })
+        } else if ch == '=' {
+            if i + 1 < n && src.byte(i + 1) == '=' {
+                tokens.#push(token.Token { kind: token.Kind.Eq, lit: "==", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            if i + 1 < n && src.byte(i + 1) == '>' {
+                tokens.#push(token.Token { kind: token.Kind.FatArrow, lit: "=>", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            tokens.#push(token.Token { kind: token.Kind.Assign, lit: "=", pos: p })
+        } else if ch == '<' {
+            if i + 1 < n && src.byte(i + 1) == '=' {
+                tokens.#push(token.Token { kind: token.Kind.Le, lit: "<=", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            tokens.#push(token.Token { kind: token.Kind.Lt, lit: "<", pos: p })
+        } else if ch == '>' {
+            if i + 1 < n && src.byte(i + 1) == '=' {
+                tokens.#push(token.Token { kind: token.Kind.Ge, lit: ">=", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            tokens.#push(token.Token { kind: token.Kind.Gt, lit: ">", pos: p })
+        } else if ch == '&' {
+            if i + 1 < n && src.byte(i + 1) == '&' {
+                tokens.#push(token.Token { kind: token.Kind.And, lit: "&&", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            return LexResult.Err(diag.make(p, "unexpected character '&'"))
+        } else if ch == '|' {
+            if i + 1 < n && src.byte(i + 1) == '|' {
+                tokens.#push(token.Token { kind: token.Kind.Or, lit: "||", pos: p })
+                i = i + 2
+                col = col + 2
+                line_has_token = true
+                continue
+            }
+            tokens.#push(token.Token { kind: token.Kind.Pipe, lit: "|", pos: p })
+        } else if ch == '.' {
+            if i + 2 < n && src.byte(i + 1) == '.' && src.byte(i + 2) == '<' {
+                tokens.#push(token.Token { kind: token.Kind.DotDotLt, lit: "..<", pos: p })
+                i = i + 3
+                col = col + 3
+                line_has_token = true
+                continue
+            }
+            if i + 2 < n && src.byte(i + 1) == '.' && src.byte(i + 2) == '=' {
+                tokens.#push(token.Token { kind: token.Kind.DotDotEq, lit: "..=", pos: p })
+                i = i + 3
+                col = col + 3
+                line_has_token = true
+                continue
+            }
+            tokens.#push(token.Token { kind: token.Kind.Dot, lit: ".", pos: p })
+        } else if ch == '#' {
+            tokens.#push(token.Token { kind: token.Kind.Hash, lit: "#", pos: p })
+        } else if ch == ':' {
+            tokens.#push(token.Token { kind: token.Kind.Colon, lit: ":", pos: p })
+        } else if ch == ';' {
+            tokens.#push(token.Token { kind: token.Kind.Semi, lit: ";", pos: p })
+        } else if ch == ',' {
+            tokens.#push(token.Token { kind: token.Kind.Comma, lit: ",", pos: p })
+        } else if ch == '(' {
+            tokens.#push(token.Token { kind: token.Kind.LParen, lit: "(", pos: p })
+        } else if ch == ')' {
+            tokens.#push(token.Token { kind: token.Kind.RParen, lit: ")", pos: p })
+        } else if ch == '{' {
+            if interp_depth > 0 {
+                let top: InterpFrame = interp_stack[interp_depth - 1]
+                interp_stack[interp_depth - 1] = InterpFrame { braces: top.braces + 1, is_multiline: top.is_multiline, indent_prefix: top.indent_prefix }
+            }
+            tokens.#push(token.Token { kind: token.Kind.LBrace, lit: "{", pos: p })
+        } else if ch == '}' {
+            if interp_depth > 0 {
+                let top: InterpFrame = interp_stack[interp_depth - 1]
+                if top.braces > 0 {
+                    interp_stack[interp_depth - 1] = InterpFrame { braces: top.braces - 1, is_multiline: top.is_multiline, indent_prefix: top.indent_prefix }
+                    tokens.#push(token.Token { kind: token.Kind.RBrace, lit: "}", pos: p })
+                } else {
+                    interp_depth = interp_depth - 1
+                    let mut sr: StrScanRes = scan_string_part(filename, src, i + 1, line, col + 1, p)
+                    if top.is_multiline {
+                        sr = scan_multiline_part(filename, src, i + 1, line, col + 1, p, top.indent_prefix, false, true)
+                    }
+                    if !sr.ok {
+                        return LexResult.Err(sr.err)
+                    }
+                    i = sr.next_i
+                    line = sr.next_line
+                    col = sr.next_col
+                    if sr.hit_interp {
+                        interp_stack[interp_depth] = InterpFrame { braces: 0, is_multiline: top.is_multiline, indent_prefix: top.indent_prefix }
+                        interp_depth = interp_depth + 1
+                        tokens.#push(token.Token {
+                            kind: token.Kind.InterpMid,
+                            lit: sr.lit,
+                            pos: p,
+                        })
+                    } else {
+                        tokens.#push(token.Token {
+                            kind: token.Kind.InterpEnd,
+                            lit: sr.lit,
+                            pos: p,
+                        })
+                    }
+                    line_has_token = true
+                    continue
+                }
+            } else {
+                tokens.#push(token.Token { kind: token.Kind.RBrace, lit: "}", pos: p })
+            }
+        } else if ch == '[' {
+            tokens.#push(token.Token { kind: token.Kind.LBrack, lit: "[", pos: p })
+        } else if ch == ']' {
+            tokens.#push(token.Token { kind: token.Kind.RBrack, lit: "]", pos: p })
+        } else {
+            return LexResult.Err(diag.make(p, "unexpected character '#{single_byte_text(ch)}'"))
+        }
+        line_has_token = true
+        i = i + 1
+        col = col + 1
+    }
+
+    if line_has_token {
+        tokens.#push(token.Token {
+            kind: token.Kind.Newline,
+            lit: single_byte_text('\n'),
+            pos: diag.make_pos(filename, line, col),
+        })
+    }
+    tokens.#push(token.Token {
+        kind: token.Kind.Eof,
+        lit: "",
+        pos: diag.make_pos(filename, line, col),
+    })
+
+    return LexResult.Ok(tokens.slice())
+}

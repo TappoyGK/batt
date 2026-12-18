@@ -1,0 +1,1159 @@
+use ast
+use util.diag
+use loader
+use util.list(T = i64) as i64_list
+use util.list(T = ast.RefinedTypeDecl) as rtype_list
+use util.list(T = ast.StructDecl) as struct_list
+use util.list(T = ast.EnumDecl) as enum_list
+
+fn parse_i64_lit(s: text) -> i64 {
+    let mut acc: i64 = 0
+    for ch in s {
+        let d: i64 = ch.to_i64() - 48
+        acc = acc * 10 + d
+    }
+    return acc
+}
+
+fn is_valid_i64_decimal(s: text) -> bool {
+    if s.len() == 0 || s.len() > 19 {
+        return false
+    }
+    if s.len() == 19 {
+        // Max positive i64 is 9223372036854775807
+        let max_s: text = "9223372036854775807"
+        for i in 0..<19 {
+            let a: i64 = s.byte(i).to_i64()
+            let b: i64 = max_s.byte(i).to_i64()
+            if a < b { return true }
+            if a > b { return false }
+        }
+    }
+    return true
+}
+
+fn is_valid_i32_decimal(s: text) -> bool {
+    if s.len() == 0 || s.len() > 10 {
+        return false
+    }
+    if s.len() == 10 {
+        let max_s: text = "2147483647"
+        for i in 0..<10 {
+            let a: i64 = s.byte(i).to_i64()
+            let b: i64 = max_s.byte(i).to_i64()
+            if a < b { return true }
+            if a > b { return false }
+        }
+    }
+    return true
+}
+
+fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform: bool, is_mod_pub: bool) -> i64 {
+    if name.eq("_") {
+        self->#fail(pos, "type name cannot be '_'")
+        return -1
+    }
+    if self->find_builtin_type(name) >= 0 {
+        self->#fail(pos, "cannot redeclare built-in type '#{name}'")
+        return -1
+    }
+    let nt_empty: NamedType = dummy_named_type()
+    if self->cur_mod_idx >= 0 {
+        let mi: ModuleInfo = self->modules[self->cur_mod_idx]
+        if self->find_type_in_list(mi.all_type_ids, name) >= 0 {
+            self->#fail(pos, "duplicate type declaration '#{name}' in module '#{mi.name}'")
+            return -1
+        }
+        let tid: i64 = self->#add_type(NamedType {
+            id: -1,
+            name: name,
+            module_name: mi.name,
+            cname: "batt_m_#{mi.name}_#{name}",
+            slice_key: "m_#{mi.name}_#{name}",
+            kind: kind,
+            base_id: -1,
+            has_refined_decl: false,
+            refined_decl: nt_empty.refined_decl,
+            fields: nt_empty.fields,
+            enum_values: nt_empty.enum_values,
+            variants: nt_empty.variants,
+            ops: nt_empty.ops,
+        })
+        let next_all: i64[] = append_i64(mi.all_type_ids, tid)
+        let mut next_pub: i64[] = mi.pub_type_ids
+        if is_mod_pub {
+            next_pub = append_i64(mi.pub_type_ids, tid)
+        }
+        self->modules[self->cur_mod_idx] = ModuleInfo {
+            name: mi.name,
+            mod_ast: mi.mod_ast,
+            pub_type_ids: next_pub,
+            all_type_ids: next_all,
+            pub_func_ids: mi.pub_func_ids,
+            all_func_ids: mi.all_func_ids,
+        }
+        return tid
+    }
+    if self->cur_eff_idx >= 0 {
+        let ei: EffectInfo = self->effects[self->cur_eff_idx]
+        if self->find_type_in_list(ei.type_ids, name) >= 0 {
+            self->#fail(pos, "duplicate type declaration '#{name}' in effect '#{ei.alias}'")
+            return -1
+        }
+        let tid: i64 = self->#add_type(NamedType {
+            id: -1,
+            name: name,
+            module_name: ei.alias,
+            cname: "batt_#{ei.pkg_name}_#{name}",
+            slice_key: "e_#{ei.pkg_name}_#{name}",
+            kind: kind,
+            base_id: -1,
+            has_refined_decl: false,
+            refined_decl: nt_empty.refined_decl,
+            fields: nt_empty.fields,
+            enum_values: nt_empty.enum_values,
+            variants: nt_empty.variants,
+            ops: nt_empty.ops,
+        })
+        self->#add_platform_type_id(tid)
+        self->effects[self->cur_eff_idx] = EffectInfo {
+            pkg_name: ei.pkg_name,
+            alias: ei.alias,
+            eff_ast: ei.eff_ast,
+            type_ids: append_i64(ei.type_ids, tid),
+        }
+        return tid
+    }
+    if self->find_platform_type(name) >= 0 || self->find_main_type(name) >= 0 {
+        self->#fail(pos, "duplicate type declaration '#{name}'")
+        return -1
+    }
+    let tid: i64 = self->#add_type(NamedType {
+        id: -1,
+        name: name,
+        module_name: "",
+        cname: "batt_#{name}",
+        slice_key: name,
+        kind: kind,
+        base_id: -1,
+        has_refined_decl: false,
+        refined_decl: nt_empty.refined_decl,
+        fields: nt_empty.fields,
+        enum_values: nt_empty.enum_values,
+        variants: nt_empty.variants,
+        ops: nt_empty.ops,
+    })
+    if is_platform {
+        self->#add_platform_type_id(tid)
+    } else {
+        self->#add_main_type_id(tid)
+    }
+    return tid
+}
+
+fn Checker.#register_enum_header(d: ast.EnumDecl, is_platform: bool, is_mod_pub: bool) -> i64 {
+    let mut has_int_val: bool = false
+    let mut has_payload: bool = false
+    for it in d.items {
+        if it.value.len() > 0 {
+            has_int_val = true
+        }
+        if let ast.OptTypeExpr.Some(_) = it.payload {
+            has_payload = true
+        }
+    }
+    if has_int_val && has_payload {
+        self->#fail(d.pos, "enum '#{d.name}' cannot mix integer values and tagged payloads")
+        return -1
+    }
+    let mut kind: TypeKind = TypeKind.TaggedEnum
+    if has_int_val {
+        kind = TypeKind.IntEnum
+    }
+    return self->#declare_type(d.pos, d.name, kind, is_platform, is_mod_pub)
+}
+
+fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
+    if te.module_name.len() == 0 && self->cur_mod_idx >= 0 {
+        let binds: loader.TypeParamBind[] = self->modules[self->cur_mod_idx].mod_ast.type_binds
+        for b in binds {
+            if b.param_name.eq(te.name) {
+                let tid: i64 = self->#lookup_type_in_canon(te.pos, b.target_mod, b.target_type.name)
+                if self->has_err || tid < 0 {
+                    return void_type()
+                }
+                if (b.target_type.is_ptr || b.target_type.is_slice) && (te.is_ptr || te.is_slice) {
+                    self->#fail(te.pos, "nested pointer or slice type is not supported for type parameter '#{te.name}'")
+                    return void_type()
+                }
+                let res_slice: bool = te.is_slice || b.target_type.is_slice
+                let res_ptr: bool = te.is_ptr || b.target_type.is_ptr
+                let res_mut: bool = te.is_mut || b.target_type.is_mut
+                let u: i64 = underlying_id(self->types[0:self->type_cnt], tid)
+                if res_slice && self->types[u].kind == TypeKind.Effect {
+                    self->#fail(te.pos, "cannot create slice of effect type '#{b.target_type.name}'")
+                    return void_type()
+                }
+                return Type {
+                    is_ptr: res_ptr,
+                    is_slice: res_slice,
+                    is_mut: res_mut,
+                    type_id: tid,
+                }
+            }
+        }
+    }
+    let tid: i64 = self->#lookup_type(te.pos, te.module_name, te.name)
+    if self->has_err || tid < 0 {
+        return void_type()
+    }
+    let u: i64 = underlying_id(self->types[0:self->type_cnt], tid)
+    if te.is_slice && self->types[u].kind == TypeKind.Effect {
+        self->#fail(te.pos, "cannot create slice of effect type '#{te.name}'")
+        return void_type()
+    }
+    return Type {
+        is_ptr: te.is_ptr,
+        is_slice: te.is_slice,
+        is_mut: te.is_mut,
+        type_id: tid,
+    }
+}
+
+fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
+    let mut ep: mut Type[] = new [void_type(); sig.effect_params.len()]
+    let mut pp: mut Type[] = new [void_type(); sig.pure_params.len()]
+    let total_p: i64 = sig.effect_params.len() + sig.pure_params.len()
+    let seen: mut text[] = new [""; total_p]
+    let mut seen_cnt: i64 = 0
+
+    for i, p in sig.effect_params {
+        if !p.name.eq("_") {
+            for k in 0..<seen_cnt {
+                if seen[k].eq(p.name) {
+                    self->#fail(p.pos, "duplicate parameter '#{p.name}'")
+                    return dummy_sig()
+                }
+            }
+            seen[seen_cnt] = p.name
+            seen_cnt = seen_cnt + 1
+        }
+        let t: Type = self->#resolve_type(p.typ)
+        if self->has_err { return dummy_sig() }
+        if !type_is_effect(self->types[0:self->type_cnt], t) {
+            self->#fail(p.pos, "only effect types are allowed before ';' (#{type_str(self->types[0:self->type_cnt], t)} is not an effect type)")
+            return dummy_sig()
+        }
+        ep[i] = t
+    }
+
+    for j, p in sig.pure_params {
+        if !p.name.eq("_") {
+            for k in 0..<seen_cnt {
+                if seen[k].eq(p.name) {
+                    self->#fail(p.pos, "duplicate parameter '#{p.name}'")
+                    return dummy_sig()
+                }
+            }
+            seen[seen_cnt] = p.name
+            seen_cnt = seen_cnt + 1
+        }
+        let t: Type = self->#resolve_type(p.typ)
+        if self->has_err { return dummy_sig() }
+        if type_is_effect(self->types[0:self->type_cnt], t) {
+            self->#fail(p.pos, "effect type #{type_str(self->types[0:self->type_cnt], t)} must be declared before ';'")
+            return dummy_sig()
+        }
+        pp[j] = t
+    }
+
+    let mut has_ret: bool = false
+    let mut ret_t: Type = void_type()
+    if let ast.OptTypeExpr.Some(rt_ast) = sig.return_type {
+        ret_t = self->#resolve_type(rt_ast)
+        if self->has_err { return dummy_sig() }
+        has_ret = true
+    }
+
+    return ResolvedSig {
+        has_semi: sig.has_semi,
+        effect_params: ep[0:sig.effect_params.len()],
+        pure_params: pp[0:sig.pure_params.len()],
+        has_return: has_ret,
+        return_type: ret_t,
+    }
+}
+
+fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
+    for d in decls {
+        let tid: i64 = self->find_local_declared_type(d.name)
+        let base_id: i64 = self->#lookup_type(d.pos, d.base_module, d.base_name)
+        if self->has_err { return }
+        let u: i64 = underlying_id(self->types[0:self->type_cnt], base_id)
+        let uk: TypeKind = self->types[u].kind
+        if uk == TypeKind.Effect || uk == TypeKind.Opaque {
+            self->#fail(d.pos, "cannot refine opaque or effect type '#{d.base_name}'")
+            return
+        }
+        let nt: NamedType = self->types[tid]
+        self->types[tid] = NamedType {
+            id: nt.id,
+            name: nt.name,
+            module_name: nt.module_name,
+            cname: nt.cname,
+            slice_key: nt.slice_key,
+            kind: nt.kind,
+            base_id: base_id,
+            has_refined_decl: true,
+            refined_decl: d,
+            fields: nt.fields,
+            enum_values: nt.enum_values,
+            variants: nt.variants,
+            ops: nt.ops,
+        }
+    }
+}
+
+fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
+    for d in decls {
+        let tid: i64 = self->find_local_declared_type(d.name)
+        let dummy_f: FieldInfo = FieldInfo { name: "", typ: void_type() }
+        let flist: mut FieldInfo[] = new [dummy_f; d.fields.len()]
+        for j, f in d.fields {
+            if f.name.eq("_") {
+                self->#fail(f.pos, "field name cannot be '_'")
+                return
+            }
+            for k in 0..<j {
+                if flist[k].name.eq(f.name) {
+                    self->#fail(f.pos, "duplicate field '#{f.name}' in struct '#{d.name}'")
+                    return
+                }
+            }
+            let ft: Type = self->#resolve_type(f.typ)
+            if self->has_err { return }
+            if type_is_effect(self->types[0:self->type_cnt], ft) {
+                self->#fail(f.pos, "struct field '#{f.name}' cannot have effect type")
+                return
+            }
+            flist[j] = FieldInfo { name: f.name, typ: ft }
+        }
+        let nt: NamedType = self->types[tid]
+        self->types[tid] = NamedType {
+            id: nt.id,
+            name: nt.name,
+            module_name: nt.module_name,
+            cname: nt.cname,
+            slice_key: nt.slice_key,
+            kind: nt.kind,
+            base_id: nt.base_id,
+            has_refined_decl: nt.has_refined_decl,
+            refined_decl: nt.refined_decl,
+            fields: flist[0:d.fields.len()],
+            enum_values: nt.enum_values,
+            variants: nt.variants,
+            ops: nt.ops,
+        }
+    }
+}
+
+fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
+    for d in decls {
+        let tid: i64 = self->find_local_declared_type(d.name)
+        let nt: NamedType = self->types[tid]
+        if nt.kind == TypeKind.IntEnum {
+            let dummy_ev: EnumValueInfo = EnumValueInfo { name: "", value: 0 }
+            let evs: mut EnumValueInfo[] = new [dummy_ev; d.items.len()]
+            for j, it in d.items {
+                if it.value.len() == 0 {
+                    self->#fail(it.pos, "enumerator '#{it.name}' in integer enum '#{d.name}' requires an explicit integer value")
+                    return
+                }
+                if !is_valid_i32_decimal(it.value) {
+                    self->#fail(it.pos, "enum value out of int32 range: #{it.value}")
+                    return
+                }
+                let val: i64 = parse_i64_lit(it.value)
+                for k in 0..<j {
+                    if evs[k].name.eq(it.name) {
+                        self->#fail(it.pos, "duplicate enumerator '#{it.name}' in enum '#{d.name}'")
+                        return
+                    }
+                    if evs[k].value == val {
+                        self->#fail(it.pos, "duplicate enum value #{val} in enum '#{d.name}'")
+                        return
+                    }
+                }
+                evs[j] = EnumValueInfo { name: it.name, value: val }
+            }
+            self->types[tid] = NamedType {
+                id: nt.id,
+                name: nt.name,
+                module_name: nt.module_name,
+                cname: nt.cname,
+                slice_key: nt.slice_key,
+                kind: nt.kind,
+                base_id: nt.base_id,
+                has_refined_decl: nt.has_refined_decl,
+                refined_decl: nt.refined_decl,
+                fields: nt.fields,
+                enum_values: evs[0:d.items.len()],
+                variants: nt.variants,
+                ops: nt.ops,
+            }
+        } else {
+            let dummy_v: VariantInfo = VariantInfo { name: "", tag: 0, has_payload: false, payload: void_type() }
+            let vs: mut VariantInfo[] = new [dummy_v; d.items.len()]
+            for j, it in d.items {
+                for k in 0..<j {
+                    if vs[k].name.eq(it.name) {
+                        self->#fail(it.pos, "duplicate variant '#{it.name}' in enum '#{d.name}'")
+                        return
+                    }
+                }
+                let mut has_p: bool = false
+                let mut pt: Type = void_type()
+                if let ast.OptTypeExpr.Some(te) = it.payload {
+                    pt = self->#resolve_type(te)
+                    if self->has_err { return }
+                    if type_is_effect(self->types[0:self->type_cnt], pt) {
+                        self->#fail(it.pos, "enum variant '#{it.name}' cannot have effect payload")
+                        return
+                    }
+                    has_p = true
+                }
+                vs[j] = VariantInfo { name: it.name, tag: j, has_payload: has_p, payload: pt }
+            }
+            self->types[tid] = NamedType {
+                id: nt.id,
+                name: nt.name,
+                module_name: nt.module_name,
+                cname: nt.cname,
+                slice_key: nt.slice_key,
+                kind: nt.kind,
+                base_id: nt.base_id,
+                has_refined_decl: nt.has_refined_decl,
+                refined_decl: nt.refined_decl,
+                fields: nt.fields,
+                enum_values: nt.enum_values,
+                variants: vs[0:d.items.len()],
+                ops: nt.ops,
+            }
+        }
+    }
+}
+
+fn Checker.#check_value_cycles_dfs(tid: i64, state: mut i64[]) {
+    if self->has_err { return }
+    let u: i64 = underlying_id(self->types[0:self->type_cnt], tid)
+    if state[u] == 2 {
+        return
+    }
+    if state[u] == 1 {
+        self->#fail(diag.make_pos("", 0, 0), "cyclic value type definition involving '#{self->types[u].name}' (use a pointer or slice to break the cycle)")
+        return
+    }
+    state[u] = 1
+    let nt: NamedType = self->types[u]
+    if nt.kind == TypeKind.Struct {
+        for f in nt.fields {
+            let ft: Type = f.typ
+            if !ft.is_ptr && !ft.is_slice && ft.type_id >= 0 {
+                self->#check_value_cycles_dfs(ft.type_id, #state)
+                if self->has_err { return }
+            }
+        }
+    } else if nt.kind == TypeKind.TaggedEnum {
+        for v in nt.variants {
+            if v.has_payload && !v.payload.is_ptr && !v.payload.is_slice && v.payload.type_id >= 0 {
+                self->#check_value_cycles_dfs(v.payload.type_id, #state)
+                if self->has_err { return }
+            }
+        }
+    }
+    state[u] = 2
+}
+
+fn Checker.#check_value_cycles(type_ids: i64[]) {
+    let state: mut i64[] = new [0; self->type_cnt]
+    for tid in type_ids {
+        self->#check_value_cycles_dfs(tid, #state)
+        if self->has_err { return }
+    }
+}
+
+fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
+    let bool_t: Type = value_type(self->bool_id)
+    for d in decls {
+        let tid: i64 = self->find_local_declared_type(d.name)
+        let prev_vc: i64 = self->var_cnt
+        let prev_sl: i64 = self->scope_level
+        self->var_cnt = 0
+        self->scope_level = 0
+        self->in_contract = true
+        self->allow_self = true
+        self->allow_result = false
+        self->self_type = value_type(self->types[tid].base_id)
+
+        let er: ExprRes = self->#check_expr_expected(d.cond, true, bool_t)
+
+        self->in_contract = false
+        self->allow_self = false
+        self->var_cnt = prev_vc
+        self->scope_level = prev_sl
+
+        if self->has_err { return }
+        if !type_equal(type_underlying(self->types[0:self->type_cnt], er.typ), bool_t) {
+            self->#fail(d.pos, "where predicate for '#{d.name}' must be bool, got #{type_str(self->types[0:self->type_cnt], er.typ)}")
+            return
+        }
+    }
+}
+
+fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, contracts: ast.ContractClause[], has_mself: bool, mself: Type) {
+    if contracts.len() == 0 {
+        return
+    }
+    let prev_vc: i64 = self->var_cnt
+    let prev_sl: i64 = self->scope_level
+    let prev_hms: bool = self->has_method_self
+    let prev_ms: Type = self->cur_method_self
+    self->var_cnt = 0
+    self->scope_level = 0
+    self->has_method_self = has_mself
+    self->cur_method_self = mself
+    self->#push_scope()
+
+    for i, p in ast_sig.effect_params {
+        if !p.name.eq("_") {
+            self->#declare_var(p.pos, VarInfo {
+                name: p.name, typ: sig.effect_params[i], is_mut: false, is_param: true,
+                decl_depth: 0, val_depth: 0, scope_level: 1,
+            })
+        }
+    }
+    for j, p in ast_sig.pure_params {
+        if !p.name.eq("_") {
+            self->#declare_var(p.pos, VarInfo {
+                name: p.name, typ: sig.pure_params[j], is_mut: false, is_param: true,
+                decl_depth: 0, val_depth: 0, scope_level: 1,
+            })
+        }
+    }
+
+    self->in_contract = true
+    self->allow_self = false
+    self->has_contract_ret = sig.has_return
+    self->contract_ret = sig.return_type
+
+    let bool_t: Type = value_type(self->bool_id)
+    for cl in contracts {
+        self->allow_result = cl.is_ensures
+        let er: ExprRes = self->#check_expr_expected(cl.cond, true, bool_t)
+        if self->has_err {
+            break
+        }
+        if !type_equal(type_underlying(self->types[0:self->type_cnt], er.typ), bool_t) {
+            self->#fail(cl.pos, "contract condition must be bool, got #{type_str(self->types[0:self->type_cnt], er.typ)}")
+            break
+        }
+    }
+
+    self->in_contract = false
+    self->allow_result = false
+    self->has_contract_ret = false
+    self->has_method_self = prev_hms
+    self->cur_method_self = prev_ms
+    self->var_cnt = prev_vc
+    self->scope_level = prev_sl
+}
+
+fn Checker.#declare_operation(d: ast.OperationDecl) {
+    if d.name.eq("_") {
+        self->#fail(d.pos, "operation name cannot be '_'")
+        return
+    }
+    let tid: i64 = self->find_platform_type(d.type_name)
+    if tid < 0 {
+        self->#fail(d.pos, "operation declared on undefined type '#{d.type_name}'")
+        return
+    }
+    let nt: NamedType = self->types[tid]
+    if nt.kind != TypeKind.Effect {
+        self->#fail(d.pos, "platform operations can only be declared on effect types (got '#{d.type_name}')")
+        return
+    }
+    if find_op(nt, d.name) >= 0 {
+        self->#fail(d.pos, "duplicate operation '#{d.name}' on type '#{d.type_name}'")
+        return
+    }
+    let sig: ResolvedSig = self->#resolve_signature(d.sig)
+    if self->has_err { return }
+    self->#add_op(tid, OpInfo {
+        is_builtin: false,
+        needs_arena: true,
+        has_decl: true,
+        decl: d,
+        func_id: -1,
+        owner_id: tid,
+        mutate: d.mutate,
+        name: d.name,
+        sig: sig,
+    })
+}
+
+fn Checker.#add_effect_info(ei: EffectInfo) -> i64 {
+    if self->eff_info_cnt == self->effects.len() {
+        let nc: i64 = self->effects.len() * 2
+        let next: mut EffectInfo[] = new [dummy_effect_info(); nc]
+        for i in 0..<self->eff_info_cnt {
+            next[i] = self->effects[i]
+        }
+        self->effects = next
+    }
+    let idx: i64 = self->eff_info_cnt
+    self->effects[idx] = ei
+    self->eff_info_cnt = idx + 1
+    return idx
+}
+
+fn Checker.#check_effect(eff: loader.LoadedEffect) {
+    let empty_ids: i64[] = new []
+    let eidx: i64 = self->#add_effect_info(EffectInfo {
+        pkg_name: eff.pkg_name,
+        alias: eff.alias,
+        eff_ast: eff,
+        type_ids: empty_ids,
+    })
+    self->cur_eff_idx = eidx
+    self->cur_mod_idx = -1
+    self->cur_allow_platform = true
+
+    let mut rts: rtype_list.List = rtype_list.make(8, dummy_refined_decl())
+    let zpos: diag.Pos = diag.make_pos("", 0, 0)
+    let ef: ast.FieldDecl[] = new []
+    let mut sts: struct_list.List = struct_list.make(8, ast.StructDecl { pos: zpos, name: "", fields: ef })
+    let ee: ast.Enumerator[] = new []
+    let mut ens: enum_list.List = enum_list.make(8, ast.EnumDecl { pos: zpos, name: "", items: ee })
+    let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
+
+    // Pass 1: declare type names
+    for decl in eff.file.decls {
+        match decl {
+            ast.EffectItem.OpaqueType(d) => {
+                self->#declare_type(d.pos, d.name, TypeKind.Opaque, true, false)
+            }
+            ast.EffectItem.Effect(d) => {
+                self->#declare_type(d.pos, d.name, TypeKind.Effect, true, false)
+            }
+            ast.EffectItem.RefinedType(d) => {
+                self->#declare_type(d.pos, d.name, TypeKind.Refined, true, false)
+                rts.#push(d)
+            }
+            ast.EffectItem.Struct(d) => {
+                let tid: i64 = self->#declare_type(d.pos, d.name, TypeKind.Struct, true, false)
+                if tid >= 0 { cyc_ids.#push(tid) }
+                sts.#push(d)
+            }
+            ast.EffectItem.Enum(d) => {
+                let tid: i64 = self->#register_enum_header(d, true, false)
+                if tid >= 0 { cyc_ids.#push(tid) }
+                ens.#push(d)
+            }
+            _ => {}
+        }
+        if self->has_err { return }
+    }
+
+    // Pass 2: resolve bodies & value cycles
+    let rt_slice: ast.RefinedTypeDecl[] = rts.slice()
+    self->#resolve_refined_bases(rt_slice)
+    if self->has_err { return }
+    self->#resolve_struct_fields(sts.slice())
+    if self->has_err { return }
+    self->#resolve_enum_bodies(ens.slice())
+    if self->has_err { return }
+    self->#check_value_cycles(cyc_ids.slice())
+    if self->has_err { return }
+    self->#check_refined_predicates(rt_slice)
+    if self->has_err { return }
+
+    // Pass 3: operations
+    for decl in eff.file.decls {
+        if let ast.EffectItem.Operation(d) = decl {
+            self->#declare_operation(d)
+            if self->has_err { return }
+        }
+    }
+
+    // Pass 4: check operation contracts
+    for tid in self->effects[eidx].type_ids {
+        let nt: NamedType = self->types[tid]
+        for op in nt.ops {
+            if op.has_decl {
+                self->#check_contracts_with_self(op.decl.sig, op.sig, op.decl.contracts, false, void_type())
+                if self->has_err { return }
+            }
+        }
+    }
+    self->cur_eff_idx = -1
+}
+
+fn Checker.#check_platform(pf: ast.PlatformFile, effects: loader.LoadedEffect[]) {
+    for eff in effects {
+        self->#check_effect(eff)
+        if self->has_err { return }
+    }
+
+    self->cur_eff_idx = -1
+    self->cur_mod_idx = -1
+    self->cur_allow_platform = true
+
+    for d in pf.entries {
+        if self->find_entry(d.name) >= 0 {
+            self->#fail(d.pos, "duplicate entry '#{d.name}'")
+            return
+        }
+        let sig: ResolvedSig = self->#resolve_signature(d.sig)
+        if self->has_err { return }
+        self->#add_entry(EntryInfo { decl: d, sig: sig })
+    }
+
+    for e_i in 0..<self->entry_cnt {
+        let ei: EntryInfo = self->entries[e_i]
+        self->#check_contracts_with_self(ei.decl.sig, ei.sig, ei.decl.contracts, false, void_type())
+        if self->has_err { return }
+    }
+}
+
+fn Checker.#register_method_op(pos: diag.Pos, recv_tid: i64, recv_mutate: bool, name: text, sig: ResolvedSig, fid: i64) {
+    if name.eq("inspect") {
+        self->#fail(pos, "'inspect' is a reserved built-in method and cannot be overridden")
+        return
+    }
+    let nt: NamedType = self->types[recv_tid]
+    if nt.kind != TypeKind.Struct && nt.kind != TypeKind.IntEnum && nt.kind != TypeKind.TaggedEnum {
+        self->#fail(pos, "cannot define method on type '#{nt.name}'")
+        return
+    }
+    if nt.kind == TypeKind.Struct && find_field(nt, name) >= 0 {
+        self->#fail(pos, "method '#{name}' conflicts with field of struct '#{nt.name}'")
+        return
+    }
+    if find_op(nt, name) >= 0 {
+        self->#fail(pos, "duplicate method '#{name}' on type '#{nt.name}'")
+        return
+    }
+    self->#add_op(recv_tid, OpInfo {
+        is_builtin: false,
+        needs_arena: true,
+        has_decl: false,
+        decl: dummy_op_decl(),
+        func_id: fid,
+        owner_id: recv_tid,
+        mutate: recv_mutate,
+        name: name,
+        sig: sig,
+    })
+}
+
+fn Checker.#check_module(mod_ast: loader.Module) {
+    let ei: i64[] = new []
+    let mi_idx: i64 = self->#add_module(ModuleInfo {
+        name: mod_ast.name,
+        mod_ast: mod_ast,
+        pub_type_ids: ei,
+        all_type_ids: ei,
+        pub_func_ids: ei,
+        all_func_ids: ei,
+    })
+    self->cur_mod_idx = mi_idx
+    self->cur_allow_platform = mod_ast.header.platform_name.len() > 0
+
+    let hf: ast.HeaderFile = mod_ast.header
+    self->#set_uses(hf.uses)
+    if self->has_err { return }
+
+    let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
+
+    // 1. Declare header types
+    for ht in hf.types {
+        self->#declare_type(ht.pos, ht.name, TypeKind.Refined, false, true)
+        if self->has_err { return }
+    }
+    for hs in hf.structs {
+        let tid: i64 = self->#declare_type(hs.pos, hs.name, TypeKind.Struct, false, true)
+        if self->has_err { return }
+        cyc_ids.#push(tid)
+    }
+    for he in hf.enums {
+        let tid: i64 = self->#register_enum_header(he, false, true)
+        if self->has_err { return }
+        cyc_ids.#push(tid)
+    }
+
+    // 2. Declare private types from implementation files
+    for sf in mod_ast.files {
+        for st in sf.types {
+            self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false)
+            if self->has_err { return }
+        }
+        for ss in sf.structs {
+            let tid: i64 = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false)
+            if self->has_err { return }
+            cyc_ids.#push(tid)
+        }
+        for se in sf.enums {
+            let tid: i64 = self->#register_enum_header(se, false, false)
+            if self->has_err { return }
+            cyc_ids.#push(tid)
+        }
+    }
+
+    // 3. Resolve header type bodies
+    self->#set_uses(hf.uses)
+    self->cur_allow_platform = hf.platform_name.len() > 0
+    self->#resolve_refined_bases(hf.types)
+    if self->has_err { return }
+    self->#resolve_struct_fields(hf.structs)
+    if self->has_err { return }
+    self->#resolve_enum_bodies(hf.enums)
+    if self->has_err { return }
+
+    // 4. Resolve impl file type bodies
+    for sf in mod_ast.files {
+        self->#set_uses(sf.uses)
+        if self->has_err { return }
+        self->cur_allow_platform = sf.platform_name.len() > 0
+        self->#resolve_refined_bases(sf.types)
+        if self->has_err { return }
+        self->#resolve_struct_fields(sf.structs)
+        if self->has_err { return }
+        self->#resolve_enum_bodies(sf.enums)
+        if self->has_err { return }
+    }
+
+    // 5. Value cycles & refined predicates
+    self->#check_value_cycles(cyc_ids.slice())
+    if self->has_err { return }
+    self->#set_uses(hf.uses)
+    self->cur_allow_platform = hf.platform_name.len() > 0
+    self->#check_refined_predicates(hf.types)
+    if self->has_err { return }
+    for sf in mod_ast.files {
+        self->#set_uses(sf.uses)
+        self->cur_allow_platform = sf.platform_name.len() > 0
+        self->#check_refined_predicates(sf.types)
+        if self->has_err { return }
+    }
+
+    // 6. Register header public function / method signatures
+    self->#set_uses(hf.uses)
+    self->cur_allow_platform = hf.platform_name.len() > 0
+    for fsd in hf.func_sigs {
+        let sig: ResolvedSig = self->#resolve_signature(fsd.sig)
+        if self->has_err { return }
+        let mut recv_tid: i64 = -1
+        let mut cname: text = ""
+        if fsd.recv_type.len() > 0 {
+            recv_tid = self->find_type_in_list(self->modules[mi_idx].pub_type_ids, fsd.recv_type)
+            if recv_tid < 0 {
+                self->#fail(fsd.pos, "method receiver type '#{fsd.recv_type}' must be a public type of module '#{mod_ast.name}'")
+                return
+            }
+            cname = "#{self->types[recv_tid].cname}_#{fsd.name}"
+        } else {
+            if self->find_func_in_list(self->modules[mi_idx].pub_func_ids, fsd.name) >= 0 {
+                self->#fail(fsd.pos, "duplicate function '#{fsd.name}' in header of module '#{mod_ast.name}'")
+                return
+            }
+            cname = "batt_m_#{mod_ast.name}_#{fsd.name}"
+        }
+        let dummy_f: FuncInfo = dummy_func_info()
+        let fid: i64 = self->#add_func(FuncInfo {
+            id: -1,
+            module_name: mod_ast.name,
+            recv_type_id: recv_tid,
+            recv_mutate: fsd.recv_mutate,
+            name: fsd.name,
+            cname: cname,
+            decl: dummy_f.decl,
+            has_header_decl: true,
+            header_decl: fsd,
+            sig: sig,
+            is_entry: false,
+            is_public: true,
+            entry_idx: -1,
+        })
+        if recv_tid >= 0 {
+            self->#register_method_op(fsd.pos, recv_tid, fsd.recv_mutate, fsd.name, sig, fid)
+            if self->has_err { return }
+            let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fsd.recv_mutate, type_id: recv_tid }
+            self->#check_contracts_with_self(fsd.sig, sig, fsd.contracts, true, mself)
+        } else {
+            self->#check_contracts_with_self(fsd.sig, sig, fsd.contracts, false, void_type())
+        }
+        if self->has_err { return }
+        let cur_m: ModuleInfo = self->modules[mi_idx]
+        self->modules[mi_idx] = ModuleInfo {
+            name: cur_m.name,
+            mod_ast: cur_m.mod_ast,
+            pub_type_ids: cur_m.pub_type_ids,
+            all_type_ids: cur_m.all_type_ids,
+            pub_func_ids: append_i64(cur_m.pub_func_ids, fid),
+            all_func_ids: append_i64(cur_m.all_func_ids, fid),
+        }
+    }
+
+    // 7. Register implementation functions / methods and match against header
+    let pub_implemented: mut bool[] = new [false; hf.func_sigs.len()]
+    for sf in mod_ast.files {
+        self->#set_uses(sf.uses)
+        self->cur_allow_platform = sf.platform_name.len() > 0
+        for fd in sf.funcs {
+            let sig: ResolvedSig = self->#resolve_signature(fd.sig)
+            if self->has_err { return }
+            let mut matched_pub: i64 = -1
+            let cur_pub_ids: i64[] = self->modules[mi_idx].pub_func_ids
+            for pub_idx, pfid in cur_pub_ids {
+                let pfi: FuncInfo = self->funcs[pfid]
+                if fd.recv_type.len() > 0 {
+                    if pfi.recv_type_id >= 0 && self->types[pfi.recv_type_id].name.eq(fd.recv_type) && pfi.name.eq(fd.name) {
+                        matched_pub = pub_idx
+                        break
+                    }
+                } else {
+                    if pfi.recv_type_id < 0 && pfi.name.eq(fd.name) {
+                        matched_pub = pub_idx
+                        break
+                    }
+                }
+            }
+            if matched_pub >= 0 {
+                let pfid: i64 = cur_pub_ids[matched_pub]
+                let pfi: FuncInfo = self->funcs[pfid]
+                if pub_implemented[matched_pub] {
+                    self->#fail(fd.pos, "duplicate implementation of '#{fd.name}'")
+                    return
+                }
+                if fd.recv_mutate != pfi.recv_mutate || !sig_equal(sig, pfi.sig) {
+                    self->#fail(fd.pos, "implementation of '#{fd.name}' does not match header signature")
+                    return
+                }
+                pub_implemented[matched_pub] = true
+                self->funcs[pfid] = FuncInfo {
+                    id: pfi.id,
+                    module_name: pfi.module_name,
+                    recv_type_id: pfi.recv_type_id,
+                    recv_mutate: pfi.recv_mutate,
+                    name: pfi.name,
+                    cname: pfi.cname,
+                    decl: fd,
+                    has_header_decl: pfi.has_header_decl,
+                    header_decl: pfi.header_decl,
+                    sig: sig,
+                    is_entry: false,
+                    is_public: true,
+                    entry_idx: -1,
+                }
+                if pfi.recv_type_id >= 0 {
+                    let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fd.recv_mutate, type_id: pfi.recv_type_id }
+                    self->#check_contracts_with_self(fd.sig, sig, fd.contracts, true, mself)
+                } else {
+                    self->#check_contracts_with_self(fd.sig, sig, fd.contracts, false, void_type())
+                }
+                if self->has_err { return }
+            } else {
+                // Private function or method
+                let mut recv_tid: i64 = -1
+                let mut cname: text = ""
+                if fd.recv_type.len() > 0 {
+                    recv_tid = self->find_type_in_list(self->modules[mi_idx].all_type_ids, fd.recv_type)
+                    if recv_tid < 0 {
+                        self->#fail(fd.pos, "method receiver type '#{fd.recv_type}' not defined in module '#{mod_ast.name}'")
+                        return
+                    }
+                    cname = "#{self->types[recv_tid].cname}_#{fd.name}"
+                } else {
+                    if self->find_func_in_list(self->modules[mi_idx].all_func_ids, fd.name) >= 0 {
+                        self->#fail(fd.pos, "duplicate function '#{fd.name}' in module '#{mod_ast.name}'")
+                        return
+                    }
+                    cname = "batt_m_#{mod_ast.name}_fn_#{fd.name}"
+                }
+                let dummy_f: FuncInfo = dummy_func_info()
+                let fid: i64 = self->#add_func(FuncInfo {
+                    id: -1,
+                    module_name: mod_ast.name,
+                    recv_type_id: recv_tid,
+                    recv_mutate: fd.recv_mutate,
+                    name: fd.name,
+                    cname: cname,
+                    decl: fd,
+                    has_header_decl: false,
+                    header_decl: dummy_f.header_decl,
+                    sig: sig,
+                    is_entry: false,
+                    is_public: false,
+                    entry_idx: -1,
+                })
+                if recv_tid >= 0 {
+                    self->#register_method_op(fd.pos, recv_tid, fd.recv_mutate, fd.name, sig, fid)
+                    if self->has_err { return }
+                    let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fd.recv_mutate, type_id: recv_tid }
+                    self->#check_contracts_with_self(fd.sig, sig, fd.contracts, true, mself)
+                } else {
+                    self->#check_contracts_with_self(fd.sig, sig, fd.contracts, false, void_type())
+                }
+                if self->has_err { return }
+                let cur_m: ModuleInfo = self->modules[mi_idx]
+                self->modules[mi_idx] = ModuleInfo {
+                    name: cur_m.name,
+                    mod_ast: cur_m.mod_ast,
+                    pub_type_ids: cur_m.pub_type_ids,
+                    all_type_ids: cur_m.all_type_ids,
+                    pub_func_ids: cur_m.pub_func_ids,
+                    all_func_ids: append_i64(cur_m.all_func_ids, fid),
+                }
+            }
+        }
+    }
+
+    // Ensure all public header functions have implementations
+    for pi, fsd in hf.func_sigs {
+        if !pub_implemented[pi] {
+            self->#fail(fsd.pos, "missing implementation for public function '#{fsd.name}' in module '#{mod_ast.name}'")
+            return
+        }
+    }
+
+    // 8. Check function bodies per implementation file (with per-file uses)
+    for sf in mod_ast.files {
+        self->#set_uses(sf.uses)
+        self->cur_allow_platform = sf.platform_name.len() > 0
+        let all_ids: i64[] = self->modules[mi_idx].all_func_ids
+        for fd in sf.funcs {
+            for fid in all_ids {
+                let f: FuncInfo = self->funcs[fid]
+                let pos_match: bool = f.decl.pos.line == fd.pos.line && f.decl.pos.col == fd.pos.col && f.decl.pos.file.eq(fd.pos.file)
+                if pos_match && f.name.eq(fd.name) {
+                    self->#check_func_body(fid)
+                    if self->has_err { return }
+                    break
+                }
+            }
+        }
+    }
+}
+
+fn Checker.#check_source(sf: ast.SourceFile) {
+    self->cur_mod_idx = -1
+    self->cur_allow_platform = true
+    self->#set_uses(sf.uses)
+    if self->has_err { return }
+
+    let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
+    for st in sf.types {
+        self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false)
+        if self->has_err { return }
+    }
+    for ss in sf.structs {
+        let tid: i64 = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false)
+        if self->has_err { return }
+        cyc_ids.#push(tid)
+    }
+    for se in sf.enums {
+        let tid: i64 = self->#register_enum_header(se, false, false)
+        if self->has_err { return }
+        cyc_ids.#push(tid)
+    }
+
+    self->#resolve_refined_bases(sf.types)
+    if self->has_err { return }
+    self->#resolve_struct_fields(sf.structs)
+    if self->has_err { return }
+    self->#resolve_enum_bodies(sf.enums)
+    if self->has_err { return }
+    self->#check_value_cycles(cyc_ids.slice())
+    if self->has_err { return }
+    self->#check_refined_predicates(sf.types)
+    if self->has_err { return }
+
+    // Register main functions and methods
+    for fd in sf.funcs {
+        let sig: ResolvedSig = self->#resolve_signature(fd.sig)
+        if self->has_err { return }
+
+        let mut recv_tid: i64 = -1
+        let mut is_entry: bool = false
+        let mut entry_idx: i64 = -1
+        let mut cname: text = ""
+
+        if fd.recv_type.len() > 0 {
+            recv_tid = self->find_main_type(fd.recv_type)
+            if recv_tid < 0 {
+                self->#fail(fd.pos, "method receiver type '#{fd.recv_type}' must be defined in the current file")
+                return
+            }
+            cname = "#{self->types[recv_tid].cname}_#{fd.name}"
+        } else {
+            if self->find_func_in_list(self->main_func_ids->slice(), fd.name) >= 0 {
+                self->#fail(fd.pos, "duplicate function '#{fd.name}'")
+                return
+            }
+            entry_idx = self->find_entry(fd.name)
+            if entry_idx >= 0 {
+                is_entry = true
+                if !sig_equal(sig, self->entries[entry_idx].sig) {
+                    self->#fail(fd.pos, "entry function '#{fd.name}' signature does not match platform declaration")
+                    return
+                }
+                cname = "batt_#{fd.name}"
+            } else {
+                cname = "batt_fn_#{fd.name}"
+            }
+        }
+
+        let dummy_f: FuncInfo = dummy_func_info()
+        let fid: i64 = self->#add_func(FuncInfo {
+            id: -1,
+            module_name: "",
+            recv_type_id: recv_tid,
+            recv_mutate: fd.recv_mutate,
+            name: fd.name,
+            cname: cname,
+            decl: fd,
+            has_header_decl: false,
+            header_decl: dummy_f.header_decl,
+            sig: sig,
+            is_entry: is_entry,
+            is_public: is_entry,
+            entry_idx: entry_idx,
+        })
+        self->#add_main_func_id(fid)
+        if recv_tid >= 0 {
+            self->#register_method_op(fd.pos, recv_tid, fd.recv_mutate, fd.name, sig, fid)
+            if self->has_err { return }
+            let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fd.recv_mutate, type_id: recv_tid }
+            self->#check_contracts_with_self(fd.sig, sig, fd.contracts, true, mself)
+        } else {
+            self->#check_contracts_with_self(fd.sig, sig, fd.contracts, false, void_type())
+        }
+        if self->has_err { return }
+    }
+
+    // Verify all platform entry points are implemented
+    for ei in 0..<self->entry_cnt {
+        let ename: text = self->entries[ei].decl.name
+        if self->find_func_in_list(self->main_func_ids->slice(), ename) < 0 {
+            self->#fail(diag.make_pos(sf.filename, 1, 1), "missing implementation for platform entry '#{ename}'")
+            return
+        }
+    }
+
+    // Check function bodies
+    for fid in self->main_func_ids->slice() {
+        self->#check_func_body(fid)
+        if self->has_err { return }
+    }
+}
