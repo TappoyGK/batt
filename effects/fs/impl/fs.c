@@ -362,3 +362,19 @@ batt_fs_PathResult batt_fs_Fs_abs_path(batt_arena *arena, const batt_fs_Fs *, ba
         .data = { .Ok = batt_text_from_bytes(buf, total) },
     };
 }
+
+batt_fs_IoStatus batt_fs_Fs_rename(batt_arena *, batt_fs_Fs *, batt_text src, batt_text dst) {
+    char *csrc = fs_text_to_cstr(src);
+    if (csrc == nullptr) {
+        return batt_fs_IoStatus_Err;
+    }
+    char *cdst = fs_text_to_cstr(dst);
+    if (cdst == nullptr) {
+        free(csrc);
+        return batt_fs_IoStatus_Err;
+    }
+    int rc = rename(csrc, cdst);
+    free(csrc);
+    free(cdst);
+    return rc == 0 ? batt_fs_IoStatus_Ok : batt_fs_IoStatus_Err;
+}

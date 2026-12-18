@@ -26,6 +26,18 @@ static inline batt_text _batt_call_e_cli_Cli_arg(batt_arena *arena, const batt_c
 #endif
 
 #ifdef BATT_NO_CONTRACTS
+static inline batt_fs_IoStatus _batt_call_e_fs_Fs_rename(batt_arena *arena, batt_fs_Fs *self, batt_text src, batt_text dst, const char *, int) {
+    return batt_fs_Fs_rename(arena, self, src, dst);
+}
+#else
+static inline batt_fs_IoStatus _batt_call_e_fs_Fs_rename(batt_arena *arena, batt_fs_Fs *self, batt_text src, batt_text dst, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(((batt_text_len(src) > INT64_C(0)) && (batt_text_len(dst) > INT64_C(0))), "requires failed: Fs.rename", _batt_file, _batt_line);
+    batt_fs_IoStatus _batt_result = batt_fs_Fs_rename(arena, self, src, dst);
+    return _batt_result;
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
 static inline batt_proc_ProcOutput _batt_call_e_proc_Proc_exec(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, const char *, int) {
     return batt_proc_Proc_exec(arena, self, argv);
 }
@@ -57,6 +69,18 @@ static inline int64_t _batt_call_e_proc_Proc_cpu_count(batt_arena *arena, const 
 static inline int64_t _batt_call_e_proc_Proc_cpu_count(batt_arena *arena, const batt_proc_Proc *self, const char *_batt_file, int _batt_line) {
     int64_t _batt_result = batt_proc_Proc_cpu_count(arena, self);
     _BATT_CONTRACT_AT((_batt_result >= INT64_C(1)), "ensures failed: Proc.cpu_count", _batt_file, _batt_line);
+    return _batt_result;
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline int64_t _batt_call_e_proc_Proc_pid(batt_arena *arena, const batt_proc_Proc *self, const char *, int) {
+    return batt_proc_Proc_pid(arena, self);
+}
+#else
+static inline int64_t _batt_call_e_proc_Proc_pid(batt_arena *arena, const batt_proc_Proc *self, const char *_batt_file, int _batt_line) {
+    int64_t _batt_result = batt_proc_Proc_pid(arena, self);
+    _BATT_CONTRACT_AT((_batt_result > INT64_C(0)), "ensures failed: Proc.pid", _batt_file, _batt_line);
     return _batt_result;
 }
 #endif

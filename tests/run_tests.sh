@@ -33,7 +33,7 @@ assert_eq() {
 
 assert_contains() {
     local name="$1" got="$2" sub="$3"
-    if printf '%s' "$got" | grep -qF "$sub"; then
+    if printf '%s' "$got" | grep -qF -- "$sub"; then
         pass "$name"
     else
         fail "$name" "output [$got] does not contain [$sub]"
@@ -1693,11 +1693,51 @@ assert_eq "rvalue methods + builtin ptr ops + lvalue chains" "$rl_out" "r=3,7,11
 uc_ver="$("$WORK/batt_unchecked" version)"
 assert_contains "run compiler --unchecked" "$uc_ver" "batt 0.3."
 
-# Verify parallel C compilation (-j 4 and -j 1) from cold caches
+# Verify parallel C compilation (-j 4 and -j 1) from cold caches, concurrent builds, and -j validation
 BATT_CACHE_DIR="$WORK/par_cache" "$BATT" build -j 4 -o "$WORK/loc_par" "$ROOT/examples/loc" && pass "parallel build (-j 4) cold cache"
 par_out="$("$WORK/loc_par" "$ROOT/examples/hello/hello.p.bt")"
 assert_contains "run parallel-built binary" "$par_out" "Total"
 BATT_CACHE_DIR="$WORK/seq_cache" "$BATT" build -j 1 -o "$WORK/loc_seq" "$ROOT/examples/loc" && pass "sequential build (-j 1) cold cache"
+
+# Two concurrent batt build processes sharing one cold cache directory (atomic rename safety)
+BATT_CACHE_DIR="$WORK/shared_cache" "$BATT" build -j 4 -o "$WORK/loc_conc1" "$ROOT/examples/loc" &
+pid_c1=$!
+BATT_CACHE_DIR="$WORK/shared_cache" "$BATT" build -j 4 -o "$WORK/loc_conc2" "$ROOT/examples/loc" &
+pid_c2=$!
+wait "$pid_c1" && wait "$pid_c2" && pass "concurrent batt build sharing cold cache"
+if ls "$WORK/shared_cache"/*.tmp >/dev/null 2>&1; then
+    fail "atomic cache leaves no .tmp files" "found leftover .tmp files"
+else
+    pass "atomic cache leaves no .tmp files"
+fi
+
+# -j option validation (0, non-numeric, missing value)
+set +e; j0_out="$("$BATT" build -j 0 "$ROOT/examples/hello" 2>&1)"; j0_rc=$?; set -e
+if [ "$j0_rc" -eq 2 ]; then assert_contains "build -j 0 rejected" "$j0_out" "invalid -j value"; else fail "build -j 0 rejected" "expected exit 2, got $j0_rc"; fi
+set +e; jabc_out="$("$BATT" build -j abc "$ROOT/examples/hello" 2>&1)"; jabc_rc=$?; set -e
+if [ "$jabc_rc" -eq 2 ]; then assert_contains "build -j abc rejected" "$jabc_out" "invalid -j value"; else fail "build -j abc rejected" "expected exit 2, got $jabc_rc"; fi
+set +e; jmiss_out="$("$BATT" build "$ROOT/examples/hello" -j 2>&1)"; jmiss_rc=$?; set -e
+if [ "$jmiss_rc" -eq 2 ]; then assert_contains "build -j missing value rejected" "$jmiss_out" "-j requires"; else fail "build -j missing value rejected" "expected exit 2, got $jmiss_rc"; fi
+
+# Proc.#wait_any returns whichever child finishes first (not FIFO)
+make_sys_pkg "$WORK/wait_any_order" "main.p.bt"
+cat > "$WORK/wait_any_order/main.p.bt" <<'EOF'
+platform sys
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, proc: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let slow: text[] = new ["sh", "-c", "sleep 0.2; echo slow"]
+    let fast: text[] = new ["sh", "-c", "echo fast"]
+    let h_slow: i64 = proc->#spawn(slow)
+    let h_fast: i64 = proc->#spawn(fast)
+    let r1: proc.WaitResult = proc->#wait_any()
+    let r2: proc.WaitResult = proc->#wait_any()
+    let ok_order: bool = r1.handle == h_fast && r2.handle == h_slow && r1.output.exit_code == 0 && r2.output.exit_code == 0
+    cli->#println("ok=#{ok_order}")
+    return 0
+}
+EOF
+wa_out="$("$BATT" run "$WORK/wait_any_order")"
+assert_eq "Proc.#wait_any finishes fast child before slow child" "$wa_out" "ok=true"
 
 echo "=== 6. 3-Stage Self-Host Fixed Point ==="
 "$BATT" build -o "$WORK/s2" "$ROOT/compiler"

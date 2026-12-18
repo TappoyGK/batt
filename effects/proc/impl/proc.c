@@ -13,6 +13,14 @@
 #include <unistd.h>
 
 typedef struct {
+    uint8_t *data;
+    size_t len;
+    size_t cap;
+} dyn_buf;
+
+typedef struct {
+    dyn_buf obuf;
+    dyn_buf ebuf;
     pid_t pid;
     int out_fd;
     int err_fd;
@@ -60,17 +68,13 @@ void batt_proc_destroy(batt_proc_Proc *proc) {
             while (waitpid(proc->children[i].pid, &status, 0) < 0 && errno == EINTR) {
             }
             proc->children[i].active = false;
+            free(proc->children[i].obuf.data);
+            free(proc->children[i].ebuf.data);
         }
     }
     free(proc->children);
     free(proc);
 }
-
-typedef struct {
-    uint8_t *data;
-    size_t len;
-    size_t cap;
-} dyn_buf;
 
 static void dyn_buf_append(dyn_buf *b, const uint8_t *src, size_t n) {
     if (n == 0) {
@@ -121,15 +125,44 @@ static void argv_free(char **argv, size_t len) {
     free((void *)argv);
 }
 
-static batt_proc_ProcOutput proc_drain_and_wait(batt_arena *arena, pid_t pid, int out_fd, int err_fd) {
-    dyn_buf obuf = {0};
-    dyn_buf ebuf = {0};
+static batt_proc_ProcOutput proc_finish_child(batt_arena *arena, proc_child *ch) {
+    if (ch->out_fd >= 0) {
+        close(ch->out_fd);
+        ch->out_fd = -1;
+    }
+    if (ch->err_fd >= 0) {
+        close(ch->err_fd);
+        ch->err_fd = -1;
+    }
+    int status = 0;
+    while (waitpid(ch->pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    int64_t code = -1;
+    if (WIFEXITED(status)) {
+        code = (int64_t)WEXITSTATUS(status);
+    } else if (WIFSIGNALED(status)) {
+        code = (int64_t)128 + (int64_t)WTERMSIG(status);
+    }
+
+    batt_text out_t = ch->obuf.len > 0 ? batt_arena_copy_text(arena, ch->obuf.data, ch->obuf.len) : BATT_TEXT("");
+    batt_text err_t = ch->ebuf.len > 0 ? batt_arena_copy_text(arena, ch->ebuf.data, ch->ebuf.len) : BATT_TEXT("");
+    free(ch->obuf.data);
+    free(ch->ebuf.data);
+    *ch = (proc_child){ .obuf = {0}, .ebuf = {0}, .pid = -1, .out_fd = -1, .err_fd = -1, .active = false };
+    return (batt_proc_ProcOutput){
+        .exit_code = code,
+        .out = out_t,
+        .err = err_t,
+    };
+}
+
+static batt_proc_ProcOutput proc_drain_and_wait_child(batt_arena *arena, proc_child *ch) {
     struct pollfd pfds[2];
-    pfds[0].fd = out_fd;
+    pfds[0].fd = ch->out_fd;
     pfds[0].events = POLLIN;
-    pfds[1].fd = err_fd;
+    pfds[1].fd = ch->err_fd;
     pfds[1].events = POLLIN;
-    int open_cnt = 2;
+    int open_cnt = (ch->out_fd >= 0 ? 1 : 0) + (ch->err_fd >= 0 ? 1 : 0);
     uint8_t chunk[4096];
 
     while (open_cnt > 0) {
@@ -147,41 +180,21 @@ static batt_proc_ProcOutput proc_drain_and_wait(batt_arena *arena, pid_t pid, in
             if (((unsigned int)pfds[i].revents & (unsigned int)(POLLIN | POLLHUP | POLLERR)) != 0U) {
                 ssize_t n = read(pfds[i].fd, chunk, sizeof(chunk));
                 if (n > 0) {
-                    dyn_buf_append(i == 0 ? &obuf : &ebuf, chunk, (size_t)n);
+                    dyn_buf_append(i == 0 ? &ch->obuf : &ch->ebuf, chunk, (size_t)n);
                 } else if (n == 0 || errno != EINTR) {
                     close(pfds[i].fd);
                     pfds[i].fd = -1;
+                    if (i == 0) {
+                        ch->out_fd = -1;
+                    } else {
+                        ch->err_fd = -1;
+                    }
                     open_cnt--;
                 }
             }
         }
     }
-    if (pfds[0].fd >= 0) {
-        close(pfds[0].fd);
-    }
-    if (pfds[1].fd >= 0) {
-        close(pfds[1].fd);
-    }
-
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
-    }
-    int64_t code = -1;
-    if (WIFEXITED(status)) {
-        code = (int64_t)WEXITSTATUS(status);
-    } else if (WIFSIGNALED(status)) {
-        code = (int64_t)128 + (int64_t)WTERMSIG(status);
-    }
-
-    batt_text out_t = obuf.len > 0 ? batt_arena_copy_text(arena, obuf.data, obuf.len) : BATT_TEXT("");
-    batt_text err_t = ebuf.len > 0 ? batt_arena_copy_text(arena, ebuf.data, ebuf.len) : BATT_TEXT("");
-    free(obuf.data);
-    free(ebuf.data);
-    return (batt_proc_ProcOutput){
-        .exit_code = code,
-        .out = out_t,
-        .err = err_t,
-    };
+    return proc_finish_child(arena, ch);
 }
 
 static bool proc_fork_exec_piped(batt_slice_text argv, pid_t *out_pid, int *out_fd, int *err_fd) {
@@ -239,12 +252,24 @@ batt_proc_ProcOutput batt_proc_Proc_exec(batt_arena *arena, batt_proc_Proc *, ba
     if (!proc_fork_exec_piped(argv, &pid, &out_fd, &err_fd)) {
         return (batt_proc_ProcOutput){ .exit_code = -1, .out = BATT_TEXT(""), .err = BATT_TEXT("") };
     }
-    return proc_drain_and_wait(arena, pid, out_fd, err_fd);
+    proc_child ch = {
+        .obuf = {0},
+        .ebuf = {0},
+        .pid = pid,
+        .out_fd = out_fd,
+        .err_fd = err_fd,
+        .active = true,
+    };
+    return proc_drain_and_wait_child(arena, &ch);
 }
 
 int64_t batt_proc_Proc_cpu_count(batt_arena *, const batt_proc_Proc *) {
     long n = sysconf(_SC_NPROCESSORS_ONLN);
     return n >= 1 ? (int64_t)n : 1;
+}
+
+int64_t batt_proc_Proc_pid(batt_arena *, const batt_proc_Proc *) {
+    return (int64_t)getpid();
 }
 
 int64_t batt_proc_Proc_spawn(batt_arena *, batt_proc_Proc *self, batt_slice_text argv) {
@@ -262,7 +287,7 @@ int64_t batt_proc_Proc_spawn(batt_arena *, batt_proc_Proc *self, batt_slice_text
             return -1;
         }
         for (size_t i = self->child_cap; i < next_cap; i++) {
-            next[i] = (proc_child){ .pid = -1, .out_fd = -1, .err_fd = -1, .active = false };
+            next[i] = (proc_child){ .obuf = {0}, .ebuf = {0}, .pid = -1, .out_fd = -1, .err_fd = -1, .active = false };
         }
         self->children = next;
         self->child_cap = next_cap;
@@ -274,6 +299,8 @@ int64_t batt_proc_Proc_spawn(batt_arena *, batt_proc_Proc *self, batt_slice_text
         return -1;
     }
     self->children[slot] = (proc_child){
+        .obuf = {0},
+        .ebuf = {0},
         .pid = pid,
         .out_fd = out_fd,
         .err_fd = err_fd,
@@ -287,9 +314,110 @@ batt_proc_ProcOutput batt_proc_Proc_wait(batt_arena *arena, batt_proc_Proc *self
     if (handle < 0 || (size_t)handle >= self->child_cap || !self->children[handle].active) {
         return fail;
     }
-    proc_child ch = self->children[handle];
-    self->children[handle] = (proc_child){ .pid = -1, .out_fd = -1, .err_fd = -1, .active = false };
-    return proc_drain_and_wait(arena, ch.pid, ch.out_fd, ch.err_fd);
+    return proc_drain_and_wait_child(arena, &self->children[handle]);
+}
+
+batt_proc_WaitResult batt_proc_Proc_wait_any(batt_arena *arena, batt_proc_Proc *self) {
+    batt_proc_WaitResult empty = {
+        .handle = -1,
+        .output = { .exit_code = -1, .out = BATT_TEXT(""), .err = BATT_TEXT("") },
+    };
+    size_t active_cnt = 0;
+    for (size_t i = 0; i < self->child_cap; i++) {
+        if (self->children[i].active) {
+            if (self->children[i].out_fd < 0 && self->children[i].err_fd < 0) {
+                return (batt_proc_WaitResult){
+                    .handle = (int64_t)i,
+                    .output = proc_finish_child(arena, &self->children[i]),
+                };
+            }
+            active_cnt++;
+        }
+    }
+    if (active_cnt == 0) {
+        return empty;
+    }
+
+    size_t max_fds = active_cnt * 2;
+    struct pollfd *pfds = (struct pollfd *)malloc(max_fds * sizeof(struct pollfd));
+    size_t *slot_map = (size_t *)malloc(max_fds * sizeof(size_t));
+    bool *is_err_map = (bool *)malloc(max_fds * sizeof(bool));
+    if (pfds == nullptr || slot_map == nullptr || is_err_map == nullptr) {
+        free(pfds);
+        free(slot_map);
+        free(is_err_map);
+        return empty;
+    }
+
+    uint8_t chunk[4096];
+    int64_t done_slot = -1;
+    while (done_slot < 0) {
+        size_t nfds = 0;
+        for (size_t i = 0; i < self->child_cap; i++) {
+            if (!self->children[i].active) {
+                continue;
+            }
+            if (self->children[i].out_fd >= 0) {
+                pfds[nfds].fd = self->children[i].out_fd;
+                pfds[nfds].events = POLLIN;
+                pfds[nfds].revents = 0;
+                slot_map[nfds] = i;
+                is_err_map[nfds] = false;
+                nfds++;
+            }
+            if (self->children[i].err_fd >= 0) {
+                pfds[nfds].fd = self->children[i].err_fd;
+                pfds[nfds].events = POLLIN;
+                pfds[nfds].revents = 0;
+                slot_map[nfds] = i;
+                is_err_map[nfds] = true;
+                nfds++;
+            }
+        }
+        if (nfds == 0) {
+            break;
+        }
+        int ready = poll(pfds, (nfds_t)nfds, -1);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        for (size_t k = 0; k < nfds; k++) {
+            if (((unsigned int)pfds[k].revents & (unsigned int)(POLLIN | POLLHUP | POLLERR)) == 0U) {
+                continue;
+            }
+            size_t s = slot_map[k];
+            bool is_err = is_err_map[k];
+            ssize_t n = read(pfds[k].fd, chunk, sizeof(chunk));
+            if (n > 0) {
+                dyn_buf_append(is_err ? &self->children[s].ebuf : &self->children[s].obuf, chunk, (size_t)n);
+            } else if (n == 0 || errno != EINTR) {
+                close(pfds[k].fd);
+                if (is_err) {
+                    self->children[s].err_fd = -1;
+                } else {
+                    self->children[s].out_fd = -1;
+                }
+                if (self->children[s].out_fd < 0 && self->children[s].err_fd < 0 && done_slot < 0) {
+                    done_slot = (int64_t)s;
+                }
+            }
+        }
+    }
+
+    free(pfds);
+    free(slot_map);
+    free(is_err_map);
+
+    if (done_slot < 0) {
+        return empty;
+    }
+    return (batt_proc_WaitResult){
+        .handle = done_slot,
+        .output = proc_finish_child(arena, &self->children[done_slot]),
+    };
 }
 
 int64_t batt_proc_Proc_run_passthrough(batt_arena *, batt_proc_Proc *, batt_slice_text argv) {
