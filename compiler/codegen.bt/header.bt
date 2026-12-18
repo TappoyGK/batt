@@ -278,6 +278,22 @@ impl fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
                     BATT_DEFINE_SLICE(e_#{pkg}_#{d.name}, batt_#{pkg}_#{d.name})
                     """)
             }
+            ast.EffectItem.FnShape(d) => {
+                let pb: mut sb.StrBuf* = sb.make()
+                pb->#push_text("batt_arena *")
+                for p in d.sig.effect_params {
+                    pb->#push_text(", ")
+                    pb->#push_text(c_eff_ast_type(pkg, p.typ))
+                }
+                for p in d.sig.pure_params {
+                    pb->#push_text(", ")
+                    pb->#push_text(c_eff_ast_type(pkg, p.typ))
+                }
+                b->#push_line("""
+                    typedef #{c_eff_ast_return_type(pkg, d.sig.return_type)} (*batt_#{pkg}_#{d.name})(#{pb->to_text()});
+                    BATT_DEFINE_SLICE(e_#{pkg}_#{d.name}, batt_#{pkg}_#{d.name})
+                    """)
+            }
             ast.EffectItem.Struct(d) => {
                 emit_eff_struct(#b, pkg, d)
                 b->#push_line("BATT_DEFINE_SLICE(e_#{pkg}_#{d.name}, batt_#{pkg}_#{d.name})")

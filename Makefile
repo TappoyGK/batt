@@ -44,12 +44,13 @@ test: $(BATT)
 	bash tests/run_tests.sh $(BATT)
 
 # Run C23 linters (clang-tidy + cppcheck) on bootstrap/, effects/, and platforms/sys/impl/sys.c
+JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
 lint:
 	@test -x "$(CLANG_TIDY)" || { echo "error: clang-tidy not found (install llvm)"; exit 1; }
 	@test -x "$(CPPCHECK)" || { echo "error: cppcheck not found (install cppcheck)"; exit 1; }
-	"$(CLANG_TIDY)" $(BOOTSTRAP_SRCS) $(EFFECT_SRCS) platforms/sys/impl/sys.c -- -std=c23 -I bootstrap
-	"$(CPPCHECK)" --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I bootstrap $(BOOTSTRAP_SRCS) $(EFFECT_SRCS) platforms/sys/impl/sys.c
-	"$(CPPCHECK)" --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I bootstrap $(EFFECT_SRCS) platforms/sys/impl/sys.c
+	printf '%s\n' $(BOOTSTRAP_SRCS) $(EFFECT_SRCS) platforms/sys/impl/sys.c | xargs -P $(JOBS) -I {} "$(CLANG_TIDY)" {} -- -std=c23 -I bootstrap
+	"$(CPPCHECK)" -j $(JOBS) --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I bootstrap $(BOOTSTRAP_SRCS) $(EFFECT_SRCS) platforms/sys/impl/sys.c
+	"$(CPPCHECK)" -j $(JOBS) --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I bootstrap $(EFFECT_SRCS) platforms/sys/impl/sys.c
 
 # Count repository lines of code using examples/loc
 LOC_TARGETS ?= compiler modules effects platforms examples docs tests CHANGELOG.md Makefile

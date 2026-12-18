@@ -5,6 +5,7 @@
 #include "mod_batt_lang__loader.h"
 #include "mod_util__list__T_i64.h"
 #include "mod_util__list__T_batt_lang__ast_RefinedTypeDecl.h"
+#include "mod_util__list__T_batt_lang__ast_FnShapeDecl.h"
 #include "mod_util__list__T_batt_lang__ast_StructDecl.h"
 #include "mod_util__list__T_batt_lang__ast_EnumDecl.h"
 #include "mod_util__strbuf.h"
@@ -1494,6 +1495,7 @@ static void batt_m_batt_lang__checker_Checker_check_effect(batt_arena *arena, ba
     self->cur_allow_platform = true;
     batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_List rts = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_make(arena, INT64_C(8), batt_m_batt_lang__checker_fn_dummy_refined_decl(arena), __FILE__, __LINE__);
     batt_m_util__diag_Pos zpos = _batt_call_fn_batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0), __FILE__, __LINE__);
+    batt_m_util__list__T_batt_lang__ast_FnShapeDecl_List fshs = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_FnShapeDecl_make(arena, INT64_C(8), (batt_m_batt_lang__ast_FnShapeDecl){ .pos = zpos, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__checker_fn_dummy_ast_sig(arena) }, __FILE__, __LINE__);
     batt_slice_m_batt_lang__ast_FieldDecl ef = ((batt_slice_m_batt_lang__ast_FieldDecl){ .ptr = nullptr, .len = 0 });
     batt_m_util__list__T_batt_lang__ast_StructDecl_List sts = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_StructDecl_make(arena, INT64_C(8), (batt_m_batt_lang__ast_StructDecl){ .pos = zpos, .is_impl = false, .is_opaque = false, .is_sealed = false, .name = BATT_TEXT(""), .fields = ef }, __FILE__, __LINE__);
     batt_slice_m_batt_lang__ast_Enumerator ee = ((batt_slice_m_batt_lang__ast_Enumerator){ .ptr = nullptr, .len = 0 });
@@ -1519,6 +1521,14 @@ static void batt_m_batt_lang__checker_Checker_check_effect(batt_arena *arena, ba
                         return;
                     }
                     batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_List_push(arena, &rts, d);
+                    break;
+                }
+                case batt_m_batt_lang__ast_EffectItem_tag_FnShape: {
+                    batt_m_batt_lang__ast_FnShapeDecl d = _batt_m_35.data.FnShape;
+                    if (batt_m_batt_lang__checker_Checker_declare_type(arena, self, d.pos, d.name, batt_m_batt_lang__checker_TypeKind_FnShape, true, false) < INT64_C(0)) {
+                        return;
+                    }
+                    batt_m_util__list__T_batt_lang__ast_FnShapeDecl_List_push(arena, &fshs, d);
                     break;
                 }
                 case batt_m_batt_lang__ast_EffectItem_tag_Struct: {
@@ -1554,6 +1564,10 @@ static void batt_m_batt_lang__checker_Checker_check_effect(batt_arena *arena, ba
     if (self->has_err) {
         return;
     }
+    batt_m_batt_lang__checker_Checker_resolve_fn_shapes(arena, self, batt_m_util__list__T_batt_lang__ast_FnShapeDecl_List_slice(arena, &fshs));
+    if (self->has_err) {
+        return;
+    }
     batt_m_batt_lang__checker_Checker_resolve_struct_fields(arena, self, batt_m_util__list__T_batt_lang__ast_StructDecl_List_slice(arena, &sts));
     if (self->has_err) {
         return;
@@ -1563,6 +1577,10 @@ static void batt_m_batt_lang__checker_Checker_check_effect(batt_arena *arena, ba
         return;
     }
     batt_m_batt_lang__checker_Checker_check_value_cycles(arena, self, batt_m_util__list__T_i64_List_slice(arena, &cyc_ids));
+    if (self->has_err) {
+        return;
+    }
+    batt_m_batt_lang__checker_Checker_check_fnshape_cycles(arena, self, _batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, eidx, __FILE__, __LINE__).type_ids);
     if (self->has_err) {
         return;
     }

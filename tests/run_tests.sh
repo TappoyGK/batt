@@ -2023,16 +2023,153 @@ EOF
 set +e; flcf_out="$("$WORK/fsh_lcfail_bin" 2>&1)"; flcf_rc=$?; set -e
 if [ "$flcf_rc" -ne 0 ]; then assert_contains "local fn value preserves requires contract" "$flcf_out" "requires failed: local_checked_sub"; else fail "local fn value preserves requires contract" "expected non-zero exit"; fi
 
+# .effect.bt fnshape: emit C header typedef + runtime C callback invocation
+mkdir -p "$WORK/eff_fnshape/eff/impl" "$WORK/eff_fnshape/plat/impl"
+cat > "$WORK/eff_fnshape/eff/batt.toml" <<'EOF'
+[package]
+name = "cb"
+kind = "effect"
+version = "0.1.0"
+
+[effect]
+def = "cb.effect.bt"
+impl = ["impl/cb.c"]
+EOF
+cat > "$WORK/eff_fnshape/eff/cb.effect.bt" <<'EOF'
+effect Cb
+
+fnshape Mapper(x: i64) -> i64
+fn Cb.#apply_twice(f: Mapper, x: i64) -> i64
+
+extern C {
+    batt_cb_Cb *batt_cb_create();
+    void batt_cb_destroy(batt_cb_Cb *cb);
+}
+EOF
+cat > "$WORK/eff_fnshape/eff/impl/cb.c" <<'EOF'
+#include "eff_cb.h"
+#include <stdlib.h>
+
+struct batt_cb_Cb { int unused; };
+
+batt_cb_Cb *batt_cb_create() {
+    return (batt_cb_Cb *)calloc(1, sizeof(batt_cb_Cb));
+}
+void batt_cb_destroy(batt_cb_Cb *cb) { free(cb); }
+
+int64_t batt_cb_Cb_apply_twice(batt_arena *arena, batt_cb_Cb *, batt_cb_Mapper f, int64_t x) {
+    return f(arena, f(arena, x));
+}
+EOF
+eff_hdr_out="$("$BATT" emit "$WORK/eff_fnshape/eff")"
+assert_contains "emit effect header fnshape typedef" "$eff_hdr_out" "typedef int64_t (*batt_cb_Mapper)(batt_arena *, int64_t);"
+
+cat > "$WORK/eff_fnshape/plat/batt.toml" <<'EOF'
+[package]
+name = "cbplat"
+kind = "platform"
+version = "0.1.0"
+
+[platform]
+def = "cbplat.platform.bt"
+impl = ["impl/cbplat.c"]
+
+[dependencies.cb]
+path = "../eff"
+EOF
+cat > "$WORK/eff_fnshape/plat/cbplat.platform.bt" <<'EOF'
+use cb
+entry fn app_main(cb: mut cb.Cb*;) -> i64
+EOF
+cat > "$WORK/eff_fnshape/plat/impl/cbplat.c" <<'EOF'
+#include "cbplat.h"
+#include <stdio.h>
+
+int main() {
+    batt_arena arena = batt_arena_init_growable(4096);
+    batt_cb_Cb *cb = batt_cb_create();
+    int64_t r = batt_app_main(&arena, cb);
+    printf("res=%lld\n", (long long)r);
+    batt_cb_destroy(cb);
+    batt_arena_destroy(&arena);
+    return 0;
+}
+EOF
+cat > "$WORK/eff_fnshape/batt.toml" <<'EOF'
+[package]
+name = "app"
+kind = "app"
+version = "0.1.0"
+
+[app]
+entry = "main.p.bt"
+platform = "cbplat"
+
+[dependencies.cbplat]
+path = "plat"
+EOF
+cat > "$WORK/eff_fnshape/main.p.bt" <<'EOF'
+platform cbplat
+
+fn double_it(x: i64) -> i64 {
+    return x * 2
+}
+
+impl fn app_main(cb: mut cb.Cb*;) -> i64 {
+    let a: i64 = cb->#apply_twice(double_it, 3)
+    let b: i64 = cb->#apply_twice(fn(v: i64) -> i64 { return v + 10 }, a)
+    return b
+}
+EOF
+ef_out="$("$BATT" run "$WORK/eff_fnshape")"
+assert_eq "effect fnshape callback invoked from C impl" "$ef_out" "res=32"
+
 echo "=== 6. 3-Stage Self-Host Fixed Point ==="
+JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 "$BATT" build -o "$WORK/s2" "$ROOT/compiler"
 "$WORK/s2" build -o "$WORK/s3" "$ROOT/compiler"
 "$BATT" emit -o "$WORK/s1_out" "$ROOT/compiler"
 "$WORK/s2" emit -o "$WORK/s2_out" "$ROOT/compiler"
 "$WORK/s3" emit -o "$WORK/s3_out" "$ROOT/compiler"
 diff -ru "$WORK/s1_out" "$WORK/s2_out" && diff -ru "$WORK/s2_out" "$WORK/s3_out" && pass "selfhost split C23 fixed point"
-if clang -std=c23 -fsyntax-only -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror -I "$WORK/s1_out" "$WORK"/s1_out/*.c && \
-   clang -std=c23 -fsyntax-only -DBATT_NO_CONTRACTS -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror -I "$WORK/s1_out" "$WORK"/s1_out/*.c && \
-   clang -std=c23 -fsyntax-only -DBATT_UNCHECKED -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror -I "$WORK/s1_out" "$WORK"/s1_out/*.c; then
+
+CLANG_WARN_FLAGS="-std=c23 -fsyntax-only -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror"
+clang $CLANG_WARN_FLAGS -I "$WORK/s1_out" "$WORK"/s1_out/*.c &
+pid_w1=$!
+clang $CLANG_WARN_FLAGS -DBATT_NO_CONTRACTS -I "$WORK/s1_out" "$WORK"/s1_out/*.c &
+pid_w2=$!
+clang $CLANG_WARN_FLAGS -DBATT_UNCHECKED -I "$WORK/s1_out" "$WORK"/s1_out/*.c &
+pid_w3=$!
+
+CLANG_TIDY_BIN="$(command -v clang-tidy 2>/dev/null || true)"
+if [ -z "$CLANG_TIDY_BIN" ] && command -v brew >/dev/null 2>&1; then
+    BREW_CT="$(brew --prefix llvm 2>/dev/null)/bin/clang-tidy"
+    if [ -x "$BREW_CT" ]; then
+        CLANG_TIDY_BIN="$BREW_CT"
+    fi
+fi
+pid_ct=""
+if [ -n "$CLANG_TIDY_BIN" ]; then
+    printf '%s\n' "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" | \
+        xargs -P "$JOBS" -I {} "$CLANG_TIDY_BIN" --config-file="$ROOT/.clang-tidy" {} -- -std=c23 -I "$WORK/s1_out" >/dev/null 2>&1 &
+    pid_ct=$!
+fi
+
+pid_cc1=""
+pid_cc2=""
+if command -v cppcheck >/dev/null 2>&1; then
+    cppcheck -j "$JOBS" --quiet --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I "$WORK/s1_out" "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" &
+    pid_cc1=$!
+    cppcheck -j "$JOBS" --quiet --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I "$WORK/s1_out" "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" &
+    pid_cc2=$!
+fi
+
+set +e
+wait "$pid_w1"; rc_w1=$?
+wait "$pid_w2"; rc_w2=$?
+wait "$pid_w3"; rc_w3=$?
+set -e
+if [ "$rc_w1" -eq 0 ] && [ "$rc_w2" -eq 0 ] && [ "$rc_w3" -eq 0 ]; then
     pass "generated C23 strict zero warnings"
 else
     fail "generated C23 strict zero warnings"
@@ -2042,22 +2179,26 @@ if grep -En '\(void\)|\bNULL\b|_Alignof\b|<stdbool\.h>|maybe_unused' "$WORK"/s1_
 else
     pass "generated C23 hygiene (zero (void), NULL, _Alignof, stdbool.h, maybe_unused)"
 fi
-CLANG_TIDY_BIN="$(command -v clang-tidy 2>/dev/null || true)"
-if [ -z "$CLANG_TIDY_BIN" ] && command -v brew >/dev/null 2>&1; then
-    BREW_CT="$(brew --prefix llvm 2>/dev/null)/bin/clang-tidy"
-    if [ -x "$BREW_CT" ]; then
-        CLANG_TIDY_BIN="$BREW_CT"
+if [ -n "$pid_ct" ]; then
+    set +e; wait "$pid_ct"; rc_ct=$?; set -e
+    if [ "$rc_ct" -eq 0 ]; then
+        pass "generated C23 clang-tidy (zero warnings)"
+    else
+        fail "generated C23 clang-tidy"
     fi
-fi
-if [ -n "$CLANG_TIDY_BIN" ] && "$CLANG_TIDY_BIN" --config-file="$ROOT/.clang-tidy" "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" -- -std=c23 -I "$WORK/s1_out" >/dev/null 2>&1; then
-    pass "generated C23 clang-tidy (zero warnings)"
 else
     fail "generated C23 clang-tidy"
 fi
-if command -v cppcheck >/dev/null 2>&1 && \
-   cppcheck --quiet --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I "$WORK/s1_out" "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" && \
-   cppcheck --quiet --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I "$WORK/s1_out" "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c"; then
-    pass "generated C23 cppcheck (zero warnings)"
+if [ -n "$pid_cc1" ] && [ -n "$pid_cc2" ]; then
+    set +e
+    wait "$pid_cc1"; rc_cc1=$?
+    wait "$pid_cc2"; rc_cc2=$?
+    set -e
+    if [ "$rc_cc1" -eq 0 ] && [ "$rc_cc2" -eq 0 ]; then
+        pass "generated C23 cppcheck (zero warnings)"
+    else
+        fail "generated C23 cppcheck"
+    fi
 else
     fail "generated C23 cppcheck"
 fi

@@ -301,7 +301,7 @@ type LineCount = i64 where self >= 0
 FnShapeDecl = "fnshape" TypeName Signature .
 ```
 
-`fnshape` 宣言はヘッダファイル（`.h.bt` / `.ph.bt`）およびソースファイル（`.bt` / `.p.bt`）で記述できる。通常の `fn` 宣言と同様に仮引数名は必須であり、パラメータ化モジュールの型パラメータも参照できる。
+`fnshape` 宣言はエフェクトファイル（`.effect.bt`）、ヘッダファイル（`.h.bt` / `.ph.bt`）およびソースファイル（`.bt` / `.p.bt`）で記述できる。通常の `fn` 宣言と同様に仮引数名は必須であり、パラメータ化モジュールの型パラメータも参照できる。`.effect.bt` で宣言した `fnshape` は生成される C ヘッダへ関数ポインタ `typedef` として出力され、C 実装から直接呼び出せる。
 
 ```batt
 fnshape Cmp(a: i64, b: i64) -> i64

@@ -1069,6 +1069,9 @@ static batt_m_batt_lang__ast_EffectItem batt_m_batt_lang__parser_Parser_parse_ef
         }
         return (batt_m_batt_lang__ast_EffectItem){ .tag = batt_m_batt_lang__ast_EffectItem_tag_Effect, .data = { .Effect = (batt_m_batt_lang__ast_EffectDecl){ .pos = tok.pos, .name = BATT_TEXT("") } } };
     }
+    if (tok.kind == batt_m_batt_lang__token_Kind_FnShape) {
+        return (batt_m_batt_lang__ast_EffectItem){ .tag = batt_m_batt_lang__ast_EffectItem_tag_FnShape, .data = { .FnShape = batt_m_batt_lang__parser_Parser_parse_fnshape_decl(arena, self) } };
+    }
     if (tok.kind == batt_m_batt_lang__token_Kind_Effect) {
         _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
         batt_m_batt_lang__token_Token name = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);

@@ -524,16 +524,18 @@ struct batt_m_batt_lang__ast_AnonFnExpr {
 typedef enum batt_m_batt_lang__ast_EffectItem_tag : int32_t {
     batt_m_batt_lang__ast_EffectItem_tag_Effect = 0,
     batt_m_batt_lang__ast_EffectItem_tag_RefinedType = 1,
-    batt_m_batt_lang__ast_EffectItem_tag_Struct = 2,
-    batt_m_batt_lang__ast_EffectItem_tag_Enum = 3,
-    batt_m_batt_lang__ast_EffectItem_tag_Operation = 4,
-    batt_m_batt_lang__ast_EffectItem_tag_ExternC = 5,
+    batt_m_batt_lang__ast_EffectItem_tag_FnShape = 2,
+    batt_m_batt_lang__ast_EffectItem_tag_Struct = 3,
+    batt_m_batt_lang__ast_EffectItem_tag_Enum = 4,
+    batt_m_batt_lang__ast_EffectItem_tag_Operation = 5,
+    batt_m_batt_lang__ast_EffectItem_tag_ExternC = 6,
 } batt_m_batt_lang__ast_EffectItem_tag;
 struct batt_m_batt_lang__ast_EffectItem {
     batt_m_batt_lang__ast_EffectItem_tag tag;
     union {
         batt_m_batt_lang__ast_EffectDecl Effect;
         batt_m_batt_lang__ast_RefinedTypeDecl RefinedType;
+        batt_m_batt_lang__ast_FnShapeDecl FnShape;
         batt_m_batt_lang__ast_StructDecl Struct;
         batt_m_batt_lang__ast_EnumDecl Enum;
         batt_m_batt_lang__ast_OperationDecl Operation;

@@ -804,6 +804,9 @@ fn Parser.#parse_effect_item() -> ast.EffectItem {
         }
         return ast.EffectItem.Effect(ast.EffectDecl { pos: tok.pos, name: "" })
     }
+    if tok.kind == token.Kind.FnShape {
+        return ast.EffectItem.FnShape(self->#parse_fnshape_decl())
+    }
     if tok.kind == token.Kind.Effect {
         self->#advance()
         let name: token.Token = self->#expect(token.Kind.Ident)

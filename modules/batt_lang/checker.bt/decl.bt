@@ -3,6 +3,7 @@ use util.diag
 use loader
 use util.list(T = i64) as i64_list
 use util.list(T = ast.RefinedTypeDecl) as rtype_list
+use util.list(T = ast.FnShapeDecl) as fnshape_list
 use util.list(T = ast.StructDecl) as struct_list
 use util.list(T = ast.EnumDecl) as enum_list
 
@@ -796,6 +797,7 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
 
     let mut rts: rtype_list.List = rtype_list.make(8, dummy_refined_decl())
     let zpos: diag.Pos = diag.make_pos("", 0, 0)
+    let mut fshs: fnshape_list.List = fnshape_list.make(8, ast.FnShapeDecl { pos: zpos, name: "", sig: dummy_ast_sig() })
     let ef: ast.FieldDecl[] = new []
     let mut sts: struct_list.List = struct_list.make(8, ast.StructDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", fields: ef })
     let ee: ast.Enumerator[] = new []
@@ -812,6 +814,10 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
                 if self->#declare_type(d.pos, d.name, TypeKind.Refined, true, false) < 0 { return }
                 rts.#push(d)
             }
+            ast.EffectItem.FnShape(d) => {
+                if self->#declare_type(d.pos, d.name, TypeKind.FnShape, true, false) < 0 { return }
+                fshs.#push(d)
+            }
             ast.EffectItem.Struct(d) => {
                 let tid: i64 = self->#declare_type(d.pos, d.name, TypeKind.Struct, true, false)
                 if tid >= 0 { cyc_ids.#push(tid) }
@@ -827,15 +833,19 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
         if self->has_err { return }
     }
 
-    // Pass 2: resolve bodies & value cycles
+    // Pass 2: resolve bodies & value/fnshape cycles
     let rt_slice: ast.RefinedTypeDecl[] = rts.slice()
     self->#resolve_refined_bases(rt_slice)
+    if self->has_err { return }
+    self->#resolve_fn_shapes(fshs.slice())
     if self->has_err { return }
     self->#resolve_struct_fields(sts.slice())
     if self->has_err { return }
     self->#resolve_enum_bodies(ens.slice())
     if self->has_err { return }
     self->#check_value_cycles(cyc_ids.slice())
+    if self->has_err { return }
+    self->#check_fnshape_cycles(self->effects[eidx].type_ids)
     if self->has_err { return }
     self->#check_refined_predicates(rt_slice)
     if self->has_err { return }

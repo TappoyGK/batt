@@ -176,6 +176,7 @@ struct OperationDecl {
 enum EffectItem {
     Effect(EffectDecl),
     RefinedType(RefinedTypeDecl),
+    FnShape(FnShapeDecl),
     Struct(StructDecl),
     Enum(EnumDecl),
     Operation(OperationDecl),
