@@ -46,6 +46,10 @@ batt_text batt_m_util__list__T_text_List_pop(batt_arena *, batt_m_util__list__T_
     return _batt_mut_slice_get_text(self->data, self->used, __FILE__, __LINE__);
 }
 
+void batt_m_util__list__T_text_List_drop(batt_arena *, batt_m_util__list__T_text_List *self) {
+    self->used = batt_sub_i64(self->used, INT64_C(1));
+}
+
 #ifdef BATT_NO_CONTRACTS
 batt_slice_text batt_m_util__list__T_text_List_slice(batt_arena *, const batt_m_util__list__T_text_List *self) {
 #else

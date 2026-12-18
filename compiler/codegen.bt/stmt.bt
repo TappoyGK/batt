@@ -235,7 +235,13 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     let dr: EmittedExpr = self->#emit_expr(de)
                     let target_t: checker.Type = val_t(dr.typ.type_id)
                     let val_code: text = self->#emit_expr_as(s.value, target_t)
-                    let lhs: text = "*(#{dr.code})"
+                    let mut lhs: text = "*(#{dr.code})"
+                    match *de {
+                        ast.Expr.Ident(_) | ast.Expr.SelfExpr(_) | ast.Expr.Selector(_) => {
+                            lhs = "*#{dr.code}"
+                        }
+                        _ => {}
+                    }
                     b->#push_line("#{indent}#{lhs} = #{val_code};")
                     self->#emit_refinement_stmt(#b, s.pos, target_t, lhs, indent)
                 }
@@ -358,7 +364,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             b->#push_line("#{indent}while (#{strip_outer_parens(cond.code)}) {")
             self->loop_arena_depths->#push(self->arena_marks->len())
             self->#emit_block_stmts(#b, s.body->stmts, "#{indent}    ")
-            let _ = self->loop_arena_depths->#pop()
+            self->loop_arena_depths->#drop()
             b->#push_line("#{indent}}")
         }
         ast.Stmt.For(s) => {
@@ -410,7 +416,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             }
             self->loop_arena_depths->#push(self->arena_marks->len())
             self->#emit_block_stmts(#b, s.body->stmts, body_ind)
-            let _ = self->loop_arena_depths->#pop()
+            self->loop_arena_depths->#drop()
             self->#pop_scope()
             b->#push_line("#{inner}}")
             b->#push_line("#{indent}}")
@@ -424,7 +430,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             b->#push_line("#{inner}batt_arena_mark #{mark_name} = batt_arena_enter(arena);")
             self->arena_marks->#push(mark_name)
             self->#emit_block_stmts(#b, s.body->stmts, inner)
-            let _ = self->arena_marks->#pop()
+            self->arena_marks->#drop()
             if !stmts_end_with_return_or_continue(s.body->stmts) {
                 b->#push_line("#{inner}batt_arena_leave(arena, #{mark_name});")
             }

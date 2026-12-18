@@ -712,10 +712,10 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
     for decl in eff.file.decls {
         match decl {
             ast.EffectItem.Effect(d) => {
-                let _ = self->#declare_type(d.pos, d.name, TypeKind.Effect, true, false)
+                if self->#declare_type(d.pos, d.name, TypeKind.Effect, true, false) < 0 { return }
             }
             ast.EffectItem.RefinedType(d) => {
-                let _ = self->#declare_type(d.pos, d.name, TypeKind.Refined, true, false)
+                if self->#declare_type(d.pos, d.name, TypeKind.Refined, true, false) < 0 { return }
                 rts.#push(d)
             }
             ast.EffectItem.Struct(d) => {
@@ -784,7 +784,7 @@ fn Checker.#check_platform(pf: ast.PlatformFile, effects: loader.LoadedEffect[])
         }
         let sig: ResolvedSig = self->#resolve_signature(d.sig)
         if self->has_err { return }
-        let _ = self->#add_entry(EntryInfo { decl: d, sig: sig })
+        self->#add_entry(EntryInfo { decl: d, sig: sig })
     }
 
     for e_i in 0..<self->entry_cnt {
@@ -846,8 +846,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
 
     // 1. Declare header types
     for ht in hf.types {
-        let _ = self->#declare_type(ht.pos, ht.name, TypeKind.Refined, false, true)
-        if self->has_err { return }
+        if self->#declare_type(ht.pos, ht.name, TypeKind.Refined, false, true) < 0 { return }
     }
     let opaque_st_tids: mut i64[] = new [-1; hf.structs.len()]
     let opaque_st_impl: mut bool[] = new [false; hf.structs.len()]
@@ -880,8 +879,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     // 2. Declare private types and match opaque type implementations from implementation files
     for sf in mod_ast.files {
         for st in sf.types {
-            let _ = self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false)
-            if self->has_err { return }
+            if self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) < 0 { return }
         }
         for ss in sf.structs {
             let mut matched_hs: i64 = -1
@@ -1237,8 +1235,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
 
     let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
     for st in sf.types {
-        let _ = self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false)
-        if self->has_err { return }
+        if self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) < 0 { return }
     }
     for ss in sf.structs {
         if ss.is_impl {

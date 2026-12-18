@@ -66,6 +66,12 @@ fn Parser.#fail_expected(pos: diag.Pos, expected: text, got: token.Kind) {
     self->#fail(pos, "expected #{expected}, got #{token.kind_name(got)}")
 }
 
+fn Parser.#advance() {
+    if self->pos < self->tokens.len() - 1 {
+        self->pos = self->pos + 1
+    }
+}
+
 fn Parser.#expect(kind: token.Kind) -> token.Token {
     let tok: token.Token = self->cur()
     if tok.kind != kind {
@@ -75,9 +81,18 @@ fn Parser.#expect(kind: token.Kind) -> token.Token {
     return self->#next()
 }
 
+fn Parser.#skip(kind: token.Kind) {
+    let tok: token.Token = self->cur()
+    if tok.kind != kind {
+        self->#fail_expected(tok.pos, token.kind_name(kind), tok.kind)
+        return
+    }
+    self->#advance()
+}
+
 fn Parser.#skip_optional_newline() {
     if self->cur().kind == token.Kind.Newline {
-        let _ = self->#next()
+        self->#advance()
     }
 }
 

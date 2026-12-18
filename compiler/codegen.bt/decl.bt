@@ -416,11 +416,11 @@ fn Emitter.is_external_opaque_ptr(t: checker.Type) -> bool {
     return !self->prog.modules[self->cur_mod_idx].name.eq(nt.module_name)
 }
 
-fn Emitter.#register_keep_helper(t: checker.Type) -> text {
+fn Emitter.#ensure_keep_helper(t: checker.Type) {
     let key: text = type_helper_key(self->prog.types, t)
     for i in 0..<self->keep_helper_cnt {
         if self->keep_helpers[i].key.eq(key) {
-            return "_batt_keep_#{key}"
+            return
         }
     }
     if self->keep_helper_cnt == self->keep_helpers.len() {
@@ -437,24 +437,28 @@ fn Emitter.#register_keep_helper(t: checker.Type) -> text {
 
     if t.is_ptr || t.is_slice {
         if !self->is_external_opaque_ptr(t) {
-            let _ = self->#register_keep_helper(val_t(t.type_id))
+            self->#ensure_keep_helper(val_t(t.type_id))
         }
     } else if t.type_id >= 0 {
         let u: i64 = underlying_tid(self->prog.types, t.type_id)
         let nt: checker.NamedType = self->prog.types[u]
         if nt.kind == checker.TypeKind.Struct {
             for f in nt.fields {
-                let _ = self->#register_keep_helper(f.typ)
+                self->#ensure_keep_helper(f.typ)
             }
         } else if nt.kind == checker.TypeKind.TaggedEnum {
             for v in nt.variants {
                 if v.has_payload {
-                    let _ = self->#register_keep_helper(v.payload)
+                    self->#ensure_keep_helper(v.payload)
                 }
             }
         }
     }
-    return "_batt_keep_#{key}"
+}
+
+fn Emitter.#register_keep_helper(t: checker.Type) -> text {
+    self->#ensure_keep_helper(t)
+    return "_batt_keep_#{type_helper_key(self->prog.types, t)}"
 }
 
 fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
@@ -592,11 +596,11 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
     }
 }
 
-fn Emitter.#register_inspect_helper(t: checker.Type) -> text {
+fn Emitter.#ensure_inspect_helper(t: checker.Type) {
     let key: text = type_helper_key(self->prog.types, t)
     for i in 0..<self->inspect_helper_cnt {
         if self->inspect_helpers[i].key.eq(key) {
-            return "_batt_inspect_#{key}"
+            return
         }
     }
     if self->inspect_helper_cnt == self->inspect_helpers.len() {
@@ -612,29 +616,33 @@ fn Emitter.#register_inspect_helper(t: checker.Type) -> text {
     self->inspect_helper_cnt = self->inspect_helper_cnt + 1
 
     if t.is_slice {
-        let _ = self->#register_inspect_helper(val_t(t.type_id))
+        self->#ensure_inspect_helper(val_t(t.type_id))
     } else if t.is_ptr {
         let u: i64 = underlying_tid(self->prog.types, t.type_id)
         let knd: checker.TypeKind = self->prog.types[u].kind
         if knd != checker.TypeKind.Effect && !self->is_external_opaque_ptr(t) {
-            let _ = self->#register_inspect_helper(val_t(t.type_id))
+            self->#ensure_inspect_helper(val_t(t.type_id))
         }
     } else if t.type_id >= 0 {
         let u: i64 = underlying_tid(self->prog.types, t.type_id)
         let nt: checker.NamedType = self->prog.types[u]
         if nt.kind == checker.TypeKind.Struct {
             for f in nt.fields {
-                let _ = self->#register_inspect_helper(f.typ)
+                self->#ensure_inspect_helper(f.typ)
             }
         } else if nt.kind == checker.TypeKind.TaggedEnum {
             for v in nt.variants {
                 if v.has_payload {
-                    let _ = self->#register_inspect_helper(v.payload)
+                    self->#ensure_inspect_helper(v.payload)
                 }
             }
         }
     }
-    return "_batt_inspect_#{key}"
+}
+
+fn Emitter.#register_inspect_helper(t: checker.Type) -> text {
+    self->#ensure_inspect_helper(t)
+    return "_batt_inspect_#{type_helper_key(self->prog.types, t)}"
 }
 
 fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {

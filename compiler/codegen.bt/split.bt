@@ -247,35 +247,32 @@ fn private_type_ids(all_ids: i64[], pub_ids: i64[]) -> i64[] {
     return out[0:cnt]
 }
 
-fn emit_include_if_new(b: mut sb.StrBuf*, uname: text, emitted: mut text[], emitted_cnt: i64) -> i64 {
+fn emit_include_if_new(b: mut sb.StrBuf*, uname: text, emitted: mut text[], emitted_cnt: mut i64*) {
     if uname.len() == 0 {
-        return emitted_cnt
+        return
     }
-    for k in 0..<emitted_cnt {
+    let cnt: i64 = *emitted_cnt
+    for k in 0..<cnt {
         if emitted[k].eq(uname) {
-            return emitted_cnt
+            return
         }
     }
     b->#push_line("#include \"mod_#{uname}.h\"")
-    emitted[emitted_cnt] = uname
-    return emitted_cnt + 1
+    emitted[cnt] = uname
+    *emitted_cnt = cnt + 1
 }
 
-fn emit_bind_includes(b: mut sb.StrBuf*, binds: loader.TypeParamBind[], emitted: mut text[], emitted_cnt: i64) -> i64 {
-    let mut cnt: i64 = emitted_cnt
+fn emit_bind_includes(b: mut sb.StrBuf*, binds: loader.TypeParamBind[], emitted: mut text[], emitted_cnt: mut i64*) {
     for tb in binds {
-        cnt = emit_include_if_new(#b, tb.target_mod, #emitted, cnt)
+        emit_include_if_new(#b, tb.target_mod, #emitted, #emitted_cnt)
     }
-    return cnt
 }
 
-fn emit_use_includes(b: mut sb.StrBuf*, raw_mods: loader.Module[], owner_pkg: text, owner_binds: loader.TypeParamBind[], uses: ast.UseDecl[], emitted: mut text[], emitted_cnt: i64) -> i64 {
-    let mut cnt: i64 = emitted_cnt
+fn emit_use_includes(b: mut sb.StrBuf*, raw_mods: loader.Module[], owner_pkg: text, owner_binds: loader.TypeParamBind[], uses: ast.UseDecl[], emitted: mut text[], emitted_cnt: mut i64*) {
     for u in uses {
         let uname: text = loader.resolve_use_canon(raw_mods, owner_pkg, uses, owner_binds, u)
-        cnt = emit_include_if_new(#b, uname, #emitted, cnt)
+        emit_include_if_new(#b, uname, #emitted, #emitted_cnt)
     }
-    return cnt
 }
 
 impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> text {
@@ -374,9 +371,9 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     b->#push_line("#pragma once")
     b->#push_line("#include \"#{plat_header}\"")
     let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
-    let mut inc_cnt: i64 = 0
-    inc_cnt = emit_bind_includes(#b, m.mod_ast.type_binds, #emitted_inc, inc_cnt)
-    let _ = emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, m.mod_ast.header.uses, #emitted_inc, inc_cnt)
+    let inc_cnt: mut i64* = new 0
+    emit_bind_includes(#b, m.mod_ast.type_binds, #emitted_inc, #inc_cnt)
+    emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, m.mod_ast.header.uses, #emitted_inc, #inc_cnt)
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
@@ -446,11 +443,11 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     b->#push_line("#include \"mod_#{m.name}.h\"")
     let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
     emitted_inc[0] = m.name
-    let mut inc_cnt: i64 = 1
-    inc_cnt = emit_bind_includes(#b, m.mod_ast.type_binds, #emitted_inc, inc_cnt)
-    inc_cnt = emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, m.mod_ast.header.uses, #emitted_inc, inc_cnt)
+    let inc_cnt: mut i64* = new 1
+    emit_bind_includes(#b, m.mod_ast.type_binds, #emitted_inc, #inc_cnt)
+    emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, m.mod_ast.header.uses, #emitted_inc, #inc_cnt)
     for sf in m.mod_ast.files {
-        inc_cnt = emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, sf.uses, #emitted_inc, inc_cnt)
+        emit_use_includes(#b, em->raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, sf.uses, #emitted_inc, #inc_cnt)
     }
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
@@ -554,8 +551,9 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
 
     b->#push_line("#include \"#{plat_header}\"")
     let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
+    let inc_cnt: mut i64* = new 0
     let empty_binds: loader.TypeParamBind[] = new []
-    let _ = emit_use_includes(#b, em->raw_mods, "", empty_binds, prog.source_file.uses, #emitted_inc, 0)
+    emit_use_includes(#b, em->raw_mods, "", empty_binds, prog.source_file.uses, #emitted_inc, #inc_cnt)
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 

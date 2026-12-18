@@ -46,6 +46,10 @@ int64_t batt_m_util__list__T_i64_List_pop(batt_arena *, batt_m_util__list__T_i64
     return _batt_mut_slice_get_i64(self->data, self->used, __FILE__, __LINE__);
 }
 
+void batt_m_util__list__T_i64_List_drop(batt_arena *, batt_m_util__list__T_i64_List *self) {
+    self->used = batt_sub_i64(self->used, INT64_C(1));
+}
+
 #ifdef BATT_NO_CONTRACTS
 batt_slice_i64 batt_m_util__list__T_i64_List_slice(batt_arena *, const batt_m_util__list__T_i64_List *self) {
 #else

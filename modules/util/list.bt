@@ -27,6 +27,10 @@ impl fn List.#pop() -> T {
     return self->data[self->used]
 }
 
+impl fn List.#drop() {
+    self->used = self->used - 1
+}
+
 impl fn List.len() -> i64 {
     return self->used
 }
