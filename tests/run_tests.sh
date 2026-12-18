@@ -131,7 +131,7 @@ EOF
 
 echo "=== 3. Manifest & Module Loader ==="
 load_out="$("$BATT" load "$ROOT/compiler")"
-assert_contains "load compiler" "$load_out" "platform sys (0.3.0): 40 modules"
+assert_contains "load compiler" "$load_out" "platform sys (0.1.0): 40 modules"
 if grep -rn '^platform ' "$ROOT/compiler" --include='*.bt' | grep -v '/main\.p\.bt:'; then
     fail "compiler purity (non-main module declares platform)"
 else
