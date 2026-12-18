@@ -269,9 +269,6 @@ impl fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
 
     for decl in eff.file.decls {
         match decl {
-            ast.EffectItem.OpaqueType(d) => {
-                b->#push_line("typedef struct batt_#{pkg}_#{d.name} batt_#{pkg}_#{d.name};")
-            }
             ast.EffectItem.Effect(d) => {
                 b->#push_line("typedef struct batt_#{pkg}_#{d.name} batt_#{pkg}_#{d.name};")
             }

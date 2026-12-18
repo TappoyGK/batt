@@ -332,25 +332,32 @@ fn Parser.#parse_field_decl() -> ast.FieldDecl {
     return ast.FieldDecl { pos: name_tok.pos, name: name_tok.lit, typ: typ }
 }
 
-fn Parser.#parse_struct_decl() -> ast.StructDecl {
+fn Parser.#parse_struct_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool, start_pos: diag.Pos) -> ast.StructDecl {
     let st_tok: token.Token = self->#expect(token.Kind.Struct)
+    let mut pos: diag.Pos = start_pos
+    if !is_impl && !is_opaque && !is_sealed {
+        pos = st_tok.pos
+    }
     let empty_fields: ast.FieldDecl[] = new []
     if self->has_err {
-        return ast.StructDecl { pos: st_tok.pos, name: "", fields: empty_fields }
+        return ast.StructDecl { pos: pos, is_impl: is_impl, is_opaque: is_opaque, is_sealed: is_sealed, name: "", fields: empty_fields }
     }
     let name_tok: token.Token = self->#expect(token.Kind.Ident)
     if self->has_err {
-        return ast.StructDecl { pos: st_tok.pos, name: "", fields: empty_fields }
+        return ast.StructDecl { pos: pos, is_impl: is_impl, is_opaque: is_opaque, is_sealed: is_sealed, name: "", fields: empty_fields }
+    }
+    if is_opaque {
+        return ast.StructDecl { pos: pos, is_impl: false, is_opaque: true, is_sealed: false, name: name_tok.lit, fields: empty_fields }
     }
     self->#expect(token.Kind.LBrace)
     if self->has_err {
-        return ast.StructDecl { pos: st_tok.pos, name: "", fields: empty_fields }
+        return ast.StructDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: "", fields: empty_fields }
     }
     self->#skip_optional_newline()
 
     let first: ast.FieldDecl = self->#parse_field_decl()
     if self->has_err {
-        return ast.StructDecl { pos: st_tok.pos, name: "", fields: empty_fields }
+        return ast.StructDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: "", fields: empty_fields }
     }
     let mut fields: field_list.List = field_list.make(8, first)
     fields.#push(first)
@@ -363,13 +370,17 @@ fn Parser.#parse_struct_decl() -> ast.StructDecl {
         }
         let field: ast.FieldDecl = self->#parse_field_decl()
         if self->has_err {
-            return ast.StructDecl { pos: st_tok.pos, name: "", fields: empty_fields }
+            return ast.StructDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: "", fields: empty_fields }
         }
         fields.#push(field)
     }
     self->#skip_optional_newline()
     self->#expect(token.Kind.RBrace)
-    return ast.StructDecl { pos: st_tok.pos, name: name_tok.lit, fields: fields.slice() }
+    return ast.StructDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: name_tok.lit, fields: fields.slice() }
+}
+
+fn Parser.#parse_struct_decl() -> ast.StructDecl {
+    return self->#parse_struct_decl_ex(false, false, false, self->cur().pos)
 }
 
 fn Parser.#parse_enumerator() -> ast.Enumerator {
@@ -394,25 +405,32 @@ fn Parser.#parse_enumerator() -> ast.Enumerator {
     return ast.Enumerator { pos: name_tok.pos, name: name_tok.lit, value: "", payload: ast.OptTypeExpr.None }
 }
 
-fn Parser.#parse_enum_decl() -> ast.EnumDecl {
+fn Parser.#parse_enum_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool, start_pos: diag.Pos) -> ast.EnumDecl {
     let enum_tok: token.Token = self->#expect(token.Kind.Enum)
+    let mut pos: diag.Pos = start_pos
+    if !is_impl && !is_opaque && !is_sealed {
+        pos = enum_tok.pos
+    }
     let empty_items: ast.Enumerator[] = new []
     if self->has_err {
-        return ast.EnumDecl { pos: enum_tok.pos, name: "", items: empty_items }
+        return ast.EnumDecl { pos: pos, is_impl: is_impl, is_opaque: is_opaque, is_sealed: is_sealed, name: "", items: empty_items }
     }
     let name_tok: token.Token = self->#expect(token.Kind.Ident)
     if self->has_err {
-        return ast.EnumDecl { pos: enum_tok.pos, name: "", items: empty_items }
+        return ast.EnumDecl { pos: pos, is_impl: is_impl, is_opaque: is_opaque, is_sealed: is_sealed, name: "", items: empty_items }
+    }
+    if is_opaque {
+        return ast.EnumDecl { pos: pos, is_impl: false, is_opaque: true, is_sealed: false, name: name_tok.lit, items: empty_items }
     }
     self->#expect(token.Kind.LBrace)
     if self->has_err {
-        return ast.EnumDecl { pos: enum_tok.pos, name: "", items: empty_items }
+        return ast.EnumDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: "", items: empty_items }
     }
     self->#skip_optional_newline()
 
     let first: ast.Enumerator = self->#parse_enumerator()
     if self->has_err {
-        return ast.EnumDecl { pos: enum_tok.pos, name: "", items: empty_items }
+        return ast.EnumDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: "", items: empty_items }
     }
     let mut items: enum_item_list.List = enum_item_list.make(8, first)
     items.#push(first)
@@ -425,23 +443,22 @@ fn Parser.#parse_enum_decl() -> ast.EnumDecl {
         }
         let item: ast.Enumerator = self->#parse_enumerator()
         if self->has_err {
-            return ast.EnumDecl { pos: enum_tok.pos, name: "", items: empty_items }
+            return ast.EnumDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: "", items: empty_items }
         }
         items.#push(item)
     }
     self->#skip_optional_newline()
     self->#expect(token.Kind.RBrace)
-    return ast.EnumDecl { pos: enum_tok.pos, name: name_tok.lit, items: items.slice() }
+    return ast.EnumDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: name_tok.lit, items: items.slice() }
 }
 
-fn Parser.#parse_func_decl() -> ast.FuncDecl {
-    let mut is_impl: bool = false
-    let mut start_pos: diag.Pos = self->cur().pos
-    if self->cur().kind == token.Kind.Impl {
-        is_impl = true
-        self->#next()
-    }
+fn Parser.#parse_enum_decl() -> ast.EnumDecl {
+    return self->#parse_enum_decl_ex(false, false, false, self->cur().pos)
+}
+
+fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.FuncDecl {
     let fn_tok: token.Token = self->#expect(token.Kind.Fn)
+    let mut start_pos: diag.Pos = impl_pos
     if !is_impl {
         start_pos = fn_tok.pos
     }
@@ -558,9 +575,9 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
     let zpos: diag.Pos = diag.make_pos(filename, 0, 0)
     let dummy_rt: ast.RefinedTypeDecl = ast.RefinedTypeDecl { pos: zpos, name: "", base_module: "", base_name: "", cond: dummy_expr(zpos) }
     let empty_f: ast.FieldDecl[] = new []
-    let dummy_st: ast.StructDecl = ast.StructDecl { pos: zpos, name: "", fields: empty_f }
+    let dummy_st: ast.StructDecl = ast.StructDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", fields: empty_f }
     let empty_e: ast.Enumerator[] = new []
-    let dummy_en: ast.EnumDecl = ast.EnumDecl { pos: zpos, name: "", items: empty_e }
+    let dummy_en: ast.EnumDecl = ast.EnumDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", items: empty_e }
     let empty_c: ast.ContractClause[] = new []
     let dummy_fs: ast.FuncSigDecl = ast.FuncSigDecl { pos: zpos, recv_type: "", recv_mutate: false, name: "", sig: dummy_sig(zpos), contracts: empty_c }
 
@@ -575,6 +592,34 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
             let rt: ast.RefinedTypeDecl = self->#parse_refined_type_decl()
             self->#expect(token.Kind.Newline)
             types.#push(rt)
+        } else if k == token.Kind.Opaque {
+            let op_tok: token.Token = self->#next()
+            let nk: token.Kind = self->cur().kind
+            if nk == token.Kind.Struct {
+                let st: ast.StructDecl = self->#parse_struct_decl_ex(false, true, false, op_tok.pos)
+                self->#expect(token.Kind.Newline)
+                structs.#push(st)
+            } else if nk == token.Kind.Enum {
+                let en: ast.EnumDecl = self->#parse_enum_decl_ex(false, true, false, op_tok.pos)
+                self->#expect(token.Kind.Newline)
+                enums.#push(en)
+            } else {
+                self->#fail_expected(self->cur().pos, "'struct' or 'enum' after 'opaque'", nk)
+            }
+        } else if k == token.Kind.Sealed {
+            let sd_tok: token.Token = self->#next()
+            let nk: token.Kind = self->cur().kind
+            if nk == token.Kind.Struct {
+                let st: ast.StructDecl = self->#parse_struct_decl_ex(false, false, true, sd_tok.pos)
+                self->#expect(token.Kind.Newline)
+                structs.#push(st)
+            } else if nk == token.Kind.Enum {
+                let en: ast.EnumDecl = self->#parse_enum_decl_ex(false, false, true, sd_tok.pos)
+                self->#expect(token.Kind.Newline)
+                enums.#push(en)
+            } else {
+                self->#fail_expected(self->cur().pos, "'struct' or 'enum' after 'sealed'", nk)
+            }
         } else if k == token.Kind.Struct {
             let st: ast.StructDecl = self->#parse_struct_decl()
             self->#expect(token.Kind.Newline)
@@ -653,9 +698,9 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
     let zpos: diag.Pos = diag.make_pos(filename, 0, 0)
     let dummy_rt: ast.RefinedTypeDecl = ast.RefinedTypeDecl { pos: zpos, name: "", base_module: "", base_name: "", cond: dummy_expr(zpos) }
     let empty_f: ast.FieldDecl[] = new []
-    let dummy_st: ast.StructDecl = ast.StructDecl { pos: zpos, name: "", fields: empty_f }
+    let dummy_st: ast.StructDecl = ast.StructDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", fields: empty_f }
     let empty_e: ast.Enumerator[] = new []
-    let dummy_en: ast.EnumDecl = ast.EnumDecl { pos: zpos, name: "", items: empty_e }
+    let dummy_en: ast.EnumDecl = ast.EnumDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", items: empty_e }
     let empty_c: ast.ContractClause[] = new []
     let dummy_fn: ast.FuncDecl = ast.FuncDecl { pos: zpos, is_impl: false, recv_type: "", recv_mutate: false, name: "", sig: dummy_sig(zpos), contracts: empty_c, body: dummy_block(zpos) }
 
@@ -678,8 +723,26 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
             let en: ast.EnumDecl = self->#parse_enum_decl()
             self->#expect(token.Kind.Newline)
             enums.#push(en)
+        } else if k == token.Kind.Impl {
+            let impl_tok: token.Token = self->#next()
+            let nk: token.Kind = self->cur().kind
+            if nk == token.Kind.Struct {
+                let st: ast.StructDecl = self->#parse_struct_decl_ex(true, false, false, impl_tok.pos)
+                self->#expect(token.Kind.Newline)
+                structs.#push(st)
+            } else if nk == token.Kind.Enum {
+                let en: ast.EnumDecl = self->#parse_enum_decl_ex(true, false, false, impl_tok.pos)
+                self->#expect(token.Kind.Newline)
+                enums.#push(en)
+            } else if nk == token.Kind.Fn {
+                let f: ast.FuncDecl = self->#parse_func_decl_with_impl(true, impl_tok.pos)
+                self->#expect(token.Kind.Newline)
+                funcs.#push(f)
+            } else {
+                self->#fail_expected(self->cur().pos, "'fn', 'struct', or 'enum' after 'impl'", nk)
+            }
         } else {
-            let f: ast.FuncDecl = self->#parse_func_decl()
+            let f: ast.FuncDecl = self->#parse_func_decl_with_impl(false, self->cur().pos)
             self->#expect(token.Kind.Newline)
             funcs.#push(f)
         }
@@ -702,10 +765,14 @@ fn Parser.#parse_effect_item() -> ast.EffectItem {
     if tok.kind == token.Kind.Type {
         self->#next()
         let name: token.Token = self->#expect(token.Kind.Ident)
-        if !self->has_err && self->cur().kind == token.Kind.Assign {
+        if !self->has_err {
+            if self->cur().kind != token.Kind.Assign {
+                self->#fail(tok.pos, "opaque 'type' is not allowed in '.effect.bt' (use 'effect' or refined 'type T = Base where ...')")
+                return ast.EffectItem.Effect(ast.EffectDecl { pos: tok.pos, name: "" })
+            }
             return ast.EffectItem.RefinedType(self->#parse_refined_type_rest(tok.pos, name.lit))
         }
-        return ast.EffectItem.OpaqueType(ast.OpaqueTypeDecl { pos: tok.pos, name: name.lit })
+        return ast.EffectItem.Effect(ast.EffectDecl { pos: tok.pos, name: "" })
     }
     if tok.kind == token.Kind.Effect {
         self->#next()
@@ -744,11 +811,11 @@ fn Parser.#parse_effect_item() -> ast.EffectItem {
         return ast.EffectItem.ExternC(ast.ExternCDecl { pos: tok.pos, code: tok.lit })
     }
     self->#fail_expected(tok.pos, "effect declaration", tok.kind)
-    return ast.EffectItem.OpaqueType(ast.OpaqueTypeDecl { pos: tok.pos, name: "" })
+    return ast.EffectItem.Effect(ast.EffectDecl { pos: tok.pos, name: "" })
 }
 
 fn Parser.#parse_effect_file(filename: text) -> ast.EffectFile {
-    let dummy: ast.EffectItem = ast.EffectItem.OpaqueType(ast.OpaqueTypeDecl {
+    let dummy: ast.EffectItem = ast.EffectItem.Effect(ast.EffectDecl {
         pos: diag.make_pos(filename, 0, 0),
         name: "",
     })

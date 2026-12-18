@@ -21,7 +21,6 @@ typedef enum batt_m_batt_lang__checker_TypeKind : int32_t {
     batt_m_batt_lang__checker_TypeKind_U8 = 1,
     batt_m_batt_lang__checker_TypeKind_I64 = 2,
     batt_m_batt_lang__checker_TypeKind_Text = 3,
-    batt_m_batt_lang__checker_TypeKind_Opaque = 4,
     batt_m_batt_lang__checker_TypeKind_Effect = 5,
     batt_m_batt_lang__checker_TypeKind_Struct = 6,
     batt_m_batt_lang__checker_TypeKind_IntEnum = 7,
@@ -88,6 +87,8 @@ struct batt_m_batt_lang__checker_NamedType {
     batt_text cname;
     batt_text slice_key;
     batt_m_batt_lang__checker_TypeKind kind;
+    bool is_opaque;
+    bool is_sealed;
     int64_t base_id;
     bool has_refined_decl;
     batt_m_batt_lang__ast_RefinedTypeDecl refined_decl;

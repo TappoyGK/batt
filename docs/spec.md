@@ -73,9 +73,9 @@ identifier = letter { letter | digit } .
 ```text
 arena     as        break     continue  effect    else      embed     ensures
 entry     enum      false     fn        for       if        impl      in
-keep      let       match     mut       new       param     platform  requires
-result    return    self      struct    true      type      use       where
-while
+keep      let       match     mut       new       opaque    param     platform
+requires  result    return    sealed    self      struct    true      type
+use       where     while
 ```
 
 ### 演算子と区切り記号
@@ -175,11 +175,11 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
   - `text.concat(other: text) -> text`: 現在のアクティブアリーナ上に `self` と `other` を連結した新しい `text` を確保して返す。
   - `text.to_text() -> text`: 自身をそのまま返す。
 
-また、不透明型・エフェクト型を除くすべての型（組み込み型、構造体、列挙型、スライス、およびそれらへのポインタ `p->inspect()`）には、デバッグ・表示用の文字列表現を返す予約組み込み操作 `inspect() -> text` が自動提供される。`inspect` は予約メソッド名であり、ユーザー定義メソッドとして上書き・定義することはできない（コンパイル時エラー）。
+また、エフェクト型および定義モジュール外からの `opaque` / `sealed` 型を除くすべての型（組み込み型、構造体、列挙型、スライス、およびそれらへのポインタ `p->inspect()`）には、デバッグ・表示用の文字列表現を返す予約組み込み操作 `inspect() -> text` が自動提供される。`inspect` は予約メソッド名であり、ユーザー定義メソッドとして上書き・定義することはできない（コンパイル時エラー）。
 
-### 不透明型とエフェクト型
+### エフェクト型
 
-エフェクト定義ファイル（`.effect.bt`）は内部表現を公開しない型として、純粋な**不透明型**（`type`）と外界への副作用を表す**エフェクト型**（`effect`）を宣言できる。いずれもエフェクトが宣言した操作を通じてのみ扱う。
+エフェクト定義ファイル（`.effect.bt`）は外界への副作用を表す**エフェクト型**（`effect`）を宣言できる。エフェクト型はエフェクトが宣言した操作を通じてのみ扱う。
 
 ### 構造体型
 
@@ -272,17 +272,15 @@ StatementList = Statement { newline Statement } .
 
 単独の下線 `_` は**ブランク識別子**である。仮引数名または `match` アームのペイロード束縛名として指定できるが、名前を束縛せず、式の中で参照することはできない。同一ブロック内で `_` を複数回使用しても重複宣言にはならない。
 
-### 不透明型・エフェクト型・精緻型の宣言
+### エフェクト型・精緻型の宣言
 
 ```ebnf
-OpaqueTypeDecl  = "type" TypeName .
 EffectDecl      = "effect" TypeName .
 RefinedTypeDecl = "type" TypeName "=" TypeName "where" Expression .
 ```
 
-- `type T` は純粋な不透明型 `T` を宣言する（エフェクトファイル `.effect.bt` のみ）。
 - `effect E` はエフェクト型 `E` を宣言する（エフェクトファイル `.effect.bt` のみ）。
-- `type R = Base where Cond` は基底型 `Base` に述語 `Cond` を課した精緻型 `R` を宣言する（エフェクトファイル・ヘッダファイル・ソースファイルで宣言できる）。`Base` は組み込み型、構造体型、列挙型または別の精緻型でなければならない。`Cond` は `bool` 型の純粋式であり、対象の値自身を専用名 `self`（型 `Base`）で参照できる。
+- `type R = Base where Cond` は基底型 `Base` に述語 `Cond` を課した精緻型 `R` を宣言する（エフェクトファイル・ヘッダファイル・ソースファイルで宣言できる）。`Base` は組み込み型、構造体型、列挙型または別の精緻型でなければならない（エフェクト型および `opaque` 型は不可）。`Cond` は `bool` 型の純粋式であり、対象の値自身を専用名 `self`（型 `Base`）で参照できる。
 
 ```batt
 type LineCount = i64 where self >= 0
@@ -291,14 +289,21 @@ type LineCount = i64 where self >= 0
 ### 構造体型の宣言
 
 ```ebnf
-StructDecl = "struct" TypeName "{" [ newline ] FieldList [ "," ] [ newline ] "}" .
-FieldList  = FieldDecl { "," [ newline ] FieldDecl } .
-FieldDecl  = identifier ":" Type .
+StructDecl       = [ "impl" ] "struct" TypeName "{" [ newline ] FieldList [ "," ] [ newline ] "}" .
+HeaderStructDecl = "opaque" "struct" TypeName
+                 | [ "sealed" ] "struct" TypeName "{" [ newline ] FieldList [ "," ] [ newline ] "}" .
+FieldList        = FieldDecl { "," [ newline ] FieldDecl } .
+FieldDecl        = identifier ":" Type .
 ```
 
-構造体型の宣言はエフェクトファイル・ヘッダファイル・ソースファイルで記述できる。同一構造体内でフィールド名を重複させることはできない。
+構造体型の宣言はエフェクトファイル・ヘッダファイル・ソースファイルで記述できる。同一構造体内でフィールド名を重複させることはできない。ヘッダファイル（`.h.bt` / `.ph.bt`）では公開レベルとして通常の `struct` に加え、`sealed struct` および `opaque struct` を宣言できる。
+
+- **`sealed struct T { ... }`**: レイアウトはヘッダに記述され、外部モジュールから値型・スライス要素・構造体フィールドとして扱えるが、外部からのフィールド読み書き・構造体リテラル構築・`inspect()` はコンパイル時エラーとなる。
+- **`opaque struct T`**: ヘッダには型名のみ宣言し、実装側（`.bt` / `.p.bt`）で必ず `impl struct T { ... }` として本体を定義する（欠落・重複・`impl` 欠落、および非公開 `struct` への `impl` 付与はコンパイル時エラー）。定義モジュール外および公開ヘッダのシグネチャではポインタ（`T*` / `mut T*`）越しにのみ扱え、値渡し・スライス化・参照外し `*p`・フィールドアクセス・構造体リテラル構築・`inspect()` はコンパイル時エラーとなる。`keep` は定義モジュールがエクスポートする関数経由で安全に動作する。
 
 ### 列挙型の宣言
+
+列挙型も構造体型と同様に、ヘッダファイルで `sealed enum E { ... }` および `opaque enum E`（実装側で `impl enum E { ... }`）を宣言できる。定義モジュール外からのバリアント構築・`match` / `if let` / `let ... else` 分解・`inspect()` はコンパイル時エラーとなる（`opaque enum` はさらにポインタ専用）。
 
 ```ebnf
 EnumDecl        = "enum" TypeName "{" [ newline ] EnumVariantList [ "," ] [ newline ] "}" .
@@ -634,7 +639,7 @@ ReturnStmt = "return" [ Expression ] .
 
 - **純粋ファイル（`.bt` / `.h.bt`）**: `platform` 節を記述できない（記述するとコンパイルエラー）。プラットフォーム・エフェクトの型を一切参照できない。
 - **プラットフォーム対応ファイル（`.p.bt` / `.ph.bt`）**: 先頭に `platform <name>` 節が必須であり、プラットフォームが `use` したエフェクトの型を修飾名（例: `cli.Cli`, `fs.ReadResult`）で参照できる。アプリのエントリポイント（`batt.toml` の `[app].entry`）は `.p.bt` でなければならない。
-- **エフェクト定義ファイル（`.effect.bt`）**: `kind = "effect"` パッケージに配置し、`effect`・補助型（`type`/`struct`/`enum`）・`effect` 型に対する C 実装操作（`OperationDecl`）・プラットフォーム C 側のみへ露出する `extern C { ... }` ブロックを宣言する。C 実装操作は `effect` 型にのみ宣言できる。
+- **エフェクト定義ファイル（`.effect.bt`）**: `kind = "effect"` パッケージに配置し、`effect`・補助型（精緻型 `type`/`struct`/`enum`）・`effect` 型に対する C 実装操作（`OperationDecl`）・プラットフォーム C 側のみへ露出する `extern C { ... }` ブロックを宣言する。C 実装操作は `effect` 型にのみ宣言できる。
 - **プラットフォーム定義ファイル（`.platform.bt`）**: `kind = "platform"` パッケージに配置し、依存するエフェクトパッケージを `use` して `entry fn` のみを宣言する。
 
 ```ebnf
@@ -642,7 +647,7 @@ SourceFile     = [ PlatformClause newline ] { UseDecl newline } { SourceDecl new
 HeaderFile     = [ PlatformClause newline ] { TypeParamDecl newline } { UseDecl newline } { HeaderDecl newline } .
 TypeParamDecl  = "param" TypeName .
 SourceDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FunctionDecl | MethodDecl .
-HeaderDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FuncSigDecl | MethodSigDecl .
+HeaderDecl     = RefinedTypeDecl | HeaderStructDecl | HeaderEnumDecl | FuncSigDecl | MethodSigDecl .
 FuncSigDecl    = "fn" identifier Signature [ newline ContractList ] .
 PlatformClause = "platform" PlatformName .
 PlatformName   = identifier .
@@ -651,7 +656,7 @@ UseArgList     = UseArg { "," UseArg } [ "," ] .
 UseArg         = identifier "=" Type .
 PlatformFile   = { UseDecl newline } { EntryDecl newline } .
 EffectFile     = { EffectItem newline } .
-EffectItem     = OpaqueTypeDecl | EffectDecl | RefinedTypeDecl | StructDecl | EnumDecl | OperationDecl | ExternCDecl .
+EffectItem     = EffectDecl | RefinedTypeDecl | StructDecl | EnumDecl | OperationDecl | ExternCDecl .
 ExternCDecl    = "extern" "C" "{" raw_c_code "}" .
 ```
 

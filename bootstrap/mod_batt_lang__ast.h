@@ -19,7 +19,6 @@ typedef struct batt_m_batt_lang__ast_FuncSigDecl batt_m_batt_lang__ast_FuncSigDe
 typedef struct batt_m_batt_lang__ast_FuncDecl batt_m_batt_lang__ast_FuncDecl;
 typedef struct batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__ast_HeaderFile;
 typedef struct batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__ast_SourceFile;
-typedef struct batt_m_batt_lang__ast_OpaqueTypeDecl batt_m_batt_lang__ast_OpaqueTypeDecl;
 typedef struct batt_m_batt_lang__ast_EffectDecl batt_m_batt_lang__ast_EffectDecl;
 typedef struct batt_m_batt_lang__ast_ExternCDecl batt_m_batt_lang__ast_ExternCDecl;
 typedef struct batt_m_batt_lang__ast_EntryDecl batt_m_batt_lang__ast_EntryDecl;
@@ -86,7 +85,6 @@ BATT_DECLARE_SLICE(m_batt_lang__ast_FuncSigDecl, batt_m_batt_lang__ast_FuncSigDe
 BATT_DECLARE_SLICE(m_batt_lang__ast_FuncDecl, batt_m_batt_lang__ast_FuncDecl)
 BATT_DECLARE_SLICE(m_batt_lang__ast_HeaderFile, batt_m_batt_lang__ast_HeaderFile)
 BATT_DECLARE_SLICE(m_batt_lang__ast_SourceFile, batt_m_batt_lang__ast_SourceFile)
-BATT_DECLARE_SLICE(m_batt_lang__ast_OpaqueTypeDecl, batt_m_batt_lang__ast_OpaqueTypeDecl)
 BATT_DECLARE_SLICE(m_batt_lang__ast_EffectDecl, batt_m_batt_lang__ast_EffectDecl)
 BATT_DECLARE_SLICE(m_batt_lang__ast_ExternCDecl, batt_m_batt_lang__ast_ExternCDecl)
 BATT_DECLARE_SLICE(m_batt_lang__ast_EntryDecl, batt_m_batt_lang__ast_EntryDecl)
@@ -178,11 +176,17 @@ struct batt_m_batt_lang__ast_FieldDecl {
 };
 struct batt_m_batt_lang__ast_StructDecl {
     batt_m_util__diag_Pos pos;
+    bool is_impl;
+    bool is_opaque;
+    bool is_sealed;
     batt_text name;
     batt_slice_m_batt_lang__ast_FieldDecl fields;
 };
 struct batt_m_batt_lang__ast_EnumDecl {
     batt_m_util__diag_Pos pos;
+    bool is_impl;
+    bool is_opaque;
+    bool is_sealed;
     batt_text name;
     batt_slice_m_batt_lang__ast_Enumerator items;
 };
@@ -213,10 +217,6 @@ struct batt_m_batt_lang__ast_SourceFile {
     batt_slice_m_batt_lang__ast_StructDecl structs;
     batt_slice_m_batt_lang__ast_EnumDecl enums;
     batt_slice_m_batt_lang__ast_FuncDecl funcs;
-};
-struct batt_m_batt_lang__ast_OpaqueTypeDecl {
-    batt_m_util__diag_Pos pos;
-    batt_text name;
 };
 struct batt_m_batt_lang__ast_EffectDecl {
     batt_m_util__diag_Pos pos;
@@ -506,18 +506,16 @@ struct batt_m_batt_lang__ast_SliceExpr {
     batt_m_batt_lang__ast_OptExpr high;
 };
 typedef enum batt_m_batt_lang__ast_EffectItem_tag : int32_t {
-    batt_m_batt_lang__ast_EffectItem_tag_OpaqueType = 0,
-    batt_m_batt_lang__ast_EffectItem_tag_Effect = 1,
-    batt_m_batt_lang__ast_EffectItem_tag_RefinedType = 2,
-    batt_m_batt_lang__ast_EffectItem_tag_Struct = 3,
-    batt_m_batt_lang__ast_EffectItem_tag_Enum = 4,
-    batt_m_batt_lang__ast_EffectItem_tag_Operation = 5,
-    batt_m_batt_lang__ast_EffectItem_tag_ExternC = 6,
+    batt_m_batt_lang__ast_EffectItem_tag_Effect = 0,
+    batt_m_batt_lang__ast_EffectItem_tag_RefinedType = 1,
+    batt_m_batt_lang__ast_EffectItem_tag_Struct = 2,
+    batt_m_batt_lang__ast_EffectItem_tag_Enum = 3,
+    batt_m_batt_lang__ast_EffectItem_tag_Operation = 4,
+    batt_m_batt_lang__ast_EffectItem_tag_ExternC = 5,
 } batt_m_batt_lang__ast_EffectItem_tag;
 struct batt_m_batt_lang__ast_EffectItem {
     batt_m_batt_lang__ast_EffectItem_tag tag;
     union {
-        batt_m_batt_lang__ast_OpaqueTypeDecl OpaqueType;
         batt_m_batt_lang__ast_EffectDecl Effect;
         batt_m_batt_lang__ast_RefinedTypeDecl RefinedType;
         batt_m_batt_lang__ast_StructDecl Struct;

@@ -71,6 +71,8 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             cname: "batt_m_#{mi.name}_#{name}",
             slice_key: "m_#{mi.name}_#{name}",
             kind: kind,
+            is_opaque: false,
+            is_sealed: false,
             base_id: -1,
             has_refined_decl: false,
             refined_decl: nt_empty.refined_decl,
@@ -107,6 +109,8 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             cname: "batt_#{ei.pkg_name}_#{name}",
             slice_key: "e_#{ei.pkg_name}_#{name}",
             kind: kind,
+            is_opaque: false,
+            is_sealed: false,
             base_id: -1,
             has_refined_decl: false,
             refined_decl: nt_empty.refined_decl,
@@ -135,6 +139,8 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         cname: "batt_#{name}",
         slice_key: name,
         kind: kind,
+        is_opaque: false,
+        is_sealed: false,
         base_id: -1,
         has_refined_decl: false,
         refined_decl: nt_empty.refined_decl,
@@ -151,7 +157,49 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
     return tid
 }
 
-fn Checker.#register_enum_header(d: ast.EnumDecl, is_platform: bool, is_mod_pub: bool) -> i64 {
+fn Checker.#set_type_visibility(tid: i64, is_opaque: bool, is_sealed: bool) {
+    let nt: NamedType = self->types[tid]
+    self->types[tid] = NamedType {
+        id: nt.id,
+        name: nt.name,
+        module_name: nt.module_name,
+        cname: nt.cname,
+        slice_key: nt.slice_key,
+        kind: nt.kind,
+        is_opaque: is_opaque,
+        is_sealed: is_sealed,
+        base_id: nt.base_id,
+        has_refined_decl: nt.has_refined_decl,
+        refined_decl: nt.refined_decl,
+        fields: nt.fields,
+        enum_values: nt.enum_values,
+        variants: nt.variants,
+        ops: nt.ops,
+    }
+}
+
+fn Checker.#set_type_kind(tid: i64, kind: TypeKind) {
+    let nt: NamedType = self->types[tid]
+    self->types[tid] = NamedType {
+        id: nt.id,
+        name: nt.name,
+        module_name: nt.module_name,
+        cname: nt.cname,
+        slice_key: nt.slice_key,
+        kind: kind,
+        is_opaque: nt.is_opaque,
+        is_sealed: nt.is_sealed,
+        base_id: nt.base_id,
+        has_refined_decl: nt.has_refined_decl,
+        refined_decl: nt.refined_decl,
+        fields: nt.fields,
+        enum_values: nt.enum_values,
+        variants: nt.variants,
+        ops: nt.ops,
+    }
+}
+
+fn Checker.#classify_enum_kind(d: ast.EnumDecl) -> TypeKind {
     let mut has_int_val: bool = false
     let mut has_payload: bool = false
     for it in d.items {
@@ -164,12 +212,17 @@ fn Checker.#register_enum_header(d: ast.EnumDecl, is_platform: bool, is_mod_pub:
     }
     if has_int_val && has_payload {
         self->#fail(d.pos, "enum '#{d.name}' cannot mix integer values and tagged payloads")
-        return -1
+        return TypeKind.TaggedEnum
     }
-    let mut kind: TypeKind = TypeKind.TaggedEnum
     if has_int_val {
-        kind = TypeKind.IntEnum
+        return TypeKind.IntEnum
     }
+    return TypeKind.TaggedEnum
+}
+
+fn Checker.#register_enum_header(d: ast.EnumDecl, is_platform: bool, is_mod_pub: bool) -> i64 {
+    let kind: TypeKind = self->#classify_enum_kind(d)
+    if self->has_err { return -1 }
     return self->#declare_type(d.pos, d.name, kind, is_platform, is_mod_pub)
 }
 
@@ -194,6 +247,10 @@ fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
                     self->#fail(te.pos, "cannot create slice of effect type '#{b.target_type.name}'")
                     return void_type()
                 }
+                if self->types[u].is_opaque && !res_ptr && (self->cur_in_header || !self->is_internal_type(self->types[u])) {
+                    self->#fail(te.pos, "opaque type '#{self->types[u].name}' can only be used behind a pointer ('*' or 'mut *')")
+                    return void_type()
+                }
                 return Type {
                     is_ptr: res_ptr,
                     is_slice: res_slice,
@@ -210,6 +267,10 @@ fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
     let u: i64 = underlying_id(self->types[0:self->type_cnt], tid)
     if te.is_slice && self->types[u].kind == TypeKind.Effect {
         self->#fail(te.pos, "cannot create slice of effect type '#{te.name}'")
+        return void_type()
+    }
+    if self->types[u].is_opaque && !te.is_ptr && (self->cur_in_header || !self->is_internal_type(self->types[u])) {
+        self->#fail(te.pos, "opaque type '#{self->types[u].name}' can only be used behind a pointer ('*' or 'mut *')")
         return void_type()
     }
     return Type {
@@ -291,7 +352,7 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
         if self->has_err { return }
         let u: i64 = underlying_id(self->types[0:self->type_cnt], base_id)
         let uk: TypeKind = self->types[u].kind
-        if uk == TypeKind.Effect || uk == TypeKind.Opaque {
+        if uk == TypeKind.Effect || self->types[u].is_opaque {
             self->#fail(d.pos, "cannot refine opaque or effect type '#{d.base_name}'")
             return
         }
@@ -303,6 +364,8 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
             cname: nt.cname,
             slice_key: nt.slice_key,
             kind: nt.kind,
+            is_opaque: nt.is_opaque,
+            is_sealed: nt.is_sealed,
             base_id: base_id,
             has_refined_decl: true,
             refined_decl: d,
@@ -316,6 +379,7 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
 
 fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
     for d in decls {
+        if d.is_opaque { continue }
         let tid: i64 = self->find_local_declared_type(d.name)
         let dummy_f: FieldInfo = FieldInfo { name: "", typ: void_type() }
         let flist: mut FieldInfo[] = new [dummy_f; d.fields.len()]
@@ -346,6 +410,8 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
             cname: nt.cname,
             slice_key: nt.slice_key,
             kind: nt.kind,
+            is_opaque: nt.is_opaque,
+            is_sealed: nt.is_sealed,
             base_id: nt.base_id,
             has_refined_decl: nt.has_refined_decl,
             refined_decl: nt.refined_decl,
@@ -359,6 +425,7 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
 
 fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
     for d in decls {
+        if d.is_opaque { continue }
         let tid: i64 = self->find_local_declared_type(d.name)
         let nt: NamedType = self->types[tid]
         if nt.kind == TypeKind.IntEnum {
@@ -393,6 +460,8 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 cname: nt.cname,
                 slice_key: nt.slice_key,
                 kind: nt.kind,
+                is_opaque: nt.is_opaque,
+                is_sealed: nt.is_sealed,
                 base_id: nt.base_id,
                 has_refined_decl: nt.has_refined_decl,
                 refined_decl: nt.refined_decl,
@@ -431,6 +500,8 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 cname: nt.cname,
                 slice_key: nt.slice_key,
                 kind: nt.kind,
+                is_opaque: nt.is_opaque,
+                is_sealed: nt.is_sealed,
                 base_id: nt.base_id,
                 has_refined_decl: nt.has_refined_decl,
                 refined_decl: nt.refined_decl,
@@ -632,17 +703,14 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
     let mut rts: rtype_list.List = rtype_list.make(8, dummy_refined_decl())
     let zpos: diag.Pos = diag.make_pos("", 0, 0)
     let ef: ast.FieldDecl[] = new []
-    let mut sts: struct_list.List = struct_list.make(8, ast.StructDecl { pos: zpos, name: "", fields: ef })
+    let mut sts: struct_list.List = struct_list.make(8, ast.StructDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", fields: ef })
     let ee: ast.Enumerator[] = new []
-    let mut ens: enum_list.List = enum_list.make(8, ast.EnumDecl { pos: zpos, name: "", items: ee })
+    let mut ens: enum_list.List = enum_list.make(8, ast.EnumDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", items: ee })
     let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
 
     // Pass 1: declare type names
     for decl in eff.file.decls {
         match decl {
-            ast.EffectItem.OpaqueType(d) => {
-                self->#declare_type(d.pos, d.name, TypeKind.Opaque, true, false)
-            }
             ast.EffectItem.Effect(d) => {
                 self->#declare_type(d.pos, d.name, TypeKind.Effect, true, false)
             }
@@ -781,43 +849,137 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         self->#declare_type(ht.pos, ht.name, TypeKind.Refined, false, true)
         if self->has_err { return }
     }
-    for hs in hf.structs {
+    let opaque_st_tids: mut i64[] = new [-1; hf.structs.len()]
+    let opaque_st_impl: mut bool[] = new [false; hf.structs.len()]
+    for hsi, hs in hf.structs {
         let tid: i64 = self->#declare_type(hs.pos, hs.name, TypeKind.Struct, false, true)
         if self->has_err { return }
+        self->#set_type_visibility(tid, hs.is_opaque, hs.is_sealed)
+        if hs.is_opaque {
+            opaque_st_tids[hsi] = tid
+        }
         cyc_ids.#push(tid)
     }
-    for he in hf.enums {
-        let tid: i64 = self->#register_enum_header(he, false, true)
-        if self->has_err { return }
-        cyc_ids.#push(tid)
+    let opaque_en_tids: mut i64[] = new [-1; hf.enums.len()]
+    let opaque_en_impl: mut bool[] = new [false; hf.enums.len()]
+    for hei, he in hf.enums {
+        if he.is_opaque {
+            let tid: i64 = self->#declare_type(he.pos, he.name, TypeKind.IntEnum, false, true)
+            if self->has_err { return }
+            self->#set_type_visibility(tid, true, false)
+            opaque_en_tids[hei] = tid
+            cyc_ids.#push(tid)
+        } else {
+            let tid: i64 = self->#register_enum_header(he, false, true)
+            if self->has_err { return }
+            self->#set_type_visibility(tid, false, he.is_sealed)
+            cyc_ids.#push(tid)
+        }
     }
 
-    // 2. Declare private types from implementation files
+    // 2. Declare private types and match opaque type implementations from implementation files
     for sf in mod_ast.files {
         for st in sf.types {
             self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false)
             if self->has_err { return }
         }
         for ss in sf.structs {
-            let tid: i64 = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false)
-            if self->has_err { return }
-            cyc_ids.#push(tid)
+            let mut matched_hs: i64 = -1
+            for hsi, hs in hf.structs {
+                if hs.name.eq(ss.name) {
+                    matched_hs = hsi
+                    break
+                }
+            }
+            if ss.is_impl {
+                if matched_hs < 0 {
+                    self->#fail(ss.pos, "private struct '#{ss.name}' cannot be marked with 'impl' (not declared 'opaque' in header)")
+                    return
+                }
+                if !hf.structs[matched_hs].is_opaque {
+                    self->#fail(ss.pos, "struct '#{ss.name}' is already defined in header and cannot be marked with 'impl'")
+                    return
+                }
+                if opaque_st_impl[matched_hs] {
+                    self->#fail(ss.pos, "duplicate implementation of opaque struct '#{ss.name}'")
+                    return
+                }
+                opaque_st_impl[matched_hs] = true
+            } else {
+                if matched_hs >= 0 && hf.structs[matched_hs].is_opaque {
+                    self->#fail(ss.pos, "opaque struct '#{ss.name}' declared in header must be marked with 'impl'")
+                    return
+                }
+                let tid: i64 = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false)
+                if self->has_err { return }
+                cyc_ids.#push(tid)
+            }
         }
         for se in sf.enums {
-            let tid: i64 = self->#register_enum_header(se, false, false)
-            if self->has_err { return }
-            cyc_ids.#push(tid)
+            let mut matched_he: i64 = -1
+            for hei, he in hf.enums {
+                if he.name.eq(se.name) {
+                    matched_he = hei
+                    break
+                }
+            }
+            if se.is_impl {
+                if matched_he < 0 {
+                    self->#fail(se.pos, "private enum '#{se.name}' cannot be marked with 'impl' (not declared 'opaque' in header)")
+                    return
+                }
+                if !hf.enums[matched_he].is_opaque {
+                    self->#fail(se.pos, "enum '#{se.name}' is already defined in header and cannot be marked with 'impl'")
+                    return
+                }
+                if opaque_en_impl[matched_he] {
+                    self->#fail(se.pos, "duplicate implementation of opaque enum '#{se.name}'")
+                    return
+                }
+                opaque_en_impl[matched_he] = true
+                let ek: TypeKind = self->#classify_enum_kind(se)
+                if self->has_err { return }
+                self->#set_type_kind(opaque_en_tids[matched_he], ek)
+            } else {
+                if matched_he >= 0 && hf.enums[matched_he].is_opaque {
+                    self->#fail(se.pos, "opaque enum '#{se.name}' declared in header must be marked with 'impl'")
+                    return
+                }
+                let tid: i64 = self->#register_enum_header(se, false, false)
+                if self->has_err { return }
+                cyc_ids.#push(tid)
+            }
+        }
+    }
+    for hsi, hs in hf.structs {
+        if hs.is_opaque && !opaque_st_impl[hsi] {
+            self->#fail(hs.pos, "missing implementation for opaque struct '#{hs.name}' in module '#{mod_ast.name}'")
+            return
+        }
+    }
+    for hei, he in hf.enums {
+        if he.is_opaque && !opaque_en_impl[hei] {
+            self->#fail(he.pos, "missing implementation for opaque enum '#{he.name}' in module '#{mod_ast.name}'")
+            return
         }
     }
 
     // 3. Resolve header type bodies
     self->#set_uses(hf.uses)
     self->cur_allow_platform = hf.platform_name.len() > 0
+    self->cur_in_header = true
     self->#resolve_refined_bases(hf.types)
-    if self->has_err { return }
+    if self->has_err {
+        self->cur_in_header = false
+        return
+    }
     self->#resolve_struct_fields(hf.structs)
-    if self->has_err { return }
+    if self->has_err {
+        self->cur_in_header = false
+        return
+    }
     self->#resolve_enum_bodies(hf.enums)
+    self->cur_in_header = false
     if self->has_err { return }
 
     // 4. Resolve impl file type bodies
@@ -850,9 +1012,13 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     // 6. Register header public function / method signatures
     self->#set_uses(hf.uses)
     self->cur_allow_platform = hf.platform_name.len() > 0
+    self->cur_in_header = true
     for fsd in hf.func_sigs {
         let sig: ResolvedSig = self->#resolve_signature(fsd.sig)
-        if self->has_err { return }
+        if self->has_err {
+            self->cur_in_header = false
+            return
+        }
         let mut recv_tid: i64 = -1
         let mut cname: text = ""
         if fsd.recv_type.len() > 0 {
@@ -904,6 +1070,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
             all_func_ids: append_i64(cur_m.all_func_ids, fid),
         }
     }
+    self->cur_in_header = false
 
     // 7. Register implementation functions / methods and match against header
     let pub_implemented: mut bool[] = new [false; hf.func_sigs.len()]
@@ -1074,11 +1241,19 @@ fn Checker.#check_source(sf: ast.SourceFile) {
         if self->has_err { return }
     }
     for ss in sf.structs {
+        if ss.is_impl {
+            self->#fail(ss.pos, "private struct '#{ss.name}' cannot be marked with 'impl'")
+            return
+        }
         let tid: i64 = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false)
         if self->has_err { return }
         cyc_ids.#push(tid)
     }
     for se in sf.enums {
+        if se.is_impl {
+            self->#fail(se.pos, "private enum '#{se.name}' cannot be marked with 'impl'")
+            return
+        }
         let tid: i64 = self->#register_enum_header(se, false, false)
         if self->has_err { return }
         cyc_ids.#push(tid)

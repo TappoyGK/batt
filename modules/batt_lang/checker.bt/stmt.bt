@@ -256,6 +256,10 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
         self->#fail(ast.expr_pos(*s.value), "if let target must be an enum type")
         return
     }
+    if (et.is_opaque || et.is_sealed) && !self->is_internal_type(et) {
+        self->#fail(ast.expr_pos(*s.value), "cannot match on opaque or sealed enum '#{et.name}' outside module '#{et.module_name}'")
+        return
+    }
     let pat: ast.MatchPattern = s.pattern
     let pat_tid: i64 = self->#lookup_type(pat.pos, pat.module_name, pat.type_name)
     if self->has_err { return }
@@ -410,6 +414,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         self->#fail(s.pos, "pointer target is not a struct")
                         return
                     }
+                    if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
+                        self->#fail(s.pos, "cannot assign field '#{pf.field_name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+                        return
+                    }
                     let fidx: i64 = find_field(nt, pf.field_name)
                     if fidx < 0 {
                         self->#fail(s.pos, "struct '#{nt.name}' has no field '#{pf.field_name}'")
@@ -496,6 +504,11 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         self->#fail(s.pos, "cannot assign through non-mutable pointer")
                         return
                     }
+                    let du: i64 = underlying_id(self->types[0:self->type_cnt], pt_r.typ.type_id)
+                    if self->types[du].is_opaque && !self->is_internal_type(self->types[du]) {
+                        self->#fail(s.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' outside module '#{self->types[du].module_name}'")
+                        return
+                    }
                     let target_t: Type = value_type(pt_r.typ.type_id)
                     let val_r: ExprRes = self->#check_expr_expected(s.value, true, target_t)
                     if self->has_err { return }
@@ -530,6 +543,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         let u: i64 = underlying_id(self->types[0:self->type_cnt], cur_t.type_id)
                         if cur_t.is_ptr || cur_t.is_slice || self->types[u].kind != TypeKind.Struct {
                             self->#fail(s.pos, "target has no field")
+                            return
+                        }
+                        if (self->types[u].is_opaque || self->types[u].is_sealed) && !self->is_internal_type(self->types[u]) {
+                            self->#fail(s.pos, "cannot assign field '#{fname}' of opaque or sealed struct '#{self->types[u].name}' outside module '#{self->types[u].module_name}'")
                             return
                         }
                         let fidx: i64 = find_field(self->types[u], fname)
@@ -571,6 +588,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             let et: NamedType = self->types[enum_id]
             if et.kind != TypeKind.IntEnum && et.kind != TypeKind.TaggedEnum {
                 self->#fail(ast.expr_pos(*s.value), "let ... else target must be an enum type")
+                return
+            }
+            if (et.is_opaque || et.is_sealed) && !self->is_internal_type(et) {
+                self->#fail(ast.expr_pos(*s.value), "cannot match on opaque or sealed enum '#{et.name}' outside module '#{et.module_name}'")
                 return
             }
             let pat: ast.MatchPattern = s.pattern
@@ -880,6 +901,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             let et: NamedType = self->types[enum_id]
             if et.kind != TypeKind.IntEnum && et.kind != TypeKind.TaggedEnum {
                 self->#fail(ast.expr_pos(*s.target), "match target must be an enum type")
+                return
+            }
+            if (et.is_opaque || et.is_sealed) && !self->is_internal_type(et) {
+                self->#fail(ast.expr_pos(*s.target), "cannot match on opaque or sealed enum '#{et.name}' outside module '#{et.module_name}'")
                 return
             }
             let mut total: i64 = et.variants.len()

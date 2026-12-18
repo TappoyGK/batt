@@ -170,6 +170,11 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                 self->#fail(e.pos, "cannot dereference non-pointer type")
                 return empty_expr_res()
             }
+            let du: i64 = underlying_id(self->types[0:self->type_cnt], r.typ.type_id)
+            if self->types[du].is_opaque && !self->is_internal_type(self->types[du]) {
+                self->#fail(e.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' outside module '#{self->types[du].module_name}'")
+                return empty_expr_res()
+            }
             let mut inner: Type = value_type(r.typ.type_id)
             if !r.typ.is_mut {
                 inner = self->#read_only_view(e.pos, inner)
@@ -400,6 +405,10 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                 self->#fail(e.pos, "type is not a struct")
                 return empty_expr_res()
             }
+            if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
+                self->#fail(e.pos, "cannot construct opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+                return empty_expr_res()
+            }
             let seen: mut bool[] = new [false; nt.fields.len()]
             let mut max_d: i64 = 0
             for fi in e.fields {
@@ -499,6 +508,10 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                             }
                             if tid >= 0 {
                                 let nt: NamedType = self->types[tid]
+                                if (nt.kind == TypeKind.IntEnum || nt.kind == TypeKind.TaggedEnum) && (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
+                                    self->#fail(e.pos, "cannot access variant of opaque or sealed enum '#{nt.name}' outside module '#{nt.module_name}'")
+                                    return empty_expr_res()
+                                }
                                 if nt.kind == TypeKind.IntEnum {
                                     if find_enum_value(nt, e.name) < 0 {
                                         self->#fail(e.pos, "unknown enum value")
@@ -542,6 +555,10 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
             self->#fail(e.pos, "pointer target is not a struct")
             return empty_expr_res()
         }
+        if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
+            self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+            return empty_expr_res()
+        }
         let fidx: i64 = find_field(nt, e.name)
         if fidx < 0 {
             self->#fail(e.pos, "struct '#{nt.name}' has no field '#{e.name}'")
@@ -566,6 +583,10 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
     let nt: NamedType = self->types[u]
     if nt.kind != TypeKind.Struct {
         self->#fail(e.pos, "type has no fields")
+        return empty_expr_res()
+    }
+    if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
+        self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
         return empty_expr_res()
     }
     let fidx: i64 = find_field(nt, e.name)
@@ -699,6 +720,10 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig) {
 
 fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> ExprRes {
     let nt: NamedType = self->types[tid]
+    if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
+        self->#fail(call.pos, "cannot construct variant of opaque or sealed enum '#{nt.name}' outside module '#{nt.module_name}'")
+        return empty_expr_res()
+    }
     let vidx: i64 = find_variant(nt, vname)
     if vidx < 0 {
         self->#fail(call.pos, "unknown enum variant")
@@ -860,6 +885,12 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         self->#fail(call.pos, "'.inspect()' takes no arguments")
                         return empty_expr_res()
                     }
+                    let su: i64 = underlying_id(self->types[0:self->type_cnt], recv.typ.type_id)
+                    let snt: NamedType = self->types[su]
+                    if (snt.is_opaque || snt.is_sealed) && !self->is_internal_type(snt) {
+                        self->#fail(sel.pos, "'.inspect()' is not supported for slices of opaque or sealed types")
+                        return empty_expr_res()
+                    }
                     return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: self->arena_depth }
                 }
                 self->#fail(sel.pos, "unknown slice operation")
@@ -892,8 +923,8 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     self->#fail(sel.pos, "'.inspect()' is not allowed inside a contract")
                     return empty_expr_res()
                 }
-                if nt.kind == TypeKind.Effect || nt.kind == TypeKind.Opaque {
-                    self->#fail(sel.pos, "'.inspect()' is not supported for opaque or effect types")
+                if nt.kind == TypeKind.Effect || ((nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt)) {
+                    self->#fail(sel.pos, "'.inspect()' is not supported for opaque, sealed, or effect types")
                     return empty_expr_res()
                 }
                 if call.has_semi || call.effect_args.len() != 0 || call.pure_args.len() != 0 {
