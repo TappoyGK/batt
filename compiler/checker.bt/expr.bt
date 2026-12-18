@@ -487,30 +487,36 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                 if !inner.arrow && !inner.mutate {
                     match *inner.x {
                         ast.Expr.Ident(mod_id) => {
+                            let mut tid: i64 = -1
                             let mi: i64 = self->find_use_alias(mod_id.name)
                             if mi >= 0 {
-                                let tid: i64 = self->find_type_in_list(self->modules[mi].pub_type_ids, inner.name)
-                                if tid >= 0 {
-                                    let nt: NamedType = self->types[tid]
-                                    if nt.kind == TypeKind.IntEnum {
-                                        if find_enum_value(nt, e.name) < 0 {
-                                            self->#fail(e.pos, "unknown enum value")
-                                            return empty_expr_res()
-                                        }
-                                        return ExprRes { typ: value_type(tid), is_mut: false, depth: 0 }
+                                tid = self->find_type_in_list(self->modules[mi].pub_type_ids, inner.name)
+                            } else if self->cur_allow_platform {
+                                let ei: i64 = self->find_effect_alias(mod_id.name)
+                                if ei >= 0 {
+                                    tid = self->find_type_in_list(self->effects[ei].type_ids, inner.name)
+                                }
+                            }
+                            if tid >= 0 {
+                                let nt: NamedType = self->types[tid]
+                                if nt.kind == TypeKind.IntEnum {
+                                    if find_enum_value(nt, e.name) < 0 {
+                                        self->#fail(e.pos, "unknown enum value")
+                                        return empty_expr_res()
                                     }
-                                    if nt.kind == TypeKind.TaggedEnum {
-                                        let vidx: i64 = find_variant(nt, e.name)
-                                        if vidx < 0 {
-                                            self->#fail(e.pos, "unknown enum variant")
-                                            return empty_expr_res()
-                                        }
-                                        if nt.variants[vidx].has_payload {
-                                            self->#fail(e.pos, "variant requires payload argument")
-                                            return empty_expr_res()
-                                        }
-                                        return ExprRes { typ: value_type(tid), is_mut: false, depth: 0 }
+                                    return ExprRes { typ: value_type(tid), is_mut: false, depth: 0 }
+                                }
+                                if nt.kind == TypeKind.TaggedEnum {
+                                    let vidx: i64 = find_variant(nt, e.name)
+                                    if vidx < 0 {
+                                        self->#fail(e.pos, "unknown enum variant")
+                                        return empty_expr_res()
                                     }
+                                    if nt.variants[vidx].has_payload {
+                                        self->#fail(e.pos, "variant requires payload argument")
+                                        return empty_expr_res()
+                                    }
+                                    return ExprRes { typ: value_type(tid), is_mut: false, depth: 0 }
                                 }
                             }
                         }
@@ -799,12 +805,18 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     ast.Expr.Selector(inner) => {
                         if !inner.arrow && !inner.mutate {
                             if let ast.Expr.Ident(mod_id) = *inner.x {
+                                let mut tid: i64 = -1
                                 let mi: i64 = self->find_use_alias(mod_id.name)
                                 if mi >= 0 {
-                                    let tid: i64 = self->find_type_in_list(self->modules[mi].pub_type_ids, inner.name)
-                                    if tid >= 0 && self->types[tid].kind == TypeKind.TaggedEnum {
-                                        return self->#check_variant_call(call, tid, sel.name)
+                                    tid = self->find_type_in_list(self->modules[mi].pub_type_ids, inner.name)
+                                } else if self->cur_allow_platform {
+                                    let ei: i64 = self->find_effect_alias(mod_id.name)
+                                    if ei >= 0 {
+                                        tid = self->find_type_in_list(self->effects[ei].type_ids, inner.name)
                                     }
+                                }
+                                if tid >= 0 && self->types[tid].kind == TypeKind.TaggedEnum {
+                                    return self->#check_variant_call(call, tid, sel.name)
                                 }
                             }
                         }

@@ -1,0 +1,16 @@
+effect Cli
+
+fn Cli.program_name() -> text
+fn Cli.arg_count() -> i64
+    ensures result >= 0
+fn Cli.arg(index: i64) -> text
+    requires index >= 0
+fn Cli.#print(value: text)
+fn Cli.#println(line: text)
+fn Cli.#eprint(value: text)
+fn Cli.#eprintln(line: text)
+
+extern C {
+    batt_cli_Cli *batt_cli_create(int argc, char **argv);
+    void batt_cli_destroy(batt_cli_Cli *cli);
+}

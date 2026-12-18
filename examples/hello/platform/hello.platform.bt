@@ -1,0 +1,3 @@
+use cli
+
+entry fn cli_main(c: mut cli.Cli*;) -> i64

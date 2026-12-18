@@ -21,8 +21,10 @@ typedef struct batt_m_ast_HeaderFile batt_m_ast_HeaderFile;
 typedef struct batt_m_ast_SourceFile batt_m_ast_SourceFile;
 typedef struct batt_m_ast_OpaqueTypeDecl batt_m_ast_OpaqueTypeDecl;
 typedef struct batt_m_ast_EffectDecl batt_m_ast_EffectDecl;
+typedef struct batt_m_ast_ExternCDecl batt_m_ast_ExternCDecl;
 typedef struct batt_m_ast_EntryDecl batt_m_ast_EntryDecl;
 typedef struct batt_m_ast_OperationDecl batt_m_ast_OperationDecl;
+typedef struct batt_m_ast_EffectFile batt_m_ast_EffectFile;
 typedef struct batt_m_ast_PlatformFile batt_m_ast_PlatformFile;
 typedef struct batt_m_ast_Block batt_m_ast_Block;
 typedef struct batt_m_ast_LetStmt batt_m_ast_LetStmt;
@@ -62,7 +64,7 @@ typedef struct batt_m_ast_CallArg batt_m_ast_CallArg;
 typedef struct batt_m_ast_CallExpr batt_m_ast_CallExpr;
 typedef struct batt_m_ast_EmbedExpr batt_m_ast_EmbedExpr;
 typedef struct batt_m_ast_OptTypeExpr batt_m_ast_OptTypeExpr;
-typedef struct batt_m_ast_PlatformDecl batt_m_ast_PlatformDecl;
+typedef struct batt_m_ast_EffectItem batt_m_ast_EffectItem;
 typedef struct batt_m_ast_AssignTarget batt_m_ast_AssignTarget;
 typedef struct batt_m_ast_ElseBranch batt_m_ast_ElseBranch;
 typedef struct batt_m_ast_Stmt batt_m_ast_Stmt;
@@ -86,8 +88,10 @@ BATT_DECLARE_SLICE(m_ast_HeaderFile, batt_m_ast_HeaderFile)
 BATT_DECLARE_SLICE(m_ast_SourceFile, batt_m_ast_SourceFile)
 BATT_DECLARE_SLICE(m_ast_OpaqueTypeDecl, batt_m_ast_OpaqueTypeDecl)
 BATT_DECLARE_SLICE(m_ast_EffectDecl, batt_m_ast_EffectDecl)
+BATT_DECLARE_SLICE(m_ast_ExternCDecl, batt_m_ast_ExternCDecl)
 BATT_DECLARE_SLICE(m_ast_EntryDecl, batt_m_ast_EntryDecl)
 BATT_DECLARE_SLICE(m_ast_OperationDecl, batt_m_ast_OperationDecl)
+BATT_DECLARE_SLICE(m_ast_EffectFile, batt_m_ast_EffectFile)
 BATT_DECLARE_SLICE(m_ast_PlatformFile, batt_m_ast_PlatformFile)
 BATT_DECLARE_SLICE(m_ast_Block, batt_m_ast_Block)
 BATT_DECLARE_SLICE(m_ast_LetStmt, batt_m_ast_LetStmt)
@@ -127,7 +131,7 @@ BATT_DECLARE_SLICE(m_ast_CallArg, batt_m_ast_CallArg)
 BATT_DECLARE_SLICE(m_ast_CallExpr, batt_m_ast_CallExpr)
 BATT_DECLARE_SLICE(m_ast_EmbedExpr, batt_m_ast_EmbedExpr)
 BATT_DECLARE_SLICE(m_ast_OptTypeExpr, batt_m_ast_OptTypeExpr)
-BATT_DECLARE_SLICE(m_ast_PlatformDecl, batt_m_ast_PlatformDecl)
+BATT_DECLARE_SLICE(m_ast_EffectItem, batt_m_ast_EffectItem)
 BATT_DECLARE_SLICE(m_ast_AssignTarget, batt_m_ast_AssignTarget)
 BATT_DECLARE_SLICE(m_ast_ElseBranch, batt_m_ast_ElseBranch)
 BATT_DECLARE_SLICE(m_ast_Stmt, batt_m_ast_Stmt)
@@ -218,9 +222,18 @@ struct batt_m_ast_EffectDecl {
     batt_m_diag_Pos pos;
     batt_text name;
 };
+struct batt_m_ast_ExternCDecl {
+    batt_m_diag_Pos pos;
+    batt_text code;
+};
+struct batt_m_ast_EffectFile {
+    batt_text filename;
+    batt_slice_m_ast_EffectItem decls;
+};
 struct batt_m_ast_PlatformFile {
     batt_text filename;
-    batt_slice_m_ast_PlatformDecl decls;
+    batt_slice_m_ast_UseDecl uses;
+    batt_slice_m_ast_EntryDecl entries;
 };
 struct batt_m_ast_Block {
     batt_m_diag_Pos pos;
@@ -491,25 +504,25 @@ struct batt_m_ast_SliceExpr {
     batt_m_ast_OptExpr low;
     batt_m_ast_OptExpr high;
 };
-typedef enum batt_m_ast_PlatformDecl_tag : int32_t {
-    batt_m_ast_PlatformDecl_tag_OpaqueType = 0,
-    batt_m_ast_PlatformDecl_tag_Effect = 1,
-    batt_m_ast_PlatformDecl_tag_RefinedType = 2,
-    batt_m_ast_PlatformDecl_tag_Struct = 3,
-    batt_m_ast_PlatformDecl_tag_Enum = 4,
-    batt_m_ast_PlatformDecl_tag_Entry = 5,
-    batt_m_ast_PlatformDecl_tag_Operation = 6,
-} batt_m_ast_PlatformDecl_tag;
-struct batt_m_ast_PlatformDecl {
-    batt_m_ast_PlatformDecl_tag tag;
+typedef enum batt_m_ast_EffectItem_tag : int32_t {
+    batt_m_ast_EffectItem_tag_OpaqueType = 0,
+    batt_m_ast_EffectItem_tag_Effect = 1,
+    batt_m_ast_EffectItem_tag_RefinedType = 2,
+    batt_m_ast_EffectItem_tag_Struct = 3,
+    batt_m_ast_EffectItem_tag_Enum = 4,
+    batt_m_ast_EffectItem_tag_Operation = 5,
+    batt_m_ast_EffectItem_tag_ExternC = 6,
+} batt_m_ast_EffectItem_tag;
+struct batt_m_ast_EffectItem {
+    batt_m_ast_EffectItem_tag tag;
     union {
         batt_m_ast_OpaqueTypeDecl OpaqueType;
         batt_m_ast_EffectDecl Effect;
         batt_m_ast_RefinedTypeDecl RefinedType;
         batt_m_ast_StructDecl Struct;
         batt_m_ast_EnumDecl Enum;
-        batt_m_ast_EntryDecl Entry;
         batt_m_ast_OperationDecl Operation;
+        batt_m_ast_ExternCDecl ExternC;
     } data;
 };
 typedef enum batt_m_ast_AssignTarget_tag : int32_t {

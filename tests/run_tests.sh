@@ -79,7 +79,7 @@ while IFS= read -r f; do
     if ! "$BATT" parse "$f" > /dev/null 2>&1; then
         fail "parse $f"
     fi
-done < <(find "$ROOT/compiler" "$ROOT/examples" "$ROOT/platforms" -type f \( -name '*.bt' -o -name '*.btp' -o -name '*.bh' -o -name '*.bhp' -o -name '*.bp' \) | sort)
+done < <(find "$ROOT/compiler" "$ROOT/effects" "$ROOT/examples" "$ROOT/platforms" -type f -name '*.bt' | sort)
 if [ "$file_cnt" -ge 40 ]; then
     pass "parse all $file_cnt repo batt files"
 else
@@ -105,14 +105,14 @@ check_parse_err "invalid_escape" ".bt" 'fn f() -> text { return "a\\qb" }\n' "in
 check_parse_err "standalone_cr" ".bt" 'fn f() {}\r' "standalone CR"
 check_parse_err "unterminated_str" ".bt" 'fn f() -> text { return "abc\n}\n' "unterminated string"
 check_parse_err "mut_no_ref" ".bt" 'fn f(x: mut i64) {}\n' "'mut' type requires pointer"
-check_parse_err "bad_bp" ".bp" 'let x = 1\n' "expected platform declaration"
+check_parse_err "bad_platform" ".platform.bt" 'let x = 1\n' "expected platform entry declaration"
 check_parse_err "bt_with_platform" ".bt" 'platform sys\nfn f() -> i64 { return 0 }\n' "pure source '.bt' cannot declare 'platform'"
-check_parse_err "bh_with_platform" ".bh" 'platform sys\nfn f() -> i64\n' "pure header '.bh' cannot declare 'platform'"
-check_parse_err "btp_no_platform" ".btp" 'fn f() -> i64 { return 0 }\n' "platform source '.btp' must declare 'platform <name>'"
-check_parse_err "bhp_no_platform" ".bhp" 'fn f() -> i64\n' "platform header '.bhp' must declare 'platform <name>'"
+check_parse_err "h_bt_with_platform" ".h.bt" 'platform sys\nfn f() -> i64\n' "pure header '.h.bt' cannot declare 'platform'"
+check_parse_err "p_bt_no_platform" ".p.bt" 'fn f() -> i64 { return 0 }\n' "platform source '.p.bt' must declare 'platform <name>'"
+check_parse_err "ph_bt_no_platform" ".ph.bt" 'fn f() -> i64\n' "platform header '.ph.bt' must declare 'platform <name>'"
 
 make_sys_pkg() {
-    local dir="$1" entry="${2:-main.btp}"
+    local dir="$1" entry="${2:-main.p.bt}"
     mkdir -p "$dir"
     cat > "$dir/batt.toml" <<EOF
 [package]
@@ -131,11 +131,11 @@ EOF
 
 echo "=== 3. Manifest & Module Loader ==="
 load_out="$("$BATT" load "$ROOT/compiler")"
-assert_contains "load compiler" "$load_out" "platform sys (0.3.0): 38 modules"
-if grep -rn '^platform ' "$ROOT/compiler" --include='*.bh' --include='*.bt' --include='*.bhp' --include='*.btp' | grep -v '/main\.btp:'; then
+assert_contains "load compiler" "$load_out" "platform sys (0.1.0): 40 modules"
+if grep -rn '^platform ' "$ROOT/compiler" --include='*.bt' | grep -v '/main\.p\.bt:'; then
     fail "compiler purity (non-main module declares platform)"
 else
-    pass "compiler purity (only main.btp declares platform)"
+    pass "compiler purity (only main.p.bt declares platform)"
 fi
 assert_contains "load compiler codegen" "$load_out" "  codegen (6 files)"
 
@@ -144,13 +144,16 @@ assert_contains "load loc" "$loc_load_out" "platform loc (0.1.0): 2 modules"
 
 plat_hdr_out="$("$BATT" emit "$ROOT/platforms/sys")"
 assert_contains "emit platform package header" "$plat_hdr_out" "batt_app_main"
+eff_hdr_out="$("$BATT" emit "$ROOT/effects/cli")"
+assert_contains "emit effect package header (op)" "$eff_hdr_out" "batt_cli_Cli_println"
+assert_contains "emit effect package header (extern C)" "$eff_hdr_out" "batt_cli_create"
 
-make_sys_pkg "$WORK/cyc" "main.btp"
-printf 'use b\nfn fa() -> i64\n' > "$WORK/cyc/a.bh"
+make_sys_pkg "$WORK/cyc" "main.p.bt"
+printf 'use b\nfn fa() -> i64\n' > "$WORK/cyc/a.h.bt"
 printf 'fn fa() -> i64 { return 1 }\n' > "$WORK/cyc/a.bt"
-printf 'use a\nfn fb() -> i64\n' > "$WORK/cyc/b.bh"
+printf 'use a\nfn fb() -> i64\n' > "$WORK/cyc/b.h.bt"
 printf 'fn fb() -> i64 { return 2 }\n' > "$WORK/cyc/b.bt"
-printf 'platform sys\nuse a\nfn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }\n' > "$WORK/cyc/main.btp"
+printf 'platform sys\nuse a\nfn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }\n' > "$WORK/cyc/main.p.bt"
 set +e
 cyc_out="$("$BATT" load "$WORK/cyc" 2>&1)"
 cyc_rc=$?
@@ -199,9 +202,9 @@ name = "mylib"
 version = "0.1.0"
 kind = "lib"
 EOF
-printf 'fn dbl(x: i64) -> i64\n' > "$WORK/mylib/helper.bh"
+printf 'fn dbl(x: i64) -> i64\n' > "$WORK/mylib/helper.h.bt"
 printf 'fn dbl(x: i64) -> i64 { return x * 2 }\n' > "$WORK/mylib/helper.bt"
-printf 'fn quad(x: i64) -> i64\n' > "$WORK/mylib/math.bh"
+printf 'fn quad(x: i64) -> i64\n' > "$WORK/mylib/math.h.bt"
 printf 'use helper\nfn quad(x: i64) -> i64 { return helper.dbl(helper.dbl(x)) }\n' > "$WORK/mylib/math.bt"
 cat > "$WORK/lib_app/batt.toml" <<EOF
 [package]
@@ -210,7 +213,7 @@ version = "0.1.0"
 kind = "app"
 
 [app]
-entry = "main.btp"
+entry = "main.p.bt"
 platform = "sys"
 
 [dependencies.sys]
@@ -219,12 +222,12 @@ path = "$ROOT/platforms/sys"
 [dependencies.mylib]
 path = "../mylib"
 EOF
-cat > "$WORK/lib_app/main.btp" <<'EOF'
+cat > "$WORK/lib_app/main.p.bt" <<'EOF'
 platform sys
 use mylib.math
 use mylib.math as m
 
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     cli->#println("quad=#{math.quad(3)}|#{m.quad(5)}")
     return 0
 }
@@ -233,8 +236,8 @@ lib_out="$("$BATT" run "$WORK/lib_app")"
 assert_contains "external lib pkg use pkg.mod" "$lib_out" "quad=12|20"
 
 # Undeclared external package dependency error
-make_sys_pkg "$WORK/undecl_dep" "main.btp"
-printf 'platform sys\nuse unknown.mod\nfn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }\n' > "$WORK/undecl_dep/main.btp"
+make_sys_pkg "$WORK/undecl_dep" "main.p.bt"
+printf 'platform sys\nuse unknown.mod\nfn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }\n' > "$WORK/undecl_dep/main.p.bt"
 set +e
 ud_out="$("$BATT" check "$WORK/undecl_dep" 2>&1)"
 ud_rc=$?
@@ -253,8 +256,8 @@ echo "=== 4. Type Checker & Static Safety ==="
 check_err() {
     local name="$1" src="$2" want="$3"
     local d="$WORK/c_${name}"
-    make_sys_pkg "$d" "main.btp"
-    printf '%s\n' "$src" > "$d/main.btp"
+    make_sys_pkg "$d" "main.p.bt"
+    printf '%s\n' "$src" > "$d/main.p.bt"
     set +e
     local out
     out="$("$BATT" check "$d" 2>&1)"
@@ -267,13 +270,13 @@ check_err() {
     fi
 }
 check_err "type_mismatch" 'platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let x: i64 = true
     return x
 }' "type mismatch"
 check_err "non_exhaustive" 'platform sys
 enum E { A, B }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let e: E = E.A
     match e {
         E.A => { return 0 }
@@ -281,14 +284,14 @@ fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
     return 1
 }' "non-exhaustive match"
 check_err "unused_effect" 'platform sys
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "unused effect parameter"
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "unused effect parameter"
 check_err "missing_hash" 'platform sys
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     cli->println("hi")
     return 0
 }' "requires '#'"
 check_err "arena_escape_assign" 'platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let mut p: i64* = new 1
     arena { p = new 2 }
     return *p
@@ -296,7 +299,7 @@ fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
 check_err "arena_escape_arg" 'platform sys
 struct Box { p: i64* }
 fn set(b: mut Box*, v: i64) { b->p = new v }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let b: mut Box* = new Box { p: new 1 }
     arena { set(#b, 2) }
     return *(b->p)
@@ -307,25 +310,25 @@ fn bad(p: Buf*) -> i64 {
     let b: Buf = *p
     return b.data[0]
 }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "containing mutable references through read-only reference"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "containing mutable references through read-only reference"
 check_err "value_cycle" 'platform sys
 struct A { b: B }
 struct B { a: A }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "cyclic value type"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cyclic value type"
 check_err "effect_in_contract" 'platform sys
-fn f(cli: mut Cli*;) -> i64
+fn f(cli: mut cli.Cli*;) -> i64
     requires cli->arg_count() >= 0
 { return cli->arg_count() }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "effect operation cannot be called inside a contract"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "effect operation cannot be called inside a contract"
 check_err "interp_ptr" 'platform sys
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let p: i64* = new 42
     cli->#println("#{p}")
     return 0
 }' "cannot interpolate pointer type directly"
 check_err "interp_no_to_text" 'platform sys
 struct Pt { x: i64, y: i64 }
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let p: Pt = Pt { x: 1, y: 2 }
     cli->#println("#{p}")
     return 0
@@ -333,9 +336,9 @@ fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
 check_err "define_inspect" 'platform sys
 struct Pt { x: i64 }
 fn Pt.inspect() -> text { return "x" }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "'inspect' is a reserved built-in method"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "'inspect' is a reserved built-in method"
 check_err "inspect_effect" 'platform sys
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = cli->inspect()
     cli->#println(s)
     return 0
@@ -344,39 +347,39 @@ check_err "interp_in_contract" 'platform sys
 fn f(x: i64) -> i64
     requires "#{x}".len() > 0
 { return x }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "string interpolation is not allowed inside a contract"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "string interpolation is not allowed inside a contract"
 check_err "multiline_tpl_same_line" 'platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = """hello
     """
     return s.len()
 }' "multiline string must start with a newline"
 check_err "multiline_raw_same_line" "platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = '''hello
     '''
     return s.len()
 }" "multiline string must start with a newline"
 check_err "multiline_tpl_bad_indent" 'platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = """
   too_short
     """
     return s.len()
 }' "multiline string line has insufficient indentation"
 check_err "multiline_raw_bad_indent" "platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = '''
   too_short
     '''
     return s.len()
 }" "multiline string line has insufficient indentation"
 check_err "multiline_tpl_unterminated" 'platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = """
     hello' "unterminated multiline string literal"
 check_err "multiline_raw_unterminated" "platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = '''
     hello" "unterminated multiline string literal"
 check_err "match_wildcard_not_last" 'platform sys
@@ -388,7 +391,7 @@ fn f(e: E) -> i64 {
     }
     return 2
 }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "wildcard '_' must be the last match arm"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "wildcard '_' must be the last match arm"
 check_err "match_wildcard_unreachable" 'platform sys
 enum E { A, B }
 fn f(e: E) -> i64 {
@@ -399,7 +402,7 @@ fn f(e: E) -> i64 {
     }
     return 3
 }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "unreachable wildcard '_' in match"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "unreachable wildcard '_' in match"
 check_err "match_or_bind" 'platform sys
 enum E { A(i64), B(i64), C }
 fn f(e: E) -> i64 {
@@ -409,7 +412,7 @@ fn f(e: E) -> i64 {
     }
     return 0
 }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "cannot bind variable in OR match pattern"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cannot bind variable in OR match pattern"
 check_err "match_or_dup" 'platform sys
 enum E { A, B, C }
 fn f(e: E) -> i64 {
@@ -419,7 +422,7 @@ fn f(e: E) -> i64 {
     }
     return 0
 }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "duplicate match arm"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "duplicate match arm"
 check_err "let_else_no_diverge" 'platform sys
 enum Res { Ok(i64), Err(text) }
 fn f(r: Res) -> i64 {
@@ -428,7 +431,7 @@ fn f(r: Res) -> i64 {
     }
     return x
 }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "let ... else block must diverge"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "let ... else block must diverge"
 check_err "let_else_arm_no_diverge" 'platform sys
 enum Res { Ok(i64), Err(text) }
 fn f(r: Res) -> i64 {
@@ -437,7 +440,7 @@ fn f(r: Res) -> i64 {
     }
     return x
 }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "let ... else arm must diverge"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "let ... else arm must diverge"
 check_err "let_else_non_exhaustive" 'platform sys
 enum Res { Ok(i64), NotFound, IoError }
 fn f(r: Res) -> i64 {
@@ -446,7 +449,7 @@ fn f(r: Res) -> i64 {
     }
     return x
 }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "non-exhaustive let ... else"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "non-exhaustive let ... else"
 check_err "let_else_dup" 'platform sys
 enum Res { Ok(i64), Err(text) }
 fn f(r: Res) -> i64 {
@@ -456,7 +459,7 @@ fn f(r: Res) -> i64 {
     }
     return x
 }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "duplicate match arm"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "duplicate match arm"
 check_err "if_let_type_mismatch" 'platform sys
 enum A { X }
 enum B { Y }
@@ -464,7 +467,7 @@ fn f(a: A) -> i64 {
     if let B.Y = a { return 1 }
     return 0
 }
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }' "if let pattern type does not match target enum"
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "if let pattern type does not match target enum"
 
 echo "=== 5. Examples & Runtime Checks ==="
 hello_out="$("$BATT" run "$ROOT/examples/hello")"
@@ -473,15 +476,15 @@ assert_eq "run hello" "$hello_out" "Hello, world!"
 loc_out="$("$BATT" run "$ROOT/examples/loc" -- "$ROOT/examples/hello")"
 assert_contains "run loc" "$loc_out" "Total"
 
-make_sys_pkg "$WORK/rtcheck" "main.btp"
-cat > "$WORK/rtcheck/main.btp" <<'EOF'
+make_sys_pkg "$WORK/rtcheck" "main.p.bt"
+cat > "$WORK/rtcheck/main.p.bt" <<'EOF'
 platform sys
 fn positive(n: i64) -> i64
     requires n > 0
 {
     return n
 }
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let a: i64 = positive(-1)
     let xs: i64[] = new [10, 20]
     if cli->arg_count() > 0 && cli->arg(0).eq("oob") {
@@ -529,8 +532,8 @@ else
 fi
 
 # String escapes, interpolation, to_text(), and inspect()
-make_sys_pkg "$WORK/str_interp" "main.btp"
-cat > "$WORK/str_interp/main.btp" <<'EOF'
+make_sys_pkg "$WORK/str_interp" "main.p.bt"
+cat > "$WORK/str_interp/main.p.bt" <<'EOF'
 platform sys
 
 enum Color { Red, Blue }
@@ -549,7 +552,7 @@ fn Point.to_text() -> text {
     return self->inspect()
 }
 
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     // 1. Escapes
     let esc: text = "a\tb\"c\\d\#{x}"
     cli->#println("esc=#{esc}")
@@ -583,8 +586,8 @@ assert_contains "str interp struct & nested" "$interp_out" 'pt=Point { x: 1, y: 
 assert_contains "builtin inspect" "$interp_out" 'insp=Color.Blue|Opt.None|Opt.Some(9)|[10, 20]|Point { x: 1, y: 2 }|"a\nb"'
 
 # Match wildcard (_) and OR patterns (|)
-make_sys_pkg "$WORK/match_ext" "main.btp"
-cat > "$WORK/match_ext/main.btp" <<'EOF'
+make_sys_pkg "$WORK/match_ext" "main.p.bt"
+cat > "$WORK/match_ext/main.p.bt" <<'EOF'
 platform sys
 
 enum Kind {
@@ -616,7 +619,7 @@ fn classify_val(v: Val) -> text {
     }
 }
 
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     cli->#println("#{classify_kind(Kind.A)}|#{classify_kind(Kind.B)}|#{classify_kind(Kind.C)}|#{classify_kind(Kind.D)}")
     cli->#println("#{classify_val(Val.Int(7))}|#{classify_val(Val.Text("hi"))}|#{classify_val(Val.Bool(true))}|#{classify_val(Val.Empty)}")
     return 0
@@ -627,8 +630,8 @@ assert_contains "match wildcard and or int enum" "$match_out" "ab|ab|other|other
 assert_contains "match or tagged enum" "$match_out" "int:7|tb|tb|empty"
 
 # let ... else (block & arm forms) and if let
-make_sys_pkg "$WORK/let_else" "main.btp"
-cat > "$WORK/let_else/main.btp" <<'EOF'
+make_sys_pkg "$WORK/let_else" "main.p.bt"
+cat > "$WORK/let_else/main.p.bt" <<'EOF'
 platform sys
 
 enum Res {
@@ -675,7 +678,7 @@ fn describe_res_if_let(r: Res) -> text {
     }
 }
 
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     cli->#println("blk=#{unwrap_block(Res.Ok(5))}|#{unwrap_block(Res.NotFound)}|#{unwrap_block(Res.Err("x"))}")
     cli->#println("arm=#{unwrap_arms(Res.Ok(9))}|#{unwrap_arms(Res.NotFound)}|#{unwrap_arms(Res.Err("boom"))}")
     cli->#println("ifl=#{describe_opt(Opt.Some(3))}|#{describe_opt(Opt.None)}|#{describe_res_if_let(Res.Ok(1))}|#{describe_res_if_let(Res.Err("e"))}|#{describe_res_if_let(Res.NotFound)}")
@@ -701,11 +704,11 @@ assert_contains "if let and else if let" "$le_out" "ifl=some:3|none|ok:1|err:e|n
 assert_contains "let else continue in loop" "$le_out" "sum=10"
 
 # Multiline template ("""...""") and raw ('''...''') strings
-make_sys_pkg "$WORK/multiline_str" "main.btp"
-cat > "$WORK/multiline_str/main.btp" <<'EOF'
+make_sys_pkg "$WORK/multiline_str" "main.p.bt"
+cat > "$WORK/multiline_str/main.p.bt" <<'EOF'
 platform sys
 
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let name: text = "batt"
     let n: i64 = 3
     let tpl: text = """
@@ -746,12 +749,12 @@ assert_contains "multiline raw" "$ml_out" 'raw="#include <stdio.h>\nint f(void) 
 assert_contains "multiline nested" "$ml_out" 'nested="outer=inner=3!"'
 
 # embed "path" as text / as u8[]
-make_sys_pkg "$WORK/emb_ok" "main.btp"
+make_sys_pkg "$WORK/emb_ok" "main.p.bt"
 mkdir -p "$WORK/emb_ok/assets"
 printf 'hello embed\nline2' > "$WORK/emb_ok/assets/msg.txt"
 printf '\x00\x01\xff\xfe' > "$WORK/emb_ok/assets/raw.bin"
 : > "$WORK/emb_ok/assets/empty.txt"
-cat > "$WORK/emb_ok/main.btp" <<'EOF'
+cat > "$WORK/emb_ok/main.p.bt" <<'EOF'
 platform sys
 
 fn get_from_arena() -> text {
@@ -760,7 +763,7 @@ fn get_from_arena() -> text {
     }
 }
 
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let t: text = get_from_arena()
     let b: u8[] = embed "assets/raw.bin" as u8[]
     let e1: text = embed "assets/empty.txt" as text
@@ -774,26 +777,26 @@ assert_contains "embed text bytes empty arena" "$emb_out" 't="hello embed\nline2
 
 # embed error cases: missing file, parent traversal (..), invalid UTF-8 as text
 check_err "embed_missing" 'platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = embed "assets/nope.txt" as text
     return s.len()
 }' "embedded file not found"
 check_err "embed_parent" 'platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = embed "../secret.txt" as text
     return s.len()
 }' "no leading '/' or '..'"
 check_err "embed_abs" 'platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = embed "/etc/hosts" as text
     return s.len()
 }' "no leading '/' or '..'"
 
-make_sys_pkg "$WORK/emb_bad_utf8" "main.btp"
+make_sys_pkg "$WORK/emb_bad_utf8" "main.p.bt"
 printf '\xff\xfe' > "$WORK/emb_bad_utf8/bad.bin"
-cat > "$WORK/emb_bad_utf8/main.btp" <<'EOF'
+cat > "$WORK/emb_bad_utf8/main.p.bt" <<'EOF'
 platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = embed "bad.bin" as text
     return s.len()
 }
@@ -809,11 +812,11 @@ else
 fi
 
 # for loop (slice, index+elem, text, ..<, ..=, continue/break, _)
-make_sys_pkg "$WORK/for_loop" "main.btp"
-cat > "$WORK/for_loop/main.btp" <<'EOF'
+make_sys_pkg "$WORK/for_loop" "main.p.bt"
+cat > "$WORK/for_loop/main.p.bt" <<'EOF'
 platform sys
 
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let xs: i64[] = new [10, 20, 30]
     let mut s1: i64 = 0
     for x in xs {
@@ -852,30 +855,30 @@ for_out="$("$BATT" run "$WORK/for_loop")"
 assert_contains "for loop slice range text" "$for_out" "for=60|80|7|7|0|201"
 
 check_err "for_range_two_vars" 'platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     for i, j in 0..<3 { return i + j }
     return 0
 }' "for range loop takes only one loop variable"
 check_err "for_bad_target" 'platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     for x in 42 { return x }
     return 0
 }' "for-in target must be a slice, text, or range"
 check_err "for_immutable_var" 'platform sys
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     for i in 0..<3 { i = 5 }
     return 0
 }' "cannot assign to immutable variable"
 
 # Parameterized modules (param T / use mod(T = X) as alias)
-make_sys_pkg "$WORK/param_mod" "main.btp"
-cat > "$WORK/param_mod/item.bh" <<'EOF'
+make_sys_pkg "$WORK/param_mod" "main.p.bt"
+cat > "$WORK/param_mod/item.h.bt" <<'EOF'
 struct Item {
     id: i64,
     label: text,
 }
 EOF
-cat > "$WORK/param_mod/list.bh" <<'EOF'
+cat > "$WORK/param_mod/list.h.bt" <<'EOF'
 param T
 
 struct List {
@@ -915,7 +918,7 @@ fn List.slice() -> T[] {
     return self->data[0:self->used]
 }
 EOF
-cat > "$WORK/param_mod/pair.bh" <<'EOF'
+cat > "$WORK/param_mod/pair.h.bt" <<'EOF'
 param K
 param V
 
@@ -931,14 +934,14 @@ fn make(k: K, v: V) -> Pair {
     return Pair { k: k, v: v }
 }
 EOF
-cat > "$WORK/param_mod/main.btp" <<'EOF'
+cat > "$WORK/param_mod/main.p.bt" <<'EOF'
 platform sys
 use item as it
 use list(T = i64) as ilist
 use list(T = it.Item) as item_list
 use pair(V = i64, K = text) as kv
 
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
+fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let mut nums: ilist.List = ilist.make(2, 0)
     for i in 1..=5 {
         nums.#push(i * 10)
@@ -959,12 +962,12 @@ pm_out="$("$BATT" run "$WORK/param_mod")"
 assert_contains "param module monomorphization" "$pm_out" "pm=150|2|b|k:7"
 
 # Parameterized module error cases: missing type arg, unknown type arg
-make_sys_pkg "$WORK/param_err_missing" "main.btp"
-cp "$WORK/param_mod/list.bh" "$WORK/param_mod/list.bt" "$WORK/param_err_missing/"
-cat > "$WORK/param_err_missing/main.btp" <<'EOF'
+make_sys_pkg "$WORK/param_err_missing" "main.p.bt"
+cp "$WORK/param_mod/list.h.bt" "$WORK/param_mod/list.bt" "$WORK/param_err_missing/"
+cat > "$WORK/param_err_missing/main.p.bt" <<'EOF'
 platform sys
 use list
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
 EOF
 set +e
 pm_miss_out="$("$BATT" check "$WORK/param_err_missing" 2>&1)"
@@ -976,12 +979,12 @@ else
     fail "param module missing arg error" "expected error"
 fi
 
-make_sys_pkg "$WORK/param_err_unknown" "main.btp"
-cp "$WORK/param_mod/list.bh" "$WORK/param_mod/list.bt" "$WORK/param_err_unknown/"
-cat > "$WORK/param_err_unknown/main.btp" <<'EOF'
+make_sys_pkg "$WORK/param_err_unknown" "main.p.bt"
+cp "$WORK/param_mod/list.h.bt" "$WORK/param_mod/list.bt" "$WORK/param_err_unknown/"
+cat > "$WORK/param_err_unknown/main.p.bt" <<'EOF'
 platform sys
 use list(U = i64)
-fn app_main(_: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 { return 0 }
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
 EOF
 set +e
 pm_unk_out="$("$BATT" check "$WORK/param_err_unknown" 2>&1)"
@@ -993,39 +996,39 @@ else
     fail "param module unknown arg error" "expected error"
 fi
 
-# Platform module (.bhp + .btp/ with mixed .btp and pure .bt) + purity enforcement + effect-only C ops
-make_sys_pkg "$WORK/plat_mod" "main.btp"
-cat > "$WORK/plat_mod/io.bhp" <<'EOF'
+# Platform module (.ph.bt + .p.bt/ with mixed .p.bt and pure .bt) + purity enforcement + effect-only C ops
+make_sys_pkg "$WORK/plat_mod" "main.p.bt"
+cat > "$WORK/plat_mod/io.ph.bt" <<'EOF'
 platform sys
-fn greet(cli: mut Cli*; name: text)
+fn greet(c: mut cli.Cli*; name: text)
 EOF
-mkdir -p "$WORK/plat_mod/io.btp"
-cat > "$WORK/plat_mod/io.btp/fmt.bt" <<'EOF'
+mkdir -p "$WORK/plat_mod/io.p.bt"
+cat > "$WORK/plat_mod/io.p.bt/fmt.bt" <<'EOF'
 fn format_msg(name: text) -> text {
     return "hello, #{name}!"
 }
 EOF
-cat > "$WORK/plat_mod/io.btp/greet.btp" <<'EOF'
+cat > "$WORK/plat_mod/io.p.bt/greet.p.bt" <<'EOF'
 platform sys
-fn greet(cli: mut Cli*; name: text) {
-    cli->#println(format_msg(name))
+fn greet(c: mut cli.Cli*; name: text) {
+    c->#println(format_msg(name))
 }
 EOF
-cat > "$WORK/plat_mod/main.btp" <<'EOF'
+cat > "$WORK/plat_mod/main.p.bt" <<'EOF'
 platform sys
 use io
-fn app_main(cli: mut Cli*, _: mut Fs*, _: mut Proc*, _: mut Env*;) -> i64 {
-    io.greet(#cli; "btp")
+fn app_main(c: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    io.greet(#c; "p.bt")
     return 0
 }
 EOF
 plat_mod_out="$("$BATT" run "$WORK/plat_mod")"
-assert_contains "bhp/btp mixed module" "$plat_mod_out" "hello, btp!"
+assert_contains "ph.bt/p.bt mixed module" "$plat_mod_out" "hello, p.bt!"
 
-# Pure .bt inside .btp/ cannot reference platform types
+# Pure .bt inside .p.bt/ cannot reference effect types
 cp -r "$WORK/plat_mod" "$WORK/plat_mod_leak"
-cat > "$WORK/plat_mod_leak/io.btp/fmt.bt" <<'EOF'
-fn format_msg(cli: mut Cli*; name: text) -> text {
+cat > "$WORK/plat_mod_leak/io.p.bt/fmt.bt" <<'EOF'
+fn format_msg(c: mut cli.Cli*; name: text) -> text {
     return "hello, #{name}!"
 }
 EOF
@@ -1034,26 +1037,42 @@ leak_out="$("$BATT" check "$WORK/plat_mod_leak" 2>&1)"
 leak_rc=$?
 set -e
 if [ "$leak_rc" -ne 0 ]; then
-    assert_contains "pure bt inside btp dir rejects platform type" "$leak_out" "undefined type 'Cli'"
+    assert_contains "pure bt inside p.bt dir rejects effect type" "$leak_out" "undefined module or effect alias 'cli'"
 else
-    fail "pure bt inside btp dir rejects platform type" "expected error"
+    fail "pure bt inside p.bt dir rejects effect type" "expected error"
 fi
 
-# Conflicting .bh and .bhp in same dir
+# Conflicting .h.bt and .ph.bt in same dir
 cp -r "$WORK/plat_mod" "$WORK/plat_mod_conflict"
-printf 'fn foo() -> i64\n' > "$WORK/plat_mod_conflict/io.bh"
+printf 'fn foo() -> i64\n' > "$WORK/plat_mod_conflict/io.h.bt"
 set +e
 conf_out="$("$BATT" check "$WORK/plat_mod_conflict" 2>&1)"
 conf_rc=$?
 set -e
 if [ "$conf_rc" -ne 0 ]; then
-    assert_contains "conflicting bh and bhp error" "$conf_out" "conflicting module headers 'io.bh' and 'io.bhp'"
+    assert_contains "conflicting h.bt and ph.bt error" "$conf_out" "conflicting module headers 'io.h.bt' and 'io.ph.bt'"
 else
-    fail "conflicting bh and bhp error" "expected error"
+    fail "conflicting h.bt and ph.bt error" "expected error"
 fi
 
-# Platform operation on OpaqueType is rejected (C ops only on effect types)
-mkdir -p "$WORK/op_opaque/plat"
+# Effect operation on OpaqueType is rejected (C ops only on effect types)
+mkdir -p "$WORK/op_opaque/eff" "$WORK/op_opaque/plat"
+cat > "$WORK/op_opaque/eff/batt.toml" <<'EOF'
+[package]
+name = "op_eff"
+version = "0.1.0"
+kind = "effect"
+
+[effect]
+def = "op_eff.effect.bt"
+impl = ["dummy.c"]
+EOF
+cat > "$WORK/op_opaque/eff/op_eff.effect.bt" <<'EOF'
+type Handle
+effect Cli
+fn Handle.bad() -> i64
+EOF
+printf '' > "$WORK/op_opaque/eff/dummy.c"
 cat > "$WORK/op_opaque/plat/batt.toml" <<'EOF'
 [package]
 name = "op_plat"
@@ -1061,14 +1080,15 @@ version = "0.1.0"
 kind = "platform"
 
 [platform]
-bp = "op_plat.bp"
+def = "op_plat.platform.bt"
 impl = ["dummy.c"]
+
+[dependencies.op_eff]
+path = "../eff"
 EOF
-cat > "$WORK/op_opaque/plat/op_plat.bp" <<'EOF'
-type Handle
-effect Cli
-entry fn app_main(cli: mut Cli*;) -> i64
-fn Handle.bad() -> i64
+cat > "$WORK/op_opaque/plat/op_plat.platform.bt" <<'EOF'
+use op_eff
+entry fn app_main(c: mut op_eff.Cli*;) -> i64
 EOF
 printf '' > "$WORK/op_opaque/plat/dummy.c"
 cat > "$WORK/op_opaque/batt.toml" <<'EOF'
@@ -1078,15 +1098,15 @@ version = "0.1.0"
 kind = "app"
 
 [app]
-entry = "main.btp"
+entry = "main.p.bt"
 platform = "op_plat"
 
 [dependencies.op_plat]
 path = "plat"
 EOF
-cat > "$WORK/op_opaque/main.btp" <<'EOF'
+cat > "$WORK/op_opaque/main.p.bt" <<'EOF'
 platform op_plat
-fn app_main(_: mut Cli*;) -> i64 { return 0 }
+fn app_main(_: mut op_eff.Cli*;) -> i64 { return 0 }
 EOF
 set +e
 opq_out="$("$BATT" check "$WORK/op_opaque" 2>&1)"
@@ -1117,7 +1137,7 @@ if clang -std=c23 -fsyntax-only -Wall -Wextra -Wpedantic -Wunreachable-code -Wsh
 else
     fail "generated C23 strict zero warnings"
 fi
-if grep -En '\(void\)|\bNULL\b|_Alignof\b|<stdbool\.h>|maybe_unused' "$WORK"/s1_out/*.c "$WORK"/s1_out/*.h "$ROOT/platforms/sys/impl/sys.c"; then
+if grep -En '\(void\)|\bNULL\b|_Alignof\b|<stdbool\.h>|maybe_unused' "$WORK"/s1_out/*.c "$WORK"/s1_out/*.h "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c"; then
     fail "generated C23 hygiene (legacy C99/C11 idiom or maybe_unused found)"
 else
     pass "generated C23 hygiene (zero (void), NULL, _Alignof, stdbool.h, maybe_unused)"
@@ -1129,14 +1149,14 @@ if [ -z "$CLANG_TIDY_BIN" ] && command -v brew >/dev/null 2>&1; then
         CLANG_TIDY_BIN="$BREW_CT"
     fi
 fi
-if [ -n "$CLANG_TIDY_BIN" ] && "$CLANG_TIDY_BIN" --config-file="$ROOT/.clang-tidy" "$WORK"/s1_out/*.c "$ROOT/platforms/sys/impl/sys.c" -- -std=c23 -I "$WORK/s1_out" >/dev/null 2>&1; then
+if [ -n "$CLANG_TIDY_BIN" ] && "$CLANG_TIDY_BIN" --config-file="$ROOT/.clang-tidy" "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" -- -std=c23 -I "$WORK/s1_out" >/dev/null 2>&1; then
     pass "generated C23 clang-tidy (zero warnings)"
 else
     fail "generated C23 clang-tidy"
 fi
 if command -v cppcheck >/dev/null 2>&1 && \
-   cppcheck --quiet --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I "$WORK/s1_out" "$WORK"/s1_out/*.c "$ROOT/platforms/sys/impl/sys.c" && \
-   cppcheck --quiet --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I "$WORK/s1_out" "$ROOT/platforms/sys/impl/sys.c"; then
+   cppcheck --quiet --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I "$WORK/s1_out" "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" && \
+   cppcheck --quiet --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I "$WORK/s1_out" "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c"; then
     pass "generated C23 cppcheck (zero warnings)"
 else
     fail "generated C23 cppcheck"

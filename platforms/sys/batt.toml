@@ -1,8 +1,20 @@
 [package]
 name = "sys"
-version = "0.3.0"
+version = "0.1.0"
 kind = "platform"
 
 [platform]
-bp = "sys.bp"
+def = "sys.platform.bt"
 impl = ["impl/sys.c"]
+
+[dependencies.cli]
+path = "../../effects/cli"
+
+[dependencies.fs]
+path = "../../effects/fs"
+
+[dependencies.proc]
+path = "../../effects/proc"
+
+[dependencies.env]
+path = "../../effects/env"

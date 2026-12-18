@@ -4,5 +4,8 @@ version = "0.1.0"
 kind = "platform"
 
 [platform]
-bp = "hello.bp"
+def = "hello.platform.bt"
 impl = ["impl/hello.c"]
+
+[dependencies.cli]
+path = "../../../effects/cli"

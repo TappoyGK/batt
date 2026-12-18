@@ -4,5 +4,8 @@ version = "0.1.0"
 kind = "platform"
 
 [platform]
-bp = "loc.bp"
+def = "loc.platform.bt"
 impl = ["impl/loc.c"]
+
+[dependencies.loc_io]
+path = "effect"

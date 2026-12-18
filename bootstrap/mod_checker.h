@@ -13,6 +13,7 @@ typedef struct batt_m_checker_OpInfo batt_m_checker_OpInfo;
 typedef struct batt_m_checker_NamedType batt_m_checker_NamedType;
 typedef struct batt_m_checker_EntryInfo batt_m_checker_EntryInfo;
 typedef struct batt_m_checker_FuncInfo batt_m_checker_FuncInfo;
+typedef struct batt_m_checker_EffectInfo batt_m_checker_EffectInfo;
 typedef struct batt_m_checker_ModuleInfo batt_m_checker_ModuleInfo;
 typedef struct batt_m_checker_CheckedProgram batt_m_checker_CheckedProgram;
 typedef enum batt_m_checker_TypeKind : int32_t {
@@ -37,6 +38,7 @@ BATT_DECLARE_SLICE(m_checker_OpInfo, batt_m_checker_OpInfo)
 BATT_DECLARE_SLICE(m_checker_NamedType, batt_m_checker_NamedType)
 BATT_DECLARE_SLICE(m_checker_EntryInfo, batt_m_checker_EntryInfo)
 BATT_DECLARE_SLICE(m_checker_FuncInfo, batt_m_checker_FuncInfo)
+BATT_DECLARE_SLICE(m_checker_EffectInfo, batt_m_checker_EffectInfo)
 BATT_DECLARE_SLICE(m_checker_ModuleInfo, batt_m_checker_ModuleInfo)
 BATT_DECLARE_SLICE(m_checker_CheckedProgram, batt_m_checker_CheckedProgram)
 BATT_DECLARE_SLICE(m_checker_TypeKind, batt_m_checker_TypeKind)
@@ -113,6 +115,12 @@ struct batt_m_checker_FuncInfo {
     bool is_public;
     int64_t entry_idx;
 };
+struct batt_m_checker_EffectInfo {
+    batt_text pkg_name;
+    batt_text alias;
+    batt_m_loader_LoadedEffect eff_ast;
+    batt_slice_i64 type_ids;
+};
 struct batt_m_checker_ModuleInfo {
     batt_text name;
     batt_m_loader_Module mod_ast;
@@ -123,6 +131,7 @@ struct batt_m_checker_ModuleInfo {
 };
 struct batt_m_checker_CheckedProgram {
     batt_m_ast_PlatformFile platform_file;
+    batt_slice_m_checker_EffectInfo effects;
     batt_m_ast_SourceFile source_file;
     batt_slice_m_checker_NamedType types;
     batt_slice_i64 platform_type_ids;
@@ -145,5 +154,5 @@ struct batt_m_checker_CheckResult {
     } data;
 };
 
-extern batt_m_checker_CheckResult batt_m_checker_check_program(batt_arena *arena, batt_m_ast_PlatformFile pf, batt_slice_m_loader_Module mods, batt_m_ast_SourceFile sf, batt_slice_m_loader_EmbedAsset embeds);
+extern batt_m_checker_CheckResult batt_m_checker_check_program(batt_arena *arena, batt_m_ast_PlatformFile pf, batt_slice_m_loader_LoadedEffect effects, batt_slice_m_loader_Module mods, batt_m_ast_SourceFile sf, batt_slice_m_loader_EmbedAsset embeds);
 

@@ -1,0 +1,6 @@
+platform hello
+
+fn cli_main(c: mut cli.Cli*;) -> i64 {
+    c->#println("Hello, world!")
+    return 0
+}

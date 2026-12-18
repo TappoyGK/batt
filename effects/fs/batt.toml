@@ -1,0 +1,8 @@
+[package]
+name = "fs"
+version = "0.1.0"
+kind = "effect"
+
+[effect]
+def = "fs.effect.bt"
+impl = ["impl/fs.c"]

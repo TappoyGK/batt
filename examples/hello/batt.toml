@@ -4,7 +4,7 @@ version = "0.1.0"
 kind = "app"
 
 [app]
-entry = "hello.btp"
+entry = "hello.p.bt"
 platform = "hello"
 
 [dependencies.hello]

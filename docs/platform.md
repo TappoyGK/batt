@@ -1,6 +1,6 @@
 # batt パッケージマニフェスト（`batt.toml`）とプラットフォーム
 
-batt では、アプリケーション（`app`）、ライブラリ（`lib`）、およびプラットフォーム（`platform`）のすべてを共通のマニフェスト **`batt.toml`** で定義する。
+batt では、アプリケーション（`app`）、ライブラリ（`lib`）、プラットフォーム（`platform`）、およびエフェクト（`effect`）のすべてを共通のマニフェスト **`batt.toml`** で定義する。
 
 ## パッケージ種別と `batt.toml`
 
@@ -12,20 +12,28 @@ batt では、アプリケーション（`app`）、ライブラリ（`lib`）�
 | --- | --- | --- |
 | `name` | 必須 | パッケージ名 |
 | `version` | 必須 | パッケージのバージョン（SemVer） |
-| `kind` | 必須 | パッケージ種別（`"app"` / `"lib"` / `"platform"`） |
+| `kind` | 必須 | パッケージ種別（`"app"` / `"lib"` / `"platform"` / `"effect"`） |
 
 ### `[app]` セクション（`kind = "app"` 時必須）
 
 | 項目 | 必須 | 意味 |
 | --- | --- | --- |
-| `entry` | 必須 | エントリ `.btp` ファイルの相対パス（例: `"main.btp"`） |
+| `entry` | 必須 | エントリ `.p.bt` ファイルの相対パス（例: `"main.p.bt"`） |
 | `platform` | 必須 | 使用するプラットフォーム名（`[dependencies.<platform>]` にも宣言必須） |
 
 ### `[platform]` セクション（`kind = "platform"` 時必須）
 
 | 項目 | 必須 | 意味 |
 | --- | --- | --- |
-| `bp` | 必須 | `.bp` ファイルの相対パス |
+| `def` | 必須 | `.platform.bt` ファイルの相対パス（`use` と `entry fn` のみ宣言） |
+| `impl` | 必須 | 実行用 C23 ソースファイルの配列 |
+| `mock` | 任意 | テスト用モック C ソースファイルの配列 |
+
+### `[effect]` セクション（`kind = "effect"` 時必須）
+
+| 項目 | 必須 | 意味 |
+| --- | --- | --- |
+| `def` | 必須 | `.effect.bt` ファイルの相対パス（`effect`・型・操作・`extern C {}` を宣言） |
 | `impl` | 必須 | 実行用 C23 ソースファイルの配列 |
 | `mock` | 任意 | テスト用モック C ソースファイルの配列 |
 
@@ -50,11 +58,17 @@ path = "../mylib"
 
 ```text
 <platform-pkg>/
-  batt.toml        # マニフェスト（kind = "platform"）
-  <name>.bp        # プラットフォーム宣言（必須）
-  impl/            # 実行用 C23 実装（必須）
-  mock/            # テスト用モック（任意）
-  modules/         # プラットフォーム同梱の batt モジュール（任意: *.bh / *.bt / *.bhp / *.btp）
+  batt.toml          # マニフェスト（kind = "platform"）
+  <name>.platform.bt # プラットフォーム宣言（use + entry fn）
+  impl/              # 実行用 C23 エントリ実装（必須）
+  mock/              # テスト用モック（任意）
+  modules/           # プラットフォーム同梱の batt モジュール（任意: *.h.bt / *.bt / *.ph.bt / *.p.bt）
+
+<effect-pkg>/
+  batt.toml          # マニフェスト（kind = "effect"）
+  <name>.effect.bt   # エフェクト宣言（effect・型・操作・extern C {}）
+  impl/              # 実行用 C23 実装（必須）
+  mock/              # テスト用モック（任意）
 ```
 
 #### 外部 C ライブラリを使うプラットフォームの例（`sdl_app/batt.toml`）
@@ -101,7 +115,7 @@ version = "0.1.0"
 kind = "app"
 
 [app]
-entry = "hello.btp"
+entry = "hello.p.bt"
 platform = "hello"
 
 [dependencies.hello]

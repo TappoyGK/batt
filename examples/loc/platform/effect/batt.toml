@@ -1,0 +1,8 @@
+[package]
+name = "loc_io"
+version = "0.1.0"
+kind = "effect"
+
+[effect]
+def = "loc_io.effect.bt"
+impl = ["impl/loc_io.c"]

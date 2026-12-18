@@ -43,6 +43,7 @@ typedef enum batt_m_manifest_PackageKind_tag : int32_t {
     batt_m_manifest_PackageKind_tag_App = 0,
     batt_m_manifest_PackageKind_tag_Lib = 1,
     batt_m_manifest_PackageKind_tag_Platform = 2,
+    batt_m_manifest_PackageKind_tag_Effect = 3,
 } batt_m_manifest_PackageKind_tag;
 struct batt_m_manifest_PackageKind {
     batt_m_manifest_PackageKind_tag tag;
@@ -65,7 +66,7 @@ struct batt_m_manifest_Manifest {
     batt_m_manifest_PackageKind kind;
     batt_text entry_file;
     batt_text platform_name;
-    batt_text bp;
+    batt_text def_file;
     batt_slice_text impl_files;
     batt_slice_text mock_files;
     batt_slice_m_manifest_DepEntry deps;
@@ -109,7 +110,7 @@ extern batt_m_manifest_BuildConfig batt_m_manifest_effective_build(batt_arena *a
 extern batt_slice_text batt_m_manifest_split_fields(batt_arena *arena, batt_text s);
 extern batt_slice_text batt_m_manifest_concat_text_slices(batt_arena *arena, batt_slice_text a, batt_slice_text b);
 extern batt_text batt_m_manifest_entry_path(batt_arena *arena, batt_m_manifest_Manifest m);
-extern batt_text batt_m_manifest_bp_path(batt_arena *arena, batt_m_manifest_Manifest m);
+extern batt_text batt_m_manifest_def_path(batt_arena *arena, batt_m_manifest_Manifest m);
 extern batt_slice_text batt_m_manifest_impl_paths(batt_arena *arena, batt_m_manifest_Manifest m);
 extern batt_text batt_m_manifest_modules_dir(batt_arena *arena, batt_m_manifest_Manifest m);
 

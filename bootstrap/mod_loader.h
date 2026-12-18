@@ -5,6 +5,7 @@
 #include "mod_manifest.h"
 
 typedef struct batt_m_loader_TypeParamBind batt_m_loader_TypeParamBind;
+typedef struct batt_m_loader_LoadedEffect batt_m_loader_LoadedEffect;
 typedef struct batt_m_loader_Module batt_m_loader_Module;
 typedef struct batt_m_loader_EmbedAsset batt_m_loader_EmbedAsset;
 typedef struct batt_m_loader_SourceEntry batt_m_loader_SourceEntry;
@@ -14,6 +15,7 @@ typedef struct batt_m_loader_EmbedSpecResult batt_m_loader_EmbedSpecResult;
 typedef struct batt_m_loader_EmbedAssetResult batt_m_loader_EmbedAssetResult;
 typedef struct batt_m_loader_LoadResult batt_m_loader_LoadResult;
 BATT_DECLARE_SLICE(m_loader_TypeParamBind, batt_m_loader_TypeParamBind)
+BATT_DECLARE_SLICE(m_loader_LoadedEffect, batt_m_loader_LoadedEffect)
 BATT_DECLARE_SLICE(m_loader_Module, batt_m_loader_Module)
 BATT_DECLARE_SLICE(m_loader_EmbedAsset, batt_m_loader_EmbedAsset)
 BATT_DECLARE_SLICE(m_loader_SourceEntry, batt_m_loader_SourceEntry)
@@ -26,6 +28,11 @@ struct batt_m_loader_TypeParamBind {
     batt_text param_name;
     batt_text target_mod;
     batt_m_ast_TypeExpr target_type;
+};
+struct batt_m_loader_LoadedEffect {
+    batt_text pkg_name;
+    batt_text alias;
+    batt_m_ast_EffectFile file;
 };
 struct batt_m_loader_Module {
     batt_text name;

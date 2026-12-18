@@ -133,6 +133,9 @@ batt_text batt_m_token_kind_name(batt_arena *, batt_m_token_Kind k) {
         case batt_m_token_Kind_Param: {
             return BATT_TEXT("param");
         }
+        case batt_m_token_Kind_ExternC: {
+            return BATT_TEXT("extern C");
+        }
         case batt_m_token_Kind_Plus: {
             return BATT_TEXT("+");
         }

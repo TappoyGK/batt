@@ -1,7 +1,10 @@
 use ast
 use checker
+use loader
 
-fn emit_header(pf: ast.PlatformFile, emit_lines: bool) -> text
+fn emit_runtime_only_header(emit_lines: bool) -> text
+fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text
+fn emit_header(pf: ast.PlatformFile, effects: loader.LoadedEffect[], emit_lines: bool) -> text
 fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> text
 fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text
 fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text

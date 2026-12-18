@@ -289,15 +289,15 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
 
     let scnt: i64 = count_module_sources(st->sources, target_m, u.name)
     if scnt > 1 {
-        st->#fail(u.pos, "conflicting module headers '#{u.name}.bh' and '#{u.name}.bhp'")
+        st->#fail(u.pos, "conflicting module headers '#{u.name}.h.bt' and '#{u.name}.ph.bt'")
         return
     }
     let sidx: i64 = find_module_source(st->sources, target_m, u.name)
     if sidx < 0 {
         if target_pkg_key.len() > 0 {
-            st->#fail(u.pos, "module '#{target_pkg_key}.#{u.name}' not found (expected #{u.name}.bh or #{u.name}.bhp in #{target_m.dir})")
+            st->#fail(u.pos, "module '#{target_pkg_key}.#{u.name}' not found (expected #{u.name}.h.bt or #{u.name}.ph.bt in #{target_m.dir})")
         } else {
-            st->#fail(u.pos, "module '#{u.name}' not found (expected #{u.name}.bh or #{u.name}.bhp)")
+            st->#fail(u.pos, "module '#{u.name}' not found (expected #{u.name}.h.bt or #{u.name}.ph.bt)")
         }
         return
     }

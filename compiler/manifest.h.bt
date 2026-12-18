@@ -4,6 +4,7 @@ enum PackageKind {
     App,
     Lib,
     Platform,
+    Effect,
 }
 
 struct DepEntry {
@@ -29,7 +30,7 @@ struct Manifest {
     kind: PackageKind,
     entry_file: text,
     platform_name: text,
-    bp: text,
+    def_file: text,
     impl_files: text[],
     mock_files: text[],
     deps: DepEntry[],
@@ -72,6 +73,6 @@ fn effective_build(m: Manifest, os_name: text) -> BuildConfig
 fn split_fields(s: text) -> text[]
 fn concat_text_slices(a: text[], b: text[]) -> text[]
 fn entry_path(m: Manifest) -> text
-fn bp_path(m: Manifest) -> text
+fn def_path(m: Manifest) -> text
 fn impl_paths(m: Manifest) -> text[]
 fn modules_dir(m: Manifest) -> text
