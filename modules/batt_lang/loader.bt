@@ -455,7 +455,7 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
             }
         }
     }
-    st->visiting.#pop()
+    st->visiting.#drop()
     st->visited.#push(canon)
 
     st->#push_order(Module {

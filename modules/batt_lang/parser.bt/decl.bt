@@ -29,7 +29,7 @@ fn Parser.#parse_type_ref() -> TypeRef {
         return TypeRef { pos: first.pos, module_name: "", name: "" }
     }
     if self->cur().kind == token.Kind.Dot {
-        self->#next()
+        self->#advance()
         let second: token.Token = self->#expect(token.Kind.Ident)
         return TypeRef { pos: first.pos, module_name: first.lit, name: second.lit }
     }
@@ -41,7 +41,7 @@ fn Parser.#parse_type() -> ast.TypeExpr {
     let mut is_mut: bool = false
     if tok.kind == token.Kind.Mut {
         is_mut = true
-        self->#next()
+        self->#advance()
     }
     let tr: TypeRef = self->#parse_type_ref()
     if self->has_err {
@@ -51,10 +51,10 @@ fn Parser.#parse_type() -> ast.TypeExpr {
     let mut is_slice: bool = false
     if self->cur().kind == token.Kind.Star {
         is_ptr = true
-        self->#next()
+        self->#advance()
     } else if self->cur().kind == token.Kind.LBrack {
-        self->#next()
-        self->#expect(token.Kind.RBrack)
+        self->#advance()
+        self->#skip(token.Kind.RBrack)
         if self->has_err {
             return dummy_type(tok.pos)
         }
@@ -79,7 +79,7 @@ fn Parser.#parse_param() -> ast.Param {
     if self->has_err {
         return ast.Param { pos: name_tok.pos, name: "", typ: dummy_type(name_tok.pos) }
     }
-    self->#expect(token.Kind.Colon)
+    self->#skip(token.Kind.Colon)
     if self->has_err {
         return ast.Param { pos: name_tok.pos, name: "", typ: dummy_type(name_tok.pos) }
     }
@@ -96,7 +96,7 @@ fn Parser.#parse_param_list() -> ast.Param[] {
     let mut items: param_list.List = param_list.make(8, first)
     items.#push(first)
     while self->cur().kind == token.Kind.Comma {
-        self->#next()
+        self->#advance()
         let prm: ast.Param = self->#parse_param()
         if self->has_err {
             let empty: ast.Param[] = new []
@@ -121,7 +121,7 @@ fn Parser.#parse_signature() -> ast.Signature {
             return dummy_sig(lp.pos)
         }
         if self->cur().kind == token.Kind.Semi {
-            self->#next()
+            self->#advance()
             has_semi = true
             effect_params = first_list
             if self->cur().kind != token.Kind.RParen {
@@ -134,13 +134,13 @@ fn Parser.#parse_signature() -> ast.Signature {
             pure_params = first_list
         }
     }
-    self->#expect(token.Kind.RParen)
+    self->#skip(token.Kind.RParen)
     if self->has_err {
         return dummy_sig(lp.pos)
     }
     let mut ret_type: ast.OptTypeExpr = ast.OptTypeExpr.None
     if self->cur().kind == token.Kind.Arrow {
-        self->#next()
+        self->#advance()
         let rt: ast.TypeExpr = self->#parse_type()
         if self->has_err {
             return dummy_sig(lp.pos)
@@ -164,7 +164,7 @@ fn Parser.#parse_contracts() -> ast.ContractClause[] {
     }
     let mut items: contract_list.List = contract_list.make(4, dummy)
     while self->cur().kind == token.Kind.Newline && (self->peek().kind == token.Kind.Requires || self->peek().kind == token.Kind.Ensures) {
-        self->#next()
+        self->#advance()
         let kw: token.Token = self->#next()
         let cond: ast.Expr* = self->#parse_expr()
         if self->has_err {
@@ -184,11 +184,11 @@ fn Parser.#parse_use_type_args() -> ast.UseTypeArg[] {
     let zpos: diag.Pos = diag.make_pos("", 0, 0)
     let dummy_te: ast.TypeExpr = ast.TypeExpr { pos: zpos, is_mut: false, is_ptr: false, is_slice: false, module_name: "", name: "" }
     let dummy: ast.UseTypeArg = ast.UseTypeArg { pos: zpos, param_name: "", typ: dummy_te }
-    self->#expect(token.Kind.LParen)
+    self->#skip(token.Kind.LParen)
     let mut items: use_arg_list.List = use_arg_list.make(4, dummy)
     while !self->has_err && self->cur().kind != token.Kind.RParen && self->cur().kind != token.Kind.Eof {
         let ptok: token.Token = self->#expect(token.Kind.Ident)
-        self->#expect(token.Kind.Assign)
+        self->#skip(token.Kind.Assign)
         let te: ast.TypeExpr = self->#parse_type()
         if self->has_err {
             let empty: ast.UseTypeArg[] = new []
@@ -196,12 +196,12 @@ fn Parser.#parse_use_type_args() -> ast.UseTypeArg[] {
         }
         items.#push(ast.UseTypeArg { pos: ptok.pos, param_name: ptok.lit, typ: te })
         if self->cur().kind == token.Kind.Comma {
-            self->#next()
+            self->#advance()
         } else {
             break
         }
     }
-    self->#expect(token.Kind.RParen)
+    self->#skip(token.Kind.RParen)
     return items.slice()
 }
 
@@ -225,7 +225,7 @@ fn Parser.#parse_use_decls() -> ast.UseDecl[] {
         let mut pkg_name: text = ""
         let mut mod_name: text = first_tok.lit
         if self->cur().kind == token.Kind.Dot {
-            self->#next()
+            self->#advance()
             let second_tok: token.Token = self->#expect(token.Kind.Ident)
             if self->has_err {
                 let empty: ast.UseDecl[] = new []
@@ -244,7 +244,7 @@ fn Parser.#parse_use_decls() -> ast.UseDecl[] {
         }
         let mut alias: text = mod_name
         if self->cur().kind == token.Kind.As {
-            self->#next()
+            self->#advance()
             let alias_tok: token.Token = self->#expect(token.Kind.Ident)
             if self->has_err {
                 let empty: ast.UseDecl[] = new []
@@ -252,7 +252,7 @@ fn Parser.#parse_use_decls() -> ast.UseDecl[] {
             }
             alias = alias_tok.lit
         }
-        self->#expect(token.Kind.Newline)
+        self->#skip(token.Kind.Newline)
         if self->has_err {
             let empty: ast.UseDecl[] = new []
             return empty
@@ -274,7 +274,7 @@ fn Parser.#parse_type_param_decls() -> ast.TypeParamDecl[] {
     while self->cur().kind == token.Kind.Param {
         let pt: token.Token = self->#next()
         let nt: token.Token = self->#expect(token.Kind.Ident)
-        self->#expect(token.Kind.Newline)
+        self->#skip(token.Kind.Newline)
         if self->has_err {
             let empty: ast.TypeParamDecl[] = new []
             return empty
@@ -285,7 +285,7 @@ fn Parser.#parse_type_param_decls() -> ast.TypeParamDecl[] {
 }
 
 fn Parser.#parse_refined_type_rest(pos: diag.Pos, name: text) -> ast.RefinedTypeDecl {
-    self->#expect(token.Kind.Assign)
+    self->#skip(token.Kind.Assign)
     if self->has_err {
         return ast.RefinedTypeDecl { pos: pos, name: name, base_module: "", base_name: "", cond: dummy_expr(pos) }
     }
@@ -293,7 +293,7 @@ fn Parser.#parse_refined_type_rest(pos: diag.Pos, name: text) -> ast.RefinedType
     if self->has_err {
         return ast.RefinedTypeDecl { pos: pos, name: name, base_module: "", base_name: "", cond: dummy_expr(pos) }
     }
-    self->#expect(token.Kind.Where)
+    self->#skip(token.Kind.Where)
     if self->has_err {
         return ast.RefinedTypeDecl { pos: pos, name: name, base_module: "", base_name: "", cond: dummy_expr(pos) }
     }
@@ -324,7 +324,7 @@ fn Parser.#parse_field_decl() -> ast.FieldDecl {
     if self->has_err {
         return ast.FieldDecl { pos: name_tok.pos, name: "", typ: dummy_type(name_tok.pos) }
     }
-    self->#expect(token.Kind.Colon)
+    self->#skip(token.Kind.Colon)
     if self->has_err {
         return ast.FieldDecl { pos: name_tok.pos, name: "", typ: dummy_type(name_tok.pos) }
     }
@@ -349,7 +349,7 @@ fn Parser.#parse_struct_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool,
     if is_opaque {
         return ast.StructDecl { pos: pos, is_impl: false, is_opaque: true, is_sealed: false, name: name_tok.lit, fields: empty_fields }
     }
-    self->#expect(token.Kind.LBrace)
+    self->#skip(token.Kind.LBrace)
     if self->has_err {
         return ast.StructDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: "", fields: empty_fields }
     }
@@ -363,7 +363,7 @@ fn Parser.#parse_struct_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool,
     fields.#push(first)
 
     while self->cur().kind == token.Kind.Comma {
-        self->#next()
+        self->#advance()
         self->#skip_optional_newline()
         if self->cur().kind == token.Kind.RBrace {
             break
@@ -375,7 +375,7 @@ fn Parser.#parse_struct_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool,
         fields.#push(field)
     }
     self->#skip_optional_newline()
-    self->#expect(token.Kind.RBrace)
+    self->#skip(token.Kind.RBrace)
     return ast.StructDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: name_tok.lit, fields: fields.slice() }
 }
 
@@ -389,17 +389,17 @@ fn Parser.#parse_enumerator() -> ast.Enumerator {
         return ast.Enumerator { pos: name_tok.pos, name: "", value: "", payload: ast.OptTypeExpr.None }
     }
     if self->cur().kind == token.Kind.Assign {
-        self->#next()
+        self->#advance()
         let val_tok: token.Token = self->#expect(token.Kind.Decimal)
         return ast.Enumerator { pos: name_tok.pos, name: name_tok.lit, value: val_tok.lit, payload: ast.OptTypeExpr.None }
     }
     if self->cur().kind == token.Kind.LParen {
-        self->#next()
+        self->#advance()
         let typ: ast.TypeExpr = self->#parse_type()
         if self->has_err {
             return ast.Enumerator { pos: name_tok.pos, name: name_tok.lit, value: "", payload: ast.OptTypeExpr.None }
         }
-        self->#expect(token.Kind.RParen)
+        self->#skip(token.Kind.RParen)
         return ast.Enumerator { pos: name_tok.pos, name: name_tok.lit, value: "", payload: ast.OptTypeExpr.Some(typ) }
     }
     return ast.Enumerator { pos: name_tok.pos, name: name_tok.lit, value: "", payload: ast.OptTypeExpr.None }
@@ -422,7 +422,7 @@ fn Parser.#parse_enum_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool, s
     if is_opaque {
         return ast.EnumDecl { pos: pos, is_impl: false, is_opaque: true, is_sealed: false, name: name_tok.lit, items: empty_items }
     }
-    self->#expect(token.Kind.LBrace)
+    self->#skip(token.Kind.LBrace)
     if self->has_err {
         return ast.EnumDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: "", items: empty_items }
     }
@@ -436,7 +436,7 @@ fn Parser.#parse_enum_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool, s
     items.#push(first)
 
     while self->cur().kind == token.Kind.Comma {
-        self->#next()
+        self->#advance()
         self->#skip_optional_newline()
         if self->cur().kind == token.Kind.RBrace {
             break
@@ -448,7 +448,7 @@ fn Parser.#parse_enum_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool, s
         items.#push(item)
     }
     self->#skip_optional_newline()
-    self->#expect(token.Kind.RBrace)
+    self->#skip(token.Kind.RBrace)
     return ast.EnumDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: name_tok.lit, items: items.slice() }
 }
 
@@ -492,11 +492,11 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
     let mut recv_mutate: bool = false
     let mut fn_name: text = name_tok.lit
     if self->cur().kind == token.Kind.Dot {
-        self->#next()
+        self->#advance()
         recv_type = name_tok.lit
         if self->cur().kind == token.Kind.Hash {
             recv_mutate = true
-            self->#next()
+            self->#advance()
         }
         let m_tok: token.Token = self->#expect(token.Kind.Ident)
         if self->has_err {
@@ -559,7 +559,7 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
     if self->cur().kind == token.Kind.Platform {
         let pt: token.Token = self->#next()
         let nt: token.Token = self->#expect(token.Kind.Ident)
-        self->#expect(token.Kind.Newline)
+        self->#skip(token.Kind.Newline)
         plat_pos = pt.pos
         plat_name = nt.lit
     }
@@ -590,18 +590,18 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
         let k: token.Kind = self->cur().kind
         if k == token.Kind.Type {
             let rt: ast.RefinedTypeDecl = self->#parse_refined_type_decl()
-            self->#expect(token.Kind.Newline)
+            self->#skip(token.Kind.Newline)
             types.#push(rt)
         } else if k == token.Kind.Opaque {
             let op_tok: token.Token = self->#next()
             let nk: token.Kind = self->cur().kind
             if nk == token.Kind.Struct {
                 let st: ast.StructDecl = self->#parse_struct_decl_ex(false, true, false, op_tok.pos)
-                self->#expect(token.Kind.Newline)
+                self->#skip(token.Kind.Newline)
                 structs.#push(st)
             } else if nk == token.Kind.Enum {
                 let en: ast.EnumDecl = self->#parse_enum_decl_ex(false, true, false, op_tok.pos)
-                self->#expect(token.Kind.Newline)
+                self->#skip(token.Kind.Newline)
                 enums.#push(en)
             } else {
                 self->#fail_expected(self->cur().pos, "'struct' or 'enum' after 'opaque'", nk)
@@ -611,22 +611,22 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
             let nk: token.Kind = self->cur().kind
             if nk == token.Kind.Struct {
                 let st: ast.StructDecl = self->#parse_struct_decl_ex(false, false, true, sd_tok.pos)
-                self->#expect(token.Kind.Newline)
+                self->#skip(token.Kind.Newline)
                 structs.#push(st)
             } else if nk == token.Kind.Enum {
                 let en: ast.EnumDecl = self->#parse_enum_decl_ex(false, false, true, sd_tok.pos)
-                self->#expect(token.Kind.Newline)
+                self->#skip(token.Kind.Newline)
                 enums.#push(en)
             } else {
                 self->#fail_expected(self->cur().pos, "'struct' or 'enum' after 'sealed'", nk)
             }
         } else if k == token.Kind.Struct {
             let st: ast.StructDecl = self->#parse_struct_decl()
-            self->#expect(token.Kind.Newline)
+            self->#skip(token.Kind.Newline)
             structs.#push(st)
         } else if k == token.Kind.Enum {
             let en: ast.EnumDecl = self->#parse_enum_decl()
-            self->#expect(token.Kind.Newline)
+            self->#skip(token.Kind.Newline)
             enums.#push(en)
         } else if k == token.Kind.Fn {
             let fn_tok: token.Token = self->#next()
@@ -635,18 +635,18 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
             let mut recv_mutate: bool = false
             let mut fn_name: text = name_tok.lit
             if !self->has_err && self->cur().kind == token.Kind.Dot {
-                self->#next()
+                self->#advance()
                 recv_type = name_tok.lit
                 if self->cur().kind == token.Kind.Hash {
                     recv_mutate = true
-                    self->#next()
+                    self->#advance()
                 }
                 let m_tok: token.Token = self->#expect(token.Kind.Ident)
                 fn_name = m_tok.lit
             }
             let sig: ast.Signature = self->#parse_signature()
             let contracts: ast.ContractClause[] = self->#parse_contracts()
-            self->#expect(token.Kind.Newline)
+            self->#skip(token.Kind.Newline)
             funcs.#push(ast.FuncSigDecl {
                 pos: fn_tok.pos,
                 recv_type: recv_type,
@@ -680,7 +680,7 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
     if self->cur().kind == token.Kind.Platform {
         let pt: token.Token = self->#next()
         let nt: token.Token = self->#expect(token.Kind.Ident)
-        self->#expect(token.Kind.Newline)
+        self->#skip(token.Kind.Newline)
         plat_pos = pt.pos
         plat_name = nt.lit
     }
@@ -713,37 +713,37 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
         let k: token.Kind = self->cur().kind
         if k == token.Kind.Type {
             let rt: ast.RefinedTypeDecl = self->#parse_refined_type_decl()
-            self->#expect(token.Kind.Newline)
+            self->#skip(token.Kind.Newline)
             types.#push(rt)
         } else if k == token.Kind.Struct {
             let st: ast.StructDecl = self->#parse_struct_decl()
-            self->#expect(token.Kind.Newline)
+            self->#skip(token.Kind.Newline)
             structs.#push(st)
         } else if k == token.Kind.Enum {
             let en: ast.EnumDecl = self->#parse_enum_decl()
-            self->#expect(token.Kind.Newline)
+            self->#skip(token.Kind.Newline)
             enums.#push(en)
         } else if k == token.Kind.Impl {
             let impl_tok: token.Token = self->#next()
             let nk: token.Kind = self->cur().kind
             if nk == token.Kind.Struct {
                 let st: ast.StructDecl = self->#parse_struct_decl_ex(true, false, false, impl_tok.pos)
-                self->#expect(token.Kind.Newline)
+                self->#skip(token.Kind.Newline)
                 structs.#push(st)
             } else if nk == token.Kind.Enum {
                 let en: ast.EnumDecl = self->#parse_enum_decl_ex(true, false, false, impl_tok.pos)
-                self->#expect(token.Kind.Newline)
+                self->#skip(token.Kind.Newline)
                 enums.#push(en)
             } else if nk == token.Kind.Fn {
                 let f: ast.FuncDecl = self->#parse_func_decl_with_impl(true, impl_tok.pos)
-                self->#expect(token.Kind.Newline)
+                self->#skip(token.Kind.Newline)
                 funcs.#push(f)
             } else {
                 self->#fail_expected(self->cur().pos, "'fn', 'struct', or 'enum' after 'impl'", nk)
             }
         } else {
             let f: ast.FuncDecl = self->#parse_func_decl_with_impl(false, self->cur().pos)
-            self->#expect(token.Kind.Newline)
+            self->#skip(token.Kind.Newline)
             funcs.#push(f)
         }
     }
@@ -763,7 +763,7 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
 fn Parser.#parse_effect_item() -> ast.EffectItem {
     let tok: token.Token = self->cur()
     if tok.kind == token.Kind.Type {
-        self->#next()
+        self->#advance()
         let name: token.Token = self->#expect(token.Kind.Ident)
         if !self->has_err {
             if self->cur().kind != token.Kind.Assign {
@@ -775,7 +775,7 @@ fn Parser.#parse_effect_item() -> ast.EffectItem {
         return ast.EffectItem.Effect(ast.EffectDecl { pos: tok.pos, name: "" })
     }
     if tok.kind == token.Kind.Effect {
-        self->#next()
+        self->#advance()
         let name: token.Token = self->#expect(token.Kind.Ident)
         return ast.EffectItem.Effect(ast.EffectDecl { pos: tok.pos, name: name.lit })
     }
@@ -788,11 +788,11 @@ fn Parser.#parse_effect_item() -> ast.EffectItem {
     if tok.kind == token.Kind.Fn {
         let fn_tok: token.Token = self->#next()
         let type_tok: token.Token = self->#expect(token.Kind.Ident)
-        self->#expect(token.Kind.Dot)
+        self->#skip(token.Kind.Dot)
         let mut mutate: bool = false
         if !self->has_err && self->cur().kind == token.Kind.Hash {
             mutate = true
-            self->#next()
+            self->#advance()
         }
         let name_tok: token.Token = self->#expect(token.Kind.Ident)
         let sig: ast.Signature = self->#parse_signature()
@@ -807,7 +807,7 @@ fn Parser.#parse_effect_item() -> ast.EffectItem {
         })
     }
     if tok.kind == token.Kind.ExternC {
-        self->#next()
+        self->#advance()
         return ast.EffectItem.ExternC(ast.ExternCDecl { pos: tok.pos, code: tok.lit })
     }
     self->#fail_expected(tok.pos, "effect declaration", tok.kind)
@@ -823,7 +823,7 @@ fn Parser.#parse_effect_file(filename: text) -> ast.EffectFile {
 
     while !self->has_err && self->cur().kind != token.Kind.Eof {
         let d: ast.EffectItem = self->#parse_effect_item()
-        self->#expect(token.Kind.Newline)
+        self->#skip(token.Kind.Newline)
         decls.#push(d)
     }
 
@@ -851,12 +851,12 @@ fn Parser.#parse_platform_file(filename: text) -> ast.PlatformFile {
             self->#fail_expected(tok.pos, "platform entry declaration ('entry fn')", tok.kind)
             break
         }
-        self->#next()
-        self->#expect(token.Kind.Fn)
+        self->#advance()
+        self->#skip(token.Kind.Fn)
         let name: token.Token = self->#expect(token.Kind.Ident)
         let sig: ast.Signature = self->#parse_signature()
         let contracts: ast.ContractClause[] = self->#parse_contracts()
-        self->#expect(token.Kind.Newline)
+        self->#skip(token.Kind.Newline)
         entries.#push(ast.EntryDecl {
             pos: tok.pos,
             name: name.lit,

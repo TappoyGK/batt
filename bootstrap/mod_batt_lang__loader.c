@@ -706,7 +706,7 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
             }
         }
     }
-    _batt_call_fn_batt_m_util__list__T_text_List_pop(arena, &st->visiting, __FILE__, __LINE__);
+    _batt_call_fn_batt_m_util__list__T_text_List_drop(arena, &st->visiting, __FILE__, __LINE__);
     batt_m_util__list__T_text_List_push(arena, &st->visited, canon);
     batt_m_batt_lang__loader_LoaderState_push_order(arena, st, (batt_m_batt_lang__loader_Module){ .name = canon, .pkg_name = target_pkg_key, .mod_name = u.name, .pkg_dir = target_m.dir, .type_binds = binds, .header = hf, .files = file_slice });
 }

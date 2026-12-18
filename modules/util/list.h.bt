@@ -14,5 +14,7 @@ fn make(cap: i64, dummy: T) -> List
 fn List.#push(v: T)
 fn List.#pop() -> T
     requires self->len() > 0
+fn List.#drop()
+    requires self->len() > 0
 fn List.slice() -> T[]
     ensures result.len() == self->len()

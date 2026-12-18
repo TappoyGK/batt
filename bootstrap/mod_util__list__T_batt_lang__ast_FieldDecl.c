@@ -68,6 +68,10 @@ batt_m_batt_lang__ast_FieldDecl batt_m_util__list__T_batt_lang__ast_FieldDecl_Li
     return _batt_mut_slice_get_m_batt_lang__ast_FieldDecl(self->data, self->used, __FILE__, __LINE__);
 }
 
+void batt_m_util__list__T_batt_lang__ast_FieldDecl_List_drop(batt_arena *, batt_m_util__list__T_batt_lang__ast_FieldDecl_List *self) {
+    self->used = batt_sub_i64(self->used, INT64_C(1));
+}
+
 #ifdef BATT_NO_CONTRACTS
 batt_slice_m_batt_lang__ast_FieldDecl batt_m_util__list__T_batt_lang__ast_FieldDecl_List_slice(batt_arena *, const batt_m_util__list__T_batt_lang__ast_FieldDecl_List *self) {
 #else

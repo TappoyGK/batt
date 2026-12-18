@@ -102,10 +102,10 @@ fn Parser.#parse_unary() -> ast.Expr* {
     if k == token.Kind.New {
         let tok: token.Token = self->#next()
         if self->cur().kind == token.Kind.LBrack {
-            self->#next() // '['
+            self->#advance() // '['
             let empty_elems: ast.Expr[] = new []
             if self->cur().kind == token.Kind.RBrack {
-                self->#next()
+                self->#advance()
                 return new ast.Expr.NewSlice(ast.NewSliceExpr {
                     pos: tok.pos,
                     elems: empty_elems,
@@ -115,9 +115,9 @@ fn Parser.#parse_unary() -> ast.Expr* {
             }
             let first: ast.Expr* = self->#parse_expr()
             if !self->has_err && self->cur().kind == token.Kind.Semi {
-                self->#next()
+                self->#advance()
                 let len_expr: ast.Expr* = self->#parse_expr()
-                self->#expect(token.Kind.RBrack)
+                self->#skip(token.Kind.RBrack)
                 return new ast.Expr.NewSlice(ast.NewSliceExpr {
                     pos: tok.pos,
                     elems: empty_elems,
@@ -128,14 +128,14 @@ fn Parser.#parse_unary() -> ast.Expr* {
             let mut elems: expr_list.List = expr_list.make(8, *first)
             elems.#push(*first)
             while !self->has_err && self->cur().kind == token.Kind.Comma {
-                self->#next()
+                self->#advance()
                 if self->cur().kind == token.Kind.RBrack {
                     break
                 }
                 let el: ast.Expr* = self->#parse_expr()
                 elems.#push(*el)
             }
-            self->#expect(token.Kind.RBrack)
+            self->#skip(token.Kind.RBrack)
             return new ast.Expr.NewSlice(ast.NewSliceExpr {
                 pos: tok.pos,
                 elems: elems.slice(),
@@ -169,12 +169,12 @@ fn Parser.#parse_primary_expr() -> ast.Expr* {
     while !self->has_err {
         let tok: token.Token = self->cur()
         if tok.kind == token.Kind.Dot || tok.kind == token.Kind.Arrow {
-            self->#next()
+            self->#advance()
             let is_arrow: bool = tok.kind == token.Kind.Arrow
             let mut mutate: bool = false
             if self->cur().kind == token.Kind.Hash {
                 mutate = true
-                self->#next()
+                self->#advance()
             }
             let name_tok: token.Token = self->#expect(token.Kind.Ident)
             expr = new ast.Expr.Selector(ast.SelectorExpr {
@@ -187,14 +187,14 @@ fn Parser.#parse_primary_expr() -> ast.Expr* {
         } else if tok.kind == token.Kind.LParen {
             expr = self->#parse_arguments(expr)
         } else if tok.kind == token.Kind.LBrack {
-            self->#next() // '['
+            self->#advance() // '['
             if self->cur().kind == token.Kind.Colon {
-                self->#next() // ':'
+                self->#advance() // ':'
                 let mut high: ast.OptExpr = ast.OptExpr.None
                 if self->cur().kind != token.Kind.RBrack {
                     high = ast.OptExpr.Some(self->#parse_expr())
                 }
-                self->#expect(token.Kind.RBrack)
+                self->#skip(token.Kind.RBrack)
                 expr = new ast.Expr.Slice(ast.SliceExpr {
                     pos: tok.pos,
                     x: expr,
@@ -204,12 +204,12 @@ fn Parser.#parse_primary_expr() -> ast.Expr* {
             } else {
                 let first: ast.Expr* = self->#parse_expr()
                 if !self->has_err && self->cur().kind == token.Kind.Colon {
-                    self->#next() // ':'
+                    self->#advance() // ':'
                     let mut high: ast.OptExpr = ast.OptExpr.None
                     if self->cur().kind != token.Kind.RBrack {
                         high = ast.OptExpr.Some(self->#parse_expr())
                     }
-                    self->#expect(token.Kind.RBrack)
+                    self->#skip(token.Kind.RBrack)
                     expr = new ast.Expr.Slice(ast.SliceExpr {
                         pos: tok.pos,
                         x: expr,
@@ -217,7 +217,7 @@ fn Parser.#parse_primary_expr() -> ast.Expr* {
                         high: high,
                     })
                 } else {
-                    self->#expect(token.Kind.RBrack)
+                    self->#skip(token.Kind.RBrack)
                     expr = new ast.Expr.Index(ast.IndexExpr {
                         pos: tok.pos,
                         x: expr,
@@ -235,23 +235,23 @@ fn Parser.#parse_primary_expr() -> ast.Expr* {
 fn Parser.#parse_operand() -> ast.Expr* {
     let tok: token.Token = self->cur()
     if tok.kind == token.Kind.Ident {
-        self->#next()
+        self->#advance()
         if !self->no_struct_lit && self->cur().kind == token.Kind.LBrace {
             return self->#parse_struct_lit(tok.pos, "", tok.lit)
         }
         if !self->no_struct_lit && self->cur().kind == token.Kind.Dot && self->peek().kind == token.Kind.Ident && self->peek_at(2).kind == token.Kind.LBrace {
-            self->#next() // '.'
+            self->#advance() // '.'
             let type_tok: token.Token = self->#next()
             return self->#parse_struct_lit(tok.pos, tok.lit, type_tok.lit)
         }
         return new ast.Expr.Ident(ast.IdentExpr { pos: tok.pos, name: tok.lit })
     }
     if tok.kind == token.Kind.Result {
-        self->#next()
+        self->#advance()
         return new ast.Expr.Result(tok.pos)
     }
     if tok.kind == token.Kind.Embed {
-        self->#next()
+        self->#advance()
         let path_tok: token.Token = self->cur()
         if path_tok.kind == token.Kind.InterpStart {
             self->#fail(path_tok.pos, "embed path must be a constant string literal without interpolation")
@@ -261,14 +261,14 @@ fn Parser.#parse_operand() -> ast.Expr* {
             self->#fail(path_tok.pos, "expected string literal path after 'embed'")
             return dummy_expr(tok.pos)
         }
-        self->#next()
-        self->#expect(token.Kind.As)
+        self->#advance()
+        self->#skip(token.Kind.As)
         if self->has_err {
             return dummy_expr(tok.pos)
         }
         let type_tok: token.Token = self->cur()
         if type_tok.kind == token.Kind.Ident && type_tok.lit.eq("text") {
-            self->#next()
+            self->#advance()
             return new ast.Expr.Embed(ast.EmbedExpr {
                 pos: tok.pos,
                 path: path_tok.lit,
@@ -276,9 +276,9 @@ fn Parser.#parse_operand() -> ast.Expr* {
             })
         }
         if type_tok.kind == token.Kind.Ident && type_tok.lit.eq("u8") {
-            self->#next()
-            self->#expect(token.Kind.LBrack)
-            self->#expect(token.Kind.RBrack)
+            self->#advance()
+            self->#skip(token.Kind.LBrack)
+            self->#skip(token.Kind.RBrack)
             return new ast.Expr.Embed(ast.EmbedExpr {
                 pos: tok.pos,
                 path: path_tok.lit,
@@ -289,31 +289,31 @@ fn Parser.#parse_operand() -> ast.Expr* {
         return dummy_expr(tok.pos)
     }
     if tok.kind == token.Kind.Self {
-        self->#next()
+        self->#advance()
         return new ast.Expr.SelfExpr(tok.pos)
     }
     if tok.kind == token.Kind.Decimal {
-        self->#next()
+        self->#advance()
         return new ast.Expr.Int(ast.IntLit { pos: tok.pos, value: tok.lit })
     }
     if tok.kind == token.Kind.Byte {
-        self->#next()
+        self->#advance()
         return new ast.Expr.Byte(ast.ByteLit { pos: tok.pos, value: tok.lit.byte(0) })
     }
     if tok.kind == token.Kind.True {
-        self->#next()
+        self->#advance()
         return new ast.Expr.Bool(ast.BoolLit { pos: tok.pos, value: true })
     }
     if tok.kind == token.Kind.False {
-        self->#next()
+        self->#advance()
         return new ast.Expr.Bool(ast.BoolLit { pos: tok.pos, value: false })
     }
     if tok.kind == token.Kind.String {
-        self->#next()
+        self->#advance()
         return new ast.Expr.String(ast.StringLit { pos: tok.pos, value: tok.lit })
     }
     if tok.kind == token.Kind.InterpStart {
-        self->#next()
+        self->#advance()
         let mut parts: text_list.List = text_list.make(8, "")
         parts.#push(tok.lit)
 
@@ -331,10 +331,10 @@ fn Parser.#parse_operand() -> ast.Expr* {
 
             let cur: token.Token = self->cur()
             if cur.kind == token.Kind.InterpMid {
-                self->#next()
+                self->#advance()
                 parts.#push(cur.lit)
             } else if cur.kind == token.Kind.InterpEnd {
-                self->#next()
+                self->#advance()
                 parts.#push(cur.lit)
                 break
             } else {
@@ -350,12 +350,12 @@ fn Parser.#parse_operand() -> ast.Expr* {
         })
     }
     if tok.kind == token.Kind.LParen {
-        self->#next()
+        self->#advance()
         let prev: bool = self->no_struct_lit
         self->no_struct_lit = false
         let inner: ast.Expr* = self->#parse_expr()
         self->no_struct_lit = prev
-        self->#expect(token.Kind.RParen)
+        self->#skip(token.Kind.RParen)
         return new ast.Expr.Paren(ast.ParenExpr { pos: tok.pos, expr: inner })
     }
     self->#fail_expected(tok.pos, "expression", tok.kind)
@@ -364,13 +364,13 @@ fn Parser.#parse_operand() -> ast.Expr* {
 
 fn Parser.#parse_field_init() -> ast.FieldInit {
     let name_tok: token.Token = self->#expect(token.Kind.Ident)
-    self->#expect(token.Kind.Colon)
+    self->#skip(token.Kind.Colon)
     let val: ast.Expr* = self->#parse_expr()
     return ast.FieldInit { pos: name_tok.pos, name: name_tok.lit, value: val }
 }
 
 fn Parser.#parse_struct_lit(pos: diag.Pos, mod_name: text, type_name: text) -> ast.Expr* {
-    self->#expect(token.Kind.LBrace)
+    self->#skip(token.Kind.LBrace)
     self->#skip_optional_newline()
 
     let first: ast.FieldInit = self->#parse_field_init()
@@ -378,7 +378,7 @@ fn Parser.#parse_struct_lit(pos: diag.Pos, mod_name: text, type_name: text) -> a
     fields.#push(first)
 
     while !self->has_err && self->cur().kind == token.Kind.Comma {
-        self->#next()
+        self->#advance()
         self->#skip_optional_newline()
         if self->cur().kind == token.Kind.RBrace {
             break
@@ -386,7 +386,7 @@ fn Parser.#parse_struct_lit(pos: diag.Pos, mod_name: text, type_name: text) -> a
         fields.#push(self->#parse_field_init())
     }
     self->#skip_optional_newline()
-    self->#expect(token.Kind.RBrace)
+    self->#skip(token.Kind.RBrace)
     return new ast.Expr.StructLit(ast.StructLit {
         pos: pos,
         module_name: mod_name,
@@ -400,7 +400,7 @@ fn Parser.#parse_call_arg() -> ast.CallArg {
     let mut mutate: bool = false
     if self->cur().kind == token.Kind.Hash {
         mutate = true
-        self->#next()
+        self->#advance()
     }
     let expr: ast.Expr* = self->#parse_expr()
     return ast.CallArg { pos: pos, mutate: mutate, expr: expr }
@@ -411,7 +411,7 @@ fn Parser.#parse_call_arg_list() -> ast.CallArg[] {
     let mut items: call_arg_list.List = call_arg_list.make(8, first)
     items.#push(first)
     while !self->has_err && self->cur().kind == token.Kind.Comma {
-        self->#next()
+        self->#advance()
         items.#push(self->#parse_call_arg())
     }
     return items.slice()
@@ -426,7 +426,7 @@ fn Parser.#parse_arguments(callee: ast.Expr*) -> ast.Expr* {
     if !self->has_err && self->cur().kind != token.Kind.RParen {
         let first_list: ast.CallArg[] = self->#parse_call_arg_list()
         if !self->has_err && self->cur().kind == token.Kind.Semi {
-            self->#next()
+            self->#advance()
             has_semi = true
             effect_args = first_list
             if self->cur().kind != token.Kind.RParen {
@@ -436,7 +436,7 @@ fn Parser.#parse_arguments(callee: ast.Expr*) -> ast.Expr* {
             pure_args = first_list
         }
     }
-    self->#expect(token.Kind.RParen)
+    self->#skip(token.Kind.RParen)
     return new ast.Expr.Call(ast.CallExpr {
         pos: lp.pos,
         callee: callee,

@@ -1484,6 +1484,52 @@ EOF
 kg_out="$("$BATT" run "$WORK/keep_graph")"
 assert_eq "keep graph preservation (cycle, DAG, parent, nested)" "$kg_out" "cyc=100 dag=99 parent=77,2 nested=88,4"
 
+# no-discard return value checks + explicit let _ discard
+check_err "ignore_return_pure" 'platform sys
+fn calc() -> i64 { return 42 }
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    calc()
+    return 0
+}' "cannot be ignored"
+
+check_err "ignore_return_effect" 'platform sys
+impl fn app_main(_: mut cli.Cli*, fs: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    fs->#mkdir_all("/tmp/batt_nodiscard_unused")
+    return 0
+}' "cannot be ignored"
+
+check_err "let_mut_blank" 'platform sys
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let mut _ = 1
+    return 0
+}' "cannot use 'mut' with blank identifier"
+
+check_err "let_void_blank" 'platform sys
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let _ = cli->#println("hi")
+    return 0
+}' "cannot bind void expression"
+
+make_sys_pkg "$WORK/let_discard" "main.p.bt"
+cat > "$WORK/let_discard/main.p.bt" <<'EOF'
+platform sys
+
+fn bump(c: mut i64*) -> i64 {
+    *c = *c + 1
+    return *c
+}
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let c: mut i64* = new 0
+    let _ = bump(#c)
+    let _: i64 = bump(#c)
+    cli->#println("c=#{*c}")
+    return 0
+}
+EOF
+ld_out="$("$BATT" run "$WORK/let_discard")"
+assert_eq "explicit let _ discard runtime" "$ld_out" "c=2"
+
 # Verify --unchecked build of compiler itself works (regression check for ProcOutput stdout/stderr macro collision)
 "$BATT" build --unchecked -o "$WORK/batt_unchecked" "$ROOT/compiler" && pass "build compiler --unchecked"
 uc_ver="$("$WORK/batt_unchecked" version)"
