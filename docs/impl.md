@@ -109,12 +109,12 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 
 ## セルフホスティング（`compiler/`）
 
-`compiler/` は batt 自身で実装されたセルフホスティング処理系であり、`batt` の知識を一切持たない汎用 OS/CLI プラットフォーム `platforms/sys/` 上で動作する。プラットフォーム依存コードは `compiler/main.p.bt` のみに閉じ込め、残りのモジュールはすべて純粋である。
+`compiler/` は batt 自身で実装されたセルフホスティング処理系であり、`batt` の知識を一切持たない汎用 OS/CLI プラットフォーム `platforms/sys/` 上で動作する。プラットフォーム依存コードは `compiler/` の CLI／ビルド層（`.p.bt` / `.ph.bt`）に閉じ込め、`codegen` および `modules/` 配下はすべて純粋である。
 
 - **パッケージ・モジュール構成（3 層 DAG）**:
   - `modules/util/`（`kind = "lib"`）: `list`, `strbuf`, `diag`, `toml`
   - `modules/batt_lang/`（`kind = "lib"`）: `token`, `ast`, `lexer`, `parser`, `manifest`, `loader`, `checker`
-  - `compiler/`（`kind = "app"`）: `codegen`（純粋モジュール）, `main.p.bt`
+  - `compiler/`（`kind = "app"`）: `codegen`（純粋モジュール）, `project`（プロジェクト読込 I/O）, `builder`（キャッシュ・並列コンパイル・リンク）, `cmd`（`cmd.p.bt/` 配下にサブコマンド別ファイル）, `main.p.bt`（ディスパッチ）
   - エフェクト・プラットフォーム: `effects/{cli,fs,proc,env}/`（`kind = "effect"`）, `platforms/sys/`（`kind = "platform"`）
 - **ランタイム生成**: `batt_runtime.h` の内容もプラットフォームへ委ねず、`compiler/assets/runtime.h` を `compiler/codegen.bt/runtime.bt` から `embed "assets/runtime.h" as text` で取り込んで出力する。
 - **分割コンパイルと `.o` キャッシュ**: `build` / `run` 時はモジュール別ヘッダ（`<effect>.h`, `<platform>.h`, `_batt_plat.h`, `mod_<name>.h`）とモジュール別 `.c`（`mod_<name>.c`, `main.c`）に分割し、各 `.c` が推移的に依存するヘッダのみをハッシュ対象とした `.o` キャッシュ（`BATT_CACHE_DIR` または `$TMPDIR/batt_cache`）を用いて影響モジュールのみ再コンパイルする。

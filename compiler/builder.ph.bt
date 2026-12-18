@@ -1,0 +1,21 @@
+platform sys
+
+struct BuildOpts {
+    target: text,
+    output: text,
+    no_contracts: bool,
+    unchecked: bool,
+    jobs: i64,
+    run_args: text[],
+}
+
+enum ParseBuildOptsResult {
+    Ok(BuildOpts),
+    Err(text),
+}
+
+fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_output: bool) -> ParseBuildOptsResult
+    requires start_idx >= 0 && start_idx <= argc
+
+fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: mut env.Env*; opts: BuildOpts, out_path_in: text, tmp_dir: text) -> i64
+fn cleanup_tmp_dir(cli: mut cli.Cli*, fs: mut fs.Fs*; tmp_dir: text)

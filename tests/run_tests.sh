@@ -229,13 +229,14 @@ EOF
 
 echo "=== 3. Manifest & Module Loader ==="
 load_out="$("$BATT" load "$ROOT/compiler")"
-assert_contains "load compiler" "$load_out" "platform sys (0.1.0): 41 modules"
-if grep -rn '^platform ' "$ROOT/compiler" "$ROOT/modules" --include='*.bt' | grep -v '/main\.p\.bt:'; then
-    fail "compiler purity (non-main module declares platform)"
+assert_contains "load compiler" "$load_out" "platform sys (0.1.0): 44 modules"
+if grep -rn '^platform ' "$ROOT/compiler/codegen.h.bt" "$ROOT/compiler/codegen.bt" "$ROOT/modules" --include='*.bt'; then
+    fail "compiler purity (codegen or modules declares platform)"
 else
-    pass "compiler purity (only main.p.bt declares platform)"
+    pass "compiler purity (codegen and modules are pure)"
 fi
 assert_contains "load compiler codegen" "$load_out" "  codegen (6 files)"
+assert_contains "load compiler cmd" "$load_out" "  cmd (7 files)"
 
 loc_load_out="$("$BATT" load "$ROOT/examples/loc")"
 assert_contains "load loc" "$loc_load_out" "platform loc (0.1.0): 2 modules"
