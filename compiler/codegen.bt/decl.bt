@@ -458,7 +458,7 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
     for f in 0..<self->keep_helper_cnt {
         let h: HelperEntry = self->keep_helpers[f]
         let ct: text = c_resolved_type(self->prog.types, h.typ)
-        b->#push_line("static #{ct} _batt_keep_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")});")
+        b->#push_line("static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")});")
     }
     if self->keep_helper_cnt > 0 {
         b->#push_byte('\n')
@@ -472,12 +472,21 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
             let elem_t: checker.Type = val_t(t.type_id)
             let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
             let elem_key: text = type_helper_key(self->prog.types, elem_t)
+            let mut ex_decl: text = "const void *existing"
+            let mut ex_cast: text = "const #{elem_ct} *"
+            if t.is_mut {
+                ex_decl = "void *existing"
+                ex_cast = "#{elem_ct} *"
+            }
             b->#push_line("""
-                static #{ct} _batt_keep_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
-                    if (val.len == 0) { return (#{ct}){ .ptr = nullptr, .len = 0 }; }
+                static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
+                    if (val.len == 0 || !batt_arena_in_active_lane(arena, val.ptr)) { return val; }
+                    #{ex_decl} = batt_keep_map_get(map, val.ptr, val.len);
+                    if (existing != nullptr) { return (#{ct}){ .ptr = (#{ex_cast})existing, .len = val.len }; }
                     #{elem_ct} *p = (#{elem_ct} *)batt_arena_keep_alloc(arena, val.len * sizeof(#{elem_ct}), alignof(#{elem_ct}));
+                    batt_keep_map_put(arena, map, val.ptr, val.len, p);
                     for (size_t i = 0; i < val.len; i++) {
-                        p[i] = _batt_keep_#{elem_key}(arena, val.ptr[i]);
+                        p[i] = _batt_keep_#{elem_key}(arena, map, val.ptr[i]);
                     }
                     return (#{ct}){ .ptr = p, .len = val.len };
                 """)
@@ -485,10 +494,16 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
             let elem_t: checker.Type = val_t(t.type_id)
             let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
             let elem_key: text = type_helper_key(self->prog.types, elem_t)
+            let mut ex_decl: text = "const void *existing"
+            if t.is_mut { ex_decl = "void *existing" }
             b->#push_line("""
-                static #{ct} _batt_keep_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
+                static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
+                    if (!batt_arena_in_active_lane(arena, val)) { return val; }
+                    #{ex_decl} = batt_keep_map_get(map, val, 0);
+                    if (existing != nullptr) { return (#{ct})existing; }
                     #{elem_ct} *p = BATT_ARENA_KEEP_NEW(arena, #{elem_ct});
-                    *p = _batt_keep_#{elem_key}(arena, *val);
+                    batt_keep_map_put(arena, map, val, 0, p);
+                    *p = _batt_keep_#{elem_key}(arena, map, *val);
                     return p;
                 """)
         } else {
@@ -496,24 +511,24 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
             let nt: checker.NamedType = self->prog.types[u]
             if nt.kind == checker.TypeKind.Text {
                 b->#push_line("""
-                    static #{ct} _batt_keep_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
-                        return batt_arena_keep_text(arena, val.ptr, val.len);
+                    static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
+                        return batt_arena_keep_text_mapped(arena, map, val);
                     """)
             } else if nt.kind == checker.TypeKind.Struct {
-                let mut arena_p: text = "batt_arena *"
-                if nt.fields.len() > 0 { arena_p = "batt_arena *arena" }
+                let mut arena_p: text = "batt_arena *, batt_keep_map *"
+                if nt.fields.len() > 0 { arena_p = "batt_arena *arena, batt_keep_map *map" }
                 b->#push_line("""
                     static #{ct} _batt_keep_#{h.key}(#{arena_p}, #{fmt_param_decl(ct, "val")}) {
                         return (#{ct}){
                     """)
                 for f in nt.fields {
                     let fkey: text = type_helper_key(self->prog.types, f.typ)
-                    b->#push_line("        .#{f.name} = _batt_keep_#{fkey}(arena, val.#{f.name}),")
+                    b->#push_line("        .#{f.name} = _batt_keep_#{fkey}(arena, map, val.#{f.name}),")
                 }
                 b->#push_line("    };")
             } else if nt.kind == checker.TypeKind.TaggedEnum {
-                let mut arena_p: text = "batt_arena *"
-                if has_any_payload(nt) { arena_p = "batt_arena *arena" }
+                let mut arena_p: text = "batt_arena *, batt_keep_map *"
+                if has_any_payload(nt) { arena_p = "batt_arena *arena, batt_keep_map *map" }
                 b->#push_line("""
                     static #{ct} _batt_keep_#{h.key}(#{arena_p}, #{fmt_param_decl(ct, "val")}) {
                         switch (val.tag) {
@@ -523,7 +538,7 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
                         let pkey: text = type_helper_key(self->prog.types, v.payload)
                         b->#push_line("""
                                 case #{nt.cname}_tag_#{v.name}:
-                                    val.data.#{v.name} = _batt_keep_#{pkey}(arena, val.data.#{v.name});
+                                    val.data.#{v.name} = _batt_keep_#{pkey}(arena, map, val.data.#{v.name});
                                     break;
                             """)
                     }
@@ -535,7 +550,7 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
                     """)
             } else {
                 b->#push_line("""
-                    static #{ct} _batt_keep_#{h.key}(batt_arena *, #{fmt_param_decl(ct, "val")}) {
+                    static #{ct} _batt_keep_#{h.key}(batt_arena *, batt_keep_map *, #{fmt_param_decl(ct, "val")}) {
                         return val;
                     """)
             }
