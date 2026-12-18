@@ -4,7 +4,14 @@ set -euo pipefail
 BATT="${1:-tmp/batt}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/batt_tests_XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+SEC6_PID=""
+cleanup_all() {
+    if [ -n "$SEC6_PID" ]; then
+        kill "$SEC6_PID" 2>/dev/null || true
+    fi
+    rm -rf "$WORK"
+}
+trap cleanup_all EXIT
 
 PASS=0
 FAIL=0
@@ -39,6 +46,96 @@ assert_contains() {
         fail "$name" "output [$got] does not contain [$sub]"
     fi
 }
+
+run_section6() {
+    PASS=0
+    FAIL=0
+    echo "=== 6. 3-Stage Self-Host Fixed Point ==="
+    local JOBS
+    JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+    "$BATT" build -o "$WORK/s2" "$ROOT/compiler"
+    "$WORK/s2" build -o "$WORK/s3" "$ROOT/compiler"
+    "$BATT" emit -o "$WORK/s1_out" "$ROOT/compiler"
+    "$WORK/s2" emit -o "$WORK/s2_out" "$ROOT/compiler"
+    "$WORK/s3" emit -o "$WORK/s3_out" "$ROOT/compiler"
+    diff -ru "$WORK/s1_out" "$WORK/s2_out" && diff -ru "$WORK/s2_out" "$WORK/s3_out" && pass "selfhost split C23 fixed point"
+
+    local CLANG_WARN_FLAGS="-std=c23 -fsyntax-only -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror"
+    clang $CLANG_WARN_FLAGS -I "$WORK/s1_out" "$WORK"/s1_out/*.c &
+    local pid_w1=$!
+    clang $CLANG_WARN_FLAGS -DBATT_NO_CONTRACTS -I "$WORK/s1_out" "$WORK"/s1_out/*.c &
+    local pid_w2=$!
+    clang $CLANG_WARN_FLAGS -DBATT_UNCHECKED -I "$WORK/s1_out" "$WORK"/s1_out/*.c &
+    local pid_w3=$!
+
+    local CLANG_TIDY_BIN
+    CLANG_TIDY_BIN="$(command -v clang-tidy 2>/dev/null || true)"
+    if [ -z "$CLANG_TIDY_BIN" ] && command -v brew >/dev/null 2>&1; then
+        local BREW_CT
+        BREW_CT="$(brew --prefix llvm 2>/dev/null)/bin/clang-tidy"
+        if [ -x "$BREW_CT" ]; then
+            CLANG_TIDY_BIN="$BREW_CT"
+        fi
+    fi
+    local pid_ct=""
+    if [ -n "$CLANG_TIDY_BIN" ]; then
+        printf '%s\n' "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" | \
+            xargs -P "$JOBS" -I {} "$CLANG_TIDY_BIN" --config-file="$ROOT/.clang-tidy" {} -- -std=c23 -I "$WORK/s1_out" >/dev/null 2>&1 &
+        pid_ct=$!
+    fi
+
+    local pid_cc1=""
+    local pid_cc2=""
+    if command -v cppcheck >/dev/null 2>&1; then
+        cppcheck -j "$JOBS" --quiet --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I "$WORK/s1_out" "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" &
+        pid_cc1=$!
+        cppcheck -j "$JOBS" --quiet --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I "$WORK/s1_out" "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" &
+        pid_cc2=$!
+    fi
+
+    set +e
+    wait "$pid_w1"; local rc_w1=$?
+    wait "$pid_w2"; local rc_w2=$?
+    wait "$pid_w3"; local rc_w3=$?
+    set -e
+    if [ "$rc_w1" -eq 0 ] && [ "$rc_w2" -eq 0 ] && [ "$rc_w3" -eq 0 ]; then
+        pass "generated C23 strict zero warnings"
+    else
+        fail "generated C23 strict zero warnings"
+    fi
+    if grep -En '\(void\)|\bNULL\b|_Alignof\b|<stdbool\.h>|maybe_unused' "$WORK"/s1_out/*.c "$WORK"/s1_out/*.h "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c"; then
+        fail "generated C23 hygiene (legacy C99/C11 idiom or maybe_unused found)"
+    else
+        pass "generated C23 hygiene (zero (void), NULL, _Alignof, stdbool.h, maybe_unused)"
+    fi
+    if [ -n "$pid_ct" ]; then
+        set +e; wait "$pid_ct"; local rc_ct=$?; set -e
+        if [ "$rc_ct" -eq 0 ]; then
+            pass "generated C23 clang-tidy (zero warnings)"
+        else
+            fail "generated C23 clang-tidy"
+        fi
+    else
+        fail "generated C23 clang-tidy"
+    fi
+    if [ -n "$pid_cc1" ] && [ -n "$pid_cc2" ]; then
+        set +e
+        wait "$pid_cc1"; local rc_cc1=$?
+        wait "$pid_cc2"; local rc_cc2=$?
+        set -e
+        if [ "$rc_cc1" -eq 0 ] && [ "$rc_cc2" -eq 0 ]; then
+            pass "generated C23 cppcheck (zero warnings)"
+        else
+            fail "generated C23 cppcheck"
+        fi
+    else
+        fail "generated C23 cppcheck"
+    fi
+    printf '%s %s\n' "$PASS" "$FAIL" > "$WORK/sec6.res"
+}
+
+run_section6 > "$WORK/sec6.log" 2>&1 &
+SEC6_PID=$!
 
 echo "=== 1. CLI & TOML ==="
 ver="$("$BATT" version)"
@@ -132,7 +229,7 @@ EOF
 
 echo "=== 3. Manifest & Module Loader ==="
 load_out="$("$BATT" load "$ROOT/compiler")"
-assert_contains "load compiler" "$load_out" "platform sys (0.1.0): 40 modules"
+assert_contains "load compiler" "$load_out" "platform sys (0.1.0): 41 modules"
 if grep -rn '^platform ' "$ROOT/compiler" "$ROOT/modules" --include='*.bt' | grep -v '/main\.p\.bt:'; then
     fail "compiler purity (non-main module declares platform)"
 else
@@ -1739,43 +1836,403 @@ EOF
 wa_out="$("$BATT" run "$WORK/wait_any_order")"
 assert_eq "Proc.#wait_any finishes fast child before slow child" "$wa_out" "ok=true"
 
-echo "=== 6. 3-Stage Self-Host Fixed Point ==="
-"$BATT" build -o "$WORK/s2" "$ROOT/compiler"
-"$WORK/s2" build -o "$WORK/s3" "$ROOT/compiler"
-"$BATT" emit -o "$WORK/s1_out" "$ROOT/compiler"
-"$WORK/s2" emit -o "$WORK/s2_out" "$ROOT/compiler"
-"$WORK/s3" emit -o "$WORK/s3_out" "$ROOT/compiler"
-diff -ru "$WORK/s1_out" "$WORK/s2_out" && diff -ru "$WORK/s2_out" "$WORK/s3_out" && pass "selfhost split C23 fixed point"
-if clang -std=c23 -fsyntax-only -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror -I "$WORK/s1_out" "$WORK"/s1_out/*.c && \
-   clang -std=c23 -fsyntax-only -DBATT_NO_CONTRACTS -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror -I "$WORK/s1_out" "$WORK"/s1_out/*.c && \
-   clang -std=c23 -fsyntax-only -DBATT_UNCHECKED -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror -I "$WORK/s1_out" "$WORK"/s1_out/*.c; then
-    pass "generated C23 strict zero warnings"
-else
-    fail "generated C23 strict zero warnings"
-fi
-if grep -En '\(void\)|\bNULL\b|_Alignof\b|<stdbool\.h>|maybe_unused' "$WORK"/s1_out/*.c "$WORK"/s1_out/*.h "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c"; then
-    fail "generated C23 hygiene (legacy C99/C11 idiom or maybe_unused found)"
-else
-    pass "generated C23 hygiene (zero (void), NULL, _Alignof, stdbool.h, maybe_unused)"
-fi
-CLANG_TIDY_BIN="$(command -v clang-tidy 2>/dev/null || true)"
-if [ -z "$CLANG_TIDY_BIN" ] && command -v brew >/dev/null 2>&1; then
-    BREW_CT="$(brew --prefix llvm 2>/dev/null)/bin/clang-tidy"
-    if [ -x "$BREW_CT" ]; then
-        CLANG_TIDY_BIN="$BREW_CT"
-    fi
-fi
-if [ -n "$CLANG_TIDY_BIN" ] && "$CLANG_TIDY_BIN" --config-file="$ROOT/.clang-tidy" "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" -- -std=c23 -I "$WORK/s1_out" >/dev/null 2>&1; then
-    pass "generated C23 clang-tidy (zero warnings)"
-else
-    fail "generated C23 clang-tidy"
-fi
-if command -v cppcheck >/dev/null 2>&1 && \
-   cppcheck --quiet --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I "$WORK/s1_out" "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" && \
-   cppcheck --quiet --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I "$WORK/s1_out" "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c"; then
-    pass "generated C23 cppcheck (zero warnings)"
-else
-    fail "generated C23 cppcheck"
+# fnshape, function values, anonymous functions (no capture), effectful fnshape, param modules
+make_sys_pkg "$WORK/fnshape_pkg" "main.p.bt"
+cat > "$WORK/fnshape_pkg/algo.h.bt" <<'EOF'
+param T
+fnshape Cmp(a: T, b: T) -> i64
+fn best(xs: T[], cmp: Cmp) -> T
+EOF
+cat > "$WORK/fnshape_pkg/algo.bt" <<'EOF'
+impl fn best(xs: T[], cmp: Cmp) -> T {
+    let mut cur: T = xs[0]
+    for i in 1..<xs.len() {
+        if cmp(xs[i], cur) > 0 {
+            cur = xs[i]
+        }
+    }
+    return cur
+}
+EOF
+cat > "$WORK/fnshape_pkg/mathmod.h.bt" <<'EOF'
+fn mul(a: i64, b: i64) -> i64
+fn checked_div(a: i64, b: i64) -> i64
+    requires b > 0
+EOF
+cat > "$WORK/fnshape_pkg/mathmod.bt" <<'EOF'
+impl fn mul(a: i64, b: i64) -> i64 {
+    return a * b
+}
+
+impl fn checked_div(a: i64, b: i64) -> i64 {
+    return a / b
+}
+EOF
+cat > "$WORK/fnshape_pkg/main.p.bt" <<'EOF'
+platform sys
+use algo(T = i64) as i64_algo
+use mathmod
+
+fnshape BinOp(x: i64, y: i64) -> i64
+fnshape AltBinOp(p: i64, q: i64) -> i64
+fnshape LogFn(cli: mut cli.Cli*; msg: text)
+
+struct Runner {
+    op: BinOp,
+}
+
+fn add(a: i64, b: i64) -> i64 {
+    return a + b
+}
+
+fn apply_alt(f: AltBinOp, a: i64, b: i64) -> i64 {
+    return f(a, b)
+}
+
+fn make_runner_in_arena() -> Runner {
+    arena {
+        let r: Runner = Runner { op: fn(a: i64, b: i64) -> i64 { return a * 10 + b } }
+        return keep r
+    }
+}
+
+fn log_prefix(cli: mut cli.Cli*; s: text) {
+    cli->#print("log:#{s} ")
+}
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    // 1. Named local & module functions + structural compatibility
+    let f1: BinOp = add
+    let f2: BinOp = mathmod.mul
+    let r_add: i64 = apply_alt(f1, 3, 4)
+    let r_mul: i64 = apply_alt(f2, 3, 4)
+
+    // 2. Anonymous function + immediate call + slice of fnshape
+    let ops: BinOp[] = new [add, fn(a: i64, b: i64) -> i64 { return a - b }]
+    let r_sub: i64 = ops[1](10, 3)
+    let r_imm: i64 = (fn(x: i64) -> i64 { return x * 3 })(7)
+
+    // 3. Struct field call + keep from arena + inspect
+    let r: Runner = make_runner_in_arena()
+    let rp: Runner* = new r
+    let r_fld: i64 = rp->op(2, 5)
+    let insp: text = f1.inspect()
+
+    // 4. Parameterized module with fnshape
+    let nums: i64[] = new [4, 9, 2, 7]
+    let mx: i64 = i64_algo.best(nums, fn(a: i64, b: i64) -> i64 { return a - b })
+
+    // 5. Effectful fnshape (named + anonymous)
+    let lf: LogFn = log_prefix
+    lf(#cli; "ok")
+    let lf2: LogFn = fn(c: mut cli.Cli*; m: text) { c->#print("anon:#{m} ") }
+    lf2(#cli; "hi")
+
+    // 6. Contract-checked named function passed as fn value (valid call)
+    let df: BinOp = mathmod.checked_div
+    let r_div: i64 = df(20, 4)
+
+    cli->#println("add=#{r_add} mul=#{r_mul} sub=#{r_sub} imm=#{r_imm} fld=#{r_fld} mx=#{mx} div=#{r_div} insp=#{insp}")
+    return 0
+}
+EOF
+fsh_out="$("$BATT" run "$WORK/fnshape_pkg")"
+assert_eq "fnshape + anon fn + effectful fnshape + param module" "$fsh_out" "log:ok anon:hi add=7 mul=12 sub=7 imm=21 fld=25 mx=9 div=5 insp=<fn>"
+
+# Contract-checked named function passed as fn value still enforces requires on violation
+cp -r "$WORK/fnshape_pkg" "$WORK/fnshape_contract_fail"
+cat > "$WORK/fnshape_contract_fail/main.p.bt" <<'EOF'
+platform sys
+use mathmod
+fnshape BinOp(x: i64, y: i64) -> i64
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let df: BinOp = mathmod.checked_div
+    let _ = df(20, 0)
+    return 0
+}
+EOF
+"$BATT" build -o "$WORK/fsh_cfail_bin" "$WORK/fnshape_contract_fail"
+set +e; fcf_out="$("$WORK/fsh_cfail_bin" 2>&1)"; fcf_rc=$?; set -e
+if [ "$fcf_rc" -ne 0 ]; then assert_contains "fn value preserves requires contract" "$fcf_out" "requires failed: checked_div"; else fail "fn value preserves requires contract" "expected non-zero exit"; fi
+
+# fnshape & anon fn static error checks
+check_err "anon_fn_no_capture_var" 'platform sys
+fnshape F(x: i64) -> i64
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let outer: i64 = 10
+    let f: F = fn(x: i64) -> i64 { return x + outer }
+    let _ = f(1)
+    return 0
+}' "undefined variable"
+
+check_err "anon_fn_no_capture_self" 'platform sys
+struct S { v: i64 }
+fnshape F(x: i64) -> i64
+fn S.bad() -> F {
+    return fn(x: i64) -> i64 { return x + self->v }
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let s: S = S { v: 1 }
+    let _ = s.bad()
+    return 0
+}' "only allowed inside"
+
+check_err "fnshape_sig_mismatch" 'platform sys
+fnshape F(x: i64) -> i64
+fn bad(x: bool) -> i64 {
+    if x { return 1 }
+    return 0
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let f: F = bad
+    let _ = f(1)
+    return 0
+}' "type mismatch"
+
+check_err "fnshape_nodiscard" 'platform sys
+fnshape F(x: i64) -> i64
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let f: F = fn(x: i64) -> i64 { return x + 1 }
+    f(1)
+    return 0
+}' "cannot be ignored"
+
+check_err "anon_fn_in_contract" 'platform sys
+fn f(x: i64) -> i64
+    requires (fn(a: i64) -> bool { return a > 0 })(x)
+{
+    return x
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let _ = f(1)
+    return 0
+}' "anonymous function is not allowed inside a contract"
+
+check_err "fnshape_self_cycle" 'platform sys
+fnshape Rec(f: Rec)
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    return 0
+}' "cyclic fnshape definition"
+
+check_err "fnshape_mutual_cycle" 'platform sys
+fnshape A(b: B)
+fnshape B(a: A)
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    return 0
+}' "cyclic fnshape definition"
+
+# fnshape edge cases: local requires fn as value + from anon fn, fnshape as param module arg, mut param fnshape, anon fn arena/keep/embed
+make_sys_pkg "$WORK/fnshape_edges" "main.p.bt"
+printf 'hello-emb' > "$WORK/fnshape_edges/msg.txt"
+cat > "$WORK/fnshape_edges/boxmod.h.bt" <<'EOF'
+param T
+struct Box {
+    item: T,
+}
+fn make_box(v: T) -> Box
+EOF
+cat > "$WORK/fnshape_edges/boxmod.bt" <<'EOF'
+impl fn make_box(v: T) -> Box {
+    return Box { item: v }
+}
+EOF
+cat > "$WORK/fnshape_edges/ops.h.bt" <<'EOF'
+fnshape BinOp(a: i64, b: i64) -> i64
+EOF
+cat > "$WORK/fnshape_edges/main.p.bt" <<'EOF'
+platform sys
+use ops
+use boxmod(T = ops.BinOp) as op_box
+
+fnshape MutInc(p: mut i64*)
+fnshape TextGen() -> text
+
+fn local_checked_sub(a: i64, b: i64) -> i64
+    requires a >= b
+{
+    return a - b
+}
+
+fn add_one(p: mut i64*) {
+    *p = *p + 1
+}
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    // 1. Local requires-checked function as fn value & called inside anon fn
+    let f_sub: ops.BinOp = local_checked_sub
+    let r1: i64 = f_sub(10, 3)
+    let f_wrap: ops.BinOp = fn(a: i64, b: i64) -> i64 { return local_checked_sub(a, b) }
+    let r2: i64 = f_wrap(9, 4)
+
+    // 2. fnshape passed as type argument to parameterized module
+    let bx: op_box.Box = op_box.make_box(fn(a: i64, b: i64) -> i64 { return a + b })
+    let r3: i64 = bx.item(6, 7)
+
+    // 3. mut parameter (#) in fnshape (named + anonymous)
+    let mut counter: mut i64* = new 10
+    let inc1: MutInc = add_one
+    inc1(#counter)
+    let inc2: MutInc = fn(p: mut i64*) { *p = *p + 5 }
+    inc2(#counter)
+
+    // 4. anon fn with arena/keep and embed
+    let gen: TextGen = fn() -> text {
+        arena {
+            let s: text = embed "msg.txt" as text
+            let out: text = "#{s}!"
+            return keep out
+        }
+    }
+    let g: text = gen()
+
+    // 5. Type-inferred let without fnshape annotation & mut fn variable reassignment
+    let inf_fn = fn(a: i64, b: i64) -> i64 { return a * b }
+    let r4: i64 = inf_fn(3, 5)
+    let mut mut_op: ops.BinOp = local_checked_sub
+    let r5a: i64 = mut_op(8, 2)
+    mut_op = inf_fn
+    let r5b: i64 = mut_op(8, 2)
+
+    cli->#println("r1=#{r1} r2=#{r2} r3=#{r3} c=#{*counter} g=#{g} r4=#{r4} r5=#{r5a},#{r5b}")
+    return 0
+}
+EOF
+fe_out="$("$BATT" run "$WORK/fnshape_edges")"
+assert_eq "fnshape edge cases (local requires, param T=FnShape, mut #, anon arena/keep/embed, inferred/mut fn)" "$fe_out" "r1=7 r2=5 r3=13 c=16 g=hello-emb! r4=15 r5=6,16"
+
+# Local requires-checked function passed as fn value catches violation at runtime
+cp -r "$WORK/fnshape_edges" "$WORK/fnshape_local_cfail"
+cat > "$WORK/fnshape_local_cfail/main.p.bt" <<'EOF'
+platform sys
+use ops
+fn local_checked_sub(a: i64, b: i64) -> i64
+    requires a >= b
+{
+    return a - b
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let f: ops.BinOp = local_checked_sub
+    let _ = f(2, 5)
+    return 0
+}
+EOF
+"$BATT" build -o "$WORK/fsh_lcfail_bin" "$WORK/fnshape_local_cfail"
+set +e; flcf_out="$("$WORK/fsh_lcfail_bin" 2>&1)"; flcf_rc=$?; set -e
+if [ "$flcf_rc" -ne 0 ]; then assert_contains "local fn value preserves requires contract" "$flcf_out" "requires failed: local_checked_sub"; else fail "local fn value preserves requires contract" "expected non-zero exit"; fi
+
+# .effect.bt fnshape: emit C header typedef + runtime C callback invocation
+mkdir -p "$WORK/eff_fnshape/eff/impl" "$WORK/eff_fnshape/plat/impl"
+cat > "$WORK/eff_fnshape/eff/batt.toml" <<'EOF'
+[package]
+name = "cb"
+kind = "effect"
+version = "0.1.0"
+
+[effect]
+def = "cb.effect.bt"
+impl = ["impl/cb.c"]
+EOF
+cat > "$WORK/eff_fnshape/eff/cb.effect.bt" <<'EOF'
+effect Cb
+
+fnshape Mapper(x: i64) -> i64
+fn Cb.#apply_twice(f: Mapper, x: i64) -> i64
+
+extern C {
+    batt_cb_Cb *batt_cb_create();
+    void batt_cb_destroy(batt_cb_Cb *cb);
+}
+EOF
+cat > "$WORK/eff_fnshape/eff/impl/cb.c" <<'EOF'
+#include "eff_cb.h"
+#include <stdlib.h>
+
+struct batt_cb_Cb { int unused; };
+
+batt_cb_Cb *batt_cb_create() {
+    return (batt_cb_Cb *)calloc(1, sizeof(batt_cb_Cb));
+}
+void batt_cb_destroy(batt_cb_Cb *cb) { free(cb); }
+
+int64_t batt_cb_Cb_apply_twice(batt_arena *arena, batt_cb_Cb *, batt_cb_Mapper f, int64_t x) {
+    return f(arena, f(arena, x));
+}
+EOF
+eff_hdr_out="$("$BATT" emit "$WORK/eff_fnshape/eff")"
+assert_contains "emit effect header fnshape typedef" "$eff_hdr_out" "typedef int64_t (*batt_cb_Mapper)(batt_arena *, int64_t);"
+
+cat > "$WORK/eff_fnshape/plat/batt.toml" <<'EOF'
+[package]
+name = "cbplat"
+kind = "platform"
+version = "0.1.0"
+
+[platform]
+def = "cbplat.platform.bt"
+impl = ["impl/cbplat.c"]
+
+[dependencies.cb]
+path = "../eff"
+EOF
+cat > "$WORK/eff_fnshape/plat/cbplat.platform.bt" <<'EOF'
+use cb
+entry fn app_main(cb: mut cb.Cb*;) -> i64
+EOF
+cat > "$WORK/eff_fnshape/plat/impl/cbplat.c" <<'EOF'
+#include "cbplat.h"
+#include <stdio.h>
+
+int main() {
+    batt_arena arena = batt_arena_init_growable(4096);
+    batt_cb_Cb *cb = batt_cb_create();
+    int64_t r = batt_app_main(&arena, cb);
+    printf("res=%lld\n", (long long)r);
+    batt_cb_destroy(cb);
+    batt_arena_destroy(&arena);
+    return 0;
+}
+EOF
+cat > "$WORK/eff_fnshape/batt.toml" <<'EOF'
+[package]
+name = "app"
+kind = "app"
+version = "0.1.0"
+
+[app]
+entry = "main.p.bt"
+platform = "cbplat"
+
+[dependencies.cbplat]
+path = "plat"
+EOF
+cat > "$WORK/eff_fnshape/main.p.bt" <<'EOF'
+platform cbplat
+
+fn double_it(x: i64) -> i64 {
+    return x * 2
+}
+
+impl fn app_main(cb: mut cb.Cb*;) -> i64 {
+    let a: i64 = cb->#apply_twice(double_it, 3)
+    let b: i64 = cb->#apply_twice(fn(v: i64) -> i64 { return v + 10 }, a)
+    return b
+}
+EOF
+ef_out="$("$BATT" run "$WORK/eff_fnshape")"
+assert_eq "effect fnshape callback invoked from C impl" "$ef_out" "res=32"
+
+set +e
+wait "$SEC6_PID"
+sec6_rc=$?
+set -e
+SEC6_PID=""
+cat "$WORK/sec6.log"
+if [ -f "$WORK/sec6.res" ]; then
+    read -r s6_pass s6_fail < "$WORK/sec6.res"
+    PASS=$((PASS + s6_pass))
+    FAIL=$((FAIL + s6_fail))
+elif [ "$sec6_rc" -ne 0 ]; then
+    fail "section 6 aborted unexpectedly (exit $sec6_rc)"
 fi
 
 echo ""

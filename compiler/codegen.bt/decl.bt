@@ -60,6 +60,10 @@ struct Emitter {
     slice_op_helpers: mut SliceOpEntry[],
     slice_op_cnt: i64,
     embed_helpers: mut i64_list.List*,
+    in_anon_fn: bool,
+    anon_fn_seq: i64,
+    anon_fns: mut sb.StrBuf*,
+    fnval_thunks: mut i64_list.List*,
     cur_indent: text,
 }
 
@@ -809,6 +813,11 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
                         default: return BATT_TEXT("#{nt.name}.?");
                         }
                     """)
+            } else if nt.kind == checker.TypeKind.FnShape {
+                b->#push_line("""
+                    static batt_text _batt_inspect_#{h.key}(batt_arena *, #{ct}) {
+                        return BATT_TEXT("<fn>");
+                    """)
             } else {
                 b->#push_line("""
                     static batt_text _batt_inspect_#{h.key}(batt_arena *, #{ct}) {
@@ -845,6 +854,64 @@ fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64
         let nt: checker.NamedType = types[tid]
         if nt.kind == checker.TypeKind.Refined || nt.kind == checker.TypeKind.IntEnum || nt.kind == checker.TypeKind.Struct || nt.kind == checker.TypeKind.TaggedEnum {
             b->#push_line("BATT_DECLARE_SLICE(#{nt.slice_key}, #{nt.cname})")
+        }
+    }
+
+    // 2.5. Emit fnshape function pointer typedefs (in dependency order) and their slice structs
+    let emitted_fn: mut bool[] = new [false; types.len()]
+    let mut fn_progress: bool = true
+    while fn_progress {
+        fn_progress = false
+        for tid in ids {
+            if !emitted_fn[tid] && types[tid].kind == checker.TypeKind.FnShape {
+                let nt: checker.NamedType = types[tid]
+                let mut ready: bool = true
+                for ep in nt.fn_sig.effect_params {
+                    if ep.type_id >= 0 && types[ep.type_id].kind == checker.TypeKind.FnShape && !emitted_fn[ep.type_id] {
+                        for gid in ids {
+                            if gid == ep.type_id {
+                                ready = false
+                                break
+                            }
+                        }
+                    }
+                }
+                for pp in nt.fn_sig.pure_params {
+                    if pp.type_id >= 0 && types[pp.type_id].kind == checker.TypeKind.FnShape && !emitted_fn[pp.type_id] {
+                        for gid in ids {
+                            if gid == pp.type_id {
+                                ready = false
+                                break
+                            }
+                        }
+                    }
+                }
+                if nt.fn_sig.has_return && nt.fn_sig.return_type.type_id >= 0 && types[nt.fn_sig.return_type.type_id].kind == checker.TypeKind.FnShape && !emitted_fn[nt.fn_sig.return_type.type_id] {
+                    for gid in ids {
+                        if gid == nt.fn_sig.return_type.type_id {
+                            ready = false
+                            break
+                        }
+                    }
+                }
+                if ready {
+                    let pb: mut sb.StrBuf* = sb.make()
+                    pb->#push_text("batt_arena *")
+                    for ep in nt.fn_sig.effect_params {
+                        pb->#push_text(", ")
+                        pb->#push_text(c_resolved_type(types, ep))
+                    }
+                    for pp in nt.fn_sig.pure_params {
+                        pb->#push_text(", ")
+                        pb->#push_text(c_resolved_type(types, pp))
+                    }
+                    let ret_c: text = c_resolved_return_type(types, nt.fn_sig)
+                    b->#push_line("typedef #{ret_c} (*#{nt.cname})(#{pb->to_text()});")
+                    b->#push_line("BATT_DECLARE_SLICE(#{nt.slice_key}, #{nt.cname})")
+                    emitted_fn[tid] = true
+                    fn_progress = true
+                }
+            }
         }
     }
 

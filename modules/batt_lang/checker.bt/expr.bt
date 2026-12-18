@@ -41,12 +41,20 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                 return empty_expr_res()
             }
             let vi: i64 = self->lookup_var(e.name)
-            if vi < 0 {
-                self->#fail(e.pos, "undefined variable '#{e.name}'")
-                return empty_expr_res()
+            if vi >= 0 {
+                let v: VarInfo = self->vars[vi]
+                return ExprRes { typ: v.typ, is_mut: v.is_mut, depth: v.val_depth }
             }
-            let v: VarInfo = self->vars[vi]
-            return ExprRes { typ: v.typ, is_mut: v.is_mut, depth: v.val_depth }
+            let mut fid: i64 = self->find_func_in_list(self->main_func_ids->slice(), e.name)
+            if self->cur_mod_idx >= 0 {
+                fid = self->find_func_in_list(self->modules[self->cur_mod_idx].all_func_ids, e.name)
+            }
+            if fid >= 0 {
+                let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
+                return ExprRes { typ: value_type(ftid), is_mut: false, depth: 0 }
+            }
+            self->#fail(e.pos, "undefined variable '#{e.name}'")
+            return empty_expr_res()
         }
         ast.Expr.Result(pos) => {
             if !self->allow_result {
@@ -450,7 +458,104 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
         ast.Expr.Call(e) => {
             return self->#check_call(e)
         }
+        ast.Expr.AnonFn(e) => {
+            return self->#check_anon_fn(e)
+        }
     }
+}
+
+fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
+    if self->in_contract {
+        self->#fail(af.pos, "anonymous function is not allowed inside a contract")
+        return empty_expr_res()
+    }
+    let rsig: ResolvedSig = self->#resolve_signature(af.sig)
+    if self->has_err { return empty_expr_res() }
+
+    let saved_vars: mut VarInfo[] = self->vars
+    let saved_var_cnt: i64 = self->var_cnt
+    let saved_scope_level: i64 = self->scope_level
+    let saved_eff_params: mut EffParamInfo[] = self->eff_params
+    let saved_eff_cnt: i64 = self->eff_cnt
+    let saved_loop_depth: i64 = self->loop_depth
+    let saved_arena_depth: i64 = self->arena_depth
+    let saved_has_method_self: bool = self->has_method_self
+    let saved_in_anon_fn: bool = self->in_anon_fn
+    let saved_anon_sig: ResolvedSig = self->anon_sig
+
+    self->vars = new [dummy_var(); 32]
+    self->var_cnt = 0
+    self->scope_level = 0
+    self->eff_params = new [dummy_eff(); 8]
+    self->eff_cnt = 0
+    self->loop_depth = 0
+    self->arena_depth = 0
+    self->has_method_self = false
+    self->in_anon_fn = true
+    self->anon_sig = rsig
+
+    self->#push_scope()
+    for i, ep in af.sig.effect_params {
+        if !ep.name.eq("_") {
+            let et: Type = rsig.effect_params[i]
+            self->#declare_var(ep.pos, VarInfo {
+                name: ep.name,
+                typ: et,
+                is_mut: false,
+                is_param: true,
+                decl_depth: 0,
+                val_depth: 0,
+                scope_level: self->scope_level,
+            })
+            if !self->has_err {
+                self->#add_eff_param(ep.name, ep.pos)
+            }
+        }
+    }
+    for j, pp in af.sig.pure_params {
+        if !pp.name.eq("_") && !self->has_err {
+            let pt: Type = rsig.pure_params[j]
+            self->#declare_var(pp.pos, VarInfo {
+                name: pp.name,
+                typ: pt,
+                is_mut: false,
+                is_param: true,
+                decl_depth: 0,
+                val_depth: 0,
+                scope_level: self->scope_level,
+            })
+        }
+    }
+    if !self->has_err {
+        self->#check_block(af.body)
+    }
+    if !self->has_err && rsig.has_return && !ends_with_terminating(af.body->stmts) {
+        self->#fail(af.pos, "missing return statement in anonymous function")
+    }
+    if !self->has_err {
+        for ei in 0..<self->eff_cnt {
+            if !self->eff_params[ei].used {
+                self->#fail(self->eff_params[ei].pos, "unused effect parameter '#{self->eff_params[ei].name}'")
+                break
+            }
+        }
+    }
+    self->#pop_scope()
+
+    self->vars = saved_vars
+    self->var_cnt = saved_var_cnt
+    self->scope_level = saved_scope_level
+    self->eff_params = saved_eff_params
+    self->eff_cnt = saved_eff_cnt
+    self->loop_depth = saved_loop_depth
+    self->arena_depth = saved_arena_depth
+    self->has_method_self = saved_has_method_self
+    self->in_anon_fn = saved_in_anon_fn
+    self->anon_sig = saved_anon_sig
+
+    if self->has_err { return empty_expr_res() }
+    let ftid: i64 = self->#intern_fn_type(rsig)
+    return ExprRes { typ: value_type(ftid), is_mut: false, depth: 0 }
 }
 
 fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
@@ -463,6 +568,14 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
         match *e.x {
             ast.Expr.Ident(id) => {
                 if self->lookup_var(id.name) < 0 {
+                    let mi: i64 = self->find_use_alias(id.name)
+                    if mi >= 0 {
+                        let fid: i64 = self->find_func_in_list(self->modules[mi].pub_func_ids, e.name)
+                        if fid >= 0 {
+                            let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
+                            return ExprRes { typ: value_type(ftid), is_mut: false, depth: 0 }
+                        }
+                    }
                     let tid: i64 = self->find_local_declared_type(id.name)
                     let mut resolved_tid: i64 = tid
                     if resolved_tid < 0 && self->cur_allow_platform {
@@ -764,9 +877,40 @@ fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Exp
     return ExprRes { typ: res_t, is_mut: false, depth: d }
 }
 
+fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee_t: Type) -> ExprRes {
+    if callee_t.is_ptr || callee_t.is_slice || callee_t.type_id < 0 {
+        self->#fail(callee_pos, "expression is not callable")
+        return empty_expr_res()
+    }
+    let u: i64 = underlying_id(self->types[0:self->type_cnt], callee_t.type_id)
+    if self->types[u].kind != TypeKind.FnShape {
+        self->#fail(callee_pos, "expression is not callable")
+        return empty_expr_res()
+    }
+    let sig: ResolvedSig = self->types[u].fn_sig
+    if self->in_contract && sig.has_semi {
+        self->#fail(callee_pos, "effectful function cannot be called inside a contract")
+        return empty_expr_res()
+    }
+    self->#check_call_args(call, sig)
+    if self->has_err { return empty_expr_res() }
+    if !sig.has_return {
+        return empty_expr_res()
+    }
+    let mut d: i64 = 0
+    if type_contains_arena_ref(self->types[0:self->type_cnt], sig.return_type) {
+        d = self->arena_depth
+    }
+    return ExprRes { typ: sig.return_type, is_mut: false, depth: d }
+}
+
 fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
     match *call.callee {
         ast.Expr.Ident(id) => {
+            let vi: i64 = self->lookup_var(id.name)
+            if vi >= 0 {
+                return self->#check_fn_value_call(call, id.pos, self->vars[vi].typ)
+            }
             let mut fid: i64 = self->find_func_in_list(self->main_func_ids->slice(), id.name)
             if self->cur_mod_idx >= 0 {
                 fid = self->find_func_in_list(self->modules[self->cur_mod_idx].all_func_ids, id.name)
@@ -941,6 +1085,16 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             }
             let op_idx: i64 = find_op(nt, sel.name)
             if op_idx < 0 {
+                if !sel.mutate && nt.kind == TypeKind.Struct {
+                    let fidx: i64 = find_field(nt, sel.name)
+                    if fidx >= 0 {
+                        if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
+                            self->#fail(sel.pos, "cannot access field '#{sel.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+                            return empty_expr_res()
+                        }
+                        return self->#check_fn_value_call(call, sel.pos, nt.fields[fidx].typ)
+                    }
+                }
                 self->#fail(sel.pos, "type '#{nt.name}' has no operation '#{sel.name}'")
                 return empty_expr_res()
             }
@@ -991,8 +1145,9 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             return ExprRes { typ: op.sig.return_type, is_mut: false, depth: d }
         }
         _ => {
-            self->#fail(call.pos, "expression is not callable")
-            return empty_expr_res()
+            let cr: ExprRes = self->#check_expr(call.callee)
+            if self->has_err { return empty_expr_res() }
+            return self->#check_fn_value_call(call, call.pos, cr.typ)
         }
     }
 }

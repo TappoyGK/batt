@@ -48,6 +48,7 @@ impl fn kind_name(k: Kind) -> text {
         Kind.Impl => { return "impl" }
         Kind.Opaque => { return "opaque" }
         Kind.Sealed => { return "sealed" }
+        Kind.FnShape => { return "fnshape" }
         Kind.Plus => { return "+" }
         Kind.Minus => { return "-" }
         Kind.Star => { return "*" }
@@ -94,6 +95,7 @@ impl fn lookup_ident(s: text) -> Kind {
     if s.eq("enum") { return Kind.Enum }
     if s.eq("false") { return Kind.False }
     if s.eq("fn") { return Kind.Fn }
+    if s.eq("fnshape") { return Kind.FnShape }
     if s.eq("if") { return Kind.If }
     if s.eq("impl") { return Kind.Impl }
     if s.eq("keep") { return Kind.Keep }

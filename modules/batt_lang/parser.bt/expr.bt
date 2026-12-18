@@ -358,6 +358,19 @@ fn Parser.#parse_operand() -> ast.Expr* {
         self->#skip(token.Kind.RParen)
         return new ast.Expr.Paren(ast.ParenExpr { pos: tok.pos, expr: inner })
     }
+    if tok.kind == token.Kind.Fn {
+        self->#advance()
+        let prev: bool = self->no_struct_lit
+        self->no_struct_lit = false
+        let sig: ast.Signature = self->#parse_signature()
+        let body: ast.Block* = self->#parse_block()
+        self->no_struct_lit = prev
+        return new ast.Expr.AnonFn(ast.AnonFnExpr {
+            pos: tok.pos,
+            sig: sig,
+            body: body,
+        })
+    }
     self->#fail_expected(tok.pos, "expression", tok.kind)
     return dummy_expr(tok.pos)
 }

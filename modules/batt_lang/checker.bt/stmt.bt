@@ -1159,8 +1159,11 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             }
         }
         ast.Stmt.Return(s) => {
-            let fi: FuncInfo = self->funcs[self->cur_func_id]
-            if !fi.sig.has_return {
+            let mut cur_sig: ResolvedSig = self->funcs[self->cur_func_id].sig
+            if self->in_anon_fn {
+                cur_sig = self->anon_sig
+            }
+            if !cur_sig.has_return {
                 if let ast.OptExpr.Some(_) = s.value {
                     self->#fail(s.pos, "cannot return a value from a void function")
                 }
@@ -1171,13 +1174,13 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     self->#fail(s.pos, "missing return value")
                 }
                 ast.OptExpr.Some(val_expr) => {
-                    let vr: ExprRes = self->#check_expr_expected(val_expr, true, fi.sig.return_type)
+                    let vr: ExprRes = self->#check_expr_expected(val_expr, true, cur_sig.return_type)
                     if self->has_err { return }
-                    if !type_compatible(self->types[0:self->type_cnt], vr.typ, fi.sig.return_type) {
-                        self->#fail(s.pos, "return type mismatch: got #{type_str(self->types[0:self->type_cnt], vr.typ)}, want #{type_str(self->types[0:self->type_cnt], fi.sig.return_type)}")
+                    if !type_compatible(self->types[0:self->type_cnt], vr.typ, cur_sig.return_type) {
+                        self->#fail(s.pos, "return type mismatch: got #{type_str(self->types[0:self->type_cnt], vr.typ)}, want #{type_str(self->types[0:self->type_cnt], cur_sig.return_type)}")
                         return
                     }
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], fi.sig.return_type) && vr.depth > 0 {
+                    if type_contains_arena_ref(self->types[0:self->type_cnt], cur_sig.return_type) && vr.depth > 0 {
                         self->#fail(s.pos, "cannot return arena-local value without 'keep'")
                         return
                     }

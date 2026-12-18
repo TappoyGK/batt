@@ -26,6 +26,7 @@ typedef enum batt_m_batt_lang__checker_TypeKind : int32_t {
     batt_m_batt_lang__checker_TypeKind_IntEnum = 7,
     batt_m_batt_lang__checker_TypeKind_TaggedEnum = 8,
     batt_m_batt_lang__checker_TypeKind_Refined = 9,
+    batt_m_batt_lang__checker_TypeKind_FnShape = 10,
 } batt_m_batt_lang__checker_TypeKind;
 typedef struct batt_m_batt_lang__checker_CheckResult batt_m_batt_lang__checker_CheckResult;
 BATT_DECLARE_SLICE(m_batt_lang__checker_Type, batt_m_batt_lang__checker_Type)
@@ -96,6 +97,7 @@ struct batt_m_batt_lang__checker_NamedType {
     batt_slice_m_batt_lang__checker_EnumValueInfo enum_values;
     batt_slice_m_batt_lang__checker_VariantInfo variants;
     batt_slice_m_batt_lang__checker_OpInfo ops;
+    batt_m_batt_lang__checker_ResolvedSig fn_sig;
 };
 struct batt_m_batt_lang__checker_EntryInfo {
     batt_m_batt_lang__ast_EntryDecl decl;

@@ -24,6 +24,7 @@ impl fn expr_pos(e: Expr) -> diag.Pos {
         Expr.Binary(x) => { return x.pos }
         Expr.Selector(x) => { return x.pos }
         Expr.Call(x) => { return x.pos }
+        Expr.AnonFn(x) => { return x.pos }
     }
 }
 
