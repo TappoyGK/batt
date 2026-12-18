@@ -129,13 +129,13 @@ batt_text batt_loc_io_Cli_arg(batt_arena *arena, const batt_loc_io_Cli *self, ba
 }
 
 void batt_loc_io_Cli_print_header(batt_arena *, batt_loc_io_Cli *) {
-    printf("%-10s %6s %8s %8s %8s %8s\n", "Language", "Files", "Code", "Blank", "Comment", "Total");
-    printf("--------------------------------------------------------\n");
+    printf("%-12s %6s %8s %8s %8s %8s\n", "Type", "Files", "Code", "Blank", "Comment", "Total");
+    printf("-------------------------------------------------------\n");
 }
 
 void batt_loc_io_Cli_print_stats(batt_arena *, batt_loc_io_Cli *, batt_text label, batt_loc_io_FileCount files, batt_loc_io_FileStats stats) {
     int64_t total = stats.code + stats.blank + stats.comment;
-    printf("%-10.*s %6" PRId64 " %8" PRId64 " %8" PRId64 " %8" PRId64 " %8" PRId64 "\n",
+    printf("%-12.*s %6" PRId64 " %8" PRId64 " %8" PRId64 " %8" PRId64 " %8" PRId64 "\n",
            (int)label.len, (const char *)label.ptr, files, stats.code, stats.blank, stats.comment, total);
 }
 
