@@ -1,0 +1,22 @@
+platform sys
+
+fn dump_toml(cli: mut cli.Cli*, fs: mut fs.Fs*; argc: i64) -> i64
+    requires argc >= 1
+
+fn parse(cli: mut cli.Cli*, fs: mut fs.Fs*; argc: i64) -> i64
+    requires argc >= 1
+
+fn load(cli: mut cli.Cli*, fs: mut fs.Fs*; argc: i64) -> i64
+    requires argc >= 1
+
+fn check(cli: mut cli.Cli*, fs: mut fs.Fs*; argc: i64) -> i64
+    requires argc >= 1
+
+fn emit(cli: mut cli.Cli*, fs: mut fs.Fs*; argc: i64) -> i64
+    requires argc >= 1
+
+fn build(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: mut env.Env*; argc: i64) -> i64
+    requires argc >= 1
+
+fn run(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: mut env.Env*; argc: i64) -> i64
+    requires argc >= 1
