@@ -226,12 +226,16 @@ typedef struct batt_arena {
     int active;
     bool growable;
     size_t chunk_size;
+    batt_arena_chunk *active_start_cur;
+    size_t active_start_pos;
 } batt_arena;
 
 typedef struct batt_arena_mark {
     int prev_active;
     batt_arena_chunk *cur;
     size_t pos;
+    batt_arena_chunk *prev_start_cur;
+    size_t prev_start_pos;
 } batt_arena_mark;
 
 static inline batt_arena batt_arena_init_fixed(void *buf, size_t size) {
@@ -337,11 +341,105 @@ static inline batt_text batt_arena_copy_text(batt_arena *arena, const void *src,
     return (batt_text){ .ptr = dst, .len = len };
 }
 
+static inline bool batt_arena_in_active_lane(const batt_arena *arena, const void *ptr) {
+    if (ptr == nullptr) { return false; }
+    uintptr_t p = (uintptr_t)ptr;
+    const batt_arena_lane *lane = &arena->lanes[arena->active];
+    if (!arena->growable) {
+        uintptr_t lo = (uintptr_t)(lane->fixed_base + arena->active_start_pos);
+        uintptr_t hi = (uintptr_t)(lane->fixed_base + lane->fixed_pos);
+        return p >= lo && p < hi;
+    }
+    const batt_arena_chunk *c = arena->active_start_cur != nullptr ? arena->active_start_cur : lane->head;
+    while (c != nullptr) {
+        size_t start_off = (c == arena->active_start_cur) ? arena->active_start_pos : 0;
+        if (c->pos > start_off) {
+            uintptr_t lo = (uintptr_t)(c->base + start_off);
+            uintptr_t hi = (uintptr_t)(c->base + c->pos);
+            if (p >= lo && p < hi) { return true; }
+        }
+        if (c == lane->cur) { break; }
+        c = c->next;
+    }
+    return false;
+}
+
+typedef struct batt_keep_entry {
+    const void *old_ptr;
+    size_t tag;
+    void *new_ptr;
+} batt_keep_entry;
+
+typedef struct batt_keep_map {
+    batt_keep_entry *entries;
+    size_t cap;
+    size_t len;
+} batt_keep_map;
+
+static inline size_t _batt_keep_hash(const void *old_ptr, size_t tag, size_t mask) {
+    size_t h = ((size_t)(uintptr_t)old_ptr >> 3U) ^ (tag * (size_t)0x9e3779b97f4a7c15ULL);
+    return h & mask;
+}
+
+static inline void *batt_keep_map_get(const batt_keep_map *map, const void *old_ptr, size_t tag) {
+    if (map->cap == 0 || map->entries == nullptr) { return nullptr; }
+    size_t mask = map->cap - 1;
+    size_t h = _batt_keep_hash(old_ptr, tag, mask);
+    while (map->entries[h].old_ptr != nullptr) {
+        if (map->entries[h].old_ptr == old_ptr && map->entries[h].tag == tag) {
+            return map->entries[h].new_ptr;
+        }
+        h = (h + 1) & mask;
+    }
+    return nullptr;
+}
+
+static inline void batt_keep_map_put(batt_arena *arena, batt_keep_map *map, const void *old_ptr, size_t tag, void *new_ptr) {
+    if (map->len * 2 >= map->cap) {
+        size_t new_cap = map->cap == 0 ? 16 : map->cap * 2;
+        batt_keep_entry *ne = (batt_keep_entry *)batt_arena_alloc(arena, new_cap * sizeof(batt_keep_entry), alignof(batt_keep_entry));
+        memset(ne, 0, new_cap * sizeof(batt_keep_entry));
+        size_t nmask = new_cap - 1;
+        if (map->entries != nullptr) {
+            for (size_t i = 0; i < map->cap; i++) {
+                if (map->entries[i].old_ptr != nullptr) {
+                    size_t h = _batt_keep_hash(map->entries[i].old_ptr, map->entries[i].tag, nmask);
+                    while (ne[h].old_ptr != nullptr) { h = (h + 1) & nmask; }
+                    ne[h] = map->entries[i];
+                }
+            }
+        }
+        map->entries = ne;
+        map->cap = new_cap;
+    }
+    size_t mask = map->cap - 1;
+    size_t h = _batt_keep_hash(old_ptr, tag, mask);
+    while (map->entries[h].old_ptr != nullptr) {
+        if (map->entries[h].old_ptr == old_ptr && map->entries[h].tag == tag) {
+            map->entries[h].new_ptr = new_ptr;
+            return;
+        }
+        h = (h + 1) & mask;
+    }
+    map->entries[h] = (batt_keep_entry){ .old_ptr = old_ptr, .tag = tag, .new_ptr = new_ptr };
+    map->len++;
+}
+
 static inline batt_text batt_arena_keep_text(batt_arena *arena, const void *src, size_t len) {
     if (len == 0) { return BATT_TEXT(""); }
     uint8_t *dst = (uint8_t *)batt_arena_keep_alloc(arena, len, 1);
     memcpy(dst, src, len);
     return (batt_text){ .ptr = dst, .len = len };
+}
+
+static inline batt_text batt_arena_keep_text_mapped(batt_arena *arena, batt_keep_map *map, batt_text s) {
+    if (s.len == 0 || !batt_arena_in_active_lane(arena, s.ptr)) { return s; }
+    const void *existing = batt_keep_map_get(map, s.ptr, s.len);
+    if (existing != nullptr) { return (batt_text){ .ptr = (const uint8_t *)existing, .len = s.len }; }
+    uint8_t *dst = (uint8_t *)batt_arena_keep_alloc(arena, s.len, 1);
+    memcpy(dst, s.ptr, s.len);
+    batt_keep_map_put(arena, map, s.ptr, s.len, dst);
+    return (batt_text){ .ptr = dst, .len = s.len };
 }
 
 static inline batt_arena_mark batt_arena_enter(batt_arena *arena) {
@@ -351,6 +449,8 @@ static inline batt_arena_mark batt_arena_enter(batt_arena *arena) {
     batt_arena_mark m;
     m.prev_active = prev;
     m.cur = lane->cur;
+    m.prev_start_cur = arena->active_start_cur;
+    m.prev_start_pos = arena->active_start_pos;
     if (!arena->growable) {
         m.pos = lane->fixed_pos;
     } else if (lane->cur != nullptr) {
@@ -359,6 +459,8 @@ static inline batt_arena_mark batt_arena_enter(batt_arena *arena) {
         m.pos = 0;
     }
     arena->active = next;
+    arena->active_start_cur = lane->cur;
+    arena->active_start_pos = m.pos;
     return m;
 }
 
@@ -381,6 +483,8 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         }
     }
     arena->active = mark.prev_active;
+    arena->active_start_cur = mark.prev_start_cur;
+    arena->active_start_pos = mark.prev_start_pos;
 }
 
 #define BATT_DECLARE_SLICE(Name, ElemC) \

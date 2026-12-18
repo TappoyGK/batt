@@ -1155,6 +1155,94 @@ else
     fail "check-err:op_on_opaque" "expected error"
 fi
 
+# keep graph preservation: cycles, DAG sharing, parent-lane sharing, nested arena
+make_sys_pkg "$WORK/keep_graph" "main.p.bt"
+cat > "$WORK/keep_graph/main.p.bt" <<'EOF'
+platform sys
+
+enum Next {
+    None,
+    Some(mut Node*),
+}
+
+struct Node {
+    val: i64,
+    next: Next,
+}
+
+struct Cell {
+    v: i64,
+}
+
+struct Pair {
+    a: mut Cell*,
+    b: mut Cell*,
+}
+
+fn make_cycle() -> mut Node* {
+    arena {
+        let a: mut Node* = new Node { val: 10, next: Next.None }
+        let b: mut Node* = new Node { val: 20, next: Next.Some(#a) }
+        a->next = Next.Some(#b)
+        return keep a
+    }
+}
+
+fn make_dag() -> Pair {
+    arena {
+        let c: mut Cell* = new Cell { v: 1 }
+        return keep Pair { a: c, b: c }
+    }
+}
+
+fn wrap_parent(outer: mut Cell*) -> Pair {
+    arena {
+        let inner: mut Cell* = new Cell { v: 2 }
+        return keep Pair { a: outer, b: inner }
+    }
+}
+
+fn wrap_nested(outer: mut Cell*) -> Pair {
+    arena {
+        let mid: mut Cell* = new Cell { v: 3 }
+        let mut res: Pair = Pair { a: outer, b: mid }
+        arena {
+            let deep: mut Cell* = new Cell { v: 4 }
+            res = keep Pair { a: outer, b: deep }
+        }
+        return keep res
+    }
+}
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let cyc: mut Node* = make_cycle()
+    cyc->val = 100
+    let mut cyc_back: i64 = -1
+    if let Next.Some(b) = cyc->next {
+        if let Next.Some(a2) = b->next {
+            cyc_back = a2->val
+        }
+    }
+
+    let dag: Pair = make_dag()
+    let da: mut Cell* = dag.a
+    da->v = 99
+
+    let outer: mut Cell* = new Cell { v: 5 }
+    let wp: Pair = wrap_parent(#outer)
+    outer->v = 77
+
+    let outer2: mut Cell* = new Cell { v: 6 }
+    let wn: Pair = wrap_nested(#outer2)
+    outer2->v = 88
+
+    cli->#println("cyc=#{cyc_back} dag=#{dag.b->v} parent=#{wp.a->v},#{wp.b->v} nested=#{wn.a->v},#{wn.b->v}")
+    return 0
+}
+EOF
+kg_out="$("$BATT" run "$WORK/keep_graph")"
+assert_eq "keep graph preservation (cycle, DAG, parent, nested)" "$kg_out" "cyc=100 dag=99 parent=77,2 nested=88,4"
+
 # Verify --unchecked build of compiler itself works (regression check for ProcOutput stdout/stderr macro collision)
 "$BATT" build --unchecked -o "$WORK/batt_unchecked" "$ROOT/compiler" && pass "build compiler --unchecked"
 uc_ver="$("$WORK/batt_unchecked" version)"
