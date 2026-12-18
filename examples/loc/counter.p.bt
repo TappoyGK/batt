@@ -5,7 +5,7 @@ fn is_space(b: u8) -> bool {
     return b == ' ' || b == '\t' || b == '\r'
 }
 
-fn count_file(s: text, l: lang.Lang) -> loc_io.FileStats {
+impl fn count_file(s: text, l: lang.Lang) -> loc_io.FileStats {
     let n: i64 = s.len()
     let slash_comment: bool = lang.has_slash_comment(l)
     let mut i: i64 = 0
@@ -49,7 +49,7 @@ fn count_file(s: text, l: lang.Lang) -> loc_io.FileStats {
     }
 }
 
-fn add_stats(a: loc_io.FileStats, b: loc_io.FileStats) -> loc_io.FileStats {
+impl fn add_stats(a: loc_io.FileStats, b: loc_io.FileStats) -> loc_io.FileStats {
     return loc_io.FileStats {
         code: a.code + b.code,
         blank: a.blank + b.blank,
@@ -57,7 +57,7 @@ fn add_stats(a: loc_io.FileStats, b: loc_io.FileStats) -> loc_io.FileStats {
     }
 }
 
-fn zero_stats() -> loc_io.FileStats {
+impl fn zero_stats() -> loc_io.FileStats {
     return loc_io.FileStats {
         code: 0,
         blank: 0,

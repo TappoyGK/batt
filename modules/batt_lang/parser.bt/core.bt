@@ -113,7 +113,7 @@ fn dummy_sig(pos: diag.Pos) -> ast.Signature {
     }
 }
 
-fn parse_source(filename: text, src: text) -> ParseSourceResult {
+impl fn parse_source(filename: text, src: text) -> ParseSourceResult {
     match lexer.lex(filename, src) {
         lexer.LexResult.Err(d) => {
             return ParseSourceResult.Err(d)
@@ -129,7 +129,7 @@ fn parse_source(filename: text, src: text) -> ParseSourceResult {
     }
 }
 
-fn parse_header(filename: text, src: text) -> ParseHeaderResult {
+impl fn parse_header(filename: text, src: text) -> ParseHeaderResult {
     match lexer.lex(filename, src) {
         lexer.LexResult.Err(d) => {
             return ParseHeaderResult.Err(d)
@@ -145,7 +145,7 @@ fn parse_header(filename: text, src: text) -> ParseHeaderResult {
     }
 }
 
-fn parse_platform(filename: text, src: text) -> ParsePlatformResult {
+impl fn parse_platform(filename: text, src: text) -> ParsePlatformResult {
     match lexer.lex(filename, src) {
         lexer.LexResult.Err(d) => {
             return ParsePlatformResult.Err(d)
@@ -161,7 +161,7 @@ fn parse_platform(filename: text, src: text) -> ParsePlatformResult {
     }
 }
 
-fn parse_effect(filename: text, src: text) -> ParseEffectResult {
+impl fn parse_effect(filename: text, src: text) -> ParseEffectResult {
     match lexer.lex(filename, src) {
         lexer.LexResult.Err(d) => {
             return ParseEffectResult.Err(d)

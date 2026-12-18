@@ -72,9 +72,10 @@ identifier = letter { letter | digit } .
 
 ```text
 arena     as        break     continue  effect    else      embed     ensures
-entry     enum      false     fn        for       if        in        keep
-let       match     mut       new       param     platform  requires  result
-return    self      struct    true      type      use       where     while
+entry     enum      false     fn        for       if        impl      in
+keep      let       match     mut       new       param     platform  requires
+result    return    self      struct    true      type      use       where
+while
 ```
 
 ### 演算子と区切り記号
@@ -313,7 +314,7 @@ EnumVariant     = identifier [ "(" Type ")" | "=" decimal_lit ] .
 ### 関数の宣言
 
 ```ebnf
-FunctionDecl   = "fn" identifier Signature [ newline ContractList ] [ newline ] Block .
+FunctionDecl   = [ "impl" ] "fn" identifier Signature [ newline ContractList ] [ newline ] Block .
 Signature      = Parameters [ "->" Type ] .
 Parameters     = "(" [ EffectParams ";" [ ParameterList ] | ParameterList ] ")" .
 EffectParams   = ParameterList .
@@ -346,7 +347,7 @@ ContractClause = ( "requires" | "ensures" ) Expression .
 EntryDecl = "entry" "fn" identifier Signature [ newline ContractList ] .
 ```
 
-プラットフォームは `entry` 宣言によって、実行時に呼び出す入口関数を定める。ソースファイルは各 `entry` 宣言に対し、同じ名前とシグネチャを持つ関数をちょうど 1 個定義しなければならない。定義の欠落、重複、またはシグネチャの不一致はコンパイル時エラーである。`entry` 宣言に記述された契約は、対応するソース側の入口関数定義に適用される。
+プラットフォームは `entry` 宣言によって、実行時に呼び出す入口関数を定める。ソースファイルは各 `entry` 宣言に対し、`impl` を前置した同じ名前とシグネチャを持つ関数（`impl fn ...`）をちょうど 1 個定義しなければならない。`impl` の欠落、入口関数ではない関数・メソッドへの `impl` の付与、定義の欠落、重複、またはシグネチャの不一致はコンパイル時エラーである。`entry` 宣言に記述された契約は、対応するソース側の入口関数定義に適用される。
 
 シグネチャの一致に仮引数名は影響しない。
 
@@ -364,7 +365,7 @@ OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline Contrac
 ### 構造体・列挙型のメソッド宣言
 
 ```ebnf
-MethodDecl    = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] [ newline ] Block .
+MethodDecl    = [ "impl" ] "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] [ newline ] Block .
 MethodSigDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
 ```
 
@@ -658,7 +659,7 @@ ExternCDecl    = "extern" "C" "{" raw_c_code "}" .
 
 - **パッケージマニフェスト（`batt.toml`）**: すべてのアプリ（`kind = "app"`）、ライブラリ（`kind = "lib"`）、プラットフォーム（`kind = "platform"`）、およびエフェクト（`kind = "effect"`）は、ルートディレクトリに `batt.toml` を持つ。依存パッケージは `[dependencies.<name>]`（`path = "..."`）で宣言し、アプリは `[app].platform` でプラットフォームを、プラットフォームは `.platform.bt` の `use` と `[dependencies.<eff>]` でエフェクトを解決する。
 - **公開インターフェース（`.h.bt` / `.ph.bt`）**: モジュール `a` の公開する型（`type` 精緻型・`struct`・`enum`）および公開関数シグネチャ（`fn`、契約 `requires`/`ensures` を記述可）を `a.h.bt`（純粋）または `a.ph.bt`（プラットフォーム対応）に宣言する。同一ディレクトリに `a.h.bt` と `a.ph.bt` の両方を置くことはできない。ヘッダに宣言されたもののみが外部モジュールから参照できる。
-- **モジュール実装（`a.bt` / `a.bt/*.bt` / `a.p.bt` / `a.p.bt/*.{p.bt,bt}`）**: ヘッダに宣言されたすべての `fn` は、純粋モジュールでは同じ場所にある単一ファイル `a.bt` またはディレクトリ `a.bt/` 配下の純粋 `*.bt` ファイル群、プラットフォーム対応モジュールでは `a.p.bt` または `a.p.bt/` 配下の `*.p.bt`・純粋 `*.bt` ファイル群（`.bt` ファイルは純粋に保たれる）で定義されなければならない。実装ファイル内にのみ定義された型・関数はそのモジュール内部の非公開宣言となる。
+- **モジュール実装（`a.bt` / `a.bt/*.bt` / `a.p.bt` / `a.p.bt/*.{p.bt,bt}`）**: ヘッダに宣言されたすべての `fn`（関数およびメソッド）は、純粋モジュールでは同じ場所にある単一ファイル `a.bt` またはディレクトリ `a.bt/` 配下の純粋 `*.bt` ファイル群、プラットフォーム対応モジュールでは `a.p.bt` または `a.p.bt/` 配下の `*.p.bt`・純粋 `*.bt` ファイル群（`.bt` ファイルは純粋に保たれる）において、必ず `impl` を前置して（`impl fn ...`）定義されなければならない。ヘッダに宣言されていない非公開の関数・メソッドには `impl` を付けることはできず、ヘッダファイル（`.h.bt` / `.ph.bt`）内でも `impl` は記述できない。実装ファイル内にのみ定義された型・関数はそのモジュール内部の非公開宣言となる。
 - **`use` のスコープと名前空間**: `use` は**ファイル単位**で有効である。自パッケージ内のモジュールは `use mod`（または `use mod as alias`）、`batt.toml` の `[dependencies.<pkg>]` で宣言した外部パッケージのモジュールはパッケージ名修飾の `use pkg.mod`（または `use pkg.mod as alias`）で参照する。未宣言の外部パッケージ参照およびパッケージ・モジュールの循環依存はコンパイル時エラーである。
 - **パラメータ付きモジュール（単相化）**: `.h.bt` / `.ph.bt` の先頭（`platform` 節の後、`use` 宣言の前）に `param T` を 1 個以上宣言したモジュールは、利用側で `use mod(T = Type, ...) [as alias]` のようにすべての型パラメータへ具体型を指定して実体化（単相化）する。型引数の順序は問わない。同一モジュールを異なる型引数で複数回実体化する場合は `as` で別名を付ける。型引数の不足・未知のパラメータ名・重複指定はコンパイル時エラーである。
 - **修飾参照**: `use` したモジュールの型・列挙バリアント・関数はモジュール名（または `as` 別名）を前置して参照し、プラットフォームが `use` したエフェクトの型・列挙バリアントは `.p.bt` / `.ph.bt` 内からエフェクト名（または `as` 別名）を前置して参照する（例: `cli.Cli`, `fs.ReadResult.Ok(s)`）。

@@ -932,6 +932,14 @@ fn Checker.#check_module(mod_ast: loader.Module) {
             if matched_pub >= 0 {
                 let pfid: i64 = cur_pub_ids[matched_pub]
                 let pfi: FuncInfo = self->funcs[pfid]
+                if !fd.is_impl {
+                    if fd.recv_type.len() > 0 {
+                        self->#fail(fd.pos, "public method '#{fd.recv_type}.#{fd.name}' declared in header must be marked with 'impl'")
+                    } else {
+                        self->#fail(fd.pos, "public function '#{fd.name}' declared in header must be marked with 'impl'")
+                    }
+                    return
+                }
                 if pub_implemented[matched_pub] {
                     self->#fail(fd.pos, "duplicate implementation of '#{fd.name}'")
                     return
@@ -965,6 +973,14 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 if self->has_err { return }
             } else {
                 // Private function or method
+                if fd.is_impl {
+                    if fd.recv_type.len() > 0 {
+                        self->#fail(fd.pos, "private method '#{fd.recv_type}.#{fd.name}' cannot be marked with 'impl' (not declared in header)")
+                    } else {
+                        self->#fail(fd.pos, "private function '#{fd.name}' cannot be marked with 'impl' (not declared in header)")
+                    }
+                    return
+                }
                 let mut recv_tid: i64 = -1
                 let mut cname: text = ""
                 if fd.recv_type.len() > 0 {
@@ -1090,6 +1106,10 @@ fn Checker.#check_source(sf: ast.SourceFile) {
         let mut cname: text = ""
 
         if fd.recv_type.len() > 0 {
+            if fd.is_impl {
+                self->#fail(fd.pos, "private method '#{fd.recv_type}.#{fd.name}' cannot be marked with 'impl' (not a platform entry)")
+                return
+            }
             recv_tid = self->find_main_type(fd.recv_type)
             if recv_tid < 0 {
                 self->#fail(fd.pos, "method receiver type '#{fd.recv_type}' must be defined in the current file")
@@ -1104,12 +1124,20 @@ fn Checker.#check_source(sf: ast.SourceFile) {
             entry_idx = self->find_entry(fd.name)
             if entry_idx >= 0 {
                 is_entry = true
+                if !fd.is_impl {
+                    self->#fail(fd.pos, "entry function '#{fd.name}' declared in platform must be marked with 'impl'")
+                    return
+                }
                 if !sig_equal(sig, self->entries[entry_idx].sig) {
                     self->#fail(fd.pos, "entry function '#{fd.name}' signature does not match platform declaration")
                     return
                 }
                 cname = "batt_#{fd.name}"
             } else {
+                if fd.is_impl {
+                    self->#fail(fd.pos, "private function '#{fd.name}' cannot be marked with 'impl' (not a platform entry)")
+                    return
+                }
                 cname = "batt_fn_#{fd.name}"
             }
         }

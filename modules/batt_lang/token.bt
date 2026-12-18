@@ -1,6 +1,6 @@
 use util.diag
 
-fn kind_name(k: Kind) -> text {
+impl fn kind_name(k: Kind) -> text {
     match k {
         Kind.Illegal => { return "ILLEGAL" }
         Kind.Eof => { return "EOF" }
@@ -45,6 +45,7 @@ fn kind_name(k: Kind) -> text {
         Kind.In => { return "in" }
         Kind.Param => { return "param" }
         Kind.ExternC => { return "extern C" }
+        Kind.Impl => { return "impl" }
         Kind.Plus => { return "+" }
         Kind.Minus => { return "-" }
         Kind.Star => { return "*" }
@@ -79,7 +80,7 @@ fn kind_name(k: Kind) -> text {
     }
 }
 
-fn lookup_ident(s: text) -> Kind {
+impl fn lookup_ident(s: text) -> Kind {
     if s.eq("arena") { return Kind.Arena }
     if s.eq("as") { return Kind.As }
     if s.eq("break") { return Kind.Break }
@@ -92,6 +93,7 @@ fn lookup_ident(s: text) -> Kind {
     if s.eq("false") { return Kind.False }
     if s.eq("fn") { return Kind.Fn }
     if s.eq("if") { return Kind.If }
+    if s.eq("impl") { return Kind.Impl }
     if s.eq("keep") { return Kind.Keep }
     if s.eq("let") { return Kind.Let }
     if s.eq("match") { return Kind.Match }

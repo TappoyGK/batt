@@ -110,6 +110,7 @@ check_parse_err "bt_with_platform" ".bt" 'platform sys\nfn f() -> i64 { return 0
 check_parse_err "h_bt_with_platform" ".h.bt" 'platform sys\nfn f() -> i64\n' "pure header '.h.bt' cannot declare 'platform'"
 check_parse_err "p_bt_no_platform" ".p.bt" 'fn f() -> i64 { return 0 }\n' "platform source '.p.bt' must declare 'platform <name>'"
 check_parse_err "ph_bt_no_platform" ".ph.bt" 'fn f() -> i64\n' "platform header '.ph.bt' must declare 'platform <name>'"
+check_parse_err "impl_in_header" ".h.bt" 'impl fn f() -> i64\n' "expected header declaration"
 
 make_sys_pkg() {
     local dir="$1" entry="${2:-main.p.bt}"
@@ -150,10 +151,10 @@ assert_contains "emit effect package header (extern C)" "$eff_hdr_out" "batt_cli
 
 make_sys_pkg "$WORK/cyc" "main.p.bt"
 printf 'use b\nfn fa() -> i64\n' > "$WORK/cyc/a.h.bt"
-printf 'fn fa() -> i64 { return 1 }\n' > "$WORK/cyc/a.bt"
+printf 'impl fn fa() -> i64 { return 1 }\n' > "$WORK/cyc/a.bt"
 printf 'use a\nfn fb() -> i64\n' > "$WORK/cyc/b.h.bt"
-printf 'fn fb() -> i64 { return 2 }\n' > "$WORK/cyc/b.bt"
-printf 'platform sys\nuse a\nfn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }\n' > "$WORK/cyc/main.p.bt"
+printf 'impl fn fb() -> i64 { return 2 }\n' > "$WORK/cyc/b.bt"
+printf 'platform sys\nuse a\nimpl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }\n' > "$WORK/cyc/main.p.bt"
 set +e
 cyc_out="$("$BATT" load "$WORK/cyc" 2>&1)"
 cyc_rc=$?
@@ -203,9 +204,9 @@ version = "0.1.0"
 kind = "lib"
 EOF
 printf 'fn dbl(x: i64) -> i64\n' > "$WORK/mylib/helper.h.bt"
-printf 'fn dbl(x: i64) -> i64 { return x * 2 }\n' > "$WORK/mylib/helper.bt"
+printf 'impl fn dbl(x: i64) -> i64 { return x * 2 }\n' > "$WORK/mylib/helper.bt"
 printf 'fn quad(x: i64) -> i64\n' > "$WORK/mylib/math.h.bt"
-printf 'use helper\nfn quad(x: i64) -> i64 { return helper.dbl(helper.dbl(x)) }\n' > "$WORK/mylib/math.bt"
+printf 'use helper\nimpl fn quad(x: i64) -> i64 { return helper.dbl(helper.dbl(x)) }\n' > "$WORK/mylib/math.bt"
 cat > "$WORK/lib_app/batt.toml" <<EOF
 [package]
 name = "lib_app"
@@ -227,7 +228,7 @@ platform sys
 use mylib.math
 use mylib.math as m
 
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     cli->#println("quad=#{math.quad(3)}|#{m.quad(5)}")
     return 0
 }
@@ -237,7 +238,7 @@ assert_contains "external lib pkg use pkg.mod" "$lib_out" "quad=12|20"
 
 # Undeclared external package dependency error
 make_sys_pkg "$WORK/undecl_dep" "main.p.bt"
-printf 'platform sys\nuse unknown.mod\nfn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }\n' > "$WORK/undecl_dep/main.p.bt"
+printf 'platform sys\nuse unknown.mod\nimpl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }\n' > "$WORK/undecl_dep/main.p.bt"
 set +e
 ud_out="$("$BATT" check "$WORK/undecl_dep" 2>&1)"
 ud_rc=$?
@@ -270,13 +271,13 @@ check_err() {
     fi
 }
 check_err "type_mismatch" 'platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let x: i64 = true
     return x
 }' "type mismatch"
 check_err "non_exhaustive" 'platform sys
 enum E { A, B }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let e: E = E.A
     match e {
         E.A => { return 0 }
@@ -284,14 +285,14 @@ fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;)
     return 1
 }' "non-exhaustive match"
 check_err "unused_effect" 'platform sys
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "unused effect parameter"
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "unused effect parameter"
 check_err "missing_hash" 'platform sys
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     cli->println("hi")
     return 0
 }' "requires '#'"
 check_err "arena_escape_assign" 'platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let mut p: i64* = new 1
     arena { p = new 2 }
     return *p
@@ -299,7 +300,7 @@ fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;)
 check_err "arena_escape_arg" 'platform sys
 struct Box { p: i64* }
 fn set(b: mut Box*, v: i64) { b->p = new v }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let b: mut Box* = new Box { p: new 1 }
     arena { set(#b, 2) }
     return *(b->p)
@@ -310,25 +311,25 @@ fn bad(p: Buf*) -> i64 {
     let b: Buf = *p
     return b.data[0]
 }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "containing mutable references through read-only reference"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "containing mutable references through read-only reference"
 check_err "value_cycle" 'platform sys
 struct A { b: B }
 struct B { a: A }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cyclic value type"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cyclic value type"
 check_err "effect_in_contract" 'platform sys
 fn f(cli: mut cli.Cli*;) -> i64
     requires cli->arg_count() >= 0
 { return cli->arg_count() }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "effect operation cannot be called inside a contract"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "effect operation cannot be called inside a contract"
 check_err "interp_ptr" 'platform sys
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let p: i64* = new 42
     cli->#println("#{p}")
     return 0
 }' "cannot interpolate pointer type directly"
 check_err "interp_no_to_text" 'platform sys
 struct Pt { x: i64, y: i64 }
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let p: Pt = Pt { x: 1, y: 2 }
     cli->#println("#{p}")
     return 0
@@ -336,9 +337,9 @@ fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*
 check_err "define_inspect" 'platform sys
 struct Pt { x: i64 }
 fn Pt.inspect() -> text { return "x" }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "'inspect' is a reserved built-in method"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "'inspect' is a reserved built-in method"
 check_err "inspect_effect" 'platform sys
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = cli->inspect()
     cli->#println(s)
     return 0
@@ -347,39 +348,39 @@ check_err "interp_in_contract" 'platform sys
 fn f(x: i64) -> i64
     requires "#{x}".len() > 0
 { return x }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "string interpolation is not allowed inside a contract"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "string interpolation is not allowed inside a contract"
 check_err "multiline_tpl_same_line" 'platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = """hello
     """
     return s.len()
 }' "multiline string must start with a newline"
 check_err "multiline_raw_same_line" "platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = '''hello
     '''
     return s.len()
 }" "multiline string must start with a newline"
 check_err "multiline_tpl_bad_indent" 'platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = """
   too_short
     """
     return s.len()
 }' "multiline string line has insufficient indentation"
 check_err "multiline_raw_bad_indent" "platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = '''
   too_short
     '''
     return s.len()
 }" "multiline string line has insufficient indentation"
 check_err "multiline_tpl_unterminated" 'platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = """
     hello' "unterminated multiline string literal"
 check_err "multiline_raw_unterminated" "platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = '''
     hello" "unterminated multiline string literal"
 check_err "match_wildcard_not_last" 'platform sys
@@ -391,7 +392,7 @@ fn f(e: E) -> i64 {
     }
     return 2
 }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "wildcard '_' must be the last match arm"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "wildcard '_' must be the last match arm"
 check_err "match_wildcard_unreachable" 'platform sys
 enum E { A, B }
 fn f(e: E) -> i64 {
@@ -402,7 +403,7 @@ fn f(e: E) -> i64 {
     }
     return 3
 }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "unreachable wildcard '_' in match"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "unreachable wildcard '_' in match"
 check_err "match_or_bind" 'platform sys
 enum E { A(i64), B(i64), C }
 fn f(e: E) -> i64 {
@@ -412,7 +413,7 @@ fn f(e: E) -> i64 {
     }
     return 0
 }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cannot bind variable in OR match pattern"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cannot bind variable in OR match pattern"
 check_err "match_or_dup" 'platform sys
 enum E { A, B, C }
 fn f(e: E) -> i64 {
@@ -422,7 +423,7 @@ fn f(e: E) -> i64 {
     }
     return 0
 }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "duplicate match arm"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "duplicate match arm"
 check_err "let_else_no_diverge" 'platform sys
 enum Res { Ok(i64), Err(text) }
 fn f(r: Res) -> i64 {
@@ -431,7 +432,7 @@ fn f(r: Res) -> i64 {
     }
     return x
 }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "let ... else block must diverge"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "let ... else block must diverge"
 check_err "let_else_arm_no_diverge" 'platform sys
 enum Res { Ok(i64), Err(text) }
 fn f(r: Res) -> i64 {
@@ -440,7 +441,7 @@ fn f(r: Res) -> i64 {
     }
     return x
 }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "let ... else arm must diverge"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "let ... else arm must diverge"
 check_err "let_else_non_exhaustive" 'platform sys
 enum Res { Ok(i64), NotFound, IoError }
 fn f(r: Res) -> i64 {
@@ -449,7 +450,7 @@ fn f(r: Res) -> i64 {
     }
     return x
 }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "non-exhaustive let ... else"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "non-exhaustive let ... else"
 check_err "let_else_dup" 'platform sys
 enum Res { Ok(i64), Err(text) }
 fn f(r: Res) -> i64 {
@@ -459,7 +460,7 @@ fn f(r: Res) -> i64 {
     }
     return x
 }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "duplicate match arm"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "duplicate match arm"
 check_err "if_let_type_mismatch" 'platform sys
 enum A { X }
 enum B { Y }
@@ -467,7 +468,43 @@ fn f(a: A) -> i64 {
     if let B.Y = a { return 1 }
     return 0
 }
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "if let pattern type does not match target enum"
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "if let pattern type does not match target enum"
+
+# impl keyword enforcement tests
+check_err "missing_impl_entry" 'platform sys
+fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "must be marked with 'impl'"
+
+check_err "impl_on_non_entry" 'platform sys
+impl fn helper() -> i64 { return 1 }
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return helper() }' "cannot be marked with 'impl'"
+
+make_sys_pkg "$WORK/impl_missing_pub" "main.p.bt"
+printf 'fn pub_fn() -> i64\n' > "$WORK/impl_missing_pub/m.h.bt"
+printf 'fn pub_fn() -> i64 { return 1 }\n' > "$WORK/impl_missing_pub/m.bt"
+printf 'platform sys\nuse m\nimpl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return m.pub_fn() }\n' > "$WORK/impl_missing_pub/main.p.bt"
+set +e
+out="$("$BATT" check "$WORK/impl_missing_pub" 2>&1)"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ] && echo "$out" | grep -q "must be marked with 'impl'"; then
+    pass "check-err:missing_impl_public"
+else
+    fail "check-err:missing_impl_public" "rc=$rc out=$out"
+fi
+
+make_sys_pkg "$WORK/impl_on_priv" "main.p.bt"
+printf 'fn pub_fn() -> i64\n' > "$WORK/impl_on_priv/m.h.bt"
+printf 'impl fn secret() -> i64 { return 1 }\nimpl fn pub_fn() -> i64 { return secret() }\n' > "$WORK/impl_on_priv/m.bt"
+printf 'platform sys\nuse m\nimpl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return m.pub_fn() }\n' > "$WORK/impl_on_priv/main.p.bt"
+set +e
+out="$("$BATT" check "$WORK/impl_on_priv" 2>&1)"
+rc=$?
+set -e
+if [ "$rc" -ne 0 ] && echo "$out" | grep -q "cannot be marked with 'impl'"; then
+    pass "check-err:impl_on_private"
+else
+    fail "check-err:impl_on_private" "rc=$rc out=$out"
+fi
 
 echo "=== 5. Examples & Runtime Checks ==="
 hello_out="$("$BATT" run "$ROOT/examples/hello")"
@@ -484,7 +521,7 @@ fn positive(n: i64) -> i64
 {
     return n
 }
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let a: i64 = positive(-1)
     let xs: i64[] = new [10, 20]
     if cli->arg_count() > 0 && cli->arg(0).eq("oob") {
@@ -552,7 +589,7 @@ fn Point.to_text() -> text {
     return self->inspect()
 }
 
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     // 1. Escapes
     let esc: text = "a\tb\"c\\d\#{x}"
     cli->#println("esc=#{esc}")
@@ -619,7 +656,7 @@ fn classify_val(v: Val) -> text {
     }
 }
 
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     cli->#println("#{classify_kind(Kind.A)}|#{classify_kind(Kind.B)}|#{classify_kind(Kind.C)}|#{classify_kind(Kind.D)}")
     cli->#println("#{classify_val(Val.Int(7))}|#{classify_val(Val.Text("hi"))}|#{classify_val(Val.Bool(true))}|#{classify_val(Val.Empty)}")
     return 0
@@ -678,7 +715,7 @@ fn describe_res_if_let(r: Res) -> text {
     }
 }
 
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     cli->#println("blk=#{unwrap_block(Res.Ok(5))}|#{unwrap_block(Res.NotFound)}|#{unwrap_block(Res.Err("x"))}")
     cli->#println("arm=#{unwrap_arms(Res.Ok(9))}|#{unwrap_arms(Res.NotFound)}|#{unwrap_arms(Res.Err("boom"))}")
     cli->#println("ifl=#{describe_opt(Opt.Some(3))}|#{describe_opt(Opt.None)}|#{describe_res_if_let(Res.Ok(1))}|#{describe_res_if_let(Res.Err("e"))}|#{describe_res_if_let(Res.NotFound)}")
@@ -708,7 +745,7 @@ make_sys_pkg "$WORK/multiline_str" "main.p.bt"
 cat > "$WORK/multiline_str/main.p.bt" <<'EOF'
 platform sys
 
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let name: text = "batt"
     let n: i64 = 3
     let tpl: text = """
@@ -763,7 +800,7 @@ fn get_from_arena() -> text {
     }
 }
 
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let t: text = get_from_arena()
     let b: u8[] = embed "assets/raw.bin" as u8[]
     let e1: text = embed "assets/empty.txt" as text
@@ -777,17 +814,17 @@ assert_contains "embed text bytes empty arena" "$emb_out" 't="hello embed\nline2
 
 # embed error cases: missing file, parent traversal (..), invalid UTF-8 as text
 check_err "embed_missing" 'platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = embed "assets/nope.txt" as text
     return s.len()
 }' "embedded file not found"
 check_err "embed_parent" 'platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = embed "../secret.txt" as text
     return s.len()
 }' "no leading '/' or '..'"
 check_err "embed_abs" 'platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = embed "/etc/hosts" as text
     return s.len()
 }' "no leading '/' or '..'"
@@ -796,7 +833,7 @@ make_sys_pkg "$WORK/emb_bad_utf8" "main.p.bt"
 printf '\xff\xfe' > "$WORK/emb_bad_utf8/bad.bin"
 cat > "$WORK/emb_bad_utf8/main.p.bt" <<'EOF'
 platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let s: text = embed "bad.bin" as text
     return s.len()
 }
@@ -816,7 +853,7 @@ make_sys_pkg "$WORK/for_loop" "main.p.bt"
 cat > "$WORK/for_loop/main.p.bt" <<'EOF'
 platform sys
 
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let xs: i64[] = new [10, 20, 30]
     let mut s1: i64 = 0
     for x in xs {
@@ -855,17 +892,17 @@ for_out="$("$BATT" run "$WORK/for_loop")"
 assert_contains "for loop slice range text" "$for_out" "for=60|80|7|7|0|201"
 
 check_err "for_range_two_vars" 'platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     for i, j in 0..<3 { return i + j }
     return 0
 }' "for range loop takes only one loop variable"
 check_err "for_bad_target" 'platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     for x in 42 { return x }
     return 0
 }' "for-in target must be a slice, text, or range"
 check_err "for_immutable_var" 'platform sys
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     for i in 0..<3 { i = 5 }
     return 0
 }' "cannot assign to immutable variable"
@@ -892,7 +929,7 @@ fn List.#push(v: T)
 fn List.slice() -> T[]
 EOF
 cat > "$WORK/param_mod/list.bt" <<'EOF'
-fn make(cap: i64, dummy: T) -> List {
+impl fn make(cap: i64, dummy: T) -> List {
     let mut init_cap: i64 = cap
     if init_cap < 4 { init_cap = 4 }
     return List {
@@ -902,7 +939,7 @@ fn make(cap: i64, dummy: T) -> List {
     }
 }
 
-fn List.#push(v: T) {
+impl fn List.#push(v: T) {
     if self->used == self->data.len() {
         let next: mut T[] = new [self->dummy; self->data.len() * 2]
         for i in 0..<self->used {
@@ -914,7 +951,7 @@ fn List.#push(v: T) {
     self->used = self->used + 1
 }
 
-fn List.slice() -> T[] {
+impl fn List.slice() -> T[] {
     return self->data[0:self->used]
 }
 EOF
@@ -930,7 +967,7 @@ struct Pair {
 fn make(k: K, v: V) -> Pair
 EOF
 cat > "$WORK/param_mod/pair.bt" <<'EOF'
-fn make(k: K, v: V) -> Pair {
+impl fn make(k: K, v: V) -> Pair {
     return Pair { k: k, v: v }
 }
 EOF
@@ -941,7 +978,7 @@ use list(T = i64) as ilist
 use list(T = it.Item) as item_list
 use pair(V = i64, K = text) as kv
 
-fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let mut nums: ilist.List = ilist.make(2, 0)
     for i in 1..=5 {
         nums.#push(i * 10)
@@ -967,7 +1004,7 @@ cp "$WORK/param_mod/list.h.bt" "$WORK/param_mod/list.bt" "$WORK/param_err_missin
 cat > "$WORK/param_err_missing/main.p.bt" <<'EOF'
 platform sys
 use list
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
 EOF
 set +e
 pm_miss_out="$("$BATT" check "$WORK/param_err_missing" 2>&1)"
@@ -984,7 +1021,7 @@ cp "$WORK/param_mod/list.h.bt" "$WORK/param_mod/list.bt" "$WORK/param_err_unknow
 cat > "$WORK/param_err_unknown/main.p.bt" <<'EOF'
 platform sys
 use list(U = i64)
-fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
 EOF
 set +e
 pm_unk_out="$("$BATT" check "$WORK/param_err_unknown" 2>&1)"
@@ -1010,14 +1047,14 @@ fn format_msg(name: text) -> text {
 EOF
 cat > "$WORK/plat_mod/io.p.bt/greet.p.bt" <<'EOF'
 platform sys
-fn greet(c: mut cli.Cli*; name: text) {
+impl fn greet(c: mut cli.Cli*; name: text) {
     c->#println(format_msg(name))
 }
 EOF
 cat > "$WORK/plat_mod/main.p.bt" <<'EOF'
 platform sys
 use io
-fn app_main(c: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(c: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     io.greet(#c; "p.bt")
     return 0
 }
@@ -1106,7 +1143,7 @@ path = "plat"
 EOF
 cat > "$WORK/op_opaque/main.p.bt" <<'EOF'
 platform op_plat
-fn app_main(_: mut op_eff.Cli*;) -> i64 { return 0 }
+impl fn app_main(_: mut op_eff.Cli*;) -> i64 { return 0 }
 EOF
 set +e
 opq_out="$("$BATT" check "$WORK/op_opaque" 2>&1)"

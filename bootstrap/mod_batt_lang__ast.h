@@ -434,6 +434,7 @@ struct batt_m_batt_lang__ast_FuncSigDecl {
 };
 struct batt_m_batt_lang__ast_FuncDecl {
     batt_m_util__diag_Pos pos;
+    bool is_impl;
     batt_text recv_type;
     bool recv_mutate;
     batt_text name;

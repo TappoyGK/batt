@@ -250,14 +250,14 @@ fn push_synthetic_line(b: mut sb.StrBuf*, emit_lines: bool, tag: text) {
     b->#push_line("#line 1 \"#{tag}\"")
 }
 
-fn emit_runtime_only_header(emit_lines: bool) -> text {
+impl fn emit_runtime_only_header(emit_lines: bool) -> text {
     let b: mut sb.StrBuf* = new sb.with_cap(16384)
     push_synthetic_line(#b, emit_lines, "<batt runtime>")
     emit_runtime_header(#b)
     return b->to_text()
 }
 
-fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
+impl fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
     let b: mut sb.StrBuf* = new sb.with_cap(4096)
     b->#push_line("""
         #pragma once
@@ -305,7 +305,7 @@ fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
     return b->to_text()
 }
 
-fn emit_header(pf: ast.PlatformFile, effects: loader.LoadedEffect[], emit_lines: bool) -> text {
+impl fn emit_header(pf: ast.PlatformFile, effects: loader.LoadedEffect[], emit_lines: bool) -> text {
     let b: mut sb.StrBuf* = new sb.with_cap(4096)
     b->#push_line("""
         #pragma once

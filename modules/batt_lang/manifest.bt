@@ -12,7 +12,7 @@ fn empty_build_config() -> BuildConfig {
     }
 }
 
-fn empty_manifest() -> Manifest {
+impl fn empty_manifest() -> Manifest {
     let empty_s: text[] = new []
     let empty_d: DepEntry[] = new []
     let empty_o: OsBuildEntry[] = new []
@@ -32,7 +32,7 @@ fn empty_manifest() -> Manifest {
     }
 }
 
-fn concat_text_slices(a: text[], b: text[]) -> text[] {
+impl fn concat_text_slices(a: text[], b: text[]) -> text[] {
     let total: i64 = a.len() + b.len()
     if total == 0 {
         let empty: text[] = new []
@@ -48,7 +48,7 @@ fn concat_text_slices(a: text[], b: text[]) -> text[] {
     return out[0:total]
 }
 
-fn split_fields(s: text) -> text[] {
+impl fn split_fields(s: text) -> text[] {
     let n: i64 = s.len()
     let mut items: text_list.List = text_list.make(8, "")
     let mut i: i64 = 0
@@ -87,7 +87,7 @@ fn BuildConfig.#apply_key(filename: text, line: i64, key: text, val: toml.Value)
     return diag.make(diag.make_pos(filename, line, 0), "unknown key '#{key}'")
 }
 
-fn parse_manifest(filename: text, content: text) -> ManifestResult {
+impl fn parse_manifest(filename: text, content: text) -> ManifestResult {
     let toml.ParseResult.Ok(doc) = toml.parse(filename, content) else {
         toml.ParseResult.Err(d) => {
             return ManifestResult.Err(d)
@@ -299,7 +299,7 @@ fn parse_manifest(filename: text, content: text) -> ManifestResult {
     })
 }
 
-fn with_dir(m: Manifest, dir: text) -> Manifest {
+impl fn with_dir(m: Manifest, dir: text) -> Manifest {
     return Manifest {
         dir: dir,
         name: m.name,
@@ -323,7 +323,7 @@ fn find_pkg_idx(pkgs: Manifest[], cnt: i64, name: text) -> i64 {
     return -1
 }
 
-fn build_graph(root: Manifest, pkgs: Manifest[]) -> GraphResult {
+impl fn build_graph(root: Manifest, pkgs: Manifest[]) -> GraphResult {
     match root.kind {
         PackageKind.App => {
             let mut found_direct: bool = false
@@ -367,7 +367,7 @@ fn build_graph(root: Manifest, pkgs: Manifest[]) -> GraphResult {
     }
 }
 
-fn effective_build(m: Manifest, os_name: text) -> BuildConfig {
+impl fn effective_build(m: Manifest, os_name: text) -> BuildConfig {
     let mut os_key: text = os_name
     if os_name.eq("darwin") {
         os_key = "macos"
@@ -389,15 +389,15 @@ fn effective_build(m: Manifest, os_name: text) -> BuildConfig {
     }
 }
 
-fn entry_path(m: Manifest) -> text {
+impl fn entry_path(m: Manifest) -> text {
     return sb.path_join(m.dir, m.entry_file)
 }
 
-fn def_path(m: Manifest) -> text {
+impl fn def_path(m: Manifest) -> text {
     return sb.path_join(m.dir, m.def_file)
 }
 
-fn impl_paths(m: Manifest) -> text[] {
+impl fn impl_paths(m: Manifest) -> text[] {
     let n: i64 = m.impl_files.len()
     if n == 0 {
         let empty: text[] = new []
@@ -410,6 +410,6 @@ fn impl_paths(m: Manifest) -> text[] {
     return out[0:n]
 }
 
-fn modules_dir(m: Manifest) -> text {
+impl fn modules_dir(m: Manifest) -> text {
     return sb.path_join(m.dir, "modules")
 }

@@ -1,7 +1,7 @@
 use util.diag
 use token
 
-fn expr_pos(e: Expr) -> diag.Pos {
+impl fn expr_pos(e: Expr) -> diag.Pos {
     match e {
         Expr.Ident(x) => { return x.pos }
         Expr.Result(p) => { return p }
@@ -27,7 +27,7 @@ fn expr_pos(e: Expr) -> diag.Pos {
     }
 }
 
-fn stmt_pos(s: Stmt) -> diag.Pos {
+impl fn stmt_pos(s: Stmt) -> diag.Pos {
     match s {
         Stmt.Let(x) => { return x.pos }
         Stmt.LetElse(x) => { return x.pos }

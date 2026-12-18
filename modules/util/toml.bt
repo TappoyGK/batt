@@ -139,7 +139,7 @@ fn parse_string_list(val: text) -> ListParseResult {
     return ListParseResult.Ok(items.slice())
 }
 
-fn parse(filename: text, content: text) -> ParseResult {
+impl fn parse(filename: text, content: text) -> ParseResult {
     let n: i64 = content.len()
     let mut section: text = ""
     let mut line_num: i64 = 1
