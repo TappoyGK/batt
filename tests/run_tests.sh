@@ -1911,6 +1911,110 @@ impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.E
     return 0
 }' "anonymous function is not allowed inside a contract"
 
+check_err "fnshape_self_cycle" 'platform sys
+fnshape Rec(f: Rec)
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    return 0
+}' "cyclic fnshape definition"
+
+check_err "fnshape_mutual_cycle" 'platform sys
+fnshape A(b: B)
+fnshape B(a: A)
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    return 0
+}' "cyclic fnshape definition"
+
+# fnshape edge cases: local requires fn as value + from anon fn, fnshape as param module arg, mut param fnshape, anon fn arena/keep/embed
+make_sys_pkg "$WORK/fnshape_edges" "main.p.bt"
+printf 'hello-emb' > "$WORK/fnshape_edges/msg.txt"
+cat > "$WORK/fnshape_edges/boxmod.h.bt" <<'EOF'
+param T
+struct Box {
+    item: T,
+}
+fn make_box(v: T) -> Box
+EOF
+cat > "$WORK/fnshape_edges/boxmod.bt" <<'EOF'
+impl fn make_box(v: T) -> Box {
+    return Box { item: v }
+}
+EOF
+cat > "$WORK/fnshape_edges/ops.h.bt" <<'EOF'
+fnshape BinOp(a: i64, b: i64) -> i64
+EOF
+cat > "$WORK/fnshape_edges/main.p.bt" <<'EOF'
+platform sys
+use ops
+use boxmod(T = ops.BinOp) as op_box
+
+fnshape MutInc(p: mut i64*)
+fnshape TextGen() -> text
+
+fn local_checked_sub(a: i64, b: i64) -> i64
+    requires a >= b
+{
+    return a - b
+}
+
+fn add_one(p: mut i64*) {
+    *p = *p + 1
+}
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    // 1. Local requires-checked function as fn value & called inside anon fn
+    let f_sub: ops.BinOp = local_checked_sub
+    let r1: i64 = f_sub(10, 3)
+    let f_wrap: ops.BinOp = fn(a: i64, b: i64) -> i64 { return local_checked_sub(a, b) }
+    let r2: i64 = f_wrap(9, 4)
+
+    // 2. fnshape passed as type argument to parameterized module
+    let bx: op_box.Box = op_box.make_box(fn(a: i64, b: i64) -> i64 { return a + b })
+    let r3: i64 = bx.item(6, 7)
+
+    // 3. mut parameter (#) in fnshape (named + anonymous)
+    let mut counter: mut i64* = new 10
+    let inc1: MutInc = add_one
+    inc1(#counter)
+    let inc2: MutInc = fn(p: mut i64*) { *p = *p + 5 }
+    inc2(#counter)
+
+    // 4. anon fn with arena/keep and embed
+    let gen: TextGen = fn() -> text {
+        arena {
+            let s: text = embed "msg.txt" as text
+            let out: text = "#{s}!"
+            return keep out
+        }
+    }
+    let g: text = gen()
+
+    cli->#println("r1=#{r1} r2=#{r2} r3=#{r3} c=#{*counter} g=#{g}")
+    return 0
+}
+EOF
+fe_out="$("$BATT" run "$WORK/fnshape_edges")"
+assert_eq "fnshape edge cases (local requires, param T=FnShape, mut #, anon arena/keep/embed)" "$fe_out" "r1=7 r2=5 r3=13 c=16 g=hello-emb!"
+
+# Local requires-checked function passed as fn value catches violation at runtime
+cp -r "$WORK/fnshape_edges" "$WORK/fnshape_local_cfail"
+cat > "$WORK/fnshape_local_cfail/main.p.bt" <<'EOF'
+platform sys
+use ops
+fn local_checked_sub(a: i64, b: i64) -> i64
+    requires a >= b
+{
+    return a - b
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let f: ops.BinOp = local_checked_sub
+    let _ = f(2, 5)
+    return 0
+}
+EOF
+"$BATT" build -o "$WORK/fsh_lcfail_bin" "$WORK/fnshape_local_cfail"
+set +e; flcf_out="$("$WORK/fsh_lcfail_bin" 2>&1)"; flcf_rc=$?; set -e
+if [ "$flcf_rc" -ne 0 ]; then assert_contains "local fn value preserves requires contract" "$flcf_out" "requires failed: local_checked_sub"; else fail "local fn value preserves requires contract" "expected non-zero exit"; fi
+
 echo "=== 6. 3-Stage Self-Host Fixed Point ==="
 "$BATT" build -o "$WORK/s2" "$ROOT/compiler"
 "$WORK/s2" build -o "$WORK/s3" "$ROOT/compiler"

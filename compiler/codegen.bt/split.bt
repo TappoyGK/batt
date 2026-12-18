@@ -494,12 +494,14 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     }
     b->#push_byte('\n')
 
-    // Call wrappers and function bodies (buffered so on-demand helpers go first)
+    // Call wrappers and function bodies (buffered so on-demand helpers go first,
+    // and call wrappers precede anon_fns/_batt_fnval_* thunks)
+    let wrap_buf: mut sb.StrBuf* = sb.with_cap(4096)
     let func_buf: mut sb.StrBuf* = sb.with_cap(16384)
     for fid in fids {
         let fi: checker.FuncInfo = prog.funcs[fid]
         if !fi.is_public && func_needs_wrapper(prog, fi) {
-            em->#emit_func_wrapper(#func_buf, fid)
+            em->#emit_func_wrapper(#wrap_buf, fid)
         }
     }
 
@@ -545,6 +547,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     em->#emit_embed_helpers(#b)
     em->#emit_new_keep_helpers(#b)
     em->#emit_inspect_helpers(#b)
+    b->#push_text(wrap_buf->to_text())
     b->#push_text(em->anon_fns->to_text())
     b->#push_text(func_buf->to_text())
     return b->to_text()
@@ -589,11 +592,13 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     }
     b->#push_byte('\n')
 
-    // Call wrappers and main function bodies (buffered so on-demand helpers go first)
+    // Call wrappers and main function bodies (buffered so on-demand helpers go first,
+    // and call wrappers precede anon_fns/_batt_fnval_* thunks)
+    let wrap_buf: mut sb.StrBuf* = sb.with_cap(4096)
     let func_buf: mut sb.StrBuf* = sb.with_cap(16384)
     for fid in fids {
         if func_needs_wrapper(prog, prog.funcs[fid]) {
-            em->#emit_func_wrapper(#func_buf, fid)
+            em->#emit_func_wrapper(#wrap_buf, fid)
         }
     }
 
@@ -609,6 +614,7 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     em->#emit_embed_helpers(#b)
     em->#emit_new_keep_helpers(#b)
     em->#emit_inspect_helpers(#b)
+    b->#push_text(wrap_buf->to_text())
     b->#push_text(em->anon_fns->to_text())
     b->#push_text(func_buf->to_text())
     return b->to_text()

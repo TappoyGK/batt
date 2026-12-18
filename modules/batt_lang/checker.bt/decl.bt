@@ -597,6 +597,53 @@ fn Checker.#check_value_cycles(type_ids: i64[]) {
     }
 }
 
+fn Checker.#check_fnshape_cycles_dfs(tid: i64, state: mut i64[])
+    requires tid >= 0 && tid < self->type_cnt
+    requires state.len() == self->type_cnt
+{
+    if self->has_err { return }
+    let u: i64 = underlying_id(self->types[0:self->type_cnt], tid)
+    if self->types[u].kind != TypeKind.FnShape {
+        return
+    }
+    if state[u] == 2 {
+        return
+    }
+    if state[u] == 1 {
+        self->#fail(diag.make_pos("", 0, 0), "cyclic fnshape definition involving '#{self->types[u].name}'")
+        return
+    }
+    state[u] = 1
+    let sig: ResolvedSig = self->types[u].fn_sig
+    for ep in sig.effect_params {
+        if ep.type_id >= 0 {
+            self->#check_fnshape_cycles_dfs(ep.type_id, #state)
+            if self->has_err { return }
+        }
+    }
+    for pp in sig.pure_params {
+        if pp.type_id >= 0 {
+            self->#check_fnshape_cycles_dfs(pp.type_id, #state)
+            if self->has_err { return }
+        }
+    }
+    if sig.has_return && sig.return_type.type_id >= 0 {
+        self->#check_fnshape_cycles_dfs(sig.return_type.type_id, #state)
+        if self->has_err { return }
+    }
+    state[u] = 2
+}
+
+fn Checker.#check_fnshape_cycles(type_ids: i64[]) {
+    let state: mut i64[] = new [0; self->type_cnt]
+    for tid in type_ids {
+        if self->types[tid].kind == TypeKind.FnShape {
+            self->#check_fnshape_cycles_dfs(tid, #state)
+            if self->has_err { return }
+        }
+    }
+}
+
 fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
     let bool_t: Type = value_type(self->bool_id)
     for d in decls {
@@ -1056,8 +1103,10 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         if self->has_err { return }
     }
 
-    // 5. Value cycles & refined predicates
+    // 5. Value cycles & fnshape cycles & refined predicates
     self->#check_value_cycles(cyc_ids.slice())
+    if self->has_err { return }
+    self->#check_fnshape_cycles(self->modules[mi_idx].all_type_ids)
     if self->has_err { return }
     self->#set_uses(hf.uses)
     self->cur_allow_platform = hf.platform_name.len() > 0
@@ -1331,6 +1380,8 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     self->#resolve_enum_bodies(sf.enums)
     if self->has_err { return }
     self->#check_value_cycles(cyc_ids.slice())
+    if self->has_err { return }
+    self->#check_fnshape_cycles(self->main_type_ids->slice())
     if self->has_err { return }
     self->#check_refined_predicates(sf.types)
     if self->has_err { return }
