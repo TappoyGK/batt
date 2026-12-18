@@ -1988,12 +1988,20 @@ impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env
     }
     let g: text = gen()
 
-    cli->#println("r1=#{r1} r2=#{r2} r3=#{r3} c=#{*counter} g=#{g}")
+    // 5. Type-inferred let without fnshape annotation & mut fn variable reassignment
+    let inf_fn = fn(a: i64, b: i64) -> i64 { return a * b }
+    let r4: i64 = inf_fn(3, 5)
+    let mut mut_op: ops.BinOp = local_checked_sub
+    let r5a: i64 = mut_op(8, 2)
+    mut_op = inf_fn
+    let r5b: i64 = mut_op(8, 2)
+
+    cli->#println("r1=#{r1} r2=#{r2} r3=#{r3} c=#{*counter} g=#{g} r4=#{r4} r5=#{r5a},#{r5b}")
     return 0
 }
 EOF
 fe_out="$("$BATT" run "$WORK/fnshape_edges")"
-assert_eq "fnshape edge cases (local requires, param T=FnShape, mut #, anon arena/keep/embed)" "$fe_out" "r1=7 r2=5 r3=13 c=16 g=hello-emb!"
+assert_eq "fnshape edge cases (local requires, param T=FnShape, mut #, anon arena/keep/embed, inferred/mut fn)" "$fe_out" "r1=7 r2=5 r3=13 c=16 g=hello-emb! r4=15 r5=6,16"
 
 # Local requires-checked function passed as fn value catches violation at runtime
 cp -r "$WORK/fnshape_edges" "$WORK/fnshape_local_cfail"
