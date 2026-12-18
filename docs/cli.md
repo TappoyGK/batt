@@ -17,12 +17,12 @@ batt <command> [options] [dir|batt.toml] [-- <args>...]
 | `check [dir]` | パッケージおよび依存グラフの字句・構文・型・エフェクト分離・網羅性・アリーナ寿命を検査する（Clang は起動しない） |
 | `build [dir]` | アプリパッケージを C23 へ変換し、プラットフォーム実装・`[build]` 設定と合わせて Clang でコンパイル・リンクする |
 | `run [dir]` | `build` した実行ファイルをそのまま実行する。`--` 以降の引数を実行ファイルへ渡す |
-| `emit [dir\|file.bp]` | `app` パッケージからは分割 C23 ファイル群（`-o <dir>` 必須）、`platform` パッケージまたは `.bp` からは共通 C ヘッダ（`.h`）を出力する |
+| `emit [dir\|file.effect.bt]` | `app` パッケージからは分割 C23 ファイル群（`-o <dir>` 必須）、`platform` パッケージからはプラットフォーム共通 C ヘッダ、`effect` パッケージまたは `.effect.bt` からはエフェクト共通 C ヘッダを出力する |
 | `version` | バージョンを表示する |
 
 ## パッケージ解決（`batt.toml`）
 
-すべてのビルド・検査・実行は `batt.toml` を起点とする。プラットフォームおよび外部ライブラリは `batt.toml` の `[dependencies.<name>]`（`path = "..."`）によって明示的に解決する。パッケージマニフェストの詳細は [platform.md](platform.md) を参照。
+すべてのビルド・検査・実行は `batt.toml` を起点とする。プラットフォーム・エフェクト・外部ライブラリは `batt.toml` の `[dependencies.<name>]`（`path = "..."`）によって明示的に解決する。パッケージマニフェストの詳細は [platform.md](platform.md) を参照。
 
 ## 共通オプション
 
@@ -54,10 +54,10 @@ batt <command> [options] [dir|batt.toml] [-- <args>...]
 
 | オプション | 説明 |
 | --- | --- |
-| `-o <path\|dir>` | `platform` / `.bp` 時は出力先ファイルパス（省略時は標準出力）。`app` 時は出力先ディレクトリ（必須） |
+| `-o <path\|dir>` | `platform` / `effect` / `.effect.bt` 時は出力先ファイルパス（省略時は標準出力）。`app` 時は出力先ディレクトリ（必須） |
 
-- `platform` パッケージまたは `.bp` ファイルを渡した場合はプラットフォーム共通 C ヘッダ（`.h`）を出力する。
-- `app` パッケージを渡した場合は `-o <dir>` へ分割 C23 ファイル群（`<platform>.h`, `_batt_plat.h`, 各モジュールの `mod_<name>.h` / `mod_<name>.c`, `main.c`）を出力する。`emit` の出力には `#line` ディレクティブを含めない。
+- `platform` パッケージを渡した場合はプラットフォーム共通 C ヘッダ（`.h`）を、`effect` パッケージまたは `.effect.bt` ファイルを渡した場合はエフェクト共通 C ヘッダ（`.h`）を出力する。
+- `app` パッケージを渡した場合は `-o <dir>` へ分割 C23 ファイル群（各エフェクトの `<effect>.h`, `<platform>.h`, `_batt_plat.h`, 各モジュールの `mod_<name>.h` / `mod_<name>.c`, `main.c`, および `embed` 対象があれば `embeds/`）を出力する。`emit` の出力には `#line` ディレクティブを含めない。
 
 ## 使用例
 
@@ -73,8 +73,9 @@ batt build -o ./tmp/batt compiler
 batt build --no-contracts -o ./tmp/batt compiler
 batt build --unchecked -o ./tmp/batt compiler
 
-# プラットフォームパッケージから共通ヘッダを生成
+# プラットフォーム・エフェクトパッケージから共通ヘッダを生成
 batt emit platforms/sys -o sys.h
+batt emit effects/cli -o cli.h
 
 # 分割 C23 ソース群を出力
 batt emit -o ./out compiler

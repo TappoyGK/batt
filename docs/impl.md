@@ -7,30 +7,30 @@ batt の処理系は、batt のソースを C23 に変換する薄いトラン�
 
 ## 解析と型検査
 
-1. ソースファイル（`.bt`）とプラットフォームファイル（`.bp`）を
+1. ソースファイル（`.bt` / `.p.bt`）、ヘッダファイル（`.h.bt` / `.ph.bt`）、プラットフォームファイル（`.platform.bt`）、およびエフェクトファイル（`.effect.bt`）を
    [言語仕様](spec.md) に従って字句解析・構文解析する。
-2. 名前を解決し、各 `entry` 宣言とソース側の関数定義のシグネチャを照合する。
+2. 名前を解決し、各 `entry fn` 宣言およびヘッダ宣言と実装側の `impl fn` 定義の対応・シグネチャを照合する（公開・エントリ実装への `impl` 必須、非公開・非エントリへの `impl` 禁止）。
 3. 式の型を検査し、操作および `mut T*` 実引数での更新明示（`#`）が一致することを確認する。
 4. 仮引数・実引数の `;` によるエフェクト分離、ブランク識別子 `_` を除くエフェクト仮引数の使用、`match` 文の網羅性、および `arena` ブロックからのエスケープ防止を検査する。
 
 ## C23 変換規約（ABI）
 
 C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を避けるため、
-`.bp` に由来するすべての C 識別子には `batt_` プレフィックスを付与する。
+`.platform.bt` の `entry fn` には `batt_` プレフィックスを、エフェクト `<eff>`（`.effect.bt`）に由来するすべての C 識別子には `batt_<eff>_` プレフィックスを付与する。
 
 ### 型の表現
 
 | batt の型 | C23 での表現 | 備考 |
 | --- | --- | --- |
-| `bool` | `bool` | `<stdbool.h>` |
+| `bool` | `bool` | C23 組み込み型（`<stdbool.h>` 不要） |
 | `u8` | `uint8_t` | `<stdint.h>` |
 | `i64` | `int64_t` | `<stdint.h>` |
 | `text` | `typedef struct { const uint8_t *ptr; size_t len; } batt_text;` | 不変な UTF-8 バイトスライス。文字列リテラルは静的定数と定数長へ変換する |
-| `type T` / `effect E` | `typedef struct batt_T batt_T;` / `typedef struct batt_E batt_E;` | 構造体本体はプラットフォーム側の `.c` で定義する |
-| `struct S { f: T, ... }` | `typedef struct batt_S { <T の C 型> f; ... } batt_S;` | 値型としてそのまま渡す |
-| `enum E { V = n, ... }` | `typedef enum batt_E : int32_t { batt_E_V = n, ... } batt_E;` | 整数列挙型。C23 の固定基礎型（`int32_t`）を用いる |
-| `enum E { A(T), B, ... }` | `typedef struct batt_E { batt_E_tag tag; union { ... } data; } batt_E;` | タグ付き列挙型（ADT）。タグは `int32_t` 基礎型付き `enum` |
-| `type R = Base where ...` | `typedef <Base の C 型> batt_R;` | 基底型と同一レイアウト（実行時コストゼロ） |
+| `type T` / `effect E` | `typedef struct batt_<eff>_T batt_<eff>_T;` / `typedef struct batt_<eff>_E batt_<eff>_E;` | 構造体本体はエフェクト側の `.c` で定義する |
+| `struct S { f: T, ... }` | `typedef struct <C名> { <T の C 型> f; ... } <C名>;` | 値型としてそのまま渡す |
+| `enum E { V = n, ... }` | `typedef enum <C名> : int32_t { <C名>_V = n, ... } <C名>;` | 整数列挙型。C23 の固定基礎型（`int32_t`）を用いる |
+| `enum E { A(T), B, ... }` | `typedef struct <C名> { <C名>_tag tag; union { ... } data; } <C名>;` | タグ付き列挙型（ADT）。タグは `int32_t` 基礎型付き `enum` |
+| `type R = Base where ...` | `typedef <Base の C 型> <C名>;` | 基底型と同一レイアウト（実行時コストゼロ） |
 | `T*` | `const <T の C 型> *` | 読み取り専用ポインタ |
 | `mut T*` | `<T の C 型> *` | 更新可能ポインタ |
 | `T[]` | `typedef struct { const <T の C 型> *ptr; size_t len; } batt_slice_<T>;` | 読み取り専用スライス |
@@ -56,7 +56,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 共通ヘッダには `text` の組み込み操作および C 側向け構築ヘルパーを `static inline` 関数・マクロとして出力する。
 
 - `BATT_TEXT(lit)`: 文字列リテラルから `batt_text` を構築するマクロ（`sizeof(lit) - 1` のコンパイル時定数長、`strlen` 不要）。
-- `batt_text_from_cstr(const char *s) -> batt_text`: NUL 終端 C 文字列をコピーなしで `batt_text` として包む（`NULL` 時は空スライス）。
+- `batt_text_from_cstr(const char *s) -> batt_text`: NUL 終端 C 文字列をコピーなしで `batt_text` として包む（`nullptr` 時は空スライス）。
 - `batt_text_from_bytes(const void *ptr, size_t len) -> batt_text`: 任意のバイト列ポインタと長さから `batt_text` を構築する。
 - `batt_text_len(batt_text s) -> int64_t`: `(int64_t)s.len` を返す。
 - `batt_text_byte(batt_text s, int64_t index) -> uint8_t`: 実行時に `index >= 0 && (size_t)index < s.len` を検査したうえで `s.ptr[index]` を返す（`--unchecked` で無効化）。
@@ -76,41 +76,47 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 すべての `entry fn`、プラットフォーム操作、モジュール公開関数、および内部関数は、暗黙の第 1 引数として `batt_arena *arena` を受け取る。
 
 - **入口関数**: `entry fn <name>(...)` → `batt_<name>(batt_arena *arena, ...)`（外部リンケージ）
-- **更新操作**: `fn <T>.#<op>(...)` → `batt_<T>_<op>(batt_arena *arena, batt_<T> *self, ...)`
-- **非更新操作**: `fn <T>.<op>(...)` → `batt_<T>_<op>(batt_arena *arena, const batt_<T> *self, ...)`
+- **エフェクト操作（更新）**: `fn <T>.#<op>(...)` → `batt_<eff>_<T>_<op>(batt_arena *arena, batt_<eff>_<T> *self, ...)`
+- **エフェクト操作（非更新）**: `fn <T>.<op>(...)` → `batt_<eff>_<T>_<op>(batt_arena *arena, const batt_<eff>_<T> *self, ...)`
+- **C23 衛生規約**: 関数定義内で未使用の仮引数（`arena` や `_` など）は C23 の無名仮引数（型のみ）で出力し、`(void)x;`・`[[maybe_unused]]`・`NULL`・`_Alignof`・`<stdbool.h>`・`(void)` 引数リストは一切生成しない。
 - **モジュール宣言と分割 C23 出力**: 自パッケージのモジュール `<mod>` は正規名 `<mod>`、外部依存パッケージ `<pkg>` のモジュール `<mod>` は正規名 `<pkg>__<mod>`、パラメータ付きモジュールの単相化インスタンスは `<base>__<Param>_<MangledType>...` として一意に管理し、型・関数を `batt_m_<canon>_<name>`（公開関数は外部リンケージ、非公開関数は `static batt_m_<canon>_fn_<name>`）へマングリングする。同一型引数での複数回の `use` は 1 つの翻訳単位へ重複排除される。以下の分割ファイル構成で出力する（`emit -o <dir>` と `build` / `run` は完全に同一の生成経路を使う）。
-  - `<platform>.h`: ランタイムおよび `.bp` の型・操作プロトタイプ
-  - `_batt_plat.h`: プラットフォーム精緻型述語・構造体コンストラクタ・操作契約ラッパー
+  - `<effect>.h`: ランタイムおよび各エフェクト（`.effect.bt`）の型・操作プロトタイプ・`extern C {}` 宣言
+  - `<platform>.h`: 依存する `<effect>.h` の `#include` および `.platform.bt` の `entry fn` プロトタイプ
+  - `_batt_plat.h`: エフェクトの精緻型述語・構造体コンストラクタ・操作契約ラッパー
   - `mod_<mod>.h`: 当該モジュールの公開型定義、`extern` 関数宣言、公開契約ラッパー、および直接 `use` するモジュールの `#include`
   - `mod_<mod>.c`: 当該モジュールの非公開型定義、非公開関数・全関数本体、およびオンデマンド生成ヘルパー
-  - `main.c`: メイン `.bt` の型定義・関数本体・入口関数定義
-- **オンデマンド補助関数と警告ゼロ生成**: ユーザー定義型のスライス操作（`_batt_slice_get_*` 等）、`new` / `keep` / `inspect` ヘルパーは、翻訳単位内で実際に使用されたものだけをオンデマンド生成する（ヘッダとの重複を防ぐためスライス操作は `#ifndef _BATT_OP_<op>_<key>` でガードする）。また、`return` / `continue` 直後の到達不能な `break;` や `batt_arena_leave` を出力しないことで、生成 C23 全体が `clang -std=c23 -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Werror` を警告ゼロで通過する。
+  - `main.c`: メイン `.p.bt` の型定義・関数本体・入口関数定義
+- **オンデマンド補助関数と警告ゼロ生成**: ユーザー定義型のスライス操作（`_batt_slice_get_*` 等）、`new` / `keep` / `inspect` ヘルパーは、翻訳単位内で実際に使用されたものだけをオンデマンド生成する（ヘッダとの重複を防ぐためスライス操作は `#ifndef _BATT_OP_<op>_<key>` でガードする）。また、`return` / `continue` 直後の到達不能な `break;` や `batt_arena_leave` を出力しないことで、生成 C23 全体が `clang -std=c23 -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Werror`・`clang-tidy`・`cppcheck` を警告ゼロで通過する。
 - **複数行文字列リテラルの C 整形**: 途中に `\n` を含む文字列リテラルおよび複数行テンプレートの `batt_text_join` は、現在の文のインデントに合わせて C の隣接文字列リテラルとして複数行整形出力する。
 - **ファイル埋め込み（C23 `#embed`）**: `embed "path" as text` / `as u8[]` は出力ディレクトリ（`emit -o <dir>` / `bootstrap/` / ビルド一時ディレクトリ）の `embeds/` 配下へ対象ファイルを同梱し、翻訳単位先頭に `static const uint8_t _batt_embed_N[] = { #embed "embeds/..." };` を出力する（空ファイルは `BATT_TEXT("")` / 空スライスへ直接展開）。`.o` キャッシュハッシュには埋め込みファイルの内容も含める。
 - **構造体・列挙型メソッド**: 型 `T` のメソッド `T.f` / `T.#f` は `static <ret> <T の C 名>_<f>(batt_arena *arena, [const] <T の C 名> *self, ...)` として生成する。
-- **内部関数**: メイン `.bt` 内の非入口関数は `static` とし、`batt_fn_<name>(batt_arena *arena, ...)` として生成する。
+- **内部関数**: メイン `.p.bt` 内の非入口関数は `static` とし、`batt_fn_<name>(batt_arena *arena, ...)` として生成する。
 - **エフェクト分離子**: 仮引数・実引数の `;` は C23 側では通常の引数区切り `,` として展開する。
 - **`keep` のディープコピー**: ポインタ、スライスおよび `text`（構造体・タグ付き列挙型内のフィールド・ペイロードを含む）に対して親レーンへ再帰コピーするヘルパーを生成する。
 - **安全性検査（境界・範囲・オーバーフロー・ゼロ除算）**: 添字アクセス（`a[i]`・`a[i] = v`）、部分スライス（`a[s:e]`・`text[s:e]`）、`text.byte`、`i64.to_u8`、長さ指定確保（`new [init; len]`）、および `i64` / `u8` の算術演算（`+` `-` `*` `/` `%`、単項 `-` のオーバーフローとゼロ除算）では、既定で実行時検査を行い、違反時は呼び出し元の `.bt` の位置とメッセージを標準エラー出力へ出して `abort()` する。明示的に `--unchecked`（`-DBATT_UNCHECKED`）を指定した場合のみこれらを無効化できる（`--no-contracts` 指定時も残る）。
-- **契約（`requires` / `ensures`）および精緻型（`where`）の実行時検査**: すべて `#ifndef BATT_NO_CONTRACTS` 内に生成し、既定ビルドでは実行時に検査して違反時は元の `.bt` / `.bh` / `.bp` の位置とメッセージを標準エラー出力へ出して `abort()` する。`--no-contracts`（`-DBATT_NO_CONTRACTS`）または `--unchecked`（`-DBATT_UNCHECKED`）指定時は単に検査コードを生成・実行しないだけとし、Clang への最適化仮定（`assume` 等）には使わない。
+- **契約（`requires` / `ensures`）および精緻型（`where`）の実行時検査**: すべて `#ifndef BATT_NO_CONTRACTS` 内に生成し、既定ビルドでは実行時に検査して違反時は元の `.bt` / `.p.bt` / `.h.bt` / `.ph.bt` / `.platform.bt` / `.effect.bt` の位置とメッセージを標準エラー出力へ出して `abort()` する。`--no-contracts`（`-DBATT_NO_CONTRACTS`）または `--unchecked`（`-DBATT_UNCHECKED`）指定時は単に検査コードを生成・実行しないだけとし、Clang への最適化仮定（`assume` 等）には使わない。
   - 呼び出し側ラッパー（`_batt_call_fn_*`・`_batt_call_*`）および入口関数（`entry fn`）の入口では、`requires` および精緻型仮引数の `where` 述語を検査する（呼び出し元の位置と宣言位置を出力）。
   - 精緻型を期待する位置（`let`・代入・構造体構築・`new`・`return`）では `where` 述語を検査する。
-  - `return` の直前では戻り値を一時変数 `_batt_result` に評価し、`ensures` を検査する。プラットフォーム操作の `ensures` および精緻型戻り値の `where` 述語も呼び出し後に検査する。
-- **ソース位置情報（`#line`）**: `build`・`run` で生成する C23 ソースおよび共通ヘッダには `#line` ディレクティブを出力する（関数の先頭、各文、`requires` / `ensures` / `where` には元の `.bt` / `.bh` / `.bp` の位置を、自動生成した補助関数には `<batt generated>`、ランタイムには `<batt runtime>` を出力する）。`emit` の出力には `#line` を入れない。
+  - `return` の直前では戻り値を一時変数 `_batt_result` に評価し、`ensures` を検査する。エフェクト操作の `ensures` および精緻型戻り値の `where` 述語も呼び出し後に検査する。
+- **ソース位置情報（`#line`）**: `build`・`run` で生成する C23 ソースおよび共通ヘッダには `#line` ディレクティブを出力する（関数の先頭、各文、`requires` / `ensures` / `where` には元の Batt ファイルの位置を、自動生成した補助関数には `<batt generated>`、ランタイムには `<batt runtime>` を出力する）。`emit` の出力には `#line` を入れない。
 
 ## バックエンド
 
 ### ビルド（Clang）
 
 生成した共通ヘッダ（`.h`）とアプリケーションの C23 ソースを、
-依存パッケージ群の `batt.toml`（`[platform].impl` および `[build]` 設定）と合わせて **Clang**（`-std=c23`）でコンパイル・リンクする。
+依存パッケージ群の `batt.toml`（`[platform].impl`・`[effect].impl` および `[build]` 設定）と合わせて **Clang**（`-std=c23`）でコンパイル・リンクする。
 
 ## セルフホスティング（`compiler/`）
 
-`compiler/` は batt 自身で実装されたセルフホスティング処理系であり、`batt` の知識を一切持たない汎用 OS/CLI プラットフォーム `platforms/sys/` 上で動作する。
+`compiler/` は batt 自身で実装されたセルフホスティング処理系であり、`batt` の知識を一切持たない汎用 OS/CLI プラットフォーム `platforms/sys/` 上で動作する。プラットフォーム依存コードは `compiler/main.p.bt` のみに閉じ込め、残りのモジュールはすべて純粋である。
 
-- **モジュール構成（DAG）**: `strbuf`, `diag`, `toml`, `token`, `lexer`, `ast`, `parser`, `manifest`, `loader`, `checker`, `codegen`, `main.bt`
+- **パッケージ・モジュール構成（3 層 DAG）**:
+  - `modules/util/`（`kind = "lib"`）: `list`, `strbuf`, `diag`, `toml`
+  - `modules/batt_lang/`（`kind = "lib"`）: `token`, `ast`, `lexer`, `parser`, `manifest`, `loader`, `checker`
+  - `compiler/`（`kind = "app"`）: `codegen`（純粋モジュール）, `main.p.bt`
+  - エフェクト・プラットフォーム: `effects/{cli,fs,proc,env}/`（`kind = "effect"`）, `platforms/sys/`（`kind = "platform"`）
 - **ランタイム生成**: `batt_runtime.h` の内容もプラットフォームへ委ねず、`compiler/assets/runtime.h` を `compiler/codegen.bt/runtime.bt` から `embed "assets/runtime.h" as text` で取り込んで出力する。
-- **分割コンパイルと `.o` キャッシュ**: `build` / `run` 時はモジュール別ヘッダ（`_batt_plat.h` + `mod_<name>.h`）とモジュール別 `.c`（`mod_<name>.c` + `main.c`）に分割し、各 `.c` が推移的に依存するヘッダのみをハッシュ対象とした `.o` キャッシュ（`BATT_CACHE_DIR` または `$TMPDIR/batt_cache`）を用いて影響モジュールのみ再コンパイルする。
-- **C23 ブートストラップ**: `bootstrap/` 配下に分割生成された `sys.h`, `_batt_plat.h`, `mod_*.h`, `mod_*.c`, `main.c` をシードとして保持し、Go なしで Clang のみから `make bootstrap` / `make selfhost` / `make test` を実行できる。
-- **3 段階ブートストラップ検証**: Stage 0（`bootstrap/`）→ Stage 1 → Stage 2 → Stage 3 をビルドし、分割出力される C23 ヘッダおよびソース群がディレクトリ全体でバイト単位完全一致すること（不動点）および厳格な Clang 警告ゼロチェックを `make selfhost` および `make test` で検証する。
+- **分割コンパイルと `.o` キャッシュ**: `build` / `run` 時はモジュール別ヘッダ（`<effect>.h`, `<platform>.h`, `_batt_plat.h`, `mod_<name>.h`）とモジュール別 `.c`（`mod_<name>.c`, `main.c`）に分割し、各 `.c` が推移的に依存するヘッダのみをハッシュ対象とした `.o` キャッシュ（`BATT_CACHE_DIR` または `$TMPDIR/batt_cache`）を用いて影響モジュールのみ再コンパイルする。
+- **C23 ブートストラップ**: `bootstrap/` 配下に分割生成された `cli.h`, `fs.h`, `proc.h`, `env.h`, `sys.h`, `_batt_plat.h`, `mod_*.h`, `mod_*.c`, `main.c`, `embeds/` をシードとして保持し、Clang のみから `make bootstrap` / `make selfhost` / `make test` を実行できる。
+- **3 段階ブートストラップ検証**: Stage 0（`bootstrap/`）→ Stage 1 → Stage 2 → Stage 3 をビルドし、分割出力される C23 ヘッダおよびソース群がディレクトリ全体でバイト単位完全一致すること（不動点）および厳格な Clang 警告ゼロ・C23 hygiene・`clang-tidy`・`cppcheck` チェックを `make selfhost` および `make test` で検証する。

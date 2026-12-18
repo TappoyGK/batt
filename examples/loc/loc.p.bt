@@ -13,7 +13,7 @@ fn record_file(counts: mut loc_io.FileCount[], stats: mut loc_io.FileStats[], id
     stats[idx] = cnt.add_stats(stats[idx], st)
 }
 
-fn loc_main(cli: mut loc_io.Cli*, fs: mut loc_io.Fs*;) -> loc_io.LocStatus {
+impl fn loc_main(cli: mut loc_io.Cli*, fs: mut loc_io.Fs*;) -> loc_io.LocStatus {
     let argc: loc_io.ArgCount = cli->arg_count()
     if argc == 0 {
         cli->#eprintln("usage: loc <file-or-dir>...")

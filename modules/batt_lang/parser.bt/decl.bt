@@ -435,29 +435,40 @@ fn Parser.#parse_enum_decl() -> ast.EnumDecl {
 }
 
 fn Parser.#parse_func_decl() -> ast.FuncDecl {
+    let mut is_impl: bool = false
+    let mut start_pos: diag.Pos = self->cur().pos
+    if self->cur().kind == token.Kind.Impl {
+        is_impl = true
+        self->#next()
+    }
     let fn_tok: token.Token = self->#expect(token.Kind.Fn)
+    if !is_impl {
+        start_pos = fn_tok.pos
+    }
     let empty_contracts: ast.ContractClause[] = new []
     if self->has_err {
         return ast.FuncDecl {
-            pos: fn_tok.pos,
+            pos: start_pos,
+            is_impl: is_impl,
             recv_type: "",
             recv_mutate: false,
             name: "",
-            sig: dummy_sig(fn_tok.pos),
+            sig: dummy_sig(start_pos),
             contracts: empty_contracts,
-            body: dummy_block(fn_tok.pos),
+            body: dummy_block(start_pos),
         }
     }
     let name_tok: token.Token = self->#expect(token.Kind.Ident)
     if self->has_err {
         return ast.FuncDecl {
-            pos: fn_tok.pos,
+            pos: start_pos,
+            is_impl: is_impl,
             recv_type: "",
             recv_mutate: false,
             name: "",
-            sig: dummy_sig(fn_tok.pos),
+            sig: dummy_sig(start_pos),
             contracts: empty_contracts,
-            body: dummy_block(fn_tok.pos),
+            body: dummy_block(start_pos),
         }
     }
     let mut recv_type: text = ""
@@ -473,13 +484,14 @@ fn Parser.#parse_func_decl() -> ast.FuncDecl {
         let m_tok: token.Token = self->#expect(token.Kind.Ident)
         if self->has_err {
             return ast.FuncDecl {
-                pos: fn_tok.pos,
+                pos: start_pos,
+                is_impl: is_impl,
                 recv_type: "",
                 recv_mutate: false,
                 name: "",
-                sig: dummy_sig(fn_tok.pos),
+                sig: dummy_sig(start_pos),
                 contracts: empty_contracts,
-                body: dummy_block(fn_tok.pos),
+                body: dummy_block(start_pos),
             }
         }
         fn_name = m_tok.lit
@@ -487,31 +499,34 @@ fn Parser.#parse_func_decl() -> ast.FuncDecl {
     let sig: ast.Signature = self->#parse_signature()
     if self->has_err {
         return ast.FuncDecl {
-            pos: fn_tok.pos,
+            pos: start_pos,
+            is_impl: is_impl,
             recv_type: recv_type,
             recv_mutate: recv_mutate,
             name: fn_name,
             sig: sig,
             contracts: empty_contracts,
-            body: dummy_block(fn_tok.pos),
+            body: dummy_block(start_pos),
         }
     }
     let contracts: ast.ContractClause[] = self->#parse_contracts()
     if self->has_err {
         return ast.FuncDecl {
-            pos: fn_tok.pos,
+            pos: start_pos,
+            is_impl: is_impl,
             recv_type: recv_type,
             recv_mutate: recv_mutate,
             name: fn_name,
             sig: sig,
             contracts: contracts,
-            body: dummy_block(fn_tok.pos),
+            body: dummy_block(start_pos),
         }
     }
     self->#skip_optional_newline()
     let body: ast.Block* = self->#parse_block()
     return ast.FuncDecl {
-        pos: fn_tok.pos,
+        pos: start_pos,
+        is_impl: is_impl,
         recv_type: recv_type,
         recv_mutate: recv_mutate,
         name: fn_name,
@@ -642,7 +657,7 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
     let empty_e: ast.Enumerator[] = new []
     let dummy_en: ast.EnumDecl = ast.EnumDecl { pos: zpos, name: "", items: empty_e }
     let empty_c: ast.ContractClause[] = new []
-    let dummy_fn: ast.FuncDecl = ast.FuncDecl { pos: zpos, recv_type: "", recv_mutate: false, name: "", sig: dummy_sig(zpos), contracts: empty_c, body: dummy_block(zpos) }
+    let dummy_fn: ast.FuncDecl = ast.FuncDecl { pos: zpos, is_impl: false, recv_type: "", recv_mutate: false, name: "", sig: dummy_sig(zpos), contracts: empty_c, body: dummy_block(zpos) }
 
     let mut types: rtype_list.List = rtype_list.make(8, dummy_rt)
     let mut structs: struct_list.List = struct_list.make(8, dummy_st)

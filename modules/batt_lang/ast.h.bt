@@ -98,6 +98,7 @@ struct FuncSigDecl {
 
 struct FuncDecl {
     pos: diag.Pos,
+    is_impl: bool,
     recv_type: text,
     recv_mutate: bool,
     name: text,

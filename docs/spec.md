@@ -21,7 +21,7 @@ Repetition  = "{" Expression "}" .
 
 小文字で始まる生成規則名は字句規則、大文字で始まる生成規則名は構文規則を表す。二重引用符またはバッククォートで囲んだ文字列はリテラルトークン、`a … b` は両端を含む文字の範囲を表す。
 
-ソースファイルの開始記号は `SourceFile`、プラットフォームファイルの開始記号は `PlatformFile` である。
+ソースファイルの開始記号は `SourceFile`、ヘッダファイルの開始記号は `HeaderFile`、プラットフォームファイルの開始記号は `PlatformFile`、エフェクトファイルの開始記号は `EffectFile` である。
 
 ## ソースコードの表現
 
@@ -72,9 +72,10 @@ identifier = letter { letter | digit } .
 
 ```text
 arena     as        break     continue  effect    else      embed     ensures
-entry     enum      false     fn        for       if        in        keep
-let       match     mut       new       param     platform  requires  result
-return    self      struct    true      type      use       where     while
+entry     enum      false     fn        for       if        impl      in
+keep      let       match     mut       new       param     platform  requires
+result    return    self      struct    true      type      use       where
+while
 ```
 
 ### 演算子と区切り記号
@@ -178,7 +179,7 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
 
 ### 不透明型とエフェクト型
 
-プラットフォームは内部表現を公開しない型として、純粋な**不透明型**（`type`）と外界への副作用を表す**エフェクト型**（`effect`）を宣言できる。いずれもプラットフォームが宣言した操作を通じてのみ扱う。
+エフェクト定義ファイル（`.effect.bt`）は内部表現を公開しない型として、純粋な**不透明型**（`type`）と外界への副作用を表す**エフェクト型**（`effect`）を宣言できる。いずれもエフェクトが宣言した操作を通じてのみ扱う。
 
 ### 構造体型
 
@@ -248,7 +249,7 @@ StatementList = Statement { newline Statement } .
 明示的なブロックに加え、次の暗黙のブロックが存在する。
 
 1. **ユニバースブロック**: 組み込み型（`bool`, `u8`, `i64`, `text`）が宣言される。
-2. **プラットフォームブロック**: プラットフォームファイル内のすべてのトップレベル宣言が属する。
+2. **プラットフォーム・エフェクトブロック**: プラットフォームファイル（`.platform.bt`）およびそれが `use` するエフェクトファイル（`.effect.bt`）内のすべてのトップレベル宣言が属する。
 3. **ファイルブロック**: ソースファイル内のすべてのトップレベル宣言が属する。
 4. **関数ブロック**: 各関数の仮引数と本体が属する。
 
@@ -279,9 +280,9 @@ EffectDecl      = "effect" TypeName .
 RefinedTypeDecl = "type" TypeName "=" TypeName "where" Expression .
 ```
 
-- `type T` は純粋な不透明型 `T` を宣言する（プラットフォームファイルのみ）。
-- `effect E` はエフェクト型 `E` を宣言する（プラットフォームファイルのみ）。
-- `type R = Base where Cond` は基底型 `Base` に述語 `Cond` を課した精緻型 `R` を宣言する（プラットフォームファイル・ソースファイルの双方で宣言できる）。`Base` は組み込み型、構造体型、列挙型または別の精緻型でなければならない。`Cond` は `bool` 型の純粋式であり、対象の値自身を専用名 `self`（型 `Base`）で参照できる。
+- `type T` は純粋な不透明型 `T` を宣言する（エフェクトファイル `.effect.bt` のみ）。
+- `effect E` はエフェクト型 `E` を宣言する（エフェクトファイル `.effect.bt` のみ）。
+- `type R = Base where Cond` は基底型 `Base` に述語 `Cond` を課した精緻型 `R` を宣言する（エフェクトファイル・ヘッダファイル・ソースファイルで宣言できる）。`Base` は組み込み型、構造体型、列挙型または別の精緻型でなければならない。`Cond` は `bool` 型の純粋式であり、対象の値自身を専用名 `self`（型 `Base`）で参照できる。
 
 ```batt
 type LineCount = i64 where self >= 0
@@ -295,7 +296,7 @@ FieldList  = FieldDecl { "," [ newline ] FieldDecl } .
 FieldDecl  = identifier ":" Type .
 ```
 
-構造体型の宣言はプラットフォームファイル・ソースファイルの双方で記述できる。同一構造体内でフィールド名を重複させることはできない。
+構造体型の宣言はエフェクトファイル・ヘッダファイル・ソースファイルで記述できる。同一構造体内でフィールド名を重複させることはできない。
 
 ### 列挙型の宣言
 
@@ -313,7 +314,7 @@ EnumVariant     = identifier [ "(" Type ")" | "=" decimal_lit ] .
 ### 関数の宣言
 
 ```ebnf
-FunctionDecl   = "fn" identifier Signature [ newline ContractList ] [ newline ] Block .
+FunctionDecl   = [ "impl" ] "fn" identifier Signature [ newline ContractList ] [ newline ] Block .
 Signature      = Parameters [ "->" Type ] .
 Parameters     = "(" [ EffectParams ";" [ ParameterList ] | ParameterList ] ")" .
 EffectParams   = ParameterList .
@@ -346,17 +347,17 @@ ContractClause = ( "requires" | "ensures" ) Expression .
 EntryDecl = "entry" "fn" identifier Signature [ newline ContractList ] .
 ```
 
-プラットフォームは `entry` 宣言によって、実行時に呼び出す入口関数を定める。ソースファイルは各 `entry` 宣言に対し、同じ名前とシグネチャを持つ関数をちょうど 1 個定義しなければならない。定義の欠落、重複、またはシグネチャの不一致はコンパイル時エラーである。`entry` 宣言に記述された契約は、対応するソース側の入口関数定義に適用される。
+プラットフォームは `entry` 宣言によって、実行時に呼び出す入口関数を定める。ソースファイルは各 `entry` 宣言に対し、`impl` を前置した同じ名前とシグネチャを持つ関数（`impl fn ...`）をちょうど 1 個定義しなければならない。`impl` の欠落、入口関数ではない関数・メソッドへの `impl` の付与、定義の欠落、重複、またはシグネチャの不一致はコンパイル時エラーである。`entry` 宣言に記述された契約は、対応するソース側の入口関数定義に適用される。
 
 シグネチャの一致に仮引数名は影響しない。
 
-### プラットフォーム操作の宣言
+### エフェクト操作の宣言
 
 ```ebnf
 OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
 ```
 
-プラットフォームファイル（`.bp`）内で `entry fn` 以外の `fn` として宣言される操作は、すべてプラットフォームの C23 実装が提供する。対象となる実体は仮引数リストに含めない。同一の型に対して、`#` の有無のみが異なる同名の操作（`T.f` と `T.#f`）を重複して宣言することはできない。
+エフェクトファイル（`.effect.bt`）内で宣言される操作は、`effect` 型に対してのみ定義でき、すべてエフェクトパッケージの C23 実装が提供する。対象となる実体は仮引数リストに含めない。同一の型に対して、`#` の有無のみが異なる同名の操作（`T.f` と `T.#f`）を重複して宣言することはできない。
 
 - `fn T.f(...)`: 対象を更新しない操作を宣言する。
 - `fn T.#f(...)`: 型 `T` の実体を更新対象とする操作を宣言する。
@@ -364,11 +365,11 @@ OperationDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline Contrac
 ### 構造体・列挙型のメソッド宣言
 
 ```ebnf
-MethodDecl    = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] [ newline ] Block .
+MethodDecl    = [ "impl" ] "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] [ newline ] Block .
 MethodSigDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
 ```
 
-ソースファイル（`.bt`）およびヘッダファイル（`.bh`）では、同一モジュール（または同一ファイル）で宣言された構造体型・列挙型 `T` に対してメソッドを定義・公開できる。同一の型に対して `#` の有無のみが異なる同名のメソッド、およびフィールド名と同名のメソッドは宣言できない。
+ソースファイル（`.bt` / `.p.bt`）およびヘッダファイル（`.h.bt` / `.ph.bt`）では、同一モジュール（または同一ファイル）で宣言された構造体型・列挙型 `T` に対してメソッドを定義・公開できる。同一の型に対して `#` の有無のみが異なる同名のメソッド、およびフィールド名と同名のメソッドは宣言できない。
 
 - メソッド本体および契約（`requires` / `ensures`）内では、レシーバを専用名 `self` で参照する。
 - 非更新メソッド（`fn T.f(...)`）では `self` の型は `T*`（読み取り専用）、更新メソッド（`fn T.#f(...)`）では `self` の型は `mut T*`（更新可能）である。
@@ -579,7 +580,7 @@ BreakStmt    = "break" .
 ContinueStmt = "continue" .
 ```
 
-`break` 文は最も内側の `while` ループを終了し、`continue` 文は次の反復へ移る。`while` ループの外側に記述するとコンパイル時エラーである。
+`break` 文は最も内側の `while` または `for` ループを終了し、`continue` 文は次の反復へ移る。ループの外側に記述するとコンパイル時エラーである。
 
 ### `match` 文
 
@@ -658,7 +659,7 @@ ExternCDecl    = "extern" "C" "{" raw_c_code "}" .
 
 - **パッケージマニフェスト（`batt.toml`）**: すべてのアプリ（`kind = "app"`）、ライブラリ（`kind = "lib"`）、プラットフォーム（`kind = "platform"`）、およびエフェクト（`kind = "effect"`）は、ルートディレクトリに `batt.toml` を持つ。依存パッケージは `[dependencies.<name>]`（`path = "..."`）で宣言し、アプリは `[app].platform` でプラットフォームを、プラットフォームは `.platform.bt` の `use` と `[dependencies.<eff>]` でエフェクトを解決する。
 - **公開インターフェース（`.h.bt` / `.ph.bt`）**: モジュール `a` の公開する型（`type` 精緻型・`struct`・`enum`）および公開関数シグネチャ（`fn`、契約 `requires`/`ensures` を記述可）を `a.h.bt`（純粋）または `a.ph.bt`（プラットフォーム対応）に宣言する。同一ディレクトリに `a.h.bt` と `a.ph.bt` の両方を置くことはできない。ヘッダに宣言されたもののみが外部モジュールから参照できる。
-- **モジュール実装（`a.bt` / `a.bt/*.bt` / `a.p.bt` / `a.p.bt/*.{p.bt,bt}`）**: ヘッダに宣言されたすべての `fn` は、純粋モジュールでは同じ場所にある単一ファイル `a.bt` またはディレクトリ `a.bt/` 配下の純粋 `*.bt` ファイル群、プラットフォーム対応モジュールでは `a.p.bt` または `a.p.bt/` 配下の `*.p.bt`・純粋 `*.bt` ファイル群（`.bt` ファイルは純粋に保たれる）で定義されなければならない。実装ファイル内にのみ定義された型・関数はそのモジュール内部の非公開宣言となる。
+- **モジュール実装（`a.bt` / `a.bt/*.bt` / `a.p.bt` / `a.p.bt/*.{p.bt,bt}`）**: ヘッダに宣言されたすべての `fn`（関数およびメソッド）は、純粋モジュールでは同じ場所にある単一ファイル `a.bt` またはディレクトリ `a.bt/` 配下の純粋 `*.bt` ファイル群、プラットフォーム対応モジュールでは `a.p.bt` または `a.p.bt/` 配下の `*.p.bt`・純粋 `*.bt` ファイル群（`.bt` ファイルは純粋に保たれる）において、必ず `impl` を前置して（`impl fn ...`）定義されなければならない。ヘッダに宣言されていない非公開の関数・メソッドには `impl` を付けることはできず、ヘッダファイル（`.h.bt` / `.ph.bt`）内でも `impl` は記述できない。実装ファイル内にのみ定義された型・関数はそのモジュール内部の非公開宣言となる。
 - **`use` のスコープと名前空間**: `use` は**ファイル単位**で有効である。自パッケージ内のモジュールは `use mod`（または `use mod as alias`）、`batt.toml` の `[dependencies.<pkg>]` で宣言した外部パッケージのモジュールはパッケージ名修飾の `use pkg.mod`（または `use pkg.mod as alias`）で参照する。未宣言の外部パッケージ参照およびパッケージ・モジュールの循環依存はコンパイル時エラーである。
 - **パラメータ付きモジュール（単相化）**: `.h.bt` / `.ph.bt` の先頭（`platform` 節の後、`use` 宣言の前）に `param T` を 1 個以上宣言したモジュールは、利用側で `use mod(T = Type, ...) [as alias]` のようにすべての型パラメータへ具体型を指定して実体化（単相化）する。型引数の順序は問わない。同一モジュールを異なる型引数で複数回実体化する場合は `as` で別名を付ける。型引数の不足・未知のパラメータ名・重複指定はコンパイル時エラーである。
 - **修飾参照**: `use` したモジュールの型・列挙バリアント・関数はモジュール名（または `as` 別名）を前置して参照し、プラットフォームが `use` したエフェクトの型・列挙バリアントは `.p.bt` / `.ph.bt` 内からエフェクト名（または `as` 別名）を前置して参照する（例: `cli.Cli`, `fs.ReadResult.Ok(s)`）。
@@ -669,5 +670,5 @@ ExternCDecl    = "extern" "C" "{" raw_c_code "}" .
 ## 未決事項
 
 - 同じ対象を指す複数の `mut T*` / `mut T[]` がある場合のエイリアシング制約。
-- `.bp` での `param` 宣言。
+- `.effect.bt` / `.platform.bt` での `param` 宣言。
 - 構造体・列挙型への演算子定義およびスライス型へのメソッド定義。

@@ -1529,6 +1529,14 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
                     if (matched_pub >= INT64_C(0)) {
                         int64_t pfid = _batt_slice_get_i64(cur_pub_ids, matched_pub, __FILE__, __LINE__);
                         batt_m_batt_lang__checker_FuncInfo pfi = _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, pfid, __FILE__, __LINE__);
+                        if (!fd.is_impl) {
+                            if (batt_text_len(fd.recv_type) > INT64_C(0)) {
+                                batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("public method '"), fd.recv_type, BATT_TEXT("."), fd.name, BATT_TEXT("' declared in header must be marked with 'impl'") }, 5));
+                            } else {
+                                batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("public function '"), fd.name, BATT_TEXT("' declared in header must be marked with 'impl'") }, 3));
+                            }
+                            return;
+                        }
                         if (_batt_mut_slice_get_bool(pub_implemented, matched_pub, __FILE__, __LINE__)) {
                             batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate implementation of '"), fd.name, BATT_TEXT("'") }, 3));
                             return;
@@ -1549,6 +1557,14 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
                             return;
                         }
                     } else {
+                        if (fd.is_impl) {
+                            if (batt_text_len(fd.recv_type) > INT64_C(0)) {
+                                batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("private method '"), fd.recv_type, BATT_TEXT("."), fd.name, BATT_TEXT("' cannot be marked with 'impl' (not declared in header)") }, 5));
+                            } else {
+                                batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("private function '"), fd.name, BATT_TEXT("' cannot be marked with 'impl' (not declared in header)") }, 3));
+                            }
+                            return;
+                        }
                         int64_t recv_tid = batt_neg_i64(INT64_C(1));
                         batt_text cname = BATT_TEXT("");
                         if (batt_text_len(fd.recv_type) > INT64_C(0)) {
@@ -1703,6 +1719,10 @@ static void batt_m_batt_lang__checker_Checker_check_source(batt_arena *arena, ba
             int64_t entry_idx = batt_neg_i64(INT64_C(1));
             batt_text cname = BATT_TEXT("");
             if (batt_text_len(fd.recv_type) > INT64_C(0)) {
+                if (fd.is_impl) {
+                    batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("private method '"), fd.recv_type, BATT_TEXT("."), fd.name, BATT_TEXT("' cannot be marked with 'impl' (not a platform entry)") }, 5));
+                    return;
+                }
                 recv_tid = batt_m_batt_lang__checker_Checker_find_main_type(arena, self, fd.recv_type);
                 if (recv_tid < INT64_C(0)) {
                     batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("method receiver type '"), fd.recv_type, BATT_TEXT("' must be defined in the current file") }, 3));
@@ -1717,12 +1737,20 @@ static void batt_m_batt_lang__checker_Checker_check_source(batt_arena *arena, ba
                 entry_idx = batt_m_batt_lang__checker_Checker_find_entry(arena, self, fd.name);
                 if (entry_idx >= INT64_C(0)) {
                     is_entry = true;
+                    if (!fd.is_impl) {
+                        batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("entry function '"), fd.name, BATT_TEXT("' declared in platform must be marked with 'impl'") }, 3));
+                        return;
+                    }
                     if (!batt_m_batt_lang__checker_fn_sig_equal(arena, sig, _batt_mut_slice_get_m_batt_lang__checker_EntryInfo(self->entries, entry_idx, __FILE__, __LINE__).sig)) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("entry function '"), fd.name, BATT_TEXT("' signature does not match platform declaration") }, 3));
                         return;
                     }
                     cname = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_"), fd.name }, 2);
                 } else {
+                    if (fd.is_impl) {
+                        batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("private function '"), fd.name, BATT_TEXT("' cannot be marked with 'impl' (not a platform entry)") }, 3));
+                        return;
+                    }
                     cname = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_fn_"), fd.name }, 2);
                 }
             }
@@ -1806,7 +1834,7 @@ static batt_m_batt_lang__checker_FuncInfo batt_m_batt_lang__checker_fn_dummy_fun
     batt_m_util__diag_Pos zpos = batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0));
     batt_slice_m_batt_lang__ast_ContractClause ec = ((batt_slice_m_batt_lang__ast_ContractClause){ .ptr = nullptr, .len = 0 });
     batt_slice_m_batt_lang__ast_Stmt es = ((batt_slice_m_batt_lang__ast_Stmt){ .ptr = nullptr, .len = 0 });
-    batt_m_batt_lang__ast_FuncDecl fd = (batt_m_batt_lang__ast_FuncDecl){ .pos = zpos, .recv_type = BATT_TEXT(""), .recv_mutate = false, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__checker_fn_dummy_ast_sig(arena), .contracts = ec, .body = _batt_new_m_batt_lang__ast_Block(arena, (batt_m_batt_lang__ast_Block){ .pos = zpos, .stmts = es }) };
+    batt_m_batt_lang__ast_FuncDecl fd = (batt_m_batt_lang__ast_FuncDecl){ .pos = zpos, .is_impl = false, .recv_type = BATT_TEXT(""), .recv_mutate = false, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__checker_fn_dummy_ast_sig(arena), .contracts = ec, .body = _batt_new_m_batt_lang__ast_Block(arena, (batt_m_batt_lang__ast_Block){ .pos = zpos, .stmts = es }) };
     batt_m_batt_lang__ast_FuncSigDecl fsd = (batt_m_batt_lang__ast_FuncSigDecl){ .pos = zpos, .recv_type = BATT_TEXT(""), .recv_mutate = false, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__checker_fn_dummy_ast_sig(arena), .contracts = ec };
     return (batt_m_batt_lang__checker_FuncInfo){ .id = batt_neg_i64(INT64_C(1)), .module_name = BATT_TEXT(""), .recv_type_id = batt_neg_i64(INT64_C(1)), .recv_mutate = false, .name = BATT_TEXT(""), .cname = BATT_TEXT(""), .decl = fd, .has_header_decl = false, .header_decl = fsd, .sig = batt_m_batt_lang__checker_fn_dummy_sig(arena), .is_entry = false, .is_public = false, .entry_idx = batt_neg_i64(INT64_C(1)) };
 }

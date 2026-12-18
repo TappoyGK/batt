@@ -1,4 +1,4 @@
-fn make_pos(file: text, line: i64, col: i64) -> Pos {
+impl fn make_pos(file: text, line: i64, col: i64) -> Pos {
     return Pos {
         file: file,
         line: line,
@@ -6,14 +6,14 @@ fn make_pos(file: text, line: i64, col: i64) -> Pos {
     }
 }
 
-fn make(pos: Pos, message: text) -> Diag {
+impl fn make(pos: Pos, message: text) -> Diag {
     return Diag {
         pos: pos,
         message: message,
     }
 }
 
-fn format(d: Diag) -> text {
+impl fn format(d: Diag) -> text {
     if d.pos.file.len() == 0 {
         return d.message
     }

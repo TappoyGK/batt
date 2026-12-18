@@ -80,9 +80,12 @@ version = "0.1.0"
 kind = "platform"
 
 [platform]
-bp = "sdl_app.bp"
+def = "sdl_app.platform.bt"
 impl = ["impl/main.c"]
 mock = ["mock/main.c"]
+
+[dependencies.sdl]
+path = "../effects/sdl"
 
 [build]
 pkg_config = ["sdl3"]
@@ -93,7 +96,28 @@ ldflags = ["-framework", "Cocoa"]
 
 ## 例 — `hello`
 
-### プラットフォーム側（`examples/hello/platform/batt.toml`）
+### エフェクト宣言（`effects/cli/cli.effect.bt`）
+
+```batt
+effect Cli
+
+fn Cli.program_name() -> text
+fn Cli.arg_count() -> i64
+    ensures result >= 0
+fn Cli.arg(index: i64) -> text
+    requires index >= 0
+fn Cli.#print(value: text)
+fn Cli.#println(line: text)
+fn Cli.#eprint(value: text)
+fn Cli.#eprintln(line: text)
+
+extern C {
+    batt_cli_Cli *batt_cli_create(int argc, char **argv);
+    void batt_cli_destroy(batt_cli_Cli *cli);
+}
+```
+
+### プラットフォーム側（`examples/hello/platform/batt.toml` / `hello.platform.bt`）
 
 ```toml
 [package]
@@ -102,11 +126,20 @@ version = "0.1.0"
 kind = "platform"
 
 [platform]
-bp = "hello.bp"
+def = "hello.platform.bt"
 impl = ["impl/hello.c"]
+
+[dependencies.cli]
+path = "../../../effects/cli"
 ```
 
-### アプリ側（`examples/hello/batt.toml`）
+```batt
+use cli
+
+entry fn cli_main(c: mut cli.Cli*;) -> i64
+```
+
+### アプリ側（`examples/hello/batt.toml` / `hello.p.bt`）
 
 ```toml
 [package]
@@ -122,99 +155,59 @@ platform = "hello"
 path = "platform"
 ```
 
-### プラットフォーム宣言（`hello/hello.bp`）
-
-```batt
-effect Cli
-
-enum CliStatus {
-    Ok = 0,
-    Failed = 1,
-    UsageError = 64,
-    IoError = 74,
-}
-
-entry fn cli_main(cli: mut Cli*;) -> CliStatus
-
-fn Cli.program_name() -> text
-
-fn Cli.#print(value: text)
-fn Cli.#println(line: text)
-
-fn Cli.#eprint(value: text)
-fn Cli.#eprintln(line: text)
-
-fn Cli.#flush()
-fn Cli.output_status() -> CliStatus
-```
-
-### アプリケーション（`hello.btp`）
-
 ```batt
 platform hello
 
-fn cli_main(cli: mut Cli*;) -> CliStatus {
-    cli->#println("Hello, world!")
-    return CliStatus.Ok
+impl fn cli_main(c: mut cli.Cli*;) -> i64 {
+    c->#println("Hello, world!")
+    return 0
 }
 ```
 
 ## 共通ヘッダと呼び出しの方向
 
-[トランスパイラ](impl.md) は `hello.bp` から共通の C ヘッダ（例: `hello.h`）を、
-`hello.btp` から入口関数 `cli_main` の定義を含む C ソースを生成する。
-プラットフォーム作者が書く `impl/hello.c`（および `mock/hello.c`）と生成した C ソースは
-同じヘッダを読み込む。これにより、両者の関数定義と呼び出しを `hello.bp` に由来する
-同じ宣言に照らして検査できる。
+[トランスパイラ](impl.md) は `cli.effect.bt` からエフェクト共通ヘッダ `cli.h`、`hello.platform.bt` からプラットフォーム共通ヘッダ `hello.h`、`hello.p.bt` から入口関数 `cli_main` の定義を含む C ソースを生成する。
+エフェクト作者が書く `effects/cli/impl/cli.c`、プラットフォーム作者が書く `impl/hello.c`、および生成した C ソースは同じヘッダを読み込む。これにより、C 実装と Batt 側の宣言・呼び出しを同じヘッダに照らして検査できる。
 
-| `.bp` の宣言 | 呼び出す側 | 実装する側 | `hello.bp` の例 |
+| 宣言 | 呼び出す側 | 実装する側 | 例 |
 | --- | --- | --- | --- |
-| `entry fn` | プラットフォーム（`impl/`・`mock/`） | アプリケーション（`hello.btp`） | `cli_main` |
-| 型に属する操作 `fn` | アプリケーション（`hello.bt`） | プラットフォーム（`impl/`・`mock/`） | `Cli.#println`, `Cli.output_status` |
+| `.platform.bt` の `entry fn` | プラットフォーム（`impl/`・`mock/`） | アプリケーション（`hello.p.bt` の `impl fn`） | `cli_main` |
+| `.effect.bt` の操作 `fn` | アプリケーション（`.p.bt`） | エフェクト（`effects/cli/impl/`） | `Cli.#println`, `Cli.program_name` |
+| `.effect.bt` の `extern C {}` | プラットフォームの C 実装のみ（Batt からは不可） | エフェクト（`effects/cli/impl/`） | `batt_cli_create`, `batt_cli_destroy` |
 
 入口関数をいつ何回呼び出し、戻り値をどう扱うかはプラットフォームが決める。
 
 ## C23 への変換例
 
-[処理系設計](impl.md) の C23 変換規約に従い、`hello.bp` の主な宣言から `hello.h` を生成する例を示す。
+[処理系設計](impl.md) の C23 変換規約に従い、`cli.effect.bt`・`hello.platform.bt` から `cli.h`・`hello.h` を生成する例を示す。
 
-| `hello.bp` の宣言 | 生成する `hello.h` の宣言 |
+| Batt 側の宣言 | 生成する C ヘッダの宣言 |
 | --- | --- |
-| `effect Cli` | `typedef struct batt_Cli batt_Cli;` |
-| `enum CliStatus { Ok = 0, ... }` | `typedef enum batt_CliStatus : int32_t { batt_CliStatus_Ok = 0, ... } batt_CliStatus;` |
-| `entry fn cli_main(cli: mut Cli*;) -> CliStatus` | `batt_CliStatus batt_cli_main(batt_arena *arena, batt_Cli *cli);` |
-| `fn Cli.#println(line: text)` | `void batt_Cli_println(batt_arena *arena, batt_Cli *cli, batt_text line);` |
-| `fn Cli.output_status() -> CliStatus` | `batt_CliStatus batt_Cli_output_status(batt_arena *arena, const batt_Cli *cli);` |
+| `effect Cli`（`cli.effect.bt`） | `typedef struct batt_cli_Cli batt_cli_Cli;` |
+| `fn Cli.#println(line: text)`（`cli.effect.bt`） | `void batt_cli_Cli_println(batt_arena *arena, batt_cli_Cli *self, batt_text line);` |
+| `entry fn cli_main(c: mut cli.Cli*;) -> i64`（`hello.platform.bt`） | `int64_t batt_cli_main(batt_arena *arena, batt_cli_Cli *c);` |
 
 引数のエフェクト分離子 `;` は C23 側では通常の引数区切り `,` として展開され、第 1 引数には暗黙の `batt_arena *arena` が付与される。
 
-プラットフォーム側の `impl/hello.c` では `struct batt_Cli` の実体、各操作の本体、および `main` を定義する。
+プラットフォーム側の `examples/hello/platform/impl/hello.c` では、エフェクトの `extern C {}` で公開されたライフサイクル関数を用いて `main` を定義する。
 
 ```c
 #include "hello.h"
 
-struct batt_Cli {
-    // 出力ストリームや状態など
-};
-
-void batt_Cli_println(batt_arena *, batt_Cli *cli, batt_text line) {
-    // line.ptr から line.len バイトを標準出力へ書き出す
-}
-
-int main(void) {
-    batt_arena arena = batt_arena_init_growable(64 * 1024);
-    batt_Cli cli = {0};
-    batt_CliStatus status = batt_cli_main(&arena, &cli);
+int main(int argc, char **argv) {
+    batt_arena arena = batt_arena_init_growable(4096);
+    batt_cli_Cli *cli = batt_cli_create(argc, argv);
+    int64_t code = batt_cli_main(&arena, cli);
+    batt_cli_destroy(cli);
     batt_arena_destroy(&arena);
-    return (int)status;
+    return (int)code;
 }
 ```
 
-`main` が `batt_cli_main(&arena, &cli)` を呼ぶと、アプリケーション側の入口関数は既定のアリーナと `cli` へのポインタを受け取る。
-`hello.btp` 内の `cli->#println("Hello, world!")` は `batt_Cli_println(arena, cli, ...)` に変換され、
-プラットフォーム側の操作に同じアリーナとアドレスが渡る。`batt_cli_main` が返した `CliStatus.Ok`
-（`batt_CliStatus_Ok`）をどう扱うかは `impl/hello.c` の `main` が定める。
+`main` が `batt_cli_main(&arena, cli)` を呼ぶと、アプリケーション側の入口関数は既定のアリーナと `cli` へのポインタを受け取る。
+`hello.p.bt` 内の `c->#println("Hello, world!")` は `batt_cli_Cli_println(arena, c, ...)` に変換され、
+エフェクト側の操作に同じアリーナとアドレスが渡る。`batt_cli_main` が返した終了コードをどう扱うかは `impl/hello.c` の `main` が定める。
 
 ## ビルドと実行
 
-- **ビルド・実行**: `platform.toml` の `impl` と `[build]` 設定を用いて、プラットフォームとアプリケーションの生成 C ソースを Clang でコンパイル・リンクする。既定では契約（`requires` / `ensures` / `where`）および境界・範囲検査が実行時に有効であり、`--unchecked` 指定時のみ無効化される。
+- **ビルド・実行**: 各パッケージの `batt.toml`（`[platform].impl`・`[effect].impl`・`[build]` 設定）を用いて、エフェクト・プラットフォーム・アプリケーションの C23 ソースを Clang でコンパイル・リンクする。既定では契約（`requires` / `ensures` / `where`）および境界・範囲・オーバーフロー検査が実行時に有効であり、`--no-contracts` で契約・精緻型のみ、`--unchecked` で全検査を無効化できる。

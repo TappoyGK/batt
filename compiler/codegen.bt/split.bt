@@ -245,7 +245,7 @@ fn emit_use_includes(b: mut sb.StrBuf*, raw_mods: loader.Module[], owner_pkg: te
     return cnt
 }
 
-fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> text {
+impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> text {
     let b: mut sb.StrBuf* = new sb.with_cap(8192)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
 
@@ -333,7 +333,7 @@ fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_li
     return b->to_text()
 }
 
-fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text {
+impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text {
     let b: mut sb.StrBuf* = new sb.with_cap(8192)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
     let m: checker.ModuleInfo = prog.modules[mod_idx]
@@ -388,7 +388,7 @@ fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: 
     return b->to_text()
 }
 
-fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text {
+impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text {
     let b: mut sb.StrBuf* = new sb.with_cap(16384)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
     let m: checker.ModuleInfo = prog.modules[mod_idx]
@@ -459,7 +459,7 @@ fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: 
     return b->to_text()
 }
 
-fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> text {
+impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> text {
     let b: mut sb.StrBuf* = new sb.with_cap(16384)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
 

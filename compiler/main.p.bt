@@ -1181,7 +1181,7 @@ fn run_exec(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: mut en
     return 1
 }
 
-fn app_main(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: mut env.Env*;) -> i64 {
+impl fn app_main(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: mut env.Env*;) -> i64 {
     let argc: i64 = cli->arg_count()
     if argc == 0 {
         print_usage(#cli;)

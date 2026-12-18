@@ -1,8 +1,8 @@
-fn make() -> StrBuf {
+impl fn make() -> StrBuf {
     return with_cap(64)
 }
 
-fn with_cap(cap: i64) -> StrBuf {
+impl fn with_cap(cap: i64) -> StrBuf {
     let mut init_cap: i64 = cap
     if init_cap < 16 {
         init_cap = 16
@@ -34,13 +34,13 @@ fn ensure_cap(b: mut StrBuf*, add: i64)
     b->data = next_data
 }
 
-fn StrBuf.#push_byte(b: u8) {
+impl fn StrBuf.#push_byte(b: u8) {
     ensure_cap(#self, 1)
     self->data[self->used] = b
     self->used = self->used + 1
 }
 
-fn StrBuf.#push_text(s: text) {
+impl fn StrBuf.#push_text(s: text) {
     let n: i64 = s.len()
     if n == 0 {
         return
@@ -52,12 +52,12 @@ fn StrBuf.#push_text(s: text) {
     self->used = self->used + n
 }
 
-fn StrBuf.#push_line(s: text) {
+impl fn StrBuf.#push_line(s: text) {
     self->#push_text(s)
     self->#push_byte('\n')
 }
 
-fn StrBuf.#push_i64(n: i64) {
+impl fn StrBuf.#push_i64(n: i64) {
     if n == 0 {
         self->#push_byte('0')
         return
@@ -88,7 +88,7 @@ fn StrBuf.#push_i64(n: i64) {
     }
 }
 
-fn StrBuf.#push_c_escaped(s: text) {
+impl fn StrBuf.#push_c_escaped(s: text) {
     for ch in s {
         if ch == '\\' {
             self->#push_byte('\\')
@@ -114,18 +114,18 @@ fn StrBuf.#push_c_escaped(s: text) {
     }
 }
 
-fn StrBuf.to_text() -> text {
+impl fn StrBuf.to_text() -> text {
     if self->used == 0 {
         return ""
     }
     return self->data[0:self->used].to_text()
 }
 
-fn StrBuf.len() -> i64 {
+impl fn StrBuf.len() -> i64 {
     return self->used
 }
 
-fn i64_to_text(n: i64) -> text {
+impl fn i64_to_text(n: i64) -> text {
     let mut b: StrBuf = with_cap(24)
     b.#push_i64(n)
     return b.to_text()
@@ -135,7 +135,7 @@ fn is_ws(b: u8) -> bool {
     return b == ' ' || b == '\t' || b == '\r' || b == '\n'
 }
 
-fn text_trim(s: text) -> text {
+impl fn text_trim(s: text) -> text {
     let n: i64 = s.len()
     let mut start: i64 = 0
     while start < n && is_ws(s.byte(start)) {
@@ -148,7 +148,7 @@ fn text_trim(s: text) -> text {
     return s[start:end]
 }
 
-fn text_index_byte(s: text, b: u8) -> i64 {
+impl fn text_index_byte(s: text, b: u8) -> i64 {
     for i, ch in s {
         if ch == b {
             return i
@@ -157,7 +157,7 @@ fn text_index_byte(s: text, b: u8) -> i64 {
     return -1
 }
 
-fn text_last_index_byte(s: text, b: u8) -> i64 {
+impl fn text_last_index_byte(s: text, b: u8) -> i64 {
     let mut i: i64 = s.len() - 1
     while i >= 0 {
         if s.byte(i) == b {
@@ -168,7 +168,7 @@ fn text_last_index_byte(s: text, b: u8) -> i64 {
     return -1
 }
 
-fn path_join(a: text, b: text) -> text {
+impl fn path_join(a: text, b: text) -> text {
     if a.len() == 0 || a.eq(".") {
         return b
     }
@@ -184,7 +184,7 @@ fn path_join(a: text, b: text) -> text {
     return "#{a}/#{b}"
 }
 
-fn path_dir(p: text) -> text {
+impl fn path_dir(p: text) -> text {
     let idx: i64 = text_last_index_byte(p, '/')
     if idx < 0 {
         return "."
@@ -195,7 +195,7 @@ fn path_dir(p: text) -> text {
     return p[0:idx]
 }
 
-fn path_base(p: text) -> text {
+impl fn path_base(p: text) -> text {
     let idx: i64 = text_last_index_byte(p, '/')
     if idx < 0 {
         return p
@@ -203,7 +203,7 @@ fn path_base(p: text) -> text {
     return p[idx + 1:]
 }
 
-fn path_trim_ext(p: text) -> text {
+impl fn path_trim_ext(p: text) -> text {
     let slash: i64 = text_last_index_byte(p, '/')
     let dot: i64 = text_last_index_byte(p, '.')
     if dot <= slash + 1 {

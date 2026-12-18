@@ -232,7 +232,7 @@ fn resolve_arg_bind(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], 
     }
 }
 
-fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) -> text {
+impl fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) -> text {
     let mut tpkg: text = u.pkg_name
     if tpkg.len() == 0 {
         tpkg = owner_pkg
@@ -477,7 +477,7 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
     })
 }
 
-fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph, sources: ModuleSource[]) -> LoadResult {
+impl fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph, sources: ModuleSource[]) -> LoadResult {
     let st: mut LoaderState* = new make_loader(graph.plat.name, graph, sources)
     let empty_binds: TypeParamBind[] = new []
     for u in main_sf.uses {
@@ -554,7 +554,7 @@ fn sanitize_embed_base(p: text) -> text {
     return b.to_text()
 }
 
-fn build_embed_asset(idx: i64, spec: EmbedSpec, content: text) -> EmbedAssetResult {
+impl fn build_embed_asset(idx: i64, spec: EmbedSpec, content: text) -> EmbedAssetResult {
     let valid_utf8: bool = lexer.is_valid_utf8(content)
     if spec.need_utf8 && !valid_utf8 {
         return EmbedAssetResult.Err(diag.make(spec.pos, "embedded file '#{spec.rel_path}' is not valid UTF-8"))
@@ -773,7 +773,7 @@ fn collect_embed_sf(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, sf: 
     }
 }
 
-fn collect_embed_specs(main_sf: ast.SourceFile, mods: Module[], root_dir: text) -> EmbedSpecResult {
+impl fn collect_embed_specs(main_sf: ast.SourceFile, mods: Module[], root_dir: text) -> EmbedSpecResult {
     let ec: mut EmbedCollector* = new EmbedCollector {
         specs: new [dummy_embed_spec(); 8],
         cnt: 0,
