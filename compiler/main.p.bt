@@ -797,6 +797,11 @@ struct BuildOpts {
     run_args: text[],
 }
 
+enum ParseBuildOptsResult {
+    Ok(BuildOpts),
+    Err(text),
+}
+
 fn parse_pos_i64(s: text) -> i64
     ensures result >= 0
 {
@@ -814,7 +819,7 @@ fn parse_pos_i64(s: text) -> i64
     return v
 }
 
-fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_output: bool) -> BuildOpts
+fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_output: bool) -> ParseBuildOptsResult
     requires start_idx >= 0 && start_idx <= argc
 {
     let mut rargs: text_list.List = text_list.make(8, "")
@@ -832,11 +837,22 @@ fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_output: 
             }
             break
         }
-        if allow_output && a.eq("-o") && i + 1 < argc {
+        if allow_output && a.eq("-o") {
+            if i + 1 >= argc {
+                return ParseBuildOptsResult.Err("error: -o requires an output path argument")
+            }
             output = cli->arg(i + 1)
             i = i + 2
-        } else if a.eq("-j") && i + 1 < argc {
-            jobs = parse_pos_i64(cli->arg(i + 1))
+        } else if a.eq("-j") {
+            if i + 1 >= argc {
+                return ParseBuildOptsResult.Err("error: -j requires a positive integer argument")
+            }
+            let jv: text = cli->arg(i + 1)
+            let parsed: i64 = parse_pos_i64(jv)
+            if parsed <= 0 {
+                return ParseBuildOptsResult.Err("error: invalid -j value '#{jv}' (expected positive integer)")
+            }
+            jobs = parsed
             i = i + 2
         } else if a.eq("--no-contracts") {
             no_contracts = true
@@ -852,14 +868,14 @@ fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_output: 
             i = i + 1
         }
     }
-    return BuildOpts {
+    return ParseBuildOptsResult.Ok(BuildOpts {
         target: target,
         output: output,
         no_contracts: no_contracts,
         unchecked: unchecked,
         jobs: jobs,
         run_args: rargs.slice(),
-    }
+    })
 }
 
 struct HashState {
@@ -913,19 +929,24 @@ fn resolve_cache_dir(fs: mut fs.Fs*, env: mut env.Env*;) -> text {
 
 struct CompileJob {
     c_path: text,
+    tmp_obj_path: text,
     obj_path: text,
 }
 
 struct CompileQueue {
     jobs: mut CompileJob[],
     len: i64,
+    pid: i64,
 }
 
-fn make_compile_queue() -> mut CompileQueue* {
-    let dummy: CompileJob = CompileJob { c_path: "", obj_path: "" }
+fn make_compile_queue(pid: i64) -> mut CompileQueue*
+    requires pid > 0
+{
+    let dummy: CompileJob = CompileJob { c_path: "", tmp_obj_path: "", obj_path: "" }
     return new CompileQueue {
         jobs: new [dummy; 16],
         len: 0,
+        pid: pid,
     }
 }
 
@@ -939,14 +960,19 @@ fn CompileQueue.#push_unique(c_path: text, obj_path: text)
     }
     if self->len == self->jobs.len() {
         let nc: i64 = self->jobs.len() * 2
-        let dummy: CompileJob = CompileJob { c_path: "", obj_path: "" }
+        let dummy: CompileJob = CompileJob { c_path: "", tmp_obj_path: "", obj_path: "" }
         let next: mut CompileJob[] = new [dummy; nc]
         for i in 0..<self->len {
             next[i] = self->jobs[i]
         }
         self->jobs = next
     }
-    self->jobs[self->len] = CompileJob { c_path: c_path, obj_path: obj_path }
+    let tmp_obj: text = "#{obj_path}.#{self->pid}.#{self->len}.tmp"
+    self->jobs[self->len] = CompileJob {
+        c_path: c_path,
+        tmp_obj_path: tmp_obj,
+        obj_path: obj_path,
+    }
     self->len = self->len + 1
 }
 
@@ -988,7 +1014,7 @@ fn build_compile_argv(tmp_dir: text, opts: BuildOpts, cflags: text[], job: Compi
     }
     argv.#push(job.c_path)
     argv.#push("-o")
-    argv.#push(job.obj_path)
+    argv.#push(job.tmp_obj_path)
     return argv.slice()
 }
 
@@ -1000,7 +1026,29 @@ fn report_compile_failure(cli: mut cli.Cli*; res: proc.ProcOutput) {
     }
 }
 
-fn run_compile_jobs(cli: mut cli.Cli*, proc: mut proc.Proc*; queue: CompileQueue*, tmp_dir: text, opts: BuildOpts, cflags: text[]) -> i64 {
+fn remove_tmp_obj(fs: mut fs.Fs*; path: text) {
+    if let fs.PathKind.File = fs->stat(path) {
+        let fs.IoStatus.Ok = fs->#remove_all(path) else {
+            return
+        }
+    }
+}
+
+fn finalize_compile_job(cli: mut cli.Cli*, fs: mut fs.Fs*; job: CompileJob, res: proc.ProcOutput) -> bool {
+    if res.exit_code != 0 {
+        remove_tmp_obj(#fs; job.tmp_obj_path)
+        report_compile_failure(#cli; res)
+        return false
+    }
+    let fs.IoStatus.Ok = fs->#rename(job.tmp_obj_path, job.obj_path) else {
+        remove_tmp_obj(#fs; job.tmp_obj_path)
+        cli->#eprintln("error: failed to commit cached object file #{job.obj_path}")
+        return false
+    }
+    return true
+}
+
+fn run_compile_jobs(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; queue: CompileQueue*, tmp_dir: text, opts: BuildOpts, cflags: text[]) -> i64 {
     if queue->len == 0 {
         return 0
     }
@@ -1013,19 +1061,17 @@ fn run_compile_jobs(cli: mut cli.Cli*, proc: mut proc.Proc*; queue: CompileQueue
     }
     if max_jobs <= 1 {
         for i in 0..<queue->len {
-            let argv: text[] = build_compile_argv(tmp_dir, opts, cflags, queue->jobs[i])
+            let job: CompileJob = queue->jobs[i]
+            let argv: text[] = build_compile_argv(tmp_dir, opts, cflags, job)
             let res: proc.ProcOutput = proc->#exec(argv)
-            if res.exit_code != 0 {
-                report_compile_failure(#cli; res)
+            if !finalize_compile_job(#cli, #fs; job, res) {
                 return 1
             }
         }
         return 0
     }
 
-    let active: mut i64[] = new [-1; max_jobs]
-    let mut head: i64 = 0
-    let mut tail: i64 = 0
+    let mut handle_to_job: mut i64[] = new [-1; max_jobs]
     let mut in_flight: i64 = 0
     let mut failed: bool = false
 
@@ -1034,11 +1080,16 @@ fn run_compile_jobs(cli: mut cli.Cli*, proc: mut proc.Proc*; queue: CompileQueue
             break
         }
         if in_flight == max_jobs {
-            let res: proc.ProcOutput = proc->#wait(active[head])
-            head = (head + 1) % max_jobs
+            let wr: proc.WaitResult = proc->#wait_any()
             in_flight = in_flight - 1
-            if res.exit_code != 0 {
-                report_compile_failure(#cli; res)
+            if wr.handle < 0 || wr.handle >= handle_to_job.len() || handle_to_job[wr.handle] < 0 {
+                cli->#eprintln("error: failed to wait for clang process")
+                failed = true
+                break
+            }
+            let done_idx: i64 = handle_to_job[wr.handle]
+            handle_to_job[wr.handle] = -1
+            if !finalize_compile_job(#cli, #fs; queue->jobs[done_idx], wr.output) {
                 failed = true
                 break
             }
@@ -1050,17 +1101,31 @@ fn run_compile_jobs(cli: mut cli.Cli*, proc: mut proc.Proc*; queue: CompileQueue
             failed = true
             break
         }
-        active[tail] = h
-        tail = (tail + 1) % max_jobs
+        if h >= handle_to_job.len() {
+            let mut nc: i64 = handle_to_job.len() * 2
+            while nc <= h {
+                nc = nc * 2
+            }
+            let next: mut i64[] = new [-1; nc]
+            for k in 0..<handle_to_job.len() {
+                next[k] = handle_to_job[k]
+            }
+            handle_to_job = next
+        }
+        handle_to_job[h] = i
         in_flight = in_flight + 1
     }
 
     while in_flight > 0 {
-        let res: proc.ProcOutput = proc->#wait(active[head])
-        head = (head + 1) % max_jobs
+        let wr: proc.WaitResult = proc->#wait_any()
         in_flight = in_flight - 1
-        if res.exit_code != 0 {
-            report_compile_failure(#cli; res)
+        if wr.handle >= 0 && wr.handle < handle_to_job.len() && handle_to_job[wr.handle] >= 0 {
+            let done_idx: i64 = handle_to_job[wr.handle]
+            handle_to_job[wr.handle] = -1
+            if !finalize_compile_job(#cli, #fs; queue->jobs[done_idx], wr.output) {
+                failed = true
+            }
+        } else {
             failed = true
         }
     }
@@ -1199,7 +1264,7 @@ fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, en
     }
 
     let mut objs: text_list.List = text_list.make(16, "")
-    let queue: mut CompileQueue* = make_compile_queue()
+    let queue: mut CompileQueue* = make_compile_queue(proc->pid())
 
     // 1. Prepare each batt module for cached .o compilation (hashed only by its transitive module headers)
     for mi, pm in prog.modules {
@@ -1290,7 +1355,7 @@ fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, en
     }
 
     // 4. Compile all uncached units in parallel
-    if run_compile_jobs(#cli, #proc; queue, tmp_dir, opts, flags.cflags) != 0 {
+    if run_compile_jobs(#cli, #fs, #proc; queue, tmp_dir, opts, flags.cflags) != 0 {
         return 1
     }
 
@@ -1424,11 +1489,21 @@ impl fn app_main(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: m
         return run_emit(#cli, #fs; target, out_path)
     }
     if cmd.eq("build") {
-        let opts: BuildOpts = parse_build_opts(#cli; 1, argc, true)
+        let ParseBuildOptsResult.Ok(opts) = parse_build_opts(#cli; 1, argc, true) else {
+            ParseBuildOptsResult.Err(msg) => {
+                cli->#eprintln(msg)
+                return 2
+            }
+        }
         return run_build(#cli, #fs, #proc, #env; opts)
     }
     if cmd.eq("run") {
-        let opts: BuildOpts = parse_build_opts(#cli; 1, argc, false)
+        let ParseBuildOptsResult.Ok(opts) = parse_build_opts(#cli; 1, argc, false) else {
+            ParseBuildOptsResult.Err(msg) => {
+                cli->#eprintln(msg)
+                return 2
+            }
+        }
         return run_exec(#cli, #fs, #proc, #env; opts)
     }
     cli->#eprintln("error: unknown command '#{cmd}'")

@@ -36,6 +36,8 @@ fn Fs.#list_dir(path: text) -> DirListResult
 fn Fs.#mkdir_all(path: text) -> IoStatus
 fn Fs.#mkdir_temp(prefix: text) -> PathResult
 fn Fs.#remove_all(path: text) -> IoStatus
+fn Fs.#rename(src: text, dst: text) -> IoStatus
+    requires src.len() > 0 && dst.len() > 0
 fn Fs.cwd() -> PathResult
 fn Fs.abs_path(path: text) -> PathResult
 
