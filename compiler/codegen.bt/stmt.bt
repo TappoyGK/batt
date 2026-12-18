@@ -228,15 +228,15 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                 ast.AssignTarget.Var(parts) => {
                     let vi: i64 = self->lookup_var(parts[0])
                     let mut cur_t: checker.Type = self->vars[vi].typ
-                    let mut lhs_b: sb.StrBuf = sb.make()
-                    lhs_b.#push_text(parts[0])
+                    let lhs_b: mut sb.StrBuf* = sb.make()
+                    lhs_b->#push_text(parts[0])
                     for pi in 1..<parts.len() {
                         let u: i64 = underlying_tid(self->prog.types, cur_t.type_id)
                         let fidx: i64 = find_field_idx(self->prog.types[u], parts[pi])
                         cur_t = self->prog.types[u].fields[fidx].typ
-                        lhs_b.#push_text(".#{parts[pi]}")
+                        lhs_b->#push_text(".#{parts[pi]}")
                     }
-                    let lhs: text = lhs_b.to_text()
+                    let lhs: text = lhs_b->to_text()
                     let val_code: text = self->#emit_expr_as(s.value, cur_t)
                     b->#push_line("#{indent}#{lhs} = #{val_code};")
                     self->#emit_refinement_stmt(#b, s.pos, cur_t, lhs, indent)

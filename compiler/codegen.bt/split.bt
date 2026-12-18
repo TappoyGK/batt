@@ -156,6 +156,24 @@ fn Emitter.#emit_func_wrapper(b: mut sb.StrBuf*, fi_idx: i64) {
         """)
 }
 
+fn strip_contract_lines(code: text) -> text {
+    let out: mut sb.StrBuf* = sb.with_cap(code.len())
+    let n: i64 = code.len()
+    let mut start: i64 = 0
+    while start < n {
+        let mut end: i64 = start
+        while end < n && code.byte(end) != '\n' {
+            end = end + 1
+        }
+        let line: text = code[start:end]
+        if !uses_c_ident(line, "_BATT_CONTRACT") && !uses_c_ident(line, "_BATT_CONTRACT_AT") {
+            out->#push_line(line)
+        }
+        start = end + 1
+    }
+    return out->to_text()
+}
+
 fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
     let fi: checker.FuncInfo = self->prog.funcs[fi_idx]
     self->cur_func_id = fi_idx
@@ -165,7 +183,7 @@ fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
 
-    let body_b: mut sb.StrBuf* = new sb.with_cap(512)
+    let body_b: mut sb.StrBuf* = sb.with_cap(512)
     if fi.is_entry {
         self->#emit_param_refinements(#body_b, fi.decl.sig, fi.sig, false, "    ")
         self->#emit_func_contracts(#body_b, fi, false, false, "    ")
@@ -181,12 +199,27 @@ fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
     let use_arena: bool = uses_c_ident(body_str, "arena")
     let use_self: bool = fi.recv_type_id >= 0 && uses_c_ident(body_str, "self")
     let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param_used(self->prog.types, fi, use_arena, use_self), true)
+    let body_nc: text = strip_contract_lines(body_str)
+    let use_arena_nc: bool = uses_c_ident(body_nc, "arena")
+    let use_self_nc: bool = fi.recv_type_id >= 0 && uses_c_ident(body_nc, "self")
     push_line_directive(#b, self->emit_lines, fi.decl.pos.file, fi.decl.pos.line)
     let mut storage: text = ""
     if !is_extern {
         storage = "static "
     }
-    b->#push_line("#{storage}#{c_resolved_return_type(self->prog.types, fi.sig)} #{fi.cname}(#{fp.params_str}) {")
+    let ret_c: text = c_resolved_return_type(self->prog.types, fi.sig)
+    if use_arena != use_arena_nc || use_self != use_self_nc {
+        let fp_nc: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param_used(self->prog.types, fi, use_arena_nc, use_self_nc), true)
+        b->#push_line("""
+            #ifdef BATT_NO_CONTRACTS
+            #{storage}#{ret_c} #{fi.cname}(#{fp_nc.params_str}) {
+            #else
+            #{storage}#{ret_c} #{fi.cname}(#{fp.params_str}) {
+            #endif
+            """)
+    } else {
+        b->#push_line("#{storage}#{ret_c} #{fi.cname}(#{fp.params_str}) {")
+    }
     b->#push_text(body_str)
     b->#push_line("}")
 }
@@ -246,7 +279,7 @@ fn emit_use_includes(b: mut sb.StrBuf*, raw_mods: loader.Module[], owner_pkg: te
 }
 
 impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> text {
-    let b: mut sb.StrBuf* = new sb.with_cap(8192)
+    let b: mut sb.StrBuf* = sb.with_cap(8192)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
 
     b->#push_line("#pragma once")
@@ -334,7 +367,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
 }
 
 impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text {
-    let b: mut sb.StrBuf* = new sb.with_cap(8192)
+    let b: mut sb.StrBuf* = sb.with_cap(8192)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
     let m: checker.ModuleInfo = prog.modules[mod_idx]
 
@@ -390,7 +423,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
         b->#push_byte('\n')
     }
 
-    let wrap_buf: mut sb.StrBuf* = new sb.with_cap(4096)
+    let wrap_buf: mut sb.StrBuf* = sb.with_cap(4096)
     for fid in pfids {
         if func_needs_wrapper(prog, prog.funcs[fid]) {
             em->#emit_func_wrapper(#wrap_buf, fid)
@@ -404,7 +437,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
 }
 
 impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text {
-    let b: mut sb.StrBuf* = new sb.with_cap(16384)
+    let b: mut sb.StrBuf* = sb.with_cap(16384)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
     em->cur_mod_idx = mod_idx
     let m: checker.ModuleInfo = prog.modules[mod_idx]
@@ -461,7 +494,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     b->#push_byte('\n')
 
     // Call wrappers and function bodies (buffered so on-demand helpers go first)
-    let func_buf: mut sb.StrBuf* = new sb.with_cap(16384)
+    let func_buf: mut sb.StrBuf* = sb.with_cap(16384)
     for fid in fids {
         let fi: checker.FuncInfo = prog.funcs[fid]
         if !fi.is_public && func_needs_wrapper(prog, fi) {
@@ -516,7 +549,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
 }
 
 impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> text {
-    let b: mut sb.StrBuf* = new sb.with_cap(16384)
+    let b: mut sb.StrBuf* = sb.with_cap(16384)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
 
     b->#push_line("#include \"#{plat_header}\"")
@@ -554,7 +587,7 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     b->#push_byte('\n')
 
     // Call wrappers and main function bodies (buffered so on-demand helpers go first)
-    let func_buf: mut sb.StrBuf* = new sb.with_cap(16384)
+    let func_buf: mut sb.StrBuf* = sb.with_cap(16384)
     for fid in fids {
         if func_needs_wrapper(prog, prog.funcs[fid]) {
             em->#emit_func_wrapper(#func_buf, fid)

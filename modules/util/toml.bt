@@ -45,13 +45,13 @@ fn parse_string_at(s: text, start: i64) -> StrParseResult {
     if start >= n || s.byte(start) != '"' {
         return StrParseResult.Err("expected quoted string")
     }
-    let mut b: sb.StrBuf = sb.with_cap(32)
+    let b: mut sb.StrBuf* = sb.with_cap(32)
     let mut i: i64 = start + 1
     while i < n {
         let ch: u8 = s.byte(i)
         if ch == '"' {
             return StrParseResult.Ok(StrParsed {
-                value: b.to_text(),
+                value: b->to_text(),
                 next_pos: i + 1,
             })
         }
@@ -62,21 +62,21 @@ fn parse_string_at(s: text, start: i64) -> StrParseResult {
             }
             let esc: u8 = s.byte(i)
             if esc == '"' {
-                b.#push_byte('"')
+                b->#push_byte('"')
             } else if esc == '\\' {
-                b.#push_byte('\\')
+                b->#push_byte('\\')
             } else if esc == 'n' {
-                b.#push_byte('\n')
+                b->#push_byte('\n')
             } else if esc == 'r' {
-                b.#push_byte('\r')
+                b->#push_byte('\r')
             } else if esc == 't' {
-                b.#push_byte('\t')
+                b->#push_byte('\t')
             } else {
                 return StrParseResult.Err("unknown escape sequence")
             }
             i = i + 1
         } else {
-            b.#push_byte(ch)
+            b->#push_byte(ch)
             i = i + 1
         }
     }

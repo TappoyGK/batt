@@ -34,7 +34,7 @@ struct batt_GraphBuilder {
     batt_m_util__diag_Diag err;
 };
 struct batt_LoadedApp {
-    batt_m_batt_lang__manifest_PackageGraph graph;
+    const batt_m_batt_lang__manifest_PackageGraph *graph;
     batt_m_batt_lang__ast_SourceFile sf;
     batt_m_batt_lang__ast_PlatformFile pf;
     batt_slice_m_batt_lang__loader_LoadedEffect effects;
@@ -83,17 +83,17 @@ static batt_m_batt_lang__manifest_ManifestResult batt_fn_load_manifest_io(batt_a
 static void batt_fn_load_dep_rec(batt_arena *arena, batt_fs_Fs *fs, batt_GraphBuilder *gb, batt_text dep_name, batt_text dep_dir);
 static batt_m_batt_lang__manifest_GraphResult batt_fn_load_graph_io(batt_arena *arena, batt_fs_Fs *fs, batt_text target);
 static batt_m_batt_lang__manifest_FlagsResult batt_fn_resolve_build_flags_io(batt_arena *arena, batt_proc_Proc *proc, batt_m_batt_lang__manifest_Manifest m, batt_text os_name);
-static batt_m_batt_lang__manifest_FlagsResult batt_fn_resolve_graph_build_flags_io(batt_arena *arena, batt_proc_Proc *proc, batt_m_batt_lang__manifest_PackageGraph g, batt_text os_name);
+static batt_m_batt_lang__manifest_FlagsResult batt_fn_resolve_graph_build_flags_io(batt_arena *arena, batt_proc_Proc *proc, const batt_m_batt_lang__manifest_PackageGraph *g, batt_text os_name);
 static bool batt_fn_is_pure_source_name(batt_arena *arena, batt_text name);
 static void batt_fn_scan_dir_modules(batt_arena *arena, batt_fs_Fs *fs, batt_text dir, batt_m_util__list__T_batt_lang__loader_ModuleSource_List *out);
-static batt_slice_m_batt_lang__loader_ModuleSource batt_fn_collect_graph_module_sources(batt_arena *arena, batt_fs_Fs *fs, batt_m_batt_lang__manifest_PackageGraph graph);
-static batt_LoadEffectsResult batt_fn_load_platform_effects(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_m_batt_lang__manifest_PackageGraph graph, batt_m_batt_lang__ast_PlatformFile pf);
-static batt_LoadAppResult batt_fn_load_app_from_graph(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_m_batt_lang__manifest_PackageGraph graph);
+static batt_slice_m_batt_lang__loader_ModuleSource batt_fn_collect_graph_module_sources(batt_arena *arena, batt_fs_Fs *fs, const batt_m_batt_lang__manifest_PackageGraph *graph);
+static batt_LoadEffectsResult batt_fn_load_platform_effects(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, const batt_m_batt_lang__manifest_PackageGraph *graph, batt_m_batt_lang__ast_PlatformFile pf);
+static batt_LoadAppResult batt_fn_load_app_from_graph(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, const batt_m_batt_lang__manifest_PackageGraph *graph);
 static int64_t batt_fn_write_embed_assets(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_text out_dir, batt_slice_m_batt_lang__loader_EmbedAsset embeds);
 static int64_t batt_fn_inspect_load(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_text target);
 static int64_t batt_fn_run_check(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_text target);
 static int64_t batt_fn_run_emit_effect_file(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_text pkg_name, batt_text eff_path, batt_text out_path);
-static int64_t batt_fn_run_emit_platform_pkg(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_m_batt_lang__manifest_PackageGraph graph, batt_text out_path);
+static int64_t batt_fn_run_emit_platform_pkg(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, const batt_m_batt_lang__manifest_PackageGraph *graph, batt_text out_path);
 static int64_t batt_fn_emit_loaded_app(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_LoadedApp app, batt_text out_dir);
 static int64_t batt_fn_run_emit(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_text target, batt_text out_path);
 static batt_BuildOpts batt_fn_parse_build_opts(batt_arena *arena, batt_cli_Cli *cli, int64_t start_idx, int64_t argc, bool allow_output);
@@ -143,11 +143,11 @@ static int64_t batt_fn_inspect_toml(batt_arena *arena, batt_cli_Cli *cli, batt_f
     switch (_batt_m_0.tag) {
     case batt_fs_ReadResult_tag_Ok: break;
     case batt_fs_ReadResult_tag_NotFound: {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0)), BATT_TEXT("file not found"))));
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("file not found"))));
         return INT64_C(1);
     }
     case batt_fs_ReadResult_tag_IoError: {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read file"))));
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("failed to read file"))));
         return INT64_C(1);
     }
     }
@@ -163,39 +163,39 @@ static int64_t batt_fn_inspect_toml(batt_arena *arena, batt_cli_Cli *cli, batt_f
         batt_slice_m_util__toml_Entry _batt_it_2 = doc.entries;
         for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2.len; _batt_i_2++) {
             batt_m_util__toml_Entry e = _batt_it_2.ptr[_batt_i_2];
-            batt_m_util__strbuf_StrBuf line = batt_m_util__strbuf_make(arena);
+            batt_m_util__strbuf_StrBuf *line = batt_m_util__strbuf_make(arena);
             if (batt_text_len(e.section) > INT64_C(0)) {
-                batt_m_util__strbuf_StrBuf_push_text(arena, &line, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("["), e.section, BATT_TEXT("] ") }, 3));
+                batt_m_util__strbuf_StrBuf_push_text(arena, line, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("["), e.section, BATT_TEXT("] ") }, 3));
             }
-            batt_m_util__strbuf_StrBuf_push_text(arena, &line, batt_text_join(arena, (const batt_text[]){ e.key, BATT_TEXT(" = ") }, 2));
+            batt_m_util__strbuf_StrBuf_push_text(arena, line, batt_text_join(arena, (const batt_text[]){ e.key, BATT_TEXT(" = ") }, 2));
             {
                 batt_m_util__toml_Value _batt_m_3 = e.value;
                 switch (_batt_m_3.tag) {
                 case batt_m_util__toml_Value_tag_Str: {
                     batt_text s = _batt_m_3.data.Str;
-                    batt_m_util__strbuf_StrBuf_push_text(arena, &line, s);
+                    batt_m_util__strbuf_StrBuf_push_text(arena, line, s);
                     break;
                 }
                 case batt_m_util__toml_Value_tag_StrList: {
                     batt_slice_text items = _batt_m_3.data.StrList;
-                    batt_m_util__strbuf_StrBuf_push_byte(arena, &line, (uint8_t)91);
+                    batt_m_util__strbuf_StrBuf_push_byte(arena, line, (uint8_t)91);
                     {
                         batt_slice_text _batt_it_4 = items;
                         for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4.len; _batt_i_4++) {
                             int64_t j = (int64_t)_batt_i_4;
                             batt_text item = _batt_it_4.ptr[_batt_i_4];
                             if (j > INT64_C(0)) {
-                                batt_m_util__strbuf_StrBuf_push_text(arena, &line, BATT_TEXT(", "));
+                                batt_m_util__strbuf_StrBuf_push_text(arena, line, BATT_TEXT(", "));
                             }
-                            batt_m_util__strbuf_StrBuf_push_text(arena, &line, item);
+                            batt_m_util__strbuf_StrBuf_push_text(arena, line, item);
                         }
                     }
-                    batt_m_util__strbuf_StrBuf_push_byte(arena, &line, (uint8_t)93);
+                    batt_m_util__strbuf_StrBuf_push_byte(arena, line, (uint8_t)93);
                     break;
                 }
                 }
             }
-            batt_cli_Cli_println(arena, cli, batt_m_util__strbuf_StrBuf_to_text(arena, &line));
+            batt_cli_Cli_println(arena, cli, batt_m_util__strbuf_StrBuf_to_text(arena, line));
         }
     }
     return INT64_C(0);
@@ -206,11 +206,11 @@ static int64_t batt_fn_inspect_parse(batt_arena *arena, batt_cli_Cli *cli, batt_
     switch (_batt_m_5.tag) {
     case batt_fs_ReadResult_tag_Ok: break;
     case batt_fs_ReadResult_tag_NotFound: {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0)), BATT_TEXT("file not found"))));
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("file not found"))));
         return INT64_C(1);
     }
     case batt_fs_ReadResult_tag_IoError: {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read file"))));
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("failed to read file"))));
         return INT64_C(1);
     }
     }
@@ -308,7 +308,7 @@ static batt_m_batt_lang__manifest_ManifestResult batt_fn_load_manifest_io(batt_a
         }
         case batt_fs_PathKind_Missing:
         case batt_fs_PathKind_Other: {
-            return (batt_m_batt_lang__manifest_ManifestResult){ .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, t, INT64_C(0), INT64_C(0)), BATT_TEXT("package path not found (expected directory containing batt.toml)")) } };
+            return (batt_m_batt_lang__manifest_ManifestResult){ .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, t, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("package path not found (expected directory containing batt.toml)")) } };
         }
         }
     }
@@ -316,10 +316,10 @@ static batt_m_batt_lang__manifest_ManifestResult batt_fn_load_manifest_io(batt_a
     switch (_batt_m_13.tag) {
     case batt_fs_ReadResult_tag_Ok: break;
     case batt_fs_ReadResult_tag_NotFound: {
-        return (batt_m_batt_lang__manifest_ManifestResult){ .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, manifest_path, INT64_C(0), INT64_C(0)), BATT_TEXT("batt.toml not found")) } };
+        return (batt_m_batt_lang__manifest_ManifestResult){ .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, manifest_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("batt.toml not found")) } };
     }
     case batt_fs_ReadResult_tag_IoError: {
-        return (batt_m_batt_lang__manifest_ManifestResult){ .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, manifest_path, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read batt.toml")) } };
+        return (batt_m_batt_lang__manifest_ManifestResult){ .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, manifest_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("failed to read batt.toml")) } };
     }
     }
     batt_text content = _batt_m_13.data.Ok;
@@ -338,7 +338,7 @@ static void batt_fn_load_dep_rec(batt_arena *arena, batt_fs_Fs *fs, batt_GraphBu
     }
     if (batt_fn_contains_str(arena, batt_m_util__list__T_text_List_slice(arena, &gb->visiting), dep_name)) {
         gb->has_err = true;
-        gb->err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, dep_dir, INT64_C(0), INT64_C(0)), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cyclic package dependency involving '"), dep_name, BATT_TEXT("'") }, 3));
+        gb->err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, dep_dir, INT64_C(0), INT64_C(0), __FILE__, __LINE__), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cyclic package dependency involving '"), dep_name, BATT_TEXT("'") }, 3));
         return;
     }
     if (batt_fn_find_manifest_idx(arena, batt_m_util__list__T_batt_lang__manifest_Manifest_List_slice(arena, &gb->pkgs), dep_name) >= INT64_C(0)) {
@@ -354,7 +354,7 @@ static void batt_fn_load_dep_rec(batt_arena *arena, batt_fs_Fs *fs, batt_GraphBu
     batt_m_batt_lang__manifest_Manifest m = _batt_m_15.data.Ok;
     if (!batt_text_eq(m.name, dep_name)) {
         gb->has_err = true;
-        gb->err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, batt_m_util__strbuf_path_join(arena, dep_dir, BATT_TEXT("batt.toml")), INT64_C(0), INT64_C(0)), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("dependency '"), dep_name, BATT_TEXT("' points to package named '"), m.name, BATT_TEXT("'") }, 5));
+        gb->err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, batt_m_util__strbuf_path_join(arena, dep_dir, BATT_TEXT("batt.toml")), INT64_C(0), INT64_C(0), __FILE__, __LINE__), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("dependency '"), dep_name, BATT_TEXT("' points to package named '"), m.name, BATT_TEXT("'") }, 5));
         return;
     }
     batt_m_util__list__T_text_List_push(arena, &gb->visiting, dep_name);
@@ -368,7 +368,7 @@ static void batt_fn_load_dep_rec(batt_arena *arena, batt_fs_Fs *fs, batt_GraphBu
             }
         }
     }
-    batt_m_util__list__T_text_List_pop(arena, &gb->visiting);
+    _batt_call_fn_batt_m_util__list__T_text_List_pop(arena, &gb->visiting, __FILE__, __LINE__);
     batt_m_util__list__T_batt_lang__manifest_Manifest_List_push(arena, &gb->pkgs, m);
 }
 
@@ -379,7 +379,7 @@ static batt_m_batt_lang__manifest_GraphResult batt_fn_load_graph_io(batt_arena *
         return (batt_m_batt_lang__manifest_GraphResult){ .tag = batt_m_batt_lang__manifest_GraphResult_tag_Err, .data = { .Err = d } };
     }
     batt_m_batt_lang__manifest_Manifest root = _batt_m_17.data.Ok;
-    batt_GraphBuilder *gb = _batt_new_GraphBuilder(arena, (batt_GraphBuilder){ .visiting = batt_m_util__list__T_text_make(arena, INT64_C(16), BATT_TEXT("")), .pkgs = batt_m_util__list__T_batt_lang__manifest_Manifest_make(arena, INT64_C(16), batt_m_batt_lang__manifest_empty_manifest(arena)), .has_err = false, .err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0)), BATT_TEXT("")) });
+    batt_GraphBuilder *gb = _batt_new_GraphBuilder(arena, (batt_GraphBuilder){ .visiting = _batt_call_fn_batt_m_util__list__T_text_make(arena, INT64_C(16), BATT_TEXT(""), __FILE__, __LINE__), .pkgs = _batt_call_fn_batt_m_util__list__T_batt_lang__manifest_Manifest_make(arena, INT64_C(16), batt_m_batt_lang__manifest_empty_manifest(arena), __FILE__, __LINE__), .has_err = false, .err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("")) });
     batt_m_util__list__T_text_List_push(arena, &gb->visiting, root.name);
     {
         batt_slice_m_batt_lang__manifest_DepEntry _batt_it_18 = root.deps;
@@ -405,13 +405,13 @@ static batt_m_batt_lang__manifest_FlagsResult batt_fn_resolve_build_flags_io(bat
             batt_slice_text c_argv = _batt_as_ro_slice_text(_batt_new_slice_copy_text(arena, (const batt_text[]){ BATT_TEXT("pkg-config"), BATT_TEXT("--cflags"), pkg }, 3));
             batt_proc_ProcOutput c_out = _batt_call_e_proc_Proc_exec(arena, proc, c_argv, __FILE__, __LINE__);
             if (c_out.exit_code != INT64_C(0)) {
-                return (batt_m_batt_lang__manifest_FlagsResult){ .tag = batt_m_batt_lang__manifest_FlagsResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0)), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("pkg-config --cflags "), pkg, BATT_TEXT(" failed: "), batt_m_util__strbuf_text_trim(arena, c_out.err) }, 4)) } };
+                return (batt_m_batt_lang__manifest_FlagsResult){ .tag = batt_m_batt_lang__manifest_FlagsResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0), __FILE__, __LINE__), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("pkg-config --cflags "), pkg, BATT_TEXT(" failed: "), batt_m_util__strbuf_text_trim(arena, c_out.err) }, 4)) } };
             }
             cflags = batt_m_batt_lang__manifest_concat_text_slices(arena, cflags, batt_m_batt_lang__manifest_split_fields(arena, c_out.out));
             batt_slice_text l_argv = _batt_as_ro_slice_text(_batt_new_slice_copy_text(arena, (const batt_text[]){ BATT_TEXT("pkg-config"), BATT_TEXT("--libs"), pkg }, 3));
             batt_proc_ProcOutput l_out = _batt_call_e_proc_Proc_exec(arena, proc, l_argv, __FILE__, __LINE__);
             if (l_out.exit_code != INT64_C(0)) {
-                return (batt_m_batt_lang__manifest_FlagsResult){ .tag = batt_m_batt_lang__manifest_FlagsResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0)), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("pkg-config --libs "), pkg, BATT_TEXT(" failed: "), batt_m_util__strbuf_text_trim(arena, l_out.err) }, 4)) } };
+                return (batt_m_batt_lang__manifest_FlagsResult){ .tag = batt_m_batt_lang__manifest_FlagsResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0), __FILE__, __LINE__), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("pkg-config --libs "), pkg, BATT_TEXT(" failed: "), batt_m_util__strbuf_text_trim(arena, l_out.err) }, 4)) } };
             }
             ldflags = batt_m_batt_lang__manifest_concat_text_slices(arena, ldflags, batt_m_batt_lang__manifest_split_fields(arena, l_out.out));
         }
@@ -421,11 +421,11 @@ static batt_m_batt_lang__manifest_FlagsResult batt_fn_resolve_build_flags_io(bat
     return (batt_m_batt_lang__manifest_FlagsResult){ .tag = batt_m_batt_lang__manifest_FlagsResult_tag_Ok, .data = { .Ok = (batt_m_batt_lang__manifest_ResolvedFlags){ .cflags = cflags, .ldflags = ldflags } } };
 }
 
-static batt_m_batt_lang__manifest_FlagsResult batt_fn_resolve_graph_build_flags_io(batt_arena *arena, batt_proc_Proc *proc, batt_m_batt_lang__manifest_PackageGraph g, batt_text os_name) {
+static batt_m_batt_lang__manifest_FlagsResult batt_fn_resolve_graph_build_flags_io(batt_arena *arena, batt_proc_Proc *proc, const batt_m_batt_lang__manifest_PackageGraph *g, batt_text os_name) {
     batt_slice_text cflags = ((batt_slice_text){ .ptr = nullptr, .len = 0 });
     batt_slice_text ldflags = ((batt_slice_text){ .ptr = nullptr, .len = 0 });
     {
-        batt_slice_m_batt_lang__manifest_Manifest _batt_it_20 = g.packages;
+        batt_slice_m_batt_lang__manifest_Manifest _batt_it_20 = batt_m_batt_lang__manifest_PackageGraph_packages(arena, g);
         for (size_t _batt_i_20 = 0; _batt_i_20 < _batt_it_20.len; _batt_i_20++) {
             batt_m_batt_lang__manifest_Manifest pkg = _batt_it_20.ptr[_batt_i_20];
             batt_m_batt_lang__manifest_FlagsResult _batt_m_21 = batt_fn_resolve_build_flags_io(arena, proc, pkg, os_name);
@@ -438,7 +438,7 @@ static batt_m_batt_lang__manifest_FlagsResult batt_fn_resolve_graph_build_flags_
             ldflags = batt_m_batt_lang__manifest_concat_text_slices(arena, ldflags, rf.ldflags);
         }
     }
-    batt_m_batt_lang__manifest_FlagsResult _batt_m_22 = batt_fn_resolve_build_flags_io(arena, proc, g.root, os_name);
+    batt_m_batt_lang__manifest_FlagsResult _batt_m_22 = batt_fn_resolve_build_flags_io(arena, proc, batt_m_batt_lang__manifest_PackageGraph_root(arena, g), os_name);
     if (_batt_m_22.tag != batt_m_batt_lang__manifest_FlagsResult_tag_Ok) {
         batt_m_util__diag_Diag d = _batt_m_22.data.Err;
         return (batt_m_batt_lang__manifest_FlagsResult){ .tag = batt_m_batt_lang__manifest_FlagsResult_tag_Err, .data = { .Err = d } };
@@ -488,7 +488,7 @@ static void batt_fn_scan_dir_modules(batt_arena *arena, batt_fs_Fs *fs, batt_tex
                         }
                         batt_text mod_name = batt_text_sub(ent_name, INT64_C(0), true, batt_sub_i64(batt_text_len(ent_name), ext_len));
                         batt_text impl_path = batt_m_util__strbuf_path_join(arena, dir, batt_text_join(arena, (const batt_text[]){ mod_name, impl_ext }, 2));
-                        batt_m_util__list__T_batt_lang__loader_SourceEntry_List impl_files = batt_m_util__list__T_batt_lang__loader_SourceEntry_make(arena, INT64_C(4), empty_ent);
+                        batt_m_util__list__T_batt_lang__loader_SourceEntry_List impl_files = _batt_call_fn_batt_m_util__list__T_batt_lang__loader_SourceEntry_make(arena, INT64_C(4), empty_ent, __FILE__, __LINE__);
                         bool has_impl = false;
                         bool impl_is_dir = false;
                         {
@@ -551,13 +551,14 @@ static void batt_fn_scan_dir_modules(batt_arena *arena, batt_fs_Fs *fs, batt_tex
     }
 }
 
-static batt_slice_m_batt_lang__loader_ModuleSource batt_fn_collect_graph_module_sources(batt_arena *arena, batt_fs_Fs *fs, batt_m_batt_lang__manifest_PackageGraph graph) {
+static batt_slice_m_batt_lang__loader_ModuleSource batt_fn_collect_graph_module_sources(batt_arena *arena, batt_fs_Fs *fs, const batt_m_batt_lang__manifest_PackageGraph *graph) {
     batt_slice_m_batt_lang__loader_SourceEntry empty_se = ((batt_slice_m_batt_lang__loader_SourceEntry){ .ptr = nullptr, .len = 0 });
     batt_m_batt_lang__loader_ModuleSource dummy_ms = (batt_m_batt_lang__loader_ModuleSource){ .pkg_dir = BATT_TEXT(""), .mod_name = BATT_TEXT(""), .bh_path = BATT_TEXT(""), .bh_src = BATT_TEXT(""), .has_impl = false, .impl_is_dir = false, .impl_path = BATT_TEXT(""), .impl_files = empty_se };
-    batt_m_util__list__T_batt_lang__loader_ModuleSource_List *out = _batt_new_m_util__list__T_batt_lang__loader_ModuleSource_List(arena, batt_m_util__list__T_batt_lang__loader_ModuleSource_make(arena, INT64_C(32), dummy_ms));
-    batt_fn_scan_dir_modules(arena, fs, graph.root.dir, out);
+    batt_m_util__list__T_batt_lang__loader_ModuleSource_List *out = _batt_new_m_util__list__T_batt_lang__loader_ModuleSource_List(arena, _batt_call_fn_batt_m_util__list__T_batt_lang__loader_ModuleSource_make(arena, INT64_C(32), dummy_ms, __FILE__, __LINE__));
+    batt_m_batt_lang__manifest_Manifest root_m = batt_m_batt_lang__manifest_PackageGraph_root(arena, graph);
+    batt_fn_scan_dir_modules(arena, fs, root_m.dir, out);
     {
-        batt_slice_m_batt_lang__manifest_Manifest _batt_it_34 = graph.packages;
+        batt_slice_m_batt_lang__manifest_Manifest _batt_it_34 = batt_m_batt_lang__manifest_PackageGraph_packages(arena, graph);
         for (size_t _batt_i_34 = 0; _batt_i_34 < _batt_it_34.len; _batt_i_34++) {
             batt_m_batt_lang__manifest_Manifest pkg = _batt_it_34.ptr[_batt_i_34];
             batt_fn_scan_dir_modules(arena, fs, pkg.dir, out);
@@ -572,17 +573,19 @@ static batt_slice_m_batt_lang__loader_ModuleSource batt_fn_collect_graph_module_
     return batt_m_util__list__T_batt_lang__loader_ModuleSource_List_slice(arena, out);
 }
 
-static batt_LoadEffectsResult batt_fn_load_platform_effects(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_m_batt_lang__manifest_PackageGraph graph, batt_m_batt_lang__ast_PlatformFile pf) {
+static batt_LoadEffectsResult batt_fn_load_platform_effects(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, const batt_m_batt_lang__manifest_PackageGraph *graph, batt_m_batt_lang__ast_PlatformFile pf) {
     batt_slice_m_batt_lang__ast_EffectItem empty_d = ((batt_slice_m_batt_lang__ast_EffectItem){ .ptr = nullptr, .len = 0 });
     batt_m_batt_lang__loader_LoadedEffect dummy_eff = (batt_m_batt_lang__loader_LoadedEffect){ .pkg_name = BATT_TEXT(""), .alias = BATT_TEXT(""), .file = (batt_m_batt_lang__ast_EffectFile){ .filename = BATT_TEXT(""), .decls = empty_d } };
-    batt_m_util__list__T_batt_lang__loader_LoadedEffect_List out = batt_m_util__list__T_batt_lang__loader_LoadedEffect_make(arena, INT64_C(8), dummy_eff);
+    batt_m_util__list__T_batt_lang__loader_LoadedEffect_List out = _batt_call_fn_batt_m_util__list__T_batt_lang__loader_LoadedEffect_make(arena, INT64_C(8), dummy_eff, __FILE__, __LINE__);
+    batt_m_batt_lang__manifest_Manifest plat_m = _batt_call_fn_batt_m_batt_lang__manifest_PackageGraph_plat(arena, graph, __FILE__, __LINE__);
+    batt_slice_m_batt_lang__manifest_Manifest pkgs = batt_m_batt_lang__manifest_PackageGraph_packages(arena, graph);
     {
         batt_slice_m_batt_lang__ast_UseDecl _batt_it_36 = pf.uses;
         for (size_t _batt_i_36 = 0; _batt_i_36 < _batt_it_36.len; _batt_i_36++) {
             batt_m_batt_lang__ast_UseDecl u = _batt_it_36.ptr[_batt_i_36];
             bool has_dep = false;
             {
-                batt_slice_m_batt_lang__manifest_DepEntry _batt_it_37 = graph.plat.deps;
+                batt_slice_m_batt_lang__manifest_DepEntry _batt_it_37 = plat_m.deps;
                 for (size_t _batt_i_37 = 0; _batt_i_37 < _batt_it_37.len; _batt_i_37++) {
                     batt_m_batt_lang__manifest_DepEntry dep = _batt_it_37.ptr[_batt_i_37];
                     if (batt_text_eq(dep.name, u.name)) {
@@ -592,15 +595,15 @@ static batt_LoadEffectsResult batt_fn_load_platform_effects(batt_arena *arena, b
                 }
             }
             if (!has_dep) {
-                batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("platform '"), graph.plat.name, BATT_TEXT("' does not declare effect dependency '"), u.name, BATT_TEXT("'") }, 5))));
+                batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("platform '"), plat_m.name, BATT_TEXT("' does not declare effect dependency '"), u.name, BATT_TEXT("'") }, 5))));
                 return ((batt_LoadEffectsResult){ .tag = batt_LoadEffectsResult_tag_Err });
             }
-            int64_t pidx = batt_fn_find_manifest_idx(arena, graph.packages, u.name);
+            int64_t pidx = batt_m_batt_lang__manifest_PackageGraph_find_pkg(arena, graph, u.name);
             if (pidx < INT64_C(0)) {
                 batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("effect package '"), u.name, BATT_TEXT("' not found") }, 3))));
                 return ((batt_LoadEffectsResult){ .tag = batt_LoadEffectsResult_tag_Err });
             }
-            batt_m_batt_lang__manifest_Manifest epkg = _batt_slice_get_m_batt_lang__manifest_Manifest(graph.packages, pidx, __FILE__, __LINE__);
+            batt_m_batt_lang__manifest_Manifest epkg = _batt_slice_get_m_batt_lang__manifest_Manifest(pkgs, pidx, __FILE__, __LINE__);
             batt_m_batt_lang__manifest_PackageKind _batt_m_38 = epkg.kind;
             if (_batt_m_38.tag != batt_m_batt_lang__manifest_PackageKind_tag_Effect) {
                 batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("dependency '"), u.name, BATT_TEXT("' is not an effect package (expected package.kind = \"effect\")") }, 3))));
@@ -611,11 +614,11 @@ static batt_LoadEffectsResult batt_fn_load_platform_effects(batt_arena *arena, b
             switch (_batt_m_39.tag) {
             case batt_fs_ReadResult_tag_Ok: break;
             case batt_fs_ReadResult_tag_NotFound: {
-                batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, epath, INT64_C(0), INT64_C(0)), BATT_TEXT("effect .effect.bt file not found"))));
+                batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, epath, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("effect .effect.bt file not found"))));
                 return ((batt_LoadEffectsResult){ .tag = batt_LoadEffectsResult_tag_Err });
             }
             case batt_fs_ReadResult_tag_IoError: {
-                batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, epath, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read effect .effect.bt file"))));
+                batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, epath, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("failed to read effect .effect.bt file"))));
                 return ((batt_LoadEffectsResult){ .tag = batt_LoadEffectsResult_tag_Err });
             }
             }
@@ -633,22 +636,24 @@ static batt_LoadEffectsResult batt_fn_load_platform_effects(batt_arena *arena, b
     return (batt_LoadEffectsResult){ .tag = batt_LoadEffectsResult_tag_Ok, .data = { .Ok = batt_m_util__list__T_batt_lang__loader_LoadedEffect_List_slice(arena, &out) } };
 }
 
-static batt_LoadAppResult batt_fn_load_app_from_graph(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_m_batt_lang__manifest_PackageGraph graph) {
-    batt_m_batt_lang__manifest_PackageKind _batt_m_41 = graph.root.kind;
+static batt_LoadAppResult batt_fn_load_app_from_graph(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, const batt_m_batt_lang__manifest_PackageGraph *graph) {
+    batt_m_batt_lang__manifest_Manifest root_m = batt_m_batt_lang__manifest_PackageGraph_root(arena, graph);
+    batt_m_batt_lang__manifest_PackageKind _batt_m_41 = root_m.kind;
     if (_batt_m_41.tag != batt_m_batt_lang__manifest_PackageKind_tag_App) {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, batt_m_util__strbuf_path_join(arena, graph.root.dir, BATT_TEXT("batt.toml")), INT64_C(0), INT64_C(0)), BATT_TEXT("expected package.kind = \"app\""))));
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, batt_m_util__strbuf_path_join(arena, root_m.dir, BATT_TEXT("batt.toml")), INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("expected package.kind = \"app\""))));
         return ((batt_LoadAppResult){ .tag = batt_LoadAppResult_tag_Err });
     }
-    batt_text main_path = batt_m_batt_lang__manifest_entry_path(arena, graph.root);
+    batt_m_batt_lang__manifest_Manifest plat_m = _batt_call_fn_batt_m_batt_lang__manifest_PackageGraph_plat(arena, graph, __FILE__, __LINE__);
+    batt_text main_path = batt_m_batt_lang__manifest_entry_path(arena, root_m);
     batt_fs_ReadResult _batt_m_42 = batt_fs_Fs_read_file(arena, fs, main_path);
     switch (_batt_m_42.tag) {
     case batt_fs_ReadResult_tag_Ok: break;
     case batt_fs_ReadResult_tag_NotFound: {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, main_path, INT64_C(0), INT64_C(0)), BATT_TEXT("entry file not found"))));
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, main_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("entry file not found"))));
         return ((batt_LoadAppResult){ .tag = batt_LoadAppResult_tag_Err });
     }
     case batt_fs_ReadResult_tag_IoError: {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, main_path, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read entry file"))));
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, main_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("failed to read entry file"))));
         return ((batt_LoadAppResult){ .tag = batt_LoadAppResult_tag_Err });
     }
     }
@@ -660,20 +665,20 @@ static batt_LoadAppResult batt_fn_load_app_from_graph(batt_arena *arena, batt_cl
         return ((batt_LoadAppResult){ .tag = batt_LoadAppResult_tag_Err });
     }
     batt_m_batt_lang__ast_SourceFile sf = _batt_m_43.data.Ok;
-    if ((batt_text_len(sf.platform_name) > INT64_C(0)) && !batt_text_eq(sf.platform_name, graph.plat.name)) {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, sf.platform_pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("file declares platform '"), sf.platform_name, BATT_TEXT("', expected '"), graph.plat.name, BATT_TEXT("' from batt.toml") }, 5))));
+    if ((batt_text_len(sf.platform_name) > INT64_C(0)) && !batt_text_eq(sf.platform_name, plat_m.name)) {
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, sf.platform_pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("file declares platform '"), sf.platform_name, BATT_TEXT("', expected '"), plat_m.name, BATT_TEXT("' from batt.toml") }, 5))));
         return ((batt_LoadAppResult){ .tag = batt_LoadAppResult_tag_Err });
     }
-    batt_text bp_p = batt_m_batt_lang__manifest_def_path(arena, graph.plat);
+    batt_text bp_p = batt_m_batt_lang__manifest_def_path(arena, plat_m);
     batt_fs_ReadResult _batt_m_44 = batt_fs_Fs_read_file(arena, fs, bp_p);
     switch (_batt_m_44.tag) {
     case batt_fs_ReadResult_tag_Ok: break;
     case batt_fs_ReadResult_tag_NotFound: {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, bp_p, INT64_C(0), INT64_C(0)), BATT_TEXT("platform .platform.bt file not found"))));
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, bp_p, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("platform .platform.bt file not found"))));
         return ((batt_LoadAppResult){ .tag = batt_LoadAppResult_tag_Err });
     }
     case batt_fs_ReadResult_tag_IoError: {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, bp_p, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read platform .platform.bt file"))));
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, bp_p, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("failed to read platform .platform.bt file"))));
         return ((batt_LoadAppResult){ .tag = batt_LoadAppResult_tag_Err });
     }
     }
@@ -698,7 +703,7 @@ static batt_LoadAppResult batt_fn_load_app_from_graph(batt_arena *arena, batt_cl
         return ((batt_LoadAppResult){ .tag = batt_LoadAppResult_tag_Err });
     }
     batt_slice_m_batt_lang__loader_Module mods = _batt_m_47.data.Ok;
-    batt_m_batt_lang__loader_EmbedSpecResult _batt_m_48 = batt_m_batt_lang__loader_collect_embed_specs(arena, sf, mods, graph.root.dir);
+    batt_m_batt_lang__loader_EmbedSpecResult _batt_m_48 = batt_m_batt_lang__loader_collect_embed_specs(arena, sf, mods, root_m.dir);
     if (_batt_m_48.tag != batt_m_batt_lang__loader_EmbedSpecResult_tag_Ok) {
         batt_m_util__diag_Diag d = _batt_m_48.data.Err;
         batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
@@ -706,7 +711,7 @@ static batt_LoadAppResult batt_fn_load_app_from_graph(batt_arena *arena, batt_cl
     }
     batt_slice_m_batt_lang__loader_EmbedSpec specs = _batt_m_48.data.Ok;
     batt_m_batt_lang__loader_EmbedAsset dummy_emb = (batt_m_batt_lang__loader_EmbedAsset){ .pkg_name = BATT_TEXT(""), .rel_path = BATT_TEXT(""), .bundle_name = BATT_TEXT(""), .is_empty = true, .is_valid_utf8 = true, .content = BATT_TEXT("") };
-    batt_m_util__list__T_batt_lang__loader_EmbedAsset_List emb_list = batt_m_util__list__T_batt_lang__loader_EmbedAsset_make(arena, INT64_C(8), dummy_emb);
+    batt_m_util__list__T_batt_lang__loader_EmbedAsset_List emb_list = _batt_call_fn_batt_m_util__list__T_batt_lang__loader_EmbedAsset_make(arena, INT64_C(8), dummy_emb, __FILE__, __LINE__);
     {
         batt_slice_m_batt_lang__loader_EmbedSpec _batt_it_49 = specs;
         for (size_t _batt_i_49 = 0; _batt_i_49 < _batt_it_49.len; _batt_i_49++) {
@@ -726,7 +731,7 @@ static batt_LoadAppResult batt_fn_load_app_from_graph(batt_arena *arena, batt_cl
             }
             }
             batt_text emb_content = _batt_m_50.data.Ok;
-            batt_m_batt_lang__loader_EmbedAssetResult _batt_m_51 = batt_m_batt_lang__loader_build_embed_asset(arena, idx, spec, emb_content);
+            batt_m_batt_lang__loader_EmbedAssetResult _batt_m_51 = _batt_call_fn_batt_m_batt_lang__loader_build_embed_asset(arena, idx, spec, emb_content, __FILE__, __LINE__);
             if (_batt_m_51.tag != batt_m_batt_lang__loader_EmbedAssetResult_tag_Ok) {
                 batt_m_util__diag_Diag d = _batt_m_51.data.Err;
                 batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
@@ -781,13 +786,14 @@ static int64_t batt_fn_inspect_load(batt_arena *arena, batt_cli_Cli *cli, batt_f
         batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
         return INT64_C(1);
     }
-    batt_m_batt_lang__manifest_PackageGraph graph = _batt_m_55.data.Ok;
+    const batt_m_batt_lang__manifest_PackageGraph *graph = _batt_m_55.data.Ok;
     batt_LoadAppResult _batt_m_56 = batt_fn_load_app_from_graph(arena, cli, fs, graph);
     if (_batt_m_56.tag != batt_LoadAppResult_tag_Ok) {
         return INT64_C(1);
     }
     batt_LoadedApp app = _batt_m_56.data.Ok;
-    batt_cli_Cli_println(arena, cli, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("platform "), app.graph.plat.name, BATT_TEXT(" ("), app.graph.plat.version, BATT_TEXT("): "), batt_i64_to_text(arena, (int64_t)app.mods.len), BATT_TEXT(" modules") }, 7));
+    batt_m_batt_lang__manifest_Manifest plat_m = _batt_call_fn_batt_m_batt_lang__manifest_PackageGraph_plat(arena, app.graph, __FILE__, __LINE__);
+    batt_cli_Cli_println(arena, cli, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("platform "), plat_m.name, BATT_TEXT(" ("), plat_m.version, BATT_TEXT("): "), batt_i64_to_text(arena, (int64_t)app.mods.len), BATT_TEXT(" modules") }, 7));
     {
         batt_slice_m_batt_lang__loader_Module _batt_it_57 = app.mods;
         for (size_t _batt_i_57 = 0; _batt_i_57 < _batt_it_57.len; _batt_i_57++) {
@@ -811,7 +817,7 @@ static int64_t batt_fn_run_check(batt_arena *arena, batt_cli_Cli *cli, batt_fs_F
                 return _batt_result;
             }
         }
-        batt_m_batt_lang__manifest_PackageGraph graph = _batt_m_58.data.Ok;
+        const batt_m_batt_lang__manifest_PackageGraph *graph = _batt_m_58.data.Ok;
         batt_LoadAppResult _batt_m_59 = batt_fn_load_app_from_graph(arena, cli, fs, graph);
         if (_batt_m_59.tag != batt_LoadAppResult_tag_Ok) {
             {
@@ -847,7 +853,7 @@ static int64_t batt_fn_run_emit_effect_file(batt_arena *arena, batt_cli_Cli *cli
         switch (_batt_m_61.tag) {
         case batt_fs_ReadResult_tag_Ok: break;
         case batt_fs_ReadResult_tag_NotFound: {
-            batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, eff_path, INT64_C(0), INT64_C(0)), BATT_TEXT("file not found"))));
+            batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, eff_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("file not found"))));
             {
                 int64_t _batt_result = INT64_C(1);
                 batt_arena_leave(arena, _batt_am_1);
@@ -855,7 +861,7 @@ static int64_t batt_fn_run_emit_effect_file(batt_arena *arena, batt_cli_Cli *cli
             }
         }
         case batt_fs_ReadResult_tag_IoError: {
-            batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, eff_path, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read file"))));
+            batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, eff_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("failed to read file"))));
             {
                 int64_t _batt_result = INT64_C(1);
                 batt_arena_leave(arena, _batt_am_1);
@@ -899,17 +905,17 @@ static int64_t batt_fn_run_emit_effect_file(batt_arena *arena, batt_cli_Cli *cli
     return INT64_C(1);
 }
 
-static int64_t batt_fn_run_emit_platform_pkg(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_m_batt_lang__manifest_PackageGraph graph, batt_text out_path) {
-    batt_text bp_path = batt_m_batt_lang__manifest_def_path(arena, graph.root);
+static int64_t batt_fn_run_emit_platform_pkg(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, const batt_m_batt_lang__manifest_PackageGraph *graph, batt_text out_path) {
+    batt_text bp_path = batt_m_batt_lang__manifest_def_path(arena, batt_m_batt_lang__manifest_PackageGraph_root(arena, graph));
     batt_fs_ReadResult _batt_m_64 = batt_fs_Fs_read_file(arena, fs, bp_path);
     switch (_batt_m_64.tag) {
     case batt_fs_ReadResult_tag_Ok: break;
     case batt_fs_ReadResult_tag_NotFound: {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, bp_path, INT64_C(0), INT64_C(0)), BATT_TEXT("file not found"))));
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, bp_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("file not found"))));
         return INT64_C(1);
     }
     case batt_fs_ReadResult_tag_IoError: {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, bp_path, INT64_C(0), INT64_C(0)), BATT_TEXT("failed to read file"))));
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, bp_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("failed to read file"))));
         return INT64_C(1);
     }
     }
@@ -968,7 +974,8 @@ static int64_t batt_fn_emit_loaded_app(batt_arena *arena, batt_cli_Cli *cli, bat
             }
         }
     }
-    batt_text hdr_name = batt_text_join(arena, (const batt_text[]){ app.graph.plat.name, BATT_TEXT(".h") }, 2);
+    batt_m_batt_lang__manifest_Manifest plat_m = _batt_call_fn_batt_m_batt_lang__manifest_PackageGraph_plat(arena, app.graph, __FILE__, __LINE__);
+    batt_text hdr_name = batt_text_join(arena, (const batt_text[]){ plat_m.name, BATT_TEXT(".h") }, 2);
     batt_text plat_hdr_name = BATT_TEXT("_batt_plat.h");
     batt_fs_IoStatus _batt_m_72 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, out_dir, hdr_name), batt_m_codegen_emit_header(arena, app.pf, app.effects, false));
     if (_batt_m_72 != batt_fs_IoStatus_Ok) {
@@ -986,14 +993,14 @@ static int64_t batt_fn_emit_loaded_app(batt_arena *arena, batt_cli_Cli *cli, bat
             int64_t mi = (int64_t)_batt_i_74;
             batt_m_batt_lang__checker_ModuleInfo pm = _batt_it_74.ptr[_batt_i_74];
             batt_text mod_h_file = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("mod_"), pm.name, BATT_TEXT(".h") }, 3);
-            batt_text mod_h = batt_m_codegen_emit_module_header(arena, prog, plat_hdr_name, mi, false);
+            batt_text mod_h = _batt_call_fn_batt_m_codegen_emit_module_header(arena, prog, plat_hdr_name, mi, false, __FILE__, __LINE__);
             batt_fs_IoStatus _batt_m_75 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, out_dir, mod_h_file), mod_h);
             if (_batt_m_75 != batt_fs_IoStatus_Ok) {
                 batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated module header"));
                 return INT64_C(1);
             }
             batt_text mod_c_file = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("mod_"), pm.name, BATT_TEXT(".c") }, 3);
-            batt_text mod_c = batt_m_codegen_emit_module_source(arena, prog, plat_hdr_name, mi, false);
+            batt_text mod_c = _batt_call_fn_batt_m_codegen_emit_module_source(arena, prog, plat_hdr_name, mi, false, __FILE__, __LINE__);
             batt_fs_IoStatus _batt_m_76 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, out_dir, mod_c_file), mod_c);
             if (_batt_m_76 != batt_fs_IoStatus_Ok) {
                 batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated module C file"));
@@ -1028,9 +1035,10 @@ static int64_t batt_fn_run_emit(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs
                 return _batt_result;
             }
         }
-        batt_m_batt_lang__manifest_PackageGraph graph = _batt_m_78.data.Ok;
+        const batt_m_batt_lang__manifest_PackageGraph *graph = _batt_m_78.data.Ok;
+        batt_m_batt_lang__manifest_Manifest root_m = batt_m_batt_lang__manifest_PackageGraph_root(arena, graph);
         {
-            batt_m_batt_lang__manifest_PackageKind _batt_m_79 = graph.root.kind;
+            batt_m_batt_lang__manifest_PackageKind _batt_m_79 = root_m.kind;
             switch (_batt_m_79.tag) {
             case batt_m_batt_lang__manifest_PackageKind_tag_Platform: {
                 {
@@ -1041,7 +1049,7 @@ static int64_t batt_fn_run_emit(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs
             }
             case batt_m_batt_lang__manifest_PackageKind_tag_Effect: {
                 {
-                    int64_t _batt_result = batt_fn_run_emit_effect_file(arena, cli, fs, graph.root.name, batt_m_batt_lang__manifest_def_path(arena, graph.root), out_path);
+                    int64_t _batt_result = batt_fn_run_emit_effect_file(arena, cli, fs, root_m.name, batt_m_batt_lang__manifest_def_path(arena, root_m), out_path);
                     batt_arena_leave(arena, _batt_am_2);
                     return _batt_result;
                 }
@@ -1086,7 +1094,7 @@ static int64_t batt_fn_run_emit(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs
 }
 
 static batt_BuildOpts batt_fn_parse_build_opts(batt_arena *arena, batt_cli_Cli *cli, int64_t start_idx, int64_t argc, bool allow_output) {
-    batt_m_util__list__T_text_List rargs = batt_m_util__list__T_text_make(arena, INT64_C(8), BATT_TEXT(""));
+    batt_m_util__list__T_text_List rargs = _batt_call_fn_batt_m_util__list__T_text_make(arena, INT64_C(8), BATT_TEXT(""), __FILE__, __LINE__);
     batt_text target = BATT_TEXT("");
     batt_text output = BATT_TEXT("");
     bool no_contracts = false;
@@ -1197,7 +1205,7 @@ static batt_text batt_fn_compile_unit_cached(batt_arena *arena, batt_cli_Cli *cl
             return BATT_TEXT("");
         }
     }
-    batt_m_util__list__T_text_List argv = batt_m_util__list__T_text_make(arena, INT64_C(16), BATT_TEXT(""));
+    batt_m_util__list__T_text_List argv = _batt_call_fn_batt_m_util__list__T_text_make(arena, INT64_C(16), BATT_TEXT(""), __FILE__, __LINE__);
     batt_m_util__list__T_text_List_push(arena, &argv, BATT_TEXT("clang"));
     batt_m_util__list__T_text_List_push(arena, &argv, BATT_TEXT("-std=c23"));
     batt_m_util__list__T_text_List_push(arena, &argv, BATT_TEXT("-c"));
@@ -1276,7 +1284,7 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
         batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
         return INT64_C(1);
     }
-    batt_m_batt_lang__manifest_PackageGraph graph = _batt_m_91.data.Ok;
+    const batt_m_batt_lang__manifest_PackageGraph *graph = _batt_m_91.data.Ok;
     batt_LoadAppResult _batt_m_92 = batt_fn_load_app_from_graph(arena, cli, fs, graph);
     if (_batt_m_92.tag != batt_LoadAppResult_tag_Ok) {
         return INT64_C(1);
@@ -1284,7 +1292,8 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
     batt_LoadedApp app = _batt_m_92.data.Ok;
     batt_text out_path = out_path_in;
     if (batt_text_len(out_path) == INT64_C(0)) {
-        out_path = app.graph.root.name;
+        batt_m_batt_lang__manifest_Manifest root_m = batt_m_batt_lang__manifest_PackageGraph_root(arena, app.graph);
+        out_path = root_m.name;
     }
     batt_m_batt_lang__checker_CheckResult _batt_m_93 = batt_m_batt_lang__checker_check_program(arena, app.pf, app.effects, app.mods, app.sf, app.embeds);
     if (_batt_m_93.tag != batt_m_batt_lang__checker_CheckResult_tag_Ok) {
@@ -1318,7 +1327,7 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
             }
         }
     }
-    batt_m_batt_lang__manifest_Manifest m = app.graph.plat;
+    batt_m_batt_lang__manifest_Manifest m = _batt_call_fn_batt_m_batt_lang__manifest_PackageGraph_plat(arena, app.graph, __FILE__, __LINE__);
     batt_text hdr_name = batt_text_join(arena, (const batt_text[]){ m.name, BATT_TEXT(".h") }, 2);
     batt_text plat_hdr_name = BATT_TEXT("_batt_plat.h");
     batt_text hdr_path = batt_m_util__strbuf_path_join(arena, tmp_dir, hdr_name);
@@ -1342,7 +1351,7 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
             int64_t mhi = (int64_t)_batt_i_99;
             batt_m_batt_lang__checker_ModuleInfo pm = _batt_it_99.ptr[_batt_i_99];
             batt_text mh_name = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("mod_"), pm.name, BATT_TEXT(".h") }, 3);
-            batt_text mh_code = batt_m_codegen_emit_module_header(arena, prog, plat_hdr_name, mhi, true);
+            batt_text mh_code = _batt_call_fn_batt_m_codegen_emit_module_header(arena, prog, plat_hdr_name, mhi, true, __FILE__, __LINE__);
             _batt_mut_slice_set_text(mod_hdr_codes, mhi, mh_code, __FILE__, __LINE__);
             batt_fs_IoStatus _batt_m_100 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, tmp_dir, mh_name), mh_code);
             if (_batt_m_100 != batt_fs_IoStatus_Ok) {
@@ -1395,7 +1404,7 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
             batt_HashState_update_text(arena, &plat_base_hash, emb.content);
         }
     }
-    batt_m_util__list__T_text_List objs = batt_m_util__list__T_text_make(arena, INT64_C(16), BATT_TEXT(""));
+    batt_m_util__list__T_text_List objs = _batt_call_fn_batt_m_util__list__T_text_make(arena, INT64_C(16), BATT_TEXT(""), __FILE__, __LINE__);
     {
         batt_slice_m_batt_lang__checker_ModuleInfo _batt_it_105 = prog.modules;
         for (size_t _batt_i_105 = 0; _batt_i_105 < _batt_it_105.len; _batt_i_105++) {
@@ -1431,7 +1440,7 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
                     }
                 }
             }
-            batt_text mod_c = batt_m_codegen_emit_module_source(arena, prog, plat_hdr_name, mi, true);
+            batt_text mod_c = _batt_call_fn_batt_m_codegen_emit_module_source(arena, prog, plat_hdr_name, mi, true, __FILE__, __LINE__);
             batt_text unit_name = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("mod_"), pm.name }, 2);
             batt_text obj = batt_fn_compile_unit_cached(arena, cli, fs, proc, cache_dir, tmp_dir, unit_name, mod_c, BATT_TEXT(""), mod_hash, opts, flags.cflags);
             if (batt_text_len(obj) == INT64_C(0)) {
@@ -1460,13 +1469,14 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
         return INT64_C(1);
     }
     batt_m_util__list__T_text_List_push(arena, &objs, main_obj);
+    batt_slice_m_batt_lang__manifest_Manifest all_pkgs = batt_m_batt_lang__manifest_PackageGraph_packages(arena, app.graph);
     {
         batt_slice_m_batt_lang__loader_LoadedEffect _batt_it_110 = app.effects;
         for (size_t _batt_i_110 = 0; _batt_i_110 < _batt_it_110.len; _batt_i_110++) {
             batt_m_batt_lang__loader_LoadedEffect eff = _batt_it_110.ptr[_batt_i_110];
-            int64_t epidx = batt_fn_find_manifest_idx(arena, app.graph.packages, eff.pkg_name);
+            int64_t epidx = batt_m_batt_lang__manifest_PackageGraph_find_pkg(arena, app.graph, eff.pkg_name);
             if (epidx >= INT64_C(0)) {
-                batt_m_batt_lang__manifest_Manifest epkg = _batt_slice_get_m_batt_lang__manifest_Manifest(app.graph.packages, epidx, __FILE__, __LINE__);
+                batt_m_batt_lang__manifest_Manifest epkg = _batt_slice_get_m_batt_lang__manifest_Manifest(all_pkgs, epidx, __FILE__, __LINE__);
                 {
                     batt_slice_text _batt_it_111 = batt_m_batt_lang__manifest_impl_paths(arena, epkg);
                     for (size_t _batt_i_111 = 0; _batt_i_111 < _batt_it_111.len; _batt_i_111++) {
@@ -1518,7 +1528,7 @@ static int64_t batt_fn_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
             batt_m_util__list__T_text_List_push(arena, &objs, impl_obj);
         }
     }
-    batt_m_util__list__T_text_List argv = batt_m_util__list__T_text_make(arena, INT64_C(16), BATT_TEXT(""));
+    batt_m_util__list__T_text_List argv = _batt_call_fn_batt_m_util__list__T_text_make(arena, INT64_C(16), BATT_TEXT(""), __FILE__, __LINE__);
     batt_m_util__list__T_text_List_push(arena, &argv, BATT_TEXT("clang"));
     {
         batt_slice_text _batt_it_115 = batt_m_util__list__T_text_List_slice(arena, &objs);

@@ -1,8 +1,53 @@
 #include "_batt_plat.h"
 #include "mod_util__strbuf.h"
 
+typedef struct batt_m_util__strbuf_StrBuf batt_m_util__strbuf_StrBuf;
+BATT_DECLARE_SLICE(m_util__strbuf_StrBuf, batt_m_util__strbuf_StrBuf)
+struct batt_m_util__strbuf_StrBuf {
+    batt_mut_slice_u8 data;
+    int64_t used;
+};
+
 static void batt_m_util__strbuf_fn_ensure_cap(batt_arena *arena, batt_m_util__strbuf_StrBuf *b, int64_t add);
 static bool batt_m_util__strbuf_fn_is_ws(batt_arena *arena, uint8_t b);
+
+static inline batt_m_util__strbuf_StrBuf *_batt_new_m_util__strbuf_StrBuf(batt_arena *arena, batt_m_util__strbuf_StrBuf val) {
+    batt_m_util__strbuf_StrBuf *p = BATT_ARENA_NEW(arena, batt_m_util__strbuf_StrBuf);
+    *p = val;
+    return p;
+}
+
+static batt_m_util__strbuf_StrBuf _batt_keep_m_util__strbuf_StrBuf(batt_arena *arena, batt_keep_map *map, batt_m_util__strbuf_StrBuf val);
+static batt_mut_slice_u8 _batt_keep_mslice_u8(batt_arena *arena, batt_keep_map *map, batt_mut_slice_u8 val);
+static uint8_t _batt_keep_u8(batt_arena *arena, batt_keep_map *map, uint8_t val);
+static int64_t _batt_keep_i64(batt_arena *arena, batt_keep_map *map, int64_t val);
+
+static batt_m_util__strbuf_StrBuf _batt_keep_m_util__strbuf_StrBuf(batt_arena *arena, batt_keep_map *map, batt_m_util__strbuf_StrBuf val) {
+    return (batt_m_util__strbuf_StrBuf){
+        .data = _batt_keep_mslice_u8(arena, map, val.data),
+        .used = _batt_keep_i64(arena, map, val.used),
+    };
+}
+
+static batt_mut_slice_u8 _batt_keep_mslice_u8(batt_arena *arena, batt_keep_map *map, batt_mut_slice_u8 val) {
+    if (val.len == 0 || !batt_arena_in_active_lane(arena, val.ptr)) { return val; }
+    void *existing = batt_keep_map_get(map, val.ptr, val.len);
+    if (existing != nullptr) { return (batt_mut_slice_u8){ .ptr = (uint8_t *)existing, .len = val.len }; }
+    uint8_t *p = (uint8_t *)batt_arena_keep_alloc(arena, val.len * sizeof(uint8_t), alignof(uint8_t));
+    batt_keep_map_put(arena, map, val.ptr, val.len, p);
+    for (size_t i = 0; i < val.len; i++) {
+        p[i] = _batt_keep_u8(arena, map, val.ptr[i]);
+    }
+    return (batt_mut_slice_u8){ .ptr = p, .len = val.len };
+}
+
+static uint8_t _batt_keep_u8(batt_arena *, batt_keep_map *, uint8_t val) {
+    return val;
+}
+
+static int64_t _batt_keep_i64(batt_arena *, batt_keep_map *, int64_t val) {
+    return val;
+}
 
 #ifdef BATT_NO_CONTRACTS
 static inline void _batt_call_fn_batt_m_util__strbuf_fn_ensure_cap(batt_arena *arena, batt_m_util__strbuf_StrBuf *b, int64_t add, const char *, int) {
@@ -15,16 +60,38 @@ static inline void _batt_call_fn_batt_m_util__strbuf_fn_ensure_cap(batt_arena *a
 }
 #endif
 
-batt_m_util__strbuf_StrBuf batt_m_util__strbuf_make(batt_arena *arena) {
-    return _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(64), __FILE__, __LINE__);
+int64_t batt_m_util__strbuf_StrBuf_len(batt_arena *, const batt_m_util__strbuf_StrBuf *self) {
+    {
+        int64_t _batt_result = self->used;
+#ifndef BATT_NO_CONTRACTS
+        _BATT_CONTRACT((_batt_result >= INT64_C(0)), "ensures failed: len");
+#endif
+        return _batt_result;
+    }
 }
 
-batt_m_util__strbuf_StrBuf batt_m_util__strbuf_with_cap(batt_arena *arena, int64_t cap) {
+batt_m_util__strbuf_StrBuf * batt_m_util__strbuf_make(batt_arena *arena) {
+    {
+        batt_m_util__strbuf_StrBuf *_batt_result = _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(64), __FILE__, __LINE__);
+#ifndef BATT_NO_CONTRACTS
+        _BATT_CONTRACT((batt_m_util__strbuf_StrBuf_len(arena, _batt_result) == INT64_C(0)), "ensures failed: make");
+#endif
+        return _batt_result;
+    }
+}
+
+batt_m_util__strbuf_StrBuf * batt_m_util__strbuf_with_cap(batt_arena *arena, int64_t cap) {
     int64_t init_cap = cap;
     if (init_cap < INT64_C(16)) {
         init_cap = INT64_C(16);
     }
-    return (batt_m_util__strbuf_StrBuf){ .data = _batt_new_slice_fill_u8(arena, (uint8_t)0, init_cap, __FILE__, __LINE__), .used = INT64_C(0) };
+    {
+        batt_m_util__strbuf_StrBuf *_batt_result = _batt_new_m_util__strbuf_StrBuf(arena, (batt_m_util__strbuf_StrBuf){ .data = _batt_new_slice_fill_u8(arena, (uint8_t)0, init_cap, __FILE__, __LINE__), .used = INT64_C(0) });
+#ifndef BATT_NO_CONTRACTS
+        _BATT_CONTRACT((batt_m_util__strbuf_StrBuf_len(arena, _batt_result) == INT64_C(0)), "ensures failed: with_cap");
+#endif
+        return _batt_result;
+    }
 }
 
 void batt_m_util__strbuf_StrBuf_push_byte(batt_arena *arena, batt_m_util__strbuf_StrBuf *self, uint8_t b) {
@@ -118,25 +185,27 @@ void batt_m_util__strbuf_StrBuf_push_c_escaped(batt_arena *arena, batt_m_util__s
 
 batt_text batt_m_util__strbuf_StrBuf_to_text(batt_arena *arena, const batt_m_util__strbuf_StrBuf *self) {
     if (self->used == INT64_C(0)) {
-        return BATT_TEXT("");
-    }
-    return batt_mut_u8_slice_to_text(arena, _batt_mut_slice_sub_u8(self->data, INT64_C(0), true, self->used, __FILE__, __LINE__));
-}
-
-int64_t batt_m_util__strbuf_StrBuf_len(batt_arena *, const batt_m_util__strbuf_StrBuf *self) {
-    {
-        int64_t _batt_result = self->used;
+        {
+            batt_text _batt_result = BATT_TEXT("");
 #ifndef BATT_NO_CONTRACTS
-        _BATT_CONTRACT((_batt_result >= INT64_C(0)), "ensures failed: len");
+            _BATT_CONTRACT((batt_text_len(_batt_result) == batt_m_util__strbuf_StrBuf_len(arena, self)), "ensures failed: to_text");
+#endif
+            return _batt_result;
+        }
+    }
+    {
+        batt_text _batt_result = batt_mut_u8_slice_to_text(arena, _batt_mut_slice_sub_u8(self->data, INT64_C(0), true, self->used, __FILE__, __LINE__));
+#ifndef BATT_NO_CONTRACTS
+        _BATT_CONTRACT((batt_text_len(_batt_result) == batt_m_util__strbuf_StrBuf_len(arena, self)), "ensures failed: to_text");
 #endif
         return _batt_result;
     }
 }
 
 batt_text batt_m_util__strbuf_i64_to_text(batt_arena *arena, int64_t n) {
-    batt_m_util__strbuf_StrBuf b = _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(24), __FILE__, __LINE__);
-    batt_m_util__strbuf_StrBuf_push_i64(arena, &b, n);
-    return batt_m_util__strbuf_StrBuf_to_text(arena, &b);
+    batt_m_util__strbuf_StrBuf *b = _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(24), __FILE__, __LINE__);
+    batt_m_util__strbuf_StrBuf_push_i64(arena, b, n);
+    return batt_m_util__strbuf_StrBuf_to_text(arena, b);
 }
 
 batt_text batt_m_util__strbuf_text_trim(batt_arena *arena, batt_text s) {
@@ -159,22 +228,46 @@ int64_t batt_m_util__strbuf_text_index_byte(batt_arena *, batt_text s, uint8_t b
             int64_t i = (int64_t)_batt_i_2;
             uint8_t ch = _batt_it_2.ptr[_batt_i_2];
             if (ch == b) {
-                return i;
+                {
+                    int64_t _batt_result = i;
+#ifndef BATT_NO_CONTRACTS
+                    _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < batt_text_len(s))), "ensures failed: text_index_byte");
+#endif
+                    return _batt_result;
+                }
             }
         }
     }
-    return batt_neg_i64(INT64_C(1));
+    {
+        int64_t _batt_result = batt_neg_i64(INT64_C(1));
+#ifndef BATT_NO_CONTRACTS
+        _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < batt_text_len(s))), "ensures failed: text_index_byte");
+#endif
+        return _batt_result;
+    }
 }
 
 int64_t batt_m_util__strbuf_text_last_index_byte(batt_arena *, batt_text s, uint8_t b) {
     int64_t i = batt_sub_i64(batt_text_len(s), INT64_C(1));
     while (i >= INT64_C(0)) {
         if (batt_text_byte(s, i) == b) {
-            return i;
+            {
+                int64_t _batt_result = i;
+#ifndef BATT_NO_CONTRACTS
+                _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < batt_text_len(s))), "ensures failed: text_last_index_byte");
+#endif
+                return _batt_result;
+            }
         }
         i = batt_sub_i64(i, INT64_C(1));
     }
-    return batt_neg_i64(INT64_C(1));
+    {
+        int64_t _batt_result = batt_neg_i64(INT64_C(1));
+#ifndef BATT_NO_CONTRACTS
+        _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < batt_text_len(s))), "ensures failed: text_last_index_byte");
+#endif
+        return _batt_result;
+    }
 }
 
 batt_text batt_m_util__strbuf_path_join(batt_arena *arena, batt_text a, batt_text b) {
@@ -245,4 +338,24 @@ static void batt_m_util__strbuf_fn_ensure_cap(batt_arena *arena, batt_m_util__st
 
 static bool batt_m_util__strbuf_fn_is_ws(batt_arena *, uint8_t b) {
     return ((((b == (uint8_t)32) || (b == (uint8_t)9)) || (b == (uint8_t)13)) || (b == (uint8_t)10));
+}
+
+const batt_m_util__strbuf_StrBuf *batt_keep_ro_batt_m_util__strbuf_StrBuf(batt_arena *arena, batt_keep_map *map, const batt_m_util__strbuf_StrBuf *val) {
+    if (!batt_arena_in_active_lane(arena, val)) { return val; }
+    const void *existing = batt_keep_map_get(map, val, 0);
+    if (existing != nullptr) { return (const batt_m_util__strbuf_StrBuf *)existing; }
+    batt_m_util__strbuf_StrBuf *p = BATT_ARENA_KEEP_NEW(arena, batt_m_util__strbuf_StrBuf);
+    batt_keep_map_put(arena, map, val, 0, p);
+    *p = _batt_keep_m_util__strbuf_StrBuf(arena, map, *val);
+    return p;
+}
+
+batt_m_util__strbuf_StrBuf *batt_keep_mut_batt_m_util__strbuf_StrBuf(batt_arena *arena, batt_keep_map *map, batt_m_util__strbuf_StrBuf *val) {
+    if (!batt_arena_in_active_lane(arena, val)) { return val; }
+    void *existing = batt_keep_map_get(map, val, 0);
+    if (existing != nullptr) { return (batt_m_util__strbuf_StrBuf *)existing; }
+    batt_m_util__strbuf_StrBuf *p = BATT_ARENA_KEEP_NEW(arena, batt_m_util__strbuf_StrBuf);
+    batt_keep_map_put(arena, map, val, 0, p);
+    *p = _batt_keep_m_util__strbuf_StrBuf(arena, map, *val);
+    return p;
 }

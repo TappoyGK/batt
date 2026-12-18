@@ -372,7 +372,7 @@ fn scan_raw_multiline(filename: text, src: text, start_i: i64, start_line: i64, 
         return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: n, next_line: line, next_col: 1, err: diag.make(tok_pos, "unterminated multiline string literal") }
     }
 
-    let mut b: sb.StrBuf = sb.with_cap(64)
+    let b: mut sb.StrBuf* = sb.with_cap(64)
     let indent_len: i64 = indent_prefix.len()
     let mut cur_i: i64 = body_start_i
     let mut cur_line: i64 = body_start_line
@@ -380,7 +380,7 @@ fn scan_raw_multiline(filename: text, src: text, start_i: i64, start_line: i64, 
 
     while cur_i < close_line_start {
         if has_prev_line {
-            b.#push_byte('\n')
+            b->#push_byte('\n')
         }
         let line_start: i64 = cur_i
         while cur_i < close_line_start && src.byte(cur_i) != '\n' && src.byte(cur_i) != '\r' {
@@ -397,7 +397,7 @@ fn scan_raw_multiline(filename: text, src: text, start_i: i64, start_line: i64, 
             if !has_prefix_at(src, line_start, indent_prefix) {
                 return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: cur_i, next_line: cur_line, next_col: 1, err: diag.make(diag.make_pos(filename, cur_line, 1), "multiline string line has insufficient indentation") }
             }
-            b.#push_text(src[line_start + indent_len:line_end])
+            b->#push_text(src[line_start + indent_len:line_end])
         }
         has_prev_line = true
         cur_line = cur_line + 1
@@ -406,7 +406,7 @@ fn scan_raw_multiline(filename: text, src: text, start_i: i64, start_line: i64, 
     return StrScanRes {
         ok: true,
         hit_interp: false,
-        lit: b.to_text(),
+        lit: b->to_text(),
         next_i: end_i,
         next_line: end_line,
         next_col: end_col,
@@ -417,7 +417,7 @@ fn scan_raw_multiline(filename: text, src: text, start_i: i64, start_line: i64, 
 fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64, start_col: i64, tok_pos: diag.Pos, indent_prefix: text, init_at_line_start: bool, init_has_prev_line: bool) -> StrScanRes {
     let n: i64 = src.len()
     let indent_len: i64 = indent_prefix.len()
-    let mut b: sb.StrBuf = sb.with_cap(64)
+    let b: mut sb.StrBuf* = sb.with_cap(64)
     let mut i: i64 = start_i
     let mut line: i64 = start_line
     let mut col: i64 = start_col
@@ -431,7 +431,7 @@ fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64,
                 return StrScanRes {
                     ok: true,
                     hit_interp: false,
-                    lit: b.to_text(),
+                    lit: b->to_text(),
                     next_i: ws_end + 3,
                     next_line: line,
                     next_col: (ws_end - i) + 4,
@@ -439,7 +439,7 @@ fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64,
                 }
             }
             if has_prev_line {
-                b.#push_byte('\n')
+                b->#push_byte('\n')
             }
             if ws_end < n && src.byte(ws_end) == '\n' {
                 i = ws_end + 1
@@ -491,7 +491,7 @@ fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64,
             return StrScanRes {
                 ok: true,
                 hit_interp: true,
-                lit: b.to_text(),
+                lit: b->to_text(),
                 next_i: i + 2,
                 next_line: line,
                 next_col: col + 2,
@@ -506,19 +506,19 @@ fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64,
             }
             let esc: u8 = src.byte(i)
             if esc == 'n' {
-                b.#push_byte('\n')
+                b->#push_byte('\n')
             } else if esc == 'r' {
-                b.#push_byte('\r')
+                b->#push_byte('\r')
             } else if esc == 't' {
-                b.#push_byte('\t')
+                b->#push_byte('\t')
             } else if esc == '\\' {
-                b.#push_byte('\\')
+                b->#push_byte('\\')
             } else if esc == '"' {
-                b.#push_byte('"')
+                b->#push_byte('"')
             } else if esc == '#' {
-                b.#push_byte('#')
+                b->#push_byte('#')
             } else if esc == '0' {
-                b.#push_byte('\0')
+                b->#push_byte('\0')
             } else {
                 return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(diag.make_pos(filename, line, col), "invalid string escape") }
             }
@@ -528,7 +528,7 @@ fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64,
         }
         let step: i64 = utf8_seq_len(src, i)
         for k in 0..<step {
-            b.#push_byte(src.byte(i + k))
+            b->#push_byte(src.byte(i + k))
         }
         i = i + step
         col = col + 1
@@ -538,7 +538,7 @@ fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64,
 
 fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_col: i64, tok_pos: diag.Pos) -> StrScanRes {
     let n: i64 = src.len()
-    let mut b: sb.StrBuf = sb.with_cap(32)
+    let b: mut sb.StrBuf* = sb.with_cap(32)
     let mut i: i64 = start_i
     let mut col: i64 = start_col
     while i < n {
@@ -547,7 +547,7 @@ fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_co
             return StrScanRes {
                 ok: true,
                 hit_interp: false,
-                lit: b.to_text(),
+                lit: b->to_text(),
                 next_i: i + 1,
                 next_line: line,
                 next_col: col + 1,
@@ -558,7 +558,7 @@ fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_co
             return StrScanRes {
                 ok: true,
                 hit_interp: true,
-                lit: b.to_text(),
+                lit: b->to_text(),
                 next_i: i + 2,
                 next_line: line,
                 next_col: col + 2,
@@ -573,19 +573,19 @@ fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_co
             }
             let esc: u8 = src.byte(i)
             if esc == 'n' {
-                b.#push_byte('\n')
+                b->#push_byte('\n')
             } else if esc == 'r' {
-                b.#push_byte('\r')
+                b->#push_byte('\r')
             } else if esc == 't' {
-                b.#push_byte('\t')
+                b->#push_byte('\t')
             } else if esc == '\\' {
-                b.#push_byte('\\')
+                b->#push_byte('\\')
             } else if esc == '"' {
-                b.#push_byte('"')
+                b->#push_byte('"')
             } else if esc == '#' {
-                b.#push_byte('#')
+                b->#push_byte('#')
             } else if esc == '0' {
-                b.#push_byte('\0')
+                b->#push_byte('\0')
             } else {
                 return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(diag.make_pos(filename, line, col), "invalid string escape") }
             }
@@ -598,7 +598,7 @@ fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_co
         }
         let step: i64 = utf8_seq_len(src, i)
         for k in 0..<step {
-            b.#push_byte(src.byte(i + k))
+            b->#push_byte(src.byte(i + k))
         }
         i = i + step
         col = col + 1

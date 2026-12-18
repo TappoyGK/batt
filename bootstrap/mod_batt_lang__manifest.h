@@ -2,11 +2,13 @@
 #include "_batt_plat.h"
 #include "mod_util__diag.h"
 
+typedef struct batt_m_batt_lang__manifest_PackageGraph batt_m_batt_lang__manifest_PackageGraph;
+extern const batt_m_batt_lang__manifest_PackageGraph *batt_keep_ro_batt_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_map *map, const batt_m_batt_lang__manifest_PackageGraph *val);
+extern batt_m_batt_lang__manifest_PackageGraph *batt_keep_mut_batt_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph *val);
 typedef struct batt_m_batt_lang__manifest_DepEntry batt_m_batt_lang__manifest_DepEntry;
 typedef struct batt_m_batt_lang__manifest_BuildConfig batt_m_batt_lang__manifest_BuildConfig;
 typedef struct batt_m_batt_lang__manifest_OsBuildEntry batt_m_batt_lang__manifest_OsBuildEntry;
 typedef struct batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_Manifest;
-typedef struct batt_m_batt_lang__manifest_PackageGraph batt_m_batt_lang__manifest_PackageGraph;
 typedef struct batt_m_batt_lang__manifest_ResolvedFlags batt_m_batt_lang__manifest_ResolvedFlags;
 typedef struct batt_m_batt_lang__manifest_PackageKind batt_m_batt_lang__manifest_PackageKind;
 typedef struct batt_m_batt_lang__manifest_ManifestResult batt_m_batt_lang__manifest_ManifestResult;
@@ -16,7 +18,6 @@ BATT_DECLARE_SLICE(m_batt_lang__manifest_DepEntry, batt_m_batt_lang__manifest_De
 BATT_DECLARE_SLICE(m_batt_lang__manifest_BuildConfig, batt_m_batt_lang__manifest_BuildConfig)
 BATT_DECLARE_SLICE(m_batt_lang__manifest_OsBuildEntry, batt_m_batt_lang__manifest_OsBuildEntry)
 BATT_DECLARE_SLICE(m_batt_lang__manifest_Manifest, batt_m_batt_lang__manifest_Manifest)
-BATT_DECLARE_SLICE(m_batt_lang__manifest_PackageGraph, batt_m_batt_lang__manifest_PackageGraph)
 BATT_DECLARE_SLICE(m_batt_lang__manifest_ResolvedFlags, batt_m_batt_lang__manifest_ResolvedFlags)
 BATT_DECLARE_SLICE(m_batt_lang__manifest_PackageKind, batt_m_batt_lang__manifest_PackageKind)
 BATT_DECLARE_SLICE(m_batt_lang__manifest_ManifestResult, batt_m_batt_lang__manifest_ManifestResult)
@@ -48,6 +49,17 @@ typedef enum batt_m_batt_lang__manifest_PackageKind_tag : int32_t {
 struct batt_m_batt_lang__manifest_PackageKind {
     batt_m_batt_lang__manifest_PackageKind_tag tag;
 };
+typedef enum batt_m_batt_lang__manifest_GraphResult_tag : int32_t {
+    batt_m_batt_lang__manifest_GraphResult_tag_Ok = 0,
+    batt_m_batt_lang__manifest_GraphResult_tag_Err = 1,
+} batt_m_batt_lang__manifest_GraphResult_tag;
+struct batt_m_batt_lang__manifest_GraphResult {
+    batt_m_batt_lang__manifest_GraphResult_tag tag;
+    union {
+        const batt_m_batt_lang__manifest_PackageGraph *Ok;
+        batt_m_util__diag_Diag Err;
+    } data;
+};
 typedef enum batt_m_batt_lang__manifest_FlagsResult_tag : int32_t {
     batt_m_batt_lang__manifest_FlagsResult_tag_Ok = 0,
     batt_m_batt_lang__manifest_FlagsResult_tag_Err = 1,
@@ -73,12 +85,6 @@ struct batt_m_batt_lang__manifest_Manifest {
     batt_m_batt_lang__manifest_BuildConfig build;
     batt_slice_m_batt_lang__manifest_OsBuildEntry build_os;
 };
-struct batt_m_batt_lang__manifest_PackageGraph {
-    batt_m_batt_lang__manifest_Manifest root;
-    bool has_platform;
-    batt_m_batt_lang__manifest_Manifest plat;
-    batt_slice_m_batt_lang__manifest_Manifest packages;
-};
 typedef enum batt_m_batt_lang__manifest_ManifestResult_tag : int32_t {
     batt_m_batt_lang__manifest_ManifestResult_tag_Ok = 0,
     batt_m_batt_lang__manifest_ManifestResult_tag_Err = 1,
@@ -90,18 +96,12 @@ struct batt_m_batt_lang__manifest_ManifestResult {
         batt_m_util__diag_Diag Err;
     } data;
 };
-typedef enum batt_m_batt_lang__manifest_GraphResult_tag : int32_t {
-    batt_m_batt_lang__manifest_GraphResult_tag_Ok = 0,
-    batt_m_batt_lang__manifest_GraphResult_tag_Err = 1,
-} batt_m_batt_lang__manifest_GraphResult_tag;
-struct batt_m_batt_lang__manifest_GraphResult {
-    batt_m_batt_lang__manifest_GraphResult_tag tag;
-    union {
-        batt_m_batt_lang__manifest_PackageGraph Ok;
-        batt_m_util__diag_Diag Err;
-    } data;
-};
 
+extern batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_PackageGraph_root(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self);
+extern bool batt_m_batt_lang__manifest_PackageGraph_has_platform(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self);
+extern batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_PackageGraph_plat(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self);
+extern batt_slice_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_PackageGraph_packages(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self);
+extern int64_t batt_m_batt_lang__manifest_PackageGraph_find_pkg(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self, batt_text name);
 extern batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_empty_manifest(batt_arena *arena);
 extern batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_with_dir(batt_arena *arena, batt_m_batt_lang__manifest_Manifest m, batt_text dir);
 extern batt_m_batt_lang__manifest_ManifestResult batt_m_batt_lang__manifest_parse_manifest(batt_arena *arena, batt_text filename, batt_text content);
@@ -113,4 +113,15 @@ extern batt_text batt_m_batt_lang__manifest_entry_path(batt_arena *arena, batt_m
 extern batt_text batt_m_batt_lang__manifest_def_path(batt_arena *arena, batt_m_batt_lang__manifest_Manifest m);
 extern batt_slice_text batt_m_batt_lang__manifest_impl_paths(batt_arena *arena, batt_m_batt_lang__manifest_Manifest m);
 extern batt_text batt_m_batt_lang__manifest_modules_dir(batt_arena *arena, batt_m_batt_lang__manifest_Manifest m);
+
+#ifdef BATT_NO_CONTRACTS
+static inline batt_m_batt_lang__manifest_Manifest _batt_call_fn_batt_m_batt_lang__manifest_PackageGraph_plat(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self, const char *, int) {
+    return batt_m_batt_lang__manifest_PackageGraph_plat(arena, self);
+}
+#else
+static inline batt_m_batt_lang__manifest_Manifest _batt_call_fn_batt_m_batt_lang__manifest_PackageGraph_plat(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(batt_m_batt_lang__manifest_PackageGraph_has_platform(arena, self), "requires failed: plat", _batt_file, _batt_line);
+    return batt_m_batt_lang__manifest_PackageGraph_plat(arena, self);
+}
+#endif
 
