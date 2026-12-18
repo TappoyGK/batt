@@ -1434,7 +1434,7 @@ impl fn app_main(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: m
     }
     let cmd: text = cli->arg(0)
     if cmd.eq("version") || cmd.eq("--version") || cmd.eq("-v") {
-        cli->#println("batt 0.3.0-dev")
+        cli->#println("batt 0.3.0")
         return 0
     }
     if cmd.eq("help") || cmd.eq("--help") || cmd.eq("-h") {
