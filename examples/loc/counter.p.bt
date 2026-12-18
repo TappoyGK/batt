@@ -5,13 +5,13 @@ fn is_space(b: u8) -> bool {
     return b == ' ' || b == '\t' || b == '\r'
 }
 
-fn count_file(s: text, l: lang.Lang) -> FileStats {
+fn count_file(s: text, l: lang.Lang) -> loc_io.FileStats {
     let n: i64 = s.len()
     let slash_comment: bool = lang.has_slash_comment(l)
     let mut i: i64 = 0
-    let mut code: LineCount = 0
-    let mut blank: LineCount = 0
-    let mut comment: LineCount = 0
+    let mut code: loc_io.LineCount = 0
+    let mut blank: loc_io.LineCount = 0
+    let mut comment: loc_io.LineCount = 0
 
     while i < n {
         // Skip leading whitespace on this line
@@ -42,23 +42,23 @@ fn count_file(s: text, l: lang.Lang) -> FileStats {
         }
     }
 
-    return FileStats {
+    return loc_io.FileStats {
         code: code,
         blank: blank,
         comment: comment,
     }
 }
 
-fn add_stats(a: FileStats, b: FileStats) -> FileStats {
-    return FileStats {
+fn add_stats(a: loc_io.FileStats, b: loc_io.FileStats) -> loc_io.FileStats {
+    return loc_io.FileStats {
         code: a.code + b.code,
         blank: a.blank + b.blank,
         comment: a.comment + b.comment,
     }
 }
 
-fn zero_stats() -> FileStats {
-    return FileStats {
+fn zero_stats() -> loc_io.FileStats {
+    return loc_io.FileStats {
         code: 0,
         blank: 0,
         comment: 0,

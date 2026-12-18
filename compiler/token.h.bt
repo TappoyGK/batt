@@ -46,6 +46,7 @@ enum Kind {
     For = 39,
     In = 40,
     Param = 41,
+    ExternC = 42,
 
     // Operators and punctuation
     Plus = 50,

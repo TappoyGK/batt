@@ -23,7 +23,7 @@ fn empty_manifest() -> Manifest {
         kind: PackageKind.Lib,
         entry_file: "",
         platform_name: "",
-        bp: "",
+        def_file: "",
         impl_files: empty_s,
         mock_files: empty_s,
         deps: empty_d,
@@ -99,7 +99,7 @@ fn parse_manifest(filename: text, content: text) -> ManifestResult {
     let mut kind_str: text = ""
     let mut entry_file: text = ""
     let mut platform_name: text = ""
-    let mut bp: text = ""
+    let mut def_file: text = ""
     let mut impl_files: text[] = new []
     let mut mock_files: text[] = new []
     let mut build: BuildConfig = empty_build_config()
@@ -148,24 +148,24 @@ fn parse_manifest(filename: text, content: text) -> ManifestResult {
             } else {
                 return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "unknown key '#{e.key}' in [app]"))
             }
-        } else if e.section.eq("platform") {
-            if e.key.eq("bp") {
+        } else if e.section.eq("platform") || e.section.eq("effect") {
+            if e.key.eq("def") {
                 let toml.Value.Str(s) = e.value else {
-                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "platform.bp: expected string"))
+                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "#{e.section}.def: expected string"))
                 }
-                bp = s
+                def_file = s
             } else if e.key.eq("impl") {
                 let toml.Value.StrList(arr) = e.value else {
-                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "platform.impl: expected string array"))
+                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "#{e.section}.impl: expected string array"))
                 }
                 impl_files = arr
             } else if e.key.eq("mock") {
                 let toml.Value.StrList(arr) = e.value else {
-                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "platform.mock: expected string array"))
+                    return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "#{e.section}.mock: expected string array"))
                 }
                 mock_files = arr
             } else {
-                return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "unknown key '#{e.key}' in [platform]"))
+                return ManifestResult.Err(diag.make(diag.make_pos(filename, e.line, 0), "unknown key '#{e.key}' in [#{e.section}]"))
             }
         } else if e.section.starts_with("dependencies.") {
             let dep_name: text = e.section[13:]
@@ -249,24 +249,38 @@ fn parse_manifest(filename: text, content: text) -> ManifestResult {
         if entry_file.len() == 0 {
             return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "missing required field 'app.entry'"))
         }
-        if !entry_file.ends_with(".btp") {
-            return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "app.entry must be a '.btp' file"))
+        if !entry_file.ends_with(".p.bt") {
+            return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "app.entry must be a '.p.bt' file"))
         }
         if platform_name.len() == 0 {
             return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "missing required field 'app.platform'"))
         }
     } else if kind_str.eq("platform") {
         kind = PackageKind.Platform
-        if bp.len() == 0 {
-            return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "missing required field 'platform.bp'"))
+        if def_file.len() == 0 {
+            return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "missing required field 'platform.def'"))
+        }
+        if !def_file.ends_with(".platform.bt") {
+            return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "platform.def must be a '.platform.bt' file"))
         }
         if impl_files.len() == 0 {
             return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "'platform.impl' must contain at least one file"))
         }
+    } else if kind_str.eq("effect") {
+        kind = PackageKind.Effect
+        if def_file.len() == 0 {
+            return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "missing required field 'effect.def'"))
+        }
+        if !def_file.ends_with(".effect.bt") {
+            return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "effect.def must be a '.effect.bt' file"))
+        }
+        if impl_files.len() == 0 {
+            return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "'effect.impl' must contain at least one file"))
+        }
     } else if kind_str.eq("lib") {
         kind = PackageKind.Lib
     } else {
-        return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "invalid package.kind '#{kind_str}' (expected 'app', 'lib', or 'platform')"))
+        return ManifestResult.Err(diag.make(diag.make_pos(filename, 0, 0), "invalid package.kind '#{kind_str}' (expected 'app', 'lib', 'platform', or 'effect')"))
     }
 
     return ManifestResult.Ok(Manifest {
@@ -276,7 +290,7 @@ fn parse_manifest(filename: text, content: text) -> ManifestResult {
         kind: kind,
         entry_file: entry_file,
         platform_name: platform_name,
-        bp: bp,
+        def_file: def_file,
         impl_files: impl_files,
         mock_files: mock_files,
         deps: deps[0:dep_cnt],
@@ -293,7 +307,7 @@ fn with_dir(m: Manifest, dir: text) -> Manifest {
         kind: m.kind,
         entry_file: m.entry_file,
         platform_name: m.platform_name,
-        bp: m.bp,
+        def_file: m.def_file,
         impl_files: m.impl_files,
         mock_files: m.mock_files,
         deps: m.deps,
@@ -342,7 +356,7 @@ fn build_graph(root: Manifest, pkgs: Manifest[]) -> GraphResult {
                 packages: pkgs,
             })
         }
-        PackageKind.Lib => {
+        PackageKind.Lib | PackageKind.Effect => {
             return GraphResult.Ok(PackageGraph {
                 root: root,
                 has_platform: false,
@@ -379,8 +393,8 @@ fn entry_path(m: Manifest) -> text {
     return sb.path_join(m.dir, m.entry_file)
 }
 
-fn bp_path(m: Manifest) -> text {
-    return sb.path_join(m.dir, m.bp)
+fn def_path(m: Manifest) -> text {
+    return sb.path_join(m.dir, m.def_file)
 }
 
 fn impl_paths(m: Manifest) -> text[] {

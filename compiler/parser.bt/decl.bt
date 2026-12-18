@@ -14,7 +14,8 @@ use list(T = ast.StructDecl) as struct_list
 use list(T = ast.EnumDecl) as enum_list
 use list(T = ast.FuncSigDecl) as fsig_list
 use list(T = ast.FuncDecl) as func_list
-use list(T = ast.PlatformDecl) as pdecl_list
+use list(T = ast.EffectItem) as eitem_list
+use list(T = ast.EntryDecl) as entry_list
 
 struct TypeRef {
     pos: diag.Pos,
@@ -530,11 +531,11 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
         plat_pos = pt.pos
         plat_name = nt.lit
     }
-    if filename.ends_with(".bh") && plat_name.len() > 0 {
-        self->#fail(plat_pos, "pure header '.bh' cannot declare 'platform' (use '.bhp')")
+    if filename.ends_with(".h.bt") && !filename.ends_with(".ph.bt") && plat_name.len() > 0 {
+        self->#fail(plat_pos, "pure header '.h.bt' cannot declare 'platform' (use '.ph.bt')")
     }
-    if filename.ends_with(".bhp") && plat_name.len() == 0 {
-        self->#fail(diag.make_pos(filename, 1, 1), "platform header '.bhp' must declare 'platform <name>'")
+    if filename.ends_with(".ph.bt") && plat_name.len() == 0 {
+        self->#fail(diag.make_pos(filename, 1, 1), "platform header '.ph.bt' must declare 'platform <name>'")
     }
     let type_params: ast.TypeParamDecl[] = self->#parse_type_param_decls()
     let uses: ast.UseDecl[] = self->#parse_use_decls()
@@ -623,11 +624,14 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
         plat_pos = pt.pos
         plat_name = nt.lit
     }
-    if filename.ends_with(".bt") && plat_name.len() > 0 {
-        self->#fail(plat_pos, "pure source '.bt' cannot declare 'platform' (use '.btp')")
-    }
-    if filename.ends_with(".btp") && plat_name.len() == 0 {
-        self->#fail(diag.make_pos(filename, 1, 1), "platform source '.btp' must declare 'platform <name>'")
+    if filename.ends_with(".p.bt") {
+        if plat_name.len() == 0 {
+            self->#fail(diag.make_pos(filename, 1, 1), "platform source '.p.bt' must declare 'platform <name>'")
+        }
+    } else if filename.ends_with(".bt") && !filename.ends_with(".h.bt") && !filename.ends_with(".ph.bt") && !filename.ends_with(".platform.bt") && !filename.ends_with(".effect.bt") {
+        if plat_name.len() > 0 {
+            self->#fail(plat_pos, "pure source '.bt' cannot declare 'platform' (use '.p.bt')")
+        }
     }
     let uses: ast.UseDecl[] = self->#parse_use_decls()
 
@@ -678,39 +682,26 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
     }
 }
 
-fn Parser.#parse_platform_decl() -> ast.PlatformDecl {
+fn Parser.#parse_effect_item() -> ast.EffectItem {
     let tok: token.Token = self->cur()
     if tok.kind == token.Kind.Type {
         self->#next()
         let name: token.Token = self->#expect(token.Kind.Ident)
         if !self->has_err && self->cur().kind == token.Kind.Assign {
-            return ast.PlatformDecl.RefinedType(self->#parse_refined_type_rest(tok.pos, name.lit))
+            return ast.EffectItem.RefinedType(self->#parse_refined_type_rest(tok.pos, name.lit))
         }
-        return ast.PlatformDecl.OpaqueType(ast.OpaqueTypeDecl { pos: tok.pos, name: name.lit })
+        return ast.EffectItem.OpaqueType(ast.OpaqueTypeDecl { pos: tok.pos, name: name.lit })
     }
     if tok.kind == token.Kind.Effect {
         self->#next()
         let name: token.Token = self->#expect(token.Kind.Ident)
-        return ast.PlatformDecl.Effect(ast.EffectDecl { pos: tok.pos, name: name.lit })
+        return ast.EffectItem.Effect(ast.EffectDecl { pos: tok.pos, name: name.lit })
     }
     if tok.kind == token.Kind.Struct {
-        return ast.PlatformDecl.Struct(self->#parse_struct_decl())
+        return ast.EffectItem.Struct(self->#parse_struct_decl())
     }
     if tok.kind == token.Kind.Enum {
-        return ast.PlatformDecl.Enum(self->#parse_enum_decl())
-    }
-    if tok.kind == token.Kind.Entry {
-        self->#next()
-        self->#expect(token.Kind.Fn)
-        let name: token.Token = self->#expect(token.Kind.Ident)
-        let sig: ast.Signature = self->#parse_signature()
-        let contracts: ast.ContractClause[] = self->#parse_contracts()
-        return ast.PlatformDecl.Entry(ast.EntryDecl {
-            pos: tok.pos,
-            name: name.lit,
-            sig: sig,
-            contracts: contracts,
-        })
+        return ast.EffectItem.Enum(self->#parse_enum_decl())
     }
     if tok.kind == token.Kind.Fn {
         let fn_tok: token.Token = self->#next()
@@ -724,7 +715,7 @@ fn Parser.#parse_platform_decl() -> ast.PlatformDecl {
         let name_tok: token.Token = self->#expect(token.Kind.Ident)
         let sig: ast.Signature = self->#parse_signature()
         let contracts: ast.ContractClause[] = self->#parse_contracts()
-        return ast.PlatformDecl.Operation(ast.OperationDecl {
+        return ast.EffectItem.Operation(ast.OperationDecl {
             pos: fn_tok.pos,
             type_name: type_tok.lit,
             mutate: mutate,
@@ -733,25 +724,68 @@ fn Parser.#parse_platform_decl() -> ast.PlatformDecl {
             contracts: contracts,
         })
     }
-    self->#fail_expected(tok.pos, "platform declaration", tok.kind)
-    return ast.PlatformDecl.OpaqueType(ast.OpaqueTypeDecl { pos: tok.pos, name: "" })
+    if tok.kind == token.Kind.ExternC {
+        self->#next()
+        return ast.EffectItem.ExternC(ast.ExternCDecl { pos: tok.pos, code: tok.lit })
+    }
+    self->#fail_expected(tok.pos, "effect declaration", tok.kind)
+    return ast.EffectItem.OpaqueType(ast.OpaqueTypeDecl { pos: tok.pos, name: "" })
 }
 
-fn Parser.#parse_platform_file(filename: text) -> ast.PlatformFile {
-    let dummy: ast.PlatformDecl = ast.PlatformDecl.OpaqueType(ast.OpaqueTypeDecl {
+fn Parser.#parse_effect_file(filename: text) -> ast.EffectFile {
+    let dummy: ast.EffectItem = ast.EffectItem.OpaqueType(ast.OpaqueTypeDecl {
         pos: diag.make_pos(filename, 0, 0),
         name: "",
     })
-    let mut decls: pdecl_list.List = pdecl_list.make(16, dummy)
+    let mut decls: eitem_list.List = eitem_list.make(16, dummy)
 
     while !self->has_err && self->cur().kind != token.Kind.Eof {
-        let d: ast.PlatformDecl = self->#parse_platform_decl()
+        let d: ast.EffectItem = self->#parse_effect_item()
         self->#expect(token.Kind.Newline)
         decls.#push(d)
     }
 
-    return ast.PlatformFile {
+    return ast.EffectFile {
         filename: filename,
         decls: decls.slice(),
+    }
+}
+
+fn Parser.#parse_platform_file(filename: text) -> ast.PlatformFile {
+    let uses: ast.UseDecl[] = self->#parse_use_decls()
+    let zpos: diag.Pos = diag.make_pos(filename, 0, 0)
+    let empty_c: ast.ContractClause[] = new []
+    let dummy_entry: ast.EntryDecl = ast.EntryDecl {
+        pos: zpos,
+        name: "",
+        sig: dummy_sig(zpos),
+        contracts: empty_c,
+    }
+    let mut entries: entry_list.List = entry_list.make(4, dummy_entry)
+
+    while !self->has_err && self->cur().kind != token.Kind.Eof {
+        let tok: token.Token = self->cur()
+        if tok.kind != token.Kind.Entry {
+            self->#fail_expected(tok.pos, "platform entry declaration ('entry fn')", tok.kind)
+            break
+        }
+        self->#next()
+        self->#expect(token.Kind.Fn)
+        let name: token.Token = self->#expect(token.Kind.Ident)
+        let sig: ast.Signature = self->#parse_signature()
+        let contracts: ast.ContractClause[] = self->#parse_contracts()
+        self->#expect(token.Kind.Newline)
+        entries.#push(ast.EntryDecl {
+            pos: tok.pos,
+            name: name.lit,
+            sig: sig,
+            contracts: contracts,
+        })
+    }
+
+    return ast.PlatformFile {
+        filename: filename,
+        uses: uses,
+        entries: entries.slice(),
     }
 }

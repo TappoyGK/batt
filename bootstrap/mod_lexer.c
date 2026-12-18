@@ -113,6 +113,111 @@ batt_m_lexer_LexResult batt_m_lexer_lex(batt_arena *arena, batt_text filename, b
                 col = batt_add_i64(col, INT64_C(1));
             }
             batt_text lit = batt_text_sub(src, start, true, i);
+            if (batt_text_eq(lit, BATT_TEXT("extern"))) {
+                int64_t j = i;
+                int64_t jcol = col;
+                while ((j < n) && ((batt_text_byte(src, j) == (uint8_t)32) || (batt_text_byte(src, j) == (uint8_t)9))) {
+                    j = batt_add_i64(j, INT64_C(1));
+                    jcol = batt_add_i64(jcol, INT64_C(1));
+                }
+                if (((j < n) && (batt_text_byte(src, j) == (uint8_t)67)) && ((batt_add_i64(j, INT64_C(1)) >= n) || (!batt_m_lexer_fn_is_letter(arena, batt_text_byte(src, batt_add_i64(j, INT64_C(1)))) && !batt_m_lexer_fn_is_digit(arena, batt_text_byte(src, batt_add_i64(j, INT64_C(1))))))) {
+                    j = batt_add_i64(j, INT64_C(1));
+                    jcol = batt_add_i64(jcol, INT64_C(1));
+                    while ((j < n) && ((batt_text_byte(src, j) == (uint8_t)32) || (batt_text_byte(src, j) == (uint8_t)9))) {
+                        j = batt_add_i64(j, INT64_C(1));
+                        jcol = batt_add_i64(jcol, INT64_C(1));
+                    }
+                    if ((j < n) && (batt_text_byte(src, j) == (uint8_t)123)) {
+                        j = batt_add_i64(j, INT64_C(1));
+                        jcol = batt_add_i64(jcol, INT64_C(1));
+                        int64_t body_start = j;
+                        int64_t depth = INT64_C(1);
+                        int64_t jline = line;
+                        while ((j < n) && (depth > INT64_C(0))) {
+                            uint8_t c = batt_text_byte(src, j);
+                            if (c == (uint8_t)13) {
+                                if ((batt_add_i64(j, INT64_C(1)) < n) && (batt_text_byte(src, batt_add_i64(j, INT64_C(1))) == (uint8_t)10)) {
+                                    j = batt_add_i64(j, INT64_C(2));
+                                    jline = batt_add_i64(jline, INT64_C(1));
+                                    jcol = INT64_C(1);
+                                } else {
+                                    return (batt_m_lexer_LexResult){ .tag = batt_m_lexer_LexResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, jline, jcol), BATT_TEXT("standalone CR is not allowed")) } };
+                                }
+                            } else if (c == (uint8_t)10) {
+                                j = batt_add_i64(j, INT64_C(1));
+                                jline = batt_add_i64(jline, INT64_C(1));
+                                jcol = INT64_C(1);
+                            } else if (((c == (uint8_t)47) && (batt_add_i64(j, INT64_C(1)) < n)) && (batt_text_byte(src, batt_add_i64(j, INT64_C(1))) == (uint8_t)47)) {
+                                j = batt_add_i64(j, INT64_C(2));
+                                jcol = batt_add_i64(jcol, INT64_C(2));
+                                while (((j < n) && (batt_text_byte(src, j) != (uint8_t)10)) && (batt_text_byte(src, j) != (uint8_t)13)) {
+                                    j = batt_add_i64(j, INT64_C(1));
+                                    jcol = batt_add_i64(jcol, INT64_C(1));
+                                }
+                            } else if (((c == (uint8_t)47) && (batt_add_i64(j, INT64_C(1)) < n)) && (batt_text_byte(src, batt_add_i64(j, INT64_C(1))) == (uint8_t)42)) {
+                                j = batt_add_i64(j, INT64_C(2));
+                                jcol = batt_add_i64(jcol, INT64_C(2));
+                                while ((batt_add_i64(j, INT64_C(1)) < n) && !((batt_text_byte(src, j) == (uint8_t)42) && (batt_text_byte(src, batt_add_i64(j, INT64_C(1))) == (uint8_t)47))) {
+                                    if (batt_text_byte(src, j) == (uint8_t)10) {
+                                        j = batt_add_i64(j, INT64_C(1));
+                                        jline = batt_add_i64(jline, INT64_C(1));
+                                        jcol = INT64_C(1);
+                                    } else {
+                                        j = batt_add_i64(j, INT64_C(1));
+                                        jcol = batt_add_i64(jcol, INT64_C(1));
+                                    }
+                                }
+                                if (batt_add_i64(j, INT64_C(1)) < n) {
+                                    j = batt_add_i64(j, INT64_C(2));
+                                    jcol = batt_add_i64(jcol, INT64_C(2));
+                                }
+                            } else if ((c == (uint8_t)34) || (c == (uint8_t)39)) {
+                                uint8_t q = c;
+                                j = batt_add_i64(j, INT64_C(1));
+                                jcol = batt_add_i64(jcol, INT64_C(1));
+                                while ((j < n) && (batt_text_byte(src, j) != q)) {
+                                    if ((batt_text_byte(src, j) == (uint8_t)92) && (batt_add_i64(j, INT64_C(1)) < n)) {
+                                        j = batt_add_i64(j, INT64_C(2));
+                                        jcol = batt_add_i64(jcol, INT64_C(2));
+                                    } else if (batt_text_byte(src, j) == (uint8_t)10) {
+                                        j = batt_add_i64(j, INT64_C(1));
+                                        jline = batt_add_i64(jline, INT64_C(1));
+                                        jcol = INT64_C(1);
+                                    } else {
+                                        j = batt_add_i64(j, INT64_C(1));
+                                        jcol = batt_add_i64(jcol, INT64_C(1));
+                                    }
+                                }
+                                if (j < n) {
+                                    j = batt_add_i64(j, INT64_C(1));
+                                    jcol = batt_add_i64(jcol, INT64_C(1));
+                                }
+                            } else if (c == (uint8_t)123) {
+                                depth = batt_add_i64(depth, INT64_C(1));
+                                j = batt_add_i64(j, INT64_C(1));
+                                jcol = batt_add_i64(jcol, INT64_C(1));
+                            } else if (c == (uint8_t)125) {
+                                depth = batt_sub_i64(depth, INT64_C(1));
+                                j = batt_add_i64(j, INT64_C(1));
+                                jcol = batt_add_i64(jcol, INT64_C(1));
+                            } else {
+                                j = batt_add_i64(j, INT64_C(1));
+                                jcol = batt_add_i64(jcol, INT64_C(1));
+                            }
+                        }
+                        if (depth != INT64_C(0)) {
+                            return (batt_m_lexer_LexResult){ .tag = batt_m_lexer_LexResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, p, BATT_TEXT("unterminated extern C block")) } };
+                        }
+                        batt_text raw_c = batt_text_sub(src, body_start, true, batt_sub_i64(j, INT64_C(1)));
+                        i = j;
+                        line = jline;
+                        col = jcol;
+                        batt_m_list__T_token_Token_List_push(arena, &tokens, (batt_m_token_Token){ .kind = batt_m_token_Kind_ExternC, .lit = raw_c, .pos = p });
+                        line_has_token = true;
+                        continue;
+                    }
+                }
+            }
             batt_m_list__T_token_Token_List_push(arena, &tokens, (batt_m_token_Token){ .kind = batt_m_token_lookup_ident(arena, lit), .lit = lit, .pos = p });
             line_has_token = true;
             continue;

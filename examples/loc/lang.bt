@@ -1,5 +1,5 @@
 fn detect(path: text) -> Lang {
-    if path.ends_with(".bt") || path.ends_with(".btp") || path.ends_with(".bh") || path.ends_with(".bhp") || path.ends_with(".bp") {
+    if path.ends_with(".bt") {
         return Lang.Batt
     }
     if path.ends_with(".go") {

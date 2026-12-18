@@ -160,3 +160,19 @@ fn parse_platform(filename: text, src: text) -> ParsePlatformResult {
         }
     }
 }
+
+fn parse_effect(filename: text, src: text) -> ParseEffectResult {
+    match lexer.lex(filename, src) {
+        lexer.LexResult.Err(d) => {
+            return ParseEffectResult.Err(d)
+        }
+        lexer.LexResult.Ok(toks) => {
+            let mut p: Parser = make_parser(toks)
+            let ef: ast.EffectFile = p.#parse_effect_file(filename)
+            if p.has_err {
+                return ParseEffectResult.Err(p.err)
+            }
+            return ParseEffectResult.Ok(ef)
+        }
+    }
+}

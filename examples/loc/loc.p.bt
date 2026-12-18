@@ -2,7 +2,7 @@ platform loc
 use lang
 use counter as cnt
 
-fn record_file(counts: mut FileCount[], stats: mut FileStats[], idx: lang.LangIdx, st: FileStats)
+fn record_file(counts: mut loc_io.FileCount[], stats: mut loc_io.FileStats[], idx: lang.LangIdx, st: loc_io.FileStats)
     requires counts.len() == 5 && stats.len() == 5
     requires counts[idx] <= 1000000000
     requires stats[idx].code <= 1000000000 && st.code <= 1000000000
@@ -13,38 +13,38 @@ fn record_file(counts: mut FileCount[], stats: mut FileStats[], idx: lang.LangId
     stats[idx] = cnt.add_stats(stats[idx], st)
 }
 
-fn loc_main(cli: mut Cli*, fs: mut Fs*;) -> LocStatus {
-    let argc: ArgCount = cli->arg_count()
+fn loc_main(cli: mut loc_io.Cli*, fs: mut loc_io.Fs*;) -> loc_io.LocStatus {
+    let argc: loc_io.ArgCount = cli->arg_count()
     if argc == 0 {
         cli->#eprintln("usage: loc <file-or-dir>...")
-        return LocStatus.UsageError
+        return loc_io.LocStatus.UsageError
     }
 
     let names: text[] = new ["batt", "Go", "C", "Markdown", "Other"]
-    let file_counts: mut FileCount[] = new [0; 5]
-    let stats_list: mut FileStats[] = new [cnt.zero_stats(); 5]
+    let file_counts: mut loc_io.FileCount[] = new [0; 5]
+    let stats_list: mut loc_io.FileStats[] = new [cnt.zero_stats(); 5]
 
     let mut failed: bool = false
-    let mut arg_i: ArgIndex = 0
+    let mut arg_i: loc_io.ArgIndex = 0
     while arg_i < argc {
         let target: text = cli->arg(arg_i)
-        let nfiles: FileCount = fs->#collect(target)
-        let mut fi: ArgIndex = 0
+        let nfiles: loc_io.FileCount = fs->#collect(target)
+        let mut fi: loc_io.ArgIndex = 0
         while fi < nfiles {
             arena {
                 let path: text = fs->collected_path(fi)
                 let l: lang.Lang = lang.detect(path)
                 match fs->#read_file(path) {
-                    ReadResult.Ok(content) => {
-                        let st: FileStats = cnt.count_file(content, l)
+                    loc_io.ReadResult.Ok(content) => {
+                        let st: loc_io.FileStats = cnt.count_file(content, l)
                         let idx: lang.LangIdx = lang.to_index(l)
                         record_file(#file_counts, #stats_list, idx, st)
                     }
-                    ReadResult.NotFound => {
+                    loc_io.ReadResult.NotFound => {
                         cli->#eprintln("error: file not found")
                         failed = true
                     }
-                    ReadResult.IoError => {
+                    loc_io.ReadResult.IoError => {
                         cli->#eprintln("error: failed to read file")
                         failed = true
                     }
@@ -56,8 +56,8 @@ fn loc_main(cli: mut Cli*, fs: mut Fs*;) -> LocStatus {
     }
 
     cli->#print_header()
-    let mut total_files: FileCount = 0
-    let mut total_stats: FileStats = cnt.zero_stats()
+    let mut total_files: loc_io.FileCount = 0
+    let mut total_stats: loc_io.FileStats = cnt.zero_stats()
     let mut i: i64 = 0
     while i < 5 {
         if file_counts[i] > 0 {
@@ -70,7 +70,7 @@ fn loc_main(cli: mut Cli*, fs: mut Fs*;) -> LocStatus {
     cli->#print_stats("Total", total_files, total_stats)
 
     if failed {
-        return LocStatus.IoError
+        return loc_io.LocStatus.IoError
     }
-    return LocStatus.Ok
+    return loc_io.LocStatus.Ok
 }

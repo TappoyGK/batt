@@ -521,14 +521,11 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
             ast.Expr.Selector(inner) => {
                 if !inner.arrow && !inner.mutate {
                     if let ast.Expr.Ident(mod_id) = *inner.x {
-                        let mi: i64 = self->find_use_mod(mod_id.name)
-                        if mi >= 0 {
-                            let tid: i64 = self->find_type_in_ids(self->prog.modules[mi].pub_type_ids, inner.name)
-                            if tid >= 0 {
-                                let k: checker.TypeKind = self->prog.types[tid].kind
-                                if k == checker.TypeKind.IntEnum || k == checker.TypeKind.TaggedEnum {
-                                    return self->#emit_enum_sel(tid, e.name)
-                                }
+                        let tid: i64 = self->lookup_type_id(mod_id.name, inner.name)
+                        if tid >= 0 {
+                            let k: checker.TypeKind = self->prog.types[tid].kind
+                            if k == checker.TypeKind.IntEnum || k == checker.TypeKind.TaggedEnum {
+                                return self->#emit_enum_sel(tid, e.name)
                             }
                         }
                     }
@@ -632,12 +629,9 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                     ast.Expr.Selector(inner) => {
                         if !inner.arrow && !inner.mutate {
                             if let ast.Expr.Ident(mod_id) = *inner.x {
-                                let mi: i64 = self->find_use_mod(mod_id.name)
-                                if mi >= 0 {
-                                    let tid: i64 = self->find_type_in_ids(self->prog.modules[mi].pub_type_ids, inner.name)
-                                    if tid >= 0 && self->prog.types[tid].kind == checker.TypeKind.TaggedEnum {
-                                        return self->#emit_variant_call(call, tid, sel.name)
-                                    }
+                                let tid: i64 = self->lookup_type_id(mod_id.name, inner.name)
+                                if tid >= 0 && self->prog.types[tid].kind == checker.TypeKind.TaggedEnum {
+                                    return self->#emit_variant_call(call, tid, sel.name)
                                 }
                             }
                         }
@@ -746,12 +740,11 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
             let b: mut sb.StrBuf* = new sb.make()
             if wrapped {
                 b->#push_text("_batt_call_")
-                b->#push_text(nt.name)
+                b->#push_text(nt.slice_key)
                 b->#push_byte('_')
                 b->#push_text(op.name)
             } else {
-                b->#push_text("batt_")
-                b->#push_text(nt.name)
+                b->#push_text(nt.cname)
                 b->#push_byte('_')
                 b->#push_text(op.name)
             }

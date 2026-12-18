@@ -1,0 +1,235 @@
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE 1
+
+#include "eff_proc.h"
+
+#include <errno.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+struct batt_proc_Proc {
+    int unused;
+};
+
+static char *proc_text_to_cstr(batt_text t) {
+    char *buf = (char *)malloc(t.len + 1);
+    if (buf == nullptr) {
+        return nullptr;
+    }
+    if (t.len > 0) {
+        memcpy(buf, t.ptr, t.len);
+    }
+    buf[t.len] = '\0';
+    return buf;
+}
+
+batt_proc_Proc *batt_proc_create() {
+    batt_proc_Proc *proc = (batt_proc_Proc *)calloc(1, sizeof(batt_proc_Proc));
+    if (proc == nullptr) {
+        abort();
+    }
+    return proc;
+}
+
+void batt_proc_destroy(batt_proc_Proc *proc) {
+    free(proc);
+}
+
+typedef struct {
+    uint8_t *data;
+    size_t len;
+    size_t cap;
+} dyn_buf;
+
+static void dyn_buf_append(dyn_buf *b, const uint8_t *src, size_t n) {
+    if (n == 0) {
+        return;
+    }
+    if (b->len + n > b->cap) {
+        size_t next_cap = b->cap == 0 ? 1024 : b->cap * 2;
+        while (next_cap < b->len + n) {
+            next_cap *= 2;
+        }
+        uint8_t *next = (uint8_t *)realloc(b->data, next_cap);
+        if (next == nullptr) {
+            return;
+        }
+        b->data = next;
+        b->cap = next_cap;
+    }
+    memcpy(b->data + b->len, src, n);
+    b->len += n;
+}
+
+static char **argv_from_slice(batt_slice_text argv) {
+    char **out = (char **)calloc(argv.len + 1, sizeof(char *));
+    if (out == nullptr) {
+        return nullptr;
+    }
+    for (size_t i = 0; i < argv.len; i++) {
+        out[i] = proc_text_to_cstr(argv.ptr[i]);
+        if (out[i] == nullptr) {
+            for (size_t j = 0; j < i; j++) {
+                free(out[j]);
+            }
+            free((void *)out);
+            return nullptr;
+        }
+    }
+    out[argv.len] = nullptr;
+    return out;
+}
+
+static void argv_free(char **argv, size_t len) {
+    if (argv == nullptr) {
+        return;
+    }
+    for (size_t i = 0; i < len; i++) {
+        free(argv[i]);
+    }
+    free((void *)argv);
+}
+
+batt_proc_ProcOutput batt_proc_Proc_exec(batt_arena *arena, batt_proc_Proc *, batt_slice_text argv) {
+    batt_proc_ProcOutput fail = { .exit_code = -1, .out = BATT_TEXT(""), .err = BATT_TEXT("") };
+    if (argv.len == 0) {
+        return fail;
+    }
+    char **cargv = argv_from_slice(argv);
+    if (cargv == nullptr) {
+        return fail;
+    }
+    int out_pipe[2];
+    int err_pipe[2];
+    if (pipe(out_pipe) != 0) {
+        argv_free(cargv, argv.len);
+        return fail;
+    }
+    if (pipe(err_pipe) != 0) {
+        close(out_pipe[0]);
+        close(out_pipe[1]);
+        argv_free(cargv, argv.len);
+        return fail;
+    }
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(out_pipe[0]);
+        close(out_pipe[1]);
+        close(err_pipe[0]);
+        close(err_pipe[1]);
+        argv_free(cargv, argv.len);
+        return fail;
+    }
+    if (pid == 0) {
+        dup2(out_pipe[1], STDOUT_FILENO);
+        dup2(err_pipe[1], STDERR_FILENO);
+        close(out_pipe[0]);
+        close(out_pipe[1]);
+        close(err_pipe[0]);
+        close(err_pipe[1]);
+        execvp(cargv[0], cargv);
+        _exit(127);
+    }
+    close(out_pipe[1]);
+    close(err_pipe[1]);
+    argv_free(cargv, argv.len);
+
+    dyn_buf obuf = {0};
+    dyn_buf ebuf = {0};
+    struct pollfd pfds[2];
+    pfds[0].fd = out_pipe[0];
+    pfds[0].events = POLLIN;
+    pfds[1].fd = err_pipe[0];
+    pfds[1].events = POLLIN;
+    int open_cnt = 2;
+    uint8_t chunk[4096];
+
+    while (open_cnt > 0) {
+        int ready = poll(pfds, 2, -1);
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            break;
+        }
+        for (int i = 0; i < 2; i++) {
+            if (pfds[i].fd < 0) {
+                continue;
+            }
+            if (((unsigned int)pfds[i].revents & (unsigned int)(POLLIN | POLLHUP | POLLERR)) != 0U) {
+                ssize_t n = read(pfds[i].fd, chunk, sizeof(chunk));
+                if (n > 0) {
+                    dyn_buf_append(i == 0 ? &obuf : &ebuf, chunk, (size_t)n);
+                } else if (n == 0 || errno != EINTR) {
+                    close(pfds[i].fd);
+                    pfds[i].fd = -1;
+                    open_cnt--;
+                }
+            }
+        }
+    }
+    if (pfds[0].fd >= 0) {
+        close(pfds[0].fd);
+    }
+    if (pfds[1].fd >= 0) {
+        close(pfds[1].fd);
+    }
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    int64_t code = -1;
+    if (WIFEXITED(status)) {
+        code = (int64_t)WEXITSTATUS(status);
+    } else if (WIFSIGNALED(status)) {
+        code = (int64_t)128 + (int64_t)WTERMSIG(status);
+    }
+
+    batt_text out_t = obuf.len > 0 ? batt_arena_copy_text(arena, obuf.data, obuf.len) : BATT_TEXT("");
+    batt_text err_t = ebuf.len > 0 ? batt_arena_copy_text(arena, ebuf.data, ebuf.len) : BATT_TEXT("");
+    free(obuf.data);
+    free(ebuf.data);
+    return (batt_proc_ProcOutput){
+        .exit_code = code,
+        .out = out_t,
+        .err = err_t,
+    };
+}
+
+int64_t batt_proc_Proc_run_passthrough(batt_arena *, batt_proc_Proc *, batt_slice_text argv) {
+    if (argv.len == 0) {
+        return -1;
+    }
+    char **cargv = argv_from_slice(argv);
+    if (cargv == nullptr) {
+        return -1;
+    }
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid = fork();
+    if (pid < 0) {
+        argv_free(cargv, argv.len);
+        return -1;
+    }
+    if (pid == 0) {
+        execvp(cargv[0], cargv);
+        _exit(127);
+    }
+    argv_free(cargv, argv.len);
+
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    if (WIFEXITED(status)) {
+        return (int64_t)WEXITSTATUS(status);
+    }
+    if (WIFSIGNALED(status)) {
+        return (int64_t)128 + (int64_t)WTERMSIG(status);
+    }
+    return -1;
+}

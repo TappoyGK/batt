@@ -1,0 +1,17 @@
+effect Proc
+
+struct ProcOutput {
+    exit_code: i64,
+    out: text,
+    err: text,
+}
+
+fn Proc.#exec(argv: text[]) -> ProcOutput
+    requires argv.len() > 0
+fn Proc.#run_passthrough(argv: text[]) -> i64
+    requires argv.len() > 0
+
+extern C {
+    batt_proc_Proc *batt_proc_create();
+    void batt_proc_destroy(batt_proc_Proc *proc);
+}

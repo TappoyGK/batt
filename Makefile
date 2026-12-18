@@ -5,7 +5,8 @@ BATT ?= $(BUILD_DIR)/batt
 CLANG_TIDY ?= $(shell command -v clang-tidy 2>/dev/null || (command -v brew >/dev/null 2>&1 && echo "$$(brew --prefix llvm)/bin/clang-tidy"))
 CPPCHECK ?= $(shell command -v cppcheck 2>/dev/null)
 
-COMPILER_SRCS := $(wildcard compiler/batt.toml compiler/*.bh compiler/*.bhp compiler/*.bt compiler/*.btp compiler/*/*.bt compiler/*/*.btp compiler/assets/* platforms/sys/* platforms/sys/impl/*)
+COMPILER_SRCS := $(wildcard compiler/batt.toml compiler/*.bt compiler/*/*.bt compiler/assets/* effects/*/* effects/*/*/* platforms/sys/* platforms/sys/impl/*)
+EFFECT_SRCS := effects/cli/impl/cli.c effects/fs/impl/fs.c effects/proc/impl/proc.c effects/env/impl/env.c
 BOOTSTRAP_SRCS := $(wildcard bootstrap/*.c)
 BOOTSTRAP_HDRS := $(wildcard bootstrap/*.h bootstrap/embeds/*)
 
@@ -17,8 +18,8 @@ $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
 # Stage 0: build seed compiler directly from checked-in C23 bootstrap sources (no Go needed)
-$(BUILD_DIR)/batt_stage0: $(BOOTSTRAP_SRCS) $(BOOTSTRAP_HDRS) platforms/sys/impl/sys.c | $(BUILD_DIR)
-	$(CC) $(CFLAGS) -I bootstrap $(BOOTSTRAP_SRCS) platforms/sys/impl/sys.c -o $@
+$(BUILD_DIR)/batt_stage0: $(BOOTSTRAP_SRCS) $(BOOTSTRAP_HDRS) $(EFFECT_SRCS) platforms/sys/impl/sys.c | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -I bootstrap $(BOOTSTRAP_SRCS) $(EFFECT_SRCS) platforms/sys/impl/sys.c -o $@
 
 # Real file target: only rebuilds tmp/batt when compiler/ or platforms/sys/ changes
 $(BATT): $(BUILD_DIR)/batt_stage0 $(COMPILER_SRCS)
@@ -42,16 +43,16 @@ selfhost: $(BATT)
 test: $(BATT)
 	bash tests/run_tests.sh $(BATT)
 
-# Run C23 linters (clang-tidy + cppcheck) on bootstrap/ and platforms/sys/impl/sys.c
+# Run C23 linters (clang-tidy + cppcheck) on bootstrap/, effects/, and platforms/sys/impl/sys.c
 lint:
 	@test -x "$(CLANG_TIDY)" || { echo "error: clang-tidy not found (install llvm)"; exit 1; }
 	@test -x "$(CPPCHECK)" || { echo "error: cppcheck not found (install cppcheck)"; exit 1; }
-	"$(CLANG_TIDY)" $(BOOTSTRAP_SRCS) platforms/sys/impl/sys.c -- -std=c23 -I bootstrap
-	"$(CPPCHECK)" --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I bootstrap $(BOOTSTRAP_SRCS) platforms/sys/impl/sys.c
-	"$(CPPCHECK)" --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I bootstrap platforms/sys/impl/sys.c
+	"$(CLANG_TIDY)" $(BOOTSTRAP_SRCS) $(EFFECT_SRCS) platforms/sys/impl/sys.c -- -std=c23 -I bootstrap
+	"$(CPPCHECK)" --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I bootstrap $(BOOTSTRAP_SRCS) $(EFFECT_SRCS) platforms/sys/impl/sys.c
+	"$(CPPCHECK)" --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I bootstrap $(EFFECT_SRCS) platforms/sys/impl/sys.c
 
 # Count repository lines of code using examples/loc
-LOC_TARGETS ?= compiler platforms examples docs tests CHANGELOG.md Makefile
+LOC_TARGETS ?= compiler effects platforms examples docs tests CHANGELOG.md Makefile
 loc: $(BATT)
 	$(BATT) run examples/loc -- $(LOC_TARGETS)
 

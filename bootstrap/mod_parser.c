@@ -17,7 +17,8 @@
 #include "mod_list__T_ast_EnumDecl.h"
 #include "mod_list__T_ast_FuncSigDecl.h"
 #include "mod_list__T_ast_FuncDecl.h"
-#include "mod_list__T_ast_PlatformDecl.h"
+#include "mod_list__T_ast_EffectItem.h"
+#include "mod_list__T_ast_EntryDecl.h"
 #include "mod_list__T_text.h"
 #include "mod_list__T_ast_Expr.h"
 #include "mod_list__T_ast_FieldInit.h"
@@ -74,7 +75,8 @@ static batt_m_ast_EnumDecl batt_m_parser_Parser_parse_enum_decl(batt_arena *aren
 static batt_m_ast_FuncDecl batt_m_parser_Parser_parse_func_decl(batt_arena *arena, batt_m_parser_Parser *self);
 static batt_m_ast_HeaderFile batt_m_parser_Parser_parse_header_file(batt_arena *arena, batt_m_parser_Parser *self, batt_text filename);
 static batt_m_ast_SourceFile batt_m_parser_Parser_parse_source_file(batt_arena *arena, batt_m_parser_Parser *self, batt_text filename);
-static batt_m_ast_PlatformDecl batt_m_parser_Parser_parse_platform_decl(batt_arena *arena, batt_m_parser_Parser *self);
+static batt_m_ast_EffectItem batt_m_parser_Parser_parse_effect_item(batt_arena *arena, batt_m_parser_Parser *self);
+static batt_m_ast_EffectFile batt_m_parser_Parser_parse_effect_file(batt_arena *arena, batt_m_parser_Parser *self, batt_text filename);
 static batt_m_ast_PlatformFile batt_m_parser_Parser_parse_platform_file(batt_arena *arena, batt_m_parser_Parser *self, batt_text filename);
 static const batt_m_ast_Expr * batt_m_parser_Parser_parse_expr(batt_arena *arena, batt_m_parser_Parser *self);
 static const batt_m_ast_Expr * batt_m_parser_Parser_parse_expr_no_struct_lit(batt_arena *arena, batt_m_parser_Parser *self);
@@ -196,6 +198,27 @@ batt_m_parser_ParsePlatformResult batt_m_parser_parse_platform(batt_arena *arena
                 return (batt_m_parser_ParsePlatformResult){ .tag = batt_m_parser_ParsePlatformResult_tag_Err, .data = { .Err = p.err } };
             }
             return (batt_m_parser_ParsePlatformResult){ .tag = batt_m_parser_ParsePlatformResult_tag_Ok, .data = { .Ok = pf } };
+        }
+        }
+    }
+}
+
+batt_m_parser_ParseEffectResult batt_m_parser_parse_effect(batt_arena *arena, batt_text filename, batt_text src) {
+    {
+        batt_m_lexer_LexResult _batt_m_3 = batt_m_lexer_lex(arena, filename, src);
+        switch (_batt_m_3.tag) {
+        case batt_m_lexer_LexResult_tag_Err: {
+            batt_m_diag_Diag d = _batt_m_3.data.Err;
+            return (batt_m_parser_ParseEffectResult){ .tag = batt_m_parser_ParseEffectResult_tag_Err, .data = { .Err = d } };
+        }
+        case batt_m_lexer_LexResult_tag_Ok: {
+            batt_slice_m_token_Token toks = _batt_m_3.data.Ok;
+            batt_m_parser_Parser p = batt_m_parser_fn_make_parser(arena, toks);
+            batt_m_ast_EffectFile ef = batt_m_parser_Parser_parse_effect_file(arena, &p, filename);
+            if (p.has_err) {
+                return (batt_m_parser_ParseEffectResult){ .tag = batt_m_parser_ParseEffectResult_tag_Err, .data = { .Err = p.err } };
+            }
+            return (batt_m_parser_ParseEffectResult){ .tag = batt_m_parser_ParseEffectResult_tag_Ok, .data = { .Ok = ef } };
         }
         }
     }
@@ -700,11 +723,11 @@ static batt_m_ast_HeaderFile batt_m_parser_Parser_parse_header_file(batt_arena *
         plat_pos = pt.pos;
         plat_name = nt.lit;
     }
-    if (batt_text_ends_with(filename, BATT_TEXT(".bh")) && (batt_text_len(plat_name) > INT64_C(0))) {
-        batt_m_parser_Parser_fail(arena, self, plat_pos, BATT_TEXT("pure header '.bh' cannot declare 'platform' (use '.bhp')"));
+    if ((batt_text_ends_with(filename, BATT_TEXT(".h.bt")) && !batt_text_ends_with(filename, BATT_TEXT(".ph.bt"))) && (batt_text_len(plat_name) > INT64_C(0))) {
+        batt_m_parser_Parser_fail(arena, self, plat_pos, BATT_TEXT("pure header '.h.bt' cannot declare 'platform' (use '.ph.bt')"));
     }
-    if (batt_text_ends_with(filename, BATT_TEXT(".bhp")) && (batt_text_len(plat_name) == INT64_C(0))) {
-        batt_m_parser_Parser_fail(arena, self, batt_m_diag_make_pos(arena, filename, INT64_C(1), INT64_C(1)), BATT_TEXT("platform header '.bhp' must declare 'platform <name>'"));
+    if (batt_text_ends_with(filename, BATT_TEXT(".ph.bt")) && (batt_text_len(plat_name) == INT64_C(0))) {
+        batt_m_parser_Parser_fail(arena, self, batt_m_diag_make_pos(arena, filename, INT64_C(1), INT64_C(1)), BATT_TEXT("platform header '.ph.bt' must declare 'platform <name>'"));
     }
     batt_slice_m_ast_TypeParamDecl type_params = batt_m_parser_Parser_parse_type_param_decls(arena, self);
     batt_slice_m_ast_UseDecl uses = batt_m_parser_Parser_parse_use_decls(arena, self);
@@ -772,11 +795,14 @@ static batt_m_ast_SourceFile batt_m_parser_Parser_parse_source_file(batt_arena *
         plat_pos = pt.pos;
         plat_name = nt.lit;
     }
-    if (batt_text_ends_with(filename, BATT_TEXT(".bt")) && (batt_text_len(plat_name) > INT64_C(0))) {
-        batt_m_parser_Parser_fail(arena, self, plat_pos, BATT_TEXT("pure source '.bt' cannot declare 'platform' (use '.btp')"));
-    }
-    if (batt_text_ends_with(filename, BATT_TEXT(".btp")) && (batt_text_len(plat_name) == INT64_C(0))) {
-        batt_m_parser_Parser_fail(arena, self, batt_m_diag_make_pos(arena, filename, INT64_C(1), INT64_C(1)), BATT_TEXT("platform source '.btp' must declare 'platform <name>'"));
+    if (batt_text_ends_with(filename, BATT_TEXT(".p.bt"))) {
+        if (batt_text_len(plat_name) == INT64_C(0)) {
+            batt_m_parser_Parser_fail(arena, self, batt_m_diag_make_pos(arena, filename, INT64_C(1), INT64_C(1)), BATT_TEXT("platform source '.p.bt' must declare 'platform <name>'"));
+        }
+    } else if ((((batt_text_ends_with(filename, BATT_TEXT(".bt")) && !batt_text_ends_with(filename, BATT_TEXT(".h.bt"))) && !batt_text_ends_with(filename, BATT_TEXT(".ph.bt"))) && !batt_text_ends_with(filename, BATT_TEXT(".platform.bt"))) && !batt_text_ends_with(filename, BATT_TEXT(".effect.bt"))) {
+        if (batt_text_len(plat_name) > INT64_C(0)) {
+            batt_m_parser_Parser_fail(arena, self, plat_pos, BATT_TEXT("pure source '.bt' cannot declare 'platform' (use '.p.bt')"));
+        }
     }
     batt_slice_m_ast_UseDecl uses = batt_m_parser_Parser_parse_use_decls(arena, self);
     batt_m_diag_Pos zpos = batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0));
@@ -814,34 +840,26 @@ static batt_m_ast_SourceFile batt_m_parser_Parser_parse_source_file(batt_arena *
     return (batt_m_ast_SourceFile){ .filename = filename, .platform_pos = plat_pos, .platform_name = plat_name, .uses = uses, .types = batt_m_list__T_ast_RefinedTypeDecl_List_slice(arena, &types), .structs = batt_m_list__T_ast_StructDecl_List_slice(arena, &structs), .enums = batt_m_list__T_ast_EnumDecl_List_slice(arena, &enums), .funcs = batt_m_list__T_ast_FuncDecl_List_slice(arena, &funcs) };
 }
 
-static batt_m_ast_PlatformDecl batt_m_parser_Parser_parse_platform_decl(batt_arena *arena, batt_m_parser_Parser *self) {
+static batt_m_ast_EffectItem batt_m_parser_Parser_parse_effect_item(batt_arena *arena, batt_m_parser_Parser *self) {
     batt_m_token_Token tok = batt_m_parser_Parser_cur(arena, self);
     if (tok.kind == batt_m_token_Kind_Type) {
         batt_m_parser_Parser_next(arena, self);
         batt_m_token_Token name = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
         if (!self->has_err && (batt_m_parser_Parser_cur(arena, self).kind == batt_m_token_Kind_Assign)) {
-            return (batt_m_ast_PlatformDecl){ .tag = batt_m_ast_PlatformDecl_tag_RefinedType, .data = { .RefinedType = batt_m_parser_Parser_parse_refined_type_rest(arena, self, tok.pos, name.lit) } };
+            return (batt_m_ast_EffectItem){ .tag = batt_m_ast_EffectItem_tag_RefinedType, .data = { .RefinedType = batt_m_parser_Parser_parse_refined_type_rest(arena, self, tok.pos, name.lit) } };
         }
-        return (batt_m_ast_PlatformDecl){ .tag = batt_m_ast_PlatformDecl_tag_OpaqueType, .data = { .OpaqueType = (batt_m_ast_OpaqueTypeDecl){ .pos = tok.pos, .name = name.lit } } };
+        return (batt_m_ast_EffectItem){ .tag = batt_m_ast_EffectItem_tag_OpaqueType, .data = { .OpaqueType = (batt_m_ast_OpaqueTypeDecl){ .pos = tok.pos, .name = name.lit } } };
     }
     if (tok.kind == batt_m_token_Kind_Effect) {
         batt_m_parser_Parser_next(arena, self);
         batt_m_token_Token name = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
-        return (batt_m_ast_PlatformDecl){ .tag = batt_m_ast_PlatformDecl_tag_Effect, .data = { .Effect = (batt_m_ast_EffectDecl){ .pos = tok.pos, .name = name.lit } } };
+        return (batt_m_ast_EffectItem){ .tag = batt_m_ast_EffectItem_tag_Effect, .data = { .Effect = (batt_m_ast_EffectDecl){ .pos = tok.pos, .name = name.lit } } };
     }
     if (tok.kind == batt_m_token_Kind_Struct) {
-        return (batt_m_ast_PlatformDecl){ .tag = batt_m_ast_PlatformDecl_tag_Struct, .data = { .Struct = batt_m_parser_Parser_parse_struct_decl(arena, self) } };
+        return (batt_m_ast_EffectItem){ .tag = batt_m_ast_EffectItem_tag_Struct, .data = { .Struct = batt_m_parser_Parser_parse_struct_decl(arena, self) } };
     }
     if (tok.kind == batt_m_token_Kind_Enum) {
-        return (batt_m_ast_PlatformDecl){ .tag = batt_m_ast_PlatformDecl_tag_Enum, .data = { .Enum = batt_m_parser_Parser_parse_enum_decl(arena, self) } };
-    }
-    if (tok.kind == batt_m_token_Kind_Entry) {
-        batt_m_parser_Parser_next(arena, self);
-        batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Fn);
-        batt_m_token_Token name = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
-        batt_m_ast_Signature sig = batt_m_parser_Parser_parse_signature(arena, self);
-        batt_slice_m_ast_ContractClause contracts = batt_m_parser_Parser_parse_contracts(arena, self);
-        return (batt_m_ast_PlatformDecl){ .tag = batt_m_ast_PlatformDecl_tag_Entry, .data = { .Entry = (batt_m_ast_EntryDecl){ .pos = tok.pos, .name = name.lit, .sig = sig, .contracts = contracts } } };
+        return (batt_m_ast_EffectItem){ .tag = batt_m_ast_EffectItem_tag_Enum, .data = { .Enum = batt_m_parser_Parser_parse_enum_decl(arena, self) } };
     }
     if (tok.kind == batt_m_token_Kind_Fn) {
         batt_m_token_Token fn_tok = batt_m_parser_Parser_next(arena, self);
@@ -855,21 +873,48 @@ static batt_m_ast_PlatformDecl batt_m_parser_Parser_parse_platform_decl(batt_are
         batt_m_token_Token name_tok = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
         batt_m_ast_Signature sig = batt_m_parser_Parser_parse_signature(arena, self);
         batt_slice_m_ast_ContractClause contracts = batt_m_parser_Parser_parse_contracts(arena, self);
-        return (batt_m_ast_PlatformDecl){ .tag = batt_m_ast_PlatformDecl_tag_Operation, .data = { .Operation = (batt_m_ast_OperationDecl){ .pos = fn_tok.pos, .type_name = type_tok.lit, .mutate = mutate, .name = name_tok.lit, .sig = sig, .contracts = contracts } } };
+        return (batt_m_ast_EffectItem){ .tag = batt_m_ast_EffectItem_tag_Operation, .data = { .Operation = (batt_m_ast_OperationDecl){ .pos = fn_tok.pos, .type_name = type_tok.lit, .mutate = mutate, .name = name_tok.lit, .sig = sig, .contracts = contracts } } };
     }
-    batt_m_parser_Parser_fail_expected(arena, self, tok.pos, BATT_TEXT("platform declaration"), tok.kind);
-    return (batt_m_ast_PlatformDecl){ .tag = batt_m_ast_PlatformDecl_tag_OpaqueType, .data = { .OpaqueType = (batt_m_ast_OpaqueTypeDecl){ .pos = tok.pos, .name = BATT_TEXT("") } } };
+    if (tok.kind == batt_m_token_Kind_ExternC) {
+        batt_m_parser_Parser_next(arena, self);
+        return (batt_m_ast_EffectItem){ .tag = batt_m_ast_EffectItem_tag_ExternC, .data = { .ExternC = (batt_m_ast_ExternCDecl){ .pos = tok.pos, .code = tok.lit } } };
+    }
+    batt_m_parser_Parser_fail_expected(arena, self, tok.pos, BATT_TEXT("effect declaration"), tok.kind);
+    return (batt_m_ast_EffectItem){ .tag = batt_m_ast_EffectItem_tag_OpaqueType, .data = { .OpaqueType = (batt_m_ast_OpaqueTypeDecl){ .pos = tok.pos, .name = BATT_TEXT("") } } };
+}
+
+static batt_m_ast_EffectFile batt_m_parser_Parser_parse_effect_file(batt_arena *arena, batt_m_parser_Parser *self, batt_text filename) {
+    batt_m_ast_EffectItem dummy = (batt_m_ast_EffectItem){ .tag = batt_m_ast_EffectItem_tag_OpaqueType, .data = { .OpaqueType = (batt_m_ast_OpaqueTypeDecl){ .pos = batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), .name = BATT_TEXT("") } } };
+    batt_m_list__T_ast_EffectItem_List decls = batt_m_list__T_ast_EffectItem_make(arena, INT64_C(16), dummy);
+    while (!self->has_err && (batt_m_parser_Parser_cur(arena, self).kind != batt_m_token_Kind_Eof)) {
+        batt_m_ast_EffectItem d = batt_m_parser_Parser_parse_effect_item(arena, self);
+        batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Newline);
+        batt_m_list__T_ast_EffectItem_List_push(arena, &decls, d);
+    }
+    return (batt_m_ast_EffectFile){ .filename = filename, .decls = batt_m_list__T_ast_EffectItem_List_slice(arena, &decls) };
 }
 
 static batt_m_ast_PlatformFile batt_m_parser_Parser_parse_platform_file(batt_arena *arena, batt_m_parser_Parser *self, batt_text filename) {
-    batt_m_ast_PlatformDecl dummy = (batt_m_ast_PlatformDecl){ .tag = batt_m_ast_PlatformDecl_tag_OpaqueType, .data = { .OpaqueType = (batt_m_ast_OpaqueTypeDecl){ .pos = batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), .name = BATT_TEXT("") } } };
-    batt_m_list__T_ast_PlatformDecl_List decls = batt_m_list__T_ast_PlatformDecl_make(arena, INT64_C(16), dummy);
+    batt_slice_m_ast_UseDecl uses = batt_m_parser_Parser_parse_use_decls(arena, self);
+    batt_m_diag_Pos zpos = batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0));
+    batt_slice_m_ast_ContractClause empty_c = ((batt_slice_m_ast_ContractClause){ .ptr = nullptr, .len = 0 });
+    batt_m_ast_EntryDecl dummy_entry = (batt_m_ast_EntryDecl){ .pos = zpos, .name = BATT_TEXT(""), .sig = batt_m_parser_fn_dummy_sig(arena, zpos), .contracts = empty_c };
+    batt_m_list__T_ast_EntryDecl_List entries = batt_m_list__T_ast_EntryDecl_make(arena, INT64_C(4), dummy_entry);
     while (!self->has_err && (batt_m_parser_Parser_cur(arena, self).kind != batt_m_token_Kind_Eof)) {
-        batt_m_ast_PlatformDecl d = batt_m_parser_Parser_parse_platform_decl(arena, self);
+        batt_m_token_Token tok = batt_m_parser_Parser_cur(arena, self);
+        if (tok.kind != batt_m_token_Kind_Entry) {
+            batt_m_parser_Parser_fail_expected(arena, self, tok.pos, BATT_TEXT("platform entry declaration ('entry fn')"), tok.kind);
+            break;
+        }
+        batt_m_parser_Parser_next(arena, self);
+        batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Fn);
+        batt_m_token_Token name = batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Ident);
+        batt_m_ast_Signature sig = batt_m_parser_Parser_parse_signature(arena, self);
+        batt_slice_m_ast_ContractClause contracts = batt_m_parser_Parser_parse_contracts(arena, self);
         batt_m_parser_Parser_expect(arena, self, batt_m_token_Kind_Newline);
-        batt_m_list__T_ast_PlatformDecl_List_push(arena, &decls, d);
+        batt_m_list__T_ast_EntryDecl_List_push(arena, &entries, (batt_m_ast_EntryDecl){ .pos = tok.pos, .name = name.lit, .sig = sig, .contracts = contracts });
     }
-    return (batt_m_ast_PlatformFile){ .filename = filename, .decls = batt_m_list__T_ast_PlatformDecl_List_slice(arena, &decls) };
+    return (batt_m_ast_PlatformFile){ .filename = filename, .uses = uses, .entries = batt_m_list__T_ast_EntryDecl_List_slice(arena, &entries) };
 }
 
 static const batt_m_ast_Expr * batt_m_parser_Parser_parse_expr(batt_arena *arena, batt_m_parser_Parser *self) {

@@ -1,0 +1,45 @@
+effect Fs
+
+enum PathKind {
+    Missing = 0,
+    File = 1,
+    Dir = 2,
+    Other = 3,
+}
+
+enum IoStatus {
+    Ok = 0,
+    Err = 1,
+}
+
+enum ReadResult {
+    Ok(text),
+    NotFound,
+    IoError,
+}
+
+enum DirListResult {
+    Ok(text[]),
+    NotFound,
+    IoError,
+}
+
+enum PathResult {
+    Ok(text),
+    IoError,
+}
+
+fn Fs.stat(path: text) -> PathKind
+fn Fs.#read_file(path: text) -> ReadResult
+fn Fs.#write_file(path: text, content: text) -> IoStatus
+fn Fs.#list_dir(path: text) -> DirListResult
+fn Fs.#mkdir_all(path: text) -> IoStatus
+fn Fs.#mkdir_temp(prefix: text) -> PathResult
+fn Fs.#remove_all(path: text) -> IoStatus
+fn Fs.cwd() -> PathResult
+fn Fs.abs_path(path: text) -> PathResult
+
+extern C {
+    batt_fs_Fs *batt_fs_create();
+    void batt_fs_destroy(batt_fs_Fs *fs);
+}

@@ -46,6 +46,7 @@ typedef enum batt_m_token_Kind : int32_t {
     batt_m_token_Kind_For = 39,
     batt_m_token_Kind_In = 40,
     batt_m_token_Kind_Param = 41,
+    batt_m_token_Kind_ExternC = 42,
     batt_m_token_Kind_Plus = 50,
     batt_m_token_Kind_Minus = 51,
     batt_m_token_Kind_Star = 52,

@@ -507,15 +507,15 @@ static void batt_m_loader_fn_load_use(batt_arena *arena, batt_m_loader_LoaderSta
     }
     int64_t scnt = batt_m_loader_fn_count_module_sources(arena, st->sources, target_m, u.name);
     if (scnt > INT64_C(1)) {
-        batt_m_loader_LoaderState_fail(arena, st, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("conflicting module headers '"), u.name, BATT_TEXT(".bh' and '"), u.name, BATT_TEXT(".bhp'") }, 5));
+        batt_m_loader_LoaderState_fail(arena, st, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("conflicting module headers '"), u.name, BATT_TEXT(".h.bt' and '"), u.name, BATT_TEXT(".ph.bt'") }, 5));
         return;
     }
     int64_t sidx = batt_m_loader_fn_find_module_source(arena, st->sources, target_m, u.name);
     if (sidx < INT64_C(0)) {
         if (batt_text_len(target_pkg_key) > INT64_C(0)) {
-            batt_m_loader_LoaderState_fail(arena, st, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("module '"), target_pkg_key, BATT_TEXT("."), u.name, BATT_TEXT("' not found (expected "), u.name, BATT_TEXT(".bh or "), u.name, BATT_TEXT(".bhp in "), target_m.dir, BATT_TEXT(")") }, 11));
+            batt_m_loader_LoaderState_fail(arena, st, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("module '"), target_pkg_key, BATT_TEXT("."), u.name, BATT_TEXT("' not found (expected "), u.name, BATT_TEXT(".h.bt or "), u.name, BATT_TEXT(".ph.bt in "), target_m.dir, BATT_TEXT(")") }, 11));
         } else {
-            batt_m_loader_LoaderState_fail(arena, st, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("module '"), u.name, BATT_TEXT("' not found (expected "), u.name, BATT_TEXT(".bh or "), u.name, BATT_TEXT(".bhp)") }, 7));
+            batt_m_loader_LoaderState_fail(arena, st, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("module '"), u.name, BATT_TEXT("' not found (expected "), u.name, BATT_TEXT(".h.bt or "), u.name, BATT_TEXT(".ph.bt)") }, 7));
         }
         return;
     }

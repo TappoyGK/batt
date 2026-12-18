@@ -96,6 +96,13 @@ struct FuncInfo {
     entry_idx: i64, // -1 if not entry
 }
 
+struct EffectInfo {
+    pkg_name: text,
+    alias: text,
+    eff_ast: loader.LoadedEffect,
+    type_ids: i64[],
+}
+
 struct ModuleInfo {
     name: text,
     mod_ast: loader.Module,
@@ -107,6 +114,7 @@ struct ModuleInfo {
 
 struct CheckedProgram {
     platform_file: ast.PlatformFile,
+    effects: EffectInfo[],
     source_file: ast.SourceFile,
     types: NamedType[],
     platform_type_ids: i64[],
@@ -123,4 +131,4 @@ enum CheckResult {
     Err(diag.Diag),
 }
 
-fn check_program(pf: ast.PlatformFile, mods: loader.Module[], sf: ast.SourceFile, embeds: loader.EmbedAsset[]) -> CheckResult
+fn check_program(pf: ast.PlatformFile, effects: loader.LoadedEffect[], mods: loader.Module[], sf: ast.SourceFile, embeds: loader.EmbedAsset[]) -> CheckResult

@@ -94,6 +94,36 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         }
         return tid
     }
+    if self->cur_eff_idx >= 0 {
+        let ei: EffectInfo = self->effects[self->cur_eff_idx]
+        if self->find_type_in_list(ei.type_ids, name) >= 0 {
+            self->#fail(pos, "duplicate type declaration '#{name}' in effect '#{ei.alias}'")
+            return -1
+        }
+        let tid: i64 = self->#add_type(NamedType {
+            id: -1,
+            name: name,
+            module_name: ei.alias,
+            cname: "batt_#{ei.pkg_name}_#{name}",
+            slice_key: "e_#{ei.pkg_name}_#{name}",
+            kind: kind,
+            base_id: -1,
+            has_refined_decl: false,
+            refined_decl: nt_empty.refined_decl,
+            fields: nt_empty.fields,
+            enum_values: nt_empty.enum_values,
+            variants: nt_empty.variants,
+            ops: nt_empty.ops,
+        })
+        self->#add_platform_type_id(tid)
+        self->effects[self->cur_eff_idx] = EffectInfo {
+            pkg_name: ei.pkg_name,
+            alias: ei.alias,
+            eff_ast: ei.eff_ast,
+            type_ids: append_i64(ei.type_ids, tid),
+        }
+        return tid
+    }
     if self->find_platform_type(name) >= 0 || self->find_main_type(name) >= 0 {
         self->#fail(pos, "duplicate type declaration '#{name}'")
         return -1
@@ -572,7 +602,30 @@ fn Checker.#declare_operation(d: ast.OperationDecl) {
     })
 }
 
-fn Checker.#check_platform(pf: ast.PlatformFile) {
+fn Checker.#add_effect_info(ei: EffectInfo) -> i64 {
+    if self->eff_info_cnt == self->effects.len() {
+        let nc: i64 = self->effects.len() * 2
+        let next: mut EffectInfo[] = new [dummy_effect_info(); nc]
+        for i in 0..<self->eff_info_cnt {
+            next[i] = self->effects[i]
+        }
+        self->effects = next
+    }
+    let idx: i64 = self->eff_info_cnt
+    self->effects[idx] = ei
+    self->eff_info_cnt = idx + 1
+    return idx
+}
+
+fn Checker.#check_effect(eff: loader.LoadedEffect) {
+    let empty_ids: i64[] = new []
+    let eidx: i64 = self->#add_effect_info(EffectInfo {
+        pkg_name: eff.pkg_name,
+        alias: eff.alias,
+        eff_ast: eff,
+        type_ids: empty_ids,
+    })
+    self->cur_eff_idx = eidx
     self->cur_mod_idx = -1
     self->cur_allow_platform = true
 
@@ -585,24 +638,24 @@ fn Checker.#check_platform(pf: ast.PlatformFile) {
     let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
 
     // Pass 1: declare type names
-    for decl in pf.decls {
+    for decl in eff.file.decls {
         match decl {
-            ast.PlatformDecl.OpaqueType(d) => {
+            ast.EffectItem.OpaqueType(d) => {
                 self->#declare_type(d.pos, d.name, TypeKind.Opaque, true, false)
             }
-            ast.PlatformDecl.Effect(d) => {
+            ast.EffectItem.Effect(d) => {
                 self->#declare_type(d.pos, d.name, TypeKind.Effect, true, false)
             }
-            ast.PlatformDecl.RefinedType(d) => {
+            ast.EffectItem.RefinedType(d) => {
                 self->#declare_type(d.pos, d.name, TypeKind.Refined, true, false)
                 rts.#push(d)
             }
-            ast.PlatformDecl.Struct(d) => {
+            ast.EffectItem.Struct(d) => {
                 let tid: i64 = self->#declare_type(d.pos, d.name, TypeKind.Struct, true, false)
                 if tid >= 0 { cyc_ids.#push(tid) }
                 sts.#push(d)
             }
-            ast.PlatformDecl.Enum(d) => {
+            ast.EffectItem.Enum(d) => {
                 let tid: i64 = self->#register_enum_header(d, true, false)
                 if tid >= 0 { cyc_ids.#push(tid) }
                 ens.#push(d)
@@ -625,33 +678,16 @@ fn Checker.#check_platform(pf: ast.PlatformFile) {
     self->#check_refined_predicates(rt_slice)
     if self->has_err { return }
 
-    // Pass 3: entries and operations
-    for decl in pf.decls {
-        match decl {
-            ast.PlatformDecl.Entry(d) => {
-                if self->find_entry(d.name) >= 0 {
-                    self->#fail(d.pos, "duplicate entry '#{d.name}'")
-                    return
-                }
-                let sig: ResolvedSig = self->#resolve_signature(d.sig)
-                if self->has_err { return }
-                self->#add_entry(EntryInfo { decl: d, sig: sig })
-            }
-            ast.PlatformDecl.Operation(d) => {
-                self->#declare_operation(d)
-                if self->has_err { return }
-            }
-            _ => {}
+    // Pass 3: operations
+    for decl in eff.file.decls {
+        if let ast.EffectItem.Operation(d) = decl {
+            self->#declare_operation(d)
+            if self->has_err { return }
         }
     }
 
-    // Pass 4: check entry & operation contracts
-    for e_i in 0..<self->entry_cnt {
-        let ei: EntryInfo = self->entries[e_i]
-        self->#check_contracts_with_self(ei.decl.sig, ei.sig, ei.decl.contracts, false, void_type())
-        if self->has_err { return }
-    }
-    for tid in self->platform_type_ids->slice() {
+    // Pass 4: check operation contracts
+    for tid in self->effects[eidx].type_ids {
         let nt: NamedType = self->types[tid]
         for op in nt.ops {
             if op.has_decl {
@@ -659,6 +695,34 @@ fn Checker.#check_platform(pf: ast.PlatformFile) {
                 if self->has_err { return }
             }
         }
+    }
+    self->cur_eff_idx = -1
+}
+
+fn Checker.#check_platform(pf: ast.PlatformFile, effects: loader.LoadedEffect[]) {
+    for eff in effects {
+        self->#check_effect(eff)
+        if self->has_err { return }
+    }
+
+    self->cur_eff_idx = -1
+    self->cur_mod_idx = -1
+    self->cur_allow_platform = true
+
+    for d in pf.entries {
+        if self->find_entry(d.name) >= 0 {
+            self->#fail(d.pos, "duplicate entry '#{d.name}'")
+            return
+        }
+        let sig: ResolvedSig = self->#resolve_signature(d.sig)
+        if self->has_err { return }
+        self->#add_entry(EntryInfo { decl: d, sig: sig })
+    }
+
+    for e_i in 0..<self->entry_cnt {
+        let ei: EntryInfo = self->entries[e_i]
+        self->#check_contracts_with_self(ei.decl.sig, ei.sig, ei.decl.contracts, false, void_type())
+        if self->has_err { return }
     }
 }
 

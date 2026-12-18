@@ -24,15 +24,19 @@ struct FileStats {
     comment: LineCount,
 }
 
-entry fn loc_main(cli: mut Cli*, fs: mut Fs*;) -> LocStatus
-
 fn Cli.arg_count() -> ArgCount
 fn Cli.arg(index: ArgIndex) -> text
 fn Cli.#print_header()
 fn Cli.#print_stats(label: text, files: FileCount, stats: FileStats)
 fn Cli.#eprintln(line: text)
 
-// Collects all files under the given path (single file or directory recursively).
 fn Fs.#collect(path: text) -> FileCount
 fn Fs.collected_path(index: ArgIndex) -> text
 fn Fs.#read_file(path: text) -> ReadResult
+
+extern C {
+    batt_loc_io_Cli *batt_loc_io_cli_create(int argc, char **argv);
+    void batt_loc_io_cli_destroy(batt_loc_io_Cli *cli);
+    batt_loc_io_Fs *batt_loc_io_fs_create();
+    void batt_loc_io_fs_destroy(batt_loc_io_Fs *fs);
+}

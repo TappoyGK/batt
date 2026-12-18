@@ -1,0 +1,8 @@
+[package]
+name = "env"
+version = "0.3.0"
+kind = "effect"
+
+[effect]
+def = "env.effect.bt"
+impl = ["impl/env.c"]

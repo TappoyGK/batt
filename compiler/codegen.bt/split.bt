@@ -284,9 +284,9 @@ fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_li
                 em->cur_ret_type = op.sig.return_type
                 em->#set_uses(prog.source_file.uses)
                 em->#setup_param_scope(op.decl.sig, op.sig)
-                let mut recv: text = "batt_arena *arena, const batt_#{nt.name} *self"
+                let mut recv: text = "batt_arena *arena, const #{nt.cname} *self"
                 if op.mutate {
-                    recv = "batt_arena *arena, batt_#{nt.name} *self"
+                    recv = "batt_arena *arena, #{nt.cname} *self"
                 }
                 let fp: FormattedParams = format_resolved_params(prog.types, op.decl.sig, op.sig, recv, false)
                 let arg_names: text = format_arg_names(op.decl.sig, "arena, self")
@@ -295,25 +295,25 @@ fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_li
 
                 b->#push_line("""
                     #ifdef BATT_NO_CONTRACTS
-                    static inline #{ret_ct} _batt_call_#{nt.name}_#{op.name}(#{fp.params_str}, const char *, int) {
+                    static inline #{ret_ct} _batt_call_#{nt.slice_key}_#{op.name}(#{fp.params_str}, const char *, int) {
                     """)
                 if !op.sig.has_return {
-                    b->#push_line("    batt_#{nt.name}_#{op.name}(#{arg_names});")
+                    b->#push_line("    #{nt.cname}_#{op.name}(#{arg_names});")
                 } else {
-                    b->#push_line("    return batt_#{nt.name}_#{op.name}(#{arg_names});")
+                    b->#push_line("    return #{nt.cname}_#{op.name}(#{arg_names});")
                 }
                 b->#push_line("""
                     }
                     #else
-                    static inline #{ret_ct} _batt_call_#{nt.name}_#{op.name}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
+                    static inline #{ret_ct} _batt_call_#{nt.slice_key}_#{op.name}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
                     """)
                 em->#emit_param_refinements(#b, op.decl.sig, op.sig, true, "    ")
                 em->#emit_contract_list(#b, op.decl.contracts, false, true, label, "    ")
                 if !op.sig.has_return {
-                    b->#push_line("    batt_#{nt.name}_#{op.name}(#{arg_names});")
+                    b->#push_line("    #{nt.cname}_#{op.name}(#{arg_names});")
                     em->#emit_contract_list(#b, op.decl.contracts, true, true, label, "    ")
                 } else {
-                    b->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = batt_#{nt.name}_#{op.name}(#{arg_names});")
+                    b->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = #{nt.cname}_#{op.name}(#{arg_names});")
                     if is_refined_type(prog.types, op.sig.return_type) {
                         let rkey: text = prog.types[op.sig.return_type.type_id].slice_key
                         b->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")

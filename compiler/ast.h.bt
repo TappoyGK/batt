@@ -131,7 +131,7 @@ struct SourceFile {
     funcs: FuncDecl[],
 }
 
-// PlatformFile (.bp)
+// EffectFile (.effect.bt) & PlatformFile (.platform.bt)
 struct OpaqueTypeDecl {
     pos: diag.Pos,
     name: text,
@@ -140,6 +140,11 @@ struct OpaqueTypeDecl {
 struct EffectDecl {
     pos: diag.Pos,
     name: text,
+}
+
+struct ExternCDecl {
+    pos: diag.Pos,
+    code: text,
 }
 
 struct EntryDecl {
@@ -158,19 +163,25 @@ struct OperationDecl {
     contracts: ContractClause[],
 }
 
-enum PlatformDecl {
+enum EffectItem {
     OpaqueType(OpaqueTypeDecl),
     Effect(EffectDecl),
     RefinedType(RefinedTypeDecl),
     Struct(StructDecl),
     Enum(EnumDecl),
-    Entry(EntryDecl),
     Operation(OperationDecl),
+    ExternC(ExternCDecl),
+}
+
+struct EffectFile {
+    filename: text,
+    decls: EffectItem[],
 }
 
 struct PlatformFile {
     filename: text,
-    decls: PlatformDecl[],
+    uses: UseDecl[],
+    entries: EntryDecl[],
 }
 
 // Statements

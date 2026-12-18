@@ -8,6 +8,12 @@ struct TypeParamBind {
     target_type: ast.TypeExpr,
 }
 
+struct LoadedEffect {
+    pkg_name: text,
+    alias: text,
+    file: ast.EffectFile,
+}
+
 struct Module {
     name: text,
     pkg_name: text,

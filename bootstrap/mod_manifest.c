@@ -62,11 +62,11 @@ batt_m_manifest_Manifest batt_m_manifest_empty_manifest(batt_arena *arena) {
     batt_slice_text empty_s = ((batt_slice_text){ .ptr = nullptr, .len = 0 });
     batt_slice_m_manifest_DepEntry empty_d = ((batt_slice_m_manifest_DepEntry){ .ptr = nullptr, .len = 0 });
     batt_slice_m_manifest_OsBuildEntry empty_o = ((batt_slice_m_manifest_OsBuildEntry){ .ptr = nullptr, .len = 0 });
-    return (batt_m_manifest_Manifest){ .dir = BATT_TEXT(""), .name = BATT_TEXT(""), .version = BATT_TEXT(""), .kind = ((batt_m_manifest_PackageKind){ .tag = batt_m_manifest_PackageKind_tag_Lib }), .entry_file = BATT_TEXT(""), .platform_name = BATT_TEXT(""), .bp = BATT_TEXT(""), .impl_files = empty_s, .mock_files = empty_s, .deps = empty_d, .build = batt_m_manifest_fn_empty_build_config(arena), .build_os = empty_o };
+    return (batt_m_manifest_Manifest){ .dir = BATT_TEXT(""), .name = BATT_TEXT(""), .version = BATT_TEXT(""), .kind = ((batt_m_manifest_PackageKind){ .tag = batt_m_manifest_PackageKind_tag_Lib }), .entry_file = BATT_TEXT(""), .platform_name = BATT_TEXT(""), .def_file = BATT_TEXT(""), .impl_files = empty_s, .mock_files = empty_s, .deps = empty_d, .build = batt_m_manifest_fn_empty_build_config(arena), .build_os = empty_o };
 }
 
 batt_m_manifest_Manifest batt_m_manifest_with_dir(batt_arena *, batt_m_manifest_Manifest m, batt_text dir) {
-    return (batt_m_manifest_Manifest){ .dir = dir, .name = m.name, .version = m.version, .kind = m.kind, .entry_file = m.entry_file, .platform_name = m.platform_name, .bp = m.bp, .impl_files = m.impl_files, .mock_files = m.mock_files, .deps = m.deps, .build = m.build, .build_os = m.build_os };
+    return (batt_m_manifest_Manifest){ .dir = dir, .name = m.name, .version = m.version, .kind = m.kind, .entry_file = m.entry_file, .platform_name = m.platform_name, .def_file = m.def_file, .impl_files = m.impl_files, .mock_files = m.mock_files, .deps = m.deps, .build = m.build, .build_os = m.build_os };
 }
 
 batt_m_manifest_ManifestResult batt_m_manifest_parse_manifest(batt_arena *arena, batt_text filename, batt_text content) {
@@ -81,7 +81,7 @@ batt_m_manifest_ManifestResult batt_m_manifest_parse_manifest(batt_arena *arena,
     batt_text kind_str = BATT_TEXT("");
     batt_text entry_file = BATT_TEXT("");
     batt_text platform_name = BATT_TEXT("");
-    batt_text bp = BATT_TEXT("");
+    batt_text def_file = BATT_TEXT("");
     batt_slice_text impl_files = ((batt_slice_text){ .ptr = nullptr, .len = 0 });
     batt_slice_text mock_files = ((batt_slice_text){ .ptr = nullptr, .len = 0 });
     batt_m_manifest_BuildConfig build = batt_m_manifest_fn_empty_build_config(arena);
@@ -140,30 +140,30 @@ batt_m_manifest_ManifestResult batt_m_manifest_parse_manifest(batt_arena *arena,
                 } else {
                     return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, e.line, INT64_C(0)), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("unknown key '"), e.key, BATT_TEXT("' in [app]") }, 3)) } };
                 }
-            } else if (batt_text_eq(e.section, BATT_TEXT("platform"))) {
-                if (batt_text_eq(e.key, BATT_TEXT("bp"))) {
+            } else if (batt_text_eq(e.section, BATT_TEXT("platform")) || batt_text_eq(e.section, BATT_TEXT("effect"))) {
+                if (batt_text_eq(e.key, BATT_TEXT("def"))) {
                     batt_m_toml_Value _batt_m_7 = e.value;
                     if (_batt_m_7.tag != batt_m_toml_Value_tag_Str) {
-                        return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, e.line, INT64_C(0)), BATT_TEXT("platform.bp: expected string")) } };
+                        return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, e.line, INT64_C(0)), batt_text_join(arena, (const batt_text[]){ e.section, BATT_TEXT(".def: expected string") }, 2)) } };
                     }
                     batt_text s = _batt_m_7.data.Str;
-                    bp = s;
+                    def_file = s;
                 } else if (batt_text_eq(e.key, BATT_TEXT("impl"))) {
                     batt_m_toml_Value _batt_m_8 = e.value;
                     if (_batt_m_8.tag != batt_m_toml_Value_tag_StrList) {
-                        return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, e.line, INT64_C(0)), BATT_TEXT("platform.impl: expected string array")) } };
+                        return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, e.line, INT64_C(0)), batt_text_join(arena, (const batt_text[]){ e.section, BATT_TEXT(".impl: expected string array") }, 2)) } };
                     }
                     batt_slice_text arr = _batt_m_8.data.StrList;
                     impl_files = arr;
                 } else if (batt_text_eq(e.key, BATT_TEXT("mock"))) {
                     batt_m_toml_Value _batt_m_9 = e.value;
                     if (_batt_m_9.tag != batt_m_toml_Value_tag_StrList) {
-                        return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, e.line, INT64_C(0)), BATT_TEXT("platform.mock: expected string array")) } };
+                        return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, e.line, INT64_C(0)), batt_text_join(arena, (const batt_text[]){ e.section, BATT_TEXT(".mock: expected string array") }, 2)) } };
                     }
                     batt_slice_text arr = _batt_m_9.data.StrList;
                     mock_files = arr;
                 } else {
-                    return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, e.line, INT64_C(0)), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("unknown key '"), e.key, BATT_TEXT("' in [platform]") }, 3)) } };
+                    return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, e.line, INT64_C(0)), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("unknown key '"), e.key, BATT_TEXT("' in ["), e.section, BATT_TEXT("]") }, 5)) } };
                 }
             } else if (batt_text_starts_with(e.section, BATT_TEXT("dependencies."))) {
                 batt_text dep_name = batt_text_sub(e.section, INT64_C(13), false, INT64_C(0));
@@ -260,26 +260,40 @@ batt_m_manifest_ManifestResult batt_m_manifest_parse_manifest(batt_arena *arena,
         if (batt_text_len(entry_file) == INT64_C(0)) {
             return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("missing required field 'app.entry'")) } };
         }
-        if (!batt_text_ends_with(entry_file, BATT_TEXT(".btp"))) {
-            return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("app.entry must be a '.btp' file")) } };
+        if (!batt_text_ends_with(entry_file, BATT_TEXT(".p.bt"))) {
+            return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("app.entry must be a '.p.bt' file")) } };
         }
         if (batt_text_len(platform_name) == INT64_C(0)) {
             return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("missing required field 'app.platform'")) } };
         }
     } else if (batt_text_eq(kind_str, BATT_TEXT("platform"))) {
         kind = ((batt_m_manifest_PackageKind){ .tag = batt_m_manifest_PackageKind_tag_Platform });
-        if (batt_text_len(bp) == INT64_C(0)) {
-            return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("missing required field 'platform.bp'")) } };
+        if (batt_text_len(def_file) == INT64_C(0)) {
+            return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("missing required field 'platform.def'")) } };
+        }
+        if (!batt_text_ends_with(def_file, BATT_TEXT(".platform.bt"))) {
+            return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("platform.def must be a '.platform.bt' file")) } };
         }
         if ((int64_t)impl_files.len == INT64_C(0)) {
             return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("'platform.impl' must contain at least one file")) } };
         }
+    } else if (batt_text_eq(kind_str, BATT_TEXT("effect"))) {
+        kind = ((batt_m_manifest_PackageKind){ .tag = batt_m_manifest_PackageKind_tag_Effect });
+        if (batt_text_len(def_file) == INT64_C(0)) {
+            return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("missing required field 'effect.def'")) } };
+        }
+        if (!batt_text_ends_with(def_file, BATT_TEXT(".effect.bt"))) {
+            return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("effect.def must be a '.effect.bt' file")) } };
+        }
+        if ((int64_t)impl_files.len == INT64_C(0)) {
+            return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("'effect.impl' must contain at least one file")) } };
+        }
     } else if (batt_text_eq(kind_str, BATT_TEXT("lib"))) {
         kind = ((batt_m_manifest_PackageKind){ .tag = batt_m_manifest_PackageKind_tag_Lib });
     } else {
-        return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("invalid package.kind '"), kind_str, BATT_TEXT("' (expected 'app', 'lib', or 'platform')") }, 3)) } };
+        return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_diag_make(arena, batt_m_diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("invalid package.kind '"), kind_str, BATT_TEXT("' (expected 'app', 'lib', 'platform', or 'effect')") }, 3)) } };
     }
-    return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Ok, .data = { .Ok = (batt_m_manifest_Manifest){ .dir = BATT_TEXT(""), .name = name, .version = version, .kind = kind, .entry_file = entry_file, .platform_name = platform_name, .bp = bp, .impl_files = impl_files, .mock_files = mock_files, .deps = _batt_as_ro_slice_m_manifest_DepEntry(_batt_mut_slice_sub_m_manifest_DepEntry(deps, INT64_C(0), true, dep_cnt, __FILE__, __LINE__)), .build = build, .build_os = _batt_as_ro_slice_m_manifest_OsBuildEntry(_batt_mut_slice_sub_m_manifest_OsBuildEntry(os_entries, INT64_C(0), true, os_cnt, __FILE__, __LINE__)) } } };
+    return (batt_m_manifest_ManifestResult){ .tag = batt_m_manifest_ManifestResult_tag_Ok, .data = { .Ok = (batt_m_manifest_Manifest){ .dir = BATT_TEXT(""), .name = name, .version = version, .kind = kind, .entry_file = entry_file, .platform_name = platform_name, .def_file = def_file, .impl_files = impl_files, .mock_files = mock_files, .deps = _batt_as_ro_slice_m_manifest_DepEntry(_batt_mut_slice_sub_m_manifest_DepEntry(deps, INT64_C(0), true, dep_cnt, __FILE__, __LINE__)), .build = build, .build_os = _batt_as_ro_slice_m_manifest_OsBuildEntry(_batt_mut_slice_sub_m_manifest_OsBuildEntry(os_entries, INT64_C(0), true, os_cnt, __FILE__, __LINE__)) } } };
 }
 
 batt_m_manifest_GraphResult batt_m_manifest_build_graph(batt_arena *arena, batt_m_manifest_Manifest root, batt_slice_m_manifest_Manifest pkgs) {
@@ -312,7 +326,8 @@ batt_m_manifest_GraphResult batt_m_manifest_build_graph(batt_arena *arena, batt_
         case batt_m_manifest_PackageKind_tag_Platform: {
             return (batt_m_manifest_GraphResult){ .tag = batt_m_manifest_GraphResult_tag_Ok, .data = { .Ok = (batt_m_manifest_PackageGraph){ .root = root, .has_platform = true, .plat = root, .packages = pkgs } } };
         }
-        case batt_m_manifest_PackageKind_tag_Lib: {
+        case batt_m_manifest_PackageKind_tag_Lib:
+        case batt_m_manifest_PackageKind_tag_Effect: {
             return (batt_m_manifest_GraphResult){ .tag = batt_m_manifest_GraphResult_tag_Ok, .data = { .Ok = (batt_m_manifest_PackageGraph){ .root = root, .has_platform = false, .plat = batt_m_manifest_empty_manifest(arena), .packages = pkgs } } };
         }
         }
@@ -391,8 +406,8 @@ batt_text batt_m_manifest_entry_path(batt_arena *arena, batt_m_manifest_Manifest
     return batt_m_strbuf_path_join(arena, m.dir, m.entry_file);
 }
 
-batt_text batt_m_manifest_bp_path(batt_arena *arena, batt_m_manifest_Manifest m) {
-    return batt_m_strbuf_path_join(arena, m.dir, m.bp);
+batt_text batt_m_manifest_def_path(batt_arena *arena, batt_m_manifest_Manifest m) {
+    return batt_m_strbuf_path_join(arena, m.dir, m.def_file);
 }
 
 batt_slice_text batt_m_manifest_impl_paths(batt_arena *arena, batt_m_manifest_Manifest m) {

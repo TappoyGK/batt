@@ -208,11 +208,24 @@ fn Emitter.find_type_in_ids(ids: i64[], name: text) -> i64 {
     return -1
 }
 
+fn Emitter.find_effect_idx(alias: text) -> i64 {
+    for i, e in self->prog.effects {
+        if e.alias.eq(alias) {
+            return i
+        }
+    }
+    return -1
+}
+
 fn Emitter.lookup_type_id(mod_alias: text, name: text) -> i64 {
     if mod_alias.len() > 0 {
         let mi: i64 = self->find_use_mod(mod_alias)
         if mi >= 0 {
             return self->find_type_in_ids(self->prog.modules[mi].pub_type_ids, name)
+        }
+        let ei: i64 = self->find_effect_idx(mod_alias)
+        if ei >= 0 {
+            return self->find_type_in_ids(self->prog.effects[ei].type_ids, name)
         }
         return -1
     }
