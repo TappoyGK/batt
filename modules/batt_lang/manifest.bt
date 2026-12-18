@@ -12,6 +12,33 @@ fn empty_build_config() -> BuildConfig {
     }
 }
 
+impl struct PackageGraph {
+    root_pkg: Manifest,
+    has_plat: bool,
+    plat_pkg: Manifest,
+    pkgs: Manifest[],
+}
+
+impl fn PackageGraph.root() -> Manifest {
+    return self->root_pkg
+}
+
+impl fn PackageGraph.has_platform() -> bool {
+    return self->has_plat
+}
+
+impl fn PackageGraph.plat() -> Manifest {
+    return self->plat_pkg
+}
+
+impl fn PackageGraph.packages() -> Manifest[] {
+    return self->pkgs
+}
+
+impl fn PackageGraph.find_pkg(name: text) -> i64 {
+    return find_pkg_idx(self->pkgs, self->pkgs.len(), name)
+}
+
 impl fn empty_manifest() -> Manifest {
     let empty_s: text[] = new []
     let empty_d: DepEntry[] = new []
@@ -341,27 +368,27 @@ impl fn build_graph(root: Manifest, pkgs: Manifest[]) -> GraphResult {
             let PackageKind.Platform = plat.kind else {
                 return GraphResult.Err(diag.make(diag.make_pos(sb.path_join(plat.dir, "batt.toml"), 0, 0), "dependency '#{root.platform_name}' is not a platform package"))
             }
-            return GraphResult.Ok(PackageGraph {
-                root: root,
-                has_platform: true,
-                plat: plat,
-                packages: pkgs,
+            return GraphResult.Ok(new PackageGraph {
+                root_pkg: root,
+                has_plat: true,
+                plat_pkg: plat,
+                pkgs: pkgs,
             })
         }
         PackageKind.Platform => {
-            return GraphResult.Ok(PackageGraph {
-                root: root,
-                has_platform: true,
-                plat: root,
-                packages: pkgs,
+            return GraphResult.Ok(new PackageGraph {
+                root_pkg: root,
+                has_plat: true,
+                plat_pkg: root,
+                pkgs: pkgs,
             })
         }
         PackageKind.Lib | PackageKind.Effect => {
-            return GraphResult.Ok(PackageGraph {
-                root: root,
-                has_platform: false,
-                plat: empty_manifest(),
-                packages: pkgs,
+            return GraphResult.Ok(new PackageGraph {
+                root_pkg: root,
+                has_plat: false,
+                plat_pkg: empty_manifest(),
+                pkgs: pkgs,
             })
         }
     }

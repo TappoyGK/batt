@@ -1,11 +1,12 @@
-struct StrBuf {
-    data: mut u8[],
-    used: i64,
-}
+opaque struct StrBuf
 
-fn make() -> StrBuf
-fn with_cap(cap: i64) -> StrBuf
+fn StrBuf.len() -> i64
+    ensures result >= 0
+fn make() -> mut StrBuf*
+    ensures result->len() == 0
+fn with_cap(cap: i64) -> mut StrBuf*
     requires cap >= 0
+    ensures result->len() == 0
 
 fn StrBuf.#push_byte(b: u8)
 fn StrBuf.#push_text(s: text)
@@ -13,13 +14,14 @@ fn StrBuf.#push_line(s: text)
 fn StrBuf.#push_i64(n: i64)
 fn StrBuf.#push_c_escaped(s: text)
 fn StrBuf.to_text() -> text
-fn StrBuf.len() -> i64
-    ensures result >= 0
+    ensures result.len() == self->len()
 
 fn i64_to_text(n: i64) -> text
 fn text_trim(s: text) -> text
 fn text_index_byte(s: text, b: u8) -> i64
+    ensures result >= -1 && result < s.len()
 fn text_last_index_byte(s: text, b: u8) -> i64
+    ensures result >= -1 && result < s.len()
 fn path_join(a: text, b: text) -> text
 fn path_dir(p: text) -> text
 fn path_base(p: text) -> text

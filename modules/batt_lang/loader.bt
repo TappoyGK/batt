@@ -9,7 +9,7 @@ use util.list(T = ast.SourceFile) as sf_list
 
 struct LoaderState {
     platform_name: text,
-    graph: manifest.PackageGraph,
+    graph: manifest.PackageGraph*,
     sources: ModuleSource[],
     visiting: text_list.List,
     visited: text_list.List,
@@ -50,7 +50,7 @@ fn dummy_module() -> Module {
     }
 }
 
-fn make_loader(platform_name: text, graph: manifest.PackageGraph, sources: ModuleSource[]) -> LoaderState {
+fn make_loader(platform_name: text, graph: manifest.PackageGraph*, sources: ModuleSource[]) -> LoaderState {
     return LoaderState {
         platform_name: platform_name,
         graph: graph,
@@ -91,15 +91,6 @@ fn LoaderState.#fail(pos: diag.Pos, msg: text) {
         self->has_err = true
         self->err = diag.make(pos, msg)
     }
-}
-
-fn find_pkg_manifest(g: manifest.PackageGraph, pkg_name: text) -> i64 {
-    for i, p in g.packages {
-        if p.name.eq(pkg_name) {
-            return i
-        }
-    }
-    return -1
 }
 
 fn has_dep(m: manifest.Manifest, dep_name: text) -> bool {
@@ -157,15 +148,15 @@ fn canon_mod_name(pkg_name: text, mod_name: text) -> text {
 }
 
 fn mangle_type_bind(b: TypeParamBind) -> text {
-    let mut s: sb.StrBuf = sb.make()
-    if b.target_type.is_mut { s.#push_text("mut_") }
-    if b.target_type.is_ptr { s.#push_text("ptr_") }
-    if b.target_type.is_slice { s.#push_text("slice_") }
+    let s: mut sb.StrBuf* = sb.make()
+    if b.target_type.is_mut { s->#push_text("mut_") }
+    if b.target_type.is_ptr { s->#push_text("ptr_") }
+    if b.target_type.is_slice { s->#push_text("slice_") }
     if b.target_mod.len() > 0 {
-        s.#push_text("#{b.target_mod}_")
+        s->#push_text("#{b.target_mod}_")
     }
-    s.#push_text(b.target_type.name)
-    return s.to_text()
+    s->#push_text(b.target_type.name)
+    return s->to_text()
 }
 
 fn find_bind_by_name(binds: TypeParamBind[], name: text) -> i64 {
@@ -278,13 +269,14 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
             st->#fail(u.pos, "package '#{owner_m.name}' does not declare dependency '#{u.pkg_name}'")
             return
         }
-        let pidx: i64 = find_pkg_manifest(st->graph, u.pkg_name)
+        let pidx: i64 = st->graph->find_pkg(u.pkg_name)
         if pidx < 0 {
             st->#fail(u.pos, "dependency package '#{u.pkg_name}' not found")
             return
         }
         target_pkg_key = u.pkg_name
-        target_m = st->graph.packages[pidx]
+        let pkgs: manifest.Manifest[] = st->graph->packages()
+        target_m = pkgs[pidx]
     }
 
     let scnt: i64 = count_module_sources(st->sources, target_m, u.name)
@@ -375,15 +367,15 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
         }
         // Build ordered type_binds matching hf.type_params order
         let mut b_arr: mut TypeParamBind[] = new [dummy_bind; hf.type_params.len()]
-        let mut cb: sb.StrBuf = sb.make()
-        cb.#push_text(canon)
+        let cb: mut sb.StrBuf* = sb.make()
+        cb->#push_text(canon)
         for pi, tp in hf.type_params {
             let mut found_a: bool = false
             for ua in u.args {
                 if ua.param_name.eq(tp.name) {
                     let rb: TypeParamBind = resolve_arg_bind(st->order[0:st->order_cnt], owner_pkg_key, owner_uses, owner_binds, ua)
                     b_arr[pi] = rb
-                    cb.#push_text("__#{tp.name}_#{mangle_type_bind(rb)}")
+                    cb->#push_text("__#{tp.name}_#{mangle_type_bind(rb)}")
                     found_a = true
                     break
                 }
@@ -394,7 +386,7 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
             }
         }
         binds = b_arr[0:hf.type_params.len()]
-        canon = cb.to_text()
+        canon = cb->to_text()
     }
 
     if contains_name(st->visiting.slice(), canon) {
@@ -477,11 +469,13 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
     })
 }
 
-impl fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph, sources: ModuleSource[]) -> LoadResult {
-    let st: mut LoaderState* = new make_loader(graph.plat.name, graph, sources)
+impl fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph*, sources: ModuleSource[]) -> LoadResult {
+    let plat_m: manifest.Manifest = graph->plat()
+    let root_m: manifest.Manifest = graph->root()
+    let st: mut LoaderState* = new make_loader(plat_m.name, graph, sources)
     let empty_binds: TypeParamBind[] = new []
     for u in main_sf.uses {
-        load_use(#st, "", graph.root, main_sf.uses, empty_binds, u)
+        load_use(#st, "", root_m, main_sf.uses, empty_binds, u)
         if st->has_err {
             return LoadResult.Err(st->err)
         }
@@ -539,19 +533,19 @@ fn is_safe_embed_path(p: text) -> bool {
 
 fn sanitize_embed_base(p: text) -> text {
     let base: text = sb.path_base(p)
-    let mut b: sb.StrBuf = sb.with_cap(base.len())
+    let b: mut sb.StrBuf* = sb.with_cap(base.len())
     for ch in base {
         let v: i64 = ch.to_i64()
         if (v >= 65 && v <= 90) || (v >= 97 && v <= 122) || (v >= 48 && v <= 57) || ch == '.' || ch == '_' || ch == '-' {
-            b.#push_byte(ch)
+            b->#push_byte(ch)
         } else {
-            b.#push_byte('_')
+            b->#push_byte('_')
         }
     }
-    if b.len() == 0 {
+    if b->len() == 0 {
         return "asset"
     }
-    return b.to_text()
+    return b->to_text()
 }
 
 impl fn build_embed_asset(idx: i64, spec: EmbedSpec, content: text) -> EmbedAssetResult {

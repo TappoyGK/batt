@@ -72,7 +72,8 @@ enum LoadResult {
     Err(diag.Diag),
 }
 
-fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph, sources: ModuleSource[]) -> LoadResult
+fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph*, sources: ModuleSource[]) -> LoadResult
 fn collect_embed_specs(main_sf: ast.SourceFile, mods: Module[], root_dir: text) -> EmbedSpecResult
 fn build_embed_asset(idx: i64, spec: EmbedSpec, content: text) -> EmbedAssetResult
+    requires idx >= 0
 fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) -> text

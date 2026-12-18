@@ -10,5 +10,6 @@ struct Diag {
 }
 
 fn make_pos(file: text, line: i64, col: i64) -> Pos
+    requires line >= 0 && col >= 0
 fn make(pos: Pos, message: text) -> Diag
 fn format(d: Diag) -> text

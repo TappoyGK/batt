@@ -1,13 +1,18 @@
-impl fn make() -> StrBuf {
+impl struct StrBuf {
+    data: mut u8[],
+    used: i64,
+}
+
+impl fn make() -> mut StrBuf* {
     return with_cap(64)
 }
 
-impl fn with_cap(cap: i64) -> StrBuf {
+impl fn with_cap(cap: i64) -> mut StrBuf* {
     let mut init_cap: i64 = cap
     if init_cap < 16 {
         init_cap = 16
     }
-    return StrBuf {
+    return new StrBuf {
         data: new ['\0'; init_cap],
         used: 0,
     }
@@ -126,9 +131,9 @@ impl fn StrBuf.len() -> i64 {
 }
 
 impl fn i64_to_text(n: i64) -> text {
-    let mut b: StrBuf = with_cap(24)
-    b.#push_i64(n)
-    return b.to_text()
+    let b: mut StrBuf* = with_cap(24)
+    b->#push_i64(n)
+    return b->to_text()
 }
 
 fn is_ws(b: u8) -> bool {

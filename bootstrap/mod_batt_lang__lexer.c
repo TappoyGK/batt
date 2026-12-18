@@ -61,11 +61,11 @@ BATT_DEFINE_MUT_SLICE_SET(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexe
 
 batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_lex(batt_arena *arena, batt_text filename, batt_text src) {
     if (!batt_m_batt_lang__lexer_is_valid_utf8(arena, src)) {
-        return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, filename, INT64_C(0), INT64_C(0)), BATT_TEXT("source code must be valid UTF-8")) } };
+        return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("source code must be valid UTF-8")) } };
     }
     int64_t n = batt_text_len(src);
-    batt_m_batt_lang__token_Token dummy_tok = (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_Eof, .lit = BATT_TEXT(""), .pos = batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0)) };
-    batt_m_util__list__T_batt_lang__token_Token_List tokens = batt_m_util__list__T_batt_lang__token_Token_make(arena, INT64_C(128), dummy_tok);
+    batt_m_batt_lang__token_Token dummy_tok = (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_Eof, .lit = BATT_TEXT(""), .pos = _batt_call_fn_batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0), __FILE__, __LINE__) };
+    batt_m_util__list__T_batt_lang__token_Token_List tokens = _batt_call_fn_batt_m_util__list__T_batt_lang__token_Token_make(arena, INT64_C(128), dummy_tok, __FILE__, __LINE__);
     int64_t line = INT64_C(1);
     int64_t col = INT64_C(1);
     int64_t i = INT64_C(0);
@@ -82,7 +82,7 @@ batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_lex(batt_arena *arena,
         }
         if ((ch == (uint8_t)10) || (((ch == (uint8_t)13) && (batt_add_i64(i, INT64_C(1)) < n)) && (batt_text_byte(src, batt_add_i64(i, INT64_C(1))) == (uint8_t)10))) {
             if (line_has_token) {
-                batt_m_util__list__T_batt_lang__token_Token_List_push(arena, &tokens, (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_Newline, .lit = batt_m_batt_lang__lexer_fn_single_byte_text(arena, (uint8_t)10), .pos = batt_m_util__diag_make_pos(arena, filename, line, col) });
+                batt_m_util__list__T_batt_lang__token_Token_List_push(arena, &tokens, (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_Newline, .lit = batt_m_batt_lang__lexer_fn_single_byte_text(arena, (uint8_t)10), .pos = _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, line, col, __FILE__, __LINE__) });
                 line_has_token = false;
             }
             if (ch == (uint8_t)13) {
@@ -95,7 +95,7 @@ batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_lex(batt_arena *arena,
             continue;
         }
         if (ch == (uint8_t)13) {
-            return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, filename, line, col), BATT_TEXT("standalone CR is not allowed")) } };
+            return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, line, col, __FILE__, __LINE__), BATT_TEXT("standalone CR is not allowed")) } };
         }
         if (((ch == (uint8_t)47) && (batt_add_i64(i, INT64_C(1)) < n)) && (batt_text_byte(src, batt_add_i64(i, INT64_C(1))) == (uint8_t)47)) {
             while (((i < n) && (batt_text_byte(src, i) != (uint8_t)10)) && (batt_text_byte(src, i) != (uint8_t)13)) {
@@ -105,7 +105,7 @@ batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_lex(batt_arena *arena,
             }
             continue;
         }
-        batt_m_util__diag_Pos p = batt_m_util__diag_make_pos(arena, filename, line, col);
+        batt_m_util__diag_Pos p = _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, line, col, __FILE__, __LINE__);
         if (batt_m_batt_lang__lexer_fn_is_letter(arena, ch)) {
             int64_t start = i;
             while ((i < n) && (batt_m_batt_lang__lexer_fn_is_letter(arena, batt_text_byte(src, i)) || batt_m_batt_lang__lexer_fn_is_digit(arena, batt_text_byte(src, i)))) {
@@ -141,7 +141,7 @@ batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_lex(batt_arena *arena,
                                     jline = batt_add_i64(jline, INT64_C(1));
                                     jcol = INT64_C(1);
                                 } else {
-                                    return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, filename, jline, jcol), BATT_TEXT("standalone CR is not allowed")) } };
+                                    return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, jline, jcol, __FILE__, __LINE__), BATT_TEXT("standalone CR is not allowed")) } };
                                 }
                             } else if (c == (uint8_t)10) {
                                 j = batt_add_i64(j, INT64_C(1));
@@ -271,7 +271,7 @@ batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_lex(batt_arena *arena,
                 } else if (esc == (uint8_t)48) {
                     val = (uint8_t)0;
                 } else {
-                    return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, filename, line, col), BATT_TEXT("invalid byte escape")) } };
+                    return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, line, col, __FILE__, __LINE__), BATT_TEXT("invalid byte escape")) } };
                 }
                 i = batt_add_i64(i, INT64_C(1));
                 col = batt_add_i64(col, INT64_C(1));
@@ -500,9 +500,9 @@ batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_lex(batt_arena *arena,
         col = batt_add_i64(col, INT64_C(1));
     }
     if (line_has_token) {
-        batt_m_util__list__T_batt_lang__token_Token_List_push(arena, &tokens, (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_Newline, .lit = batt_m_batt_lang__lexer_fn_single_byte_text(arena, (uint8_t)10), .pos = batt_m_util__diag_make_pos(arena, filename, line, col) });
+        batt_m_util__list__T_batt_lang__token_Token_List_push(arena, &tokens, (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_Newline, .lit = batt_m_batt_lang__lexer_fn_single_byte_text(arena, (uint8_t)10), .pos = _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, line, col, __FILE__, __LINE__) });
     }
-    batt_m_util__list__T_batt_lang__token_Token_List_push(arena, &tokens, (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_Eof, .lit = BATT_TEXT(""), .pos = batt_m_util__diag_make_pos(arena, filename, line, col) });
+    batt_m_util__list__T_batt_lang__token_Token_List_push(arena, &tokens, (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_Eof, .lit = BATT_TEXT(""), .pos = _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, line, col, __FILE__, __LINE__) });
     return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Ok, .data = { .Ok = batt_m_util__list__T_batt_lang__token_Token_List_slice(arena, &tokens) } };
 }
 
@@ -835,7 +835,7 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_raw_mu
                 i = batt_add_i64(i, INT64_C(2));
                 line = batt_add_i64(line, INT64_C(1));
             } else {
-                return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = i, .next_line = line, .next_col = INT64_C(1), .err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, filename, line, INT64_C(1)), BATT_TEXT("standalone CR is not allowed")) };
+                return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = i, .next_line = line, .next_col = INT64_C(1), .err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, line, INT64_C(1), __FILE__, __LINE__), BATT_TEXT("standalone CR is not allowed")) };
             }
         } else if ((i < n) && (batt_text_byte(src, i) == (uint8_t)10)) {
             i = batt_add_i64(i, INT64_C(1));
@@ -845,14 +845,14 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_raw_mu
     if (close_line_start < INT64_C(0)) {
         return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = n, .next_line = line, .next_col = INT64_C(1), .err = batt_m_util__diag_make(arena, tok_pos, BATT_TEXT("unterminated multiline string literal")) };
     }
-    batt_m_util__strbuf_StrBuf b = _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(64), __FILE__, __LINE__);
+    batt_m_util__strbuf_StrBuf *b = _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(64), __FILE__, __LINE__);
     int64_t indent_len = batt_text_len(indent_prefix);
     int64_t cur_i = body_start_i;
     int64_t cur_line = body_start_line;
     bool has_prev_line = false;
     while (cur_i < close_line_start) {
         if (has_prev_line) {
-            batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)10);
+            batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)10);
         }
         int64_t line_start = cur_i;
         while (((cur_i < close_line_start) && (batt_text_byte(src, cur_i) != (uint8_t)10)) && (batt_text_byte(src, cur_i) != (uint8_t)13)) {
@@ -867,20 +867,20 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_raw_mu
         int64_t ws_end = batt_m_batt_lang__lexer_fn_skip_ws_inline(arena, src, line_start);
         if (ws_end < line_end) {
             if (!batt_m_batt_lang__lexer_fn_has_prefix_at(arena, src, line_start, indent_prefix)) {
-                return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = cur_i, .next_line = cur_line, .next_col = INT64_C(1), .err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, filename, cur_line, INT64_C(1)), BATT_TEXT("multiline string line has insufficient indentation")) };
+                return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = cur_i, .next_line = cur_line, .next_col = INT64_C(1), .err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, cur_line, INT64_C(1), __FILE__, __LINE__), BATT_TEXT("multiline string line has insufficient indentation")) };
             }
-            batt_m_util__strbuf_StrBuf_push_text(arena, &b, batt_text_sub(src, batt_add_i64(line_start, indent_len), true, line_end));
+            batt_m_util__strbuf_StrBuf_push_text(arena, b, batt_text_sub(src, batt_add_i64(line_start, indent_len), true, line_end));
         }
         has_prev_line = true;
         cur_line = batt_add_i64(cur_line, INT64_C(1));
     }
-    return (batt_m_batt_lang__lexer_StrScanRes){ .ok = true, .hit_interp = false, .lit = batt_m_util__strbuf_StrBuf_to_text(arena, &b), .next_i = end_i, .next_line = end_line, .next_col = end_col, .err = batt_m_util__diag_make(arena, tok_pos, BATT_TEXT("")) };
+    return (batt_m_batt_lang__lexer_StrScanRes){ .ok = true, .hit_interp = false, .lit = batt_m_util__strbuf_StrBuf_to_text(arena, b), .next_i = end_i, .next_line = end_line, .next_col = end_col, .err = batt_m_util__diag_make(arena, tok_pos, BATT_TEXT("")) };
 }
 
 static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_multiline_part(batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t start_line, int64_t start_col, batt_m_util__diag_Pos tok_pos, batt_text indent_prefix, bool init_at_line_start, bool init_has_prev_line) {
     int64_t n = batt_text_len(src);
     int64_t indent_len = batt_text_len(indent_prefix);
-    batt_m_util__strbuf_StrBuf b = _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(64), __FILE__, __LINE__);
+    batt_m_util__strbuf_StrBuf *b = _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(64), __FILE__, __LINE__);
     int64_t i = start_i;
     int64_t line = start_line;
     int64_t col = start_col;
@@ -890,10 +890,10 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_multil
         if (at_line_start) {
             int64_t ws_end = batt_m_batt_lang__lexer_fn_skip_ws_inline(arena, src, i);
             if (batt_m_batt_lang__lexer_fn_is_triple_at(arena, src, ws_end, (uint8_t)34)) {
-                return (batt_m_batt_lang__lexer_StrScanRes){ .ok = true, .hit_interp = false, .lit = batt_m_util__strbuf_StrBuf_to_text(arena, &b), .next_i = batt_add_i64(ws_end, INT64_C(3)), .next_line = line, .next_col = batt_add_i64((batt_sub_i64(ws_end, i)), INT64_C(4)), .err = batt_m_util__diag_make(arena, tok_pos, BATT_TEXT("")) };
+                return (batt_m_batt_lang__lexer_StrScanRes){ .ok = true, .hit_interp = false, .lit = batt_m_util__strbuf_StrBuf_to_text(arena, b), .next_i = batt_add_i64(ws_end, INT64_C(3)), .next_line = line, .next_col = batt_add_i64((batt_sub_i64(ws_end, i)), INT64_C(4)), .err = batt_m_util__diag_make(arena, tok_pos, BATT_TEXT("")) };
             }
             if (has_prev_line) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)10);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)10);
             }
             if ((ws_end < n) && (batt_text_byte(src, ws_end) == (uint8_t)10)) {
                 i = batt_add_i64(ws_end, INT64_C(1));
@@ -913,7 +913,7 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_multil
                 return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = n, .next_line = line, .next_col = col, .err = batt_m_util__diag_make(arena, tok_pos, BATT_TEXT("unterminated multiline string literal")) };
             }
             if (!batt_m_batt_lang__lexer_fn_has_prefix_at(arena, src, i, indent_prefix)) {
-                return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = i, .next_line = line, .next_col = INT64_C(1), .err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, filename, line, INT64_C(1)), BATT_TEXT("multiline string line has insufficient indentation")) };
+                return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = i, .next_line = line, .next_col = INT64_C(1), .err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, line, INT64_C(1), __FILE__, __LINE__), BATT_TEXT("multiline string line has insufficient indentation")) };
             }
             i = batt_add_i64(i, indent_len);
             col = batt_add_i64(INT64_C(1), indent_len);
@@ -938,10 +938,10 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_multil
                 has_prev_line = true;
                 continue;
             }
-            return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = i, .next_line = line, .next_col = col, .err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, filename, line, col), BATT_TEXT("standalone CR is not allowed")) };
+            return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = i, .next_line = line, .next_col = col, .err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, line, col, __FILE__, __LINE__), BATT_TEXT("standalone CR is not allowed")) };
         }
         if (((sc == (uint8_t)35) && (batt_add_i64(i, INT64_C(1)) < n)) && (batt_text_byte(src, batt_add_i64(i, INT64_C(1))) == (uint8_t)123)) {
-            return (batt_m_batt_lang__lexer_StrScanRes){ .ok = true, .hit_interp = true, .lit = batt_m_util__strbuf_StrBuf_to_text(arena, &b), .next_i = batt_add_i64(i, INT64_C(2)), .next_line = line, .next_col = batt_add_i64(col, INT64_C(2)), .err = batt_m_util__diag_make(arena, tok_pos, BATT_TEXT("")) };
+            return (batt_m_batt_lang__lexer_StrScanRes){ .ok = true, .hit_interp = true, .lit = batt_m_util__strbuf_StrBuf_to_text(arena, b), .next_i = batt_add_i64(i, INT64_C(2)), .next_line = line, .next_col = batt_add_i64(col, INT64_C(2)), .err = batt_m_util__diag_make(arena, tok_pos, BATT_TEXT("")) };
         }
         if (sc == (uint8_t)92) {
             i = batt_add_i64(i, INT64_C(1));
@@ -951,21 +951,21 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_multil
             }
             uint8_t esc = batt_text_byte(src, i);
             if (esc == (uint8_t)110) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)10);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)10);
             } else if (esc == (uint8_t)114) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)13);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)13);
             } else if (esc == (uint8_t)116) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)9);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)9);
             } else if (esc == (uint8_t)92) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)92);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)92);
             } else if (esc == (uint8_t)34) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)34);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)34);
             } else if (esc == (uint8_t)35) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)35);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)35);
             } else if (esc == (uint8_t)48) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)0);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)0);
             } else {
-                return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = i, .next_line = line, .next_col = col, .err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, filename, line, col), BATT_TEXT("invalid string escape")) };
+                return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = i, .next_line = line, .next_col = col, .err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, line, col, __FILE__, __LINE__), BATT_TEXT("invalid string escape")) };
             }
             i = batt_add_i64(i, INT64_C(1));
             col = batt_add_i64(col, INT64_C(1));
@@ -975,7 +975,7 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_multil
         {
             int64_t _batt_e_2 = step;
             for (int64_t k = INT64_C(0); k < _batt_e_2; k++) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, batt_text_byte(src, batt_add_i64(i, k)));
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, batt_text_byte(src, batt_add_i64(i, k)));
             }
         }
         i = batt_add_i64(i, step);
@@ -986,16 +986,16 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_multil
 
 static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_string_part(batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t line, int64_t start_col, batt_m_util__diag_Pos tok_pos) {
     int64_t n = batt_text_len(src);
-    batt_m_util__strbuf_StrBuf b = _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(32), __FILE__, __LINE__);
+    batt_m_util__strbuf_StrBuf *b = _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(32), __FILE__, __LINE__);
     int64_t i = start_i;
     int64_t col = start_col;
     while (i < n) {
         uint8_t sc = batt_text_byte(src, i);
         if (sc == (uint8_t)34) {
-            return (batt_m_batt_lang__lexer_StrScanRes){ .ok = true, .hit_interp = false, .lit = batt_m_util__strbuf_StrBuf_to_text(arena, &b), .next_i = batt_add_i64(i, INT64_C(1)), .next_line = line, .next_col = batt_add_i64(col, INT64_C(1)), .err = batt_m_util__diag_make(arena, tok_pos, BATT_TEXT("")) };
+            return (batt_m_batt_lang__lexer_StrScanRes){ .ok = true, .hit_interp = false, .lit = batt_m_util__strbuf_StrBuf_to_text(arena, b), .next_i = batt_add_i64(i, INT64_C(1)), .next_line = line, .next_col = batt_add_i64(col, INT64_C(1)), .err = batt_m_util__diag_make(arena, tok_pos, BATT_TEXT("")) };
         }
         if (((sc == (uint8_t)35) && (batt_add_i64(i, INT64_C(1)) < n)) && (batt_text_byte(src, batt_add_i64(i, INT64_C(1))) == (uint8_t)123)) {
-            return (batt_m_batt_lang__lexer_StrScanRes){ .ok = true, .hit_interp = true, .lit = batt_m_util__strbuf_StrBuf_to_text(arena, &b), .next_i = batt_add_i64(i, INT64_C(2)), .next_line = line, .next_col = batt_add_i64(col, INT64_C(2)), .err = batt_m_util__diag_make(arena, tok_pos, BATT_TEXT("")) };
+            return (batt_m_batt_lang__lexer_StrScanRes){ .ok = true, .hit_interp = true, .lit = batt_m_util__strbuf_StrBuf_to_text(arena, b), .next_i = batt_add_i64(i, INT64_C(2)), .next_line = line, .next_col = batt_add_i64(col, INT64_C(2)), .err = batt_m_util__diag_make(arena, tok_pos, BATT_TEXT("")) };
         }
         if (sc == (uint8_t)92) {
             i = batt_add_i64(i, INT64_C(1));
@@ -1005,21 +1005,21 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_string
             }
             uint8_t esc = batt_text_byte(src, i);
             if (esc == (uint8_t)110) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)10);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)10);
             } else if (esc == (uint8_t)114) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)13);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)13);
             } else if (esc == (uint8_t)116) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)9);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)9);
             } else if (esc == (uint8_t)92) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)92);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)92);
             } else if (esc == (uint8_t)34) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)34);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)34);
             } else if (esc == (uint8_t)35) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)35);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)35);
             } else if (esc == (uint8_t)48) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, (uint8_t)0);
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)0);
             } else {
-                return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = i, .next_line = line, .next_col = col, .err = batt_m_util__diag_make(arena, batt_m_util__diag_make_pos(arena, filename, line, col), BATT_TEXT("invalid string escape")) };
+                return (batt_m_batt_lang__lexer_StrScanRes){ .ok = false, .hit_interp = false, .lit = BATT_TEXT(""), .next_i = i, .next_line = line, .next_col = col, .err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, line, col, __FILE__, __LINE__), BATT_TEXT("invalid string escape")) };
             }
             i = batt_add_i64(i, INT64_C(1));
             col = batt_add_i64(col, INT64_C(1));
@@ -1032,7 +1032,7 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_string
         {
             int64_t _batt_e_3 = step;
             for (int64_t k = INT64_C(0); k < _batt_e_3; k++) {
-                batt_m_util__strbuf_StrBuf_push_byte(arena, &b, batt_text_byte(src, batt_add_i64(i, k)));
+                batt_m_util__strbuf_StrBuf_push_byte(arena, b, batt_text_byte(src, batt_add_i64(i, k)));
             }
         }
         i = batt_add_i64(i, step);

@@ -555,27 +555,32 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
                 }
                 b->#push_line("    };")
             } else if nt.kind == checker.TypeKind.TaggedEnum {
-                let mut arena_p: text = "batt_arena *, batt_keep_map *"
-                if has_any_payload(nt) { arena_p = "batt_arena *arena, batt_keep_map *map" }
-                b->#push_line("""
-                    static #{ct} _batt_keep_#{h.key}(#{arena_p}, #{fmt_param_decl(ct, "val")}) {
-                        switch (val.tag) {
-                    """)
-                for v in nt.variants {
-                    if v.has_payload {
-                        let pkey: text = type_helper_key(self->prog.types, v.payload)
-                        b->#push_line("""
-                                case #{nt.cname}_tag_#{v.name}:
-                                    val.data.#{v.name} = _batt_keep_#{pkey}(arena, map, val.data.#{v.name});
-                                    break;
-                            """)
-                    }
-                }
-                b->#push_line("""
-                        default: break;
+                if !has_any_payload(nt) {
+                    b->#push_line("""
+                        static #{ct} _batt_keep_#{h.key}(batt_arena *, batt_keep_map *, #{fmt_param_decl(ct, "val")}) {
+                            return val;
+                        """)
+                } else {
+                    b->#push_line("""
+                        static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
+                            switch (val.tag) {
+                        """)
+                    for v in nt.variants {
+                        if v.has_payload {
+                            let pkey: text = type_helper_key(self->prog.types, v.payload)
+                            b->#push_line("""
+                                    case #{nt.cname}_tag_#{v.name}:
+                                        val.data.#{v.name} = _batt_keep_#{pkey}(arena, map, val.data.#{v.name});
+                                        break;
+                                """)
                         }
-                        return val;
-                    """)
+                    }
+                    b->#push_line("""
+                            default: break;
+                            }
+                            return val;
+                        """)
+                }
             } else {
                 b->#push_line("""
                     static #{ct} _batt_keep_#{h.key}(batt_arena *, batt_keep_map *, #{fmt_param_decl(ct, "val")}) {
@@ -905,7 +910,7 @@ struct FormattedParams {
 }
 
 fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, sig: checker.ResolvedSig, leading: text, omit_unused: bool) -> FormattedParams {
-    let b: mut sb.StrBuf* = new sb.make()
+    let b: mut sb.StrBuf* = sb.make()
     let mut count: i64 = 0
     if leading.len() > 0 {
         b->#push_text(leading)
@@ -956,7 +961,7 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
 }
 
 fn format_arg_names(ast_sig: ast.Signature, leading: text) -> text {
-    let b: mut sb.StrBuf* = new sb.make()
+    let b: mut sb.StrBuf* = sb.make()
     let mut count: i64 = 0
     if leading.len() > 0 {
         b->#push_text(leading)
@@ -1095,13 +1100,13 @@ fn Emitter.#emit_refined_pred(b: mut sb.StrBuf*, nt: checker.NamedType) {
 }
 
 fn Emitter.#emit_struct_ctor(b: mut sb.StrBuf*, nt: checker.NamedType) {
-    let pb: mut sb.StrBuf* = new sb.with_cap(128)
+    let pb: mut sb.StrBuf* = sb.with_cap(128)
     for i, f in nt.fields {
         if i > 0 { pb->#push_text(", ") }
         push_param_decl(#pb, c_resolved_type(self->prog.types, f.typ), f.name)
     }
     let params_str: text = pb->to_text()
-    let ib: mut sb.StrBuf* = new sb.with_cap(128)
+    let ib: mut sb.StrBuf* = sb.with_cap(128)
     for k, f in nt.fields {
         if k > 0 { ib->#push_text(", ") }
         ib->#push_text(".#{f.name} = #{f.name}")

@@ -2,12 +2,28 @@
 #include "mod_util__list__T_text.h"
 
 
+int64_t batt_m_util__list__T_text_List_len(batt_arena *, const batt_m_util__list__T_text_List *self) {
+    {
+        int64_t _batt_result = self->used;
+#ifndef BATT_NO_CONTRACTS
+        _BATT_CONTRACT((_batt_result >= INT64_C(0)), "ensures failed: len");
+#endif
+        return _batt_result;
+    }
+}
+
 batt_m_util__list__T_text_List batt_m_util__list__T_text_make(batt_arena *arena, int64_t cap, batt_text dummy) {
     int64_t init_cap = cap;
     if (init_cap < INT64_C(4)) {
         init_cap = INT64_C(4);
     }
-    return (batt_m_util__list__T_text_List){ .data = _batt_new_slice_fill_text(arena, dummy, init_cap, __FILE__, __LINE__), .used = INT64_C(0), .dummy = dummy };
+    {
+        batt_m_util__list__T_text_List _batt_result = (batt_m_util__list__T_text_List){ .data = _batt_new_slice_fill_text(arena, dummy, init_cap, __FILE__, __LINE__), .used = INT64_C(0), .dummy = dummy };
+#ifndef BATT_NO_CONTRACTS
+        _BATT_CONTRACT((batt_m_util__list__T_text_List_len(arena, &_batt_result) == INT64_C(0)), "ensures failed: make");
+#endif
+        return _batt_result;
+    }
 }
 
 void batt_m_util__list__T_text_List_push(batt_arena *arena, batt_m_util__list__T_text_List *self, batt_text v) {
@@ -30,10 +46,16 @@ batt_text batt_m_util__list__T_text_List_pop(batt_arena *, batt_m_util__list__T_
     return _batt_mut_slice_get_text(self->data, self->used, __FILE__, __LINE__);
 }
 
-int64_t batt_m_util__list__T_text_List_len(batt_arena *, const batt_m_util__list__T_text_List *self) {
-    return self->used;
-}
-
+#ifdef BATT_NO_CONTRACTS
 batt_slice_text batt_m_util__list__T_text_List_slice(batt_arena *, const batt_m_util__list__T_text_List *self) {
-    return _batt_as_ro_slice_text(_batt_mut_slice_sub_text(self->data, INT64_C(0), true, self->used, __FILE__, __LINE__));
+#else
+batt_slice_text batt_m_util__list__T_text_List_slice(batt_arena *arena, const batt_m_util__list__T_text_List *self) {
+#endif
+    {
+        batt_slice_text _batt_result = _batt_as_ro_slice_text(_batt_mut_slice_sub_text(self->data, INT64_C(0), true, self->used, __FILE__, __LINE__));
+#ifndef BATT_NO_CONTRACTS
+        _BATT_CONTRACT(((int64_t)_batt_result.len == batt_m_util__list__T_text_List_len(arena, self)), "ensures failed: slice");
+#endif
+        return _batt_result;
+    }
 }

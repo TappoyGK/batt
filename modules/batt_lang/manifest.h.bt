@@ -43,15 +43,10 @@ enum ManifestResult {
     Err(diag.Diag),
 }
 
-struct PackageGraph {
-    root: Manifest,
-    has_platform: bool,
-    plat: Manifest,
-    packages: Manifest[],
-}
+opaque struct PackageGraph
 
 enum GraphResult {
-    Ok(PackageGraph),
+    Ok(PackageGraph*),
     Err(diag.Diag),
 }
 
@@ -64,6 +59,14 @@ enum FlagsResult {
     Ok(ResolvedFlags),
     Err(diag.Diag),
 }
+
+fn PackageGraph.root() -> Manifest
+fn PackageGraph.has_platform() -> bool
+fn PackageGraph.plat() -> Manifest
+    requires self->has_platform()
+fn PackageGraph.packages() -> Manifest[]
+fn PackageGraph.find_pkg(name: text) -> i64
+    ensures result >= -1 && result < self->packages().len()
 
 fn empty_manifest() -> Manifest
 fn with_dir(m: Manifest, dir: text) -> Manifest
