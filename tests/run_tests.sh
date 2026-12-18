@@ -4,7 +4,14 @@ set -euo pipefail
 BATT="${1:-tmp/batt}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/batt_tests_XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+SEC6_PID=""
+cleanup_all() {
+    if [ -n "$SEC6_PID" ]; then
+        kill "$SEC6_PID" 2>/dev/null || true
+    fi
+    rm -rf "$WORK"
+}
+trap cleanup_all EXIT
 
 PASS=0
 FAIL=0
@@ -39,6 +46,96 @@ assert_contains() {
         fail "$name" "output [$got] does not contain [$sub]"
     fi
 }
+
+run_section6() {
+    PASS=0
+    FAIL=0
+    echo "=== 6. 3-Stage Self-Host Fixed Point ==="
+    local JOBS
+    JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+    "$BATT" build -o "$WORK/s2" "$ROOT/compiler"
+    "$WORK/s2" build -o "$WORK/s3" "$ROOT/compiler"
+    "$BATT" emit -o "$WORK/s1_out" "$ROOT/compiler"
+    "$WORK/s2" emit -o "$WORK/s2_out" "$ROOT/compiler"
+    "$WORK/s3" emit -o "$WORK/s3_out" "$ROOT/compiler"
+    diff -ru "$WORK/s1_out" "$WORK/s2_out" && diff -ru "$WORK/s2_out" "$WORK/s3_out" && pass "selfhost split C23 fixed point"
+
+    local CLANG_WARN_FLAGS="-std=c23 -fsyntax-only -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror"
+    clang $CLANG_WARN_FLAGS -I "$WORK/s1_out" "$WORK"/s1_out/*.c &
+    local pid_w1=$!
+    clang $CLANG_WARN_FLAGS -DBATT_NO_CONTRACTS -I "$WORK/s1_out" "$WORK"/s1_out/*.c &
+    local pid_w2=$!
+    clang $CLANG_WARN_FLAGS -DBATT_UNCHECKED -I "$WORK/s1_out" "$WORK"/s1_out/*.c &
+    local pid_w3=$!
+
+    local CLANG_TIDY_BIN
+    CLANG_TIDY_BIN="$(command -v clang-tidy 2>/dev/null || true)"
+    if [ -z "$CLANG_TIDY_BIN" ] && command -v brew >/dev/null 2>&1; then
+        local BREW_CT
+        BREW_CT="$(brew --prefix llvm 2>/dev/null)/bin/clang-tidy"
+        if [ -x "$BREW_CT" ]; then
+            CLANG_TIDY_BIN="$BREW_CT"
+        fi
+    fi
+    local pid_ct=""
+    if [ -n "$CLANG_TIDY_BIN" ]; then
+        printf '%s\n' "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" | \
+            xargs -P "$JOBS" -I {} "$CLANG_TIDY_BIN" --config-file="$ROOT/.clang-tidy" {} -- -std=c23 -I "$WORK/s1_out" >/dev/null 2>&1 &
+        pid_ct=$!
+    fi
+
+    local pid_cc1=""
+    local pid_cc2=""
+    if command -v cppcheck >/dev/null 2>&1; then
+        cppcheck -j "$JOBS" --quiet --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I "$WORK/s1_out" "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" &
+        pid_cc1=$!
+        cppcheck -j "$JOBS" --quiet --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I "$WORK/s1_out" "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" &
+        pid_cc2=$!
+    fi
+
+    set +e
+    wait "$pid_w1"; local rc_w1=$?
+    wait "$pid_w2"; local rc_w2=$?
+    wait "$pid_w3"; local rc_w3=$?
+    set -e
+    if [ "$rc_w1" -eq 0 ] && [ "$rc_w2" -eq 0 ] && [ "$rc_w3" -eq 0 ]; then
+        pass "generated C23 strict zero warnings"
+    else
+        fail "generated C23 strict zero warnings"
+    fi
+    if grep -En '\(void\)|\bNULL\b|_Alignof\b|<stdbool\.h>|maybe_unused' "$WORK"/s1_out/*.c "$WORK"/s1_out/*.h "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c"; then
+        fail "generated C23 hygiene (legacy C99/C11 idiom or maybe_unused found)"
+    else
+        pass "generated C23 hygiene (zero (void), NULL, _Alignof, stdbool.h, maybe_unused)"
+    fi
+    if [ -n "$pid_ct" ]; then
+        set +e; wait "$pid_ct"; local rc_ct=$?; set -e
+        if [ "$rc_ct" -eq 0 ]; then
+            pass "generated C23 clang-tidy (zero warnings)"
+        else
+            fail "generated C23 clang-tidy"
+        fi
+    else
+        fail "generated C23 clang-tidy"
+    fi
+    if [ -n "$pid_cc1" ] && [ -n "$pid_cc2" ]; then
+        set +e
+        wait "$pid_cc1"; local rc_cc1=$?
+        wait "$pid_cc2"; local rc_cc2=$?
+        set -e
+        if [ "$rc_cc1" -eq 0 ] && [ "$rc_cc2" -eq 0 ]; then
+            pass "generated C23 cppcheck (zero warnings)"
+        else
+            fail "generated C23 cppcheck"
+        fi
+    else
+        fail "generated C23 cppcheck"
+    fi
+    printf '%s %s\n' "$PASS" "$FAIL" > "$WORK/sec6.res"
+}
+
+run_section6 > "$WORK/sec6.log" 2>&1 &
+SEC6_PID=$!
 
 echo "=== 1. CLI & TOML ==="
 ver="$("$BATT" version)"
@@ -2124,83 +2221,18 @@ EOF
 ef_out="$("$BATT" run "$WORK/eff_fnshape")"
 assert_eq "effect fnshape callback invoked from C impl" "$ef_out" "res=32"
 
-echo "=== 6. 3-Stage Self-Host Fixed Point ==="
-JOBS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
-"$BATT" build -o "$WORK/s2" "$ROOT/compiler"
-"$WORK/s2" build -o "$WORK/s3" "$ROOT/compiler"
-"$BATT" emit -o "$WORK/s1_out" "$ROOT/compiler"
-"$WORK/s2" emit -o "$WORK/s2_out" "$ROOT/compiler"
-"$WORK/s3" emit -o "$WORK/s3_out" "$ROOT/compiler"
-diff -ru "$WORK/s1_out" "$WORK/s2_out" && diff -ru "$WORK/s2_out" "$WORK/s3_out" && pass "selfhost split C23 fixed point"
-
-CLANG_WARN_FLAGS="-std=c23 -fsyntax-only -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Wstrict-prototypes -Wold-style-definition -Wmissing-prototypes -Wundef -Wnull-dereference -Werror"
-clang $CLANG_WARN_FLAGS -I "$WORK/s1_out" "$WORK"/s1_out/*.c &
-pid_w1=$!
-clang $CLANG_WARN_FLAGS -DBATT_NO_CONTRACTS -I "$WORK/s1_out" "$WORK"/s1_out/*.c &
-pid_w2=$!
-clang $CLANG_WARN_FLAGS -DBATT_UNCHECKED -I "$WORK/s1_out" "$WORK"/s1_out/*.c &
-pid_w3=$!
-
-CLANG_TIDY_BIN="$(command -v clang-tidy 2>/dev/null || true)"
-if [ -z "$CLANG_TIDY_BIN" ] && command -v brew >/dev/null 2>&1; then
-    BREW_CT="$(brew --prefix llvm 2>/dev/null)/bin/clang-tidy"
-    if [ -x "$BREW_CT" ]; then
-        CLANG_TIDY_BIN="$BREW_CT"
-    fi
-fi
-pid_ct=""
-if [ -n "$CLANG_TIDY_BIN" ]; then
-    printf '%s\n' "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" | \
-        xargs -P "$JOBS" -I {} "$CLANG_TIDY_BIN" --config-file="$ROOT/.clang-tidy" {} -- -std=c23 -I "$WORK/s1_out" >/dev/null 2>&1 &
-    pid_ct=$!
-fi
-
-pid_cc1=""
-pid_cc2=""
-if command -v cppcheck >/dev/null 2>&1; then
-    cppcheck -j "$JOBS" --quiet --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I "$WORK/s1_out" "$WORK"/s1_out/*.c "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" &
-    pid_cc1=$!
-    cppcheck -j "$JOBS" --quiet --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I "$WORK/s1_out" "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c" &
-    pid_cc2=$!
-fi
-
 set +e
-wait "$pid_w1"; rc_w1=$?
-wait "$pid_w2"; rc_w2=$?
-wait "$pid_w3"; rc_w3=$?
+wait "$SEC6_PID"
+sec6_rc=$?
 set -e
-if [ "$rc_w1" -eq 0 ] && [ "$rc_w2" -eq 0 ] && [ "$rc_w3" -eq 0 ]; then
-    pass "generated C23 strict zero warnings"
-else
-    fail "generated C23 strict zero warnings"
-fi
-if grep -En '\(void\)|\bNULL\b|_Alignof\b|<stdbool\.h>|maybe_unused' "$WORK"/s1_out/*.c "$WORK"/s1_out/*.h "$ROOT"/effects/*/impl/*.c "$ROOT/platforms/sys/impl/sys.c"; then
-    fail "generated C23 hygiene (legacy C99/C11 idiom or maybe_unused found)"
-else
-    pass "generated C23 hygiene (zero (void), NULL, _Alignof, stdbool.h, maybe_unused)"
-fi
-if [ -n "$pid_ct" ]; then
-    set +e; wait "$pid_ct"; rc_ct=$?; set -e
-    if [ "$rc_ct" -eq 0 ]; then
-        pass "generated C23 clang-tidy (zero warnings)"
-    else
-        fail "generated C23 clang-tidy"
-    fi
-else
-    fail "generated C23 clang-tidy"
-fi
-if [ -n "$pid_cc1" ] && [ -n "$pid_cc2" ]; then
-    set +e
-    wait "$pid_cc1"; rc_cc1=$?
-    wait "$pid_cc2"; rc_cc2=$?
-    set -e
-    if [ "$rc_cc1" -eq 0 ] && [ "$rc_cc2" -eq 0 ]; then
-        pass "generated C23 cppcheck (zero warnings)"
-    else
-        fail "generated C23 cppcheck"
-    fi
-else
-    fail "generated C23 cppcheck"
+SEC6_PID=""
+cat "$WORK/sec6.log"
+if [ -f "$WORK/sec6.res" ]; then
+    read -r s6_pass s6_fail < "$WORK/sec6.res"
+    PASS=$((PASS + s6_pass))
+    FAIL=$((FAIL + s6_fail))
+elif [ "$sec6_rc" -ne 0 ]; then
+    fail "section 6 aborted unexpectedly (exit $sec6_rc)"
 fi
 
 echo ""
