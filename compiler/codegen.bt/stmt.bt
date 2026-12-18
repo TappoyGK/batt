@@ -14,7 +14,9 @@ fn Emitter.#emit_refinement_stmt(b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Ty
     b->#push_line("#endif")
 }
 
-fn Emitter.#emit_unwind_arenas(b: mut sb.StrBuf*, down_to: i64, indent: text) {
+fn Emitter.#emit_unwind_arenas(b: mut sb.StrBuf*, down_to: i64, indent: text)
+    requires down_to >= 0 && down_to <= self->arena_marks->len()
+{
     let marks: text[] = self->arena_marks->slice()
     let mut i: i64 = marks.len() - 1
     while i >= down_to {
@@ -41,7 +43,9 @@ fn stmts_end_with_return_or_continue(stmts: ast.Stmt[]) -> bool {
     }
 }
 
-fn strip_outer_parens(s: text) -> text {
+fn strip_outer_parens(s: text) -> text
+    ensures result.len() <= s.len()
+{
     if s.len() >= 2 && s.byte(0) == '(' && s.byte(s.len() - 1) == ')' {
         return s[1:s.len() - 1]
     }

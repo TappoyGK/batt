@@ -501,7 +501,9 @@ fn Emitter.#emit_binary_expr(e: ast.BinaryExpr) -> EmittedExpr {
     }
 }
 
-fn Emitter.#emit_enum_sel(tid: i64, item_name: text) -> EmittedExpr {
+fn Emitter.#emit_enum_sel(tid: i64, item_name: text) -> EmittedExpr
+    requires tid >= 0 && tid < self->prog.types.len()
+{
     let nt: checker.NamedType = self->prog.types[tid]
     if nt.kind == checker.TypeKind.IntEnum {
         return EmittedExpr {
@@ -581,7 +583,9 @@ fn Emitter.#emit_call_args_list(b: mut sb.StrBuf*, call: ast.CallExpr, sig: chec
     }
 }
 
-fn Emitter.#emit_func_call(call: ast.CallExpr, fid: i64) -> EmittedExpr {
+fn Emitter.#emit_func_call(call: ast.CallExpr, fid: i64) -> EmittedExpr
+    requires fid >= 0 && fid < self->prog.funcs.len()
+{
     let fi: checker.FuncInfo = self->prog.funcs[fid]
     let b: mut sb.StrBuf* = sb.make()
     let wrapped: bool = func_needs_wrapper(self->prog, fi)
@@ -601,7 +605,9 @@ fn Emitter.#emit_func_call(call: ast.CallExpr, fid: i64) -> EmittedExpr {
     return EmittedExpr { code: b->to_text(), typ: fi.sig.return_type }
 }
 
-fn Emitter.#emit_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> EmittedExpr {
+fn Emitter.#emit_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> EmittedExpr
+    requires tid >= 0 && tid < self->prog.types.len()
+{
     let nt: checker.NamedType = self->prog.types[tid]
     let vidx: i64 = find_variant_idx(nt, vname)
     let pt: checker.Type = nt.variants[vidx].payload

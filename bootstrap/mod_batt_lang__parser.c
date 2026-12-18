@@ -210,6 +210,28 @@ static inline void _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(batt_ar
 }
 #endif
 
+#ifdef BATT_NO_CONTRACTS
+static inline batt_m_batt_lang__ast_StructDecl _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, bool is_impl, bool is_opaque, bool is_sealed, batt_m_util__diag_Pos start_pos, const char *, int) {
+    return batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, is_impl, is_opaque, is_sealed, start_pos);
+}
+#else
+static inline batt_m_batt_lang__ast_StructDecl _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, bool is_impl, bool is_opaque, bool is_sealed, batt_m_util__diag_Pos start_pos, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(!(is_opaque && is_sealed), "requires failed: parse_struct_decl_ex", _batt_file, _batt_line);
+    return batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, is_impl, is_opaque, is_sealed, start_pos);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline batt_m_batt_lang__ast_EnumDecl _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, bool is_impl, bool is_opaque, bool is_sealed, batt_m_util__diag_Pos start_pos, const char *, int) {
+    return batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(arena, self, is_impl, is_opaque, is_sealed, start_pos);
+}
+#else
+static inline batt_m_batt_lang__ast_EnumDecl _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, bool is_impl, bool is_opaque, bool is_sealed, batt_m_util__diag_Pos start_pos, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(!(is_opaque && is_sealed), "requires failed: parse_enum_decl_ex", _batt_file, _batt_line);
+    return batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(arena, self, is_impl, is_opaque, is_sealed, start_pos);
+}
+#endif
+
 batt_m_batt_lang__parser_ParseSourceResult batt_m_batt_lang__parser_parse_source(batt_arena *arena, batt_text filename, batt_text src) {
     {
         batt_m_batt_lang__lexer_LexResult _batt_m_0 = batt_m_batt_lang__lexer_lex(arena, filename, src);
@@ -722,7 +744,7 @@ static batt_m_batt_lang__ast_StructDecl batt_m_batt_lang__parser_Parser_parse_st
 }
 
 static batt_m_batt_lang__ast_StructDecl batt_m_batt_lang__parser_Parser_parse_struct_decl(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    return batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, false, false, false, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos);
+    return _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, false, false, false, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos, __FILE__, __LINE__);
 }
 
 static batt_m_batt_lang__ast_Enumerator batt_m_batt_lang__parser_Parser_parse_enumerator(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
@@ -793,7 +815,7 @@ static batt_m_batt_lang__ast_EnumDecl batt_m_batt_lang__parser_Parser_parse_enum
 }
 
 static batt_m_batt_lang__ast_EnumDecl batt_m_batt_lang__parser_Parser_parse_enum_decl(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    return batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(arena, self, false, false, false, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos);
+    return _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(arena, self, false, false, false, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos, __FILE__, __LINE__);
 }
 
 static batt_m_batt_lang__ast_FuncDecl batt_m_batt_lang__parser_Parser_parse_func_decl_with_impl(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, bool is_impl, batt_m_util__diag_Pos impl_pos) {
@@ -879,11 +901,11 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
             batt_m_batt_lang__token_Token op_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
             batt_m_batt_lang__token_Kind nk = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind;
             if (nk == batt_m_batt_lang__token_Kind_Struct) {
-                batt_m_batt_lang__ast_StructDecl st = batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, false, true, false, op_tok.pos);
+                batt_m_batt_lang__ast_StructDecl st = _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, false, true, false, op_tok.pos, __FILE__, __LINE__);
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
                 batt_m_util__list__T_batt_lang__ast_StructDecl_List_push(arena, &structs, st);
             } else if (nk == batt_m_batt_lang__token_Kind_Enum) {
-                batt_m_batt_lang__ast_EnumDecl en = batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(arena, self, false, true, false, op_tok.pos);
+                batt_m_batt_lang__ast_EnumDecl en = _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(arena, self, false, true, false, op_tok.pos, __FILE__, __LINE__);
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
                 batt_m_util__list__T_batt_lang__ast_EnumDecl_List_push(arena, &enums, en);
             } else {
@@ -893,11 +915,11 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
             batt_m_batt_lang__token_Token sd_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
             batt_m_batt_lang__token_Kind nk = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind;
             if (nk == batt_m_batt_lang__token_Kind_Struct) {
-                batt_m_batt_lang__ast_StructDecl st = batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, false, false, true, sd_tok.pos);
+                batt_m_batt_lang__ast_StructDecl st = _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, false, false, true, sd_tok.pos, __FILE__, __LINE__);
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
                 batt_m_util__list__T_batt_lang__ast_StructDecl_List_push(arena, &structs, st);
             } else if (nk == batt_m_batt_lang__token_Kind_Enum) {
-                batt_m_batt_lang__ast_EnumDecl en = batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(arena, self, false, false, true, sd_tok.pos);
+                batt_m_batt_lang__ast_EnumDecl en = _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(arena, self, false, false, true, sd_tok.pos, __FILE__, __LINE__);
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
                 batt_m_util__list__T_batt_lang__ast_EnumDecl_List_push(arena, &enums, en);
             } else {
@@ -989,11 +1011,11 @@ static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_so
             batt_m_batt_lang__token_Token impl_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
             batt_m_batt_lang__token_Kind nk = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind;
             if (nk == batt_m_batt_lang__token_Kind_Struct) {
-                batt_m_batt_lang__ast_StructDecl st = batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, true, false, false, impl_tok.pos);
+                batt_m_batt_lang__ast_StructDecl st = _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, true, false, false, impl_tok.pos, __FILE__, __LINE__);
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
                 batt_m_util__list__T_batt_lang__ast_StructDecl_List_push(arena, &structs, st);
             } else if (nk == batt_m_batt_lang__token_Kind_Enum) {
-                batt_m_batt_lang__ast_EnumDecl en = batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(arena, self, true, false, false, impl_tok.pos);
+                batt_m_batt_lang__ast_EnumDecl en = _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(arena, self, true, false, false, impl_tok.pos, __FILE__, __LINE__);
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
                 batt_m_util__list__T_batt_lang__ast_EnumDecl_List_push(arena, &enums, en);
             } else if (nk == batt_m_batt_lang__token_Kind_Fn) {

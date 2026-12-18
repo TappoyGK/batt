@@ -1693,6 +1693,12 @@ assert_eq "rvalue methods + builtin ptr ops + lvalue chains" "$rl_out" "r=3,7,11
 uc_ver="$("$WORK/batt_unchecked" version)"
 assert_contains "run compiler --unchecked" "$uc_ver" "batt 0.3."
 
+# Verify parallel C compilation (-j 4 and -j 1) from cold caches
+BATT_CACHE_DIR="$WORK/par_cache" "$BATT" build -j 4 -o "$WORK/loc_par" "$ROOT/examples/loc" && pass "parallel build (-j 4) cold cache"
+par_out="$("$WORK/loc_par" "$ROOT/examples/hello/hello.p.bt")"
+assert_contains "run parallel-built binary" "$par_out" "Total"
+BATT_CACHE_DIR="$WORK/seq_cache" "$BATT" build -j 1 -o "$WORK/loc_seq" "$ROOT/examples/loc" && pass "sequential build (-j 1) cold cache"
+
 echo "=== 6. 3-Stage Self-Host Fixed Point ==="
 "$BATT" build -o "$WORK/s2" "$ROOT/compiler"
 "$WORK/s2" build -o "$WORK/s3" "$ROOT/compiler"

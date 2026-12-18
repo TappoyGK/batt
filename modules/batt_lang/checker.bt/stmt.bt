@@ -123,7 +123,9 @@ fn ends_with_diverging(stmts: ast.Stmt[]) -> bool {
     }
 }
 
-fn Checker.#check_func_body(fid: i64) {
+fn Checker.#check_func_body(fid: i64)
+    requires fid >= 0 && fid < self->func_cnt
+{
     let fi: FuncInfo = self->funcs[fid]
     self->cur_func_id = fid
     if fi.recv_type_id >= 0 {
