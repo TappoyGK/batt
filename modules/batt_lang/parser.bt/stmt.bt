@@ -525,5 +525,14 @@ fn Parser.#parse_stmt() -> ast.Stmt {
         }
     }
     let expr: ast.Expr* = self->#parse_primary_expr()
+    if !self->has_err && self->cur().kind == token.Kind.Assign {
+        self->#advance()
+        let val: ast.Expr* = self->#parse_expr()
+        return ast.Stmt.Assign(ast.AssignStmt {
+            pos: tok.pos,
+            target: ast.AssignTarget.Chain(expr),
+            value: val,
+        })
+    }
     return ast.Stmt.Call(ast.CallStmt { pos: tok.pos, expr: expr })
 }

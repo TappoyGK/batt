@@ -508,6 +508,10 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
     static inline void _batt_mut_slice_set_##Name(batt_mut_slice_##Name s, int64_t idx, ElemC val, const char *, int) { \
         s.ptr[idx] = val; \
     }
+#define BATT_DEFINE_MUT_SLICE_PTR(Name, ElemC) \
+    static inline ElemC *_batt_mut_slice_ptr_##Name(batt_mut_slice_##Name s, int64_t idx, const char *, int) { \
+        return &s.ptr[idx]; \
+    }
 #define BATT_DEFINE_SLICE_SUB(Name, ElemC) \
     static inline batt_slice_##Name _batt_slice_sub_##Name(batt_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *, int) { \
         int64_t end = has_hi ? hi : (int64_t)s.len; \
@@ -542,6 +546,11 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
     static inline void _batt_mut_slice_set_##Name(batt_mut_slice_##Name s, int64_t idx, ElemC val, const char *file, int line) { \
         _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s.len, "slice index out of bounds", file, line); \
         s.ptr[idx] = val; \
+    }
+#define BATT_DEFINE_MUT_SLICE_PTR(Name, ElemC) \
+    static inline ElemC *_batt_mut_slice_ptr_##Name(batt_mut_slice_##Name s, int64_t idx, const char *file, int line) { \
+        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s.len, "slice index out of bounds", file, line); \
+        return &s.ptr[idx]; \
     }
 #define BATT_DEFINE_SLICE_SUB(Name, ElemC) \
     static inline batt_slice_##Name _batt_slice_sub_##Name(batt_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *file, int line) { \

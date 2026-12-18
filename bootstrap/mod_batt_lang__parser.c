@@ -1779,5 +1779,10 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt(bat
         }
     }
     const batt_m_batt_lang__ast_Expr *expr = batt_m_batt_lang__parser_Parser_parse_primary_expr(arena, self);
+    if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Assign)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
+        const batt_m_batt_lang__ast_Expr *val = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
+        return (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_Assign, .data = { .Assign = (batt_m_batt_lang__ast_AssignStmt){ .pos = tok.pos, .target = (batt_m_batt_lang__ast_AssignTarget){ .tag = batt_m_batt_lang__ast_AssignTarget_tag_Chain, .data = { .Chain = expr } }, .value = val } } };
+    }
     return (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_Call, .data = { .Call = (batt_m_batt_lang__ast_CallStmt){ .pos = tok.pos, .expr = expr } } };
 }

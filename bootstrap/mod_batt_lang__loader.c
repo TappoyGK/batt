@@ -1046,6 +1046,11 @@ static void batt_m_batt_lang__loader_fn_collect_embed_stmt(batt_arena *arena, ba
                 case batt_m_batt_lang__ast_AssignTarget_tag_Var: {
                     break;
                 }
+                case batt_m_batt_lang__ast_AssignTarget_tag_Chain: {
+                    const batt_m_batt_lang__ast_Expr *e = _batt_m_52.data.Chain;
+                    batt_m_batt_lang__loader_fn_collect_embed_expr(arena, ec, pkg_name, pkg_dir, e);
+                    break;
+                }
                 }
             }
             batt_m_batt_lang__loader_fn_collect_embed_expr(arena, ec, pkg_name, pkg_dir, s.value);

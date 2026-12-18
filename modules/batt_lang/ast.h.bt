@@ -216,6 +216,7 @@ enum AssignTarget {
     Deref(Expr*),
     Index(IndexTarget),
     PtrField(PtrFieldTarget),
+    Chain(Expr*),
 }
 
 struct AssignStmt {

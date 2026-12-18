@@ -1161,6 +1161,7 @@ make_sys_pkg "$WORK/opaque_mod" "main.p.bt"
 cat > "$WORK/opaque_mod/box.h.bt" <<'EOF'
 opaque struct Counter
 opaque enum Mode
+opaque enum Code
 
 fn make_counter(init: i64) -> mut Counter*
 fn Counter.#inc()
@@ -1168,6 +1169,9 @@ fn Counter.get() -> i64
 
 fn make_mode(v: i64) -> mut Mode*
 fn Mode.val() -> i64
+
+fn make_code(ok: bool) -> mut Code*
+fn Code.is_ok() -> bool
 EOF
 cat > "$WORK/opaque_mod/box.bt" <<'EOF'
 impl struct Counter {
@@ -1178,6 +1182,11 @@ impl struct Counter {
 impl enum Mode {
     Off,
     On(i64),
+}
+
+impl enum Code {
+    Ok = 0,
+    Err = 1,
 }
 
 impl fn make_counter(init: i64) -> mut Counter* {
@@ -1205,6 +1214,20 @@ impl fn Mode.val() -> i64 {
         Mode.On(n) => { return n }
     }
 }
+
+impl fn make_code(ok: bool) -> mut Code* {
+    if ok {
+        return new Code.Ok
+    }
+    return new Code.Err
+}
+
+impl fn Code.is_ok() -> bool {
+    match *self {
+        Code.Ok => { return true }
+        Code.Err => { return false }
+    }
+}
 EOF
 cat > "$WORK/opaque_mod/main.p.bt" <<'EOF'
 platform sys
@@ -1222,18 +1245,26 @@ impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env
     let c: mut box.Counter* = build_in_arena()
     c->#inc()
     let m: mut box.Mode* = box.make_mode(42)
-    cli->#println("c=#{c->get()} m=#{m->val()}")
+    let ok: mut box.Code* = box.make_code(true)
+    let err: mut box.Code* = box.make_code(false)
+    cli->#println("c=#{c->get()} m=#{m->val()} code=#{ok->is_ok()},#{err->is_ok()}")
     return 0
 }
 EOF
 op_run_out="$("$BATT" run "$WORK/opaque_mod")"
-assert_eq "opaque struct/enum runtime + cross-module keep" "$op_run_out" "c=12 m=42"
+assert_eq "opaque struct/enum (tagged + int) runtime + cross-module keep" "$op_run_out" "c=12 m=42 code=true,false"
 "$BATT" emit -o "$WORK/opaque_emit" "$WORK/opaque_mod"
 assert_contains "opaque C header forward decl" "$(cat "$WORK/opaque_emit/mod_box.h")" "typedef struct batt_m_box_Counter batt_m_box_Counter;"
+assert_contains "opaque int enum C header forward decl" "$(cat "$WORK/opaque_emit/mod_box.h")" "typedef enum batt_m_box_Code : int32_t batt_m_box_Code;"
 if grep -q "int64_t cur;" "$WORK/opaque_emit/mod_box.h"; then
     fail "opaque C header hides fields" "found private field in mod_box.h"
 else
     pass "opaque C header hides fields"
+fi
+if grep -q "batt_m_box_Code_Ok" "$WORK/opaque_emit/mod_box.h"; then
+    fail "opaque int enum C header hides enumerators" "found enumerator in mod_box.h"
+else
+    pass "opaque int enum C header hides enumerators"
 fi
 
 # opaque error checks
@@ -1334,15 +1365,13 @@ use tok
 
 impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let ids: tok.Id[] = new [tok.make_id(7), tok.make_id(8)]
-    let id0: tok.Id = ids[0]
-    let id1: tok.Id = ids[1]
     let st: tok.State = tok.make_state(99)
-    cli->#println("ids=#{id0.value()},#{id1.value()} st=#{st.code()}")
+    cli->#println("ids=#{ids[0].value()},#{ids[1].value()},#{tok.make_id(5).value()} st=#{st.code()}")
     return 0
 }
 EOF
 sd_run_out="$("$BATT" run "$WORK/sealed_mod")"
-assert_eq "sealed struct/enum value + slice runtime" "$sd_run_out" "ids=7,8 st=99"
+assert_eq "sealed struct/enum value + slice + rvalue method runtime" "$sd_run_out" "ids=7,8,5 st=99"
 
 cp -r "$WORK/sealed_mod" "$WORK/sealed_err_field"
 cat > "$WORK/sealed_err_field/main.p.bt" <<'EOF'
@@ -1466,8 +1495,7 @@ impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env
     }
 
     let dag: Pair = make_dag()
-    let da: mut Cell* = dag.a
-    da->v = 99
+    dag.a->v = 99
 
     let outer: mut Cell* = new Cell { v: 5 }
     let wp: Pair = wrap_parent(#outer)
@@ -1529,6 +1557,58 @@ impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env
 EOF
 ld_out="$("$BATT" run "$WORK/let_discard")"
 assert_eq "explicit let _ discard runtime" "$ld_out" "c=2"
+
+# rvalue method calls, builtin pointer -> ops, and general lvalue chain assignments
+make_sys_pkg "$WORK/rval_lval" "main.p.bt"
+cat > "$WORK/rval_lval/main.p.bt" <<'EOF'
+platform sys
+
+struct Pt {
+    x: i64,
+    y: i64,
+}
+
+fn Pt.sum() -> i64 {
+    return self->x + self->y
+}
+
+struct Wrap {
+    p: mut Pt*,
+}
+
+fn make_pt(x: i64, y: i64) -> Pt {
+    return Pt { x: x, y: y }
+}
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    // rvalue method calls (struct lit, function return, slice index)
+    let r1: i64 = Pt { x: 1, y: 2 }.sum()
+    let r2: i64 = make_pt(3, 4).sum()
+    let pts: mut Pt[] = new [Pt { x: 5, y: 6 }]
+    let r3: i64 = pts[0].sum()
+
+    // builtin pointer -> operations
+    let pi: i64* = new 42
+    let ps: text* = new "hello"
+    let pu: u8* = new 'A'
+    let b1: text = pi->to_text()
+    let b2: i64 = ps->len()
+    let b3: i64 = pu->to_i64()
+
+    // general lvalue chain assignments
+    pts[0].x = 50
+    let p: mut Pt* = new Pt { x: 1, y: 2 }
+    let w: Wrap = Wrap { p: p }
+    w.p->x = 70
+    let wp: mut Wrap* = new Wrap { p: p }
+    wp->p->y = 80
+
+    cli->#println("r=#{r1},#{r2},#{r3} b=#{b1},#{b2},#{b3} lv=#{pts[0].x},#{p->x},#{p->y}")
+    return 0
+}
+EOF
+rl_out="$("$BATT" run "$WORK/rval_lval")"
+assert_eq "rvalue methods + builtin ptr ops + lvalue chains" "$rl_out" "r=3,7,11 b=42,5,65 lv=50,70,80"
 
 # Verify --unchecked build of compiler itself works (regression check for ProcOutput stdout/stderr macro collision)
 "$BATT" build --unchecked -o "$WORK/batt_unchecked" "$ROOT/compiler" && pass "build compiler --unchecked"
