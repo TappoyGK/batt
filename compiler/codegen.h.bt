@@ -1,6 +1,6 @@
-use ast
-use checker
-use loader
+use batt_lang.ast
+use batt_lang.checker
+use batt_lang.loader
 
 fn emit_runtime_only_header(emit_lines: bool) -> text
 fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text

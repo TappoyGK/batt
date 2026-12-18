@@ -1,8 +1,8 @@
-use ast
-use checker
-use diag
-use loader
-use strbuf as sb
+use batt_lang.ast
+use batt_lang.checker
+use util.diag
+use batt_lang.loader
+use util.strbuf as sb
 
 fn c_builtin_type_name(name: text) -> text {
     if name.eq("bool") { return "bool" }

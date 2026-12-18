@@ -1,19 +1,19 @@
 platform sys
-use strbuf as sb
-use diag
-use toml
-use ast
-use parser
-use manifest
-use loader
-use checker
+use util.strbuf as sb
+use util.diag
+use util.toml
+use batt_lang.ast
+use batt_lang.parser
+use batt_lang.manifest
+use batt_lang.loader
+use batt_lang.checker
 use codegen
-use list(T = text) as text_list
-use list(T = manifest.Manifest) as manifest_list
-use list(T = loader.SourceEntry) as src_entry_list
-use list(T = loader.ModuleSource) as mod_src_list
-use list(T = loader.EmbedAsset) as embed_list
-use list(T = loader.LoadedEffect) as eff_list
+use util.list(T = text) as text_list
+use util.list(T = manifest.Manifest) as manifest_list
+use util.list(T = loader.SourceEntry) as src_entry_list
+use util.list(T = loader.ModuleSource) as mod_src_list
+use util.list(T = loader.EmbedAsset) as embed_list
+use util.list(T = loader.LoadedEffect) as eff_list
 
 fn print_usage(cli: mut cli.Cli*;) {
     cli->#eprintln("""

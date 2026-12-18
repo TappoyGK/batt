@@ -1,8 +1,8 @@
-use ast
-use checker
-use diag
-use strbuf as sb
-use token
+use batt_lang.ast
+use batt_lang.checker
+use util.diag
+use util.strbuf as sb
+use batt_lang.token
 
 struct EmittedExpr {
     code: text,

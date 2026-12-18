@@ -1,4 +1,4 @@
-use strbuf as sb
+use util.strbuf as sb
 
 fn emit_runtime_header(b: mut sb.StrBuf*) {
     b->#push_text(embed "assets/runtime.h" as text)

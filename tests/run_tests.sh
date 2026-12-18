@@ -79,7 +79,7 @@ while IFS= read -r f; do
     if ! "$BATT" parse "$f" > /dev/null 2>&1; then
         fail "parse $f"
     fi
-done < <(find "$ROOT/compiler" "$ROOT/effects" "$ROOT/examples" "$ROOT/platforms" -type f -name '*.bt' | sort)
+done < <(find "$ROOT/compiler" "$ROOT/modules" "$ROOT/effects" "$ROOT/examples" "$ROOT/platforms" -type f -name '*.bt' | sort)
 if [ "$file_cnt" -ge 40 ]; then
     pass "parse all $file_cnt repo batt files"
 else
@@ -132,7 +132,7 @@ EOF
 echo "=== 3. Manifest & Module Loader ==="
 load_out="$("$BATT" load "$ROOT/compiler")"
 assert_contains "load compiler" "$load_out" "platform sys (0.1.0): 40 modules"
-if grep -rn '^platform ' "$ROOT/compiler" --include='*.bt' | grep -v '/main\.p\.bt:'; then
+if grep -rn '^platform ' "$ROOT/compiler" "$ROOT/modules" --include='*.bt' | grep -v '/main\.p\.bt:'; then
     fail "compiler purity (non-main module declares platform)"
 else
     pass "compiler purity (only main.p.bt declares platform)"
