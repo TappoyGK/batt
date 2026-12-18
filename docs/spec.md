@@ -527,16 +527,11 @@ LetElseStmt = "let" MatchPattern "=" Expression "else" ( Block | "{" [ newline ]
 
 ```ebnf
 AssignStmt   = AssignTarget "=" Expression .
-AssignTarget = "*" Expression
-             | ( identifier | "self" ) "->" identifier [ "[" Expression "]" ]
-             | identifier "[" Expression "]"
-             | identifier { "." identifier } .
+AssignTarget = "*" UnaryExpr
+             | PrimaryExpr .
 ```
 
-- `x = expr` / `x.field = expr`: `let mut` で宣言されたローカル変数（またはその構造体フィールド）に互換な型の値を代入する。不変変数や仮引数への代入はコンパイル時エラーである。
-- `*p = expr`: `mut T*` 型の式 `p` が指す対象に互換な型の値を代入する。読み取り専用の `T*` に対する `*p = expr` はコンパイル時エラーである。
-- `p->field = expr` / `p->field[i] = expr`: `mut S*` 型のポインタ `p`（または更新メソッド内の `self`）が指す構造体のフィールド（またはその `mut T[]` フィールドの要素）に互換な型の値を代入する。読み取り専用の `S*` に対してはコンパイル時エラーである。
-- `a[i] = expr`: `mut T[]` 型の変数 `a` の `i` 番目（`i64` 型）の要素に互換な型の値を代入する。検証時に `0 <= i && i < a.len()` を検査する。読み取り専用の `T[]` に対する `a[i] = expr` はコンパイル時エラーである。
+`AssignTarget` は更新可能な左辺値（`let mut` 変数、更新可能構造体フィールド `x.f`、更新可能ポインタ先の参照外し `*p` やフィールド `p->f`、更新可能スライス要素 `a[i]`、およびそれらの連鎖 `dag.a->v`・`a[i].f`・`p->a->b` 等）でなければならない。不変変数・仮引数・読み取り専用ポインタ／スライス、および定義モジュール外の `opaque` / `sealed` 型フィールドへの代入はコンパイル時エラーである。
 
 ### `if` 文・`if let` 文
 

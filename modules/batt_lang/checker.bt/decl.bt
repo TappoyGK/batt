@@ -157,7 +157,10 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
     return tid
 }
 
-fn Checker.#set_type_visibility(tid: i64, is_opaque: bool, is_sealed: bool) {
+fn Checker.#set_type_visibility(tid: i64, is_opaque: bool, is_sealed: bool)
+    requires tid >= 0 && tid < self->type_cnt
+    requires !(is_opaque && is_sealed)
+{
     let nt: NamedType = self->types[tid]
     self->types[tid] = NamedType {
         id: nt.id,
@@ -178,7 +181,9 @@ fn Checker.#set_type_visibility(tid: i64, is_opaque: bool, is_sealed: bool) {
     }
 }
 
-fn Checker.#set_type_kind(tid: i64, kind: TypeKind) {
+fn Checker.#set_type_kind(tid: i64, kind: TypeKind)
+    requires tid >= 0 && tid < self->type_cnt
+{
     let nt: NamedType = self->types[tid]
     self->types[tid] = NamedType {
         id: nt.id,
@@ -514,7 +519,10 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
     }
 }
 
-fn Checker.#check_value_cycles_dfs(tid: i64, state: mut i64[]) {
+fn Checker.#check_value_cycles_dfs(tid: i64, state: mut i64[])
+    requires tid >= 0 && tid < self->type_cnt
+    requires state.len() == self->type_cnt
+{
     if self->has_err { return }
     let u: i64 = underlying_id(self->types[0:self->type_cnt], tid)
     if state[u] == 2 {
@@ -673,7 +681,10 @@ fn Checker.#declare_operation(d: ast.OperationDecl) {
     })
 }
 
-fn Checker.#add_effect_info(ei: EffectInfo) -> i64 {
+fn Checker.#add_effect_info(ei: EffectInfo) -> i64
+    requires self->effects.len() > 0
+    ensures result >= 0 && result < self->eff_info_cnt
+{
     if self->eff_info_cnt == self->effects.len() {
         let nc: i64 = self->effects.len() * 2
         let next: mut EffectInfo[] = new [dummy_effect_info(); nc]
@@ -794,7 +805,10 @@ fn Checker.#check_platform(pf: ast.PlatformFile, effects: loader.LoadedEffect[])
     }
 }
 
-fn Checker.#register_method_op(pos: diag.Pos, recv_tid: i64, recv_mutate: bool, name: text, sig: ResolvedSig, fid: i64) {
+fn Checker.#register_method_op(pos: diag.Pos, recv_tid: i64, recv_mutate: bool, name: text, sig: ResolvedSig, fid: i64)
+    requires recv_tid >= 0 && recv_tid < self->type_cnt
+    requires fid >= 0 && fid < self->func_cnt
+{
     if name.eq("inspect") {
         self->#fail(pos, "'inspect' is a reserved built-in method and cannot be overridden")
         return

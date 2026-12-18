@@ -49,3 +49,39 @@ static inline int64_t _batt_call_e_proc_Proc_run_passthrough(batt_arena *arena, 
 }
 #endif
 
+#ifdef BATT_NO_CONTRACTS
+static inline int64_t _batt_call_e_proc_Proc_cpu_count(batt_arena *arena, const batt_proc_Proc *self, const char *, int) {
+    return batt_proc_Proc_cpu_count(arena, self);
+}
+#else
+static inline int64_t _batt_call_e_proc_Proc_cpu_count(batt_arena *arena, const batt_proc_Proc *self, const char *_batt_file, int _batt_line) {
+    int64_t _batt_result = batt_proc_Proc_cpu_count(arena, self);
+    _BATT_CONTRACT_AT((_batt_result >= INT64_C(1)), "ensures failed: Proc.cpu_count", _batt_file, _batt_line);
+    return _batt_result;
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline int64_t _batt_call_e_proc_Proc_spawn(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, const char *, int) {
+    return batt_proc_Proc_spawn(arena, self, argv);
+}
+#else
+static inline int64_t _batt_call_e_proc_Proc_spawn(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(((int64_t)argv.len > INT64_C(0)), "requires failed: Proc.spawn", _batt_file, _batt_line);
+    int64_t _batt_result = batt_proc_Proc_spawn(arena, self, argv);
+    return _batt_result;
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline batt_proc_ProcOutput _batt_call_e_proc_Proc_wait(batt_arena *arena, batt_proc_Proc *self, int64_t handle, const char *, int) {
+    return batt_proc_Proc_wait(arena, self, handle);
+}
+#else
+static inline batt_proc_ProcOutput _batt_call_e_proc_Proc_wait(batt_arena *arena, batt_proc_Proc *self, int64_t handle, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT((handle >= INT64_C(0)), "requires failed: Proc.wait", _batt_file, _batt_line);
+    batt_proc_ProcOutput _batt_result = batt_proc_Proc_wait(arena, self, handle);
+    return _batt_result;
+}
+#endif
+

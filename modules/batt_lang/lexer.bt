@@ -14,7 +14,10 @@ fn is_digit(b: u8) -> bool {
 }
 
 // Returns UTF-8 sequence length at index i (1..4), or 0 if invalid UTF-8.
-fn utf8_seq_len(s: text, i: i64) -> i64 {
+fn utf8_seq_len(s: text, i: i64) -> i64
+    requires i >= 0
+    ensures result >= 0 && result <= 4
+{
     let n: i64 = s.len()
     if i >= n {
         return 0
@@ -90,7 +93,9 @@ impl fn is_valid_utf8(s: text) -> bool {
     return true
 }
 
-fn single_byte_text(b: u8) -> text {
+fn single_byte_text(b: u8) -> text
+    ensures result.len() == 1
+{
     let arr: u8[] = new [b]
     return arr.to_text()
 }
@@ -117,7 +122,9 @@ struct IndentScanRes {
     err: diag.Diag,
 }
 
-fn has_prefix_at(src: text, pos: i64, prefix: text) -> bool {
+fn has_prefix_at(src: text, pos: i64, prefix: text) -> bool
+    requires pos >= 0
+{
     let plen: i64 = prefix.len()
     if pos + plen > src.len() {
         return false
@@ -130,7 +137,10 @@ fn has_prefix_at(src: text, pos: i64, prefix: text) -> bool {
     return true
 }
 
-fn skip_ws_inline(src: text, start_i: i64) -> i64 {
+fn skip_ws_inline(src: text, start_i: i64) -> i64
+    requires start_i >= 0 && start_i <= src.len()
+    ensures result >= start_i && result <= src.len()
+{
     let n: i64 = src.len()
     let mut i: i64 = start_i
     while i < n && (src.byte(i) == ' ' || src.byte(i) == '\t') {
@@ -139,11 +149,16 @@ fn skip_ws_inline(src: text, start_i: i64) -> i64 {
     return i
 }
 
-fn is_triple_at(src: text, pos: i64, q: u8) -> bool {
+fn is_triple_at(src: text, pos: i64, q: u8) -> bool
+    requires pos >= 0
+{
     return pos + 2 < src.len() && src.byte(pos) == q && src.byte(pos + 1) == q && src.byte(pos + 2) == q
 }
 
-fn skip_raw_multiline_end(src: text, start_i: i64) -> i64 {
+fn skip_raw_multiline_end(src: text, start_i: i64) -> i64
+    requires start_i >= 0 && start_i <= src.len()
+    ensures result >= start_i && result <= src.len()
+{
     let n: i64 = src.len()
     let mut i: i64 = start_i
     if i < n && src.byte(i) == '\r' && i + 1 < n && src.byte(i + 1) == '\n' {
@@ -169,7 +184,10 @@ fn skip_raw_multiline_end(src: text, start_i: i64) -> i64 {
     return n
 }
 
-fn skip_interp_expr(src: text, start_i: i64) -> i64 {
+fn skip_interp_expr(src: text, start_i: i64) -> i64
+    requires start_i >= 0 && start_i <= src.len()
+    ensures result >= start_i && result <= src.len()
+{
     let n: i64 = src.len()
     let mut i: i64 = start_i
     let mut depth: i64 = 1
@@ -231,7 +249,10 @@ fn skip_interp_expr(src: text, start_i: i64) -> i64 {
     return i
 }
 
-fn skip_multiline_tpl_end(src: text, start_i: i64) -> i64 {
+fn skip_multiline_tpl_end(src: text, start_i: i64) -> i64
+    requires start_i >= 0 && start_i <= src.len()
+    ensures result >= start_i && result <= src.len()
+{
     let n: i64 = src.len()
     let mut i: i64 = start_i
     if i < n && src.byte(i) == '\r' && i + 1 < n && src.byte(i + 1) == '\n' {
@@ -274,7 +295,9 @@ fn skip_multiline_tpl_end(src: text, start_i: i64) -> i64 {
     return n
 }
 
-fn find_multiline_close_indent(src: text, start_i: i64, tok_pos: diag.Pos) -> IndentScanRes {
+fn find_multiline_close_indent(src: text, start_i: i64, tok_pos: diag.Pos) -> IndentScanRes
+    requires start_i >= 0 && start_i <= src.len()
+{
     let n: i64 = src.len()
     let mut i: i64 = start_i
     let mut at_line_start: bool = true
@@ -318,7 +341,10 @@ fn find_multiline_close_indent(src: text, start_i: i64, tok_pos: diag.Pos) -> In
     }
 }
 
-fn scan_raw_multiline(filename: text, src: text, start_i: i64, start_line: i64, tok_pos: diag.Pos) -> StrScanRes {
+fn scan_raw_multiline(filename: text, src: text, start_i: i64, start_line: i64, tok_pos: diag.Pos) -> StrScanRes
+    requires start_i >= 0 && start_i <= src.len()
+    requires start_line >= 1
+{
     let n: i64 = src.len()
     let mut i: i64 = start_i
     let mut line: i64 = start_line
@@ -414,7 +440,11 @@ fn scan_raw_multiline(filename: text, src: text, start_i: i64, start_line: i64, 
     }
 }
 
-fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64, start_col: i64, tok_pos: diag.Pos, indent_prefix: text, init_at_line_start: bool, init_has_prev_line: bool) -> StrScanRes {
+fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64, start_col: i64, tok_pos: diag.Pos, indent_prefix: text, init_at_line_start: bool, init_has_prev_line: bool) -> StrScanRes
+    requires start_i >= 0 && start_i <= src.len()
+    requires start_line >= 1
+    requires start_col >= 1
+{
     let n: i64 = src.len()
     let indent_len: i64 = indent_prefix.len()
     let b: mut sb.StrBuf* = sb.with_cap(64)
@@ -536,7 +566,11 @@ fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64,
     return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: i, next_line: line, next_col: col, err: diag.make(tok_pos, "unterminated multiline string literal") }
 }
 
-fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_col: i64, tok_pos: diag.Pos) -> StrScanRes {
+fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_col: i64, tok_pos: diag.Pos) -> StrScanRes
+    requires start_i >= 0 && start_i <= src.len()
+    requires line >= 1
+    requires start_col >= 1
+{
     let n: i64 = src.len()
     let b: mut sb.StrBuf* = sb.with_cap(32)
     let mut i: i64 = start_i

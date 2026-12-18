@@ -20,7 +20,7 @@ batt_m_util__list__T_i64_List batt_m_util__list__T_i64_make(batt_arena *arena, i
     {
         batt_m_util__list__T_i64_List _batt_result = (batt_m_util__list__T_i64_List){ .data = _batt_new_slice_fill_i64(arena, dummy, init_cap, __FILE__, __LINE__), .used = INT64_C(0), .dummy = dummy };
 #ifndef BATT_NO_CONTRACTS
-        _BATT_CONTRACT((batt_m_util__list__T_i64_List_len(arena, &_batt_result) == INT64_C(0)), "ensures failed: make");
+        _BATT_CONTRACT((batt_m_util__list__T_i64_List_len(arena, (const batt_m_util__list__T_i64_List[1]){ _batt_result }) == INT64_C(0)), "ensures failed: make");
 #endif
         return _batt_result;
     }

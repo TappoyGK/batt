@@ -10,6 +10,12 @@ fn Proc.#exec(argv: text[]) -> ProcOutput
     requires argv.len() > 0
 fn Proc.#run_passthrough(argv: text[]) -> i64
     requires argv.len() > 0
+fn Proc.cpu_count() -> i64
+    ensures result >= 1
+fn Proc.#spawn(argv: text[]) -> i64
+    requires argv.len() > 0
+fn Proc.#wait(handle: i64) -> ProcOutput
+    requires handle >= 0
 
 extern C {
     batt_proc_Proc *batt_proc_create();

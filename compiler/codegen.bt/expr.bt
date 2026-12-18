@@ -71,6 +71,17 @@ fn emit_c_text_lit(s: text, base_indent: text) -> text {
     return b->to_text()
 }
 
+fn is_c_lvalue_expr(e: ast.Expr*) -> bool {
+    match *e {
+        ast.Expr.Ident(_) | ast.Expr.SelfExpr(_) | ast.Expr.Deref(_) => { return true }
+        ast.Expr.Selector(s) => {
+            if s.arrow { return true }
+            return is_c_lvalue_expr(s.x)
+        }
+        _ => { return false }
+    }
+}
+
 fn Emitter.#emit_expr(expr: ast.Expr*) -> EmittedExpr {
     return self->#emit_expr_expected(expr, false, void_t())
 }
@@ -490,7 +501,9 @@ fn Emitter.#emit_binary_expr(e: ast.BinaryExpr) -> EmittedExpr {
     }
 }
 
-fn Emitter.#emit_enum_sel(tid: i64, item_name: text) -> EmittedExpr {
+fn Emitter.#emit_enum_sel(tid: i64, item_name: text) -> EmittedExpr
+    requires tid >= 0 && tid < self->prog.types.len()
+{
     let nt: checker.NamedType = self->prog.types[tid]
     if nt.kind == checker.TypeKind.IntEnum {
         return EmittedExpr {
@@ -570,7 +583,9 @@ fn Emitter.#emit_call_args_list(b: mut sb.StrBuf*, call: ast.CallExpr, sig: chec
     }
 }
 
-fn Emitter.#emit_func_call(call: ast.CallExpr, fid: i64) -> EmittedExpr {
+fn Emitter.#emit_func_call(call: ast.CallExpr, fid: i64) -> EmittedExpr
+    requires fid >= 0 && fid < self->prog.funcs.len()
+{
     let fi: checker.FuncInfo = self->prog.funcs[fid]
     let b: mut sb.StrBuf* = sb.make()
     let wrapped: bool = func_needs_wrapper(self->prog, fi)
@@ -590,7 +605,9 @@ fn Emitter.#emit_func_call(call: ast.CallExpr, fid: i64) -> EmittedExpr {
     return EmittedExpr { code: b->to_text(), typ: fi.sig.return_type }
 }
 
-fn Emitter.#emit_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> EmittedExpr {
+fn Emitter.#emit_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> EmittedExpr
+    requires tid >= 0 && tid < self->prog.types.len()
+{
     let nt: checker.NamedType = self->prog.types[tid]
     let vidx: i64 = find_variant_idx(nt, vname)
     let pt: checker.Type = nt.variants[vidx].payload
@@ -701,7 +718,18 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                 if op.needs_arena {
                     b->#push_text("arena, ")
                 }
-                b->#push_text(recv.code)
+                if sel.arrow {
+                    match *sel.x {
+                        ast.Expr.Ident(_) | ast.Expr.SelfExpr(_) | ast.Expr.Selector(_) => {
+                            b->#push_text("*#{recv.code}")
+                        }
+                        _ => {
+                            b->#push_text("*(#{recv.code})")
+                        }
+                    }
+                } else {
+                    b->#push_text(recv.code)
+                }
                 self->#emit_call_args_list(#b, call, op.sig, true)
                 b->#push_byte(')')
                 return EmittedExpr { code: b->to_text(), typ: op.sig.return_type }
@@ -709,7 +737,12 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
 
             let mut recv_arg: text = recv.code
             if !sel.arrow {
-                recv_arg = "&#{recv.code}"
+                if is_c_lvalue_expr(sel.x) {
+                    recv_arg = "&#{recv.code}"
+                } else {
+                    let rct: text = c_resolved_type(self->prog.types, val_t(target_tid))
+                    recv_arg = "(const #{rct}[1]){ #{recv.code} }"
+                }
             }
 
             if op.func_id >= 0 {

@@ -332,7 +332,9 @@ fn Parser.#parse_field_decl() -> ast.FieldDecl {
     return ast.FieldDecl { pos: name_tok.pos, name: name_tok.lit, typ: typ }
 }
 
-fn Parser.#parse_struct_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool, start_pos: diag.Pos) -> ast.StructDecl {
+fn Parser.#parse_struct_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool, start_pos: diag.Pos) -> ast.StructDecl
+    requires !(is_opaque && is_sealed)
+{
     let st_tok: token.Token = self->#expect(token.Kind.Struct)
     let mut pos: diag.Pos = start_pos
     if !is_impl && !is_opaque && !is_sealed {
@@ -405,7 +407,9 @@ fn Parser.#parse_enumerator() -> ast.Enumerator {
     return ast.Enumerator { pos: name_tok.pos, name: name_tok.lit, value: "", payload: ast.OptTypeExpr.None }
 }
 
-fn Parser.#parse_enum_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool, start_pos: diag.Pos) -> ast.EnumDecl {
+fn Parser.#parse_enum_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool, start_pos: diag.Pos) -> ast.EnumDecl
+    requires !(is_opaque && is_sealed)
+{
     let enum_tok: token.Token = self->#expect(token.Kind.Enum)
     let mut pos: diag.Pos = start_pos
     if !is_impl && !is_opaque && !is_sealed {

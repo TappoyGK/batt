@@ -9,5 +9,7 @@ fn add_stats(a: loc_io.FileStats, b: loc_io.FileStats) -> loc_io.FileStats
     requires a.code <= 1000000000 && b.code <= 1000000000
     requires a.blank <= 1000000000 && b.blank <= 1000000000
     requires a.comment <= 1000000000 && b.comment <= 1000000000
+    ensures result.code == a.code + b.code && result.blank == a.blank + b.blank && result.comment == a.comment + b.comment
 
 fn zero_stats() -> loc_io.FileStats
+    ensures result.code == 0 && result.blank == 0 && result.comment == 0

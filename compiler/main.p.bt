@@ -136,7 +136,9 @@ fn contains_str(arr: text[], s: text) -> bool {
     return false
 }
 
-fn find_manifest_idx(pkgs: manifest.Manifest[], name: text) -> i64 {
+fn find_manifest_idx(pkgs: manifest.Manifest[], name: text) -> i64
+    ensures result >= -1 && result < pkgs.len()
+{
     for i, p in pkgs {
         if p.name.eq(name) { return i }
     }
@@ -791,15 +793,36 @@ struct BuildOpts {
     output: text,
     no_contracts: bool,
     unchecked: bool,
+    jobs: i64,
     run_args: text[],
 }
 
-fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_output: bool) -> BuildOpts {
+fn parse_pos_i64(s: text) -> i64
+    ensures result >= 0
+{
+    if s.len() == 0 {
+        return 0
+    }
+    let mut v: i64 = 0
+    for ch in s {
+        let d: i64 = ch.to_i64() - 48
+        if d < 0 || d > 9 || v > 1000000 {
+            return 0
+        }
+        v = v * 10 + d
+    }
+    return v
+}
+
+fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_output: bool) -> BuildOpts
+    requires start_idx >= 0 && start_idx <= argc
+{
     let mut rargs: text_list.List = text_list.make(8, "")
     let mut target: text = ""
     let mut output: text = ""
     let mut no_contracts: bool = false
     let mut unchecked: bool = false
+    let mut jobs: i64 = 0
     let mut i: i64 = start_idx
     while i < argc {
         let a: text = cli->arg(i)
@@ -811,6 +834,9 @@ fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_output: 
         }
         if allow_output && a.eq("-o") && i + 1 < argc {
             output = cli->arg(i + 1)
+            i = i + 2
+        } else if a.eq("-j") && i + 1 < argc {
+            jobs = parse_pos_i64(cli->arg(i + 1))
             i = i + 2
         } else if a.eq("--no-contracts") {
             no_contracts = true
@@ -831,6 +857,7 @@ fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_output: 
         output: output,
         no_contracts: no_contracts,
         unchecked: unchecked,
+        jobs: jobs,
         run_args: rargs.slice(),
     }
 }
@@ -860,7 +887,9 @@ fn HashState.#update_text(s: text) {
     self->total_len = self->total_len + s.len()
 }
 
-fn HashState.to_key() -> text {
+fn HashState.to_key() -> text
+    ensures result.len() > 0
+{
     return "#{self->h1}_#{self->h2}_#{self->total_len}"
 }
 
@@ -882,7 +911,46 @@ fn resolve_cache_dir(fs: mut fs.Fs*, env: mut env.Env*;) -> text {
     return dir
 }
 
-fn compile_unit_cached(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; cache_dir: text, tmp_dir: text, unit_name: text, c_code: text, existing_c_path: text, base_hash: HashState, opts: BuildOpts, cflags: text[]) -> text {
+struct CompileJob {
+    c_path: text,
+    obj_path: text,
+}
+
+struct CompileQueue {
+    jobs: mut CompileJob[],
+    len: i64,
+}
+
+fn make_compile_queue() -> mut CompileQueue* {
+    let dummy: CompileJob = CompileJob { c_path: "", obj_path: "" }
+    return new CompileQueue {
+        jobs: new [dummy; 16],
+        len: 0,
+    }
+}
+
+fn CompileQueue.#push_unique(c_path: text, obj_path: text)
+    requires self->jobs.len() > 0
+{
+    for i in 0..<self->len {
+        if self->jobs[i].obj_path.eq(obj_path) {
+            return
+        }
+    }
+    if self->len == self->jobs.len() {
+        let nc: i64 = self->jobs.len() * 2
+        let dummy: CompileJob = CompileJob { c_path: "", obj_path: "" }
+        let next: mut CompileJob[] = new [dummy; nc]
+        for i in 0..<self->len {
+            next[i] = self->jobs[i]
+        }
+        self->jobs = next
+    }
+    self->jobs[self->len] = CompileJob { c_path: c_path, obj_path: obj_path }
+    self->len = self->len + 1
+}
+
+fn prepare_unit_cached(cli: mut cli.Cli*, fs: mut fs.Fs*; queue: mut CompileQueue*, cache_dir: text, tmp_dir: text, unit_name: text, c_code: text, existing_c_path: text, base_hash: HashState) -> text {
     let mut h: HashState = base_hash
     h.#update_text(c_code)
     let obj_path: text = sb.path_join(cache_dir, "#{h.to_key()}.o")
@@ -898,7 +966,11 @@ fn compile_unit_cached(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; 
             return ""
         }
     }
+    queue->#push_unique(c_path, obj_path)
+    return obj_path
+}
 
+fn build_compile_argv(tmp_dir: text, opts: BuildOpts, cflags: text[], job: CompileJob) -> text[] {
     let mut argv: text_list.List = text_list.make(16, "")
     argv.#push("clang")
     argv.#push("-std=c23")
@@ -914,23 +986,94 @@ fn compile_unit_cached(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; 
     for cf in cflags {
         argv.#push(cf)
     }
-    argv.#push(c_path)
+    argv.#push(job.c_path)
     argv.#push("-o")
-    argv.#push(obj_path)
-
-    let res: proc.ProcOutput = proc->#exec(argv.slice())
-    if res.exit_code != 0 {
-        if res.err.len() > 0 {
-            cli->#eprint(res.err)
-        } else {
-            cli->#eprintln("error: clang compilation failed")
-        }
-        return ""
-    }
-    return obj_path
+    argv.#push(job.obj_path)
+    return argv.slice()
 }
 
-fn mark_mod_by_canon(prog: checker.CheckedProgram, raw_mods: loader.Module[], canon: text, used: mut bool[]) {
+fn report_compile_failure(cli: mut cli.Cli*; res: proc.ProcOutput) {
+    if res.err.len() > 0 {
+        cli->#eprint(res.err)
+    } else {
+        cli->#eprintln("error: clang compilation failed")
+    }
+}
+
+fn run_compile_jobs(cli: mut cli.Cli*, proc: mut proc.Proc*; queue: CompileQueue*, tmp_dir: text, opts: BuildOpts, cflags: text[]) -> i64 {
+    if queue->len == 0 {
+        return 0
+    }
+    let mut max_jobs: i64 = opts.jobs
+    if max_jobs <= 0 {
+        max_jobs = proc->cpu_count()
+    }
+    if max_jobs > queue->len {
+        max_jobs = queue->len
+    }
+    if max_jobs <= 1 {
+        for i in 0..<queue->len {
+            let argv: text[] = build_compile_argv(tmp_dir, opts, cflags, queue->jobs[i])
+            let res: proc.ProcOutput = proc->#exec(argv)
+            if res.exit_code != 0 {
+                report_compile_failure(#cli; res)
+                return 1
+            }
+        }
+        return 0
+    }
+
+    let active: mut i64[] = new [-1; max_jobs]
+    let mut head: i64 = 0
+    let mut tail: i64 = 0
+    let mut in_flight: i64 = 0
+    let mut failed: bool = false
+
+    for i in 0..<queue->len {
+        if failed {
+            break
+        }
+        if in_flight == max_jobs {
+            let res: proc.ProcOutput = proc->#wait(active[head])
+            head = (head + 1) % max_jobs
+            in_flight = in_flight - 1
+            if res.exit_code != 0 {
+                report_compile_failure(#cli; res)
+                failed = true
+                break
+            }
+        }
+        let argv: text[] = build_compile_argv(tmp_dir, opts, cflags, queue->jobs[i])
+        let h: i64 = proc->#spawn(argv)
+        if h < 0 {
+            cli->#eprintln("error: failed to spawn clang process")
+            failed = true
+            break
+        }
+        active[tail] = h
+        tail = (tail + 1) % max_jobs
+        in_flight = in_flight + 1
+    }
+
+    while in_flight > 0 {
+        let res: proc.ProcOutput = proc->#wait(active[head])
+        head = (head + 1) % max_jobs
+        in_flight = in_flight - 1
+        if res.exit_code != 0 {
+            report_compile_failure(#cli; res)
+            failed = true
+        }
+    }
+
+    if failed {
+        return 1
+    }
+    return 0
+}
+
+fn mark_mod_by_canon(prog: checker.CheckedProgram, raw_mods: loader.Module[], canon: text, used: mut bool[])
+    requires used.len() == prog.modules.len()
+{
     if canon.len() == 0 { return }
     for j, m in prog.modules {
         if m.name.eq(canon) {
@@ -946,7 +1089,9 @@ fn mark_mod_by_canon(prog: checker.CheckedProgram, raw_mods: loader.Module[], ca
     }
 }
 
-fn mark_mod_deps(prog: checker.CheckedProgram, raw_mods: loader.Module[], owner_pkg: text, owner_binds: loader.TypeParamBind[], uses: ast.UseDecl[], used: mut bool[]) {
+fn mark_mod_deps(prog: checker.CheckedProgram, raw_mods: loader.Module[], owner_pkg: text, owner_binds: loader.TypeParamBind[], uses: ast.UseDecl[], used: mut bool[])
+    requires used.len() == prog.modules.len()
+{
     for u in uses {
         let canon: text = loader.resolve_use_canon(raw_mods, owner_pkg, uses, owner_binds, u)
         mark_mod_by_canon(prog, raw_mods, canon, #used)
@@ -1054,8 +1199,9 @@ fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, en
     }
 
     let mut objs: text_list.List = text_list.make(16, "")
+    let queue: mut CompileQueue* = make_compile_queue()
 
-    // 1. Compile each batt module into its own cached .o (hashed only by its transitive module headers)
+    // 1. Prepare each batt module for cached .o compilation (hashed only by its transitive module headers)
     for mi, pm in prog.modules {
         let used: mut bool[] = new [false; prog.modules.len()]
         used[mi] = true
@@ -1076,14 +1222,14 @@ fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, en
         }
         let mod_c: text = codegen.emit_module_source(prog, plat_hdr_name, mi, true)
         let unit_name: text = "mod_#{pm.name}"
-        let obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, unit_name, mod_c, "", mod_hash, opts, flags.cflags)
+        let obj: text = prepare_unit_cached(#cli, #fs; #queue, cache_dir, tmp_dir, unit_name, mod_c, "", mod_hash)
         if obj.len() == 0 {
             return 1
         }
         objs.#push(obj)
     }
 
-    // 2. Compile main translation unit into cached .o
+    // 2. Prepare main translation unit for cached .o compilation
     let main_used: mut bool[] = new [false; prog.modules.len()]
     let empty_binds: loader.TypeParamBind[] = new []
     mark_mod_deps(prog, app.mods, "", empty_binds, prog.source_file.uses, #main_used)
@@ -1094,13 +1240,13 @@ fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, en
         }
     }
     let main_c: text = codegen.emit_main_source(prog, plat_hdr_name, true)
-    let main_obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, "main", main_c, "", main_hash, opts, flags.cflags)
+    let main_obj: text = prepare_unit_cached(#cli, #fs; #queue, cache_dir, tmp_dir, "main", main_c, "", main_hash)
     if main_obj.len() == 0 {
         return 1
     }
     objs.#push(main_obj)
 
-    // 3. Compile effect and platform C impl files into cached .o
+    // 3. Prepare effect and platform C impl files for cached .o compilation
     let all_pkgs: manifest.Manifest[] = app.graph->packages()
     for eff in app.effects {
         let epidx: i64 = app.graph->find_pkg(eff.pkg_name)
@@ -1117,7 +1263,7 @@ fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, en
                         return 1
                     }
                 }
-                let impl_obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, "eff_#{eff.pkg_name}", impl_src, impl_p, hdr_hash, opts, flags.cflags)
+                let impl_obj: text = prepare_unit_cached(#cli, #fs; #queue, cache_dir, tmp_dir, "eff_#{eff.pkg_name}", impl_src, impl_p, hdr_hash)
                 if impl_obj.len() == 0 {
                     return 1
                 }
@@ -1136,14 +1282,19 @@ fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, en
                 return 1
             }
         }
-        let impl_obj: text = compile_unit_cached(#cli, #fs, #proc; cache_dir, tmp_dir, "impl", impl_src, impl_p, hdr_hash, opts, flags.cflags)
+        let impl_obj: text = prepare_unit_cached(#cli, #fs; #queue, cache_dir, tmp_dir, "impl", impl_src, impl_p, hdr_hash)
         if impl_obj.len() == 0 {
             return 1
         }
         objs.#push(impl_obj)
     }
 
-    // 4. Link all cached .o files into final binary
+    // 4. Compile all uncached units in parallel
+    if run_compile_jobs(#cli, #proc; queue, tmp_dir, opts, flags.cflags) != 0 {
+        return 1
+    }
+
+    // 5. Link all cached .o files into final binary
     let mut argv: text_list.List = text_list.make(16, "")
     argv.#push("clang")
     for obj in objs.slice() {

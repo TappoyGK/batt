@@ -529,6 +529,7 @@ typedef enum batt_m_batt_lang__ast_AssignTarget_tag : int32_t {
     batt_m_batt_lang__ast_AssignTarget_tag_Deref = 1,
     batt_m_batt_lang__ast_AssignTarget_tag_Index = 2,
     batt_m_batt_lang__ast_AssignTarget_tag_PtrField = 3,
+    batt_m_batt_lang__ast_AssignTarget_tag_Chain = 4,
 } batt_m_batt_lang__ast_AssignTarget_tag;
 struct batt_m_batt_lang__ast_AssignTarget {
     batt_m_batt_lang__ast_AssignTarget_tag tag;
@@ -537,6 +538,7 @@ struct batt_m_batt_lang__ast_AssignTarget {
         const batt_m_batt_lang__ast_Expr *Deref;
         batt_m_batt_lang__ast_IndexTarget Index;
         batt_m_batt_lang__ast_PtrFieldTarget PtrField;
+        const batt_m_batt_lang__ast_Expr *Chain;
     } data;
 };
 typedef enum batt_m_batt_lang__ast_Expr_tag : int32_t {

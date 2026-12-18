@@ -38,6 +38,7 @@ batt <command> [options] [dir|batt.toml] [-- <args>...]
 | オプション | 説明 |
 | --- | --- |
 | `-o <path>` | 出力バイナリのパスを指定する（省略時は `[package].name`） |
+| `-j <N>` | 分割 C ユニットの並列コンパイル数を指定する（省略時は CPU コア数） |
 | `--no-contracts` | 契約・精緻型（`requires` / `ensures` / `where`）の実行時検査のみを無効化する（`-DBATT_NO_CONTRACTS`）。境界・オーバーフロー・ゼロ除算の安全性検査は残る |
 | `--unchecked` | 契約・精緻型に加えて、境界・範囲・オーバーフロー・ゼロ除算の安全性検査もすべて無効化する（`-DBATT_UNCHECKED`） |
 
@@ -45,6 +46,7 @@ batt <command> [options] [dir|batt.toml] [-- <args>...]
 
 | オプション | 説明 |
 | --- | --- |
+| `-j <N>` | 分割 C ユニットの並列コンパイル数を指定する（省略時は CPU コア数） |
 | `--no-contracts` | 契約・精緻型の実行時検査のみを無効化する（`-DBATT_NO_CONTRACTS`） |
 | `--unchecked` | 契約・精緻型および安全性検査をすべて無効化する（`-DBATT_UNCHECKED`） |
 

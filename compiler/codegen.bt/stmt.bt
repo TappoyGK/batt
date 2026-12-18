@@ -14,7 +14,9 @@ fn Emitter.#emit_refinement_stmt(b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Ty
     b->#push_line("#endif")
 }
 
-fn Emitter.#emit_unwind_arenas(b: mut sb.StrBuf*, down_to: i64, indent: text) {
+fn Emitter.#emit_unwind_arenas(b: mut sb.StrBuf*, down_to: i64, indent: text)
+    requires down_to >= 0 && down_to <= self->arena_marks->len()
+{
     let marks: text[] = self->arena_marks->slice()
     let mut i: i64 = marks.len() - 1
     while i >= down_to {
@@ -41,7 +43,9 @@ fn stmts_end_with_return_or_continue(stmts: ast.Stmt[]) -> bool {
     }
 }
 
-fn strip_outer_parens(s: text) -> text {
+fn strip_outer_parens(s: text) -> text
+    ensures result.len() <= s.len()
+{
     if s.len() >= 2 && s.byte(0) == '(' && s.byte(s.len() - 1) == ')' {
         return s[1:s.len() - 1]
     }
@@ -131,6 +135,51 @@ fn Emitter.#emit_if_let_stmt(b: mut sb.StrBuf*, s: ast.IfLetStmt, indent: text) 
         }
     }
     b->#push_line("#{indent}}")
+}
+
+fn Emitter.#emit_lvalue_expr(e: ast.Expr*) -> EmittedExpr {
+    match *e {
+        ast.Expr.Selector(sel) => {
+            if sel.arrow {
+                let xr: EmittedExpr = self->#emit_expr(sel.x)
+                let u: i64 = underlying_tid(self->prog.types, xr.typ.type_id)
+                let nt: checker.NamedType = self->prog.types[u]
+                let fidx: i64 = find_field_idx(nt, sel.name)
+                return EmittedExpr { code: "#{xr.code}->#{sel.name}", typ: nt.fields[fidx].typ }
+            }
+            if let ast.Expr.Index(ix) = *sel.x {
+                let xr: EmittedExpr = self->#emit_expr(ix.x)
+                let ir: EmittedExpr = self->#emit_expr_expected(ix.index, true, val_t(2))
+                self->#use_slice_op("mut_ptr", "BATT_DEFINE_MUT_SLICE_PTR", xr.typ.type_id)
+                let sk: text = self->prog.types[xr.typ.type_id].slice_key
+                let u: i64 = underlying_tid(self->prog.types, xr.typ.type_id)
+                let nt: checker.NamedType = self->prog.types[u]
+                let fidx: i64 = find_field_idx(nt, sel.name)
+                return EmittedExpr {
+                    code: "_batt_mut_slice_ptr_#{sk}(#{xr.code}, #{ir.code}, __FILE__, __LINE__)->#{sel.name}",
+                    typ: nt.fields[fidx].typ,
+                }
+            }
+            let base: EmittedExpr = self->#emit_lvalue_expr(sel.x)
+            let u: i64 = underlying_tid(self->prog.types, base.typ.type_id)
+            let nt: checker.NamedType = self->prog.types[u]
+            let fidx: i64 = find_field_idx(nt, sel.name)
+            return EmittedExpr { code: "#{base.code}.#{sel.name}", typ: nt.fields[fidx].typ }
+        }
+        ast.Expr.Index(ix) => {
+            let xr: EmittedExpr = self->#emit_expr(ix.x)
+            let ir: EmittedExpr = self->#emit_expr_expected(ix.index, true, val_t(2))
+            self->#use_slice_op("mut_ptr", "BATT_DEFINE_MUT_SLICE_PTR", xr.typ.type_id)
+            let sk: text = self->prog.types[xr.typ.type_id].slice_key
+            return EmittedExpr {
+                code: "*_batt_mut_slice_ptr_#{sk}(#{xr.code}, #{ir.code}, __FILE__, __LINE__)",
+                typ: val_t(xr.typ.type_id),
+            }
+        }
+        _ => {
+            return self->#emit_expr(e)
+        }
+    }
 }
 
 fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
@@ -260,6 +309,32 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     let val_code: text = self->#emit_expr_as(s.value, cur_t)
                     b->#push_line("#{indent}#{lhs} = #{val_code};")
                     self->#emit_refinement_stmt(#b, s.pos, cur_t, lhs, indent)
+                }
+                ast.AssignTarget.Chain(lhs_expr) => {
+                    if let ast.Expr.Index(ix) = *lhs_expr {
+                        let xr: EmittedExpr = self->#emit_expr(ix.x)
+                        let elem_t: checker.Type = val_t(xr.typ.type_id)
+                        let ir: EmittedExpr = self->#emit_expr_expected(ix.index, true, val_t(2))
+                        let val_code: text = self->#emit_expr_as(s.value, elem_t)
+                        self->#use_slice_op("mut_set", "BATT_DEFINE_MUT_SLICE_SET", xr.typ.type_id)
+                        let sk: text = self->prog.types[xr.typ.type_id].slice_key
+                        if is_refined_type(self->prog.types, elem_t) {
+                            b->#push_line("#{indent}{")
+                            b->#push_text("#{indent}    ")
+                            push_param_decl(#b, c_resolved_type(self->prog.types, elem_t), "_batt_v")
+                            b->#push_line(" = #{val_code};")
+                            self->#emit_refinement_stmt(#b, s.pos, elem_t, "_batt_v", "#{indent}    ")
+                            b->#push_line("#{indent}    _batt_mut_slice_set_#{sk}(#{xr.code}, #{ir.code}, _batt_v, __FILE__, __LINE__);")
+                            b->#push_line("#{indent}}")
+                        } else {
+                            b->#push_line("#{indent}_batt_mut_slice_set_#{sk}(#{xr.code}, #{ir.code}, #{val_code}, __FILE__, __LINE__);")
+                        }
+                    } else {
+                        let lr: EmittedExpr = self->#emit_lvalue_expr(lhs_expr)
+                        let val_code: text = self->#emit_expr_as(s.value, lr.typ)
+                        b->#push_line("#{indent}#{lr.code} = #{val_code};")
+                        self->#emit_refinement_stmt(#b, s.pos, lr.typ, lr.code, indent)
+                    }
                 }
             }
         }

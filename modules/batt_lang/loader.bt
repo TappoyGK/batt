@@ -710,6 +710,7 @@ fn collect_embed_stmt(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, st
                     }
                 }
                 ast.AssignTarget.Var(_) => {}
+                ast.AssignTarget.Chain(e) => { collect_embed_expr(#ec, pkg_name, pkg_dir, e) }
             }
             collect_embed_expr(#ec, pkg_name, pkg_dir, s.value)
         }

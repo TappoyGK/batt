@@ -718,7 +718,9 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig) {
     }
 }
 
-fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> ExprRes {
+fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> ExprRes
+    requires tid >= 0 && tid < self->type_cnt
+{
     let nt: NamedType = self->types[tid]
     if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
         self->#fail(call.pos, "cannot construct variant of opaque or sealed enum '#{nt.name}' outside module '#{nt.module_name}'")

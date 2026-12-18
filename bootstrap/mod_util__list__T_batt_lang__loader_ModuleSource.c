@@ -42,7 +42,7 @@ batt_m_util__list__T_batt_lang__loader_ModuleSource_List batt_m_util__list__T_ba
     {
         batt_m_util__list__T_batt_lang__loader_ModuleSource_List _batt_result = (batt_m_util__list__T_batt_lang__loader_ModuleSource_List){ .data = _batt_new_slice_fill_m_batt_lang__loader_ModuleSource(arena, dummy, init_cap, __FILE__, __LINE__), .used = INT64_C(0), .dummy = dummy };
 #ifndef BATT_NO_CONTRACTS
-        _BATT_CONTRACT((batt_m_util__list__T_batt_lang__loader_ModuleSource_List_len(arena, &_batt_result) == INT64_C(0)), "ensures failed: make");
+        _BATT_CONTRACT((batt_m_util__list__T_batt_lang__loader_ModuleSource_List_len(arena, (const batt_m_util__list__T_batt_lang__loader_ModuleSource_List[1]){ _batt_result }) == INT64_C(0)), "ensures failed: make");
 #endif
         return _batt_result;
     }
