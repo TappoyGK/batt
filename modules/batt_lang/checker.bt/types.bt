@@ -58,7 +58,15 @@ fn type_compatible(types: NamedType[], actual: Type, target: Type) -> bool {
     if actual.type_id < 0 || target.type_id < 0 {
         return actual.type_id == target.type_id
     }
-    return underlying_id(types, actual.type_id) == underlying_id(types, target.type_id)
+    let ua: i64 = underlying_id(types, actual.type_id)
+    let ut: i64 = underlying_id(types, target.type_id)
+    if ua == ut {
+        return true
+    }
+    if !actual.is_ptr && !actual.is_slice && types[ua].kind == TypeKind.FnShape && types[ut].kind == TypeKind.FnShape {
+        return sig_equal(types[ua].fn_sig, types[ut].fn_sig)
+    }
+    return false
 }
 
 fn type_is_effect(types: NamedType[], t: Type) -> bool {

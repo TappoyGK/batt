@@ -145,6 +145,9 @@ batt_text batt_m_batt_lang__token_kind_name(batt_arena *, batt_m_batt_lang__toke
         case batt_m_batt_lang__token_Kind_Sealed: {
             return BATT_TEXT("sealed");
         }
+        case batt_m_batt_lang__token_Kind_FnShape: {
+            return BATT_TEXT("fnshape");
+        }
         case batt_m_batt_lang__token_Kind_Plus: {
             return BATT_TEXT("+");
         }
@@ -275,6 +278,9 @@ batt_m_batt_lang__token_Kind batt_m_batt_lang__token_lookup_ident(batt_arena *, 
     }
     if (batt_text_eq(s, BATT_TEXT("fn"))) {
         return batt_m_batt_lang__token_Kind_Fn;
+    }
+    if (batt_text_eq(s, BATT_TEXT("fnshape"))) {
+        return batt_m_batt_lang__token_Kind_FnShape;
     }
     if (batt_text_eq(s, BATT_TEXT("if"))) {
         return batt_m_batt_lang__token_Kind_If;

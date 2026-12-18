@@ -15,6 +15,7 @@ typedef struct batt_m_batt_lang__ast_StructDecl batt_m_batt_lang__ast_StructDecl
 typedef struct batt_m_batt_lang__ast_Enumerator batt_m_batt_lang__ast_Enumerator;
 typedef struct batt_m_batt_lang__ast_EnumDecl batt_m_batt_lang__ast_EnumDecl;
 typedef struct batt_m_batt_lang__ast_RefinedTypeDecl batt_m_batt_lang__ast_RefinedTypeDecl;
+typedef struct batt_m_batt_lang__ast_FnShapeDecl batt_m_batt_lang__ast_FnShapeDecl;
 typedef struct batt_m_batt_lang__ast_FuncSigDecl batt_m_batt_lang__ast_FuncSigDecl;
 typedef struct batt_m_batt_lang__ast_FuncDecl batt_m_batt_lang__ast_FuncDecl;
 typedef struct batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__ast_HeaderFile;
@@ -62,6 +63,7 @@ typedef struct batt_m_batt_lang__ast_SelectorExpr batt_m_batt_lang__ast_Selector
 typedef struct batt_m_batt_lang__ast_CallArg batt_m_batt_lang__ast_CallArg;
 typedef struct batt_m_batt_lang__ast_CallExpr batt_m_batt_lang__ast_CallExpr;
 typedef struct batt_m_batt_lang__ast_EmbedExpr batt_m_batt_lang__ast_EmbedExpr;
+typedef struct batt_m_batt_lang__ast_AnonFnExpr batt_m_batt_lang__ast_AnonFnExpr;
 typedef struct batt_m_batt_lang__ast_OptTypeExpr batt_m_batt_lang__ast_OptTypeExpr;
 typedef struct batt_m_batt_lang__ast_EffectItem batt_m_batt_lang__ast_EffectItem;
 typedef struct batt_m_batt_lang__ast_AssignTarget batt_m_batt_lang__ast_AssignTarget;
@@ -81,6 +83,7 @@ BATT_DECLARE_SLICE(m_batt_lang__ast_StructDecl, batt_m_batt_lang__ast_StructDecl
 BATT_DECLARE_SLICE(m_batt_lang__ast_Enumerator, batt_m_batt_lang__ast_Enumerator)
 BATT_DECLARE_SLICE(m_batt_lang__ast_EnumDecl, batt_m_batt_lang__ast_EnumDecl)
 BATT_DECLARE_SLICE(m_batt_lang__ast_RefinedTypeDecl, batt_m_batt_lang__ast_RefinedTypeDecl)
+BATT_DECLARE_SLICE(m_batt_lang__ast_FnShapeDecl, batt_m_batt_lang__ast_FnShapeDecl)
 BATT_DECLARE_SLICE(m_batt_lang__ast_FuncSigDecl, batt_m_batt_lang__ast_FuncSigDecl)
 BATT_DECLARE_SLICE(m_batt_lang__ast_FuncDecl, batt_m_batt_lang__ast_FuncDecl)
 BATT_DECLARE_SLICE(m_batt_lang__ast_HeaderFile, batt_m_batt_lang__ast_HeaderFile)
@@ -128,6 +131,7 @@ BATT_DECLARE_SLICE(m_batt_lang__ast_SelectorExpr, batt_m_batt_lang__ast_Selector
 BATT_DECLARE_SLICE(m_batt_lang__ast_CallArg, batt_m_batt_lang__ast_CallArg)
 BATT_DECLARE_SLICE(m_batt_lang__ast_CallExpr, batt_m_batt_lang__ast_CallExpr)
 BATT_DECLARE_SLICE(m_batt_lang__ast_EmbedExpr, batt_m_batt_lang__ast_EmbedExpr)
+BATT_DECLARE_SLICE(m_batt_lang__ast_AnonFnExpr, batt_m_batt_lang__ast_AnonFnExpr)
 BATT_DECLARE_SLICE(m_batt_lang__ast_OptTypeExpr, batt_m_batt_lang__ast_OptTypeExpr)
 BATT_DECLARE_SLICE(m_batt_lang__ast_EffectItem, batt_m_batt_lang__ast_EffectItem)
 BATT_DECLARE_SLICE(m_batt_lang__ast_AssignTarget, batt_m_batt_lang__ast_AssignTarget)
@@ -204,6 +208,7 @@ struct batt_m_batt_lang__ast_HeaderFile {
     batt_slice_m_batt_lang__ast_TypeParamDecl type_params;
     batt_slice_m_batt_lang__ast_UseDecl uses;
     batt_slice_m_batt_lang__ast_RefinedTypeDecl types;
+    batt_slice_m_batt_lang__ast_FnShapeDecl fn_shapes;
     batt_slice_m_batt_lang__ast_StructDecl structs;
     batt_slice_m_batt_lang__ast_EnumDecl enums;
     batt_slice_m_batt_lang__ast_FuncSigDecl func_sigs;
@@ -214,6 +219,7 @@ struct batt_m_batt_lang__ast_SourceFile {
     batt_text platform_name;
     batt_slice_m_batt_lang__ast_UseDecl uses;
     batt_slice_m_batt_lang__ast_RefinedTypeDecl types;
+    batt_slice_m_batt_lang__ast_FnShapeDecl fn_shapes;
     batt_slice_m_batt_lang__ast_StructDecl structs;
     batt_slice_m_batt_lang__ast_EnumDecl enums;
     batt_slice_m_batt_lang__ast_FuncDecl funcs;
@@ -424,6 +430,11 @@ struct batt_m_batt_lang__ast_Enumerator {
     batt_text value;
     batt_m_batt_lang__ast_OptTypeExpr payload;
 };
+struct batt_m_batt_lang__ast_FnShapeDecl {
+    batt_m_util__diag_Pos pos;
+    batt_text name;
+    batt_m_batt_lang__ast_Signature sig;
+};
 struct batt_m_batt_lang__ast_FuncSigDecl {
     batt_m_util__diag_Pos pos;
     batt_text recv_type;
@@ -505,6 +516,11 @@ struct batt_m_batt_lang__ast_SliceExpr {
     batt_m_batt_lang__ast_OptExpr low;
     batt_m_batt_lang__ast_OptExpr high;
 };
+struct batt_m_batt_lang__ast_AnonFnExpr {
+    batt_m_util__diag_Pos pos;
+    batt_m_batt_lang__ast_Signature sig;
+    const batt_m_batt_lang__ast_Block *body;
+};
 typedef enum batt_m_batt_lang__ast_EffectItem_tag : int32_t {
     batt_m_batt_lang__ast_EffectItem_tag_Effect = 0,
     batt_m_batt_lang__ast_EffectItem_tag_RefinedType = 1,
@@ -563,6 +579,7 @@ typedef enum batt_m_batt_lang__ast_Expr_tag : int32_t {
     batt_m_batt_lang__ast_Expr_tag_Binary = 18,
     batt_m_batt_lang__ast_Expr_tag_Selector = 19,
     batt_m_batt_lang__ast_Expr_tag_Call = 20,
+    batt_m_batt_lang__ast_Expr_tag_AnonFn = 21,
 } batt_m_batt_lang__ast_Expr_tag;
 struct batt_m_batt_lang__ast_Expr {
     batt_m_batt_lang__ast_Expr_tag tag;
@@ -588,6 +605,7 @@ struct batt_m_batt_lang__ast_Expr {
         batt_m_batt_lang__ast_BinaryExpr Binary;
         batt_m_batt_lang__ast_SelectorExpr Selector;
         batt_m_batt_lang__ast_CallExpr Call;
+        batt_m_batt_lang__ast_AnonFnExpr AnonFn;
     } data;
 };
 struct batt_m_batt_lang__ast_AssignStmt {

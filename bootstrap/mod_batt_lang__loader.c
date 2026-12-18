@@ -269,11 +269,12 @@ static batt_m_batt_lang__loader_Module batt_m_batt_lang__loader_fn_dummy_module(
     batt_slice_m_batt_lang__loader_TypeParamBind empty_tb = ((batt_slice_m_batt_lang__loader_TypeParamBind){ .ptr = nullptr, .len = 0 });
     batt_slice_m_batt_lang__ast_UseDecl empty_u = ((batt_slice_m_batt_lang__ast_UseDecl){ .ptr = nullptr, .len = 0 });
     batt_slice_m_batt_lang__ast_RefinedTypeDecl empty_t = ((batt_slice_m_batt_lang__ast_RefinedTypeDecl){ .ptr = nullptr, .len = 0 });
+    batt_slice_m_batt_lang__ast_FnShapeDecl empty_fs = ((batt_slice_m_batt_lang__ast_FnShapeDecl){ .ptr = nullptr, .len = 0 });
     batt_slice_m_batt_lang__ast_StructDecl empty_s = ((batt_slice_m_batt_lang__ast_StructDecl){ .ptr = nullptr, .len = 0 });
     batt_slice_m_batt_lang__ast_EnumDecl empty_e = ((batt_slice_m_batt_lang__ast_EnumDecl){ .ptr = nullptr, .len = 0 });
     batt_slice_m_batt_lang__ast_FuncSigDecl empty_f = ((batt_slice_m_batt_lang__ast_FuncSigDecl){ .ptr = nullptr, .len = 0 });
     batt_slice_m_batt_lang__ast_SourceFile empty_sf = ((batt_slice_m_batt_lang__ast_SourceFile){ .ptr = nullptr, .len = 0 });
-    return (batt_m_batt_lang__loader_Module){ .name = BATT_TEXT(""), .pkg_name = BATT_TEXT(""), .mod_name = BATT_TEXT(""), .pkg_dir = BATT_TEXT(""), .type_binds = empty_tb, .header = (batt_m_batt_lang__ast_HeaderFile){ .filename = BATT_TEXT(""), .platform_pos = zpos, .platform_name = BATT_TEXT(""), .type_params = empty_tp, .uses = empty_u, .types = empty_t, .structs = empty_s, .enums = empty_e, .func_sigs = empty_f }, .files = empty_sf };
+    return (batt_m_batt_lang__loader_Module){ .name = BATT_TEXT(""), .pkg_name = BATT_TEXT(""), .mod_name = BATT_TEXT(""), .pkg_dir = BATT_TEXT(""), .type_binds = empty_tb, .header = (batt_m_batt_lang__ast_HeaderFile){ .filename = BATT_TEXT(""), .platform_pos = zpos, .platform_name = BATT_TEXT(""), .type_params = empty_tp, .uses = empty_u, .types = empty_t, .fn_shapes = empty_fs, .structs = empty_s, .enums = empty_e, .func_sigs = empty_f }, .files = empty_sf };
 }
 
 static batt_m_batt_lang__loader_LoaderState batt_m_batt_lang__loader_fn_make_loader(batt_arena *arena, batt_text platform_name, const batt_m_batt_lang__manifest_PackageGraph *graph, batt_slice_m_batt_lang__loader_ModuleSource sources) {
@@ -644,10 +645,11 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
     }
     batt_slice_m_batt_lang__ast_UseDecl empty_u = ((batt_slice_m_batt_lang__ast_UseDecl){ .ptr = nullptr, .len = 0 });
     batt_slice_m_batt_lang__ast_RefinedTypeDecl empty_t = ((batt_slice_m_batt_lang__ast_RefinedTypeDecl){ .ptr = nullptr, .len = 0 });
+    batt_slice_m_batt_lang__ast_FnShapeDecl empty_fs = ((batt_slice_m_batt_lang__ast_FnShapeDecl){ .ptr = nullptr, .len = 0 });
     batt_slice_m_batt_lang__ast_StructDecl empty_s = ((batt_slice_m_batt_lang__ast_StructDecl){ .ptr = nullptr, .len = 0 });
     batt_slice_m_batt_lang__ast_EnumDecl empty_e = ((batt_slice_m_batt_lang__ast_EnumDecl){ .ptr = nullptr, .len = 0 });
     batt_slice_m_batt_lang__ast_FuncDecl empty_fn = ((batt_slice_m_batt_lang__ast_FuncDecl){ .ptr = nullptr, .len = 0 });
-    batt_m_batt_lang__ast_SourceFile dummy_sf = (batt_m_batt_lang__ast_SourceFile){ .filename = BATT_TEXT(""), .platform_pos = zpos, .platform_name = BATT_TEXT(""), .uses = empty_u, .types = empty_t, .structs = empty_s, .enums = empty_e, .funcs = empty_fn };
+    batt_m_batt_lang__ast_SourceFile dummy_sf = (batt_m_batt_lang__ast_SourceFile){ .filename = BATT_TEXT(""), .platform_pos = zpos, .platform_name = BATT_TEXT(""), .uses = empty_u, .types = empty_t, .fn_shapes = empty_fs, .structs = empty_s, .enums = empty_e, .funcs = empty_fn };
     batt_m_util__list__T_batt_lang__ast_SourceFile_List files = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_SourceFile_make(arena, INT64_C(8), dummy_sf, __FILE__, __LINE__);
     if (!msrc.has_impl) {
         if ((int64_t)hf.func_sigs.len > INT64_C(0)) {
@@ -937,6 +939,11 @@ static void batt_m_batt_lang__loader_fn_collect_embed_expr(batt_arena *arena, ba
                     batt_m_batt_lang__loader_fn_collect_embed_expr(arena, ec, pkg_name, pkg_dir, pa.expr);
                 }
             }
+            break;
+        }
+        case batt_m_batt_lang__ast_Expr_tag_AnonFn: {
+            batt_m_batt_lang__ast_AnonFnExpr e = _batt_m_36.data.AnonFn;
+            batt_m_batt_lang__loader_fn_collect_embed_block(arena, ec, pkg_name, pkg_dir, e.body);
             break;
         }
         default: {

@@ -13,6 +13,7 @@
 #include "mod_util__list__T_batt_lang__ast_FieldDecl.h"
 #include "mod_util__list__T_batt_lang__ast_Enumerator.h"
 #include "mod_util__list__T_batt_lang__ast_RefinedTypeDecl.h"
+#include "mod_util__list__T_batt_lang__ast_FnShapeDecl.h"
 #include "mod_util__list__T_batt_lang__ast_StructDecl.h"
 #include "mod_util__list__T_batt_lang__ast_EnumDecl.h"
 #include "mod_util__list__T_batt_lang__ast_FuncSigDecl.h"
@@ -77,6 +78,7 @@ static batt_m_batt_lang__ast_Enumerator batt_m_batt_lang__parser_Parser_parse_en
 static batt_m_batt_lang__ast_EnumDecl batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, bool is_impl, bool is_opaque, bool is_sealed, batt_m_util__diag_Pos start_pos);
 static batt_m_batt_lang__ast_EnumDecl batt_m_batt_lang__parser_Parser_parse_enum_decl(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 static batt_m_batt_lang__ast_FuncDecl batt_m_batt_lang__parser_Parser_parse_func_decl_with_impl(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, bool is_impl, batt_m_util__diag_Pos impl_pos);
+static batt_m_batt_lang__ast_FnShapeDecl batt_m_batt_lang__parser_Parser_parse_fnshape_decl(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_header_file(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, batt_text filename);
 static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_source_file(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, batt_text filename);
 static batt_m_batt_lang__ast_EffectItem batt_m_batt_lang__parser_Parser_parse_effect_item(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
@@ -861,6 +863,13 @@ static batt_m_batt_lang__ast_FuncDecl batt_m_batt_lang__parser_Parser_parse_func
     return (batt_m_batt_lang__ast_FuncDecl){ .pos = start_pos, .is_impl = is_impl, .recv_type = recv_type, .recv_mutate = recv_mutate, .name = fn_name, .sig = sig, .contracts = contracts, .body = body };
 }
 
+static batt_m_batt_lang__ast_FnShapeDecl batt_m_batt_lang__parser_Parser_parse_fnshape_decl(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
+    batt_m_batt_lang__token_Token fs_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_FnShape);
+    batt_m_batt_lang__token_Token name_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
+    batt_m_batt_lang__ast_Signature sig = batt_m_batt_lang__parser_Parser_parse_signature(arena, self);
+    return (batt_m_batt_lang__ast_FnShapeDecl){ .pos = fs_tok.pos, .name = name_tok.lit, .sig = sig };
+}
+
 static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_header_file(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, batt_text filename) {
     batt_m_util__diag_Pos plat_pos = _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, INT64_C(0), INT64_C(0), __FILE__, __LINE__);
     batt_text plat_name = BATT_TEXT("");
@@ -881,6 +890,7 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
     batt_slice_m_batt_lang__ast_UseDecl uses = batt_m_batt_lang__parser_Parser_parse_use_decls(arena, self);
     batt_m_util__diag_Pos zpos = _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, INT64_C(0), INT64_C(0), __FILE__, __LINE__);
     batt_m_batt_lang__ast_RefinedTypeDecl dummy_rt = (batt_m_batt_lang__ast_RefinedTypeDecl){ .pos = zpos, .name = BATT_TEXT(""), .base_module = BATT_TEXT(""), .base_name = BATT_TEXT(""), .cond = batt_m_batt_lang__parser_fn_dummy_expr(arena, zpos) };
+    batt_m_batt_lang__ast_FnShapeDecl dummy_fsh = (batt_m_batt_lang__ast_FnShapeDecl){ .pos = zpos, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__parser_fn_dummy_sig(arena, zpos) };
     batt_slice_m_batt_lang__ast_FieldDecl empty_f = ((batt_slice_m_batt_lang__ast_FieldDecl){ .ptr = nullptr, .len = 0 });
     batt_m_batt_lang__ast_StructDecl dummy_st = (batt_m_batt_lang__ast_StructDecl){ .pos = zpos, .is_impl = false, .is_opaque = false, .is_sealed = false, .name = BATT_TEXT(""), .fields = empty_f };
     batt_slice_m_batt_lang__ast_Enumerator empty_e = ((batt_slice_m_batt_lang__ast_Enumerator){ .ptr = nullptr, .len = 0 });
@@ -888,6 +898,7 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
     batt_slice_m_batt_lang__ast_ContractClause empty_c = ((batt_slice_m_batt_lang__ast_ContractClause){ .ptr = nullptr, .len = 0 });
     batt_m_batt_lang__ast_FuncSigDecl dummy_fs = (batt_m_batt_lang__ast_FuncSigDecl){ .pos = zpos, .recv_type = BATT_TEXT(""), .recv_mutate = false, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__parser_fn_dummy_sig(arena, zpos), .contracts = empty_c };
     batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_List types = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_make(arena, INT64_C(8), dummy_rt, __FILE__, __LINE__);
+    batt_m_util__list__T_batt_lang__ast_FnShapeDecl_List fn_shapes = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_FnShapeDecl_make(arena, INT64_C(8), dummy_fsh, __FILE__, __LINE__);
     batt_m_util__list__T_batt_lang__ast_StructDecl_List structs = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_StructDecl_make(arena, INT64_C(8), dummy_st, __FILE__, __LINE__);
     batt_m_util__list__T_batt_lang__ast_EnumDecl_List enums = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_EnumDecl_make(arena, INT64_C(8), dummy_en, __FILE__, __LINE__);
     batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List funcs = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_FuncSigDecl_make(arena, INT64_C(16), dummy_fs, __FILE__, __LINE__);
@@ -897,6 +908,10 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
             batt_m_batt_lang__ast_RefinedTypeDecl rt = batt_m_batt_lang__parser_Parser_parse_refined_type_decl(arena, self);
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
             batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_List_push(arena, &types, rt);
+        } else if (k == batt_m_batt_lang__token_Kind_FnShape) {
+            batt_m_batt_lang__ast_FnShapeDecl fsh = batt_m_batt_lang__parser_Parser_parse_fnshape_decl(arena, self);
+            batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
+            batt_m_util__list__T_batt_lang__ast_FnShapeDecl_List_push(arena, &fn_shapes, fsh);
         } else if (k == batt_m_batt_lang__token_Kind_Opaque) {
             batt_m_batt_lang__token_Token op_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
             batt_m_batt_lang__token_Kind nk = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind;
@@ -958,7 +973,7 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
             batt_m_batt_lang__parser_Parser_fail_expected(arena, self, tok.pos, BATT_TEXT("header declaration"), tok.kind);
         }
     }
-    return (batt_m_batt_lang__ast_HeaderFile){ .filename = filename, .platform_pos = plat_pos, .platform_name = plat_name, .type_params = type_params, .uses = uses, .types = batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_List_slice(arena, &types), .structs = batt_m_util__list__T_batt_lang__ast_StructDecl_List_slice(arena, &structs), .enums = batt_m_util__list__T_batt_lang__ast_EnumDecl_List_slice(arena, &enums), .func_sigs = batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_slice(arena, &funcs) };
+    return (batt_m_batt_lang__ast_HeaderFile){ .filename = filename, .platform_pos = plat_pos, .platform_name = plat_name, .type_params = type_params, .uses = uses, .types = batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_List_slice(arena, &types), .fn_shapes = batt_m_util__list__T_batt_lang__ast_FnShapeDecl_List_slice(arena, &fn_shapes), .structs = batt_m_util__list__T_batt_lang__ast_StructDecl_List_slice(arena, &structs), .enums = batt_m_util__list__T_batt_lang__ast_EnumDecl_List_slice(arena, &enums), .func_sigs = batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_slice(arena, &funcs) };
 }
 
 static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_source_file(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, batt_text filename) {
@@ -983,6 +998,7 @@ static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_so
     batt_slice_m_batt_lang__ast_UseDecl uses = batt_m_batt_lang__parser_Parser_parse_use_decls(arena, self);
     batt_m_util__diag_Pos zpos = _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, INT64_C(0), INT64_C(0), __FILE__, __LINE__);
     batt_m_batt_lang__ast_RefinedTypeDecl dummy_rt = (batt_m_batt_lang__ast_RefinedTypeDecl){ .pos = zpos, .name = BATT_TEXT(""), .base_module = BATT_TEXT(""), .base_name = BATT_TEXT(""), .cond = batt_m_batt_lang__parser_fn_dummy_expr(arena, zpos) };
+    batt_m_batt_lang__ast_FnShapeDecl dummy_fsh = (batt_m_batt_lang__ast_FnShapeDecl){ .pos = zpos, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__parser_fn_dummy_sig(arena, zpos) };
     batt_slice_m_batt_lang__ast_FieldDecl empty_f = ((batt_slice_m_batt_lang__ast_FieldDecl){ .ptr = nullptr, .len = 0 });
     batt_m_batt_lang__ast_StructDecl dummy_st = (batt_m_batt_lang__ast_StructDecl){ .pos = zpos, .is_impl = false, .is_opaque = false, .is_sealed = false, .name = BATT_TEXT(""), .fields = empty_f };
     batt_slice_m_batt_lang__ast_Enumerator empty_e = ((batt_slice_m_batt_lang__ast_Enumerator){ .ptr = nullptr, .len = 0 });
@@ -990,6 +1006,7 @@ static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_so
     batt_slice_m_batt_lang__ast_ContractClause empty_c = ((batt_slice_m_batt_lang__ast_ContractClause){ .ptr = nullptr, .len = 0 });
     batt_m_batt_lang__ast_FuncDecl dummy_fn = (batt_m_batt_lang__ast_FuncDecl){ .pos = zpos, .is_impl = false, .recv_type = BATT_TEXT(""), .recv_mutate = false, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__parser_fn_dummy_sig(arena, zpos), .contracts = empty_c, .body = batt_m_batt_lang__parser_fn_dummy_block(arena, zpos) };
     batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_List types = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_make(arena, INT64_C(8), dummy_rt, __FILE__, __LINE__);
+    batt_m_util__list__T_batt_lang__ast_FnShapeDecl_List fn_shapes = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_FnShapeDecl_make(arena, INT64_C(8), dummy_fsh, __FILE__, __LINE__);
     batt_m_util__list__T_batt_lang__ast_StructDecl_List structs = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_StructDecl_make(arena, INT64_C(8), dummy_st, __FILE__, __LINE__);
     batt_m_util__list__T_batt_lang__ast_EnumDecl_List enums = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_EnumDecl_make(arena, INT64_C(8), dummy_en, __FILE__, __LINE__);
     batt_m_util__list__T_batt_lang__ast_FuncDecl_List funcs = _batt_call_fn_batt_m_util__list__T_batt_lang__ast_FuncDecl_make(arena, INT64_C(16), dummy_fn, __FILE__, __LINE__);
@@ -999,6 +1016,10 @@ static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_so
             batt_m_batt_lang__ast_RefinedTypeDecl rt = batt_m_batt_lang__parser_Parser_parse_refined_type_decl(arena, self);
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
             batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_List_push(arena, &types, rt);
+        } else if (k == batt_m_batt_lang__token_Kind_FnShape) {
+            batt_m_batt_lang__ast_FnShapeDecl fsh = batt_m_batt_lang__parser_Parser_parse_fnshape_decl(arena, self);
+            batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
+            batt_m_util__list__T_batt_lang__ast_FnShapeDecl_List_push(arena, &fn_shapes, fsh);
         } else if (k == batt_m_batt_lang__token_Kind_Struct) {
             batt_m_batt_lang__ast_StructDecl st = batt_m_batt_lang__parser_Parser_parse_struct_decl(arena, self);
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
@@ -1031,7 +1052,7 @@ static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_so
             batt_m_util__list__T_batt_lang__ast_FuncDecl_List_push(arena, &funcs, f);
         }
     }
-    return (batt_m_batt_lang__ast_SourceFile){ .filename = filename, .platform_pos = plat_pos, .platform_name = plat_name, .uses = uses, .types = batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_List_slice(arena, &types), .structs = batt_m_util__list__T_batt_lang__ast_StructDecl_List_slice(arena, &structs), .enums = batt_m_util__list__T_batt_lang__ast_EnumDecl_List_slice(arena, &enums), .funcs = batt_m_util__list__T_batt_lang__ast_FuncDecl_List_slice(arena, &funcs) };
+    return (batt_m_batt_lang__ast_SourceFile){ .filename = filename, .platform_pos = plat_pos, .platform_name = plat_name, .uses = uses, .types = batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_List_slice(arena, &types), .fn_shapes = batt_m_util__list__T_batt_lang__ast_FnShapeDecl_List_slice(arena, &fn_shapes), .structs = batt_m_util__list__T_batt_lang__ast_StructDecl_List_slice(arena, &structs), .enums = batt_m_util__list__T_batt_lang__ast_EnumDecl_List_slice(arena, &enums), .funcs = batt_m_util__list__T_batt_lang__ast_FuncDecl_List_slice(arena, &funcs) };
 }
 
 static batt_m_batt_lang__ast_EffectItem batt_m_batt_lang__parser_Parser_parse_effect_item(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
@@ -1391,6 +1412,15 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
         self->no_struct_lit = prev;
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_RParen);
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_Paren, .data = { .Paren = (batt_m_batt_lang__ast_ParenExpr){ .pos = tok.pos, .expr = inner } } });
+    }
+    if (tok.kind == batt_m_batt_lang__token_Kind_Fn) {
+        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        bool prev = self->no_struct_lit;
+        self->no_struct_lit = false;
+        batt_m_batt_lang__ast_Signature sig = batt_m_batt_lang__parser_Parser_parse_signature(arena, self);
+        const batt_m_batt_lang__ast_Block *body = batt_m_batt_lang__parser_Parser_parse_block(arena, self);
+        self->no_struct_lit = prev;
+        return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_AnonFn, .data = { .AnonFn = (batt_m_batt_lang__ast_AnonFnExpr){ .pos = tok.pos, .sig = sig, .body = body } } });
     }
     batt_m_batt_lang__parser_Parser_fail_expected(arena, self, tok.pos, BATT_TEXT("expression"), tok.kind);
     return batt_m_batt_lang__parser_fn_dummy_expr(arena, tok.pos);

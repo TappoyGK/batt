@@ -51,6 +51,10 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         slice_op_helpers: new [dummy_so; 32],
         slice_op_cnt: 0,
         embed_helpers: new i64_list.make(16, 0),
+        in_anon_fn: false,
+        anon_fn_seq: 0,
+        anon_fns: sb.with_cap(256),
+        fnval_thunks: new i64_list.make(8, 0),
         cur_indent: "    ",
     }
 }
@@ -541,6 +545,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     em->#emit_embed_helpers(#b)
     em->#emit_new_keep_helpers(#b)
     em->#emit_inspect_helpers(#b)
+    b->#push_text(em->anon_fns->to_text())
     b->#push_text(func_buf->to_text())
     return b->to_text()
 }
@@ -604,6 +609,7 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     em->#emit_embed_helpers(#b)
     em->#emit_new_keep_helpers(#b)
     em->#emit_inspect_helpers(#b)
+    b->#push_text(em->anon_fns->to_text())
     b->#push_text(func_buf->to_text())
     return b->to_text()
 }

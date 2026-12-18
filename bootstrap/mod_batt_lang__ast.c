@@ -92,6 +92,10 @@ batt_m_util__diag_Pos batt_m_batt_lang__ast_expr_pos(batt_arena *, batt_m_batt_l
             batt_m_batt_lang__ast_CallExpr x = _batt_m_0.data.Call;
             return x.pos;
         }
+        case batt_m_batt_lang__ast_Expr_tag_AnonFn: {
+            batt_m_batt_lang__ast_AnonFnExpr x = _batt_m_0.data.AnonFn;
+            return x.pos;
+        }
         }
     }
 }

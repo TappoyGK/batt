@@ -50,6 +50,7 @@ enum Kind {
     Impl = 43,
     Opaque = 44,
     Sealed = 45,
+    FnShape = 46,
 
     // Operators and punctuation
     Plus = 50,

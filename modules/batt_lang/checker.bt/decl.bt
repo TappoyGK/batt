@@ -80,6 +80,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             enum_values: nt_empty.enum_values,
             variants: nt_empty.variants,
             ops: nt_empty.ops,
+            fn_sig: nt_empty.fn_sig,
         })
         let next_all: i64[] = append_i64(mi.all_type_ids, tid)
         let mut next_pub: i64[] = mi.pub_type_ids
@@ -118,6 +119,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             enum_values: nt_empty.enum_values,
             variants: nt_empty.variants,
             ops: nt_empty.ops,
+            fn_sig: nt_empty.fn_sig,
         })
         self->#add_platform_type_id(tid)
         self->effects[self->cur_eff_idx] = EffectInfo {
@@ -148,6 +150,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         enum_values: nt_empty.enum_values,
         variants: nt_empty.variants,
         ops: nt_empty.ops,
+        fn_sig: nt_empty.fn_sig,
     })
     if is_platform {
         self->#add_platform_type_id(tid)
@@ -178,6 +181,7 @@ fn Checker.#set_type_visibility(tid: i64, is_opaque: bool, is_sealed: bool)
         enum_values: nt.enum_values,
         variants: nt.variants,
         ops: nt.ops,
+        fn_sig: nt.fn_sig,
     }
 }
 
@@ -201,6 +205,7 @@ fn Checker.#set_type_kind(tid: i64, kind: TypeKind)
         enum_values: nt.enum_values,
         variants: nt.variants,
         ops: nt.ops,
+        fn_sig: nt.fn_sig,
     }
 }
 
@@ -357,8 +362,8 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
         if self->has_err { return }
         let u: i64 = underlying_id(self->types[0:self->type_cnt], base_id)
         let uk: TypeKind = self->types[u].kind
-        if uk == TypeKind.Effect || self->types[u].is_opaque {
-            self->#fail(d.pos, "cannot refine opaque or effect type '#{d.base_name}'")
+        if uk == TypeKind.Effect || uk == TypeKind.FnShape || self->types[u].is_opaque {
+            self->#fail(d.pos, "cannot refine fnshape, opaque, or effect type '#{d.base_name}'")
             return
         }
         let nt: NamedType = self->types[tid]
@@ -378,6 +383,34 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
             enum_values: nt.enum_values,
             variants: nt.variants,
             ops: nt.ops,
+            fn_sig: nt.fn_sig,
+        }
+    }
+}
+
+fn Checker.#resolve_fn_shapes(decls: ast.FnShapeDecl[]) {
+    for d in decls {
+        let tid: i64 = self->find_local_declared_type(d.name)
+        let sig: ResolvedSig = self->#resolve_signature(d.sig)
+        if self->has_err { return }
+        let nt: NamedType = self->types[tid]
+        self->types[tid] = NamedType {
+            id: nt.id,
+            name: nt.name,
+            module_name: nt.module_name,
+            cname: nt.cname,
+            slice_key: nt.slice_key,
+            kind: nt.kind,
+            is_opaque: nt.is_opaque,
+            is_sealed: nt.is_sealed,
+            base_id: nt.base_id,
+            has_refined_decl: nt.has_refined_decl,
+            refined_decl: nt.refined_decl,
+            fields: nt.fields,
+            enum_values: nt.enum_values,
+            variants: nt.variants,
+            ops: nt.ops,
+            fn_sig: sig,
         }
     }
 }
@@ -424,6 +457,7 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
             enum_values: nt.enum_values,
             variants: nt.variants,
             ops: nt.ops,
+            fn_sig: nt.fn_sig,
         }
     }
 }
@@ -474,6 +508,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 enum_values: evs[0:d.items.len()],
                 variants: nt.variants,
                 ops: nt.ops,
+                fn_sig: nt.fn_sig,
             }
         } else {
             let dummy_v: VariantInfo = VariantInfo { name: "", tag: 0, has_payload: false, payload: void_type() }
@@ -514,6 +549,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 enum_values: nt.enum_values,
                 variants: vs[0:d.items.len()],
                 ops: nt.ops,
+                fn_sig: nt.fn_sig,
             }
         }
     }
@@ -862,6 +898,9 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     for ht in hf.types {
         if self->#declare_type(ht.pos, ht.name, TypeKind.Refined, false, true) < 0 { return }
     }
+    for hfs in hf.fn_shapes {
+        if self->#declare_type(hfs.pos, hfs.name, TypeKind.FnShape, false, true) < 0 { return }
+    }
     let opaque_st_tids: mut i64[] = new [-1; hf.structs.len()]
     let opaque_st_impl: mut bool[] = new [false; hf.structs.len()]
     for hsi, hs in hf.structs {
@@ -894,6 +933,9 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     for sf in mod_ast.files {
         for st in sf.types {
             if self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) < 0 { return }
+        }
+        for sfs in sf.fn_shapes {
+            if self->#declare_type(sfs.pos, sfs.name, TypeKind.FnShape, false, false) < 0 { return }
         }
         for ss in sf.structs {
             let mut matched_hs: i64 = -1
@@ -985,6 +1027,11 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         self->cur_in_header = false
         return
     }
+    self->#resolve_fn_shapes(hf.fn_shapes)
+    if self->has_err {
+        self->cur_in_header = false
+        return
+    }
     self->#resolve_struct_fields(hf.structs)
     if self->has_err {
         self->cur_in_header = false
@@ -1000,6 +1047,8 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         if self->has_err { return }
         self->cur_allow_platform = sf.platform_name.len() > 0
         self->#resolve_refined_bases(sf.types)
+        if self->has_err { return }
+        self->#resolve_fn_shapes(sf.fn_shapes)
         if self->has_err { return }
         self->#resolve_struct_fields(sf.structs)
         if self->has_err { return }
@@ -1251,6 +1300,9 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     for st in sf.types {
         if self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) < 0 { return }
     }
+    for sfs in sf.fn_shapes {
+        if self->#declare_type(sfs.pos, sfs.name, TypeKind.FnShape, false, false) < 0 { return }
+    }
     for ss in sf.structs {
         if ss.is_impl {
             self->#fail(ss.pos, "private struct '#{ss.name}' cannot be marked with 'impl'")
@@ -1271,6 +1323,8 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     }
 
     self->#resolve_refined_bases(sf.types)
+    if self->has_err { return }
+    self->#resolve_fn_shapes(sf.fn_shapes)
     if self->has_err { return }
     self->#resolve_struct_fields(sf.structs)
     if self->has_err { return }

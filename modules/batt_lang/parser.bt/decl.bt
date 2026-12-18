@@ -10,6 +10,7 @@ use util.list(T = ast.TypeParamDecl) as tparam_list
 use util.list(T = ast.FieldDecl) as field_list
 use util.list(T = ast.Enumerator) as enum_item_list
 use util.list(T = ast.RefinedTypeDecl) as rtype_list
+use util.list(T = ast.FnShapeDecl) as fnshape_list
 use util.list(T = ast.StructDecl) as struct_list
 use util.list(T = ast.EnumDecl) as enum_list
 use util.list(T = ast.FuncSigDecl) as fsig_list
@@ -557,6 +558,17 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
     }
 }
 
+fn Parser.#parse_fnshape_decl() -> ast.FnShapeDecl {
+    let fs_tok: token.Token = self->#expect(token.Kind.FnShape)
+    let name_tok: token.Token = self->#expect(token.Kind.Ident)
+    let sig: ast.Signature = self->#parse_signature()
+    return ast.FnShapeDecl {
+        pos: fs_tok.pos,
+        name: name_tok.lit,
+        sig: sig,
+    }
+}
+
 fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
     let mut plat_pos: diag.Pos = diag.make_pos(filename, 0, 0)
     let mut plat_name: text = ""
@@ -578,6 +590,7 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
 
     let zpos: diag.Pos = diag.make_pos(filename, 0, 0)
     let dummy_rt: ast.RefinedTypeDecl = ast.RefinedTypeDecl { pos: zpos, name: "", base_module: "", base_name: "", cond: dummy_expr(zpos) }
+    let dummy_fsh: ast.FnShapeDecl = ast.FnShapeDecl { pos: zpos, name: "", sig: dummy_sig(zpos) }
     let empty_f: ast.FieldDecl[] = new []
     let dummy_st: ast.StructDecl = ast.StructDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", fields: empty_f }
     let empty_e: ast.Enumerator[] = new []
@@ -586,6 +599,7 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
     let dummy_fs: ast.FuncSigDecl = ast.FuncSigDecl { pos: zpos, recv_type: "", recv_mutate: false, name: "", sig: dummy_sig(zpos), contracts: empty_c }
 
     let mut types: rtype_list.List = rtype_list.make(8, dummy_rt)
+    let mut fn_shapes: fnshape_list.List = fnshape_list.make(8, dummy_fsh)
     let mut structs: struct_list.List = struct_list.make(8, dummy_st)
     let mut enums: enum_list.List = enum_list.make(8, dummy_en)
     let mut funcs: fsig_list.List = fsig_list.make(16, dummy_fs)
@@ -596,6 +610,10 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
             let rt: ast.RefinedTypeDecl = self->#parse_refined_type_decl()
             self->#skip(token.Kind.Newline)
             types.#push(rt)
+        } else if k == token.Kind.FnShape {
+            let fsh: ast.FnShapeDecl = self->#parse_fnshape_decl()
+            self->#skip(token.Kind.Newline)
+            fn_shapes.#push(fsh)
         } else if k == token.Kind.Opaque {
             let op_tok: token.Token = self->#next()
             let nk: token.Kind = self->cur().kind
@@ -672,6 +690,7 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
         type_params: type_params,
         uses: uses,
         types: types.slice(),
+        fn_shapes: fn_shapes.slice(),
         structs: structs.slice(),
         enums: enums.slice(),
         func_sigs: funcs.slice(),
@@ -701,6 +720,7 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
 
     let zpos: diag.Pos = diag.make_pos(filename, 0, 0)
     let dummy_rt: ast.RefinedTypeDecl = ast.RefinedTypeDecl { pos: zpos, name: "", base_module: "", base_name: "", cond: dummy_expr(zpos) }
+    let dummy_fsh: ast.FnShapeDecl = ast.FnShapeDecl { pos: zpos, name: "", sig: dummy_sig(zpos) }
     let empty_f: ast.FieldDecl[] = new []
     let dummy_st: ast.StructDecl = ast.StructDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", fields: empty_f }
     let empty_e: ast.Enumerator[] = new []
@@ -709,6 +729,7 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
     let dummy_fn: ast.FuncDecl = ast.FuncDecl { pos: zpos, is_impl: false, recv_type: "", recv_mutate: false, name: "", sig: dummy_sig(zpos), contracts: empty_c, body: dummy_block(zpos) }
 
     let mut types: rtype_list.List = rtype_list.make(8, dummy_rt)
+    let mut fn_shapes: fnshape_list.List = fnshape_list.make(8, dummy_fsh)
     let mut structs: struct_list.List = struct_list.make(8, dummy_st)
     let mut enums: enum_list.List = enum_list.make(8, dummy_en)
     let mut funcs: func_list.List = func_list.make(16, dummy_fn)
@@ -719,6 +740,10 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
             let rt: ast.RefinedTypeDecl = self->#parse_refined_type_decl()
             self->#skip(token.Kind.Newline)
             types.#push(rt)
+        } else if k == token.Kind.FnShape {
+            let fsh: ast.FnShapeDecl = self->#parse_fnshape_decl()
+            self->#skip(token.Kind.Newline)
+            fn_shapes.#push(fsh)
         } else if k == token.Kind.Struct {
             let st: ast.StructDecl = self->#parse_struct_decl()
             self->#skip(token.Kind.Newline)
@@ -758,6 +783,7 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
         platform_name: plat_name,
         uses: uses,
         types: types.slice(),
+        fn_shapes: fn_shapes.slice(),
         structs: structs.slice(),
         enums: enums.slice(),
         funcs: funcs.slice(),

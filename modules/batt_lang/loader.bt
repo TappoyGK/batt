@@ -25,6 +25,7 @@ fn dummy_module() -> Module {
     let empty_tb: TypeParamBind[] = new []
     let empty_u: ast.UseDecl[] = new []
     let empty_t: ast.RefinedTypeDecl[] = new []
+    let empty_fs: ast.FnShapeDecl[] = new []
     let empty_s: ast.StructDecl[] = new []
     let empty_e: ast.EnumDecl[] = new []
     let empty_f: ast.FuncSigDecl[] = new []
@@ -42,6 +43,7 @@ fn dummy_module() -> Module {
             type_params: empty_tp,
             uses: empty_u,
             types: empty_t,
+            fn_shapes: empty_fs,
             structs: empty_s,
             enums: empty_e,
             func_sigs: empty_f,
@@ -399,6 +401,7 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
 
     let empty_u: ast.UseDecl[] = new []
     let empty_t: ast.RefinedTypeDecl[] = new []
+    let empty_fs: ast.FnShapeDecl[] = new []
     let empty_s: ast.StructDecl[] = new []
     let empty_e: ast.EnumDecl[] = new []
     let empty_fn: ast.FuncDecl[] = new []
@@ -408,6 +411,7 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
         platform_name: "",
         uses: empty_u,
         types: empty_t,
+        fn_shapes: empty_fs,
         structs: empty_s,
         enums: empty_e,
         funcs: empty_fn,
@@ -655,6 +659,9 @@ fn collect_embed_expr(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, ex
             for pa in e.pure_args {
                 collect_embed_expr(#ec, pkg_name, pkg_dir, pa.expr)
             }
+        }
+        ast.Expr.AnonFn(e) => {
+            collect_embed_block(#ec, pkg_name, pkg_dir, e.body)
         }
         _ => {}
     }

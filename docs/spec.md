@@ -72,10 +72,10 @@ identifier = letter { letter | digit } .
 
 ```text
 arena     as        break     continue  effect    else      embed     ensures
-entry     enum      false     fn        for       if        impl      in
-keep      let       match     mut       new       opaque    param     platform
-requires  result    return    sealed    self      struct    true      type
-use       where     while
+entry     enum      false     fn        fnshape   for       if        impl
+in        keep      let       match     mut       new       opaque    param
+platform  requires  result    return    sealed    self      struct    true
+type      use       where     while
 ```
 
 ### 演算子と区切り記号
@@ -202,6 +202,14 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
 - 値が精緻型を期待する位置（`let` 宣言、代入、構造体フィールド初期化、実引数、`return`）へ渡されるとき、検証時に `where` 述語が成り立つことを検査する。
 - 仮引数やプラットフォーム操作の戻り値として精緻型の値を受け取るとき、検証時に `where` 述語が成り立つことを仮定する。
 
+### 関数型（`fnshape`）
+
+関数型はキャプチャを行わない関数（トップレベル関数または匿名関数）のシグネチャを表す値型であり、`fnshape` 宣言によって名前を付けて定義する。
+
+- 関数型どうし、および関数値（トップレベル関数・モジュール公開関数・匿名関数）と関数型の間では、**構造的互換**（`;` の有無、エフェクト仮引数の型列、純粋仮引数の型列、および戻り値型がすべて一致）によって相互に代入・受け渡しできる（仮引数名の違いは問わない）。
+- エフェクト仮引数（`;` の左側）を持つ関数型は、プラットフォーム宣言を持つファイル（`.p.bt` / `.ph.bt`）でのみ宣言・使用できる。
+- 関数値は静的コードへのポインタでありアリーナ寿命に依存しない（`keep` では値をそのまま保持し、`.inspect()` は `"<fn>"` を返す）。
+
 ### ポインタ型
 
 ポインタ型には読み取り専用と更新可能の 2 種類がある。
@@ -234,6 +242,7 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
 - 精緻型とその基底型（および同じ根本基底型を持つ精緻型どうし）は式・代入・フィールド初期化・引数・戻り値において相互に受け渡しできる（受け入れ先が精緻型の場合は検証時に `where` 述語を検査する）。
 - `mut T*` は読み取り専用の `T*` を期待する位置へ渡すことができる（逆の `T*` → `mut T*` は不可）。
 - `mut T[]` は読み取り専用の `T[]` を期待する位置へ渡すことができる（逆の `T[]` → `mut T[]` は不可）。
+- 関数型（`fnshape`）および関数値は、シグネチャ（`;` の有無・仮引数型列・戻り値型）が一致する任意の関数型へ相互に渡すことができる。
 
 入口関数のシグネチャ照合では型宣言および `mut` の有無の完全一致を要求する。
 
@@ -284,6 +293,19 @@ RefinedTypeDecl = "type" TypeName "=" TypeName "where" Expression .
 
 ```batt
 type LineCount = i64 where self >= 0
+```
+
+### 関数型の宣言（`fnshape`）
+
+```ebnf
+FnShapeDecl = "fnshape" TypeName Signature .
+```
+
+`fnshape` 宣言はヘッダファイル（`.h.bt` / `.ph.bt`）およびソースファイル（`.bt` / `.p.bt`）で記述できる。通常の `fn` 宣言と同様に仮引数名は必須であり、パラメータ化モジュールの型パラメータも参照できる。
+
+```batt
+fnshape Cmp(a: i64, b: i64) -> i64
+fnshape Logger(cli: mut cli.Cli*; msg: text)
 ```
 
 ### 構造体型の宣言
@@ -479,7 +501,19 @@ fn make_val() -> i64* {
 
 ### 呼び出し
 
-呼び出しは関数、選択した操作、またはペイロード付き列挙バリアントに実引数を渡す。実引数リストにおける `;` の有無、および左右それぞれの実引数の個数と型は、対応する仮引数と一致しなければならない。戻り値のない呼び出しは値が必要な位置に記述できない。
+呼び出しは関数、関数値（`fnshape` 型の変数・フィールド・スライス要素・匿名関数等）、選択した操作、またはペイロード付き列挙バリアントに実引数を渡す。実引数リストにおける `;` の有無、および左右それぞれの実引数の個数と型は、対応する仮引数と一致しなければならない。戻り値のない呼び出しは値が必要な位置に記述できない。
+
+### 匿名関数
+
+```ebnf
+AnonFnExpr = "fn" Signature Block .
+```
+
+匿名関数式は、その場でキャプチャなしの関数値を生成する。匿名関数本体は外側のローカル変数や `self` を参照できない（参照するとコンパイル時エラー）。戻り値型を持つ匿名関数は、通常の関数と同様にすべての実行経路が `return` で終端しなければならない。
+
+```batt
+let add = fn(a: i64, b: i64) -> i64 { return a + b }
+```
 
 **更新引数の `#` 明示**: 対応する仮引数の型が `mut T*`、`mut T[]`、または内部に `mut` 参照を含む構造体・列挙型である実引数には、呼び出し側で `#` を付けなければならない（例: `inc(#a)`、`fill(#buf, 0)`、`mutate_wrap(#b)`、`helper(#cli; "hi")`）。それ以外の仮引数（読み取り専用の `T*`・`T[]` や `mut` 参照を含まない値型）に対応する実引数に `#` を付けるとコンパイル時エラーである。
 

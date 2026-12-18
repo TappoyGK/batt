@@ -132,7 +132,7 @@ EOF
 
 echo "=== 3. Manifest & Module Loader ==="
 load_out="$("$BATT" load "$ROOT/compiler")"
-assert_contains "load compiler" "$load_out" "platform sys (0.1.0): 40 modules"
+assert_contains "load compiler" "$load_out" "platform sys (0.1.0): 41 modules"
 if grep -rn '^platform ' "$ROOT/compiler" "$ROOT/modules" --include='*.bt' | grep -v '/main\.p\.bt:'; then
     fail "compiler purity (non-main module declares platform)"
 else
@@ -1738,6 +1738,178 @@ impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, proc: mut proc.Proc*, _: mut 
 EOF
 wa_out="$("$BATT" run "$WORK/wait_any_order")"
 assert_eq "Proc.#wait_any finishes fast child before slow child" "$wa_out" "ok=true"
+
+# fnshape, function values, anonymous functions (no capture), effectful fnshape, param modules
+make_sys_pkg "$WORK/fnshape_pkg" "main.p.bt"
+cat > "$WORK/fnshape_pkg/algo.h.bt" <<'EOF'
+param T
+fnshape Cmp(a: T, b: T) -> i64
+fn best(xs: T[], cmp: Cmp) -> T
+EOF
+cat > "$WORK/fnshape_pkg/algo.bt" <<'EOF'
+impl fn best(xs: T[], cmp: Cmp) -> T {
+    let mut cur: T = xs[0]
+    for i in 1..<xs.len() {
+        if cmp(xs[i], cur) > 0 {
+            cur = xs[i]
+        }
+    }
+    return cur
+}
+EOF
+cat > "$WORK/fnshape_pkg/mathmod.h.bt" <<'EOF'
+fn mul(a: i64, b: i64) -> i64
+fn checked_div(a: i64, b: i64) -> i64
+    requires b > 0
+EOF
+cat > "$WORK/fnshape_pkg/mathmod.bt" <<'EOF'
+impl fn mul(a: i64, b: i64) -> i64 {
+    return a * b
+}
+
+impl fn checked_div(a: i64, b: i64) -> i64 {
+    return a / b
+}
+EOF
+cat > "$WORK/fnshape_pkg/main.p.bt" <<'EOF'
+platform sys
+use algo(T = i64) as i64_algo
+use mathmod
+
+fnshape BinOp(x: i64, y: i64) -> i64
+fnshape AltBinOp(p: i64, q: i64) -> i64
+fnshape LogFn(cli: mut cli.Cli*; msg: text)
+
+struct Runner {
+    op: BinOp,
+}
+
+fn add(a: i64, b: i64) -> i64 {
+    return a + b
+}
+
+fn apply_alt(f: AltBinOp, a: i64, b: i64) -> i64 {
+    return f(a, b)
+}
+
+fn make_runner_in_arena() -> Runner {
+    arena {
+        let r: Runner = Runner { op: fn(a: i64, b: i64) -> i64 { return a * 10 + b } }
+        return keep r
+    }
+}
+
+fn log_prefix(cli: mut cli.Cli*; s: text) {
+    cli->#print("log:#{s} ")
+}
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    // 1. Named local & module functions + structural compatibility
+    let f1: BinOp = add
+    let f2: BinOp = mathmod.mul
+    let r_add: i64 = apply_alt(f1, 3, 4)
+    let r_mul: i64 = apply_alt(f2, 3, 4)
+
+    // 2. Anonymous function + immediate call + slice of fnshape
+    let ops: BinOp[] = new [add, fn(a: i64, b: i64) -> i64 { return a - b }]
+    let r_sub: i64 = ops[1](10, 3)
+    let r_imm: i64 = (fn(x: i64) -> i64 { return x * 3 })(7)
+
+    // 3. Struct field call + keep from arena + inspect
+    let r: Runner = make_runner_in_arena()
+    let rp: Runner* = new r
+    let r_fld: i64 = rp->op(2, 5)
+    let insp: text = f1.inspect()
+
+    // 4. Parameterized module with fnshape
+    let nums: i64[] = new [4, 9, 2, 7]
+    let mx: i64 = i64_algo.best(nums, fn(a: i64, b: i64) -> i64 { return a - b })
+
+    // 5. Effectful fnshape (named + anonymous)
+    let lf: LogFn = log_prefix
+    lf(#cli; "ok")
+    let lf2: LogFn = fn(c: mut cli.Cli*; m: text) { c->#print("anon:#{m} ") }
+    lf2(#cli; "hi")
+
+    // 6. Contract-checked named function passed as fn value (valid call)
+    let df: BinOp = mathmod.checked_div
+    let r_div: i64 = df(20, 4)
+
+    cli->#println("add=#{r_add} mul=#{r_mul} sub=#{r_sub} imm=#{r_imm} fld=#{r_fld} mx=#{mx} div=#{r_div} insp=#{insp}")
+    return 0
+}
+EOF
+fsh_out="$("$BATT" run "$WORK/fnshape_pkg")"
+assert_eq "fnshape + anon fn + effectful fnshape + param module" "$fsh_out" "log:ok anon:hi add=7 mul=12 sub=7 imm=21 fld=25 mx=9 div=5 insp=<fn>"
+
+# Contract-checked named function passed as fn value still enforces requires on violation
+cp -r "$WORK/fnshape_pkg" "$WORK/fnshape_contract_fail"
+cat > "$WORK/fnshape_contract_fail/main.p.bt" <<'EOF'
+platform sys
+use mathmod
+fnshape BinOp(x: i64, y: i64) -> i64
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let df: BinOp = mathmod.checked_div
+    let _ = df(20, 0)
+    return 0
+}
+EOF
+"$BATT" build -o "$WORK/fsh_cfail_bin" "$WORK/fnshape_contract_fail"
+set +e; fcf_out="$("$WORK/fsh_cfail_bin" 2>&1)"; fcf_rc=$?; set -e
+if [ "$fcf_rc" -ne 0 ]; then assert_contains "fn value preserves requires contract" "$fcf_out" "requires failed: checked_div"; else fail "fn value preserves requires contract" "expected non-zero exit"; fi
+
+# fnshape & anon fn static error checks
+check_err "anon_fn_no_capture_var" 'platform sys
+fnshape F(x: i64) -> i64
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let outer: i64 = 10
+    let f: F = fn(x: i64) -> i64 { return x + outer }
+    let _ = f(1)
+    return 0
+}' "undefined variable"
+
+check_err "anon_fn_no_capture_self" 'platform sys
+struct S { v: i64 }
+fnshape F(x: i64) -> i64
+fn S.bad() -> F {
+    return fn(x: i64) -> i64 { return x + self->v }
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let s: S = S { v: 1 }
+    let _ = s.bad()
+    return 0
+}' "only allowed inside"
+
+check_err "fnshape_sig_mismatch" 'platform sys
+fnshape F(x: i64) -> i64
+fn bad(x: bool) -> i64 {
+    if x { return 1 }
+    return 0
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let f: F = bad
+    let _ = f(1)
+    return 0
+}' "type mismatch"
+
+check_err "fnshape_nodiscard" 'platform sys
+fnshape F(x: i64) -> i64
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let f: F = fn(x: i64) -> i64 { return x + 1 }
+    f(1)
+    return 0
+}' "cannot be ignored"
+
+check_err "anon_fn_in_contract" 'platform sys
+fn f(x: i64) -> i64
+    requires (fn(a: i64) -> bool { return a > 0 })(x)
+{
+    return x
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let _ = f(1)
+    return 0
+}' "anonymous function is not allowed inside a contract"
 
 echo "=== 6. 3-Stage Self-Host Fixed Point ==="
 "$BATT" build -o "$WORK/s2" "$ROOT/compiler"

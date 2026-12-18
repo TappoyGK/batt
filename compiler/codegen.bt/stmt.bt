@@ -617,20 +617,25 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             b->#push_line("#{indent}#{er.code};")
         }
         ast.Stmt.Return(s) => {
-            let fi: checker.FuncInfo = self->prog.funcs[self->cur_func_id]
+            let mut has_ens: bool = false
+            let mut ret_t: checker.Type = self->cur_ret_type
+            if !self->in_anon_fn && self->cur_func_id >= 0 {
+                let fi: checker.FuncInfo = self->prog.funcs[self->cur_func_id]
+                has_ens = func_has_ensures(self->prog, fi)
+                ret_t = fi.sig.return_type
+            }
             push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
             match s.value {
                 ast.OptExpr.None => {
-                    if func_has_ensures(self->prog, fi) {
-                        self->#emit_func_contracts(#b, fi, true, false, indent)
+                    if has_ens {
+                        self->#emit_func_contracts(#b, self->prog.funcs[self->cur_func_id], true, false, indent)
                     }
                     self->#emit_unwind_arenas(#b, 0, indent)
                     b->#push_line("#{indent}return;")
                 }
                 ast.OptExpr.Some(val_expr) => {
-                    let ret_t: checker.Type = fi.sig.return_type
                     let val_code: text = self->#emit_expr_as(val_expr, ret_t)
-                    let needs_tmp: bool = self->arena_marks->len() > 0 || is_refined_type(self->prog.types, ret_t) || func_has_ensures(self->prog, fi)
+                    let needs_tmp: bool = self->arena_marks->len() > 0 || is_refined_type(self->prog.types, ret_t) || has_ens
                     if needs_tmp {
                         b->#push_line("#{indent}{")
                         let inner: text = "#{indent}    "
@@ -638,8 +643,8 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                         push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
                         b->#push_line(" = #{val_code};")
                         self->#emit_refinement_stmt(#b, s.pos, ret_t, "_batt_result", inner)
-                        if func_has_ensures(self->prog, fi) {
-                            self->#emit_func_contracts(#b, fi, true, false, inner)
+                        if has_ens {
+                            self->#emit_func_contracts(#b, self->prog.funcs[self->cur_func_id], true, false, inner)
                         }
                         self->#emit_unwind_arenas(#b, 0, inner)
                         b->#push_line("#{inner}return _batt_result;")

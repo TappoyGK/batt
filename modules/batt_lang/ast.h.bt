@@ -93,6 +93,12 @@ struct RefinedTypeDecl {
     cond: Expr*,
 }
 
+struct FnShapeDecl {
+    pos: diag.Pos,
+    name: text,
+    sig: Signature,
+}
+
 struct FuncSigDecl {
     pos: diag.Pos,
     recv_type: text,
@@ -121,6 +127,7 @@ struct HeaderFile {
     type_params: TypeParamDecl[],
     uses: UseDecl[],
     types: RefinedTypeDecl[],
+    fn_shapes: FnShapeDecl[],
     structs: StructDecl[],
     enums: EnumDecl[],
     func_sigs: FuncSigDecl[],
@@ -133,6 +140,7 @@ struct SourceFile {
     platform_name: text,
     uses: UseDecl[],
     types: RefinedTypeDecl[],
+    fn_shapes: FnShapeDecl[],
     structs: StructDecl[],
     enums: EnumDecl[],
     funcs: FuncDecl[],
@@ -458,6 +466,12 @@ struct EmbedExpr {
     is_bytes: bool,
 }
 
+struct AnonFnExpr {
+    pos: diag.Pos,
+    sig: Signature,
+    body: Block*,
+}
+
 enum Expr {
     Ident(IdentExpr),
     Result(diag.Pos),
@@ -480,6 +494,7 @@ enum Expr {
     Binary(BinaryExpr),
     Selector(SelectorExpr),
     Call(CallExpr),
+    AnonFn(AnonFnExpr),
 }
 
 fn expr_pos(e: Expr) -> diag.Pos

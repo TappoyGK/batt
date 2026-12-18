@@ -3,6 +3,8 @@ use batt_lang.checker
 use util.diag
 use util.strbuf as sb
 use batt_lang.token
+use util.list(T = i64) as i64_list
+use util.list(T = text) as text_list
 
 struct EmittedExpr {
     code: text,
@@ -93,6 +95,15 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             let vi: i64 = self->lookup_var(name)
             if vi >= 0 {
                 return EmittedExpr { code: name, typ: self->vars[vi].typ }
+            }
+            let mut fid: i64 = self->find_func_in_ids(self->prog.main_func_ids, name)
+            if self->cur_mod_idx >= 0 {
+                fid = self->find_func_in_ids(self->prog.modules[self->cur_mod_idx].all_func_ids, name)
+            }
+            if fid >= 0 {
+                let sym: text = self->#emit_fnval_ref(fid)
+                let ftid: i64 = self->find_fn_type_id(self->prog.funcs[fid].sig)
+                return EmittedExpr { code: sym, typ: val_t(ftid) }
             }
             return EmittedExpr { code: name, typ: void_t() }
         }
@@ -431,7 +442,185 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
         ast.Expr.Call(e) => {
             return self->#emit_call_expr(e)
         }
+        ast.Expr.AnonFn(e) => {
+            return self->#emit_anon_fn(e)
+        }
     }
+}
+
+fn c_sig_equal(a: checker.ResolvedSig, b: checker.ResolvedSig) -> bool {
+    if a.has_semi != b.has_semi || a.has_return != b.has_return {
+        return false
+    }
+    if a.effect_params.len() != b.effect_params.len() || a.pure_params.len() != b.pure_params.len() {
+        return false
+    }
+    for i, ep in a.effect_params {
+        let bp: checker.Type = b.effect_params[i]
+        if ep.is_ptr != bp.is_ptr || ep.is_slice != bp.is_slice || ep.is_mut != bp.is_mut || ep.type_id != bp.type_id {
+            return false
+        }
+    }
+    for j, pp in a.pure_params {
+        let bp: checker.Type = b.pure_params[j]
+        if pp.is_ptr != bp.is_ptr || pp.is_slice != bp.is_slice || pp.is_mut != bp.is_mut || pp.type_id != bp.type_id {
+            return false
+        }
+    }
+    if a.has_return {
+        let ra: checker.Type = a.return_type
+        let rb: checker.Type = b.return_type
+        if ra.is_ptr != rb.is_ptr || ra.is_slice != rb.is_slice || ra.is_mut != rb.is_mut || ra.type_id != rb.type_id {
+            return false
+        }
+    }
+    return true
+}
+
+fn Emitter.find_fn_type_id(sig: checker.ResolvedSig) -> i64 {
+    if self->cur_mod_idx >= 0 {
+        for tid in self->prog.modules[self->cur_mod_idx].all_type_ids {
+            let nt: checker.NamedType = self->prog.types[tid]
+            if nt.kind == checker.TypeKind.FnShape && c_sig_equal(nt.fn_sig, sig) {
+                return tid
+            }
+        }
+    } else {
+        for tid in self->prog.main_type_ids {
+            let nt: checker.NamedType = self->prog.types[tid]
+            if nt.kind == checker.TypeKind.FnShape && c_sig_equal(nt.fn_sig, sig) {
+                return tid
+            }
+        }
+    }
+    for tid, nt in self->prog.types {
+        if nt.kind == checker.TypeKind.FnShape && c_sig_equal(nt.fn_sig, sig) {
+            return tid
+        }
+    }
+    return -1
+}
+
+fn Emitter.resolve_sig_types(ast_sig: ast.Signature) -> checker.ResolvedSig {
+    let eps: mut checker.Type[] = new [void_t(); ast_sig.effect_params.len()]
+    for i, ep in ast_sig.effect_params {
+        eps[i] = self->resolve_type_expr(ep.typ)
+    }
+    let pps: mut checker.Type[] = new [void_t(); ast_sig.pure_params.len()]
+    for j, pp in ast_sig.pure_params {
+        pps[j] = self->resolve_type_expr(pp.typ)
+    }
+    let mut has_ret: bool = false
+    let mut ret_t: checker.Type = void_t()
+    if let ast.OptTypeExpr.Some(rt) = ast_sig.return_type {
+        has_ret = true
+        ret_t = self->resolve_type_expr(rt)
+    }
+    return checker.ResolvedSig {
+        has_semi: ast_sig.has_semi,
+        effect_params: eps[0:ast_sig.effect_params.len()],
+        pure_params: pps[0:ast_sig.pure_params.len()],
+        has_return: has_ret,
+        return_type: ret_t,
+    }
+}
+
+fn Emitter.#emit_fnval_ref(fid: i64) -> text
+    requires fid >= 0 && fid < self->prog.funcs.len()
+{
+    let fi: checker.FuncInfo = self->prog.funcs[fid]
+    if !func_needs_wrapper(self->prog, fi) {
+        return fi.cname
+    }
+    let sym: text = "_batt_fnval_#{fi.cname}"
+    for existing in self->fnval_thunks->slice() {
+        if existing == fid {
+            return sym
+        }
+    }
+    self->fnval_thunks->#push(fid)
+    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, "batt_arena *arena", false)
+    let arg_names: text = format_arg_names(fi.decl.sig, "arena")
+    let ret_ct: text = c_resolved_return_type(self->prog.types, fi.sig)
+    self->anon_fns->#push_line("static #{ret_ct} #{sym}(#{fp.params_str}) {")
+    if !fi.sig.has_return {
+        self->anon_fns->#push_line("    _batt_call_fn_#{fi.cname}(#{arg_names}, __FILE__, __LINE__);")
+    } else {
+        self->anon_fns->#push_line("    return _batt_call_fn_#{fi.cname}(#{arg_names}, __FILE__, __LINE__);")
+    }
+    self->anon_fns->#push_line("}\n")
+    return sym
+}
+
+fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
+    let rsig: checker.ResolvedSig = self->resolve_sig_types(af.sig)
+    let seq: i64 = self->anon_fn_seq
+    self->anon_fn_seq = seq + 1
+    let aname: text = "_batt_anon_#{seq}"
+
+    let saved_vars: mut ScopeVar[] = self->vars
+    let saved_var_cnt: i64 = self->var_cnt
+    let saved_scope_level: i64 = self->scope_level
+    let saved_ret_type: checker.Type = self->cur_ret_type
+    let saved_in_anon_fn: bool = self->in_anon_fn
+    let saved_arena_marks: mut text_list.List* = self->arena_marks
+    let saved_loop_depths: mut i64_list.List* = self->loop_arena_depths
+    let saved_indent: text = self->cur_indent
+
+    let dummy_sv: ScopeVar = ScopeVar { name: "", typ: void_t(), scope_level: 0 }
+    self->vars = new [dummy_sv; 32]
+    self->var_cnt = 0
+    self->scope_level = 0
+    self->cur_ret_type = rsig.return_type
+    self->in_anon_fn = true
+    self->arena_marks = new text_list.make(16, "")
+    self->loop_arena_depths = new i64_list.make(16, 0)
+    self->cur_indent = "    "
+
+    self->#setup_param_scope(af.sig, rsig)
+    let body_b: mut sb.StrBuf* = sb.with_cap(256)
+    self->#emit_param_refinements(#body_b, af.sig, rsig, false, "    ")
+    for st in af.body->stmts {
+        self->#emit_stmt(#body_b, st, "    ")
+    }
+    let body_str: text = body_b->to_text()
+
+    self->vars = saved_vars
+    self->var_cnt = saved_var_cnt
+    self->scope_level = saved_scope_level
+    self->cur_ret_type = saved_ret_type
+    self->in_anon_fn = saved_in_anon_fn
+    self->arena_marks = saved_arena_marks
+    self->loop_arena_depths = saved_loop_depths
+    self->cur_indent = saved_indent
+
+    let use_arena: bool = uses_c_ident(body_str, "arena")
+    let body_nc: text = strip_contract_lines(body_str)
+    let use_arena_nc: bool = uses_c_ident(body_nc, "arena")
+    let mut lead: text = "batt_arena *"
+    if use_arena { lead = "batt_arena *arena" }
+    let mut lead_nc: text = "batt_arena *"
+    if use_arena_nc { lead_nc = "batt_arena *arena" }
+    let fp: FormattedParams = format_resolved_params(self->prog.types, af.sig, rsig, lead, true)
+    let ret_c: text = c_resolved_return_type(self->prog.types, rsig)
+    push_line_directive(#self->anon_fns, self->emit_lines, af.pos.file, af.pos.line)
+    if use_arena != use_arena_nc {
+        let fp_nc: FormattedParams = format_resolved_params(self->prog.types, af.sig, rsig, lead_nc, true)
+        self->anon_fns->#push_line("""
+            #ifdef BATT_NO_CONTRACTS
+            static #{ret_c} #{aname}(#{fp_nc.params_str}) {
+            #else
+            static #{ret_c} #{aname}(#{fp.params_str}) {
+            #endif
+            """)
+    } else {
+        self->anon_fns->#push_line("static #{ret_c} #{aname}(#{fp.params_str}) {")
+    }
+    self->anon_fns->#push_text(body_str)
+    self->anon_fns->#push_line("}\n")
+
+    let ftid: i64 = self->find_fn_type_id(rsig)
+    return EmittedExpr { code: aname, typ: val_t(ftid) }
 }
 
 fn Emitter.#emit_binary_expr(e: ast.BinaryExpr) -> EmittedExpr {
@@ -522,6 +711,15 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
         match *e.x {
             ast.Expr.Ident(id) => {
                 if self->lookup_var(id.name) < 0 {
+                    let mi: i64 = self->find_use_mod(id.name)
+                    if mi >= 0 {
+                        let fid: i64 = self->find_func_in_ids(self->prog.modules[mi].pub_func_ids, e.name)
+                        if fid >= 0 {
+                            let sym: text = self->#emit_fnval_ref(fid)
+                            let ftid: i64 = self->find_fn_type_id(self->prog.funcs[fid].sig)
+                            return EmittedExpr { code: sym, typ: val_t(ftid) }
+                        }
+                    }
                     let tid: i64 = self->lookup_type_id("", id.name)
                     if tid >= 0 {
                         let k: checker.TypeKind = self->prog.types[tid].kind
@@ -618,9 +816,31 @@ fn Emitter.#emit_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Emit
     }
 }
 
+fn Emitter.#emit_fn_value_call(call: ast.CallExpr, callee_code: text, callee_t: checker.Type) -> EmittedExpr {
+    let u: i64 = underlying_tid(self->prog.types, callee_t.type_id)
+    let sig: checker.ResolvedSig = self->prog.types[u].fn_sig
+    let b: mut sb.StrBuf* = sb.make()
+    if callee_code.len() > 0 && callee_code.byte(0) == '*' {
+        b->#push_text("(#{callee_code})(arena")
+    } else {
+        b->#push_text("#{callee_code}(arena")
+    }
+    self->#emit_call_args_list(#b, call, sig, true)
+    b->#push_byte(')')
+    if !sig.has_return {
+        return EmittedExpr { code: b->to_text(), typ: void_t() }
+    }
+    return EmittedExpr { code: b->to_text(), typ: sig.return_type }
+}
+
 fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
     match *call.callee {
         ast.Expr.Ident(id) => {
+            let name: text = self->lookup_rename(id.name)
+            let vi: i64 = self->lookup_var(name)
+            if vi >= 0 {
+                return self->#emit_fn_value_call(call, name, self->vars[vi].typ)
+            }
             let mut fid: i64 = self->find_func_in_ids(self->prog.main_func_ids, id.name)
             if self->cur_mod_idx >= 0 {
                 fid = self->find_func_in_ids(self->prog.modules[self->cur_mod_idx].all_func_ids, id.name)
@@ -706,6 +926,19 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
             }
             let nt: checker.NamedType = self->prog.types[target_tid]
             let oidx: i64 = find_op_idx(nt, sel.name)
+            if oidx < 0 {
+                let fidx: i64 = find_field_idx(nt, sel.name)
+                let ft: checker.Type = nt.fields[fidx].typ
+                let mut base_code: text = recv.code
+                if base_code.len() > 0 && base_code.byte(0) == '*' {
+                    base_code = "(#{base_code})"
+                }
+                let mut fcode: text = "#{base_code}.#{sel.name}"
+                if sel.arrow {
+                    fcode = "#{base_code}->#{sel.name}"
+                }
+                return self->#emit_fn_value_call(call, fcode, ft)
+            }
             let op: checker.OpInfo = nt.ops[oidx]
 
             if op.is_builtin {
@@ -793,6 +1026,9 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
             }
             return EmittedExpr { code: b->to_text(), typ: op.sig.return_type }
         }
-        _ => { return EmittedExpr { code: "", typ: void_t() } }
+        _ => {
+            let cr: EmittedExpr = self->#emit_expr(call.callee)
+            return self->#emit_fn_value_call(call, cr.code, cr.typ)
+        }
     }
 }

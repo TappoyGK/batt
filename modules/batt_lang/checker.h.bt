@@ -12,6 +12,7 @@ enum TypeKind {
     IntEnum = 7,
     TaggedEnum = 8,
     Refined = 9,
+    FnShape = 10,
 }
 
 struct Type {
@@ -74,6 +75,7 @@ struct NamedType {
     enum_values: EnumValueInfo[],
     variants: VariantInfo[],
     ops: OpInfo[],
+    fn_sig: ResolvedSig,
 }
 
 struct EntryInfo {
