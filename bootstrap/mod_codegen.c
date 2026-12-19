@@ -924,11 +924,11 @@ batt_text batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_batt_lang_
                     BATT_TEXT(
                         " *val) {\n"
                         "    if (!batt_arena_in_active_lane(arena, val)) { return val; }\n"
-                        "    const void *existing = batt_keep_map_get(map, val, ((size_t)1 << 62U) | (size_t)"
+                        "    const void *existing = batt_keep_map_get(map, val, batt_keep_ptr_tag("
                     ),
                     batt_i64_to_text(arena, u),
                     BATT_TEXT(
-                        ");\n"
+                        "));\n"
                         "    if (existing != nullptr) { return (const "
                     ),
                     nt.cname,
@@ -941,11 +941,11 @@ batt_text batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_batt_lang_
                     nt.cname,
                     BATT_TEXT(
                         ");\n"
-                        "    batt_keep_map_put(arena, map, val, ((size_t)1 << 62U) | (size_t)"
+                        "    batt_keep_map_put(arena, map, val, batt_keep_ptr_tag("
                     ),
                     batt_i64_to_text(arena, u),
                     BATT_TEXT(
-                        ", p);\n"
+                        "), p);\n"
                         "    *p = "
                     ),
                     vkey,
@@ -963,11 +963,11 @@ batt_text batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_batt_lang_
                     BATT_TEXT(
                         " *val) {\n"
                         "    if (!batt_arena_in_active_lane(arena, val)) { return val; }\n"
-                        "    void *existing = batt_keep_map_get(map, val, ((size_t)1 << 62U) | (size_t)"
+                        "    void *existing = batt_keep_map_get(map, val, batt_keep_ptr_tag("
                     ),
                     batt_i64_to_text(arena, u),
                     BATT_TEXT(
-                        ");\n"
+                        "));\n"
                         "    if (existing != nullptr) { return ("
                     ),
                     nt.cname,
@@ -980,11 +980,11 @@ batt_text batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_batt_lang_
                     nt.cname,
                     BATT_TEXT(
                         ");\n"
-                        "    batt_keep_map_put(arena, map, val, ((size_t)1 << 62U) | (size_t)"
+                        "    batt_keep_map_put(arena, map, val, batt_keep_ptr_tag("
                     ),
                     batt_i64_to_text(arena, u),
                     BATT_TEXT(
-                        ", p);\n"
+                        "), p);\n"
                         "    *p = "
                     ),
                     vkey,
@@ -2051,10 +2051,10 @@ static void batt_m_codegen_Emitter_emit_new_keep_helpers(batt_arena *arena, batt
                             "    "
                         ),
                         ex_decl,
-                        BATT_TEXT(" = batt_keep_map_get(map, val, ((size_t)1 << 62U) | (size_t)"),
+                        BATT_TEXT(" = batt_keep_map_get(map, val, batt_keep_ptr_tag("),
                         batt_i64_to_text(arena, u),
                         BATT_TEXT(
-                            ");\n"
+                            "));\n"
                             "    if (existing != nullptr) { return ("
                         ),
                         ct,
@@ -2067,11 +2067,11 @@ static void batt_m_codegen_Emitter_emit_new_keep_helpers(batt_arena *arena, batt
                         elem_ct,
                         BATT_TEXT(
                             ");\n"
-                            "    batt_keep_map_put(arena, map, val, ((size_t)1 << 62U) | (size_t)"
+                            "    batt_keep_map_put(arena, map, val, batt_keep_ptr_tag("
                         ),
                         batt_i64_to_text(arena, u),
                         BATT_TEXT(
-                            ", p);\n"
+                            "), p);\n"
                             "    *p = _batt_keep_"
                         ),
                         elem_key,

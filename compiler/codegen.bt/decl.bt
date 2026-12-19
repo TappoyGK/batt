@@ -621,10 +621,10 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
                 b->#push_line("""
                     static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
                         if (!batt_arena_in_active_lane(arena, val)) { return val; }
-                        #{ex_decl} = batt_keep_map_get(map, val, ((size_t)1 << 62U) | (size_t)#{u});
+                        #{ex_decl} = batt_keep_map_get(map, val, batt_keep_ptr_tag(#{u}));
                         if (existing != nullptr) { return (#{ct})existing; }
                         #{elem_ct} *p = BATT_ARENA_KEEP_NEW(arena, #{elem_ct});
-                        batt_keep_map_put(arena, map, val, ((size_t)1 << 62U) | (size_t)#{u}, p);
+                        batt_keep_map_put(arena, map, val, batt_keep_ptr_tag(#{u}), p);
                         *p = _batt_keep_#{elem_key}(arena, map, *val);
                         return p;
                     """)

@@ -429,6 +429,10 @@ typedef struct batt_keep_map {
     size_t len;
 } batt_keep_map;
 
+static inline size_t batt_keep_ptr_tag(size_t type_id) {
+    return ((size_t)1 << 62U) | type_id;
+}
+
 static inline size_t _batt_keep_hash(const void *old_ptr, size_t tag, size_t mask) {
     size_t h = ((size_t)(uintptr_t)old_ptr >> 3U) ^ (tag * (size_t)0x9e3779b97f4a7c15ULL);
     return h & mask;
