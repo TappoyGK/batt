@@ -139,21 +139,21 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     let mut remaining: i64 = 0
     let mut w_ok: bool = true
     let mut w_err: text = ""
-    let h_w1: i64 = proc->#spawn(build_clang_argv("", s1_out, s1_c->slice()))
+    let mut h_w1: i64 = proc->#spawn(build_clang_argv("", s1_out, s1_c->slice()))
     if h_w1 >= 0 {
         remaining = remaining + 1
     } else {
         w_ok = false
         w_err = "#{w_err}failed to spawn clang default\n"
     }
-    let h_w2: i64 = proc->#spawn(build_clang_argv("-DBATT_NO_CONTRACTS", s1_out, s1_c->slice()))
+    let mut h_w2: i64 = proc->#spawn(build_clang_argv("-DBATT_NO_CONTRACTS", s1_out, s1_c->slice()))
     if h_w2 >= 0 {
         remaining = remaining + 1
     } else {
         w_ok = false
         w_err = "#{w_err}failed to spawn clang --no-contracts\n"
     }
-    let h_w3: i64 = proc->#spawn(build_clang_argv("-DBATT_UNCHECKED", s1_out, s1_c->slice()))
+    let mut h_w3: i64 = proc->#spawn(build_clang_argv("-DBATT_UNCHECKED", s1_out, s1_c->slice()))
     if h_w3 >= 0 {
         remaining = remaining + 1
     } else {
@@ -228,12 +228,32 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
             w_err = "#{w_err}wait_any failed\n"
             break
         }
-        if (h_w1 >= 0 && wr.handle == h_w1) || (h_w2 >= 0 && wr.handle == h_w2) || (h_w3 >= 0 && wr.handle == h_w3) {
+        if h_w1 >= 0 && wr.handle == h_w1 {
+            h_w1 = -1
             if wr.output.exit_code != 0 {
                 w_ok = false
                 w_err = "#{w_err}#{wr.output.err}"
             }
-        } else if (h_cc1 >= 0 && wr.handle == h_cc1) || (h_cc2 >= 0 && wr.handle == h_cc2) {
+        } else if h_w2 >= 0 && wr.handle == h_w2 {
+            h_w2 = -1
+            if wr.output.exit_code != 0 {
+                w_ok = false
+                w_err = "#{w_err}#{wr.output.err}"
+            }
+        } else if h_w3 >= 0 && wr.handle == h_w3 {
+            h_w3 = -1
+            if wr.output.exit_code != 0 {
+                w_ok = false
+                w_err = "#{w_err}#{wr.output.err}"
+            }
+        } else if h_cc1 >= 0 && wr.handle == h_cc1 {
+            h_cc1 = -1
+            if wr.output.exit_code != 0 {
+                cc_ok = false
+                cc_err = "#{cc_err}#{wr.output.err}"
+            }
+        } else if h_cc2 >= 0 && wr.handle == h_cc2 {
+            h_cc2 = -1
             if wr.output.exit_code != 0 {
                 cc_ok = false
                 cc_err = "#{cc_err}#{wr.output.err}"
@@ -254,6 +274,10 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
                 next_ct = next_ct + 1
             }
         }
+    }
+    if ct_bin.len() > 0 && next_ct < ct_files.len() {
+        ct_ok = false
+        ct_err = "#{ct_err}clang-tidy did not complete all files (#{next_ct}/#{ct_files.len()})\n"
     }
 
     if w_ok {
