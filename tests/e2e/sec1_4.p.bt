@@ -45,7 +45,7 @@ impl fn run_sec1_to_4(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; c
 
     // === 2. Parser (all repo files) ===
     cli->#println("=== 2. Parser (all repo files) ===")
-    let mut bt_files: mut text_list.List* = new text_list.make(128, "")
+    let mut bt_files: mut text_list.List* = new text_list.make()
     let dirs: text[] = new ["compiler", "modules", "effects", "examples", "platforms"]
     for d in dirs {
         runner.collect_files_with_ext(#fs; sb.path_join(ctx->root, d), ".bt", #bt_files)
@@ -74,7 +74,7 @@ impl fn run_sec1_to_4(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; c
     ctx->#assert_ok_contains(#cli; "load compiler", load_res, "platform sys (0.1.0): 45 modules")
 
     // Compiler purity check: codegen.h.bt, codegen.bt/*, modules/**/* must not declare 'platform '
-    let mut pure_files: mut text_list.List* = new text_list.make(64, "")
+    let mut pure_files: mut text_list.List* = new text_list.make()
     pure_files->#push(sb.path_join(comp_dir, "codegen.h.bt"))
     runner.collect_files_with_ext(#fs; sb.path_join(comp_dir, "codegen.bt"), ".bt", #pure_files)
     runner.collect_files_with_ext(#fs; sb.path_join(ctx->root, "modules"), ".bt", #pure_files)

@@ -103,7 +103,7 @@ fn parse_string_list(val: text) -> ListParseResult {
     }
     let inner: text = val[1:n - 1]
     let m: i64 = inner.len()
-    let mut items: text_list.List = text_list.make(8, "")
+    let mut items: text_list.List = text_list.make()
     let mut i: i64 = 0
 
     while i < m {
@@ -137,15 +137,7 @@ impl fn parse(filename: text, content: text) -> ParseResult {
     let mut line_num: i64 = 1
     let mut i: i64 = 0
 
-    let dummy_entry: Entry = Entry {
-        section: "",
-        key: "",
-        value: Value.Str(""),
-        line: 0,
-    }
-    let mut cap: i64 = 16
-    let mut entries: mut Entry[] = new [dummy_entry; cap]
-    let mut count: i64 = 0
+    let mut entries: mut Entry[] = new [; 16]
 
     while i <= n {
         let line_start: i64 = i
@@ -194,22 +186,19 @@ impl fn parse(filename: text, content: text) -> ParseResult {
                     return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "unsupported value (expected string or string array)"))
                 }
 
-                if count == cap {
-                    let next_cap: i64 = cap * 2
-                    let next_entries: mut Entry[] = new [dummy_entry; next_cap]
-                    for j in 0..<count {
-                        next_entries[j] = entries[j]
+                if entries.len() == entries.cap() {
+                    let next_entries: mut Entry[] = new [; entries.cap() * 2]
+                    for ent in entries {
+                        next_entries.#push(ent)
                     }
                     entries = next_entries
-                    cap = next_cap
                 }
-                entries[count] = Entry {
+                entries.#push(Entry {
                     section: section,
                     key: key,
                     value: parsed_val,
                     line: line_num,
-                }
-                count = count + 1
+                })
             }
         }
         if i == n {
@@ -220,6 +209,6 @@ impl fn parse(filename: text, content: text) -> ParseResult {
     }
 
     return ParseResult.Ok(Document {
-        entries: entries[0:count],
+        entries: entries,
     })
 }

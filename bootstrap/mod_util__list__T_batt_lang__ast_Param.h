@@ -2,31 +2,51 @@
 #include "_batt_plat.h"
 #include "mod_batt_lang__ast.h"
 
+typedef struct batt_m_util__list__T_batt_lang__ast_Param_Chunk batt_m_util__list__T_batt_lang__ast_Param_Chunk;
 typedef struct batt_m_util__list__T_batt_lang__ast_Param_List batt_m_util__list__T_batt_lang__ast_Param_List;
+typedef struct batt_m_util__list__T_batt_lang__ast_Param_OptChunk batt_m_util__list__T_batt_lang__ast_Param_OptChunk;
+typedef struct batt_m_util__list__T_batt_lang__ast_Param_OptRoChunk batt_m_util__list__T_batt_lang__ast_Param_OptRoChunk;
+BATT_DECLARE_SLICE(m_util__list__T_batt_lang__ast_Param_Chunk, batt_m_util__list__T_batt_lang__ast_Param_Chunk)
 BATT_DECLARE_SLICE(m_util__list__T_batt_lang__ast_Param_List, batt_m_util__list__T_batt_lang__ast_Param_List)
+BATT_DECLARE_SLICE(m_util__list__T_batt_lang__ast_Param_OptChunk, batt_m_util__list__T_batt_lang__ast_Param_OptChunk)
+BATT_DECLARE_SLICE(m_util__list__T_batt_lang__ast_Param_OptRoChunk, batt_m_util__list__T_batt_lang__ast_Param_OptRoChunk)
+typedef enum batt_m_util__list__T_batt_lang__ast_Param_OptChunk_tag : int32_t {
+    batt_m_util__list__T_batt_lang__ast_Param_OptChunk_tag_None = 0,
+    batt_m_util__list__T_batt_lang__ast_Param_OptChunk_tag_Some = 1,
+} batt_m_util__list__T_batt_lang__ast_Param_OptChunk_tag;
+struct batt_m_util__list__T_batt_lang__ast_Param_OptChunk {
+    batt_m_util__list__T_batt_lang__ast_Param_OptChunk_tag tag;
+    union {
+        batt_m_util__list__T_batt_lang__ast_Param_Chunk *Some;
+    } data;
+};
+typedef enum batt_m_util__list__T_batt_lang__ast_Param_OptRoChunk_tag : int32_t {
+    batt_m_util__list__T_batt_lang__ast_Param_OptRoChunk_tag_None = 0,
+    batt_m_util__list__T_batt_lang__ast_Param_OptRoChunk_tag_Some = 1,
+} batt_m_util__list__T_batt_lang__ast_Param_OptRoChunk_tag;
+struct batt_m_util__list__T_batt_lang__ast_Param_OptRoChunk {
+    batt_m_util__list__T_batt_lang__ast_Param_OptRoChunk_tag tag;
+    union {
+        const batt_m_util__list__T_batt_lang__ast_Param_Chunk *Some;
+    } data;
+};
+struct batt_m_util__list__T_batt_lang__ast_Param_Chunk {
+    batt_mut_slice_m_batt_lang__ast_Param items;
+    batt_m_util__list__T_batt_lang__ast_Param_OptRoChunk next;
+    batt_m_util__list__T_batt_lang__ast_Param_OptChunk prev;
+};
 struct batt_m_util__list__T_batt_lang__ast_Param_List {
-    batt_mut_slice_m_batt_lang__ast_Param data;
-    int64_t used;
-    batt_m_batt_lang__ast_Param dummy;
+    batt_m_util__list__T_batt_lang__ast_Param_OptRoChunk head;
+    batt_m_util__list__T_batt_lang__ast_Param_OptChunk tail;
+    int64_t count;
 };
 
 extern int64_t batt_m_util__list__T_batt_lang__ast_Param_List_len(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_Param_List *self);
-extern batt_m_util__list__T_batt_lang__ast_Param_List batt_m_util__list__T_batt_lang__ast_Param_make(batt_arena *arena, int64_t cap, batt_m_batt_lang__ast_Param dummy);
+extern batt_m_util__list__T_batt_lang__ast_Param_List batt_m_util__list__T_batt_lang__ast_Param_make(batt_arena *arena);
 extern void batt_m_util__list__T_batt_lang__ast_Param_List_push(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_Param_List *self, batt_m_batt_lang__ast_Param v);
 extern batt_m_batt_lang__ast_Param batt_m_util__list__T_batt_lang__ast_Param_List_pop(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_Param_List *self);
 extern void batt_m_util__list__T_batt_lang__ast_Param_List_drop(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_Param_List *self);
 extern batt_slice_m_batt_lang__ast_Param batt_m_util__list__T_batt_lang__ast_Param_List_slice(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_Param_List *self);
-
-#ifdef BATT_NO_CONTRACTS
-static inline batt_m_util__list__T_batt_lang__ast_Param_List _batt_call_fn_batt_m_util__list__T_batt_lang__ast_Param_make(batt_arena *arena, int64_t cap, batt_m_batt_lang__ast_Param dummy, const char *, int) {
-    return batt_m_util__list__T_batt_lang__ast_Param_make(arena, cap, dummy);
-}
-#else
-static inline batt_m_util__list__T_batt_lang__ast_Param_List _batt_call_fn_batt_m_util__list__T_batt_lang__ast_Param_make(batt_arena *arena, int64_t cap, batt_m_batt_lang__ast_Param dummy, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((cap >= INT64_C(0)), "requires failed: make", _batt_file, _batt_line);
-    return batt_m_util__list__T_batt_lang__ast_Param_make(arena, cap, dummy);
-}
-#endif
 
 #ifdef BATT_NO_CONTRACTS
 static inline batt_m_batt_lang__ast_Param _batt_call_fn_batt_m_util__list__T_batt_lang__ast_Param_List_pop(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_Param_List *self, const char *, int) {

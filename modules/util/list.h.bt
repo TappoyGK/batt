@@ -1,15 +1,30 @@
 param T
 
+sealed enum OptChunk {
+    None,
+    Some(mut Chunk*),
+}
+
+sealed enum OptRoChunk {
+    None,
+    Some(Chunk*),
+}
+
+sealed struct Chunk {
+    items: mut T[],
+    next: OptRoChunk,
+    prev: OptChunk,
+}
+
 sealed struct List {
-    data: mut T[],
-    used: i64,
-    dummy: T,
+    head: OptRoChunk,
+    tail: OptChunk,
+    count: i64,
 }
 
 fn List.len() -> i64
     ensures result >= 0
-fn make(cap: i64, dummy: T) -> List
-    requires cap >= 0
+fn make() -> List
     ensures result.len() == 0
 fn List.#push(v: T)
 fn List.#pop() -> T

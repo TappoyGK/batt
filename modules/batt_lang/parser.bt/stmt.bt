@@ -13,8 +13,7 @@ fn Parser.#parse_block() -> ast.Block* {
     }
     self->#skip_optional_newline()
 
-    let dummy_s: ast.Stmt = ast.Stmt.Break(lb.pos)
-    let mut stmts: stmt_list.List = stmt_list.make(16, dummy_s)
+    let mut stmts: stmt_list.List = stmt_list.make()
 
     if self->cur().kind != token.Kind.RBrace {
         let first: ast.Stmt = self->#parse_stmt()
@@ -175,7 +174,7 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
     self->#skip_optional_newline()
     if self->is_match_arm_start() {
         let first: ast.MatchArm = self->#parse_match_arm()
-        let mut arms: arm_list.List = arm_list.make(8, first)
+        let mut arms: arm_list.List = arm_list.make()
         arms.#push(first)
         while !self->has_err && self->cur().kind == token.Kind.Newline {
             self->#advance()
@@ -215,8 +214,7 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
         })
     }
     // Parse normal block body (opening '{' already consumed)
-    let dummy_s: ast.Stmt = ast.Stmt.Break(lb.pos)
-    let mut stmts: stmt_list.List = stmt_list.make(16, dummy_s)
+    let mut stmts: stmt_list.List = stmt_list.make()
     if self->cur().kind != token.Kind.RBrace {
         let first: ast.Stmt = self->#parse_stmt()
         if !self->has_err {
@@ -493,7 +491,7 @@ fn Parser.#parse_match_arm() -> ast.MatchArm {
         }
     }
     let first: ast.MatchPattern = self->#parse_match_pattern()
-    let mut pats: pat_list.List = pat_list.make(4, first)
+    let mut pats: pat_list.List = pat_list.make()
     pats.#push(first)
     while !self->has_err && self->cur().kind == token.Kind.Pipe {
         self->#advance()
@@ -517,7 +515,7 @@ fn Parser.#parse_match_stmt() -> ast.Stmt {
     self->#skip_optional_newline()
 
     let first: ast.MatchArm = self->#parse_match_arm()
-    let mut arms: arm_list.List = arm_list.make(8, first)
+    let mut arms: arm_list.List = arm_list.make()
     arms.#push(first)
 
     while !self->has_err && self->cur().kind == token.Kind.Newline {
@@ -646,7 +644,7 @@ fn Parser.#parse_stmt() -> ast.Stmt {
         }
         if tok.kind == token.Kind.Ident && self->is_assign_target() {
             let id_tok: token.Token = self->#next()
-            let mut parts: text_list.List = text_list.make(4, "")
+            let mut parts: text_list.List = text_list.make()
             parts.#push(id_tok.lit)
             while self->cur().kind == token.Kind.Dot {
                 self->#advance()

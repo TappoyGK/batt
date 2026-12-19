@@ -123,6 +123,17 @@ fn Parser.#parse_unary() -> ast.Expr* {
                     len_expr: ast.OptExpr.None,
                 })
             }
+            if self->cur().kind == token.Kind.Semi {
+                self->#advance()
+                let cap_expr: ast.Expr* = self->#parse_expr()
+                self->#skip(token.Kind.RBrack)
+                return new ast.Expr.NewSlice(ast.NewSliceExpr {
+                    pos: tok.pos,
+                    elems: empty_elems,
+                    init: ast.OptExpr.None,
+                    len_expr: ast.OptExpr.Some(cap_expr),
+                })
+            }
             let first: ast.Expr* = self->#parse_expr()
             if !self->has_err && self->cur().kind == token.Kind.Semi {
                 self->#advance()
@@ -135,7 +146,7 @@ fn Parser.#parse_unary() -> ast.Expr* {
                     len_expr: ast.OptExpr.Some(len_expr),
                 })
             }
-            let mut elems: expr_list.List = expr_list.make(8, *first)
+            let mut elems: expr_list.List = expr_list.make()
             elems.#push(*first)
             while !self->has_err && self->cur().kind == token.Kind.Comma {
                 self->#advance()
@@ -328,11 +339,10 @@ fn Parser.#parse_operand() -> ast.Expr* {
     }
     if tok.kind == token.Kind.InterpStart {
         self->#advance()
-        let mut parts: text_list.List = text_list.make(8, "")
+        let mut parts: text_list.List = text_list.make()
         parts.#push(tok.lit)
 
-        let dummy_e: ast.Expr = ast.Expr.Bool(ast.BoolLit { pos: tok.pos, value: false })
-        let mut exprs: expr_list.List = expr_list.make(8, dummy_e)
+        let mut exprs: expr_list.List = expr_list.make()
 
         let prev_nsl: bool = self->no_struct_lit
         self->no_struct_lit = false
@@ -401,7 +411,7 @@ fn Parser.#parse_struct_lit(pos: diag.Pos, mod_name: text, type_name: text) -> a
     self->#skip_optional_newline()
 
     let first: ast.FieldInit = self->#parse_field_init()
-    let mut fields: field_init_list.List = field_init_list.make(8, first)
+    let mut fields: field_init_list.List = field_init_list.make()
     fields.#push(first)
 
     while !self->has_err && self->cur().kind == token.Kind.Comma {
@@ -435,7 +445,7 @@ fn Parser.#parse_call_arg() -> ast.CallArg {
 
 fn Parser.#parse_call_arg_list() -> ast.CallArg[] {
     let first: ast.CallArg = self->#parse_call_arg()
-    let mut items: call_arg_list.List = call_arg_list.make(8, first)
+    let mut items: call_arg_list.List = call_arg_list.make()
     items.#push(first)
     while !self->has_err && self->cur().kind == token.Kind.Comma {
         self->#advance()

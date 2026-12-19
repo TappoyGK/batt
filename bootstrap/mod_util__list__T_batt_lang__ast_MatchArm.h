@@ -2,31 +2,51 @@
 #include "_batt_plat.h"
 #include "mod_batt_lang__ast.h"
 
+typedef struct batt_m_util__list__T_batt_lang__ast_MatchArm_Chunk batt_m_util__list__T_batt_lang__ast_MatchArm_Chunk;
 typedef struct batt_m_util__list__T_batt_lang__ast_MatchArm_List batt_m_util__list__T_batt_lang__ast_MatchArm_List;
+typedef struct batt_m_util__list__T_batt_lang__ast_MatchArm_OptChunk batt_m_util__list__T_batt_lang__ast_MatchArm_OptChunk;
+typedef struct batt_m_util__list__T_batt_lang__ast_MatchArm_OptRoChunk batt_m_util__list__T_batt_lang__ast_MatchArm_OptRoChunk;
+BATT_DECLARE_SLICE(m_util__list__T_batt_lang__ast_MatchArm_Chunk, batt_m_util__list__T_batt_lang__ast_MatchArm_Chunk)
 BATT_DECLARE_SLICE(m_util__list__T_batt_lang__ast_MatchArm_List, batt_m_util__list__T_batt_lang__ast_MatchArm_List)
+BATT_DECLARE_SLICE(m_util__list__T_batt_lang__ast_MatchArm_OptChunk, batt_m_util__list__T_batt_lang__ast_MatchArm_OptChunk)
+BATT_DECLARE_SLICE(m_util__list__T_batt_lang__ast_MatchArm_OptRoChunk, batt_m_util__list__T_batt_lang__ast_MatchArm_OptRoChunk)
+typedef enum batt_m_util__list__T_batt_lang__ast_MatchArm_OptChunk_tag : int32_t {
+    batt_m_util__list__T_batt_lang__ast_MatchArm_OptChunk_tag_None = 0,
+    batt_m_util__list__T_batt_lang__ast_MatchArm_OptChunk_tag_Some = 1,
+} batt_m_util__list__T_batt_lang__ast_MatchArm_OptChunk_tag;
+struct batt_m_util__list__T_batt_lang__ast_MatchArm_OptChunk {
+    batt_m_util__list__T_batt_lang__ast_MatchArm_OptChunk_tag tag;
+    union {
+        batt_m_util__list__T_batt_lang__ast_MatchArm_Chunk *Some;
+    } data;
+};
+typedef enum batt_m_util__list__T_batt_lang__ast_MatchArm_OptRoChunk_tag : int32_t {
+    batt_m_util__list__T_batt_lang__ast_MatchArm_OptRoChunk_tag_None = 0,
+    batt_m_util__list__T_batt_lang__ast_MatchArm_OptRoChunk_tag_Some = 1,
+} batt_m_util__list__T_batt_lang__ast_MatchArm_OptRoChunk_tag;
+struct batt_m_util__list__T_batt_lang__ast_MatchArm_OptRoChunk {
+    batt_m_util__list__T_batt_lang__ast_MatchArm_OptRoChunk_tag tag;
+    union {
+        const batt_m_util__list__T_batt_lang__ast_MatchArm_Chunk *Some;
+    } data;
+};
+struct batt_m_util__list__T_batt_lang__ast_MatchArm_Chunk {
+    batt_mut_slice_m_batt_lang__ast_MatchArm items;
+    batt_m_util__list__T_batt_lang__ast_MatchArm_OptRoChunk next;
+    batt_m_util__list__T_batt_lang__ast_MatchArm_OptChunk prev;
+};
 struct batt_m_util__list__T_batt_lang__ast_MatchArm_List {
-    batt_mut_slice_m_batt_lang__ast_MatchArm data;
-    int64_t used;
-    batt_m_batt_lang__ast_MatchArm dummy;
+    batt_m_util__list__T_batt_lang__ast_MatchArm_OptRoChunk head;
+    batt_m_util__list__T_batt_lang__ast_MatchArm_OptChunk tail;
+    int64_t count;
 };
 
 extern int64_t batt_m_util__list__T_batt_lang__ast_MatchArm_List_len(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_MatchArm_List *self);
-extern batt_m_util__list__T_batt_lang__ast_MatchArm_List batt_m_util__list__T_batt_lang__ast_MatchArm_make(batt_arena *arena, int64_t cap, batt_m_batt_lang__ast_MatchArm dummy);
+extern batt_m_util__list__T_batt_lang__ast_MatchArm_List batt_m_util__list__T_batt_lang__ast_MatchArm_make(batt_arena *arena);
 extern void batt_m_util__list__T_batt_lang__ast_MatchArm_List_push(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_MatchArm_List *self, batt_m_batt_lang__ast_MatchArm v);
 extern batt_m_batt_lang__ast_MatchArm batt_m_util__list__T_batt_lang__ast_MatchArm_List_pop(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_MatchArm_List *self);
 extern void batt_m_util__list__T_batt_lang__ast_MatchArm_List_drop(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_MatchArm_List *self);
 extern batt_slice_m_batt_lang__ast_MatchArm batt_m_util__list__T_batt_lang__ast_MatchArm_List_slice(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_MatchArm_List *self);
-
-#ifdef BATT_NO_CONTRACTS
-static inline batt_m_util__list__T_batt_lang__ast_MatchArm_List _batt_call_fn_batt_m_util__list__T_batt_lang__ast_MatchArm_make(batt_arena *arena, int64_t cap, batt_m_batt_lang__ast_MatchArm dummy, const char *, int) {
-    return batt_m_util__list__T_batt_lang__ast_MatchArm_make(arena, cap, dummy);
-}
-#else
-static inline batt_m_util__list__T_batt_lang__ast_MatchArm_List _batt_call_fn_batt_m_util__list__T_batt_lang__ast_MatchArm_make(batt_arena *arena, int64_t cap, batt_m_batt_lang__ast_MatchArm dummy, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((cap >= INT64_C(0)), "requires failed: make", _batt_file, _batt_line);
-    return batt_m_util__list__T_batt_lang__ast_MatchArm_make(arena, cap, dummy);
-}
-#endif
 
 #ifdef BATT_NO_CONTRACTS
 static inline batt_m_batt_lang__ast_MatchArm _batt_call_fn_batt_m_util__list__T_batt_lang__ast_MatchArm_List_pop(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_MatchArm_List *self, const char *, int) {

@@ -1,25 +1,22 @@
-impl fn make(cap: i64, dummy: T) -> List {
+impl fn make(cap: i64) -> List {
     let mut init_cap: i64 = cap
     if init_cap < 4 { init_cap = 4 }
     return List {
-        data: new [dummy; init_cap],
-        used: 0,
-        dummy: dummy,
+        data: new [; init_cap],
     }
 }
 
 impl fn List.#push(v: T) {
-    if self->used == self->data.len() {
-        let next: mut T[] = new [self->dummy; self->data.len() * 2]
-        for i in 0..<self->used {
-            next[i] = self->data[i]
+    if self->data.len() == self->data.cap() {
+        let next: mut T[] = new [; self->data.cap() * 2]
+        for prev in self->data {
+            next.#push(prev)
         }
         self->data = next
     }
-    self->data[self->used] = v
-    self->used = self->used + 1
+    self->data.#push(v)
 }
 
 impl fn List.slice() -> T[] {
-    return self->data[0:self->used]
+    return self->data
 }

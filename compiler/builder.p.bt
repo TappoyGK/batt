@@ -29,7 +29,7 @@ fn parse_pos_i64(s: text) -> i64
 impl fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_output: bool) -> ParseBuildOptsResult
     requires start_idx >= 0 && start_idx <= argc
 {
-    let mut rargs: text_list.List = text_list.make(8, "")
+    let mut rargs: text_list.List = text_list.make()
     let mut target: text = ""
     let mut output: text = ""
     let mut no_contracts: bool = false
@@ -142,45 +142,39 @@ struct CompileJob {
 
 struct CompileQueue {
     jobs: mut CompileJob[],
-    len: i64,
     pid: i64,
 }
 
 fn make_compile_queue(pid: i64) -> mut CompileQueue*
     requires pid > 0
 {
-    let dummy: CompileJob = CompileJob { c_path: "", tmp_obj_path: "", obj_path: "" }
     return new CompileQueue {
-        jobs: new [dummy; 16],
-        len: 0,
+        jobs: new [; 16],
         pid: pid,
     }
 }
 
 fn CompileQueue.#push_unique(c_path: text, obj_path: text)
-    requires !self->jobs.is_empty()
+    requires self->jobs.cap() > 0
 {
-    for i in 0..<self->len {
-        if self->jobs[i].obj_path.eq(obj_path) {
+    for job in self->jobs {
+        if job.obj_path.eq(obj_path) {
             return
         }
     }
-    if self->len == self->jobs.len() {
-        let nc: i64 = self->jobs.len() * 2
-        let dummy: CompileJob = CompileJob { c_path: "", tmp_obj_path: "", obj_path: "" }
-        let next: mut CompileJob[] = new [dummy; nc]
-        for i in 0..<self->len {
-            next[i] = self->jobs[i]
+    if self->jobs.len() == self->jobs.cap() {
+        let next: mut CompileJob[] = new [; self->jobs.cap() * 2]
+        for prev in self->jobs {
+            next.#push(prev)
         }
         self->jobs = next
     }
-    let tmp_obj: text = "#{obj_path}.#{self->pid}.#{self->len}.tmp"
-    self->jobs[self->len] = CompileJob {
+    let tmp_obj: text = "#{obj_path}.#{self->pid}.#{self->jobs.len()}.tmp"
+    self->jobs.#push(CompileJob {
         c_path: c_path,
         tmp_obj_path: tmp_obj,
         obj_path: obj_path,
-    }
-    self->len = self->len + 1
+    })
 }
 
 fn prepare_unit_cached(cli: mut cli.Cli*, fs: mut fs.Fs*; queue: mut CompileQueue*, cache_dir: text, tmp_dir: text, unit_name: text, c_code: text, existing_c_path: text, base_hash: HashState) -> text or none {
@@ -204,7 +198,7 @@ fn prepare_unit_cached(cli: mut cli.Cli*, fs: mut fs.Fs*; queue: mut CompileQueu
 }
 
 fn build_compile_argv(tmp_dir: text, opts: BuildOpts, cflags: text[], job: CompileJob) -> text[] {
-    let mut argv: text_list.List = text_list.make(16, "")
+    let mut argv: text_list.List = text_list.make()
     argv.#push("clang")
     argv.#push("-std=c23")
     argv.#push("-c")
@@ -256,19 +250,18 @@ fn finalize_compile_job(cli: mut cli.Cli*, fs: mut fs.Fs*; job: CompileJob, res:
 }
 
 fn run_compile_jobs(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; queue: CompileQueue*, tmp_dir: text, opts: BuildOpts, cflags: text[]) -> i64 {
-    if queue->len == 0 {
+    if queue->jobs.is_empty() {
         return 0
     }
     let mut max_jobs: i64 = opts.jobs
     if max_jobs <= 0 {
         max_jobs = proc->cpu_count()
     }
-    if max_jobs > queue->len {
-        max_jobs = queue->len
+    if max_jobs > queue->jobs.len() {
+        max_jobs = queue->jobs.len()
     }
     if max_jobs <= 1 {
-        for i in 0..<queue->len {
-            let job: CompileJob = queue->jobs[i]
+        for job in queue->jobs {
             let argv: text[] = build_compile_argv(tmp_dir, opts, cflags, job)
             let res: proc.ProcOutput = proc->#exec(argv)
             if !finalize_compile_job(#cli, #fs; job, res) {
@@ -282,7 +275,7 @@ fn run_compile_jobs(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; que
     let mut in_flight: i64 = 0
     let mut failed: bool = false
 
-    for i in 0..<queue->len {
+    for i in 0..<queue->jobs.len() {
         if failed {
             break
         }
@@ -470,7 +463,7 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
         plat_base_hash.#update_text(emb.content)
     }
 
-    let mut objs: text_list.List = text_list.make(16, "")
+    let mut objs: text_list.List = text_list.make()
     let queue: mut CompileQueue* = make_compile_queue(proc->pid())
 
     // 1. Prepare each batt module for cached .o compilation (hashed only by its transitive module headers)
@@ -562,7 +555,7 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
     }
 
     // 5. Link all cached .o files into final binary
-    let mut argv: text_list.List = text_list.make(16, "")
+    let mut argv: text_list.List = text_list.make()
     argv.#push("clang")
     for obj in objs.slice() {
         argv.#push(obj)
@@ -671,7 +664,7 @@ impl fn compile_tests_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut pro
         plat_base_hash.#update_text(emb.content)
     }
 
-    let mut objs: text_list.List = text_list.make(16, "")
+    let mut objs: text_list.List = text_list.make()
     let queue: mut CompileQueue* = make_compile_queue(proc->pid())
 
     for mi, pm in prog.modules {
@@ -722,7 +715,7 @@ impl fn compile_tests_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut pro
         return TestCompileResult.Err
     }
 
-    let mut argv: text_list.List = text_list.make(16, "")
+    let mut argv: text_list.List = text_list.make()
     argv.#push("clang")
     for obj in objs.slice() {
         argv.#push(obj)

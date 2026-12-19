@@ -332,6 +332,24 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     return expr_res(Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_tid }, false, self->arena_depth)
                 }
                 ast.OptExpr.None => {
+                    if let ast.OptExpr.Some(cap_e) = e.len_expr {
+                        if !has_elem_exp {
+                            self->#fail(e.pos, "fixed-capacity 'new [; cap]' requires an explicit mut slice type")
+                            return empty_expr_res()
+                        }
+                        if !is_mut {
+                            self->#fail(e.pos, "fixed-capacity 'new [; cap]' requires a mut slice type")
+                            return empty_expr_res()
+                        }
+                        let i64_t: Type = value_type(self->i64_id)
+                        let cr: ExprRes = self->#check_expr_expected(cap_e, true, i64_t)
+                        if self->has_err { return empty_expr_res() }
+                        if !type_equal(type_underlying(self->types[0:self->type_cnt], cr.typ), i64_t) {
+                            self->#fail(ast.expr_pos(*cap_e), "slice capacity must be i64")
+                            return empty_expr_res()
+                        }
+                        return expr_res(Type { is_ptr: false, is_slice: true, is_mut: true, type_id: elem_exp.type_id }, false, self->arena_depth)
+                    }
                     let first_elem = e.elems.first() else {
                         if !has_elem_exp {
                             self->#fail(e.pos, "empty 'new []' requires an explicit slice type")
@@ -427,6 +445,13 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     self->#fail(ast.expr_pos(*hi), "slice high bound must be i64")
                     return empty_expr_res()
                 }
+            }
+            if xr.typ.is_slice {
+                if self->in_contract {
+                    self->#fail(e.pos, "slice sub-slicing is not allowed inside a contract")
+                    return empty_expr_res()
+                }
+                return expr_res(xr.typ, false, self->arena_depth)
             }
             return expr_res(xr.typ, false, xr.depth)
         }
@@ -1031,6 +1056,71 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         return empty_expr_res()
                     }
                     return expr_res(value_type(self->i64_id), false, 0)
+                }
+                if sel.name.eq("cap") && !sel.mutate {
+                    if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
+                        self->#fail(call.pos, "slice .cap() takes no arguments")
+                        return empty_expr_res()
+                    }
+                    return expr_res(value_type(self->i64_id), false, 0)
+                }
+                if sel.name.eq("push") {
+                    if !sel.mutate {
+                        self->#fail(sel.pos, "mutating slice method '#push' must be called with '#'")
+                        return empty_expr_res()
+                    }
+                    if self->in_contract {
+                        self->#fail(sel.pos, "mutating slice method '#push' is not allowed inside a contract")
+                        return empty_expr_res()
+                    }
+                    if !recv.typ.is_mut {
+                        self->#fail(sel.pos, "cannot call '#push' on read-only slice")
+                        return empty_expr_res()
+                    }
+                    if call.has_semi || !call.effect_args.is_empty() || call.pure_args.len() != 1 {
+                        self->#fail(call.pos, "slice .#push() takes 1 argument")
+                        return empty_expr_res()
+                    }
+                    if call.pure_args[0].mutate {
+                        self->#fail(call.pure_args[0].pos, "unexpected '#' on pure argument")
+                        return empty_expr_res()
+                    }
+                    let elem_t: Type = value_type(recv.typ.type_id)
+                    let vr: ExprRes = self->#check_expr_expected(call.pure_args[0].expr, true, elem_t)
+                    if self->has_err { return empty_expr_res() }
+                    if !type_compatible(self->types[0:self->type_cnt], vr.typ, elem_t) {
+                        self->#fail(call.pure_args[0].pos, "slice .#push() argument type mismatch: got #{type_str(self->types[0:self->type_cnt], vr.typ)}, want #{type_str(self->types[0:self->type_cnt], elem_t)}")
+                        return empty_expr_res()
+                    }
+                    if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && vr.depth > recv.depth {
+                        self->#fail(call.pure_args[0].pos, "cannot store arena-local value into outer slice without 'keep'")
+                        return empty_expr_res()
+                    }
+                    return expr_res(void_type(), false, 0)
+                }
+                if sel.name.eq("pop") {
+                    if !sel.mutate {
+                        self->#fail(sel.pos, "mutating slice method '#pop' must be called with '#'")
+                        return empty_expr_res()
+                    }
+                    if self->in_contract {
+                        self->#fail(sel.pos, "mutating slice method '#pop' is not allowed inside a contract")
+                        return empty_expr_res()
+                    }
+                    if !recv.typ.is_mut {
+                        self->#fail(sel.pos, "cannot call '#pop' on read-only slice")
+                        return empty_expr_res()
+                    }
+                    if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
+                        self->#fail(call.pos, "slice .#pop() takes no arguments")
+                        return empty_expr_res()
+                    }
+                    let elem_t: Type = value_type(recv.typ.type_id)
+                    let mut d: i64 = 0
+                    if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) {
+                        d = recv.depth
+                    }
+                    return ExprRes { typ: elem_t, is_mut: false, depth: d, is_opt: true }
                 }
                 if sel.name.eq("is_empty") && !sel.mutate {
                     if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {

@@ -488,6 +488,11 @@ fn Emitter.#emit_opt_return_stmt(b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedEx
     }
 }
 
+fn slice_acc(is_slice: bool) -> text {
+    if is_slice { return "->" }
+    return "."
+}
+
 fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
     self->cur_indent = indent
     match stmt {
@@ -901,8 +906,9 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                 let iter_ct: text = c_resolved_type(self->prog.types, ir.typ)
                 let it_var: text = "_batt_it_#{seq}"
                 let idx_c: text = "_batt_i_#{seq}"
+                let acc: text = slice_acc(ir.typ.is_slice)
                 b->#push_line("#{inner}#{fmt_param_decl(iter_ct, it_var)} = #{ir.code};")
-                b->#push_line("#{inner}for (size_t #{idx_c} = 0; #{idx_c} < #{it_var}.len; #{idx_c}++) {")
+                b->#push_line("#{inner}for (size_t #{idx_c} = 0; #{idx_c} < #{it_var}#{acc}len; #{idx_c}++) {")
                 if s.has_idx && !s.idx_var.eq("_") {
                     b->#push_line("#{body_ind}int64_t #{s.idx_var} = (int64_t)#{idx_c};")
                     self->#add_var(s.idx_var, val_t(2))
@@ -913,7 +919,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                         elem_t = val_t(ir.typ.type_id)
                     }
                     let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
-                    b->#push_line("#{body_ind}#{fmt_param_decl(elem_ct, s.val_var)} = #{it_var}.ptr[#{idx_c}];")
+                    b->#push_line("#{body_ind}#{fmt_param_decl(elem_ct, s.val_var)} = #{it_var}#{acc}ptr[#{idx_c}];")
                     self->#add_var(s.val_var, elem_t)
                 }
             }

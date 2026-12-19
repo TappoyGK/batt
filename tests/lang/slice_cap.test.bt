@@ -1,0 +1,153 @@
+type Positive = i64 where self > 0
+
+struct Node {
+    val: i64,
+}
+
+struct Holder {
+    ptr: Node*,
+}
+
+fn fill_even(src: i64[], out: mut i64[]) {
+    for x in src {
+        if x % 2 == 0 {
+            out.#push(x)
+        }
+    }
+}
+
+test "slice_cap: new [; cap], push, pop, len, cap" {
+    let xs: mut i64[] = new [; 4]
+    assert xs.len() == 0
+    assert xs.cap() == 4
+    assert xs.is_empty()
+    if let _ = xs.#pop() {
+        assert false, "empty pop should be none"
+    }
+
+    xs.#push(10)
+    xs.#push(20)
+    xs.#push(30)
+    assert xs.len() == 3
+    assert xs.cap() == 4
+    assert !xs.is_empty()
+    assert (xs.first() or -1) == 10
+    assert (xs.last() or -1) == 30
+
+    let p1 = xs.#pop() or -1
+    assert p1 == 30
+    assert xs.len() == 2
+    assert xs.cap() == 4
+
+    xs.#push(40)
+    xs.#push(50)
+    assert xs.len() == 4
+    assert xs[0] == 10 && xs[1] == 20 && xs[2] == 40 && xs[3] == 50
+
+    let z: mut i64[] = new [; 0]
+    assert z.len() == 0 && z.cap() == 0
+}
+
+test "slice_cap: pointer semantics across mut and ro aliases and function calls" {
+    let a: mut i64[] = new [; 4]
+    a.#push(10)
+    let b: mut i64[] = a
+    let ro: i64[] = a
+
+    a.#push(20)
+    assert b.len() == 2 && b[1] == 20
+    assert ro.len() == 2 && ro.cap() == 4 && ro[1] == 20
+
+    b.#push(30)
+    assert a.len() == 3 && a[2] == 30
+    assert ro.len() == 3 && ro[2] == 30
+
+    let src: i64[] = new [1, 2, 3, 4, 5, 6]
+    let evens: mut i64[] = new [; src.len()]
+    fill_even(src, #evens)
+    assert evens.len() == 3
+    assert evens.cap() == 6
+    assert evens[0] == 2 && evens[1] == 4 && evens[2] == 6
+}
+
+test "slice_cap: non-null pointer and refined type elements without dummy" {
+    let hs: mut Holder[] = new [; 4]
+    hs.#push(Holder { ptr: new Node { val: 42 } })
+    hs.#push(Holder { ptr: new Node { val: 99 } })
+    assert hs.len() == 2 && hs.cap() == 4
+    assert hs[0].ptr->val == 42
+    assert hs[1].ptr->val == 99
+
+    let ps: mut Positive[] = new [; 3]
+    ps.#push(7)
+    ps.#push(13)
+    assert ps.len() == 2 && ps.cap() == 3
+    assert ps[0] == 7 && ps[1] == 13
+}
+
+test "slice_cap: sub-slice shares elements and fixes cap to hi - lo" {
+    let a: mut i64[] = new [10, 20, 30, 40]
+    let sub: mut i64[] = a[1:3]
+    assert sub.len() == 2 && sub.cap() == 2
+    sub[0] = 99
+    assert a[1] == 99
+
+    let popped = sub.#pop() or -1
+    assert popped == 30
+    assert sub.len() == 1 && sub.cap() == 2
+    sub.#push(88)
+    assert a[2] == 88 && a[3] == 40
+}
+
+test "slice_cap: keep preserves cap and keep xs[:] trims cap" {
+    let mut kept_full: mut Holder[] = new []
+    let mut kept_trim: mut Holder[] = new []
+    arena {
+        let h1: mut Holder[] = new [; 4]
+        h1.#push(Holder { ptr: new Node { val: 11 } })
+        h1.#push(Holder { ptr: new Node { val: 22 } })
+        kept_full = keep h1
+
+        let h2: mut Holder[] = new [; 4]
+        h2.#push(Holder { ptr: new Node { val: 33 } })
+        kept_trim = keep h2[:]
+    }
+    assert kept_full.len() == 2 && kept_full.cap() == 4
+    assert kept_full[0].ptr->val == 11 && kept_full[1].ptr->val == 22
+    kept_full.#push(Holder { ptr: new Node { val: 44 } })
+    assert kept_full.len() == 3 && kept_full[2].ptr->val == 44
+
+    assert kept_trim.len() == 1 && kept_trim.cap() == 1
+    assert kept_trim[0].ptr->val == 33
+}
+
+trap "slice_cap: push beyond cap traps", "slice push exceeds capacity" {
+    let xs: mut i64[] = new [; 2]
+    xs.#push(1)
+    xs.#push(2)
+    xs.#push(3)
+}
+
+trap "slice_cap: sub-slice push cannot overwrite parent tail", "slice push exceeds capacity" {
+    let a: mut i64[] = new [; 4]
+    a.#push(10)
+    a.#push(20)
+    a.#push(30)
+    let sub: mut i64[] = a[0:2]
+    sub.#push(99)
+}
+
+trap "slice_cap: push on keep xs[:] traps", "slice push exceeds capacity" {
+    let mut trimmed: mut i64[] = new []
+    arena {
+        let a: mut i64[] = new [; 4]
+        a.#push(1)
+        trimmed = keep a[:]
+    }
+    trimmed.#push(2)
+}
+
+trap "slice_cap: negative cap traps", "slice capacity must be non-negative" {
+    let neg: i64 = -1
+    let _: mut i64[] = new [; neg]
+}
