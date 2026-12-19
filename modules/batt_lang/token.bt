@@ -80,6 +80,7 @@ impl fn kind_name(k: Kind) -> text {
         Kind.Pipe => { return "|" }
         Kind.DotDotLt => { return "..<" }
         Kind.DotDotEq => { return "..=" }
+        Kind.Question => { return "?" }
     }
 }
 

@@ -144,65 +144,41 @@ fn dummy_sig(pos: diag.Pos) -> ast.Signature {
 }
 
 impl fn parse_source(filename: text, src: text) -> ParseSourceResult {
-    match lexer.lex(filename, src) {
-        lexer.LexResult.Err(d) => {
-            return ParseSourceResult.Err(d)
-        }
-        lexer.LexResult.Ok(toks) => {
-            let mut p: Parser = make_parser(toks)
-            let sf: ast.SourceFile = p.#parse_source_file(filename)
-            if p.has_err {
-                return ParseSourceResult.Err(p.err)
-            }
-            return ParseSourceResult.Ok(sf)
-        }
+    let lexer.LexResult.Ok(toks) = lexer.lex(filename, src)?
+    let mut p: Parser = make_parser(toks)
+    let sf: ast.SourceFile = p.#parse_source_file(filename)
+    if p.has_err {
+        return ParseSourceResult.Err(p.err)
     }
+    return ParseSourceResult.Ok(sf)
 }
 
 impl fn parse_header(filename: text, src: text) -> ParseHeaderResult {
-    match lexer.lex(filename, src) {
-        lexer.LexResult.Err(d) => {
-            return ParseHeaderResult.Err(d)
-        }
-        lexer.LexResult.Ok(toks) => {
-            let mut p: Parser = make_parser(toks)
-            let hf: ast.HeaderFile = p.#parse_header_file(filename)
-            if p.has_err {
-                return ParseHeaderResult.Err(p.err)
-            }
-            return ParseHeaderResult.Ok(hf)
-        }
+    let lexer.LexResult.Ok(toks) = lexer.lex(filename, src)?
+    let mut p: Parser = make_parser(toks)
+    let hf: ast.HeaderFile = p.#parse_header_file(filename)
+    if p.has_err {
+        return ParseHeaderResult.Err(p.err)
     }
+    return ParseHeaderResult.Ok(hf)
 }
 
 impl fn parse_platform(filename: text, src: text) -> ParsePlatformResult {
-    match lexer.lex(filename, src) {
-        lexer.LexResult.Err(d) => {
-            return ParsePlatformResult.Err(d)
-        }
-        lexer.LexResult.Ok(toks) => {
-            let mut p: Parser = make_parser(toks)
-            let pf: ast.PlatformFile = p.#parse_platform_file(filename)
-            if p.has_err {
-                return ParsePlatformResult.Err(p.err)
-            }
-            return ParsePlatformResult.Ok(pf)
-        }
+    let lexer.LexResult.Ok(toks) = lexer.lex(filename, src)?
+    let mut p: Parser = make_parser(toks)
+    let pf: ast.PlatformFile = p.#parse_platform_file(filename)
+    if p.has_err {
+        return ParsePlatformResult.Err(p.err)
     }
+    return ParsePlatformResult.Ok(pf)
 }
 
 impl fn parse_effect(filename: text, src: text) -> ParseEffectResult {
-    match lexer.lex(filename, src) {
-        lexer.LexResult.Err(d) => {
-            return ParseEffectResult.Err(d)
-        }
-        lexer.LexResult.Ok(toks) => {
-            let mut p: Parser = make_parser(toks)
-            let ef: ast.EffectFile = p.#parse_effect_file(filename)
-            if p.has_err {
-                return ParseEffectResult.Err(p.err)
-            }
-            return ParseEffectResult.Ok(ef)
-        }
+    let lexer.LexResult.Ok(toks) = lexer.lex(filename, src)?
+    let mut p: Parser = make_parser(toks)
+    let ef: ast.EffectFile = p.#parse_effect_file(filename)
+    if p.has_err {
+        return ParseEffectResult.Err(p.err)
     }
+    return ParseEffectResult.Ok(ef)
 }

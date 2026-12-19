@@ -22,16 +22,13 @@ int64_t batt_m_cmd_dump_toml(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *f
     }
     batt_text path = _batt_call_e_cli_Cli_arg(arena, cli, INT64_C(1), __FILE__, __LINE__);
     batt_fs_ReadResult _batt_m_0 = batt_fs_Fs_read_file(arena, fs, path);
-    switch (_batt_m_0.tag) {
-    case batt_fs_ReadResult_tag_Ok: break;
-    case batt_fs_ReadResult_tag_NotFound: {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("file not found"))));
-        return INT64_C(1);
-    }
-    case batt_fs_ReadResult_tag_IoError: {
+    if (_batt_m_0.tag != batt_fs_ReadResult_tag_Ok) {
+        if (_batt_m_0.tag == batt_fs_ReadResult_tag_NotFound) {
+            batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("file not found"))));
+            return INT64_C(1);
+        }
         batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("failed to read file"))));
         return INT64_C(1);
-    }
     }
     batt_text content = _batt_m_0.data.Ok;
     batt_m_util__toml_ParseResult _batt_m_1 = batt_m_util__toml_parse(arena, path, content);
@@ -90,16 +87,13 @@ int64_t batt_m_cmd_parse(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, i
     }
     batt_text path = _batt_call_e_cli_Cli_arg(arena, cli, INT64_C(1), __FILE__, __LINE__);
     batt_fs_ReadResult _batt_m_5 = batt_fs_Fs_read_file(arena, fs, path);
-    switch (_batt_m_5.tag) {
-    case batt_fs_ReadResult_tag_Ok: break;
-    case batt_fs_ReadResult_tag_NotFound: {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("file not found"))));
-        return INT64_C(1);
-    }
-    case batt_fs_ReadResult_tag_IoError: {
+    if (_batt_m_5.tag != batt_fs_ReadResult_tag_Ok) {
+        if (_batt_m_5.tag == batt_fs_ReadResult_tag_NotFound) {
+            batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("file not found"))));
+            return INT64_C(1);
+        }
         batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("failed to read file"))));
         return INT64_C(1);
-    }
     }
     batt_text content = _batt_m_5.data.Ok;
     if (batt_text_ends_with(path, BATT_TEXT(".platform.bt"))) {
@@ -399,24 +393,21 @@ static int64_t batt_m_cmd_fn_run_emit_effect_file(batt_arena *arena, batt_cli_Cl
     {
         batt_arena_mark _batt_am_4 = batt_arena_enter(arena);
         batt_fs_ReadResult _batt_m_24 = batt_fs_Fs_read_file(arena, fs, eff_path);
-        switch (_batt_m_24.tag) {
-        case batt_fs_ReadResult_tag_Ok: break;
-        case batt_fs_ReadResult_tag_NotFound: {
-            batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, eff_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("file not found"))));
-            {
-                int64_t _batt_result = INT64_C(1);
-                batt_arena_leave(arena, _batt_am_4);
-                return _batt_result;
+        if (_batt_m_24.tag != batt_fs_ReadResult_tag_Ok) {
+            if (_batt_m_24.tag == batt_fs_ReadResult_tag_NotFound) {
+                batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, eff_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("file not found"))));
+                {
+                    int64_t _batt_result = INT64_C(1);
+                    batt_arena_leave(arena, _batt_am_4);
+                    return _batt_result;
+                }
             }
-        }
-        case batt_fs_ReadResult_tag_IoError: {
             batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, eff_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("failed to read file"))));
             {
                 int64_t _batt_result = INT64_C(1);
                 batt_arena_leave(arena, _batt_am_4);
                 return _batt_result;
             }
-        }
         }
         batt_text src = _batt_m_24.data.Ok;
         batt_m_batt_lang__parser_ParseEffectResult _batt_m_25 = batt_m_batt_lang__parser_parse_effect(arena, eff_path, src);
@@ -457,16 +448,13 @@ static int64_t batt_m_cmd_fn_run_emit_effect_file(batt_arena *arena, batt_cli_Cl
 static int64_t batt_m_cmd_fn_run_emit_platform_pkg(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, const batt_m_batt_lang__manifest_PackageGraph *graph, batt_text out_path) {
     batt_text bp_path = batt_m_batt_lang__manifest_def_path(arena, batt_m_batt_lang__manifest_PackageGraph_root(arena, graph));
     batt_fs_ReadResult _batt_m_27 = batt_fs_Fs_read_file(arena, fs, bp_path);
-    switch (_batt_m_27.tag) {
-    case batt_fs_ReadResult_tag_Ok: break;
-    case batt_fs_ReadResult_tag_NotFound: {
-        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, bp_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("file not found"))));
-        return INT64_C(1);
-    }
-    case batt_fs_ReadResult_tag_IoError: {
+    if (_batt_m_27.tag != batt_fs_ReadResult_tag_Ok) {
+        if (_batt_m_27.tag == batt_fs_ReadResult_tag_NotFound) {
+            batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, bp_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("file not found"))));
+            return INT64_C(1);
+        }
         batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, bp_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("failed to read file"))));
         return INT64_C(1);
-    }
     }
     batt_text src = _batt_m_27.data.Ok;
     batt_m_batt_lang__parser_ParsePlatformResult _batt_m_28 = batt_m_batt_lang__parser_parse_platform(arena, bp_path, src);

@@ -2222,6 +2222,442 @@ EOF
 ef_out="$("$BATT" run "$WORK/eff_fnshape")"
 assert_eq "effect fnshape callback invoked from C impl" "$ef_out" "res=32"
 
+# Error propagation: let Pat = expr? and let Pat = expr? else { arms... }
+make_sys_pkg "$WORK/let_prop" "main.p.bt"
+cat > "$WORK/let_prop/main.p.bt" <<'EOF'
+platform sys
+
+enum ResA {
+    Ok(i64),
+    Err(text),
+}
+
+enum ResB {
+    Ok(text),
+    Err(text),
+}
+
+enum UnitRes {
+    Ok,
+    Err(text),
+}
+
+enum IoRes {
+    Ok(i64),
+    NotFound,
+    IoError(text),
+    Timeout,
+}
+
+enum AppRes {
+    Ok(text),
+    NotFound,
+    IoError(text),
+}
+
+enum StepCode {
+    Done = 0,
+    BadInput = 1,
+    Denied = 2,
+}
+
+enum TopCode {
+    Ready = 0,
+    BadInput = 1,
+    Denied = 2,
+}
+
+fnshape Mapper(x: i64) -> ResB
+
+fn make_a(x: i64) -> ResA {
+    if x < 0 { return ResA.Err("neg") }
+    return ResA.Ok(x * 2)
+}
+
+fn check_pos(x: i64) -> UnitRes {
+    if x == 0 { return UnitRes.Err("zero") }
+    return UnitRes.Ok
+}
+
+fn same_enum(x: i64) -> ResA {
+    let ResA.Ok(v) = make_a(x)?
+    return ResA.Ok(v + 1)
+}
+
+fn cross_enum(x: i64) -> ResB {
+    let UnitRes.Ok = check_pos(x)?
+    let ResA.Ok(v) = make_a(x)?
+    return ResB.Ok("v=#{v}")
+}
+
+fn do_io(mode: i64) -> IoRes {
+    if mode == 0 { return IoRes.Ok(42) }
+    if mode == 1 { return IoRes.NotFound }
+    if mode == 2 { return IoRes.IoError("disk") }
+    return IoRes.Timeout
+}
+
+fn handle_io(mode: i64) -> AppRes {
+    let IoRes.Ok(n) = do_io(mode)? else {
+        IoRes.Timeout => { return AppRes.IoError("timedout") }
+    }
+    return AppRes.Ok("n=#{n}")
+}
+
+fn step(mode: i64) -> StepCode {
+    if mode == 0 { return StepCode.Done }
+    if mode == 1 { return StepCode.BadInput }
+    return StepCode.Denied
+}
+
+fn run_step(mode: i64) -> TopCode {
+    let StepCode.Done = step(mode)?
+    return TopCode.Ready
+}
+
+fn arena_prop(x: i64) -> ResB {
+    arena {
+        let ResA.Ok(v) = keep make_a(x)?
+        return ResB.Ok(keep "a=#{v}")
+    }
+    return ResB.Err("unreachable")
+}
+
+fn fmt_b(r: ResB) -> text {
+    match r {
+        ResB.Ok(s) => { return "ok:#{s}" }
+        ResB.Err(e) => { return "err:#{e}" }
+    }
+}
+
+fn fmt_app(r: AppRes) -> text {
+    match r {
+        AppRes.Ok(s) => { return "ok:#{s}" }
+        AppRes.NotFound => { return "nf" }
+        AppRes.IoError(e) => { return "io:#{e}" }
+    }
+}
+
+fn fmt_top(c: TopCode) -> text {
+    match c {
+        TopCode.Ready => { return "ready" }
+        TopCode.BadInput => { return "bad" }
+        TopCode.Denied => { return "denied" }
+    }
+}
+
+fn apply_map(f: Mapper, x: i64) -> ResB {
+    return f(x)
+}
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let mut s1: text = ""
+    match same_enum(3) {
+        ResA.Ok(v) => { s1 = "#{v}" }
+        ResA.Err(e) => { s1 = e }
+    }
+    let mut s2: text = ""
+    match same_enum(-1) {
+        ResA.Ok(v) => { s2 = "#{v}" }
+        ResA.Err(e) => { s2 = e }
+    }
+    let c1: text = fmt_b(cross_enum(5))
+    let c2: text = fmt_b(cross_enum(0))
+    let c3: text = fmt_b(cross_enum(-2))
+    let io0: text = fmt_app(handle_io(0))
+    let io1: text = fmt_app(handle_io(1))
+    let io2: text = fmt_app(handle_io(2))
+    let io3: text = fmt_app(handle_io(3))
+    let t0: text = fmt_top(run_step(0))
+    let t1: text = fmt_top(run_step(1))
+    let t2: text = fmt_top(run_step(2))
+    let ar1: text = fmt_b(arena_prop(4))
+    let ar2: text = fmt_b(arena_prop(-1))
+    let an: text = fmt_b(apply_map(fn(x: i64) -> ResB {
+        let ResA.Ok(v) = make_a(x)?
+        return ResB.Ok("an=#{v}")
+    }, -5))
+    cli->#println("#{s1}|#{s2}|#{c1}|#{c2}|#{c3}|#{io0},#{io1},#{io2},#{io3}|#{t0},#{t1},#{t2}|#{ar1},#{ar2}|#{an}")
+    return 0
+}
+EOF
+lp_out="$("$BATT" run "$WORK/let_prop")"
+assert_eq "let propagate (?, ? else, cross-enum, unit Ok, int enum, arena/keep, anon fn)" "$lp_out" "7|neg|ok:v=10|err:zero|err:neg|ok:n=42,nf,io:disk,io:timedout|ready,bad,denied|ok:a=8,err:neg|err:neg"
+
+check_parse_err "let_prop_block_else" ".p.bt" 'platform sys
+enum A { Ok(i64), Err(text) }
+fn f(a: A) -> A {
+    let A.Ok(x) = a? else { return A.Err("x") }
+    return A.Ok(x)
+}' "let ... = expr? else requires match arms"
+
+check_err "let_prop_non_enum_ret" 'platform sys
+enum A { Ok(i64), Err(text) }
+fn f(a: A) -> i64 {
+    let A.Ok(x) = a?
+    return x
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cannot use '?' in a function that does not return an enum"
+
+check_err "let_prop_missing_variant" 'platform sys
+enum A { Ok(i64), NotFound, Timeout }
+enum B { Ok(text), NotFound }
+fn f(a: A) -> B {
+    let A.Ok(x) = a?
+    return B.Ok("#{x}")
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cannot propagate variant 'A.Timeout' to return type 'B'"
+
+check_err "let_prop_payload_mismatch" 'platform sys
+enum A { Ok(i64), Err(i64) }
+enum B { Ok(text), Err(text) }
+fn f(a: A) -> B {
+    let A.Ok(x) = a?
+    return B.Ok("#{x}")
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "payload type mismatch"
+
+check_err "let_prop_unreachable" 'platform sys
+enum A { Ok(i64), Err(text) }
+fn f(a: A) -> A {
+    let A.Ok(x) = a? else {
+        A.Err(e) => { return A.Err(e) }
+    }
+    return A.Ok(x)
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "unreachable '?' in let ..."
+
+check_err "let_prop_wildcard" 'platform sys
+enum A { Ok(i64), NotFound, Timeout }
+fn f(a: A) -> A {
+    let A.Ok(x) = a? else {
+        _ => { return A.NotFound }
+    }
+    return A.Ok(x)
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cannot use wildcard '_' in let ... = expr? else"
+
+make_sys_pkg "$WORK/let_prop_reg" "main.p.bt"
+cat > "$WORK/let_prop_reg/main.p.bt" <<'EOF'
+platform sys
+
+enum MutSliceRes {
+    Ok(i64),
+    Err(mut u8[]),
+}
+
+enum RoSliceRes {
+    Ok(text),
+    Err(u8[]),
+}
+
+fn make_mut_err() -> MutSliceRes {
+    let buf: mut u8[] = new [65, 66]
+    return MutSliceRes.Err(#buf)
+}
+
+fn prop_mut_to_ro() -> RoSliceRes {
+    let MutSliceRes.Ok(x) = make_mut_err()?
+    return RoSliceRes.Ok("#{x}")
+}
+
+enum LoopRes {
+    Ok(i64),
+    Skip,
+    Err(text),
+}
+
+fn loop_step(i: i64) -> LoopRes {
+    if i == 0 { return LoopRes.Ok(10) }
+    if i == 1 { return LoopRes.Skip }
+    return LoopRes.Err("boom")
+}
+
+fn run_loop() -> LoopRes {
+    let mut sum: i64 = 0
+    for i in 0..<3 {
+        let LoopRes.Ok(v) = loop_step(i)? else {
+            LoopRes.Skip => { break }
+        }
+        sum = sum + v
+    }
+    return LoopRes.Ok(sum)
+}
+
+fn run_match_loop() -> i64 {
+    let mut sum: i64 = 0
+    for i in 0..<3 {
+        match loop_step(i) {
+            LoopRes.Ok(v) => { sum = sum + v }
+            LoopRes.Skip => { break }
+            _ => { sum = sum + 100 }
+        }
+    }
+    return sum
+}
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let mut s1: text = ""
+    match prop_mut_to_ro() {
+        RoSliceRes.Ok(s) => { s1 = s }
+        RoSliceRes.Err(bs) => { s1 = "len=#{bs.len()},b0=#{bs[0]}" }
+    }
+    let mut s2: text = ""
+    match run_loop() {
+        LoopRes.Ok(v) => { s2 = "ok:#{v}" }
+        LoopRes.Skip => { s2 = "skip" }
+        LoopRes.Err(e) => { s2 = "err:#{e}" }
+    }
+    let msum: i64 = run_match_loop()
+    cli->#println("#{s1}|#{s2}|m=#{msum}")
+    return 0
+}
+EOF
+lpr_out="$("$BATT" run "$WORK/let_prop_reg")"
+assert_eq "let propagate regression (mut slice->ro slice, loop break in ? else & match)" "$lpr_out" "len=2,b0=65|ok:10|m=10"
+
+# ensures evaluated on ? early return
+make_sys_pkg "$WORK/let_prop_ens" "main.p.bt"
+cat > "$WORK/let_prop_ens/main.p.bt" <<'EOF'
+platform sys
+
+enum R {
+    Ok(i64),
+    Err(i64),
+}
+
+fn is_ok(r: R) -> bool {
+    match r {
+        R.Ok(_) => { return true }
+        R.Err(_) => { return false }
+    }
+}
+
+fn f() -> R
+    ensures is_ok(result)
+{
+    let R.Ok(x) = R.Err(1)?
+    return R.Ok(x)
+}
+
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let _ = f()
+    return 0
+}
+EOF
+"$BATT" build -o "$WORK/let_prop_ens_bin" "$WORK/let_prop_ens"
+set +e
+lpe_out="$("$WORK/let_prop_ens_bin" 2>&1)"
+lpe_rc=$?
+set -e
+if [ "$lpe_rc" -ne 0 ]; then
+    assert_contains "let propagate checks ensures on early return" "$lpe_out" "ensures failed"
+else
+    fail "let propagate checks ensures on early return" "expected non-zero exit"
+fi
+
+# refined payload checked on cross-enum ? propagation
+make_sys_pkg "$WORK/let_prop_ref" "main.p.bt"
+cat > "$WORK/let_prop_ref/main.p.bt" <<'EOF'
+platform sys
+
+type Pos = i64 where self > 0
+
+enum A {
+    Ok(i64),
+    Err(i64),
+}
+
+enum B {
+    Ok(i64),
+    Err(Pos),
+}
+
+fn f() -> B {
+    let A.Ok(x) = A.Err(-5)?
+    return B.Ok(x)
+}
+
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let _ = f()
+    return 0
+}
+EOF
+"$BATT" build -o "$WORK/let_prop_ref_bin" "$WORK/let_prop_ref"
+set +e
+lpref_out="$("$WORK/let_prop_ref_bin" 2>&1)"
+lpref_rc=$?
+set -e
+if [ "$lpref_rc" -ne 0 ]; then
+    assert_contains "let propagate checks refined payload on cross-enum" "$lpref_out" "refinement failed"
+else
+    fail "let propagate checks refined payload on cross-enum" "expected non-zero exit"
+fi
+
+# external sealed return enum rejected for ? propagation
+make_sys_pkg "$WORK/let_prop_sealed" "main.p.bt"
+cat > "$WORK/let_prop_sealed/sec.h.bt" <<'EOF'
+sealed enum SRes {
+    Ok(i64),
+    Err(text),
+}
+fn make_ok(x: i64) -> SRes
+EOF
+cat > "$WORK/let_prop_sealed/sec.bt" <<'EOF'
+impl fn make_ok(x: i64) -> SRes { return SRes.Ok(x) }
+EOF
+cat > "$WORK/let_prop_sealed/main.p.bt" <<'EOF'
+platform sys
+use sec
+
+enum A { Ok(i64), Err(text) }
+
+fn f(a: A) -> sec.SRes {
+    let A.Ok(x) = a?
+    return sec.make_ok(x)
+}
+
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
+EOF
+set +e
+lps_out="$("$BATT" check "$WORK/let_prop_sealed" 2>&1)"
+lps_rc=$?
+set -e
+if [ "$lps_rc" -ne 0 ]; then
+    assert_contains "check-err:let_prop_sealed_ret" "$lps_out" "cannot construct opaque or sealed enum 'SRes'"
+else
+    fail "check-err:let_prop_sealed_ret" "expected non-zero exit"
+fi
+
+check_err "let_prop_int_to_tagged" 'platform sys
+enum I { Ok = 0, Err = 1 }
+enum T { Ok(i64), Err }
+fn f(x: I) -> T {
+    let I.Ok = x?
+    return T.Ok(0)
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cannot propagate 'I' to return type 'T'"
+
+check_err "let_prop_single_variant" 'platform sys
+enum Only { One }
+fn f(x: Only) -> Only {
+    let Only.One = x?
+    return Only.One
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "unreachable '?' in let ..."
+
+check_err "let_prop_arena_escape" 'platform sys
+enum A { Ok(i64), Err(text) }
+fn mk(n: i64) -> A { return A.Err("e=#{n}") }
+fn f(n: i64) -> A {
+    arena {
+        let A.Ok(x) = mk(n)?
+        return A.Ok(x)
+    }
+    return A.Ok(0)
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cannot propagate arena-local value without 'keep'"
+
 set +e
 wait "$SEC6_PID"
 sec6_rc=$?

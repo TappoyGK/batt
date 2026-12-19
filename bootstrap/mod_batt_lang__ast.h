@@ -496,6 +496,7 @@ struct batt_m_batt_lang__ast_LetElseStmt {
     batt_m_util__diag_Pos pos;
     batt_m_batt_lang__ast_MatchPattern pattern;
     const batt_m_batt_lang__ast_Expr *value;
+    bool propagate;
     bool has_arms;
     const batt_m_batt_lang__ast_Block *else_block;
     batt_slice_m_batt_lang__ast_MatchArm else_arms;

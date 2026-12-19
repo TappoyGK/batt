@@ -135,6 +135,23 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
     let pat: ast.MatchPattern = self->#parse_match_pattern()
     self->#skip(token.Kind.Assign)
     let val: ast.Expr* = self->#parse_expr()
+    let mut propagate: bool = false
+    if !self->has_err && self->cur().kind == token.Kind.Question {
+        propagate = true
+        self->#advance()
+    }
+    if propagate && self->cur().kind != token.Kind.Else {
+        let empty_a: ast.MatchArm[] = new []
+        return ast.Stmt.LetElse(ast.LetElseStmt {
+            pos: let_tok.pos,
+            pattern: pat,
+            value: val,
+            propagate: true,
+            has_arms: true,
+            else_block: dummy_block(let_tok.pos),
+            else_arms: empty_a,
+        })
+    }
     self->#skip(token.Kind.Else)
     let lb: token.Token = self->#expect(token.Kind.LBrace)
     if self->has_err {
@@ -143,6 +160,7 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
             pos: let_tok.pos,
             pattern: pat,
             value: val,
+            propagate: propagate,
             has_arms: false,
             else_block: dummy_block(lb.pos),
             else_arms: empty_a,
@@ -165,9 +183,23 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
             pos: let_tok.pos,
             pattern: pat,
             value: val,
+            propagate: propagate,
             has_arms: true,
             else_block: dummy_block(lb.pos),
             else_arms: arms.slice(),
+        })
+    }
+    if propagate {
+        self->#fail(lb.pos, "let ... = expr? else requires match arms")
+        let empty_a: ast.MatchArm[] = new []
+        return ast.Stmt.LetElse(ast.LetElseStmt {
+            pos: let_tok.pos,
+            pattern: pat,
+            value: val,
+            propagate: true,
+            has_arms: true,
+            else_block: dummy_block(lb.pos),
+            else_arms: empty_a,
         })
     }
     // Parse normal block body (opening '{' already consumed)
@@ -194,6 +226,7 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
         pos: let_tok.pos,
         pattern: pat,
         value: val,
+        propagate: false,
         has_arms: false,
         else_block: new ast.Block { pos: lb.pos, stmts: stmts.slice() },
         else_arms: empty_a,

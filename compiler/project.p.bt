@@ -63,11 +63,7 @@ fn load_manifest_io(fs: mut fs.Fs*; target: text) -> manifest.ManifestResult {
             return manifest.ManifestResult.Err(diag.make(diag.make_pos(manifest_path, 0, 0), "failed to read batt.toml"))
         }
     }
-    let manifest.ManifestResult.Ok(m) = manifest.parse_manifest(manifest_path, content) else {
-        manifest.ManifestResult.Err(d) => {
-            return manifest.ManifestResult.Err(d)
-        }
-    }
+    let manifest.ManifestResult.Ok(m) = manifest.parse_manifest(manifest_path, content)?
     return manifest.ManifestResult.Ok(manifest.with_dir(m, dir))
 }
 
@@ -103,11 +99,7 @@ fn load_dep_rec(fs: mut fs.Fs*; gb: mut GraphBuilder*, dep_name: text, dep_dir: 
 }
 
 impl fn load_graph_io(fs: mut fs.Fs*; target: text) -> manifest.GraphResult {
-    let manifest.ManifestResult.Ok(root) = load_manifest_io(#fs; target) else {
-        manifest.ManifestResult.Err(d) => {
-            return manifest.GraphResult.Err(d)
-        }
-    }
+    let manifest.ManifestResult.Ok(root) = load_manifest_io(#fs; target)?
     let gb: mut GraphBuilder* = new GraphBuilder {
         visiting: text_list.make(16, ""),
         pkgs: manifest_list.make(16, manifest.empty_manifest()),
@@ -155,15 +147,11 @@ impl fn resolve_graph_build_flags_io(proc: mut proc.Proc*; g: manifest.PackageGr
     let mut cflags: text[] = new []
     let mut ldflags: text[] = new []
     for pkg in g->packages() {
-        let manifest.FlagsResult.Ok(rf) = resolve_build_flags_io(#proc; pkg, os_name) else {
-            manifest.FlagsResult.Err(d) => { return manifest.FlagsResult.Err(d) }
-        }
+        let manifest.FlagsResult.Ok(rf) = resolve_build_flags_io(#proc; pkg, os_name)?
         cflags = manifest.concat_text_slices(cflags, rf.cflags)
         ldflags = manifest.concat_text_slices(ldflags, rf.ldflags)
     }
-    let manifest.FlagsResult.Ok(rf_root) = resolve_build_flags_io(#proc; g->root(), os_name) else {
-        manifest.FlagsResult.Err(d) => { return manifest.FlagsResult.Err(d) }
-    }
+    let manifest.FlagsResult.Ok(rf_root) = resolve_build_flags_io(#proc; g->root(), os_name)?
     cflags = manifest.concat_text_slices(cflags, rf_root.cflags)
     ldflags = manifest.concat_text_slices(ldflags, rf_root.ldflags)
     return manifest.FlagsResult.Ok(manifest.ResolvedFlags {
@@ -371,9 +359,7 @@ impl fn load_app_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.P
             return LoadAppResult.Err
         }
     }
-    let LoadEffectsResult.Ok(effects) = load_platform_effects(#cli, #fs; graph, pf) else {
-        return LoadAppResult.Err
-    }
+    let LoadEffectsResult.Ok(effects) = load_platform_effects(#cli, #fs; graph, pf)?
     let mod_sources: loader.ModuleSource[] = collect_graph_module_sources(#fs; graph)
     let loader.LoadResult.Ok(mods) = loader.load(sf, graph, mod_sources) else {
         loader.LoadResult.Err(d) => {

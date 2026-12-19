@@ -84,11 +84,7 @@ fn parse_string_at(s: text, start: i64) -> StrParseResult {
 }
 
 fn parse_string_exact(val: text) -> StrParseResult {
-    let StrParseResult.Ok(parsed) = parse_string_at(val, 0) else {
-        StrParseResult.Err(msg) => {
-            return StrParseResult.Err(msg)
-        }
-    }
+    let StrParseResult.Ok(parsed) = parse_string_at(val, 0)?
     let rest: text = sb.text_trim(val[parsed.next_pos:])
     if rest.len() > 0 {
         return StrParseResult.Err("unexpected trailing characters after string")
@@ -117,11 +113,7 @@ fn parse_string_list(val: text) -> ListParseResult {
         if i >= m {
             break
         }
-        let StrParseResult.Ok(parsed) = parse_string_at(inner, i) else {
-            StrParseResult.Err(msg) => {
-                return ListParseResult.Err(msg)
-            }
-        }
+        let StrParseResult.Ok(parsed) = parse_string_at(inner, i)?
         items.#push(parsed.value)
         i = parsed.next_pos
         while i < m && is_ws(inner.byte(i)) {

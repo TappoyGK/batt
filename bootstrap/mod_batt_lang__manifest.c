@@ -274,8 +274,7 @@ batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_with_dir(batt_are
 batt_m_batt_lang__manifest_ManifestResult batt_m_batt_lang__manifest_parse_manifest(batt_arena *arena, batt_text filename, batt_text content) {
     batt_m_util__toml_ParseResult _batt_m_0 = batt_m_util__toml_parse(arena, filename, content);
     if (_batt_m_0.tag != batt_m_util__toml_ParseResult_tag_Ok) {
-        batt_m_util__diag_Diag d = _batt_m_0.data.Err;
-        return (batt_m_batt_lang__manifest_ManifestResult){ .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Err, .data = { .Err = d } };
+        return (batt_m_batt_lang__manifest_ManifestResult){ .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Err, .data = { .Err = _batt_m_0.data.Err } };
     }
     batt_m_util__toml_Document doc = _batt_m_0.data.Ok;
     batt_text name = BATT_TEXT("");

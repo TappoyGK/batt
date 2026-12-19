@@ -1133,6 +1133,8 @@ impl fn lex(filename: text, src: text) -> LexResult {
             tokens.#push(token.Token { kind: token.Kind.LBrack, lit: "[", pos: p })
         } else if ch == ']' {
             tokens.#push(token.Token { kind: token.Kind.RBrack, lit: "]", pos: p })
+        } else if ch == '?' {
+            tokens.#push(token.Token { kind: token.Kind.Question, lit: "?", pos: p })
         } else {
             return LexResult.Err(diag.make(p, "unexpected character '#{single_byte_text(ch)}'"))
         }
