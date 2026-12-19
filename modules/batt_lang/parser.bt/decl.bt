@@ -733,6 +733,18 @@ fn Parser.#parse_test_decl(kind: ast.TestKind) -> ast.TestDecl {
                 body: dummy_block(tok.pos),
             }
         }
+        for b in expect_tok.lit {
+            if b == '\0' {
+                self->#fail(expect_tok.pos, "trap expected message cannot contain NUL byte")
+                return ast.TestDecl {
+                    pos: tok.pos,
+                    kind: kind,
+                    name: name_tok.lit,
+                    expect_msg: "",
+                    body: dummy_block(tok.pos),
+                }
+            }
+        }
         expect_msg = expect_tok.lit
     }
     self->#skip_optional_newline()

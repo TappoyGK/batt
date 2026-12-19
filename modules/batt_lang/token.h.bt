@@ -88,6 +88,8 @@ enum Kind {
     DotDotLt = 79,
     DotDotEq = 80,
     Question = 81,
+
+    // Keywords (continued)
     Trap = 82,
 }
 

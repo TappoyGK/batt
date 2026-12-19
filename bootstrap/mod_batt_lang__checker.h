@@ -138,8 +138,9 @@ struct batt_m_batt_lang__checker_TestInfo {
     int64_t id;
     int64_t func_id;
     int64_t module_idx;
-    bool is_smoke;
+    batt_m_batt_lang__ast_TestKind kind;
     batt_text name;
+    batt_text expect_msg;
     batt_text file;
     int64_t line;
     batt_text cname;

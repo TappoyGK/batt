@@ -84,4 +84,6 @@ test "parser: file kind, platform, header, effect, and syntax errors" {
     expect_source_err("bad.bt", "test \"bad\" {\n    assert 1 == 1\n}\n", "'test', 'smoke', and 'trap' declarations are only allowed in '.test.bt' files")
     expect_source_err("bad.bt", "trap \"bad\", \"err\" {\n    let _ = 1 / 0\n}\n", "'test', 'smoke', and 'trap' declarations are only allowed in '.test.bt' files")
     expect_source_err("bad.test.bt", "trap \"empty\", \"\" {\n    let _ = 1 / 0\n}\n", "trap expected message cannot be empty")
+    expect_source_err("bad.test.bt", "trap \"nul\", \"\\0\" {\n    let _ = 1 / 0\n}\n", "trap expected message cannot contain NUL byte")
+    expect_source_err("bad.test.bt", "trap \"nul2\", \"div\\0x\" {\n    let _ = 1 / 0\n}\n", "trap expected message cannot contain NUL byte")
 }
