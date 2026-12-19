@@ -612,6 +612,7 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
                         return #{kfn}(arena, map, val);
                     """)
             } else {
+                let u: i64 = underlying_tid(self->prog.types, t.type_id)
                 let elem_t: checker.Type = val_t(t.type_id)
                 let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
                 let elem_key: text = type_helper_key(self->prog.types, elem_t)
@@ -620,10 +621,10 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
                 b->#push_line("""
                     static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
                         if (!batt_arena_in_active_lane(arena, val)) { return val; }
-                        #{ex_decl} = batt_keep_map_get(map, val, 0);
+                        #{ex_decl} = batt_keep_map_get(map, val, ((size_t)1 << 62U) | (size_t)#{u});
                         if (existing != nullptr) { return (#{ct})existing; }
                         #{elem_ct} *p = BATT_ARENA_KEEP_NEW(arena, #{elem_ct});
-                        batt_keep_map_put(arena, map, val, 0, p);
+                        batt_keep_map_put(arena, map, val, ((size_t)1 << 62U) | (size_t)#{u}, p);
                         *p = _batt_keep_#{elem_key}(arena, map, *val);
                         return p;
                     """)

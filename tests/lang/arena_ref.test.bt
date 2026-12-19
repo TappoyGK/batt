@@ -202,6 +202,21 @@ test "match_if_let_let_else_ptr_binding" {
     assert eb_it->id == 77
 }
 
+struct KeepInner {
+    x: i64,
+}
+
+struct KeepOuter {
+    first: KeepInner,
+    second: i64,
+    third: i64,
+}
+
+struct KeepPairRev {
+    i: mut KeepInner*,
+    o: mut KeepOuter*,
+}
+
 test "keep_addr_of_across_arena" {
     let mut kept: Item* = new make_item(0, '0')
     arena {
@@ -213,4 +228,27 @@ test "keep_addr_of_across_arena" {
     assert kept->id == 99
     assert kept->buf.len() == 1
     assert kept->buf[0] == 'z'
+}
+
+test "keep_first_field_and_parent_ptr_no_collision" {
+    let mut kept: KeepPairRev = KeepPairRev {
+        i: new KeepInner { x: 0 },
+        o: new KeepOuter { first: KeepInner { x: 0 }, second: 0, third: 0 },
+    }
+    arena {
+        let o: mut KeepOuter* = new KeepOuter {
+            first: KeepInner { x: 11 },
+            second: 22,
+            third: 33,
+        }
+        kept = keep KeepPairRev { i: &o->first, o: o }
+    }
+    let canary: mut i64* = new 777777777
+    assert kept.i->x == 11
+    assert kept.o->first.x == 11
+    assert kept.o->second == 22
+    assert kept.o->third == 33
+    kept.o->second = 555
+    assert *canary == 777777777
+    assert kept.o->second == 555
 }

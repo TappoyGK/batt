@@ -757,6 +757,10 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                         self->#fail(ep.pos, "cannot bind variable in OR match pattern")
                         return
                     }
+                    if is_or && ep.bind_is_ptr {
+                        self->#fail(ep.pos, "cannot use pointer binding '*' with wildcard '_'")
+                        return
+                    }
                     seen[vidx] = true
                     seen_cnt = seen_cnt + 1
                 }
@@ -1294,6 +1298,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     write_depth: val_wdepth,
                     scope_level: self->scope_level,
                 })
+            } else if s.val_is_ptr {
+                self->#pop_scope()
+                self->#fail(s.pos, "cannot use pointer binding '*' with wildcard '_'")
+                return
             }
             self->loop_depth = self->loop_depth + 1
             self->#check_block(s.body)
@@ -1398,6 +1406,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         }
                         if is_or && !pat.bind_name.is_empty() && !pat.bind_name.eq("_") {
                             self->#fail(pat.pos, "cannot bind variable in OR match pattern")
+                            return
+                        }
+                        if is_or && pat.bind_is_ptr {
+                            self->#fail(pat.pos, "cannot use pointer binding '*' with wildcard '_'")
                             return
                         }
                         seen[vidx] = true

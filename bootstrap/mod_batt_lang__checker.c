@@ -3174,6 +3174,10 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
         }
         case batt_m_batt_lang__ast_Expr_tag_Selector: {
             batt_m_batt_lang__ast_SelectorExpr e = _batt_m_0->data.Selector;
+            if (e.mutate) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, BATT_TEXT("'#' can only be used in an operation or method call"));
+                return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+            }
             if (e.arrow) {
                 batt_m_batt_lang__checker_ExprRes xr = batt_m_batt_lang__checker_Checker_check_expr(arena, self, e.x);
                 if (self->has_err) {
@@ -5744,6 +5748,10 @@ static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *ar
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, ep.pos, BATT_TEXT("cannot bind variable in OR match pattern"));
                                 return;
                             }
+                            if (is_or && ep.bind_is_ptr) {
+                                batt_m_batt_lang__checker_Checker_fail(arena, self, ep.pos, BATT_TEXT("cannot use pointer binding '*' with wildcard '_'"));
+                                return;
+                            }
                             _batt_mut_slice_set_bool(seen, vidx, true, __FILE__, __LINE__);
                             seen_cnt = batt_add_i64(seen_cnt, INT64_C(1));
                         }
@@ -6339,6 +6347,10 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
             }
             if (!batt_text_eq(s.val_var, BATT_TEXT("_"))) {
                 _batt_call_fn_batt_m_batt_lang__checker_Checker_declare_var(arena, self, s.pos, (batt_m_batt_lang__checker_VarInfo){ .name = s.val_var, .typ = val_t_res, .is_mut = false, .is_param = false, .decl_depth = self->arena_depth, .val_depth = val_depth, .write_depth = val_wdepth, .scope_level = self->scope_level }, __FILE__, __LINE__);
+            } else if (s.val_is_ptr) {
+                _batt_call_fn_batt_m_batt_lang__checker_Checker_pop_scope(arena, self, __FILE__, __LINE__);
+                batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("cannot use pointer binding '*' with wildcard '_'"));
+                return;
             }
             self->loop_depth = batt_add_i64(self->loop_depth, INT64_C(1));
             batt_m_batt_lang__checker_Checker_check_block(arena, self, s.body);
@@ -6469,6 +6481,10 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
                                 }
                                 if ((is_or && !batt_text_is_empty(pat.bind_name)) && !batt_text_eq(pat.bind_name, BATT_TEXT("_"))) {
                                     batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("cannot bind variable in OR match pattern"));
+                                    return;
+                                }
+                                if (is_or && pat.bind_is_ptr) {
+                                    batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("cannot use pointer binding '*' with wildcard '_'"));
                                     return;
                                 }
                                 _batt_mut_slice_set_bool(seen, vidx, true, __FILE__, __LINE__);

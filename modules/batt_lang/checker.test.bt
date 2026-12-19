@@ -1477,4 +1477,48 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
             return 0
         }
         """, "cannot store arena-local value into outer pointer field without 'keep'")
+
+    expect_sys_err("addr_of_field_hash_err", """
+        platform sys
+        struct Inner { x: i64 }
+        struct Outer { first: Inner }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let o: mut Outer* = new Outer { first: Inner { x: 1 } }
+            let _ = &o->#first
+            return 0
+        }
+        """, "'#' can only be used in an operation or method call")
+
+    expect_sys_err("chained_field_hash_err", """
+        platform sys
+        struct Inner { x: i64 }
+        struct Outer { first: Inner }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let o: mut Outer* = new Outer { first: Inner { x: 1 } }
+            let _ = o->#first.x
+            return 0
+        }
+        """, "'#' can only be used in an operation or method call")
+
+    expect_sys_err("for_wildcard_ptr_bind_err", """
+        platform sys
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let xs: i64[] = new [1, 2]
+            for _* in xs {
+            }
+            return 0
+        }
+        """, "cannot use pointer binding '*' with wildcard '_'")
+
+    expect_sys_err("match_or_wildcard_ptr_bind_err", """
+        platform sys
+        enum E { A(i64), B }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let p: E* = new E.A(1)
+            match *p {
+                E.A(_*) | E.B => {}
+            }
+            return 0
+        }
+        """, "cannot use pointer binding '*' with wildcard '_'")
 }

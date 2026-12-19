@@ -331,20 +331,20 @@ static bool batt_m_util__strbuf_fn_is_ws(batt_arena *, uint8_t b) {
 
 const batt_m_util__strbuf_StrBuf *batt_keep_ro_batt_m_util__strbuf_StrBuf(batt_arena *arena, batt_keep_map *map, const batt_m_util__strbuf_StrBuf *val) {
     if (!batt_arena_in_active_lane(arena, val)) { return val; }
-    const void *existing = batt_keep_map_get(map, val, 0);
+    const void *existing = batt_keep_map_get(map, val, ((size_t)1 << 62U) | (size_t)16);
     if (existing != nullptr) { return (const batt_m_util__strbuf_StrBuf *)existing; }
     batt_m_util__strbuf_StrBuf *p = BATT_ARENA_KEEP_NEW(arena, batt_m_util__strbuf_StrBuf);
-    batt_keep_map_put(arena, map, val, 0, p);
+    batt_keep_map_put(arena, map, val, ((size_t)1 << 62U) | (size_t)16, p);
     *p = _batt_keep_m_util__strbuf_StrBuf(arena, map, *val);
     return p;
 }
 
 batt_m_util__strbuf_StrBuf *batt_keep_mut_batt_m_util__strbuf_StrBuf(batt_arena *arena, batt_keep_map *map, batt_m_util__strbuf_StrBuf *val) {
     if (!batt_arena_in_active_lane(arena, val)) { return val; }
-    void *existing = batt_keep_map_get(map, val, 0);
+    void *existing = batt_keep_map_get(map, val, ((size_t)1 << 62U) | (size_t)16);
     if (existing != nullptr) { return (batt_m_util__strbuf_StrBuf *)existing; }
     batt_m_util__strbuf_StrBuf *p = BATT_ARENA_KEEP_NEW(arena, batt_m_util__strbuf_StrBuf);
-    batt_keep_map_put(arena, map, val, 0, p);
+    batt_keep_map_put(arena, map, val, ((size_t)1 << 62U) | (size_t)16, p);
     *p = _batt_keep_m_util__strbuf_StrBuf(arena, map, *val);
     return p;
 }

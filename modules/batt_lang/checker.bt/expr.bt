@@ -80,6 +80,10 @@ fn Checker.#check_arena_place(expr: ast.Expr*) -> ExprRes {
             return expr_res_wd(value_type(xr.typ.type_id), xr.typ.is_mut, xr.depth, xr.write_depth)
         }
         ast.Expr.Selector(e) => {
+            if e.mutate {
+                self->#fail(e.pos, "'#' can only be used in an operation or method call")
+                return empty_expr_res()
+            }
             if e.arrow {
                 let xr: ExprRes = self->#check_expr(e.x)
                 if self->has_err { return empty_expr_res() }
