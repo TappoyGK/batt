@@ -149,7 +149,7 @@ fn Emitter.#pop_scope()
 }
 
 fn Emitter.#add_var(name: text, typ: checker.Type)
-    requires self->vars.len() > 0
+    requires !self->vars.is_empty()
 {
     if self->var_cnt == self->vars.len() {
         let nc: i64 = self->vars.len() * 2
@@ -206,12 +206,13 @@ fn Emitter.#set_uses(uses: ast.UseDecl[]) {
     let out: mut UseMapEntry[] = new [dummy; uses.len()]
     let mut cnt: i64 = 0
     for u in uses {
-        let canon: text = loader.resolve_use_canon(self->raw_mods, owner_pkg, uses, owner_binds, u)
-        for j, m in self->prog.modules {
-            if m.name.eq(canon) {
-                out[cnt] = UseMapEntry { alias: u.alias, mod_idx: j }
-                cnt = cnt + 1
-                break
+        if let canon = loader.resolve_use_canon(self->raw_mods, owner_pkg, uses, owner_binds, u) {
+            for j, m in self->prog.modules {
+                if m.name.eq(canon) {
+                    out[cnt] = UseMapEntry { alias: u.alias, mod_idx: j }
+                    cnt = cnt + 1
+                    break
+                }
             }
         }
     }

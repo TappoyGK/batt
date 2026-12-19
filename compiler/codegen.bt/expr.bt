@@ -47,13 +47,9 @@ fn emit_c_text_lit(s: text, base_indent: text) -> text {
     b->#push_text("BATT_TEXT(\n")
     let mut start: i64 = 0
     while start < n {
-        let mut end: i64 = start
-        while end < n && s.byte(end) != '\n' {
-            end = end + 1
-        }
-        let mut chunk_end: i64 = end
-        if end < n {
-            chunk_end = end + 1
+        let mut chunk_end: i64 = n
+        if let off = s[start:].index_byte('\n') {
+            chunk_end = start + off + 1
         }
         b->#push_text("#{line_ind}\"")
         b->#push_c_escaped(s[start:chunk_end])
@@ -385,12 +381,12 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                     return eexpr(code, res_t)
                 }
                 ast.OptExpr.None => {
-                    if e.elems.is_empty() {
+                    let first_elem = e.elems.first() else {
                         let res_t: checker.Type = checker.Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_t.type_id }
                         let ct: text = c_resolved_type(self->prog.types, res_t)
                         return eexpr("((#{ct}){ .ptr = nullptr, .len = 0 })", res_t)
                     }
-                    let first_r: EmittedExpr = self->#emit_expr_expected(new e.elems[0], has_elem, elem_t)
+                    let first_r: EmittedExpr = self->#emit_expr_expected(new first_elem, has_elem, elem_t)
                     let mut final_et: checker.Type = first_r.typ
                     if has_elem {
                         final_et = elem_t

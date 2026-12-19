@@ -332,14 +332,14 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     return expr_res(Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_tid }, false, self->arena_depth)
                 }
                 ast.OptExpr.None => {
-                    if e.elems.is_empty() {
+                    let first_elem = e.elems.first() else {
                         if !has_elem_exp {
                             self->#fail(e.pos, "empty 'new []' requires an explicit slice type")
                             return empty_expr_res()
                         }
                         return expr_res(Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_exp.type_id }, false, self->arena_depth)
                     }
-                    let first_r: ExprRes = self->#check_expr_expected(new e.elems[0], has_elem_exp, elem_exp)
+                    let first_r: ExprRes = self->#check_expr_expected(new first_elem, has_elem_exp, elem_exp)
                     if self->has_err { return empty_expr_res() }
                     if first_r.typ.is_ptr || first_r.typ.is_slice || first_r.typ.type_id < 0 {
                         self->#fail(e.pos, "slice element must be a value type")
@@ -431,8 +431,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
             return expr_res(xr.typ, false, xr.depth)
         }
         ast.Expr.StructLit(e) => {
-            let tid: i64 = self->#lookup_type(e.pos, e.module_name, e.type_name)
-            if self->has_err { return empty_expr_res() }
+            let tid = self->#lookup_type(e.pos, e.module_name, e.type_name) else { return empty_expr_res() }
             let u: i64 = underlying_id(self->types[0:self->type_cnt], tid)
             let nt: NamedType = self->types[u]
             if nt.kind != TypeKind.Struct {

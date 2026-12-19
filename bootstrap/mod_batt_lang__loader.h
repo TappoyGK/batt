@@ -106,10 +106,15 @@ struct batt_m_batt_lang__loader_LoadResult {
     } data;
 };
 
+#ifndef _BATT_OPT_text
+#define _BATT_OPT_text
+typedef struct batt_opt_text { bool ok; batt_text value; } batt_opt_text;
+#endif
+
 extern batt_m_batt_lang__loader_LoadResult batt_m_batt_lang__loader_load(batt_arena *arena, batt_m_batt_lang__ast_SourceFile main_sf, const batt_m_batt_lang__manifest_PackageGraph *graph, batt_slice_m_batt_lang__loader_ModuleSource sources);
 extern batt_m_batt_lang__loader_EmbedSpecResult batt_m_batt_lang__loader_collect_embed_specs(batt_arena *arena, batt_m_batt_lang__ast_SourceFile main_sf, batt_slice_m_batt_lang__loader_Module mods, batt_text root_dir);
 extern batt_m_batt_lang__loader_EmbedAssetResult batt_m_batt_lang__loader_build_embed_asset(batt_arena *arena, int64_t idx, batt_m_batt_lang__loader_EmbedSpec spec, batt_text content);
-extern batt_text batt_m_batt_lang__loader_resolve_use_canon(batt_arena *arena, batt_slice_m_batt_lang__loader_Module mods, batt_text owner_pkg, batt_slice_m_batt_lang__ast_UseDecl owner_uses, batt_slice_m_batt_lang__loader_TypeParamBind owner_binds, batt_m_batt_lang__ast_UseDecl u);
+extern batt_opt_text batt_m_batt_lang__loader_resolve_use_canon(batt_arena *arena, batt_slice_m_batt_lang__loader_Module mods, batt_text owner_pkg, batt_slice_m_batt_lang__ast_UseDecl owner_uses, batt_slice_m_batt_lang__loader_TypeParamBind owner_binds, batt_m_batt_lang__ast_UseDecl u);
 
 #ifdef BATT_NO_CONTRACTS
 static inline batt_m_batt_lang__loader_EmbedAssetResult _batt_call_fn_batt_m_batt_lang__loader_build_embed_asset(batt_arena *arena, int64_t idx, batt_m_batt_lang__loader_EmbedSpec spec, batt_text content, const char *, int) {

@@ -31,6 +31,11 @@ struct batt_m_batt_lang__lexer_IndentScanRes {
     batt_m_util__diag_Diag err;
 };
 
+#ifndef _BATT_OPT_i64
+#define _BATT_OPT_i64
+typedef struct batt_opt_i64 { bool ok; int64_t value; } batt_opt_i64;
+#endif
+
 #ifndef _BATT_OP_new_fill_m_batt_lang__lexer_InterpFrame
 #define _BATT_OP_new_fill_m_batt_lang__lexer_InterpFrame
 BATT_DEFINE_NEW_SLICE_FILL(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
@@ -903,12 +908,20 @@ static int64_t batt_m_batt_lang__lexer_fn_skip_raw_multiline_end(batt_arena *are
                 return _batt_result;
             }
         }
-        i = ws_end;
-        while ((i < n) && (batt_text_byte(src, i) != (uint8_t)10)) {
-            i = batt_add_i64(i, INT64_C(1));
-        }
-        if (i < n) {
-            i = batt_add_i64(i, INT64_C(1));
+        {
+            batt_opt_i64 _batt_m_0 = batt_text_index_byte(batt_text_sub(src, ws_end, false, INT64_C(0)), (uint8_t)10);
+            if (_batt_m_0.ok) {
+                int64_t off = _batt_m_0.value;
+                i = batt_add_i64(batt_add_i64(ws_end, off), INT64_C(1));
+            } else {
+                {
+                    int64_t _batt_result = n;
+#ifndef BATT_NO_CONTRACTS
+                    _BATT_CONTRACT(((_batt_result >= start_i) && (_batt_result <= batt_text_len(src))), "ensures failed: skip_raw_multiline_end");
+#endif
+                    return _batt_result;
+                }
+            }
         }
     }
     {
@@ -933,8 +946,14 @@ static int64_t batt_m_batt_lang__lexer_fn_skip_interp_expr(batt_arena *arena, ba
             depth = batt_sub_i64(depth, INT64_C(1));
             i = batt_add_i64(i, INT64_C(1));
         } else if (((c == (uint8_t)47) && (batt_add_i64(i, INT64_C(1)) < n)) && (batt_text_byte(src, batt_add_i64(i, INT64_C(1))) == (uint8_t)47)) {
-            while ((i < n) && (batt_text_byte(src, i) != (uint8_t)10)) {
-                i = batt_add_i64(i, INT64_C(1));
+            {
+                batt_opt_i64 _batt_m_0 = batt_text_index_byte(batt_text_sub(src, i, false, INT64_C(0)), (uint8_t)10);
+                if (_batt_m_0.ok) {
+                    int64_t off = _batt_m_0.value;
+                    i = batt_add_i64(i, off);
+                } else {
+                    i = n;
+                }
             }
         } else if (c == (uint8_t)39) {
             if (_batt_call_fn_batt_m_batt_lang__lexer_fn_is_triple_at(arena, src, i, (uint8_t)39, __FILE__, __LINE__)) {

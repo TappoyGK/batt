@@ -185,7 +185,7 @@ fn resolve_arg_bind(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], 
         let mut ref_canon: text = ""
         for ou in owner_uses {
             if ou.alias.eq(te.module_name) {
-                ref_canon = resolve_use_canon(mods, owner_pkg, owner_uses, owner_binds, ou)
+                ref_canon = resolve_use_canon(mods, owner_pkg, owner_uses, owner_binds, ou) or ""
                 break
             }
         }
@@ -224,7 +224,7 @@ fn resolve_arg_bind(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], 
     }
 }
 
-impl fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) -> text {
+impl fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) -> text or none {
     let mut tpkg: text = u.pkg_name
     if tpkg.is_empty() {
         tpkg = owner_pkg
@@ -256,7 +256,7 @@ impl fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDe
             }
         }
     }
-    return ""
+    return none
 }
 
 fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifest, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) {
@@ -312,8 +312,8 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
     let mut canon: text = canon_mod_name(target_pkg_key, u.name)
 
     if hf.type_params.is_empty() {
-        if !u.args.is_empty() {
-            st->#fail(u.args[0].pos, "module '#{u.name}' does not take type parameters")
+        if let first_arg = u.args.first() {
+            st->#fail(first_arg.pos, "module '#{u.name}' does not take type parameters")
             return
         }
     } else {

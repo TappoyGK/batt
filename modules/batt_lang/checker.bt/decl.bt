@@ -49,21 +49,21 @@ fn is_valid_i32_decimal(s: text) -> bool {
     return true
 }
 
-fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform: bool, is_mod_pub: bool) -> i64 {
+fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform: bool, is_mod_pub: bool) -> i64 or none {
     if name.eq("_") {
         self->#fail(pos, "type name cannot be '_'")
-        return -1
+        return none
     }
     if let _ = self->find_builtin_type(name) {
         self->#fail(pos, "cannot redeclare built-in type '#{name}'")
-        return -1
+        return none
     }
     let nt_empty: NamedType = dummy_named_type()
     if self->cur_mod_idx >= 0 {
         let mi: ModuleInfo = self->modules[self->cur_mod_idx]
         if let _ = self->find_type_in_list(mi.all_type_ids, name) {
             self->#fail(pos, "duplicate type declaration '#{name}' in module '#{mi.name}'")
-            return -1
+            return none
         }
         let tid: i64 = self->#add_type(NamedType {
             id: -1,
@@ -102,7 +102,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         let ei: EffectInfo = self->effects[self->cur_eff_idx]
         if let _ = self->find_type_in_list(ei.type_ids, name) {
             self->#fail(pos, "duplicate type declaration '#{name}' in effect '#{ei.alias}'")
-            return -1
+            return none
         }
         let tid: i64 = self->#add_type(NamedType {
             id: -1,
@@ -133,7 +133,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
     }
     if let _ = self->find_platform_type(name) or self->find_main_type(name) {
         self->#fail(pos, "duplicate type declaration '#{name}'")
-        return -1
+        return none
     }
     let tid: i64 = self->#add_type(NamedType {
         id: -1,
@@ -231,9 +231,9 @@ fn Checker.#classify_enum_kind(d: ast.EnumDecl) -> TypeKind {
     return TypeKind.TaggedEnum
 }
 
-fn Checker.#register_enum_header(d: ast.EnumDecl, is_platform: bool, is_mod_pub: bool) -> i64 {
+fn Checker.#register_enum_header(d: ast.EnumDecl, is_platform: bool, is_mod_pub: bool) -> i64 or none {
     let kind: TypeKind = self->#classify_enum_kind(d)
-    if self->has_err { return -1 }
+    if self->has_err { return none }
     return self->#declare_type(d.pos, d.name, kind, is_platform, is_mod_pub)
 }
 
@@ -242,8 +242,7 @@ fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
         let binds: loader.TypeParamBind[] = self->modules[self->cur_mod_idx].mod_ast.type_binds
         for b in binds {
             if b.param_name.eq(te.name) {
-                let tid: i64 = self->#lookup_type_in_canon(te.pos, b.target_mod, b.target_type.name)
-                if self->has_err || tid < 0 {
+                let tid = self->#lookup_type_in_canon(te.pos, b.target_mod, b.target_type.name) else {
                     return void_type()
                 }
                 if (b.target_type.is_ptr || b.target_type.is_slice) && (te.is_ptr || te.is_slice) {
@@ -271,8 +270,7 @@ fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
             }
         }
     }
-    let tid: i64 = self->#lookup_type(te.pos, te.module_name, te.name)
-    if self->has_err || tid < 0 {
+    let tid = self->#lookup_type(te.pos, te.module_name, te.name) else {
         return void_type()
     }
     let u: i64 = underlying_id(self->types[0:self->type_cnt], tid)
@@ -360,8 +358,7 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
 fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
     for d in decls {
         let tid = self->find_local_declared_type(d.name) else { continue }
-        let base_id: i64 = self->#lookup_type(d.pos, d.base_module, d.base_name)
-        if self->has_err { return }
+        let base_id = self->#lookup_type(d.pos, d.base_module, d.base_name) else { return }
         let u: i64 = underlying_id(self->types[0:self->type_cnt], base_id)
         let uk: TypeKind = self->types[u].kind
         if uk == TypeKind.Effect || uk == TypeKind.FnShape || self->types[u].is_opaque {
@@ -766,7 +763,7 @@ fn Checker.#declare_operation(d: ast.OperationDecl) {
 }
 
 fn Checker.#add_effect_info(ei: EffectInfo) -> i64
-    requires self->effects.len() > 0
+    requires !self->effects.is_empty()
     ensures result >= 0 && result < self->eff_info_cnt
 {
     if self->eff_info_cnt == self->effects.len() {
@@ -808,24 +805,24 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
     for decl in eff.file.decls {
         match decl {
             ast.EffectItem.Effect(d) => {
-                if self->#declare_type(d.pos, d.name, TypeKind.Effect, true, false) < 0 { return }
+                let _ = self->#declare_type(d.pos, d.name, TypeKind.Effect, true, false) else { return }
             }
             ast.EffectItem.RefinedType(d) => {
-                if self->#declare_type(d.pos, d.name, TypeKind.Refined, true, false) < 0 { return }
+                let _ = self->#declare_type(d.pos, d.name, TypeKind.Refined, true, false) else { return }
                 rts.#push(d)
             }
             ast.EffectItem.FnShape(d) => {
-                if self->#declare_type(d.pos, d.name, TypeKind.FnShape, true, false) < 0 { return }
+                let _ = self->#declare_type(d.pos, d.name, TypeKind.FnShape, true, false) else { return }
                 fshs.#push(d)
             }
             ast.EffectItem.Struct(d) => {
-                let tid: i64 = self->#declare_type(d.pos, d.name, TypeKind.Struct, true, false)
-                if tid >= 0 { cyc_ids.#push(tid) }
+                let tid = self->#declare_type(d.pos, d.name, TypeKind.Struct, true, false) else { return }
+                cyc_ids.#push(tid)
                 sts.#push(d)
             }
             ast.EffectItem.Enum(d) => {
-                let tid: i64 = self->#register_enum_header(d, true, false)
-                if tid >= 0 { cyc_ids.#push(tid) }
+                let tid = self->#register_enum_header(d, true, false) else { return }
+                cyc_ids.#push(tid)
                 ens.#push(d)
             }
             _ => {}
@@ -955,16 +952,15 @@ fn Checker.#check_module(mod_ast: loader.Module) {
 
     // 1. Declare header types
     for ht in hf.types {
-        if self->#declare_type(ht.pos, ht.name, TypeKind.Refined, false, true) < 0 { return }
+        let _ = self->#declare_type(ht.pos, ht.name, TypeKind.Refined, false, true) else { return }
     }
     for hfs in hf.fn_shapes {
-        if self->#declare_type(hfs.pos, hfs.name, TypeKind.FnShape, false, true) < 0 { return }
+        let _ = self->#declare_type(hfs.pos, hfs.name, TypeKind.FnShape, false, true) else { return }
     }
     let opaque_st_tids: mut i64[] = new [-1; hf.structs.len()]
     let opaque_st_impl: mut bool[] = new [false; hf.structs.len()]
     for hsi, hs in hf.structs {
-        let tid: i64 = self->#declare_type(hs.pos, hs.name, TypeKind.Struct, false, true)
-        if self->has_err { return }
+        let tid = self->#declare_type(hs.pos, hs.name, TypeKind.Struct, false, true) else { return }
         self->#set_type_visibility(tid, hs.is_opaque, hs.is_sealed)
         if hs.is_opaque {
             opaque_st_tids[hsi] = tid
@@ -975,14 +971,12 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     let opaque_en_impl: mut bool[] = new [false; hf.enums.len()]
     for hei, he in hf.enums {
         if he.is_opaque {
-            let tid: i64 = self->#declare_type(he.pos, he.name, TypeKind.IntEnum, false, true)
-            if self->has_err { return }
+            let tid = self->#declare_type(he.pos, he.name, TypeKind.IntEnum, false, true) else { return }
             self->#set_type_visibility(tid, true, false)
             opaque_en_tids[hei] = tid
             cyc_ids.#push(tid)
         } else {
-            let tid: i64 = self->#register_enum_header(he, false, true)
-            if self->has_err { return }
+            let tid = self->#register_enum_header(he, false, true) else { return }
             self->#set_type_visibility(tid, false, he.is_sealed)
             cyc_ids.#push(tid)
         }
@@ -991,10 +985,10 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     // 2. Declare private types and match opaque type implementations from implementation files
     for sf in mod_ast.files {
         for st in sf.types {
-            if self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) < 0 { return }
+            let _ = self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) else { return }
         }
         for sfs in sf.fn_shapes {
-            if self->#declare_type(sfs.pos, sfs.name, TypeKind.FnShape, false, false) < 0 { return }
+            let _ = self->#declare_type(sfs.pos, sfs.name, TypeKind.FnShape, false, false) else { return }
         }
         for ss in sf.structs {
             let mut matched_hs: i64 = -1
@@ -1023,8 +1017,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     self->#fail(ss.pos, "opaque struct '#{ss.name}' declared in header must be marked with 'impl'")
                     return
                 }
-                let tid: i64 = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false)
-                if self->has_err { return }
+                let tid = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false) else { return }
                 cyc_ids.#push(tid)
             }
         }
@@ -1058,8 +1051,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     self->#fail(se.pos, "opaque enum '#{se.name}' declared in header must be marked with 'impl'")
                     return
                 }
-                let tid: i64 = self->#register_enum_header(se, false, false)
-                if self->has_err { return }
+                let tid = self->#register_enum_header(se, false, false) else { return }
                 cyc_ids.#push(tid)
             }
         }
@@ -1427,18 +1419,17 @@ fn Checker.#check_source(sf: ast.SourceFile) {
 
     let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
     for st in sf.types {
-        if self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) < 0 { return }
+        let _ = self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) else { return }
     }
     for sfs in sf.fn_shapes {
-        if self->#declare_type(sfs.pos, sfs.name, TypeKind.FnShape, false, false) < 0 { return }
+        let _ = self->#declare_type(sfs.pos, sfs.name, TypeKind.FnShape, false, false) else { return }
     }
     for ss in sf.structs {
         if ss.is_impl {
             self->#fail(ss.pos, "private struct '#{ss.name}' cannot be marked with 'impl'")
             return
         }
-        let tid: i64 = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false)
-        if self->has_err { return }
+        let tid = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false) else { return }
         cyc_ids.#push(tid)
     }
     for se in sf.enums {
@@ -1446,8 +1437,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
             self->#fail(se.pos, "private enum '#{se.name}' cannot be marked with 'impl'")
             return
         }
-        let tid: i64 = self->#register_enum_header(se, false, false)
-        if self->has_err { return }
+        let tid = self->#register_enum_header(se, false, false) else { return }
         cyc_ids.#push(tid)
     }
 

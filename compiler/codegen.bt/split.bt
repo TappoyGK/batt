@@ -7,11 +7,11 @@ use util.list(T = i64) as i64_list
 use util.list(T = text) as text_list
 
 fn extract_raw_mods(prog: checker.CheckedProgram) -> loader.Module[] {
-    if prog.modules.is_empty() {
+    let first_mod = prog.modules.first() else {
         let empty: loader.Module[] = new []
         return empty
     }
-    let out: mut loader.Module[] = new [prog.modules[0].mod_ast; prog.modules.len()]
+    let out: mut loader.Module[] = new [first_mod.mod_ast; prog.modules.len()]
     for i, m in prog.modules {
         out[i] = m.mod_ast
     }
@@ -174,9 +174,9 @@ fn strip_contract_lines(code: text) -> text {
     let mut start: i64 = 0
     let mut nc_depth: i64 = 0
     while start < n {
-        let mut end: i64 = start
-        while end < n && code.byte(end) != '\n' {
-            end = end + 1
+        let mut end: i64 = n
+        if let off = code[start:].index_byte('\n') {
+            end = start + off
         }
         let line: text = code[start:end]
         if nc_depth > 0 {
@@ -295,8 +295,9 @@ fn emit_bind_includes(b: mut sb.StrBuf*, binds: loader.TypeParamBind[], emitted:
 
 fn emit_use_includes(b: mut sb.StrBuf*, raw_mods: loader.Module[], owner_pkg: text, owner_binds: loader.TypeParamBind[], uses: ast.UseDecl[], emitted: mut text[], emitted_cnt: mut i64*) {
     for u in uses {
-        let uname: text = loader.resolve_use_canon(raw_mods, owner_pkg, uses, owner_binds, u)
-        emit_include_if_new(#b, uname, #emitted, #emitted_cnt)
+        if let uname = loader.resolve_use_canon(raw_mods, owner_pkg, uses, owner_binds, u) {
+            emit_include_if_new(#b, uname, #emitted, #emitted_cnt)
+        }
     }
 }
 

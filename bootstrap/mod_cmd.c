@@ -414,21 +414,28 @@ int64_t batt_m_cmd_test_cmd(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs
         }
         batt_text tmp_dir = _batt_m_1.data.Ok;
         batt_text bin_path = batt_m_util__strbuf_path_join(arena, tmp_dir, BATT_TEXT("test_runner"));
-        int64_t code = batt_m_builder_compile_tests_to_binary(arena, cli, fs, proc, env, opts, bin_path, tmp_dir);
-        if (code < INT64_C(0)) {
-            batt_m_builder_cleanup_tmp_dir(arena, cli, fs, tmp_dir);
-            {
-                int64_t _batt_result = INT64_C(0);
-                batt_arena_leave(arena, _batt_am_0);
-                return _batt_result;
+        {
+            batt_m_builder_TestCompileResult _batt_m_2 = batt_m_builder_compile_tests_to_binary(arena, cli, fs, proc, env, opts, bin_path, tmp_dir);
+            switch (_batt_m_2.tag) {
+            case batt_m_builder_TestCompileResult_tag_Empty: {
+                batt_m_builder_cleanup_tmp_dir(arena, cli, fs, tmp_dir);
+                {
+                    int64_t _batt_result = INT64_C(0);
+                    batt_arena_leave(arena, _batt_am_0);
+                    return _batt_result;
+                }
             }
-        }
-        if (code != INT64_C(0)) {
-            batt_m_builder_cleanup_tmp_dir(arena, cli, fs, tmp_dir);
-            {
-                int64_t _batt_result = code;
-                batt_arena_leave(arena, _batt_am_0);
-                return _batt_result;
+            case batt_m_builder_TestCompileResult_tag_Err: {
+                batt_m_builder_cleanup_tmp_dir(arena, cli, fs, tmp_dir);
+                {
+                    int64_t _batt_result = INT64_C(1);
+                    batt_arena_leave(arena, _batt_am_0);
+                    return _batt_result;
+                }
+            }
+            case batt_m_builder_TestCompileResult_tag_Ok: {
+                break;
+            }
             }
         }
         batt_slice_text argv = _batt_as_ro_slice_text(_batt_new_slice_copy_text(arena, (const batt_text[]){ bin_path }, 1));

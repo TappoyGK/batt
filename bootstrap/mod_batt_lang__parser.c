@@ -154,7 +154,7 @@ static inline batt_m_batt_lang__parser_Parser _batt_call_fn_batt_m_batt_lang__pa
 }
 #else
 static inline batt_m_batt_lang__parser_Parser _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(batt_arena *arena, batt_slice_m_batt_lang__token_Token tokens, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((int64_t)tokens.len > INT64_C(0)), "requires failed: make_parser", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT(!(tokens.len == 0), "requires failed: make_parser", _batt_file, _batt_line);
     return batt_m_batt_lang__parser_fn_make_parser(arena, tokens);
 }
 #endif
@@ -165,7 +165,7 @@ static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__pars
 }
 #else
 static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((((int64_t)self->tokens.len > INT64_C(0)) && (self->pos >= INT64_C(0))), "requires failed: cur", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT((!(self->tokens.len == 0) && (self->pos >= INT64_C(0))), "requires failed: cur", _batt_file, _batt_line);
     return batt_m_batt_lang__parser_Parser_cur(arena, self);
 }
 #endif
@@ -176,7 +176,7 @@ static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__pars
 }
 #else
 static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_peek(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((((int64_t)self->tokens.len > INT64_C(0)) && (self->pos >= INT64_C(0))), "requires failed: peek", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT((!(self->tokens.len == 0) && (self->pos >= INT64_C(0))), "requires failed: peek", _batt_file, _batt_line);
     return batt_m_batt_lang__parser_Parser_peek(arena, self);
 }
 #endif
@@ -187,7 +187,7 @@ static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__pars
 }
 #else
 static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self, int64_t offset, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((((int64_t)self->tokens.len > INT64_C(0)) && (self->pos >= INT64_C(0))) && (offset >= INT64_C(0))), "requires failed: peek_at", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT(((!(self->tokens.len == 0) && (self->pos >= INT64_C(0))) && (offset >= INT64_C(0))), "requires failed: peek_at", _batt_file, _batt_line);
     return batt_m_batt_lang__parser_Parser_peek_at(arena, self, offset);
 }
 #endif
@@ -198,7 +198,7 @@ static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__pars
 }
 #else
 static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_next(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((((int64_t)self->tokens.len > INT64_C(0)) && (self->pos >= INT64_C(0))), "requires failed: next", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT((!(self->tokens.len == 0) && (self->pos >= INT64_C(0))), "requires failed: next", _batt_file, _batt_line);
     return batt_m_batt_lang__parser_Parser_next(arena, self);
 }
 #endif
@@ -209,7 +209,7 @@ static inline void _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(batt_ar
 }
 #else
 static inline void _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((((int64_t)self->tokens.len > INT64_C(0)) && (self->pos >= INT64_C(0))), "requires failed: advance", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT((!(self->tokens.len == 0) && (self->pos >= INT64_C(0))), "requires failed: advance", _batt_file, _batt_line);
     batt_m_batt_lang__parser_Parser_advance(arena, self);
 }
 #endif

@@ -149,8 +149,10 @@ impl fn parse(filename: text, content: text) -> ParseResult {
 
     while i <= n {
         let line_start: i64 = i
-        while i < n && content.byte(i) != '\n' {
-            i = i + 1
+        if let off = content[line_start:].index_byte('\n') {
+            i = line_start + off
+        } else {
+            i = n
         }
         let raw_line: text = content[line_start:i]
         let trimmed: text = sb.text_trim(strip_comment(raw_line))
