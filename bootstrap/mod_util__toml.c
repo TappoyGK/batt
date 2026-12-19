@@ -216,8 +216,7 @@ static batt_m_util__toml_StrParseResult batt_m_util__toml_fn_parse_string_at(bat
 static batt_m_util__toml_StrParseResult batt_m_util__toml_fn_parse_string_exact(batt_arena *arena, batt_text val) {
     batt_m_util__toml_StrParseResult _batt_m_4 = batt_m_util__toml_fn_parse_string_at(arena, val, INT64_C(0));
     if (_batt_m_4.tag != batt_m_util__toml_StrParseResult_tag_Ok) {
-        batt_text msg = _batt_m_4.data.Err;
-        return (batt_m_util__toml_StrParseResult){ .tag = batt_m_util__toml_StrParseResult_tag_Err, .data = { .Err = msg } };
+        return _batt_m_4;
     }
     batt_m_util__toml_StrParsed parsed = _batt_m_4.data.Ok;
     batt_text rest = batt_m_util__strbuf_text_trim(arena, batt_text_sub(val, parsed.next_pos, false, INT64_C(0)));
@@ -249,8 +248,7 @@ static batt_m_util__toml_ListParseResult batt_m_util__toml_fn_parse_string_list(
         }
         batt_m_util__toml_StrParseResult _batt_m_5 = batt_m_util__toml_fn_parse_string_at(arena, inner, i);
         if (_batt_m_5.tag != batt_m_util__toml_StrParseResult_tag_Ok) {
-            batt_text msg = _batt_m_5.data.Err;
-            return (batt_m_util__toml_ListParseResult){ .tag = batt_m_util__toml_ListParseResult_tag_Err, .data = { .Err = msg } };
+            return (batt_m_util__toml_ListParseResult){ .tag = batt_m_util__toml_ListParseResult_tag_Err, .data = { .Err = _batt_m_5.data.Err } };
         }
         batt_m_util__toml_StrParsed parsed = _batt_m_5.data.Ok;
         batt_m_util__list__T_text_List_push(arena, &items, parsed.value);

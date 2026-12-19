@@ -235,87 +235,59 @@ static inline batt_m_batt_lang__ast_EnumDecl _batt_call_fn_batt_m_batt_lang__par
 #endif
 
 batt_m_batt_lang__parser_ParseSourceResult batt_m_batt_lang__parser_parse_source(batt_arena *arena, batt_text filename, batt_text src) {
-    {
-        batt_m_batt_lang__lexer_LexResult _batt_m_0 = batt_m_batt_lang__lexer_lex(arena, filename, src);
-        switch (_batt_m_0.tag) {
-        case batt_m_batt_lang__lexer_LexResult_tag_Err: {
-            batt_m_util__diag_Diag d = _batt_m_0.data.Err;
-            return (batt_m_batt_lang__parser_ParseSourceResult){ .tag = batt_m_batt_lang__parser_ParseSourceResult_tag_Err, .data = { .Err = d } };
-        }
-        case batt_m_batt_lang__lexer_LexResult_tag_Ok: {
-            batt_slice_m_batt_lang__token_Token toks = _batt_m_0.data.Ok;
-            batt_m_batt_lang__parser_Parser p = _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(arena, toks, __FILE__, __LINE__);
-            batt_m_batt_lang__ast_SourceFile sf = batt_m_batt_lang__parser_Parser_parse_source_file(arena, &p, filename);
-            if (p.has_err) {
-                return (batt_m_batt_lang__parser_ParseSourceResult){ .tag = batt_m_batt_lang__parser_ParseSourceResult_tag_Err, .data = { .Err = p.err } };
-            }
-            return (batt_m_batt_lang__parser_ParseSourceResult){ .tag = batt_m_batt_lang__parser_ParseSourceResult_tag_Ok, .data = { .Ok = sf } };
-        }
-        }
+    batt_m_batt_lang__lexer_LexResult _batt_m_0 = batt_m_batt_lang__lexer_lex(arena, filename, src);
+    if (_batt_m_0.tag != batt_m_batt_lang__lexer_LexResult_tag_Ok) {
+        return (batt_m_batt_lang__parser_ParseSourceResult){ .tag = batt_m_batt_lang__parser_ParseSourceResult_tag_Err, .data = { .Err = _batt_m_0.data.Err } };
     }
+    batt_slice_m_batt_lang__token_Token toks = _batt_m_0.data.Ok;
+    batt_m_batt_lang__parser_Parser p = _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(arena, toks, __FILE__, __LINE__);
+    batt_m_batt_lang__ast_SourceFile sf = batt_m_batt_lang__parser_Parser_parse_source_file(arena, &p, filename);
+    if (p.has_err) {
+        return (batt_m_batt_lang__parser_ParseSourceResult){ .tag = batt_m_batt_lang__parser_ParseSourceResult_tag_Err, .data = { .Err = p.err } };
+    }
+    return (batt_m_batt_lang__parser_ParseSourceResult){ .tag = batt_m_batt_lang__parser_ParseSourceResult_tag_Ok, .data = { .Ok = sf } };
 }
 
 batt_m_batt_lang__parser_ParseHeaderResult batt_m_batt_lang__parser_parse_header(batt_arena *arena, batt_text filename, batt_text src) {
-    {
-        batt_m_batt_lang__lexer_LexResult _batt_m_1 = batt_m_batt_lang__lexer_lex(arena, filename, src);
-        switch (_batt_m_1.tag) {
-        case batt_m_batt_lang__lexer_LexResult_tag_Err: {
-            batt_m_util__diag_Diag d = _batt_m_1.data.Err;
-            return (batt_m_batt_lang__parser_ParseHeaderResult){ .tag = batt_m_batt_lang__parser_ParseHeaderResult_tag_Err, .data = { .Err = d } };
-        }
-        case batt_m_batt_lang__lexer_LexResult_tag_Ok: {
-            batt_slice_m_batt_lang__token_Token toks = _batt_m_1.data.Ok;
-            batt_m_batt_lang__parser_Parser p = _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(arena, toks, __FILE__, __LINE__);
-            batt_m_batt_lang__ast_HeaderFile hf = batt_m_batt_lang__parser_Parser_parse_header_file(arena, &p, filename);
-            if (p.has_err) {
-                return (batt_m_batt_lang__parser_ParseHeaderResult){ .tag = batt_m_batt_lang__parser_ParseHeaderResult_tag_Err, .data = { .Err = p.err } };
-            }
-            return (batt_m_batt_lang__parser_ParseHeaderResult){ .tag = batt_m_batt_lang__parser_ParseHeaderResult_tag_Ok, .data = { .Ok = hf } };
-        }
-        }
+    batt_m_batt_lang__lexer_LexResult _batt_m_1 = batt_m_batt_lang__lexer_lex(arena, filename, src);
+    if (_batt_m_1.tag != batt_m_batt_lang__lexer_LexResult_tag_Ok) {
+        return (batt_m_batt_lang__parser_ParseHeaderResult){ .tag = batt_m_batt_lang__parser_ParseHeaderResult_tag_Err, .data = { .Err = _batt_m_1.data.Err } };
     }
+    batt_slice_m_batt_lang__token_Token toks = _batt_m_1.data.Ok;
+    batt_m_batt_lang__parser_Parser p = _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(arena, toks, __FILE__, __LINE__);
+    batt_m_batt_lang__ast_HeaderFile hf = batt_m_batt_lang__parser_Parser_parse_header_file(arena, &p, filename);
+    if (p.has_err) {
+        return (batt_m_batt_lang__parser_ParseHeaderResult){ .tag = batt_m_batt_lang__parser_ParseHeaderResult_tag_Err, .data = { .Err = p.err } };
+    }
+    return (batt_m_batt_lang__parser_ParseHeaderResult){ .tag = batt_m_batt_lang__parser_ParseHeaderResult_tag_Ok, .data = { .Ok = hf } };
 }
 
 batt_m_batt_lang__parser_ParsePlatformResult batt_m_batt_lang__parser_parse_platform(batt_arena *arena, batt_text filename, batt_text src) {
-    {
-        batt_m_batt_lang__lexer_LexResult _batt_m_2 = batt_m_batt_lang__lexer_lex(arena, filename, src);
-        switch (_batt_m_2.tag) {
-        case batt_m_batt_lang__lexer_LexResult_tag_Err: {
-            batt_m_util__diag_Diag d = _batt_m_2.data.Err;
-            return (batt_m_batt_lang__parser_ParsePlatformResult){ .tag = batt_m_batt_lang__parser_ParsePlatformResult_tag_Err, .data = { .Err = d } };
-        }
-        case batt_m_batt_lang__lexer_LexResult_tag_Ok: {
-            batt_slice_m_batt_lang__token_Token toks = _batt_m_2.data.Ok;
-            batt_m_batt_lang__parser_Parser p = _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(arena, toks, __FILE__, __LINE__);
-            batt_m_batt_lang__ast_PlatformFile pf = batt_m_batt_lang__parser_Parser_parse_platform_file(arena, &p, filename);
-            if (p.has_err) {
-                return (batt_m_batt_lang__parser_ParsePlatformResult){ .tag = batt_m_batt_lang__parser_ParsePlatformResult_tag_Err, .data = { .Err = p.err } };
-            }
-            return (batt_m_batt_lang__parser_ParsePlatformResult){ .tag = batt_m_batt_lang__parser_ParsePlatformResult_tag_Ok, .data = { .Ok = pf } };
-        }
-        }
+    batt_m_batt_lang__lexer_LexResult _batt_m_2 = batt_m_batt_lang__lexer_lex(arena, filename, src);
+    if (_batt_m_2.tag != batt_m_batt_lang__lexer_LexResult_tag_Ok) {
+        return (batt_m_batt_lang__parser_ParsePlatformResult){ .tag = batt_m_batt_lang__parser_ParsePlatformResult_tag_Err, .data = { .Err = _batt_m_2.data.Err } };
     }
+    batt_slice_m_batt_lang__token_Token toks = _batt_m_2.data.Ok;
+    batt_m_batt_lang__parser_Parser p = _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(arena, toks, __FILE__, __LINE__);
+    batt_m_batt_lang__ast_PlatformFile pf = batt_m_batt_lang__parser_Parser_parse_platform_file(arena, &p, filename);
+    if (p.has_err) {
+        return (batt_m_batt_lang__parser_ParsePlatformResult){ .tag = batt_m_batt_lang__parser_ParsePlatformResult_tag_Err, .data = { .Err = p.err } };
+    }
+    return (batt_m_batt_lang__parser_ParsePlatformResult){ .tag = batt_m_batt_lang__parser_ParsePlatformResult_tag_Ok, .data = { .Ok = pf } };
 }
 
 batt_m_batt_lang__parser_ParseEffectResult batt_m_batt_lang__parser_parse_effect(batt_arena *arena, batt_text filename, batt_text src) {
-    {
-        batt_m_batt_lang__lexer_LexResult _batt_m_3 = batt_m_batt_lang__lexer_lex(arena, filename, src);
-        switch (_batt_m_3.tag) {
-        case batt_m_batt_lang__lexer_LexResult_tag_Err: {
-            batt_m_util__diag_Diag d = _batt_m_3.data.Err;
-            return (batt_m_batt_lang__parser_ParseEffectResult){ .tag = batt_m_batt_lang__parser_ParseEffectResult_tag_Err, .data = { .Err = d } };
-        }
-        case batt_m_batt_lang__lexer_LexResult_tag_Ok: {
-            batt_slice_m_batt_lang__token_Token toks = _batt_m_3.data.Ok;
-            batt_m_batt_lang__parser_Parser p = _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(arena, toks, __FILE__, __LINE__);
-            batt_m_batt_lang__ast_EffectFile ef = batt_m_batt_lang__parser_Parser_parse_effect_file(arena, &p, filename);
-            if (p.has_err) {
-                return (batt_m_batt_lang__parser_ParseEffectResult){ .tag = batt_m_batt_lang__parser_ParseEffectResult_tag_Err, .data = { .Err = p.err } };
-            }
-            return (batt_m_batt_lang__parser_ParseEffectResult){ .tag = batt_m_batt_lang__parser_ParseEffectResult_tag_Ok, .data = { .Ok = ef } };
-        }
-        }
+    batt_m_batt_lang__lexer_LexResult _batt_m_3 = batt_m_batt_lang__lexer_lex(arena, filename, src);
+    if (_batt_m_3.tag != batt_m_batt_lang__lexer_LexResult_tag_Ok) {
+        return (batt_m_batt_lang__parser_ParseEffectResult){ .tag = batt_m_batt_lang__parser_ParseEffectResult_tag_Err, .data = { .Err = _batt_m_3.data.Err } };
     }
+    batt_slice_m_batt_lang__token_Token toks = _batt_m_3.data.Ok;
+    batt_m_batt_lang__parser_Parser p = _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(arena, toks, __FILE__, __LINE__);
+    batt_m_batt_lang__ast_EffectFile ef = batt_m_batt_lang__parser_Parser_parse_effect_file(arena, &p, filename);
+    if (p.has_err) {
+        return (batt_m_batt_lang__parser_ParseEffectResult){ .tag = batt_m_batt_lang__parser_ParseEffectResult_tag_Err, .data = { .Err = p.err } };
+    }
+    return (batt_m_batt_lang__parser_ParseEffectResult){ .tag = batt_m_batt_lang__parser_ParseEffectResult_tag_Ok, .data = { .Ok = ef } };
 }
 
 static batt_m_batt_lang__parser_Parser batt_m_batt_lang__parser_fn_make_parser(batt_arena *arena, batt_slice_m_batt_lang__token_Token tokens) {

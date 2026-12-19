@@ -115,11 +115,7 @@ fn BuildConfig.#apply_key(filename: text, line: i64, key: text, val: toml.Value)
 }
 
 impl fn parse_manifest(filename: text, content: text) -> ManifestResult {
-    let toml.ParseResult.Ok(doc) = toml.parse(filename, content) else {
-        toml.ParseResult.Err(d) => {
-            return ManifestResult.Err(d)
-        }
-    }
+    let toml.ParseResult.Ok(doc) = toml.parse(filename, content)?
 
     let mut name: text = ""
     let mut version: text = ""

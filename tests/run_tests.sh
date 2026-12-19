@@ -2484,6 +2484,18 @@ fn run_loop() -> LoopRes {
     return LoopRes.Ok(sum)
 }
 
+fn run_match_loop() -> i64 {
+    let mut sum: i64 = 0
+    for i in 0..<3 {
+        match loop_step(i) {
+            LoopRes.Ok(v) => { sum = sum + v }
+            LoopRes.Skip => { break }
+            _ => { sum = sum + 100 }
+        }
+    }
+    return sum
+}
+
 impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
     let mut s1: text = ""
     match prop_mut_to_ro() {
@@ -2496,12 +2508,13 @@ impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env
         LoopRes.Skip => { s2 = "skip" }
         LoopRes.Err(e) => { s2 = "err:#{e}" }
     }
-    cli->#println("#{s1}|#{s2}")
+    let msum: i64 = run_match_loop()
+    cli->#println("#{s1}|#{s2}|m=#{msum}")
     return 0
 }
 EOF
 lpr_out="$("$BATT" run "$WORK/let_prop_reg")"
-assert_eq "let propagate regression (mut slice->ro slice, loop break in ? else)" "$lpr_out" "len=2,b0=65|ok:10"
+assert_eq "let propagate regression (mut slice->ro slice, loop break in ? else & match)" "$lpr_out" "len=2,b0=65|ok:10|m=10"
 
 # ensures evaluated on ? early return
 make_sys_pkg "$WORK/let_prop_ens" "main.p.bt"
