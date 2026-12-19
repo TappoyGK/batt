@@ -1,7 +1,20 @@
 param T
 
-sealed struct List {
+sealed struct Chunk {
     data: mut T[],
+    prev_chunk: OptChunk,
+    next_chunk: OptChunk,
+}
+
+sealed enum OptChunk {
+    None,
+    Some(mut Chunk*),
+}
+
+sealed struct List {
+    head: OptChunk,
+    tail: OptChunk,
+    count: i64,
 }
 
 fn List.len() -> i64
@@ -13,5 +26,9 @@ fn List.#pop() -> T
     requires self->len() > 0
 fn List.#drop()
     requires self->len() > 0
+fn List.first_chunk() -> Chunk* or none
+fn List.last() -> T* or none
+fn Chunk.items() -> T[]
+fn Chunk.next() -> Chunk* or none
 fn List.slice() -> T[]
     ensures result.len() == self->len()

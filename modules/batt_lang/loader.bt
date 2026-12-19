@@ -124,6 +124,18 @@ fn mangle_type_bind(b: TypeParamBind) -> text {
     return s->to_text()
 }
 
+fn list_contains_name(xs: text_list.List*, name: text) -> bool {
+    let mut cur = xs->first_chunk() else { return false }
+    while true {
+        if contains_name(cur->items(), name) {
+            return true
+        }
+        let nxt = cur->next() else { return false }
+        cur = nxt
+    }
+    return false
+}
+
 fn find_bind_by_name(binds: TypeParamBind[], name: text) -> i64 or none {
     for i, b in binds {
         if b.param_name.eq(name) {
@@ -348,11 +360,11 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
         canon = cb->to_text()
     }
 
-    if contains_name(st->visiting.slice(), canon) {
+    if list_contains_name(&st->visiting, canon) {
         st->#fail(u.pos, "cyclic module dependency involving '#{u.name}'")
         return
     }
-    if contains_name(st->visited.slice(), canon) {
+    if list_contains_name(&st->visited, canon) {
         return
     }
 

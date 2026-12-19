@@ -1002,15 +1002,19 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
         }
         ast.Stmt.Break(pos) => {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-            let depths: i64[] = self->loop_arena_depths->slice()
-            let base_d: i64 = depths.last() or 0
+            let mut base_d: i64 = 0
+            if let lp = self->loop_arena_depths->last() {
+                base_d = *lp
+            }
             self->#emit_unwind_arenas(#b, base_d, indent)
             b->#push_line("#{indent}break;")
         }
         ast.Stmt.Continue(pos) => {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-            let depths: i64[] = self->loop_arena_depths->slice()
-            let base_d: i64 = depths.last() or 0
+            let mut base_d: i64 = 0
+            if let lp = self->loop_arena_depths->last() {
+                base_d = *lp
+            }
             self->#emit_unwind_arenas(#b, base_d, indent)
             b->#push_line("#{indent}continue;")
         }

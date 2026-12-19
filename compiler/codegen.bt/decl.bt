@@ -400,11 +400,23 @@ fn Emitter.#emit_local_slice_ops(b: mut sb.StrBuf*) {
     b->#push_byte('\n')
 }
 
-fn Emitter.#register_embed_helper(asset_idx: i64) -> text {
-    for idx in self->embed_helpers->slice() {
-        if idx == asset_idx {
-            return "_batt_embed_#{asset_idx}"
+fn i64_list_contains(xs: i64_list.List*, target: i64) -> bool {
+    let mut cur = xs->first_chunk() else { return false }
+    while true {
+        for v in cur->items() {
+            if v == target {
+                return true
+            }
         }
+        let nxt = cur->next() else { return false }
+        cur = nxt
+    }
+    return false
+}
+
+fn Emitter.#register_embed_helper(asset_idx: i64) -> text {
+    if i64_list_contains(self->embed_helpers, asset_idx) {
+        return "_batt_embed_#{asset_idx}"
     }
     self->embed_helpers->#push(asset_idx)
     return "_batt_embed_#{asset_idx}"
@@ -412,10 +424,8 @@ fn Emitter.#register_embed_helper(asset_idx: i64) -> text {
 
 fn Emitter.#register_embed_bytes_helper(asset_idx: i64) -> text {
     let _ = self->#register_embed_helper(asset_idx)
-    for idx in self->embed_bytes_helpers->slice() {
-        if idx == asset_idx {
-            return "&_batt_embed_hdr_#{asset_idx}"
-        }
+    if i64_list_contains(self->embed_bytes_helpers, asset_idx) {
+        return "&_batt_embed_hdr_#{asset_idx}"
     }
     self->embed_bytes_helpers->#push(asset_idx)
     return "&_batt_embed_hdr_#{asset_idx}"
