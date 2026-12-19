@@ -552,41 +552,6 @@ EOF
 fsh_out="$("$BATT" run "$WORK/fnshape_eff")"
 assert_eq "effectful fnshape (named + anon)" "$fsh_out" "log:ok anon:hi"
 
-make_sys_pkg "$WORK/fnshape_contract_fail" "main.p.bt"
-cp "$ROOT/tests/lang/mathmod.h.bt" "$ROOT/tests/lang/mathmod.bt" "$WORK/fnshape_contract_fail/"
-cat > "$WORK/fnshape_contract_fail/main.p.bt" <<'EOF'
-platform sys
-use mathmod
-fnshape BinOp(x: i64, y: i64) -> i64
-impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
-    let df: BinOp = mathmod.checked_div
-    let _ = df(20, 0)
-    return 0
-}
-EOF
-"$BATT" build -o "$WORK/fsh_cfail_bin" "$WORK/fnshape_contract_fail"
-set +e; fcf_out="$("$WORK/fsh_cfail_bin" 2>&1)"; fcf_rc=$?; set -e
-if [ "$fcf_rc" -ne 0 ]; then assert_contains "fn value preserves requires contract" "$fcf_out" "requires failed: checked_div"; else fail "fn value preserves requires contract" "expected non-zero exit"; fi
-
-make_sys_pkg "$WORK/fnshape_local_cfail" "main.p.bt"
-cat > "$WORK/fnshape_local_cfail/main.p.bt" <<'EOF'
-platform sys
-fnshape BinOp(a: i64, b: i64) -> i64
-fn local_checked_sub(a: i64, b: i64) -> i64
-    requires a >= b
-{
-    return a - b
-}
-impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
-    let f: BinOp = local_checked_sub
-    let _ = f(2, 5)
-    return 0
-}
-EOF
-"$BATT" build -o "$WORK/fsh_lcfail_bin" "$WORK/fnshape_local_cfail"
-set +e; flcf_out="$("$WORK/fsh_lcfail_bin" 2>&1)"; flcf_rc=$?; set -e
-if [ "$flcf_rc" -ne 0 ]; then assert_contains "local fn value preserves requires contract" "$flcf_out" "requires failed: local_checked_sub"; else fail "local fn value preserves requires contract" "expected non-zero exit"; fi
-
 # .effect.bt fnshape: emit C header typedef + runtime C callback invocation
 mkdir -p "$WORK/eff_fnshape/eff/impl" "$WORK/eff_fnshape/plat/impl"
 cat > "$WORK/eff_fnshape/eff/batt.toml" <<'EOF'
@@ -688,87 +653,9 @@ EOF
 ef_out="$("$BATT" run "$WORK/eff_fnshape")"
 assert_eq "effect fnshape callback invoked from C impl" "$ef_out" "res=32"
 
-# ensures evaluated on ? early return
-make_sys_pkg "$WORK/let_prop_ens" "main.p.bt"
-cat > "$WORK/let_prop_ens/main.p.bt" <<'EOF'
-platform sys
-
-enum R {
-    Ok(i64),
-    Err(i64),
-}
-
-fn is_ok(r: R) -> bool {
-    match r {
-        R.Ok(_) => { return true }
-        R.Err(_) => { return false }
-    }
-}
-
-fn f() -> R
-    ensures is_ok(result)
-{
-    let R.Ok(x) = R.Err(1)?
-    return R.Ok(x)
-}
-
-impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
-    let _ = f()
-    return 0
-}
-EOF
-"$BATT" build -o "$WORK/let_prop_ens_bin" "$WORK/let_prop_ens"
-set +e
-lpe_out="$("$WORK/let_prop_ens_bin" 2>&1)"
-lpe_rc=$?
-set -e
-if [ "$lpe_rc" -ne 0 ]; then
-    assert_contains "let propagate checks ensures on early return" "$lpe_out" "ensures failed"
-else
-    fail "let propagate checks ensures on early return" "expected non-zero exit"
-fi
-
-# refined payload checked on cross-enum ? propagation
-make_sys_pkg "$WORK/let_prop_ref" "main.p.bt"
-cat > "$WORK/let_prop_ref/main.p.bt" <<'EOF'
-platform sys
-
-type Pos = i64 where self > 0
-
-enum A {
-    Ok(i64),
-    Err(i64),
-}
-
-enum B {
-    Ok(i64),
-    Err(Pos),
-}
-
-fn f() -> B {
-    let A.Ok(x) = A.Err(-5)?
-    return B.Ok(x)
-}
-
-impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
-    let _ = f()
-    return 0
-}
-EOF
-"$BATT" build -o "$WORK/let_prop_ref_bin" "$WORK/let_prop_ref"
-set +e
-lpref_out="$("$WORK/let_prop_ref_bin" 2>&1)"
-lpref_rc=$?
-set -e
-if [ "$lpref_rc" -ne 0 ]; then
-    assert_contains "let propagate checks refined payload on cross-enum" "$lpref_out" "refinement failed"
-else
-    fail "let propagate checks refined payload on cross-enum" "expected non-zero exit"
-fi
-
-# Unit test runner (batt test: test / smoke / assert, white-box & black-box)
+# Unit test runner (batt test: test / smoke / trap / assert, white-box & black-box)
 lang_t_out="$("$BATT" test "$ROOT/tests/lang")"
-assert_contains "batt test tests/lang" "$lang_t_out" "Summary: 18 passed, 0 failed"
+assert_contains "batt test tests/lang" "$lang_t_out" "Summary: 25 passed, 0 failed"
 util_t_out="$("$BATT" test "$ROOT/modules/util")"
 assert_contains "batt test modules/util" "$util_t_out" "Summary: 11 passed, 0 failed"
 bl_t_out="$("$BATT" test "$ROOT/modules/batt_lang")"
@@ -813,15 +700,25 @@ smoke "failing smoke on requires violation" {
 test "passing test after failures" {
     assert math.div_pos(10, 2) == 5
 }
+
+trap "failing trap that exits normally", "requires failed" {
+    let _ = math.div_pos(10, 2)
+}
+
+trap "failing trap with wrong message", "division by zero" {
+    let _ = math.div_pos(10, 0)
+}
 EOF
 set +e
 iso_out="$("$BATT" test "$WORK/ut_iso" 2>&1)"
 iso_rc=$?
 set -e
 if [ "$iso_rc" -ne 0 ]; then
-    assert_contains "batt test failure isolation summary" "$iso_out" "Summary: 1 passed, 2 failed"
+    assert_contains "batt test failure isolation summary" "$iso_out" "Summary: 1 passed, 4 failed"
     assert_contains "batt test failure message printed" "$iso_out" "assertion failed: wrong quotient"
     assert_contains "batt test smoke contract violation caught" "$iso_out" "FAIL [smoke] failing smoke on requires violation"
+    assert_contains "batt test trap normal exit fails" "$iso_out" "expected trap (SIGABRT)"
+    assert_contains "batt test trap message mismatch fails" "$iso_out" "trap message mismatch"
 else
     fail "batt test failure isolation" "expected non-zero exit"
 fi

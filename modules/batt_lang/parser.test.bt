@@ -81,5 +81,7 @@ test "parser: file kind, platform, header, effect, and syntax errors" {
     expect_header_err("bad.h.bt", "impl fn f() -> i64\n", "expected header declaration")
     expect_effect_err("bad.effect.bt", "type Handle\n", "opaque 'type' is not allowed in '.effect.bt'")
     expect_source_err("bad.p.bt", "platform sys\nenum A { Ok(i64), Err(text) }\nfn f(a: A) -> A {\n    let A.Ok(x) = a? else { return A.Err(\"x\") }\n    return A.Ok(x)\n}\n", "let ... = expr? else requires match arms")
-    expect_source_err("bad.bt", "test \"bad\" {\n    assert 1 == 1\n}\n", "'test' and 'smoke' declarations are only allowed in '.test.bt' files")
+    expect_source_err("bad.bt", "test \"bad\" {\n    assert 1 == 1\n}\n", "'test', 'smoke', and 'trap' declarations are only allowed in '.test.bt' files")
+    expect_source_err("bad.bt", "trap \"bad\", \"err\" {\n    let _ = 1 / 0\n}\n", "'test', 'smoke', and 'trap' declarations are only allowed in '.test.bt' files")
+    expect_source_err("bad.test.bt", "trap \"empty\", \"\" {\n    let _ = 1 / 0\n}\n", "trap expected message cannot be empty")
 }

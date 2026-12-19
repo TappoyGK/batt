@@ -934,4 +934,30 @@ test "checker: test, smoke, and assert rules" {
             assert 1 == 1, 123
         }
         """, "assert message must be text")
+
+    expect_test_err("trap_direct_assert", """
+        trap "bad trap", "err" {
+            assert 1 == 1
+        }
+        """, "cannot contain assert")
+
+    expect_test_err("trap_transitive_assert", """
+        fn inner(x: i64) {
+            assert x > 0
+        }
+        trap "transitive trap", "err" {
+            inner(1)
+        }
+        """, "cannot contain assert")
+
+    expect_test_err("trap_fn_value_assert", """
+        fnshape Act()
+        fn boom() {
+            assert false, "assert via fn value"
+        }
+        trap "fn value trap", "err" {
+            let f: Act = boom
+            f()
+        }
+        """, "cannot contain assert")
 }

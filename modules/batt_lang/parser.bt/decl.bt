@@ -698,23 +698,50 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
     }
 }
 
-fn Parser.#parse_test_decl(is_smoke: bool) -> ast.TestDecl {
+fn Parser.#parse_test_decl(kind: ast.TestKind) -> ast.TestDecl {
     let tok: token.Token = self->#next()
     let name_tok: token.Token = self->#expect(token.Kind.String)
     if self->has_err {
         return ast.TestDecl {
             pos: tok.pos,
-            is_smoke: is_smoke,
+            kind: kind,
             name: "",
+            expect_msg: "",
             body: dummy_block(tok.pos),
         }
+    }
+    let mut expect_msg: text = ""
+    if kind == ast.TestKind.Trap {
+        let _ = self->#expect(token.Kind.Comma)
+        let expect_tok: token.Token = self->#expect(token.Kind.String)
+        if self->has_err {
+            return ast.TestDecl {
+                pos: tok.pos,
+                kind: kind,
+                name: name_tok.lit,
+                expect_msg: "",
+                body: dummy_block(tok.pos),
+            }
+        }
+        if expect_tok.lit.len() == 0 {
+            self->#fail(expect_tok.pos, "trap expected message cannot be empty")
+            return ast.TestDecl {
+                pos: tok.pos,
+                kind: kind,
+                name: name_tok.lit,
+                expect_msg: "",
+                body: dummy_block(tok.pos),
+            }
+        }
+        expect_msg = expect_tok.lit
     }
     self->#skip_optional_newline()
     let body: ast.Block* = self->#parse_block()
     return ast.TestDecl {
         pos: tok.pos,
-        is_smoke: is_smoke,
+        kind: kind,
         name: name_tok.lit,
+        expect_msg: expect_msg,
         body: body,
     }
 }
@@ -749,7 +776,7 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
     let dummy_en: ast.EnumDecl = ast.EnumDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", items: empty_e }
     let empty_c: ast.ContractClause[] = new []
     let dummy_fn: ast.FuncDecl = ast.FuncDecl { pos: zpos, is_impl: false, recv_type: "", recv_mutate: false, name: "", sig: dummy_sig(zpos), contracts: empty_c, body: dummy_block(zpos) }
-    let dummy_td: ast.TestDecl = ast.TestDecl { pos: zpos, is_smoke: false, name: "", body: dummy_block(zpos) }
+    let dummy_td: ast.TestDecl = ast.TestDecl { pos: zpos, kind: ast.TestKind.Test, name: "", expect_msg: "", body: dummy_block(zpos) }
 
     let mut types: rtype_list.List = rtype_list.make(8, dummy_rt)
     let mut fn_shapes: fnshape_list.List = fnshape_list.make(8, dummy_fsh)
@@ -794,11 +821,16 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
             } else {
                 self->#fail_expected(self->cur().pos, "'fn', 'struct', or 'enum' after 'impl'", nk)
             }
-        } else if k == token.Kind.Test || k == token.Kind.Smoke {
-            let is_smoke: bool = k == token.Kind.Smoke
-            let td: ast.TestDecl = self->#parse_test_decl(is_smoke)
+        } else if k == token.Kind.Test || k == token.Kind.Smoke || k == token.Kind.Trap {
+            let mut tkind: ast.TestKind = ast.TestKind.Test
+            if k == token.Kind.Smoke {
+                tkind = ast.TestKind.Smoke
+            } else if k == token.Kind.Trap {
+                tkind = ast.TestKind.Trap
+            }
+            let td: ast.TestDecl = self->#parse_test_decl(tkind)
             if !self->has_err && !filename.ends_with(".test.bt") {
-                self->#fail(td.pos, "'test' and 'smoke' declarations are only allowed in '.test.bt' files")
+                self->#fail(td.pos, "'test', 'smoke', and 'trap' declarations are only allowed in '.test.bt' files")
             }
             self->#skip(token.Kind.Newline)
             tests.#push(td)

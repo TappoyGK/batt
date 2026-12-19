@@ -1,14 +1,21 @@
 use token
 
-test "lexer: keywords test smoke assert and question" {
-    match lex("sample.test.bt", "test \"a\" {\n    assert x?\n}\nsmoke \"b\" {}\n") {
+test "lexer: keywords test smoke trap assert and question" {
+    match lex("sample.test.bt", "test \"a\" {\n    assert x?\n}\nsmoke \"b\" {}\ntrap \"c\", \"err\" {}\n") {
         LexResult.Ok(toks) => {
-            assert toks.len() >= 10
+            assert toks.len() >= 16
             assert toks[0].kind == token.Kind.Test
             assert toks[1].kind == token.Kind.String
             assert toks[1].lit.eq("a")
             assert toks[4].kind == token.Kind.Assert
             assert toks[6].kind == token.Kind.Question
+            let mut saw_trap: bool = false
+            for t in toks {
+                if t.kind == token.Kind.Trap {
+                    saw_trap = true
+                }
+            }
+            assert saw_trap
         }
         LexResult.Err(d) => {
             assert false, "lex failed: #{d.message}"

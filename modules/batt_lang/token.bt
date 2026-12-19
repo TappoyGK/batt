@@ -51,6 +51,7 @@ impl fn kind_name(k: Kind) -> text {
         Kind.FnShape => { return "fnshape" }
         Kind.Test => { return "test" }
         Kind.Smoke => { return "smoke" }
+        Kind.Trap => { return "trap" }
         Kind.Assert => { return "assert" }
         Kind.Plus => { return "+" }
         Kind.Minus => { return "-" }
@@ -118,6 +119,7 @@ impl fn lookup_ident(s: text) -> Kind {
     if s.eq("smoke") { return Kind.Smoke }
     if s.eq("struct") { return Kind.Struct }
     if s.eq("test") { return Kind.Test }
+    if s.eq("trap") { return Kind.Trap }
     if s.eq("true") { return Kind.True }
     if s.eq("type") { return Kind.Type }
     if s.eq("use") { return Kind.Use }
