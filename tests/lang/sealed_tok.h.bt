@@ -1,0 +1,13 @@
+sealed struct Id {
+    raw: i64,
+}
+
+sealed enum State {
+    Ready,
+    Done(i64),
+}
+
+fn make_id(n: i64) -> Id
+fn Id.value() -> i64
+fn make_state(n: i64) -> State
+fn State.code() -> i64
