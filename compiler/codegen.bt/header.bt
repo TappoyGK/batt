@@ -67,6 +67,7 @@ fn c_eff_ast_return_type(pkg_name: text, sig: ast.Signature) -> text {
 fn emit_eff_opt_typedef(b: mut sb.StrBuf*, pkg_name: text, sig: ast.Signature) {
     if !sig.can_be_none { return }
     if let ast.OptTypeExpr.Some(te) = sig.return_type {
+        if !te.is_ptr && !te.is_slice { return }
         let key: text = c_eff_ast_type_key(pkg_name, te)
         let ct: text = c_eff_ast_type(pkg_name, te)
         b->#push_line("""
@@ -118,6 +119,7 @@ fn c_plat_ast_return_type(effects: loader.LoadedEffect[], sig: ast.Signature) ->
 fn emit_plat_opt_typedef(b: mut sb.StrBuf*, effects: loader.LoadedEffect[], sig: ast.Signature) {
     if !sig.can_be_none { return }
     if let ast.OptTypeExpr.Some(te) = sig.return_type {
+        if !te.is_ptr && !te.is_slice { return }
         let key: text = c_plat_ast_type_key(effects, te)
         let ct: text = c_plat_ast_type(effects, te)
         b->#push_line("""
@@ -154,6 +156,7 @@ fn c_opt_type(types: checker.NamedType[], t: checker.Type) -> text {
 }
 
 fn emit_opt_typedef(b: mut sb.StrBuf*, types: checker.NamedType[], t: checker.Type) {
+    if !t.is_ptr && !t.is_slice { return }
     let key: text = type_helper_key(types, t)
     let ct: text = c_resolved_type(types, t)
     b->#push_line("""

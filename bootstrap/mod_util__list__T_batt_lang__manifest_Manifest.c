@@ -2,31 +2,10 @@
 #include "mod_util__list__T_batt_lang__manifest_Manifest.h"
 #include "mod_batt_lang__manifest.h"
 
-#ifndef _BATT_OP_new_fill_m_batt_lang__manifest_Manifest
-#define _BATT_OP_new_fill_m_batt_lang__manifest_Manifest
-BATT_DEFINE_NEW_SLICE_FILL(m_batt_lang__manifest_Manifest, batt_m_batt_lang__manifest_Manifest)
-#endif
-#ifndef _BATT_OP_mut_get_m_batt_lang__manifest_Manifest
-#define _BATT_OP_mut_get_m_batt_lang__manifest_Manifest
-BATT_DEFINE_MUT_SLICE_GET(m_batt_lang__manifest_Manifest, batt_m_batt_lang__manifest_Manifest)
-#endif
-#ifndef _BATT_OP_mut_set_m_batt_lang__manifest_Manifest
-#define _BATT_OP_mut_set_m_batt_lang__manifest_Manifest
-BATT_DEFINE_MUT_SLICE_SET(m_batt_lang__manifest_Manifest, batt_m_batt_lang__manifest_Manifest)
-#endif
-#ifndef _BATT_OP_mut_sub_m_batt_lang__manifest_Manifest
-#define _BATT_OP_mut_sub_m_batt_lang__manifest_Manifest
-BATT_DEFINE_MUT_SLICE_SUB(m_batt_lang__manifest_Manifest, batt_m_batt_lang__manifest_Manifest)
-#endif
-#ifndef _BATT_OP_as_ro_m_batt_lang__manifest_Manifest
-#define _BATT_OP_as_ro_m_batt_lang__manifest_Manifest
-BATT_DEFINE_SLICE_AS_RO(m_batt_lang__manifest_Manifest, batt_m_batt_lang__manifest_Manifest)
-#endif
-
 
 int64_t batt_m_util__list__T_batt_lang__manifest_Manifest_List_len(batt_arena *, const batt_m_util__list__T_batt_lang__manifest_Manifest_List *self) {
     {
-        int64_t _batt_result = self->used;
+        int64_t _batt_result = (int64_t)self->data->len;
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT((_batt_result >= INT64_C(0)), "ensures failed: len");
 #endif
@@ -34,13 +13,10 @@ int64_t batt_m_util__list__T_batt_lang__manifest_Manifest_List_len(batt_arena *,
     }
 }
 
-batt_m_util__list__T_batt_lang__manifest_Manifest_List batt_m_util__list__T_batt_lang__manifest_Manifest_make(batt_arena *arena, int64_t cap, batt_m_batt_lang__manifest_Manifest dummy) {
-    int64_t init_cap = cap;
-    if (init_cap < INT64_C(4)) {
-        init_cap = INT64_C(4);
-    }
+batt_m_util__list__T_batt_lang__manifest_Manifest_List batt_m_util__list__T_batt_lang__manifest_Manifest_make(batt_arena *arena) {
+    batt_mut_slice_m_batt_lang__manifest_Manifest empty = _batt_new_slice_empty_m_batt_lang__manifest_Manifest(arena);
     {
-        batt_m_util__list__T_batt_lang__manifest_Manifest_List _batt_result = (batt_m_util__list__T_batt_lang__manifest_Manifest_List){ .data = _batt_new_slice_fill_m_batt_lang__manifest_Manifest(arena, dummy, init_cap, __FILE__, __LINE__), .used = INT64_C(0), .dummy = dummy };
+        batt_m_util__list__T_batt_lang__manifest_Manifest_List _batt_result = (batt_m_util__list__T_batt_lang__manifest_Manifest_List){ .data = empty };
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT((batt_m_util__list__T_batt_lang__manifest_Manifest_List_len(arena, (const batt_m_util__list__T_batt_lang__manifest_Manifest_List[1]){ _batt_result }) == INT64_C(0)), "ensures failed: make");
 #endif
@@ -49,27 +25,35 @@ batt_m_util__list__T_batt_lang__manifest_Manifest_List batt_m_util__list__T_batt
 }
 
 void batt_m_util__list__T_batt_lang__manifest_Manifest_List_push(batt_arena *arena, batt_m_util__list__T_batt_lang__manifest_Manifest_List *self, batt_m_batt_lang__manifest_Manifest v) {
-    if (self->used == (int64_t)self->data.len) {
-        batt_mut_slice_m_batt_lang__manifest_Manifest next = _batt_new_slice_fill_m_batt_lang__manifest_Manifest(arena, self->dummy, batt_mul_i64((int64_t)self->data.len, INT64_C(2)), __FILE__, __LINE__);
+    if ((int64_t)self->data->len == (int64_t)self->data->cap) {
+        int64_t next_cap = INT64_C(16);
+        if ((int64_t)self->data->cap > INT64_C(0)) {
+            next_cap = batt_mul_i64((int64_t)self->data->cap, INT64_C(2));
+        }
+        batt_mut_slice_m_batt_lang__manifest_Manifest next = _batt_new_slice_cap_m_batt_lang__manifest_Manifest(arena, next_cap, __FILE__, __LINE__);
         {
-            int64_t _batt_e_0 = self->used;
-            for (int64_t i = INT64_C(0); i < _batt_e_0; i++) {
-                _batt_mut_slice_set_m_batt_lang__manifest_Manifest(next, i, _batt_mut_slice_get_m_batt_lang__manifest_Manifest(self->data, i, __FILE__, __LINE__), __FILE__, __LINE__);
+            batt_mut_slice_m_batt_lang__manifest_Manifest _batt_it_0 = self->data;
+            for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+                batt_m_batt_lang__manifest_Manifest prev = _batt_it_0->ptr[_batt_i_0];
+                _batt_mut_slice_push_m_batt_lang__manifest_Manifest(next, prev, __FILE__, __LINE__);
             }
         }
         self->data = next;
     }
-    _batt_mut_slice_set_m_batt_lang__manifest_Manifest(self->data, self->used, v, __FILE__, __LINE__);
-    self->used = batt_add_i64(self->used, INT64_C(1));
+    _batt_mut_slice_push_m_batt_lang__manifest_Manifest(self->data, v, __FILE__, __LINE__);
 }
 
 batt_m_batt_lang__manifest_Manifest batt_m_util__list__T_batt_lang__manifest_Manifest_List_pop(batt_arena *, batt_m_util__list__T_batt_lang__manifest_Manifest_List *self) {
-    self->used = batt_sub_i64(self->used, INT64_C(1));
-    return _batt_mut_slice_get_m_batt_lang__manifest_Manifest(self->data, self->used, __FILE__, __LINE__);
+    batt_opt_m_batt_lang__manifest_Manifest _batt_m_0 = _batt_mut_slice_pop_m_batt_lang__manifest_Manifest(self->data);
+    if (!_batt_m_0.ok) {
+        return _batt_mut_slice_get_m_batt_lang__manifest_Manifest(self->data, INT64_C(0), __FILE__, __LINE__);
+    }
+    batt_m_batt_lang__manifest_Manifest v = _batt_m_0.value;
+    return v;
 }
 
-void batt_m_util__list__T_batt_lang__manifest_Manifest_List_drop(batt_arena *, batt_m_util__list__T_batt_lang__manifest_Manifest_List *self) {
-    self->used = batt_sub_i64(self->used, INT64_C(1));
+void batt_m_util__list__T_batt_lang__manifest_Manifest_List_drop(batt_arena *arena, batt_m_util__list__T_batt_lang__manifest_Manifest_List *self) {
+    _batt_call_fn_batt_m_util__list__T_batt_lang__manifest_Manifest_List_pop(arena, self, __FILE__, __LINE__);
 }
 
 #ifdef BATT_NO_CONTRACTS
@@ -78,9 +62,9 @@ batt_slice_m_batt_lang__manifest_Manifest batt_m_util__list__T_batt_lang__manife
 batt_slice_m_batt_lang__manifest_Manifest batt_m_util__list__T_batt_lang__manifest_Manifest_List_slice(batt_arena *arena, const batt_m_util__list__T_batt_lang__manifest_Manifest_List *self) {
 #endif
     {
-        batt_slice_m_batt_lang__manifest_Manifest _batt_result = _batt_as_ro_slice_m_batt_lang__manifest_Manifest(_batt_mut_slice_sub_m_batt_lang__manifest_Manifest(self->data, INT64_C(0), true, self->used, __FILE__, __LINE__));
+        batt_slice_m_batt_lang__manifest_Manifest _batt_result = _batt_as_ro_slice_m_batt_lang__manifest_Manifest(self->data);
 #ifndef BATT_NO_CONTRACTS
-        _BATT_CONTRACT(((int64_t)_batt_result.len == batt_m_util__list__T_batt_lang__manifest_Manifest_List_len(arena, self)), "ensures failed: slice");
+        _BATT_CONTRACT(((int64_t)_batt_result->len == batt_m_util__list__T_batt_lang__manifest_Manifest_List_len(arena, self)), "ensures failed: slice");
 #endif
         return _batt_result;
     }

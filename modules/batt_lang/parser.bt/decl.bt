@@ -95,7 +95,7 @@ fn Parser.#parse_param_list() -> ast.Param[] {
         let empty: ast.Param[] = new []
         return empty
     }
-    let mut items: param_list.List = param_list.make(8, first)
+    let mut items: param_list.List = param_list.make()
     items.#push(first)
     while self->cur().kind == token.Kind.Comma {
         self->#advance()
@@ -169,12 +169,7 @@ fn Parser.#parse_signature() -> ast.Signature {
 }
 
 fn Parser.#parse_contracts() -> ast.ContractClause[] {
-    let dummy: ast.ContractClause = ast.ContractClause {
-        pos: diag.make_pos("", 0, 0),
-        is_ensures: false,
-        cond: dummy_expr(diag.make_pos("", 0, 0)),
-    }
-    let mut items: contract_list.List = contract_list.make(4, dummy)
+    let mut items: contract_list.List = contract_list.make()
     while self->cur().kind == token.Kind.Newline && (self->peek().kind == token.Kind.Requires || self->peek().kind == token.Kind.Ensures) {
         self->#advance()
         let kw: token.Token = self->#next()
@@ -193,11 +188,8 @@ fn Parser.#parse_contracts() -> ast.ContractClause[] {
 }
 
 fn Parser.#parse_use_type_args() -> ast.UseTypeArg[] {
-    let zpos: diag.Pos = diag.make_pos("", 0, 0)
-    let dummy_te: ast.TypeExpr = ast.TypeExpr { pos: zpos, is_mut: false, is_ptr: false, is_slice: false, module_name: "", name: "" }
-    let dummy: ast.UseTypeArg = ast.UseTypeArg { pos: zpos, param_name: "", typ: dummy_te }
     self->#skip(token.Kind.LParen)
-    let mut items: use_arg_list.List = use_arg_list.make(4, dummy)
+    let mut items: use_arg_list.List = use_arg_list.make()
     while !self->has_err && self->cur().kind != token.Kind.RParen && self->cur().kind != token.Kind.Eof {
         let ptok: token.Token = self->#expect(token.Kind.Ident)
         self->#skip(token.Kind.Assign)
@@ -219,14 +211,7 @@ fn Parser.#parse_use_type_args() -> ast.UseTypeArg[] {
 
 fn Parser.#parse_use_decls() -> ast.UseDecl[] {
     let empty_args: ast.UseTypeArg[] = new []
-    let dummy: ast.UseDecl = ast.UseDecl {
-        pos: diag.make_pos("", 0, 0),
-        pkg_name: "",
-        name: "",
-        args: empty_args,
-        alias: "",
-    }
-    let mut items: use_list.List = use_list.make(8, dummy)
+    let mut items: use_list.List = use_list.make()
     while self->cur().kind == token.Kind.Use {
         let use_tok: token.Token = self->#next()
         let first_tok: token.Token = self->#expect(token.Kind.Ident)
@@ -281,8 +266,7 @@ fn Parser.#parse_use_decls() -> ast.UseDecl[] {
 }
 
 fn Parser.#parse_type_param_decls() -> ast.TypeParamDecl[] {
-    let dummy: ast.TypeParamDecl = ast.TypeParamDecl { pos: diag.make_pos("", 0, 0), name: "" }
-    let mut items: tparam_list.List = tparam_list.make(4, dummy)
+    let mut items: tparam_list.List = tparam_list.make()
     while self->cur().kind == token.Kind.Param {
         let pt: token.Token = self->#next()
         let nt: token.Token = self->#expect(token.Kind.Ident)
@@ -373,7 +357,7 @@ fn Parser.#parse_struct_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool,
     if self->has_err {
         return ast.StructDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: "", fields: empty_fields }
     }
-    let mut fields: field_list.List = field_list.make(8, first)
+    let mut fields: field_list.List = field_list.make()
     fields.#push(first)
 
     while self->cur().kind == token.Kind.Comma {
@@ -448,7 +432,7 @@ fn Parser.#parse_enum_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool, s
     if self->has_err {
         return ast.EnumDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: "", items: empty_items }
     }
-    let mut items: enum_item_list.List = enum_item_list.make(8, first)
+    let mut items: enum_item_list.List = enum_item_list.make()
     items.#push(first)
 
     while self->cur().kind == token.Kind.Comma {
@@ -599,21 +583,11 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
     let type_params: ast.TypeParamDecl[] = self->#parse_type_param_decls()
     let uses: ast.UseDecl[] = self->#parse_use_decls()
 
-    let zpos: diag.Pos = diag.make_pos(filename, 0, 0)
-    let dummy_rt: ast.RefinedTypeDecl = ast.RefinedTypeDecl { pos: zpos, name: "", base_module: "", base_name: "", cond: dummy_expr(zpos) }
-    let dummy_fsh: ast.FnShapeDecl = ast.FnShapeDecl { pos: zpos, name: "", sig: dummy_sig(zpos) }
-    let empty_f: ast.FieldDecl[] = new []
-    let dummy_st: ast.StructDecl = ast.StructDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", fields: empty_f }
-    let empty_e: ast.Enumerator[] = new []
-    let dummy_en: ast.EnumDecl = ast.EnumDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", items: empty_e }
-    let empty_c: ast.ContractClause[] = new []
-    let dummy_fs: ast.FuncSigDecl = ast.FuncSigDecl { pos: zpos, recv_type: "", recv_mutate: false, name: "", sig: dummy_sig(zpos), contracts: empty_c }
-
-    let mut types: rtype_list.List = rtype_list.make(8, dummy_rt)
-    let mut fn_shapes: fnshape_list.List = fnshape_list.make(8, dummy_fsh)
-    let mut structs: struct_list.List = struct_list.make(8, dummy_st)
-    let mut enums: enum_list.List = enum_list.make(8, dummy_en)
-    let mut funcs: fsig_list.List = fsig_list.make(16, dummy_fs)
+    let mut types: rtype_list.List = rtype_list.make()
+    let mut fn_shapes: fnshape_list.List = fnshape_list.make()
+    let mut structs: struct_list.List = struct_list.make()
+    let mut enums: enum_list.List = enum_list.make()
+    let mut funcs: fsig_list.List = fsig_list.make()
 
     while !self->has_err && self->cur().kind != token.Kind.Eof {
         let k: token.Kind = self->cur().kind
@@ -787,23 +761,12 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
     }
     let uses: ast.UseDecl[] = self->#parse_use_decls()
 
-    let zpos: diag.Pos = diag.make_pos(filename, 0, 0)
-    let dummy_rt: ast.RefinedTypeDecl = ast.RefinedTypeDecl { pos: zpos, name: "", base_module: "", base_name: "", cond: dummy_expr(zpos) }
-    let dummy_fsh: ast.FnShapeDecl = ast.FnShapeDecl { pos: zpos, name: "", sig: dummy_sig(zpos) }
-    let empty_f: ast.FieldDecl[] = new []
-    let dummy_st: ast.StructDecl = ast.StructDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", fields: empty_f }
-    let empty_e: ast.Enumerator[] = new []
-    let dummy_en: ast.EnumDecl = ast.EnumDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", items: empty_e }
-    let empty_c: ast.ContractClause[] = new []
-    let dummy_fn: ast.FuncDecl = ast.FuncDecl { pos: zpos, is_impl: false, recv_type: "", recv_mutate: false, name: "", sig: dummy_sig(zpos), contracts: empty_c, body: dummy_block(zpos) }
-    let dummy_td: ast.TestDecl = ast.TestDecl { pos: zpos, kind: ast.TestKind.Test, name: "", expect_msg: "", body: dummy_block(zpos) }
-
-    let mut types: rtype_list.List = rtype_list.make(8, dummy_rt)
-    let mut fn_shapes: fnshape_list.List = fnshape_list.make(8, dummy_fsh)
-    let mut structs: struct_list.List = struct_list.make(8, dummy_st)
-    let mut enums: enum_list.List = enum_list.make(8, dummy_en)
-    let mut funcs: func_list.List = func_list.make(16, dummy_fn)
-    let mut tests: test_list.List = test_list.make(8, dummy_td)
+    let mut types: rtype_list.List = rtype_list.make()
+    let mut fn_shapes: fnshape_list.List = fnshape_list.make()
+    let mut structs: struct_list.List = struct_list.make()
+    let mut enums: enum_list.List = enum_list.make()
+    let mut funcs: func_list.List = func_list.make()
+    let mut tests: test_list.List = test_list.make()
 
     while !self->has_err && self->cur().kind != token.Kind.Eof {
         let k: token.Kind = self->cur().kind
@@ -933,11 +896,7 @@ fn Parser.#parse_effect_item() -> ast.EffectItem {
 }
 
 fn Parser.#parse_effect_file(filename: text) -> ast.EffectFile {
-    let dummy: ast.EffectItem = ast.EffectItem.Effect(ast.EffectDecl {
-        pos: diag.make_pos(filename, 0, 0),
-        name: "",
-    })
-    let mut decls: eitem_list.List = eitem_list.make(16, dummy)
+    let mut decls: eitem_list.List = eitem_list.make()
 
     while !self->has_err && self->cur().kind != token.Kind.Eof {
         let d: ast.EffectItem = self->#parse_effect_item()
@@ -953,15 +912,7 @@ fn Parser.#parse_effect_file(filename: text) -> ast.EffectFile {
 
 fn Parser.#parse_platform_file(filename: text) -> ast.PlatformFile {
     let uses: ast.UseDecl[] = self->#parse_use_decls()
-    let zpos: diag.Pos = diag.make_pos(filename, 0, 0)
-    let empty_c: ast.ContractClause[] = new []
-    let dummy_entry: ast.EntryDecl = ast.EntryDecl {
-        pos: zpos,
-        name: "",
-        sig: dummy_sig(zpos),
-        contracts: empty_c,
-    }
-    let mut entries: entry_list.List = entry_list.make(4, dummy_entry)
+    let mut entries: entry_list.List = entry_list.make()
 
     while !self->has_err && self->cur().kind != token.Kind.Eof {
         let tok: token.Token = self->cur()

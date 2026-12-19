@@ -55,6 +55,10 @@ struct batt_m_batt_lang__parser_ParseEffectResult {
         batt_m_util__diag_Diag Err;
     } data;
 };
+BATT_DEFINE_SLICE_OPS(m_batt_lang__parser_ParseSourceResult, batt_m_batt_lang__parser_ParseSourceResult)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__parser_ParseHeaderResult, batt_m_batt_lang__parser_ParseHeaderResult)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__parser_ParsePlatformResult, batt_m_batt_lang__parser_ParsePlatformResult)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__parser_ParseEffectResult, batt_m_batt_lang__parser_ParseEffectResult)
 
 extern batt_m_batt_lang__parser_ParseSourceResult batt_m_batt_lang__parser_parse_source(batt_arena *arena, batt_text filename, batt_text src);
 extern batt_m_batt_lang__parser_ParseHeaderResult batt_m_batt_lang__parser_parse_header(batt_arena *arena, batt_text filename, batt_text src);

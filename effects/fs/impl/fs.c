@@ -183,15 +183,17 @@ batt_fs_DirListResult batt_fs_Fs_list_dir(batt_arena *arena, batt_fs_Fs *, batt_
         qsort((void *)names, count, sizeof(char *), cmp_cstr_ptr);
     }
 
-    batt_slice_text out = { .ptr = nullptr, .len = count };
+    batt_slice_hdr_text *out = BATT_ARENA_NEW(arena, batt_slice_hdr_text);
+    batt_text *items = nullptr;
     if (count > 0) {
-        batt_text *items = (batt_text *)batt_arena_alloc(arena, count * sizeof(batt_text), alignof(batt_text));
+        items = (batt_text *)batt_arena_alloc(arena, count * sizeof(batt_text), alignof(batt_text));
         for (size_t i = 0; i < count; i++) {
             items[i] = batt_arena_copy_text(arena, names[i], strlen(names[i]));
             free(names[i]);
         }
-        out.ptr = items;
+        batt_arena_record_slice_span(arena, items, count * sizeof(batt_text));
     }
+    *out = (batt_slice_hdr_text){ .ptr = items, .len = count, .cap = count };
     free((void *)names);
     return (batt_fs_DirListResult){
         .tag = batt_fs_DirListResult_tag_Ok,

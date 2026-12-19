@@ -7,23 +7,16 @@ use util.list(T = i64) as i64_list
 use util.list(T = text) as text_list
 
 fn extract_raw_mods(prog: checker.CheckedProgram) -> loader.Module[] {
-    let first_mod = prog.modules.first() else {
-        let empty: loader.Module[] = new []
-        return empty
+    let out: mut loader.Module[] = new [; prog.modules.len()]
+    for m in prog.modules {
+        out.#push(m.mod_ast)
     }
-    let out: mut loader.Module[] = new [first_mod.mod_ast; prog.modules.len()]
-    for i, m in prog.modules {
-        out[i] = m.mod_ast
-    }
-    return out[0:prog.modules.len()]
+    return out
 }
 
 fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
     let empty_u: UseMapEntry[] = new []
     let empty_r: RenameEntry[] = new []
-    let dummy_sv: ScopeVar = ScopeVar { name: "", typ: void_t(), scope_level: 0 }
-    let dummy_he: HelperEntry = HelperEntry { key: "", typ: void_t() }
-    let dummy_so: SliceOpEntry = SliceOpEntry { op: "", macro_name: "", type_id: -1 }
     return new Emitter {
         prog: prog,
         raw_mods: extract_raw_mods(prog),
@@ -35,29 +28,25 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         cur_ret_can_be_none: false,
         in_refined_pred: false,
         refined_self_type: void_t(),
-        vars: new [dummy_sv; 64],
-        var_cnt: 0,
+        vars: new [; 64],
         scope_level: 0,
         renames: empty_r,
         match_seq: 0,
         arena_seq: 0,
-        arena_marks: new text_list.make(16, ""),
-        loop_arena_depths: new i64_list.make(16, 0),
-        new_helpers: new [dummy_he; 32],
-        new_helper_cnt: 0,
-        keep_helpers: new [dummy_he; 32],
-        keep_helper_cnt: 0,
-        inspect_helpers: new [dummy_he; 32],
-        inspect_helper_cnt: 0,
-        opt_helpers: new [dummy_he; 16],
-        opt_helper_cnt: 0,
-        slice_op_helpers: new [dummy_so; 32],
-        slice_op_cnt: 0,
-        embed_helpers: new i64_list.make(16, 0),
+        arena_marks: new text_list.make(),
+        loop_arena_depths: new i64_list.make(),
+        new_helpers: new [; 32],
+        keep_helpers: new [; 32],
+        inspect_helpers: new [; 32],
+        opt_helpers: new [; 16],
+        local_type_ids: new [],
+        local_slice_ops: new [; 32],
+        embed_helpers: new i64_list.make(),
+        embed_bytes_helpers: new i64_list.make(),
         in_anon_fn: false,
         anon_fn_seq: 0,
         anon_fns: sb.with_cap(256),
-        fnval_thunks: new i64_list.make(8, 0),
+        fnval_thunks: new i64_list.make(),
         cur_indent: "    ",
         pre_stmts: sb.make(),
         in_no_contracts_guard: false,
@@ -200,8 +189,8 @@ fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
     self->cur_func_id = fi_idx
     self->cur_ret_type = fi.sig.return_type
     self->cur_ret_can_be_none = fi.sig.can_be_none
-    self->arena_marks = new text_list.make(16, "")
-    self->loop_arena_depths = new i64_list.make(16, 0)
+    self->arena_marks = new text_list.make()
+    self->loop_arena_depths = new i64_list.make()
     self->match_seq = 0
     self->arena_seq = 0
     self->pre_stmts = sb.make()
@@ -412,7 +401,6 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
     }
 
     em->#emit_opt_helpers(#b)
-    em->#emit_slice_op_helpers(#b)
     b->#push_text(body_buf->to_text())
     return b->to_text()
 }
@@ -432,7 +420,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
     // 1. Public types of this module (opaque types: forward decl + keep prototypes only)
-    let mut non_opaque_pub: i64_list.List = i64_list.make(16, 0)
+    let mut non_opaque_pub: i64_list.List = i64_list.make()
     for tid in m.pub_type_ids {
         let nt: checker.NamedType = prog.types[tid]
         if nt.is_opaque {
@@ -447,7 +435,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
             non_opaque_pub.#push(tid)
         }
     }
-    emit_named_type_group(#b, prog.types, non_opaque_pub.slice())
+    emit_named_type_group(#b, prog.types, non_opaque_pub.slice(), true)
 
     // 2. Refined type predicate helpers & struct constructors for non-opaque public types
     let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
@@ -486,7 +474,6 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
         }
     }
     em->#emit_opt_helpers(#b)
-    em->#emit_slice_op_helpers(#b)
     em->#emit_embed_helpers(#b)
     b->#push_text(pred_buf->to_text())
     b->#push_text(proto_buf->to_text())
@@ -516,7 +503,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
 
     // Private types + opaque public type bodies of this module
     let priv_tids: i64[] = private_type_ids(m.all_type_ids, m.pub_type_ids)
-    let mut src_tids: i64_list.List = i64_list.make(16, 0)
+    let mut src_tids: i64_list.List = i64_list.make()
     for tid in m.pub_type_ids {
         if prog.types[tid].is_opaque {
             src_tids.#push(tid)
@@ -526,7 +513,8 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
         src_tids.#push(tid)
     }
     let src_tid_slice: i64[] = src_tids.slice()
-    emit_named_type_group(#b, prog.types, src_tid_slice)
+    em->local_type_ids = src_tid_slice
+    emit_named_type_group(#b, prog.types, src_tid_slice, false)
     let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
     for tid in src_tid_slice {
         let nt: checker.NamedType = prog.types[tid]
@@ -607,7 +595,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     }
 
     em->#emit_opt_helpers(#b)
-    em->#emit_slice_op_helpers(#b)
+    em->#emit_local_slice_ops(#b)
     em->#emit_embed_helpers(#b)
     b->#push_text(pred_buf->to_text())
     b->#push_text(fwd_buf->to_text())
@@ -632,7 +620,8 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
     // Main-only types, refined predicates, struct constructors
-    emit_named_type_group(#b, prog.types, prog.main_type_ids)
+    em->local_type_ids = prog.main_type_ids
+    emit_named_type_group(#b, prog.types, prog.main_type_ids, false)
     let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
     for tid in prog.main_type_ids {
         let nt: checker.NamedType = prog.types[tid]
@@ -682,7 +671,7 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     }
 
     em->#emit_opt_helpers(#b)
-    em->#emit_slice_op_helpers(#b)
+    em->#emit_local_slice_ops(#b)
     em->#emit_embed_helpers(#b)
     b->#push_text(pred_buf->to_text())
     b->#push_text(fwd_buf->to_text())

@@ -7,11 +7,7 @@ struct batt_m_util__strbuf_StrBuf {
     batt_mut_slice_u8 data;
     int64_t used;
 };
-
-#ifndef _BATT_OPT_i64
-#define _BATT_OPT_i64
-typedef struct batt_opt_i64 { bool ok; int64_t value; } batt_opt_i64;
-#endif
+BATT_DEFINE_OPT(m_util__strbuf_StrBuf, batt_m_util__strbuf_StrBuf)
 
 static void batt_m_util__strbuf_fn_ensure_cap(batt_arena *arena, batt_m_util__strbuf_StrBuf *b, int64_t add);
 static bool batt_m_util__strbuf_fn_is_ws(batt_arena *arena, uint8_t b);
@@ -35,25 +31,44 @@ static batt_m_util__strbuf_StrBuf _batt_keep_m_util__strbuf_StrBuf(batt_arena *a
 }
 
 static batt_mut_slice_u8 _batt_keep_mslice_u8(batt_arena *arena, batt_keep_map *map, batt_mut_slice_u8 val) {
-    if (val.len == 0 || !batt_arena_in_active_lane(arena, val.ptr)) { return val; }
-    const batt_slice_span *sp = batt_arena_find_slice_span(arena, val.ptr);
-    const uint8_t *base = val.ptr;
-    size_t full_len = val.len;
+    if (!batt_arena_in_active_lane(arena, val)) { return val; }
+    void *existing_hdr = batt_keep_map_get(map, val, 0);
+    if (existing_hdr != nullptr) { return (batt_mut_slice_u8)existing_hdr; }
+    batt_slice_hdr_u8 *nh = BATT_ARENA_KEEP_NEW(arena, batt_slice_hdr_u8);
+    batt_keep_map_put(arena, map, val, 0, nh);
+    if (val->cap == 0 || val->ptr == nullptr) {
+        *nh = (batt_slice_hdr_u8){ .ptr = nullptr, .len = 0, .cap = 0 };
+        return nh;
+    }
+    if (!batt_arena_in_active_lane(arena, val->ptr)) {
+        *nh = (batt_slice_hdr_u8){ .ptr = val->ptr, .len = val->len, .cap = val->cap };
+        return nh;
+    }
+    const batt_slice_span *sp = batt_arena_find_slice_span(arena, val->ptr);
+    const uint8_t *base = val->ptr;
+    size_t full_cap = val->cap;
     size_t off = 0;
     if (sp != nullptr) {
         base = (const uint8_t *)sp->base;
-        full_len = sp->size / sizeof(uint8_t);
-        off = (size_t)(val.ptr - base);
+        full_cap = sp->size / sizeof(uint8_t);
+        off = (size_t)(val->ptr - base);
     }
-    void *existing = batt_keep_map_get(map, base, full_len);
-    if (existing != nullptr) { return (batt_mut_slice_u8){ .ptr = (uint8_t *)existing + off, .len = val.len }; }
-    uint8_t *p = (uint8_t *)batt_arena_keep_alloc(arena, full_len * sizeof(uint8_t), alignof(uint8_t));
-    batt_arena_record_keep_slice_span(arena, p, full_len * sizeof(uint8_t));
-    batt_keep_map_put(arena, map, base, full_len, p);
-    for (size_t i = 0; i < full_len; i++) {
-        p[i] = _batt_keep_u8(arena, map, base[i]);
+    void *existing = batt_keep_map_get(map, base, full_cap);
+    uint8_t *p = nullptr;
+    if (existing != nullptr) {
+        p = (uint8_t *)existing;
+    } else {
+        size_t bytes = full_cap * sizeof(uint8_t);
+        p = (uint8_t *)batt_arena_keep_alloc(arena, bytes, alignof(uint8_t));
+        memset(p, 0, bytes);
+        batt_arena_record_keep_slice_span(arena, p, bytes);
+        batt_keep_map_put(arena, map, base, full_cap, p);
     }
-    return (batt_mut_slice_u8){ .ptr = p + off, .len = val.len };
+    for (size_t i = 0; i < val->len; i++) {
+        p[off + i] = _batt_keep_u8(arena, map, val->ptr[i]);
+    }
+    *nh = (batt_slice_hdr_u8){ .ptr = p + off, .len = val->len, .cap = val->cap };
+    return nh;
 }
 
 static uint8_t _batt_keep_u8(batt_arena *, batt_keep_map *, uint8_t val) {
@@ -209,7 +224,7 @@ batt_text batt_m_util__strbuf_StrBuf_to_text(batt_arena *arena, const batt_m_uti
         }
     }
     {
-        batt_text _batt_result = batt_mut_u8_slice_to_text(arena, _batt_mut_slice_sub_u8(self->data, INT64_C(0), true, self->used, __FILE__, __LINE__));
+        batt_text _batt_result = batt_mut_u8_slice_to_text(arena, _batt_mut_slice_sub_u8(arena, self->data, INT64_C(0), true, self->used, __FILE__, __LINE__));
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT((batt_text_len(_batt_result) == batt_m_util__strbuf_StrBuf_len(arena, self)), "ensures failed: to_text");
 #endif
@@ -290,10 +305,10 @@ batt_text batt_m_util__strbuf_path_trim_ext(batt_arena *, batt_text p) {
 
 static void batt_m_util__strbuf_fn_ensure_cap(batt_arena *arena, batt_m_util__strbuf_StrBuf *b, int64_t add) {
     int64_t need = batt_add_i64(b->used, add);
-    if (need <= (int64_t)b->data.len) {
+    if (need <= (int64_t)b->data->len) {
         return;
     }
-    int64_t next_cap = (int64_t)b->data.len;
+    int64_t next_cap = (int64_t)b->data->len;
     if (next_cap < INT64_C(16)) {
         next_cap = INT64_C(16);
     }

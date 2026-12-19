@@ -689,7 +689,7 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
         if !p.name.eq("_") {
             self->#declare_var(p.pos, VarInfo {
                 name: p.name, typ: sig.effect_params[i], is_mut: false, is_param: true,
-                decl_depth: 0, val_depth: 0, scope_level: 1,
+                decl_depth: 0, val_depth: 0, write_depth: 0, scope_level: 1,
             })
         }
     }
@@ -697,7 +697,7 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
         if !p.name.eq("_") {
             self->#declare_var(p.pos, VarInfo {
                 name: p.name, typ: sig.pure_params[j], is_mut: false, is_param: true,
-                decl_depth: 0, val_depth: 0, scope_level: 1,
+                decl_depth: 0, val_depth: 0, write_depth: 0, scope_level: 1,
             })
         }
     }
@@ -792,14 +792,11 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
     self->cur_mod_idx = -1
     self->cur_allow_platform = true
 
-    let mut rts: rtype_list.List = rtype_list.make(8, dummy_refined_decl())
-    let zpos: diag.Pos = diag.make_pos("", 0, 0)
-    let mut fshs: fnshape_list.List = fnshape_list.make(8, ast.FnShapeDecl { pos: zpos, name: "", sig: dummy_ast_sig() })
-    let ef: ast.FieldDecl[] = new []
-    let mut sts: struct_list.List = struct_list.make(8, ast.StructDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", fields: ef })
-    let ee: ast.Enumerator[] = new []
-    let mut ens: enum_list.List = enum_list.make(8, ast.EnumDecl { pos: zpos, is_impl: false, is_opaque: false, is_sealed: false, name: "", items: ee })
-    let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
+    let mut rts: rtype_list.List = rtype_list.make()
+    let mut fshs: fnshape_list.List = fnshape_list.make()
+    let mut sts: struct_list.List = struct_list.make()
+    let mut ens: enum_list.List = enum_list.make()
+    let mut cyc_ids: i64_list.List = i64_list.make()
 
     // Pass 1: declare type names
     for decl in eff.file.decls {
@@ -948,7 +945,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     self->#set_uses(hf.uses)
     if self->has_err { return }
 
-    let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
+    let mut cyc_ids: i64_list.List = i64_list.make()
 
     // 1. Declare header types
     for ht in hf.types {
@@ -1417,7 +1414,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     self->#set_uses(sf.uses)
     if self->has_err { return }
 
-    let mut cyc_ids: i64_list.List = i64_list.make(16, 0)
+    let mut cyc_ids: i64_list.List = i64_list.make()
     for st in sf.types {
         let _ = self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) else { return }
     }

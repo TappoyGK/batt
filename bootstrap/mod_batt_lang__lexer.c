@@ -30,24 +30,13 @@ struct batt_m_batt_lang__lexer_IndentScanRes {
     batt_text indent;
     batt_m_util__diag_Diag err;
 };
+BATT_DEFINE_OPT(m_batt_lang__lexer_StrScanRes, batt_m_batt_lang__lexer_StrScanRes)
+BATT_DEFINE_OPT(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
+BATT_DEFINE_OPT(m_batt_lang__lexer_IndentScanRes, batt_m_batt_lang__lexer_IndentScanRes)
 
-#ifndef _BATT_OPT_i64
-#define _BATT_OPT_i64
-typedef struct batt_opt_i64 { bool ok; int64_t value; } batt_opt_i64;
-#endif
-
-#ifndef _BATT_OP_new_fill_m_batt_lang__lexer_InterpFrame
-#define _BATT_OP_new_fill_m_batt_lang__lexer_InterpFrame
 BATT_DEFINE_NEW_SLICE_FILL(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
-#endif
-#ifndef _BATT_OP_mut_get_m_batt_lang__lexer_InterpFrame
-#define _BATT_OP_mut_get_m_batt_lang__lexer_InterpFrame
 BATT_DEFINE_MUT_SLICE_GET(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
-#endif
-#ifndef _BATT_OP_mut_set_m_batt_lang__lexer_InterpFrame
-#define _BATT_OP_mut_set_m_batt_lang__lexer_InterpFrame
 BATT_DEFINE_MUT_SLICE_SET(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
-#endif
 
 static bool batt_m_batt_lang__lexer_fn_is_letter(batt_arena *arena, uint8_t b);
 static bool batt_m_batt_lang__lexer_fn_is_digit(batt_arena *arena, uint8_t b);
@@ -195,8 +184,7 @@ batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_lex(batt_arena *arena,
         return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("source code must be valid UTF-8")) } };
     }
     int64_t n = batt_text_len(src);
-    batt_m_batt_lang__token_Token dummy_tok = (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_Eof, .lit = BATT_TEXT(""), .pos = _batt_call_fn_batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0), __FILE__, __LINE__) };
-    batt_m_util__list__T_batt_lang__token_Token_List tokens = _batt_call_fn_batt_m_util__list__T_batt_lang__token_Token_make(arena, INT64_C(128), dummy_tok, __FILE__, __LINE__);
+    batt_m_util__list__T_batt_lang__token_Token_List tokens = batt_m_util__list__T_batt_lang__token_Token_make(arena);
     int64_t line = INT64_C(1);
     int64_t col = INT64_C(1);
     int64_t i = INT64_C(0);
@@ -456,8 +444,8 @@ batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_lex(batt_arena *arena,
             line = sr.next_line;
             col = sr.next_col;
             if (sr.hit_interp) {
-                if (interp_depth == (int64_t)interp_stack.len) {
-                    int64_t nc = batt_mul_i64((int64_t)interp_stack.len, INT64_C(2));
+                if (interp_depth == (int64_t)interp_stack->len) {
+                    int64_t nc = batt_mul_i64((int64_t)interp_stack->len, INT64_C(2));
                     batt_mut_slice_m_batt_lang__lexer_InterpFrame next_is = _batt_new_slice_fill_m_batt_lang__lexer_InterpFrame(arena, empty_frame, nc, __FILE__, __LINE__);
                     {
                         int64_t _batt_e_0 = interp_depth;

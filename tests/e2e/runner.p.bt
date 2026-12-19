@@ -102,7 +102,7 @@ impl fn Ctx.#make_sys_pkg(cli: mut cli.Cli*, fs: mut fs.Fs*; dir: text, entry_fi
 }
 
 impl fn Ctx.#run_batt(proc: mut proc.Proc*; args: text[]) -> proc.ProcOutput {
-    let mut argv: text_list.List = text_list.make(args.len() + 1, "")
+    let mut argv: text_list.List = text_list.make()
     argv.#push(self->batt)
     for a in args {
         argv.#push(a)

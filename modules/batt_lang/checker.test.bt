@@ -1090,3 +1090,258 @@ test "checker: -> T or none and slice/text errors" {
         }
         """, "cannot be bound to a local variable")
 }
+
+test "checker: fixed-cap slice and sub-slice arena safety errors" {
+    expect_sys_err("new_cap_no_type", """
+        platform sys
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let _ = new [; 4]
+            return 0
+        }
+        """, "requires an explicit mut slice type")
+
+    expect_sys_err("new_cap_ro", """
+        platform sys
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let _: i64[] = new [; 4]
+            return 0
+        }
+        """, "requires a mut slice type")
+
+    expect_sys_err("new_cap_non_i64", """
+        platform sys
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let _: mut i64[] = new [; true]
+            return 0
+        }
+        """, "slice capacity must be i64")
+
+    expect_sys_err("push_ro", """
+        platform sys
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let xs: i64[] = new [1, 2]
+            xs.#push(3)
+            return 0
+        }
+        """, "cannot call '#push' on read-only slice")
+
+    expect_sys_err("push_no_hash", """
+        platform sys
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let xs: mut i64[] = new [; 4]
+            xs.push(1)
+            return 0
+        }
+        """, "must be called with '#'")
+
+    expect_sys_err("pop_ro", """
+        platform sys
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let xs: i64[] = new [1, 2]
+            let _ = xs.#pop() or 0
+            return 0
+        }
+        """, "cannot call '#pop' on read-only slice")
+
+    expect_sys_err("sub_slice_in_contract", """
+        platform sys
+        fn f(xs: i64[]) -> i64
+            requires xs[0:1].len() == 1
+        {
+            return xs[0]
+        }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
+        """, "slice sub-slicing is not allowed inside a contract")
+
+    expect_sys_err("arena_sub_slice_index_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            arena {
+                let sub: mut Holder[] = outer[0:1]
+                sub[0] = Holder { ptr: new Node { val: 9 } }
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot store arena-local value into outer slice without 'keep'")
+
+    expect_sys_err("arena_sub_slice_push_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            arena {
+                let sub: mut Holder[] = outer[0:1]
+                let _ = sub.#pop() else { return 1 }
+                sub.#push(Holder { ptr: new Node { val: 9 } })
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot store arena-local value into outer slice without 'keep'")
+
+    expect_sys_err("arena_sub_slice_call_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        fn mutate(s: mut Holder[]) {
+            s[0] = Holder { ptr: new Node { val: 7 } }
+        }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            arena {
+                let sub: mut Holder[] = outer[0:1]
+                mutate(#sub)
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot pass outer mutable argument containing references into a call inside an 'arena' block")
+
+    expect_sys_err("arena_sub_slice_struct_field_push_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        struct Wrap { s: mut Holder[] }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            arena {
+                let w: Wrap = Wrap { s: outer[0:1] }
+                let _ = w.s.#pop() else { return 1 }
+                w.s.#push(Holder { ptr: new Node { val: 9 } })
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot store arena-local value into outer slice without 'keep'")
+
+    expect_sys_err("arena_sub_slice_ptr_field_index_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        struct Wrap { s: mut Holder[] }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            arena {
+                let wp: mut Wrap* = new Wrap { s: outer[0:1] }
+                wp->s[0] = Holder { ptr: new Node { val: 9 } }
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot store arena-local value into outer pointer field without 'keep'")
+
+    expect_sys_err("arena_sub_slice_new_slice_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        struct Wrap { s: mut Holder[] }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            arena {
+                let ws: mut Wrap[] = new [Wrap { s: outer[0:1] }]
+                ws[0].s[0] = Holder { ptr: new Node { val: 9 } }
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot store arena-local value into outer target without 'keep'")
+
+    expect_sys_err("arena_sub_slice_keep_nested_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            arena {
+                let mut kept_sub: mut Holder[] = new []
+                arena {
+                    kept_sub = keep outer[0:1]
+                }
+                kept_sub[0] = Holder { ptr: new Node { val: 9 } }
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot store arena-local value into outer slice without 'keep'")
+
+    expect_sys_err("arena_sub_slice_variant_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        enum OptSub { None, Some(mut Holder[]) }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            arena {
+                let sub: mut Holder[] = outer[0:1]
+                let o: OptSub = OptSub.Some(#sub)
+                let OptSub.Some(s2) = o else { return 1 }
+                s2[0] = Holder { ptr: new Node { val: 9 } }
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot store arena-local value into outer slice without 'keep'")
+
+    expect_sys_err("arena_sub_slice_method_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        struct Wrap { s: mut Holder[] }
+        fn Wrap.#corrupt() {
+            self->s[0] = Holder { ptr: new Node { val: 9 } }
+        }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            arena {
+                let mut w: Wrap = Wrap { s: outer[0:1] }
+                w.#corrupt()
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot call mutating method on outer receiver containing references inside an 'arena' block")
+
+    expect_sys_err("arena_sub_slice_ptr_field_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        struct WrapPtr { p: mut Holder* }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer_ws: mut WrapPtr[] = new [WrapPtr { p: new Holder { ptr: new Node { val: 1 } } }]
+            arena {
+                let sub: mut WrapPtr[] = outer_ws[0:1]
+                let hp: mut Holder* = sub[0].p
+                hp->ptr = new Node { val: 9 }
+            }
+            return outer_ws[0].p->ptr->val
+        }
+        """, "cannot store arena-local value into outer pointer field without 'keep'")
+
+    expect_sys_err("arena_sub_slice_deref_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        struct WrapPtr { p: mut Holder* }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer_ws: mut WrapPtr[] = new [WrapPtr { p: new Holder { ptr: new Node { val: 1 } } }]
+            arena {
+                let sub: mut WrapPtr[] = outer_ws[0:1]
+                *(sub[0].p) = Holder { ptr: new Node { val: 9 } }
+            }
+            return outer_ws[0].p->ptr->val
+        }
+        """, "cannot store arena-local value into outer pointer without 'keep'")
+
+    expect_sys_err("arena_sub_slice_for_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        struct Wrap { s: mut Holder[] }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            let outer_ws: mut Wrap[] = new [Wrap { s: outer }]
+            arena {
+                for w in outer_ws[0:1] {
+                    w.s[0] = Holder { ptr: new Node { val: 9 } }
+                }
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot store arena-local value into outer target without 'keep'")
+}

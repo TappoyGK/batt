@@ -646,12 +646,7 @@ impl fn lex(filename: text, src: text) -> LexResult {
     }
 
     let n: i64 = src.len()
-    let dummy_tok: token.Token = token.Token {
-        kind: token.Kind.Eof,
-        lit: "",
-        pos: diag.make_pos("", 0, 0),
-    }
-    let mut tokens: tok_list.List = tok_list.make(128, dummy_tok)
+    let mut tokens: tok_list.List = tok_list.make()
     let mut line: i64 = 1
     let mut col: i64 = 1
     let mut i: i64 = 0
