@@ -619,3 +619,83 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     b->#push_text(func_buf->to_text())
     return b->to_text()
 }
+
+impl fn emit_test_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> text {
+    let b: mut sb.StrBuf* = sb.with_cap(8192)
+    b->#push_line("#include <stdio.h>")
+    b->#push_line("#include <stdlib.h>")
+    b->#push_line("#include <unistd.h>")
+    b->#push_line("#include <sys/wait.h>")
+    b->#push_text("#include ")
+    b->#push_byte('"')
+    b->#push_c_escaped(plat_header)
+    b->#push_byte('"')
+    b->#push_line("")
+
+    let emitted_inc: mut text[] = new [""; prog.modules.len() + 1]
+    let emitted_cnt: mut i64* = new 0
+    for ti in prog.tests {
+        if ti.module_idx >= 0 && ti.module_idx < prog.modules.len() {
+            emit_include_if_new(#b, prog.modules[ti.module_idx].name, #emitted_inc, #emitted_cnt)
+        }
+    }
+    b->#push_byte('\n')
+    push_synthetic_line(#b, emit_lines, "<batt test runner>")
+
+    b->#push_line("typedef struct {")
+    b->#push_line("    bool is_smoke;")
+    b->#push_line("    const char *name;")
+    b->#push_line("    const char *file;")
+    b->#push_line("    int64_t line;")
+    b->#push_line("    void (*fn)(batt_arena *);")
+    b->#push_line("} batt_test_case;")
+    b->#push_byte('\n')
+    b->#push_line("static const batt_test_case batt_tests[] = {")
+    for ti in prog.tests {
+        let mut sm: text = "false"
+        if ti.is_smoke {
+            sm = "true"
+        }
+        b->#push_text("    { #{sm}, \"")
+        b->#push_c_escaped(ti.name)
+        b->#push_text("\", \"")
+        b->#push_c_escaped(ti.file)
+        b->#push_line("\", INT64_C(#{ti.line}), #{ti.cname} },")
+    }
+    b->#push_line("};")
+    b->#push_byte('\n')
+    b->#push_line("int main() {")
+    b->#push_line("    size_t n = sizeof(batt_tests) / sizeof(batt_tests[0]);")
+    b->#push_line("    size_t passed = 0;")
+    b->#push_line("    size_t failed = 0;")
+    b->#push_line("    for (size_t i = 0; i < n; i++) {")
+    b->#push_line("        const batt_test_case tc = batt_tests[i];")
+    b->#push_line("        const char *kind = tc.is_smoke ? \"smoke\" : \"test\";")
+    b->#push_line("        fflush(stdout);")
+    b->#push_line("        fflush(stderr);")
+    b->#push_line("        pid_t pid = fork();")
+    b->#push_line("        if (pid < 0) {")
+    b->#push_line("            fprintf(stderr, \"error: fork failed\\n\");")
+    b->#push_line("            return 1;")
+    b->#push_line("        }")
+    b->#push_line("        if (pid == 0) {")
+    b->#push_line("            batt_arena arena = batt_arena_init_growable(65536);")
+    b->#push_line("            tc.fn(&arena);")
+    b->#push_line("            batt_arena_destroy(&arena);")
+    b->#push_line("            _exit(0);")
+    b->#push_line("        }")
+    b->#push_line("        int status = 0;")
+    b->#push_line("        while (waitpid(pid, &status, 0) < 0) {}")
+    b->#push_line("        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {")
+    b->#push_line("            printf(\"  PASS [%-5s] %s\\n\", kind, tc.name);")
+    b->#push_line("            passed++;")
+    b->#push_line("        } else {")
+    b->#push_line("            printf(\"  FAIL [%-5s] %s (%s:%lld)\\n\", kind, tc.name, tc.file, (long long)tc.line);")
+    b->#push_line("            failed++;")
+    b->#push_line("        }")
+    b->#push_line("    }")
+    b->#push_line("    printf(\"\\nSummary: %zu passed, %zu failed\\n\", passed, failed);")
+    b->#push_line("    return failed == 0 ? 0 : 1;")
+    b->#push_line("}")
+    return b->to_text()
+}

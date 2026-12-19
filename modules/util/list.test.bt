@@ -1,0 +1,40 @@
+use list(T = i64) as i64_list
+use list(T = text) as text_list
+
+fn assert_i64_slice_sum(xs: i64[], want: i64) {
+    let mut sum: i64 = 0
+    for x in xs {
+        sum = sum + x
+    }
+    assert sum == want, "sum mismatch: got #{sum}, want #{want}"
+}
+
+test "list: push, grow, drop, slice" {
+    let mut xs: i64_list.List = i64_list.make(2, 0)
+    xs.#push(10)
+    xs.#push(20)
+    xs.#push(30)
+    assert xs.len() == 3
+    assert_i64_slice_sum(xs.slice(), 60)
+    xs.#drop()
+    assert xs.len() == 2
+    assert_i64_slice_sum(xs.slice(), 30)
+}
+
+test "list: text list" {
+    let mut ts: text_list.List = text_list.make(2, "")
+    ts.#push("alpha")
+    ts.#push("beta")
+    let s: text[] = ts.slice()
+    assert s.len() == 2
+    assert s[0].eq("alpha")
+    assert s[1].eq("beta")
+}
+
+smoke "list: allocate and push many elements" {
+    let mut xs: i64_list.List = i64_list.make(1, 0)
+    for i in 0..<64 {
+        xs.#push(i)
+    }
+    let _ = xs.slice()
+}

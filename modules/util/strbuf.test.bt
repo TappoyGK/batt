@@ -1,0 +1,24 @@
+test "strbuf: push and to_text" {
+    let b: mut StrBuf* = make()
+    b->#push_text("hello")
+    b->#push_byte(' ')
+    b->#push_text("batt")
+    assert b->len() == 10
+    assert b->to_text().eq("hello batt")
+}
+
+test "strbuf: path helpers" {
+    assert path_join("a/b", "c.bt").eq("a/b/c.bt")
+    assert path_join("a/b/", "c.bt").eq("a/b/c.bt")
+    assert path_dir("a/b/c.bt").eq("a/b")
+    assert path_base("a/b/c.bt").eq("c.bt")
+    assert text_trim("  hi \t\n").eq("hi")
+}
+
+smoke "strbuf: repeated growth" {
+    let b: mut StrBuf* = with_cap(4)
+    for i in 0..<100 {
+        b->#push_text("item_#{i},")
+    }
+    let _ = b->to_text()
+}

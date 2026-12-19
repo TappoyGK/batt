@@ -11,6 +11,7 @@ static void batt_fn_print_usage(batt_arena *arena, batt_cli_Cli *cli) {
         "  check    type-check and validate a batt package\n"
         "  build    compile a batt app package to an executable\n"
         "  run      compile and run a batt app package\n"
+        "  test     compile and run unit tests (*.test.bt) in a batt package\n"
         "  emit     emit generated C23 sources (-o <dir>) or platform header\n"
         "  version  print batt version"
     ));
@@ -51,6 +52,9 @@ int64_t batt_app_main(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt
     }
     if (batt_text_eq(name, BATT_TEXT("run"))) {
         return _batt_call_fn_batt_m_cmd_run(arena, cli, fs, proc, env, argc, __FILE__, __LINE__);
+    }
+    if (batt_text_eq(name, BATT_TEXT("test"))) {
+        return _batt_call_fn_batt_m_cmd_test_cmd(arena, cli, fs, proc, env, argc, __FILE__, __LINE__);
     }
     batt_cli_Cli_eprintln(arena, cli, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("error: unknown command '"), name, BATT_TEXT("'") }, 3));
     batt_fn_print_usage(arena, cli);

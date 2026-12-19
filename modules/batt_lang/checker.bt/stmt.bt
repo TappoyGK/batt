@@ -1226,6 +1226,33 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 self->#fail(s.pos, "call statement expression must be a call")
             }
         }
+        ast.Stmt.Assert(s) => {
+            if !self->cur_in_test_file {
+                self->#fail(s.pos, "assert statement is only allowed in '.test.bt' files")
+                return
+            }
+            if let ast.Expr.Bool(bl) = *s.cond {
+                if bl.value {
+                    self->#fail(s.pos, "assert true is redundant; use 'smoke' for tests without assertions")
+                    return
+                }
+            }
+            let cr: ExprRes = self->#check_expr(s.cond)
+            if self->has_err { return }
+            if !type_compatible(self->types[0:self->type_cnt], cr.typ, value_type(self->bool_id)) {
+                self->#fail(ast.expr_pos(*s.cond), "assert condition must be bool")
+                return
+            }
+            if s.has_msg {
+                let mr: ExprRes = self->#check_expr(s.msg)
+                if self->has_err { return }
+                if !type_compatible(self->types[0:self->type_cnt], mr.typ, value_type(self->text_id)) {
+                    self->#fail(ast.expr_pos(*s.msg), "assert message must be text")
+                    return
+                }
+            }
+            self->#mark_func_has_assert(self->cur_func_id)
+        }
         ast.Stmt.Return(s) => {
             let mut cur_sig: ResolvedSig = self->funcs[self->cur_func_id].sig
             if self->in_anon_fn {

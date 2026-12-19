@@ -926,6 +926,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             }
             self->#check_call_args(call, fi.sig)
             if self->has_err { return empty_expr_res() }
+            self->#record_test_call_edge(fid)
             if !fi.sig.has_return {
                 return empty_expr_res()
             }
@@ -955,6 +956,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                                 }
                                 self->#check_call_args(call, fi.sig)
                                 if self->has_err { return empty_expr_res() }
+                                self->#record_test_call_edge(fid)
                                 if !fi.sig.has_return {
                                     return empty_expr_res()
                                 }
@@ -1132,6 +1134,9 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             }
             self->#check_call_args(call, op.sig)
             if self->has_err { return empty_expr_res() }
+            if op.func_id >= 0 {
+                self->#record_test_call_edge(op.func_id)
+            }
             if nt.kind == TypeKind.Effect {
                 self->#mark_eff_used(sel.x)
             }

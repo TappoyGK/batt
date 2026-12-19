@@ -133,6 +133,13 @@ struct HeaderFile {
     func_sigs: FuncSigDecl[],
 }
 
+struct TestDecl {
+    pos: diag.Pos,
+    is_smoke: bool,
+    name: text,
+    body: Block*,
+}
+
 // SourceFile (.bt)
 struct SourceFile {
     filename: text,
@@ -144,6 +151,7 @@ struct SourceFile {
     structs: StructDecl[],
     enums: EnumDecl[],
     funcs: FuncDecl[],
+    tests: TestDecl[],
 }
 
 // EffectFile (.effect.bt) & PlatformFile (.platform.bt)
@@ -320,6 +328,13 @@ struct ReturnStmt {
     value: OptExpr,
 }
 
+struct AssertStmt {
+    pos: diag.Pos,
+    cond: Expr*,
+    has_msg: bool,
+    msg: Expr*,
+}
+
 enum Stmt {
     Let(LetStmt),
     LetElse(LetElseStmt),
@@ -334,6 +349,7 @@ enum Stmt {
     Continue(diag.Pos),
     Call(CallStmt),
     Return(ReturnStmt),
+    Assert(AssertStmt),
 }
 
 // Expressions

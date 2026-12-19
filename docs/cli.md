@@ -17,6 +17,7 @@ batt <command> [options] [dir|batt.toml] [-- <args>...]
 | `check [dir]` | パッケージおよび依存グラフの字句・構文・型・エフェクト分離・網羅性・アリーナ寿命を検査する（Clang は起動しない） |
 | `build [dir]` | アプリパッケージを C23 へ変換し、プラットフォーム実装・`[build]` 設定と合わせて Clang でコンパイル・リンクする |
 | `run [dir]` | `build` した実行ファイルをそのまま実行する。`--` 以降の引数を実行ファイルへ渡す |
+| `test [dir]` | パッケージ配下の `*.test.bt`（直下および `tests/` 配下）を自動発見し、テストランナーをビルド・実行する（`lib` / `app` 両対応） |
 | `emit [dir\|file.effect.bt]` | `app` パッケージからは分割 C23 ファイル群（`-o <dir>` 必須）、`platform` パッケージからはプラットフォーム共通 C ヘッダ、`effect` パッケージまたは `.effect.bt` からはエフェクト共通 C ヘッダを出力する |
 | `version` | バージョンを表示する |
 
@@ -52,6 +53,14 @@ batt <command> [options] [dir|batt.toml] [-- <args>...]
 
 `build` と同様に一時バイナリを生成して実行する。`--` 以降の引数はそのままアプリケーションの実行バイナリへ渡される。終了コードは実行したアプリケーションの終了コードを返す。
 
+### `test`
+
+| オプション | 説明 |
+| --- | --- |
+| `-j <N>` | 分割 C ユニットの並列コンパイル数を指定する（省略時は CPU コア数） |
+
+パッケージ直下および `tests/` 配下の `*.test.bt` を収集し、テストごとに独立したアリーナ＋プロセス分離で実行する。`kind = "lib"` パッケージもプラットフォーム宣言なしでそのままテストできる。全件通過時は終了コード 0、1 件以上失敗時は終了コード 1 を返す。
+
 ### `emit`
 
 | オプション | 説明 |
@@ -69,6 +78,11 @@ batt check examples/hello
 
 # ビルドして実行（-- 以降はアプリへの引数）
 batt run examples/loc -- compiler
+
+# 単体テストの実行（lib / app パッケージ）
+batt test modules/util
+batt test modules/batt_lang
+batt test examples/loc
 
 # バイナリを出力（全検査あり / 契約のみ無効化 / 全検査無効化）
 batt build -o ./tmp/batt compiler

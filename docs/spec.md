@@ -71,11 +71,11 @@ identifier = letter { letter | digit } .
 次のキーワードは予約されており、識別子として使用できない。
 
 ```text
-arena     as        break     continue  effect    else      embed     ensures
-entry     enum      false     fn        fnshape   for       if        impl
-in        keep      let       match     mut       new       opaque    param
-platform  requires  result    return    sealed    self      struct    true
-type      use       where     while
+arena     as        assert    break     continue  effect    else      embed
+ensures   entry     enum      false     fn        fnshape   for       if
+impl      in        keep      let       match     mut       new       opaque
+param     platform  requires  result    return    sealed    self      smoke
+struct    test      true      type      use       where     while
 ```
 
 ### 演算子と区切り記号
@@ -535,7 +535,7 @@ let add = fn(a: i64, b: i64) -> i64 { return a + b }
 文は実行の制御を表す。ブロック内の文は記述順に実行される。
 
 ```ebnf
-Statement = LetStmt | LetElseStmt | AssignStmt | IfStmt | WhileStmt | ForStmt | MatchStmt | ArenaStmt | BreakStmt | ContinueStmt | CallStmt | ReturnStmt .
+Statement = LetStmt | LetElseStmt | AssignStmt | IfStmt | WhileStmt | ForStmt | MatchStmt | ArenaStmt | BreakStmt | ContinueStmt | CallStmt | ReturnStmt | AssertStmt .
 ```
 
 ### 変数宣言（`let` 文）
@@ -681,7 +681,9 @@ ReturnStmt = "return" [ Expression ] .
 SourceFile     = [ PlatformClause newline ] { UseDecl newline } { SourceDecl newline } .
 HeaderFile     = [ PlatformClause newline ] { TypeParamDecl newline } { UseDecl newline } { HeaderDecl newline } .
 TypeParamDecl  = "param" TypeName .
-SourceDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FunctionDecl | MethodDecl .
+SourceDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FunctionDecl | MethodDecl | TestDecl .
+TestDecl       = ( "test" | "smoke" ) string_lit Block .
+AssertStmt     = "assert" Expression [ "," Expression ] .
 HeaderDecl     = RefinedTypeDecl | HeaderStructDecl | HeaderEnumDecl | FuncSigDecl | MethodSigDecl .
 FuncSigDecl    = "fn" identifier Signature [ newline ContractList ] .
 PlatformClause = "platform" PlatformName .
@@ -706,6 +708,19 @@ ExternCDecl    = "extern" "C" "{" raw_c_code "}" .
 - **`platform` 節**: `.p.bt` / `.ph.bt` では `platform <name>` の記述が必須であり、アプリの `batt.toml` で指定したプラットフォーム名と一致しなければならない。`.bt` / `.h.bt` では `platform` 節を記述できない。
 
 実行の制御権はプラットフォームにある。プラットフォームは入口関数を呼び出すたびに既定のアリーナおよび実引数を用意し、関数が戻ると制御を受け取る。入口関数の呼び出し条件、順序、回数、引数と戻り値の意味、およびプログラムの終了条件はすべてプラットフォームが定める。
+
+### 単体テスト（`.test.bt` / `test` / `smoke` / `assert`）
+
+- **テストファイル（`*.test.bt`）**: パッケージディレクトリ直下および `<pkg>/tests/` 配下の `*.test.bt` ファイルは単体テスト専用であり、通常の `batt build` / `run` / `check` / `emit` からは読み込まれない。`batt test` 実行時のみ自動発見・コンパイル・実行される。`.test.bt` は純粋ファイルであり `platform` 節は記述できない。
+- **可視性（ホワイトボックス / ブラックボックス）**:
+  - パッケージ直下の `<mod>.test.bt` で、同一ディレクトリに純粋モジュール `<mod>.h.bt`（かつ `param` 宣言なし）が存在する場合、そのファイルは `<mod>` モジュール内部扱い（ホワイトボックステスト）となり、非公開関数・非公開型・`sealed` / `opaque` 型の中身にも直接アクセスできる。
+  - それ以外の `*.test.bt`（同名モジュールがないファイル、`param` モジュール向けテスト、`tests/*.test.bt`）は通常の `use` 経由のブラックボックステストとなる。
+- **`test` / `smoke` / `assert` の静的制約**:
+  - `test "名前" { ... }` および `smoke "名前" { ... }` は `.test.bt` ファイル内でのみ宣言できる。
+  - `assert cond`（または `assert cond, msg`）は `.test.bt` ファイル内（`test` 本体またはヘルパー関数）でのみ記述できる。`cond` は `bool` 型、`msg` は `text` 型でなければならない。定数リテラル `assert true` は無意味な検証としてコンパイル時エラーとなる。
+  - `test` は本体または呼び出す `.test.bt` 内ヘルパー関数に **1 つ以上の `assert` を含むこと** が必須である（`assert` がない場合はコンパイル時エラー）。
+  - `smoke` は本体および呼び出すヘルパー関数に **`assert` を一切含まないこと** が必須であり、契約違反（`requires` / `ensures` / `where`）や境界エラーで落ちずに完走することだけを検証する。
+- **実行モデル**: 各 `test` / `smoke` は独立したアリーナおよびプロセス分離（`fork` / `waitpid`）で実行されるため、1 件が `assert` 失敗や契約違反で終了しても残りのテストはすべて実行され、最後に全体の集計が報告される。
 
 ## 未決事項
 

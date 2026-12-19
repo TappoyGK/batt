@@ -589,6 +589,163 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
     return 0
 }
 
+impl fn compile_tests_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: mut env.Env*; opts: BuildOpts, out_path: text, tmp_dir: text) -> i64 {
+    let manifest.GraphResult.Ok(graph) = project.load_graph_io(#fs; opts.target) else {
+        manifest.GraphResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let project.LoadTestAppResult.Ok(app) = project.load_tests_from_graph(#cli, #fs; graph) else {
+        project.LoadTestAppResult.Empty => {
+            cli->#println("0 passed, 0 failed (no test files found)")
+            return -1
+        }
+        project.LoadTestAppResult.Err => {
+            return 1
+        }
+    }
+    let checker.CheckResult.Ok(prog) = checker.check_program(app.pf, app.effects, app.mods, app.sf, app.embeds) else {
+        checker.CheckResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+    }
+    if prog.tests.len() == 0 {
+        cli->#println("0 passed, 0 failed (no tests found)")
+        return -1
+    }
+    if project.write_embed_assets(#cli, #fs; tmp_dir, app.embeds) != 0 {
+        return 1
+    }
+
+    let rt_code: text = codegen.emit_runtime_only_header(true)
+    let fs.IoStatus.Ok = fs->#write_file(sb.path_join(tmp_dir, "_batt_runtime.h"), rt_code) else {
+        cli->#eprintln("error: failed to write runtime header")
+        return 1
+    }
+    let hdr_name: text = "_batt_test.h"
+    let plat_hdr_name: text = "_batt_plat.h"
+    let hdr_code: text = "#pragma once\n#include \"_batt_runtime.h\"\n"
+    let plat_hdr_code: text = codegen.emit_platform_header(prog, hdr_name, true)
+    let fs.IoStatus.Ok = fs->#write_file(sb.path_join(tmp_dir, hdr_name), hdr_code) else {
+        cli->#eprintln("error: failed to write test header")
+        return 1
+    }
+    let fs.IoStatus.Ok = fs->#write_file(sb.path_join(tmp_dir, plat_hdr_name), plat_hdr_code) else {
+        cli->#eprintln("error: failed to write platform header")
+        return 1
+    }
+    let mod_hdr_codes: mut text[] = new [""; prog.modules.len()]
+    for mhi, pm in prog.modules {
+        let mh_name: text = "mod_#{pm.name}.h"
+        let mh_code: text = codegen.emit_module_header(prog, plat_hdr_name, mhi, true)
+        mod_hdr_codes[mhi] = mh_code
+        let fs.IoStatus.Ok = fs->#write_file(sb.path_join(tmp_dir, mh_name), mh_code) else {
+            cli->#eprintln("error: failed to write module header")
+            return 1
+        }
+    }
+
+    let osn: text = env->os_name()
+    let manifest.FlagsResult.Ok(flags) = project.resolve_graph_build_flags_io(#proc; app.graph, osn) else {
+        manifest.FlagsResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let cache_dir: text = resolve_cache_dir(#fs, #env;)
+    if cache_dir.len() == 0 {
+        cli->#eprintln("error: failed to create build cache directory")
+        return 1
+    }
+    let mut hdr_hash: HashState = make_hash()
+    hdr_hash.#update_text("batt_test_obj_v1")
+    hdr_hash.#update_text(osn)
+    if opts.no_contracts { hdr_hash.#update_text("NC") }
+    if opts.unchecked { hdr_hash.#update_text("UC") }
+    for cf in flags.cflags {
+        hdr_hash.#update_text(cf)
+    }
+    hdr_hash.#update_text(rt_code)
+    hdr_hash.#update_text(hdr_code)
+
+    let mut plat_base_hash: HashState = hdr_hash
+    plat_base_hash.#update_text(plat_hdr_code)
+    for emb in app.embeds {
+        plat_base_hash.#update_text(emb.bundle_name)
+        plat_base_hash.#update_text(emb.content)
+    }
+
+    let mut objs: text_list.List = text_list.make(16, "")
+    let queue: mut CompileQueue* = make_compile_queue(proc->pid())
+
+    for mi, pm in prog.modules {
+        let used: mut bool[] = new [false; prog.modules.len()]
+        used[mi] = true
+        let owner_pkg: text = pm.mod_ast.pkg_name
+        let owner_binds: loader.TypeParamBind[] = pm.mod_ast.type_binds
+        for tb in owner_binds {
+            mark_mod_by_canon(prog, app.mods, tb.target_mod, #used)
+        }
+        mark_mod_deps(prog, app.mods, owner_pkg, owner_binds, pm.mod_ast.header.uses, #used)
+        for sf in pm.mod_ast.files {
+            mark_mod_deps(prog, app.mods, owner_pkg, owner_binds, sf.uses, #used)
+        }
+        let mut mod_hash: HashState = plat_base_hash
+        for di, is_used in used {
+            if is_used {
+                mod_hash.#update_text(mod_hdr_codes[di])
+            }
+        }
+        let mod_c: text = codegen.emit_module_source(prog, plat_hdr_name, mi, true)
+        let unit_name: text = "mod_#{pm.name}"
+        let obj: text = prepare_unit_cached(#cli, #fs; #queue, cache_dir, tmp_dir, unit_name, mod_c, "", mod_hash)
+        if obj.len() == 0 {
+            return 1
+        }
+        objs.#push(obj)
+    }
+
+    let mut main_hash: HashState = plat_base_hash
+    for ti in prog.tests {
+        if ti.module_idx >= 0 && ti.module_idx < mod_hdr_codes.len() {
+            main_hash.#update_text(mod_hdr_codes[ti.module_idx])
+        }
+    }
+    let main_c: text = codegen.emit_test_main_source(prog, plat_hdr_name, true)
+    let main_obj: text = prepare_unit_cached(#cli, #fs; #queue, cache_dir, tmp_dir, "test_main", main_c, "", main_hash)
+    if main_obj.len() == 0 {
+        return 1
+    }
+    objs.#push(main_obj)
+
+    if run_compile_jobs(#cli, #fs, #proc; queue, tmp_dir, opts, flags.cflags) != 0 {
+        return 1
+    }
+
+    let mut argv: text_list.List = text_list.make(16, "")
+    argv.#push("clang")
+    for obj in objs.slice() {
+        argv.#push(obj)
+    }
+    for lf in flags.ldflags {
+        argv.#push(lf)
+    }
+    argv.#push("-o")
+    argv.#push(out_path)
+    let res: proc.ProcOutput = proc->#exec(argv.slice())
+    if res.exit_code != 0 {
+        if res.err.len() > 0 {
+            cli->#eprint(res.err)
+        } else {
+            cli->#eprintln("error: clang link failed")
+        }
+        return 1
+    }
+    return 0
+}
+
 impl fn cleanup_tmp_dir(cli: mut cli.Cli*, fs: mut fs.Fs*; tmp_dir: text) {
     let fs.IoStatus.Ok = fs->#remove_all(tmp_dir) else {
         cli->#eprintln("warning: failed to remove temporary directory #{tmp_dir}")

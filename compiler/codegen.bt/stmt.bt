@@ -875,6 +875,24 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
             b->#push_line("#{indent}#{er.code};")
         }
+        ast.Stmt.Assert(s) => {
+            let cond: EmittedExpr = self->#emit_expr(s.cond)
+            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
+            b->#push_line("#{indent}if (!(#{strip_outer_parens(cond.code)})) {")
+            let inner: text = "#{indent}    "
+            if s.has_msg {
+                let mr: EmittedExpr = self->#emit_expr(s.msg)
+                b->#push_line("#{inner}batt_text _batt_amsg = #{mr.code};")
+                b->#push_text("#{inner}batt_assert_fail(\"")
+                b->#push_c_escaped(s.pos.file)
+                b->#push_line("\", #{s.pos.line}, (const char *)_batt_amsg.ptr, _batt_amsg.len);")
+            } else {
+                b->#push_text("#{inner}batt_assert_fail(\"")
+                b->#push_c_escaped(s.pos.file)
+                b->#push_line("\", #{s.pos.line}, \"\", 0);")
+            }
+            b->#push_line("#{indent}}")
+        }
         ast.Stmt.Return(s) => {
             let mut has_ens: bool = false
             let mut ret_t: checker.Type = self->cur_ret_type

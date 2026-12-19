@@ -11,6 +11,7 @@ use util.list(T = loader.SourceEntry) as src_entry_list
 use util.list(T = loader.ModuleSource) as mod_src_list
 use util.list(T = loader.EmbedAsset) as embed_list
 use util.list(T = loader.LoadedEffect) as eff_list
+use util.list(T = ast.UseDecl) as use_list
 
 struct GraphBuilder {
     visiting: text_list.List,
@@ -161,7 +162,7 @@ impl fn resolve_graph_build_flags_io(proc: mut proc.Proc*; g: manifest.PackageGr
 }
 
 fn is_pure_source_name(name: text) -> bool {
-    return name.ends_with(".bt") && !name.ends_with(".h.bt") && !name.ends_with(".ph.bt") && !name.ends_with(".p.bt") && !name.ends_with(".platform.bt") && !name.ends_with(".effect.bt")
+    return name.ends_with(".bt") && !name.ends_with(".test.bt") && !name.ends_with(".h.bt") && !name.ends_with(".ph.bt") && !name.ends_with(".p.bt") && !name.ends_with(".platform.bt") && !name.ends_with(".effect.bt")
 }
 
 fn scan_dir_modules(fs: mut fs.Fs*; dir: text, out: mut mod_src_list.List*) {
@@ -410,6 +411,239 @@ impl fn load_app_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.P
         effects: effects,
         mods: mods,
         embeds: embeds,
+    })
+}
+
+struct DiscoveredTest {
+    path: text,
+    name: text,
+    in_root: bool,
+}
+
+fn collect_test_files_in_dir(fs: mut fs.Fs*; dir: text, in_root: bool, out_paths: mut text_list.List*, out_names: mut text_list.List*, out_in_root: mut text_list.List*) {
+    let fs.PathKind.Dir = fs->stat(dir) else {
+        return
+    }
+    let fs.DirListResult.Ok(entries) = fs->#list_dir(dir) else {
+        return
+    }
+    for ent_name in entries {
+        if ent_name.ends_with(".test.bt") {
+            let fp: text = sb.path_join(dir, ent_name)
+            if let fs.PathKind.File = fs->stat(fp) {
+                out_paths->#push(fp)
+                out_names->#push(ent_name)
+                if in_root {
+                    out_in_root->#push("1")
+                } else {
+                    out_in_root->#push("0")
+                }
+            }
+        }
+    }
+}
+
+fn append_source_entry(entries: loader.SourceEntry[], extra: loader.SourceEntry) -> loader.SourceEntry[] {
+    let n: i64 = entries.len()
+    let out: mut loader.SourceEntry[] = new [extra; n + 1]
+    for i, e in entries {
+        out[i] = e
+    }
+    out[n] = extra
+    return out
+}
+
+impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.PackageGraph*) -> LoadTestAppResult {
+    let root_m: manifest.Manifest = graph->root()
+    let paths_l: mut text_list.List* = new text_list.make(16, "")
+    let names_l: mut text_list.List* = new text_list.make(16, "")
+    let in_root_l: mut text_list.List* = new text_list.make(16, "")
+    collect_test_files_in_dir(#fs; root_m.dir, true, #paths_l, #names_l, #in_root_l)
+    collect_test_files_in_dir(#fs; sb.path_join(root_m.dir, "tests"), false, #paths_l, #names_l, #in_root_l)
+
+    let t_paths: text[] = paths_l->slice()
+    let t_names: text[] = names_l->slice()
+    let t_in_root: text[] = in_root_l->slice()
+    if t_paths.len() == 0 {
+        return LoadTestAppResult.Empty
+    }
+
+    let base_sources: loader.ModuleSource[] = collect_graph_module_sources(#fs; graph)
+    let empty_se: loader.SourceEntry[] = new []
+    let dummy_ms: loader.ModuleSource = loader.ModuleSource {
+        pkg_dir: "",
+        mod_name: "",
+        bh_path: "",
+        bh_src: "",
+        has_impl: false,
+        impl_is_dir: false,
+        impl_path: "",
+        impl_files: empty_se,
+    }
+    let mut mod_sources_buf: mut loader.ModuleSource[] = new [dummy_ms; base_sources.len() + t_paths.len()]
+    for i, ms in base_sources {
+        mod_sources_buf[i] = ms
+    }
+    let mut ms_cnt: i64 = base_sources.len()
+
+    let zpos: diag.Pos = diag.make_pos("", 0, 0)
+    let empty_uta: ast.UseTypeArg[] = new []
+    let dummy_u: ast.UseDecl = ast.UseDecl { pos: zpos, pkg_name: "", name: "", args: empty_uta, alias: "" }
+    let mut root_uses: use_list.List = use_list.make(16, dummy_u)
+    let mut used_mod_names: text_list.List = text_list.make(16, "")
+    let mut bb_seq: i64 = 0
+
+    for ti, tpath in t_paths {
+        let tname: text = t_names[ti]
+        let in_root: bool = t_in_root[ti].eq("1")
+        let fs.ReadResult.Ok(tsrc) = fs->#read_file(tpath) else {
+            fs.ReadResult.NotFound => {
+                cli->#eprintln(diag.format(diag.make(diag.make_pos(tpath, 0, 0), "test file not found")))
+                return LoadTestAppResult.Err
+            }
+            fs.ReadResult.IoError => {
+                cli->#eprintln(diag.format(diag.make(diag.make_pos(tpath, 0, 0), "failed to read test file")))
+                return LoadTestAppResult.Err
+            }
+        }
+        let mut attached_wb: bool = false
+        if in_root {
+            let mod_name: text = tname[0:tname.len() - 8]
+            for mi in 0..<base_sources.len() {
+                let ms: loader.ModuleSource = mod_sources_buf[mi]
+                if ms.pkg_dir.eq(root_m.dir) && ms.mod_name.eq(mod_name) && ms.bh_path.ends_with(".h.bt") && !ms.bh_path.ends_with(".ph.bt") {
+                    let parser.ParseHeaderResult.Ok(hf) = parser.parse_header(ms.bh_path, ms.bh_src) else {
+                        parser.ParseHeaderResult.Err(d) => {
+                            cli->#eprintln(diag.format(d))
+                            return LoadTestAppResult.Err
+                        }
+                    }
+                    if hf.type_params.len() == 0 {
+                        mod_sources_buf[mi] = loader.ModuleSource {
+                            pkg_dir: ms.pkg_dir,
+                            mod_name: ms.mod_name,
+                            bh_path: ms.bh_path,
+                            bh_src: ms.bh_src,
+                            has_impl: true,
+                            impl_is_dir: true,
+                            impl_path: ms.impl_path,
+                            impl_files: append_source_entry(ms.impl_files, loader.SourceEntry { path: tpath, content: tsrc }),
+                        }
+                        if !contains_str(used_mod_names.slice(), mod_name) {
+                            used_mod_names.#push(mod_name)
+                            root_uses.#push(ast.UseDecl {
+                                pos: diag.make_pos(tpath, 1, 1),
+                                pkg_name: "",
+                                name: mod_name,
+                                args: empty_uta,
+                                alias: mod_name,
+                            })
+                        }
+                        attached_wb = true
+                        break
+                    }
+                }
+            }
+        }
+        if !attached_wb {
+            let syn_name: text = "_batt_test_#{bb_seq}"
+            bb_seq = bb_seq + 1
+            let one_ent: loader.SourceEntry[] = new [loader.SourceEntry { path: tpath, content: tsrc }]
+            mod_sources_buf[ms_cnt] = loader.ModuleSource {
+                pkg_dir: root_m.dir,
+                mod_name: syn_name,
+                bh_path: sb.path_join(root_m.dir, "#{syn_name}.h.bt"),
+                bh_src: "",
+                has_impl: true,
+                impl_is_dir: false,
+                impl_path: tpath,
+                impl_files: one_ent,
+            }
+            ms_cnt = ms_cnt + 1
+            root_uses.#push(ast.UseDecl {
+                pos: diag.make_pos(tpath, 1, 1),
+                pkg_name: "",
+                name: syn_name,
+                args: empty_uta,
+                alias: syn_name,
+            })
+        }
+    }
+
+    let empty_t: ast.RefinedTypeDecl[] = new []
+    let empty_fsh: ast.FnShapeDecl[] = new []
+    let empty_s: ast.StructDecl[] = new []
+    let empty_e: ast.EnumDecl[] = new []
+    let empty_fn: ast.FuncDecl[] = new []
+    let empty_td: ast.TestDecl[] = new []
+    let dummy_sf: ast.SourceFile = ast.SourceFile {
+        filename: "<batt test>",
+        platform_pos: zpos,
+        platform_name: "",
+        uses: root_uses.slice(),
+        types: empty_t,
+        fn_shapes: empty_fsh,
+        structs: empty_s,
+        enums: empty_e,
+        funcs: empty_fn,
+        tests: empty_td,
+    }
+    let empty_pu: ast.UseDecl[] = new []
+    let empty_pe: ast.EntryDecl[] = new []
+    let dummy_pf: ast.PlatformFile = ast.PlatformFile {
+        filename: "<batt test>",
+        uses: empty_pu,
+        entries: empty_pe,
+    }
+    let empty_effs: loader.LoadedEffect[] = new []
+    let loader.LoadResult.Ok(mods) = loader.load(dummy_sf, graph, mod_sources_buf[0:ms_cnt]) else {
+        loader.LoadResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return LoadTestAppResult.Err
+        }
+    }
+    let loader.EmbedSpecResult.Ok(specs) = loader.collect_embed_specs(dummy_sf, mods, root_m.dir) else {
+        loader.EmbedSpecResult.Err(d) => {
+            cli->#eprintln(diag.format(d))
+            return LoadTestAppResult.Err
+        }
+    }
+    let dummy_emb: loader.EmbedAsset = loader.EmbedAsset {
+        pkg_name: "",
+        rel_path: "",
+        bundle_name: "",
+        is_empty: true,
+        is_valid_utf8: true,
+        content: "",
+    }
+    let mut emb_list: embed_list.List = embed_list.make(8, dummy_emb)
+    for idx, spec in specs {
+        let full_path: text = sb.path_join(spec.pkg_dir, spec.rel_path)
+        let fs.ReadResult.Ok(emb_content) = fs->#read_file(full_path) else {
+            fs.ReadResult.NotFound => {
+                cli->#eprintln(diag.format(diag.make(spec.pos, "embedded file not found: '#{spec.rel_path}'")))
+                return LoadTestAppResult.Err
+            }
+            fs.ReadResult.IoError => {
+                cli->#eprintln(diag.format(diag.make(spec.pos, "failed to read embedded file: '#{spec.rel_path}'")))
+                return LoadTestAppResult.Err
+            }
+        }
+        let loader.EmbedAssetResult.Ok(asset) = loader.build_embed_asset(idx, spec, emb_content) else {
+            loader.EmbedAssetResult.Err(d) => {
+                cli->#eprintln(diag.format(d))
+                return LoadTestAppResult.Err
+            }
+        }
+        emb_list.#push(asset)
+    }
+    return LoadTestAppResult.Ok(LoadedApp {
+        graph: graph,
+        sf: dummy_sf,
+        pf: dummy_pf,
+        effects: empty_effs,
+        mods: mods,
+        embeds: emb_list.slice(),
     })
 }
 

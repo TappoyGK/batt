@@ -1,0 +1,22 @@
+test "lang: white-box is_bootstrap_path" {
+    assert is_bootstrap_path("bootstrap/main.c")
+    assert is_bootstrap_path("repo/bootstrap/mod_a.h")
+    assert !is_bootstrap_path("compiler/main.p.bt")
+}
+
+test "lang: detect file types and comment styles" {
+    assert to_index(detect("foo.bt")) == to_index(Lang.Batt)
+    assert to_index(detect("bootstrap/main.c")) == to_index(Lang.Bootstrap)
+    assert to_index(detect("effects/cli/impl/cli.c")) == to_index(Lang.C)
+    assert to_index(detect("tests/run_tests.sh")) == to_index(Lang.Shell)
+    assert to_index(detect("Makefile")) == to_index(Lang.Makefile)
+    assert to_index(detect("compiler/batt.toml")) == to_index(Lang.Toml)
+    assert has_slash_comment(Lang.Batt)
+    assert has_hash_comment(Lang.Shell)
+    assert has_hash_comment(Lang.Makefile)
+    assert !has_hash_comment(Lang.Batt)
+}
+
+smoke "lang: detect unknown extension" {
+    let _ = detect("README.txt")
+}

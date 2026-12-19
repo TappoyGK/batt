@@ -15,6 +15,7 @@ typedef struct batt_m_batt_lang__checker_EntryInfo batt_m_batt_lang__checker_Ent
 typedef struct batt_m_batt_lang__checker_FuncInfo batt_m_batt_lang__checker_FuncInfo;
 typedef struct batt_m_batt_lang__checker_EffectInfo batt_m_batt_lang__checker_EffectInfo;
 typedef struct batt_m_batt_lang__checker_ModuleInfo batt_m_batt_lang__checker_ModuleInfo;
+typedef struct batt_m_batt_lang__checker_TestInfo batt_m_batt_lang__checker_TestInfo;
 typedef struct batt_m_batt_lang__checker_CheckedProgram batt_m_batt_lang__checker_CheckedProgram;
 typedef enum batt_m_batt_lang__checker_TypeKind : int32_t {
     batt_m_batt_lang__checker_TypeKind_Bool = 0,
@@ -40,6 +41,7 @@ BATT_DECLARE_SLICE(m_batt_lang__checker_EntryInfo, batt_m_batt_lang__checker_Ent
 BATT_DECLARE_SLICE(m_batt_lang__checker_FuncInfo, batt_m_batt_lang__checker_FuncInfo)
 BATT_DECLARE_SLICE(m_batt_lang__checker_EffectInfo, batt_m_batt_lang__checker_EffectInfo)
 BATT_DECLARE_SLICE(m_batt_lang__checker_ModuleInfo, batt_m_batt_lang__checker_ModuleInfo)
+BATT_DECLARE_SLICE(m_batt_lang__checker_TestInfo, batt_m_batt_lang__checker_TestInfo)
 BATT_DECLARE_SLICE(m_batt_lang__checker_CheckedProgram, batt_m_batt_lang__checker_CheckedProgram)
 BATT_DECLARE_SLICE(m_batt_lang__checker_TypeKind, batt_m_batt_lang__checker_TypeKind)
 BATT_DECLARE_SLICE(m_batt_lang__checker_CheckResult, batt_m_batt_lang__checker_CheckResult)
@@ -132,6 +134,16 @@ struct batt_m_batt_lang__checker_ModuleInfo {
     batt_slice_i64 pub_func_ids;
     batt_slice_i64 all_func_ids;
 };
+struct batt_m_batt_lang__checker_TestInfo {
+    int64_t id;
+    int64_t func_id;
+    int64_t module_idx;
+    bool is_smoke;
+    batt_text name;
+    batt_text file;
+    int64_t line;
+    batt_text cname;
+};
 struct batt_m_batt_lang__checker_CheckedProgram {
     batt_m_batt_lang__ast_PlatformFile platform_file;
     batt_slice_m_batt_lang__checker_EffectInfo effects;
@@ -144,6 +156,7 @@ struct batt_m_batt_lang__checker_CheckedProgram {
     batt_slice_m_batt_lang__checker_FuncInfo funcs;
     batt_slice_i64 main_func_ids;
     batt_slice_m_batt_lang__loader_EmbedAsset embeds;
+    batt_slice_m_batt_lang__checker_TestInfo tests;
 };
 typedef enum batt_m_batt_lang__checker_CheckResult_tag : int32_t {
     batt_m_batt_lang__checker_CheckResult_tag_Ok = 0,

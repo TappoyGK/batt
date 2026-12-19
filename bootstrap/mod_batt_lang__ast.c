@@ -156,6 +156,10 @@ batt_m_util__diag_Pos batt_m_batt_lang__ast_stmt_pos(batt_arena *, batt_m_batt_l
             batt_m_batt_lang__ast_ReturnStmt x = _batt_m_1.data.Return;
             return x.pos;
         }
+        case batt_m_batt_lang__ast_Stmt_tag_Assert: {
+            batt_m_batt_lang__ast_AssertStmt x = _batt_m_1.data.Assert;
+            return x.pos;
+        }
         }
     }
 }

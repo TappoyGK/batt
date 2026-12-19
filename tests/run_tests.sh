@@ -229,14 +229,14 @@ EOF
 
 echo "=== 3. Manifest & Module Loader ==="
 load_out="$("$BATT" load "$ROOT/compiler")"
-assert_contains "load compiler" "$load_out" "platform sys (0.1.0): 44 modules"
+assert_contains "load compiler" "$load_out" "platform sys (0.1.0): 45 modules"
 if grep -rn '^platform ' "$ROOT/compiler/codegen.h.bt" "$ROOT/compiler/codegen.bt" "$ROOT/modules" --include='*.bt'; then
     fail "compiler purity (codegen or modules declares platform)"
 else
     pass "compiler purity (codegen and modules are pure)"
 fi
 assert_contains "load compiler codegen" "$load_out" "  codegen (6 files)"
-assert_contains "load compiler cmd" "$load_out" "  cmd (7 files)"
+assert_contains "load compiler cmd" "$load_out" "  cmd (8 files)"
 
 loc_load_out="$("$BATT" load "$ROOT/examples/loc")"
 assert_contains "load loc" "$loc_load_out" "platform loc (0.1.0): 2 modules"
@@ -2657,6 +2657,129 @@ fn f(n: i64) -> A {
     return A.Ok(0)
 }
 impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cannot propagate arena-local value without 'keep'"
+
+# Unit test runner (batt test: test / smoke / assert, white-box & black-box)
+util_t_out="$("$BATT" test "$ROOT/modules/util")"
+assert_contains "batt test modules/util" "$util_t_out" "Summary: 11 passed, 0 failed"
+bl_t_out="$("$BATT" test "$ROOT/modules/batt_lang")"
+assert_contains "batt test modules/batt_lang" "$bl_t_out" "Summary: 3 passed, 0 failed"
+loc_t_out="$("$BATT" test "$ROOT/examples/loc")"
+assert_contains "batt test examples/loc" "$loc_t_out" "Summary: 3 passed, 0 failed"
+
+# Package with no test files exits 0 cleanly
+empty_t_out="$("$BATT" test "$ROOT/examples/hello")"
+assert_contains "batt test package with no test files" "$empty_t_out" "0 passed, 0 failed (no test files found)"
+
+# Process isolation + failure reporting (test fail + smoke contract fail + subsequent test pass) + tests/ subdir
+mkdir -p "$WORK/ut_iso/tests"
+cat > "$WORK/ut_iso/batt.toml" <<'EOF'
+[package]
+name = "ut_iso"
+version = "0.1.0"
+kind = "lib"
+EOF
+cat > "$WORK/ut_iso/math.h.bt" <<'EOF'
+fn div_pos(a: i64, b: i64) -> i64
+    requires b > 0
+EOF
+cat > "$WORK/ut_iso/math.bt" <<'EOF'
+impl fn div_pos(a: i64, b: i64) -> i64
+    requires b > 0
+{
+    return a / b
+}
+EOF
+cat > "$WORK/ut_iso/tests/iso.test.bt" <<'EOF'
+use math
+
+test "failing assert with message" {
+    assert math.div_pos(10, 2) == 99, "wrong quotient"
+}
+
+smoke "failing smoke on requires violation" {
+    let _ = math.div_pos(10, 0)
+}
+
+test "passing test after failures" {
+    assert math.div_pos(10, 2) == 5
+}
+EOF
+set +e
+iso_out="$("$BATT" test "$WORK/ut_iso" 2>&1)"
+iso_rc=$?
+set -e
+if [ "$iso_rc" -ne 0 ]; then
+    assert_contains "batt test failure isolation summary" "$iso_out" "Summary: 1 passed, 2 failed"
+    assert_contains "batt test failure message printed" "$iso_out" "assertion failed: wrong quotient"
+    assert_contains "batt test smoke contract violation caught" "$iso_out" "FAIL [smoke] failing smoke on requires violation"
+else
+    fail "batt test failure isolation" "expected non-zero exit"
+fi
+
+# Compile-time checks for test / smoke / assert
+check_test_err() {
+    local name="$1" src="$2" want="$3"
+    local d="$WORK/ut_err_${name}"
+    mkdir -p "$d"
+    cat > "$d/batt.toml" <<'EOF'
+[package]
+name = "ut_err"
+version = "0.1.0"
+kind = "lib"
+EOF
+    printf '%s\n' "$src" > "$d/case.test.bt"
+    set +e
+    local out
+    out="$("$BATT" test "$d" 2>&1)"
+    local rc=$?
+    set -e
+    if [ "$rc" -ne 0 ]; then
+        assert_contains "test-err:${name}" "$out" "$want"
+    else
+        fail "test-err:${name}" "expected failure containing '${want}', got exit 0"
+    fi
+}
+
+check_test_err "test_no_assert" 'test "empty" {
+    let x: i64 = 1 + 1
+    let _ = x
+}' "must contain at least one assert"
+
+check_test_err "smoke_direct_assert" 'smoke "bad smoke" {
+    assert 1 == 1
+}' "cannot contain assert"
+
+check_test_err "smoke_transitive_assert" 'fn inner(x: i64) {
+    assert x > 0
+}
+fn outer(x: i64) {
+    inner(x)
+}
+smoke "transitive smoke" {
+    outer(1)
+}' "cannot contain assert"
+
+check_test_err "assert_true_redundant" 'test "redundant" {
+    assert true
+}' "assert true is redundant"
+
+check_test_err "assert_non_bool" 'test "non bool" {
+    assert 42
+}' "assert condition must be bool"
+
+check_test_err "assert_non_text_msg" 'test "non text msg" {
+    assert 1 == 1, 123
+}' "assert message must be text"
+
+check_parse_err "test_outside_test_bt" ".bt" 'test "bad" {
+    assert 1 == 1
+}' "'test' and 'smoke' declarations are only allowed in '.test.bt' files"
+
+check_err "assert_outside_test_bt" 'platform sys
+fn f() {
+    assert 1 == 1
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "assert statement is only allowed in '.test.bt' files"
 
 set +e
 wait "$SEC6_PID"

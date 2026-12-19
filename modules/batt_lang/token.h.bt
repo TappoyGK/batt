@@ -51,6 +51,9 @@ enum Kind {
     Opaque = 44,
     Sealed = 45,
     FnShape = 46,
+    Test = 47,
+    Smoke = 48,
+    Assert = 49,
 
     // Operators and punctuation
     Plus = 50,
