@@ -14,10 +14,6 @@ struct batt_m_batt_lang__manifest_PackageGraph {
     batt_slice_m_batt_lang__manifest_Manifest pkgs;
 };
 
-static batt_m_batt_lang__manifest_BuildConfig batt_m_batt_lang__manifest_fn_empty_build_config(batt_arena *arena);
-static batt_m_util__diag_Diag batt_m_batt_lang__manifest_BuildConfig_apply_key(batt_arena *arena, batt_m_batt_lang__manifest_BuildConfig *self, batt_text filename, int64_t line, batt_text key, batt_m_util__toml_Value val);
-static int64_t batt_m_batt_lang__manifest_fn_find_pkg_idx(batt_arena *arena, batt_slice_m_batt_lang__manifest_Manifest pkgs, int64_t cnt, batt_text name);
-
 #ifndef _BATT_OP_new_fill_m_batt_lang__manifest_DepEntry
 #define _BATT_OP_new_fill_m_batt_lang__manifest_DepEntry
 BATT_DEFINE_NEW_SLICE_FILL(m_batt_lang__manifest_DepEntry, batt_m_batt_lang__manifest_DepEntry)
@@ -66,6 +62,10 @@ BATT_DEFINE_SLICE_GET(m_batt_lang__manifest_Manifest, batt_m_batt_lang__manifest
 #define _BATT_OP_sub_m_batt_lang__manifest_Manifest
 BATT_DEFINE_SLICE_SUB(m_batt_lang__manifest_Manifest, batt_m_batt_lang__manifest_Manifest)
 #endif
+
+static batt_m_batt_lang__manifest_BuildConfig batt_m_batt_lang__manifest_fn_empty_build_config(batt_arena *arena);
+static batt_m_util__diag_Diag batt_m_batt_lang__manifest_BuildConfig_apply_key(batt_arena *arena, batt_m_batt_lang__manifest_BuildConfig *self, batt_text filename, int64_t line, batt_text key, batt_m_util__toml_Value val);
+static int64_t batt_m_batt_lang__manifest_fn_find_pkg_idx(batt_arena *arena, batt_slice_m_batt_lang__manifest_Manifest pkgs, int64_t cnt, batt_text name);
 
 static inline batt_m_batt_lang__manifest_PackageGraph *_batt_new_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_m_batt_lang__manifest_PackageGraph val) {
     batt_m_batt_lang__manifest_PackageGraph *p = BATT_ARENA_NEW(arena, batt_m_batt_lang__manifest_PackageGraph);

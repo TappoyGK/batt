@@ -31,6 +31,19 @@ struct batt_m_batt_lang__lexer_IndentScanRes {
     batt_m_util__diag_Diag err;
 };
 
+#ifndef _BATT_OP_new_fill_m_batt_lang__lexer_InterpFrame
+#define _BATT_OP_new_fill_m_batt_lang__lexer_InterpFrame
+BATT_DEFINE_NEW_SLICE_FILL(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
+#endif
+#ifndef _BATT_OP_mut_get_m_batt_lang__lexer_InterpFrame
+#define _BATT_OP_mut_get_m_batt_lang__lexer_InterpFrame
+BATT_DEFINE_MUT_SLICE_GET(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
+#endif
+#ifndef _BATT_OP_mut_set_m_batt_lang__lexer_InterpFrame
+#define _BATT_OP_mut_set_m_batt_lang__lexer_InterpFrame
+BATT_DEFINE_MUT_SLICE_SET(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
+#endif
+
 static bool batt_m_batt_lang__lexer_fn_is_letter(batt_arena *arena, uint8_t b);
 static bool batt_m_batt_lang__lexer_fn_is_digit(batt_arena *arena, uint8_t b);
 static int64_t batt_m_batt_lang__lexer_fn_utf8_seq_len(batt_arena *arena, batt_text s, int64_t i);
@@ -45,19 +58,6 @@ static batt_m_batt_lang__lexer_IndentScanRes batt_m_batt_lang__lexer_fn_find_mul
 static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_raw_multiline(batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t start_line, batt_m_util__diag_Pos tok_pos);
 static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_multiline_part(batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t start_line, int64_t start_col, batt_m_util__diag_Pos tok_pos, batt_text indent_prefix, bool init_at_line_start, bool init_has_prev_line);
 static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_string_part(batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t line, int64_t start_col, batt_m_util__diag_Pos tok_pos);
-
-#ifndef _BATT_OP_new_fill_m_batt_lang__lexer_InterpFrame
-#define _BATT_OP_new_fill_m_batt_lang__lexer_InterpFrame
-BATT_DEFINE_NEW_SLICE_FILL(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
-#endif
-#ifndef _BATT_OP_mut_get_m_batt_lang__lexer_InterpFrame
-#define _BATT_OP_mut_get_m_batt_lang__lexer_InterpFrame
-BATT_DEFINE_MUT_SLICE_GET(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
-#endif
-#ifndef _BATT_OP_mut_set_m_batt_lang__lexer_InterpFrame
-#define _BATT_OP_mut_set_m_batt_lang__lexer_InterpFrame
-BATT_DEFINE_MUT_SLICE_SET(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
-#endif
 
 #ifdef BATT_NO_CONTRACTS
 static inline int64_t _batt_call_fn_batt_m_batt_lang__lexer_fn_utf8_seq_len(batt_arena *arena, batt_text s, int64_t i, const char *, int) {

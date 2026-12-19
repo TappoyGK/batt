@@ -44,6 +44,7 @@ struct ResolvedSig {
     effect_params: Type[],
     pure_params: Type[],
     has_return: bool,
+    can_be_none: bool,
     return_type: Type,
 }
 

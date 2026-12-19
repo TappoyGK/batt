@@ -352,6 +352,7 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
         effect_params: ep[0:sig.effect_params.len()],
         pure_params: pp[0:sig.pure_params.len()],
         has_return: has_ret,
+        can_be_none: sig.can_be_none,
         return_type: ret_t,
     }
 }

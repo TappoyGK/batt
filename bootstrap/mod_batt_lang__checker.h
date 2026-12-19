@@ -70,6 +70,7 @@ struct batt_m_batt_lang__checker_ResolvedSig {
     batt_slice_m_batt_lang__checker_Type effect_params;
     batt_slice_m_batt_lang__checker_Type pure_params;
     bool has_return;
+    bool can_be_none;
     batt_m_batt_lang__checker_Type return_type;
 };
 struct batt_m_batt_lang__checker_OpInfo {

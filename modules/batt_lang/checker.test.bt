@@ -3,23 +3,6 @@ use util.diag
 use loader
 use parser
 
-fn str_contains(hay: text, needle: text) -> bool {
-    let hlen: i64 = hay.len()
-    let nlen: i64 = needle.len()
-    if nlen == 0 {
-        return true
-    }
-    if nlen > hlen {
-        return false
-    }
-    for i in 0..=(hlen - nlen) {
-        if hay[i:].starts_with(needle) {
-            return true
-        }
-    }
-    return false
-}
-
 fn must_parse_platform(name: text, src: text) -> ast.PlatformFile {
     match parser.parse_platform(name, src) {
         parser.ParsePlatformResult.Ok(pf) => { return pf }
@@ -140,7 +123,7 @@ fn expect_sys_err(label: text, src: text, want: text) {
             assert false, "#{label}: expected check error '#{want}'"
         }
         CheckResult.Err(d) => {
-            assert str_contains(d.message, want), "#{label}: got '#{d.message}', want '#{want}'"
+            assert d.message.contains(want), "#{label}: got '#{d.message}', want '#{want}'"
         }
     }
 }
@@ -168,7 +151,7 @@ fn expect_mod_err(label: text, mod_name: text, h_src: text, b_src: text, main_sr
             assert false, "#{label}: expected check error '#{want}'"
         }
         CheckResult.Err(d) => {
-            assert str_contains(d.message, want), "#{label}: got '#{d.message}', want '#{want}'"
+            assert d.message.contains(want), "#{label}: got '#{d.message}', want '#{want}'"
         }
     }
 }
@@ -198,7 +181,7 @@ fn expect_test_err(label: text, src: text, want: text) {
             assert false, "#{label}: expected test check error '#{want}'"
         }
         CheckResult.Err(d) => {
-            assert str_contains(d.message, want), "#{label}: got '#{d.message}', want '#{want}'"
+            assert d.message.contains(want), "#{label}: got '#{d.message}', want '#{want}'"
         }
     }
 }
@@ -344,7 +327,7 @@ test "checker: types, effects, arena, immutability, contracts, and interpolation
     match check_program(op_pf, new [op_eff], empty_mods, op_sf, empty_embeds) {
         CheckResult.Ok(_) => { assert false, "op_on_non_effect: expected error" }
         CheckResult.Err(d) => {
-            assert str_contains(d.message, "platform operations can only be declared on effect types")
+            assert d.message.contains("platform operations can only be declared on effect types")
         }
     }
 
@@ -368,7 +351,7 @@ test "checker: types, effects, arena, immutability, contracts, and interpolation
     match check_program(pf, effs, new [io_mod], io_main, empty_embeds) {
         CheckResult.Ok(_) => { assert false, "pure bt in p.bt dir: expected error" }
         CheckResult.Err(d) => {
-            assert str_contains(d.message, "undefined module or effect alias 'cli'")
+            assert d.message.contains("undefined module or effect alias 'cli'")
         }
     }
 }
@@ -960,4 +943,150 @@ test "checker: test, smoke, and assert rules" {
             f()
         }
         """, "cannot contain assert")
+}
+
+test "checker: -> T or none and slice/text errors" {
+    expect_test_err("opt_bare_let", """
+        fn f() -> i64 or none { return none }
+        fn g() -> i64 {
+            let x = f()
+            return x
+        }
+        """, "optional return value ('... or none') must be handled")
+
+    expect_test_err("opt_in_arith", """
+        fn f() -> i64 or none { return none }
+        fn g() -> i64 { return f() + 1 }
+        """, "optional return value ('... or none') must be handled")
+
+    expect_test_err("opt_ignored_call", """
+        fn f() -> i64 or none { return none }
+        fn g() { f() }
+        """, "optional return value ('... or none') cannot be ignored")
+
+    expect_test_err("opt_return_none_non_opt", """
+        fn f() -> i64 { return none }
+        """, "cannot return 'none' from a function that does not return '... or none'")
+
+    expect_test_err("opt_question_non_opt_fn", """
+        fn f() -> i64 or none { return none }
+        fn g() -> i64 {
+            let x = f()?
+            return x
+        }
+        """, "cannot use '?' in a function that does not return '... or none'")
+
+    expect_test_err("opt_else_non_diverging", """
+        fn f() -> i64 or none { return none }
+        fn g() -> i64 {
+            let x = f() else {
+                let y: i64 = 1
+            }
+            return x
+        }
+        """, "let ... else block must diverge")
+
+    expect_test_err("opt_or_non_opt_lhs", """
+        fn g() -> i64 { return 1 or 2 }
+        """, "'or' requires an optional ('... or none') expression on the left")
+
+    expect_test_err("opt_or_type_mismatch", """
+        fn f() -> i64 or none { return none }
+        fn g() -> i64 { return f() or "hi" }
+        """, "type mismatch in 'or' expression")
+
+    expect_test_err("opt_if_let_non_opt", """
+        fn g() -> i64 {
+            if let x = 1 {
+                return x
+            }
+            return 0
+        }
+        """, "if let binding requires an optional ('... or none') expression")
+
+    expect_test_err("opt_let_else_non_opt", """
+        fn g() -> i64 {
+            let x = 1 else { return 0 }
+            return x
+        }
+        """, "let ... else requires an optional ('... or none') expression")
+
+    expect_test_err("opt_question_non_opt_expr", """
+        fn g() -> i64 or none {
+            let x = 1?
+            return x
+        }
+        """, "'?' requires an optional ('... or none') expression")
+
+    expect_test_err("opt_none_as_val", """
+        fn g() -> i64 or none {
+            let x = none
+            return x
+        }
+        """, "'none' can only be used in 'return none'")
+
+    expect_test_err("opt_fnshape_mismatch", """
+        fnshape OptFn() -> i64 or none
+        fn plain() -> i64 { return 1 }
+        fn g() -> OptFn { return plain }
+        """, "return type mismatch")
+
+    expect_test_err("opt_slice_first_deep_immut", """
+        struct Box { p: mut i64* }
+        fn g(xs: Box[]) -> Box or none {
+            return xs.first()
+        }
+        """, "cannot read value of type Box containing mutable references through read-only reference")
+
+    expect_test_err("opt_enum_q_in_opt_fn", """
+        enum Res { Ok(i64), Err(text) }
+        fn inner() -> Res { return Res.Err("boom") }
+        fn outer() -> Res or none {
+            let Res.Ok(v) = inner()?
+            return Res.Ok(v)
+        }
+        """, "cannot use '?' in a function that does not return an enum")
+
+    expect_sys_err("opt_let_else_effect_bind", """
+        platform sys
+        fn get_cli(c: mut cli.Cli*;) -> mut cli.Cli* or none {
+            c->#println("")
+            return c
+        }
+        impl fn app_main(c: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let x = get_cli(#c;) else { return 1 }
+            x->#println("hi")
+            return 0
+        }
+        """, "cannot be bound to a local variable")
+
+    expect_sys_err("opt_question_effect_bind", """
+        platform sys
+        fn get_cli(c: mut cli.Cli*;) -> mut cli.Cli* or none {
+            c->#println("")
+            return c
+        }
+        fn wrap(c: mut cli.Cli*;) -> i64 or none {
+            let x = get_cli(#c;)?
+            x->#println("hi")
+            return 0
+        }
+        impl fn app_main(c: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            return wrap(#c;) or 1
+        }
+        """, "cannot be bound to a local variable")
+
+    expect_sys_err("opt_if_let_effect_bind", """
+        platform sys
+        fn get_cli(c: mut cli.Cli*;) -> mut cli.Cli* or none {
+            c->#println("")
+            return c
+        }
+        impl fn app_main(c: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            if let x = get_cli(#c;) {
+                x->#println("hi")
+            }
+            return 0
+        }
+        """, "cannot be bound to a local variable")
 }

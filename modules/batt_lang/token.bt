@@ -52,6 +52,8 @@ impl fn kind_name(k: Kind) -> text {
         Kind.Test => { return "test" }
         Kind.Smoke => { return "smoke" }
         Kind.Trap => { return "trap" }
+        Kind.OrKw => { return "or" }
+        Kind.None => { return "none" }
         Kind.Assert => { return "assert" }
         Kind.Plus => { return "+" }
         Kind.Minus => { return "-" }
@@ -109,7 +111,9 @@ impl fn lookup_ident(s: text) -> Kind {
     if s.eq("match") { return Kind.Match }
     if s.eq("mut") { return Kind.Mut }
     if s.eq("new") { return Kind.New }
+    if s.eq("none") { return Kind.None }
     if s.eq("opaque") { return Kind.Opaque }
+    if s.eq("or") { return Kind.OrKw }
     if s.eq("platform") { return Kind.Platform }
     if s.eq("requires") { return Kind.Requires }
     if s.eq("result") { return Kind.Result }

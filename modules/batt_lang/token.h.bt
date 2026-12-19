@@ -91,6 +91,8 @@ enum Kind {
 
     // Keywords (continued)
     Trap = 82,
+    OrKw = 83,
+    None = 84,
 }
 
 struct Token {

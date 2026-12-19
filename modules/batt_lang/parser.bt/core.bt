@@ -140,6 +140,7 @@ fn dummy_sig(pos: diag.Pos) -> ast.Signature {
         effect_params: ep,
         pure_params: pp,
         return_type: ast.OptTypeExpr.None,
+        can_be_none: false,
     }
 }
 

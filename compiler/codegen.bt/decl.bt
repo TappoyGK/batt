@@ -41,6 +41,7 @@ struct Emitter {
     cur_uses: UseMapEntry[],
     cur_func_id: i64,
     cur_ret_type: checker.Type,
+    cur_ret_can_be_none: bool,
     in_refined_pred: bool,
     refined_self_type: checker.Type,
     vars: mut ScopeVar[],
@@ -57,6 +58,8 @@ struct Emitter {
     keep_helper_cnt: i64,
     inspect_helpers: mut HelperEntry[],
     inspect_helper_cnt: i64,
+    opt_helpers: mut HelperEntry[],
+    opt_helper_cnt: i64,
     slice_op_helpers: mut SliceOpEntry[],
     slice_op_cnt: i64,
     embed_helpers: mut i64_list.List*,
@@ -65,6 +68,7 @@ struct Emitter {
     anon_fns: mut sb.StrBuf*,
     fnval_thunks: mut i64_list.List*,
     cur_indent: text,
+    pre_stmts: mut sb.StrBuf*,
 }
 
 fn void_t() -> checker.Type {
@@ -338,8 +342,52 @@ fn Emitter.is_platform_type_id(tid: i64) -> bool {
     return false
 }
 
+fn Emitter.#flush_pre_stmts(b: mut sb.StrBuf*) {
+    if self->pre_stmts->len() > 0 {
+        b->#push_text(self->pre_stmts->to_text())
+        self->pre_stmts = sb.make()
+    }
+}
+
+fn Emitter.#register_opt_helper(t: checker.Type) -> text {
+    let key: text = type_helper_key(self->prog.types, t)
+    for i in 0..<self->opt_helper_cnt {
+        if self->opt_helpers[i].key.eq(key) {
+            return "batt_opt_#{key}"
+        }
+    }
+    if self->opt_helper_cnt == self->opt_helpers.len() {
+        let nc: i64 = self->opt_helpers.len() * 2
+        let dummy: HelperEntry = HelperEntry { key: "", typ: void_t() }
+        let next: mut HelperEntry[] = new [dummy; nc]
+        for k in 0..<self->opt_helper_cnt {
+            next[k] = self->opt_helpers[k]
+        }
+        self->opt_helpers = next
+    }
+    self->opt_helpers[self->opt_helper_cnt] = HelperEntry { key: key, typ: t }
+    self->opt_helper_cnt = self->opt_helper_cnt + 1
+    return "batt_opt_#{key}"
+}
+
+fn Emitter.#emit_opt_helpers(b: mut sb.StrBuf*) {
+    if self->opt_helper_cnt == 0 {
+        return
+    }
+    for i in 0..<self->opt_helper_cnt {
+        emit_opt_typedef(#b, self->prog.types, self->opt_helpers[i].typ)
+    }
+    b->#push_byte('\n')
+}
+
+fn is_slice_opt_op(op: text) -> bool {
+    return op.eq("first") || op.eq("last") || op.eq("mut_first") || op.eq("mut_last")
+}
+
 fn Emitter.#use_slice_op(op: text, macro_name: text, tid: i64) {
-    if tid <= 3 || self->is_platform_type_id(tid) {
+    if is_slice_opt_op(op) {
+        let _ = self->#register_opt_helper(val_t(tid))
+    } else if tid <= 3 || self->is_platform_type_id(tid) {
         return
     }
     for i in 0..<self->slice_op_cnt {
@@ -393,12 +441,38 @@ fn Emitter.#emit_slice_op_helpers(b: mut sb.StrBuf*) {
     for i in 0..<self->slice_op_cnt {
         let e: SliceOpEntry = self->slice_op_helpers[i]
         let nt: checker.NamedType = self->prog.types[e.type_id]
-        b->#push_line("""
-            #ifndef _BATT_OP_#{e.op}_#{nt.slice_key}
-            #define _BATT_OP_#{e.op}_#{nt.slice_key}
-            #{e.macro_name}(#{nt.slice_key}, #{nt.cname})
-            #endif
-            """)
+        if is_slice_opt_op(e.op) {
+            let opt_ct: text = c_opt_type(self->prog.types, val_t(e.type_id))
+            let mut slice_ct: text = "batt_slice_#{nt.slice_key}"
+            let mut fn_name: text = "_batt_slice_#{e.op}_#{nt.slice_key}"
+            let mut idx_expr: text = "0"
+            if e.op.eq("last") {
+                idx_expr = "s.len - 1"
+            } else if e.op.eq("mut_first") {
+                slice_ct = "batt_mut_slice_#{nt.slice_key}"
+                fn_name = "_batt_mut_slice_first_#{nt.slice_key}"
+            } else if e.op.eq("mut_last") {
+                slice_ct = "batt_mut_slice_#{nt.slice_key}"
+                fn_name = "_batt_mut_slice_last_#{nt.slice_key}"
+                idx_expr = "s.len - 1"
+            }
+            b->#push_line("""
+                #ifndef _BATT_OP_#{e.op}_#{nt.slice_key}
+                #define _BATT_OP_#{e.op}_#{nt.slice_key}
+                static inline #{opt_ct} #{fn_name}(#{slice_ct} s) {
+                    if (s.len == 0) { return (#{opt_ct}){ .ok = false }; }
+                    return (#{opt_ct}){ .ok = true, .value = s.ptr[#{idx_expr}] };
+                }
+                #endif
+                """)
+        } else {
+            b->#push_line("""
+                #ifndef _BATT_OP_#{e.op}_#{nt.slice_key}
+                #define _BATT_OP_#{e.op}_#{nt.slice_key}
+                #{e.macro_name}(#{nt.slice_key}, #{nt.cname})
+                #endif
+                """)
+        }
     }
     b->#push_byte('\n')
 }
@@ -906,6 +980,9 @@ fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64
                         pb->#push_text(c_resolved_type(types, pp))
                     }
                     let ret_c: text = c_resolved_return_type(types, nt.fn_sig)
+                    if nt.fn_sig.can_be_none {
+                        b->#push_line("typedef struct #{ret_c} #{ret_c};")
+                    }
                     b->#push_line("typedef #{ret_c} (*#{nt.cname})(#{pb->to_text()});")
                     b->#push_line("BATT_DECLARE_SLICE(#{nt.slice_key}, #{nt.cname})")
                     emitted_fn[tid] = true
@@ -1002,6 +1079,13 @@ fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64
                     emitted[tid] = true
                 }
             }
+        }
+    }
+
+    for tid in ids {
+        let nt: checker.NamedType = types[tid]
+        if nt.kind == checker.TypeKind.FnShape && nt.fn_sig.can_be_none {
+            emit_opt_typedef(#b, types, nt.fn_sig.return_type)
         }
     }
 
@@ -1187,6 +1271,12 @@ fn Emitter.#emit_refined_pred(b: mut sb.StrBuf*, nt: checker.NamedType) {
     push_line_directive(#b, self->emit_lines, nt.refined_decl.pos.file, nt.refined_decl.pos.line)
     b->#push_line("static inline bool _batt_pred_#{nt.slice_key}(#{fmt_param_decl(base_ct, "self")}) {")
 
+    let saved_ind: text = self->cur_indent
+    let saved_pre: mut sb.StrBuf* = self->pre_stmts
+    let saved_seq: i64 = self->match_seq
+    self->cur_indent = "    "
+    self->pre_stmts = sb.make()
+    self->match_seq = 0
     self->in_refined_pred = true
     self->refined_self_type = val_t(nt.base_id)
     let cond: EmittedExpr = self->#emit_expr(nt.refined_decl.cond)
@@ -1195,6 +1285,10 @@ fn Emitter.#emit_refined_pred(b: mut sb.StrBuf*, nt: checker.NamedType) {
     if self->prog.types[nt.base_id].kind == checker.TypeKind.Refined {
         b->#push_line("    if (!_batt_pred_#{self->prog.types[nt.base_id].slice_key}(self)) { return false; }")
     }
+    self->#flush_pre_stmts(#b)
+    self->cur_indent = saved_ind
+    self->pre_stmts = saved_pre
+    self->match_seq = saved_seq
     b->#push_line("""
             return #{cond.code};
         }
@@ -1291,15 +1385,20 @@ fn build_renames(from_sig: ast.Signature, to_sig: ast.Signature) -> RenameEntry[
 fn Emitter.#emit_contract_list(b: mut sb.StrBuf*, contracts: ast.ContractClause[], want_ensures: bool, at_call_site: bool, label: text, indent: text) {
     for cl in contracts {
         if cl.is_ensures == want_ensures {
+            let saved_ind: text = self->cur_indent
+            self->cur_indent = indent
             let cond: EmittedExpr = self->#emit_expr(cl.cond)
+            self->cur_indent = saved_ind
             let mut kind_s: text = "requires"
             if want_ensures { kind_s = "ensures" }
             if at_call_site {
+                self->#flush_pre_stmts(#b)
                 b->#push_text("#{indent}_BATT_CONTRACT_AT(#{cond.code}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
                 b->#push_line("\", _batt_file, _batt_line);")
             } else {
                 b->#push_line("#ifndef BATT_NO_CONTRACTS")
+                self->#flush_pre_stmts(#b)
                 push_line_directive(#b, self->emit_lines, cl.pos.file, cl.pos.line)
                 b->#push_text("#{indent}_BATT_CONTRACT(#{cond.code}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)

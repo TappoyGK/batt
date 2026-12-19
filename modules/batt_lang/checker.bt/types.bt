@@ -214,7 +214,7 @@ fn sig_equal(a: ResolvedSig, b: ResolvedSig) -> bool {
             return false
         }
     }
-    if a.has_return != b.has_return {
+    if a.has_return != b.has_return || a.can_be_none != b.can_be_none {
         return false
     }
     if a.has_return && !type_equal(a.return_type, b.return_type) {

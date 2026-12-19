@@ -3,23 +3,6 @@ use util.diag
 use manifest
 use parser
 
-fn str_contains(hay: text, needle: text) -> bool {
-    let hlen: i64 = hay.len()
-    let nlen: i64 = needle.len()
-    if nlen == 0 {
-        return true
-    }
-    if nlen > hlen {
-        return false
-    }
-    for i in 0..=(hlen - nlen) {
-        if hay[i:].starts_with(needle) {
-            return true
-        }
-    }
-    return false
-}
-
 fn must_parse_source(name: text, src: text) -> ast.SourceFile {
     match parser.parse_source(name, src) {
         parser.ParseSourceResult.Ok(sf) => { return sf }
@@ -99,7 +82,7 @@ fn expect_load_err(label: text, main_src: text, sources: ModuleSource[], want: t
             assert false, "#{label}: expected load error '#{want}'"
         }
         LoadResult.Err(d) => {
-            assert str_contains(d.message, want), "#{label}: got '#{d.message}', want '#{want}'"
+            assert d.message.contains(want), "#{label}: got '#{d.message}', want '#{want}'"
         }
     }
 }
@@ -147,7 +130,7 @@ test "loader: embed path validation (parent traversal and absolute path)" {
         """)
     match collect_embed_specs(sf_parent, empty_mods, ".") {
         EmbedSpecResult.Ok(_) => { assert false, "expected embed parent error" }
-        EmbedSpecResult.Err(d) => { assert str_contains(d.message, "no leading '/' or '..'") }
+        EmbedSpecResult.Err(d) => { assert d.message.contains("no leading '/' or '..'") }
     }
 
     let sf_abs: ast.SourceFile = must_parse_source("main.p.bt", """
@@ -159,6 +142,6 @@ test "loader: embed path validation (parent traversal and absolute path)" {
         """)
     match collect_embed_specs(sf_abs, empty_mods, ".") {
         EmbedSpecResult.Ok(_) => { assert false, "expected embed abs error" }
-        EmbedSpecResult.Err(d) => { assert str_contains(d.message, "no leading '/' or '..'") }
+        EmbedSpecResult.Err(d) => { assert d.message.contains("no leading '/' or '..'") }
     }
 }

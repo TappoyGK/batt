@@ -7,7 +7,17 @@ use util.list(T = ast.FieldInit) as field_init_list
 use util.list(T = ast.CallArg) as call_arg_list
 
 fn Parser.#parse_expr() -> ast.Expr* {
-    return self->#parse_or()
+    let left: ast.Expr* = self->#parse_or()
+    if !self->has_err && self->cur().kind == token.Kind.OrKw {
+        let tok: token.Token = self->#next()
+        let fb: ast.Expr* = self->#parse_expr()
+        return new ast.Expr.OrElse(ast.OrElseExpr {
+            pos: tok.pos,
+            expr: left,
+            fallback: fb,
+        })
+    }
+    return left
 }
 
 fn Parser.#parse_expr_no_struct_lit() -> ast.Expr* {
@@ -291,6 +301,10 @@ fn Parser.#parse_operand() -> ast.Expr* {
     if tok.kind == token.Kind.Self {
         self->#advance()
         return new ast.Expr.SelfExpr(tok.pos)
+    }
+    if tok.kind == token.Kind.None {
+        self->#advance()
+        return new ast.Expr.NoneLit(tok.pos)
     }
     if tok.kind == token.Kind.Decimal {
         self->#advance()

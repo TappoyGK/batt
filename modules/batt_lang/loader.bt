@@ -655,6 +655,10 @@ fn collect_embed_expr(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, ex
             collect_embed_expr(#ec, pkg_name, pkg_dir, e.left)
             collect_embed_expr(#ec, pkg_name, pkg_dir, e.right)
         }
+        ast.Expr.OrElse(e) => {
+            collect_embed_expr(#ec, pkg_name, pkg_dir, e.expr)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, e.fallback)
+        }
         ast.Expr.Selector(e) => { collect_embed_expr(#ec, pkg_name, pkg_dir, e.x) }
         ast.Expr.Call(e) => {
             collect_embed_expr(#ec, pkg_name, pkg_dir, e.callee)

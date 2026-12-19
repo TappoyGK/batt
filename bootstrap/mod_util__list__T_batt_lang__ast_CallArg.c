@@ -2,7 +2,6 @@
 #include "mod_util__list__T_batt_lang__ast_CallArg.h"
 #include "mod_batt_lang__ast.h"
 
-
 #ifndef _BATT_OP_new_fill_m_batt_lang__ast_CallArg
 #define _BATT_OP_new_fill_m_batt_lang__ast_CallArg
 BATT_DEFINE_NEW_SLICE_FILL(m_batt_lang__ast_CallArg, batt_m_batt_lang__ast_CallArg)
@@ -23,6 +22,7 @@ BATT_DEFINE_MUT_SLICE_SUB(m_batt_lang__ast_CallArg, batt_m_batt_lang__ast_CallAr
 #define _BATT_OP_as_ro_m_batt_lang__ast_CallArg
 BATT_DEFINE_SLICE_AS_RO(m_batt_lang__ast_CallArg, batt_m_batt_lang__ast_CallArg)
 #endif
+
 
 int64_t batt_m_util__list__T_batt_lang__ast_CallArg_List_len(batt_arena *, const batt_m_util__list__T_batt_lang__ast_CallArg_List *self) {
     {

@@ -60,10 +60,14 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 - `batt_text_from_cstr(const char *s) -> batt_text`: NUL 終端 C 文字列をコピーなしで `batt_text` として包む（`nullptr` 時は空スライス）。
 - `batt_text_from_bytes(const void *ptr, size_t len) -> batt_text`: 任意のバイト列ポインタと長さから `batt_text` を構築する。
 - `batt_text_len(batt_text s) -> int64_t`: `(int64_t)s.len` を返す。
+- `batt_text_is_empty(batt_text s) -> bool`: `s.len == 0` を返す。
 - `batt_text_byte(batt_text s, int64_t index) -> uint8_t`: 実行時に `index >= 0 && (size_t)index < s.len` を検査したうえで `s.ptr[index]` を返す（`--unchecked` で無効化）。
 - `batt_text_eq(batt_text a, batt_text b) -> bool`: 長さと全バイトが一致すれば `true` を返す。
 - `batt_text_starts_with(batt_text s, batt_text prefix) -> bool`: 先頭が `prefix` と一致すれば `true` を返す。
 - `batt_text_ends_with(batt_text s, batt_text suffix) -> bool`: 末尾が `suffix` と一致すれば `true` を返す。
+- `batt_text_contains(batt_text s, batt_text sub) -> bool`: 部分文字列 `sub` を含めば `true` を返す。
+- `batt_text_index_of(batt_text s, batt_text sub) -> batt_opt_i64` / `batt_text_last_index_of(batt_text s, batt_text sub) -> batt_opt_i64`: `sub` の先頭／末尾検索結果を `batt_opt_i64` で返す。
+- `batt_text_index_byte(batt_text s, uint8_t b) -> batt_opt_i64` / `batt_text_last_index_byte(batt_text s, uint8_t b) -> batt_opt_i64`: バイト `b` の先頭／末尾検索結果を `batt_opt_i64` で返す。
 - `batt_text_concat(batt_arena *arena, batt_text a, batt_text b) -> batt_text`: 現在のアクティブアリーナに `a` と `b` を連結した新しい `batt_text` を確保して返す。
 - `batt_u8_to_i64(uint8_t b) -> int64_t`: `(int64_t)b` を返す。
 - `batt_i64_to_u8(int64_t n) -> uint8_t`: 実行時に `0 <= n && n <= 255` を検査したうえで `(uint8_t)n` を返す（`--unchecked` で無効化）。
@@ -87,6 +91,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
   - `mod_<mod>.h`: 当該モジュールの公開型定義（`sealed` を含む）、`opaque` 型の前方宣言と `batt_keep_ro_*` / `batt_keep_mut_*` プロトタイプ、`extern` 関数宣言、公開契約ラッパー、および直接 `use` するモジュールの `#include`（`opaque` 型の内部フィールドや内部依存はヘッダへ一切露出しないため、実装変更時に利用側の `.o` キャッシュが維持される）
   - `mod_<mod>.c`: 当該モジュールの非公開型定義・`opaque` 型の本体定義・`opaque` 型のエクスポート `keep` 関数、非公開関数・全関数本体、およびオンデマンド生成ヘルパー
   - `main.c`: メイン `.p.bt` の型定義・関数本体・入口関数定義
+- **欠損あり戻り値（`-> T or none`）の C23 ABI**: `typedef struct batt_opt_<key> { bool ok; <C 型> value; } batt_opt_<key>;`（`#ifndef _BATT_OPT_<key>` ガード付き）をオンデマンド生成し、`return none` は `{ .ok = false }`（`ensures` 評価なし）、値返却は `{ .ok = true, .value = ... }`（`ensures`・精緻型検査あり）として出力する。`a or b` 式の短絡評価は GNU statement expression を使わず、文単位の事前出力バッファと一時変数（`_batt_or_*` / `_batt_orv_*`）により厳格な ISO C23（`-Wpedantic`）として展開する。スライスの `first()` / `last()` も同様にオンデマンドの `static inline` ヘルパー（`_batt_slice_first_<key>` 等）として生成する。
 - **オンデマンド補助関数と警告ゼロ生成**: ユーザー定義型のスライス操作（`_batt_slice_get_*` 等）、`new` / `keep` / `inspect` ヘルパーは、翻訳単位内で実際に使用されたものだけをオンデマンド生成する（ヘッダとの重複を防ぐためスライス操作は `#ifndef _BATT_OP_<op>_<key>` でガードする）。また、`return` / `continue` 直後の到達不能な `break;` や `batt_arena_leave` を出力しないことで、生成 C23 全体が `clang -std=c23 -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Werror`・`clang-tidy`・`cppcheck` を警告ゼロで通過する。
 - **複数行文字列リテラルの C 整形**: 途中に `\n` を含む文字列リテラルおよび複数行テンプレートの `batt_text_join` は、現在の文のインデントに合わせて C の隣接文字列リテラルとして複数行整形出力する。
 - **ファイル埋め込み（C23 `#embed`）**: `embed "path" as text` / `as u8[]` は出力ディレクトリ（`emit -o <dir>` / `bootstrap/` / ビルド一時ディレクトリ）の `embeds/` 配下へ対象ファイルを同梱し、翻訳単位先頭に `static const uint8_t _batt_embed_N[] = { #embed "embeds/..." };` を出力する（空ファイルは `BATT_TEXT("")` / 空スライスへ直接展開）。`.o` キャッシュハッシュには埋め込みファイルの内容も含める。

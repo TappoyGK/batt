@@ -9,7 +9,6 @@ struct Ctx {
     fail_cnt: i64,
 }
 
-fn str_contains(hay: text, needle: text) -> bool
 fn trim_trailing_nl(s: text) -> text
 fn make_ctx(batt: text, root: text, work: text) -> mut Ctx*
 
