@@ -51,8 +51,7 @@ static inline batt_m_util__list__T_batt_lang__loader_ModuleSource_List *_batt_ne
 batt_m_batt_lang__manifest_GraphResult batt_m_project_load_graph_io(batt_arena *arena, batt_fs_Fs *fs, batt_text target) {
     batt_m_batt_lang__manifest_ManifestResult _batt_m_0 = batt_m_project_fn_load_manifest_io(arena, fs, target);
     if (_batt_m_0.tag != batt_m_batt_lang__manifest_ManifestResult_tag_Ok) {
-        batt_m_util__diag_Diag d = _batt_m_0.data.Err;
-        return (batt_m_batt_lang__manifest_GraphResult){ .tag = batt_m_batt_lang__manifest_GraphResult_tag_Err, .data = { .Err = d } };
+        return (batt_m_batt_lang__manifest_GraphResult){ .tag = batt_m_batt_lang__manifest_GraphResult_tag_Err, .data = { .Err = _batt_m_0.data.Err } };
     }
     batt_m_batt_lang__manifest_Manifest root = _batt_m_0.data.Ok;
     batt_m_project_GraphBuilder *gb = _batt_new_m_project_GraphBuilder(arena, (batt_m_project_GraphBuilder){ .visiting = _batt_call_fn_batt_m_util__list__T_text_make(arena, INT64_C(16), BATT_TEXT(""), __FILE__, __LINE__), .pkgs = _batt_call_fn_batt_m_util__list__T_batt_lang__manifest_Manifest_make(arena, INT64_C(16), batt_m_batt_lang__manifest_empty_manifest(arena), __FILE__, __LINE__), .has_err = false, .err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("")) });
@@ -79,8 +78,7 @@ batt_m_batt_lang__manifest_FlagsResult batt_m_project_resolve_graph_build_flags_
             batt_m_batt_lang__manifest_Manifest pkg = _batt_it_2.ptr[_batt_i_2];
             batt_m_batt_lang__manifest_FlagsResult _batt_m_3 = batt_m_project_fn_resolve_build_flags_io(arena, proc, pkg, os_name);
             if (_batt_m_3.tag != batt_m_batt_lang__manifest_FlagsResult_tag_Ok) {
-                batt_m_util__diag_Diag d = _batt_m_3.data.Err;
-                return (batt_m_batt_lang__manifest_FlagsResult){ .tag = batt_m_batt_lang__manifest_FlagsResult_tag_Err, .data = { .Err = d } };
+                return _batt_m_3;
             }
             batt_m_batt_lang__manifest_ResolvedFlags rf = _batt_m_3.data.Ok;
             cflags = batt_m_batt_lang__manifest_concat_text_slices(arena, cflags, rf.cflags);
@@ -89,8 +87,7 @@ batt_m_batt_lang__manifest_FlagsResult batt_m_project_resolve_graph_build_flags_
     }
     batt_m_batt_lang__manifest_FlagsResult _batt_m_4 = batt_m_project_fn_resolve_build_flags_io(arena, proc, batt_m_batt_lang__manifest_PackageGraph_root(arena, g), os_name);
     if (_batt_m_4.tag != batt_m_batt_lang__manifest_FlagsResult_tag_Ok) {
-        batt_m_util__diag_Diag d = _batt_m_4.data.Err;
-        return (batt_m_batt_lang__manifest_FlagsResult){ .tag = batt_m_batt_lang__manifest_FlagsResult_tag_Err, .data = { .Err = d } };
+        return _batt_m_4;
     }
     batt_m_batt_lang__manifest_ResolvedFlags rf_root = _batt_m_4.data.Ok;
     cflags = batt_m_batt_lang__manifest_concat_text_slices(arena, cflags, rf_root.cflags);
@@ -217,7 +214,7 @@ batt_m_project_LoadAppResult batt_m_project_load_app_from_graph(batt_arena *aren
     batt_m_batt_lang__ast_PlatformFile pf = _batt_m_14.data.Ok;
     batt_m_project_LoadEffectsResult _batt_m_15 = batt_m_project_load_platform_effects(arena, cli, fs, graph, pf);
     if (_batt_m_15.tag != batt_m_project_LoadEffectsResult_tag_Ok) {
-        return ((batt_m_project_LoadAppResult){ .tag = batt_m_project_LoadAppResult_tag_Err });
+        return (batt_m_project_LoadAppResult){ .tag = batt_m_project_LoadAppResult_tag_Err };
     }
     batt_slice_m_batt_lang__loader_LoadedEffect effects = _batt_m_15.data.Ok;
     batt_slice_m_batt_lang__loader_ModuleSource mod_sources = batt_m_project_fn_collect_graph_module_sources(arena, fs, graph);
@@ -386,8 +383,7 @@ static batt_m_batt_lang__manifest_ManifestResult batt_m_project_fn_load_manifest
     batt_text content = _batt_m_28.data.Ok;
     batt_m_batt_lang__manifest_ManifestResult _batt_m_29 = batt_m_batt_lang__manifest_parse_manifest(arena, manifest_path, content);
     if (_batt_m_29.tag != batt_m_batt_lang__manifest_ManifestResult_tag_Ok) {
-        batt_m_util__diag_Diag d = _batt_m_29.data.Err;
-        return (batt_m_batt_lang__manifest_ManifestResult){ .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Err, .data = { .Err = d } };
+        return _batt_m_29;
     }
     batt_m_batt_lang__manifest_Manifest m = _batt_m_29.data.Ok;
     return (batt_m_batt_lang__manifest_ManifestResult){ .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Ok, .data = { .Ok = batt_m_batt_lang__manifest_with_dir(arena, m, dir) } };

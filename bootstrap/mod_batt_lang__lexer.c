@@ -618,6 +618,8 @@ batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_lex(batt_arena *arena,
             batt_m_util__list__T_batt_lang__token_Token_List_push(arena, &tokens, (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_LBrack, .lit = BATT_TEXT("["), .pos = p });
         } else if (ch == (uint8_t)93) {
             batt_m_util__list__T_batt_lang__token_Token_List_push(arena, &tokens, (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_RBrack, .lit = BATT_TEXT("]"), .pos = p });
+        } else if (ch == (uint8_t)63) {
+            batt_m_util__list__T_batt_lang__token_Token_List_push(arena, &tokens, (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_Question, .lit = BATT_TEXT("?"), .pos = p });
         } else {
             return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, p, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("unexpected character '"), batt_m_batt_lang__lexer_fn_single_byte_text(arena, ch), BATT_TEXT("'") }, 3)) } };
         }

@@ -260,6 +260,7 @@ struct LetElseStmt {
     pos: diag.Pos,
     pattern: MatchPattern,
     value: Expr*,
+    propagate: bool,
     has_arms: bool,
     else_block: Block*,
     else_arms: MatchArm[],

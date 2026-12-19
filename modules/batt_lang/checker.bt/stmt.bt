@@ -449,6 +449,276 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
     }
 }
 
+fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
+    let target: ExprRes = self->#check_expr(s.value)
+    if self->has_err { return }
+    if target.typ.is_ptr || target.typ.is_slice || target.typ.type_id < 0 {
+        self->#fail(ast.expr_pos(*s.value), "let ... else target must be an enum type")
+        return
+    }
+    let enum_id: i64 = underlying_id(self->types[0:self->type_cnt], target.typ.type_id)
+    let et: NamedType = self->types[enum_id]
+    if et.kind != TypeKind.IntEnum && et.kind != TypeKind.TaggedEnum {
+        self->#fail(ast.expr_pos(*s.value), "let ... else target must be an enum type")
+        return
+    }
+    if (et.is_opaque || et.is_sealed) && !self->is_internal_type(et) {
+        self->#fail(ast.expr_pos(*s.value), "cannot match on opaque or sealed enum '#{et.name}' outside module '#{et.module_name}'")
+        return
+    }
+    let pat: ast.MatchPattern = s.pattern
+    let pat_tid: i64 = self->#lookup_type(pat.pos, pat.module_name, pat.type_name)
+    if self->has_err { return }
+    if pat_tid != enum_id {
+        self->#fail(pat.pos, "let ... else pattern type does not match target enum")
+        return
+    }
+    let mut total: i64 = et.variants.len()
+    if et.kind == TypeKind.IntEnum {
+        total = et.enum_values.len()
+    }
+    let seen: mut bool[] = new [false; total]
+    let mut seen_cnt: i64 = 0
+    let mut has_bind: bool = false
+    let mut bind_typ: Type = void_type()
+
+    if et.kind == TypeKind.IntEnum {
+        let eidx: i64 = find_enum_value(et, pat.item_name)
+        if eidx < 0 {
+            self->#fail(pat.pos, "unknown enumerator in let ... else pattern")
+            return
+        }
+        if pat.bind_name.len() > 0 {
+            self->#fail(pat.pos, "integer enum variant has no payload")
+            return
+        }
+        seen[eidx] = true
+        seen_cnt = 1
+    } else {
+        let vidx: i64 = find_variant(et, pat.item_name)
+        if vidx < 0 {
+            self->#fail(pat.pos, "unknown variant in let ... else pattern")
+            return
+        }
+        let vi: VariantInfo = et.variants[vidx]
+        if vi.has_payload && pat.bind_name.len() == 0 {
+            self->#fail(pat.pos, "variant requires a payload binding")
+            return
+        }
+        if !vi.has_payload && pat.bind_name.len() > 0 {
+            self->#fail(pat.pos, "variant has no payload")
+            return
+        }
+        seen[vidx] = true
+        seen_cnt = 1
+        if vi.has_payload && !pat.bind_name.eq("_") {
+            has_bind = true
+            bind_typ = vi.payload
+        }
+    }
+
+    if s.has_arms {
+        let mut has_wildcard: bool = false
+        for ai, arm in s.else_arms {
+            if arm.is_wildcard {
+                if s.propagate {
+                    self->#fail(arm.pos, "cannot use wildcard '_' in let ... = expr? else (use let ... else without '?')")
+                    return
+                }
+                if ai != s.else_arms.len() - 1 {
+                    self->#fail(arm.pos, "wildcard '_' must be the last match arm")
+                    return
+                }
+                if seen_cnt == total {
+                    self->#fail(arm.pos, "unreachable wildcard '_' in let ... else (all variants already covered)")
+                    return
+                }
+                has_wildcard = true
+                self->#check_block(arm.body)
+                if self->has_err { return }
+                if !ends_with_diverging(arm.body->stmts) {
+                    self->#fail(arm.pos, "let ... else arm must diverge (return, break, or continue)")
+                    return
+                }
+                continue
+            }
+            let is_or: bool = arm.patterns.len() > 1
+            for ep in arm.patterns {
+                let ep_tid: i64 = self->#lookup_type(ep.pos, ep.module_name, ep.type_name)
+                if self->has_err { return }
+                if ep_tid != enum_id {
+                    self->#fail(ep.pos, "match arm type does not match target enum")
+                    return
+                }
+                if et.kind == TypeKind.IntEnum {
+                    let eidx: i64 = find_enum_value(et, ep.item_name)
+                    if eidx < 0 {
+                        self->#fail(ep.pos, "unknown enumerator in match arm")
+                        return
+                    }
+                    if seen[eidx] {
+                        self->#fail(ep.pos, "duplicate match arm")
+                        return
+                    }
+                    if ep.bind_name.len() > 0 {
+                        self->#fail(ep.pos, "integer enum variant has no payload")
+                        return
+                    }
+                    seen[eidx] = true
+                    seen_cnt = seen_cnt + 1
+                } else {
+                    let vidx: i64 = find_variant(et, ep.item_name)
+                    if vidx < 0 {
+                        self->#fail(ep.pos, "unknown variant in match arm")
+                        return
+                    }
+                    if seen[vidx] {
+                        self->#fail(ep.pos, "duplicate match arm")
+                        return
+                    }
+                    let vi: VariantInfo = et.variants[vidx]
+                    if vi.has_payload && ep.bind_name.len() == 0 {
+                        self->#fail(ep.pos, "variant requires a payload binding")
+                        return
+                    }
+                    if !vi.has_payload && ep.bind_name.len() > 0 {
+                        self->#fail(ep.pos, "variant has no payload")
+                        return
+                    }
+                    if is_or && ep.bind_name.len() > 0 && !ep.bind_name.eq("_") {
+                        self->#fail(ep.pos, "cannot bind variable in OR match pattern")
+                        return
+                    }
+                    seen[vidx] = true
+                    seen_cnt = seen_cnt + 1
+                }
+            }
+            if et.kind == TypeKind.TaggedEnum && !is_or {
+                let ep0: ast.MatchPattern = arm.patterns[0]
+                let vi: VariantInfo = et.variants[find_variant(et, ep0.item_name)]
+                self->#push_scope()
+                if vi.has_payload && !ep0.bind_name.eq("_") {
+                    let mut bd: i64 = 0
+                    if type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) {
+                        bd = target.depth
+                    }
+                    self->#declare_var(ep0.pos, VarInfo {
+                        name: ep0.bind_name,
+                        typ: vi.payload,
+                        is_mut: false,
+                        is_param: false,
+                        decl_depth: self->arena_depth,
+                        val_depth: bd,
+                        scope_level: self->scope_level,
+                    })
+                }
+                for st in arm.body->stmts {
+                    self->#check_stmt(st)
+                    if self->has_err {
+                        self->#pop_scope()
+                        return
+                    }
+                }
+                self->#pop_scope()
+            } else {
+                self->#check_block(arm.body)
+                if self->has_err { return }
+            }
+            if !ends_with_diverging(arm.body->stmts) {
+                self->#fail(arm.pos, "let ... else arm must diverge (return, break, or continue)")
+                return
+            }
+        }
+        if s.propagate {
+            if seen_cnt == total {
+                self->#fail(s.pos, "unreachable '?' in let ... (all variants already handled)")
+                return
+            }
+            let mut cur_sig: ResolvedSig = self->funcs[self->cur_func_id].sig
+            if self->in_anon_fn {
+                cur_sig = self->anon_sig
+            }
+            if !cur_sig.has_return || cur_sig.return_type.is_ptr || cur_sig.return_type.is_slice || cur_sig.return_type.type_id < 0 {
+                self->#fail(s.pos, "cannot use '?' in a function that does not return an enum")
+                return
+            }
+            let ret_enum_id: i64 = underlying_id(self->types[0:self->type_cnt], cur_sig.return_type.type_id)
+            let ret_et: NamedType = self->types[ret_enum_id]
+            if ret_et.kind != TypeKind.IntEnum && ret_et.kind != TypeKind.TaggedEnum {
+                self->#fail(s.pos, "cannot use '?' in a function that does not return an enum")
+                return
+            }
+            if (ret_et.is_opaque || ret_et.is_sealed) && !self->is_internal_type(ret_et) {
+                self->#fail(s.pos, "cannot construct opaque or sealed enum '#{ret_et.name}' outside module '#{ret_et.module_name}'")
+                return
+            }
+            if et.kind != ret_et.kind {
+                self->#fail(s.pos, "cannot propagate #{et.name} to return type #{ret_et.name}")
+                return
+            }
+            for idx in 0..<total {
+                if seen[idx] {
+                    continue
+                }
+                if et.kind == TypeKind.IntEnum {
+                    let ev_name: text = et.enum_values[idx].name
+                    if enum_id != ret_enum_id {
+                        let reidx: i64 = find_enum_value(ret_et, ev_name)
+                        if reidx < 0 {
+                            self->#fail(s.pos, "cannot propagate enumerator '#{et.name}.#{ev_name}' to return type '#{ret_et.name}'")
+                            return
+                        }
+                    }
+                } else {
+                    let vi: VariantInfo = et.variants[idx]
+                    if enum_id != ret_enum_id {
+                        let rvidx: i64 = find_variant(ret_et, vi.name)
+                        if rvidx < 0 {
+                            self->#fail(s.pos, "cannot propagate variant '#{et.name}.#{vi.name}' to return type '#{ret_et.name}'")
+                            return
+                        }
+                        let rvi: VariantInfo = ret_et.variants[rvidx]
+                        if vi.has_payload != rvi.has_payload || (vi.has_payload && !type_compatible(self->types[0:self->type_cnt], vi.payload, rvi.payload)) {
+                            self->#fail(s.pos, "cannot propagate variant '#{et.name}.#{vi.name}' to '#{ret_et.name}.#{rvi.name}' (payload type mismatch)")
+                            return
+                        }
+                    }
+                    if vi.has_payload && type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) && target.depth > 0 {
+                        self->#fail(s.pos, "cannot propagate arena-local value without 'keep'")
+                        return
+                    }
+                }
+            }
+        } else if !has_wildcard && seen_cnt != total {
+            self->#fail(s.pos, "non-exhaustive let ... else on #{et.name}")
+            return
+        }
+    } else {
+        self->#check_block(s.else_block)
+        if self->has_err { return }
+        if !ends_with_diverging(s.else_block->stmts) {
+            self->#fail(s.else_block->pos, "let ... else block must diverge (return, break, or continue)")
+            return
+        }
+    }
+
+    if has_bind {
+        let mut bd: i64 = 0
+        if type_contains_arena_ref(self->types[0:self->type_cnt], bind_typ) {
+            bd = target.depth
+        }
+        self->#declare_var(pat.pos, VarInfo {
+            name: pat.bind_name,
+            typ: bind_typ,
+            is_mut: false,
+            is_param: false,
+            decl_depth: self->arena_depth,
+            val_depth: bd,
+            scope_level: self->scope_level,
+        })
+    }
+}
+
 fn Checker.#check_stmt(stmt: ast.Stmt) {
     match stmt {
         ast.Stmt.Let(s) => {
@@ -708,209 +978,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             }
         }
         ast.Stmt.LetElse(s) => {
-            let target: ExprRes = self->#check_expr(s.value)
-            if self->has_err { return }
-            if target.typ.is_ptr || target.typ.is_slice || target.typ.type_id < 0 {
-                self->#fail(ast.expr_pos(*s.value), "let ... else target must be an enum type")
-                return
-            }
-            let enum_id: i64 = underlying_id(self->types[0:self->type_cnt], target.typ.type_id)
-            let et: NamedType = self->types[enum_id]
-            if et.kind != TypeKind.IntEnum && et.kind != TypeKind.TaggedEnum {
-                self->#fail(ast.expr_pos(*s.value), "let ... else target must be an enum type")
-                return
-            }
-            if (et.is_opaque || et.is_sealed) && !self->is_internal_type(et) {
-                self->#fail(ast.expr_pos(*s.value), "cannot match on opaque or sealed enum '#{et.name}' outside module '#{et.module_name}'")
-                return
-            }
-            let pat: ast.MatchPattern = s.pattern
-            let pat_tid: i64 = self->#lookup_type(pat.pos, pat.module_name, pat.type_name)
-            if self->has_err { return }
-            if pat_tid != enum_id {
-                self->#fail(pat.pos, "let ... else pattern type does not match target enum")
-                return
-            }
-            let mut total: i64 = et.variants.len()
-            if et.kind == TypeKind.IntEnum {
-                total = et.enum_values.len()
-            }
-            let seen: mut bool[] = new [false; total]
-            let mut seen_cnt: i64 = 0
-            let mut has_bind: bool = false
-            let mut bind_typ: Type = void_type()
-
-            if et.kind == TypeKind.IntEnum {
-                let eidx: i64 = find_enum_value(et, pat.item_name)
-                if eidx < 0 {
-                    self->#fail(pat.pos, "unknown enumerator in let ... else pattern")
-                    return
-                }
-                if pat.bind_name.len() > 0 {
-                    self->#fail(pat.pos, "integer enum variant has no payload")
-                    return
-                }
-                seen[eidx] = true
-                seen_cnt = 1
-            } else {
-                let vidx: i64 = find_variant(et, pat.item_name)
-                if vidx < 0 {
-                    self->#fail(pat.pos, "unknown variant in let ... else pattern")
-                    return
-                }
-                let vi: VariantInfo = et.variants[vidx]
-                if vi.has_payload && pat.bind_name.len() == 0 {
-                    self->#fail(pat.pos, "variant requires a payload binding")
-                    return
-                }
-                if !vi.has_payload && pat.bind_name.len() > 0 {
-                    self->#fail(pat.pos, "variant has no payload")
-                    return
-                }
-                seen[vidx] = true
-                seen_cnt = 1
-                if vi.has_payload && !pat.bind_name.eq("_") {
-                    has_bind = true
-                    bind_typ = vi.payload
-                }
-            }
-
-            if s.has_arms {
-                let mut has_wildcard: bool = false
-                for ai, arm in s.else_arms {
-                    if arm.is_wildcard {
-                        if ai != s.else_arms.len() - 1 {
-                            self->#fail(arm.pos, "wildcard '_' must be the last match arm")
-                            return
-                        }
-                        if seen_cnt == total {
-                            self->#fail(arm.pos, "unreachable wildcard '_' in let ... else (all variants already covered)")
-                            return
-                        }
-                        has_wildcard = true
-                        self->#check_block(arm.body)
-                        if self->has_err { return }
-                        if !ends_with_diverging(arm.body->stmts) {
-                            self->#fail(arm.pos, "let ... else arm must diverge (return, break, or continue)")
-                            return
-                        }
-                        continue
-                    }
-                    let is_or: bool = arm.patterns.len() > 1
-                    for ep in arm.patterns {
-                        let ep_tid: i64 = self->#lookup_type(ep.pos, ep.module_name, ep.type_name)
-                        if self->has_err { return }
-                        if ep_tid != enum_id {
-                            self->#fail(ep.pos, "match arm type does not match target enum")
-                            return
-                        }
-                        if et.kind == TypeKind.IntEnum {
-                            let eidx: i64 = find_enum_value(et, ep.item_name)
-                            if eidx < 0 {
-                                self->#fail(ep.pos, "unknown enumerator in match arm")
-                                return
-                            }
-                            if seen[eidx] {
-                                self->#fail(ep.pos, "duplicate match arm")
-                                return
-                            }
-                            if ep.bind_name.len() > 0 {
-                                self->#fail(ep.pos, "integer enum variant has no payload")
-                                return
-                            }
-                            seen[eidx] = true
-                            seen_cnt = seen_cnt + 1
-                        } else {
-                            let vidx: i64 = find_variant(et, ep.item_name)
-                            if vidx < 0 {
-                                self->#fail(ep.pos, "unknown variant in match arm")
-                                return
-                            }
-                            if seen[vidx] {
-                                self->#fail(ep.pos, "duplicate match arm")
-                                return
-                            }
-                            let vi: VariantInfo = et.variants[vidx]
-                            if vi.has_payload && ep.bind_name.len() == 0 {
-                                self->#fail(ep.pos, "variant requires a payload binding")
-                                return
-                            }
-                            if !vi.has_payload && ep.bind_name.len() > 0 {
-                                self->#fail(ep.pos, "variant has no payload")
-                                return
-                            }
-                            if is_or && ep.bind_name.len() > 0 && !ep.bind_name.eq("_") {
-                                self->#fail(ep.pos, "cannot bind variable in OR match pattern")
-                                return
-                            }
-                            seen[vidx] = true
-                            seen_cnt = seen_cnt + 1
-                        }
-                    }
-                    if et.kind == TypeKind.TaggedEnum && !is_or {
-                        let ep0: ast.MatchPattern = arm.patterns[0]
-                        let vi: VariantInfo = et.variants[find_variant(et, ep0.item_name)]
-                        self->#push_scope()
-                        if vi.has_payload && !ep0.bind_name.eq("_") {
-                            let mut bd: i64 = 0
-                            if type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) {
-                                bd = target.depth
-                            }
-                            self->#declare_var(ep0.pos, VarInfo {
-                                name: ep0.bind_name,
-                                typ: vi.payload,
-                                is_mut: false,
-                                is_param: false,
-                                decl_depth: self->arena_depth,
-                                val_depth: bd,
-                                scope_level: self->scope_level,
-                            })
-                        }
-                        for st in arm.body->stmts {
-                            self->#check_stmt(st)
-                            if self->has_err {
-                                self->#pop_scope()
-                                return
-                            }
-                        }
-                        self->#pop_scope()
-                    } else {
-                        self->#check_block(arm.body)
-                        if self->has_err { return }
-                    }
-                    if !ends_with_diverging(arm.body->stmts) {
-                        self->#fail(arm.pos, "let ... else arm must diverge (return, break, or continue)")
-                        return
-                    }
-                }
-                if !has_wildcard && seen_cnt != total {
-                    self->#fail(s.pos, "non-exhaustive let ... else on #{et.name}")
-                    return
-                }
-            } else {
-                self->#check_block(s.else_block)
-                if self->has_err { return }
-                if !ends_with_diverging(s.else_block->stmts) {
-                    self->#fail(s.else_block->pos, "let ... else block must diverge (return, break, or continue)")
-                    return
-                }
-            }
-
-            if has_bind {
-                let mut bd: i64 = 0
-                if type_contains_arena_ref(self->types[0:self->type_cnt], bind_typ) {
-                    bd = target.depth
-                }
-                self->#declare_var(pat.pos, VarInfo {
-                    name: pat.bind_name,
-                    typ: bind_typ,
-                    is_mut: false,
-                    is_param: false,
-                    decl_depth: self->arena_depth,
-                    val_depth: bd,
-                    scope_level: self->scope_level,
-                })
-            }
+            self->#check_let_else_stmt(s)
         }
         ast.Stmt.If(s) => {
             self->#check_if_stmt(s)

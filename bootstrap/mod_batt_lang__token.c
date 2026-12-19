@@ -241,6 +241,9 @@ batt_text batt_m_batt_lang__token_kind_name(batt_arena *, batt_m_batt_lang__toke
         case batt_m_batt_lang__token_Kind_DotDotEq: {
             return BATT_TEXT("..=");
         }
+        case batt_m_batt_lang__token_Kind_Question: {
+            return BATT_TEXT("?");
+        }
         }
     }
 }

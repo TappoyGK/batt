@@ -2222,6 +2222,233 @@ EOF
 ef_out="$("$BATT" run "$WORK/eff_fnshape")"
 assert_eq "effect fnshape callback invoked from C impl" "$ef_out" "res=32"
 
+# Error propagation: let Pat = expr? and let Pat = expr? else { arms... }
+make_sys_pkg "$WORK/let_prop" "main.p.bt"
+cat > "$WORK/let_prop/main.p.bt" <<'EOF'
+platform sys
+
+enum ResA {
+    Ok(i64),
+    Err(text),
+}
+
+enum ResB {
+    Ok(text),
+    Err(text),
+}
+
+enum UnitRes {
+    Ok,
+    Err(text),
+}
+
+enum IoRes {
+    Ok(i64),
+    NotFound,
+    IoError(text),
+    Timeout,
+}
+
+enum AppRes {
+    Ok(text),
+    NotFound,
+    IoError(text),
+}
+
+enum StepCode {
+    Done = 0,
+    BadInput = 1,
+    Denied = 2,
+}
+
+enum TopCode {
+    Ready = 0,
+    BadInput = 1,
+    Denied = 2,
+}
+
+fnshape Mapper(x: i64) -> ResB
+
+fn make_a(x: i64) -> ResA {
+    if x < 0 { return ResA.Err("neg") }
+    return ResA.Ok(x * 2)
+}
+
+fn check_pos(x: i64) -> UnitRes {
+    if x == 0 { return UnitRes.Err("zero") }
+    return UnitRes.Ok
+}
+
+fn same_enum(x: i64) -> ResA {
+    let ResA.Ok(v) = make_a(x)?
+    return ResA.Ok(v + 1)
+}
+
+fn cross_enum(x: i64) -> ResB {
+    let UnitRes.Ok = check_pos(x)?
+    let ResA.Ok(v) = make_a(x)?
+    return ResB.Ok("v=#{v}")
+}
+
+fn do_io(mode: i64) -> IoRes {
+    if mode == 0 { return IoRes.Ok(42) }
+    if mode == 1 { return IoRes.NotFound }
+    if mode == 2 { return IoRes.IoError("disk") }
+    return IoRes.Timeout
+}
+
+fn handle_io(mode: i64) -> AppRes {
+    let IoRes.Ok(n) = do_io(mode)? else {
+        IoRes.Timeout => { return AppRes.IoError("timedout") }
+    }
+    return AppRes.Ok("n=#{n}")
+}
+
+fn step(mode: i64) -> StepCode {
+    if mode == 0 { return StepCode.Done }
+    if mode == 1 { return StepCode.BadInput }
+    return StepCode.Denied
+}
+
+fn run_step(mode: i64) -> TopCode {
+    let StepCode.Done = step(mode)?
+    return TopCode.Ready
+}
+
+fn arena_prop(x: i64) -> ResB {
+    arena {
+        let ResA.Ok(v) = keep make_a(x)?
+        return ResB.Ok(keep "a=#{v}")
+    }
+    return ResB.Err("unreachable")
+}
+
+fn fmt_b(r: ResB) -> text {
+    match r {
+        ResB.Ok(s) => { return "ok:#{s}" }
+        ResB.Err(e) => { return "err:#{e}" }
+    }
+}
+
+fn fmt_app(r: AppRes) -> text {
+    match r {
+        AppRes.Ok(s) => { return "ok:#{s}" }
+        AppRes.NotFound => { return "nf" }
+        AppRes.IoError(e) => { return "io:#{e}" }
+    }
+}
+
+fn fmt_top(c: TopCode) -> text {
+    match c {
+        TopCode.Ready => { return "ready" }
+        TopCode.BadInput => { return "bad" }
+        TopCode.Denied => { return "denied" }
+    }
+}
+
+fn apply_map(f: Mapper, x: i64) -> ResB {
+    return f(x)
+}
+
+impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+    let mut s1: text = ""
+    match same_enum(3) {
+        ResA.Ok(v) => { s1 = "#{v}" }
+        ResA.Err(e) => { s1 = e }
+    }
+    let mut s2: text = ""
+    match same_enum(-1) {
+        ResA.Ok(v) => { s2 = "#{v}" }
+        ResA.Err(e) => { s2 = e }
+    }
+    let c1: text = fmt_b(cross_enum(5))
+    let c2: text = fmt_b(cross_enum(0))
+    let c3: text = fmt_b(cross_enum(-2))
+    let io0: text = fmt_app(handle_io(0))
+    let io1: text = fmt_app(handle_io(1))
+    let io2: text = fmt_app(handle_io(2))
+    let io3: text = fmt_app(handle_io(3))
+    let t0: text = fmt_top(run_step(0))
+    let t1: text = fmt_top(run_step(1))
+    let t2: text = fmt_top(run_step(2))
+    let ar1: text = fmt_b(arena_prop(4))
+    let ar2: text = fmt_b(arena_prop(-1))
+    let an: text = fmt_b(apply_map(fn(x: i64) -> ResB {
+        let ResA.Ok(v) = make_a(x)?
+        return ResB.Ok("an=#{v}")
+    }, -5))
+    cli->#println("#{s1}|#{s2}|#{c1}|#{c2}|#{c3}|#{io0},#{io1},#{io2},#{io3}|#{t0},#{t1},#{t2}|#{ar1},#{ar2}|#{an}")
+    return 0
+}
+EOF
+lp_out="$("$BATT" run "$WORK/let_prop")"
+assert_eq "let propagate (?, ? else, cross-enum, unit Ok, int enum, arena/keep, anon fn)" "$lp_out" "7|neg|ok:v=10|err:zero|err:neg|ok:n=42,nf,io:disk,io:timedout|ready,bad,denied|ok:a=8,err:neg|err:neg"
+
+check_parse_err "let_prop_block_else" ".p.bt" 'platform sys
+enum A { Ok(i64), Err(text) }
+fn f(a: A) -> A {
+    let A.Ok(x) = a? else { return A.Err("x") }
+    return A.Ok(x)
+}' "let ... = expr? else requires match arms"
+
+check_err "let_prop_non_enum_ret" 'platform sys
+enum A { Ok(i64), Err(text) }
+fn f(a: A) -> i64 {
+    let A.Ok(x) = a?
+    return x
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cannot use '?' in a function that does not return an enum"
+
+check_err "let_prop_missing_variant" 'platform sys
+enum A { Ok(i64), NotFound, Timeout }
+enum B { Ok(text), NotFound }
+fn f(a: A) -> B {
+    let A.Ok(x) = a?
+    return B.Ok("#{x}")
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cannot propagate variant 'A.Timeout' to return type 'B'"
+
+check_err "let_prop_payload_mismatch" 'platform sys
+enum A { Ok(i64), Err(i64) }
+enum B { Ok(text), Err(text) }
+fn f(a: A) -> B {
+    let A.Ok(x) = a?
+    return B.Ok("#{x}")
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "payload type mismatch"
+
+check_err "let_prop_unreachable" 'platform sys
+enum A { Ok(i64), Err(text) }
+fn f(a: A) -> A {
+    let A.Ok(x) = a? else {
+        A.Err(e) => { return A.Err(e) }
+    }
+    return A.Ok(x)
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "unreachable '?' in let ..."
+
+check_err "let_prop_wildcard" 'platform sys
+enum A { Ok(i64), NotFound, Timeout }
+fn f(a: A) -> A {
+    let A.Ok(x) = a? else {
+        _ => { return A.NotFound }
+    }
+    return A.Ok(x)
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cannot use wildcard '_' in let ... = expr? else"
+
+check_err "let_prop_arena_escape" 'platform sys
+enum A { Ok(i64), Err(text) }
+fn mk(n: i64) -> A { return A.Err("e=#{n}") }
+fn f(n: i64) -> A {
+    arena {
+        let A.Ok(x) = mk(n)?
+        return A.Ok(x)
+    }
+    return A.Ok(0)
+}
+impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }' "cannot propagate arena-local value without 'keep'"
+
 set +e
 wait "$SEC6_PID"
 sec6_rc=$?

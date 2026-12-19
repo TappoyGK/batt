@@ -84,6 +84,7 @@ enum Kind {
     Pipe = 78,
     DotDotLt = 79,
     DotDotEq = 80,
+    Question = 81,
 }
 
 struct Token {
