@@ -125,7 +125,7 @@ fn count_module_sources(sources: ModuleSource[], pkg: manifest.Manifest, mod_nam
     return cnt
 }
 
-fn find_module_source(sources: ModuleSource[], pkg: manifest.Manifest, mod_name: text) -> i64 {
+fn find_module_source(sources: ModuleSource[], pkg: manifest.Manifest, mod_name: text) -> i64 or none {
     for i, s in sources {
         if s.pkg_dir.eq(pkg.dir) && s.mod_name.eq(mod_name) {
             return i
@@ -139,11 +139,11 @@ fn find_module_source(sources: ModuleSource[], pkg: manifest.Manifest, mod_name:
             }
         }
     }
-    return -1
+    return none
 }
 
 fn canon_mod_name(pkg_name: text, mod_name: text) -> text {
-    if pkg_name.len() == 0 {
+    if pkg_name.is_empty() {
         return mod_name
     }
     return "#{pkg_name}__#{mod_name}"
@@ -154,20 +154,20 @@ fn mangle_type_bind(b: TypeParamBind) -> text {
     if b.target_type.is_mut { s->#push_text("mut_") }
     if b.target_type.is_ptr { s->#push_text("ptr_") }
     if b.target_type.is_slice { s->#push_text("slice_") }
-    if b.target_mod.len() > 0 {
+    if !b.target_mod.is_empty() {
         s->#push_text("#{b.target_mod}_")
     }
     s->#push_text(b.target_type.name)
     return s->to_text()
 }
 
-fn find_bind_by_name(binds: TypeParamBind[], name: text) -> i64 {
+fn find_bind_by_name(binds: TypeParamBind[], name: text) -> i64 or none {
     for i, b in binds {
         if b.param_name.eq(name) {
             return i
         }
     }
-    return -1
+    return none
 }
 
 fn type_bind_eq(a: TypeParamBind, b: TypeParamBind) -> bool {
@@ -181,7 +181,7 @@ fn type_bind_eq(a: TypeParamBind, b: TypeParamBind) -> bool {
 
 fn resolve_arg_bind(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], arg: ast.UseTypeArg) -> TypeParamBind {
     let te: ast.TypeExpr = arg.typ
-    if te.module_name.len() > 0 {
+    if !te.module_name.is_empty() {
         let mut ref_canon: text = ""
         for ou in owner_uses {
             if ou.alias.eq(te.module_name) {
@@ -202,8 +202,7 @@ fn resolve_arg_bind(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], 
             },
         }
     }
-    let bi: i64 = find_bind_by_name(owner_binds, te.name)
-    if bi >= 0 {
+    if let bi = find_bind_by_name(owner_binds, te.name) {
         let ob: TypeParamBind = owner_binds[bi]
         return TypeParamBind {
             param_name: arg.param_name,
@@ -227,10 +226,10 @@ fn resolve_arg_bind(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], 
 
 impl fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) -> text {
     let mut tpkg: text = u.pkg_name
-    if tpkg.len() == 0 {
+    if tpkg.is_empty() {
         tpkg = owner_pkg
     }
-    if u.args.len() == 0 {
+    if u.args.is_empty() {
         return canon_mod_name(tpkg, u.name)
     }
     for m in mods {
@@ -266,13 +265,12 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
     }
     let mut target_pkg_key: text = owner_pkg_key
     let mut target_m: manifest.Manifest = owner_m
-    if u.pkg_name.len() > 0 {
+    if !u.pkg_name.is_empty() {
         if !has_dep(owner_m, u.pkg_name) {
             st->#fail(u.pos, "package '#{owner_m.name}' does not declare dependency '#{u.pkg_name}'")
             return
         }
-        let pidx: i64 = st->graph->find_pkg(u.pkg_name)
-        if pidx < 0 {
+        let pidx = st->graph->find_pkg(u.pkg_name) else {
             st->#fail(u.pos, "dependency package '#{u.pkg_name}' not found")
             return
         }
@@ -286,9 +284,8 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
         st->#fail(u.pos, "conflicting module headers '#{u.name}.h.bt' and '#{u.name}.ph.bt'")
         return
     }
-    let sidx: i64 = find_module_source(st->sources, target_m, u.name)
-    if sidx < 0 {
-        if target_pkg_key.len() > 0 {
+    let sidx = find_module_source(st->sources, target_m, u.name) else {
+        if !target_pkg_key.is_empty() {
             st->#fail(u.pos, "module '#{target_pkg_key}.#{u.name}' not found (expected #{u.name}.h.bt or #{u.name}.ph.bt in #{target_m.dir})")
         } else {
             st->#fail(u.pos, "module '#{u.name}' not found (expected #{u.name}.h.bt or #{u.name}.ph.bt)")
@@ -302,7 +299,7 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
             return
         }
     }
-    if hf.platform_name.len() > 0 && !hf.platform_name.eq(st->platform_name) {
+    if !hf.platform_name.is_empty() && !hf.platform_name.eq(st->platform_name) {
         st->#fail(hf.platform_pos, "module '#{u.name}' declares platform '#{hf.platform_name}', expected '#{st->platform_name}'")
         return
     }
@@ -314,8 +311,8 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
     let mut binds: TypeParamBind[] = new []
     let mut canon: text = canon_mod_name(target_pkg_key, u.name)
 
-    if hf.type_params.len() == 0 {
-        if u.args.len() > 0 {
+    if hf.type_params.is_empty() {
+        if !u.args.is_empty() {
             st->#fail(u.args[0].pos, "module '#{u.name}' does not take type parameters")
             return
         }
@@ -351,7 +348,7 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
         }
         // Ensure modules referenced by type arguments are loaded first
         for ua in u.args {
-            if ua.typ.module_name.len() > 0 {
+            if !ua.typ.module_name.is_empty() {
                 let mut found_u: bool = false
                 for ou in owner_uses {
                     if ou.alias.eq(ua.typ.module_name) {
@@ -421,7 +418,7 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
     let mut files: sf_list.List = sf_list.make(8, dummy_sf)
 
     if !msrc.has_impl {
-        if hf.func_sigs.len() > 0 {
+        if !hf.func_sigs.is_empty() {
             st->#fail(u.pos, "missing implementation for module '#{u.name}' (expected #{msrc.impl_path})")
             return
         }
@@ -433,13 +430,13 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
                     return
                 }
             }
-            if sf.platform_name.len() > 0 && !sf.platform_name.eq(st->platform_name) {
+            if !sf.platform_name.is_empty() && !sf.platform_name.eq(st->platform_name) {
                 st->#fail(sf.platform_pos, "module '#{u.name}' file declares platform '#{sf.platform_name}', expected '#{st->platform_name}'")
                 return
             }
             files.#push(sf)
         }
-        if msrc.impl_is_dir && files.len() == 0 && hf.func_sigs.len() > 0 {
+        if msrc.impl_is_dir && files.len() == 0 && !hf.func_sigs.is_empty() {
             st->#fail(u.pos, "module directory #{msrc.impl_path} contains no .bt files")
             return
         }
@@ -566,7 +563,7 @@ impl fn build_embed_asset(idx: i64, spec: EmbedSpec, content: text) -> EmbedAsse
         pkg_name: spec.pkg_name,
         rel_path: spec.rel_path,
         bundle_name: "e#{idx}_#{sanitize_embed_base(spec.rel_path)}",
-        is_empty: content.len() == 0,
+        is_empty: content.is_empty(),
         is_valid_utf8: valid_utf8,
         content: content,
     })

@@ -69,6 +69,7 @@ struct Emitter {
     fnval_thunks: mut i64_list.List*,
     cur_indent: text,
     pre_stmts: mut sb.StrBuf*,
+    in_no_contracts_guard: bool,
 }
 
 fn void_t() -> checker.Type {
@@ -103,31 +104,31 @@ fn has_any_payload(nt: checker.NamedType) -> bool {
     return false
 }
 
-fn find_field_idx(nt: checker.NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.fields.len()
+fn find_field_idx(nt: checker.NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.fields.len()
 {
     for i, f in nt.fields {
         if f.name.eq(name) { return i }
     }
-    return -1
+    return none
 }
 
-fn find_variant_idx(nt: checker.NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.variants.len()
+fn find_variant_idx(nt: checker.NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.variants.len()
 {
     for i, v in nt.variants {
         if v.name.eq(name) { return i }
     }
-    return -1
+    return none
 }
 
-fn find_op_idx(nt: checker.NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.ops.len()
+fn find_op_idx(nt: checker.NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.ops.len()
 {
     for i, op in nt.ops {
         if op.name.eq(name) { return i }
     }
-    return -1
+    return none
 }
 
 fn Emitter.#push_scope()
@@ -167,8 +168,8 @@ fn Emitter.#add_var(name: text, typ: checker.Type)
     self->var_cnt = self->var_cnt + 1
 }
 
-fn Emitter.lookup_var(name: text) -> i64
-    ensures result >= -1 && result < self->var_cnt
+fn Emitter.lookup_var(name: text) -> i64 or none
+    ensures result >= 0 && result < self->var_cnt
 {
     let mut i: i64 = self->var_cnt - 1
     while i >= 0 {
@@ -177,7 +178,7 @@ fn Emitter.lookup_var(name: text) -> i64
         }
         i = i - 1
     }
-    return -1
+    return none
 }
 
 fn Emitter.lookup_rename(name: text) -> text {
@@ -190,7 +191,7 @@ fn Emitter.lookup_rename(name: text) -> text {
 }
 
 fn Emitter.#set_uses(uses: ast.UseDecl[]) {
-    if uses.len() == 0 {
+    if uses.is_empty() {
         let empty: UseMapEntry[] = new []
         self->cur_uses = empty
         return
@@ -217,77 +218,78 @@ fn Emitter.#set_uses(uses: ast.UseDecl[]) {
     self->cur_uses = out[0:cnt]
 }
 
-fn Emitter.find_use_mod(alias: text) -> i64 {
+fn Emitter.find_use_mod(alias: text) -> i64 or none {
     for u in self->cur_uses {
         if u.alias.eq(alias) {
             return u.mod_idx
         }
     }
-    return -1
+    return none
 }
 
-fn Emitter.find_type_in_ids(ids: i64[], name: text) -> i64 {
+fn Emitter.find_type_in_ids(ids: i64[], name: text) -> i64 or none {
     for tid in ids {
         if self->prog.types[tid].name.eq(name) {
             return tid
         }
     }
-    return -1
+    return none
 }
 
-fn Emitter.find_effect_idx(alias: text) -> i64 {
+fn Emitter.find_effect_idx(alias: text) -> i64 or none {
     for i, e in self->prog.effects {
         if e.alias.eq(alias) {
             return i
         }
     }
-    return -1
+    return none
 }
 
-fn Emitter.lookup_type_id(mod_alias: text, name: text) -> i64 {
-    if mod_alias.len() > 0 {
-        let mi: i64 = self->find_use_mod(mod_alias)
-        if mi >= 0 {
+fn Emitter.lookup_type_id(mod_alias: text, name: text) -> i64 or none {
+    if !mod_alias.is_empty() {
+        if let mi = self->find_use_mod(mod_alias) {
             return self->find_type_in_ids(self->prog.modules[mi].pub_type_ids, name)
         }
-        let ei: i64 = self->find_effect_idx(mod_alias)
-        if ei >= 0 {
+        if let ei = self->find_effect_idx(mod_alias) {
             return self->find_type_in_ids(self->prog.effects[ei].type_ids, name)
         }
-        return -1
+        return none
     }
     if name.eq("bool") { return 0 }
     if name.eq("u8") { return 1 }
     if name.eq("i64") { return 2 }
     if name.eq("text") { return 3 }
     if self->cur_mod_idx >= 0 {
-        let lt: i64 = self->find_type_in_ids(self->prog.modules[self->cur_mod_idx].all_type_ids, name)
-        if lt >= 0 { return lt }
-        return self->find_type_in_ids(self->prog.platform_type_ids, name)
+        return self->find_type_in_ids(self->prog.modules[self->cur_mod_idx].all_type_ids, name) or self->find_type_in_ids(self->prog.platform_type_ids, name)
     }
-    let mt: i64 = self->find_type_in_ids(self->prog.main_type_ids, name)
-    if mt >= 0 { return mt }
-    return self->find_type_in_ids(self->prog.platform_type_ids, name)
+    return self->find_type_in_ids(self->prog.main_type_ids, name) or self->find_type_in_ids(self->prog.platform_type_ids, name)
 }
 
-fn Emitter.find_func_in_ids(ids: i64[], name: text) -> i64 {
+fn Emitter.find_func_in_ids(ids: i64[], name: text) -> i64 or none {
     for fid in ids {
         let fi: checker.FuncInfo = self->prog.funcs[fid]
         if fi.recv_type_id < 0 && fi.name.eq(name) {
             return fid
         }
     }
-    return -1
+    return none
 }
 
-fn Emitter.lookup_type_in_canon(canon_mod: text, name: text) -> i64 {
-    if canon_mod.len() > 0 {
+fn Emitter.find_cur_func(name: text) -> i64 or none {
+    if self->cur_mod_idx >= 0 {
+        return self->find_func_in_ids(self->prog.modules[self->cur_mod_idx].all_func_ids, name)
+    }
+    return self->find_func_in_ids(self->prog.main_func_ids, name)
+}
+
+fn Emitter.lookup_type_in_canon(canon_mod: text, name: text) -> i64 or none {
+    if !canon_mod.is_empty() {
         for m in self->prog.modules {
             if m.name.eq(canon_mod) {
                 return self->find_type_in_ids(m.pub_type_ids, name)
             }
         }
-        return -1
+        return none
     }
     if name.eq("bool") { return 0 }
     if name.eq("u8") { return 1 }
@@ -297,11 +299,11 @@ fn Emitter.lookup_type_in_canon(canon_mod: text, name: text) -> i64 {
 }
 
 fn Emitter.resolve_type_expr(te: ast.TypeExpr) -> checker.Type {
-    if te.module_name.len() == 0 && self->cur_mod_idx >= 0 {
+    if te.module_name.is_empty() && self->cur_mod_idx >= 0 {
         let binds: loader.TypeParamBind[] = self->prog.modules[self->cur_mod_idx].mod_ast.type_binds
         for b in binds {
             if b.param_name.eq(te.name) {
-                let tid: i64 = self->lookup_type_in_canon(b.target_mod, b.target_type.name)
+                let tid: i64 = self->lookup_type_in_canon(b.target_mod, b.target_type.name) or -1
                 return checker.Type {
                     is_ptr: te.is_ptr || b.target_type.is_ptr,
                     is_slice: te.is_slice || b.target_type.is_slice,
@@ -311,7 +313,7 @@ fn Emitter.resolve_type_expr(te: ast.TypeExpr) -> checker.Type {
             }
         }
     }
-    let tid: i64 = self->lookup_type_id(te.module_name, te.name)
+    let tid: i64 = self->lookup_type_id(te.module_name, te.name) or -1
     return checker.Type {
         is_ptr: te.is_ptr,
         is_slice: te.is_slice,
@@ -420,7 +422,7 @@ fn Emitter.#register_embed_helper(asset_idx: i64) -> text {
 
 fn Emitter.#emit_embed_helpers(b: mut sb.StrBuf*) {
     let helpers: i64[] = self->embed_helpers->slice()
-    if helpers.len() == 0 {
+    if helpers.is_empty() {
         return
     }
     for idx in helpers {
@@ -655,7 +657,7 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
                     """)
             } else if nt.kind == checker.TypeKind.Struct {
                 let mut arena_p: text = "batt_arena *, batt_keep_map *"
-                if nt.fields.len() > 0 { arena_p = "batt_arena *arena, batt_keep_map *map" }
+                if !nt.fields.is_empty() { arena_p = "batt_arena *arena, batt_keep_map *map" }
                 b->#push_line("""
                     static #{ct} _batt_keep_#{h.key}(#{arena_p}, #{fmt_param_decl(ct, "val")}) {
                         return (#{ct}){
@@ -835,7 +837,7 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
                         }
                     """)
             } else if nt.kind == checker.TypeKind.Struct {
-                if nt.fields.len() == 0 {
+                if nt.fields.is_empty() {
                     b->#push_line("""
                         static batt_text _batt_inspect_#{h.key}(batt_arena *, #{ct}) {
                             return BATT_TEXT("#{nt.name} {}");
@@ -904,7 +906,7 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
 }
 
 fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64[]) {
-    if ids.len() == 0 {
+    if ids.is_empty() {
         return
     }
     // 1. Forward declare structs & tagged enums; emit refined typedefs & integer enums
@@ -1100,7 +1102,7 @@ struct FormattedParams {
 fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, sig: checker.ResolvedSig, leading: text, omit_unused: bool) -> FormattedParams {
     let b: mut sb.StrBuf* = sb.make()
     let mut count: i64 = 0
-    if leading.len() > 0 {
+    if !leading.is_empty() {
         b->#push_text(leading)
         count = 1
     }
@@ -1151,7 +1153,7 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
 fn format_arg_names(ast_sig: ast.Signature, leading: text) -> text {
     let b: mut sb.StrBuf* = sb.make()
     let mut count: i64 = 0
-    if leading.len() > 0 {
+    if !leading.is_empty() {
         b->#push_text(leading)
         count = 1
     }
@@ -1252,7 +1254,7 @@ fn op_needs_wrapper(types: checker.NamedType[], op: checker.OpInfo) -> bool {
     if !op.has_decl { return false }
     if has_refined_param(types, op.sig) { return true }
     if op.sig.has_return && is_refined_type(types, op.sig.return_type) { return true }
-    return op.decl.contracts.len() > 0
+    return !op.decl.contracts.is_empty()
 }
 
 fn struct_has_refined_field(types: checker.NamedType[], nt: checker.NamedType) -> bool {
@@ -1396,6 +1398,12 @@ fn Emitter.#emit_contract_list(b: mut sb.StrBuf*, contracts: ast.ContractClause[
                 b->#push_text("#{indent}_BATT_CONTRACT_AT(#{cond.code}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
                 b->#push_line("\", _batt_file, _batt_line);")
+            } else if self->in_no_contracts_guard {
+                self->#flush_pre_stmts(#b)
+                push_line_directive(#b, self->emit_lines, cl.pos.file, cl.pos.line)
+                b->#push_text("#{indent}_BATT_CONTRACT(#{cond.code}, \"#{kind_s} failed: ")
+                b->#push_c_escaped(label)
+                b->#push_line("\");")
             } else {
                 b->#push_line("#ifndef BATT_NO_CONTRACTS")
                 self->#flush_pre_stmts(#b)
@@ -1443,7 +1451,7 @@ fn Emitter.#setup_param_scope(ast_sig: ast.Signature, sig: checker.ResolvedSig) 
 }
 
 fn Emitter.#set_func_context(fi: checker.FuncInfo) {
-    if fi.module_name.len() == 0 {
+    if fi.module_name.is_empty() {
         self->cur_mod_idx = -1
         self->#set_uses(self->prog.source_file.uses)
         return

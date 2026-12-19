@@ -7,7 +7,7 @@ use util.list(T = i64) as i64_list
 use util.list(T = text) as text_list
 
 fn extract_raw_mods(prog: checker.CheckedProgram) -> loader.Module[] {
-    if prog.modules.len() == 0 {
+    if prog.modules.is_empty() {
         let empty: loader.Module[] = new []
         return empty
     }
@@ -60,6 +60,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         fnval_thunks: new i64_list.make(8, 0),
         cur_indent: "    ",
         pre_stmts: sb.make(),
+        in_no_contracts_guard: false,
     }
 }
 
@@ -272,7 +273,7 @@ fn private_type_ids(all_ids: i64[], pub_ids: i64[]) -> i64[] {
 }
 
 fn emit_include_if_new(b: mut sb.StrBuf*, uname: text, emitted: mut text[], emitted_cnt: mut i64*) {
-    if uname.len() == 0 {
+    if uname.is_empty() {
         return
     }
     let cnt: i64 = *emitted_cnt
@@ -379,7 +380,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                     }
                     em->#emit_contract_list(#ens_b, op.decl.contracts, true, true, label, "        ")
                     let ens_str: text = ens_b->to_text()
-                    if ens_str.len() == 0 {
+                    if ens_str.is_empty() {
                         body_buf->#push_line("    return #{nt.cname}_#{op.name}(#{arg_names});")
                     } else {
                         body_buf->#push_line("    #{fmt_param_decl(ret_ct, "_batt_opt")} = #{nt.cname}_#{op.name}(#{arg_names});")
@@ -473,7 +474,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
         let fp: FormattedParams = format_resolved_params(prog.types, fi.decl.sig, fi.sig, func_leading_param(prog.types, fi), true)
         proto_buf->#push_line("extern #{c_resolved_return_type(prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
     }
-    if pfids.len() > 0 {
+    if !pfids.is_empty() {
         proto_buf->#push_byte('\n')
     }
 

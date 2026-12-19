@@ -34,10 +34,10 @@ fn Emitter.#emit_block_stmts(b: mut sb.StrBuf*, stmts: ast.Stmt[], indent: text)
 }
 
 fn stmts_end_with_return_or_continue(stmts: ast.Stmt[]) -> bool {
-    if stmts.len() == 0 {
+    let last = stmts.last() else {
         return false
     }
-    match stmts[stmts.len() - 1] {
+    match last {
         ast.Stmt.Return(_) | ast.Stmt.Continue(_) => { return true }
         _ => { return false }
     }
@@ -133,7 +133,7 @@ fn Emitter.#emit_if_let_stmt(b: mut sb.StrBuf*, s: ast.IfLetStmt, indent: text) 
         b->#push_line("#{inner}if (#{mvar}.ok) {")
         let body_ind: text = "#{inner}    "
         self->#push_scope()
-        if s.pattern.bind_name.len() > 0 && !s.pattern.bind_name.eq("_") {
+        if !s.pattern.bind_name.is_empty() && !s.pattern.bind_name.eq("_") {
             b->#push_text(body_ind)
             push_param_decl(#b, c_resolved_type(self->prog.types, tr.typ), s.pattern.bind_name)
             b->#push_line(" = #{mvar}.value;")
@@ -183,8 +183,8 @@ fn Emitter.#emit_if_let_stmt(b: mut sb.StrBuf*, s: ast.IfLetStmt, indent: text) 
     }
     let body_ind: text = "#{inner}    "
     self->#push_scope()
-    if et.kind == checker.TypeKind.TaggedEnum && pat.bind_name.len() > 0 && !pat.bind_name.eq("_") {
-        let vidx: i64 = find_variant_idx(et, pat.item_name)
+    if et.kind == checker.TypeKind.TaggedEnum && !pat.bind_name.is_empty() && !pat.bind_name.eq("_") {
+        let vidx: i64 = find_variant_idx(et, pat.item_name) or 0
         let pt: checker.Type = et.variants[vidx].payload
         b->#push_text(body_ind)
         push_param_decl(#b, c_resolved_type(self->prog.types, pt), pat.bind_name)
@@ -224,7 +224,7 @@ fn Emitter.#emit_lvalue_expr(e: ast.Expr*) -> EmittedExpr {
                 let xr: EmittedExpr = self->#emit_expr(sel.x)
                 let u: i64 = underlying_tid(self->prog.types, xr.typ.type_id)
                 let nt: checker.NamedType = self->prog.types[u]
-                let fidx: i64 = find_field_idx(nt, sel.name)
+                let fidx: i64 = find_field_idx(nt, sel.name) or 0
                 return eexpr("#{xr.code}->#{sel.name}", nt.fields[fidx].typ)
             }
             if let ast.Expr.Index(ix) = *sel.x {
@@ -234,13 +234,13 @@ fn Emitter.#emit_lvalue_expr(e: ast.Expr*) -> EmittedExpr {
                 let sk: text = self->prog.types[xr.typ.type_id].slice_key
                 let u: i64 = underlying_tid(self->prog.types, xr.typ.type_id)
                 let nt: checker.NamedType = self->prog.types[u]
-                let fidx: i64 = find_field_idx(nt, sel.name)
+                let fidx: i64 = find_field_idx(nt, sel.name) or 0
                 return eexpr("_batt_mut_slice_ptr_#{sk}(#{xr.code}, #{ir.code}, __FILE__, __LINE__)->#{sel.name}", nt.fields[fidx].typ)
             }
             let base: EmittedExpr = self->#emit_lvalue_expr(sel.x)
             let u: i64 = underlying_tid(self->prog.types, base.typ.type_id)
             let nt: checker.NamedType = self->prog.types[u]
-            let fidx: i64 = find_field_idx(nt, sel.name)
+            let fidx: i64 = find_field_idx(nt, sel.name) or 0
             return eexpr("#{base.code}.#{sel.name}", nt.fields[fidx].typ)
         }
         ast.Expr.Index(ix) => {
@@ -311,13 +311,13 @@ fn stmts_contain_loop_break(stmts: ast.Stmt[]) -> bool {
     return false
 }
 
-fn find_enum_val_idx(nt: checker.NamedType, name: text) -> i64 {
+fn find_enum_val_idx(nt: checker.NamedType, name: text) -> i64 or none {
     for i, ev in nt.enum_values {
         if ev.name.eq(name) {
             return i
         }
     }
-    return -1
+    return none
 }
 
 fn Emitter.#emit_return_val(b: mut sb.StrBuf*, pos: diag.Pos, val_code: text, indent: text) {
@@ -359,7 +359,7 @@ fn Emitter.#emit_propagate_variant(b: mut sb.StrBuf*, pos: diag.Pos, mvar: text,
     }
     let vi: checker.VariantInfo = et.variants[idx]
     if vi.has_payload {
-        let rvidx: i64 = find_variant_idx(ret_et, vi.name)
+        let rvidx: i64 = find_variant_idx(ret_et, vi.name) or 0
         let rvi: checker.VariantInfo = ret_et.variants[rvidx]
         let raw_payload: text = "#{mvar}.data.#{vi.name}"
         if is_refined_type(self->prog.types, rvi.payload) && vi.payload.type_id != rvi.payload.type_id {
@@ -439,7 +439,9 @@ fn Emitter.#emit_opt_return_stmt(b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedEx
                     chk_b->#push_line("#{sub}_BATT_CONTRACT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\");")
                 }
                 if has_ens {
+                    self->in_no_contracts_guard = true
                     self->#emit_func_contracts(#chk_b, self->prog.funcs[self->cur_func_id], true, false, sub)
+                    self->in_no_contracts_guard = false
                 }
                 let chk_str: text = chk_b->to_text()
                 b->#push_line("#ifndef BATT_NO_CONTRACTS")
@@ -532,11 +534,11 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     let fi: checker.FuncInfo = self->prog.funcs[self->cur_func_id]
                     let mut pt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: fi.recv_mutate, type_id: fi.recv_type_id }
                     if !pf.ptr_name.eq("self") {
-                        let vi: i64 = self->lookup_var(pf.ptr_name)
+                        let vi: i64 = self->lookup_var(pf.ptr_name) or 0
                         pt = self->vars[vi].typ
                     }
                     let u: i64 = underlying_tid(self->prog.types, pt.type_id)
-                    let fidx: i64 = find_field_idx(self->prog.types[u], pf.field_name)
+                    let fidx: i64 = find_field_idx(self->prog.types[u], pf.field_name) or 0
                     let ft: checker.Type = self->prog.types[u].fields[fidx].typ
                     match pf.index {
                         ast.OptExpr.Some(idx_e) => {
@@ -568,7 +570,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     }
                 }
                 ast.AssignTarget.Index(ix) => {
-                    let vi: i64 = self->lookup_var(ix.name)
+                    let vi: i64 = self->lookup_var(ix.name) or 0
                     let st: checker.Type = self->vars[vi].typ
                     let elem_t: checker.Type = val_t(st.type_id)
                     let idx_r: EmittedExpr = self->#emit_expr(ix.index)
@@ -604,13 +606,13 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     self->#emit_refinement_stmt(#b, s.pos, target_t, lhs, indent)
                 }
                 ast.AssignTarget.Var(parts) => {
-                    let vi: i64 = self->lookup_var(parts[0])
+                    let vi: i64 = self->lookup_var(parts[0]) or 0
                     let mut cur_t: checker.Type = self->vars[vi].typ
                     let lhs_b: mut sb.StrBuf* = sb.make()
                     lhs_b->#push_text(parts[0])
                     for pi in 1..<parts.len() {
                         let u: i64 = underlying_tid(self->prog.types, cur_t.type_id)
-                        let fidx: i64 = find_field_idx(self->prog.types[u], parts[pi])
+                        let fidx: i64 = find_field_idx(self->prog.types[u], parts[pi]) or 0
                         cur_t = self->prog.types[u].fields[fidx].typ
                         lhs_b->#push_text(".#{parts[pi]}")
                     }
@@ -687,17 +689,17 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                 let handled: mut bool[] = new [false; total]
                 let mut pat_idx: i64 = 0
                 if et.kind == checker.TypeKind.IntEnum {
-                    pat_idx = find_enum_val_idx(et, pat.item_name)
+                    pat_idx = find_enum_val_idx(et, pat.item_name) or 0
                 } else {
-                    pat_idx = find_variant_idx(et, pat.item_name)
+                    pat_idx = find_variant_idx(et, pat.item_name) or 0
                 }
                 handled[pat_idx] = true
                 for arm in s.else_arms {
                     for ep in arm.patterns {
                         if et.kind == checker.TypeKind.IntEnum {
-                            handled[find_enum_val_idx(et, ep.item_name)] = true
+                            handled[find_enum_val_idx(et, ep.item_name) or 0] = true
                         } else {
-                            handled[find_variant_idx(et, ep.item_name)] = true
+                            handled[find_variant_idx(et, ep.item_name) or 0] = true
                         }
                     }
                 }
@@ -709,7 +711,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                         only_rem = idx
                     }
                 }
-                if s.else_arms.len() == 0 && (enum_tid == ret_enum_tid || rem_cnt == 1) {
+                if s.else_arms.is_empty() && (enum_tid == ret_enum_tid || rem_cnt == 1) {
                     b->#push_line("#{indent}if (#{tag_expr} != #{et.cname}#{sep}#{pat.item_name}) {")
                     self->#emit_propagate_variant(#b, s.pos, mvar, enum_tid, et, ret_enum_tid, ret_et, only_rem, arm_ind)
                     b->#push_line("#{indent}}")
@@ -728,8 +730,8 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                         self->#push_scope()
                         if et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
                             let ep0: ast.MatchPattern = arm.patterns[0]
-                            if ep0.bind_name.len() > 0 && !ep0.bind_name.eq("_") {
-                                let vidx: i64 = find_variant_idx(et, ep0.item_name)
+                            if !ep0.bind_name.is_empty() && !ep0.bind_name.eq("_") {
+                                let vidx: i64 = find_variant_idx(et, ep0.item_name) or 0
                                 let pt: checker.Type = et.variants[vidx].payload
                                 b->#push_text(sub_ind)
                                 push_param_decl(#b, c_resolved_type(self->prog.types, pt), ep0.bind_name)
@@ -779,8 +781,8 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                 self->#push_scope()
                 if !arm.is_wildcard && et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
                     let ep0: ast.MatchPattern = arm.patterns[0]
-                    if ep0.bind_name.len() > 0 && !ep0.bind_name.eq("_") {
-                        let vidx: i64 = find_variant_idx(et, ep0.item_name)
+                    if !ep0.bind_name.is_empty() && !ep0.bind_name.eq("_") {
+                        let vidx: i64 = find_variant_idx(et, ep0.item_name) or 0
                         let pt: checker.Type = et.variants[vidx].payload
                         b->#push_text(arm_ind)
                         push_param_decl(#b, c_resolved_type(self->prog.types, pt), ep0.bind_name)
@@ -814,8 +816,8 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     self->#push_scope()
                     if !arm.is_wildcard && et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
                         let ep0: ast.MatchPattern = arm.patterns[0]
-                        if ep0.bind_name.len() > 0 && !ep0.bind_name.eq("_") {
-                            let vidx: i64 = find_variant_idx(et, ep0.item_name)
+                        if !ep0.bind_name.is_empty() && !ep0.bind_name.eq("_") {
+                            let vidx: i64 = find_variant_idx(et, ep0.item_name) or 0
                             let pt: checker.Type = et.variants[vidx].payload
                             b->#push_text(body_ind)
                             push_param_decl(#b, c_resolved_type(self->prog.types, pt), ep0.bind_name)
@@ -833,8 +835,8 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                 }
                 b->#push_line("#{indent}}")
             }
-            if et.kind == checker.TypeKind.TaggedEnum && pat.bind_name.len() > 0 && !pat.bind_name.eq("_") {
-                let vidx: i64 = find_variant_idx(et, pat.item_name)
+            if et.kind == checker.TypeKind.TaggedEnum && !pat.bind_name.is_empty() && !pat.bind_name.eq("_") {
+                let vidx: i64 = find_variant_idx(et, pat.item_name) or 0
                 let pt: checker.Type = et.variants[vidx].payload
                 b->#push_text(indent)
                 push_param_decl(#b, c_resolved_type(self->prog.types, pt), pat.bind_name)
@@ -940,14 +942,14 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
         ast.Stmt.Break(pos) => {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
             let depths: i64[] = self->loop_arena_depths->slice()
-            let base_d: i64 = depths[depths.len() - 1]
+            let base_d: i64 = depths.last() or 0
             self->#emit_unwind_arenas(#b, base_d, indent)
             b->#push_line("#{indent}break;")
         }
         ast.Stmt.Continue(pos) => {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
             let depths: i64[] = self->loop_arena_depths->slice()
-            let base_d: i64 = depths[depths.len() - 1]
+            let base_d: i64 = depths.last() or 0
             self->#emit_unwind_arenas(#b, base_d, indent)
             b->#push_line("#{indent}continue;")
         }
@@ -978,8 +980,8 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                 let body_ind: text = "#{inner}    "
                 b->#push_line("#{inner}if (#{tag_expr} == #{et.cname}#{sep}#{pat0.item_name}) {")
                 self->#push_scope()
-                if et.kind == checker.TypeKind.TaggedEnum && pat0.bind_name.len() > 0 && !pat0.bind_name.eq("_") {
-                    let vidx: i64 = find_variant_idx(et, pat0.item_name)
+                if et.kind == checker.TypeKind.TaggedEnum && !pat0.bind_name.is_empty() && !pat0.bind_name.eq("_") {
+                    let vidx: i64 = find_variant_idx(et, pat0.item_name) or 0
                     let pt: checker.Type = et.variants[vidx].payload
                     b->#push_text(body_ind)
                     push_param_decl(#b, c_resolved_type(self->prog.types, pt), pat0.bind_name)
@@ -990,7 +992,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     self->#emit_stmt(#b, st, body_ind)
                 }
                 self->#pop_scope()
-                if a1.body->stmts.len() > 0 {
+                if !a1.body->stmts.is_empty() {
                     b->#push_line("#{inner}} else {")
                     self->#push_scope()
                     for st in a1.body->stmts {
@@ -1027,8 +1029,8 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     self->#push_scope()
                     if !arm.is_wildcard && et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
                         let pat0: ast.MatchPattern = arm.patterns[0]
-                        if pat0.bind_name.len() > 0 && !pat0.bind_name.eq("_") {
-                            let vidx: i64 = find_variant_idx(et, pat0.item_name)
+                        if !pat0.bind_name.is_empty() && !pat0.bind_name.eq("_") {
+                            let vidx: i64 = find_variant_idx(et, pat0.item_name) or 0
                             let pt: checker.Type = et.variants[vidx].payload
                             b->#push_text(body_ind)
                             push_param_decl(#b, c_resolved_type(self->prog.types, pt), pat0.bind_name)
@@ -1060,8 +1062,8 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     self->#push_scope()
                     if !arm.is_wildcard && et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
                         let pat0: ast.MatchPattern = arm.patterns[0]
-                        if pat0.bind_name.len() > 0 && !pat0.bind_name.eq("_") {
-                            let vidx: i64 = find_variant_idx(et, pat0.item_name)
+                        if !pat0.bind_name.is_empty() && !pat0.bind_name.eq("_") {
+                            let vidx: i64 = find_variant_idx(et, pat0.item_name) or 0
                             let pt: checker.Type = et.variants[vidx].payload
                             b->#push_text(body_ind)
                             push_param_decl(#b, c_resolved_type(self->prog.types, pt), pat0.bind_name)

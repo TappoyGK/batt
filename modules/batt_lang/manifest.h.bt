@@ -65,8 +65,8 @@ fn PackageGraph.has_platform() -> bool
 fn PackageGraph.plat() -> Manifest
     requires self->has_platform()
 fn PackageGraph.packages() -> Manifest[]
-fn PackageGraph.find_pkg(name: text) -> i64
-    ensures result >= -1 && result < self->packages().len()
+fn PackageGraph.find_pkg(name: text) -> i64 or none
+    ensures result >= 0 && result < self->packages().len()
 
 fn empty_manifest() -> Manifest
 fn with_dir(m: Manifest, dir: text) -> Manifest

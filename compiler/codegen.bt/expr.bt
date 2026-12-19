@@ -31,21 +31,7 @@ fn Emitter.#emit_expr_as(expr: ast.Expr*, target: checker.Type) -> text {
 }
 
 fn has_inner_newline(s: text) -> bool {
-    for k in 0..<s.len() - 1 {
-        if s.byte(k) == '\n' {
-            return true
-        }
-    }
-    return false
-}
-
-fn contains_newline(s: text) -> bool {
-    for ch in s {
-        if ch == '\n' {
-            return true
-        }
-    }
-    return false
+    return s.len() > 1 && s[:s.len() - 1].contains("\n")
 }
 
 fn emit_c_text_lit(s: text, base_indent: text) -> text {
@@ -97,17 +83,12 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
     match *expr {
         ast.Expr.Ident(e) => {
             let name: text = self->lookup_rename(e.name)
-            let vi: i64 = self->lookup_var(name)
-            if vi >= 0 {
+            if let vi = self->lookup_var(name) {
                 return eexpr(name, self->vars[vi].typ)
             }
-            let mut fid: i64 = self->find_func_in_ids(self->prog.main_func_ids, name)
-            if self->cur_mod_idx >= 0 {
-                fid = self->find_func_in_ids(self->prog.modules[self->cur_mod_idx].all_func_ids, name)
-            }
-            if fid >= 0 {
+            if let fid = self->find_cur_func(name) {
                 let sym: text = self->#emit_fnval_ref(fid)
-                let ftid: i64 = self->find_fn_type_id(self->prog.funcs[fid].sig)
+                let ftid: i64 = self->find_fn_type_id(self->prog.funcs[fid].sig) or -1
                 return eexpr(sym, val_t(ftid))
             }
             return eexpr(name, void_t())
@@ -192,13 +173,13 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             let items: mut text[] = new [""; max_parts]
             let mut cnt: i64 = 0
             for i, part in e.parts {
-                if part.len() > 0 {
+                if !part.is_empty() {
                     items[cnt] = emit_c_text_lit(part, self->cur_indent)
                     cnt = cnt + 1
                 }
                 if i < e.exprs.len() {
                     let er: EmittedExpr = self->#emit_expr(new e.exprs[i])
-                    if contains_newline(er.code) {
+                    if er.code.contains("\n") {
                         is_ml = true
                     }
                     if er.typ.is_slice {
@@ -210,7 +191,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                     } else {
                         let u: i64 = underlying_tid(self->prog.types, er.typ.type_id)
                         let nt: checker.NamedType = self->prog.types[u]
-                        let oidx: i64 = find_op_idx(nt, "to_text")
+                        let oidx: i64 = find_op_idx(nt, "to_text") or 0
                         let op: checker.OpInfo = nt.ops[oidx]
                         if op.is_builtin {
                             if nt.kind == checker.TypeKind.Text {
@@ -305,7 +286,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                     self->pre_stmts->#push_line("#{ind}    #{vvar} = (#{res_opt_ct}){ .ok = true, .value = #{av} };")
                 }
                 self->pre_stmts->#push_line("#{ind}} else {")
-                if rhs_pre.len() > 0 {
+                if !rhs_pre.is_empty() {
                     self->pre_stmts->#push_text(rhs_pre)
                 }
                 let rhs_opt_ct: text = self->#register_opt_helper(rr.typ)
@@ -323,8 +304,8 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             let res_ct: text = c_resolved_type(self->prog.types, res_t)
             let lhs_val: text = self->#adapt_slice_ro("#{ovar}.value", lr.typ, res_t)
             let rhs_val: text = self->#adapt_slice_ro(rr.code, rr.typ, res_t)
-            if rhs_pre.len() == 0 {
-                self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(res_ct, vvar)} = #{ovar}.ok ? (#{lhs_val}) : (#{rhs_val});")
+            if rhs_pre.is_empty() {
+                self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(res_ct, vvar)} = #{ovar}.ok ? #{lhs_val} : #{rhs_val};")
             } else {
                 self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(res_ct, vvar)};")
                 self->pre_stmts->#push_line("#{ind}if (#{ovar}.ok) {")
@@ -404,7 +385,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                     return eexpr(code, res_t)
                 }
                 ast.OptExpr.None => {
-                    if e.elems.len() == 0 {
+                    if e.elems.is_empty() {
                         let res_t: checker.Type = checker.Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_t.type_id }
                         let ct: text = c_resolved_type(self->prog.types, res_t)
                         return eexpr("((#{ct}){ .ptr = nullptr, .len = 0 })", res_t)
@@ -477,7 +458,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             return eexpr("_batt_slice_sub_#{sk}(#{xr.code}, #{lo_code}, #{has_hi}, #{hi_code}, __FILE__, __LINE__)", xr.typ)
         }
         ast.Expr.StructLit(e) => {
-            let tid: i64 = self->lookup_type_id(e.module_name, e.type_name)
+            let tid: i64 = self->lookup_type_id(e.module_name, e.type_name) or 0
             let u: i64 = underlying_tid(self->prog.types, tid)
             let nt: checker.NamedType = self->prog.types[u]
             let b: mut sb.StrBuf* = sb.make()
@@ -497,7 +478,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                 b->#push_text("(#{nt.cname}){ ")
                 for i, finit in e.fields {
                     if i > 0 { b->#push_text(", ") }
-                    let fidx: i64 = find_field_idx(nt, finit.name)
+                    let fidx: i64 = find_field_idx(nt, finit.name) or 0
                     b->#push_text(".#{finit.name} = #{self->#emit_expr_as(finit.value, nt.fields[fidx].typ)}")
                 }
                 b->#push_text(" }")
@@ -548,7 +529,7 @@ fn c_sig_equal(a: checker.ResolvedSig, b: checker.ResolvedSig) -> bool {
     return true
 }
 
-fn Emitter.find_fn_type_id(sig: checker.ResolvedSig) -> i64 {
+fn Emitter.find_fn_type_id(sig: checker.ResolvedSig) -> i64 or none {
     if self->cur_mod_idx >= 0 {
         for tid in self->prog.modules[self->cur_mod_idx].all_type_ids {
             let nt: checker.NamedType = self->prog.types[tid]
@@ -569,7 +550,7 @@ fn Emitter.find_fn_type_id(sig: checker.ResolvedSig) -> i64 {
             return tid
         }
     }
-    return -1
+    return none
 }
 
 fn Emitter.resolve_sig_types(ast_sig: ast.Signature) -> checker.ResolvedSig {
@@ -707,7 +688,7 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     self->anon_fns->#push_text(body_str)
     self->anon_fns->#push_line("}\n")
 
-    let ftid: i64 = self->find_fn_type_id(rsig)
+    let ftid: i64 = self->find_fn_type_id(rsig) or -1
     return eexpr(aname, val_t(ftid))
 }
 
@@ -722,7 +703,7 @@ fn Emitter.#emit_binary_expr(e: ast.BinaryExpr) -> EmittedExpr {
         let rhs_pre: text = self->pre_stmts->to_text()
         self->pre_stmts = saved_pre
         self->cur_indent = saved_ind
-        if rhs_pre.len() > 0 {
+        if !rhs_pre.is_empty() {
             let seq: i64 = self->match_seq
             self->match_seq = seq + 1
             let vvar: text = "_batt_sc_#{seq}"
@@ -805,18 +786,19 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
     if !e.arrow && !e.mutate {
         match *e.x {
             ast.Expr.Ident(id) => {
-                if self->lookup_var(id.name) < 0 {
-                    let mi: i64 = self->find_use_mod(id.name)
-                    if mi >= 0 {
-                        let fid: i64 = self->find_func_in_ids(self->prog.modules[mi].pub_func_ids, e.name)
-                        if fid >= 0 {
+                let mut is_var: bool = false
+                if let _ = self->lookup_var(id.name) {
+                    is_var = true
+                }
+                if !is_var {
+                    if let mi = self->find_use_mod(id.name) {
+                        if let fid = self->find_func_in_ids(self->prog.modules[mi].pub_func_ids, e.name) {
                             let sym: text = self->#emit_fnval_ref(fid)
-                            let ftid: i64 = self->find_fn_type_id(self->prog.funcs[fid].sig)
+                            let ftid: i64 = self->find_fn_type_id(self->prog.funcs[fid].sig) or -1
                             return eexpr(sym, val_t(ftid))
                         }
                     }
-                    let tid: i64 = self->lookup_type_id("", id.name)
-                    if tid >= 0 {
+                    if let tid = self->lookup_type_id("", id.name) {
                         let k: checker.TypeKind = self->prog.types[tid].kind
                         if k == checker.TypeKind.IntEnum || k == checker.TypeKind.TaggedEnum {
                             return self->#emit_enum_sel(tid, e.name)
@@ -827,8 +809,7 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
             ast.Expr.Selector(inner) => {
                 if !inner.arrow && !inner.mutate {
                     if let ast.Expr.Ident(mod_id) = *inner.x {
-                        let tid: i64 = self->lookup_type_id(mod_id.name, inner.name)
-                        if tid >= 0 {
+                        if let tid = self->lookup_type_id(mod_id.name, inner.name) {
                             let k: checker.TypeKind = self->prog.types[tid].kind
                             if k == checker.TypeKind.IntEnum || k == checker.TypeKind.TaggedEnum {
                                 return self->#emit_enum_sel(tid, e.name)
@@ -843,10 +824,10 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
 
     let xr: EmittedExpr = self->#emit_expr(e.x)
     let u: i64 = underlying_tid(self->prog.types, xr.typ.type_id)
-    let fidx: i64 = find_field_idx(self->prog.types[u], e.name)
+    let fidx: i64 = find_field_idx(self->prog.types[u], e.name) or 0
     let ft: checker.Type = self->prog.types[u].fields[fidx].typ
     let mut base_code: text = xr.code
-    if base_code.len() > 0 && base_code.byte(0) == '*' {
+    if !base_code.is_empty() && base_code.byte(0) == '*' {
         base_code = "(#{base_code})"
     }
     if e.arrow {
@@ -896,7 +877,7 @@ fn Emitter.#emit_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Emit
     requires tid >= 0 && tid < self->prog.types.len()
 {
     let nt: checker.NamedType = self->prog.types[tid]
-    let vidx: i64 = find_variant_idx(nt, vname)
+    let vidx: i64 = find_variant_idx(nt, vname) or 0
     let pt: checker.Type = nt.variants[vidx].payload
     let arg_code: text = self->#emit_expr_as(call.pure_args[0].expr, pt)
     return eexpr("(#{nt.cname}){ .tag = #{nt.cname}_tag_#{vname}, .data = { .#{vname} = #{arg_code} } }", val_t(tid))
@@ -906,7 +887,7 @@ fn Emitter.#emit_fn_value_call(call: ast.CallExpr, callee_code: text, callee_t: 
     let u: i64 = underlying_tid(self->prog.types, callee_t.type_id)
     let sig: checker.ResolvedSig = self->prog.types[u].fn_sig
     let b: mut sb.StrBuf* = sb.make()
-    if callee_code.len() > 0 && callee_code.byte(0) == '*' {
+    if !callee_code.is_empty() && callee_code.byte(0) == '*' {
         b->#push_text("(#{callee_code})(arena")
     } else {
         b->#push_text("#{callee_code}(arena")
@@ -923,38 +904,39 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
     match *call.callee {
         ast.Expr.Ident(id) => {
             let name: text = self->lookup_rename(id.name)
-            let vi: i64 = self->lookup_var(name)
-            if vi >= 0 {
+            if let vi = self->lookup_var(name) {
                 return self->#emit_fn_value_call(call, name, self->vars[vi].typ)
             }
-            let mut fid: i64 = self->find_func_in_ids(self->prog.main_func_ids, id.name)
-            if self->cur_mod_idx >= 0 {
-                fid = self->find_func_in_ids(self->prog.modules[self->cur_mod_idx].all_func_ids, id.name)
-            }
+            let fid: i64 = self->find_cur_func(id.name) or 0
             return self->#emit_func_call(call, fid)
         }
         ast.Expr.Selector(sel) => {
             if !sel.arrow && !sel.mutate {
                 match *sel.x {
                     ast.Expr.Ident(id) => {
-                        if self->lookup_var(id.name) < 0 {
-                            let mi: i64 = self->find_use_mod(id.name)
-                            if mi >= 0 {
-                                let fid: i64 = self->find_func_in_ids(self->prog.modules[mi].pub_func_ids, sel.name)
+                        let mut is_var: bool = false
+                        if let _ = self->lookup_var(id.name) {
+                            is_var = true
+                        }
+                        if !is_var {
+                            if let mi = self->find_use_mod(id.name) {
+                                let fid: i64 = self->find_func_in_ids(self->prog.modules[mi].pub_func_ids, sel.name) or 0
                                 return self->#emit_func_call(call, fid)
                             }
-                            let tid: i64 = self->lookup_type_id("", id.name)
-                            if tid >= 0 && self->prog.types[tid].kind == checker.TypeKind.TaggedEnum {
-                                return self->#emit_variant_call(call, tid, sel.name)
+                            if let tid = self->lookup_type_id("", id.name) {
+                                if self->prog.types[tid].kind == checker.TypeKind.TaggedEnum {
+                                    return self->#emit_variant_call(call, tid, sel.name)
+                                }
                             }
                         }
                     }
                     ast.Expr.Selector(inner) => {
                         if !inner.arrow && !inner.mutate {
                             if let ast.Expr.Ident(mod_id) = *inner.x {
-                                let tid: i64 = self->lookup_type_id(mod_id.name, inner.name)
-                                if tid >= 0 && self->prog.types[tid].kind == checker.TypeKind.TaggedEnum {
-                                    return self->#emit_variant_call(call, tid, sel.name)
+                                if let tid = self->lookup_type_id(mod_id.name, inner.name) {
+                                    if self->prog.types[tid].kind == checker.TypeKind.TaggedEnum {
+                                        return self->#emit_variant_call(call, tid, sel.name)
+                                    }
                                 }
                             }
                         }
@@ -968,14 +950,14 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
             if recv.typ.is_slice {
                 if sel.name.eq("len") {
                     let mut rcode: text = recv.code
-                    if rcode.len() > 0 && rcode.byte(0) == '*' {
+                    if !rcode.is_empty() && rcode.byte(0) == '*' {
                         rcode = "(#{rcode})"
                     }
                     return eexpr("(int64_t)#{rcode}.len", val_t(2))
                 }
                 if sel.name.eq("is_empty") {
                     let mut rcode: text = recv.code
-                    if rcode.len() > 0 && rcode.byte(0) == '*' {
+                    if !rcode.is_empty() && rcode.byte(0) == '*' {
                         rcode = "(#{rcode})"
                     }
                     return eexpr("(#{rcode}.len == 0)", val_t(0))
@@ -1018,12 +1000,11 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                 return eexpr("#{helper}(arena, #{arg_code})", val_t(3))
             }
             let nt: checker.NamedType = self->prog.types[target_tid]
-            let oidx: i64 = find_op_idx(nt, sel.name)
-            if oidx < 0 {
-                let fidx: i64 = find_field_idx(nt, sel.name)
+            let oidx = find_op_idx(nt, sel.name) else {
+                let fidx: i64 = find_field_idx(nt, sel.name) or 0
                 let ft: checker.Type = nt.fields[fidx].typ
                 let mut base_code: text = recv.code
-                if base_code.len() > 0 && base_code.byte(0) == '*' {
+                if !base_code.is_empty() && base_code.byte(0) == '*' {
                     base_code = "(#{base_code})"
                 }
                 let mut fcode: text = "#{base_code}.#{sel.name}"

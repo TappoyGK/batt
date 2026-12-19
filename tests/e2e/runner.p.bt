@@ -28,7 +28,7 @@ impl fn Ctx.#pass(cli: mut cli.Cli*; name: text) {
 impl fn Ctx.#fail(cli: mut cli.Cli*; name: text, detail: text) {
     self->fail_cnt = self->fail_cnt + 1
     cli->#eprintln("  FAIL: #{name}")
-    if detail.len() > 0 {
+    if !detail.is_empty() {
         cli->#eprintln("        #{detail}")
     }
 }
@@ -75,7 +75,7 @@ impl fn Ctx.#assert_ok_contains(cli: mut cli.Cli*; name: text, res: proc.ProcOut
 
 impl fn Ctx.#write_file(cli: mut cli.Cli*, fs: mut fs.Fs*; path: text, content: text) {
     let dir: text = sb.path_dir(path)
-    if dir.len() > 0 {
+    if !dir.is_empty() {
         let _ = fs->#mkdir_all(dir)
     }
     let fs.IoStatus.Ok = fs->#write_file(path, content) else {

@@ -28,7 +28,7 @@ fn run_emit_effect_file(cli: mut cli.Cli*, fs: mut fs.Fs*; pkg_name: text, eff_p
         }
         let eff: loader.LoadedEffect = loader.LoadedEffect { pkg_name: pkg_name, alias: pkg_name, file: ef }
         let hdr: text = codegen.emit_effect_header(eff, false)
-        if out_path.len() > 0 {
+        if !out_path.is_empty() {
             let fs.IoStatus.Ok = fs->#write_file(out_path, hdr) else {
                 cli->#eprintln("error: failed to write generated header")
                 return 1
@@ -63,7 +63,7 @@ fn run_emit_platform_pkg(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.Pack
         return 1
     }
     let hdr: text = codegen.emit_header(pf, effects, false)
-    if out_path.len() > 0 {
+    if !out_path.is_empty() {
         let fs.IoStatus.Ok = fs->#write_file(out_path, hdr) else {
             cli->#eprintln("error: failed to write generated header")
             return 1
@@ -148,7 +148,7 @@ impl fn emit(cli: mut cli.Cli*, fs: mut fs.Fs*; argc: i64) -> i64
             i = i + 1
         }
     }
-    if target.len() == 0 {
+    if target.is_empty() {
         target = "."
     }
     if target.ends_with(".effect.bt") {
@@ -176,7 +176,7 @@ impl fn emit(cli: mut cli.Cli*, fs: mut fs.Fs*; argc: i64) -> i64
                 return 1
             }
             manifest.PackageKind.App => {
-                if out_path.len() == 0 {
+                if out_path.is_empty() {
                     cli->#eprintln("usage: batt emit -o <dir> [dir|batt.toml]")
                     return 2
                 }

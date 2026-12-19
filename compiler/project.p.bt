@@ -27,18 +27,18 @@ fn contains_str(arr: text[], s: text) -> bool {
     return false
 }
 
-fn find_manifest_idx(pkgs: manifest.Manifest[], name: text) -> i64
-    ensures result >= -1 && result < pkgs.len()
+fn find_manifest_idx(pkgs: manifest.Manifest[], name: text) -> i64 or none
+    ensures result >= 0 && result < pkgs.len()
 {
     for i, p in pkgs {
         if p.name.eq(name) { return i }
     }
-    return -1
+    return none
 }
 
 fn load_manifest_io(fs: mut fs.Fs*; target: text) -> manifest.ManifestResult {
     let mut t: text = target
-    if t.len() == 0 {
+    if t.is_empty() {
         t = "."
     }
     let mut manifest_path: text = ""
@@ -75,7 +75,7 @@ fn load_dep_rec(fs: mut fs.Fs*; gb: mut GraphBuilder*, dep_name: text, dep_dir: 
         gb->err = diag.make(diag.make_pos(dep_dir, 0, 0), "cyclic package dependency involving '#{dep_name}'")
         return
     }
-    if find_manifest_idx(gb->pkgs.slice(), dep_name) >= 0 {
+    if let _ = find_manifest_idx(gb->pkgs.slice(), dep_name) {
         return
     }
     let manifest.ManifestResult.Ok(m) = load_manifest_io(#fs; dep_dir) else {
@@ -279,8 +279,7 @@ impl fn load_platform_effects(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
             cli->#eprintln(diag.format(diag.make(u.pos, "platform '#{plat_m.name}' does not declare effect dependency '#{u.name}'")))
             return LoadEffectsResult.Err
         }
-        let pidx: i64 = graph->find_pkg(u.name)
-        if pidx < 0 {
+        let pidx = graph->find_pkg(u.name) else {
             cli->#eprintln(diag.format(diag.make(u.pos, "effect package '#{u.name}' not found")))
             return LoadEffectsResult.Err
         }
@@ -339,7 +338,7 @@ impl fn load_app_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.P
             return LoadAppResult.Err
         }
     }
-    if sf.platform_name.len() > 0 && !sf.platform_name.eq(plat_m.name) {
+    if !sf.platform_name.is_empty() && !sf.platform_name.eq(plat_m.name) {
         cli->#eprintln(diag.format(diag.make(sf.platform_pos, "file declares platform '#{sf.platform_name}', expected '#{plat_m.name}' from batt.toml")))
         return LoadAppResult.Err
     }
@@ -458,7 +457,7 @@ impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
     let t_paths: text[] = paths_l->slice()
     let t_names: text[] = names_l->slice()
     let t_in_root: text[] = in_root_l->slice()
-    if t_paths.len() == 0 {
+    if t_paths.is_empty() {
         return LoadTestAppResult.Empty
     }
 
@@ -512,7 +511,7 @@ impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
                             return LoadTestAppResult.Err
                         }
                     }
-                    if hf.type_params.len() == 0 {
+                    if hf.type_params.is_empty() {
                         mod_sources_buf[mi] = loader.ModuleSource {
                             pkg_dir: ms.pkg_dir,
                             mod_name: ms.mod_name,

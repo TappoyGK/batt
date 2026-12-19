@@ -17,7 +17,7 @@ fn parse_i64_lit(s: text) -> i64 {
 }
 
 fn is_valid_i64_decimal(s: text) -> bool {
-    if s.len() == 0 || s.len() > 19 {
+    if s.is_empty() || s.len() > 19 {
         return false
     }
     if s.len() == 19 {
@@ -34,7 +34,7 @@ fn is_valid_i64_decimal(s: text) -> bool {
 }
 
 fn is_valid_i32_decimal(s: text) -> bool {
-    if s.len() == 0 || s.len() > 10 {
+    if s.is_empty() || s.len() > 10 {
         return false
     }
     if s.len() == 10 {
@@ -54,14 +54,14 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         self->#fail(pos, "type name cannot be '_'")
         return -1
     }
-    if self->find_builtin_type(name) >= 0 {
+    if let _ = self->find_builtin_type(name) {
         self->#fail(pos, "cannot redeclare built-in type '#{name}'")
         return -1
     }
     let nt_empty: NamedType = dummy_named_type()
     if self->cur_mod_idx >= 0 {
         let mi: ModuleInfo = self->modules[self->cur_mod_idx]
-        if self->find_type_in_list(mi.all_type_ids, name) >= 0 {
+        if let _ = self->find_type_in_list(mi.all_type_ids, name) {
             self->#fail(pos, "duplicate type declaration '#{name}' in module '#{mi.name}'")
             return -1
         }
@@ -100,7 +100,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
     }
     if self->cur_eff_idx >= 0 {
         let ei: EffectInfo = self->effects[self->cur_eff_idx]
-        if self->find_type_in_list(ei.type_ids, name) >= 0 {
+        if let _ = self->find_type_in_list(ei.type_ids, name) {
             self->#fail(pos, "duplicate type declaration '#{name}' in effect '#{ei.alias}'")
             return -1
         }
@@ -131,7 +131,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         }
         return tid
     }
-    if self->find_platform_type(name) >= 0 || self->find_main_type(name) >= 0 {
+    if let _ = self->find_platform_type(name) or self->find_main_type(name) {
         self->#fail(pos, "duplicate type declaration '#{name}'")
         return -1
     }
@@ -214,7 +214,7 @@ fn Checker.#classify_enum_kind(d: ast.EnumDecl) -> TypeKind {
     let mut has_int_val: bool = false
     let mut has_payload: bool = false
     for it in d.items {
-        if it.value.len() > 0 {
+        if !it.value.is_empty() {
             has_int_val = true
         }
         if let ast.OptTypeExpr.Some(_) = it.payload {
@@ -238,7 +238,7 @@ fn Checker.#register_enum_header(d: ast.EnumDecl, is_platform: bool, is_mod_pub:
 }
 
 fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
-    if te.module_name.len() == 0 && self->cur_mod_idx >= 0 {
+    if te.module_name.is_empty() && self->cur_mod_idx >= 0 {
         let binds: loader.TypeParamBind[] = self->modules[self->cur_mod_idx].mod_ast.type_binds
         for b in binds {
             if b.param_name.eq(te.name) {
@@ -359,7 +359,7 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
 
 fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
     for d in decls {
-        let tid: i64 = self->find_local_declared_type(d.name)
+        let tid = self->find_local_declared_type(d.name) else { continue }
         let base_id: i64 = self->#lookup_type(d.pos, d.base_module, d.base_name)
         if self->has_err { return }
         let u: i64 = underlying_id(self->types[0:self->type_cnt], base_id)
@@ -392,7 +392,7 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
 
 fn Checker.#resolve_fn_shapes(decls: ast.FnShapeDecl[]) {
     for d in decls {
-        let tid: i64 = self->find_local_declared_type(d.name)
+        let tid = self->find_local_declared_type(d.name) else { continue }
         let sig: ResolvedSig = self->#resolve_signature(d.sig)
         if self->has_err { return }
         let nt: NamedType = self->types[tid]
@@ -420,7 +420,7 @@ fn Checker.#resolve_fn_shapes(decls: ast.FnShapeDecl[]) {
 fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
     for d in decls {
         if d.is_opaque { continue }
-        let tid: i64 = self->find_local_declared_type(d.name)
+        let tid = self->find_local_declared_type(d.name) else { continue }
         let dummy_f: FieldInfo = FieldInfo { name: "", typ: void_type() }
         let flist: mut FieldInfo[] = new [dummy_f; d.fields.len()]
         for j, f in d.fields {
@@ -467,13 +467,13 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
 fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
     for d in decls {
         if d.is_opaque { continue }
-        let tid: i64 = self->find_local_declared_type(d.name)
+        let tid = self->find_local_declared_type(d.name) else { continue }
         let nt: NamedType = self->types[tid]
         if nt.kind == TypeKind.IntEnum {
             let dummy_ev: EnumValueInfo = EnumValueInfo { name: "", value: 0 }
             let evs: mut EnumValueInfo[] = new [dummy_ev; d.items.len()]
             for j, it in d.items {
-                if it.value.len() == 0 {
+                if it.value.is_empty() {
                     self->#fail(it.pos, "enumerator '#{it.name}' in integer enum '#{d.name}' requires an explicit integer value")
                     return
                 }
@@ -649,7 +649,7 @@ fn Checker.#check_fnshape_cycles(type_ids: i64[]) {
 fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
     let bool_t: Type = value_type(self->bool_id)
     for d in decls {
-        let tid: i64 = self->find_local_declared_type(d.name)
+        let tid = self->find_local_declared_type(d.name) else { continue }
         let prev_vc: i64 = self->var_cnt
         let prev_sl: i64 = self->scope_level
         self->var_cnt = 0
@@ -675,7 +675,7 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
 }
 
 fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, contracts: ast.ContractClause[], has_mself: bool, mself: Type) {
-    if contracts.len() == 0 {
+    if contracts.is_empty() {
         return
     }
     let prev_vc: i64 = self->var_cnt
@@ -737,8 +737,7 @@ fn Checker.#declare_operation(d: ast.OperationDecl) {
         self->#fail(d.pos, "operation name cannot be '_'")
         return
     }
-    let tid: i64 = self->find_platform_type(d.type_name)
-    if tid < 0 {
+    let tid = self->find_platform_type(d.type_name) else {
         self->#fail(d.pos, "operation declared on undefined type '#{d.type_name}'")
         return
     }
@@ -747,7 +746,7 @@ fn Checker.#declare_operation(d: ast.OperationDecl) {
         self->#fail(d.pos, "platform operations can only be declared on effect types (got '#{d.type_name}')")
         return
     }
-    if find_op(nt, d.name) >= 0 {
+    if let _ = find_op(nt, d.name) {
         self->#fail(d.pos, "duplicate operation '#{d.name}' on type '#{d.type_name}'")
         return
     }
@@ -883,7 +882,7 @@ fn Checker.#check_platform(pf: ast.PlatformFile, effects: loader.LoadedEffect[])
     self->cur_allow_platform = true
 
     for d in pf.entries {
-        if self->find_entry(d.name) >= 0 {
+        if let _ = self->find_entry(d.name) {
             self->#fail(d.pos, "duplicate entry '#{d.name}'")
             return
         }
@@ -912,11 +911,13 @@ fn Checker.#register_method_op(pos: diag.Pos, recv_tid: i64, recv_mutate: bool, 
         self->#fail(pos, "cannot define method on type '#{nt.name}'")
         return
     }
-    if nt.kind == TypeKind.Struct && find_field(nt, name) >= 0 {
-        self->#fail(pos, "method '#{name}' conflicts with field of struct '#{nt.name}'")
-        return
+    if nt.kind == TypeKind.Struct {
+        if let _ = find_field(nt, name) {
+            self->#fail(pos, "method '#{name}' conflicts with field of struct '#{nt.name}'")
+            return
+        }
     }
-    if find_op(nt, name) >= 0 {
+    if let _ = find_op(nt, name) {
         self->#fail(pos, "duplicate method '#{name}' on type '#{nt.name}'")
         return
     }
@@ -944,7 +945,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         all_func_ids: ei,
     })
     self->cur_mod_idx = mi_idx
-    self->cur_allow_platform = mod_ast.header.platform_name.len() > 0
+    self->cur_allow_platform = !mod_ast.header.platform_name.is_empty()
 
     let hf: ast.HeaderFile = mod_ast.header
     self->#set_uses(hf.uses)
@@ -1078,7 +1079,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
 
     // 3. Resolve header type bodies
     self->#set_uses(hf.uses)
-    self->cur_allow_platform = hf.platform_name.len() > 0
+    self->cur_allow_platform = !hf.platform_name.is_empty()
     self->cur_in_header = true
     self->#resolve_refined_bases(hf.types)
     if self->has_err {
@@ -1103,7 +1104,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     for sf in mod_ast.files {
         self->#set_uses(sf.uses)
         if self->has_err { return }
-        self->cur_allow_platform = sf.platform_name.len() > 0
+        self->cur_allow_platform = !sf.platform_name.is_empty()
         self->#resolve_refined_bases(sf.types)
         if self->has_err { return }
         self->#resolve_fn_shapes(sf.fn_shapes)
@@ -1120,19 +1121,19 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     self->#check_fnshape_cycles(self->modules[mi_idx].all_type_ids)
     if self->has_err { return }
     self->#set_uses(hf.uses)
-    self->cur_allow_platform = hf.platform_name.len() > 0
+    self->cur_allow_platform = !hf.platform_name.is_empty()
     self->#check_refined_predicates(hf.types)
     if self->has_err { return }
     for sf in mod_ast.files {
         self->#set_uses(sf.uses)
-        self->cur_allow_platform = sf.platform_name.len() > 0
+        self->cur_allow_platform = !sf.platform_name.is_empty()
         self->#check_refined_predicates(sf.types)
         if self->has_err { return }
     }
 
     // 6. Register header public function / method signatures
     self->#set_uses(hf.uses)
-    self->cur_allow_platform = hf.platform_name.len() > 0
+    self->cur_allow_platform = !hf.platform_name.is_empty()
     self->cur_in_header = true
     for fsd in hf.func_sigs {
         let sig: ResolvedSig = self->#resolve_signature(fsd.sig)
@@ -1142,15 +1143,15 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         }
         let mut recv_tid: i64 = -1
         let mut cname: text = ""
-        if fsd.recv_type.len() > 0 {
-            recv_tid = self->find_type_in_list(self->modules[mi_idx].pub_type_ids, fsd.recv_type)
-            if recv_tid < 0 {
+        if !fsd.recv_type.is_empty() {
+            let rtid = self->find_type_in_list(self->modules[mi_idx].pub_type_ids, fsd.recv_type) else {
                 self->#fail(fsd.pos, "method receiver type '#{fsd.recv_type}' must be a public type of module '#{mod_ast.name}'")
                 return
             }
+            recv_tid = rtid
             cname = "#{self->types[recv_tid].cname}_#{fsd.name}"
         } else {
-            if self->find_func_in_list(self->modules[mi_idx].pub_func_ids, fsd.name) >= 0 {
+            if let _ = self->find_func_in_list(self->modules[mi_idx].pub_func_ids, fsd.name) {
                 self->#fail(fsd.pos, "duplicate function '#{fsd.name}' in header of module '#{mod_ast.name}'")
                 return
             }
@@ -1197,7 +1198,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     let pub_implemented: mut bool[] = new [false; hf.func_sigs.len()]
     for sf in mod_ast.files {
         self->#set_uses(sf.uses)
-        self->cur_allow_platform = sf.platform_name.len() > 0
+        self->cur_allow_platform = !sf.platform_name.is_empty()
         for fd in sf.funcs {
             let sig: ResolvedSig = self->#resolve_signature(fd.sig)
             if self->has_err { return }
@@ -1205,7 +1206,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
             let cur_pub_ids: i64[] = self->modules[mi_idx].pub_func_ids
             for pub_idx, pfid in cur_pub_ids {
                 let pfi: FuncInfo = self->funcs[pfid]
-                if fd.recv_type.len() > 0 {
+                if !fd.recv_type.is_empty() {
                     if pfi.recv_type_id >= 0 && self->types[pfi.recv_type_id].name.eq(fd.recv_type) && pfi.name.eq(fd.name) {
                         matched_pub = pub_idx
                         break
@@ -1221,7 +1222,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 let pfid: i64 = cur_pub_ids[matched_pub]
                 let pfi: FuncInfo = self->funcs[pfid]
                 if !fd.is_impl {
-                    if fd.recv_type.len() > 0 {
+                    if !fd.recv_type.is_empty() {
                         self->#fail(fd.pos, "public method '#{fd.recv_type}.#{fd.name}' declared in header must be marked with 'impl'")
                     } else {
                         self->#fail(fd.pos, "public function '#{fd.name}' declared in header must be marked with 'impl'")
@@ -1262,7 +1263,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
             } else {
                 // Private function or method
                 if fd.is_impl {
-                    if fd.recv_type.len() > 0 {
+                    if !fd.recv_type.is_empty() {
                         self->#fail(fd.pos, "private method '#{fd.recv_type}.#{fd.name}' cannot be marked with 'impl' (not declared in header)")
                     } else {
                         self->#fail(fd.pos, "private function '#{fd.name}' cannot be marked with 'impl' (not declared in header)")
@@ -1271,15 +1272,15 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 }
                 let mut recv_tid: i64 = -1
                 let mut cname: text = ""
-                if fd.recv_type.len() > 0 {
-                    recv_tid = self->find_type_in_list(self->modules[mi_idx].all_type_ids, fd.recv_type)
-                    if recv_tid < 0 {
+                if !fd.recv_type.is_empty() {
+                    let rtid = self->find_type_in_list(self->modules[mi_idx].all_type_ids, fd.recv_type) else {
                         self->#fail(fd.pos, "method receiver type '#{fd.recv_type}' not defined in module '#{mod_ast.name}'")
                         return
                     }
+                    recv_tid = rtid
                     cname = "#{self->types[recv_tid].cname}_#{fd.name}"
                 } else {
-                    if self->find_func_in_list(self->modules[mi_idx].all_func_ids, fd.name) >= 0 {
+                    if let _ = self->find_func_in_list(self->modules[mi_idx].all_func_ids, fd.name) {
                         self->#fail(fd.pos, "duplicate function '#{fd.name}' in module '#{mod_ast.name}'")
                         return
                     }
@@ -1390,7 +1391,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     // 8. Check function bodies per implementation file (with per-file uses)
     for sf in mod_ast.files {
         self->#set_uses(sf.uses)
-        self->cur_allow_platform = sf.platform_name.len() > 0
+        self->cur_allow_platform = !sf.platform_name.is_empty()
         self->cur_in_test_file = sf.filename.ends_with(".test.bt")
         let all_ids: i64[] = self->modules[mi_idx].all_func_ids
         for fd in sf.funcs {
@@ -1475,24 +1476,24 @@ fn Checker.#check_source(sf: ast.SourceFile) {
         let mut entry_idx: i64 = -1
         let mut cname: text = ""
 
-        if fd.recv_type.len() > 0 {
+        if !fd.recv_type.is_empty() {
             if fd.is_impl {
                 self->#fail(fd.pos, "private method '#{fd.recv_type}.#{fd.name}' cannot be marked with 'impl' (not a platform entry)")
                 return
             }
-            recv_tid = self->find_main_type(fd.recv_type)
-            if recv_tid < 0 {
+            let rtid = self->find_main_type(fd.recv_type) else {
                 self->#fail(fd.pos, "method receiver type '#{fd.recv_type}' must be defined in the current file")
                 return
             }
+            recv_tid = rtid
             cname = "#{self->types[recv_tid].cname}_#{fd.name}"
         } else {
-            if self->find_func_in_list(self->main_func_ids->slice(), fd.name) >= 0 {
+            if let _ = self->find_func_in_list(self->main_func_ids->slice(), fd.name) {
                 self->#fail(fd.pos, "duplicate function '#{fd.name}'")
                 return
             }
-            entry_idx = self->find_entry(fd.name)
-            if entry_idx >= 0 {
+            if let eidx = self->find_entry(fd.name) {
+                entry_idx = eidx
                 is_entry = true
                 if !fd.is_impl {
                     self->#fail(fd.pos, "entry function '#{fd.name}' declared in platform must be marked with 'impl'")
@@ -1543,7 +1544,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     // Verify all platform entry points are implemented
     for ei in 0..<self->entry_cnt {
         let ename: text = self->entries[ei].decl.name
-        if self->find_func_in_list(self->main_func_ids->slice(), ename) < 0 {
+        let _ = self->find_func_in_list(self->main_func_ids->slice(), ename) else {
             self->#fail(diag.make_pos(sf.filename, 1, 1), "missing implementation for platform entry '#{ename}'")
             return
         }

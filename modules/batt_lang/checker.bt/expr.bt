@@ -49,16 +49,11 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                 self->#fail(e.pos, "'_' cannot be used as a value")
                 return empty_expr_res()
             }
-            let vi: i64 = self->lookup_var(e.name)
-            if vi >= 0 {
+            if let vi = self->lookup_var(e.name) {
                 let v: VarInfo = self->vars[vi]
                 return expr_res(v.typ, v.is_mut, v.val_depth)
             }
-            let mut fid: i64 = self->find_func_in_list(self->main_func_ids->slice(), e.name)
-            if self->cur_mod_idx >= 0 {
-                fid = self->find_func_in_list(self->modules[self->cur_mod_idx].all_func_ids, e.name)
-            }
-            if fid >= 0 {
+            if let fid = self->find_cur_func(e.name) {
                 self->#record_test_call_edge(fid)
                 let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
                 return expr_res(value_type(ftid), false, 0)
@@ -149,8 +144,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     }
                     let u: i64 = underlying_id(self->types[0:self->type_cnt], er.typ.type_id)
                     let nt: NamedType = self->types[u]
-                    let op_idx: i64 = find_op(nt, "to_text")
-                    if op_idx < 0 {
+                    let op_idx = find_op(nt, "to_text") else {
                         self->#fail(ep, "type '#{nt.name}' cannot be interpolated: define 'fn #{nt.name}.to_text() -> text'")
                         return empty_expr_res()
                     }
@@ -161,7 +155,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                         if self->cur_mod_idx >= 0 && self->modules[self->cur_mod_idx].name.eq(mfi.module_name) {
                             same_mod = true
                         }
-                        if mfi.module_name.len() > 0 && !same_mod && !mfi.is_public {
+                        if !mfi.module_name.is_empty() && !same_mod && !mfi.is_public {
                             self->#fail(ep, "method 'to_text' is not public")
                             return empty_expr_res()
                         }
@@ -170,7 +164,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                         self->#fail(ep, "'to_text' used in string interpolation must not mutate receiver")
                         return empty_expr_res()
                     }
-                    if op.sig.has_semi || op.sig.effect_params.len() != 0 || op.sig.pure_params.len() != 0 {
+                    if op.sig.has_semi || !op.sig.effect_params.is_empty() || !op.sig.pure_params.is_empty() {
                         self->#fail(ep, "'to_text' used in string interpolation must be pure and take no arguments")
                         return empty_expr_res()
                     }
@@ -338,7 +332,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     return expr_res(Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_tid }, false, self->arena_depth)
                 }
                 ast.OptExpr.None => {
-                    if e.elems.len() == 0 {
+                    if e.elems.is_empty() {
                         if !has_elem_exp {
                             self->#fail(e.pos, "empty 'new []' requires an explicit slice type")
                             return empty_expr_res()
@@ -452,8 +446,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
             let seen: mut bool[] = new [false; nt.fields.len()]
             let mut max_d: i64 = 0
             for fi in e.fields {
-                let fidx: i64 = find_field(nt, fi.name)
-                if fidx < 0 {
+                let fidx = find_field(nt, fi.name) else {
                     self->#fail(fi.pos, "struct '#{nt.name}' has no field '#{fi.name}'")
                     return empty_expr_res()
                 }
@@ -604,33 +597,33 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
     if !e.arrow {
         match *e.x {
             ast.Expr.Ident(id) => {
-                if self->lookup_var(id.name) < 0 {
-                    let mi: i64 = self->find_use_alias(id.name)
-                    if mi >= 0 {
-                        let fid: i64 = self->find_func_in_list(self->modules[mi].pub_func_ids, e.name)
-                        if fid >= 0 {
+                let mut is_var: bool = false
+                if let _ = self->lookup_var(id.name) {
+                    is_var = true
+                }
+                if !is_var {
+                    if let mi = self->find_use_alias(id.name) {
+                        if let fid = self->find_func_in_list(self->modules[mi].pub_func_ids, e.name) {
                             self->#record_test_call_edge(fid)
                             let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
                             return expr_res(value_type(ftid), false, 0)
                         }
                     }
-                    let tid: i64 = self->find_local_declared_type(id.name)
-                    let mut resolved_tid: i64 = tid
+                    let mut resolved_tid: i64 = self->find_local_declared_type(id.name) or -1
                     if resolved_tid < 0 && self->cur_allow_platform {
-                        resolved_tid = self->find_platform_type(id.name)
+                        resolved_tid = self->find_platform_type(id.name) or -1
                     }
                     if resolved_tid >= 0 {
                         let nt: NamedType = self->types[resolved_tid]
                         if nt.kind == TypeKind.IntEnum {
-                            if find_enum_value(nt, e.name) < 0 {
+                            let _ = find_enum_value(nt, e.name) else {
                                 self->#fail(e.pos, "unknown enum value")
                                 return empty_expr_res()
                             }
                             return expr_res(value_type(resolved_tid), false, 0)
                         }
                         if nt.kind == TypeKind.TaggedEnum {
-                            let vidx: i64 = find_variant(nt, e.name)
-                            if vidx < 0 {
+                            let vidx = find_variant(nt, e.name) else {
                                 self->#fail(e.pos, "unknown enum variant")
                                 return empty_expr_res()
                             }
@@ -648,13 +641,11 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                     match *inner.x {
                         ast.Expr.Ident(mod_id) => {
                             let mut tid: i64 = -1
-                            let mi: i64 = self->find_use_alias(mod_id.name)
-                            if mi >= 0 {
-                                tid = self->find_type_in_list(self->modules[mi].pub_type_ids, inner.name)
+                            if let mi = self->find_use_alias(mod_id.name) {
+                                tid = self->find_type_in_list(self->modules[mi].pub_type_ids, inner.name) or -1
                             } else if self->cur_allow_platform {
-                                let ei: i64 = self->find_effect_alias(mod_id.name)
-                                if ei >= 0 {
-                                    tid = self->find_type_in_list(self->effects[ei].type_ids, inner.name)
+                                if let ei = self->find_effect_alias(mod_id.name) {
+                                    tid = self->find_type_in_list(self->effects[ei].type_ids, inner.name) or -1
                                 }
                             }
                             if tid >= 0 {
@@ -664,15 +655,14 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                                     return empty_expr_res()
                                 }
                                 if nt.kind == TypeKind.IntEnum {
-                                    if find_enum_value(nt, e.name) < 0 {
+                                    let _ = find_enum_value(nt, e.name) else {
                                         self->#fail(e.pos, "unknown enum value")
                                         return empty_expr_res()
                                     }
                                     return expr_res(value_type(tid), false, 0)
                                 }
                                 if nt.kind == TypeKind.TaggedEnum {
-                                    let vidx: i64 = find_variant(nt, e.name)
-                                    if vidx < 0 {
+                                    let vidx = find_variant(nt, e.name) else {
                                         self->#fail(e.pos, "unknown enum variant")
                                         return empty_expr_res()
                                     }
@@ -710,8 +700,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
             self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
             return empty_expr_res()
         }
-        let fidx: i64 = find_field(nt, e.name)
-        if fidx < 0 {
+        let fidx = find_field(nt, e.name) else {
             self->#fail(e.pos, "struct '#{nt.name}' has no field '#{e.name}'")
             return empty_expr_res()
         }
@@ -740,8 +729,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
         self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
         return empty_expr_res()
     }
-    let fidx: i64 = find_field(nt, e.name)
-    if fidx < 0 {
+    let fidx = find_field(nt, e.name) else {
         self->#fail(e.pos, "struct '#{nt.name}' has no field '#{e.name}'")
         return empty_expr_res()
     }
@@ -877,8 +865,7 @@ fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Exp
         self->#fail(call.pos, "cannot construct variant of opaque or sealed enum '#{nt.name}' outside module '#{nt.module_name}'")
         return empty_expr_res()
     }
-    let vidx: i64 = find_variant(nt, vname)
-    if vidx < 0 {
+    let vidx = find_variant(nt, vname) else {
         self->#fail(call.pos, "unknown enum variant")
         return empty_expr_res()
     }
@@ -887,7 +874,7 @@ fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Exp
         self->#fail(call.pos, "variant takes no payload")
         return empty_expr_res()
     }
-    if call.has_semi || call.effect_args.len() != 0 || call.pure_args.len() != 1 {
+    if call.has_semi || !call.effect_args.is_empty() || call.pure_args.len() != 1 {
         self->#fail(call.pos, "variant constructor requires exactly 1 argument")
         return empty_expr_res()
     }
@@ -945,15 +932,10 @@ fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee
 fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
     match *call.callee {
         ast.Expr.Ident(id) => {
-            let vi: i64 = self->lookup_var(id.name)
-            if vi >= 0 {
+            if let vi = self->lookup_var(id.name) {
                 return self->#check_fn_value_call(call, id.pos, self->vars[vi].typ)
             }
-            let mut fid: i64 = self->find_func_in_list(self->main_func_ids->slice(), id.name)
-            if self->cur_mod_idx >= 0 {
-                fid = self->find_func_in_list(self->modules[self->cur_mod_idx].all_func_ids, id.name)
-            }
-            if fid < 0 {
+            let fid = self->find_cur_func(id.name) else {
                 self->#fail(id.pos, "undefined function '#{id.name}'")
                 return empty_expr_res()
             }
@@ -979,11 +961,13 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             if !sel.arrow && !sel.mutate {
                 match *sel.x {
                     ast.Expr.Ident(id) => {
-                        if self->lookup_var(id.name) < 0 {
-                            let mi: i64 = self->find_use_alias(id.name)
-                            if mi >= 0 {
-                                let fid: i64 = self->find_func_in_list(self->modules[mi].pub_func_ids, sel.name)
-                                if fid < 0 {
+                        let mut is_var: bool = false
+                        if let _ = self->lookup_var(id.name) {
+                            is_var = true
+                        }
+                        if !is_var {
+                            if let mi = self->find_use_alias(id.name) {
+                                let fid = self->find_func_in_list(self->modules[mi].pub_func_ids, sel.name) else {
                                     self->#fail(sel.pos, "module '#{self->modules[mi].name}' has no public function '#{sel.name}'")
                                     return empty_expr_res()
                                 }
@@ -1004,9 +988,9 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                                 }
                                 return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, is_opt: fi.sig.can_be_none }
                             }
-                            let mut tid: i64 = self->find_local_declared_type(id.name)
+                            let mut tid: i64 = self->find_local_declared_type(id.name) or -1
                             if tid < 0 && self->cur_allow_platform {
-                                tid = self->find_platform_type(id.name)
+                                tid = self->find_platform_type(id.name) or -1
                             }
                             if tid >= 0 && self->types[tid].kind == TypeKind.TaggedEnum {
                                 return self->#check_variant_call(call, tid, sel.name)
@@ -1017,13 +1001,11 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         if !inner.arrow && !inner.mutate {
                             if let ast.Expr.Ident(mod_id) = *inner.x {
                                 let mut tid: i64 = -1
-                                let mi: i64 = self->find_use_alias(mod_id.name)
-                                if mi >= 0 {
-                                    tid = self->find_type_in_list(self->modules[mi].pub_type_ids, inner.name)
+                                if let mi = self->find_use_alias(mod_id.name) {
+                                    tid = self->find_type_in_list(self->modules[mi].pub_type_ids, inner.name) or -1
                                 } else if self->cur_allow_platform {
-                                    let ei: i64 = self->find_effect_alias(mod_id.name)
-                                    if ei >= 0 {
-                                        tid = self->find_type_in_list(self->effects[ei].type_ids, inner.name)
+                                    if let ei = self->find_effect_alias(mod_id.name) {
+                                        tid = self->find_type_in_list(self->effects[ei].type_ids, inner.name) or -1
                                     }
                                 }
                                 if tid >= 0 && self->types[tid].kind == TypeKind.TaggedEnum {
@@ -1045,21 +1027,21 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     return empty_expr_res()
                 }
                 if sel.name.eq("len") && !sel.mutate {
-                    if call.has_semi || call.effect_args.len() != 0 || call.pure_args.len() != 0 {
+                    if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
                         self->#fail(call.pos, "slice .len() takes no arguments")
                         return empty_expr_res()
                     }
                     return expr_res(value_type(self->i64_id), false, 0)
                 }
                 if sel.name.eq("is_empty") && !sel.mutate {
-                    if call.has_semi || call.effect_args.len() != 0 || call.pure_args.len() != 0 {
+                    if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
                         self->#fail(call.pos, "slice .is_empty() takes no arguments")
                         return empty_expr_res()
                     }
                     return expr_res(value_type(self->bool_id), false, 0)
                 }
                 if (sel.name.eq("first") || sel.name.eq("last")) && !sel.mutate {
-                    if call.has_semi || call.effect_args.len() != 0 || call.pure_args.len() != 0 {
+                    if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
                         self->#fail(call.pos, "slice .#{sel.name}() takes no arguments")
                         return empty_expr_res()
                     }
@@ -1075,7 +1057,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     return ExprRes { typ: elem_t, is_mut: false, depth: d, is_opt: true }
                 }
                 if sel.name.eq("to_text") && !sel.mutate && self->types[underlying_id(self->types[0:self->type_cnt], recv.typ.type_id)].kind == TypeKind.U8 {
-                    if call.has_semi || call.effect_args.len() != 0 || call.pure_args.len() != 0 {
+                    if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
                         self->#fail(call.pos, "u8[].to_text() takes no arguments")
                         return empty_expr_res()
                     }
@@ -1090,7 +1072,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         self->#fail(sel.pos, "'.inspect()' is not allowed inside a contract")
                         return empty_expr_res()
                     }
-                    if call.has_semi || call.effect_args.len() != 0 || call.pure_args.len() != 0 {
+                    if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
                         self->#fail(call.pos, "'.inspect()' takes no arguments")
                         return empty_expr_res()
                     }
@@ -1136,7 +1118,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     self->#fail(sel.pos, "'.inspect()' is not supported for opaque, sealed, or effect types")
                     return empty_expr_res()
                 }
-                if call.has_semi || call.effect_args.len() != 0 || call.pure_args.len() != 0 {
+                if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
                     self->#fail(call.pos, "'.inspect()' takes no arguments")
                     return empty_expr_res()
                 }
@@ -1146,11 +1128,9 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 self->#fail(sel.pos, "effect operation cannot be called inside a contract")
                 return empty_expr_res()
             }
-            let op_idx: i64 = find_op(nt, sel.name)
-            if op_idx < 0 {
+            let op_idx = find_op(nt, sel.name) else {
                 if !sel.mutate && nt.kind == TypeKind.Struct {
-                    let fidx: i64 = find_field(nt, sel.name)
-                    if fidx >= 0 {
+                    if let fidx = find_field(nt, sel.name) {
                         if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
                             self->#fail(sel.pos, "cannot access field '#{sel.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
                             return empty_expr_res()
@@ -1168,7 +1148,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 if self->cur_mod_idx >= 0 && self->modules[self->cur_mod_idx].name.eq(mfi.module_name) {
                     same_mod = true
                 }
-                if mfi.module_name.len() > 0 && !same_mod && !mfi.is_public {
+                if !mfi.module_name.is_empty() && !same_mod && !mfi.is_public {
                     self->#fail(sel.pos, "method is not public")
                     return empty_expr_res()
                 }

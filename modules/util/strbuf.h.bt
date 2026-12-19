@@ -18,10 +18,6 @@ fn StrBuf.to_text() -> text
 
 fn i64_to_text(n: i64) -> text
 fn text_trim(s: text) -> text
-fn text_index_byte(s: text, b: u8) -> i64
-    ensures result >= -1 && result < s.len()
-fn text_last_index_byte(s: text, b: u8) -> i64
-    ensures result >= -1 && result < s.len()
 fn path_join(a: text, b: text) -> text
 fn path_dir(p: text) -> text
 fn path_base(p: text) -> text

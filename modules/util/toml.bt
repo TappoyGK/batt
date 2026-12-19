@@ -86,7 +86,7 @@ fn parse_string_at(s: text, start: i64) -> StrParseResult {
 fn parse_string_exact(val: text) -> StrParseResult {
     let StrParseResult.Ok(parsed) = parse_string_at(val, 0)?
     let rest: text = sb.text_trim(val[parsed.next_pos:])
-    if rest.len() > 0 {
+    if !rest.is_empty() {
         return StrParseResult.Err("unexpected trailing characters after string")
     }
     return StrParseResult.Ok(parsed)
@@ -154,7 +154,7 @@ impl fn parse(filename: text, content: text) -> ParseResult {
         }
         let raw_line: text = content[line_start:i]
         let trimmed: text = sb.text_trim(strip_comment(raw_line))
-        if trimmed.len() > 0 {
+        if !trimmed.is_empty() {
             let tn: i64 = trimmed.len()
             if trimmed.byte(0) == '[' {
                 if tn < 2 || trimmed.byte(tn - 1) != ']' {
@@ -162,16 +162,15 @@ impl fn parse(filename: text, content: text) -> ParseResult {
                 }
                 section = sb.text_trim(trimmed[1:tn - 1])
             } else {
-                let eq: i64 = sb.text_index_byte(trimmed, '=')
-                if eq < 0 {
+                let eq = trimmed.index_byte('=') else {
                     return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "expected '='"))
                 }
                 let key: text = sb.text_trim(trimmed[0:eq])
                 let val_str: text = sb.text_trim(trimmed[eq + 1:])
-                if key.len() == 0 {
+                if key.is_empty() {
                     return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "empty key"))
                 }
-                if val_str.len() == 0 {
+                if val_str.is_empty() {
                     return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "empty value"))
                 }
                 let mut parsed_val: Value = Value.Str("")

@@ -153,31 +153,11 @@ impl fn text_trim(s: text) -> text {
     return s[start:end]
 }
 
-impl fn text_index_byte(s: text, b: u8) -> i64 {
-    for i, ch in s {
-        if ch == b {
-            return i
-        }
-    }
-    return -1
-}
-
-impl fn text_last_index_byte(s: text, b: u8) -> i64 {
-    let mut i: i64 = s.len() - 1
-    while i >= 0 {
-        if s.byte(i) == b {
-            return i
-        }
-        i = i - 1
-    }
-    return -1
-}
-
 impl fn path_join(a: text, b: text) -> text {
-    if a.len() == 0 || a.eq(".") {
+    if a.is_empty() || a.eq(".") {
         return b
     }
-    if b.len() == 0 {
+    if b.is_empty() {
         return a
     }
     if b.byte(0) == '/' {
@@ -190,8 +170,7 @@ impl fn path_join(a: text, b: text) -> text {
 }
 
 impl fn path_dir(p: text) -> text {
-    let idx: i64 = text_last_index_byte(p, '/')
-    if idx < 0 {
+    let idx = p.last_index_byte('/') else {
         return "."
     }
     if idx == 0 {
@@ -201,16 +180,17 @@ impl fn path_dir(p: text) -> text {
 }
 
 impl fn path_base(p: text) -> text {
-    let idx: i64 = text_last_index_byte(p, '/')
-    if idx < 0 {
+    let idx = p.last_index_byte('/') else {
         return p
     }
     return p[idx + 1:]
 }
 
 impl fn path_trim_ext(p: text) -> text {
-    let slash: i64 = text_last_index_byte(p, '/')
-    let dot: i64 = text_last_index_byte(p, '.')
+    let slash: i64 = p.last_index_byte('/') or -1
+    let dot = p.last_index_byte('.') else {
+        return p
+    }
     if dot <= slash + 1 {
         return p
     }
