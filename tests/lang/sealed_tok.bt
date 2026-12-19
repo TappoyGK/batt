@@ -1,0 +1,19 @@
+impl fn make_id(n: i64) -> Id {
+    return Id { raw: n }
+}
+
+impl fn Id.value() -> i64 {
+    return self->raw
+}
+
+impl fn make_state(n: i64) -> State {
+    if n == 0 { return State.Ready }
+    return State.Done(n)
+}
+
+impl fn State.code() -> i64 {
+    match *self {
+        State.Ready => { return 0 }
+        State.Done(v) => { return v }
+    }
+}

@@ -1,0 +1,54 @@
+impl struct Counter {
+    cur: i64,
+    label: text,
+}
+
+impl enum Mode {
+    Off,
+    On(i64),
+}
+
+impl enum Code {
+    Ok = 0,
+    Err = 1,
+}
+
+impl fn make_counter(init: i64) -> mut Counter* {
+    return new Counter { cur: init, label: "cnt:#{init}" }
+}
+
+impl fn Counter.#inc() {
+    self->cur = self->cur + 1
+}
+
+impl fn Counter.get() -> i64 {
+    return self->cur
+}
+
+impl fn make_mode(v: i64) -> mut Mode* {
+    if v == 0 {
+        return new Mode.Off
+    }
+    return new Mode.On(v)
+}
+
+impl fn Mode.val() -> i64 {
+    match *self {
+        Mode.Off => { return 0 }
+        Mode.On(n) => { return n }
+    }
+}
+
+impl fn make_code(ok: bool) -> mut Code* {
+    if ok {
+        return new Code.Ok
+    }
+    return new Code.Err
+}
+
+impl fn Code.is_ok() -> bool {
+    match *self {
+        Code.Ok => { return true }
+        Code.Err => { return false }
+    }
+}

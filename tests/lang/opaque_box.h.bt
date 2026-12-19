@@ -1,0 +1,13 @@
+opaque struct Counter
+opaque enum Mode
+opaque enum Code
+
+fn make_counter(init: i64) -> mut Counter*
+fn Counter.#inc()
+fn Counter.get() -> i64
+
+fn make_mode(v: i64) -> mut Mode*
+fn Mode.val() -> i64
+
+fn make_code(ok: bool) -> mut Code*
+fn Code.is_ok() -> bool

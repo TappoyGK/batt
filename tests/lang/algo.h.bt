@@ -1,0 +1,3 @@
+param T
+fnshape Cmp(a: T, b: T) -> i64
+fn best(xs: T[], cmp: Cmp) -> T
