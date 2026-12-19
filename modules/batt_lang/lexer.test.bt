@@ -1,0 +1,28 @@
+use token
+
+test "lexer: keywords test smoke assert and question" {
+    match lex("sample.test.bt", "test \"a\" {\n    assert x?\n}\nsmoke \"b\" {}\n") {
+        LexResult.Ok(toks) => {
+            assert toks.len() >= 10
+            assert toks[0].kind == token.Kind.Test
+            assert toks[1].kind == token.Kind.String
+            assert toks[1].lit.eq("a")
+            assert toks[4].kind == token.Kind.Assert
+            assert toks[6].kind == token.Kind.Question
+        }
+        LexResult.Err(d) => {
+            assert false, "lex failed: #{d.message}"
+        }
+    }
+}
+
+test "lexer: rejects invalid character" {
+    match lex("bad.bt", "@") {
+        LexResult.Ok(_) => { assert false, "expected lex error" }
+        LexResult.Err(d) => { assert d.message.starts_with("unexpected character") }
+    }
+}
+
+smoke "lexer: lex empty source" {
+    let _ = lex("empty.bt", "")
+}

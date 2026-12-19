@@ -2,8 +2,18 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static inline void batt_assert_fail(const char *file, int line, const char *msg, size_t msg_len) {
+    if (msg_len > 0) {
+        fprintf(stderr, "%s:%d: assertion failed: %.*s\n", file, line, (int)msg_len, msg);
+    } else {
+        fprintf(stderr, "%s:%d: assertion failed\n", file, line);
+    }
+    abort();
+}
 
 #ifdef BATT_UNCHECKED
 #ifndef BATT_NO_CONTRACTS
@@ -12,7 +22,6 @@
 #define _BATT_ASSERT(cond, msg) do {} while (0)
 #define _BATT_ASSERT_AT(cond, msg, file, line) do {} while (0)
 #else
-#include <stdio.h>
 static inline void _batt_fail(const char *file, int line, const char *msg) {
     fprintf(stderr, "%s:%d: %s\n", file, line, msg);
     abort();

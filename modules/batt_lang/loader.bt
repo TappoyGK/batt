@@ -405,6 +405,7 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
     let empty_s: ast.StructDecl[] = new []
     let empty_e: ast.EnumDecl[] = new []
     let empty_fn: ast.FuncDecl[] = new []
+    let empty_td: ast.TestDecl[] = new []
     let dummy_sf: ast.SourceFile = ast.SourceFile {
         filename: "",
         platform_pos: zpos,
@@ -415,6 +416,7 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
         structs: empty_s,
         enums: empty_e,
         funcs: empty_fn,
+        tests: empty_td,
     }
     let mut files: sf_list.List = sf_list.make(8, dummy_sf)
 
@@ -474,9 +476,12 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
 }
 
 impl fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph*, sources: ModuleSource[]) -> LoadResult {
-    let plat_m: manifest.Manifest = graph->plat()
+    let mut plat_name: text = ""
+    if graph->has_platform() {
+        plat_name = graph->plat().name
+    }
     let root_m: manifest.Manifest = graph->root()
-    let st: mut LoaderState* = new make_loader(plat_m.name, graph, sources)
+    let st: mut LoaderState* = new make_loader(plat_name, graph, sources)
     let empty_binds: TypeParamBind[] = new []
     for u in main_sf.uses {
         load_use(#st, "", root_m, main_sf.uses, empty_binds, u)
@@ -755,6 +760,12 @@ fn collect_embed_stmt(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, st
                 collect_embed_expr(#ec, pkg_name, pkg_dir, v)
             }
         }
+        ast.Stmt.Assert(s) => {
+            collect_embed_expr(#ec, pkg_name, pkg_dir, s.cond)
+            if s.has_msg {
+                collect_embed_expr(#ec, pkg_name, pkg_dir, s.msg)
+            }
+        }
         ast.Stmt.Break(_) | ast.Stmt.Continue(_) => {}
     }
 }
@@ -772,6 +783,9 @@ fn collect_embed_sf(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, sf: 
     for f in sf.funcs {
         collect_embed_contracts(#ec, pkg_name, pkg_dir, f.contracts)
         collect_embed_block(#ec, pkg_name, pkg_dir, f.body)
+    }
+    for td in sf.tests {
+        collect_embed_block(#ec, pkg_name, pkg_dir, td.body)
     }
 }
 

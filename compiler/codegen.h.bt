@@ -11,3 +11,4 @@ fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: 
 fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text
     requires mod_idx >= 0 && mod_idx < prog.modules.len()
 fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> text
+fn emit_test_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> text

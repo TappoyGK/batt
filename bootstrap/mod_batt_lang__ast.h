@@ -19,6 +19,7 @@ typedef struct batt_m_batt_lang__ast_FnShapeDecl batt_m_batt_lang__ast_FnShapeDe
 typedef struct batt_m_batt_lang__ast_FuncSigDecl batt_m_batt_lang__ast_FuncSigDecl;
 typedef struct batt_m_batt_lang__ast_FuncDecl batt_m_batt_lang__ast_FuncDecl;
 typedef struct batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__ast_HeaderFile;
+typedef struct batt_m_batt_lang__ast_TestDecl batt_m_batt_lang__ast_TestDecl;
 typedef struct batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__ast_SourceFile;
 typedef struct batt_m_batt_lang__ast_EffectDecl batt_m_batt_lang__ast_EffectDecl;
 typedef struct batt_m_batt_lang__ast_ExternCDecl batt_m_batt_lang__ast_ExternCDecl;
@@ -42,6 +43,7 @@ typedef struct batt_m_batt_lang__ast_MatchStmt batt_m_batt_lang__ast_MatchStmt;
 typedef struct batt_m_batt_lang__ast_ArenaStmt batt_m_batt_lang__ast_ArenaStmt;
 typedef struct batt_m_batt_lang__ast_CallStmt batt_m_batt_lang__ast_CallStmt;
 typedef struct batt_m_batt_lang__ast_ReturnStmt batt_m_batt_lang__ast_ReturnStmt;
+typedef struct batt_m_batt_lang__ast_AssertStmt batt_m_batt_lang__ast_AssertStmt;
 typedef struct batt_m_batt_lang__ast_IdentExpr batt_m_batt_lang__ast_IdentExpr;
 typedef struct batt_m_batt_lang__ast_IntLit batt_m_batt_lang__ast_IntLit;
 typedef struct batt_m_batt_lang__ast_ByteLit batt_m_batt_lang__ast_ByteLit;
@@ -87,6 +89,7 @@ BATT_DECLARE_SLICE(m_batt_lang__ast_FnShapeDecl, batt_m_batt_lang__ast_FnShapeDe
 BATT_DECLARE_SLICE(m_batt_lang__ast_FuncSigDecl, batt_m_batt_lang__ast_FuncSigDecl)
 BATT_DECLARE_SLICE(m_batt_lang__ast_FuncDecl, batt_m_batt_lang__ast_FuncDecl)
 BATT_DECLARE_SLICE(m_batt_lang__ast_HeaderFile, batt_m_batt_lang__ast_HeaderFile)
+BATT_DECLARE_SLICE(m_batt_lang__ast_TestDecl, batt_m_batt_lang__ast_TestDecl)
 BATT_DECLARE_SLICE(m_batt_lang__ast_SourceFile, batt_m_batt_lang__ast_SourceFile)
 BATT_DECLARE_SLICE(m_batt_lang__ast_EffectDecl, batt_m_batt_lang__ast_EffectDecl)
 BATT_DECLARE_SLICE(m_batt_lang__ast_ExternCDecl, batt_m_batt_lang__ast_ExternCDecl)
@@ -110,6 +113,7 @@ BATT_DECLARE_SLICE(m_batt_lang__ast_MatchStmt, batt_m_batt_lang__ast_MatchStmt)
 BATT_DECLARE_SLICE(m_batt_lang__ast_ArenaStmt, batt_m_batt_lang__ast_ArenaStmt)
 BATT_DECLARE_SLICE(m_batt_lang__ast_CallStmt, batt_m_batt_lang__ast_CallStmt)
 BATT_DECLARE_SLICE(m_batt_lang__ast_ReturnStmt, batt_m_batt_lang__ast_ReturnStmt)
+BATT_DECLARE_SLICE(m_batt_lang__ast_AssertStmt, batt_m_batt_lang__ast_AssertStmt)
 BATT_DECLARE_SLICE(m_batt_lang__ast_IdentExpr, batt_m_batt_lang__ast_IdentExpr)
 BATT_DECLARE_SLICE(m_batt_lang__ast_IntLit, batt_m_batt_lang__ast_IntLit)
 BATT_DECLARE_SLICE(m_batt_lang__ast_ByteLit, batt_m_batt_lang__ast_ByteLit)
@@ -213,6 +217,12 @@ struct batt_m_batt_lang__ast_HeaderFile {
     batt_slice_m_batt_lang__ast_EnumDecl enums;
     batt_slice_m_batt_lang__ast_FuncSigDecl func_sigs;
 };
+struct batt_m_batt_lang__ast_TestDecl {
+    batt_m_util__diag_Pos pos;
+    bool is_smoke;
+    batt_text name;
+    const batt_m_batt_lang__ast_Block *body;
+};
 struct batt_m_batt_lang__ast_SourceFile {
     batt_text filename;
     batt_m_util__diag_Pos platform_pos;
@@ -223,6 +233,7 @@ struct batt_m_batt_lang__ast_SourceFile {
     batt_slice_m_batt_lang__ast_StructDecl structs;
     batt_slice_m_batt_lang__ast_EnumDecl enums;
     batt_slice_m_batt_lang__ast_FuncDecl funcs;
+    batt_slice_m_batt_lang__ast_TestDecl tests;
 };
 struct batt_m_batt_lang__ast_EffectDecl {
     batt_m_util__diag_Pos pos;
@@ -290,6 +301,12 @@ struct batt_m_batt_lang__ast_ArenaStmt {
 struct batt_m_batt_lang__ast_CallStmt {
     batt_m_util__diag_Pos pos;
     const batt_m_batt_lang__ast_Expr *expr;
+};
+struct batt_m_batt_lang__ast_AssertStmt {
+    batt_m_util__diag_Pos pos;
+    const batt_m_batt_lang__ast_Expr *cond;
+    bool has_msg;
+    const batt_m_batt_lang__ast_Expr *msg;
 };
 struct batt_m_batt_lang__ast_IdentExpr {
     batt_m_util__diag_Pos pos;
@@ -630,6 +647,7 @@ typedef enum batt_m_batt_lang__ast_Stmt_tag : int32_t {
     batt_m_batt_lang__ast_Stmt_tag_Continue = 10,
     batt_m_batt_lang__ast_Stmt_tag_Call = 11,
     batt_m_batt_lang__ast_Stmt_tag_Return = 12,
+    batt_m_batt_lang__ast_Stmt_tag_Assert = 13,
 } batt_m_batt_lang__ast_Stmt_tag;
 struct batt_m_batt_lang__ast_Stmt {
     batt_m_batt_lang__ast_Stmt_tag tag;
@@ -647,6 +665,7 @@ struct batt_m_batt_lang__ast_Stmt {
         batt_m_util__diag_Pos Continue;
         batt_m_batt_lang__ast_CallStmt Call;
         batt_m_batt_lang__ast_ReturnStmt Return;
+        batt_m_batt_lang__ast_AssertStmt Assert;
     } data;
 };
 

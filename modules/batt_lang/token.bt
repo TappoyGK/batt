@@ -49,6 +49,9 @@ impl fn kind_name(k: Kind) -> text {
         Kind.Opaque => { return "opaque" }
         Kind.Sealed => { return "sealed" }
         Kind.FnShape => { return "fnshape" }
+        Kind.Test => { return "test" }
+        Kind.Smoke => { return "smoke" }
+        Kind.Assert => { return "assert" }
         Kind.Plus => { return "+" }
         Kind.Minus => { return "-" }
         Kind.Star => { return "*" }
@@ -87,6 +90,7 @@ impl fn kind_name(k: Kind) -> text {
 impl fn lookup_ident(s: text) -> Kind {
     if s.eq("arena") { return Kind.Arena }
     if s.eq("as") { return Kind.As }
+    if s.eq("assert") { return Kind.Assert }
     if s.eq("break") { return Kind.Break }
     if s.eq("continue") { return Kind.Continue }
     if s.eq("effect") { return Kind.Effect }
@@ -111,7 +115,9 @@ impl fn lookup_ident(s: text) -> Kind {
     if s.eq("return") { return Kind.Return }
     if s.eq("sealed") { return Kind.Sealed }
     if s.eq("self") { return Kind.Self }
+    if s.eq("smoke") { return Kind.Smoke }
     if s.eq("struct") { return Kind.Struct }
+    if s.eq("test") { return Kind.Test }
     if s.eq("true") { return Kind.True }
     if s.eq("type") { return Kind.Type }
     if s.eq("use") { return Kind.Use }

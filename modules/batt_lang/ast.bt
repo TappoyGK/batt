@@ -43,5 +43,6 @@ impl fn stmt_pos(s: Stmt) -> diag.Pos {
         Stmt.Continue(p) => { return p }
         Stmt.Call(x) => { return x.pos }
         Stmt.Return(x) => { return x.pos }
+        Stmt.Assert(x) => { return x.pos }
     }
 }

@@ -9,6 +9,7 @@ fn print_usage(cli: mut cli.Cli*;) {
           check    type-check and validate a batt package
           build    compile a batt app package to an executable
           run      compile and run a batt app package
+          test     compile and run unit tests (*.test.bt) in a batt package
           emit     emit generated C23 sources (-o <dir>) or platform header
           version  print batt version
         """)
@@ -49,6 +50,9 @@ impl fn app_main(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: m
     }
     if name.eq("run") {
         return cmd.run(#cli, #fs, #proc, #env; argc)
+    }
+    if name.eq("test") {
+        return cmd.test_cmd(#cli, #fs, #proc, #env; argc)
     }
     cli->#eprintln("error: unknown command '#{name}'")
     print_usage(#cli;)

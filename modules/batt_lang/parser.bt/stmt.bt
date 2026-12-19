@@ -491,6 +491,23 @@ fn Parser.#parse_stmt() -> ast.Stmt {
         self->#advance()
         return ast.Stmt.Continue(tok.pos)
     }
+    if tok.kind == token.Kind.Assert {
+        self->#advance()
+        let cond: ast.Expr* = self->#parse_expr()
+        let mut has_msg: bool = false
+        let mut msg: ast.Expr* = cond
+        if !self->has_err && self->cur().kind == token.Kind.Comma {
+            self->#advance()
+            has_msg = true
+            msg = self->#parse_expr()
+        }
+        return ast.Stmt.Assert(ast.AssertStmt {
+            pos: tok.pos,
+            cond: cond,
+            has_msg: has_msg,
+            msg: msg,
+        })
+    }
     if tok.kind == token.Kind.Return {
         self->#advance()
         if self->cur().kind == token.Kind.Newline || self->cur().kind == token.Kind.RBrace {

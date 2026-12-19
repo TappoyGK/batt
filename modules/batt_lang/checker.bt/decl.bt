@@ -1330,10 +1330,66 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         }
     }
 
+    // 7b. Register test / smoke blocks from .test.bt files as public void functions
+    let empty_contracts: ast.ContractClause[] = new []
+    for sf in mod_ast.files {
+        for td in sf.tests {
+            let tid_seq: i64 = self->test_cnt
+            let t_cname: text = "batt_test_#{tid_seq}"
+            let t_name: text = "__test_#{tid_seq}"
+            let dummy_f: FuncInfo = dummy_func_info()
+            let t_decl: ast.FuncDecl = ast.FuncDecl {
+                pos: td.pos,
+                is_impl: false,
+                recv_type: "",
+                recv_mutate: false,
+                name: t_name,
+                sig: dummy_ast_sig(),
+                contracts: empty_contracts,
+                body: td.body,
+            }
+            let fid: i64 = self->#add_func(FuncInfo {
+                id: -1,
+                module_name: mod_ast.name,
+                recv_type_id: -1,
+                recv_mutate: false,
+                name: t_name,
+                cname: t_cname,
+                decl: t_decl,
+                has_header_decl: false,
+                header_decl: dummy_f.header_decl,
+                sig: dummy_sig(),
+                is_entry: false,
+                is_public: true,
+                entry_idx: -1,
+            })
+            let _ = self->#add_test(TestInfo {
+                id: -1,
+                func_id: fid,
+                module_idx: mi_idx,
+                is_smoke: td.is_smoke,
+                name: td.name,
+                file: td.pos.file,
+                line: td.pos.line,
+                cname: t_cname,
+            })
+            let cur_m: ModuleInfo = self->modules[mi_idx]
+            self->modules[mi_idx] = ModuleInfo {
+                name: cur_m.name,
+                mod_ast: cur_m.mod_ast,
+                pub_type_ids: cur_m.pub_type_ids,
+                all_type_ids: cur_m.all_type_ids,
+                pub_func_ids: append_i64(cur_m.pub_func_ids, fid),
+                all_func_ids: append_i64(cur_m.all_func_ids, fid),
+            }
+        }
+    }
+
     // 8. Check function bodies per implementation file (with per-file uses)
     for sf in mod_ast.files {
         self->#set_uses(sf.uses)
         self->cur_allow_platform = sf.platform_name.len() > 0
+        self->cur_in_test_file = sf.filename.ends_with(".test.bt")
         let all_ids: i64[] = self->modules[mi_idx].all_func_ids
         for fd in sf.funcs {
             for fid in all_ids {
@@ -1346,6 +1402,17 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 }
             }
         }
+        for td in sf.tests {
+            for ti_i in 0..<self->test_cnt {
+                let ti: TestInfo = self->tests[ti_i]
+                if ti.module_idx == mi_idx && ti.line == td.pos.line && ti.file.eq(td.pos.file) && ti.name.eq(td.name) {
+                    self->#check_func_body(ti.func_id)
+                    if self->has_err { return }
+                    break
+                }
+            }
+        }
+        self->cur_in_test_file = false
     }
 }
 
@@ -1481,8 +1548,10 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     }
 
     // Check function bodies
+    self->cur_in_test_file = sf.filename.ends_with(".test.bt")
     for fid in self->main_func_ids->slice() {
         self->#check_func_body(fid)
         if self->has_err { return }
     }
+    self->cur_in_test_file = false
 }
