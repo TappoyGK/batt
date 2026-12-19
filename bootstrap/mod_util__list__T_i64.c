@@ -1,22 +1,6 @@
 #include "_batt_plat.h"
 #include "mod_util__list__T_i64.h"
 
-#ifndef _BATT_OPT_i64
-#define _BATT_OPT_i64
-typedef struct batt_opt_i64 { bool ok; int64_t value; } batt_opt_i64;
-#endif
-
-#ifndef _BATT_OP_mut_pop_i64
-#define _BATT_OP_mut_pop_i64
-static inline batt_opt_i64 _batt_mut_slice_pop_i64(batt_mut_slice_i64 s) {
-    if (s->len == 0) { return (batt_opt_i64){ .ok = false }; }
-    s->len--;
-    int64_t v = s->ptr[s->len];
-    memset(&s->ptr[s->len], 0, sizeof(int64_t));
-    return (batt_opt_i64){ .ok = true, .value = v };
-}
-#endif
-
 
 int64_t batt_m_util__list__T_i64_List_len(batt_arena *, const batt_m_util__list__T_i64_List *self) {
     {

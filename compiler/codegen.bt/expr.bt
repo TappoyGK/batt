@@ -18,7 +18,7 @@ fn eexpr(code: text, typ: checker.Type) -> EmittedExpr {
 
 fn Emitter.#adapt_slice_ro(code: text, actual: checker.Type, target: checker.Type) -> text {
     if actual.is_slice && actual.is_mut && target.is_slice && !target.is_mut {
-        self->#use_slice_op("as_ro", "BATT_DEFINE_SLICE_AS_RO", actual.type_id)
+        self->#use_local_slice_op("BATT_DEFINE_SLICE_AS_RO", actual.type_id)
         let sk: text = self->prog.types[actual.type_id].slice_key
         return "_batt_as_ro_slice_#{sk}(#{code})"
     }
@@ -371,12 +371,12 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                         let lr: EmittedExpr = self->#emit_expr_expected(le, true, val_t(2))
                         len_code = lr.code
                     }
-                    self->#use_slice_op("new_fill", "BATT_DEFINE_NEW_SLICE_FILL", final_et.type_id)
+                    self->#use_local_slice_op("BATT_DEFINE_NEW_SLICE_FILL", final_et.type_id)
                     let sk: text = self->prog.types[final_et.type_id].slice_key
                     let mut code: text = "_batt_new_slice_fill_#{sk}(arena, #{init_code}, #{len_code}, __FILE__, __LINE__)"
                     let res_t: checker.Type = checker.Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: final_et.type_id }
                     if !is_mut {
-                        self->#use_slice_op("as_ro", "BATT_DEFINE_SLICE_AS_RO", final_et.type_id)
+                        self->#use_local_slice_op("BATT_DEFINE_SLICE_AS_RO", final_et.type_id)
                         code = "_batt_as_ro_slice_#{sk}(#{code})"
                     }
                     return eexpr(code, res_t)
@@ -384,18 +384,18 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                 ast.OptExpr.None => {
                     if let ast.OptExpr.Some(cap_e) = e.len_expr {
                         let cr: EmittedExpr = self->#emit_expr_expected(cap_e, true, val_t(2))
-                        self->#use_slice_op("new_cap", "BATT_DEFINE_NEW_SLICE_CAP", elem_t.type_id)
+                        self->#use_local_slice_op("BATT_DEFINE_NEW_SLICE_CAP", elem_t.type_id)
                         let sk: text = self->prog.types[elem_t.type_id].slice_key
                         let res_t: checker.Type = checker.Type { is_ptr: false, is_slice: true, is_mut: true, type_id: elem_t.type_id }
                         return eexpr("_batt_new_slice_cap_#{sk}(arena, #{cr.code}, __FILE__, __LINE__)", res_t)
                     }
                     let first_elem = e.elems.first() else {
-                        self->#use_slice_op("new_empty", "BATT_DEFINE_NEW_SLICE_EMPTY", elem_t.type_id)
+                        self->#use_local_slice_op("BATT_DEFINE_NEW_SLICE_EMPTY", elem_t.type_id)
                         let sk: text = self->prog.types[elem_t.type_id].slice_key
                         let mut code: text = "_batt_new_slice_empty_#{sk}(arena)"
                         let res_t: checker.Type = checker.Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_t.type_id }
                         if !is_mut {
-                            self->#use_slice_op("as_ro", "BATT_DEFINE_SLICE_AS_RO", elem_t.type_id)
+                            self->#use_local_slice_op("BATT_DEFINE_SLICE_AS_RO", elem_t.type_id)
                             code = "_batt_as_ro_slice_#{sk}(#{code})"
                         }
                         return eexpr(code, res_t)
@@ -405,7 +405,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                     if has_elem {
                         final_et = elem_t
                     }
-                    self->#use_slice_op("new_copy", "BATT_DEFINE_NEW_SLICE_COPY", final_et.type_id)
+                    self->#use_local_slice_op("BATT_DEFINE_NEW_SLICE_COPY", final_et.type_id)
                     let sk: text = self->prog.types[final_et.type_id].slice_key
                     let elem_ct: text = c_resolved_type(self->prog.types, final_et)
                     let b: mut sb.StrBuf* = sb.make()
@@ -417,7 +417,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                     let mut code: text = b->to_text()
                     let res_t: checker.Type = checker.Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: final_et.type_id }
                     if !is_mut {
-                        self->#use_slice_op("as_ro", "BATT_DEFINE_SLICE_AS_RO", final_et.type_id)
+                        self->#use_local_slice_op("BATT_DEFINE_SLICE_AS_RO", final_et.type_id)
                         code = "_batt_as_ro_slice_#{sk}(#{code})"
                     }
                     return eexpr(code, res_t)
@@ -435,10 +435,10 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             let sk: text = self->prog.types[xr.typ.type_id].slice_key
             let mut fn_name: text = "_batt_slice_get_#{sk}"
             if xr.typ.is_mut {
-                self->#use_slice_op("mut_get", "BATT_DEFINE_MUT_SLICE_GET", xr.typ.type_id)
+                self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_GET", xr.typ.type_id)
                 fn_name = "_batt_mut_slice_get_#{sk}"
             } else {
-                self->#use_slice_op("get", "BATT_DEFINE_SLICE_GET", xr.typ.type_id)
+                self->#use_local_slice_op("BATT_DEFINE_SLICE_GET", xr.typ.type_id)
             }
             return eexpr("#{fn_name}(#{xr.code}, #{ir.code}, __FILE__, __LINE__)", val_t(xr.typ.type_id))
         }
@@ -461,10 +461,10 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             }
             let sk: text = self->prog.types[xr.typ.type_id].slice_key
             if xr.typ.is_mut {
-                self->#use_slice_op("mut_sub", "BATT_DEFINE_MUT_SLICE_SUB", xr.typ.type_id)
+                self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_SUB", xr.typ.type_id)
                 return eexpr("_batt_mut_slice_sub_#{sk}(arena, #{xr.code}, #{lo_code}, #{has_hi}, #{hi_code}, __FILE__, __LINE__)", xr.typ)
             }
-            self->#use_slice_op("sub", "BATT_DEFINE_SLICE_SUB", xr.typ.type_id)
+            self->#use_local_slice_op("BATT_DEFINE_SLICE_SUB", xr.typ.type_id)
             return eexpr("_batt_slice_sub_#{sk}(arena, #{xr.code}, #{lo_code}, #{has_hi}, #{hi_code}, __FILE__, __LINE__)", xr.typ)
         }
         ast.Expr.StructLit(e) => {
@@ -996,12 +996,12 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                         }
                         val_code = vname
                     }
-                    self->#use_slice_op("mut_push", "BATT_DEFINE_MUT_SLICE_PUSH", recv.typ.type_id)
+                    self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_PUSH", recv.typ.type_id)
                     return eexpr("_batt_mut_slice_push_#{sk}(#{recv.code}, #{val_code}, __FILE__, __LINE__)", void_t())
                 }
                 if sel.name.eq("pop") {
                     let sk: text = self->prog.types[recv.typ.type_id].slice_key
-                    self->#use_slice_op("mut_pop", "", recv.typ.type_id)
+                    self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_POP", recv.typ.type_id)
                     return EmittedExpr {
                         code: "_batt_mut_slice_pop_#{sk}(#{recv.code})",
                         typ: val_t(recv.typ.type_id),
@@ -1010,13 +1010,20 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                 }
                 if sel.name.eq("first") || sel.name.eq("last") {
                     let sk: text = self->prog.types[recv.typ.type_id].slice_key
-                    let mut op_name: text = sel.name
                     let mut fn_name: text = "_batt_slice_#{sel.name}_#{sk}"
-                    if recv.typ.is_mut {
-                        op_name = "mut_#{sel.name}"
-                        fn_name = "_batt_mut_slice_#{sel.name}_#{sk}"
+                    let mut macro_name: text = "BATT_DEFINE_SLICE_FIRST"
+                    if sel.name.eq("last") {
+                        macro_name = "BATT_DEFINE_SLICE_LAST"
                     }
-                    self->#use_slice_op(op_name, "", recv.typ.type_id)
+                    if recv.typ.is_mut {
+                        fn_name = "_batt_mut_slice_#{sel.name}_#{sk}"
+                        if sel.name.eq("last") {
+                            macro_name = "BATT_DEFINE_MUT_SLICE_LAST"
+                        } else {
+                            macro_name = "BATT_DEFINE_MUT_SLICE_FIRST"
+                        }
+                    }
+                    self->#use_local_slice_op(macro_name, recv.typ.type_id)
                     return EmittedExpr {
                         code: "#{fn_name}(#{recv.code})",
                         typ: val_t(recv.typ.type_id),

@@ -97,6 +97,8 @@ struct batt_m_batt_lang__token_Token {
     batt_text lit;
     batt_m_util__diag_Pos pos;
 };
+BATT_DEFINE_SLICE_OPS(m_batt_lang__token_Token, batt_m_batt_lang__token_Token)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__token_Kind, batt_m_batt_lang__token_Kind)
 
 extern batt_text batt_m_batt_lang__token_kind_name(batt_arena *arena, batt_m_batt_lang__token_Kind k);
 extern batt_m_batt_lang__token_Kind batt_m_batt_lang__token_lookup_ident(batt_arena *arena, batt_text s);

@@ -2,42 +2,6 @@
 #include "mod_util__list__T_batt_lang__ast_TestDecl.h"
 #include "mod_batt_lang__ast.h"
 
-#ifndef _BATT_OPT_m_batt_lang__ast_TestDecl
-#define _BATT_OPT_m_batt_lang__ast_TestDecl
-typedef struct batt_opt_m_batt_lang__ast_TestDecl { bool ok; batt_m_batt_lang__ast_TestDecl value; } batt_opt_m_batt_lang__ast_TestDecl;
-#endif
-
-#ifndef _BATT_OP_new_empty_m_batt_lang__ast_TestDecl
-#define _BATT_OP_new_empty_m_batt_lang__ast_TestDecl
-BATT_DEFINE_NEW_SLICE_EMPTY(m_batt_lang__ast_TestDecl, batt_m_batt_lang__ast_TestDecl)
-#endif
-#ifndef _BATT_OP_new_cap_m_batt_lang__ast_TestDecl
-#define _BATT_OP_new_cap_m_batt_lang__ast_TestDecl
-BATT_DEFINE_NEW_SLICE_CAP(m_batt_lang__ast_TestDecl, batt_m_batt_lang__ast_TestDecl)
-#endif
-#ifndef _BATT_OP_mut_push_m_batt_lang__ast_TestDecl
-#define _BATT_OP_mut_push_m_batt_lang__ast_TestDecl
-BATT_DEFINE_MUT_SLICE_PUSH(m_batt_lang__ast_TestDecl, batt_m_batt_lang__ast_TestDecl)
-#endif
-#ifndef _BATT_OP_mut_pop_m_batt_lang__ast_TestDecl
-#define _BATT_OP_mut_pop_m_batt_lang__ast_TestDecl
-static inline batt_opt_m_batt_lang__ast_TestDecl _batt_mut_slice_pop_m_batt_lang__ast_TestDecl(batt_mut_slice_m_batt_lang__ast_TestDecl s) {
-    if (s->len == 0) { return (batt_opt_m_batt_lang__ast_TestDecl){ .ok = false }; }
-    s->len--;
-    batt_m_batt_lang__ast_TestDecl v = s->ptr[s->len];
-    memset(&s->ptr[s->len], 0, sizeof(batt_m_batt_lang__ast_TestDecl));
-    return (batt_opt_m_batt_lang__ast_TestDecl){ .ok = true, .value = v };
-}
-#endif
-#ifndef _BATT_OP_mut_get_m_batt_lang__ast_TestDecl
-#define _BATT_OP_mut_get_m_batt_lang__ast_TestDecl
-BATT_DEFINE_MUT_SLICE_GET(m_batt_lang__ast_TestDecl, batt_m_batt_lang__ast_TestDecl)
-#endif
-#ifndef _BATT_OP_as_ro_m_batt_lang__ast_TestDecl
-#define _BATT_OP_as_ro_m_batt_lang__ast_TestDecl
-BATT_DEFINE_SLICE_AS_RO(m_batt_lang__ast_TestDecl, batt_m_batt_lang__ast_TestDecl)
-#endif
-
 
 int64_t batt_m_util__list__T_batt_lang__ast_TestDecl_List_len(batt_arena *, const batt_m_util__list__T_batt_lang__ast_TestDecl_List *self) {
     {

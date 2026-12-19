@@ -230,7 +230,7 @@ fn Emitter.#emit_lvalue_expr(e: ast.Expr*) -> EmittedExpr {
             if let ast.Expr.Index(ix) = *sel.x {
                 let xr: EmittedExpr = self->#emit_expr(ix.x)
                 let ir: EmittedExpr = self->#emit_expr_expected(ix.index, true, val_t(2))
-                self->#use_slice_op("mut_ptr", "BATT_DEFINE_MUT_SLICE_PTR", xr.typ.type_id)
+                self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_PTR", xr.typ.type_id)
                 let sk: text = self->prog.types[xr.typ.type_id].slice_key
                 let u: i64 = underlying_tid(self->prog.types, xr.typ.type_id)
                 let nt: checker.NamedType = self->prog.types[u]
@@ -246,7 +246,7 @@ fn Emitter.#emit_lvalue_expr(e: ast.Expr*) -> EmittedExpr {
         ast.Expr.Index(ix) => {
             let xr: EmittedExpr = self->#emit_expr(ix.x)
             let ir: EmittedExpr = self->#emit_expr_expected(ix.index, true, val_t(2))
-            self->#use_slice_op("mut_ptr", "BATT_DEFINE_MUT_SLICE_PTR", xr.typ.type_id)
+            self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_PTR", xr.typ.type_id)
             let sk: text = self->prog.types[xr.typ.type_id].slice_key
             return eexpr("*_batt_mut_slice_ptr_#{sk}(#{xr.code}, #{ir.code}, __FILE__, __LINE__)", val_t(xr.typ.type_id))
         }
@@ -551,7 +551,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                             let elem_t: checker.Type = val_t(ft.type_id)
                             let val_code: text = self->#emit_expr_as(s.value, elem_t)
                             self->#flush_pre_stmts(#b)
-                            self->#use_slice_op("mut_set", "BATT_DEFINE_MUT_SLICE_SET", ft.type_id)
+                            self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_SET", ft.type_id)
                             let sk: text = self->prog.types[ft.type_id].slice_key
                             if is_refined_type(self->prog.types, elem_t) {
                                 b->#push_line("#{indent}{")
@@ -581,7 +581,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     let idx_r: EmittedExpr = self->#emit_expr(ix.index)
                     let val_code: text = self->#emit_expr_as(s.value, elem_t)
                     self->#flush_pre_stmts(#b)
-                    self->#use_slice_op("mut_set", "BATT_DEFINE_MUT_SLICE_SET", st.type_id)
+                    self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_SET", st.type_id)
                     let sk: text = self->prog.types[st.type_id].slice_key
                     if is_refined_type(self->prog.types, elem_t) {
                         b->#push_line("#{indent}{")
@@ -634,7 +634,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                         let ir: EmittedExpr = self->#emit_expr_expected(ix.index, true, val_t(2))
                         let val_code: text = self->#emit_expr_as(s.value, elem_t)
                         self->#flush_pre_stmts(#b)
-                        self->#use_slice_op("mut_set", "BATT_DEFINE_MUT_SLICE_SET", xr.typ.type_id)
+                        self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_SET", xr.typ.type_id)
                         let sk: text = self->prog.types[xr.typ.type_id].slice_key
                         if is_refined_type(self->prog.types, elem_t) {
                             b->#push_line("#{indent}{")

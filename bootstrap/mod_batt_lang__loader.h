@@ -105,11 +105,16 @@ struct batt_m_batt_lang__loader_LoadResult {
         batt_m_util__diag_Diag Err;
     } data;
 };
-
-#ifndef _BATT_OPT_text
-#define _BATT_OPT_text
-typedef struct batt_opt_text { bool ok; batt_text value; } batt_opt_text;
-#endif
+BATT_DEFINE_SLICE_OPS(m_batt_lang__loader_TypeParamBind, batt_m_batt_lang__loader_TypeParamBind)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__loader_LoadedEffect, batt_m_batt_lang__loader_LoadedEffect)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__loader_Module, batt_m_batt_lang__loader_Module)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__loader_EmbedAsset, batt_m_batt_lang__loader_EmbedAsset)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__loader_SourceEntry, batt_m_batt_lang__loader_SourceEntry)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__loader_ModuleSource, batt_m_batt_lang__loader_ModuleSource)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__loader_EmbedSpec, batt_m_batt_lang__loader_EmbedSpec)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__loader_EmbedSpecResult, batt_m_batt_lang__loader_EmbedSpecResult)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__loader_EmbedAssetResult, batt_m_batt_lang__loader_EmbedAssetResult)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__loader_LoadResult, batt_m_batt_lang__loader_LoadResult)
 
 extern batt_m_batt_lang__loader_LoadResult batt_m_batt_lang__loader_load(batt_arena *arena, batt_m_batt_lang__ast_SourceFile main_sf, const batt_m_batt_lang__manifest_PackageGraph *graph, batt_slice_m_batt_lang__loader_ModuleSource sources);
 extern batt_m_batt_lang__loader_EmbedSpecResult batt_m_batt_lang__loader_collect_embed_specs(batt_arena *arena, batt_m_batt_lang__ast_SourceFile main_sf, batt_slice_m_batt_lang__loader_Module mods, batt_text root_dir);

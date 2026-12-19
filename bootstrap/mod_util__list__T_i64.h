@@ -6,6 +6,7 @@ BATT_DECLARE_SLICE(m_util__list__T_i64_List, batt_m_util__list__T_i64_List)
 struct batt_m_util__list__T_i64_List {
     batt_mut_slice_i64 data;
 };
+BATT_DEFINE_SLICE_OPS(m_util__list__T_i64_List, batt_m_util__list__T_i64_List)
 
 extern int64_t batt_m_util__list__T_i64_List_len(batt_arena *arena, const batt_m_util__list__T_i64_List *self);
 extern batt_m_util__list__T_i64_List batt_m_util__list__T_i64_make(batt_arena *arena);

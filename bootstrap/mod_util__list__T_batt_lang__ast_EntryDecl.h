@@ -7,6 +7,7 @@ BATT_DECLARE_SLICE(m_util__list__T_batt_lang__ast_EntryDecl_List, batt_m_util__l
 struct batt_m_util__list__T_batt_lang__ast_EntryDecl_List {
     batt_mut_slice_m_batt_lang__ast_EntryDecl data;
 };
+BATT_DEFINE_SLICE_OPS(m_util__list__T_batt_lang__ast_EntryDecl_List, batt_m_util__list__T_batt_lang__ast_EntryDecl_List)
 
 extern int64_t batt_m_util__list__T_batt_lang__ast_EntryDecl_List_len(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_EntryDecl_List *self);
 extern batt_m_util__list__T_batt_lang__ast_EntryDecl_List batt_m_util__list__T_batt_lang__ast_EntryDecl_make(batt_arena *arena);

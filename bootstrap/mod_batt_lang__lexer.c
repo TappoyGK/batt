@@ -30,24 +30,13 @@ struct batt_m_batt_lang__lexer_IndentScanRes {
     batt_text indent;
     batt_m_util__diag_Diag err;
 };
+BATT_DEFINE_OPT(m_batt_lang__lexer_StrScanRes, batt_m_batt_lang__lexer_StrScanRes)
+BATT_DEFINE_OPT(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
+BATT_DEFINE_OPT(m_batt_lang__lexer_IndentScanRes, batt_m_batt_lang__lexer_IndentScanRes)
 
-#ifndef _BATT_OPT_i64
-#define _BATT_OPT_i64
-typedef struct batt_opt_i64 { bool ok; int64_t value; } batt_opt_i64;
-#endif
-
-#ifndef _BATT_OP_new_fill_m_batt_lang__lexer_InterpFrame
-#define _BATT_OP_new_fill_m_batt_lang__lexer_InterpFrame
 BATT_DEFINE_NEW_SLICE_FILL(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
-#endif
-#ifndef _BATT_OP_mut_get_m_batt_lang__lexer_InterpFrame
-#define _BATT_OP_mut_get_m_batt_lang__lexer_InterpFrame
 BATT_DEFINE_MUT_SLICE_GET(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
-#endif
-#ifndef _BATT_OP_mut_set_m_batt_lang__lexer_InterpFrame
-#define _BATT_OP_mut_set_m_batt_lang__lexer_InterpFrame
 BATT_DEFINE_MUT_SLICE_SET(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
-#endif
 
 static bool batt_m_batt_lang__lexer_fn_is_letter(batt_arena *arena, uint8_t b);
 static bool batt_m_batt_lang__lexer_fn_is_digit(batt_arena *arena, uint8_t b);

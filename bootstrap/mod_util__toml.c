@@ -36,24 +36,9 @@ struct batt_m_util__toml_ListParseResult {
         batt_text Err;
     } data;
 };
-
-#ifndef _BATT_OPT_i64
-#define _BATT_OPT_i64
-typedef struct batt_opt_i64 { bool ok; int64_t value; } batt_opt_i64;
-#endif
-
-#ifndef _BATT_OP_new_cap_m_util__toml_Entry
-#define _BATT_OP_new_cap_m_util__toml_Entry
-BATT_DEFINE_NEW_SLICE_CAP(m_util__toml_Entry, batt_m_util__toml_Entry)
-#endif
-#ifndef _BATT_OP_mut_push_m_util__toml_Entry
-#define _BATT_OP_mut_push_m_util__toml_Entry
-BATT_DEFINE_MUT_SLICE_PUSH(m_util__toml_Entry, batt_m_util__toml_Entry)
-#endif
-#ifndef _BATT_OP_as_ro_m_util__toml_Entry
-#define _BATT_OP_as_ro_m_util__toml_Entry
-BATT_DEFINE_SLICE_AS_RO(m_util__toml_Entry, batt_m_util__toml_Entry)
-#endif
+BATT_DEFINE_OPT(m_util__toml_StrParsed, batt_m_util__toml_StrParsed)
+BATT_DEFINE_OPT(m_util__toml_StrParseResult, batt_m_util__toml_StrParseResult)
+BATT_DEFINE_OPT(m_util__toml_ListParseResult, batt_m_util__toml_ListParseResult)
 
 static batt_text batt_m_util__toml_fn_strip_comment(batt_arena *arena, batt_text line);
 static batt_m_util__toml_StrParseResult batt_m_util__toml_fn_parse_string_at(batt_arena *arena, batt_text s, int64_t start);

@@ -96,11 +96,15 @@ struct batt_m_batt_lang__manifest_ManifestResult {
         batt_m_util__diag_Diag Err;
     } data;
 };
-
-#ifndef _BATT_OPT_i64
-#define _BATT_OPT_i64
-typedef struct batt_opt_i64 { bool ok; int64_t value; } batt_opt_i64;
-#endif
+BATT_DEFINE_SLICE_OPS(m_batt_lang__manifest_DepEntry, batt_m_batt_lang__manifest_DepEntry)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__manifest_BuildConfig, batt_m_batt_lang__manifest_BuildConfig)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__manifest_OsBuildEntry, batt_m_batt_lang__manifest_OsBuildEntry)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__manifest_Manifest, batt_m_batt_lang__manifest_Manifest)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__manifest_ResolvedFlags, batt_m_batt_lang__manifest_ResolvedFlags)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__manifest_PackageKind, batt_m_batt_lang__manifest_PackageKind)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__manifest_ManifestResult, batt_m_batt_lang__manifest_ManifestResult)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__manifest_GraphResult, batt_m_batt_lang__manifest_GraphResult)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__manifest_FlagsResult, batt_m_batt_lang__manifest_FlagsResult)
 
 extern batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_PackageGraph_root(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self);
 extern bool batt_m_batt_lang__manifest_PackageGraph_has_platform(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self);

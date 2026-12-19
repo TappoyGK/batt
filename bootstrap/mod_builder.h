@@ -34,6 +34,9 @@ typedef enum batt_m_builder_TestCompileResult_tag : int32_t {
 struct batt_m_builder_TestCompileResult {
     batt_m_builder_TestCompileResult_tag tag;
 };
+BATT_DEFINE_SLICE_OPS(m_builder_BuildOpts, batt_m_builder_BuildOpts)
+BATT_DEFINE_SLICE_OPS(m_builder_ParseBuildOptsResult, batt_m_builder_ParseBuildOptsResult)
+BATT_DEFINE_SLICE_OPS(m_builder_TestCompileResult, batt_m_builder_TestCompileResult)
 
 extern batt_m_builder_ParseBuildOptsResult batt_m_builder_parse_build_opts(batt_arena *arena, batt_cli_Cli *cli, int64_t start_idx, int64_t argc, bool allow_output);
 extern int64_t batt_m_builder_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_proc_Proc *proc, batt_env_Env *env, batt_m_builder_BuildOpts opts, batt_text out_path_in, batt_text tmp_dir);

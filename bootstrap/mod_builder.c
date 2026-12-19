@@ -30,44 +30,13 @@ struct batt_m_builder_CompileQueue {
     batt_mut_slice_m_builder_CompileJob jobs;
     int64_t pid;
 };
+BATT_DEFINE_OPT(m_builder_HashState, batt_m_builder_HashState)
+BATT_DEFINE_OPT(m_builder_CompileJob, batt_m_builder_CompileJob)
+BATT_DEFINE_OPT(m_builder_CompileQueue, batt_m_builder_CompileQueue)
 
-#ifndef _BATT_OPT_text
-#define _BATT_OPT_text
-typedef struct batt_opt_text { bool ok; batt_text value; } batt_opt_text;
-#endif
-#ifndef _BATT_OPT_i64
-#define _BATT_OPT_i64
-typedef struct batt_opt_i64 { bool ok; int64_t value; } batt_opt_i64;
-#endif
-
-#ifndef _BATT_OP_new_empty_m_batt_lang__loader_TypeParamBind
-#define _BATT_OP_new_empty_m_batt_lang__loader_TypeParamBind
-BATT_DEFINE_NEW_SLICE_EMPTY(m_batt_lang__loader_TypeParamBind, batt_m_batt_lang__loader_TypeParamBind)
-#endif
-#ifndef _BATT_OP_as_ro_m_batt_lang__loader_TypeParamBind
-#define _BATT_OP_as_ro_m_batt_lang__loader_TypeParamBind
-BATT_DEFINE_SLICE_AS_RO(m_batt_lang__loader_TypeParamBind, batt_m_batt_lang__loader_TypeParamBind)
-#endif
-#ifndef _BATT_OP_get_m_batt_lang__manifest_Manifest
-#define _BATT_OP_get_m_batt_lang__manifest_Manifest
-BATT_DEFINE_SLICE_GET(m_batt_lang__manifest_Manifest, batt_m_batt_lang__manifest_Manifest)
-#endif
-#ifndef _BATT_OP_get_m_batt_lang__checker_ModuleInfo
-#define _BATT_OP_get_m_batt_lang__checker_ModuleInfo
-BATT_DEFINE_SLICE_GET(m_batt_lang__checker_ModuleInfo, batt_m_batt_lang__checker_ModuleInfo)
-#endif
-#ifndef _BATT_OP_new_cap_m_builder_CompileJob
-#define _BATT_OP_new_cap_m_builder_CompileJob
 BATT_DEFINE_NEW_SLICE_CAP(m_builder_CompileJob, batt_m_builder_CompileJob)
-#endif
-#ifndef _BATT_OP_mut_push_m_builder_CompileJob
-#define _BATT_OP_mut_push_m_builder_CompileJob
 BATT_DEFINE_MUT_SLICE_PUSH(m_builder_CompileJob, batt_m_builder_CompileJob)
-#endif
-#ifndef _BATT_OP_mut_get_m_builder_CompileJob
-#define _BATT_OP_mut_get_m_builder_CompileJob
 BATT_DEFINE_MUT_SLICE_GET(m_builder_CompileJob, batt_m_builder_CompileJob)
-#endif
 
 static int64_t batt_m_builder_fn_parse_pos_i64(batt_arena *arena, batt_text s);
 static batt_m_builder_HashState batt_m_builder_fn_make_hash(batt_arena *arena);

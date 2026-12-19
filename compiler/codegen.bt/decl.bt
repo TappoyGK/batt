@@ -27,8 +27,7 @@ struct HelperEntry {
     typ: checker.Type,
 }
 
-struct SliceOpEntry {
-    op: text,
+struct LocalSliceOp {
     macro_name: text,
     type_id: i64,
 }
@@ -55,7 +54,8 @@ struct Emitter {
     keep_helpers: mut HelperEntry[],
     inspect_helpers: mut HelperEntry[],
     opt_helpers: mut HelperEntry[],
-    slice_op_helpers: mut SliceOpEntry[],
+    local_type_ids: i64[],
+    local_slice_ops: mut LocalSliceOp[],
     embed_helpers: mut i64_list.List*,
     embed_bytes_helpers: mut i64_list.List*,
     in_anon_fn: bool,
@@ -325,15 +325,6 @@ fn type_helper_key(types: checker.NamedType[], t: checker.Type) -> text {
     return sk
 }
 
-fn Emitter.is_platform_type_id(tid: i64) -> bool {
-    for pid in self->prog.platform_type_ids {
-        if pid == tid {
-            return true
-        }
-    }
-    return false
-}
-
 fn Emitter.#flush_pre_stmts(b: mut sb.StrBuf*) {
     if self->pre_stmts->len() > 0 {
         b->#push_text(self->pre_stmts->to_text())
@@ -343,6 +334,9 @@ fn Emitter.#flush_pre_stmts(b: mut sb.StrBuf*) {
 
 fn Emitter.#register_opt_helper(t: checker.Type) -> text {
     let key: text = type_helper_key(self->prog.types, t)
+    if !t.is_ptr && !t.is_slice {
+        return "batt_opt_#{key}"
+    }
     for h in self->opt_helpers {
         if h.key.eq(key) {
             return "batt_opt_#{key}"
@@ -369,29 +363,41 @@ fn Emitter.#emit_opt_helpers(b: mut sb.StrBuf*) {
     b->#push_byte('\n')
 }
 
-fn is_slice_opt_op(op: text) -> bool {
-    return op.eq("first") || op.eq("last") || op.eq("mut_first") || op.eq("mut_last") || op.eq("mut_pop")
-}
-
-fn Emitter.#use_slice_op(op: text, macro_name: text, tid: i64) {
-    if is_slice_opt_op(op) {
-        let _ = self->#register_opt_helper(val_t(tid))
-    } else if tid <= 3 || self->is_platform_type_id(tid) {
+fn Emitter.#use_local_slice_op(macro_name: text, tid: i64) {
+    let mut is_local: bool = false
+    for ltid in self->local_type_ids {
+        if ltid == tid {
+            is_local = true
+            break
+        }
+    }
+    if !is_local {
         return
     }
-    for e in self->slice_op_helpers {
-        if e.type_id == tid && e.op.eq(op) {
+    for e in self->local_slice_ops {
+        if e.type_id == tid && e.macro_name.eq(macro_name) {
             return
         }
     }
-    if self->slice_op_helpers.len() == self->slice_op_helpers.cap() {
-        let next: mut SliceOpEntry[] = new [; self->slice_op_helpers.cap() * 2]
-        for prev in self->slice_op_helpers {
+    if self->local_slice_ops.len() == self->local_slice_ops.cap() {
+        let next: mut LocalSliceOp[] = new [; self->local_slice_ops.cap() * 2]
+        for prev in self->local_slice_ops {
             next.#push(prev)
         }
-        self->slice_op_helpers = next
+        self->local_slice_ops = next
     }
-    self->slice_op_helpers.#push(SliceOpEntry { op: op, macro_name: macro_name, type_id: tid })
+    self->local_slice_ops.#push(LocalSliceOp { macro_name: macro_name, type_id: tid })
+}
+
+fn Emitter.#emit_local_slice_ops(b: mut sb.StrBuf*) {
+    if self->local_slice_ops.is_empty() {
+        return
+    }
+    for e in self->local_slice_ops {
+        let nt: checker.NamedType = self->prog.types[e.type_id]
+        b->#push_line("#{e.macro_name}(#{nt.slice_key}, #{nt.cname})")
+    }
+    b->#push_byte('\n')
 }
 
 fn Emitter.#register_embed_helper(asset_idx: i64) -> text {
@@ -442,64 +448,6 @@ fn Emitter.#emit_embed_helpers(b: mut sb.StrBuf*) {
                 static const uint8_t _batt_embed_#{idx}[] = {
                 #embed "embeds/#{bundle_name}"
                 };
-                """)
-        }
-    }
-    b->#push_byte('\n')
-}
-
-fn Emitter.#emit_slice_op_helpers(b: mut sb.StrBuf*) {
-    if self->slice_op_helpers.is_empty() {
-        return
-    }
-    for e in self->slice_op_helpers {
-        let nt: checker.NamedType = self->prog.types[e.type_id]
-        if is_slice_opt_op(e.op) {
-            let opt_ct: text = c_opt_type(self->prog.types, val_t(e.type_id))
-            if e.op.eq("mut_pop") {
-                let elem_ct: text = c_resolved_type(self->prog.types, val_t(e.type_id))
-                b->#push_line("""
-                    #ifndef _BATT_OP_mut_pop_#{nt.slice_key}
-                    #define _BATT_OP_mut_pop_#{nt.slice_key}
-                    static inline #{opt_ct} _batt_mut_slice_pop_#{nt.slice_key}(batt_mut_slice_#{nt.slice_key} s) {
-                        if (s->len == 0) { return (#{opt_ct}){ .ok = false }; }
-                        s->len--;
-                        #{fmt_param_decl(elem_ct, "v")} = s->ptr[s->len];
-                        memset(&s->ptr[s->len], 0, sizeof(#{elem_ct}));
-                        return (#{opt_ct}){ .ok = true, .value = v };
-                    }
-                    #endif
-                    """)
-            } else {
-                let mut slice_ct: text = "batt_slice_#{nt.slice_key}"
-                let mut fn_name: text = "_batt_slice_#{e.op}_#{nt.slice_key}"
-                let mut idx_expr: text = "0"
-                if e.op.eq("last") {
-                    idx_expr = "s->len - 1"
-                } else if e.op.eq("mut_first") {
-                    slice_ct = "batt_mut_slice_#{nt.slice_key}"
-                    fn_name = "_batt_mut_slice_first_#{nt.slice_key}"
-                } else if e.op.eq("mut_last") {
-                    slice_ct = "batt_mut_slice_#{nt.slice_key}"
-                    fn_name = "_batt_mut_slice_last_#{nt.slice_key}"
-                    idx_expr = "s->len - 1"
-                }
-                b->#push_line("""
-                    #ifndef _BATT_OP_#{e.op}_#{nt.slice_key}
-                    #define _BATT_OP_#{e.op}_#{nt.slice_key}
-                    static inline #{opt_ct} #{fn_name}(#{slice_ct} s) {
-                        if (s->len == 0) { return (#{opt_ct}){ .ok = false }; }
-                        return (#{opt_ct}){ .ok = true, .value = s->ptr[#{idx_expr}] };
-                    }
-                    #endif
-                    """)
-            }
-        } else {
-            b->#push_line("""
-                #ifndef _BATT_OP_#{e.op}_#{nt.slice_key}
-                #define _BATT_OP_#{e.op}_#{nt.slice_key}
-                #{e.macro_name}(#{nt.slice_key}, #{nt.cname})
-                #endif
                 """)
         }
     }
@@ -933,7 +881,7 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
     }
 }
 
-fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64[]) {
+fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64[], define_all_slice_ops: bool) {
     if ids.is_empty() {
         return
     }
@@ -1108,6 +1056,18 @@ fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64
                 } else {
                     emitted[tid] = true
                 }
+            }
+        }
+    }
+
+    // 4. Define batt_opt_* (and all slice ops when in a header) once per complete type
+    for tid in ids {
+        let nt: checker.NamedType = types[tid]
+        if nt.kind == checker.TypeKind.Refined || nt.kind == checker.TypeKind.IntEnum || nt.kind == checker.TypeKind.Struct || nt.kind == checker.TypeKind.TaggedEnum || nt.kind == checker.TypeKind.FnShape {
+            if define_all_slice_ops {
+                b->#push_line("BATT_DEFINE_SLICE_OPS(#{nt.slice_key}, #{nt.cname})")
+            } else {
+                b->#push_line("BATT_DEFINE_OPT(#{nt.slice_key}, #{nt.cname})")
             }
         }
     }

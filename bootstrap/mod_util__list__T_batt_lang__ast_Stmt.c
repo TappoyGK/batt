@@ -2,42 +2,6 @@
 #include "mod_util__list__T_batt_lang__ast_Stmt.h"
 #include "mod_batt_lang__ast.h"
 
-#ifndef _BATT_OPT_m_batt_lang__ast_Stmt
-#define _BATT_OPT_m_batt_lang__ast_Stmt
-typedef struct batt_opt_m_batt_lang__ast_Stmt { bool ok; batt_m_batt_lang__ast_Stmt value; } batt_opt_m_batt_lang__ast_Stmt;
-#endif
-
-#ifndef _BATT_OP_new_empty_m_batt_lang__ast_Stmt
-#define _BATT_OP_new_empty_m_batt_lang__ast_Stmt
-BATT_DEFINE_NEW_SLICE_EMPTY(m_batt_lang__ast_Stmt, batt_m_batt_lang__ast_Stmt)
-#endif
-#ifndef _BATT_OP_new_cap_m_batt_lang__ast_Stmt
-#define _BATT_OP_new_cap_m_batt_lang__ast_Stmt
-BATT_DEFINE_NEW_SLICE_CAP(m_batt_lang__ast_Stmt, batt_m_batt_lang__ast_Stmt)
-#endif
-#ifndef _BATT_OP_mut_push_m_batt_lang__ast_Stmt
-#define _BATT_OP_mut_push_m_batt_lang__ast_Stmt
-BATT_DEFINE_MUT_SLICE_PUSH(m_batt_lang__ast_Stmt, batt_m_batt_lang__ast_Stmt)
-#endif
-#ifndef _BATT_OP_mut_pop_m_batt_lang__ast_Stmt
-#define _BATT_OP_mut_pop_m_batt_lang__ast_Stmt
-static inline batt_opt_m_batt_lang__ast_Stmt _batt_mut_slice_pop_m_batt_lang__ast_Stmt(batt_mut_slice_m_batt_lang__ast_Stmt s) {
-    if (s->len == 0) { return (batt_opt_m_batt_lang__ast_Stmt){ .ok = false }; }
-    s->len--;
-    batt_m_batt_lang__ast_Stmt v = s->ptr[s->len];
-    memset(&s->ptr[s->len], 0, sizeof(batt_m_batt_lang__ast_Stmt));
-    return (batt_opt_m_batt_lang__ast_Stmt){ .ok = true, .value = v };
-}
-#endif
-#ifndef _BATT_OP_mut_get_m_batt_lang__ast_Stmt
-#define _BATT_OP_mut_get_m_batt_lang__ast_Stmt
-BATT_DEFINE_MUT_SLICE_GET(m_batt_lang__ast_Stmt, batt_m_batt_lang__ast_Stmt)
-#endif
-#ifndef _BATT_OP_as_ro_m_batt_lang__ast_Stmt
-#define _BATT_OP_as_ro_m_batt_lang__ast_Stmt
-BATT_DEFINE_SLICE_AS_RO(m_batt_lang__ast_Stmt, batt_m_batt_lang__ast_Stmt)
-#endif
-
 
 int64_t batt_m_util__list__T_batt_lang__ast_Stmt_List_len(batt_arena *, const batt_m_util__list__T_batt_lang__ast_Stmt_List *self) {
     {

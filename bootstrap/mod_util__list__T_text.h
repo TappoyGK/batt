@@ -6,6 +6,7 @@ BATT_DECLARE_SLICE(m_util__list__T_text_List, batt_m_util__list__T_text_List)
 struct batt_m_util__list__T_text_List {
     batt_mut_slice_text data;
 };
+BATT_DEFINE_SLICE_OPS(m_util__list__T_text_List, batt_m_util__list__T_text_List)
 
 extern int64_t batt_m_util__list__T_text_List_len(batt_arena *arena, const batt_m_util__list__T_text_List *self);
 extern batt_m_util__list__T_text_List batt_m_util__list__T_text_make(batt_arena *arena);

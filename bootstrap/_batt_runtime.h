@@ -185,58 +185,8 @@ static inline bool batt_text_ends_with(batt_text s, batt_text suffix) {
     return true;
 }
 
-#ifndef _BATT_OPT_i64
-#define _BATT_OPT_i64
-typedef struct batt_opt_i64 { bool ok; int64_t value; } batt_opt_i64;
-#endif
-
 static inline bool batt_text_is_empty(batt_text s) {
     return s.len == 0;
-}
-
-static inline batt_opt_i64 batt_text_index_of(batt_text s, batt_text sub) {
-    if (sub.len == 0) { return (batt_opt_i64){ .ok = true, .value = 0 }; }
-    if (sub.len > s.len) { return (batt_opt_i64){ .ok = false, .value = 0 }; }
-    size_t limit = s.len - sub.len;
-    for (size_t i = 0; i <= limit; i++) {
-        if (memcmp(s.ptr + i, sub.ptr, sub.len) == 0) {
-            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
-        }
-    }
-    return (batt_opt_i64){ .ok = false, .value = 0 };
-}
-
-static inline bool batt_text_contains(batt_text s, batt_text sub) {
-    return batt_text_index_of(s, sub).ok;
-}
-
-static inline batt_opt_i64 batt_text_last_index_of(batt_text s, batt_text sub) {
-    if (sub.len == 0) { return (batt_opt_i64){ .ok = true, .value = (int64_t)s.len }; }
-    if (sub.len > s.len) { return (batt_opt_i64){ .ok = false, .value = 0 }; }
-    for (size_t i = s.len - sub.len + 1; i-- > 0; ) {
-        if (memcmp(s.ptr + i, sub.ptr, sub.len) == 0) {
-            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
-        }
-    }
-    return (batt_opt_i64){ .ok = false, .value = 0 };
-}
-
-static inline batt_opt_i64 batt_text_index_byte(batt_text s, uint8_t b) {
-    for (size_t i = 0; i < s.len; i++) {
-        if (s.ptr[i] == b) {
-            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
-        }
-    }
-    return (batt_opt_i64){ .ok = false, .value = 0 };
-}
-
-static inline batt_opt_i64 batt_text_last_index_byte(batt_text s, uint8_t b) {
-    for (size_t i = s.len; i-- > 0; ) {
-        if (s.ptr[i] == b) {
-            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
-        }
-    }
-    return (batt_opt_i64){ .ok = false, .value = 0 };
 }
 
 static inline int64_t batt_u8_to_i64(uint8_t b) {
@@ -766,18 +716,60 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         return h; \
     }
 
+#define BATT_DEFINE_OPT(Name, ElemC) \
+    typedef struct batt_opt_##Name { bool ok; ElemC value; } batt_opt_##Name;
+
+#define BATT_DEFINE_SLICE_FIRST(Name, ElemC) \
+    static inline batt_opt_##Name _batt_slice_first_##Name(batt_slice_##Name s) { \
+        if (s->len == 0) { return (batt_opt_##Name){ .ok = false }; } \
+        return (batt_opt_##Name){ .ok = true, .value = s->ptr[0] }; \
+    }
+#define BATT_DEFINE_SLICE_LAST(Name, ElemC) \
+    static inline batt_opt_##Name _batt_slice_last_##Name(batt_slice_##Name s) { \
+        if (s->len == 0) { return (batt_opt_##Name){ .ok = false }; } \
+        return (batt_opt_##Name){ .ok = true, .value = s->ptr[s->len - 1] }; \
+    }
+#define BATT_DEFINE_MUT_SLICE_FIRST(Name, ElemC) \
+    static inline batt_opt_##Name _batt_mut_slice_first_##Name(batt_mut_slice_##Name s) { \
+        if (s->len == 0) { return (batt_opt_##Name){ .ok = false }; } \
+        return (batt_opt_##Name){ .ok = true, .value = s->ptr[0] }; \
+    }
+#define BATT_DEFINE_MUT_SLICE_LAST(Name, ElemC) \
+    static inline batt_opt_##Name _batt_mut_slice_last_##Name(batt_mut_slice_##Name s) { \
+        if (s->len == 0) { return (batt_opt_##Name){ .ok = false }; } \
+        return (batt_opt_##Name){ .ok = true, .value = s->ptr[s->len - 1] }; \
+    }
+#define BATT_DEFINE_MUT_SLICE_POP(Name, ElemC) \
+    static inline batt_opt_##Name _batt_mut_slice_pop_##Name(batt_mut_slice_##Name s) { \
+        if (s->len == 0) { return (batt_opt_##Name){ .ok = false }; } \
+        s->len--; \
+        ElemC v = s->ptr[s->len]; \
+        memset(&s->ptr[s->len], 0, sizeof(ElemC)); \
+        return (batt_opt_##Name){ .ok = true, .value = v }; \
+    }
+
+#define BATT_DEFINE_SLICE_OPT_OPS(Name, ElemC) \
+    BATT_DEFINE_SLICE_FIRST(Name, ElemC) \
+    BATT_DEFINE_SLICE_LAST(Name, ElemC) \
+    BATT_DEFINE_MUT_SLICE_FIRST(Name, ElemC) \
+    BATT_DEFINE_MUT_SLICE_LAST(Name, ElemC) \
+    BATT_DEFINE_MUT_SLICE_POP(Name, ElemC)
+
 #define BATT_DEFINE_SLICE_OPS(Name, ElemC) \
+    BATT_DEFINE_OPT(Name, ElemC) \
     BATT_DEFINE_SLICE_AS_RO(Name, ElemC) \
     BATT_DEFINE_NEW_SLICE_EMPTY(Name, ElemC) \
     BATT_DEFINE_SLICE_GET(Name, ElemC) \
     BATT_DEFINE_MUT_SLICE_GET(Name, ElemC) \
     BATT_DEFINE_MUT_SLICE_SET(Name, ElemC) \
+    BATT_DEFINE_MUT_SLICE_PTR(Name, ElemC) \
     BATT_DEFINE_MUT_SLICE_PUSH(Name, ElemC) \
     BATT_DEFINE_SLICE_SUB(Name, ElemC) \
     BATT_DEFINE_MUT_SLICE_SUB(Name, ElemC) \
     BATT_DEFINE_NEW_SLICE_CAP(Name, ElemC) \
     BATT_DEFINE_NEW_SLICE_FILL(Name, ElemC) \
-    BATT_DEFINE_NEW_SLICE_COPY(Name, ElemC)
+    BATT_DEFINE_NEW_SLICE_COPY(Name, ElemC) \
+    BATT_DEFINE_SLICE_OPT_OPS(Name, ElemC)
 
 #define BATT_DEFINE_SLICE(Name, ElemC) \
     BATT_DECLARE_SLICE(Name, ElemC) \
@@ -787,6 +779,51 @@ BATT_DEFINE_SLICE(bool, bool)
 BATT_DEFINE_SLICE(u8, uint8_t)
 BATT_DEFINE_SLICE(i64, int64_t)
 BATT_DEFINE_SLICE(text, batt_text)
+
+static inline batt_opt_i64 batt_text_index_of(batt_text s, batt_text sub) {
+    if (sub.len == 0) { return (batt_opt_i64){ .ok = true, .value = 0 }; }
+    if (sub.len > s.len) { return (batt_opt_i64){ .ok = false, .value = 0 }; }
+    size_t limit = s.len - sub.len;
+    for (size_t i = 0; i <= limit; i++) {
+        if (memcmp(s.ptr + i, sub.ptr, sub.len) == 0) {
+            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
+        }
+    }
+    return (batt_opt_i64){ .ok = false, .value = 0 };
+}
+
+static inline bool batt_text_contains(batt_text s, batt_text sub) {
+    return batt_text_index_of(s, sub).ok;
+}
+
+static inline batt_opt_i64 batt_text_last_index_of(batt_text s, batt_text sub) {
+    if (sub.len == 0) { return (batt_opt_i64){ .ok = true, .value = (int64_t)s.len }; }
+    if (sub.len > s.len) { return (batt_opt_i64){ .ok = false, .value = 0 }; }
+    for (size_t i = s.len - sub.len + 1; i-- > 0; ) {
+        if (memcmp(s.ptr + i, sub.ptr, sub.len) == 0) {
+            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
+        }
+    }
+    return (batt_opt_i64){ .ok = false, .value = 0 };
+}
+
+static inline batt_opt_i64 batt_text_index_byte(batt_text s, uint8_t b) {
+    for (size_t i = 0; i < s.len; i++) {
+        if (s.ptr[i] == b) {
+            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
+        }
+    }
+    return (batt_opt_i64){ .ok = false, .value = 0 };
+}
+
+static inline batt_opt_i64 batt_text_last_index_byte(batt_text s, uint8_t b) {
+    for (size_t i = s.len; i-- > 0; ) {
+        if (s.ptr[i] == b) {
+            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
+        }
+    }
+    return (batt_opt_i64){ .ok = false, .value = 0 };
+}
 
 #ifdef BATT_UNCHECKED
 static inline batt_text batt_text_concat(batt_arena *arena, batt_text a, batt_text b) {

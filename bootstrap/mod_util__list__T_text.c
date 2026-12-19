@@ -1,22 +1,6 @@
 #include "_batt_plat.h"
 #include "mod_util__list__T_text.h"
 
-#ifndef _BATT_OPT_text
-#define _BATT_OPT_text
-typedef struct batt_opt_text { bool ok; batt_text value; } batt_opt_text;
-#endif
-
-#ifndef _BATT_OP_mut_pop_text
-#define _BATT_OP_mut_pop_text
-static inline batt_opt_text _batt_mut_slice_pop_text(batt_mut_slice_text s) {
-    if (s->len == 0) { return (batt_opt_text){ .ok = false }; }
-    s->len--;
-    batt_text v = s->ptr[s->len];
-    memset(&s->ptr[s->len], 0, sizeof(batt_text));
-    return (batt_opt_text){ .ok = true, .value = v };
-}
-#endif
-
 
 int64_t batt_m_util__list__T_text_List_len(batt_arena *, const batt_m_util__list__T_text_List *self) {
     {

@@ -2,42 +2,6 @@
 #include "mod_util__list__T_batt_lang__loader_ModuleSource.h"
 #include "mod_batt_lang__loader.h"
 
-#ifndef _BATT_OPT_m_batt_lang__loader_ModuleSource
-#define _BATT_OPT_m_batt_lang__loader_ModuleSource
-typedef struct batt_opt_m_batt_lang__loader_ModuleSource { bool ok; batt_m_batt_lang__loader_ModuleSource value; } batt_opt_m_batt_lang__loader_ModuleSource;
-#endif
-
-#ifndef _BATT_OP_new_empty_m_batt_lang__loader_ModuleSource
-#define _BATT_OP_new_empty_m_batt_lang__loader_ModuleSource
-BATT_DEFINE_NEW_SLICE_EMPTY(m_batt_lang__loader_ModuleSource, batt_m_batt_lang__loader_ModuleSource)
-#endif
-#ifndef _BATT_OP_new_cap_m_batt_lang__loader_ModuleSource
-#define _BATT_OP_new_cap_m_batt_lang__loader_ModuleSource
-BATT_DEFINE_NEW_SLICE_CAP(m_batt_lang__loader_ModuleSource, batt_m_batt_lang__loader_ModuleSource)
-#endif
-#ifndef _BATT_OP_mut_push_m_batt_lang__loader_ModuleSource
-#define _BATT_OP_mut_push_m_batt_lang__loader_ModuleSource
-BATT_DEFINE_MUT_SLICE_PUSH(m_batt_lang__loader_ModuleSource, batt_m_batt_lang__loader_ModuleSource)
-#endif
-#ifndef _BATT_OP_mut_pop_m_batt_lang__loader_ModuleSource
-#define _BATT_OP_mut_pop_m_batt_lang__loader_ModuleSource
-static inline batt_opt_m_batt_lang__loader_ModuleSource _batt_mut_slice_pop_m_batt_lang__loader_ModuleSource(batt_mut_slice_m_batt_lang__loader_ModuleSource s) {
-    if (s->len == 0) { return (batt_opt_m_batt_lang__loader_ModuleSource){ .ok = false }; }
-    s->len--;
-    batt_m_batt_lang__loader_ModuleSource v = s->ptr[s->len];
-    memset(&s->ptr[s->len], 0, sizeof(batt_m_batt_lang__loader_ModuleSource));
-    return (batt_opt_m_batt_lang__loader_ModuleSource){ .ok = true, .value = v };
-}
-#endif
-#ifndef _BATT_OP_mut_get_m_batt_lang__loader_ModuleSource
-#define _BATT_OP_mut_get_m_batt_lang__loader_ModuleSource
-BATT_DEFINE_MUT_SLICE_GET(m_batt_lang__loader_ModuleSource, batt_m_batt_lang__loader_ModuleSource)
-#endif
-#ifndef _BATT_OP_as_ro_m_batt_lang__loader_ModuleSource
-#define _BATT_OP_as_ro_m_batt_lang__loader_ModuleSource
-BATT_DEFINE_SLICE_AS_RO(m_batt_lang__loader_ModuleSource, batt_m_batt_lang__loader_ModuleSource)
-#endif
-
 
 int64_t batt_m_util__list__T_batt_lang__loader_ModuleSource_List_len(batt_arena *, const batt_m_util__list__T_batt_lang__loader_ModuleSource_List *self) {
     {

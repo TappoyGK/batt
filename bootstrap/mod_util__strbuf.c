@@ -7,11 +7,7 @@ struct batt_m_util__strbuf_StrBuf {
     batt_mut_slice_u8 data;
     int64_t used;
 };
-
-#ifndef _BATT_OPT_i64
-#define _BATT_OPT_i64
-typedef struct batt_opt_i64 { bool ok; int64_t value; } batt_opt_i64;
-#endif
+BATT_DEFINE_OPT(m_util__strbuf_StrBuf, batt_m_util__strbuf_StrBuf)
 
 static void batt_m_util__strbuf_fn_ensure_cap(batt_arena *arena, batt_m_util__strbuf_StrBuf *b, int64_t add);
 static bool batt_m_util__strbuf_fn_is_ws(batt_arena *arena, uint8_t b);
