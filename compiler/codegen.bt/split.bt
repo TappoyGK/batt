@@ -622,6 +622,7 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
 
 impl fn emit_test_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> text {
     let b: mut sb.StrBuf* = sb.with_cap(8192)
+    b->#push_line("#include <errno.h>")
     b->#push_line("#include <stdio.h>")
     b->#push_line("#include <stdlib.h>")
     b->#push_line("#include <unistd.h>")
@@ -685,7 +686,14 @@ impl fn emit_test_main_source(prog: checker.CheckedProgram, plat_header: text, e
     b->#push_line("            _exit(0);")
     b->#push_line("        }")
     b->#push_line("        int status = 0;")
-    b->#push_line("        while (waitpid(pid, &status, 0) < 0) {}")
+    b->#push_line("        pid_t w = -1;")
+    b->#push_line("        do {")
+    b->#push_line("            w = waitpid(pid, &status, 0);")
+    b->#push_line("        } while (w < 0 && errno == EINTR);")
+    b->#push_line("        if (w < 0) {")
+    b->#push_line("            fprintf(stderr, \"error: waitpid failed\\n\");")
+    b->#push_line("            return 1;")
+    b->#push_line("        }")
     b->#push_line("        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {")
     b->#push_line("            printf(\"  PASS [%-5s] %s\\n\", kind, tc.name);")
     b->#push_line("            passed++;")

@@ -1128,6 +1128,7 @@ batt_text batt_m_codegen_emit_main_source(batt_arena *arena, batt_m_batt_lang__c
 
 batt_text batt_m_codegen_emit_test_main_source(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, bool emit_lines) {
     batt_m_util__strbuf_StrBuf *b = _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(8192), __FILE__, __LINE__);
+    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#include <errno.h>"));
     batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#include <stdio.h>"));
     batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#include <stdlib.h>"));
     batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#include <unistd.h>"));
@@ -1197,7 +1198,14 @@ batt_text batt_m_codegen_emit_test_main_source(batt_arena *arena, batt_m_batt_la
     batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            _exit(0);"));
     batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        }"));
     batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        int status = 0;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        while (waitpid(pid, &status, 0) < 0) {}"));
+    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        pid_t w = -1;"));
+    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        do {"));
+    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            w = waitpid(pid, &status, 0);"));
+    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        } while (w < 0 && errno == EINTR);"));
+    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        if (w < 0) {"));
+    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            fprintf(stderr, \"error: waitpid failed\\n\");"));
+    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            return 1;"));
+    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        }"));
     batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {"));
     batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            printf(\"  PASS [%-5s] %s\\n\", kind, tc.name);"));
     batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            passed++;"));

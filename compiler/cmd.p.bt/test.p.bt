@@ -11,6 +11,10 @@ impl fn test_cmd(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: m
             return 2
         }
     }
+    if opts.no_contracts || opts.unchecked {
+        cli->#eprintln("error: --no-contracts and --unchecked are not supported by 'batt test'")
+        return 2
+    }
     arena {
         let fs.PathResult.Ok(tmp_dir) = fs->#mkdir_temp("batt_test_") else {
             cli->#eprintln("error: failed to create temporary directory")

@@ -50,6 +50,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                 fid = self->find_func_in_list(self->modules[self->cur_mod_idx].all_func_ids, e.name)
             }
             if fid >= 0 {
+                self->#record_test_call_edge(fid)
                 let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
                 return ExprRes { typ: value_type(ftid), is_mut: false, depth: 0 }
             }
@@ -572,6 +573,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                     if mi >= 0 {
                         let fid: i64 = self->find_func_in_list(self->modules[mi].pub_func_ids, e.name)
                         if fid >= 0 {
+                            self->#record_test_call_edge(fid)
                             let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
                             return ExprRes { typ: value_type(ftid), is_mut: false, depth: 0 }
                         }

@@ -15,19 +15,12 @@
 #include "mod_util__list__T_batt_lang__ast_UseDecl.h"
 
 typedef struct batt_m_project_GraphBuilder batt_m_project_GraphBuilder;
-typedef struct batt_m_project_DiscoveredTest batt_m_project_DiscoveredTest;
 BATT_DECLARE_SLICE(m_project_GraphBuilder, batt_m_project_GraphBuilder)
-BATT_DECLARE_SLICE(m_project_DiscoveredTest, batt_m_project_DiscoveredTest)
 struct batt_m_project_GraphBuilder {
     batt_m_util__list__T_text_List visiting;
     batt_m_util__list__T_batt_lang__manifest_Manifest_List pkgs;
     bool has_err;
     batt_m_util__diag_Diag err;
-};
-struct batt_m_project_DiscoveredTest {
-    batt_text path;
-    batt_text name;
-    bool in_root;
 };
 
 static bool batt_m_project_fn_contains_str(batt_arena *arena, batt_slice_text arr, batt_text s);

@@ -414,12 +414,6 @@ impl fn load_app_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.P
     })
 }
 
-struct DiscoveredTest {
-    path: text,
-    name: text,
-    in_root: bool,
-}
-
 fn collect_test_files_in_dir(fs: mut fs.Fs*; dir: text, in_root: bool, out_paths: mut text_list.List*, out_names: mut text_list.List*, out_in_root: mut text_list.List*) {
     let fs.PathKind.Dir = fs->stat(dir) else {
         return

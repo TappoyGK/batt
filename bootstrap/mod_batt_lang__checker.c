@@ -3263,6 +3263,7 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                 fid = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, self->cur_mod_idx, __FILE__, __LINE__).all_func_ids, e.name);
             }
             if (fid >= INT64_C(0)) {
+                batt_m_batt_lang__checker_Checker_record_test_call_edge(arena, self, fid);
                 int64_t ftid = batt_m_batt_lang__checker_Checker_intern_fn_type(arena, self, _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, fid, __FILE__, __LINE__).sig);
                 return (batt_m_batt_lang__checker_ExprRes){ .typ = batt_m_batt_lang__checker_fn_value_type(arena, ftid), .is_mut = false, .depth = INT64_C(0) };
             }
@@ -3857,6 +3858,7 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                     if (mi >= INT64_C(0)) {
                         int64_t fid = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).pub_func_ids, e.name);
                         if (fid >= INT64_C(0)) {
+                            batt_m_batt_lang__checker_Checker_record_test_call_edge(arena, self, fid);
                             int64_t ftid = batt_m_batt_lang__checker_Checker_intern_fn_type(arena, self, _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, fid, __FILE__, __LINE__).sig);
                             return (batt_m_batt_lang__checker_ExprRes){ .typ = batt_m_batt_lang__checker_fn_value_type(arena, ftid), .is_mut = false, .depth = INT64_C(0) };
                         }

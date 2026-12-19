@@ -2759,6 +2759,59 @@ smoke "transitive smoke" {
     outer(1)
 }' "cannot contain assert"
 
+check_test_err "smoke_fn_value_assert" 'fnshape Act()
+fn boom() {
+    assert false, "assert via fn value"
+}
+smoke "fn value smoke" {
+    let f: Act = boom
+    f()
+}' "cannot contain assert"
+
+# test calling assert helper via fn value must pass
+mkdir -p "$WORK/ut_fnval"
+cat > "$WORK/ut_fnval/batt.toml" <<'EOF'
+[package]
+name = "ut_fnval"
+version = "0.1.0"
+kind = "lib"
+EOF
+cat > "$WORK/ut_fnval/fnval.test.bt" <<'EOF'
+fnshape Check(x: i64)
+
+fn check_pos(x: i64) {
+    assert x > 0
+}
+
+fn run_check(c: Check, x: i64) {
+    c(x)
+}
+
+test "assert via fn value" {
+    run_check(check_pos, 5)
+}
+EOF
+fnval_t_out="$("$BATT" test "$WORK/ut_fnval")"
+assert_contains "batt test assert via fn value" "$fnval_t_out" "Summary: 1 passed, 0 failed"
+
+# batt test rejects --no-contracts and --unchecked
+set +e
+nc_t_out="$("$BATT" test --no-contracts "$WORK/ut_fnval" 2>&1)"
+nc_t_rc=$?
+uc_t_out="$("$BATT" test --unchecked "$WORK/ut_fnval" 2>&1)"
+uc_t_rc=$?
+set -e
+if [ "$nc_t_rc" -ne 0 ]; then
+    assert_contains "batt test rejects --no-contracts" "$nc_t_out" "not supported by 'batt test'"
+else
+    fail "batt test rejects --no-contracts" "expected non-zero exit"
+fi
+if [ "$uc_t_rc" -ne 0 ]; then
+    assert_contains "batt test rejects --unchecked" "$uc_t_out" "not supported by 'batt test'"
+else
+    fail "batt test rejects --unchecked" "expected non-zero exit"
+fi
+
 check_test_err "assert_true_redundant" 'test "redundant" {
     assert true
 }' "assert true is redundant"

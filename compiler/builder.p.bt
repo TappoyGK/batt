@@ -707,10 +707,16 @@ impl fn compile_tests_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut pro
         objs.#push(obj)
     }
 
-    let mut main_hash: HashState = plat_base_hash
+    let main_used: mut bool[] = new [false; prog.modules.len()]
     for ti in prog.tests {
-        if ti.module_idx >= 0 && ti.module_idx < mod_hdr_codes.len() {
-            main_hash.#update_text(mod_hdr_codes[ti.module_idx])
+        if ti.module_idx >= 0 && ti.module_idx < prog.modules.len() {
+            mark_mod_by_canon(prog, app.mods, prog.modules[ti.module_idx].name, #main_used)
+        }
+    }
+    let mut main_hash: HashState = plat_base_hash
+    for mdi, is_used in main_used {
+        if is_used {
+            main_hash.#update_text(mod_hdr_codes[mdi])
         }
     }
     let main_c: text = codegen.emit_test_main_source(prog, plat_hdr_name, true)

@@ -397,6 +397,10 @@ int64_t batt_m_cmd_test_cmd(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs
         return INT64_C(2);
     }
     batt_m_builder_BuildOpts opts = _batt_m_24.data.Ok;
+    if (opts.no_contracts || opts.unchecked) {
+        batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: --no-contracts and --unchecked are not supported by 'batt test'"));
+        return INT64_C(2);
+    }
     {
         batt_arena_mark _batt_am_4 = batt_arena_enter(arena);
         batt_fs_PathResult _batt_m_25 = batt_fs_Fs_mkdir_temp(arena, fs, BATT_TEXT("batt_test_"));
