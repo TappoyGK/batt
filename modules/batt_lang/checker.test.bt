@@ -1037,4 +1037,56 @@ test "checker: -> T or none and slice/text errors" {
             return xs.first()
         }
         """, "cannot read value of type Box containing mutable references through read-only reference")
+
+    expect_test_err("opt_enum_q_in_opt_fn", """
+        enum Res { Ok(i64), Err(text) }
+        fn inner() -> Res { return Res.Err("boom") }
+        fn outer() -> Res or none {
+            let Res.Ok(v) = inner()?
+            return Res.Ok(v)
+        }
+        """, "cannot use '?' in a function that does not return an enum")
+
+    expect_sys_err("opt_let_else_effect_bind", """
+        platform sys
+        fn get_cli(c: mut cli.Cli*;) -> mut cli.Cli* or none {
+            c->#println("")
+            return c
+        }
+        impl fn app_main(c: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let x = get_cli(#c;) else { return 1 }
+            x->#println("hi")
+            return 0
+        }
+        """, "cannot be bound to a local variable")
+
+    expect_sys_err("opt_question_effect_bind", """
+        platform sys
+        fn get_cli(c: mut cli.Cli*;) -> mut cli.Cli* or none {
+            c->#println("")
+            return c
+        }
+        fn wrap(c: mut cli.Cli*;) -> i64 or none {
+            let x = get_cli(#c;)?
+            x->#println("hi")
+            return 0
+        }
+        impl fn app_main(c: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            return wrap(#c;) or 1
+        }
+        """, "cannot be bound to a local variable")
+
+    expect_sys_err("opt_if_let_effect_bind", """
+        platform sys
+        fn get_cli(c: mut cli.Cli*;) -> mut cli.Cli* or none {
+            c->#println("")
+            return c
+        }
+        impl fn app_main(c: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            if let x = get_cli(#c;) {
+                x->#println("hi")
+            }
+            return 0
+        }
+        """, "cannot be bound to a local variable")
 }

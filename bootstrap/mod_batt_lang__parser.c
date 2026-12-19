@@ -46,6 +46,11 @@ struct batt_m_batt_lang__parser_TypeRef {
     batt_text name;
 };
 
+#ifndef _BATT_OP_get_m_batt_lang__token_Token
+#define _BATT_OP_get_m_batt_lang__token_Token
+BATT_DEFINE_SLICE_GET(m_batt_lang__token_Token, batt_m_batt_lang__token_Token)
+#endif
+
 static batt_m_batt_lang__parser_Parser batt_m_batt_lang__parser_fn_make_parser(batt_arena *arena, batt_slice_m_batt_lang__token_Token tokens);
 static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_cur(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self);
 static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_peek(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self);
@@ -118,11 +123,6 @@ static batt_m_batt_lang__ast_MatchPattern batt_m_batt_lang__parser_Parser_parse_
 static batt_m_batt_lang__ast_MatchArm batt_m_batt_lang__parser_Parser_parse_match_arm(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_match_stmt(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
-
-#ifndef _BATT_OP_get_m_batt_lang__token_Token
-#define _BATT_OP_get_m_batt_lang__token_Token
-BATT_DEFINE_SLICE_GET(m_batt_lang__token_Token, batt_m_batt_lang__token_Token)
-#endif
 
 static inline batt_m_batt_lang__ast_Expr *_batt_new_m_batt_lang__ast_Expr(batt_arena *arena, batt_m_batt_lang__ast_Expr val) {
     batt_m_batt_lang__ast_Expr *p = BATT_ARENA_NEW(arena, batt_m_batt_lang__ast_Expr);

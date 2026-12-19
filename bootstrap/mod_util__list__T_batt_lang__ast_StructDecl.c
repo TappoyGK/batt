@@ -2,7 +2,6 @@
 #include "mod_util__list__T_batt_lang__ast_StructDecl.h"
 #include "mod_batt_lang__ast.h"
 
-
 #ifndef _BATT_OP_new_fill_m_batt_lang__ast_StructDecl
 #define _BATT_OP_new_fill_m_batt_lang__ast_StructDecl
 BATT_DEFINE_NEW_SLICE_FILL(m_batt_lang__ast_StructDecl, batt_m_batt_lang__ast_StructDecl)
@@ -23,6 +22,7 @@ BATT_DEFINE_MUT_SLICE_SUB(m_batt_lang__ast_StructDecl, batt_m_batt_lang__ast_Str
 #define _BATT_OP_as_ro_m_batt_lang__ast_StructDecl
 BATT_DEFINE_SLICE_AS_RO(m_batt_lang__ast_StructDecl, batt_m_batt_lang__ast_StructDecl)
 #endif
+
 
 int64_t batt_m_util__list__T_batt_lang__ast_StructDecl_List_len(batt_arena *, const batt_m_util__list__T_batt_lang__ast_StructDecl_List *self) {
     {

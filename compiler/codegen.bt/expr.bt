@@ -279,6 +279,14 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             if (lr.typ.is_slice && lr.typ.is_mut && rr.typ.is_slice && !rr.typ.is_mut) || (lr.typ.is_ptr && lr.typ.is_mut && rr.typ.is_ptr && !rr.typ.is_mut) {
                 res_t = rr.typ
             }
+            if lr.typ.type_id != rr.typ.type_id {
+                res_t = checker.Type {
+                    is_ptr: res_t.is_ptr,
+                    is_slice: res_t.is_slice,
+                    is_mut: res_t.is_mut,
+                    type_id: underlying_tid(self->prog.types, res_t.type_id),
+                }
+            }
             let lhs_opt_ct: text = self->#register_opt_helper(lr.typ)
             let seq: i64 = self->match_seq
             self->match_seq = seq + 1

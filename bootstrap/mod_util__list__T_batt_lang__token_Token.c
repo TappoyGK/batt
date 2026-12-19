@@ -2,7 +2,6 @@
 #include "mod_util__list__T_batt_lang__token_Token.h"
 #include "mod_batt_lang__token.h"
 
-
 #ifndef _BATT_OP_new_fill_m_batt_lang__token_Token
 #define _BATT_OP_new_fill_m_batt_lang__token_Token
 BATT_DEFINE_NEW_SLICE_FILL(m_batt_lang__token_Token, batt_m_batt_lang__token_Token)
@@ -23,6 +22,7 @@ BATT_DEFINE_MUT_SLICE_SUB(m_batt_lang__token_Token, batt_m_batt_lang__token_Toke
 #define _BATT_OP_as_ro_m_batt_lang__token_Token
 BATT_DEFINE_SLICE_AS_RO(m_batt_lang__token_Token, batt_m_batt_lang__token_Token)
 #endif
+
 
 int64_t batt_m_util__list__T_batt_lang__token_Token_List_len(batt_arena *, const batt_m_util__list__T_batt_lang__token_Token_List *self) {
     {

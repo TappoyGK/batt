@@ -23,17 +23,6 @@ struct batt_m_project_GraphBuilder {
     batt_m_util__diag_Diag err;
 };
 
-static bool batt_m_project_fn_contains_str(batt_arena *arena, batt_slice_text arr, batt_text s);
-static int64_t batt_m_project_fn_find_manifest_idx(batt_arena *arena, batt_slice_m_batt_lang__manifest_Manifest pkgs, batt_text name);
-static batt_m_batt_lang__manifest_ManifestResult batt_m_project_fn_load_manifest_io(batt_arena *arena, batt_fs_Fs *fs, batt_text target);
-static void batt_m_project_fn_load_dep_rec(batt_arena *arena, batt_fs_Fs *fs, batt_m_project_GraphBuilder *gb, batt_text dep_name, batt_text dep_dir);
-static batt_m_batt_lang__manifest_FlagsResult batt_m_project_fn_resolve_build_flags_io(batt_arena *arena, batt_proc_Proc *proc, batt_m_batt_lang__manifest_Manifest m, batt_text os_name);
-static bool batt_m_project_fn_is_pure_source_name(batt_arena *arena, batt_text name);
-static void batt_m_project_fn_scan_dir_modules(batt_arena *arena, batt_fs_Fs *fs, batt_text dir, batt_m_util__list__T_batt_lang__loader_ModuleSource_List *out);
-static batt_slice_m_batt_lang__loader_ModuleSource batt_m_project_fn_collect_graph_module_sources(batt_arena *arena, batt_fs_Fs *fs, const batt_m_batt_lang__manifest_PackageGraph *graph);
-static void batt_m_project_fn_collect_test_files_in_dir(batt_arena *arena, batt_fs_Fs *fs, batt_text dir, bool in_root, batt_m_util__list__T_text_List *out_paths, batt_m_util__list__T_text_List *out_names, batt_m_util__list__T_text_List *out_in_root);
-static batt_slice_m_batt_lang__loader_SourceEntry batt_m_project_fn_append_source_entry(batt_arena *arena, batt_slice_m_batt_lang__loader_SourceEntry entries, batt_m_batt_lang__loader_SourceEntry extra);
-
 #ifndef _BATT_OP_get_m_batt_lang__manifest_Manifest
 #define _BATT_OP_get_m_batt_lang__manifest_Manifest
 BATT_DEFINE_SLICE_GET(m_batt_lang__manifest_Manifest, batt_m_batt_lang__manifest_Manifest)
@@ -74,6 +63,17 @@ BATT_DEFINE_NEW_SLICE_FILL(m_batt_lang__loader_SourceEntry, batt_m_batt_lang__lo
 #define _BATT_OP_mut_set_m_batt_lang__loader_SourceEntry
 BATT_DEFINE_MUT_SLICE_SET(m_batt_lang__loader_SourceEntry, batt_m_batt_lang__loader_SourceEntry)
 #endif
+
+static bool batt_m_project_fn_contains_str(batt_arena *arena, batt_slice_text arr, batt_text s);
+static int64_t batt_m_project_fn_find_manifest_idx(batt_arena *arena, batt_slice_m_batt_lang__manifest_Manifest pkgs, batt_text name);
+static batt_m_batt_lang__manifest_ManifestResult batt_m_project_fn_load_manifest_io(batt_arena *arena, batt_fs_Fs *fs, batt_text target);
+static void batt_m_project_fn_load_dep_rec(batt_arena *arena, batt_fs_Fs *fs, batt_m_project_GraphBuilder *gb, batt_text dep_name, batt_text dep_dir);
+static batt_m_batt_lang__manifest_FlagsResult batt_m_project_fn_resolve_build_flags_io(batt_arena *arena, batt_proc_Proc *proc, batt_m_batt_lang__manifest_Manifest m, batt_text os_name);
+static bool batt_m_project_fn_is_pure_source_name(batt_arena *arena, batt_text name);
+static void batt_m_project_fn_scan_dir_modules(batt_arena *arena, batt_fs_Fs *fs, batt_text dir, batt_m_util__list__T_batt_lang__loader_ModuleSource_List *out);
+static batt_slice_m_batt_lang__loader_ModuleSource batt_m_project_fn_collect_graph_module_sources(batt_arena *arena, batt_fs_Fs *fs, const batt_m_batt_lang__manifest_PackageGraph *graph);
+static void batt_m_project_fn_collect_test_files_in_dir(batt_arena *arena, batt_fs_Fs *fs, batt_text dir, bool in_root, batt_m_util__list__T_text_List *out_paths, batt_m_util__list__T_text_List *out_names, batt_m_util__list__T_text_List *out_in_root);
+static batt_slice_m_batt_lang__loader_SourceEntry batt_m_project_fn_append_source_entry(batt_arena *arena, batt_slice_m_batt_lang__loader_SourceEntry entries, batt_m_batt_lang__loader_SourceEntry extra);
 
 static inline batt_m_project_GraphBuilder *_batt_new_m_project_GraphBuilder(batt_arena *arena, batt_m_project_GraphBuilder val) {
     batt_m_project_GraphBuilder *p = BATT_ARENA_NEW(arena, batt_m_project_GraphBuilder);

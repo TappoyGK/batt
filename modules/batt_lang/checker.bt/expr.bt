@@ -207,6 +207,9 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     return empty_expr_res()
                 }
             }
+            if lr.typ.type_id != rr.typ.type_id {
+                res_t = type_underlying(self->types[0:self->type_cnt], res_t)
+            }
             let mut d: i64 = 0
             if type_contains_arena_ref(self->types[0:self->type_cnt], res_t) {
                 d = lr.depth

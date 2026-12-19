@@ -253,6 +253,10 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
             self->#fail(ast.expr_pos(*s.value), "if let binding requires an optional ('... or none') expression")
             return
         }
+        if type_is_effect(self->types[0:self->type_cnt], target.typ) {
+            self->#fail(s.pos, "effect type #{type_str(self->types[0:self->type_cnt], target.typ)} cannot be bound to a local variable")
+            return
+        }
         self->#push_scope()
         if !s.pattern.bind_name.eq("_") {
             let mut bd: i64 = 0
@@ -521,6 +525,10 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
             }
             return
         }
+        if type_is_effect(self->types[0:self->type_cnt], target.typ) {
+            self->#fail(s.pos, "effect type #{type_str(self->types[0:self->type_cnt], target.typ)} cannot be bound to a local variable")
+            return
+        }
         let mut final_t: Type = target.typ
         if has_exp {
             if !type_compatible(self->types[0:self->type_cnt], target.typ, exp_t) {
@@ -751,7 +759,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
             if self->in_anon_fn {
                 cur_sig = self->anon_sig
             }
-            if !cur_sig.has_return || cur_sig.return_type.is_ptr || cur_sig.return_type.is_slice || cur_sig.return_type.type_id < 0 {
+            if !cur_sig.has_return || cur_sig.can_be_none || cur_sig.return_type.is_ptr || cur_sig.return_type.is_slice || cur_sig.return_type.type_id < 0 {
                 self->#fail(s.pos, "cannot use '?' in a function that does not return an enum")
                 return
             }

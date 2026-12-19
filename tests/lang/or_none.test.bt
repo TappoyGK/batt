@@ -228,6 +228,71 @@ test "text built-in methods: is_empty, contains, index_of, last_index_of, index_
     assert ("".last_index_byte('a') or -1) == -1
 }
 
+type Pos = i64 where self > 0
+type HasA = text where (self.index_of("a") or -1) >= 0
+
+fn check_has_a(s: HasA) -> i64
+    requires (s.index_of("a") or -1) >= 0
+    ensures (s.index_of("a") or -1) >= 0 && result >= 0
+{
+    return s.index_of("a") or -1
+}
+
+fn require_pos_first(xs: i64[]) -> i64
+    requires (xs.first() or 0) > 0
+{
+    return xs.first() or 0
+}
+
+fn opt_pos(x: i64) -> Pos or none {
+    if x <= 0 {
+        return none
+    }
+    return x
+}
+
+fn opt_i64(x: i64) -> i64 or none {
+    if x == 0 {
+        return none
+    }
+    return x
+}
+
+fn delegate_pos(x: i64) -> Pos or none {
+    return opt_pos(x)
+}
+
+fn delegate_no_result_ensures(xs: i64[]) -> i64 or none
+    ensures xs.len() > 0
+{
+    return xs.first()
+}
+
+test "or none: contracts/where with or, tail delegation ensures, refined widening" {
+    let s: HasA = "cat"
+    assert check_has_a(s) == 1
+    assert require_pos_first(new [5, 1]) == 5
+
+    assert (delegate_pos(3) or -1) == 3
+    assert (delegate_pos(0) or -1) == -1
+    assert (delegate_no_result_ensures(new [8, 9]) or -1) == 8
+    let empty: i64[] = new []
+    assert (delegate_no_result_ensures(empty) or -1) == -1
+
+    // Refined + base widens to base (i64)
+    let x = opt_pos(0) or -1
+    assert x == -1
+    let mut got: i64 = 0
+    if let v = opt_pos(0) or opt_i64(-5) {
+        got = v
+    }
+    assert got == -5
+}
+
+trap "or none: refined target still checks predicate after widening", "refinement failed" {
+    let _: Pos = opt_pos(0) or -1
+}
+
 test "slice built-in methods: is_empty, first, last" {
     let empty: i64[] = new []
     let nums: i64[] = new [10, 20, 30]

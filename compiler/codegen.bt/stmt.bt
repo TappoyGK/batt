@@ -431,16 +431,27 @@ fn Emitter.#emit_opt_return_stmt(b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedEx
             push_param_decl(#b, vr_opt_ct, "_batt_opt")
             b->#push_line(" = #{vr.code};")
             if is_refined_type(self->prog.types, ret_t) || has_ens {
-                b->#push_line("#{inner}if (_batt_opt.ok) {")
+                let chk_b: mut sb.StrBuf* = sb.make()
                 let sub: text = "#{inner}    "
-                b->#push_text(sub)
-                push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
-                b->#push_line(" = #{self->#adapt_slice_ro("_batt_opt.value", vr.typ, ret_t)};")
-                self->#emit_refinement_stmt(#b, pos, ret_t, "_batt_result", sub)
-                if has_ens {
-                    self->#emit_func_contracts(#b, self->prog.funcs[self->cur_func_id], true, false, sub)
+                if is_refined_type(self->prog.types, ret_t) {
+                    let rkey: text = self->prog.types[ret_t.type_id].slice_key
+                    push_line_directive(#chk_b, self->emit_lines, pos.file, pos.line)
+                    chk_b->#push_line("#{sub}_BATT_CONTRACT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\");")
                 }
+                if has_ens {
+                    self->#emit_func_contracts(#chk_b, self->prog.funcs[self->cur_func_id], true, false, sub)
+                }
+                let chk_str: text = chk_b->to_text()
+                b->#push_line("#ifndef BATT_NO_CONTRACTS")
+                b->#push_line("#{inner}if (_batt_opt.ok) {")
+                if uses_c_ident(chk_str, "_batt_result") {
+                    b->#push_text(sub)
+                    push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
+                    b->#push_line(" = #{self->#adapt_slice_ro("_batt_opt.value", vr.typ, ret_t)};")
+                }
+                b->#push_text(chk_str)
                 b->#push_line("#{inner}}")
+                b->#push_line("#endif")
             }
             self->#emit_unwind_arenas(#b, 0, inner)
             if same_opt {

@@ -132,6 +132,8 @@ fn Emitter.#emit_func_wrapper(b: mut sb.StrBuf*, fi_idx: i64) {
     self->cur_func_id = fi_idx
     self->cur_ret_type = fi.sig.return_type
     self->cur_ret_can_be_none = fi.sig.can_be_none
+    self->match_seq = 0
+    self->pre_stmts = sb.make()
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
     let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false)
@@ -169,13 +171,22 @@ fn strip_contract_lines(code: text) -> text {
     let out: mut sb.StrBuf* = sb.with_cap(code.len())
     let n: i64 = code.len()
     let mut start: i64 = 0
+    let mut nc_depth: i64 = 0
     while start < n {
         let mut end: i64 = start
         while end < n && code.byte(end) != '\n' {
             end = end + 1
         }
         let line: text = code[start:end]
-        if !uses_c_ident(line, "_BATT_CONTRACT") && !uses_c_ident(line, "_BATT_CONTRACT_AT") {
+        if nc_depth > 0 {
+            if line.starts_with("#if") {
+                nc_depth = nc_depth + 1
+            } else if line.eq("#endif") {
+                nc_depth = nc_depth - 1
+            }
+        } else if line.eq("#ifndef BATT_NO_CONTRACTS") {
+            nc_depth = 1
+        } else if !uses_c_ident(line, "_BATT_CONTRACT") && !uses_c_ident(line, "_BATT_CONTRACT_AT") {
             out->#push_line(line)
         }
         start = end + 1
@@ -301,11 +312,13 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
+    let body_buf: mut sb.StrBuf* = sb.with_cap(4096)
+
     // 1. Platform refined type predicate helpers
     for pid in prog.platform_type_ids {
         let nt: checker.NamedType = prog.types[pid]
         if nt.kind == checker.TypeKind.Refined {
-            em->#emit_refined_pred(#b, nt)
+            em->#emit_refined_pred(#body_buf, nt)
         }
     }
 
@@ -313,7 +326,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
     for pid in prog.platform_type_ids {
         let nt: checker.NamedType = prog.types[pid]
         if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
-            em->#emit_struct_ctor(#b, nt)
+            em->#emit_struct_ctor(#body_buf, nt)
         }
     }
 
@@ -326,6 +339,8 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                 em->cur_func_id = -1
                 em->cur_ret_type = op.sig.return_type
                 em->cur_ret_can_be_none = op.sig.can_be_none
+                em->match_seq = 0
+                em->pre_stmts = sb.make()
                 em->#set_uses(prog.source_file.uses)
                 em->#setup_param_scope(op.decl.sig, op.sig)
                 let mut recv: text = "batt_arena *arena, const #{nt.cname} *self"
@@ -337,46 +352,55 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                 let ret_ct: text = c_resolved_return_type(prog.types, op.sig)
                 let label: text = "#{nt.name}.#{op.name}"
 
-                b->#push_line("""
+                body_buf->#push_line("""
                     #ifdef BATT_NO_CONTRACTS
                     static inline #{ret_ct} _batt_call_#{nt.slice_key}_#{op.name}(#{fp.params_str}, const char *, int) {
                     """)
                 if !op.sig.has_return {
-                    b->#push_line("    #{nt.cname}_#{op.name}(#{arg_names});")
+                    body_buf->#push_line("    #{nt.cname}_#{op.name}(#{arg_names});")
                 } else {
-                    b->#push_line("    return #{nt.cname}_#{op.name}(#{arg_names});")
+                    body_buf->#push_line("    return #{nt.cname}_#{op.name}(#{arg_names});")
                 }
-                b->#push_line("""
+                body_buf->#push_line("""
                     }
                     #else
                     static inline #{ret_ct} _batt_call_#{nt.slice_key}_#{op.name}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
                     """)
-                em->#emit_param_refinements(#b, op.decl.sig, op.sig, true, "    ")
-                em->#emit_contract_list(#b, op.decl.contracts, false, true, label, "    ")
+                em->#emit_param_refinements(#body_buf, op.decl.sig, op.sig, true, "    ")
+                em->#emit_contract_list(#body_buf, op.decl.contracts, false, true, label, "    ")
                 if !op.sig.has_return {
-                    b->#push_line("    #{nt.cname}_#{op.name}(#{arg_names});")
-                    em->#emit_contract_list(#b, op.decl.contracts, true, true, label, "    ")
+                    body_buf->#push_line("    #{nt.cname}_#{op.name}(#{arg_names});")
+                    em->#emit_contract_list(#body_buf, op.decl.contracts, true, true, label, "    ")
                 } else if op.sig.can_be_none {
-                    b->#push_line("    #{fmt_param_decl(ret_ct, "_batt_opt")} = #{nt.cname}_#{op.name}(#{arg_names});")
-                    b->#push_line("    if (_batt_opt.ok) {")
-                    b->#push_line("        #{fmt_param_decl(c_resolved_type(prog.types, op.sig.return_type), "_batt_result")} = _batt_opt.value;")
+                    let ens_b: mut sb.StrBuf* = sb.make()
                     if is_refined_type(prog.types, op.sig.return_type) {
                         let rkey: text = prog.types[op.sig.return_type.type_id].slice_key
-                        b->#push_line("        _BATT_CONTRACT_AT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
+                        ens_b->#push_line("        _BATT_CONTRACT_AT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
                     }
-                    em->#emit_contract_list(#b, op.decl.contracts, true, true, label, "        ")
-                    b->#push_line("    }")
-                    b->#push_line("    return _batt_opt;")
+                    em->#emit_contract_list(#ens_b, op.decl.contracts, true, true, label, "        ")
+                    let ens_str: text = ens_b->to_text()
+                    if ens_str.len() == 0 {
+                        body_buf->#push_line("    return #{nt.cname}_#{op.name}(#{arg_names});")
+                    } else {
+                        body_buf->#push_line("    #{fmt_param_decl(ret_ct, "_batt_opt")} = #{nt.cname}_#{op.name}(#{arg_names});")
+                        body_buf->#push_line("    if (_batt_opt.ok) {")
+                        if uses_c_ident(ens_str, "_batt_result") {
+                            body_buf->#push_line("        #{fmt_param_decl(c_resolved_type(prog.types, op.sig.return_type), "_batt_result")} = _batt_opt.value;")
+                        }
+                        body_buf->#push_text(ens_str)
+                        body_buf->#push_line("    }")
+                        body_buf->#push_line("    return _batt_opt;")
+                    }
                 } else {
-                    b->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = #{nt.cname}_#{op.name}(#{arg_names});")
+                    body_buf->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = #{nt.cname}_#{op.name}(#{arg_names});")
                     if is_refined_type(prog.types, op.sig.return_type) {
                         let rkey: text = prog.types[op.sig.return_type.type_id].slice_key
-                        b->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
+                        body_buf->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
                     }
-                    em->#emit_contract_list(#b, op.decl.contracts, true, true, label, "    ")
-                    b->#push_line("    return _batt_result;")
+                    em->#emit_contract_list(#body_buf, op.decl.contracts, true, true, label, "    ")
+                    body_buf->#push_line("    return _batt_result;")
                 }
-                b->#push_line("""
+                body_buf->#push_line("""
                     }
                     #endif
 
@@ -385,6 +409,9 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
         }
     }
 
+    em->#emit_opt_helpers(#b)
+    em->#emit_slice_op_helpers(#b)
+    b->#push_text(body_buf->to_text())
     return b->to_text()
 }
 
@@ -421,36 +448,33 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     emit_named_type_group(#b, prog.types, non_opaque_pub.slice())
 
     // 2. Refined type predicate helpers & struct constructors for non-opaque public types
+    let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
     for tid in m.pub_type_ids {
         let nt: checker.NamedType = prog.types[tid]
         if nt.kind == checker.TypeKind.Refined {
-            em->#emit_refined_pred(#b, nt)
+            em->#emit_refined_pred(#pred_buf, nt)
         }
     }
     for tid in m.pub_type_ids {
         let nt: checker.NamedType = prog.types[tid]
         if !nt.is_opaque && nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
-            em->#emit_struct_ctor(#b, nt)
+            em->#emit_struct_ctor(#pred_buf, nt)
         }
     }
 
     // 3. External prototypes & call wrappers for public functions/methods
     let pfids: i64[] = m.pub_func_ids
+    let proto_buf: mut sb.StrBuf* = sb.with_cap(2048)
     for fid in pfids {
         let fi: checker.FuncInfo = prog.funcs[fid]
         if fi.sig.can_be_none {
             let _ = em->#register_opt_helper(fi.sig.return_type)
         }
-    }
-    em->#emit_opt_helpers(#b)
-    em->opt_helper_cnt = 0
-    for fid in pfids {
-        let fi: checker.FuncInfo = prog.funcs[fid]
         let fp: FormattedParams = format_resolved_params(prog.types, fi.decl.sig, fi.sig, func_leading_param(prog.types, fi), true)
-        b->#push_line("extern #{c_resolved_return_type(prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
+        proto_buf->#push_line("extern #{c_resolved_return_type(prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
     }
     if pfids.len() > 0 {
-        b->#push_byte('\n')
+        proto_buf->#push_byte('\n')
     }
 
     let wrap_buf: mut sb.StrBuf* = sb.with_cap(4096)
@@ -462,6 +486,8 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     em->#emit_opt_helpers(#b)
     em->#emit_slice_op_helpers(#b)
     em->#emit_embed_helpers(#b)
+    b->#push_text(pred_buf->to_text())
+    b->#push_text(proto_buf->to_text())
     b->#push_text(wrap_buf->to_text())
 
     return b->to_text()
@@ -499,33 +525,35 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     }
     let src_tid_slice: i64[] = src_tids.slice()
     emit_named_type_group(#b, prog.types, src_tid_slice)
+    let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
     for tid in src_tid_slice {
         let nt: checker.NamedType = prog.types[tid]
         if nt.kind == checker.TypeKind.Refined {
-            em->#emit_refined_pred(#b, nt)
+            em->#emit_refined_pred(#pred_buf, nt)
         }
     }
     for tid in src_tid_slice {
         let nt: checker.NamedType = prog.types[tid]
         if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
-            em->#emit_struct_ctor(#b, nt)
+            em->#emit_struct_ctor(#pred_buf, nt)
         }
     }
 
     let fids: i64[] = m.all_func_ids
 
     // Forward declarations for private functions/methods in this module
+    let fwd_buf: mut sb.StrBuf* = sb.with_cap(2048)
     for fid in fids {
         let fi: checker.FuncInfo = prog.funcs[fid]
         if !fi.is_public {
             if fi.sig.can_be_none {
-                emit_opt_typedef(#b, prog.types, fi.sig.return_type)
+                let _ = em->#register_opt_helper(fi.sig.return_type)
             }
             let fp: FormattedParams = format_resolved_params(prog.types, fi.decl.sig, fi.sig, func_leading_param(prog.types, fi), true)
-            b->#push_line("static #{c_resolved_return_type(prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
+            fwd_buf->#push_line("static #{c_resolved_return_type(prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
         }
     }
-    b->#push_byte('\n')
+    fwd_buf->#push_byte('\n')
 
     // Call wrappers and function bodies (buffered so on-demand helpers go first,
     // and call wrappers precede anon_fns/_batt_fnval_* thunks)
@@ -579,6 +607,8 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     em->#emit_opt_helpers(#b)
     em->#emit_slice_op_helpers(#b)
     em->#emit_embed_helpers(#b)
+    b->#push_text(pred_buf->to_text())
+    b->#push_text(fwd_buf->to_text())
     em->#emit_new_keep_helpers(#b)
     em->#emit_inspect_helpers(#b)
     b->#push_text(wrap_buf->to_text())
@@ -601,33 +631,35 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
 
     // Main-only types, refined predicates, struct constructors
     emit_named_type_group(#b, prog.types, prog.main_type_ids)
+    let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
     for tid in prog.main_type_ids {
         let nt: checker.NamedType = prog.types[tid]
         if nt.kind == checker.TypeKind.Refined {
-            em->#emit_refined_pred(#b, nt)
+            em->#emit_refined_pred(#pred_buf, nt)
         }
     }
     for tid in prog.main_type_ids {
         let nt: checker.NamedType = prog.types[tid]
         if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
-            em->#emit_struct_ctor(#b, nt)
+            em->#emit_struct_ctor(#pred_buf, nt)
         }
     }
 
     let fids: i64[] = prog.main_func_ids
 
     // Forward declarations for non-entry main functions/methods
+    let fwd_buf: mut sb.StrBuf* = sb.with_cap(2048)
     for fid in fids {
         let fi: checker.FuncInfo = prog.funcs[fid]
         if !fi.is_entry {
             if fi.sig.can_be_none {
-                emit_opt_typedef(#b, prog.types, fi.sig.return_type)
+                let _ = em->#register_opt_helper(fi.sig.return_type)
             }
             let fp: FormattedParams = format_resolved_params(prog.types, fi.decl.sig, fi.sig, func_leading_param(prog.types, fi), true)
-            b->#push_line("static #{c_resolved_return_type(prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
+            fwd_buf->#push_line("static #{c_resolved_return_type(prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
         }
     }
-    b->#push_byte('\n')
+    fwd_buf->#push_byte('\n')
 
     // Call wrappers and main function bodies (buffered so on-demand helpers go first,
     // and call wrappers precede anon_fns/_batt_fnval_* thunks)
@@ -650,6 +682,8 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     em->#emit_opt_helpers(#b)
     em->#emit_slice_op_helpers(#b)
     em->#emit_embed_helpers(#b)
+    b->#push_text(pred_buf->to_text())
+    b->#push_text(fwd_buf->to_text())
     em->#emit_new_keep_helpers(#b)
     em->#emit_inspect_helpers(#b)
     b->#push_text(wrap_buf->to_text())

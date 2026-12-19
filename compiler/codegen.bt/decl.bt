@@ -1271,6 +1271,12 @@ fn Emitter.#emit_refined_pred(b: mut sb.StrBuf*, nt: checker.NamedType) {
     push_line_directive(#b, self->emit_lines, nt.refined_decl.pos.file, nt.refined_decl.pos.line)
     b->#push_line("static inline bool _batt_pred_#{nt.slice_key}(#{fmt_param_decl(base_ct, "self")}) {")
 
+    let saved_ind: text = self->cur_indent
+    let saved_pre: mut sb.StrBuf* = self->pre_stmts
+    let saved_seq: i64 = self->match_seq
+    self->cur_indent = "    "
+    self->pre_stmts = sb.make()
+    self->match_seq = 0
     self->in_refined_pred = true
     self->refined_self_type = val_t(nt.base_id)
     let cond: EmittedExpr = self->#emit_expr(nt.refined_decl.cond)
@@ -1279,6 +1285,10 @@ fn Emitter.#emit_refined_pred(b: mut sb.StrBuf*, nt: checker.NamedType) {
     if self->prog.types[nt.base_id].kind == checker.TypeKind.Refined {
         b->#push_line("    if (!_batt_pred_#{self->prog.types[nt.base_id].slice_key}(self)) { return false; }")
     }
+    self->#flush_pre_stmts(#b)
+    self->cur_indent = saved_ind
+    self->pre_stmts = saved_pre
+    self->match_seq = saved_seq
     b->#push_line("""
             return #{cond.code};
         }
@@ -1375,15 +1385,20 @@ fn build_renames(from_sig: ast.Signature, to_sig: ast.Signature) -> RenameEntry[
 fn Emitter.#emit_contract_list(b: mut sb.StrBuf*, contracts: ast.ContractClause[], want_ensures: bool, at_call_site: bool, label: text, indent: text) {
     for cl in contracts {
         if cl.is_ensures == want_ensures {
+            let saved_ind: text = self->cur_indent
+            self->cur_indent = indent
             let cond: EmittedExpr = self->#emit_expr(cl.cond)
+            self->cur_indent = saved_ind
             let mut kind_s: text = "requires"
             if want_ensures { kind_s = "ensures" }
             if at_call_site {
+                self->#flush_pre_stmts(#b)
                 b->#push_text("#{indent}_BATT_CONTRACT_AT(#{cond.code}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
                 b->#push_line("\", _batt_file, _batt_line);")
             } else {
                 b->#push_line("#ifndef BATT_NO_CONTRACTS")
+                self->#flush_pre_stmts(#b)
                 push_line_directive(#b, self->emit_lines, cl.pos.file, cl.pos.line)
                 b->#push_text("#{indent}_BATT_CONTRACT(#{cond.code}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
