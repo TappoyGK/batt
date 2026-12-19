@@ -23,6 +23,115 @@ fn expr_res_wd(typ: Type, is_mut: bool, depth: i64, write_depth: i64) -> ExprRes
     return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: write_depth, is_opt: false }
 }
 
+fn is_arena_place_expr(expr: ast.Expr*) -> bool {
+    match *expr {
+        ast.Expr.Deref(_) | ast.Expr.Index(_) => { return true }
+        ast.Expr.Selector(s) => {
+            if s.arrow {
+                return true
+            }
+            return is_arena_place_expr(s.x)
+        }
+        ast.Expr.Paren(p) => { return is_arena_place_expr(p.expr) }
+        _ => { return false }
+    }
+}
+
+fn Checker.#check_expr_or_arena_place(expr: ast.Expr*, is_arena: bool) -> ExprRes {
+    if is_arena {
+        return self->#check_arena_place(expr)
+    }
+    return self->#check_expr(expr)
+}
+
+fn Checker.#check_arena_place(expr: ast.Expr*) -> ExprRes {
+    match *expr {
+        ast.Expr.Paren(e) => {
+            return self->#check_arena_place(e.expr)
+        }
+        ast.Expr.Deref(e) => {
+            let r: ExprRes = self->#check_expr(e.expr)
+            if self->has_err { return empty_expr_res() }
+            if !r.typ.is_ptr {
+                self->#fail(e.pos, "cannot dereference non-pointer type")
+                return empty_expr_res()
+            }
+            let du: i64 = underlying_id(self->types[0:self->type_cnt], r.typ.type_id)
+            if self->types[du].is_opaque && !self->is_internal_type(self->types[du]) {
+                self->#fail(e.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' outside module '#{self->types[du].module_name}'")
+                return empty_expr_res()
+            }
+            return expr_res_wd(value_type(r.typ.type_id), r.typ.is_mut, r.depth, r.write_depth)
+        }
+        ast.Expr.Index(e) => {
+            let xr: ExprRes = self->#check_expr(e.x)
+            if self->has_err { return empty_expr_res() }
+            if !xr.typ.is_slice {
+                self->#fail(e.pos, "cannot index non-slice type")
+                return empty_expr_res()
+            }
+            let i64_t: Type = value_type(self->i64_id)
+            let ir: ExprRes = self->#check_expr_expected(e.index, true, i64_t)
+            if self->has_err { return empty_expr_res() }
+            if !type_equal(type_underlying(self->types[0:self->type_cnt], ir.typ), i64_t) {
+                self->#fail(ast.expr_pos(*e.index), "slice index must be i64")
+                return empty_expr_res()
+            }
+            return expr_res_wd(value_type(xr.typ.type_id), xr.typ.is_mut, xr.depth, xr.write_depth)
+        }
+        ast.Expr.Selector(e) => {
+            if e.arrow {
+                let xr: ExprRes = self->#check_expr(e.x)
+                if self->has_err { return empty_expr_res() }
+                if !xr.typ.is_ptr {
+                    self->#fail(e.pos, "cannot use '->' on non-pointer type")
+                    return empty_expr_res()
+                }
+                let u: i64 = underlying_id(self->types[0:self->type_cnt], xr.typ.type_id)
+                let nt: NamedType = self->types[u]
+                if nt.kind != TypeKind.Struct {
+                    self->#fail(e.pos, "pointer target is not a struct")
+                    return empty_expr_res()
+                }
+                if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
+                    self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+                    return empty_expr_res()
+                }
+                let fidx = find_field(nt, e.name) else {
+                    self->#fail(e.pos, "struct '#{nt.name}' has no field '#{e.name}'")
+                    return empty_expr_res()
+                }
+                return expr_res_wd(nt.fields[fidx].typ, xr.typ.is_mut, xr.depth, xr.write_depth)
+            }
+            let xr: ExprRes = self->#check_arena_place(e.x)
+            if self->has_err { return empty_expr_res() }
+            if xr.typ.is_ptr || xr.typ.is_slice || xr.typ.type_id < 0 {
+                self->#fail(e.pos, "field access requires struct value or '->'")
+                return empty_expr_res()
+            }
+            let u: i64 = underlying_id(self->types[0:self->type_cnt], xr.typ.type_id)
+            let nt: NamedType = self->types[u]
+            if nt.kind != TypeKind.Struct {
+                self->#fail(e.pos, "type has no fields")
+                return empty_expr_res()
+            }
+            if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
+                self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+                return empty_expr_res()
+            }
+            let fidx = find_field(nt, e.name) else {
+                self->#fail(e.pos, "struct '#{nt.name}' has no field '#{e.name}'")
+                return empty_expr_res()
+            }
+            return expr_res_wd(nt.fields[fidx].typ, xr.is_mut, xr.depth, xr.write_depth)
+        }
+        _ => {
+            self->#fail(ast.expr_pos(*expr), "expected arena-backed place")
+            return empty_expr_res()
+        }
+    }
+}
+
 fn Checker.#read_only_view(pos: diag.Pos, t: Type) -> Type {
     if (t.is_ptr || t.is_slice) && t.is_mut {
         return Type {
@@ -268,6 +377,24 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     return empty_expr_res()
                 }
                 return expr_res(i64_t, false, 0)
+            }
+            if e.op == token.Kind.Amp {
+                if !is_arena_place_expr(e.expr) {
+                    self->#fail(e.pos, "cannot take address of local or temporary value; use 'new' to allocate on arena")
+                    return empty_expr_res()
+                }
+                let pr: ExprRes = self->#check_arena_place(e.expr)
+                if self->has_err { return empty_expr_res() }
+                if pr.typ.is_ptr || pr.typ.is_slice || pr.typ.type_id < 0 {
+                    self->#fail(e.pos, "cannot take address of pointer or slice type")
+                    return empty_expr_res()
+                }
+                if type_is_effect(self->types[0:self->type_cnt], pr.typ) {
+                    self->#fail(e.pos, "cannot take address of effect type")
+                    return empty_expr_res()
+                }
+                let ptr_t: Type = Type { is_ptr: true, is_slice: false, is_mut: pr.is_mut, type_id: pr.typ.type_id }
+                return expr_res_wd(ptr_t, false, pr.depth, pr.write_depth)
             }
             self->#fail(e.pos, "unsupported unary operator")
             return empty_expr_res()
@@ -752,7 +879,9 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
     }
 
     // Struct field access
-    let xr: ExprRes = self->#check_expr(e.x)
+    let is_ro_place: bool = !e.arrow && is_arena_place_expr(e.x)
+    let xr: ExprRes = self->#check_expr_or_arena_place(e.x, is_ro_place)
+    let from_ro_arena: bool = is_ro_place && !xr.is_mut
     if self->has_err { return empty_expr_res() }
     if e.arrow {
         if !xr.typ.is_ptr {
@@ -804,7 +933,11 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
         self->#fail(e.pos, "struct '#{nt.name}' has no field '#{e.name}'")
         return empty_expr_res()
     }
-    let ft: Type = nt.fields[fidx].typ
+    let mut ft: Type = nt.fields[fidx].typ
+    if from_ro_arena {
+        ft = self->#read_only_view(e.pos, ft)
+        if self->has_err { return empty_expr_res() }
+    }
     let mut d: i64 = 0
     let mut wd: i64 = 0
     if type_contains_arena_ref(self->types[0:self->type_cnt], ft) {
@@ -1094,8 +1227,13 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             }
 
             // 2. Receiver operation / method / slice built-in call
-            let recv: ExprRes = self->#check_expr(sel.x)
+            let is_place_recv: bool = !sel.arrow && is_arena_place_expr(sel.x)
+            let mut recv: ExprRes = self->#check_expr_or_arena_place(sel.x, is_place_recv)
             if self->has_err { return empty_expr_res() }
+            if is_place_recv && !recv.is_mut && (recv.typ.is_ptr || recv.typ.is_slice) {
+                recv.typ = self->#read_only_view(sel.pos, recv.typ)
+                if self->has_err { return empty_expr_res() }
+            }
             if recv.typ.is_slice {
                 if sel.arrow {
                     self->#fail(sel.pos, "cannot use '->' on slice type")

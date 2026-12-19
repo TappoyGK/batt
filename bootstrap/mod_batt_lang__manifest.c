@@ -280,7 +280,7 @@ batt_slice_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_PackageGrap
 
 batt_opt_i64 batt_m_batt_lang__manifest_PackageGraph_find_pkg(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self, batt_text name) {
     {
-        batt_opt_i64 _batt_opt = batt_m_batt_lang__manifest_fn_find_pkg_idx(arena, self->pkgs, (int64_t)self->pkgs->len, name);
+        batt_opt_i64 _batt_opt = batt_m_batt_lang__manifest_fn_find_pkg_idx(arena, self->pkgs, (int64_t)(*(&self->pkgs))->len, name);
 #ifndef BATT_NO_CONTRACTS
         if (_batt_opt.ok) {
             int64_t _batt_result = _batt_opt.value;
@@ -459,7 +459,7 @@ batt_m_batt_lang__manifest_ManifestResult batt_m_batt_lang__manifest_parse_manif
                     found = (int64_t)os_entries->len;
                     _batt_mut_slice_push_m_batt_lang__manifest_OsBuildEntry(os_entries, (batt_m_batt_lang__manifest_OsBuildEntry){ .os_name = os_key, .config = batt_m_batt_lang__manifest_fn_empty_build_config(arena) }, __FILE__, __LINE__);
                 }
-                batt_m_batt_lang__manifest_BuildConfig cfg = _batt_mut_slice_get_m_batt_lang__manifest_OsBuildEntry(os_entries, found, __FILE__, __LINE__).config;
+                batt_m_batt_lang__manifest_BuildConfig cfg = _batt_mut_slice_ptr_m_batt_lang__manifest_OsBuildEntry(os_entries, found, __FILE__, __LINE__)->config;
                 batt_m_util__diag_Diag err = batt_m_batt_lang__manifest_BuildConfig_apply_key(arena, &cfg, filename, e.line, e.key, e.value);
                 if (!batt_text_is_empty(err.message)) {
                     return (batt_m_batt_lang__manifest_ManifestResult){ .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Err, .data = { .Err = err } };

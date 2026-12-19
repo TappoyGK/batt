@@ -93,6 +93,7 @@ enum Kind {
     Trap = 82,
     OrKw = 83,
     None = 84,
+    Amp = 85,
 }
 
 struct Token {

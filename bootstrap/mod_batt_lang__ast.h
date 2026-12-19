@@ -279,6 +279,7 @@ struct batt_m_batt_lang__ast_ForStmt {
     bool has_idx;
     batt_text idx_var;
     batt_text val_var;
+    bool val_is_ptr;
     bool is_range;
     bool is_inclusive;
     const batt_m_batt_lang__ast_Expr *iter_expr;
@@ -291,6 +292,7 @@ struct batt_m_batt_lang__ast_MatchPattern {
     batt_text type_name;
     batt_text item_name;
     batt_text bind_name;
+    bool bind_is_ptr;
 };
 struct batt_m_batt_lang__ast_MatchArm {
     batt_m_util__diag_Pos pos;

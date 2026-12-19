@@ -1041,7 +1041,7 @@ impl fn lex(filename: text, src: text) -> LexResult {
                 line_has_token = true
                 continue
             }
-            return LexResult.Err(diag.make(p, "unexpected character '&'"))
+            tokens.#push(token.Token { kind: token.Kind.Amp, lit: "&", pos: p })
         } else if ch == '|' {
             if i + 1 < n && src.byte(i + 1) == '|' {
                 tokens.#push(token.Token { kind: token.Kind.Or, lit: "||", pos: p })

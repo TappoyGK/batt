@@ -36,7 +36,7 @@ BATT_DEFINE_OPT(m_builder_CompileQueue, batt_m_builder_CompileQueue)
 
 BATT_DEFINE_NEW_SLICE_CAP(m_builder_CompileJob, batt_m_builder_CompileJob)
 BATT_DEFINE_MUT_SLICE_PUSH(m_builder_CompileJob, batt_m_builder_CompileJob)
-BATT_DEFINE_MUT_SLICE_GET(m_builder_CompileJob, batt_m_builder_CompileJob)
+BATT_DEFINE_SLICE_GET(m_builder_CompileJob, batt_m_builder_CompileJob)
 
 static int64_t batt_m_builder_fn_parse_pos_i64(batt_arena *arena, batt_text s);
 static batt_m_builder_HashState batt_m_builder_fn_make_hash(batt_arena *arena);
@@ -77,7 +77,7 @@ static inline void _batt_call_fn_batt_m_builder_CompileQueue_push_unique(batt_ar
 }
 #else
 static inline void _batt_call_fn_batt_m_builder_CompileQueue_push_unique(batt_arena *arena, batt_m_builder_CompileQueue *self, batt_text c_path, batt_text obj_path, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((int64_t)self->jobs->cap > INT64_C(0)), "requires failed: push_unique", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT(((int64_t)(*(&self->jobs))->cap > INT64_C(0)), "requires failed: push_unique", _batt_file, _batt_line);
     batt_m_builder_CompileQueue_push_unique(arena, self, c_path, obj_path);
 }
 #endif
@@ -613,7 +613,7 @@ batt_m_builder_TestCompileResult batt_m_builder_compile_tests_to_binary(batt_are
         for (size_t _batt_i_17 = 0; _batt_i_17 < _batt_it_17->len; _batt_i_17++) {
             batt_m_batt_lang__checker_TestInfo ti = _batt_it_17->ptr[_batt_i_17];
             if ((ti.module_idx >= INT64_C(0)) && (ti.module_idx < (int64_t)prog.modules->len)) {
-                _batt_call_fn_batt_m_builder_fn_mark_mod_by_canon(arena, prog, app.mods, _batt_slice_get_m_batt_lang__checker_ModuleInfo(prog.modules, ti.module_idx, __FILE__, __LINE__).name, main_used, __FILE__, __LINE__);
+                _batt_call_fn_batt_m_builder_fn_mark_mod_by_canon(arena, prog, app.mods, _batt_slice_ptr_m_batt_lang__checker_ModuleInfo(prog.modules, ti.module_idx, __FILE__, __LINE__)->name, main_used, __FILE__, __LINE__);
             }
         }
     }
@@ -791,8 +791,8 @@ static void batt_m_builder_CompileQueue_push_unique(batt_arena *arena, batt_m_bu
             }
         }
     }
-    if ((int64_t)self->jobs->len == (int64_t)self->jobs->cap) {
-        batt_mut_slice_m_builder_CompileJob next = _batt_new_slice_cap_m_builder_CompileJob(arena, batt_mul_i64((int64_t)self->jobs->cap, INT64_C(2)), __FILE__, __LINE__);
+    if ((int64_t)(*(&self->jobs))->len == (int64_t)(*(&self->jobs))->cap) {
+        batt_mut_slice_m_builder_CompileJob next = _batt_new_slice_cap_m_builder_CompileJob(arena, batt_mul_i64((int64_t)(*(&self->jobs))->cap, INT64_C(2)), __FILE__, __LINE__);
         {
             batt_mut_slice_m_builder_CompileJob _batt_it_1 = self->jobs;
             for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
@@ -802,8 +802,8 @@ static void batt_m_builder_CompileQueue_push_unique(batt_arena *arena, batt_m_bu
         }
         self->jobs = next;
     }
-    batt_text tmp_obj = batt_text_join(arena, (const batt_text[]){ obj_path, BATT_TEXT("."), batt_i64_to_text(arena, self->pid), BATT_TEXT("."), batt_i64_to_text(arena, (int64_t)self->jobs->len), BATT_TEXT(".tmp") }, 6);
-    _batt_mut_slice_push_m_builder_CompileJob(self->jobs, (batt_m_builder_CompileJob){ .c_path = c_path, .tmp_obj_path = tmp_obj, .obj_path = obj_path }, __FILE__, __LINE__);
+    batt_text tmp_obj = batt_text_join(arena, (const batt_text[]){ obj_path, BATT_TEXT("."), batt_i64_to_text(arena, self->pid), BATT_TEXT("."), batt_i64_to_text(arena, (int64_t)(*(&self->jobs))->len), BATT_TEXT(".tmp") }, 6);
+    _batt_mut_slice_push_m_builder_CompileJob(*(&self->jobs), (batt_m_builder_CompileJob){ .c_path = c_path, .tmp_obj_path = tmp_obj, .obj_path = obj_path }, __FILE__, __LINE__);
 }
 
 static batt_opt_text batt_m_builder_fn_prepare_unit_cached(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_m_builder_CompileQueue *queue, batt_text cache_dir, batt_text tmp_dir, batt_text unit_name, batt_text c_code, batt_text existing_c_path, batt_m_builder_HashState base_hash) {
@@ -891,19 +891,19 @@ static bool batt_m_builder_fn_finalize_compile_job(batt_arena *arena, batt_cli_C
 }
 
 static int64_t batt_m_builder_fn_run_compile_jobs(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_proc_Proc *proc, const batt_m_builder_CompileQueue *queue, batt_text tmp_dir, batt_m_builder_BuildOpts opts, batt_slice_text cflags) {
-    if (queue->jobs->len == 0) {
+    if ((*(&queue->jobs))->len == 0) {
         return INT64_C(0);
     }
     int64_t max_jobs = opts.jobs;
     if (max_jobs <= INT64_C(0)) {
         max_jobs = _batt_call_e_proc_Proc_cpu_count(arena, proc, __FILE__, __LINE__);
     }
-    if (max_jobs > (int64_t)queue->jobs->len) {
-        max_jobs = (int64_t)queue->jobs->len;
+    if (max_jobs > (int64_t)(*(&queue->jobs))->len) {
+        max_jobs = (int64_t)(*(&queue->jobs))->len;
     }
     if (max_jobs <= INT64_C(1)) {
         {
-            batt_mut_slice_m_builder_CompileJob _batt_it_0 = queue->jobs;
+            batt_slice_m_builder_CompileJob _batt_it_0 = queue->jobs;
             for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
                 batt_m_builder_CompileJob job = _batt_it_0->ptr[_batt_i_0];
                 batt_slice_text argv = batt_m_builder_fn_build_compile_argv(arena, tmp_dir, opts, cflags, job);
@@ -919,7 +919,7 @@ static int64_t batt_m_builder_fn_run_compile_jobs(batt_arena *arena, batt_cli_Cl
     int64_t in_flight = INT64_C(0);
     bool failed = false;
     {
-        int64_t _batt_e_1 = (int64_t)queue->jobs->len;
+        int64_t _batt_e_1 = (int64_t)(*(&queue->jobs))->len;
         for (int64_t i = INT64_C(0); i < _batt_e_1; i++) {
             if (failed) {
                 break;
@@ -934,12 +934,12 @@ static int64_t batt_m_builder_fn_run_compile_jobs(batt_arena *arena, batt_cli_Cl
                 }
                 int64_t done_idx = _batt_mut_slice_get_i64(handle_to_job, wr.handle, __FILE__, __LINE__);
                 _batt_mut_slice_set_i64(handle_to_job, wr.handle, batt_neg_i64(INT64_C(1)), __FILE__, __LINE__);
-                if (!batt_m_builder_fn_finalize_compile_job(arena, cli, fs, _batt_mut_slice_get_m_builder_CompileJob(queue->jobs, done_idx, __FILE__, __LINE__), wr.output)) {
+                if (!batt_m_builder_fn_finalize_compile_job(arena, cli, fs, _batt_slice_get_m_builder_CompileJob(queue->jobs, done_idx, __FILE__, __LINE__), wr.output)) {
                     failed = true;
                     break;
                 }
             }
-            batt_slice_text argv = batt_m_builder_fn_build_compile_argv(arena, tmp_dir, opts, cflags, _batt_mut_slice_get_m_builder_CompileJob(queue->jobs, i, __FILE__, __LINE__));
+            batt_slice_text argv = batt_m_builder_fn_build_compile_argv(arena, tmp_dir, opts, cflags, _batt_slice_get_m_builder_CompileJob(queue->jobs, i, __FILE__, __LINE__));
             int64_t h = _batt_call_e_proc_Proc_spawn(arena, proc, argv, __FILE__, __LINE__);
             if (h < INT64_C(0)) {
                 batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to spawn clang process"));
@@ -970,7 +970,7 @@ static int64_t batt_m_builder_fn_run_compile_jobs(batt_arena *arena, batt_cli_Cl
         if (((wr.handle >= INT64_C(0)) && (wr.handle < (int64_t)handle_to_job->len)) && (_batt_mut_slice_get_i64(handle_to_job, wr.handle, __FILE__, __LINE__) >= INT64_C(0))) {
             int64_t done_idx = _batt_mut_slice_get_i64(handle_to_job, wr.handle, __FILE__, __LINE__);
             _batt_mut_slice_set_i64(handle_to_job, wr.handle, batt_neg_i64(INT64_C(1)), __FILE__, __LINE__);
-            if (!batt_m_builder_fn_finalize_compile_job(arena, cli, fs, _batt_mut_slice_get_m_builder_CompileJob(queue->jobs, done_idx, __FILE__, __LINE__), wr.output)) {
+            if (!batt_m_builder_fn_finalize_compile_job(arena, cli, fs, _batt_slice_get_m_builder_CompileJob(queue->jobs, done_idx, __FILE__, __LINE__), wr.output)) {
                 failed = true;
             }
         } else {

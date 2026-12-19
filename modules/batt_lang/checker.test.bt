@@ -1344,4 +1344,137 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
             return outer[0].ptr->val
         }
         """, "cannot store arena-local value into outer target without 'keep'")
+
+    expect_sys_err("addr_of_local_var_err", """
+        platform sys
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let x: i64 = 1
+            let p: i64* = &x
+            return *p
+        }
+        """, "cannot take address of local or temporary value")
+
+    expect_sys_err("addr_of_slice_field_err", """
+        platform sys
+        struct S { buf: mut u8[] }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let s: S* = new S { buf: new [; 4] }
+            let _ = &s->buf
+            return 0
+        }
+        """, "cannot take address of pointer or slice type")
+
+    expect_sys_err("chained_ro_mut_push_err", """
+        platform sys
+        struct Item { id: i64, buf: mut u8[] }
+        fn f(items: Item[]) {
+            items[0].buf.#push('a')
+        }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
+        """, "cannot call '#push' on read-only slice")
+
+    expect_sys_err("chained_ro_mut_method_err", """
+        platform sys
+        struct Item { id: i64, buf: mut u8[] }
+        fn Item.#bump() { self->id = self->id + 1 }
+        fn f(items: Item[]) {
+            items[0].#bump()
+        }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
+        """, "receiver is not mutable")
+
+    expect_sys_err("for_range_ptr_bind_err", """
+        platform sys
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            for i* in 0..<3 {
+                let _ = *i
+            }
+            return 0
+        }
+        """, "cannot use pointer binding '*' in for range loop")
+
+    expect_sys_err("match_non_arena_ptr_bind_err", """
+        platform sys
+        enum E { A(i64), B }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let e: E = E.A(1)
+            match e {
+                E.A(v*) => { return *v }
+                E.B => { return 0 }
+            }
+            return 0
+        }
+        """, "cannot bind pointer pattern '*' to non-arena value")
+
+    expect_sys_err("match_ro_val_bind_mut_ref_err", """
+        platform sys
+        struct Item { id: i64, buf: mut u8[] }
+        enum E { A(Item), B }
+        fn f(p: E*) -> i64 {
+            match *p {
+                E.A(it) => { return it.id }
+                E.B => { return 0 }
+            }
+            return 0
+        }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
+        """, "containing mutable references through read-only reference")
+
+    expect_sys_err("match_slice_payload_ptr_bind_err", """
+        platform sys
+        enum E { A(u8[]), B }
+        fn f(p: E*) -> i64 {
+            match *p {
+                E.A(s*) => { return 0 }
+                E.B => { return 0 }
+            }
+            return 0
+        }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
+        """, "cannot bind pointer pattern '*' to pointer or slice payload")
+
+    expect_sys_err("arena_addr_of_escape_err", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            arena {
+                let p: mut Holder* = &outer[0]
+                p->ptr = new Node { val: 9 }
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot store arena-local value into outer pointer field without 'keep'")
+
+    expect_sys_err("arena_for_ptr_escape_err", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            arena {
+                for h* in outer {
+                    h->ptr = new Node { val: 9 }
+                }
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot store arena-local value into outer pointer field without 'keep'")
+
+    expect_sys_err("arena_match_ptr_escape_err", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        enum E { A(Holder), B }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut E* = new E.A(Holder { ptr: new Node { val: 1 } })
+            arena {
+                if let E.A(h*) = *outer {
+                    h->ptr = new Node { val: 9 }
+                }
+            }
+            return 0
+        }
+        """, "cannot store arena-local value into outer pointer field without 'keep'")
 }

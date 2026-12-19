@@ -297,6 +297,7 @@ struct ForStmt {
     has_idx: bool,
     idx_var: text,
     val_var: text,
+    val_is_ptr: bool,
     is_range: bool,
     is_inclusive: bool,
     iter_expr: Expr*,
@@ -310,6 +311,7 @@ struct MatchPattern {
     type_name: text,
     item_name: text,
     bind_name: text,
+    bind_is_ptr: bool,
 }
 
 struct MatchArm {

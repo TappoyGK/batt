@@ -177,7 +177,7 @@ fn Parser.#parse_unary() -> ast.Expr* {
         let inner: ast.Expr* = self->#parse_unary()
         return new ast.Expr.Deref(ast.DerefExpr { pos: tok.pos, expr: inner })
     }
-    if k == token.Kind.Minus || k == token.Kind.Bang {
+    if k == token.Kind.Minus || k == token.Kind.Bang || k == token.Kind.Amp {
         let tok: token.Token = self->#next()
         let inner: ast.Expr* = self->#parse_unary()
         return new ast.Expr.Unary(ast.UnaryExpr { pos: tok.pos, op: tok.kind, expr: inner })

@@ -4,7 +4,7 @@
 
 int64_t batt_m_util__list__T_i64_List_len(batt_arena *, const batt_m_util__list__T_i64_List *self) {
     {
-        int64_t _batt_result = (int64_t)self->data->len;
+        int64_t _batt_result = (int64_t)(*(&self->data))->len;
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT((_batt_result >= INT64_C(0)), "ensures failed: len");
 #endif
@@ -24,10 +24,10 @@ batt_m_util__list__T_i64_List batt_m_util__list__T_i64_make(batt_arena *arena) {
 }
 
 void batt_m_util__list__T_i64_List_push(batt_arena *arena, batt_m_util__list__T_i64_List *self, int64_t v) {
-    if ((int64_t)self->data->len == (int64_t)self->data->cap) {
+    if ((int64_t)(*(&self->data))->len == (int64_t)(*(&self->data))->cap) {
         int64_t next_cap = INT64_C(16);
-        if ((int64_t)self->data->cap > INT64_C(0)) {
-            next_cap = batt_mul_i64((int64_t)self->data->cap, INT64_C(2));
+        if ((int64_t)(*(&self->data))->cap > INT64_C(0)) {
+            next_cap = batt_mul_i64((int64_t)(*(&self->data))->cap, INT64_C(2));
         }
         batt_mut_slice_i64 next = _batt_new_slice_cap_i64(arena, next_cap, __FILE__, __LINE__);
         {
@@ -39,11 +39,11 @@ void batt_m_util__list__T_i64_List_push(batt_arena *arena, batt_m_util__list__T_
         }
         self->data = next;
     }
-    _batt_mut_slice_push_i64(self->data, v, __FILE__, __LINE__);
+    _batt_mut_slice_push_i64(*(&self->data), v, __FILE__, __LINE__);
 }
 
 int64_t batt_m_util__list__T_i64_List_pop(batt_arena *, batt_m_util__list__T_i64_List *self) {
-    batt_opt_i64 _batt_m_0 = _batt_mut_slice_pop_i64(self->data);
+    batt_opt_i64 _batt_m_0 = _batt_mut_slice_pop_i64(*(&self->data));
     if (!_batt_m_0.ok) {
         return _batt_mut_slice_get_i64(self->data, INT64_C(0), __FILE__, __LINE__);
     }
@@ -61,7 +61,7 @@ batt_slice_i64 batt_m_util__list__T_i64_List_slice(batt_arena *, const batt_m_ut
 batt_slice_i64 batt_m_util__list__T_i64_List_slice(batt_arena *arena, const batt_m_util__list__T_i64_List *self) {
 #endif
     {
-        batt_slice_i64 _batt_result = _batt_as_ro_slice_i64(self->data);
+        batt_slice_i64 _batt_result = self->data;
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT(((int64_t)_batt_result->len == batt_m_util__list__T_i64_List_len(arena, self)), "ensures failed: slice");
 #endif
