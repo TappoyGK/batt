@@ -5,7 +5,7 @@
 
 int64_t batt_m_util__list__T_batt_lang__ast_Stmt_List_len(batt_arena *, const batt_m_util__list__T_batt_lang__ast_Stmt_List *self) {
     {
-        int64_t _batt_result = (int64_t)self->data->len;
+        int64_t _batt_result = (int64_t)(*(&self->data))->len;
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT((_batt_result >= INT64_C(0)), "ensures failed: len");
 #endif
@@ -25,10 +25,10 @@ batt_m_util__list__T_batt_lang__ast_Stmt_List batt_m_util__list__T_batt_lang__as
 }
 
 void batt_m_util__list__T_batt_lang__ast_Stmt_List_push(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_Stmt_List *self, batt_m_batt_lang__ast_Stmt v) {
-    if ((int64_t)self->data->len == (int64_t)self->data->cap) {
+    if ((int64_t)(*(&self->data))->len == (int64_t)(*(&self->data))->cap) {
         int64_t next_cap = INT64_C(16);
-        if ((int64_t)self->data->cap > INT64_C(0)) {
-            next_cap = batt_mul_i64((int64_t)self->data->cap, INT64_C(2));
+        if ((int64_t)(*(&self->data))->cap > INT64_C(0)) {
+            next_cap = batt_mul_i64((int64_t)(*(&self->data))->cap, INT64_C(2));
         }
         batt_mut_slice_m_batt_lang__ast_Stmt next = _batt_new_slice_cap_m_batt_lang__ast_Stmt(arena, next_cap, __FILE__, __LINE__);
         {
@@ -40,11 +40,11 @@ void batt_m_util__list__T_batt_lang__ast_Stmt_List_push(batt_arena *arena, batt_
         }
         self->data = next;
     }
-    _batt_mut_slice_push_m_batt_lang__ast_Stmt(self->data, v, __FILE__, __LINE__);
+    _batt_mut_slice_push_m_batt_lang__ast_Stmt(*(&self->data), v, __FILE__, __LINE__);
 }
 
 batt_m_batt_lang__ast_Stmt batt_m_util__list__T_batt_lang__ast_Stmt_List_pop(batt_arena *, batt_m_util__list__T_batt_lang__ast_Stmt_List *self) {
-    batt_opt_m_batt_lang__ast_Stmt _batt_m_0 = _batt_mut_slice_pop_m_batt_lang__ast_Stmt(self->data);
+    batt_opt_m_batt_lang__ast_Stmt _batt_m_0 = _batt_mut_slice_pop_m_batt_lang__ast_Stmt(*(&self->data));
     if (!_batt_m_0.ok) {
         return _batt_mut_slice_get_m_batt_lang__ast_Stmt(self->data, INT64_C(0), __FILE__, __LINE__);
     }
@@ -62,7 +62,7 @@ batt_slice_m_batt_lang__ast_Stmt batt_m_util__list__T_batt_lang__ast_Stmt_List_s
 batt_slice_m_batt_lang__ast_Stmt batt_m_util__list__T_batt_lang__ast_Stmt_List_slice(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_Stmt_List *self) {
 #endif
     {
-        batt_slice_m_batt_lang__ast_Stmt _batt_result = _batt_as_ro_slice_m_batt_lang__ast_Stmt(self->data);
+        batt_slice_m_batt_lang__ast_Stmt _batt_result = self->data;
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT(((int64_t)_batt_result->len == batt_m_util__list__T_batt_lang__ast_Stmt_List_len(arena, self)), "ensures failed: slice");
 #endif

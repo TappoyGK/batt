@@ -12,6 +12,114 @@ struct EmittedExpr {
     is_opt: bool,
 }
 
+struct EmittedPlace {
+    ptr_code: text,
+    typ: checker.Type,
+    is_mut: bool,
+}
+
+fn is_arena_place_expr(expr: ast.Expr*) -> bool {
+    match *expr {
+        ast.Expr.Deref(_) | ast.Expr.Index(_) => { return true }
+        ast.Expr.Selector(s) => {
+            if s.arrow {
+                return true
+            }
+            return is_arena_place_expr(s.x)
+        }
+        ast.Expr.Paren(p) => { return is_arena_place_expr(p.expr) }
+        _ => { return false }
+    }
+}
+
+fn deref_ptr_code(pcode: text) -> text {
+    if !pcode.is_empty() && (pcode.byte(0) == '*' || pcode.byte(0) == '&') {
+        return "*(#{pcode})"
+    }
+    return "*#{pcode}"
+}
+
+fn Emitter.#emit_recv_expr(sel: ast.SelectorExpr, has_place_ptr: mut bool*, place_ptr_code: mut text*) -> EmittedExpr {
+    if !sel.arrow && is_arena_place_expr(sel.x) {
+        let pl: EmittedPlace = self->#emit_arena_place_ptr(sel.x)
+        let mut pt: checker.Type = pl.typ
+        if !pl.is_mut && (pt.is_ptr || pt.is_slice) && pt.is_mut {
+            pt = checker.Type { is_ptr: pt.is_ptr, is_slice: pt.is_slice, is_mut: false, type_id: pt.type_id }
+        }
+        if !pt.is_slice && !pt.is_ptr {
+            *has_place_ptr = true
+            *place_ptr_code = pl.ptr_code
+        }
+        return eexpr(deref_ptr_code(pl.ptr_code), pt)
+    }
+    return self->#emit_expr(sel.x)
+}
+
+fn Emitter.#emit_arena_place_ptr(expr: ast.Expr*) -> EmittedPlace {
+    match *expr {
+        ast.Expr.Paren(e) => {
+            return self->#emit_arena_place_ptr(e.expr)
+        }
+        ast.Expr.Deref(e) => {
+            let r: EmittedExpr = self->#emit_expr(e.expr)
+            return EmittedPlace { ptr_code: r.code, typ: val_t(r.typ.type_id), is_mut: r.typ.is_mut }
+        }
+        ast.Expr.Index(e) => {
+            let xr: EmittedExpr = self->#emit_expr(e.x)
+            let ir: EmittedExpr = self->#emit_expr_expected(e.index, true, val_t(2))
+            let sk: text = self->prog.types[xr.typ.type_id].slice_key
+            if xr.typ.is_mut {
+                self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_PTR", xr.typ.type_id)
+                return EmittedPlace {
+                    ptr_code: "_batt_mut_slice_ptr_#{sk}(#{xr.code}, #{ir.code}, __FILE__, __LINE__)",
+                    typ: val_t(xr.typ.type_id),
+                    is_mut: true,
+                }
+            }
+            self->#use_local_slice_op("BATT_DEFINE_SLICE_PTR", xr.typ.type_id)
+            return EmittedPlace {
+                ptr_code: "_batt_slice_ptr_#{sk}(#{xr.code}, #{ir.code}, __FILE__, __LINE__)",
+                typ: val_t(xr.typ.type_id),
+                is_mut: false,
+            }
+        }
+        ast.Expr.Selector(e) => {
+            if e.arrow {
+                let xr: EmittedExpr = self->#emit_expr(e.x)
+                let u: i64 = underlying_tid(self->prog.types, xr.typ.type_id)
+                let fidx: i64 = find_field_idx(self->prog.types[u], e.name) or 0
+                let ft: checker.Type = self->prog.types[u].fields[fidx].typ
+                let mut base_code: text = xr.code
+                if !base_code.is_empty() && (base_code.byte(0) == '*' || base_code.byte(0) == '&') {
+                    base_code = "(#{base_code})"
+                }
+                return EmittedPlace {
+                    ptr_code: "&#{base_code}->#{e.name}",
+                    typ: ft,
+                    is_mut: xr.typ.is_mut,
+                }
+            }
+            let base: EmittedPlace = self->#emit_arena_place_ptr(e.x)
+            let u: i64 = underlying_tid(self->prog.types, base.typ.type_id)
+            let fidx: i64 = find_field_idx(self->prog.types[u], e.name) or 0
+            let ft: checker.Type = self->prog.types[u].fields[fidx].typ
+            let mut base_code: text = base.ptr_code
+            if !base_code.is_empty() && (base_code.byte(0) == '*' || base_code.byte(0) == '&') {
+                base_code = "(#{base_code})"
+            }
+            return EmittedPlace {
+                ptr_code: "&#{base_code}->#{e.name}",
+                typ: ft,
+                is_mut: base.is_mut,
+            }
+        }
+        _ => {
+            let r: EmittedExpr = self->#emit_expr(expr)
+            return EmittedPlace { ptr_code: "&#{r.code}", typ: r.typ, is_mut: false }
+        }
+    }
+}
+
 fn eexpr(code: text, typ: checker.Type) -> EmittedExpr {
     return EmittedExpr { code: code, typ: typ, is_opt: false }
 }
@@ -322,6 +430,11 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             if e.op == token.Kind.Bang {
                 let r: EmittedExpr = self->#emit_expr_expected(e.expr, true, val_t(0))
                 return eexpr("!#{r.code}", val_t(0))
+            }
+            if e.op == token.Kind.Amp {
+                let pl: EmittedPlace = self->#emit_arena_place_ptr(e.expr)
+                let ptr_t: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: pl.is_mut, type_id: pl.typ.type_id }
+                return eexpr(pl.ptr_code, ptr_t)
             }
             let r: EmittedExpr = self->#emit_expr_expected(e.expr, true, val_t(2))
             return eexpr("batt_neg_i64(#{r.code})", val_t(2))
@@ -828,15 +941,34 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
         }
     }
 
+    if !e.arrow && is_arena_place_expr(e.x) {
+        let base: EmittedPlace = self->#emit_arena_place_ptr(e.x)
+        let u: i64 = underlying_tid(self->prog.types, base.typ.type_id)
+        let fidx: i64 = find_field_idx(self->prog.types[u], e.name) or 0
+        let mut ft: checker.Type = self->prog.types[u].fields[fidx].typ
+        let mut base_code: text = base.ptr_code
+        if !base_code.is_empty() && (base_code.byte(0) == '*' || base_code.byte(0) == '&') {
+            base_code = "(#{base_code})"
+        }
+        let code: text = "#{base_code}->#{e.name}"
+        if !base.is_mut && (ft.is_ptr || ft.is_slice) && ft.is_mut {
+            ft = checker.Type { is_ptr: ft.is_ptr, is_slice: ft.is_slice, is_mut: false, type_id: ft.type_id }
+        }
+        return eexpr(code, ft)
+    }
+
     let xr: EmittedExpr = self->#emit_expr(e.x)
     let u: i64 = underlying_tid(self->prog.types, xr.typ.type_id)
     let fidx: i64 = find_field_idx(self->prog.types[u], e.name) or 0
-    let ft: checker.Type = self->prog.types[u].fields[fidx].typ
+    let mut ft: checker.Type = self->prog.types[u].fields[fidx].typ
     let mut base_code: text = xr.code
-    if !base_code.is_empty() && base_code.byte(0) == '*' {
+    if !base_code.is_empty() && (base_code.byte(0) == '*' || base_code.byte(0) == '&') {
         base_code = "(#{base_code})"
     }
     if e.arrow {
+        if !xr.typ.is_mut && (ft.is_ptr || ft.is_slice) && ft.is_mut {
+            ft = checker.Type { is_ptr: ft.is_ptr, is_slice: ft.is_slice, is_mut: false, type_id: ft.type_id }
+        }
         return eexpr("#{base_code}->#{e.name}", ft)
     }
     return eexpr("#{base_code}.#{e.name}", ft)
@@ -952,7 +1084,9 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
             }
 
             // Receiver call (slice builtin / builtin op / method / platform op)
-            let recv: EmittedExpr = self->#emit_expr(sel.x)
+            let has_place_ptr: mut bool* = new false
+            let place_ptr_code: mut text* = new ""
+            let recv: EmittedExpr = self->#emit_recv_expr(sel, #has_place_ptr, #place_ptr_code)
             if recv.typ.is_slice {
                 if sel.name.eq("len") {
                     let mut rcode: text = recv.code
@@ -1096,7 +1230,9 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
             }
 
             let mut recv_arg: text = recv.code
-            if !sel.arrow {
+            if *has_place_ptr {
+                recv_arg = *place_ptr_code
+            } else if !sel.arrow {
                 if is_c_lvalue_expr(sel.x) {
                     recv_arg = "&#{recv.code}"
                 } else {

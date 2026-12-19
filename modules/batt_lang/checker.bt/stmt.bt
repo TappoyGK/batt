@@ -302,7 +302,8 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
         }
         return
     }
-    let target: ExprRes = self->#check_expr(s.value)
+    let target_is_arena: bool = is_arena_place_expr(s.value)
+    let target: ExprRes = self->#check_expr_or_arena_place(s.value, target_is_arena)
     if self->has_err { return }
     if target.typ.is_ptr || target.typ.is_slice || target.typ.type_id < 0 {
         self->#fail(ast.expr_pos(*s.value), "if let target must be an enum type")
@@ -354,15 +355,39 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
             return
         }
         if vi.has_payload && !pat.bind_name.eq("_") {
+            let mut bt: Type = vi.payload
             let mut bd: i64 = 0
             let mut wd: i64 = 0
-            if type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) {
+            if pat.bind_is_ptr {
+                if !target_is_arena {
+                    self->#pop_scope()
+                    self->#fail(pat.pos, "cannot bind pointer pattern '*' to non-arena value")
+                    return
+                }
+                if vi.payload.is_ptr || vi.payload.is_slice {
+                    self->#pop_scope()
+                    self->#fail(pat.pos, "cannot bind pointer pattern '*' to pointer or slice payload")
+                    return
+                }
+                bt = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, type_id: vi.payload.type_id }
                 bd = target.depth
                 wd = target.write_depth
+            } else {
+                if target_is_arena && !target.is_mut {
+                    bt = self->#read_only_view(pat.pos, bt)
+                    if self->has_err {
+                        self->#pop_scope()
+                        return
+                    }
+                }
+                if type_contains_arena_ref(self->types[0:self->type_cnt], bt) {
+                    bd = target.depth
+                    wd = target.write_depth
+                }
             }
             self->#declare_var(pat.pos, VarInfo {
                 name: pat.bind_name,
-                typ: vi.payload,
+                typ: bt,
                 is_mut: false,
                 is_param: false,
                 decl_depth: self->arena_depth,
@@ -374,6 +399,10 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
                 self->#pop_scope()
                 return
             }
+        } else if pat.bind_is_ptr {
+            self->#pop_scope()
+            self->#fail(pat.pos, "cannot use pointer binding '*' with wildcard '_'")
+            return
         }
     }
     for st in s.then_block->stmts {
@@ -575,7 +604,8 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
         }
         return
     }
-    let target: ExprRes = self->#check_expr(s.value)
+    let target_is_arena: bool = is_arena_place_expr(s.value)
+    let target: ExprRes = self->#check_expr_or_arena_place(s.value, target_is_arena)
     if self->has_err { return }
     if target.typ.is_ptr || target.typ.is_slice || target.typ.type_id < 0 {
         self->#fail(ast.expr_pos(*s.value), "let ... else target must be an enum type")
@@ -635,7 +665,26 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
         seen_cnt = 1
         if vi.has_payload && !pat.bind_name.eq("_") {
             has_bind = true
-            bind_typ = vi.payload
+            if pat.bind_is_ptr {
+                if !target_is_arena {
+                    self->#fail(pat.pos, "cannot bind pointer pattern '*' to non-arena value")
+                    return
+                }
+                if vi.payload.is_ptr || vi.payload.is_slice {
+                    self->#fail(pat.pos, "cannot bind pointer pattern '*' to pointer or slice payload")
+                    return
+                }
+                bind_typ = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, type_id: vi.payload.type_id }
+            } else {
+                bind_typ = vi.payload
+                if target_is_arena && !target.is_mut {
+                    bind_typ = self->#read_only_view(pat.pos, bind_typ)
+                    if self->has_err { return }
+                }
+            }
+        } else if pat.bind_is_ptr {
+            self->#fail(pat.pos, "cannot use pointer binding '*' with wildcard '_'")
+            return
         }
     }
 
@@ -708,6 +757,10 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                         self->#fail(ep.pos, "cannot bind variable in OR match pattern")
                         return
                     }
+                    if is_or && ep.bind_is_ptr {
+                        self->#fail(ep.pos, "cannot use pointer binding '*' with wildcard '_'")
+                        return
+                    }
                     seen[vidx] = true
                     seen_cnt = seen_cnt + 1
                 }
@@ -717,15 +770,39 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                 let vi: VariantInfo = et.variants[find_variant(et, ep0.item_name) or 0]
                 self->#push_scope()
                 if vi.has_payload && !ep0.bind_name.eq("_") {
+                    let mut bt: Type = vi.payload
                     let mut bd: i64 = 0
                     let mut wd: i64 = 0
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) {
+                    if ep0.bind_is_ptr {
+                        if !target_is_arena {
+                            self->#pop_scope()
+                            self->#fail(ep0.pos, "cannot bind pointer pattern '*' to non-arena value")
+                            return
+                        }
+                        if vi.payload.is_ptr || vi.payload.is_slice {
+                            self->#pop_scope()
+                            self->#fail(ep0.pos, "cannot bind pointer pattern '*' to pointer or slice payload")
+                            return
+                        }
+                        bt = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, type_id: vi.payload.type_id }
                         bd = target.depth
                         wd = target.write_depth
+                    } else {
+                        if target_is_arena && !target.is_mut {
+                            bt = self->#read_only_view(ep0.pos, bt)
+                            if self->has_err {
+                                self->#pop_scope()
+                                return
+                            }
+                        }
+                        if type_contains_arena_ref(self->types[0:self->type_cnt], bt) {
+                            bd = target.depth
+                            wd = target.write_depth
+                        }
                     }
                     self->#declare_var(ep0.pos, VarInfo {
                         name: ep0.bind_name,
-                        typ: vi.payload,
+                        typ: bt,
                         is_mut: false,
                         is_param: false,
                         decl_depth: self->arena_depth,
@@ -733,6 +810,10 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                         write_depth: wd,
                         scope_level: self->scope_level,
                     })
+                } else if ep0.bind_is_ptr {
+                    self->#pop_scope()
+                    self->#fail(ep0.pos, "cannot use pointer binding '*' with wildcard '_'")
+                    return
                 }
                 for st in arm.body->stmts {
                     self->#check_stmt(st)
@@ -802,6 +883,10 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                             self->#fail(s.pos, "cannot propagate variant '#{et.name}.#{vi.name}' to '#{ret_et.name}.#{rvi.name}' (payload type mismatch)")
                             return
                         }
+                    }
+                    if vi.has_payload && target_is_arena && !target.is_mut && type_contains_mut_ref(self->types[0:self->type_cnt], vi.payload) {
+                        self->#fail(s.pos, "cannot propagate variant '#{et.name}.#{vi.name}' containing mutable references from read-only reference")
+                        return
                     }
                     if vi.has_payload && type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) && target.depth > 0 {
                         self->#fail(s.pos, "cannot propagate arena-local value without 'keep'")
@@ -1129,6 +1214,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             let mut val_depth: i64 = 0
             let mut val_wdepth: i64 = 0
             if s.is_range {
+                if s.val_is_ptr {
+                    self->#fail(s.pos, "cannot use pointer binding '*' in for range loop")
+                    return
+                }
                 if s.has_idx {
                     self->#fail(s.pos, "for range loop takes only one loop variable")
                     return
@@ -1149,21 +1238,33 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 let ir: ExprRes = self->#check_expr(s.iter_expr)
                 if self->has_err { return }
                 if ir.typ.is_slice {
-                    let elem_t: Type = value_type(ir.typ.type_id)
-                    if !ir.typ.is_mut {
-                        val_t_res = self->#read_only_view(s.pos, elem_t)
-                        if self->has_err { return }
-                    } else {
-                        val_t_res = elem_t
-                    }
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], val_t_res) {
+                    if s.val_is_ptr {
+                        val_t_res = Type { is_ptr: true, is_slice: false, is_mut: ir.typ.is_mut, type_id: ir.typ.type_id }
                         val_depth = ir.depth
                         val_wdepth = ir.write_depth
+                    } else {
+                        let elem_t: Type = value_type(ir.typ.type_id)
+                        if !ir.typ.is_mut {
+                            val_t_res = self->#read_only_view(s.pos, elem_t)
+                            if self->has_err { return }
+                        } else {
+                            val_t_res = elem_t
+                        }
+                        if type_contains_arena_ref(self->types[0:self->type_cnt], val_t_res) {
+                            val_depth = ir.depth
+                            val_wdepth = ir.write_depth
+                        }
                     }
                 } else if !ir.typ.is_ptr && type_equal(type_underlying(self->types[0:self->type_cnt], ir.typ), value_type(self->text_id)) {
-                    val_t_res = value_type(self->u8_id)
-                    val_depth = 0
-                    val_wdepth = 0
+                    if s.val_is_ptr {
+                        val_t_res = Type { is_ptr: true, is_slice: false, is_mut: false, type_id: self->u8_id }
+                        val_depth = ir.depth
+                        val_wdepth = ir.write_depth
+                    } else {
+                        val_t_res = value_type(self->u8_id)
+                        val_depth = 0
+                        val_wdepth = 0
+                    }
                 } else {
                     self->#fail(ast.expr_pos(*s.iter_expr), "for-in target must be a slice, text, or range")
                     return
@@ -1197,6 +1298,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     write_depth: val_wdepth,
                     scope_level: self->scope_level,
                 })
+            } else if s.val_is_ptr {
+                self->#pop_scope()
+                self->#fail(s.pos, "cannot use pointer binding '*' with wildcard '_'")
+                return
             }
             self->loop_depth = self->loop_depth + 1
             self->#check_block(s.body)
@@ -1219,7 +1324,8 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             }
         }
         ast.Stmt.Match(s) => {
-            let target: ExprRes = self->#check_expr(s.target)
+            let target_is_arena: bool = is_arena_place_expr(s.target)
+            let target: ExprRes = self->#check_expr_or_arena_place(s.target, target_is_arena)
             if self->has_err { return }
             if target.typ.is_ptr || target.typ.is_slice || target.typ.type_id < 0 {
                 self->#fail(ast.expr_pos(*s.target), "match target must be an enum type")
@@ -1302,6 +1408,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             self->#fail(pat.pos, "cannot bind variable in OR match pattern")
                             return
                         }
+                        if is_or && pat.bind_is_ptr {
+                            self->#fail(pat.pos, "cannot use pointer binding '*' with wildcard '_'")
+                            return
+                        }
                         seen[vidx] = true
                         seen_cnt = seen_cnt + 1
                     }
@@ -1311,15 +1421,39 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     let vi: VariantInfo = et.variants[find_variant(et, pat0.item_name) or 0]
                     self->#push_scope()
                     if vi.has_payload && !pat0.bind_name.eq("_") {
+                        let mut bt: Type = vi.payload
                         let mut bd: i64 = 0
                         let mut wd: i64 = 0
-                        if type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) {
+                        if pat0.bind_is_ptr {
+                            if !target_is_arena {
+                                self->#pop_scope()
+                                self->#fail(pat0.pos, "cannot bind pointer pattern '*' to non-arena value")
+                                return
+                            }
+                            if vi.payload.is_ptr || vi.payload.is_slice {
+                                self->#pop_scope()
+                                self->#fail(pat0.pos, "cannot bind pointer pattern '*' to pointer or slice payload")
+                                return
+                            }
+                            bt = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, type_id: vi.payload.type_id }
                             bd = target.depth
                             wd = target.write_depth
+                        } else {
+                            if target_is_arena && !target.is_mut {
+                                bt = self->#read_only_view(pat0.pos, bt)
+                                if self->has_err {
+                                    self->#pop_scope()
+                                    return
+                                }
+                            }
+                            if type_contains_arena_ref(self->types[0:self->type_cnt], bt) {
+                                bd = target.depth
+                                wd = target.write_depth
+                            }
                         }
                         self->#declare_var(pat0.pos, VarInfo {
                             name: pat0.bind_name,
-                            typ: vi.payload,
+                            typ: bt,
                             is_mut: false,
                             is_param: false,
                             decl_depth: self->arena_depth,
@@ -1327,6 +1461,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             write_depth: wd,
                             scope_level: self->scope_level,
                         })
+                    } else if pat0.bind_is_ptr {
+                        self->#pop_scope()
+                        self->#fail(pat0.pos, "cannot use pointer binding '*' with wildcard '_'")
+                        return
                     }
                     for st in arm.body->stmts {
                         self->#check_stmt(st)

@@ -4,7 +4,7 @@
 
 int64_t batt_m_util__list__T_text_List_len(batt_arena *, const batt_m_util__list__T_text_List *self) {
     {
-        int64_t _batt_result = (int64_t)self->data->len;
+        int64_t _batt_result = (int64_t)(*(&self->data))->len;
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT((_batt_result >= INT64_C(0)), "ensures failed: len");
 #endif
@@ -24,10 +24,10 @@ batt_m_util__list__T_text_List batt_m_util__list__T_text_make(batt_arena *arena)
 }
 
 void batt_m_util__list__T_text_List_push(batt_arena *arena, batt_m_util__list__T_text_List *self, batt_text v) {
-    if ((int64_t)self->data->len == (int64_t)self->data->cap) {
+    if ((int64_t)(*(&self->data))->len == (int64_t)(*(&self->data))->cap) {
         int64_t next_cap = INT64_C(16);
-        if ((int64_t)self->data->cap > INT64_C(0)) {
-            next_cap = batt_mul_i64((int64_t)self->data->cap, INT64_C(2));
+        if ((int64_t)(*(&self->data))->cap > INT64_C(0)) {
+            next_cap = batt_mul_i64((int64_t)(*(&self->data))->cap, INT64_C(2));
         }
         batt_mut_slice_text next = _batt_new_slice_cap_text(arena, next_cap, __FILE__, __LINE__);
         {
@@ -39,11 +39,11 @@ void batt_m_util__list__T_text_List_push(batt_arena *arena, batt_m_util__list__T
         }
         self->data = next;
     }
-    _batt_mut_slice_push_text(self->data, v, __FILE__, __LINE__);
+    _batt_mut_slice_push_text(*(&self->data), v, __FILE__, __LINE__);
 }
 
 batt_text batt_m_util__list__T_text_List_pop(batt_arena *, batt_m_util__list__T_text_List *self) {
-    batt_opt_text _batt_m_0 = _batt_mut_slice_pop_text(self->data);
+    batt_opt_text _batt_m_0 = _batt_mut_slice_pop_text(*(&self->data));
     if (!_batt_m_0.ok) {
         return _batt_mut_slice_get_text(self->data, INT64_C(0), __FILE__, __LINE__);
     }
@@ -61,7 +61,7 @@ batt_slice_text batt_m_util__list__T_text_List_slice(batt_arena *, const batt_m_
 batt_slice_text batt_m_util__list__T_text_List_slice(batt_arena *arena, const batt_m_util__list__T_text_List *self) {
 #endif
     {
-        batt_slice_text _batt_result = _batt_as_ro_slice_text(self->data);
+        batt_slice_text _batt_result = self->data;
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT(((int64_t)_batt_result->len == batt_m_util__list__T_text_List_len(arena, self)), "ensures failed: slice");
 #endif

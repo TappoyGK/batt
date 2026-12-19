@@ -429,6 +429,10 @@ typedef struct batt_keep_map {
     size_t len;
 } batt_keep_map;
 
+static inline size_t batt_keep_ptr_tag(size_t type_id) {
+    return ((size_t)1 << 62U) | type_id;
+}
+
 static inline size_t _batt_keep_hash(const void *old_ptr, size_t tag, size_t mask) {
     size_t h = ((size_t)(uintptr_t)old_ptr >> 3U) ^ (tag * (size_t)0x9e3779b97f4a7c15ULL);
     return h & mask;
@@ -573,6 +577,10 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
     static inline void _batt_mut_slice_set_##Name(batt_mut_slice_##Name s, int64_t idx, ElemC val, const char *, int) { \
         s->ptr[idx] = val; \
     }
+#define BATT_DEFINE_SLICE_PTR(Name, ElemC) \
+    static inline const ElemC *_batt_slice_ptr_##Name(batt_slice_##Name s, int64_t idx, const char *, int) { \
+        return &s->ptr[idx]; \
+    }
 #define BATT_DEFINE_MUT_SLICE_PTR(Name, ElemC) \
     static inline ElemC *_batt_mut_slice_ptr_##Name(batt_mut_slice_##Name s, int64_t idx, const char *, int) { \
         return &s->ptr[idx]; \
@@ -640,6 +648,11 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
     static inline void _batt_mut_slice_set_##Name(batt_mut_slice_##Name s, int64_t idx, ElemC val, const char *file, int line) { \
         _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s->len, "slice index out of bounds", file, line); \
         s->ptr[idx] = val; \
+    }
+#define BATT_DEFINE_SLICE_PTR(Name, ElemC) \
+    static inline const ElemC *_batt_slice_ptr_##Name(batt_slice_##Name s, int64_t idx, const char *file, int line) { \
+        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s->len, "slice index out of bounds", file, line); \
+        return &s->ptr[idx]; \
     }
 #define BATT_DEFINE_MUT_SLICE_PTR(Name, ElemC) \
     static inline ElemC *_batt_mut_slice_ptr_##Name(batt_mut_slice_##Name s, int64_t idx, const char *file, int line) { \
@@ -762,6 +775,7 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
     BATT_DEFINE_SLICE_GET(Name, ElemC) \
     BATT_DEFINE_MUT_SLICE_GET(Name, ElemC) \
     BATT_DEFINE_MUT_SLICE_SET(Name, ElemC) \
+    BATT_DEFINE_SLICE_PTR(Name, ElemC) \
     BATT_DEFINE_MUT_SLICE_PTR(Name, ElemC) \
     BATT_DEFINE_MUT_SLICE_PUSH(Name, ElemC) \
     BATT_DEFINE_SLICE_SUB(Name, ElemC) \

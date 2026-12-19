@@ -1,0 +1,254 @@
+struct Item {
+    id: i64,
+    buf: mut u8[],
+}
+
+fn Item.score() -> i64 {
+    return self->id + self->buf.len()
+}
+
+fn Item.#bump(v: u8) {
+    self->id = self->id + 1
+    self->buf.#push(v)
+}
+
+struct Sub {
+    item: Item,
+}
+
+struct Holder {
+    item: Item,
+    sub: Sub,
+}
+
+enum Entry {
+    Empty,
+    Num(i64),
+    Data(Item),
+    Bytes(mut u8[]),
+}
+
+struct EntryBox {
+    val: Entry,
+}
+
+fn score_ptr(it: Item*) -> i64 {
+    return it->id + it->buf.len()
+}
+
+fn bump_ptr(it: mut Item*, v: u8) {
+    it->id = it->id + 10
+    it->buf.#push(v)
+}
+
+fn find_item(items: Item[], target_id: i64) -> Item* or none {
+    for it* in items {
+        if it->id == target_id {
+            return it
+        }
+    }
+    return none
+}
+
+fn make_item(id: i64, a: u8) -> Item {
+    let b: mut u8[] = new [; 4]
+    b.#push(a)
+    return Item { id: id, buf: b }
+}
+
+test "chained_ro_access_on_slice_and_ptr" {
+    let items_mut: mut Item[] = new [; 2]
+    items_mut.#push(make_item(10, 'a'))
+    items_mut.#push(make_item(20, 'b'))
+    let items: Item[] = items_mut
+
+    assert items[0].id == 10
+    assert items[1].id == 20
+    assert items[0].buf.len() == 1
+    assert items[0].buf[0] == 'a'
+    assert items[1].score() == 21
+
+    let h: Holder* = new Holder {
+        item: make_item(30, 'c'),
+        sub: Sub { item: make_item(40, 'd') },
+    }
+    assert h->item.id == 30
+    assert h->item.buf.len() == 1
+    assert h->item.score() == 31
+    assert h->sub.item.id == 40
+    assert h->sub.item.buf[0] == 'd'
+    assert h->sub.item.score() == 41
+}
+
+test "addr_of_arena_places_ro_and_mut" {
+    let items_mut: mut Item[] = new [; 2]
+    items_mut.#push(make_item(5, 'x'))
+    items_mut.#push(make_item(7, 'y'))
+    let items: Item[] = items_mut
+
+    let p0: Item* = &items[0]
+    assert score_ptr(p0) == 6
+    assert score_ptr(&items[1]) == 8
+
+    let mp0: mut Item* = &items_mut[0]
+    bump_ptr(#mp0, 'z')
+    assert items[0].id == 15
+    assert items[0].buf.len() == 2
+    assert items[0].buf[1] == 'z'
+
+    let hm: mut Holder* = new Holder {
+        item: make_item(1, 'p'),
+        sub: Sub { item: make_item(2, 'q') },
+    }
+    let h: Holder* = hm
+    assert score_ptr(&h->item) == 2
+    assert score_ptr(&h->sub.item) == 3
+
+    let sm: mut Item* = &hm->sub.item
+    sm->#bump('r')
+    assert h->sub.item.id == 3
+    assert h->sub.item.buf.len() == 2
+
+    if let found = find_item(items, 7) {
+        assert found->id == 7
+        assert found->buf[0] == 'y'
+    } else {
+        assert false, "should find item 7"
+    }
+}
+
+test "for_ptr_binding_ro_mut_and_text" {
+    let items_mut: mut Item[] = new [; 3]
+    items_mut.#push(make_item(1, 'a'))
+    items_mut.#push(make_item(2, 'b'))
+    items_mut.#push(make_item(3, 'c'))
+
+    // mut T[] -> mut T*
+    for i, it* in items_mut {
+        it->id = it->id + i * 10
+        it->#bump('!')
+    }
+
+    // T[] -> T*
+    let items: Item[] = items_mut
+    let mut sum: i64 = 0
+    for it* in items {
+        sum = sum + score_ptr(it)
+    }
+    // ids: (1+0+1)=2, (2+10+1)=13, (3+20+1)=24; lens: 2, 2, 2 => sum = 45
+    assert sum == 45
+
+    // text -> u8*
+    let mut byte_sum: i64 = 0
+    for ch* in "ABC" {
+        byte_sum = byte_sum + (*ch).to_i64()
+    }
+    assert byte_sum == 65 + 66 + 67
+}
+
+test "match_if_let_let_else_ptr_binding" {
+    let ep_mut: mut Entry* = new Entry.Data(#make_item(100, 'm'))
+    let ep: Entry* = ep_mut
+
+    // match *ep with v*
+    let mut got: i64 = 0
+    match *ep {
+        Entry.Empty => { got = -1 }
+        Entry.Num(n) => { got = n }
+        Entry.Data(it*) => { got = score_ptr(it) }
+        Entry.Bytes(bs) => { got = bs.len() }
+    }
+    assert got == 101
+
+    // match *ep_mut with v* (mutates in place)
+    match *ep_mut {
+        Entry.Data(it*) => { it->#bump('n') }
+        _ => {}
+    }
+    if let Entry.Data(it*) = *ep {
+        assert it->id == 101
+        assert it->buf.len() == 2
+        assert it->buf[1] == 'n'
+    } else {
+        assert false, "expected Entry.Data"
+    }
+
+    // let ... else with v* on slice element & struct field
+    let es_mut: mut Entry[] = new [; 2]
+    es_mut.#push(Entry.Data(#make_item(50, 'k')))
+    es_mut.#push(Entry.Bytes(#new ['a', 'b']))
+    let es: Entry[] = es_mut
+
+    let Entry.Data(d*) = es[0] else {
+        assert false, "expected Data"
+        return
+    }
+    assert d->id == 50
+    assert d->buf[0] == 'k'
+
+    // Read-only match binding mut u8[] payload as read-only u8[]
+    if let Entry.Bytes(bs) = es[1] {
+        assert bs.len() == 2
+        assert bs[0] == 'a'
+    } else {
+        assert false, "expected Bytes"
+    }
+
+    let eb: EntryBox* = new EntryBox { val: Entry.Data(#make_item(77, 'w')) }
+    let Entry.Data(eb_it*) = eb->val else {
+        assert false, "expected eb Data"
+        return
+    }
+    assert eb_it->id == 77
+}
+
+struct KeepInner {
+    x: i64,
+}
+
+struct KeepOuter {
+    first: KeepInner,
+    second: i64,
+    third: i64,
+}
+
+struct KeepPairRev {
+    i: mut KeepInner*,
+    o: mut KeepOuter*,
+}
+
+test "keep_addr_of_across_arena" {
+    let mut kept: Item* = new make_item(0, '0')
+    arena {
+        let tmp: mut Item[] = new [; 1]
+        tmp.#push(make_item(99, 'z'))
+        let ro: Item[] = tmp
+        kept = keep &ro[0]
+    }
+    assert kept->id == 99
+    assert kept->buf.len() == 1
+    assert kept->buf[0] == 'z'
+}
+
+test "keep_first_field_and_parent_ptr_no_collision" {
+    let mut kept: KeepPairRev = KeepPairRev {
+        i: new KeepInner { x: 0 },
+        o: new KeepOuter { first: KeepInner { x: 0 }, second: 0, third: 0 },
+    }
+    arena {
+        let o: mut KeepOuter* = new KeepOuter {
+            first: KeepInner { x: 11 },
+            second: 22,
+            third: 33,
+        }
+        kept = keep KeepPairRev { i: &o->first, o: o }
+    }
+    let canary: mut i64* = new 777777777
+    assert kept.i->x == 11
+    assert kept.o->first.x == 11
+    assert kept.o->second == 22
+    assert kept.o->third == 33
+    kept.o->second = 555
+    assert *canary == 777777777
+    assert kept.o->second == 555
+}

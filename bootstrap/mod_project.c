@@ -291,7 +291,7 @@ batt_m_project_LoadTestAppResult batt_m_project_load_tests_from_graph(batt_arena
             int64_t ti = (int64_t)_batt_i_1;
             batt_text tpath = _batt_it_1->ptr[_batt_i_1];
             batt_text tname = _batt_slice_get_text(t_names, ti, __FILE__, __LINE__);
-            bool in_root = batt_text_eq(_batt_slice_get_text(t_in_root, ti, __FILE__, __LINE__), BATT_TEXT("1"));
+            bool in_root = batt_text_eq(*_batt_slice_ptr_text(t_in_root, ti, __FILE__, __LINE__), BATT_TEXT("1"));
             batt_fs_ReadResult _batt_m_2 = batt_fs_Fs_read_file(arena, fs, tpath);
             if (_batt_m_2.tag != batt_fs_ReadResult_tag_Ok) {
                 if (_batt_m_2.tag == batt_fs_ReadResult_tag_NotFound) {
