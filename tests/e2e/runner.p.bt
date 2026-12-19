@@ -1,0 +1,145 @@
+platform sys
+use util.strbuf as sb
+use util.list(T = text) as text_list
+
+impl fn str_contains(hay: text, needle: text) -> bool {
+    let hlen: i64 = hay.len()
+    let nlen: i64 = needle.len()
+    if nlen == 0 {
+        return true
+    }
+    if nlen > hlen {
+        return false
+    }
+    for i in 0..=(hlen - nlen) {
+        if hay[i:].starts_with(needle) {
+            return true
+        }
+    }
+    return false
+}
+
+impl fn trim_trailing_nl(s: text) -> text {
+    let mut end: i64 = s.len()
+    while end > 0 && (s.byte(end - 1) == '\n' || s.byte(end - 1) == '\r') {
+        end = end - 1
+    }
+    return s[0:end]
+}
+
+impl fn make_ctx(batt: text, root: text, work: text) -> mut Ctx* {
+    return new Ctx {
+        batt: batt,
+        root: root,
+        work: work,
+        pass_cnt: 0,
+        fail_cnt: 0,
+    }
+}
+
+impl fn Ctx.#pass(cli: mut cli.Cli*; name: text) {
+    self->pass_cnt = self->pass_cnt + 1
+    cli->#println("  PASS: #{name}")
+}
+
+impl fn Ctx.#fail(cli: mut cli.Cli*; name: text, detail: text) {
+    self->fail_cnt = self->fail_cnt + 1
+    cli->#eprintln("  FAIL: #{name}")
+    if detail.len() > 0 {
+        cli->#eprintln("        #{detail}")
+    }
+}
+
+impl fn Ctx.#assert_eq(cli: mut cli.Cli*; name: text, got: text, want: text) {
+    if got.eq(want) {
+        self->#pass(#cli; name)
+    } else {
+        self->#fail(#cli; name, "got=[#{got}] want=[#{want}]")
+    }
+}
+
+impl fn Ctx.#assert_contains(cli: mut cli.Cli*; name: text, got: text, sub: text) {
+    if str_contains(got, sub) {
+        self->#pass(#cli; name)
+    } else {
+        self->#fail(#cli; name, "output [#{got}] does not contain [#{sub}]")
+    }
+}
+
+impl fn Ctx.#assert_not_contains(cli: mut cli.Cli*; name: text, got: text, sub: text) {
+    if !str_contains(got, sub) {
+        self->#pass(#cli; name)
+    } else {
+        self->#fail(#cli; name, "output unexpectedly contains [#{sub}]")
+    }
+}
+
+impl fn Ctx.#write_file(cli: mut cli.Cli*, fs: mut fs.Fs*; path: text, content: text) {
+    let dir: text = sb.path_dir(path)
+    if dir.len() > 0 {
+        let _ = fs->#mkdir_all(dir)
+    }
+    let fs.IoStatus.Ok = fs->#write_file(path, content) else {
+        self->#fail(#cli; "write_file #{path}", "I/O error")
+        return
+    }
+}
+
+impl fn Ctx.#make_sys_pkg(cli: mut cli.Cli*, fs: mut fs.Fs*; dir: text, entry_file: text) {
+    let toml: text = """
+        [package]
+        name = "test_app"
+        version = "0.1.0"
+        kind = "app"
+
+        [app]
+        entry = "#{entry_file}"
+        platform = "sys"
+
+        [dependencies.sys]
+        path = "#{self->root}/platforms/sys"
+        """
+    self->#write_file(#cli, #fs; sb.path_join(dir, "batt.toml"), toml)
+}
+
+impl fn Ctx.#run_batt(proc: mut proc.Proc*; args: text[]) -> proc.ProcOutput {
+    let mut argv: text_list.List = text_list.make(args.len() + 1, "")
+    argv.#push(self->batt)
+    for a in args {
+        argv.#push(a)
+    }
+    return proc->#exec(argv.slice())
+}
+
+impl fn Ctx.#check_err(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; name: text, src: text, want: text) {
+    let d: text = sb.path_join(self->work, "c_#{name}")
+    self->#make_sys_pkg(#cli, #fs; d, "main.p.bt")
+    self->#write_file(#cli, #fs; sb.path_join(d, "main.p.bt"), "#{src}\n")
+    let res: proc.ProcOutput = self->#run_batt(#proc; new ["check", d])
+    let combined: text = "#{res.out}#{res.err}"
+    if res.exit_code != 0 {
+        self->#assert_contains(#cli; "check-err:#{name}", combined, want)
+    } else {
+        self->#fail(#cli; "check-err:#{name}", "expected error")
+    }
+}
+
+impl fn collect_files_with_ext(fs: mut fs.Fs*; dir: text, ext: text, out: mut text_list.List*) {
+    let fs.DirListResult.Ok(entries) = fs->#list_dir(dir) else {
+        return
+    }
+    for name in entries {
+        let p: text = sb.path_join(dir, name)
+        match fs->stat(p) {
+            fs.PathKind.Dir => {
+                collect_files_with_ext(#fs; p, ext, #out)
+            }
+            fs.PathKind.File => {
+                if name.ends_with(ext) {
+                    out->#push(p)
+                }
+            }
+            _ => {}
+        }
+    }
+}

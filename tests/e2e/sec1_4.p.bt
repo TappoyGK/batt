@@ -1,0 +1,188 @@
+platform sys
+use util.strbuf as sb
+use util.list(T = text) as text_list
+use runner
+
+fn has_platform_decl(content: text) -> bool {
+    if content.starts_with("platform ") {
+        return true
+    }
+    return runner.str_contains(content, "\nplatform ")
+}
+
+impl fn run_sec1_to_4(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: mut runner.Ctx*) {
+    // === 1. CLI & TOML ===
+    cli->#println("=== 1. CLI & TOML ===")
+    let ver: proc.ProcOutput = ctx->#run_batt(#proc; new ["version"])
+    ctx->#assert_contains(#cli; "version", ver.out, "batt 0.3.")
+
+    let sample_toml: text = sb.path_join(ctx->work, "sample.toml")
+    ctx->#write_file(#cli, #fs; sample_toml, '''
+        # header comment
+        name = "demo"
+        version = "0.1.0"
+        impl = ["a.c", "b.c",] # trailing comma
+
+        [build]
+        cflags = ["-O2", "-DMSG=\"hi\""]
+
+        [build.macos]
+        ldflags = ["-framework", "Cocoa"]
+        ''')
+    let toml_res: proc.ProcOutput = ctx->#run_batt(#proc; new ["dump-toml", sample_toml])
+    ctx->#assert_contains(#cli; "dump-toml name", toml_res.out, "name = demo")
+    ctx->#assert_contains(#cli; "dump-toml list", toml_res.out, "impl = [a.c, b.c]")
+    ctx->#assert_contains(#cli; "dump-toml section", toml_res.out, "[build] cflags = [-O2, -DMSG=\"hi\"]")
+
+    let bad_toml: text = sb.path_join(ctx->work, "bad.toml")
+    ctx->#write_file(#cli, #fs; bad_toml, "no_equals_here\n")
+    let bad_res: proc.ProcOutput = ctx->#run_batt(#proc; new ["dump-toml", bad_toml])
+    if bad_res.exit_code != 0 {
+        ctx->#assert_contains(#cli; "dump-toml error", "#{bad_res.out}#{bad_res.err}", "expected '='")
+    } else {
+        ctx->#fail(#cli; "dump-toml error", "expected non-zero exit")
+    }
+
+    // === 2. Parser (all repo files) ===
+    cli->#println("=== 2. Parser (all repo files) ===")
+    let mut bt_files: mut text_list.List* = new text_list.make(128, "")
+    let dirs: text[] = new ["compiler", "modules", "effects", "examples", "platforms"]
+    for d in dirs {
+        runner.collect_files_with_ext(#fs; sb.path_join(ctx->root, d), ".bt", #bt_files)
+    }
+    let mut parse_ok: bool = true
+    for f in bt_files->slice() {
+        let pres: proc.ProcOutput = ctx->#run_batt(#proc; new ["parse", f])
+        if pres.exit_code != 0 {
+            ctx->#fail(#cli; "parse #{f}", pres.err)
+            parse_ok = false
+        }
+    }
+    let file_cnt: i64 = bt_files->len()
+    if file_cnt >= 40 {
+        if parse_ok {
+            ctx->#pass(#cli; "parse all #{file_cnt} repo batt files")
+        }
+    } else {
+        ctx->#fail(#cli; "parse repo file count", "found only #{file_cnt} files")
+    }
+
+    // === 3. Manifest & Module Loader ===
+    cli->#println("=== 3. Manifest & Module Loader ===")
+    let comp_dir: text = sb.path_join(ctx->root, "compiler")
+    let load_res: proc.ProcOutput = ctx->#run_batt(#proc; new ["load", comp_dir])
+    ctx->#assert_contains(#cli; "load compiler", load_res.out, "platform sys (0.1.0): 45 modules")
+
+    // Compiler purity check: codegen.h.bt, codegen.bt/*, modules/**/* must not declare 'platform '
+    let mut pure_files: mut text_list.List* = new text_list.make(64, "")
+    pure_files->#push(sb.path_join(comp_dir, "codegen.h.bt"))
+    runner.collect_files_with_ext(#fs; sb.path_join(comp_dir, "codegen.bt"), ".bt", #pure_files)
+    runner.collect_files_with_ext(#fs; sb.path_join(ctx->root, "modules"), ".bt", #pure_files)
+    let mut purity_ok: bool = true
+    for pf in pure_files->slice() {
+        let fs.ReadResult.Ok(content) = fs->#read_file(pf) else {
+            ctx->#fail(#cli; "compiler purity read #{pf}", "failed to read file")
+            purity_ok = false
+            continue
+        }
+        if has_platform_decl(content) {
+            ctx->#fail(#cli; "compiler purity (codegen or modules declares platform)", pf)
+            purity_ok = false
+        }
+    }
+    if purity_ok {
+        ctx->#pass(#cli; "compiler purity (codegen and modules are pure)")
+    }
+    ctx->#assert_contains(#cli; "load compiler codegen", load_res.out, "  codegen (6 files)")
+    ctx->#assert_contains(#cli; "load compiler cmd", load_res.out, "  cmd (8 files)")
+
+    let loc_dir: text = sb.path_join(ctx->root, "examples/loc")
+    let loc_load: proc.ProcOutput = ctx->#run_batt(#proc; new ["load", loc_dir])
+    ctx->#assert_contains(#cli; "load loc", loc_load.out, "platform loc (0.1.0): 2 modules")
+
+    let plat_hdr: proc.ProcOutput = ctx->#run_batt(#proc; new ["emit", sb.path_join(ctx->root, "platforms/sys")])
+    ctx->#assert_contains(#cli; "emit platform package header", plat_hdr.out, "batt_app_main")
+
+    let eff_hdr: proc.ProcOutput = ctx->#run_batt(#proc; new ["emit", sb.path_join(ctx->root, "effects/cli")])
+    ctx->#assert_contains(#cli; "emit effect package header (op)", eff_hdr.out, "batt_cli_Cli_println")
+    ctx->#assert_contains(#cli; "emit effect package header (extern C)", eff_hdr.out, "batt_cli_create")
+
+    // Cyclic package dependency error
+    let pcyc_a: text = sb.path_join(ctx->work, "pcyc_a")
+    let pcyc_b: text = sb.path_join(ctx->work, "pcyc_b")
+    ctx->#write_file(#cli, #fs; sb.path_join(pcyc_a, "batt.toml"), '''
+        [package]
+        name = "pcyc_a"
+        version = "0.1.0"
+        kind = "lib"
+
+        [dependencies.pcyc_b]
+        path = "../pcyc_b"
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(pcyc_b, "batt.toml"), '''
+        [package]
+        name = "pcyc_b"
+        version = "0.1.0"
+        kind = "lib"
+
+        [dependencies.pcyc_a]
+        path = "../pcyc_a"
+        ''')
+    let pcyc_res: proc.ProcOutput = ctx->#run_batt(#proc; new ["check", pcyc_a])
+    if pcyc_res.exit_code != 0 {
+        ctx->#assert_contains(#cli; "cyclic package dep error", "#{pcyc_res.out}#{pcyc_res.err}", "cyclic package dependency")
+    } else {
+        ctx->#fail(#cli; "cyclic package dep error", "expected error")
+    }
+
+    // External lib package dependency & use pkg.mod [as alias]
+    let mylib: text = sb.path_join(ctx->work, "mylib")
+    let lib_app: text = sb.path_join(ctx->work, "lib_app")
+    ctx->#write_file(#cli, #fs; sb.path_join(mylib, "batt.toml"), '''
+        [package]
+        name = "mylib"
+        version = "0.1.0"
+        kind = "lib"
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(mylib, "helper.h.bt"), "fn dbl(x: i64) -> i64\n")
+    ctx->#write_file(#cli, #fs; sb.path_join(mylib, "helper.bt"), "impl fn dbl(x: i64) -> i64 { return x * 2 }\n")
+    ctx->#write_file(#cli, #fs; sb.path_join(mylib, "math.h.bt"), "fn quad(x: i64) -> i64\n")
+    ctx->#write_file(#cli, #fs; sb.path_join(mylib, "math.bt"), "use helper\nimpl fn quad(x: i64) -> i64 { return helper.dbl(helper.dbl(x)) }\n")
+    ctx->#write_file(#cli, #fs; sb.path_join(lib_app, "batt.toml"), """
+        [package]
+        name = "lib_app"
+        version = "0.1.0"
+        kind = "app"
+
+        [app]
+        entry = "main.p.bt"
+        platform = "sys"
+
+        [dependencies.sys]
+        path = "#{ctx->root}/platforms/sys"
+
+        [dependencies.mylib]
+        path = "../mylib"
+        """)
+    ctx->#write_file(#cli, #fs; sb.path_join(lib_app, "main.p.bt"), '''
+        platform sys
+        use mylib.math
+        use mylib.math as m
+
+        impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            cli->#println("quad=#{math.quad(3)}|#{m.quad(5)}")
+            return 0
+        }
+        ''')
+    let lib_res: proc.ProcOutput = ctx->#run_batt(#proc; new ["run", lib_app])
+    ctx->#assert_contains(#cli; "external lib pkg use pkg.mod", lib_res.out, "quad=12|20")
+
+    // === 4. Type Checker (packages) ===
+    cli->#println("=== 4. Type Checker (packages) ===")
+    let chk_comp: proc.ProcOutput = ctx->#run_batt(#proc; new ["check", comp_dir])
+    if chk_comp.exit_code == 0 { ctx->#pass(#cli; "check compiler") } else { ctx->#fail(#cli; "check compiler", chk_comp.err) }
+    let chk_hello: proc.ProcOutput = ctx->#run_batt(#proc; new ["check", sb.path_join(ctx->root, "examples/hello")])
+    if chk_hello.exit_code == 0 { ctx->#pass(#cli; "check hello") } else { ctx->#fail(#cli; "check hello", chk_hello.err) }
+    let chk_loc: proc.ProcOutput = ctx->#run_batt(#proc; new ["check", loc_dir])
+    if chk_loc.exit_code == 0 { ctx->#pass(#cli; "check loc") } else { ctx->#fail(#cli; "check loc", chk_loc.err) }
+}

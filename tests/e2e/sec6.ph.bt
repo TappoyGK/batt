@@ -1,0 +1,4 @@
+platform sys
+use runner
+
+fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: mut runner.Ctx*)
