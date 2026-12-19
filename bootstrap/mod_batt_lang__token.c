@@ -157,6 +157,12 @@ batt_text batt_m_batt_lang__token_kind_name(batt_arena *, batt_m_batt_lang__toke
         case batt_m_batt_lang__token_Kind_Trap: {
             return BATT_TEXT("trap");
         }
+        case batt_m_batt_lang__token_Kind_OrKw: {
+            return BATT_TEXT("or");
+        }
+        case batt_m_batt_lang__token_Kind_None: {
+            return BATT_TEXT("none");
+        }
         case batt_m_batt_lang__token_Kind_Assert: {
             return BATT_TEXT("assert");
         }
@@ -321,8 +327,14 @@ batt_m_batt_lang__token_Kind batt_m_batt_lang__token_lookup_ident(batt_arena *, 
     if (batt_text_eq(s, BATT_TEXT("new"))) {
         return batt_m_batt_lang__token_Kind_New;
     }
+    if (batt_text_eq(s, BATT_TEXT("none"))) {
+        return batt_m_batt_lang__token_Kind_None;
+    }
     if (batt_text_eq(s, BATT_TEXT("opaque"))) {
         return batt_m_batt_lang__token_Kind_Opaque;
+    }
+    if (batt_text_eq(s, BATT_TEXT("or"))) {
+        return batt_m_batt_lang__token_Kind_OrKw;
     }
     if (batt_text_eq(s, BATT_TEXT("platform"))) {
         return batt_m_batt_lang__token_Kind_Platform;

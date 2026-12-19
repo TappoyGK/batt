@@ -20,6 +20,10 @@ batt_m_util__diag_Pos batt_m_batt_lang__ast_expr_pos(batt_arena *, batt_m_batt_l
             batt_m_util__diag_Pos p = _batt_m_0.data.SelfExpr;
             return p;
         }
+        case batt_m_batt_lang__ast_Expr_tag_NoneLit: {
+            batt_m_util__diag_Pos p = _batt_m_0.data.NoneLit;
+            return p;
+        }
         case batt_m_batt_lang__ast_Expr_tag_Int: {
             batt_m_batt_lang__ast_IntLit x = _batt_m_0.data.Int;
             return x.pos;
@@ -82,6 +86,10 @@ batt_m_util__diag_Pos batt_m_batt_lang__ast_expr_pos(batt_arena *, batt_m_batt_l
         }
         case batt_m_batt_lang__ast_Expr_tag_Binary: {
             batt_m_batt_lang__ast_BinaryExpr x = _batt_m_0.data.Binary;
+            return x.pos;
+        }
+        case batt_m_batt_lang__ast_Expr_tag_OrElse: {
+            batt_m_batt_lang__ast_OrElseExpr x = _batt_m_0.data.OrElse;
             return x.pos;
         }
         case batt_m_batt_lang__ast_Expr_tag_Selector: {

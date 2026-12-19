@@ -7,7 +7,7 @@ fn has_platform_decl(content: text) -> bool {
     if content.starts_with("platform ") {
         return true
     }
-    return runner.str_contains(content, "\nplatform ")
+    return content.contains("\nplatform ")
 }
 
 impl fn run_sec1_to_4(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: mut runner.Ctx*) {

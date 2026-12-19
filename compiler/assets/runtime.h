@@ -185,6 +185,60 @@ static inline bool batt_text_ends_with(batt_text s, batt_text suffix) {
     return true;
 }
 
+#ifndef _BATT_OPT_i64
+#define _BATT_OPT_i64
+typedef struct batt_opt_i64 { bool ok; int64_t value; } batt_opt_i64;
+#endif
+
+static inline bool batt_text_is_empty(batt_text s) {
+    return s.len == 0;
+}
+
+static inline batt_opt_i64 batt_text_index_of(batt_text s, batt_text sub) {
+    if (sub.len == 0) { return (batt_opt_i64){ .ok = true, .value = 0 }; }
+    if (sub.len > s.len) { return (batt_opt_i64){ .ok = false, .value = 0 }; }
+    size_t limit = s.len - sub.len;
+    for (size_t i = 0; i <= limit; i++) {
+        if (memcmp(s.ptr + i, sub.ptr, sub.len) == 0) {
+            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
+        }
+    }
+    return (batt_opt_i64){ .ok = false, .value = 0 };
+}
+
+static inline bool batt_text_contains(batt_text s, batt_text sub) {
+    return batt_text_index_of(s, sub).ok;
+}
+
+static inline batt_opt_i64 batt_text_last_index_of(batt_text s, batt_text sub) {
+    if (sub.len == 0) { return (batt_opt_i64){ .ok = true, .value = (int64_t)s.len }; }
+    if (sub.len > s.len) { return (batt_opt_i64){ .ok = false, .value = 0 }; }
+    for (size_t i = s.len - sub.len + 1; i-- > 0; ) {
+        if (memcmp(s.ptr + i, sub.ptr, sub.len) == 0) {
+            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
+        }
+    }
+    return (batt_opt_i64){ .ok = false, .value = 0 };
+}
+
+static inline batt_opt_i64 batt_text_index_byte(batt_text s, uint8_t b) {
+    for (size_t i = 0; i < s.len; i++) {
+        if (s.ptr[i] == b) {
+            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
+        }
+    }
+    return (batt_opt_i64){ .ok = false, .value = 0 };
+}
+
+static inline batt_opt_i64 batt_text_last_index_byte(batt_text s, uint8_t b) {
+    for (size_t i = s.len; i-- > 0; ) {
+        if (s.ptr[i] == b) {
+            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
+        }
+    }
+    return (batt_opt_i64){ .ok = false, .value = 0 };
+}
+
 static inline int64_t batt_u8_to_i64(uint8_t b) {
     return (int64_t)b;
 }

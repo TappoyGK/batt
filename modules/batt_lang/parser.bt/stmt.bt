@@ -144,6 +144,9 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
         let empty_a: ast.MatchArm[] = new []
         return ast.Stmt.LetElse(ast.LetElseStmt {
             pos: let_tok.pos,
+            is_opt: false,
+            opt_is_mut: false,
+            opt_typ: ast.OptTypeExpr.None,
             pattern: pat,
             value: val,
             propagate: true,
@@ -158,6 +161,9 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
         let empty_a: ast.MatchArm[] = new []
         return ast.Stmt.LetElse(ast.LetElseStmt {
             pos: let_tok.pos,
+            is_opt: false,
+            opt_is_mut: false,
+            opt_typ: ast.OptTypeExpr.None,
             pattern: pat,
             value: val,
             propagate: propagate,
@@ -181,6 +187,9 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
         self->#skip(token.Kind.RBrace)
         return ast.Stmt.LetElse(ast.LetElseStmt {
             pos: let_tok.pos,
+            is_opt: false,
+            opt_is_mut: false,
+            opt_typ: ast.OptTypeExpr.None,
             pattern: pat,
             value: val,
             propagate: propagate,
@@ -194,6 +203,9 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
         let empty_a: ast.MatchArm[] = new []
         return ast.Stmt.LetElse(ast.LetElseStmt {
             pos: let_tok.pos,
+            is_opt: false,
+            opt_is_mut: false,
+            opt_typ: ast.OptTypeExpr.None,
             pattern: pat,
             value: val,
             propagate: true,
@@ -224,6 +236,9 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
     let empty_a: ast.MatchArm[] = new []
     return ast.Stmt.LetElse(ast.LetElseStmt {
         pos: let_tok.pos,
+        is_opt: false,
+        opt_is_mut: false,
+        opt_typ: ast.OptTypeExpr.None,
         pattern: pat,
         value: val,
         propagate: false,
@@ -251,6 +266,56 @@ fn Parser.#parse_let_stmt() -> ast.Stmt {
     }
     self->#skip(token.Kind.Assign)
     let val: ast.Expr* = self->#parse_expr()
+    if !self->has_err && self->cur().kind == token.Kind.Question {
+        self->#advance()
+        if self->cur().kind == token.Kind.Else {
+            self->#fail(self->cur().pos, "let x = expr? does not accept 'else' (use 'let x = expr else { ... }' instead)")
+        }
+        let empty_a: ast.MatchArm[] = new []
+        let pat: ast.MatchPattern = ast.MatchPattern {
+            pos: name_tok.pos,
+            module_name: "",
+            type_name: "",
+            item_name: "",
+            bind_name: name_tok.lit,
+        }
+        return ast.Stmt.LetElse(ast.LetElseStmt {
+            pos: let_tok.pos,
+            is_opt: true,
+            opt_is_mut: is_mut,
+            opt_typ: typ,
+            pattern: pat,
+            value: val,
+            propagate: true,
+            has_arms: false,
+            else_block: dummy_block(let_tok.pos),
+            else_arms: empty_a,
+        })
+    }
+    if !self->has_err && self->cur().kind == token.Kind.Else {
+        self->#advance()
+        let blk: ast.Block* = self->#parse_block()
+        let empty_a: ast.MatchArm[] = new []
+        let pat: ast.MatchPattern = ast.MatchPattern {
+            pos: name_tok.pos,
+            module_name: "",
+            type_name: "",
+            item_name: "",
+            bind_name: name_tok.lit,
+        }
+        return ast.Stmt.LetElse(ast.LetElseStmt {
+            pos: let_tok.pos,
+            is_opt: true,
+            opt_is_mut: is_mut,
+            opt_typ: typ,
+            pattern: pat,
+            value: val,
+            propagate: false,
+            has_arms: false,
+            else_block: blk,
+            else_arms: empty_a,
+        })
+    }
     return ast.Stmt.Let(ast.LetStmt {
         pos: let_tok.pos,
         is_mut: is_mut,
@@ -283,6 +348,28 @@ fn Parser.#parse_else_branch() -> ast.ElseBranch {
 fn Parser.#parse_if_let_stmt_node() -> ast.IfLetStmt {
     let if_tok: token.Token = self->#expect(token.Kind.If)
     self->#skip(token.Kind.Let)
+    if !self->has_err && self->cur().kind == token.Kind.Ident && self->peek_at(1).kind == token.Kind.Assign {
+        let name_tok: token.Token = self->#next()
+        self->#skip(token.Kind.Assign)
+        let val: ast.Expr* = self->#parse_expr_no_struct_lit()
+        let then_blk: ast.Block* = self->#parse_block()
+        let eb: ast.ElseBranch = self->#parse_else_branch()
+        let pat: ast.MatchPattern = ast.MatchPattern {
+            pos: name_tok.pos,
+            module_name: "",
+            type_name: "",
+            item_name: "",
+            bind_name: name_tok.lit,
+        }
+        return ast.IfLetStmt {
+            pos: if_tok.pos,
+            is_opt: true,
+            pattern: pat,
+            value: val,
+            then_block: then_blk,
+            else_branch: eb,
+        }
+    }
     let pat: ast.MatchPattern = self->#parse_match_pattern()
     self->#skip(token.Kind.Assign)
     let val: ast.Expr* = self->#parse_expr_no_struct_lit()
@@ -290,6 +377,7 @@ fn Parser.#parse_if_let_stmt_node() -> ast.IfLetStmt {
     let eb: ast.ElseBranch = self->#parse_else_branch()
     return ast.IfLetStmt {
         pos: if_tok.pos,
+        is_opt: false,
         pattern: pat,
         value: val,
         then_block: then_blk,

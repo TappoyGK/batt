@@ -141,6 +141,7 @@ fn Parser.#parse_signature() -> ast.Signature {
         return dummy_sig(lp.pos)
     }
     let mut ret_type: ast.OptTypeExpr = ast.OptTypeExpr.None
+    let mut can_be_none: bool = false
     if self->cur().kind == token.Kind.Arrow {
         self->#advance()
         let rt: ast.TypeExpr = self->#parse_type()
@@ -148,6 +149,14 @@ fn Parser.#parse_signature() -> ast.Signature {
             return dummy_sig(lp.pos)
         }
         ret_type = ast.OptTypeExpr.Some(rt)
+        if self->cur().kind == token.Kind.OrKw {
+            self->#advance()
+            let _ = self->#expect(token.Kind.None)
+            if self->has_err {
+                return dummy_sig(lp.pos)
+            }
+            can_be_none = true
+        }
     }
     return ast.Signature {
         pos: lp.pos,
@@ -155,6 +164,7 @@ fn Parser.#parse_signature() -> ast.Signature {
         effect_params: effect_params,
         pure_params: pure_params,
         return_type: ret_type,
+        can_be_none: can_be_none,
     }
 }
 

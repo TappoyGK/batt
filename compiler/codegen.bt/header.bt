@@ -42,10 +42,42 @@ fn c_eff_ast_type(pkg_name: text, te: ast.TypeExpr) -> text {
     return base
 }
 
-fn c_eff_ast_return_type(pkg_name: text, rt: ast.OptTypeExpr) -> text {
-    match rt {
+fn c_eff_ast_type_key(pkg_name: text, te: ast.TypeExpr) -> text {
+    let sk: text = c_eff_slice_key(pkg_name, te.name)
+    if te.is_slice {
+        if te.is_mut { return "mslice_#{sk}" }
+        return "slice_#{sk}"
+    }
+    if te.is_ptr {
+        if te.is_mut { return "mptr_#{sk}" }
+        return "ptr_#{sk}"
+    }
+    return sk
+}
+
+fn c_eff_ast_return_type(pkg_name: text, sig: ast.Signature) -> text {
+    match sig.return_type {
         ast.OptTypeExpr.None => { return "void" }
-        ast.OptTypeExpr.Some(te) => { return c_eff_ast_type(pkg_name, te) }
+        ast.OptTypeExpr.Some(te) => {
+            if sig.can_be_none {
+                return "batt_opt_#{c_eff_ast_type_key(pkg_name, te)}"
+            }
+            return c_eff_ast_type(pkg_name, te)
+        }
+    }
+}
+
+fn emit_eff_opt_typedef(b: mut sb.StrBuf*, pkg_name: text, sig: ast.Signature) {
+    if !sig.can_be_none { return }
+    if let ast.OptTypeExpr.Some(te) = sig.return_type {
+        let key: text = c_eff_ast_type_key(pkg_name, te)
+        let ct: text = c_eff_ast_type(pkg_name, te)
+        b->#push_line("""
+            #ifndef _BATT_OPT_#{key}
+            #define _BATT_OPT_#{key}
+            typedef struct batt_opt_#{key} { bool ok; #{fmt_param_decl(ct, "value")}; } batt_opt_#{key};
+            #endif
+            """)
     }
 }
 
@@ -66,10 +98,37 @@ fn c_plat_ast_type(effects: loader.LoadedEffect[], te: ast.TypeExpr) -> text {
     return c_eff_ast_type(pkg_name, te)
 }
 
-fn c_plat_ast_return_type(effects: loader.LoadedEffect[], rt: ast.OptTypeExpr) -> text {
-    match rt {
+fn c_plat_ast_type_key(effects: loader.LoadedEffect[], te: ast.TypeExpr) -> text {
+    let mut pkg_name: text = ""
+    if te.module_name.len() > 0 {
+        pkg_name = find_eff_pkg_by_alias(effects, te.module_name)
+    }
+    return c_eff_ast_type_key(pkg_name, te)
+}
+
+fn c_plat_ast_return_type(effects: loader.LoadedEffect[], sig: ast.Signature) -> text {
+    match sig.return_type {
         ast.OptTypeExpr.None => { return "void" }
-        ast.OptTypeExpr.Some(te) => { return c_plat_ast_type(effects, te) }
+        ast.OptTypeExpr.Some(te) => {
+            if sig.can_be_none {
+                return "batt_opt_#{c_plat_ast_type_key(effects, te)}"
+            }
+            return c_plat_ast_type(effects, te)
+        }
+    }
+}
+
+fn emit_plat_opt_typedef(b: mut sb.StrBuf*, effects: loader.LoadedEffect[], sig: ast.Signature) {
+    if !sig.can_be_none { return }
+    if let ast.OptTypeExpr.Some(te) = sig.return_type {
+        let key: text = c_plat_ast_type_key(effects, te)
+        let ct: text = c_plat_ast_type(effects, te)
+        b->#push_line("""
+            #ifndef _BATT_OPT_#{key}
+            #define _BATT_OPT_#{key}
+            typedef struct batt_opt_#{key} { bool ok; #{fmt_param_decl(ct, "value")}; } batt_opt_#{key};
+            #endif
+            """)
     }
 }
 
@@ -93,9 +152,27 @@ fn c_resolved_type(types: checker.NamedType[], t: checker.Type) -> text {
     return nt.cname
 }
 
+fn c_opt_type(types: checker.NamedType[], t: checker.Type) -> text {
+    return "batt_opt_#{type_helper_key(types, t)}"
+}
+
+fn emit_opt_typedef(b: mut sb.StrBuf*, types: checker.NamedType[], t: checker.Type) {
+    let key: text = type_helper_key(types, t)
+    let ct: text = c_resolved_type(types, t)
+    b->#push_line("""
+        #ifndef _BATT_OPT_#{key}
+        #define _BATT_OPT_#{key}
+        typedef struct batt_opt_#{key} { bool ok; #{fmt_param_decl(ct, "value")}; } batt_opt_#{key};
+        #endif
+        """)
+}
+
 fn c_resolved_return_type(types: checker.NamedType[], sig: checker.ResolvedSig) -> text {
     if !sig.has_return {
         return "void"
+    }
+    if sig.can_be_none {
+        return c_opt_type(types, sig.return_type)
     }
     return c_resolved_type(types, sig.return_type)
 }
@@ -289,8 +366,9 @@ impl fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
                     pb->#push_text(", ")
                     pb->#push_text(c_eff_ast_type(pkg, p.typ))
                 }
+                emit_eff_opt_typedef(#b, pkg, d.sig)
                 b->#push_line("""
-                    typedef #{c_eff_ast_return_type(pkg, d.sig.return_type)} (*batt_#{pkg}_#{d.name})(#{pb->to_text()});
+                    typedef #{c_eff_ast_return_type(pkg, d.sig)} (*batt_#{pkg}_#{d.name})(#{pb->to_text()});
                     BATT_DEFINE_SLICE(e_#{pkg}_#{d.name}, batt_#{pkg}_#{d.name})
                     """)
             }
@@ -307,7 +385,8 @@ impl fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
                 if d.mutate {
                     recv = "batt_arena *arena, batt_#{pkg}_#{d.type_name} *self"
                 }
-                b->#push_line("#{c_eff_ast_return_type(pkg, d.sig.return_type)} batt_#{pkg}_#{d.type_name}_#{d.name}(#{format_eff_ast_params(pkg, d.sig, recv)});")
+                emit_eff_opt_typedef(#b, pkg, d.sig)
+                b->#push_line("#{c_eff_ast_return_type(pkg, d.sig)} batt_#{pkg}_#{d.type_name}_#{d.name}(#{format_eff_ast_params(pkg, d.sig, recv)});")
             }
             ast.EffectItem.ExternC(d) => {
                 b->#push_byte('\n')
@@ -330,7 +409,8 @@ impl fn emit_header(pf: ast.PlatformFile, effects: loader.LoadedEffect[], emit_l
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt platform>")
     for d in pf.entries {
-        b->#push_line("#{c_plat_ast_return_type(effects, d.sig.return_type)} batt_#{d.name}(#{format_plat_ast_params(effects, d.sig, "batt_arena *arena")});")
+        emit_plat_opt_typedef(#b, effects, d.sig)
+        b->#push_line("#{c_plat_ast_return_type(effects, d.sig)} batt_#{d.name}(#{format_plat_ast_params(effects, d.sig, "batt_arena *arena")});")
     }
     return b->to_text()
 }

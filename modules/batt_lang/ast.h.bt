@@ -27,6 +27,7 @@ struct Signature {
     effect_params: Param[],
     pure_params: Param[],
     return_type: OptTypeExpr,
+    can_be_none: bool,
 }
 
 struct ContractClause {
@@ -265,6 +266,7 @@ struct IfStmt {
 
 struct IfLetStmt {
     pos: diag.Pos,
+    is_opt: bool,
     pattern: MatchPattern,
     value: Expr*,
     then_block: Block*,
@@ -273,6 +275,9 @@ struct IfLetStmt {
 
 struct LetElseStmt {
     pos: diag.Pos,
+    is_opt: bool,
+    opt_is_mut: bool,
+    opt_typ: OptTypeExpr,
     pattern: MatchPattern,
     value: Expr*,
     propagate: bool,
@@ -491,6 +496,12 @@ struct EmbedExpr {
     is_bytes: bool,
 }
 
+struct OrElseExpr {
+    pos: diag.Pos,
+    expr: Expr*,
+    fallback: Expr*,
+}
+
 struct AnonFnExpr {
     pos: diag.Pos,
     sig: Signature,
@@ -501,6 +512,7 @@ enum Expr {
     Ident(IdentExpr),
     Result(diag.Pos),
     SelfExpr(diag.Pos),
+    NoneLit(diag.Pos),
     Int(IntLit),
     Byte(ByteLit),
     Bool(BoolLit),
@@ -517,6 +529,7 @@ enum Expr {
     Slice(SliceExpr),
     Keep(KeepExpr),
     Binary(BinaryExpr),
+    OrElse(OrElseExpr),
     Selector(SelectorExpr),
     Call(CallExpr),
     AnonFn(AnonFnExpr),

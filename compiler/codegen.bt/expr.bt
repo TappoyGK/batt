@@ -9,6 +9,11 @@ use util.list(T = text) as text_list
 struct EmittedExpr {
     code: text,
     typ: checker.Type,
+    is_opt: bool,
+}
+
+fn eexpr(code: text, typ: checker.Type) -> EmittedExpr {
+    return EmittedExpr { code: code, typ: typ, is_opt: false }
 }
 
 fn Emitter.#adapt_slice_ro(code: text, actual: checker.Type, target: checker.Type) -> text {
@@ -94,7 +99,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             let name: text = self->lookup_rename(e.name)
             let vi: i64 = self->lookup_var(name)
             if vi >= 0 {
-                return EmittedExpr { code: name, typ: self->vars[vi].typ }
+                return eexpr(name, self->vars[vi].typ)
             }
             let mut fid: i64 = self->find_func_in_ids(self->prog.main_func_ids, name)
             if self->cur_mod_idx >= 0 {
@@ -103,41 +108,44 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             if fid >= 0 {
                 let sym: text = self->#emit_fnval_ref(fid)
                 let ftid: i64 = self->find_fn_type_id(self->prog.funcs[fid].sig)
-                return EmittedExpr { code: sym, typ: val_t(ftid) }
+                return eexpr(sym, val_t(ftid))
             }
-            return EmittedExpr { code: name, typ: void_t() }
+            return eexpr(name, void_t())
         }
         ast.Expr.Result(_) => {
-            return EmittedExpr { code: "_batt_result", typ: self->cur_ret_type }
+            return eexpr("_batt_result", self->cur_ret_type)
         }
         ast.Expr.SelfExpr(_) => {
             if self->in_refined_pred {
-                return EmittedExpr { code: "self", typ: self->refined_self_type }
+                return eexpr("self", self->refined_self_type)
             }
             let fi: checker.FuncInfo = self->prog.funcs[self->cur_func_id]
             let st: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: fi.recv_mutate, type_id: fi.recv_type_id }
-            return EmittedExpr { code: "self", typ: st }
+            return eexpr("self", st)
         }
         ast.Expr.Int(e) => {
             if has_exp && !exp_t.is_ptr && !exp_t.is_slice && exp_t.type_id >= 0 {
                 let u: i64 = underlying_tid(self->prog.types, exp_t.type_id)
                 if self->prog.types[u].kind == checker.TypeKind.U8 {
-                    return EmittedExpr { code: "(uint8_t)#{e.value}", typ: val_t(1) }
+                    return eexpr("(uint8_t)#{e.value}", val_t(1))
                 }
             }
-            return EmittedExpr { code: "INT64_C(#{e.value})", typ: val_t(2) }
+            return eexpr("INT64_C(#{e.value})", val_t(2))
         }
         ast.Expr.Byte(e) => {
-            return EmittedExpr { code: "(uint8_t)#{e.value}", typ: val_t(1) }
+            return eexpr("(uint8_t)#{e.value}", val_t(1))
         }
         ast.Expr.Bool(e) => {
             if e.value {
-                return EmittedExpr { code: "true", typ: val_t(0) }
+                return eexpr("true", val_t(0))
             }
-            return EmittedExpr { code: "false", typ: val_t(0) }
+            return eexpr("false", val_t(0))
         }
         ast.Expr.String(e) => {
-            return EmittedExpr { code: emit_c_text_lit(e.value, self->cur_indent), typ: val_t(3) }
+            return eexpr(emit_c_text_lit(e.value, self->cur_indent), val_t(3))
+        }
+        ast.Expr.NoneLit(_) => {
+            return eexpr("", void_t())
         }
         ast.Expr.Embed(e) => {
             let mut owner_pkg: text = ""
@@ -157,15 +165,15 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             }
             if found_idx < 0 || self->prog.embeds[found_idx].is_empty {
                 if e.is_bytes {
-                    return EmittedExpr { code: "(batt_slice_u8){ .ptr = nullptr, .len = 0 }", typ: out_typ }
+                    return eexpr("(batt_slice_u8){ .ptr = nullptr, .len = 0 }", out_typ)
                 }
-                return EmittedExpr { code: "BATT_TEXT(\"\")", typ: out_typ }
+                return eexpr("BATT_TEXT(\"\")", out_typ)
             }
             let sym: text = self->#register_embed_helper(found_idx)
             if e.is_bytes {
-                return EmittedExpr { code: "(batt_slice_u8){ .ptr = #{sym}, .len = sizeof(#{sym}) }", typ: out_typ }
+                return eexpr("(batt_slice_u8){ .ptr = #{sym}, .len = sizeof(#{sym}) }", out_typ)
             }
-            return EmittedExpr { code: "batt_text_from_bytes(#{sym}, sizeof(#{sym}))", typ: out_typ }
+            return eexpr("batt_text_from_bytes(#{sym}, sizeof(#{sym}))", out_typ)
         }
         ast.Expr.Interp(e) => {
             let mut is_ml: bool = false
@@ -227,10 +235,10 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             }
             self->cur_indent = saved_ind
             if cnt == 0 {
-                return EmittedExpr { code: "BATT_TEXT(\"\")", typ: val_t(3) }
+                return eexpr("BATT_TEXT(\"\")", val_t(3))
             }
             if cnt == 1 {
-                return EmittedExpr { code: items[0], typ: val_t(3) }
+                return eexpr(items[0], val_t(3))
             }
             let jb: mut sb.StrBuf* = sb.make()
             if is_ml {
@@ -247,26 +255,90 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                 }
                 jb->#push_text(" }, #{cnt})")
             }
-            return EmittedExpr { code: jb->to_text(), typ: val_t(3) }
+            return eexpr(jb->to_text(), val_t(3))
         }
         ast.Expr.Paren(e) => {
             let r: EmittedExpr = self->#emit_expr_expected(e.expr, has_exp, exp_t)
             if strip_outer_parens(r.code).len() < r.code.len() {
                 return r
             }
-            return EmittedExpr { code: "(#{r.code})", typ: r.typ }
+            return EmittedExpr { code: "(#{r.code})", typ: r.typ, is_opt: r.is_opt }
+        }
+        ast.Expr.OrElse(e) => {
+            let lr: EmittedExpr = self->#emit_expr_expected(e.expr, has_exp, exp_t)
+            let saved_pre: mut sb.StrBuf* = self->pre_stmts
+            let saved_ind: text = self->cur_indent
+            self->pre_stmts = sb.make()
+            self->cur_indent = "#{saved_ind}    "
+            let rr: EmittedExpr = self->#emit_expr_expected(e.fallback, true, lr.typ)
+            let rhs_pre: text = self->pre_stmts->to_text()
+            self->pre_stmts = saved_pre
+            self->cur_indent = saved_ind
+
+            let mut res_t: checker.Type = lr.typ
+            if (lr.typ.is_slice && lr.typ.is_mut && rr.typ.is_slice && !rr.typ.is_mut) || (lr.typ.is_ptr && lr.typ.is_mut && rr.typ.is_ptr && !rr.typ.is_mut) {
+                res_t = rr.typ
+            }
+            let lhs_opt_ct: text = self->#register_opt_helper(lr.typ)
+            let seq: i64 = self->match_seq
+            self->match_seq = seq + 1
+            let ovar: text = "_batt_or_#{seq}"
+            let vvar: text = "_batt_orv_#{seq}"
+            let ind: text = self->cur_indent
+            self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(lhs_opt_ct, ovar)} = #{lr.code};")
+            if rr.is_opt {
+                let res_opt_ct: text = self->#register_opt_helper(res_t)
+                self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(res_opt_ct, vvar)};")
+                self->pre_stmts->#push_line("#{ind}if (#{ovar}.ok) {")
+                if lhs_opt_ct.eq(res_opt_ct) {
+                    self->pre_stmts->#push_line("#{ind}    #{vvar} = #{ovar};")
+                } else {
+                    let av: text = self->#adapt_slice_ro("#{ovar}.value", lr.typ, res_t)
+                    self->pre_stmts->#push_line("#{ind}    #{vvar} = (#{res_opt_ct}){ .ok = true, .value = #{av} };")
+                }
+                self->pre_stmts->#push_line("#{ind}} else {")
+                if rhs_pre.len() > 0 {
+                    self->pre_stmts->#push_text(rhs_pre)
+                }
+                let rhs_opt_ct: text = self->#register_opt_helper(rr.typ)
+                if rhs_opt_ct.eq(res_opt_ct) {
+                    self->pre_stmts->#push_line("#{ind}    #{vvar} = #{rr.code};")
+                } else {
+                    let rvar: text = "_batt_orr_#{seq}"
+                    self->pre_stmts->#push_line("#{ind}    #{fmt_param_decl(rhs_opt_ct, rvar)} = #{rr.code};")
+                    let rav: text = self->#adapt_slice_ro("#{rvar}.value", rr.typ, res_t)
+                    self->pre_stmts->#push_line("#{ind}    #{vvar} = #{rvar}.ok ? (#{res_opt_ct}){ .ok = true, .value = #{rav} } : (#{res_opt_ct}){ .ok = false };")
+                }
+                self->pre_stmts->#push_line("#{ind}}")
+                return EmittedExpr { code: vvar, typ: res_t, is_opt: true }
+            }
+            let res_ct: text = c_resolved_type(self->prog.types, res_t)
+            let lhs_val: text = self->#adapt_slice_ro("#{ovar}.value", lr.typ, res_t)
+            let rhs_val: text = self->#adapt_slice_ro(rr.code, rr.typ, res_t)
+            if rhs_pre.len() == 0 {
+                self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(res_ct, vvar)} = #{ovar}.ok ? (#{lhs_val}) : (#{rhs_val});")
+            } else {
+                self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(res_ct, vvar)};")
+                self->pre_stmts->#push_line("#{ind}if (#{ovar}.ok) {")
+                self->pre_stmts->#push_line("#{ind}    #{vvar} = #{lhs_val};")
+                self->pre_stmts->#push_line("#{ind}} else {")
+                self->pre_stmts->#push_text(rhs_pre)
+                self->pre_stmts->#push_line("#{ind}    #{vvar} = #{rhs_val};")
+                self->pre_stmts->#push_line("#{ind}}")
+            }
+            return eexpr(vvar, res_t)
         }
         ast.Expr.Deref(e) => {
             let r: EmittedExpr = self->#emit_expr(e.expr)
-            return EmittedExpr { code: "*#{r.code}", typ: val_t(r.typ.type_id) }
+            return eexpr("*#{r.code}", val_t(r.typ.type_id))
         }
         ast.Expr.Unary(e) => {
             if e.op == token.Kind.Bang {
                 let r: EmittedExpr = self->#emit_expr_expected(e.expr, true, val_t(0))
-                return EmittedExpr { code: "!#{r.code}", typ: val_t(0) }
+                return eexpr("!#{r.code}", val_t(0))
             }
             let r: EmittedExpr = self->#emit_expr_expected(e.expr, true, val_t(2))
-            return EmittedExpr { code: "batt_neg_i64(#{r.code})", typ: val_t(2) }
+            return eexpr("batt_neg_i64(#{r.code})", val_t(2))
         }
         ast.Expr.New(e) => {
             let mut inner_has_exp: bool = false
@@ -288,10 +360,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                 is_mut = false
             }
             let ptr_t: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut, type_id: elem_t.type_id }
-            return EmittedExpr {
-                code: "#{helper}(arena, #{val_code})",
-                typ: ptr_t,
-            }
+            return eexpr("#{helper}(arena, #{val_code})", ptr_t)
         }
         ast.Expr.NewSlice(e) => {
             let mut has_elem: bool = false
@@ -324,16 +393,13 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                         self->#use_slice_op("as_ro", "BATT_DEFINE_SLICE_AS_RO", final_et.type_id)
                         code = "_batt_as_ro_slice_#{sk}(#{code})"
                     }
-                    return EmittedExpr { code: code, typ: res_t }
+                    return eexpr(code, res_t)
                 }
                 ast.OptExpr.None => {
                     if e.elems.len() == 0 {
                         let res_t: checker.Type = checker.Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_t.type_id }
                         let ct: text = c_resolved_type(self->prog.types, res_t)
-                        return EmittedExpr {
-                            code: "((#{ct}){ .ptr = nullptr, .len = 0 })",
-                            typ: res_t,
-                        }
+                        return eexpr("((#{ct}){ .ptr = nullptr, .len = 0 })", res_t)
                     }
                     let first_r: EmittedExpr = self->#emit_expr_expected(new e.elems[0], has_elem, elem_t)
                     let mut final_et: checker.Type = first_r.typ
@@ -355,17 +421,14 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                         self->#use_slice_op("as_ro", "BATT_DEFINE_SLICE_AS_RO", final_et.type_id)
                         code = "_batt_as_ro_slice_#{sk}(#{code})"
                     }
-                    return EmittedExpr { code: code, typ: res_t }
+                    return eexpr(code, res_t)
                 }
             }
         }
         ast.Expr.Keep(e) => {
             let r: EmittedExpr = self->#emit_expr_expected(e.expr, has_exp, exp_t)
             let helper: text = self->#register_keep_helper(r.typ)
-            return EmittedExpr {
-                code: "#{helper}(arena, &(batt_keep_map){0}, #{r.code})",
-                typ: r.typ,
-            }
+            return eexpr("#{helper}(arena, &(batt_keep_map){0}, #{r.code})", r.typ)
         }
         ast.Expr.Index(e) => {
             let xr: EmittedExpr = self->#emit_expr(e.x)
@@ -378,7 +441,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             } else {
                 self->#use_slice_op("get", "BATT_DEFINE_SLICE_GET", xr.typ.type_id)
             }
-            return EmittedExpr { code: "#{fn_name}(#{xr.code}, #{ir.code}, __FILE__, __LINE__)", typ: val_t(xr.typ.type_id) }
+            return eexpr("#{fn_name}(#{xr.code}, #{ir.code}, __FILE__, __LINE__)", val_t(xr.typ.type_id))
         }
         ast.Expr.Slice(e) => {
             let xr: EmittedExpr = self->#emit_expr(e.x)
@@ -395,15 +458,15 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                 hi_code = hr.code
             }
             if !xr.typ.is_slice {
-                return EmittedExpr { code: "batt_text_sub(#{xr.code}, #{lo_code}, #{has_hi}, #{hi_code})", typ: xr.typ }
+                return eexpr("batt_text_sub(#{xr.code}, #{lo_code}, #{has_hi}, #{hi_code})", xr.typ)
             }
             let sk: text = self->prog.types[xr.typ.type_id].slice_key
             if xr.typ.is_mut {
                 self->#use_slice_op("mut_sub", "BATT_DEFINE_MUT_SLICE_SUB", xr.typ.type_id)
-                return EmittedExpr { code: "_batt_mut_slice_sub_#{sk}(#{xr.code}, #{lo_code}, #{has_hi}, #{hi_code}, __FILE__, __LINE__)", typ: xr.typ }
+                return eexpr("_batt_mut_slice_sub_#{sk}(#{xr.code}, #{lo_code}, #{has_hi}, #{hi_code}, __FILE__, __LINE__)", xr.typ)
             }
             self->#use_slice_op("sub", "BATT_DEFINE_SLICE_SUB", xr.typ.type_id)
-            return EmittedExpr { code: "_batt_slice_sub_#{sk}(#{xr.code}, #{lo_code}, #{has_hi}, #{hi_code}, __FILE__, __LINE__)", typ: xr.typ }
+            return eexpr("_batt_slice_sub_#{sk}(#{xr.code}, #{lo_code}, #{has_hi}, #{hi_code}, __FILE__, __LINE__)", xr.typ)
         }
         ast.Expr.StructLit(e) => {
             let tid: i64 = self->lookup_type_id(e.module_name, e.type_name)
@@ -431,7 +494,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                 }
                 b->#push_text(" }")
             }
-            return EmittedExpr { code: b->to_text(), typ: val_t(tid) }
+            return eexpr(b->to_text(), val_t(tid))
         }
         ast.Expr.Binary(e) => {
             return self->#emit_binary_expr(e)
@@ -449,7 +512,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
 }
 
 fn c_sig_equal(a: checker.ResolvedSig, b: checker.ResolvedSig) -> bool {
-    if a.has_semi != b.has_semi || a.has_return != b.has_return {
+    if a.has_semi != b.has_semi || a.has_return != b.has_return || a.can_be_none != b.can_be_none {
         return false
     }
     if a.effect_params.len() != b.effect_params.len() || a.pure_params.len() != b.pure_params.len() {
@@ -521,6 +584,7 @@ fn Emitter.resolve_sig_types(ast_sig: ast.Signature) -> checker.ResolvedSig {
         effect_params: eps[0:ast_sig.effect_params.len()],
         pure_params: pps[0:ast_sig.pure_params.len()],
         has_return: has_ret,
+        can_be_none: ast_sig.can_be_none,
         return_type: ret_t,
     }
 }
@@ -558,28 +622,36 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     self->anon_fn_seq = seq + 1
     let aname: text = "_batt_anon_#{seq}"
 
+    if rsig.can_be_none {
+        let _ = self->#register_opt_helper(rsig.return_type)
+    }
+
     let saved_vars: mut ScopeVar[] = self->vars
     let saved_var_cnt: i64 = self->var_cnt
     let saved_scope_level: i64 = self->scope_level
     let saved_ret_type: checker.Type = self->cur_ret_type
+    let saved_ret_opt: bool = self->cur_ret_can_be_none
     let saved_in_anon_fn: bool = self->in_anon_fn
     let saved_arena_marks: mut text_list.List* = self->arena_marks
     let saved_loop_depths: mut i64_list.List* = self->loop_arena_depths
     let saved_indent: text = self->cur_indent
     let saved_match_seq: i64 = self->match_seq
     let saved_arena_seq: i64 = self->arena_seq
+    let saved_pre_stmts: mut sb.StrBuf* = self->pre_stmts
 
     let dummy_sv: ScopeVar = ScopeVar { name: "", typ: void_t(), scope_level: 0 }
     self->vars = new [dummy_sv; 32]
     self->var_cnt = 0
     self->scope_level = 0
     self->cur_ret_type = rsig.return_type
+    self->cur_ret_can_be_none = rsig.can_be_none
     self->in_anon_fn = true
     self->arena_marks = new text_list.make(16, "")
     self->loop_arena_depths = new i64_list.make(16, 0)
     self->cur_indent = "    "
     self->match_seq = 0
     self->arena_seq = 0
+    self->pre_stmts = sb.make()
 
     self->#setup_param_scope(af.sig, rsig)
     let body_b: mut sb.StrBuf* = sb.with_cap(256)
@@ -593,12 +665,14 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     self->var_cnt = saved_var_cnt
     self->scope_level = saved_scope_level
     self->cur_ret_type = saved_ret_type
+    self->cur_ret_can_be_none = saved_ret_opt
     self->in_anon_fn = saved_in_anon_fn
     self->arena_marks = saved_arena_marks
     self->loop_arena_depths = saved_loop_depths
     self->cur_indent = saved_indent
     self->match_seq = saved_match_seq
     self->arena_seq = saved_arena_seq
+    self->pre_stmts = saved_pre_stmts
 
     let use_arena: bool = uses_c_ident(body_str, "arena")
     let body_nc: text = strip_contract_lines(body_str)
@@ -626,19 +700,38 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     self->anon_fns->#push_line("}\n")
 
     let ftid: i64 = self->find_fn_type_id(rsig)
-    return EmittedExpr { code: aname, typ: val_t(ftid) }
+    return eexpr(aname, val_t(ftid))
 }
 
 fn Emitter.#emit_binary_expr(e: ast.BinaryExpr) -> EmittedExpr {
     if e.op == token.Kind.And || e.op == token.Kind.Or {
         let lr: EmittedExpr = self->#emit_expr_expected(e.left, true, val_t(0))
+        let saved_pre: mut sb.StrBuf* = self->pre_stmts
+        let saved_ind: text = self->cur_indent
+        self->pre_stmts = sb.make()
+        self->cur_indent = "#{saved_ind}    "
         let rr: EmittedExpr = self->#emit_expr_expected(e.right, true, val_t(0))
+        let rhs_pre: text = self->pre_stmts->to_text()
+        self->pre_stmts = saved_pre
+        self->cur_indent = saved_ind
+        if rhs_pre.len() > 0 {
+            let seq: i64 = self->match_seq
+            self->match_seq = seq + 1
+            let vvar: text = "_batt_sc_#{seq}"
+            self->pre_stmts->#push_line("#{saved_ind}bool #{vvar} = #{lr.code};")
+            if e.op == token.Kind.And {
+                self->pre_stmts->#push_line("#{saved_ind}if (#{vvar}) {")
+            } else {
+                self->pre_stmts->#push_line("#{saved_ind}if (!#{vvar}) {")
+            }
+            self->pre_stmts->#push_text(rhs_pre)
+            self->pre_stmts->#push_line("#{saved_ind}    #{vvar} = #{rr.code};")
+            self->pre_stmts->#push_line("#{saved_ind}}")
+            return eexpr(vvar, val_t(0))
+        }
         let mut op_s: text = " && "
         if e.op == token.Kind.Or { op_s = " || " }
-        return EmittedExpr {
-            code: "(#{lr.code}#{op_s}#{rr.code})",
-            typ: val_t(0),
-        }
+        return eexpr("(#{lr.code}#{op_s}#{rr.code})", val_t(0))
     }
     let lr: EmittedExpr = self->#emit_expr(e.left)
     let rr: EmittedExpr = self->#emit_expr_expected(e.right, true, lr.typ)
@@ -672,10 +765,7 @@ fn Emitter.#emit_binary_expr(e: ast.BinaryExpr) -> EmittedExpr {
                 fn_name = "batt_mod_i64"
             }
         }
-        return EmittedExpr {
-            code: "#{fn_name}(#{lr.code}, #{rr.code})",
-            typ: val_t(lu),
-        }
+        return eexpr("#{fn_name}(#{lr.code}, #{rr.code})", val_t(lu))
     }
 
     let mut op_s: text = " == "
@@ -690,10 +780,7 @@ fn Emitter.#emit_binary_expr(e: ast.BinaryExpr) -> EmittedExpr {
     } else if e.op == token.Kind.Ge {
         op_s = " >= "
     }
-    return EmittedExpr {
-        code: "(#{lr.code}#{op_s}#{rr.code})",
-        typ: val_t(0),
-    }
+    return eexpr("(#{lr.code}#{op_s}#{rr.code})", val_t(0))
 }
 
 fn Emitter.#emit_enum_sel(tid: i64, item_name: text) -> EmittedExpr
@@ -701,15 +788,9 @@ fn Emitter.#emit_enum_sel(tid: i64, item_name: text) -> EmittedExpr
 {
     let nt: checker.NamedType = self->prog.types[tid]
     if nt.kind == checker.TypeKind.IntEnum {
-        return EmittedExpr {
-            code: "#{nt.cname}_#{item_name}",
-            typ: val_t(tid),
-        }
+        return eexpr("#{nt.cname}_#{item_name}", val_t(tid))
     }
-    return EmittedExpr {
-        code: "((#{nt.cname}){ .tag = #{nt.cname}_tag_#{item_name} })",
-        typ: val_t(tid),
-    }
+    return eexpr("((#{nt.cname}){ .tag = #{nt.cname}_tag_#{item_name} })", val_t(tid))
 }
 
 fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
@@ -723,7 +804,7 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
                         if fid >= 0 {
                             let sym: text = self->#emit_fnval_ref(fid)
                             let ftid: i64 = self->find_fn_type_id(self->prog.funcs[fid].sig)
-                            return EmittedExpr { code: sym, typ: val_t(ftid) }
+                            return eexpr(sym, val_t(ftid))
                         }
                     }
                     let tid: i64 = self->lookup_type_id("", id.name)
@@ -761,15 +842,9 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
         base_code = "(#{base_code})"
     }
     if e.arrow {
-        return EmittedExpr {
-            code: "#{base_code}->#{e.name}",
-            typ: ft,
-        }
+        return eexpr("#{base_code}->#{e.name}", ft)
     }
-    return EmittedExpr {
-        code: "#{base_code}.#{e.name}",
-        typ: ft,
-    }
+    return eexpr("#{base_code}.#{e.name}", ft)
 }
 
 fn Emitter.#emit_call_args_list(b: mut sb.StrBuf*, call: ast.CallExpr, sig: checker.ResolvedSig, has_leading: bool) {
@@ -804,9 +879,9 @@ fn Emitter.#emit_func_call(call: ast.CallExpr, fid: i64) -> EmittedExpr
     }
     b->#push_byte(')')
     if !fi.sig.has_return {
-        return EmittedExpr { code: b->to_text(), typ: void_t() }
+        return eexpr(b->to_text(), void_t())
     }
-    return EmittedExpr { code: b->to_text(), typ: fi.sig.return_type }
+    return EmittedExpr { code: b->to_text(), typ: fi.sig.return_type, is_opt: fi.sig.can_be_none }
 }
 
 fn Emitter.#emit_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> EmittedExpr
@@ -816,10 +891,7 @@ fn Emitter.#emit_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Emit
     let vidx: i64 = find_variant_idx(nt, vname)
     let pt: checker.Type = nt.variants[vidx].payload
     let arg_code: text = self->#emit_expr_as(call.pure_args[0].expr, pt)
-    return EmittedExpr {
-        code: "(#{nt.cname}){ .tag = #{nt.cname}_tag_#{vname}, .data = { .#{vname} = #{arg_code} } }",
-        typ: val_t(tid),
-    }
+    return eexpr("(#{nt.cname}){ .tag = #{nt.cname}_tag_#{vname}, .data = { .#{vname} = #{arg_code} } }", val_t(tid))
 }
 
 fn Emitter.#emit_fn_value_call(call: ast.CallExpr, callee_code: text, callee_t: checker.Type) -> EmittedExpr {
@@ -834,9 +906,9 @@ fn Emitter.#emit_fn_value_call(call: ast.CallExpr, callee_code: text, callee_t: 
     self->#emit_call_args_list(#b, call, sig, true)
     b->#push_byte(')')
     if !sig.has_return {
-        return EmittedExpr { code: b->to_text(), typ: void_t() }
+        return eexpr(b->to_text(), void_t())
     }
-    return EmittedExpr { code: b->to_text(), typ: sig.return_type }
+    return EmittedExpr { code: b->to_text(), typ: sig.return_type, is_opt: sig.can_be_none }
 }
 
 fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
@@ -891,28 +963,38 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                     if rcode.len() > 0 && rcode.byte(0) == '*' {
                         rcode = "(#{rcode})"
                     }
+                    return eexpr("(int64_t)#{rcode}.len", val_t(2))
+                }
+                if sel.name.eq("is_empty") {
+                    let mut rcode: text = recv.code
+                    if rcode.len() > 0 && rcode.byte(0) == '*' {
+                        rcode = "(#{rcode})"
+                    }
+                    return eexpr("(#{rcode}.len == 0)", val_t(0))
+                }
+                if sel.name.eq("first") || sel.name.eq("last") {
+                    let sk: text = self->prog.types[recv.typ.type_id].slice_key
+                    let mut op_name: text = sel.name
+                    let mut fn_name: text = "_batt_slice_#{sel.name}_#{sk}"
+                    if recv.typ.is_mut {
+                        op_name = "mut_#{sel.name}"
+                        fn_name = "_batt_mut_slice_#{sel.name}_#{sk}"
+                    }
+                    self->#use_slice_op(op_name, "", recv.typ.type_id)
                     return EmittedExpr {
-                        code: "(int64_t)#{rcode}.len",
-                        typ: val_t(2),
+                        code: "#{fn_name}(#{recv.code})",
+                        typ: val_t(recv.typ.type_id),
+                        is_opt: true,
                     }
                 }
                 if sel.name.eq("inspect") {
                     let helper: text = self->#register_inspect_helper(recv.typ)
-                    return EmittedExpr {
-                        code: "#{helper}(arena, #{recv.code})",
-                        typ: val_t(3),
-                    }
+                    return eexpr("#{helper}(arena, #{recv.code})", val_t(3))
                 }
                 if recv.typ.is_mut {
-                    return EmittedExpr {
-                        code: "batt_mut_u8_slice_to_text(arena, #{recv.code})",
-                        typ: val_t(3),
-                    }
+                    return eexpr("batt_mut_u8_slice_to_text(arena, #{recv.code})", val_t(3))
                 }
-                return EmittedExpr {
-                    code: "batt_u8_slice_to_text(arena, #{recv.code})",
-                    typ: val_t(3),
-                }
+                return eexpr("batt_u8_slice_to_text(arena, #{recv.code})", val_t(3))
             }
 
             let mut target_tid: i64 = recv.typ.type_id
@@ -925,10 +1007,7 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                 if sel.arrow {
                     arg_code = "*#{recv.code}"
                 }
-                return EmittedExpr {
-                    code: "#{helper}(arena, #{arg_code})",
-                    typ: val_t(3),
-                }
+                return eexpr("#{helper}(arena, #{arg_code})", val_t(3))
             }
             let nt: checker.NamedType = self->prog.types[target_tid]
             let oidx: i64 = find_op_idx(nt, sel.name)
@@ -971,7 +1050,7 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                 }
                 self->#emit_call_args_list(#b, call, op.sig, true)
                 b->#push_byte(')')
-                return EmittedExpr { code: b->to_text(), typ: op.sig.return_type }
+                return EmittedExpr { code: b->to_text(), typ: op.sig.return_type, is_opt: op.sig.can_be_none }
             }
 
             let mut recv_arg: text = recv.code
@@ -1002,9 +1081,9 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                 }
                 b->#push_byte(')')
                 if !mfi.sig.has_return {
-                    return EmittedExpr { code: b->to_text(), typ: void_t() }
+                    return eexpr(b->to_text(), void_t())
                 }
-                return EmittedExpr { code: b->to_text(), typ: mfi.sig.return_type }
+                return EmittedExpr { code: b->to_text(), typ: mfi.sig.return_type, is_opt: mfi.sig.can_be_none }
             }
 
             // Platform operation
@@ -1028,9 +1107,9 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
             }
             b->#push_byte(')')
             if !op.sig.has_return {
-                return EmittedExpr { code: b->to_text(), typ: void_t() }
+                return eexpr(b->to_text(), void_t())
             }
-            return EmittedExpr { code: b->to_text(), typ: op.sig.return_type }
+            return EmittedExpr { code: b->to_text(), typ: op.sig.return_type, is_opt: op.sig.can_be_none }
         }
         _ => {
             let cr: EmittedExpr = self->#emit_expr(call.callee)

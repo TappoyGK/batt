@@ -32,6 +32,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         cur_uses: empty_u,
         cur_func_id: -1,
         cur_ret_type: void_t(),
+        cur_ret_can_be_none: false,
         in_refined_pred: false,
         refined_self_type: void_t(),
         vars: new [dummy_sv; 64],
@@ -48,6 +49,8 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         keep_helper_cnt: 0,
         inspect_helpers: new [dummy_he; 32],
         inspect_helper_cnt: 0,
+        opt_helpers: new [dummy_he; 16],
+        opt_helper_cnt: 0,
         slice_op_helpers: new [dummy_so; 32],
         slice_op_cnt: 0,
         embed_helpers: new i64_list.make(16, 0),
@@ -56,6 +59,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         anon_fns: sb.with_cap(256),
         fnval_thunks: new i64_list.make(8, 0),
         cur_indent: "    ",
+        pre_stmts: sb.make(),
     }
 }
 
@@ -127,6 +131,7 @@ fn Emitter.#emit_func_wrapper(b: mut sb.StrBuf*, fi_idx: i64) {
     let fi: checker.FuncInfo = self->prog.funcs[fi_idx]
     self->cur_func_id = fi_idx
     self->cur_ret_type = fi.sig.return_type
+    self->cur_ret_can_be_none = fi.sig.can_be_none
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
     let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false)
@@ -182,10 +187,12 @@ fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
     let fi: checker.FuncInfo = self->prog.funcs[fi_idx]
     self->cur_func_id = fi_idx
     self->cur_ret_type = fi.sig.return_type
+    self->cur_ret_can_be_none = fi.sig.can_be_none
     self->arena_marks = new text_list.make(16, "")
     self->loop_arena_depths = new i64_list.make(16, 0)
     self->match_seq = 0
     self->arena_seq = 0
+    self->pre_stmts = sb.make()
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
 
@@ -318,6 +325,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                 em->cur_mod_idx = -1
                 em->cur_func_id = -1
                 em->cur_ret_type = op.sig.return_type
+                em->cur_ret_can_be_none = op.sig.can_be_none
                 em->#set_uses(prog.source_file.uses)
                 em->#setup_param_scope(op.decl.sig, op.sig)
                 let mut recv: text = "batt_arena *arena, const #{nt.cname} *self"
@@ -348,6 +356,17 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                 if !op.sig.has_return {
                     b->#push_line("    #{nt.cname}_#{op.name}(#{arg_names});")
                     em->#emit_contract_list(#b, op.decl.contracts, true, true, label, "    ")
+                } else if op.sig.can_be_none {
+                    b->#push_line("    #{fmt_param_decl(ret_ct, "_batt_opt")} = #{nt.cname}_#{op.name}(#{arg_names});")
+                    b->#push_line("    if (_batt_opt.ok) {")
+                    b->#push_line("        #{fmt_param_decl(c_resolved_type(prog.types, op.sig.return_type), "_batt_result")} = _batt_opt.value;")
+                    if is_refined_type(prog.types, op.sig.return_type) {
+                        let rkey: text = prog.types[op.sig.return_type.type_id].slice_key
+                        b->#push_line("        _BATT_CONTRACT_AT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
+                    }
+                    em->#emit_contract_list(#b, op.decl.contracts, true, true, label, "        ")
+                    b->#push_line("    }")
+                    b->#push_line("    return _batt_opt;")
                 } else {
                     b->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = #{nt.cname}_#{op.name}(#{arg_names});")
                     if is_refined_type(prog.types, op.sig.return_type) {
@@ -419,6 +438,14 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     let pfids: i64[] = m.pub_func_ids
     for fid in pfids {
         let fi: checker.FuncInfo = prog.funcs[fid]
+        if fi.sig.can_be_none {
+            let _ = em->#register_opt_helper(fi.sig.return_type)
+        }
+    }
+    em->#emit_opt_helpers(#b)
+    em->opt_helper_cnt = 0
+    for fid in pfids {
+        let fi: checker.FuncInfo = prog.funcs[fid]
         let fp: FormattedParams = format_resolved_params(prog.types, fi.decl.sig, fi.sig, func_leading_param(prog.types, fi), true)
         b->#push_line("extern #{c_resolved_return_type(prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
     }
@@ -432,6 +459,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
             em->#emit_func_wrapper(#wrap_buf, fid)
         }
     }
+    em->#emit_opt_helpers(#b)
     em->#emit_slice_op_helpers(#b)
     em->#emit_embed_helpers(#b)
     b->#push_text(wrap_buf->to_text())
@@ -490,6 +518,9 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     for fid in fids {
         let fi: checker.FuncInfo = prog.funcs[fid]
         if !fi.is_public {
+            if fi.sig.can_be_none {
+                emit_opt_typedef(#b, prog.types, fi.sig.return_type)
+            }
             let fp: FormattedParams = format_resolved_params(prog.types, fi.decl.sig, fi.sig, func_leading_param(prog.types, fi), true)
             b->#push_line("static #{c_resolved_return_type(prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
         }
@@ -545,6 +576,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
         }
     }
 
+    em->#emit_opt_helpers(#b)
     em->#emit_slice_op_helpers(#b)
     em->#emit_embed_helpers(#b)
     em->#emit_new_keep_helpers(#b)
@@ -588,6 +620,9 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     for fid in fids {
         let fi: checker.FuncInfo = prog.funcs[fid]
         if !fi.is_entry {
+            if fi.sig.can_be_none {
+                emit_opt_typedef(#b, prog.types, fi.sig.return_type)
+            }
             let fp: FormattedParams = format_resolved_params(prog.types, fi.decl.sig, fi.sig, func_leading_param(prog.types, fi), true)
             b->#push_line("static #{c_resolved_return_type(prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
         }
@@ -612,6 +647,7 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
         em->#emit_func_def(#func_buf, fid, fi.is_entry)
     }
 
+    em->#emit_opt_helpers(#b)
     em->#emit_slice_op_helpers(#b)
     em->#emit_embed_helpers(#b)
     em->#emit_new_keep_helpers(#b)

@@ -73,9 +73,10 @@ identifier = letter { letter | digit } .
 ```text
 arena     as        assert    break     continue  effect    else      embed
 ensures   entry     enum      false     fn        fnshape   for       if
-impl      in        keep      let       match     mut       new       opaque
-param     platform  requires  result    return    sealed    self      smoke
-struct    test      trap      true      type      use       where     while
+impl      in        keep      let       match     mut       new       none
+opaque    or        param     platform  requires  result    return    sealed
+self      smoke     struct    test      trap      true      type      use
+where     while
 ```
 
 ### 演算子と区切り記号
@@ -168,10 +169,16 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
   - `i64.to_text() -> text`: 10 進数表記の `text` を返す。
 - `text`: UTF-8 で符号化された不変な文字列の型。次の組み込み操作を持つ。
   - `text.len() -> i64`: 文字列のバイト長を返す。
+  - `text.is_empty() -> bool`: 長さが 0 であれば `true` を返す。
   - `text.byte(index: i64) -> u8`: `index` 番目のバイトを返す（`0 <= index < self.len()` でなければならない）。
   - `text.eq(other: text) -> bool`: バイト列が一致すれば `true` を返す。
   - `text.starts_with(prefix: text) -> bool`: `prefix` で始まれば `true` を返す。
   - `text.ends_with(suffix: text) -> bool`: `suffix` で終われば `true` を返す。
+  - `text.contains(sub: text) -> bool`: 部分文字列 `sub` を含めば `true` を返す（空文字列は常に `true`）。
+  - `text.index_of(sub: text) -> i64 or none`: `sub` が最初に現れるバイト位置を返す（見つからなければ `none`、空文字列は `0`）。
+  - `text.last_index_of(sub: text) -> i64 or none`: `sub` が最後に現れるバイト位置を返す（見つからなければ `none`、空文字列は `self.len()`）。
+  - `text.index_byte(b: u8) -> i64 or none`: バイト `b` が最初に現れる位置を返す（見つからなければ `none`）。
+  - `text.last_index_byte(b: u8) -> i64 or none`: バイト `b` が最後に現れる位置を返す（見つからなければ `none`）。
   - `text.concat(other: text) -> text`: 現在のアクティブアリーナ上に `self` と `other` を連結した新しい `text` を確保して返す。
   - `text.to_text() -> text`: 自身をそのまま返す。
 
@@ -226,7 +233,14 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
 - `T[]`: 型 `T` の要素列を参照する読み取り専用スライス型。要素の書き換え（`a[i] = ...`）はできない。
 - `mut T[]`: 型 `T` の要素列を参照し、要素を書き換えられるスライス型。`T[]` と `mut T[]` は異なる型である。
 
-エフェクト型をスライスの要素型にすることはできない。すべてのスライス型は組み込み操作 `len() -> i64` を持つ。また、`u8[]` および `mut u8[]` は、現在のアクティブアリーナへバイト列をコピーして不変な `text` を生成する組み込み操作 `to_text() -> text` を持つ。
+エフェクト型をスライスの要素型にすることはできない。すべてのスライス型は次の組み込み操作を持つ。
+
+- `len() -> i64`: 要素数を返す。
+- `is_empty() -> bool`: 要素数が 0 であれば `true` を返す。
+- `first() -> T or none`: 先頭要素を返す（空スライスでは `none`）。読み取り専用スライス `T[]` に対しては添字アクセスと同様の読み取り専用ビュー規則が適用される。
+- `last() -> T or none`: 末尾要素を返す（空スライスでは `none`）。読み取り専用スライス `T[]` に対しては添字アクセスと同様の読み取り専用ビュー規則が適用される。
+
+また、`u8[]` および `mut u8[]` は、現在のアクティブアリーナへバイト列をコピーして不変な `text` を生成する組み込み操作 `to_text() -> text` を持つ。
 
 ### 型の同一性
 
@@ -344,7 +358,7 @@ EnumVariant     = identifier [ "(" Type ")" | "=" decimal_lit ] .
 
 ```ebnf
 FunctionDecl   = [ "impl" ] "fn" identifier Signature [ newline ContractList ] [ newline ] Block .
-Signature      = Parameters [ "->" Type ] .
+Signature      = Parameters [ "->" Type [ "or" "none" ] ] .
 Parameters     = "(" [ EffectParams ";" [ ParameterList ] | ParameterList ] ")" .
 EffectParams   = ParameterList .
 ParameterList  = Parameter { "," Parameter } .
@@ -353,7 +367,18 @@ ContractList   = ContractClause { newline ContractClause } .
 ContractClause = ( "requires" | "ensures" ) Expression .
 ```
 
-シグネチャは仮引数の型の並び（`;` による区切りの有無を含む）と、戻り値の有無およびその型からなる。`-> Type` を省略した関数は値を返さない。
+シグネチャは仮引数の型の並び（`;` による区切りの有無を含む）と、戻り値の有無およびその型（`-> Type` または `-> Type or none`）からなる。`-> Type` を省略した関数は値を返さない。
+
+**欠損あり戻り値（`-> Type or none`）**:
+関数・メソッド・エフェクト操作・`fnshape`・匿名関数のシグネチャでは、`-> Type or none` によって「型 `Type` の値、または値なし（`none`）」を返す戻り値形式を宣言できる。`Type or none` は**型ではない**ため、変数型・構造体フィールド型・仮引数型・ポインタ／スライスの要素型としては記述できない。呼び出し側は戻り値をそのまま式として使うことはできず、必ず呼び出し箇所で次のいずれかの構文によって即時解決しなければならない（未処理のまま使用・破棄・無視するとコンパイル時エラー）。
+
+- `let [mut] x [: T] = expr else { ... }`: 値がなければ発散する `else` ブロックを実行する。
+- `let [mut] x [: T] = expr?`: 値がなければ外側関数（`-> U or none` でなければならない）から `return none` で早期返却する。
+- `if let x = expr { ... } [else ...]`: 値があるときのみ `x` を束縛して本体を実行する。
+- `expr or default_expr`: 値があればその値（型 `T`）を返し、なければ `default_expr` を短絡評価する。
+- `return expr`: 外側関数も `-> T or none` の場合、末尾委譲としてそのまま返却できる。
+
+`-> Type or none` の関数に `ensures` 契約がある場合、`ensures` 内の `result` の型は `Type` であり、`ensures` は値を返す `return expr` 時にのみ検査され、`return none` 時は評価されない。
 
 仮引数リストは `;` によって前半のエフェクト仮引数と後半の純粋な仮引数に分離する。`;` がない場合はエフェクトを持たない純粋関数である。
 
@@ -409,7 +434,8 @@ MethodSigDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline Contrac
 式はオペランドに演算子や関数を適用して値の計算または対象の参照を表す。
 
 ```ebnf
-Expression     = BinaryExpr .
+Expression     = OrElseExpr .
+OrElseExpr     = BinaryExpr [ "or" OrElseExpr ] .
 BinaryExpr     = UnaryExpr | BinaryExpr binary_op BinaryExpr .
 UnaryExpr      = PrimaryExpr | unary_op UnaryExpr | NewExpr | KeepExpr .
 NewExpr        = "new" ( "[" [ ExpressionList | Expression ";" Expression ] "]" | Expression ) .
@@ -450,6 +476,7 @@ mul_op         = "*" | "/" | "%" .
 | 3 | `<` `<=` `>` `>=` | 同一整数型（`u8` または `i64`） | `bool` |
 | 2 | `&&` | `bool`（短絡評価） | `bool` |
 | 1 | `\|\|` | `bool`（短絡評価） | `bool` |
+| 0 | `or`（右結合） | 左辺は `T or none`、右辺は `T`（または `T or none`、短絡評価） | `T`（または `T or none`） |
 
 `/` および `%` の右辺は 0 であってはならない。
 
@@ -496,7 +523,7 @@ fn make_val() -> i64* {
 
 - **列挙バリアントの選択**: 列挙型 `T` に対して、ペイロードを持たないバリアント `m` は `T.m` で型 `T` の値を表す。ペイロード型 `P` を持つバリアント `m` は `T.m(expr)` で型 `T` の値を構築する。
 - **フィールド選択**: 構造体型 `S` の式 `x` に対して、`x.field` はフィールド `field` の値を表す。`S*` または `mut S*` に対しては `p->field` で `(*p).field` と等価にフィールドを選択できる。読み取り専用のポインタやスライス（`T*` / `T[]`）の先から読んだ値（`p->field`・`*p`・`a[i]`・`match *h` 等）では、`mut T*` / `mut T[]` は読み取り専用（`T*` / `T[]`）になり、内部に `mut` 参照を含む構造体・列挙型を値として取り出すことはできない（コンパイル時エラー）。
-- **直接選択（操作）**: 型 `T` の式 `x` に対して、`x.f` は操作 `T.f` を、`x.#f` は操作 `T.#f` を選択する。`x.#f` では `x` が更新可能でなければならない。組み込み型 `text` に対しては `len`・`byte`・`eq`・`starts_with`・`ends_with`・`concat`・`to_text` を選択できる。
+- **直接選択（操作）**: 型 `T` の式 `x` に対して、`x.f` は操作 `T.f` を、`x.#f` は操作 `T.#f` を選択する。`x.#f` では `x` が更新可能でなければならない。組み込み型 `text` に対しては `len`・`is_empty`・`byte`・`eq`・`starts_with`・`ends_with`・`contains`・`index_of`・`last_index_of`・`index_byte`・`last_index_byte`・`concat`・`to_text` を選択できる。
 - **参照を介する選択**: ポインタ型 `T*` または `mut T*` の式 `p` に対して、`p->f` は `(*p).f` と、`p->#f` は `(*p).#f` と等価である。`p->#f` は `mut T*` にのみ適用でき、`T*` に適用するとコンパイル時エラーである。
 
 宣言と呼び出しで `#` の有無は一致しなければならない。`p->#f()` において更新対象は `*p` であり、`p` 自身の参照先は変わらない。
@@ -553,7 +580,8 @@ LetStmt = "let" [ "mut" ] identifier [ ":" Type ] "=" Expression .
 ```ebnf
 LetElseStmt = "let" MatchPattern "=" Expression
               ( "else" ( Block | "{" [ newline ] MatchArm { newline MatchArm } [ newline ] "}" )
-              | "?" [ "else" "{" [ newline ] MatchArm { newline MatchArm } [ newline ] "}" ] ) .
+              | "?" [ "else" "{" [ newline ] MatchArm { newline MatchArm } [ newline ] "}" ] )
+            | "let" [ "mut" ] identifier [ ":" Type ] "=" Expression ( "else" Block | "?" ) .
 ```
 
 列挙型の式を単一パターン `MatchPattern` で照合し、一致した場合はペイロード変数を後続の同一ブロックへ束縛する。一致しなかった場合は `else` 側または `?` による早期 `return` を実行する。
@@ -564,6 +592,8 @@ LetElseStmt = "let" MatchPattern "=" Expression
   - `MatchPattern` および任意の `else` 分岐腕（指定する場合はアーム形式のみ・`_` 不可）で処理されなかった残りの全バリアントを、外側関数（または匿名関数）の戻り値列挙型 `Ret` としてそのまま `return` する。
   - 式の型と `Ret` が同じ列挙型であれば値をそのまま返し、異なる列挙型であれば残り各バリアントが `Ret` に同名かつ互換なペイロード型（または共にペイロードなし）で存在しなければならない。1 つでも欠けている場合や、残りバリアントが 0 個で `?` が到達不能な場合、あるいは `Ret` が列挙型でない・外部モジュールの `opaque` / `sealed` 列挙型である場合はコンパイル時エラーとなる。
   - `arena` 内でアリーナ寿命を持つペイロードを `keep` せずに外へ伝播しようとした場合はコンパイル時エラーとなる。早期 `return` 時は通常の `return` 文と同様に `ensures` 事後条件およびアリーナ解放が適用される。
+
+- **欠損あり戻り値形式（`let [mut] x [: T] = expr else { ... }` / `let [mut] x [: T] = expr?`）**: `-> T or none` を返す式を受け取り、値があれば変数 `x`（`_` 指定時は破棄）へ束縛する。`none` の場合、`else { ... }` 形式では発散するブロックを実行し、`?` 形式では外側関数（`-> U or none` でなければならない）から `return none` で早期返却する。
 
 ### 代入文
 
@@ -578,11 +608,12 @@ AssignTarget = "*" UnaryExpr
 ### `if` 文・`if let` 文
 
 ```ebnf
-IfStmt = "if" ( Expression | "let" MatchPattern "=" Expression ) Block [ "else" ( IfStmt | Block ) ] .
+IfStmt = "if" ( Expression | "let" ( MatchPattern | identifier ) "=" Expression ) Block [ "else" ( IfStmt | Block ) ] .
 ```
 
 - 通常の `if` 文では条件式は `bool` 型でなければならない。条件式が `true` なら直後のブロックを、`false` なら `else` 節があればそれを実行する。
 - `if let Pattern = expr { ... }`（および `else if let ...`）では列挙型の式 `expr` が `Pattern` に一致したときにペイロード変数を束縛して直後のブロックを実行し、一致しなければ `else` 節があればそれを実行する。
+- `if let x = expr { ... }`（および `else if let ...`）では `-> T or none` の式 `expr` が値を持つときに `x`（`_` 指定時は破棄）を束縛して直後のブロックを実行し、`none` であれば `else` 節があればそれを実行する。
 
 ### `while` 文
 
@@ -651,12 +682,13 @@ CallStmt = PrimaryExpr .
 ### `return` 文
 
 ```ebnf
-ReturnStmt = "return" [ Expression ] .
+ReturnStmt = "return" [ "none" | Expression ] .
 ```
 
 `return` 文は現在の関数の実行を終了し、呼び出し元に制御を戻す。
 
-- 戻り値のある関数では、戻り値の型と互換な型の式を 1 つ指定しなければならない。
+- 戻り値のある関数（`-> T`）では、戻り値の型と互換な型の式を 1 つ指定しなければならない。
+- 欠損あり戻り値の関数（`-> T or none`）では、`return none`、型 `T` と互換な式、または `-> T or none` を返す式（末尾委譲）を指定できる。
 - 戻り値のない関数では、式を省略しなければならない。
 
 ### 終了文

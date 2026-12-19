@@ -1,27 +1,10 @@
-fn str_contains(hay: text, needle: text) -> bool {
-    let hlen: i64 = hay.len()
-    let nlen: i64 = needle.len()
-    if nlen == 0 {
-        return true
-    }
-    if nlen > hlen {
-        return false
-    }
-    for i in 0..=(hlen - nlen) {
-        if hay[i:].starts_with(needle) {
-            return true
-        }
-    }
-    return false
-}
-
 fn expect_source_err(filename: text, src: text, want: text) {
     match parse_source(filename, src) {
         ParseSourceResult.Ok(_) => {
             assert false, "expected parse_source error '#{want}' for #{filename}"
         }
         ParseSourceResult.Err(d) => {
-            assert str_contains(d.message, want), "got '#{d.message}', want '#{want}'"
+            assert d.message.contains(want), "got '#{d.message}', want '#{want}'"
         }
     }
 }
@@ -32,7 +15,7 @@ fn expect_header_err(filename: text, src: text, want: text) {
             assert false, "expected parse_header error '#{want}' for #{filename}"
         }
         ParseHeaderResult.Err(d) => {
-            assert str_contains(d.message, want), "got '#{d.message}', want '#{want}'"
+            assert d.message.contains(want), "got '#{d.message}', want '#{want}'"
         }
     }
 }
@@ -43,7 +26,7 @@ fn expect_platform_err(filename: text, src: text, want: text) {
             assert false, "expected parse_platform error '#{want}' for #{filename}"
         }
         ParsePlatformResult.Err(d) => {
-            assert str_contains(d.message, want), "got '#{d.message}', want '#{want}'"
+            assert d.message.contains(want), "got '#{d.message}', want '#{want}'"
         }
     }
 }
@@ -54,7 +37,7 @@ fn expect_effect_err(filename: text, src: text, want: text) {
             assert false, "expected parse_effect error '#{want}' for #{filename}"
         }
         ParseEffectResult.Err(d) => {
-            assert str_contains(d.message, want), "got '#{d.message}', want '#{want}'"
+            assert d.message.contains(want), "got '#{d.message}', want '#{want}'"
         }
     }
 }
@@ -86,4 +69,7 @@ test "parser: file kind, platform, header, effect, and syntax errors" {
     expect_source_err("bad.test.bt", "trap \"empty\", \"\" {\n    let _ = 1 / 0\n}\n", "trap expected message cannot be empty")
     expect_source_err("bad.test.bt", "trap \"nul\", \"\\0\" {\n    let _ = 1 / 0\n}\n", "trap expected message cannot contain NUL byte")
     expect_source_err("bad.test.bt", "trap \"nul2\", \"div\\0x\" {\n    let _ = 1 / 0\n}\n", "trap expected message cannot contain NUL byte")
+    expect_source_err("bad.bt", "fn f() -> i64 or foo { return 0 }\n", "expected none")
+    expect_source_err("bad.bt", "fn f() -> i64 or none {\n    let x = g()? else { return none }\n    return x\n}\n", "does not accept 'else'")
+    expect_source_err("bad.bt", "fn f() -> i64 { return g() or { 0 } }\n", "expected expression")
 }

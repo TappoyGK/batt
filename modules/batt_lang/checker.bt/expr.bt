@@ -7,10 +7,15 @@ struct ExprRes {
     typ: Type,
     is_mut: bool,
     depth: i64,
+    is_opt: bool,
 }
 
 fn empty_expr_res() -> ExprRes {
-    return ExprRes { typ: void_type(), is_mut: false, depth: 0 }
+    return ExprRes { typ: void_type(), is_mut: false, depth: 0, is_opt: false }
+}
+
+fn expr_res(typ: Type, is_mut: bool, depth: i64) -> ExprRes {
+    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, is_opt: false }
 }
 
 fn Checker.#read_only_view(pos: diag.Pos, t: Type) -> Type {
@@ -30,10 +35,14 @@ fn Checker.#read_only_view(pos: diag.Pos, t: Type) -> Type {
 }
 
 fn Checker.#check_expr(expr: ast.Expr*) -> ExprRes {
-    return self->#check_expr_expected(expr, false, void_type())
+    return self->#check_expr_expected_opt(expr, false, void_type(), false)
 }
 
 fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> ExprRes {
+    return self->#check_expr_expected_opt(expr, has_exp, exp_t, false)
+}
+
+fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_opt: bool) -> ExprRes {
     match *expr {
         ast.Expr.Ident(e) => {
             if e.name.eq("_") {
@@ -43,7 +52,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
             let vi: i64 = self->lookup_var(e.name)
             if vi >= 0 {
                 let v: VarInfo = self->vars[vi]
-                return ExprRes { typ: v.typ, is_mut: v.is_mut, depth: v.val_depth }
+                return expr_res(v.typ, v.is_mut, v.val_depth)
             }
             let mut fid: i64 = self->find_func_in_list(self->main_func_ids->slice(), e.name)
             if self->cur_mod_idx >= 0 {
@@ -52,7 +61,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
             if fid >= 0 {
                 self->#record_test_call_edge(fid)
                 let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
-                return ExprRes { typ: value_type(ftid), is_mut: false, depth: 0 }
+                return expr_res(value_type(ftid), false, 0)
             }
             self->#fail(e.pos, "undefined variable '#{e.name}'")
             return empty_expr_res()
@@ -66,14 +75,14 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                 self->#fail(pos, "'result' cannot be used in a void function")
                 return empty_expr_res()
             }
-            return ExprRes { typ: self->contract_ret, is_mut: false, depth: 0 }
+            return expr_res(self->contract_ret, false, 0)
         }
         ast.Expr.SelfExpr(pos) => {
             if self->allow_self {
-                return ExprRes { typ: self->self_type, is_mut: false, depth: 0 }
+                return expr_res(self->self_type, false, 0)
             }
             if self->has_method_self {
-                return ExprRes { typ: self->cur_method_self, is_mut: false, depth: 0 }
+                return expr_res(self->cur_method_self, false, 0)
             }
             self->#fail(pos, "'self' is only allowed inside a 'where' predicate or method")
             return empty_expr_res()
@@ -91,25 +100,29 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                         self->#fail(e.pos, "integer literal out of u8 range")
                         return empty_expr_res()
                     }
-                    return ExprRes { typ: value_type(self->u8_id), is_mut: false, depth: 0 }
+                    return expr_res(value_type(self->u8_id), false, 0)
                 }
             }
-            return ExprRes { typ: value_type(self->i64_id), is_mut: false, depth: 0 }
+            return expr_res(value_type(self->i64_id), false, 0)
         }
         ast.Expr.Byte(_) => {
-            return ExprRes { typ: value_type(self->u8_id), is_mut: false, depth: 0 }
+            return expr_res(value_type(self->u8_id), false, 0)
         }
         ast.Expr.Bool(_) => {
-            return ExprRes { typ: value_type(self->bool_id), is_mut: false, depth: 0 }
+            return expr_res(value_type(self->bool_id), false, 0)
         }
         ast.Expr.String(_) => {
-            return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: 0 }
+            return expr_res(value_type(self->text_id), false, 0)
+        }
+        ast.Expr.NoneLit(pos) => {
+            self->#fail(pos, "'none' can only be used in 'return none'")
+            return empty_expr_res()
         }
         ast.Expr.Embed(e) => {
             if e.is_bytes {
-                return ExprRes { typ: Type { is_ptr: false, is_slice: true, is_mut: false, type_id: self->u8_id }, is_mut: false, depth: 0 }
+                return expr_res(Type { is_ptr: false, is_slice: true, is_mut: false, type_id: self->u8_id }, false, 0)
             }
-            return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: 0 }
+            return expr_res(value_type(self->text_id), false, 0)
         }
         ast.Expr.Interp(e) => {
             if self->in_contract {
@@ -161,16 +174,47 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                         self->#fail(ep, "'to_text' used in string interpolation must be pure and take no arguments")
                         return empty_expr_res()
                     }
-                    if !op.sig.has_return || !type_equal(type_underlying(self->types[0:self->type_cnt], op.sig.return_type), value_type(self->text_id)) {
+                    if !op.sig.has_return || op.sig.can_be_none || !type_equal(type_underlying(self->types[0:self->type_cnt], op.sig.return_type), value_type(self->text_id)) {
                         self->#fail(ep, "'to_text' used in string interpolation must return 'text'")
                         return empty_expr_res()
                     }
                 }
             }
-            return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: self->arena_depth }
+            return expr_res(value_type(self->text_id), false, self->arena_depth)
         }
         ast.Expr.Paren(e) => {
-            return self->#check_expr_expected(e.expr, has_exp, exp_t)
+            return self->#check_expr_expected_opt(e.expr, has_exp, exp_t, allow_opt)
+        }
+        ast.Expr.OrElse(e) => {
+            let lr: ExprRes = self->#check_expr_expected_opt(e.expr, has_exp, exp_t, true)
+            if self->has_err { return empty_expr_res() }
+            if !lr.is_opt {
+                self->#fail(e.pos, "'or' requires an optional ('... or none') expression on the left")
+                return empty_expr_res()
+            }
+            let mut rhs_exp: Type = lr.typ
+            if has_exp && type_compatible(self->types[0:self->type_cnt], lr.typ, exp_t) {
+                rhs_exp = exp_t
+            }
+            let rr: ExprRes = self->#check_expr_expected_opt(e.fallback, true, rhs_exp, allow_opt)
+            if self->has_err { return empty_expr_res() }
+            let mut res_t: Type = lr.typ
+            if !type_compatible(self->types[0:self->type_cnt], rr.typ, lr.typ) {
+                if type_compatible(self->types[0:self->type_cnt], lr.typ, rr.typ) {
+                    res_t = rr.typ
+                } else {
+                    self->#fail(e.pos, "type mismatch in 'or' expression: got #{type_str(self->types[0:self->type_cnt], rr.typ)}, want #{type_str(self->types[0:self->type_cnt], lr.typ)}")
+                    return empty_expr_res()
+                }
+            }
+            let mut d: i64 = 0
+            if type_contains_arena_ref(self->types[0:self->type_cnt], res_t) {
+                d = lr.depth
+                if rr.depth > d {
+                    d = rr.depth
+                }
+            }
+            return ExprRes { typ: res_t, is_mut: false, depth: d, is_opt: rr.is_opt }
         }
         ast.Expr.Deref(e) => {
             let r: ExprRes = self->#check_expr(e.expr)
@@ -193,7 +237,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
             if type_contains_arena_ref(self->types[0:self->type_cnt], inner) {
                 d = r.depth
             }
-            return ExprRes { typ: inner, is_mut: r.typ.is_mut, depth: d }
+            return expr_res(inner, r.typ.is_mut, d)
         }
         ast.Expr.Unary(e) => {
             if e.op == token.Kind.Bang {
@@ -204,7 +248,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                     self->#fail(e.pos, "operator '!' requires bool operand")
                     return empty_expr_res()
                 }
-                return ExprRes { typ: bool_t, is_mut: false, depth: 0 }
+                return expr_res(bool_t, false, 0)
             }
             if e.op == token.Kind.Minus {
                 let i64_t: Type = value_type(self->i64_id)
@@ -214,7 +258,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                     self->#fail(e.pos, "unary '-' requires i64 operand")
                     return empty_expr_res()
                 }
-                return ExprRes { typ: i64_t, is_mut: false, depth: 0 }
+                return expr_res(i64_t, false, 0)
             }
             self->#fail(e.pos, "unsupported unary operator")
             return empty_expr_res()
@@ -248,11 +292,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
             if has_exp && exp_t.is_ptr && !exp_t.is_mut {
                 is_mut = false
             }
-            return ExprRes {
-                typ: Type { is_ptr: true, is_slice: false, is_mut: is_mut, type_id: res_tid },
-                is_mut: false,
-                depth: self->arena_depth,
-            }
+            return expr_res(Type { is_ptr: true, is_slice: false, is_mut: is_mut, type_id: res_tid }, false, self->arena_depth)
         }
         ast.Expr.NewSlice(e) => {
             if self->in_contract {
@@ -292,11 +332,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                     if has_elem_exp && type_compatible(self->types[0:self->type_cnt], ir.typ, elem_exp) {
                         elem_tid = elem_exp.type_id
                     }
-                    return ExprRes {
-                        typ: Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_tid },
-                        is_mut: false,
-                        depth: self->arena_depth,
-                    }
+                    return expr_res(Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_tid }, false, self->arena_depth)
                 }
                 ast.OptExpr.None => {
                     if e.elems.len() == 0 {
@@ -304,11 +340,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                             self->#fail(e.pos, "empty 'new []' requires an explicit slice type")
                             return empty_expr_res()
                         }
-                        return ExprRes {
-                            typ: Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_exp.type_id },
-                            is_mut: false,
-                            depth: self->arena_depth,
-                        }
+                        return expr_res(Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_exp.type_id }, false, self->arena_depth)
                     }
                     let first_r: ExprRes = self->#check_expr_expected(new e.elems[0], has_elem_exp, elem_exp)
                     if self->has_err { return empty_expr_res() }
@@ -328,11 +360,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                             return empty_expr_res()
                         }
                     }
-                    return ExprRes {
-                        typ: Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_t.type_id },
-                        is_mut: false,
-                        depth: self->arena_depth,
-                    }
+                    return expr_res(Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_t.type_id }, false, self->arena_depth)
                 }
             }
         }
@@ -351,7 +379,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
             if nd > self->arena_depth - 1 {
                 nd = self->arena_depth - 1
             }
-            return ExprRes { typ: r.typ, is_mut: false, depth: nd }
+            return expr_res(r.typ, false, nd)
         }
         ast.Expr.Index(e) => {
             let xr: ExprRes = self->#check_expr(e.x)
@@ -376,7 +404,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
             if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) {
                 d = xr.depth
             }
-            return ExprRes { typ: elem_t, is_mut: xr.typ.is_mut, depth: d }
+            return expr_res(elem_t, xr.typ.is_mut, d)
         }
         ast.Expr.Slice(e) => {
             let xr: ExprRes = self->#check_expr(e.x)
@@ -403,7 +431,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                     return empty_expr_res()
                 }
             }
-            return ExprRes { typ: xr.typ, is_mut: false, depth: xr.depth }
+            return expr_res(xr.typ, false, xr.depth)
         }
         ast.Expr.StructLit(e) => {
             let tid: i64 = self->#lookup_type(e.pos, e.module_name, e.type_name)
@@ -448,7 +476,7 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
                     return empty_expr_res()
                 }
             }
-            return ExprRes { typ: value_type(tid), is_mut: false, depth: max_d }
+            return expr_res(value_type(tid), false, max_d)
         }
         ast.Expr.Binary(e) => {
             return self->#check_binary_expr(e)
@@ -457,7 +485,12 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
             return self->#check_selector_expr(e)
         }
         ast.Expr.Call(e) => {
-            return self->#check_call(e)
+            let cr: ExprRes = self->#check_call(e)
+            if !self->has_err && cr.is_opt && !allow_opt {
+                self->#fail(e.pos, "optional return value ('... or none') must be handled with 'else', '?', 'if let', or 'or'")
+                return empty_expr_res()
+            }
+            return cr
         }
         ast.Expr.AnonFn(e) => {
             return self->#check_anon_fn(e)
@@ -556,7 +589,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
 
     if self->has_err { return empty_expr_res() }
     let ftid: i64 = self->#intern_fn_type(rsig)
-    return ExprRes { typ: value_type(ftid), is_mut: false, depth: 0 }
+    return expr_res(value_type(ftid), false, 0)
 }
 
 fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
@@ -575,7 +608,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                         if fid >= 0 {
                             self->#record_test_call_edge(fid)
                             let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
-                            return ExprRes { typ: value_type(ftid), is_mut: false, depth: 0 }
+                            return expr_res(value_type(ftid), false, 0)
                         }
                     }
                     let tid: i64 = self->find_local_declared_type(id.name)
@@ -590,7 +623,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                                 self->#fail(e.pos, "unknown enum value")
                                 return empty_expr_res()
                             }
-                            return ExprRes { typ: value_type(resolved_tid), is_mut: false, depth: 0 }
+                            return expr_res(value_type(resolved_tid), false, 0)
                         }
                         if nt.kind == TypeKind.TaggedEnum {
                             let vidx: i64 = find_variant(nt, e.name)
@@ -602,7 +635,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                                 self->#fail(e.pos, "variant requires payload argument")
                                 return empty_expr_res()
                             }
-                            return ExprRes { typ: value_type(resolved_tid), is_mut: false, depth: 0 }
+                            return expr_res(value_type(resolved_tid), false, 0)
                         }
                     }
                 }
@@ -632,7 +665,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                                         self->#fail(e.pos, "unknown enum value")
                                         return empty_expr_res()
                                     }
-                                    return ExprRes { typ: value_type(tid), is_mut: false, depth: 0 }
+                                    return expr_res(value_type(tid), false, 0)
                                 }
                                 if nt.kind == TypeKind.TaggedEnum {
                                     let vidx: i64 = find_variant(nt, e.name)
@@ -644,7 +677,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                                         self->#fail(e.pos, "variant requires payload argument")
                                         return empty_expr_res()
                                     }
-                                    return ExprRes { typ: value_type(tid), is_mut: false, depth: 0 }
+                                    return expr_res(value_type(tid), false, 0)
                                 }
                             }
                         }
@@ -688,7 +721,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
         if type_contains_arena_ref(self->types[0:self->type_cnt], ft) {
             d = xr.depth
         }
-        return ExprRes { typ: ft, is_mut: xr.typ.is_mut, depth: d }
+        return expr_res(ft, xr.typ.is_mut, d)
     }
     if xr.typ.is_ptr || xr.typ.is_slice || xr.typ.type_id < 0 {
         self->#fail(e.pos, "field access requires struct value or '->'")
@@ -714,7 +747,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
     if type_contains_arena_ref(self->types[0:self->type_cnt], ft) {
         d = xr.depth
     }
-    return ExprRes { typ: ft, is_mut: xr.is_mut, depth: d }
+    return expr_res(ft, xr.is_mut, d)
 }
 
 fn Checker.#check_binary_expr(e: ast.BinaryExpr) -> ExprRes {
@@ -728,7 +761,7 @@ fn Checker.#check_binary_expr(e: ast.BinaryExpr) -> ExprRes {
             self->#fail(e.pos, "logical operator requires bool operands")
             return empty_expr_res()
         }
-        return ExprRes { typ: bool_t, is_mut: false, depth: 0 }
+        return expr_res(bool_t, false, 0)
     }
 
     let lr: ExprRes = self->#check_expr(e.left)
@@ -748,14 +781,14 @@ fn Checker.#check_binary_expr(e: ast.BinaryExpr) -> ExprRes {
             self->#fail(e.pos, "arithmetic operator requires integer operands")
             return empty_expr_res()
         }
-        return ExprRes { typ: lu, is_mut: false, depth: 0 }
+        return expr_res(lu, false, 0)
     }
     if e.op == token.Kind.Lt || e.op == token.Kind.Le || e.op == token.Kind.Gt || e.op == token.Kind.Ge {
         if !type_is_int(self->types[0:self->type_cnt], lu) {
             self->#fail(e.pos, "ordering operator requires integer operands")
             return empty_expr_res()
         }
-        return ExprRes { typ: bool_t, is_mut: false, depth: 0 }
+        return expr_res(bool_t, false, 0)
     }
     if e.op == token.Kind.Eq || e.op == token.Kind.Neq {
         if lu.is_ptr || lu.is_slice || lu.type_id < 0 {
@@ -767,7 +800,7 @@ fn Checker.#check_binary_expr(e: ast.BinaryExpr) -> ExprRes {
             self->#fail(e.pos, "operator == is not supported for type #{self->types[lu.type_id].name}")
             return empty_expr_res()
         }
-        return ExprRes { typ: bool_t, is_mut: false, depth: 0 }
+        return expr_res(bool_t, false, 0)
     }
     self->#fail(e.pos, "unsupported binary operator")
     return empty_expr_res()
@@ -876,7 +909,7 @@ fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Exp
     if !type_contains_arena_ref(self->types[0:self->type_cnt], res_t) {
         d = 0
     }
-    return ExprRes { typ: res_t, is_mut: false, depth: d }
+    return expr_res(res_t, false, d)
 }
 
 fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee_t: Type) -> ExprRes {
@@ -903,7 +936,7 @@ fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee
     if type_contains_arena_ref(self->types[0:self->type_cnt], sig.return_type) {
         d = self->arena_depth
     }
-    return ExprRes { typ: sig.return_type, is_mut: false, depth: d }
+    return ExprRes { typ: sig.return_type, is_mut: false, depth: d, is_opt: sig.can_be_none }
 }
 
 fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
@@ -936,7 +969,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             if type_contains_arena_ref(self->types[0:self->type_cnt], fi.sig.return_type) {
                 d = self->arena_depth
             }
-            return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d }
+            return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, is_opt: fi.sig.can_be_none }
         }
         ast.Expr.Selector(sel) => {
             // 1. Module function call: mod.fn(...) or Enum.Variant(...) or mod.Enum.Variant(...)
@@ -966,7 +999,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                                 if type_contains_arena_ref(self->types[0:self->type_cnt], fi.sig.return_type) {
                                     d = self->arena_depth
                                 }
-                                return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d }
+                                return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, is_opt: fi.sig.can_be_none }
                             }
                             let mut tid: i64 = self->find_local_declared_type(id.name)
                             if tid < 0 && self->cur_allow_platform {
@@ -1013,14 +1046,37 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         self->#fail(call.pos, "slice .len() takes no arguments")
                         return empty_expr_res()
                     }
-                    return ExprRes { typ: value_type(self->i64_id), is_mut: false, depth: 0 }
+                    return expr_res(value_type(self->i64_id), false, 0)
+                }
+                if sel.name.eq("is_empty") && !sel.mutate {
+                    if call.has_semi || call.effect_args.len() != 0 || call.pure_args.len() != 0 {
+                        self->#fail(call.pos, "slice .is_empty() takes no arguments")
+                        return empty_expr_res()
+                    }
+                    return expr_res(value_type(self->bool_id), false, 0)
+                }
+                if (sel.name.eq("first") || sel.name.eq("last")) && !sel.mutate {
+                    if call.has_semi || call.effect_args.len() != 0 || call.pure_args.len() != 0 {
+                        self->#fail(call.pos, "slice .#{sel.name}() takes no arguments")
+                        return empty_expr_res()
+                    }
+                    let mut elem_t: Type = value_type(recv.typ.type_id)
+                    if !recv.typ.is_mut {
+                        elem_t = self->#read_only_view(sel.pos, elem_t)
+                        if self->has_err { return empty_expr_res() }
+                    }
+                    let mut d: i64 = 0
+                    if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) {
+                        d = recv.depth
+                    }
+                    return ExprRes { typ: elem_t, is_mut: false, depth: d, is_opt: true }
                 }
                 if sel.name.eq("to_text") && !sel.mutate && self->types[underlying_id(self->types[0:self->type_cnt], recv.typ.type_id)].kind == TypeKind.U8 {
                     if call.has_semi || call.effect_args.len() != 0 || call.pure_args.len() != 0 {
                         self->#fail(call.pos, "u8[].to_text() takes no arguments")
                         return empty_expr_res()
                     }
-                    return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: self->arena_depth }
+                    return expr_res(value_type(self->text_id), false, self->arena_depth)
                 }
                 if sel.name.eq("inspect") {
                     if sel.mutate {
@@ -1041,7 +1097,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         self->#fail(sel.pos, "'.inspect()' is not supported for slices of opaque or sealed types")
                         return empty_expr_res()
                     }
-                    return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: self->arena_depth }
+                    return expr_res(value_type(self->text_id), false, self->arena_depth)
                 }
                 self->#fail(sel.pos, "unknown slice operation")
                 return empty_expr_res()
@@ -1081,7 +1137,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     self->#fail(call.pos, "'.inspect()' takes no arguments")
                     return empty_expr_res()
                 }
-                return ExprRes { typ: value_type(self->text_id), is_mut: false, depth: self->arena_depth }
+                return expr_res(value_type(self->text_id), false, self->arena_depth)
             }
             if self->in_contract && nt.kind == TypeKind.Effect {
                 self->#fail(sel.pos, "effect operation cannot be called inside a contract")
@@ -1149,7 +1205,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             if type_contains_arena_ref(self->types[0:self->type_cnt], op.sig.return_type) {
                 d = self->arena_depth
             }
-            return ExprRes { typ: op.sig.return_type, is_mut: false, depth: d }
+            return ExprRes { typ: op.sig.return_type, is_mut: false, depth: d, is_opt: op.sig.can_be_none }
         }
         _ => {
             let cr: ExprRes = self->#check_expr(call.callee)

@@ -2,23 +2,6 @@ platform sys
 use util.strbuf as sb
 use util.list(T = text) as text_list
 
-impl fn str_contains(hay: text, needle: text) -> bool {
-    let hlen: i64 = hay.len()
-    let nlen: i64 = needle.len()
-    if nlen == 0 {
-        return true
-    }
-    if nlen > hlen {
-        return false
-    }
-    for i in 0..=(hlen - nlen) {
-        if hay[i:].starts_with(needle) {
-            return true
-        }
-    }
-    return false
-}
-
 impl fn trim_trailing_nl(s: text) -> text {
     let mut end: i64 = s.len()
     while end > 0 && (s.byte(end - 1) == '\n' || s.byte(end - 1) == '\r') {
@@ -59,7 +42,7 @@ impl fn Ctx.#assert_eq(cli: mut cli.Cli*; name: text, got: text, want: text) {
 }
 
 impl fn Ctx.#assert_contains(cli: mut cli.Cli*; name: text, got: text, sub: text) {
-    if str_contains(got, sub) {
+    if got.contains(sub) {
         self->#pass(#cli; name)
     } else {
         self->#fail(#cli; name, "output [#{got}] does not contain [#{sub}]")
@@ -67,7 +50,7 @@ impl fn Ctx.#assert_contains(cli: mut cli.Cli*; name: text, got: text, sub: text
 }
 
 impl fn Ctx.#assert_not_contains(cli: mut cli.Cli*; name: text, got: text, sub: text) {
-    if !str_contains(got, sub) {
+    if !got.contains(sub) {
         self->#pass(#cli; name)
     } else {
         self->#fail(#cli; name, "output unexpectedly contains [#{sub}]")

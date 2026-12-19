@@ -87,6 +87,8 @@ typedef enum batt_m_batt_lang__token_Kind : int32_t {
     batt_m_batt_lang__token_Kind_DotDotEq = 80,
     batt_m_batt_lang__token_Kind_Question = 81,
     batt_m_batt_lang__token_Kind_Trap = 82,
+    batt_m_batt_lang__token_Kind_OrKw = 83,
+    batt_m_batt_lang__token_Kind_None = 84,
 } batt_m_batt_lang__token_Kind;
 BATT_DECLARE_SLICE(m_batt_lang__token_Token, batt_m_batt_lang__token_Token)
 BATT_DECLARE_SLICE(m_batt_lang__token_Kind, batt_m_batt_lang__token_Kind)

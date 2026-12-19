@@ -246,6 +246,55 @@ fn Checker.#check_if_stmt(s: ast.IfStmt) {
 }
 
 fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
+    if s.is_opt {
+        let target: ExprRes = self->#check_expr_expected_opt(s.value, false, void_type(), true)
+        if self->has_err { return }
+        if !target.is_opt {
+            self->#fail(ast.expr_pos(*s.value), "if let binding requires an optional ('... or none') expression")
+            return
+        }
+        self->#push_scope()
+        if !s.pattern.bind_name.eq("_") {
+            let mut bd: i64 = 0
+            if type_contains_arena_ref(self->types[0:self->type_cnt], target.typ) {
+                bd = target.depth
+            }
+            self->#declare_var(s.pattern.pos, VarInfo {
+                name: s.pattern.bind_name,
+                typ: target.typ,
+                is_mut: false,
+                is_param: false,
+                decl_depth: self->arena_depth,
+                val_depth: bd,
+                scope_level: self->scope_level,
+            })
+            if self->has_err {
+                self->#pop_scope()
+                return
+            }
+        }
+        for st in s.then_block->stmts {
+            self->#check_stmt(st)
+            if self->has_err {
+                self->#pop_scope()
+                return
+            }
+        }
+        self->#pop_scope()
+        match s.else_branch {
+            ast.ElseBranch.None => {}
+            ast.ElseBranch.ElseIf(ei) => {
+                self->#check_if_stmt(*ei)
+            }
+            ast.ElseBranch.ElseIfLet(eil) => {
+                self->#check_if_let_stmt(*eil)
+            }
+            ast.ElseBranch.ElseBlock(eb) => {
+                self->#check_block(eb)
+            }
+        }
+        return
+    }
     let target: ExprRes = self->#check_expr(s.value)
     if self->has_err { return }
     if target.typ.is_ptr || target.typ.is_slice || target.typ.type_id < 0 {
@@ -358,7 +407,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(id.pos, "cannot assign to immutable variable '#{id.name}'")
                 return empty_expr_res()
             }
-            return ExprRes { typ: v.typ, is_mut: true, depth: v.decl_depth }
+            return expr_res(v.typ, true, v.decl_depth)
         }
         ast.Expr.Selector(sel) => {
             if sel.mutate {
@@ -387,7 +436,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                     self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
                     return empty_expr_res()
                 }
-                return ExprRes { typ: nt.fields[fidx].typ, is_mut: true, depth: xr.depth }
+                return expr_res(nt.fields[fidx].typ, true, xr.depth)
             }
             let base: ExprRes = self->#check_lvalue_expr(sel.x)
             if self->has_err { return empty_expr_res() }
@@ -410,7 +459,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
                 return empty_expr_res()
             }
-            return ExprRes { typ: nt.fields[fidx].typ, is_mut: true, depth: base.depth }
+            return expr_res(nt.fields[fidx].typ, true, base.depth)
         }
         ast.Expr.Index(ix) => {
             let xr: ExprRes = self->#check_expr(ix.x)
@@ -426,7 +475,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(ast.expr_pos(*ix.index), "slice index must be i64")
                 return empty_expr_res()
             }
-            return ExprRes { typ: value_type(xr.typ.type_id), is_mut: true, depth: xr.depth }
+            return expr_res(value_type(xr.typ.type_id), true, xr.depth)
         }
         ast.Expr.Deref(de) => {
             let xr: ExprRes = self->#check_expr(de.expr)
@@ -440,7 +489,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(de.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' outside module '#{self->types[du].module_name}'")
                 return empty_expr_res()
             }
-            return ExprRes { typ: value_type(xr.typ.type_id), is_mut: true, depth: xr.depth }
+            return expr_res(value_type(xr.typ.type_id), true, xr.depth)
         }
         _ => {
             self->#fail(ast.expr_pos(*e), "invalid assignment target")
@@ -450,6 +499,70 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
 }
 
 fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
+    if s.is_opt {
+        if s.pattern.bind_name.eq("_") && s.opt_is_mut {
+            self->#fail(s.pos, "cannot use 'mut' with blank identifier '_'")
+            return
+        }
+        let mut has_exp: bool = false
+        let mut exp_t: Type = void_type()
+        if let ast.OptTypeExpr.Some(te) = s.opt_typ {
+            exp_t = self->#resolve_type(te)
+            if self->has_err { return }
+            has_exp = true
+        }
+        let target: ExprRes = self->#check_expr_expected_opt(s.value, has_exp, exp_t, true)
+        if self->has_err { return }
+        if !target.is_opt {
+            if s.propagate {
+                self->#fail(ast.expr_pos(*s.value), "'?' requires an optional ('... or none') expression")
+            } else {
+                self->#fail(ast.expr_pos(*s.value), "let ... else requires an optional ('... or none') expression")
+            }
+            return
+        }
+        let mut final_t: Type = target.typ
+        if has_exp {
+            if !type_compatible(self->types[0:self->type_cnt], target.typ, exp_t) {
+                self->#fail(s.pos, "variable '#{s.pattern.bind_name}' type mismatch: got #{type_str(self->types[0:self->type_cnt], target.typ)}, want #{type_str(self->types[0:self->type_cnt], exp_t)}")
+                return
+            }
+            final_t = exp_t
+        }
+        if s.propagate {
+            let mut cur_sig: ResolvedSig = self->funcs[self->cur_func_id].sig
+            if self->in_anon_fn {
+                cur_sig = self->anon_sig
+            }
+            if !cur_sig.can_be_none {
+                self->#fail(s.pos, "cannot use '?' in a function that does not return '... or none'")
+                return
+            }
+        } else {
+            self->#check_block(s.else_block)
+            if self->has_err { return }
+            if !ends_with_diverging(s.else_block->stmts) {
+                self->#fail(s.else_block->pos, "let ... else block must diverge (return, break, or continue)")
+                return
+            }
+        }
+        if !s.pattern.bind_name.eq("_") {
+            let mut vd: i64 = 0
+            if type_contains_arena_ref(self->types[0:self->type_cnt], final_t) {
+                vd = target.depth
+            }
+            self->#declare_var(s.pattern.pos, VarInfo {
+                name: s.pattern.bind_name,
+                typ: final_t,
+                is_mut: s.opt_is_mut,
+                is_param: false,
+                decl_depth: self->arena_depth,
+                val_depth: vd,
+                scope_level: self->scope_level,
+            })
+        }
+        return
+    }
     let target: ExprRes = self->#check_expr(s.value)
     if self->has_err { return }
     if target.typ.is_ptr || target.typ.is_slice || target.typ.type_id < 0 {
@@ -1219,7 +1332,9 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
         ast.Stmt.Call(s) => {
             if let ast.Expr.Call(ce) = *s.expr {
                 let cr: ExprRes = self->#check_call(ce)
-                if !self->has_err && cr.typ.type_id >= 0 {
+                if !self->has_err && cr.is_opt {
+                    self->#fail(s.pos, "optional return value ('... or none') cannot be ignored (handle with 'else', '?', 'if let', or 'or')")
+                } else if !self->has_err && cr.typ.type_id >= 0 {
                     self->#fail(s.pos, "return value of type #{type_str(self->types[0:self->type_cnt], cr.typ)} cannot be ignored (use 'let _ = ...' to discard)")
                 }
             } else {
@@ -1269,7 +1384,13 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     self->#fail(s.pos, "missing return value")
                 }
                 ast.OptExpr.Some(val_expr) => {
-                    let vr: ExprRes = self->#check_expr_expected(val_expr, true, cur_sig.return_type)
+                    if let ast.Expr.NoneLit(npos) = *val_expr {
+                        if !cur_sig.can_be_none {
+                            self->#fail(npos, "cannot return 'none' from a function that does not return '... or none'")
+                        }
+                        return
+                    }
+                    let vr: ExprRes = self->#check_expr_expected_opt(val_expr, true, cur_sig.return_type, cur_sig.can_be_none)
                     if self->has_err { return }
                     if !type_compatible(self->types[0:self->type_cnt], vr.typ, cur_sig.return_type) {
                         self->#fail(s.pos, "return type mismatch: got #{type_str(self->types[0:self->type_cnt], vr.typ)}, want #{type_str(self->types[0:self->type_cnt], cur_sig.return_type)}")
