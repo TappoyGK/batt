@@ -845,10 +845,10 @@ static bool batt_m_batt_lang__lexer_fn_has_prefix_at(batt_arena *, batt_text src
         return false;
     }
     {
-        batt_text _batt_it_1 = prefix;
-        for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1.len; _batt_i_1++) {
-            int64_t k = (int64_t)_batt_i_1;
-            uint8_t ch = _batt_it_1.ptr[_batt_i_1];
+        batt_text _batt_it_0 = prefix;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
+            int64_t k = (int64_t)_batt_i_0;
+            uint8_t ch = _batt_it_0.ptr[_batt_i_0];
             if (batt_text_byte(src, batt_add_i64(pos, k)) != ch) {
                 return false;
             }
@@ -1263,8 +1263,8 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_multil
         }
         int64_t step = _batt_call_fn_batt_m_batt_lang__lexer_fn_utf8_seq_len(arena, src, i, __FILE__, __LINE__);
         {
-            int64_t _batt_e_2 = step;
-            for (int64_t k = INT64_C(0); k < _batt_e_2; k++) {
+            int64_t _batt_e_0 = step;
+            for (int64_t k = INT64_C(0); k < _batt_e_0; k++) {
                 batt_m_util__strbuf_StrBuf_push_byte(arena, b, batt_text_byte(src, batt_add_i64(i, k)));
             }
         }
@@ -1320,8 +1320,8 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_string
         }
         int64_t step = _batt_call_fn_batt_m_batt_lang__lexer_fn_utf8_seq_len(arena, src, i, __FILE__, __LINE__);
         {
-            int64_t _batt_e_3 = step;
-            for (int64_t k = INT64_C(0); k < _batt_e_3; k++) {
+            int64_t _batt_e_0 = step;
+            for (int64_t k = INT64_C(0); k < _batt_e_0; k++) {
                 batt_m_util__strbuf_StrBuf_push_byte(arena, b, batt_text_byte(src, batt_add_i64(i, k)));
             }
         }

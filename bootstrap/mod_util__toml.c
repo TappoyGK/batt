@@ -149,10 +149,10 @@ static batt_text batt_m_util__toml_fn_strip_comment(batt_arena *, batt_text line
     bool in_str = false;
     bool escaped = false;
     {
-        batt_text _batt_it_3 = line;
-        for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3.len; _batt_i_3++) {
-            int64_t i = (int64_t)_batt_i_3;
-            uint8_t ch = _batt_it_3.ptr[_batt_i_3];
+        batt_text _batt_it_0 = line;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
+            int64_t i = (int64_t)_batt_i_0;
+            uint8_t ch = _batt_it_0.ptr[_batt_i_0];
             if (in_str) {
                 if (escaped) {
                     escaped = false;
@@ -214,11 +214,11 @@ static batt_m_util__toml_StrParseResult batt_m_util__toml_fn_parse_string_at(bat
 }
 
 static batt_m_util__toml_StrParseResult batt_m_util__toml_fn_parse_string_exact(batt_arena *arena, batt_text val) {
-    batt_m_util__toml_StrParseResult _batt_m_4 = batt_m_util__toml_fn_parse_string_at(arena, val, INT64_C(0));
-    if (_batt_m_4.tag != batt_m_util__toml_StrParseResult_tag_Ok) {
-        return _batt_m_4;
+    batt_m_util__toml_StrParseResult _batt_m_0 = batt_m_util__toml_fn_parse_string_at(arena, val, INT64_C(0));
+    if (_batt_m_0.tag != batt_m_util__toml_StrParseResult_tag_Ok) {
+        return _batt_m_0;
     }
-    batt_m_util__toml_StrParsed parsed = _batt_m_4.data.Ok;
+    batt_m_util__toml_StrParsed parsed = _batt_m_0.data.Ok;
     batt_text rest = batt_m_util__strbuf_text_trim(arena, batt_text_sub(val, parsed.next_pos, false, INT64_C(0)));
     if (batt_text_len(rest) > INT64_C(0)) {
         return (batt_m_util__toml_StrParseResult){ .tag = batt_m_util__toml_StrParseResult_tag_Err, .data = { .Err = BATT_TEXT("unexpected trailing characters after string") } };
@@ -246,11 +246,11 @@ static batt_m_util__toml_ListParseResult batt_m_util__toml_fn_parse_string_list(
         if (i >= m) {
             break;
         }
-        batt_m_util__toml_StrParseResult _batt_m_5 = batt_m_util__toml_fn_parse_string_at(arena, inner, i);
-        if (_batt_m_5.tag != batt_m_util__toml_StrParseResult_tag_Ok) {
-            return (batt_m_util__toml_ListParseResult){ .tag = batt_m_util__toml_ListParseResult_tag_Err, .data = { .Err = _batt_m_5.data.Err } };
+        batt_m_util__toml_StrParseResult _batt_m_0 = batt_m_util__toml_fn_parse_string_at(arena, inner, i);
+        if (_batt_m_0.tag != batt_m_util__toml_StrParseResult_tag_Ok) {
+            return (batt_m_util__toml_ListParseResult){ .tag = batt_m_util__toml_ListParseResult_tag_Err, .data = { .Err = _batt_m_0.data.Err } };
         }
-        batt_m_util__toml_StrParsed parsed = _batt_m_5.data.Ok;
+        batt_m_util__toml_StrParsed parsed = _batt_m_0.data.Ok;
         batt_m_util__list__T_text_List_push(arena, &items, parsed.value);
         i = parsed.next_pos;
         while ((i < m) && batt_m_util__toml_fn_is_ws(arena, batt_text_byte(inner, i))) {

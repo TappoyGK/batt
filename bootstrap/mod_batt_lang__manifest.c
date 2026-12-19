@@ -499,14 +499,14 @@ batt_m_batt_lang__manifest_ManifestResult batt_m_batt_lang__manifest_parse_manif
 
 batt_m_batt_lang__manifest_GraphResult batt_m_batt_lang__manifest_build_graph(batt_arena *arena, batt_m_batt_lang__manifest_Manifest root, batt_slice_m_batt_lang__manifest_Manifest pkgs) {
     {
-        batt_m_batt_lang__manifest_PackageKind _batt_m_15 = root.kind;
-        switch (_batt_m_15.tag) {
+        batt_m_batt_lang__manifest_PackageKind _batt_m_0 = root.kind;
+        switch (_batt_m_0.tag) {
         case batt_m_batt_lang__manifest_PackageKind_tag_App: {
             bool found_direct = false;
             {
-                batt_slice_m_batt_lang__manifest_DepEntry _batt_it_16 = root.deps;
-                for (size_t _batt_i_16 = 0; _batt_i_16 < _batt_it_16.len; _batt_i_16++) {
-                    batt_m_batt_lang__manifest_DepEntry dep = _batt_it_16.ptr[_batt_i_16];
+                batt_slice_m_batt_lang__manifest_DepEntry _batt_it_1 = root.deps;
+                for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1.len; _batt_i_1++) {
+                    batt_m_batt_lang__manifest_DepEntry dep = _batt_it_1.ptr[_batt_i_1];
                     if (batt_text_eq(dep.name, root.platform_name)) {
                         found_direct = true;
                         break;
@@ -518,8 +518,8 @@ batt_m_batt_lang__manifest_GraphResult batt_m_batt_lang__manifest_build_graph(ba
             }
             int64_t pidx = batt_m_batt_lang__manifest_fn_find_pkg_idx(arena, pkgs, (int64_t)pkgs.len, root.platform_name);
             batt_m_batt_lang__manifest_Manifest plat = _batt_slice_get_m_batt_lang__manifest_Manifest(pkgs, pidx, __FILE__, __LINE__);
-            batt_m_batt_lang__manifest_PackageKind _batt_m_17 = plat.kind;
-            if (_batt_m_17.tag != batt_m_batt_lang__manifest_PackageKind_tag_Platform) {
+            batt_m_batt_lang__manifest_PackageKind _batt_m_2 = plat.kind;
+            if (_batt_m_2.tag != batt_m_batt_lang__manifest_PackageKind_tag_Platform) {
                 return (batt_m_batt_lang__manifest_GraphResult){ .tag = batt_m_batt_lang__manifest_GraphResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, batt_m_util__strbuf_path_join(arena, plat.dir, BATT_TEXT("batt.toml")), INT64_C(0), INT64_C(0), __FILE__, __LINE__), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("dependency '"), root.platform_name, BATT_TEXT("' is not a platform package") }, 3)) } };
             }
             return (batt_m_batt_lang__manifest_GraphResult){ .tag = batt_m_batt_lang__manifest_GraphResult_tag_Ok, .data = { .Ok = _batt_new_m_batt_lang__manifest_PackageGraph(arena, (batt_m_batt_lang__manifest_PackageGraph){ .root_pkg = root, .has_plat = true, .plat_pkg = plat, .pkgs = pkgs }) } };
@@ -544,9 +544,9 @@ batt_m_batt_lang__manifest_BuildConfig batt_m_batt_lang__manifest_effective_buil
     batt_slice_text cflags = m.build.cflags;
     batt_slice_text ldflags = m.build.ldflags;
     {
-        batt_slice_m_batt_lang__manifest_OsBuildEntry _batt_it_18 = m.build_os;
-        for (size_t _batt_i_18 = 0; _batt_i_18 < _batt_it_18.len; _batt_i_18++) {
-            batt_m_batt_lang__manifest_OsBuildEntry os_entry = _batt_it_18.ptr[_batt_i_18];
+        batt_slice_m_batt_lang__manifest_OsBuildEntry _batt_it_0 = m.build_os;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
+            batt_m_batt_lang__manifest_OsBuildEntry os_entry = _batt_it_0.ptr[_batt_i_0];
             if (batt_text_eq(os_entry.os_name, os_key)) {
                 pkg = batt_m_batt_lang__manifest_concat_text_slices(arena, pkg, os_entry.config.pkg_config);
                 cflags = batt_m_batt_lang__manifest_concat_text_slices(arena, cflags, os_entry.config.cflags);
@@ -585,18 +585,18 @@ batt_slice_text batt_m_batt_lang__manifest_concat_text_slices(batt_arena *arena,
     }
     batt_mut_slice_text out = _batt_new_slice_fill_text(arena, BATT_TEXT(""), total, __FILE__, __LINE__);
     {
-        batt_slice_text _batt_it_19 = a;
-        for (size_t _batt_i_19 = 0; _batt_i_19 < _batt_it_19.len; _batt_i_19++) {
-            int64_t i = (int64_t)_batt_i_19;
-            batt_text s = _batt_it_19.ptr[_batt_i_19];
+        batt_slice_text _batt_it_0 = a;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
+            int64_t i = (int64_t)_batt_i_0;
+            batt_text s = _batt_it_0.ptr[_batt_i_0];
             _batt_mut_slice_set_text(out, i, s, __FILE__, __LINE__);
         }
     }
     {
-        batt_slice_text _batt_it_20 = b;
-        for (size_t _batt_i_20 = 0; _batt_i_20 < _batt_it_20.len; _batt_i_20++) {
-            int64_t j = (int64_t)_batt_i_20;
-            batt_text s = _batt_it_20.ptr[_batt_i_20];
+        batt_slice_text _batt_it_1 = b;
+        for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1.len; _batt_i_1++) {
+            int64_t j = (int64_t)_batt_i_1;
+            batt_text s = _batt_it_1.ptr[_batt_i_1];
             _batt_mut_slice_set_text(out, batt_add_i64((int64_t)a.len, j), s, __FILE__, __LINE__);
         }
     }
@@ -619,10 +619,10 @@ batt_slice_text batt_m_batt_lang__manifest_impl_paths(batt_arena *arena, batt_m_
     }
     batt_mut_slice_text out = _batt_new_slice_fill_text(arena, BATT_TEXT(""), n, __FILE__, __LINE__);
     {
-        batt_slice_text _batt_it_21 = m.impl_files;
-        for (size_t _batt_i_21 = 0; _batt_i_21 < _batt_it_21.len; _batt_i_21++) {
-            int64_t i = (int64_t)_batt_i_21;
-            batt_text f = _batt_it_21.ptr[_batt_i_21];
+        batt_slice_text _batt_it_0 = m.impl_files;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
+            int64_t i = (int64_t)_batt_i_0;
+            batt_text f = _batt_it_0.ptr[_batt_i_0];
             _batt_mut_slice_set_text(out, i, batt_m_util__strbuf_path_join(arena, m.dir, f), __FILE__, __LINE__);
         }
     }
@@ -639,11 +639,11 @@ static batt_m_batt_lang__manifest_BuildConfig batt_m_batt_lang__manifest_fn_empt
 }
 
 static batt_m_util__diag_Diag batt_m_batt_lang__manifest_BuildConfig_apply_key(batt_arena *arena, batt_m_batt_lang__manifest_BuildConfig *self, batt_text filename, int64_t line, batt_text key, batt_m_util__toml_Value val) {
-    batt_m_util__toml_Value _batt_m_22 = val;
-    if (_batt_m_22.tag != batt_m_util__toml_Value_tag_StrList) {
+    batt_m_util__toml_Value _batt_m_0 = val;
+    if (_batt_m_0.tag != batt_m_util__toml_Value_tag_StrList) {
         return batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, line, INT64_C(0), __FILE__, __LINE__), batt_text_join(arena, (const batt_text[]){ key, BATT_TEXT(": expected string array") }, 2));
     }
-    batt_slice_text arr = _batt_m_22.data.StrList;
+    batt_slice_text arr = _batt_m_0.data.StrList;
     if (batt_text_eq(key, BATT_TEXT("pkg_config"))) {
         self->pkg_config = arr;
         return batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT(""));
@@ -661,10 +661,10 @@ static batt_m_util__diag_Diag batt_m_batt_lang__manifest_BuildConfig_apply_key(b
 
 static int64_t batt_m_batt_lang__manifest_fn_find_pkg_idx(batt_arena *, batt_slice_m_batt_lang__manifest_Manifest pkgs, int64_t cnt, batt_text name) {
     {
-        batt_slice_m_batt_lang__manifest_Manifest _batt_it_23 = _batt_slice_sub_m_batt_lang__manifest_Manifest(pkgs, INT64_C(0), true, cnt, __FILE__, __LINE__);
-        for (size_t _batt_i_23 = 0; _batt_i_23 < _batt_it_23.len; _batt_i_23++) {
-            int64_t i = (int64_t)_batt_i_23;
-            batt_m_batt_lang__manifest_Manifest p = _batt_it_23.ptr[_batt_i_23];
+        batt_slice_m_batt_lang__manifest_Manifest _batt_it_0 = _batt_slice_sub_m_batt_lang__manifest_Manifest(pkgs, INT64_C(0), true, cnt, __FILE__, __LINE__);
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
+            int64_t i = (int64_t)_batt_i_0;
+            batt_m_batt_lang__manifest_Manifest p = _batt_it_0.ptr[_batt_i_0];
             if (batt_text_eq(p.name, name)) {
                 return i;
             }

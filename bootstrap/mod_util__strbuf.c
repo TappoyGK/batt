@@ -165,9 +165,9 @@ void batt_m_util__strbuf_StrBuf_push_i64(batt_arena *arena, batt_m_util__strbuf_
 
 void batt_m_util__strbuf_StrBuf_push_c_escaped(batt_arena *arena, batt_m_util__strbuf_StrBuf *self, batt_text s) {
     {
-        batt_text _batt_it_1 = s;
-        for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1.len; _batt_i_1++) {
-            uint8_t ch = _batt_it_1.ptr[_batt_i_1];
+        batt_text _batt_it_0 = s;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
+            uint8_t ch = _batt_it_0.ptr[_batt_i_0];
             if (ch == (uint8_t)92) {
                 batt_m_util__strbuf_StrBuf_push_byte(arena, self, (uint8_t)92);
                 batt_m_util__strbuf_StrBuf_push_byte(arena, self, (uint8_t)92);
@@ -233,10 +233,10 @@ batt_text batt_m_util__strbuf_text_trim(batt_arena *arena, batt_text s) {
 
 int64_t batt_m_util__strbuf_text_index_byte(batt_arena *, batt_text s, uint8_t b) {
     {
-        batt_text _batt_it_2 = s;
-        for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2.len; _batt_i_2++) {
-            int64_t i = (int64_t)_batt_i_2;
-            uint8_t ch = _batt_it_2.ptr[_batt_i_2];
+        batt_text _batt_it_0 = s;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
+            int64_t i = (int64_t)_batt_i_0;
+            uint8_t ch = _batt_it_0.ptr[_batt_i_0];
             if (ch == b) {
                 {
                     int64_t _batt_result = i;
@@ -338,8 +338,8 @@ static void batt_m_util__strbuf_fn_ensure_cap(batt_arena *arena, batt_m_util__st
     }
     batt_mut_slice_u8 next_data = _batt_new_slice_fill_u8(arena, (uint8_t)0, next_cap, __FILE__, __LINE__);
     {
-        int64_t _batt_e_3 = b->used;
-        for (int64_t i = INT64_C(0); i < _batt_e_3; i++) {
+        int64_t _batt_e_0 = b->used;
+        for (int64_t i = INT64_C(0); i < _batt_e_0; i++) {
             _batt_mut_slice_set_u8(next_data, i, _batt_mut_slice_get_u8(b->data, i, __FILE__, __LINE__), __FILE__, __LINE__);
         }
     }
