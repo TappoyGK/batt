@@ -21,14 +21,16 @@ impl fn test_cmd(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: m
             return 1
         }
         let bin_path: text = sb.path_join(tmp_dir, "test_runner")
-        let code: i64 = builder.compile_tests_to_binary(#cli, #fs, #proc, #env; opts, bin_path, tmp_dir)
-        if code < 0 {
-            builder.cleanup_tmp_dir(#cli, #fs; tmp_dir)
-            return 0
-        }
-        if code != 0 {
-            builder.cleanup_tmp_dir(#cli, #fs; tmp_dir)
-            return code
+        match builder.compile_tests_to_binary(#cli, #fs, #proc, #env; opts, bin_path, tmp_dir) {
+            builder.TestCompileResult.Empty => {
+                builder.cleanup_tmp_dir(#cli, #fs; tmp_dir)
+                return 0
+            }
+            builder.TestCompileResult.Err => {
+                builder.cleanup_tmp_dir(#cli, #fs; tmp_dir)
+                return 1
+            }
+            builder.TestCompileResult.Ok => {}
         }
         let argv: text[] = new [bin_path]
         let run_code: i64 = proc->#run_passthrough(argv)

@@ -2,10 +2,9 @@ use ast
 use util.diag
 
 fn ends_with_terminating(stmts: ast.Stmt[]) -> bool {
-    if stmts.len() == 0 {
+    let last = stmts.last() else {
         return false
     }
-    let last: ast.Stmt = stmts[stmts.len() - 1]
     match last {
         ast.Stmt.Return(_) => { return true }
         ast.Stmt.If(x) => {
@@ -47,7 +46,7 @@ fn ends_with_terminating(stmts: ast.Stmt[]) -> bool {
             }
         }
         ast.Stmt.Match(x) => {
-            if x.arms.len() == 0 {
+            if x.arms.is_empty() {
                 return false
             }
             for arm in x.arms {
@@ -65,10 +64,9 @@ fn ends_with_terminating(stmts: ast.Stmt[]) -> bool {
 }
 
 fn ends_with_diverging(stmts: ast.Stmt[]) -> bool {
-    if stmts.len() == 0 {
+    let last = stmts.last() else {
         return false
     }
-    let last: ast.Stmt = stmts[stmts.len() - 1]
     match last {
         ast.Stmt.Return(_) | ast.Stmt.Break(_) | ast.Stmt.Continue(_) => { return true }
         ast.Stmt.If(x) => {
@@ -106,7 +104,7 @@ fn ends_with_diverging(stmts: ast.Stmt[]) -> bool {
             }
         }
         ast.Stmt.Match(x) => {
-            if x.arms.len() == 0 {
+            if x.arms.is_empty() {
                 return false
             }
             for arm in x.arms {
@@ -316,38 +314,36 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
         return
     }
     let pat: ast.MatchPattern = s.pattern
-    let pat_tid: i64 = self->#lookup_type(pat.pos, pat.module_name, pat.type_name)
-    if self->has_err { return }
+    let pat_tid = self->#lookup_type(pat.pos, pat.module_name, pat.type_name) else { return }
     if pat_tid != enum_id {
         self->#fail(pat.pos, "if let pattern type does not match target enum")
         return
     }
     self->#push_scope()
     if et.kind == TypeKind.IntEnum {
-        if find_enum_value(et, pat.item_name) < 0 {
+        let _ = find_enum_value(et, pat.item_name) else {
             self->#pop_scope()
             self->#fail(pat.pos, "unknown enumerator in if let pattern")
             return
         }
-        if pat.bind_name.len() > 0 {
+        if !pat.bind_name.is_empty() {
             self->#pop_scope()
             self->#fail(pat.pos, "integer enum variant has no payload")
             return
         }
     } else {
-        let vidx: i64 = find_variant(et, pat.item_name)
-        if vidx < 0 {
+        let vidx = find_variant(et, pat.item_name) else {
             self->#pop_scope()
             self->#fail(pat.pos, "unknown variant in if let pattern")
             return
         }
         let vi: VariantInfo = et.variants[vidx]
-        if vi.has_payload && pat.bind_name.len() == 0 {
+        if vi.has_payload && pat.bind_name.is_empty() {
             self->#pop_scope()
             self->#fail(pat.pos, "variant requires a payload binding")
             return
         }
-        if !vi.has_payload && pat.bind_name.len() > 0 {
+        if !vi.has_payload && !pat.bind_name.is_empty() {
             self->#pop_scope()
             self->#fail(pat.pos, "variant has no payload")
             return
@@ -401,8 +397,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(id.pos, "cannot assign to '_'")
                 return empty_expr_res()
             }
-            let vi: i64 = self->lookup_var(id.name)
-            if vi < 0 {
+            let vi = self->lookup_var(id.name) else {
                 self->#fail(id.pos, "undefined variable '#{id.name}'")
                 return empty_expr_res()
             }
@@ -435,8 +430,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                     self->#fail(sel.pos, "cannot assign field '#{sel.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
                     return empty_expr_res()
                 }
-                let fidx: i64 = find_field(nt, sel.name)
-                if fidx < 0 {
+                let fidx = find_field(nt, sel.name) else {
                     self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
                     return empty_expr_res()
                 }
@@ -458,8 +452,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(sel.pos, "cannot assign field '#{sel.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
                 return empty_expr_res()
             }
-            let fidx: i64 = find_field(nt, sel.name)
-            if fidx < 0 {
+            let fidx = find_field(nt, sel.name) else {
                 self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
                 return empty_expr_res()
             }
@@ -588,8 +581,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
         return
     }
     let pat: ast.MatchPattern = s.pattern
-    let pat_tid: i64 = self->#lookup_type(pat.pos, pat.module_name, pat.type_name)
-    if self->has_err { return }
+    let pat_tid = self->#lookup_type(pat.pos, pat.module_name, pat.type_name) else { return }
     if pat_tid != enum_id {
         self->#fail(pat.pos, "let ... else pattern type does not match target enum")
         return
@@ -604,29 +596,27 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
     let mut bind_typ: Type = void_type()
 
     if et.kind == TypeKind.IntEnum {
-        let eidx: i64 = find_enum_value(et, pat.item_name)
-        if eidx < 0 {
+        let eidx = find_enum_value(et, pat.item_name) else {
             self->#fail(pat.pos, "unknown enumerator in let ... else pattern")
             return
         }
-        if pat.bind_name.len() > 0 {
+        if !pat.bind_name.is_empty() {
             self->#fail(pat.pos, "integer enum variant has no payload")
             return
         }
         seen[eidx] = true
         seen_cnt = 1
     } else {
-        let vidx: i64 = find_variant(et, pat.item_name)
-        if vidx < 0 {
+        let vidx = find_variant(et, pat.item_name) else {
             self->#fail(pat.pos, "unknown variant in let ... else pattern")
             return
         }
         let vi: VariantInfo = et.variants[vidx]
-        if vi.has_payload && pat.bind_name.len() == 0 {
+        if vi.has_payload && pat.bind_name.is_empty() {
             self->#fail(pat.pos, "variant requires a payload binding")
             return
         }
-        if !vi.has_payload && pat.bind_name.len() > 0 {
+        if !vi.has_payload && !pat.bind_name.is_empty() {
             self->#fail(pat.pos, "variant has no payload")
             return
         }
@@ -665,15 +655,13 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
             }
             let is_or: bool = arm.patterns.len() > 1
             for ep in arm.patterns {
-                let ep_tid: i64 = self->#lookup_type(ep.pos, ep.module_name, ep.type_name)
-                if self->has_err { return }
+                let ep_tid = self->#lookup_type(ep.pos, ep.module_name, ep.type_name) else { return }
                 if ep_tid != enum_id {
                     self->#fail(ep.pos, "match arm type does not match target enum")
                     return
                 }
                 if et.kind == TypeKind.IntEnum {
-                    let eidx: i64 = find_enum_value(et, ep.item_name)
-                    if eidx < 0 {
+                    let eidx = find_enum_value(et, ep.item_name) else {
                         self->#fail(ep.pos, "unknown enumerator in match arm")
                         return
                     }
@@ -681,15 +669,14 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                         self->#fail(ep.pos, "duplicate match arm")
                         return
                     }
-                    if ep.bind_name.len() > 0 {
+                    if !ep.bind_name.is_empty() {
                         self->#fail(ep.pos, "integer enum variant has no payload")
                         return
                     }
                     seen[eidx] = true
                     seen_cnt = seen_cnt + 1
                 } else {
-                    let vidx: i64 = find_variant(et, ep.item_name)
-                    if vidx < 0 {
+                    let vidx = find_variant(et, ep.item_name) else {
                         self->#fail(ep.pos, "unknown variant in match arm")
                         return
                     }
@@ -698,15 +685,15 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                         return
                     }
                     let vi: VariantInfo = et.variants[vidx]
-                    if vi.has_payload && ep.bind_name.len() == 0 {
+                    if vi.has_payload && ep.bind_name.is_empty() {
                         self->#fail(ep.pos, "variant requires a payload binding")
                         return
                     }
-                    if !vi.has_payload && ep.bind_name.len() > 0 {
+                    if !vi.has_payload && !ep.bind_name.is_empty() {
                         self->#fail(ep.pos, "variant has no payload")
                         return
                     }
-                    if is_or && ep.bind_name.len() > 0 && !ep.bind_name.eq("_") {
+                    if is_or && !ep.bind_name.is_empty() && !ep.bind_name.eq("_") {
                         self->#fail(ep.pos, "cannot bind variable in OR match pattern")
                         return
                     }
@@ -716,7 +703,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
             }
             if et.kind == TypeKind.TaggedEnum && !is_or {
                 let ep0: ast.MatchPattern = arm.patterns[0]
-                let vi: VariantInfo = et.variants[find_variant(et, ep0.item_name)]
+                let vi: VariantInfo = et.variants[find_variant(et, ep0.item_name) or 0]
                 self->#push_scope()
                 if vi.has_payload && !ep0.bind_name.eq("_") {
                     let mut bd: i64 = 0
@@ -784,8 +771,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                 if et.kind == TypeKind.IntEnum {
                     let ev_name: text = et.enum_values[idx].name
                     if enum_id != ret_enum_id {
-                        let reidx: i64 = find_enum_value(ret_et, ev_name)
-                        if reidx < 0 {
+                        let _ = find_enum_value(ret_et, ev_name) else {
                             self->#fail(s.pos, "cannot propagate enumerator '#{et.name}.#{ev_name}' to return type '#{ret_et.name}'")
                             return
                         }
@@ -793,8 +779,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                 } else {
                     let vi: VariantInfo = et.variants[idx]
                     if enum_id != ret_enum_id {
-                        let rvidx: i64 = find_variant(ret_et, vi.name)
-                        if rvidx < 0 {
+                        let rvidx = find_variant(ret_et, vi.name) else {
                             self->#fail(s.pos, "cannot propagate variant '#{et.name}.#{vi.name}' to return type '#{ret_et.name}'")
                             return
                         }
@@ -903,8 +888,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             self->#fail(s.pos, "cannot assign to '_'")
                             return
                         }
-                        let vi: i64 = self->lookup_var(pf.ptr_name)
-                        if vi < 0 {
+                        let vi = self->lookup_var(pf.ptr_name) else {
                             self->#fail(s.pos, "undefined variable '#{pf.ptr_name}'")
                             return
                         }
@@ -925,8 +909,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         self->#fail(s.pos, "cannot assign field '#{pf.field_name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
                         return
                     }
-                    let fidx: i64 = find_field(nt, pf.field_name)
-                    if fidx < 0 {
+                    let fidx = find_field(nt, pf.field_name) else {
                         self->#fail(s.pos, "struct '#{nt.name}' has no field '#{pf.field_name}'")
                         return
                     }
@@ -975,8 +958,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         self->#fail(s.pos, "cannot assign to '_'")
                         return
                     }
-                    let vi: i64 = self->lookup_var(ix.name)
-                    if vi < 0 {
+                    let vi = self->lookup_var(ix.name) else {
                         self->#fail(s.pos, "undefined variable '#{ix.name}'")
                         return
                     }
@@ -1034,8 +1016,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         self->#fail(s.pos, "cannot assign to '_'")
                         return
                     }
-                    let vi: i64 = self->lookup_var(root)
-                    if vi < 0 {
+                    let vi = self->lookup_var(root) else {
                         self->#fail(s.pos, "undefined variable '#{root}'")
                         return
                     }
@@ -1056,8 +1037,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             self->#fail(s.pos, "cannot assign field '#{fname}' of opaque or sealed struct '#{self->types[u].name}' outside module '#{self->types[u].module_name}'")
                             return
                         }
-                        let fidx: i64 = find_field(self->types[u], fname)
-                        if fidx < 0 {
+                        let fidx = find_field(self->types[u], fname) else {
                             self->#fail(s.pos, "struct has no such field")
                             return
                         }
@@ -1251,15 +1231,13 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 }
                 let is_or: bool = arm.patterns.len() > 1
                 for pat in arm.patterns {
-                    let pat_tid: i64 = self->#lookup_type(pat.pos, pat.module_name, pat.type_name)
-                    if self->has_err { return }
+                    let pat_tid = self->#lookup_type(pat.pos, pat.module_name, pat.type_name) else { return }
                     if pat_tid != enum_id {
                         self->#fail(pat.pos, "match arm type does not match target enum")
                         return
                     }
                     if et.kind == TypeKind.IntEnum {
-                        let eidx: i64 = find_enum_value(et, pat.item_name)
-                        if eidx < 0 {
+                        let eidx = find_enum_value(et, pat.item_name) else {
                             self->#fail(pat.pos, "unknown enumerator in match arm")
                             return
                         }
@@ -1267,15 +1245,14 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             self->#fail(pat.pos, "duplicate match arm")
                             return
                         }
-                        if pat.bind_name.len() > 0 {
+                        if !pat.bind_name.is_empty() {
                             self->#fail(pat.pos, "integer enum variant has no payload")
                             return
                         }
                         seen[eidx] = true
                         seen_cnt = seen_cnt + 1
                     } else {
-                        let vidx: i64 = find_variant(et, pat.item_name)
-                        if vidx < 0 {
+                        let vidx = find_variant(et, pat.item_name) else {
                             self->#fail(pat.pos, "unknown variant in match arm")
                             return
                         }
@@ -1284,15 +1261,15 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             return
                         }
                         let vi: VariantInfo = et.variants[vidx]
-                        if vi.has_payload && pat.bind_name.len() == 0 {
+                        if vi.has_payload && pat.bind_name.is_empty() {
                             self->#fail(pat.pos, "variant requires a payload binding")
                             return
                         }
-                        if !vi.has_payload && pat.bind_name.len() > 0 {
+                        if !vi.has_payload && !pat.bind_name.is_empty() {
                             self->#fail(pat.pos, "variant has no payload")
                             return
                         }
-                        if is_or && pat.bind_name.len() > 0 && !pat.bind_name.eq("_") {
+                        if is_or && !pat.bind_name.is_empty() && !pat.bind_name.eq("_") {
                             self->#fail(pat.pos, "cannot bind variable in OR match pattern")
                             return
                         }
@@ -1302,7 +1279,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 }
                 if et.kind == TypeKind.TaggedEnum && !is_or {
                     let pat0: ast.MatchPattern = arm.patterns[0]
-                    let vi: VariantInfo = et.variants[find_variant(et, pat0.item_name)]
+                    let vi: VariantInfo = et.variants[find_variant(et, pat0.item_name) or 0]
                     self->#push_scope()
                     if vi.has_payload && !pat0.bind_name.eq("_") {
                         let mut bd: i64 = 0

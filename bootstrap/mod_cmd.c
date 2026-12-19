@@ -43,7 +43,7 @@ int64_t batt_m_cmd_dump_toml(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *f
         for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2.len; _batt_i_2++) {
             batt_m_util__toml_Entry e = _batt_it_2.ptr[_batt_i_2];
             batt_m_util__strbuf_StrBuf *line = batt_m_util__strbuf_make(arena);
-            if (batt_text_len(e.section) > INT64_C(0)) {
+            if (!batt_text_is_empty(e.section)) {
                 batt_m_util__strbuf_StrBuf_push_text(arena, line, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("["), e.section, BATT_TEXT("] ") }, 3));
             }
             batt_m_util__strbuf_StrBuf_push_text(arena, line, batt_text_join(arena, (const batt_text[]){ e.key, BATT_TEXT(" = ") }, 2));
@@ -229,7 +229,7 @@ int64_t batt_m_cmd_emit(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, in
             i = batt_add_i64(i, INT64_C(1));
         }
     }
-    if (batt_text_len(target) == INT64_C(0)) {
+    if (batt_text_is_empty(target)) {
         target = BATT_TEXT(".");
     }
     if (batt_text_ends_with(target, BATT_TEXT(".effect.bt"))) {
@@ -277,7 +277,7 @@ int64_t batt_m_cmd_emit(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, in
                 }
             }
             case batt_m_batt_lang__manifest_PackageKind_tag_App: {
-                if (batt_text_len(out_path) == INT64_C(0)) {
+                if (batt_text_is_empty(out_path)) {
                     batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("usage: batt emit -o <dir> [dir|batt.toml]"));
                     {
                         int64_t _batt_result = INT64_C(2);
@@ -414,21 +414,28 @@ int64_t batt_m_cmd_test_cmd(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs
         }
         batt_text tmp_dir = _batt_m_1.data.Ok;
         batt_text bin_path = batt_m_util__strbuf_path_join(arena, tmp_dir, BATT_TEXT("test_runner"));
-        int64_t code = batt_m_builder_compile_tests_to_binary(arena, cli, fs, proc, env, opts, bin_path, tmp_dir);
-        if (code < INT64_C(0)) {
-            batt_m_builder_cleanup_tmp_dir(arena, cli, fs, tmp_dir);
-            {
-                int64_t _batt_result = INT64_C(0);
-                batt_arena_leave(arena, _batt_am_0);
-                return _batt_result;
+        {
+            batt_m_builder_TestCompileResult _batt_m_2 = batt_m_builder_compile_tests_to_binary(arena, cli, fs, proc, env, opts, bin_path, tmp_dir);
+            switch (_batt_m_2.tag) {
+            case batt_m_builder_TestCompileResult_tag_Empty: {
+                batt_m_builder_cleanup_tmp_dir(arena, cli, fs, tmp_dir);
+                {
+                    int64_t _batt_result = INT64_C(0);
+                    batt_arena_leave(arena, _batt_am_0);
+                    return _batt_result;
+                }
             }
-        }
-        if (code != INT64_C(0)) {
-            batt_m_builder_cleanup_tmp_dir(arena, cli, fs, tmp_dir);
-            {
-                int64_t _batt_result = code;
-                batt_arena_leave(arena, _batt_am_0);
-                return _batt_result;
+            case batt_m_builder_TestCompileResult_tag_Err: {
+                batt_m_builder_cleanup_tmp_dir(arena, cli, fs, tmp_dir);
+                {
+                    int64_t _batt_result = INT64_C(1);
+                    batt_arena_leave(arena, _batt_am_0);
+                    return _batt_result;
+                }
+            }
+            case batt_m_builder_TestCompileResult_tag_Ok: {
+                break;
+            }
             }
         }
         batt_slice_text argv = _batt_as_ro_slice_text(_batt_new_slice_copy_text(arena, (const batt_text[]){ bin_path }, 1));
@@ -477,7 +484,7 @@ static int64_t batt_m_cmd_fn_run_emit_effect_file(batt_arena *arena, batt_cli_Cl
         batt_m_batt_lang__ast_EffectFile ef = _batt_m_1.data.Ok;
         batt_m_batt_lang__loader_LoadedEffect eff = (batt_m_batt_lang__loader_LoadedEffect){ .pkg_name = pkg_name, .alias = pkg_name, .file = ef };
         batt_text hdr = batt_m_codegen_emit_effect_header(arena, eff, false);
-        if (batt_text_len(out_path) > INT64_C(0)) {
+        if (!batt_text_is_empty(out_path)) {
             batt_fs_IoStatus _batt_m_2 = batt_fs_Fs_write_file(arena, fs, out_path, hdr);
             if (_batt_m_2 != batt_fs_IoStatus_Ok) {
                 batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated header"));
@@ -524,7 +531,7 @@ static int64_t batt_m_cmd_fn_run_emit_platform_pkg(batt_arena *arena, batt_cli_C
     }
     batt_slice_m_batt_lang__loader_LoadedEffect effects = _batt_m_2.data.Ok;
     batt_text hdr = batt_m_codegen_emit_header(arena, pf, effects, false);
-    if (batt_text_len(out_path) > INT64_C(0)) {
+    if (!batt_text_is_empty(out_path)) {
         batt_fs_IoStatus _batt_m_3 = batt_fs_Fs_write_file(arena, fs, out_path, hdr);
         if (_batt_m_3 != batt_fs_IoStatus_Ok) {
             batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated header"));

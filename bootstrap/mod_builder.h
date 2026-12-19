@@ -3,8 +3,10 @@
 
 typedef struct batt_m_builder_BuildOpts batt_m_builder_BuildOpts;
 typedef struct batt_m_builder_ParseBuildOptsResult batt_m_builder_ParseBuildOptsResult;
+typedef struct batt_m_builder_TestCompileResult batt_m_builder_TestCompileResult;
 BATT_DECLARE_SLICE(m_builder_BuildOpts, batt_m_builder_BuildOpts)
 BATT_DECLARE_SLICE(m_builder_ParseBuildOptsResult, batt_m_builder_ParseBuildOptsResult)
+BATT_DECLARE_SLICE(m_builder_TestCompileResult, batt_m_builder_TestCompileResult)
 struct batt_m_builder_BuildOpts {
     batt_text target;
     batt_text output;
@@ -24,10 +26,18 @@ struct batt_m_builder_ParseBuildOptsResult {
         batt_text Err;
     } data;
 };
+typedef enum batt_m_builder_TestCompileResult_tag : int32_t {
+    batt_m_builder_TestCompileResult_tag_Ok = 0,
+    batt_m_builder_TestCompileResult_tag_Empty = 1,
+    batt_m_builder_TestCompileResult_tag_Err = 2,
+} batt_m_builder_TestCompileResult_tag;
+struct batt_m_builder_TestCompileResult {
+    batt_m_builder_TestCompileResult_tag tag;
+};
 
 extern batt_m_builder_ParseBuildOptsResult batt_m_builder_parse_build_opts(batt_arena *arena, batt_cli_Cli *cli, int64_t start_idx, int64_t argc, bool allow_output);
 extern int64_t batt_m_builder_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_proc_Proc *proc, batt_env_Env *env, batt_m_builder_BuildOpts opts, batt_text out_path_in, batt_text tmp_dir);
-extern int64_t batt_m_builder_compile_tests_to_binary(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_proc_Proc *proc, batt_env_Env *env, batt_m_builder_BuildOpts opts, batt_text out_path, batt_text tmp_dir);
+extern batt_m_builder_TestCompileResult batt_m_builder_compile_tests_to_binary(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_proc_Proc *proc, batt_env_Env *env, batt_m_builder_BuildOpts opts, batt_text out_path, batt_text tmp_dir);
 extern void batt_m_builder_cleanup_tmp_dir(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_text tmp_dir);
 
 #ifdef BATT_NO_CONTRACTS

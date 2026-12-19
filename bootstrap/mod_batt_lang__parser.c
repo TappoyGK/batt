@@ -154,7 +154,7 @@ static inline batt_m_batt_lang__parser_Parser _batt_call_fn_batt_m_batt_lang__pa
 }
 #else
 static inline batt_m_batt_lang__parser_Parser _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(batt_arena *arena, batt_slice_m_batt_lang__token_Token tokens, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((int64_t)tokens.len > INT64_C(0)), "requires failed: make_parser", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT(!(tokens.len == 0), "requires failed: make_parser", _batt_file, _batt_line);
     return batt_m_batt_lang__parser_fn_make_parser(arena, tokens);
 }
 #endif
@@ -165,7 +165,7 @@ static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__pars
 }
 #else
 static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((((int64_t)self->tokens.len > INT64_C(0)) && (self->pos >= INT64_C(0))), "requires failed: cur", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT((!(self->tokens.len == 0) && (self->pos >= INT64_C(0))), "requires failed: cur", _batt_file, _batt_line);
     return batt_m_batt_lang__parser_Parser_cur(arena, self);
 }
 #endif
@@ -176,7 +176,7 @@ static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__pars
 }
 #else
 static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_peek(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((((int64_t)self->tokens.len > INT64_C(0)) && (self->pos >= INT64_C(0))), "requires failed: peek", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT((!(self->tokens.len == 0) && (self->pos >= INT64_C(0))), "requires failed: peek", _batt_file, _batt_line);
     return batt_m_batt_lang__parser_Parser_peek(arena, self);
 }
 #endif
@@ -187,7 +187,7 @@ static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__pars
 }
 #else
 static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self, int64_t offset, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((((int64_t)self->tokens.len > INT64_C(0)) && (self->pos >= INT64_C(0))) && (offset >= INT64_C(0))), "requires failed: peek_at", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT(((!(self->tokens.len == 0) && (self->pos >= INT64_C(0))) && (offset >= INT64_C(0))), "requires failed: peek_at", _batt_file, _batt_line);
     return batt_m_batt_lang__parser_Parser_peek_at(arena, self, offset);
 }
 #endif
@@ -198,7 +198,7 @@ static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__pars
 }
 #else
 static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_next(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((((int64_t)self->tokens.len > INT64_C(0)) && (self->pos >= INT64_C(0))), "requires failed: next", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT((!(self->tokens.len == 0) && (self->pos >= INT64_C(0))), "requires failed: next", _batt_file, _batt_line);
     return batt_m_batt_lang__parser_Parser_next(arena, self);
 }
 #endif
@@ -209,7 +209,7 @@ static inline void _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(batt_ar
 }
 #else
 static inline void _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((((int64_t)self->tokens.len > INT64_C(0)) && (self->pos >= INT64_C(0))), "requires failed: advance", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT((!(self->tokens.len == 0) && (self->pos >= INT64_C(0))), "requires failed: advance", _batt_file, _batt_line);
     batt_m_batt_lang__parser_Parser_advance(arena, self);
 }
 #endif
@@ -863,10 +863,10 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
         plat_pos = pt.pos;
         plat_name = nt.lit;
     }
-    if ((batt_text_ends_with(filename, BATT_TEXT(".h.bt")) && !batt_text_ends_with(filename, BATT_TEXT(".ph.bt"))) && (batt_text_len(plat_name) > INT64_C(0))) {
+    if ((batt_text_ends_with(filename, BATT_TEXT(".h.bt")) && !batt_text_ends_with(filename, BATT_TEXT(".ph.bt"))) && !batt_text_is_empty(plat_name)) {
         batt_m_batt_lang__parser_Parser_fail(arena, self, plat_pos, BATT_TEXT("pure header '.h.bt' cannot declare 'platform' (use '.ph.bt')"));
     }
-    if (batt_text_ends_with(filename, BATT_TEXT(".ph.bt")) && (batt_text_len(plat_name) == INT64_C(0))) {
+    if (batt_text_ends_with(filename, BATT_TEXT(".ph.bt")) && batt_text_is_empty(plat_name)) {
         batt_m_batt_lang__parser_Parser_fail(arena, self, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, INT64_C(1), INT64_C(1), __FILE__, __LINE__), BATT_TEXT("platform header '.ph.bt' must declare 'platform <name>'"));
     }
     batt_slice_m_batt_lang__ast_TypeParamDecl type_params = batt_m_batt_lang__parser_Parser_parse_type_param_decls(arena, self);
@@ -972,7 +972,7 @@ static batt_m_batt_lang__ast_TestDecl batt_m_batt_lang__parser_Parser_parse_test
         if (self->has_err) {
             return (batt_m_batt_lang__ast_TestDecl){ .pos = tok.pos, .kind = kind, .name = name_tok.lit, .expect_msg = BATT_TEXT(""), .body = batt_m_batt_lang__parser_fn_dummy_block(arena, tok.pos) };
         }
-        if (batt_text_len(expect_tok.lit) == INT64_C(0)) {
+        if (batt_text_is_empty(expect_tok.lit)) {
             batt_m_batt_lang__parser_Parser_fail(arena, self, expect_tok.pos, BATT_TEXT("trap expected message cannot be empty"));
             return (batt_m_batt_lang__ast_TestDecl){ .pos = tok.pos, .kind = kind, .name = name_tok.lit, .expect_msg = BATT_TEXT(""), .body = batt_m_batt_lang__parser_fn_dummy_block(arena, tok.pos) };
         }
@@ -1004,13 +1004,11 @@ static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_so
         plat_name = nt.lit;
     }
     if (batt_text_ends_with(filename, BATT_TEXT(".p.bt"))) {
-        if (batt_text_len(plat_name) == INT64_C(0)) {
+        if (batt_text_is_empty(plat_name)) {
             batt_m_batt_lang__parser_Parser_fail(arena, self, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, INT64_C(1), INT64_C(1), __FILE__, __LINE__), BATT_TEXT("platform source '.p.bt' must declare 'platform <name>'"));
         }
-    } else if ((((batt_text_ends_with(filename, BATT_TEXT(".bt")) && !batt_text_ends_with(filename, BATT_TEXT(".h.bt"))) && !batt_text_ends_with(filename, BATT_TEXT(".ph.bt"))) && !batt_text_ends_with(filename, BATT_TEXT(".platform.bt"))) && !batt_text_ends_with(filename, BATT_TEXT(".effect.bt"))) {
-        if (batt_text_len(plat_name) > INT64_C(0)) {
-            batt_m_batt_lang__parser_Parser_fail(arena, self, plat_pos, BATT_TEXT("pure source '.bt' cannot declare 'platform' (use '.p.bt')"));
-        }
+    } else if (((((batt_text_ends_with(filename, BATT_TEXT(".bt")) && !batt_text_ends_with(filename, BATT_TEXT(".h.bt"))) && !batt_text_ends_with(filename, BATT_TEXT(".ph.bt"))) && !batt_text_ends_with(filename, BATT_TEXT(".platform.bt"))) && !batt_text_ends_with(filename, BATT_TEXT(".effect.bt"))) && !batt_text_is_empty(plat_name)) {
+        batt_m_batt_lang__parser_Parser_fail(arena, self, plat_pos, BATT_TEXT("pure source '.bt' cannot declare 'platform' (use '.p.bt')"));
     }
     batt_slice_m_batt_lang__ast_UseDecl uses = batt_m_batt_lang__parser_Parser_parse_use_decls(arena, self);
     batt_m_util__diag_Pos zpos = _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, INT64_C(0), INT64_C(0), __FILE__, __LINE__);

@@ -3,11 +3,11 @@ use util.strbuf as sb
 use util.list(T = text) as text_list
 use runner
 
-fn find_clang_tidy(fs: mut fs.Fs*, proc: mut proc.Proc*;) -> text {
+fn find_clang_tidy(fs: mut fs.Fs*, proc: mut proc.Proc*;) -> text or none {
     let w: proc.ProcOutput = proc->#exec(new ["which", "clang-tidy"])
     if w.exit_code == 0 {
         let p: text = runner.trim_trailing_nl(w.out)
-        if p.len() > 0 {
+        if !p.is_empty() {
             return p
         }
     }
@@ -18,7 +18,7 @@ fn find_clang_tidy(fs: mut fs.Fs*, proc: mut proc.Proc*;) -> text {
             return cand
         }
     }
-    return ""
+    return none
 }
 
 fn build_clang_argv(extra_flag: text, inc_dir: text, c_files: text[]) -> text[] {
@@ -37,7 +37,7 @@ fn build_clang_argv(extra_flag: text, inc_dir: text, c_files: text[]) -> text[] 
     argv.#push("-Wundef")
     argv.#push("-Wnull-dereference")
     argv.#push("-Werror")
-    if extra_flag.len() > 0 {
+    if !extra_flag.is_empty() {
         argv.#push(extra_flag)
     }
     argv.#push("-I")
@@ -57,7 +57,7 @@ fn build_cppcheck_argv(jobs_str: text, enable: text, extra_sup: text, inc_dir: t
     argv.#push("--std=c23")
     argv.#push("--enable=#{enable}")
     argv.#push("--suppress=missingIncludeSystem")
-    if extra_sup.len() > 0 {
+    if !extra_sup.is_empty() {
         argv.#push(extra_sup)
     }
     argv.#push("--error-exitcode=1")
@@ -188,13 +188,13 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
         cc_err = "cppcheck not found"
     }
 
-    let ct_bin: text = find_clang_tidy(#fs, #proc;)
+    let ct_bin: text = find_clang_tidy(#fs, #proc;) or ""
     let ct_cfg: text = sb.path_join(ctx->root, ".clang-tidy")
     let ct_files: text[] = all_c->slice()
     let mut next_ct: i64 = 0
     let mut ct_ok: bool = true
     let mut ct_err: text = ""
-    if ct_bin.len() > 0 {
+    if !ct_bin.is_empty() {
         while next_ct < ct_files.len() && next_ct < jobs {
             let h_ct: i64 = proc->#spawn(new [ct_bin, "--config-file=#{ct_cfg}", ct_files[next_ct], "--", "-std=c23", "-I", s1_out])
             if h_ct >= 0 {
@@ -275,7 +275,7 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
             }
         }
     }
-    if ct_bin.len() > 0 && next_ct < ct_files.len() {
+    if !ct_bin.is_empty() && next_ct < ct_files.len() {
         ct_ok = false
         ct_err = "#{ct_err}clang-tidy did not complete all files (#{next_ct}/#{ct_files.len()})\n"
     }

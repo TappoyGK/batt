@@ -97,11 +97,16 @@ struct batt_m_batt_lang__manifest_ManifestResult {
     } data;
 };
 
+#ifndef _BATT_OPT_i64
+#define _BATT_OPT_i64
+typedef struct batt_opt_i64 { bool ok; int64_t value; } batt_opt_i64;
+#endif
+
 extern batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_PackageGraph_root(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self);
 extern bool batt_m_batt_lang__manifest_PackageGraph_has_platform(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self);
 extern batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_PackageGraph_plat(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self);
 extern batt_slice_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_PackageGraph_packages(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self);
-extern int64_t batt_m_batt_lang__manifest_PackageGraph_find_pkg(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self, batt_text name);
+extern batt_opt_i64 batt_m_batt_lang__manifest_PackageGraph_find_pkg(batt_arena *arena, const batt_m_batt_lang__manifest_PackageGraph *self, batt_text name);
 extern batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_empty_manifest(batt_arena *arena);
 extern batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_with_dir(batt_arena *arena, batt_m_batt_lang__manifest_Manifest m, batt_text dir);
 extern batt_m_batt_lang__manifest_ManifestResult batt_m_batt_lang__manifest_parse_manifest(batt_arena *arena, batt_text filename, batt_text content);

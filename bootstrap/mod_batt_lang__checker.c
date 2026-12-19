@@ -104,6 +104,23 @@ struct batt_m_batt_lang__checker_ExprRes {
     bool is_opt;
 };
 
+#ifndef _BATT_OPT_i64
+#define _BATT_OPT_i64
+typedef struct batt_opt_i64 { bool ok; int64_t value; } batt_opt_i64;
+#endif
+#ifndef _BATT_OPT_text
+#define _BATT_OPT_text
+typedef struct batt_opt_text { bool ok; batt_text value; } batt_opt_text;
+#endif
+#ifndef _BATT_OPT_m_batt_lang__ast_Expr
+#define _BATT_OPT_m_batt_lang__ast_Expr
+typedef struct batt_opt_m_batt_lang__ast_Expr { bool ok; batt_m_batt_lang__ast_Expr value; } batt_opt_m_batt_lang__ast_Expr;
+#endif
+#ifndef _BATT_OPT_m_batt_lang__ast_Stmt
+#define _BATT_OPT_m_batt_lang__ast_Stmt
+typedef struct batt_opt_m_batt_lang__ast_Stmt { bool ok; batt_m_batt_lang__ast_Stmt value; } batt_opt_m_batt_lang__ast_Stmt;
+#endif
+
 #ifndef _BATT_OP_mut_sub_m_batt_lang__checker_EffectInfo
 #define _BATT_OP_mut_sub_m_batt_lang__checker_EffectInfo
 BATT_DEFINE_MUT_SLICE_SUB(m_batt_lang__checker_EffectInfo, batt_m_batt_lang__checker_EffectInfo)
@@ -392,6 +409,13 @@ BATT_DEFINE_NEW_SLICE_COPY(m_batt_lang__checker_Type, batt_m_batt_lang__checker_
 #define _BATT_OP_get_m_batt_lang__checker_OpInfo
 BATT_DEFINE_SLICE_GET(m_batt_lang__checker_OpInfo, batt_m_batt_lang__checker_OpInfo)
 #endif
+#ifndef _BATT_OP_first_m_batt_lang__ast_Expr
+#define _BATT_OP_first_m_batt_lang__ast_Expr
+static inline batt_opt_m_batt_lang__ast_Expr _batt_slice_first_m_batt_lang__ast_Expr(batt_slice_m_batt_lang__ast_Expr s) {
+    if (s.len == 0) { return (batt_opt_m_batt_lang__ast_Expr){ .ok = false }; }
+    return (batt_opt_m_batt_lang__ast_Expr){ .ok = true, .value = s.ptr[0] };
+}
+#endif
 #ifndef _BATT_OP_get_m_batt_lang__ast_Expr
 #define _BATT_OP_get_m_batt_lang__ast_Expr
 BATT_DEFINE_SLICE_GET(m_batt_lang__ast_Expr, batt_m_batt_lang__ast_Expr)
@@ -408,9 +432,12 @@ BATT_DEFINE_SLICE_GET(m_batt_lang__checker_VariantInfo, batt_m_batt_lang__checke
 #define _BATT_OP_get_m_batt_lang__ast_CallArg
 BATT_DEFINE_SLICE_GET(m_batt_lang__ast_CallArg, batt_m_batt_lang__ast_CallArg)
 #endif
-#ifndef _BATT_OP_get_m_batt_lang__ast_Stmt
-#define _BATT_OP_get_m_batt_lang__ast_Stmt
-BATT_DEFINE_SLICE_GET(m_batt_lang__ast_Stmt, batt_m_batt_lang__ast_Stmt)
+#ifndef _BATT_OP_last_m_batt_lang__ast_Stmt
+#define _BATT_OP_last_m_batt_lang__ast_Stmt
+static inline batt_opt_m_batt_lang__ast_Stmt _batt_slice_last_m_batt_lang__ast_Stmt(batt_slice_m_batt_lang__ast_Stmt s) {
+    if (s.len == 0) { return (batt_opt_m_batt_lang__ast_Stmt){ .ok = false }; }
+    return (batt_opt_m_batt_lang__ast_Stmt){ .ok = true, .value = s.ptr[s.len - 1] };
+}
 #endif
 #ifndef _BATT_OP_new_copy_m_batt_lang__ast_Stmt
 #define _BATT_OP_new_copy_m_batt_lang__ast_Stmt
@@ -436,11 +463,11 @@ BATT_DEFINE_SLICE_GET(m_batt_lang__checker_NamedType, batt_m_batt_lang__checker_
 static int64_t batt_m_batt_lang__checker_fn_parse_i64_lit(batt_arena *arena, batt_text s);
 static bool batt_m_batt_lang__checker_fn_is_valid_i64_decimal(batt_arena *arena, batt_text s);
 static bool batt_m_batt_lang__checker_fn_is_valid_i32_decimal(batt_arena *arena, batt_text s);
-static int64_t batt_m_batt_lang__checker_Checker_declare_type(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_text name, batt_m_batt_lang__checker_TypeKind kind, bool is_platform, bool is_mod_pub);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_declare_type(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_text name, batt_m_batt_lang__checker_TypeKind kind, bool is_platform, bool is_mod_pub);
 static void batt_m_batt_lang__checker_Checker_set_type_visibility(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, int64_t tid, bool is_opaque, bool is_sealed);
 static void batt_m_batt_lang__checker_Checker_set_type_kind(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, int64_t tid, batt_m_batt_lang__checker_TypeKind kind);
 static batt_m_batt_lang__checker_TypeKind batt_m_batt_lang__checker_Checker_classify_enum_kind(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_EnumDecl d);
-static int64_t batt_m_batt_lang__checker_Checker_register_enum_header(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_EnumDecl d, bool is_platform, bool is_mod_pub);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_register_enum_header(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_EnumDecl d, bool is_platform, bool is_mod_pub);
 static batt_m_batt_lang__checker_Type batt_m_batt_lang__checker_Checker_resolve_type(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_TypeExpr te);
 static batt_m_batt_lang__checker_ResolvedSig batt_m_batt_lang__checker_Checker_resolve_signature(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_Signature sig);
 static void batt_m_batt_lang__checker_Checker_resolve_refined_bases(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_slice_m_batt_lang__ast_RefinedTypeDecl decls);
@@ -489,22 +516,23 @@ static int64_t batt_m_batt_lang__checker_Checker_add_module(batt_arena *arena, b
 static void batt_m_batt_lang__checker_Checker_add_op(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, int64_t owner_id, batt_m_batt_lang__checker_OpInfo op);
 static int64_t batt_m_batt_lang__checker_Checker_intern_fn_type(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__checker_ResolvedSig sig);
 static bool batt_m_batt_lang__checker_Checker_is_internal_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__checker_NamedType nt);
-static int64_t batt_m_batt_lang__checker_Checker_find_module_by_name(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
-static int64_t batt_m_batt_lang__checker_Checker_find_use_alias(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text alias);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_module_by_name(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_use_alias(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text alias);
 static void batt_m_batt_lang__checker_Checker_set_uses(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_slice_m_batt_lang__ast_UseDecl uses);
-static int64_t batt_m_batt_lang__checker_Checker_lookup_type_in_canon(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_text canon_mod, batt_text name);
-static int64_t batt_m_batt_lang__checker_Checker_find_type_in_list(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_slice_i64 ids, batt_text name);
-static int64_t batt_m_batt_lang__checker_Checker_find_builtin_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
-static int64_t batt_m_batt_lang__checker_Checker_find_effect_alias(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text alias);
-static int64_t batt_m_batt_lang__checker_Checker_find_platform_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
-static int64_t batt_m_batt_lang__checker_Checker_find_main_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
-static int64_t batt_m_batt_lang__checker_Checker_find_local_declared_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
-static int64_t batt_m_batt_lang__checker_Checker_lookup_type(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_text mod_alias, batt_text name);
-static int64_t batt_m_batt_lang__checker_Checker_find_func_in_list(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_slice_i64 ids, batt_text name);
-static int64_t batt_m_batt_lang__checker_Checker_find_entry(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_lookup_type_in_canon(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_text canon_mod, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_type_in_list(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_slice_i64 ids, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_builtin_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_effect_alias(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text alias);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_platform_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_main_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_local_declared_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_lookup_type(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_text mod_alias, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_func_in_list(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_slice_i64 ids, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_cur_func(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_entry(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
 static void batt_m_batt_lang__checker_Checker_push_scope(batt_arena *arena, batt_m_batt_lang__checker_Checker *self);
 static void batt_m_batt_lang__checker_Checker_pop_scope(batt_arena *arena, batt_m_batt_lang__checker_Checker *self);
-static int64_t batt_m_batt_lang__checker_Checker_lookup_var(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_lookup_var(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name);
 static void batt_m_batt_lang__checker_Checker_declare_var(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_m_batt_lang__checker_VarInfo info);
 static void batt_m_batt_lang__checker_Checker_add_eff_param(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_text name, batt_m_util__diag_Pos pos);
 static void batt_m_batt_lang__checker_Checker_mark_eff_used(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, const batt_m_batt_lang__ast_Expr *expr);
@@ -545,10 +573,10 @@ static bool batt_m_batt_lang__checker_fn_type_contains_mut_ref(batt_arena *arena
 static bool batt_m_batt_lang__checker_fn_contains_arena_ref_dfs(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t, batt_mut_slice_bool seen);
 static bool batt_m_batt_lang__checker_fn_type_contains_arena_ref(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t);
 static bool batt_m_batt_lang__checker_fn_sig_equal(batt_arena *arena, batt_m_batt_lang__checker_ResolvedSig a, batt_m_batt_lang__checker_ResolvedSig b);
-static int64_t batt_m_batt_lang__checker_fn_find_field(batt_arena *arena, batt_m_batt_lang__checker_NamedType nt, batt_text name);
-static int64_t batt_m_batt_lang__checker_fn_find_enum_value(batt_arena *arena, batt_m_batt_lang__checker_NamedType nt, batt_text name);
-static int64_t batt_m_batt_lang__checker_fn_find_variant(batt_arena *arena, batt_m_batt_lang__checker_NamedType nt, batt_text name);
-static int64_t batt_m_batt_lang__checker_fn_find_op(batt_arena *arena, batt_m_batt_lang__checker_NamedType nt, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_fn_find_field(batt_arena *arena, batt_m_batt_lang__checker_NamedType nt, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_fn_find_enum_value(batt_arena *arena, batt_m_batt_lang__checker_NamedType nt, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_fn_find_variant(batt_arena *arena, batt_m_batt_lang__checker_NamedType nt, batt_text name);
+static batt_opt_i64 batt_m_batt_lang__checker_fn_find_op(batt_arena *arena, batt_m_batt_lang__checker_NamedType nt, batt_text name);
 
 static inline batt_m_batt_lang__ast_Expr *_batt_new_m_batt_lang__ast_Expr(batt_arena *arena, batt_m_batt_lang__ast_Expr val) {
     batt_m_batt_lang__ast_Expr *p = BATT_ARENA_NEW(arena, batt_m_batt_lang__ast_Expr);
@@ -627,7 +655,7 @@ static inline int64_t _batt_call_fn_batt_m_batt_lang__checker_Checker_add_effect
 }
 #else
 static inline int64_t _batt_call_fn_batt_m_batt_lang__checker_Checker_add_effect_info(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__checker_EffectInfo ei, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((int64_t)self->effects.len > INT64_C(0)), "requires failed: add_effect_info", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT(!(self->effects.len == 0), "requires failed: add_effect_info", _batt_file, _batt_line);
     return batt_m_batt_lang__checker_Checker_add_effect_info(arena, self, ei);
 }
 #endif
@@ -650,7 +678,7 @@ static inline int64_t _batt_call_fn_batt_m_batt_lang__checker_Checker_add_type(b
 }
 #else
 static inline int64_t _batt_call_fn_batt_m_batt_lang__checker_Checker_add_type(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__checker_NamedType nt, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((int64_t)self->types.len > INT64_C(0)), "requires failed: add_type", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT(!(self->types.len == 0), "requires failed: add_type", _batt_file, _batt_line);
     return batt_m_batt_lang__checker_Checker_add_type(arena, self, nt);
 }
 #endif
@@ -661,7 +689,7 @@ static inline void _batt_call_fn_batt_m_batt_lang__checker_Checker_add_entry(bat
 }
 #else
 static inline void _batt_call_fn_batt_m_batt_lang__checker_Checker_add_entry(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__checker_EntryInfo ei, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((int64_t)self->entries.len > INT64_C(0)), "requires failed: add_entry", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT(!(self->entries.len == 0), "requires failed: add_entry", _batt_file, _batt_line);
     batt_m_batt_lang__checker_Checker_add_entry(arena, self, ei);
 }
 #endif
@@ -672,7 +700,7 @@ static inline int64_t _batt_call_fn_batt_m_batt_lang__checker_Checker_add_func(b
 }
 #else
 static inline int64_t _batt_call_fn_batt_m_batt_lang__checker_Checker_add_func(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__checker_FuncInfo fi, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((int64_t)self->funcs.len > INT64_C(0)), "requires failed: add_func", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT(!(self->funcs.len == 0), "requires failed: add_func", _batt_file, _batt_line);
     return batt_m_batt_lang__checker_Checker_add_func(arena, self, fi);
 }
 #endif
@@ -683,7 +711,7 @@ static inline int64_t _batt_call_fn_batt_m_batt_lang__checker_Checker_add_module
 }
 #else
 static inline int64_t _batt_call_fn_batt_m_batt_lang__checker_Checker_add_module(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__checker_ModuleInfo mi, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((int64_t)self->modules.len > INT64_C(0)), "requires failed: add_module", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT(!(self->modules.len == 0), "requires failed: add_module", _batt_file, _batt_line);
     return batt_m_batt_lang__checker_Checker_add_module(arena, self, mi);
 }
 #endif
@@ -727,7 +755,7 @@ static inline void _batt_call_fn_batt_m_batt_lang__checker_Checker_declare_var(b
 }
 #else
 static inline void _batt_call_fn_batt_m_batt_lang__checker_Checker_declare_var(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_m_batt_lang__checker_VarInfo info, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((int64_t)self->vars.len > INT64_C(0)), "requires failed: declare_var", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT(!(self->vars.len == 0), "requires failed: declare_var", _batt_file, _batt_line);
     batt_m_batt_lang__checker_Checker_declare_var(arena, self, pos, info);
 }
 #endif
@@ -738,7 +766,7 @@ static inline void _batt_call_fn_batt_m_batt_lang__checker_Checker_add_eff_param
 }
 #else
 static inline void _batt_call_fn_batt_m_batt_lang__checker_Checker_add_eff_param(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_text name, batt_m_util__diag_Pos pos, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((int64_t)self->eff_params.len > INT64_C(0)), "requires failed: add_eff_param", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT(!(self->eff_params.len == 0), "requires failed: add_eff_param", _batt_file, _batt_line);
     batt_m_batt_lang__checker_Checker_add_eff_param(arena, self, name, pos);
 }
 #endif
@@ -840,7 +868,7 @@ static int64_t batt_m_batt_lang__checker_fn_parse_i64_lit(batt_arena *, batt_tex
 }
 
 static bool batt_m_batt_lang__checker_fn_is_valid_i64_decimal(batt_arena *, batt_text s) {
-    if ((batt_text_len(s) == INT64_C(0)) || (batt_text_len(s) > INT64_C(19))) {
+    if (batt_text_is_empty(s) || (batt_text_len(s) > INT64_C(19))) {
         return false;
     }
     if (batt_text_len(s) == INT64_C(19)) {
@@ -863,7 +891,7 @@ static bool batt_m_batt_lang__checker_fn_is_valid_i64_decimal(batt_arena *, batt
 }
 
 static bool batt_m_batt_lang__checker_fn_is_valid_i32_decimal(batt_arena *, batt_text s) {
-    if ((batt_text_len(s) == INT64_C(0)) || (batt_text_len(s) > INT64_C(10))) {
+    if (batt_text_is_empty(s) || (batt_text_len(s) > INT64_C(10))) {
         return false;
     }
     if (batt_text_len(s) == INT64_C(10)) {
@@ -885,21 +913,27 @@ static bool batt_m_batt_lang__checker_fn_is_valid_i32_decimal(batt_arena *, batt
     return true;
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_declare_type(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_text name, batt_m_batt_lang__checker_TypeKind kind, bool is_platform, bool is_mod_pub) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_declare_type(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_text name, batt_m_batt_lang__checker_TypeKind kind, bool is_platform, bool is_mod_pub) {
     if (batt_text_eq(name, BATT_TEXT("_"))) {
         batt_m_batt_lang__checker_Checker_fail(arena, self, pos, BATT_TEXT("type name cannot be '_'"));
-        return batt_neg_i64(INT64_C(1));
+        return (batt_opt_i64){ .ok = false };
     }
-    if (batt_m_batt_lang__checker_Checker_find_builtin_type(arena, self, name) >= INT64_C(0)) {
-        batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot redeclare built-in type '"), name, BATT_TEXT("'") }, 3));
-        return batt_neg_i64(INT64_C(1));
+    {
+        batt_opt_i64 _batt_m_0 = batt_m_batt_lang__checker_Checker_find_builtin_type(arena, self, name);
+        if (_batt_m_0.ok) {
+            batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot redeclare built-in type '"), name, BATT_TEXT("'") }, 3));
+            return (batt_opt_i64){ .ok = false };
+        }
     }
     batt_m_batt_lang__checker_NamedType nt_empty = batt_m_batt_lang__checker_fn_dummy_named_type(arena);
     if (self->cur_mod_idx >= INT64_C(0)) {
         batt_m_batt_lang__checker_ModuleInfo mi = _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, self->cur_mod_idx, __FILE__, __LINE__);
-        if (batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, mi.all_type_ids, name) >= INT64_C(0)) {
-            batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate type declaration '"), name, BATT_TEXT("' in module '"), mi.name, BATT_TEXT("'") }, 5));
-            return batt_neg_i64(INT64_C(1));
+        {
+            batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, mi.all_type_ids, name);
+            if (_batt_m_1.ok) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate type declaration '"), name, BATT_TEXT("' in module '"), mi.name, BATT_TEXT("'") }, 5));
+                return (batt_opt_i64){ .ok = false };
+            }
         }
         int64_t tid = _batt_call_fn_batt_m_batt_lang__checker_Checker_add_type(arena, self, (batt_m_batt_lang__checker_NamedType){ .id = batt_neg_i64(INT64_C(1)), .name = name, .module_name = mi.name, .cname = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_m_"), mi.name, BATT_TEXT("_"), name }, 4), .slice_key = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("m_"), mi.name, BATT_TEXT("_"), name }, 4), .kind = kind, .is_opaque = false, .is_sealed = false, .base_id = batt_neg_i64(INT64_C(1)), .has_refined_decl = false, .refined_decl = nt_empty.refined_decl, .fields = nt_empty.fields, .enum_values = nt_empty.enum_values, .variants = nt_empty.variants, .ops = nt_empty.ops, .fn_sig = nt_empty.fn_sig }, __FILE__, __LINE__);
         batt_slice_i64 next_all = batt_m_batt_lang__checker_fn_append_i64(arena, mi.all_type_ids, tid);
@@ -908,22 +942,35 @@ static int64_t batt_m_batt_lang__checker_Checker_declare_type(batt_arena *arena,
             next_pub = batt_m_batt_lang__checker_fn_append_i64(arena, mi.pub_type_ids, tid);
         }
         _batt_mut_slice_set_m_batt_lang__checker_ModuleInfo(self->modules, self->cur_mod_idx, (batt_m_batt_lang__checker_ModuleInfo){ .name = mi.name, .mod_ast = mi.mod_ast, .pub_type_ids = next_pub, .all_type_ids = next_all, .pub_func_ids = mi.pub_func_ids, .all_func_ids = mi.all_func_ids }, __FILE__, __LINE__);
-        return tid;
+        return (batt_opt_i64){ .ok = true, .value = tid };
     }
     if (self->cur_eff_idx >= INT64_C(0)) {
         batt_m_batt_lang__checker_EffectInfo ei = _batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, self->cur_eff_idx, __FILE__, __LINE__);
-        if (batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, ei.type_ids, name) >= INT64_C(0)) {
-            batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate type declaration '"), name, BATT_TEXT("' in effect '"), ei.alias, BATT_TEXT("'") }, 5));
-            return batt_neg_i64(INT64_C(1));
+        {
+            batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, ei.type_ids, name);
+            if (_batt_m_2.ok) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate type declaration '"), name, BATT_TEXT("' in effect '"), ei.alias, BATT_TEXT("'") }, 5));
+                return (batt_opt_i64){ .ok = false };
+            }
         }
         int64_t tid = _batt_call_fn_batt_m_batt_lang__checker_Checker_add_type(arena, self, (batt_m_batt_lang__checker_NamedType){ .id = batt_neg_i64(INT64_C(1)), .name = name, .module_name = ei.alias, .cname = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_"), ei.pkg_name, BATT_TEXT("_"), name }, 4), .slice_key = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("e_"), ei.pkg_name, BATT_TEXT("_"), name }, 4), .kind = kind, .is_opaque = false, .is_sealed = false, .base_id = batt_neg_i64(INT64_C(1)), .has_refined_decl = false, .refined_decl = nt_empty.refined_decl, .fields = nt_empty.fields, .enum_values = nt_empty.enum_values, .variants = nt_empty.variants, .ops = nt_empty.ops, .fn_sig = nt_empty.fn_sig }, __FILE__, __LINE__);
         batt_m_batt_lang__checker_Checker_add_platform_type_id(arena, self, tid);
         _batt_mut_slice_set_m_batt_lang__checker_EffectInfo(self->effects, self->cur_eff_idx, (batt_m_batt_lang__checker_EffectInfo){ .pkg_name = ei.pkg_name, .alias = ei.alias, .eff_ast = ei.eff_ast, .type_ids = batt_m_batt_lang__checker_fn_append_i64(arena, ei.type_ids, tid) }, __FILE__, __LINE__);
-        return tid;
+        return (batt_opt_i64){ .ok = true, .value = tid };
     }
-    if ((batt_m_batt_lang__checker_Checker_find_platform_type(arena, self, name) >= INT64_C(0)) || (batt_m_batt_lang__checker_Checker_find_main_type(arena, self, name) >= INT64_C(0))) {
-        batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate type declaration '"), name, BATT_TEXT("'") }, 3));
-        return batt_neg_i64(INT64_C(1));
+    {
+        batt_opt_i64 _batt_or_3 = batt_m_batt_lang__checker_Checker_find_platform_type(arena, self, name);
+        batt_opt_i64 _batt_orv_3;
+        if (_batt_or_3.ok) {
+            _batt_orv_3 = _batt_or_3;
+        } else {
+            _batt_orv_3 = batt_m_batt_lang__checker_Checker_find_main_type(arena, self, name);
+        }
+        batt_opt_i64 _batt_m_4 = _batt_orv_3;
+        if (_batt_m_4.ok) {
+            batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate type declaration '"), name, BATT_TEXT("'") }, 3));
+            return (batt_opt_i64){ .ok = false };
+        }
     }
     int64_t tid = _batt_call_fn_batt_m_batt_lang__checker_Checker_add_type(arena, self, (batt_m_batt_lang__checker_NamedType){ .id = batt_neg_i64(INT64_C(1)), .name = name, .module_name = BATT_TEXT(""), .cname = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_"), name }, 2), .slice_key = name, .kind = kind, .is_opaque = false, .is_sealed = false, .base_id = batt_neg_i64(INT64_C(1)), .has_refined_decl = false, .refined_decl = nt_empty.refined_decl, .fields = nt_empty.fields, .enum_values = nt_empty.enum_values, .variants = nt_empty.variants, .ops = nt_empty.ops, .fn_sig = nt_empty.fn_sig }, __FILE__, __LINE__);
     if (is_platform) {
@@ -931,7 +978,7 @@ static int64_t batt_m_batt_lang__checker_Checker_declare_type(batt_arena *arena,
     } else {
         batt_m_batt_lang__checker_Checker_add_main_type_id(arena, self, tid);
     }
-    return tid;
+    return (batt_opt_i64){ .ok = true, .value = tid };
 }
 
 static void batt_m_batt_lang__checker_Checker_set_type_visibility(batt_arena *, batt_m_batt_lang__checker_Checker *self, int64_t tid, bool is_opaque, bool is_sealed) {
@@ -951,7 +998,7 @@ static batt_m_batt_lang__checker_TypeKind batt_m_batt_lang__checker_Checker_clas
         batt_slice_m_batt_lang__ast_Enumerator _batt_it_0 = d.items;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
             batt_m_batt_lang__ast_Enumerator it = _batt_it_0.ptr[_batt_i_0];
-            if (batt_text_len(it.value) > INT64_C(0)) {
+            if (!batt_text_is_empty(it.value)) {
                 has_int_val = true;
             }
             {
@@ -972,26 +1019,27 @@ static batt_m_batt_lang__checker_TypeKind batt_m_batt_lang__checker_Checker_clas
     return batt_m_batt_lang__checker_TypeKind_TaggedEnum;
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_register_enum_header(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_EnumDecl d, bool is_platform, bool is_mod_pub) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_register_enum_header(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_EnumDecl d, bool is_platform, bool is_mod_pub) {
     batt_m_batt_lang__checker_TypeKind kind = batt_m_batt_lang__checker_Checker_classify_enum_kind(arena, self, d);
     if (self->has_err) {
-        return batt_neg_i64(INT64_C(1));
+        return (batt_opt_i64){ .ok = false };
     }
     return batt_m_batt_lang__checker_Checker_declare_type(arena, self, d.pos, d.name, kind, is_platform, is_mod_pub);
 }
 
 static batt_m_batt_lang__checker_Type batt_m_batt_lang__checker_Checker_resolve_type(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_TypeExpr te) {
-    if ((batt_text_len(te.module_name) == INT64_C(0)) && (self->cur_mod_idx >= INT64_C(0))) {
+    if (batt_text_is_empty(te.module_name) && (self->cur_mod_idx >= INT64_C(0))) {
         batt_slice_m_batt_lang__loader_TypeParamBind binds = _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, self->cur_mod_idx, __FILE__, __LINE__).mod_ast.type_binds;
         {
             batt_slice_m_batt_lang__loader_TypeParamBind _batt_it_0 = binds;
             for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
                 batt_m_batt_lang__loader_TypeParamBind b = _batt_it_0.ptr[_batt_i_0];
                 if (batt_text_eq(b.param_name, te.name)) {
-                    int64_t tid = batt_m_batt_lang__checker_Checker_lookup_type_in_canon(arena, self, te.pos, b.target_mod, b.target_type.name);
-                    if (self->has_err || (tid < INT64_C(0))) {
+                    batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_lookup_type_in_canon(arena, self, te.pos, b.target_mod, b.target_type.name);
+                    if (!_batt_m_1.ok) {
                         return batt_m_batt_lang__checker_fn_void_type(arena);
                     }
+                    int64_t tid = _batt_m_1.value;
                     if ((b.target_type.is_ptr || b.target_type.is_slice) && (te.is_ptr || te.is_slice)) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, te.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("nested pointer or slice type is not supported for type parameter '"), te.name, BATT_TEXT("'") }, 3));
                         return batt_m_batt_lang__checker_fn_void_type(arena);
@@ -1013,10 +1061,11 @@ static batt_m_batt_lang__checker_Type batt_m_batt_lang__checker_Checker_resolve_
             }
         }
     }
-    int64_t tid = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, te.pos, te.module_name, te.name);
-    if (self->has_err || (tid < INT64_C(0))) {
+    batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, te.pos, te.module_name, te.name);
+    if (!_batt_m_2.ok) {
         return batt_m_batt_lang__checker_fn_void_type(arena);
     }
+    int64_t tid = _batt_m_2.value;
     int64_t u = _batt_call_fn_batt_m_batt_lang__checker_fn_underlying_id(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), tid, __FILE__, __LINE__);
     if (te.is_slice && (_batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__).kind == batt_m_batt_lang__checker_TypeKind_Effect)) {
         batt_m_batt_lang__checker_Checker_fail(arena, self, te.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot create slice of effect type '"), te.name, BATT_TEXT("'") }, 3));
@@ -1114,11 +1163,16 @@ static void batt_m_batt_lang__checker_Checker_resolve_refined_bases(batt_arena *
         batt_slice_m_batt_lang__ast_RefinedTypeDecl _batt_it_0 = decls;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
             batt_m_batt_lang__ast_RefinedTypeDecl d = _batt_it_0.ptr[_batt_i_0];
-            int64_t tid = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, d.name);
-            int64_t base_id = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, d.pos, d.base_module, d.base_name);
-            if (self->has_err) {
+            batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, d.name);
+            if (!_batt_m_1.ok) {
+                continue;
+            }
+            int64_t tid = _batt_m_1.value;
+            batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, d.pos, d.base_module, d.base_name);
+            if (!_batt_m_2.ok) {
                 return;
             }
+            int64_t base_id = _batt_m_2.value;
             int64_t u = _batt_call_fn_batt_m_batt_lang__checker_fn_underlying_id(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), base_id, __FILE__, __LINE__);
             batt_m_batt_lang__checker_TypeKind uk = _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__).kind;
             if (((uk == batt_m_batt_lang__checker_TypeKind_Effect) || (uk == batt_m_batt_lang__checker_TypeKind_FnShape)) || _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__).is_opaque) {
@@ -1136,7 +1190,11 @@ static void batt_m_batt_lang__checker_Checker_resolve_fn_shapes(batt_arena *aren
         batt_slice_m_batt_lang__ast_FnShapeDecl _batt_it_0 = decls;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
             batt_m_batt_lang__ast_FnShapeDecl d = _batt_it_0.ptr[_batt_i_0];
-            int64_t tid = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, d.name);
+            batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, d.name);
+            if (!_batt_m_1.ok) {
+                continue;
+            }
+            int64_t tid = _batt_m_1.value;
             batt_m_batt_lang__checker_ResolvedSig sig = batt_m_batt_lang__checker_Checker_resolve_signature(arena, self, d.sig);
             if (self->has_err) {
                 return;
@@ -1155,21 +1213,25 @@ static void batt_m_batt_lang__checker_Checker_resolve_struct_fields(batt_arena *
             if (d.is_opaque) {
                 continue;
             }
-            int64_t tid = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, d.name);
+            batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, d.name);
+            if (!_batt_m_1.ok) {
+                continue;
+            }
+            int64_t tid = _batt_m_1.value;
             batt_m_batt_lang__checker_FieldInfo dummy_f = (batt_m_batt_lang__checker_FieldInfo){ .name = BATT_TEXT(""), .typ = batt_m_batt_lang__checker_fn_void_type(arena) };
             batt_mut_slice_m_batt_lang__checker_FieldInfo flist = _batt_new_slice_fill_m_batt_lang__checker_FieldInfo(arena, dummy_f, (int64_t)d.fields.len, __FILE__, __LINE__);
             {
-                batt_slice_m_batt_lang__ast_FieldDecl _batt_it_1 = d.fields;
-                for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1.len; _batt_i_1++) {
-                    int64_t j = (int64_t)_batt_i_1;
-                    batt_m_batt_lang__ast_FieldDecl f = _batt_it_1.ptr[_batt_i_1];
+                batt_slice_m_batt_lang__ast_FieldDecl _batt_it_2 = d.fields;
+                for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2.len; _batt_i_2++) {
+                    int64_t j = (int64_t)_batt_i_2;
+                    batt_m_batt_lang__ast_FieldDecl f = _batt_it_2.ptr[_batt_i_2];
                     if (batt_text_eq(f.name, BATT_TEXT("_"))) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, f.pos, BATT_TEXT("field name cannot be '_'"));
                         return;
                     }
                     {
-                        int64_t _batt_e_2 = j;
-                        for (int64_t k = INT64_C(0); k < _batt_e_2; k++) {
+                        int64_t _batt_e_3 = j;
+                        for (int64_t k = INT64_C(0); k < _batt_e_3; k++) {
                             if (batt_text_eq(_batt_mut_slice_get_m_batt_lang__checker_FieldInfo(flist, k, __FILE__, __LINE__).name, f.name)) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, f.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate field '"), f.name, BATT_TEXT("' in struct '"), d.name, BATT_TEXT("'") }, 5));
                                 return;
@@ -1201,17 +1263,21 @@ static void batt_m_batt_lang__checker_Checker_resolve_enum_bodies(batt_arena *ar
             if (d.is_opaque) {
                 continue;
             }
-            int64_t tid = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, d.name);
+            batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, d.name);
+            if (!_batt_m_1.ok) {
+                continue;
+            }
+            int64_t tid = _batt_m_1.value;
             batt_m_batt_lang__checker_NamedType nt = _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, tid, __FILE__, __LINE__);
             if (nt.kind == batt_m_batt_lang__checker_TypeKind_IntEnum) {
                 batt_m_batt_lang__checker_EnumValueInfo dummy_ev = (batt_m_batt_lang__checker_EnumValueInfo){ .name = BATT_TEXT(""), .value = INT64_C(0) };
                 batt_mut_slice_m_batt_lang__checker_EnumValueInfo evs = _batt_new_slice_fill_m_batt_lang__checker_EnumValueInfo(arena, dummy_ev, (int64_t)d.items.len, __FILE__, __LINE__);
                 {
-                    batt_slice_m_batt_lang__ast_Enumerator _batt_it_1 = d.items;
-                    for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1.len; _batt_i_1++) {
-                        int64_t j = (int64_t)_batt_i_1;
-                        batt_m_batt_lang__ast_Enumerator it = _batt_it_1.ptr[_batt_i_1];
-                        if (batt_text_len(it.value) == INT64_C(0)) {
+                    batt_slice_m_batt_lang__ast_Enumerator _batt_it_2 = d.items;
+                    for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2.len; _batt_i_2++) {
+                        int64_t j = (int64_t)_batt_i_2;
+                        batt_m_batt_lang__ast_Enumerator it = _batt_it_2.ptr[_batt_i_2];
+                        if (batt_text_is_empty(it.value)) {
                             batt_m_batt_lang__checker_Checker_fail(arena, self, it.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("enumerator '"), it.name, BATT_TEXT("' in integer enum '"), d.name, BATT_TEXT("' requires an explicit integer value") }, 5));
                             return;
                         }
@@ -1221,8 +1287,8 @@ static void batt_m_batt_lang__checker_Checker_resolve_enum_bodies(batt_arena *ar
                         }
                         int64_t val = batt_m_batt_lang__checker_fn_parse_i64_lit(arena, it.value);
                         {
-                            int64_t _batt_e_2 = j;
-                            for (int64_t k = INT64_C(0); k < _batt_e_2; k++) {
+                            int64_t _batt_e_3 = j;
+                            for (int64_t k = INT64_C(0); k < _batt_e_3; k++) {
                                 if (batt_text_eq(_batt_mut_slice_get_m_batt_lang__checker_EnumValueInfo(evs, k, __FILE__, __LINE__).name, it.name)) {
                                     batt_m_batt_lang__checker_Checker_fail(arena, self, it.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate enumerator '"), it.name, BATT_TEXT("' in enum '"), d.name, BATT_TEXT("'") }, 5));
                                     return;
@@ -1241,13 +1307,13 @@ static void batt_m_batt_lang__checker_Checker_resolve_enum_bodies(batt_arena *ar
                 batt_m_batt_lang__checker_VariantInfo dummy_v = (batt_m_batt_lang__checker_VariantInfo){ .name = BATT_TEXT(""), .tag = INT64_C(0), .has_payload = false, .payload = batt_m_batt_lang__checker_fn_void_type(arena) };
                 batt_mut_slice_m_batt_lang__checker_VariantInfo vs = _batt_new_slice_fill_m_batt_lang__checker_VariantInfo(arena, dummy_v, (int64_t)d.items.len, __FILE__, __LINE__);
                 {
-                    batt_slice_m_batt_lang__ast_Enumerator _batt_it_3 = d.items;
-                    for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3.len; _batt_i_3++) {
-                        int64_t j = (int64_t)_batt_i_3;
-                        batt_m_batt_lang__ast_Enumerator it = _batt_it_3.ptr[_batt_i_3];
+                    batt_slice_m_batt_lang__ast_Enumerator _batt_it_4 = d.items;
+                    for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4.len; _batt_i_4++) {
+                        int64_t j = (int64_t)_batt_i_4;
+                        batt_m_batt_lang__ast_Enumerator it = _batt_it_4.ptr[_batt_i_4];
                         {
-                            int64_t _batt_e_4 = j;
-                            for (int64_t k = INT64_C(0); k < _batt_e_4; k++) {
+                            int64_t _batt_e_5 = j;
+                            for (int64_t k = INT64_C(0); k < _batt_e_5; k++) {
                                 if (batt_text_eq(_batt_mut_slice_get_m_batt_lang__checker_VariantInfo(vs, k, __FILE__, __LINE__).name, it.name)) {
                                     batt_m_batt_lang__checker_Checker_fail(arena, self, it.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate variant '"), it.name, BATT_TEXT("' in enum '"), d.name, BATT_TEXT("'") }, 5));
                                     return;
@@ -1257,9 +1323,9 @@ static void batt_m_batt_lang__checker_Checker_resolve_enum_bodies(batt_arena *ar
                         bool has_p = false;
                         batt_m_batt_lang__checker_Type pt = batt_m_batt_lang__checker_fn_void_type(arena);
                         {
-                            batt_m_batt_lang__ast_OptTypeExpr _batt_m_5 = it.payload;
-                            if (_batt_m_5.tag == batt_m_batt_lang__ast_OptTypeExpr_tag_Some) {
-                                batt_m_batt_lang__ast_TypeExpr te = _batt_m_5.data.Some;
+                            batt_m_batt_lang__ast_OptTypeExpr _batt_m_6 = it.payload;
+                            if (_batt_m_6.tag == batt_m_batt_lang__ast_OptTypeExpr_tag_Some) {
+                                batt_m_batt_lang__ast_TypeExpr te = _batt_m_6.data.Some;
                                 pt = batt_m_batt_lang__checker_Checker_resolve_type(arena, self, te);
                                 if (self->has_err) {
                                     return;
@@ -1411,7 +1477,11 @@ static void batt_m_batt_lang__checker_Checker_check_refined_predicates(batt_aren
         batt_slice_m_batt_lang__ast_RefinedTypeDecl _batt_it_0 = decls;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
             batt_m_batt_lang__ast_RefinedTypeDecl d = _batt_it_0.ptr[_batt_i_0];
-            int64_t tid = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, d.name);
+            batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, d.name);
+            if (!_batt_m_1.ok) {
+                continue;
+            }
+            int64_t tid = _batt_m_1.value;
             int64_t prev_vc = self->var_cnt;
             int64_t prev_sl = self->scope_level;
             self->var_cnt = INT64_C(0);
@@ -1437,7 +1507,7 @@ static void batt_m_batt_lang__checker_Checker_check_refined_predicates(batt_aren
 }
 
 static void batt_m_batt_lang__checker_Checker_check_contracts_with_self(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_Signature ast_sig, batt_m_batt_lang__checker_ResolvedSig sig, batt_slice_m_batt_lang__ast_ContractClause contracts, bool has_mself, batt_m_batt_lang__checker_Type mself) {
-    if ((int64_t)contracts.len == INT64_C(0)) {
+    if (contracts.len == 0) {
         return;
     }
     int64_t prev_vc = self->var_cnt;
@@ -1503,19 +1573,23 @@ static void batt_m_batt_lang__checker_Checker_declare_operation(batt_arena *aren
         batt_m_batt_lang__checker_Checker_fail(arena, self, d.pos, BATT_TEXT("operation name cannot be '_'"));
         return;
     }
-    int64_t tid = batt_m_batt_lang__checker_Checker_find_platform_type(arena, self, d.type_name);
-    if (tid < INT64_C(0)) {
+    batt_opt_i64 _batt_m_0 = batt_m_batt_lang__checker_Checker_find_platform_type(arena, self, d.type_name);
+    if (!_batt_m_0.ok) {
         batt_m_batt_lang__checker_Checker_fail(arena, self, d.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("operation declared on undefined type '"), d.type_name, BATT_TEXT("'") }, 3));
         return;
     }
+    int64_t tid = _batt_m_0.value;
     batt_m_batt_lang__checker_NamedType nt = _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, tid, __FILE__, __LINE__);
     if (nt.kind != batt_m_batt_lang__checker_TypeKind_Effect) {
         batt_m_batt_lang__checker_Checker_fail(arena, self, d.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("platform operations can only be declared on effect types (got '"), d.type_name, BATT_TEXT("')") }, 3));
         return;
     }
-    if (batt_m_batt_lang__checker_fn_find_op(arena, nt, d.name) >= INT64_C(0)) {
-        batt_m_batt_lang__checker_Checker_fail(arena, self, d.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate operation '"), d.name, BATT_TEXT("' on type '"), d.type_name, BATT_TEXT("'") }, 5));
-        return;
+    {
+        batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_fn_find_op(arena, nt, d.name);
+        if (_batt_m_1.ok) {
+            batt_m_batt_lang__checker_Checker_fail(arena, self, d.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate operation '"), d.name, BATT_TEXT("' on type '"), d.type_name, BATT_TEXT("'") }, 5));
+            return;
+        }
     }
     batt_m_batt_lang__checker_ResolvedSig sig = batt_m_batt_lang__checker_Checker_resolve_signature(arena, self, d.sig);
     if (self->has_err) {
@@ -1571,14 +1645,16 @@ static void batt_m_batt_lang__checker_Checker_check_effect(batt_arena *arena, ba
                 switch (_batt_m_1.tag) {
                 case batt_m_batt_lang__ast_EffectItem_tag_Effect: {
                     batt_m_batt_lang__ast_EffectDecl d = _batt_m_1.data.Effect;
-                    if (batt_m_batt_lang__checker_Checker_declare_type(arena, self, d.pos, d.name, batt_m_batt_lang__checker_TypeKind_Effect, true, false) < INT64_C(0)) {
+                    batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, d.pos, d.name, batt_m_batt_lang__checker_TypeKind_Effect, true, false);
+                    if (!_batt_m_2.ok) {
                         return;
                     }
                     break;
                 }
                 case batt_m_batt_lang__ast_EffectItem_tag_RefinedType: {
                     batt_m_batt_lang__ast_RefinedTypeDecl d = _batt_m_1.data.RefinedType;
-                    if (batt_m_batt_lang__checker_Checker_declare_type(arena, self, d.pos, d.name, batt_m_batt_lang__checker_TypeKind_Refined, true, false) < INT64_C(0)) {
+                    batt_opt_i64 _batt_m_3 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, d.pos, d.name, batt_m_batt_lang__checker_TypeKind_Refined, true, false);
+                    if (!_batt_m_3.ok) {
                         return;
                     }
                     batt_m_util__list__T_batt_lang__ast_RefinedTypeDecl_List_push(arena, &rts, d);
@@ -1586,7 +1662,8 @@ static void batt_m_batt_lang__checker_Checker_check_effect(batt_arena *arena, ba
                 }
                 case batt_m_batt_lang__ast_EffectItem_tag_FnShape: {
                     batt_m_batt_lang__ast_FnShapeDecl d = _batt_m_1.data.FnShape;
-                    if (batt_m_batt_lang__checker_Checker_declare_type(arena, self, d.pos, d.name, batt_m_batt_lang__checker_TypeKind_FnShape, true, false) < INT64_C(0)) {
+                    batt_opt_i64 _batt_m_4 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, d.pos, d.name, batt_m_batt_lang__checker_TypeKind_FnShape, true, false);
+                    if (!_batt_m_4.ok) {
                         return;
                     }
                     batt_m_util__list__T_batt_lang__ast_FnShapeDecl_List_push(arena, &fshs, d);
@@ -1594,19 +1671,23 @@ static void batt_m_batt_lang__checker_Checker_check_effect(batt_arena *arena, ba
                 }
                 case batt_m_batt_lang__ast_EffectItem_tag_Struct: {
                     batt_m_batt_lang__ast_StructDecl d = _batt_m_1.data.Struct;
-                    int64_t tid = batt_m_batt_lang__checker_Checker_declare_type(arena, self, d.pos, d.name, batt_m_batt_lang__checker_TypeKind_Struct, true, false);
-                    if (tid >= INT64_C(0)) {
-                        batt_m_util__list__T_i64_List_push(arena, &cyc_ids, tid);
+                    batt_opt_i64 _batt_m_5 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, d.pos, d.name, batt_m_batt_lang__checker_TypeKind_Struct, true, false);
+                    if (!_batt_m_5.ok) {
+                        return;
                     }
+                    int64_t tid = _batt_m_5.value;
+                    batt_m_util__list__T_i64_List_push(arena, &cyc_ids, tid);
                     batt_m_util__list__T_batt_lang__ast_StructDecl_List_push(arena, &sts, d);
                     break;
                 }
                 case batt_m_batt_lang__ast_EffectItem_tag_Enum: {
                     batt_m_batt_lang__ast_EnumDecl d = _batt_m_1.data.Enum;
-                    int64_t tid = batt_m_batt_lang__checker_Checker_register_enum_header(arena, self, d, true, false);
-                    if (tid >= INT64_C(0)) {
-                        batt_m_util__list__T_i64_List_push(arena, &cyc_ids, tid);
+                    batt_opt_i64 _batt_m_6 = batt_m_batt_lang__checker_Checker_register_enum_header(arena, self, d, true, false);
+                    if (!_batt_m_6.ok) {
+                        return;
                     }
+                    int64_t tid = _batt_m_6.value;
+                    batt_m_util__list__T_i64_List_push(arena, &cyc_ids, tid);
                     batt_m_util__list__T_batt_lang__ast_EnumDecl_List_push(arena, &ens, d);
                     break;
                 }
@@ -1650,13 +1731,13 @@ static void batt_m_batt_lang__checker_Checker_check_effect(batt_arena *arena, ba
         return;
     }
     {
-        batt_slice_m_batt_lang__ast_EffectItem _batt_it_2 = eff.file.decls;
-        for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2.len; _batt_i_2++) {
-            batt_m_batt_lang__ast_EffectItem decl = _batt_it_2.ptr[_batt_i_2];
+        batt_slice_m_batt_lang__ast_EffectItem _batt_it_7 = eff.file.decls;
+        for (size_t _batt_i_7 = 0; _batt_i_7 < _batt_it_7.len; _batt_i_7++) {
+            batt_m_batt_lang__ast_EffectItem decl = _batt_it_7.ptr[_batt_i_7];
             {
-                batt_m_batt_lang__ast_EffectItem _batt_m_3 = decl;
-                if (_batt_m_3.tag == batt_m_batt_lang__ast_EffectItem_tag_Operation) {
-                    batt_m_batt_lang__ast_OperationDecl d = _batt_m_3.data.Operation;
+                batt_m_batt_lang__ast_EffectItem _batt_m_8 = decl;
+                if (_batt_m_8.tag == batt_m_batt_lang__ast_EffectItem_tag_Operation) {
+                    batt_m_batt_lang__ast_OperationDecl d = _batt_m_8.data.Operation;
                     batt_m_batt_lang__checker_Checker_declare_operation(arena, self, d);
                     if (self->has_err) {
                         return;
@@ -1666,14 +1747,14 @@ static void batt_m_batt_lang__checker_Checker_check_effect(batt_arena *arena, ba
         }
     }
     {
-        batt_slice_i64 _batt_it_4 = _batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, eidx, __FILE__, __LINE__).type_ids;
-        for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4.len; _batt_i_4++) {
-            int64_t tid = _batt_it_4.ptr[_batt_i_4];
+        batt_slice_i64 _batt_it_9 = _batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, eidx, __FILE__, __LINE__).type_ids;
+        for (size_t _batt_i_9 = 0; _batt_i_9 < _batt_it_9.len; _batt_i_9++) {
+            int64_t tid = _batt_it_9.ptr[_batt_i_9];
             batt_m_batt_lang__checker_NamedType nt = _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, tid, __FILE__, __LINE__);
             {
-                batt_slice_m_batt_lang__checker_OpInfo _batt_it_5 = nt.ops;
-                for (size_t _batt_i_5 = 0; _batt_i_5 < _batt_it_5.len; _batt_i_5++) {
-                    batt_m_batt_lang__checker_OpInfo op = _batt_it_5.ptr[_batt_i_5];
+                batt_slice_m_batt_lang__checker_OpInfo _batt_it_10 = nt.ops;
+                for (size_t _batt_i_10 = 0; _batt_i_10 < _batt_it_10.len; _batt_i_10++) {
+                    batt_m_batt_lang__checker_OpInfo op = _batt_it_10.ptr[_batt_i_10];
                     if (op.has_decl) {
                         batt_m_batt_lang__checker_Checker_check_contracts_with_self(arena, self, op.decl.sig, op.sig, op.decl.contracts, false, batt_m_batt_lang__checker_fn_void_type(arena));
                         if (self->has_err) {
@@ -1705,9 +1786,12 @@ static void batt_m_batt_lang__checker_Checker_check_platform(batt_arena *arena, 
         batt_slice_m_batt_lang__ast_EntryDecl _batt_it_1 = pf.entries;
         for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1.len; _batt_i_1++) {
             batt_m_batt_lang__ast_EntryDecl d = _batt_it_1.ptr[_batt_i_1];
-            if (batt_m_batt_lang__checker_Checker_find_entry(arena, self, d.name) >= INT64_C(0)) {
-                batt_m_batt_lang__checker_Checker_fail(arena, self, d.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate entry '"), d.name, BATT_TEXT("'") }, 3));
-                return;
+            {
+                batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_Checker_find_entry(arena, self, d.name);
+                if (_batt_m_2.ok) {
+                    batt_m_batt_lang__checker_Checker_fail(arena, self, d.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate entry '"), d.name, BATT_TEXT("'") }, 3));
+                    return;
+                }
             }
             batt_m_batt_lang__checker_ResolvedSig sig = batt_m_batt_lang__checker_Checker_resolve_signature(arena, self, d.sig);
             if (self->has_err) {
@@ -1717,8 +1801,8 @@ static void batt_m_batt_lang__checker_Checker_check_platform(batt_arena *arena, 
         }
     }
     {
-        int64_t _batt_e_2 = self->entry_cnt;
-        for (int64_t e_i = INT64_C(0); e_i < _batt_e_2; e_i++) {
+        int64_t _batt_e_3 = self->entry_cnt;
+        for (int64_t e_i = INT64_C(0); e_i < _batt_e_3; e_i++) {
             batt_m_batt_lang__checker_EntryInfo ei = _batt_mut_slice_get_m_batt_lang__checker_EntryInfo(self->entries, e_i, __FILE__, __LINE__);
             batt_m_batt_lang__checker_Checker_check_contracts_with_self(arena, self, ei.decl.sig, ei.sig, ei.decl.contracts, false, batt_m_batt_lang__checker_fn_void_type(arena));
             if (self->has_err) {
@@ -1738,13 +1822,21 @@ static void batt_m_batt_lang__checker_Checker_register_method_op(batt_arena *are
         batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot define method on type '"), nt.name, BATT_TEXT("'") }, 3));
         return;
     }
-    if ((nt.kind == batt_m_batt_lang__checker_TypeKind_Struct) && (batt_m_batt_lang__checker_fn_find_field(arena, nt, name) >= INT64_C(0))) {
-        batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("method '"), name, BATT_TEXT("' conflicts with field of struct '"), nt.name, BATT_TEXT("'") }, 5));
-        return;
+    if (nt.kind == batt_m_batt_lang__checker_TypeKind_Struct) {
+        {
+            batt_opt_i64 _batt_m_0 = batt_m_batt_lang__checker_fn_find_field(arena, nt, name);
+            if (_batt_m_0.ok) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("method '"), name, BATT_TEXT("' conflicts with field of struct '"), nt.name, BATT_TEXT("'") }, 5));
+                return;
+            }
+        }
     }
-    if (batt_m_batt_lang__checker_fn_find_op(arena, nt, name) >= INT64_C(0)) {
-        batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate method '"), name, BATT_TEXT("' on type '"), nt.name, BATT_TEXT("'") }, 5));
-        return;
+    {
+        batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_fn_find_op(arena, nt, name);
+        if (_batt_m_1.ok) {
+            batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate method '"), name, BATT_TEXT("' on type '"), nt.name, BATT_TEXT("'") }, 5));
+            return;
+        }
     }
     _batt_call_fn_batt_m_batt_lang__checker_Checker_add_op(arena, self, recv_tid, (batt_m_batt_lang__checker_OpInfo){ .is_builtin = false, .needs_arena = true, .has_decl = false, .decl = batt_m_batt_lang__checker_fn_dummy_op_decl(arena), .func_id = fid, .owner_id = recv_tid, .mutate = recv_mutate, .name = name, .sig = sig }, __FILE__, __LINE__);
 }
@@ -1753,7 +1845,7 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
     batt_slice_i64 ei = ((batt_slice_i64){ .ptr = nullptr, .len = 0 });
     int64_t mi_idx = _batt_call_fn_batt_m_batt_lang__checker_Checker_add_module(arena, self, (batt_m_batt_lang__checker_ModuleInfo){ .name = mod_ast.name, .mod_ast = mod_ast, .pub_type_ids = ei, .all_type_ids = ei, .pub_func_ids = ei, .all_func_ids = ei }, __FILE__, __LINE__);
     self->cur_mod_idx = mi_idx;
-    self->cur_allow_platform = (batt_text_len(mod_ast.header.platform_name) > INT64_C(0));
+    self->cur_allow_platform = !batt_text_is_empty(mod_ast.header.platform_name);
     batt_m_batt_lang__ast_HeaderFile hf = mod_ast.header;
     batt_m_batt_lang__checker_Checker_set_uses(arena, self, hf.uses);
     if (self->has_err) {
@@ -1764,16 +1856,18 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
         batt_slice_m_batt_lang__ast_RefinedTypeDecl _batt_it_0 = hf.types;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
             batt_m_batt_lang__ast_RefinedTypeDecl ht = _batt_it_0.ptr[_batt_i_0];
-            if (batt_m_batt_lang__checker_Checker_declare_type(arena, self, ht.pos, ht.name, batt_m_batt_lang__checker_TypeKind_Refined, false, true) < INT64_C(0)) {
+            batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, ht.pos, ht.name, batt_m_batt_lang__checker_TypeKind_Refined, false, true);
+            if (!_batt_m_1.ok) {
                 return;
             }
         }
     }
     {
-        batt_slice_m_batt_lang__ast_FnShapeDecl _batt_it_1 = hf.fn_shapes;
-        for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1.len; _batt_i_1++) {
-            batt_m_batt_lang__ast_FnShapeDecl hfs = _batt_it_1.ptr[_batt_i_1];
-            if (batt_m_batt_lang__checker_Checker_declare_type(arena, self, hfs.pos, hfs.name, batt_m_batt_lang__checker_TypeKind_FnShape, false, true) < INT64_C(0)) {
+        batt_slice_m_batt_lang__ast_FnShapeDecl _batt_it_2 = hf.fn_shapes;
+        for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2.len; _batt_i_2++) {
+            batt_m_batt_lang__ast_FnShapeDecl hfs = _batt_it_2.ptr[_batt_i_2];
+            batt_opt_i64 _batt_m_3 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, hfs.pos, hfs.name, batt_m_batt_lang__checker_TypeKind_FnShape, false, true);
+            if (!_batt_m_3.ok) {
                 return;
             }
         }
@@ -1781,14 +1875,15 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
     batt_mut_slice_i64 opaque_st_tids = _batt_new_slice_fill_i64(arena, batt_neg_i64(INT64_C(1)), (int64_t)hf.structs.len, __FILE__, __LINE__);
     batt_mut_slice_bool opaque_st_impl = _batt_new_slice_fill_bool(arena, false, (int64_t)hf.structs.len, __FILE__, __LINE__);
     {
-        batt_slice_m_batt_lang__ast_StructDecl _batt_it_2 = hf.structs;
-        for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2.len; _batt_i_2++) {
-            int64_t hsi = (int64_t)_batt_i_2;
-            batt_m_batt_lang__ast_StructDecl hs = _batt_it_2.ptr[_batt_i_2];
-            int64_t tid = batt_m_batt_lang__checker_Checker_declare_type(arena, self, hs.pos, hs.name, batt_m_batt_lang__checker_TypeKind_Struct, false, true);
-            if (self->has_err) {
+        batt_slice_m_batt_lang__ast_StructDecl _batt_it_4 = hf.structs;
+        for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4.len; _batt_i_4++) {
+            int64_t hsi = (int64_t)_batt_i_4;
+            batt_m_batt_lang__ast_StructDecl hs = _batt_it_4.ptr[_batt_i_4];
+            batt_opt_i64 _batt_m_5 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, hs.pos, hs.name, batt_m_batt_lang__checker_TypeKind_Struct, false, true);
+            if (!_batt_m_5.ok) {
                 return;
             }
+            int64_t tid = _batt_m_5.value;
             _batt_call_fn_batt_m_batt_lang__checker_Checker_set_type_visibility(arena, self, tid, hs.is_opaque, hs.is_sealed, __FILE__, __LINE__);
             if (hs.is_opaque) {
                 _batt_mut_slice_set_i64(opaque_st_tids, hsi, tid, __FILE__, __LINE__);
@@ -1799,60 +1894,64 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
     batt_mut_slice_i64 opaque_en_tids = _batt_new_slice_fill_i64(arena, batt_neg_i64(INT64_C(1)), (int64_t)hf.enums.len, __FILE__, __LINE__);
     batt_mut_slice_bool opaque_en_impl = _batt_new_slice_fill_bool(arena, false, (int64_t)hf.enums.len, __FILE__, __LINE__);
     {
-        batt_slice_m_batt_lang__ast_EnumDecl _batt_it_3 = hf.enums;
-        for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3.len; _batt_i_3++) {
-            int64_t hei = (int64_t)_batt_i_3;
-            batt_m_batt_lang__ast_EnumDecl he = _batt_it_3.ptr[_batt_i_3];
+        batt_slice_m_batt_lang__ast_EnumDecl _batt_it_6 = hf.enums;
+        for (size_t _batt_i_6 = 0; _batt_i_6 < _batt_it_6.len; _batt_i_6++) {
+            int64_t hei = (int64_t)_batt_i_6;
+            batt_m_batt_lang__ast_EnumDecl he = _batt_it_6.ptr[_batt_i_6];
             if (he.is_opaque) {
-                int64_t tid = batt_m_batt_lang__checker_Checker_declare_type(arena, self, he.pos, he.name, batt_m_batt_lang__checker_TypeKind_IntEnum, false, true);
-                if (self->has_err) {
+                batt_opt_i64 _batt_m_7 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, he.pos, he.name, batt_m_batt_lang__checker_TypeKind_IntEnum, false, true);
+                if (!_batt_m_7.ok) {
                     return;
                 }
+                int64_t tid = _batt_m_7.value;
                 _batt_call_fn_batt_m_batt_lang__checker_Checker_set_type_visibility(arena, self, tid, true, false, __FILE__, __LINE__);
                 _batt_mut_slice_set_i64(opaque_en_tids, hei, tid, __FILE__, __LINE__);
                 batt_m_util__list__T_i64_List_push(arena, &cyc_ids, tid);
             } else {
-                int64_t tid = batt_m_batt_lang__checker_Checker_register_enum_header(arena, self, he, false, true);
-                if (self->has_err) {
+                batt_opt_i64 _batt_m_8 = batt_m_batt_lang__checker_Checker_register_enum_header(arena, self, he, false, true);
+                if (!_batt_m_8.ok) {
                     return;
                 }
+                int64_t tid = _batt_m_8.value;
                 _batt_call_fn_batt_m_batt_lang__checker_Checker_set_type_visibility(arena, self, tid, false, he.is_sealed, __FILE__, __LINE__);
                 batt_m_util__list__T_i64_List_push(arena, &cyc_ids, tid);
             }
         }
     }
     {
-        batt_slice_m_batt_lang__ast_SourceFile _batt_it_4 = mod_ast.files;
-        for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4.len; _batt_i_4++) {
-            batt_m_batt_lang__ast_SourceFile sf = _batt_it_4.ptr[_batt_i_4];
+        batt_slice_m_batt_lang__ast_SourceFile _batt_it_9 = mod_ast.files;
+        for (size_t _batt_i_9 = 0; _batt_i_9 < _batt_it_9.len; _batt_i_9++) {
+            batt_m_batt_lang__ast_SourceFile sf = _batt_it_9.ptr[_batt_i_9];
             {
-                batt_slice_m_batt_lang__ast_RefinedTypeDecl _batt_it_5 = sf.types;
-                for (size_t _batt_i_5 = 0; _batt_i_5 < _batt_it_5.len; _batt_i_5++) {
-                    batt_m_batt_lang__ast_RefinedTypeDecl st = _batt_it_5.ptr[_batt_i_5];
-                    if (batt_m_batt_lang__checker_Checker_declare_type(arena, self, st.pos, st.name, batt_m_batt_lang__checker_TypeKind_Refined, false, false) < INT64_C(0)) {
+                batt_slice_m_batt_lang__ast_RefinedTypeDecl _batt_it_10 = sf.types;
+                for (size_t _batt_i_10 = 0; _batt_i_10 < _batt_it_10.len; _batt_i_10++) {
+                    batt_m_batt_lang__ast_RefinedTypeDecl st = _batt_it_10.ptr[_batt_i_10];
+                    batt_opt_i64 _batt_m_11 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, st.pos, st.name, batt_m_batt_lang__checker_TypeKind_Refined, false, false);
+                    if (!_batt_m_11.ok) {
                         return;
                     }
                 }
             }
             {
-                batt_slice_m_batt_lang__ast_FnShapeDecl _batt_it_6 = sf.fn_shapes;
-                for (size_t _batt_i_6 = 0; _batt_i_6 < _batt_it_6.len; _batt_i_6++) {
-                    batt_m_batt_lang__ast_FnShapeDecl sfs = _batt_it_6.ptr[_batt_i_6];
-                    if (batt_m_batt_lang__checker_Checker_declare_type(arena, self, sfs.pos, sfs.name, batt_m_batt_lang__checker_TypeKind_FnShape, false, false) < INT64_C(0)) {
+                batt_slice_m_batt_lang__ast_FnShapeDecl _batt_it_12 = sf.fn_shapes;
+                for (size_t _batt_i_12 = 0; _batt_i_12 < _batt_it_12.len; _batt_i_12++) {
+                    batt_m_batt_lang__ast_FnShapeDecl sfs = _batt_it_12.ptr[_batt_i_12];
+                    batt_opt_i64 _batt_m_13 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, sfs.pos, sfs.name, batt_m_batt_lang__checker_TypeKind_FnShape, false, false);
+                    if (!_batt_m_13.ok) {
                         return;
                     }
                 }
             }
             {
-                batt_slice_m_batt_lang__ast_StructDecl _batt_it_7 = sf.structs;
-                for (size_t _batt_i_7 = 0; _batt_i_7 < _batt_it_7.len; _batt_i_7++) {
-                    batt_m_batt_lang__ast_StructDecl ss = _batt_it_7.ptr[_batt_i_7];
+                batt_slice_m_batt_lang__ast_StructDecl _batt_it_14 = sf.structs;
+                for (size_t _batt_i_14 = 0; _batt_i_14 < _batt_it_14.len; _batt_i_14++) {
+                    batt_m_batt_lang__ast_StructDecl ss = _batt_it_14.ptr[_batt_i_14];
                     int64_t matched_hs = batt_neg_i64(INT64_C(1));
                     {
-                        batt_slice_m_batt_lang__ast_StructDecl _batt_it_8 = hf.structs;
-                        for (size_t _batt_i_8 = 0; _batt_i_8 < _batt_it_8.len; _batt_i_8++) {
-                            int64_t hsi = (int64_t)_batt_i_8;
-                            batt_m_batt_lang__ast_StructDecl hs = _batt_it_8.ptr[_batt_i_8];
+                        batt_slice_m_batt_lang__ast_StructDecl _batt_it_15 = hf.structs;
+                        for (size_t _batt_i_15 = 0; _batt_i_15 < _batt_it_15.len; _batt_i_15++) {
+                            int64_t hsi = (int64_t)_batt_i_15;
+                            batt_m_batt_lang__ast_StructDecl hs = _batt_it_15.ptr[_batt_i_15];
                             if (batt_text_eq(hs.name, ss.name)) {
                                 matched_hs = hsi;
                                 break;
@@ -1878,24 +1977,25 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
                             batt_m_batt_lang__checker_Checker_fail(arena, self, ss.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("opaque struct '"), ss.name, BATT_TEXT("' declared in header must be marked with 'impl'") }, 3));
                             return;
                         }
-                        int64_t tid = batt_m_batt_lang__checker_Checker_declare_type(arena, self, ss.pos, ss.name, batt_m_batt_lang__checker_TypeKind_Struct, false, false);
-                        if (self->has_err) {
+                        batt_opt_i64 _batt_m_16 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, ss.pos, ss.name, batt_m_batt_lang__checker_TypeKind_Struct, false, false);
+                        if (!_batt_m_16.ok) {
                             return;
                         }
+                        int64_t tid = _batt_m_16.value;
                         batt_m_util__list__T_i64_List_push(arena, &cyc_ids, tid);
                     }
                 }
             }
             {
-                batt_slice_m_batt_lang__ast_EnumDecl _batt_it_9 = sf.enums;
-                for (size_t _batt_i_9 = 0; _batt_i_9 < _batt_it_9.len; _batt_i_9++) {
-                    batt_m_batt_lang__ast_EnumDecl se = _batt_it_9.ptr[_batt_i_9];
+                batt_slice_m_batt_lang__ast_EnumDecl _batt_it_17 = sf.enums;
+                for (size_t _batt_i_17 = 0; _batt_i_17 < _batt_it_17.len; _batt_i_17++) {
+                    batt_m_batt_lang__ast_EnumDecl se = _batt_it_17.ptr[_batt_i_17];
                     int64_t matched_he = batt_neg_i64(INT64_C(1));
                     {
-                        batt_slice_m_batt_lang__ast_EnumDecl _batt_it_10 = hf.enums;
-                        for (size_t _batt_i_10 = 0; _batt_i_10 < _batt_it_10.len; _batt_i_10++) {
-                            int64_t hei = (int64_t)_batt_i_10;
-                            batt_m_batt_lang__ast_EnumDecl he = _batt_it_10.ptr[_batt_i_10];
+                        batt_slice_m_batt_lang__ast_EnumDecl _batt_it_18 = hf.enums;
+                        for (size_t _batt_i_18 = 0; _batt_i_18 < _batt_it_18.len; _batt_i_18++) {
+                            int64_t hei = (int64_t)_batt_i_18;
+                            batt_m_batt_lang__ast_EnumDecl he = _batt_it_18.ptr[_batt_i_18];
                             if (batt_text_eq(he.name, se.name)) {
                                 matched_he = hei;
                                 break;
@@ -1926,10 +2026,11 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
                             batt_m_batt_lang__checker_Checker_fail(arena, self, se.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("opaque enum '"), se.name, BATT_TEXT("' declared in header must be marked with 'impl'") }, 3));
                             return;
                         }
-                        int64_t tid = batt_m_batt_lang__checker_Checker_register_enum_header(arena, self, se, false, false);
-                        if (self->has_err) {
+                        batt_opt_i64 _batt_m_19 = batt_m_batt_lang__checker_Checker_register_enum_header(arena, self, se, false, false);
+                        if (!_batt_m_19.ok) {
                             return;
                         }
+                        int64_t tid = _batt_m_19.value;
                         batt_m_util__list__T_i64_List_push(arena, &cyc_ids, tid);
                     }
                 }
@@ -1937,10 +2038,10 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
         }
     }
     {
-        batt_slice_m_batt_lang__ast_StructDecl _batt_it_11 = hf.structs;
-        for (size_t _batt_i_11 = 0; _batt_i_11 < _batt_it_11.len; _batt_i_11++) {
-            int64_t hsi = (int64_t)_batt_i_11;
-            batt_m_batt_lang__ast_StructDecl hs = _batt_it_11.ptr[_batt_i_11];
+        batt_slice_m_batt_lang__ast_StructDecl _batt_it_20 = hf.structs;
+        for (size_t _batt_i_20 = 0; _batt_i_20 < _batt_it_20.len; _batt_i_20++) {
+            int64_t hsi = (int64_t)_batt_i_20;
+            batt_m_batt_lang__ast_StructDecl hs = _batt_it_20.ptr[_batt_i_20];
             if (hs.is_opaque && !_batt_mut_slice_get_bool(opaque_st_impl, hsi, __FILE__, __LINE__)) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, hs.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("missing implementation for opaque struct '"), hs.name, BATT_TEXT("' in module '"), mod_ast.name, BATT_TEXT("'") }, 5));
                 return;
@@ -1948,10 +2049,10 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
         }
     }
     {
-        batt_slice_m_batt_lang__ast_EnumDecl _batt_it_12 = hf.enums;
-        for (size_t _batt_i_12 = 0; _batt_i_12 < _batt_it_12.len; _batt_i_12++) {
-            int64_t hei = (int64_t)_batt_i_12;
-            batt_m_batt_lang__ast_EnumDecl he = _batt_it_12.ptr[_batt_i_12];
+        batt_slice_m_batt_lang__ast_EnumDecl _batt_it_21 = hf.enums;
+        for (size_t _batt_i_21 = 0; _batt_i_21 < _batt_it_21.len; _batt_i_21++) {
+            int64_t hei = (int64_t)_batt_i_21;
+            batt_m_batt_lang__ast_EnumDecl he = _batt_it_21.ptr[_batt_i_21];
             if (he.is_opaque && !_batt_mut_slice_get_bool(opaque_en_impl, hei, __FILE__, __LINE__)) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, he.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("missing implementation for opaque enum '"), he.name, BATT_TEXT("' in module '"), mod_ast.name, BATT_TEXT("'") }, 5));
                 return;
@@ -1959,7 +2060,7 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
         }
     }
     batt_m_batt_lang__checker_Checker_set_uses(arena, self, hf.uses);
-    self->cur_allow_platform = (batt_text_len(hf.platform_name) > INT64_C(0));
+    self->cur_allow_platform = !batt_text_is_empty(hf.platform_name);
     self->cur_in_header = true;
     batt_m_batt_lang__checker_Checker_resolve_refined_bases(arena, self, hf.types);
     if (self->has_err) {
@@ -1982,14 +2083,14 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
         return;
     }
     {
-        batt_slice_m_batt_lang__ast_SourceFile _batt_it_13 = mod_ast.files;
-        for (size_t _batt_i_13 = 0; _batt_i_13 < _batt_it_13.len; _batt_i_13++) {
-            batt_m_batt_lang__ast_SourceFile sf = _batt_it_13.ptr[_batt_i_13];
+        batt_slice_m_batt_lang__ast_SourceFile _batt_it_22 = mod_ast.files;
+        for (size_t _batt_i_22 = 0; _batt_i_22 < _batt_it_22.len; _batt_i_22++) {
+            batt_m_batt_lang__ast_SourceFile sf = _batt_it_22.ptr[_batt_i_22];
             batt_m_batt_lang__checker_Checker_set_uses(arena, self, sf.uses);
             if (self->has_err) {
                 return;
             }
-            self->cur_allow_platform = (batt_text_len(sf.platform_name) > INT64_C(0));
+            self->cur_allow_platform = !batt_text_is_empty(sf.platform_name);
             batt_m_batt_lang__checker_Checker_resolve_refined_bases(arena, self, sf.types);
             if (self->has_err) {
                 return;
@@ -2017,17 +2118,17 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
         return;
     }
     batt_m_batt_lang__checker_Checker_set_uses(arena, self, hf.uses);
-    self->cur_allow_platform = (batt_text_len(hf.platform_name) > INT64_C(0));
+    self->cur_allow_platform = !batt_text_is_empty(hf.platform_name);
     batt_m_batt_lang__checker_Checker_check_refined_predicates(arena, self, hf.types);
     if (self->has_err) {
         return;
     }
     {
-        batt_slice_m_batt_lang__ast_SourceFile _batt_it_14 = mod_ast.files;
-        for (size_t _batt_i_14 = 0; _batt_i_14 < _batt_it_14.len; _batt_i_14++) {
-            batt_m_batt_lang__ast_SourceFile sf = _batt_it_14.ptr[_batt_i_14];
+        batt_slice_m_batt_lang__ast_SourceFile _batt_it_23 = mod_ast.files;
+        for (size_t _batt_i_23 = 0; _batt_i_23 < _batt_it_23.len; _batt_i_23++) {
+            batt_m_batt_lang__ast_SourceFile sf = _batt_it_23.ptr[_batt_i_23];
             batt_m_batt_lang__checker_Checker_set_uses(arena, self, sf.uses);
-            self->cur_allow_platform = (batt_text_len(sf.platform_name) > INT64_C(0));
+            self->cur_allow_platform = !batt_text_is_empty(sf.platform_name);
             batt_m_batt_lang__checker_Checker_check_refined_predicates(arena, self, sf.types);
             if (self->has_err) {
                 return;
@@ -2035,12 +2136,12 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
         }
     }
     batt_m_batt_lang__checker_Checker_set_uses(arena, self, hf.uses);
-    self->cur_allow_platform = (batt_text_len(hf.platform_name) > INT64_C(0));
+    self->cur_allow_platform = !batt_text_is_empty(hf.platform_name);
     self->cur_in_header = true;
     {
-        batt_slice_m_batt_lang__ast_FuncSigDecl _batt_it_15 = hf.func_sigs;
-        for (size_t _batt_i_15 = 0; _batt_i_15 < _batt_it_15.len; _batt_i_15++) {
-            batt_m_batt_lang__ast_FuncSigDecl fsd = _batt_it_15.ptr[_batt_i_15];
+        batt_slice_m_batt_lang__ast_FuncSigDecl _batt_it_24 = hf.func_sigs;
+        for (size_t _batt_i_24 = 0; _batt_i_24 < _batt_it_24.len; _batt_i_24++) {
+            batt_m_batt_lang__ast_FuncSigDecl fsd = _batt_it_24.ptr[_batt_i_24];
             batt_m_batt_lang__checker_ResolvedSig sig = batt_m_batt_lang__checker_Checker_resolve_signature(arena, self, fsd.sig);
             if (self->has_err) {
                 self->cur_in_header = false;
@@ -2048,17 +2149,22 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
             }
             int64_t recv_tid = batt_neg_i64(INT64_C(1));
             batt_text cname = BATT_TEXT("");
-            if (batt_text_len(fsd.recv_type) > INT64_C(0)) {
-                recv_tid = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi_idx, __FILE__, __LINE__).pub_type_ids, fsd.recv_type);
-                if (recv_tid < INT64_C(0)) {
+            if (!batt_text_is_empty(fsd.recv_type)) {
+                batt_opt_i64 _batt_m_25 = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi_idx, __FILE__, __LINE__).pub_type_ids, fsd.recv_type);
+                if (!_batt_m_25.ok) {
                     batt_m_batt_lang__checker_Checker_fail(arena, self, fsd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("method receiver type '"), fsd.recv_type, BATT_TEXT("' must be a public type of module '"), mod_ast.name, BATT_TEXT("'") }, 5));
                     return;
                 }
+                int64_t rtid = _batt_m_25.value;
+                recv_tid = rtid;
                 cname = batt_text_join(arena, (const batt_text[]){ _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, recv_tid, __FILE__, __LINE__).cname, BATT_TEXT("_"), fsd.name }, 3);
             } else {
-                if (batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi_idx, __FILE__, __LINE__).pub_func_ids, fsd.name) >= INT64_C(0)) {
-                    batt_m_batt_lang__checker_Checker_fail(arena, self, fsd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate function '"), fsd.name, BATT_TEXT("' in header of module '"), mod_ast.name, BATT_TEXT("'") }, 5));
-                    return;
+                {
+                    batt_opt_i64 _batt_m_26 = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi_idx, __FILE__, __LINE__).pub_func_ids, fsd.name);
+                    if (_batt_m_26.ok) {
+                        batt_m_batt_lang__checker_Checker_fail(arena, self, fsd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate function '"), fsd.name, BATT_TEXT("' in header of module '"), mod_ast.name, BATT_TEXT("'") }, 5));
+                        return;
+                    }
                 }
                 cname = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_m_"), mod_ast.name, BATT_TEXT("_"), fsd.name }, 4);
             }
@@ -2084,15 +2190,15 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
     self->cur_in_header = false;
     batt_mut_slice_bool pub_implemented = _batt_new_slice_fill_bool(arena, false, (int64_t)hf.func_sigs.len, __FILE__, __LINE__);
     {
-        batt_slice_m_batt_lang__ast_SourceFile _batt_it_16 = mod_ast.files;
-        for (size_t _batt_i_16 = 0; _batt_i_16 < _batt_it_16.len; _batt_i_16++) {
-            batt_m_batt_lang__ast_SourceFile sf = _batt_it_16.ptr[_batt_i_16];
+        batt_slice_m_batt_lang__ast_SourceFile _batt_it_27 = mod_ast.files;
+        for (size_t _batt_i_27 = 0; _batt_i_27 < _batt_it_27.len; _batt_i_27++) {
+            batt_m_batt_lang__ast_SourceFile sf = _batt_it_27.ptr[_batt_i_27];
             batt_m_batt_lang__checker_Checker_set_uses(arena, self, sf.uses);
-            self->cur_allow_platform = (batt_text_len(sf.platform_name) > INT64_C(0));
+            self->cur_allow_platform = !batt_text_is_empty(sf.platform_name);
             {
-                batt_slice_m_batt_lang__ast_FuncDecl _batt_it_17 = sf.funcs;
-                for (size_t _batt_i_17 = 0; _batt_i_17 < _batt_it_17.len; _batt_i_17++) {
-                    batt_m_batt_lang__ast_FuncDecl fd = _batt_it_17.ptr[_batt_i_17];
+                batt_slice_m_batt_lang__ast_FuncDecl _batt_it_28 = sf.funcs;
+                for (size_t _batt_i_28 = 0; _batt_i_28 < _batt_it_28.len; _batt_i_28++) {
+                    batt_m_batt_lang__ast_FuncDecl fd = _batt_it_28.ptr[_batt_i_28];
                     batt_m_batt_lang__checker_ResolvedSig sig = batt_m_batt_lang__checker_Checker_resolve_signature(arena, self, fd.sig);
                     if (self->has_err) {
                         return;
@@ -2100,12 +2206,12 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
                     int64_t matched_pub = batt_neg_i64(INT64_C(1));
                     batt_slice_i64 cur_pub_ids = _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi_idx, __FILE__, __LINE__).pub_func_ids;
                     {
-                        batt_slice_i64 _batt_it_18 = cur_pub_ids;
-                        for (size_t _batt_i_18 = 0; _batt_i_18 < _batt_it_18.len; _batt_i_18++) {
-                            int64_t pub_idx = (int64_t)_batt_i_18;
-                            int64_t pfid = _batt_it_18.ptr[_batt_i_18];
+                        batt_slice_i64 _batt_it_29 = cur_pub_ids;
+                        for (size_t _batt_i_29 = 0; _batt_i_29 < _batt_it_29.len; _batt_i_29++) {
+                            int64_t pub_idx = (int64_t)_batt_i_29;
+                            int64_t pfid = _batt_it_29.ptr[_batt_i_29];
                             batt_m_batt_lang__checker_FuncInfo pfi = _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, pfid, __FILE__, __LINE__);
-                            if (batt_text_len(fd.recv_type) > INT64_C(0)) {
+                            if (!batt_text_is_empty(fd.recv_type)) {
                                 if (((pfi.recv_type_id >= INT64_C(0)) && batt_text_eq(_batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, pfi.recv_type_id, __FILE__, __LINE__).name, fd.recv_type)) && batt_text_eq(pfi.name, fd.name)) {
                                     matched_pub = pub_idx;
                                     break;
@@ -2122,7 +2228,7 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
                         int64_t pfid = _batt_slice_get_i64(cur_pub_ids, matched_pub, __FILE__, __LINE__);
                         batt_m_batt_lang__checker_FuncInfo pfi = _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, pfid, __FILE__, __LINE__);
                         if (!fd.is_impl) {
-                            if (batt_text_len(fd.recv_type) > INT64_C(0)) {
+                            if (!batt_text_is_empty(fd.recv_type)) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("public method '"), fd.recv_type, BATT_TEXT("."), fd.name, BATT_TEXT("' declared in header must be marked with 'impl'") }, 5));
                             } else {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("public function '"), fd.name, BATT_TEXT("' declared in header must be marked with 'impl'") }, 3));
@@ -2150,7 +2256,7 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
                         }
                     } else {
                         if (fd.is_impl) {
-                            if (batt_text_len(fd.recv_type) > INT64_C(0)) {
+                            if (!batt_text_is_empty(fd.recv_type)) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("private method '"), fd.recv_type, BATT_TEXT("."), fd.name, BATT_TEXT("' cannot be marked with 'impl' (not declared in header)") }, 5));
                             } else {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("private function '"), fd.name, BATT_TEXT("' cannot be marked with 'impl' (not declared in header)") }, 3));
@@ -2159,17 +2265,22 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
                         }
                         int64_t recv_tid = batt_neg_i64(INT64_C(1));
                         batt_text cname = BATT_TEXT("");
-                        if (batt_text_len(fd.recv_type) > INT64_C(0)) {
-                            recv_tid = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi_idx, __FILE__, __LINE__).all_type_ids, fd.recv_type);
-                            if (recv_tid < INT64_C(0)) {
+                        if (!batt_text_is_empty(fd.recv_type)) {
+                            batt_opt_i64 _batt_m_30 = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi_idx, __FILE__, __LINE__).all_type_ids, fd.recv_type);
+                            if (!_batt_m_30.ok) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("method receiver type '"), fd.recv_type, BATT_TEXT("' not defined in module '"), mod_ast.name, BATT_TEXT("'") }, 5));
                                 return;
                             }
+                            int64_t rtid = _batt_m_30.value;
+                            recv_tid = rtid;
                             cname = batt_text_join(arena, (const batt_text[]){ _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, recv_tid, __FILE__, __LINE__).cname, BATT_TEXT("_"), fd.name }, 3);
                         } else {
-                            if (batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi_idx, __FILE__, __LINE__).all_func_ids, fd.name) >= INT64_C(0)) {
-                                batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate function '"), fd.name, BATT_TEXT("' in module '"), mod_ast.name, BATT_TEXT("'") }, 5));
-                                return;
+                            {
+                                batt_opt_i64 _batt_m_31 = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi_idx, __FILE__, __LINE__).all_func_ids, fd.name);
+                                if (_batt_m_31.ok) {
+                                    batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate function '"), fd.name, BATT_TEXT("' in module '"), mod_ast.name, BATT_TEXT("'") }, 5));
+                                    return;
+                                }
                             }
                             cname = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_m_"), mod_ast.name, BATT_TEXT("_fn_"), fd.name }, 4);
                         }
@@ -2196,10 +2307,10 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
         }
     }
     {
-        batt_slice_m_batt_lang__ast_FuncSigDecl _batt_it_19 = hf.func_sigs;
-        for (size_t _batt_i_19 = 0; _batt_i_19 < _batt_it_19.len; _batt_i_19++) {
-            int64_t pi = (int64_t)_batt_i_19;
-            batt_m_batt_lang__ast_FuncSigDecl fsd = _batt_it_19.ptr[_batt_i_19];
+        batt_slice_m_batt_lang__ast_FuncSigDecl _batt_it_32 = hf.func_sigs;
+        for (size_t _batt_i_32 = 0; _batt_i_32 < _batt_it_32.len; _batt_i_32++) {
+            int64_t pi = (int64_t)_batt_i_32;
+            batt_m_batt_lang__ast_FuncSigDecl fsd = _batt_it_32.ptr[_batt_i_32];
             if (!_batt_mut_slice_get_bool(pub_implemented, pi, __FILE__, __LINE__)) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, fsd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("missing implementation for public function '"), fsd.name, BATT_TEXT("' in module '"), mod_ast.name, BATT_TEXT("'") }, 5));
                 return;
@@ -2208,13 +2319,13 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
     }
     batt_slice_m_batt_lang__ast_ContractClause empty_contracts = ((batt_slice_m_batt_lang__ast_ContractClause){ .ptr = nullptr, .len = 0 });
     {
-        batt_slice_m_batt_lang__ast_SourceFile _batt_it_20 = mod_ast.files;
-        for (size_t _batt_i_20 = 0; _batt_i_20 < _batt_it_20.len; _batt_i_20++) {
-            batt_m_batt_lang__ast_SourceFile sf = _batt_it_20.ptr[_batt_i_20];
+        batt_slice_m_batt_lang__ast_SourceFile _batt_it_33 = mod_ast.files;
+        for (size_t _batt_i_33 = 0; _batt_i_33 < _batt_it_33.len; _batt_i_33++) {
+            batt_m_batt_lang__ast_SourceFile sf = _batt_it_33.ptr[_batt_i_33];
             {
-                batt_slice_m_batt_lang__ast_TestDecl _batt_it_21 = sf.tests;
-                for (size_t _batt_i_21 = 0; _batt_i_21 < _batt_it_21.len; _batt_i_21++) {
-                    batt_m_batt_lang__ast_TestDecl td = _batt_it_21.ptr[_batt_i_21];
+                batt_slice_m_batt_lang__ast_TestDecl _batt_it_34 = sf.tests;
+                for (size_t _batt_i_34 = 0; _batt_i_34 < _batt_it_34.len; _batt_i_34++) {
+                    batt_m_batt_lang__ast_TestDecl td = _batt_it_34.ptr[_batt_i_34];
                     int64_t tid_seq = self->test_cnt;
                     batt_text t_cname = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_test_"), batt_i64_to_text(arena, tid_seq) }, 2);
                     batt_text t_name = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("__test_"), batt_i64_to_text(arena, tid_seq) }, 2);
@@ -2229,21 +2340,21 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
         }
     }
     {
-        batt_slice_m_batt_lang__ast_SourceFile _batt_it_22 = mod_ast.files;
-        for (size_t _batt_i_22 = 0; _batt_i_22 < _batt_it_22.len; _batt_i_22++) {
-            batt_m_batt_lang__ast_SourceFile sf = _batt_it_22.ptr[_batt_i_22];
+        batt_slice_m_batt_lang__ast_SourceFile _batt_it_35 = mod_ast.files;
+        for (size_t _batt_i_35 = 0; _batt_i_35 < _batt_it_35.len; _batt_i_35++) {
+            batt_m_batt_lang__ast_SourceFile sf = _batt_it_35.ptr[_batt_i_35];
             batt_m_batt_lang__checker_Checker_set_uses(arena, self, sf.uses);
-            self->cur_allow_platform = (batt_text_len(sf.platform_name) > INT64_C(0));
+            self->cur_allow_platform = !batt_text_is_empty(sf.platform_name);
             self->cur_in_test_file = batt_text_ends_with(sf.filename, BATT_TEXT(".test.bt"));
             batt_slice_i64 all_ids = _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi_idx, __FILE__, __LINE__).all_func_ids;
             {
-                batt_slice_m_batt_lang__ast_FuncDecl _batt_it_23 = sf.funcs;
-                for (size_t _batt_i_23 = 0; _batt_i_23 < _batt_it_23.len; _batt_i_23++) {
-                    batt_m_batt_lang__ast_FuncDecl fd = _batt_it_23.ptr[_batt_i_23];
+                batt_slice_m_batt_lang__ast_FuncDecl _batt_it_36 = sf.funcs;
+                for (size_t _batt_i_36 = 0; _batt_i_36 < _batt_it_36.len; _batt_i_36++) {
+                    batt_m_batt_lang__ast_FuncDecl fd = _batt_it_36.ptr[_batt_i_36];
                     {
-                        batt_slice_i64 _batt_it_24 = all_ids;
-                        for (size_t _batt_i_24 = 0; _batt_i_24 < _batt_it_24.len; _batt_i_24++) {
-                            int64_t fid = _batt_it_24.ptr[_batt_i_24];
+                        batt_slice_i64 _batt_it_37 = all_ids;
+                        for (size_t _batt_i_37 = 0; _batt_i_37 < _batt_it_37.len; _batt_i_37++) {
+                            int64_t fid = _batt_it_37.ptr[_batt_i_37];
                             batt_m_batt_lang__checker_FuncInfo f = _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, fid, __FILE__, __LINE__);
                             bool pos_match = (((f.decl.pos.line == fd.pos.line) && (f.decl.pos.col == fd.pos.col)) && batt_text_eq(f.decl.pos.file, fd.pos.file));
                             if (pos_match && batt_text_eq(f.name, fd.name)) {
@@ -2258,12 +2369,12 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
                 }
             }
             {
-                batt_slice_m_batt_lang__ast_TestDecl _batt_it_25 = sf.tests;
-                for (size_t _batt_i_25 = 0; _batt_i_25 < _batt_it_25.len; _batt_i_25++) {
-                    batt_m_batt_lang__ast_TestDecl td = _batt_it_25.ptr[_batt_i_25];
+                batt_slice_m_batt_lang__ast_TestDecl _batt_it_38 = sf.tests;
+                for (size_t _batt_i_38 = 0; _batt_i_38 < _batt_it_38.len; _batt_i_38++) {
+                    batt_m_batt_lang__ast_TestDecl td = _batt_it_38.ptr[_batt_i_38];
                     {
-                        int64_t _batt_e_26 = self->test_cnt;
-                        for (int64_t ti_i = INT64_C(0); ti_i < _batt_e_26; ti_i++) {
+                        int64_t _batt_e_39 = self->test_cnt;
+                        for (int64_t ti_i = INT64_C(0); ti_i < _batt_e_39; ti_i++) {
                             batt_m_batt_lang__checker_TestInfo ti = _batt_mut_slice_get_m_batt_lang__checker_TestInfo(self->tests, ti_i, __FILE__, __LINE__);
                             if ((((ti.module_idx == mi_idx) && (ti.line == td.pos.line)) && batt_text_eq(ti.file, td.pos.file)) && batt_text_eq(ti.name, td.name)) {
                                 _batt_call_fn_batt_m_batt_lang__checker_Checker_check_func_body(arena, self, ti.func_id, __FILE__, __LINE__);
@@ -2293,47 +2404,51 @@ static void batt_m_batt_lang__checker_Checker_check_source(batt_arena *arena, ba
         batt_slice_m_batt_lang__ast_RefinedTypeDecl _batt_it_0 = sf.types;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
             batt_m_batt_lang__ast_RefinedTypeDecl st = _batt_it_0.ptr[_batt_i_0];
-            if (batt_m_batt_lang__checker_Checker_declare_type(arena, self, st.pos, st.name, batt_m_batt_lang__checker_TypeKind_Refined, false, false) < INT64_C(0)) {
+            batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, st.pos, st.name, batt_m_batt_lang__checker_TypeKind_Refined, false, false);
+            if (!_batt_m_1.ok) {
                 return;
             }
         }
     }
     {
-        batt_slice_m_batt_lang__ast_FnShapeDecl _batt_it_1 = sf.fn_shapes;
-        for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1.len; _batt_i_1++) {
-            batt_m_batt_lang__ast_FnShapeDecl sfs = _batt_it_1.ptr[_batt_i_1];
-            if (batt_m_batt_lang__checker_Checker_declare_type(arena, self, sfs.pos, sfs.name, batt_m_batt_lang__checker_TypeKind_FnShape, false, false) < INT64_C(0)) {
-                return;
-            }
-        }
-    }
-    {
-        batt_slice_m_batt_lang__ast_StructDecl _batt_it_2 = sf.structs;
+        batt_slice_m_batt_lang__ast_FnShapeDecl _batt_it_2 = sf.fn_shapes;
         for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2.len; _batt_i_2++) {
-            batt_m_batt_lang__ast_StructDecl ss = _batt_it_2.ptr[_batt_i_2];
+            batt_m_batt_lang__ast_FnShapeDecl sfs = _batt_it_2.ptr[_batt_i_2];
+            batt_opt_i64 _batt_m_3 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, sfs.pos, sfs.name, batt_m_batt_lang__checker_TypeKind_FnShape, false, false);
+            if (!_batt_m_3.ok) {
+                return;
+            }
+        }
+    }
+    {
+        batt_slice_m_batt_lang__ast_StructDecl _batt_it_4 = sf.structs;
+        for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4.len; _batt_i_4++) {
+            batt_m_batt_lang__ast_StructDecl ss = _batt_it_4.ptr[_batt_i_4];
             if (ss.is_impl) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, ss.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("private struct '"), ss.name, BATT_TEXT("' cannot be marked with 'impl'") }, 3));
                 return;
             }
-            int64_t tid = batt_m_batt_lang__checker_Checker_declare_type(arena, self, ss.pos, ss.name, batt_m_batt_lang__checker_TypeKind_Struct, false, false);
-            if (self->has_err) {
+            batt_opt_i64 _batt_m_5 = batt_m_batt_lang__checker_Checker_declare_type(arena, self, ss.pos, ss.name, batt_m_batt_lang__checker_TypeKind_Struct, false, false);
+            if (!_batt_m_5.ok) {
                 return;
             }
+            int64_t tid = _batt_m_5.value;
             batt_m_util__list__T_i64_List_push(arena, &cyc_ids, tid);
         }
     }
     {
-        batt_slice_m_batt_lang__ast_EnumDecl _batt_it_3 = sf.enums;
-        for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3.len; _batt_i_3++) {
-            batt_m_batt_lang__ast_EnumDecl se = _batt_it_3.ptr[_batt_i_3];
+        batt_slice_m_batt_lang__ast_EnumDecl _batt_it_6 = sf.enums;
+        for (size_t _batt_i_6 = 0; _batt_i_6 < _batt_it_6.len; _batt_i_6++) {
+            batt_m_batt_lang__ast_EnumDecl se = _batt_it_6.ptr[_batt_i_6];
             if (se.is_impl) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, se.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("private enum '"), se.name, BATT_TEXT("' cannot be marked with 'impl'") }, 3));
                 return;
             }
-            int64_t tid = batt_m_batt_lang__checker_Checker_register_enum_header(arena, self, se, false, false);
-            if (self->has_err) {
+            batt_opt_i64 _batt_m_7 = batt_m_batt_lang__checker_Checker_register_enum_header(arena, self, se, false, false);
+            if (!_batt_m_7.ok) {
                 return;
             }
+            int64_t tid = _batt_m_7.value;
             batt_m_util__list__T_i64_List_push(arena, &cyc_ids, tid);
         }
     }
@@ -2366,9 +2481,9 @@ static void batt_m_batt_lang__checker_Checker_check_source(batt_arena *arena, ba
         return;
     }
     {
-        batt_slice_m_batt_lang__ast_FuncDecl _batt_it_4 = sf.funcs;
-        for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4.len; _batt_i_4++) {
-            batt_m_batt_lang__ast_FuncDecl fd = _batt_it_4.ptr[_batt_i_4];
+        batt_slice_m_batt_lang__ast_FuncDecl _batt_it_8 = sf.funcs;
+        for (size_t _batt_i_8 = 0; _batt_i_8 < _batt_it_8.len; _batt_i_8++) {
+            batt_m_batt_lang__ast_FuncDecl fd = _batt_it_8.ptr[_batt_i_8];
             batt_m_batt_lang__checker_ResolvedSig sig = batt_m_batt_lang__checker_Checker_resolve_signature(arena, self, fd.sig);
             if (self->has_err) {
                 return;
@@ -2377,40 +2492,49 @@ static void batt_m_batt_lang__checker_Checker_check_source(batt_arena *arena, ba
             bool is_entry = false;
             int64_t entry_idx = batt_neg_i64(INT64_C(1));
             batt_text cname = BATT_TEXT("");
-            if (batt_text_len(fd.recv_type) > INT64_C(0)) {
+            if (!batt_text_is_empty(fd.recv_type)) {
                 if (fd.is_impl) {
                     batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("private method '"), fd.recv_type, BATT_TEXT("."), fd.name, BATT_TEXT("' cannot be marked with 'impl' (not a platform entry)") }, 5));
                     return;
                 }
-                recv_tid = batt_m_batt_lang__checker_Checker_find_main_type(arena, self, fd.recv_type);
-                if (recv_tid < INT64_C(0)) {
+                batt_opt_i64 _batt_m_9 = batt_m_batt_lang__checker_Checker_find_main_type(arena, self, fd.recv_type);
+                if (!_batt_m_9.ok) {
                     batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("method receiver type '"), fd.recv_type, BATT_TEXT("' must be defined in the current file") }, 3));
                     return;
                 }
+                int64_t rtid = _batt_m_9.value;
+                recv_tid = rtid;
                 cname = batt_text_join(arena, (const batt_text[]){ _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, recv_tid, __FILE__, __LINE__).cname, BATT_TEXT("_"), fd.name }, 3);
             } else {
-                if (batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, batt_m_util__list__T_i64_List_slice(arena, self->main_func_ids), fd.name) >= INT64_C(0)) {
-                    batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate function '"), fd.name, BATT_TEXT("'") }, 3));
-                    return;
+                {
+                    batt_opt_i64 _batt_m_10 = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, batt_m_util__list__T_i64_List_slice(arena, self->main_func_ids), fd.name);
+                    if (_batt_m_10.ok) {
+                        batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate function '"), fd.name, BATT_TEXT("'") }, 3));
+                        return;
+                    }
                 }
-                entry_idx = batt_m_batt_lang__checker_Checker_find_entry(arena, self, fd.name);
-                if (entry_idx >= INT64_C(0)) {
-                    is_entry = true;
-                    if (!fd.is_impl) {
-                        batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("entry function '"), fd.name, BATT_TEXT("' declared in platform must be marked with 'impl'") }, 3));
-                        return;
+                {
+                    batt_opt_i64 _batt_m_11 = batt_m_batt_lang__checker_Checker_find_entry(arena, self, fd.name);
+                    if (_batt_m_11.ok) {
+                        int64_t eidx = _batt_m_11.value;
+                        entry_idx = eidx;
+                        is_entry = true;
+                        if (!fd.is_impl) {
+                            batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("entry function '"), fd.name, BATT_TEXT("' declared in platform must be marked with 'impl'") }, 3));
+                            return;
+                        }
+                        if (!batt_m_batt_lang__checker_fn_sig_equal(arena, sig, _batt_mut_slice_get_m_batt_lang__checker_EntryInfo(self->entries, entry_idx, __FILE__, __LINE__).sig)) {
+                            batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("entry function '"), fd.name, BATT_TEXT("' signature does not match platform declaration") }, 3));
+                            return;
+                        }
+                        cname = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_"), fd.name }, 2);
+                    } else {
+                        if (fd.is_impl) {
+                            batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("private function '"), fd.name, BATT_TEXT("' cannot be marked with 'impl' (not a platform entry)") }, 3));
+                            return;
+                        }
+                        cname = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_fn_"), fd.name }, 2);
                     }
-                    if (!batt_m_batt_lang__checker_fn_sig_equal(arena, sig, _batt_mut_slice_get_m_batt_lang__checker_EntryInfo(self->entries, entry_idx, __FILE__, __LINE__).sig)) {
-                        batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("entry function '"), fd.name, BATT_TEXT("' signature does not match platform declaration") }, 3));
-                        return;
-                    }
-                    cname = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_"), fd.name }, 2);
-                } else {
-                    if (fd.is_impl) {
-                        batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("private function '"), fd.name, BATT_TEXT("' cannot be marked with 'impl' (not a platform entry)") }, 3));
-                        return;
-                    }
-                    cname = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_fn_"), fd.name }, 2);
                 }
             }
             batt_m_batt_lang__checker_FuncInfo dummy_f = batt_m_batt_lang__checker_fn_dummy_func_info(arena);
@@ -2432,10 +2556,11 @@ static void batt_m_batt_lang__checker_Checker_check_source(batt_arena *arena, ba
         }
     }
     {
-        int64_t _batt_e_5 = self->entry_cnt;
-        for (int64_t ei = INT64_C(0); ei < _batt_e_5; ei++) {
+        int64_t _batt_e_12 = self->entry_cnt;
+        for (int64_t ei = INT64_C(0); ei < _batt_e_12; ei++) {
             batt_text ename = _batt_mut_slice_get_m_batt_lang__checker_EntryInfo(self->entries, ei, __FILE__, __LINE__).decl.name;
-            if (batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, batt_m_util__list__T_i64_List_slice(arena, self->main_func_ids), ename) < INT64_C(0)) {
+            batt_opt_i64 _batt_m_13 = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, batt_m_util__list__T_i64_List_slice(arena, self->main_func_ids), ename);
+            if (!_batt_m_13.ok) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, _batt_call_fn_batt_m_util__diag_make_pos(arena, sf.filename, INT64_C(1), INT64_C(1), __FILE__, __LINE__), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("missing implementation for platform entry '"), ename, BATT_TEXT("'") }, 3));
                 return;
             }
@@ -2443,9 +2568,9 @@ static void batt_m_batt_lang__checker_Checker_check_source(batt_arena *arena, ba
     }
     self->cur_in_test_file = batt_text_ends_with(sf.filename, BATT_TEXT(".test.bt"));
     {
-        batt_slice_i64 _batt_it_6 = batt_m_util__list__T_i64_List_slice(arena, self->main_func_ids);
-        for (size_t _batt_i_6 = 0; _batt_i_6 < _batt_it_6.len; _batt_i_6++) {
-            int64_t fid = _batt_it_6.ptr[_batt_i_6];
+        batt_slice_i64 _batt_it_14 = batt_m_util__list__T_i64_List_slice(arena, self->main_func_ids);
+        for (size_t _batt_i_14 = 0; _batt_i_14 < _batt_it_14.len; _batt_i_14++) {
+            int64_t fid = _batt_it_14.ptr[_batt_i_14];
             _batt_call_fn_batt_m_batt_lang__checker_Checker_check_func_body(arena, self, fid, __FILE__, __LINE__);
             if (self->has_err) {
                 return;
@@ -2854,40 +2979,40 @@ static int64_t batt_m_batt_lang__checker_Checker_intern_fn_type(batt_arena *aren
 }
 
 static bool batt_m_batt_lang__checker_Checker_is_internal_type(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__checker_NamedType nt) {
-    if ((self->cur_mod_idx < INT64_C(0)) || (batt_text_len(nt.module_name) == INT64_C(0))) {
+    if ((self->cur_mod_idx < INT64_C(0)) || batt_text_is_empty(nt.module_name)) {
         return false;
     }
     return batt_text_eq(_batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, self->cur_mod_idx, __FILE__, __LINE__).name, nt.module_name);
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_find_module_by_name(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_module_by_name(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
     {
         int64_t _batt_e_0 = self->mod_cnt;
         for (int64_t i = INT64_C(0); i < _batt_e_0; i++) {
             if (batt_text_eq(_batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, i, __FILE__, __LINE__).name, name)) {
-                return i;
+                return (batt_opt_i64){ .ok = true, .value = i };
             }
         }
     }
-    return batt_neg_i64(INT64_C(1));
+    return (batt_opt_i64){ .ok = false };
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_find_use_alias(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_text alias) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_use_alias(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_text alias) {
     {
         batt_slice_m_batt_lang__checker_UseBinding _batt_it_0 = self->cur_uses;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
             batt_m_batt_lang__checker_UseBinding u = _batt_it_0.ptr[_batt_i_0];
             if (batt_text_eq(u.alias, alias)) {
-                return u.mod_idx;
+                return (batt_opt_i64){ .ok = true, .value = u.mod_idx };
             }
         }
     }
-    return batt_neg_i64(INT64_C(1));
+    return (batt_opt_i64){ .ok = false };
 }
 
 static void batt_m_batt_lang__checker_Checker_set_uses(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_slice_m_batt_lang__ast_UseDecl uses) {
     batt_m_batt_lang__checker_UseBinding dummy = (batt_m_batt_lang__checker_UseBinding){ .alias = BATT_TEXT(""), .mod_idx = batt_neg_i64(INT64_C(1)) };
-    if ((int64_t)uses.len == INT64_C(0)) {
+    if (uses.len == 0) {
         batt_slice_m_batt_lang__checker_UseBinding empty = ((batt_slice_m_batt_lang__checker_UseBinding){ .ptr = nullptr, .len = 0 });
         self->cur_uses = empty;
         return;
@@ -2904,15 +3029,21 @@ static void batt_m_batt_lang__checker_Checker_set_uses(batt_arena *arena, batt_m
         batt_slice_m_batt_lang__ast_UseDecl _batt_it_0 = uses;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
             batt_m_batt_lang__ast_UseDecl u = _batt_it_0.ptr[_batt_i_0];
-            batt_text canon = batt_m_batt_lang__loader_resolve_use_canon(arena, self->raw_mods, owner_pkg, uses, owner_binds, u);
-            int64_t mi = batt_m_batt_lang__checker_Checker_find_module_by_name(arena, self, canon);
-            if (mi < INT64_C(0)) {
+            batt_opt_text _batt_m_1 = batt_m_batt_lang__loader_resolve_use_canon(arena, self->raw_mods, owner_pkg, uses, owner_binds, u);
+            if (!_batt_m_1.ok) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined module '"), u.name, BATT_TEXT("'") }, 3));
                 return;
             }
+            batt_text canon = _batt_m_1.value;
+            batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_Checker_find_module_by_name(arena, self, canon);
+            if (!_batt_m_2.ok) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined module '"), u.name, BATT_TEXT("'") }, 3));
+                return;
+            }
+            int64_t mi = _batt_m_2.value;
             {
-                int64_t _batt_e_1 = cnt;
-                for (int64_t j = INT64_C(0); j < _batt_e_1; j++) {
+                int64_t _batt_e_3 = cnt;
+                for (int64_t j = INT64_C(0); j < _batt_e_3; j++) {
                     if (batt_text_eq(_batt_mut_slice_get_m_batt_lang__checker_UseBinding(out, j, __FILE__, __LINE__).alias, u.alias)) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("duplicate use alias '"), u.alias, BATT_TEXT("'") }, 3));
                         return;
@@ -2926,171 +3057,207 @@ static void batt_m_batt_lang__checker_Checker_set_uses(batt_arena *arena, batt_m
     self->cur_uses = _batt_as_ro_slice_m_batt_lang__checker_UseBinding(_batt_mut_slice_sub_m_batt_lang__checker_UseBinding(out, INT64_C(0), true, cnt, __FILE__, __LINE__));
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_lookup_type_in_canon(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_text canon_mod, batt_text name) {
-    if (batt_text_len(canon_mod) > INT64_C(0)) {
-        int64_t mi = batt_m_batt_lang__checker_Checker_find_module_by_name(arena, self, canon_mod);
-        if (mi < INT64_C(0)) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_lookup_type_in_canon(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_text canon_mod, batt_text name) {
+    if (!batt_text_is_empty(canon_mod)) {
+        batt_opt_i64 _batt_m_0 = batt_m_batt_lang__checker_Checker_find_module_by_name(arena, self, canon_mod);
+        if (!_batt_m_0.ok) {
             batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined module '"), canon_mod, BATT_TEXT("'") }, 3));
-            return batt_neg_i64(INT64_C(1));
+            return (batt_opt_i64){ .ok = false };
         }
-        int64_t tid = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).pub_type_ids, name);
-        if (tid < INT64_C(0)) {
+        int64_t mi = _batt_m_0.value;
+        batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).pub_type_ids, name);
+        if (!_batt_m_1.ok) {
             batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined type '"), name, BATT_TEXT("' in module '"), canon_mod, BATT_TEXT("'") }, 5));
-            return batt_neg_i64(INT64_C(1));
+            return (batt_opt_i64){ .ok = false };
         }
-        return tid;
+        int64_t tid = _batt_m_1.value;
+        return (batt_opt_i64){ .ok = true, .value = tid };
     }
-    int64_t bi = batt_m_batt_lang__checker_Checker_find_builtin_type(arena, self, name);
-    if (bi >= INT64_C(0)) {
-        return bi;
+    {
+        batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_Checker_find_builtin_type(arena, self, name);
+        if (_batt_m_2.ok) {
+            int64_t bi = _batt_m_2.value;
+            return (batt_opt_i64){ .ok = true, .value = bi };
+        }
     }
-    int64_t pi = batt_m_batt_lang__checker_Checker_find_platform_type(arena, self, name);
-    if (pi >= INT64_C(0)) {
-        return pi;
+    {
+        batt_opt_i64 _batt_m_3 = batt_m_batt_lang__checker_Checker_find_platform_type(arena, self, name);
+        if (_batt_m_3.ok) {
+            int64_t pi = _batt_m_3.value;
+            return (batt_opt_i64){ .ok = true, .value = pi };
+        }
     }
     batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined type '"), name, BATT_TEXT("' in type argument") }, 3));
-    return batt_neg_i64(INT64_C(1));
+    return (batt_opt_i64){ .ok = false };
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_find_type_in_list(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_slice_i64 ids, batt_text name) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_type_in_list(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_slice_i64 ids, batt_text name) {
     {
         batt_slice_i64 _batt_it_0 = ids;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
             int64_t tid = _batt_it_0.ptr[_batt_i_0];
             if (batt_text_eq(_batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, tid, __FILE__, __LINE__).name, name)) {
-                return tid;
+                return (batt_opt_i64){ .ok = true, .value = tid };
             }
         }
     }
-    return batt_neg_i64(INT64_C(1));
+    return (batt_opt_i64){ .ok = false };
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_find_builtin_type(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_builtin_type(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
     if (batt_text_eq(name, BATT_TEXT("bool"))) {
-        return self->bool_id;
+        return (batt_opt_i64){ .ok = true, .value = self->bool_id };
     }
     if (batt_text_eq(name, BATT_TEXT("u8"))) {
-        return self->u8_id;
+        return (batt_opt_i64){ .ok = true, .value = self->u8_id };
     }
     if (batt_text_eq(name, BATT_TEXT("i64"))) {
-        return self->i64_id;
+        return (batt_opt_i64){ .ok = true, .value = self->i64_id };
     }
     if (batt_text_eq(name, BATT_TEXT("text"))) {
-        return self->text_id;
+        return (batt_opt_i64){ .ok = true, .value = self->text_id };
     }
-    return batt_neg_i64(INT64_C(1));
+    return (batt_opt_i64){ .ok = false };
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_find_effect_alias(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_text alias) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_effect_alias(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_text alias) {
     {
         int64_t _batt_e_0 = self->eff_info_cnt;
         for (int64_t i = INT64_C(0); i < _batt_e_0; i++) {
             if (batt_text_eq(_batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, i, __FILE__, __LINE__).alias, alias)) {
-                return i;
+                return (batt_opt_i64){ .ok = true, .value = i };
             }
         }
     }
-    return batt_neg_i64(INT64_C(1));
+    return (batt_opt_i64){ .ok = false };
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_find_platform_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_platform_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
     if (self->cur_eff_idx >= INT64_C(0)) {
         return batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, self->cur_eff_idx, __FILE__, __LINE__).type_ids, name);
     }
     return batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, batt_m_util__list__T_i64_List_slice(arena, self->platform_type_ids), name);
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_find_main_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_main_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
     return batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, batt_m_util__list__T_i64_List_slice(arena, self->main_type_ids), name);
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_find_local_declared_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_local_declared_type(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
     if (self->cur_mod_idx >= INT64_C(0)) {
         return batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, self->cur_mod_idx, __FILE__, __LINE__).all_type_ids, name);
     }
-    int64_t mt = batt_m_batt_lang__checker_Checker_find_main_type(arena, self, name);
-    if (mt >= INT64_C(0)) {
-        return mt;
+    batt_opt_i64 _batt_or_0 = batt_m_batt_lang__checker_Checker_find_main_type(arena, self, name);
+    batt_opt_i64 _batt_orv_0;
+    if (_batt_or_0.ok) {
+        _batt_orv_0 = _batt_or_0;
+    } else {
+        _batt_orv_0 = batt_m_batt_lang__checker_Checker_find_platform_type(arena, self, name);
     }
-    return batt_m_batt_lang__checker_Checker_find_platform_type(arena, self, name);
+    return _batt_orv_0;
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_lookup_type(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_text mod_alias, batt_text name) {
-    if (batt_text_len(mod_alias) > INT64_C(0)) {
-        int64_t mi = batt_m_batt_lang__checker_Checker_find_use_alias(arena, self, mod_alias);
-        if (mi >= INT64_C(0)) {
-            int64_t tid = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).pub_type_ids, name);
-            if (tid < INT64_C(0)) {
-                batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("module '"), _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).name, BATT_TEXT("' has no public type '"), name, BATT_TEXT("'") }, 5));
-                return batt_neg_i64(INT64_C(1));
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_lookup_type(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_text mod_alias, batt_text name) {
+    if (!batt_text_is_empty(mod_alias)) {
+        {
+            batt_opt_i64 _batt_m_0 = batt_m_batt_lang__checker_Checker_find_use_alias(arena, self, mod_alias);
+            if (_batt_m_0.ok) {
+                int64_t mi = _batt_m_0.value;
+                batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).pub_type_ids, name);
+                if (!_batt_m_1.ok) {
+                    batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("module '"), _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).name, BATT_TEXT("' has no public type '"), name, BATT_TEXT("'") }, 5));
+                    return (batt_opt_i64){ .ok = false };
+                }
+                int64_t tid = _batt_m_1.value;
+                return (batt_opt_i64){ .ok = true, .value = tid };
             }
-            return tid;
         }
         if (self->cur_allow_platform) {
-            int64_t ei = batt_m_batt_lang__checker_Checker_find_effect_alias(arena, self, mod_alias);
-            if (ei >= INT64_C(0)) {
-                int64_t tid = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, ei, __FILE__, __LINE__).type_ids, name);
-                if (tid < INT64_C(0)) {
-                    batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("effect '"), mod_alias, BATT_TEXT("' has no type '"), name, BATT_TEXT("'") }, 5));
-                    return batt_neg_i64(INT64_C(1));
+            {
+                batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_Checker_find_effect_alias(arena, self, mod_alias);
+                if (_batt_m_2.ok) {
+                    int64_t ei = _batt_m_2.value;
+                    batt_opt_i64 _batt_m_3 = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, ei, __FILE__, __LINE__).type_ids, name);
+                    if (!_batt_m_3.ok) {
+                        batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("effect '"), mod_alias, BATT_TEXT("' has no type '"), name, BATT_TEXT("'") }, 5));
+                        return (batt_opt_i64){ .ok = false };
+                    }
+                    int64_t tid = _batt_m_3.value;
+                    return (batt_opt_i64){ .ok = true, .value = tid };
                 }
-                return tid;
             }
         }
         batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined module or effect alias '"), mod_alias, BATT_TEXT("'") }, 3));
-        return batt_neg_i64(INT64_C(1));
+        return (batt_opt_i64){ .ok = false };
     }
-    int64_t bt = batt_m_batt_lang__checker_Checker_find_builtin_type(arena, self, name);
-    if (bt >= INT64_C(0)) {
-        return bt;
+    {
+        batt_opt_i64 _batt_m_4 = batt_m_batt_lang__checker_Checker_find_builtin_type(arena, self, name);
+        if (_batt_m_4.ok) {
+            int64_t bt = _batt_m_4.value;
+            return (batt_opt_i64){ .ok = true, .value = bt };
+        }
     }
     if (self->cur_eff_idx >= INT64_C(0)) {
-        int64_t et = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, self->cur_eff_idx, __FILE__, __LINE__).type_ids, name);
-        if (et >= INT64_C(0)) {
-            return et;
+        batt_opt_i64 _batt_m_5 = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, self->cur_eff_idx, __FILE__, __LINE__).type_ids, name);
+        if (!_batt_m_5.ok) {
+            batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined type '"), name, BATT_TEXT("'") }, 3));
+            return (batt_opt_i64){ .ok = false };
         }
-        batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined type '"), name, BATT_TEXT("'") }, 3));
-        return batt_neg_i64(INT64_C(1));
+        int64_t et = _batt_m_5.value;
+        return (batt_opt_i64){ .ok = true, .value = et };
     }
     if (self->cur_mod_idx >= INT64_C(0)) {
-        int64_t lt = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, self->cur_mod_idx, __FILE__, __LINE__).all_type_ids, name);
-        if (lt >= INT64_C(0)) {
-            return lt;
+        {
+            batt_opt_i64 _batt_m_6 = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, self->cur_mod_idx, __FILE__, __LINE__).all_type_ids, name);
+            if (_batt_m_6.ok) {
+                int64_t lt = _batt_m_6.value;
+                return (batt_opt_i64){ .ok = true, .value = lt };
+            }
         }
     } else {
-        int64_t mt = batt_m_batt_lang__checker_Checker_find_main_type(arena, self, name);
-        if (mt >= INT64_C(0)) {
-            return mt;
+        {
+            batt_opt_i64 _batt_m_7 = batt_m_batt_lang__checker_Checker_find_main_type(arena, self, name);
+            if (_batt_m_7.ok) {
+                int64_t mt = _batt_m_7.value;
+                return (batt_opt_i64){ .ok = true, .value = mt };
+            }
         }
     }
     batt_m_batt_lang__checker_Checker_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined type '"), name, BATT_TEXT("'") }, 3));
-    return batt_neg_i64(INT64_C(1));
+    return (batt_opt_i64){ .ok = false };
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_find_func_in_list(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_slice_i64 ids, batt_text name) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_func_in_list(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_slice_i64 ids, batt_text name) {
     {
         batt_slice_i64 _batt_it_0 = ids;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
             int64_t fid = _batt_it_0.ptr[_batt_i_0];
             batt_m_batt_lang__checker_FuncInfo fi = _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, fid, __FILE__, __LINE__);
             if ((fi.recv_type_id < INT64_C(0)) && batt_text_eq(fi.name, name)) {
-                return fid;
+                return (batt_opt_i64){ .ok = true, .value = fid };
             }
         }
     }
-    return batt_neg_i64(INT64_C(1));
+    return (batt_opt_i64){ .ok = false };
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_find_entry(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_cur_func(batt_arena *arena, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
+    if (self->cur_mod_idx >= INT64_C(0)) {
+        return batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, self->cur_mod_idx, __FILE__, __LINE__).all_func_ids, name);
+    }
+    return batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, batt_m_util__list__T_i64_List_slice(arena, self->main_func_ids), name);
+}
+
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_find_entry(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
     {
         int64_t _batt_e_0 = self->entry_cnt;
         for (int64_t i = INT64_C(0); i < _batt_e_0; i++) {
             if (batt_text_eq(_batt_mut_slice_get_m_batt_lang__checker_EntryInfo(self->entries, i, __FILE__, __LINE__).decl.name, name)) {
-                return i;
+                return (batt_opt_i64){ .ok = true, .value = i };
             }
         }
     }
-    return batt_neg_i64(INT64_C(1));
+    return (batt_opt_i64){ .ok = false };
 }
 
 static void batt_m_batt_lang__checker_Checker_push_scope(batt_arena *, batt_m_batt_lang__checker_Checker *self) {
@@ -3110,27 +3277,21 @@ static void batt_m_batt_lang__checker_Checker_pop_scope(batt_arena *, batt_m_bat
 #endif
 }
 
-static int64_t batt_m_batt_lang__checker_Checker_lookup_var(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
+static batt_opt_i64 batt_m_batt_lang__checker_Checker_lookup_var(batt_arena *, const batt_m_batt_lang__checker_Checker *self, batt_text name) {
     int64_t i = batt_sub_i64(self->var_cnt, INT64_C(1));
     while (i >= INT64_C(0)) {
         if (batt_text_eq(_batt_mut_slice_get_m_batt_lang__checker_VarInfo(self->vars, i, __FILE__, __LINE__).name, name)) {
             {
                 int64_t _batt_result = i;
 #ifndef BATT_NO_CONTRACTS
-                _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < self->var_cnt)), "ensures failed: lookup_var");
+                _BATT_CONTRACT(((_batt_result >= INT64_C(0)) && (_batt_result < self->var_cnt)), "ensures failed: lookup_var");
 #endif
-                return _batt_result;
+                return (batt_opt_i64){ .ok = true, .value = _batt_result };
             }
         }
         i = batt_sub_i64(i, INT64_C(1));
     }
-    {
-        int64_t _batt_result = batt_neg_i64(INT64_C(1));
-#ifndef BATT_NO_CONTRACTS
-        _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < self->var_cnt)), "ensures failed: lookup_var");
-#endif
-        return _batt_result;
-    }
+    return (batt_opt_i64){ .ok = false };
 }
 
 static void batt_m_batt_lang__checker_Checker_declare_var(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_m_batt_lang__checker_VarInfo info) {
@@ -3289,19 +3450,22 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                 batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, BATT_TEXT("'_' cannot be used as a value"));
                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
             }
-            int64_t vi = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, e.name);
-            if (vi >= INT64_C(0)) {
-                batt_m_batt_lang__checker_VarInfo v = _batt_mut_slice_get_m_batt_lang__checker_VarInfo(self->vars, vi, __FILE__, __LINE__);
-                return batt_m_batt_lang__checker_fn_expr_res(arena, v.typ, v.is_mut, v.val_depth);
+            {
+                batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, e.name);
+                if (_batt_m_1.ok) {
+                    int64_t vi = _batt_m_1.value;
+                    batt_m_batt_lang__checker_VarInfo v = _batt_mut_slice_get_m_batt_lang__checker_VarInfo(self->vars, vi, __FILE__, __LINE__);
+                    return batt_m_batt_lang__checker_fn_expr_res(arena, v.typ, v.is_mut, v.val_depth);
+                }
             }
-            int64_t fid = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, batt_m_util__list__T_i64_List_slice(arena, self->main_func_ids), e.name);
-            if (self->cur_mod_idx >= INT64_C(0)) {
-                fid = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, self->cur_mod_idx, __FILE__, __LINE__).all_func_ids, e.name);
-            }
-            if (fid >= INT64_C(0)) {
-                batt_m_batt_lang__checker_Checker_record_test_call_edge(arena, self, fid);
-                int64_t ftid = batt_m_batt_lang__checker_Checker_intern_fn_type(arena, self, _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, fid, __FILE__, __LINE__).sig);
-                return batt_m_batt_lang__checker_fn_expr_res(arena, batt_m_batt_lang__checker_fn_value_type(arena, ftid), false, INT64_C(0));
+            {
+                batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_Checker_find_cur_func(arena, self, e.name);
+                if (_batt_m_2.ok) {
+                    int64_t fid = _batt_m_2.value;
+                    batt_m_batt_lang__checker_Checker_record_test_call_edge(arena, self, fid);
+                    int64_t ftid = batt_m_batt_lang__checker_Checker_intern_fn_type(arena, self, _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, fid, __FILE__, __LINE__).sig);
+                    return batt_m_batt_lang__checker_fn_expr_res(arena, batt_m_batt_lang__checker_fn_value_type(arena, ftid), false, INT64_C(0));
+                }
             }
             batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined variable '"), e.name, BATT_TEXT("'") }, 3));
             return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
@@ -3376,9 +3540,9 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
             }
             {
-                batt_slice_m_batt_lang__ast_Expr _batt_it_1 = e.exprs;
-                for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1.len; _batt_i_1++) {
-                    batt_m_batt_lang__ast_Expr ex = _batt_it_1.ptr[_batt_i_1];
+                batt_slice_m_batt_lang__ast_Expr _batt_it_3 = e.exprs;
+                for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3.len; _batt_i_3++) {
+                    batt_m_batt_lang__ast_Expr ex = _batt_it_3.ptr[_batt_i_3];
                     batt_m_batt_lang__checker_ExprRes er = batt_m_batt_lang__checker_Checker_check_expr(arena, self, _batt_new_m_batt_lang__ast_Expr(arena, ex));
                     if (self->has_err) {
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
@@ -3400,11 +3564,12 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                         }
                         int64_t u = _batt_call_fn_batt_m_batt_lang__checker_fn_underlying_id(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), er.typ.type_id, __FILE__, __LINE__);
                         batt_m_batt_lang__checker_NamedType nt = _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__);
-                        int64_t op_idx = batt_m_batt_lang__checker_fn_find_op(arena, nt, BATT_TEXT("to_text"));
-                        if (op_idx < INT64_C(0)) {
+                        batt_opt_i64 _batt_m_4 = batt_m_batt_lang__checker_fn_find_op(arena, nt, BATT_TEXT("to_text"));
+                        if (!_batt_m_4.ok) {
                             batt_m_batt_lang__checker_Checker_fail(arena, self, ep, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("type '"), nt.name, BATT_TEXT("' cannot be interpolated: define 'fn "), nt.name, BATT_TEXT(".to_text() -> text'") }, 5));
                             return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                         }
+                        int64_t op_idx = _batt_m_4.value;
                         batt_m_batt_lang__checker_OpInfo op = _batt_slice_get_m_batt_lang__checker_OpInfo(nt.ops, op_idx, __FILE__, __LINE__);
                         if (op.func_id >= INT64_C(0)) {
                             batt_m_batt_lang__checker_FuncInfo mfi = _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, op.func_id, __FILE__, __LINE__);
@@ -3412,7 +3577,7 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                             if ((self->cur_mod_idx >= INT64_C(0)) && batt_text_eq(_batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, self->cur_mod_idx, __FILE__, __LINE__).name, mfi.module_name)) {
                                 same_mod = true;
                             }
-                            if (((batt_text_len(mfi.module_name) > INT64_C(0)) && !same_mod) && !mfi.is_public) {
+                            if ((!batt_text_is_empty(mfi.module_name) && !same_mod) && !mfi.is_public) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, ep, BATT_TEXT("method 'to_text' is not public"));
                                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                             }
@@ -3421,7 +3586,7 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                             batt_m_batt_lang__checker_Checker_fail(arena, self, ep, BATT_TEXT("'to_text' used in string interpolation must not mutate receiver"));
                             return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                         }
-                        if ((op.sig.has_semi || ((int64_t)op.sig.effect_params.len != INT64_C(0))) || ((int64_t)op.sig.pure_params.len != INT64_C(0))) {
+                        if ((op.sig.has_semi || !(op.sig.effect_params.len == 0)) || !(op.sig.pure_params.len == 0)) {
                             batt_m_batt_lang__checker_Checker_fail(arena, self, ep, BATT_TEXT("'to_text' used in string interpolation must be pure and take no arguments"));
                             return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                         }
@@ -3583,10 +3748,10 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                 is_mut = exp_t.is_mut;
             }
             {
-                batt_m_batt_lang__ast_OptExpr _batt_m_2 = e.init;
-                switch (_batt_m_2.tag) {
+                batt_m_batt_lang__ast_OptExpr _batt_m_5 = e.init;
+                switch (_batt_m_5.tag) {
                 case batt_m_batt_lang__ast_OptExpr_tag_Some: {
-                    const batt_m_batt_lang__ast_Expr *init_expr = _batt_m_2.data.Some;
+                    const batt_m_batt_lang__ast_Expr *init_expr = _batt_m_5.data.Some;
                     batt_m_batt_lang__checker_ExprRes ir = batt_m_batt_lang__checker_Checker_check_expr_expected(arena, self, init_expr, has_elem_exp, elem_exp);
                     if (self->has_err) {
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
@@ -3600,9 +3765,9 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                     }
                     {
-                        batt_m_batt_lang__ast_OptExpr _batt_m_3 = e.len_expr;
-                        if (_batt_m_3.tag == batt_m_batt_lang__ast_OptExpr_tag_Some) {
-                            const batt_m_batt_lang__ast_Expr *le = _batt_m_3.data.Some;
+                        batt_m_batt_lang__ast_OptExpr _batt_m_6 = e.len_expr;
+                        if (_batt_m_6.tag == batt_m_batt_lang__ast_OptExpr_tag_Some) {
+                            const batt_m_batt_lang__ast_Expr *le = _batt_m_6.data.Some;
                             batt_m_batt_lang__checker_Type i64_t = batt_m_batt_lang__checker_fn_value_type(arena, self->i64_id);
                             batt_m_batt_lang__checker_ExprRes lr = batt_m_batt_lang__checker_Checker_check_expr_expected(arena, self, le, true, i64_t);
                             if (self->has_err) {
@@ -3621,14 +3786,16 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                     return batt_m_batt_lang__checker_fn_expr_res(arena, (batt_m_batt_lang__checker_Type){ .is_ptr = false, .is_slice = true, .is_mut = is_mut, .type_id = elem_tid }, false, self->arena_depth);
                 }
                 case batt_m_batt_lang__ast_OptExpr_tag_None: {
-                    if ((int64_t)e.elems.len == INT64_C(0)) {
+                    batt_opt_m_batt_lang__ast_Expr _batt_m_7 = _batt_slice_first_m_batt_lang__ast_Expr(e.elems);
+                    if (!_batt_m_7.ok) {
                         if (!has_elem_exp) {
                             batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, BATT_TEXT("empty 'new []' requires an explicit slice type"));
                             return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                         }
                         return batt_m_batt_lang__checker_fn_expr_res(arena, (batt_m_batt_lang__checker_Type){ .is_ptr = false, .is_slice = true, .is_mut = is_mut, .type_id = elem_exp.type_id }, false, self->arena_depth);
                     }
-                    batt_m_batt_lang__checker_ExprRes first_r = batt_m_batt_lang__checker_Checker_check_expr_expected(arena, self, _batt_new_m_batt_lang__ast_Expr(arena, _batt_slice_get_m_batt_lang__ast_Expr(e.elems, INT64_C(0), __FILE__, __LINE__)), has_elem_exp, elem_exp);
+                    batt_m_batt_lang__ast_Expr first_elem = _batt_m_7.value;
+                    batt_m_batt_lang__checker_ExprRes first_r = batt_m_batt_lang__checker_Checker_check_expr_expected(arena, self, _batt_new_m_batt_lang__ast_Expr(arena, first_elem), has_elem_exp, elem_exp);
                     if (self->has_err) {
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                     }
@@ -3641,8 +3808,8 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                         elem_t = elem_exp;
                     }
                     {
-                        int64_t _batt_e_4 = (int64_t)e.elems.len;
-                        for (int64_t i = INT64_C(1); i < _batt_e_4; i++) {
+                        int64_t _batt_e_8 = (int64_t)e.elems.len;
+                        for (int64_t i = INT64_C(1); i < _batt_e_8; i++) {
                             batt_m_batt_lang__checker_ExprRes er = batt_m_batt_lang__checker_Checker_check_expr_expected(arena, self, _batt_new_m_batt_lang__ast_Expr(arena, _batt_slice_get_m_batt_lang__ast_Expr(e.elems, i, __FILE__, __LINE__)), true, elem_t);
                             if (self->has_err) {
                                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
@@ -3724,9 +3891,9 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
             }
             batt_m_batt_lang__checker_Type i64_t = batt_m_batt_lang__checker_fn_value_type(arena, self->i64_id);
             {
-                batt_m_batt_lang__ast_OptExpr _batt_m_5 = e.low;
-                if (_batt_m_5.tag == batt_m_batt_lang__ast_OptExpr_tag_Some) {
-                    const batt_m_batt_lang__ast_Expr *lo = _batt_m_5.data.Some;
+                batt_m_batt_lang__ast_OptExpr _batt_m_9 = e.low;
+                if (_batt_m_9.tag == batt_m_batt_lang__ast_OptExpr_tag_Some) {
+                    const batt_m_batt_lang__ast_Expr *lo = _batt_m_9.data.Some;
                     batt_m_batt_lang__checker_ExprRes lr = batt_m_batt_lang__checker_Checker_check_expr_expected(arena, self, lo, true, i64_t);
                     if (self->has_err) {
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
@@ -3738,9 +3905,9 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                 }
             }
             {
-                batt_m_batt_lang__ast_OptExpr _batt_m_6 = e.high;
-                if (_batt_m_6.tag == batt_m_batt_lang__ast_OptExpr_tag_Some) {
-                    const batt_m_batt_lang__ast_Expr *hi = _batt_m_6.data.Some;
+                batt_m_batt_lang__ast_OptExpr _batt_m_10 = e.high;
+                if (_batt_m_10.tag == batt_m_batt_lang__ast_OptExpr_tag_Some) {
+                    const batt_m_batt_lang__ast_Expr *hi = _batt_m_10.data.Some;
                     batt_m_batt_lang__checker_ExprRes hr = batt_m_batt_lang__checker_Checker_check_expr_expected(arena, self, hi, true, i64_t);
                     if (self->has_err) {
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
@@ -3755,10 +3922,11 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
         }
         case batt_m_batt_lang__ast_Expr_tag_StructLit: {
             batt_m_batt_lang__ast_StructLit e = _batt_m_0.data.StructLit;
-            int64_t tid = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, e.pos, e.module_name, e.type_name);
-            if (self->has_err) {
+            batt_opt_i64 _batt_m_11 = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, e.pos, e.module_name, e.type_name);
+            if (!_batt_m_11.ok) {
                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
             }
+            int64_t tid = _batt_m_11.value;
             int64_t u = _batt_call_fn_batt_m_batt_lang__checker_fn_underlying_id(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), tid, __FILE__, __LINE__);
             batt_m_batt_lang__checker_NamedType nt = _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__);
             if (nt.kind != batt_m_batt_lang__checker_TypeKind_Struct) {
@@ -3772,14 +3940,15 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
             batt_mut_slice_bool seen = _batt_new_slice_fill_bool(arena, false, (int64_t)nt.fields.len, __FILE__, __LINE__);
             int64_t max_d = INT64_C(0);
             {
-                batt_slice_m_batt_lang__ast_FieldInit _batt_it_7 = e.fields;
-                for (size_t _batt_i_7 = 0; _batt_i_7 < _batt_it_7.len; _batt_i_7++) {
-                    batt_m_batt_lang__ast_FieldInit fi = _batt_it_7.ptr[_batt_i_7];
-                    int64_t fidx = batt_m_batt_lang__checker_fn_find_field(arena, nt, fi.name);
-                    if (fidx < INT64_C(0)) {
+                batt_slice_m_batt_lang__ast_FieldInit _batt_it_12 = e.fields;
+                for (size_t _batt_i_12 = 0; _batt_i_12 < _batt_it_12.len; _batt_i_12++) {
+                    batt_m_batt_lang__ast_FieldInit fi = _batt_it_12.ptr[_batt_i_12];
+                    batt_opt_i64 _batt_m_13 = batt_m_batt_lang__checker_fn_find_field(arena, nt, fi.name);
+                    if (!_batt_m_13.ok) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, fi.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("struct '"), nt.name, BATT_TEXT("' has no field '"), fi.name, BATT_TEXT("'") }, 5));
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                     }
+                    int64_t fidx = _batt_m_13.value;
                     if (_batt_mut_slice_get_bool(seen, fidx, __FILE__, __LINE__)) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, fi.pos, BATT_TEXT("duplicate field initializer"));
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
@@ -3800,10 +3969,10 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                 }
             }
             {
-                batt_slice_m_batt_lang__checker_FieldInfo _batt_it_8 = nt.fields;
-                for (size_t _batt_i_8 = 0; _batt_i_8 < _batt_it_8.len; _batt_i_8++) {
-                    int64_t k = (int64_t)_batt_i_8;
-                    batt_m_batt_lang__checker_FieldInfo f = _batt_it_8.ptr[_batt_i_8];
+                batt_slice_m_batt_lang__checker_FieldInfo _batt_it_14 = nt.fields;
+                for (size_t _batt_i_14 = 0; _batt_i_14 < _batt_it_14.len; _batt_i_14++) {
+                    int64_t k = (int64_t)_batt_i_14;
+                    batt_m_batt_lang__checker_FieldInfo f = _batt_it_14.ptr[_batt_i_14];
                     if (!_batt_mut_slice_get_bool(seen, k, __FILE__, __LINE__)) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("missing field '"), f.name, BATT_TEXT("' in struct literal '"), nt.name, BATT_TEXT("'") }, 5));
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
@@ -3938,36 +4107,54 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
             switch (_batt_m_0.tag) {
             case batt_m_batt_lang__ast_Expr_tag_Ident: {
                 batt_m_batt_lang__ast_IdentExpr id = _batt_m_0.data.Ident;
-                if (batt_m_batt_lang__checker_Checker_lookup_var(arena, self, id.name) < INT64_C(0)) {
-                    int64_t mi = batt_m_batt_lang__checker_Checker_find_use_alias(arena, self, id.name);
-                    if (mi >= INT64_C(0)) {
-                        int64_t fid = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).pub_func_ids, e.name);
-                        if (fid >= INT64_C(0)) {
-                            batt_m_batt_lang__checker_Checker_record_test_call_edge(arena, self, fid);
-                            int64_t ftid = batt_m_batt_lang__checker_Checker_intern_fn_type(arena, self, _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, fid, __FILE__, __LINE__).sig);
-                            return batt_m_batt_lang__checker_fn_expr_res(arena, batt_m_batt_lang__checker_fn_value_type(arena, ftid), false, INT64_C(0));
+                bool is_var = false;
+                {
+                    batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, id.name);
+                    if (_batt_m_1.ok) {
+                        is_var = true;
+                    }
+                }
+                if (!is_var) {
+                    {
+                        batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_Checker_find_use_alias(arena, self, id.name);
+                        if (_batt_m_2.ok) {
+                            int64_t mi = _batt_m_2.value;
+                            {
+                                batt_opt_i64 _batt_m_3 = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).pub_func_ids, e.name);
+                                if (_batt_m_3.ok) {
+                                    int64_t fid = _batt_m_3.value;
+                                    batt_m_batt_lang__checker_Checker_record_test_call_edge(arena, self, fid);
+                                    int64_t ftid = batt_m_batt_lang__checker_Checker_intern_fn_type(arena, self, _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, fid, __FILE__, __LINE__).sig);
+                                    return batt_m_batt_lang__checker_fn_expr_res(arena, batt_m_batt_lang__checker_fn_value_type(arena, ftid), false, INT64_C(0));
+                                }
+                            }
                         }
                     }
-                    int64_t tid = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, id.name);
-                    int64_t resolved_tid = tid;
+                    batt_opt_i64 _batt_or_4 = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, id.name);
+                    int64_t _batt_orv_4 = _batt_or_4.ok ? _batt_or_4.value : batt_neg_i64(INT64_C(1));
+                    int64_t resolved_tid = _batt_orv_4;
                     if ((resolved_tid < INT64_C(0)) && self->cur_allow_platform) {
-                        resolved_tid = batt_m_batt_lang__checker_Checker_find_platform_type(arena, self, id.name);
+                        batt_opt_i64 _batt_or_5 = batt_m_batt_lang__checker_Checker_find_platform_type(arena, self, id.name);
+                        int64_t _batt_orv_5 = _batt_or_5.ok ? _batt_or_5.value : batt_neg_i64(INT64_C(1));
+                        resolved_tid = _batt_orv_5;
                     }
                     if (resolved_tid >= INT64_C(0)) {
                         batt_m_batt_lang__checker_NamedType nt = _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, resolved_tid, __FILE__, __LINE__);
                         if (nt.kind == batt_m_batt_lang__checker_TypeKind_IntEnum) {
-                            if (batt_m_batt_lang__checker_fn_find_enum_value(arena, nt, e.name) < INT64_C(0)) {
+                            batt_opt_i64 _batt_m_6 = batt_m_batt_lang__checker_fn_find_enum_value(arena, nt, e.name);
+                            if (!_batt_m_6.ok) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, BATT_TEXT("unknown enum value"));
                                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                             }
                             return batt_m_batt_lang__checker_fn_expr_res(arena, batt_m_batt_lang__checker_fn_value_type(arena, resolved_tid), false, INT64_C(0));
                         }
                         if (nt.kind == batt_m_batt_lang__checker_TypeKind_TaggedEnum) {
-                            int64_t vidx = batt_m_batt_lang__checker_fn_find_variant(arena, nt, e.name);
-                            if (vidx < INT64_C(0)) {
+                            batt_opt_i64 _batt_m_7 = batt_m_batt_lang__checker_fn_find_variant(arena, nt, e.name);
+                            if (!_batt_m_7.ok) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, BATT_TEXT("unknown enum variant"));
                                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                             }
+                            int64_t vidx = _batt_m_7.value;
                             if (_batt_slice_get_m_batt_lang__checker_VariantInfo(nt.variants, vidx, __FILE__, __LINE__).has_payload) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, BATT_TEXT("variant requires payload argument"));
                                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
@@ -3982,17 +4169,27 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                 batt_m_batt_lang__ast_SelectorExpr inner = _batt_m_0.data.Selector;
                 if (!inner.arrow && !inner.mutate) {
                     {
-                        batt_m_batt_lang__ast_Expr _batt_m_1 = *inner.x;
-                        if (_batt_m_1.tag == batt_m_batt_lang__ast_Expr_tag_Ident) {
-                            batt_m_batt_lang__ast_IdentExpr mod_id = _batt_m_1.data.Ident;
+                        batt_m_batt_lang__ast_Expr _batt_m_8 = *inner.x;
+                        if (_batt_m_8.tag == batt_m_batt_lang__ast_Expr_tag_Ident) {
+                            batt_m_batt_lang__ast_IdentExpr mod_id = _batt_m_8.data.Ident;
                             int64_t tid = batt_neg_i64(INT64_C(1));
-                            int64_t mi = batt_m_batt_lang__checker_Checker_find_use_alias(arena, self, mod_id.name);
-                            if (mi >= INT64_C(0)) {
-                                tid = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).pub_type_ids, inner.name);
-                            } else if (self->cur_allow_platform) {
-                                int64_t ei = batt_m_batt_lang__checker_Checker_find_effect_alias(arena, self, mod_id.name);
-                                if (ei >= INT64_C(0)) {
-                                    tid = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, ei, __FILE__, __LINE__).type_ids, inner.name);
+                            {
+                                batt_opt_i64 _batt_m_9 = batt_m_batt_lang__checker_Checker_find_use_alias(arena, self, mod_id.name);
+                                if (_batt_m_9.ok) {
+                                    int64_t mi = _batt_m_9.value;
+                                    batt_opt_i64 _batt_or_10 = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).pub_type_ids, inner.name);
+                                    int64_t _batt_orv_10 = _batt_or_10.ok ? _batt_or_10.value : batt_neg_i64(INT64_C(1));
+                                    tid = _batt_orv_10;
+                                } else if (self->cur_allow_platform) {
+                                    {
+                                        batt_opt_i64 _batt_m_11 = batt_m_batt_lang__checker_Checker_find_effect_alias(arena, self, mod_id.name);
+                                        if (_batt_m_11.ok) {
+                                            int64_t ei = _batt_m_11.value;
+                                            batt_opt_i64 _batt_or_12 = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, ei, __FILE__, __LINE__).type_ids, inner.name);
+                                            int64_t _batt_orv_12 = _batt_or_12.ok ? _batt_or_12.value : batt_neg_i64(INT64_C(1));
+                                            tid = _batt_orv_12;
+                                        }
+                                    }
                                 }
                             }
                             if (tid >= INT64_C(0)) {
@@ -4002,18 +4199,20 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                                     return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                                 }
                                 if (nt.kind == batt_m_batt_lang__checker_TypeKind_IntEnum) {
-                                    if (batt_m_batt_lang__checker_fn_find_enum_value(arena, nt, e.name) < INT64_C(0)) {
+                                    batt_opt_i64 _batt_m_13 = batt_m_batt_lang__checker_fn_find_enum_value(arena, nt, e.name);
+                                    if (!_batt_m_13.ok) {
                                         batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, BATT_TEXT("unknown enum value"));
                                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                                     }
                                     return batt_m_batt_lang__checker_fn_expr_res(arena, batt_m_batt_lang__checker_fn_value_type(arena, tid), false, INT64_C(0));
                                 }
                                 if (nt.kind == batt_m_batt_lang__checker_TypeKind_TaggedEnum) {
-                                    int64_t vidx = batt_m_batt_lang__checker_fn_find_variant(arena, nt, e.name);
-                                    if (vidx < INT64_C(0)) {
+                                    batt_opt_i64 _batt_m_14 = batt_m_batt_lang__checker_fn_find_variant(arena, nt, e.name);
+                                    if (!_batt_m_14.ok) {
                                         batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, BATT_TEXT("unknown enum variant"));
                                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                                     }
+                                    int64_t vidx = _batt_m_14.value;
                                     if (_batt_slice_get_m_batt_lang__checker_VariantInfo(nt.variants, vidx, __FILE__, __LINE__).has_payload) {
                                         batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, BATT_TEXT("variant requires payload argument"));
                                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
@@ -4051,11 +4250,12 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
             batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot access field '"), e.name, BATT_TEXT("' of opaque or sealed struct '"), nt.name, BATT_TEXT("' outside module '"), nt.module_name, BATT_TEXT("'") }, 7));
             return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
         }
-        int64_t fidx = batt_m_batt_lang__checker_fn_find_field(arena, nt, e.name);
-        if (fidx < INT64_C(0)) {
+        batt_opt_i64 _batt_m_15 = batt_m_batt_lang__checker_fn_find_field(arena, nt, e.name);
+        if (!_batt_m_15.ok) {
             batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("struct '"), nt.name, BATT_TEXT("' has no field '"), e.name, BATT_TEXT("'") }, 5));
             return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
         }
+        int64_t fidx = _batt_m_15.value;
         batt_m_batt_lang__checker_Type ft = _batt_slice_get_m_batt_lang__checker_FieldInfo(nt.fields, fidx, __FILE__, __LINE__).typ;
         if (!xr.typ.is_mut) {
             ft = batt_m_batt_lang__checker_Checker_read_only_view(arena, self, e.pos, ft);
@@ -4083,11 +4283,12 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
         batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot access field '"), e.name, BATT_TEXT("' of opaque or sealed struct '"), nt.name, BATT_TEXT("' outside module '"), nt.module_name, BATT_TEXT("'") }, 7));
         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
     }
-    int64_t fidx = batt_m_batt_lang__checker_fn_find_field(arena, nt, e.name);
-    if (fidx < INT64_C(0)) {
+    batt_opt_i64 _batt_m_16 = batt_m_batt_lang__checker_fn_find_field(arena, nt, e.name);
+    if (!_batt_m_16.ok) {
         batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("struct '"), nt.name, BATT_TEXT("' has no field '"), e.name, BATT_TEXT("'") }, 5));
         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
     }
+    int64_t fidx = _batt_m_16.value;
     batt_m_batt_lang__checker_Type ft = _batt_slice_get_m_batt_lang__checker_FieldInfo(nt.fields, fidx, __FILE__, __LINE__).typ;
     int64_t d = INT64_C(0);
     if (batt_m_batt_lang__checker_fn_type_contains_arena_ref(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), ft)) {
@@ -4237,17 +4438,18 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
         batt_m_batt_lang__checker_Checker_fail(arena, self, call.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot construct variant of opaque or sealed enum '"), nt.name, BATT_TEXT("' outside module '"), nt.module_name, BATT_TEXT("'") }, 5));
         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
     }
-    int64_t vidx = batt_m_batt_lang__checker_fn_find_variant(arena, nt, vname);
-    if (vidx < INT64_C(0)) {
+    batt_opt_i64 _batt_m_0 = batt_m_batt_lang__checker_fn_find_variant(arena, nt, vname);
+    if (!_batt_m_0.ok) {
         batt_m_batt_lang__checker_Checker_fail(arena, self, call.pos, BATT_TEXT("unknown enum variant"));
         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
     }
+    int64_t vidx = _batt_m_0.value;
     batt_m_batt_lang__checker_VariantInfo vi = _batt_slice_get_m_batt_lang__checker_VariantInfo(nt.variants, vidx, __FILE__, __LINE__);
     if (!vi.has_payload) {
         batt_m_batt_lang__checker_Checker_fail(arena, self, call.pos, BATT_TEXT("variant takes no payload"));
         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
     }
-    if ((call.has_semi || ((int64_t)call.effect_args.len != INT64_C(0))) || ((int64_t)call.pure_args.len != INT64_C(1))) {
+    if ((call.has_semi || !(call.effect_args.len == 0)) || ((int64_t)call.pure_args.len != INT64_C(1))) {
         batt_m_batt_lang__checker_Checker_fail(arena, self, call.pos, BATT_TEXT("variant constructor requires exactly 1 argument"));
         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
     }
@@ -4312,18 +4514,19 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
         switch (_batt_m_0.tag) {
         case batt_m_batt_lang__ast_Expr_tag_Ident: {
             batt_m_batt_lang__ast_IdentExpr id = _batt_m_0.data.Ident;
-            int64_t vi = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, id.name);
-            if (vi >= INT64_C(0)) {
-                return batt_m_batt_lang__checker_Checker_check_fn_value_call(arena, self, call, id.pos, _batt_mut_slice_get_m_batt_lang__checker_VarInfo(self->vars, vi, __FILE__, __LINE__).typ);
+            {
+                batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, id.name);
+                if (_batt_m_1.ok) {
+                    int64_t vi = _batt_m_1.value;
+                    return batt_m_batt_lang__checker_Checker_check_fn_value_call(arena, self, call, id.pos, _batt_mut_slice_get_m_batt_lang__checker_VarInfo(self->vars, vi, __FILE__, __LINE__).typ);
+                }
             }
-            int64_t fid = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, batt_m_util__list__T_i64_List_slice(arena, self->main_func_ids), id.name);
-            if (self->cur_mod_idx >= INT64_C(0)) {
-                fid = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, self->cur_mod_idx, __FILE__, __LINE__).all_func_ids, id.name);
-            }
-            if (fid < INT64_C(0)) {
+            batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_Checker_find_cur_func(arena, self, id.name);
+            if (!_batt_m_2.ok) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, id.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined function '"), id.name, BATT_TEXT("'") }, 3));
                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
             }
+            int64_t fid = _batt_m_2.value;
             batt_m_batt_lang__checker_FuncInfo fi = _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, fid, __FILE__, __LINE__);
             if (self->in_contract && fi.sig.has_semi) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, id.pos, BATT_TEXT("effectful function cannot be called inside a contract"));
@@ -4347,40 +4550,55 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
             batt_m_batt_lang__ast_SelectorExpr sel = _batt_m_0.data.Selector;
             if (!sel.arrow && !sel.mutate) {
                 {
-                    batt_m_batt_lang__ast_Expr _batt_m_1 = *sel.x;
-                    switch (_batt_m_1.tag) {
+                    batt_m_batt_lang__ast_Expr _batt_m_3 = *sel.x;
+                    switch (_batt_m_3.tag) {
                     case batt_m_batt_lang__ast_Expr_tag_Ident: {
-                        batt_m_batt_lang__ast_IdentExpr id = _batt_m_1.data.Ident;
-                        if (batt_m_batt_lang__checker_Checker_lookup_var(arena, self, id.name) < INT64_C(0)) {
-                            int64_t mi = batt_m_batt_lang__checker_Checker_find_use_alias(arena, self, id.name);
-                            if (mi >= INT64_C(0)) {
-                                int64_t fid = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).pub_func_ids, sel.name);
-                                if (fid < INT64_C(0)) {
-                                    batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("module '"), _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).name, BATT_TEXT("' has no public function '"), sel.name, BATT_TEXT("'") }, 5));
-                                    return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
-                                }
-                                batt_m_batt_lang__checker_FuncInfo fi = _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, fid, __FILE__, __LINE__);
-                                if (self->in_contract && fi.sig.has_semi) {
-                                    batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("effectful function cannot be called inside a contract"));
-                                    return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
-                                }
-                                batt_m_batt_lang__checker_Checker_check_call_args(arena, self, call, fi.sig);
-                                if (self->has_err) {
-                                    return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
-                                }
-                                batt_m_batt_lang__checker_Checker_record_test_call_edge(arena, self, fid);
-                                if (!fi.sig.has_return) {
-                                    return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
-                                }
-                                int64_t d = INT64_C(0);
-                                if (batt_m_batt_lang__checker_fn_type_contains_arena_ref(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), fi.sig.return_type)) {
-                                    d = self->arena_depth;
-                                }
-                                return (batt_m_batt_lang__checker_ExprRes){ .typ = fi.sig.return_type, .is_mut = false, .depth = d, .is_opt = fi.sig.can_be_none };
+                        batt_m_batt_lang__ast_IdentExpr id = _batt_m_3.data.Ident;
+                        bool is_var = false;
+                        {
+                            batt_opt_i64 _batt_m_4 = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, id.name);
+                            if (_batt_m_4.ok) {
+                                is_var = true;
                             }
-                            int64_t tid = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, id.name);
+                        }
+                        if (!is_var) {
+                            {
+                                batt_opt_i64 _batt_m_5 = batt_m_batt_lang__checker_Checker_find_use_alias(arena, self, id.name);
+                                if (_batt_m_5.ok) {
+                                    int64_t mi = _batt_m_5.value;
+                                    batt_opt_i64 _batt_m_6 = batt_m_batt_lang__checker_Checker_find_func_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).pub_func_ids, sel.name);
+                                    if (!_batt_m_6.ok) {
+                                        batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("module '"), _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).name, BATT_TEXT("' has no public function '"), sel.name, BATT_TEXT("'") }, 5));
+                                        return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+                                    }
+                                    int64_t fid = _batt_m_6.value;
+                                    batt_m_batt_lang__checker_FuncInfo fi = _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, fid, __FILE__, __LINE__);
+                                    if (self->in_contract && fi.sig.has_semi) {
+                                        batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("effectful function cannot be called inside a contract"));
+                                        return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+                                    }
+                                    batt_m_batt_lang__checker_Checker_check_call_args(arena, self, call, fi.sig);
+                                    if (self->has_err) {
+                                        return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+                                    }
+                                    batt_m_batt_lang__checker_Checker_record_test_call_edge(arena, self, fid);
+                                    if (!fi.sig.has_return) {
+                                        return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+                                    }
+                                    int64_t d = INT64_C(0);
+                                    if (batt_m_batt_lang__checker_fn_type_contains_arena_ref(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), fi.sig.return_type)) {
+                                        d = self->arena_depth;
+                                    }
+                                    return (batt_m_batt_lang__checker_ExprRes){ .typ = fi.sig.return_type, .is_mut = false, .depth = d, .is_opt = fi.sig.can_be_none };
+                                }
+                            }
+                            batt_opt_i64 _batt_or_7 = batt_m_batt_lang__checker_Checker_find_local_declared_type(arena, self, id.name);
+                            int64_t _batt_orv_7 = _batt_or_7.ok ? _batt_or_7.value : batt_neg_i64(INT64_C(1));
+                            int64_t tid = _batt_orv_7;
                             if ((tid < INT64_C(0)) && self->cur_allow_platform) {
-                                tid = batt_m_batt_lang__checker_Checker_find_platform_type(arena, self, id.name);
+                                batt_opt_i64 _batt_or_8 = batt_m_batt_lang__checker_Checker_find_platform_type(arena, self, id.name);
+                                int64_t _batt_orv_8 = _batt_or_8.ok ? _batt_or_8.value : batt_neg_i64(INT64_C(1));
+                                tid = _batt_orv_8;
                             }
                             if ((tid >= INT64_C(0)) && (_batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, tid, __FILE__, __LINE__).kind == batt_m_batt_lang__checker_TypeKind_TaggedEnum)) {
                                 return _batt_call_fn_batt_m_batt_lang__checker_Checker_check_variant_call(arena, self, call, tid, sel.name, __FILE__, __LINE__);
@@ -4389,20 +4607,30 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                         break;
                     }
                     case batt_m_batt_lang__ast_Expr_tag_Selector: {
-                        batt_m_batt_lang__ast_SelectorExpr inner = _batt_m_1.data.Selector;
+                        batt_m_batt_lang__ast_SelectorExpr inner = _batt_m_3.data.Selector;
                         if (!inner.arrow && !inner.mutate) {
                             {
-                                batt_m_batt_lang__ast_Expr _batt_m_2 = *inner.x;
-                                if (_batt_m_2.tag == batt_m_batt_lang__ast_Expr_tag_Ident) {
-                                    batt_m_batt_lang__ast_IdentExpr mod_id = _batt_m_2.data.Ident;
+                                batt_m_batt_lang__ast_Expr _batt_m_9 = *inner.x;
+                                if (_batt_m_9.tag == batt_m_batt_lang__ast_Expr_tag_Ident) {
+                                    batt_m_batt_lang__ast_IdentExpr mod_id = _batt_m_9.data.Ident;
                                     int64_t tid = batt_neg_i64(INT64_C(1));
-                                    int64_t mi = batt_m_batt_lang__checker_Checker_find_use_alias(arena, self, mod_id.name);
-                                    if (mi >= INT64_C(0)) {
-                                        tid = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).pub_type_ids, inner.name);
-                                    } else if (self->cur_allow_platform) {
-                                        int64_t ei = batt_m_batt_lang__checker_Checker_find_effect_alias(arena, self, mod_id.name);
-                                        if (ei >= INT64_C(0)) {
-                                            tid = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, ei, __FILE__, __LINE__).type_ids, inner.name);
+                                    {
+                                        batt_opt_i64 _batt_m_10 = batt_m_batt_lang__checker_Checker_find_use_alias(arena, self, mod_id.name);
+                                        if (_batt_m_10.ok) {
+                                            int64_t mi = _batt_m_10.value;
+                                            batt_opt_i64 _batt_or_11 = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, mi, __FILE__, __LINE__).pub_type_ids, inner.name);
+                                            int64_t _batt_orv_11 = _batt_or_11.ok ? _batt_or_11.value : batt_neg_i64(INT64_C(1));
+                                            tid = _batt_orv_11;
+                                        } else if (self->cur_allow_platform) {
+                                            {
+                                                batt_opt_i64 _batt_m_12 = batt_m_batt_lang__checker_Checker_find_effect_alias(arena, self, mod_id.name);
+                                                if (_batt_m_12.ok) {
+                                                    int64_t ei = _batt_m_12.value;
+                                                    batt_opt_i64 _batt_or_13 = batt_m_batt_lang__checker_Checker_find_type_in_list(arena, self, _batt_mut_slice_get_m_batt_lang__checker_EffectInfo(self->effects, ei, __FILE__, __LINE__).type_ids, inner.name);
+                                                    int64_t _batt_orv_13 = _batt_or_13.ok ? _batt_or_13.value : batt_neg_i64(INT64_C(1));
+                                                    tid = _batt_orv_13;
+                                                }
+                                            }
                                         }
                                     }
                                     if ((tid >= INT64_C(0)) && (_batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, tid, __FILE__, __LINE__).kind == batt_m_batt_lang__checker_TypeKind_TaggedEnum)) {
@@ -4429,21 +4657,21 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                     return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                 }
                 if (batt_text_eq(sel.name, BATT_TEXT("len")) && !sel.mutate) {
-                    if ((call.has_semi || ((int64_t)call.effect_args.len != INT64_C(0))) || ((int64_t)call.pure_args.len != INT64_C(0))) {
+                    if ((call.has_semi || !(call.effect_args.len == 0)) || !(call.pure_args.len == 0)) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, call.pos, BATT_TEXT("slice .len() takes no arguments"));
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                     }
                     return batt_m_batt_lang__checker_fn_expr_res(arena, batt_m_batt_lang__checker_fn_value_type(arena, self->i64_id), false, INT64_C(0));
                 }
                 if (batt_text_eq(sel.name, BATT_TEXT("is_empty")) && !sel.mutate) {
-                    if ((call.has_semi || ((int64_t)call.effect_args.len != INT64_C(0))) || ((int64_t)call.pure_args.len != INT64_C(0))) {
+                    if ((call.has_semi || !(call.effect_args.len == 0)) || !(call.pure_args.len == 0)) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, call.pos, BATT_TEXT("slice .is_empty() takes no arguments"));
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                     }
                     return batt_m_batt_lang__checker_fn_expr_res(arena, batt_m_batt_lang__checker_fn_value_type(arena, self->bool_id), false, INT64_C(0));
                 }
                 if ((batt_text_eq(sel.name, BATT_TEXT("first")) || batt_text_eq(sel.name, BATT_TEXT("last"))) && !sel.mutate) {
-                    if ((call.has_semi || ((int64_t)call.effect_args.len != INT64_C(0))) || ((int64_t)call.pure_args.len != INT64_C(0))) {
+                    if ((call.has_semi || !(call.effect_args.len == 0)) || !(call.pure_args.len == 0)) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, call.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("slice ."), sel.name, BATT_TEXT("() takes no arguments") }, 3));
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                     }
@@ -4461,7 +4689,7 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                     return (batt_m_batt_lang__checker_ExprRes){ .typ = elem_t, .is_mut = false, .depth = d, .is_opt = true };
                 }
                 if ((batt_text_eq(sel.name, BATT_TEXT("to_text")) && !sel.mutate) && (_batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, _batt_call_fn_batt_m_batt_lang__checker_fn_underlying_id(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), recv.typ.type_id, __FILE__, __LINE__), __FILE__, __LINE__).kind == batt_m_batt_lang__checker_TypeKind_U8)) {
-                    if ((call.has_semi || ((int64_t)call.effect_args.len != INT64_C(0))) || ((int64_t)call.pure_args.len != INT64_C(0))) {
+                    if ((call.has_semi || !(call.effect_args.len == 0)) || !(call.pure_args.len == 0)) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, call.pos, BATT_TEXT("u8[].to_text() takes no arguments"));
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                     }
@@ -4476,7 +4704,7 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                         batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("'.inspect()' is not allowed inside a contract"));
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                     }
-                    if ((call.has_semi || ((int64_t)call.effect_args.len != INT64_C(0))) || ((int64_t)call.pure_args.len != INT64_C(0))) {
+                    if ((call.has_semi || !(call.effect_args.len == 0)) || !(call.pure_args.len == 0)) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, call.pos, BATT_TEXT("'.inspect()' takes no arguments"));
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                     }
@@ -4520,7 +4748,7 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                     batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("'.inspect()' is not supported for opaque, sealed, or effect types"));
                     return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                 }
-                if ((call.has_semi || ((int64_t)call.effect_args.len != INT64_C(0))) || ((int64_t)call.pure_args.len != INT64_C(0))) {
+                if ((call.has_semi || !(call.effect_args.len == 0)) || !(call.pure_args.len == 0)) {
                     batt_m_batt_lang__checker_Checker_fail(arena, self, call.pos, BATT_TEXT("'.inspect()' takes no arguments"));
                     return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                 }
@@ -4530,21 +4758,25 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                 batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("effect operation cannot be called inside a contract"));
                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
             }
-            int64_t op_idx = batt_m_batt_lang__checker_fn_find_op(arena, nt, sel.name);
-            if (op_idx < INT64_C(0)) {
+            batt_opt_i64 _batt_m_14 = batt_m_batt_lang__checker_fn_find_op(arena, nt, sel.name);
+            if (!_batt_m_14.ok) {
                 if (!sel.mutate && (nt.kind == batt_m_batt_lang__checker_TypeKind_Struct)) {
-                    int64_t fidx = batt_m_batt_lang__checker_fn_find_field(arena, nt, sel.name);
-                    if (fidx >= INT64_C(0)) {
-                        if ((nt.is_opaque || nt.is_sealed) && !batt_m_batt_lang__checker_Checker_is_internal_type(arena, self, nt)) {
-                            batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot access field '"), sel.name, BATT_TEXT("' of opaque or sealed struct '"), nt.name, BATT_TEXT("' outside module '"), nt.module_name, BATT_TEXT("'") }, 7));
-                            return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+                    {
+                        batt_opt_i64 _batt_m_15 = batt_m_batt_lang__checker_fn_find_field(arena, nt, sel.name);
+                        if (_batt_m_15.ok) {
+                            int64_t fidx = _batt_m_15.value;
+                            if ((nt.is_opaque || nt.is_sealed) && !batt_m_batt_lang__checker_Checker_is_internal_type(arena, self, nt)) {
+                                batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot access field '"), sel.name, BATT_TEXT("' of opaque or sealed struct '"), nt.name, BATT_TEXT("' outside module '"), nt.module_name, BATT_TEXT("'") }, 7));
+                                return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+                            }
+                            return batt_m_batt_lang__checker_Checker_check_fn_value_call(arena, self, call, sel.pos, _batt_slice_get_m_batt_lang__checker_FieldInfo(nt.fields, fidx, __FILE__, __LINE__).typ);
                         }
-                        return batt_m_batt_lang__checker_Checker_check_fn_value_call(arena, self, call, sel.pos, _batt_slice_get_m_batt_lang__checker_FieldInfo(nt.fields, fidx, __FILE__, __LINE__).typ);
                     }
                 }
                 batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("type '"), nt.name, BATT_TEXT("' has no operation '"), sel.name, BATT_TEXT("'") }, 5));
                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
             }
+            int64_t op_idx = _batt_m_14.value;
             batt_m_batt_lang__checker_OpInfo op = _batt_slice_get_m_batt_lang__checker_OpInfo(nt.ops, op_idx, __FILE__, __LINE__);
             if (op.func_id >= INT64_C(0)) {
                 batt_m_batt_lang__checker_FuncInfo mfi = _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, op.func_id, __FILE__, __LINE__);
@@ -4552,7 +4784,7 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                 if ((self->cur_mod_idx >= INT64_C(0)) && batt_text_eq(_batt_mut_slice_get_m_batt_lang__checker_ModuleInfo(self->modules, self->cur_mod_idx, __FILE__, __LINE__).name, mfi.module_name)) {
                     same_mod = true;
                 }
-                if (((batt_text_len(mfi.module_name) > INT64_C(0)) && !same_mod) && !mfi.is_public) {
+                if ((!batt_text_is_empty(mfi.module_name) && !same_mod) && !mfi.is_public) {
                     batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("method is not public"));
                     return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                 }
@@ -4608,47 +4840,19 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
 }
 
 static bool batt_m_batt_lang__checker_fn_ends_with_terminating(batt_arena *arena, batt_slice_m_batt_lang__ast_Stmt stmts) {
-    if ((int64_t)stmts.len == INT64_C(0)) {
+    batt_opt_m_batt_lang__ast_Stmt _batt_m_0 = _batt_slice_last_m_batt_lang__ast_Stmt(stmts);
+    if (!_batt_m_0.ok) {
         return false;
     }
-    batt_m_batt_lang__ast_Stmt last = _batt_slice_get_m_batt_lang__ast_Stmt(stmts, batt_sub_i64((int64_t)stmts.len, INT64_C(1)), __FILE__, __LINE__);
+    batt_m_batt_lang__ast_Stmt last = _batt_m_0.value;
     {
-        batt_m_batt_lang__ast_Stmt _batt_m_0 = last;
-        switch (_batt_m_0.tag) {
+        batt_m_batt_lang__ast_Stmt _batt_m_1 = last;
+        switch (_batt_m_1.tag) {
         case batt_m_batt_lang__ast_Stmt_tag_Return: {
             return true;
         }
         case batt_m_batt_lang__ast_Stmt_tag_If: {
-            batt_m_batt_lang__ast_IfStmt x = _batt_m_0.data.If;
-            if (!batt_m_batt_lang__checker_fn_ends_with_terminating(arena, x.then_block->stmts)) {
-                return false;
-            }
-            {
-                batt_m_batt_lang__ast_ElseBranch _batt_m_1 = x.else_branch;
-                switch (_batt_m_1.tag) {
-                case batt_m_batt_lang__ast_ElseBranch_tag_None: {
-                    return false;
-                }
-                case batt_m_batt_lang__ast_ElseBranch_tag_ElseBlock: {
-                    const batt_m_batt_lang__ast_Block *eb = _batt_m_1.data.ElseBlock;
-                    return batt_m_batt_lang__checker_fn_ends_with_terminating(arena, eb->stmts);
-                }
-                case batt_m_batt_lang__ast_ElseBranch_tag_ElseIf: {
-                    const batt_m_batt_lang__ast_IfStmt *ei = _batt_m_1.data.ElseIf;
-                    batt_slice_m_batt_lang__ast_Stmt s = _batt_as_ro_slice_m_batt_lang__ast_Stmt(_batt_new_slice_copy_m_batt_lang__ast_Stmt(arena, (const batt_m_batt_lang__ast_Stmt[]){ (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_If, .data = { .If = *ei } } }, 1));
-                    return batt_m_batt_lang__checker_fn_ends_with_terminating(arena, s);
-                }
-                case batt_m_batt_lang__ast_ElseBranch_tag_ElseIfLet: {
-                    const batt_m_batt_lang__ast_IfLetStmt *eil = _batt_m_1.data.ElseIfLet;
-                    batt_slice_m_batt_lang__ast_Stmt s = _batt_as_ro_slice_m_batt_lang__ast_Stmt(_batt_new_slice_copy_m_batt_lang__ast_Stmt(arena, (const batt_m_batt_lang__ast_Stmt[]){ (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_IfLet, .data = { .IfLet = *eil } } }, 1));
-                    return batt_m_batt_lang__checker_fn_ends_with_terminating(arena, s);
-                }
-                }
-            }
-            break;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_IfLet: {
-            batt_m_batt_lang__ast_IfLetStmt x = _batt_m_0.data.IfLet;
+            batt_m_batt_lang__ast_IfStmt x = _batt_m_1.data.If;
             if (!batt_m_batt_lang__checker_fn_ends_with_terminating(arena, x.then_block->stmts)) {
                 return false;
             }
@@ -4676,15 +4880,44 @@ static bool batt_m_batt_lang__checker_fn_ends_with_terminating(batt_arena *arena
             }
             break;
         }
-        case batt_m_batt_lang__ast_Stmt_tag_Match: {
-            batt_m_batt_lang__ast_MatchStmt x = _batt_m_0.data.Match;
-            if ((int64_t)x.arms.len == INT64_C(0)) {
+        case batt_m_batt_lang__ast_Stmt_tag_IfLet: {
+            batt_m_batt_lang__ast_IfLetStmt x = _batt_m_1.data.IfLet;
+            if (!batt_m_batt_lang__checker_fn_ends_with_terminating(arena, x.then_block->stmts)) {
                 return false;
             }
             {
-                batt_slice_m_batt_lang__ast_MatchArm _batt_it_3 = x.arms;
-                for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3.len; _batt_i_3++) {
-                    batt_m_batt_lang__ast_MatchArm arm = _batt_it_3.ptr[_batt_i_3];
+                batt_m_batt_lang__ast_ElseBranch _batt_m_3 = x.else_branch;
+                switch (_batt_m_3.tag) {
+                case batt_m_batt_lang__ast_ElseBranch_tag_None: {
+                    return false;
+                }
+                case batt_m_batt_lang__ast_ElseBranch_tag_ElseBlock: {
+                    const batt_m_batt_lang__ast_Block *eb = _batt_m_3.data.ElseBlock;
+                    return batt_m_batt_lang__checker_fn_ends_with_terminating(arena, eb->stmts);
+                }
+                case batt_m_batt_lang__ast_ElseBranch_tag_ElseIf: {
+                    const batt_m_batt_lang__ast_IfStmt *ei = _batt_m_3.data.ElseIf;
+                    batt_slice_m_batt_lang__ast_Stmt s = _batt_as_ro_slice_m_batt_lang__ast_Stmt(_batt_new_slice_copy_m_batt_lang__ast_Stmt(arena, (const batt_m_batt_lang__ast_Stmt[]){ (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_If, .data = { .If = *ei } } }, 1));
+                    return batt_m_batt_lang__checker_fn_ends_with_terminating(arena, s);
+                }
+                case batt_m_batt_lang__ast_ElseBranch_tag_ElseIfLet: {
+                    const batt_m_batt_lang__ast_IfLetStmt *eil = _batt_m_3.data.ElseIfLet;
+                    batt_slice_m_batt_lang__ast_Stmt s = _batt_as_ro_slice_m_batt_lang__ast_Stmt(_batt_new_slice_copy_m_batt_lang__ast_Stmt(arena, (const batt_m_batt_lang__ast_Stmt[]){ (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_IfLet, .data = { .IfLet = *eil } } }, 1));
+                    return batt_m_batt_lang__checker_fn_ends_with_terminating(arena, s);
+                }
+                }
+            }
+            break;
+        }
+        case batt_m_batt_lang__ast_Stmt_tag_Match: {
+            batt_m_batt_lang__ast_MatchStmt x = _batt_m_1.data.Match;
+            if (x.arms.len == 0) {
+                return false;
+            }
+            {
+                batt_slice_m_batt_lang__ast_MatchArm _batt_it_4 = x.arms;
+                for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4.len; _batt_i_4++) {
+                    batt_m_batt_lang__ast_MatchArm arm = _batt_it_4.ptr[_batt_i_4];
                     if (!batt_m_batt_lang__checker_fn_ends_with_terminating(arena, arm.body->stmts)) {
                         return false;
                     }
@@ -4693,7 +4926,7 @@ static bool batt_m_batt_lang__checker_fn_ends_with_terminating(batt_arena *arena
             return true;
         }
         case batt_m_batt_lang__ast_Stmt_tag_Arena: {
-            batt_m_batt_lang__ast_ArenaStmt x = _batt_m_0.data.Arena;
+            batt_m_batt_lang__ast_ArenaStmt x = _batt_m_1.data.Arena;
             return batt_m_batt_lang__checker_fn_ends_with_terminating(arena, x.body->stmts);
         }
         default: {
@@ -4704,49 +4937,21 @@ static bool batt_m_batt_lang__checker_fn_ends_with_terminating(batt_arena *arena
 }
 
 static bool batt_m_batt_lang__checker_fn_ends_with_diverging(batt_arena *arena, batt_slice_m_batt_lang__ast_Stmt stmts) {
-    if ((int64_t)stmts.len == INT64_C(0)) {
+    batt_opt_m_batt_lang__ast_Stmt _batt_m_0 = _batt_slice_last_m_batt_lang__ast_Stmt(stmts);
+    if (!_batt_m_0.ok) {
         return false;
     }
-    batt_m_batt_lang__ast_Stmt last = _batt_slice_get_m_batt_lang__ast_Stmt(stmts, batt_sub_i64((int64_t)stmts.len, INT64_C(1)), __FILE__, __LINE__);
+    batt_m_batt_lang__ast_Stmt last = _batt_m_0.value;
     {
-        batt_m_batt_lang__ast_Stmt _batt_m_0 = last;
-        switch (_batt_m_0.tag) {
+        batt_m_batt_lang__ast_Stmt _batt_m_1 = last;
+        switch (_batt_m_1.tag) {
         case batt_m_batt_lang__ast_Stmt_tag_Return:
         case batt_m_batt_lang__ast_Stmt_tag_Break:
         case batt_m_batt_lang__ast_Stmt_tag_Continue: {
             return true;
         }
         case batt_m_batt_lang__ast_Stmt_tag_If: {
-            batt_m_batt_lang__ast_IfStmt x = _batt_m_0.data.If;
-            if (!batt_m_batt_lang__checker_fn_ends_with_diverging(arena, x.then_block->stmts)) {
-                return false;
-            }
-            {
-                batt_m_batt_lang__ast_ElseBranch _batt_m_1 = x.else_branch;
-                switch (_batt_m_1.tag) {
-                case batt_m_batt_lang__ast_ElseBranch_tag_None: {
-                    return false;
-                }
-                case batt_m_batt_lang__ast_ElseBranch_tag_ElseBlock: {
-                    const batt_m_batt_lang__ast_Block *eb = _batt_m_1.data.ElseBlock;
-                    return batt_m_batt_lang__checker_fn_ends_with_diverging(arena, eb->stmts);
-                }
-                case batt_m_batt_lang__ast_ElseBranch_tag_ElseIf: {
-                    const batt_m_batt_lang__ast_IfStmt *ei = _batt_m_1.data.ElseIf;
-                    batt_slice_m_batt_lang__ast_Stmt s = _batt_as_ro_slice_m_batt_lang__ast_Stmt(_batt_new_slice_copy_m_batt_lang__ast_Stmt(arena, (const batt_m_batt_lang__ast_Stmt[]){ (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_If, .data = { .If = *ei } } }, 1));
-                    return batt_m_batt_lang__checker_fn_ends_with_diverging(arena, s);
-                }
-                case batt_m_batt_lang__ast_ElseBranch_tag_ElseIfLet: {
-                    const batt_m_batt_lang__ast_IfLetStmt *eil = _batt_m_1.data.ElseIfLet;
-                    batt_slice_m_batt_lang__ast_Stmt s = _batt_as_ro_slice_m_batt_lang__ast_Stmt(_batt_new_slice_copy_m_batt_lang__ast_Stmt(arena, (const batt_m_batt_lang__ast_Stmt[]){ (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_IfLet, .data = { .IfLet = *eil } } }, 1));
-                    return batt_m_batt_lang__checker_fn_ends_with_diverging(arena, s);
-                }
-                }
-            }
-            break;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_IfLet: {
-            batt_m_batt_lang__ast_IfLetStmt x = _batt_m_0.data.IfLet;
+            batt_m_batt_lang__ast_IfStmt x = _batt_m_1.data.If;
             if (!batt_m_batt_lang__checker_fn_ends_with_diverging(arena, x.then_block->stmts)) {
                 return false;
             }
@@ -4774,15 +4979,44 @@ static bool batt_m_batt_lang__checker_fn_ends_with_diverging(batt_arena *arena, 
             }
             break;
         }
-        case batt_m_batt_lang__ast_Stmt_tag_Match: {
-            batt_m_batt_lang__ast_MatchStmt x = _batt_m_0.data.Match;
-            if ((int64_t)x.arms.len == INT64_C(0)) {
+        case batt_m_batt_lang__ast_Stmt_tag_IfLet: {
+            batt_m_batt_lang__ast_IfLetStmt x = _batt_m_1.data.IfLet;
+            if (!batt_m_batt_lang__checker_fn_ends_with_diverging(arena, x.then_block->stmts)) {
                 return false;
             }
             {
-                batt_slice_m_batt_lang__ast_MatchArm _batt_it_3 = x.arms;
-                for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3.len; _batt_i_3++) {
-                    batt_m_batt_lang__ast_MatchArm arm = _batt_it_3.ptr[_batt_i_3];
+                batt_m_batt_lang__ast_ElseBranch _batt_m_3 = x.else_branch;
+                switch (_batt_m_3.tag) {
+                case batt_m_batt_lang__ast_ElseBranch_tag_None: {
+                    return false;
+                }
+                case batt_m_batt_lang__ast_ElseBranch_tag_ElseBlock: {
+                    const batt_m_batt_lang__ast_Block *eb = _batt_m_3.data.ElseBlock;
+                    return batt_m_batt_lang__checker_fn_ends_with_diverging(arena, eb->stmts);
+                }
+                case batt_m_batt_lang__ast_ElseBranch_tag_ElseIf: {
+                    const batt_m_batt_lang__ast_IfStmt *ei = _batt_m_3.data.ElseIf;
+                    batt_slice_m_batt_lang__ast_Stmt s = _batt_as_ro_slice_m_batt_lang__ast_Stmt(_batt_new_slice_copy_m_batt_lang__ast_Stmt(arena, (const batt_m_batt_lang__ast_Stmt[]){ (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_If, .data = { .If = *ei } } }, 1));
+                    return batt_m_batt_lang__checker_fn_ends_with_diverging(arena, s);
+                }
+                case batt_m_batt_lang__ast_ElseBranch_tag_ElseIfLet: {
+                    const batt_m_batt_lang__ast_IfLetStmt *eil = _batt_m_3.data.ElseIfLet;
+                    batt_slice_m_batt_lang__ast_Stmt s = _batt_as_ro_slice_m_batt_lang__ast_Stmt(_batt_new_slice_copy_m_batt_lang__ast_Stmt(arena, (const batt_m_batt_lang__ast_Stmt[]){ (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_IfLet, .data = { .IfLet = *eil } } }, 1));
+                    return batt_m_batt_lang__checker_fn_ends_with_diverging(arena, s);
+                }
+                }
+            }
+            break;
+        }
+        case batt_m_batt_lang__ast_Stmt_tag_Match: {
+            batt_m_batt_lang__ast_MatchStmt x = _batt_m_1.data.Match;
+            if (x.arms.len == 0) {
+                return false;
+            }
+            {
+                batt_slice_m_batt_lang__ast_MatchArm _batt_it_4 = x.arms;
+                for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4.len; _batt_i_4++) {
+                    batt_m_batt_lang__ast_MatchArm arm = _batt_it_4.ptr[_batt_i_4];
                     if (!batt_m_batt_lang__checker_fn_ends_with_diverging(arena, arm.body->stmts)) {
                         return false;
                     }
@@ -4791,7 +5025,7 @@ static bool batt_m_batt_lang__checker_fn_ends_with_diverging(batt_arena *arena, 
             return true;
         }
         case batt_m_batt_lang__ast_Stmt_tag_Arena: {
-            batt_m_batt_lang__ast_ArenaStmt x = _batt_m_0.data.Arena;
+            batt_m_batt_lang__ast_ArenaStmt x = _batt_m_1.data.Arena;
             return batt_m_batt_lang__checker_fn_ends_with_diverging(arena, x.body->stmts);
         }
         default: {
@@ -5011,40 +5245,43 @@ static void batt_m_batt_lang__checker_Checker_check_if_let_stmt(batt_arena *aren
         return;
     }
     batt_m_batt_lang__ast_MatchPattern pat = s.pattern;
-    int64_t pat_tid = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, pat.pos, pat.module_name, pat.type_name);
-    if (self->has_err) {
+    batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, pat.pos, pat.module_name, pat.type_name);
+    if (!_batt_m_2.ok) {
         return;
     }
+    int64_t pat_tid = _batt_m_2.value;
     if (pat_tid != enum_id) {
         batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("if let pattern type does not match target enum"));
         return;
     }
     _batt_call_fn_batt_m_batt_lang__checker_Checker_push_scope(arena, self, __FILE__, __LINE__);
     if (et.kind == batt_m_batt_lang__checker_TypeKind_IntEnum) {
-        if (batt_m_batt_lang__checker_fn_find_enum_value(arena, et, pat.item_name) < INT64_C(0)) {
+        batt_opt_i64 _batt_m_3 = batt_m_batt_lang__checker_fn_find_enum_value(arena, et, pat.item_name);
+        if (!_batt_m_3.ok) {
             _batt_call_fn_batt_m_batt_lang__checker_Checker_pop_scope(arena, self, __FILE__, __LINE__);
             batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("unknown enumerator in if let pattern"));
             return;
         }
-        if (batt_text_len(pat.bind_name) > INT64_C(0)) {
+        if (!batt_text_is_empty(pat.bind_name)) {
             _batt_call_fn_batt_m_batt_lang__checker_Checker_pop_scope(arena, self, __FILE__, __LINE__);
             batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("integer enum variant has no payload"));
             return;
         }
     } else {
-        int64_t vidx = batt_m_batt_lang__checker_fn_find_variant(arena, et, pat.item_name);
-        if (vidx < INT64_C(0)) {
+        batt_opt_i64 _batt_m_4 = batt_m_batt_lang__checker_fn_find_variant(arena, et, pat.item_name);
+        if (!_batt_m_4.ok) {
             _batt_call_fn_batt_m_batt_lang__checker_Checker_pop_scope(arena, self, __FILE__, __LINE__);
             batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("unknown variant in if let pattern"));
             return;
         }
+        int64_t vidx = _batt_m_4.value;
         batt_m_batt_lang__checker_VariantInfo vi = _batt_slice_get_m_batt_lang__checker_VariantInfo(et.variants, vidx, __FILE__, __LINE__);
-        if (vi.has_payload && (batt_text_len(pat.bind_name) == INT64_C(0))) {
+        if (vi.has_payload && batt_text_is_empty(pat.bind_name)) {
             _batt_call_fn_batt_m_batt_lang__checker_Checker_pop_scope(arena, self, __FILE__, __LINE__);
             batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("variant requires a payload binding"));
             return;
         }
-        if (!vi.has_payload && (batt_text_len(pat.bind_name) > INT64_C(0))) {
+        if (!vi.has_payload && !batt_text_is_empty(pat.bind_name)) {
             _batt_call_fn_batt_m_batt_lang__checker_Checker_pop_scope(arena, self, __FILE__, __LINE__);
             batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("variant has no payload"));
             return;
@@ -5062,9 +5299,9 @@ static void batt_m_batt_lang__checker_Checker_check_if_let_stmt(batt_arena *aren
         }
     }
     {
-        batt_slice_m_batt_lang__ast_Stmt _batt_it_2 = s.then_block->stmts;
-        for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2.len; _batt_i_2++) {
-            batt_m_batt_lang__ast_Stmt st = _batt_it_2.ptr[_batt_i_2];
+        batt_slice_m_batt_lang__ast_Stmt _batt_it_5 = s.then_block->stmts;
+        for (size_t _batt_i_5 = 0; _batt_i_5 < _batt_it_5.len; _batt_i_5++) {
+            batt_m_batt_lang__ast_Stmt st = _batt_it_5.ptr[_batt_i_5];
             batt_m_batt_lang__checker_Checker_check_stmt(arena, self, st);
             if (self->has_err) {
                 _batt_call_fn_batt_m_batt_lang__checker_Checker_pop_scope(arena, self, __FILE__, __LINE__);
@@ -5074,23 +5311,23 @@ static void batt_m_batt_lang__checker_Checker_check_if_let_stmt(batt_arena *aren
     }
     _batt_call_fn_batt_m_batt_lang__checker_Checker_pop_scope(arena, self, __FILE__, __LINE__);
     {
-        batt_m_batt_lang__ast_ElseBranch _batt_m_3 = s.else_branch;
-        switch (_batt_m_3.tag) {
+        batt_m_batt_lang__ast_ElseBranch _batt_m_6 = s.else_branch;
+        switch (_batt_m_6.tag) {
         case batt_m_batt_lang__ast_ElseBranch_tag_None: {
             break;
         }
         case batt_m_batt_lang__ast_ElseBranch_tag_ElseIf: {
-            const batt_m_batt_lang__ast_IfStmt *ei = _batt_m_3.data.ElseIf;
+            const batt_m_batt_lang__ast_IfStmt *ei = _batt_m_6.data.ElseIf;
             batt_m_batt_lang__checker_Checker_check_if_stmt(arena, self, *ei);
             break;
         }
         case batt_m_batt_lang__ast_ElseBranch_tag_ElseIfLet: {
-            const batt_m_batt_lang__ast_IfLetStmt *eil = _batt_m_3.data.ElseIfLet;
+            const batt_m_batt_lang__ast_IfLetStmt *eil = _batt_m_6.data.ElseIfLet;
             batt_m_batt_lang__checker_Checker_check_if_let_stmt(arena, self, *eil);
             break;
         }
         case batt_m_batt_lang__ast_ElseBranch_tag_ElseBlock: {
-            const batt_m_batt_lang__ast_Block *eb = _batt_m_3.data.ElseBlock;
+            const batt_m_batt_lang__ast_Block *eb = _batt_m_6.data.ElseBlock;
             batt_m_batt_lang__checker_Checker_check_block(arena, self, eb);
             break;
         }
@@ -5108,11 +5345,12 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                 batt_m_batt_lang__checker_Checker_fail(arena, self, id.pos, BATT_TEXT("cannot assign to '_'"));
                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
             }
-            int64_t vi = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, id.name);
-            if (vi < INT64_C(0)) {
+            batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, id.name);
+            if (!_batt_m_1.ok) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, id.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined variable '"), id.name, BATT_TEXT("'") }, 3));
                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
             }
+            int64_t vi = _batt_m_1.value;
             batt_m_batt_lang__checker_VarInfo v = _batt_mut_slice_get_m_batt_lang__checker_VarInfo(self->vars, vi, __FILE__, __LINE__);
             if (!v.is_mut) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, id.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot assign to immutable variable '"), id.name, BATT_TEXT("'") }, 3));
@@ -5145,11 +5383,12 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                     batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot assign field '"), sel.name, BATT_TEXT("' of opaque or sealed struct '"), nt.name, BATT_TEXT("' outside module '"), nt.module_name, BATT_TEXT("'") }, 7));
                     return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                 }
-                int64_t fidx = batt_m_batt_lang__checker_fn_find_field(arena, nt, sel.name);
-                if (fidx < INT64_C(0)) {
+                batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_fn_find_field(arena, nt, sel.name);
+                if (!_batt_m_2.ok) {
                     batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("struct '"), nt.name, BATT_TEXT("' has no field '"), sel.name, BATT_TEXT("'") }, 5));
                     return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                 }
+                int64_t fidx = _batt_m_2.value;
                 return batt_m_batt_lang__checker_fn_expr_res(arena, _batt_slice_get_m_batt_lang__checker_FieldInfo(nt.fields, fidx, __FILE__, __LINE__).typ, true, xr.depth);
             }
             batt_m_batt_lang__checker_ExprRes base = batt_m_batt_lang__checker_Checker_check_lvalue_expr(arena, self, sel.x);
@@ -5170,11 +5409,12 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                 batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot assign field '"), sel.name, BATT_TEXT("' of opaque or sealed struct '"), nt.name, BATT_TEXT("' outside module '"), nt.module_name, BATT_TEXT("'") }, 7));
                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
             }
-            int64_t fidx = batt_m_batt_lang__checker_fn_find_field(arena, nt, sel.name);
-            if (fidx < INT64_C(0)) {
+            batt_opt_i64 _batt_m_3 = batt_m_batt_lang__checker_fn_find_field(arena, nt, sel.name);
+            if (!_batt_m_3.ok) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("struct '"), nt.name, BATT_TEXT("' has no field '"), sel.name, BATT_TEXT("'") }, 5));
                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
             }
+            int64_t fidx = _batt_m_3.value;
             return batt_m_batt_lang__checker_fn_expr_res(arena, _batt_slice_get_m_batt_lang__checker_FieldInfo(nt.fields, fidx, __FILE__, __LINE__).typ, true, base.depth);
         }
         case batt_m_batt_lang__ast_Expr_tag_Index: {
@@ -5313,10 +5553,11 @@ static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *ar
         return;
     }
     batt_m_batt_lang__ast_MatchPattern pat = s.pattern;
-    int64_t pat_tid = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, pat.pos, pat.module_name, pat.type_name);
-    if (self->has_err) {
+    batt_opt_i64 _batt_m_1 = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, pat.pos, pat.module_name, pat.type_name);
+    if (!_batt_m_1.ok) {
         return;
     }
+    int64_t pat_tid = _batt_m_1.value;
     if (pat_tid != enum_id) {
         batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("let ... else pattern type does not match target enum"));
         return;
@@ -5330,29 +5571,31 @@ static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *ar
     bool has_bind = false;
     batt_m_batt_lang__checker_Type bind_typ = batt_m_batt_lang__checker_fn_void_type(arena);
     if (et.kind == batt_m_batt_lang__checker_TypeKind_IntEnum) {
-        int64_t eidx = batt_m_batt_lang__checker_fn_find_enum_value(arena, et, pat.item_name);
-        if (eidx < INT64_C(0)) {
+        batt_opt_i64 _batt_m_2 = batt_m_batt_lang__checker_fn_find_enum_value(arena, et, pat.item_name);
+        if (!_batt_m_2.ok) {
             batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("unknown enumerator in let ... else pattern"));
             return;
         }
-        if (batt_text_len(pat.bind_name) > INT64_C(0)) {
+        int64_t eidx = _batt_m_2.value;
+        if (!batt_text_is_empty(pat.bind_name)) {
             batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("integer enum variant has no payload"));
             return;
         }
         _batt_mut_slice_set_bool(seen, eidx, true, __FILE__, __LINE__);
         seen_cnt = INT64_C(1);
     } else {
-        int64_t vidx = batt_m_batt_lang__checker_fn_find_variant(arena, et, pat.item_name);
-        if (vidx < INT64_C(0)) {
+        batt_opt_i64 _batt_m_3 = batt_m_batt_lang__checker_fn_find_variant(arena, et, pat.item_name);
+        if (!_batt_m_3.ok) {
             batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("unknown variant in let ... else pattern"));
             return;
         }
+        int64_t vidx = _batt_m_3.value;
         batt_m_batt_lang__checker_VariantInfo vi = _batt_slice_get_m_batt_lang__checker_VariantInfo(et.variants, vidx, __FILE__, __LINE__);
-        if (vi.has_payload && (batt_text_len(pat.bind_name) == INT64_C(0))) {
+        if (vi.has_payload && batt_text_is_empty(pat.bind_name)) {
             batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("variant requires a payload binding"));
             return;
         }
-        if (!vi.has_payload && (batt_text_len(pat.bind_name) > INT64_C(0))) {
+        if (!vi.has_payload && !batt_text_is_empty(pat.bind_name)) {
             batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("variant has no payload"));
             return;
         }
@@ -5366,10 +5609,10 @@ static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *ar
     if (s.has_arms) {
         bool has_wildcard = false;
         {
-            batt_slice_m_batt_lang__ast_MatchArm _batt_it_1 = s.else_arms;
-            for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1.len; _batt_i_1++) {
-                int64_t ai = (int64_t)_batt_i_1;
-                batt_m_batt_lang__ast_MatchArm arm = _batt_it_1.ptr[_batt_i_1];
+            batt_slice_m_batt_lang__ast_MatchArm _batt_it_4 = s.else_arms;
+            for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4.len; _batt_i_4++) {
+                int64_t ai = (int64_t)_batt_i_4;
+                batt_m_batt_lang__ast_MatchArm arm = _batt_it_4.ptr[_batt_i_4];
                 if (arm.is_wildcard) {
                     if (s.propagate) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, arm.pos, BATT_TEXT("cannot use wildcard '_' in let ... = expr? else (use let ... else without '?')"));
@@ -5396,53 +5639,56 @@ static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *ar
                 }
                 bool is_or = ((int64_t)arm.patterns.len > INT64_C(1));
                 {
-                    batt_slice_m_batt_lang__ast_MatchPattern _batt_it_2 = arm.patterns;
-                    for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2.len; _batt_i_2++) {
-                        batt_m_batt_lang__ast_MatchPattern ep = _batt_it_2.ptr[_batt_i_2];
-                        int64_t ep_tid = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, ep.pos, ep.module_name, ep.type_name);
-                        if (self->has_err) {
+                    batt_slice_m_batt_lang__ast_MatchPattern _batt_it_5 = arm.patterns;
+                    for (size_t _batt_i_5 = 0; _batt_i_5 < _batt_it_5.len; _batt_i_5++) {
+                        batt_m_batt_lang__ast_MatchPattern ep = _batt_it_5.ptr[_batt_i_5];
+                        batt_opt_i64 _batt_m_6 = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, ep.pos, ep.module_name, ep.type_name);
+                        if (!_batt_m_6.ok) {
                             return;
                         }
+                        int64_t ep_tid = _batt_m_6.value;
                         if (ep_tid != enum_id) {
                             batt_m_batt_lang__checker_Checker_fail(arena, self, ep.pos, BATT_TEXT("match arm type does not match target enum"));
                             return;
                         }
                         if (et.kind == batt_m_batt_lang__checker_TypeKind_IntEnum) {
-                            int64_t eidx = batt_m_batt_lang__checker_fn_find_enum_value(arena, et, ep.item_name);
-                            if (eidx < INT64_C(0)) {
+                            batt_opt_i64 _batt_m_7 = batt_m_batt_lang__checker_fn_find_enum_value(arena, et, ep.item_name);
+                            if (!_batt_m_7.ok) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, ep.pos, BATT_TEXT("unknown enumerator in match arm"));
                                 return;
                             }
+                            int64_t eidx = _batt_m_7.value;
                             if (_batt_mut_slice_get_bool(seen, eidx, __FILE__, __LINE__)) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, ep.pos, BATT_TEXT("duplicate match arm"));
                                 return;
                             }
-                            if (batt_text_len(ep.bind_name) > INT64_C(0)) {
+                            if (!batt_text_is_empty(ep.bind_name)) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, ep.pos, BATT_TEXT("integer enum variant has no payload"));
                                 return;
                             }
                             _batt_mut_slice_set_bool(seen, eidx, true, __FILE__, __LINE__);
                             seen_cnt = batt_add_i64(seen_cnt, INT64_C(1));
                         } else {
-                            int64_t vidx = batt_m_batt_lang__checker_fn_find_variant(arena, et, ep.item_name);
-                            if (vidx < INT64_C(0)) {
+                            batt_opt_i64 _batt_m_8 = batt_m_batt_lang__checker_fn_find_variant(arena, et, ep.item_name);
+                            if (!_batt_m_8.ok) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, ep.pos, BATT_TEXT("unknown variant in match arm"));
                                 return;
                             }
+                            int64_t vidx = _batt_m_8.value;
                             if (_batt_mut_slice_get_bool(seen, vidx, __FILE__, __LINE__)) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, ep.pos, BATT_TEXT("duplicate match arm"));
                                 return;
                             }
                             batt_m_batt_lang__checker_VariantInfo vi = _batt_slice_get_m_batt_lang__checker_VariantInfo(et.variants, vidx, __FILE__, __LINE__);
-                            if (vi.has_payload && (batt_text_len(ep.bind_name) == INT64_C(0))) {
+                            if (vi.has_payload && batt_text_is_empty(ep.bind_name)) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, ep.pos, BATT_TEXT("variant requires a payload binding"));
                                 return;
                             }
-                            if (!vi.has_payload && (batt_text_len(ep.bind_name) > INT64_C(0))) {
+                            if (!vi.has_payload && !batt_text_is_empty(ep.bind_name)) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, ep.pos, BATT_TEXT("variant has no payload"));
                                 return;
                             }
-                            if ((is_or && (batt_text_len(ep.bind_name) > INT64_C(0))) && !batt_text_eq(ep.bind_name, BATT_TEXT("_"))) {
+                            if ((is_or && !batt_text_is_empty(ep.bind_name)) && !batt_text_eq(ep.bind_name, BATT_TEXT("_"))) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, ep.pos, BATT_TEXT("cannot bind variable in OR match pattern"));
                                 return;
                             }
@@ -5453,7 +5699,9 @@ static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *ar
                 }
                 if ((et.kind == batt_m_batt_lang__checker_TypeKind_TaggedEnum) && !is_or) {
                     batt_m_batt_lang__ast_MatchPattern ep0 = _batt_slice_get_m_batt_lang__ast_MatchPattern(arm.patterns, INT64_C(0), __FILE__, __LINE__);
-                    batt_m_batt_lang__checker_VariantInfo vi = _batt_slice_get_m_batt_lang__checker_VariantInfo(et.variants, batt_m_batt_lang__checker_fn_find_variant(arena, et, ep0.item_name), __FILE__, __LINE__);
+                    batt_opt_i64 _batt_or_9 = batt_m_batt_lang__checker_fn_find_variant(arena, et, ep0.item_name);
+                    int64_t _batt_orv_9 = _batt_or_9.ok ? _batt_or_9.value : INT64_C(0);
+                    batt_m_batt_lang__checker_VariantInfo vi = _batt_slice_get_m_batt_lang__checker_VariantInfo(et.variants, _batt_orv_9, __FILE__, __LINE__);
                     _batt_call_fn_batt_m_batt_lang__checker_Checker_push_scope(arena, self, __FILE__, __LINE__);
                     if (vi.has_payload && !batt_text_eq(ep0.bind_name, BATT_TEXT("_"))) {
                         int64_t bd = INT64_C(0);
@@ -5463,9 +5711,9 @@ static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *ar
                         _batt_call_fn_batt_m_batt_lang__checker_Checker_declare_var(arena, self, ep0.pos, (batt_m_batt_lang__checker_VarInfo){ .name = ep0.bind_name, .typ = vi.payload, .is_mut = false, .is_param = false, .decl_depth = self->arena_depth, .val_depth = bd, .scope_level = self->scope_level }, __FILE__, __LINE__);
                     }
                     {
-                        batt_slice_m_batt_lang__ast_Stmt _batt_it_3 = arm.body->stmts;
-                        for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3.len; _batt_i_3++) {
-                            batt_m_batt_lang__ast_Stmt st = _batt_it_3.ptr[_batt_i_3];
+                        batt_slice_m_batt_lang__ast_Stmt _batt_it_10 = arm.body->stmts;
+                        for (size_t _batt_i_10 = 0; _batt_i_10 < _batt_it_10.len; _batt_i_10++) {
+                            batt_m_batt_lang__ast_Stmt st = _batt_it_10.ptr[_batt_i_10];
                             batt_m_batt_lang__checker_Checker_check_stmt(arena, self, st);
                             if (self->has_err) {
                                 _batt_call_fn_batt_m_batt_lang__checker_Checker_pop_scope(arena, self, __FILE__, __LINE__);
@@ -5514,16 +5762,16 @@ static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *ar
                 return;
             }
             {
-                int64_t _batt_e_4 = total;
-                for (int64_t idx = INT64_C(0); idx < _batt_e_4; idx++) {
+                int64_t _batt_e_11 = total;
+                for (int64_t idx = INT64_C(0); idx < _batt_e_11; idx++) {
                     if (_batt_mut_slice_get_bool(seen, idx, __FILE__, __LINE__)) {
                         continue;
                     }
                     if (et.kind == batt_m_batt_lang__checker_TypeKind_IntEnum) {
                         batt_text ev_name = _batt_slice_get_m_batt_lang__checker_EnumValueInfo(et.enum_values, idx, __FILE__, __LINE__).name;
                         if (enum_id != ret_enum_id) {
-                            int64_t reidx = batt_m_batt_lang__checker_fn_find_enum_value(arena, ret_et, ev_name);
-                            if (reidx < INT64_C(0)) {
+                            batt_opt_i64 _batt_m_12 = batt_m_batt_lang__checker_fn_find_enum_value(arena, ret_et, ev_name);
+                            if (!_batt_m_12.ok) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot propagate enumerator '"), et.name, BATT_TEXT("."), ev_name, BATT_TEXT("' to return type '"), ret_et.name, BATT_TEXT("'") }, 7));
                                 return;
                             }
@@ -5531,11 +5779,12 @@ static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *ar
                     } else {
                         batt_m_batt_lang__checker_VariantInfo vi = _batt_slice_get_m_batt_lang__checker_VariantInfo(et.variants, idx, __FILE__, __LINE__);
                         if (enum_id != ret_enum_id) {
-                            int64_t rvidx = batt_m_batt_lang__checker_fn_find_variant(arena, ret_et, vi.name);
-                            if (rvidx < INT64_C(0)) {
+                            batt_opt_i64 _batt_m_13 = batt_m_batt_lang__checker_fn_find_variant(arena, ret_et, vi.name);
+                            if (!_batt_m_13.ok) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot propagate variant '"), et.name, BATT_TEXT("."), vi.name, BATT_TEXT("' to return type '"), ret_et.name, BATT_TEXT("'") }, 7));
                                 return;
                             }
+                            int64_t rvidx = _batt_m_13.value;
                             batt_m_batt_lang__checker_VariantInfo rvi = _batt_slice_get_m_batt_lang__checker_VariantInfo(ret_et.variants, rvidx, __FILE__, __LINE__);
                             if ((vi.has_payload != rvi.has_payload) || (vi.has_payload && !batt_m_batt_lang__checker_fn_type_compatible(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), vi.payload, rvi.payload))) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot propagate variant '"), et.name, BATT_TEXT("."), vi.name, BATT_TEXT("' to '"), ret_et.name, BATT_TEXT("."), rvi.name, BATT_TEXT("' (payload type mismatch)") }, 9));
@@ -5643,11 +5892,12 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
                             batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("cannot assign to '_'"));
                             return;
                         }
-                        int64_t vi = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, pf.ptr_name);
-                        if (vi < INT64_C(0)) {
+                        batt_opt_i64 _batt_m_3 = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, pf.ptr_name);
+                        if (!_batt_m_3.ok) {
                             batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined variable '"), pf.ptr_name, BATT_TEXT("'") }, 3));
                             return;
                         }
+                        int64_t vi = _batt_m_3.value;
                         pt = _batt_mut_slice_get_m_batt_lang__checker_VarInfo(self->vars, vi, __FILE__, __LINE__).typ;
                         p_depth = _batt_mut_slice_get_m_batt_lang__checker_VarInfo(self->vars, vi, __FILE__, __LINE__).val_depth;
                     }
@@ -5665,17 +5915,18 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
                         batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot assign field '"), pf.field_name, BATT_TEXT("' of opaque or sealed struct '"), nt.name, BATT_TEXT("' outside module '"), nt.module_name, BATT_TEXT("'") }, 7));
                         return;
                     }
-                    int64_t fidx = batt_m_batt_lang__checker_fn_find_field(arena, nt, pf.field_name);
-                    if (fidx < INT64_C(0)) {
+                    batt_opt_i64 _batt_m_4 = batt_m_batt_lang__checker_fn_find_field(arena, nt, pf.field_name);
+                    if (!_batt_m_4.ok) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("struct '"), nt.name, BATT_TEXT("' has no field '"), pf.field_name, BATT_TEXT("'") }, 5));
                         return;
                     }
+                    int64_t fidx = _batt_m_4.value;
                     batt_m_batt_lang__checker_Type ft = _batt_slice_get_m_batt_lang__checker_FieldInfo(nt.fields, fidx, __FILE__, __LINE__).typ;
                     {
-                        batt_m_batt_lang__ast_OptExpr _batt_m_3 = pf.index;
-                        switch (_batt_m_3.tag) {
+                        batt_m_batt_lang__ast_OptExpr _batt_m_5 = pf.index;
+                        switch (_batt_m_5.tag) {
                         case batt_m_batt_lang__ast_OptExpr_tag_Some: {
-                            const batt_m_batt_lang__ast_Expr *idx_expr = _batt_m_3.data.Some;
+                            const batt_m_batt_lang__ast_Expr *idx_expr = _batt_m_5.data.Some;
                             if (!ft.is_slice || !ft.is_mut) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("cannot assign element of non-mutable slice field"));
                                 return;
@@ -5729,11 +5980,12 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
                         batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("cannot assign to '_'"));
                         return;
                     }
-                    int64_t vi = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, ix.name);
-                    if (vi < INT64_C(0)) {
+                    batt_opt_i64 _batt_m_6 = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, ix.name);
+                    if (!_batt_m_6.ok) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined variable '"), ix.name, BATT_TEXT("'") }, 3));
                         return;
                     }
+                    int64_t vi = _batt_m_6.value;
                     batt_m_batt_lang__checker_VarInfo v = _batt_mut_slice_get_m_batt_lang__checker_VarInfo(self->vars, vi, __FILE__, __LINE__);
                     if (!v.typ.is_slice || !v.typ.is_mut) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("cannot assign element of non-mutable slice"));
@@ -5800,11 +6052,12 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
                         batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("cannot assign to '_'"));
                         return;
                     }
-                    int64_t vi = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, root);
-                    if (vi < INT64_C(0)) {
+                    batt_opt_i64 _batt_m_7 = batt_m_batt_lang__checker_Checker_lookup_var(arena, self, root);
+                    if (!_batt_m_7.ok) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined variable '"), root, BATT_TEXT("'") }, 3));
                         return;
                     }
+                    int64_t vi = _batt_m_7.value;
                     batt_m_batt_lang__checker_VarInfo v = _batt_mut_slice_get_m_batt_lang__checker_VarInfo(self->vars, vi, __FILE__, __LINE__);
                     if (!v.is_mut) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot assign to immutable variable '"), root, BATT_TEXT("'") }, 3));
@@ -5812,8 +6065,8 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
                     }
                     batt_m_batt_lang__checker_Type cur_t = v.typ;
                     {
-                        int64_t _batt_e_4 = (int64_t)parts.len;
-                        for (int64_t pi = INT64_C(1); pi < _batt_e_4; pi++) {
+                        int64_t _batt_e_8 = (int64_t)parts.len;
+                        for (int64_t pi = INT64_C(1); pi < _batt_e_8; pi++) {
                             batt_text fname = _batt_slice_get_text(parts, pi, __FILE__, __LINE__);
                             int64_t u = _batt_call_fn_batt_m_batt_lang__checker_fn_underlying_id(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), cur_t.type_id, __FILE__, __LINE__);
                             if ((cur_t.is_ptr || cur_t.is_slice) || (_batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__).kind != batt_m_batt_lang__checker_TypeKind_Struct)) {
@@ -5824,11 +6077,12 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot assign field '"), fname, BATT_TEXT("' of opaque or sealed struct '"), _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__).name, BATT_TEXT("' outside module '"), _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__).module_name, BATT_TEXT("'") }, 7));
                                 return;
                             }
-                            int64_t fidx = batt_m_batt_lang__checker_fn_find_field(arena, _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__), fname);
-                            if (fidx < INT64_C(0)) {
+                            batt_opt_i64 _batt_m_9 = batt_m_batt_lang__checker_fn_find_field(arena, _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__), fname);
+                            if (!_batt_m_9.ok) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("struct has no such field"));
                                 return;
                             }
+                            int64_t fidx = _batt_m_9.value;
                             cur_t = _batt_slice_get_m_batt_lang__checker_FieldInfo(_batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__).fields, fidx, __FILE__, __LINE__).typ;
                         }
                     }
@@ -6024,10 +6278,10 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
             int64_t seen_cnt = INT64_C(0);
             bool has_wildcard = false;
             {
-                batt_slice_m_batt_lang__ast_MatchArm _batt_it_5 = s.arms;
-                for (size_t _batt_i_5 = 0; _batt_i_5 < _batt_it_5.len; _batt_i_5++) {
-                    int64_t ai = (int64_t)_batt_i_5;
-                    batt_m_batt_lang__ast_MatchArm arm = _batt_it_5.ptr[_batt_i_5];
+                batt_slice_m_batt_lang__ast_MatchArm _batt_it_10 = s.arms;
+                for (size_t _batt_i_10 = 0; _batt_i_10 < _batt_it_10.len; _batt_i_10++) {
+                    int64_t ai = (int64_t)_batt_i_10;
+                    batt_m_batt_lang__ast_MatchArm arm = _batt_it_10.ptr[_batt_i_10];
                     if (arm.is_wildcard) {
                         if (ai != batt_sub_i64((int64_t)s.arms.len, INT64_C(1))) {
                             batt_m_batt_lang__checker_Checker_fail(arena, self, arm.pos, BATT_TEXT("wildcard '_' must be the last match arm"));
@@ -6046,53 +6300,56 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
                     }
                     bool is_or = ((int64_t)arm.patterns.len > INT64_C(1));
                     {
-                        batt_slice_m_batt_lang__ast_MatchPattern _batt_it_6 = arm.patterns;
-                        for (size_t _batt_i_6 = 0; _batt_i_6 < _batt_it_6.len; _batt_i_6++) {
-                            batt_m_batt_lang__ast_MatchPattern pat = _batt_it_6.ptr[_batt_i_6];
-                            int64_t pat_tid = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, pat.pos, pat.module_name, pat.type_name);
-                            if (self->has_err) {
+                        batt_slice_m_batt_lang__ast_MatchPattern _batt_it_11 = arm.patterns;
+                        for (size_t _batt_i_11 = 0; _batt_i_11 < _batt_it_11.len; _batt_i_11++) {
+                            batt_m_batt_lang__ast_MatchPattern pat = _batt_it_11.ptr[_batt_i_11];
+                            batt_opt_i64 _batt_m_12 = batt_m_batt_lang__checker_Checker_lookup_type(arena, self, pat.pos, pat.module_name, pat.type_name);
+                            if (!_batt_m_12.ok) {
                                 return;
                             }
+                            int64_t pat_tid = _batt_m_12.value;
                             if (pat_tid != enum_id) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("match arm type does not match target enum"));
                                 return;
                             }
                             if (et.kind == batt_m_batt_lang__checker_TypeKind_IntEnum) {
-                                int64_t eidx = batt_m_batt_lang__checker_fn_find_enum_value(arena, et, pat.item_name);
-                                if (eidx < INT64_C(0)) {
+                                batt_opt_i64 _batt_m_13 = batt_m_batt_lang__checker_fn_find_enum_value(arena, et, pat.item_name);
+                                if (!_batt_m_13.ok) {
                                     batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("unknown enumerator in match arm"));
                                     return;
                                 }
+                                int64_t eidx = _batt_m_13.value;
                                 if (_batt_mut_slice_get_bool(seen, eidx, __FILE__, __LINE__)) {
                                     batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("duplicate match arm"));
                                     return;
                                 }
-                                if (batt_text_len(pat.bind_name) > INT64_C(0)) {
+                                if (!batt_text_is_empty(pat.bind_name)) {
                                     batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("integer enum variant has no payload"));
                                     return;
                                 }
                                 _batt_mut_slice_set_bool(seen, eidx, true, __FILE__, __LINE__);
                                 seen_cnt = batt_add_i64(seen_cnt, INT64_C(1));
                             } else {
-                                int64_t vidx = batt_m_batt_lang__checker_fn_find_variant(arena, et, pat.item_name);
-                                if (vidx < INT64_C(0)) {
+                                batt_opt_i64 _batt_m_14 = batt_m_batt_lang__checker_fn_find_variant(arena, et, pat.item_name);
+                                if (!_batt_m_14.ok) {
                                     batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("unknown variant in match arm"));
                                     return;
                                 }
+                                int64_t vidx = _batt_m_14.value;
                                 if (_batt_mut_slice_get_bool(seen, vidx, __FILE__, __LINE__)) {
                                     batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("duplicate match arm"));
                                     return;
                                 }
                                 batt_m_batt_lang__checker_VariantInfo vi = _batt_slice_get_m_batt_lang__checker_VariantInfo(et.variants, vidx, __FILE__, __LINE__);
-                                if (vi.has_payload && (batt_text_len(pat.bind_name) == INT64_C(0))) {
+                                if (vi.has_payload && batt_text_is_empty(pat.bind_name)) {
                                     batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("variant requires a payload binding"));
                                     return;
                                 }
-                                if (!vi.has_payload && (batt_text_len(pat.bind_name) > INT64_C(0))) {
+                                if (!vi.has_payload && !batt_text_is_empty(pat.bind_name)) {
                                     batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("variant has no payload"));
                                     return;
                                 }
-                                if ((is_or && (batt_text_len(pat.bind_name) > INT64_C(0))) && !batt_text_eq(pat.bind_name, BATT_TEXT("_"))) {
+                                if ((is_or && !batt_text_is_empty(pat.bind_name)) && !batt_text_eq(pat.bind_name, BATT_TEXT("_"))) {
                                     batt_m_batt_lang__checker_Checker_fail(arena, self, pat.pos, BATT_TEXT("cannot bind variable in OR match pattern"));
                                     return;
                                 }
@@ -6103,7 +6360,9 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
                     }
                     if ((et.kind == batt_m_batt_lang__checker_TypeKind_TaggedEnum) && !is_or) {
                         batt_m_batt_lang__ast_MatchPattern pat0 = _batt_slice_get_m_batt_lang__ast_MatchPattern(arm.patterns, INT64_C(0), __FILE__, __LINE__);
-                        batt_m_batt_lang__checker_VariantInfo vi = _batt_slice_get_m_batt_lang__checker_VariantInfo(et.variants, batt_m_batt_lang__checker_fn_find_variant(arena, et, pat0.item_name), __FILE__, __LINE__);
+                        batt_opt_i64 _batt_or_15 = batt_m_batt_lang__checker_fn_find_variant(arena, et, pat0.item_name);
+                        int64_t _batt_orv_15 = _batt_or_15.ok ? _batt_or_15.value : INT64_C(0);
+                        batt_m_batt_lang__checker_VariantInfo vi = _batt_slice_get_m_batt_lang__checker_VariantInfo(et.variants, _batt_orv_15, __FILE__, __LINE__);
                         _batt_call_fn_batt_m_batt_lang__checker_Checker_push_scope(arena, self, __FILE__, __LINE__);
                         if (vi.has_payload && !batt_text_eq(pat0.bind_name, BATT_TEXT("_"))) {
                             int64_t bd = INT64_C(0);
@@ -6113,9 +6372,9 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
                             _batt_call_fn_batt_m_batt_lang__checker_Checker_declare_var(arena, self, pat0.pos, (batt_m_batt_lang__checker_VarInfo){ .name = pat0.bind_name, .typ = vi.payload, .is_mut = false, .is_param = false, .decl_depth = self->arena_depth, .val_depth = bd, .scope_level = self->scope_level }, __FILE__, __LINE__);
                         }
                         {
-                            batt_slice_m_batt_lang__ast_Stmt _batt_it_7 = arm.body->stmts;
-                            for (size_t _batt_i_7 = 0; _batt_i_7 < _batt_it_7.len; _batt_i_7++) {
-                                batt_m_batt_lang__ast_Stmt st = _batt_it_7.ptr[_batt_i_7];
+                            batt_slice_m_batt_lang__ast_Stmt _batt_it_16 = arm.body->stmts;
+                            for (size_t _batt_i_16 = 0; _batt_i_16 < _batt_it_16.len; _batt_i_16++) {
+                                batt_m_batt_lang__ast_Stmt st = _batt_it_16.ptr[_batt_i_16];
                                 batt_m_batt_lang__checker_Checker_check_stmt(arena, self, st);
                                 if (self->has_err) {
                                     _batt_call_fn_batt_m_batt_lang__checker_Checker_pop_scope(arena, self, __FILE__, __LINE__);
@@ -6140,9 +6399,9 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
         case batt_m_batt_lang__ast_Stmt_tag_Call: {
             batt_m_batt_lang__ast_CallStmt s = _batt_m_0.data.Call;
             {
-                batt_m_batt_lang__ast_Expr _batt_m_8 = *s.expr;
-                if (_batt_m_8.tag == batt_m_batt_lang__ast_Expr_tag_Call) {
-                    batt_m_batt_lang__ast_CallExpr ce = _batt_m_8.data.Call;
+                batt_m_batt_lang__ast_Expr _batt_m_17 = *s.expr;
+                if (_batt_m_17.tag == batt_m_batt_lang__ast_Expr_tag_Call) {
+                    batt_m_batt_lang__ast_CallExpr ce = _batt_m_17.data.Call;
                     batt_m_batt_lang__checker_ExprRes cr = batt_m_batt_lang__checker_Checker_check_call(arena, self, ce);
                     if (!self->has_err && cr.is_opt) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("optional return value ('... or none') cannot be ignored (handle with 'else', '?', 'if let', or 'or')"));
@@ -6162,9 +6421,9 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
                 return;
             }
             {
-                batt_m_batt_lang__ast_Expr _batt_m_9 = *s.cond;
-                if (_batt_m_9.tag == batt_m_batt_lang__ast_Expr_tag_Bool) {
-                    batt_m_batt_lang__ast_BoolLit bl = _batt_m_9.data.Bool;
+                batt_m_batt_lang__ast_Expr _batt_m_18 = *s.cond;
+                if (_batt_m_18.tag == batt_m_batt_lang__ast_Expr_tag_Bool) {
+                    batt_m_batt_lang__ast_BoolLit bl = _batt_m_18.data.Bool;
                     if (bl.value) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("assert true is redundant; use 'smoke' for tests without assertions"));
                         return;
@@ -6200,26 +6459,26 @@ static void batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt
             }
             if (!cur_sig.has_return) {
                 {
-                    batt_m_batt_lang__ast_OptExpr _batt_m_10 = s.value;
-                    if (_batt_m_10.tag == batt_m_batt_lang__ast_OptExpr_tag_Some) {
+                    batt_m_batt_lang__ast_OptExpr _batt_m_19 = s.value;
+                    if (_batt_m_19.tag == batt_m_batt_lang__ast_OptExpr_tag_Some) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("cannot return a value from a void function"));
                     }
                 }
                 return;
             }
             {
-                batt_m_batt_lang__ast_OptExpr _batt_m_11 = s.value;
-                switch (_batt_m_11.tag) {
+                batt_m_batt_lang__ast_OptExpr _batt_m_20 = s.value;
+                switch (_batt_m_20.tag) {
                 case batt_m_batt_lang__ast_OptExpr_tag_None: {
                     batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, BATT_TEXT("missing return value"));
                     break;
                 }
                 case batt_m_batt_lang__ast_OptExpr_tag_Some: {
-                    const batt_m_batt_lang__ast_Expr *val_expr = _batt_m_11.data.Some;
+                    const batt_m_batt_lang__ast_Expr *val_expr = _batt_m_20.data.Some;
                     {
-                        batt_m_batt_lang__ast_Expr _batt_m_12 = *val_expr;
-                        if (_batt_m_12.tag == batt_m_batt_lang__ast_Expr_tag_NoneLit) {
-                            batt_m_util__diag_Pos npos = _batt_m_12.data.NoneLit;
+                        batt_m_batt_lang__ast_Expr _batt_m_21 = *val_expr;
+                        if (_batt_m_21.tag == batt_m_batt_lang__ast_Expr_tag_NoneLit) {
+                            batt_m_util__diag_Pos npos = _batt_m_21.data.NoneLit;
                             if (!cur_sig.can_be_none) {
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, npos, BATT_TEXT("cannot return 'none' from a function that does not return '... or none'"));
                             }
@@ -6478,7 +6737,7 @@ static bool batt_m_batt_lang__checker_fn_sig_equal(batt_arena *arena, batt_m_bat
     return true;
 }
 
-static int64_t batt_m_batt_lang__checker_fn_find_field(batt_arena *, batt_m_batt_lang__checker_NamedType nt, batt_text name) {
+static batt_opt_i64 batt_m_batt_lang__checker_fn_find_field(batt_arena *, batt_m_batt_lang__checker_NamedType nt, batt_text name) {
     {
         batt_slice_m_batt_lang__checker_FieldInfo _batt_it_0 = nt.fields;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
@@ -6488,23 +6747,17 @@ static int64_t batt_m_batt_lang__checker_fn_find_field(batt_arena *, batt_m_batt
                 {
                     int64_t _batt_result = i;
 #ifndef BATT_NO_CONTRACTS
-                    _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < (int64_t)nt.fields.len)), "ensures failed: find_field");
+                    _BATT_CONTRACT(((_batt_result >= INT64_C(0)) && (_batt_result < (int64_t)nt.fields.len)), "ensures failed: find_field");
 #endif
-                    return _batt_result;
+                    return (batt_opt_i64){ .ok = true, .value = _batt_result };
                 }
             }
         }
     }
-    {
-        int64_t _batt_result = batt_neg_i64(INT64_C(1));
-#ifndef BATT_NO_CONTRACTS
-        _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < (int64_t)nt.fields.len)), "ensures failed: find_field");
-#endif
-        return _batt_result;
-    }
+    return (batt_opt_i64){ .ok = false };
 }
 
-static int64_t batt_m_batt_lang__checker_fn_find_enum_value(batt_arena *, batt_m_batt_lang__checker_NamedType nt, batt_text name) {
+static batt_opt_i64 batt_m_batt_lang__checker_fn_find_enum_value(batt_arena *, batt_m_batt_lang__checker_NamedType nt, batt_text name) {
     {
         batt_slice_m_batt_lang__checker_EnumValueInfo _batt_it_0 = nt.enum_values;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
@@ -6514,23 +6767,17 @@ static int64_t batt_m_batt_lang__checker_fn_find_enum_value(batt_arena *, batt_m
                 {
                     int64_t _batt_result = i;
 #ifndef BATT_NO_CONTRACTS
-                    _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < (int64_t)nt.enum_values.len)), "ensures failed: find_enum_value");
+                    _BATT_CONTRACT(((_batt_result >= INT64_C(0)) && (_batt_result < (int64_t)nt.enum_values.len)), "ensures failed: find_enum_value");
 #endif
-                    return _batt_result;
+                    return (batt_opt_i64){ .ok = true, .value = _batt_result };
                 }
             }
         }
     }
-    {
-        int64_t _batt_result = batt_neg_i64(INT64_C(1));
-#ifndef BATT_NO_CONTRACTS
-        _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < (int64_t)nt.enum_values.len)), "ensures failed: find_enum_value");
-#endif
-        return _batt_result;
-    }
+    return (batt_opt_i64){ .ok = false };
 }
 
-static int64_t batt_m_batt_lang__checker_fn_find_variant(batt_arena *, batt_m_batt_lang__checker_NamedType nt, batt_text name) {
+static batt_opt_i64 batt_m_batt_lang__checker_fn_find_variant(batt_arena *, batt_m_batt_lang__checker_NamedType nt, batt_text name) {
     {
         batt_slice_m_batt_lang__checker_VariantInfo _batt_it_0 = nt.variants;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
@@ -6540,23 +6787,17 @@ static int64_t batt_m_batt_lang__checker_fn_find_variant(batt_arena *, batt_m_ba
                 {
                     int64_t _batt_result = i;
 #ifndef BATT_NO_CONTRACTS
-                    _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < (int64_t)nt.variants.len)), "ensures failed: find_variant");
+                    _BATT_CONTRACT(((_batt_result >= INT64_C(0)) && (_batt_result < (int64_t)nt.variants.len)), "ensures failed: find_variant");
 #endif
-                    return _batt_result;
+                    return (batt_opt_i64){ .ok = true, .value = _batt_result };
                 }
             }
         }
     }
-    {
-        int64_t _batt_result = batt_neg_i64(INT64_C(1));
-#ifndef BATT_NO_CONTRACTS
-        _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < (int64_t)nt.variants.len)), "ensures failed: find_variant");
-#endif
-        return _batt_result;
-    }
+    return (batt_opt_i64){ .ok = false };
 }
 
-static int64_t batt_m_batt_lang__checker_fn_find_op(batt_arena *, batt_m_batt_lang__checker_NamedType nt, batt_text name) {
+static batt_opt_i64 batt_m_batt_lang__checker_fn_find_op(batt_arena *, batt_m_batt_lang__checker_NamedType nt, batt_text name) {
     {
         batt_slice_m_batt_lang__checker_OpInfo _batt_it_0 = nt.ops;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
@@ -6566,18 +6807,12 @@ static int64_t batt_m_batt_lang__checker_fn_find_op(batt_arena *, batt_m_batt_la
                 {
                     int64_t _batt_result = i;
 #ifndef BATT_NO_CONTRACTS
-                    _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < (int64_t)nt.ops.len)), "ensures failed: find_op");
+                    _BATT_CONTRACT(((_batt_result >= INT64_C(0)) && (_batt_result < (int64_t)nt.ops.len)), "ensures failed: find_op");
 #endif
-                    return _batt_result;
+                    return (batt_opt_i64){ .ok = true, .value = _batt_result };
                 }
             }
         }
     }
-    {
-        int64_t _batt_result = batt_neg_i64(INT64_C(1));
-#ifndef BATT_NO_CONTRACTS
-        _BATT_CONTRACT(((_batt_result >= batt_neg_i64(INT64_C(1))) && (_batt_result < (int64_t)nt.ops.len)), "ensures failed: find_op");
-#endif
-        return _batt_result;
-    }
+    return (batt_opt_i64){ .ok = false };
 }

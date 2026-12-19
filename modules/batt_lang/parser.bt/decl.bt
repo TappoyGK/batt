@@ -590,10 +590,10 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
         plat_pos = pt.pos
         plat_name = nt.lit
     }
-    if filename.ends_with(".h.bt") && !filename.ends_with(".ph.bt") && plat_name.len() > 0 {
+    if filename.ends_with(".h.bt") && !filename.ends_with(".ph.bt") && !plat_name.is_empty() {
         self->#fail(plat_pos, "pure header '.h.bt' cannot declare 'platform' (use '.ph.bt')")
     }
-    if filename.ends_with(".ph.bt") && plat_name.len() == 0 {
+    if filename.ends_with(".ph.bt") && plat_name.is_empty() {
         self->#fail(diag.make_pos(filename, 1, 1), "platform header '.ph.bt' must declare 'platform <name>'")
     }
     let type_params: ast.TypeParamDecl[] = self->#parse_type_param_decls()
@@ -733,7 +733,7 @@ fn Parser.#parse_test_decl(kind: ast.TestKind) -> ast.TestDecl {
                 body: dummy_block(tok.pos),
             }
         }
-        if expect_tok.lit.len() == 0 {
+        if expect_tok.lit.is_empty() {
             self->#fail(expect_tok.pos, "trap expected message cannot be empty")
             return ast.TestDecl {
                 pos: tok.pos,
@@ -779,13 +779,11 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
         plat_name = nt.lit
     }
     if filename.ends_with(".p.bt") {
-        if plat_name.len() == 0 {
+        if plat_name.is_empty() {
             self->#fail(diag.make_pos(filename, 1, 1), "platform source '.p.bt' must declare 'platform <name>'")
         }
-    } else if filename.ends_with(".bt") && !filename.ends_with(".h.bt") && !filename.ends_with(".ph.bt") && !filename.ends_with(".platform.bt") && !filename.ends_with(".effect.bt") {
-        if plat_name.len() > 0 {
-            self->#fail(plat_pos, "pure source '.bt' cannot declare 'platform' (use '.p.bt')")
-        }
+    } else if filename.ends_with(".bt") && !filename.ends_with(".h.bt") && !filename.ends_with(".ph.bt") && !filename.ends_with(".platform.bt") && !filename.ends_with(".effect.bt") && !plat_name.is_empty() {
+        self->#fail(plat_pos, "pure source '.bt' cannot declare 'platform' (use '.p.bt')")
     }
     let uses: ast.UseDecl[] = self->#parse_use_decls()
 

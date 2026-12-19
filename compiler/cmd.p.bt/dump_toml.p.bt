@@ -29,7 +29,7 @@ impl fn dump_toml(cli: mut cli.Cli*, fs: mut fs.Fs*; argc: i64) -> i64
     }
     for e in doc.entries {
         let line: mut sb.StrBuf* = sb.make()
-        if e.section.len() > 0 {
+        if !e.section.is_empty() {
             line->#push_text("[#{e.section}] ")
         }
         line->#push_text("#{e.key} = ")

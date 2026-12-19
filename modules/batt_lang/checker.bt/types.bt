@@ -223,46 +223,46 @@ fn sig_equal(a: ResolvedSig, b: ResolvedSig) -> bool {
     return true
 }
 
-fn find_field(nt: NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.fields.len()
+fn find_field(nt: NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.fields.len()
 {
     for i, f in nt.fields {
         if f.name.eq(name) {
             return i
         }
     }
-    return -1
+    return none
 }
 
-fn find_enum_value(nt: NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.enum_values.len()
+fn find_enum_value(nt: NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.enum_values.len()
 {
     for i, ev in nt.enum_values {
         if ev.name.eq(name) {
             return i
         }
     }
-    return -1
+    return none
 }
 
-fn find_variant(nt: NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.variants.len()
+fn find_variant(nt: NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.variants.len()
 {
     for i, v in nt.variants {
         if v.name.eq(name) {
             return i
         }
     }
-    return -1
+    return none
 }
 
-fn find_op(nt: NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.ops.len()
+fn find_op(nt: NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.ops.len()
 {
     for i, op in nt.ops {
         if op.name.eq(name) {
             return i
         }
     }
-    return -1
+    return none
 }

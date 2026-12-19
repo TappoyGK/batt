@@ -35,11 +35,10 @@ impl fn count_file(s: text, l: lang.Lang) -> loc_io.FileStats {
             code = code + 1
         }
         // Advance to end of line
-        while i < n && s.byte(i) != '\n' {
-            i = i + 1
-        }
-        if i < n {
-            i = i + 1
+        if let off = s[i:].index_byte('\n') {
+            i = i + off + 1
+        } else {
+            break
         }
     }
 
