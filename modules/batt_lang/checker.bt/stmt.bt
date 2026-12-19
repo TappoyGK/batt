@@ -653,7 +653,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                 return
             }
             if et.kind != ret_et.kind {
-                self->#fail(s.pos, "cannot propagate #{et.name} to return type #{ret_et.name}")
+                self->#fail(s.pos, "cannot propagate '#{et.name}' to return type '#{ret_et.name}'")
                 return
             }
             for idx in 0..<total {

@@ -5055,7 +5055,7 @@ static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *ar
                 return;
             }
             if (et.kind != ret_et.kind) {
-                batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot propagate "), et.name, BATT_TEXT(" to return type "), ret_et.name }, 4));
+                batt_m_batt_lang__checker_Checker_fail(arena, self, s.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cannot propagate '"), et.name, BATT_TEXT("' to return type '"), ret_et.name, BATT_TEXT("'") }, 5));
                 return;
             }
             {

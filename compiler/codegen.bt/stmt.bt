@@ -232,10 +232,11 @@ fn Emitter.#emit_propagate_variant(b: mut sb.StrBuf*, pos: diag.Pos, mvar: text,
     if vi.has_payload {
         let rvidx: i64 = find_variant_idx(ret_et, vi.name)
         let rvi: checker.VariantInfo = ret_et.variants[rvidx]
-        let payload_code: text = "#{mvar}.data.#{vi.name}"
+        let raw_payload: text = "#{mvar}.data.#{vi.name}"
         if is_refined_type(self->prog.types, rvi.payload) && vi.payload.type_id != rvi.payload.type_id {
-            self->#emit_refinement_stmt(#b, pos, rvi.payload, payload_code, indent)
+            self->#emit_refinement_stmt(#b, pos, rvi.payload, raw_payload, indent)
         }
+        let payload_code: text = self->#adapt_slice_ro(raw_payload, vi.payload, rvi.payload)
         let val_code: text = "(#{ret_et.cname}){ .tag = #{ret_et.cname}_tag_#{vi.name}, .data = { .#{vi.name} = #{payload_code} } }"
         self->#emit_return_val(#b, pos, val_code, indent)
     } else {
@@ -459,50 +460,58 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     self->#emit_propagate_variant(#b, s.pos, mvar, enum_tid, et, ret_enum_tid, ret_et, only_rem, arm_ind)
                     b->#push_line("#{indent}}")
                 } else {
-                    b->#push_line("#{indent}switch (#{tag_expr}) {")
-                    b->#push_line("#{indent}case #{et.cname}#{sep}#{pat.item_name}: break;")
+                    let sub_ind: text = "#{arm_ind}    "
+                    b->#push_line("#{indent}if (#{tag_expr} != #{et.cname}#{sep}#{pat.item_name}) {")
                     for arm in s.else_arms {
+                        let cond_buf: mut sb.StrBuf* = sb.make()
                         for pi, ep in arm.patterns {
-                            if pi == arm.patterns.len() - 1 {
-                                b->#push_line("#{indent}case #{et.cname}#{sep}#{ep.item_name}: {")
-                            } else {
-                                b->#push_line("#{indent}case #{et.cname}#{sep}#{ep.item_name}:")
+                            if pi > 0 {
+                                cond_buf->#push_text(" || ")
                             }
+                            cond_buf->#push_text("#{tag_expr} == #{et.cname}#{sep}#{ep.item_name}")
                         }
+                        b->#push_line("#{arm_ind}if (#{cond_buf->to_text()}) {")
                         self->#push_scope()
                         if et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
                             let ep0: ast.MatchPattern = arm.patterns[0]
                             if ep0.bind_name.len() > 0 && !ep0.bind_name.eq("_") {
                                 let vidx: i64 = find_variant_idx(et, ep0.item_name)
                                 let pt: checker.Type = et.variants[vidx].payload
-                                b->#push_text(arm_ind)
+                                b->#push_text(sub_ind)
                                 push_param_decl(#b, c_resolved_type(self->prog.types, pt), ep0.bind_name)
                                 b->#push_line(" = #{mvar}.data.#{ep0.item_name};")
                                 self->#add_var(ep0.bind_name, pt)
                             }
                         }
                         for st in arm.body->stmts {
-                            self->#emit_stmt(#b, st, arm_ind)
+                            self->#emit_stmt(#b, st, sub_ind)
                         }
                         self->#pop_scope()
-                        if !stmts_end_with_return_or_continue(arm.body->stmts) {
-                            b->#push_line("#{arm_ind}break;")
-                        }
-                        b->#push_line("#{indent}}")
+                        b->#push_line("#{arm_ind}}")
                     }
-                    for idx in 0..<total {
-                        if handled[idx] {
-                            continue
+                    if enum_tid == ret_enum_tid || rem_cnt == 1 {
+                        self->#emit_propagate_variant(#b, s.pos, mvar, enum_tid, et, ret_enum_tid, ret_et, only_rem, arm_ind)
+                    } else {
+                        let mut rem_seen: i64 = 0
+                        for idx in 0..<total {
+                            if handled[idx] {
+                                continue
+                            }
+                            rem_seen = rem_seen + 1
+                            let mut vname: text = ""
+                            if et.kind == checker.TypeKind.IntEnum {
+                                vname = et.enum_values[idx].name
+                            } else {
+                                vname = et.variants[idx].name
+                            }
+                            if rem_seen == rem_cnt {
+                                self->#emit_propagate_variant(#b, s.pos, mvar, enum_tid, et, ret_enum_tid, ret_et, idx, arm_ind)
+                            } else {
+                                b->#push_line("#{arm_ind}if (#{tag_expr} == #{et.cname}#{sep}#{vname}) {")
+                                self->#emit_propagate_variant(#b, s.pos, mvar, enum_tid, et, ret_enum_tid, ret_et, idx, sub_ind)
+                                b->#push_line("#{arm_ind}}")
+                            }
                         }
-                        let mut vname: text = ""
-                        if et.kind == checker.TypeKind.IntEnum {
-                            vname = et.enum_values[idx].name
-                        } else {
-                            vname = et.variants[idx].name
-                        }
-                        b->#push_line("#{indent}case #{et.cname}#{sep}#{vname}: {")
-                        self->#emit_propagate_variant(#b, s.pos, mvar, enum_tid, et, ret_enum_tid, ret_et, idx, arm_ind)
-                        b->#push_line("#{indent}}")
                     }
                     b->#push_line("#{indent}}")
                 }
@@ -531,19 +540,22 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                 self->#pop_scope()
                 b->#push_line("#{indent}}")
             } else {
-                b->#push_line("#{indent}switch (#{tag_expr}) {")
-                b->#push_line("#{indent}case #{et.cname}#{sep}#{pat.item_name}: break;")
-                for arm in s.else_arms {
-                    if arm.is_wildcard {
-                        b->#push_line("#{indent}default: {")
+                let sub_ind: text = "#{arm_ind}    "
+                b->#push_line("#{indent}if (#{tag_expr} != #{et.cname}#{sep}#{pat.item_name}) {")
+                for ai, arm in s.else_arms {
+                    let is_last: bool = arm.is_wildcard || ai == s.else_arms.len() - 1
+                    let mut body_ind: text = sub_ind
+                    if is_last {
+                        body_ind = arm_ind
                     } else {
+                        let cond_buf: mut sb.StrBuf* = sb.make()
                         for pi, ep in arm.patterns {
-                            if pi == arm.patterns.len() - 1 {
-                                b->#push_line("#{indent}case #{et.cname}#{sep}#{ep.item_name}: {")
-                            } else {
-                                b->#push_line("#{indent}case #{et.cname}#{sep}#{ep.item_name}:")
+                            if pi > 0 {
+                                cond_buf->#push_text(" || ")
                             }
+                            cond_buf->#push_text("#{tag_expr} == #{et.cname}#{sep}#{ep.item_name}")
                         }
+                        b->#push_line("#{arm_ind}if (#{cond_buf->to_text()}) {")
                     }
                     self->#push_scope()
                     if !arm.is_wildcard && et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
@@ -551,20 +563,19 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                         if ep0.bind_name.len() > 0 && !ep0.bind_name.eq("_") {
                             let vidx: i64 = find_variant_idx(et, ep0.item_name)
                             let pt: checker.Type = et.variants[vidx].payload
-                            b->#push_text(arm_ind)
+                            b->#push_text(body_ind)
                             push_param_decl(#b, c_resolved_type(self->prog.types, pt), ep0.bind_name)
                             b->#push_line(" = #{mvar}.data.#{ep0.item_name};")
                             self->#add_var(ep0.bind_name, pt)
                         }
                     }
                     for st in arm.body->stmts {
-                        self->#emit_stmt(#b, st, arm_ind)
+                        self->#emit_stmt(#b, st, body_ind)
                     }
                     self->#pop_scope()
-                    if !stmts_end_with_return_or_continue(arm.body->stmts) {
-                        b->#push_line("#{arm_ind}break;")
+                    if !is_last {
+                        b->#push_line("#{arm_ind}}")
                     }
-                    b->#push_line("#{indent}}")
                 }
                 b->#push_line("#{indent}}")
             }

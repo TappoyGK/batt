@@ -378,16 +378,13 @@ int64_t batt_m_builder_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
                     for (size_t _batt_i_21 = 0; _batt_i_21 < _batt_it_21.len; _batt_i_21++) {
                         batt_text impl_p = _batt_it_21.ptr[_batt_i_21];
                         batt_fs_ReadResult _batt_m_22 = batt_fs_Fs_read_file(arena, fs, impl_p);
-                        switch (_batt_m_22.tag) {
-                        case batt_fs_ReadResult_tag_Ok: break;
-                        case batt_fs_ReadResult_tag_NotFound: {
-                            batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: effect impl C file not found"));
-                            return INT64_C(1);
-                        }
-                        case batt_fs_ReadResult_tag_IoError: {
+                        if (_batt_m_22.tag != batt_fs_ReadResult_tag_Ok) {
+                            if (_batt_m_22.tag == batt_fs_ReadResult_tag_NotFound) {
+                                batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: effect impl C file not found"));
+                                return INT64_C(1);
+                            }
                             batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to read effect impl C file"));
                             return INT64_C(1);
-                        }
                         }
                         batt_text impl_src = _batt_m_22.data.Ok;
                         batt_text impl_obj = batt_m_builder_fn_prepare_unit_cached(arena, cli, fs, queue, cache_dir, tmp_dir, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("eff_"), eff.pkg_name }, 2), impl_src, impl_p, hdr_hash);
@@ -405,16 +402,13 @@ int64_t batt_m_builder_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
         for (size_t _batt_i_23 = 0; _batt_i_23 < _batt_it_23.len; _batt_i_23++) {
             batt_text impl_p = _batt_it_23.ptr[_batt_i_23];
             batt_fs_ReadResult _batt_m_24 = batt_fs_Fs_read_file(arena, fs, impl_p);
-            switch (_batt_m_24.tag) {
-            case batt_fs_ReadResult_tag_Ok: break;
-            case batt_fs_ReadResult_tag_NotFound: {
-                batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: platform impl C file not found"));
-                return INT64_C(1);
-            }
-            case batt_fs_ReadResult_tag_IoError: {
+            if (_batt_m_24.tag != batt_fs_ReadResult_tag_Ok) {
+                if (_batt_m_24.tag == batt_fs_ReadResult_tag_NotFound) {
+                    batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: platform impl C file not found"));
+                    return INT64_C(1);
+                }
                 batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to read platform impl C file"));
                 return INT64_C(1);
-            }
             }
             batt_text impl_src = _batt_m_24.data.Ok;
             batt_text impl_obj = batt_m_builder_fn_prepare_unit_cached(arena, cli, fs, queue, cache_dir, tmp_dir, BATT_TEXT("impl"), impl_src, impl_p, hdr_hash);
