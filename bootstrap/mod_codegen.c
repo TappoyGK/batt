@@ -382,6 +382,9 @@ BATT_DEFINE_SLICE_GET(m_batt_lang__ast_MatchPattern, batt_m_batt_lang__ast_Match
 BATT_DEFINE_SLICE_GET(m_batt_lang__ast_MatchArm, batt_m_batt_lang__ast_MatchArm)
 #endif
 
+static const uint8_t _batt_embed_1[] = {
+#embed "embeds/e1_test_runner.c"
+};
 static const uint8_t _batt_embed_0[] = {
 #embed "embeds/e0_runtime.h"
 };
@@ -1128,13 +1131,15 @@ batt_text batt_m_codegen_emit_main_source(batt_arena *arena, batt_m_batt_lang__c
 
 batt_text batt_m_codegen_emit_test_main_source(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, bool emit_lines) {
     batt_m_util__strbuf_StrBuf *b = _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(8192), __FILE__, __LINE__);
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#include <errno.h>"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#include <signal.h>"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#include <stdio.h>"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#include <stdlib.h>"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#include <string.h>"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#include <unistd.h>"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("#include <sys/wait.h>"));
+    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "#include <errno.h>\n"
+        "#include <signal.h>\n"
+        "#include <stdio.h>\n"
+        "#include <stdlib.h>\n"
+        "#include <string.h>\n"
+        "#include <unistd.h>\n"
+        "#include <sys/wait.h>"
+    ));
     batt_m_util__strbuf_StrBuf_push_text(arena, b, BATT_TEXT("#include "));
     batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)34);
     batt_m_util__strbuf_StrBuf_push_c_escaped(arena, b, plat_header);
@@ -1153,16 +1158,18 @@ batt_text batt_m_codegen_emit_test_main_source(batt_arena *arena, batt_m_batt_la
     }
     batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)10);
     batt_m_codegen_fn_push_synthetic_line(arena, b, emit_lines, BATT_TEXT("<batt test runner>"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("typedef struct {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    int32_t kind;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    const char *name;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    const char *expect_msg;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    const char *file;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    int64_t line;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    void (*fn)(batt_arena *);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("} batt_test_case;"));
-    batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)10);
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("static const batt_test_case batt_tests[] = {"));
+    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT(
+        "typedef struct {\n"
+        "    int32_t kind;\n"
+        "    const char *name;\n"
+        "    const char *expect_msg;\n"
+        "    const char *file;\n"
+        "    int64_t line;\n"
+        "    void (*fn)(batt_arena *);\n"
+        "} batt_test_case;\n"
+        "\n"
+        "static const batt_test_case batt_tests[] = {"
+    ));
     {
         batt_slice_m_batt_lang__checker_TestInfo _batt_it_30 = prog.tests;
         for (size_t _batt_i_30 = 0; _batt_i_30 < _batt_it_30.len; _batt_i_30++) {
@@ -1194,103 +1201,8 @@ batt_text batt_m_codegen_emit_test_main_source(batt_arena *arena, batt_m_batt_la
             batt_m_util__strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("\", INT64_C("), batt_i64_to_text(arena, ti.line), BATT_TEXT("), "), ti.cname, BATT_TEXT(" },") }, 5));
         }
     }
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("};"));
-    batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)10);
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("int main() {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    size_t n = sizeof(batt_tests) / sizeof(batt_tests[0]);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    size_t passed = 0;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    size_t failed = 0;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    for (size_t i = 0; i < n; i++) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        const batt_test_case tc = batt_tests[i];"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        const char *kind = tc.kind == 1 ? \"smoke\" : (tc.kind == 2 ? \"trap\" : \"test\");"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        int pipefd[2] = {-1, -1};"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        if (tc.kind == 2 && pipe(pipefd) < 0) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            fprintf(stderr, \"error: pipe failed\\n\");"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            return 1;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        fflush(stdout);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        fflush(stderr);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        pid_t pid = fork();"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        if (pid < 0) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            if (tc.kind == 2) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                close(pipefd[0]);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                close(pipefd[1]);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            fprintf(stderr, \"error: fork failed\\n\");"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            return 1;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        if (pid == 0) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            if (tc.kind == 2) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                close(pipefd[0]);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                if (pipefd[1] != STDERR_FILENO) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                    if (dup2(pipefd[1], STDERR_FILENO) < 0) { _exit(1); }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                    close(pipefd[1]);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            batt_arena arena = batt_arena_init_growable(65536);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            tc.fn(&arena);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            batt_arena_destroy(&arena);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            fflush(stderr);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            _exit(0);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        char errbuf[4096];"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        size_t errlen = 0;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        if (tc.kind == 2) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            close(pipefd[1]);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            for (;;) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                char tmp[512];"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                ssize_t r = read(pipefd[0], tmp, sizeof(tmp));"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                if (r < 0) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                    if (errno == EINTR) { continue; }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                    break;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                if (r == 0) { break; }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                size_t avail = sizeof(errbuf) - 1 - errlen;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                size_t take = (size_t)r < avail ? (size_t)r : avail;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                if (take > 0) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                    memcpy(errbuf + errlen, tmp, take);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                    errlen += take;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            close(pipefd[0]);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        errbuf[errlen] = '\\0';"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        int status = 0;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        pid_t w = -1;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        do {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            w = waitpid(pid, &status, 0);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        } while (w < 0 && errno == EINTR);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        if (w < 0) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            fprintf(stderr, \"error: waitpid failed\\n\");"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            return 1;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        if (tc.kind == 2) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            bool is_abrt = WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            if (is_abrt && strstr(errbuf, tc.expect_msg) != nullptr) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                printf(\"  PASS [%-5s] %s\\n\", kind, tc.name);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                passed++;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            } else {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                if (WIFEXITED(status)) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                    fprintf(stderr, \"%s:%lld: expected trap (SIGABRT) containing '%s', but exited normally (%d)\\n\", tc.file, (long long)tc.line, tc.expect_msg, WEXITSTATUS(status));"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                } else if (WIFSIGNALED(status) && WTERMSIG(status) != SIGABRT) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                    fprintf(stderr, \"%s:%lld: expected trap (SIGABRT), but killed by signal %d\\n\", tc.file, (long long)tc.line, WTERMSIG(status));"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                } else {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                    fprintf(stderr, \"%s:%lld: trap message mismatch: expected '%s', got '%s'\\n\", tc.file, (long long)tc.line, tc.expect_msg, errbuf);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                printf(\"  FAIL [%-5s] %s (%s:%lld)\\n\", kind, tc.name, tc.file, (long long)tc.line);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("                failed++;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        } else if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            printf(\"  PASS [%-5s] %s\\n\", kind, tc.name);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            passed++;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        } else {"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            printf(\"  FAIL [%-5s] %s (%s:%lld)\\n\", kind, tc.name, tc.file, (long long)tc.line);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("            failed++;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("        }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    }"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    printf(\"\\nSummary: %zu passed, %zu failed\\n\", passed, failed);"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("    return failed == 0 ? 0 : 1;"));
-    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("}"));
+    batt_m_util__strbuf_StrBuf_push_line(arena, b, BATT_TEXT("};\n"));
+    batt_m_util__strbuf_StrBuf_push_text(arena, b, batt_text_from_bytes(_batt_embed_1, sizeof(_batt_embed_1)));
     return batt_m_util__strbuf_StrBuf_to_text(arena, b);
 }
 
