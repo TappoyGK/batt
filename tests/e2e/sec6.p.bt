@@ -45,7 +45,7 @@ fn build_clang_argv(extra_flag: text, inc_dir: text, c_files: text[]) -> text[] 
     for f in c_files {
         argv.#push(f)
     }
-    return argv.slice()
+    return argv.#slice()
 }
 
 fn build_cppcheck_argv(jobs_str: text, enable: text, extra_sup: text, inc_dir: text, files: text[]) -> text[] {
@@ -66,7 +66,7 @@ fn build_cppcheck_argv(jobs_str: text, enable: text, extra_sup: text, inc_dir: t
     for f in files {
         argv.#push(f)
     }
-    return argv.slice()
+    return argv.#slice()
 }
 
 impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: mut runner.Ctx*) {
@@ -132,28 +132,28 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     impl_c->#push(sb.path_join(ctx->root, "platforms/sys/impl/sys.c"))
 
     let mut all_c: mut text_list.List* = new text_list.make()
-    for f in s1_c->slice() { all_c->#push(f) }
-    for f in impl_c->slice() { all_c->#push(f) }
+    for f in s1_c->#slice() { all_c->#push(f) }
+    for f in impl_c->#slice() { all_c->#push(f) }
 
     // Spawn 3 strict clang warning checks + 2 cppcheck runs + pure-batt clang-tidy worker pool in parallel
     let mut remaining: i64 = 0
     let mut w_ok: bool = true
     let mut w_err: text = ""
-    let mut h_w1: i64 = proc->#spawn(build_clang_argv("", s1_out, s1_c->slice()))
+    let mut h_w1: i64 = proc->#spawn(build_clang_argv("", s1_out, s1_c->#slice()))
     if h_w1 >= 0 {
         remaining = remaining + 1
     } else {
         w_ok = false
         w_err = "#{w_err}failed to spawn clang default\n"
     }
-    let mut h_w2: i64 = proc->#spawn(build_clang_argv("-DBATT_NO_CONTRACTS", s1_out, s1_c->slice()))
+    let mut h_w2: i64 = proc->#spawn(build_clang_argv("-DBATT_NO_CONTRACTS", s1_out, s1_c->#slice()))
     if h_w2 >= 0 {
         remaining = remaining + 1
     } else {
         w_ok = false
         w_err = "#{w_err}failed to spawn clang --no-contracts\n"
     }
-    let mut h_w3: i64 = proc->#spawn(build_clang_argv("-DBATT_UNCHECKED", s1_out, s1_c->slice()))
+    let mut h_w3: i64 = proc->#spawn(build_clang_argv("-DBATT_UNCHECKED", s1_out, s1_c->#slice()))
     if h_w3 >= 0 {
         remaining = remaining + 1
     } else {
@@ -169,14 +169,14 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     let mut cc_ok: bool = true
     let mut cc_err: text = ""
     if cc_which.exit_code == 0 {
-        h_cc1 = proc->#spawn(build_cppcheck_argv(jobs_str, "warning,performance,portability", "", s1_out, all_c->slice()))
+        h_cc1 = proc->#spawn(build_cppcheck_argv(jobs_str, "warning,performance,portability", "", s1_out, all_c->#slice()))
         if h_cc1 >= 0 {
             remaining = remaining + 1
         } else {
             cc_ok = false
             cc_err = "#{cc_err}failed to spawn cppcheck pass 1\n"
         }
-        h_cc2 = proc->#spawn(build_cppcheck_argv(jobs_str, "style", "--suppress=unusedStructMember", s1_out, impl_c->slice()))
+        h_cc2 = proc->#spawn(build_cppcheck_argv(jobs_str, "style", "--suppress=unusedStructMember", s1_out, impl_c->#slice()))
         if h_cc2 >= 0 {
             remaining = remaining + 1
         } else {
@@ -190,7 +190,7 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
 
     let ct_bin: text = find_clang_tidy(#fs, #proc;) or ""
     let ct_cfg: text = sb.path_join(ctx->root, ".clang-tidy")
-    let ct_files: text[] = all_c->slice()
+    let ct_files: text[] = all_c->#slice()
     let mut next_ct: i64 = 0
     let mut ct_ok: bool = true
     let mut ct_err: text = ""
@@ -215,9 +215,9 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     grep_argv.#push("grep")
     grep_argv.#push("-En")
     grep_argv.#push("\\(void\\)|\\bNULL\\b|_Alignof\\b|<stdbool\\.h>|maybe_unused")
-    for f in all_c->slice() { grep_argv.#push(f) }
-    for f in s1_h->slice() { grep_argv.#push(f) }
-    let hyg: proc.ProcOutput = proc->#exec(grep_argv.slice())
+    for f in all_c->#slice() { grep_argv.#push(f) }
+    for f in s1_h->#slice() { grep_argv.#push(f) }
+    let hyg: proc.ProcOutput = proc->#exec(grep_argv.#slice())
 
     // Wait for all spawned jobs via wait_any (refilling clang-tidy workers as they finish)
     while remaining > 0 {

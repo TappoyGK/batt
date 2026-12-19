@@ -38,7 +38,7 @@ fn Parser.#parse_block() -> ast.Block* {
     self->#skip(token.Kind.RBrace)
     return new ast.Block {
         pos: lb.pos,
-        stmts: stmts.slice(),
+        stmts: stmts.#slice(),
     }
 }
 
@@ -194,7 +194,7 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
             propagate: propagate,
             has_arms: true,
             else_block: dummy_block(lb.pos),
-            else_arms: arms.slice(),
+            else_arms: arms.#slice(),
         })
     }
     if propagate {
@@ -241,7 +241,7 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
         value: val,
         propagate: false,
         has_arms: false,
-        else_block: new ast.Block { pos: lb.pos, stmts: stmts.slice() },
+        else_block: new ast.Block { pos: lb.pos, stmts: stmts.#slice() },
         else_arms: empty_a,
     })
 }
@@ -518,7 +518,7 @@ fn Parser.#parse_match_arm() -> ast.MatchArm {
     return ast.MatchArm {
         pos: first.pos,
         is_wildcard: false,
-        patterns: pats.slice(),
+        patterns: pats.#slice(),
         body: body,
     }
 }
@@ -544,7 +544,7 @@ fn Parser.#parse_match_stmt() -> ast.Stmt {
     return ast.Stmt.Match(ast.MatchStmt {
         pos: match_tok.pos,
         target: target,
-        arms: arms.slice(),
+        arms: arms.#slice(),
     })
 }
 
@@ -670,7 +670,7 @@ fn Parser.#parse_stmt() -> ast.Stmt {
             let val: ast.Expr* = self->#parse_expr()
             return ast.Stmt.Assign(ast.AssignStmt {
                 pos: tok.pos,
-                target: ast.AssignTarget.Var(parts.slice()),
+                target: ast.AssignTarget.Var(parts.#slice()),
                 value: val,
             })
         }

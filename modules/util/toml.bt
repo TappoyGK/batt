@@ -128,7 +128,7 @@ fn parse_string_list(val: text) -> ListParseResult {
         }
     }
 
-    return ListParseResult.Ok(items.slice())
+    return ListParseResult.Ok(items.#slice())
 }
 
 impl fn parse(filename: text, content: text) -> ParseResult {

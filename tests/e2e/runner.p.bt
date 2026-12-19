@@ -107,7 +107,7 @@ impl fn Ctx.#run_batt(proc: mut proc.Proc*; args: text[]) -> proc.ProcOutput {
     for a in args {
         argv.#push(a)
     }
-    return proc->#exec(argv.slice())
+    return proc->#exec(argv.#slice())
 }
 
 impl fn Ctx.#check_err(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; name: text, src: text, want: text) {

@@ -435,7 +435,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
             non_opaque_pub.#push(tid)
         }
     }
-    emit_named_type_group(#b, prog.types, non_opaque_pub.slice(), true)
+    emit_named_type_group(#b, prog.types, non_opaque_pub.#slice(), true)
 
     // 2. Refined type predicate helpers & struct constructors for non-opaque public types
     let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
@@ -512,7 +512,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     for tid in priv_tids {
         src_tids.#push(tid)
     }
-    let src_tid_slice: i64[] = src_tids.slice()
+    let src_tid_slice: i64[] = src_tids.#slice()
     em->local_type_ids = src_tid_slice
     emit_named_type_group(#b, prog.types, src_tid_slice, false)
     let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)

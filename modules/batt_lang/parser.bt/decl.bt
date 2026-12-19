@@ -106,7 +106,7 @@ fn Parser.#parse_param_list() -> ast.Param[] {
         }
         items.#push(prm)
     }
-    return items.slice()
+    return items.#slice()
 }
 
 fn Parser.#parse_signature() -> ast.Signature {
@@ -184,7 +184,7 @@ fn Parser.#parse_contracts() -> ast.ContractClause[] {
             cond: cond,
         })
     }
-    return items.slice()
+    return items.#slice()
 }
 
 fn Parser.#parse_use_type_args() -> ast.UseTypeArg[] {
@@ -206,7 +206,7 @@ fn Parser.#parse_use_type_args() -> ast.UseTypeArg[] {
         }
     }
     self->#skip(token.Kind.RParen)
-    return items.slice()
+    return items.#slice()
 }
 
 fn Parser.#parse_use_decls() -> ast.UseDecl[] {
@@ -262,7 +262,7 @@ fn Parser.#parse_use_decls() -> ast.UseDecl[] {
             alias: alias,
         })
     }
-    return items.slice()
+    return items.#slice()
 }
 
 fn Parser.#parse_type_param_decls() -> ast.TypeParamDecl[] {
@@ -277,7 +277,7 @@ fn Parser.#parse_type_param_decls() -> ast.TypeParamDecl[] {
         }
         items.#push(ast.TypeParamDecl { pos: pt.pos, name: nt.lit })
     }
-    return items.slice()
+    return items.#slice()
 }
 
 fn Parser.#parse_refined_type_rest(pos: diag.Pos, name: text) -> ast.RefinedTypeDecl {
@@ -374,7 +374,7 @@ fn Parser.#parse_struct_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool,
     }
     self->#skip_optional_newline()
     self->#skip(token.Kind.RBrace)
-    return ast.StructDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: name_tok.lit, fields: fields.slice() }
+    return ast.StructDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: name_tok.lit, fields: fields.#slice() }
 }
 
 fn Parser.#parse_struct_decl() -> ast.StructDecl {
@@ -449,7 +449,7 @@ fn Parser.#parse_enum_decl_ex(is_impl: bool, is_opaque: bool, is_sealed: bool, s
     }
     self->#skip_optional_newline()
     self->#skip(token.Kind.RBrace)
-    return ast.EnumDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: name_tok.lit, items: items.slice() }
+    return ast.EnumDecl { pos: pos, is_impl: is_impl, is_opaque: false, is_sealed: is_sealed, name: name_tok.lit, items: items.#slice() }
 }
 
 fn Parser.#parse_enum_decl() -> ast.EnumDecl {
@@ -674,11 +674,11 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
         platform_name: plat_name,
         type_params: type_params,
         uses: uses,
-        types: types.slice(),
-        fn_shapes: fn_shapes.slice(),
-        structs: structs.slice(),
-        enums: enums.slice(),
-        func_sigs: funcs.slice(),
+        types: types.#slice(),
+        fn_shapes: fn_shapes.#slice(),
+        structs: structs.#slice(),
+        enums: enums.#slice(),
+        func_sigs: funcs.#slice(),
     }
 }
 
@@ -829,12 +829,12 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
         platform_pos: plat_pos,
         platform_name: plat_name,
         uses: uses,
-        types: types.slice(),
-        fn_shapes: fn_shapes.slice(),
-        structs: structs.slice(),
-        enums: enums.slice(),
-        funcs: funcs.slice(),
-        tests: tests.slice(),
+        types: types.#slice(),
+        fn_shapes: fn_shapes.#slice(),
+        structs: structs.#slice(),
+        enums: enums.#slice(),
+        funcs: funcs.#slice(),
+        tests: tests.#slice(),
     }
 }
 
@@ -906,7 +906,7 @@ fn Parser.#parse_effect_file(filename: text) -> ast.EffectFile {
 
     return ast.EffectFile {
         filename: filename,
-        decls: decls.slice(),
+        decls: decls.#slice(),
     }
 }
 
@@ -937,6 +937,6 @@ fn Parser.#parse_platform_file(filename: text) -> ast.PlatformFile {
     return ast.PlatformFile {
         filename: filename,
         uses: uses,
-        entries: entries.slice(),
+        entries: entries.#slice(),
     }
 }

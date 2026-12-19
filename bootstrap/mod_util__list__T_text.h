@@ -1,19 +1,42 @@
 #pragma once
 #include "_batt_plat.h"
 
+typedef struct batt_m_util__list__T_text_Chunk batt_m_util__list__T_text_Chunk;
 typedef struct batt_m_util__list__T_text_List batt_m_util__list__T_text_List;
+typedef struct batt_m_util__list__T_text_OptChunk batt_m_util__list__T_text_OptChunk;
+BATT_DECLARE_SLICE(m_util__list__T_text_Chunk, batt_m_util__list__T_text_Chunk)
 BATT_DECLARE_SLICE(m_util__list__T_text_List, batt_m_util__list__T_text_List)
-struct batt_m_util__list__T_text_List {
-    batt_mut_slice_text data;
+BATT_DECLARE_SLICE(m_util__list__T_text_OptChunk, batt_m_util__list__T_text_OptChunk)
+typedef enum batt_m_util__list__T_text_OptChunk_tag : int32_t {
+    batt_m_util__list__T_text_OptChunk_tag_None = 0,
+    batt_m_util__list__T_text_OptChunk_tag_Some = 1,
+} batt_m_util__list__T_text_OptChunk_tag;
+struct batt_m_util__list__T_text_OptChunk {
+    batt_m_util__list__T_text_OptChunk_tag tag;
+    union {
+        batt_m_util__list__T_text_Chunk *Some;
+    } data;
 };
+struct batt_m_util__list__T_text_Chunk {
+    batt_mut_slice_text items;
+    batt_m_util__list__T_text_OptChunk prev;
+    batt_m_util__list__T_text_OptChunk next;
+};
+struct batt_m_util__list__T_text_List {
+    batt_m_util__list__T_text_OptChunk head;
+    batt_m_util__list__T_text_OptChunk tail;
+    int64_t count;
+};
+BATT_DEFINE_SLICE_OPS(m_util__list__T_text_Chunk, batt_m_util__list__T_text_Chunk)
 BATT_DEFINE_SLICE_OPS(m_util__list__T_text_List, batt_m_util__list__T_text_List)
+BATT_DEFINE_SLICE_OPS(m_util__list__T_text_OptChunk, batt_m_util__list__T_text_OptChunk)
 
 extern int64_t batt_m_util__list__T_text_List_len(batt_arena *arena, const batt_m_util__list__T_text_List *self);
 extern batt_m_util__list__T_text_List batt_m_util__list__T_text_make(batt_arena *arena);
 extern void batt_m_util__list__T_text_List_push(batt_arena *arena, batt_m_util__list__T_text_List *self, batt_text v);
 extern batt_text batt_m_util__list__T_text_List_pop(batt_arena *arena, batt_m_util__list__T_text_List *self);
 extern void batt_m_util__list__T_text_List_drop(batt_arena *arena, batt_m_util__list__T_text_List *self);
-extern batt_slice_text batt_m_util__list__T_text_List_slice(batt_arena *arena, const batt_m_util__list__T_text_List *self);
+extern batt_slice_text batt_m_util__list__T_text_List_slice(batt_arena *arena, batt_m_util__list__T_text_List *self);
 
 #ifdef BATT_NO_CONTRACTS
 static inline batt_text _batt_call_fn_batt_m_util__list__T_text_List_pop(batt_arena *arena, batt_m_util__list__T_text_List *self, const char *, int) {

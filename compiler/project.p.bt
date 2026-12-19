@@ -70,12 +70,12 @@ fn load_manifest_io(fs: mut fs.Fs*; target: text) -> manifest.ManifestResult {
 
 fn load_dep_rec(fs: mut fs.Fs*; gb: mut GraphBuilder*, dep_name: text, dep_dir: text) {
     if gb->has_err { return }
-    if contains_str(gb->visiting.slice(), dep_name) {
+    if contains_str(gb->visiting.#slice(), dep_name) {
         gb->has_err = true
         gb->err = diag.make(diag.make_pos(dep_dir, 0, 0), "cyclic package dependency involving '#{dep_name}'")
         return
     }
-    if let _ = find_manifest_idx(gb->pkgs.slice(), dep_name) {
+    if let _ = find_manifest_idx(gb->pkgs.#slice(), dep_name) {
         return
     }
     let manifest.ManifestResult.Ok(m) = load_manifest_io(#fs; dep_dir) else {
@@ -114,7 +114,7 @@ impl fn load_graph_io(fs: mut fs.Fs*; target: text) -> manifest.GraphResult {
             return manifest.GraphResult.Err(gb->err)
         }
     }
-    return manifest.build_graph(root, gb->pkgs.slice())
+    return manifest.build_graph(root, gb->pkgs.#slice())
 }
 
 fn resolve_build_flags_io(proc: mut proc.Proc*; m: manifest.Manifest, os_name: text) -> manifest.FlagsResult {
@@ -225,7 +225,7 @@ fn scan_dir_modules(fs: mut fs.Fs*; dir: text, out: mut mod_src_list.List*) {
                     has_impl: has_impl,
                     impl_is_dir: impl_is_dir,
                     impl_path: impl_path,
-                    impl_files: impl_files.slice(),
+                    impl_files: impl_files.#slice(),
                 })
             }
         }
@@ -242,7 +242,7 @@ fn collect_graph_module_sources(fs: mut fs.Fs*; graph: manifest.PackageGraph*) -
             scan_dir_modules(#fs; manifest.modules_dir(pkg), #out)
         }
     }
-    return out->slice()
+    return out->#slice()
 }
 
 impl fn load_platform_effects(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.PackageGraph*, pf: ast.PlatformFile) -> LoadEffectsResult {
@@ -293,7 +293,7 @@ impl fn load_platform_effects(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
             file: ef,
         })
     }
-    return LoadEffectsResult.Ok(out.slice())
+    return LoadEffectsResult.Ok(out.#slice())
 }
 
 impl fn load_app_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.PackageGraph*) -> LoadAppResult {
@@ -376,7 +376,7 @@ impl fn load_app_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.P
         }
         emb_list.#push(asset)
     }
-    let embeds: loader.EmbedAsset[] = emb_list.slice()
+    let embeds: loader.EmbedAsset[] = emb_list.#slice()
     return LoadAppResult.Ok(LoadedApp {
         graph: graph,
         sf: sf,
@@ -428,9 +428,9 @@ impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
     collect_test_files_in_dir(#fs; root_m.dir, true, #paths_l, #names_l, #in_root_l)
     collect_test_files_in_dir(#fs; sb.path_join(root_m.dir, "tests"), false, #paths_l, #names_l, #in_root_l)
 
-    let t_paths: text[] = paths_l->slice()
-    let t_names: text[] = names_l->slice()
-    let t_in_root: text[] = in_root_l->slice()
+    let t_paths: text[] = paths_l->#slice()
+    let t_names: text[] = names_l->#slice()
+    let t_in_root: text[] = in_root_l->#slice()
     if t_paths.is_empty() {
         return LoadTestAppResult.Empty
     }
@@ -483,7 +483,7 @@ impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
                             impl_path: ms.impl_path,
                             impl_files: append_source_entry(ms.impl_files, loader.SourceEntry { path: tpath, content: tsrc }),
                         }
-                        if !contains_str(used_mod_names.slice(), mod_name) {
+                        if !contains_str(used_mod_names.#slice(), mod_name) {
                             used_mod_names.#push(mod_name)
                             root_uses.#push(ast.UseDecl {
                                 pos: diag.make_pos(tpath, 1, 1),
@@ -533,7 +533,7 @@ impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
         filename: "<batt test>",
         platform_pos: zpos,
         platform_name: "",
-        uses: root_uses.slice(),
+        uses: root_uses.#slice(),
         types: empty_t,
         fn_shapes: empty_fsh,
         structs: empty_s,
@@ -588,7 +588,7 @@ impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
         pf: dummy_pf,
         effects: empty_effs,
         mods: mods,
-        embeds: emb_list.slice(),
+        embeds: emb_list.#slice(),
     })
 }
 

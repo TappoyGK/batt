@@ -17,7 +17,7 @@ fn Emitter.#emit_refinement_stmt(b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Ty
 fn Emitter.#emit_unwind_arenas(b: mut sb.StrBuf*, down_to: i64, indent: text)
     requires down_to >= 0 && down_to <= self->arena_marks->len()
 {
-    let marks: text[] = self->arena_marks->slice()
+    let marks: text[] = self->arena_marks->#slice()
     let mut i: i64 = marks.len() - 1
     while i >= down_to {
         b->#push_line("#{indent}batt_arena_leave(arena, #{marks[i]});")
@@ -1002,14 +1002,14 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
         }
         ast.Stmt.Break(pos) => {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-            let depths: i64[] = self->loop_arena_depths->slice()
+            let depths: i64[] = self->loop_arena_depths->#slice()
             let base_d: i64 = depths.last() or 0
             self->#emit_unwind_arenas(#b, base_d, indent)
             b->#push_line("#{indent}break;")
         }
         ast.Stmt.Continue(pos) => {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-            let depths: i64[] = self->loop_arena_depths->slice()
+            let depths: i64[] = self->loop_arena_depths->#slice()
             let base_d: i64 = depths.last() or 0
             self->#emit_unwind_arenas(#b, base_d, indent)
             b->#push_line("#{indent}continue;")
