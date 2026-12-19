@@ -75,7 +75,7 @@ arena     as        assert    break     continue  effect    else      embed
 ensures   entry     enum      false     fn        fnshape   for       if
 impl      in        keep      let       match     mut       new       opaque
 param     platform  requires  result    return    sealed    self      smoke
-struct    test      true      type      use       where     while
+struct    test      trap      true      type      use       where     while
 ```
 
 ### 演算子と区切り記号
@@ -682,7 +682,8 @@ SourceFile     = [ PlatformClause newline ] { UseDecl newline } { SourceDecl new
 HeaderFile     = [ PlatformClause newline ] { TypeParamDecl newline } { UseDecl newline } { HeaderDecl newline } .
 TypeParamDecl  = "param" TypeName .
 SourceDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FunctionDecl | MethodDecl | TestDecl .
-TestDecl       = ( "test" | "smoke" ) string_lit Block .
+TestDecl       = ( "test" | "smoke" ) string_lit Block
+               | "trap" string_lit "," string_lit Block .
 AssertStmt     = "assert" Expression [ "," Expression ] .
 HeaderDecl     = RefinedTypeDecl | HeaderStructDecl | HeaderEnumDecl | FuncSigDecl | MethodSigDecl .
 FuncSigDecl    = "fn" identifier Signature [ newline ContractList ] .
@@ -709,18 +710,18 @@ ExternCDecl    = "extern" "C" "{" raw_c_code "}" .
 
 実行の制御権はプラットフォームにある。プラットフォームは入口関数を呼び出すたびに既定のアリーナおよび実引数を用意し、関数が戻ると制御を受け取る。入口関数の呼び出し条件、順序、回数、引数と戻り値の意味、およびプログラムの終了条件はすべてプラットフォームが定める。
 
-### 単体テスト（`.test.bt` / `test` / `smoke` / `assert`）
+### 単体テスト（`.test.bt` / `test` / `smoke` / `trap` / `assert`）
 
 - **テストファイル（`*.test.bt`）**: パッケージディレクトリ直下および `<pkg>/tests/` 配下の `*.test.bt` ファイルは単体テスト専用であり、通常の `batt build` / `run` / `check` / `emit` からは読み込まれない。`batt test` 実行時のみ自動発見・コンパイル・実行される。`.test.bt` は純粋ファイルであり `platform` 節は記述できない。
 - **可視性（ホワイトボックス / ブラックボックス）**:
   - パッケージ直下の `<mod>.test.bt` で、同一ディレクトリに純粋モジュール `<mod>.h.bt`（かつ `param` 宣言なし）が存在する場合、そのファイルは `<mod>` モジュール内部扱い（ホワイトボックステスト）となり、非公開関数・非公開型・`sealed` / `opaque` 型の中身にも直接アクセスできる。
   - それ以外の `*.test.bt`（同名モジュールがないファイル、`param` モジュール向けテスト、`tests/*.test.bt`）は通常の `use` 経由のブラックボックステストとなる。
-- **`test` / `smoke` / `assert` の静的制約**:
-  - `test "名前" { ... }` および `smoke "名前" { ... }` は `.test.bt` ファイル内でのみ宣言できる。
+- **`test` / `smoke` / `trap` / `assert` の静的制約**:
+  - `test "名前" { ... }`、`smoke "名前" { ... }`、および `trap "名前", "期待メッセージ" { ... }` は `.test.bt` ファイル内でのみ宣言できる。`trap` の期待メッセージは非空の文字列リテラルでなければならない。
   - `assert cond`（または `assert cond, msg`）は `.test.bt` ファイル内（`test` 本体またはヘルパー関数）でのみ記述できる。`cond` は `bool` 型、`msg` は `text` 型でなければならない。定数リテラル `assert true` は無意味な検証としてコンパイル時エラーとなる。
   - `test` は本体または呼び出す `.test.bt` 内ヘルパー関数に **1 つ以上の `assert` を含むこと** が必須である（`assert` がない場合はコンパイル時エラー）。
-  - `smoke` は本体および呼び出すヘルパー関数に **`assert` を一切含まないこと** が必須であり、契約違反（`requires` / `ensures` / `where`）や境界エラーで落ちずに完走することだけを検証する。
-- **実行モデル**: 各 `test` / `smoke` は独立したアリーナおよびプロセス分離（`fork` / `waitpid`）で実行されるため、1 件が `assert` 失敗や契約違反で終了しても残りのテストはすべて実行され、最後に全体の集計が報告される。
+  - `smoke` および `trap` は本体・呼び出すヘルパー関数（関数値経由を含む）に **`assert` を一切含まないこと** が必須である。`smoke` は契約違反（`requires` / `ensures` / `where`）や境界エラーで落ちずに完走することを検証し、`trap` は意図したランタイムトラップ（`SIGABRT` 終了かつ `stderr` に期待メッセージが部分一致すること）を検証する。
+- **実行モデル**: 各 `test` / `smoke` / `trap` は独立したアリーナおよびプロセス分離（`fork` / `waitpid`）で実行されるため、1 件が `assert` 失敗や契約違反で終了しても残りのテストはすべて実行され、最後に全体の集計が報告される。`trap` は正常終了および `SIGABRT` 以外のシグナル（`SIGSEGV` 等）・メッセージ不一致をすべて FAIL として扱う。
 
 ## 未決事項
 
