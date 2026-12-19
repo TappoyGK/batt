@@ -18,6 +18,8 @@ fn Ctx.#fail(cli: mut cli.Cli*; name: text, detail: text)
 fn Ctx.#assert_eq(cli: mut cli.Cli*; name: text, got: text, want: text)
 fn Ctx.#assert_contains(cli: mut cli.Cli*; name: text, got: text, sub: text)
 fn Ctx.#assert_not_contains(cli: mut cli.Cli*; name: text, got: text, sub: text)
+fn Ctx.#assert_ok_eq(cli: mut cli.Cli*; name: text, res: proc.ProcOutput, want: text)
+fn Ctx.#assert_ok_contains(cli: mut cli.Cli*; name: text, res: proc.ProcOutput, sub: text)
 fn Ctx.#write_file(cli: mut cli.Cli*, fs: mut fs.Fs*; path: text, content: text)
 fn Ctx.#make_sys_pkg(cli: mut cli.Cli*, fs: mut fs.Fs*; dir: text, entry_file: text)
 fn Ctx.#run_batt(proc: mut proc.Proc*; args: text[]) -> proc.ProcOutput

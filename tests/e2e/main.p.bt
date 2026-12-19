@@ -24,7 +24,10 @@ impl fn app_main(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, _: mut
         let ctx: mut runner.Ctx* = runner.make_ctx(batt, root, work)
         sec6.run_sec6(#cli, #fs, #proc; #ctx)
         let res_path: text = sb.path_join(work, "sec6.res")
-        let _ = fs->#write_file(res_path, "#{ctx->pass_cnt} #{ctx->fail_cnt}\n")
+        let fs.IoStatus.Ok = fs->#write_file(res_path, "#{ctx->pass_cnt} #{ctx->fail_cnt}\n") else {
+            cli->#eprintln("error: failed to write #{res_path}")
+            return 1
+        }
         if ctx->fail_cnt > 0 {
             return 1
         }
@@ -59,23 +62,29 @@ impl fn app_main(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, _: mut
     sec5.run_sec5(#cli, #fs, #proc; #ctx)
 
     // Wait for section 6 and print its output
-    let s6_res: proc.ProcOutput = proc->#wait(h_sec6)
-    if s6_res.out.len() > 0 {
-        cli->#print(s6_res.out)
-    }
-    if s6_res.err.len() > 0 {
-        cli->#eprint(s6_res.err)
-    }
-    let res_path: text = sb.path_join(work, "sec6.res")
-    if let fs.ReadResult.Ok(rc_txt) = fs->#read_file(res_path) {
-        let trimmed: text = runner.trim_trailing_nl(rc_txt)
-        let sp: i64 = sb.text_index_byte(trimmed, ' ')
-        if sp > 0 {
-            ctx->pass_cnt = ctx->pass_cnt + parse_i64(trimmed[0:sp])
-            ctx->fail_cnt = ctx->fail_cnt + parse_i64(trimmed[sp + 1:])
+    if h_sec6 < 0 {
+        ctx->#fail(#cli; "section 6 spawn", "failed to spawn --sec6 worker")
+    } else {
+        let s6_res: proc.ProcOutput = proc->#wait(h_sec6)
+        if s6_res.out.len() > 0 {
+            cli->#print(s6_res.out)
         }
-    } else if s6_res.exit_code != 0 {
-        ctx->#fail(#cli; "section 6 aborted unexpectedly", "exit #{s6_res.exit_code}")
+        if s6_res.err.len() > 0 {
+            cli->#eprint(s6_res.err)
+        }
+        let res_path: text = sb.path_join(work, "sec6.res")
+        if let fs.ReadResult.Ok(rc_txt) = fs->#read_file(res_path) {
+            let trimmed: text = runner.trim_trailing_nl(rc_txt)
+            let sp: i64 = sb.text_index_byte(trimmed, ' ')
+            if sp > 0 {
+                ctx->pass_cnt = ctx->pass_cnt + parse_i64(trimmed[0:sp])
+                ctx->fail_cnt = ctx->fail_cnt + parse_i64(trimmed[sp + 1:])
+            } else {
+                ctx->#fail(#cli; "section 6 result malformed", trimmed)
+            }
+        } else {
+            ctx->#fail(#cli; "section 6 aborted unexpectedly", "missing sec6.res (exit #{s6_res.exit_code})")
+        }
     }
 
     let _ = fs->#remove_all(work)

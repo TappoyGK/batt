@@ -246,7 +246,7 @@ static bool proc_fork_exec_piped(batt_slice_text argv, batt_slice_text envs, pid
         close(err_pipe[1]);
         for (size_t i = 0; i < envs.len; i++) {
             char *eq = strchr(cenvs[i], '=');
-            if (eq != nullptr) {
+            if (eq != nullptr && eq != cenvs[i]) {
                 *eq = '\0';
                 setenv(cenvs[i], eq + 1, 1);
             }

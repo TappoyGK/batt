@@ -14,7 +14,7 @@ impl fn run_sec1_to_4(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; c
     // === 1. CLI & TOML ===
     cli->#println("=== 1. CLI & TOML ===")
     let ver: proc.ProcOutput = ctx->#run_batt(#proc; new ["version"])
-    ctx->#assert_contains(#cli; "version", ver.out, "batt 0.3.")
+    ctx->#assert_ok_contains(#cli; "version", ver, "batt 0.3.")
 
     let sample_toml: text = sb.path_join(ctx->work, "sample.toml")
     ctx->#write_file(#cli, #fs; sample_toml, '''
@@ -30,9 +30,9 @@ impl fn run_sec1_to_4(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; c
         ldflags = ["-framework", "Cocoa"]
         ''')
     let toml_res: proc.ProcOutput = ctx->#run_batt(#proc; new ["dump-toml", sample_toml])
-    ctx->#assert_contains(#cli; "dump-toml name", toml_res.out, "name = demo")
-    ctx->#assert_contains(#cli; "dump-toml list", toml_res.out, "impl = [a.c, b.c]")
-    ctx->#assert_contains(#cli; "dump-toml section", toml_res.out, "[build] cflags = [-O2, -DMSG=\"hi\"]")
+    ctx->#assert_ok_contains(#cli; "dump-toml name", toml_res, "name = demo")
+    ctx->#assert_ok_contains(#cli; "dump-toml list", toml_res, "impl = [a.c, b.c]")
+    ctx->#assert_ok_contains(#cli; "dump-toml section", toml_res, "[build] cflags = [-O2, -DMSG=\"hi\"]")
 
     let bad_toml: text = sb.path_join(ctx->work, "bad.toml")
     ctx->#write_file(#cli, #fs; bad_toml, "no_equals_here\n")
@@ -71,7 +71,7 @@ impl fn run_sec1_to_4(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; c
     cli->#println("=== 3. Manifest & Module Loader ===")
     let comp_dir: text = sb.path_join(ctx->root, "compiler")
     let load_res: proc.ProcOutput = ctx->#run_batt(#proc; new ["load", comp_dir])
-    ctx->#assert_contains(#cli; "load compiler", load_res.out, "platform sys (0.1.0): 45 modules")
+    ctx->#assert_ok_contains(#cli; "load compiler", load_res, "platform sys (0.1.0): 45 modules")
 
     // Compiler purity check: codegen.h.bt, codegen.bt/*, modules/**/* must not declare 'platform '
     let mut pure_files: mut text_list.List* = new text_list.make(64, "")
@@ -93,19 +93,19 @@ impl fn run_sec1_to_4(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; c
     if purity_ok {
         ctx->#pass(#cli; "compiler purity (codegen and modules are pure)")
     }
-    ctx->#assert_contains(#cli; "load compiler codegen", load_res.out, "  codegen (6 files)")
-    ctx->#assert_contains(#cli; "load compiler cmd", load_res.out, "  cmd (8 files)")
+    ctx->#assert_ok_contains(#cli; "load compiler codegen", load_res, "  codegen (6 files)")
+    ctx->#assert_ok_contains(#cli; "load compiler cmd", load_res, "  cmd (8 files)")
 
     let loc_dir: text = sb.path_join(ctx->root, "examples/loc")
     let loc_load: proc.ProcOutput = ctx->#run_batt(#proc; new ["load", loc_dir])
-    ctx->#assert_contains(#cli; "load loc", loc_load.out, "platform loc (0.1.0): 2 modules")
+    ctx->#assert_ok_contains(#cli; "load loc", loc_load, "platform loc (0.1.0): 2 modules")
 
     let plat_hdr: proc.ProcOutput = ctx->#run_batt(#proc; new ["emit", sb.path_join(ctx->root, "platforms/sys")])
-    ctx->#assert_contains(#cli; "emit platform package header", plat_hdr.out, "batt_app_main")
+    ctx->#assert_ok_contains(#cli; "emit platform package header", plat_hdr, "batt_app_main")
 
     let eff_hdr: proc.ProcOutput = ctx->#run_batt(#proc; new ["emit", sb.path_join(ctx->root, "effects/cli")])
-    ctx->#assert_contains(#cli; "emit effect package header (op)", eff_hdr.out, "batt_cli_Cli_println")
-    ctx->#assert_contains(#cli; "emit effect package header (extern C)", eff_hdr.out, "batt_cli_create")
+    ctx->#assert_ok_contains(#cli; "emit effect package header (op)", eff_hdr, "batt_cli_Cli_println")
+    ctx->#assert_ok_contains(#cli; "emit effect package header (extern C)", eff_hdr, "batt_cli_create")
 
     // Cyclic package dependency error
     let pcyc_a: text = sb.path_join(ctx->work, "pcyc_a")
@@ -175,7 +175,7 @@ impl fn run_sec1_to_4(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; c
         }
         ''')
     let lib_res: proc.ProcOutput = ctx->#run_batt(#proc; new ["run", lib_app])
-    ctx->#assert_contains(#cli; "external lib pkg use pkg.mod", lib_res.out, "quad=12|20")
+    ctx->#assert_ok_contains(#cli; "external lib pkg use pkg.mod", lib_res, "quad=12|20")
 
     // === 4. Type Checker (packages) ===
     cli->#println("=== 4. Type Checker (packages) ===")

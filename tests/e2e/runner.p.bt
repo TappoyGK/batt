@@ -74,6 +74,22 @@ impl fn Ctx.#assert_not_contains(cli: mut cli.Cli*; name: text, got: text, sub: 
     }
 }
 
+impl fn Ctx.#assert_ok_eq(cli: mut cli.Cli*; name: text, res: proc.ProcOutput, want: text) {
+    if res.exit_code != 0 {
+        self->#fail(#cli; name, "exit #{res.exit_code}: #{res.err}")
+        return
+    }
+    self->#assert_eq(#cli; name, trim_trailing_nl(res.out), want)
+}
+
+impl fn Ctx.#assert_ok_contains(cli: mut cli.Cli*; name: text, res: proc.ProcOutput, sub: text) {
+    if res.exit_code != 0 {
+        self->#fail(#cli; name, "exit #{res.exit_code}: #{res.err}")
+        return
+    }
+    self->#assert_contains(#cli; name, res.out, sub)
+}
+
 impl fn Ctx.#write_file(cli: mut cli.Cli*, fs: mut fs.Fs*; path: text, content: text) {
     let dir: text = sb.path_dir(path)
     if dir.len() > 0 {
