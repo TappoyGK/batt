@@ -1,0 +1,128 @@
+enum Kind {
+    A = 1,
+    B = 2,
+    C = 3,
+    D = 4,
+}
+
+enum Val {
+    Int(i64),
+    Text(text),
+    Bool(bool),
+    Empty,
+}
+
+enum Res {
+    Ok(i64),
+    NotFound,
+    Err(text),
+}
+
+enum Opt {
+    None,
+    Some(i64),
+}
+
+fn classify_kind(k: Kind) -> text {
+    match k {
+        Kind.A | Kind.B => { return "ab" }
+        _ => { return "other" }
+    }
+}
+
+fn classify_val(v: Val) -> text {
+    match v {
+        Val.Int(n) => { return "int:#{n}" }
+        Val.Text(_) | Val.Bool(_) => { return "tb" }
+        Val.Empty => { return "empty" }
+    }
+}
+
+fn unwrap_block(r: Res) -> i64 {
+    let Res.Ok(v) = r else {
+        return -1
+    }
+    return v * 2
+}
+
+fn unwrap_arms(r: Res) -> text {
+    let Res.Ok(v) = r else {
+        Res.Err(msg) => { return "err:#{msg}" }
+        Res.NotFound => { return "nf" }
+    }
+    return "ok:#{v}"
+}
+
+fn describe_opt(o: Opt) -> text {
+    if let Opt.Some(n) = o {
+        return "some:#{n}"
+    } else {
+        return "none"
+    }
+}
+
+fn describe_res_if_let(r: Res) -> text {
+    if let Res.Ok(v) = r {
+        return "ok:#{v}"
+    } else if let Res.Err(m) = r {
+        return "err:#{m}"
+    } else {
+        return "nf"
+    }
+}
+
+test "control_flow: match wildcard and OR patterns" {
+    assert "#{classify_kind(Kind.A)}|#{classify_kind(Kind.B)}|#{classify_kind(Kind.C)}|#{classify_kind(Kind.D)}".eq("ab|ab|other|other")
+    assert "#{classify_val(Val.Int(7))}|#{classify_val(Val.Text("hi"))}|#{classify_val(Val.Bool(true))}|#{classify_val(Val.Empty)}".eq("int:7|tb|tb|empty")
+}
+
+test "control_flow: let else (block & arm) and if let" {
+    assert "blk=#{unwrap_block(Res.Ok(5))}|#{unwrap_block(Res.NotFound)}|#{unwrap_block(Res.Err("x"))}".eq("blk=10|-1|-1")
+    assert "arm=#{unwrap_arms(Res.Ok(9))}|#{unwrap_arms(Res.NotFound)}|#{unwrap_arms(Res.Err("boom"))}".eq("arm=ok:9|nf|err:boom")
+    assert "ifl=#{describe_opt(Opt.Some(3))}|#{describe_opt(Opt.None)}|#{describe_res_if_let(Res.Ok(1))}|#{describe_res_if_let(Res.Err("e"))}|#{describe_res_if_let(Res.NotFound)}".eq("ifl=some:3|none|ok:1|err:e|nf")
+
+    let xs: Opt[] = new [Opt.Some(2), Opt.None, Opt.Some(8)]
+    let mut sum: i64 = 0
+    let mut i: i64 = 0
+    while i < xs.len() {
+        let cur: Opt = xs[i]
+        i = i + 1
+        let Opt.Some(v) = cur else { continue }
+        sum = sum + v
+    }
+    assert sum == 10
+}
+
+test "control_flow: for loop slice range text" {
+    let xs: i64[] = new [10, 20, 30]
+    let mut s1: i64 = 0
+    for x in xs {
+        s1 = s1 + x
+    }
+    let mut s2: i64 = 0
+    for i, x in xs {
+        s2 = s2 + i * x
+    }
+    let mut s3: i64 = 0
+    for i in 1..<5 {
+        if i == 3 { continue }
+        s3 = s3 + i
+    }
+    let mut s4: i64 = 0
+    for i in 1..=4 {
+        if i == 3 { continue }
+        s4 = s4 + i
+    }
+    let mut empty_cnt: i64 = 0
+    for _ in 5..<5 {
+        empty_cnt = empty_cnt + 1
+    }
+    for _ in 6..=5 {
+        empty_cnt = empty_cnt + 1
+    }
+    let mut bsum: i64 = 0
+    for i, b in "ABC" {
+        bsum = bsum + i + b.to_i64()
+    }
+    assert "for=#{s1}|#{s2}|#{s3}|#{s4}|#{empty_cnt}|#{bsum}".eq("for=60|80|7|7|0|201")
+}
