@@ -1,0 +1,474 @@
+platform sys
+use util.strbuf as sb
+use runner
+
+impl fn run_sec5(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: mut runner.Ctx*) {
+    cli->#println("=== 5. Examples & Runtime Checks ===")
+    let hello_dir: text = sb.path_join(ctx->root, "examples/hello")
+    let loc_dir: text = sb.path_join(ctx->root, "examples/loc")
+    let comp_dir: text = sb.path_join(ctx->root, "compiler")
+
+    let hello_res: proc.ProcOutput = ctx->#run_batt(#proc; new ["run", hello_dir])
+    ctx->#assert_ok_eq(#cli; "run hello", hello_res, "Hello, world!")
+
+    let loc_res: proc.ProcOutput = ctx->#run_batt(#proc; new ["run", loc_dir, "--", hello_dir])
+    ctx->#assert_ok_contains(#cli; "run loc", loc_res, "Total")
+
+    // Runtime contract / --no-contracts checks
+    let rtcheck: text = sb.path_join(ctx->work, "rtcheck")
+    ctx->#make_sys_pkg(#cli, #fs; rtcheck, "main.p.bt")
+    ctx->#write_file(#cli, #fs; sb.path_join(rtcheck, "main.p.bt"), '''
+        platform sys
+        fn positive(n: i64) -> i64
+            requires n > 0
+        {
+            return n
+        }
+        impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let a: i64 = positive(-1)
+            let xs: i64[] = new [10, 20]
+            if cli->arg_count() > 0 && cli->arg(0).eq("oob") {
+                return xs[5]
+            }
+            if cli->arg_count() > 0 && cli->arg(0).eq("div0") {
+                let z: i64 = a + 1
+                return 10 / z
+            }
+            return a + 1
+        }
+        ''')
+    let rt1: proc.ProcOutput = ctx->#run_batt(#proc; new ["run", rtcheck])
+    if rt1.exit_code != 0 {
+        ctx->#assert_contains(#cli; "runtime default requires", "#{rt1.out}#{rt1.err}", "requires failed")
+    } else {
+        ctx->#fail(#cli; "runtime default requires", "expected failure")
+    }
+
+    let rtcheck_nc: text = sb.path_join(ctx->work, "rtcheck_nc")
+    let b_nc: proc.ProcOutput = ctx->#run_batt(#proc; new ["build", "--no-contracts", "-o", rtcheck_nc, rtcheck])
+    if b_nc.exit_code != 0 {
+        ctx->#fail(#cli; "runtime --no-contracts skips requires", b_nc.err)
+    } else {
+        let r_nc: proc.ProcOutput = proc->#exec(new [rtcheck_nc])
+        if r_nc.exit_code == 0 {
+            ctx->#pass(#cli; "runtime --no-contracts skips requires")
+        } else {
+            ctx->#fail(#cli; "runtime --no-contracts skips requires", r_nc.err)
+        }
+    }
+
+    let rt2: proc.ProcOutput = proc->#exec(new [rtcheck_nc, "oob"])
+    if rt2.exit_code != 0 {
+        ctx->#assert_contains(#cli; "runtime --no-contracts keeps bounds", "#{rt2.out}#{rt2.err}", "slice index out of bounds")
+    } else {
+        ctx->#fail(#cli; "runtime --no-contracts keeps bounds", "expected failure")
+    }
+
+    let rt3: proc.ProcOutput = proc->#exec(new [rtcheck_nc, "div0"])
+    if rt3.exit_code != 0 {
+        ctx->#assert_contains(#cli; "runtime --no-contracts keeps div0", "#{rt3.out}#{rt3.err}", "division by zero")
+    } else {
+        ctx->#fail(#cli; "runtime --no-contracts keeps div0", "expected failure")
+    }
+
+    // embed filesystem error cases: missing file, invalid UTF-8 as text
+    ctx->#check_err(#cli, #fs, #proc; "embed_missing", '''
+        platform sys
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let s: text = embed "assets/nope.txt" as text
+            return s.len()
+        }
+        ''', "embedded file not found")
+
+    let emb_bad: text = sb.path_join(ctx->work, "emb_bad_utf8")
+    ctx->#make_sys_pkg(#cli, #fs; emb_bad, "main.p.bt")
+    let _ = proc->#exec(new ["cp", sb.path_join(ctx->root, "tests/lang/assets/raw.bin"), sb.path_join(emb_bad, "bad.bin")])
+    ctx->#write_file(#cli, #fs; sb.path_join(emb_bad, "main.p.bt"), '''
+        platform sys
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let s: text = embed "bad.bin" as text
+            return s.len()
+        }
+        ''')
+    let bad_u8: proc.ProcOutput = ctx->#run_batt(#proc; new ["check", emb_bad])
+    if bad_u8.exit_code != 0 {
+        ctx->#assert_contains(#cli; "embed invalid utf8 error", "#{bad_u8.out}#{bad_u8.err}", "is not valid UTF-8")
+    } else {
+        ctx->#fail(#cli; "embed invalid utf8 error", "expected error")
+    }
+
+    // Platform module (.ph.bt + .p.bt/ with mixed .p.bt and pure .bt) + conflicting header check
+    let plat_mod: text = sb.path_join(ctx->work, "plat_mod")
+    ctx->#make_sys_pkg(#cli, #fs; plat_mod, "main.p.bt")
+    ctx->#write_file(#cli, #fs; sb.path_join(plat_mod, "io.ph.bt"), '''
+        platform sys
+        fn greet(c: mut cli.Cli*; name: text)
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(plat_mod, "io.p.bt/fmt.bt"), '''
+        fn format_msg(name: text) -> text {
+            return "hello, #{name}!"
+        }
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(plat_mod, "io.p.bt/greet.p.bt"), '''
+        platform sys
+        impl fn greet(c: mut cli.Cli*; name: text) {
+            c->#println(format_msg(name))
+        }
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(plat_mod, "main.p.bt"), '''
+        platform sys
+        use io
+        impl fn app_main(c: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            io.greet(#c; "p.bt")
+            return 0
+        }
+        ''')
+    let pm_out: proc.ProcOutput = ctx->#run_batt(#proc; new ["run", plat_mod])
+    ctx->#assert_ok_contains(#cli; "ph.bt/p.bt mixed module", pm_out, "hello, p.bt!")
+
+    let pm_conf: text = sb.path_join(ctx->work, "plat_mod_conflict")
+    let _ = proc->#exec(new ["cp", "-r", plat_mod, pm_conf])
+    ctx->#write_file(#cli, #fs; sb.path_join(pm_conf, "io.h.bt"), "fn foo() -> i64\n")
+    let conf_res: proc.ProcOutput = ctx->#run_batt(#proc; new ["check", pm_conf])
+    if conf_res.exit_code != 0 {
+        ctx->#assert_contains(#cli; "conflicting h.bt and ph.bt error", "#{conf_res.out}#{conf_res.err}", "conflicting module headers 'io.h.bt' and 'io.ph.bt'")
+    } else {
+        ctx->#fail(#cli; "conflicting h.bt and ph.bt error", "expected error")
+    }
+
+    // opaque C header isolation (emit check)
+    let opq_pkg: text = sb.path_join(ctx->work, "opaque_emit_pkg")
+    let opq_out: text = sb.path_join(ctx->work, "opaque_emit")
+    ctx->#make_sys_pkg(#cli, #fs; opq_pkg, "main.p.bt")
+    ctx->#write_file(#cli, #fs; sb.path_join(opq_pkg, "box.h.bt"), '''
+        opaque struct Counter
+        opaque enum Code
+        fn make_counter(init: i64) -> mut Counter*
+        fn make_code(ok: bool) -> mut Code*
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(opq_pkg, "box.bt"), '''
+        impl struct Counter { cur: i64 }
+        impl enum Code { Ok = 0, Err = 1 }
+        impl fn make_counter(init: i64) -> mut Counter* { return new Counter { cur: init } }
+        impl fn make_code(ok: bool) -> mut Code* {
+            if ok { return new Code.Ok }
+            return new Code.Err
+        }
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(opq_pkg, "main.p.bt"), '''
+        platform sys
+        use box
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let _ = box.make_counter(1)
+            let _ = box.make_code(true)
+            return 0
+        }
+        ''')
+    let opq_emit_res: proc.ProcOutput = ctx->#run_batt(#proc; new ["emit", "-o", opq_out, opq_pkg])
+    if opq_emit_res.exit_code != 0 {
+        ctx->#fail(#cli; "opaque C header emit", opq_emit_res.err)
+    } else if let fs.ReadResult.Ok(mod_box_h) = fs->#read_file(sb.path_join(opq_out, "mod_box.h")) {
+        ctx->#assert_contains(#cli; "opaque C header forward decl", mod_box_h, "typedef struct batt_m_box_Counter batt_m_box_Counter;")
+        ctx->#assert_contains(#cli; "opaque int enum C header forward decl", mod_box_h, "typedef enum batt_m_box_Code : int32_t batt_m_box_Code;")
+        ctx->#assert_not_contains(#cli; "opaque C header hides fields", mod_box_h, "int64_t cur;")
+        ctx->#assert_not_contains(#cli; "opaque int enum C header hides enumerators", mod_box_h, "batt_m_box_Code_Ok")
+    } else {
+        ctx->#fail(#cli; "opaque C header read", "failed to read mod_box.h")
+    }
+
+    // Verify --unchecked build of compiler itself works
+    let batt_uc: text = sb.path_join(ctx->work, "batt_unchecked")
+    let uc_b: proc.ProcOutput = ctx->#run_batt(#proc; new ["build", "--unchecked", "-o", batt_uc, comp_dir])
+    if uc_b.exit_code == 0 {
+        ctx->#pass(#cli; "build compiler --unchecked")
+    } else {
+        ctx->#fail(#cli; "build compiler --unchecked", uc_b.err)
+    }
+    let uc_ver: proc.ProcOutput = proc->#exec(new [batt_uc, "version"])
+    ctx->#assert_ok_contains(#cli; "run compiler --unchecked", uc_ver, "batt 0.3.")
+
+    // Parallel C compilation (-j 4 and -j 1) from cold caches, concurrent builds, and -j validation
+    let par_cache: text = sb.path_join(ctx->work, "par_cache")
+    let loc_par: text = sb.path_join(ctx->work, "loc_par")
+    let par_b: proc.ProcOutput = proc->#exec_env(new [ctx->batt, "build", "-j", "4", "-o", loc_par, loc_dir], new ["BATT_CACHE_DIR=#{par_cache}"])
+    if par_b.exit_code == 0 {
+        ctx->#pass(#cli; "parallel build (-j 4) cold cache")
+    } else {
+        ctx->#fail(#cli; "parallel build (-j 4) cold cache", par_b.err)
+    }
+    let par_out: proc.ProcOutput = proc->#exec(new [loc_par, sb.path_join(ctx->root, "examples/hello/hello.p.bt")])
+    ctx->#assert_ok_contains(#cli; "run parallel-built binary", par_out, "Total")
+
+    let seq_cache: text = sb.path_join(ctx->work, "seq_cache")
+    let loc_seq: text = sb.path_join(ctx->work, "loc_seq")
+    let seq_b: proc.ProcOutput = proc->#exec_env(new [ctx->batt, "build", "-j", "1", "-o", loc_seq, loc_dir], new ["BATT_CACHE_DIR=#{seq_cache}"])
+    if seq_b.exit_code == 0 {
+        ctx->#pass(#cli; "sequential build (-j 1) cold cache")
+    } else {
+        ctx->#fail(#cli; "sequential build (-j 1) cold cache", seq_b.err)
+    }
+
+    // Two concurrent batt build processes sharing one cold cache directory
+    let shared_cache: text = sb.path_join(ctx->work, "shared_cache")
+    let loc_c1: text = sb.path_join(ctx->work, "loc_conc1")
+    let loc_c2: text = sb.path_join(ctx->work, "loc_conc2")
+    let shared_env: text[] = new ["BATT_CACHE_DIR=#{shared_cache}"]
+    let h_c1: i64 = proc->#spawn_env(new [ctx->batt, "build", "-j", "4", "-o", loc_c1, loc_dir], shared_env)
+    let h_c2: i64 = proc->#spawn_env(new [ctx->batt, "build", "-j", "4", "-o", loc_c2, loc_dir], shared_env)
+    let r_c1: proc.ProcOutput = proc->#wait(h_c1)
+    let r_c2: proc.ProcOutput = proc->#wait(h_c2)
+    if r_c1.exit_code == 0 && r_c2.exit_code == 0 {
+        ctx->#pass(#cli; "concurrent batt build sharing cold cache")
+    } else {
+        ctx->#fail(#cli; "concurrent batt build sharing cold cache", "#{r_c1.err}#{r_c2.err}")
+    }
+
+    let mut has_tmp: bool = false
+    if let fs.DirListResult.Ok(centries) = fs->#list_dir(shared_cache) {
+        for ce in centries {
+            if ce.ends_with(".tmp") {
+                has_tmp = true
+            }
+        }
+    }
+    if !has_tmp {
+        ctx->#pass(#cli; "atomic cache leaves no .tmp files")
+    } else {
+        ctx->#fail(#cli; "atomic cache leaves no .tmp files", "found leftover .tmp files")
+    }
+
+    // -j option validation
+    let j0: proc.ProcOutput = ctx->#run_batt(#proc; new ["build", "-j", "0", hello_dir])
+    if j0.exit_code == 2 {
+        ctx->#assert_contains(#cli; "build -j 0 rejected", "#{j0.out}#{j0.err}", "invalid -j value")
+    } else {
+        ctx->#fail(#cli; "build -j 0 rejected", "expected exit 2, got #{j0.exit_code}")
+    }
+    let jabc: proc.ProcOutput = ctx->#run_batt(#proc; new ["build", "-j", "abc", hello_dir])
+    if jabc.exit_code == 2 {
+        ctx->#assert_contains(#cli; "build -j abc rejected", "#{jabc.out}#{jabc.err}", "invalid -j value")
+    } else {
+        ctx->#fail(#cli; "build -j abc rejected", "expected exit 2, got #{jabc.exit_code}")
+    }
+    let jmiss: proc.ProcOutput = ctx->#run_batt(#proc; new ["build", hello_dir, "-j"])
+    if jmiss.exit_code == 2 {
+        ctx->#assert_contains(#cli; "build -j missing value rejected", "#{jmiss.out}#{jmiss.err}", "-j requires")
+    } else {
+        ctx->#fail(#cli; "build -j missing value rejected", "expected exit 2, got #{jmiss.exit_code}")
+    }
+
+    // Proc.#wait_any returns whichever child finishes first (not FIFO)
+    let slow: text[] = new ["sleep", "0.2"]
+    let fast: text[] = new ["echo", "fast"]
+    let h_slow: i64 = proc->#spawn(slow)
+    let h_fast: i64 = proc->#spawn(fast)
+    let wa1: proc.WaitResult = proc->#wait_any()
+    let wa2: proc.WaitResult = proc->#wait_any()
+    if wa1.handle == h_fast && wa2.handle == h_slow && wa1.output.exit_code == 0 && wa2.output.exit_code == 0 {
+        ctx->#pass(#cli; "Proc.#wait_any finishes fast child before slow child")
+    } else {
+        ctx->#fail(#cli; "Proc.#wait_any finishes fast child before slow child", "unexpected wait_any order")
+    }
+
+    // Effectful fnshape (named + anonymous)
+    let fsh_eff: text = sb.path_join(ctx->work, "fnshape_eff")
+    ctx->#make_sys_pkg(#cli, #fs; fsh_eff, "main.p.bt")
+    ctx->#write_file(#cli, #fs; sb.path_join(fsh_eff, "main.p.bt"), '''
+        platform sys
+        fnshape LogFn(cli: mut cli.Cli*; msg: text)
+        fn log_prefix(cli: mut cli.Cli*; s: text) { cli->#print("log:#{s} ") }
+        impl fn app_main(cli: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let lf: LogFn = log_prefix
+            lf(#cli; "ok")
+            let lf2: LogFn = fn(c: mut cli.Cli*; m: text) { c->#println("anon:#{m}") }
+            lf2(#cli; "hi")
+            return 0
+        }
+        ''')
+    let fsh_out: proc.ProcOutput = ctx->#run_batt(#proc; new ["run", fsh_eff])
+    ctx->#assert_ok_eq(#cli; "effectful fnshape (named + anon)", fsh_out, "log:ok anon:hi")
+
+    // .effect.bt fnshape: emit C header typedef + runtime C callback invocation
+    let ef_dir: text = sb.path_join(ctx->work, "eff_fnshape")
+    let ef_eff: text = sb.path_join(ef_dir, "eff")
+    let ef_plat: text = sb.path_join(ef_dir, "plat")
+    ctx->#write_file(#cli, #fs; sb.path_join(ef_eff, "batt.toml"), '''
+        [package]
+        name = "cb"
+        kind = "effect"
+        version = "0.1.0"
+
+        [effect]
+        def = "cb.effect.bt"
+        impl = ["impl/cb.c"]
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(ef_eff, "cb.effect.bt"), '''
+        effect Cb
+
+        fnshape Mapper(x: i64) -> i64
+        fn Cb.#apply_twice(f: Mapper, x: i64) -> i64
+
+        extern C {
+            batt_cb_Cb *batt_cb_create();
+            void batt_cb_destroy(batt_cb_Cb *cb);
+        }
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(ef_eff, "impl/cb.c"), '''
+        #include "eff_cb.h"
+        #include <stdlib.h>
+
+        struct batt_cb_Cb { int unused; };
+
+        batt_cb_Cb *batt_cb_create() {
+            return (batt_cb_Cb *)calloc(1, sizeof(batt_cb_Cb));
+        }
+        void batt_cb_destroy(batt_cb_Cb *cb) { free(cb); }
+
+        int64_t batt_cb_Cb_apply_twice(batt_arena *arena, batt_cb_Cb *, batt_cb_Mapper f, int64_t x) {
+            return f(arena, f(arena, x));
+        }
+        ''')
+    let eff_cb_hdr: proc.ProcOutput = ctx->#run_batt(#proc; new ["emit", ef_eff])
+    ctx->#assert_ok_contains(#cli; "emit effect header fnshape typedef", eff_cb_hdr, "typedef int64_t (*batt_cb_Mapper)(batt_arena *, int64_t);")
+
+    ctx->#write_file(#cli, #fs; sb.path_join(ef_plat, "batt.toml"), '''
+        [package]
+        name = "cbplat"
+        kind = "platform"
+        version = "0.1.0"
+
+        [platform]
+        def = "cbplat.platform.bt"
+        impl = ["impl/cbplat.c"]
+
+        [dependencies.cb]
+        path = "../eff"
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(ef_plat, "cbplat.platform.bt"), '''
+        use cb
+        entry fn app_main(cb: mut cb.Cb*;) -> i64
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(ef_plat, "impl/cbplat.c"), '''
+        #include "cbplat.h"
+        #include <stdio.h>
+
+        int main() {
+            batt_arena arena = batt_arena_init_growable(4096);
+            batt_cb_Cb *cb = batt_cb_create();
+            int64_t r = batt_app_main(&arena, cb);
+            printf("res=%lld\n", (long long)r);
+            batt_cb_destroy(cb);
+            batt_arena_destroy(&arena);
+            return 0;
+        }
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(ef_dir, "batt.toml"), '''
+        [package]
+        name = "app"
+        kind = "app"
+        version = "0.1.0"
+
+        [app]
+        entry = "main.p.bt"
+        platform = "cbplat"
+
+        [dependencies.cbplat]
+        path = "plat"
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(ef_dir, "main.p.bt"), '''
+        platform cbplat
+
+        fn double_it(x: i64) -> i64 {
+            return x * 2
+        }
+
+        impl fn app_main(cb: mut cb.Cb*;) -> i64 {
+            let a: i64 = cb->#apply_twice(double_it, 3)
+            let b: i64 = cb->#apply_twice(fn(v: i64) -> i64 { return v + 10 }, a)
+            return b
+        }
+        ''')
+    let ef_out: proc.ProcOutput = ctx->#run_batt(#proc; new ["run", ef_dir])
+    ctx->#assert_ok_eq(#cli; "effect fnshape callback invoked from C impl", ef_out, "res=32")
+
+    // Unit test runner (batt test)
+    let lang_t: proc.ProcOutput = ctx->#run_batt(#proc; new ["test", sb.path_join(ctx->root, "tests/lang")])
+    ctx->#assert_ok_contains(#cli; "batt test tests/lang", lang_t, "Summary: 25 passed, 0 failed")
+    let util_t: proc.ProcOutput = ctx->#run_batt(#proc; new ["test", sb.path_join(ctx->root, "modules/util")])
+    ctx->#assert_ok_contains(#cli; "batt test modules/util", util_t, "Summary: 11 passed, 0 failed")
+    let bl_t: proc.ProcOutput = ctx->#run_batt(#proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
+    ctx->#assert_ok_contains(#cli; "batt test modules/batt_lang", bl_t, "Summary: 13 passed, 0 failed")
+    let loc_t: proc.ProcOutput = ctx->#run_batt(#proc; new ["test", loc_dir])
+    ctx->#assert_ok_contains(#cli; "batt test examples/loc", loc_t, "Summary: 3 passed, 0 failed")
+
+    let empty_t: proc.ProcOutput = ctx->#run_batt(#proc; new ["test", hello_dir])
+    ctx->#assert_ok_contains(#cli; "batt test package with no test files", empty_t, "0 passed, 0 failed (no test files found)")
+
+    // Process isolation + failure reporting
+    let ut_iso: text = sb.path_join(ctx->work, "ut_iso")
+    ctx->#write_file(#cli, #fs; sb.path_join(ut_iso, "batt.toml"), '''
+        [package]
+        name = "ut_iso"
+        version = "0.1.0"
+        kind = "lib"
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(ut_iso, "math.h.bt"), '''
+        fn div_pos(a: i64, b: i64) -> i64
+            requires b > 0
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(ut_iso, "math.bt"), '''
+        impl fn div_pos(a: i64, b: i64) -> i64
+            requires b > 0
+        {
+            return a / b
+        }
+        ''')
+    ctx->#write_file(#cli, #fs; sb.path_join(ut_iso, "tests/iso.test.bt"), '''
+        use math
+
+        test "failing assert with message" {
+            assert math.div_pos(10, 2) == 99, "wrong quotient"
+        }
+
+        smoke "failing smoke on requires violation" {
+            let _ = math.div_pos(10, 0)
+        }
+
+        test "passing test after failures" {
+            assert math.div_pos(10, 2) == 5
+        }
+
+        trap "failing trap that exits normally", "requires failed" {
+            let _ = math.div_pos(10, 2)
+        }
+
+        trap "failing trap with wrong message", "division by zero" {
+            let _ = math.div_pos(10, 0)
+        }
+        ''')
+    let iso_res: proc.ProcOutput = ctx->#run_batt(#proc; new ["test", ut_iso])
+    let iso_out: text = "#{iso_res.out}#{iso_res.err}"
+    if iso_res.exit_code != 0 {
+        ctx->#assert_contains(#cli; "batt test failure isolation summary", iso_out, "Summary: 1 passed, 4 failed")
+        ctx->#assert_contains(#cli; "batt test failure message printed", iso_out, "assertion failed: wrong quotient")
+        ctx->#assert_contains(#cli; "batt test smoke contract violation caught", iso_out, "FAIL [smoke] failing smoke on requires violation")
+        ctx->#assert_contains(#cli; "batt test trap normal exit fails", iso_out, "expected trap (SIGABRT)")
+        ctx->#assert_contains(#cli; "batt test trap message mismatch fails", iso_out, "trap message mismatch")
+    } else {
+        ctx->#fail(#cli; "batt test failure isolation", "expected non-zero exit")
+    }
+
+    // batt test rejects --no-contracts and --unchecked
+    let nc_t: proc.ProcOutput = ctx->#run_batt(#proc; new ["test", "--no-contracts", ut_iso])
+    if nc_t.exit_code != 0 {
+        ctx->#assert_contains(#cli; "batt test rejects --no-contracts", "#{nc_t.out}#{nc_t.err}", "not supported by 'batt test'")
+    } else {
+        ctx->#fail(#cli; "batt test rejects --no-contracts", "expected non-zero exit")
+    }
+    let uc_t: proc.ProcOutput = ctx->#run_batt(#proc; new ["test", "--unchecked", ut_iso])
+    if uc_t.exit_code != 0 {
+        ctx->#assert_contains(#cli; "batt test rejects --unchecked", "#{uc_t.out}#{uc_t.err}", "not supported by 'batt test'")
+    } else {
+        ctx->#fail(#cli; "batt test rejects --unchecked", "expected non-zero exit")
+    }
+}

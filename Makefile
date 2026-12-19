@@ -39,9 +39,9 @@ selfhost: $(BATT)
 	diff -ru $(BUILD_DIR)/s2 $(BUILD_DIR)/s3
 	@echo "SELF-HOST FIXED POINT OK"
 
-# Run full Go-free test suite (includes 3-stage self-host fixed-point check)
+# Run full batt-native test suite (includes 3-stage self-host fixed-point check)
 test: $(BATT)
-	bash tests/run_tests.sh $(BATT)
+	$(BATT) run tests/e2e -- $(BATT)
 
 # Run C23 linters (clang-tidy + cppcheck) on bootstrap/, effects/, and platforms/sys/impl/sys.c
 JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
@@ -64,4 +64,4 @@ update-bootstrap: $(BATT)
 	@echo "Updated bootstrap/ split C23 sources"
 
 clean:
-	rm -rf $(BUILD_DIR)/batt $(BUILD_DIR)/batt_stage0 $(BUILD_DIR)/batt_s1 $(BUILD_DIR)/batt_s2 $(BUILD_DIR)/batt_s3 $(BUILD_DIR)/s1 $(BUILD_DIR)/s2 $(BUILD_DIR)/s3 $(BUILD_DIR)/s1.* $(BUILD_DIR)/s2.* $(BUILD_DIR)/s3.*
+	rm -rf $(BUILD_DIR)/batt $(BUILD_DIR)/batt_stage0 $(BUILD_DIR)/batt_s1 $(BUILD_DIR)/batt_s2 $(BUILD_DIR)/batt_s3 $(BUILD_DIR)/s1 $(BUILD_DIR)/s2 $(BUILD_DIR)/s3 $(BUILD_DIR)/s1.* $(BUILD_DIR)/s2.* $(BUILD_DIR)/s3.* $(BUILD_DIR)/e2e_work_*

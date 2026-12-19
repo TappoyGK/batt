@@ -50,6 +50,18 @@ static inline batt_proc_ProcOutput _batt_call_e_proc_Proc_exec(batt_arena *arena
 #endif
 
 #ifdef BATT_NO_CONTRACTS
+static inline batt_proc_ProcOutput _batt_call_e_proc_Proc_exec_env(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, batt_slice_text envs, const char *, int) {
+    return batt_proc_Proc_exec_env(arena, self, argv, envs);
+}
+#else
+static inline batt_proc_ProcOutput _batt_call_e_proc_Proc_exec_env(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, batt_slice_text envs, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(((int64_t)argv.len > INT64_C(0)), "requires failed: Proc.exec_env", _batt_file, _batt_line);
+    batt_proc_ProcOutput _batt_result = batt_proc_Proc_exec_env(arena, self, argv, envs);
+    return _batt_result;
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
 static inline int64_t _batt_call_e_proc_Proc_run_passthrough(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, const char *, int) {
     return batt_proc_Proc_run_passthrough(arena, self, argv);
 }
@@ -93,6 +105,18 @@ static inline int64_t _batt_call_e_proc_Proc_spawn(batt_arena *arena, batt_proc_
 static inline int64_t _batt_call_e_proc_Proc_spawn(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, const char *_batt_file, int _batt_line) {
     _BATT_CONTRACT_AT(((int64_t)argv.len > INT64_C(0)), "requires failed: Proc.spawn", _batt_file, _batt_line);
     int64_t _batt_result = batt_proc_Proc_spawn(arena, self, argv);
+    return _batt_result;
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline int64_t _batt_call_e_proc_Proc_spawn_env(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, batt_slice_text envs, const char *, int) {
+    return batt_proc_Proc_spawn_env(arena, self, argv, envs);
+}
+#else
+static inline int64_t _batt_call_e_proc_Proc_spawn_env(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, batt_slice_text envs, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(((int64_t)argv.len > INT64_C(0)), "requires failed: Proc.spawn_env", _batt_file, _batt_line);
+    int64_t _batt_result = batt_proc_Proc_spawn_env(arena, self, argv, envs);
     return _batt_result;
 }
 #endif
