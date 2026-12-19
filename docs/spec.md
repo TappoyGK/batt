@@ -236,7 +236,7 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
 - ともにポインタ型であり、更新可否（`mut` の有無）と参照先の型が同一である。
 - ともにスライス型であり、更新可否（`mut` の有無）と要素型が同一である。
 
-式・引数・戻り値において暗黙の型変換は行わない。ただし、次の 4 つは許容する。
+式・引数・戻り値において暗黙の型変換は行わない。ただし、次の 5 つは許容する。
 
 - 整数リテラルは文脈から `u8` または `i64`（またはそれらを基底型とする精緻型）が期待される位置ではその型として扱い、文脈がない場合は `i64` 型とする（値はその型の表現範囲内でなければならない）。
 - 精緻型とその基底型（および同じ根本基底型を持つ精緻型どうし）は式・代入・フィールド初期化・引数・戻り値において相互に受け渡しできる（受け入れ先が精緻型の場合は検証時に `where` 述語を検査する）。
@@ -328,12 +328,14 @@ FieldDecl        = identifier ":" Type .
 列挙型も構造体型と同様に、ヘッダファイルで `sealed enum E { ... }` および `opaque enum E`（実装側で `impl enum E { ... }`）を宣言できる。定義モジュール外からのバリアント構築・`match` / `if let` / `let ... else` 分解・`inspect()` はコンパイル時エラーとなる（`opaque enum` はさらにポインタ専用）。
 
 ```ebnf
-EnumDecl        = "enum" TypeName "{" [ newline ] EnumVariantList [ "," ] [ newline ] "}" .
+EnumDecl        = [ "impl" ] "enum" TypeName "{" [ newline ] EnumVariantList [ "," ] [ newline ] "}" .
+HeaderEnumDecl  = "opaque" "enum" TypeName
+                | [ "sealed" ] "enum" TypeName "{" [ newline ] EnumVariantList [ "," ] [ newline ] "}" .
 EnumVariantList = EnumVariant { "," [ newline ] EnumVariant } .
 EnumVariant     = identifier [ "(" Type ")" | "=" decimal_lit ] .
 ```
 
-列挙型の宣言はプラットフォームファイル・ソースファイルの双方で記述できる。
+列挙型の宣言はエフェクトファイル・ヘッダファイル・ソースファイルで記述できる。
 
 - 整数列挙型では、各バリアントに 0 以上 2147483647 以下の整数値を割り当て、同一列挙型内で値を重複させることはできない。
 - タグ付き列挙型では、各バリアントに 0 個または 1 個のペイロード型を指定する。
@@ -418,7 +420,7 @@ PrimaryExpr    = Operand
                | PrimaryExpr Arguments
                | PrimaryExpr IndexOrSlice .
 IndexOrSlice   = "[" ( Expression | [ Expression ] ":" [ Expression ] ) "]" .
-Operand        = Literal | EmbedExpr | StructLit | identifier | "result" | "self" | "(" Expression ")" .
+Operand        = Literal | AnonFnExpr | EmbedExpr | StructLit | identifier | "result" | "self" | "(" Expression ")" .
 EmbedExpr      = "embed" string_lit "as" ( "text" | "u8" "[" "]" ) .
 Literal        = decimal_lit | byte_lit | string_lit | "true" | "false" .
 StructLit      = TypeRef "{" [ newline ] FieldInitList [ "," ] [ newline ] "}" .
@@ -494,7 +496,7 @@ fn make_val() -> i64* {
 
 - **列挙バリアントの選択**: 列挙型 `T` に対して、ペイロードを持たないバリアント `m` は `T.m` で型 `T` の値を表す。ペイロード型 `P` を持つバリアント `m` は `T.m(expr)` で型 `T` の値を構築する。
 - **フィールド選択**: 構造体型 `S` の式 `x` に対して、`x.field` はフィールド `field` の値を表す。`S*` または `mut S*` に対しては `p->field` で `(*p).field` と等価にフィールドを選択できる。読み取り専用のポインタやスライス（`T*` / `T[]`）の先から読んだ値（`p->field`・`*p`・`a[i]`・`match *h` 等）では、`mut T*` / `mut T[]` は読み取り専用（`T*` / `T[]`）になり、内部に `mut` 参照を含む構造体・列挙型を値として取り出すことはできない（コンパイル時エラー）。
-- **直接選択（操作）**: 型 `T` の式 `x` に対して、`x.f` は操作 `T.f` を、`x.#f` は操作 `T.#f` を選択する。`x.#f` では `x` が更新可能でなければならない。組み込み型 `text` に対しては `len`・`byte`・`eq`・`starts_with`・`ends_with` を選択できる。
+- **直接選択（操作）**: 型 `T` の式 `x` に対して、`x.f` は操作 `T.f` を、`x.#f` は操作 `T.#f` を選択する。`x.#f` では `x` が更新可能でなければならない。組み込み型 `text` に対しては `len`・`byte`・`eq`・`starts_with`・`ends_with`・`concat`・`to_text` を選択できる。
 - **参照を介する選択**: ポインタ型 `T*` または `mut T*` の式 `p` に対して、`p->f` は `(*p).f` と、`p->#f` は `(*p).#f` と等価である。`p->#f` は `mut T*` にのみ適用でき、`T*` に適用するとコンパイル時エラーである。
 
 宣言と呼び出しで `#` の有無は一致しなければならない。`p->#f()` において更新対象は `*p` であり、`p` 自身の参照先は変わらない。
@@ -674,18 +676,18 @@ ReturnStmt = "return" [ Expression ] .
 
 - **純粋ファイル（`.bt` / `.h.bt`）**: `platform` 節を記述できない（記述するとコンパイルエラー）。プラットフォーム・エフェクトの型を一切参照できない。
 - **プラットフォーム対応ファイル（`.p.bt` / `.ph.bt`）**: 先頭に `platform <name>` 節が必須であり、プラットフォームが `use` したエフェクトの型を修飾名（例: `cli.Cli`, `fs.ReadResult`）で参照できる。アプリのエントリポイント（`batt.toml` の `[app].entry`）は `.p.bt` でなければならない。
-- **エフェクト定義ファイル（`.effect.bt`）**: `kind = "effect"` パッケージに配置し、`effect`・補助型（精緻型 `type`/`struct`/`enum`）・`effect` 型に対する C 実装操作（`OperationDecl`）・プラットフォーム C 側のみへ露出する `extern C { ... }` ブロックを宣言する。C 実装操作は `effect` 型にのみ宣言できる。
+- **エフェクト定義ファイル（`.effect.bt`）**: `kind = "effect"` パッケージに配置し、`effect`・補助型（精緻型 `type` / `fnshape` / `struct` / `enum`）・`effect` 型に対する C 実装操作（`OperationDecl`）・プラットフォーム C 側のみへ露出する `extern C { ... }` ブロックを宣言する。C 実装操作は `effect` 型にのみ宣言できる。
 - **プラットフォーム定義ファイル（`.platform.bt`）**: `kind = "platform"` パッケージに配置し、依存するエフェクトパッケージを `use` して `entry fn` のみを宣言する。
 
 ```ebnf
 SourceFile     = [ PlatformClause newline ] { UseDecl newline } { SourceDecl newline } .
 HeaderFile     = [ PlatformClause newline ] { TypeParamDecl newline } { UseDecl newline } { HeaderDecl newline } .
 TypeParamDecl  = "param" TypeName .
-SourceDecl     = RefinedTypeDecl | StructDecl | EnumDecl | FunctionDecl | MethodDecl | TestDecl .
+SourceDecl     = RefinedTypeDecl | FnShapeDecl | StructDecl | EnumDecl | FunctionDecl | MethodDecl | TestDecl .
 TestDecl       = ( "test" | "smoke" ) string_lit Block
                | "trap" string_lit "," string_lit Block .
 AssertStmt     = "assert" Expression [ "," Expression ] .
-HeaderDecl     = RefinedTypeDecl | HeaderStructDecl | HeaderEnumDecl | FuncSigDecl | MethodSigDecl .
+HeaderDecl     = RefinedTypeDecl | FnShapeDecl | HeaderStructDecl | HeaderEnumDecl | FuncSigDecl | MethodSigDecl .
 FuncSigDecl    = "fn" identifier Signature [ newline ContractList ] .
 PlatformClause = "platform" PlatformName .
 PlatformName   = identifier .
@@ -694,7 +696,7 @@ UseArgList     = UseArg { "," UseArg } [ "," ] .
 UseArg         = identifier "=" Type .
 PlatformFile   = { UseDecl newline } { EntryDecl newline } .
 EffectFile     = { EffectItem newline } .
-EffectItem     = EffectDecl | RefinedTypeDecl | StructDecl | EnumDecl | OperationDecl | ExternCDecl .
+EffectItem     = EffectDecl | RefinedTypeDecl | FnShapeDecl | StructDecl | EnumDecl | OperationDecl | ExternCDecl .
 ExternCDecl    = "extern" "C" "{" raw_c_code "}" .
 ```
 
