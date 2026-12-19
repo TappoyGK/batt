@@ -260,8 +260,10 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
         self->#push_scope()
         if !s.pattern.bind_name.eq("_") {
             let mut bd: i64 = 0
+            let mut wd: i64 = 0
             if type_contains_arena_ref(self->types[0:self->type_cnt], target.typ) {
                 bd = target.depth
+                wd = target.write_depth
             }
             self->#declare_var(s.pattern.pos, VarInfo {
                 name: s.pattern.bind_name,
@@ -270,7 +272,7 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
                 is_param: false,
                 decl_depth: self->arena_depth,
                 val_depth: bd,
-                write_depth: bd,
+                write_depth: wd,
                 scope_level: self->scope_level,
             })
             if self->has_err {
@@ -353,8 +355,10 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
         }
         if vi.has_payload && !pat.bind_name.eq("_") {
             let mut bd: i64 = 0
+            let mut wd: i64 = 0
             if type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) {
                 bd = target.depth
+                wd = target.write_depth
             }
             self->#declare_var(pat.pos, VarInfo {
                 name: pat.bind_name,
@@ -363,7 +367,7 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
                 is_param: false,
                 decl_depth: self->arena_depth,
                 val_depth: bd,
-                write_depth: bd,
+                write_depth: wd,
                 scope_level: self->scope_level,
             })
             if self->has_err {
@@ -438,7 +442,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                     self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
                     return empty_expr_res()
                 }
-                return expr_res(nt.fields[fidx].typ, true, xr.depth)
+                return expr_res(nt.fields[fidx].typ, true, xr.write_depth)
             }
             let base: ExprRes = self->#check_lvalue_expr(sel.x)
             if self->has_err { return empty_expr_res() }
@@ -460,7 +464,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
                 return empty_expr_res()
             }
-            return expr_res(nt.fields[fidx].typ, true, base.depth)
+            return expr_res(nt.fields[fidx].typ, true, base.write_depth)
         }
         ast.Expr.Index(ix) => {
             let xr: ExprRes = self->#check_expr(ix.x)
@@ -553,8 +557,10 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
         }
         if !s.pattern.bind_name.eq("_") {
             let mut vd: i64 = 0
+            let mut wd: i64 = 0
             if type_contains_arena_ref(self->types[0:self->type_cnt], final_t) {
                 vd = target.depth
+                wd = target.write_depth
             }
             self->#declare_var(s.pattern.pos, VarInfo {
                 name: s.pattern.bind_name,
@@ -563,7 +569,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                 is_param: false,
                 decl_depth: self->arena_depth,
                 val_depth: vd,
-                write_depth: vd,
+                write_depth: wd,
                 scope_level: self->scope_level,
             })
         }
@@ -712,8 +718,10 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                 self->#push_scope()
                 if vi.has_payload && !ep0.bind_name.eq("_") {
                     let mut bd: i64 = 0
+                    let mut wd: i64 = 0
                     if type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) {
                         bd = target.depth
+                        wd = target.write_depth
                     }
                     self->#declare_var(ep0.pos, VarInfo {
                         name: ep0.bind_name,
@@ -722,7 +730,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                         is_param: false,
                         decl_depth: self->arena_depth,
                         val_depth: bd,
-                        write_depth: bd,
+                        write_depth: wd,
                         scope_level: self->scope_level,
                     })
                 }
@@ -816,8 +824,10 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
 
     if has_bind {
         let mut bd: i64 = 0
+        let mut wd: i64 = 0
         if type_contains_arena_ref(self->types[0:self->type_cnt], bind_typ) {
             bd = target.depth
+            wd = target.write_depth
         }
         self->#declare_var(pat.pos, VarInfo {
             name: pat.bind_name,
@@ -826,7 +836,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
             is_param: false,
             decl_depth: self->arena_depth,
             val_depth: bd,
-            write_depth: bd,
+            write_depth: wd,
             scope_level: self->scope_level,
         })
     }
@@ -888,6 +898,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 ast.AssignTarget.PtrField(pf) => {
                     let mut pt: Type = self->cur_method_self
                     let mut p_depth: i64 = 0
+                    let mut p_wdepth: i64 = 0
                     if pf.ptr_name.eq("self") {
                         if !self->has_method_self {
                             self->#fail(s.pos, "'self' can only be used inside a method")
@@ -904,6 +915,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         }
                         pt = self->vars[vi].typ
                         p_depth = self->vars[vi].val_depth
+                        p_wdepth = self->vars[vi].write_depth
                     }
                     if !pt.is_ptr || !pt.is_mut {
                         self->#fail(s.pos, "cannot assign field through non-mutable pointer type #{type_str(self->types[0:self->type_cnt], pt)}")
@@ -944,7 +956,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                                 self->#fail(s.pos, "slice element assignment type mismatch")
                                 return
                             }
-                            if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > p_depth {
+                            if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > p_wdepth {
                                 self->#fail(s.pos, "cannot store arena-local value into outer pointer field without 'keep'")
                                 return
                             }
@@ -1299,8 +1311,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     self->#push_scope()
                     if vi.has_payload && !pat0.bind_name.eq("_") {
                         let mut bd: i64 = 0
+                        let mut wd: i64 = 0
                         if type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) {
                             bd = target.depth
+                            wd = target.write_depth
                         }
                         self->#declare_var(pat0.pos, VarInfo {
                             name: pat0.bind_name,
@@ -1309,7 +1323,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             is_param: false,
                             decl_depth: self->arena_depth,
                             val_depth: bd,
-                            write_depth: bd,
+                            write_depth: wd,
                             scope_level: self->scope_level,
                         })
                     }

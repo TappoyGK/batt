@@ -1198,4 +1198,35 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
             return outer[0].ptr->val
         }
         """, "cannot pass outer mutable argument containing references into a call inside an 'arena' block")
+
+    expect_sys_err("arena_sub_slice_struct_field_push_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        struct Wrap { s: mut Holder[] }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            arena {
+                let w: Wrap = Wrap { s: outer[0:1] }
+                let _ = w.s.#pop() else { return 1 }
+                w.s.#push(Holder { ptr: new Node { val: 9 } })
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot store arena-local value into outer slice without 'keep'")
+
+    expect_sys_err("arena_sub_slice_ptr_field_index_escape", """
+        platform sys
+        struct Node { val: i64 }
+        struct Holder { ptr: Node* }
+        struct Wrap { s: mut Holder[] }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
+            arena {
+                let wp: mut Wrap* = new Wrap { s: outer[0:1] }
+                wp->s[0] = Holder { ptr: new Node { val: 9 } }
+            }
+            return outer[0].ptr->val
+        }
+        """, "cannot store arena-local value into outer pointer field without 'keep'")
 }
