@@ -142,14 +142,15 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             }
             if found_idx < 0 || self->prog.embeds[found_idx].is_empty {
                 if e.is_bytes {
-                    return eexpr("batt_u8_slice_from_const(arena, nullptr, 0)", out_typ)
+                    return eexpr("batt_empty_u8_slice()", out_typ)
                 }
                 return eexpr("BATT_TEXT(\"\")", out_typ)
             }
-            let sym: text = self->#register_embed_helper(found_idx)
             if e.is_bytes {
-                return eexpr("batt_u8_slice_from_const(arena, #{sym}, sizeof(#{sym}))", out_typ)
+                let hdr_ref: text = self->#register_embed_bytes_helper(found_idx)
+                return eexpr(hdr_ref, out_typ)
             }
+            let sym: text = self->#register_embed_helper(found_idx)
             return eexpr("batt_text_from_bytes(#{sym}, sizeof(#{sym}))", out_typ)
         }
         ast.Expr.Interp(e) => {
@@ -977,7 +978,24 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                 if sel.name.eq("push") {
                     let sk: text = self->prog.types[recv.typ.type_id].slice_key
                     let elem_t: checker.Type = val_t(recv.typ.type_id)
-                    let val_code: text = self->#emit_expr_as(call.pure_args[0].expr, elem_t)
+                    let mut val_code: text = self->#emit_expr_as(call.pure_args[0].expr, elem_t)
+                    if is_refined_type(self->prog.types, elem_t) {
+                        let seq: i64 = self->match_seq
+                        self->match_seq = self->match_seq + 1
+                        let vname: text = "_batt_pv_#{seq}"
+                        let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
+                        let rkey: text = self->prog.types[elem_t.type_id].slice_key
+                        let rname: text = self->prog.types[elem_t.type_id].name
+                        self->pre_stmts->#push_line("#{self->cur_indent}#{fmt_param_decl(elem_ct, vname)} = #{val_code};")
+                        if !self->in_no_contracts_guard {
+                            self->pre_stmts->#push_line("#ifndef BATT_NO_CONTRACTS")
+                        }
+                        self->pre_stmts->#push_line("#{self->cur_indent}_BATT_CONTRACT(_batt_pred_#{rkey}(#{vname}), \"refinement check failed for #{rname}\");")
+                        if !self->in_no_contracts_guard {
+                            self->pre_stmts->#push_line("#endif")
+                        }
+                        val_code = vname
+                    }
                     self->#use_slice_op("mut_push", "BATT_DEFINE_MUT_SLICE_PUSH", recv.typ.type_id)
                     return eexpr("_batt_mut_slice_push_#{sk}(#{recv.code}, #{val_code}, __FILE__, __LINE__)", void_t())
                 }

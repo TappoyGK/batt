@@ -41,6 +41,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         opt_helpers: new [; 16],
         slice_op_helpers: new [; 32],
         embed_helpers: new i64_list.make(),
+        embed_bytes_helpers: new i64_list.make(),
         in_anon_fn: false,
         anon_fn_seq: 0,
         anon_fns: sb.with_cap(256),

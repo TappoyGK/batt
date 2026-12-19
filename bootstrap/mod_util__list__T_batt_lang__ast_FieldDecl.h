@@ -2,43 +2,10 @@
 #include "_batt_plat.h"
 #include "mod_batt_lang__ast.h"
 
-typedef struct batt_m_util__list__T_batt_lang__ast_FieldDecl_Chunk batt_m_util__list__T_batt_lang__ast_FieldDecl_Chunk;
 typedef struct batt_m_util__list__T_batt_lang__ast_FieldDecl_List batt_m_util__list__T_batt_lang__ast_FieldDecl_List;
-typedef struct batt_m_util__list__T_batt_lang__ast_FieldDecl_OptChunk batt_m_util__list__T_batt_lang__ast_FieldDecl_OptChunk;
-typedef struct batt_m_util__list__T_batt_lang__ast_FieldDecl_OptRoChunk batt_m_util__list__T_batt_lang__ast_FieldDecl_OptRoChunk;
-BATT_DECLARE_SLICE(m_util__list__T_batt_lang__ast_FieldDecl_Chunk, batt_m_util__list__T_batt_lang__ast_FieldDecl_Chunk)
 BATT_DECLARE_SLICE(m_util__list__T_batt_lang__ast_FieldDecl_List, batt_m_util__list__T_batt_lang__ast_FieldDecl_List)
-BATT_DECLARE_SLICE(m_util__list__T_batt_lang__ast_FieldDecl_OptChunk, batt_m_util__list__T_batt_lang__ast_FieldDecl_OptChunk)
-BATT_DECLARE_SLICE(m_util__list__T_batt_lang__ast_FieldDecl_OptRoChunk, batt_m_util__list__T_batt_lang__ast_FieldDecl_OptRoChunk)
-typedef enum batt_m_util__list__T_batt_lang__ast_FieldDecl_OptChunk_tag : int32_t {
-    batt_m_util__list__T_batt_lang__ast_FieldDecl_OptChunk_tag_None = 0,
-    batt_m_util__list__T_batt_lang__ast_FieldDecl_OptChunk_tag_Some = 1,
-} batt_m_util__list__T_batt_lang__ast_FieldDecl_OptChunk_tag;
-struct batt_m_util__list__T_batt_lang__ast_FieldDecl_OptChunk {
-    batt_m_util__list__T_batt_lang__ast_FieldDecl_OptChunk_tag tag;
-    union {
-        batt_m_util__list__T_batt_lang__ast_FieldDecl_Chunk *Some;
-    } data;
-};
-typedef enum batt_m_util__list__T_batt_lang__ast_FieldDecl_OptRoChunk_tag : int32_t {
-    batt_m_util__list__T_batt_lang__ast_FieldDecl_OptRoChunk_tag_None = 0,
-    batt_m_util__list__T_batt_lang__ast_FieldDecl_OptRoChunk_tag_Some = 1,
-} batt_m_util__list__T_batt_lang__ast_FieldDecl_OptRoChunk_tag;
-struct batt_m_util__list__T_batt_lang__ast_FieldDecl_OptRoChunk {
-    batt_m_util__list__T_batt_lang__ast_FieldDecl_OptRoChunk_tag tag;
-    union {
-        const batt_m_util__list__T_batt_lang__ast_FieldDecl_Chunk *Some;
-    } data;
-};
-struct batt_m_util__list__T_batt_lang__ast_FieldDecl_Chunk {
-    batt_mut_slice_m_batt_lang__ast_FieldDecl items;
-    batt_m_util__list__T_batt_lang__ast_FieldDecl_OptRoChunk next;
-    batt_m_util__list__T_batt_lang__ast_FieldDecl_OptChunk prev;
-};
 struct batt_m_util__list__T_batt_lang__ast_FieldDecl_List {
-    batt_m_util__list__T_batt_lang__ast_FieldDecl_OptRoChunk head;
-    batt_m_util__list__T_batt_lang__ast_FieldDecl_OptChunk tail;
-    int64_t count;
+    batt_mut_slice_m_batt_lang__ast_FieldDecl data;
 };
 
 extern int64_t batt_m_util__list__T_batt_lang__ast_FieldDecl_List_len(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_FieldDecl_List *self);

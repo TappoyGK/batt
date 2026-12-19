@@ -637,7 +637,7 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         int64_t end = has_hi ? hi : (int64_t)s->len; \
         size_t n = (size_t)(end - lo); \
         batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
-        *h = (batt_slice_hdr_##Name){ .ptr = n == 0 ? s->ptr : s->ptr + (size_t)lo, .len = n, .cap = n }; \
+        *h = (batt_slice_hdr_##Name){ .ptr = n == 0 ? nullptr : s->ptr + (size_t)lo, .len = n, .cap = n }; \
         return h; \
     }
 #define BATT_DEFINE_MUT_SLICE_SUB(Name, ElemC) \
@@ -645,7 +645,7 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         int64_t end = has_hi ? hi : (int64_t)s->len; \
         size_t n = (size_t)(end - lo); \
         batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
-        *h = (batt_slice_hdr_##Name){ .ptr = n == 0 ? s->ptr : s->ptr + (size_t)lo, .len = n, .cap = n }; \
+        *h = (batt_slice_hdr_##Name){ .ptr = n == 0 ? nullptr : s->ptr + (size_t)lo, .len = n, .cap = n }; \
         return h; \
     }
 #define BATT_DEFINE_NEW_SLICE_CAP(Name, ElemC) \
@@ -708,7 +708,7 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         _BATT_ASSERT_AT(lo >= 0 && lo <= end && (size_t)end <= s->len, "slice bounds out of range", file, line); \
         size_t n = (size_t)(end - lo); \
         batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
-        *h = (batt_slice_hdr_##Name){ .ptr = n == 0 ? s->ptr : s->ptr + (size_t)lo, .len = n, .cap = n }; \
+        *h = (batt_slice_hdr_##Name){ .ptr = n == 0 ? nullptr : s->ptr + (size_t)lo, .len = n, .cap = n }; \
         return h; \
     }
 #define BATT_DEFINE_MUT_SLICE_SUB(Name, ElemC) \
@@ -717,12 +717,13 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         _BATT_ASSERT_AT(lo >= 0 && lo <= end && (size_t)end <= s->len, "slice bounds out of range", file, line); \
         size_t n = (size_t)(end - lo); \
         batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
-        *h = (batt_slice_hdr_##Name){ .ptr = n == 0 ? s->ptr : s->ptr + (size_t)lo, .len = n, .cap = n }; \
+        *h = (batt_slice_hdr_##Name){ .ptr = n == 0 ? nullptr : s->ptr + (size_t)lo, .len = n, .cap = n }; \
         return h; \
     }
 #define BATT_DEFINE_NEW_SLICE_CAP(Name, ElemC) \
     static inline batt_mut_slice_##Name _batt_new_slice_cap_##Name(batt_arena *arena, int64_t cap, const char *file, int line) { \
         _BATT_ASSERT_AT(cap >= 0, "slice capacity must be non-negative", file, line); \
+        _BATT_ASSERT_AT((size_t)cap <= SIZE_MAX / sizeof(ElemC), "slice capacity overflow", file, line); \
         batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
         if (cap <= 0) { \
             *h = (batt_slice_hdr_##Name){ .ptr = nullptr, .len = 0, .cap = 0 }; \
@@ -738,6 +739,7 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
 #define BATT_DEFINE_NEW_SLICE_FILL(Name, ElemC) \
     static inline batt_mut_slice_##Name _batt_new_slice_fill_##Name(batt_arena *arena, ElemC init, int64_t len, const char *file, int line) { \
         _BATT_ASSERT_AT(len >= 0, "slice length must be non-negative", file, line); \
+        _BATT_ASSERT_AT((size_t)len <= SIZE_MAX / sizeof(ElemC), "slice length overflow", file, line); \
         batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
         if (len <= 0) { \
             *h = (batt_slice_hdr_##Name){ .ptr = nullptr, .len = 0, .cap = 0 }; \
@@ -816,17 +818,9 @@ static inline batt_text batt_mut_u8_slice_to_text(batt_arena *arena, batt_mut_sl
     return batt_arena_copy_text(arena, s->ptr, s->len);
 }
 
-static inline batt_slice_u8 batt_u8_slice_from_const(batt_arena *arena, const uint8_t *src, size_t len) {
-    batt_slice_hdr_u8 *h = BATT_ARENA_NEW(arena, batt_slice_hdr_u8);
-    if (len == 0) {
-        *h = (batt_slice_hdr_u8){ .ptr = nullptr, .len = 0, .cap = 0 };
-        return h;
-    }
-    uint8_t *p = (uint8_t *)batt_arena_alloc(arena, len, 1);
-    memcpy(p, src, len);
-    batt_arena_record_slice_span(arena, p, len);
-    *h = (batt_slice_hdr_u8){ .ptr = p, .len = len, .cap = len };
-    return h;
+static inline batt_slice_u8 batt_empty_u8_slice() {
+    static const batt_slice_hdr_u8 h = { .ptr = nullptr, .len = 0, .cap = 0 };
+    return &h;
 }
 
 static inline batt_text batt_bool_to_text(bool v) {

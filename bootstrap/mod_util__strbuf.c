@@ -40,7 +40,11 @@ static batt_mut_slice_u8 _batt_keep_mslice_u8(batt_arena *arena, batt_keep_map *
     if (existing_hdr != nullptr) { return (batt_mut_slice_u8)existing_hdr; }
     batt_slice_hdr_u8 *nh = BATT_ARENA_KEEP_NEW(arena, batt_slice_hdr_u8);
     batt_keep_map_put(arena, map, val, 0, nh);
-    if (val->cap == 0 || val->ptr == nullptr || !batt_arena_in_active_lane(arena, val->ptr)) {
+    if (val->cap == 0 || val->ptr == nullptr) {
+        *nh = (batt_slice_hdr_u8){ .ptr = nullptr, .len = 0, .cap = 0 };
+        return nh;
+    }
+    if (!batt_arena_in_active_lane(arena, val->ptr)) {
         *nh = (batt_slice_hdr_u8){ .ptr = val->ptr, .len = val->len, .cap = val->cap };
         return nh;
     }

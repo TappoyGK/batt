@@ -57,6 +57,7 @@ struct Emitter {
     opt_helpers: mut HelperEntry[],
     slice_op_helpers: mut SliceOpEntry[],
     embed_helpers: mut i64_list.List*,
+    embed_bytes_helpers: mut i64_list.List*,
     in_anon_fn: bool,
     anon_fn_seq: i64,
     anon_fns: mut sb.StrBuf*,
@@ -403,18 +404,46 @@ fn Emitter.#register_embed_helper(asset_idx: i64) -> text {
     return "_batt_embed_#{asset_idx}"
 }
 
+fn Emitter.#register_embed_bytes_helper(asset_idx: i64) -> text {
+    let _ = self->#register_embed_helper(asset_idx)
+    for idx in self->embed_bytes_helpers->slice() {
+        if idx == asset_idx {
+            return "&_batt_embed_hdr_#{asset_idx}"
+        }
+    }
+    self->embed_bytes_helpers->#push(asset_idx)
+    return "&_batt_embed_hdr_#{asset_idx}"
+}
+
 fn Emitter.#emit_embed_helpers(b: mut sb.StrBuf*) {
     let helpers: i64[] = self->embed_helpers->slice()
     if helpers.is_empty() {
         return
     }
+    let bytes_helpers: i64[] = self->embed_bytes_helpers->slice()
     for idx in helpers {
+        let mut is_bytes: bool = false
+        for bidx in bytes_helpers {
+            if bidx == idx {
+                is_bytes = true
+                break
+            }
+        }
         let bundle_name: text = self->prog.embeds[idx].bundle_name
-        b->#push_line("""
-            static const uint8_t _batt_embed_#{idx}[] = {
-            #embed "embeds/#{bundle_name}"
-            };
-            """)
+        if is_bytes {
+            b->#push_line("""
+                static uint8_t _batt_embed_#{idx}[] = {
+                #embed "embeds/#{bundle_name}"
+                };
+                static const batt_slice_hdr_u8 _batt_embed_hdr_#{idx} = { .ptr = _batt_embed_#{idx}, .len = sizeof(_batt_embed_#{idx}), .cap = sizeof(_batt_embed_#{idx}) };
+                """)
+        } else {
+            b->#push_line("""
+                static const uint8_t _batt_embed_#{idx}[] = {
+                #embed "embeds/#{bundle_name}"
+                };
+                """)
+        }
     }
     b->#push_byte('\n')
 }
@@ -590,7 +619,11 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
                     if (existing_hdr != nullptr) { return (#{ct})existing_hdr; }
                     #{hdr_ct} *nh = BATT_ARENA_KEEP_NEW(arena, #{hdr_ct});
                     batt_keep_map_put(arena, map, val, 0, nh);
-                    if (val->cap == 0 || val->ptr == nullptr || !batt_arena_in_active_lane(arena, val->ptr)) {
+                    if (val->cap == 0 || val->ptr == nullptr) {
+                        *nh = (#{hdr_ct}){ .ptr = nullptr, .len = 0, .cap = 0 };
+                        return nh;
+                    }
+                    if (!batt_arena_in_active_lane(arena, val->ptr)) {
                         *nh = (#{hdr_ct}){ .ptr = val->ptr, .len = val->len, .cap = val->cap };
                         return nh;
                     }

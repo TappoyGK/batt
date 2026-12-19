@@ -34,8 +34,8 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 | `fnshape F(...) -> R` | `typedef <R の C 型> (*<C名>)(batt_arena *, ...);` | キャプチャなしの関数ポインタ型（`.effect.bt` では `batt_<eff>_<F>`） |
 | `T*` | `const <T の C 型> *` | 読み取り専用ポインタ |
 | `mut T*` | `<T の C 型> *` | 更新可能ポインタ |
-| `T[]` | `typedef struct { const <T の C 型> *ptr; size_t len; } batt_slice_<T>;` | 読み取り専用スライス |
-| `mut T[]` | `typedef struct { <T の C 型> *ptr; size_t len; } batt_mut_slice_<T>;` | 更新可能スライス |
+| `T[]` | `typedef const batt_slice_hdr_<T> *batt_slice_<T>;`（`struct batt_slice_hdr_<T> { <T の C 型> *ptr; size_t len; size_t cap; }`） | 読み取り専用スライス（ポインタ表現） |
+| `mut T[]` | `typedef batt_slice_hdr_<T> *batt_mut_slice_<T>;` | 更新可能スライス（`T[]` と同一ヘッダへの非 `const` ポインタ） |
 
 ### ダブルバッファアリーナ（`batt_arena`）
 
@@ -99,7 +99,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 - **内部関数**: メイン `.p.bt` 内の非入口関数は `static` とし、`batt_fn_<name>(batt_arena *arena, ...)` として生成する。
 - **エフェクト分離子**: 仮引数・実引数の `;` は C23 側では通常の引数区切り `,` として展開する。
 - **`keep` のグラフ保存コピー**: `batt_arena_in_active_lane` により現在の子アリーナフレーム内に確保されたポインタ・スライス・`text` のみを親レーンへコピーし、親レーンや静的領域の参照はコピーせずそのまま保持する。コピー中は子レーン上に確保する一時フォワーディングテーブル（`batt_keep_map`）で `旧アドレス → 新アドレス` を記録することで、循環参照・共有参照（DAG）・親レーンとの共有をすべて維持したまま `keep` する。
-- **安全性検査（境界・範囲・オーバーフロー・ゼロ除算）**: 添字アクセス（`a[i]`・`a[i] = v`）、部分スライス（`a[s:e]`・`text[s:e]`）、`text.byte`、`i64.to_u8`、長さ指定確保（`new [init; len]`）、および `i64` / `u8` の算術演算（`+` `-` `*` `/` `%`、単項 `-` のオーバーフローとゼロ除算）では、既定で実行時検査を行い、違反時は呼び出し元の `.bt` の位置とメッセージを標準エラー出力へ出して `abort()` する。明示的に `--unchecked`（`-DBATT_UNCHECKED`）を指定した場合のみこれらを無効化できる（`--no-contracts` 指定時も残る）。
+- **安全性検査（境界・範囲・オーバーフロー・ゼロ除算）**: 添字アクセス（`a[i]`・`a[i] = v`）、部分スライス（`a[s:e]`・`text[s:e]`）、`text.byte`、`i64.to_u8`、長さ・容量指定確保（`new [init; len]`・`new [; cap]` の非負およびバイト長乗算オーバーフロー検査）、`mut T[]` の `#push` 容量検査（`len < cap`）、および `i64` / `u8` の算術演算（`+` `-` `*` `/` `%`、単項 `-` のオーバーフローとゼロ除算）では、既定で実行時検査を行い、違反時は呼び出し元の `.bt` の位置とメッセージを標準エラー出力へ出して `abort()` する。明示的に `--unchecked`（`-DBATT_UNCHECKED`）を指定した場合のみこれらを無効化できる（`--no-contracts` 指定時も残る）。
 - **契約（`requires` / `ensures`）および精緻型（`where`）の実行時検査**: すべて `#ifndef BATT_NO_CONTRACTS` 内に生成し、既定ビルドでは実行時に検査して違反時は元の `.bt` / `.p.bt` / `.h.bt` / `.ph.bt` / `.platform.bt` / `.effect.bt` の位置とメッセージを標準エラー出力へ出して `abort()` する。`--no-contracts`（`-DBATT_NO_CONTRACTS`）または `--unchecked`（`-DBATT_UNCHECKED`）指定時は単に検査コードを生成・実行しないだけとし、Clang への最適化仮定（`assume` 等）には使わない。
   - 呼び出し側ラッパー（`_batt_call_fn_*`・`_batt_call_*`）および入口関数（`entry fn`）の入口では、`requires` および精緻型仮引数の `where` 述語を検査する（呼び出し元の位置と宣言位置を出力）。
   - 精緻型を期待する位置（`let`・代入・構造体構築・`new`・`return`）では `where` 述語を検査する。

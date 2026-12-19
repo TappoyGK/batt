@@ -2,43 +2,10 @@
 #include "_batt_plat.h"
 #include "mod_batt_lang__loader.h"
 
-typedef struct batt_m_util__list__T_batt_lang__loader_LoadedEffect_Chunk batt_m_util__list__T_batt_lang__loader_LoadedEffect_Chunk;
 typedef struct batt_m_util__list__T_batt_lang__loader_LoadedEffect_List batt_m_util__list__T_batt_lang__loader_LoadedEffect_List;
-typedef struct batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptChunk batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptChunk;
-typedef struct batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptRoChunk batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptRoChunk;
-BATT_DECLARE_SLICE(m_util__list__T_batt_lang__loader_LoadedEffect_Chunk, batt_m_util__list__T_batt_lang__loader_LoadedEffect_Chunk)
 BATT_DECLARE_SLICE(m_util__list__T_batt_lang__loader_LoadedEffect_List, batt_m_util__list__T_batt_lang__loader_LoadedEffect_List)
-BATT_DECLARE_SLICE(m_util__list__T_batt_lang__loader_LoadedEffect_OptChunk, batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptChunk)
-BATT_DECLARE_SLICE(m_util__list__T_batt_lang__loader_LoadedEffect_OptRoChunk, batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptRoChunk)
-typedef enum batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptChunk_tag : int32_t {
-    batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptChunk_tag_None = 0,
-    batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptChunk_tag_Some = 1,
-} batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptChunk_tag;
-struct batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptChunk {
-    batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptChunk_tag tag;
-    union {
-        batt_m_util__list__T_batt_lang__loader_LoadedEffect_Chunk *Some;
-    } data;
-};
-typedef enum batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptRoChunk_tag : int32_t {
-    batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptRoChunk_tag_None = 0,
-    batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptRoChunk_tag_Some = 1,
-} batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptRoChunk_tag;
-struct batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptRoChunk {
-    batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptRoChunk_tag tag;
-    union {
-        const batt_m_util__list__T_batt_lang__loader_LoadedEffect_Chunk *Some;
-    } data;
-};
-struct batt_m_util__list__T_batt_lang__loader_LoadedEffect_Chunk {
-    batt_mut_slice_m_batt_lang__loader_LoadedEffect items;
-    batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptRoChunk next;
-    batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptChunk prev;
-};
 struct batt_m_util__list__T_batt_lang__loader_LoadedEffect_List {
-    batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptRoChunk head;
-    batt_m_util__list__T_batt_lang__loader_LoadedEffect_OptChunk tail;
-    int64_t count;
+    batt_mut_slice_m_batt_lang__loader_LoadedEffect data;
 };
 
 extern int64_t batt_m_util__list__T_batt_lang__loader_LoadedEffect_List_len(batt_arena *arena, const batt_m_util__list__T_batt_lang__loader_LoadedEffect_List *self);

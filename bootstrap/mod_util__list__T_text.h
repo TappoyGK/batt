@@ -1,43 +1,10 @@
 #pragma once
 #include "_batt_plat.h"
 
-typedef struct batt_m_util__list__T_text_Chunk batt_m_util__list__T_text_Chunk;
 typedef struct batt_m_util__list__T_text_List batt_m_util__list__T_text_List;
-typedef struct batt_m_util__list__T_text_OptChunk batt_m_util__list__T_text_OptChunk;
-typedef struct batt_m_util__list__T_text_OptRoChunk batt_m_util__list__T_text_OptRoChunk;
-BATT_DECLARE_SLICE(m_util__list__T_text_Chunk, batt_m_util__list__T_text_Chunk)
 BATT_DECLARE_SLICE(m_util__list__T_text_List, batt_m_util__list__T_text_List)
-BATT_DECLARE_SLICE(m_util__list__T_text_OptChunk, batt_m_util__list__T_text_OptChunk)
-BATT_DECLARE_SLICE(m_util__list__T_text_OptRoChunk, batt_m_util__list__T_text_OptRoChunk)
-typedef enum batt_m_util__list__T_text_OptChunk_tag : int32_t {
-    batt_m_util__list__T_text_OptChunk_tag_None = 0,
-    batt_m_util__list__T_text_OptChunk_tag_Some = 1,
-} batt_m_util__list__T_text_OptChunk_tag;
-struct batt_m_util__list__T_text_OptChunk {
-    batt_m_util__list__T_text_OptChunk_tag tag;
-    union {
-        batt_m_util__list__T_text_Chunk *Some;
-    } data;
-};
-typedef enum batt_m_util__list__T_text_OptRoChunk_tag : int32_t {
-    batt_m_util__list__T_text_OptRoChunk_tag_None = 0,
-    batt_m_util__list__T_text_OptRoChunk_tag_Some = 1,
-} batt_m_util__list__T_text_OptRoChunk_tag;
-struct batt_m_util__list__T_text_OptRoChunk {
-    batt_m_util__list__T_text_OptRoChunk_tag tag;
-    union {
-        const batt_m_util__list__T_text_Chunk *Some;
-    } data;
-};
-struct batt_m_util__list__T_text_Chunk {
-    batt_mut_slice_text items;
-    batt_m_util__list__T_text_OptRoChunk next;
-    batt_m_util__list__T_text_OptChunk prev;
-};
 struct batt_m_util__list__T_text_List {
-    batt_m_util__list__T_text_OptRoChunk head;
-    batt_m_util__list__T_text_OptChunk tail;
-    int64_t count;
+    batt_mut_slice_text data;
 };
 
 extern int64_t batt_m_util__list__T_text_List_len(batt_arena *arena, const batt_m_util__list__T_text_List *self);

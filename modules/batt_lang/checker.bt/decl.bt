@@ -689,7 +689,7 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
         if !p.name.eq("_") {
             self->#declare_var(p.pos, VarInfo {
                 name: p.name, typ: sig.effect_params[i], is_mut: false, is_param: true,
-                decl_depth: 0, val_depth: 0, scope_level: 1,
+                decl_depth: 0, val_depth: 0, write_depth: 0, scope_level: 1,
             })
         }
     }
@@ -697,7 +697,7 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
         if !p.name.eq("_") {
             self->#declare_var(p.pos, VarInfo {
                 name: p.name, typ: sig.pure_params[j], is_mut: false, is_param: true,
-                decl_depth: 0, val_depth: 0, scope_level: 1,
+                decl_depth: 0, val_depth: 0, write_depth: 0, scope_level: 1,
             })
         }
     }

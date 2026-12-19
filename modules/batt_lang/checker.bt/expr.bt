@@ -7,15 +7,20 @@ struct ExprRes {
     typ: Type,
     is_mut: bool,
     depth: i64,
+    write_depth: i64,
     is_opt: bool,
 }
 
 fn empty_expr_res() -> ExprRes {
-    return ExprRes { typ: void_type(), is_mut: false, depth: 0, is_opt: false }
+    return ExprRes { typ: void_type(), is_mut: false, depth: 0, write_depth: 0, is_opt: false }
 }
 
 fn expr_res(typ: Type, is_mut: bool, depth: i64) -> ExprRes {
-    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, is_opt: false }
+    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: depth, is_opt: false }
+}
+
+fn expr_res_wd(typ: Type, is_mut: bool, depth: i64, write_depth: i64) -> ExprRes {
+    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: write_depth, is_opt: false }
 }
 
 fn Checker.#read_only_view(pos: diag.Pos, t: Type) -> Type {
@@ -51,7 +56,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
             }
             if let vi = self->lookup_var(e.name) {
                 let v: VarInfo = self->vars[vi]
-                return expr_res(v.typ, v.is_mut, v.val_depth)
+                return expr_res_wd(v.typ, v.is_mut, v.val_depth, v.write_depth)
             }
             if let fid = self->find_cur_func(e.name) {
                 self->#record_test_call_edge(fid)
@@ -211,7 +216,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     d = rr.depth
                 }
             }
-            return ExprRes { typ: res_t, is_mut: false, depth: d, is_opt: rr.is_opt }
+            return ExprRes { typ: res_t, is_mut: false, depth: d, write_depth: d, is_opt: rr.is_opt }
         }
         ast.Expr.Deref(e) => {
             let r: ExprRes = self->#check_expr(e.expr)
@@ -451,7 +456,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     self->#fail(e.pos, "slice sub-slicing is not allowed inside a contract")
                     return empty_expr_res()
                 }
-                return expr_res(xr.typ, false, self->arena_depth)
+                return expr_res_wd(xr.typ, false, self->arena_depth, xr.write_depth)
             }
             return expr_res(xr.typ, false, xr.depth)
         }
@@ -469,6 +474,8 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
             }
             let seen: mut bool[] = new [false; nt.fields.len()]
             let mut max_d: i64 = 0
+            let mut has_mut_f: bool = false
+            let mut min_wd: i64 = self->arena_depth
             for fi in e.fields {
                 let fidx = find_field(nt, fi.name) else {
                     self->#fail(fi.pos, "struct '#{nt.name}' has no field '#{fi.name}'")
@@ -489,6 +496,10 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                 if type_contains_arena_ref(self->types[0:self->type_cnt], ft) && vr.depth > max_d {
                     max_d = vr.depth
                 }
+                if type_contains_mut_ref(self->types[0:self->type_cnt], ft) && (!has_mut_f || vr.write_depth < min_wd) {
+                    min_wd = vr.write_depth
+                    has_mut_f = true
+                }
             }
             for k, f in nt.fields {
                 if !seen[k] {
@@ -496,7 +507,11 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     return empty_expr_res()
                 }
             }
-            return expr_res(value_type(tid), false, max_d)
+            let mut wd: i64 = max_d
+            if has_mut_f {
+                wd = min_wd
+            }
+            return expr_res_wd(value_type(tid), false, max_d, wd)
         }
         ast.Expr.Binary(e) => {
             return self->#check_binary_expr(e)
@@ -559,6 +574,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
                 is_param: true,
                 decl_depth: 0,
                 val_depth: 0,
+                write_depth: 0,
                 scope_level: self->scope_level,
             })
             if !self->has_err {
@@ -576,6 +592,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
                 is_param: true,
                 decl_depth: 0,
                 val_depth: 0,
+                write_depth: 0,
                 scope_level: self->scope_level,
             })
         }
@@ -874,7 +891,7 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig) {
             self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types[0:self->type_cnt], r.typ)}, want #{type_str(self->types[0:self->type_cnt], pt)}")
             return
         }
-        if self->arena_depth > 0 && needs_hash && r.depth < self->arena_depth && type_contains_arena_ref(self->types[0:self->type_cnt], value_type(pt.type_id)) {
+        if self->arena_depth > 0 && needs_hash && r.write_depth < self->arena_depth && type_contains_arena_ref(self->types[0:self->type_cnt], value_type(pt.type_id)) {
             self->#fail(arg.pos, "cannot pass outer mutable argument containing references into a call inside an 'arena' block")
             return
         }
@@ -950,7 +967,7 @@ fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee
     if type_contains_arena_ref(self->types[0:self->type_cnt], sig.return_type) {
         d = self->arena_depth
     }
-    return ExprRes { typ: sig.return_type, is_mut: false, depth: d, is_opt: sig.can_be_none }
+    return ExprRes { typ: sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: sig.can_be_none }
 }
 
 fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
@@ -978,7 +995,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             if type_contains_arena_ref(self->types[0:self->type_cnt], fi.sig.return_type) {
                 d = self->arena_depth
             }
-            return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, is_opt: fi.sig.can_be_none }
+            return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: fi.sig.can_be_none }
         }
         ast.Expr.Selector(sel) => {
             // 1. Module function call: mod.fn(...) or Enum.Variant(...) or mod.Enum.Variant(...)
@@ -1010,7 +1027,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                                 if type_contains_arena_ref(self->types[0:self->type_cnt], fi.sig.return_type) {
                                     d = self->arena_depth
                                 }
-                                return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, is_opt: fi.sig.can_be_none }
+                                return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: fi.sig.can_be_none }
                             }
                             let mut tid: i64 = self->find_local_declared_type(id.name) or -1
                             if tid < 0 && self->cur_allow_platform {
@@ -1092,7 +1109,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         self->#fail(call.pure_args[0].pos, "slice .#push() argument type mismatch: got #{type_str(self->types[0:self->type_cnt], vr.typ)}, want #{type_str(self->types[0:self->type_cnt], elem_t)}")
                         return empty_expr_res()
                     }
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && vr.depth > recv.depth {
+                    if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && vr.depth > recv.write_depth {
                         self->#fail(call.pure_args[0].pos, "cannot store arena-local value into outer slice without 'keep'")
                         return empty_expr_res()
                     }
@@ -1120,7 +1137,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) {
                         d = recv.depth
                     }
-                    return ExprRes { typ: elem_t, is_mut: false, depth: d, is_opt: true }
+                    return ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: d, is_opt: true }
                 }
                 if sel.name.eq("is_empty") && !sel.mutate {
                     if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
@@ -1143,7 +1160,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) {
                         d = recv.depth
                     }
-                    return ExprRes { typ: elem_t, is_mut: false, depth: d, is_opt: true }
+                    return ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: d, is_opt: true }
                 }
                 if sel.name.eq("to_text") && !sel.mutate && self->types[underlying_id(self->types[0:self->type_cnt], recv.typ.type_id)].kind == TypeKind.U8 {
                     if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
@@ -1277,7 +1294,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             if type_contains_arena_ref(self->types[0:self->type_cnt], op.sig.return_type) {
                 d = self->arena_depth
             }
-            return ExprRes { typ: op.sig.return_type, is_mut: false, depth: d, is_opt: op.sig.can_be_none }
+            return ExprRes { typ: op.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: op.sig.can_be_none }
         }
         _ => {
             let cr: ExprRes = self->#check_expr(call.callee)

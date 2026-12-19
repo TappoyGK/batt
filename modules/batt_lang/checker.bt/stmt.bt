@@ -155,6 +155,7 @@ fn Checker.#check_func_body(fid: i64)
                 is_param: true,
                 decl_depth: 0,
                 val_depth: 0,
+                write_depth: 0,
                 scope_level: 1,
             })
             self->#add_eff_param(p.name, p.pos)
@@ -169,6 +170,7 @@ fn Checker.#check_func_body(fid: i64)
                 is_param: true,
                 decl_depth: 0,
                 val_depth: 0,
+                write_depth: 0,
                 scope_level: 1,
             })
         }
@@ -268,6 +270,7 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
                 is_param: false,
                 decl_depth: self->arena_depth,
                 val_depth: bd,
+                write_depth: bd,
                 scope_level: self->scope_level,
             })
             if self->has_err {
@@ -360,6 +363,7 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
                 is_param: false,
                 decl_depth: self->arena_depth,
                 val_depth: bd,
+                write_depth: bd,
                 scope_level: self->scope_level,
             })
             if self->has_err {
@@ -472,7 +476,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(ast.expr_pos(*ix.index), "slice index must be i64")
                 return empty_expr_res()
             }
-            return expr_res(value_type(xr.typ.type_id), true, xr.depth)
+            return expr_res(value_type(xr.typ.type_id), true, xr.write_depth)
         }
         ast.Expr.Deref(de) => {
             let xr: ExprRes = self->#check_expr(de.expr)
@@ -486,7 +490,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(de.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' outside module '#{self->types[du].module_name}'")
                 return empty_expr_res()
             }
-            return expr_res(value_type(xr.typ.type_id), true, xr.depth)
+            return expr_res(value_type(xr.typ.type_id), true, xr.write_depth)
         }
         _ => {
             self->#fail(ast.expr_pos(*e), "invalid assignment target")
@@ -559,6 +563,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                 is_param: false,
                 decl_depth: self->arena_depth,
                 val_depth: vd,
+                write_depth: vd,
                 scope_level: self->scope_level,
             })
         }
@@ -717,6 +722,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                         is_param: false,
                         decl_depth: self->arena_depth,
                         val_depth: bd,
+                        write_depth: bd,
                         scope_level: self->scope_level,
                     })
                 }
@@ -820,6 +826,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
             is_param: false,
             decl_depth: self->arena_depth,
             val_depth: bd,
+            write_depth: bd,
             scope_level: self->scope_level,
         })
     }
@@ -859,8 +866,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             }
             if !s.name.eq("_") {
                 let mut vd: i64 = val.depth
+                let mut wd: i64 = val.write_depth
                 if !type_contains_arena_ref(self->types[0:self->type_cnt], final_t) {
                     vd = 0
+                    wd = 0
                 }
                 self->#declare_var(s.pos, VarInfo {
                     name: s.name,
@@ -869,6 +878,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     is_param: false,
                     decl_depth: self->arena_depth,
                     val_depth: vd,
+                    write_depth: wd,
                     scope_level: self->scope_level,
                 })
             }
@@ -981,7 +991,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         self->#fail(s.pos, "slice element assignment type mismatch")
                         return
                     }
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > v.val_depth {
+                    if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > v.write_depth {
                         self->#fail(s.pos, "cannot store arena-local value into outer slice without 'keep'")
                         return
                     }
@@ -1054,10 +1064,14 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             self->#fail(s.pos, "cannot assign arena-local value to outer variable '#{root}' without 'keep'")
                             return
                         }
-                        if val_r.depth > v.val_depth {
+                        if val_r.depth > v.val_depth || val_r.write_depth < v.write_depth {
+                            let mut nvd: i64 = v.val_depth
+                            if val_r.depth > nvd { nvd = val_r.depth }
+                            let mut nwd: i64 = v.write_depth
+                            if val_r.write_depth < nwd { nwd = val_r.write_depth }
                             self->vars[vi] = VarInfo {
                                 name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param,
-                                decl_depth: v.decl_depth, val_depth: val_r.depth, scope_level: v.scope_level,
+                                decl_depth: v.decl_depth, val_depth: nvd, write_depth: nwd, scope_level: v.scope_level,
                             }
                         }
                     }
@@ -1155,6 +1169,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     is_param: false,
                     decl_depth: self->arena_depth,
                     val_depth: 0,
+                    write_depth: 0,
                     scope_level: self->scope_level,
                 })
             }
@@ -1166,6 +1181,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     is_param: false,
                     decl_depth: self->arena_depth,
                     val_depth: val_depth,
+                    write_depth: val_depth,
                     scope_level: self->scope_level,
                 })
             }
@@ -1293,6 +1309,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             is_param: false,
                             decl_depth: self->arena_depth,
                             val_depth: bd,
+                            write_depth: bd,
                             scope_level: self->scope_level,
                         })
                     }

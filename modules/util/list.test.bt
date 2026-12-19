@@ -1,5 +1,6 @@
 use list(T = i64) as i64_list
 use list(T = text) as text_list
+use list(T = i64_list.List) as list_list
 
 fn assert_i64_slice_sum(xs: i64[], want: i64) {
     let mut sum: i64 = 0
@@ -61,4 +62,13 @@ test "list: chunked push and pop across chunk boundaries" {
     assert xs.slice().is_empty()
     xs.#push(999)
     assert xs.len() == 1 && xs.slice()[0] == 999
+}
+
+test "list: supports struct containing mutable reference" {
+    let mut ls: list_list.List = list_list.make()
+    let mut inner: i64_list.List = i64_list.make()
+    inner.#push(42)
+    ls.#push(#inner)
+    assert ls.len() == 1
+    assert ls.slice().len() == 1
 }

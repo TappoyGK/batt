@@ -1,25 +1,7 @@
 param T
 
-sealed enum OptChunk {
-    None,
-    Some(mut Chunk*),
-}
-
-sealed enum OptRoChunk {
-    None,
-    Some(Chunk*),
-}
-
-sealed struct Chunk {
-    items: mut T[],
-    next: OptRoChunk,
-    prev: OptChunk,
-}
-
 sealed struct List {
-    head: OptRoChunk,
-    tail: OptChunk,
-    count: i64,
+    data: mut T[],
 }
 
 fn List.len() -> i64

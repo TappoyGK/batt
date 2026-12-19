@@ -1,59 +1,28 @@
 impl fn make() -> List {
+    let empty: mut T[] = new []
     return List {
-        head: OptRoChunk.None,
-        tail: OptChunk.None,
-        count: 0,
+        data: empty,
     }
 }
 
 impl fn List.#push(v: T) {
-    if let OptChunk.Some(t) = self->tail {
-        if t->items.len() < t->items.cap() {
-            t->items.#push(v)
-            self->count = self->count + 1
-            return
+    if self->data.len() == self->data.cap() {
+        let mut next_cap: i64 = 16
+        if self->data.cap() > 0 {
+            next_cap = self->data.cap() * 2
         }
-    }
-    let items: mut T[] = new [; 16]
-    items.#push(v)
-    let nc: mut Chunk* = new Chunk {
-        items: items,
-        next: OptRoChunk.None,
-        prev: self->tail,
-    }
-    match self->tail {
-        OptChunk.Some(t) => {
-            t->next = OptRoChunk.Some(nc)
+        let next: mut T[] = new [; next_cap]
+        for prev in self->data {
+            next.#push(prev)
         }
-        OptChunk.None => {
-            self->head = OptRoChunk.Some(nc)
-        }
+        self->data = next
     }
-    self->tail = OptChunk.Some(#nc)
-    self->count = self->count + 1
+    self->data.#push(v)
 }
 
 impl fn List.#pop() -> T {
-    let OptChunk.Some(t) = self->tail else {
-        // unreachable due to requires self->len() > 0
-        let empty: mut T[] = new [; 0]
-        return empty[0]
-    }
-    let v = t->items.#pop() else {
-        let empty: mut T[] = new [; 0]
-        return empty[0]
-    }
-    self->count = self->count - 1
-    if t->items.is_empty() {
-        self->tail = t->prev
-        match self->tail {
-            OptChunk.Some(p) => {
-                p->next = OptRoChunk.None
-            }
-            OptChunk.None => {
-                self->head = OptRoChunk.None
-            }
-        }
+    let v = self->data.#pop() else {
+        return self->data[0]
     }
     return v
 }
@@ -63,20 +32,9 @@ impl fn List.#drop() {
 }
 
 impl fn List.len() -> i64 {
-    return self->count
+    return self->data.len()
 }
 
 impl fn List.slice() -> T[] {
-    let out: mut T[] = new [; self->count]
-    let mut cur: OptRoChunk = self->head
-    while true {
-        let OptRoChunk.Some(c) = cur else {
-            break
-        }
-        for v in c->items {
-            out.#push(v)
-        }
-        cur = c->next
-    }
-    return out
+    return self->data
 }
