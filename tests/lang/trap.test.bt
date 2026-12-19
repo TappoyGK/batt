@@ -1,0 +1,84 @@
+use mathmod
+
+fn positive(n: i64) -> i64
+    requires n > 0
+{
+    return n
+}
+
+enum R {
+    Ok(i64),
+    Err(i64),
+}
+
+fn is_ok(r: R) -> bool {
+    match r {
+        R.Ok(_) => { return true }
+        R.Err(_) => { return false }
+    }
+}
+
+fn bad_ensures() -> R
+    ensures is_ok(result)
+{
+    let R.Ok(x) = R.Err(1)?
+    return R.Ok(x)
+}
+
+type Pos = i64 where self > 0
+
+enum A {
+    Ok(i64),
+    Err(i64),
+}
+
+enum B {
+    Ok(i64),
+    Err(Pos),
+}
+
+fn bad_refinement() -> B {
+    let A.Ok(x) = A.Err(-5)?
+    return B.Ok(x)
+}
+
+fnshape BinOp(a: i64, b: i64) -> i64
+
+fn local_checked_sub(a: i64, b: i64) -> i64
+    requires a >= b
+{
+    return a - b
+}
+
+trap "trap: requires contract violation", "requires failed: positive" {
+    let _ = positive(-1)
+}
+
+trap "trap: ensures violation on ? early return", "ensures failed" {
+    let _ = bad_ensures()
+}
+
+trap "trap: refinement violation on cross-enum ?", "refinement failed" {
+    let _ = bad_refinement()
+}
+
+trap "trap: slice index out of bounds", "slice index out of bounds" {
+    let xs: i64[] = new [10, 20]
+    let _ = xs[5]
+}
+
+trap "trap: division by zero", "division by zero" {
+    let mut z: i64 = 1
+    z = z - 1
+    let _ = 10 / z
+}
+
+trap "trap: fn value preserves requires contract", "requires failed: local_checked_sub" {
+    let f: BinOp = local_checked_sub
+    let _ = f(2, 5)
+}
+
+trap "trap: module fn value preserves requires contract", "requires failed: checked_div" {
+    let f: BinOp = mathmod.checked_div
+    let _ = f(20, 0)
+}

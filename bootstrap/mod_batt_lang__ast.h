@@ -67,6 +67,11 @@ typedef struct batt_m_batt_lang__ast_CallExpr batt_m_batt_lang__ast_CallExpr;
 typedef struct batt_m_batt_lang__ast_EmbedExpr batt_m_batt_lang__ast_EmbedExpr;
 typedef struct batt_m_batt_lang__ast_AnonFnExpr batt_m_batt_lang__ast_AnonFnExpr;
 typedef struct batt_m_batt_lang__ast_OptTypeExpr batt_m_batt_lang__ast_OptTypeExpr;
+typedef enum batt_m_batt_lang__ast_TestKind : int32_t {
+    batt_m_batt_lang__ast_TestKind_Test = 0,
+    batt_m_batt_lang__ast_TestKind_Smoke = 1,
+    batt_m_batt_lang__ast_TestKind_Trap = 2,
+} batt_m_batt_lang__ast_TestKind;
 typedef struct batt_m_batt_lang__ast_EffectItem batt_m_batt_lang__ast_EffectItem;
 typedef struct batt_m_batt_lang__ast_AssignTarget batt_m_batt_lang__ast_AssignTarget;
 typedef struct batt_m_batt_lang__ast_ElseBranch batt_m_batt_lang__ast_ElseBranch;
@@ -137,6 +142,7 @@ BATT_DECLARE_SLICE(m_batt_lang__ast_CallExpr, batt_m_batt_lang__ast_CallExpr)
 BATT_DECLARE_SLICE(m_batt_lang__ast_EmbedExpr, batt_m_batt_lang__ast_EmbedExpr)
 BATT_DECLARE_SLICE(m_batt_lang__ast_AnonFnExpr, batt_m_batt_lang__ast_AnonFnExpr)
 BATT_DECLARE_SLICE(m_batt_lang__ast_OptTypeExpr, batt_m_batt_lang__ast_OptTypeExpr)
+BATT_DECLARE_SLICE(m_batt_lang__ast_TestKind, batt_m_batt_lang__ast_TestKind)
 BATT_DECLARE_SLICE(m_batt_lang__ast_EffectItem, batt_m_batt_lang__ast_EffectItem)
 BATT_DECLARE_SLICE(m_batt_lang__ast_AssignTarget, batt_m_batt_lang__ast_AssignTarget)
 BATT_DECLARE_SLICE(m_batt_lang__ast_ElseBranch, batt_m_batt_lang__ast_ElseBranch)
@@ -219,8 +225,9 @@ struct batt_m_batt_lang__ast_HeaderFile {
 };
 struct batt_m_batt_lang__ast_TestDecl {
     batt_m_util__diag_Pos pos;
-    bool is_smoke;
+    batt_m_batt_lang__ast_TestKind kind;
     batt_text name;
+    batt_text expect_msg;
     const batt_m_batt_lang__ast_Block *body;
 };
 struct batt_m_batt_lang__ast_SourceFile {

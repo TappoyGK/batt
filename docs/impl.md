@@ -31,6 +31,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 | `enum E { V = n, ... }` | `typedef enum <C名> : int32_t { <C名>_V = n, ... } <C名>;` | 整数列挙型。C23 の固定基礎型（`int32_t`）を用いる |
 | `enum E { A(T), B, ... }` | `typedef struct <C名> { <C名>_tag tag; union { ... } data; } <C名>;` | タグ付き列挙型（ADT）。タグは `int32_t` 基礎型付き `enum` |
 | `type R = Base where ...` | `typedef <Base の C 型> <C名>;` | 基底型と同一レイアウト（実行時コストゼロ） |
+| `fnshape F(...) -> R` | `typedef <R の C 型> (*<C名>)(batt_arena *, ...);` | キャプチャなしの関数ポインタ型（`.effect.bt` では `batt_<eff>_<F>`） |
 | `T*` | `const <T の C 型> *` | 読み取り専用ポインタ |
 | `mut T*` | `<T の C 型> *` | 更新可能ポインタ |
 | `T[]` | `typedef struct { const <T の C 型> *ptr; size_t len; } batt_slice_<T>;` | 読み取り専用スライス |
@@ -99,6 +100,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
   - 精緻型を期待する位置（`let`・代入・構造体構築・`new`・`return`）では `where` 述語を検査する。
   - `return` の直前では戻り値を一時変数 `_batt_result` に評価し、`ensures` を検査する。エフェクト操作の `ensures` および精緻型戻り値の `where` 述語も呼び出し後に検査する。
 - **ソース位置情報（`#line`）**: `build`・`run` で生成する C23 ソースおよび共通ヘッダには `#line` ディレクティブを出力する（関数の先頭、各文、`requires` / `ensures` / `where` には元の Batt ファイルの位置を、自動生成した補助関数には `<batt generated>`、ランタイムには `<batt runtime>` を出力する）。`emit` の出力には `#line` を入れない。
+- **単体テストランナー（`batt test`）**: 対象パッケージの `*.test.bt` から生成されるテストランナー（`test_main.c`）は各 `test` / `smoke` / `trap` ケースを独立した `fork()` / `waitpid()` 子プロセスと新規 `batt_arena` 上で実行する。`trap` では `pipe()` で子プロセスの `stderr` を回収し、`SIGABRT` 終了かつ期待文字列の部分一致を検証する（正常終了・`SIGSEGV` 等別シグナル・メッセージ不一致はすべて FAIL）。`batt test` では `--no-contracts` および `--unchecked` を受け付けない。
 
 ## バックエンド
 

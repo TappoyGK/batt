@@ -154,6 +154,9 @@ batt_text batt_m_batt_lang__token_kind_name(batt_arena *, batt_m_batt_lang__toke
         case batt_m_batt_lang__token_Kind_Smoke: {
             return BATT_TEXT("smoke");
         }
+        case batt_m_batt_lang__token_Kind_Trap: {
+            return BATT_TEXT("trap");
+        }
         case batt_m_batt_lang__token_Kind_Assert: {
             return BATT_TEXT("assert");
         }
@@ -347,6 +350,9 @@ batt_m_batt_lang__token_Kind batt_m_batt_lang__token_lookup_ident(batt_arena *, 
     }
     if (batt_text_eq(s, BATT_TEXT("test"))) {
         return batt_m_batt_lang__token_Kind_Test;
+    }
+    if (batt_text_eq(s, BATT_TEXT("trap"))) {
+        return batt_m_batt_lang__token_Kind_Trap;
     }
     if (batt_text_eq(s, BATT_TEXT("true"))) {
         return batt_m_batt_lang__token_Kind_True;

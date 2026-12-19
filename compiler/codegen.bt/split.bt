@@ -184,6 +184,8 @@ fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
     self->cur_ret_type = fi.sig.return_type
     self->arena_marks = new text_list.make(16, "")
     self->loop_arena_depths = new i64_list.make(16, 0)
+    self->match_seq = 0
+    self->arena_seq = 0
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
 
@@ -622,11 +624,15 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
 
 impl fn emit_test_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> text {
     let b: mut sb.StrBuf* = sb.with_cap(8192)
-    b->#push_line("#include <errno.h>")
-    b->#push_line("#include <stdio.h>")
-    b->#push_line("#include <stdlib.h>")
-    b->#push_line("#include <unistd.h>")
-    b->#push_line("#include <sys/wait.h>")
+    b->#push_line('''
+        #include <errno.h>
+        #include <signal.h>
+        #include <stdio.h>
+        #include <stdlib.h>
+        #include <string.h>
+        #include <unistd.h>
+        #include <sys/wait.h>
+        ''')
     b->#push_text("#include ")
     b->#push_byte('"')
     b->#push_c_escaped(plat_header)
@@ -643,67 +649,34 @@ impl fn emit_test_main_source(prog: checker.CheckedProgram, plat_header: text, e
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt test runner>")
 
-    b->#push_line("typedef struct {")
-    b->#push_line("    bool is_smoke;")
-    b->#push_line("    const char *name;")
-    b->#push_line("    const char *file;")
-    b->#push_line("    int64_t line;")
-    b->#push_line("    void (*fn)(batt_arena *);")
-    b->#push_line("} batt_test_case;")
-    b->#push_byte('\n')
-    b->#push_line("static const batt_test_case batt_tests[] = {")
+    b->#push_line('''
+        typedef struct {
+            int32_t kind;
+            const char *name;
+            const char *expect_msg;
+            const char *file;
+            int64_t line;
+            void (*fn)(batt_arena *);
+        } batt_test_case;
+
+        static const batt_test_case batt_tests[] = {
+        ''')
     for ti in prog.tests {
-        let mut sm: text = "false"
-        if ti.is_smoke {
-            sm = "true"
+        let mut kind_num: i64 = 0
+        match ti.kind {
+            ast.TestKind.Test => { kind_num = 0 }
+            ast.TestKind.Smoke => { kind_num = 1 }
+            ast.TestKind.Trap => { kind_num = 2 }
         }
-        b->#push_text("    { #{sm}, \"")
+        b->#push_text("    { #{kind_num}, \"")
         b->#push_c_escaped(ti.name)
+        b->#push_text("\", \"")
+        b->#push_c_escaped(ti.expect_msg)
         b->#push_text("\", \"")
         b->#push_c_escaped(ti.file)
         b->#push_line("\", INT64_C(#{ti.line}), #{ti.cname} },")
     }
-    b->#push_line("};")
-    b->#push_byte('\n')
-    b->#push_line("int main() {")
-    b->#push_line("    size_t n = sizeof(batt_tests) / sizeof(batt_tests[0]);")
-    b->#push_line("    size_t passed = 0;")
-    b->#push_line("    size_t failed = 0;")
-    b->#push_line("    for (size_t i = 0; i < n; i++) {")
-    b->#push_line("        const batt_test_case tc = batt_tests[i];")
-    b->#push_line("        const char *kind = tc.is_smoke ? \"smoke\" : \"test\";")
-    b->#push_line("        fflush(stdout);")
-    b->#push_line("        fflush(stderr);")
-    b->#push_line("        pid_t pid = fork();")
-    b->#push_line("        if (pid < 0) {")
-    b->#push_line("            fprintf(stderr, \"error: fork failed\\n\");")
-    b->#push_line("            return 1;")
-    b->#push_line("        }")
-    b->#push_line("        if (pid == 0) {")
-    b->#push_line("            batt_arena arena = batt_arena_init_growable(65536);")
-    b->#push_line("            tc.fn(&arena);")
-    b->#push_line("            batt_arena_destroy(&arena);")
-    b->#push_line("            _exit(0);")
-    b->#push_line("        }")
-    b->#push_line("        int status = 0;")
-    b->#push_line("        pid_t w = -1;")
-    b->#push_line("        do {")
-    b->#push_line("            w = waitpid(pid, &status, 0);")
-    b->#push_line("        } while (w < 0 && errno == EINTR);")
-    b->#push_line("        if (w < 0) {")
-    b->#push_line("            fprintf(stderr, \"error: waitpid failed\\n\");")
-    b->#push_line("            return 1;")
-    b->#push_line("        }")
-    b->#push_line("        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {")
-    b->#push_line("            printf(\"  PASS [%-5s] %s\\n\", kind, tc.name);")
-    b->#push_line("            passed++;")
-    b->#push_line("        } else {")
-    b->#push_line("            printf(\"  FAIL [%-5s] %s (%s:%lld)\\n\", kind, tc.name, tc.file, (long long)tc.line);")
-    b->#push_line("            failed++;")
-    b->#push_line("        }")
-    b->#push_line("    }")
-    b->#push_line("    printf(\"\\nSummary: %zu passed, %zu failed\\n\", passed, failed);")
-    b->#push_line("    return failed == 0 ? 0 : 1;")
-    b->#push_line("}")
+    b->#push_line("};\n")
+    b->#push_text(embed "assets/test_runner.c" as text)
     return b->to_text()
 }

@@ -133,10 +133,17 @@ struct HeaderFile {
     func_sigs: FuncSigDecl[],
 }
 
+enum TestKind {
+    Test = 0,
+    Smoke = 1,
+    Trap = 2,
+}
+
 struct TestDecl {
     pos: diag.Pos,
-    is_smoke: bool,
+    kind: TestKind,
     name: text,
+    expect_msg: text,
     body: Block*,
 }
 

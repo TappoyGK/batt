@@ -566,6 +566,8 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     let saved_arena_marks: mut text_list.List* = self->arena_marks
     let saved_loop_depths: mut i64_list.List* = self->loop_arena_depths
     let saved_indent: text = self->cur_indent
+    let saved_match_seq: i64 = self->match_seq
+    let saved_arena_seq: i64 = self->arena_seq
 
     let dummy_sv: ScopeVar = ScopeVar { name: "", typ: void_t(), scope_level: 0 }
     self->vars = new [dummy_sv; 32]
@@ -576,6 +578,8 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     self->arena_marks = new text_list.make(16, "")
     self->loop_arena_depths = new i64_list.make(16, 0)
     self->cur_indent = "    "
+    self->match_seq = 0
+    self->arena_seq = 0
 
     self->#setup_param_scope(af.sig, rsig)
     let body_b: mut sb.StrBuf* = sb.with_cap(256)
@@ -593,6 +597,8 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     self->arena_marks = saved_arena_marks
     self->loop_arena_depths = saved_loop_depths
     self->cur_indent = saved_indent
+    self->match_seq = saved_match_seq
+    self->arena_seq = saved_arena_seq
 
     let use_arena: bool = uses_c_ident(body_str, "arena")
     let body_nc: text = strip_contract_lines(body_str)
