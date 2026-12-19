@@ -43,8 +43,10 @@ impl fn app_main(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, _: mut
         cli->#eprintln("error: failed to resolve cwd")
         return 1
     }
-    let fs.PathResult.Ok(work) = fs->#mkdir_temp("batt_tests_") else {
-        cli->#eprintln("error: failed to create temp work dir")
+    let work: text = sb.path_join(root, "tmp/e2e_work_#{proc->pid()}")
+    let _ = fs->#remove_all(work)
+    let fs.IoStatus.Ok = fs->#mkdir_all(work) else {
+        cli->#eprintln("error: failed to create work dir: #{work}")
         return 1
     }
 

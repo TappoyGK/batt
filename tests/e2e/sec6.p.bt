@@ -131,53 +131,36 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     for f in s1_c->slice() { all_c->#push(f) }
     for f in impl_c->slice() { all_c->#push(f) }
 
-    // Spawn 3 strict clang warning checks + clang-tidy + 2 cppcheck runs in parallel
+    // Spawn 3 strict clang warning checks + 2 cppcheck runs + pure-batt clang-tidy worker pool in parallel
     let h_w1: i64 = proc->#spawn(build_clang_argv("", s1_out, s1_c->slice()))
     let h_w2: i64 = proc->#spawn(build_clang_argv("-DBATT_NO_CONTRACTS", s1_out, s1_c->slice()))
     let h_w3: i64 = proc->#spawn(build_clang_argv("-DBATT_UNCHECKED", s1_out, s1_c->slice()))
 
-    let jobs_str: text = sb.i64_to_text(proc->cpu_count())
-    let ct_bin: text = find_clang_tidy(#fs, #proc;)
-    let mut h_ct: i64 = -1
-    if ct_bin.len() > 0 {
-        let ct_cmd: mut sb.StrBuf* = sb.with_cap(1024)
-        ct_cmd->#push_text("printf '%s\\n'")
-        for f in all_c->slice() {
-            ct_cmd->#push_text(" '")
-            ct_cmd->#push_text(f)
-            ct_cmd->#push_byte('\'')
-        }
-        ct_cmd->#push_text(" | xargs -P ")
-        ct_cmd->#push_text(jobs_str)
-        ct_cmd->#push_text(" -I {} '")
-        ct_cmd->#push_text(ct_bin)
-        ct_cmd->#push_text("' --config-file='")
-        ct_cmd->#push_text(sb.path_join(ctx->root, ".clang-tidy"))
-        ct_cmd->#push_text("' {} -- -std=c23 -I '")
-        ct_cmd->#push_text(s1_out)
-        ct_cmd->#push_text("'")
-        h_ct = proc->#spawn(new ["sh", "-c", ct_cmd->to_text()])
-    }
-
+    let jobs: i64 = proc->cpu_count()
+    let jobs_str: text = sb.i64_to_text(jobs)
     let cc_which: proc.ProcOutput = proc->#exec(new ["which", "cppcheck"])
     let mut h_cc1: i64 = -1
     let mut h_cc2: i64 = -1
+    let mut remaining: i64 = 3
     if cc_which.exit_code == 0 {
         h_cc1 = proc->#spawn(build_cppcheck_argv(jobs_str, "warning,performance,portability", "", s1_out, all_c->slice()))
         h_cc2 = proc->#spawn(build_cppcheck_argv(jobs_str, "style", "--suppress=unusedStructMember", s1_out, impl_c->slice()))
+        remaining = remaining + 2
     }
 
-    // Wait for strict clang checks
-    let w1: proc.ProcOutput = proc->#wait(h_w1)
-    let w2: proc.ProcOutput = proc->#wait(h_w2)
-    let w3: proc.ProcOutput = proc->#wait(h_w3)
-    if w1.exit_code == 0 && w2.exit_code == 0 && w3.exit_code == 0 {
-        ctx->#pass(#cli; "generated C23 strict zero warnings")
-    } else {
-        ctx->#fail(#cli; "generated C23 strict zero warnings", "#{w1.err}#{w2.err}#{w3.err}")
+    let ct_bin: text = find_clang_tidy(#fs, #proc;)
+    let ct_cfg: text = sb.path_join(ctx->root, ".clang-tidy")
+    let ct_files: text[] = all_c->slice()
+    let mut next_ct: i64 = 0
+    if ct_bin.len() > 0 {
+        while next_ct < ct_files.len() && next_ct < jobs {
+            let _ = proc->#spawn(new [ct_bin, "--config-file=#{ct_cfg}", ct_files[next_ct], "--", "-std=c23", "-I", s1_out])
+            next_ct = next_ct + 1
+            remaining = remaining + 1
+        }
     }
 
-    // C23 hygiene check
+    // C23 hygiene check (runs in parent while children are running)
     let mut grep_argv: text_list.List = text_list.make(all_c->len() + s1_h->len() + 4, "")
     grep_argv.#push("grep")
     grep_argv.#push("-En")
@@ -185,34 +168,61 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     for f in all_c->slice() { grep_argv.#push(f) }
     for f in s1_h->slice() { grep_argv.#push(f) }
     let hyg: proc.ProcOutput = proc->#exec(grep_argv.slice())
+
+    // Wait for all spawned jobs via wait_any (refilling clang-tidy workers as they finish)
+    let mut w_ok: bool = true
+    let mut w_err: text = ""
+    let mut cc_ok: bool = h_cc1 >= 0 && h_cc2 >= 0
+    let mut cc_err: text = ""
+    let mut ct_ok: bool = ct_bin.len() > 0
+    let mut ct_err: text = ""
+    while remaining > 0 {
+        let wr: proc.WaitResult = proc->#wait_any()
+        remaining = remaining - 1
+        if wr.handle == h_w1 || wr.handle == h_w2 || wr.handle == h_w3 {
+            if wr.output.exit_code != 0 {
+                w_ok = false
+                w_err = "#{w_err}#{wr.output.err}"
+            }
+        } else if wr.handle == h_cc1 || wr.handle == h_cc2 {
+            if wr.output.exit_code != 0 {
+                cc_ok = false
+                cc_err = "#{cc_err}#{wr.output.err}"
+            }
+        } else {
+            if wr.output.exit_code != 0 {
+                ct_ok = false
+                ct_err = "#{ct_err}#{wr.output.out}#{wr.output.err}"
+            }
+            if next_ct < ct_files.len() {
+                let _ = proc->#spawn(new [ct_bin, "--config-file=#{ct_cfg}", ct_files[next_ct], "--", "-std=c23", "-I", s1_out])
+                next_ct = next_ct + 1
+                remaining = remaining + 1
+            }
+        }
+    }
+
+    if w_ok {
+        ctx->#pass(#cli; "generated C23 strict zero warnings")
+    } else {
+        ctx->#fail(#cli; "generated C23 strict zero warnings", w_err)
+    }
+
     if hyg.exit_code != 0 {
         ctx->#pass(#cli; "generated C23 hygiene (zero (void), NULL, _Alignof, stdbool.h, maybe_unused)")
     } else {
         ctx->#fail(#cli; "generated C23 hygiene (legacy C99/C11 idiom or maybe_unused found)", hyg.out)
     }
 
-    // Wait for clang-tidy
-    if h_ct >= 0 {
-        let ct: proc.ProcOutput = proc->#wait(h_ct)
-        if ct.exit_code == 0 {
-            ctx->#pass(#cli; "generated C23 clang-tidy (zero warnings)")
-        } else {
-            ctx->#fail(#cli; "generated C23 clang-tidy", "#{ct.out}#{ct.err}")
-        }
+    if ct_ok {
+        ctx->#pass(#cli; "generated C23 clang-tidy (zero warnings)")
     } else {
-        ctx->#fail(#cli; "generated C23 clang-tidy", "clang-tidy not found")
+        ctx->#fail(#cli; "generated C23 clang-tidy", ct_err)
     }
 
-    // Wait for cppcheck
-    if h_cc1 >= 0 && h_cc2 >= 0 {
-        let cc1: proc.ProcOutput = proc->#wait(h_cc1)
-        let cc2: proc.ProcOutput = proc->#wait(h_cc2)
-        if cc1.exit_code == 0 && cc2.exit_code == 0 {
-            ctx->#pass(#cli; "generated C23 cppcheck (zero warnings)")
-        } else {
-            ctx->#fail(#cli; "generated C23 cppcheck", "#{cc1.err}#{cc2.err}")
-        }
+    if cc_ok {
+        ctx->#pass(#cli; "generated C23 cppcheck (zero warnings)")
     } else {
-        ctx->#fail(#cli; "generated C23 cppcheck", "cppcheck not found")
+        ctx->#fail(#cli; "generated C23 cppcheck", cc_err)
     }
 }

@@ -13,6 +13,8 @@ struct WaitResult {
 
 fn Proc.#exec(argv: text[]) -> ProcOutput
     requires argv.len() > 0
+fn Proc.#exec_env(argv: text[], envs: text[]) -> ProcOutput
+    requires argv.len() > 0
 fn Proc.#run_passthrough(argv: text[]) -> i64
     requires argv.len() > 0
 fn Proc.cpu_count() -> i64
@@ -20,6 +22,8 @@ fn Proc.cpu_count() -> i64
 fn Proc.pid() -> i64
     ensures result > 0
 fn Proc.#spawn(argv: text[]) -> i64
+    requires argv.len() > 0
+fn Proc.#spawn_env(argv: text[], envs: text[]) -> i64
     requires argv.len() > 0
 fn Proc.#wait(handle: i64) -> ProcOutput
     requires handle >= 0

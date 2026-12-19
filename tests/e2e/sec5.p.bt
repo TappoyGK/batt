@@ -165,14 +165,14 @@ impl fn run_sec5(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
         }
         ''')
     let _ = ctx->#run_batt(#proc; new ["emit", "-o", opq_out, opq_pkg])
-    let fs.ReadResult.Ok(mod_box_h) = fs->#read_file(sb.path_join(opq_out, "mod_box.h")) else {
+    if let fs.ReadResult.Ok(mod_box_h) = fs->#read_file(sb.path_join(opq_out, "mod_box.h")) {
+        ctx->#assert_contains(#cli; "opaque C header forward decl", mod_box_h, "typedef struct batt_m_box_Counter batt_m_box_Counter;")
+        ctx->#assert_contains(#cli; "opaque int enum C header forward decl", mod_box_h, "typedef enum batt_m_box_Code : int32_t batt_m_box_Code;")
+        ctx->#assert_not_contains(#cli; "opaque C header hides fields", mod_box_h, "int64_t cur;")
+        ctx->#assert_not_contains(#cli; "opaque int enum C header hides enumerators", mod_box_h, "batt_m_box_Code_Ok")
+    } else {
         ctx->#fail(#cli; "opaque C header read", "failed to read mod_box.h")
-        return
     }
-    ctx->#assert_contains(#cli; "opaque C header forward decl", mod_box_h, "typedef struct batt_m_box_Counter batt_m_box_Counter;")
-    ctx->#assert_contains(#cli; "opaque int enum C header forward decl", mod_box_h, "typedef enum batt_m_box_Code : int32_t batt_m_box_Code;")
-    ctx->#assert_not_contains(#cli; "opaque C header hides fields", mod_box_h, "int64_t cur;")
-    ctx->#assert_not_contains(#cli; "opaque int enum C header hides enumerators", mod_box_h, "batt_m_box_Code_Ok")
 
     // Verify --unchecked build of compiler itself works
     let batt_uc: text = sb.path_join(ctx->work, "batt_unchecked")
@@ -188,7 +188,7 @@ impl fn run_sec5(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     // Parallel C compilation (-j 4 and -j 1) from cold caches, concurrent builds, and -j validation
     let par_cache: text = sb.path_join(ctx->work, "par_cache")
     let loc_par: text = sb.path_join(ctx->work, "loc_par")
-    let par_b: proc.ProcOutput = proc->#exec(new ["env", "BATT_CACHE_DIR=#{par_cache}", ctx->batt, "build", "-j", "4", "-o", loc_par, loc_dir])
+    let par_b: proc.ProcOutput = proc->#exec_env(new [ctx->batt, "build", "-j", "4", "-o", loc_par, loc_dir], new ["BATT_CACHE_DIR=#{par_cache}"])
     if par_b.exit_code == 0 {
         ctx->#pass(#cli; "parallel build (-j 4) cold cache")
     } else {
@@ -199,7 +199,7 @@ impl fn run_sec5(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
 
     let seq_cache: text = sb.path_join(ctx->work, "seq_cache")
     let loc_seq: text = sb.path_join(ctx->work, "loc_seq")
-    let seq_b: proc.ProcOutput = proc->#exec(new ["env", "BATT_CACHE_DIR=#{seq_cache}", ctx->batt, "build", "-j", "1", "-o", loc_seq, loc_dir])
+    let seq_b: proc.ProcOutput = proc->#exec_env(new [ctx->batt, "build", "-j", "1", "-o", loc_seq, loc_dir], new ["BATT_CACHE_DIR=#{seq_cache}"])
     if seq_b.exit_code == 0 {
         ctx->#pass(#cli; "sequential build (-j 1) cold cache")
     } else {
@@ -210,8 +210,9 @@ impl fn run_sec5(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     let shared_cache: text = sb.path_join(ctx->work, "shared_cache")
     let loc_c1: text = sb.path_join(ctx->work, "loc_conc1")
     let loc_c2: text = sb.path_join(ctx->work, "loc_conc2")
-    let h_c1: i64 = proc->#spawn(new ["env", "BATT_CACHE_DIR=#{shared_cache}", ctx->batt, "build", "-j", "4", "-o", loc_c1, loc_dir])
-    let h_c2: i64 = proc->#spawn(new ["env", "BATT_CACHE_DIR=#{shared_cache}", ctx->batt, "build", "-j", "4", "-o", loc_c2, loc_dir])
+    let shared_env: text[] = new ["BATT_CACHE_DIR=#{shared_cache}"]
+    let h_c1: i64 = proc->#spawn_env(new [ctx->batt, "build", "-j", "4", "-o", loc_c1, loc_dir], shared_env)
+    let h_c2: i64 = proc->#spawn_env(new [ctx->batt, "build", "-j", "4", "-o", loc_c2, loc_dir], shared_env)
     let r_c1: proc.ProcOutput = proc->#wait(h_c1)
     let r_c2: proc.ProcOutput = proc->#wait(h_c2)
     if r_c1.exit_code == 0 && r_c2.exit_code == 0 {

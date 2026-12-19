@@ -14,10 +14,12 @@ typedef struct batt_proc_WaitResult {
 } batt_proc_WaitResult;
 BATT_DEFINE_SLICE(e_proc_WaitResult, batt_proc_WaitResult)
 batt_proc_ProcOutput batt_proc_Proc_exec(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv);
+batt_proc_ProcOutput batt_proc_Proc_exec_env(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, batt_slice_text envs);
 int64_t batt_proc_Proc_run_passthrough(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv);
 int64_t batt_proc_Proc_cpu_count(batt_arena *arena, const batt_proc_Proc *self);
 int64_t batt_proc_Proc_pid(batt_arena *arena, const batt_proc_Proc *self);
 int64_t batt_proc_Proc_spawn(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv);
+int64_t batt_proc_Proc_spawn_env(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, batt_slice_text envs);
 batt_proc_ProcOutput batt_proc_Proc_wait(batt_arena *arena, batt_proc_Proc *self, int64_t handle);
 batt_proc_WaitResult batt_proc_Proc_wait_any(batt_arena *arena, batt_proc_Proc *self);
 
