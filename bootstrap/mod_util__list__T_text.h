@@ -18,9 +18,9 @@ struct batt_m_util__list__T_text_OptChunk {
     } data;
 };
 struct batt_m_util__list__T_text_Chunk {
-    batt_mut_slice_text items;
-    batt_m_util__list__T_text_OptChunk prev;
-    batt_m_util__list__T_text_OptChunk next;
+    batt_mut_slice_text data;
+    batt_m_util__list__T_text_OptChunk prev_chunk;
+    batt_m_util__list__T_text_OptChunk next_chunk;
 };
 struct batt_m_util__list__T_text_List {
     batt_m_util__list__T_text_OptChunk head;
@@ -31,11 +31,24 @@ BATT_DEFINE_SLICE_OPS(m_util__list__T_text_Chunk, batt_m_util__list__T_text_Chun
 BATT_DEFINE_SLICE_OPS(m_util__list__T_text_List, batt_m_util__list__T_text_List)
 BATT_DEFINE_SLICE_OPS(m_util__list__T_text_OptChunk, batt_m_util__list__T_text_OptChunk)
 
+#ifndef _BATT_OPT_ptr_m_util__list__T_text_Chunk
+#define _BATT_OPT_ptr_m_util__list__T_text_Chunk
+typedef struct batt_opt_ptr_m_util__list__T_text_Chunk { bool ok; const batt_m_util__list__T_text_Chunk *value; } batt_opt_ptr_m_util__list__T_text_Chunk;
+#endif
+#ifndef _BATT_OPT_ptr_text
+#define _BATT_OPT_ptr_text
+typedef struct batt_opt_ptr_text { bool ok; const batt_text *value; } batt_opt_ptr_text;
+#endif
+
 extern int64_t batt_m_util__list__T_text_List_len(batt_arena *arena, const batt_m_util__list__T_text_List *self);
 extern batt_m_util__list__T_text_List batt_m_util__list__T_text_make(batt_arena *arena);
 extern void batt_m_util__list__T_text_List_push(batt_arena *arena, batt_m_util__list__T_text_List *self, batt_text v);
 extern batt_text batt_m_util__list__T_text_List_pop(batt_arena *arena, batt_m_util__list__T_text_List *self);
 extern void batt_m_util__list__T_text_List_drop(batt_arena *arena, batt_m_util__list__T_text_List *self);
+extern batt_opt_ptr_m_util__list__T_text_Chunk batt_m_util__list__T_text_List_first_chunk(batt_arena *arena, const batt_m_util__list__T_text_List *self);
+extern batt_opt_ptr_text batt_m_util__list__T_text_List_last(batt_arena *arena, const batt_m_util__list__T_text_List *self);
+extern batt_slice_text batt_m_util__list__T_text_Chunk_items(batt_arena *arena, const batt_m_util__list__T_text_Chunk *self);
+extern batt_opt_ptr_m_util__list__T_text_Chunk batt_m_util__list__T_text_Chunk_next(batt_arena *arena, const batt_m_util__list__T_text_Chunk *self);
 extern batt_slice_text batt_m_util__list__T_text_List_slice(batt_arena *arena, const batt_m_util__list__T_text_List *self);
 
 #ifdef BATT_NO_CONTRACTS

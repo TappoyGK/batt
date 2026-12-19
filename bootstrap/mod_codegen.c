@@ -106,6 +106,15 @@ BATT_DEFINE_OPT(m_codegen_FormattedParams, batt_m_codegen_FormattedParams)
 BATT_DEFINE_OPT(m_codegen_EmittedExpr, batt_m_codegen_EmittedExpr)
 BATT_DEFINE_OPT(m_codegen_EmittedPlace, batt_m_codegen_EmittedPlace)
 
+#ifndef _BATT_OPT_ptr_m_util__list__T_i64_Chunk
+#define _BATT_OPT_ptr_m_util__list__T_i64_Chunk
+typedef struct batt_opt_ptr_m_util__list__T_i64_Chunk { bool ok; const batt_m_util__list__T_i64_Chunk *value; } batt_opt_ptr_m_util__list__T_i64_Chunk;
+#endif
+#ifndef _BATT_OPT_ptr_i64
+#define _BATT_OPT_ptr_i64
+typedef struct batt_opt_ptr_i64 { bool ok; const int64_t *value; } batt_opt_ptr_i64;
+#endif
+
 BATT_DEFINE_MUT_SLICE_PTR(m_codegen_ScopeVar, batt_m_codegen_ScopeVar)
 BATT_DEFINE_MUT_SLICE_POP(m_codegen_ScopeVar, batt_m_codegen_ScopeVar)
 BATT_DEFINE_NEW_SLICE_CAP(m_codegen_ScopeVar, batt_m_codegen_ScopeVar)
@@ -159,6 +168,7 @@ static batt_text batt_m_codegen_Emitter_register_opt_helper(batt_arena *arena, b
 static void batt_m_codegen_Emitter_emit_opt_helpers(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__strbuf_StrBuf *b);
 static void batt_m_codegen_Emitter_use_local_slice_op(batt_arena *arena, batt_m_codegen_Emitter *self, batt_text macro_name, int64_t tid);
 static void batt_m_codegen_Emitter_emit_local_slice_ops(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__strbuf_StrBuf *b);
+static bool batt_m_codegen_fn_i64_list_contains(batt_arena *arena, const batt_m_util__list__T_i64_List *xs, int64_t target);
 static batt_text batt_m_codegen_Emitter_register_embed_helper(batt_arena *arena, batt_m_codegen_Emitter *self, int64_t asset_idx);
 static batt_text batt_m_codegen_Emitter_register_embed_bytes_helper(batt_arena *arena, batt_m_codegen_Emitter *self, int64_t asset_idx);
 static void batt_m_codegen_Emitter_emit_embed_helpers(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__strbuf_StrBuf *b);
@@ -1657,15 +1667,35 @@ static void batt_m_codegen_Emitter_emit_local_slice_ops(batt_arena *arena, batt_
     batt_m_util__strbuf_StrBuf_push_byte(arena, b, (uint8_t)10);
 }
 
-static batt_text batt_m_codegen_Emitter_register_embed_helper(batt_arena *arena, batt_m_codegen_Emitter *self, int64_t asset_idx) {
-    {
-        batt_slice_i64 _batt_it_0 = batt_m_util__list__T_i64_List_slice(arena, self->embed_helpers);
-        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
-            int64_t idx = _batt_it_0->ptr[_batt_i_0];
-            if (idx == asset_idx) {
-                return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_embed_"), batt_i64_to_text(arena, asset_idx) }, 2);
+static bool batt_m_codegen_fn_i64_list_contains(batt_arena *arena, const batt_m_util__list__T_i64_List *xs, int64_t target) {
+    batt_opt_ptr_m_util__list__T_i64_Chunk _batt_m_0 = batt_m_util__list__T_i64_List_first_chunk(arena, xs);
+    if (!_batt_m_0.ok) {
+        return false;
+    }
+    const batt_m_util__list__T_i64_Chunk *cur = _batt_m_0.value;
+    while (true) {
+        {
+            batt_slice_i64 _batt_it_1 = batt_m_util__list__T_i64_Chunk_items(arena, cur);
+            for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+                int64_t v = _batt_it_1->ptr[_batt_i_1];
+                if (v == target) {
+                    return true;
+                }
             }
         }
+        batt_opt_ptr_m_util__list__T_i64_Chunk _batt_m_2 = batt_m_util__list__T_i64_Chunk_next(arena, cur);
+        if (!_batt_m_2.ok) {
+            return false;
+        }
+        const batt_m_util__list__T_i64_Chunk *nxt = _batt_m_2.value;
+        cur = nxt;
+    }
+    return false;
+}
+
+static batt_text batt_m_codegen_Emitter_register_embed_helper(batt_arena *arena, batt_m_codegen_Emitter *self, int64_t asset_idx) {
+    if (batt_m_codegen_fn_i64_list_contains(arena, self->embed_helpers, asset_idx)) {
+        return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_embed_"), batt_i64_to_text(arena, asset_idx) }, 2);
     }
     batt_m_util__list__T_i64_List_push(arena, self->embed_helpers, asset_idx);
     return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_embed_"), batt_i64_to_text(arena, asset_idx) }, 2);
@@ -1673,14 +1703,8 @@ static batt_text batt_m_codegen_Emitter_register_embed_helper(batt_arena *arena,
 
 static batt_text batt_m_codegen_Emitter_register_embed_bytes_helper(batt_arena *arena, batt_m_codegen_Emitter *self, int64_t asset_idx) {
     batt_m_codegen_Emitter_register_embed_helper(arena, self, asset_idx);
-    {
-        batt_slice_i64 _batt_it_0 = batt_m_util__list__T_i64_List_slice(arena, self->embed_bytes_helpers);
-        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
-            int64_t idx = _batt_it_0->ptr[_batt_i_0];
-            if (idx == asset_idx) {
-                return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("&_batt_embed_hdr_"), batt_i64_to_text(arena, asset_idx) }, 2);
-            }
-        }
+    if (batt_m_codegen_fn_i64_list_contains(arena, self->embed_bytes_helpers, asset_idx)) {
+        return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("&_batt_embed_hdr_"), batt_i64_to_text(arena, asset_idx) }, 2);
     }
     batt_m_util__list__T_i64_List_push(arena, self->embed_bytes_helpers, asset_idx);
     return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("&_batt_embed_hdr_"), batt_i64_to_text(arena, asset_idx) }, 2);
@@ -4200,11 +4224,26 @@ static batt_text batt_m_codegen_Emitter_emit_fnval_ref(batt_arena *arena, batt_m
     }
     batt_text sym = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_fnval_"), fi.cname }, 2);
     {
-        batt_slice_i64 _batt_it_0 = batt_m_util__list__T_i64_List_slice(arena, self->fnval_thunks);
-        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
-            int64_t existing = _batt_it_0->ptr[_batt_i_0];
-            if (existing == fid) {
-                return sym;
+        batt_opt_ptr_m_util__list__T_i64_Chunk _batt_m_0 = batt_m_util__list__T_i64_List_first_chunk(arena, self->fnval_thunks);
+        if (_batt_m_0.ok) {
+            const batt_m_util__list__T_i64_Chunk *first = _batt_m_0.value;
+            const batt_m_util__list__T_i64_Chunk *cur = first;
+            while (true) {
+                {
+                    batt_slice_i64 _batt_it_1 = batt_m_util__list__T_i64_Chunk_items(arena, cur);
+                    for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+                        int64_t existing = _batt_it_1->ptr[_batt_i_1];
+                        if (existing == fid) {
+                            return sym;
+                        }
+                    }
+                }
+                batt_opt_ptr_m_util__list__T_i64_Chunk _batt_m_2 = batt_m_util__list__T_i64_Chunk_next(arena, cur);
+                if (!_batt_m_2.ok) {
+                    break;
+                }
+                const batt_m_util__list__T_i64_Chunk *nxt = _batt_m_2.value;
+                cur = nxt;
             }
         }
     }
@@ -6987,10 +7026,14 @@ static void batt_m_codegen_Emitter_emit_stmt(batt_arena *arena, batt_m_codegen_E
         case batt_m_batt_lang__ast_Stmt_tag_Break: {
             batt_m_util__diag_Pos pos = _batt_m_0.data.Break;
             batt_m_codegen_fn_push_line_directive(arena, b, self->emit_lines, pos.file, pos.line);
-            batt_slice_i64 depths = batt_m_util__list__T_i64_List_slice(arena, self->loop_arena_depths);
-            batt_opt_i64 _batt_or_27 = _batt_slice_last_i64(depths);
-            int64_t _batt_orv_27 = _batt_or_27.ok ? _batt_or_27.value : INT64_C(0);
-            int64_t base_d = _batt_orv_27;
+            int64_t base_d = INT64_C(0);
+            {
+                batt_opt_ptr_i64 _batt_m_27 = batt_m_util__list__T_i64_List_last(arena, self->loop_arena_depths);
+                if (_batt_m_27.ok) {
+                    const int64_t *lp = _batt_m_27.value;
+                    base_d = *lp;
+                }
+            }
             _batt_call_fn_batt_m_codegen_Emitter_emit_unwind_arenas(arena, self, b, base_d, indent, __FILE__, __LINE__);
             batt_m_util__strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ indent, BATT_TEXT("break;") }, 2));
             break;
@@ -6998,10 +7041,14 @@ static void batt_m_codegen_Emitter_emit_stmt(batt_arena *arena, batt_m_codegen_E
         case batt_m_batt_lang__ast_Stmt_tag_Continue: {
             batt_m_util__diag_Pos pos = _batt_m_0.data.Continue;
             batt_m_codegen_fn_push_line_directive(arena, b, self->emit_lines, pos.file, pos.line);
-            batt_slice_i64 depths = batt_m_util__list__T_i64_List_slice(arena, self->loop_arena_depths);
-            batt_opt_i64 _batt_or_28 = _batt_slice_last_i64(depths);
-            int64_t _batt_orv_28 = _batt_or_28.ok ? _batt_or_28.value : INT64_C(0);
-            int64_t base_d = _batt_orv_28;
+            int64_t base_d = INT64_C(0);
+            {
+                batt_opt_ptr_i64 _batt_m_28 = batt_m_util__list__T_i64_List_last(arena, self->loop_arena_depths);
+                if (_batt_m_28.ok) {
+                    const int64_t *lp = _batt_m_28.value;
+                    base_d = *lp;
+                }
+            }
             _batt_call_fn_batt_m_codegen_Emitter_emit_unwind_arenas(arena, self, b, base_d, indent, __FILE__, __LINE__);
             batt_m_util__strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ indent, BATT_TEXT("continue;") }, 2));
             break;

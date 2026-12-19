@@ -19,9 +19,9 @@ struct batt_m_util__list__T_batt_lang__ast_Stmt_OptChunk {
     } data;
 };
 struct batt_m_util__list__T_batt_lang__ast_Stmt_Chunk {
-    batt_mut_slice_m_batt_lang__ast_Stmt items;
-    batt_m_util__list__T_batt_lang__ast_Stmt_OptChunk prev;
-    batt_m_util__list__T_batt_lang__ast_Stmt_OptChunk next;
+    batt_mut_slice_m_batt_lang__ast_Stmt data;
+    batt_m_util__list__T_batt_lang__ast_Stmt_OptChunk prev_chunk;
+    batt_m_util__list__T_batt_lang__ast_Stmt_OptChunk next_chunk;
 };
 struct batt_m_util__list__T_batt_lang__ast_Stmt_List {
     batt_m_util__list__T_batt_lang__ast_Stmt_OptChunk head;
@@ -32,11 +32,24 @@ BATT_DEFINE_SLICE_OPS(m_util__list__T_batt_lang__ast_Stmt_Chunk, batt_m_util__li
 BATT_DEFINE_SLICE_OPS(m_util__list__T_batt_lang__ast_Stmt_List, batt_m_util__list__T_batt_lang__ast_Stmt_List)
 BATT_DEFINE_SLICE_OPS(m_util__list__T_batt_lang__ast_Stmt_OptChunk, batt_m_util__list__T_batt_lang__ast_Stmt_OptChunk)
 
+#ifndef _BATT_OPT_ptr_m_util__list__T_batt_lang__ast_Stmt_Chunk
+#define _BATT_OPT_ptr_m_util__list__T_batt_lang__ast_Stmt_Chunk
+typedef struct batt_opt_ptr_m_util__list__T_batt_lang__ast_Stmt_Chunk { bool ok; const batt_m_util__list__T_batt_lang__ast_Stmt_Chunk *value; } batt_opt_ptr_m_util__list__T_batt_lang__ast_Stmt_Chunk;
+#endif
+#ifndef _BATT_OPT_ptr_m_batt_lang__ast_Stmt
+#define _BATT_OPT_ptr_m_batt_lang__ast_Stmt
+typedef struct batt_opt_ptr_m_batt_lang__ast_Stmt { bool ok; const batt_m_batt_lang__ast_Stmt *value; } batt_opt_ptr_m_batt_lang__ast_Stmt;
+#endif
+
 extern int64_t batt_m_util__list__T_batt_lang__ast_Stmt_List_len(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_Stmt_List *self);
 extern batt_m_util__list__T_batt_lang__ast_Stmt_List batt_m_util__list__T_batt_lang__ast_Stmt_make(batt_arena *arena);
 extern void batt_m_util__list__T_batt_lang__ast_Stmt_List_push(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_Stmt_List *self, batt_m_batt_lang__ast_Stmt v);
 extern batt_m_batt_lang__ast_Stmt batt_m_util__list__T_batt_lang__ast_Stmt_List_pop(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_Stmt_List *self);
 extern void batt_m_util__list__T_batt_lang__ast_Stmt_List_drop(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_Stmt_List *self);
+extern batt_opt_ptr_m_util__list__T_batt_lang__ast_Stmt_Chunk batt_m_util__list__T_batt_lang__ast_Stmt_List_first_chunk(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_Stmt_List *self);
+extern batt_opt_ptr_m_batt_lang__ast_Stmt batt_m_util__list__T_batt_lang__ast_Stmt_List_last(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_Stmt_List *self);
+extern batt_slice_m_batt_lang__ast_Stmt batt_m_util__list__T_batt_lang__ast_Stmt_Chunk_items(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_Stmt_Chunk *self);
+extern batt_opt_ptr_m_util__list__T_batt_lang__ast_Stmt_Chunk batt_m_util__list__T_batt_lang__ast_Stmt_Chunk_next(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_Stmt_Chunk *self);
 extern batt_slice_m_batt_lang__ast_Stmt batt_m_util__list__T_batt_lang__ast_Stmt_List_slice(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_Stmt_List *self);
 
 #ifdef BATT_NO_CONTRACTS

@@ -1475,7 +1475,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
             recv_tid = rtid
             cname = "#{self->types[recv_tid].cname}_#{fd.name}"
         } else {
-            if let _ = self->find_func_in_list(self->main_func_ids->slice(), fd.name) {
+            if let _ = self->find_func_in_chunks(self->main_func_ids, fd.name) {
                 self->#fail(fd.pos, "duplicate function '#{fd.name}'")
                 return
             }
@@ -1531,7 +1531,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     // Verify all platform entry points are implemented
     for ei in 0..<self->entry_cnt {
         let ename: text = self->entries[ei].decl.name
-        let _ = self->find_func_in_list(self->main_func_ids->slice(), ename) else {
+        let _ = self->find_func_in_chunks(self->main_func_ids, ename) else {
             self->#fail(diag.make_pos(sf.filename, 1, 1), "missing implementation for platform entry '#{ename}'")
             return
         }

@@ -709,9 +709,16 @@ fn Emitter.#emit_fnval_ref(fid: i64) -> text
         return fi.cname
     }
     let sym: text = "_batt_fnval_#{fi.cname}"
-    for existing in self->fnval_thunks->slice() {
-        if existing == fid {
-            return sym
+    if let first = self->fnval_thunks->first_chunk() {
+        let mut cur: i64_list.Chunk* = first
+        while true {
+            for existing in cur->items() {
+                if existing == fid {
+                    return sym
+                }
+            }
+            let nxt = cur->next() else { break }
+            cur = nxt
         }
     }
     self->fnval_thunks->#push(fid)

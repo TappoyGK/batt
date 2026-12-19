@@ -70,6 +70,23 @@ test "list: large multi-chunk push, slice, and read-only view" {
     }
     let ro: i64_list.List* = new xs
     assert ro->len() == 200
+    if let last_p = ro->last() {
+        assert *last_p == 597
+    } else {
+        assert false, "expected last"
+    }
+    let mut chunk_sum: i64 = 0
+    if let first = ro->first_chunk() {
+        let mut cur: i64_list.Chunk* = first
+        while true {
+            for v in cur->items() {
+                chunk_sum = chunk_sum + v
+            }
+            let nxt = cur->next() else { break }
+            cur = nxt
+        }
+    }
+    assert chunk_sum == 200 * 199 * 3 / 2
     let s: i64[] = ro->slice()
     assert s.len() == 200
     assert s[0] == 0 && s[15] == 45 && s[47] == 141 && s[199] == 597
