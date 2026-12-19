@@ -345,7 +345,11 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     if has_elem_exp && type_compatible(self->types[0:self->type_cnt], ir.typ, elem_exp) {
                         elem_tid = elem_exp.type_id
                     }
-                    return expr_res(Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_tid }, false, self->arena_depth)
+                    let mut wd: i64 = self->arena_depth
+                    if type_contains_mut_ref(self->types[0:self->type_cnt], ir.typ) && ir.write_depth < wd {
+                        wd = ir.write_depth
+                    }
+                    return expr_res_wd(Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_tid }, false, self->arena_depth, wd)
                 }
                 ast.OptExpr.None => {
                     if let ast.OptExpr.Some(cap_e) = e.len_expr {
@@ -383,6 +387,10 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     if has_elem_exp && type_compatible(self->types[0:self->type_cnt], first_r.typ, elem_exp) {
                         elem_t = elem_exp
                     }
+                    let mut wd: i64 = self->arena_depth
+                    if type_contains_mut_ref(self->types[0:self->type_cnt], elem_t) && first_r.write_depth < wd {
+                        wd = first_r.write_depth
+                    }
                     for i in 1..<e.elems.len() {
                         let er: ExprRes = self->#check_expr_expected(new e.elems[i], true, elem_t)
                         if self->has_err { return empty_expr_res() }
@@ -390,8 +398,11 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                             self->#fail(e.pos, "slice literal element type mismatch")
                             return empty_expr_res()
                         }
+                        if type_contains_mut_ref(self->types[0:self->type_cnt], elem_t) && er.write_depth < wd {
+                            wd = er.write_depth
+                        }
                     }
-                    return expr_res(Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_t.type_id }, false, self->arena_depth)
+                    return expr_res_wd(Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_t.type_id }, false, self->arena_depth, wd)
                 }
             }
         }
@@ -410,7 +421,11 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
             if nd > self->arena_depth - 1 {
                 nd = self->arena_depth - 1
             }
-            return expr_res(r.typ, false, nd)
+            let mut nwd: i64 = r.write_depth
+            if nwd > self->arena_depth - 1 {
+                nwd = self->arena_depth - 1
+            }
+            return expr_res_wd(r.typ, false, nd, nwd)
         }
         ast.Expr.Index(e) => {
             let xr: ExprRes = self->#check_expr(e.x)
@@ -674,7 +689,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                                 self->#fail(e.pos, "unknown enum value")
                                 return empty_expr_res()
                             }
-                            return expr_res(value_type(resolved_tid), false, 0)
+                            return expr_res_wd(value_type(resolved_tid), false, 0, self->arena_depth)
                         }
                         if nt.kind == TypeKind.TaggedEnum {
                             let vidx = find_variant(nt, e.name) else {
@@ -685,7 +700,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                                 self->#fail(e.pos, "variant requires payload argument")
                                 return empty_expr_res()
                             }
-                            return expr_res(value_type(resolved_tid), false, 0)
+                            return expr_res_wd(value_type(resolved_tid), false, 0, self->arena_depth)
                         }
                     }
                 }
@@ -713,7 +728,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                                         self->#fail(e.pos, "unknown enum value")
                                         return empty_expr_res()
                                     }
-                                    return expr_res(value_type(tid), false, 0)
+                                    return expr_res_wd(value_type(tid), false, 0, self->arena_depth)
                                 }
                                 if nt.kind == TypeKind.TaggedEnum {
                                     let vidx = find_variant(nt, e.name) else {
@@ -724,7 +739,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                                         self->#fail(e.pos, "variant requires payload argument")
                                         return empty_expr_res()
                                     }
-                                    return expr_res(value_type(tid), false, 0)
+                                    return expr_res_wd(value_type(tid), false, 0, self->arena_depth)
                                 }
                             }
                         }
@@ -954,10 +969,12 @@ fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Exp
     }
     let res_t: Type = value_type(tid)
     let mut d: i64 = r.depth
+    let mut wd: i64 = r.write_depth
     if !type_contains_arena_ref(self->types[0:self->type_cnt], res_t) {
         d = 0
+        wd = 0
     }
-    return expr_res(res_t, false, d)
+    return expr_res_wd(res_t, false, d, wd)
 }
 
 fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee_t: Type) -> ExprRes {
@@ -1296,7 +1313,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 self->#fail(sel.pos, "receiver is not mutable")
                 return empty_expr_res()
             }
-            if self->arena_depth > 0 && op.mutate && nt.kind != TypeKind.Effect && recv.depth < self->arena_depth && type_contains_arena_ref(self->types[0:self->type_cnt], value_type(target_tid)) {
+            if self->arena_depth > 0 && op.mutate && nt.kind != TypeKind.Effect && recv.write_depth < self->arena_depth && type_contains_arena_ref(self->types[0:self->type_cnt], value_type(target_tid)) {
                 self->#fail(sel.pos, "cannot call mutating method on outer receiver containing references inside an 'arena' block")
                 return empty_expr_res()
             }

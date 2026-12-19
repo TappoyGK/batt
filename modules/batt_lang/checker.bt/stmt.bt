@@ -879,7 +879,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 let mut wd: i64 = val.write_depth
                 if !type_contains_arena_ref(self->types[0:self->type_cnt], final_t) {
                     vd = 0
-                    wd = 0
+                    wd = self->arena_depth
                 }
                 self->#declare_var(s.pos, VarInfo {
                     name: s.name,
@@ -897,7 +897,6 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             match s.target {
                 ast.AssignTarget.PtrField(pf) => {
                     let mut pt: Type = self->cur_method_self
-                    let mut p_depth: i64 = 0
                     let mut p_wdepth: i64 = 0
                     if pf.ptr_name.eq("self") {
                         if !self->has_method_self {
@@ -914,7 +913,6 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             return
                         }
                         pt = self->vars[vi].typ
-                        p_depth = self->vars[vi].val_depth
                         p_wdepth = self->vars[vi].write_depth
                     }
                     if !pt.is_ptr || !pt.is_mut {
@@ -968,7 +966,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                                 self->#fail(s.pos, "field assignment type mismatch for '#{pf.field_name}': got #{type_str(self->types[0:self->type_cnt], val_r.typ)}, want #{type_str(self->types[0:self->type_cnt], ft)}")
                                 return
                             }
-                            if type_contains_arena_ref(self->types[0:self->type_cnt], ft) && val_r.depth > p_depth {
+                            if type_contains_arena_ref(self->types[0:self->type_cnt], ft) && val_r.depth > p_wdepth {
                                 self->#fail(s.pos, "cannot store arena-local value into outer pointer field without 'keep'")
                                 return
                             }
@@ -1027,7 +1025,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         self->#fail(s.pos, "assignment type mismatch")
                         return
                     }
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], target_t) && val_r.depth > pt_r.depth {
+                    if type_contains_arena_ref(self->types[0:self->type_cnt], target_t) && val_r.depth > pt_r.write_depth {
                         self->#fail(s.pos, "cannot store arena-local value into outer pointer without 'keep'")
                         return
                     }
@@ -1129,6 +1127,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             let i64_t: Type = value_type(self->i64_id)
             let mut val_t_res: Type = i64_t
             let mut val_depth: i64 = 0
+            let mut val_wdepth: i64 = 0
             if s.is_range {
                 if s.has_idx {
                     self->#fail(s.pos, "for range loop takes only one loop variable")
@@ -1159,10 +1158,12 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     }
                     if type_contains_arena_ref(self->types[0:self->type_cnt], val_t_res) {
                         val_depth = ir.depth
+                        val_wdepth = ir.write_depth
                     }
                 } else if !ir.typ.is_ptr && type_equal(type_underlying(self->types[0:self->type_cnt], ir.typ), value_type(self->text_id)) {
                     val_t_res = value_type(self->u8_id)
                     val_depth = 0
+                    val_wdepth = 0
                 } else {
                     self->#fail(ast.expr_pos(*s.iter_expr), "for-in target must be a slice, text, or range")
                     return
@@ -1193,7 +1194,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     is_param: false,
                     decl_depth: self->arena_depth,
                     val_depth: val_depth,
-                    write_depth: val_depth,
+                    write_depth: val_wdepth,
                     scope_level: self->scope_level,
                 })
             }
