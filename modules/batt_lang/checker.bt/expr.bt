@@ -171,7 +171,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                 let v: VarInfo = self->vars[vi]
                 return expr_res_wd(v.typ, v.is_mut, v.val_depth, v.write_depth)
             }
-            if let fid = self->#find_cur_func(e.name) {
+            if let fid = self->find_cur_func(e.name) {
                 self->#record_test_call_edge(fid)
                 let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
                 return expr_res(value_type(ftid), false, 0)
@@ -809,9 +809,9 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                             return expr_res(value_type(ftid), false, 0)
                         }
                     }
-                    let mut resolved_tid: i64 = self->#find_local_declared_type(id.name) or -1
+                    let mut resolved_tid: i64 = self->find_local_declared_type(id.name) or -1
                     if resolved_tid < 0 && self->cur_allow_platform {
-                        resolved_tid = self->#find_platform_type(id.name) or -1
+                        resolved_tid = self->find_platform_type(id.name) or -1
                     }
                     if resolved_tid >= 0 {
                         let nt: NamedType = self->types[resolved_tid]
@@ -1147,7 +1147,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             if let vi = self->lookup_var(id.name) {
                 return self->#check_fn_value_call(call, id.pos, self->vars[vi].typ)
             }
-            let fid = self->#find_cur_func(id.name) else {
+            let fid = self->find_cur_func(id.name) else {
                 self->#fail(id.pos, "undefined function '#{id.name}'")
                 return empty_expr_res()
             }
@@ -1200,9 +1200,9 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                                 }
                                 return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: fi.sig.can_be_none }
                             }
-                            let mut tid: i64 = self->#find_local_declared_type(id.name) or -1
+                            let mut tid: i64 = self->find_local_declared_type(id.name) or -1
                             if tid < 0 && self->cur_allow_platform {
-                                tid = self->#find_platform_type(id.name) or -1
+                                tid = self->find_platform_type(id.name) or -1
                             }
                             if tid >= 0 && self->types[tid].kind == TypeKind.TaggedEnum {
                                 return self->#check_variant_call(call, tid, sel.name)

@@ -159,7 +159,7 @@ fn Parser.#parse_unary() -> ast.Expr* {
             self->#skip(token.Kind.RBrack)
             return new ast.Expr.NewSlice(ast.NewSliceExpr {
                 pos: tok.pos,
-                elems: elems.#slice(),
+                elems: elems.slice(),
                 init: ast.OptExpr.None,
                 len_expr: ast.OptExpr.None,
             })
@@ -369,8 +369,8 @@ fn Parser.#parse_operand() -> ast.Expr* {
         self->no_struct_lit = prev_nsl
         return new ast.Expr.Interp(ast.InterpExpr {
             pos: tok.pos,
-            parts: parts.#slice(),
-            exprs: exprs.#slice(),
+            parts: parts.slice(),
+            exprs: exprs.slice(),
         })
     }
     if tok.kind == token.Kind.LParen {
@@ -428,7 +428,7 @@ fn Parser.#parse_struct_lit(pos: diag.Pos, mod_name: text, type_name: text) -> a
         pos: pos,
         module_name: mod_name,
         type_name: type_name,
-        fields: fields.#slice(),
+        fields: fields.slice(),
     })
 }
 
@@ -451,7 +451,7 @@ fn Parser.#parse_call_arg_list() -> ast.CallArg[] {
         self->#advance()
         items.#push(self->#parse_call_arg())
     }
-    return items.#slice()
+    return items.slice()
 }
 
 fn Parser.#parse_arguments(callee: ast.Expr*) -> ast.Expr* {

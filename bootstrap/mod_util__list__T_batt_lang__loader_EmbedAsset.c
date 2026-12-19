@@ -108,7 +108,7 @@ void batt_m_util__list__T_batt_lang__loader_EmbedAsset_List_drop(batt_arena *are
     _batt_call_fn_batt_m_util__list__T_batt_lang__loader_EmbedAsset_List_pop(arena, self, __FILE__, __LINE__);
 }
 
-batt_slice_m_batt_lang__loader_EmbedAsset batt_m_util__list__T_batt_lang__loader_EmbedAsset_List_slice(batt_arena *arena, batt_m_util__list__T_batt_lang__loader_EmbedAsset_List *self) {
+batt_slice_m_batt_lang__loader_EmbedAsset batt_m_util__list__T_batt_lang__loader_EmbedAsset_List_slice(batt_arena *arena, const batt_m_util__list__T_batt_lang__loader_EmbedAsset_List *self) {
     if (self->count == INT64_C(0)) {
         {
             batt_slice_m_batt_lang__loader_EmbedAsset _batt_result = _batt_as_ro_slice_m_batt_lang__loader_EmbedAsset(_batt_new_slice_empty_m_batt_lang__loader_EmbedAsset(arena));
@@ -118,7 +118,7 @@ batt_slice_m_batt_lang__loader_EmbedAsset batt_m_util__list__T_batt_lang__loader
             return _batt_result;
         }
     }
-    batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk *_batt_m_0 = &self->head;
+    const batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk *_batt_m_0 = &self->head;
     if (_batt_m_0->tag != batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk_tag_Some) {
         {
             batt_slice_m_batt_lang__loader_EmbedAsset _batt_result = _batt_as_ro_slice_m_batt_lang__loader_EmbedAsset(_batt_new_slice_empty_m_batt_lang__loader_EmbedAsset(arena));
@@ -128,12 +128,12 @@ batt_slice_m_batt_lang__loader_EmbedAsset batt_m_util__list__T_batt_lang__loader
             return _batt_result;
         }
     }
-    batt_m_util__list__T_batt_lang__loader_EmbedAsset_Chunk *h = _batt_m_0->data.Some;
+    const batt_m_util__list__T_batt_lang__loader_EmbedAsset_Chunk *h = _batt_m_0->data.Some;
     {
-        batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk *_batt_m_1 = &h->next;
+        const batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk *_batt_m_1 = &h->next;
         if (_batt_m_1->tag == batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk_tag_None) {
             {
-                batt_slice_m_batt_lang__loader_EmbedAsset _batt_result = _batt_as_ro_slice_m_batt_lang__loader_EmbedAsset(h->items);
+                batt_slice_m_batt_lang__loader_EmbedAsset _batt_result = h->items;
 #ifndef BATT_NO_CONTRACTS
                 _BATT_CONTRACT(((int64_t)_batt_result->len == batt_m_util__list__T_batt_lang__loader_EmbedAsset_List_len(arena, self)), "ensures failed: slice");
 #endif
@@ -142,29 +142,31 @@ batt_slice_m_batt_lang__loader_EmbedAsset batt_m_util__list__T_batt_lang__loader
         }
     }
     batt_mut_slice_m_batt_lang__loader_EmbedAsset out = _batt_new_slice_cap_m_batt_lang__loader_EmbedAsset(arena, self->count, __FILE__, __LINE__);
-    batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk cur = self->head;
-    while (true) {
+    bool has_cur = true;
+    const batt_m_util__list__T_batt_lang__loader_EmbedAsset_Chunk *cur = h;
+    while (has_cur) {
         {
-            batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk _batt_m_2 = cur;
-            if (_batt_m_2.tag == batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk_tag_Some) {
-                batt_m_util__list__T_batt_lang__loader_EmbedAsset_Chunk *c = _batt_m_2.data.Some;
-                {
-                    batt_mut_slice_m_batt_lang__loader_EmbedAsset _batt_it_3 = c->items;
-                    for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
-                        batt_m_batt_lang__loader_EmbedAsset item = _batt_it_3->ptr[_batt_i_3];
-                        _batt_mut_slice_push_m_batt_lang__loader_EmbedAsset(out, item, __FILE__, __LINE__);
-                    }
-                }
-                cur = c->next;
+            batt_slice_m_batt_lang__loader_EmbedAsset _batt_it_2 = cur->items;
+            for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2->len; _batt_i_2++) {
+                batt_m_batt_lang__loader_EmbedAsset item = _batt_it_2->ptr[_batt_i_2];
+                _batt_mut_slice_push_m_batt_lang__loader_EmbedAsset(out, item, __FILE__, __LINE__);
             }
-            if (_batt_m_2.tag == batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk_tag_None) {
+        }
+        {
+            const batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk *_batt_m_3 = &cur->next;
+            switch (_batt_m_3->tag) {
+            case batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk_tag_Some: {
+                const batt_m_util__list__T_batt_lang__loader_EmbedAsset_Chunk *nxt = _batt_m_3->data.Some;
+                cur = nxt;
                 break;
+            }
+            case batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk_tag_None: {
+                has_cur = false;
+                break;
+            }
             }
         }
     }
-    batt_m_util__list__T_batt_lang__loader_EmbedAsset_Chunk *single = _batt_new_m_util__list__T_batt_lang__loader_EmbedAsset_Chunk(arena, (batt_m_util__list__T_batt_lang__loader_EmbedAsset_Chunk){ .items = out, .prev = ((batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk){ .tag = batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk_tag_None }), .next = ((batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk){ .tag = batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk_tag_None }) });
-    self->head = (batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk){ .tag = batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk_tag_Some, .data = { .Some = single } };
-    self->tail = (batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk){ .tag = batt_m_util__list__T_batt_lang__loader_EmbedAsset_OptChunk_tag_Some, .data = { .Some = single } };
     {
         batt_slice_m_batt_lang__loader_EmbedAsset _batt_result = _batt_as_ro_slice_m_batt_lang__loader_EmbedAsset(out);
 #ifndef BATT_NO_CONTRACTS

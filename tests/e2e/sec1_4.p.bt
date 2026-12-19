@@ -51,7 +51,7 @@ impl fn run_sec1_to_4(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; c
         runner.collect_files_with_ext(#fs; sb.path_join(ctx->root, d), ".bt", #bt_files)
     }
     let mut parse_ok: bool = true
-    for f in bt_files->#slice() {
+    for f in bt_files->slice() {
         let pres: proc.ProcOutput = ctx->#run_batt(#proc; new ["parse", f])
         if pres.exit_code != 0 {
             ctx->#fail(#cli; "parse #{f}", pres.err)
@@ -79,7 +79,7 @@ impl fn run_sec1_to_4(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; c
     runner.collect_files_with_ext(#fs; sb.path_join(comp_dir, "codegen.bt"), ".bt", #pure_files)
     runner.collect_files_with_ext(#fs; sb.path_join(ctx->root, "modules"), ".bt", #pure_files)
     let mut purity_ok: bool = true
-    for pf in pure_files->#slice() {
+    for pf in pure_files->slice() {
         let fs.ReadResult.Ok(content) = fs->#read_file(pf) else {
             ctx->#fail(#cli; "compiler purity read #{pf}", "failed to read file")
             purity_ok = false

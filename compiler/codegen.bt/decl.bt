@@ -401,7 +401,7 @@ fn Emitter.#emit_local_slice_ops(b: mut sb.StrBuf*) {
 }
 
 fn Emitter.#register_embed_helper(asset_idx: i64) -> text {
-    for idx in self->embed_helpers->#slice() {
+    for idx in self->embed_helpers->slice() {
         if idx == asset_idx {
             return "_batt_embed_#{asset_idx}"
         }
@@ -412,7 +412,7 @@ fn Emitter.#register_embed_helper(asset_idx: i64) -> text {
 
 fn Emitter.#register_embed_bytes_helper(asset_idx: i64) -> text {
     let _ = self->#register_embed_helper(asset_idx)
-    for idx in self->embed_bytes_helpers->#slice() {
+    for idx in self->embed_bytes_helpers->slice() {
         if idx == asset_idx {
             return "&_batt_embed_hdr_#{asset_idx}"
         }
@@ -422,11 +422,11 @@ fn Emitter.#register_embed_bytes_helper(asset_idx: i64) -> text {
 }
 
 fn Emitter.#emit_embed_helpers(b: mut sb.StrBuf*) {
-    let helpers: i64[] = self->embed_helpers->#slice()
+    let helpers: i64[] = self->embed_helpers->slice()
     if helpers.is_empty() {
         return
     }
-    let bytes_helpers: i64[] = self->embed_bytes_helpers->#slice()
+    let bytes_helpers: i64[] = self->embed_bytes_helpers->slice()
     for idx in helpers {
         let mut is_bytes: bool = false
         for bidx in bytes_helpers {

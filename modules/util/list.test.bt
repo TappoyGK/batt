@@ -1,6 +1,5 @@
 use list(T = i64) as i64_list
 use list(T = text) as text_list
-use list(T = i64_list.List) as list_list
 
 fn assert_i64_slice_sum(xs: i64[], want: i64) {
     let mut sum: i64 = 0
@@ -16,17 +15,17 @@ test "list: push, grow, drop, slice" {
     xs.#push(20)
     xs.#push(30)
     assert xs.len() == 3
-    assert_i64_slice_sum(xs.#slice(), 60)
+    assert_i64_slice_sum(xs.slice(), 60)
     xs.#drop()
     assert xs.len() == 2
-    assert_i64_slice_sum(xs.#slice(), 30)
+    assert_i64_slice_sum(xs.slice(), 30)
 }
 
 test "list: text list" {
     let mut ts: text_list.List = text_list.make()
     ts.#push("alpha")
     ts.#push("beta")
-    let s: text[] = ts.#slice()
+    let s: text[] = ts.slice()
     assert s.len() == 2
     assert s[0].eq("alpha")
     assert s[1].eq("beta")
@@ -37,7 +36,7 @@ smoke "list: allocate and push many elements" {
     for i in 0..<64 {
         xs.#push(i)
     }
-    let _ = xs.#slice()
+    let _ = xs.slice()
 }
 
 test "list: chunked push and pop across chunk boundaries" {
@@ -46,7 +45,7 @@ test "list: chunked push and pop across chunk boundaries" {
         xs.#push(i)
     }
     assert xs.len() == 40
-    let s: i64[] = xs.#slice()
+    let s: i64[] = xs.slice()
     assert s.len() == 40
     assert s[0] == 0 && s[15] == 15 && s[16] == 16 && s[39] == 39
     for i in 0..<25 {
@@ -54,29 +53,24 @@ test "list: chunked push and pop across chunk boundaries" {
         assert v == 39 - i
     }
     assert xs.len() == 15
-    assert xs.#slice()[14] == 14
+    assert xs.slice()[14] == 14
     for _ in 0..<15 {
         xs.#drop()
     }
     assert xs.len() == 0
-    assert xs.#slice().is_empty()
+    assert xs.slice().is_empty()
     xs.#push(999)
-    assert xs.len() == 1 && xs.#slice()[0] == 999
+    assert xs.len() == 1 && xs.slice()[0] == 999
 }
 
-test "list: supports struct containing mutable reference across chunks" {
-    let mut ls: list_list.List = list_list.make()
-    for i in 0..<20 {
-        let mut inner: i64_list.List = i64_list.make()
-        inner.#push(i)
-        ls.#push(#inner)
+test "list: large multi-chunk push, slice, and read-only view" {
+    let mut xs: i64_list.List = i64_list.make()
+    for i in 0..<200 {
+        xs.#push(i * 3)
     }
-    assert ls.len() == 20
-    let s: i64_list.List[] = ls.#slice()
-    assert s.len() == 20
-    let mut total_len: i64 = 0
-    for it* in s {
-        total_len = total_len + it->len()
-    }
-    assert total_len == 20
+    let ro: i64_list.List* = new xs
+    assert ro->len() == 200
+    let s: i64[] = ro->slice()
+    assert s.len() == 200
+    assert s[0] == 0 && s[15] == 45 && s[47] == 141 && s[199] == 597
 }

@@ -92,7 +92,7 @@ impl fn split_fields(s: text) -> text[] {
         }
         items.#push(s[start:i])
     }
-    return items.#slice()
+    return items.slice()
 }
 
 fn BuildConfig.#apply_key(filename: text, line: i64, key: text, val: toml.Value) -> diag.Diag {

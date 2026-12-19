@@ -709,7 +709,7 @@ fn Emitter.#emit_fnval_ref(fid: i64) -> text
         return fi.cname
     }
     let sym: text = "_batt_fnval_#{fi.cname}"
-    for existing in self->fnval_thunks->#slice() {
+    for existing in self->fnval_thunks->slice() {
         if existing == fid {
             return sym
         }

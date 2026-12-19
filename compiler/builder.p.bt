@@ -81,7 +81,7 @@ impl fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_out
         no_contracts: no_contracts,
         unchecked: unchecked,
         jobs: jobs,
-        run_args: rargs.#slice(),
+        run_args: rargs.slice(),
     })
 }
 
@@ -216,7 +216,7 @@ fn build_compile_argv(tmp_dir: text, opts: BuildOpts, cflags: text[], job: Compi
     argv.#push(job.c_path)
     argv.#push("-o")
     argv.#push(job.tmp_obj_path)
-    return argv.#slice()
+    return argv.slice()
 }
 
 fn report_compile_failure(cli: mut cli.Cli*; res: proc.ProcOutput) {
@@ -557,7 +557,7 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
     // 5. Link all cached .o files into final binary
     let mut argv: text_list.List = text_list.make()
     argv.#push("clang")
-    for obj in objs.#slice() {
+    for obj in objs.slice() {
         argv.#push(obj)
     }
     for lf in flags.ldflags {
@@ -565,7 +565,7 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
     }
     argv.#push("-o")
     argv.#push(out_path)
-    let res: proc.ProcOutput = proc->#exec(argv.#slice())
+    let res: proc.ProcOutput = proc->#exec(argv.slice())
     if res.exit_code != 0 {
         if !res.err.is_empty() {
             cli->#eprint(res.err)
@@ -717,7 +717,7 @@ impl fn compile_tests_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut pro
 
     let mut argv: text_list.List = text_list.make()
     argv.#push("clang")
-    for obj in objs.#slice() {
+    for obj in objs.slice() {
         argv.#push(obj)
     }
     for lf in flags.ldflags {
@@ -725,7 +725,7 @@ impl fn compile_tests_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut pro
     }
     argv.#push("-o")
     argv.#push(out_path)
-    let res: proc.ProcOutput = proc->#exec(argv.#slice())
+    let res: proc.ProcOutput = proc->#exec(argv.slice())
     if res.exit_code != 0 {
         if !res.err.is_empty() {
             cli->#eprint(res.err)

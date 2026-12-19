@@ -77,7 +77,7 @@ impl fn List.len() -> i64 {
     return self->count
 }
 
-impl fn List.#slice() -> T[] {
+impl fn List.slice() -> T[] {
     if self->count == 0 {
         return new []
     }
@@ -88,26 +88,16 @@ impl fn List.#slice() -> T[] {
         return h->items
     }
     let out: mut T[] = new [; self->count]
-    let mut cur: OptChunk = self->head
-    while true {
-        match cur {
-            OptChunk.Some(c) => {
-                for item in c->items {
-                    out.#push(item)
-                }
-                cur = c->next
-            }
-            OptChunk.None => {
-                break
-            }
+    let mut has_cur: bool = true
+    let mut cur: Chunk* = h
+    while has_cur {
+        for item in cur->items {
+            out.#push(item)
+        }
+        match cur->next {
+            OptChunk.Some(nxt) => { cur = nxt }
+            OptChunk.None => { has_cur = false }
         }
     }
-    let single: mut Chunk* = new Chunk {
-        items: out,
-        prev: OptChunk.None,
-        next: OptChunk.None,
-    }
-    self->head = OptChunk.Some(#single)
-    self->tail = OptChunk.Some(#single)
     return out
 }

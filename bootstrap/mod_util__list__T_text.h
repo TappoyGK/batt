@@ -36,7 +36,7 @@ extern batt_m_util__list__T_text_List batt_m_util__list__T_text_make(batt_arena 
 extern void batt_m_util__list__T_text_List_push(batt_arena *arena, batt_m_util__list__T_text_List *self, batt_text v);
 extern batt_text batt_m_util__list__T_text_List_pop(batt_arena *arena, batt_m_util__list__T_text_List *self);
 extern void batt_m_util__list__T_text_List_drop(batt_arena *arena, batt_m_util__list__T_text_List *self);
-extern batt_slice_text batt_m_util__list__T_text_List_slice(batt_arena *arena, batt_m_util__list__T_text_List *self);
+extern batt_slice_text batt_m_util__list__T_text_List_slice(batt_arena *arena, const batt_m_util__list__T_text_List *self);
 
 #ifdef BATT_NO_CONTRACTS
 static inline batt_text _batt_call_fn_batt_m_util__list__T_text_List_pop(batt_arena *arena, batt_m_util__list__T_text_List *self, const char *, int) {

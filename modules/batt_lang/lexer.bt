@@ -1151,5 +1151,5 @@ impl fn lex(filename: text, src: text) -> LexResult {
         pos: diag.make_pos(filename, line, col),
     })
 
-    return LexResult.Ok(tokens.#slice())
+    return LexResult.Ok(tokens.slice())
 }

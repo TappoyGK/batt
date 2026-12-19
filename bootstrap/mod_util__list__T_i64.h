@@ -36,7 +36,7 @@ extern batt_m_util__list__T_i64_List batt_m_util__list__T_i64_make(batt_arena *a
 extern void batt_m_util__list__T_i64_List_push(batt_arena *arena, batt_m_util__list__T_i64_List *self, int64_t v);
 extern int64_t batt_m_util__list__T_i64_List_pop(batt_arena *arena, batt_m_util__list__T_i64_List *self);
 extern void batt_m_util__list__T_i64_List_drop(batt_arena *arena, batt_m_util__list__T_i64_List *self);
-extern batt_slice_i64 batt_m_util__list__T_i64_List_slice(batt_arena *arena, batt_m_util__list__T_i64_List *self);
+extern batt_slice_i64 batt_m_util__list__T_i64_List_slice(batt_arena *arena, const batt_m_util__list__T_i64_List *self);
 
 #ifdef BATT_NO_CONTRACTS
 static inline int64_t _batt_call_fn_batt_m_util__list__T_i64_List_pop(batt_arena *arena, batt_m_util__list__T_i64_List *self, const char *, int) {

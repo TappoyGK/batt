@@ -131,7 +131,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         }
         return tid
     }
-    if let _ = self->#find_platform_type(name) or self->#find_main_type(name) {
+    if let _ = self->find_platform_type(name) or self->find_main_type(name) {
         self->#fail(pos, "duplicate type declaration '#{name}'")
         return none
     }
@@ -357,7 +357,7 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
 
 fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
     for d in decls {
-        let tid = self->#find_local_declared_type(d.name) else { continue }
+        let tid = self->find_local_declared_type(d.name) else { continue }
         let base_id = self->#lookup_type(d.pos, d.base_module, d.base_name) else { return }
         let u: i64 = underlying_id(self->types[0:self->type_cnt], base_id)
         let uk: TypeKind = self->types[u].kind
@@ -389,7 +389,7 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
 
 fn Checker.#resolve_fn_shapes(decls: ast.FnShapeDecl[]) {
     for d in decls {
-        let tid = self->#find_local_declared_type(d.name) else { continue }
+        let tid = self->find_local_declared_type(d.name) else { continue }
         let sig: ResolvedSig = self->#resolve_signature(d.sig)
         if self->has_err { return }
         let nt: NamedType = self->types[tid]
@@ -417,7 +417,7 @@ fn Checker.#resolve_fn_shapes(decls: ast.FnShapeDecl[]) {
 fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
     for d in decls {
         if d.is_opaque { continue }
-        let tid = self->#find_local_declared_type(d.name) else { continue }
+        let tid = self->find_local_declared_type(d.name) else { continue }
         let dummy_f: FieldInfo = FieldInfo { name: "", typ: void_type() }
         let flist: mut FieldInfo[] = new [dummy_f; d.fields.len()]
         for j, f in d.fields {
@@ -464,7 +464,7 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
 fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
     for d in decls {
         if d.is_opaque { continue }
-        let tid = self->#find_local_declared_type(d.name) else { continue }
+        let tid = self->find_local_declared_type(d.name) else { continue }
         let nt: NamedType = self->types[tid]
         if nt.kind == TypeKind.IntEnum {
             let dummy_ev: EnumValueInfo = EnumValueInfo { name: "", value: 0 }
@@ -646,7 +646,7 @@ fn Checker.#check_fnshape_cycles(type_ids: i64[]) {
 fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
     let bool_t: Type = value_type(self->bool_id)
     for d in decls {
-        let tid = self->#find_local_declared_type(d.name) else { continue }
+        let tid = self->find_local_declared_type(d.name) else { continue }
         let prev_vc: i64 = self->var_cnt
         let prev_sl: i64 = self->scope_level
         self->var_cnt = 0
@@ -734,7 +734,7 @@ fn Checker.#declare_operation(d: ast.OperationDecl) {
         self->#fail(d.pos, "operation name cannot be '_'")
         return
     }
-    let tid = self->#find_platform_type(d.type_name) else {
+    let tid = self->find_platform_type(d.type_name) else {
         self->#fail(d.pos, "operation declared on undefined type '#{d.type_name}'")
         return
     }
@@ -828,16 +828,16 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
     }
 
     // Pass 2: resolve bodies & value/fnshape cycles
-    let rt_slice: ast.RefinedTypeDecl[] = rts.#slice()
+    let rt_slice: ast.RefinedTypeDecl[] = rts.slice()
     self->#resolve_refined_bases(rt_slice)
     if self->has_err { return }
-    self->#resolve_fn_shapes(fshs.#slice())
+    self->#resolve_fn_shapes(fshs.slice())
     if self->has_err { return }
-    self->#resolve_struct_fields(sts.#slice())
+    self->#resolve_struct_fields(sts.slice())
     if self->has_err { return }
-    self->#resolve_enum_bodies(ens.#slice())
+    self->#resolve_enum_bodies(ens.slice())
     if self->has_err { return }
-    self->#check_value_cycles(cyc_ids.#slice())
+    self->#check_value_cycles(cyc_ids.slice())
     if self->has_err { return }
     self->#check_fnshape_cycles(self->effects[eidx].type_ids)
     if self->has_err { return }
@@ -1105,7 +1105,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     }
 
     // 5. Value cycles & fnshape cycles & refined predicates
-    self->#check_value_cycles(cyc_ids.#slice())
+    self->#check_value_cycles(cyc_ids.slice())
     if self->has_err { return }
     self->#check_fnshape_cycles(self->modules[mi_idx].all_type_ids)
     if self->has_err { return }
@@ -1446,9 +1446,9 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     if self->has_err { return }
     self->#resolve_enum_bodies(sf.enums)
     if self->has_err { return }
-    self->#check_value_cycles(cyc_ids.#slice())
+    self->#check_value_cycles(cyc_ids.slice())
     if self->has_err { return }
-    self->#check_fnshape_cycles(self->main_type_ids->#slice())
+    self->#check_fnshape_cycles(self->main_type_ids->slice())
     if self->has_err { return }
     self->#check_refined_predicates(sf.types)
     if self->has_err { return }
@@ -1468,14 +1468,14 @@ fn Checker.#check_source(sf: ast.SourceFile) {
                 self->#fail(fd.pos, "private method '#{fd.recv_type}.#{fd.name}' cannot be marked with 'impl' (not a platform entry)")
                 return
             }
-            let rtid = self->#find_main_type(fd.recv_type) else {
+            let rtid = self->find_main_type(fd.recv_type) else {
                 self->#fail(fd.pos, "method receiver type '#{fd.recv_type}' must be defined in the current file")
                 return
             }
             recv_tid = rtid
             cname = "#{self->types[recv_tid].cname}_#{fd.name}"
         } else {
-            if let _ = self->find_func_in_list(self->main_func_ids->#slice(), fd.name) {
+            if let _ = self->find_func_in_list(self->main_func_ids->slice(), fd.name) {
                 self->#fail(fd.pos, "duplicate function '#{fd.name}'")
                 return
             }
@@ -1531,7 +1531,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     // Verify all platform entry points are implemented
     for ei in 0..<self->entry_cnt {
         let ename: text = self->entries[ei].decl.name
-        let _ = self->find_func_in_list(self->main_func_ids->#slice(), ename) else {
+        let _ = self->find_func_in_list(self->main_func_ids->slice(), ename) else {
             self->#fail(diag.make_pos(sf.filename, 1, 1), "missing implementation for platform entry '#{ename}'")
             return
         }
@@ -1539,7 +1539,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
 
     // Check function bodies
     self->cur_in_test_file = sf.filename.ends_with(".test.bt")
-    for fid in self->main_func_ids->#slice() {
+    for fid in self->main_func_ids->slice() {
         self->#check_func_body(fid)
         if self->has_err { return }
     }
