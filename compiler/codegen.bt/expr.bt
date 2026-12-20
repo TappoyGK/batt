@@ -142,6 +142,37 @@ fn has_inner_newline(s: text) -> bool {
     return s.len() > 1 && s[:s.len() - 1].contains("\n")
 }
 
+// A tagged enum value with a payload. When the payload spans lines, the
+// initializer is written one member per line as well.
+fn Emitter.variant_lit(cname: text, vname: text, payload: text) -> text {
+    if !payload.contains("\n") {
+        return "(#{cname}){ .tag = #{cname}_tag_#{vname}, .data = { .#{vname} = #{payload} } }"
+    }
+    let ind: text = self->cur_indent
+    return "(#{cname}){\n#{ind}    .tag = #{cname}_tag_#{vname},\n#{ind}    .data = {\n#{ind}        .#{vname} = #{indent_continuation(payload, "        ")},\n#{ind}    },\n#{ind}}"
+}
+
+// A struct literal longer than this is written one field per line.
+fn struct_lit_inline_max() -> i64 {
+    return 80
+}
+
+// Adds 'extra' after every line break of 'code', so a multi-line value keeps its
+// shape when placed one level deeper.
+fn indent_continuation(code: text, extra: text) -> text {
+    if !code.contains("\n") {
+        return code
+    }
+    let b: mut sb.StrBuf* = sb.with_cap(code.len() + 32)
+    for ch in code {
+        b->#push_byte(ch)
+        if ch == '\n' {
+            b->#push_text(extra)
+        }
+    }
+    return b->to_text()
+}
+
 fn emit_c_text_lit(s: text, base_indent: text) -> text {
     let n: i64 = s.len()
     let b: mut sb.StrBuf* = sb.with_cap(n + 32)
@@ -598,13 +629,35 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                 }
                 b->#push_text(", __FILE__, __LINE__)")
             } else {
-                b->#push_text("(#{nt.cname}){ ")
+                let inits: mut text[] = new [""; e.fields.len()]
+                let mut total: i64 = 0
+                let mut has_nl: bool = false
                 for i, finit in e.fields {
-                    if i > 0 { b->#push_text(", ") }
                     let fidx: i64 = find_field_idx(nt, finit.name) or 0
-                    b->#push_text(".#{finit.name} = #{self->#emit_expr_as(finit.value, nt.fields[fidx].typ)}")
+                    let init: text = ".#{finit.name} = #{self->#emit_expr_as(finit.value, nt.fields[fidx].typ)}"
+                    inits[i] = init
+                    total = total + init.len() + 2
+                    if init.contains("\n") {
+                        has_nl = true
+                    }
                 }
-                b->#push_text(" }")
+                if has_nl || total > struct_lit_inline_max() {
+                    // One field per line, so the generated C stays readable and a
+                    // new field changes one line.
+                    let ind: text = self->cur_indent
+                    b->#push_text("(#{nt.cname}){\n")
+                    for init in inits {
+                        b->#push_text("#{ind}    #{indent_continuation(init, "    ")},\n")
+                    }
+                    b->#push_text("#{ind}}")
+                } else {
+                    b->#push_text("(#{nt.cname}){ ")
+                    for i, init in inits {
+                        if i > 0 { b->#push_text(", ") }
+                        b->#push_text(init)
+                    }
+                    b->#push_text(" }")
+                }
             }
             return eexpr(b->to_text(), val_t(tid))
         }
@@ -1024,7 +1077,7 @@ fn Emitter.#emit_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Emit
     let vidx: i64 = find_variant_idx(nt, vname) or 0
     let pt: checker.Type = nt.variants[vidx].payload
     let arg_code: text = self->#emit_expr_as(call.pure_args[0].expr, pt)
-    return eexpr("(#{nt.cname}){ .tag = #{nt.cname}_tag_#{vname}, .data = { .#{vname} = #{arg_code} } }", val_t(tid))
+    return eexpr(self->variant_lit(nt.cname, vname, arg_code), val_t(tid))
 }
 
 fn Emitter.#emit_fn_value_call(call: ast.CallExpr, callee_code: text, callee_t: checker.Type) -> EmittedExpr {

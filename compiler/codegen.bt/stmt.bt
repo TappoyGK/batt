@@ -419,7 +419,7 @@ fn Emitter.#emit_propagate_variant(#b: mut sb.StrBuf*, pos: diag.Pos, mvar: text
             self->emit_refinement_stmt(#b, pos, rvi.payload, raw_payload, indent)
         }
         let payload_code: text = self->#adapt_slice_ro(raw_payload, vi.payload, rvi.payload)
-        let val_code: text = "(#{ret_et.cname}){ .tag = #{ret_et.cname}_tag_#{vi.name}, .data = { .#{vi.name} = #{payload_code} } }"
+        let val_code: text = self->variant_lit(ret_et.cname, vi.name, payload_code)
         self->#emit_return_val(#b, pos, val_code, indent)
     } else {
         let val_code: text = "(#{ret_et.cname}){ .tag = #{ret_et.cname}_tag_#{vi.name} }"
@@ -537,7 +537,14 @@ fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedE
         b->#push_line("#{inner}return (#{opt_ct}){ .ok = true, .value = _batt_result };")
         b->#push_line("#{indent}}")
     } else {
-        b->#push_line("#{indent}return (#{opt_ct}){ .ok = true, .value = #{val_code} };")
+        if val_code.contains("\n") {
+            b->#push_line("#{indent}return (#{opt_ct}){")
+            b->#push_line("#{indent}    .ok = true,")
+            b->#push_line("#{indent}    .value = #{indent_continuation(val_code, "    ")},")
+            b->#push_line("#{indent}};")
+        } else {
+            b->#push_line("#{indent}return (#{opt_ct}){ .ok = true, .value = #{val_code} };")
+        }
     }
 }
 

@@ -167,7 +167,15 @@ static batt_m_util__toml_StrParseResult batt_m_util__toml_fn_parse_string_at(bat
     while (i < n) {
         uint8_t ch = batt_text_byte(s, i);
         if (ch == (uint8_t)34) {
-            return (batt_m_util__toml_StrParseResult){ .tag = batt_m_util__toml_StrParseResult_tag_Ok, .data = { .Ok = (batt_m_util__toml_StrParsed){ .value = batt_m_util__strbuf_StrBuf_to_text(arena, b), .next_pos = batt_add_i64(i, INT64_C(1)) } } };
+            return (batt_m_util__toml_StrParseResult){
+                .tag = batt_m_util__toml_StrParseResult_tag_Ok,
+                .data = {
+                    .Ok = (batt_m_util__toml_StrParsed){
+                        .value = batt_m_util__strbuf_StrBuf_to_text(arena, b),
+                        .next_pos = batt_add_i64(i, INT64_C(1)),
+                    },
+                },
+            };
         }
         if (ch == (uint8_t)92) {
             i = batt_add_i64(i, INT64_C(1));
