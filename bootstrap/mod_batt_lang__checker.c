@@ -825,6 +825,10 @@ static batt_m_batt_lang__checker_ResolvedSig batt_m_batt_lang__checker_Checker_r
             if (self->has_err) {
                 return batt_m_batt_lang__checker_fn_dummy_sig(arena);
             }
+            if (batt_m_batt_lang__checker_fn_type_is_effect(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), ret_t)) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, rt_ast.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("effect type "), batt_m_batt_lang__checker_fn_type_str(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), ret_t), BATT_TEXT(" cannot be returned (effects are passed only before ';')") }, 3));
+                return batt_m_batt_lang__checker_fn_dummy_sig(arena);
+            }
             has_ret = true;
         }
     }
@@ -3894,6 +3898,10 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
         }
         case batt_m_batt_lang__ast_Expr_tag_Selector: {
             batt_m_batt_lang__ast_SelectorExpr e = _batt_m_0->data.Selector;
+            if (e.effect_op) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'~>' must be followed by a call ('x~>"), e.name, BATT_TEXT("(...)')") }, 3));
+                return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+            }
             return batt_m_batt_lang__checker_Checker_check_selector_expr(arena, self, e);
         }
         case batt_m_batt_lang__ast_Expr_tag_Call: {
@@ -4757,6 +4765,14 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                 batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("effect operation cannot be called inside a contract"));
                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
             }
+            if ((nt.kind == batt_m_batt_lang__checker_TypeKind_Effect) && !sel.effect_op) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("effect operations are called with '~>' (write 'x~>"), sel.name, BATT_TEXT("(...)')") }, 3));
+                return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+            }
+            if ((nt.kind != batt_m_batt_lang__checker_TypeKind_Effect) && sel.effect_op) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'~>' is only for effect operations ('"), nt.name, BATT_TEXT("' is not an effect type)") }, 3));
+                return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+            }
             batt_opt_i64 _batt_m_14 = batt_m_batt_lang__checker_fn_find_op(arena, nt, sel.name);
             if (!_batt_m_14.ok) {
                 if (!sel.mutate && (nt.kind == batt_m_batt_lang__checker_TypeKind_Struct)) {
@@ -5392,6 +5408,10 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
         }
         case batt_m_batt_lang__ast_Expr_tag_Selector: {
             batt_m_batt_lang__ast_SelectorExpr sel = _batt_m_0->data.Selector;
+            if (sel.effect_op) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("'~>' cannot be used in assignment target"));
+                return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+            }
             if (sel.mutate) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("'#' cannot be used in assignment target"));
                 return batt_m_batt_lang__checker_fn_empty_expr_res(arena);

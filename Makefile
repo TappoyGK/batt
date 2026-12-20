@@ -49,8 +49,8 @@ lint:
 	@test -x "$(CLANG_TIDY)" || { echo "error: clang-tidy not found (install llvm)"; exit 1; }
 	@test -x "$(CPPCHECK)" || { echo "error: cppcheck not found (install cppcheck)"; exit 1; }
 	printf '%s\n' $(BOOTSTRAP_SRCS) $(EFFECT_SRCS) platforms/sys/impl/sys.c | xargs -P $(JOBS) -I {} "$(CLANG_TIDY)" {} -- -std=c23 -I bootstrap
-	"$(CPPCHECK)" -j $(JOBS) --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I bootstrap $(BOOTSTRAP_SRCS) $(EFFECT_SRCS) platforms/sys/impl/sys.c
-	"$(CPPCHECK)" -j $(JOBS) --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I bootstrap $(EFFECT_SRCS) platforms/sys/impl/sys.c
+	"$(CPPCHECK)" -j $(JOBS) --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --inline-suppr --error-exitcode=1 -I bootstrap $(BOOTSTRAP_SRCS) $(EFFECT_SRCS) platforms/sys/impl/sys.c
+	"$(CPPCHECK)" -j $(JOBS) --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --inline-suppr --error-exitcode=1 -I bootstrap $(EFFECT_SRCS) platforms/sys/impl/sys.c
 
 # Count repository lines of code using examples/loc
 LOC_TARGETS ?= compiler modules effects platforms examples docs tests bootstrap CHANGELOG.md Makefile

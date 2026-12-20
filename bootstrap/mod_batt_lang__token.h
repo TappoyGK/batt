@@ -90,6 +90,7 @@ typedef enum batt_m_batt_lang__token_Kind : int32_t {
     batt_m_batt_lang__token_Kind_OrKw = 83,
     batt_m_batt_lang__token_Kind_None = 84,
     batt_m_batt_lang__token_Kind_Amp = 85,
+    batt_m_batt_lang__token_Kind_TildeArrow = 86,
 } batt_m_batt_lang__token_Kind;
 BATT_DECLARE_SLICE(m_batt_lang__token_Token, batt_m_batt_lang__token_Token)
 BATT_DECLARE_SLICE(m_batt_lang__token_Kind, batt_m_batt_lang__token_Kind)

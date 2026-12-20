@@ -524,6 +524,12 @@ batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_lex(batt_arena *arena,
                 continue;
             }
             batt_m_util__list__T_batt_lang__token_Token_List_push(arena, &tokens, (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_Gt, .lit = BATT_TEXT(">"), .pos = p });
+        } else if (((ch == (uint8_t)126) && (batt_add_i64(i, INT64_C(1)) < n)) && (batt_text_byte(src, batt_add_i64(i, INT64_C(1))) == (uint8_t)62)) {
+            batt_m_util__list__T_batt_lang__token_Token_List_push(arena, &tokens, (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_TildeArrow, .lit = BATT_TEXT("~>"), .pos = p });
+            i = batt_add_i64(i, INT64_C(2));
+            col = batt_add_i64(col, INT64_C(2));
+            line_has_token = true;
+            continue;
         } else if (ch == (uint8_t)38) {
             if ((batt_add_i64(i, INT64_C(1)) < n) && (batt_text_byte(src, batt_add_i64(i, INT64_C(1))) == (uint8_t)38)) {
                 batt_m_util__list__T_batt_lang__token_Token_List_push(arena, &tokens, (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_And, .lit = BATT_TEXT("&&"), .pos = p });

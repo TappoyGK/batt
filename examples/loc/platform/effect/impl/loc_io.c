@@ -117,11 +117,11 @@ static void fs_walk(batt_loc_io_Fs *fs, const char *path) {
     closedir(dir);
 }
 
-batt_loc_io_ArgCount batt_loc_io_Cli_arg_count(batt_arena *, const batt_loc_io_Cli *self) {
+batt_loc_io_ArgCount batt_loc_io_Cli_arg_count(batt_arena *, batt_loc_io_Cli *self) {
     return self->argc > 1 ? (batt_loc_io_ArgCount)(self->argc - 1) : 0;
 }
 
-batt_text batt_loc_io_Cli_arg(batt_arena *arena, const batt_loc_io_Cli *self, batt_loc_io_ArgIndex index) {
+batt_text batt_loc_io_Cli_arg(batt_arena *arena, batt_loc_io_Cli *self, batt_loc_io_ArgIndex index) {
     if (index < 0 || index >= batt_loc_io_Cli_arg_count(arena, self)) {
         return BATT_TEXT("");
     }
@@ -161,7 +161,7 @@ batt_loc_io_FileCount batt_loc_io_Fs_collect(batt_arena *, batt_loc_io_Fs *self,
     return (batt_loc_io_FileCount)self->path_count;
 }
 
-batt_text batt_loc_io_Fs_collected_path(batt_arena *, const batt_loc_io_Fs *self, batt_loc_io_ArgIndex index) {
+batt_text batt_loc_io_Fs_collected_path(batt_arena *, batt_loc_io_Fs *self, batt_loc_io_ArgIndex index) {
     if (index < 0 || (size_t)index >= self->path_count) {
         return BATT_TEXT("");
     }

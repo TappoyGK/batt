@@ -189,7 +189,22 @@ fn Parser.#parse_primary_expr() -> ast.Expr* {
     let mut expr: ast.Expr* = self->#parse_operand()
     while !self->has_err {
         let tok: token.Token = self->cur()
-        if tok.kind == token.Kind.Dot || tok.kind == token.Kind.Arrow {
+        if tok.kind == token.Kind.TildeArrow {
+            self->#advance()
+            if self->cur().kind == token.Kind.Hash {
+                self->#fail(self->cur().pos, "'#' cannot follow '~>' (effect operations are called as 'e~>name(...)')")
+                return expr
+            }
+            let name_tok: token.Token = self->#expect(token.Kind.Ident)
+            expr = new ast.Expr.Selector(ast.SelectorExpr {
+                pos: tok.pos,
+                x: expr,
+                arrow: true,
+                mutate: true,
+                effect_op: true,
+                name: name_tok.lit,
+            })
+        } else if tok.kind == token.Kind.Dot || tok.kind == token.Kind.Arrow {
             self->#advance()
             let is_arrow: bool = tok.kind == token.Kind.Arrow
             let mut mutate: bool = false
@@ -203,6 +218,7 @@ fn Parser.#parse_primary_expr() -> ast.Expr* {
                 x: expr,
                 arrow: is_arrow,
                 mutate: mutate,
+                effect_op: false,
                 name: name_tok.lit,
             })
         } else if tok.kind == token.Kind.LParen {
@@ -465,7 +481,15 @@ fn Parser.#parse_arguments(callee: ast.Expr*) -> ast.Expr* {
         if !self->has_err && self->cur().kind == token.Kind.Semi {
             self->#advance()
             has_semi = true
-            effect_args = first_list
+            let eargs: mut ast.CallArg[] = new [; first_list.len()]
+            for ea in first_list {
+                if ea.mutate {
+                    self->#fail(ea.pos, "'#' is not written on effect arguments (pass effects before ';' as 'f(cli, fs; ...)')")
+                    return callee
+                }
+                eargs.#push(ast.CallArg { pos: ea.pos, mutate: true, expr: ea.expr })
+            }
+            effect_args = eargs
             if self->cur().kind != token.Kind.RParen {
                 pure_args = self->#parse_call_arg_list()
             }

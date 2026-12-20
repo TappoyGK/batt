@@ -49,7 +49,7 @@ typedef struct batt_fs_PathResult {
     } data;
 } batt_fs_PathResult;
 BATT_DEFINE_SLICE(e_fs_PathResult, batt_fs_PathResult)
-batt_fs_PathKind batt_fs_Fs_stat(batt_arena *arena, const batt_fs_Fs *self, batt_text path);
+batt_fs_PathKind batt_fs_Fs_stat(batt_arena *arena, batt_fs_Fs *self, batt_text path);
 batt_fs_ReadResult batt_fs_Fs_read_file(batt_arena *arena, batt_fs_Fs *self, batt_text path);
 batt_fs_IoStatus batt_fs_Fs_write_file(batt_arena *arena, batt_fs_Fs *self, batt_text path, batt_text content);
 batt_fs_DirListResult batt_fs_Fs_list_dir(batt_arena *arena, batt_fs_Fs *self, batt_text path);
@@ -57,8 +57,8 @@ batt_fs_IoStatus batt_fs_Fs_mkdir_all(batt_arena *arena, batt_fs_Fs *self, batt_
 batt_fs_PathResult batt_fs_Fs_mkdir_temp(batt_arena *arena, batt_fs_Fs *self, batt_text prefix);
 batt_fs_IoStatus batt_fs_Fs_remove_all(batt_arena *arena, batt_fs_Fs *self, batt_text path);
 batt_fs_IoStatus batt_fs_Fs_rename(batt_arena *arena, batt_fs_Fs *self, batt_text src, batt_text dst);
-batt_fs_PathResult batt_fs_Fs_cwd(batt_arena *arena, const batt_fs_Fs *self);
-batt_fs_PathResult batt_fs_Fs_abs_path(batt_arena *arena, const batt_fs_Fs *self, batt_text path);
+batt_fs_PathResult batt_fs_Fs_cwd(batt_arena *arena, batt_fs_Fs *self);
+batt_fs_PathResult batt_fs_Fs_abs_path(batt_arena *arena, batt_fs_Fs *self, batt_text path);
 
 batt_fs_Fs *batt_fs_create();
     void batt_fs_destroy(batt_fs_Fs *fs);

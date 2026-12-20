@@ -342,6 +342,10 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
     if let ast.OptTypeExpr.Some(rt_ast) = sig.return_type {
         ret_t = self->#resolve_type(rt_ast)
         if self->has_err { return dummy_sig() }
+        if type_is_effect(self->types[0:self->type_cnt], ret_t) {
+            self->#fail(rt_ast.pos, "effect type #{type_str(self->types[0:self->type_cnt], ret_t)} cannot be returned (effects are passed only before ';')")
+            return dummy_sig()
+        }
         has_ret = true
     }
 

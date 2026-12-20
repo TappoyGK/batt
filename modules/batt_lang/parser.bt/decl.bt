@@ -109,6 +109,13 @@ fn Parser.#parse_param_list() -> ast.Param[] {
     return items.slice()
 }
 
+fn type_expr_name(te: ast.TypeExpr) -> text {
+    if te.module_name.is_empty() {
+        return te.name
+    }
+    return "#{te.module_name}.#{te.name}"
+}
+
 fn Parser.#parse_signature() -> ast.Signature {
     let lp: token.Token = self->#expect(token.Kind.LParen)
     if self->has_err {
@@ -125,7 +132,26 @@ fn Parser.#parse_signature() -> ast.Signature {
         if self->cur().kind == token.Kind.Semi {
             self->#advance()
             has_semi = true
-            effect_params = first_list
+            let eps: mut ast.Param[] = new [; first_list.len()]
+            for ep in first_list {
+                if ep.typ.is_mut || ep.typ.is_ptr || ep.typ.is_slice {
+                    self->#fail(ep.typ.pos, "effect parameter '#{ep.name}' is written without 'mut', '*' or '[]' (write '#{ep.name}: #{type_expr_name(ep.typ)}')")
+                    return dummy_sig(lp.pos)
+                }
+                eps.#push(ast.Param {
+                    pos: ep.pos,
+                    name: ep.name,
+                    typ: ast.TypeExpr {
+                        pos: ep.typ.pos,
+                        is_mut: true,
+                        is_ptr: true,
+                        is_slice: false,
+                        module_name: ep.typ.module_name,
+                        name: ep.typ.name,
+                    },
+                })
+            }
+            effect_params = eps
             if self->cur().kind != token.Kind.RParen {
                 pure_params = self->#parse_param_list()
                 if self->has_err {
@@ -869,12 +895,12 @@ fn Parser.#parse_effect_item() -> ast.EffectItem {
     if tok.kind == token.Kind.Fn {
         let fn_tok: token.Token = self->#next()
         let type_tok: token.Token = self->#expect(token.Kind.Ident)
-        self->#skip(token.Kind.Dot)
-        let mut mutate: bool = false
-        if !self->has_err && self->cur().kind == token.Kind.Hash {
-            mutate = true
-            self->#advance()
+        if !self->has_err && self->cur().kind != token.Kind.TildeArrow {
+            self->#fail(self->cur().pos, "effect operations are declared as 'fn #{type_tok.lit}~>name(...)'")
+            return ast.EffectItem.Effect(ast.EffectDecl { pos: tok.pos, name: "" })
         }
+        self->#skip(token.Kind.TildeArrow)
+        let mutate: bool = true
         let name_tok: token.Token = self->#expect(token.Kind.Ident)
         let sig: ast.Signature = self->#parse_signature()
         let contracts: ast.ContractClause[] = self->#parse_contracts()

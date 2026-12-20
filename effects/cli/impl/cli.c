@@ -22,18 +22,22 @@ void batt_cli_destroy(batt_cli_Cli *cli) {
     free(cli);
 }
 
-batt_text batt_cli_Cli_program_name(batt_arena *, const batt_cli_Cli *self) {
+// Effect operations take a non-const receiver; this one only reads it.
+// cppcheck-suppress constParameterPointer
+batt_text batt_cli_Cli_program_name(batt_arena *, batt_cli_Cli *self) {
     if (self->argc <= 0 || self->argv[0] == nullptr) {
         return BATT_TEXT("");
     }
     return batt_text_from_cstr(self->argv[0]);
 }
 
-int64_t batt_cli_Cli_arg_count(batt_arena *, const batt_cli_Cli *self) {
+// Effect operations take a non-const receiver; this one only reads it.
+// cppcheck-suppress constParameterPointer
+int64_t batt_cli_Cli_arg_count(batt_arena *, batt_cli_Cli *self) {
     return self->argc > 1 ? (int64_t)(self->argc - 1) : 0;
 }
 
-batt_text batt_cli_Cli_arg(batt_arena *, const batt_cli_Cli *self, int64_t index) {
+batt_text batt_cli_Cli_arg(batt_arena *, batt_cli_Cli *self, int64_t index) {
     if (index < 0 || index >= batt_cli_Cli_arg_count(nullptr, self)) {
         return BATT_TEXT("");
     }

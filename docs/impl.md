@@ -81,8 +81,8 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
 すべての `entry fn`、プラットフォーム操作、モジュール公開関数、および内部関数は、暗黙の第 1 引数として `batt_arena *arena` を受け取る。
 
 - **入口関数**: `entry fn <name>(...)` → `batt_<name>(batt_arena *arena, ...)`（外部リンケージ）
-- **エフェクト操作（更新）**: `fn <T>.#<op>(...)` → `batt_<eff>_<T>_<op>(batt_arena *arena, batt_<eff>_<T> *self, ...)`
-- **エフェクト操作（非更新）**: `fn <T>.<op>(...)` → `batt_<eff>_<T>_<op>(batt_arena *arena, const batt_<eff>_<T> *self, ...)`
+- **エフェクト操作**: `fn <T>~><op>(...)` → `batt_<eff>_<T>_<op>(batt_arena *arena, batt_<eff>_<T> *self, ...)`（操作に更新・非更新の区別はなく、`self` は常に `const` なし）
+- **エフェクト仮引数**: `;` の左の `e: <eff>.<T>` は C では `batt_<eff>_<T> *e` として渡す
 - **C23 衛生規約**: 関数定義内で未使用の仮引数（`arena` や `_` など）は C23 の無名仮引数（型のみ）で出力し、`(void)x;`・`[[maybe_unused]]`・`NULL`・`_Alignof`・`<stdbool.h>`・`(void)` 引数リストは一切生成しない。
 - **モジュール宣言と分割 C23 出力**: 自パッケージのモジュール `<mod>` は正規名 `<mod>`、外部依存パッケージ `<pkg>` のモジュール `<mod>` は正規名 `<pkg>__<mod>`、パラメータ付きモジュールの単相化インスタンスは `<base>__<Param>_<MangledType>...` として一意に管理し、型・関数を `batt_m_<canon>_<name>`（公開関数は外部リンケージ、非公開関数は `static batt_m_<canon>_fn_<name>`）へマングリングする。同一型引数での複数回の `use` は 1 つの翻訳単位へ重複排除される。以下の分割ファイル構成で出力する（`emit -o <dir>` と `build` / `run` は完全に同一の生成経路を使う）。
   - `<effect>.h`: ランタイムおよび各エフェクト（`.effect.bt`）の型・操作プロトタイプ・`extern C {}` 宣言

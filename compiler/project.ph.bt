@@ -28,9 +28,9 @@ enum LoadTestAppResult {
     Err,
 }
 
-fn load_graph_io(fs: mut fs.Fs*; target: text) -> manifest.GraphResult
-fn resolve_graph_build_flags_io(proc: mut proc.Proc*; g: manifest.PackageGraph*, os_name: text) -> manifest.FlagsResult
-fn load_platform_effects(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.PackageGraph*, pf: ast.PlatformFile) -> LoadEffectsResult
-fn load_app_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.PackageGraph*) -> LoadAppResult
-fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.PackageGraph*) -> LoadTestAppResult
-fn write_embed_assets(cli: mut cli.Cli*, fs: mut fs.Fs*; out_dir: text, embeds: loader.EmbedAsset[]) -> i64
+fn load_graph_io(fs: fs.Fs; target: text) -> manifest.GraphResult
+fn resolve_graph_build_flags_io(proc: proc.Proc; g: manifest.PackageGraph*, os_name: text) -> manifest.FlagsResult
+fn load_platform_effects(cli: cli.Cli, fs: fs.Fs; graph: manifest.PackageGraph*, pf: ast.PlatformFile) -> LoadEffectsResult
+fn load_app_from_graph(cli: cli.Cli, fs: fs.Fs; graph: manifest.PackageGraph*) -> LoadAppResult
+fn load_tests_from_graph(cli: cli.Cli, fs: fs.Fs; graph: manifest.PackageGraph*) -> LoadTestAppResult
+fn write_embed_assets(cli: cli.Cli, fs: fs.Fs; out_dir: text, embeds: loader.EmbedAsset[]) -> i64

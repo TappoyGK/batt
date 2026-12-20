@@ -1,8 +1,8 @@
 platform sys
 use cmd
 
-fn print_usage(cli: mut cli.Cli*;) {
-    cli->#eprintln("""
+fn print_usage(cli: cli.Cli;) {
+    cli~>eprintln("""
         usage: batt <command> [options] [dir|batt.toml]
 
         commands:
@@ -15,46 +15,46 @@ fn print_usage(cli: mut cli.Cli*;) {
         """)
 }
 
-impl fn app_main(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: mut env.Env*;) -> i64 {
-    let argc: i64 = cli->arg_count()
+impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env;) -> i64 {
+    let argc: i64 = cli~>arg_count()
     if argc == 0 {
-        print_usage(#cli;)
+        print_usage(cli;)
         return 2
     }
-    let name: text = cli->arg(0)
+    let name: text = cli~>arg(0)
     if name.eq("version") || name.eq("--version") || name.eq("-v") {
-        cli->#println("batt 0.3.0")
+        cli~>println("batt 0.3.0")
         return 0
     }
     if name.eq("help") || name.eq("--help") || name.eq("-h") {
-        print_usage(#cli;)
+        print_usage(cli;)
         return 0
     }
     if name.eq("dump-toml") {
-        return cmd.dump_toml(#cli, #fs; argc)
+        return cmd.dump_toml(cli, fs; argc)
     }
     if name.eq("parse") {
-        return cmd.parse(#cli, #fs; argc)
+        return cmd.parse(cli, fs; argc)
     }
     if name.eq("load") {
-        return cmd.load(#cli, #fs; argc)
+        return cmd.load(cli, fs; argc)
     }
     if name.eq("check") {
-        return cmd.check(#cli, #fs; argc)
+        return cmd.check(cli, fs; argc)
     }
     if name.eq("emit") {
-        return cmd.emit(#cli, #fs; argc)
+        return cmd.emit(cli, fs; argc)
     }
     if name.eq("build") {
-        return cmd.build(#cli, #fs, #proc, #env; argc)
+        return cmd.build(cli, fs, proc, env; argc)
     }
     if name.eq("run") {
-        return cmd.run(#cli, #fs, #proc, #env; argc)
+        return cmd.run(cli, fs, proc, env; argc)
     }
     if name.eq("test") {
-        return cmd.test_cmd(#cli, #fs, #proc, #env; argc)
+        return cmd.test_cmd(cli, fs, proc, env; argc)
     }
-    cli->#eprintln("error: unknown command '#{name}'")
-    print_usage(#cli;)
+    cli~>eprintln("error: unknown command '#{name}'")
+    print_usage(cli;)
     return 2
 }

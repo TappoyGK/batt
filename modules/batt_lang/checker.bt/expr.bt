@@ -676,6 +676,10 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
             return self->#check_binary_expr(e)
         }
         ast.Expr.Selector(e) => {
+            if e.effect_op {
+                self->#fail(e.pos, "'~>' must be followed by a call ('x~>#{e.name}(...)')")
+                return empty_expr_res()
+            }
             return self->#check_selector_expr(e)
         }
         ast.Expr.Call(e) => {
@@ -1412,6 +1416,14 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             }
             if self->in_contract && nt.kind == TypeKind.Effect {
                 self->#fail(sel.pos, "effect operation cannot be called inside a contract")
+                return empty_expr_res()
+            }
+            if nt.kind == TypeKind.Effect && !sel.effect_op {
+                self->#fail(sel.pos, "effect operations are called with '~>' (write 'x~>#{sel.name}(...)')")
+                return empty_expr_res()
+            }
+            if nt.kind != TypeKind.Effect && sel.effect_op {
+                self->#fail(sel.pos, "'~>' is only for effect operations ('#{nt.name}' is not an effect type)")
                 return empty_expr_res()
             }
             let op_idx = find_op(nt, sel.name) else {

@@ -475,6 +475,7 @@ struct SelectorExpr {
     x: Expr*,
     arrow: bool,
     mutate: bool,
+    effect_op: bool,
     name: text,
 }
 

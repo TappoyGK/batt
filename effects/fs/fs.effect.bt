@@ -29,17 +29,17 @@ enum PathResult {
     IoError,
 }
 
-fn Fs.stat(path: text) -> PathKind
-fn Fs.#read_file(path: text) -> ReadResult
-fn Fs.#write_file(path: text, content: text) -> IoStatus
-fn Fs.#list_dir(path: text) -> DirListResult
-fn Fs.#mkdir_all(path: text) -> IoStatus
-fn Fs.#mkdir_temp(prefix: text) -> PathResult
-fn Fs.#remove_all(path: text) -> IoStatus
-fn Fs.#rename(src: text, dst: text) -> IoStatus
+fn Fs~>stat(path: text) -> PathKind
+fn Fs~>read_file(path: text) -> ReadResult
+fn Fs~>write_file(path: text, content: text) -> IoStatus
+fn Fs~>list_dir(path: text) -> DirListResult
+fn Fs~>mkdir_all(path: text) -> IoStatus
+fn Fs~>mkdir_temp(prefix: text) -> PathResult
+fn Fs~>remove_all(path: text) -> IoStatus
+fn Fs~>rename(src: text, dst: text) -> IoStatus
     requires src.len() > 0 && dst.len() > 0
-fn Fs.cwd() -> PathResult
-fn Fs.abs_path(path: text) -> PathResult
+fn Fs~>cwd() -> PathResult
+fn Fs~>abs_path(path: text) -> PathResult
 
 extern C {
     batt_fs_Fs *batt_fs_create();

@@ -72,4 +72,10 @@ test "parser: file kind, platform, header, effect, and syntax errors" {
     expect_source_err("bad.bt", "fn f() -> i64 or foo { return 0 }\n", "expected none")
     expect_source_err("bad.bt", "fn f() -> i64 or none {\n    let x = g()? else { return none }\n    return x\n}\n", "does not accept 'else'")
     expect_source_err("bad.bt", "fn f() -> i64 { return g() or { 0 } }\n", "expected expression")
+    expect_effect_err("bad.effect.bt", "effect Cli\nfn Cli.#println(line: text)\n", "effect operations are declared as 'fn Cli~>name(...)'")
+    expect_effect_err("bad.effect.bt", "effect Cli\nfn Cli.arg_count() -> i64\n", "effect operations are declared as 'fn Cli~>name(...)'")
+    expect_source_err("bad.p.bt", "platform sys\nfn f(cli: mut cli.Cli*;) {}\n", "effect parameter 'cli' is written without 'mut', '*' or '[]' (write 'cli: cli.Cli')")
+    expect_source_err("bad.p.bt", "platform sys\nfn f(cli: cli.Cli*;) {}\n", "effect parameter 'cli' is written without")
+    expect_source_err("bad.p.bt", "platform sys\nfn f(cli: cli.Cli;) { g(#cli;) }\n", "'#' is not written on effect arguments")
+    expect_source_err("bad.p.bt", "platform sys\nfn f(cli: cli.Cli;) { cli~>#println(\"x\") }\n", "'#' cannot follow '~>'")
 }

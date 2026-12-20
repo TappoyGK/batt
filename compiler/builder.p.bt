@@ -26,7 +26,7 @@ fn parse_pos_i64(s: text) -> i64
     return v
 }
 
-impl fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_output: bool) -> ParseBuildOptsResult
+impl fn parse_build_opts(cli: cli.Cli; start_idx: i64, argc: i64, allow_output: bool) -> ParseBuildOptsResult
     requires start_idx >= 0 && start_idx <= argc
 {
     let mut rargs: text_list.List = text_list.make()
@@ -37,10 +37,10 @@ impl fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_out
     let mut jobs: i64 = 0
     let mut i: i64 = start_idx
     while i < argc {
-        let a: text = cli->arg(i)
+        let a: text = cli~>arg(i)
         if a.eq("--") {
             for j in i + 1..<argc {
-                rargs.#push(cli->arg(j))
+                rargs.#push(cli~>arg(j))
             }
             break
         }
@@ -48,13 +48,13 @@ impl fn parse_build_opts(cli: mut cli.Cli*; start_idx: i64, argc: i64, allow_out
             if i + 1 >= argc {
                 return ParseBuildOptsResult.Err("error: -o requires an output path argument")
             }
-            output = cli->arg(i + 1)
+            output = cli~>arg(i + 1)
             i = i + 2
         } else if a.eq("-j") {
             if i + 1 >= argc {
                 return ParseBuildOptsResult.Err("error: -j requires a positive integer argument")
             }
-            let jv: text = cli->arg(i + 1)
+            let jv: text = cli~>arg(i + 1)
             let parsed: i64 = parse_pos_i64(jv)
             if parsed <= 0 {
                 return ParseBuildOptsResult.Err("error: invalid -j value '#{jv}' (expected positive integer)")
@@ -116,19 +116,19 @@ fn HashState.to_key() -> text
     return "#{self->h1}_#{self->h2}_#{self->total_len}"
 }
 
-fn resolve_cache_dir(fs: mut fs.Fs*, env: mut env.Env*;) -> text or none {
+fn resolve_cache_dir(fs: fs.Fs, env: env.Env;) -> text or none {
     let mut dir: text = ""
-    if let env.EnvResult.Found(v) = env->get("BATT_CACHE_DIR") {
+    if let env.EnvResult.Found(v) = env~>get("BATT_CACHE_DIR") {
         if !v.is_empty() { dir = v }
     }
     if dir.is_empty() {
         let mut tmp: text = "/tmp"
-        if let env.EnvResult.Found(v) = env->get("TMPDIR") {
+        if let env.EnvResult.Found(v) = env~>get("TMPDIR") {
             if !v.is_empty() { tmp = v }
         }
         dir = sb.path_join(tmp, "batt_cache")
     }
-    let fs.IoStatus.Ok = fs->#mkdir_all(dir) else {
+    let fs.IoStatus.Ok = fs~>mkdir_all(dir) else {
         return none
     }
     return dir
@@ -177,19 +177,19 @@ fn CompileQueue.#push_unique(c_path: text, obj_path: text)
     })
 }
 
-fn prepare_unit_cached(cli: mut cli.Cli*, fs: mut fs.Fs*; queue: mut CompileQueue*, cache_dir: text, tmp_dir: text, unit_name: text, c_code: text, existing_c_path: text, base_hash: HashState) -> text or none {
+fn prepare_unit_cached(cli: cli.Cli, fs: fs.Fs; queue: mut CompileQueue*, cache_dir: text, tmp_dir: text, unit_name: text, c_code: text, existing_c_path: text, base_hash: HashState) -> text or none {
     let mut h: HashState = base_hash
     h.#update_text(c_code)
     let obj_path: text = sb.path_join(cache_dir, "#{h.to_key()}.o")
-    if let fs.PathKind.File = fs->stat(obj_path) {
+    if let fs.PathKind.File = fs~>stat(obj_path) {
         return obj_path
     }
 
     let mut c_path: text = existing_c_path
     if c_path.is_empty() {
         c_path = sb.path_join(tmp_dir, "#{unit_name}.c")
-        let fs.IoStatus.Ok = fs->#write_file(c_path, c_code) else {
-            cli->#eprintln("error: failed to write generated C unit")
+        let fs.IoStatus.Ok = fs~>write_file(c_path, c_code) else {
+            cli~>eprintln("error: failed to write generated C unit")
             return none
         }
     }
@@ -219,43 +219,43 @@ fn build_compile_argv(tmp_dir: text, opts: BuildOpts, cflags: text[], job: Compi
     return argv.slice()
 }
 
-fn report_compile_failure(cli: mut cli.Cli*; res: proc.ProcOutput) {
+fn report_compile_failure(cli: cli.Cli; res: proc.ProcOutput) {
     if !res.err.is_empty() {
-        cli->#eprint(res.err)
+        cli~>eprint(res.err)
     } else {
-        cli->#eprintln("error: clang compilation failed")
+        cli~>eprintln("error: clang compilation failed")
     }
 }
 
-fn remove_tmp_obj(fs: mut fs.Fs*; path: text) {
-    if let fs.PathKind.File = fs->stat(path) {
-        let fs.IoStatus.Ok = fs->#remove_all(path) else {
+fn remove_tmp_obj(fs: fs.Fs; path: text) {
+    if let fs.PathKind.File = fs~>stat(path) {
+        let fs.IoStatus.Ok = fs~>remove_all(path) else {
             return
         }
     }
 }
 
-fn finalize_compile_job(cli: mut cli.Cli*, fs: mut fs.Fs*; job: CompileJob, res: proc.ProcOutput) -> bool {
+fn finalize_compile_job(cli: cli.Cli, fs: fs.Fs; job: CompileJob, res: proc.ProcOutput) -> bool {
     if res.exit_code != 0 {
-        remove_tmp_obj(#fs; job.tmp_obj_path)
-        report_compile_failure(#cli; res)
+        remove_tmp_obj(fs; job.tmp_obj_path)
+        report_compile_failure(cli; res)
         return false
     }
-    let fs.IoStatus.Ok = fs->#rename(job.tmp_obj_path, job.obj_path) else {
-        remove_tmp_obj(#fs; job.tmp_obj_path)
-        cli->#eprintln("error: failed to commit cached object file #{job.obj_path}")
+    let fs.IoStatus.Ok = fs~>rename(job.tmp_obj_path, job.obj_path) else {
+        remove_tmp_obj(fs; job.tmp_obj_path)
+        cli~>eprintln("error: failed to commit cached object file #{job.obj_path}")
         return false
     }
     return true
 }
 
-fn run_compile_jobs(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; queue: CompileQueue*, tmp_dir: text, opts: BuildOpts, cflags: text[]) -> i64 {
+fn run_compile_jobs(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; queue: CompileQueue*, tmp_dir: text, opts: BuildOpts, cflags: text[]) -> i64 {
     if queue->jobs.is_empty() {
         return 0
     }
     let mut max_jobs: i64 = opts.jobs
     if max_jobs <= 0 {
-        max_jobs = proc->cpu_count()
+        max_jobs = proc~>cpu_count()
     }
     if max_jobs > queue->jobs.len() {
         max_jobs = queue->jobs.len()
@@ -263,8 +263,8 @@ fn run_compile_jobs(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; que
     if max_jobs <= 1 {
         for job in queue->jobs {
             let argv: text[] = build_compile_argv(tmp_dir, opts, cflags, job)
-            let res: proc.ProcOutput = proc->#exec(argv)
-            if !finalize_compile_job(#cli, #fs; job, res) {
+            let res: proc.ProcOutput = proc~>exec(argv)
+            if !finalize_compile_job(cli, fs; job, res) {
                 return 1
             }
         }
@@ -280,24 +280,24 @@ fn run_compile_jobs(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; que
             break
         }
         if in_flight == max_jobs {
-            let wr: proc.WaitResult = proc->#wait_any()
+            let wr: proc.WaitResult = proc~>wait_any()
             in_flight = in_flight - 1
             if wr.handle < 0 || wr.handle >= handle_to_job.len() || handle_to_job[wr.handle] < 0 {
-                cli->#eprintln("error: failed to wait for clang process")
+                cli~>eprintln("error: failed to wait for clang process")
                 failed = true
                 break
             }
             let done_idx: i64 = handle_to_job[wr.handle]
             handle_to_job[wr.handle] = -1
-            if !finalize_compile_job(#cli, #fs; queue->jobs[done_idx], wr.output) {
+            if !finalize_compile_job(cli, fs; queue->jobs[done_idx], wr.output) {
                 failed = true
                 break
             }
         }
         let argv: text[] = build_compile_argv(tmp_dir, opts, cflags, queue->jobs[i])
-        let h: i64 = proc->#spawn(argv)
+        let h: i64 = proc~>spawn(argv)
         if h < 0 {
-            cli->#eprintln("error: failed to spawn clang process")
+            cli~>eprintln("error: failed to spawn clang process")
             failed = true
             break
         }
@@ -317,12 +317,12 @@ fn run_compile_jobs(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; que
     }
 
     while in_flight > 0 {
-        let wr: proc.WaitResult = proc->#wait_any()
+        let wr: proc.WaitResult = proc~>wait_any()
         in_flight = in_flight - 1
         if wr.handle >= 0 && wr.handle < handle_to_job.len() && handle_to_job[wr.handle] >= 0 {
             let done_idx: i64 = handle_to_job[wr.handle]
             handle_to_job[wr.handle] = -1
-            if !finalize_compile_job(#cli, #fs; queue->jobs[done_idx], wr.output) {
+            if !finalize_compile_job(cli, fs; queue->jobs[done_idx], wr.output) {
                 failed = true
             }
         } else {
@@ -364,14 +364,14 @@ fn mark_mod_deps(prog: checker.CheckedProgram, raw_mods: loader.Module[], owner_
     }
 }
 
-impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: mut env.Env*; opts: BuildOpts, out_path_in: text, tmp_dir: text) -> i64 {
-    let manifest.GraphResult.Ok(graph) = project.load_graph_io(#fs; opts.target) else {
+impl fn compile_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env; opts: BuildOpts, out_path_in: text, tmp_dir: text) -> i64 {
+    let manifest.GraphResult.Ok(graph) = project.load_graph_io(fs; opts.target) else {
         manifest.GraphResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return 1
         }
     }
-    let project.LoadAppResult.Ok(app) = project.load_app_from_graph(#cli, #fs; graph) else {
+    let project.LoadAppResult.Ok(app) = project.load_app_from_graph(cli, fs; graph) else {
         return 1
     }
     let mut out_path: text = out_path_in
@@ -381,17 +381,17 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
     }
     let checker.CheckResult.Ok(prog) = checker.check_program(app.pf, app.effects, app.mods, app.sf, app.embeds) else {
         checker.CheckResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return 1
         }
     }
-    if project.write_embed_assets(#cli, #fs; tmp_dir, app.embeds) != 0 {
+    if project.write_embed_assets(cli, fs; tmp_dir, app.embeds) != 0 {
         return 1
     }
 
     let rt_code: text = codegen.emit_runtime_only_header(true)
-    let fs.IoStatus.Ok = fs->#write_file(sb.path_join(tmp_dir, "_batt_runtime.h"), rt_code) else {
-        cli->#eprintln("error: failed to write runtime header")
+    let fs.IoStatus.Ok = fs~>write_file(sb.path_join(tmp_dir, "_batt_runtime.h"), rt_code) else {
+        cli~>eprintln("error: failed to write runtime header")
         return 1
     }
     let eff_hdr_codes: mut text[] = new [""; app.effects.len()]
@@ -399,8 +399,8 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
         let eh_name: text = "eff_#{eff.pkg_name}.h"
         let eh_code: text = codegen.emit_effect_header(eff, true)
         eff_hdr_codes[ehi] = eh_code
-        let fs.IoStatus.Ok = fs->#write_file(sb.path_join(tmp_dir, eh_name), eh_code) else {
-            cli->#eprintln("error: failed to write effect header")
+        let fs.IoStatus.Ok = fs~>write_file(sb.path_join(tmp_dir, eh_name), eh_code) else {
+            cli~>eprintln("error: failed to write effect header")
             return 1
         }
     }
@@ -412,12 +412,12 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
     let plat_hdr_path: text = sb.path_join(tmp_dir, plat_hdr_name)
     let hdr_code: text = codegen.emit_header(app.pf, app.effects, true)
     let plat_hdr_code: text = codegen.emit_platform_header(prog, hdr_name, true)
-    let fs.IoStatus.Ok = fs->#write_file(hdr_path, hdr_code) else {
-        cli->#eprintln("error: failed to write generated header")
+    let fs.IoStatus.Ok = fs~>write_file(hdr_path, hdr_code) else {
+        cli~>eprintln("error: failed to write generated header")
         return 1
     }
-    let fs.IoStatus.Ok = fs->#write_file(plat_hdr_path, plat_hdr_code) else {
-        cli->#eprintln("error: failed to write platform header")
+    let fs.IoStatus.Ok = fs~>write_file(plat_hdr_path, plat_hdr_code) else {
+        cli~>eprintln("error: failed to write platform header")
         return 1
     }
     let mod_hdr_codes: mut text[] = new [""; prog.modules.len()]
@@ -425,21 +425,21 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
         let mh_name: text = "mod_#{pm.name}.h"
         let mh_code: text = codegen.emit_module_header(prog, plat_hdr_name, mhi, true)
         mod_hdr_codes[mhi] = mh_code
-        let fs.IoStatus.Ok = fs->#write_file(sb.path_join(tmp_dir, mh_name), mh_code) else {
-            cli->#eprintln("error: failed to write module header")
+        let fs.IoStatus.Ok = fs~>write_file(sb.path_join(tmp_dir, mh_name), mh_code) else {
+            cli~>eprintln("error: failed to write module header")
             return 1
         }
     }
 
-    let osn: text = env->os_name()
-    let manifest.FlagsResult.Ok(flags) = project.resolve_graph_build_flags_io(#proc; app.graph, osn) else {
+    let osn: text = env~>os_name()
+    let manifest.FlagsResult.Ok(flags) = project.resolve_graph_build_flags_io(proc; app.graph, osn) else {
         manifest.FlagsResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return 1
         }
     }
-    let cache_dir = resolve_cache_dir(#fs, #env;) else {
-        cli->#eprintln("error: failed to create build cache directory")
+    let cache_dir = resolve_cache_dir(fs, env;) else {
+        cli~>eprintln("error: failed to create build cache directory")
         return 1
     }
     let mut hdr_hash: HashState = make_hash()
@@ -464,7 +464,7 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
     }
 
     let mut objs: text_list.List = text_list.make()
-    let queue: mut CompileQueue* = make_compile_queue(proc->pid())
+    let queue: mut CompileQueue* = make_compile_queue(proc~>pid())
 
     // 1. Prepare each batt module for cached .o compilation (hashed only by its transitive module headers)
     for mi, pm in prog.modules {
@@ -487,7 +487,7 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
         }
         let mod_c: text = codegen.emit_module_source(prog, plat_hdr_name, mi, true)
         let unit_name: text = "mod_#{pm.name}"
-        let obj = prepare_unit_cached(#cli, #fs; #queue, cache_dir, tmp_dir, unit_name, mod_c, "", mod_hash) else {
+        let obj = prepare_unit_cached(cli, fs; #queue, cache_dir, tmp_dir, unit_name, mod_c, "", mod_hash) else {
             return 1
         }
         objs.#push(obj)
@@ -504,7 +504,7 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
         }
     }
     let main_c: text = codegen.emit_main_source(prog, plat_hdr_name, true)
-    let main_obj = prepare_unit_cached(#cli, #fs; #queue, cache_dir, tmp_dir, "main", main_c, "", main_hash) else {
+    let main_obj = prepare_unit_cached(cli, fs; #queue, cache_dir, tmp_dir, "main", main_c, "", main_hash) else {
         return 1
     }
     objs.#push(main_obj)
@@ -515,17 +515,17 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
         if let epidx = app.graph->find_pkg(eff.pkg_name) {
             let epkg: manifest.Manifest = all_pkgs[epidx]
             for impl_p in manifest.impl_paths(epkg) {
-                let fs.ReadResult.Ok(impl_src) = fs->#read_file(impl_p) else {
+                let fs.ReadResult.Ok(impl_src) = fs~>read_file(impl_p) else {
                     fs.ReadResult.NotFound => {
-                        cli->#eprintln("error: effect impl C file not found")
+                        cli~>eprintln("error: effect impl C file not found")
                         return 1
                     }
                     fs.ReadResult.IoError => {
-                        cli->#eprintln("error: failed to read effect impl C file")
+                        cli~>eprintln("error: failed to read effect impl C file")
                         return 1
                     }
                 }
-                let impl_obj = prepare_unit_cached(#cli, #fs; #queue, cache_dir, tmp_dir, "eff_#{eff.pkg_name}", impl_src, impl_p, hdr_hash) else {
+                let impl_obj = prepare_unit_cached(cli, fs; #queue, cache_dir, tmp_dir, "eff_#{eff.pkg_name}", impl_src, impl_p, hdr_hash) else {
                     return 1
                 }
                 objs.#push(impl_obj)
@@ -533,24 +533,24 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
         }
     }
     for impl_p in manifest.impl_paths(m) {
-        let fs.ReadResult.Ok(impl_src) = fs->#read_file(impl_p) else {
+        let fs.ReadResult.Ok(impl_src) = fs~>read_file(impl_p) else {
             fs.ReadResult.NotFound => {
-                cli->#eprintln("error: platform impl C file not found")
+                cli~>eprintln("error: platform impl C file not found")
                 return 1
             }
             fs.ReadResult.IoError => {
-                cli->#eprintln("error: failed to read platform impl C file")
+                cli~>eprintln("error: failed to read platform impl C file")
                 return 1
             }
         }
-        let impl_obj = prepare_unit_cached(#cli, #fs; #queue, cache_dir, tmp_dir, "impl", impl_src, impl_p, hdr_hash) else {
+        let impl_obj = prepare_unit_cached(cli, fs; #queue, cache_dir, tmp_dir, "impl", impl_src, impl_p, hdr_hash) else {
             return 1
         }
         objs.#push(impl_obj)
     }
 
     // 4. Compile all uncached units in parallel
-    if run_compile_jobs(#cli, #fs, #proc; queue, tmp_dir, opts, flags.cflags) != 0 {
+    if run_compile_jobs(cli, fs, proc; queue, tmp_dir, opts, flags.cflags) != 0 {
         return 1
     }
 
@@ -565,28 +565,28 @@ impl fn compile_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc
     }
     argv.#push("-o")
     argv.#push(out_path)
-    let res: proc.ProcOutput = proc->#exec(argv.slice())
+    let res: proc.ProcOutput = proc~>exec(argv.slice())
     if res.exit_code != 0 {
         if !res.err.is_empty() {
-            cli->#eprint(res.err)
+            cli~>eprint(res.err)
         } else {
-            cli->#eprintln("error: clang link failed")
+            cli~>eprintln("error: clang link failed")
         }
         return 1
     }
     return 0
 }
 
-impl fn compile_tests_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, env: mut env.Env*; opts: BuildOpts, out_path: text, tmp_dir: text) -> TestCompileResult {
-    let manifest.GraphResult.Ok(graph) = project.load_graph_io(#fs; opts.target) else {
+impl fn compile_tests_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env; opts: BuildOpts, out_path: text, tmp_dir: text) -> TestCompileResult {
+    let manifest.GraphResult.Ok(graph) = project.load_graph_io(fs; opts.target) else {
         manifest.GraphResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return TestCompileResult.Err
         }
     }
-    let project.LoadTestAppResult.Ok(app) = project.load_tests_from_graph(#cli, #fs; graph) else {
+    let project.LoadTestAppResult.Ok(app) = project.load_tests_from_graph(cli, fs; graph) else {
         project.LoadTestAppResult.Empty => {
-            cli->#println("0 passed, 0 failed (no test files found)")
+            cli~>println("0 passed, 0 failed (no test files found)")
             return TestCompileResult.Empty
         }
         project.LoadTestAppResult.Err => {
@@ -595,33 +595,33 @@ impl fn compile_tests_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut pro
     }
     let checker.CheckResult.Ok(prog) = checker.check_program(app.pf, app.effects, app.mods, app.sf, app.embeds) else {
         checker.CheckResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return TestCompileResult.Err
         }
     }
     if prog.tests.is_empty() {
-        cli->#println("0 passed, 0 failed (no tests found)")
+        cli~>println("0 passed, 0 failed (no tests found)")
         return TestCompileResult.Empty
     }
-    if project.write_embed_assets(#cli, #fs; tmp_dir, app.embeds) != 0 {
+    if project.write_embed_assets(cli, fs; tmp_dir, app.embeds) != 0 {
         return TestCompileResult.Err
     }
 
     let rt_code: text = codegen.emit_runtime_only_header(true)
-    let fs.IoStatus.Ok = fs->#write_file(sb.path_join(tmp_dir, "_batt_runtime.h"), rt_code) else {
-        cli->#eprintln("error: failed to write runtime header")
+    let fs.IoStatus.Ok = fs~>write_file(sb.path_join(tmp_dir, "_batt_runtime.h"), rt_code) else {
+        cli~>eprintln("error: failed to write runtime header")
         return TestCompileResult.Err
     }
     let hdr_name: text = "_batt_test.h"
     let plat_hdr_name: text = "_batt_plat.h"
     let hdr_code: text = "#pragma once\n#include \"_batt_runtime.h\"\n"
     let plat_hdr_code: text = codegen.emit_platform_header(prog, hdr_name, true)
-    let fs.IoStatus.Ok = fs->#write_file(sb.path_join(tmp_dir, hdr_name), hdr_code) else {
-        cli->#eprintln("error: failed to write test header")
+    let fs.IoStatus.Ok = fs~>write_file(sb.path_join(tmp_dir, hdr_name), hdr_code) else {
+        cli~>eprintln("error: failed to write test header")
         return TestCompileResult.Err
     }
-    let fs.IoStatus.Ok = fs->#write_file(sb.path_join(tmp_dir, plat_hdr_name), plat_hdr_code) else {
-        cli->#eprintln("error: failed to write platform header")
+    let fs.IoStatus.Ok = fs~>write_file(sb.path_join(tmp_dir, plat_hdr_name), plat_hdr_code) else {
+        cli~>eprintln("error: failed to write platform header")
         return TestCompileResult.Err
     }
     let mod_hdr_codes: mut text[] = new [""; prog.modules.len()]
@@ -629,21 +629,21 @@ impl fn compile_tests_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut pro
         let mh_name: text = "mod_#{pm.name}.h"
         let mh_code: text = codegen.emit_module_header(prog, plat_hdr_name, mhi, true)
         mod_hdr_codes[mhi] = mh_code
-        let fs.IoStatus.Ok = fs->#write_file(sb.path_join(tmp_dir, mh_name), mh_code) else {
-            cli->#eprintln("error: failed to write module header")
+        let fs.IoStatus.Ok = fs~>write_file(sb.path_join(tmp_dir, mh_name), mh_code) else {
+            cli~>eprintln("error: failed to write module header")
             return TestCompileResult.Err
         }
     }
 
-    let osn: text = env->os_name()
-    let manifest.FlagsResult.Ok(flags) = project.resolve_graph_build_flags_io(#proc; app.graph, osn) else {
+    let osn: text = env~>os_name()
+    let manifest.FlagsResult.Ok(flags) = project.resolve_graph_build_flags_io(proc; app.graph, osn) else {
         manifest.FlagsResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return TestCompileResult.Err
         }
     }
-    let cache_dir = resolve_cache_dir(#fs, #env;) else {
-        cli->#eprintln("error: failed to create build cache directory")
+    let cache_dir = resolve_cache_dir(fs, env;) else {
+        cli~>eprintln("error: failed to create build cache directory")
         return TestCompileResult.Err
     }
     let mut hdr_hash: HashState = make_hash()
@@ -665,7 +665,7 @@ impl fn compile_tests_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut pro
     }
 
     let mut objs: text_list.List = text_list.make()
-    let queue: mut CompileQueue* = make_compile_queue(proc->pid())
+    let queue: mut CompileQueue* = make_compile_queue(proc~>pid())
 
     for mi, pm in prog.modules {
         let used: mut bool[] = new [false; prog.modules.len()]
@@ -687,7 +687,7 @@ impl fn compile_tests_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut pro
         }
         let mod_c: text = codegen.emit_module_source(prog, plat_hdr_name, mi, true)
         let unit_name: text = "mod_#{pm.name}"
-        let obj = prepare_unit_cached(#cli, #fs; #queue, cache_dir, tmp_dir, unit_name, mod_c, "", mod_hash) else {
+        let obj = prepare_unit_cached(cli, fs; #queue, cache_dir, tmp_dir, unit_name, mod_c, "", mod_hash) else {
             return TestCompileResult.Err
         }
         objs.#push(obj)
@@ -706,12 +706,12 @@ impl fn compile_tests_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut pro
         }
     }
     let main_c: text = codegen.emit_test_main_source(prog, plat_hdr_name, true)
-    let main_obj = prepare_unit_cached(#cli, #fs; #queue, cache_dir, tmp_dir, "test_main", main_c, "", main_hash) else {
+    let main_obj = prepare_unit_cached(cli, fs; #queue, cache_dir, tmp_dir, "test_main", main_c, "", main_hash) else {
         return TestCompileResult.Err
     }
     objs.#push(main_obj)
 
-    if run_compile_jobs(#cli, #fs, #proc; queue, tmp_dir, opts, flags.cflags) != 0 {
+    if run_compile_jobs(cli, fs, proc; queue, tmp_dir, opts, flags.cflags) != 0 {
         return TestCompileResult.Err
     }
 
@@ -725,21 +725,21 @@ impl fn compile_tests_to_binary(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut pro
     }
     argv.#push("-o")
     argv.#push(out_path)
-    let res: proc.ProcOutput = proc->#exec(argv.slice())
+    let res: proc.ProcOutput = proc~>exec(argv.slice())
     if res.exit_code != 0 {
         if !res.err.is_empty() {
-            cli->#eprint(res.err)
+            cli~>eprint(res.err)
         } else {
-            cli->#eprintln("error: clang link failed")
+            cli~>eprintln("error: clang link failed")
         }
         return TestCompileResult.Err
     }
     return TestCompileResult.Ok
 }
 
-impl fn cleanup_tmp_dir(cli: mut cli.Cli*, fs: mut fs.Fs*; tmp_dir: text) {
-    let fs.IoStatus.Ok = fs->#remove_all(tmp_dir) else {
-        cli->#eprintln("warning: failed to remove temporary directory #{tmp_dir}")
+impl fn cleanup_tmp_dir(cli: cli.Cli, fs: fs.Fs; tmp_dir: text) {
+    let fs.IoStatus.Ok = fs~>remove_all(tmp_dir) else {
+        cli~>eprintln("warning: failed to remove temporary directory #{tmp_dir}")
         return
     }
 }
