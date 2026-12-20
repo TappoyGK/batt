@@ -780,7 +780,7 @@ static batt_m_batt_lang__checker_ResolvedSig batt_m_batt_lang__checker_Checker_r
                 return batt_m_batt_lang__checker_fn_dummy_sig(arena);
             }
             if (!batt_m_batt_lang__checker_fn_type_is_effect(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), t)) {
-                batt_m_batt_lang__checker_Checker_fail(arena, self, p.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("only effect types are allowed before ';' ("), batt_m_batt_lang__checker_fn_type_str(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), t), BATT_TEXT(" is not an effect type)") }, 3));
+                batt_m_batt_lang__checker_Checker_fail(arena, self, p.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("only effect types are allowed before ';' ("), batt_m_batt_lang__checker_fn_type_str(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), batt_m_batt_lang__checker_fn_value_type(arena, t.type_id)), BATT_TEXT(" is not an effect type)") }, 3));
                 return batt_m_batt_lang__checker_fn_dummy_sig(arena);
             }
             _batt_mut_slice_set_m_batt_lang__checker_Type(ep, i, t, __FILE__, __LINE__);
@@ -4587,6 +4587,10 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                     return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                 }
             }
+            if (sel.effect_op && (recv.typ.is_slice || !recv.typ.is_ptr)) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'~>' is only for effect operations ('"), batt_m_batt_lang__checker_fn_type_str(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), recv.typ), BATT_TEXT("' is not an effect type)") }, 3));
+                return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+            }
             if (recv.typ.is_slice) {
                 if (sel.arrow) {
                     batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("cannot use '->' on slice type"));
@@ -4734,6 +4738,10 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                     return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                 }
             } else {
+                if (recv.typ.is_ptr && batt_m_batt_lang__checker_fn_type_is_effect(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), recv.typ)) {
+                    batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("effect operations are called with '~>' (write 'x~>"), sel.name, BATT_TEXT("(...)')") }, 3));
+                    return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+                }
                 if (recv.typ.is_ptr) {
                     batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("direct selection on pointer type requires '->'"));
                     return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
@@ -6767,6 +6775,9 @@ static batt_text batt_m_batt_lang__checker_fn_type_str(batt_arena *arena, batt_s
         return BATT_TEXT("<void>");
     }
     batt_text name = _batt_slice_ptr_m_batt_lang__checker_NamedType(types, t.type_id, __FILE__, __LINE__)->name;
+    if (_batt_slice_ptr_m_batt_lang__checker_NamedType(types, t.type_id, __FILE__, __LINE__)->kind == batt_m_batt_lang__checker_TypeKind_Effect) {
+        return name;
+    }
     if (t.is_slice) {
         if (t.is_mut) {
             return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("mut "), name, BATT_TEXT("[]") }, 3);

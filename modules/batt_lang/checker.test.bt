@@ -228,6 +228,58 @@ test "checker: types, effects, arena, immutability, contracts, and interpolation
         }
         """, "effect operations are called with '~>'")
 
+    expect_sys_err("effect_msg_non_effect_param", """
+        platform sys
+        struct Cell { v: i64 }
+        fn sneak(p: Cell;) {}
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "only effect types are allowed before ';' (Cell is not an effect type)")
+
+    expect_sys_err("effect_msg_bind", """
+        platform sys
+        struct Cell { v: i64 }
+        fn f(c: cli.Cli;) {
+            let d = c
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "effect type Cli cannot be bound to a local variable")
+
+    expect_sys_err("effect_msg_arg", """
+        platform sys
+        struct Cell { v: i64 }
+        fn g(x: i64) {}
+        fn f(c: cli.Cli;) { g(c) }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "argument type mismatch: got Cli, want i64")
+
+    expect_sys_err("effect_msg_dot_call", """
+        platform sys
+        struct Cell { v: i64 }
+        fn f(c: cli.Cli;) -> i64 { return c.arg_count() }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "effect operations are called with '~>' (write 'x~>arg_count(...)')")
+
+    expect_sys_err("effect_msg_tilde_slice", """
+        platform sys
+        struct Cell { v: i64 }
+        fn f(xs: mut i64[]) { xs~>push(5) }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "'~>' is only for effect operations ('mut i64[]' is not an effect type)")
+
+    expect_sys_err("effect_msg_tilde_text", """
+        platform sys
+        struct Cell { v: i64 }
+        fn f(s: text) -> i64 { return s~>len() }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "'~>' is only for effect operations ('text' is not an effect type)")
+
+    expect_sys_err("effect_msg_tilde_value", """
+        platform sys
+        struct Cell { v: i64 }
+        fn f(n: i64) -> i64 { return n~>abs() }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "'~>' is only for effect operations ('i64' is not an effect type)")
+
     expect_sys_err("tilde_on_struct", """
         platform sys
         struct Pt { x: i64 }

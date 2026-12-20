@@ -311,7 +311,8 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
         let t: Type = self->#resolve_type(p.typ)
         if self->has_err { return dummy_sig() }
         if !type_is_effect(self->types[0:self->type_cnt], t) {
-            self->#fail(p.pos, "only effect types are allowed before ';' (#{type_str(self->types[0:self->type_cnt], t)} is not an effect type)")
+            // Effect parameters are written by name only (the parser stores them as 'mut T*').
+            self->#fail(p.pos, "only effect types are allowed before ';' (#{type_str(self->types[0:self->type_cnt], value_type(t.type_id))} is not an effect type)")
             return dummy_sig()
         }
         ep[i] = t

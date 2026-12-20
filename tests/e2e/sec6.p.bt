@@ -48,7 +48,7 @@ fn build_clang_argv(extra_flag: text, inc_dir: text, c_files: text[]) -> text[] 
     return argv.slice()
 }
 
-fn build_cppcheck_argv(jobs_str: text, enable: text, extra_sup: text, inc_dir: text, files: text[]) -> text[] {
+fn build_cppcheck_argv(jobs_str: text, enable: text, extra_sup: text[], inc_dir: text, files: text[]) -> text[] {
     let mut argv: text_list.List = text_list.make()
     argv.#push("cppcheck")
     argv.#push("-j")
@@ -57,9 +57,8 @@ fn build_cppcheck_argv(jobs_str: text, enable: text, extra_sup: text, inc_dir: t
     argv.#push("--std=c23")
     argv.#push("--enable=#{enable}")
     argv.#push("--suppress=missingIncludeSystem")
-    argv.#push("--inline-suppr")
-    if !extra_sup.is_empty() {
-        argv.#push(extra_sup)
+    for es in extra_sup {
+        argv.#push(es)
     }
     argv.#push("--error-exitcode=1")
     argv.#push("-I")
@@ -170,14 +169,14 @@ impl fn run_sec6(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
     let mut cc_ok: bool = true
     let mut cc_err: text = ""
     if cc_which.exit_code == 0 {
-        h_cc1 = proc~>spawn(build_cppcheck_argv(jobs_str, "warning,performance,portability", "", s1_out, all_c->slice()))
+        h_cc1 = proc~>spawn(build_cppcheck_argv(jobs_str, "warning,performance,portability", new [], s1_out, all_c->slice()))
         if h_cc1 >= 0 {
             remaining = remaining + 1
         } else {
             cc_ok = false
             cc_err = "#{cc_err}failed to spawn cppcheck pass 1\n"
         }
-        h_cc2 = proc~>spawn(build_cppcheck_argv(jobs_str, "style", "--suppress=unusedStructMember", s1_out, impl_c->slice()))
+        h_cc2 = proc~>spawn(build_cppcheck_argv(jobs_str, "style", new ["--suppress=unusedStructMember", "--suppress=constParameterPointer:*effects/cli/impl/cli.c"], s1_out, impl_c->slice()))
         if h_cc2 >= 0 {
             remaining = remaining + 1
         } else {

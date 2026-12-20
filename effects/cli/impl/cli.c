@@ -23,7 +23,6 @@ void batt_cli_destroy(batt_cli_Cli *cli) {
 }
 
 // Effect operations take a non-const receiver; this one only reads it.
-// cppcheck-suppress constParameterPointer
 batt_text batt_cli_Cli_program_name(batt_arena *, batt_cli_Cli *self) {
     if (self->argc <= 0 || self->argv[0] == nullptr) {
         return BATT_TEXT("");
@@ -32,7 +31,6 @@ batt_text batt_cli_Cli_program_name(batt_arena *, batt_cli_Cli *self) {
 }
 
 // Effect operations take a non-const receiver; this one only reads it.
-// cppcheck-suppress constParameterPointer
 int64_t batt_cli_Cli_arg_count(batt_arena *, batt_cli_Cli *self) {
     return self->argc > 1 ? (int64_t)(self->argc - 1) : 0;
 }
