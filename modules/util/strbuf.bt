@@ -18,7 +18,7 @@ impl fn with_cap(cap: i64) -> mut StrBuf* {
     }
 }
 
-fn ensure_cap(b: mut StrBuf*, add: i64)
+fn ensure_cap(#b: mut StrBuf*, add: i64)
     requires add >= 0
 {
     let need: i64 = b->used + add

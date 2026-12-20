@@ -69,6 +69,8 @@ struct batt_m_batt_lang__checker_ResolvedSig {
     bool has_semi;
     batt_slice_m_batt_lang__checker_Type effect_params;
     batt_slice_m_batt_lang__checker_Type pure_params;
+    batt_slice_bool pure_hash;
+    batt_slice_bool hash_dropped;
     bool has_return;
     bool can_be_none;
     batt_m_batt_lang__checker_Type return_type;

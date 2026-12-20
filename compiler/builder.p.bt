@@ -177,7 +177,7 @@ fn CompileQueue.#push_unique(c_path: text, obj_path: text)
     })
 }
 
-fn prepare_unit_cached(cli: cli.Cli, fs: fs.Fs; queue: mut CompileQueue*, cache_dir: text, tmp_dir: text, unit_name: text, c_code: text, existing_c_path: text, base_hash: HashState) -> text or none {
+fn prepare_unit_cached(cli: cli.Cli, fs: fs.Fs; #queue: mut CompileQueue*, cache_dir: text, tmp_dir: text, unit_name: text, c_code: text, existing_c_path: text, base_hash: HashState) -> text or none {
     let mut h: HashState = base_hash
     h.#update_text(c_code)
     let obj_path: text = sb.path_join(cache_dir, "#{h.to_key()}.o")
@@ -336,7 +336,7 @@ fn run_compile_jobs(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; queue: CompileQueu
     return 0
 }
 
-fn mark_mod_by_canon(prog: checker.CheckedProgram, raw_mods: loader.Module[], canon: text, used: mut bool[])
+fn mark_mod_by_canon(prog: checker.CheckedProgram, raw_mods: loader.Module[], canon: text, #used: mut bool[])
     requires used.len() == prog.modules.len()
 {
     if canon.is_empty() { return }
@@ -354,7 +354,7 @@ fn mark_mod_by_canon(prog: checker.CheckedProgram, raw_mods: loader.Module[], ca
     }
 }
 
-fn mark_mod_deps(prog: checker.CheckedProgram, raw_mods: loader.Module[], owner_pkg: text, owner_binds: loader.TypeParamBind[], uses: ast.UseDecl[], used: mut bool[])
+fn mark_mod_deps(prog: checker.CheckedProgram, raw_mods: loader.Module[], owner_pkg: text, owner_binds: loader.TypeParamBind[], uses: ast.UseDecl[], #used: mut bool[])
     requires used.len() == prog.modules.len()
 {
     for u in uses {

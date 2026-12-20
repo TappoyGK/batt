@@ -128,6 +128,20 @@ fn expect_sys_err(label: text, src: text, want: text) {
     }
 }
 
+fn expect_sys_ok(label: text, src: text) {
+    let pf: ast.PlatformFile = sys_platform()
+    let effs: loader.LoadedEffect[] = sys_effects()
+    let empty_mods: loader.Module[] = new []
+    let empty_embeds: loader.EmbedAsset[] = new []
+    let sf: ast.SourceFile = must_parse_source("main.p.bt", src)
+    match check_program(pf, effs, empty_mods, sf, empty_embeds) {
+        CheckResult.Ok(_) => {}
+        CheckResult.Err(d) => {
+            assert false, "#{label}: unexpected check error '#{d.message}'"
+        }
+    }
+}
+
 fn expect_mod_err(label: text, mod_name: text, h_src: text, b_src: text, main_src: text, want: text) {
     let pf: ast.PlatformFile = sys_platform()
     let effs: loader.LoadedEffect[] = sys_effects()
@@ -262,7 +276,7 @@ test "checker: types, effects, arena, immutability, contracts, and interpolation
     expect_sys_err("effect_msg_tilde_slice", """
         platform sys
         struct Cell { v: i64 }
-        fn f(xs: mut i64[]) { xs~>push(5) }
+        fn f(#xs: mut i64[]) { xs~>push(5) }
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
         """, "'~>' is only for effect operations ('mut i64[]' is not an effect type)")
 
@@ -334,7 +348,7 @@ test "checker: types, effects, arena, immutability, contracts, and interpolation
     expect_sys_err("arena_escape_arg", """
         platform sys
         struct Box { p: i64* }
-        fn set(b: mut Box*, v: i64) { b->p = new v }
+        fn set(#b: mut Box*, v: i64) { b->p = new v }
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
             let b: mut Box* = new Box { p: new 1 }
             arena { set(#b, 2) }
@@ -1246,7 +1260,7 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
-        fn mutate(s: mut Holder[]) {
+        fn mutate(#s: mut Holder[]) {
             s[0] = Holder { ptr: new Node { val: 7 } }
         }
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
@@ -1331,7 +1345,7 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
             let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
             arena {
                 let sub: mut Holder[] = outer[0:1]
-                let o: OptSub = OptSub.Some(#sub)
+                let o: OptSub = OptSub.Some(sub)
                 let OptSub.Some(s2) = o else { return 1 }
                 s2[0] = Holder { ptr: new Node { val: 9 } }
             }
@@ -1581,4 +1595,578 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
             return 0
         }
         """, "cannot use pointer binding '*' with wildcard '_'")
+}
+
+test "checker: parameter '#' declarations and unused '#'" {
+    expect_sys_err("hash_param_required", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(p: mut Cell*) { p->v = 1 }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "parameter 'p' of type mut Cell* must be declared '#p'")
+
+    expect_sys_err("hash_on_unmut_param", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#n: i64) -> i64 { return n }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "'#' cannot be declared on parameter 'n'")
+
+    expect_sys_err("hash_missing_at_call", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) { bump(p) }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "requires '#' at call site")
+
+    expect_sys_err("hash_extra_at_call", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) -> i64 { return peek(#p) }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "the parameter is not declared with '#'")
+
+    expect_sys_err("hash_on_variant_payload", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) -> Slot { return Slot.Full(#p) }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "'#' is not written on a variant payload")
+
+    expect_sys_err("push_needs_hash", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) {
+            let xs: mut Bag[] = new [; 2]
+            xs.#push(Bag { n: 0, cell: p })
+            bump(#xs[0].cell)
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "requires '#' (write 'xs.#push(#v)')")
+
+    expect_sys_err("hash_call_in_contract", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn g(#p: mut Cell*) -> bool { p->v = 0
+            return true }
+        fn f(#p: mut Cell*)
+            requires g(#p)
+        { bump(#p) }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "a call passing '#' is not allowed inside a contract")
+
+    expect_sys_ok("unused_hash_write", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) { p->v = 1 }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unused_hash_pass", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) { bump(#p) }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unused_hash_return_mut", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) -> mut Cell* { return p }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unused_hash_return_in_struct", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) -> Bag { return Bag { n: 0, cell: p } }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unused_hash_store", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*, #out: mut Bag[]) { out[0] = Bag { n: 0, cell: p } }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unused_hash_field", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#b: Bag) { bump(#b.cell) }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unused_hash_payload", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#s: Slot) {
+            match s {
+                Slot.Full(c) => { bump(#c) }
+                Slot.Empty => {}
+            }
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unused_hash_bind_then_pass", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) {
+            let q: mut Cell* = p
+            bump(#q)
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unused_hash_loop_carried", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) {
+            let mut q: mut Cell* = new Cell { v: 0 }
+            while true {
+                bump(#q)
+                q = p
+            }
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unused_hash_break_state", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) {
+            let mut q: mut Cell* = new Cell { v: 0 }
+            while true {
+                q = p
+                break
+            }
+            bump(#q)
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unused_hash_branch", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*, c: bool) {
+            if c { bump(#p) }
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unused_hash_self_write", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn Cell.#inc() { self->v = self->v + 1 }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unused_hash_self_relay", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn Cell.#inc() { self->v = 1 }
+        fn Cell.#twice() {
+            self->#inc()
+            self->#inc()
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_err("unused_hash_read", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) -> i64 { return p->v }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "is never used")
+
+    expect_sys_err("unused_hash_return_ro", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) -> Cell* { return p }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "is never used")
+
+    expect_sys_err("unused_hash_copy_field", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#b: Bag) -> i64 { return b.n }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "read the fields it uses")
+
+    expect_sys_err("unused_hash_wild_payload", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#s: Slot) {
+            match s {
+                Slot.Full(_) => {}
+                Slot.Empty => {}
+            }
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "is never used")
+
+    expect_sys_err("unused_hash_replaced", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) {
+            let mut q: mut Cell* = p
+            q = new Cell { v: 0 }
+            bump(#q)
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "is never used")
+
+    expect_sys_err("unused_hash_field_replaced", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) {
+            let mut b: Bag = Bag { n: 0, cell: p }
+            b.cell = new Cell { v: 0 }
+            bump(#b.cell)
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "is never used")
+
+    expect_sys_err("unused_hash_after_return", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*, c: bool) {
+            if c { return } else { return }
+            bump(#p)
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "is never used")
+
+    expect_sys_err("unused_hash_after_break", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) {
+            while true {
+                break
+                bump(#p)
+            }
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "is never used")
+
+    expect_sys_err("unused_hash_after_continue", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*, n: i64) {
+            let mut i: i64 = 0
+            while i < n {
+                i = i + 1
+                continue
+                bump(#p)
+            }
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "is never used")
+
+    expect_sys_err("unused_hash_anon", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn f(#p: mut Cell*) {
+            let g = fn(#q: mut Cell*) { let _: i64 = q->v }
+            g(#p)
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "'#' on parameter 'q' is never used")
+
+    expect_sys_err("unused_hash_self", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum Slot { Empty, Full(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn peek(p: Cell*) -> i64 { return p->v }
+        fn Cell.#get() -> i64 { return self->v }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "'#' on method 'Cell.#get' is never used")
+}
+
+test "checker: unmarked places and '?' relay" {
+    expect_sys_ok("unmarked_pass_direct", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum R { Ok(i64), Err(mut Cell*) }
+        enum S { Ok(i64), Err(Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn total(b: Bag) -> i64 { return b.n + b.cell->v }
+        fn f(b: Bag) -> i64 { return total(b) }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unmarked_pass_elem", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum R { Ok(i64), Err(mut Cell*) }
+        enum S { Ok(i64), Err(Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn total(b: Bag) -> i64 { return b.n + b.cell->v }
+        fn f(items: Bag[]) -> i64 { return total(items[0]) }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unmarked_read_through", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum R { Ok(i64), Err(mut Cell*) }
+        enum S { Ok(i64), Err(Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn total(b: Bag) -> i64 { return b.n + b.cell->v }
+        fn f(b: Bag) -> i64 { return b.cell->v }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("unmarked_ptr_bind", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum R { Ok(i64), Err(mut Cell*) }
+        enum S { Ok(i64), Err(Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn total(b: Bag) -> i64 { return b.n + b.cell->v }
+        fn f(items: Bag[]) -> i64 {
+            let mut t: i64 = 0
+            for b* in items { t = t + b->n }
+            return t
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_err("unmarked_return_copy", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum R { Ok(i64), Err(mut Cell*) }
+        enum S { Ok(i64), Err(Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn total(b: Bag) -> i64 { return b.n + b.cell->v }
+        fn f(b: Bag) -> Bag { return b }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot read value of type Bag containing mutable references through read-only reference")
+
+    expect_sys_err("unmarked_let_copy", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum R { Ok(i64), Err(mut Cell*) }
+        enum S { Ok(i64), Err(Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn total(b: Bag) -> i64 { return b.n + b.cell->v }
+        fn f(b: Bag) {
+            let c: Bag = b
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot read value of type Bag containing mutable references through read-only reference")
+
+    expect_sys_err("unmarked_for_copy", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum R { Ok(i64), Err(mut Cell*) }
+        enum S { Ok(i64), Err(Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn total(b: Bag) -> i64 { return b.n + b.cell->v }
+        fn f(items: Bag[]) {
+            for b in items { let _: i64 = b.n }
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot read value of type Bag containing mutable references through read-only reference")
+
+    expect_sys_err("unmarked_deref_copy", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum R { Ok(i64), Err(mut Cell*) }
+        enum S { Ok(i64), Err(Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn total(b: Bag) -> i64 { return b.n + b.cell->v }
+        fn f(b: Bag*) -> Bag { return *b }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot read value of type Bag containing mutable references through read-only reference")
+
+    expect_sys_err("unmarked_write_through", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum R { Ok(i64), Err(mut Cell*) }
+        enum S { Ok(i64), Err(Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn total(b: Bag) -> i64 { return b.n + b.cell->v }
+        fn f(b: Bag) {
+            b.cell->v = 1
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot assign field through non-mutable pointer type Cell*")
+
+    expect_sys_ok("prop_relays_hash", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum R { Ok(i64), Err(mut Cell*) }
+        enum S { Ok(i64), Err(Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn total(b: Bag) -> i64 { return b.n + b.cell->v }
+        fn f(#r: R) -> R {
+            let R.Ok(n) = r?
+            return R.Ok(n)
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_err("prop_to_read_only_is_unused", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum R { Ok(i64), Err(mut Cell*) }
+        enum S { Ok(i64), Err(Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn total(b: Bag) -> i64 { return b.n + b.cell->v }
+        fn f(#r: R) -> S {
+            let R.Ok(n) = r?
+            return S.Ok(n)
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "'#' on parameter 'r' is never used")
+
+    expect_sys_err("prop_from_read_only_place", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        enum R { Ok(i64), Err(mut Cell*) }
+        enum S { Ok(i64), Err(Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn total(b: Bag) -> i64 { return b.n + b.cell->v }
+        fn f(r: R*) -> R {
+            let R.Ok(n) = *r?
+            return R.Ok(n)
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot propagate variant 'R.Err' from a read-only place")
 }

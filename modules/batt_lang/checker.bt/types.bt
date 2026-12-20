@@ -111,7 +111,7 @@ fn type_str(types: NamedType[], t: Type) -> text {
     return name
 }
 
-fn contains_mut_ref_dfs(types: NamedType[], t: Type, seen: mut bool[]) -> bool
+fn contains_mut_ref_dfs(types: NamedType[], t: Type, #seen: mut bool[]) -> bool
     requires seen.len() == types.len()
 {
     if t.is_ptr || t.is_slice {
@@ -153,7 +153,7 @@ fn type_contains_mut_ref(types: NamedType[], t: Type) -> bool {
     return contains_mut_ref_dfs(types, t, #seen)
 }
 
-fn contains_arena_ref_dfs(types: NamedType[], t: Type, seen: mut bool[]) -> bool
+fn contains_arena_ref_dfs(types: NamedType[], t: Type, #seen: mut bool[]) -> bool
     requires seen.len() == types.len()
 {
     if t.is_ptr || t.is_slice {
@@ -216,6 +216,9 @@ fn sig_equal(a: ResolvedSig, b: ResolvedSig) -> bool {
     }
     for j, pp in a.pure_params {
         if !type_equal(pp, b.pure_params[j]) {
+            return false
+        }
+        if j < a.pure_hash.len() && j < b.pure_hash.len() && a.pure_hash[j] != b.pure_hash[j] {
             return false
         }
     }

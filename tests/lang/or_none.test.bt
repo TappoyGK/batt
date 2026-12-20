@@ -80,7 +80,7 @@ fn must_not_be_called() -> i64
     return 0
 }
 
-fn next_item(xs: i64[], idx: mut i64*) -> i64 or none {
+fn next_item(xs: i64[], #idx: mut i64*) -> i64 or none {
     let i: i64 = *idx
     if i >= xs.len() {
         return none

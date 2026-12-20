@@ -447,16 +447,25 @@ static batt_m_batt_lang__ast_TypeExpr batt_m_batt_lang__parser_Parser_parse_type
 }
 
 static batt_m_batt_lang__ast_Param batt_m_batt_lang__parser_Parser_parse_param(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
+    bool hash = false;
+    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Hash) {
+        hash = true;
+        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    }
     batt_m_batt_lang__token_Token name_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
     if (self->has_err) {
-        return (batt_m_batt_lang__ast_Param){ .pos = name_tok.pos, .name = BATT_TEXT(""), .typ = batt_m_batt_lang__parser_fn_dummy_type(arena, name_tok.pos) };
+        return (batt_m_batt_lang__ast_Param){ .pos = name_tok.pos, .hash = false, .name = BATT_TEXT(""), .typ = batt_m_batt_lang__parser_fn_dummy_type(arena, name_tok.pos) };
+    }
+    if (hash && batt_text_eq(name_tok.lit, BATT_TEXT("_"))) {
+        batt_m_batt_lang__parser_Parser_fail(arena, self, name_tok.pos, BATT_TEXT("'#' cannot be declared on the blank parameter '_'"));
+        return (batt_m_batt_lang__ast_Param){ .pos = name_tok.pos, .hash = false, .name = BATT_TEXT(""), .typ = batt_m_batt_lang__parser_fn_dummy_type(arena, name_tok.pos) };
     }
     batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Colon);
     if (self->has_err) {
-        return (batt_m_batt_lang__ast_Param){ .pos = name_tok.pos, .name = BATT_TEXT(""), .typ = batt_m_batt_lang__parser_fn_dummy_type(arena, name_tok.pos) };
+        return (batt_m_batt_lang__ast_Param){ .pos = name_tok.pos, .hash = false, .name = BATT_TEXT(""), .typ = batt_m_batt_lang__parser_fn_dummy_type(arena, name_tok.pos) };
     }
     batt_m_batt_lang__ast_TypeExpr typ = batt_m_batt_lang__parser_Parser_parse_type(arena, self);
-    return (batt_m_batt_lang__ast_Param){ .pos = name_tok.pos, .name = name_tok.lit, .typ = typ };
+    return (batt_m_batt_lang__ast_Param){ .pos = name_tok.pos, .hash = hash, .name = name_tok.lit, .typ = typ };
 }
 
 static batt_slice_m_batt_lang__ast_Param batt_m_batt_lang__parser_Parser_parse_param_list(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
@@ -507,11 +516,15 @@ static batt_m_batt_lang__ast_Signature batt_m_batt_lang__parser_Parser_parse_sig
                 batt_slice_m_batt_lang__ast_Param _batt_it_0 = first_list;
                 for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
                     batt_m_batt_lang__ast_Param ep = _batt_it_0->ptr[_batt_i_0];
+                    if (ep.hash) {
+                        batt_m_batt_lang__parser_Parser_fail(arena, self, ep.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'#' is not declared on effect parameters (write '"), ep.name, BATT_TEXT(": "), batt_m_batt_lang__parser_fn_type_expr_name(arena, ep.typ), BATT_TEXT("' before ';')") }, 5));
+                        return batt_m_batt_lang__parser_fn_dummy_sig(arena, lp.pos);
+                    }
                     if ((ep.typ.is_mut || ep.typ.is_ptr) || ep.typ.is_slice) {
                         batt_m_batt_lang__parser_Parser_fail(arena, self, ep.typ.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("effect parameter '"), ep.name, BATT_TEXT("' is written without 'mut', '*' or '[]' (write '"), ep.name, BATT_TEXT(": "), batt_m_batt_lang__parser_fn_type_expr_name(arena, ep.typ), BATT_TEXT("')") }, 7));
                         return batt_m_batt_lang__parser_fn_dummy_sig(arena, lp.pos);
                     }
-                    _batt_mut_slice_push_m_batt_lang__ast_Param(eps, (batt_m_batt_lang__ast_Param){ .pos = ep.pos, .name = ep.name, .typ = (batt_m_batt_lang__ast_TypeExpr){ .pos = ep.typ.pos, .is_mut = true, .is_ptr = true, .is_slice = false, .module_name = ep.typ.module_name, .name = ep.typ.name } }, __FILE__, __LINE__);
+                    _batt_mut_slice_push_m_batt_lang__ast_Param(eps, (batt_m_batt_lang__ast_Param){ .pos = ep.pos, .hash = false, .name = ep.name, .typ = (batt_m_batt_lang__ast_TypeExpr){ .pos = ep.typ.pos, .is_mut = true, .is_ptr = true, .is_slice = false, .module_name = ep.typ.module_name, .name = ep.typ.name } }, __FILE__, __LINE__);
                 }
             }
             effect_params = _batt_as_ro_slice_m_batt_lang__ast_Param(eps);

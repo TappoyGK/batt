@@ -68,7 +68,7 @@ fn load_manifest_io(fs: fs.Fs; target: text) -> manifest.ManifestResult {
     return manifest.ManifestResult.Ok(manifest.with_dir(m, dir))
 }
 
-fn load_dep_rec(fs: fs.Fs; gb: mut GraphBuilder*, dep_name: text, dep_dir: text) {
+fn load_dep_rec(fs: fs.Fs; #gb: mut GraphBuilder*, dep_name: text, dep_dir: text) {
     if gb->has_err { return }
     if contains_str(gb->visiting.slice(), dep_name) {
         gb->has_err = true
@@ -165,7 +165,7 @@ fn is_pure_source_name(name: text) -> bool {
     return name.ends_with(".bt") && !name.ends_with(".test.bt") && !name.ends_with(".h.bt") && !name.ends_with(".ph.bt") && !name.ends_with(".p.bt") && !name.ends_with(".platform.bt") && !name.ends_with(".effect.bt")
 }
 
-fn scan_dir_modules(fs: fs.Fs; dir: text, out: mut mod_src_list.List*) {
+fn scan_dir_modules(fs: fs.Fs; dir: text, #out: mut mod_src_list.List*) {
     let fs.PathKind.Dir = fs~>stat(dir) else {
         return
     }
@@ -387,7 +387,7 @@ impl fn load_app_from_graph(cli: cli.Cli, fs: fs.Fs; graph: manifest.PackageGrap
     })
 }
 
-fn collect_test_files_in_dir(fs: fs.Fs; dir: text, in_root: bool, out_paths: mut text_list.List*, out_names: mut text_list.List*, out_in_root: mut text_list.List*) {
+fn collect_test_files_in_dir(fs: fs.Fs; dir: text, in_root: bool, #out_paths: mut text_list.List*, #out_names: mut text_list.List*, #out_in_root: mut text_list.List*) {
     let fs.PathKind.Dir = fs~>stat(dir) else {
         return
     }

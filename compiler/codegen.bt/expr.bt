@@ -39,7 +39,7 @@ fn deref_ptr_code(pcode: text) -> text {
     return "*#{pcode}"
 }
 
-fn Emitter.#emit_recv_expr(sel: ast.SelectorExpr, has_place_ptr: mut bool*, place_ptr_code: mut text*) -> EmittedExpr {
+fn Emitter.#emit_recv_expr(sel: ast.SelectorExpr, #has_place_ptr: mut bool*, #place_ptr_code: mut text*) -> EmittedExpr {
     if !sel.arrow && is_arena_place_expr(sel.x) {
         let pl: EmittedPlace = self->#emit_arena_place_ptr(sel.x)
         let mut pt: checker.Type = pl.typ
@@ -691,10 +691,16 @@ fn Emitter.resolve_sig_types(ast_sig: ast.Signature) -> checker.ResolvedSig {
         has_ret = true
         ret_t = self->resolve_type_expr(rt)
     }
+    let ph: mut bool[] = new [false; ast_sig.pure_params.len()]
+    for k, pp in ast_sig.pure_params {
+        ph[k] = pp.hash
+    }
     return checker.ResolvedSig {
         has_semi: ast_sig.has_semi,
         effect_params: eps[0:ast_sig.effect_params.len()],
         pure_params: pps[0:ast_sig.pure_params.len()],
+        pure_hash: ph[0:ast_sig.pure_params.len()],
+        hash_dropped: new [false; ast_sig.pure_params.len()],
         has_return: has_ret,
         can_be_none: ast_sig.can_be_none,
         return_type: ret_t,
@@ -764,7 +770,7 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
 
     self->#setup_param_scope(af.sig, rsig)
     let body_b: mut sb.StrBuf* = sb.with_cap(256)
-    self->#emit_param_refinements(#body_b, af.sig, rsig, false, "    ")
+    self->emit_param_refinements(#body_b, af.sig, rsig, false, "    ")
     for st in af.body->stmts {
         self->#emit_stmt(#body_b, st, "    ")
     }
@@ -891,7 +897,7 @@ fn Emitter.#emit_binary_expr(e: ast.BinaryExpr) -> EmittedExpr {
     return eexpr("(#{lr.code}#{op_s}#{rr.code})", val_t(0))
 }
 
-fn Emitter.#emit_enum_sel(tid: i64, item_name: text) -> EmittedExpr
+fn Emitter.emit_enum_sel(tid: i64, item_name: text) -> EmittedExpr
     requires tid >= 0 && tid < self->prog.types.len()
 {
     let nt: checker.NamedType = self->prog.types[tid]
@@ -920,7 +926,7 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
                     if let tid = self->lookup_type_id("", id.name) {
                         let k: checker.TypeKind = self->prog.types[tid].kind
                         if k == checker.TypeKind.IntEnum || k == checker.TypeKind.TaggedEnum {
-                            return self->#emit_enum_sel(tid, e.name)
+                            return self->emit_enum_sel(tid, e.name)
                         }
                     }
                 }
@@ -931,7 +937,7 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
                         if let tid = self->lookup_type_id(mod_id.name, inner.name) {
                             let k: checker.TypeKind = self->prog.types[tid].kind
                             if k == checker.TypeKind.IntEnum || k == checker.TypeKind.TaggedEnum {
-                                return self->#emit_enum_sel(tid, e.name)
+                                return self->emit_enum_sel(tid, e.name)
                             }
                         }
                     }
@@ -974,7 +980,7 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
     return eexpr("#{base_code}.#{e.name}", ft)
 }
 
-fn Emitter.#emit_call_args_list(b: mut sb.StrBuf*, call: ast.CallExpr, sig: checker.ResolvedSig, has_leading: bool) {
+fn Emitter.#emit_call_args_list(#b: mut sb.StrBuf*, call: ast.CallExpr, sig: checker.ResolvedSig, has_leading: bool) {
     let mut cnt: i64 = 0
     if has_leading { cnt = 1 }
     for i, ea in call.effect_args {

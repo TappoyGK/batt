@@ -36,7 +36,7 @@ fn score_ptr(it: Item*) -> i64 {
     return it->id + it->buf.len()
 }
 
-fn bump_ptr(it: mut Item*, v: u8) {
+fn bump_ptr(#it: mut Item*, v: u8) {
     it->id = it->id + 10
     it->buf.#push(v)
 }
@@ -58,8 +58,8 @@ fn make_item(id: i64, a: u8) -> Item {
 
 test "chained_ro_access_on_slice_and_ptr" {
     let items_mut: mut Item[] = new [; 2]
-    items_mut.#push(make_item(10, 'a'))
-    items_mut.#push(make_item(20, 'b'))
+    items_mut.#push(#make_item(10, 'a'))
+    items_mut.#push(#make_item(20, 'b'))
     let items: Item[] = items_mut
 
     assert items[0].id == 10
@@ -82,8 +82,8 @@ test "chained_ro_access_on_slice_and_ptr" {
 
 test "addr_of_arena_places_ro_and_mut" {
     let items_mut: mut Item[] = new [; 2]
-    items_mut.#push(make_item(5, 'x'))
-    items_mut.#push(make_item(7, 'y'))
+    items_mut.#push(#make_item(5, 'x'))
+    items_mut.#push(#make_item(7, 'y'))
     let items: Item[] = items_mut
 
     let p0: Item* = &items[0]
@@ -119,9 +119,9 @@ test "addr_of_arena_places_ro_and_mut" {
 
 test "for_ptr_binding_ro_mut_and_text" {
     let items_mut: mut Item[] = new [; 3]
-    items_mut.#push(make_item(1, 'a'))
-    items_mut.#push(make_item(2, 'b'))
-    items_mut.#push(make_item(3, 'c'))
+    items_mut.#push(#make_item(1, 'a'))
+    items_mut.#push(#make_item(2, 'b'))
+    items_mut.#push(#make_item(3, 'c'))
 
     // mut T[] -> mut T*
     for i, it* in items_mut {
@@ -147,7 +147,7 @@ test "for_ptr_binding_ro_mut_and_text" {
 }
 
 test "match_if_let_let_else_ptr_binding" {
-    let ep_mut: mut Entry* = new Entry.Data(#make_item(100, 'm'))
+    let ep_mut: mut Entry* = new Entry.Data(make_item(100, 'm'))
     let ep: Entry* = ep_mut
 
     // match *ep with v*
@@ -175,8 +175,8 @@ test "match_if_let_let_else_ptr_binding" {
 
     // let ... else with v* on slice element & struct field
     let es_mut: mut Entry[] = new [; 2]
-    es_mut.#push(Entry.Data(#make_item(50, 'k')))
-    es_mut.#push(Entry.Bytes(#new ['a', 'b']))
+    es_mut.#push(#Entry.Data(make_item(50, 'k')))
+    es_mut.#push(#Entry.Bytes(new ['a', 'b']))
     let es: Entry[] = es_mut
 
     let Entry.Data(d*) = es[0] else {
@@ -194,7 +194,7 @@ test "match_if_let_let_else_ptr_binding" {
         assert false, "expected Bytes"
     }
 
-    let eb: EntryBox* = new EntryBox { val: Entry.Data(#make_item(77, 'w')) }
+    let eb: EntryBox* = new EntryBox { val: Entry.Data(make_item(77, 'w')) }
     let Entry.Data(eb_it*) = eb->val else {
         assert false, "expected eb Data"
         return
@@ -221,7 +221,7 @@ test "keep_addr_of_across_arena" {
     let mut kept: Item* = new make_item(0, '0')
     arena {
         let tmp: mut Item[] = new [; 1]
-        tmp.#push(make_item(99, 'z'))
+        tmp.#push(#make_item(99, 'z'))
         let ro: Item[] = tmp
         kept = keep &ro[0]
     }
