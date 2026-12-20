@@ -243,12 +243,22 @@ test "checker: types, effects, arena, immutability, contracts, and interpolation
     expect_sys_err("deep_immutability", """
         platform sys
         struct Buf { data: mut i64[] }
-        fn bad(p: Buf*) -> i64 {
+        fn bad(p: Buf*) {
             let b: Buf = *p
-            return b.data[0]
+            b.data[0] = 1
         }
         impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
-        """, "containing mutable references through read-only reference")
+        """, "cannot assign element of non-mutable slice")
+
+    expect_sys_err("deep_immutability_no_hash_regain", """
+        platform sys
+        struct Buf { data: mut i64[] }
+        fn bad(p: Buf*) -> i64 {
+            let b: #Buf = *p
+            return b.data.len()
+        }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
+        """, "got Buf, want #Buf")
 
     expect_sys_err("value_cycle", """
         platform sys
@@ -1033,10 +1043,10 @@ test "checker: -> T or none and slice/text errors" {
 
     expect_test_err("opt_slice_first_deep_immut", """
         struct Box { p: mut i64* }
-        fn g(xs: Box[]) -> Box or none {
+        fn g(xs: Box[]) -> #Box or none {
             return xs.first()
         }
-        """, "cannot read value of type Box containing mutable references through read-only reference")
+        """, "got Box, want #Box")
 
     expect_test_err("opt_enum_q_in_opt_fn", """
         enum Res { Ok(i64), Err(text) }
@@ -1207,7 +1217,7 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
             let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
             arena {
-                let w: Wrap = Wrap { s: outer[0:1] }
+                let w: #Wrap = Wrap { s: outer[0:1] }
                 let _ = w.s.#pop() else { return 1 }
                 w.s.#push(Holder { ptr: new Node { val: 9 } })
             }
@@ -1223,7 +1233,7 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
             let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
             arena {
-                let wp: mut Wrap* = new Wrap { s: outer[0:1] }
+                let wp: mut #Wrap* = new Wrap { s: outer[0:1] }
                 wp->s[0] = Holder { ptr: new Node { val: 9 } }
             }
             return outer[0].ptr->val
@@ -1238,7 +1248,7 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
             let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
             arena {
-                let ws: mut Wrap[] = new [Wrap { s: outer[0:1] }]
+                let ws: mut #Wrap[] = new [Wrap { s: outer[0:1] }]
                 ws[0].s[0] = Holder { ptr: new Node { val: 9 } }
             }
             return outer[0].ptr->val
@@ -1271,7 +1281,7 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
             let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
             arena {
                 let sub: mut Holder[] = outer[0:1]
-                let o: OptSub = OptSub.Some(#sub)
+                let o: #OptSub = OptSub.Some(#sub)
                 let OptSub.Some(s2) = o else { return 1 }
                 s2[0] = Holder { ptr: new Node { val: 9 } }
             }
@@ -1290,7 +1300,7 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
             let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
             arena {
-                let mut w: Wrap = Wrap { s: outer[0:1] }
+                let mut w: #Wrap = Wrap { s: outer[0:1] }
                 w.#corrupt()
             }
             return outer[0].ptr->val
@@ -1303,9 +1313,9 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         struct Holder { ptr: Node* }
         struct WrapPtr { p: mut Holder* }
         impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
-            let outer_ws: mut WrapPtr[] = new [WrapPtr { p: new Holder { ptr: new Node { val: 1 } } }]
+            let outer_ws: mut #WrapPtr[] = new [WrapPtr { p: new Holder { ptr: new Node { val: 1 } } }]
             arena {
-                let sub: mut WrapPtr[] = outer_ws[0:1]
+                let sub: mut #WrapPtr[] = outer_ws[0:1]
                 let hp: mut Holder* = sub[0].p
                 hp->ptr = new Node { val: 9 }
             }
@@ -1319,9 +1329,9 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         struct Holder { ptr: Node* }
         struct WrapPtr { p: mut Holder* }
         impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
-            let outer_ws: mut WrapPtr[] = new [WrapPtr { p: new Holder { ptr: new Node { val: 1 } } }]
+            let outer_ws: mut #WrapPtr[] = new [WrapPtr { p: new Holder { ptr: new Node { val: 1 } } }]
             arena {
-                let sub: mut WrapPtr[] = outer_ws[0:1]
+                let sub: mut #WrapPtr[] = outer_ws[0:1]
                 *(sub[0].p) = Holder { ptr: new Node { val: 9 } }
             }
             return outer_ws[0].p->ptr->val
@@ -1335,7 +1345,7 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         struct Wrap { s: mut Holder[] }
         impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 {
             let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
-            let outer_ws: mut Wrap[] = new [Wrap { s: outer }]
+            let outer_ws: mut #Wrap[] = new [Wrap { s: outer }]
             arena {
                 for w in outer_ws[0:1] {
                     w.s[0] = Holder { ptr: new Node { val: 9 } }
@@ -1409,16 +1419,19 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
     expect_sys_err("match_ro_val_bind_mut_ref_err", """
         platform sys
         struct Item { id: i64, buf: mut u8[] }
-        enum E { A(Item), B }
+        enum E { A(#Item), B }
         fn f(p: E*) -> i64 {
             match *p {
-                E.A(it) => { return it.id }
+                E.A(it) => {
+                    it.buf[0] = 1
+                    return it.id
+                }
                 E.B => { return 0 }
             }
             return 0
         }
         impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
-        """, "containing mutable references through read-only reference")
+        """, "cannot assign element of non-mutable slice")
 
     expect_sys_err("match_slice_payload_ptr_bind_err", """
         platform sys
@@ -1521,4 +1534,76 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
             return 0
         }
         """, "cannot use pointer binding '*' with wildcard '_'")
+}
+
+test "checker: value permission '#' errors" {
+    expect_test_err("perm_ro_value_to_hash_param", """
+        struct Bag { items: mut i64[] }
+        fn fill(b: #Bag) { b.items[0] = 1 }
+        fn f(p: Bag*) { fill(#*p) }
+        """, "got Bag, want #Bag")
+
+    expect_test_err("perm_hash_arg_for_ro_param", """
+        struct Bag { items: mut i64[] }
+        fn look(b: Bag) -> i64 { return b.items.len() }
+        fn f(b: #Bag) -> i64 { return look(#b) }
+        """, "argument cannot use '#' for non-mutable parameter")
+
+    expect_test_err("perm_hash_param_requires_hash_arg", """
+        struct Bag { items: mut i64[] }
+        fn fill(b: #Bag) { b.items[0] = 1 }
+        fn f(b: #Bag) { fill(b) }
+        """, "mutable argument requires '#' at call site")
+
+    expect_test_err("perm_mut_ptr_without_hash_reads_ro", """
+        struct Bag { items: mut i64[] }
+        fn f(p: mut Bag*) { p->items[0] = 1 }
+        """, "cannot assign element of non-mutable slice")
+
+    expect_test_err("perm_mut_ptr_invariant", """
+        struct Bag { items: mut i64[] }
+        fn take(p: mut Bag*) { let _ = p }
+        fn f(p: mut #Bag*) { take(#p) }
+        """, "got mut #Bag*, want mut Bag*")
+
+    expect_test_err("perm_mut_slice_invariant", """
+        struct Bag { items: mut i64[] }
+        fn f(ro: mut Bag[]) -> mut #Bag[] { return ro }
+        """, "want mut #Bag[]")
+
+    expect_test_err("perm_push_ro_into_owner", """
+        struct Bag { items: mut i64[] }
+        fn f(owner: mut #Bag[], src: Bag[]) { owner.#push(src[0]) }
+        """, "got Bag, want #Bag")
+
+    expect_test_err("perm_mutating_method_needs_hash_receiver", """
+        struct Bag { items: mut i64[] }
+        fn Bag.#clear() { let _ = self->items.#pop() else { return } }
+        fn f(p: mut Bag*) { p->#clear() }
+        """, "requires a receiver with '#' permission")
+
+    expect_test_err("perm_ro_payload_binding", """
+        struct Bag { items: mut i64[] }
+        enum E { A(#Bag), B }
+        fn f(e: E) {
+            if let E.A(b) = e {
+                b.items[0] = 1
+            }
+        }
+        """, "cannot assign element of non-mutable slice")
+
+    expect_test_err("perm_unhashed_field_is_ro", """
+        struct Bag { items: mut i64[] }
+        struct Box { bag: Bag }
+        fn f(x: #Box) { x.bag.items[0] = 1 }
+        """, "cannot assign element of non-mutable slice")
+
+    expect_test_err("perm_ro_slice_elem_ptr_bind", """
+        struct Bag { items: mut i64[] }
+        fn f(bags: mut Bag[]) {
+            for b* in bags {
+                b->items[0] = 1
+            }
+        }
+        """, "cannot assign element of non-mutable slice")
 }

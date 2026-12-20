@@ -3,7 +3,7 @@ use batt_lang.checker
 use util.diag
 use util.strbuf as sb
 
-fn Emitter.#emit_refinement_stmt(b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Type, expr_code: text, indent: text) {
+fn Emitter.#emit_refinement_stmt(b: mut #sb.StrBuf*, pos: diag.Pos, t: checker.Type, expr_code: text, indent: text) {
     if !is_refined_type(self->prog.types, t) {
         return
     }
@@ -14,7 +14,7 @@ fn Emitter.#emit_refinement_stmt(b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Ty
     b->#push_line("#endif")
 }
 
-fn Emitter.#emit_unwind_arenas(b: mut sb.StrBuf*, down_to: i64, indent: text)
+fn Emitter.#emit_unwind_arenas(b: mut #sb.StrBuf*, down_to: i64, indent: text)
     requires down_to >= 0 && down_to <= self->arena_marks->len()
 {
     let marks: text[] = self->arena_marks->slice()
@@ -25,7 +25,7 @@ fn Emitter.#emit_unwind_arenas(b: mut sb.StrBuf*, down_to: i64, indent: text)
     }
 }
 
-fn Emitter.#emit_block_stmts(b: mut sb.StrBuf*, stmts: ast.Stmt[], indent: text) {
+fn Emitter.#emit_block_stmts(b: mut #sb.StrBuf*, stmts: ast.Stmt[], indent: text) {
     self->#push_scope()
     for st in stmts {
         self->#emit_stmt(#b, st, indent)
@@ -52,7 +52,7 @@ fn strip_outer_parens(s: text) -> text
     return s
 }
 
-fn Emitter.#emit_if_stmt(b: mut sb.StrBuf*, s: ast.IfStmt, indent: text, is_else_if: bool) {
+fn Emitter.#emit_if_stmt(b: mut #sb.StrBuf*, s: ast.IfStmt, indent: text, is_else_if: bool) {
     if is_else_if {
         self->cur_indent = "#{indent}    "
         let cond: EmittedExpr = self->#emit_expr(s.cond)
@@ -116,7 +116,7 @@ fn Emitter.#emit_if_stmt(b: mut sb.StrBuf*, s: ast.IfStmt, indent: text, is_else
     }
 }
 
-fn Emitter.#emit_match_payload_bind(b: mut sb.StrBuf*, et: checker.NamedType, pat: ast.MatchPattern, mvar: text, is_ptr_target: bool, is_mut_target: bool, ind: text) {
+fn Emitter.#emit_match_payload_bind(b: mut #sb.StrBuf*, et: checker.NamedType, pat: ast.MatchPattern, mvar: text, is_ptr_target: bool, is_mut_target: bool, ind: text) {
     if et.kind != checker.TypeKind.TaggedEnum || pat.bind_name.is_empty() || pat.bind_name.eq("_") {
         return
     }
@@ -127,7 +127,7 @@ fn Emitter.#emit_match_payload_bind(b: mut sb.StrBuf*, et: checker.NamedType, pa
         acc = "->"
     }
     if pat.bind_is_ptr {
-        let bt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut_target, type_id: raw_pt.type_id }
+        let bt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut_target, is_hash: false, type_id: raw_pt.type_id }
         b->#push_text(ind)
         push_param_decl(#b, c_resolved_type(self->prog.types, bt), pat.bind_name)
         b->#push_line(" = &#{mvar}#{acc}data.#{pat.item_name};")
@@ -135,7 +135,7 @@ fn Emitter.#emit_match_payload_bind(b: mut sb.StrBuf*, et: checker.NamedType, pa
     } else {
         let mut bt: checker.Type = raw_pt
         if is_ptr_target && !is_mut_target && (bt.is_ptr || bt.is_slice) && bt.is_mut {
-            bt = checker.Type { is_ptr: bt.is_ptr, is_slice: bt.is_slice, is_mut: false, type_id: bt.type_id }
+            bt = checker.Type { is_ptr: bt.is_ptr, is_slice: bt.is_slice, is_mut: false, is_hash: false, type_id: bt.type_id }
         }
         b->#push_text(ind)
         push_param_decl(#b, c_resolved_type(self->prog.types, bt), pat.bind_name)
@@ -144,7 +144,7 @@ fn Emitter.#emit_match_payload_bind(b: mut sb.StrBuf*, et: checker.NamedType, pa
     }
 }
 
-fn Emitter.#emit_if_let_stmt(b: mut sb.StrBuf*, s: ast.IfLetStmt, indent: text) {
+fn Emitter.#emit_if_let_stmt(b: mut #sb.StrBuf*, s: ast.IfLetStmt, indent: text) {
     let inner: text = "#{indent}    "
     self->cur_indent = inner
     if s.is_opt {
@@ -215,7 +215,7 @@ fn Emitter.#emit_if_let_stmt(b: mut sb.StrBuf*, s: ast.IfLetStmt, indent: text) 
     self->#flush_pre_stmts(#b)
     b->#push_text(inner)
     if is_ptr_target {
-        let pt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut_target, type_id: enum_tid }
+        let pt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut_target, is_hash: false, type_id: enum_tid }
         push_param_decl(#b, c_resolved_type(self->prog.types, pt), mvar)
     } else {
         push_param_decl(#b, et.cname, mvar)
@@ -367,7 +367,7 @@ fn find_enum_val_idx(nt: checker.NamedType, name: text) -> i64 or none {
     return none
 }
 
-fn Emitter.#emit_return_val(b: mut sb.StrBuf*, pos: diag.Pos, val_code: text, indent: text) {
+fn Emitter.#emit_return_val(b: mut #sb.StrBuf*, pos: diag.Pos, val_code: text, indent: text) {
     let mut has_ens: bool = false
     let mut ret_t: checker.Type = self->cur_ret_type
     if !self->in_anon_fn && self->cur_func_id >= 0 {
@@ -394,7 +394,7 @@ fn Emitter.#emit_return_val(b: mut sb.StrBuf*, pos: diag.Pos, val_code: text, in
     }
 }
 
-fn Emitter.#emit_propagate_variant(b: mut sb.StrBuf*, pos: diag.Pos, mvar: text, is_ptr_target: bool, enum_tid: i64, et: checker.NamedType, ret_enum_tid: i64, ret_et: checker.NamedType, idx: i64, indent: text) {
+fn Emitter.#emit_propagate_variant(b: mut #sb.StrBuf*, pos: diag.Pos, mvar: text, is_ptr_target: bool, enum_tid: i64, et: checker.NamedType, ret_enum_tid: i64, ret_et: checker.NamedType, idx: i64, indent: text) {
     if enum_tid == ret_enum_tid {
         if is_ptr_target {
             self->#emit_return_val(#b, pos, "*#{mvar}", indent)
@@ -427,7 +427,7 @@ fn Emitter.#emit_propagate_variant(b: mut sb.StrBuf*, pos: diag.Pos, mvar: text,
     }
 }
 
-fn Emitter.#emit_opt_let_else_stmt(b: mut sb.StrBuf*, s: ast.LetElseStmt, indent: text) {
+fn Emitter.#emit_opt_let_else_stmt(b: mut #sb.StrBuf*, s: ast.LetElseStmt, indent: text) {
     let mut has_exp: bool = false
     let mut target_t: checker.Type = void_t()
     if let ast.OptTypeExpr.Some(te) = s.opt_typ {
@@ -471,7 +471,7 @@ fn Emitter.#emit_opt_let_else_stmt(b: mut sb.StrBuf*, s: ast.LetElseStmt, indent
     }
 }
 
-fn Emitter.#emit_opt_return_stmt(b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedExpr, ret_t: checker.Type, has_ens: bool, indent: text) {
+fn Emitter.#emit_opt_return_stmt(b: mut #sb.StrBuf*, pos: diag.Pos, vr: EmittedExpr, ret_t: checker.Type, has_ens: bool, indent: text) {
     let opt_ct: text = self->#register_opt_helper(ret_t)
     if vr.is_opt {
         let vr_opt_ct: text = self->#register_opt_helper(vr.typ)
@@ -484,7 +484,7 @@ fn Emitter.#emit_opt_return_stmt(b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedEx
             push_param_decl(#b, vr_opt_ct, "_batt_opt")
             b->#push_line(" = #{vr.code};")
             if is_refined_type(self->prog.types, ret_t) || has_ens {
-                let chk_b: mut sb.StrBuf* = sb.make()
+                let chk_b: mut #sb.StrBuf* = sb.make()
                 let sub: text = "#{inner}    "
                 if is_refined_type(self->prog.types, ret_t) {
                     let rkey: text = self->prog.types[ret_t.type_id].slice_key
@@ -546,7 +546,7 @@ fn slice_acc(is_slice: bool) -> text {
     return "."
 }
 
-fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
+fn Emitter.#emit_stmt(b: mut #sb.StrBuf*, stmt: ast.Stmt, indent: text) {
     self->cur_indent = indent
     match stmt {
         ast.Stmt.Let(s) => {
@@ -590,7 +590,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             match s.target {
                 ast.AssignTarget.PtrField(pf) => {
                     let fi: checker.FuncInfo = self->prog.funcs[self->cur_func_id]
-                    let mut pt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: fi.recv_mutate, type_id: fi.recv_type_id }
+                    let mut pt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: fi.recv_mutate, is_hash: false, type_id: fi.recv_type_id }
                     if !pf.ptr_name.eq("self") {
                         let vi: i64 = self->lookup_var(pf.ptr_name) or 0
                         pt = self->vars[vi].typ
@@ -666,7 +666,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                 ast.AssignTarget.Var(parts) => {
                     let vi: i64 = self->lookup_var(parts[0]) or 0
                     let mut cur_t: checker.Type = self->vars[vi].typ
-                    let lhs_b: mut sb.StrBuf* = sb.make()
+                    let lhs_b: mut #sb.StrBuf* = sb.make()
                     lhs_b->#push_text(parts[0])
                     for pi in 1..<parts.len() {
                         let u: i64 = underlying_tid(self->prog.types, cur_t.type_id)
@@ -736,7 +736,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
             b->#push_text(indent)
             if is_ptr_target {
-                let pt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut_target, type_id: enum_tid }
+                let pt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut_target, is_hash: false, type_id: enum_tid }
                 push_param_decl(#b, c_resolved_type(self->prog.types, pt), mvar)
             } else {
                 push_param_decl(#b, et.cname, mvar)
@@ -800,7 +800,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     let sub_ind: text = "#{arm_ind}    "
                     b->#push_line("#{indent}if (#{tag_expr} != #{et.cname}#{sep}#{pat.item_name}) {")
                     for arm in s.else_arms {
-                        let cond_buf: mut sb.StrBuf* = sb.make()
+                        let cond_buf: mut #sb.StrBuf* = sb.make()
                         for pi, ep in arm.patterns {
                             if pi > 0 {
                                 cond_buf->#push_text(" || ")
@@ -869,7 +869,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     if is_last {
                         body_ind = arm_ind
                     } else {
-                        let cond_buf: mut sb.StrBuf* = sb.make()
+                        let cond_buf: mut #sb.StrBuf* = sb.make()
                         for pi, ep in arm.patterns {
                             if pi > 0 {
                                 cond_buf->#push_text(" || ")
@@ -960,9 +960,9 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                 }
                 if !s.val_var.eq("_") {
                     if s.val_is_ptr {
-                        let mut elem_ptr_t: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: false, type_id: 1 }
+                        let mut elem_ptr_t: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: false, is_hash: false, type_id: 1 }
                         if ir.typ.is_slice {
-                            elem_ptr_t = checker.Type { is_ptr: true, is_slice: false, is_mut: ir.typ.is_mut, type_id: ir.typ.type_id }
+                            elem_ptr_t = checker.Type { is_ptr: true, is_slice: false, is_mut: ir.typ.is_mut, is_hash: false, type_id: ir.typ.type_id }
                         }
                         let elem_ct: text = c_resolved_type(self->prog.types, elem_ptr_t)
                         b->#push_line("#{body_ind}#{fmt_param_decl(elem_ct, s.val_var)} = &#{it_var}#{acc}ptr[#{idx_c}];")
@@ -1039,7 +1039,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             self->#flush_pre_stmts(#b)
             b->#push_text(inner)
             if is_ptr_target {
-                let pt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut_target, type_id: enum_tid }
+                let pt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut_target, is_hash: false, type_id: enum_tid }
                 push_param_decl(#b, c_resolved_type(self->prog.types, pt), mvar)
             } else {
                 push_param_decl(#b, et.cname, mvar)
@@ -1081,7 +1081,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             } else if arms_contain_loop_break(s.arms) {
                 let body_ind: text = "#{inner}    "
                 for arm in s.arms {
-                    let cond_buf: mut sb.StrBuf* = sb.make()
+                    let cond_buf: mut #sb.StrBuf* = sb.make()
                     if arm.is_wildcard {
                         let mut first_neg: bool = true
                         for prev_arm in s.arms {

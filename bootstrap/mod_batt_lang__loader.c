@@ -375,14 +375,14 @@ static batt_m_batt_lang__loader_TypeParamBind batt_m_batt_lang__loader_fn_resolv
                 }
             }
         }
-        return (batt_m_batt_lang__loader_TypeParamBind){ .param_name = arg.param_name, .target_mod = ref_canon, .target_type = (batt_m_batt_lang__ast_TypeExpr){ .pos = te.pos, .is_mut = te.is_mut, .is_ptr = te.is_ptr, .is_slice = te.is_slice, .module_name = ref_canon, .name = te.name } };
+        return (batt_m_batt_lang__loader_TypeParamBind){ .param_name = arg.param_name, .target_mod = ref_canon, .target_type = (batt_m_batt_lang__ast_TypeExpr){ .pos = te.pos, .is_mut = te.is_mut, .is_hash = false, .is_ptr = te.is_ptr, .is_slice = te.is_slice, .module_name = ref_canon, .name = te.name } };
     }
     {
         batt_opt_i64 _batt_m_2 = batt_m_batt_lang__loader_fn_find_bind_by_name(arena, owner_binds, te.name);
         if (_batt_m_2.ok) {
             int64_t bi = _batt_m_2.value;
             batt_m_batt_lang__loader_TypeParamBind ob = _batt_slice_get_m_batt_lang__loader_TypeParamBind(owner_binds, bi, __FILE__, __LINE__);
-            return (batt_m_batt_lang__loader_TypeParamBind){ .param_name = arg.param_name, .target_mod = ob.target_mod, .target_type = (batt_m_batt_lang__ast_TypeExpr){ .pos = te.pos, .is_mut = (te.is_mut || ob.target_type.is_mut), .is_ptr = (te.is_ptr || ob.target_type.is_ptr), .is_slice = (te.is_slice || ob.target_type.is_slice), .module_name = ob.target_mod, .name = ob.target_type.name } };
+            return (batt_m_batt_lang__loader_TypeParamBind){ .param_name = arg.param_name, .target_mod = ob.target_mod, .target_type = (batt_m_batt_lang__ast_TypeExpr){ .pos = te.pos, .is_mut = (te.is_mut || ob.target_type.is_mut), .is_hash = false, .is_ptr = (te.is_ptr || ob.target_type.is_ptr), .is_slice = (te.is_slice || ob.target_type.is_slice), .module_name = ob.target_mod, .name = ob.target_type.name } };
         }
     }
     return (batt_m_batt_lang__loader_TypeParamBind){ .param_name = arg.param_name, .target_mod = BATT_TEXT(""), .target_type = te };

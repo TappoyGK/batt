@@ -143,13 +143,13 @@ impl fn run_sec5(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     ctx->#write_file(#cli, #fs; sb.path_join(opq_pkg, "box.h.bt"), '''
         opaque struct Counter
         opaque enum Code
-        fn make_counter(init: i64) -> mut Counter*
+        fn make_counter(init: i64) -> mut #Counter*
         fn make_code(ok: bool) -> mut Code*
         ''')
     ctx->#write_file(#cli, #fs; sb.path_join(opq_pkg, "box.bt"), '''
         impl struct Counter { cur: i64 }
         impl enum Code { Ok = 0, Err = 1 }
-        impl fn make_counter(init: i64) -> mut Counter* { return new Counter { cur: init } }
+        impl fn make_counter(init: i64) -> mut #Counter* { return new Counter { cur: init } }
         impl fn make_code(ok: bool) -> mut Code* {
             if ok { return new Code.Ok }
             return new Code.Err
@@ -393,11 +393,11 @@ impl fn run_sec5(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
 
     // Unit test runner (batt test)
     let lang_t: proc.ProcOutput = ctx->#run_batt(#proc; new ["test", sb.path_join(ctx->root, "tests/lang")])
-    ctx->#assert_ok_contains(#cli; "batt test tests/lang", lang_t, "Summary: 51 passed, 0 failed")
+    ctx->#assert_ok_contains(#cli; "batt test tests/lang", lang_t, "Summary: 57 passed, 0 failed")
     let util_t: proc.ProcOutput = ctx->#run_batt(#proc; new ["test", sb.path_join(ctx->root, "modules/util")])
     ctx->#assert_ok_contains(#cli; "batt test modules/util", util_t, "Summary: 13 passed, 0 failed")
     let bl_t: proc.ProcOutput = ctx->#run_batt(#proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
-    ctx->#assert_ok_contains(#cli; "batt test modules/batt_lang", bl_t, "Summary: 16 passed, 0 failed")
+    ctx->#assert_ok_contains(#cli; "batt test modules/batt_lang", bl_t, "Summary: 17 passed, 0 failed")
     let loc_t: proc.ProcOutput = ctx->#run_batt(#proc; new ["test", loc_dir])
     ctx->#assert_ok_contains(#cli; "batt test examples/loc", loc_t, "Summary: 3 passed, 0 failed")
 

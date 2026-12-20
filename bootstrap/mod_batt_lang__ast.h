@@ -154,6 +154,7 @@ BATT_DECLARE_SLICE(m_batt_lang__ast_Expr, batt_m_batt_lang__ast_Expr)
 struct batt_m_batt_lang__ast_TypeExpr {
     batt_m_util__diag_Pos pos;
     bool is_mut;
+    bool is_hash;
     bool is_ptr;
     bool is_slice;
     batt_text module_name;

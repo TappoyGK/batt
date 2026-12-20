@@ -392,7 +392,7 @@ static const batt_m_batt_lang__ast_Block * batt_m_batt_lang__parser_fn_dummy_blo
 }
 
 static batt_m_batt_lang__ast_TypeExpr batt_m_batt_lang__parser_fn_dummy_type(batt_arena *, batt_m_util__diag_Pos pos) {
-    return (batt_m_batt_lang__ast_TypeExpr){ .pos = pos, .is_mut = false, .is_ptr = false, .is_slice = false, .module_name = BATT_TEXT(""), .name = BATT_TEXT("") };
+    return (batt_m_batt_lang__ast_TypeExpr){ .pos = pos, .is_mut = false, .is_hash = false, .is_ptr = false, .is_slice = false, .module_name = BATT_TEXT(""), .name = BATT_TEXT("") };
 }
 
 static batt_m_batt_lang__ast_Signature batt_m_batt_lang__parser_fn_dummy_sig(batt_arena *arena, batt_m_util__diag_Pos pos) {
@@ -421,6 +421,11 @@ static batt_m_batt_lang__ast_TypeExpr batt_m_batt_lang__parser_Parser_parse_type
         is_mut = true;
         _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
     }
+    bool is_hash = false;
+    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Hash) {
+        is_hash = true;
+        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    }
     batt_m_batt_lang__parser_TypeRef tr = batt_m_batt_lang__parser_Parser_parse_type_ref(arena, self);
     if (self->has_err) {
         return batt_m_batt_lang__parser_fn_dummy_type(arena, tok.pos);
@@ -442,7 +447,11 @@ static batt_m_batt_lang__ast_TypeExpr batt_m_batt_lang__parser_Parser_parse_type
         batt_m_batt_lang__parser_Parser_fail(arena, self, tok.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'mut' type requires pointer '*' or slice '[]' (did you mean 'mut "), tr.name, BATT_TEXT("*' or 'mut "), tr.name, BATT_TEXT("[]'?)") }, 5));
         return batt_m_batt_lang__parser_fn_dummy_type(arena, tok.pos);
     }
-    return (batt_m_batt_lang__ast_TypeExpr){ .pos = tok.pos, .is_mut = is_mut, .is_ptr = is_ptr, .is_slice = is_slice, .module_name = tr.module_name, .name = tr.name };
+    if ((is_hash && !is_mut) && (is_ptr || is_slice)) {
+        batt_m_batt_lang__parser_Parser_fail(arena, self, tok.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'#' on a pointer or slice element requires 'mut' (did you mean 'mut #"), tr.name, BATT_TEXT("*' or 'mut #"), tr.name, BATT_TEXT("[]'?)") }, 5));
+        return batt_m_batt_lang__parser_fn_dummy_type(arena, tok.pos);
+    }
+    return (batt_m_batt_lang__ast_TypeExpr){ .pos = tok.pos, .is_mut = is_mut, .is_hash = is_hash, .is_ptr = is_ptr, .is_slice = is_slice, .module_name = tr.module_name, .name = tr.name };
 }
 
 static batt_m_batt_lang__ast_Param batt_m_batt_lang__parser_Parser_parse_param(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
@@ -553,6 +562,11 @@ static batt_slice_m_batt_lang__ast_UseTypeArg batt_m_batt_lang__parser_Parser_pa
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Assign);
         batt_m_batt_lang__ast_TypeExpr te = batt_m_batt_lang__parser_Parser_parse_type(arena, self);
         if (self->has_err) {
+            batt_slice_m_batt_lang__ast_UseTypeArg empty = _batt_as_ro_slice_m_batt_lang__ast_UseTypeArg(_batt_new_slice_empty_m_batt_lang__ast_UseTypeArg(arena));
+            return empty;
+        }
+        if (te.is_hash) {
+            batt_m_batt_lang__parser_Parser_fail(arena, self, te.pos, BATT_TEXT("'#' cannot be used in a type argument; write '#' at the use site in the module"));
             batt_slice_m_batt_lang__ast_UseTypeArg empty = _batt_as_ro_slice_m_batt_lang__ast_UseTypeArg(_batt_new_slice_empty_m_batt_lang__ast_UseTypeArg(arena));
             return empty;
         }

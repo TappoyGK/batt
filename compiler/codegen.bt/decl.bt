@@ -48,31 +48,31 @@ struct Emitter {
     renames: RenameEntry[],
     match_seq: i64,
     arena_seq: i64,
-    arena_marks: mut text_list.List*,
-    loop_arena_depths: mut i64_list.List*,
+    arena_marks: mut #text_list.List*,
+    loop_arena_depths: mut #i64_list.List*,
     new_helpers: mut HelperEntry[],
     keep_helpers: mut HelperEntry[],
     inspect_helpers: mut HelperEntry[],
     opt_helpers: mut HelperEntry[],
     local_type_ids: i64[],
     local_slice_ops: mut LocalSliceOp[],
-    embed_helpers: mut i64_list.List*,
-    embed_bytes_helpers: mut i64_list.List*,
+    embed_helpers: mut #i64_list.List*,
+    embed_bytes_helpers: mut #i64_list.List*,
     in_anon_fn: bool,
     anon_fn_seq: i64,
-    anon_fns: mut sb.StrBuf*,
-    fnval_thunks: mut i64_list.List*,
+    anon_fns: mut #sb.StrBuf*,
+    fnval_thunks: mut #i64_list.List*,
     cur_indent: text,
-    pre_stmts: mut sb.StrBuf*,
+    pre_stmts: mut #sb.StrBuf*,
     in_no_contracts_guard: bool,
 }
 
 fn void_t() -> checker.Type {
-    return checker.Type { is_ptr: false, is_slice: false, is_mut: false, type_id: -1 }
+    return checker.Type { is_ptr: false, is_slice: false, is_mut: false, is_hash: false, type_id: -1 }
 }
 
 fn val_t(tid: i64) -> checker.Type {
-    return checker.Type { is_ptr: false, is_slice: false, is_mut: false, type_id: tid }
+    return checker.Type { is_ptr: false, is_slice: false, is_mut: false, is_hash: false, type_id: tid }
 }
 
 fn underlying_tid(types: checker.NamedType[], tid: i64) -> i64
@@ -298,6 +298,7 @@ fn Emitter.resolve_type_expr(te: ast.TypeExpr) -> checker.Type {
                     is_ptr: te.is_ptr || b.target_type.is_ptr,
                     is_slice: te.is_slice || b.target_type.is_slice,
                     is_mut: te.is_mut || b.target_type.is_mut,
+                    is_hash: false,
                     type_id: tid,
                 }
             }
@@ -308,6 +309,7 @@ fn Emitter.resolve_type_expr(te: ast.TypeExpr) -> checker.Type {
         is_ptr: te.is_ptr,
         is_slice: te.is_slice,
         is_mut: te.is_mut,
+        is_hash: false,
         type_id: tid,
     }
 }
@@ -325,7 +327,7 @@ fn type_helper_key(types: checker.NamedType[], t: checker.Type) -> text {
     return sk
 }
 
-fn Emitter.#flush_pre_stmts(b: mut sb.StrBuf*) {
+fn Emitter.#flush_pre_stmts(b: mut #sb.StrBuf*) {
     if self->pre_stmts->len() > 0 {
         b->#push_text(self->pre_stmts->to_text())
         self->pre_stmts = sb.make()
@@ -353,7 +355,7 @@ fn Emitter.#register_opt_helper(t: checker.Type) -> text {
     return "batt_opt_#{key}"
 }
 
-fn Emitter.#emit_opt_helpers(b: mut sb.StrBuf*) {
+fn Emitter.#emit_opt_helpers(b: mut #sb.StrBuf*) {
     if self->opt_helpers.is_empty() {
         return
     }
@@ -389,7 +391,7 @@ fn Emitter.#use_local_slice_op(macro_name: text, tid: i64) {
     self->local_slice_ops.#push(LocalSliceOp { macro_name: macro_name, type_id: tid })
 }
 
-fn Emitter.#emit_local_slice_ops(b: mut sb.StrBuf*) {
+fn Emitter.#emit_local_slice_ops(b: mut #sb.StrBuf*) {
     if self->local_slice_ops.is_empty() {
         return
     }
@@ -421,7 +423,7 @@ fn Emitter.#register_embed_bytes_helper(asset_idx: i64) -> text {
     return "&_batt_embed_hdr_#{asset_idx}"
 }
 
-fn Emitter.#emit_embed_helpers(b: mut sb.StrBuf*) {
+fn Emitter.#emit_embed_helpers(b: mut #sb.StrBuf*) {
     let helpers: i64[] = self->embed_helpers->slice()
     if helpers.is_empty() {
         return
@@ -529,7 +531,7 @@ fn Emitter.#register_keep_helper(t: checker.Type) -> text {
     return "_batt_keep_#{type_helper_key(self->prog.types, t)}"
 }
 
-fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
+fn Emitter.#emit_new_keep_helpers(b: mut #sb.StrBuf*) {
     for h in self->new_helpers {
         let ct: text = c_resolved_type(self->prog.types, h.typ)
         b->#push_line("""
@@ -733,7 +735,7 @@ fn Emitter.#register_inspect_helper(t: checker.Type) -> text {
     return "_batt_inspect_#{type_helper_key(self->prog.types, t)}"
 }
 
-fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
+fn Emitter.#emit_inspect_helpers(b: mut #sb.StrBuf*) {
     if self->inspect_helpers.is_empty() {
         return
     }
@@ -882,7 +884,7 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
     }
 }
 
-fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64[], define_all_slice_ops: bool) {
+fn emit_named_type_group(b: mut #sb.StrBuf*, types: checker.NamedType[], ids: i64[], define_all_slice_ops: bool) {
     if ids.is_empty() {
         return
     }
@@ -948,7 +950,7 @@ fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64
                     }
                 }
                 if ready {
-                    let pb: mut sb.StrBuf* = sb.make()
+                    let pb: mut #sb.StrBuf* = sb.make()
                     pb->#push_text("batt_arena *")
                     for ep in nt.fn_sig.effect_params {
                         pb->#push_text(", ")
@@ -1089,7 +1091,7 @@ struct FormattedParams {
 }
 
 fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, sig: checker.ResolvedSig, leading: text, omit_unused: bool) -> FormattedParams {
-    let b: mut sb.StrBuf* = sb.make()
+    let b: mut #sb.StrBuf* = sb.make()
     let mut count: i64 = 0
     if !leading.is_empty() {
         b->#push_text(leading)
@@ -1140,7 +1142,7 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
 }
 
 fn format_arg_names(ast_sig: ast.Signature, leading: text) -> text {
-    let b: mut sb.StrBuf* = sb.make()
+    let b: mut #sb.StrBuf* = sb.make()
     let mut count: i64 = 0
     if !leading.is_empty() {
         b->#push_text(leading)
@@ -1255,7 +1257,7 @@ fn struct_has_refined_field(types: checker.NamedType[], nt: checker.NamedType) -
     return false
 }
 
-fn Emitter.#emit_refined_pred(b: mut sb.StrBuf*, nt: checker.NamedType) {
+fn Emitter.#emit_refined_pred(b: mut #sb.StrBuf*, nt: checker.NamedType) {
     if !nt.has_refined_decl { return }
     let base_ct: text = self->prog.types[nt.base_id].cname
     b->#push_line("#ifndef BATT_NO_CONTRACTS")
@@ -1263,7 +1265,7 @@ fn Emitter.#emit_refined_pred(b: mut sb.StrBuf*, nt: checker.NamedType) {
     b->#push_line("static inline bool _batt_pred_#{nt.slice_key}(#{fmt_param_decl(base_ct, "self")}) {")
 
     let saved_ind: text = self->cur_indent
-    let saved_pre: mut sb.StrBuf* = self->pre_stmts
+    let saved_pre: mut #sb.StrBuf* = self->pre_stmts
     let saved_seq: i64 = self->match_seq
     self->cur_indent = "    "
     self->pre_stmts = sb.make()
@@ -1288,14 +1290,14 @@ fn Emitter.#emit_refined_pred(b: mut sb.StrBuf*, nt: checker.NamedType) {
     b->#push_byte('\n')
 }
 
-fn Emitter.#emit_struct_ctor(b: mut sb.StrBuf*, nt: checker.NamedType) {
-    let pb: mut sb.StrBuf* = sb.with_cap(128)
+fn Emitter.#emit_struct_ctor(b: mut #sb.StrBuf*, nt: checker.NamedType) {
+    let pb: mut #sb.StrBuf* = sb.with_cap(128)
     for i, f in nt.fields {
         if i > 0 { pb->#push_text(", ") }
         push_param_decl(#pb, c_resolved_type(self->prog.types, f.typ), f.name)
     }
     let params_str: text = pb->to_text()
-    let ib: mut sb.StrBuf* = sb.with_cap(128)
+    let ib: mut #sb.StrBuf* = sb.with_cap(128)
     for k, f in nt.fields {
         if k > 0 { ib->#push_text(", ") }
         ib->#push_text(".#{f.name} = #{f.name}")
@@ -1324,7 +1326,7 @@ fn Emitter.#emit_struct_ctor(b: mut sb.StrBuf*, nt: checker.NamedType) {
     b->#push_byte('\n')
 }
 
-fn Emitter.#emit_param_refinements(b: mut sb.StrBuf*, ast_sig: ast.Signature, sig: checker.ResolvedSig, at_call_site: bool, indent: text) {
+fn Emitter.#emit_param_refinements(b: mut #sb.StrBuf*, ast_sig: ast.Signature, sig: checker.ResolvedSig, at_call_site: bool, indent: text) {
     for i, p in ast_sig.pure_params {
         let pt: checker.Type = sig.pure_params[i]
         if !p.name.eq("_") && is_refined_type(self->prog.types, pt) {
@@ -1369,7 +1371,7 @@ fn build_renames(from_sig: ast.Signature, to_sig: ast.Signature) -> RenameEntry[
     return out
 }
 
-fn Emitter.#emit_contract_list(b: mut sb.StrBuf*, contracts: ast.ContractClause[], want_ensures: bool, at_call_site: bool, label: text, indent: text) {
+fn Emitter.#emit_contract_list(b: mut #sb.StrBuf*, contracts: ast.ContractClause[], want_ensures: bool, at_call_site: bool, label: text, indent: text) {
     for cl in contracts {
         if cl.is_ensures == want_ensures {
             let saved_ind: text = self->cur_indent
@@ -1402,7 +1404,7 @@ fn Emitter.#emit_contract_list(b: mut sb.StrBuf*, contracts: ast.ContractClause[
     }
 }
 
-fn Emitter.#emit_func_contracts(b: mut sb.StrBuf*, fi: checker.FuncInfo, want_ensures: bool, at_call_site: bool, indent: text) {
+fn Emitter.#emit_func_contracts(b: mut #sb.StrBuf*, fi: checker.FuncInfo, want_ensures: bool, at_call_site: bool, indent: text) {
     if fi.entry_idx >= 0 {
         let ed: ast.EntryDecl = self->prog.entries[fi.entry_idx].decl
         self->renames = build_renames(ed.sig, fi.decl.sig)

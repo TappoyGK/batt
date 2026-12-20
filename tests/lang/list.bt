@@ -1,4 +1,4 @@
-impl fn make(cap: i64) -> List {
+impl fn make(cap: i64) -> #List {
     let mut init_cap: i64 = cap
     if init_cap < 4 { init_cap = 4 }
     return List {

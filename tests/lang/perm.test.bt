@@ -1,0 +1,136 @@
+// Value permission '#': '#T' holds write permission through its inner mut references, 'T' is read-only.
+
+struct Cell {
+    v: i64,
+}
+
+struct Bag {
+    cell: mut Cell*,
+    items: mut i64[],
+}
+
+fn Bag.total() -> i64 {
+    let mut sum: i64 = self->cell->v
+    for x in self->items {
+        sum = sum + x
+    }
+    return sum
+}
+
+fn Bag.#bump() {
+    self->cell->v = self->cell->v + 1
+}
+
+struct Shelf {
+    bags: mut #Bag[],
+}
+
+enum OptBag {
+    None,
+    Some(#Bag),
+}
+
+fn make_bag(v: i64) -> #Bag {
+    let items: mut i64[] = new [; 4]
+    items.#push(v)
+    return Bag { cell: new Cell { v: v }, items: items }
+}
+
+// Read-only values copied out of read-only storage can be collected into a 'mut T[]' buffer.
+fn copy_ro(src: Bag[]) -> Bag[] {
+    let out: mut Bag[] = new [; src.len()]
+    for b in src {
+        out.#push(b)
+    }
+    return out
+}
+
+fn total_all(bags: Bag[]) -> i64 {
+    let mut sum: i64 = 0
+    for b in bags {
+        sum = sum + b.total()
+    }
+    return sum
+}
+
+fn bump_all(bags: mut #Bag[]) {
+    for b* in bags {
+        b->#bump()
+    }
+}
+
+fn bump_cells(bags: mut #Bag[]) {
+    for b in bags {
+        b.cell->v = b.cell->v + 1
+    }
+}
+
+fn take_ro(b: Bag) -> i64 {
+    return b.total()
+}
+
+fn first_cell(o: OptBag*) -> i64 {
+    match *o {
+        OptBag.Some(b) => { return b.cell->v }
+        OptBag.None => { return -1 }
+    }
+}
+
+test "perm: read-only value from read-only pointer" {
+    let p: Bag* = new make_bag(3)
+    let b: Bag = *p
+    assert b.total() == 6
+    assert b.cell->v == 3
+}
+
+test "perm: '#T' passes where 'T' is expected" {
+    let b: #Bag = make_bag(5)
+    assert take_ro(b) == 10
+    let ro: Bag = b
+    assert ro.total() == 10
+}
+
+test "perm: collect read-only values into 'mut T[]' and return 'T[]'" {
+    let src: mut #Bag[] = new [make_bag(1), make_bag(2)]
+    let copied: Bag[] = copy_ro(src)
+    assert copied.len() == 2
+    assert total_all(copied) == 6
+}
+
+test "perm: owner buffer 'mut #T[]' writes through element references" {
+    let bags: mut #Bag[] = new [make_bag(1), make_bag(2)]
+    bump_all(#bags)
+    bump_cells(#bags)
+    bump_cells(#bags)
+    bump_all(#bags)
+    assert bags[0].cell->v == 5
+    assert bags[1].cell->v == 6
+    bump_all(#bags)
+    bags[0].cell->v = 2
+    bags[1].cell->v = 3
+    assert bags[0].cell->v == 2
+    assert bags[1].cell->v == 3
+    let sh: #Shelf = Shelf { bags: bags }
+    sh.bags[0].cell->v = 10
+    assert bags[0].cell->v == 10
+}
+
+test "perm: '#' value fields and enum payloads keep permission" {
+    let mut o: #OptBag = OptBag.Some(#make_bag(4))
+    if let OptBag.Some(b) = o {
+        b.cell->v = 7
+    }
+    let op: OptBag* = new o
+    assert first_cell(op) == 7
+    o = OptBag.None
+    assert first_cell(new o) == -1
+}
+
+test "perm: '#' is a no-op on types without mut references" {
+    let n: #i64 = 41
+    let m: i64 = n + 1
+    let xs: mut #i64[] = new [; 2]
+    xs.#push(m)
+    let ys: mut i64[] = xs
+    assert ys[0] == 42
+}

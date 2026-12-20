@@ -137,7 +137,7 @@ fn apply_map(f: Mapper, x: i64) -> ResB {
     return f(x)
 }
 
-fn make_mut_err() -> MutSliceRes {
+fn make_mut_err() -> #MutSliceRes {
     let buf: mut u8[] = new [65, 66]
     return MutSliceRes.Err(#buf)
 }

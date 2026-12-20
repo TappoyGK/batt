@@ -42,9 +42,9 @@ test "lvalue_discard: rvalue methods, builtin ptr ops, lvalue chains" {
 
     pts[0].x = 50
     let p: mut Pt* = new Pt { x: 1, y: 2 }
-    let w: Wrap = Wrap { p: p }
+    let w: #Wrap = Wrap { p: p }
     w.p->x = 70
-    let wp: mut Wrap* = new Wrap { p: p }
+    let wp: mut #Wrap* = new Wrap { p: p }
     wp->p->y = 80
 
     assert "r=#{r1},#{r2},#{r3} b=#{b1},#{b2},#{b3} lv=#{pts[0].x},#{p->x},#{p->y}".eq("r=3,7,11 b=42,5,65 lv=50,70,80")

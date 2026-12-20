@@ -22,7 +22,7 @@ fn find_clang_tidy(fs: mut fs.Fs*, proc: mut proc.Proc*;) -> text or none {
 }
 
 fn build_clang_argv(extra_flag: text, inc_dir: text, c_files: text[]) -> text[] {
-    let mut argv: text_list.List = text_list.make()
+    let mut argv: #text_list.List = text_list.make()
     argv.#push("clang")
     argv.#push("-std=c23")
     argv.#push("-fsyntax-only")
@@ -49,7 +49,7 @@ fn build_clang_argv(extra_flag: text, inc_dir: text, c_files: text[]) -> text[] 
 }
 
 fn build_cppcheck_argv(jobs_str: text, enable: text, extra_sup: text, inc_dir: text, files: text[]) -> text[] {
-    let mut argv: text_list.List = text_list.make()
+    let mut argv: #text_list.List = text_list.make()
     argv.#push("cppcheck")
     argv.#push("-j")
     argv.#push(jobs_str)
@@ -112,8 +112,8 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     }
 
     // Collect top-level generated C/H files (excluding embeds/) and runtime/effect C impls
-    let mut s1_c: mut text_list.List* = new text_list.make()
-    let mut s1_h: mut text_list.List* = new text_list.make()
+    let mut s1_c: mut #text_list.List* = new text_list.make()
+    let mut s1_h: mut #text_list.List* = new text_list.make()
     if let fs.DirListResult.Ok(s1_entries) = fs->#list_dir(s1_out) {
         for name in s1_entries {
             let p: text = sb.path_join(s1_out, name)
@@ -127,11 +127,11 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
         }
     }
 
-    let mut impl_c: mut text_list.List* = new text_list.make()
+    let mut impl_c: mut #text_list.List* = new text_list.make()
     runner.collect_files_with_ext(#fs; sb.path_join(ctx->root, "effects"), ".c", #impl_c)
     impl_c->#push(sb.path_join(ctx->root, "platforms/sys/impl/sys.c"))
 
-    let mut all_c: mut text_list.List* = new text_list.make()
+    let mut all_c: mut #text_list.List* = new text_list.make()
     for f in s1_c->slice() { all_c->#push(f) }
     for f in impl_c->slice() { all_c->#push(f) }
 
@@ -211,7 +211,7 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     }
 
     // C23 hygiene check (runs in parent while children are running)
-    let mut grep_argv: text_list.List = text_list.make()
+    let mut grep_argv: #text_list.List = text_list.make()
     grep_argv.#push("grep")
     grep_argv.#push("-En")
     grep_argv.#push("\\(void\\)|\\bNULL\\b|_Alignof\\b|<stdbool\\.h>|maybe_unused")

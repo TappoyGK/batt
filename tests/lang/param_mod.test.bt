@@ -4,7 +4,7 @@ use list(T = it.Item) as item_list
 use pair(V = i64, K = text) as kv
 
 test "param_mod: monomorphization with single and multiple type params" {
-    let mut nums: ilist.List = ilist.make(2)
+    let mut nums: #ilist.List = ilist.make(2)
     for i in 1..=5 {
         nums.#push(i * 10)
     }
@@ -12,7 +12,7 @@ test "param_mod: monomorphization with single and multiple type params" {
     for n in nums.slice() {
         sum = sum + n
     }
-    let mut items: item_list.List = item_list.make(2)
+    let mut items: #item_list.List = item_list.make(2)
     items.#push(it.Item { id: 1, label: "a" })
     items.#push(it.Item { id: 2, label: "b" })
     let p: kv.Pair = kv.make("k", 7)

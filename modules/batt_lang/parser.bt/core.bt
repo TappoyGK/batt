@@ -124,6 +124,7 @@ fn dummy_type(pos: diag.Pos) -> ast.TypeExpr {
     return ast.TypeExpr {
         pos: pos,
         is_mut: false,
+        is_hash: false,
         is_ptr: false,
         is_slice: false,
         module_name: "",

@@ -8,6 +8,7 @@ fn void_type() -> Type {
         is_ptr: false,
         is_slice: false,
         is_mut: false,
+        is_hash: false,
         type_id: -1,
     }
 }
@@ -17,6 +18,7 @@ fn value_type(tid: i64) -> Type {
         is_ptr: false,
         is_slice: false,
         is_mut: false,
+        is_hash: false,
         type_id: tid,
     }
 }
@@ -40,19 +42,30 @@ fn type_underlying(types: NamedType[], t: Type) -> Type {
         is_ptr: t.is_ptr,
         is_slice: t.is_slice,
         is_mut: t.is_mut,
+        is_hash: t.is_hash,
         type_id: underlying_id(types, t.type_id),
     }
 }
 
 fn type_equal(a: Type, b: Type) -> bool {
-    return a.is_ptr == b.is_ptr && a.is_slice == b.is_slice && a.is_mut == b.is_mut && a.type_id == b.type_id
+    return a.is_ptr == b.is_ptr && a.is_slice == b.is_slice && a.is_mut == b.is_mut && a.is_hash == b.is_hash && a.type_id == b.type_id
 }
 
+// Write permission of the value itself (or of the pointee / slice elements) is carried by '#'.
+// - values:            '#T' can be passed where 'T' is expected, never the reverse
+// - 'mut T*' / 'mut T[]' are invariant in '#' (storage of '#T' must not receive a read-only 'T')
+// - read-only 'T*' / 'T[]' accept any element permission
 fn type_compatible(types: NamedType[], actual: Type, target: Type) -> bool {
     if actual.is_ptr != target.is_ptr || actual.is_slice != target.is_slice {
         return false
     }
     if (actual.is_ptr || actual.is_slice) && !actual.is_mut && target.is_mut {
+        return false
+    }
+    if (actual.is_ptr || actual.is_slice) && target.is_mut && actual.is_hash != target.is_hash {
+        return false
+    }
+    if !actual.is_ptr && !actual.is_slice && target.is_hash && !actual.is_hash {
         return false
     }
     if actual.type_id < 0 || target.type_id < 0 {
@@ -67,6 +80,36 @@ fn type_compatible(types: NamedType[], actual: Type, target: Type) -> bool {
         return sig_equal(types[ua].fn_sig, types[ut].fn_sig)
     }
     return false
+}
+
+// Drop write permission: 'mut T*' / 'mut T*' -> 'T*', 'mut T[]' / 'mut T[]' -> 'T[]', '#T' -> 'T'.
+fn read_only_type(t: Type) -> Type {
+    return Type {
+        is_ptr: t.is_ptr,
+        is_slice: t.is_slice,
+        is_mut: false,
+        is_hash: false,
+        type_id: t.type_id,
+    }
+}
+
+// Element / pointee value type of a pointer or slice type, keeping its '#' permission.
+fn elem_value_type(t: Type) -> Type {
+    return Type {
+        is_ptr: false,
+        is_slice: false,
+        is_mut: false,
+        is_hash: t.is_hash && t.is_mut,
+        type_id: t.type_id,
+    }
+}
+
+// Whether members read through a value / pointer / slice of type 't' keep their write permission.
+fn type_grants_inner(t: Type) -> bool {
+    if t.is_ptr || t.is_slice {
+        return t.is_mut && t.is_hash
+    }
+    return t.is_hash
 }
 
 fn type_is_effect(types: NamedType[], t: Type) -> bool {
@@ -90,7 +133,10 @@ fn type_str(types: NamedType[], t: Type) -> text {
     if t.type_id < 0 {
         return "<void>"
     }
-    let name: text = types[t.type_id].name
+    let mut name: text = types[t.type_id].name
+    if t.is_hash {
+        name = "\##{name}"
+    }
     if t.is_slice {
         if t.is_mut {
             return "mut #{name}[]"
@@ -106,16 +152,20 @@ fn type_str(types: NamedType[], t: Type) -> text {
     return name
 }
 
+// Raw search used before a type's members are normalized: a value field counts only when it is written with '#'.
 fn contains_mut_ref_dfs(types: NamedType[], t: Type, seen: mut bool[]) -> bool
     requires seen.len() == types.len()
 {
     if t.is_ptr || t.is_slice {
         return t.is_mut
     }
-    if t.type_id < 0 {
+    if t.type_id < 0 || !t.is_hash {
         return false
     }
     let u: i64 = underlying_id(types, t.type_id)
+    if types[u].perm_ready {
+        return types[u].has_mut_ref
+    }
     if seen[u] {
         return false
     }
@@ -137,15 +187,67 @@ fn contains_mut_ref_dfs(types: NamedType[], t: Type, seen: mut bool[]) -> bool
     return false
 }
 
+// Whether a value of type 't' can write through references it holds ('mut' pointer/slice or '#' value).
 fn type_contains_mut_ref(types: NamedType[], t: Type) -> bool {
     if t.is_ptr || t.is_slice {
         return t.is_mut
     }
-    if t.type_id < 0 {
+    if t.type_id < 0 || !t.is_hash {
         return false
+    }
+    let u: i64 = underlying_id(types, t.type_id)
+    if types[u].perm_ready {
+        return types[u].has_mut_ref
     }
     let seen: mut bool[] = new [false; types.len()]
     return contains_mut_ref_dfs(types, t, #seen)
+}
+
+// Whether values of named type 'tid' hold mut references when written with '#'.
+fn type_id_has_mut_ref(types: NamedType[], tid: i64) -> bool {
+    if tid < 0 {
+        return false
+    }
+    return type_contains_mut_ref(types, Type { is_ptr: false, is_slice: false, is_mut: false, is_hash: true, type_id: tid })
+}
+
+// Clear '#' where the named type holds no mut references ('#i64' == 'i64', 'mut #i64[]' == 'mut i64[]').
+fn normalize_perm(types: NamedType[], t: Type) -> Type {
+    if !t.is_hash {
+        return t
+    }
+    if (t.is_ptr || t.is_slice) && !t.is_mut {
+        return read_only_type(t)
+    }
+    if type_id_has_mut_ref(types, t.type_id) {
+        return t
+    }
+    return Type {
+        is_ptr: t.is_ptr,
+        is_slice: t.is_slice,
+        is_mut: t.is_mut,
+        is_hash: false,
+        type_id: t.type_id,
+    }
+}
+
+fn normalize_sig_perm(types: NamedType[], sig: ResolvedSig) -> ResolvedSig {
+    let ep: mut Type[] = new [void_type(); sig.effect_params.len()]
+    for i, t in sig.effect_params {
+        ep[i] = normalize_perm(types, t)
+    }
+    let pp: mut Type[] = new [void_type(); sig.pure_params.len()]
+    for j, t in sig.pure_params {
+        pp[j] = normalize_perm(types, t)
+    }
+    return ResolvedSig {
+        has_semi: sig.has_semi,
+        effect_params: ep,
+        pure_params: pp,
+        has_return: sig.has_return,
+        can_be_none: sig.can_be_none,
+        return_type: normalize_perm(types, sig.return_type),
+    }
 }
 
 fn contains_arena_ref_dfs(types: NamedType[], t: Type, seen: mut bool[]) -> bool

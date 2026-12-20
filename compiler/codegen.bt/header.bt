@@ -64,7 +64,7 @@ fn c_eff_ast_return_type(pkg_name: text, sig: ast.Signature) -> text {
     }
 }
 
-fn emit_eff_opt_typedef(b: mut sb.StrBuf*, pkg_name: text, sig: ast.Signature) {
+fn emit_eff_opt_typedef(b: mut #sb.StrBuf*, pkg_name: text, sig: ast.Signature) {
     if !sig.can_be_none { return }
     if let ast.OptTypeExpr.Some(te) = sig.return_type {
         if !te.is_ptr && !te.is_slice { return }
@@ -116,7 +116,7 @@ fn c_plat_ast_return_type(effects: loader.LoadedEffect[], sig: ast.Signature) ->
     }
 }
 
-fn emit_plat_opt_typedef(b: mut sb.StrBuf*, effects: loader.LoadedEffect[], sig: ast.Signature) {
+fn emit_plat_opt_typedef(b: mut #sb.StrBuf*, effects: loader.LoadedEffect[], sig: ast.Signature) {
     if !sig.can_be_none { return }
     if let ast.OptTypeExpr.Some(te) = sig.return_type {
         if !te.is_ptr && !te.is_slice { return }
@@ -155,7 +155,7 @@ fn c_opt_type(types: checker.NamedType[], t: checker.Type) -> text {
     return "batt_opt_#{type_helper_key(types, t)}"
 }
 
-fn emit_opt_typedef(b: mut sb.StrBuf*, types: checker.NamedType[], t: checker.Type) {
+fn emit_opt_typedef(b: mut #sb.StrBuf*, types: checker.NamedType[], t: checker.Type) {
     if !t.is_ptr && !t.is_slice { return }
     let key: text = type_helper_key(types, t)
     let ct: text = c_resolved_type(types, t)
@@ -184,12 +184,12 @@ fn fmt_param_decl(ctype: text, name: text) -> text {
     return "#{ctype}#{name}"
 }
 
-fn push_param_decl(b: mut sb.StrBuf*, ctype: text, name: text) {
+fn push_param_decl(b: mut #sb.StrBuf*, ctype: text, name: text) {
     b->#push_text(fmt_param_decl(ctype, name))
 }
 
 fn format_eff_ast_params(pkg_name: text, sig: ast.Signature, leading: text) -> text {
-    let b: mut sb.StrBuf* = sb.make()
+    let b: mut #sb.StrBuf* = sb.make()
     let mut count: i64 = 0
     if !leading.is_empty() {
         b->#push_text(leading)
@@ -223,7 +223,7 @@ fn format_eff_ast_params(pkg_name: text, sig: ast.Signature, leading: text) -> t
 }
 
 fn format_plat_ast_params(effects: loader.LoadedEffect[], sig: ast.Signature, leading: text) -> text {
-    let b: mut sb.StrBuf* = sb.make()
+    let b: mut #sb.StrBuf* = sb.make()
     let mut count: i64 = 0
     if !leading.is_empty() {
         b->#push_text(leading)
@@ -256,7 +256,7 @@ fn format_plat_ast_params(effects: loader.LoadedEffect[], sig: ast.Signature, le
     return b->to_text()
 }
 
-fn emit_eff_struct(b: mut sb.StrBuf*, pkg_name: text, d: ast.StructDecl) {
+fn emit_eff_struct(b: mut #sb.StrBuf*, pkg_name: text, d: ast.StructDecl) {
     let cn: text = "batt_#{pkg_name}_#{d.name}"
     b->#push_line("typedef struct #{cn} {")
     for f in d.fields {
@@ -265,7 +265,7 @@ fn emit_eff_struct(b: mut sb.StrBuf*, pkg_name: text, d: ast.StructDecl) {
     b->#push_line("} #{cn};")
 }
 
-fn emit_eff_enum(b: mut sb.StrBuf*, pkg_name: text, d: ast.EnumDecl) {
+fn emit_eff_enum(b: mut #sb.StrBuf*, pkg_name: text, d: ast.EnumDecl) {
     let cn: text = "batt_#{pkg_name}_#{d.name}"
     let mut is_int_enum: bool = false
     for it in d.items {
@@ -311,7 +311,7 @@ fn emit_eff_enum(b: mut sb.StrBuf*, pkg_name: text, d: ast.EnumDecl) {
     b->#push_line("} #{cn};")
 }
 
-fn push_line_directive(b: mut sb.StrBuf*, emit_lines: bool, file: text, line: i64) {
+fn push_line_directive(b: mut #sb.StrBuf*, emit_lines: bool, file: text, line: i64) {
     if !emit_lines || file.is_empty() || line <= 0 {
         return
     }
@@ -320,7 +320,7 @@ fn push_line_directive(b: mut sb.StrBuf*, emit_lines: bool, file: text, line: i6
     b->#push_line("\"")
 }
 
-fn push_synthetic_line(b: mut sb.StrBuf*, emit_lines: bool, tag: text) {
+fn push_synthetic_line(b: mut #sb.StrBuf*, emit_lines: bool, tag: text) {
     if !emit_lines {
         return
     }
@@ -328,14 +328,14 @@ fn push_synthetic_line(b: mut sb.StrBuf*, emit_lines: bool, tag: text) {
 }
 
 impl fn emit_runtime_only_header(emit_lines: bool) -> text {
-    let b: mut sb.StrBuf* = sb.with_cap(16384)
+    let b: mut #sb.StrBuf* = sb.with_cap(16384)
     push_synthetic_line(#b, emit_lines, "<batt runtime>")
     emit_runtime_header(#b)
     return b->to_text()
 }
 
 impl fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
-    let b: mut sb.StrBuf* = sb.with_cap(4096)
+    let b: mut #sb.StrBuf* = sb.with_cap(4096)
     b->#push_line("""
         #pragma once
         #include "_batt_runtime.h"
@@ -356,7 +356,7 @@ impl fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
                     """)
             }
             ast.EffectItem.FnShape(d) => {
-                let pb: mut sb.StrBuf* = sb.make()
+                let pb: mut #sb.StrBuf* = sb.make()
                 pb->#push_text("batt_arena *")
                 for p in d.sig.effect_params {
                     pb->#push_text(", ")
@@ -398,7 +398,7 @@ impl fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
 }
 
 impl fn emit_header(pf: ast.PlatformFile, effects: loader.LoadedEffect[], emit_lines: bool) -> text {
-    let b: mut sb.StrBuf* = sb.with_cap(4096)
+    let b: mut #sb.StrBuf* = sb.with_cap(4096)
     b->#push_line("""
         #pragma once
         #include "_batt_runtime.h"

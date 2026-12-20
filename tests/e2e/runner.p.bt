@@ -102,7 +102,7 @@ impl fn Ctx.#make_sys_pkg(cli: mut cli.Cli*, fs: mut fs.Fs*; dir: text, entry_fi
 }
 
 impl fn Ctx.#run_batt(proc: mut proc.Proc*; args: text[]) -> proc.ProcOutput {
-    let mut argv: text_list.List = text_list.make()
+    let mut argv: #text_list.List = text_list.make()
     argv.#push(self->batt)
     for a in args {
         argv.#push(a)
@@ -123,7 +123,7 @@ impl fn Ctx.#check_err(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; 
     }
 }
 
-impl fn collect_files_with_ext(fs: mut fs.Fs*; dir: text, ext: text, out: mut text_list.List*) {
+impl fn collect_files_with_ext(fs: mut fs.Fs*; dir: text, ext: text, out: mut #text_list.List*) {
     let fs.DirListResult.Ok(entries) = fs->#list_dir(dir) else {
         return
     }

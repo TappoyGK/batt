@@ -71,7 +71,7 @@ test "slice_cap: pointer semantics across mut and ro aliases and function calls"
 }
 
 test "slice_cap: non-null pointer and refined type elements without dummy" {
-    let hs: mut Holder[] = new [; 4]
+    let hs: mut #Holder[] = new [; 4]
     hs.#push(Holder { ptr: new Node { val: 42 } })
     hs.#push(Holder { ptr: new Node { val: 99 } })
     assert hs.len() == 2 && hs.cap() == 4
@@ -100,15 +100,15 @@ test "slice_cap: sub-slice shares elements and fixes cap to hi - lo" {
 }
 
 test "slice_cap: keep preserves cap and keep xs[:] trims cap" {
-    let mut kept_full: mut Holder[] = new []
-    let mut kept_trim: mut Holder[] = new []
+    let mut kept_full: mut #Holder[] = new []
+    let mut kept_trim: mut #Holder[] = new []
     arena {
-        let h1: mut Holder[] = new [; 4]
+        let h1: mut #Holder[] = new [; 4]
         h1.#push(Holder { ptr: new Node { val: 11 } })
         h1.#push(Holder { ptr: new Node { val: 22 } })
         kept_full = keep h1
 
-        let h2: mut Holder[] = new [; 4]
+        let h2: mut #Holder[] = new [; 4]
         h2.#push(Holder { ptr: new Node { val: 33 } })
         kept_trim = keep h2[:]
     }

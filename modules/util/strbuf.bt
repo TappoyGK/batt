@@ -3,11 +3,11 @@ impl struct StrBuf {
     used: i64,
 }
 
-impl fn make() -> mut StrBuf* {
+impl fn make() -> mut #StrBuf* {
     return with_cap(64)
 }
 
-impl fn with_cap(cap: i64) -> mut StrBuf* {
+impl fn with_cap(cap: i64) -> mut #StrBuf* {
     let mut init_cap: i64 = cap
     if init_cap < 16 {
         init_cap = 16
@@ -18,7 +18,7 @@ impl fn with_cap(cap: i64) -> mut StrBuf* {
     }
 }
 
-fn ensure_cap(b: mut StrBuf*, add: i64)
+fn ensure_cap(b: mut #StrBuf*, add: i64)
     requires add >= 0
 {
     let need: i64 = b->used + add
@@ -131,7 +131,7 @@ impl fn StrBuf.len() -> i64 {
 }
 
 impl fn i64_to_text(n: i64) -> text {
-    let b: mut StrBuf* = with_cap(24)
+    let b: mut #StrBuf* = with_cap(24)
     b->#push_i64(n)
     return b->to_text()
 }

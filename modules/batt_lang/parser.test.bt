@@ -72,4 +72,7 @@ test "parser: file kind, platform, header, effect, and syntax errors" {
     expect_source_err("bad.bt", "fn f() -> i64 or foo { return 0 }\n", "expected none")
     expect_source_err("bad.bt", "fn f() -> i64 or none {\n    let x = g()? else { return none }\n    return x\n}\n", "does not accept 'else'")
     expect_source_err("bad.bt", "fn f() -> i64 { return g() or { 0 } }\n", "expected expression")
+    expect_source_err("bad.bt", "struct S { p: mut i64* }\nfn f(x: #S*) {}\n", "'#' on a pointer or slice element requires 'mut'")
+    expect_source_err("bad.bt", "struct S { p: mut i64* }\nfn f(x: #S[]) {}\n", "'#' on a pointer or slice element requires 'mut'")
+    expect_source_err("bad.bt", "use list(T = #i64) as l\nfn f() {}\n", "'#' cannot be used in a type argument")
 }

@@ -1,17 +1,17 @@
-impl fn make() -> List {
-    let empty: mut T[] = new []
+impl fn make() -> #List {
+    let empty: mut #T[] = new []
     return List {
         data: empty,
     }
 }
 
-impl fn List.#push(v: T) {
+impl fn List.#push(v: #T) {
     if self->data.len() == self->data.cap() {
         let mut next_cap: i64 = 16
         if self->data.cap() > 0 {
             next_cap = self->data.cap() * 2
         }
-        let next: mut T[] = new [; next_cap]
+        let next: mut #T[] = new [; next_cap]
         for prev in self->data {
             next.#push(prev)
         }
@@ -20,7 +20,7 @@ impl fn List.#push(v: T) {
     self->data.#push(v)
 }
 
-impl fn List.#pop() -> T {
+impl fn List.#pop() -> #T {
     let v = self->data.#pop() else {
         return self->data[0]
     }

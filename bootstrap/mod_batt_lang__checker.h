@@ -49,6 +49,7 @@ struct batt_m_batt_lang__checker_Type {
     bool is_ptr;
     bool is_slice;
     bool is_mut;
+    bool is_hash;
     int64_t type_id;
 };
 struct batt_m_batt_lang__checker_FieldInfo {
@@ -101,6 +102,8 @@ struct batt_m_batt_lang__checker_NamedType {
     batt_slice_m_batt_lang__checker_VariantInfo variants;
     batt_slice_m_batt_lang__checker_OpInfo ops;
     batt_m_batt_lang__checker_ResolvedSig fn_sig;
+    bool perm_ready;
+    bool has_mut_ref;
 };
 struct batt_m_batt_lang__checker_EntryInfo {
     batt_m_batt_lang__ast_EntryDecl decl;

@@ -11,7 +11,7 @@ fn assert_i64_slice_sum(xs: i64[], want: i64) {
 }
 
 test "list: push, grow, drop, slice" {
-    let mut xs: i64_list.List = i64_list.make()
+    let mut xs: #i64_list.List = i64_list.make()
     xs.#push(10)
     xs.#push(20)
     xs.#push(30)
@@ -23,7 +23,7 @@ test "list: push, grow, drop, slice" {
 }
 
 test "list: text list" {
-    let mut ts: text_list.List = text_list.make()
+    let mut ts: #text_list.List = text_list.make()
     ts.#push("alpha")
     ts.#push("beta")
     let s: text[] = ts.slice()
@@ -33,7 +33,7 @@ test "list: text list" {
 }
 
 smoke "list: allocate and push many elements" {
-    let mut xs: i64_list.List = i64_list.make()
+    let mut xs: #i64_list.List = i64_list.make()
     for i in 0..<64 {
         xs.#push(i)
     }
@@ -41,7 +41,7 @@ smoke "list: allocate and push many elements" {
 }
 
 test "list: chunked push and pop across chunk boundaries" {
-    let mut xs: i64_list.List = i64_list.make()
+    let mut xs: #i64_list.List = i64_list.make()
     for i in 0..<40 {
         xs.#push(i)
     }
@@ -65,8 +65,8 @@ test "list: chunked push and pop across chunk boundaries" {
 }
 
 test "list: supports struct containing mutable reference" {
-    let mut ls: list_list.List = list_list.make()
-    let mut inner: i64_list.List = i64_list.make()
+    let mut ls: #list_list.List = list_list.make()
+    let mut inner: #i64_list.List = i64_list.make()
     inner.#push(42)
     ls.#push(#inner)
     assert ls.len() == 1

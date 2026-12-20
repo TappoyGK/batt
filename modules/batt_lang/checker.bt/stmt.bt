@@ -132,6 +132,7 @@ fn Checker.#check_func_body(fid: i64)
             is_ptr: true,
             is_slice: false,
             is_mut: fi.recv_mutate,
+            is_hash: fi.recv_mutate && type_id_has_mut_ref(self->types[0:self->type_cnt], fi.recv_type_id),
             type_id: fi.recv_type_id,
         }
     } else {
@@ -369,12 +370,12 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
                     self->#fail(pat.pos, "cannot bind pointer pattern '*' to pointer or slice payload")
                     return
                 }
-                bt = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, type_id: vi.payload.type_id }
+                bt = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, is_hash: target.is_mut && type_grants_inner(target.typ) && vi.payload.is_hash, type_id: vi.payload.type_id }
                 bd = target.depth
                 wd = target.write_depth
             } else {
-                if target_is_arena && !target.is_mut {
-                    bt = self->#read_only_view(pat.pos, bt)
+                if !type_grants_inner(target.typ) {
+                    bt = read_only_type(bt)
                     if self->has_err {
                         self->#pop_scope()
                         return
@@ -509,7 +510,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(ast.expr_pos(*ix.index), "slice index must be i64")
                 return empty_expr_res()
             }
-            return expr_res(value_type(xr.typ.type_id), true, xr.write_depth)
+            return expr_res(elem_value_type(xr.typ), true, xr.write_depth)
         }
         ast.Expr.Deref(de) => {
             let xr: ExprRes = self->#check_expr(de.expr)
@@ -523,7 +524,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(de.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' outside module '#{self->types[du].module_name}'")
                 return empty_expr_res()
             }
-            return expr_res(value_type(xr.typ.type_id), true, xr.write_depth)
+            return expr_res(elem_value_type(xr.typ), true, xr.write_depth)
         }
         _ => {
             self->#fail(ast.expr_pos(*e), "invalid assignment target")
@@ -674,11 +675,11 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                     self->#fail(pat.pos, "cannot bind pointer pattern '*' to pointer or slice payload")
                     return
                 }
-                bind_typ = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, type_id: vi.payload.type_id }
+                bind_typ = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, is_hash: target.is_mut && type_grants_inner(target.typ) && vi.payload.is_hash, type_id: vi.payload.type_id }
             } else {
                 bind_typ = vi.payload
-                if target_is_arena && !target.is_mut {
-                    bind_typ = self->#read_only_view(pat.pos, bind_typ)
+                if !type_grants_inner(target.typ) {
+                    bind_typ = read_only_type(bind_typ)
                     if self->has_err { return }
                 }
             }
@@ -784,12 +785,12 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                             self->#fail(ep0.pos, "cannot bind pointer pattern '*' to pointer or slice payload")
                             return
                         }
-                        bt = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, type_id: vi.payload.type_id }
+                        bt = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, is_hash: target.is_mut && type_grants_inner(target.typ) && vi.payload.is_hash, type_id: vi.payload.type_id }
                         bd = target.depth
                         wd = target.write_depth
                     } else {
-                        if target_is_arena && !target.is_mut {
-                            bt = self->#read_only_view(ep0.pos, bt)
+                        if !type_grants_inner(target.typ) {
+                            bt = read_only_type(bt)
                             if self->has_err {
                                 self->#pop_scope()
                                 return
@@ -884,7 +885,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                             return
                         }
                     }
-                    if vi.has_payload && target_is_arena && !target.is_mut && type_contains_mut_ref(self->types[0:self->type_cnt], vi.payload) {
+                    if vi.has_payload && !type_grants_inner(target.typ) && type_contains_mut_ref(self->types[0:self->type_cnt], vi.payload) {
                         self->#fail(s.pos, "cannot propagate variant '#{et.name}.#{vi.name}' containing mutable references from read-only reference")
                         return
                     }
@@ -1021,7 +1022,11 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     let ft: Type = nt.fields[fidx].typ
                     match pf.index {
                         ast.OptExpr.Some(idx_expr) => {
-                            if !ft.is_slice || !ft.is_mut {
+                            let mut sft: Type = ft
+                            if !type_grants_inner(pt) {
+                                sft = read_only_type(sft)
+                            }
+                            if !sft.is_slice || !sft.is_mut {
                                 self->#fail(s.pos, "cannot assign element of non-mutable slice field")
                                 return
                             }
@@ -1032,7 +1037,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                                 self->#fail(ast.expr_pos(*idx_expr), "slice index must be i64")
                                 return
                             }
-                            let elem_t: Type = value_type(ft.type_id)
+                            let elem_t: Type = elem_value_type(sft)
                             let val_r: ExprRes = self->#check_expr_expected(s.value, true, elem_t)
                             if self->has_err { return }
                             if !type_compatible(self->types[0:self->type_cnt], val_r.typ, elem_t) {
@@ -1079,7 +1084,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         self->#fail(ast.expr_pos(*ix.index), "slice index must be i64")
                         return
                     }
-                    let elem_t: Type = value_type(v.typ.type_id)
+                    let elem_t: Type = elem_value_type(v.typ)
                     let val_r: ExprRes = self->#check_expr_expected(s.value, true, elem_t)
                     if self->has_err { return }
                     if !type_compatible(self->types[0:self->type_cnt], val_r.typ, elem_t) {
@@ -1103,7 +1108,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         self->#fail(s.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' outside module '#{self->types[du].module_name}'")
                         return
                     }
-                    let target_t: Type = value_type(pt_r.typ.type_id)
+                    let target_t: Type = elem_value_type(pt_r.typ)
                     let val_r: ExprRes = self->#check_expr_expected(s.value, true, target_t)
                     if self->has_err { return }
                     if !type_compatible(self->types[0:self->type_cnt], val_r.typ, target_t) {
@@ -1239,14 +1244,13 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 if self->has_err { return }
                 if ir.typ.is_slice {
                     if s.val_is_ptr {
-                        val_t_res = Type { is_ptr: true, is_slice: false, is_mut: ir.typ.is_mut, type_id: ir.typ.type_id }
+                        val_t_res = Type { is_ptr: true, is_slice: false, is_mut: ir.typ.is_mut, is_hash: ir.typ.is_mut && ir.typ.is_hash, type_id: ir.typ.type_id }
                         val_depth = ir.depth
                         val_wdepth = ir.write_depth
                     } else {
-                        let elem_t: Type = value_type(ir.typ.type_id)
+                        let elem_t: Type = elem_value_type(ir.typ)
                         if !ir.typ.is_mut {
-                            val_t_res = self->#read_only_view(s.pos, elem_t)
-                            if self->has_err { return }
+                            val_t_res = read_only_type(elem_t)
                         } else {
                             val_t_res = elem_t
                         }
@@ -1257,7 +1261,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     }
                 } else if !ir.typ.is_ptr && type_equal(type_underlying(self->types[0:self->type_cnt], ir.typ), value_type(self->text_id)) {
                     if s.val_is_ptr {
-                        val_t_res = Type { is_ptr: true, is_slice: false, is_mut: false, type_id: self->u8_id }
+                        val_t_res = Type { is_ptr: true, is_slice: false, is_mut: false, is_hash: false, type_id: self->u8_id }
                         val_depth = ir.depth
                         val_wdepth = ir.write_depth
                     } else {
@@ -1435,12 +1439,12 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                                 self->#fail(pat0.pos, "cannot bind pointer pattern '*' to pointer or slice payload")
                                 return
                             }
-                            bt = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, type_id: vi.payload.type_id }
+                            bt = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, is_hash: target.is_mut && type_grants_inner(target.typ) && vi.payload.is_hash, type_id: vi.payload.type_id }
                             bd = target.depth
                             wd = target.write_depth
                         } else {
-                            if target_is_arena && !target.is_mut {
-                                bt = self->#read_only_view(pat0.pos, bt)
+                            if !type_grants_inner(target.typ) {
+                                bt = read_only_type(bt)
                                 if self->has_err {
                                     self->#pop_scope()
                                     return

@@ -14,8 +14,8 @@ use util.list(T = loader.LoadedEffect) as eff_list
 use util.list(T = ast.UseDecl) as use_list
 
 struct GraphBuilder {
-    visiting: text_list.List,
-    pkgs: manifest_list.List,
+    visiting: #text_list.List,
+    pkgs: #manifest_list.List,
     has_err: bool,
     err: diag.Diag,
 }
@@ -68,7 +68,7 @@ fn load_manifest_io(fs: mut fs.Fs*; target: text) -> manifest.ManifestResult {
     return manifest.ManifestResult.Ok(manifest.with_dir(m, dir))
 }
 
-fn load_dep_rec(fs: mut fs.Fs*; gb: mut GraphBuilder*, dep_name: text, dep_dir: text) {
+fn load_dep_rec(fs: mut fs.Fs*; gb: mut #GraphBuilder*, dep_name: text, dep_dir: text) {
     if gb->has_err { return }
     if contains_str(gb->visiting.slice(), dep_name) {
         gb->has_err = true
@@ -101,7 +101,7 @@ fn load_dep_rec(fs: mut fs.Fs*; gb: mut GraphBuilder*, dep_name: text, dep_dir: 
 
 impl fn load_graph_io(fs: mut fs.Fs*; target: text) -> manifest.GraphResult {
     let manifest.ManifestResult.Ok(root) = load_manifest_io(#fs; target)?
-    let gb: mut GraphBuilder* = new GraphBuilder {
+    let gb: mut #GraphBuilder* = new GraphBuilder {
         visiting: text_list.make(),
         pkgs: manifest_list.make(),
         has_err: false,
@@ -165,7 +165,7 @@ fn is_pure_source_name(name: text) -> bool {
     return name.ends_with(".bt") && !name.ends_with(".test.bt") && !name.ends_with(".h.bt") && !name.ends_with(".ph.bt") && !name.ends_with(".p.bt") && !name.ends_with(".platform.bt") && !name.ends_with(".effect.bt")
 }
 
-fn scan_dir_modules(fs: mut fs.Fs*; dir: text, out: mut mod_src_list.List*) {
+fn scan_dir_modules(fs: mut fs.Fs*; dir: text, out: mut #mod_src_list.List*) {
     let fs.PathKind.Dir = fs->stat(dir) else {
         return
     }
@@ -189,7 +189,7 @@ fn scan_dir_modules(fs: mut fs.Fs*; dir: text, out: mut mod_src_list.List*) {
                 }
                 let mod_name: text = ent_name[0:ent_name.len() - ext_len]
                 let impl_path: text = sb.path_join(dir, "#{mod_name}#{impl_ext}")
-                let mut impl_files: src_entry_list.List = src_entry_list.make()
+                let mut impl_files: #src_entry_list.List = src_entry_list.make()
                 let mut has_impl: bool = false
                 let mut impl_is_dir: bool = false
                 match fs->stat(impl_path) {
@@ -233,7 +233,7 @@ fn scan_dir_modules(fs: mut fs.Fs*; dir: text, out: mut mod_src_list.List*) {
 }
 
 fn collect_graph_module_sources(fs: mut fs.Fs*; graph: manifest.PackageGraph*) -> loader.ModuleSource[] {
-    let out: mut mod_src_list.List* = new mod_src_list.make()
+    let out: mut #mod_src_list.List* = new mod_src_list.make()
     let root_m: manifest.Manifest = graph->root()
     scan_dir_modules(#fs; root_m.dir, #out)
     for pkg in graph->packages() {
@@ -246,7 +246,7 @@ fn collect_graph_module_sources(fs: mut fs.Fs*; graph: manifest.PackageGraph*) -
 }
 
 impl fn load_platform_effects(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.PackageGraph*, pf: ast.PlatformFile) -> LoadEffectsResult {
-    let mut out: eff_list.List = eff_list.make()
+    let mut out: #eff_list.List = eff_list.make()
     let plat_m: manifest.Manifest = graph->plat()
     let pkgs: manifest.Manifest[] = graph->packages()
     for u in pf.uses {
@@ -355,7 +355,7 @@ impl fn load_app_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.P
             return LoadAppResult.Err
         }
     }
-    let mut emb_list: embed_list.List = embed_list.make()
+    let mut emb_list: #embed_list.List = embed_list.make()
     for idx, spec in specs {
         let full_path: text = sb.path_join(spec.pkg_dir, spec.rel_path)
         let fs.ReadResult.Ok(emb_content) = fs->#read_file(full_path) else {
@@ -387,7 +387,7 @@ impl fn load_app_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.P
     })
 }
 
-fn collect_test_files_in_dir(fs: mut fs.Fs*; dir: text, in_root: bool, out_paths: mut text_list.List*, out_names: mut text_list.List*, out_in_root: mut text_list.List*) {
+fn collect_test_files_in_dir(fs: mut fs.Fs*; dir: text, in_root: bool, out_paths: mut #text_list.List*, out_names: mut #text_list.List*, out_in_root: mut #text_list.List*) {
     let fs.PathKind.Dir = fs->stat(dir) else {
         return
     }
@@ -422,9 +422,9 @@ fn append_source_entry(entries: loader.SourceEntry[], extra: loader.SourceEntry)
 
 impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.PackageGraph*) -> LoadTestAppResult {
     let root_m: manifest.Manifest = graph->root()
-    let paths_l: mut text_list.List* = new text_list.make()
-    let names_l: mut text_list.List* = new text_list.make()
-    let in_root_l: mut text_list.List* = new text_list.make()
+    let paths_l: mut #text_list.List* = new text_list.make()
+    let names_l: mut #text_list.List* = new text_list.make()
+    let in_root_l: mut #text_list.List* = new text_list.make()
     collect_test_files_in_dir(#fs; root_m.dir, true, #paths_l, #names_l, #in_root_l)
     collect_test_files_in_dir(#fs; sb.path_join(root_m.dir, "tests"), false, #paths_l, #names_l, #in_root_l)
 
@@ -443,8 +443,8 @@ impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
 
     let zpos: diag.Pos = diag.make_pos("", 0, 0)
     let empty_uta: ast.UseTypeArg[] = new []
-    let mut root_uses: use_list.List = use_list.make()
-    let mut used_mod_names: text_list.List = text_list.make()
+    let mut root_uses: #use_list.List = use_list.make()
+    let mut used_mod_names: #text_list.List = text_list.make()
     let mut bb_seq: i64 = 0
 
     for ti, tpath in t_paths {
@@ -561,7 +561,7 @@ impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
             return LoadTestAppResult.Err
         }
     }
-    let mut emb_list: embed_list.List = embed_list.make()
+    let mut emb_list: #embed_list.List = embed_list.make()
     for idx, spec in specs {
         let full_path: text = sb.path_join(spec.pkg_dir, spec.rel_path)
         let fs.ReadResult.Ok(emb_content) = fs->#read_file(full_path) else {

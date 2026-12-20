@@ -398,7 +398,7 @@ fn scan_raw_multiline(filename: text, src: text, start_i: i64, start_line: i64, 
         return StrScanRes { ok: false, hit_interp: false, lit: "", next_i: n, next_line: line, next_col: 1, err: diag.make(tok_pos, "unterminated multiline string literal") }
     }
 
-    let b: mut sb.StrBuf* = sb.with_cap(64)
+    let b: mut #sb.StrBuf* = sb.with_cap(64)
     let indent_len: i64 = indent_prefix.len()
     let mut cur_i: i64 = body_start_i
     let mut cur_line: i64 = body_start_line
@@ -447,7 +447,7 @@ fn scan_multiline_part(filename: text, src: text, start_i: i64, start_line: i64,
 {
     let n: i64 = src.len()
     let indent_len: i64 = indent_prefix.len()
-    let b: mut sb.StrBuf* = sb.with_cap(64)
+    let b: mut #sb.StrBuf* = sb.with_cap(64)
     let mut i: i64 = start_i
     let mut line: i64 = start_line
     let mut col: i64 = start_col
@@ -572,7 +572,7 @@ fn scan_string_part(filename: text, src: text, start_i: i64, line: i64, start_co
     requires start_col >= 1
 {
     let n: i64 = src.len()
-    let b: mut sb.StrBuf* = sb.with_cap(32)
+    let b: mut #sb.StrBuf* = sb.with_cap(32)
     let mut i: i64 = start_i
     let mut col: i64 = start_col
     while i < n {
@@ -646,7 +646,7 @@ impl fn lex(filename: text, src: text) -> LexResult {
     }
 
     let n: i64 = src.len()
-    let mut tokens: tok_list.List = tok_list.make()
+    let mut tokens: #tok_list.List = tok_list.make()
     let mut line: i64 = 1
     let mut col: i64 = 1
     let mut i: i64 = 0

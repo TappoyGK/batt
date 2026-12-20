@@ -45,7 +45,7 @@ fn parse_string_at(s: text, start: i64) -> StrParseResult {
     if start >= n || s.byte(start) != '"' {
         return StrParseResult.Err("expected quoted string")
     }
-    let b: mut sb.StrBuf* = sb.with_cap(32)
+    let b: mut #sb.StrBuf* = sb.with_cap(32)
     let mut i: i64 = start + 1
     while i < n {
         let ch: u8 = s.byte(i)
@@ -103,7 +103,7 @@ fn parse_string_list(val: text) -> ListParseResult {
     }
     let inner: text = val[1:n - 1]
     let m: i64 = inner.len()
-    let mut items: text_list.List = text_list.make()
+    let mut items: #text_list.List = text_list.make()
     let mut i: i64 = 0
 
     while i < m {

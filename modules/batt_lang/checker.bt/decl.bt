@@ -82,6 +82,8 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             variants: nt_empty.variants,
             ops: nt_empty.ops,
             fn_sig: nt_empty.fn_sig,
+            perm_ready: false,
+            has_mut_ref: false,
         })
         let next_all: i64[] = append_i64(mi.all_type_ids, tid)
         let mut next_pub: i64[] = mi.pub_type_ids
@@ -121,6 +123,8 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             variants: nt_empty.variants,
             ops: nt_empty.ops,
             fn_sig: nt_empty.fn_sig,
+            perm_ready: false,
+            has_mut_ref: false,
         })
         self->#add_platform_type_id(tid)
         self->effects[self->cur_eff_idx] = EffectInfo {
@@ -152,6 +156,8 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         variants: nt_empty.variants,
         ops: nt_empty.ops,
         fn_sig: nt_empty.fn_sig,
+        perm_ready: false,
+        has_mut_ref: false,
     })
     if is_platform {
         self->#add_platform_type_id(tid)
@@ -183,6 +189,8 @@ fn Checker.#set_type_visibility(tid: i64, is_opaque: bool, is_sealed: bool)
         variants: nt.variants,
         ops: nt.ops,
         fn_sig: nt.fn_sig,
+        perm_ready: nt.perm_ready,
+        has_mut_ref: nt.has_mut_ref,
     }
 }
 
@@ -207,6 +215,8 @@ fn Checker.#set_type_kind(tid: i64, kind: TypeKind)
         variants: nt.variants,
         ops: nt.ops,
         fn_sig: nt.fn_sig,
+        perm_ready: nt.perm_ready,
+        has_mut_ref: nt.has_mut_ref,
     }
 }
 
@@ -261,12 +271,13 @@ fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
                     self->#fail(te.pos, "opaque type '#{self->types[u].name}' can only be used behind a pointer ('*' or 'mut *')")
                     return void_type()
                 }
-                return Type {
+                return self->normalize_if_ready(Type {
                     is_ptr: res_ptr,
                     is_slice: res_slice,
                     is_mut: res_mut,
+                    is_hash: te.is_hash,
                     type_id: tid,
-                }
+                })
             }
         }
     }
@@ -282,12 +293,25 @@ fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
         self->#fail(te.pos, "opaque type '#{self->types[u].name}' can only be used behind a pointer ('*' or 'mut *')")
         return void_type()
     }
-    return Type {
+    return self->normalize_if_ready(Type {
         is_ptr: te.is_ptr,
         is_slice: te.is_slice,
         is_mut: te.is_mut,
+        is_hash: te.is_hash,
         type_id: tid,
+    })
+}
+
+// Types still being declared keep the written '#'; 'finalize_perms' normalizes them once their members are known.
+fn Checker.normalize_if_ready(t: Type) -> Type {
+    if t.type_id < 0 {
+        return t
     }
+    let u: i64 = underlying_id(self->types[0:self->type_cnt], t.type_id)
+    if !self->types[u].perm_ready {
+        return t
+    }
+    return normalize_perm(self->types[0:self->type_cnt], t)
 }
 
 fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
@@ -383,6 +407,8 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
             variants: nt.variants,
             ops: nt.ops,
             fn_sig: nt.fn_sig,
+            perm_ready: nt.perm_ready,
+            has_mut_ref: nt.has_mut_ref,
         }
     }
 }
@@ -410,6 +436,8 @@ fn Checker.#resolve_fn_shapes(decls: ast.FnShapeDecl[]) {
             variants: nt.variants,
             ops: nt.ops,
             fn_sig: sig,
+            perm_ready: nt.perm_ready,
+            has_mut_ref: nt.has_mut_ref,
         }
     }
 }
@@ -457,6 +485,8 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
             variants: nt.variants,
             ops: nt.ops,
             fn_sig: nt.fn_sig,
+            perm_ready: nt.perm_ready,
+            has_mut_ref: nt.has_mut_ref,
         }
     }
 }
@@ -508,6 +538,8 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 variants: nt.variants,
                 ops: nt.ops,
                 fn_sig: nt.fn_sig,
+                perm_ready: nt.perm_ready,
+                has_mut_ref: nt.has_mut_ref,
             }
         } else {
             let dummy_v: VariantInfo = VariantInfo { name: "", tag: 0, has_payload: false, payload: void_type() }
@@ -549,6 +581,8 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 variants: vs[0:d.items.len()],
                 ops: nt.ops,
                 fn_sig: nt.fn_sig,
+                perm_ready: nt.perm_ready,
+                has_mut_ref: nt.has_mut_ref,
             }
         }
     }
@@ -593,6 +627,52 @@ fn Checker.#check_value_cycles(type_ids: i64[]) {
     for tid in type_ids {
         self->#check_value_cycles_dfs(tid, #state)
         if self->has_err { return }
+    }
+}
+
+// Fix 'has_mut_ref' for every type whose members were just resolved, then normalize '#' in their members.
+fn Checker.#finalize_perms() {
+    let flags: mut bool[] = new [false; self->type_cnt]
+    for tid in 0..<self->type_cnt {
+        if !self->types[tid].perm_ready {
+            flags[tid] = type_id_has_mut_ref(self->types[0:self->type_cnt], tid)
+        }
+    }
+    let mut first: i64 = -1
+    for tid in 0..<self->type_cnt {
+        if !self->types[tid].perm_ready {
+            self->types[tid].has_mut_ref = flags[tid]
+            if first < 0 {
+                first = tid
+            }
+        }
+    }
+    if first < 0 {
+        return
+    }
+    for tid in first..<self->type_cnt {
+        if self->types[tid].perm_ready {
+            continue
+        }
+        self->types[tid].perm_ready = true
+    }
+    for tid in first..<self->type_cnt {
+        let nt: NamedType = self->types[tid]
+        if nt.kind == TypeKind.Struct {
+            let nf: mut FieldInfo[] = new [; nt.fields.len()]
+            for f in nt.fields {
+                nf.#push(FieldInfo { name: f.name, typ: normalize_perm(self->types[0:self->type_cnt], f.typ) })
+            }
+            self->types[tid].fields = nf
+        } else if nt.kind == TypeKind.TaggedEnum {
+            let nv: mut VariantInfo[] = new [; nt.variants.len()]
+            for v in nt.variants {
+                nv.#push(VariantInfo { name: v.name, tag: v.tag, has_payload: v.has_payload, payload: normalize_perm(self->types[0:self->type_cnt], v.payload) })
+            }
+            self->types[tid].variants = nv
+        } else if nt.kind == TypeKind.FnShape {
+            self->types[tid].fn_sig = normalize_sig_perm(self->types[0:self->type_cnt], nt.fn_sig)
+        }
     }
 }
 
@@ -792,11 +872,11 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
     self->cur_mod_idx = -1
     self->cur_allow_platform = true
 
-    let mut rts: rtype_list.List = rtype_list.make()
-    let mut fshs: fnshape_list.List = fnshape_list.make()
-    let mut sts: struct_list.List = struct_list.make()
-    let mut ens: enum_list.List = enum_list.make()
-    let mut cyc_ids: i64_list.List = i64_list.make()
+    let mut rts: #rtype_list.List = rtype_list.make()
+    let mut fshs: #fnshape_list.List = fnshape_list.make()
+    let mut sts: #struct_list.List = struct_list.make()
+    let mut ens: #enum_list.List = enum_list.make()
+    let mut cyc_ids: #i64_list.List = i64_list.make()
 
     // Pass 1: declare type names
     for decl in eff.file.decls {
@@ -838,6 +918,7 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
     self->#resolve_enum_bodies(ens.slice())
     if self->has_err { return }
     self->#check_value_cycles(cyc_ids.slice())
+    self->#finalize_perms()
     if self->has_err { return }
     self->#check_fnshape_cycles(self->effects[eidx].type_ids)
     if self->has_err { return }
@@ -945,7 +1026,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     self->#set_uses(hf.uses)
     if self->has_err { return }
 
-    let mut cyc_ids: i64_list.List = i64_list.make()
+    let mut cyc_ids: #i64_list.List = i64_list.make()
 
     // 1. Declare header types
     for ht in hf.types {
@@ -1106,6 +1187,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
 
     // 5. Value cycles & fnshape cycles & refined predicates
     self->#check_value_cycles(cyc_ids.slice())
+    self->#finalize_perms()
     if self->has_err { return }
     self->#check_fnshape_cycles(self->modules[mi_idx].all_type_ids)
     if self->has_err { return }
@@ -1165,7 +1247,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         if recv_tid >= 0 {
             self->#register_method_op(fsd.pos, recv_tid, fsd.recv_mutate, fsd.name, sig, fid)
             if self->has_err { return }
-            let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fsd.recv_mutate, type_id: recv_tid }
+            let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fsd.recv_mutate, is_hash: false, type_id: recv_tid }
             self->#check_contracts_with_self(fsd.sig, sig, fsd.contracts, true, mself)
         } else {
             self->#check_contracts_with_self(fsd.sig, sig, fsd.contracts, false, void_type())
@@ -1243,7 +1325,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     entry_idx: -1,
                 }
                 if pfi.recv_type_id >= 0 {
-                    let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fd.recv_mutate, type_id: pfi.recv_type_id }
+                    let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fd.recv_mutate, is_hash: false, type_id: pfi.recv_type_id }
                     self->#check_contracts_with_self(fd.sig, sig, fd.contracts, true, mself)
                 } else {
                     self->#check_contracts_with_self(fd.sig, sig, fd.contracts, false, void_type())
@@ -1294,7 +1376,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 if recv_tid >= 0 {
                     self->#register_method_op(fd.pos, recv_tid, fd.recv_mutate, fd.name, sig, fid)
                     if self->has_err { return }
-                    let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fd.recv_mutate, type_id: recv_tid }
+                    let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fd.recv_mutate, is_hash: false, type_id: recv_tid }
                     self->#check_contracts_with_self(fd.sig, sig, fd.contracts, true, mself)
                 } else {
                     self->#check_contracts_with_self(fd.sig, sig, fd.contracts, false, void_type())
@@ -1414,7 +1496,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     self->#set_uses(sf.uses)
     if self->has_err { return }
 
-    let mut cyc_ids: i64_list.List = i64_list.make()
+    let mut cyc_ids: #i64_list.List = i64_list.make()
     for st in sf.types {
         let _ = self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) else { return }
     }
@@ -1447,6 +1529,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     self->#resolve_enum_bodies(sf.enums)
     if self->has_err { return }
     self->#check_value_cycles(cyc_ids.slice())
+    self->#finalize_perms()
     if self->has_err { return }
     self->#check_fnshape_cycles(self->main_type_ids->slice())
     if self->has_err { return }
@@ -1520,7 +1603,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
         if recv_tid >= 0 {
             self->#register_method_op(fd.pos, recv_tid, fd.recv_mutate, fd.name, sig, fid)
             if self->has_err { return }
-            let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fd.recv_mutate, type_id: recv_tid }
+            let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fd.recv_mutate, is_hash: false, type_id: recv_tid }
             self->#check_contracts_with_self(fd.sig, sig, fd.contracts, true, mself)
         } else {
             self->#check_contracts_with_self(fd.sig, sig, fd.contracts, false, void_type())

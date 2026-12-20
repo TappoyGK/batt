@@ -19,6 +19,7 @@ struct Type {
     is_ptr: bool,
     is_slice: bool,
     is_mut: bool,
+    is_hash: bool, // value (or pointer/slice element) carries write permission of its inner mut references
     type_id: i64, // -1 for void / unset
 }
 
@@ -77,6 +78,8 @@ struct NamedType {
     variants: VariantInfo[],
     ops: OpInfo[],
     fn_sig: ResolvedSig,
+    perm_ready: bool, // has_mut_ref is computed and member types are normalized
+    has_mut_ref: bool, // a value of this type holds mut references (through 'mut' pointers/slices or '#' fields)
 }
 
 struct EntryInfo {

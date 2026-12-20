@@ -4,6 +4,7 @@ use token
 struct TypeExpr {
     pos: diag.Pos,
     is_mut: bool,
+    is_hash: bool, // '#T' (value with write permission) / 'mut T*' / 'mut T[]'
     is_ptr: bool,
     is_slice: bool,
     module_name: text,

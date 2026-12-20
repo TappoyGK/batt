@@ -2,9 +2,9 @@ opaque struct StrBuf
 
 fn StrBuf.len() -> i64
     ensures result >= 0
-fn make() -> mut StrBuf*
+fn make() -> mut #StrBuf*
     ensures result->len() == 0
-fn with_cap(cap: i64) -> mut StrBuf*
+fn with_cap(cap: i64) -> mut #StrBuf*
     requires cap >= 0
     ensures result->len() == 0
 
