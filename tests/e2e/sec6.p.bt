@@ -176,7 +176,8 @@ impl fn run_sec6(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
             cc_ok = false
             cc_err = "#{cc_err}failed to spawn cppcheck pass 1\n"
         }
-        h_cc2 = proc~>spawn(build_cppcheck_argv(jobs_str, "style", new ["--suppress=unusedStructMember", "--suppress=constParameterPointer:*effects/cli/impl/cli.c"], s1_out, impl_c->slice()))
+        let sup_xml: text = sb.path_join(ctx->root, "effects/cli/impl/cppcheck-suppressions.xml")
+        h_cc2 = proc~>spawn(build_cppcheck_argv(jobs_str, "style", new ["--suppress=unusedStructMember", "--suppress-xml=#{sup_xml}"], s1_out, impl_c->slice()))
         if h_cc2 >= 0 {
             remaining = remaining + 1
         } else {
