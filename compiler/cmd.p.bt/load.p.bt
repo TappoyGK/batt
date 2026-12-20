@@ -20,9 +20,17 @@ impl fn load(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64
         return 1
     }
     let plat_m: manifest.Manifest = app.graph->plat()
-    cli~>println("platform #{plat_m.name} (#{plat_m.version}): #{app.mods.len()} modules")
+    let mut real_cnt: i64 = 0
     for m in app.mods {
-        cli~>println("  #{m.name} (#{m.files.len()} files)")
+        if !m.check_only {
+            real_cnt = real_cnt + 1
+        }
+    }
+    cli~>println("platform #{plat_m.name} (#{plat_m.version}): #{real_cnt} modules")
+    for m in app.mods {
+        if !m.check_only {
+            cli~>println("  #{m.name} (#{m.files.len()} files)")
+        }
     }
     return 0
 }

@@ -25,6 +25,7 @@ BATT_DECLARE_SLICE(m_batt_lang__loader_EmbedSpecResult, batt_m_batt_lang__loader
 BATT_DECLARE_SLICE(m_batt_lang__loader_EmbedAssetResult, batt_m_batt_lang__loader_EmbedAssetResult)
 BATT_DECLARE_SLICE(m_batt_lang__loader_LoadResult, batt_m_batt_lang__loader_LoadResult)
 struct batt_m_batt_lang__loader_TypeParamBind {
+    batt_m_util__diag_Pos pos;
     batt_text param_name;
     batt_text target_mod;
     batt_m_batt_lang__ast_TypeExpr target_type;
@@ -42,6 +43,7 @@ struct batt_m_batt_lang__loader_Module {
     batt_slice_m_batt_lang__loader_TypeParamBind type_binds;
     batt_m_batt_lang__ast_HeaderFile header;
     batt_slice_m_batt_lang__ast_SourceFile files;
+    bool check_only;
 };
 struct batt_m_batt_lang__loader_EmbedAsset {
     batt_text pkg_name;
@@ -120,6 +122,7 @@ extern batt_m_batt_lang__loader_LoadResult batt_m_batt_lang__loader_load(batt_ar
 extern batt_m_batt_lang__loader_EmbedSpecResult batt_m_batt_lang__loader_collect_embed_specs(batt_arena *arena, batt_m_batt_lang__ast_SourceFile main_sf, batt_slice_m_batt_lang__loader_Module mods, batt_text root_dir);
 extern batt_m_batt_lang__loader_EmbedAssetResult batt_m_batt_lang__loader_build_embed_asset(batt_arena *arena, int64_t idx, batt_m_batt_lang__loader_EmbedSpec spec, batt_text content);
 extern batt_opt_text batt_m_batt_lang__loader_resolve_use_canon(batt_arena *arena, batt_slice_m_batt_lang__loader_Module mods, batt_text owner_pkg, batt_slice_m_batt_lang__ast_UseDecl owner_uses, batt_slice_m_batt_lang__loader_TypeParamBind owner_binds, batt_m_batt_lang__ast_UseDecl u);
+extern batt_text batt_m_batt_lang__loader_mangle_type_name(batt_arena *arena, batt_m_batt_lang__loader_TypeParamBind b);
 
 #ifdef BATT_NO_CONTRACTS
 static inline batt_m_batt_lang__loader_EmbedAssetResult _batt_call_fn_batt_m_batt_lang__loader_build_embed_asset(batt_arena *arena, int64_t idx, batt_m_batt_lang__loader_EmbedSpec spec, batt_text content, const char *, int) {

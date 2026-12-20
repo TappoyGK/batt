@@ -770,6 +770,9 @@ batt_text batt_m_codegen_emit_module_header(batt_arena *arena, batt_m_batt_lang_
         batt_slice_i64 _batt_it_3 = pfids;
         for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
             int64_t fid = _batt_it_3->ptr[_batt_i_3];
+            if (!batt_text_is_empty(*(&_batt_slice_ptr_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__)->blocked_by))) {
+                continue;
+            }
             batt_m_batt_lang__checker_FuncInfo fi = _batt_slice_get_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__);
             if (fi.sig.can_be_none) {
                 batt_m_codegen_Emitter_register_opt_helper(arena, em, fi.sig.return_type);
@@ -786,6 +789,9 @@ batt_text batt_m_codegen_emit_module_header(batt_arena *arena, batt_m_batt_lang_
         batt_slice_i64 _batt_it_4 = pfids;
         for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4->len; _batt_i_4++) {
             int64_t fid = _batt_it_4->ptr[_batt_i_4];
+            if (!batt_text_is_empty(*(&_batt_slice_ptr_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__)->blocked_by))) {
+                continue;
+            }
             if (batt_m_codegen_fn_func_needs_wrapper(arena, prog, _batt_slice_get_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__))) {
                 batt_m_codegen_Emitter_emit_func_wrapper(arena, em, wrap_buf, fid);
             }
@@ -868,6 +874,9 @@ batt_text batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_batt_lang_
         batt_slice_i64 _batt_it_5 = fids;
         for (size_t _batt_i_5 = 0; _batt_i_5 < _batt_it_5->len; _batt_i_5++) {
             int64_t fid = _batt_it_5->ptr[_batt_i_5];
+            if (!batt_text_is_empty(*(&_batt_slice_ptr_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__)->blocked_by))) {
+                continue;
+            }
             batt_m_batt_lang__checker_FuncInfo fi = _batt_slice_get_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__);
             if (!fi.is_public) {
                 if (fi.sig.can_be_none) {
@@ -885,6 +894,9 @@ batt_text batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_batt_lang_
         batt_slice_i64 _batt_it_6 = fids;
         for (size_t _batt_i_6 = 0; _batt_i_6 < _batt_it_6->len; _batt_i_6++) {
             int64_t fid = _batt_it_6->ptr[_batt_i_6];
+            if (!batt_text_is_empty(*(&_batt_slice_ptr_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__)->blocked_by))) {
+                continue;
+            }
             batt_m_batt_lang__checker_FuncInfo fi = _batt_slice_get_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__);
             if (!fi.is_public && batt_m_codegen_fn_func_needs_wrapper(arena, prog, fi)) {
                 batt_m_codegen_Emitter_emit_func_wrapper(arena, em, wrap_buf, fid);
@@ -896,6 +908,9 @@ batt_text batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_batt_lang_
         for (size_t _batt_i_7 = 0; _batt_i_7 < _batt_it_7->len; _batt_i_7++) {
             int64_t f = (int64_t)_batt_i_7;
             int64_t fid = _batt_it_7->ptr[_batt_i_7];
+            if (!batt_text_is_empty(*(&_batt_slice_ptr_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__)->blocked_by))) {
+                continue;
+            }
             if (f > INT64_C(0)) {
                 batt_m_util__strbuf_StrBuf_push_byte(arena, func_buf, (uint8_t)10);
             }
@@ -1049,6 +1064,9 @@ batt_text batt_m_codegen_emit_main_source(batt_arena *arena, batt_m_batt_lang__c
         batt_slice_i64 _batt_it_2 = fids;
         for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2->len; _batt_i_2++) {
             int64_t fid = _batt_it_2->ptr[_batt_i_2];
+            if (!batt_text_is_empty(*(&_batt_slice_ptr_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__)->blocked_by))) {
+                continue;
+            }
             batt_m_batt_lang__checker_FuncInfo fi = _batt_slice_get_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__);
             if (!fi.is_entry) {
                 if (fi.sig.can_be_none) {
@@ -1066,6 +1084,9 @@ batt_text batt_m_codegen_emit_main_source(batt_arena *arena, batt_m_batt_lang__c
         batt_slice_i64 _batt_it_3 = fids;
         for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
             int64_t fid = _batt_it_3->ptr[_batt_i_3];
+            if (!batt_text_is_empty(*(&_batt_slice_ptr_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__)->blocked_by))) {
+                continue;
+            }
             if (batt_m_codegen_fn_func_needs_wrapper(arena, prog, _batt_slice_get_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__))) {
                 batt_m_codegen_Emitter_emit_func_wrapper(arena, em, wrap_buf, fid);
             }
@@ -1076,6 +1097,9 @@ batt_text batt_m_codegen_emit_main_source(batt_arena *arena, batt_m_batt_lang__c
         for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4->len; _batt_i_4++) {
             int64_t f = (int64_t)_batt_i_4;
             int64_t fid = _batt_it_4->ptr[_batt_i_4];
+            if (!batt_text_is_empty(*(&_batt_slice_ptr_m_batt_lang__checker_FuncInfo(prog.funcs, fid, __FILE__, __LINE__)->blocked_by))) {
+                continue;
+            }
             if (f > INT64_C(0)) {
                 batt_m_util__strbuf_StrBuf_push_byte(arena, func_buf, (uint8_t)10);
             }

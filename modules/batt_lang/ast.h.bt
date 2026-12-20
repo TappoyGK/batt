@@ -40,6 +40,13 @@ struct ContractClause {
 struct TypeParamDecl {
     pos: diag.Pos,
     name: text,
+    unmut: bool, // 'param unmut T'
+}
+
+// 'when unmut T' on a function: usable only when T is bound to an unmut type.
+struct WhenUnmut {
+    pos: diag.Pos,
+    name: text,
 }
 
 struct UseTypeArg {
@@ -108,6 +115,7 @@ struct FuncSigDecl {
     name: text,
     sig: Signature,
     contracts: ContractClause[],
+    when_unmut: WhenUnmut[],
 }
 
 struct FuncDecl {
@@ -118,6 +126,7 @@ struct FuncDecl {
     name: text,
     sig: Signature,
     contracts: ContractClause[],
+    when_unmut: WhenUnmut[],
     body: Block*,
 }
 

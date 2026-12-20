@@ -185,4 +185,59 @@ impl fn run_sec1_to_4(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner
     if chk_hello.exit_code == 0 { ctx->#pass(cli; "check hello") } else { ctx->#fail(cli; "check hello", chk_hello.err) }
     let chk_loc: proc.ProcOutput = ctx->run_batt(proc; new ["check", loc_dir])
     if chk_loc.exit_code == 0 { ctx->#pass(cli; "check loc") } else { ctx->#fail(cli; "check loc", chk_loc.err) }
+
+    // Generic modules are checked for every case their declaration allows
+    // ('when unmut T' / 'param unmut T' and every unmut / mutable combination).
+    check_generic_case(cli, fs, proc; #ctx, "copy_needs_when", "param T\nfn head(xs: T[]) -> T\n", "impl fn head(xs: T[]) -> T { return xs[0] }\n", "", "", "[generic check of 'gm' with T holding mutable references]")
+    check_generic_case(cli, fs, proc; #ctx, "when_unmut_ok", "param T\nfn head(xs: T[]) -> T\n    when unmut T\n", "impl fn head(xs: T[]) -> T { return xs[0] }\n", "", "fn f(xs: i64[]) -> i64 { return ig.head(xs) }\n", "")
+    check_generic_case(cli, fs, proc; #ctx, "when_unmut_call", "param T\nfn head(xs: T[]) -> T\n    when unmut T\n", "impl fn head(xs: T[]) -> T { return xs[0] }\n", "use gm(T = bags.Bag) as bg\n", "fn f(xs: bags.Bag[]) -> i64 { return bg.head(xs).n }\n", "'head' requires 'when unmut T', but T = bags.Bag holds mutable references")
+    check_generic_case(cli, fs, proc; #ctx, "when_unmut_value", "param T\nfn head(xs: T[]) -> T\n    when unmut T\n", "impl fn head(xs: T[]) -> T { return xs[0] }\n", "use gm(T = bags.Bag) as bg\n", "fn f() -> i64 {\n    let g = bg.head\n    return 0\n}\n", "'head' requires 'when unmut T'")
+    check_generic_case(cli, fs, proc; #ctx, "when_unmut_caller", "param T\nfn head(xs: T[]) -> T\n    when unmut T\nfn first(xs: T[]) -> T\n", "impl fn head(xs: T[]) -> T { return xs[0] }\nimpl fn first(xs: T[]) -> T { return head(xs) }\n", "", "", "'head' requires 'when unmut T'")
+    check_generic_case(cli, fs, proc; #ctx, "when_unknown_param", "param T\nfn head(xs: T[]) -> T\n    when unmut U\n", "impl fn head(xs: T[]) -> T { return xs[0] }\n", "", "", "'when unmut U': 'U' is not a type parameter of this module")
+    check_generic_case(cli, fs, proc; #ctx, "param_unmut_ok", "param unmut T\nfn head(xs: T[]) -> T\n", "impl fn head(xs: T[]) -> T { return xs[0] }\n", "", "", "")
+    check_generic_case(cli, fs, proc; #ctx, "param_unmut_arg", "param unmut T\nfn head(xs: T[]) -> T\n", "impl fn head(xs: T[]) -> T { return xs[0] }\n", "use gm(T = bags.Bag) as bg\n", "", "type argument 'T = Bag' holds mutable references, but module 'gm' declares 'param unmut T'")
+    check_generic_case(cli, fs, proc; #ctx, "hash_dropped_forward", "param T\nfn pass(#v: T) -> T\nfn forward(#v: T) -> T\n", "impl fn pass(#v: T) -> T { return v }\nimpl fn forward(#v: T) -> T { return pass(#v) }\n", "", "fn f() -> i64 { return ig.forward(5) }\n", "")
+    check_generic_case(cli, fs, proc; #ctx, "hash_dropped_call", "param T\nstruct Box { item: T }\nfn Box.#put(#v: T)\n", "impl fn Box.#put(#v: T) { self->item = v }\n", "", "fn f(#b: mut ig.Box*) { b->#put(#5) }\n", "'#' is dropped here because its type i64 holds no mutable reference")
+    check_generic_case(cli, fs, proc; #ctx, "hash_slice_unused", "param T\nfn head(#xs: mut T[]) -> T\n", "impl fn head(#xs: mut T[]) -> T { return xs[0] }\n", "", "", "'#' on parameter 'xs' is never used")
+    check_generic_case(cli, fs, proc; #ctx, "store_needs_hash", "param T\nfn put(#xs: mut T[], v: T)\n", "impl fn put(#xs: mut T[], v: T) { xs[0] = v }\n", "", "", "[generic check of 'gm' with T holding mutable references]")
+    check_generic_case(cli, fs, proc; #ctx, "two_params_unused", "param A\nparam B\nstruct Entry { left: A, right: B }\nfn left(#e: Entry) -> A\n", "impl fn left(#e: Entry) -> A { return e.left }\n", "use gm(A = i64, B = i64) as ig2\n", "", "[generic check of 'gm' with A unmut, B holding mutable references]")
+    check_generic_case(cli, fs, proc; #ctx, "two_params_when", "param A\nparam B\nstruct Entry { left: A, right: B }\nfn left(#e: Entry) -> A\n    when unmut B\n", "impl fn left(#e: Entry) -> A { return e.left }\n", "use gm(A = i64, B = i64) as ig2\n", "", "")
+}
+
+// Writes a package with a generic module 'gm' (used as 'ig' with T = i64 unless
+// 'uses' says otherwise) and checks it. 'want' empty means the check must pass.
+fn check_generic_case(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*, label: text, header: text, impl_src: text, uses: text, decls: text, want: text) {
+    let dir: text = sb.path_join(ctx->work, "generic_#{label}")
+    ctx->#write_file(cli, fs; sb.path_join(dir, "batt.toml"), """
+        [package]
+        name = "generic_#{label}"
+        version = "0.1.0"
+        kind = "app"
+
+        [app]
+        entry = "main.p.bt"
+        platform = "sys"
+
+        [dependencies.sys]
+        path = "#{ctx->root}/platforms/sys"
+        """)
+    ctx->#write_file(cli, fs; sb.path_join(dir, "gm.h.bt"), header)
+    ctx->#write_file(cli, fs; sb.path_join(dir, "gm.bt"), impl_src)
+    ctx->#write_file(cli, fs; sb.path_join(dir, "bags.h.bt"), "struct Cell { v: i64 }\nstruct Bag { n: i64, cell: mut Cell* }\n")
+    let mut use_line: text = uses
+    if use_line.is_empty() {
+        use_line = "use gm(T = i64) as ig\n"
+    }
+    ctx->#write_file(cli, fs; sb.path_join(dir, "main.p.bt"), "platform sys\nuse bags\n#{use_line}#{decls}impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n")
+    let res: proc.ProcOutput = ctx->run_batt(proc; new ["check", dir])
+    let name: text = "generic check #{label}"
+    if want.is_empty() {
+        if res.exit_code == 0 { ctx->#pass(cli; name) } else { ctx->#fail(cli; name, res.err) }
+        return
+    }
+    if res.exit_code == 0 {
+        ctx->#fail(cli; name, "expected error '#{want}'")
+        return
+    }
+    ctx->#assert_contains(cli; name, "#{res.out}#{res.err}", want)
 }

@@ -5,5 +5,5 @@ struct List {
 }
 
 fn make(cap: i64) -> List
-fn List.#push(v: T)
+fn List.#push(#v: T)
 fn List.slice() -> T[]

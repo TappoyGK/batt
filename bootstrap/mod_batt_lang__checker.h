@@ -122,6 +122,7 @@ struct batt_m_batt_lang__checker_FuncInfo {
     bool is_entry;
     bool is_public;
     int64_t entry_idx;
+    batt_text blocked_by;
 };
 struct batt_m_batt_lang__checker_EffectInfo {
     batt_text pkg_name;

@@ -376,7 +376,8 @@ EffectParams   = ParameterList .
 ParameterList  = Parameter { "," Parameter } .
 Parameter      = [ "#" ] identifier ":" Type .
 ContractList   = ContractClause { newline ContractClause } .
-ContractClause = ( "requires" | "ensures" ) Expression .
+ContractClause = ( "requires" | "ensures" ) Expression
+               | "when" "unmut" identifier { "," identifier } .
 ```
 
 シグネチャは仮引数の型の並び（`;` による区切りの有無を含む）と、戻り値の有無およびその型（`-> Type` または `-> Type or none`）からなる。`-> Type` を省略した関数は値を返さない。
@@ -760,7 +761,7 @@ ReturnStmt = "return" [ "none" | Expression ] .
 ```ebnf
 SourceFile     = [ PlatformClause newline ] { UseDecl newline } { SourceDecl newline } .
 HeaderFile     = [ PlatformClause newline ] { TypeParamDecl newline } { UseDecl newline } { HeaderDecl newline } .
-TypeParamDecl  = "param" TypeName .
+TypeParamDecl  = "param" [ "unmut" ] TypeName .
 SourceDecl     = RefinedTypeDecl | FnShapeDecl | StructDecl | EnumDecl | FunctionDecl | MethodDecl | TestDecl .
 TestDecl       = ( "test" | "smoke" ) string_lit Block
                | "trap" string_lit "," string_lit Block .
@@ -785,6 +786,14 @@ ExternCDecl    = "extern" "C" "{" raw_c_code "}" .
 - **モジュール実装（`a.bt` / `a.bt/*.bt` / `a.p.bt` / `a.p.bt/*.{p.bt,bt}`）**: ヘッダに宣言されたすべての `fn`（関数およびメソッド）は、純粋モジュールでは同じ場所にある単一ファイル `a.bt` またはディレクトリ `a.bt/` 配下の純粋 `*.bt` ファイル群、プラットフォーム対応モジュールでは `a.p.bt` または `a.p.bt/` 配下の `*.p.bt`・純粋 `*.bt` ファイル群（`.bt` ファイルは純粋に保たれる）において、必ず `impl` を前置して（`impl fn ...`）定義されなければならない。ヘッダに宣言されていない非公開の関数・メソッドには `impl` を付けることはできず、ヘッダファイル（`.h.bt` / `.ph.bt`）内でも `impl` は記述できない。実装ファイル内にのみ定義された型・関数はそのモジュール内部の非公開宣言となる。
 - **`use` のスコープと名前空間**: `use` は**ファイル単位**で有効である。自パッケージ内のモジュールは `use mod`（または `use mod as alias`）、`batt.toml` の `[dependencies.<pkg>]` で宣言した外部パッケージのモジュールはパッケージ名修飾の `use pkg.mod`（または `use pkg.mod as alias`）で参照する。未宣言の外部パッケージ参照およびパッケージ・モジュールの循環依存はコンパイル時エラーである。
 - **パラメータ付きモジュール（単相化）**: `.h.bt` / `.ph.bt` の先頭（`platform` 節の後、`use` 宣言の前）に `param T` を 1 個以上宣言したモジュールは、利用側で `use mod(T = Type, ...) [as alias]` のようにすべての型パラメータへ具体型を指定して実体化（単相化）する。型引数の順序は問わない。同一モジュールを異なる型引数で複数回実体化する場合は `as` で別名を付ける。型引数の不足・未知のパラメータ名・重複指定はコンパイル時エラーである。
+- **型引数の条件（`param unmut T` / `when unmut T`）**: `param unmut T` は、型パラメータ `T` に unmut な型（`mut` 参照を値として持たない型。「仮引数の `#`」を参照）だけを受け取る。`mut` 参照を持つ型を渡すと、`use` の位置でコンパイル時エラーである。関数・メソッドのシグネチャの後（契約の前後）に `when unmut T, ...` を書くと、その関数だけに同じ条件を付ける。
+  - `when` の条件を満たさない実体化では、その関数を呼び出すことも関数値にすることもできない（コンパイル時エラー。理由は利用位置と宣言位置の両方で示す）。その関数の C の宣言と本体は生成しない。
+  - `when unmut` に書けるのは、そのモジュールの型パラメータだけである。型パラメータのないファイルには書けない。ヘッダで宣言した関数の実装側では `when` を省略でき、書く場合はヘッダと一致しなければならない。
+  - 反対の条件（`mut` を含むときだけ）は書けない。値についての条件には、これまでどおり `where` を使う。
+- **宣言が許すすべての場合での検査**: パラメータ付きモジュールは、利用側の型引数とは別に、宣言が許すすべての場合でも検査する。各型パラメータは、unmut な型の場合と `mut` 参照を持つ型の場合の 2 通りを取る（`param unmut T` は unmut の場合だけ）。型パラメータが複数あれば、すべての組み合わせを調べる。`T = i64` で通ったモジュールが `T = Bag` で初めてエラーになることはない。
+  - 検査では代表の型（unmut な型と、`mut` 参照を持つ型）を型引数として実体化する。エラーには `[generic check of 'm' with T holding mutable references]` のように、どの場合のエラーかを添える。
+  - `#v: T` の `#` は、`T` が unmut の場合には外れる（宣言と、総称コード内の受け渡しの両方で）。`#xs: mut T[]` の `#` は、`T` が unmut でも残る。`#` が残るどの場合でも、使われない `#` の検査を通らなければならない。例えば `fn head(#xs: mut T[]) -> T { return xs[0] }` は、`T` が unmut の場合に `#xs` が使われないので、宣言の時点でエラーになる。
+  - `when unmut T` の付いた関数の本体は、`T` が unmut の場合だけ検査する。
 - **修飾参照**: `use` したモジュールの型・列挙バリアント・関数はモジュール名（または `as` 別名）を前置して参照し、プラットフォームが `use` したエフェクトの型・列挙バリアントは `.p.bt` / `.ph.bt` 内からエフェクト名（または `as` 別名）を前置して参照する（例: `cli.Cli`, `fs.ReadResult.Ok(s)`）。
 - **`platform` 節**: `.p.bt` / `.ph.bt` では `platform <name>` の記述が必須であり、アプリの `batt.toml` で指定したプラットフォーム名と一致しなければならない。`.bt` / `.h.bt` では `platform` 節を記述できない。
 

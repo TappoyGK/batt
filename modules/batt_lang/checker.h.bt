@@ -100,6 +100,9 @@ struct FuncInfo {
     is_entry: bool,
     is_public: bool,
     entry_idx: i64, // -1 if not entry
+    // Type parameter named by an unmet 'when unmut T' ("" when usable). Such a
+    // function cannot be called or taken as a value, and is not emitted.
+    blocked_by: text,
 }
 
 struct EffectInfo {

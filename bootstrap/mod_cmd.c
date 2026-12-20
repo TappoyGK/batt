@@ -158,12 +158,24 @@ int64_t batt_m_cmd_load(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, in
     }
     batt_m_project_LoadedApp app = _batt_m_1.data.Ok;
     batt_m_batt_lang__manifest_Manifest plat_m = _batt_call_fn_batt_m_batt_lang__manifest_PackageGraph_plat(arena, app.graph, __FILE__, __LINE__);
-    batt_cli_Cli_println(arena, cli, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("platform "), plat_m.name, BATT_TEXT(" ("), plat_m.version, BATT_TEXT("): "), batt_i64_to_text(arena, (int64_t)app.mods->len), BATT_TEXT(" modules") }, 7));
+    int64_t real_cnt = INT64_C(0);
     {
         batt_slice_m_batt_lang__loader_Module _batt_it_2 = app.mods;
         for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2->len; _batt_i_2++) {
             batt_m_batt_lang__loader_Module m = _batt_it_2->ptr[_batt_i_2];
-            batt_cli_Cli_println(arena, cli, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("  "), m.name, BATT_TEXT(" ("), batt_i64_to_text(arena, (int64_t)m.files->len), BATT_TEXT(" files)") }, 5));
+            if (!m.check_only) {
+                real_cnt = batt_add_i64(real_cnt, INT64_C(1));
+            }
+        }
+    }
+    batt_cli_Cli_println(arena, cli, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("platform "), plat_m.name, BATT_TEXT(" ("), plat_m.version, BATT_TEXT("): "), batt_i64_to_text(arena, real_cnt), BATT_TEXT(" modules") }, 7));
+    {
+        batt_slice_m_batt_lang__loader_Module _batt_it_3 = app.mods;
+        for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
+            batt_m_batt_lang__loader_Module m = _batt_it_3->ptr[_batt_i_3];
+            if (!m.check_only) {
+                batt_cli_Cli_println(arena, cli, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("  "), m.name, BATT_TEXT(" ("), batt_i64_to_text(arena, (int64_t)m.files->len), BATT_TEXT(" files)") }, 5));
+            }
         }
     }
     return INT64_C(0);

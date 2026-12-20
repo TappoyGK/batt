@@ -3,6 +3,7 @@ use util.diag
 use manifest
 
 struct TypeParamBind {
+    pos: diag.Pos, // the type argument in 'use'
     param_name: text,
     target_mod: text,
     target_type: ast.TypeExpr,
@@ -22,6 +23,9 @@ struct Module {
     type_binds: TypeParamBind[],
     header: ast.HeaderFile,
     files: ast.SourceFile[],
+    // Instantiated only to check a generic module with representative type
+    // arguments (unmut / holding mutable references); never emitted.
+    check_only: bool,
 }
 
 struct EmbedAsset {
@@ -77,3 +81,4 @@ fn collect_embed_specs(main_sf: ast.SourceFile, mods: Module[], root_dir: text) 
 fn build_embed_asset(idx: i64, spec: EmbedSpec, content: text) -> EmbedAssetResult
     requires idx >= 0
 fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) -> text or none
+fn mangle_type_name(b: TypeParamBind) -> text

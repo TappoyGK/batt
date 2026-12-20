@@ -227,6 +227,53 @@ fn Parser.#parse_contracts() -> ast.ContractClause[] {
     return items.slice()
 }
 
+// 'when unmut T, U' clauses after a function signature (before or after the contracts).
+fn Parser.#parse_when_clauses() -> ast.WhenUnmut[] {
+    let mut items: ast.WhenUnmut[] = new []
+    while !self->has_err && self->cur().kind == token.Kind.Newline && self->peek().kind == token.Kind.Ident && self->peek().lit.eq("when") {
+        self->#advance()
+        self->#advance()
+        let ut: token.Token = self->cur()
+        if ut.kind != token.Kind.Ident || !ut.lit.eq("unmut") {
+            self->#fail(ut.pos, "expected 'unmut' after 'when' (write 'when unmut T')")
+            return items
+        }
+        self->#advance()
+        while !self->has_err {
+            let nt: token.Token = self->#expect(token.Kind.Ident)
+            if self->has_err {
+                return items
+            }
+            let next: mut ast.WhenUnmut[] = new [; items.len() + 1]
+            for it in items {
+                next.#push(it)
+            }
+            next.#push(ast.WhenUnmut { pos: nt.pos, name: nt.lit })
+            items = next
+            if self->cur().kind != token.Kind.Comma {
+                break
+            }
+            self->#advance()
+        }
+    }
+    return items
+}
+
+fn Parser.#parse_when_tail(head: ast.WhenUnmut[]) -> ast.WhenUnmut[] {
+    let tail: ast.WhenUnmut[] = self->#parse_when_clauses()
+    if tail.is_empty() {
+        return head
+    }
+    let out: mut ast.WhenUnmut[] = new [; head.len() + tail.len()]
+    for w in head {
+        out.#push(w)
+    }
+    for w in tail {
+        out.#push(w)
+    }
+    return out
+}
+
 fn Parser.#parse_use_type_args() -> ast.UseTypeArg[] {
     self->#skip(token.Kind.LParen)
     let mut items: use_arg_list.List = use_arg_list.make()
@@ -309,13 +356,18 @@ fn Parser.#parse_type_param_decls() -> ast.TypeParamDecl[] {
     let mut items: tparam_list.List = tparam_list.make()
     while self->cur().kind == token.Kind.Param {
         let pt: token.Token = self->#next()
+        let mut unmut: bool = false
+        if self->cur().kind == token.Kind.Ident && self->cur().lit.eq("unmut") && self->peek().kind == token.Kind.Ident {
+            unmut = true
+            self->#advance()
+        }
         let nt: token.Token = self->#expect(token.Kind.Ident)
         self->#skip(token.Kind.Newline)
         if self->has_err {
             let empty: ast.TypeParamDecl[] = new []
             return empty
         }
-        items.#push(ast.TypeParamDecl { pos: pt.pos, name: nt.lit })
+        items.#push(ast.TypeParamDecl { pos: pt.pos, name: nt.lit, unmut: unmut })
     }
     return items.slice()
 }
@@ -503,6 +555,7 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
         start_pos = fn_tok.pos
     }
     let empty_contracts: ast.ContractClause[] = new []
+    let no_when: ast.WhenUnmut[] = new []
     if self->has_err {
         return ast.FuncDecl {
             pos: start_pos,
@@ -512,6 +565,7 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
             name: "",
             sig: dummy_sig(start_pos),
             contracts: empty_contracts,
+            when_unmut: no_when,
             body: dummy_block(start_pos),
         }
     }
@@ -525,6 +579,7 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
             name: "",
             sig: dummy_sig(start_pos),
             contracts: empty_contracts,
+            when_unmut: no_when,
             body: dummy_block(start_pos),
         }
     }
@@ -548,6 +603,7 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
                 name: "",
                 sig: dummy_sig(start_pos),
                 contracts: empty_contracts,
+                when_unmut: no_when,
                 body: dummy_block(start_pos),
             }
         }
@@ -563,10 +619,13 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
             name: fn_name,
             sig: sig,
             contracts: empty_contracts,
+            when_unmut: no_when,
             body: dummy_block(start_pos),
         }
     }
+    let when_a: ast.WhenUnmut[] = self->#parse_when_clauses()
     let contracts: ast.ContractClause[] = self->#parse_contracts()
+    let when_unmut: ast.WhenUnmut[] = self->#parse_when_tail(when_a)
     if self->has_err {
         return ast.FuncDecl {
             pos: start_pos,
@@ -576,6 +635,7 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
             name: fn_name,
             sig: sig,
             contracts: contracts,
+            when_unmut: when_unmut,
             body: dummy_block(start_pos),
         }
     }
@@ -589,6 +649,7 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
         name: fn_name,
         sig: sig,
         contracts: contracts,
+        when_unmut: when_unmut,
         body: body,
     }
 }
@@ -692,7 +753,9 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
                 fn_name = m_tok.lit
             }
             let sig: ast.Signature = self->#parse_signature()
+            let when_a: ast.WhenUnmut[] = self->#parse_when_clauses()
             let contracts: ast.ContractClause[] = self->#parse_contracts()
+            let when_unmut: ast.WhenUnmut[] = self->#parse_when_tail(when_a)
             self->#skip(token.Kind.Newline)
             funcs.#push(ast.FuncSigDecl {
                 pos: fn_tok.pos,
@@ -701,6 +764,7 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
                 name: fn_name,
                 sig: sig,
                 contracts: contracts,
+                when_unmut: when_unmut,
             })
         } else {
             let tok: token.Token = self->cur()

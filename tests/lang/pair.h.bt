@@ -6,4 +6,4 @@ struct Pair {
     v: V,
 }
 
-fn make(k: K, v: V) -> Pair
+fn make(#k: K, #v: V) -> Pair

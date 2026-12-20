@@ -124,6 +124,18 @@ fn mangle_type_bind(b: TypeParamBind) -> text {
     return s->to_text()
 }
 
+impl fn mangle_type_name(b: TypeParamBind) -> text {
+    let s: mut sb.StrBuf* = sb.make()
+    if b.target_type.is_mut { s->#push_text("mut ") }
+    if !b.target_type.module_name.is_empty() && !b.target_type.module_name.eq(check_mod_name()) {
+        s->#push_text("#{b.target_type.module_name}.")
+    }
+    s->#push_text(b.target_type.name)
+    if b.target_type.is_ptr { s->#push_text("*") }
+    if b.target_type.is_slice { s->#push_text("[]") }
+    return s->to_text()
+}
+
 fn find_bind_by_name(binds: TypeParamBind[], name: text) -> i64 or none {
     for i, b in binds {
         if b.param_name.eq(name) {
@@ -153,6 +165,7 @@ fn resolve_arg_bind(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], 
             }
         }
         return TypeParamBind {
+            pos: arg.pos,
             param_name: arg.param_name,
             target_mod: ref_canon,
             target_type: ast.TypeExpr {
@@ -168,6 +181,7 @@ fn resolve_arg_bind(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], 
     if let bi = find_bind_by_name(owner_binds, te.name) {
         let ob: TypeParamBind = owner_binds[bi]
         return TypeParamBind {
+            pos: arg.pos,
             param_name: arg.param_name,
             target_mod: ob.target_mod,
             target_type: ast.TypeExpr {
@@ -181,6 +195,7 @@ fn resolve_arg_bind(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], 
         }
     }
     return TypeParamBind {
+        pos: arg.pos,
         param_name: arg.param_name,
         target_mod: "",
         target_type: te,
@@ -410,6 +425,7 @@ fn load_use(#st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manife
         type_binds: binds,
         header: hf,
         files: file_slice,
+        check_only: false,
     })
 }
 
@@ -427,7 +443,167 @@ impl fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph*, sources: Mo
             return LoadResult.Err(st->err)
         }
     }
+    let real_cnt: i64 = st->order.len()
+    load_check_instances(#st)
+    if st->has_err {
+        return LoadResult.Err(st->err)
+    }
+    // Everything loaded from here on is reachable only from check instances.
+    for i in real_cnt..<st->order.len() {
+        let m: Module = st->order[i]
+        st->order[i] = Module {
+            name: m.name,
+            pkg_name: m.pkg_name,
+            mod_name: m.mod_name,
+            pkg_dir: m.pkg_dir,
+            type_binds: m.type_binds,
+            header: m.header,
+            files: m.files,
+            check_only: true,
+        }
+    }
     return LoadResult.Ok(st->order)
+}
+
+// Representative type arguments used to check a generic module for every case its
+// declaration allows: 'Unmut' holds no mutable reference, 'HoldsMut' does.
+fn check_mod_name() -> text {
+    return "batt_check"
+}
+
+fn check_types_module() -> Module or none {
+    let src: text = "struct Unmut {\n    unmut_check: u8,\n}\n\nstruct HoldsMut {\n    holds_mut_check: mut u8[],\n}\n"
+    let parser.ParseHeaderResult.Ok(hf) = parser.parse_header("<generic check>", src) else {
+        return none
+    }
+    return Module {
+        name: check_mod_name(),
+        pkg_name: "",
+        mod_name: check_mod_name(),
+        pkg_dir: "",
+        type_binds: new [],
+        header: hf,
+        files: new [],
+        check_only: true,
+    }
+}
+
+fn check_bind(tp: ast.TypeParamDecl, holds_mut: bool) -> TypeParamBind {
+    let mut name: text = "Unmut"
+    if holds_mut {
+        name = "HoldsMut"
+    }
+    return TypeParamBind {
+        pos: tp.pos,
+        param_name: tp.name,
+        target_mod: check_mod_name(),
+        target_type: ast.TypeExpr {
+            pos: tp.pos,
+            is_mut: false,
+            is_ptr: false,
+            is_slice: false,
+            module_name: check_mod_name(),
+            name: name,
+        },
+    }
+}
+
+// For each generic module that was loaded, also load it with every combination of
+// representative type arguments ('param unmut T' takes only 'Unmut').
+fn load_check_instances(#st: mut LoaderState*) {
+    let loaded: Module[] = st->order[:]
+    let mut seen: text_list.List = text_list.make()
+    let mut any: bool = false
+    for m in loaded {
+        if m.type_binds.is_empty() || m.check_only {
+            continue
+        }
+        let key: text = canon_mod_name(m.pkg_name, m.mod_name)
+        if contains_name(seen.slice(), key) {
+            continue
+        }
+        seen.#push(key)
+        if !any {
+            let cm = check_types_module() else {
+                st->#fail(m.header.platform_pos, "internal error: cannot build generic check types")
+                return
+            }
+            st->#push_order(cm)
+            any = true
+        }
+        let tps: ast.TypeParamDecl[] = m.header.type_params
+        let mut free: i64 = 0
+        for tp in tps {
+            if !tp.unmut {
+                free = free + 1
+            }
+        }
+        let mut combos: i64 = 1
+        for _ in 0..<free {
+            combos = combos * 2
+        }
+        for c in 0..<combos {
+            let mut rest: i64 = c
+            let binds: mut TypeParamBind[] = new [; tps.len()]
+            let cb: mut sb.StrBuf* = sb.make()
+            cb->#push_text(key)
+            for tp in tps {
+                let mut holds: bool = false
+                if !tp.unmut {
+                    holds = rest % 2 == 1
+                    rest = rest / 2
+                }
+                let b: TypeParamBind = check_bind(tp, holds)
+                binds.#push(b)
+                cb->#push_text("__#{tp.name}_#{mangle_type_bind(b)}")
+            }
+            load_check_instance(#st, m, binds, cb->to_text())
+            if st->has_err {
+                return
+            }
+        }
+    }
+}
+
+fn load_check_instance(#st: mut LoaderState*, m: Module, binds: TypeParamBind[], canon: text) {
+    if contains_name(st->visited.slice(), canon) {
+        return
+    }
+    let root_m: manifest.Manifest = st->graph->root()
+    let mut target_m: manifest.Manifest = root_m
+    if !m.pkg_name.is_empty() {
+        if let pidx = st->graph->find_pkg(m.pkg_name) {
+            let pkgs: manifest.Manifest[] = st->graph->packages()
+            target_m = pkgs[pidx]
+        }
+    }
+    st->visiting.#push(canon)
+    for hu in m.header.uses {
+        load_use(#st, m.pkg_name, target_m, m.header.uses, binds, hu)
+        if st->has_err {
+            return
+        }
+    }
+    for sf in m.files {
+        for su in sf.uses {
+            load_use(#st, m.pkg_name, target_m, sf.uses, binds, su)
+            if st->has_err {
+                return
+            }
+        }
+    }
+    st->visiting.#drop()
+    st->visited.#push(canon)
+    st->#push_order(Module {
+        name: canon,
+        pkg_name: m.pkg_name,
+        mod_name: m.mod_name,
+        pkg_dir: m.pkg_dir,
+        type_binds: binds,
+        header: m.header,
+        files: m.files,
+        check_only: true,
+    })
 }
 
 struct EmbedCollector {

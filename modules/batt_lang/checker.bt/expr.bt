@@ -200,6 +200,8 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                 return expr_res_wd(v.typ, v.is_mut, v.val_depth, v.write_depth)
             }
             if let fid = self->find_cur_func(e.name) {
+                self->#check_func_usable(e.pos, fid)
+                if self->has_err { return empty_expr_res() }
                 self->#record_test_call_edge(fid)
                 let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
                 return expr_res(value_type(ftid), false, 0)
@@ -848,6 +850,8 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                 if !is_var {
                     if let mi = self->find_use_alias(id.name) {
                         if let fid = self->find_func_in_list(self->modules[mi].pub_func_ids, e.name) {
+                            self->#check_func_usable(e.pos, fid)
+                            if self->has_err { return empty_expr_res() }
                             self->#record_test_call_edge(fid)
                             let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
                             return expr_res(value_type(ftid), false, 0)
@@ -1219,6 +1223,8 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             }
             self->#check_call_args(call, fi.sig)
             if self->has_err { return empty_expr_res() }
+            self->#check_func_usable(id.pos, fid)
+            if self->has_err { return empty_expr_res() }
             self->#record_test_call_edge(fid)
             if !fi.sig.has_return {
                 return empty_expr_res()
@@ -1250,6 +1256,8 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                                     return empty_expr_res()
                                 }
                                 self->#check_call_args(call, fi.sig)
+                                if self->has_err { return empty_expr_res() }
+                                self->#check_func_usable(sel.pos, fid)
                                 if self->has_err { return empty_expr_res() }
                                 self->#record_test_call_edge(fid)
                                 if !fi.sig.has_return {
@@ -1555,6 +1563,8 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             self->#check_call_args(call, op.sig)
             if self->has_err { return empty_expr_res() }
             if op.func_id >= 0 {
+                self->#check_func_usable(sel.pos, op.func_id)
+                if self->has_err { return empty_expr_res() }
                 self->#record_test_call_edge(op.func_id)
             }
             if nt.kind == TypeKind.Effect {

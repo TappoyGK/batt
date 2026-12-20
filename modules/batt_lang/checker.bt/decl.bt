@@ -985,6 +985,8 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     let hf: ast.HeaderFile = mod_ast.header
     self->#set_uses(hf.uses)
     if self->has_err { return }
+    self->#check_unmut_binds(mod_ast)
+    if self->has_err { return }
 
     let mut cyc_ids: i64_list.List = i64_list.make()
 
@@ -1200,6 +1202,8 @@ fn Checker.#check_module(mod_ast: loader.Module) {
             }
             cname = "batt_m_#{mod_ast.name}_#{fsd.name}"
         }
+        let fsd_blocked: text = self->#when_blocked(fsd.when_unmut)
+        if self->has_err { return }
         let dummy_f: FuncInfo = dummy_func_info()
         let fid: i64 = self->#add_func(FuncInfo {
             id: -1,
@@ -1215,6 +1219,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
             is_entry: false,
             is_public: true,
             entry_idx: -1,
+            blocked_by: fsd_blocked,
         })
         if recv_tid >= 0 {
             self->#register_method_op(fsd.pos, recv_tid, fsd.recv_mutate, fsd.name, sig, fid)
@@ -1280,6 +1285,10 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     self->#fail(fd.pos, "implementation of '#{fd.name}' does not match header signature")
                     return
                 }
+                if !fd.when_unmut.is_empty() && !when_names_equal(fd.when_unmut, pfi.header_decl.when_unmut) {
+                    self->#fail(fd.when_unmut[0].pos, "'when unmut' of '#{fd.name}' does not match the header declaration")
+                    return
+                }
                 pub_implemented[matched_pub] = true
                 self->funcs[pfid] = FuncInfo {
                     id: pfi.id,
@@ -1295,6 +1304,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     is_entry: false,
                     is_public: true,
                     entry_idx: -1,
+                    blocked_by: pfi.blocked_by,
                 }
                 if pfi.recv_type_id >= 0 {
                     let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fd.recv_mutate, type_id: pfi.recv_type_id }
@@ -1329,6 +1339,8 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     }
                     cname = "batt_m_#{mod_ast.name}_fn_#{fd.name}"
                 }
+                let fd_blocked: text = self->#when_blocked(fd.when_unmut)
+                if self->has_err { return }
                 let dummy_f: FuncInfo = dummy_func_info()
                 let fid: i64 = self->#add_func(FuncInfo {
                     id: -1,
@@ -1344,6 +1356,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     is_entry: false,
                     is_public: false,
                     entry_idx: -1,
+                    blocked_by: fd_blocked,
                 })
                 if recv_tid >= 0 {
                     self->#register_method_op(fd.pos, recv_tid, fd.recv_mutate, fd.name, sig, fid)
@@ -1378,6 +1391,9 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     // 7b. Register test / smoke blocks from .test.bt files as public void functions
     let empty_contracts: ast.ContractClause[] = new []
     for sf in mod_ast.files {
+        if mod_ast.check_only {
+            break
+        }
         for td in sf.tests {
             let tid_seq: i64 = self->test_cnt
             let t_cname: text = "batt_test_#{tid_seq}"
@@ -1391,6 +1407,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 name: t_name,
                 sig: dummy_ast_sig(),
                 contracts: empty_contracts,
+                when_unmut: new [],
                 body: td.body,
             }
             let fid: i64 = self->#add_func(FuncInfo {
@@ -1407,6 +1424,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 is_entry: false,
                 is_public: true,
                 entry_idx: -1,
+                blocked_by: "",
             })
             let _ = self->#add_test(TestInfo {
                 id: -1,
@@ -1442,6 +1460,9 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 let f: FuncInfo = self->funcs[fid]
                 let pos_match: bool = f.decl.pos.line == fd.pos.line && f.decl.pos.col == fd.pos.col && f.decl.pos.file.eq(fd.pos.file)
                 if pos_match && f.name.eq(fd.name) {
+                    if !f.blocked_by.is_empty() {
+                        break
+                    }
                     self->#check_func_body(fid)
                     if self->has_err { return }
                     break
@@ -1555,6 +1576,10 @@ fn Checker.#check_source(sf: ast.SourceFile) {
                 cname = "batt_fn_#{fd.name}"
             }
         }
+        if let w = fd.when_unmut.first() {
+            self->#fail(w.pos, "'when unmut #{w.name}' is only allowed in a module with type parameters")
+            return
+        }
 
         let dummy_f: FuncInfo = dummy_func_info()
         let fid: i64 = self->#add_func(FuncInfo {
@@ -1571,6 +1596,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
             is_entry: is_entry,
             is_public: is_entry,
             entry_idx: entry_idx,
+            blocked_by: "",
         })
         self->#add_main_func_id(fid)
         if recv_tid >= 0 {
@@ -1668,4 +1694,134 @@ fn Checker.local_decl_depends(structs: ast.StructDecl[], enums: ast.EnumDecl[], 
         }
     }
     return false
+}
+
+fn when_names_equal(a: ast.WhenUnmut[], b: ast.WhenUnmut[]) -> bool {
+    for x in a {
+        let mut found: bool = false
+        for y in b {
+            if x.name.eq(y.name) {
+                found = true
+            }
+        }
+        if !found {
+            return false
+        }
+    }
+    for y in b {
+        let mut found: bool = false
+        for x in a {
+            if x.name.eq(y.name) {
+                found = true
+            }
+        }
+        if !found {
+            return false
+        }
+    }
+    return true
+}
+
+// The type a module's type parameter is bound to, or none when it cannot be resolved.
+fn Checker.#bind_type(b: loader.TypeParamBind) -> Type or none {
+    let tid = self->#lookup_type_in_canon(b.pos, b.target_mod, b.target_type.name) else {
+        return none
+    }
+    return Type {
+        is_ptr: b.target_type.is_ptr,
+        is_slice: b.target_type.is_slice,
+        is_mut: b.target_type.is_mut,
+        type_id: tid,
+    }
+}
+
+fn Checker.#bind_holds_mut(name: text) -> bool {
+    if self->cur_mod_idx < 0 {
+        return false
+    }
+    for b in self->modules[self->cur_mod_idx].mod_ast.type_binds {
+        if b.param_name.eq(name) {
+            let t = self->#bind_type(b) else {
+                return false
+            }
+            return type_contains_mut_ref(self->types[0:self->type_cnt], t)
+        }
+    }
+    return false
+}
+
+// Validates 'when unmut T' names and returns the first one whose argument holds
+// mutable references ("" when the function is usable in this instance).
+fn Checker.#when_blocked(ws: ast.WhenUnmut[]) -> text {
+    if ws.is_empty() {
+        return ""
+    }
+    let mut tps: ast.TypeParamDecl[] = new []
+    if self->cur_mod_idx >= 0 {
+        tps = self->modules[self->cur_mod_idx].mod_ast.header.type_params
+    }
+    for w in ws {
+        let mut found: bool = false
+        for tp in tps {
+            if tp.name.eq(w.name) {
+                found = true
+            }
+        }
+        if !found {
+            self->#fail(w.pos, "'when unmut #{w.name}': '#{w.name}' is not a type parameter of this module")
+            return ""
+        }
+    }
+    for w in ws {
+        if self->#bind_holds_mut(w.name) {
+            return w.name
+        }
+    }
+    return ""
+}
+
+// 'param unmut T' accepts only type arguments that hold no mutable reference.
+fn Checker.#check_unmut_binds(m: loader.Module) {
+    for tp in m.header.type_params {
+        if !tp.unmut {
+            continue
+        }
+        for b in m.type_binds {
+            if b.param_name.eq(tp.name) {
+                let t = self->#bind_type(b) else {
+                    return
+                }
+                if type_contains_mut_ref(self->types[0:self->type_cnt], t) {
+                    self->#fail(b.pos, "type argument '#{tp.name} = #{type_str(self->types[0:self->type_cnt], t)}' holds mutable references, but module '#{m.mod_name}' declares 'param unmut #{tp.name}' (#{tp.pos.file}:#{tp.pos.line}:#{tp.pos.col})")
+                    return
+                }
+            }
+        }
+    }
+}
+
+// A function whose 'when unmut T' is unmet cannot be called or taken as a value.
+fn Checker.#check_func_usable(pos: diag.Pos, fid: i64) {
+    if fid < 0 || fid >= self->func_cnt {
+        return
+    }
+    let fi: FuncInfo = self->funcs[fid]
+    if fi.blocked_by.is_empty() {
+        return
+    }
+    let mut targ: text = fi.blocked_by
+    for m in self->modules[0:self->mod_cnt] {
+        if m.name.eq(fi.module_name) {
+            for b in m.mod_ast.type_binds {
+                if b.param_name.eq(fi.blocked_by) {
+                    targ = "#{fi.blocked_by} = #{loader.mangle_type_name(b)}"
+                }
+            }
+        }
+    }
+    let mut dpos: diag.Pos = fi.decl.pos
+    if fi.has_header_decl {
+        dpos = fi.header_decl.pos
+    }
+    self->#fail(pos, "'#{fi.name}' requires 'when unmut #{fi.blocked_by}', but #{targ} holds mutable references (declared at #{dpos.file}:#{dpos.line}:#{dpos.col})")
 }

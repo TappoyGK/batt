@@ -456,6 +456,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     let pfids: i64[] = m.pub_func_ids
     let proto_buf: mut sb.StrBuf* = sb.with_cap(2048)
     for fid in pfids {
+        if !prog.funcs[fid].blocked_by.is_empty() { continue }
         let fi: checker.FuncInfo = prog.funcs[fid]
         if fi.sig.can_be_none {
             let _ = em->#register_opt_helper(fi.sig.return_type)
@@ -469,6 +470,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
 
     let wrap_buf: mut sb.StrBuf* = sb.with_cap(4096)
     for fid in pfids {
+        if !prog.funcs[fid].blocked_by.is_empty() { continue }
         if func_needs_wrapper(prog, prog.funcs[fid]) {
             em->#emit_func_wrapper(#wrap_buf, fid)
         }
@@ -534,6 +536,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     // Forward declarations for private functions/methods in this module
     let fwd_buf: mut sb.StrBuf* = sb.with_cap(2048)
     for fid in fids {
+        if !prog.funcs[fid].blocked_by.is_empty() { continue }
         let fi: checker.FuncInfo = prog.funcs[fid]
         if !fi.is_public {
             if fi.sig.can_be_none {
@@ -550,6 +553,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     let wrap_buf: mut sb.StrBuf* = sb.with_cap(4096)
     let func_buf: mut sb.StrBuf* = sb.with_cap(16384)
     for fid in fids {
+        if !prog.funcs[fid].blocked_by.is_empty() { continue }
         let fi: checker.FuncInfo = prog.funcs[fid]
         if !fi.is_public && func_needs_wrapper(prog, fi) {
             em->#emit_func_wrapper(#wrap_buf, fid)
@@ -557,6 +561,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     }
 
     for f, fid in fids {
+        if !prog.funcs[fid].blocked_by.is_empty() { continue }
         if f > 0 {
             func_buf->#push_byte('\n')
         }
@@ -642,6 +647,7 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     // Forward declarations for non-entry main functions/methods
     let fwd_buf: mut sb.StrBuf* = sb.with_cap(2048)
     for fid in fids {
+        if !prog.funcs[fid].blocked_by.is_empty() { continue }
         let fi: checker.FuncInfo = prog.funcs[fid]
         if !fi.is_entry {
             if fi.sig.can_be_none {
@@ -658,12 +664,14 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     let wrap_buf: mut sb.StrBuf* = sb.with_cap(4096)
     let func_buf: mut sb.StrBuf* = sb.with_cap(16384)
     for fid in fids {
+        if !prog.funcs[fid].blocked_by.is_empty() { continue }
         if func_needs_wrapper(prog, prog.funcs[fid]) {
             em->#emit_func_wrapper(#wrap_buf, fid)
         }
     }
 
     for f, fid in fids {
+        if !prog.funcs[fid].blocked_by.is_empty() { continue }
         if f > 0 {
             func_buf->#push_byte('\n')
         }
