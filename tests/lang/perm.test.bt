@@ -125,12 +125,3 @@ test "perm: '#' value fields and enum payloads keep permission" {
     o = OptBag.None
     assert first_cell(new o) == -1
 }
-
-test "perm: '#' is a no-op on types without mut references" {
-    let n: #i64 = 41
-    let m: i64 = n + 1
-    let xs: mut #i64[] = new [; 2]
-    xs.#push(m)
-    let ys: mut i64[] = xs
-    assert ys[0] == 42
-}

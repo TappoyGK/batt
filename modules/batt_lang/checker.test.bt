@@ -1594,9 +1594,39 @@ test "checker: value permission '#' errors" {
 
     expect_test_err("perm_unhashed_field_is_ro", """
         struct Bag { items: mut i64[] }
-        struct Box { bag: Bag }
+        struct Box { bag: Bag, log: mut i64[] }
         fn f(x: #Box) { x.bag.items[0] = 1 }
         """, "cannot assign element of non-mutable slice")
+
+    expect_test_err("perm_meaningless_hash_builtin", """
+        fn f(n: #i64) -> i64 { return n }
+        """, "'#' has no effect on type 'i64'")
+
+    expect_test_err("perm_meaningless_hash_slice_elem", """
+        fn f(xs: mut #i64[]) { xs[0] = 1 }
+        """, "'#' has no effect on type 'i64'")
+
+    expect_test_err("perm_meaningless_hash_plain_struct", """
+        struct P { x: i64, y: i64 }
+        fn f(p: mut #P*) { p->x = 1 }
+        """, "'#' has no effect on type 'P'")
+
+    expect_test_err("perm_meaningless_hash_unhashed_field_only", """
+        struct Bag { items: mut i64[] }
+        struct Box { bag: Bag }
+        fn f(x: #Box) -> i64 { return x.bag.items.len() }
+        """, "'#' has no effect on type 'Box'")
+
+    expect_test_err("perm_meaningless_hash_forward_decl", """
+        fn f(p: #Later) -> i64 { return p.x }
+        struct Later { x: i64 }
+        """, "'#' has no effect on type 'Later'")
+
+    expect_sys_err("perm_meaningless_hash_effect", """
+        platform sys
+        fn f(c: mut #cli.Cli*;) { c->#println("x") }
+        impl fn app_main(_: mut cli.Cli*, _: mut fs.Fs*, _: mut proc.Proc*, _: mut env.Env*;) -> i64 { return 0 }
+        """, "'#' has no effect on type 'Cli'")
 
     expect_test_err("perm_ro_slice_elem_ptr_bind", """
         struct Bag { items: mut i64[] }

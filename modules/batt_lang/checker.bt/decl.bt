@@ -293,6 +293,10 @@ fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
         self->#fail(te.pos, "opaque type '#{self->types[u].name}' can only be used behind a pointer ('*' or 'mut *')")
         return void_type()
     }
+    if te.is_hash {
+        self->#check_written_hash(te.pos, tid)
+        if self->has_err { return void_type() }
+    }
     return self->normalize_if_ready(Type {
         is_ptr: te.is_ptr,
         is_slice: te.is_slice,
@@ -300,6 +304,30 @@ fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
         is_hash: te.is_hash,
         type_id: tid,
     })
+}
+
+// '#' written on a concrete type must mean something: the type has to hold mut references.
+// ('#T' on a type parameter is exempt so that generic modules work for any 'T'.)
+fn Checker.#check_written_hash(pos: diag.Pos, tid: i64) {
+    let u: i64 = underlying_id(self->types[0:self->type_cnt], tid)
+    if self->types[u].perm_ready {
+        if !self->types[u].has_mut_ref {
+            self->#fail_meaningless_hash(pos, tid)
+        }
+        return
+    }
+    if self->hash_checks.len() == self->hash_checks.cap() {
+        let next: mut HashCheck[] = new [; self->hash_checks.cap() * 2]
+        for hc in self->hash_checks {
+            next.#push(hc)
+        }
+        self->hash_checks = next
+    }
+    self->hash_checks.#push(HashCheck { pos: pos, type_id: tid })
+}
+
+fn Checker.#fail_meaningless_hash(pos: diag.Pos, tid: i64) {
+    self->#fail(pos, "'#' has no effect on type '#{self->types[tid].name}' because it holds no mut references (remove '#')")
 }
 
 // Types still being declared keep the written '#'; 'finalize_perms' normalizes them once their members are known.
@@ -655,6 +683,14 @@ fn Checker.#finalize_perms() {
             continue
         }
         self->types[tid].perm_ready = true
+    }
+    let pending: HashCheck[] = self->hash_checks
+    self->hash_checks = new [; 16]
+    for hc in pending {
+        if !type_id_has_mut_ref(self->types[0:self->type_cnt], hc.type_id) {
+            self->#fail_meaningless_hash(hc.pos, hc.type_id)
+            return
+        }
     }
     for tid in first..<self->type_cnt {
         let nt: NamedType = self->types[tid]
