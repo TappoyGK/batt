@@ -2,60 +2,60 @@ platform sys
 use util.diag
 use batt_lang.parser
 
-impl fn parse(cli: mut cli.Cli*, fs: mut fs.Fs*; argc: i64) -> i64
+impl fn parse(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64
     requires argc >= 1
 {
     if argc < 2 {
-        cli->#eprintln("usage: batt parse <file.bt|file.bh|file.bp>")
+        cli~>eprintln("usage: batt parse <file.bt|file.bh|file.bp>")
         return 2
     }
-    let path: text = cli->arg(1)
-    let fs.ReadResult.Ok(content) = fs->#read_file(path) else {
+    let path: text = cli~>arg(1)
+    let fs.ReadResult.Ok(content) = fs~>read_file(path) else {
         fs.ReadResult.NotFound => {
-            cli->#eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "file not found")))
+            cli~>eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "file not found")))
             return 1
         }
         fs.ReadResult.IoError => {
-            cli->#eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "failed to read file")))
+            cli~>eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "failed to read file")))
             return 1
         }
     }
     if path.ends_with(".platform.bt") {
         let parser.ParsePlatformResult.Ok(pf) = parser.parse_platform(path, content) else {
             parser.ParsePlatformResult.Err(d) => {
-                cli->#eprintln(diag.format(d))
+                cli~>eprintln(diag.format(d))
                 return 1
             }
         }
-        cli->#println("platform #{path}: #{pf.uses.len()} effects, #{pf.entries.len()} entries")
+        cli~>println("platform #{path}: #{pf.uses.len()} effects, #{pf.entries.len()} entries")
         return 0
     }
     if path.ends_with(".effect.bt") {
         let parser.ParseEffectResult.Ok(ef) = parser.parse_effect(path, content) else {
             parser.ParseEffectResult.Err(d) => {
-                cli->#eprintln(diag.format(d))
+                cli~>eprintln(diag.format(d))
                 return 1
             }
         }
-        cli->#println("effect #{path}: #{ef.decls.len()} decls")
+        cli~>println("effect #{path}: #{ef.decls.len()} decls")
         return 0
     }
     if path.ends_with(".h.bt") || path.ends_with(".ph.bt") {
         let parser.ParseHeaderResult.Ok(hf) = parser.parse_header(path, content) else {
             parser.ParseHeaderResult.Err(d) => {
-                cli->#eprintln(diag.format(d))
+                cli~>eprintln(diag.format(d))
                 return 1
             }
         }
-        cli->#println("header #{path}: #{hf.structs.len()} structs, #{hf.enums.len()} enums, #{hf.func_sigs.len()} fns")
+        cli~>println("header #{path}: #{hf.structs.len()} structs, #{hf.enums.len()} enums, #{hf.func_sigs.len()} fns")
         return 0
     }
     let parser.ParseSourceResult.Ok(sf) = parser.parse_source(path, content) else {
         parser.ParseSourceResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return 1
         }
     }
-    cli->#println("source #{path}: #{sf.structs.len()} structs, #{sf.enums.len()} enums, #{sf.funcs.len()} fns")
+    cli~>println("source #{path}: #{sf.structs.len()} structs, #{sf.enums.len()} enums, #{sf.funcs.len()} fns")
     return 0
 }

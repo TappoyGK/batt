@@ -13,8 +13,8 @@ typedef struct batt_env_EnvResult {
     } data;
 } batt_env_EnvResult;
 BATT_DEFINE_SLICE(e_env_EnvResult, batt_env_EnvResult)
-batt_env_EnvResult batt_env_Env_get(batt_arena *arena, const batt_env_Env *self, batt_text name);
-batt_text batt_env_Env_os_name(batt_arena *arena, const batt_env_Env *self);
+batt_env_EnvResult batt_env_Env_get(batt_arena *arena, batt_env_Env *self, batt_text name);
+batt_text batt_env_Env_os_name(batt_arena *arena, batt_env_Env *self);
 
 batt_env_Env *batt_env_create();
     void batt_env_destroy(batt_env_Env *env);

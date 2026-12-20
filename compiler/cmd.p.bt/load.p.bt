@@ -3,26 +3,26 @@ use util.diag
 use batt_lang.manifest
 use project
 
-impl fn load(cli: mut cli.Cli*, fs: mut fs.Fs*; argc: i64) -> i64
+impl fn load(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64
     requires argc >= 1
 {
     let mut target: text = "."
     if argc >= 2 {
-        target = cli->arg(1)
+        target = cli~>arg(1)
     }
-    let manifest.GraphResult.Ok(graph) = project.load_graph_io(#fs; target) else {
+    let manifest.GraphResult.Ok(graph) = project.load_graph_io(fs; target) else {
         manifest.GraphResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return 1
         }
     }
-    let project.LoadAppResult.Ok(app) = project.load_app_from_graph(#cli, #fs; graph) else {
+    let project.LoadAppResult.Ok(app) = project.load_app_from_graph(cli, fs; graph) else {
         return 1
     }
     let plat_m: manifest.Manifest = app.graph->plat()
-    cli->#println("platform #{plat_m.name} (#{plat_m.version}): #{app.mods.len()} modules")
+    cli~>println("platform #{plat_m.name} (#{plat_m.version}): #{app.mods.len()} modules")
     for m in app.mods {
-        cli->#println("  #{m.name} (#{m.files.len()} files)")
+        cli~>println("  #{m.name} (#{m.files.len()} files)")
     }
     return 0
 }

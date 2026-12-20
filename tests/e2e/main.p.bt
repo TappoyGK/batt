@@ -15,17 +15,17 @@ fn parse_i64(s: text) -> i64 {
     return n
 }
 
-impl fn app_main(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, _: mut env.Env*;) -> i64 {
+impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
     // Worker mode: run section 6 in parallel child process
-    if cli->arg_count() >= 4 && cli->arg(0).eq("--sec6") {
-        let batt: text = cli->arg(1)
-        let root: text = cli->arg(2)
-        let work: text = cli->arg(3)
+    if cli~>arg_count() >= 4 && cli~>arg(0).eq("--sec6") {
+        let batt: text = cli~>arg(1)
+        let root: text = cli~>arg(2)
+        let work: text = cli~>arg(3)
         let ctx: mut runner.Ctx* = runner.make_ctx(batt, root, work)
-        sec6.run_sec6(#cli, #fs, #proc; #ctx)
+        sec6.run_sec6(cli, fs, proc; #ctx)
         let res_path: text = sb.path_join(work, "sec6.res")
-        let fs.IoStatus.Ok = fs->#write_file(res_path, "#{ctx->pass_cnt} #{ctx->fail_cnt}\n") else {
-            cli->#eprintln("error: failed to write #{res_path}")
+        let fs.IoStatus.Ok = fs~>write_file(res_path, "#{ctx->pass_cnt} #{ctx->fail_cnt}\n") else {
+            cli~>eprintln("error: failed to write #{res_path}")
             return 1
         }
         if ctx->fail_cnt > 0 {
@@ -35,64 +35,64 @@ impl fn app_main(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*, _: mut
     }
 
     let mut batt_arg: text = "tmp/batt"
-    if cli->arg_count() >= 1 {
-        batt_arg = cli->arg(0)
+    if cli~>arg_count() >= 1 {
+        batt_arg = cli~>arg(0)
     }
-    let fs.PathResult.Ok(batt_abs) = fs->abs_path(batt_arg) else {
-        cli->#eprintln("error: failed to resolve batt binary path: #{batt_arg}")
+    let fs.PathResult.Ok(batt_abs) = fs~>abs_path(batt_arg) else {
+        cli~>eprintln("error: failed to resolve batt binary path: #{batt_arg}")
         return 1
     }
-    let fs.PathResult.Ok(root) = fs->cwd() else {
-        cli->#eprintln("error: failed to resolve cwd")
+    let fs.PathResult.Ok(root) = fs~>cwd() else {
+        cli~>eprintln("error: failed to resolve cwd")
         return 1
     }
-    let work: text = sb.path_join(root, "tmp/e2e_work_#{proc->pid()}")
-    let _ = fs->#remove_all(work)
-    let fs.IoStatus.Ok = fs->#mkdir_all(work) else {
-        cli->#eprintln("error: failed to create work dir: #{work}")
+    let work: text = sb.path_join(root, "tmp/e2e_work_#{proc~>pid()}")
+    let _ = fs~>remove_all(work)
+    let fs.IoStatus.Ok = fs~>mkdir_all(work) else {
+        cli~>eprintln("error: failed to create work dir: #{work}")
         return 1
     }
 
     // Spawn section 6 in parallel with sections 1-5
-    let self_bin: text = cli->program_name()
-    let h_sec6: i64 = proc->#spawn(new [self_bin, "--sec6", batt_abs, root, work])
+    let self_bin: text = cli~>program_name()
+    let h_sec6: i64 = proc~>spawn(new [self_bin, "--sec6", batt_abs, root, work])
 
     let ctx: mut runner.Ctx* = runner.make_ctx(batt_abs, root, work)
-    sec1_4.run_sec1_to_4(#cli, #fs, #proc; #ctx)
-    sec5.run_sec5(#cli, #fs, #proc; #ctx)
+    sec1_4.run_sec1_to_4(cli, fs, proc; #ctx)
+    sec5.run_sec5(cli, fs, proc; #ctx)
 
     // Wait for section 6 and print its output
     if h_sec6 < 0 {
-        ctx->#fail(#cli; "section 6 spawn", "failed to spawn --sec6 worker")
+        ctx->#fail(cli; "section 6 spawn", "failed to spawn --sec6 worker")
     } else {
-        let s6_res: proc.ProcOutput = proc->#wait(h_sec6)
+        let s6_res: proc.ProcOutput = proc~>wait(h_sec6)
         if !s6_res.out.is_empty() {
-            cli->#print(s6_res.out)
+            cli~>print(s6_res.out)
         }
         if !s6_res.err.is_empty() {
-            cli->#eprint(s6_res.err)
+            cli~>eprint(s6_res.err)
         }
         let res_path: text = sb.path_join(work, "sec6.res")
-        if let fs.ReadResult.Ok(rc_txt) = fs->#read_file(res_path) {
+        if let fs.ReadResult.Ok(rc_txt) = fs~>read_file(res_path) {
             let trimmed: text = runner.trim_trailing_nl(rc_txt)
             if let sp = trimmed.index_byte(' ') {
                 if sp > 0 {
                     ctx->pass_cnt = ctx->pass_cnt + parse_i64(trimmed[0:sp])
                     ctx->fail_cnt = ctx->fail_cnt + parse_i64(trimmed[sp + 1:])
                 } else {
-                    ctx->#fail(#cli; "section 6 result malformed", trimmed)
+                    ctx->#fail(cli; "section 6 result malformed", trimmed)
                 }
             } else {
-                ctx->#fail(#cli; "section 6 result malformed", trimmed)
+                ctx->#fail(cli; "section 6 result malformed", trimmed)
             }
         } else {
-            ctx->#fail(#cli; "section 6 aborted unexpectedly", "missing sec6.res (exit #{s6_res.exit_code})")
+            ctx->#fail(cli; "section 6 aborted unexpectedly", "missing sec6.res (exit #{s6_res.exit_code})")
         }
     }
 
-    let _ = fs->#remove_all(work)
-    cli->#println("")
-    cli->#println("Summary: #{ctx->pass_cnt} passed, #{ctx->fail_cnt} failed")
+    let _ = fs~>remove_all(work)
+    cli~>println("")
+    cli~>println("Summary: #{ctx->pass_cnt} passed, #{ctx->fail_cnt} failed")
     if ctx->fail_cnt > 0 {
         return 1
     }

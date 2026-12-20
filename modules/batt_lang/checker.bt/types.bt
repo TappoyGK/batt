@@ -91,6 +91,11 @@ fn type_str(types: NamedType[], t: Type) -> text {
         return "<void>"
     }
     let name: text = types[t.type_id].name
+    // Effects are written by name only ('cli: cli.Cli'); the internal pointer form
+    // is never shown.
+    if types[t.type_id].kind == TypeKind.Effect {
+        return name
+    }
     if t.is_slice {
         if t.is_mut {
             return "mut #{name}[]"

@@ -20,71 +20,71 @@ impl fn make_ctx(batt: text, root: text, work: text) -> mut Ctx* {
     }
 }
 
-impl fn Ctx.#pass(cli: mut cli.Cli*; name: text) {
+impl fn Ctx.#pass(cli: cli.Cli; name: text) {
     self->pass_cnt = self->pass_cnt + 1
-    cli->#println("  PASS: #{name}")
+    cli~>println("  PASS: #{name}")
 }
 
-impl fn Ctx.#fail(cli: mut cli.Cli*; name: text, detail: text) {
+impl fn Ctx.#fail(cli: cli.Cli; name: text, detail: text) {
     self->fail_cnt = self->fail_cnt + 1
-    cli->#eprintln("  FAIL: #{name}")
+    cli~>eprintln("  FAIL: #{name}")
     if !detail.is_empty() {
-        cli->#eprintln("        #{detail}")
+        cli~>eprintln("        #{detail}")
     }
 }
 
-impl fn Ctx.#assert_eq(cli: mut cli.Cli*; name: text, got: text, want: text) {
+impl fn Ctx.#assert_eq(cli: cli.Cli; name: text, got: text, want: text) {
     if got.eq(want) {
-        self->#pass(#cli; name)
+        self->#pass(cli; name)
     } else {
-        self->#fail(#cli; name, "got=[#{got}] want=[#{want}]")
+        self->#fail(cli; name, "got=[#{got}] want=[#{want}]")
     }
 }
 
-impl fn Ctx.#assert_contains(cli: mut cli.Cli*; name: text, got: text, sub: text) {
+impl fn Ctx.#assert_contains(cli: cli.Cli; name: text, got: text, sub: text) {
     if got.contains(sub) {
-        self->#pass(#cli; name)
+        self->#pass(cli; name)
     } else {
-        self->#fail(#cli; name, "output [#{got}] does not contain [#{sub}]")
+        self->#fail(cli; name, "output [#{got}] does not contain [#{sub}]")
     }
 }
 
-impl fn Ctx.#assert_not_contains(cli: mut cli.Cli*; name: text, got: text, sub: text) {
+impl fn Ctx.#assert_not_contains(cli: cli.Cli; name: text, got: text, sub: text) {
     if !got.contains(sub) {
-        self->#pass(#cli; name)
+        self->#pass(cli; name)
     } else {
-        self->#fail(#cli; name, "output unexpectedly contains [#{sub}]")
+        self->#fail(cli; name, "output unexpectedly contains [#{sub}]")
     }
 }
 
-impl fn Ctx.#assert_ok_eq(cli: mut cli.Cli*; name: text, res: proc.ProcOutput, want: text) {
+impl fn Ctx.#assert_ok_eq(cli: cli.Cli; name: text, res: proc.ProcOutput, want: text) {
     if res.exit_code != 0 {
-        self->#fail(#cli; name, "exit #{res.exit_code}: #{res.err}")
+        self->#fail(cli; name, "exit #{res.exit_code}: #{res.err}")
         return
     }
-    self->#assert_eq(#cli; name, trim_trailing_nl(res.out), want)
+    self->#assert_eq(cli; name, trim_trailing_nl(res.out), want)
 }
 
-impl fn Ctx.#assert_ok_contains(cli: mut cli.Cli*; name: text, res: proc.ProcOutput, sub: text) {
+impl fn Ctx.#assert_ok_contains(cli: cli.Cli; name: text, res: proc.ProcOutput, sub: text) {
     if res.exit_code != 0 {
-        self->#fail(#cli; name, "exit #{res.exit_code}: #{res.err}")
+        self->#fail(cli; name, "exit #{res.exit_code}: #{res.err}")
         return
     }
-    self->#assert_contains(#cli; name, res.out, sub)
+    self->#assert_contains(cli; name, res.out, sub)
 }
 
-impl fn Ctx.#write_file(cli: mut cli.Cli*, fs: mut fs.Fs*; path: text, content: text) {
+impl fn Ctx.#write_file(cli: cli.Cli, fs: fs.Fs; path: text, content: text) {
     let dir: text = sb.path_dir(path)
     if !dir.is_empty() {
-        let _ = fs->#mkdir_all(dir)
+        let _ = fs~>mkdir_all(dir)
     }
-    let fs.IoStatus.Ok = fs->#write_file(path, content) else {
-        self->#fail(#cli; "write_file #{path}", "I/O error")
+    let fs.IoStatus.Ok = fs~>write_file(path, content) else {
+        self->#fail(cli; "write_file #{path}", "I/O error")
         return
     }
 }
 
-impl fn Ctx.#make_sys_pkg(cli: mut cli.Cli*, fs: mut fs.Fs*; dir: text, entry_file: text) {
+impl fn Ctx.#make_sys_pkg(cli: cli.Cli, fs: fs.Fs; dir: text, entry_file: text) {
     let toml: text = """
         [package]
         name = "test_app"
@@ -98,40 +98,40 @@ impl fn Ctx.#make_sys_pkg(cli: mut cli.Cli*, fs: mut fs.Fs*; dir: text, entry_fi
         [dependencies.sys]
         path = "#{self->root}/platforms/sys"
         """
-    self->#write_file(#cli, #fs; sb.path_join(dir, "batt.toml"), toml)
+    self->#write_file(cli, fs; sb.path_join(dir, "batt.toml"), toml)
 }
 
-impl fn Ctx.#run_batt(proc: mut proc.Proc*; args: text[]) -> proc.ProcOutput {
+impl fn Ctx.#run_batt(proc: proc.Proc; args: text[]) -> proc.ProcOutput {
     let mut argv: text_list.List = text_list.make()
     argv.#push(self->batt)
     for a in args {
         argv.#push(a)
     }
-    return proc->#exec(argv.slice())
+    return proc~>exec(argv.slice())
 }
 
-impl fn Ctx.#check_err(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; name: text, src: text, want: text) {
+impl fn Ctx.#check_err(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; name: text, src: text, want: text) {
     let d: text = sb.path_join(self->work, "c_#{name}")
-    self->#make_sys_pkg(#cli, #fs; d, "main.p.bt")
-    self->#write_file(#cli, #fs; sb.path_join(d, "main.p.bt"), "#{src}\n")
-    let res: proc.ProcOutput = self->#run_batt(#proc; new ["check", d])
+    self->#make_sys_pkg(cli, fs; d, "main.p.bt")
+    self->#write_file(cli, fs; sb.path_join(d, "main.p.bt"), "#{src}\n")
+    let res: proc.ProcOutput = self->#run_batt(proc; new ["check", d])
     let combined: text = "#{res.out}#{res.err}"
     if res.exit_code != 0 {
-        self->#assert_contains(#cli; "check-err:#{name}", combined, want)
+        self->#assert_contains(cli; "check-err:#{name}", combined, want)
     } else {
-        self->#fail(#cli; "check-err:#{name}", "expected error")
+        self->#fail(cli; "check-err:#{name}", "expected error")
     }
 }
 
-impl fn collect_files_with_ext(fs: mut fs.Fs*; dir: text, ext: text, out: mut text_list.List*) {
-    let fs.DirListResult.Ok(entries) = fs->#list_dir(dir) else {
+impl fn collect_files_with_ext(fs: fs.Fs; dir: text, ext: text, out: mut text_list.List*) {
+    let fs.DirListResult.Ok(entries) = fs~>list_dir(dir) else {
         return
     }
     for name in entries {
         let p: text = sb.path_join(dir, name)
-        match fs->stat(p) {
+        match fs~>stat(p) {
             fs.PathKind.Dir => {
-                collect_files_with_ext(#fs; p, ext, #out)
+                collect_files_with_ext(fs; p, ext, #out)
             }
             fs.PathKind.File => {
                 if name.ends_with(ext) {

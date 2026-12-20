@@ -287,12 +287,12 @@ batt_proc_ProcOutput batt_proc_Proc_exec(batt_arena *arena, batt_proc_Proc *self
     return batt_proc_Proc_exec_env(arena, self, argv, &empty);
 }
 
-int64_t batt_proc_Proc_cpu_count(batt_arena *, const batt_proc_Proc *) {
+int64_t batt_proc_Proc_cpu_count(batt_arena *, batt_proc_Proc *) {
     long n = sysconf(_SC_NPROCESSORS_ONLN);
     return n >= 1 ? (int64_t)n : 1;
 }
 
-int64_t batt_proc_Proc_pid(batt_arena *, const batt_proc_Proc *) {
+int64_t batt_proc_Proc_pid(batt_arena *, batt_proc_Proc *) {
     return (int64_t)getpid();
 }
 

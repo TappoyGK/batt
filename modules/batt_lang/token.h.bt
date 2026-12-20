@@ -94,6 +94,7 @@ enum Kind {
     OrKw = 83,
     None = 84,
     Amp = 85,
+    TildeArrow = 86,
 }
 
 struct Token {

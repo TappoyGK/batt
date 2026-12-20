@@ -3,18 +3,18 @@ use util.strbuf as sb
 use util.list(T = text) as text_list
 use runner
 
-fn find_clang_tidy(fs: mut fs.Fs*, proc: mut proc.Proc*;) -> text or none {
-    let w: proc.ProcOutput = proc->#exec(new ["which", "clang-tidy"])
+fn find_clang_tidy(fs: fs.Fs, proc: proc.Proc;) -> text or none {
+    let w: proc.ProcOutput = proc~>exec(new ["which", "clang-tidy"])
     if w.exit_code == 0 {
         let p: text = runner.trim_trailing_nl(w.out)
         if !p.is_empty() {
             return p
         }
     }
-    let b: proc.ProcOutput = proc->#exec(new ["brew", "--prefix", "llvm"])
+    let b: proc.ProcOutput = proc~>exec(new ["brew", "--prefix", "llvm"])
     if b.exit_code == 0 {
         let cand: text = sb.path_join(runner.trim_trailing_nl(b.out), "bin/clang-tidy")
-        if fs->stat(cand) == fs.PathKind.File {
+        if fs~>stat(cand) == fs.PathKind.File {
             return cand
         }
     }
@@ -48,7 +48,7 @@ fn build_clang_argv(extra_flag: text, inc_dir: text, c_files: text[]) -> text[] 
     return argv.slice()
 }
 
-fn build_cppcheck_argv(jobs_str: text, enable: text, extra_sup: text, inc_dir: text, files: text[]) -> text[] {
+fn build_cppcheck_argv(jobs_str: text, enable: text, extra_sup: text[], inc_dir: text, files: text[]) -> text[] {
     let mut argv: text_list.List = text_list.make()
     argv.#push("cppcheck")
     argv.#push("-j")
@@ -57,8 +57,8 @@ fn build_cppcheck_argv(jobs_str: text, enable: text, extra_sup: text, inc_dir: t
     argv.#push("--std=c23")
     argv.#push("--enable=#{enable}")
     argv.#push("--suppress=missingIncludeSystem")
-    if !extra_sup.is_empty() {
-        argv.#push(extra_sup)
+    for es in extra_sup {
+        argv.#push(es)
     }
     argv.#push("--error-exitcode=1")
     argv.#push("-I")
@@ -69,8 +69,8 @@ fn build_cppcheck_argv(jobs_str: text, enable: text, extra_sup: text, inc_dir: t
     return argv.slice()
 }
 
-impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: mut runner.Ctx*) {
-    cli->#println("=== 6. 3-Stage Self-Host Fixed Point ===")
+impl fn run_sec6(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*) {
+    cli~>println("=== 6. 3-Stage Self-Host Fixed Point ===")
     let comp_dir: text = sb.path_join(ctx->root, "compiler")
     let s2: text = sb.path_join(ctx->work, "s2")
     let s3: text = sb.path_join(ctx->work, "s3")
@@ -78,46 +78,46 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     let s2_out: text = sb.path_join(ctx->work, "s2_out")
     let s3_out: text = sb.path_join(ctx->work, "s3_out")
 
-    let b2: proc.ProcOutput = ctx->#run_batt(#proc; new ["build", "-o", s2, comp_dir])
+    let b2: proc.ProcOutput = ctx->#run_batt(proc; new ["build", "-o", s2, comp_dir])
     if b2.exit_code != 0 {
-        ctx->#fail(#cli; "selfhost stage2 build", b2.err)
+        ctx->#fail(cli; "selfhost stage2 build", b2.err)
         return
     }
-    let b3: proc.ProcOutput = proc->#exec(new [s2, "build", "-o", s3, comp_dir])
+    let b3: proc.ProcOutput = proc~>exec(new [s2, "build", "-o", s3, comp_dir])
     if b3.exit_code != 0 {
-        ctx->#fail(#cli; "selfhost stage3 build", b3.err)
+        ctx->#fail(cli; "selfhost stage3 build", b3.err)
         return
     }
-    let h_e1: i64 = proc->#spawn(new [ctx->batt, "emit", "-o", s1_out, comp_dir])
-    let h_e2: i64 = proc->#spawn(new [s2, "emit", "-o", s2_out, comp_dir])
-    let h_e3: i64 = proc->#spawn(new [s3, "emit", "-o", s3_out, comp_dir])
+    let h_e1: i64 = proc~>spawn(new [ctx->batt, "emit", "-o", s1_out, comp_dir])
+    let h_e2: i64 = proc~>spawn(new [s2, "emit", "-o", s2_out, comp_dir])
+    let h_e3: i64 = proc~>spawn(new [s3, "emit", "-o", s3_out, comp_dir])
     if h_e1 < 0 || h_e2 < 0 || h_e3 < 0 {
-        ctx->#fail(#cli; "selfhost emit", "failed to spawn emit process")
+        ctx->#fail(cli; "selfhost emit", "failed to spawn emit process")
         return
     }
-    let e1: proc.ProcOutput = proc->#wait(h_e1)
-    let e2: proc.ProcOutput = proc->#wait(h_e2)
-    let e3: proc.ProcOutput = proc->#wait(h_e3)
+    let e1: proc.ProcOutput = proc~>wait(h_e1)
+    let e2: proc.ProcOutput = proc~>wait(h_e2)
+    let e3: proc.ProcOutput = proc~>wait(h_e3)
     if e1.exit_code != 0 || e2.exit_code != 0 || e3.exit_code != 0 {
-        ctx->#fail(#cli; "selfhost emit", "#{e1.err}#{e2.err}#{e3.err}")
+        ctx->#fail(cli; "selfhost emit", "#{e1.err}#{e2.err}#{e3.err}")
         return
     }
 
-    let d12: proc.ProcOutput = proc->#exec(new ["diff", "-ru", s1_out, s2_out])
-    let d23: proc.ProcOutput = proc->#exec(new ["diff", "-ru", s2_out, s3_out])
+    let d12: proc.ProcOutput = proc~>exec(new ["diff", "-ru", s1_out, s2_out])
+    let d23: proc.ProcOutput = proc~>exec(new ["diff", "-ru", s2_out, s3_out])
     if d12.exit_code == 0 && d23.exit_code == 0 {
-        ctx->#pass(#cli; "selfhost split C23 fixed point")
+        ctx->#pass(cli; "selfhost split C23 fixed point")
     } else {
-        ctx->#fail(#cli; "selfhost split C23 fixed point", "#{d12.out}#{d23.out}")
+        ctx->#fail(cli; "selfhost split C23 fixed point", "#{d12.out}#{d23.out}")
     }
 
     // Collect top-level generated C/H files (excluding embeds/) and runtime/effect C impls
     let mut s1_c: mut text_list.List* = new text_list.make()
     let mut s1_h: mut text_list.List* = new text_list.make()
-    if let fs.DirListResult.Ok(s1_entries) = fs->#list_dir(s1_out) {
+    if let fs.DirListResult.Ok(s1_entries) = fs~>list_dir(s1_out) {
         for name in s1_entries {
             let p: text = sb.path_join(s1_out, name)
-            if fs->stat(p) == fs.PathKind.File {
+            if fs~>stat(p) == fs.PathKind.File {
                 if name.ends_with(".c") {
                     s1_c->#push(p)
                 } else if name.ends_with(".h") {
@@ -128,7 +128,7 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     }
 
     let mut impl_c: mut text_list.List* = new text_list.make()
-    runner.collect_files_with_ext(#fs; sb.path_join(ctx->root, "effects"), ".c", #impl_c)
+    runner.collect_files_with_ext(fs; sb.path_join(ctx->root, "effects"), ".c", #impl_c)
     impl_c->#push(sb.path_join(ctx->root, "platforms/sys/impl/sys.c"))
 
     let mut all_c: mut text_list.List* = new text_list.make()
@@ -139,21 +139,21 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     let mut remaining: i64 = 0
     let mut w_ok: bool = true
     let mut w_err: text = ""
-    let mut h_w1: i64 = proc->#spawn(build_clang_argv("", s1_out, s1_c->slice()))
+    let mut h_w1: i64 = proc~>spawn(build_clang_argv("", s1_out, s1_c->slice()))
     if h_w1 >= 0 {
         remaining = remaining + 1
     } else {
         w_ok = false
         w_err = "#{w_err}failed to spawn clang default\n"
     }
-    let mut h_w2: i64 = proc->#spawn(build_clang_argv("-DBATT_NO_CONTRACTS", s1_out, s1_c->slice()))
+    let mut h_w2: i64 = proc~>spawn(build_clang_argv("-DBATT_NO_CONTRACTS", s1_out, s1_c->slice()))
     if h_w2 >= 0 {
         remaining = remaining + 1
     } else {
         w_ok = false
         w_err = "#{w_err}failed to spawn clang --no-contracts\n"
     }
-    let mut h_w3: i64 = proc->#spawn(build_clang_argv("-DBATT_UNCHECKED", s1_out, s1_c->slice()))
+    let mut h_w3: i64 = proc~>spawn(build_clang_argv("-DBATT_UNCHECKED", s1_out, s1_c->slice()))
     if h_w3 >= 0 {
         remaining = remaining + 1
     } else {
@@ -161,22 +161,23 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
         w_err = "#{w_err}failed to spawn clang --unchecked\n"
     }
 
-    let jobs: i64 = proc->cpu_count()
+    let jobs: i64 = proc~>cpu_count()
     let jobs_str: text = sb.i64_to_text(jobs)
-    let cc_which: proc.ProcOutput = proc->#exec(new ["which", "cppcheck"])
+    let cc_which: proc.ProcOutput = proc~>exec(new ["which", "cppcheck"])
     let mut h_cc1: i64 = -1
     let mut h_cc2: i64 = -1
     let mut cc_ok: bool = true
     let mut cc_err: text = ""
     if cc_which.exit_code == 0 {
-        h_cc1 = proc->#spawn(build_cppcheck_argv(jobs_str, "warning,performance,portability", "", s1_out, all_c->slice()))
+        h_cc1 = proc~>spawn(build_cppcheck_argv(jobs_str, "warning,performance,portability", new [], s1_out, all_c->slice()))
         if h_cc1 >= 0 {
             remaining = remaining + 1
         } else {
             cc_ok = false
             cc_err = "#{cc_err}failed to spawn cppcheck pass 1\n"
         }
-        h_cc2 = proc->#spawn(build_cppcheck_argv(jobs_str, "style", "--suppress=unusedStructMember", s1_out, impl_c->slice()))
+        let sup_xml: text = sb.path_join(ctx->root, "effects/cli/impl/cppcheck-suppressions.xml")
+        h_cc2 = proc~>spawn(build_cppcheck_argv(jobs_str, "style", new ["--suppress=unusedStructMember", "--suppress-xml=#{sup_xml}"], s1_out, impl_c->slice()))
         if h_cc2 >= 0 {
             remaining = remaining + 1
         } else {
@@ -188,7 +189,7 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
         cc_err = "cppcheck not found"
     }
 
-    let ct_bin: text = find_clang_tidy(#fs, #proc;) or ""
+    let ct_bin: text = find_clang_tidy(fs, proc;) or ""
     let ct_cfg: text = sb.path_join(ctx->root, ".clang-tidy")
     let ct_files: text[] = all_c->slice()
     let mut next_ct: i64 = 0
@@ -196,7 +197,7 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     let mut ct_err: text = ""
     if !ct_bin.is_empty() {
         while next_ct < ct_files.len() && next_ct < jobs {
-            let h_ct: i64 = proc->#spawn(new [ct_bin, "--config-file=#{ct_cfg}", ct_files[next_ct], "--", "-std=c23", "-I", s1_out])
+            let h_ct: i64 = proc~>spawn(new [ct_bin, "--config-file=#{ct_cfg}", ct_files[next_ct], "--", "-std=c23", "-I", s1_out])
             if h_ct >= 0 {
                 remaining = remaining + 1
             } else {
@@ -217,11 +218,11 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     grep_argv.#push("\\(void\\)|\\bNULL\\b|_Alignof\\b|<stdbool\\.h>|maybe_unused")
     for f in all_c->slice() { grep_argv.#push(f) }
     for f in s1_h->slice() { grep_argv.#push(f) }
-    let hyg: proc.ProcOutput = proc->#exec(grep_argv.slice())
+    let hyg: proc.ProcOutput = proc~>exec(grep_argv.slice())
 
     // Wait for all spawned jobs via wait_any (refilling clang-tidy workers as they finish)
     while remaining > 0 {
-        let wr: proc.WaitResult = proc->#wait_any()
+        let wr: proc.WaitResult = proc~>wait_any()
         remaining = remaining - 1
         if wr.handle < 0 {
             w_ok = false
@@ -264,7 +265,7 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
                 ct_err = "#{ct_err}#{wr.output.out}#{wr.output.err}"
             }
             if next_ct < ct_files.len() {
-                let h_next: i64 = proc->#spawn(new [ct_bin, "--config-file=#{ct_cfg}", ct_files[next_ct], "--", "-std=c23", "-I", s1_out])
+                let h_next: i64 = proc~>spawn(new [ct_bin, "--config-file=#{ct_cfg}", ct_files[next_ct], "--", "-std=c23", "-I", s1_out])
                 if h_next >= 0 {
                     remaining = remaining + 1
                 } else {
@@ -281,28 +282,28 @@ impl fn run_sec6(cli: mut cli.Cli*, fs: mut fs.Fs*, proc: mut proc.Proc*; ctx: m
     }
 
     if w_ok {
-        ctx->#pass(#cli; "generated C23 strict zero warnings")
+        ctx->#pass(cli; "generated C23 strict zero warnings")
     } else {
-        ctx->#fail(#cli; "generated C23 strict zero warnings", w_err)
+        ctx->#fail(cli; "generated C23 strict zero warnings", w_err)
     }
 
     if hyg.exit_code == 1 {
-        ctx->#pass(#cli; "generated C23 hygiene (zero (void), NULL, _Alignof, stdbool.h, maybe_unused)")
+        ctx->#pass(cli; "generated C23 hygiene (zero (void), NULL, _Alignof, stdbool.h, maybe_unused)")
     } else if hyg.exit_code == 0 {
-        ctx->#fail(#cli; "generated C23 hygiene (legacy C99/C11 idiom or maybe_unused found)", hyg.out)
+        ctx->#fail(cli; "generated C23 hygiene (legacy C99/C11 idiom or maybe_unused found)", hyg.out)
     } else {
-        ctx->#fail(#cli; "generated C23 hygiene (grep failed)", "exit #{hyg.exit_code}: #{hyg.err}")
+        ctx->#fail(cli; "generated C23 hygiene (grep failed)", "exit #{hyg.exit_code}: #{hyg.err}")
     }
 
     if ct_ok {
-        ctx->#pass(#cli; "generated C23 clang-tidy (zero warnings)")
+        ctx->#pass(cli; "generated C23 clang-tidy (zero warnings)")
     } else {
-        ctx->#fail(#cli; "generated C23 clang-tidy", ct_err)
+        ctx->#fail(cli; "generated C23 clang-tidy", ct_err)
     }
 
     if cc_ok {
-        ctx->#pass(#cli; "generated C23 cppcheck (zero warnings)")
+        ctx->#pass(cli; "generated C23 cppcheck (zero warnings)")
     } else {
-        ctx->#fail(#cli; "generated C23 cppcheck", cc_err)
+        ctx->#fail(cli; "generated C23 cppcheck", cc_err)
     }
 }

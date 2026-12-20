@@ -1033,6 +1033,12 @@ impl fn lex(filename: text, src: text) -> LexResult {
                 continue
             }
             tokens.#push(token.Token { kind: token.Kind.Gt, lit: ">", pos: p })
+        } else if ch == '~' && i + 1 < n && src.byte(i + 1) == '>' {
+            tokens.#push(token.Token { kind: token.Kind.TildeArrow, lit: "~>", pos: p })
+            i = i + 2
+            col = col + 2
+            line_has_token = true
+            continue
         } else if ch == '&' {
             if i + 1 < n && src.byte(i + 1) == '&' {
                 tokens.#push(token.Token { kind: token.Kind.And, lit: "&&", pos: p })

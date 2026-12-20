@@ -446,6 +446,10 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
             return expr_res(v.typ, true, v.decl_depth)
         }
         ast.Expr.Selector(sel) => {
+            if sel.effect_op {
+                self->#fail(sel.pos, "'~>' cannot be used in assignment target")
+                return empty_expr_res()
+            }
             if sel.mutate {
                 self->#fail(sel.pos, "'#' cannot be used in assignment target")
                 return empty_expr_res()

@@ -41,7 +41,7 @@ void batt_fs_destroy(batt_fs_Fs *fs) {
     free(fs);
 }
 
-batt_fs_PathKind batt_fs_Fs_stat(batt_arena *, const batt_fs_Fs *, batt_text path) {
+batt_fs_PathKind batt_fs_Fs_stat(batt_arena *, batt_fs_Fs *, batt_text path) {
     char *cpath = fs_text_to_cstr(path);
     if (cpath == nullptr) {
         return batt_fs_PathKind_Missing;
@@ -312,7 +312,7 @@ batt_fs_IoStatus batt_fs_Fs_remove_all(batt_arena *, batt_fs_Fs *, batt_text pat
     return rc == 0 ? batt_fs_IoStatus_Ok : batt_fs_IoStatus_Err;
 }
 
-batt_fs_PathResult batt_fs_Fs_cwd(batt_arena *arena, const batt_fs_Fs *) {
+batt_fs_PathResult batt_fs_Fs_cwd(batt_arena *arena, batt_fs_Fs *) {
     char buf[PATH_MAX];
     if (getcwd(buf, sizeof(buf)) == nullptr) {
         return (batt_fs_PathResult){ .tag = batt_fs_PathResult_tag_IoError };
@@ -324,7 +324,7 @@ batt_fs_PathResult batt_fs_Fs_cwd(batt_arena *arena, const batt_fs_Fs *) {
     };
 }
 
-batt_fs_PathResult batt_fs_Fs_abs_path(batt_arena *arena, const batt_fs_Fs *, batt_text path) {
+batt_fs_PathResult batt_fs_Fs_abs_path(batt_arena *arena, batt_fs_Fs *, batt_text path) {
     char *cpath = fs_text_to_cstr(path);
     if (cpath == nullptr) {
         return (batt_fs_PathResult){ .tag = batt_fs_PathResult_tag_IoError };

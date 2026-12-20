@@ -3,27 +3,27 @@ use util.strbuf as sb
 use util.diag
 use util.toml
 
-impl fn dump_toml(cli: mut cli.Cli*, fs: mut fs.Fs*; argc: i64) -> i64
+impl fn dump_toml(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64
     requires argc >= 1
 {
     if argc < 2 {
-        cli->#eprintln("usage: batt dump-toml <file.toml>")
+        cli~>eprintln("usage: batt dump-toml <file.toml>")
         return 2
     }
-    let path: text = cli->arg(1)
-    let fs.ReadResult.Ok(content) = fs->#read_file(path) else {
+    let path: text = cli~>arg(1)
+    let fs.ReadResult.Ok(content) = fs~>read_file(path) else {
         fs.ReadResult.NotFound => {
-            cli->#eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "file not found")))
+            cli~>eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "file not found")))
             return 1
         }
         fs.ReadResult.IoError => {
-            cli->#eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "failed to read file")))
+            cli~>eprintln(diag.format(diag.make(diag.make_pos(path, 0, 0), "failed to read file")))
             return 1
         }
     }
     let toml.ParseResult.Ok(doc) = toml.parse(path, content) else {
         toml.ParseResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return 1
         }
     }
@@ -48,7 +48,7 @@ impl fn dump_toml(cli: mut cli.Cli*, fs: mut fs.Fs*; argc: i64) -> i64
                 line->#push_byte(']')
             }
         }
-        cli->#println(line->to_text())
+        cli~>println(line->to_text())
     }
     return 0
 }

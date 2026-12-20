@@ -69,6 +69,7 @@ impl fn kind_name(k: Kind) -> text {
         Kind.Ge => { return ">=" }
         Kind.And => { return "&&" }
         Kind.Amp => { return "&" }
+        Kind.TildeArrow => { return "~>" }
         Kind.Or => { return "||" }
         Kind.Dot => { return "." }
         Kind.Arrow => { return "->" }

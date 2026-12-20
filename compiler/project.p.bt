@@ -36,14 +36,14 @@ fn find_manifest_idx(pkgs: manifest.Manifest[], name: text) -> i64 or none
     return none
 }
 
-fn load_manifest_io(fs: mut fs.Fs*; target: text) -> manifest.ManifestResult {
+fn load_manifest_io(fs: fs.Fs; target: text) -> manifest.ManifestResult {
     let mut t: text = target
     if t.is_empty() {
         t = "."
     }
     let mut manifest_path: text = ""
     let mut dir: text = ""
-    match fs->stat(t) {
+    match fs~>stat(t) {
         fs.PathKind.Dir => {
             dir = t
             manifest_path = sb.path_join(t, "batt.toml")
@@ -56,7 +56,7 @@ fn load_manifest_io(fs: mut fs.Fs*; target: text) -> manifest.ManifestResult {
             return manifest.ManifestResult.Err(diag.make(diag.make_pos(t, 0, 0), "package path not found (expected directory containing batt.toml)"))
         }
     }
-    let fs.ReadResult.Ok(content) = fs->#read_file(manifest_path) else {
+    let fs.ReadResult.Ok(content) = fs~>read_file(manifest_path) else {
         fs.ReadResult.NotFound => {
             return manifest.ManifestResult.Err(diag.make(diag.make_pos(manifest_path, 0, 0), "batt.toml not found"))
         }
@@ -68,7 +68,7 @@ fn load_manifest_io(fs: mut fs.Fs*; target: text) -> manifest.ManifestResult {
     return manifest.ManifestResult.Ok(manifest.with_dir(m, dir))
 }
 
-fn load_dep_rec(fs: mut fs.Fs*; gb: mut GraphBuilder*, dep_name: text, dep_dir: text) {
+fn load_dep_rec(fs: fs.Fs; gb: mut GraphBuilder*, dep_name: text, dep_dir: text) {
     if gb->has_err { return }
     if contains_str(gb->visiting.slice(), dep_name) {
         gb->has_err = true
@@ -78,7 +78,7 @@ fn load_dep_rec(fs: mut fs.Fs*; gb: mut GraphBuilder*, dep_name: text, dep_dir: 
     if let _ = find_manifest_idx(gb->pkgs.slice(), dep_name) {
         return
     }
-    let manifest.ManifestResult.Ok(m) = load_manifest_io(#fs; dep_dir) else {
+    let manifest.ManifestResult.Ok(m) = load_manifest_io(fs; dep_dir) else {
         manifest.ManifestResult.Err(d) => {
             gb->has_err = true
             gb->err = d
@@ -92,15 +92,15 @@ fn load_dep_rec(fs: mut fs.Fs*; gb: mut GraphBuilder*, dep_name: text, dep_dir: 
     }
     gb->visiting.#push(dep_name)
     for d in m.deps {
-        load_dep_rec(#fs; #gb, d.name, sb.path_join(m.dir, d.path))
+        load_dep_rec(fs; #gb, d.name, sb.path_join(m.dir, d.path))
         if gb->has_err { return }
     }
     gb->visiting.#drop()
     gb->pkgs.#push(m)
 }
 
-impl fn load_graph_io(fs: mut fs.Fs*; target: text) -> manifest.GraphResult {
-    let manifest.ManifestResult.Ok(root) = load_manifest_io(#fs; target)?
+impl fn load_graph_io(fs: fs.Fs; target: text) -> manifest.GraphResult {
+    let manifest.ManifestResult.Ok(root) = load_manifest_io(fs; target)?
     let gb: mut GraphBuilder* = new GraphBuilder {
         visiting: text_list.make(),
         pkgs: manifest_list.make(),
@@ -109,7 +109,7 @@ impl fn load_graph_io(fs: mut fs.Fs*; target: text) -> manifest.GraphResult {
     }
     gb->visiting.#push(root.name)
     for d in root.deps {
-        load_dep_rec(#fs; #gb, d.name, sb.path_join(root.dir, d.path))
+        load_dep_rec(fs; #gb, d.name, sb.path_join(root.dir, d.path))
         if gb->has_err {
             return manifest.GraphResult.Err(gb->err)
         }
@@ -117,20 +117,20 @@ impl fn load_graph_io(fs: mut fs.Fs*; target: text) -> manifest.GraphResult {
     return manifest.build_graph(root, gb->pkgs.slice())
 }
 
-fn resolve_build_flags_io(proc: mut proc.Proc*; m: manifest.Manifest, os_name: text) -> manifest.FlagsResult {
+fn resolve_build_flags_io(proc: proc.Proc; m: manifest.Manifest, os_name: text) -> manifest.FlagsResult {
     let cfg: manifest.BuildConfig = manifest.effective_build(m, os_name)
     let mut cflags: text[] = new []
     let mut ldflags: text[] = new []
     for pkg in cfg.pkg_config {
         let c_argv: text[] = new ["pkg-config", "--cflags", pkg]
-        let c_out: proc.ProcOutput = proc->#exec(c_argv)
+        let c_out: proc.ProcOutput = proc~>exec(c_argv)
         if c_out.exit_code != 0 {
             return manifest.FlagsResult.Err(diag.make(diag.make_pos("", 0, 0), "pkg-config --cflags #{pkg} failed: #{sb.text_trim(c_out.err)}"))
         }
         cflags = manifest.concat_text_slices(cflags, manifest.split_fields(c_out.out))
 
         let l_argv: text[] = new ["pkg-config", "--libs", pkg]
-        let l_out: proc.ProcOutput = proc->#exec(l_argv)
+        let l_out: proc.ProcOutput = proc~>exec(l_argv)
         if l_out.exit_code != 0 {
             return manifest.FlagsResult.Err(diag.make(diag.make_pos("", 0, 0), "pkg-config --libs #{pkg} failed: #{sb.text_trim(l_out.err)}"))
         }
@@ -144,15 +144,15 @@ fn resolve_build_flags_io(proc: mut proc.Proc*; m: manifest.Manifest, os_name: t
     })
 }
 
-impl fn resolve_graph_build_flags_io(proc: mut proc.Proc*; g: manifest.PackageGraph*, os_name: text) -> manifest.FlagsResult {
+impl fn resolve_graph_build_flags_io(proc: proc.Proc; g: manifest.PackageGraph*, os_name: text) -> manifest.FlagsResult {
     let mut cflags: text[] = new []
     let mut ldflags: text[] = new []
     for pkg in g->packages() {
-        let manifest.FlagsResult.Ok(rf) = resolve_build_flags_io(#proc; pkg, os_name)?
+        let manifest.FlagsResult.Ok(rf) = resolve_build_flags_io(proc; pkg, os_name)?
         cflags = manifest.concat_text_slices(cflags, rf.cflags)
         ldflags = manifest.concat_text_slices(ldflags, rf.ldflags)
     }
-    let manifest.FlagsResult.Ok(rf_root) = resolve_build_flags_io(#proc; g->root(), os_name)?
+    let manifest.FlagsResult.Ok(rf_root) = resolve_build_flags_io(proc; g->root(), os_name)?
     cflags = manifest.concat_text_slices(cflags, rf_root.cflags)
     ldflags = manifest.concat_text_slices(ldflags, rf_root.ldflags)
     return manifest.FlagsResult.Ok(manifest.ResolvedFlags {
@@ -165,11 +165,11 @@ fn is_pure_source_name(name: text) -> bool {
     return name.ends_with(".bt") && !name.ends_with(".test.bt") && !name.ends_with(".h.bt") && !name.ends_with(".ph.bt") && !name.ends_with(".p.bt") && !name.ends_with(".platform.bt") && !name.ends_with(".effect.bt")
 }
 
-fn scan_dir_modules(fs: mut fs.Fs*; dir: text, out: mut mod_src_list.List*) {
-    let fs.PathKind.Dir = fs->stat(dir) else {
+fn scan_dir_modules(fs: fs.Fs; dir: text, out: mut mod_src_list.List*) {
+    let fs.PathKind.Dir = fs~>stat(dir) else {
         return
     }
-    let fs.DirListResult.Ok(entries) = fs->#list_dir(dir) else {
+    let fs.DirListResult.Ok(entries) = fs~>list_dir(dir) else {
         return
     }
     for ent_name in entries {
@@ -177,8 +177,8 @@ fn scan_dir_modules(fs: mut fs.Fs*; dir: text, out: mut mod_src_list.List*) {
         let is_h: bool = !is_ph && ent_name.ends_with(".h.bt")
         if is_h || is_ph {
             let bh_path: text = sb.path_join(dir, ent_name)
-            if let fs.PathKind.File = fs->stat(bh_path) {
-                let fs.ReadResult.Ok(bh_src) = fs->#read_file(bh_path) else {
+            if let fs.PathKind.File = fs~>stat(bh_path) {
+                let fs.ReadResult.Ok(bh_src) = fs~>read_file(bh_path) else {
                     continue
                 }
                 let mut ext_len: i64 = 5
@@ -192,22 +192,22 @@ fn scan_dir_modules(fs: mut fs.Fs*; dir: text, out: mut mod_src_list.List*) {
                 let mut impl_files: src_entry_list.List = src_entry_list.make()
                 let mut has_impl: bool = false
                 let mut impl_is_dir: bool = false
-                match fs->stat(impl_path) {
+                match fs~>stat(impl_path) {
                     fs.PathKind.File => {
-                        if let fs.ReadResult.Ok(src) = fs->#read_file(impl_path) {
+                        if let fs.ReadResult.Ok(src) = fs~>read_file(impl_path) {
                             has_impl = true
                             impl_files.#push(loader.SourceEntry { path: impl_path, content: src })
                         }
                     }
                     fs.PathKind.Dir => {
-                        if let fs.DirListResult.Ok(sub_entries) = fs->#list_dir(impl_path) {
+                        if let fs.DirListResult.Ok(sub_entries) = fs~>list_dir(impl_path) {
                             has_impl = true
                             impl_is_dir = true
                             for sub_name in sub_entries {
                                 if is_pure_source_name(sub_name) || (is_ph && sub_name.ends_with(".p.bt")) {
                                     let fp: text = sb.path_join(impl_path, sub_name)
-                                    if let fs.PathKind.File = fs->stat(fp) {
-                                        if let fs.ReadResult.Ok(src) = fs->#read_file(fp) {
+                                    if let fs.PathKind.File = fs~>stat(fp) {
+                                        if let fs.ReadResult.Ok(src) = fs~>read_file(fp) {
                                             impl_files.#push(loader.SourceEntry { path: fp, content: src })
                                         }
                                     }
@@ -232,20 +232,20 @@ fn scan_dir_modules(fs: mut fs.Fs*; dir: text, out: mut mod_src_list.List*) {
     }
 }
 
-fn collect_graph_module_sources(fs: mut fs.Fs*; graph: manifest.PackageGraph*) -> loader.ModuleSource[] {
+fn collect_graph_module_sources(fs: fs.Fs; graph: manifest.PackageGraph*) -> loader.ModuleSource[] {
     let out: mut mod_src_list.List* = new mod_src_list.make()
     let root_m: manifest.Manifest = graph->root()
-    scan_dir_modules(#fs; root_m.dir, #out)
+    scan_dir_modules(fs; root_m.dir, #out)
     for pkg in graph->packages() {
-        scan_dir_modules(#fs; pkg.dir, #out)
+        scan_dir_modules(fs; pkg.dir, #out)
         if let manifest.PackageKind.Platform = pkg.kind {
-            scan_dir_modules(#fs; manifest.modules_dir(pkg), #out)
+            scan_dir_modules(fs; manifest.modules_dir(pkg), #out)
         }
     }
     return out->slice()
 }
 
-impl fn load_platform_effects(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.PackageGraph*, pf: ast.PlatformFile) -> LoadEffectsResult {
+impl fn load_platform_effects(cli: cli.Cli, fs: fs.Fs; graph: manifest.PackageGraph*, pf: ast.PlatformFile) -> LoadEffectsResult {
     let mut out: eff_list.List = eff_list.make()
     let plat_m: manifest.Manifest = graph->plat()
     let pkgs: manifest.Manifest[] = graph->packages()
@@ -258,32 +258,32 @@ impl fn load_platform_effects(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
             }
         }
         if !has_dep {
-            cli->#eprintln(diag.format(diag.make(u.pos, "platform '#{plat_m.name}' does not declare effect dependency '#{u.name}'")))
+            cli~>eprintln(diag.format(diag.make(u.pos, "platform '#{plat_m.name}' does not declare effect dependency '#{u.name}'")))
             return LoadEffectsResult.Err
         }
         let pidx = graph->find_pkg(u.name) else {
-            cli->#eprintln(diag.format(diag.make(u.pos, "effect package '#{u.name}' not found")))
+            cli~>eprintln(diag.format(diag.make(u.pos, "effect package '#{u.name}' not found")))
             return LoadEffectsResult.Err
         }
         let epkg: manifest.Manifest = pkgs[pidx]
         let manifest.PackageKind.Effect = epkg.kind else {
-            cli->#eprintln(diag.format(diag.make(u.pos, "dependency '#{u.name}' is not an effect package (expected package.kind = \"effect\")")))
+            cli~>eprintln(diag.format(diag.make(u.pos, "dependency '#{u.name}' is not an effect package (expected package.kind = \"effect\")")))
             return LoadEffectsResult.Err
         }
         let epath: text = manifest.def_path(epkg)
-        let fs.ReadResult.Ok(esrc) = fs->#read_file(epath) else {
+        let fs.ReadResult.Ok(esrc) = fs~>read_file(epath) else {
             fs.ReadResult.NotFound => {
-                cli->#eprintln(diag.format(diag.make(diag.make_pos(epath, 0, 0), "effect .effect.bt file not found")))
+                cli~>eprintln(diag.format(diag.make(diag.make_pos(epath, 0, 0), "effect .effect.bt file not found")))
                 return LoadEffectsResult.Err
             }
             fs.ReadResult.IoError => {
-                cli->#eprintln(diag.format(diag.make(diag.make_pos(epath, 0, 0), "failed to read effect .effect.bt file")))
+                cli~>eprintln(diag.format(diag.make(diag.make_pos(epath, 0, 0), "failed to read effect .effect.bt file")))
                 return LoadEffectsResult.Err
             }
         }
         let parser.ParseEffectResult.Ok(ef) = parser.parse_effect(epath, esrc) else {
             parser.ParseEffectResult.Err(d) => {
-                cli->#eprintln(diag.format(d))
+                cli~>eprintln(diag.format(d))
                 return LoadEffectsResult.Err
             }
         }
@@ -296,81 +296,81 @@ impl fn load_platform_effects(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
     return LoadEffectsResult.Ok(out.slice())
 }
 
-impl fn load_app_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.PackageGraph*) -> LoadAppResult {
+impl fn load_app_from_graph(cli: cli.Cli, fs: fs.Fs; graph: manifest.PackageGraph*) -> LoadAppResult {
     let root_m: manifest.Manifest = graph->root()
     let manifest.PackageKind.App = root_m.kind else {
-        cli->#eprintln(diag.format(diag.make(diag.make_pos(sb.path_join(root_m.dir, "batt.toml"), 0, 0), "expected package.kind = \"app\"")))
+        cli~>eprintln(diag.format(diag.make(diag.make_pos(sb.path_join(root_m.dir, "batt.toml"), 0, 0), "expected package.kind = \"app\"")))
         return LoadAppResult.Err
     }
     let plat_m: manifest.Manifest = graph->plat()
     let main_path: text = manifest.entry_path(root_m)
-    let fs.ReadResult.Ok(content) = fs->#read_file(main_path) else {
+    let fs.ReadResult.Ok(content) = fs~>read_file(main_path) else {
         fs.ReadResult.NotFound => {
-            cli->#eprintln(diag.format(diag.make(diag.make_pos(main_path, 0, 0), "entry file not found")))
+            cli~>eprintln(diag.format(diag.make(diag.make_pos(main_path, 0, 0), "entry file not found")))
             return LoadAppResult.Err
         }
         fs.ReadResult.IoError => {
-            cli->#eprintln(diag.format(diag.make(diag.make_pos(main_path, 0, 0), "failed to read entry file")))
+            cli~>eprintln(diag.format(diag.make(diag.make_pos(main_path, 0, 0), "failed to read entry file")))
             return LoadAppResult.Err
         }
     }
     let parser.ParseSourceResult.Ok(sf) = parser.parse_source(main_path, content) else {
         parser.ParseSourceResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return LoadAppResult.Err
         }
     }
     if !sf.platform_name.is_empty() && !sf.platform_name.eq(plat_m.name) {
-        cli->#eprintln(diag.format(diag.make(sf.platform_pos, "file declares platform '#{sf.platform_name}', expected '#{plat_m.name}' from batt.toml")))
+        cli~>eprintln(diag.format(diag.make(sf.platform_pos, "file declares platform '#{sf.platform_name}', expected '#{plat_m.name}' from batt.toml")))
         return LoadAppResult.Err
     }
     let bp_p: text = manifest.def_path(plat_m)
-    let fs.ReadResult.Ok(bp_src) = fs->#read_file(bp_p) else {
+    let fs.ReadResult.Ok(bp_src) = fs~>read_file(bp_p) else {
         fs.ReadResult.NotFound => {
-            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "platform .platform.bt file not found")))
+            cli~>eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "platform .platform.bt file not found")))
             return LoadAppResult.Err
         }
         fs.ReadResult.IoError => {
-            cli->#eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "failed to read platform .platform.bt file")))
+            cli~>eprintln(diag.format(diag.make(diag.make_pos(bp_p, 0, 0), "failed to read platform .platform.bt file")))
             return LoadAppResult.Err
         }
     }
     let parser.ParsePlatformResult.Ok(pf) = parser.parse_platform(bp_p, bp_src) else {
         parser.ParsePlatformResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return LoadAppResult.Err
         }
     }
-    let LoadEffectsResult.Ok(effects) = load_platform_effects(#cli, #fs; graph, pf)?
-    let mod_sources: loader.ModuleSource[] = collect_graph_module_sources(#fs; graph)
+    let LoadEffectsResult.Ok(effects) = load_platform_effects(cli, fs; graph, pf)?
+    let mod_sources: loader.ModuleSource[] = collect_graph_module_sources(fs; graph)
     let loader.LoadResult.Ok(mods) = loader.load(sf, graph, mod_sources) else {
         loader.LoadResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return LoadAppResult.Err
         }
     }
     let loader.EmbedSpecResult.Ok(specs) = loader.collect_embed_specs(sf, mods, root_m.dir) else {
         loader.EmbedSpecResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return LoadAppResult.Err
         }
     }
     let mut emb_list: embed_list.List = embed_list.make()
     for idx, spec in specs {
         let full_path: text = sb.path_join(spec.pkg_dir, spec.rel_path)
-        let fs.ReadResult.Ok(emb_content) = fs->#read_file(full_path) else {
+        let fs.ReadResult.Ok(emb_content) = fs~>read_file(full_path) else {
             fs.ReadResult.NotFound => {
-                cli->#eprintln(diag.format(diag.make(spec.pos, "embedded file not found: '#{spec.rel_path}'")))
+                cli~>eprintln(diag.format(diag.make(spec.pos, "embedded file not found: '#{spec.rel_path}'")))
                 return LoadAppResult.Err
             }
             fs.ReadResult.IoError => {
-                cli->#eprintln(diag.format(diag.make(spec.pos, "failed to read embedded file: '#{spec.rel_path}'")))
+                cli~>eprintln(diag.format(diag.make(spec.pos, "failed to read embedded file: '#{spec.rel_path}'")))
                 return LoadAppResult.Err
             }
         }
         let loader.EmbedAssetResult.Ok(asset) = loader.build_embed_asset(idx, spec, emb_content) else {
             loader.EmbedAssetResult.Err(d) => {
-                cli->#eprintln(diag.format(d))
+                cli~>eprintln(diag.format(d))
                 return LoadAppResult.Err
             }
         }
@@ -387,17 +387,17 @@ impl fn load_app_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.P
     })
 }
 
-fn collect_test_files_in_dir(fs: mut fs.Fs*; dir: text, in_root: bool, out_paths: mut text_list.List*, out_names: mut text_list.List*, out_in_root: mut text_list.List*) {
-    let fs.PathKind.Dir = fs->stat(dir) else {
+fn collect_test_files_in_dir(fs: fs.Fs; dir: text, in_root: bool, out_paths: mut text_list.List*, out_names: mut text_list.List*, out_in_root: mut text_list.List*) {
+    let fs.PathKind.Dir = fs~>stat(dir) else {
         return
     }
-    let fs.DirListResult.Ok(entries) = fs->#list_dir(dir) else {
+    let fs.DirListResult.Ok(entries) = fs~>list_dir(dir) else {
         return
     }
     for ent_name in entries {
         if ent_name.ends_with(".test.bt") {
             let fp: text = sb.path_join(dir, ent_name)
-            if let fs.PathKind.File = fs->stat(fp) {
+            if let fs.PathKind.File = fs~>stat(fp) {
                 out_paths->#push(fp)
                 out_names->#push(ent_name)
                 if in_root {
@@ -420,13 +420,13 @@ fn append_source_entry(entries: loader.SourceEntry[], extra: loader.SourceEntry)
     return out
 }
 
-impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest.PackageGraph*) -> LoadTestAppResult {
+impl fn load_tests_from_graph(cli: cli.Cli, fs: fs.Fs; graph: manifest.PackageGraph*) -> LoadTestAppResult {
     let root_m: manifest.Manifest = graph->root()
     let paths_l: mut text_list.List* = new text_list.make()
     let names_l: mut text_list.List* = new text_list.make()
     let in_root_l: mut text_list.List* = new text_list.make()
-    collect_test_files_in_dir(#fs; root_m.dir, true, #paths_l, #names_l, #in_root_l)
-    collect_test_files_in_dir(#fs; sb.path_join(root_m.dir, "tests"), false, #paths_l, #names_l, #in_root_l)
+    collect_test_files_in_dir(fs; root_m.dir, true, #paths_l, #names_l, #in_root_l)
+    collect_test_files_in_dir(fs; sb.path_join(root_m.dir, "tests"), false, #paths_l, #names_l, #in_root_l)
 
     let t_paths: text[] = paths_l->slice()
     let t_names: text[] = names_l->slice()
@@ -435,7 +435,7 @@ impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
         return LoadTestAppResult.Empty
     }
 
-    let base_sources: loader.ModuleSource[] = collect_graph_module_sources(#fs; graph)
+    let base_sources: loader.ModuleSource[] = collect_graph_module_sources(fs; graph)
     let mod_sources_buf: mut loader.ModuleSource[] = new [; base_sources.len() + t_paths.len()]
     for ms in base_sources {
         mod_sources_buf.#push(ms)
@@ -450,13 +450,13 @@ impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
     for ti, tpath in t_paths {
         let tname: text = t_names[ti]
         let in_root: bool = t_in_root[ti].eq("1")
-        let fs.ReadResult.Ok(tsrc) = fs->#read_file(tpath) else {
+        let fs.ReadResult.Ok(tsrc) = fs~>read_file(tpath) else {
             fs.ReadResult.NotFound => {
-                cli->#eprintln(diag.format(diag.make(diag.make_pos(tpath, 0, 0), "test file not found")))
+                cli~>eprintln(diag.format(diag.make(diag.make_pos(tpath, 0, 0), "test file not found")))
                 return LoadTestAppResult.Err
             }
             fs.ReadResult.IoError => {
-                cli->#eprintln(diag.format(diag.make(diag.make_pos(tpath, 0, 0), "failed to read test file")))
+                cli~>eprintln(diag.format(diag.make(diag.make_pos(tpath, 0, 0), "failed to read test file")))
                 return LoadTestAppResult.Err
             }
         }
@@ -468,7 +468,7 @@ impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
                 if ms.pkg_dir.eq(root_m.dir) && ms.mod_name.eq(mod_name) && ms.bh_path.ends_with(".h.bt") && !ms.bh_path.ends_with(".ph.bt") {
                     let parser.ParseHeaderResult.Ok(hf) = parser.parse_header(ms.bh_path, ms.bh_src) else {
                         parser.ParseHeaderResult.Err(d) => {
-                            cli->#eprintln(diag.format(d))
+                            cli~>eprintln(diag.format(d))
                             return LoadTestAppResult.Err
                         }
                     }
@@ -551,32 +551,32 @@ impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
     let empty_effs: loader.LoadedEffect[] = new []
     let loader.LoadResult.Ok(mods) = loader.load(dummy_sf, graph, mod_sources_buf) else {
         loader.LoadResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return LoadTestAppResult.Err
         }
     }
     let loader.EmbedSpecResult.Ok(specs) = loader.collect_embed_specs(dummy_sf, mods, root_m.dir) else {
         loader.EmbedSpecResult.Err(d) => {
-            cli->#eprintln(diag.format(d))
+            cli~>eprintln(diag.format(d))
             return LoadTestAppResult.Err
         }
     }
     let mut emb_list: embed_list.List = embed_list.make()
     for idx, spec in specs {
         let full_path: text = sb.path_join(spec.pkg_dir, spec.rel_path)
-        let fs.ReadResult.Ok(emb_content) = fs->#read_file(full_path) else {
+        let fs.ReadResult.Ok(emb_content) = fs~>read_file(full_path) else {
             fs.ReadResult.NotFound => {
-                cli->#eprintln(diag.format(diag.make(spec.pos, "embedded file not found: '#{spec.rel_path}'")))
+                cli~>eprintln(diag.format(diag.make(spec.pos, "embedded file not found: '#{spec.rel_path}'")))
                 return LoadTestAppResult.Err
             }
             fs.ReadResult.IoError => {
-                cli->#eprintln(diag.format(diag.make(spec.pos, "failed to read embedded file: '#{spec.rel_path}'")))
+                cli~>eprintln(diag.format(diag.make(spec.pos, "failed to read embedded file: '#{spec.rel_path}'")))
                 return LoadTestAppResult.Err
             }
         }
         let loader.EmbedAssetResult.Ok(asset) = loader.build_embed_asset(idx, spec, emb_content) else {
             loader.EmbedAssetResult.Err(d) => {
-                cli->#eprintln(diag.format(d))
+                cli~>eprintln(diag.format(d))
                 return LoadTestAppResult.Err
             }
         }
@@ -592,7 +592,7 @@ impl fn load_tests_from_graph(cli: mut cli.Cli*, fs: mut fs.Fs*; graph: manifest
     })
 }
 
-impl fn write_embed_assets(cli: mut cli.Cli*, fs: mut fs.Fs*; out_dir: text, embeds: loader.EmbedAsset[]) -> i64 {
+impl fn write_embed_assets(cli: cli.Cli, fs: fs.Fs; out_dir: text, embeds: loader.EmbedAsset[]) -> i64 {
     let mut has_non_empty: bool = false
     for emb in embeds {
         if !emb.is_empty {
@@ -604,15 +604,15 @@ impl fn write_embed_assets(cli: mut cli.Cli*, fs: mut fs.Fs*; out_dir: text, emb
         return 0
     }
     let emb_dir: text = sb.path_join(out_dir, "embeds")
-    let fs.IoStatus.Ok = fs->#mkdir_all(emb_dir) else {
-        cli->#eprintln("error: failed to create embeds directory")
+    let fs.IoStatus.Ok = fs~>mkdir_all(emb_dir) else {
+        cli~>eprintln("error: failed to create embeds directory")
         return 1
     }
     for emb in embeds {
         if !emb.is_empty {
             let dst: text = sb.path_join(emb_dir, emb.bundle_name)
-            let fs.IoStatus.Ok = fs->#write_file(dst, emb.content) else {
-                cli->#eprintln("error: failed to write embedded asset")
+            let fs.IoStatus.Ok = fs~>write_file(dst, emb.content) else {
+                cli~>eprintln("error: failed to write embedded asset")
                 return 1
             }
         }

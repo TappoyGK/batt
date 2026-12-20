@@ -392,6 +392,7 @@ struct batt_m_batt_lang__ast_SelectorExpr {
     const batt_m_batt_lang__ast_Expr *x;
     bool arrow;
     bool mutate;
+    bool effect_op;
     batt_text name;
 };
 struct batt_m_batt_lang__ast_CallArg {
