@@ -68,14 +68,38 @@ fn load_manifest_io(fs: fs.Fs; target: text) -> manifest.ManifestResult {
     return manifest.ManifestResult.Ok(manifest.with_dir(m, dir))
 }
 
+fn list_contains_str(xs: text_list.List*, s: text) -> bool {
+    let mut cur = xs->first_chunk() else { return false }
+    while true {
+        if contains_str(cur->items(), s) {
+            return true
+        }
+        let nxt = cur->next() else { return false }
+        cur = nxt
+    }
+    return false
+}
+
+fn list_has_manifest(pkgs: manifest_list.List*, name: text) -> bool {
+    let mut cur = pkgs->first_chunk() else { return false }
+    while true {
+        if let _ = find_manifest_idx(cur->items(), name) {
+            return true
+        }
+        let nxt = cur->next() else { return false }
+        cur = nxt
+    }
+    return false
+}
+
 fn load_dep_rec(fs: fs.Fs; #gb: mut GraphBuilder*, dep_name: text, dep_dir: text) {
     if gb->has_err { return }
-    if contains_str(gb->visiting.slice(), dep_name) {
+    if list_contains_str(&gb->visiting, dep_name) {
         gb->has_err = true
         gb->err = diag.make(diag.make_pos(dep_dir, 0, 0), "cyclic package dependency involving '#{dep_name}'")
         return
     }
-    if let _ = find_manifest_idx(gb->pkgs.slice(), dep_name) {
+    if list_has_manifest(&gb->pkgs, dep_name) {
         return
     }
     let manifest.ManifestResult.Ok(m) = load_manifest_io(fs; dep_dir) else {
@@ -444,7 +468,7 @@ impl fn load_tests_from_graph(cli: cli.Cli, fs: fs.Fs; graph: manifest.PackageGr
     let zpos: diag.Pos = diag.make_pos("", 0, 0)
     let empty_uta: ast.UseTypeArg[] = new []
     let mut root_uses: use_list.List = use_list.make()
-    let mut used_mod_names: text_list.List = text_list.make()
+    let used_mod_names: mut text_list.List* = new text_list.make()
     let mut bb_seq: i64 = 0
 
     for ti, tpath in t_paths {
@@ -483,8 +507,8 @@ impl fn load_tests_from_graph(cli: cli.Cli, fs: fs.Fs; graph: manifest.PackageGr
                             impl_path: ms.impl_path,
                             impl_files: append_source_entry(ms.impl_files, loader.SourceEntry { path: tpath, content: tsrc }),
                         }
-                        if !contains_str(used_mod_names.slice(), mod_name) {
-                            used_mod_names.#push(mod_name)
+                        if !list_contains_str(used_mod_names, mod_name) {
+                            used_mod_names->#push(mod_name)
                             root_uses.#push(ast.UseDecl {
                                 pos: diag.make_pos(tpath, 1, 1),
                                 pkg_name: "",

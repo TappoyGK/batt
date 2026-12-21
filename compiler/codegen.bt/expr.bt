@@ -804,10 +804,8 @@ fn Emitter.#emit_fnval_ref(fid: i64) -> text
         return fi.cname
     }
     let sym: text = "_batt_fnval_#{fi.cname}"
-    for existing in self->fnval_thunks->slice() {
-        if existing == fid {
-            return sym
-        }
+    if i64_list_contains(self->fnval_thunks, fid) {
+        return sym
     }
     self->fnval_thunks->#push(fid)
     let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, "batt_arena *arena", false)

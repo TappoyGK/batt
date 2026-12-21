@@ -1,7 +1,22 @@
 param T
 
-sealed struct List {
+// A list stored as a chain of chunks. Growing adds a chunk and never copies the
+// elements already stored.
+sealed struct Chunk {
     data: mut T[],
+    prev_chunk: OptChunk,
+    next_chunk: OptChunk,
+}
+
+sealed enum OptChunk {
+    None,
+    Some(mut Chunk*),
+}
+
+sealed struct List {
+    head: OptChunk,
+    tail: OptChunk,
+    count: i64,
 }
 
 fn List.len() -> i64
@@ -13,5 +28,12 @@ fn List.#pop() -> T
     requires self->len() > 0
 fn List.#drop()
     requires self->len() > 0
+fn List.last() -> T* or none
+fn List.first_chunk() -> Chunk* or none
+fn Chunk.items() -> T[]
+fn Chunk.next() -> Chunk* or none
+// All elements as one slice. Copies them when they span several chunks, so walk
+// the chunks instead when only looking through the list.
 fn List.slice() -> T[]
+    when unmut T
     ensures result.len() == self->len()

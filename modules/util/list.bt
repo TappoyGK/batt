@@ -1,28 +1,61 @@
 impl fn make() -> List {
-    let empty: mut T[] = new []
     return List {
-        data: empty,
+        head: OptChunk.None,
+        tail: OptChunk.None,
+        count: 0,
     }
 }
 
 impl fn List.#push(#v: T) {
-    if self->data.len() == self->data.cap() {
-        let mut next_cap: i64 = 16
-        if self->data.cap() > 0 {
-            next_cap = self->data.cap() * 2
+    let mut cap: i64 = 16
+    if let OptChunk.Some(t) = self->tail {
+        if t->data.len() < t->data.cap() {
+            t->data.#push(#v)
+            self->count = self->count + 1
+            return
         }
-        let next: mut T[] = new [; next_cap]
-        for prev in self->data {
-            next.#push(#prev)
+        if let OptChunk.Some(spare) = t->next_chunk {
+            // Emptied by #pop and kept for this.
+            spare->data.#push(#v)
+            self->tail = t->next_chunk
+            self->count = self->count + 1
+            return
         }
-        self->data = next
+        cap = t->data.cap() * 2
+        if cap > 1024 {
+            cap = 1024
+        }
     }
-    self->data.#push(#v)
+    let buf: mut T[] = new [; cap]
+    buf.#push(#v)
+    let nc: mut Chunk* = new Chunk {
+        data: buf,
+        prev_chunk: self->tail,
+        next_chunk: OptChunk.None,
+    }
+    match self->tail {
+        OptChunk.Some(t) => { t->next_chunk = OptChunk.Some(nc) }
+        OptChunk.None => { self->head = OptChunk.Some(nc) }
+    }
+    self->tail = OptChunk.Some(nc)
+    self->count = self->count + 1
 }
 
+// An emptied chunk stays linked after the tail, so pushing and popping around a
+// chunk boundary does not allocate each time.
 impl fn List.#pop() -> T {
-    let v = self->data.#pop() else {
-        return self->data[0]
+    let OptChunk.Some(t) = self->tail else {
+        let empty: mut T[] = new []
+        return empty[0]
+    }
+    let v = t->data.#pop() else {
+        return t->data[0]
+    }
+    self->count = self->count - 1
+    if t->data.is_empty() {
+        if let OptChunk.Some(_) = t->prev_chunk {
+            self->tail = t->prev_chunk
+        }
     }
     return v
 }
@@ -32,9 +65,60 @@ impl fn List.#drop() {
 }
 
 impl fn List.len() -> i64 {
-    return self->data.len()
+    return self->count
+}
+
+impl fn List.last() -> T* or none {
+    let OptChunk.Some(t) = self->tail else {
+        return none
+    }
+    if t->data.is_empty() {
+        return none
+    }
+    return &t->data[t->data.len() - 1]
+}
+
+impl fn List.first_chunk() -> Chunk* or none {
+    let OptChunk.Some(h) = self->head else {
+        return none
+    }
+    if h->data.is_empty() {
+        return none
+    }
+    return h
+}
+
+impl fn Chunk.items() -> T[] {
+    return self->data
+}
+
+impl fn Chunk.next() -> Chunk* or none {
+    let OptChunk.Some(n) = self->next_chunk else {
+        return none
+    }
+    if n->data.is_empty() {
+        return none
+    }
+    return n
 }
 
 impl fn List.slice() -> T[] {
-    return self->data
+    let first = self->first_chunk() else {
+        return new []
+    }
+    if first->data.len() == self->count {
+        return first->data
+    }
+    let out: mut T[] = new [; self->count]
+    let mut cur: Chunk* = first
+    while true {
+        for item in cur->data {
+            out.#push(item)
+        }
+        let nxt = cur->next() else {
+            break
+        }
+        cur = nxt
+    }
+    return out
 }
