@@ -62,6 +62,17 @@ struct OpInfo {
     sig: ResolvedSig,
 }
 
+// Set on the stand-in for a type argument in a generic check instance: a refined
+// view of the real type whose mutability is assumed (see loader.Assume). The Ref
+// forms stand for an argument that is itself a pointer or slice.
+enum TypeAssume {
+    None = 0,
+    Unmut = 1,
+    Mut = 2,
+    UnmutRef = 3,
+    MutRef = 4,
+}
+
 struct NamedType {
     id: i64,
     name: text,
@@ -72,6 +83,7 @@ struct NamedType {
     is_opaque: bool,
     is_sealed: bool,
     base_id: i64, // -1 if not Refined
+    assume: TypeAssume,
     has_refined_decl: bool,
     refined_decl: ast.RefinedTypeDecl,
     fields: FieldInfo[],

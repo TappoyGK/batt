@@ -29,6 +29,13 @@ typedef enum batt_m_batt_lang__checker_TypeKind : int32_t {
     batt_m_batt_lang__checker_TypeKind_Refined = 9,
     batt_m_batt_lang__checker_TypeKind_FnShape = 10,
 } batt_m_batt_lang__checker_TypeKind;
+typedef enum batt_m_batt_lang__checker_TypeAssume : int32_t {
+    batt_m_batt_lang__checker_TypeAssume_None = 0,
+    batt_m_batt_lang__checker_TypeAssume_Unmut = 1,
+    batt_m_batt_lang__checker_TypeAssume_Mut = 2,
+    batt_m_batt_lang__checker_TypeAssume_UnmutRef = 3,
+    batt_m_batt_lang__checker_TypeAssume_MutRef = 4,
+} batt_m_batt_lang__checker_TypeAssume;
 typedef struct batt_m_batt_lang__checker_CheckResult batt_m_batt_lang__checker_CheckResult;
 BATT_DECLARE_SLICE(m_batt_lang__checker_Type, batt_m_batt_lang__checker_Type)
 BATT_DECLARE_SLICE(m_batt_lang__checker_FieldInfo, batt_m_batt_lang__checker_FieldInfo)
@@ -44,6 +51,7 @@ BATT_DECLARE_SLICE(m_batt_lang__checker_ModuleInfo, batt_m_batt_lang__checker_Mo
 BATT_DECLARE_SLICE(m_batt_lang__checker_TestInfo, batt_m_batt_lang__checker_TestInfo)
 BATT_DECLARE_SLICE(m_batt_lang__checker_CheckedProgram, batt_m_batt_lang__checker_CheckedProgram)
 BATT_DECLARE_SLICE(m_batt_lang__checker_TypeKind, batt_m_batt_lang__checker_TypeKind)
+BATT_DECLARE_SLICE(m_batt_lang__checker_TypeAssume, batt_m_batt_lang__checker_TypeAssume)
 BATT_DECLARE_SLICE(m_batt_lang__checker_CheckResult, batt_m_batt_lang__checker_CheckResult)
 struct batt_m_batt_lang__checker_Type {
     bool is_ptr;
@@ -96,6 +104,7 @@ struct batt_m_batt_lang__checker_NamedType {
     bool is_opaque;
     bool is_sealed;
     int64_t base_id;
+    batt_m_batt_lang__checker_TypeAssume assume;
     bool has_refined_decl;
     batt_m_batt_lang__ast_RefinedTypeDecl refined_decl;
     batt_slice_m_batt_lang__checker_FieldInfo fields;
@@ -188,6 +197,7 @@ BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_ModuleInfo, batt_m_batt_lang__checker
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_TestInfo, batt_m_batt_lang__checker_TestInfo)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_CheckedProgram, batt_m_batt_lang__checker_CheckedProgram)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_TypeKind, batt_m_batt_lang__checker_TypeKind)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_TypeAssume, batt_m_batt_lang__checker_TypeAssume)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_CheckResult, batt_m_batt_lang__checker_CheckResult)
 
 extern batt_m_batt_lang__checker_CheckResult batt_m_batt_lang__checker_check_program(batt_arena *arena, batt_m_batt_lang__ast_PlatformFile pf, batt_slice_m_batt_lang__loader_LoadedEffect effects, batt_slice_m_batt_lang__loader_Module mods, batt_m_batt_lang__ast_SourceFile sf, batt_slice_m_batt_lang__loader_EmbedAsset embeds);

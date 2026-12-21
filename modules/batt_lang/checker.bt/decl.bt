@@ -75,6 +75,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             is_opaque: false,
             is_sealed: false,
             base_id: -1,
+            assume: TypeAssume.None,
             has_refined_decl: false,
             refined_decl: nt_empty.refined_decl,
             fields: nt_empty.fields,
@@ -114,6 +115,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             is_opaque: false,
             is_sealed: false,
             base_id: -1,
+            assume: TypeAssume.None,
             has_refined_decl: false,
             refined_decl: nt_empty.refined_decl,
             fields: nt_empty.fields,
@@ -145,6 +147,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         is_opaque: false,
         is_sealed: false,
         base_id: -1,
+        assume: TypeAssume.None,
         has_refined_decl: false,
         refined_decl: nt_empty.refined_decl,
         fields: nt_empty.fields,
@@ -176,6 +179,7 @@ fn Checker.#set_type_visibility(tid: i64, is_opaque: bool, is_sealed: bool)
         is_opaque: is_opaque,
         is_sealed: is_sealed,
         base_id: nt.base_id,
+        assume: nt.assume,
         has_refined_decl: nt.has_refined_decl,
         refined_decl: nt.refined_decl,
         fields: nt.fields,
@@ -200,6 +204,7 @@ fn Checker.#set_type_kind(tid: i64, kind: TypeKind)
         is_opaque: nt.is_opaque,
         is_sealed: nt.is_sealed,
         base_id: nt.base_id,
+        assume: nt.assume,
         has_refined_decl: nt.has_refined_decl,
         refined_decl: nt.refined_decl,
         fields: nt.fields,
@@ -242,7 +247,7 @@ fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
         let binds: loader.TypeParamBind[] = self->modules[self->cur_mod_idx].mod_ast.type_binds
         for b in binds {
             if b.param_name.eq(te.name) {
-                let tid = self->#lookup_type_in_canon(te.pos, b.target_mod, b.target_type.name) else {
+                let tid = self->#bind_type_id(te.pos, b) else {
                     return void_type()
                 }
                 if (b.target_type.is_ptr || b.target_type.is_slice) && (te.is_ptr || te.is_slice) {
@@ -341,7 +346,7 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
         let mut hash: bool = p.hash
         if !self->defer_sig_hash {
             let dep: bool = self->te_depends_on_type_param(p.typ, 0)
-            if !hash && (pt.is_ptr || pt.is_slice) && pt.is_mut {
+            if !hash && (pt.is_ptr || pt.is_slice) && type_contains_mut_ref(self->types[0:self->type_cnt], pt) {
                 if dep && !p.typ.is_ptr && !p.typ.is_slice {
                     // 'v: T' with T = mut X*: the unmarked parameter only reads.
                     pt = Type { is_ptr: pt.is_ptr, is_slice: pt.is_slice, is_mut: false, type_id: pt.type_id }
@@ -353,6 +358,10 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
             }
             if hash && !type_contains_mut_ref(self->types[0:self->type_cnt], pt) {
                 if dep {
+                    if self->#in_most_mut_instance() {
+                        self->#fail(p.pos, "'#' cannot be declared on parameter '#{p.name}': type #{type_str(self->types[0:self->type_cnt], pt)} holds no mutable reference in any instance of this module")
+                        return dummy_sig()
+                    }
                     hash = false
                     hd[j] = true
                 } else {
@@ -410,6 +419,7 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
             is_opaque: nt.is_opaque,
             is_sealed: nt.is_sealed,
             base_id: base_id,
+            assume: nt.assume,
             has_refined_decl: true,
             refined_decl: d,
             fields: nt.fields,
@@ -439,6 +449,7 @@ fn Checker.#resolve_fn_shapes(decls: ast.FnShapeDecl[], defer: bool) {
             is_opaque: nt.is_opaque,
             is_sealed: nt.is_sealed,
             base_id: nt.base_id,
+            assume: nt.assume,
             has_refined_decl: nt.has_refined_decl,
             refined_decl: nt.refined_decl,
             fields: nt.fields,
@@ -486,6 +497,7 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
             is_opaque: nt.is_opaque,
             is_sealed: nt.is_sealed,
             base_id: nt.base_id,
+            assume: nt.assume,
             has_refined_decl: nt.has_refined_decl,
             refined_decl: nt.refined_decl,
             fields: flist[0:d.fields.len()],
@@ -537,6 +549,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 is_opaque: nt.is_opaque,
                 is_sealed: nt.is_sealed,
                 base_id: nt.base_id,
+                assume: nt.assume,
                 has_refined_decl: nt.has_refined_decl,
                 refined_decl: nt.refined_decl,
                 fields: nt.fields,
@@ -578,6 +591,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 is_opaque: nt.is_opaque,
                 is_sealed: nt.is_sealed,
                 base_id: nt.base_id,
+                assume: nt.assume,
                 has_refined_decl: nt.has_refined_decl,
                 refined_decl: nt.refined_decl,
                 fields: nt.fields,
@@ -692,7 +706,7 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
         self->allow_result = false
         self->self_type = value_type(self->types[tid].base_id)
 
-        let er: ExprRes = self->#check_expr_expected(d.cond, true, bool_t)
+        let er: ExprRes = self->#check_operand(d.cond, true, bool_t)
 
         self->in_contract = false
         self->allow_self = false
@@ -749,7 +763,7 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
     let bool_t: Type = value_type(self->bool_id)
     for cl in contracts {
         self->allow_result = cl.is_ensures
-        let er: ExprRes = self->#check_expr_expected(cl.cond, true, bool_t)
+        let er: ExprRes = self->#check_operand(cl.cond, true, bool_t)
         if self->has_err {
             break
         }
@@ -1204,6 +1218,8 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         }
         let fsd_blocked: text = self->#when_blocked(fsd.when_unmut)
         if self->has_err { return }
+        self->#check_when_hash(fsd.sig, sig, fsd.when_unmut)
+        if self->has_err { return }
         let dummy_f: FuncInfo = dummy_func_info()
         let fid: i64 = self->#add_func(FuncInfo {
             id: -1,
@@ -1340,6 +1356,8 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     cname = "batt_m_#{mod_ast.name}_fn_#{fd.name}"
                 }
                 let fd_blocked: text = self->#when_blocked(fd.when_unmut)
+                if self->has_err { return }
+                self->#check_when_hash(fd.sig, sig, fd.when_unmut)
                 if self->has_err { return }
                 let dummy_f: FuncInfo = dummy_func_info()
                 let fid: i64 = self->#add_func(FuncInfo {
@@ -1722,9 +1740,149 @@ fn when_names_equal(a: ast.WhenUnmut[], b: ast.WhenUnmut[]) -> bool {
     return true
 }
 
+// The type id a type parameter stands for. In a generic check instance it is a
+// refined view of the real type that carries the assumed mutability.
+fn Checker.#bind_type_id(pos: diag.Pos, b: loader.TypeParamBind) -> i64 or none {
+    let base = self->#lookup_type_in_canon(pos, b.target_mod, b.target_type.name) else {
+        return none
+    }
+    if b.assume == loader.Assume.None {
+        return base
+    }
+    let mut assume: TypeAssume = TypeAssume.Unmut
+    if b.assume == loader.Assume.Mut {
+        assume = TypeAssume.Mut
+    }
+    if b.assume_ref {
+        assume = TypeAssume.UnmutRef
+        if b.assume == loader.Assume.Mut {
+            assume = TypeAssume.MutRef
+        }
+    }
+    for nt in self->types[0:self->type_cnt] {
+        if nt.assume == assume && nt.base_id == base && nt.name.eq(b.assume_param) {
+            return nt.id
+        }
+    }
+    let e: NamedType = dummy_named_type()
+    return self->#add_type(NamedType {
+        id: -1,
+        name: b.assume_param,
+        module_name: "",
+        cname: "",
+        slice_key: "",
+        kind: TypeKind.Refined,
+        is_opaque: false,
+        is_sealed: false,
+        base_id: base,
+        assume: assume,
+        has_refined_decl: false,
+        refined_decl: e.refined_decl,
+        fields: e.fields,
+        enum_values: e.enum_values,
+        variants: e.variants,
+        ops: e.ops,
+        fn_sig: e.fn_sig,
+    })
+}
+
+// Whether every type parameter that may hold mutable references is assumed to.
+// What holds none here holds none in any instance.
+fn Checker.#in_most_mut_instance() -> bool {
+    if self->cur_mod_idx < 0 {
+        return false
+    }
+    let m: loader.Module = self->modules[self->cur_mod_idx].mod_ast
+    if m.type_binds.is_empty() {
+        return false
+    }
+    for b in m.type_binds {
+        if b.assume == loader.Assume.None {
+            return false
+        }
+        let t = self->#bind_type(b) else {
+            return false
+        }
+        if type_contains_mut_ref(self->types[0:self->type_cnt], t) {
+            continue
+        }
+        for tp in m.header.type_params {
+            if tp.name.eq(b.param_name) && !tp.unmut {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+// '#v: T' in a function usable only when T is unmut says nothing, like '#n: i64'.
+fn Checker.#check_when_hash(sig: ast.Signature, rsig: ResolvedSig, ws: ast.WhenUnmut[]) {
+    if ws.is_empty() || !self->#in_most_mut_instance() {
+        return
+    }
+    // Look at the signature with the named parameters assumed to be unmut.
+    let ids: mut i64[] = new [; ws.len()]
+    let olds: mut TypeAssume[] = new [; ws.len()]
+    let mut names: text = ""
+    for i, w in ws {
+        if i > 0 {
+            names = "#{names}, "
+        }
+        names = "#{names}#{w.name}"
+        for b in self->modules[self->cur_mod_idx].mod_ast.type_binds {
+            if b.param_name.eq(w.name) && b.assume == loader.Assume.Mut && ids.len() < ws.len() {
+                let tid = self->#bind_type_id(b.pos, b) else { return }
+                ids.#push(tid)
+                olds.#push(self->types[tid].assume)
+            }
+        }
+    }
+    for tid in ids {
+        let mut unmut: TypeAssume = TypeAssume.Unmut
+        if self->types[tid].assume == TypeAssume.MutRef || self->types[tid].assume == TypeAssume.UnmutRef {
+            unmut = TypeAssume.UnmutRef
+        }
+        self->#set_type_assume(tid, unmut)
+    }
+    for j, p in sig.pure_params {
+        if rsig.pure_hash[j] && !type_contains_mut_ref(self->types[0:self->type_cnt], rsig.pure_params[j]) {
+            self->#fail(p.pos, "'#' cannot be declared on parameter '#{p.name}': type #{type_str(self->types[0:self->type_cnt], rsig.pure_params[j])} holds no mutable reference under 'when unmut #{names}'")
+            break
+        }
+    }
+    for i, tid in ids {
+        self->#set_type_assume(tid, olds[i])
+    }
+}
+
+fn Checker.#set_type_assume(tid: i64, assume: TypeAssume)
+    requires tid >= 0 && tid < self->type_cnt
+{
+    let nt: NamedType = self->types[tid]
+    self->types[tid] = NamedType {
+        id: nt.id,
+        name: nt.name,
+        module_name: nt.module_name,
+        cname: nt.cname,
+        slice_key: nt.slice_key,
+        kind: nt.kind,
+        is_opaque: nt.is_opaque,
+        is_sealed: nt.is_sealed,
+        base_id: nt.base_id,
+        assume: assume,
+        has_refined_decl: nt.has_refined_decl,
+        refined_decl: nt.refined_decl,
+        fields: nt.fields,
+        enum_values: nt.enum_values,
+        variants: nt.variants,
+        ops: nt.ops,
+        fn_sig: nt.fn_sig,
+    }
+}
+
 // The type a module's type parameter is bound to, or none when it cannot be resolved.
 fn Checker.#bind_type(b: loader.TypeParamBind) -> Type or none {
-    let tid = self->#lookup_type_in_canon(b.pos, b.target_mod, b.target_type.name) else {
+    let tid = self->#bind_type_id(b.pos, b) else {
         return none
     }
     return Type {
@@ -1813,7 +1971,9 @@ fn Checker.#check_func_usable(pos: diag.Pos, fid: i64) {
     for m in self->modules[0:self->mod_cnt] {
         if m.name.eq(fi.module_name) {
             for b in m.mod_ast.type_binds {
-                if b.param_name.eq(fi.blocked_by) {
+                // In a check instance the parameter is only assumed to; its real
+                // argument would mislead.
+                if b.param_name.eq(fi.blocked_by) && b.assume == loader.Assume.None {
                     targ = "#{fi.blocked_by} = #{loader.mangle_type_name(b)}"
                 }
             }
