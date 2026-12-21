@@ -1,0 +1,89 @@
+// The position a runtime check reports is the line of the statement, however long
+// the generated C for that statement is.
+struct Rec {
+    alpha_long_field_name: i64,
+    beta_long_field_name: i64,
+    gamma_long_field_name: i64,
+    delta_long_field_name: i64,
+}
+
+enum Res {
+    Got(Rec),
+    Empty,
+}
+
+struct Doc {
+    body: text,
+    size: i64,
+}
+
+fn build(xs: i64[], i: i64) -> Rec {
+    return Rec { alpha_long_field_name: 1, beta_long_field_name: 2, gamma_long_field_name: 3, delta_long_field_name: xs[i] }
+}
+
+fn build_opt(xs: i64[], i: i64) -> Rec or none {
+    return Rec { alpha_long_field_name: 1, beta_long_field_name: 2, gamma_long_field_name: 3, delta_long_field_name: xs[i] }
+}
+
+fn build_variant(xs: i64[], i: i64) -> Res {
+    return Res.Got(Rec { alpha_long_field_name: 1, beta_long_field_name: 2, gamma_long_field_name: 3, delta_long_field_name: xs[i] })
+}
+
+fn build_lines(xs: i64[], i: i64) -> Rec {
+    return Rec {
+        alpha_long_field_name: 1,
+        beta_long_field_name: 2,
+        gamma_long_field_name: 3,
+        delta_long_field_name: xs[i],
+    }
+}
+
+fn build_div(n: i64, d: i64) -> Rec {
+    return Rec { alpha_long_field_name: 1, beta_long_field_name: 2, gamma_long_field_name: 3, delta_long_field_name: n / d }
+}
+
+fn build_text(xs: i64[], i: i64) -> Doc {
+    return Doc { body: """
+        first
+        second
+        third
+        """, size: xs[i] }
+}
+
+fn build_interp(xs: i64[], i: i64) -> text {
+    return """
+        first
+        second
+        #{xs[i]}
+        """
+}
+
+trap "line: struct literal", "lines.test.bt:21: slice index out of bounds" {
+    let _ = build(new [1], 5)
+}
+
+trap "line: optional struct literal", "lines.test.bt:25: slice index out of bounds" {
+    if let _ = build_opt(new [1], 5) {
+        return
+    }
+}
+
+trap "line: struct literal in a variant", "lines.test.bt:29: slice index out of bounds" {
+    let _ = build_variant(new [1], 5)
+}
+
+trap "line: struct literal over several lines", "lines.test.bt:33: slice index out of bounds" {
+    let _ = build_lines(new [1], 5)
+}
+
+trap "line: division in a struct literal", "lines.test.bt:42: division by zero" {
+    let _ = build_div(1, 0)
+}
+
+trap "line: multi-line text", "lines.test.bt:46: slice index out of bounds" {
+    let _ = build_text(new [1], 5)
+}
+
+trap "line: multi-line template", "lines.test.bt:54: slice index out of bounds" {
+    let _ = build_interp(new [1], 5)
+}
