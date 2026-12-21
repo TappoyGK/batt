@@ -159,6 +159,7 @@ struct batt_m_batt_lang__checker_ASite {
 };
 struct batt_m_batt_lang__checker_AHash {
     batt_m_util__diag_Pos pos;
+    bool is_self;
     batt_text name;
     batt_text msg;
     batt_text recur;
@@ -8236,7 +8237,7 @@ static void batt_m_batt_lang__checker_Checker_an_report(batt_arena *arena, batt_
                 batt_m_batt_lang__checker_Checker_fail(arena, self, pos, msg);
                 return;
             }
-            batt_text name = BATT_TEXT("");
+            batt_text name = self_name;
             if (i != self->an_self_origin) {
                 name = _batt_slice_get_text(names, i, __FILE__, __LINE__);
             }
@@ -8246,6 +8247,7 @@ static void batt_m_batt_lang__checker_Checker_an_report(batt_arena *arena, batt_
             };
             batt_m_batt_lang__checker_Checker_an_note_generic(arena, self, (batt_m_batt_lang__checker_AHash){
                 .pos = pos,
+                .is_self = (i == self->an_self_origin),
                 .name = name,
                 .msg = msg,
                 .recur = recur,
@@ -8279,6 +8281,7 @@ static void batt_m_batt_lang__checker_Checker_an_note_generic(batt_arena *arena,
                 }
                 _batt_mut_slice_set_m_batt_lang__checker_AHash(self->an_generic, i, (batt_m_batt_lang__checker_AHash){
                     .pos = k.pos,
+                    .is_self = k.is_self,
                     .name = k.name,
                     .msg = k.msg,
                     .recur = k.recur,
@@ -8370,8 +8373,8 @@ static void batt_m_batt_lang__checker_Checker_an_report_generic(batt_arena *aren
                 unmut = batt_text_join(arena, (const batt_text[]){ names, BATT_TEXT(" are unmut") }, 2);
                 needed = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("any of "), plain, BATT_TEXT(" holds mutable references") }, 3);
             }
-            if (batt_text_is_empty(h.name)) {
-                batt_m_batt_lang__checker_Checker_fail(arena, self, h.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'#' on this method is never used when "), unmut, BATT_TEXT(": the body then only reads 'self' (it is needed when "), needed, BATT_TEXT("; declare the method with 'when unmut "), plain, BATT_TEXT("' and without '#'"), h.recur, BATT_TEXT(")") }, 9));
+            if (h.is_self) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, h.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'#' on method '"), h.name, BATT_TEXT("' is never used when "), unmut, BATT_TEXT(": the body then only reads 'self' (it is needed when "), needed, BATT_TEXT("; declare the method with 'when unmut "), plain, BATT_TEXT("' and without '#'"), h.recur, BATT_TEXT(")") }, 11));
             } else {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, h.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'#' on parameter '"), h.name, BATT_TEXT("' is never used when "), unmut, BATT_TEXT(": the body then only reads '"), h.name, BATT_TEXT("' (it is needed when "), needed, BATT_TEXT("; declare the function with 'when unmut "), plain, BATT_TEXT("' and take '"), h.name, BATT_TEXT("' as read-only, without '#'"), h.recur, BATT_TEXT(")") }, 15));
             }

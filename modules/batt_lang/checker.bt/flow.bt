@@ -51,7 +51,8 @@ struct ASite {
 // allows; the cases that do use it decide which correction the error suggests.
 struct AHash {
     pos: diag.Pos,
-    name: text, // the parameter, "" for a method's 'self'
+    is_self: bool, // the '#' of a method
+    name: text, // the parameter, or the method
     msg: text, // the plain message, for a '#' no case uses
     recur: text,
     cases: ACase[],
@@ -842,12 +843,12 @@ fn Checker.#an_report(names: text[], poss: diag.Pos[], is_value: bool[], self_na
             self->#fail(pos, msg)
             return
         }
-        let mut name: text = ""
+        let mut name: text = self_name
         if i != self->an_self_origin {
             name = names[i]
         }
         let this_case: ACase = ACase { binds: self->modules[self->cur_mod_idx].mod_ast.type_binds, used: self->an_used[i] }
-        self->#an_note_generic(AHash { pos: pos, name: name, msg: msg, recur: recur, cases: new [this_case] })
+        self->#an_note_generic(AHash { pos: pos, is_self: i == self->an_self_origin, name: name, msg: msg, recur: recur, cases: new [this_case] })
     }
 }
 
@@ -861,7 +862,7 @@ fn Checker.#an_note_generic(h: AHash) {
             for c in h.cases {
                 cases.#push(c)
             }
-            self->an_generic[i] = AHash { pos: k.pos, name: k.name, msg: k.msg, recur: k.recur, cases: cases }
+            self->an_generic[i] = AHash { pos: k.pos, is_self: k.is_self, name: k.name, msg: k.msg, recur: k.recur, cases: cases }
             return
         }
     }
@@ -932,8 +933,8 @@ fn Checker.#an_report_generic() {
             unmut = "#{names} are unmut"
             needed = "any of #{plain} holds mutable references"
         }
-        if h.name.is_empty() {
-            self->#fail(h.pos, "'#' on this method is never used when #{unmut}: the body then only reads 'self' (it is needed when #{needed}; declare the method with 'when unmut #{plain}' and without '#'#{h.recur})")
+        if h.is_self {
+            self->#fail(h.pos, "'#' on method '#{h.name}' is never used when #{unmut}: the body then only reads 'self' (it is needed when #{needed}; declare the method with 'when unmut #{plain}' and without '#'#{h.recur})")
         } else {
             self->#fail(h.pos, "'#' on parameter '#{h.name}' is never used when #{unmut}: the body then only reads '#{h.name}' (it is needed when #{needed}; declare the function with 'when unmut #{plain}' and take '#{h.name}' as read-only, without '#'#{h.recur})")
         }
