@@ -1414,17 +1414,17 @@ fn Emitter.#emit_contract_list(#b: mut sb.StrBuf*, contracts: ast.ContractClause
             self->cur_indent = saved_ind
             let saved_pos: diag.Pos = self->cur_pos
             self->cur_pos = cl.pos
-            if at_call_site {
-                // The wrapper reports the caller's line, passed in as an argument.
-                self->cur_pos = no_pos()
-            }
             let mut kind_s: text = "requires"
             if want_ensures { kind_s = "ensures" }
             if at_call_site {
+                // An unmet clause reports the caller's line, passed in as an argument.
+                // A check that fails inside the clause reports the clause.
                 self->#flush_pre_stmts(#b)
+                self->mark_pos(#b, cl.pos)
                 b->#push_text("#{indent}_BATT_CONTRACT_AT(#{cond.code}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
                 b->#push_line("\", _batt_file, _batt_line);")
+                push_synthetic_line(#b, self->emit_lines, "<batt generated>")
             } else if self->in_no_contracts_guard {
                 self->#flush_pre_stmts(#b)
                 push_line_directive(#b, self->emit_lines, cl.pos.file, cl.pos.line)

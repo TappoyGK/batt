@@ -321,3 +321,41 @@ trap "line: store refined", "lines.test.bt:233: slice index out of bounds" {
 trap "line: in anon", "lines.test.bt:243: slice index out of bounds" {
     let _ = in_anon(new [1], 5)
 }
+
+// Contracts: a check that fails inside a clause reports the clause, an unmet
+// 'requires' reports the caller.
+fn needs(xs: i64[], i: i64) -> i64
+    requires i >= 0
+    requires xs[i] > 0
+{
+    return 1
+}
+
+fn needs_or(xs: i64[], i: i64) -> i64
+    requires i >= 0
+    requires (find(xs, 9) or xs[i]) > 0
+{
+    return 1
+}
+
+trap "line: check inside requires", "lines.test.bt:329: slice index out of bounds" {
+    let _ = needs(new [1], 5)
+}
+
+trap "line: check inside requires with or", "lines.test.bt:336: slice index out of bounds" {
+    let _ = needs_or(new [1], 5)
+}
+
+trap "line: unmet requires", "lines.test.bt:350: requires failed: needs" {
+    let _ = needs(new [0], 0)
+}
+
+trap "line: check inside requires through a function value", "lines.test.bt:329: slice index out of bounds" {
+    let f: Pick = needs
+    let _ = f(new [1], 5)
+}
+
+trap "line: unmet requires through a function value", "lines.test.bt:327: requires failed: needs" {
+    let f: Pick = needs
+    let _ = f(new [0], 0)
+}

@@ -814,12 +814,16 @@ fn Emitter.#emit_fnval_ref(fid: i64) -> text
     let arg_names: text = format_arg_names(fi.decl.sig, "arena")
     let ret_ct: text = c_resolved_return_type(self->prog.types, fi.sig)
     self->anon_fns->#push_line("static #{ret_ct} #{sym}(#{fp.params_str}) {")
+    // The caller of a function value is unknown here, so an unmet contract reports
+    // the function itself.
+    self->mark_pos(#self->anon_fns, fi.decl.pos)
     if !fi.sig.has_return {
         self->anon_fns->#push_line("    _batt_call_fn_#{fi.cname}(#{arg_names}, __FILE__, __LINE__);")
     } else {
         self->anon_fns->#push_line("    return _batt_call_fn_#{fi.cname}(#{arg_names}, __FILE__, __LINE__);")
     }
     self->anon_fns->#push_line("}\n")
+    push_synthetic_line(#self->anon_fns, self->emit_lines, "<batt generated>")
     return sym
 }
 
