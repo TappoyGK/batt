@@ -50,6 +50,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         cur_indent: "    ",
         pre_stmts: sb.make(),
         in_no_contracts_guard: false,
+        cur_pos: no_pos(),
     }
 }
 

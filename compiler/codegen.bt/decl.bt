@@ -65,6 +65,7 @@ struct Emitter {
     cur_indent: text,
     pre_stmts: mut sb.StrBuf*,
     in_no_contracts_guard: bool,
+    cur_pos: diag.Pos, // the statement or clause being emitted
 }
 
 fn void_t() -> checker.Type {
@@ -325,11 +326,42 @@ fn type_helper_key(types: checker.NamedType[], t: checker.Type) -> text {
     return sk
 }
 
+// A position that emits no '#line' (code without a source line of its own).
+fn no_pos() -> diag.Pos {
+    return diag.Pos { file: "", line: 0, col: 0 }
+}
+
+// Makes the next C line report 'pos'. A statement that becomes several C lines
+// needs this before each line that holds a runtime check.
+fn Emitter.mark_pos(#b: mut sb.StrBuf*, pos: diag.Pos) {
+    push_line_directive(#b, self->emit_lines, pos.file, pos.line)
+}
+
+// Writes the hoisted statements. With '#line', each of their lines and the line
+// after them report the statement being emitted.
 fn Emitter.#flush_pre_stmts(#b: mut sb.StrBuf*) {
-    if self->pre_stmts->len() > 0 {
-        b->#push_text(self->pre_stmts->to_text())
-        self->pre_stmts = sb.make()
+    if self->pre_stmts->len() == 0 {
+        return
     }
+    let code: text = self->pre_stmts->to_text()
+    self->pre_stmts = sb.make()
+    if !self->emit_lines {
+        b->#push_text(code)
+        return
+    }
+    let mut start: i64 = 0
+    while start < code.len() {
+        let mut end: i64 = code.len()
+        if let off = code[start:].index_byte('\n') {
+            end = start + off + 1
+        }
+        if code.byte(start) != '#' {
+            self->mark_pos(#b, self->cur_pos)
+        }
+        b->#push_text(code[start:end])
+        start = end
+    }
+    self->mark_pos(#b, self->cur_pos)
 }
 
 fn Emitter.#register_opt_helper(t: checker.Type) -> text {
@@ -1272,6 +1304,8 @@ fn Emitter.#emit_refined_pred(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     self->refined_self_type = val_t(nt.base_id)
     let cond: EmittedExpr = self->#emit_expr(nt.refined_decl.cond)
     self->in_refined_pred = false
+    let saved_pos: diag.Pos = self->cur_pos
+    self->cur_pos = nt.refined_decl.pos
 
     if self->prog.types[nt.base_id].kind == checker.TypeKind.Refined {
         b->#push_line("    if (!_batt_pred_#{self->prog.types[nt.base_id].slice_key}(self)) { return false; }")
@@ -1280,6 +1314,8 @@ fn Emitter.#emit_refined_pred(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     self->cur_indent = saved_ind
     self->pre_stmts = saved_pre
     self->match_seq = saved_seq
+    self->cur_pos = saved_pos
+    self->mark_pos(#b, nt.refined_decl.pos)
     b->#push_line("""
             return #{cond.code};
         }
@@ -1376,13 +1412,19 @@ fn Emitter.#emit_contract_list(#b: mut sb.StrBuf*, contracts: ast.ContractClause
             self->cur_indent = indent
             let cond: EmittedExpr = self->#emit_expr(cl.cond)
             self->cur_indent = saved_ind
+            let saved_pos: diag.Pos = self->cur_pos
+            self->cur_pos = cl.pos
             let mut kind_s: text = "requires"
             if want_ensures { kind_s = "ensures" }
             if at_call_site {
+                // An unmet clause reports the caller's line, passed in as an argument.
+                // A check that fails inside the clause reports the clause.
                 self->#flush_pre_stmts(#b)
+                self->mark_pos(#b, cl.pos)
                 b->#push_text("#{indent}_BATT_CONTRACT_AT(#{cond.code}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
                 b->#push_line("\", _batt_file, _batt_line);")
+                push_synthetic_line(#b, self->emit_lines, "<batt generated>")
             } else if self->in_no_contracts_guard {
                 self->#flush_pre_stmts(#b)
                 push_line_directive(#b, self->emit_lines, cl.pos.file, cl.pos.line)
@@ -1398,6 +1440,7 @@ fn Emitter.#emit_contract_list(#b: mut sb.StrBuf*, contracts: ast.ContractClause
                 b->#push_line("\");")
                 b->#push_line("#endif")
             }
+            self->cur_pos = saved_pos
         }
     }
 }

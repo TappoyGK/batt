@@ -295,11 +295,37 @@ batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_empty_manifest(ba
     batt_slice_text empty_s = _batt_as_ro_slice_text(_batt_new_slice_empty_text(arena));
     batt_slice_m_batt_lang__manifest_DepEntry empty_d = _batt_as_ro_slice_m_batt_lang__manifest_DepEntry(_batt_new_slice_empty_m_batt_lang__manifest_DepEntry(arena));
     batt_slice_m_batt_lang__manifest_OsBuildEntry empty_o = _batt_as_ro_slice_m_batt_lang__manifest_OsBuildEntry(_batt_new_slice_empty_m_batt_lang__manifest_OsBuildEntry(arena));
-    return (batt_m_batt_lang__manifest_Manifest){ .dir = BATT_TEXT(""), .name = BATT_TEXT(""), .version = BATT_TEXT(""), .kind = ((batt_m_batt_lang__manifest_PackageKind){ .tag = batt_m_batt_lang__manifest_PackageKind_tag_Lib }), .entry_file = BATT_TEXT(""), .platform_name = BATT_TEXT(""), .def_file = BATT_TEXT(""), .impl_files = empty_s, .mock_files = empty_s, .deps = empty_d, .build = batt_m_batt_lang__manifest_fn_empty_build_config(arena), .build_os = empty_o };
+    return (batt_m_batt_lang__manifest_Manifest){
+        .dir = BATT_TEXT(""),
+        .name = BATT_TEXT(""),
+        .version = BATT_TEXT(""),
+        .kind = ((batt_m_batt_lang__manifest_PackageKind){ .tag = batt_m_batt_lang__manifest_PackageKind_tag_Lib }),
+        .entry_file = BATT_TEXT(""),
+        .platform_name = BATT_TEXT(""),
+        .def_file = BATT_TEXT(""),
+        .impl_files = empty_s,
+        .mock_files = empty_s,
+        .deps = empty_d,
+        .build = batt_m_batt_lang__manifest_fn_empty_build_config(arena),
+        .build_os = empty_o,
+    };
 }
 
 batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_with_dir(batt_arena *, batt_m_batt_lang__manifest_Manifest m, batt_text dir) {
-    return (batt_m_batt_lang__manifest_Manifest){ .dir = dir, .name = m.name, .version = m.version, .kind = m.kind, .entry_file = m.entry_file, .platform_name = m.platform_name, .def_file = m.def_file, .impl_files = m.impl_files, .mock_files = m.mock_files, .deps = m.deps, .build = m.build, .build_os = m.build_os };
+    return (batt_m_batt_lang__manifest_Manifest){
+        .dir = dir,
+        .name = m.name,
+        .version = m.version,
+        .kind = m.kind,
+        .entry_file = m.entry_file,
+        .platform_name = m.platform_name,
+        .def_file = m.def_file,
+        .impl_files = m.impl_files,
+        .mock_files = m.mock_files,
+        .deps = m.deps,
+        .build = m.build,
+        .build_os = m.build_os,
+    };
 }
 
 batt_m_batt_lang__manifest_ManifestResult batt_m_batt_lang__manifest_parse_manifest(batt_arena *arena, batt_text filename, batt_text content) {
@@ -457,7 +483,10 @@ batt_m_batt_lang__manifest_ManifestResult batt_m_batt_lang__manifest_parse_manif
                         os_entries = ne;
                     }
                     found = (int64_t)os_entries->len;
-                    _batt_mut_slice_push_m_batt_lang__manifest_OsBuildEntry(os_entries, (batt_m_batt_lang__manifest_OsBuildEntry){ .os_name = os_key, .config = batt_m_batt_lang__manifest_fn_empty_build_config(arena) }, __FILE__, __LINE__);
+                    _batt_mut_slice_push_m_batt_lang__manifest_OsBuildEntry(os_entries, (batt_m_batt_lang__manifest_OsBuildEntry){
+                        .os_name = os_key,
+                        .config = batt_m_batt_lang__manifest_fn_empty_build_config(arena),
+                    }, __FILE__, __LINE__);
                 }
                 batt_m_batt_lang__manifest_BuildConfig cfg = _batt_mut_slice_ptr_m_batt_lang__manifest_OsBuildEntry(os_entries, found, __FILE__, __LINE__)->config;
                 batt_m_util__diag_Diag err = batt_m_batt_lang__manifest_BuildConfig_apply_key(arena, &cfg, filename, e.line, e.key, e.value);
@@ -518,7 +547,25 @@ batt_m_batt_lang__manifest_ManifestResult batt_m_batt_lang__manifest_parse_manif
     } else {
         return (batt_m_batt_lang__manifest_ManifestResult){ .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, INT64_C(0), INT64_C(0), __FILE__, __LINE__), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("invalid package.kind '"), kind_str, BATT_TEXT("' (expected 'app', 'lib', 'platform', or 'effect')") }, 3)) } };
     }
-    return (batt_m_batt_lang__manifest_ManifestResult){ .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Ok, .data = { .Ok = (batt_m_batt_lang__manifest_Manifest){ .dir = BATT_TEXT(""), .name = name, .version = version, .kind = kind, .entry_file = entry_file, .platform_name = platform_name, .def_file = def_file, .impl_files = impl_files, .mock_files = mock_files, .deps = _batt_as_ro_slice_m_batt_lang__manifest_DepEntry(deps), .build = build, .build_os = _batt_as_ro_slice_m_batt_lang__manifest_OsBuildEntry(os_entries) } } };
+    return (batt_m_batt_lang__manifest_ManifestResult){
+        .tag = batt_m_batt_lang__manifest_ManifestResult_tag_Ok,
+        .data = {
+            .Ok = (batt_m_batt_lang__manifest_Manifest){
+                .dir = BATT_TEXT(""),
+                .name = name,
+                .version = version,
+                .kind = kind,
+                .entry_file = entry_file,
+                .platform_name = platform_name,
+                .def_file = def_file,
+                .impl_files = impl_files,
+                .mock_files = mock_files,
+                .deps = _batt_as_ro_slice_m_batt_lang__manifest_DepEntry(deps),
+                .build = build,
+                .build_os = _batt_as_ro_slice_m_batt_lang__manifest_OsBuildEntry(os_entries),
+            },
+        },
+    };
 }
 
 batt_m_batt_lang__manifest_GraphResult batt_m_batt_lang__manifest_build_graph(batt_arena *arena, batt_m_batt_lang__manifest_Manifest root, batt_slice_m_batt_lang__manifest_Manifest pkgs) {
@@ -557,7 +604,17 @@ batt_m_batt_lang__manifest_GraphResult batt_m_batt_lang__manifest_build_graph(ba
         }
         case batt_m_batt_lang__manifest_PackageKind_tag_Lib:
         case batt_m_batt_lang__manifest_PackageKind_tag_Effect: {
-            return (batt_m_batt_lang__manifest_GraphResult){ .tag = batt_m_batt_lang__manifest_GraphResult_tag_Ok, .data = { .Ok = _batt_new_m_batt_lang__manifest_PackageGraph(arena, (batt_m_batt_lang__manifest_PackageGraph){ .root_pkg = root, .has_plat = false, .plat_pkg = batt_m_batt_lang__manifest_empty_manifest(arena), .pkgs = pkgs }) } };
+            return (batt_m_batt_lang__manifest_GraphResult){
+                .tag = batt_m_batt_lang__manifest_GraphResult_tag_Ok,
+                .data = {
+                    .Ok = _batt_new_m_batt_lang__manifest_PackageGraph(arena, (batt_m_batt_lang__manifest_PackageGraph){
+                        .root_pkg = root,
+                        .has_plat = false,
+                        .plat_pkg = batt_m_batt_lang__manifest_empty_manifest(arena),
+                        .pkgs = pkgs,
+                    }),
+                },
+            };
         }
         }
     }

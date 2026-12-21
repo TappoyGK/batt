@@ -142,10 +142,76 @@ fn has_inner_newline(s: text) -> bool {
     return s.len() > 1 && s[:s.len() - 1].contains("\n")
 }
 
-fn emit_c_text_lit(s: text, base_indent: text) -> text {
+// Whether an expression may be laid out over several C lines. With '#line' (build,
+// run, test) a statement stays on one line: the runtime checks report '__LINE__',
+// which counts on from the '#line' of the statement and would point past it.
+fn Emitter.wraps_exprs() -> bool {
+    return !self->emit_lines
+}
+
+// A tagged enum value with a payload. When the payload spans lines, the
+// initializer is written one member per line as well.
+fn Emitter.variant_lit(cname: text, vname: text, payload: text) -> text {
+    if !payload.contains("\n") {
+        return "(#{cname}){ .tag = #{cname}_tag_#{vname}, .data = { .#{vname} = #{payload} } }"
+    }
+    let ind: text = self->cur_indent
+    return "(#{cname}){\n#{ind}    .tag = #{cname}_tag_#{vname},\n#{ind}    .data = {\n#{ind}        .#{vname} = #{indent_continuation(payload, "        ")},\n#{ind}    },\n#{ind}}"
+}
+
+// An array compound literal. Elements that span lines are written one per line.
+fn Emitter.array_lit(ct: text, items: text[]) -> text {
+    let b: mut sb.StrBuf* = sb.make()
+    let ind: text = self->cur_indent
+    let mut has_nl: bool = false
+    for it in items {
+        if it.contains("\n") {
+            has_nl = true
+        }
+    }
+    if has_nl {
+        b->#push_text("(#{ct}){\n")
+        for it in items {
+            b->#push_text("#{ind}    #{indent_continuation(it, "    ")},\n")
+        }
+        b->#push_text("#{ind}}")
+        return b->to_text()
+    }
+    b->#push_text("(#{ct}){ ")
+    for i, it in items {
+        if i > 0 { b->#push_text(", ") }
+        b->#push_text(it)
+    }
+    b->#push_text(" }")
+    return b->to_text()
+}
+
+// A struct literal longer than this is written one field per line.
+fn struct_lit_inline_max() -> i64 {
+    return 80
+}
+
+// Adds 'extra' after every line break of 'code', so a multi-line value keeps its
+// shape when placed one level deeper.
+fn indent_continuation(code: text, extra: text) -> text {
+    if !code.contains("\n") {
+        return code
+    }
+    let b: mut sb.StrBuf* = sb.with_cap(code.len() + 32)
+    for ch in code {
+        b->#push_byte(ch)
+        if ch == '\n' {
+            b->#push_text(extra)
+        }
+    }
+    return b->to_text()
+}
+
+fn Emitter.text_lit(s: text) -> text {
+    let base_indent: text = self->cur_indent
     let n: i64 = s.len()
     let b: mut sb.StrBuf* = sb.with_cap(n + 32)
-    if !has_inner_newline(s) {
+    if !self->wraps_exprs() || !has_inner_newline(s) {
         b->#push_text("BATT_TEXT(\"")
         b->#push_c_escaped(s)
         b->#push_text("\")")
@@ -227,7 +293,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             return eexpr("false", val_t(0))
         }
         ast.Expr.String(e) => {
-            return eexpr(emit_c_text_lit(e.value, self->cur_indent), val_t(3))
+            return eexpr(self->text_lit(e.value), val_t(3))
         }
         ast.Expr.NoneLit(_) => {
             return eexpr("", void_t())
@@ -264,7 +330,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
         ast.Expr.Interp(e) => {
             let mut is_ml: bool = false
             for part in e.parts {
-                if has_inner_newline(part) {
+                if self->wraps_exprs() && has_inner_newline(part) {
                     is_ml = true
                     break
                 }
@@ -279,7 +345,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             let mut cnt: i64 = 0
             for i, part in e.parts {
                 if !part.is_empty() {
-                    items[cnt] = emit_c_text_lit(part, self->cur_indent)
+                    items[cnt] = self->text_lit(part)
                     cnt = cnt + 1
                 }
                 if i < e.exprs.len() {
@@ -310,9 +376,9 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                             let mfi: checker.FuncInfo = self->prog.funcs[op.func_id]
                             let ct: text = c_resolved_type(self->prog.types, val_t(u))
                             if func_needs_wrapper(self->prog, mfi) {
-                                items[cnt] = "_batt_call_fn_#{mfi.cname}(arena, ((const #{ct}[1]){ (#{er.code}) }), __FILE__, __LINE__)"
+                                items[cnt] = "_batt_call_fn_#{mfi.cname}(arena, (#{self->array_lit("const #{ct}[1]", new ["(#{er.code})"])}), __FILE__, __LINE__)"
                             } else {
-                                items[cnt] = "#{mfi.cname}(arena, ((const #{ct}[1]){ (#{er.code}) }))"
+                                items[cnt] = "#{mfi.cname}(arena, (#{self->array_lit("const #{ct}[1]", new ["(#{er.code})"])}))"
                             }
                         }
                     }
@@ -522,11 +588,12 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                     let sk: text = self->prog.types[final_et.type_id].slice_key
                     let elem_ct: text = c_resolved_type(self->prog.types, final_et)
                     let b: mut sb.StrBuf* = sb.make()
-                    b->#push_text("_batt_new_slice_copy_#{sk}(arena, (const #{elem_ct}[]){ #{self->#adapt_slice_ro(first_r.code, first_r.typ, final_et)}")
+                    let items: mut text[] = new [""; e.elems.len()]
+                    items[0] = self->#adapt_slice_ro(first_r.code, first_r.typ, final_et)
                     for i in 1..<e.elems.len() {
-                        b->#push_text(", #{self->#emit_expr_as(new e.elems[i], final_et)}")
+                        items[i] = self->#emit_expr_as(new e.elems[i], final_et)
                     }
-                    b->#push_text(" }, #{e.elems.len()})")
+                    b->#push_text("_batt_new_slice_copy_#{sk}(arena, #{self->array_lit("const #{elem_ct}[]", items)}, #{e.elems.len()})")
                     let mut code: text = b->to_text()
                     let res_t: checker.Type = checker.Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: final_et.type_id }
                     if !is_mut {
@@ -598,13 +665,35 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                 }
                 b->#push_text(", __FILE__, __LINE__)")
             } else {
-                b->#push_text("(#{nt.cname}){ ")
+                let inits: mut text[] = new [""; e.fields.len()]
+                let mut total: i64 = 0
+                let mut has_nl: bool = false
                 for i, finit in e.fields {
-                    if i > 0 { b->#push_text(", ") }
                     let fidx: i64 = find_field_idx(nt, finit.name) or 0
-                    b->#push_text(".#{finit.name} = #{self->#emit_expr_as(finit.value, nt.fields[fidx].typ)}")
+                    let init: text = ".#{finit.name} = #{self->#emit_expr_as(finit.value, nt.fields[fidx].typ)}"
+                    inits[i] = init
+                    total = total + init.len() + 2
+                    if init.contains("\n") {
+                        has_nl = true
+                    }
                 }
-                b->#push_text(" }")
+                if has_nl || (self->wraps_exprs() && total > struct_lit_inline_max()) {
+                    // One field per line, so the generated C stays readable and a
+                    // new field changes one line.
+                    let ind: text = self->cur_indent
+                    b->#push_text("(#{nt.cname}){\n")
+                    for init in inits {
+                        b->#push_text("#{ind}    #{indent_continuation(init, "    ")},\n")
+                    }
+                    b->#push_text("#{ind}}")
+                } else {
+                    b->#push_text("(#{nt.cname}){ ")
+                    for i, init in inits {
+                        if i > 0 { b->#push_text(", ") }
+                        b->#push_text(init)
+                    }
+                    b->#push_text(" }")
+                }
             }
             return eexpr(b->to_text(), val_t(tid))
         }
@@ -725,12 +814,16 @@ fn Emitter.#emit_fnval_ref(fid: i64) -> text
     let arg_names: text = format_arg_names(fi.decl.sig, "arena")
     let ret_ct: text = c_resolved_return_type(self->prog.types, fi.sig)
     self->anon_fns->#push_line("static #{ret_ct} #{sym}(#{fp.params_str}) {")
+    // The caller of a function value is unknown here, so an unmet contract reports
+    // the function itself.
+    self->mark_pos(#self->anon_fns, fi.decl.pos)
     if !fi.sig.has_return {
         self->anon_fns->#push_line("    _batt_call_fn_#{fi.cname}(#{arg_names}, __FILE__, __LINE__);")
     } else {
         self->anon_fns->#push_line("    return _batt_call_fn_#{fi.cname}(#{arg_names}, __FILE__, __LINE__);")
     }
     self->anon_fns->#push_line("}\n")
+    push_synthetic_line(#self->anon_fns, self->emit_lines, "<batt generated>")
     return sym
 }
 
@@ -755,6 +848,7 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     let saved_match_seq: i64 = self->match_seq
     let saved_arena_seq: i64 = self->arena_seq
     let saved_pre_stmts: mut sb.StrBuf* = self->pre_stmts
+    let saved_pos: diag.Pos = self->cur_pos
 
     self->vars = new [; 32]
     self->scope_level = 0
@@ -787,6 +881,7 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     self->match_seq = saved_match_seq
     self->arena_seq = saved_arena_seq
     self->pre_stmts = saved_pre_stmts
+    self->cur_pos = saved_pos
 
     let use_arena: bool = uses_c_ident(body_str, "arena")
     let body_nc: text = strip_contract_lines(body_str)
@@ -1024,7 +1119,7 @@ fn Emitter.#emit_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Emit
     let vidx: i64 = find_variant_idx(nt, vname) or 0
     let pt: checker.Type = nt.variants[vidx].payload
     let arg_code: text = self->#emit_expr_as(call.pure_args[0].expr, pt)
-    return eexpr("(#{nt.cname}){ .tag = #{nt.cname}_tag_#{vname}, .data = { .#{vname} = #{arg_code} } }", val_t(tid))
+    return eexpr(self->variant_lit(nt.cname, vname, arg_code), val_t(tid))
 }
 
 fn Emitter.#emit_fn_value_call(call: ast.CallExpr, callee_code: text, callee_t: checker.Type) -> EmittedExpr {
@@ -1243,7 +1338,7 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                     recv_arg = "&#{recv.code}"
                 } else {
                     let rct: text = c_resolved_type(self->prog.types, val_t(target_tid))
-                    recv_arg = "(const #{rct}[1]){ #{recv.code} }"
+                    recv_arg = self->array_lit("const #{rct}[1]", new [recv.code])
                 }
             }
 

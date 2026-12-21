@@ -154,7 +154,19 @@ batt_m_builder_ParseBuildOptsResult batt_m_builder_parse_build_opts(batt_arena *
             i = batt_add_i64(i, INT64_C(1));
         }
     }
-    return (batt_m_builder_ParseBuildOptsResult){ .tag = batt_m_builder_ParseBuildOptsResult_tag_Ok, .data = { .Ok = (batt_m_builder_BuildOpts){ .target = target, .output = output, .no_contracts = no_contracts, .unchecked = unchecked, .jobs = jobs, .run_args = batt_m_util__list__T_text_List_slice(arena, &rargs) } } };
+    return (batt_m_builder_ParseBuildOptsResult){
+        .tag = batt_m_builder_ParseBuildOptsResult_tag_Ok,
+        .data = {
+            .Ok = (batt_m_builder_BuildOpts){
+                .target = target,
+                .output = output,
+                .no_contracts = no_contracts,
+                .unchecked = unchecked,
+                .jobs = jobs,
+                .run_args = batt_m_util__list__T_text_List_slice(arena, &rargs),
+            },
+        },
+    };
 }
 
 int64_t batt_m_builder_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_proc_Proc *proc, batt_env_Env *env, batt_m_builder_BuildOpts opts, batt_text out_path_in, batt_text tmp_dir) {
@@ -778,7 +790,10 @@ static batt_opt_text batt_m_builder_fn_resolve_cache_dir(batt_arena *arena, batt
 }
 
 static batt_m_builder_CompileQueue * batt_m_builder_fn_make_compile_queue(batt_arena *arena, int64_t pid) {
-    return _batt_new_m_builder_CompileQueue(arena, (batt_m_builder_CompileQueue){ .jobs = _batt_new_slice_cap_m_builder_CompileJob(arena, INT64_C(16), __FILE__, __LINE__), .pid = pid });
+    return _batt_new_m_builder_CompileQueue(arena, (batt_m_builder_CompileQueue){
+        .jobs = _batt_new_slice_cap_m_builder_CompileJob(arena, INT64_C(16), __FILE__, __LINE__),
+        .pid = pid,
+    });
 }
 
 static void batt_m_builder_CompileQueue_push_unique(batt_arena *arena, batt_m_builder_CompileQueue *self, batt_text c_path, batt_text obj_path) {
