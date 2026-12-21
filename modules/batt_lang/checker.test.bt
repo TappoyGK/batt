@@ -2001,6 +2001,50 @@ test "checker: parameter '#' declarations and unused '#'" {
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
         """)
 
+    expect_sys_err("unused_hash_deep_replaced", """
+        platform sys
+        struct Cell { v: i64 }
+        struct D0 { c: mut Cell*, d: mut Cell* }
+        struct D1 { x: D0 }
+        struct D2 { x: D1 }
+        struct D3 { x: D2 }
+        struct D4 { x: D3 }
+        struct D5 { x: D4 }
+        struct D6 { x: D5 }
+        struct D7 { x: D6 }
+        struct D8 { x: D7 }
+        struct D9 { x: D8 }
+        struct D10 { x: D9 }
+        fn f(#o: D10) {
+            let mut copy = o
+            copy.x.x.x.x.x.x.x.x.x.x.c = new Cell { v: 0 }
+            copy.x.x.x.x.x.x.x.x.x.x.c->v = 1
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "'#' on parameter 'o' is never used")
+
+    expect_sys_ok("used_hash_deep_other_side", """
+        platform sys
+        struct Cell { v: i64 }
+        struct D0 { c: mut Cell*, d: mut Cell* }
+        struct D1 { x: D0 }
+        struct D2 { x: D1 }
+        struct D3 { x: D2 }
+        struct D4 { x: D3 }
+        struct D5 { x: D4 }
+        struct D6 { x: D5 }
+        struct D7 { x: D6 }
+        struct D8 { x: D7 }
+        struct D9 { x: D8 }
+        struct D10 { x: D9 }
+        fn f(#o: D10) {
+            let mut copy = o
+            copy.x.x.x.x.x.x.x.x.x.x.c = new Cell { v: 0 }
+            copy.x.x.x.x.x.x.x.x.x.x.d->v = 1
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
     expect_sys_err("unused_hash_after_return", """
         platform sys
         struct Cell { v: i64 }

@@ -265,7 +265,7 @@ fn Checker.av_strip(av: AEntry[], t: Type) -> AEntry[] {
     let mut out: AEntry[] = new []
     for e in av {
         if is_wild(e.path) {
-            out = av_join(out, self->av_expand(t, e.prov, new [], 0))
+            out = av_join(out, self->av_expand(t, e.prov, new []))
             continue
         }
         let pt: Type = self->type_at_path(t, e.path)
@@ -277,12 +277,13 @@ fn Checker.av_strip(av: AEntry[], t: Type) -> AEntry[] {
 }
 
 // One entry (prefix + path, prov) for each part of a value of type t that holds
-// a mutable reference. Deep or recursive values stop at a whole-part entry.
-fn Checker.av_expand(t: Type, prov: i64[], prefix: text[], depth: i64) -> AEntry[] {
+// a mutable reference. A value cannot contain itself (check_value_cycles), so the
+// recursion ends without a depth limit.
+fn Checker.av_expand(t: Type, prov: i64[], prefix: text[]) -> AEntry[] {
     if !type_contains_mut_ref(self->types[0:self->type_cnt], t) {
         return no_av()
     }
-    if t.is_ptr || t.is_slice || t.type_id < 0 || depth >= 8 {
+    if t.is_ptr || t.is_slice || t.type_id < 0 {
         return new [AEntry { path: prefix, prov: prov }]
     }
     let u: i64 = underlying_id(self->types[0:self->type_cnt], t.type_id)
@@ -290,14 +291,14 @@ fn Checker.av_expand(t: Type, prov: i64[], prefix: text[], depth: i64) -> AEntry
     let mut out: AEntry[] = new []
     if nt.kind == TypeKind.Struct {
         for f in nt.fields {
-            out = av_join(out, self->av_expand(f.typ, prov, path_concat(prefix, new [f.name]), depth + 1))
+            out = av_join(out, self->av_expand(f.typ, prov, path_concat(prefix, new [f.name])))
         }
         return out
     }
     if nt.kind == TypeKind.TaggedEnum {
         for v in nt.variants {
             if v.has_payload {
-                out = av_join(out, self->av_expand(v.payload, prov, path_concat(prefix, new [v.name]), depth + 1))
+                out = av_join(out, self->av_expand(v.payload, prov, path_concat(prefix, new [v.name])))
             }
         }
         return out
