@@ -104,7 +104,7 @@ C 標準ヘッダや外部 C ライブラリ（SDL 等）との名前衝突を�
   - 呼び出し側ラッパー（`_batt_call_fn_*`・`_batt_call_*`）および入口関数（`entry fn`）の入口では、`requires` および精緻型仮引数の `where` 述語を検査する（呼び出し元の位置と宣言位置を出力）。
   - 精緻型を期待する位置（`let`・代入・構造体構築・`new`・`return`）では `where` 述語を検査する。
   - `return` の直前では戻り値を一時変数 `_batt_result` に評価し、`ensures` を検査する。エフェクト操作の `ensures` および精緻型戻り値の `where` 述語も呼び出し後に検査する。
-- **ソース位置情報（`#line`）**: `build`・`run` で生成する C23 ソースおよび共通ヘッダには `#line` ディレクティブを出力する（関数の先頭、各文、`requires` / `ensures` / `where` には元の Batt ファイルの位置を、自動生成した補助関数には `<batt generated>`、ランタイムには `<batt runtime>` を出力する）。`emit` の出力には `#line` を入れない。実行時検査は `__LINE__` で位置を示すため、`#line` を出すときは 1 つの式を C でも 1 行に収める。長い構造体リテラルや複数行の文字列を複数行に折り返すのは `emit` の出力だけである。
+- **ソース位置情報（`#line`）**: `build`・`run` で生成する C23 ソースおよび共通ヘッダには `#line` ディレクティブを出力する（関数の先頭、各文、`requires` / `ensures` / `where` には元の Batt ファイルの位置を、自動生成した補助関数には `<batt generated>`、ランタイムには `<batt runtime>` を出力する）。`emit` の出力には `#line` を入れない。実行時検査は `__LINE__` で位置を示すため、`#line` を出すときは 1 つの式を C でも 1 行に収める。長い構造体リテラルや複数行の文字列を複数行に折り返すのは `emit` の出力だけである。1 つの文が C の複数の文になるとき（`for`・`match`・`else if`・`or` など）は、実行時検査を含む行ごとに `#line` を出し直す。
 - **単体テストランナー（`batt test`）**: 対象パッケージの `*.test.bt` から生成されるテストランナー（`test_main.c`）は各 `test` / `smoke` / `trap` ケースを独立した `fork()` / `waitpid()` 子プロセスと新規 `batt_arena` 上で実行する。`trap` では `pipe()` で子プロセスの `stderr` を回収し、`SIGABRT` 終了かつ期待文字列の部分一致を検証する（正常終了・`SIGSEGV` 等別シグナル・メッセージ不一致はすべて FAIL）。`batt test` では `--no-contracts` および `--unchecked` を受け付けない。
 
 ## バックエンド
