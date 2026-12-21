@@ -6550,10 +6550,7 @@ static void batt_m_batt_lang__checker_Checker_check_call_args(batt_arena *arena,
                 return;
             }
             if (self->an_on && arg.mutate) {
-                batt_slice_m_batt_lang__checker_AEntry av = batt_m_batt_lang__checker_Checker_an_eval(arena, self, arg.expr);
-                if (needs_hash) {
-                    av = batt_m_batt_lang__checker_Checker_av_strip(arena, self, av, pt);
-                }
+                batt_slice_m_batt_lang__checker_AEntry av = batt_m_batt_lang__checker_Checker_av_strip(arena, self, batt_m_batt_lang__checker_Checker_an_eval(arena, self, arg.expr), pt);
                 int64_t target = batt_neg_i64(INT64_C(1));
                 if (self_call) {
                     target = _batt_slice_get_i64(self->an_param_origin, j, __FILE__, __LINE__);
@@ -6882,11 +6879,7 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                     }
                     if (self->an_on && _batt_slice_ptr_m_batt_lang__ast_CallArg(call.pure_args, INT64_C(0), __FILE__, __LINE__)->mutate) {
-                        batt_slice_m_batt_lang__checker_AEntry av = batt_m_batt_lang__checker_Checker_an_eval(arena, self, _batt_slice_ptr_m_batt_lang__ast_CallArg(call.pure_args, INT64_C(0), __FILE__, __LINE__)->expr);
-                        if (push_hash) {
-                            av = batt_m_batt_lang__checker_Checker_av_strip(arena, self, av, elem_t);
-                        }
-                        batt_m_batt_lang__checker_Checker_an_escape(arena, self, batt_m_batt_lang__checker_fn_av_all(arena, av));
+                        batt_m_batt_lang__checker_Checker_an_escape(arena, self, batt_m_batt_lang__checker_fn_av_all(arena, batt_m_batt_lang__checker_Checker_av_strip(arena, self, batt_m_batt_lang__checker_Checker_an_eval(arena, self, _batt_slice_ptr_m_batt_lang__ast_CallArg(call.pure_args, INT64_C(0), __FILE__, __LINE__)->expr), elem_t)));
                     }
                     if ((batt_m_batt_lang__checker_Checker_judges_arena(arena, self) && batt_m_batt_lang__checker_fn_type_contains_arena_ref(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), elem_t)) && (vr.depth > recv.write_depth)) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, _batt_slice_ptr_m_batt_lang__ast_CallArg(call.pure_args, INT64_C(0), __FILE__, __LINE__)->pos, BATT_TEXT("cannot store arena-local value into outer slice without 'keep'"));

@@ -1151,10 +1151,8 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) {
             return
         }
         if self->an_on && arg.mutate {
-            let mut av: AEntry[] = self->#an_eval(arg.expr)
-            if needs_hash {
-                av = self->av_strip(av, pt)
-            }
+            // Where '#' is dropped (pt holds no mutable reference), nothing is used.
+            let av: AEntry[] = self->av_strip(self->#an_eval(arg.expr), pt)
             let mut target: i64 = -1
             if self_call {
                 target = self->an_param_origin[j]
@@ -1399,11 +1397,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         return empty_expr_res()
                     }
                     if self->an_on && call.pure_args[0].mutate {
-                        let mut av: AEntry[] = self->#an_eval(call.pure_args[0].expr)
-                        if push_hash {
-                            av = self->av_strip(av, elem_t)
-                        }
-                        self->#an_escape(av_all(av))
+                        self->#an_escape(av_all(self->av_strip(self->#an_eval(call.pure_args[0].expr), elem_t)))
                     }
                     if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && vr.depth > recv.write_depth {
                         self->#fail(call.pure_args[0].pos, "cannot store arena-local value into outer slice without 'keep'")

@@ -210,6 +210,10 @@ impl fn run_sec1_to_4(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner
     check_generic_case(cli, fs, proc; #ctx, "hash_when_unmut", "param T\nfn put(#xs: mut T[], #v: T)\n    when unmut T\n", "impl fn put(#xs: mut T[], #v: T) { xs[0] = v }\n", "", "", "holds no mutable reference under 'when unmut T'")
     check_generic_case(cli, fs, proc; #ctx, "two_params_unused", "param A\nparam B\nstruct Entry { left: A, right: B }\nfn left(#e: Entry) -> A\n", "impl fn left(#e: Entry) -> A { return e.left }\n", "use gm(A = i64, B = i64) as ig2\n", "", "[generic check of 'gm' with A unmut, B holding mutable references]")
     check_generic_case(cli, fs, proc; #ctx, "two_params_when", "param A\nparam B\nstruct Entry { left: A, right: B }\nfn left(#e: Entry) -> A\n    when unmut B\n", "impl fn left(#e: Entry) -> A { return e.left }\n", "use gm(A = i64, B = i64) as ig2\n", "", "")
+    check_generic_case(cli, fs, proc; #ctx, "dropped_pass_unused", "param T\nstruct Box { n: i64, val: T }\nfn put(#xs: mut T[], #v: T)\nfn f(#xs: mut T[], #p: mut Box*)\n", "impl fn put(#xs: mut T[], #v: T) { xs[0] = v }\nimpl fn f(#xs: mut T[], #p: mut Box*) { put(#xs, #p->val) }\n", "", "", "'#' on parameter 'p' is never used")
+    check_generic_case(cli, fs, proc; #ctx, "dropped_push_unused", "param T\nstruct Box { n: i64, val: T }\nfn f(#xs: mut T[], #p: mut Box*)\n", "impl fn f(#xs: mut T[], #p: mut Box*) { xs.#push(#p->val) }\n", "", "", "'#' on parameter 'p' is never used")
+    check_generic_case(cli, fs, proc; #ctx, "dropped_pass_written", "param T\nstruct Box { n: i64, val: T }\nfn put(#xs: mut T[], #v: T)\nfn f(#xs: mut T[], #p: mut Box*)\n", "impl fn put(#xs: mut T[], #v: T) { xs[0] = v }\nimpl fn f(#xs: mut T[], #p: mut Box*) {\n    p->n = p->n + 1\n    put(#xs, #p->val)\n}\n", "", "", "")
+    check_generic_case(cli, fs, proc; #ctx, "dropped_pass_value", "param T\nstruct Box { n: i64, val: T }\nfn put(#xs: mut T[], #v: T)\nfn f(#xs: mut T[], #v: T)\n", "impl fn put(#xs: mut T[], #v: T) { xs[0] = v }\nimpl fn f(#xs: mut T[], #v: T) { put(#xs, #v) }\n", "", "", "")
 }
 
 // Writes a package with a generic module 'gm' (used as 'ig' with T = i64 unless
