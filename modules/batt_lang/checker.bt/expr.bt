@@ -9,32 +9,48 @@ struct ExprRes {
     depth: i64,
     write_depth: i64,
     is_opt: bool,
+    av: AEntry[], // use analysis (flow.bt); empty outside the analysis pass
 }
 
 fn empty_expr_res() -> ExprRes {
-    return ExprRes { typ: void_type(), is_mut: false, depth: 0, write_depth: 0, is_opt: false }
+    return ExprRes { typ: void_type(), is_mut: false, depth: 0, write_depth: 0, is_opt: false, av: no_av() }
 }
 
 fn expr_res(typ: Type, is_mut: bool, depth: i64) -> ExprRes {
-    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: depth, is_opt: false }
+    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: depth, is_opt: false, av: no_av() }
 }
 
 fn expr_res_wd(typ: Type, is_mut: bool, depth: i64, write_depth: i64) -> ExprRes {
-    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: write_depth, is_opt: false }
+    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: write_depth, is_opt: false, av: no_av() }
 }
 
-fn is_arena_place_expr(expr: ast.Expr*) -> bool {
+// Whether expr is a place that is read through instead of copied: an arena-backed
+// place (deref, index, '->' chain) or an unmarked parameter holding mutable references.
+fn Checker.is_place_expr(expr: ast.Expr*) -> bool {
     match *expr {
+        ast.Expr.Ident(id) => {
+            if let vi = self->lookup_var(id.name) {
+                return self->vars[vi].ro_view
+            }
+            return false
+        }
         ast.Expr.Deref(_) | ast.Expr.Index(_) => { return true }
         ast.Expr.Selector(s) => {
             if s.arrow {
                 return true
             }
-            return is_arena_place_expr(s.x)
+            return self->is_place_expr(s.x)
         }
-        ast.Expr.Paren(p) => { return is_arena_place_expr(p.expr) }
+        ast.Expr.Paren(p) => { return self->is_place_expr(p.expr) }
         _ => { return false }
     }
+}
+
+fn Checker.in_generic_module() -> bool {
+    if self->cur_mod_idx < 0 {
+        return false
+    }
+    return !self->modules[self->cur_mod_idx].mod_ast.type_binds.is_empty()
 }
 
 fn Checker.#check_expr_or_arena_place(expr: ast.Expr*, is_arena: bool) -> ExprRes {
@@ -46,6 +62,14 @@ fn Checker.#check_expr_or_arena_place(expr: ast.Expr*, is_arena: bool) -> ExprRe
 
 fn Checker.#check_arena_place(expr: ast.Expr*) -> ExprRes {
     match *expr {
+        ast.Expr.Ident(id) => {
+            let vi = self->lookup_var(id.name) else {
+                self->#fail(id.pos, "expected arena-backed place")
+                return empty_expr_res()
+            }
+            let v: VarInfo = self->vars[vi]
+            return expr_res_wd(v.typ, false, v.val_depth, v.write_depth)
+        }
         ast.Expr.Paren(e) => {
             return self->#check_arena_place(e.expr)
         }
@@ -169,6 +193,10 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
             }
             if let vi = self->lookup_var(e.name) {
                 let v: VarInfo = self->vars[vi]
+                if v.ro_view && type_contains_mut_ref(self->types[0:self->type_cnt], v.typ) {
+                    self->#fail(e.pos, "'#{e.name}' is declared without '#', so its value of type #{type_str(self->types[0:self->type_cnt], v.typ)}, which holds mutable references, cannot be copied or passed with '#' (declare it '##{e.name}', or read only the fields you need)")
+                    return empty_expr_res()
+                }
                 return expr_res_wd(v.typ, v.is_mut, v.val_depth, v.write_depth)
             }
             if let fid = self->find_cur_func(e.name) {
@@ -334,7 +362,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     wd = rr.write_depth
                 }
             }
-            return ExprRes { typ: res_t, is_mut: false, depth: d, write_depth: wd, is_opt: rr.is_opt }
+            return ExprRes { typ: res_t, is_mut: false, depth: d, write_depth: wd, is_opt: rr.is_opt, av: no_av() }
         }
         ast.Expr.Deref(e) => {
             let r: ExprRes = self->#check_expr(e.expr)
@@ -383,7 +411,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                 return expr_res(i64_t, false, 0)
             }
             if e.op == token.Kind.Amp {
-                if !is_arena_place_expr(e.expr) {
+                if !self->is_place_expr(e.expr) {
                     self->#fail(e.pos, "cannot take address of local or temporary value; use 'new' to allocate on arena")
                     return empty_expr_res()
                 }
@@ -703,6 +731,11 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
     }
     let rsig: ResolvedSig = self->#resolve_signature(af.sig)
     if self->has_err { return empty_expr_res() }
+    if self->an_on {
+        // The body was checked (and analysed) on its own in the first pass.
+        let aftid: i64 = self->#intern_fn_type(rsig)
+        return expr_res(value_type(aftid), false, 0)
+    }
 
     let saved_vars: mut VarInfo[] = self->vars
     let saved_var_cnt: i64 = self->var_cnt
@@ -735,10 +768,12 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
                 typ: et,
                 is_mut: false,
                 is_param: true,
+                ro_view: false,
                 decl_depth: 0,
                 val_depth: 0,
                 write_depth: 0,
                 scope_level: self->scope_level,
+                av: no_av(),
             })
             if !self->has_err {
                 self->#add_eff_param(ep.name, ep.pos)
@@ -753,10 +788,12 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
                 typ: pt,
                 is_mut: false,
                 is_param: true,
+                ro_view: self->param_ro_view(rsig, j),
                 decl_depth: 0,
                 val_depth: 0,
                 write_depth: 0,
                 scope_level: self->scope_level,
+                av: no_av(),
             })
         }
     }
@@ -775,6 +812,9 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
         }
     }
     self->#pop_scope()
+    if !self->has_err {
+        self->#an_body(af.sig.effect_params, rsig, af.sig.pure_params, false, "", af.pos, af.body->stmts)
+    }
 
     self->vars = saved_vars
     self->var_cnt = saved_var_cnt
@@ -887,7 +927,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
     }
 
     // Struct field access
-    let is_ro_place: bool = !e.arrow && is_arena_place_expr(e.x)
+    let is_ro_place: bool = !e.arrow && self->is_place_expr(e.x)
     let xr: ExprRes = self->#check_expr_or_arena_place(e.x, is_ro_place)
     let from_ro_arena: bool = is_ro_place && !xr.is_mut
     if self->has_err { return empty_expr_res() }
@@ -1049,14 +1089,36 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig) {
     }
     for j, arg in call.pure_args {
         let pt: Type = sig.pure_params[j]
-        let needs_hash: bool = type_contains_mut_ref(self->types[0:self->type_cnt], pt)
-        if needs_hash && !arg.mutate {
-            self->#fail(arg.pos, "mutable argument requires '#' at call site")
+        let needs_hash: bool = sig.pure_hash[j]
+        if self->in_contract && arg.mutate {
+            self->#fail(arg.pos, "a call passing '#' is not allowed inside a contract")
             return
         }
-        if !needs_hash && arg.mutate {
-            self->#fail(arg.pos, "argument cannot use '#' for non-mutable parameter")
+        if self->an_on && arg.mutate {
+            self->#an_escape(av_all(self->#an_eval(arg.expr)))
+        }
+        if needs_hash && !arg.mutate {
+            self->#fail(arg.pos, "argument for a parameter declared with '#' requires '#' at call site")
             return
+        }
+        if !needs_hash && arg.mutate && sig.hash_dropped[j] && !self->in_generic_module() {
+            self->#fail(arg.pos, "argument cannot use '#': the parameter is declared with '#', but '#' is dropped here because its type #{type_str(self->types[0:self->type_cnt], sig.pure_params[j])} holds no mutable reference (write it without '#')")
+            return
+        }
+        if !needs_hash && arg.mutate && !sig.hash_dropped[j] {
+            self->#fail(arg.pos, "argument cannot use '#': the parameter is not declared with '#'")
+            return
+        }
+        if !needs_hash && !arg.mutate && self->is_place_expr(arg.expr) && !pt.is_ptr && !pt.is_slice {
+            // Direct pass from an unmarked place to an unmarked parameter: the callee
+            // also sees it as unmarked, so the value is not extracted.
+            let pr: ExprRes = self->#check_arena_place(arg.expr)
+            if self->has_err { return }
+            if !type_compatible(self->types[0:self->type_cnt], pr.typ, pt) {
+                self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types[0:self->type_cnt], pr.typ)}, want #{type_str(self->types[0:self->type_cnt], pt)}")
+                return
+            }
+            continue
         }
         let r: ExprRes = self->#check_expr_expected(arg.expr, true, pt)
         if self->has_err { return }
@@ -1093,13 +1155,8 @@ fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Exp
         return empty_expr_res()
     }
     let arg: ast.CallArg = call.pure_args[0]
-    let needs_hash: bool = type_contains_mut_ref(self->types[0:self->type_cnt], vi.payload)
-    if needs_hash && !arg.mutate {
-        self->#fail(arg.pos, "mutable payload requires '#'")
-        return empty_expr_res()
-    }
-    if !needs_hash && arg.mutate {
-        self->#fail(arg.pos, "unexpected '#' on non-mutable payload")
+    if arg.mutate {
+        self->#fail(arg.pos, "'#' is not written on a variant payload (write '#{nt.name}.#{vname}(x)')")
         return empty_expr_res()
     }
     let r: ExprRes = self->#check_expr_expected(arg.expr, true, vi.payload)
@@ -1142,7 +1199,7 @@ fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee
     if type_contains_arena_ref(self->types[0:self->type_cnt], sig.return_type) {
         d = self->arena_depth
     }
-    return ExprRes { typ: sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: sig.can_be_none }
+    return ExprRes { typ: sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: sig.can_be_none, av: no_av() }
 }
 
 fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
@@ -1170,7 +1227,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             if type_contains_arena_ref(self->types[0:self->type_cnt], fi.sig.return_type) {
                 d = self->arena_depth
             }
-            return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: fi.sig.can_be_none }
+            return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: fi.sig.can_be_none, av: no_av() }
         }
         ast.Expr.Selector(sel) => {
             // 1. Module function call: mod.fn(...) or Enum.Variant(...) or mod.Enum.Variant(...)
@@ -1202,7 +1259,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                                 if type_contains_arena_ref(self->types[0:self->type_cnt], fi.sig.return_type) {
                                     d = self->arena_depth
                                 }
-                                return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: fi.sig.can_be_none }
+                                return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: fi.sig.can_be_none, av: no_av() }
                             }
                             let mut tid: i64 = self->find_local_declared_type(id.name) or -1
                             if tid < 0 && self->cur_allow_platform {
@@ -1235,7 +1292,10 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             }
 
             // 2. Receiver operation / method / slice built-in call
-            let is_place_recv: bool = !sel.arrow && is_arena_place_expr(sel.x)
+            if self->an_on && sel.mutate && !sel.effect_op {
+                self->#an_escape(av_all(self->#an_eval(sel.x)))
+            }
+            let is_place_recv: bool = !sel.arrow && self->is_place_expr(sel.x)
             let mut recv: ExprRes = self->#check_expr_or_arena_place(sel.x, is_place_recv)
             if self->has_err { return empty_expr_res() }
             if is_place_recv && !recv.is_mut && (recv.typ.is_ptr || recv.typ.is_slice) {
@@ -1282,11 +1342,20 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         self->#fail(call.pos, "slice .#push() takes 1 argument")
                         return empty_expr_res()
                     }
-                    if call.pure_args[0].mutate {
-                        self->#fail(call.pure_args[0].pos, "unexpected '#' on pure argument")
+                    let elem_t: Type = value_type(recv.typ.type_id)
+                    if self->an_on && call.pure_args[0].mutate {
+                        self->#an_escape(av_all(self->#an_eval(call.pure_args[0].expr)))
+                    }
+                    // '#push(#v: T)': '#' is declared exactly when T holds mutable references.
+                    let push_hash: bool = type_contains_mut_ref(self->types[0:self->type_cnt], elem_t)
+                    if push_hash && !call.pure_args[0].mutate {
+                        self->#fail(call.pure_args[0].pos, "pushing a value of type #{type_str(self->types[0:self->type_cnt], elem_t)} holding mutable references requires '#' (write 'xs.#push(#v)')")
                         return empty_expr_res()
                     }
-                    let elem_t: Type = value_type(recv.typ.type_id)
+                    if !push_hash && call.pure_args[0].mutate && !self->in_generic_module() {
+                        self->#fail(call.pure_args[0].pos, "argument cannot use '#': elements of type #{type_str(self->types[0:self->type_cnt], elem_t)} hold no mutable reference")
+                        return empty_expr_res()
+                    }
                     let vr: ExprRes = self->#check_expr_expected(call.pure_args[0].expr, true, elem_t)
                     if self->has_err { return empty_expr_res() }
                     if !type_compatible(self->types[0:self->type_cnt], vr.typ, elem_t) {
@@ -1323,7 +1392,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         d = recv.depth
                         wd = recv.write_depth
                     }
-                    return ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: wd, is_opt: true }
+                    return ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: wd, is_opt: true, av: no_av() }
                 }
                 if sel.name.eq("is_empty") && !sel.mutate {
                     if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
@@ -1348,7 +1417,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         d = recv.depth
                         wd = recv.write_depth
                     }
-                    return ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: wd, is_opt: true }
+                    return ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: wd, is_opt: true, av: no_av() }
                 }
                 if sel.name.eq("to_text") && !sel.mutate && self->types[underlying_id(self->types[0:self->type_cnt], recv.typ.type_id)].kind == TypeKind.U8 {
                     if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
@@ -1463,6 +1532,10 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     return empty_expr_res()
                 }
             }
+            if self->in_contract && sel.mutate && nt.kind != TypeKind.Effect {
+                self->#fail(sel.pos, "mutating method '#{sel.name}' cannot be called inside a contract")
+                return empty_expr_res()
+            }
             if op.mutate && !sel.mutate {
                 self->#fail(sel.pos, "mutating operation requires '#' at call site")
                 return empty_expr_res()
@@ -1494,7 +1567,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             if type_contains_arena_ref(self->types[0:self->type_cnt], op.sig.return_type) {
                 d = self->arena_depth
             }
-            return ExprRes { typ: op.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: op.sig.can_be_none }
+            return ExprRes { typ: op.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: op.sig.can_be_none, av: no_av() }
         }
         _ => {
             let cr: ExprRes = self->#check_expr(call.callee)

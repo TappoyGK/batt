@@ -161,6 +161,7 @@ struct batt_m_batt_lang__ast_TypeExpr {
 };
 struct batt_m_batt_lang__ast_Param {
     batt_m_util__diag_Pos pos;
+    bool hash;
     batt_text name;
     batt_m_batt_lang__ast_TypeExpr typ;
 };

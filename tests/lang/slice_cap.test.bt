@@ -8,7 +8,7 @@ struct Holder {
     ptr: Node*,
 }
 
-fn fill_even(src: i64[], out: mut i64[]) {
+fn fill_even(src: i64[], #out: mut i64[]) {
     for x in src {
         if x % 2 == 0 {
             out.#push(x)

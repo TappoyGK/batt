@@ -43,6 +43,8 @@ struct ResolvedSig {
     has_semi: bool,
     effect_params: Type[],
     pure_params: Type[],
+    pure_hash: bool[], // '#' declared on each pure parameter (after type-argument instantiation)
+    hash_dropped: bool[], // '#' written on a type-parameter-dependent parameter but dropped because it became unmut
     has_return: bool,
     can_be_none: bool,
     return_type: Type,

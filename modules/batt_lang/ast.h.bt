@@ -17,6 +17,7 @@ enum OptTypeExpr {
 
 struct Param {
     pos: diag.Pos,
+    hash: bool,
     name: text,
     typ: TypeExpr,
 }

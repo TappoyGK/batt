@@ -222,7 +222,7 @@ impl fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDe
     return none
 }
 
-fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifest, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) {
+fn load_use(#st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifest, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) {
     if st->has_err {
         return
     }
@@ -499,7 +499,7 @@ impl fn build_embed_asset(idx: i64, spec: EmbedSpec, content: text) -> EmbedAsse
     })
 }
 
-fn collect_embed_expr(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, expr: ast.Expr*) {
+fn collect_embed_expr(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, expr: ast.Expr*) {
     if ec->has_err { return }
     match *expr {
         ast.Expr.Embed(e) => {
@@ -601,14 +601,14 @@ fn collect_embed_expr(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, ex
     }
 }
 
-fn collect_embed_block(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, blk: ast.Block*) {
+fn collect_embed_block(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, blk: ast.Block*) {
     for stmt in blk->stmts {
         collect_embed_stmt(#ec, pkg_name, pkg_dir, stmt)
         if ec->has_err { return }
     }
 }
 
-fn collect_embed_else(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, eb: ast.ElseBranch) {
+fn collect_embed_else(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, eb: ast.ElseBranch) {
     match eb {
         ast.ElseBranch.None => {}
         ast.ElseBranch.ElseIf(ei) => {
@@ -627,7 +627,7 @@ fn collect_embed_else(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, eb
     }
 }
 
-fn collect_embed_stmt(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, stmt: ast.Stmt) {
+fn collect_embed_stmt(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, stmt: ast.Stmt) {
     if ec->has_err { return }
     match stmt {
         ast.Stmt.Let(s) => { collect_embed_expr(#ec, pkg_name, pkg_dir, s.value) }
@@ -699,13 +699,13 @@ fn collect_embed_stmt(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, st
     }
 }
 
-fn collect_embed_contracts(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, cs: ast.ContractClause[]) {
+fn collect_embed_contracts(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, cs: ast.ContractClause[]) {
     for c in cs {
         collect_embed_expr(#ec, pkg_name, pkg_dir, c.cond)
     }
 }
 
-fn collect_embed_sf(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, sf: ast.SourceFile) {
+fn collect_embed_sf(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, sf: ast.SourceFile) {
     for t in sf.types {
         collect_embed_expr(#ec, pkg_name, pkg_dir, t.cond)
     }

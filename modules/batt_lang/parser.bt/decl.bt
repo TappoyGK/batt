@@ -77,16 +77,25 @@ fn Parser.#parse_type() -> ast.TypeExpr {
 }
 
 fn Parser.#parse_param() -> ast.Param {
+    let mut hash: bool = false
+    if self->cur().kind == token.Kind.Hash {
+        hash = true
+        self->#advance()
+    }
     let name_tok: token.Token = self->#expect(token.Kind.Ident)
     if self->has_err {
-        return ast.Param { pos: name_tok.pos, name: "", typ: dummy_type(name_tok.pos) }
+        return ast.Param { pos: name_tok.pos, hash: false, name: "", typ: dummy_type(name_tok.pos) }
+    }
+    if hash && name_tok.lit.eq("_") {
+        self->#fail(name_tok.pos, "'#' cannot be declared on the blank parameter '_'")
+        return ast.Param { pos: name_tok.pos, hash: false, name: "", typ: dummy_type(name_tok.pos) }
     }
     self->#skip(token.Kind.Colon)
     if self->has_err {
-        return ast.Param { pos: name_tok.pos, name: "", typ: dummy_type(name_tok.pos) }
+        return ast.Param { pos: name_tok.pos, hash: false, name: "", typ: dummy_type(name_tok.pos) }
     }
     let typ: ast.TypeExpr = self->#parse_type()
-    return ast.Param { pos: name_tok.pos, name: name_tok.lit, typ: typ }
+    return ast.Param { pos: name_tok.pos, hash: hash, name: name_tok.lit, typ: typ }
 }
 
 fn Parser.#parse_param_list() -> ast.Param[] {
@@ -134,12 +143,17 @@ fn Parser.#parse_signature() -> ast.Signature {
             has_semi = true
             let eps: mut ast.Param[] = new [; first_list.len()]
             for ep in first_list {
+                if ep.hash {
+                    self->#fail(ep.pos, "'#' is not declared on effect parameters (write '#{ep.name}: #{type_expr_name(ep.typ)}' before ';')")
+                    return dummy_sig(lp.pos)
+                }
                 if ep.typ.is_mut || ep.typ.is_ptr || ep.typ.is_slice {
                     self->#fail(ep.typ.pos, "effect parameter '#{ep.name}' is written without 'mut', '*' or '[]' (write '#{ep.name}: #{type_expr_name(ep.typ)}')")
                     return dummy_sig(lp.pos)
                 }
                 eps.#push(ast.Param {
                     pos: ep.pos,
+                    hash: false,
                     name: ep.name,
                     typ: ast.TypeExpr {
                         pos: ep.typ.pos,

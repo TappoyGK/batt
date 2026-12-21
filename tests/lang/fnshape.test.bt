@@ -5,7 +5,7 @@ use boxmod(T = ops.BinOp) as op_box
 
 fnshape BinOp(x: i64, y: i64) -> i64
 fnshape AltBinOp(p: i64, q: i64) -> i64
-fnshape MutInc(p: mut i64*)
+fnshape MutInc(#p: mut i64*)
 fnshape TextGen() -> text
 
 struct Runner {
@@ -33,7 +33,7 @@ fn local_checked_sub(a: i64, b: i64) -> i64
     return a - b
 }
 
-fn add_one(p: mut i64*) {
+fn add_one(#p: mut i64*) {
     *p = *p + 1
 }
 
@@ -73,7 +73,7 @@ test "fnshape: edge cases (local requires, param T=FnShape, mut #, anon arena/ke
     let mut counter: mut i64* = new 10
     let inc1: MutInc = add_one
     inc1(#counter)
-    let inc2: MutInc = fn(p: mut i64*) { *p = *p + 5 }
+    let inc2: MutInc = fn(#p: mut i64*) { *p = *p + 5 }
     inc2(#counter)
 
     let gen: TextGen = fn() -> text {

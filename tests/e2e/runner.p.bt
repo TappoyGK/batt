@@ -101,7 +101,7 @@ impl fn Ctx.#make_sys_pkg(cli: cli.Cli, fs: fs.Fs; dir: text, entry_file: text) 
     self->#write_file(cli, fs; sb.path_join(dir, "batt.toml"), toml)
 }
 
-impl fn Ctx.#run_batt(proc: proc.Proc; args: text[]) -> proc.ProcOutput {
+impl fn Ctx.run_batt(proc: proc.Proc; args: text[]) -> proc.ProcOutput {
     let mut argv: text_list.List = text_list.make()
     argv.#push(self->batt)
     for a in args {
@@ -114,7 +114,7 @@ impl fn Ctx.#check_err(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; name: text, src
     let d: text = sb.path_join(self->work, "c_#{name}")
     self->#make_sys_pkg(cli, fs; d, "main.p.bt")
     self->#write_file(cli, fs; sb.path_join(d, "main.p.bt"), "#{src}\n")
-    let res: proc.ProcOutput = self->#run_batt(proc; new ["check", d])
+    let res: proc.ProcOutput = self->run_batt(proc; new ["check", d])
     let combined: text = "#{res.out}#{res.err}"
     if res.exit_code != 0 {
         self->#assert_contains(cli; "check-err:#{name}", combined, want)
@@ -123,7 +123,7 @@ impl fn Ctx.#check_err(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; name: text, src
     }
 }
 
-impl fn collect_files_with_ext(fs: fs.Fs; dir: text, ext: text, out: mut text_list.List*) {
+impl fn collect_files_with_ext(fs: fs.Fs; dir: text, ext: text, #out: mut text_list.List*) {
     let fs.DirListResult.Ok(entries) = fs~>list_dir(dir) else {
         return
     }

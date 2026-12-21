@@ -3,7 +3,7 @@ use batt_lang.checker
 use util.diag
 use util.strbuf as sb
 
-fn Emitter.#emit_refinement_stmt(b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Type, expr_code: text, indent: text) {
+fn Emitter.emit_refinement_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Type, expr_code: text, indent: text) {
     if !is_refined_type(self->prog.types, t) {
         return
     }
@@ -14,7 +14,7 @@ fn Emitter.#emit_refinement_stmt(b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Ty
     b->#push_line("#endif")
 }
 
-fn Emitter.#emit_unwind_arenas(b: mut sb.StrBuf*, down_to: i64, indent: text)
+fn Emitter.emit_unwind_arenas(#b: mut sb.StrBuf*, down_to: i64, indent: text)
     requires down_to >= 0 && down_to <= self->arena_marks->len()
 {
     let marks: text[] = self->arena_marks->slice()
@@ -25,7 +25,7 @@ fn Emitter.#emit_unwind_arenas(b: mut sb.StrBuf*, down_to: i64, indent: text)
     }
 }
 
-fn Emitter.#emit_block_stmts(b: mut sb.StrBuf*, stmts: ast.Stmt[], indent: text) {
+fn Emitter.#emit_block_stmts(#b: mut sb.StrBuf*, stmts: ast.Stmt[], indent: text) {
     self->#push_scope()
     for st in stmts {
         self->#emit_stmt(#b, st, indent)
@@ -52,7 +52,7 @@ fn strip_outer_parens(s: text) -> text
     return s
 }
 
-fn Emitter.#emit_if_stmt(b: mut sb.StrBuf*, s: ast.IfStmt, indent: text, is_else_if: bool) {
+fn Emitter.#emit_if_stmt(#b: mut sb.StrBuf*, s: ast.IfStmt, indent: text, is_else_if: bool) {
     if is_else_if {
         self->cur_indent = "#{indent}    "
         let cond: EmittedExpr = self->#emit_expr(s.cond)
@@ -116,7 +116,7 @@ fn Emitter.#emit_if_stmt(b: mut sb.StrBuf*, s: ast.IfStmt, indent: text, is_else
     }
 }
 
-fn Emitter.#emit_match_payload_bind(b: mut sb.StrBuf*, et: checker.NamedType, pat: ast.MatchPattern, mvar: text, is_ptr_target: bool, is_mut_target: bool, ind: text) {
+fn Emitter.#emit_match_payload_bind(#b: mut sb.StrBuf*, et: checker.NamedType, pat: ast.MatchPattern, mvar: text, is_ptr_target: bool, is_mut_target: bool, ind: text) {
     if et.kind != checker.TypeKind.TaggedEnum || pat.bind_name.is_empty() || pat.bind_name.eq("_") {
         return
     }
@@ -144,7 +144,7 @@ fn Emitter.#emit_match_payload_bind(b: mut sb.StrBuf*, et: checker.NamedType, pa
     }
 }
 
-fn Emitter.#emit_if_let_stmt(b: mut sb.StrBuf*, s: ast.IfLetStmt, indent: text) {
+fn Emitter.#emit_if_let_stmt(#b: mut sb.StrBuf*, s: ast.IfLetStmt, indent: text) {
     let inner: text = "#{indent}    "
     self->cur_indent = inner
     if s.is_opt {
@@ -367,7 +367,7 @@ fn find_enum_val_idx(nt: checker.NamedType, name: text) -> i64 or none {
     return none
 }
 
-fn Emitter.#emit_return_val(b: mut sb.StrBuf*, pos: diag.Pos, val_code: text, indent: text) {
+fn Emitter.#emit_return_val(#b: mut sb.StrBuf*, pos: diag.Pos, val_code: text, indent: text) {
     let mut has_ens: bool = false
     let mut ret_t: checker.Type = self->cur_ret_type
     if !self->in_anon_fn && self->cur_func_id >= 0 {
@@ -382,11 +382,11 @@ fn Emitter.#emit_return_val(b: mut sb.StrBuf*, pos: diag.Pos, val_code: text, in
         b->#push_text(inner)
         push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
         b->#push_line(" = #{val_code};")
-        self->#emit_refinement_stmt(#b, pos, ret_t, "_batt_result", inner)
+        self->emit_refinement_stmt(#b, pos, ret_t, "_batt_result", inner)
         if has_ens {
             self->#emit_func_contracts(#b, self->prog.funcs[self->cur_func_id], true, false, inner)
         }
-        self->#emit_unwind_arenas(#b, 0, inner)
+        self->emit_unwind_arenas(#b, 0, inner)
         b->#push_line("#{inner}return _batt_result;")
         b->#push_line("#{indent}}")
     } else {
@@ -394,7 +394,7 @@ fn Emitter.#emit_return_val(b: mut sb.StrBuf*, pos: diag.Pos, val_code: text, in
     }
 }
 
-fn Emitter.#emit_propagate_variant(b: mut sb.StrBuf*, pos: diag.Pos, mvar: text, is_ptr_target: bool, enum_tid: i64, et: checker.NamedType, ret_enum_tid: i64, ret_et: checker.NamedType, idx: i64, indent: text) {
+fn Emitter.#emit_propagate_variant(#b: mut sb.StrBuf*, pos: diag.Pos, mvar: text, is_ptr_target: bool, enum_tid: i64, et: checker.NamedType, ret_enum_tid: i64, ret_et: checker.NamedType, idx: i64, indent: text) {
     if enum_tid == ret_enum_tid {
         if is_ptr_target {
             self->#emit_return_val(#b, pos, "*#{mvar}", indent)
@@ -416,7 +416,7 @@ fn Emitter.#emit_propagate_variant(b: mut sb.StrBuf*, pos: diag.Pos, mvar: text,
         if is_ptr_target { acc = "->" }
         let raw_payload: text = "#{mvar}#{acc}data.#{vi.name}"
         if is_refined_type(self->prog.types, rvi.payload) && vi.payload.type_id != rvi.payload.type_id {
-            self->#emit_refinement_stmt(#b, pos, rvi.payload, raw_payload, indent)
+            self->emit_refinement_stmt(#b, pos, rvi.payload, raw_payload, indent)
         }
         let payload_code: text = self->#adapt_slice_ro(raw_payload, vi.payload, rvi.payload)
         let val_code: text = "(#{ret_et.cname}){ .tag = #{ret_et.cname}_tag_#{vi.name}, .data = { .#{vi.name} = #{payload_code} } }"
@@ -427,7 +427,7 @@ fn Emitter.#emit_propagate_variant(b: mut sb.StrBuf*, pos: diag.Pos, mvar: text,
     }
 }
 
-fn Emitter.#emit_opt_let_else_stmt(b: mut sb.StrBuf*, s: ast.LetElseStmt, indent: text) {
+fn Emitter.#emit_opt_let_else_stmt(#b: mut sb.StrBuf*, s: ast.LetElseStmt, indent: text) {
     let mut has_exp: bool = false
     let mut target_t: checker.Type = void_t()
     if let ast.OptTypeExpr.Some(te) = s.opt_typ {
@@ -451,7 +451,7 @@ fn Emitter.#emit_opt_let_else_stmt(b: mut sb.StrBuf*, s: ast.LetElseStmt, indent
     b->#push_line("#{indent}if (!#{mvar}.ok) {")
     if s.propagate {
         let ret_opt_ct: text = self->#register_opt_helper(self->cur_ret_type)
-        self->#emit_unwind_arenas(#b, 0, arm_ind)
+        self->emit_unwind_arenas(#b, 0, arm_ind)
         b->#push_line("#{arm_ind}return (#{ret_opt_ct}){ .ok = false };")
     } else {
         self->#emit_block_stmts(#b, s.else_block->stmts, arm_ind)
@@ -460,18 +460,18 @@ fn Emitter.#emit_opt_let_else_stmt(b: mut sb.StrBuf*, s: ast.LetElseStmt, indent
     let raw_val: text = self->#adapt_slice_ro("#{mvar}.value", tr.typ, final_t)
     if s.pattern.bind_name.eq("_") {
         if is_refined_type(self->prog.types, final_t) {
-            self->#emit_refinement_stmt(#b, s.pos, final_t, raw_val, indent)
+            self->emit_refinement_stmt(#b, s.pos, final_t, raw_val, indent)
         }
     } else {
         b->#push_text(indent)
         push_param_decl(#b, c_resolved_type(self->prog.types, final_t), s.pattern.bind_name)
         b->#push_line(" = #{raw_val};")
-        self->#emit_refinement_stmt(#b, s.pos, final_t, s.pattern.bind_name, indent)
+        self->emit_refinement_stmt(#b, s.pos, final_t, s.pattern.bind_name, indent)
         self->#add_var(s.pattern.bind_name, final_t)
     }
 }
 
-fn Emitter.#emit_opt_return_stmt(b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedExpr, ret_t: checker.Type, has_ens: bool, indent: text) {
+fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedExpr, ret_t: checker.Type, has_ens: bool, indent: text) {
     let opt_ct: text = self->#register_opt_helper(ret_t)
     if vr.is_opt {
         let vr_opt_ct: text = self->#register_opt_helper(vr.typ)
@@ -508,7 +508,7 @@ fn Emitter.#emit_opt_return_stmt(b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedEx
                 b->#push_line("#{inner}}")
                 b->#push_line("#endif")
             }
-            self->#emit_unwind_arenas(#b, 0, inner)
+            self->emit_unwind_arenas(#b, 0, inner)
             if same_opt {
                 b->#push_line("#{inner}return _batt_opt;")
             } else {
@@ -529,11 +529,11 @@ fn Emitter.#emit_opt_return_stmt(b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedEx
         b->#push_text(inner)
         push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
         b->#push_line(" = #{val_code};")
-        self->#emit_refinement_stmt(#b, pos, ret_t, "_batt_result", inner)
+        self->emit_refinement_stmt(#b, pos, ret_t, "_batt_result", inner)
         if has_ens {
             self->#emit_func_contracts(#b, self->prog.funcs[self->cur_func_id], true, false, inner)
         }
-        self->#emit_unwind_arenas(#b, 0, inner)
+        self->emit_unwind_arenas(#b, 0, inner)
         b->#push_line("#{inner}return (#{opt_ct}){ .ok = true, .value = _batt_result };")
         b->#push_line("#{indent}}")
     } else {
@@ -546,7 +546,7 @@ fn slice_acc(is_slice: bool) -> text {
     return "."
 }
 
-fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
+fn Emitter.#emit_stmt(#b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
     self->cur_indent = indent
     match stmt {
         ast.Stmt.Let(s) => {
@@ -572,7 +572,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     b->#push_text(inner)
                     push_param_decl(#b, c_resolved_type(self->prog.types, final_t), "_batt_discard")
                     b->#push_line(" = #{code};")
-                    self->#emit_refinement_stmt(#b, s.pos, final_t, "_batt_discard", inner)
+                    self->emit_refinement_stmt(#b, s.pos, final_t, "_batt_discard", inner)
                     b->#push_line("#{indent}}")
                 } else {
                     b->#push_line("#{indent}#{code};")
@@ -581,7 +581,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                 b->#push_text(indent)
                 push_param_decl(#b, c_resolved_type(self->prog.types, final_t), s.name)
                 b->#push_line(" = #{code};")
-                self->#emit_refinement_stmt(#b, s.pos, final_t, s.name, indent)
+                self->emit_refinement_stmt(#b, s.pos, final_t, s.name, indent)
                 self->#add_var(s.name, final_t)
             }
         }
@@ -611,7 +611,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                                 b->#push_text("#{indent}    ")
                                 push_param_decl(#b, c_resolved_type(self->prog.types, elem_t), "_batt_v")
                                 b->#push_line(" = #{val_code};")
-                                self->#emit_refinement_stmt(#b, s.pos, elem_t, "_batt_v", "#{indent}    ")
+                                self->emit_refinement_stmt(#b, s.pos, elem_t, "_batt_v", "#{indent}    ")
                                 b->#push_line("#{indent}    _batt_mut_slice_set_#{sk}(#{pf.ptr_name}->#{pf.field_name}, #{idx_r.code}, _batt_v, __FILE__, __LINE__);")
                                 b->#push_line("#{indent}}")
                             } else {
@@ -623,7 +623,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                             self->#flush_pre_stmts(#b)
                             let lhs: text = "#{pf.ptr_name}->#{pf.field_name}"
                             b->#push_line("#{indent}#{lhs} = #{val_code};")
-                            self->#emit_refinement_stmt(#b, s.pos, ft, lhs, indent)
+                            self->emit_refinement_stmt(#b, s.pos, ft, lhs, indent)
                         }
                     }
                 }
@@ -641,7 +641,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                         b->#push_text("#{indent}    ")
                         push_param_decl(#b, c_resolved_type(self->prog.types, elem_t), "_batt_v")
                         b->#push_line(" = #{val_code};")
-                        self->#emit_refinement_stmt(#b, s.pos, elem_t, "_batt_v", "#{indent}    ")
+                        self->emit_refinement_stmt(#b, s.pos, elem_t, "_batt_v", "#{indent}    ")
                         b->#push_line("#{indent}    _batt_mut_slice_set_#{sk}(#{ix.name}, #{idx_r.code}, _batt_v, __FILE__, __LINE__);")
                         b->#push_line("#{indent}}")
                     } else {
@@ -661,7 +661,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                         _ => {}
                     }
                     b->#push_line("#{indent}#{lhs} = #{val_code};")
-                    self->#emit_refinement_stmt(#b, s.pos, target_t, lhs, indent)
+                    self->emit_refinement_stmt(#b, s.pos, target_t, lhs, indent)
                 }
                 ast.AssignTarget.Var(parts) => {
                     let vi: i64 = self->lookup_var(parts[0]) or 0
@@ -678,7 +678,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     let val_code: text = self->#emit_expr_as(s.value, cur_t)
                     self->#flush_pre_stmts(#b)
                     b->#push_line("#{indent}#{lhs} = #{val_code};")
-                    self->#emit_refinement_stmt(#b, s.pos, cur_t, lhs, indent)
+                    self->emit_refinement_stmt(#b, s.pos, cur_t, lhs, indent)
                 }
                 ast.AssignTarget.Chain(lhs_expr) => {
                     if let ast.Expr.Index(ix) = *lhs_expr {
@@ -694,7 +694,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                             b->#push_text("#{indent}    ")
                             push_param_decl(#b, c_resolved_type(self->prog.types, elem_t), "_batt_v")
                             b->#push_line(" = #{val_code};")
-                            self->#emit_refinement_stmt(#b, s.pos, elem_t, "_batt_v", "#{indent}    ")
+                            self->emit_refinement_stmt(#b, s.pos, elem_t, "_batt_v", "#{indent}    ")
                             b->#push_line("#{indent}    _batt_mut_slice_set_#{sk}(#{xr.code}, #{ir.code}, _batt_v, __FILE__, __LINE__);")
                             b->#push_line("#{indent}}")
                         } else {
@@ -705,7 +705,7 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                         let val_code: text = self->#emit_expr_as(s.value, lr.typ)
                         self->#flush_pre_stmts(#b)
                         b->#push_line("#{indent}#{lr.code} = #{val_code};")
-                        self->#emit_refinement_stmt(#b, s.pos, lr.typ, lr.code, indent)
+                        self->emit_refinement_stmt(#b, s.pos, lr.typ, lr.code, indent)
                     }
                 }
             }
@@ -1004,14 +1004,14 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
             let depths: i64[] = self->loop_arena_depths->slice()
             let base_d: i64 = depths.last() or 0
-            self->#emit_unwind_arenas(#b, base_d, indent)
+            self->emit_unwind_arenas(#b, base_d, indent)
             b->#push_line("#{indent}break;")
         }
         ast.Stmt.Continue(pos) => {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
             let depths: i64[] = self->loop_arena_depths->slice()
             let base_d: i64 = depths.last() or 0
-            self->#emit_unwind_arenas(#b, base_d, indent)
+            self->emit_unwind_arenas(#b, base_d, indent)
             b->#push_line("#{indent}continue;")
         }
         ast.Stmt.Match(s) => {
@@ -1186,13 +1186,13 @@ fn Emitter.#emit_stmt(b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     if has_ens {
                         self->#emit_func_contracts(#b, self->prog.funcs[self->cur_func_id], true, false, indent)
                     }
-                    self->#emit_unwind_arenas(#b, 0, indent)
+                    self->emit_unwind_arenas(#b, 0, indent)
                     b->#push_line("#{indent}return;")
                 }
                 ast.OptExpr.Some(val_expr) => {
                     if let ast.Expr.NoneLit(_) = *val_expr {
                         let opt_ct: text = self->#register_opt_helper(ret_t)
-                        self->#emit_unwind_arenas(#b, 0, indent)
+                        self->emit_unwind_arenas(#b, 0, indent)
                         b->#push_line("#{indent}return (#{opt_ct}){ .ok = false };")
                         return
                     }

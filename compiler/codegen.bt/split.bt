@@ -117,7 +117,7 @@ fn uses_c_ident(code: text, ident: text) -> bool {
     return false
 }
 
-fn Emitter.#emit_func_wrapper(b: mut sb.StrBuf*, fi_idx: i64) {
+fn Emitter.#emit_func_wrapper(#b: mut sb.StrBuf*, fi_idx: i64) {
     let fi: checker.FuncInfo = self->prog.funcs[fi_idx]
     self->cur_func_id = fi_idx
     self->cur_ret_type = fi.sig.return_type
@@ -143,7 +143,7 @@ fn Emitter.#emit_func_wrapper(b: mut sb.StrBuf*, fi_idx: i64) {
         #else
         static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
         """)
-    self->#emit_param_refinements(#b, fi.decl.sig, fi.sig, true, "    ")
+    self->emit_param_refinements(#b, fi.decl.sig, fi.sig, true, "    ")
     self->#emit_func_contracts(#b, fi, false, true, "    ")
     if !fi.sig.has_return {
         b->#push_line("    #{fi.cname}(#{arg_names});")
@@ -184,7 +184,7 @@ fn strip_contract_lines(code: text) -> text {
     return out->to_text()
 }
 
-fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
+fn Emitter.#emit_func_def(#b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
     let fi: checker.FuncInfo = self->prog.funcs[fi_idx]
     self->cur_func_id = fi_idx
     self->cur_ret_type = fi.sig.return_type
@@ -199,7 +199,7 @@ fn Emitter.#emit_func_def(b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
 
     let body_b: mut sb.StrBuf* = sb.with_cap(512)
     if fi.is_entry {
-        self->#emit_param_refinements(#body_b, fi.decl.sig, fi.sig, false, "    ")
+        self->emit_param_refinements(#body_b, fi.decl.sig, fi.sig, false, "    ")
         self->#emit_func_contracts(#body_b, fi, false, false, "    ")
     }
     for st in fi.decl.body->stmts {
@@ -261,7 +261,7 @@ fn private_type_ids(all_ids: i64[], pub_ids: i64[]) -> i64[] {
     return out[0:cnt]
 }
 
-fn emit_include_if_new(b: mut sb.StrBuf*, uname: text, emitted: mut text[], emitted_cnt: mut i64*) {
+fn emit_include_if_new(#b: mut sb.StrBuf*, uname: text, #emitted: mut text[], #emitted_cnt: mut i64*) {
     if uname.is_empty() {
         return
     }
@@ -276,13 +276,13 @@ fn emit_include_if_new(b: mut sb.StrBuf*, uname: text, emitted: mut text[], emit
     *emitted_cnt = cnt + 1
 }
 
-fn emit_bind_includes(b: mut sb.StrBuf*, binds: loader.TypeParamBind[], emitted: mut text[], emitted_cnt: mut i64*) {
+fn emit_bind_includes(#b: mut sb.StrBuf*, binds: loader.TypeParamBind[], #emitted: mut text[], #emitted_cnt: mut i64*) {
     for tb in binds {
         emit_include_if_new(#b, tb.target_mod, #emitted, #emitted_cnt)
     }
 }
 
-fn emit_use_includes(b: mut sb.StrBuf*, raw_mods: loader.Module[], owner_pkg: text, owner_binds: loader.TypeParamBind[], uses: ast.UseDecl[], emitted: mut text[], emitted_cnt: mut i64*) {
+fn emit_use_includes(#b: mut sb.StrBuf*, raw_mods: loader.Module[], owner_pkg: text, owner_binds: loader.TypeParamBind[], uses: ast.UseDecl[], #emitted: mut text[], #emitted_cnt: mut i64*) {
     for u in uses {
         if let uname = loader.resolve_use_canon(raw_mods, owner_pkg, uses, owner_binds, u) {
             emit_include_if_new(#b, uname, #emitted, #emitted_cnt)
@@ -317,7 +317,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
     for pid in prog.platform_type_ids {
         let nt: checker.NamedType = prog.types[pid]
         if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
-            em->#emit_struct_ctor(#body_buf, nt)
+            em->emit_struct_ctor(#body_buf, nt)
         }
     }
 
@@ -357,7 +357,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                     #else
                     static inline #{ret_ct} _batt_call_#{nt.slice_key}_#{op.name}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
                     """)
-                em->#emit_param_refinements(#body_buf, op.decl.sig, op.sig, true, "    ")
+                em->emit_param_refinements(#body_buf, op.decl.sig, op.sig, true, "    ")
                 em->#emit_contract_list(#body_buf, op.decl.contracts, false, true, label, "    ")
                 if !op.sig.has_return {
                     body_buf->#push_line("    #{nt.cname}_#{op.name}(#{arg_names});")
@@ -400,7 +400,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
         }
     }
 
-    em->#emit_opt_helpers(#b)
+    em->emit_opt_helpers(#b)
     b->#push_text(body_buf->to_text())
     return b->to_text()
 }
@@ -448,7 +448,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     for tid in m.pub_type_ids {
         let nt: checker.NamedType = prog.types[tid]
         if !nt.is_opaque && nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
-            em->#emit_struct_ctor(#pred_buf, nt)
+            em->emit_struct_ctor(#pred_buf, nt)
         }
     }
 
@@ -473,8 +473,8 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
             em->#emit_func_wrapper(#wrap_buf, fid)
         }
     }
-    em->#emit_opt_helpers(#b)
-    em->#emit_embed_helpers(#b)
+    em->emit_opt_helpers(#b)
+    em->emit_embed_helpers(#b)
     b->#push_text(pred_buf->to_text())
     b->#push_text(proto_buf->to_text())
     b->#push_text(wrap_buf->to_text())
@@ -525,7 +525,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     for tid in src_tid_slice {
         let nt: checker.NamedType = prog.types[tid]
         if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
-            em->#emit_struct_ctor(#pred_buf, nt)
+            em->emit_struct_ctor(#pred_buf, nt)
         }
     }
 
@@ -595,13 +595,13 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
         }
     }
 
-    em->#emit_opt_helpers(#b)
-    em->#emit_local_slice_ops(#b)
-    em->#emit_embed_helpers(#b)
+    em->emit_opt_helpers(#b)
+    em->emit_local_slice_ops(#b)
+    em->emit_embed_helpers(#b)
     b->#push_text(pred_buf->to_text())
     b->#push_text(fwd_buf->to_text())
-    em->#emit_new_keep_helpers(#b)
-    em->#emit_inspect_helpers(#b)
+    em->emit_new_keep_helpers(#b)
+    em->emit_inspect_helpers(#b)
     b->#push_text(wrap_buf->to_text())
     b->#push_text(em->anon_fns->to_text())
     b->#push_text(func_buf->to_text())
@@ -633,7 +633,7 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     for tid in prog.main_type_ids {
         let nt: checker.NamedType = prog.types[tid]
         if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
-            em->#emit_struct_ctor(#pred_buf, nt)
+            em->emit_struct_ctor(#pred_buf, nt)
         }
     }
 
@@ -671,13 +671,13 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
         em->#emit_func_def(#func_buf, fid, fi.is_entry)
     }
 
-    em->#emit_opt_helpers(#b)
-    em->#emit_local_slice_ops(#b)
-    em->#emit_embed_helpers(#b)
+    em->emit_opt_helpers(#b)
+    em->emit_local_slice_ops(#b)
+    em->emit_embed_helpers(#b)
     b->#push_text(pred_buf->to_text())
     b->#push_text(fwd_buf->to_text())
-    em->#emit_new_keep_helpers(#b)
-    em->#emit_inspect_helpers(#b)
+    em->emit_new_keep_helpers(#b)
+    em->emit_inspect_helpers(#b)
     b->#push_text(wrap_buf->to_text())
     b->#push_text(em->anon_fns->to_text())
     b->#push_text(func_buf->to_text())

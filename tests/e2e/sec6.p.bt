@@ -69,7 +69,7 @@ fn build_cppcheck_argv(jobs_str: text, enable: text, extra_sup: text[], inc_dir:
     return argv.slice()
 }
 
-impl fn run_sec6(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*) {
+impl fn run_sec6(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*) {
     cli~>println("=== 6. 3-Stage Self-Host Fixed Point ===")
     let comp_dir: text = sb.path_join(ctx->root, "compiler")
     let s2: text = sb.path_join(ctx->work, "s2")
@@ -78,7 +78,7 @@ impl fn run_sec6(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
     let s2_out: text = sb.path_join(ctx->work, "s2_out")
     let s3_out: text = sb.path_join(ctx->work, "s3_out")
 
-    let b2: proc.ProcOutput = ctx->#run_batt(proc; new ["build", "-o", s2, comp_dir])
+    let b2: proc.ProcOutput = ctx->run_batt(proc; new ["build", "-o", s2, comp_dir])
     if b2.exit_code != 0 {
         ctx->#fail(cli; "selfhost stage2 build", b2.err)
         return

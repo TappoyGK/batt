@@ -2,7 +2,7 @@ platform loc
 use lang
 use counter as cnt
 
-fn record_file(counts: mut loc_io.FileCount[], stats: mut loc_io.FileStats[], idx: lang.LangIdx, st: loc_io.FileStats)
+fn record_file(#counts: mut loc_io.FileCount[], #stats: mut loc_io.FileStats[], idx: lang.LangIdx, st: loc_io.FileStats)
     requires counts.len() == 9 && stats.len() == 9
     requires counts[idx] <= 1000000000
     requires stats[idx].code <= 1000000000 && st.code <= 1000000000

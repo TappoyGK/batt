@@ -30,8 +30,8 @@ struct RoMutPair {
 fn make_cycle() -> mut Node* {
     arena {
         let a: mut Node* = new Node { val: 10, next: Next.None }
-        let b: mut Node* = new Node { val: 20, next: Next.Some(#a) }
-        a->next = Next.Some(#b)
+        let b: mut Node* = new Node { val: 20, next: Next.Some(a) }
+        a->next = Next.Some(b)
         return keep a
     }
 }
@@ -43,14 +43,14 @@ fn make_dag() -> Pair {
     }
 }
 
-fn wrap_parent(outer: mut Cell*) -> Pair {
+fn wrap_parent(#outer: mut Cell*) -> Pair {
     arena {
         let inner: mut Cell* = new Cell { v: 2 }
         return keep Pair { a: outer, b: inner }
     }
 }
 
-fn wrap_nested(outer: mut Cell*) -> Pair {
+fn wrap_nested(#outer: mut Cell*) -> Pair {
     arena {
         let mid: mut Cell* = new Cell { v: 3 }
         let mut res: Pair = Pair { a: outer, b: mid }

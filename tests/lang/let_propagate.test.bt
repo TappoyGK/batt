@@ -139,7 +139,7 @@ fn apply_map(f: Mapper, x: i64) -> ResB {
 
 fn make_mut_err() -> MutSliceRes {
     let buf: mut u8[] = new [65, 66]
-    return MutSliceRes.Err(#buf)
+    return MutSliceRes.Err(buf)
 }
 
 fn prop_mut_to_ro() -> RoSliceRes {

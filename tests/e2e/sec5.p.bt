@@ -2,16 +2,16 @@ platform sys
 use util.strbuf as sb
 use runner
 
-impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*) {
+impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*) {
     cli~>println("=== 5. Examples & Runtime Checks ===")
     let hello_dir: text = sb.path_join(ctx->root, "examples/hello")
     let loc_dir: text = sb.path_join(ctx->root, "examples/loc")
     let comp_dir: text = sb.path_join(ctx->root, "compiler")
 
-    let hello_res: proc.ProcOutput = ctx->#run_batt(proc; new ["run", hello_dir])
+    let hello_res: proc.ProcOutput = ctx->run_batt(proc; new ["run", hello_dir])
     ctx->#assert_ok_eq(cli; "run hello", hello_res, "Hello, world!")
 
-    let loc_res: proc.ProcOutput = ctx->#run_batt(proc; new ["run", loc_dir, "--", hello_dir])
+    let loc_res: proc.ProcOutput = ctx->run_batt(proc; new ["run", loc_dir, "--", hello_dir])
     ctx->#assert_ok_contains(cli; "run loc", loc_res, "Total")
 
     // Runtime contract / --no-contracts checks
@@ -37,7 +37,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
             return a + 1
         }
         ''')
-    let rt1: proc.ProcOutput = ctx->#run_batt(proc; new ["run", rtcheck])
+    let rt1: proc.ProcOutput = ctx->run_batt(proc; new ["run", rtcheck])
     if rt1.exit_code != 0 {
         ctx->#assert_contains(cli; "runtime default requires", "#{rt1.out}#{rt1.err}", "requires failed")
     } else {
@@ -45,7 +45,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
     }
 
     let rtcheck_nc: text = sb.path_join(ctx->work, "rtcheck_nc")
-    let b_nc: proc.ProcOutput = ctx->#run_batt(proc; new ["build", "--no-contracts", "-o", rtcheck_nc, rtcheck])
+    let b_nc: proc.ProcOutput = ctx->run_batt(proc; new ["build", "--no-contracts", "-o", rtcheck_nc, rtcheck])
     if b_nc.exit_code != 0 {
         ctx->#fail(cli; "runtime --no-contracts skips requires", b_nc.err)
     } else {
@@ -90,7 +90,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
             return s.len()
         }
         ''')
-    let bad_u8: proc.ProcOutput = ctx->#run_batt(proc; new ["check", emb_bad])
+    let bad_u8: proc.ProcOutput = ctx->run_batt(proc; new ["check", emb_bad])
     if bad_u8.exit_code != 0 {
         ctx->#assert_contains(cli; "embed invalid utf8 error", "#{bad_u8.out}#{bad_u8.err}", "is not valid UTF-8")
     } else {
@@ -123,13 +123,13 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
             return 0
         }
         ''')
-    let pm_out: proc.ProcOutput = ctx->#run_batt(proc; new ["run", plat_mod])
+    let pm_out: proc.ProcOutput = ctx->run_batt(proc; new ["run", plat_mod])
     ctx->#assert_ok_contains(cli; "ph.bt/p.bt mixed module", pm_out, "hello, p.bt!")
 
     let pm_conf: text = sb.path_join(ctx->work, "plat_mod_conflict")
     let _ = proc~>exec(new ["cp", "-r", plat_mod, pm_conf])
     ctx->#write_file(cli, fs; sb.path_join(pm_conf, "io.h.bt"), "fn foo() -> i64\n")
-    let conf_res: proc.ProcOutput = ctx->#run_batt(proc; new ["check", pm_conf])
+    let conf_res: proc.ProcOutput = ctx->run_batt(proc; new ["check", pm_conf])
     if conf_res.exit_code != 0 {
         ctx->#assert_contains(cli; "conflicting h.bt and ph.bt error", "#{conf_res.out}#{conf_res.err}", "conflicting module headers 'io.h.bt' and 'io.ph.bt'")
     } else {
@@ -164,7 +164,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
             return 0
         }
         ''')
-    let opq_emit_res: proc.ProcOutput = ctx->#run_batt(proc; new ["emit", "-o", opq_out, opq_pkg])
+    let opq_emit_res: proc.ProcOutput = ctx->run_batt(proc; new ["emit", "-o", opq_out, opq_pkg])
     if opq_emit_res.exit_code != 0 {
         ctx->#fail(cli; "opaque C header emit", opq_emit_res.err)
     } else if let fs.ReadResult.Ok(mod_box_h) = fs~>read_file(sb.path_join(opq_out, "mod_box.h")) {
@@ -178,7 +178,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
 
     // Verify --unchecked build of compiler itself works
     let batt_uc: text = sb.path_join(ctx->work, "batt_unchecked")
-    let uc_b: proc.ProcOutput = ctx->#run_batt(proc; new ["build", "--unchecked", "-o", batt_uc, comp_dir])
+    let uc_b: proc.ProcOutput = ctx->run_batt(proc; new ["build", "--unchecked", "-o", batt_uc, comp_dir])
     if uc_b.exit_code == 0 {
         ctx->#pass(cli; "build compiler --unchecked")
     } else {
@@ -238,19 +238,19 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
     }
 
     // -j option validation
-    let j0: proc.ProcOutput = ctx->#run_batt(proc; new ["build", "-j", "0", hello_dir])
+    let j0: proc.ProcOutput = ctx->run_batt(proc; new ["build", "-j", "0", hello_dir])
     if j0.exit_code == 2 {
         ctx->#assert_contains(cli; "build -j 0 rejected", "#{j0.out}#{j0.err}", "invalid -j value")
     } else {
         ctx->#fail(cli; "build -j 0 rejected", "expected exit 2, got #{j0.exit_code}")
     }
-    let jabc: proc.ProcOutput = ctx->#run_batt(proc; new ["build", "-j", "abc", hello_dir])
+    let jabc: proc.ProcOutput = ctx->run_batt(proc; new ["build", "-j", "abc", hello_dir])
     if jabc.exit_code == 2 {
         ctx->#assert_contains(cli; "build -j abc rejected", "#{jabc.out}#{jabc.err}", "invalid -j value")
     } else {
         ctx->#fail(cli; "build -j abc rejected", "expected exit 2, got #{jabc.exit_code}")
     }
-    let jmiss: proc.ProcOutput = ctx->#run_batt(proc; new ["build", hello_dir, "-j"])
+    let jmiss: proc.ProcOutput = ctx->run_batt(proc; new ["build", hello_dir, "-j"])
     if jmiss.exit_code == 2 {
         ctx->#assert_contains(cli; "build -j missing value rejected", "#{jmiss.out}#{jmiss.err}", "-j requires")
     } else {
@@ -285,7 +285,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
             return 0
         }
         ''')
-    let fsh_out: proc.ProcOutput = ctx->#run_batt(proc; new ["run", fsh_eff])
+    let fsh_out: proc.ProcOutput = ctx->run_batt(proc; new ["run", fsh_eff])
     ctx->#assert_ok_eq(cli; "effectful fnshape (named + anon)", fsh_out, "log:ok anon:hi")
 
     // .effect.bt fnshape: emit C header typedef + runtime C callback invocation
@@ -328,7 +328,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
             return f(arena, f(arena, x));
         }
         ''')
-    let eff_cb_hdr: proc.ProcOutput = ctx->#run_batt(proc; new ["emit", ef_eff])
+    let eff_cb_hdr: proc.ProcOutput = ctx->run_batt(proc; new ["emit", ef_eff])
     ctx->#assert_ok_contains(cli; "emit effect header fnshape typedef", eff_cb_hdr, "typedef int64_t (*batt_cb_Mapper)(batt_arena *, int64_t);")
 
     ctx->#write_file(cli, fs; sb.path_join(ef_plat, "batt.toml"), '''
@@ -388,20 +388,20 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
             return b
         }
         ''')
-    let ef_out: proc.ProcOutput = ctx->#run_batt(proc; new ["run", ef_dir])
+    let ef_out: proc.ProcOutput = ctx->run_batt(proc; new ["run", ef_dir])
     ctx->#assert_ok_eq(cli; "effect fnshape callback invoked from C impl", ef_out, "res=32")
 
     // Unit test runner (batt test)
-    let lang_t: proc.ProcOutput = ctx->#run_batt(proc; new ["test", sb.path_join(ctx->root, "tests/lang")])
+    let lang_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "tests/lang")])
     ctx->#assert_ok_contains(cli; "batt test tests/lang", lang_t, "Summary: 51 passed, 0 failed")
-    let util_t: proc.ProcOutput = ctx->#run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/util")])
+    let util_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/util")])
     ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, "Summary: 13 passed, 0 failed")
-    let bl_t: proc.ProcOutput = ctx->#run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
-    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 16 passed, 0 failed")
-    let loc_t: proc.ProcOutput = ctx->#run_batt(proc; new ["test", loc_dir])
+    let bl_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
+    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 18 passed, 0 failed")
+    let loc_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", loc_dir])
     ctx->#assert_ok_contains(cli; "batt test examples/loc", loc_t, "Summary: 3 passed, 0 failed")
 
-    let empty_t: proc.ProcOutput = ctx->#run_batt(proc; new ["test", hello_dir])
+    let empty_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", hello_dir])
     ctx->#assert_ok_contains(cli; "batt test package with no test files", empty_t, "0 passed, 0 failed (no test files found)")
 
     // Process isolation + failure reporting
@@ -446,7 +446,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
             let _ = math.div_pos(10, 0)
         }
         ''')
-    let iso_res: proc.ProcOutput = ctx->#run_batt(proc; new ["test", ut_iso])
+    let iso_res: proc.ProcOutput = ctx->run_batt(proc; new ["test", ut_iso])
     let iso_out: text = "#{iso_res.out}#{iso_res.err}"
     if iso_res.exit_code != 0 {
         ctx->#assert_contains(cli; "batt test failure isolation summary", iso_out, "Summary: 1 passed, 4 failed")
@@ -459,13 +459,13 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; ctx: mut runner.Ctx*)
     }
 
     // batt test rejects --no-contracts and --unchecked
-    let nc_t: proc.ProcOutput = ctx->#run_batt(proc; new ["test", "--no-contracts", ut_iso])
+    let nc_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", "--no-contracts", ut_iso])
     if nc_t.exit_code != 0 {
         ctx->#assert_contains(cli; "batt test rejects --no-contracts", "#{nc_t.out}#{nc_t.err}", "not supported by 'batt test'")
     } else {
         ctx->#fail(cli; "batt test rejects --no-contracts", "expected non-zero exit")
     }
-    let uc_t: proc.ProcOutput = ctx->#run_batt(proc; new ["test", "--unchecked", ut_iso])
+    let uc_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", "--unchecked", ut_iso])
     if uc_t.exit_code != 0 {
         ctx->#assert_contains(cli; "batt test rejects --unchecked", "#{uc_t.out}#{uc_t.err}", "not supported by 'batt test'")
     } else {

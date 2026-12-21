@@ -21,6 +21,6 @@ fn Ctx.#assert_ok_eq(cli: cli.Cli; name: text, res: proc.ProcOutput, want: text)
 fn Ctx.#assert_ok_contains(cli: cli.Cli; name: text, res: proc.ProcOutput, sub: text)
 fn Ctx.#write_file(cli: cli.Cli, fs: fs.Fs; path: text, content: text)
 fn Ctx.#make_sys_pkg(cli: cli.Cli, fs: fs.Fs; dir: text, entry_file: text)
-fn Ctx.#run_batt(proc: proc.Proc; args: text[]) -> proc.ProcOutput
+fn Ctx.run_batt(proc: proc.Proc; args: text[]) -> proc.ProcOutput
 fn Ctx.#check_err(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; name: text, src: text, want: text)
-fn collect_files_with_ext(fs: fs.Fs; dir: text, ext: text, out: mut text_list.List*)
+fn collect_files_with_ext(fs: fs.Fs; dir: text, ext: text, #out: mut text_list.List*)

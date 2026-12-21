@@ -15,7 +15,7 @@ fn make_pt(x: i64, y: i64) -> Pt {
     return Pt { x: x, y: y }
 }
 
-fn bump(c: mut i64*) -> i64 {
+fn bump(#c: mut i64*) -> i64 {
     *c = *c + 1
     return *c
 }
