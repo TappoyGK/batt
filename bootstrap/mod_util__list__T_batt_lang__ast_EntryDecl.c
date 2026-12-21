@@ -178,15 +178,6 @@ batt_slice_m_batt_lang__ast_EntryDecl batt_m_util__list__T_batt_lang__ast_EntryD
         }
     }
     const batt_m_util__list__T_batt_lang__ast_EntryDecl_Chunk *first = _batt_m_0.value;
-    if ((int64_t)(*(&first->data))->len == self->count) {
-        {
-            batt_slice_m_batt_lang__ast_EntryDecl _batt_result = first->data;
-#ifndef BATT_NO_CONTRACTS
-            _BATT_CONTRACT(((int64_t)_batt_result->len == batt_m_util__list__T_batt_lang__ast_EntryDecl_List_len(arena, self)), "ensures failed: slice");
-#endif
-            return _batt_result;
-        }
-    }
     batt_mut_slice_m_batt_lang__ast_EntryDecl out = _batt_new_slice_cap_m_batt_lang__ast_EntryDecl(arena, self->count, __FILE__, __LINE__);
     const batt_m_util__list__T_batt_lang__ast_EntryDecl_Chunk *cur = first;
     while (true) {

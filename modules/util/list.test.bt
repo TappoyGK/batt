@@ -200,3 +200,23 @@ test "list: keep a list out of an arena, then push and pop" {
         assert xs.len() == 0
     }
 }
+
+test "list: slice is a copy taken at the call, whatever the length" {
+    for n in new [1, 2, 15, 16, 17, 20, 48, 49, 200] {
+        let mut xs: i64_list.List = i64_list.make()
+        for i in 0..<n {
+            xs.#push(i)
+        }
+        let s: i64[] = xs.slice()
+        xs.#push(-1)
+        assert s.len() == n, "a push shows in the slice of #{n}"
+        xs.#drop()
+        xs.#drop()
+        assert s.len() == n, "a drop shows in the slice of #{n}"
+        xs.#push(-2)
+        for i, v in s {
+            assert v == i, "a replaced element shows in the slice of #{n}"
+        }
+        assert xs.slice()[n - 1] == -2
+    }
+}

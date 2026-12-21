@@ -106,9 +106,6 @@ impl fn List.slice() -> T[] {
     let first = self->first_chunk() else {
         return new []
     }
-    if first->data.len() == self->count {
-        return first->data
-    }
     let out: mut T[] = new [; self->count]
     let mut cur: Chunk* = first
     while true {

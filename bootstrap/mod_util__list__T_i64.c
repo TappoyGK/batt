@@ -177,15 +177,6 @@ batt_slice_i64 batt_m_util__list__T_i64_List_slice(batt_arena *arena, const batt
         }
     }
     const batt_m_util__list__T_i64_Chunk *first = _batt_m_0.value;
-    if ((int64_t)(*(&first->data))->len == self->count) {
-        {
-            batt_slice_i64 _batt_result = first->data;
-#ifndef BATT_NO_CONTRACTS
-            _BATT_CONTRACT(((int64_t)_batt_result->len == batt_m_util__list__T_i64_List_len(arena, self)), "ensures failed: slice");
-#endif
-            return _batt_result;
-        }
-    }
     batt_mut_slice_i64 out = _batt_new_slice_cap_i64(arena, self->count, __FILE__, __LINE__);
     const batt_m_util__list__T_i64_Chunk *cur = first;
     while (true) {
