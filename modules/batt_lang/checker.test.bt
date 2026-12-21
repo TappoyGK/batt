@@ -1932,6 +1932,75 @@ test "checker: parameter '#' declarations and unused '#'" {
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
         """, "is never used")
 
+    expect_sys_err("unused_hash_copy_field_replaced", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        struct Pair { left: mut Cell*, right: mut Cell* }
+        fn make_bag() -> Bag { return Bag { n: 0, cell: new Cell { v: 0 } } }
+        fn f(#bag: Bag) {
+            let mut copy = bag
+            copy.cell = new Cell { v: 0 }
+            copy.cell->v = 4
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "is never used")
+
+    expect_sys_err("unused_hash_copy_replaced", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        struct Pair { left: mut Cell*, right: mut Cell* }
+        fn make_bag() -> Bag { return Bag { n: 0, cell: new Cell { v: 0 } } }
+        fn f(#bag: Bag) {
+            let mut copy = bag
+            copy = make_bag()
+            copy.cell->v = 4
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "is never used")
+
+    expect_sys_err("unused_hash_copy_pair_side", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        struct Pair { left: mut Cell*, right: mut Cell* }
+        fn make_bag() -> Bag { return Bag { n: 0, cell: new Cell { v: 0 } } }
+        fn f(#pr: Pair) {
+            let mut c = pr
+            c.left = new Cell { v: 0 }
+            c.left->v = 1
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "is never used")
+
+    expect_sys_ok("used_hash_copy_field", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        struct Pair { left: mut Cell*, right: mut Cell* }
+        fn make_bag() -> Bag { return Bag { n: 0, cell: new Cell { v: 0 } } }
+        fn f(#bag: Bag) {
+            let mut copy = bag
+            copy.cell->v = 4
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
+    expect_sys_ok("used_hash_copy_other_side", """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        struct Pair { left: mut Cell*, right: mut Cell* }
+        fn make_bag() -> Bag { return Bag { n: 0, cell: new Cell { v: 0 } } }
+        fn f(#pr: Pair) {
+            let mut c = pr
+            c.left = new Cell { v: 0 }
+            c.right->v = 1
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
     expect_sys_err("unused_hash_after_return", """
         platform sys
         struct Cell { v: i64 }
@@ -2069,7 +2138,7 @@ test "checker: unmarked places and '?' relay" {
         fn total(b: Bag) -> i64 { return b.n + b.cell->v }
         fn f(b: Bag) -> Bag { return b }
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
-        """, "cannot read value of type Bag containing mutable references through read-only reference")
+        """, "'b' is declared without '#'")
 
     expect_sys_err("unmarked_let_copy", """
         platform sys
@@ -2083,7 +2152,7 @@ test "checker: unmarked places and '?' relay" {
             let c: Bag = b
         }
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
-        """, "cannot read value of type Bag containing mutable references through read-only reference")
+        """, "'b' is declared without '#'")
 
     expect_sys_err("unmarked_for_copy", """
         platform sys

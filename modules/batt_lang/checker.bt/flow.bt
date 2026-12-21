@@ -258,16 +258,51 @@ fn Checker.type_at_path(t: Type, path: text[]) -> Type {
     return cur
 }
 
-// Keeps only the parts of av that are writable in type t.
+// Keeps only the parts of av that are writable in type t. A wildcard entry ("any
+// part of the value") is spelled out as one entry per field / payload that holds
+// a mutable reference, so that assigning one part later replaces its origins.
 fn Checker.av_strip(av: AEntry[], t: Type) -> AEntry[] {
     let mut out: AEntry[] = new []
     for e in av {
+        if is_wild(e.path) {
+            out = av_join(out, self->av_expand(t, e.prov, new [], 0))
+            continue
+        }
         let pt: Type = self->type_at_path(t, e.path)
         if type_contains_mut_ref(self->types[0:self->type_cnt], pt) {
             out = av_add(out, e.path, e.prov)
         }
     }
     return out
+}
+
+// One entry (prefix + path, prov) for each part of a value of type t that holds
+// a mutable reference. Deep or recursive values stop at a whole-part entry.
+fn Checker.av_expand(t: Type, prov: i64[], prefix: text[], depth: i64) -> AEntry[] {
+    if !type_contains_mut_ref(self->types[0:self->type_cnt], t) {
+        return no_av()
+    }
+    if t.is_ptr || t.is_slice || t.type_id < 0 || depth >= 8 {
+        return new [AEntry { path: prefix, prov: prov }]
+    }
+    let u: i64 = underlying_id(self->types[0:self->type_cnt], t.type_id)
+    let nt: NamedType = self->types[u]
+    let mut out: AEntry[] = new []
+    if nt.kind == TypeKind.Struct {
+        for f in nt.fields {
+            out = av_join(out, self->av_expand(f.typ, prov, path_concat(prefix, new [f.name]), depth + 1))
+        }
+        return out
+    }
+    if nt.kind == TypeKind.TaggedEnum {
+        for v in nt.variants {
+            if v.has_payload {
+                out = av_join(out, self->av_expand(v.payload, prov, path_concat(prefix, new [v.name]), depth + 1))
+            }
+        }
+        return out
+    }
+    return new [AEntry { path: prefix, prov: prov }]
 }
 
 fn Checker.an_contents_of(prov: i64[]) -> i64[] {

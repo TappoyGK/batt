@@ -193,9 +193,9 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
             }
             if let vi = self->lookup_var(e.name) {
                 let v: VarInfo = self->vars[vi]
-                if v.ro_view {
-                    let _ = self->#read_only_view(e.pos, v.typ)
-                    if self->has_err { return empty_expr_res() }
+                if v.ro_view && type_contains_mut_ref(self->types[0:self->type_cnt], v.typ) {
+                    self->#fail(e.pos, "'#{e.name}' is declared without '#', so its value of type #{type_str(self->types[0:self->type_cnt], v.typ)}, which holds mutable references, cannot be copied or passed with '#' (declare it '##{e.name}', or read only the fields you need)")
+                    return empty_expr_res()
                 }
                 return expr_res_wd(v.typ, v.is_mut, v.val_depth, v.write_depth)
             }
@@ -1101,7 +1101,11 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig) {
             self->#fail(arg.pos, "argument for a parameter declared with '#' requires '#' at call site")
             return
         }
-        if !needs_hash && arg.mutate && !(sig.hash_dropped[j] && self->in_generic_module()) {
+        if !needs_hash && arg.mutate && sig.hash_dropped[j] && !self->in_generic_module() {
+            self->#fail(arg.pos, "argument cannot use '#': the parameter is declared with '#', but '#' is dropped here because its type #{type_str(self->types[0:self->type_cnt], sig.pure_params[j])} holds no mutable reference (write it without '#')")
+            return
+        }
+        if !needs_hash && arg.mutate && !sig.hash_dropped[j] {
             self->#fail(arg.pos, "argument cannot use '#': the parameter is not declared with '#'")
             return
         }
