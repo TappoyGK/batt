@@ -1,4 +1,5 @@
 use ast
+use loader
 use util.diag
 use token
 
@@ -44,6 +45,21 @@ struct AState {
 struct ASite {
     key: text,
     typ: Type,
+}
+
+// A '#' declared in a generic module. It must be used in every case the declaration
+// allows; the cases that do use it decide which correction the error suggests.
+struct AHash {
+    pos: diag.Pos,
+    name: text, // the parameter, "" for a method's 'self'
+    msg: text, // the plain message, for a '#' no case uses
+    recur: text,
+    cases: ACase[],
+}
+
+struct ACase {
+    binds: loader.TypeParamBind[],
+    used: bool,
 }
 
 struct ALoop {
@@ -795,12 +811,13 @@ fn Checker.#an_assign(s: ast.AssignStmt, t: Type) {
     }
 }
 
-// Runs the use analysis on a body whose parameters are already declared, then
-// reports the first '#' that is never used.
+// Reports the first '#' of the analysed body that is never used. In a generic module
+// the result of this case is only noted; an_report_generic reports it.
 fn Checker.#an_report(names: text[], poss: diag.Pos[], is_value: bool[], self_name: text, self_pos: diag.Pos) {
     self->#an_settle_self_pass()
+    let generic: bool = self->in_generic_module()
     for i in 0..<self->an_origin_cnt {
-        if self->an_used[i] {
+        if self->an_used[i] && !generic {
             continue
         }
         let mut recur: text = ""
@@ -811,18 +828,116 @@ fn Checker.#an_report(names: text[], poss: diag.Pos[], is_value: bool[], self_na
                 }
             }
         }
-        if i == self->an_self_origin {
-            self->#fail(self_pos, "'#' on method '#{self_name}' is never used: it does not write through 'self', pass it with '#', or return / store it as a writable reference (declare it without '#'#{recur})")
-            return
-        }
-        if i < names.len() {
+        let mut pos: diag.Pos = self_pos
+        let mut msg: text = "'#' on method '#{self_name}' is never used: it does not write through 'self', pass it with '#', or return / store it as a writable reference (declare it without '#'#{recur})"
+        if i != self->an_self_origin {
             let mut hint: text = ""
             if is_value[i] {
                 hint = "; if the body only needs a copy, read the fields it uses instead of copying '#{names[i]}'"
             }
-            self->#fail(poss[i], "'#' on parameter '#{names[i]}' is never used: the body does not write through it, pass it with '#', or return / store it as a writable reference (remove '#'#{hint}#{recur})")
+            pos = poss[i]
+            msg = "'#' on parameter '#{names[i]}' is never used: the body does not write through it, pass it with '#', or return / store it as a writable reference (remove '#'#{hint}#{recur})"
+        }
+        if !generic {
+            self->#fail(pos, msg)
             return
         }
+        let mut name: text = ""
+        if i != self->an_self_origin {
+            name = names[i]
+        }
+        let this_case: ACase = ACase { binds: self->modules[self->cur_mod_idx].mod_ast.type_binds, used: self->an_used[i] }
+        self->#an_note_generic(AHash { pos: pos, name: name, msg: msg, recur: recur, cases: new [this_case] })
+    }
+}
+
+fn Checker.#an_note_generic(h: AHash) {
+    for i, k in self->an_generic {
+        if k.pos.line == h.pos.line && k.pos.col == h.pos.col && k.pos.file.eq(h.pos.file) {
+            let cases: mut ACase[] = new [; k.cases.len() + h.cases.len()]
+            for c in k.cases {
+                cases.#push(c)
+            }
+            for c in h.cases {
+                cases.#push(c)
+            }
+            self->an_generic[i] = AHash { pos: k.pos, name: k.name, msg: k.msg, recur: k.recur, cases: cases }
+            return
+        }
+    }
+    let next: mut AHash[] = new [; self->an_generic.len() + 1]
+    for k in self->an_generic {
+        next.#push(k)
+    }
+    next.#push(h)
+    self->an_generic = next
+}
+
+// Whether type parameter 'pi' is assumed unmut in every case with this outcome.
+fn always_unmut(cases: ACase[], used: bool, pi: i64) -> bool {
+    for c in cases {
+        if c.used == used && (pi >= c.binds.len() || c.binds[pi].assume == loader.Assume.Mut) {
+            return false
+        }
+    }
+    return true
+}
+
+// Called once every case of every generic module is checked.
+fn Checker.#an_report_generic() {
+    for h in self->an_generic {
+        // The type parameters that are unmut whenever the '#' is unused, but not
+        // whenever it is used: the ones it is needed for.
+        let mut any_used: bool = false
+        let mut any_unused: bool = false
+        let checked: mut ACase[] = new [; h.cases.len()]
+        for c in h.cases {
+            if c.used {
+                any_used = true
+            } else {
+                any_unused = true
+            }
+            // The instance of a real 'use' repeats one of the assumed cases.
+            if !c.binds.is_empty() && c.binds[0].assume != loader.Assume.None {
+                checked.#push(c)
+            }
+        }
+        if !any_unused {
+            continue
+        }
+        let mut names: text = ""
+        let mut plain: text = ""
+        let mut cnt: i64 = 0
+        if any_used && !checked.is_empty() {
+            for pi, b in checked[0].binds {
+                if !always_unmut(checked, false, pi) || always_unmut(checked, true, pi) {
+                    continue
+                }
+                if cnt > 0 {
+                    names = "#{names} and "
+                    plain = "#{plain}, "
+                }
+                names = "#{names}#{b.param_name}"
+                plain = "#{plain}#{b.param_name}"
+                cnt = cnt + 1
+            }
+        }
+        if cnt == 0 {
+            self->#fail(h.pos, h.msg)
+            return
+        }
+        let mut unmut: text = "#{names} is unmut"
+        let mut needed: text = "#{names} holds mutable references"
+        if cnt > 1 {
+            unmut = "#{names} are unmut"
+            needed = "any of #{plain} holds mutable references"
+        }
+        if h.name.is_empty() {
+            self->#fail(h.pos, "'#' on this method is never used when #{unmut}: the body then only reads 'self' (it is needed when #{needed}; declare the method with 'when unmut #{plain}' and without '#'#{h.recur})")
+        } else {
+            self->#fail(h.pos, "'#' on parameter '#{h.name}' is never used when #{unmut}: the body then only reads '#{h.name}' (it is needed when #{needed}; declare the function with 'when unmut #{plain}' and take '#{h.name}' as read-only, without '#'#{h.recur})")
+        }
+        return
     }
 }
 
