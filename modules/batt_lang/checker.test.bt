@@ -2286,3 +2286,655 @@ test "checker: unmarked places and '?' relay" {
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
         """, "cannot propagate variant 'R.Err' from a read-only place")
 }
+
+// Declarations shared by the unused-'#' tables below.
+fn hash_src(body: text) -> text {
+    let head: text = """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        struct RoV { view: Cell* }
+        struct RwV { view: mut Cell* }
+        struct CellBox { c: Cell }
+        enum Opt { No, Some(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn takeb(#b: Bag) { b.cell->v = b.n }
+        fn head_mut(#xs: mut Cell[]) -> mut Cell* { return &xs[0] }
+        """
+    return "#{head}\n#{body}\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n"
+}
+
+fn expect_hash_ok(label: text, body: text) {
+    expect_sys_ok(label, hash_src(body))
+}
+
+fn expect_hash_unused(label: text, body: text, who: text) {
+    expect_sys_err(label, hash_src(body), who)
+    expect_sys_err(label, hash_src(body), "is never used")
+}
+
+test "checker: unused '#' follows what stays writable in the stored type" {
+    expect_hash_unused("direct", """
+        fn f(#dst: mut Cell*, #src: mut Cell*) {
+            dst->v = src->v
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_unused("temp", """
+        fn f(#dst: mut Cell*, #src: mut Cell*) {
+            let n = src->v
+            dst->v = n
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_unused("sum", """
+        fn f(#dst: mut Cell*, #src: mut Cell*) {
+            dst->v = dst->v + src->v + 1
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_ok("ok_unmarked", """
+        fn f(#dst: mut Cell*, src: Cell*) {
+            dst->v = src->v
+        }
+        """)
+
+    expect_hash_unused("bag_n", """
+        fn f(#dst: mut Bag*, #src: mut Bag*) {
+            dst->n = src->n
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_ok("bag", """
+        fn f(#dst: mut Bag*, #src: mut Bag*) {
+            *dst = *src
+        }
+        """)
+
+    expect_hash_unused("cell", """
+        fn f(#dst: mut Cell*, #src: mut Cell*) {
+            *dst = *src
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_unused("slice_i64", """
+        fn f(#dst: mut i64[], #src: mut i64[]) {
+            dst[0] = src[0]
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_ok("slice_bag", """
+        fn f(#dst: mut Bag[], #src: mut Bag[]) {
+            dst[0] = src[0]
+        }
+        """)
+
+    expect_hash_unused("slice_bag_n", """
+        fn f(#dst: mut Bag[], #src: mut Bag[]) {
+            dst[0].n = src[0].n
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_unused("new_cell", """
+        fn f(#p: mut Cell*) -> mut Cell* {
+            return new Cell { v: p->v }
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_unused("new_slice", """
+        fn f(#p: mut Cell*) -> mut i64[] {
+            return new [p->v, 2]
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_unused("new_fill", """
+        fn f(#p: mut Cell*) -> mut i64[] {
+            return new [p->v; 3]
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_unused("new_bag_n", """
+        fn f(#p: mut Bag*) -> mut Bag* {
+            return new Bag { n: p->n, cell: new Cell { v: 0 } }
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_ok("new_bag_cell", """
+        fn f(#p: mut Bag*) -> mut Bag* {
+            return new Bag { n: 0, cell: p->cell }
+        }
+        """)
+
+    expect_hash_unused("view_ro", """
+        fn f(#out: mut RoV*, #src: mut Cell*) {
+            out->view = src
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_ok("view_rw", """
+        fn f(#out: mut RwV*, #src: mut Cell*) {
+            out->view = src
+        }
+        """)
+
+    expect_hash_ok("view_rw_temp", """
+        fn f(#out: mut RwV*, #src: mut Cell*) {
+            let s = src
+            out->view = s
+        }
+        """)
+
+    expect_hash_unused("view_new_ro", """
+        fn f(#p: mut Cell*) -> mut RoV* {
+            return new RoV { view: p }
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_ok("view_new_rw", """
+        fn f(#p: mut Cell*) -> mut RwV* {
+            return new RwV { view: p }
+        }
+        """)
+
+    expect_hash_unused("method", """
+        fn Cell.#copy_to(#dst: mut Cell*) {
+            dst->v = self->v
+        }
+        """, "'#' on method")
+
+    expect_hash_unused("push", """
+        fn f(#xs: mut i64[], #p: mut Cell*) {
+            xs.#push(p->v)
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_unused("arg_literal", """
+        fn f(#p: mut Bag*, #c: mut Cell*) {
+            takeb(#Bag { n: p->n, cell: c })
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_unused("push_literal", """
+        fn f(#xs: mut Bag[], #p: mut Bag*, #c: mut Cell*) {
+            xs.#push(#Bag { n: p->n, cell: c })
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_ok("enum", """
+        fn f(#out: mut Opt[], #c: mut Cell*) {
+            out[0] = Opt.Some(c)
+        }
+        """)
+
+    expect_hash_unused("chain", """
+        fn f(#out: mut Bag[], #c: mut Cell*) {
+            out[0].cell->v = c->v
+        }
+        """, "'#' on parameter 'c'")
+
+    expect_hash_ok("local_region", """
+        fn f(#c: mut Cell*) {
+            let t = new RwV { view: c }
+            t->view->v = 1
+        }
+        """)
+
+    expect_hash_unused("local_region_ro", """
+        fn f(#c: mut Cell*) -> i64 {
+            let t = new RwV { view: c }
+            return t->view->v
+        }
+        """, "'#' on parameter 'c'")
+
+    expect_hash_ok("slice_of_bags", """
+        fn f(#c: mut Cell*) {
+            let t = new [Bag { n: 1, cell: c }]
+            t[0].cell->v = 1
+        }
+        """)
+
+    expect_hash_unused("ro_slice_of_bags", """
+        fn f(#c: mut Cell*) {
+            let t: Bag[] = new [Bag { n: 1, cell: c }]
+            let _ = t[0].cell->v
+        }
+        """, "'#' on parameter 'c'")
+
+    expect_hash_unused("or_fallback", """
+        fn g() -> i64 or none {
+            return none
+        }
+        fn f(#d: mut Cell*, #p: mut Cell*) {
+            d->v = g() or p->v
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_unused("cellbox", """
+        fn f(#a: mut CellBox*, #b: mut CellBox*) {
+            a->c = b->c
+        }
+        """, "'#' on parameter 'b'")
+
+    expect_hash_ok("place_recv", """
+        fn Cell.#inc() {
+            self->v = 1
+        }
+        fn f(#xs: mut Cell[]) {
+            xs[0].#inc()
+        }
+        """)
+
+    expect_hash_ok("last", """
+        fn f(#xs: mut Bag[]) {
+            let b = xs.last() else { return }
+            b.cell->v = 1
+        }
+        """)
+
+    expect_hash_ok("pop", """
+        fn f(#xs: mut Bag[]) {
+            let b = xs.#pop() else { return }
+            b.cell->v = 1
+        }
+        """)
+
+    expect_hash_ok("let_else_new", """
+        fn f(#c: mut Cell*) {
+            let Opt.Some(t) = Opt.Some(c) else { return }
+            t->v = 1
+        }
+        """)
+
+    expect_hash_ok("arena_keep", """
+        fn f(#d: mut RwV*, #c: mut Cell*) {
+            let t = new RwV { view: c }
+            *d = *t
+        }
+        """)
+
+    expect_hash_ok("for_ptr", """
+        fn f(#xs: mut Bag[]) {
+            for b* in xs {
+                b->cell->v = 1
+            }
+        }
+        """)
+}
+
+test "checker: unused '#' ignores stores on paths that left the function" {
+    expect_hash_unused("return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new Bag { n: 0, cell: b }
+            if stop {
+                t->cell = a
+                return
+            }
+            let r = t->cell
+            r->v = 1
+        }
+        """, "'#' on parameter 'a'")
+
+    expect_hash_ok("no_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new Bag { n: 0, cell: b }
+            if stop {
+                t->cell = a
+            }
+            let r = t->cell
+            r->v = 1
+        }
+        """)
+
+    expect_hash_unused("else_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new Bag { n: 0, cell: b }
+            if stop {} else {
+                t->cell = a
+                return
+            }
+            t->cell->v = 1
+        }
+        """, "'#' on parameter 'a'")
+
+    expect_hash_unused("slice_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new [Bag { n: 0, cell: b }]
+            if stop {
+                t[0].cell = a
+                return
+            }
+            t[0].cell->v = 1
+        }
+        """, "'#' on parameter 'a'")
+
+    expect_hash_ok("slice_no_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new [Bag { n: 0, cell: b }]
+            if stop {
+                t[0].cell = a
+            }
+            t[0].cell->v = 1
+        }
+        """)
+
+    expect_hash_ok("write_then_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new Bag { n: 0, cell: b }
+            if stop {
+                t->cell = a
+                t->cell->v = 2
+                return
+            }
+            t->cell->v = 1
+        }
+        """)
+
+    expect_hash_ok("pass_then_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new Bag { n: 0, cell: b }
+            if stop {
+                t->cell = a
+                bump(#t->cell)
+                return
+            }
+            t->cell->v = 1
+        }
+        """)
+
+    expect_hash_ok("loop_break", """
+        fn f(#a: mut Cell*, #b: mut Cell*, k: i64) {
+            let t = new Bag { n: 0, cell: b }
+            for i in 0..<k {
+                if i == 3 {
+                    t->cell = a
+                    break
+                }
+            }
+            t->cell->v = 1
+        }
+        """)
+
+    expect_hash_unused("loop_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, k: i64) {
+            let t = new Bag { n: 0, cell: b }
+            for i in 0..<k {
+                if i == 3 {
+                    t->cell = a
+                    return
+                }
+            }
+            t->cell->v = 1
+        }
+        """, "'#' on parameter 'a'")
+
+    expect_hash_ok("loop_continue", """
+        fn f(#a: mut Cell*, #b: mut Cell*, k: i64) {
+            let t = new Bag { n: 0, cell: b }
+            for i in 0..<k {
+                if i == 3 {
+                    t->cell = a
+                    continue
+                }
+                t->cell->v = 1
+            }
+        }
+        """)
+
+    expect_hash_unused("alloc_in_dead_path", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            if stop {
+                let q = new Bag { n: 0, cell: a }
+                let _ = q->n
+                return
+            }
+            let t = new Bag { n: 0, cell: b }
+            t->cell->v = 1
+        }
+        """, "'#' on parameter 'a'")
+
+    expect_hash_ok("region_after_dead", """
+        fn f(#a: mut Cell*, stop: bool) {
+            if stop {
+                let q = new Cell { v: 1 }
+                q->v = 2
+                return
+            }
+            let t = new Bag { n: 0, cell: a }
+            t->cell->v = 1
+        }
+        """)
+
+    expect_hash_unused("match_return", """
+        enum K { A, B }
+        fn f(#a: mut Cell*, #b: mut Cell*, k: K) {
+            let t = new Bag { n: 0, cell: b }
+            match k {
+                K.A => {
+                    t->cell = a
+                    return
+                }
+                K.B => {}
+            }
+            t->cell->v = 1
+        }
+        """, "'#' on parameter 'a'")
+}
+
+test "checker: unused '#' and direct recursion" {
+    expect_hash_unused("sum", """
+        fn f(#xs: mut i64[]) -> i64 {
+            if xs.len() == 0 {
+                return 0
+            }
+            return xs[0] + f(#xs[1:])
+        }
+        """, "'#' on parameter 'xs'")
+
+    expect_hash_ok("sum_unmarked", """
+        fn f(xs: i64[]) -> i64 {
+            if xs.len() == 0 {
+                return 0
+            }
+            return xs[0] + f(xs[1:])
+        }
+        """)
+
+    expect_hash_ok("sum_write", """
+        fn f(#xs: mut i64[]) -> i64 {
+            if xs.len() == 0 {
+                return 0
+            }
+            xs[0] = 0
+            return f(#xs[1:])
+        }
+        """)
+
+    expect_hash_unused("swap", """
+        fn f(#a: mut Cell*, #b: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            f(#b, #a, n - 1)
+        }
+        """, "'#' on parameter 'a'")
+
+    expect_hash_ok("swap_write", """
+        fn f(#a: mut Cell*, #b: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            a->v = n
+            f(#b, #a, n - 1)
+        }
+        """)
+
+    expect_hash_unused("one_side", """
+        fn f(#a: mut Cell*, #b: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            a->v = n
+            f(#a, #b, n - 1)
+        }
+        """, "'#' on parameter 'b'")
+
+    expect_hash_ok("rot3", """
+        fn f(#a: mut Cell*, #b: mut Cell*, #c: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            c->v = n
+            f(#b, #c, #a, n - 1)
+        }
+        """)
+
+    expect_hash_ok("temp", """
+        fn f(#a: mut Cell*, #b: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            a->v = n
+            let t = b
+            f(#t, #a, n - 1)
+        }
+        """)
+
+    expect_hash_ok("through_region", """
+        fn f(#t: mut Bag*, #a: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            t->n = 1
+            f(#new Bag { n: 0, cell: a }, #a, n - 1)
+        }
+        """)
+
+    expect_hash_unused("self", """
+        fn Cell.#m(n: i64) {
+            if n == 0 {
+                return
+            }
+            self->#m(n - 1)
+        }
+        """, "'#' on method")
+
+    expect_hash_ok("self_write", """
+        fn Cell.#m(n: i64) {
+            if n == 0 {
+                return
+            }
+            self->v = n
+            self->#m(n - 1)
+        }
+        """)
+
+    expect_hash_ok("self_arg", """
+        fn Cell.#m(#o: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            o->v = n
+            o->#m(#self, n - 1)
+        }
+        """)
+
+    expect_hash_unused("self_arg_none", """
+        fn Cell.#m(#o: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            o->#m(#self, n - 1)
+        }
+        """, "'#' on parameter 'o'")
+
+    expect_hash_ok("return", """
+        fn f(#a: mut Cell*, n: i64) -> mut Cell* {
+            if n == 0 {
+                return a
+            }
+            return f(#a, n - 1)
+        }
+        """)
+
+    expect_hash_ok("mutual", """
+        fn f(#p: mut Cell*, n: i64) {
+            if n > 0 {
+                g(#p, n - 1)
+            }
+        }
+        fn g(#p: mut Cell*, n: i64) {
+            if n > 0 {
+                f(#p, n - 1)
+            }
+        }
+        """)
+
+    expect_hash_ok("anon", """
+        fnshape Fn(#c: mut Cell*, n: i64)
+        fn f(#a: mut Cell*, n: i64) {
+            let h: Fn = fn(#c: mut Cell*, n: i64) { f(#c, n) }
+            h(#a, n)
+        }
+        """)
+
+    expect_hash_ok("fn_value", """
+        fnshape Fn(#c: mut Cell*, n: i64)
+        fn f(#a: mut Cell*, n: i64) {
+            let h: Fn = f
+            h(#a, n)
+        }
+        """)
+
+    expect_hash_unused("bag_value", """
+        fn f(#b: Bag, n: i64) {
+            if n == 0 {
+                return
+            }
+            f(#b, n - 1)
+        }
+        """, "'#' on parameter 'b'")
+}
+
+test "checker: uses that count without evaluating conditions or indices" {
+    expect_hash_ok("head_mut", """
+        fn f(#xs: mut Cell[]) -> i64 {
+            let p = head_mut(#xs)
+            return p->v
+        }
+        """)
+
+    expect_hash_ok("if_false", """
+        fn f(#p: mut Cell*) {
+            if false {
+                p->v = 1
+            }
+        }
+        """)
+
+    expect_hash_ok("flags", """
+        fn f(#a: mut Cell*, #b: mut Cell*, flag: bool) {
+            let mut r = a
+            if flag {
+                r = b
+            }
+            if flag {
+                r->v = 1
+            }
+        }
+        """)
+
+    expect_hash_ok("const_idx", """
+        fn f(#a: mut Cell*, #b: mut Cell*) {
+            let xs = new [Bag { n: 0, cell: a }, Bag { n: 0, cell: b }]
+            xs[1].cell->v = 1
+        }
+        """)
+
+    expect_hash_ok("overwrite", """
+        fn f(#a: mut Cell*, #b: mut Cell*) {
+            let t = new Bag { n: 0, cell: a }
+            t->cell = b
+            t->cell->v = 1
+        }
+        """)
+}

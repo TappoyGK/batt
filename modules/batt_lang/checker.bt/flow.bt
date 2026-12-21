@@ -14,7 +14,10 @@ use token
 //   the origins; assigning to a local replaces them.
 // - Slice elements and pointer targets are merged per region (an_contents).
 // - Writing through a reference, passing it with '#', or returning / storing it in a
-//   writable form uses the origins of that reference.
+//   writable form uses the origins of that reference. The type of the place a value
+//   is stored in decides which parts of it stay writable (av_strip).
+// - Passing a reference to the function itself uses its origins only if the body uses
+//   the receiving position in some other way (an_self_pass, settled in an_report).
 // - Branches merge only the arms that can reach the join; loops iterate until the
 //   candidates stop growing. Condition values are never evaluated.
 
@@ -35,6 +38,12 @@ struct AState {
     reach: bool,
     vars: AVal[],
     contents: AProv[],
+}
+
+// An allocation site ('new') and the type of the value / elements it holds.
+struct ASite {
+    key: text,
+    typ: Type,
 }
 
 struct ALoop {
@@ -345,7 +354,13 @@ fn Checker.#an_write_through(prov: i64[]) {
 // The reference leaves the function in a writable form: its origins and everything
 // reachable from the regions it points to are used.
 fn Checker.#an_escape(prov: i64[]) {
+    self->#an_write_through(self->an_reachable(prov))
+}
+
+// The ids in prov and everything reachable from the regions they stand for.
+fn Checker.an_reachable(prov: i64[]) -> i64[] {
     let seen: mut bool[] = new [false; self->an_contents.len()]
+    let mut out: i64[] = new []
     let mut work: i64[] = prov
     while !work.is_empty() {
         let mut next: i64[] = new []
@@ -354,10 +369,50 @@ fn Checker.#an_escape(prov: i64[]) {
                 continue
             }
             seen[id] = true
-            self->#an_mark(id)
+            out = prov_union(out, prov_one(id))
             next = prov_union(next, self->an_contents[id].ids)
         }
         work = next
+    }
+    return out
+}
+
+// A reference passed with '#' to a call. 'target' is the origin id of the receiving
+// position when the body calls itself (-1 if that position has no '#').
+fn Checker.#an_pass(prov: i64[], self_call: bool, target: i64) {
+    if !self_call {
+        self->#an_escape(prov)
+        return
+    }
+    if target >= 0 && target < self->an_self_pass.len() {
+        let ids: i64[] = prov_union(self->an_self_pass[target].ids, self->an_reachable(prov))
+        self->an_self_pass[target] = AProv { ids: ids }
+    }
+}
+
+// Whether a call to function 'fid' is a direct recursion of the analysed body. An
+// anonymous function is a body of its own.
+fn Checker.an_is_self_call(fid: i64) -> bool {
+    return self->an_on && !self->in_anon_fn && fid >= 0 && fid == self->cur_func_id
+}
+
+// Carries 'used' from each position back to what the body passes to it when calling
+// itself, until nothing new becomes used.
+fn Checker.#an_settle_self_pass() {
+    let mut changed: bool = true
+    while changed {
+        changed = false
+        for t in 0..<self->an_origin_cnt {
+            if !self->an_used[t] {
+                continue
+            }
+            for id in self->an_self_pass[t].ids {
+                if id < self->an_origin_cnt && !self->an_used[id] {
+                    self->#an_mark(id)
+                    changed = true
+                }
+            }
+        }
     }
 }
 
@@ -379,18 +434,18 @@ fn Checker.#an_store(base: i64[], val: i64[]) {
 // Region id for an allocation site, stable across loop iterations.
 fn Checker.#an_region(pos: diag.Pos) -> i64 {
     let key: text = "#{pos.file}:#{pos.line}:#{pos.col}"
-    for i, k in self->an_site_keys {
-        if k.eq(key) {
+    for i, st* in self->an_sites {
+        if st->key.eq(key) {
             return self->an_origin_cnt + i
         }
     }
     let id: i64 = self->an_contents.len()
-    let keys: mut text[] = new [; self->an_site_keys.len() + 1]
-    for k in self->an_site_keys {
-        keys.#push(k)
+    let sites: mut ASite[] = new [; self->an_sites.len() + 1]
+    for st in self->an_sites {
+        sites.#push(st)
     }
-    keys.#push(key)
-    self->an_site_keys = keys
+    sites.#push(ASite { key: key, typ: void_type() })
+    self->an_sites = sites
     let cs: mut AProv[] = new [; id + 1]
     for c in self->an_contents {
         cs.#push(c)
@@ -400,11 +455,24 @@ fn Checker.#an_region(pos: diag.Pos) -> i64 {
     return id
 }
 
+// Records what the 'new' at pos holds; the type check knows it, an_eval does not.
+fn Checker.#an_note_alloc(pos: diag.Pos, t: Type) {
+    if !self->an_on {
+        return
+    }
+    let i: i64 = self->#an_region(pos) - self->an_origin_cnt
+    self->an_sites[i] = ASite { key: self->an_sites[i].key, typ: t }
+}
+
 fn Checker.#an_alloc(pos: diag.Pos, inner: AEntry[]) -> AEntry[] {
     let id: i64 = self->#an_region(pos)
-    let all: i64[] = av_all(inner)
-    if !all.is_empty() {
-        self->an_contents[id] = AProv { ids: prov_union(self->an_contents[id].ids, all) }
+    let t: Type = self->an_sites[id - self->an_origin_cnt].typ
+    let mut kept: i64[] = av_all(inner)
+    if t.type_id >= 0 {
+        kept = av_all(self->av_strip(inner, t))
+    }
+    if !kept.is_empty() {
+        self->an_contents[id] = AProv { ids: prov_union(self->an_contents[id].ids, kept) }
     }
     return new [AEntry { path: new [], prov: prov_one(id) }]
 }
@@ -478,10 +546,10 @@ fn join_contents(a: AProv[], b: AProv[]) -> AProv[] {
 
 fn an_join(a: AState, b: AState) -> AState {
     if !a.reach {
-        return AState { reach: b.reach, vars: b.vars, contents: join_contents(a.contents, b.contents) }
+        return b
     }
     if !b.reach {
-        return AState { reach: a.reach, vars: a.vars, contents: join_contents(a.contents, b.contents) }
+        return a
     }
     let mut n: i64 = a.vars.len()
     if b.vars.len() < n {
@@ -611,6 +679,10 @@ fn Checker.#an_eval(e: ast.Expr*) -> AEntry[] {
         ast.Expr.Call(c) => {
             // Variant construction 'E.V(x)' / 'm.E.V(x)': the payload keeps its origins.
             if let ast.Expr.Selector(cs) = *c.callee {
+                if !cs.arrow && !cs.mutate && (cs.name.eq("first") || cs.name.eq("last")) {
+                    // Slice 'xs.first()' / 'xs.last()' copies an element out, like 'xs[i]'.
+                    return self->an_read(av_ref(self->#an_eval(cs.x)))
+                }
                 if !cs.arrow && !cs.mutate && is_upper_name(cs.name) && c.pure_args.len() == 1 && !c.has_semi {
                     let mut is_var_recv: bool = false
                     if let ast.Expr.Ident(rid) = *cs.x {
@@ -680,16 +752,15 @@ fn Checker.an_ret_type() -> Type {
     return void_type()
 }
 
-fn Checker.#an_assign(s: ast.AssignStmt) {
-    let val: i64[] = av_all(self->#an_eval(s.value))
+// 't' is the type of the assigned place: only what stays writable there is stored.
+fn Checker.#an_assign(s: ast.AssignStmt, t: Type) {
+    let nv: AEntry[] = self->av_strip(self->#an_eval(s.value), t)
+    let val: i64[] = av_all(nv)
     match s.target {
         ast.AssignTarget.Var(names) => {
             let vi = self->lookup_var(names[0]) else { return }
             let v: VarInfo = self->vars[vi]
-            let path: text[] = names[1:]
-            let pt: Type = self->type_at_path(v.typ, path)
-            let nv: AEntry[] = self->av_strip(self->#an_eval(s.value), pt)
-            self->#an_set_var(vi, av_set_path(v.av, path, nv))
+            self->#an_set_var(vi, av_set_path(v.av, names[1:], nv))
         }
         ast.AssignTarget.Deref(e) => {
             self->#an_store(av_ref(self->#an_eval(e)), val)
@@ -727,12 +798,21 @@ fn Checker.#an_assign(s: ast.AssignStmt) {
 // Runs the use analysis on a body whose parameters are already declared, then
 // reports the first '#' that is never used.
 fn Checker.#an_report(names: text[], poss: diag.Pos[], is_value: bool[], self_name: text, self_pos: diag.Pos) {
+    self->#an_settle_self_pass()
     for i in 0..<self->an_origin_cnt {
         if self->an_used[i] {
             continue
         }
+        let mut recur: text = ""
+        for p* in self->an_self_pass {
+            for id in p->ids {
+                if id == i {
+                    recur = "; passing it on to the function itself does not count, because nothing uses it there either"
+                }
+            }
+        }
         if i == self->an_self_origin {
-            self->#fail(self_pos, "'#' on method '#{self_name}' is never used: it does not write through 'self', pass it with '#', or return / store it as a writable reference (declare it without '#')")
+            self->#fail(self_pos, "'#' on method '#{self_name}' is never used: it does not write through 'self', pass it with '#', or return / store it as a writable reference (declare it without '#'#{recur})")
             return
         }
         if i < names.len() {
@@ -740,7 +820,7 @@ fn Checker.#an_report(names: text[], poss: diag.Pos[], is_value: bool[], self_na
             if is_value[i] {
                 hint = "; if the body only needs a copy, read the fields it uses instead of copying '#{names[i]}'"
             }
-            self->#fail(poss[i], "'#' on parameter '#{names[i]}' is never used: the body does not write through it, pass it with '#', or return / store it as a writable reference (remove '#'#{hint})")
+            self->#fail(poss[i], "'#' on parameter '#{names[i]}' is never used: the body does not write through it, pass it with '#', or return / store it as a writable reference (remove '#'#{hint}#{recur})")
             return
         }
     }
@@ -880,7 +960,9 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
         cs.#push(AProv { ids: prov_one(i) })
     }
     self->an_contents = cs
-    self->an_site_keys = new []
+    self->an_sites = new []
+    self->an_param_origin = origin_of
+    self->an_self_pass = new [AProv { ids: new [] }; cnt]
     self->an_loops = new []
     self->an_loop_cnt = 0
     self->an_reach = true

@@ -484,6 +484,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
             if type_contains_mut_ref(self->types[0:self->type_cnt], r.typ) && r.write_depth < wd {
                 wd = r.write_depth
             }
+            self->#an_note_alloc(e.pos, value_type(res_tid))
             return expr_res_wd(Type { is_ptr: true, is_slice: false, is_mut: is_mut, type_id: res_tid }, false, self->arena_depth, wd)
         }
         ast.Expr.NewSlice(e) => {
@@ -528,6 +529,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                     if type_contains_mut_ref(self->types[0:self->type_cnt], ir.typ) && ir.write_depth < wd {
                         wd = ir.write_depth
                     }
+                    self->#an_note_alloc(e.pos, value_type(elem_tid))
                     return expr_res_wd(Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_tid }, false, self->arena_depth, wd)
                 }
                 ast.OptExpr.None => {
@@ -581,6 +583,7 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                             wd = er.write_depth
                         }
                     }
+                    self->#an_note_alloc(e.pos, value_type(elem_t.type_id))
                     return expr_res_wd(Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: elem_t.type_id }, false, self->arena_depth, wd)
                 }
             }
@@ -1073,7 +1076,9 @@ fn Checker.#check_binary_expr(e: ast.BinaryExpr) -> ExprRes {
     return empty_expr_res()
 }
 
-fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig) {
+// 'fid' is the called function, -1 when it is not known (a function value).
+fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) {
+    let self_call: bool = self->an_is_self_call(fid)
     if call.has_semi != sig.has_semi {
         if sig.has_semi {
             self->#fail(call.pos, "call requires ';' to separate effect arguments")
@@ -1116,9 +1121,6 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig) {
             self->#fail(arg.pos, "a call passing '#' is not allowed inside a contract")
             return
         }
-        if self->an_on && arg.mutate {
-            self->#an_escape(av_all(self->#an_eval(arg.expr)))
-        }
         if needs_hash && !arg.mutate {
             self->#fail(arg.pos, "argument for a parameter declared with '#' requires '#' at call site")
             return
@@ -1147,6 +1149,17 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig) {
         if !type_compatible(self->types[0:self->type_cnt], r.typ, pt) {
             self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types[0:self->type_cnt], r.typ)}, want #{type_str(self->types[0:self->type_cnt], pt)}")
             return
+        }
+        if self->an_on && arg.mutate {
+            let mut av: AEntry[] = self->#an_eval(arg.expr)
+            if needs_hash {
+                av = self->av_strip(av, pt)
+            }
+            let mut target: i64 = -1
+            if self_call {
+                target = self->an_param_origin[j]
+            }
+            self->#an_pass(av_all(av), self_call, target)
         }
         if self->judges_arena() && self->arena_depth > 0 && needs_hash && r.write_depth < self->arena_depth && type_contains_arena_ref(self->types[0:self->type_cnt], value_type(pt.type_id)) {
             self->#fail(arg.pos, "cannot pass outer mutable argument containing references into a call inside an 'arena' block")
@@ -1212,7 +1225,7 @@ fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee
         self->#fail(callee_pos, "effectful function cannot be called inside a contract")
         return empty_expr_res()
     }
-    self->#check_call_args(call, sig)
+    self->#check_call_args(call, sig, -1)
     if self->has_err { return empty_expr_res() }
     if !sig.has_return {
         return empty_expr_res()
@@ -1239,7 +1252,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 self->#fail(id.pos, "effectful function cannot be called inside a contract")
                 return empty_expr_res()
             }
-            self->#check_call_args(call, fi.sig)
+            self->#check_call_args(call, fi.sig, fid)
             if self->has_err { return empty_expr_res() }
             self->#check_func_usable(id.pos, fid)
             if self->has_err { return empty_expr_res() }
@@ -1273,7 +1286,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                                     self->#fail(sel.pos, "effectful function cannot be called inside a contract")
                                     return empty_expr_res()
                                 }
-                                self->#check_call_args(call, fi.sig)
+                                self->#check_call_args(call, fi.sig, fid)
                                 if self->has_err { return empty_expr_res() }
                                 self->#check_func_usable(sel.pos, fid)
                                 if self->has_err { return empty_expr_res() }
@@ -1318,9 +1331,6 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             }
 
             // 2. Receiver operation / method / slice built-in call
-            if self->an_on && sel.mutate && !sel.effect_op {
-                self->#an_escape(av_all(self->#an_eval(sel.x)))
-            }
             let is_place_recv: bool = !sel.arrow && self->is_place_expr(sel.x)
             let mut recv: ExprRes = self->#check_expr_or_arena_place(sel.x, is_place_recv)
             if self->has_err { return empty_expr_res() }
@@ -1333,6 +1343,9 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 return empty_expr_res()
             }
             if recv.typ.is_slice {
+                if self->an_on && sel.mutate {
+                    self->#an_escape(av_all(self->#an_eval(sel.x)))
+                }
                 if sel.arrow {
                     self->#fail(sel.pos, "cannot use '->' on slice type")
                     return empty_expr_res()
@@ -1369,9 +1382,6 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         return empty_expr_res()
                     }
                     let elem_t: Type = value_type(recv.typ.type_id)
-                    if self->an_on && call.pure_args[0].mutate {
-                        self->#an_escape(av_all(self->#an_eval(call.pure_args[0].expr)))
-                    }
                     // '#push(#v: T)': '#' is declared exactly when T holds mutable references.
                     let push_hash: bool = type_contains_mut_ref(self->types[0:self->type_cnt], elem_t)
                     if push_hash && !call.pure_args[0].mutate {
@@ -1387,6 +1397,13 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     if !type_compatible(self->types[0:self->type_cnt], vr.typ, elem_t) {
                         self->#fail(call.pure_args[0].pos, "slice .#push() argument type mismatch: got #{type_str(self->types[0:self->type_cnt], vr.typ)}, want #{type_str(self->types[0:self->type_cnt], elem_t)}")
                         return empty_expr_res()
+                    }
+                    if self->an_on && call.pure_args[0].mutate {
+                        let mut av: AEntry[] = self->#an_eval(call.pure_args[0].expr)
+                        if push_hash {
+                            av = self->av_strip(av, elem_t)
+                        }
+                        self->#an_escape(av_all(av))
                     }
                     if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && vr.depth > recv.write_depth {
                         self->#fail(call.pure_args[0].pos, "cannot store arena-local value into outer slice without 'keep'")
@@ -1581,7 +1598,10 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 self->#fail(sel.pos, "cannot call mutating method on outer receiver containing references inside an 'arena' block")
                 return empty_expr_res()
             }
-            self->#check_call_args(call, op.sig)
+            if self->an_on && sel.mutate && !sel.effect_op {
+                self->#an_pass(av_all(self->#an_eval(sel.x)), self->an_is_self_call(op.func_id), self->an_self_origin)
+            }
+            self->#check_call_args(call, op.sig, op.func_id)
             if self->has_err { return empty_expr_res() }
             if op.func_id >= 0 {
                 self->#check_func_usable(sel.pos, op.func_id)
