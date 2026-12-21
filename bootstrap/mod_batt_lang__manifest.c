@@ -760,20 +760,20 @@ static batt_opt_i64 batt_m_batt_lang__manifest_fn_find_pkg_idx(batt_arena *arena
 
 const batt_m_batt_lang__manifest_PackageGraph *batt_keep_ro_batt_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_map *map, const batt_m_batt_lang__manifest_PackageGraph *val) {
     if (!batt_arena_in_active_lane(arena, val)) { return val; }
-    const void *existing = batt_keep_map_get(map, val, batt_keep_ptr_tag(106));
+    const void *existing = batt_keep_map_get(map, val, batt_keep_ptr_tag(108));
     if (existing != nullptr) { return (const batt_m_batt_lang__manifest_PackageGraph *)existing; }
     batt_m_batt_lang__manifest_PackageGraph *p = BATT_ARENA_KEEP_NEW(arena, batt_m_batt_lang__manifest_PackageGraph);
-    batt_keep_map_put(arena, map, val, batt_keep_ptr_tag(106), p);
+    batt_keep_map_put(arena, map, val, batt_keep_ptr_tag(108), p);
     *p = _batt_keep_m_batt_lang__manifest_PackageGraph(arena, map, *val);
     return p;
 }
 
 batt_m_batt_lang__manifest_PackageGraph *batt_keep_mut_batt_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph *val) {
     if (!batt_arena_in_active_lane(arena, val)) { return val; }
-    void *existing = batt_keep_map_get(map, val, batt_keep_ptr_tag(106));
+    void *existing = batt_keep_map_get(map, val, batt_keep_ptr_tag(108));
     if (existing != nullptr) { return (batt_m_batt_lang__manifest_PackageGraph *)existing; }
     batt_m_batt_lang__manifest_PackageGraph *p = BATT_ARENA_KEEP_NEW(arena, batt_m_batt_lang__manifest_PackageGraph);
-    batt_keep_map_put(arena, map, val, batt_keep_ptr_tag(106), p);
+    batt_keep_map_put(arena, map, val, batt_keep_ptr_tag(108), p);
     *p = _batt_keep_m_batt_lang__manifest_PackageGraph(arena, map, *val);
     return p;
 }

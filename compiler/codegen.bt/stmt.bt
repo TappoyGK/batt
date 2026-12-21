@@ -14,6 +14,14 @@ fn Emitter.emit_refinement_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Ty
     b->#push_line("#endif")
 }
 
+// How many arenas were open where the innermost loop began.
+fn Emitter.loop_base_depth() -> i64 {
+    let depth = self->loop_arena_depths->last() else {
+        return 0
+    }
+    return *depth
+}
+
 fn Emitter.emit_unwind_arenas(#b: mut sb.StrBuf*, down_to: i64, indent: text)
     requires down_to >= 0 && down_to <= self->arena_marks->len()
 {
@@ -1033,16 +1041,12 @@ fn Emitter.#emit_stmt(#b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
         }
         ast.Stmt.Break(pos) => {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-            let depths: i64[] = self->loop_arena_depths->slice()
-            let base_d: i64 = depths.last() or 0
-            self->emit_unwind_arenas(#b, base_d, indent)
+            self->emit_unwind_arenas(#b, self->loop_base_depth(), indent)
             b->#push_line("#{indent}break;")
         }
         ast.Stmt.Continue(pos) => {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-            let depths: i64[] = self->loop_arena_depths->slice()
-            let base_d: i64 = depths.last() or 0
-            self->emit_unwind_arenas(#b, base_d, indent)
+            self->emit_unwind_arenas(#b, self->loop_base_depth(), indent)
             b->#push_line("#{indent}continue;")
         }
         ast.Stmt.Match(s) => {
