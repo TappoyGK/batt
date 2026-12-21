@@ -94,7 +94,7 @@ fn Emitter.#emit_arena_place_ptr(expr: ast.Expr*) -> EmittedPlace {
                     base_code = "(#{base_code})"
                 }
                 return EmittedPlace {
-                    ptr_code: "&#{base_code}->#{e.name}",
+                    ptr_code: "&#{base_code}->#{c_name(e.name)}",
                     typ: ft,
                     is_mut: xr.typ.is_mut,
                 }
@@ -108,7 +108,7 @@ fn Emitter.#emit_arena_place_ptr(expr: ast.Expr*) -> EmittedPlace {
                 base_code = "(#{base_code})"
             }
             return EmittedPlace {
-                ptr_code: "&#{base_code}->#{e.name}",
+                ptr_code: "&#{base_code}->#{c_name(e.name)}",
                 typ: ft,
                 is_mut: base.is_mut,
             }
@@ -153,10 +153,10 @@ fn Emitter.wraps_exprs() -> bool {
 // initializer is written one member per line as well.
 fn Emitter.variant_lit(cname: text, vname: text, payload: text) -> text {
     if !payload.contains("\n") {
-        return "(#{cname}){ .tag = #{cname}_tag_#{vname}, .data = { .#{vname} = #{payload} } }"
+        return "(#{cname}){ .tag = #{cname}_tag_#{vname}, .data = { .#{c_name(vname)} = #{payload} } }"
     }
     let ind: text = self->cur_indent
-    return "(#{cname}){\n#{ind}    .tag = #{cname}_tag_#{vname},\n#{ind}    .data = {\n#{ind}        .#{vname} = #{indent_continuation(payload, "        ")},\n#{ind}    },\n#{ind}}"
+    return "(#{cname}){\n#{ind}    .tag = #{cname}_tag_#{vname},\n#{ind}    .data = {\n#{ind}        .#{c_name(vname)} = #{indent_continuation(payload, "        ")},\n#{ind}    },\n#{ind}}"
 }
 
 // An array compound literal. Elements that span lines are written one per line.
@@ -254,7 +254,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
         ast.Expr.Ident(e) => {
             let name: text = self->lookup_rename(e.name)
             if let vi = self->lookup_var(name) {
-                return eexpr(name, self->vars[vi].typ)
+                return eexpr(c_name(name), self->vars[vi].typ)
             }
             if let fid = self->find_cur_func(name) {
                 let sym: text = self->#emit_fnval_ref(fid)
@@ -670,7 +670,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                 let mut has_nl: bool = false
                 for i, finit in e.fields {
                     let fidx: i64 = find_field_idx(nt, finit.name) or 0
-                    let init: text = ".#{finit.name} = #{self->#emit_expr_as(finit.value, nt.fields[fidx].typ)}"
+                    let init: text = ".#{c_name(finit.name)} = #{self->#emit_expr_as(finit.value, nt.fields[fidx].typ)}"
                     inits[i] = init
                     total = total + init.len() + 2
                     if init.contains("\n") {
@@ -1049,7 +1049,7 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
         if !base_code.is_empty() && (base_code.byte(0) == '*' || base_code.byte(0) == '&') {
             base_code = "(#{base_code})"
         }
-        let code: text = "#{base_code}->#{e.name}"
+        let code: text = "#{base_code}->#{c_name(e.name)}"
         if !base.is_mut && (ft.is_ptr || ft.is_slice) && ft.is_mut {
             ft = checker.Type { is_ptr: ft.is_ptr, is_slice: ft.is_slice, is_mut: false, type_id: ft.type_id }
         }
@@ -1068,9 +1068,9 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
         if !xr.typ.is_mut && (ft.is_ptr || ft.is_slice) && ft.is_mut {
             ft = checker.Type { is_ptr: ft.is_ptr, is_slice: ft.is_slice, is_mut: false, type_id: ft.type_id }
         }
-        return eexpr("#{base_code}->#{e.name}", ft)
+        return eexpr("#{base_code}->#{c_name(e.name)}", ft)
     }
-    return eexpr("#{base_code}.#{e.name}", ft)
+    return eexpr("#{base_code}.#{c_name(e.name)}", ft)
 }
 
 fn Emitter.#emit_call_args_list(#b: mut sb.StrBuf*, call: ast.CallExpr, sig: checker.ResolvedSig, has_leading: bool) {
@@ -1142,7 +1142,7 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
         ast.Expr.Ident(id) => {
             let name: text = self->lookup_rename(id.name)
             if let vi = self->lookup_var(name) {
-                return self->#emit_fn_value_call(call, name, self->vars[vi].typ)
+                return self->#emit_fn_value_call(call, c_name(name), self->vars[vi].typ)
             }
             let fid: i64 = self->find_cur_func(id.name) or 0
             return self->#emit_func_call(call, fid)
@@ -1293,9 +1293,9 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                 if !base_code.is_empty() && base_code.byte(0) == '*' {
                     base_code = "(#{base_code})"
                 }
-                let mut fcode: text = "#{base_code}.#{sel.name}"
+                let mut fcode: text = "#{base_code}.#{c_name(sel.name)}"
                 if sel.arrow {
-                    fcode = "#{base_code}->#{sel.name}"
+                    fcode = "#{base_code}->#{c_name(sel.name)}"
                 }
                 return self->#emit_fn_value_call(call, fcode, ft)
             }

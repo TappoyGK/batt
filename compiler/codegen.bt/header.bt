@@ -12,6 +12,146 @@ fn c_builtin_type_name(name: text) -> text or none {
     return none
 }
 
+// The C23 keywords that are not batt keywords too.
+fn is_c_keyword(name: text) -> bool {
+    let n: i64 = name.len()
+    if n == 2 {
+        return name.eq("do")
+    }
+    if n == 3 {
+        return name.eq("int")
+    }
+    if n == 4 {
+        if name.eq("auto") || name.eq("bool") || name.eq("case") { return true }
+        if name.eq("char") || name.eq("goto") || name.eq("long") { return true }
+        return name.eq("void")
+    }
+    if n == 5 {
+        if name.eq("_Bool") || name.eq("const") || name.eq("float") { return true }
+        return name.eq("short") || name.eq("union")
+    }
+    if n == 6 {
+        if name.eq("double") || name.eq("extern") || name.eq("inline") { return true }
+        if name.eq("signed") || name.eq("sizeof") || name.eq("static") { return true }
+        return name.eq("switch") || name.eq("typeof")
+    }
+    if n == 7 {
+        if name.eq("_Atomic") || name.eq("_BitInt") || name.eq("alignas") { return true }
+        if name.eq("alignof") || name.eq("default") || name.eq("nullptr") { return true }
+        return name.eq("typedef")
+    }
+    if n == 8 {
+        if name.eq("_Alignas") || name.eq("_Alignof") || name.eq("_Complex") { return true }
+        if name.eq("_Generic") || name.eq("register") || name.eq("restrict") { return true }
+        return name.eq("unsigned") || name.eq("volatile")
+    }
+    if n == 9 {
+        return name.eq("_Noreturn") || name.eq("constexpr")
+    }
+    if n == 10 {
+        return name.eq("_Decimal32") || name.eq("_Decimal64") || name.eq("_Imaginary")
+    }
+    if n == 11 {
+        return name.eq("_Decimal128")
+    }
+    if n == 12 {
+        return name.eq("thread_local")
+    }
+    if n == 13 {
+        return name.eq("_Thread_local") || name.eq("static_assert") || name.eq("typeof_unqual")
+    }
+    if n == 14 {
+        return name.eq("_Static_assert")
+    }
+    return false
+}
+
+// Names from the headers runtime.h includes: the types the generated code
+// uses, and the standard macros. The list is the same on every platform, so a
+// field has the same C name everywhere.
+fn is_c_std_name(name: text) -> bool {
+    let n: i64 = name.len()
+    if n == 3 {
+        return name.eq("EOF")
+    }
+    if n == 4 {
+        return name.eq("NULL")
+    }
+    if n == 6 {
+        if name.eq("BUFSIZ") || name.eq("INT8_C") || name.eq("memcpy") { return true }
+        if name.eq("memset") || name.eq("size_t") || name.eq("strcat") { return true }
+        return name.eq("strcpy")
+    }
+    if n == 7 {
+        if name.eq("INT16_C") || name.eq("INT32_C") || name.eq("INT64_C") { return true }
+        if name.eq("TMP_MAX") || name.eq("UINT8_C") || name.eq("int64_t") { return true }
+        if name.eq("memmove") || name.eq("sprintf") || name.eq("strncat") { return true }
+        return name.eq("strncpy") || name.eq("uint8_t")
+    }
+    if n == 8 {
+        if name.eq("INT8_MAX") || name.eq("INT8_MIN") || name.eq("INTMAX_C") { return true }
+        if name.eq("L_tmpnam") || name.eq("RAND_MAX") || name.eq("SEEK_CUR") { return true }
+        if name.eq("SEEK_END") || name.eq("SEEK_SET") || name.eq("SIZE_MAX") { return true }
+        if name.eq("UINT16_C") || name.eq("UINT32_C") || name.eq("UINT64_C") { return true }
+        if name.eq("WINT_MAX") || name.eq("WINT_MIN") || name.eq("offsetof") { return true }
+        return name.eq("snprintf") || name.eq("vsprintf")
+    }
+    if n == 9 {
+        if name.eq("FOPEN_MAX") || name.eq("INT16_MAX") || name.eq("INT16_MIN") { return true }
+        if name.eq("INT32_MAX") || name.eq("INT32_MIN") || name.eq("INT64_MAX") { return true }
+        if name.eq("INT64_MIN") || name.eq("UINT8_MAX") || name.eq("UINTMAX_C") { return true }
+        if name.eq("WCHAR_MAX") || name.eq("WCHAR_MIN") || name.eq("vsnprintf") { return true }
+        return name.eq("batt_text")
+    }
+    if n == 10 {
+        if name.eq("INTMAX_MAX") || name.eq("INTMAX_MIN") || name.eq("INTPTR_MAX") { return true }
+        if name.eq("INTPTR_MIN") || name.eq("MB_CUR_MAX") || name.eq("UINT16_MAX") { return true }
+        return name.eq("UINT32_MAX") || name.eq("UINT64_MAX")
+    }
+    if n == 11 {
+        if name.eq("PTRDIFF_MAX") || name.eq("PTRDIFF_MIN") || name.eq("UINTMAX_MAX") { return true }
+        return name.eq("UINTPTR_MAX") || name.eq("unreachable")
+    }
+    if n == 12 {
+        return name.eq("EXIT_FAILURE") || name.eq("EXIT_SUCCESS") || name.eq("FILENAME_MAX")
+    }
+    if n == 13 {
+        return name.eq("INT_FAST8_MAX") || name.eq("INT_FAST8_MIN")
+    }
+    if n == 14 {
+        if name.eq("INT_FAST16_MAX") || name.eq("INT_FAST16_MIN") || name.eq("INT_FAST32_MAX") { return true }
+        if name.eq("INT_FAST32_MIN") || name.eq("INT_FAST64_MAX") || name.eq("INT_FAST64_MIN") { return true }
+        if name.eq("INT_LEAST8_MAX") || name.eq("INT_LEAST8_MIN") || name.eq("SIG_ATOMIC_MAX") { return true }
+        return name.eq("SIG_ATOMIC_MIN") || name.eq("UINT_FAST8_MAX")
+    }
+    if n == 15 {
+        if name.eq("INT_LEAST16_MAX") || name.eq("INT_LEAST16_MIN") || name.eq("INT_LEAST32_MAX") { return true }
+        if name.eq("INT_LEAST32_MIN") || name.eq("INT_LEAST64_MAX") || name.eq("INT_LEAST64_MIN") { return true }
+        if name.eq("UINT_FAST16_MAX") || name.eq("UINT_FAST32_MAX") || name.eq("UINT_FAST64_MAX") { return true }
+        return name.eq("UINT_LEAST8_MAX")
+    }
+    if n == 16 {
+        return name.eq("UINT_LEAST16_MAX") || name.eq("UINT_LEAST32_MAX") || name.eq("UINT_LEAST64_MAX")
+    }
+    return false
+}
+
+// The C name of a variable, a parameter, a field, or an enumerator's payload
+// member. It is the batt name, with a '_' added when C already uses that name.
+// 'case' becomes 'case_', and 'case_' becomes 'case__', so two names never
+// become the same.
+fn c_name(name: text) -> text {
+    let mut n: i64 = name.len()
+    while n > 0 && name.byte(n - 1) == '_' {
+        n = n - 1
+    }
+    let base: text = name[0:n]
+    if is_c_keyword(base) || is_c_std_name(base) {
+        return "#{name}_"
+    }
+    return name
+}
+
 fn c_eff_type_name(pkg_name: text, name: text) -> text {
     return c_builtin_type_name(name) or "batt_#{pkg_name}_#{name}"
 }
@@ -198,8 +338,8 @@ fn format_eff_ast_params(pkg_name: text, sig: ast.Signature, leading: text) -> t
     let mut unused_idx: i64 = 0
     for p in sig.effect_params {
         if count > 0 { b->#push_text(", ") }
-        let mut pname: text = p.name
-        if pname.eq("_") {
+        let mut pname: text = c_name(p.name)
+        if p.name.eq("_") {
             pname = "_batt_unused_#{unused_idx}"
             unused_idx = unused_idx + 1
         }
@@ -208,8 +348,8 @@ fn format_eff_ast_params(pkg_name: text, sig: ast.Signature, leading: text) -> t
     }
     for p in sig.pure_params {
         if count > 0 { b->#push_text(", ") }
-        let mut pname: text = p.name
-        if pname.eq("_") {
+        let mut pname: text = c_name(p.name)
+        if p.name.eq("_") {
             pname = "_batt_unused_#{unused_idx}"
             unused_idx = unused_idx + 1
         }
@@ -232,8 +372,8 @@ fn format_plat_ast_params(effects: loader.LoadedEffect[], sig: ast.Signature, le
     let mut unused_idx: i64 = 0
     for p in sig.effect_params {
         if count > 0 { b->#push_text(", ") }
-        let mut pname: text = p.name
-        if pname.eq("_") {
+        let mut pname: text = c_name(p.name)
+        if p.name.eq("_") {
             pname = "_batt_unused_#{unused_idx}"
             unused_idx = unused_idx + 1
         }
@@ -242,8 +382,8 @@ fn format_plat_ast_params(effects: loader.LoadedEffect[], sig: ast.Signature, le
     }
     for p in sig.pure_params {
         if count > 0 { b->#push_text(", ") }
-        let mut pname: text = p.name
-        if pname.eq("_") {
+        let mut pname: text = c_name(p.name)
+        if p.name.eq("_") {
             pname = "_batt_unused_#{unused_idx}"
             unused_idx = unused_idx + 1
         }
@@ -260,7 +400,7 @@ fn emit_eff_struct(#b: mut sb.StrBuf*, pkg_name: text, d: ast.StructDecl) {
     let cn: text = "batt_#{pkg_name}_#{d.name}"
     b->#push_line("typedef struct #{cn} {")
     for f in d.fields {
-        b->#push_line("    #{fmt_param_decl(c_eff_ast_type(pkg_name, f.typ), f.name)};")
+        b->#push_line("    #{fmt_param_decl(c_eff_ast_type(pkg_name, f.typ), c_name(f.name))};")
     }
     b->#push_line("} #{cn};")
 }
@@ -303,7 +443,7 @@ fn emit_eff_enum(#b: mut sb.StrBuf*, pkg_name: text, d: ast.EnumDecl) {
         b->#push_line("    union {")
         for it in d.items {
             if let ast.OptTypeExpr.Some(te) = it.payload {
-                b->#push_line("        #{fmt_param_decl(c_eff_ast_type(pkg_name, te), it.name)};")
+                b->#push_line("        #{fmt_param_decl(c_eff_ast_type(pkg_name, te), c_name(it.name))};")
             }
         }
         b->#push_line("    } data;")
