@@ -91,6 +91,16 @@ fn type_str(types: NamedType[], t: Type) -> text {
         return "<void>"
     }
     let name: text = types[t.type_id].name
+    // A type argument that is itself a reference is shown as its parameter.
+    if types[t.type_id].assume == TypeAssume.UnmutRef {
+        return name
+    }
+    if types[t.type_id].assume == TypeAssume.MutRef {
+        if t.is_mut {
+            return name
+        }
+        return "read-only #{name}"
+    }
     // Effects are written by name only ('cli: cli.Cli'); the internal pointer form
     // is never shown.
     if types[t.type_id].kind == TypeKind.Effect {
@@ -111,9 +121,34 @@ fn type_str(types: NamedType[], t: Type) -> text {
     return name
 }
 
+// The answer a generic check instance assumes for t, or none when t is not (a
+// value of) an assumed type argument.
+fn assumed_mut_ref(types: NamedType[], t: Type) -> bool or none {
+    if t.type_id < 0 {
+        return none
+    }
+    let a: TypeAssume = types[t.type_id].assume
+    if a == TypeAssume.UnmutRef {
+        return false
+    }
+    if t.is_ptr || t.is_slice {
+        return none
+    }
+    if a == TypeAssume.Unmut {
+        return false
+    }
+    if a == TypeAssume.Mut {
+        return true
+    }
+    return none
+}
+
 fn contains_mut_ref_dfs(types: NamedType[], t: Type, #seen: mut bool[]) -> bool
     requires seen.len() == types.len()
 {
+    if let known = assumed_mut_ref(types, t) {
+        return known
+    }
     if t.is_ptr || t.is_slice {
         return t.is_mut
     }
@@ -143,6 +178,9 @@ fn contains_mut_ref_dfs(types: NamedType[], t: Type, #seen: mut bool[]) -> bool
 }
 
 fn type_contains_mut_ref(types: NamedType[], t: Type) -> bool {
+    if let known = assumed_mut_ref(types, t) {
+        return known
+    }
     if t.is_ptr || t.is_slice {
         return t.is_mut
     }

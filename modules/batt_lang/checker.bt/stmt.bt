@@ -235,7 +235,7 @@ fn Checker.#check_block(b: ast.Block*) {
 
 fn Checker.#check_if_stmt(s: ast.IfStmt) {
     let bool_t: Type = value_type(self->bool_id)
-    let cond: ExprRes = self->#check_expr_expected(s.cond, true, bool_t)
+    let cond: ExprRes = self->#check_operand(s.cond, true, bool_t)
     if self->has_err { return }
     if !type_equal(type_underlying(self->types[0:self->type_cnt], cond.typ), bool_t) {
         self->#fail(ast.expr_pos(*s.cond), "if condition must be bool, got #{type_str(self->types[0:self->type_cnt], cond.typ)}")
@@ -561,7 +561,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 return empty_expr_res()
             }
             let i64_t: Type = value_type(self->i64_id)
-            let ir: ExprRes = self->#check_expr_expected(ix.index, true, i64_t)
+            let ir: ExprRes = self->#check_operand(ix.index, true, i64_t)
             if self->has_err { return empty_expr_res() }
             if !type_equal(type_underlying(self->types[0:self->type_cnt], ir.typ), i64_t) {
                 self->#fail(ast.expr_pos(*ix.index), "slice index must be i64")
@@ -961,7 +961,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                         }
                         return
                     }
-                    if vi.has_payload && type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) && target.depth > 0 {
+                    if self->judges_arena() && vi.has_payload && type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) && target.depth > 0 {
                         self->#fail(s.pos, "cannot propagate arena-local value without 'keep'")
                         return
                     }
@@ -1364,7 +1364,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         self->#fail(s.pos, "return type mismatch: got #{type_str(self->types[0:self->type_cnt], vr.typ)}, want #{type_str(self->types[0:self->type_cnt], cur_sig.return_type)}")
                         return
                     }
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], cur_sig.return_type) && vr.depth > 0 {
+                    if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], cur_sig.return_type) && vr.depth > 0 {
                         self->#fail(s.pos, "cannot return arena-local value without 'keep'")
                         return
                     }
@@ -1378,7 +1378,7 @@ fn Checker.#check_loop_once(stmt: ast.Stmt) {
     match stmt {
     ast.Stmt.While(s) => {
                 let bool_t: Type = value_type(self->bool_id)
-                let cond: ExprRes = self->#check_expr_expected(s.cond, true, bool_t)
+                let cond: ExprRes = self->#check_operand(s.cond, true, bool_t)
                 if self->has_err { return }
                 if !type_equal(type_underlying(self->types[0:self->type_cnt], cond.typ), bool_t) {
                     self->#fail(ast.expr_pos(*s.cond), "while condition must be bool")
@@ -1402,13 +1402,13 @@ fn Checker.#check_loop_once(stmt: ast.Stmt) {
                         self->#fail(s.pos, "for range loop takes only one loop variable")
                         return
                     }
-                    let sr: ExprRes = self->#check_expr_expected(s.iter_expr, true, i64_t)
+                    let sr: ExprRes = self->#check_operand(s.iter_expr, true, i64_t)
                     if self->has_err { return }
                     if !type_equal(type_underlying(self->types[0:self->type_cnt], sr.typ), i64_t) {
                         self->#fail(ast.expr_pos(*s.iter_expr), "for range start must be i64")
                         return
                     }
-                    let er: ExprRes = self->#check_expr_expected(s.end_expr, true, i64_t)
+                    let er: ExprRes = self->#check_operand(s.end_expr, true, i64_t)
                     if self->has_err { return }
                     if !type_equal(type_underlying(self->types[0:self->type_cnt], er.typ), i64_t) {
                         self->#fail(ast.expr_pos(*s.end_expr), "for range end must be i64")
@@ -1552,7 +1552,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) {
                             return
                         }
                         let i64_t: Type = value_type(self->i64_id)
-                        let idx_r: ExprRes = self->#check_expr_expected(idx_expr, true, i64_t)
+                        let idx_r: ExprRes = self->#check_operand(idx_expr, true, i64_t)
                         if self->has_err { return }
                         if !type_equal(type_underlying(self->types[0:self->type_cnt], idx_r.typ), i64_t) {
                             self->#fail(ast.expr_pos(*idx_expr), "slice index must be i64")
@@ -1565,7 +1565,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) {
                             self->#fail(s.pos, "slice element assignment type mismatch")
                             return
                         }
-                        if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > p_wdepth {
+                        if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > p_wdepth {
                             self->#fail(s.pos, "cannot store arena-local value into outer pointer field without 'keep'")
                             return
                         }
@@ -1577,7 +1577,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) {
                             self->#fail(s.pos, "field assignment type mismatch for '#{pf.field_name}': got #{type_str(self->types[0:self->type_cnt], val_r.typ)}, want #{type_str(self->types[0:self->type_cnt], ft)}")
                             return
                         }
-                        if type_contains_arena_ref(self->types[0:self->type_cnt], ft) && val_r.depth > p_wdepth {
+                        if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], ft) && val_r.depth > p_wdepth {
                             self->#fail(s.pos, "cannot store arena-local value into outer pointer field without 'keep'")
                             return
                         }
@@ -1599,7 +1599,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) {
                     return
                 }
                 let i64_t: Type = value_type(self->i64_id)
-                let idx_r: ExprRes = self->#check_expr_expected(ix.index, true, i64_t)
+                let idx_r: ExprRes = self->#check_operand(ix.index, true, i64_t)
                 if self->has_err { return }
                 if !type_equal(type_underlying(self->types[0:self->type_cnt], idx_r.typ), i64_t) {
                     self->#fail(ast.expr_pos(*ix.index), "slice index must be i64")
@@ -1612,7 +1612,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) {
                     self->#fail(s.pos, "slice element assignment type mismatch")
                     return
                 }
-                if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > v.write_depth {
+                if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > v.write_depth {
                     self->#fail(s.pos, "cannot store arena-local value into outer slice without 'keep'")
                     return
                 }
@@ -1636,7 +1636,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) {
                     self->#fail(s.pos, "assignment type mismatch")
                     return
                 }
-                if type_contains_arena_ref(self->types[0:self->type_cnt], target_t) && val_r.depth > pt_r.write_depth {
+                if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], target_t) && val_r.depth > pt_r.write_depth {
                     self->#fail(s.pos, "cannot store arena-local value into outer pointer without 'keep'")
                     return
                 }
@@ -1681,7 +1681,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) {
                     return
                 }
                 if type_contains_arena_ref(self->types[0:self->type_cnt], cur_t) {
-                    if val_r.depth > v.decl_depth {
+                    if self->judges_arena() && val_r.depth > v.decl_depth {
                         self->#fail(s.pos, "cannot assign arena-local value to outer variable '#{root}' without 'keep'")
                         return
                     }
@@ -1707,7 +1707,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) {
                     self->#fail(s.pos, "assignment type mismatch: got #{type_str(self->types[0:self->type_cnt], val_r.typ)}, want #{type_str(self->types[0:self->type_cnt], lr.typ)}")
                     return
                 }
-                if type_contains_arena_ref(self->types[0:self->type_cnt], lr.typ) && val_r.depth > lr.depth {
+                if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], lr.typ) && val_r.depth > lr.depth {
                     self->#fail(s.pos, "cannot store arena-local value into outer target without 'keep'")
                     return
                 }

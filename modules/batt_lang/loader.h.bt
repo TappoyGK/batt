@@ -2,10 +2,21 @@ use ast
 use util.diag
 use manifest
 
+// What a check instance assumes about a type argument, whatever the real one is.
+enum Assume {
+    None = 0,
+    Unmut = 1, // holds no mutable reference
+    Mut = 2, // holds mutable references
+}
+
 struct TypeParamBind {
+    pos: diag.Pos, // the type argument in 'use'
     param_name: text,
     target_mod: text,
     target_type: ast.TypeExpr,
+    assume: Assume,
+    assume_param: text, // the type parameter the assumption is about ("" for None)
+    assume_ref: bool, // the assumed argument itself is a pointer or slice
 }
 
 struct LoadedEffect {
@@ -22,6 +33,9 @@ struct Module {
     type_binds: TypeParamBind[],
     header: ast.HeaderFile,
     files: ast.SourceFile[],
+    // Instantiated only to check the '#' rules of a generic module with its type
+    // arguments assumed to be unmut / to hold mutable references; never emitted.
+    check_only: bool,
 }
 
 struct EmbedAsset {
@@ -77,3 +91,4 @@ fn collect_embed_specs(main_sf: ast.SourceFile, mods: Module[], root_dir: text) 
 fn build_embed_asset(idx: i64, spec: EmbedSpec, content: text) -> EmbedAssetResult
     requires idx >= 0
 fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) -> text or none
+fn mangle_type_name(b: TypeParamBind) -> text

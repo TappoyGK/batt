@@ -8,6 +8,7 @@ typedef struct batt_m_batt_lang__ast_Param batt_m_batt_lang__ast_Param;
 typedef struct batt_m_batt_lang__ast_Signature batt_m_batt_lang__ast_Signature;
 typedef struct batt_m_batt_lang__ast_ContractClause batt_m_batt_lang__ast_ContractClause;
 typedef struct batt_m_batt_lang__ast_TypeParamDecl batt_m_batt_lang__ast_TypeParamDecl;
+typedef struct batt_m_batt_lang__ast_WhenUnmut batt_m_batt_lang__ast_WhenUnmut;
 typedef struct batt_m_batt_lang__ast_UseTypeArg batt_m_batt_lang__ast_UseTypeArg;
 typedef struct batt_m_batt_lang__ast_UseDecl batt_m_batt_lang__ast_UseDecl;
 typedef struct batt_m_batt_lang__ast_FieldDecl batt_m_batt_lang__ast_FieldDecl;
@@ -84,6 +85,7 @@ BATT_DECLARE_SLICE(m_batt_lang__ast_Param, batt_m_batt_lang__ast_Param)
 BATT_DECLARE_SLICE(m_batt_lang__ast_Signature, batt_m_batt_lang__ast_Signature)
 BATT_DECLARE_SLICE(m_batt_lang__ast_ContractClause, batt_m_batt_lang__ast_ContractClause)
 BATT_DECLARE_SLICE(m_batt_lang__ast_TypeParamDecl, batt_m_batt_lang__ast_TypeParamDecl)
+BATT_DECLARE_SLICE(m_batt_lang__ast_WhenUnmut, batt_m_batt_lang__ast_WhenUnmut)
 BATT_DECLARE_SLICE(m_batt_lang__ast_UseTypeArg, batt_m_batt_lang__ast_UseTypeArg)
 BATT_DECLARE_SLICE(m_batt_lang__ast_UseDecl, batt_m_batt_lang__ast_UseDecl)
 BATT_DECLARE_SLICE(m_batt_lang__ast_FieldDecl, batt_m_batt_lang__ast_FieldDecl)
@@ -171,6 +173,11 @@ struct batt_m_batt_lang__ast_ContractClause {
     const batt_m_batt_lang__ast_Expr *cond;
 };
 struct batt_m_batt_lang__ast_TypeParamDecl {
+    batt_m_util__diag_Pos pos;
+    batt_text name;
+    bool unmut;
+};
+struct batt_m_batt_lang__ast_WhenUnmut {
     batt_m_util__diag_Pos pos;
     batt_text name;
 };
@@ -478,6 +485,7 @@ struct batt_m_batt_lang__ast_FuncSigDecl {
     batt_text name;
     batt_m_batt_lang__ast_Signature sig;
     batt_slice_m_batt_lang__ast_ContractClause contracts;
+    batt_slice_m_batt_lang__ast_WhenUnmut when_unmut;
 };
 struct batt_m_batt_lang__ast_FuncDecl {
     batt_m_util__diag_Pos pos;
@@ -487,6 +495,7 @@ struct batt_m_batt_lang__ast_FuncDecl {
     batt_text name;
     batt_m_batt_lang__ast_Signature sig;
     batt_slice_m_batt_lang__ast_ContractClause contracts;
+    batt_slice_m_batt_lang__ast_WhenUnmut when_unmut;
     const batt_m_batt_lang__ast_Block *body;
 };
 struct batt_m_batt_lang__ast_EntryDecl {
@@ -700,6 +709,7 @@ BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_Param, batt_m_batt_lang__ast_Param)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_Signature, batt_m_batt_lang__ast_Signature)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_ContractClause, batt_m_batt_lang__ast_ContractClause)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_TypeParamDecl, batt_m_batt_lang__ast_TypeParamDecl)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_WhenUnmut, batt_m_batt_lang__ast_WhenUnmut)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_UseTypeArg, batt_m_batt_lang__ast_UseTypeArg)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_UseDecl, batt_m_batt_lang__ast_UseDecl)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_FieldDecl, batt_m_batt_lang__ast_FieldDecl)

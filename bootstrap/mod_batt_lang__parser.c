@@ -70,6 +70,8 @@ static batt_slice_m_batt_lang__ast_Param batt_m_batt_lang__parser_Parser_parse_p
 static batt_text batt_m_batt_lang__parser_fn_type_expr_name(batt_arena *arena, batt_m_batt_lang__ast_TypeExpr te);
 static batt_m_batt_lang__ast_Signature batt_m_batt_lang__parser_Parser_parse_signature(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 static batt_slice_m_batt_lang__ast_ContractClause batt_m_batt_lang__parser_Parser_parse_contracts(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
+static batt_slice_m_batt_lang__ast_WhenUnmut batt_m_batt_lang__parser_Parser_parse_when_clauses(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
+static batt_slice_m_batt_lang__ast_WhenUnmut batt_m_batt_lang__parser_Parser_parse_when_tail(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, batt_slice_m_batt_lang__ast_WhenUnmut head);
 static batt_slice_m_batt_lang__ast_UseTypeArg batt_m_batt_lang__parser_Parser_parse_use_type_args(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 static batt_slice_m_batt_lang__ast_UseDecl batt_m_batt_lang__parser_Parser_parse_use_decls(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 static batt_slice_m_batt_lang__ast_TypeParamDecl batt_m_batt_lang__parser_Parser_parse_type_param_decls(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
@@ -578,6 +580,64 @@ static batt_slice_m_batt_lang__ast_ContractClause batt_m_batt_lang__parser_Parse
     return batt_m_util__list__T_batt_lang__ast_ContractClause_List_slice(arena, &items);
 }
 
+static batt_slice_m_batt_lang__ast_WhenUnmut batt_m_batt_lang__parser_Parser_parse_when_clauses(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
+    batt_slice_m_batt_lang__ast_WhenUnmut items = _batt_as_ro_slice_m_batt_lang__ast_WhenUnmut(_batt_new_slice_empty_m_batt_lang__ast_WhenUnmut(arena));
+    while (((!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Newline)) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Ident)) && batt_text_eq(_batt_call_fn_batt_m_batt_lang__parser_Parser_peek(arena, self, __FILE__, __LINE__).lit, BATT_TEXT("when"))) {
+        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__token_Token ut = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+        if ((ut.kind != batt_m_batt_lang__token_Kind_Ident) || !batt_text_eq(ut.lit, BATT_TEXT("unmut"))) {
+            batt_m_batt_lang__parser_Parser_fail(arena, self, ut.pos, BATT_TEXT("expected 'unmut' after 'when' (write 'when unmut T')"));
+            return items;
+        }
+        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        while (!self->has_err) {
+            batt_m_batt_lang__token_Token nt = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
+            if (self->has_err) {
+                return items;
+            }
+            batt_mut_slice_m_batt_lang__ast_WhenUnmut next = _batt_new_slice_cap_m_batt_lang__ast_WhenUnmut(arena, batt_add_i64((int64_t)items->len, INT64_C(1)), __FILE__, __LINE__);
+            {
+                batt_slice_m_batt_lang__ast_WhenUnmut _batt_it_0 = items;
+                for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+                    batt_m_batt_lang__ast_WhenUnmut it = _batt_it_0->ptr[_batt_i_0];
+                    _batt_mut_slice_push_m_batt_lang__ast_WhenUnmut(next, it, __FILE__, __LINE__);
+                }
+            }
+            _batt_mut_slice_push_m_batt_lang__ast_WhenUnmut(next, (batt_m_batt_lang__ast_WhenUnmut){ .pos = nt.pos, .name = nt.lit }, __FILE__, __LINE__);
+            items = _batt_as_ro_slice_m_batt_lang__ast_WhenUnmut(next);
+            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_Comma) {
+                break;
+            }
+            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        }
+    }
+    return items;
+}
+
+static batt_slice_m_batt_lang__ast_WhenUnmut batt_m_batt_lang__parser_Parser_parse_when_tail(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, batt_slice_m_batt_lang__ast_WhenUnmut head) {
+    batt_slice_m_batt_lang__ast_WhenUnmut tail = batt_m_batt_lang__parser_Parser_parse_when_clauses(arena, self);
+    if (tail->len == 0) {
+        return head;
+    }
+    batt_mut_slice_m_batt_lang__ast_WhenUnmut out = _batt_new_slice_cap_m_batt_lang__ast_WhenUnmut(arena, batt_add_i64((int64_t)head->len, (int64_t)tail->len), __FILE__, __LINE__);
+    {
+        batt_slice_m_batt_lang__ast_WhenUnmut _batt_it_0 = head;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_m_batt_lang__ast_WhenUnmut w = _batt_it_0->ptr[_batt_i_0];
+            _batt_mut_slice_push_m_batt_lang__ast_WhenUnmut(out, w, __FILE__, __LINE__);
+        }
+    }
+    {
+        batt_slice_m_batt_lang__ast_WhenUnmut _batt_it_1 = tail;
+        for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+            batt_m_batt_lang__ast_WhenUnmut w = _batt_it_1->ptr[_batt_i_1];
+            _batt_mut_slice_push_m_batt_lang__ast_WhenUnmut(out, w, __FILE__, __LINE__);
+        }
+    }
+    return _batt_as_ro_slice_m_batt_lang__ast_WhenUnmut(out);
+}
+
 static batt_slice_m_batt_lang__ast_UseTypeArg batt_m_batt_lang__parser_Parser_parse_use_type_args(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_LParen);
     batt_m_util__list__T_batt_lang__ast_UseTypeArg_List items = batt_m_util__list__T_batt_lang__ast_UseTypeArg_make(arena);
@@ -654,13 +714,18 @@ static batt_slice_m_batt_lang__ast_TypeParamDecl batt_m_batt_lang__parser_Parser
     batt_m_util__list__T_batt_lang__ast_TypeParamDecl_List items = batt_m_util__list__T_batt_lang__ast_TypeParamDecl_make(arena);
     while (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Param) {
         batt_m_batt_lang__token_Token pt = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+        bool unmut = false;
+        if (((_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Ident) && batt_text_eq(_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).lit, BATT_TEXT("unmut"))) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Ident)) {
+            unmut = true;
+            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        }
         batt_m_batt_lang__token_Token nt = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
         if (self->has_err) {
             batt_slice_m_batt_lang__ast_TypeParamDecl empty = _batt_as_ro_slice_m_batt_lang__ast_TypeParamDecl(_batt_new_slice_empty_m_batt_lang__ast_TypeParamDecl(arena));
             return empty;
         }
-        batt_m_util__list__T_batt_lang__ast_TypeParamDecl_List_push(arena, &items, (batt_m_batt_lang__ast_TypeParamDecl){ .pos = pt.pos, .name = nt.lit });
+        batt_m_util__list__T_batt_lang__ast_TypeParamDecl_List_push(arena, &items, (batt_m_batt_lang__ast_TypeParamDecl){ .pos = pt.pos, .name = nt.lit, .unmut = unmut });
     }
     return batt_m_util__list__T_batt_lang__ast_TypeParamDecl_List_slice(arena, &items);
 }
@@ -834,12 +899,13 @@ static batt_m_batt_lang__ast_FuncDecl batt_m_batt_lang__parser_Parser_parse_func
         start_pos = fn_tok.pos;
     }
     batt_slice_m_batt_lang__ast_ContractClause empty_contracts = _batt_as_ro_slice_m_batt_lang__ast_ContractClause(_batt_new_slice_empty_m_batt_lang__ast_ContractClause(arena));
+    batt_slice_m_batt_lang__ast_WhenUnmut no_when = _batt_as_ro_slice_m_batt_lang__ast_WhenUnmut(_batt_new_slice_empty_m_batt_lang__ast_WhenUnmut(arena));
     if (self->has_err) {
-        return (batt_m_batt_lang__ast_FuncDecl){ .pos = start_pos, .is_impl = is_impl, .recv_type = BATT_TEXT(""), .recv_mutate = false, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__parser_fn_dummy_sig(arena, start_pos), .contracts = empty_contracts, .body = batt_m_batt_lang__parser_fn_dummy_block(arena, start_pos) };
+        return (batt_m_batt_lang__ast_FuncDecl){ .pos = start_pos, .is_impl = is_impl, .recv_type = BATT_TEXT(""), .recv_mutate = false, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__parser_fn_dummy_sig(arena, start_pos), .contracts = empty_contracts, .when_unmut = no_when, .body = batt_m_batt_lang__parser_fn_dummy_block(arena, start_pos) };
     }
     batt_m_batt_lang__token_Token name_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
     if (self->has_err) {
-        return (batt_m_batt_lang__ast_FuncDecl){ .pos = start_pos, .is_impl = is_impl, .recv_type = BATT_TEXT(""), .recv_mutate = false, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__parser_fn_dummy_sig(arena, start_pos), .contracts = empty_contracts, .body = batt_m_batt_lang__parser_fn_dummy_block(arena, start_pos) };
+        return (batt_m_batt_lang__ast_FuncDecl){ .pos = start_pos, .is_impl = is_impl, .recv_type = BATT_TEXT(""), .recv_mutate = false, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__parser_fn_dummy_sig(arena, start_pos), .contracts = empty_contracts, .when_unmut = no_when, .body = batt_m_batt_lang__parser_fn_dummy_block(arena, start_pos) };
     }
     batt_text recv_type = BATT_TEXT("");
     bool recv_mutate = false;
@@ -853,21 +919,23 @@ static batt_m_batt_lang__ast_FuncDecl batt_m_batt_lang__parser_Parser_parse_func
         }
         batt_m_batt_lang__token_Token m_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         if (self->has_err) {
-            return (batt_m_batt_lang__ast_FuncDecl){ .pos = start_pos, .is_impl = is_impl, .recv_type = BATT_TEXT(""), .recv_mutate = false, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__parser_fn_dummy_sig(arena, start_pos), .contracts = empty_contracts, .body = batt_m_batt_lang__parser_fn_dummy_block(arena, start_pos) };
+            return (batt_m_batt_lang__ast_FuncDecl){ .pos = start_pos, .is_impl = is_impl, .recv_type = BATT_TEXT(""), .recv_mutate = false, .name = BATT_TEXT(""), .sig = batt_m_batt_lang__parser_fn_dummy_sig(arena, start_pos), .contracts = empty_contracts, .when_unmut = no_when, .body = batt_m_batt_lang__parser_fn_dummy_block(arena, start_pos) };
         }
         fn_name = m_tok.lit;
     }
     batt_m_batt_lang__ast_Signature sig = batt_m_batt_lang__parser_Parser_parse_signature(arena, self);
     if (self->has_err) {
-        return (batt_m_batt_lang__ast_FuncDecl){ .pos = start_pos, .is_impl = is_impl, .recv_type = recv_type, .recv_mutate = recv_mutate, .name = fn_name, .sig = sig, .contracts = empty_contracts, .body = batt_m_batt_lang__parser_fn_dummy_block(arena, start_pos) };
+        return (batt_m_batt_lang__ast_FuncDecl){ .pos = start_pos, .is_impl = is_impl, .recv_type = recv_type, .recv_mutate = recv_mutate, .name = fn_name, .sig = sig, .contracts = empty_contracts, .when_unmut = no_when, .body = batt_m_batt_lang__parser_fn_dummy_block(arena, start_pos) };
     }
+    batt_slice_m_batt_lang__ast_WhenUnmut when_a = batt_m_batt_lang__parser_Parser_parse_when_clauses(arena, self);
     batt_slice_m_batt_lang__ast_ContractClause contracts = batt_m_batt_lang__parser_Parser_parse_contracts(arena, self);
+    batt_slice_m_batt_lang__ast_WhenUnmut when_unmut = batt_m_batt_lang__parser_Parser_parse_when_tail(arena, self, when_a);
     if (self->has_err) {
-        return (batt_m_batt_lang__ast_FuncDecl){ .pos = start_pos, .is_impl = is_impl, .recv_type = recv_type, .recv_mutate = recv_mutate, .name = fn_name, .sig = sig, .contracts = contracts, .body = batt_m_batt_lang__parser_fn_dummy_block(arena, start_pos) };
+        return (batt_m_batt_lang__ast_FuncDecl){ .pos = start_pos, .is_impl = is_impl, .recv_type = recv_type, .recv_mutate = recv_mutate, .name = fn_name, .sig = sig, .contracts = contracts, .when_unmut = when_unmut, .body = batt_m_batt_lang__parser_fn_dummy_block(arena, start_pos) };
     }
     batt_m_batt_lang__parser_Parser_skip_optional_newline(arena, self);
     const batt_m_batt_lang__ast_Block *body = batt_m_batt_lang__parser_Parser_parse_block(arena, self);
-    return (batt_m_batt_lang__ast_FuncDecl){ .pos = start_pos, .is_impl = is_impl, .recv_type = recv_type, .recv_mutate = recv_mutate, .name = fn_name, .sig = sig, .contracts = contracts, .body = body };
+    return (batt_m_batt_lang__ast_FuncDecl){ .pos = start_pos, .is_impl = is_impl, .recv_type = recv_type, .recv_mutate = recv_mutate, .name = fn_name, .sig = sig, .contracts = contracts, .when_unmut = when_unmut, .body = body };
 }
 
 static batt_m_batt_lang__ast_FnShapeDecl batt_m_batt_lang__parser_Parser_parse_fnshape_decl(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
@@ -963,9 +1031,11 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
                 fn_name = m_tok.lit;
             }
             batt_m_batt_lang__ast_Signature sig = batt_m_batt_lang__parser_Parser_parse_signature(arena, self);
+            batt_slice_m_batt_lang__ast_WhenUnmut when_a = batt_m_batt_lang__parser_Parser_parse_when_clauses(arena, self);
             batt_slice_m_batt_lang__ast_ContractClause contracts = batt_m_batt_lang__parser_Parser_parse_contracts(arena, self);
+            batt_slice_m_batt_lang__ast_WhenUnmut when_unmut = batt_m_batt_lang__parser_Parser_parse_when_tail(arena, self, when_a);
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
-            batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_push(arena, &funcs, (batt_m_batt_lang__ast_FuncSigDecl){ .pos = fn_tok.pos, .recv_type = recv_type, .recv_mutate = recv_mutate, .name = fn_name, .sig = sig, .contracts = contracts });
+            batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_push(arena, &funcs, (batt_m_batt_lang__ast_FuncSigDecl){ .pos = fn_tok.pos, .recv_type = recv_type, .recv_mutate = recv_mutate, .name = fn_name, .sig = sig, .contracts = contracts, .when_unmut = when_unmut });
         } else {
             batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
             batt_m_batt_lang__parser_Parser_fail_expected(arena, self, tok.pos, BATT_TEXT("header declaration"), tok.kind);

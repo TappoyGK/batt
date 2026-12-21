@@ -293,7 +293,6 @@ fn Checker.av_expand(t: Type, prov: i64[], prefix: text[]) -> AEntry[] {
         for f in nt.fields {
             out = av_join(out, self->av_expand(f.typ, prov, path_concat(prefix, new [f.name])))
         }
-        return out
     }
     if nt.kind == TypeKind.TaggedEnum {
         for v in nt.variants {
@@ -301,9 +300,12 @@ fn Checker.av_expand(t: Type, prov: i64[], prefix: text[]) -> AEntry[] {
                 out = av_join(out, self->av_expand(v.payload, prov, path_concat(prefix, new [v.name])))
             }
         }
-        return out
     }
-    return new [AEntry { path: prefix, prov: prov }]
+    if out.is_empty() {
+        // Not split any further (e.g. a type argument only assumed to hold one).
+        return new [AEntry { path: prefix, prov: prov }]
+    }
+    return out
 }
 
 fn Checker.an_contents_of(prov: i64[]) -> i64[] {

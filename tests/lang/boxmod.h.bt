@@ -2,4 +2,4 @@ param T
 struct Box {
     item: T,
 }
-fn make_box(v: T) -> Box
+fn make_box(#v: T) -> Box
