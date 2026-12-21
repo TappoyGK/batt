@@ -91,6 +91,21 @@ fn type_str(types: NamedType[], t: Type) -> text {
         return "<void>"
     }
     let name: text = types[t.type_id].name
+    // A type argument that is itself a reference is shown as its parameter.
+    if types[t.type_id].assume == TypeAssume.UnmutRef {
+        return name
+    }
+    if types[t.type_id].assume == TypeAssume.MutRef {
+        if t.is_mut {
+            return name
+        }
+        return "read-only #{name}"
+    }
+    // Effects are written by name only ('cli: cli.Cli'); the internal pointer form
+    // is never shown.
+    if types[t.type_id].kind == TypeKind.Effect {
+        return name
+    }
     if t.is_slice {
         if t.is_mut {
             return "mut #{name}[]"
@@ -106,9 +121,34 @@ fn type_str(types: NamedType[], t: Type) -> text {
     return name
 }
 
-fn contains_mut_ref_dfs(types: NamedType[], t: Type, seen: mut bool[]) -> bool
+// The answer a generic check instance assumes for t, or none when t is not (a
+// value of) an assumed type argument.
+fn assumed_mut_ref(types: NamedType[], t: Type) -> bool or none {
+    if t.type_id < 0 {
+        return none
+    }
+    let a: TypeAssume = types[t.type_id].assume
+    if a == TypeAssume.UnmutRef {
+        return false
+    }
+    if t.is_ptr || t.is_slice {
+        return none
+    }
+    if a == TypeAssume.Unmut {
+        return false
+    }
+    if a == TypeAssume.Mut {
+        return true
+    }
+    return none
+}
+
+fn contains_mut_ref_dfs(types: NamedType[], t: Type, #seen: mut bool[]) -> bool
     requires seen.len() == types.len()
 {
+    if let known = assumed_mut_ref(types, t) {
+        return known
+    }
     if t.is_ptr || t.is_slice {
         return t.is_mut
     }
@@ -138,6 +178,9 @@ fn contains_mut_ref_dfs(types: NamedType[], t: Type, seen: mut bool[]) -> bool
 }
 
 fn type_contains_mut_ref(types: NamedType[], t: Type) -> bool {
+    if let known = assumed_mut_ref(types, t) {
+        return known
+    }
     if t.is_ptr || t.is_slice {
         return t.is_mut
     }
@@ -148,7 +191,7 @@ fn type_contains_mut_ref(types: NamedType[], t: Type) -> bool {
     return contains_mut_ref_dfs(types, t, #seen)
 }
 
-fn contains_arena_ref_dfs(types: NamedType[], t: Type, seen: mut bool[]) -> bool
+fn contains_arena_ref_dfs(types: NamedType[], t: Type, #seen: mut bool[]) -> bool
     requires seen.len() == types.len()
 {
     if t.is_ptr || t.is_slice {
@@ -213,8 +256,11 @@ fn sig_equal(a: ResolvedSig, b: ResolvedSig) -> bool {
         if !type_equal(pp, b.pure_params[j]) {
             return false
         }
+        if j < a.pure_hash.len() && j < b.pure_hash.len() && a.pure_hash[j] != b.pure_hash[j] {
+            return false
+        }
     }
-    if a.has_return != b.has_return {
+    if a.has_return != b.has_return || a.can_be_none != b.can_be_none {
         return false
     }
     if a.has_return && !type_equal(a.return_type, b.return_type) {
@@ -223,46 +269,46 @@ fn sig_equal(a: ResolvedSig, b: ResolvedSig) -> bool {
     return true
 }
 
-fn find_field(nt: NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.fields.len()
+fn find_field(nt: NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.fields.len()
 {
     for i, f in nt.fields {
         if f.name.eq(name) {
             return i
         }
     }
-    return -1
+    return none
 }
 
-fn find_enum_value(nt: NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.enum_values.len()
+fn find_enum_value(nt: NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.enum_values.len()
 {
     for i, ev in nt.enum_values {
         if ev.name.eq(name) {
             return i
         }
     }
-    return -1
+    return none
 }
 
-fn find_variant(nt: NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.variants.len()
+fn find_variant(nt: NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.variants.len()
 {
     for i, v in nt.variants {
         if v.name.eq(name) {
             return i
         }
     }
-    return -1
+    return none
 }
 
-fn find_op(nt: NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.ops.len()
+fn find_op(nt: NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.ops.len()
 {
     for i, op in nt.ops {
         if op.name.eq(name) {
             return i
         }
     }
-    return -1
+    return none
 }

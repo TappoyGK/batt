@@ -49,6 +49,12 @@ impl fn kind_name(k: Kind) -> text {
         Kind.Opaque => { return "opaque" }
         Kind.Sealed => { return "sealed" }
         Kind.FnShape => { return "fnshape" }
+        Kind.Test => { return "test" }
+        Kind.Smoke => { return "smoke" }
+        Kind.Trap => { return "trap" }
+        Kind.OrKw => { return "or" }
+        Kind.None => { return "none" }
+        Kind.Assert => { return "assert" }
         Kind.Plus => { return "+" }
         Kind.Minus => { return "-" }
         Kind.Star => { return "*" }
@@ -62,6 +68,8 @@ impl fn kind_name(k: Kind) -> text {
         Kind.Gt => { return ">" }
         Kind.Ge => { return ">=" }
         Kind.And => { return "&&" }
+        Kind.Amp => { return "&" }
+        Kind.TildeArrow => { return "~>" }
         Kind.Or => { return "||" }
         Kind.Dot => { return "." }
         Kind.Arrow => { return "->" }
@@ -80,12 +88,14 @@ impl fn kind_name(k: Kind) -> text {
         Kind.Pipe => { return "|" }
         Kind.DotDotLt => { return "..<" }
         Kind.DotDotEq => { return "..=" }
+        Kind.Question => { return "?" }
     }
 }
 
 impl fn lookup_ident(s: text) -> Kind {
     if s.eq("arena") { return Kind.Arena }
     if s.eq("as") { return Kind.As }
+    if s.eq("assert") { return Kind.Assert }
     if s.eq("break") { return Kind.Break }
     if s.eq("continue") { return Kind.Continue }
     if s.eq("effect") { return Kind.Effect }
@@ -103,14 +113,19 @@ impl fn lookup_ident(s: text) -> Kind {
     if s.eq("match") { return Kind.Match }
     if s.eq("mut") { return Kind.Mut }
     if s.eq("new") { return Kind.New }
+    if s.eq("none") { return Kind.None }
     if s.eq("opaque") { return Kind.Opaque }
+    if s.eq("or") { return Kind.OrKw }
     if s.eq("platform") { return Kind.Platform }
     if s.eq("requires") { return Kind.Requires }
     if s.eq("result") { return Kind.Result }
     if s.eq("return") { return Kind.Return }
     if s.eq("sealed") { return Kind.Sealed }
     if s.eq("self") { return Kind.Self }
+    if s.eq("smoke") { return Kind.Smoke }
     if s.eq("struct") { return Kind.Struct }
+    if s.eq("test") { return Kind.Test }
+    if s.eq("trap") { return Kind.Trap }
     if s.eq("true") { return Kind.True }
     if s.eq("type") { return Kind.Type }
     if s.eq("use") { return Kind.Use }

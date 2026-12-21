@@ -1,0 +1,53 @@
+use token
+
+test "lexer: keywords test smoke trap assert and question" {
+    match lex("sample.test.bt", "test \"a\" {\n    assert x?\n}\nsmoke \"b\" {}\ntrap \"c\", \"err\" {}\n") {
+        LexResult.Ok(toks) => {
+            assert toks.len() >= 16
+            assert toks[0].kind == token.Kind.Test
+            assert toks[1].kind == token.Kind.String
+            assert toks[1].lit.eq("a")
+            assert toks[4].kind == token.Kind.Assert
+            assert toks[6].kind == token.Kind.Question
+            let mut saw_trap: bool = false
+            for t in toks {
+                if t.kind == token.Kind.Trap {
+                    saw_trap = true
+                }
+            }
+            assert saw_trap
+        }
+        LexResult.Err(d) => {
+            assert false, "lex failed: #{d.message}"
+        }
+    }
+}
+
+test "lexer: rejects invalid character" {
+    match lex("bad.bt", "@") {
+        LexResult.Ok(_) => { assert false, "expected lex error" }
+        LexResult.Err(d) => { assert d.message.starts_with("unexpected character") }
+    }
+}
+
+smoke "lexer: lex empty source" {
+    let _ = lex("empty.bt", "")
+}
+
+test "lexer: keywords or and none" {
+    match lex("opt.bt", "fn f() -> i64 or none { return none }\n") {
+        LexResult.Ok(toks) => {
+            let mut saw_or: bool = false
+            let mut saw_none: bool = false
+            for t in toks {
+                if t.kind == token.Kind.OrKw { saw_or = true }
+                if t.kind == token.Kind.None { saw_none = true }
+            }
+            assert saw_or
+            assert saw_none
+        }
+        LexResult.Err(d) => {
+            assert false, "lex failed: #{d.message}"
+        }
+    }
+}

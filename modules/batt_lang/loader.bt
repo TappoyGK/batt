@@ -14,42 +14,8 @@ struct LoaderState {
     visiting: text_list.List,
     visited: text_list.List,
     order: mut Module[],
-    order_cnt: i64,
     has_err: bool,
     err: diag.Diag,
-}
-
-fn dummy_module() -> Module {
-    let zpos: diag.Pos = diag.make_pos("", 0, 0)
-    let empty_tp: ast.TypeParamDecl[] = new []
-    let empty_tb: TypeParamBind[] = new []
-    let empty_u: ast.UseDecl[] = new []
-    let empty_t: ast.RefinedTypeDecl[] = new []
-    let empty_fs: ast.FnShapeDecl[] = new []
-    let empty_s: ast.StructDecl[] = new []
-    let empty_e: ast.EnumDecl[] = new []
-    let empty_f: ast.FuncSigDecl[] = new []
-    let empty_sf: ast.SourceFile[] = new []
-    return Module {
-        name: "",
-        pkg_name: "",
-        mod_name: "",
-        pkg_dir: "",
-        type_binds: empty_tb,
-        header: ast.HeaderFile {
-            filename: "",
-            platform_pos: zpos,
-            platform_name: "",
-            type_params: empty_tp,
-            uses: empty_u,
-            types: empty_t,
-            fn_shapes: empty_fs,
-            structs: empty_s,
-            enums: empty_e,
-            func_sigs: empty_f,
-        },
-        files: empty_sf,
-    }
 }
 
 fn make_loader(platform_name: text, graph: manifest.PackageGraph*, sources: ModuleSource[]) -> LoaderState {
@@ -57,10 +23,9 @@ fn make_loader(platform_name: text, graph: manifest.PackageGraph*, sources: Modu
         platform_name: platform_name,
         graph: graph,
         sources: sources,
-        visiting: text_list.make(16, ""),
-        visited: text_list.make(32, ""),
-        order: new [dummy_module(); 32],
-        order_cnt: 0,
+        visiting: text_list.make(),
+        visited: text_list.make(),
+        order: new [; 32],
         has_err: false,
         err: diag.make(diag.make_pos("", 0, 0), ""),
     }
@@ -76,16 +41,14 @@ fn contains_name(arr: text[], name: text) -> bool {
 }
 
 fn LoaderState.#push_order(m: Module) {
-    if self->order_cnt == self->order.len() {
-        let nc: i64 = self->order.len() * 2
-        let next: mut Module[] = new [dummy_module(); nc]
-        for i in 0..<self->order_cnt {
-            next[i] = self->order[i]
+    if self->order.len() == self->order.cap() {
+        let next: mut Module[] = new [; self->order.cap() * 2]
+        for prev in self->order {
+            next.#push(prev)
         }
         self->order = next
     }
-    self->order[self->order_cnt] = m
-    self->order_cnt = self->order_cnt + 1
+    self->order.#push(m)
 }
 
 fn LoaderState.#fail(pos: diag.Pos, msg: text) {
@@ -125,7 +88,7 @@ fn count_module_sources(sources: ModuleSource[], pkg: manifest.Manifest, mod_nam
     return cnt
 }
 
-fn find_module_source(sources: ModuleSource[], pkg: manifest.Manifest, mod_name: text) -> i64 {
+fn find_module_source(sources: ModuleSource[], pkg: manifest.Manifest, mod_name: text) -> i64 or none {
     for i, s in sources {
         if s.pkg_dir.eq(pkg.dir) && s.mod_name.eq(mod_name) {
             return i
@@ -139,11 +102,11 @@ fn find_module_source(sources: ModuleSource[], pkg: manifest.Manifest, mod_name:
             }
         }
     }
-    return -1
+    return none
 }
 
 fn canon_mod_name(pkg_name: text, mod_name: text) -> text {
-    if pkg_name.len() == 0 {
+    if pkg_name.is_empty() {
         return mod_name
     }
     return "#{pkg_name}__#{mod_name}"
@@ -154,20 +117,49 @@ fn mangle_type_bind(b: TypeParamBind) -> text {
     if b.target_type.is_mut { s->#push_text("mut_") }
     if b.target_type.is_ptr { s->#push_text("ptr_") }
     if b.target_type.is_slice { s->#push_text("slice_") }
-    if b.target_mod.len() > 0 {
+    if !b.target_mod.is_empty() {
         s->#push_text("#{b.target_mod}_")
     }
     s->#push_text(b.target_type.name)
+    if b.assume == Assume.Unmut {
+        s->#push_text("_unmut_#{b.assume_param}")
+    } else if b.assume == Assume.Mut {
+        s->#push_text("_holds_mut_#{b.assume_param}")
+    }
     return s->to_text()
 }
 
-fn find_bind_by_name(binds: TypeParamBind[], name: text) -> i64 {
+impl fn mangle_type_name(b: TypeParamBind) -> text {
+    let s: mut sb.StrBuf* = sb.make()
+    if b.target_type.is_mut { s->#push_text("mut ") }
+    if !b.target_type.module_name.is_empty() {
+        s->#push_text("#{b.target_type.module_name}.")
+    }
+    s->#push_text(b.target_type.name)
+    if b.target_type.is_ptr { s->#push_text("*") }
+    if b.target_type.is_slice { s->#push_text("[]") }
+    return s->to_text()
+}
+
+fn list_contains_name(xs: text_list.List*, name: text) -> bool {
+    let mut cur = xs->first_chunk() else { return false }
+    while true {
+        if contains_name(cur->items(), name) {
+            return true
+        }
+        let nxt = cur->next() else { return false }
+        cur = nxt
+    }
+    return false
+}
+
+fn find_bind_by_name(binds: TypeParamBind[], name: text) -> i64 or none {
     for i, b in binds {
         if b.param_name.eq(name) {
             return i
         }
     }
-    return -1
+    return none
 }
 
 fn type_bind_eq(a: TypeParamBind, b: TypeParamBind) -> bool {
@@ -176,20 +168,22 @@ fn type_bind_eq(a: TypeParamBind, b: TypeParamBind) -> bool {
     if a.target_type.is_mut != b.target_type.is_mut { return false }
     if a.target_type.is_ptr != b.target_type.is_ptr { return false }
     if a.target_type.is_slice != b.target_type.is_slice { return false }
+    if a.assume != b.assume || !a.assume_param.eq(b.assume_param) { return false }
     return a.target_type.name.eq(b.target_type.name)
 }
 
 fn resolve_arg_bind(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], arg: ast.UseTypeArg) -> TypeParamBind {
     let te: ast.TypeExpr = arg.typ
-    if te.module_name.len() > 0 {
+    if !te.module_name.is_empty() {
         let mut ref_canon: text = ""
         for ou in owner_uses {
             if ou.alias.eq(te.module_name) {
-                ref_canon = resolve_use_canon(mods, owner_pkg, owner_uses, owner_binds, ou)
+                ref_canon = resolve_use_canon(mods, owner_pkg, owner_uses, owner_binds, ou) or ""
                 break
             }
         }
         return TypeParamBind {
+            pos: arg.pos,
             param_name: arg.param_name,
             target_mod: ref_canon,
             target_type: ast.TypeExpr {
@@ -200,12 +194,15 @@ fn resolve_arg_bind(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], 
                 module_name: ref_canon,
                 name: te.name,
             },
+            assume: Assume.None,
+            assume_param: "",
+            assume_ref: false,
         }
     }
-    let bi: i64 = find_bind_by_name(owner_binds, te.name)
-    if bi >= 0 {
+    if let bi = find_bind_by_name(owner_binds, te.name) {
         let ob: TypeParamBind = owner_binds[bi]
         return TypeParamBind {
+            pos: arg.pos,
             param_name: arg.param_name,
             target_mod: ob.target_mod,
             target_type: ast.TypeExpr {
@@ -216,21 +213,28 @@ fn resolve_arg_bind(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], 
                 module_name: ob.target_mod,
                 name: ob.target_type.name,
             },
+            assume: ob.assume,
+            assume_param: ob.assume_param,
+            assume_ref: ob.assume_ref,
         }
     }
     return TypeParamBind {
+        pos: arg.pos,
         param_name: arg.param_name,
         target_mod: "",
         target_type: te,
+        assume: Assume.None,
+        assume_param: "",
+        assume_ref: false,
     }
 }
 
-impl fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) -> text {
+impl fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) -> text or none {
     let mut tpkg: text = u.pkg_name
-    if tpkg.len() == 0 {
+    if tpkg.is_empty() {
         tpkg = owner_pkg
     }
-    if u.args.len() == 0 {
+    if u.args.is_empty() {
         return canon_mod_name(tpkg, u.name)
     }
     for m in mods {
@@ -257,22 +261,21 @@ impl fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDe
             }
         }
     }
-    return ""
+    return none
 }
 
-fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifest, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) {
+fn load_use(#st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifest, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) {
     if st->has_err {
         return
     }
     let mut target_pkg_key: text = owner_pkg_key
     let mut target_m: manifest.Manifest = owner_m
-    if u.pkg_name.len() > 0 {
+    if !u.pkg_name.is_empty() {
         if !has_dep(owner_m, u.pkg_name) {
             st->#fail(u.pos, "package '#{owner_m.name}' does not declare dependency '#{u.pkg_name}'")
             return
         }
-        let pidx: i64 = st->graph->find_pkg(u.pkg_name)
-        if pidx < 0 {
+        let pidx = st->graph->find_pkg(u.pkg_name) else {
             st->#fail(u.pos, "dependency package '#{u.pkg_name}' not found")
             return
         }
@@ -286,9 +289,8 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
         st->#fail(u.pos, "conflicting module headers '#{u.name}.h.bt' and '#{u.name}.ph.bt'")
         return
     }
-    let sidx: i64 = find_module_source(st->sources, target_m, u.name)
-    if sidx < 0 {
-        if target_pkg_key.len() > 0 {
+    let sidx = find_module_source(st->sources, target_m, u.name) else {
+        if !target_pkg_key.is_empty() {
             st->#fail(u.pos, "module '#{target_pkg_key}.#{u.name}' not found (expected #{u.name}.h.bt or #{u.name}.ph.bt in #{target_m.dir})")
         } else {
             st->#fail(u.pos, "module '#{u.name}' not found (expected #{u.name}.h.bt or #{u.name}.ph.bt)")
@@ -302,21 +304,18 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
             return
         }
     }
-    if hf.platform_name.len() > 0 && !hf.platform_name.eq(st->platform_name) {
+    if !hf.platform_name.is_empty() && !hf.platform_name.eq(st->platform_name) {
         st->#fail(hf.platform_pos, "module '#{u.name}' declares platform '#{hf.platform_name}', expected '#{st->platform_name}'")
         return
     }
 
     // Validate and resolve type arguments against hf.type_params
-    let zpos: diag.Pos = diag.make_pos("", 0, 0)
-    let dummy_te: ast.TypeExpr = ast.TypeExpr { pos: zpos, is_mut: false, is_ptr: false, is_slice: false, module_name: "", name: "" }
-    let dummy_bind: TypeParamBind = TypeParamBind { param_name: "", target_mod: "", target_type: dummy_te }
     let mut binds: TypeParamBind[] = new []
     let mut canon: text = canon_mod_name(target_pkg_key, u.name)
 
-    if hf.type_params.len() == 0 {
-        if u.args.len() > 0 {
-            st->#fail(u.args[0].pos, "module '#{u.name}' does not take type parameters")
+    if hf.type_params.is_empty() {
+        if let first_arg = u.args.first() {
+            st->#fail(first_arg.pos, "module '#{u.name}' does not take type parameters")
             return
         }
     } else {
@@ -351,7 +350,7 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
         }
         // Ensure modules referenced by type arguments are loaded first
         for ua in u.args {
-            if ua.typ.module_name.len() > 0 {
+            if !ua.typ.module_name.is_empty() {
                 let mut found_u: bool = false
                 for ou in owner_uses {
                     if ou.alias.eq(ua.typ.module_name) {
@@ -368,15 +367,15 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
             }
         }
         // Build ordered type_binds matching hf.type_params order
-        let mut b_arr: mut TypeParamBind[] = new [dummy_bind; hf.type_params.len()]
+        let b_arr: mut TypeParamBind[] = new [; hf.type_params.len()]
         let cb: mut sb.StrBuf* = sb.make()
         cb->#push_text(canon)
-        for pi, tp in hf.type_params {
+        for tp in hf.type_params {
             let mut found_a: bool = false
             for ua in u.args {
                 if ua.param_name.eq(tp.name) {
-                    let rb: TypeParamBind = resolve_arg_bind(st->order[0:st->order_cnt], owner_pkg_key, owner_uses, owner_binds, ua)
-                    b_arr[pi] = rb
+                    let rb: TypeParamBind = resolve_arg_bind(st->order, owner_pkg_key, owner_uses, owner_binds, ua)
+                    b_arr.#push(rb)
                     cb->#push_text("__#{tp.name}_#{mangle_type_bind(rb)}")
                     found_a = true
                     break
@@ -387,39 +386,22 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
                 return
             }
         }
-        binds = b_arr[0:hf.type_params.len()]
+        binds = b_arr
         canon = cb->to_text()
     }
 
-    if contains_name(st->visiting.slice(), canon) {
+    if list_contains_name(&st->visiting, canon) {
         st->#fail(u.pos, "cyclic module dependency involving '#{u.name}'")
         return
     }
-    if contains_name(st->visited.slice(), canon) {
+    if list_contains_name(&st->visited, canon) {
         return
     }
 
-    let empty_u: ast.UseDecl[] = new []
-    let empty_t: ast.RefinedTypeDecl[] = new []
-    let empty_fs: ast.FnShapeDecl[] = new []
-    let empty_s: ast.StructDecl[] = new []
-    let empty_e: ast.EnumDecl[] = new []
-    let empty_fn: ast.FuncDecl[] = new []
-    let dummy_sf: ast.SourceFile = ast.SourceFile {
-        filename: "",
-        platform_pos: zpos,
-        platform_name: "",
-        uses: empty_u,
-        types: empty_t,
-        fn_shapes: empty_fs,
-        structs: empty_s,
-        enums: empty_e,
-        funcs: empty_fn,
-    }
-    let mut files: sf_list.List = sf_list.make(8, dummy_sf)
+    let mut files: sf_list.List = sf_list.make()
 
     if !msrc.has_impl {
-        if hf.func_sigs.len() > 0 {
+        if !hf.func_sigs.is_empty() {
             st->#fail(u.pos, "missing implementation for module '#{u.name}' (expected #{msrc.impl_path})")
             return
         }
@@ -431,13 +413,13 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
                     return
                 }
             }
-            if sf.platform_name.len() > 0 && !sf.platform_name.eq(st->platform_name) {
+            if !sf.platform_name.is_empty() && !sf.platform_name.eq(st->platform_name) {
                 st->#fail(sf.platform_pos, "module '#{u.name}' file declares platform '#{sf.platform_name}', expected '#{st->platform_name}'")
                 return
             }
             files.#push(sf)
         }
-        if msrc.impl_is_dir && files.len() == 0 && hf.func_sigs.len() > 0 {
+        if msrc.impl_is_dir && files.len() == 0 && !hf.func_sigs.is_empty() {
             st->#fail(u.pos, "module directory #{msrc.impl_path} contains no .bt files")
             return
         }
@@ -470,13 +452,17 @@ fn load_use(st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifes
         type_binds: binds,
         header: hf,
         files: file_slice,
+        check_only: false,
     })
 }
 
 impl fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph*, sources: ModuleSource[]) -> LoadResult {
-    let plat_m: manifest.Manifest = graph->plat()
+    let mut plat_name: text = ""
+    if graph->has_platform() {
+        plat_name = graph->plat().name
+    }
     let root_m: manifest.Manifest = graph->root()
-    let st: mut LoaderState* = new make_loader(plat_m.name, graph, sources)
+    let st: mut LoaderState* = new make_loader(plat_name, graph, sources)
     let empty_binds: TypeParamBind[] = new []
     for u in main_sf.uses {
         load_use(#st, "", root_m, main_sf.uses, empty_binds, u)
@@ -484,24 +470,148 @@ impl fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph*, sources: Mo
             return LoadResult.Err(st->err)
         }
     }
-    return LoadResult.Ok(st->order[0:st->order_cnt])
+    let real_cnt: i64 = st->order.len()
+    load_check_instances(#st)
+    if st->has_err {
+        return LoadResult.Err(st->err)
+    }
+    // Everything loaded from here on is reachable only from check instances.
+    for i in real_cnt..<st->order.len() {
+        let m: Module = st->order[i]
+        st->order[i] = Module {
+            name: m.name,
+            pkg_name: m.pkg_name,
+            mod_name: m.mod_name,
+            pkg_dir: m.pkg_dir,
+            type_binds: m.type_binds,
+            header: m.header,
+            files: m.files,
+            check_only: true,
+        }
+    }
+    return LoadResult.Ok(st->order)
+}
+
+// The type argument of 'real' with its mutability assumed. Only what the '#' rules
+// see changes: operators, methods and conversions still follow the real type.
+fn check_bind(real: TypeParamBind, tp: ast.TypeParamDecl, holds_mut: bool) -> TypeParamBind {
+    let te: ast.TypeExpr = real.target_type
+    let is_ref: bool = te.is_ptr || te.is_slice
+    let mut assume: Assume = Assume.Unmut
+    if holds_mut {
+        assume = Assume.Mut
+    }
+    return TypeParamBind {
+        pos: tp.pos,
+        param_name: tp.name,
+        target_mod: real.target_mod,
+        target_type: ast.TypeExpr {
+            pos: tp.pos,
+            is_mut: te.is_mut || (is_ref && holds_mut),
+            is_ptr: te.is_ptr,
+            is_slice: te.is_slice,
+            module_name: te.module_name,
+            name: te.name,
+        },
+        assume: assume,
+        assume_param: tp.name,
+        assume_ref: is_ref,
+    }
+}
+
+// For each generic module that was loaded, also load its first instance with every
+// combination of assumptions ('param unmut T' is only assumed to be unmut).
+fn load_check_instances(#st: mut LoaderState*) {
+    let loaded: Module[] = st->order[:]
+    let seen: mut text_list.List* = new text_list.make()
+    for m in loaded {
+        if m.type_binds.is_empty() || m.check_only {
+            continue
+        }
+        let key: text = canon_mod_name(m.pkg_name, m.mod_name)
+        if list_contains_name(seen, key) {
+            continue
+        }
+        seen->#push(key)
+        let tps: ast.TypeParamDecl[] = m.header.type_params
+        let mut free: i64 = 0
+        for tp in tps {
+            if !tp.unmut {
+                free = free + 1
+            }
+        }
+        let mut combos: i64 = 1
+        for _ in 0..<free {
+            combos = combos * 2
+        }
+        for c in 0..<combos {
+            let mut rest: i64 = c
+            let binds: mut TypeParamBind[] = new [; tps.len()]
+            let cb: mut sb.StrBuf* = sb.make()
+            cb->#push_text(key)
+            for ti, tp in tps {
+                let mut holds: bool = false
+                if !tp.unmut {
+                    holds = rest % 2 == 1
+                    rest = rest / 2
+                }
+                let b: TypeParamBind = check_bind(m.type_binds[ti], tp, holds)
+                binds.#push(b)
+                cb->#push_text("__#{tp.name}_#{mangle_type_bind(b)}")
+            }
+            load_check_instance(#st, m, binds, cb->to_text())
+            if st->has_err {
+                return
+            }
+        }
+    }
+}
+
+fn load_check_instance(#st: mut LoaderState*, m: Module, binds: TypeParamBind[], canon: text) {
+    if list_contains_name(&st->visited, canon) {
+        return
+    }
+    let root_m: manifest.Manifest = st->graph->root()
+    let mut target_m: manifest.Manifest = root_m
+    if !m.pkg_name.is_empty() {
+        if let pidx = st->graph->find_pkg(m.pkg_name) {
+            let pkgs: manifest.Manifest[] = st->graph->packages()
+            target_m = pkgs[pidx]
+        }
+    }
+    st->visiting.#push(canon)
+    for hu in m.header.uses {
+        load_use(#st, m.pkg_name, target_m, m.header.uses, binds, hu)
+        if st->has_err {
+            return
+        }
+    }
+    for sf in m.files {
+        for su in sf.uses {
+            load_use(#st, m.pkg_name, target_m, sf.uses, binds, su)
+            if st->has_err {
+                return
+            }
+        }
+    }
+    st->visiting.#drop()
+    st->visited.#push(canon)
+    st->#push_order(Module {
+        name: canon,
+        pkg_name: m.pkg_name,
+        mod_name: m.mod_name,
+        pkg_dir: m.pkg_dir,
+        type_binds: binds,
+        header: m.header,
+        files: m.files,
+        check_only: true,
+    })
 }
 
 struct EmbedCollector {
     specs: mut EmbedSpec[],
-    cnt: i64,
     has_err: bool,
     err: diag.Diag,
-}
-
-fn dummy_embed_spec() -> EmbedSpec {
-    return EmbedSpec {
-        pos: diag.make_pos("", 0, 0),
-        pkg_name: "",
-        pkg_dir: "",
-        rel_path: "",
-        need_utf8: false,
-    }
 }
 
 fn EmbedCollector.#fail(pos: diag.Pos, msg: text) {
@@ -561,13 +671,13 @@ impl fn build_embed_asset(idx: i64, spec: EmbedSpec, content: text) -> EmbedAsse
         pkg_name: spec.pkg_name,
         rel_path: spec.rel_path,
         bundle_name: "e#{idx}_#{sanitize_embed_base(spec.rel_path)}",
-        is_empty: content.len() == 0,
+        is_empty: content.is_empty(),
         is_valid_utf8: valid_utf8,
         content: content,
     })
 }
 
-fn collect_embed_expr(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, expr: ast.Expr*) {
+fn collect_embed_expr(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, expr: ast.Expr*) {
     if ec->has_err { return }
     match *expr {
         ast.Expr.Embed(e) => {
@@ -575,7 +685,7 @@ fn collect_embed_expr(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, ex
                 ec->#fail(e.pos, "embed path must be a relative path within the package (no leading '/' or '..')")
                 return
             }
-            for i in 0..<ec->cnt {
+            for i in 0..<ec->specs.len() {
                 if ec->specs[i].pkg_name.eq(pkg_name) && ec->specs[i].rel_path.eq(e.path) {
                     if !e.is_bytes && !ec->specs[i].need_utf8 {
                         let cur: EmbedSpec = ec->specs[i]
@@ -590,22 +700,20 @@ fn collect_embed_expr(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, ex
                     return
                 }
             }
-            if ec->cnt == ec->specs.len() {
-                let nc: i64 = ec->specs.len() * 2
-                let ns: mut EmbedSpec[] = new [dummy_embed_spec(); nc]
-                for k in 0..<ec->cnt {
-                    ns[k] = ec->specs[k]
+            if ec->specs.len() == ec->specs.cap() {
+                let ns: mut EmbedSpec[] = new [; ec->specs.cap() * 2]
+                for prev in ec->specs {
+                    ns.#push(prev)
                 }
                 ec->specs = ns
             }
-            ec->specs[ec->cnt] = EmbedSpec {
+            ec->specs.#push(EmbedSpec {
                 pos: e.pos,
                 pkg_name: pkg_name,
                 pkg_dir: pkg_dir,
                 rel_path: e.path,
                 need_utf8: !e.is_bytes,
-            }
-            ec->cnt = ec->cnt + 1
+            })
         }
         ast.Expr.Interp(e) => {
             for ex in e.exprs {
@@ -650,6 +758,10 @@ fn collect_embed_expr(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, ex
             collect_embed_expr(#ec, pkg_name, pkg_dir, e.left)
             collect_embed_expr(#ec, pkg_name, pkg_dir, e.right)
         }
+        ast.Expr.OrElse(e) => {
+            collect_embed_expr(#ec, pkg_name, pkg_dir, e.expr)
+            collect_embed_expr(#ec, pkg_name, pkg_dir, e.fallback)
+        }
         ast.Expr.Selector(e) => { collect_embed_expr(#ec, pkg_name, pkg_dir, e.x) }
         ast.Expr.Call(e) => {
             collect_embed_expr(#ec, pkg_name, pkg_dir, e.callee)
@@ -667,14 +779,14 @@ fn collect_embed_expr(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, ex
     }
 }
 
-fn collect_embed_block(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, blk: ast.Block*) {
+fn collect_embed_block(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, blk: ast.Block*) {
     for stmt in blk->stmts {
         collect_embed_stmt(#ec, pkg_name, pkg_dir, stmt)
         if ec->has_err { return }
     }
 }
 
-fn collect_embed_else(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, eb: ast.ElseBranch) {
+fn collect_embed_else(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, eb: ast.ElseBranch) {
     match eb {
         ast.ElseBranch.None => {}
         ast.ElseBranch.ElseIf(ei) => {
@@ -693,7 +805,7 @@ fn collect_embed_else(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, eb
     }
 }
 
-fn collect_embed_stmt(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, stmt: ast.Stmt) {
+fn collect_embed_stmt(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, stmt: ast.Stmt) {
     if ec->has_err { return }
     match stmt {
         ast.Stmt.Let(s) => { collect_embed_expr(#ec, pkg_name, pkg_dir, s.value) }
@@ -755,17 +867,23 @@ fn collect_embed_stmt(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, st
                 collect_embed_expr(#ec, pkg_name, pkg_dir, v)
             }
         }
+        ast.Stmt.Assert(s) => {
+            collect_embed_expr(#ec, pkg_name, pkg_dir, s.cond)
+            if s.has_msg {
+                collect_embed_expr(#ec, pkg_name, pkg_dir, s.msg)
+            }
+        }
         ast.Stmt.Break(_) | ast.Stmt.Continue(_) => {}
     }
 }
 
-fn collect_embed_contracts(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, cs: ast.ContractClause[]) {
+fn collect_embed_contracts(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, cs: ast.ContractClause[]) {
     for c in cs {
         collect_embed_expr(#ec, pkg_name, pkg_dir, c.cond)
     }
 }
 
-fn collect_embed_sf(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, sf: ast.SourceFile) {
+fn collect_embed_sf(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, sf: ast.SourceFile) {
     for t in sf.types {
         collect_embed_expr(#ec, pkg_name, pkg_dir, t.cond)
     }
@@ -773,12 +891,14 @@ fn collect_embed_sf(ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, sf: 
         collect_embed_contracts(#ec, pkg_name, pkg_dir, f.contracts)
         collect_embed_block(#ec, pkg_name, pkg_dir, f.body)
     }
+    for td in sf.tests {
+        collect_embed_block(#ec, pkg_name, pkg_dir, td.body)
+    }
 }
 
 impl fn collect_embed_specs(main_sf: ast.SourceFile, mods: Module[], root_dir: text) -> EmbedSpecResult {
     let ec: mut EmbedCollector* = new EmbedCollector {
-        specs: new [dummy_embed_spec(); 8],
-        cnt: 0,
+        specs: new [; 8],
         has_err: false,
         err: diag.make(diag.make_pos("", 0, 0), ""),
     }
@@ -800,5 +920,5 @@ impl fn collect_embed_specs(main_sf: ast.SourceFile, mods: Module[], root_dir: t
     if ec->has_err {
         return EmbedSpecResult.Err(ec->err)
     }
-    return EmbedSpecResult.Ok(ec->specs[0:ec->cnt])
+    return EmbedSpecResult.Ok(ec->specs)
 }

@@ -1,6 +1,6 @@
 platform hello
 
-impl fn cli_main(c: mut cli.Cli*;) -> i64 {
-    c->#println("Hello, world!")
+impl fn cli_main(c: cli.Cli;) -> i64 {
+    c~>println("Hello, world!")
     return 0
 }

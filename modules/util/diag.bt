@@ -14,7 +14,7 @@ impl fn make(pos: Pos, message: text) -> Diag {
 }
 
 impl fn format(d: Diag) -> text {
-    if d.pos.file.len() == 0 {
+    if d.pos.file.is_empty() {
         return d.message
     }
     if d.pos.line > 0 && d.pos.col > 0 {

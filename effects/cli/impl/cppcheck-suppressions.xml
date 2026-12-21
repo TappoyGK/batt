@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<!--
+  Effect operations take 'self' as a non-const pointer because operations no
+  longer distinguish reading from writing (#78). The two operations in cli.c
+  only read 'self' but cannot add 'const' without breaking the generated
+  declaration. Only 'self' in this file is suppressed; every other parameter
+  is still checked.
+-->
+<suppressions>
+  <suppress>
+    <id>constParameterPointer</id>
+    <fileName>*effects/cli/impl/cli.c</fileName>
+    <symbolName>self</symbolName>
+  </suppress>
+</suppressions>

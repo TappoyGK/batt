@@ -17,6 +17,7 @@ enum OptTypeExpr {
 
 struct Param {
     pos: diag.Pos,
+    hash: bool,
     name: text,
     typ: TypeExpr,
 }
@@ -27,6 +28,7 @@ struct Signature {
     effect_params: Param[],
     pure_params: Param[],
     return_type: OptTypeExpr,
+    can_be_none: bool,
 }
 
 struct ContractClause {
@@ -36,6 +38,13 @@ struct ContractClause {
 }
 
 struct TypeParamDecl {
+    pos: diag.Pos,
+    name: text,
+    unmut: bool, // 'param unmut T'
+}
+
+// 'when unmut T' on a function: usable only when T is bound to an unmut type.
+struct WhenUnmut {
     pos: diag.Pos,
     name: text,
 }
@@ -106,6 +115,7 @@ struct FuncSigDecl {
     name: text,
     sig: Signature,
     contracts: ContractClause[],
+    when_unmut: WhenUnmut[],
 }
 
 struct FuncDecl {
@@ -116,6 +126,7 @@ struct FuncDecl {
     name: text,
     sig: Signature,
     contracts: ContractClause[],
+    when_unmut: WhenUnmut[],
     body: Block*,
 }
 
@@ -133,6 +144,20 @@ struct HeaderFile {
     func_sigs: FuncSigDecl[],
 }
 
+enum TestKind {
+    Test = 0,
+    Smoke = 1,
+    Trap = 2,
+}
+
+struct TestDecl {
+    pos: diag.Pos,
+    kind: TestKind,
+    name: text,
+    expect_msg: text,
+    body: Block*,
+}
+
 // SourceFile (.bt)
 struct SourceFile {
     filename: text,
@@ -144,6 +169,7 @@ struct SourceFile {
     structs: StructDecl[],
     enums: EnumDecl[],
     funcs: FuncDecl[],
+    tests: TestDecl[],
 }
 
 // EffectFile (.effect.bt) & PlatformFile (.platform.bt)
@@ -250,6 +276,7 @@ struct IfStmt {
 
 struct IfLetStmt {
     pos: diag.Pos,
+    is_opt: bool,
     pattern: MatchPattern,
     value: Expr*,
     then_block: Block*,
@@ -258,8 +285,12 @@ struct IfLetStmt {
 
 struct LetElseStmt {
     pos: diag.Pos,
+    is_opt: bool,
+    opt_is_mut: bool,
+    opt_typ: OptTypeExpr,
     pattern: MatchPattern,
     value: Expr*,
+    propagate: bool,
     has_arms: bool,
     else_block: Block*,
     else_arms: MatchArm[],
@@ -276,6 +307,7 @@ struct ForStmt {
     has_idx: bool,
     idx_var: text,
     val_var: text,
+    val_is_ptr: bool,
     is_range: bool,
     is_inclusive: bool,
     iter_expr: Expr*,
@@ -289,6 +321,7 @@ struct MatchPattern {
     type_name: text,
     item_name: text,
     bind_name: text,
+    bind_is_ptr: bool,
 }
 
 struct MatchArm {
@@ -319,6 +352,13 @@ struct ReturnStmt {
     value: OptExpr,
 }
 
+struct AssertStmt {
+    pos: diag.Pos,
+    cond: Expr*,
+    has_msg: bool,
+    msg: Expr*,
+}
+
 enum Stmt {
     Let(LetStmt),
     LetElse(LetElseStmt),
@@ -333,6 +373,7 @@ enum Stmt {
     Continue(diag.Pos),
     Call(CallStmt),
     Return(ReturnStmt),
+    Assert(AssertStmt),
 }
 
 // Expressions
@@ -444,6 +485,7 @@ struct SelectorExpr {
     x: Expr*,
     arrow: bool,
     mutate: bool,
+    effect_op: bool,
     name: text,
 }
 
@@ -467,6 +509,12 @@ struct EmbedExpr {
     is_bytes: bool,
 }
 
+struct OrElseExpr {
+    pos: diag.Pos,
+    expr: Expr*,
+    fallback: Expr*,
+}
+
 struct AnonFnExpr {
     pos: diag.Pos,
     sig: Signature,
@@ -477,6 +525,7 @@ enum Expr {
     Ident(IdentExpr),
     Result(diag.Pos),
     SelfExpr(diag.Pos),
+    NoneLit(diag.Pos),
     Int(IntLit),
     Byte(ByteLit),
     Bool(BoolLit),
@@ -493,6 +542,7 @@ enum Expr {
     Slice(SliceExpr),
     Keep(KeepExpr),
     Binary(BinaryExpr),
+    OrElse(OrElseExpr),
     Selector(SelectorExpr),
     Call(CallExpr),
     AnonFn(AnonFnExpr),

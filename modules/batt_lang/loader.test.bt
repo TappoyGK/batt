@@ -1,0 +1,147 @@
+use ast
+use util.diag
+use manifest
+use parser
+
+fn must_parse_source(name: text, src: text) -> ast.SourceFile {
+    match parser.parse_source(name, src) {
+        parser.ParseSourceResult.Ok(sf) => { return sf }
+        parser.ParseSourceResult.Err(d) => {
+            assert false, "parse_source #{name} failed: #{d.message}"
+            let zpos: diag.Pos = diag.make_pos(name, 1, 1)
+            let empty_u: ast.UseDecl[] = new []
+            let empty_t: ast.RefinedTypeDecl[] = new []
+            let empty_fsh: ast.FnShapeDecl[] = new []
+            let empty_s: ast.StructDecl[] = new []
+            let empty_e: ast.EnumDecl[] = new []
+            let empty_fn: ast.FuncDecl[] = new []
+            let empty_td: ast.TestDecl[] = new []
+            return ast.SourceFile {
+                filename: name,
+                platform_pos: zpos,
+                platform_name: "",
+                uses: empty_u,
+                types: empty_t,
+                fn_shapes: empty_fsh,
+                structs: empty_s,
+                enums: empty_e,
+                funcs: empty_fn,
+                tests: empty_td,
+            }
+        }
+    }
+}
+
+fn expect_load_err(label: text, main_src: text, sources: ModuleSource[], want: text) {
+    let root_toml: text = """
+        [package]
+        name = "test_app"
+        version = "0.1.0"
+        kind = "app"
+
+        [app]
+        entry = "main.p.bt"
+        platform = "sys"
+
+        [dependencies.sys]
+        path = "platforms/sys"
+        """
+    let plat_toml: text = """
+        [package]
+        name = "sys"
+        version = "0.1.0"
+        kind = "platform"
+
+        [platform]
+        def = "sys.platform.bt"
+        impl = ["impl/sys.c"]
+        """
+    let manifest.ManifestResult.Ok(rm0) = manifest.parse_manifest("batt.toml", root_toml) else {
+        manifest.ManifestResult.Err(d) => {
+            assert false, "parse root manifest failed: #{d.message}"
+            return
+        }
+    }
+    let manifest.ManifestResult.Ok(pm0) = manifest.parse_manifest("platforms/sys/batt.toml", plat_toml) else {
+        manifest.ManifestResult.Err(d) => {
+            assert false, "parse plat manifest failed: #{d.message}"
+            return
+        }
+    }
+    let rm: manifest.Manifest = manifest.with_dir(rm0, ".")
+    let pm: manifest.Manifest = manifest.with_dir(pm0, "platforms/sys")
+    let manifest.GraphResult.Ok(g) = manifest.build_graph(rm, new [rm, pm]) else {
+        manifest.GraphResult.Err(d) => {
+            assert false, "build_graph failed: #{d.message}"
+            return
+        }
+    }
+    let sf: ast.SourceFile = must_parse_source("main.p.bt", main_src)
+    match load(sf, g, sources) {
+        LoadResult.Ok(_) => {
+            assert false, "#{label}: expected load error '#{want}'"
+        }
+        LoadResult.Err(d) => {
+            assert d.message.contains(want), "#{label}: got '#{d.message}', want '#{want}'"
+        }
+    }
+}
+
+fn make_mod_src(mod_name: text, h_src: text, b_src: text) -> ModuleSource {
+    let impl_ent: SourceEntry[] = new [SourceEntry { path: "#{mod_name}.bt", content: b_src }]
+    return ModuleSource {
+        pkg_dir: ".",
+        mod_name: mod_name,
+        bh_path: "#{mod_name}.h.bt",
+        bh_src: h_src,
+        has_impl: true,
+        impl_is_dir: false,
+        impl_path: "#{mod_name}.bt",
+        impl_files: impl_ent,
+    }
+}
+
+test "loader: cyclic module, undeclared dep, and param module errors" {
+    let ma: ModuleSource = make_mod_src("a", "use b\nfn fa() -> i64\n", "impl fn fa() -> i64 { return 1 }\n")
+    let mb: ModuleSource = make_mod_src("b", "use a\nfn fb() -> i64\n", "impl fn fb() -> i64 { return 2 }\n")
+    let cyc_main: text = "platform sys\nuse a\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n"
+    expect_load_err("cyclic_mod", cyc_main, new [ma, mb], "cyclic module dependency")
+
+    let empty_srcs: ModuleSource[] = new []
+    let ud_main: text = "platform sys\nuse unknown.mod\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n"
+    expect_load_err("undeclared_dep", ud_main, empty_srcs, "does not declare dependency 'unknown'")
+
+    let list_m: ModuleSource = make_mod_src("list", "param T\nfn id(x: T) -> T\n", "impl fn id(x: T) -> T { return x }\n")
+    let pm_main: text = "platform sys\nuse list\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n"
+    expect_load_err("param_missing_arg", pm_main, new [list_m], "missing type argument 'T'")
+
+    let pu_main: text = "platform sys\nuse list(U = i64)\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n"
+    expect_load_err("param_unknown_arg", pu_main, new [list_m], "unknown type parameter 'U'")
+}
+
+test "loader: embed path validation (parent traversal and absolute path)" {
+    let empty_mods: Module[] = new []
+    let sf_parent: ast.SourceFile = must_parse_source("main.p.bt", """
+        platform sys
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            let s: text = embed "../secret.txt" as text
+            return s.len()
+        }
+        """)
+    match collect_embed_specs(sf_parent, empty_mods, ".") {
+        EmbedSpecResult.Ok(_) => { assert false, "expected embed parent error" }
+        EmbedSpecResult.Err(d) => { assert d.message.contains("no leading '/' or '..'") }
+    }
+
+    let sf_abs: ast.SourceFile = must_parse_source("main.p.bt", """
+        platform sys
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            let s: text = embed "/etc/hosts" as text
+            return s.len()
+        }
+        """)
+    match collect_embed_specs(sf_abs, empty_mods, ".") {
+        EmbedSpecResult.Ok(_) => { assert false, "expected embed abs error" }
+        EmbedSpecResult.Err(d) => { assert d.message.contains("no leading '/' or '..'") }
+    }
+}

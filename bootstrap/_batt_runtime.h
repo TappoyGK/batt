@@ -2,8 +2,18 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+static inline void batt_assert_fail(const char *file, int line, const char *msg, size_t msg_len) {
+    if (msg_len > 0) {
+        fprintf(stderr, "%s:%d: assertion failed: %.*s\n", file, line, (int)msg_len, msg);
+    } else {
+        fprintf(stderr, "%s:%d: assertion failed\n", file, line);
+    }
+    abort();
+}
 
 #ifdef BATT_UNCHECKED
 #ifndef BATT_NO_CONTRACTS
@@ -12,7 +22,6 @@
 #define _BATT_ASSERT(cond, msg) do {} while (0)
 #define _BATT_ASSERT_AT(cond, msg, file, line) do {} while (0)
 #else
-#include <stdio.h>
 static inline void _batt_fail(const char *file, int line, const char *msg) {
     fprintf(stderr, "%s:%d: %s\n", file, line, msg);
     abort();
@@ -174,6 +183,10 @@ static inline bool batt_text_ends_with(batt_text s, batt_text suffix) {
         if (s.ptr[off + i] != suffix.ptr[i]) { return false; }
     }
     return true;
+}
+
+static inline bool batt_text_is_empty(batt_text s) {
+    return s.len == 0;
 }
 
 static inline int64_t batt_u8_to_i64(uint8_t b) {
@@ -416,6 +429,10 @@ typedef struct batt_keep_map {
     size_t len;
 } batt_keep_map;
 
+static inline size_t batt_keep_ptr_tag(size_t type_id) {
+    return ((size_t)1 << 62U) | type_id;
+}
+
 static inline size_t _batt_keep_hash(const void *old_ptr, size_t tag, size_t mask) {
     size_t h = ((size_t)(uintptr_t)old_ptr >> 3U) ^ (tag * (size_t)0x9e3779b97f4a7c15ULL);
     return h & mask;
@@ -533,113 +550,240 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
 }
 
 #define BATT_DECLARE_SLICE(Name, ElemC) \
-    typedef struct { const ElemC *ptr; size_t len; } batt_slice_##Name; \
-    typedef struct { ElemC *ptr; size_t len; } batt_mut_slice_##Name;
+    typedef struct batt_slice_hdr_##Name { ElemC *ptr; size_t len; size_t cap; } batt_slice_hdr_##Name; \
+    typedef const batt_slice_hdr_##Name *batt_slice_##Name; \
+    typedef batt_slice_hdr_##Name *batt_mut_slice_##Name;
 
 #define BATT_DEFINE_SLICE_AS_RO(Name, ElemC) \
     static inline batt_slice_##Name _batt_as_ro_slice_##Name(batt_mut_slice_##Name s) { \
-        return (batt_slice_##Name){ .ptr = s.ptr, .len = s.len }; \
+        return s; \
+    }
+#define BATT_DEFINE_NEW_SLICE_EMPTY(Name, ElemC) \
+    static inline batt_mut_slice_##Name _batt_new_slice_empty_##Name(batt_arena *arena) { \
+        batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
+        *h = (batt_slice_hdr_##Name){ .ptr = nullptr, .len = 0, .cap = 0 }; \
+        return h; \
     }
 #ifdef BATT_UNCHECKED
 #define BATT_DEFINE_SLICE_GET(Name, ElemC) \
     static inline ElemC _batt_slice_get_##Name(batt_slice_##Name s, int64_t idx, const char *, int) { \
-        return s.ptr[idx]; \
+        return s->ptr[idx]; \
     }
 #define BATT_DEFINE_MUT_SLICE_GET(Name, ElemC) \
     static inline ElemC _batt_mut_slice_get_##Name(batt_mut_slice_##Name s, int64_t idx, const char *, int) { \
-        return s.ptr[idx]; \
+        return s->ptr[idx]; \
     }
 #define BATT_DEFINE_MUT_SLICE_SET(Name, ElemC) \
     static inline void _batt_mut_slice_set_##Name(batt_mut_slice_##Name s, int64_t idx, ElemC val, const char *, int) { \
-        s.ptr[idx] = val; \
+        s->ptr[idx] = val; \
+    }
+#define BATT_DEFINE_SLICE_PTR(Name, ElemC) \
+    static inline const ElemC *_batt_slice_ptr_##Name(batt_slice_##Name s, int64_t idx, const char *, int) { \
+        return &s->ptr[idx]; \
     }
 #define BATT_DEFINE_MUT_SLICE_PTR(Name, ElemC) \
     static inline ElemC *_batt_mut_slice_ptr_##Name(batt_mut_slice_##Name s, int64_t idx, const char *, int) { \
-        return &s.ptr[idx]; \
+        return &s->ptr[idx]; \
+    }
+#define BATT_DEFINE_MUT_SLICE_PUSH(Name, ElemC) \
+    static inline void _batt_mut_slice_push_##Name(batt_mut_slice_##Name s, ElemC val, const char *, int) { \
+        s->ptr[s->len] = val; \
+        s->len++; \
     }
 #define BATT_DEFINE_SLICE_SUB(Name, ElemC) \
-    static inline batt_slice_##Name _batt_slice_sub_##Name(batt_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *, int) { \
-        int64_t end = has_hi ? hi : (int64_t)s.len; \
+    static inline batt_slice_##Name _batt_slice_sub_##Name(batt_arena *arena, batt_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *, int) { \
+        int64_t end = has_hi ? hi : (int64_t)s->len; \
         size_t n = (size_t)(end - lo); \
-        return (batt_slice_##Name){ .ptr = n == 0 ? s.ptr : s.ptr + (size_t)lo, .len = n }; \
+        batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
+        *h = (batt_slice_hdr_##Name){ .ptr = n == 0 ? nullptr : s->ptr + (size_t)lo, .len = n, .cap = n }; \
+        return h; \
     }
 #define BATT_DEFINE_MUT_SLICE_SUB(Name, ElemC) \
-    static inline batt_mut_slice_##Name _batt_mut_slice_sub_##Name(batt_mut_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *, int) { \
-        int64_t end = has_hi ? hi : (int64_t)s.len; \
+    static inline batt_mut_slice_##Name _batt_mut_slice_sub_##Name(batt_arena *arena, batt_mut_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *, int) { \
+        int64_t end = has_hi ? hi : (int64_t)s->len; \
         size_t n = (size_t)(end - lo); \
-        return (batt_mut_slice_##Name){ .ptr = n == 0 ? s.ptr : s.ptr + (size_t)lo, .len = n }; \
+        batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
+        *h = (batt_slice_hdr_##Name){ .ptr = n == 0 ? nullptr : s->ptr + (size_t)lo, .len = n, .cap = n }; \
+        return h; \
+    }
+#define BATT_DEFINE_NEW_SLICE_CAP(Name, ElemC) \
+    static inline batt_mut_slice_##Name _batt_new_slice_cap_##Name(batt_arena *arena, int64_t cap, const char *, int) { \
+        batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
+        if (cap <= 0) { \
+            *h = (batt_slice_hdr_##Name){ .ptr = nullptr, .len = 0, .cap = 0 }; \
+            return h; \
+        } \
+        size_t bytes = (size_t)cap * sizeof(ElemC); \
+        ElemC *p = (ElemC *)batt_arena_alloc(arena, bytes, alignof(ElemC)); \
+        memset(p, 0, bytes); \
+        batt_arena_record_slice_span(arena, p, bytes); \
+        *h = (batt_slice_hdr_##Name){ .ptr = p, .len = 0, .cap = (size_t)cap }; \
+        return h; \
     }
 #define BATT_DEFINE_NEW_SLICE_FILL(Name, ElemC) \
     static inline batt_mut_slice_##Name _batt_new_slice_fill_##Name(batt_arena *arena, ElemC init, int64_t len, const char *, int) { \
-        if (len <= 0) { return (batt_mut_slice_##Name){ .ptr = nullptr, .len = 0 }; } \
+        batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
+        if (len <= 0) { \
+            *h = (batt_slice_hdr_##Name){ .ptr = nullptr, .len = 0, .cap = 0 }; \
+            return h; \
+        } \
         ElemC *p = (ElemC *)batt_arena_alloc(arena, (size_t)len * sizeof(ElemC), alignof(ElemC)); \
         for (int64_t i = 0; i < len; i++) { p[i] = init; } \
         batt_arena_record_slice_span(arena, p, (size_t)len * sizeof(ElemC)); \
-        return (batt_mut_slice_##Name){ .ptr = p, .len = (size_t)len }; \
+        *h = (batt_slice_hdr_##Name){ .ptr = p, .len = (size_t)len, .cap = (size_t)len }; \
+        return h; \
     }
 #else
 #define BATT_DEFINE_SLICE_GET(Name, ElemC) \
     static inline ElemC _batt_slice_get_##Name(batt_slice_##Name s, int64_t idx, const char *file, int line) { \
-        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s.len, "slice index out of bounds", file, line); \
-        return s.ptr[idx]; \
+        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s->len, "slice index out of bounds", file, line); \
+        return s->ptr[idx]; \
     }
 #define BATT_DEFINE_MUT_SLICE_GET(Name, ElemC) \
     static inline ElemC _batt_mut_slice_get_##Name(batt_mut_slice_##Name s, int64_t idx, const char *file, int line) { \
-        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s.len, "slice index out of bounds", file, line); \
-        return s.ptr[idx]; \
+        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s->len, "slice index out of bounds", file, line); \
+        return s->ptr[idx]; \
     }
 #define BATT_DEFINE_MUT_SLICE_SET(Name, ElemC) \
     static inline void _batt_mut_slice_set_##Name(batt_mut_slice_##Name s, int64_t idx, ElemC val, const char *file, int line) { \
-        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s.len, "slice index out of bounds", file, line); \
-        s.ptr[idx] = val; \
+        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s->len, "slice index out of bounds", file, line); \
+        s->ptr[idx] = val; \
+    }
+#define BATT_DEFINE_SLICE_PTR(Name, ElemC) \
+    static inline const ElemC *_batt_slice_ptr_##Name(batt_slice_##Name s, int64_t idx, const char *file, int line) { \
+        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s->len, "slice index out of bounds", file, line); \
+        return &s->ptr[idx]; \
     }
 #define BATT_DEFINE_MUT_SLICE_PTR(Name, ElemC) \
     static inline ElemC *_batt_mut_slice_ptr_##Name(batt_mut_slice_##Name s, int64_t idx, const char *file, int line) { \
-        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s.len, "slice index out of bounds", file, line); \
-        return &s.ptr[idx]; \
+        _BATT_ASSERT_AT(idx >= 0 && (size_t)idx < s->len, "slice index out of bounds", file, line); \
+        return &s->ptr[idx]; \
+    }
+#define BATT_DEFINE_MUT_SLICE_PUSH(Name, ElemC) \
+    static inline void _batt_mut_slice_push_##Name(batt_mut_slice_##Name s, ElemC val, const char *file, int line) { \
+        _BATT_ASSERT_AT(s->len < s->cap, "slice push exceeds capacity", file, line); \
+        s->ptr[s->len] = val; \
+        s->len++; \
     }
 #define BATT_DEFINE_SLICE_SUB(Name, ElemC) \
-    static inline batt_slice_##Name _batt_slice_sub_##Name(batt_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *file, int line) { \
-        int64_t end = has_hi ? hi : (int64_t)s.len; \
-        _BATT_ASSERT_AT(lo >= 0 && lo <= end && (size_t)end <= s.len, "slice bounds out of range", file, line); \
+    static inline batt_slice_##Name _batt_slice_sub_##Name(batt_arena *arena, batt_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *file, int line) { \
+        int64_t end = has_hi ? hi : (int64_t)s->len; \
+        _BATT_ASSERT_AT(lo >= 0 && lo <= end && (size_t)end <= s->len, "slice bounds out of range", file, line); \
         size_t n = (size_t)(end - lo); \
-        return (batt_slice_##Name){ .ptr = n == 0 ? s.ptr : s.ptr + (size_t)lo, .len = n }; \
+        batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
+        *h = (batt_slice_hdr_##Name){ .ptr = n == 0 ? nullptr : s->ptr + (size_t)lo, .len = n, .cap = n }; \
+        return h; \
     }
 #define BATT_DEFINE_MUT_SLICE_SUB(Name, ElemC) \
-    static inline batt_mut_slice_##Name _batt_mut_slice_sub_##Name(batt_mut_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *file, int line) { \
-        int64_t end = has_hi ? hi : (int64_t)s.len; \
-        _BATT_ASSERT_AT(lo >= 0 && lo <= end && (size_t)end <= s.len, "slice bounds out of range", file, line); \
+    static inline batt_mut_slice_##Name _batt_mut_slice_sub_##Name(batt_arena *arena, batt_mut_slice_##Name s, int64_t lo, bool has_hi, int64_t hi, const char *file, int line) { \
+        int64_t end = has_hi ? hi : (int64_t)s->len; \
+        _BATT_ASSERT_AT(lo >= 0 && lo <= end && (size_t)end <= s->len, "slice bounds out of range", file, line); \
         size_t n = (size_t)(end - lo); \
-        return (batt_mut_slice_##Name){ .ptr = n == 0 ? s.ptr : s.ptr + (size_t)lo, .len = n }; \
+        batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
+        *h = (batt_slice_hdr_##Name){ .ptr = n == 0 ? nullptr : s->ptr + (size_t)lo, .len = n, .cap = n }; \
+        return h; \
+    }
+#define BATT_DEFINE_NEW_SLICE_CAP(Name, ElemC) \
+    static inline batt_mut_slice_##Name _batt_new_slice_cap_##Name(batt_arena *arena, int64_t cap, const char *file, int line) { \
+        _BATT_ASSERT_AT(cap >= 0, "slice capacity must be non-negative", file, line); \
+        _BATT_ASSERT_AT((size_t)cap <= SIZE_MAX / sizeof(ElemC), "slice capacity overflow", file, line); \
+        batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
+        if (cap <= 0) { \
+            *h = (batt_slice_hdr_##Name){ .ptr = nullptr, .len = 0, .cap = 0 }; \
+            return h; \
+        } \
+        size_t bytes = (size_t)cap * sizeof(ElemC); \
+        ElemC *p = (ElemC *)batt_arena_alloc(arena, bytes, alignof(ElemC)); \
+        memset(p, 0, bytes); \
+        batt_arena_record_slice_span(arena, p, bytes); \
+        *h = (batt_slice_hdr_##Name){ .ptr = p, .len = 0, .cap = (size_t)cap }; \
+        return h; \
     }
 #define BATT_DEFINE_NEW_SLICE_FILL(Name, ElemC) \
     static inline batt_mut_slice_##Name _batt_new_slice_fill_##Name(batt_arena *arena, ElemC init, int64_t len, const char *file, int line) { \
         _BATT_ASSERT_AT(len >= 0, "slice length must be non-negative", file, line); \
-        if (len <= 0) { return (batt_mut_slice_##Name){ .ptr = nullptr, .len = 0 }; } \
+        _BATT_ASSERT_AT((size_t)len <= SIZE_MAX / sizeof(ElemC), "slice length overflow", file, line); \
+        batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
+        if (len <= 0) { \
+            *h = (batt_slice_hdr_##Name){ .ptr = nullptr, .len = 0, .cap = 0 }; \
+            return h; \
+        } \
         ElemC *p = (ElemC *)batt_arena_alloc(arena, (size_t)len * sizeof(ElemC), alignof(ElemC)); \
         for (int64_t i = 0; i < len; i++) { p[i] = init; } \
         batt_arena_record_slice_span(arena, p, (size_t)len * sizeof(ElemC)); \
-        return (batt_mut_slice_##Name){ .ptr = p, .len = (size_t)len }; \
+        *h = (batt_slice_hdr_##Name){ .ptr = p, .len = (size_t)len, .cap = (size_t)len }; \
+        return h; \
     }
 #endif
 #define BATT_DEFINE_NEW_SLICE_COPY(Name, ElemC) \
     static inline batt_mut_slice_##Name _batt_new_slice_copy_##Name(batt_arena *arena, const ElemC *src, size_t len) { \
-        if (len == 0) { return (batt_mut_slice_##Name){ .ptr = nullptr, .len = 0 }; } \
+        batt_slice_hdr_##Name *h = BATT_ARENA_NEW(arena, batt_slice_hdr_##Name); \
+        if (len == 0) { \
+            *h = (batt_slice_hdr_##Name){ .ptr = nullptr, .len = 0, .cap = 0 }; \
+            return h; \
+        } \
         ElemC *p = (ElemC *)batt_arena_alloc(arena, len * sizeof(ElemC), alignof(ElemC)); \
         memcpy(p, src, len * sizeof(ElemC)); \
         batt_arena_record_slice_span(arena, p, len * sizeof(ElemC)); \
-        return (batt_mut_slice_##Name){ .ptr = p, .len = len }; \
+        *h = (batt_slice_hdr_##Name){ .ptr = p, .len = len, .cap = len }; \
+        return h; \
     }
 
+#define BATT_DEFINE_OPT(Name, ElemC) \
+    typedef struct batt_opt_##Name { bool ok; ElemC value; } batt_opt_##Name;
+
+#define BATT_DEFINE_SLICE_FIRST(Name, ElemC) \
+    static inline batt_opt_##Name _batt_slice_first_##Name(batt_slice_##Name s) { \
+        if (s->len == 0) { return (batt_opt_##Name){ .ok = false }; } \
+        return (batt_opt_##Name){ .ok = true, .value = s->ptr[0] }; \
+    }
+#define BATT_DEFINE_SLICE_LAST(Name, ElemC) \
+    static inline batt_opt_##Name _batt_slice_last_##Name(batt_slice_##Name s) { \
+        if (s->len == 0) { return (batt_opt_##Name){ .ok = false }; } \
+        return (batt_opt_##Name){ .ok = true, .value = s->ptr[s->len - 1] }; \
+    }
+#define BATT_DEFINE_MUT_SLICE_FIRST(Name, ElemC) \
+    static inline batt_opt_##Name _batt_mut_slice_first_##Name(batt_mut_slice_##Name s) { \
+        if (s->len == 0) { return (batt_opt_##Name){ .ok = false }; } \
+        return (batt_opt_##Name){ .ok = true, .value = s->ptr[0] }; \
+    }
+#define BATT_DEFINE_MUT_SLICE_LAST(Name, ElemC) \
+    static inline batt_opt_##Name _batt_mut_slice_last_##Name(batt_mut_slice_##Name s) { \
+        if (s->len == 0) { return (batt_opt_##Name){ .ok = false }; } \
+        return (batt_opt_##Name){ .ok = true, .value = s->ptr[s->len - 1] }; \
+    }
+#define BATT_DEFINE_MUT_SLICE_POP(Name, ElemC) \
+    static inline batt_opt_##Name _batt_mut_slice_pop_##Name(batt_mut_slice_##Name s) { \
+        if (s->len == 0) { return (batt_opt_##Name){ .ok = false }; } \
+        s->len--; \
+        ElemC v = s->ptr[s->len]; \
+        memset(&s->ptr[s->len], 0, sizeof(ElemC)); \
+        return (batt_opt_##Name){ .ok = true, .value = v }; \
+    }
+
+#define BATT_DEFINE_SLICE_OPT_OPS(Name, ElemC) \
+    BATT_DEFINE_SLICE_FIRST(Name, ElemC) \
+    BATT_DEFINE_SLICE_LAST(Name, ElemC) \
+    BATT_DEFINE_MUT_SLICE_FIRST(Name, ElemC) \
+    BATT_DEFINE_MUT_SLICE_LAST(Name, ElemC) \
+    BATT_DEFINE_MUT_SLICE_POP(Name, ElemC)
+
 #define BATT_DEFINE_SLICE_OPS(Name, ElemC) \
+    BATT_DEFINE_OPT(Name, ElemC) \
     BATT_DEFINE_SLICE_AS_RO(Name, ElemC) \
+    BATT_DEFINE_NEW_SLICE_EMPTY(Name, ElemC) \
     BATT_DEFINE_SLICE_GET(Name, ElemC) \
     BATT_DEFINE_MUT_SLICE_GET(Name, ElemC) \
     BATT_DEFINE_MUT_SLICE_SET(Name, ElemC) \
+    BATT_DEFINE_SLICE_PTR(Name, ElemC) \
+    BATT_DEFINE_MUT_SLICE_PTR(Name, ElemC) \
+    BATT_DEFINE_MUT_SLICE_PUSH(Name, ElemC) \
     BATT_DEFINE_SLICE_SUB(Name, ElemC) \
     BATT_DEFINE_MUT_SLICE_SUB(Name, ElemC) \
+    BATT_DEFINE_NEW_SLICE_CAP(Name, ElemC) \
     BATT_DEFINE_NEW_SLICE_FILL(Name, ElemC) \
-    BATT_DEFINE_NEW_SLICE_COPY(Name, ElemC)
+    BATT_DEFINE_NEW_SLICE_COPY(Name, ElemC) \
+    BATT_DEFINE_SLICE_OPT_OPS(Name, ElemC)
 
 #define BATT_DEFINE_SLICE(Name, ElemC) \
     BATT_DECLARE_SLICE(Name, ElemC) \
@@ -649,6 +793,51 @@ BATT_DEFINE_SLICE(bool, bool)
 BATT_DEFINE_SLICE(u8, uint8_t)
 BATT_DEFINE_SLICE(i64, int64_t)
 BATT_DEFINE_SLICE(text, batt_text)
+
+static inline batt_opt_i64 batt_text_index_of(batt_text s, batt_text sub) {
+    if (sub.len == 0) { return (batt_opt_i64){ .ok = true, .value = 0 }; }
+    if (sub.len > s.len) { return (batt_opt_i64){ .ok = false, .value = 0 }; }
+    size_t limit = s.len - sub.len;
+    for (size_t i = 0; i <= limit; i++) {
+        if (memcmp(s.ptr + i, sub.ptr, sub.len) == 0) {
+            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
+        }
+    }
+    return (batt_opt_i64){ .ok = false, .value = 0 };
+}
+
+static inline bool batt_text_contains(batt_text s, batt_text sub) {
+    return batt_text_index_of(s, sub).ok;
+}
+
+static inline batt_opt_i64 batt_text_last_index_of(batt_text s, batt_text sub) {
+    if (sub.len == 0) { return (batt_opt_i64){ .ok = true, .value = (int64_t)s.len }; }
+    if (sub.len > s.len) { return (batt_opt_i64){ .ok = false, .value = 0 }; }
+    for (size_t i = s.len - sub.len + 1; i-- > 0; ) {
+        if (memcmp(s.ptr + i, sub.ptr, sub.len) == 0) {
+            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
+        }
+    }
+    return (batt_opt_i64){ .ok = false, .value = 0 };
+}
+
+static inline batt_opt_i64 batt_text_index_byte(batt_text s, uint8_t b) {
+    for (size_t i = 0; i < s.len; i++) {
+        if (s.ptr[i] == b) {
+            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
+        }
+    }
+    return (batt_opt_i64){ .ok = false, .value = 0 };
+}
+
+static inline batt_opt_i64 batt_text_last_index_byte(batt_text s, uint8_t b) {
+    for (size_t i = s.len; i-- > 0; ) {
+        if (s.ptr[i] == b) {
+            return (batt_opt_i64){ .ok = true, .value = (int64_t)i };
+        }
+    }
+    return (batt_opt_i64){ .ok = false, .value = 0 };
+}
 
 #ifdef BATT_UNCHECKED
 static inline batt_text batt_text_concat(batt_arena *arena, batt_text a, batt_text b) {
@@ -673,11 +862,16 @@ static inline batt_text _batt_text_concat_at(batt_arena *arena, batt_text a, bat
 #endif
 
 static inline batt_text batt_u8_slice_to_text(batt_arena *arena, batt_slice_u8 s) {
-    return batt_arena_copy_text(arena, s.ptr, s.len);
+    return batt_arena_copy_text(arena, s->ptr, s->len);
 }
 
 static inline batt_text batt_mut_u8_slice_to_text(batt_arena *arena, batt_mut_slice_u8 s) {
-    return batt_arena_copy_text(arena, s.ptr, s.len);
+    return batt_arena_copy_text(arena, s->ptr, s->len);
+}
+
+static inline batt_slice_u8 batt_empty_u8_slice() {
+    static const batt_slice_hdr_u8 h = { .ptr = nullptr, .len = 0, .cap = 0 };
+    return &h;
 }
 
 static inline batt_text batt_bool_to_text(bool v) {

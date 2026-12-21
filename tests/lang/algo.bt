@@ -1,0 +1,9 @@
+impl fn best(xs: T[], cmp: Cmp) -> T {
+    let mut cur: T = xs[0]
+    for i in 1..<xs.len() {
+        if cmp(xs[i], cur) > 0 {
+            cur = xs[i]
+        }
+    }
+    return cur
+}

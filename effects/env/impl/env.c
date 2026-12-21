@@ -31,7 +31,7 @@ void batt_env_destroy(batt_env_Env *env) {
     free(env);
 }
 
-batt_env_EnvResult batt_env_Env_get(batt_arena *arena, const batt_env_Env *, batt_text name) {
+batt_env_EnvResult batt_env_Env_get(batt_arena *arena, batt_env_Env *, batt_text name) {
     char *cname = env_text_to_cstr(name);
     if (cname == nullptr) {
         return (batt_env_EnvResult){ .tag = batt_env_EnvResult_tag_NotFound };
@@ -48,7 +48,7 @@ batt_env_EnvResult batt_env_Env_get(batt_arena *arena, const batt_env_Env *, bat
     };
 }
 
-batt_text batt_env_Env_os_name(batt_arena *, const batt_env_Env *) {
+batt_text batt_env_Env_os_name(batt_arena *, batt_env_Env *) {
 #ifdef __APPLE__
     return BATT_TEXT("darwin");
 #elifdef __linux__

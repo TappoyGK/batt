@@ -1,0 +1,33 @@
+platform sys
+use util.diag
+use batt_lang.manifest
+use batt_lang.checker
+use project
+
+impl fn check(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64
+    requires argc >= 1
+{
+    let mut target: text = "."
+    if argc >= 2 {
+        target = cli~>arg(1)
+    }
+    arena {
+        let manifest.GraphResult.Ok(graph) = project.load_graph_io(fs; target) else {
+            manifest.GraphResult.Err(d) => {
+                cli~>eprintln(diag.format(d))
+                return 1
+            }
+        }
+        let project.LoadAppResult.Ok(app) = project.load_app_from_graph(cli, fs; graph) else {
+            return 1
+        }
+        let checker.CheckResult.Ok(_) = checker.check_program(app.pf, app.effects, app.mods, app.sf, app.embeds) else {
+            checker.CheckResult.Err(d) => {
+                cli~>eprintln(diag.format(d))
+                return 1
+            }
+        }
+        return 0
+    }
+    return 0
+}

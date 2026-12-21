@@ -1,0 +1,48 @@
+test "toml: white-box strip_comment" {
+    assert strip_comment("key = \"val\" # trailing").eq("key = \"val\" ")
+    assert strip_comment("key = \"# inside string\"").eq("key = \"# inside string\"")
+    assert strip_comment("# full comment").eq("")
+}
+
+test "toml: white-box parse_string_list" {
+    match parse_string_list("[\"a\", \"b\", \"c\"]") {
+        ListParseResult.Ok(items) => {
+            assert items.len() == 3
+            assert items[0].eq("a")
+            assert items[1].eq("b")
+            assert items[2].eq("c")
+        }
+        ListParseResult.Err(msg) => {
+            assert false, "unexpected error: #{msg}"
+        }
+    }
+}
+
+test "toml: parse sections and entries" {
+    let src: text = "[package]\nname = \"demo\"\nflags = [\"-O2\", \"-Wall\"]\n"
+    match parse("test.toml", src) {
+        ParseResult.Ok(doc) => {
+            assert doc.entries.len() == 2
+            assert doc.entries[0].section.eq("package")
+            assert doc.entries[0].key.eq("name")
+            match doc.entries[0].value {
+                Value.Str(s) => { assert s.eq("demo") }
+                Value.StrList(_) => { assert false, "expected Str" }
+            }
+        }
+        ParseResult.Err(d) => {
+            assert false, "parse failed: #{d.message}"
+        }
+    }
+}
+
+test "toml: rejects empty key" {
+    match parse("bad.toml", "= \"v\"\n") {
+        ParseResult.Ok(_) => { assert false, "expected error" }
+        ParseResult.Err(d) => { assert d.message.eq("empty key") }
+    }
+}
+
+smoke "toml: parse empty document" {
+    let _ = parse("empty.toml", "\n# comment only\n")
+}

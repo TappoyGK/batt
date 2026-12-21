@@ -1,0 +1,4 @@
+struct Item {
+    id: i64,
+    label: text,
+}

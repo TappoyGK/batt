@@ -84,13 +84,9 @@ fn parse_string_at(s: text, start: i64) -> StrParseResult {
 }
 
 fn parse_string_exact(val: text) -> StrParseResult {
-    let StrParseResult.Ok(parsed) = parse_string_at(val, 0) else {
-        StrParseResult.Err(msg) => {
-            return StrParseResult.Err(msg)
-        }
-    }
+    let StrParseResult.Ok(parsed) = parse_string_at(val, 0)?
     let rest: text = sb.text_trim(val[parsed.next_pos:])
-    if rest.len() > 0 {
+    if !rest.is_empty() {
         return StrParseResult.Err("unexpected trailing characters after string")
     }
     return StrParseResult.Ok(parsed)
@@ -107,7 +103,7 @@ fn parse_string_list(val: text) -> ListParseResult {
     }
     let inner: text = val[1:n - 1]
     let m: i64 = inner.len()
-    let mut items: text_list.List = text_list.make(8, "")
+    let mut items: text_list.List = text_list.make()
     let mut i: i64 = 0
 
     while i < m {
@@ -117,11 +113,7 @@ fn parse_string_list(val: text) -> ListParseResult {
         if i >= m {
             break
         }
-        let StrParseResult.Ok(parsed) = parse_string_at(inner, i) else {
-            StrParseResult.Err(msg) => {
-                return ListParseResult.Err(msg)
-            }
-        }
+        let StrParseResult.Ok(parsed) = parse_string_at(inner, i)?
         items.#push(parsed.value)
         i = parsed.next_pos
         while i < m && is_ws(inner.byte(i)) {
@@ -145,24 +137,18 @@ impl fn parse(filename: text, content: text) -> ParseResult {
     let mut line_num: i64 = 1
     let mut i: i64 = 0
 
-    let dummy_entry: Entry = Entry {
-        section: "",
-        key: "",
-        value: Value.Str(""),
-        line: 0,
-    }
-    let mut cap: i64 = 16
-    let mut entries: mut Entry[] = new [dummy_entry; cap]
-    let mut count: i64 = 0
+    let mut entries: mut Entry[] = new [; 16]
 
     while i <= n {
         let line_start: i64 = i
-        while i < n && content.byte(i) != '\n' {
-            i = i + 1
+        if let off = content[line_start:].index_byte('\n') {
+            i = line_start + off
+        } else {
+            i = n
         }
         let raw_line: text = content[line_start:i]
         let trimmed: text = sb.text_trim(strip_comment(raw_line))
-        if trimmed.len() > 0 {
+        if !trimmed.is_empty() {
             let tn: i64 = trimmed.len()
             if trimmed.byte(0) == '[' {
                 if tn < 2 || trimmed.byte(tn - 1) != ']' {
@@ -170,16 +156,15 @@ impl fn parse(filename: text, content: text) -> ParseResult {
                 }
                 section = sb.text_trim(trimmed[1:tn - 1])
             } else {
-                let eq: i64 = sb.text_index_byte(trimmed, '=')
-                if eq < 0 {
+                let eq = trimmed.index_byte('=') else {
                     return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "expected '='"))
                 }
                 let key: text = sb.text_trim(trimmed[0:eq])
                 let val_str: text = sb.text_trim(trimmed[eq + 1:])
-                if key.len() == 0 {
+                if key.is_empty() {
                     return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "empty key"))
                 }
-                if val_str.len() == 0 {
+                if val_str.is_empty() {
                     return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "empty value"))
                 }
                 let mut parsed_val: Value = Value.Str("")
@@ -201,22 +186,19 @@ impl fn parse(filename: text, content: text) -> ParseResult {
                     return ParseResult.Err(diag.make(diag.make_pos(filename, line_num, 0), "unsupported value (expected string or string array)"))
                 }
 
-                if count == cap {
-                    let next_cap: i64 = cap * 2
-                    let next_entries: mut Entry[] = new [dummy_entry; next_cap]
-                    for j in 0..<count {
-                        next_entries[j] = entries[j]
+                if entries.len() == entries.cap() {
+                    let next_entries: mut Entry[] = new [; entries.cap() * 2]
+                    for ent in entries {
+                        next_entries.#push(ent)
                     }
                     entries = next_entries
-                    cap = next_cap
                 }
-                entries[count] = Entry {
+                entries.#push(Entry {
                     section: section,
                     key: key,
                     value: parsed_val,
                     line: line_num,
-                }
-                count = count + 1
+                })
             }
         }
         if i == n {
@@ -227,6 +209,6 @@ impl fn parse(filename: text, content: text) -> ParseResult {
     }
 
     return ParseResult.Ok(Document {
-        entries: entries[0:count],
+        entries: entries,
     })
 }

@@ -51,6 +51,9 @@ enum Kind {
     Opaque = 44,
     Sealed = 45,
     FnShape = 46,
+    Test = 47,
+    Smoke = 48,
+    Assert = 49,
 
     // Operators and punctuation
     Plus = 50,
@@ -84,6 +87,14 @@ enum Kind {
     Pipe = 78,
     DotDotLt = 79,
     DotDotEq = 80,
+    Question = 81,
+
+    // Keywords (continued)
+    Trap = 82,
+    OrKw = 83,
+    None = 84,
+    Amp = 85,
+    TildeArrow = 86,
 }
 
 struct Token {

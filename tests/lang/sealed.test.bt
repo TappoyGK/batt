@@ -1,0 +1,7 @@
+use sealed_tok as tok
+
+test "sealed: struct/enum value + slice + rvalue method runtime" {
+    let ids: tok.Id[] = new [tok.make_id(7), tok.make_id(8)]
+    let st: tok.State = tok.make_state(99)
+    assert "ids=#{ids[0].value()},#{ids[1].value()},#{tok.make_id(5).value()} st=#{st.code()}".eq("ids=7,8,5 st=99")
+}

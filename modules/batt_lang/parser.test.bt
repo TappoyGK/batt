@@ -1,0 +1,83 @@
+fn expect_source_err(filename: text, src: text, want: text) {
+    match parse_source(filename, src) {
+        ParseSourceResult.Ok(_) => {
+            assert false, "expected parse_source error '#{want}' for #{filename}"
+        }
+        ParseSourceResult.Err(d) => {
+            assert d.message.contains(want), "got '#{d.message}', want '#{want}'"
+        }
+    }
+}
+
+fn expect_header_err(filename: text, src: text, want: text) {
+    match parse_header(filename, src) {
+        ParseHeaderResult.Ok(_) => {
+            assert false, "expected parse_header error '#{want}' for #{filename}"
+        }
+        ParseHeaderResult.Err(d) => {
+            assert d.message.contains(want), "got '#{d.message}', want '#{want}'"
+        }
+    }
+}
+
+fn expect_platform_err(filename: text, src: text, want: text) {
+    match parse_platform(filename, src) {
+        ParsePlatformResult.Ok(_) => {
+            assert false, "expected parse_platform error '#{want}' for #{filename}"
+        }
+        ParsePlatformResult.Err(d) => {
+            assert d.message.contains(want), "got '#{d.message}', want '#{want}'"
+        }
+    }
+}
+
+fn expect_effect_err(filename: text, src: text, want: text) {
+    match parse_effect(filename, src) {
+        ParseEffectResult.Ok(_) => {
+            assert false, "expected parse_effect error '#{want}' for #{filename}"
+        }
+        ParseEffectResult.Err(d) => {
+            assert d.message.contains(want), "got '#{d.message}', want '#{want}'"
+        }
+    }
+}
+
+test "parser: string and lexer errors" {
+    expect_source_err("bad.bt", "fn f() -> text { return \"a\\qb\" }\n", "invalid string escape")
+    expect_source_err("bad.bt", "fn f() {}\r", "standalone CR")
+    expect_source_err("bad.bt", "fn f() -> text { return \"abc\n}\n", "unterminated string")
+    expect_source_err("bad.bt", "fn f() -> text {\n    return \"\"\"hello\n    \"\"\"\n}\n", "multiline string must start with a newline")
+    expect_source_err("bad.bt", "fn f() -> text {\n    return '''hello\n    '''\n}\n", "multiline string must start with a newline")
+    expect_source_err("bad.bt", "fn f() -> text {\n    return \"\"\"\n  too_short\n    \"\"\"\n}\n", "multiline string line has insufficient indentation")
+    expect_source_err("bad.bt", "fn f() -> text {\n    return '''\n  too_short\n    '''\n}\n", "multiline string line has insufficient indentation")
+    expect_source_err("bad.bt", "fn f() -> text {\n    return \"\"\"\n    hello", "unterminated multiline string literal")
+    expect_source_err("bad.bt", "fn f() -> text {\n    return '''\n    hello", "unterminated multiline string literal")
+}
+
+test "parser: file kind, platform, header, effect, and syntax errors" {
+    expect_source_err("bad.bt", "fn f(#x: mut i64) {}\n", "'mut' type requires pointer")
+    expect_platform_err("bad.platform.bt", "let x = 1\n", "expected platform entry declaration")
+    expect_source_err("bad.bt", "platform sys\nfn f() -> i64 { return 0 }\n", "pure source '.bt' cannot declare 'platform'")
+    expect_header_err("bad.h.bt", "platform sys\nfn f() -> i64\n", "pure header '.h.bt' cannot declare 'platform'")
+    expect_source_err("bad.p.bt", "fn f() -> i64 { return 0 }\n", "platform source '.p.bt' must declare 'platform <name>'")
+    expect_header_err("bad.ph.bt", "fn f() -> i64\n", "platform header '.ph.bt' must declare 'platform <name>'")
+    expect_header_err("when.h.bt", "param T\nfn f(xs: T[]) -> T\n    when T\n", "expected 'unmut' after 'when' (write 'when unmut T')")
+    expect_source_err("when.bt", "fn f(x: i64) -> i64\n    when unmut\n{ return x }\n", "expected identifier")
+    expect_header_err("bad.h.bt", "impl fn f() -> i64\n", "expected header declaration")
+    expect_effect_err("bad.effect.bt", "type Handle\n", "opaque 'type' is not allowed in '.effect.bt'")
+    expect_source_err("bad.p.bt", "platform sys\nenum A { Ok(i64), Err(text) }\nfn f(a: A) -> A {\n    let A.Ok(x) = a? else { return A.Err(\"x\") }\n    return A.Ok(x)\n}\n", "let ... = expr? else requires match arms")
+    expect_source_err("bad.bt", "test \"bad\" {\n    assert 1 == 1\n}\n", "'test', 'smoke', and 'trap' declarations are only allowed in '.test.bt' files")
+    expect_source_err("bad.bt", "trap \"bad\", \"err\" {\n    let _ = 1 / 0\n}\n", "'test', 'smoke', and 'trap' declarations are only allowed in '.test.bt' files")
+    expect_source_err("bad.test.bt", "trap \"empty\", \"\" {\n    let _ = 1 / 0\n}\n", "trap expected message cannot be empty")
+    expect_source_err("bad.test.bt", "trap \"nul\", \"\\0\" {\n    let _ = 1 / 0\n}\n", "trap expected message cannot contain NUL byte")
+    expect_source_err("bad.test.bt", "trap \"nul2\", \"div\\0x\" {\n    let _ = 1 / 0\n}\n", "trap expected message cannot contain NUL byte")
+    expect_source_err("bad.bt", "fn f() -> i64 or foo { return 0 }\n", "expected none")
+    expect_source_err("bad.bt", "fn f() -> i64 or none {\n    let x = g()? else { return none }\n    return x\n}\n", "does not accept 'else'")
+    expect_source_err("bad.bt", "fn f() -> i64 { return g() or { 0 } }\n", "expected expression")
+    expect_effect_err("bad.effect.bt", "effect Cli\nfn Cli.#println(line: text)\n", "effect operations are declared as 'fn Cli~>name(...)'")
+    expect_effect_err("bad.effect.bt", "effect Cli\nfn Cli.arg_count() -> i64\n", "effect operations are declared as 'fn Cli~>name(...)'")
+    expect_source_err("bad.p.bt", "platform sys\nfn f(cli: mut cli.Cli*;) {}\n", "effect parameter 'cli' is written without 'mut', '*' or '[]' (write 'cli: cli.Cli')")
+    expect_source_err("bad.p.bt", "platform sys\nfn f(cli: cli.Cli*;) {}\n", "effect parameter 'cli' is written without")
+    expect_source_err("bad.p.bt", "platform sys\nfn f(cli: cli.Cli;) { g(#cli;) }\n", "'#' is not written on effect arguments")
+    expect_source_err("bad.p.bt", "platform sys\nfn f(cli: cli.Cli;) { cli~>#println(\"x\") }\n", "'#' cannot follow '~>'")
+}

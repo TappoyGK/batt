@@ -39,9 +39,9 @@ selfhost: $(BATT)
 	diff -ru $(BUILD_DIR)/s2 $(BUILD_DIR)/s3
 	@echo "SELF-HOST FIXED POINT OK"
 
-# Run full Go-free test suite (includes 3-stage self-host fixed-point check)
+# Run full batt-native test suite (includes 3-stage self-host fixed-point check)
 test: $(BATT)
-	bash tests/run_tests.sh $(BATT)
+	$(BATT) run tests/e2e -- $(BATT)
 
 # Run C23 linters (clang-tidy + cppcheck) on bootstrap/, effects/, and platforms/sys/impl/sys.c
 JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
@@ -50,10 +50,10 @@ lint:
 	@test -x "$(CPPCHECK)" || { echo "error: cppcheck not found (install cppcheck)"; exit 1; }
 	printf '%s\n' $(BOOTSTRAP_SRCS) $(EFFECT_SRCS) platforms/sys/impl/sys.c | xargs -P $(JOBS) -I {} "$(CLANG_TIDY)" {} -- -std=c23 -I bootstrap
 	"$(CPPCHECK)" -j $(JOBS) --std=c23 --enable=warning,performance,portability --suppress=missingIncludeSystem --error-exitcode=1 -I bootstrap $(BOOTSTRAP_SRCS) $(EFFECT_SRCS) platforms/sys/impl/sys.c
-	"$(CPPCHECK)" -j $(JOBS) --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --error-exitcode=1 -I bootstrap $(EFFECT_SRCS) platforms/sys/impl/sys.c
+	"$(CPPCHECK)" -j $(JOBS) --std=c23 --enable=style --suppress=missingIncludeSystem --suppress=unusedStructMember --suppress-xml=effects/cli/impl/cppcheck-suppressions.xml --error-exitcode=1 -I bootstrap $(EFFECT_SRCS) platforms/sys/impl/sys.c
 
 # Count repository lines of code using examples/loc
-LOC_TARGETS ?= compiler modules effects platforms examples docs tests CHANGELOG.md Makefile
+LOC_TARGETS ?= compiler modules effects platforms examples docs tests bootstrap CHANGELOG.md Makefile
 loc: $(BATT)
 	$(BATT) run examples/loc -- $(LOC_TARGETS)
 
@@ -64,4 +64,4 @@ update-bootstrap: $(BATT)
 	@echo "Updated bootstrap/ split C23 sources"
 
 clean:
-	rm -rf $(BUILD_DIR)/batt $(BUILD_DIR)/batt_stage0 $(BUILD_DIR)/batt_s1 $(BUILD_DIR)/batt_s2 $(BUILD_DIR)/batt_s3 $(BUILD_DIR)/s1 $(BUILD_DIR)/s2 $(BUILD_DIR)/s3 $(BUILD_DIR)/s1.* $(BUILD_DIR)/s2.* $(BUILD_DIR)/s3.*
+	rm -rf $(BUILD_DIR)/batt $(BUILD_DIR)/batt_stage0 $(BUILD_DIR)/batt_s1 $(BUILD_DIR)/batt_s2 $(BUILD_DIR)/batt_s3 $(BUILD_DIR)/s1 $(BUILD_DIR)/s2 $(BUILD_DIR)/s3 $(BUILD_DIR)/s1.* $(BUILD_DIR)/s2.* $(BUILD_DIR)/s3.* $(BUILD_DIR)/e2e_work_*

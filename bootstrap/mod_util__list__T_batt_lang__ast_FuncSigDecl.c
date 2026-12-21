@@ -2,31 +2,25 @@
 #include "mod_util__list__T_batt_lang__ast_FuncSigDecl.h"
 #include "mod_batt_lang__ast.h"
 
+#ifndef _BATT_OPT_ptr_m_batt_lang__ast_FuncSigDecl
+#define _BATT_OPT_ptr_m_batt_lang__ast_FuncSigDecl
+typedef struct batt_opt_ptr_m_batt_lang__ast_FuncSigDecl { bool ok; const batt_m_batt_lang__ast_FuncSigDecl *value; } batt_opt_ptr_m_batt_lang__ast_FuncSigDecl;
+#endif
+#ifndef _BATT_OPT_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk
+#define _BATT_OPT_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk
+typedef struct batt_opt_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk { bool ok; const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *value; } batt_opt_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk;
+#endif
 
-#ifndef _BATT_OP_new_fill_m_batt_lang__ast_FuncSigDecl
-#define _BATT_OP_new_fill_m_batt_lang__ast_FuncSigDecl
-BATT_DEFINE_NEW_SLICE_FILL(m_batt_lang__ast_FuncSigDecl, batt_m_batt_lang__ast_FuncSigDecl)
-#endif
-#ifndef _BATT_OP_mut_get_m_batt_lang__ast_FuncSigDecl
-#define _BATT_OP_mut_get_m_batt_lang__ast_FuncSigDecl
-BATT_DEFINE_MUT_SLICE_GET(m_batt_lang__ast_FuncSigDecl, batt_m_batt_lang__ast_FuncSigDecl)
-#endif
-#ifndef _BATT_OP_mut_set_m_batt_lang__ast_FuncSigDecl
-#define _BATT_OP_mut_set_m_batt_lang__ast_FuncSigDecl
-BATT_DEFINE_MUT_SLICE_SET(m_batt_lang__ast_FuncSigDecl, batt_m_batt_lang__ast_FuncSigDecl)
-#endif
-#ifndef _BATT_OP_mut_sub_m_batt_lang__ast_FuncSigDecl
-#define _BATT_OP_mut_sub_m_batt_lang__ast_FuncSigDecl
-BATT_DEFINE_MUT_SLICE_SUB(m_batt_lang__ast_FuncSigDecl, batt_m_batt_lang__ast_FuncSigDecl)
-#endif
-#ifndef _BATT_OP_as_ro_m_batt_lang__ast_FuncSigDecl
-#define _BATT_OP_as_ro_m_batt_lang__ast_FuncSigDecl
-BATT_DEFINE_SLICE_AS_RO(m_batt_lang__ast_FuncSigDecl, batt_m_batt_lang__ast_FuncSigDecl)
-#endif
+
+static inline batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *_batt_new_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk val) {
+    batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *p = BATT_ARENA_NEW(arena, batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk);
+    *p = val;
+    return p;
+}
 
 int64_t batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_len(batt_arena *, const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List *self) {
     {
-        int64_t _batt_result = self->used;
+        int64_t _batt_result = self->count;
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT((_batt_result >= INT64_C(0)), "ensures failed: len");
 #endif
@@ -34,13 +28,17 @@ int64_t batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_len(batt_arena *, c
     }
 }
 
-batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List batt_m_util__list__T_batt_lang__ast_FuncSigDecl_make(batt_arena *arena, int64_t cap, batt_m_batt_lang__ast_FuncSigDecl dummy) {
-    int64_t init_cap = cap;
-    if (init_cap < INT64_C(4)) {
-        init_cap = INT64_C(4);
-    }
+#ifdef BATT_NO_CONTRACTS
+batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List batt_m_util__list__T_batt_lang__ast_FuncSigDecl_make(batt_arena *) {
+#else
+batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List batt_m_util__list__T_batt_lang__ast_FuncSigDecl_make(batt_arena *arena) {
+#endif
     {
-        batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List _batt_result = (batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List){ .data = _batt_new_slice_fill_m_batt_lang__ast_FuncSigDecl(arena, dummy, init_cap, __FILE__, __LINE__), .used = INT64_C(0), .dummy = dummy };
+        batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List _batt_result = (batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List){
+        .head = ((batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk){ .tag = batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_None }),
+        .tail = ((batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk){ .tag = batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_None }),
+        .count = INT64_C(0),
+    };
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT((batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_len(arena, (const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List[1]){ _batt_result }) == INT64_C(0)), "ensures failed: make");
 #endif
@@ -49,38 +47,158 @@ batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List batt_m_util__list__T_batt_l
 }
 
 void batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_push(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List *self, batt_m_batt_lang__ast_FuncSigDecl v) {
-    if (self->used == (int64_t)self->data.len) {
-        batt_mut_slice_m_batt_lang__ast_FuncSigDecl next = _batt_new_slice_fill_m_batt_lang__ast_FuncSigDecl(arena, self->dummy, batt_mul_i64((int64_t)self->data.len, INT64_C(2)), __FILE__, __LINE__);
-        {
-            int64_t _batt_e_0 = self->used;
-            for (int64_t i = INT64_C(0); i < _batt_e_0; i++) {
-                _batt_mut_slice_set_m_batt_lang__ast_FuncSigDecl(next, i, _batt_mut_slice_get_m_batt_lang__ast_FuncSigDecl(self->data, i, __FILE__, __LINE__), __FILE__, __LINE__);
+    int64_t cap = INT64_C(16);
+    {
+        batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk *_batt_m_0 = &self->tail;
+        if (_batt_m_0->tag == batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_Some) {
+            batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *t = _batt_m_0->data.Some;
+            if ((int64_t)(*(&t->data))->len < (int64_t)(*(&t->data))->cap) {
+                _batt_mut_slice_push_m_batt_lang__ast_FuncSigDecl(*(&t->data), v, __FILE__, __LINE__);
+                self->count = batt_add_i64(self->count, INT64_C(1));
+                return;
+            }
+            {
+                batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk *_batt_m_1 = &t->next_chunk;
+                if (_batt_m_1->tag == batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_Some) {
+                    batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *spare = _batt_m_1->data.Some;
+                    _batt_mut_slice_push_m_batt_lang__ast_FuncSigDecl(*(&spare->data), v, __FILE__, __LINE__);
+                    self->tail = t->next_chunk;
+                    self->count = batt_add_i64(self->count, INT64_C(1));
+                    return;
+                }
+            }
+            cap = batt_mul_i64((int64_t)(*(&t->data))->cap, INT64_C(2));
+            if (cap > INT64_C(1024)) {
+                cap = INT64_C(1024);
             }
         }
-        self->data = next;
     }
-    _batt_mut_slice_set_m_batt_lang__ast_FuncSigDecl(self->data, self->used, v, __FILE__, __LINE__);
-    self->used = batt_add_i64(self->used, INT64_C(1));
-}
-
-batt_m_batt_lang__ast_FuncSigDecl batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_pop(batt_arena *, batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List *self) {
-    self->used = batt_sub_i64(self->used, INT64_C(1));
-    return _batt_mut_slice_get_m_batt_lang__ast_FuncSigDecl(self->data, self->used, __FILE__, __LINE__);
-}
-
-void batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_drop(batt_arena *, batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List *self) {
-    self->used = batt_sub_i64(self->used, INT64_C(1));
-}
-
-#ifdef BATT_NO_CONTRACTS
-batt_slice_m_batt_lang__ast_FuncSigDecl batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_slice(batt_arena *, const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List *self) {
-#else
-batt_slice_m_batt_lang__ast_FuncSigDecl batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_slice(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List *self) {
-#endif
+    batt_mut_slice_m_batt_lang__ast_FuncSigDecl buf = _batt_new_slice_cap_m_batt_lang__ast_FuncSigDecl(arena, cap, __FILE__, __LINE__);
+    _batt_mut_slice_push_m_batt_lang__ast_FuncSigDecl(buf, v, __FILE__, __LINE__);
+    batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *nc = _batt_new_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk(arena, (batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk){
+        .data = buf,
+        .prev_chunk = self->tail,
+        .next_chunk = ((batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk){ .tag = batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_None }),
+    });
     {
-        batt_slice_m_batt_lang__ast_FuncSigDecl _batt_result = _batt_as_ro_slice_m_batt_lang__ast_FuncSigDecl(_batt_mut_slice_sub_m_batt_lang__ast_FuncSigDecl(self->data, INT64_C(0), true, self->used, __FILE__, __LINE__));
+        batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk *_batt_m_2 = &self->tail;
+        switch (_batt_m_2->tag) {
+        case batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_Some: {
+            batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *t = _batt_m_2->data.Some;
+            t->next_chunk = (batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk){ .tag = batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_Some, .data = { .Some = nc } };
+            break;
+        }
+        case batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_None: {
+            self->head = (batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk){ .tag = batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_Some, .data = { .Some = nc } };
+            break;
+        }
+        }
+    }
+    self->tail = (batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk){ .tag = batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_Some, .data = { .Some = nc } };
+    self->count = batt_add_i64(self->count, INT64_C(1));
+}
+
+batt_m_batt_lang__ast_FuncSigDecl batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_pop(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List *self) {
+    batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk *_batt_m_0 = &self->tail;
+    if (_batt_m_0->tag != batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_Some) {
+        batt_mut_slice_m_batt_lang__ast_FuncSigDecl empty = _batt_new_slice_empty_m_batt_lang__ast_FuncSigDecl(arena);
+        return _batt_mut_slice_get_m_batt_lang__ast_FuncSigDecl(empty, INT64_C(0), __FILE__, __LINE__);
+    }
+    batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *t = _batt_m_0->data.Some;
+    batt_opt_m_batt_lang__ast_FuncSigDecl _batt_m_1 = _batt_mut_slice_pop_m_batt_lang__ast_FuncSigDecl(*(&t->data));
+    if (!_batt_m_1.ok) {
+        return _batt_mut_slice_get_m_batt_lang__ast_FuncSigDecl(t->data, INT64_C(0), __FILE__, __LINE__);
+    }
+    batt_m_batt_lang__ast_FuncSigDecl v = _batt_m_1.value;
+    self->count = batt_sub_i64(self->count, INT64_C(1));
+    if ((*(&t->data))->len == 0) {
+        {
+            batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk *_batt_m_2 = &t->prev_chunk;
+            if (_batt_m_2->tag == batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_Some) {
+                self->tail = t->prev_chunk;
+            }
+        }
+    }
+    return v;
+}
+
+void batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_drop(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List *self) {
+    _batt_call_fn_batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_pop(arena, self, __FILE__, __LINE__);
+}
+
+batt_opt_ptr_m_batt_lang__ast_FuncSigDecl batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_last(batt_arena *, const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List *self) {
+    const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk *_batt_m_0 = &self->tail;
+    if (_batt_m_0->tag != batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_Some) {
+        return (batt_opt_ptr_m_batt_lang__ast_FuncSigDecl){ .ok = false };
+    }
+    const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *t = _batt_m_0->data.Some;
+    if ((*(&t->data))->len == 0) {
+        return (batt_opt_ptr_m_batt_lang__ast_FuncSigDecl){ .ok = false };
+    }
+    return (batt_opt_ptr_m_batt_lang__ast_FuncSigDecl){ .ok = true, .value = _batt_slice_ptr_m_batt_lang__ast_FuncSigDecl(t->data, batt_sub_i64((int64_t)(*(&t->data))->len, INT64_C(1)), __FILE__, __LINE__) };
+}
+
+batt_opt_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_first_chunk(batt_arena *, const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List *self) {
+    const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk *_batt_m_0 = &self->head;
+    if (_batt_m_0->tag != batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_Some) {
+        return (batt_opt_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk){ .ok = false };
+    }
+    const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *h = _batt_m_0->data.Some;
+    if ((*(&h->data))->len == 0) {
+        return (batt_opt_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk){ .ok = false };
+    }
+    return (batt_opt_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk){ .ok = true, .value = h };
+}
+
+batt_slice_m_batt_lang__ast_FuncSigDecl batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk_items(batt_arena *, const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *self) {
+    return self->data;
+}
+
+batt_opt_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk_next(batt_arena *, const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *self) {
+    const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk *_batt_m_0 = &self->next_chunk;
+    if (_batt_m_0->tag != batt_m_util__list__T_batt_lang__ast_FuncSigDecl_OptChunk_tag_Some) {
+        return (batt_opt_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk){ .ok = false };
+    }
+    const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *n = _batt_m_0->data.Some;
+    if ((*(&n->data))->len == 0) {
+        return (batt_opt_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk){ .ok = false };
+    }
+    return (batt_opt_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk){ .ok = true, .value = n };
+}
+
+batt_slice_m_batt_lang__ast_FuncSigDecl batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_slice(batt_arena *arena, const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List *self) {
+    batt_opt_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk _batt_m_0 = batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_first_chunk(arena, self);
+    if (!_batt_m_0.ok) {
+        {
+            batt_slice_m_batt_lang__ast_FuncSigDecl _batt_result = _batt_as_ro_slice_m_batt_lang__ast_FuncSigDecl(_batt_new_slice_empty_m_batt_lang__ast_FuncSigDecl(arena));
 #ifndef BATT_NO_CONTRACTS
-        _BATT_CONTRACT(((int64_t)_batt_result.len == batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_len(arena, self)), "ensures failed: slice");
+            _BATT_CONTRACT(((int64_t)_batt_result->len == batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_len(arena, self)), "ensures failed: slice");
+#endif
+            return _batt_result;
+        }
+    }
+    const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *first = _batt_m_0.value;
+    batt_mut_slice_m_batt_lang__ast_FuncSigDecl out = _batt_new_slice_cap_m_batt_lang__ast_FuncSigDecl(arena, self->count, __FILE__, __LINE__);
+    const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *cur = first;
+    while (true) {
+        {
+            batt_slice_m_batt_lang__ast_FuncSigDecl _batt_it_1 = cur->data;
+            for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+                batt_m_batt_lang__ast_FuncSigDecl item = _batt_it_1->ptr[_batt_i_1];
+                _batt_mut_slice_push_m_batt_lang__ast_FuncSigDecl(out, item, __FILE__, __LINE__);
+            }
+        }
+        batt_opt_ptr_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk _batt_m_2 = batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk_next(arena, cur);
+        if (!_batt_m_2.ok) {
+            break;
+        }
+        const batt_m_util__list__T_batt_lang__ast_FuncSigDecl_Chunk *nxt = _batt_m_2.value;
+        cur = nxt;
+    }
+    {
+        batt_slice_m_batt_lang__ast_FuncSigDecl _batt_result = _batt_as_ro_slice_m_batt_lang__ast_FuncSigDecl(out);
+#ifndef BATT_NO_CONTRACTS
+        _BATT_CONTRACT(((int64_t)_batt_result->len == batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List_len(arena, self)), "ensures failed: slice");
 #endif
         return _batt_result;
     }

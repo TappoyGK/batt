@@ -173,12 +173,10 @@ fn skip_raw_multiline_end(src: text, start_i: i64) -> i64
         if is_triple_at(src, ws_end, '\'') {
             return ws_end + 3
         }
-        i = ws_end
-        while i < n && src.byte(i) != '\n' {
-            i = i + 1
-        }
-        if i < n {
-            i = i + 1
+        if let off = src[ws_end:].index_byte('\n') {
+            i = ws_end + off + 1
+        } else {
+            return n
         }
     }
     return n
@@ -200,8 +198,10 @@ fn skip_interp_expr(src: text, start_i: i64) -> i64
             depth = depth - 1
             i = i + 1
         } else if c == '/' && i + 1 < n && src.byte(i + 1) == '/' {
-            while i < n && src.byte(i) != '\n' {
-                i = i + 1
+            if let off = src[i:].index_byte('\n') {
+                i = i + off
+            } else {
+                i = n
             }
         } else if c == '\'' {
             if is_triple_at(src, i, '\'') {
@@ -646,12 +646,7 @@ impl fn lex(filename: text, src: text) -> LexResult {
     }
 
     let n: i64 = src.len()
-    let dummy_tok: token.Token = token.Token {
-        kind: token.Kind.Eof,
-        lit: "",
-        pos: diag.make_pos("", 0, 0),
-    }
-    let mut tokens: tok_list.List = tok_list.make(128, dummy_tok)
+    let mut tokens: tok_list.List = tok_list.make()
     let mut line: i64 = 1
     let mut col: i64 = 1
     let mut i: i64 = 0
@@ -1038,6 +1033,12 @@ impl fn lex(filename: text, src: text) -> LexResult {
                 continue
             }
             tokens.#push(token.Token { kind: token.Kind.Gt, lit: ">", pos: p })
+        } else if ch == '~' && i + 1 < n && src.byte(i + 1) == '>' {
+            tokens.#push(token.Token { kind: token.Kind.TildeArrow, lit: "~>", pos: p })
+            i = i + 2
+            col = col + 2
+            line_has_token = true
+            continue
         } else if ch == '&' {
             if i + 1 < n && src.byte(i + 1) == '&' {
                 tokens.#push(token.Token { kind: token.Kind.And, lit: "&&", pos: p })
@@ -1046,7 +1047,7 @@ impl fn lex(filename: text, src: text) -> LexResult {
                 line_has_token = true
                 continue
             }
-            return LexResult.Err(diag.make(p, "unexpected character '&'"))
+            tokens.#push(token.Token { kind: token.Kind.Amp, lit: "&", pos: p })
         } else if ch == '|' {
             if i + 1 < n && src.byte(i + 1) == '|' {
                 tokens.#push(token.Token { kind: token.Kind.Or, lit: "||", pos: p })
@@ -1133,6 +1134,8 @@ impl fn lex(filename: text, src: text) -> LexResult {
             tokens.#push(token.Token { kind: token.Kind.LBrack, lit: "[", pos: p })
         } else if ch == ']' {
             tokens.#push(token.Token { kind: token.Kind.RBrack, lit: "]", pos: p })
+        } else if ch == '?' {
+            tokens.#push(token.Token { kind: token.Kind.Question, lit: "?", pos: p })
         } else {
             return LexResult.Err(diag.make(p, "unexpected character '#{single_byte_text(ch)}'"))
         }

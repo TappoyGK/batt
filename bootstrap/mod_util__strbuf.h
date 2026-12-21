@@ -15,8 +15,6 @@ extern void batt_m_util__strbuf_StrBuf_push_c_escaped(batt_arena *arena, batt_m_
 extern batt_text batt_m_util__strbuf_StrBuf_to_text(batt_arena *arena, const batt_m_util__strbuf_StrBuf *self);
 extern batt_text batt_m_util__strbuf_i64_to_text(batt_arena *arena, int64_t n);
 extern batt_text batt_m_util__strbuf_text_trim(batt_arena *arena, batt_text s);
-extern int64_t batt_m_util__strbuf_text_index_byte(batt_arena *arena, batt_text s, uint8_t b);
-extern int64_t batt_m_util__strbuf_text_last_index_byte(batt_arena *arena, batt_text s, uint8_t b);
 extern batt_text batt_m_util__strbuf_path_join(batt_arena *arena, batt_text a, batt_text b);
 extern batt_text batt_m_util__strbuf_path_dir(batt_arena *arena, batt_text p);
 extern batt_text batt_m_util__strbuf_path_base(batt_arena *arena, batt_text p);

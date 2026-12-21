@@ -97,12 +97,12 @@ static void dyn_buf_append(dyn_buf *b, const uint8_t *src, size_t n) {
 }
 
 static char **argv_from_slice(batt_slice_text argv) {
-    char **out = (char **)calloc(argv.len + 1, sizeof(char *));
+    char **out = (char **)calloc(argv->len + 1, sizeof(char *));
     if (out == nullptr) {
         return nullptr;
     }
-    for (size_t i = 0; i < argv.len; i++) {
-        out[i] = proc_text_to_cstr(argv.ptr[i]);
+    for (size_t i = 0; i < argv->len; i++) {
+        out[i] = proc_text_to_cstr(argv->ptr[i]);
         if (out[i] == nullptr) {
             for (size_t j = 0; j < i; j++) {
                 free(out[j]);
@@ -111,7 +111,7 @@ static char **argv_from_slice(batt_slice_text argv) {
             return nullptr;
         }
     }
-    out[argv.len] = nullptr;
+    out[argv->len] = nullptr;
     return out;
 }
 
@@ -197,24 +197,34 @@ static batt_proc_ProcOutput proc_drain_and_wait_child(batt_arena *arena, proc_ch
     return proc_finish_child(arena, ch);
 }
 
-static bool proc_fork_exec_piped(batt_slice_text argv, pid_t *out_pid, int *out_fd, int *err_fd) {
-    if (argv.len == 0) {
+static bool proc_fork_exec_piped(batt_slice_text argv, batt_slice_text envs, pid_t *out_pid, int *out_fd, int *err_fd) {
+    if (argv->len == 0) {
         return false;
     }
     char **cargv = argv_from_slice(argv);
     if (cargv == nullptr) {
         return false;
     }
+    char **cenvs = nullptr;
+    if (envs->len > 0) {
+        cenvs = argv_from_slice(envs);
+        if (cenvs == nullptr) {
+            argv_free(cargv, argv->len);
+            return false;
+        }
+    }
     int out_pipe[2];
     int err_pipe[2];
     if (pipe(out_pipe) != 0) {
-        argv_free(cargv, argv.len);
+        argv_free(cenvs, envs->len);
+        argv_free(cargv, argv->len);
         return false;
     }
     if (pipe(err_pipe) != 0) {
         close(out_pipe[0]);
         close(out_pipe[1]);
-        argv_free(cargv, argv.len);
+        argv_free(cenvs, envs->len);
+        argv_free(cargv, argv->len);
         return false;
     }
     pid_t pid = fork();
@@ -223,7 +233,8 @@ static bool proc_fork_exec_piped(batt_slice_text argv, pid_t *out_pid, int *out_
         close(out_pipe[1]);
         close(err_pipe[0]);
         close(err_pipe[1]);
-        argv_free(cargv, argv.len);
+        argv_free(cenvs, envs->len);
+        argv_free(cargv, argv->len);
         return false;
     }
     if (pid == 0) {
@@ -233,23 +244,31 @@ static bool proc_fork_exec_piped(batt_slice_text argv, pid_t *out_pid, int *out_
         close(out_pipe[1]);
         close(err_pipe[0]);
         close(err_pipe[1]);
+        for (size_t i = 0; i < envs->len; i++) {
+            char *eq = strchr(cenvs[i], '=');
+            if (eq != nullptr && eq != cenvs[i]) {
+                *eq = '\0';
+                setenv(cenvs[i], eq + 1, 1);
+            }
+        }
         execvp(cargv[0], cargv);
         _exit(127);
     }
     close(out_pipe[1]);
     close(err_pipe[1]);
-    argv_free(cargv, argv.len);
+    argv_free(cenvs, envs->len);
+    argv_free(cargv, argv->len);
     *out_pid = pid;
     *out_fd = out_pipe[0];
     *err_fd = err_pipe[0];
     return true;
 }
 
-batt_proc_ProcOutput batt_proc_Proc_exec(batt_arena *arena, batt_proc_Proc *, batt_slice_text argv) {
+batt_proc_ProcOutput batt_proc_Proc_exec_env(batt_arena *arena, batt_proc_Proc *, batt_slice_text argv, batt_slice_text envs) {
     pid_t pid = -1;
     int out_fd = -1;
     int err_fd = -1;
-    if (!proc_fork_exec_piped(argv, &pid, &out_fd, &err_fd)) {
+    if (!proc_fork_exec_piped(argv, envs, &pid, &out_fd, &err_fd)) {
         return (batt_proc_ProcOutput){ .exit_code = -1, .out = BATT_TEXT(""), .err = BATT_TEXT("") };
     }
     proc_child ch = {
@@ -263,16 +282,21 @@ batt_proc_ProcOutput batt_proc_Proc_exec(batt_arena *arena, batt_proc_Proc *, ba
     return proc_drain_and_wait_child(arena, &ch);
 }
 
-int64_t batt_proc_Proc_cpu_count(batt_arena *, const batt_proc_Proc *) {
+batt_proc_ProcOutput batt_proc_Proc_exec(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv) {
+    static const batt_slice_hdr_text empty = { .ptr = nullptr, .len = 0, .cap = 0 };
+    return batt_proc_Proc_exec_env(arena, self, argv, &empty);
+}
+
+int64_t batt_proc_Proc_cpu_count(batt_arena *, batt_proc_Proc *) {
     long n = sysconf(_SC_NPROCESSORS_ONLN);
     return n >= 1 ? (int64_t)n : 1;
 }
 
-int64_t batt_proc_Proc_pid(batt_arena *, const batt_proc_Proc *) {
+int64_t batt_proc_Proc_pid(batt_arena *, batt_proc_Proc *) {
     return (int64_t)getpid();
 }
 
-int64_t batt_proc_Proc_spawn(batt_arena *, batt_proc_Proc *self, batt_slice_text argv) {
+int64_t batt_proc_Proc_spawn_env(batt_arena *, batt_proc_Proc *self, batt_slice_text argv, batt_slice_text envs) {
     size_t slot = self->child_cap;
     for (size_t i = 0; i < self->child_cap; i++) {
         if (!self->children[i].active) {
@@ -295,7 +319,7 @@ int64_t batt_proc_Proc_spawn(batt_arena *, batt_proc_Proc *self, batt_slice_text
     pid_t pid = -1;
     int out_fd = -1;
     int err_fd = -1;
-    if (!proc_fork_exec_piped(argv, &pid, &out_fd, &err_fd)) {
+    if (!proc_fork_exec_piped(argv, envs, &pid, &out_fd, &err_fd)) {
         return -1;
     }
     self->children[slot] = (proc_child){
@@ -307,6 +331,11 @@ int64_t batt_proc_Proc_spawn(batt_arena *, batt_proc_Proc *self, batt_slice_text
         .active = true,
     };
     return (int64_t)slot;
+}
+
+int64_t batt_proc_Proc_spawn(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv) {
+    static const batt_slice_hdr_text empty = { .ptr = nullptr, .len = 0, .cap = 0 };
+    return batt_proc_Proc_spawn_env(arena, self, argv, &empty);
 }
 
 batt_proc_ProcOutput batt_proc_Proc_wait(batt_arena *arena, batt_proc_Proc *self, int64_t handle) {
@@ -421,7 +450,7 @@ batt_proc_WaitResult batt_proc_Proc_wait_any(batt_arena *arena, batt_proc_Proc *
 }
 
 int64_t batt_proc_Proc_run_passthrough(batt_arena *, batt_proc_Proc *, batt_slice_text argv) {
-    if (argv.len == 0) {
+    if (argv->len == 0) {
         return -1;
     }
     char **cargv = argv_from_slice(argv);
@@ -432,14 +461,14 @@ int64_t batt_proc_Proc_run_passthrough(batt_arena *, batt_proc_Proc *, batt_slic
     fflush(stderr);
     pid_t pid = fork();
     if (pid < 0) {
-        argv_free(cargv, argv.len);
+        argv_free(cargv, argv->len);
         return -1;
     }
     if (pid == 0) {
         execvp(cargv[0], cargv);
         _exit(127);
     }
-    argv_free(cargv, argv.len);
+    argv_free(cargv, argv->len);
 
     int status = 0;
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {

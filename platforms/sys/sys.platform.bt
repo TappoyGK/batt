@@ -3,4 +3,4 @@ use fs
 use proc
 use env
 
-entry fn app_main(c: mut cli.Cli*, f: mut fs.Fs*, p: mut proc.Proc*, e: mut env.Env*;) -> i64
+entry fn app_main(c: cli.Cli, f: fs.Fs, p: proc.Proc, e: env.Env;) -> i64

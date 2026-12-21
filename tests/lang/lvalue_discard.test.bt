@@ -1,0 +1,51 @@
+struct Pt {
+    x: i64,
+    y: i64,
+}
+
+fn Pt.sum() -> i64 {
+    return self->x + self->y
+}
+
+struct Wrap {
+    p: mut Pt*,
+}
+
+fn make_pt(x: i64, y: i64) -> Pt {
+    return Pt { x: x, y: y }
+}
+
+fn bump(#c: mut i64*) -> i64 {
+    *c = *c + 1
+    return *c
+}
+
+test "lvalue_discard: explicit let _ discard" {
+    let c: mut i64* = new 0
+    let _ = bump(#c)
+    let _: i64 = bump(#c)
+    assert *c == 2
+}
+
+test "lvalue_discard: rvalue methods, builtin ptr ops, lvalue chains" {
+    let r1: i64 = Pt { x: 1, y: 2 }.sum()
+    let r2: i64 = make_pt(3, 4).sum()
+    let pts: mut Pt[] = new [Pt { x: 5, y: 6 }]
+    let r3: i64 = pts[0].sum()
+
+    let pi: i64* = new 42
+    let ps: text* = new "hello"
+    let pu: u8* = new 'A'
+    let b1: text = pi->to_text()
+    let b2: i64 = ps->len()
+    let b3: i64 = pu->to_i64()
+
+    pts[0].x = 50
+    let p: mut Pt* = new Pt { x: 1, y: 2 }
+    let w: Wrap = Wrap { p: p }
+    w.p->x = 70
+    let wp: mut Wrap* = new Wrap { p: p }
+    wp->p->y = 80
+
+    assert "r=#{r1},#{r2},#{r3} b=#{b1},#{b2},#{b3} lv=#{pts[0].x},#{p->x},#{p->y}".eq("r=3,7,11 b=42,5,65 lv=50,70,80")
+}

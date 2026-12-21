@@ -51,6 +51,9 @@ typedef enum batt_m_batt_lang__token_Kind : int32_t {
     batt_m_batt_lang__token_Kind_Opaque = 44,
     batt_m_batt_lang__token_Kind_Sealed = 45,
     batt_m_batt_lang__token_Kind_FnShape = 46,
+    batt_m_batt_lang__token_Kind_Test = 47,
+    batt_m_batt_lang__token_Kind_Smoke = 48,
+    batt_m_batt_lang__token_Kind_Assert = 49,
     batt_m_batt_lang__token_Kind_Plus = 50,
     batt_m_batt_lang__token_Kind_Minus = 51,
     batt_m_batt_lang__token_Kind_Star = 52,
@@ -82,6 +85,12 @@ typedef enum batt_m_batt_lang__token_Kind : int32_t {
     batt_m_batt_lang__token_Kind_Pipe = 78,
     batt_m_batt_lang__token_Kind_DotDotLt = 79,
     batt_m_batt_lang__token_Kind_DotDotEq = 80,
+    batt_m_batt_lang__token_Kind_Question = 81,
+    batt_m_batt_lang__token_Kind_Trap = 82,
+    batt_m_batt_lang__token_Kind_OrKw = 83,
+    batt_m_batt_lang__token_Kind_None = 84,
+    batt_m_batt_lang__token_Kind_Amp = 85,
+    batt_m_batt_lang__token_Kind_TildeArrow = 86,
 } batt_m_batt_lang__token_Kind;
 BATT_DECLARE_SLICE(m_batt_lang__token_Token, batt_m_batt_lang__token_Token)
 BATT_DECLARE_SLICE(m_batt_lang__token_Kind, batt_m_batt_lang__token_Kind)
@@ -90,6 +99,8 @@ struct batt_m_batt_lang__token_Token {
     batt_text lit;
     batt_m_util__diag_Pos pos;
 };
+BATT_DEFINE_SLICE_OPS(m_batt_lang__token_Token, batt_m_batt_lang__token_Token)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__token_Kind, batt_m_batt_lang__token_Kind)
 
 extern batt_text batt_m_batt_lang__token_kind_name(batt_arena *arena, batt_m_batt_lang__token_Kind k);
 extern batt_m_batt_lang__token_Kind batt_m_batt_lang__token_lookup_ident(batt_arena *arena, batt_text s);

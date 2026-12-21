@@ -24,15 +24,15 @@ struct FileStats {
     comment: LineCount,
 }
 
-fn Cli.arg_count() -> ArgCount
-fn Cli.arg(index: ArgIndex) -> text
-fn Cli.#print_header()
-fn Cli.#print_stats(label: text, files: FileCount, stats: FileStats)
-fn Cli.#eprintln(line: text)
+fn Cli~>arg_count() -> ArgCount
+fn Cli~>arg(index: ArgIndex) -> text
+fn Cli~>print_header()
+fn Cli~>print_stats(label: text, files: FileCount, stats: FileStats)
+fn Cli~>eprintln(line: text)
 
-fn Fs.#collect(path: text) -> FileCount
-fn Fs.collected_path(index: ArgIndex) -> text
-fn Fs.#read_file(path: text) -> ReadResult
+fn Fs~>collect(path: text) -> FileCount
+fn Fs~>collected_path(index: ArgIndex) -> text
+fn Fs~>read_file(path: text) -> ReadResult
 
 extern C {
     batt_loc_io_Cli *batt_loc_io_cli_create(int argc, char **argv);

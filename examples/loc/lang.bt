@@ -1,4 +1,11 @@
+fn is_bootstrap_path(path: text) -> bool {
+    return path.starts_with("bootstrap/") || path.contains("/bootstrap/")
+}
+
 impl fn detect(path: text) -> Lang {
+    if is_bootstrap_path(path) {
+        return Lang.Bootstrap
+    }
     if path.ends_with(".bt") {
         return Lang.Batt
     }
@@ -8,27 +15,38 @@ impl fn detect(path: text) -> Lang {
     if path.ends_with(".c") || path.ends_with(".h") {
         return Lang.C
     }
+    if path.ends_with(".sh") {
+        return Lang.Shell
+    }
     if path.ends_with(".md") {
         return Lang.Markdown
+    }
+    if path.ends_with(".toml") {
+        return Lang.Toml
+    }
+    if path.eq("Makefile") || path.ends_with("/Makefile") {
+        return Lang.Makefile
     }
     return Lang.Other
 }
 
 impl fn has_slash_comment(l: Lang) -> bool {
     match l {
-        Lang.Batt => {
+        Lang.Batt | Lang.Go | Lang.C | Lang.Bootstrap => {
             return true
         }
-        Lang.Go => {
-            return true
-        }
-        Lang.C => {
-            return true
-        }
-        Lang.Markdown => {
+        _ => {
             return false
         }
-        Lang.Other => {
+    }
+}
+
+impl fn has_hash_comment(l: Lang) -> bool {
+    match l {
+        Lang.Shell | Lang.Toml | Lang.Makefile => {
+            return true
+        }
+        _ => {
             return false
         }
     }
@@ -45,11 +63,23 @@ impl fn to_index(l: Lang) -> LangIdx {
         Lang.C => {
             return 2
         }
-        Lang.Markdown => {
+        Lang.Bootstrap => {
             return 3
         }
-        Lang.Other => {
+        Lang.Shell => {
             return 4
+        }
+        Lang.Markdown => {
+            return 5
+        }
+        Lang.Toml => {
+            return 6
+        }
+        Lang.Makefile => {
+            return 7
+        }
+        Lang.Other => {
+            return 8
         }
     }
 }

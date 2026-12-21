@@ -1,0 +1,9 @@
+param T
+
+struct List {
+    data: mut T[],
+}
+
+fn make(cap: i64) -> List
+fn List.#push(#v: T)
+fn List.slice() -> T[]

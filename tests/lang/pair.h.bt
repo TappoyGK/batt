@@ -1,0 +1,9 @@
+param K
+param V
+
+struct Pair {
+    k: K,
+    v: V,
+}
+
+fn make(#k: K, #v: V) -> Pair

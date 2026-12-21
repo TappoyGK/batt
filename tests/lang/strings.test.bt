@@ -1,0 +1,71 @@
+enum Color { Red, Blue }
+
+enum Opt {
+    None,
+    Some(i64),
+}
+
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+fn Point.to_text() -> text {
+    return self->inspect()
+}
+
+test "strings: escapes, interpolation, to_text, inspect" {
+    let esc: text = "a\tb\"c\\d\#{x}"
+    assert "esc=#{esc}".eq("esc=a\tb\"c\\d\#{x}")
+
+    let n: i64 = -42
+    let b: u8 = 65
+    let ok: bool = true
+    let bs: u8[] = new ['h', 'i']
+    let p: i64* = new 7
+    assert "vals=#{n},#{b},#{ok},#{false},#{bs},#{*p}".eq("vals=-42,65,true,false,hi,7")
+
+    let pt: Point = Point { x: 1, y: 2 }
+    assert "pt=#{pt} lit=#{Point { x: 3, y: 4 }} nested=#{"in\"ner"}".eq("pt=Point { x: 1, y: 2 } lit=Point { x: 3, y: 4 } nested=in\"ner")
+
+    let c: Color = Color.Blue
+    let o1: Opt = Opt.None
+    let o2: Opt = Opt.Some(9)
+    let xs: i64[] = new [10, 20]
+    let ptp: Point* = new pt
+    assert "insp=#{c.inspect()}|#{o1.inspect()}|#{o2.inspect()}|#{xs.inspect()}|#{ptp->inspect()}|#{"a\nb".inspect()}".eq("insp=Color.Blue|Opt.None|Opt.Some(9)|[10, 20]|Point { x: 1, y: 2 }|\"a\\nb\"")
+}
+
+test "strings: multiline template and raw" {
+    let name: text = "batt"
+    let n: i64 = 3
+    let tpl: text = """
+        hello "#{name}"
+          indent ""keep"" \#{raw}
+        
+        count=#{n}
+        """
+    assert tpl.inspect().eq("\"hello \\\"batt\\\"\\n  indent \\\"\\\"keep\\\"\\\" \#{raw}\\n\\ncount=3\"")
+
+    let empty_tpl: text = """
+        """
+    let empty_raw: text = '''
+        '''
+    assert empty_tpl.len() == 0
+    assert empty_raw.len() == 0
+
+    let raw: text = '''
+        #include <stdio.h>
+        int f(void) {
+            printf("a\nb 'c' ''d'' #{name}\n");
+        }
+        '''
+    assert raw.inspect().eq("\"#include <stdio.h>\\nint f(void) {\\n    printf(\\\"a\\\\nb 'c' ''d'' \#{name}\\\\n\\\");\\n}\"")
+
+    let nested: text = """
+        outer=#{"""
+            inner=#{n}
+            """}!
+        """
+    assert nested.inspect().eq("\"outer=inner=3!\"")
+}

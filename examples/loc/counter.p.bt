@@ -8,6 +8,7 @@ fn is_space(b: u8) -> bool {
 impl fn count_file(s: text, l: lang.Lang) -> loc_io.FileStats {
     let n: i64 = s.len()
     let slash_comment: bool = lang.has_slash_comment(l)
+    let hash_comment: bool = lang.has_hash_comment(l)
     let mut i: i64 = 0
     let mut code: loc_io.LineCount = 0
     let mut blank: loc_io.LineCount = 0
@@ -28,17 +29,16 @@ impl fn count_file(s: text, l: lang.Lang) -> loc_io.FileStats {
             i = i + 1
             continue
         }
-        if slash_comment && s[i:].starts_with("//") {
+        if (slash_comment && s[i:].starts_with("//")) || (hash_comment && s[i:].starts_with("#")) {
             comment = comment + 1
         } else {
             code = code + 1
         }
         // Advance to end of line
-        while i < n && s.byte(i) != '\n' {
-            i = i + 1
-        }
-        if i < n {
-            i = i + 1
+        if let off = s[i:].index_byte('\n') {
+            i = i + off + 1
+        } else {
+            break
         }
     }
 

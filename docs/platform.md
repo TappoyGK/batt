@@ -101,15 +101,15 @@ ldflags = ["-framework", "Cocoa"]
 ```batt
 effect Cli
 
-fn Cli.program_name() -> text
-fn Cli.arg_count() -> i64
+fn Cli~>program_name() -> text
+fn Cli~>arg_count() -> i64
     ensures result >= 0
-fn Cli.arg(index: i64) -> text
+fn Cli~>arg(index: i64) -> text
     requires index >= 0
-fn Cli.#print(value: text)
-fn Cli.#println(line: text)
-fn Cli.#eprint(value: text)
-fn Cli.#eprintln(line: text)
+fn Cli~>print(value: text)
+fn Cli~>println(line: text)
+fn Cli~>eprint(value: text)
+fn Cli~>eprintln(line: text)
 
 extern C {
     batt_cli_Cli *batt_cli_create(int argc, char **argv);
@@ -136,7 +136,7 @@ path = "../../../effects/cli"
 ```batt
 use cli
 
-entry fn cli_main(c: mut cli.Cli*;) -> i64
+entry fn cli_main(c: cli.Cli;) -> i64
 ```
 
 ### アプリ側（`examples/hello/batt.toml` / `hello.p.bt`）
@@ -158,8 +158,8 @@ path = "platform"
 ```batt
 platform hello
 
-impl fn cli_main(c: mut cli.Cli*;) -> i64 {
-    c->#println("Hello, world!")
+impl fn cli_main(c: cli.Cli;) -> i64 {
+    c~>println("Hello, world!")
     return 0
 }
 ```
@@ -172,7 +172,7 @@ impl fn cli_main(c: mut cli.Cli*;) -> i64 {
 | 宣言 | 呼び出す側 | 実装する側 | 例 |
 | --- | --- | --- | --- |
 | `.platform.bt` の `entry fn` | プラットフォーム（`impl/`・`mock/`） | アプリケーション（`hello.p.bt` の `impl fn`） | `cli_main` |
-| `.effect.bt` の操作 `fn` | アプリケーション（`.p.bt`） | エフェクト（`effects/cli/impl/`） | `Cli.#println`, `Cli.program_name` |
+| `.effect.bt` の操作 `fn` | アプリケーション（`.p.bt`） | エフェクト（`effects/cli/impl/`） | `Cli~>println`, `Cli~>program_name` |
 | `.effect.bt` の `extern C {}` | プラットフォームの C 実装のみ（Batt からは不可） | エフェクト（`effects/cli/impl/`） | `batt_cli_create`, `batt_cli_destroy` |
 
 入口関数をいつ何回呼び出し、戻り値をどう扱うかはプラットフォームが決める。
@@ -184,8 +184,8 @@ impl fn cli_main(c: mut cli.Cli*;) -> i64 {
 | Batt 側の宣言 | 生成する C ヘッダの宣言 |
 | --- | --- |
 | `effect Cli`（`cli.effect.bt`） | `typedef struct batt_cli_Cli batt_cli_Cli;` |
-| `fn Cli.#println(line: text)`（`cli.effect.bt`） | `void batt_cli_Cli_println(batt_arena *arena, batt_cli_Cli *self, batt_text line);` |
-| `entry fn cli_main(c: mut cli.Cli*;) -> i64`（`hello.platform.bt`） | `int64_t batt_cli_main(batt_arena *arena, batt_cli_Cli *c);` |
+| `fn Cli~>println(line: text)`（`cli.effect.bt`） | `void batt_cli_Cli_println(batt_arena *arena, batt_cli_Cli *self, batt_text line);` |
+| `entry fn cli_main(c: cli.Cli;) -> i64`（`hello.platform.bt`） | `int64_t batt_cli_main(batt_arena *arena, batt_cli_Cli *c);` |
 
 引数のエフェクト分離子 `;` は C23 側では通常の引数区切り `,` として展開され、第 1 引数には暗黙の `batt_arena *arena` が付与される。
 
@@ -205,7 +205,7 @@ int main(int argc, char **argv) {
 ```
 
 `main` が `batt_cli_main(&arena, cli)` を呼ぶと、アプリケーション側の入口関数は既定のアリーナと `cli` へのポインタを受け取る。
-`hello.p.bt` 内の `c->#println("Hello, world!")` は `batt_cli_Cli_println(arena, c, ...)` に変換され、
+`hello.p.bt` 内の `c~>println("Hello, world!")` は `batt_cli_Cli_println(arena, c, ...)` に変換され、
 エフェクト側の操作に同じアリーナとアドレスが渡る。`batt_cli_main` が返した終了コードをどう扱うかは `impl/hello.c` の `main` が定める。
 
 ## ビルドと実行

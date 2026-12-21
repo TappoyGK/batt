@@ -27,8 +27,7 @@ struct HelperEntry {
     typ: checker.Type,
 }
 
-struct SliceOpEntry {
-    op: text,
+struct LocalSliceOp {
     macro_name: text,
     type_id: i64,
 }
@@ -41,10 +40,10 @@ struct Emitter {
     cur_uses: UseMapEntry[],
     cur_func_id: i64,
     cur_ret_type: checker.Type,
+    cur_ret_can_be_none: bool,
     in_refined_pred: bool,
     refined_self_type: checker.Type,
     vars: mut ScopeVar[],
-    var_cnt: i64,
     scope_level: i64,
     renames: RenameEntry[],
     match_seq: i64,
@@ -52,19 +51,21 @@ struct Emitter {
     arena_marks: mut text_list.List*,
     loop_arena_depths: mut i64_list.List*,
     new_helpers: mut HelperEntry[],
-    new_helper_cnt: i64,
     keep_helpers: mut HelperEntry[],
-    keep_helper_cnt: i64,
     inspect_helpers: mut HelperEntry[],
-    inspect_helper_cnt: i64,
-    slice_op_helpers: mut SliceOpEntry[],
-    slice_op_cnt: i64,
+    opt_helpers: mut HelperEntry[],
+    local_type_ids: i64[],
+    local_slice_ops: mut LocalSliceOp[],
     embed_helpers: mut i64_list.List*,
+    embed_bytes_helpers: mut i64_list.List*,
     in_anon_fn: bool,
     anon_fn_seq: i64,
     anon_fns: mut sb.StrBuf*,
     fnval_thunks: mut i64_list.List*,
     cur_indent: text,
+    pre_stmts: mut sb.StrBuf*,
+    in_no_contracts_guard: bool,
+    cur_pos: diag.Pos, // the statement or clause being emitted
 }
 
 fn void_t() -> checker.Type {
@@ -99,31 +100,31 @@ fn has_any_payload(nt: checker.NamedType) -> bool {
     return false
 }
 
-fn find_field_idx(nt: checker.NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.fields.len()
+fn find_field_idx(nt: checker.NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.fields.len()
 {
     for i, f in nt.fields {
         if f.name.eq(name) { return i }
     }
-    return -1
+    return none
 }
 
-fn find_variant_idx(nt: checker.NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.variants.len()
+fn find_variant_idx(nt: checker.NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.variants.len()
 {
     for i, v in nt.variants {
         if v.name.eq(name) { return i }
     }
-    return -1
+    return none
 }
 
-fn find_op_idx(nt: checker.NamedType, name: text) -> i64
-    ensures result >= -1 && result < nt.ops.len()
+fn find_op_idx(nt: checker.NamedType, name: text) -> i64 or none
+    ensures result >= 0 && result < nt.ops.len()
 {
     for i, op in nt.ops {
         if op.name.eq(name) { return i }
     }
-    return -1
+    return none
 }
 
 fn Emitter.#push_scope()
@@ -137,43 +138,40 @@ fn Emitter.#pop_scope()
     requires self->scope_level > 0
     ensures self->scope_level >= 0
 {
-    while self->var_cnt > 0 && self->vars[self->var_cnt - 1].scope_level == self->scope_level {
-        self->var_cnt = self->var_cnt - 1
+    while !self->vars.is_empty() && self->vars[self->vars.len() - 1].scope_level == self->scope_level {
+        let _ = self->vars.#pop() else { break }
     }
     self->scope_level = self->scope_level - 1
 }
 
 fn Emitter.#add_var(name: text, typ: checker.Type)
-    requires self->vars.len() > 0
+    requires self->vars.cap() > 0
 {
-    if self->var_cnt == self->vars.len() {
-        let nc: i64 = self->vars.len() * 2
-        let dummy: ScopeVar = ScopeVar { name: "", typ: void_t(), scope_level: 0 }
-        let next: mut ScopeVar[] = new [dummy; nc]
-        for i in 0..<self->var_cnt {
-            next[i] = self->vars[i]
+    if self->vars.len() == self->vars.cap() {
+        let next: mut ScopeVar[] = new [; self->vars.cap() * 2]
+        for prev in self->vars {
+            next.#push(prev)
         }
         self->vars = next
     }
-    self->vars[self->var_cnt] = ScopeVar {
+    self->vars.#push(ScopeVar {
         name: name,
         typ: typ,
         scope_level: self->scope_level,
-    }
-    self->var_cnt = self->var_cnt + 1
+    })
 }
 
-fn Emitter.lookup_var(name: text) -> i64
-    ensures result >= -1 && result < self->var_cnt
+fn Emitter.lookup_var(name: text) -> i64 or none
+    ensures result >= 0 && result < self->vars.len()
 {
-    let mut i: i64 = self->var_cnt - 1
+    let mut i: i64 = self->vars.len() - 1
     while i >= 0 {
         if self->vars[i].name.eq(name) {
             return i
         }
         i = i - 1
     }
-    return -1
+    return none
 }
 
 fn Emitter.lookup_rename(name: text) -> text {
@@ -186,7 +184,7 @@ fn Emitter.lookup_rename(name: text) -> text {
 }
 
 fn Emitter.#set_uses(uses: ast.UseDecl[]) {
-    if uses.len() == 0 {
+    if uses.is_empty() {
         let empty: UseMapEntry[] = new []
         self->cur_uses = empty
         return
@@ -197,93 +195,92 @@ fn Emitter.#set_uses(uses: ast.UseDecl[]) {
         owner_pkg = self->prog.modules[self->cur_mod_idx].mod_ast.pkg_name
         owner_binds = self->prog.modules[self->cur_mod_idx].mod_ast.type_binds
     }
-    let dummy: UseMapEntry = UseMapEntry { alias: "", mod_idx: -1 }
-    let out: mut UseMapEntry[] = new [dummy; uses.len()]
-    let mut cnt: i64 = 0
+    let out: mut UseMapEntry[] = new [; uses.len()]
     for u in uses {
-        let canon: text = loader.resolve_use_canon(self->raw_mods, owner_pkg, uses, owner_binds, u)
-        for j, m in self->prog.modules {
-            if m.name.eq(canon) {
-                out[cnt] = UseMapEntry { alias: u.alias, mod_idx: j }
-                cnt = cnt + 1
-                break
+        if let canon = loader.resolve_use_canon(self->raw_mods, owner_pkg, uses, owner_binds, u) {
+            for j, m in self->prog.modules {
+                if m.name.eq(canon) {
+                    out.#push(UseMapEntry { alias: u.alias, mod_idx: j })
+                    break
+                }
             }
         }
     }
-    self->cur_uses = out[0:cnt]
+    self->cur_uses = out
 }
 
-fn Emitter.find_use_mod(alias: text) -> i64 {
+fn Emitter.find_use_mod(alias: text) -> i64 or none {
     for u in self->cur_uses {
         if u.alias.eq(alias) {
             return u.mod_idx
         }
     }
-    return -1
+    return none
 }
 
-fn Emitter.find_type_in_ids(ids: i64[], name: text) -> i64 {
+fn Emitter.find_type_in_ids(ids: i64[], name: text) -> i64 or none {
     for tid in ids {
         if self->prog.types[tid].name.eq(name) {
             return tid
         }
     }
-    return -1
+    return none
 }
 
-fn Emitter.find_effect_idx(alias: text) -> i64 {
+fn Emitter.find_effect_idx(alias: text) -> i64 or none {
     for i, e in self->prog.effects {
         if e.alias.eq(alias) {
             return i
         }
     }
-    return -1
+    return none
 }
 
-fn Emitter.lookup_type_id(mod_alias: text, name: text) -> i64 {
-    if mod_alias.len() > 0 {
-        let mi: i64 = self->find_use_mod(mod_alias)
-        if mi >= 0 {
+fn Emitter.lookup_type_id(mod_alias: text, name: text) -> i64 or none {
+    if !mod_alias.is_empty() {
+        if let mi = self->find_use_mod(mod_alias) {
             return self->find_type_in_ids(self->prog.modules[mi].pub_type_ids, name)
         }
-        let ei: i64 = self->find_effect_idx(mod_alias)
-        if ei >= 0 {
+        if let ei = self->find_effect_idx(mod_alias) {
             return self->find_type_in_ids(self->prog.effects[ei].type_ids, name)
         }
-        return -1
+        return none
     }
     if name.eq("bool") { return 0 }
     if name.eq("u8") { return 1 }
     if name.eq("i64") { return 2 }
     if name.eq("text") { return 3 }
     if self->cur_mod_idx >= 0 {
-        let lt: i64 = self->find_type_in_ids(self->prog.modules[self->cur_mod_idx].all_type_ids, name)
-        if lt >= 0 { return lt }
-        return self->find_type_in_ids(self->prog.platform_type_ids, name)
+        return self->find_type_in_ids(self->prog.modules[self->cur_mod_idx].all_type_ids, name) or self->find_type_in_ids(self->prog.platform_type_ids, name)
     }
-    let mt: i64 = self->find_type_in_ids(self->prog.main_type_ids, name)
-    if mt >= 0 { return mt }
-    return self->find_type_in_ids(self->prog.platform_type_ids, name)
+    return self->find_type_in_ids(self->prog.main_type_ids, name) or self->find_type_in_ids(self->prog.platform_type_ids, name)
 }
 
-fn Emitter.find_func_in_ids(ids: i64[], name: text) -> i64 {
+fn Emitter.find_func_in_ids(ids: i64[], name: text) -> i64 or none {
     for fid in ids {
         let fi: checker.FuncInfo = self->prog.funcs[fid]
         if fi.recv_type_id < 0 && fi.name.eq(name) {
             return fid
         }
     }
-    return -1
+    return none
 }
 
-fn Emitter.lookup_type_in_canon(canon_mod: text, name: text) -> i64 {
-    if canon_mod.len() > 0 {
+fn Emitter.find_cur_func(name: text) -> i64 or none {
+    if self->cur_mod_idx >= 0 {
+        return self->find_func_in_ids(self->prog.modules[self->cur_mod_idx].all_func_ids, name)
+    }
+    return self->find_func_in_ids(self->prog.main_func_ids, name)
+}
+
+fn Emitter.lookup_type_in_canon(canon_mod: text, name: text) -> i64 or none {
+    if !canon_mod.is_empty() {
         for m in self->prog.modules {
             if m.name.eq(canon_mod) {
                 return self->find_type_in_ids(m.pub_type_ids, name)
             }
         }
-        return -1
+        return none
     }
     if name.eq("bool") { return 0 }
     if name.eq("u8") { return 1 }
@@ -293,11 +290,11 @@ fn Emitter.lookup_type_in_canon(canon_mod: text, name: text) -> i64 {
 }
 
 fn Emitter.resolve_type_expr(te: ast.TypeExpr) -> checker.Type {
-    if te.module_name.len() == 0 && self->cur_mod_idx >= 0 {
+    if te.module_name.is_empty() && self->cur_mod_idx >= 0 {
         let binds: loader.TypeParamBind[] = self->prog.modules[self->cur_mod_idx].mod_ast.type_binds
         for b in binds {
             if b.param_name.eq(te.name) {
-                let tid: i64 = self->lookup_type_in_canon(b.target_mod, b.target_type.name)
+                let tid: i64 = self->lookup_type_in_canon(b.target_mod, b.target_type.name) or -1
                 return checker.Type {
                     is_ptr: te.is_ptr || b.target_type.is_ptr,
                     is_slice: te.is_slice || b.target_type.is_slice,
@@ -307,7 +304,7 @@ fn Emitter.resolve_type_expr(te: ast.TypeExpr) -> checker.Type {
             }
         }
     }
-    let tid: i64 = self->lookup_type_id(te.module_name, te.name)
+    let tid: i64 = self->lookup_type_id(te.module_name, te.name) or -1
     return checker.Type {
         is_ptr: te.is_ptr,
         is_slice: te.is_slice,
@@ -329,98 +326,191 @@ fn type_helper_key(types: checker.NamedType[], t: checker.Type) -> text {
     return sk
 }
 
-fn Emitter.is_platform_type_id(tid: i64) -> bool {
-    for pid in self->prog.platform_type_ids {
-        if pid == tid {
-            return true
+// A position that emits no '#line' (code without a source line of its own).
+fn no_pos() -> diag.Pos {
+    return diag.Pos { file: "", line: 0, col: 0 }
+}
+
+// Makes the next C line report 'pos'. A statement that becomes several C lines
+// needs this before each line that holds a runtime check.
+fn Emitter.mark_pos(#b: mut sb.StrBuf*, pos: diag.Pos) {
+    push_line_directive(#b, self->emit_lines, pos.file, pos.line)
+}
+
+// Writes the hoisted statements. With '#line', each of their lines and the line
+// after them report the statement being emitted.
+fn Emitter.#flush_pre_stmts(#b: mut sb.StrBuf*) {
+    if self->pre_stmts->len() == 0 {
+        return
+    }
+    let code: text = self->pre_stmts->to_text()
+    self->pre_stmts = sb.make()
+    if !self->emit_lines {
+        b->#push_text(code)
+        return
+    }
+    let mut start: i64 = 0
+    while start < code.len() {
+        let mut end: i64 = code.len()
+        if let off = code[start:].index_byte('\n') {
+            end = start + off + 1
         }
+        if code.byte(start) != '#' {
+            self->mark_pos(#b, self->cur_pos)
+        }
+        b->#push_text(code[start:end])
+        start = end
+    }
+    self->mark_pos(#b, self->cur_pos)
+}
+
+fn Emitter.#register_opt_helper(t: checker.Type) -> text {
+    let key: text = type_helper_key(self->prog.types, t)
+    if !t.is_ptr && !t.is_slice {
+        return "batt_opt_#{key}"
+    }
+    for h in self->opt_helpers {
+        if h.key.eq(key) {
+            return "batt_opt_#{key}"
+        }
+    }
+    if self->opt_helpers.len() == self->opt_helpers.cap() {
+        let next: mut HelperEntry[] = new [; self->opt_helpers.cap() * 2]
+        for prev in self->opt_helpers {
+            next.#push(prev)
+        }
+        self->opt_helpers = next
+    }
+    self->opt_helpers.#push(HelperEntry { key: key, typ: t })
+    return "batt_opt_#{key}"
+}
+
+fn Emitter.emit_opt_helpers(#b: mut sb.StrBuf*) {
+    if self->opt_helpers.is_empty() {
+        return
+    }
+    for h in self->opt_helpers {
+        emit_opt_typedef(#b, self->prog.types, h.typ)
+    }
+    b->#push_byte('\n')
+}
+
+fn Emitter.#use_local_slice_op(macro_name: text, tid: i64) {
+    let mut is_local: bool = false
+    for ltid in self->local_type_ids {
+        if ltid == tid {
+            is_local = true
+            break
+        }
+    }
+    if !is_local {
+        return
+    }
+    for e in self->local_slice_ops {
+        if e.type_id == tid && e.macro_name.eq(macro_name) {
+            return
+        }
+    }
+    if self->local_slice_ops.len() == self->local_slice_ops.cap() {
+        let next: mut LocalSliceOp[] = new [; self->local_slice_ops.cap() * 2]
+        for prev in self->local_slice_ops {
+            next.#push(prev)
+        }
+        self->local_slice_ops = next
+    }
+    self->local_slice_ops.#push(LocalSliceOp { macro_name: macro_name, type_id: tid })
+}
+
+fn Emitter.emit_local_slice_ops(#b: mut sb.StrBuf*) {
+    if self->local_slice_ops.is_empty() {
+        return
+    }
+    for e in self->local_slice_ops {
+        let nt: checker.NamedType = self->prog.types[e.type_id]
+        b->#push_line("#{e.macro_name}(#{nt.slice_key}, #{nt.cname})")
+    }
+    b->#push_byte('\n')
+}
+
+fn i64_list_contains(xs: i64_list.List*, target: i64) -> bool {
+    let mut cur = xs->first_chunk() else { return false }
+    while true {
+        for v in cur->items() {
+            if v == target {
+                return true
+            }
+        }
+        let nxt = cur->next() else { return false }
+        cur = nxt
     }
     return false
 }
 
-fn Emitter.#use_slice_op(op: text, macro_name: text, tid: i64) {
-    if tid <= 3 || self->is_platform_type_id(tid) {
-        return
-    }
-    for i in 0..<self->slice_op_cnt {
-        if self->slice_op_helpers[i].type_id == tid && self->slice_op_helpers[i].op.eq(op) {
-            return
-        }
-    }
-    if self->slice_op_cnt == self->slice_op_helpers.len() {
-        let nc: i64 = self->slice_op_helpers.len() * 2
-        let dummy: SliceOpEntry = SliceOpEntry { op: "", macro_name: "", type_id: -1 }
-        let next: mut SliceOpEntry[] = new [dummy; nc]
-        for k in 0..<self->slice_op_cnt {
-            next[k] = self->slice_op_helpers[k]
-        }
-        self->slice_op_helpers = next
-    }
-    self->slice_op_helpers[self->slice_op_cnt] = SliceOpEntry { op: op, macro_name: macro_name, type_id: tid }
-    self->slice_op_cnt = self->slice_op_cnt + 1
-}
-
 fn Emitter.#register_embed_helper(asset_idx: i64) -> text {
-    for idx in self->embed_helpers->slice() {
-        if idx == asset_idx {
-            return "_batt_embed_#{asset_idx}"
-        }
+    if i64_list_contains(self->embed_helpers, asset_idx) {
+        return "_batt_embed_#{asset_idx}"
     }
     self->embed_helpers->#push(asset_idx)
     return "_batt_embed_#{asset_idx}"
 }
 
-fn Emitter.#emit_embed_helpers(b: mut sb.StrBuf*) {
-    let helpers: i64[] = self->embed_helpers->slice()
-    if helpers.len() == 0 {
-        return
+fn Emitter.#register_embed_bytes_helper(asset_idx: i64) -> text {
+    let _ = self->#register_embed_helper(asset_idx)
+    if i64_list_contains(self->embed_bytes_helpers, asset_idx) {
+        return "&_batt_embed_hdr_#{asset_idx}"
     }
-    for idx in helpers {
-        let bundle_name: text = self->prog.embeds[idx].bundle_name
-        b->#push_line("""
-            static const uint8_t _batt_embed_#{idx}[] = {
-            #embed "embeds/#{bundle_name}"
-            };
-            """)
-    }
-    b->#push_byte('\n')
+    self->embed_bytes_helpers->#push(asset_idx)
+    return "&_batt_embed_hdr_#{asset_idx}"
 }
 
-fn Emitter.#emit_slice_op_helpers(b: mut sb.StrBuf*) {
-    if self->slice_op_cnt == 0 {
+fn Emitter.emit_embed_helpers(#b: mut sb.StrBuf*) {
+    let helpers: i64[] = self->embed_helpers->slice()
+    if helpers.is_empty() {
         return
     }
-    for i in 0..<self->slice_op_cnt {
-        let e: SliceOpEntry = self->slice_op_helpers[i]
-        let nt: checker.NamedType = self->prog.types[e.type_id]
-        b->#push_line("""
-            #ifndef _BATT_OP_#{e.op}_#{nt.slice_key}
-            #define _BATT_OP_#{e.op}_#{nt.slice_key}
-            #{e.macro_name}(#{nt.slice_key}, #{nt.cname})
-            #endif
-            """)
+    let bytes_helpers: i64[] = self->embed_bytes_helpers->slice()
+    for idx in helpers {
+        let mut is_bytes: bool = false
+        for bidx in bytes_helpers {
+            if bidx == idx {
+                is_bytes = true
+                break
+            }
+        }
+        let bundle_name: text = self->prog.embeds[idx].bundle_name
+        if is_bytes {
+            b->#push_line("""
+                static uint8_t _batt_embed_#{idx}[] = {
+                #embed "embeds/#{bundle_name}"
+                };
+                static const batt_slice_hdr_u8 _batt_embed_hdr_#{idx} = { .ptr = _batt_embed_#{idx}, .len = sizeof(_batt_embed_#{idx}), .cap = sizeof(_batt_embed_#{idx}) };
+                """)
+        } else {
+            b->#push_line("""
+                static const uint8_t _batt_embed_#{idx}[] = {
+                #embed "embeds/#{bundle_name}"
+                };
+                """)
+        }
     }
     b->#push_byte('\n')
 }
 
 fn Emitter.#register_new_helper(t: checker.Type) -> text {
     let key: text = type_helper_key(self->prog.types, t)
-    for i in 0..<self->new_helper_cnt {
-        if self->new_helpers[i].key.eq(key) {
+    for h in self->new_helpers {
+        if h.key.eq(key) {
             return "_batt_new_#{key}"
         }
     }
-    if self->new_helper_cnt == self->new_helpers.len() {
-        let nc: i64 = self->new_helpers.len() * 2
-        let dummy: HelperEntry = HelperEntry { key: "", typ: void_t() }
-        let next: mut HelperEntry[] = new [dummy; nc]
-        for k in 0..<self->new_helper_cnt {
-            next[k] = self->new_helpers[k]
+    if self->new_helpers.len() == self->new_helpers.cap() {
+        let next: mut HelperEntry[] = new [; self->new_helpers.cap() * 2]
+        for prev in self->new_helpers {
+            next.#push(prev)
         }
         self->new_helpers = next
     }
-    self->new_helpers[self->new_helper_cnt] = HelperEntry { key: key, typ: t }
-    self->new_helper_cnt = self->new_helper_cnt + 1
+    self->new_helpers.#push(HelperEntry { key: key, typ: t })
     return "_batt_new_#{key}"
 }
 
@@ -441,22 +531,19 @@ fn Emitter.is_external_opaque_ptr(t: checker.Type) -> bool {
 
 fn Emitter.#ensure_keep_helper(t: checker.Type) {
     let key: text = type_helper_key(self->prog.types, t)
-    for i in 0..<self->keep_helper_cnt {
-        if self->keep_helpers[i].key.eq(key) {
+    for h in self->keep_helpers {
+        if h.key.eq(key) {
             return
         }
     }
-    if self->keep_helper_cnt == self->keep_helpers.len() {
-        let nc: i64 = self->keep_helpers.len() * 2
-        let dummy: HelperEntry = HelperEntry { key: "", typ: void_t() }
-        let next: mut HelperEntry[] = new [dummy; nc]
-        for k in 0..<self->keep_helper_cnt {
-            next[k] = self->keep_helpers[k]
+    if self->keep_helpers.len() == self->keep_helpers.cap() {
+        let next: mut HelperEntry[] = new [; self->keep_helpers.cap() * 2]
+        for prev in self->keep_helpers {
+            next.#push(prev)
         }
         self->keep_helpers = next
     }
-    self->keep_helpers[self->keep_helper_cnt] = HelperEntry { key: key, typ: t }
-    self->keep_helper_cnt = self->keep_helper_cnt + 1
+    self->keep_helpers.#push(HelperEntry { key: key, typ: t })
 
     if t.is_ptr || t.is_slice {
         if !self->is_external_opaque_ptr(t) {
@@ -484,9 +571,8 @@ fn Emitter.#register_keep_helper(t: checker.Type) -> text {
     return "_batt_keep_#{type_helper_key(self->prog.types, t)}"
 }
 
-fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
-    for i in 0..<self->new_helper_cnt {
-        let h: HelperEntry = self->new_helpers[i]
+fn Emitter.emit_new_keep_helpers(#b: mut sb.StrBuf*) {
+    for h in self->new_helpers {
         let ct: text = c_resolved_type(self->prog.types, h.typ)
         b->#push_line("""
             static inline #{ct} *_batt_new_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
@@ -499,50 +585,63 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
     }
 
     // Forward declarations for keep helpers (for recursive types)
-    for f in 0..<self->keep_helper_cnt {
-        let h: HelperEntry = self->keep_helpers[f]
+    for h in self->keep_helpers {
         let ct: text = c_resolved_type(self->prog.types, h.typ)
         b->#push_line("static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")});")
     }
-    if self->keep_helper_cnt > 0 {
+    if !self->keep_helpers.is_empty() {
         b->#push_byte('\n')
     }
 
-    for k in 0..<self->keep_helper_cnt {
-        let h: HelperEntry = self->keep_helpers[k]
+    for h in self->keep_helpers {
         let t: checker.Type = h.typ
         let ct: text = c_resolved_type(self->prog.types, t)
         if t.is_slice {
             let elem_t: checker.Type = val_t(t.type_id)
             let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
             let elem_key: text = type_helper_key(self->prog.types, elem_t)
-            let mut ex_decl: text = "const void *existing"
-            let mut ex_cast: text = "const #{elem_ct} *"
-            if t.is_mut {
-                ex_decl = "void *existing"
-                ex_cast = "#{elem_ct} *"
-            }
+            let sk: text = self->prog.types[t.type_id].slice_key
+            let hdr_ct: text = "batt_slice_hdr_#{sk}"
             b->#push_line("""
                 static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
-                    if (val.len == 0 || !batt_arena_in_active_lane(arena, val.ptr)) { return val; }
-                    const batt_slice_span *sp = batt_arena_find_slice_span(arena, val.ptr);
-                    const #{elem_ct} *base = val.ptr;
-                    size_t full_len = val.len;
+                    if (!batt_arena_in_active_lane(arena, val)) { return val; }
+                    void *existing_hdr = batt_keep_map_get(map, val, 0);
+                    if (existing_hdr != nullptr) { return (#{ct})existing_hdr; }
+                    #{hdr_ct} *nh = BATT_ARENA_KEEP_NEW(arena, #{hdr_ct});
+                    batt_keep_map_put(arena, map, val, 0, nh);
+                    if (val->cap == 0 || val->ptr == nullptr) {
+                        *nh = (#{hdr_ct}){ .ptr = nullptr, .len = 0, .cap = 0 };
+                        return nh;
+                    }
+                    if (!batt_arena_in_active_lane(arena, val->ptr)) {
+                        *nh = (#{hdr_ct}){ .ptr = val->ptr, .len = val->len, .cap = val->cap };
+                        return nh;
+                    }
+                    const batt_slice_span *sp = batt_arena_find_slice_span(arena, val->ptr);
+                    const #{elem_ct} *base = val->ptr;
+                    size_t full_cap = val->cap;
                     size_t off = 0;
                     if (sp != nullptr) {
                         base = (const #{elem_ct} *)sp->base;
-                        full_len = sp->size / sizeof(#{elem_ct});
-                        off = (size_t)(val.ptr - base);
+                        full_cap = sp->size / sizeof(#{elem_ct});
+                        off = (size_t)(val->ptr - base);
                     }
-                    #{ex_decl} = batt_keep_map_get(map, base, full_len);
-                    if (existing != nullptr) { return (#{ct}){ .ptr = (#{ex_cast})existing + off, .len = val.len }; }
-                    #{elem_ct} *p = (#{elem_ct} *)batt_arena_keep_alloc(arena, full_len * sizeof(#{elem_ct}), alignof(#{elem_ct}));
-                    batt_arena_record_keep_slice_span(arena, p, full_len * sizeof(#{elem_ct}));
-                    batt_keep_map_put(arena, map, base, full_len, p);
-                    for (size_t i = 0; i < full_len; i++) {
-                        p[i] = _batt_keep_#{elem_key}(arena, map, base[i]);
+                    void *existing = batt_keep_map_get(map, base, full_cap);
+                    #{elem_ct} *p = nullptr;
+                    if (existing != nullptr) {
+                        p = (#{elem_ct} *)existing;
+                    } else {
+                        size_t bytes = full_cap * sizeof(#{elem_ct});
+                        p = (#{elem_ct} *)batt_arena_keep_alloc(arena, bytes, alignof(#{elem_ct}));
+                        memset(p, 0, bytes);
+                        batt_arena_record_keep_slice_span(arena, p, bytes);
+                        batt_keep_map_put(arena, map, base, full_cap, p);
                     }
-                    return (#{ct}){ .ptr = p + off, .len = val.len };
+                    for (size_t i = 0; i < val->len; i++) {
+                        p[off + i] = _batt_keep_#{elem_key}(arena, map, val->ptr[i]);
+                    }
+                    *nh = (#{hdr_ct}){ .ptr = p + off, .len = val->len, .cap = val->cap };
+                    return nh;
                 """)
         } else if t.is_ptr {
             if self->is_external_opaque_ptr(t) {
@@ -555,6 +654,7 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
                         return #{kfn}(arena, map, val);
                     """)
             } else {
+                let u: i64 = underlying_tid(self->prog.types, t.type_id)
                 let elem_t: checker.Type = val_t(t.type_id)
                 let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
                 let elem_key: text = type_helper_key(self->prog.types, elem_t)
@@ -563,10 +663,10 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
                 b->#push_line("""
                     static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
                         if (!batt_arena_in_active_lane(arena, val)) { return val; }
-                        #{ex_decl} = batt_keep_map_get(map, val, 0);
+                        #{ex_decl} = batt_keep_map_get(map, val, batt_keep_ptr_tag(#{u}));
                         if (existing != nullptr) { return (#{ct})existing; }
                         #{elem_ct} *p = BATT_ARENA_KEEP_NEW(arena, #{elem_ct});
-                        batt_keep_map_put(arena, map, val, 0, p);
+                        batt_keep_map_put(arena, map, val, batt_keep_ptr_tag(#{u}), p);
                         *p = _batt_keep_#{elem_key}(arena, map, *val);
                         return p;
                     """)
@@ -581,7 +681,7 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
                     """)
             } else if nt.kind == checker.TypeKind.Struct {
                 let mut arena_p: text = "batt_arena *, batt_keep_map *"
-                if nt.fields.len() > 0 { arena_p = "batt_arena *arena, batt_keep_map *map" }
+                if !nt.fields.is_empty() { arena_p = "batt_arena *arena, batt_keep_map *map" }
                 b->#push_line("""
                     static #{ct} _batt_keep_#{h.key}(#{arena_p}, #{fmt_param_decl(ct, "val")}) {
                         return (#{ct}){
@@ -631,22 +731,19 @@ fn Emitter.#emit_new_keep_helpers(b: mut sb.StrBuf*) {
 
 fn Emitter.#ensure_inspect_helper(t: checker.Type) {
     let key: text = type_helper_key(self->prog.types, t)
-    for i in 0..<self->inspect_helper_cnt {
-        if self->inspect_helpers[i].key.eq(key) {
+    for h in self->inspect_helpers {
+        if h.key.eq(key) {
             return
         }
     }
-    if self->inspect_helper_cnt == self->inspect_helpers.len() {
-        let nc: i64 = self->inspect_helpers.len() * 2
-        let dummy: HelperEntry = HelperEntry { key: "", typ: void_t() }
-        let next: mut HelperEntry[] = new [dummy; nc]
-        for k in 0..<self->inspect_helper_cnt {
-            next[k] = self->inspect_helpers[k]
+    if self->inspect_helpers.len() == self->inspect_helpers.cap() {
+        let next: mut HelperEntry[] = new [; self->inspect_helpers.cap() * 2]
+        for prev in self->inspect_helpers {
+            next.#push(prev)
         }
         self->inspect_helpers = next
     }
-    self->inspect_helpers[self->inspect_helper_cnt] = HelperEntry { key: key, typ: t }
-    self->inspect_helper_cnt = self->inspect_helper_cnt + 1
+    self->inspect_helpers.#push(HelperEntry { key: key, typ: t })
 
     if t.is_slice {
         self->#ensure_inspect_helper(val_t(t.type_id))
@@ -678,19 +775,17 @@ fn Emitter.#register_inspect_helper(t: checker.Type) -> text {
     return "_batt_inspect_#{type_helper_key(self->prog.types, t)}"
 }
 
-fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
-    if self->inspect_helper_cnt == 0 {
+fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
+    if self->inspect_helpers.is_empty() {
         return
     }
-    for f in 0..<self->inspect_helper_cnt {
-        let h: HelperEntry = self->inspect_helpers[f]
+    for h in self->inspect_helpers {
         let ct: text = c_resolved_type(self->prog.types, h.typ)
         b->#push_line("static batt_text _batt_inspect_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")});")
     }
     b->#push_byte('\n')
 
-    for k in 0..<self->inspect_helper_cnt {
-        let h: HelperEntry = self->inspect_helpers[k]
+    for h in self->inspect_helpers {
         let t: checker.Type = h.typ
         let ct: text = c_resolved_type(self->prog.types, t)
         if t.is_slice {
@@ -698,14 +793,14 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
             let elem_key: text = type_helper_key(self->prog.types, elem_t)
             b->#push_line("""
                 static batt_text _batt_inspect_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
-                    if (val.len == 0) { return BATT_TEXT("[]"); }
-                    size_t n = val.len * 2 + 1;
+                    if (val->len == 0) { return BATT_TEXT("[]"); }
+                    size_t n = val->len * 2 + 1;
                     batt_text *items = (batt_text *)batt_arena_alloc(arena, n * sizeof(batt_text), alignof(batt_text));
                     size_t pos = 0;
                     items[pos++] = BATT_TEXT("[");
-                    for (size_t i = 0; i < val.len; i++) {
+                    for (size_t i = 0; i < val->len; i++) {
                         if (i > 0) { items[pos++] = BATT_TEXT(", "); }
-                        items[pos++] = _batt_inspect_#{elem_key}(arena, val.ptr[i]);
+                        items[pos++] = _batt_inspect_#{elem_key}(arena, val->ptr[i]);
                     }
                     items[pos++] = BATT_TEXT("]");
                     return batt_text_join(arena, items, pos);
@@ -761,7 +856,7 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
                         }
                     """)
             } else if nt.kind == checker.TypeKind.Struct {
-                if nt.fields.len() == 0 {
+                if nt.fields.is_empty() {
                     b->#push_line("""
                         static batt_text _batt_inspect_#{h.key}(batt_arena *, #{ct}) {
                             return BATT_TEXT("#{nt.name} {}");
@@ -829,8 +924,8 @@ fn Emitter.#emit_inspect_helpers(b: mut sb.StrBuf*) {
     }
 }
 
-fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64[]) {
-    if ids.len() == 0 {
+fn emit_named_type_group(#b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64[], define_all_slice_ops: bool) {
+    if ids.is_empty() {
         return
     }
     // 1. Forward declare structs & tagged enums; emit refined typedefs & integer enums
@@ -906,6 +1001,9 @@ fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64
                         pb->#push_text(c_resolved_type(types, pp))
                     }
                     let ret_c: text = c_resolved_return_type(types, nt.fn_sig)
+                    if nt.fn_sig.can_be_none {
+                        b->#push_line("typedef struct #{ret_c} #{ret_c};")
+                    }
                     b->#push_line("typedef #{ret_c} (*#{nt.cname})(#{pb->to_text()});")
                     b->#push_line("BATT_DECLARE_SLICE(#{nt.slice_key}, #{nt.cname})")
                     emitted_fn[tid] = true
@@ -1005,6 +1103,25 @@ fn emit_named_type_group(b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64
         }
     }
 
+    // 4. Define batt_opt_* (and all slice ops when in a header) once per complete type
+    for tid in ids {
+        let nt: checker.NamedType = types[tid]
+        if nt.kind == checker.TypeKind.Refined || nt.kind == checker.TypeKind.IntEnum || nt.kind == checker.TypeKind.Struct || nt.kind == checker.TypeKind.TaggedEnum || nt.kind == checker.TypeKind.FnShape {
+            if define_all_slice_ops {
+                b->#push_line("BATT_DEFINE_SLICE_OPS(#{nt.slice_key}, #{nt.cname})")
+            } else {
+                b->#push_line("BATT_DEFINE_OPT(#{nt.slice_key}, #{nt.cname})")
+            }
+        }
+    }
+
+    for tid in ids {
+        let nt: checker.NamedType = types[tid]
+        if nt.kind == checker.TypeKind.FnShape && nt.fn_sig.can_be_none {
+            emit_opt_typedef(#b, types, nt.fn_sig.return_type)
+        }
+    }
+
     b->#push_byte('\n')
 }
 
@@ -1016,7 +1133,7 @@ struct FormattedParams {
 fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, sig: checker.ResolvedSig, leading: text, omit_unused: bool) -> FormattedParams {
     let b: mut sb.StrBuf* = sb.make()
     let mut count: i64 = 0
-    if leading.len() > 0 {
+    if !leading.is_empty() {
         b->#push_text(leading)
         count = 1
     }
@@ -1067,7 +1184,7 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
 fn format_arg_names(ast_sig: ast.Signature, leading: text) -> text {
     let b: mut sb.StrBuf* = sb.make()
     let mut count: i64 = 0
-    if leading.len() > 0 {
+    if !leading.is_empty() {
         b->#push_text(leading)
         count = 1
     }
@@ -1168,7 +1285,7 @@ fn op_needs_wrapper(types: checker.NamedType[], op: checker.OpInfo) -> bool {
     if !op.has_decl { return false }
     if has_refined_param(types, op.sig) { return true }
     if op.sig.has_return && is_refined_type(types, op.sig.return_type) { return true }
-    return op.decl.contracts.len() > 0
+    return !op.decl.contracts.is_empty()
 }
 
 fn struct_has_refined_field(types: checker.NamedType[], nt: checker.NamedType) -> bool {
@@ -1180,21 +1297,35 @@ fn struct_has_refined_field(types: checker.NamedType[], nt: checker.NamedType) -
     return false
 }
 
-fn Emitter.#emit_refined_pred(b: mut sb.StrBuf*, nt: checker.NamedType) {
+fn Emitter.#emit_refined_pred(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     if !nt.has_refined_decl { return }
     let base_ct: text = self->prog.types[nt.base_id].cname
     b->#push_line("#ifndef BATT_NO_CONTRACTS")
     push_line_directive(#b, self->emit_lines, nt.refined_decl.pos.file, nt.refined_decl.pos.line)
     b->#push_line("static inline bool _batt_pred_#{nt.slice_key}(#{fmt_param_decl(base_ct, "self")}) {")
 
+    let saved_ind: text = self->cur_indent
+    let saved_pre: mut sb.StrBuf* = self->pre_stmts
+    let saved_seq: i64 = self->match_seq
+    self->cur_indent = "    "
+    self->pre_stmts = sb.make()
+    self->match_seq = 0
     self->in_refined_pred = true
     self->refined_self_type = val_t(nt.base_id)
     let cond: EmittedExpr = self->#emit_expr(nt.refined_decl.cond)
     self->in_refined_pred = false
+    let saved_pos: diag.Pos = self->cur_pos
+    self->cur_pos = nt.refined_decl.pos
 
     if self->prog.types[nt.base_id].kind == checker.TypeKind.Refined {
         b->#push_line("    if (!_batt_pred_#{self->prog.types[nt.base_id].slice_key}(self)) { return false; }")
     }
+    self->#flush_pre_stmts(#b)
+    self->cur_indent = saved_ind
+    self->pre_stmts = saved_pre
+    self->match_seq = saved_seq
+    self->cur_pos = saved_pos
+    self->mark_pos(#b, nt.refined_decl.pos)
     b->#push_line("""
             return #{cond.code};
         }
@@ -1203,7 +1334,7 @@ fn Emitter.#emit_refined_pred(b: mut sb.StrBuf*, nt: checker.NamedType) {
     b->#push_byte('\n')
 }
 
-fn Emitter.#emit_struct_ctor(b: mut sb.StrBuf*, nt: checker.NamedType) {
+fn Emitter.emit_struct_ctor(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     let pb: mut sb.StrBuf* = sb.with_cap(128)
     for i, f in nt.fields {
         if i > 0 { pb->#push_text(", ") }
@@ -1239,7 +1370,7 @@ fn Emitter.#emit_struct_ctor(b: mut sb.StrBuf*, nt: checker.NamedType) {
     b->#push_byte('\n')
 }
 
-fn Emitter.#emit_param_refinements(b: mut sb.StrBuf*, ast_sig: ast.Signature, sig: checker.ResolvedSig, at_call_site: bool, indent: text) {
+fn Emitter.emit_param_refinements(#b: mut sb.StrBuf*, ast_sig: ast.Signature, sig: checker.ResolvedSig, at_call_site: bool, indent: text) {
     for i, p in ast_sig.pure_params {
         let pt: checker.Type = sig.pure_params[i]
         if !p.name.eq("_") && is_refined_type(self->prog.types, pt) {
@@ -1262,16 +1393,13 @@ fn build_renames(from_sig: ast.Signature, to_sig: ast.Signature) -> RenameEntry[
         let empty: RenameEntry[] = new []
         return empty
     }
-    let dummy: RenameEntry = RenameEntry { from_name: "", to_name: "" }
-    let out: mut RenameEntry[] = new [dummy; total]
-    let mut cnt: i64 = 0
+    let out: mut RenameEntry[] = new [; total]
     let mut i: i64 = 0
     while i < from_sig.effect_params.len() && i < to_sig.effect_params.len() {
         let a: text = from_sig.effect_params[i].name
         let b: text = to_sig.effect_params[i].name
         if !a.eq("_") && !b.eq("_") && !a.eq(b) {
-            out[cnt] = RenameEntry { from_name: a, to_name: b }
-            cnt = cnt + 1
+            out.#push(RenameEntry { from_name: a, to_name: b })
         }
         i = i + 1
     }
@@ -1280,37 +1408,54 @@ fn build_renames(from_sig: ast.Signature, to_sig: ast.Signature) -> RenameEntry[
         let a: text = from_sig.pure_params[j].name
         let b: text = to_sig.pure_params[j].name
         if !a.eq("_") && !b.eq("_") && !a.eq(b) {
-            out[cnt] = RenameEntry { from_name: a, to_name: b }
-            cnt = cnt + 1
+            out.#push(RenameEntry { from_name: a, to_name: b })
         }
         j = j + 1
     }
-    return out[0:cnt]
+    return out
 }
 
-fn Emitter.#emit_contract_list(b: mut sb.StrBuf*, contracts: ast.ContractClause[], want_ensures: bool, at_call_site: bool, label: text, indent: text) {
+fn Emitter.#emit_contract_list(#b: mut sb.StrBuf*, contracts: ast.ContractClause[], want_ensures: bool, at_call_site: bool, label: text, indent: text) {
     for cl in contracts {
         if cl.is_ensures == want_ensures {
+            let saved_ind: text = self->cur_indent
+            self->cur_indent = indent
             let cond: EmittedExpr = self->#emit_expr(cl.cond)
+            self->cur_indent = saved_ind
+            let saved_pos: diag.Pos = self->cur_pos
+            self->cur_pos = cl.pos
             let mut kind_s: text = "requires"
             if want_ensures { kind_s = "ensures" }
             if at_call_site {
+                // An unmet clause reports the caller's line, passed in as an argument.
+                // A check that fails inside the clause reports the clause.
+                self->#flush_pre_stmts(#b)
+                self->mark_pos(#b, cl.pos)
                 b->#push_text("#{indent}_BATT_CONTRACT_AT(#{cond.code}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
                 b->#push_line("\", _batt_file, _batt_line);")
+                push_synthetic_line(#b, self->emit_lines, "<batt generated>")
+            } else if self->in_no_contracts_guard {
+                self->#flush_pre_stmts(#b)
+                push_line_directive(#b, self->emit_lines, cl.pos.file, cl.pos.line)
+                b->#push_text("#{indent}_BATT_CONTRACT(#{cond.code}, \"#{kind_s} failed: ")
+                b->#push_c_escaped(label)
+                b->#push_line("\");")
             } else {
                 b->#push_line("#ifndef BATT_NO_CONTRACTS")
+                self->#flush_pre_stmts(#b)
                 push_line_directive(#b, self->emit_lines, cl.pos.file, cl.pos.line)
                 b->#push_text("#{indent}_BATT_CONTRACT(#{cond.code}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
                 b->#push_line("\");")
                 b->#push_line("#endif")
             }
+            self->cur_pos = saved_pos
         }
     }
 }
 
-fn Emitter.#emit_func_contracts(b: mut sb.StrBuf*, fi: checker.FuncInfo, want_ensures: bool, at_call_site: bool, indent: text) {
+fn Emitter.#emit_func_contracts(#b: mut sb.StrBuf*, fi: checker.FuncInfo, want_ensures: bool, at_call_site: bool, indent: text) {
     if fi.entry_idx >= 0 {
         let ed: ast.EntryDecl = self->prog.entries[fi.entry_idx].decl
         self->renames = build_renames(ed.sig, fi.decl.sig)
@@ -1328,7 +1473,7 @@ fn Emitter.#emit_func_contracts(b: mut sb.StrBuf*, fi: checker.FuncInfo, want_en
 }
 
 fn Emitter.#setup_param_scope(ast_sig: ast.Signature, sig: checker.ResolvedSig) {
-    self->var_cnt = 0
+    self->vars = new [; 64]
     self->scope_level = 0
     self->#push_scope()
     for i, p in ast_sig.effect_params {
@@ -1344,7 +1489,7 @@ fn Emitter.#setup_param_scope(ast_sig: ast.Signature, sig: checker.ResolvedSig) 
 }
 
 fn Emitter.#set_func_context(fi: checker.FuncInfo) {
-    if fi.module_name.len() == 0 {
+    if fi.module_name.is_empty() {
         self->cur_mod_idx = -1
         self->#set_uses(self->prog.source_file.uses)
         return

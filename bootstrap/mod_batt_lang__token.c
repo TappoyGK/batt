@@ -148,6 +148,24 @@ batt_text batt_m_batt_lang__token_kind_name(batt_arena *, batt_m_batt_lang__toke
         case batt_m_batt_lang__token_Kind_FnShape: {
             return BATT_TEXT("fnshape");
         }
+        case batt_m_batt_lang__token_Kind_Test: {
+            return BATT_TEXT("test");
+        }
+        case batt_m_batt_lang__token_Kind_Smoke: {
+            return BATT_TEXT("smoke");
+        }
+        case batt_m_batt_lang__token_Kind_Trap: {
+            return BATT_TEXT("trap");
+        }
+        case batt_m_batt_lang__token_Kind_OrKw: {
+            return BATT_TEXT("or");
+        }
+        case batt_m_batt_lang__token_Kind_None: {
+            return BATT_TEXT("none");
+        }
+        case batt_m_batt_lang__token_Kind_Assert: {
+            return BATT_TEXT("assert");
+        }
         case batt_m_batt_lang__token_Kind_Plus: {
             return BATT_TEXT("+");
         }
@@ -186,6 +204,12 @@ batt_text batt_m_batt_lang__token_kind_name(batt_arena *, batt_m_batt_lang__toke
         }
         case batt_m_batt_lang__token_Kind_And: {
             return BATT_TEXT("&&");
+        }
+        case batt_m_batt_lang__token_Kind_Amp: {
+            return BATT_TEXT("&");
+        }
+        case batt_m_batt_lang__token_Kind_TildeArrow: {
+            return BATT_TEXT("~>");
         }
         case batt_m_batt_lang__token_Kind_Or: {
             return BATT_TEXT("||");
@@ -241,6 +265,9 @@ batt_text batt_m_batt_lang__token_kind_name(batt_arena *, batt_m_batt_lang__toke
         case batt_m_batt_lang__token_Kind_DotDotEq: {
             return BATT_TEXT("..=");
         }
+        case batt_m_batt_lang__token_Kind_Question: {
+            return BATT_TEXT("?");
+        }
         }
     }
 }
@@ -251,6 +278,9 @@ batt_m_batt_lang__token_Kind batt_m_batt_lang__token_lookup_ident(batt_arena *, 
     }
     if (batt_text_eq(s, BATT_TEXT("as"))) {
         return batt_m_batt_lang__token_Kind_As;
+    }
+    if (batt_text_eq(s, BATT_TEXT("assert"))) {
+        return batt_m_batt_lang__token_Kind_Assert;
     }
     if (batt_text_eq(s, BATT_TEXT("break"))) {
         return batt_m_batt_lang__token_Kind_Break;
@@ -303,8 +333,14 @@ batt_m_batt_lang__token_Kind batt_m_batt_lang__token_lookup_ident(batt_arena *, 
     if (batt_text_eq(s, BATT_TEXT("new"))) {
         return batt_m_batt_lang__token_Kind_New;
     }
+    if (batt_text_eq(s, BATT_TEXT("none"))) {
+        return batt_m_batt_lang__token_Kind_None;
+    }
     if (batt_text_eq(s, BATT_TEXT("opaque"))) {
         return batt_m_batt_lang__token_Kind_Opaque;
+    }
+    if (batt_text_eq(s, BATT_TEXT("or"))) {
+        return batt_m_batt_lang__token_Kind_OrKw;
     }
     if (batt_text_eq(s, BATT_TEXT("platform"))) {
         return batt_m_batt_lang__token_Kind_Platform;
@@ -324,8 +360,17 @@ batt_m_batt_lang__token_Kind batt_m_batt_lang__token_lookup_ident(batt_arena *, 
     if (batt_text_eq(s, BATT_TEXT("self"))) {
         return batt_m_batt_lang__token_Kind_Self;
     }
+    if (batt_text_eq(s, BATT_TEXT("smoke"))) {
+        return batt_m_batt_lang__token_Kind_Smoke;
+    }
     if (batt_text_eq(s, BATT_TEXT("struct"))) {
         return batt_m_batt_lang__token_Kind_Struct;
+    }
+    if (batt_text_eq(s, BATT_TEXT("test"))) {
+        return batt_m_batt_lang__token_Kind_Test;
+    }
+    if (batt_text_eq(s, BATT_TEXT("trap"))) {
+        return batt_m_batt_lang__token_Kind_Trap;
     }
     if (batt_text_eq(s, BATT_TEXT("true"))) {
         return batt_m_batt_lang__token_Kind_True;

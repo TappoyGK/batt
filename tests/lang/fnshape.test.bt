@@ -1,0 +1,110 @@
+use algo(T = i64) as i64_algo
+use mathmod
+use ops
+use boxmod(T = ops.BinOp) as op_box
+
+fnshape BinOp(x: i64, y: i64) -> i64
+fnshape AltBinOp(p: i64, q: i64) -> i64
+fnshape MutInc(#p: mut i64*)
+fnshape TextGen() -> text
+
+struct Runner {
+    op: BinOp,
+}
+
+fn add(a: i64, b: i64) -> i64 {
+    return a + b
+}
+
+fn apply_alt(f: AltBinOp, a: i64, b: i64) -> i64 {
+    return f(a, b)
+}
+
+fn make_runner_in_arena() -> Runner {
+    arena {
+        let r: Runner = Runner { op: fn(a: i64, b: i64) -> i64 { return a * 10 + b } }
+        return keep r
+    }
+}
+
+fn local_checked_sub(a: i64, b: i64) -> i64
+    requires a >= b
+{
+    return a - b
+}
+
+fn add_one(#p: mut i64*) {
+    *p = *p + 1
+}
+
+test "fnshape: named/module/anon fns, structural compat, param module, inspect" {
+    let f1: BinOp = add
+    let f2: BinOp = mathmod.mul
+    let r_add: i64 = apply_alt(f1, 3, 4)
+    let r_mul: i64 = apply_alt(f2, 3, 4)
+
+    let fops: BinOp[] = new [add, fn(a: i64, b: i64) -> i64 { return a - b }]
+    let r_sub: i64 = fops[1](10, 3)
+    let r_imm: i64 = (fn(x: i64) -> i64 { return x * 3 })(7)
+
+    let r: Runner = make_runner_in_arena()
+    let rp: Runner* = new r
+    let r_fld: i64 = rp->op(2, 5)
+    let insp: text = f1.inspect()
+
+    let nums: i64[] = new [4, 9, 2, 7]
+    let mx: i64 = i64_algo.best(nums, fn(a: i64, b: i64) -> i64 { return a - b })
+
+    let df: BinOp = mathmod.checked_div
+    let r_div: i64 = df(20, 4)
+
+    assert "add=#{r_add} mul=#{r_mul} sub=#{r_sub} imm=#{r_imm} fld=#{r_fld} mx=#{mx} div=#{r_div} insp=#{insp}".eq("add=7 mul=12 sub=7 imm=21 fld=25 mx=9 div=5 insp=<fn>")
+}
+
+test "fnshape: edge cases (local requires, param T=FnShape, mut #, anon arena/keep/embed, inferred/mut fn)" {
+    let f_sub: ops.BinOp = local_checked_sub
+    let r1: i64 = f_sub(10, 3)
+    let f_wrap: ops.BinOp = fn(a: i64, b: i64) -> i64 { return local_checked_sub(a, b) }
+    let r2: i64 = f_wrap(9, 4)
+
+    let bx: op_box.Box = op_box.make_box(fn(a: i64, b: i64) -> i64 { return a + b })
+    let r3: i64 = bx.item(6, 7)
+
+    let mut counter: mut i64* = new 10
+    let inc1: MutInc = add_one
+    inc1(#counter)
+    let inc2: MutInc = fn(#p: mut i64*) { *p = *p + 5 }
+    inc2(#counter)
+
+    let gen: TextGen = fn() -> text {
+        arena {
+            let s: text = embed "assets/msg.txt" as text
+            let out: text = "#{s[0:5]}!"
+            return keep out
+        }
+    }
+    let g: text = gen()
+
+    let inf_fn = fn(a: i64, b: i64) -> i64 { return a * b }
+    let r4: i64 = inf_fn(3, 5)
+    let mut mut_op: ops.BinOp = local_checked_sub
+    let r5a: i64 = mut_op(8, 2)
+    mut_op = inf_fn
+    let r5b: i64 = mut_op(8, 2)
+
+    assert "r1=#{r1} r2=#{r2} r3=#{r3} c=#{*counter} g=#{g} r4=#{r4} r5=#{r5a},#{r5b}".eq("r1=7 r2=5 r3=13 c=16 g=hello! r4=15 r5=6,16")
+}
+
+fnshape CheckInt(x: i64)
+
+fn check_pos(x: i64) {
+    assert x > 0
+}
+
+fn run_check(c: CheckInt, x: i64) {
+    c(x)
+}
+
+test "fnshape: assert via fn value" {
+    run_check(check_pos, 5)
+}

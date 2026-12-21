@@ -1,0 +1,14 @@
+[package]
+name = "e2e"
+version = "0.1.0"
+kind = "app"
+
+[app]
+entry = "main.p.bt"
+platform = "sys"
+
+[dependencies.sys]
+path = "../../platforms/sys"
+
+[dependencies.util]
+path = "../../modules/util"

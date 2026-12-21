@@ -2,10 +2,9 @@ use ast
 use util.diag
 
 fn ends_with_terminating(stmts: ast.Stmt[]) -> bool {
-    if stmts.len() == 0 {
+    let last = stmts.last() else {
         return false
     }
-    let last: ast.Stmt = stmts[stmts.len() - 1]
     match last {
         ast.Stmt.Return(_) => { return true }
         ast.Stmt.If(x) => {
@@ -47,7 +46,7 @@ fn ends_with_terminating(stmts: ast.Stmt[]) -> bool {
             }
         }
         ast.Stmt.Match(x) => {
-            if x.arms.len() == 0 {
+            if x.arms.is_empty() {
                 return false
             }
             for arm in x.arms {
@@ -65,10 +64,9 @@ fn ends_with_terminating(stmts: ast.Stmt[]) -> bool {
 }
 
 fn ends_with_diverging(stmts: ast.Stmt[]) -> bool {
-    if stmts.len() == 0 {
+    let last = stmts.last() else {
         return false
     }
-    let last: ast.Stmt = stmts[stmts.len() - 1]
     match last {
         ast.Stmt.Return(_) | ast.Stmt.Break(_) | ast.Stmt.Continue(_) => { return true }
         ast.Stmt.If(x) => {
@@ -106,7 +104,7 @@ fn ends_with_diverging(stmts: ast.Stmt[]) -> bool {
             }
         }
         ast.Stmt.Match(x) => {
-            if x.arms.len() == 0 {
+            if x.arms.is_empty() {
                 return false
             }
             for arm in x.arms {
@@ -155,9 +153,12 @@ fn Checker.#check_func_body(fid: i64)
                 typ: fi.sig.effect_params[i],
                 is_mut: false,
                 is_param: true,
+                ro_view: false,
                 decl_depth: 0,
                 val_depth: 0,
+                write_depth: 0,
                 scope_level: 1,
+                av: no_av(),
             })
             self->#add_eff_param(p.name, p.pos)
         }
@@ -169,9 +170,12 @@ fn Checker.#check_func_body(fid: i64)
                 typ: fi.sig.pure_params[j],
                 is_mut: false,
                 is_param: true,
+                ro_view: self->param_ro_view(fi.sig, j),
                 decl_depth: 0,
                 val_depth: 0,
+                write_depth: 0,
                 scope_level: 1,
+                av: no_av(),
             })
         }
     }
@@ -203,6 +207,14 @@ fn Checker.#check_func_body(fid: i64)
         self->#fail(fi.decl.pos, "function '#{fi.name}' may exit without returning a value")
     }
 
+    if !self->has_err {
+        let mut self_name: text = fi.name
+        if fi.recv_type_id >= 0 {
+            self_name = "#{self->types[fi.recv_type_id].name}.\##{fi.name}"
+        }
+        self->#an_body(fi.decl.sig.effect_params, fi.sig, fi.decl.sig.pure_params, fi.recv_type_id >= 0 && fi.recv_mutate, self_name, fi.decl.pos, stmts)
+    }
+
     self->var_cnt = 0
     self->scope_level = 0
     self->eff_cnt = 0
@@ -223,14 +235,23 @@ fn Checker.#check_block(b: ast.Block*) {
 
 fn Checker.#check_if_stmt(s: ast.IfStmt) {
     let bool_t: Type = value_type(self->bool_id)
-    let cond: ExprRes = self->#check_expr_expected(s.cond, true, bool_t)
+    let cond: ExprRes = self->#check_operand(s.cond, true, bool_t)
     if self->has_err { return }
     if !type_equal(type_underlying(self->types[0:self->type_cnt], cond.typ), bool_t) {
         self->#fail(ast.expr_pos(*s.cond), "if condition must be bool, got #{type_str(self->types[0:self->type_cnt], cond.typ)}")
         return
     }
+    let mut an_pre: AState = unreachable_state()
+    if self->an_on {
+        an_pre = self->an_snapshot()
+    }
     self->#check_block(s.then_block)
     if self->has_err { return }
+    let mut an_then: AState = unreachable_state()
+    if self->an_on {
+        an_then = self->an_snapshot()
+        self->#an_restore(an_pre)
+    }
     match s.else_branch {
         ast.ElseBranch.None => {}
         ast.ElseBranch.ElseIf(ei) => {
@@ -243,10 +264,85 @@ fn Checker.#check_if_stmt(s: ast.IfStmt) {
             self->#check_block(eb)
         }
     }
+    if self->an_on && !self->has_err {
+        self->#an_restore(an_join(an_then, self->an_snapshot()))
+    }
 }
 
 fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
-    let target: ExprRes = self->#check_expr(s.value)
+    if s.is_opt {
+        let target: ExprRes = self->#check_expr_expected_opt(s.value, false, void_type(), true)
+        if self->has_err { return }
+        if !target.is_opt {
+            self->#fail(ast.expr_pos(*s.value), "if let binding requires an optional ('... or none') expression")
+            return
+        }
+        if type_is_effect(self->types[0:self->type_cnt], target.typ) {
+            self->#fail(s.pos, "effect type #{type_str(self->types[0:self->type_cnt], target.typ)} cannot be bound to a local variable")
+            return
+        }
+        let mut an_pre: AState = unreachable_state()
+        if self->an_on {
+            an_pre = self->an_snapshot()
+        }
+        self->#push_scope()
+        if !s.pattern.bind_name.eq("_") {
+            let mut bd: i64 = 0
+            let mut wd: i64 = 0
+            if type_contains_arena_ref(self->types[0:self->type_cnt], target.typ) {
+                bd = target.depth
+                wd = target.write_depth
+            }
+            self->#declare_var(s.pattern.pos, VarInfo {
+                name: s.pattern.bind_name,
+                typ: target.typ,
+                is_mut: false,
+                is_param: false,
+                ro_view: false,
+                decl_depth: self->arena_depth,
+                val_depth: bd,
+                write_depth: wd,
+                scope_level: self->scope_level,
+                av: no_av(),
+            })
+            self->#an_bind(s.pattern.bind_name, self->#an_eval(s.value))
+            if self->has_err {
+                self->#pop_scope()
+                return
+            }
+        }
+        for st in s.then_block->stmts {
+            self->#check_stmt(st)
+            if self->has_err {
+                self->#pop_scope()
+                return
+            }
+        }
+        self->#pop_scope()
+        let mut an_then: AState = unreachable_state()
+        if self->an_on {
+            an_then = self->an_snapshot()
+            self->#an_restore(an_pre)
+        }
+        match s.else_branch {
+            ast.ElseBranch.None => {}
+            ast.ElseBranch.ElseIf(ei) => {
+                self->#check_if_stmt(*ei)
+            }
+            ast.ElseBranch.ElseIfLet(eil) => {
+                self->#check_if_let_stmt(*eil)
+            }
+            ast.ElseBranch.ElseBlock(eb) => {
+                self->#check_block(eb)
+            }
+        }
+        if self->an_on && !self->has_err {
+            self->#an_restore(an_join(an_then, self->an_snapshot()))
+        }
+        return
+    }
+    let target_is_arena: bool = self->is_place_expr(s.value)
+    let target: ExprRes = self->#check_expr_or_arena_place(s.value, target_is_arena)
     if self->has_err { return }
     if target.typ.is_ptr || target.typ.is_slice || target.typ.type_id < 0 {
         self->#fail(ast.expr_pos(*s.value), "if let target must be an enum type")
@@ -263,60 +359,96 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
         return
     }
     let pat: ast.MatchPattern = s.pattern
-    let pat_tid: i64 = self->#lookup_type(pat.pos, pat.module_name, pat.type_name)
-    if self->has_err { return }
+    let pat_tid = self->#lookup_type(pat.pos, pat.module_name, pat.type_name) else { return }
     if pat_tid != enum_id {
         self->#fail(pat.pos, "if let pattern type does not match target enum")
         return
     }
+    let mut an_pre_e: AState = unreachable_state()
+    if self->an_on {
+        an_pre_e = self->an_snapshot()
+    }
     self->#push_scope()
     if et.kind == TypeKind.IntEnum {
-        if find_enum_value(et, pat.item_name) < 0 {
+        let _ = find_enum_value(et, pat.item_name) else {
             self->#pop_scope()
             self->#fail(pat.pos, "unknown enumerator in if let pattern")
             return
         }
-        if pat.bind_name.len() > 0 {
+        if !pat.bind_name.is_empty() {
             self->#pop_scope()
             self->#fail(pat.pos, "integer enum variant has no payload")
             return
         }
     } else {
-        let vidx: i64 = find_variant(et, pat.item_name)
-        if vidx < 0 {
+        let vidx = find_variant(et, pat.item_name) else {
             self->#pop_scope()
             self->#fail(pat.pos, "unknown variant in if let pattern")
             return
         }
         let vi: VariantInfo = et.variants[vidx]
-        if vi.has_payload && pat.bind_name.len() == 0 {
+        if vi.has_payload && pat.bind_name.is_empty() {
             self->#pop_scope()
             self->#fail(pat.pos, "variant requires a payload binding")
             return
         }
-        if !vi.has_payload && pat.bind_name.len() > 0 {
+        if !vi.has_payload && !pat.bind_name.is_empty() {
             self->#pop_scope()
             self->#fail(pat.pos, "variant has no payload")
             return
         }
         if vi.has_payload && !pat.bind_name.eq("_") {
+            let mut bt: Type = vi.payload
             let mut bd: i64 = 0
-            if type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) {
+            let mut wd: i64 = 0
+            if pat.bind_is_ptr {
+                if !target_is_arena {
+                    self->#pop_scope()
+                    self->#fail(pat.pos, "cannot bind pointer pattern '*' to non-arena value")
+                    return
+                }
+                if vi.payload.is_ptr || vi.payload.is_slice {
+                    self->#pop_scope()
+                    self->#fail(pat.pos, "cannot bind pointer pattern '*' to pointer or slice payload")
+                    return
+                }
+                bt = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, type_id: vi.payload.type_id }
                 bd = target.depth
+                wd = target.write_depth
+            } else {
+                if target_is_arena && !target.is_mut {
+                    bt = self->#read_only_view(pat.pos, bt)
+                    if self->has_err {
+                        self->#pop_scope()
+                        return
+                    }
+                }
+                if type_contains_arena_ref(self->types[0:self->type_cnt], bt) {
+                    bd = target.depth
+                    wd = target.write_depth
+                }
             }
             self->#declare_var(pat.pos, VarInfo {
                 name: pat.bind_name,
-                typ: vi.payload,
+                typ: bt,
                 is_mut: false,
                 is_param: false,
+                ro_view: false,
                 decl_depth: self->arena_depth,
                 val_depth: bd,
+                write_depth: wd,
                 scope_level: self->scope_level,
+                av: no_av(),
             })
+            self->#an_bind(pat.bind_name, self->#an_pat_av(s.value, pat.item_name, pat.bind_is_ptr))
             if self->has_err {
                 self->#pop_scope()
                 return
             }
+        } else if pat.bind_is_ptr {
+            self->#pop_scope()
+            self->#fail(pat.pos, "cannot use pointer binding '*' with wildcard '_'")
+            return
         }
     }
     for st in s.then_block->stmts {
@@ -327,6 +459,11 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
         }
     }
     self->#pop_scope()
+    let mut an_then_e: AState = unreachable_state()
+    if self->an_on {
+        an_then_e = self->an_snapshot()
+        self->#an_restore(an_pre_e)
+    }
     match s.else_branch {
         ast.ElseBranch.None => {}
         ast.ElseBranch.ElseIf(ei) => {
@@ -339,6 +476,9 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
             self->#check_block(eb)
         }
     }
+    if self->an_on && !self->has_err {
+        self->#an_restore(an_join(an_then_e, self->an_snapshot()))
+    }
 }
 
 fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
@@ -348,8 +488,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(id.pos, "cannot assign to '_'")
                 return empty_expr_res()
             }
-            let vi: i64 = self->lookup_var(id.name)
-            if vi < 0 {
+            let vi = self->lookup_var(id.name) else {
                 self->#fail(id.pos, "undefined variable '#{id.name}'")
                 return empty_expr_res()
             }
@@ -358,9 +497,13 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(id.pos, "cannot assign to immutable variable '#{id.name}'")
                 return empty_expr_res()
             }
-            return ExprRes { typ: v.typ, is_mut: true, depth: v.decl_depth }
+            return expr_res(v.typ, true, v.decl_depth)
         }
         ast.Expr.Selector(sel) => {
+            if sel.effect_op {
+                self->#fail(sel.pos, "'~>' cannot be used in assignment target")
+                return empty_expr_res()
+            }
             if sel.mutate {
                 self->#fail(sel.pos, "'#' cannot be used in assignment target")
                 return empty_expr_res()
@@ -382,12 +525,11 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                     self->#fail(sel.pos, "cannot assign field '#{sel.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
                     return empty_expr_res()
                 }
-                let fidx: i64 = find_field(nt, sel.name)
-                if fidx < 0 {
+                let fidx = find_field(nt, sel.name) else {
                     self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
                     return empty_expr_res()
                 }
-                return ExprRes { typ: nt.fields[fidx].typ, is_mut: true, depth: xr.depth }
+                return expr_res(nt.fields[fidx].typ, true, xr.write_depth)
             }
             let base: ExprRes = self->#check_lvalue_expr(sel.x)
             if self->has_err { return empty_expr_res() }
@@ -405,12 +547,11 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(sel.pos, "cannot assign field '#{sel.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
                 return empty_expr_res()
             }
-            let fidx: i64 = find_field(nt, sel.name)
-            if fidx < 0 {
+            let fidx = find_field(nt, sel.name) else {
                 self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
                 return empty_expr_res()
             }
-            return ExprRes { typ: nt.fields[fidx].typ, is_mut: true, depth: base.depth }
+            return expr_res(nt.fields[fidx].typ, true, base.write_depth)
         }
         ast.Expr.Index(ix) => {
             let xr: ExprRes = self->#check_expr(ix.x)
@@ -420,13 +561,13 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 return empty_expr_res()
             }
             let i64_t: Type = value_type(self->i64_id)
-            let ir: ExprRes = self->#check_expr_expected(ix.index, true, i64_t)
+            let ir: ExprRes = self->#check_operand(ix.index, true, i64_t)
             if self->has_err { return empty_expr_res() }
             if !type_equal(type_underlying(self->types[0:self->type_cnt], ir.typ), i64_t) {
                 self->#fail(ast.expr_pos(*ix.index), "slice index must be i64")
                 return empty_expr_res()
             }
-            return ExprRes { typ: value_type(xr.typ.type_id), is_mut: true, depth: xr.depth }
+            return expr_res(value_type(xr.typ.type_id), true, xr.write_depth)
         }
         ast.Expr.Deref(de) => {
             let xr: ExprRes = self->#check_expr(de.expr)
@@ -440,7 +581,7 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 self->#fail(de.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' outside module '#{self->types[du].module_name}'")
                 return empty_expr_res()
             }
-            return ExprRes { typ: value_type(xr.typ.type_id), is_mut: true, depth: xr.depth }
+            return expr_res(value_type(xr.typ.type_id), true, xr.write_depth)
         }
         _ => {
             self->#fail(ast.expr_pos(*e), "invalid assignment target")
@@ -449,7 +590,423 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
     }
 }
 
+fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
+    if s.is_opt {
+        if s.pattern.bind_name.eq("_") && s.opt_is_mut {
+            self->#fail(s.pos, "cannot use 'mut' with blank identifier '_'")
+            return
+        }
+        let mut has_exp: bool = false
+        let mut exp_t: Type = void_type()
+        if let ast.OptTypeExpr.Some(te) = s.opt_typ {
+            exp_t = self->#resolve_type(te)
+            if self->has_err { return }
+            has_exp = true
+        }
+        let target: ExprRes = self->#check_expr_expected_opt(s.value, has_exp, exp_t, true)
+        if self->has_err { return }
+        if !target.is_opt {
+            if s.propagate {
+                self->#fail(ast.expr_pos(*s.value), "'?' requires an optional ('... or none') expression")
+            } else {
+                self->#fail(ast.expr_pos(*s.value), "let ... else requires an optional ('... or none') expression")
+            }
+            return
+        }
+        if type_is_effect(self->types[0:self->type_cnt], target.typ) {
+            self->#fail(s.pos, "effect type #{type_str(self->types[0:self->type_cnt], target.typ)} cannot be bound to a local variable")
+            return
+        }
+        let mut final_t: Type = target.typ
+        if has_exp {
+            if !type_compatible(self->types[0:self->type_cnt], target.typ, exp_t) {
+                self->#fail(s.pos, "variable '#{s.pattern.bind_name}' type mismatch: got #{type_str(self->types[0:self->type_cnt], target.typ)}, want #{type_str(self->types[0:self->type_cnt], exp_t)}")
+                return
+            }
+            final_t = exp_t
+        }
+        if s.propagate {
+            let mut cur_sig: ResolvedSig = self->funcs[self->cur_func_id].sig
+            if self->in_anon_fn {
+                cur_sig = self->anon_sig
+            }
+            if !cur_sig.can_be_none {
+                self->#fail(s.pos, "cannot use '?' in a function that does not return '... or none'")
+                return
+            }
+        } else {
+            self->#check_block(s.else_block)
+            if self->has_err { return }
+            if !ends_with_diverging(s.else_block->stmts) {
+                self->#fail(s.else_block->pos, "let ... else block must diverge (return, break, or continue)")
+                return
+            }
+        }
+        if !s.pattern.bind_name.eq("_") {
+            let mut vd: i64 = 0
+            let mut wd: i64 = 0
+            if type_contains_arena_ref(self->types[0:self->type_cnt], final_t) {
+                vd = target.depth
+                wd = target.write_depth
+            }
+            self->#declare_var(s.pattern.pos, VarInfo {
+                name: s.pattern.bind_name,
+                typ: final_t,
+                is_mut: s.opt_is_mut,
+                is_param: false,
+                ro_view: false,
+                decl_depth: self->arena_depth,
+                val_depth: vd,
+                write_depth: wd,
+                scope_level: self->scope_level,
+                av: no_av(),
+            })
+            self->#an_bind(s.pattern.bind_name, self->#an_eval(s.value))
+        }
+        return
+    }
+    let target_is_arena: bool = self->is_place_expr(s.value)
+    let target: ExprRes = self->#check_expr_or_arena_place(s.value, target_is_arena)
+    if self->has_err { return }
+    if target.typ.is_ptr || target.typ.is_slice || target.typ.type_id < 0 {
+        self->#fail(ast.expr_pos(*s.value), "let ... else target must be an enum type")
+        return
+    }
+    let enum_id: i64 = underlying_id(self->types[0:self->type_cnt], target.typ.type_id)
+    let et: NamedType = self->types[enum_id]
+    if et.kind != TypeKind.IntEnum && et.kind != TypeKind.TaggedEnum {
+        self->#fail(ast.expr_pos(*s.value), "let ... else target must be an enum type")
+        return
+    }
+    if (et.is_opaque || et.is_sealed) && !self->is_internal_type(et) {
+        self->#fail(ast.expr_pos(*s.value), "cannot match on opaque or sealed enum '#{et.name}' outside module '#{et.module_name}'")
+        return
+    }
+    let pat: ast.MatchPattern = s.pattern
+    let pat_tid = self->#lookup_type(pat.pos, pat.module_name, pat.type_name) else { return }
+    if pat_tid != enum_id {
+        self->#fail(pat.pos, "let ... else pattern type does not match target enum")
+        return
+    }
+    let mut total: i64 = et.variants.len()
+    if et.kind == TypeKind.IntEnum {
+        total = et.enum_values.len()
+    }
+    let seen: mut bool[] = new [false; total]
+    let mut seen_cnt: i64 = 0
+    let mut has_bind: bool = false
+    let mut bind_typ: Type = void_type()
+
+    if et.kind == TypeKind.IntEnum {
+        let eidx = find_enum_value(et, pat.item_name) else {
+            self->#fail(pat.pos, "unknown enumerator in let ... else pattern")
+            return
+        }
+        if !pat.bind_name.is_empty() {
+            self->#fail(pat.pos, "integer enum variant has no payload")
+            return
+        }
+        seen[eidx] = true
+        seen_cnt = 1
+    } else {
+        let vidx = find_variant(et, pat.item_name) else {
+            self->#fail(pat.pos, "unknown variant in let ... else pattern")
+            return
+        }
+        let vi: VariantInfo = et.variants[vidx]
+        if vi.has_payload && pat.bind_name.is_empty() {
+            self->#fail(pat.pos, "variant requires a payload binding")
+            return
+        }
+        if !vi.has_payload && !pat.bind_name.is_empty() {
+            self->#fail(pat.pos, "variant has no payload")
+            return
+        }
+        seen[vidx] = true
+        seen_cnt = 1
+        if vi.has_payload && !pat.bind_name.eq("_") {
+            has_bind = true
+            if pat.bind_is_ptr {
+                if !target_is_arena {
+                    self->#fail(pat.pos, "cannot bind pointer pattern '*' to non-arena value")
+                    return
+                }
+                if vi.payload.is_ptr || vi.payload.is_slice {
+                    self->#fail(pat.pos, "cannot bind pointer pattern '*' to pointer or slice payload")
+                    return
+                }
+                bind_typ = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, type_id: vi.payload.type_id }
+            } else {
+                bind_typ = vi.payload
+                if target_is_arena && !target.is_mut {
+                    bind_typ = self->#read_only_view(pat.pos, bind_typ)
+                    if self->has_err { return }
+                }
+            }
+        } else if pat.bind_is_ptr {
+            self->#fail(pat.pos, "cannot use pointer binding '*' with wildcard '_'")
+            return
+        }
+    }
+
+    if s.has_arms {
+        let mut has_wildcard: bool = false
+        for ai, arm in s.else_arms {
+            if arm.is_wildcard {
+                if s.propagate {
+                    self->#fail(arm.pos, "cannot use wildcard '_' in let ... = expr? else (use let ... else without '?')")
+                    return
+                }
+                if ai != s.else_arms.len() - 1 {
+                    self->#fail(arm.pos, "wildcard '_' must be the last match arm")
+                    return
+                }
+                if seen_cnt == total {
+                    self->#fail(arm.pos, "unreachable wildcard '_' in let ... else (all variants already covered)")
+                    return
+                }
+                has_wildcard = true
+                self->#check_block(arm.body)
+                if self->has_err { return }
+                if !ends_with_diverging(arm.body->stmts) {
+                    self->#fail(arm.pos, "let ... else arm must diverge (return, break, or continue)")
+                    return
+                }
+                continue
+            }
+            let is_or: bool = arm.patterns.len() > 1
+            for ep in arm.patterns {
+                let ep_tid = self->#lookup_type(ep.pos, ep.module_name, ep.type_name) else { return }
+                if ep_tid != enum_id {
+                    self->#fail(ep.pos, "match arm type does not match target enum")
+                    return
+                }
+                if et.kind == TypeKind.IntEnum {
+                    let eidx = find_enum_value(et, ep.item_name) else {
+                        self->#fail(ep.pos, "unknown enumerator in match arm")
+                        return
+                    }
+                    if seen[eidx] {
+                        self->#fail(ep.pos, "duplicate match arm")
+                        return
+                    }
+                    if !ep.bind_name.is_empty() {
+                        self->#fail(ep.pos, "integer enum variant has no payload")
+                        return
+                    }
+                    seen[eidx] = true
+                    seen_cnt = seen_cnt + 1
+                } else {
+                    let vidx = find_variant(et, ep.item_name) else {
+                        self->#fail(ep.pos, "unknown variant in match arm")
+                        return
+                    }
+                    if seen[vidx] {
+                        self->#fail(ep.pos, "duplicate match arm")
+                        return
+                    }
+                    let vi: VariantInfo = et.variants[vidx]
+                    if vi.has_payload && ep.bind_name.is_empty() {
+                        self->#fail(ep.pos, "variant requires a payload binding")
+                        return
+                    }
+                    if !vi.has_payload && !ep.bind_name.is_empty() {
+                        self->#fail(ep.pos, "variant has no payload")
+                        return
+                    }
+                    if is_or && !ep.bind_name.is_empty() && !ep.bind_name.eq("_") {
+                        self->#fail(ep.pos, "cannot bind variable in OR match pattern")
+                        return
+                    }
+                    if is_or && ep.bind_is_ptr {
+                        self->#fail(ep.pos, "cannot use pointer binding '*' with wildcard '_'")
+                        return
+                    }
+                    seen[vidx] = true
+                    seen_cnt = seen_cnt + 1
+                }
+            }
+            if et.kind == TypeKind.TaggedEnum && !is_or {
+                let ep0: ast.MatchPattern = arm.patterns[0]
+                let vi: VariantInfo = et.variants[find_variant(et, ep0.item_name) or 0]
+                self->#push_scope()
+                if vi.has_payload && !ep0.bind_name.eq("_") {
+                    let mut bt: Type = vi.payload
+                    let mut bd: i64 = 0
+                    let mut wd: i64 = 0
+                    if ep0.bind_is_ptr {
+                        if !target_is_arena {
+                            self->#pop_scope()
+                            self->#fail(ep0.pos, "cannot bind pointer pattern '*' to non-arena value")
+                            return
+                        }
+                        if vi.payload.is_ptr || vi.payload.is_slice {
+                            self->#pop_scope()
+                            self->#fail(ep0.pos, "cannot bind pointer pattern '*' to pointer or slice payload")
+                            return
+                        }
+                        bt = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, type_id: vi.payload.type_id }
+                        bd = target.depth
+                        wd = target.write_depth
+                    } else {
+                        if target_is_arena && !target.is_mut {
+                            bt = self->#read_only_view(ep0.pos, bt)
+                            if self->has_err {
+                                self->#pop_scope()
+                                return
+                            }
+                        }
+                        if type_contains_arena_ref(self->types[0:self->type_cnt], bt) {
+                            bd = target.depth
+                            wd = target.write_depth
+                        }
+                    }
+                    self->#declare_var(ep0.pos, VarInfo {
+                        name: ep0.bind_name,
+                        typ: bt,
+                        is_mut: false,
+                        is_param: false,
+                        ro_view: false,
+                        decl_depth: self->arena_depth,
+                        val_depth: bd,
+                        write_depth: wd,
+                        scope_level: self->scope_level,
+                        av: no_av(),
+                    })
+                    self->#an_bind(ep0.bind_name, self->#an_pat_av(s.value, ep0.item_name, ep0.bind_is_ptr))
+                } else if ep0.bind_is_ptr {
+                    self->#pop_scope()
+                    self->#fail(ep0.pos, "cannot use pointer binding '*' with wildcard '_'")
+                    return
+                }
+                for st in arm.body->stmts {
+                    self->#check_stmt(st)
+                    if self->has_err {
+                        self->#pop_scope()
+                        return
+                    }
+                }
+                self->#pop_scope()
+            } else {
+                self->#check_block(arm.body)
+                if self->has_err { return }
+            }
+            if !ends_with_diverging(arm.body->stmts) {
+                self->#fail(arm.pos, "let ... else arm must diverge (return, break, or continue)")
+                return
+            }
+        }
+        if s.propagate {
+            if seen_cnt == total {
+                self->#fail(s.pos, "unreachable '?' in let ... (all variants already handled)")
+                return
+            }
+            let mut cur_sig: ResolvedSig = self->funcs[self->cur_func_id].sig
+            if self->in_anon_fn {
+                cur_sig = self->anon_sig
+            }
+            if !cur_sig.has_return || cur_sig.can_be_none || cur_sig.return_type.is_ptr || cur_sig.return_type.is_slice || cur_sig.return_type.type_id < 0 {
+                self->#fail(s.pos, "cannot use '?' in a function that does not return an enum")
+                return
+            }
+            let ret_enum_id: i64 = underlying_id(self->types[0:self->type_cnt], cur_sig.return_type.type_id)
+            let ret_et: NamedType = self->types[ret_enum_id]
+            if ret_et.kind != TypeKind.IntEnum && ret_et.kind != TypeKind.TaggedEnum {
+                self->#fail(s.pos, "cannot use '?' in a function that does not return an enum")
+                return
+            }
+            if (ret_et.is_opaque || ret_et.is_sealed) && !self->is_internal_type(ret_et) {
+                self->#fail(s.pos, "cannot construct opaque or sealed enum '#{ret_et.name}' outside module '#{ret_et.module_name}'")
+                return
+            }
+            if et.kind != ret_et.kind {
+                self->#fail(s.pos, "cannot propagate '#{et.name}' to return type '#{ret_et.name}'")
+                return
+            }
+            for idx in 0..<total {
+                if seen[idx] {
+                    continue
+                }
+                if et.kind == TypeKind.IntEnum {
+                    let ev_name: text = et.enum_values[idx].name
+                    if enum_id != ret_enum_id {
+                        let _ = find_enum_value(ret_et, ev_name) else {
+                            self->#fail(s.pos, "cannot propagate enumerator '#{et.name}.#{ev_name}' to return type '#{ret_et.name}'")
+                            return
+                        }
+                    }
+                } else {
+                    let vi: VariantInfo = et.variants[idx]
+                    // The implied arm is 'E.V(x) => { return R.V(x) }': x is read from the
+                    // target, so from an unmarked place it is read-only.
+                    let mut pv: Type = vi.payload
+                    if vi.has_payload && target_is_arena && !target.is_mut {
+                        if pv.is_ptr || pv.is_slice {
+                            pv = Type { is_ptr: pv.is_ptr, is_slice: pv.is_slice, is_mut: false, type_id: pv.type_id }
+                        } else if type_contains_mut_ref(self->types[0:self->type_cnt], pv) {
+                            self->#fail(s.pos, "cannot propagate variant '#{et.name}.#{vi.name}': its payload #{type_str(self->types[0:self->type_cnt], pv)} holds mutable references and cannot be taken out of a read-only place")
+                            return
+                        }
+                    }
+                    let rvidx = find_variant(ret_et, vi.name) else {
+                        self->#fail(s.pos, "cannot propagate variant '#{et.name}.#{vi.name}' to return type '#{ret_et.name}'")
+                        return
+                    }
+                    let rvi: VariantInfo = ret_et.variants[rvidx]
+                    if vi.has_payload != rvi.has_payload || (vi.has_payload && !type_compatible(self->types[0:self->type_cnt], pv, rvi.payload)) {
+                        if enum_id == ret_enum_id {
+                            self->#fail(s.pos, "cannot propagate variant '#{et.name}.#{vi.name}' from a read-only place: '#{rvi.name}' needs #{type_str(self->types[0:self->type_cnt], rvi.payload)} but only #{type_str(self->types[0:self->type_cnt], pv)} can be read")
+                        } else {
+                            self->#fail(s.pos, "cannot propagate variant '#{et.name}.#{vi.name}' to '#{ret_et.name}.#{rvi.name}' (payload type mismatch)")
+                        }
+                        return
+                    }
+                    if self->judges_arena() && vi.has_payload && type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) && target.depth > 0 {
+                        self->#fail(s.pos, "cannot propagate arena-local value without 'keep'")
+                        return
+                    }
+                }
+            }
+        } else if !has_wildcard && seen_cnt != total {
+            self->#fail(s.pos, "non-exhaustive let ... else on #{et.name}")
+            return
+        }
+    } else {
+        self->#check_block(s.else_block)
+        if self->has_err { return }
+        if !ends_with_diverging(s.else_block->stmts) {
+            self->#fail(s.else_block->pos, "let ... else block must diverge (return, break, or continue)")
+            return
+        }
+    }
+
+    if has_bind {
+        let mut bd: i64 = 0
+        let mut wd: i64 = 0
+        if type_contains_arena_ref(self->types[0:self->type_cnt], bind_typ) {
+            bd = target.depth
+            wd = target.write_depth
+        }
+        self->#declare_var(pat.pos, VarInfo {
+            name: pat.bind_name,
+            typ: bind_typ,
+            is_mut: false,
+            is_param: false,
+            ro_view: false,
+            decl_depth: self->arena_depth,
+            val_depth: bd,
+            write_depth: wd,
+            scope_level: self->scope_level,
+            av: no_av(),
+        })
+        self->#an_bind(pat.bind_name, self->#an_pat_av(s.value, pat.item_name, pat.bind_is_ptr))
+    }
+}
+
 fn Checker.#check_stmt(stmt: ast.Stmt) {
+    if self->an_on && !self->an_reach {
+        return
+    }
     match stmt {
         ast.Stmt.Let(s) => {
             if s.name.eq("_") && s.is_mut {
@@ -483,433 +1040,43 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             }
             if !s.name.eq("_") {
                 let mut vd: i64 = val.depth
+                let mut wd: i64 = val.write_depth
                 if !type_contains_arena_ref(self->types[0:self->type_cnt], final_t) {
                     vd = 0
+                    wd = self->arena_depth
                 }
                 self->#declare_var(s.pos, VarInfo {
                     name: s.name,
                     typ: final_t,
                     is_mut: s.is_mut,
                     is_param: false,
+                    ro_view: false,
                     decl_depth: self->arena_depth,
                     val_depth: vd,
+                    write_depth: wd,
                     scope_level: self->scope_level,
+                    av: no_av(),
                 })
+                self->#an_bind(s.name, self->#an_eval(s.value))
             }
         }
         ast.Stmt.Assign(s) => {
-            match s.target {
-                ast.AssignTarget.PtrField(pf) => {
-                    let mut pt: Type = self->cur_method_self
-                    let mut p_depth: i64 = 0
-                    if pf.ptr_name.eq("self") {
-                        if !self->has_method_self {
-                            self->#fail(s.pos, "'self' can only be used inside a method")
-                            return
-                        }
-                    } else {
-                        if pf.ptr_name.eq("_") {
-                            self->#fail(s.pos, "cannot assign to '_'")
-                            return
-                        }
-                        let vi: i64 = self->lookup_var(pf.ptr_name)
-                        if vi < 0 {
-                            self->#fail(s.pos, "undefined variable '#{pf.ptr_name}'")
-                            return
-                        }
-                        pt = self->vars[vi].typ
-                        p_depth = self->vars[vi].val_depth
-                    }
-                    if !pt.is_ptr || !pt.is_mut {
-                        self->#fail(s.pos, "cannot assign field through non-mutable pointer type #{type_str(self->types[0:self->type_cnt], pt)}")
-                        return
-                    }
-                    let u: i64 = underlying_id(self->types[0:self->type_cnt], pt.type_id)
-                    let nt: NamedType = self->types[u]
-                    if nt.kind != TypeKind.Struct {
-                        self->#fail(s.pos, "pointer target is not a struct")
-                        return
-                    }
-                    if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
-                        self->#fail(s.pos, "cannot assign field '#{pf.field_name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
-                        return
-                    }
-                    let fidx: i64 = find_field(nt, pf.field_name)
-                    if fidx < 0 {
-                        self->#fail(s.pos, "struct '#{nt.name}' has no field '#{pf.field_name}'")
-                        return
-                    }
-                    let ft: Type = nt.fields[fidx].typ
-                    match pf.index {
-                        ast.OptExpr.Some(idx_expr) => {
-                            if !ft.is_slice || !ft.is_mut {
-                                self->#fail(s.pos, "cannot assign element of non-mutable slice field")
-                                return
-                            }
-                            let i64_t: Type = value_type(self->i64_id)
-                            let idx_r: ExprRes = self->#check_expr_expected(idx_expr, true, i64_t)
-                            if self->has_err { return }
-                            if !type_equal(type_underlying(self->types[0:self->type_cnt], idx_r.typ), i64_t) {
-                                self->#fail(ast.expr_pos(*idx_expr), "slice index must be i64")
-                                return
-                            }
-                            let elem_t: Type = value_type(ft.type_id)
-                            let val_r: ExprRes = self->#check_expr_expected(s.value, true, elem_t)
-                            if self->has_err { return }
-                            if !type_compatible(self->types[0:self->type_cnt], val_r.typ, elem_t) {
-                                self->#fail(s.pos, "slice element assignment type mismatch")
-                                return
-                            }
-                            if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > p_depth {
-                                self->#fail(s.pos, "cannot store arena-local value into outer pointer field without 'keep'")
-                                return
-                            }
-                        }
-                        ast.OptExpr.None => {
-                            let val_r: ExprRes = self->#check_expr_expected(s.value, true, ft)
-                            if self->has_err { return }
-                            if !type_compatible(self->types[0:self->type_cnt], val_r.typ, ft) {
-                                self->#fail(s.pos, "field assignment type mismatch for '#{pf.field_name}': got #{type_str(self->types[0:self->type_cnt], val_r.typ)}, want #{type_str(self->types[0:self->type_cnt], ft)}")
-                                return
-                            }
-                            if type_contains_arena_ref(self->types[0:self->type_cnt], ft) && val_r.depth > p_depth {
-                                self->#fail(s.pos, "cannot store arena-local value into outer pointer field without 'keep'")
-                                return
-                            }
-                        }
-                    }
-                }
-                ast.AssignTarget.Index(ix) => {
-                    if ix.name.eq("_") {
-                        self->#fail(s.pos, "cannot assign to '_'")
-                        return
-                    }
-                    let vi: i64 = self->lookup_var(ix.name)
-                    if vi < 0 {
-                        self->#fail(s.pos, "undefined variable '#{ix.name}'")
-                        return
-                    }
-                    let v: VarInfo = self->vars[vi]
-                    if !v.typ.is_slice || !v.typ.is_mut {
-                        self->#fail(s.pos, "cannot assign element of non-mutable slice")
-                        return
-                    }
-                    let i64_t: Type = value_type(self->i64_id)
-                    let idx_r: ExprRes = self->#check_expr_expected(ix.index, true, i64_t)
-                    if self->has_err { return }
-                    if !type_equal(type_underlying(self->types[0:self->type_cnt], idx_r.typ), i64_t) {
-                        self->#fail(ast.expr_pos(*ix.index), "slice index must be i64")
-                        return
-                    }
-                    let elem_t: Type = value_type(v.typ.type_id)
-                    let val_r: ExprRes = self->#check_expr_expected(s.value, true, elem_t)
-                    if self->has_err { return }
-                    if !type_compatible(self->types[0:self->type_cnt], val_r.typ, elem_t) {
-                        self->#fail(s.pos, "slice element assignment type mismatch")
-                        return
-                    }
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > v.val_depth {
-                        self->#fail(s.pos, "cannot store arena-local value into outer slice without 'keep'")
-                        return
-                    }
-                }
-                ast.AssignTarget.Deref(de) => {
-                    let pt_r: ExprRes = self->#check_expr(de)
-                    if self->has_err { return }
-                    if !pt_r.typ.is_ptr || !pt_r.typ.is_mut {
-                        self->#fail(s.pos, "cannot assign through non-mutable pointer")
-                        return
-                    }
-                    let du: i64 = underlying_id(self->types[0:self->type_cnt], pt_r.typ.type_id)
-                    if self->types[du].is_opaque && !self->is_internal_type(self->types[du]) {
-                        self->#fail(s.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' outside module '#{self->types[du].module_name}'")
-                        return
-                    }
-                    let target_t: Type = value_type(pt_r.typ.type_id)
-                    let val_r: ExprRes = self->#check_expr_expected(s.value, true, target_t)
-                    if self->has_err { return }
-                    if !type_compatible(self->types[0:self->type_cnt], val_r.typ, target_t) {
-                        self->#fail(s.pos, "assignment type mismatch")
-                        return
-                    }
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], target_t) && val_r.depth > pt_r.depth {
-                        self->#fail(s.pos, "cannot store arena-local value into outer pointer without 'keep'")
-                        return
-                    }
-                }
-                ast.AssignTarget.Var(parts) => {
-                    let root: text = parts[0]
-                    if root.eq("_") {
-                        self->#fail(s.pos, "cannot assign to '_'")
-                        return
-                    }
-                    let vi: i64 = self->lookup_var(root)
-                    if vi < 0 {
-                        self->#fail(s.pos, "undefined variable '#{root}'")
-                        return
-                    }
-                    let v: VarInfo = self->vars[vi]
-                    if !v.is_mut {
-                        self->#fail(s.pos, "cannot assign to immutable variable '#{root}'")
-                        return
-                    }
-                    let mut cur_t: Type = v.typ
-                    for pi in 1..<parts.len() {
-                        let fname: text = parts[pi]
-                        let u: i64 = underlying_id(self->types[0:self->type_cnt], cur_t.type_id)
-                        if cur_t.is_ptr || cur_t.is_slice || self->types[u].kind != TypeKind.Struct {
-                            self->#fail(s.pos, "target has no field")
-                            return
-                        }
-                        if (self->types[u].is_opaque || self->types[u].is_sealed) && !self->is_internal_type(self->types[u]) {
-                            self->#fail(s.pos, "cannot assign field '#{fname}' of opaque or sealed struct '#{self->types[u].name}' outside module '#{self->types[u].module_name}'")
-                            return
-                        }
-                        let fidx: i64 = find_field(self->types[u], fname)
-                        if fidx < 0 {
-                            self->#fail(s.pos, "struct has no such field")
-                            return
-                        }
-                        cur_t = self->types[u].fields[fidx].typ
-                    }
-                    let val_r: ExprRes = self->#check_expr_expected(s.value, true, cur_t)
-                    if self->has_err { return }
-                    if !type_compatible(self->types[0:self->type_cnt], val_r.typ, cur_t) {
-                        self->#fail(s.pos, "assignment type mismatch for '#{root}': got #{type_str(self->types[0:self->type_cnt], val_r.typ)}, want #{type_str(self->types[0:self->type_cnt], cur_t)}")
-                        return
-                    }
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], cur_t) {
-                        if val_r.depth > v.decl_depth {
-                            self->#fail(s.pos, "cannot assign arena-local value to outer variable '#{root}' without 'keep'")
-                            return
-                        }
-                        if val_r.depth > v.val_depth {
-                            self->vars[vi] = VarInfo {
-                                name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param,
-                                decl_depth: v.decl_depth, val_depth: val_r.depth, scope_level: v.scope_level,
-                            }
-                        }
-                    }
-                }
-                ast.AssignTarget.Chain(lhs) => {
-                    let lr: ExprRes = self->#check_lvalue_expr(lhs)
-                    if self->has_err { return }
-                    let val_r: ExprRes = self->#check_expr_expected(s.value, true, lr.typ)
-                    if self->has_err { return }
-                    if !type_compatible(self->types[0:self->type_cnt], val_r.typ, lr.typ) {
-                        self->#fail(s.pos, "assignment type mismatch: got #{type_str(self->types[0:self->type_cnt], val_r.typ)}, want #{type_str(self->types[0:self->type_cnt], lr.typ)}")
-                        return
-                    }
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], lr.typ) && val_r.depth > lr.depth {
-                        self->#fail(s.pos, "cannot store arena-local value into outer target without 'keep'")
-                        return
-                    }
-                }
+            self->#check_assign_stmt(s)
+            if self->an_on && !self->has_err {
+                self->#an_assign(s)
             }
         }
         ast.Stmt.LetElse(s) => {
-            let target: ExprRes = self->#check_expr(s.value)
-            if self->has_err { return }
-            if target.typ.is_ptr || target.typ.is_slice || target.typ.type_id < 0 {
-                self->#fail(ast.expr_pos(*s.value), "let ... else target must be an enum type")
-                return
+            let mut an_pre: AState = unreachable_state()
+            if self->an_on {
+                an_pre = self->an_snapshot()
             }
-            let enum_id: i64 = underlying_id(self->types[0:self->type_cnt], target.typ.type_id)
-            let et: NamedType = self->types[enum_id]
-            if et.kind != TypeKind.IntEnum && et.kind != TypeKind.TaggedEnum {
-                self->#fail(ast.expr_pos(*s.value), "let ... else target must be an enum type")
-                return
-            }
-            if (et.is_opaque || et.is_sealed) && !self->is_internal_type(et) {
-                self->#fail(ast.expr_pos(*s.value), "cannot match on opaque or sealed enum '#{et.name}' outside module '#{et.module_name}'")
-                return
-            }
-            let pat: ast.MatchPattern = s.pattern
-            let pat_tid: i64 = self->#lookup_type(pat.pos, pat.module_name, pat.type_name)
-            if self->has_err { return }
-            if pat_tid != enum_id {
-                self->#fail(pat.pos, "let ... else pattern type does not match target enum")
-                return
-            }
-            let mut total: i64 = et.variants.len()
-            if et.kind == TypeKind.IntEnum {
-                total = et.enum_values.len()
-            }
-            let seen: mut bool[] = new [false; total]
-            let mut seen_cnt: i64 = 0
-            let mut has_bind: bool = false
-            let mut bind_typ: Type = void_type()
-
-            if et.kind == TypeKind.IntEnum {
-                let eidx: i64 = find_enum_value(et, pat.item_name)
-                if eidx < 0 {
-                    self->#fail(pat.pos, "unknown enumerator in let ... else pattern")
-                    return
+            self->#check_let_else_stmt(s)
+            if self->an_on && !self->has_err {
+                self->#an_restore(an_pre)
+                if s.propagate {
+                    self->#an_return(self->#an_eval(s.value), self->an_ret_type())
                 }
-                if pat.bind_name.len() > 0 {
-                    self->#fail(pat.pos, "integer enum variant has no payload")
-                    return
-                }
-                seen[eidx] = true
-                seen_cnt = 1
-            } else {
-                let vidx: i64 = find_variant(et, pat.item_name)
-                if vidx < 0 {
-                    self->#fail(pat.pos, "unknown variant in let ... else pattern")
-                    return
-                }
-                let vi: VariantInfo = et.variants[vidx]
-                if vi.has_payload && pat.bind_name.len() == 0 {
-                    self->#fail(pat.pos, "variant requires a payload binding")
-                    return
-                }
-                if !vi.has_payload && pat.bind_name.len() > 0 {
-                    self->#fail(pat.pos, "variant has no payload")
-                    return
-                }
-                seen[vidx] = true
-                seen_cnt = 1
-                if vi.has_payload && !pat.bind_name.eq("_") {
-                    has_bind = true
-                    bind_typ = vi.payload
-                }
-            }
-
-            if s.has_arms {
-                let mut has_wildcard: bool = false
-                for ai, arm in s.else_arms {
-                    if arm.is_wildcard {
-                        if ai != s.else_arms.len() - 1 {
-                            self->#fail(arm.pos, "wildcard '_' must be the last match arm")
-                            return
-                        }
-                        if seen_cnt == total {
-                            self->#fail(arm.pos, "unreachable wildcard '_' in let ... else (all variants already covered)")
-                            return
-                        }
-                        has_wildcard = true
-                        self->#check_block(arm.body)
-                        if self->has_err { return }
-                        if !ends_with_diverging(arm.body->stmts) {
-                            self->#fail(arm.pos, "let ... else arm must diverge (return, break, or continue)")
-                            return
-                        }
-                        continue
-                    }
-                    let is_or: bool = arm.patterns.len() > 1
-                    for ep in arm.patterns {
-                        let ep_tid: i64 = self->#lookup_type(ep.pos, ep.module_name, ep.type_name)
-                        if self->has_err { return }
-                        if ep_tid != enum_id {
-                            self->#fail(ep.pos, "match arm type does not match target enum")
-                            return
-                        }
-                        if et.kind == TypeKind.IntEnum {
-                            let eidx: i64 = find_enum_value(et, ep.item_name)
-                            if eidx < 0 {
-                                self->#fail(ep.pos, "unknown enumerator in match arm")
-                                return
-                            }
-                            if seen[eidx] {
-                                self->#fail(ep.pos, "duplicate match arm")
-                                return
-                            }
-                            if ep.bind_name.len() > 0 {
-                                self->#fail(ep.pos, "integer enum variant has no payload")
-                                return
-                            }
-                            seen[eidx] = true
-                            seen_cnt = seen_cnt + 1
-                        } else {
-                            let vidx: i64 = find_variant(et, ep.item_name)
-                            if vidx < 0 {
-                                self->#fail(ep.pos, "unknown variant in match arm")
-                                return
-                            }
-                            if seen[vidx] {
-                                self->#fail(ep.pos, "duplicate match arm")
-                                return
-                            }
-                            let vi: VariantInfo = et.variants[vidx]
-                            if vi.has_payload && ep.bind_name.len() == 0 {
-                                self->#fail(ep.pos, "variant requires a payload binding")
-                                return
-                            }
-                            if !vi.has_payload && ep.bind_name.len() > 0 {
-                                self->#fail(ep.pos, "variant has no payload")
-                                return
-                            }
-                            if is_or && ep.bind_name.len() > 0 && !ep.bind_name.eq("_") {
-                                self->#fail(ep.pos, "cannot bind variable in OR match pattern")
-                                return
-                            }
-                            seen[vidx] = true
-                            seen_cnt = seen_cnt + 1
-                        }
-                    }
-                    if et.kind == TypeKind.TaggedEnum && !is_or {
-                        let ep0: ast.MatchPattern = arm.patterns[0]
-                        let vi: VariantInfo = et.variants[find_variant(et, ep0.item_name)]
-                        self->#push_scope()
-                        if vi.has_payload && !ep0.bind_name.eq("_") {
-                            let mut bd: i64 = 0
-                            if type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) {
-                                bd = target.depth
-                            }
-                            self->#declare_var(ep0.pos, VarInfo {
-                                name: ep0.bind_name,
-                                typ: vi.payload,
-                                is_mut: false,
-                                is_param: false,
-                                decl_depth: self->arena_depth,
-                                val_depth: bd,
-                                scope_level: self->scope_level,
-                            })
-                        }
-                        for st in arm.body->stmts {
-                            self->#check_stmt(st)
-                            if self->has_err {
-                                self->#pop_scope()
-                                return
-                            }
-                        }
-                        self->#pop_scope()
-                    } else {
-                        self->#check_block(arm.body)
-                        if self->has_err { return }
-                    }
-                    if !ends_with_diverging(arm.body->stmts) {
-                        self->#fail(arm.pos, "let ... else arm must diverge (return, break, or continue)")
-                        return
-                    }
-                }
-                if !has_wildcard && seen_cnt != total {
-                    self->#fail(s.pos, "non-exhaustive let ... else on #{et.name}")
-                    return
-                }
-            } else {
-                self->#check_block(s.else_block)
-                if self->has_err { return }
-                if !ends_with_diverging(s.else_block->stmts) {
-                    self->#fail(s.else_block->pos, "let ... else block must diverge (return, break, or continue)")
-                    return
-                }
-            }
-
-            if has_bind {
-                let mut bd: i64 = 0
-                if type_contains_arena_ref(self->types[0:self->type_cnt], bind_typ) {
-                    bd = target.depth
-                }
-                self->#declare_var(pat.pos, VarInfo {
-                    name: pat.bind_name,
-                    typ: bind_typ,
-                    is_mut: false,
-                    is_param: false,
-                    decl_depth: self->arena_depth,
-                    val_depth: bd,
-                    scope_level: self->scope_level,
-                })
             }
         }
         ast.Stmt.If(s) => {
@@ -918,92 +1085,12 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
         ast.Stmt.IfLet(s) => {
             self->#check_if_let_stmt(s)
         }
-        ast.Stmt.While(s) => {
-            let bool_t: Type = value_type(self->bool_id)
-            let cond: ExprRes = self->#check_expr_expected(s.cond, true, bool_t)
-            if self->has_err { return }
-            if !type_equal(type_underlying(self->types[0:self->type_cnt], cond.typ), bool_t) {
-                self->#fail(ast.expr_pos(*s.cond), "while condition must be bool")
-                return
-            }
-            self->loop_depth = self->loop_depth + 1
-            self->#check_block(s.body)
-            self->loop_depth = self->loop_depth - 1
-        }
-        ast.Stmt.For(s) => {
-            let i64_t: Type = value_type(self->i64_id)
-            let mut val_t_res: Type = i64_t
-            let mut val_depth: i64 = 0
-            if s.is_range {
-                if s.has_idx {
-                    self->#fail(s.pos, "for range loop takes only one loop variable")
-                    return
-                }
-                let sr: ExprRes = self->#check_expr_expected(s.iter_expr, true, i64_t)
-                if self->has_err { return }
-                if !type_equal(type_underlying(self->types[0:self->type_cnt], sr.typ), i64_t) {
-                    self->#fail(ast.expr_pos(*s.iter_expr), "for range start must be i64")
-                    return
-                }
-                let er: ExprRes = self->#check_expr_expected(s.end_expr, true, i64_t)
-                if self->has_err { return }
-                if !type_equal(type_underlying(self->types[0:self->type_cnt], er.typ), i64_t) {
-                    self->#fail(ast.expr_pos(*s.end_expr), "for range end must be i64")
-                    return
-                }
+        ast.Stmt.While(_) | ast.Stmt.For(_) => {
+            if self->an_on {
+                self->#an_loop(stmt)
             } else {
-                let ir: ExprRes = self->#check_expr(s.iter_expr)
-                if self->has_err { return }
-                if ir.typ.is_slice {
-                    let elem_t: Type = value_type(ir.typ.type_id)
-                    if !ir.typ.is_mut {
-                        val_t_res = self->#read_only_view(s.pos, elem_t)
-                        if self->has_err { return }
-                    } else {
-                        val_t_res = elem_t
-                    }
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], val_t_res) {
-                        val_depth = ir.depth
-                    }
-                } else if !ir.typ.is_ptr && type_equal(type_underlying(self->types[0:self->type_cnt], ir.typ), value_type(self->text_id)) {
-                    val_t_res = value_type(self->u8_id)
-                    val_depth = 0
-                } else {
-                    self->#fail(ast.expr_pos(*s.iter_expr), "for-in target must be a slice, text, or range")
-                    return
-                }
-                if s.has_idx && !s.idx_var.eq("_") && s.idx_var.eq(s.val_var) {
-                    self->#fail(s.pos, "duplicate loop variable '#{s.idx_var}'")
-                    return
-                }
+                self->#check_loop_once(stmt)
             }
-            self->#push_scope()
-            if s.has_idx && !s.idx_var.eq("_") {
-                self->#declare_var(s.pos, VarInfo {
-                    name: s.idx_var,
-                    typ: i64_t,
-                    is_mut: false,
-                    is_param: false,
-                    decl_depth: self->arena_depth,
-                    val_depth: 0,
-                    scope_level: self->scope_level,
-                })
-            }
-            if !s.val_var.eq("_") {
-                self->#declare_var(s.pos, VarInfo {
-                    name: s.val_var,
-                    typ: val_t_res,
-                    is_mut: false,
-                    is_param: false,
-                    decl_depth: self->arena_depth,
-                    val_depth: val_depth,
-                    scope_level: self->scope_level,
-                })
-            }
-            self->loop_depth = self->loop_depth + 1
-            self->#check_block(s.body)
-            self->loop_depth = self->loop_depth - 1
-            self->#pop_scope()
         }
         ast.Stmt.Arena(s) => {
             self->arena_depth = self->arena_depth + 1
@@ -1014,14 +1101,21 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             if self->loop_depth == 0 {
                 self->#fail(pos, "'break' is only allowed inside a while loop")
             }
+            if self->an_on {
+                self->#an_jump(false)
+            }
         }
         ast.Stmt.Continue(pos) => {
             if self->loop_depth == 0 {
                 self->#fail(pos, "'continue' is only allowed inside a while loop")
             }
+            if self->an_on {
+                self->#an_jump(true)
+            }
         }
         ast.Stmt.Match(s) => {
-            let target: ExprRes = self->#check_expr(s.target)
+            let target_is_arena: bool = self->is_place_expr(s.target)
+            let target: ExprRes = self->#check_expr_or_arena_place(s.target, target_is_arena)
             if self->has_err { return }
             if target.typ.is_ptr || target.typ.is_slice || target.typ.type_id < 0 {
                 self->#fail(ast.expr_pos(*s.target), "match target must be an enum type")
@@ -1045,7 +1139,16 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             let mut seen_cnt: i64 = 0
             let mut has_wildcard: bool = false
 
+            let mut an_pre: AState = unreachable_state()
+            let mut an_acc: AState = unreachable_state()
+            if self->an_on {
+                an_pre = self->an_snapshot()
+            }
             for ai, arm in s.arms {
+                if self->an_on && ai > 0 {
+                    an_acc = an_join(an_acc, self->an_snapshot())
+                    self->#an_restore(an_pre)
+                }
                 if arm.is_wildcard {
                     if ai != s.arms.len() - 1 {
                         self->#fail(arm.pos, "wildcard '_' must be the last match arm")
@@ -1062,15 +1165,13 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 }
                 let is_or: bool = arm.patterns.len() > 1
                 for pat in arm.patterns {
-                    let pat_tid: i64 = self->#lookup_type(pat.pos, pat.module_name, pat.type_name)
-                    if self->has_err { return }
+                    let pat_tid = self->#lookup_type(pat.pos, pat.module_name, pat.type_name) else { return }
                     if pat_tid != enum_id {
                         self->#fail(pat.pos, "match arm type does not match target enum")
                         return
                     }
                     if et.kind == TypeKind.IntEnum {
-                        let eidx: i64 = find_enum_value(et, pat.item_name)
-                        if eidx < 0 {
+                        let eidx = find_enum_value(et, pat.item_name) else {
                             self->#fail(pat.pos, "unknown enumerator in match arm")
                             return
                         }
@@ -1078,15 +1179,14 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             self->#fail(pat.pos, "duplicate match arm")
                             return
                         }
-                        if pat.bind_name.len() > 0 {
+                        if !pat.bind_name.is_empty() {
                             self->#fail(pat.pos, "integer enum variant has no payload")
                             return
                         }
                         seen[eidx] = true
                         seen_cnt = seen_cnt + 1
                     } else {
-                        let vidx: i64 = find_variant(et, pat.item_name)
-                        if vidx < 0 {
+                        let vidx = find_variant(et, pat.item_name) else {
                             self->#fail(pat.pos, "unknown variant in match arm")
                             return
                         }
@@ -1095,16 +1195,20 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                             return
                         }
                         let vi: VariantInfo = et.variants[vidx]
-                        if vi.has_payload && pat.bind_name.len() == 0 {
+                        if vi.has_payload && pat.bind_name.is_empty() {
                             self->#fail(pat.pos, "variant requires a payload binding")
                             return
                         }
-                        if !vi.has_payload && pat.bind_name.len() > 0 {
+                        if !vi.has_payload && !pat.bind_name.is_empty() {
                             self->#fail(pat.pos, "variant has no payload")
                             return
                         }
-                        if is_or && pat.bind_name.len() > 0 && !pat.bind_name.eq("_") {
+                        if is_or && !pat.bind_name.is_empty() && !pat.bind_name.eq("_") {
                             self->#fail(pat.pos, "cannot bind variable in OR match pattern")
+                            return
+                        }
+                        if is_or && pat.bind_is_ptr {
+                            self->#fail(pat.pos, "cannot use pointer binding '*' with wildcard '_'")
                             return
                         }
                         seen[vidx] = true
@@ -1113,22 +1217,56 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 }
                 if et.kind == TypeKind.TaggedEnum && !is_or {
                     let pat0: ast.MatchPattern = arm.patterns[0]
-                    let vi: VariantInfo = et.variants[find_variant(et, pat0.item_name)]
+                    let vi: VariantInfo = et.variants[find_variant(et, pat0.item_name) or 0]
                     self->#push_scope()
                     if vi.has_payload && !pat0.bind_name.eq("_") {
+                        let mut bt: Type = vi.payload
                         let mut bd: i64 = 0
-                        if type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) {
+                        let mut wd: i64 = 0
+                        if pat0.bind_is_ptr {
+                            if !target_is_arena {
+                                self->#pop_scope()
+                                self->#fail(pat0.pos, "cannot bind pointer pattern '*' to non-arena value")
+                                return
+                            }
+                            if vi.payload.is_ptr || vi.payload.is_slice {
+                                self->#pop_scope()
+                                self->#fail(pat0.pos, "cannot bind pointer pattern '*' to pointer or slice payload")
+                                return
+                            }
+                            bt = Type { is_ptr: true, is_slice: false, is_mut: target.is_mut, type_id: vi.payload.type_id }
                             bd = target.depth
+                            wd = target.write_depth
+                        } else {
+                            if target_is_arena && !target.is_mut {
+                                bt = self->#read_only_view(pat0.pos, bt)
+                                if self->has_err {
+                                    self->#pop_scope()
+                                    return
+                                }
+                            }
+                            if type_contains_arena_ref(self->types[0:self->type_cnt], bt) {
+                                bd = target.depth
+                                wd = target.write_depth
+                            }
                         }
                         self->#declare_var(pat0.pos, VarInfo {
                             name: pat0.bind_name,
-                            typ: vi.payload,
+                            typ: bt,
                             is_mut: false,
                             is_param: false,
+                            ro_view: false,
                             decl_depth: self->arena_depth,
                             val_depth: bd,
+                            write_depth: wd,
                             scope_level: self->scope_level,
+                            av: no_av(),
                         })
+                        self->#an_bind(pat0.bind_name, self->#an_pat_av(s.target, pat0.item_name, pat0.bind_is_ptr))
+                    } else if pat0.bind_is_ptr {
+                        self->#pop_scope()
+                        self->#fail(pat0.pos, "cannot use pointer binding '*' with wildcard '_'")
+                        return
                     }
                     for st in arm.body->stmts {
                         self->#check_stmt(st)
@@ -1147,21 +1285,61 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             if !has_wildcard && seen_cnt != total {
                 self->#fail(s.pos, "non-exhaustive match on #{et.name}")
             }
+            if self->an_on && !self->has_err && !s.arms.is_empty() {
+                self->#an_restore(an_join(an_acc, self->an_snapshot()))
+            }
         }
         ast.Stmt.Call(s) => {
             if let ast.Expr.Call(ce) = *s.expr {
                 let cr: ExprRes = self->#check_call(ce)
-                if !self->has_err && cr.typ.type_id >= 0 {
+                if !self->has_err && cr.is_opt {
+                    self->#fail(s.pos, "optional return value ('... or none') cannot be ignored (handle with 'else', '?', 'if let', or 'or')")
+                } else if !self->has_err && cr.typ.type_id >= 0 {
                     self->#fail(s.pos, "return value of type #{type_str(self->types[0:self->type_cnt], cr.typ)} cannot be ignored (use 'let _ = ...' to discard)")
                 }
             } else {
                 self->#fail(s.pos, "call statement expression must be a call")
             }
         }
+        ast.Stmt.Assert(s) => {
+            if !self->cur_in_test_file {
+                self->#fail(s.pos, "assert statement is only allowed in '.test.bt' files")
+                return
+            }
+            if let ast.Expr.Bool(bl) = *s.cond {
+                if bl.value {
+                    self->#fail(s.pos, "assert true is redundant; use 'smoke' for tests without assertions")
+                    return
+                }
+            }
+            let cr: ExprRes = self->#check_expr(s.cond)
+            if self->has_err { return }
+            if !type_compatible(self->types[0:self->type_cnt], cr.typ, value_type(self->bool_id)) {
+                self->#fail(ast.expr_pos(*s.cond), "assert condition must be bool")
+                return
+            }
+            if s.has_msg {
+                let mr: ExprRes = self->#check_expr(s.msg)
+                if self->has_err { return }
+                if !type_compatible(self->types[0:self->type_cnt], mr.typ, value_type(self->text_id)) {
+                    self->#fail(ast.expr_pos(*s.msg), "assert message must be text")
+                    return
+                }
+            }
+            self->#mark_func_has_assert(self->cur_func_id)
+        }
         ast.Stmt.Return(s) => {
             let mut cur_sig: ResolvedSig = self->funcs[self->cur_func_id].sig
             if self->in_anon_fn {
                 cur_sig = self->anon_sig
+            }
+            if self->an_on {
+                if let ast.OptExpr.Some(rv) = s.value {
+                    if cur_sig.has_return {
+                        self->#an_return(self->#an_eval(rv), cur_sig.return_type)
+                    }
+                }
+                self->an_reach = false
             }
             if !cur_sig.has_return {
                 if let ast.OptExpr.Some(_) = s.value {
@@ -1174,13 +1352,19 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     self->#fail(s.pos, "missing return value")
                 }
                 ast.OptExpr.Some(val_expr) => {
-                    let vr: ExprRes = self->#check_expr_expected(val_expr, true, cur_sig.return_type)
+                    if let ast.Expr.NoneLit(npos) = *val_expr {
+                        if !cur_sig.can_be_none {
+                            self->#fail(npos, "cannot return 'none' from a function that does not return '... or none'")
+                        }
+                        return
+                    }
+                    let vr: ExprRes = self->#check_expr_expected_opt(val_expr, true, cur_sig.return_type, cur_sig.can_be_none)
                     if self->has_err { return }
                     if !type_compatible(self->types[0:self->type_cnt], vr.typ, cur_sig.return_type) {
                         self->#fail(s.pos, "return type mismatch: got #{type_str(self->types[0:self->type_cnt], vr.typ)}, want #{type_str(self->types[0:self->type_cnt], cur_sig.return_type)}")
                         return
                     }
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], cur_sig.return_type) && vr.depth > 0 {
+                    if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], cur_sig.return_type) && vr.depth > 0 {
                         self->#fail(s.pos, "cannot return arena-local value without 'keep'")
                         return
                     }
@@ -1188,4 +1372,345 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             }
         }
     }
+}
+
+fn Checker.#check_loop_once(stmt: ast.Stmt) {
+    match stmt {
+    ast.Stmt.While(s) => {
+                let bool_t: Type = value_type(self->bool_id)
+                let cond: ExprRes = self->#check_operand(s.cond, true, bool_t)
+                if self->has_err { return }
+                if !type_equal(type_underlying(self->types[0:self->type_cnt], cond.typ), bool_t) {
+                    self->#fail(ast.expr_pos(*s.cond), "while condition must be bool")
+                    return
+                }
+                self->loop_depth = self->loop_depth + 1
+                self->#check_block(s.body)
+                self->loop_depth = self->loop_depth - 1
+            }
+            ast.Stmt.For(s) => {
+                let i64_t: Type = value_type(self->i64_id)
+                let mut val_t_res: Type = i64_t
+                let mut val_depth: i64 = 0
+                let mut val_wdepth: i64 = 0
+                if s.is_range {
+                    if s.val_is_ptr {
+                        self->#fail(s.pos, "cannot use pointer binding '*' in for range loop")
+                        return
+                    }
+                    if s.has_idx {
+                        self->#fail(s.pos, "for range loop takes only one loop variable")
+                        return
+                    }
+                    let sr: ExprRes = self->#check_operand(s.iter_expr, true, i64_t)
+                    if self->has_err { return }
+                    if !type_equal(type_underlying(self->types[0:self->type_cnt], sr.typ), i64_t) {
+                        self->#fail(ast.expr_pos(*s.iter_expr), "for range start must be i64")
+                        return
+                    }
+                    let er: ExprRes = self->#check_operand(s.end_expr, true, i64_t)
+                    if self->has_err { return }
+                    if !type_equal(type_underlying(self->types[0:self->type_cnt], er.typ), i64_t) {
+                        self->#fail(ast.expr_pos(*s.end_expr), "for range end must be i64")
+                        return
+                    }
+                } else {
+                    let ir: ExprRes = self->#check_expr(s.iter_expr)
+                    if self->has_err { return }
+                    if ir.typ.is_slice {
+                        if s.val_is_ptr {
+                            val_t_res = Type { is_ptr: true, is_slice: false, is_mut: ir.typ.is_mut, type_id: ir.typ.type_id }
+                            val_depth = ir.depth
+                            val_wdepth = ir.write_depth
+                        } else {
+                            let elem_t: Type = value_type(ir.typ.type_id)
+                            if !ir.typ.is_mut {
+                                val_t_res = self->#read_only_view(s.pos, elem_t)
+                                if self->has_err { return }
+                            } else {
+                                val_t_res = elem_t
+                            }
+                            if type_contains_arena_ref(self->types[0:self->type_cnt], val_t_res) {
+                                val_depth = ir.depth
+                                val_wdepth = ir.write_depth
+                            }
+                        }
+                    } else if !ir.typ.is_ptr && type_equal(type_underlying(self->types[0:self->type_cnt], ir.typ), value_type(self->text_id)) {
+                        if s.val_is_ptr {
+                            val_t_res = Type { is_ptr: true, is_slice: false, is_mut: false, type_id: self->u8_id }
+                            val_depth = ir.depth
+                            val_wdepth = ir.write_depth
+                        } else {
+                            val_t_res = value_type(self->u8_id)
+                            val_depth = 0
+                            val_wdepth = 0
+                        }
+                    } else {
+                        self->#fail(ast.expr_pos(*s.iter_expr), "for-in target must be a slice, text, or range")
+                        return
+                    }
+                    if s.has_idx && !s.idx_var.eq("_") && s.idx_var.eq(s.val_var) {
+                        self->#fail(s.pos, "duplicate loop variable '#{s.idx_var}'")
+                        return
+                    }
+                }
+                self->#push_scope()
+                if s.has_idx && !s.idx_var.eq("_") {
+                    self->#declare_var(s.pos, VarInfo {
+                        name: s.idx_var,
+                        typ: i64_t,
+                        is_mut: false,
+                        is_param: false,
+                        ro_view: false,
+                        decl_depth: self->arena_depth,
+                        val_depth: 0,
+                        write_depth: 0,
+                        scope_level: self->scope_level,
+                        av: no_av(),
+                    })
+                }
+                if !s.val_var.eq("_") {
+                    self->#declare_var(s.pos, VarInfo {
+                        name: s.val_var,
+                        typ: val_t_res,
+                        is_mut: false,
+                        is_param: false,
+                        ro_view: false,
+                        decl_depth: self->arena_depth,
+                        val_depth: val_depth,
+                        write_depth: val_wdepth,
+                        scope_level: self->scope_level,
+                        av: no_av(),
+                    })
+                } else if s.val_is_ptr {
+                    self->#pop_scope()
+                    self->#fail(s.pos, "cannot use pointer binding '*' with wildcard '_'")
+                    return
+                }
+                if self->an_on && !s.is_range && !s.val_var.eq("_") {
+                    let iter_ref: i64[] = av_ref(self->#an_eval(s.iter_expr))
+                    if s.val_is_ptr {
+                        self->#an_bind(s.val_var, new [AEntry { path: new [], prov: iter_ref }])
+                    } else {
+                        self->#an_bind(s.val_var, self->an_read(iter_ref))
+                    }
+                }
+                self->loop_depth = self->loop_depth + 1
+                self->#check_block(s.body)
+                self->loop_depth = self->loop_depth - 1
+                self->#pop_scope()
+            }
+        _ => {}
+    }
+}
+
+fn Checker.#check_assign_stmt(s: ast.AssignStmt) {
+            match s.target {
+            ast.AssignTarget.PtrField(pf) => {
+                let mut pt: Type = self->cur_method_self
+                let mut p_wdepth: i64 = 0
+                if pf.ptr_name.eq("self") {
+                    if !self->has_method_self {
+                        self->#fail(s.pos, "'self' can only be used inside a method")
+                        return
+                    }
+                } else {
+                    if pf.ptr_name.eq("_") {
+                        self->#fail(s.pos, "cannot assign to '_'")
+                        return
+                    }
+                    let vi = self->lookup_var(pf.ptr_name) else {
+                        self->#fail(s.pos, "undefined variable '#{pf.ptr_name}'")
+                        return
+                    }
+                    pt = self->vars[vi].typ
+                    p_wdepth = self->vars[vi].write_depth
+                }
+                if !pt.is_ptr || !pt.is_mut {
+                    self->#fail(s.pos, "cannot assign field through non-mutable pointer type #{type_str(self->types[0:self->type_cnt], pt)}")
+                    return
+                }
+                let u: i64 = underlying_id(self->types[0:self->type_cnt], pt.type_id)
+                let nt: NamedType = self->types[u]
+                if nt.kind != TypeKind.Struct {
+                    self->#fail(s.pos, "pointer target is not a struct")
+                    return
+                }
+                if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
+                    self->#fail(s.pos, "cannot assign field '#{pf.field_name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+                    return
+                }
+                let fidx = find_field(nt, pf.field_name) else {
+                    self->#fail(s.pos, "struct '#{nt.name}' has no field '#{pf.field_name}'")
+                    return
+                }
+                let ft: Type = nt.fields[fidx].typ
+                match pf.index {
+                    ast.OptExpr.Some(idx_expr) => {
+                        if !ft.is_slice || !ft.is_mut {
+                            self->#fail(s.pos, "cannot assign element of non-mutable slice field")
+                            return
+                        }
+                        let i64_t: Type = value_type(self->i64_id)
+                        let idx_r: ExprRes = self->#check_operand(idx_expr, true, i64_t)
+                        if self->has_err { return }
+                        if !type_equal(type_underlying(self->types[0:self->type_cnt], idx_r.typ), i64_t) {
+                            self->#fail(ast.expr_pos(*idx_expr), "slice index must be i64")
+                            return
+                        }
+                        let elem_t: Type = value_type(ft.type_id)
+                        let val_r: ExprRes = self->#check_expr_expected(s.value, true, elem_t)
+                        if self->has_err { return }
+                        if !type_compatible(self->types[0:self->type_cnt], val_r.typ, elem_t) {
+                            self->#fail(s.pos, "slice element assignment type mismatch")
+                            return
+                        }
+                        if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > p_wdepth {
+                            self->#fail(s.pos, "cannot store arena-local value into outer pointer field without 'keep'")
+                            return
+                        }
+                    }
+                    ast.OptExpr.None => {
+                        let val_r: ExprRes = self->#check_expr_expected(s.value, true, ft)
+                        if self->has_err { return }
+                        if !type_compatible(self->types[0:self->type_cnt], val_r.typ, ft) {
+                            self->#fail(s.pos, "field assignment type mismatch for '#{pf.field_name}': got #{type_str(self->types[0:self->type_cnt], val_r.typ)}, want #{type_str(self->types[0:self->type_cnt], ft)}")
+                            return
+                        }
+                        if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], ft) && val_r.depth > p_wdepth {
+                            self->#fail(s.pos, "cannot store arena-local value into outer pointer field without 'keep'")
+                            return
+                        }
+                    }
+                }
+            }
+            ast.AssignTarget.Index(ix) => {
+                if ix.name.eq("_") {
+                    self->#fail(s.pos, "cannot assign to '_'")
+                    return
+                }
+                let vi = self->lookup_var(ix.name) else {
+                    self->#fail(s.pos, "undefined variable '#{ix.name}'")
+                    return
+                }
+                let v: VarInfo = self->vars[vi]
+                if !v.typ.is_slice || !v.typ.is_mut {
+                    self->#fail(s.pos, "cannot assign element of non-mutable slice")
+                    return
+                }
+                let i64_t: Type = value_type(self->i64_id)
+                let idx_r: ExprRes = self->#check_operand(ix.index, true, i64_t)
+                if self->has_err { return }
+                if !type_equal(type_underlying(self->types[0:self->type_cnt], idx_r.typ), i64_t) {
+                    self->#fail(ast.expr_pos(*ix.index), "slice index must be i64")
+                    return
+                }
+                let elem_t: Type = value_type(v.typ.type_id)
+                let val_r: ExprRes = self->#check_expr_expected(s.value, true, elem_t)
+                if self->has_err { return }
+                if !type_compatible(self->types[0:self->type_cnt], val_r.typ, elem_t) {
+                    self->#fail(s.pos, "slice element assignment type mismatch")
+                    return
+                }
+                if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > v.write_depth {
+                    self->#fail(s.pos, "cannot store arena-local value into outer slice without 'keep'")
+                    return
+                }
+            }
+            ast.AssignTarget.Deref(de) => {
+                let pt_r: ExprRes = self->#check_expr(de)
+                if self->has_err { return }
+                if !pt_r.typ.is_ptr || !pt_r.typ.is_mut {
+                    self->#fail(s.pos, "cannot assign through non-mutable pointer")
+                    return
+                }
+                let du: i64 = underlying_id(self->types[0:self->type_cnt], pt_r.typ.type_id)
+                if self->types[du].is_opaque && !self->is_internal_type(self->types[du]) {
+                    self->#fail(s.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' outside module '#{self->types[du].module_name}'")
+                    return
+                }
+                let target_t: Type = value_type(pt_r.typ.type_id)
+                let val_r: ExprRes = self->#check_expr_expected(s.value, true, target_t)
+                if self->has_err { return }
+                if !type_compatible(self->types[0:self->type_cnt], val_r.typ, target_t) {
+                    self->#fail(s.pos, "assignment type mismatch")
+                    return
+                }
+                if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], target_t) && val_r.depth > pt_r.write_depth {
+                    self->#fail(s.pos, "cannot store arena-local value into outer pointer without 'keep'")
+                    return
+                }
+            }
+            ast.AssignTarget.Var(parts) => {
+                let root: text = parts[0]
+                if root.eq("_") {
+                    self->#fail(s.pos, "cannot assign to '_'")
+                    return
+                }
+                let vi = self->lookup_var(root) else {
+                    self->#fail(s.pos, "undefined variable '#{root}'")
+                    return
+                }
+                let v: VarInfo = self->vars[vi]
+                if !v.is_mut {
+                    self->#fail(s.pos, "cannot assign to immutable variable '#{root}'")
+                    return
+                }
+                let mut cur_t: Type = v.typ
+                for pi in 1..<parts.len() {
+                    let fname: text = parts[pi]
+                    let u: i64 = underlying_id(self->types[0:self->type_cnt], cur_t.type_id)
+                    if cur_t.is_ptr || cur_t.is_slice || self->types[u].kind != TypeKind.Struct {
+                        self->#fail(s.pos, "target has no field")
+                        return
+                    }
+                    if (self->types[u].is_opaque || self->types[u].is_sealed) && !self->is_internal_type(self->types[u]) {
+                        self->#fail(s.pos, "cannot assign field '#{fname}' of opaque or sealed struct '#{self->types[u].name}' outside module '#{self->types[u].module_name}'")
+                        return
+                    }
+                    let fidx = find_field(self->types[u], fname) else {
+                        self->#fail(s.pos, "struct has no such field")
+                        return
+                    }
+                    cur_t = self->types[u].fields[fidx].typ
+                }
+                let val_r: ExprRes = self->#check_expr_expected(s.value, true, cur_t)
+                if self->has_err { return }
+                if !type_compatible(self->types[0:self->type_cnt], val_r.typ, cur_t) {
+                    self->#fail(s.pos, "assignment type mismatch for '#{root}': got #{type_str(self->types[0:self->type_cnt], val_r.typ)}, want #{type_str(self->types[0:self->type_cnt], cur_t)}")
+                    return
+                }
+                if type_contains_arena_ref(self->types[0:self->type_cnt], cur_t) {
+                    if self->judges_arena() && val_r.depth > v.decl_depth {
+                        self->#fail(s.pos, "cannot assign arena-local value to outer variable '#{root}' without 'keep'")
+                        return
+                    }
+                    if val_r.depth > v.val_depth || val_r.write_depth < v.write_depth {
+                        let mut nvd: i64 = v.val_depth
+                        if val_r.depth > nvd { nvd = val_r.depth }
+                        let mut nwd: i64 = v.write_depth
+                        if val_r.write_depth < nwd { nwd = val_r.write_depth }
+                        self->vars[vi] = VarInfo {
+                            name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param, ro_view: v.ro_view,
+                            decl_depth: v.decl_depth, val_depth: nvd, write_depth: nwd, scope_level: v.scope_level,
+                            av: v.av,
+                        }
+                    }
+                }
+            }
+            ast.AssignTarget.Chain(lhs) => {
+                let lr: ExprRes = self->#check_lvalue_expr(lhs)
+                if self->has_err { return }
+                let val_r: ExprRes = self->#check_expr_expected(s.value, true, lr.typ)
+                if self->has_err { return }
+                if !type_compatible(self->types[0:self->type_cnt], val_r.typ, lr.typ) {
+                    self->#fail(s.pos, "assignment type mismatch: got #{type_str(self->types[0:self->type_cnt], val_r.typ)}, want #{type_str(self->types[0:self->type_cnt], lr.typ)}")
+                    return
+                }
+                if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], lr.typ) && val_r.depth > lr.depth {
+                    self->#fail(s.pos, "cannot store arena-local value into outer target without 'keep'")
+                    return
+                }
+            }
+        }
 }

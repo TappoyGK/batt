@@ -13,7 +13,7 @@ struct Parser {
 }
 
 fn make_parser(tokens: token.Token[]) -> Parser
-    requires tokens.len() > 0
+    requires !tokens.is_empty()
     ensures result.pos == 0 && !result.has_err
 {
     return Parser {
@@ -26,7 +26,7 @@ fn make_parser(tokens: token.Token[]) -> Parser
 }
 
 fn Parser.cur() -> token.Token
-    requires self->tokens.len() > 0 && self->pos >= 0
+    requires !self->tokens.is_empty() && self->pos >= 0
 {
     let n: i64 = self->tokens.len()
     if self->pos >= n {
@@ -36,7 +36,7 @@ fn Parser.cur() -> token.Token
 }
 
 fn Parser.peek() -> token.Token
-    requires self->tokens.len() > 0 && self->pos >= 0
+    requires !self->tokens.is_empty() && self->pos >= 0
 {
     let n: i64 = self->tokens.len()
     if self->pos + 1 >= n {
@@ -46,7 +46,7 @@ fn Parser.peek() -> token.Token
 }
 
 fn Parser.peek_at(offset: i64) -> token.Token
-    requires self->tokens.len() > 0 && self->pos >= 0 && offset >= 0
+    requires !self->tokens.is_empty() && self->pos >= 0 && offset >= 0
 {
     let n: i64 = self->tokens.len()
     let idx: i64 = self->pos + offset
@@ -57,7 +57,7 @@ fn Parser.peek_at(offset: i64) -> token.Token
 }
 
 fn Parser.#next() -> token.Token
-    requires self->tokens.len() > 0 && self->pos >= 0
+    requires !self->tokens.is_empty() && self->pos >= 0
     ensures self->pos < self->tokens.len()
 {
     let tok: token.Token = self->cur()
@@ -79,7 +79,7 @@ fn Parser.#fail_expected(pos: diag.Pos, expected: text, got: token.Kind) {
 }
 
 fn Parser.#advance()
-    requires self->tokens.len() > 0 && self->pos >= 0
+    requires !self->tokens.is_empty() && self->pos >= 0
     ensures self->pos < self->tokens.len()
 {
     if self->pos < self->tokens.len() - 1 {
@@ -140,69 +140,46 @@ fn dummy_sig(pos: diag.Pos) -> ast.Signature {
         effect_params: ep,
         pure_params: pp,
         return_type: ast.OptTypeExpr.None,
+        can_be_none: false,
     }
 }
 
 impl fn parse_source(filename: text, src: text) -> ParseSourceResult {
-    match lexer.lex(filename, src) {
-        lexer.LexResult.Err(d) => {
-            return ParseSourceResult.Err(d)
-        }
-        lexer.LexResult.Ok(toks) => {
-            let mut p: Parser = make_parser(toks)
-            let sf: ast.SourceFile = p.#parse_source_file(filename)
-            if p.has_err {
-                return ParseSourceResult.Err(p.err)
-            }
-            return ParseSourceResult.Ok(sf)
-        }
+    let lexer.LexResult.Ok(toks) = lexer.lex(filename, src)?
+    let mut p: Parser = make_parser(toks)
+    let sf: ast.SourceFile = p.#parse_source_file(filename)
+    if p.has_err {
+        return ParseSourceResult.Err(p.err)
     }
+    return ParseSourceResult.Ok(sf)
 }
 
 impl fn parse_header(filename: text, src: text) -> ParseHeaderResult {
-    match lexer.lex(filename, src) {
-        lexer.LexResult.Err(d) => {
-            return ParseHeaderResult.Err(d)
-        }
-        lexer.LexResult.Ok(toks) => {
-            let mut p: Parser = make_parser(toks)
-            let hf: ast.HeaderFile = p.#parse_header_file(filename)
-            if p.has_err {
-                return ParseHeaderResult.Err(p.err)
-            }
-            return ParseHeaderResult.Ok(hf)
-        }
+    let lexer.LexResult.Ok(toks) = lexer.lex(filename, src)?
+    let mut p: Parser = make_parser(toks)
+    let hf: ast.HeaderFile = p.#parse_header_file(filename)
+    if p.has_err {
+        return ParseHeaderResult.Err(p.err)
     }
+    return ParseHeaderResult.Ok(hf)
 }
 
 impl fn parse_platform(filename: text, src: text) -> ParsePlatformResult {
-    match lexer.lex(filename, src) {
-        lexer.LexResult.Err(d) => {
-            return ParsePlatformResult.Err(d)
-        }
-        lexer.LexResult.Ok(toks) => {
-            let mut p: Parser = make_parser(toks)
-            let pf: ast.PlatformFile = p.#parse_platform_file(filename)
-            if p.has_err {
-                return ParsePlatformResult.Err(p.err)
-            }
-            return ParsePlatformResult.Ok(pf)
-        }
+    let lexer.LexResult.Ok(toks) = lexer.lex(filename, src)?
+    let mut p: Parser = make_parser(toks)
+    let pf: ast.PlatformFile = p.#parse_platform_file(filename)
+    if p.has_err {
+        return ParsePlatformResult.Err(p.err)
     }
+    return ParsePlatformResult.Ok(pf)
 }
 
 impl fn parse_effect(filename: text, src: text) -> ParseEffectResult {
-    match lexer.lex(filename, src) {
-        lexer.LexResult.Err(d) => {
-            return ParseEffectResult.Err(d)
-        }
-        lexer.LexResult.Ok(toks) => {
-            let mut p: Parser = make_parser(toks)
-            let ef: ast.EffectFile = p.#parse_effect_file(filename)
-            if p.has_err {
-                return ParseEffectResult.Err(p.err)
-            }
-            return ParseEffectResult.Ok(ef)
-        }
+    let lexer.LexResult.Ok(toks) = lexer.lex(filename, src)?
+    let mut p: Parser = make_parser(toks)
+    let ef: ast.EffectFile = p.#parse_effect_file(filename)
+    if p.has_err {
+        return ParseEffectResult.Err(p.err)
     }
+    return ParseEffectResult.Ok(ef)
 }

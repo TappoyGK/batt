@@ -1,0 +1,3 @@
+impl fn make_box(#v: T) -> Box {
+    return Box { item: v }
+}

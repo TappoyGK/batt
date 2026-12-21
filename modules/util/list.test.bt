@@ -1,0 +1,222 @@
+use list(T = i64) as i64_list
+use list(T = text) as text_list
+use list(T = i64_list.List) as list_list
+
+fn assert_i64_slice_sum(xs: i64[], want: i64) {
+    let mut sum: i64 = 0
+    for x in xs {
+        sum = sum + x
+    }
+    assert sum == want, "sum mismatch: got #{sum}, want #{want}"
+}
+
+test "list: push, grow, drop, slice" {
+    let mut xs: i64_list.List = i64_list.make()
+    xs.#push(10)
+    xs.#push(20)
+    xs.#push(30)
+    assert xs.len() == 3
+    assert_i64_slice_sum(xs.slice(), 60)
+    xs.#drop()
+    assert xs.len() == 2
+    assert_i64_slice_sum(xs.slice(), 30)
+}
+
+test "list: text list" {
+    let mut ts: text_list.List = text_list.make()
+    ts.#push("alpha")
+    ts.#push("beta")
+    let s: text[] = ts.slice()
+    assert s.len() == 2
+    assert s[0].eq("alpha")
+    assert s[1].eq("beta")
+}
+
+smoke "list: allocate and push many elements" {
+    let mut xs: i64_list.List = i64_list.make()
+    for i in 0..<64 {
+        xs.#push(i)
+    }
+    let _ = xs.slice()
+}
+
+test "list: chunked push and pop across chunk boundaries" {
+    let mut xs: i64_list.List = i64_list.make()
+    for i in 0..<40 {
+        xs.#push(i)
+    }
+    assert xs.len() == 40
+    let s: i64[] = xs.slice()
+    assert s.len() == 40
+    assert s[0] == 0 && s[15] == 15 && s[16] == 16 && s[39] == 39
+    for i in 0..<25 {
+        let v: i64 = xs.#pop()
+        assert v == 39 - i
+    }
+    assert xs.len() == 15
+    assert xs.slice()[14] == 14
+    for _ in 0..<15 {
+        xs.#drop()
+    }
+    assert xs.len() == 0
+    assert xs.slice().is_empty()
+    xs.#push(999)
+    assert xs.len() == 1 && xs.slice()[0] == 999
+}
+
+test "list: many chunks, chunk walk, last, and read-only view" {
+    let mut xs: i64_list.List = i64_list.make()
+    // 16 + 32 + ... + 1024 + 1024 + ...: past the largest chunk size
+    for i in 0..<3000 {
+        xs.#push(i * 3)
+    }
+    let ro: i64_list.List* = new xs
+    assert ro->len() == 3000
+    if let last_p = ro->last() {
+        assert *last_p == 8997
+    } else {
+        assert false, "expected last"
+    }
+    let mut sum: i64 = 0
+    let mut chunks: i64 = 0
+    if let first = ro->first_chunk() {
+        let mut cur: i64_list.Chunk* = first
+        while true {
+            chunks = chunks + 1
+            assert cur->items().len() <= 1024
+            for v in cur->items() {
+                sum = sum + v
+            }
+            let nxt = cur->next() else { break }
+            cur = nxt
+        }
+    }
+    assert sum == 3000 * 2999 * 3 / 2
+    assert chunks == 8
+    let s: i64[] = ro->slice()
+    assert s.len() == 3000
+    for i, v in s {
+        assert v == i * 3
+    }
+}
+
+test "list: push and pop around a chunk boundary" {
+    let mut xs: i64_list.List = i64_list.make()
+    for round in 0..<3 {
+        for i in 0..<17 {
+            xs.#push(round * 100 + i)
+        }
+        assert xs.len() == 17 && xs.slice().len() == 17
+        assert xs.#pop() == round * 100 + 16
+        assert xs.slice().len() == 16
+        let first = xs.first_chunk() else {
+            assert false, "expected a chunk"
+            return
+        }
+        if let _ = first->next() {
+            assert false, "an emptied chunk must not be walked"
+        }
+        for i in 0..<16 {
+            assert xs.#pop() == round * 100 + 15 - i
+        }
+        assert xs.len() == 0 && xs.slice().is_empty()
+        if let _ = xs.last() {
+            assert false, "last() on an emptied list"
+        }
+        if let _ = xs.first_chunk() {
+            assert false, "first_chunk() on an emptied list"
+        }
+    }
+}
+
+test "list: empty list" {
+    let xs: i64_list.List = i64_list.make()
+    assert xs.slice().is_empty()
+    if let _ = xs.last() {
+        assert false, "last() on an empty list"
+    }
+    if let _ = xs.first_chunk() {
+        assert false, "first_chunk() on an empty list"
+    }
+}
+
+test "list: elements holding mutable references across chunks" {
+    let mut ls: list_list.List = list_list.make()
+    for i in 0..<40 {
+        let mut inner: i64_list.List = i64_list.make()
+        inner.#push(i)
+        ls.#push(#inner)
+    }
+    assert ls.len() == 40
+    let mut sum: i64 = 0
+    if let first = ls.first_chunk() {
+        let mut cur: list_list.Chunk* = first
+        while true {
+            for it* in cur->items() {
+                let v = it->last() else { continue }
+                sum = sum + *v
+            }
+            let nxt = cur->next() else { break }
+            cur = nxt
+        }
+    }
+    assert sum == 780
+    let mut popped: i64_list.List = ls.#pop()
+    popped.#push(7)
+    assert popped.len() == 2
+    assert ls.len() == 39
+}
+
+fn build_in_arena(n: i64, pops: i64) -> i64_list.List {
+    arena {
+        let mut xs: i64_list.List = i64_list.make()
+        for i in 0..<n {
+            xs.#push(i)
+        }
+        for _ in 0..<pops {
+            xs.#drop()
+        }
+        return keep xs
+    }
+}
+
+test "list: keep a list out of an arena, then push and pop" {
+    // Several chunks; one emptied chunk after the tail; an emptied list.
+    for pops in new [0, 184, 200] {
+        let mut xs: i64_list.List = build_in_arena(200, pops)
+        let left: i64 = 200 - pops
+        assert xs.len() == left
+        for i in 0..<100 {
+            xs.#push(left + i)
+        }
+        let s: i64[] = xs.slice()
+        assert s.len() == left + 100
+        for i, v in s {
+            assert v == i
+        }
+        for i in 0..<s.len() {
+            assert xs.#pop() == s.len() - 1 - i
+        }
+        assert xs.len() == 0
+    }
+}
+
+test "list: slice is a copy taken at the call, whatever the length" {
+    for n in new [1, 2, 15, 16, 17, 20, 48, 49, 200] {
+        let mut xs: i64_list.List = i64_list.make()
+        for i in 0..<n {
+            xs.#push(i)
+        }
+        let s: i64[] = xs.slice()
+        xs.#push(-1)
+        assert s.len() == n, "a push shows in the slice of #{n}"
+        xs.#drop()
+        xs.#drop()
+        assert s.len() == n, "a drop shows in the slice of #{n}"
+        xs.#push(-2)
+        for i, v in s {
+            assert v == i, "a replaced element shows in the slice of #{n}"
+        }
+        assert xs.slice()[n - 1] == -2
+    }
+}

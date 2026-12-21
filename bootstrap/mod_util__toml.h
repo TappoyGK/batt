@@ -41,6 +41,10 @@ struct batt_m_util__toml_Entry {
     batt_m_util__toml_Value value;
     int64_t line;
 };
+BATT_DEFINE_SLICE_OPS(m_util__toml_Entry, batt_m_util__toml_Entry)
+BATT_DEFINE_SLICE_OPS(m_util__toml_Document, batt_m_util__toml_Document)
+BATT_DEFINE_SLICE_OPS(m_util__toml_Value, batt_m_util__toml_Value)
+BATT_DEFINE_SLICE_OPS(m_util__toml_ParseResult, batt_m_util__toml_ParseResult)
 
 extern batt_m_util__toml_ParseResult batt_m_util__toml_parse(batt_arena *arena, batt_text filename, batt_text content);
 

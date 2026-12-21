@@ -11,7 +11,7 @@ batt_m_util__diag_Diag batt_m_util__diag_make(batt_arena *, batt_m_util__diag_Po
 }
 
 batt_text batt_m_util__diag_format(batt_arena *arena, batt_m_util__diag_Diag d) {
-    if (batt_text_len(d.pos.file) == INT64_C(0)) {
+    if (batt_text_is_empty(d.pos.file)) {
         return d.message;
     }
     if ((d.pos.line > INT64_C(0)) && (d.pos.col > INT64_C(0))) {

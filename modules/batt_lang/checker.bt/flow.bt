@@ -1,0 +1,937 @@
+use ast
+use util.diag
+use token
+
+// Use analysis for '#' (issue #78 §3-§4).
+//
+// After a function body type-checks, it is walked once more in analysis mode
+// (Checker.an_on). Every value carries an abstract value: for each path inside the
+// value (struct fields, enum variants) the set of origins its writable reference may
+// come from. Origins are the parameters and 'self' declared with '#'; their ids are
+// 0..an_origin_cnt-1. Larger ids are regions allocated in the body ('new').
+//
+// - Locals are tracked separately, per field and per variant payload. Binding copies
+//   the origins; assigning to a local replaces them.
+// - Slice elements and pointer targets are merged per region (an_contents).
+// - Writing through a reference, passing it with '#', or returning / storing it in a
+//   writable form uses the origins of that reference.
+// - Branches merge only the arms that can reach the join; loops iterate until the
+//   candidates stop growing. Condition values are never evaluated.
+
+struct AEntry {
+    path: text[], // field / variant names; a trailing "*" matches any suffix
+    prov: i64[], // sorted origin / region ids
+}
+
+struct AProv {
+    ids: i64[],
+}
+
+struct AVal {
+    es: AEntry[],
+}
+
+struct AState {
+    reach: bool,
+    vars: AVal[],
+    contents: AProv[],
+}
+
+struct ALoop {
+    has_brk: bool,
+    brk: AState,
+    has_cont: bool,
+    cont: AState,
+}
+
+fn no_av() -> AEntry[] {
+    return new []
+}
+
+fn prov_union(a: i64[], b: i64[]) -> i64[] {
+    if a.is_empty() {
+        return b
+    }
+    if b.is_empty() {
+        return a
+    }
+    let out: mut i64[] = new [; a.len() + b.len()]
+    let mut i: i64 = 0
+    let mut j: i64 = 0
+    while i < a.len() || j < b.len() {
+        if j >= b.len() || (i < a.len() && a[i] < b[j]) {
+            out.#push(a[i])
+            i = i + 1
+        } else if i >= a.len() || b[j] < a[i] {
+            out.#push(b[j])
+            j = j + 1
+        } else {
+            out.#push(a[i])
+            i = i + 1
+            j = j + 1
+        }
+    }
+    return out
+}
+
+fn prov_one(id: i64) -> i64[] {
+    return new [id]
+}
+
+fn prov_eq(a: i64[], b: i64[]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i, x in a {
+        if x != b[i] {
+            return false
+        }
+    }
+    return true
+}
+
+fn path_eq(a: text[], b: text[]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i, x in a {
+        if !x.eq(b[i]) {
+            return false
+        }
+    }
+    return true
+}
+
+fn path_has_prefix(p: text[], pre: text[]) -> bool {
+    if p.len() < pre.len() {
+        return false
+    }
+    for i, x in pre {
+        if !x.eq(p[i]) {
+            return false
+        }
+    }
+    return true
+}
+
+fn path_cons(name: text, rest: text[]) -> text[] {
+    let out: mut text[] = new [; rest.len() + 1]
+    out.#push(name)
+    for x in rest {
+        out.#push(x)
+    }
+    return out
+}
+
+fn path_concat(a: text[], b: text[]) -> text[] {
+    let out: mut text[] = new [; a.len() + b.len()]
+    for x in a {
+        out.#push(x)
+    }
+    for x in b {
+        out.#push(x)
+    }
+    return out
+}
+
+fn wild_path() -> text[] {
+    return new ["*"]
+}
+
+fn is_wild(p: text[]) -> bool {
+    return p.len() == 1 && p[0].eq("*")
+}
+
+// Adds (path, prov) to av, merging with an entry of the same path.
+fn av_add(av: AEntry[], path: text[], prov: i64[]) -> AEntry[] {
+    if prov.is_empty() {
+        return av
+    }
+    let out: mut AEntry[] = new [; av.len() + 1]
+    let mut merged: bool = false
+    for e in av {
+        if !merged && path_eq(e.path, path) {
+            out.#push(AEntry { path: e.path, prov: prov_union(e.prov, prov) })
+            merged = true
+        } else {
+            out.#push(e)
+        }
+    }
+    if !merged {
+        out.#push(AEntry { path: path, prov: prov })
+    }
+    return out
+}
+
+fn av_join(a: AEntry[], b: AEntry[]) -> AEntry[] {
+    let mut out: AEntry[] = a
+    for e in b {
+        out = av_add(out, e.path, e.prov)
+    }
+    return out
+}
+
+fn av_eq(a: AEntry[], b: AEntry[]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for e in a {
+        let mut found: bool = false
+        for f in b {
+            if path_eq(e.path, f.path) {
+                if !prov_eq(e.prov, f.prov) {
+                    return false
+                }
+                found = true
+                break
+            }
+        }
+        if !found {
+            return false
+        }
+    }
+    return true
+}
+
+// The value of field / variant 'name' inside av.
+fn av_select(av: AEntry[], name: text) -> AEntry[] {
+    let mut out: AEntry[] = new []
+    for e in av {
+        if is_wild(e.path) {
+            out = av_add(out, e.path, e.prov)
+        } else if e.path.len() >= 1 && e.path[0].eq(name) {
+            out = av_add(out, e.path[1:], e.prov)
+        }
+    }
+    return out
+}
+
+fn av_prefix(name: text, av: AEntry[]) -> AEntry[] {
+    let mut out: AEntry[] = new []
+    for e in av {
+        out = av_add(out, path_cons(name, e.path), e.prov)
+    }
+    return out
+}
+
+// Every origin anywhere in the value.
+fn av_all(av: AEntry[]) -> i64[] {
+    let mut out: i64[] = new []
+    for e in av {
+        out = prov_union(out, e.prov)
+    }
+    return out
+}
+
+// Replaces the part of av at 'path' (a local field chain) with nv.
+fn av_set_path(av: AEntry[], path: text[], nv: AEntry[]) -> AEntry[] {
+    let mut out: AEntry[] = new []
+    for e in av {
+        if is_wild(e.path) || !path_has_prefix(e.path, path) {
+            out = av_add(out, e.path, e.prov)
+        }
+    }
+    for e in nv {
+        out = av_add(out, path_concat(path, e.path), e.prov)
+    }
+    return out
+}
+
+fn Checker.type_at_path(t: Type, path: text[]) -> Type {
+    let mut cur: Type = t
+    for seg in path {
+        if seg.eq("*") || cur.is_ptr || cur.is_slice || cur.type_id < 0 {
+            return cur
+        }
+        let u: i64 = underlying_id(self->types[0:self->type_cnt], cur.type_id)
+        let nt: NamedType = self->types[u]
+        if nt.kind == TypeKind.Struct {
+            let fidx = find_field(nt, seg) else { return cur }
+            cur = nt.fields[fidx].typ
+        } else if nt.kind == TypeKind.TaggedEnum {
+            let vidx = find_variant(nt, seg) else { return cur }
+            cur = nt.variants[vidx].payload
+        } else {
+            return cur
+        }
+    }
+    return cur
+}
+
+// Keeps only the parts of av that are writable in type t. A wildcard entry ("any
+// part of the value") is spelled out as one entry per field / payload that holds
+// a mutable reference, so that assigning one part later replaces its origins.
+fn Checker.av_strip(av: AEntry[], t: Type) -> AEntry[] {
+    let mut out: AEntry[] = new []
+    for e in av {
+        if is_wild(e.path) {
+            out = av_join(out, self->av_expand(t, e.prov, new []))
+            continue
+        }
+        let pt: Type = self->type_at_path(t, e.path)
+        if type_contains_mut_ref(self->types[0:self->type_cnt], pt) {
+            out = av_add(out, e.path, e.prov)
+        }
+    }
+    return out
+}
+
+// One entry (prefix + path, prov) for each part of a value of type t that holds
+// a mutable reference. A value cannot contain itself (check_value_cycles), so the
+// recursion ends without a depth limit.
+fn Checker.av_expand(t: Type, prov: i64[], prefix: text[]) -> AEntry[] {
+    if !type_contains_mut_ref(self->types[0:self->type_cnt], t) {
+        return no_av()
+    }
+    if t.is_ptr || t.is_slice || t.type_id < 0 {
+        return new [AEntry { path: prefix, prov: prov }]
+    }
+    let u: i64 = underlying_id(self->types[0:self->type_cnt], t.type_id)
+    let nt: NamedType = self->types[u]
+    let mut out: AEntry[] = new []
+    if nt.kind == TypeKind.Struct {
+        for f in nt.fields {
+            out = av_join(out, self->av_expand(f.typ, prov, path_concat(prefix, new [f.name])))
+        }
+    }
+    if nt.kind == TypeKind.TaggedEnum {
+        for v in nt.variants {
+            if v.has_payload {
+                out = av_join(out, self->av_expand(v.payload, prov, path_concat(prefix, new [v.name])))
+            }
+        }
+    }
+    if out.is_empty() {
+        // Not split any further (e.g. a type argument only assumed to hold one).
+        return new [AEntry { path: prefix, prov: prov }]
+    }
+    return out
+}
+
+fn Checker.an_contents_of(prov: i64[]) -> i64[] {
+    let mut out: i64[] = new []
+    for id in prov {
+        if id >= 0 && id < self->an_contents.len() {
+            out = prov_union(out, self->an_contents[id].ids)
+        }
+    }
+    return out
+}
+
+// The origins of the reference held by av itself (not of what it contains).
+fn av_ref(av: AEntry[]) -> i64[] {
+    let mut out: i64[] = new []
+    for e in av {
+        if e.path.is_empty() || is_wild(e.path) {
+            out = prov_union(out, e.prov)
+        }
+    }
+    return out
+}
+
+// A value read through a reference with origins 'prov'.
+fn Checker.#an_mark(id: i64) {
+    if id >= 0 && id < self->an_origin_cnt {
+        self->an_used[id] = true
+    }
+}
+
+fn Checker.#an_write_through(prov: i64[]) {
+    for id in prov {
+        self->#an_mark(id)
+    }
+}
+
+// The reference leaves the function in a writable form: its origins and everything
+// reachable from the regions it points to are used.
+fn Checker.#an_escape(prov: i64[]) {
+    let seen: mut bool[] = new [false; self->an_contents.len()]
+    let mut work: i64[] = prov
+    while !work.is_empty() {
+        let mut next: i64[] = new []
+        for id in work {
+            if id < 0 || id >= seen.len() || seen[id] {
+                continue
+            }
+            seen[id] = true
+            self->#an_mark(id)
+            next = prov_union(next, self->an_contents[id].ids)
+        }
+        work = next
+    }
+}
+
+fn Checker.#an_store(base: i64[], val: i64[]) {
+    self->#an_write_through(base)
+    if val.is_empty() {
+        return
+    }
+    for id in base {
+        if id >= 0 && id < self->an_contents.len() {
+            self->an_contents[id] = AProv { ids: prov_union(self->an_contents[id].ids, val) }
+            if id < self->an_origin_cnt {
+                self->#an_escape(val)
+            }
+        }
+    }
+}
+
+// Region id for an allocation site, stable across loop iterations.
+fn Checker.#an_region(pos: diag.Pos) -> i64 {
+    let key: text = "#{pos.file}:#{pos.line}:#{pos.col}"
+    for i, k in self->an_site_keys {
+        if k.eq(key) {
+            return self->an_origin_cnt + i
+        }
+    }
+    let id: i64 = self->an_contents.len()
+    let keys: mut text[] = new [; self->an_site_keys.len() + 1]
+    for k in self->an_site_keys {
+        keys.#push(k)
+    }
+    keys.#push(key)
+    self->an_site_keys = keys
+    let cs: mut AProv[] = new [; id + 1]
+    for c in self->an_contents {
+        cs.#push(c)
+    }
+    cs.#push(AProv { ids: new [] })
+    self->an_contents = cs
+    return id
+}
+
+fn Checker.#an_alloc(pos: diag.Pos, inner: AEntry[]) -> AEntry[] {
+    let id: i64 = self->#an_region(pos)
+    let all: i64[] = av_all(inner)
+    if !all.is_empty() {
+        self->an_contents[id] = AProv { ids: prov_union(self->an_contents[id].ids, all) }
+    }
+    return new [AEntry { path: new [], prov: prov_one(id) }]
+}
+
+fn copy_contents(c: AProv[]) -> mut AProv[] {
+    let out: mut AProv[] = new [; c.len()]
+    for x in c {
+        out.#push(x)
+    }
+    return out
+}
+
+fn Checker.an_snapshot() -> AState {
+    let vs: mut AVal[] = new [; self->var_cnt]
+    for i in 0..<self->var_cnt {
+        vs.#push(AVal { es: self->vars[i].av })
+    }
+    return AState { reach: self->an_reach, vars: vs, contents: copy_contents(self->an_contents) }
+}
+
+fn Checker.#an_restore(st: AState) {
+    self->an_reach = st.reach
+    let n: i64 = st.vars.len()
+    for i in 0..<self->var_cnt {
+        if i < n {
+            let v: VarInfo = self->vars[i]
+            self->vars[i] = VarInfo {
+                name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param, ro_view: v.ro_view,
+                decl_depth: v.decl_depth, val_depth: v.val_depth, write_depth: v.write_depth,
+                scope_level: v.scope_level, av: st.vars[i].es,
+            }
+        }
+    }
+    if !st.reach {
+        return
+    }
+    // Regions allocated after the snapshot keep their ids (they start empty again).
+    let mut cn: i64 = self->an_contents.len()
+    if st.contents.len() > cn {
+        cn = st.contents.len()
+    }
+    let cs: mut AProv[] = new [; cn]
+    for i in 0..<cn {
+        if i < st.contents.len() {
+            cs.#push(st.contents[i])
+        } else {
+            cs.#push(AProv { ids: new [] })
+        }
+    }
+    self->an_contents = cs
+}
+
+fn join_contents(a: AProv[], b: AProv[]) -> AProv[] {
+    let mut n: i64 = a.len()
+    if b.len() > n {
+        n = b.len()
+    }
+    let out: mut AProv[] = new [; n]
+    for i in 0..<n {
+        let mut ids: i64[] = new []
+        if i < a.len() {
+            ids = a[i].ids
+        }
+        if i < b.len() {
+            ids = prov_union(ids, b[i].ids)
+        }
+        out.#push(AProv { ids: ids })
+    }
+    return out
+}
+
+fn an_join(a: AState, b: AState) -> AState {
+    if !a.reach {
+        return AState { reach: b.reach, vars: b.vars, contents: join_contents(a.contents, b.contents) }
+    }
+    if !b.reach {
+        return AState { reach: a.reach, vars: a.vars, contents: join_contents(a.contents, b.contents) }
+    }
+    let mut n: i64 = a.vars.len()
+    if b.vars.len() < n {
+        n = b.vars.len()
+    }
+    let vs: mut AVal[] = new [; n]
+    for i in 0..<n {
+        vs.#push(AVal { es: av_join(a.vars[i].es, b.vars[i].es) })
+    }
+    return AState { reach: true, vars: vs, contents: join_contents(a.contents, b.contents) }
+}
+
+fn an_state_eq(a: AState, b: AState) -> bool {
+    if a.reach != b.reach || a.vars.len() != b.vars.len() || a.contents.len() != b.contents.len() {
+        return false
+    }
+    for i, v in a.vars {
+        if !av_eq(v.es, b.vars[i].es) {
+            return false
+        }
+    }
+    for i, c in a.contents {
+        if !prov_eq(c.ids, b.contents[i].ids) {
+            return false
+        }
+    }
+    return true
+}
+
+fn unreachable_state() -> AState {
+    return AState { reach: false, vars: new [], contents: new [] }
+}
+
+// Sets the abstract value of a local variable.
+fn Checker.#an_set_var(vi: i64, av: AEntry[]) {
+    let v: VarInfo = self->vars[vi]
+    self->vars[vi] = VarInfo {
+        name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param, ro_view: v.ro_view,
+        decl_depth: v.decl_depth, val_depth: v.val_depth, write_depth: v.write_depth,
+        scope_level: v.scope_level, av: av,
+    }
+}
+
+// Sets the abstract value of the most recently declared variable 'name'.
+fn Checker.#an_bind(name: text, av: AEntry[]) {
+    if !self->an_on || name.eq("_") {
+        return
+    }
+    if let vi = self->lookup_var(name) {
+        self->#an_set_var(vi, self->av_strip(av, self->vars[vi].typ))
+    }
+}
+
+fn Checker.#an_return(av: AEntry[], t: Type) {
+    if !self->an_on {
+        return
+    }
+    self->#an_escape(av_all(self->av_strip(av, t)))
+}
+
+fn is_upper_name(name: text) -> bool {
+    if name.is_empty() {
+        return false
+    }
+    let c: u8 = name.byte(0)
+    return c >= 'A' && c <= 'Z'
+}
+
+// Abstract value of an expression, from the current analysis state. Purely syntactic:
+// the declared types at bindings and returns decide what stays writable (av_strip).
+fn Checker.#an_eval(e: ast.Expr*) -> AEntry[] {
+    match *e {
+        ast.Expr.Ident(id) => {
+            if let vi = self->lookup_var(id.name) {
+                return self->vars[vi].av
+            }
+            return no_av()
+        }
+        ast.Expr.SelfExpr(_) => {
+            if self->an_self_origin >= 0 {
+                return new [AEntry { path: new [], prov: prov_one(self->an_self_origin) }]
+            }
+            return no_av()
+        }
+        ast.Expr.Paren(x) => { return self->#an_eval(x.expr) }
+        ast.Expr.Keep(x) => { return self->#an_eval(x.expr) }
+        ast.Expr.OrElse(x) => { return av_join(self->#an_eval(x.expr), self->#an_eval(x.fallback)) }
+        ast.Expr.Deref(x) => { return self->an_read(av_ref(self->#an_eval(x.expr))) }
+        ast.Expr.Index(x) => { return self->an_read(av_ref(self->#an_eval(x.x))) }
+        ast.Expr.Slice(x) => { return self->#an_eval(x.x) }
+        ast.Expr.Unary(x) => {
+            if x.op == token.Kind.Amp {
+                let r: i64[] = self->#an_place_ref(x.expr)
+                if r.is_empty() {
+                    return no_av()
+                }
+                return new [AEntry { path: new [], prov: r }]
+            }
+            return no_av()
+        }
+        ast.Expr.Selector(s) => {
+            if s.arrow {
+                return self->an_read(av_ref(self->#an_eval(s.x)))
+            }
+            return av_select(self->#an_eval(s.x), s.name)
+        }
+        ast.Expr.StructLit(sl) => {
+            let mut out: AEntry[] = new []
+            for fi in sl.fields {
+                out = av_join(out, av_prefix(fi.name, self->#an_eval(fi.value)))
+            }
+            return out
+        }
+        ast.Expr.New(x) => {
+            return self->#an_alloc(x.pos, self->#an_eval(x.expr))
+        }
+        ast.Expr.NewSlice(x) => {
+            let mut inner: AEntry[] = new []
+            for el* in x.elems {
+                inner = av_join(inner, self->#an_eval(el))
+            }
+            if let ast.OptExpr.Some(iv) = x.init {
+                inner = av_join(inner, self->#an_eval(iv))
+            }
+            return self->#an_alloc(x.pos, inner)
+        }
+        ast.Expr.Call(c) => {
+            // Variant construction 'E.V(x)' / 'm.E.V(x)': the payload keeps its origins.
+            if let ast.Expr.Selector(cs) = *c.callee {
+                if !cs.arrow && !cs.mutate && is_upper_name(cs.name) && c.pure_args.len() == 1 && !c.has_semi {
+                    let mut is_var_recv: bool = false
+                    if let ast.Expr.Ident(rid) = *cs.x {
+                        if let _ = self->lookup_var(rid.name) {
+                            is_var_recv = true
+                        }
+                    }
+                    if !is_var_recv {
+                        return av_prefix(cs.name, self->#an_eval(c.pure_args[0].expr))
+                    }
+                }
+            }
+            return no_av()
+        }
+        _ => { return no_av() }
+    }
+}
+
+// What is read through a reference with origins 'prov' (element, field, target).
+fn Checker.an_read(prov: i64[]) -> AEntry[] {
+    let c: i64[] = self->an_contents_of(prov)
+    if c.is_empty() {
+        return no_av()
+    }
+    return new [AEntry { path: wild_path(), prov: c }]
+}
+
+// Origins of the region a place expression lives in (for '&', pointer bindings and
+// writes). A place inside a local value has no origin: it is the local storage.
+fn Checker.#an_place_ref(e: ast.Expr*) -> i64[] {
+    match *e {
+        ast.Expr.Paren(x) => { return self->#an_place_ref(x.expr) }
+        ast.Expr.Deref(x) => { return av_ref(self->#an_eval(x.expr)) }
+        ast.Expr.Index(x) => { return av_ref(self->#an_eval(x.x)) }
+        ast.Expr.Selector(s) => {
+            if s.arrow {
+                return av_ref(self->#an_eval(s.x))
+            }
+            return self->#an_place_ref(s.x)
+        }
+        _ => { return new [] }
+    }
+}
+
+// Abstract value bound by a pattern 'V(x)' / 'V(x*)' on target.
+fn Checker.#an_pat_av(target: ast.Expr*, variant: text, is_ptr: bool) -> AEntry[] {
+    if is_ptr {
+        let r: i64[] = self->#an_place_ref(target)
+        if r.is_empty() {
+            return no_av()
+        }
+        return new [AEntry { path: new [], prov: r }]
+    }
+    if variant.is_empty() {
+        return self->#an_eval(target)
+    }
+    return av_select(self->#an_eval(target), variant)
+}
+
+fn Checker.an_ret_type() -> Type {
+    if self->in_anon_fn {
+        return self->anon_sig.return_type
+    }
+    if self->cur_func_id >= 0 {
+        return self->funcs[self->cur_func_id].sig.return_type
+    }
+    return void_type()
+}
+
+fn Checker.#an_assign(s: ast.AssignStmt) {
+    let val: i64[] = av_all(self->#an_eval(s.value))
+    match s.target {
+        ast.AssignTarget.Var(names) => {
+            let vi = self->lookup_var(names[0]) else { return }
+            let v: VarInfo = self->vars[vi]
+            let path: text[] = names[1:]
+            let pt: Type = self->type_at_path(v.typ, path)
+            let nv: AEntry[] = self->av_strip(self->#an_eval(s.value), pt)
+            self->#an_set_var(vi, av_set_path(v.av, path, nv))
+        }
+        ast.AssignTarget.Deref(e) => {
+            self->#an_store(av_ref(self->#an_eval(e)), val)
+        }
+        ast.AssignTarget.Index(ix) => {
+            let vi = self->lookup_var(ix.name) else { return }
+            self->#an_store(av_ref(self->vars[vi].av), val)
+        }
+        ast.AssignTarget.PtrField(pf) => {
+            let mut base: AEntry[] = no_av()
+            if pf.ptr_name.eq("self") {
+                if self->an_self_origin >= 0 {
+                    base = new [AEntry { path: new [], prov: prov_one(self->an_self_origin) }]
+                }
+            } else if let vi = self->lookup_var(pf.ptr_name) {
+                base = self->vars[vi].av
+            }
+            let target: i64[] = av_ref(base)
+            match pf.index {
+                ast.OptExpr.Some(_) => {
+                    // 'p->f[i] = v': the slice 'f' is read through p.
+                    self->#an_store(av_ref(self->an_read(target)), val)
+                }
+                ast.OptExpr.None => {
+                    self->#an_store(target, val)
+                }
+            }
+        }
+        ast.AssignTarget.Chain(lhs) => {
+            self->#an_store(self->#an_place_ref(lhs), val)
+        }
+    }
+}
+
+// Runs the use analysis on a body whose parameters are already declared, then
+// reports the first '#' that is never used.
+fn Checker.#an_report(names: text[], poss: diag.Pos[], is_value: bool[], self_name: text, self_pos: diag.Pos) {
+    for i in 0..<self->an_origin_cnt {
+        if self->an_used[i] {
+            continue
+        }
+        if i == self->an_self_origin {
+            self->#fail(self_pos, "'#' on method '#{self_name}' is never used: it does not write through 'self', pass it with '#', or return / store it as a writable reference (declare it without '#')")
+            return
+        }
+        if i < names.len() {
+            let mut hint: text = ""
+            if is_value[i] {
+                hint = "; if the body only needs a copy, read the fields it uses instead of copying '#{names[i]}'"
+            }
+            self->#fail(poss[i], "'#' on parameter '#{names[i]}' is never used: the body does not write through it, pass it with '#', or return / store it as a writable reference (remove '#'#{hint})")
+            return
+        }
+    }
+}
+
+fn Checker.#an_jump(is_cont: bool) {
+    if !self->an_on || self->an_loop_cnt == 0 || !self->an_reach {
+        self->an_reach = false
+        return
+    }
+    let i: i64 = self->an_loop_cnt - 1
+    let lp: ALoop = self->an_loops[i]
+    let st: AState = self->an_snapshot()
+    if is_cont {
+        let mut c: AState = st
+        if lp.has_cont {
+            c = an_join(lp.cont, st)
+        }
+        self->an_loops[i] = ALoop { has_brk: lp.has_brk, brk: lp.brk, has_cont: true, cont: c }
+    } else {
+        let mut b: AState = st
+        if lp.has_brk {
+            b = an_join(lp.brk, st)
+        }
+        self->an_loops[i] = ALoop { has_brk: true, brk: b, has_cont: lp.has_cont, cont: lp.cont }
+    }
+    self->an_reach = false
+}
+
+fn Checker.#an_push_loop() {
+    if self->an_loop_cnt == self->an_loops.len() {
+        let next: mut ALoop[] = new [; self->an_loops.len() * 2 + 4]
+        for x in self->an_loops {
+            next.#push(x)
+        }
+        while next.len() < next.cap() {
+            next.#push(ALoop { has_brk: false, brk: unreachable_state(), has_cont: false, cont: unreachable_state() })
+        }
+        self->an_loops = next
+    }
+    self->an_loops[self->an_loop_cnt] = ALoop { has_brk: false, brk: unreachable_state(), has_cont: false, cont: unreachable_state() }
+    self->an_loop_cnt = self->an_loop_cnt + 1
+}
+
+fn Checker.#an_pop_loop() -> ALoop
+    requires self->an_loop_cnt > 0
+{
+    self->an_loop_cnt = self->an_loop_cnt - 1
+    return self->an_loops[self->an_loop_cnt]
+}
+
+// A loop runs its body zero or more times: iterate until the state at the loop head
+// stops growing, then leave with the head (zero iterations) joined with every 'break'.
+fn Checker.#an_loop(stmt: ast.Stmt) {
+    let mut head: AState = self->an_snapshot()
+    let mut exit: AState = head
+    let mut iter: i64 = 0
+    while iter < 64 {
+        iter = iter + 1
+        self->#an_restore(head)
+        self->#an_push_loop()
+        self->#check_loop_once(stmt)
+        let lp: ALoop = self->#an_pop_loop()
+        if self->has_err {
+            return
+        }
+        let mut next: AState = an_join(head, self->an_snapshot())
+        if lp.has_cont {
+            next = an_join(next, lp.cont)
+        }
+        exit = head
+        if lp.has_brk {
+            exit = an_join(exit, lp.brk)
+        }
+        if an_state_eq(next, head) {
+            break
+        }
+        head = next
+    }
+    self->#an_restore(exit)
+    self->an_reach = true
+}
+
+// Use analysis of one body. Parameters are declared afresh; the type check of the
+// body already succeeded, so the second walk only updates the analysis state.
+fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_mut: bool, self_name: text, self_pos: diag.Pos, stmts: ast.Stmt[]) {
+    let mut cnt: i64 = 0
+    for j, p in pps {
+        if j < sig.pure_hash.len() && sig.pure_hash[j] && !p.name.eq("_") {
+            cnt = cnt + 1
+        }
+    }
+    if self_mut {
+        cnt = cnt + 1
+    }
+    if cnt == 0 {
+        return
+    }
+    let names: mut text[] = new [; cnt]
+    let poss: mut diag.Pos[] = new [; cnt]
+    let is_value: mut bool[] = new [; cnt]
+    let origin_of: mut i64[] = new [-1; pps.len()]
+    for j, p in pps {
+        if j < sig.pure_hash.len() && sig.pure_hash[j] && !p.name.eq("_") {
+            origin_of[j] = names.len()
+            names.#push(p.name)
+            poss.#push(p.pos)
+            let t: Type = sig.pure_params[j]
+            is_value.#push(!t.is_ptr && !t.is_slice)
+        }
+    }
+
+    let saved_vars: mut VarInfo[] = self->vars
+    let saved_var_cnt: i64 = self->var_cnt
+    let saved_scope_level: i64 = self->scope_level
+    let saved_eff_params: mut EffParamInfo[] = self->eff_params
+    let saved_eff_cnt: i64 = self->eff_cnt
+    let saved_loop_depth: i64 = self->loop_depth
+    let saved_arena_depth: i64 = self->arena_depth
+
+    self->vars = new [dummy_var(); 32]
+    self->var_cnt = 0
+    self->scope_level = 0
+    self->eff_params = new [dummy_eff(); 8]
+    self->eff_cnt = 0
+    self->loop_depth = 0
+    self->arena_depth = 0
+
+    self->an_origin_cnt = cnt
+    self->an_self_origin = -1
+    if self_mut {
+        self->an_self_origin = cnt - 1
+    }
+    self->an_used = new [false; cnt]
+    let cs: mut AProv[] = new [; cnt]
+    for i in 0..<cnt {
+        cs.#push(AProv { ids: prov_one(i) })
+    }
+    self->an_contents = cs
+    self->an_site_keys = new []
+    self->an_loops = new []
+    self->an_loop_cnt = 0
+    self->an_reach = true
+
+    self->#push_scope()
+    for i, p in eps {
+        if !p.name.eq("_") && i < sig.effect_params.len() {
+            self->#declare_var(p.pos, VarInfo {
+                name: p.name, typ: sig.effect_params[i], is_mut: false, is_param: true, ro_view: false,
+                decl_depth: 0, val_depth: 0, write_depth: 0, scope_level: 1, av: no_av(),
+            })
+            self->#add_eff_param(p.name, p.pos)
+        }
+    }
+    for j, p in pps {
+        if !p.name.eq("_") {
+            let t: Type = sig.pure_params[j]
+            let mut av: AEntry[] = no_av()
+            if origin_of[j] >= 0 {
+                if t.is_ptr || t.is_slice {
+                    av = new [AEntry { path: new [], prov: prov_one(origin_of[j]) }]
+                } else {
+                    av = self->av_strip(new [AEntry { path: wild_path(), prov: prov_one(origin_of[j]) }], t)
+                }
+            }
+            self->#declare_var(p.pos, VarInfo {
+                name: p.name, typ: t, is_mut: false, is_param: true, ro_view: self->param_ro_view(sig, j),
+                decl_depth: 0, val_depth: 0, write_depth: 0, scope_level: 1, av: av,
+            })
+        }
+    }
+
+    self->an_on = true
+    for st in stmts {
+        self->#check_stmt(st)
+        if self->has_err {
+            break
+        }
+    }
+    self->an_on = false
+    self->#pop_scope()
+
+    self->vars = saved_vars
+    self->var_cnt = saved_var_cnt
+    self->scope_level = saved_scope_level
+    self->eff_params = saved_eff_params
+    self->eff_cnt = saved_eff_cnt
+    self->loop_depth = saved_loop_depth
+    self->arena_depth = saved_arena_depth
+
+    if !self->has_err {
+        self->#an_report(names, poss, is_value, self_name, self_pos)
+    }
+}
