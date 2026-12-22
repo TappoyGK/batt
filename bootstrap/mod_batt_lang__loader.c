@@ -817,19 +817,19 @@ static void batt_m_batt_lang__loader_fn_load_check_instances(batt_arena *arena, 
             }
             batt_m_util__list__T_text_List_push(arena, seen, key);
             batt_slice_m_batt_lang__ast_TypeParamDecl tps = m.header.type_params;
-            int64_t free = INT64_C(0);
+            int64_t free_ = INT64_C(0);
             {
                 batt_slice_m_batt_lang__ast_TypeParamDecl _batt_it_1 = tps;
                 for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
                     batt_m_batt_lang__ast_TypeParamDecl tp = _batt_it_1->ptr[_batt_i_1];
                     if (!tp.unmut) {
-                        free = batt_add_i64(free, INT64_C(1));
+                        free_ = batt_add_i64(free_, INT64_C(1));
                     }
                 }
             }
             int64_t combos = INT64_C(1);
             {
-                int64_t _batt_e_2 = free;
+                int64_t _batt_e_2 = free_;
                 for (int64_t _batt_i_2 = INT64_C(0); _batt_i_2 < _batt_e_2; _batt_i_2++) {
                     combos = batt_mul_i64(combos, INT64_C(2));
                 }

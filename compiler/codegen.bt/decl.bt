@@ -688,7 +688,7 @@ fn Emitter.emit_new_keep_helpers(#b: mut sb.StrBuf*) {
                     """)
                 for f in nt.fields {
                     let fkey: text = type_helper_key(self->prog.types, f.typ)
-                    b->#push_line("        .#{f.name} = _batt_keep_#{fkey}(arena, map, val.#{f.name}),")
+                    b->#push_line("        .#{c_name(f.name)} = _batt_keep_#{fkey}(arena, map, val.#{c_name(f.name)}),")
                 }
                 b->#push_line("    };")
             } else if nt.kind == checker.TypeKind.TaggedEnum {
@@ -707,7 +707,7 @@ fn Emitter.emit_new_keep_helpers(#b: mut sb.StrBuf*) {
                             let pkey: text = type_helper_key(self->prog.types, v.payload)
                             b->#push_line("""
                                     case #{nt.cname}_tag_#{v.name}:
-                                        val.data.#{v.name} = _batt_keep_#{pkey}(arena, map, val.data.#{v.name});
+                                        val.data.#{c_name(v.name)} = _batt_keep_#{pkey}(arena, map, val.data.#{c_name(v.name)});
                                         break;
                                 """)
                         }
@@ -875,7 +875,7 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
                         }
                         b->#push_line("""
                                     BATT_TEXT("#{prefix}#{f.name}: "),
-                                    _batt_inspect_#{fkey}(arena, val.#{f.name}),
+                                    _batt_inspect_#{fkey}(arena, val.#{c_name(f.name)}),
                             """)
                     }
                     b->#push_line("""
@@ -898,7 +898,7 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
                         let pkey: text = type_helper_key(self->prog.types, v.payload)
                         b->#push_line("""
                                 case #{nt.cname}_tag_#{v.name}: {
-                                    const batt_text parts[3] = { BATT_TEXT("#{nt.name}.#{v.name}("), _batt_inspect_#{pkey}(arena, val.data.#{v.name}), BATT_TEXT(")") };
+                                    const batt_text parts[3] = { BATT_TEXT("#{nt.name}.#{v.name}("), _batt_inspect_#{pkey}(arena, val.data.#{c_name(v.name)}), BATT_TEXT(")") };
                                     return batt_text_join(arena, parts, 3);
                                 }
                             """)
@@ -1046,7 +1046,7 @@ fn emit_named_type_group(#b: mut sb.StrBuf*, types: checker.NamedType[], ids: i6
                     if ready {
                         b->#push_line("struct #{nt.cname} {")
                         for f in nt.fields {
-                            b->#push_line("    #{fmt_param_decl(c_resolved_type(types, f.typ), f.name)};")
+                            b->#push_line("    #{fmt_param_decl(c_resolved_type(types, f.typ), c_name(f.name))};")
                         }
                         b->#push_line("};")
                         emitted[tid] = true
@@ -1087,7 +1087,7 @@ fn emit_named_type_group(#b: mut sb.StrBuf*, types: checker.NamedType[], ids: i6
                             b->#push_line("    union {")
                             for v in nt.variants {
                                 if v.has_payload {
-                                    b->#push_line("        #{fmt_param_decl(c_resolved_type(types, v.payload), v.name)};")
+                                    b->#push_line("        #{fmt_param_decl(c_resolved_type(types, v.payload), c_name(v.name))};")
                                 }
                             }
                             b->#push_line("    } data;")
@@ -1154,7 +1154,7 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
                 push_param_decl(#b, ct, pname)
             }
         } else {
-            push_param_decl(#b, ct, p.name)
+            push_param_decl(#b, ct, c_name(p.name))
         }
         count = count + 1
     }
@@ -1171,7 +1171,7 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
                 push_param_decl(#b, ct, pname)
             }
         } else {
-            push_param_decl(#b, ct, p.name)
+            push_param_decl(#b, ct, c_name(p.name))
         }
         count = count + 1
     }
@@ -1195,7 +1195,7 @@ fn format_arg_names(ast_sig: ast.Signature, leading: text) -> text {
             b->#push_text("_batt_unused_#{unused_cnt}")
             unused_cnt = unused_cnt + 1
         } else {
-            b->#push_text(p.name)
+            b->#push_text(c_name(p.name))
         }
         count = count + 1
     }
@@ -1205,7 +1205,7 @@ fn format_arg_names(ast_sig: ast.Signature, leading: text) -> text {
             b->#push_text("_batt_unused_#{unused_cnt}")
             unused_cnt = unused_cnt + 1
         } else {
-            b->#push_text(p.name)
+            b->#push_text(c_name(p.name))
         }
         count = count + 1
     }
@@ -1338,13 +1338,13 @@ fn Emitter.emit_struct_ctor(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     let pb: mut sb.StrBuf* = sb.with_cap(128)
     for i, f in nt.fields {
         if i > 0 { pb->#push_text(", ") }
-        push_param_decl(#pb, c_resolved_type(self->prog.types, f.typ), f.name)
+        push_param_decl(#pb, c_resolved_type(self->prog.types, f.typ), c_name(f.name))
     }
     let params_str: text = pb->to_text()
     let ib: mut sb.StrBuf* = sb.with_cap(128)
     for k, f in nt.fields {
         if k > 0 { ib->#push_text(", ") }
-        ib->#push_text(".#{f.name} = #{f.name}")
+        ib->#push_text(".#{c_name(f.name)} = #{c_name(f.name)}")
     }
     let init_str: text = ib->to_text()
 
@@ -1359,7 +1359,7 @@ fn Emitter.emit_struct_ctor(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     for f in nt.fields {
         if is_refined_type(self->prog.types, f.typ) {
             let rkey: text = self->prog.types[f.typ.type_id].slice_key
-            b->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(#{f.name}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
+            b->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(#{c_name(f.name)}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
         }
     }
     b->#push_line("""
@@ -1376,11 +1376,11 @@ fn Emitter.emit_param_refinements(#b: mut sb.StrBuf*, ast_sig: ast.Signature, si
         if !p.name.eq("_") && is_refined_type(self->prog.types, pt) {
             let rkey: text = self->prog.types[pt.type_id].slice_key
             if at_call_site {
-                b->#push_line("#{indent}_BATT_CONTRACT_AT(_batt_pred_#{rkey}(#{p.name}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
+                b->#push_line("#{indent}_BATT_CONTRACT_AT(_batt_pred_#{rkey}(#{c_name(p.name)}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
             } else {
                 b->#push_line("#ifndef BATT_NO_CONTRACTS")
                 push_line_directive(#b, self->emit_lines, p.pos.file, p.pos.line)
-                b->#push_line("#{indent}_BATT_CONTRACT(_batt_pred_#{rkey}(#{p.name}), \"refinement failed: #{rkey}\");")
+                b->#push_line("#{indent}_BATT_CONTRACT(_batt_pred_#{rkey}(#{c_name(p.name)}), \"refinement failed: #{rkey}\");")
                 b->#push_line("#endif")
             }
         }
