@@ -390,6 +390,10 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
     for d in decls {
         let tid = self->find_local_declared_type(d.name) else { continue }
         let base_id = self->#lookup_type(d.pos, d.base_module, d.base_name) else { return }
+        if refined_base_reaches(self->types[0:self->type_cnt], base_id, tid) {
+            self->#fail(d.pos, "refined type '#{d.name}' is based on itself")
+            return
+        }
         let u: i64 = underlying_id(self->types[0:self->type_cnt], base_id)
         let uk: TypeKind = self->types[u].kind
         if uk == TypeKind.Effect || uk == TypeKind.FnShape || self->types[u].is_opaque {

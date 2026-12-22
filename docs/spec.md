@@ -314,7 +314,7 @@ RefinedTypeDecl = "type" TypeName "=" TypeName "where" Expression .
 ```
 
 - `effect E` はエフェクト型 `E` を宣言する（エフェクトファイル `.effect.bt` のみ）。
-- `type R = Base where Cond` は基底型 `Base` に述語 `Cond` を課した精緻型 `R` を宣言する（エフェクトファイル・ヘッダファイル・ソースファイルで宣言できる）。`Base` は組み込み型、構造体型、列挙型または別の精緻型でなければならない（エフェクト型および `opaque` 型は不可）。`Cond` は `bool` 型の純粋式であり、対象の値自身を専用名 `self`（型 `Base`）で参照できる。
+- `type R = Base where Cond` は基底型 `Base` に述語 `Cond` を課した精緻型 `R` を宣言する（エフェクトファイル・ヘッダファイル・ソースファイルで宣言できる）。`Base` は組み込み型、構造体型、列挙型または別の精緻型でなければならない（エフェクト型および `opaque` 型は不可）。精緻型のもとの型をたどって、その精緻型自身に戻ってはならない。`Cond` は `bool` 型の純粋式であり、対象の値自身を専用名 `self`（型 `Base`）で参照できる。
 
 ```batt
 type LineCount = i64 where self >= 0

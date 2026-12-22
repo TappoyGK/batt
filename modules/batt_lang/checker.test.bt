@@ -3062,3 +3062,37 @@ test "checker: functions and methods of a module matched with its header" {
     expect_names("public method without impl", new [ModSrc { name: "c", h: h, b: "#{f}fn U.f() -> i64 { return self->x }\n#{t_f}" }], main, "c.bt:2: public method 'U.f' declared in header must be marked with 'impl'")
     expect_names("each body is checked", new [ModSrc { name: "c", h: h, b: "#{f}#{u_f}#{t_f}fn T.g() -> i64 { return self->nope }\n" }], main, "c.bt:4: ")
 }
+
+test "a refined type is not based on itself" {
+    let none_mods: ModSrc[] = new []
+    let main_fn: text = "impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n"
+    let a_b: text = "type A = B where self >= 0\n"
+    let b_a: text = "type B = A where self >= 1\n"
+
+    // Line 1 is the platform clause.
+    expect_names("itself", none_mods, "platform sys\ntype A = A where self >= 0\n#{main_fn}", "main.p.bt:2: refined type 'A' is based on itself")
+    expect_names("two", none_mods, "platform sys\n#{a_b}#{b_a}#{main_fn}", "main.p.bt:3: refined type 'B' is based on itself")
+    expect_names("three", none_mods, "platform sys\n#{a_b}type B = C where self >= 1\ntype C = A where self >= 2\n#{main_fn}", "main.p.bt:4: refined type 'C' is based on itself")
+    expect_names("after others", none_mods, "platform sys\ntype N = i64 where self >= 0\ntype M = N where self >= 1\n#{a_b}#{b_a}#{main_fn}", "main.p.bt:5: refined type 'B' is based on itself")
+    expect_names("leads into a cycle", none_mods, "platform sys\ntype D = A where self >= 3\n#{a_b}#{b_a}#{main_fn}", "main.p.bt:4: refined type 'B' is based on itself")
+
+    let main_src: text = "platform sys\nuse shapes\n#{main_fn}"
+    expect_names("header", new [ModSrc { name: "shapes", h: "#{a_b}#{b_a}", b: "" }], main_src, "shapes.h.bt:2: refined type 'B' is based on itself")
+    expect_names("module body", new [ModSrc { name: "shapes", h: "", b: "#{a_b}#{b_a}" }], main_src, "shapes.bt:2: refined type 'B' is based on itself")
+    expect_names("header and body", new [ModSrc { name: "shapes", h: a_b, b: b_a }], main_src, "shapes.bt:1: refined type 'B' is based on itself")
+
+    let effs: loader.LoadedEffect[] = sys_effects()
+    let eff: loader.LoadedEffect = must_parse_effect("shapes", "effect Shapes\n#{a_b}#{b_a}")
+    let no_mods: loader.Module[] = new []
+    let no_embeds: loader.EmbedAsset[] = new []
+    let sf: ast.SourceFile = must_parse_source("main.p.bt", "platform sys\n#{main_fn}")
+    match check_program(sys_platform(), new [effs[0], effs[1], effs[2], effs[3], eff], no_mods, sf, no_embeds) {
+        CheckResult.Ok(_) => { assert false, "effect file: no error" }
+        CheckResult.Err(d) => {
+            let got: text = "#{d.pos.file}:#{d.pos.line}: #{d.message}"
+            assert got.eq("shapes.effect.bt:3: refined type 'B' is based on itself"), "effect file: got '#{got}'"
+        }
+    }
+
+    expect_names("a chain that ends", none_mods, "platform sys\ntype D = C where self >= 3\ntype C = B where self >= 2\n#{b_a}type A = i64 where self >= 0\n#{main_fn}", "ok")
+}
