@@ -1,0 +1,79 @@
+impl fn make() -> TextHashMap {
+    return TextHashMap { entries: new [], buckets: new [] }
+}
+
+impl fn TextHashMap.len() -> i64 {
+    return self->entries.len()
+}
+
+// Always below 1000000007, so the multiplication does not overflow.
+fn hash_text(s: text) -> i64 {
+    let mut h: i64 = 0
+    for b in s {
+        h = (h * 16777619 + b.to_i64() + 1) % 1000000007
+    }
+    return h
+}
+
+// The bucket that holds the key, or the free one where it goes.
+fn TextHashMap.find_bucket(hash: i64, key: text) -> i64
+    requires !self->buckets.is_empty()
+{
+    let mut b: i64 = hash % self->buckets.len()
+    while self->buckets[b] != 0 {
+        let e: Entry* = &self->entries[self->buckets[b] - 1]
+        if e->hash == hash && e->key.eq(key) {
+            return b
+        }
+        b = b + 1
+        if b == self->buckets.len() {
+            b = 0
+        }
+    }
+    return b
+}
+
+fn TextHashMap.#grow() {
+    let mut cap: i64 = 8
+    if !self->entries.is_empty() {
+        cap = self->entries.cap() * 2
+    }
+    let next: mut Entry[] = new [; cap]
+    for e in self->entries {
+        next.#push(e)
+    }
+    self->entries = next
+    self->buckets = new [0; cap * 2]
+    for i, e in next {
+        self->buckets[self->find_bucket(e.hash, e.key)] = i + 1
+    }
+}
+
+impl fn TextHashMap.get(key: text) -> V or none {
+    if self->entries.is_empty() {
+        return none
+    }
+    let n: i64 = self->buckets[self->find_bucket(hash_text(key), key)]
+    if n == 0 {
+        return none
+    }
+    return self->entries[n - 1].value
+}
+
+impl fn TextHashMap.#insert(key: text, v: V) -> bool {
+    let hash: i64 = hash_text(key)
+    let mut b: i64 = 0
+    if !self->buckets.is_empty() {
+        b = self->find_bucket(hash, key)
+        if self->buckets[b] != 0 {
+            return false
+        }
+    }
+    if self->entries.len() == self->entries.cap() {
+        self->#grow()
+        b = self->find_bucket(hash, key)
+    }
+    self->entries.#push(Entry { hash: hash, key: key, value: v })
+    self->buckets[b] = self->entries.len()
+    return true
+}

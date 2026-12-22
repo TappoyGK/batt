@@ -61,7 +61,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
     let nt_empty: NamedType = dummy_named_type()
     if self->cur_mod_idx >= 0 {
         let mi: ModuleInfo = self->modules[self->cur_mod_idx]
-        if let _ = self->find_type_in_list(mi.all_type_ids, name) {
+        if let _ = self->module_names[self->cur_mod_idx].all_types.get(name) {
             self->#fail(pos, "duplicate type declaration '#{name}' in module '#{mi.name}'")
             return none
         }
@@ -88,7 +88,9 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         let mut next_pub: i64[] = mi.pub_type_ids
         if is_mod_pub {
             next_pub = append_i64(mi.pub_type_ids, tid)
+            let _ = self->module_names[self->cur_mod_idx].pub_types.#insert(name, tid)
         }
+        let _ = self->module_names[self->cur_mod_idx].all_types.#insert(name, tid)
         self->modules[self->cur_mod_idx] = ModuleInfo {
             name: mi.name,
             mod_ast: mi.mod_ast,
@@ -1203,14 +1205,14 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         let mut recv_tid: i64 = -1
         let mut cname: text = ""
         if !fsd.recv_type.is_empty() {
-            let rtid = self->find_type_in_list(self->modules[mi_idx].pub_type_ids, fsd.recv_type) else {
+            let rtid = self->module_names[mi_idx].pub_types.get(fsd.recv_type) else {
                 self->#fail(fsd.pos, "method receiver type '#{fsd.recv_type}' must be a public type of module '#{mod_ast.name}'")
                 return
             }
             recv_tid = rtid
             cname = "#{self->types[recv_tid].cname}_#{fsd.name}"
         } else {
-            if let _ = self->find_func_in_list(self->modules[mi_idx].pub_func_ids, fsd.name) {
+            if let _ = self->module_names[mi_idx].pub_funcs.get(fsd.name) {
                 self->#fail(fsd.pos, "duplicate function '#{fsd.name}' in header of module '#{mod_ast.name}'")
                 return
             }
@@ -1255,6 +1257,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
             pub_func_ids: append_i64(cur_m.pub_func_ids, fid),
             all_func_ids: append_i64(cur_m.all_func_ids, fid),
         }
+        self->#add_module_func_name(mi_idx, fid, true)
     }
     self->cur_in_header = false
 
@@ -1342,14 +1345,14 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 let mut recv_tid: i64 = -1
                 let mut cname: text = ""
                 if !fd.recv_type.is_empty() {
-                    let rtid = self->find_type_in_list(self->modules[mi_idx].all_type_ids, fd.recv_type) else {
+                    let rtid = self->module_names[mi_idx].all_types.get(fd.recv_type) else {
                         self->#fail(fd.pos, "method receiver type '#{fd.recv_type}' not defined in module '#{mod_ast.name}'")
                         return
                     }
                     recv_tid = rtid
                     cname = "#{self->types[recv_tid].cname}_#{fd.name}"
                 } else {
-                    if let _ = self->find_func_in_list(self->modules[mi_idx].all_func_ids, fd.name) {
+                    if let _ = self->module_names[mi_idx].all_funcs.get(fd.name) {
                         self->#fail(fd.pos, "duplicate function '#{fd.name}' in module '#{mod_ast.name}'")
                         return
                     }
@@ -1394,6 +1397,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     pub_func_ids: cur_m.pub_func_ids,
                     all_func_ids: append_i64(cur_m.all_func_ids, fid),
                 }
+                self->#add_module_func_name(mi_idx, fid, false)
             }
         }
     }
@@ -1464,6 +1468,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 pub_func_ids: append_i64(cur_m.pub_func_ids, fid),
                 all_func_ids: append_i64(cur_m.all_func_ids, fid),
             }
+            self->#add_module_func_name(mi_idx, fid, true)
         }
     }
 
@@ -1570,7 +1575,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
             recv_tid = rtid
             cname = "#{self->types[recv_tid].cname}_#{fd.name}"
         } else {
-            if let _ = self->find_func_in_chunks(self->main_func_ids, fd.name) {
+            if let _ = self->main_func_names->get(fd.name) {
                 self->#fail(fd.pos, "duplicate function '#{fd.name}'")
                 return
             }
@@ -1631,7 +1636,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     // Verify all platform entry points are implemented
     for ei in 0..<self->entry_cnt {
         let ename: text = self->entries[ei].decl.name
-        let _ = self->find_func_in_chunks(self->main_func_ids, ename) else {
+        let _ = self->main_func_names->get(ename) else {
             self->#fail(diag.make_pos(sf.filename, 1, 1), "missing implementation for platform entry '#{ename}'")
             return
         }

@@ -1,0 +1,24 @@
+#pragma once
+#include "_batt_plat.h"
+
+typedef struct batt_m_util__text_hash_map__V_i64_TextHashMap batt_m_util__text_hash_map__V_i64_TextHashMap;
+typedef struct batt_m_util__text_hash_map__V_i64_Entry batt_m_util__text_hash_map__V_i64_Entry;
+BATT_DECLARE_SLICE(m_util__text_hash_map__V_i64_TextHashMap, batt_m_util__text_hash_map__V_i64_TextHashMap)
+BATT_DECLARE_SLICE(m_util__text_hash_map__V_i64_Entry, batt_m_util__text_hash_map__V_i64_Entry)
+struct batt_m_util__text_hash_map__V_i64_TextHashMap {
+    batt_mut_slice_m_util__text_hash_map__V_i64_Entry entries;
+    batt_mut_slice_i64 buckets;
+};
+struct batt_m_util__text_hash_map__V_i64_Entry {
+    int64_t hash;
+    batt_text key;
+    int64_t value;
+};
+BATT_DEFINE_SLICE_OPS(m_util__text_hash_map__V_i64_TextHashMap, batt_m_util__text_hash_map__V_i64_TextHashMap)
+BATT_DEFINE_SLICE_OPS(m_util__text_hash_map__V_i64_Entry, batt_m_util__text_hash_map__V_i64_Entry)
+
+extern int64_t batt_m_util__text_hash_map__V_i64_TextHashMap_len(batt_arena *arena, const batt_m_util__text_hash_map__V_i64_TextHashMap *self);
+extern batt_m_util__text_hash_map__V_i64_TextHashMap batt_m_util__text_hash_map__V_i64_make(batt_arena *arena);
+extern batt_opt_i64 batt_m_util__text_hash_map__V_i64_TextHashMap_get(batt_arena *arena, const batt_m_util__text_hash_map__V_i64_TextHashMap *self, batt_text key);
+extern bool batt_m_util__text_hash_map__V_i64_TextHashMap_insert(batt_arena *arena, batt_m_util__text_hash_map__V_i64_TextHashMap *self, batt_text key, int64_t v);
+

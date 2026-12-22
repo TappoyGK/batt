@@ -2975,3 +2975,65 @@ test "checker: a type found deep in a chain of many types" {
         expect_sys_err("chain #{n} pointer", chain_src(n, "Leaf*", "new Leaf { v: 0 }", escape_fn), "without 'keep'")
     }
 }
+
+struct ModSrc { name: text, h: text, b: text }
+
+// Checks a program of several modules. 'want' is "ok", or the place and a part of
+// the message as "file:line: message".
+fn expect_names(label: text, mods: ModSrc[], main_src: text, want: text) {
+    let out: mut loader.Module[] = new [; mods.len()]
+    let no_binds: loader.TypeParamBind[] = new []
+    for m in mods {
+        out.#push(loader.Module {
+            name: m.name,
+            pkg_name: "test_app",
+            mod_name: m.name,
+            pkg_dir: ".",
+            type_binds: no_binds,
+            header: must_parse_header("#{m.name}.h.bt", m.h),
+            files: new [must_parse_source("#{m.name}.bt", m.b)],
+            check_only: false,
+        })
+    }
+    let no_embeds: loader.EmbedAsset[] = new []
+    match check_program(sys_platform(), sys_effects(), out, must_parse_source("main.p.bt", main_src), no_embeds) {
+        CheckResult.Ok(_) => { assert want.eq("ok"), "#{label}: no error, want '#{want}'" }
+        CheckResult.Err(d) => {
+            let got: text = "#{d.pos.file}:#{d.pos.line}: #{d.message}"
+            assert got.starts_with(want), "#{label}: got '#{got}', want '#{want}'"
+        }
+    }
+}
+
+test "checker: names of modules, private names and duplicates" {
+    let app: text = "impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 "
+    let main: text = "platform sys\nuse a\nuse b\n#{app}"
+    let a: ModSrc = ModSrc {
+        name: "a",
+        h: "struct S { x: i64 }\nfn make() -> S\nfn S.get() -> i64\n",
+        b: "struct Priv { x: i64 }\nfn hidden() -> i64 { return 1 }\nfn get() -> i64 { return hidden() }\nimpl fn make() -> S { return S { x: get() } }\nimpl fn S.get() -> i64 { return self->x }\n",
+    }
+    let b: ModSrc = ModSrc {
+        name: "b",
+        h: "struct S { y: text }\nfn make() -> S\n",
+        b: "fn hidden() -> text { return \"b\" }\nimpl fn make() -> S { return S { y: hidden() } }\n",
+    }
+    let ab: ModSrc[] = new [a, b]
+
+    expect_names("same names in two modules", ab, "#{main}{\n    let s: a.S = a.make()\n    let t: b.S = b.make()\n    return s.get() + t.y.len()\n}\n", "ok")
+    expect_names("a type of the other module", ab, "#{main}{\n    let s: a.S = b.make()\n    return s.x\n}\n", "main.p.bt:5: ")
+    expect_names("private type", ab, "#{main}{\n    let s: a.Priv = a.make()\n    return 0\n}\n", "main.p.bt:5: module 'a' has no public type 'Priv'")
+    expect_names("private function", ab, "#{main}{\n    return a.hidden()\n}\n", "main.p.bt:5: ")
+    expect_names("method called as a function", ab, "#{main}{\n    return a.get()\n}\n", "main.p.bt:5: ")
+
+    let none_a: ModSrc[] = new []
+    expect_names("main: function twice", none_a, "platform sys\nfn f() -> i64 { return 1 }\nfn f() -> i64 { return 2 }\n#{app}{ return f() }\n", "main.p.bt:3: duplicate function 'f'")
+    expect_names("main: type twice", none_a, "platform sys\nstruct T { x: i64 }\nenum T { A }\n#{app}{ return 0 }\n", "main.p.bt:3: duplicate type declaration 'T'")
+    expect_names("main: function and method", none_a, "platform sys\nstruct T { x: i64 }\nfn T.f() -> i64 { return self->x }\nfn f() -> i64 { return 2 }\n#{app}{\n    let t = T { x: 1 }\n    return f() + t.f()\n}\n", "ok")
+    expect_names("main: method called as a function", none_a, "platform sys\nstruct T { x: i64 }\nfn T.f() -> i64 { return self->x }\n#{app}{\n    return f()\n}\n", "main.p.bt:5: ")
+
+    let use_c: text = "platform sys\nuse c\n#{app}{ return c.f() }\n"
+    expect_names("header: function twice", new [ModSrc { name: "c", h: "fn f() -> i64\nfn f() -> i64\n", b: "impl fn f() -> i64 { return 1 }\n" }], use_c, "c.h.bt:2: duplicate function 'f' in header of module 'c'")
+    expect_names("module: function twice", new [ModSrc { name: "c", h: "fn f() -> i64\n", b: "impl fn f() -> i64 { return g() }\nfn g() -> i64 { return 1 }\nfn g() -> i64 { return 2 }\n" }], use_c, "c.bt:3: duplicate function 'g' in module 'c'")
+    expect_names("module: type of the header again", new [ModSrc { name: "c", h: "struct T { x: i64 }\nfn f() -> i64\n", b: "enum T { A }\nimpl fn f() -> i64 { return 1 }\n" }], use_c, "c.bt:1: duplicate type declaration 'T' in module 'c'")
+}

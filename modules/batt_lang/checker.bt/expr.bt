@@ -870,7 +870,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                 }
                 if !is_var {
                     if let mi = self->find_use_alias(id.name) {
-                        if let fid = self->find_func_in_list(self->modules[mi].pub_func_ids, e.name) {
+                        if let fid = self->module_names[mi].pub_funcs.get(e.name) {
                             self->#check_func_usable(e.pos, fid)
                             if self->has_err { return empty_expr_res() }
                             self->#record_test_call_edge(fid)
@@ -911,7 +911,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                         ast.Expr.Ident(mod_id) => {
                             let mut tid: i64 = -1
                             if let mi = self->find_use_alias(mod_id.name) {
-                                tid = self->find_type_in_list(self->modules[mi].pub_type_ids, inner.name) or -1
+                                tid = self->module_names[mi].pub_types.get(inner.name) or -1
                             } else if self->cur_allow_platform {
                                 if let ei = self->find_effect_alias(mod_id.name) {
                                     tid = self->find_type_in_list(self->effects[ei].type_ids, inner.name) or -1
@@ -1275,7 +1275,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         }
                         if !is_var {
                             if let mi = self->find_use_alias(id.name) {
-                                let fid = self->find_func_in_list(self->modules[mi].pub_func_ids, sel.name) else {
+                                let fid = self->module_names[mi].pub_funcs.get(sel.name) else {
                                     self->#fail(sel.pos, "module '#{self->modules[mi].name}' has no public function '#{sel.name}'")
                                     return empty_expr_res()
                                 }
@@ -1312,7 +1312,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                             if let ast.Expr.Ident(mod_id) = *inner.x {
                                 let mut tid: i64 = -1
                                 if let mi = self->find_use_alias(mod_id.name) {
-                                    tid = self->find_type_in_list(self->modules[mi].pub_type_ids, inner.name) or -1
+                                    tid = self->module_names[mi].pub_types.get(inner.name) or -1
                                 } else if self->cur_allow_platform {
                                     if let ei = self->find_effect_alias(mod_id.name) {
                                         tid = self->find_type_in_list(self->effects[ei].type_ids, inner.name) or -1
