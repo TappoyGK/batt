@@ -2938,3 +2938,49 @@ test "checker: uses that count without evaluating conditions or indices" {
         }
         """)
 }
+
+// A chain of n structs, S0 holding S1 and so on, each also holding the same
+// Leaf. Only the last one holds 'last'. The walk over the types sees n + 1
+// types, so n around 16 crosses the end of the short list the walk keeps.
+fn chain_src(n: i64, last: text, mk_last: text, body: text) -> text {
+    let mut decls: text = "platform sys\nstruct Leaf { v: i64 }\n"
+    let mut lit: text = mk_last
+    let mut i: i64 = n - 1
+    while i >= 0 {
+        if i == n - 1 {
+            decls = "#{decls}struct S#{i} { a: Leaf, b: Leaf, last: #{last} }\n"
+            lit = "S#{i} { a: Leaf { v: 0 }, b: Leaf { v: 0 }, last: #{lit} }"
+        } else {
+            decls = "#{decls}struct S#{i} { a: Leaf, b: Leaf, next: S#{i + 1} }\n"
+            lit = "S#{i} { a: Leaf { v: 0 }, b: Leaf { v: 0 }, next: #{lit} }"
+        }
+        i = i - 1
+    }
+    return """
+        #{decls}
+        fn mk() -> S0 { return #{lit} }
+        #{body}
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """
+}
+
+test "checker: a type found deep in a chain of many types" {
+    let hash_fn: text = "fn f(#x: S0) {}"
+    let escape_fn: text = """
+        fn g() {
+            let mut out: S0 = mk()
+            arena { out = mk() }
+            let _ = out
+        }
+        """
+    for n in new [1, 14, 15, 16, 17, 30] {
+        // Whether S0 holds a mutable reference
+        expect_sys_err("chain #{n} without", chain_src(n, "i64", "0", hash_fn), "holds no mutable reference")
+        expect_sys_err("chain #{n} with", chain_src(n, "mut Leaf*", "new Leaf { v: 0 }", hash_fn), "is never used")
+        expect_sys_err("chain #{n} read-only", chain_src(n, "Leaf*", "new Leaf { v: 0 }", hash_fn), "holds no mutable reference")
+        // Whether S0 holds something in an arena
+        expect_sys_ok("chain #{n} no arena", chain_src(n, "i64", "0", escape_fn))
+        expect_sys_err("chain #{n} text", chain_src(n, "text", "\"a\"", escape_fn), "without 'keep'")
+        expect_sys_err("chain #{n} pointer", chain_src(n, "Leaf*", "new Leaf { v: 0 }", escape_fn), "without 'keep'")
+    }
+}

@@ -25,6 +25,7 @@ typedef struct batt_m_batt_lang__checker_ASite batt_m_batt_lang__checker_ASite;
 typedef struct batt_m_batt_lang__checker_AHash batt_m_batt_lang__checker_AHash;
 typedef struct batt_m_batt_lang__checker_ACase batt_m_batt_lang__checker_ACase;
 typedef struct batt_m_batt_lang__checker_ALoop batt_m_batt_lang__checker_ALoop;
+typedef struct batt_m_batt_lang__checker_ShortWalk batt_m_batt_lang__checker_ShortWalk;
 BATT_DECLARE_SLICE(m_batt_lang__checker_UseBinding, batt_m_batt_lang__checker_UseBinding)
 BATT_DECLARE_SLICE(m_batt_lang__checker_VarInfo, batt_m_batt_lang__checker_VarInfo)
 BATT_DECLARE_SLICE(m_batt_lang__checker_EffParamInfo, batt_m_batt_lang__checker_EffParamInfo)
@@ -39,6 +40,7 @@ BATT_DECLARE_SLICE(m_batt_lang__checker_ASite, batt_m_batt_lang__checker_ASite)
 BATT_DECLARE_SLICE(m_batt_lang__checker_AHash, batt_m_batt_lang__checker_AHash)
 BATT_DECLARE_SLICE(m_batt_lang__checker_ACase, batt_m_batt_lang__checker_ACase)
 BATT_DECLARE_SLICE(m_batt_lang__checker_ALoop, batt_m_batt_lang__checker_ALoop)
+BATT_DECLARE_SLICE(m_batt_lang__checker_ShortWalk, batt_m_batt_lang__checker_ShortWalk)
 struct batt_m_batt_lang__checker_UseBinding {
     batt_text alias;
     int64_t mod_idx;
@@ -175,6 +177,14 @@ struct batt_m_batt_lang__checker_ALoop {
     bool has_cont;
     batt_m_batt_lang__checker_AState cont;
 };
+typedef enum batt_m_batt_lang__checker_ShortWalk_tag : int32_t {
+    batt_m_batt_lang__checker_ShortWalk_tag_No = 0,
+    batt_m_batt_lang__checker_ShortWalk_tag_Yes = 1,
+    batt_m_batt_lang__checker_ShortWalk_tag_Full = 2,
+} batt_m_batt_lang__checker_ShortWalk_tag;
+struct batt_m_batt_lang__checker_ShortWalk {
+    batt_m_batt_lang__checker_ShortWalk_tag tag;
+};
 BATT_DEFINE_OPT(m_batt_lang__checker_UseBinding, batt_m_batt_lang__checker_UseBinding)
 BATT_DEFINE_OPT(m_batt_lang__checker_VarInfo, batt_m_batt_lang__checker_VarInfo)
 BATT_DEFINE_OPT(m_batt_lang__checker_EffParamInfo, batt_m_batt_lang__checker_EffParamInfo)
@@ -189,6 +199,7 @@ BATT_DEFINE_OPT(m_batt_lang__checker_ASite, batt_m_batt_lang__checker_ASite)
 BATT_DEFINE_OPT(m_batt_lang__checker_AHash, batt_m_batt_lang__checker_AHash)
 BATT_DEFINE_OPT(m_batt_lang__checker_ACase, batt_m_batt_lang__checker_ACase)
 BATT_DEFINE_OPT(m_batt_lang__checker_ALoop, batt_m_batt_lang__checker_ALoop)
+BATT_DEFINE_OPT(m_batt_lang__checker_ShortWalk, batt_m_batt_lang__checker_ShortWalk)
 
 #ifndef _BATT_OPT_ptr_m_util__list__T_i64_Chunk
 #define _BATT_OPT_ptr_m_util__list__T_i64_Chunk
@@ -444,8 +455,12 @@ static bool batt_m_batt_lang__checker_fn_type_is_effect(batt_arena *arena, batt_
 static bool batt_m_batt_lang__checker_fn_type_is_int(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t);
 static batt_text batt_m_batt_lang__checker_fn_type_str(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t);
 static batt_opt_bool batt_m_batt_lang__checker_fn_assumed_mut_ref(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t);
+static int64_t batt_m_batt_lang__checker_fn_short_walk_max(batt_arena *arena);
+static batt_m_batt_lang__checker_ShortWalk batt_m_batt_lang__checker_fn_short_walk_visit(batt_arena *arena, batt_mut_slice_i64 seen, int64_t u);
+static batt_m_batt_lang__checker_ShortWalk batt_m_batt_lang__checker_fn_contains_mut_ref_short(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t, batt_mut_slice_i64 seen);
 static bool batt_m_batt_lang__checker_fn_contains_mut_ref_dfs(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t, batt_mut_slice_bool seen);
 static bool batt_m_batt_lang__checker_fn_type_contains_mut_ref(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t);
+static batt_m_batt_lang__checker_ShortWalk batt_m_batt_lang__checker_fn_contains_arena_ref_short(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t, batt_mut_slice_i64 seen);
 static bool batt_m_batt_lang__checker_fn_contains_arena_ref_dfs(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t, batt_mut_slice_bool seen);
 static bool batt_m_batt_lang__checker_fn_type_contains_arena_ref(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t);
 static bool batt_m_batt_lang__checker_fn_sig_equal(batt_arena *arena, batt_m_batt_lang__checker_ResolvedSig a, batt_m_batt_lang__checker_ResolvedSig b);
@@ -10910,6 +10925,99 @@ static batt_opt_bool batt_m_batt_lang__checker_fn_assumed_mut_ref(batt_arena *, 
     return (batt_opt_bool){ .ok = false };
 }
 
+static int64_t batt_m_batt_lang__checker_fn_short_walk_max(batt_arena *) {
+    return INT64_C(16);
+}
+
+static batt_m_batt_lang__checker_ShortWalk batt_m_batt_lang__checker_fn_short_walk_visit(batt_arena *, batt_mut_slice_i64 seen, int64_t u) {
+    {
+        batt_mut_slice_i64 _batt_it_0 = seen;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            int64_t s = _batt_it_0->ptr[_batt_i_0];
+            if (s == u) {
+                return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_No });
+            }
+        }
+    }
+    if ((int64_t)seen->len == (int64_t)seen->cap) {
+        return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_Full });
+    }
+    _batt_mut_slice_push_i64(seen, u, __FILE__, __LINE__);
+    return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_Yes });
+}
+
+static batt_m_batt_lang__checker_ShortWalk batt_m_batt_lang__checker_fn_contains_mut_ref_short(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t, batt_mut_slice_i64 seen) {
+    {
+        batt_opt_bool _batt_m_0 = batt_m_batt_lang__checker_fn_assumed_mut_ref(arena, types, t);
+        if (_batt_m_0.ok) {
+            bool known = _batt_m_0.value;
+            if (known) {
+                return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_Yes });
+            }
+            return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_No });
+        }
+    }
+    if (t.is_ptr || t.is_slice) {
+        if (t.is_mut) {
+            return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_Yes });
+        }
+        return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_No });
+    }
+    if (t.type_id < INT64_C(0)) {
+        return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_No });
+    }
+    int64_t u = _batt_call_fn_batt_m_batt_lang__checker_fn_underlying_id(arena, types, t.type_id, __FILE__, __LINE__);
+    {
+        batt_m_batt_lang__checker_ShortWalk _batt_m_1 = batt_m_batt_lang__checker_fn_short_walk_visit(arena, seen, u);
+        switch (_batt_m_1.tag) {
+        case batt_m_batt_lang__checker_ShortWalk_tag_No: {
+            return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_No });
+        }
+        case batt_m_batt_lang__checker_ShortWalk_tag_Full: {
+            return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_Full });
+        }
+        case batt_m_batt_lang__checker_ShortWalk_tag_Yes: {
+            break;
+        }
+        }
+    }
+    const batt_m_batt_lang__checker_NamedType *nt = _batt_slice_ptr_m_batt_lang__checker_NamedType(types, u, __FILE__, __LINE__);
+    if (nt->kind == batt_m_batt_lang__checker_TypeKind_Struct) {
+        {
+            batt_slice_m_batt_lang__checker_FieldInfo _batt_it_2 = nt->fields;
+            for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2->len; _batt_i_2++) {
+                batt_m_batt_lang__checker_FieldInfo f = _batt_it_2->ptr[_batt_i_2];
+                batt_m_batt_lang__checker_ShortWalk r = batt_m_batt_lang__checker_fn_contains_mut_ref_short(arena, types, f.typ, seen);
+                {
+                    batt_m_batt_lang__checker_ShortWalk _batt_m_3 = r;
+                    if (_batt_m_3.tag == batt_m_batt_lang__checker_ShortWalk_tag_No) {
+                        continue;
+                    }
+                }
+                return r;
+            }
+        }
+    } else if (nt->kind == batt_m_batt_lang__checker_TypeKind_TaggedEnum) {
+        {
+            batt_slice_m_batt_lang__checker_VariantInfo _batt_it_4 = nt->variants;
+            for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4->len; _batt_i_4++) {
+                batt_m_batt_lang__checker_VariantInfo v = _batt_it_4->ptr[_batt_i_4];
+                if (v.has_payload) {
+                    batt_m_batt_lang__checker_ShortWalk r = batt_m_batt_lang__checker_fn_contains_mut_ref_short(arena, types, v.payload, seen);
+                    {
+                        batt_m_batt_lang__checker_ShortWalk _batt_m_5 = r;
+                        if (_batt_m_5.tag == batt_m_batt_lang__checker_ShortWalk_tag_No) {
+                            continue;
+                        }
+                    }
+                    return r;
+                }
+            }
+        }
+    }
+    return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_No });
+}
+
 static bool batt_m_batt_lang__checker_fn_contains_mut_ref_dfs(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t, batt_mut_slice_bool seen) {
     {
         batt_opt_bool _batt_m_0 = batt_m_batt_lang__checker_fn_assumed_mut_ref(arena, types, t);
@@ -10968,8 +11076,100 @@ static bool batt_m_batt_lang__checker_fn_type_contains_mut_ref(batt_arena *arena
     if (t.type_id < INT64_C(0)) {
         return false;
     }
-    batt_mut_slice_bool seen = _batt_new_slice_fill_bool(arena, false, (int64_t)types->len, __FILE__, __LINE__);
-    return _batt_call_fn_batt_m_batt_lang__checker_fn_contains_mut_ref_dfs(arena, types, t, seen, __FILE__, __LINE__);
+    {
+        batt_arena_mark _batt_am_0 = batt_arena_enter(arena);
+        batt_mut_slice_i64 short_ = _batt_new_slice_cap_i64(arena, batt_m_batt_lang__checker_fn_short_walk_max(arena), __FILE__, __LINE__);
+        {
+            batt_m_batt_lang__checker_ShortWalk _batt_m_1 = batt_m_batt_lang__checker_fn_contains_mut_ref_short(arena, types, t, short_);
+            switch (_batt_m_1.tag) {
+            case batt_m_batt_lang__checker_ShortWalk_tag_No: {
+                {
+                    bool _batt_result = false;
+                    batt_arena_leave(arena, _batt_am_0);
+                    return _batt_result;
+                }
+            }
+            case batt_m_batt_lang__checker_ShortWalk_tag_Yes: {
+                {
+                    bool _batt_result = true;
+                    batt_arena_leave(arena, _batt_am_0);
+                    return _batt_result;
+                }
+            }
+            case batt_m_batt_lang__checker_ShortWalk_tag_Full: {
+                break;
+            }
+            }
+        }
+        batt_mut_slice_bool seen = _batt_new_slice_fill_bool(arena, false, (int64_t)types->len, __FILE__, __LINE__);
+        {
+            bool _batt_result = _batt_call_fn_batt_m_batt_lang__checker_fn_contains_mut_ref_dfs(arena, types, t, seen, __FILE__, __LINE__);
+            batt_arena_leave(arena, _batt_am_0);
+            return _batt_result;
+        }
+    }
+}
+
+static batt_m_batt_lang__checker_ShortWalk batt_m_batt_lang__checker_fn_contains_arena_ref_short(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t, batt_mut_slice_i64 seen) {
+    if (t.is_ptr || t.is_slice) {
+        return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_Yes });
+    }
+    if (t.type_id < INT64_C(0)) {
+        return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_No });
+    }
+    int64_t u = _batt_call_fn_batt_m_batt_lang__checker_fn_underlying_id(arena, types, t.type_id, __FILE__, __LINE__);
+    if (_batt_slice_ptr_m_batt_lang__checker_NamedType(types, u, __FILE__, __LINE__)->kind == batt_m_batt_lang__checker_TypeKind_Text) {
+        return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_Yes });
+    }
+    {
+        batt_m_batt_lang__checker_ShortWalk _batt_m_0 = batt_m_batt_lang__checker_fn_short_walk_visit(arena, seen, u);
+        switch (_batt_m_0.tag) {
+        case batt_m_batt_lang__checker_ShortWalk_tag_No: {
+            return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_No });
+        }
+        case batt_m_batt_lang__checker_ShortWalk_tag_Full: {
+            return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_Full });
+        }
+        case batt_m_batt_lang__checker_ShortWalk_tag_Yes: {
+            break;
+        }
+        }
+    }
+    const batt_m_batt_lang__checker_NamedType *nt = _batt_slice_ptr_m_batt_lang__checker_NamedType(types, u, __FILE__, __LINE__);
+    if (nt->kind == batt_m_batt_lang__checker_TypeKind_Struct) {
+        {
+            batt_slice_m_batt_lang__checker_FieldInfo _batt_it_1 = nt->fields;
+            for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+                batt_m_batt_lang__checker_FieldInfo f = _batt_it_1->ptr[_batt_i_1];
+                batt_m_batt_lang__checker_ShortWalk r = batt_m_batt_lang__checker_fn_contains_arena_ref_short(arena, types, f.typ, seen);
+                {
+                    batt_m_batt_lang__checker_ShortWalk _batt_m_2 = r;
+                    if (_batt_m_2.tag == batt_m_batt_lang__checker_ShortWalk_tag_No) {
+                        continue;
+                    }
+                }
+                return r;
+            }
+        }
+    } else if (nt->kind == batt_m_batt_lang__checker_TypeKind_TaggedEnum) {
+        {
+            batt_slice_m_batt_lang__checker_VariantInfo _batt_it_3 = nt->variants;
+            for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
+                batt_m_batt_lang__checker_VariantInfo v = _batt_it_3->ptr[_batt_i_3];
+                if (v.has_payload) {
+                    batt_m_batt_lang__checker_ShortWalk r = batt_m_batt_lang__checker_fn_contains_arena_ref_short(arena, types, v.payload, seen);
+                    {
+                        batt_m_batt_lang__checker_ShortWalk _batt_m_4 = r;
+                        if (_batt_m_4.tag == batt_m_batt_lang__checker_ShortWalk_tag_No) {
+                            continue;
+                        }
+                    }
+                    return r;
+                }
+            }
+        }
+    }
+    return ((batt_m_batt_lang__checker_ShortWalk){ .tag = batt_m_batt_lang__checker_ShortWalk_tag_No });
 }
 
 static bool batt_m_batt_lang__checker_fn_contains_arena_ref_dfs(batt_arena *arena, batt_slice_m_batt_lang__checker_NamedType types, batt_m_batt_lang__checker_Type t, batt_mut_slice_bool seen) {
@@ -11023,8 +11223,38 @@ static bool batt_m_batt_lang__checker_fn_type_contains_arena_ref(batt_arena *are
     if (_batt_slice_ptr_m_batt_lang__checker_NamedType(types, u, __FILE__, __LINE__)->kind == batt_m_batt_lang__checker_TypeKind_Text) {
         return true;
     }
-    batt_mut_slice_bool seen = _batt_new_slice_fill_bool(arena, false, (int64_t)types->len, __FILE__, __LINE__);
-    return _batt_call_fn_batt_m_batt_lang__checker_fn_contains_arena_ref_dfs(arena, types, t, seen, __FILE__, __LINE__);
+    {
+        batt_arena_mark _batt_am_0 = batt_arena_enter(arena);
+        batt_mut_slice_i64 short_ = _batt_new_slice_cap_i64(arena, batt_m_batt_lang__checker_fn_short_walk_max(arena), __FILE__, __LINE__);
+        {
+            batt_m_batt_lang__checker_ShortWalk _batt_m_0 = batt_m_batt_lang__checker_fn_contains_arena_ref_short(arena, types, t, short_);
+            switch (_batt_m_0.tag) {
+            case batt_m_batt_lang__checker_ShortWalk_tag_No: {
+                {
+                    bool _batt_result = false;
+                    batt_arena_leave(arena, _batt_am_0);
+                    return _batt_result;
+                }
+            }
+            case batt_m_batt_lang__checker_ShortWalk_tag_Yes: {
+                {
+                    bool _batt_result = true;
+                    batt_arena_leave(arena, _batt_am_0);
+                    return _batt_result;
+                }
+            }
+            case batt_m_batt_lang__checker_ShortWalk_tag_Full: {
+                break;
+            }
+            }
+        }
+        batt_mut_slice_bool seen = _batt_new_slice_fill_bool(arena, false, (int64_t)types->len, __FILE__, __LINE__);
+        {
+            bool _batt_result = _batt_call_fn_batt_m_batt_lang__checker_fn_contains_arena_ref_dfs(arena, types, t, seen, __FILE__, __LINE__);
+            batt_arena_leave(arena, _batt_am_0);
+            return _batt_result;
+        }
+    }
 }
 
 static bool batt_m_batt_lang__checker_fn_sig_equal(batt_arena *arena, batt_m_batt_lang__checker_ResolvedSig a, batt_m_batt_lang__checker_ResolvedSig b) {

@@ -47,7 +47,7 @@ batt_m_util__list__T_batt_lang__manifest_Manifest_List batt_m_util__list__T_batt
 }
 
 void batt_m_util__list__T_batt_lang__manifest_Manifest_List_push(batt_arena *arena, batt_m_util__list__T_batt_lang__manifest_Manifest_List *self, batt_m_batt_lang__manifest_Manifest v) {
-    int64_t cap = INT64_C(16);
+    int64_t cap = INT64_C(4);
     {
         batt_m_util__list__T_batt_lang__manifest_Manifest_OptChunk *_batt_m_0 = &self->tail;
         if (_batt_m_0->tag == batt_m_util__list__T_batt_lang__manifest_Manifest_OptChunk_tag_Some) {

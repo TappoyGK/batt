@@ -47,7 +47,7 @@ batt_m_util__list__T_batt_lang__ast_CallArg_List batt_m_util__list__T_batt_lang_
 }
 
 void batt_m_util__list__T_batt_lang__ast_CallArg_List_push(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_CallArg_List *self, batt_m_batt_lang__ast_CallArg v) {
-    int64_t cap = INT64_C(16);
+    int64_t cap = INT64_C(4);
     {
         batt_m_util__list__T_batt_lang__ast_CallArg_OptChunk *_batt_m_0 = &self->tail;
         if (_batt_m_0->tag == batt_m_util__list__T_batt_lang__ast_CallArg_OptChunk_tag_Some) {

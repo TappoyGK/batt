@@ -7,7 +7,9 @@ impl fn make() -> List {
 }
 
 impl fn List.#push(#v: T) {
-    let mut cap: i64 = 16
+    // Most lists stay short, such as the statements of a block, so the first
+    // chunk is small; each next chunk doubles, up to 1024.
+    let mut cap: i64 = 4
     if let OptChunk.Some(t) = self->tail {
         if t->data.len() < t->data.cap() {
             t->data.#push(#v)

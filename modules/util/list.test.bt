@@ -48,7 +48,9 @@ test "list: chunked push and pop across chunk boundaries" {
     assert xs.len() == 40
     let s: i64[] = xs.slice()
     assert s.len() == 40
-    assert s[0] == 0 && s[15] == 15 && s[16] == 16 && s[39] == 39
+    for i, v in s {
+        assert v == i
+    }
     for i in 0..<25 {
         let v: i64 = xs.#pop()
         assert v == 39 - i
@@ -66,7 +68,7 @@ test "list: chunked push and pop across chunk boundaries" {
 
 test "list: many chunks, chunk walk, last, and read-only view" {
     let mut xs: i64_list.List = i64_list.make()
-    // 16 + 32 + ... + 1024 + 1024 + ...: past the largest chunk size
+    // Past the largest chunk size (1024)
     for i in 0..<3000 {
         xs.#push(i * 3)
     }
@@ -77,22 +79,29 @@ test "list: many chunks, chunk walk, last, and read-only view" {
     } else {
         assert false, "expected last"
     }
-    let mut sum: i64 = 0
-    let mut chunks: i64 = 0
+    // Every chunk holds something and at most 1024; all but the last are full;
+    // the walk gives every element once, in order.
+    let mut seen: i64 = 0
+    let mut big: i64 = 0
     if let first = ro->first_chunk() {
         let mut cur: i64_list.Chunk* = first
         while true {
-            chunks = chunks + 1
-            assert cur->items().len() <= 1024
-            for v in cur->items() {
-                sum = sum + v
+            let items: i64[] = cur->items()
+            assert !items.is_empty() && items.len() <= 1024
+            if items.len() == 1024 {
+                big = big + 1
+            }
+            for v in items {
+                assert v == seen * 3
+                seen = seen + 1
             }
             let nxt = cur->next() else { break }
+            assert items.len() == items.cap(), "a chunk before the last is not full"
             cur = nxt
         }
     }
-    assert sum == 3000 * 2999 * 3 / 2
-    assert chunks == 8
+    assert seen == 3000
+    assert big >= 1
     let s: i64[] = ro->slice()
     assert s.len() == 3000
     for i, v in s {
@@ -102,13 +111,29 @@ test "list: many chunks, chunk walk, last, and read-only view" {
 
 test "list: push and pop around a chunk boundary" {
     let mut xs: i64_list.List = i64_list.make()
+    xs.#push(0)
+    let first0 = xs.first_chunk() else {
+        assert false, "expected a chunk"
+        return
+    }
+    // The size of the first chunk, whatever the list picks
+    let k: i64 = first0->items().cap()
+    xs.#drop()
     for round in 0..<3 {
-        for i in 0..<17 {
+        for i in 0..<k + 1 {
             xs.#push(round * 100 + i)
         }
-        assert xs.len() == 17 && xs.slice().len() == 17
-        assert xs.#pop() == round * 100 + 16
-        assert xs.slice().len() == 16
+        assert xs.len() == k + 1 && xs.slice().len() == k + 1
+        let full = xs.first_chunk() else {
+            assert false, "expected a chunk"
+            return
+        }
+        if let _ = full->next() {
+        } else {
+            assert false, "the element past the first chunk must be walked"
+        }
+        assert xs.#pop() == round * 100 + k
+        assert xs.slice().len() == k
         let first = xs.first_chunk() else {
             assert false, "expected a chunk"
             return
@@ -116,8 +141,8 @@ test "list: push and pop around a chunk boundary" {
         if let _ = first->next() {
             assert false, "an emptied chunk must not be walked"
         }
-        for i in 0..<16 {
-            assert xs.#pop() == round * 100 + 15 - i
+        for i in 0..<k {
+            assert xs.#pop() == round * 100 + k - 1 - i
         }
         assert xs.len() == 0 && xs.slice().is_empty()
         if let _ = xs.last() {
@@ -202,7 +227,7 @@ test "list: keep a list out of an arena, then push and pop" {
 }
 
 test "list: slice is a copy taken at the call, whatever the length" {
-    for n in new [1, 2, 15, 16, 17, 20, 48, 49, 200] {
+    for n in new [1, 2, 4, 5, 12, 13, 15, 16, 17, 20, 48, 49, 200] {
         let mut xs: i64_list.List = i64_list.make()
         for i in 0..<n {
             xs.#push(i)
