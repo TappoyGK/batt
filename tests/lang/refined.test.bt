@@ -1,0 +1,78 @@
+use refined_mod
+
+// Refined types over structs, enums and other refined types. Types are used
+// before they are declared, because the order of declarations must not matter.
+struct Shelf { best: LowScore, all: GoodScore[] }
+type LowScore = GoodScore where self.points < 100
+type GoodScore = Score where self.points >= 0
+struct Score { points: i64 }
+
+type Digit = NonNegative where self < 10
+type NonNegative = i64 where self >= 0
+
+type Primary = Color where self != Color.Green
+enum Color { Red = 1, Green = 2 }
+
+type AnyShape = Shape where true
+enum Shape { Circle(i64), Dot }
+
+type ModScore = refined_mod.Counter where self.n > 0
+
+fn Score.doubled() -> i64 {
+    return self->points * 2
+}
+
+fn make_score(points: i64) -> Score {
+    return Score { points: points }
+}
+
+fn make_digit(n: i64) -> Digit {
+    return n
+}
+
+test "refined struct" {
+    let s: GoodScore = make_score(3)
+    assert s.points == 3
+    assert s.doubled() == 6
+}
+
+test "refined type of a refined struct, as a field and in a slice" {
+    let s: LowScore = make_score(5)
+    let shelf: Shelf = Shelf { best: s, all: new [s, make_score(200)] }
+    assert shelf.best.points == 5
+    assert shelf.all[1].points == 200
+}
+
+test "refined type declared before its refined base" {
+    assert make_digit(7) == 7
+}
+
+test "refined enums" {
+    let c: Primary = Color.Red
+    assert c == Color.Red
+    let s: AnyShape = Shape.Circle(4)
+    let Shape.Circle(r) = s else {
+        assert false
+        return
+    }
+    assert r == 4
+}
+
+test "refined structs of a module" {
+    assert refined_mod.make_count(3).n == 3
+    assert refined_mod.body_only(4) == 5
+    let m: ModScore = refined_mod.Counter { n: 1 }
+    assert m.n == 1
+}
+
+trap "refined struct checks its predicate", "refinement failed" {
+    let _: GoodScore = make_score(0 - 1)
+}
+
+trap "refined struct checks the predicate of its base", "refinement failed" {
+    let _: LowScore = make_score(0 - 1)
+}
+
+trap "refined type checks the predicate of a base declared later", "refinement failed" {
+    let _ = make_digit(0 - 1)
+}

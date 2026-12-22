@@ -1135,16 +1135,34 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
     }
 }
 
+fn push_refined_base_first(types: checker.NamedType[], tid: i64, #pending: mut bool[], #out: mut i64_list.List*) {
+    if !pending[tid] { return }
+    pending[tid] = false
+    push_refined_base_first(types, types[tid].base_id, #pending, #out)
+    out->#push(tid)
+}
+
+// The refined types in ids, each after its base type.
+fn refined_base_first(types: checker.NamedType[], ids: i64[]) -> i64[] {
+    let pending: mut bool[] = new [false; types.len()]
+    for tid in ids {
+        pending[tid] = types[tid].kind == checker.TypeKind.Refined
+    }
+    let out: mut i64_list.List* = new i64_list.make()
+    for tid in ids {
+        push_refined_base_first(types, tid, #pending, #out)
+    }
+    return out->slice()
+}
+
 fn emit_named_type_group(#b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64[], define_all_slice_ops: bool) {
     if ids.is_empty() {
         return
     }
-    // 1. Forward declare structs & tagged enums; emit refined typedefs & integer enums
+    // 1. Forward declare structs & tagged enums; emit integer enums, then refined typedefs
     for tid in ids {
         let nt: checker.NamedType = types[tid]
-        if nt.kind == checker.TypeKind.Refined {
-            b->#push_line("typedef #{types[nt.base_id].cname} #{nt.cname};")
-        } else if nt.kind == checker.TypeKind.IntEnum {
+        if nt.kind == checker.TypeKind.IntEnum {
             b->#push_line("typedef enum #{nt.cname} : int32_t {")
             for ev in nt.enum_values {
                 b->#push_line("    #{nt.cname}_#{ev.name} = #{ev.value},")
@@ -1153,6 +1171,9 @@ fn emit_named_type_group(#b: mut sb.StrBuf*, types: checker.NamedType[], ids: i6
         } else if nt.kind == checker.TypeKind.Struct || nt.kind == checker.TypeKind.TaggedEnum {
             b->#push_line("typedef struct #{nt.cname} #{nt.cname};")
         }
+    }
+    for tid in refined_base_first(types, ids) {
+        b->#push_line("typedef #{types[types[tid].base_id].cname} #{types[tid].cname};")
     }
 
     // 2. Declare slice structs so self/mutually recursive slices work inside struct/enum bodies

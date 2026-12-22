@@ -1,0 +1,7 @@
+// Every type comes before the type it is based on.
+type SmallCount = Count where self.n < 10
+type Count = Counter where self.n >= 0
+struct Counter { n: i64 }
+
+fn make_count(n: i64) -> SmallCount
+fn body_only(n: i64) -> i64

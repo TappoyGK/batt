@@ -1,0 +1,11 @@
+type EvenPair = Pair where self.a % 2 == 0
+struct Pair { a: i64, b: i64 }
+
+impl fn make_count(n: i64) -> SmallCount {
+    return Counter { n: n }
+}
+
+impl fn body_only(n: i64) -> i64 {
+    let p: EvenPair = Pair { a: n, b: 1 }
+    return p.a + p.b
+}

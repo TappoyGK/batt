@@ -205,12 +205,12 @@ int64_t batt_m_builder_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
     }
     batt_mut_slice_text eff_hdr_codes = _batt_new_slice_fill_text(arena, BATT_TEXT(""), (int64_t)app.effects->len, __FILE__, __LINE__);
     {
-        batt_slice_m_batt_lang__loader_LoadedEffect _batt_it_4 = app.effects;
+        batt_slice_m_batt_lang__checker_EffectInfo _batt_it_4 = prog.effects;
         for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4->len; _batt_i_4++) {
             int64_t ehi = (int64_t)_batt_i_4;
-            batt_m_batt_lang__loader_LoadedEffect eff = _batt_it_4->ptr[_batt_i_4];
+            batt_m_batt_lang__checker_EffectInfo eff = _batt_it_4->ptr[_batt_i_4];
             batt_text eh_name = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("eff_"), eff.pkg_name, BATT_TEXT(".h") }, 3);
-            batt_text eh_code = batt_m_codegen_emit_effect_header(arena, eff, true);
+            batt_text eh_code = _batt_call_fn_batt_m_codegen_emit_effect_header(arena, prog, ehi, true, __FILE__, __LINE__);
             _batt_mut_slice_set_text(eff_hdr_codes, ehi, eh_code, __FILE__, __LINE__);
             batt_fs_IoStatus _batt_m_5 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, tmp_dir, eh_name), eh_code);
             if (_batt_m_5 != batt_fs_IoStatus_Ok) {

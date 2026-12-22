@@ -465,6 +465,13 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
         enum Clamped { int(i64), void }
         fn Cb~>clamp(auto: Limits, int: i64) -> Clamped
 
+        // Types that come before the types they use
+        fn Cb~>depth(top: SmallNode) -> i64
+        type SmallNode = Node where self.size < 10
+        type Node = RawNode where self.size >= 0
+        struct Tree { root: RawNode }
+        struct RawNode { size: i64, kids: Node[], trees: Tree[] }
+
         extern C {
             batt_cb_Cb *batt_cb_create();
             void batt_cb_destroy(batt_cb_Cb *cb);
@@ -491,6 +498,10 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
             }
             int64_t r = v > limits.short_ ? limits.default_ : v;
             return (batt_cb_Clamped){ .tag = batt_cb_Clamped_tag_int, .data.int_ = r };
+        }
+
+        int64_t batt_cb_Cb_depth(batt_arena *, batt_cb_Cb *, batt_cb_SmallNode top) {
+            return top.size + (int64_t)top.kids->len;
         }
         ''')
     let eff_cb_hdr: proc.ProcOutput = ctx->run_batt(proc; new ["emit", ef_eff])
@@ -551,11 +562,13 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
             let a: i64 = cb~>apply_twice(double_it, 3)
             let b: i64 = cb~>apply_twice(fn(v: i64) -> i64 { return v + 10 }, a)
             let cb.Clamped.int(int) = cb~>clamp(cb.Limits { short: 5, default: 100 }, b) else { return 1 }
-            return b + int
+            let leaf: cb.Node = cb.RawNode { size: 1, kids: new [], trees: new [] }
+            let top: cb.SmallNode = cb.RawNode { size: 2, kids: new [leaf], trees: new [] }
+            return b + int + cb~>depth(top)
         }
         ''')
     let ef_out: proc.ProcOutput = ctx->run_batt(proc; new ["run", ef_dir])
-    ctx->#assert_ok_eq(cli; "effect fnshape callback invoked from C impl", ef_out, "res=132")
+    ctx->#assert_ok_eq(cli; "effect fnshape callback invoked from C impl", ef_out, "res=135")
 
     // Arena blocks and 'keep' on both kinds of arena
     let ar_bin: text = sb.path_join(ctx->work, "arena_tests")
@@ -579,7 +592,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
 
     // Unit test runner (batt test)
     let lang_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "tests/lang")])
-    ctx->#assert_ok_contains(cli; "batt test tests/lang", lang_t, "Summary: 82 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test tests/lang", lang_t, "Summary: 90 passed, 0 failed")
     let util_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/util")])
     ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, "Summary: 25 passed, 0 failed")
     let bl_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])

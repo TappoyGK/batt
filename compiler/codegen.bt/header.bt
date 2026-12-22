@@ -467,61 +467,6 @@ fn format_plat_ast_params(effects: loader.LoadedEffect[], sig: ast.Signature, le
     return b->to_text()
 }
 
-fn emit_eff_struct(#b: mut sb.StrBuf*, pkg_name: text, d: ast.StructDecl) {
-    let cn: text = "batt_#{pkg_name}_#{d.name}"
-    b->#push_line("typedef struct #{cn} {")
-    for f in d.fields {
-        b->#push_line("    #{fmt_param_decl(c_eff_ast_type(pkg_name, f.typ), c_name(f.name))};")
-    }
-    b->#push_line("} #{cn};")
-}
-
-fn emit_eff_enum(#b: mut sb.StrBuf*, pkg_name: text, d: ast.EnumDecl) {
-    let cn: text = "batt_#{pkg_name}_#{d.name}"
-    let mut is_int_enum: bool = false
-    for it in d.items {
-        if !it.value.is_empty() {
-            is_int_enum = true
-            break
-        }
-    }
-    if is_int_enum {
-        b->#push_line("typedef enum #{cn} : int32_t {")
-        for it in d.items {
-            b->#push_line("    #{cn}_#{it.name} = #{it.value},")
-        }
-        b->#push_line("} #{cn};")
-        return
-    }
-
-    b->#push_line("typedef enum #{cn}_tag : int32_t {")
-    for j, it in d.items {
-        b->#push_line("    #{cn}_tag_#{it.name} = #{j},")
-    }
-    b->#push_line("""
-        } #{cn}_tag;
-        typedef struct #{cn} {
-            #{cn}_tag tag;
-        """)
-    let mut has_payload: bool = false
-    for it in d.items {
-        if let ast.OptTypeExpr.Some(_) = it.payload {
-            has_payload = true
-            break
-        }
-    }
-    if has_payload {
-        b->#push_line("    union {")
-        for it in d.items {
-            if let ast.OptTypeExpr.Some(te) = it.payload {
-                b->#push_line("        #{fmt_param_decl(c_eff_ast_type(pkg_name, te), c_name(it.name))};")
-            }
-        }
-        b->#push_line("    } data;")
-    }
-    b->#push_line("} #{cn};")
-}
-
 fn push_line_directive(#b: mut sb.StrBuf*, emit_lines: bool, file: text, line: i64) {
     if !emit_lines || file.is_empty() || line <= 0 {
         return
@@ -545,52 +490,29 @@ impl fn emit_runtime_only_header(emit_lines: bool) -> text {
     return b->to_text()
 }
 
-impl fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
+impl fn emit_effect_header(prog: checker.CheckedProgram, eff_idx: i64, emit_lines: bool) -> text
+    requires eff_idx >= 0 && eff_idx < prog.effects.len()
+{
+    let eff: checker.EffectInfo = prog.effects[eff_idx]
+    let pkg: text = eff.pkg_name
     let b: mut sb.StrBuf* = sb.with_cap(4096)
     b->#push_line("""
         #pragma once
         #include "_batt_runtime.h"
 
         """)
-    push_synthetic_line(#b, emit_lines, "<batt effect #{eff.pkg_name}>")
-    let pkg: text = eff.pkg_name
+    push_synthetic_line(#b, emit_lines, "<batt effect #{pkg}>")
 
-    for decl in eff.file.decls {
+    for tid in eff.type_ids {
+        let nt: checker.NamedType = prog.types[tid]
+        if nt.kind == checker.TypeKind.Effect {
+            b->#push_line("typedef struct #{nt.cname} #{nt.cname};")
+        }
+    }
+    emit_named_type_group(#b, prog.types, eff.type_ids, true)
+
+    for decl in eff.eff_ast.file.decls {
         match decl {
-            ast.EffectItem.Effect(d) => {
-                b->#push_line("typedef struct batt_#{pkg}_#{d.name} batt_#{pkg}_#{d.name};")
-            }
-            ast.EffectItem.RefinedType(d) => {
-                b->#push_line("""
-                    typedef #{c_eff_type_name(pkg, d.base_name)} batt_#{pkg}_#{d.name};
-                    BATT_DEFINE_SLICE(e_#{pkg}_#{d.name}, batt_#{pkg}_#{d.name})
-                    """)
-            }
-            ast.EffectItem.FnShape(d) => {
-                let pb: mut sb.StrBuf* = sb.make()
-                pb->#push_text("batt_arena *")
-                for p in d.sig.effect_params {
-                    pb->#push_text(", ")
-                    pb->#push_text(c_eff_ast_type(pkg, p.typ))
-                }
-                for p in d.sig.pure_params {
-                    pb->#push_text(", ")
-                    pb->#push_text(c_eff_ast_type(pkg, p.typ))
-                }
-                emit_eff_opt_typedef(#b, pkg, d.sig)
-                b->#push_line("""
-                    typedef #{c_eff_ast_return_type(pkg, d.sig)} (*batt_#{pkg}_#{d.name})(#{pb->to_text()});
-                    BATT_DEFINE_SLICE(e_#{pkg}_#{d.name}, batt_#{pkg}_#{d.name})
-                    """)
-            }
-            ast.EffectItem.Struct(d) => {
-                emit_eff_struct(#b, pkg, d)
-                b->#push_line("BATT_DEFINE_SLICE(e_#{pkg}_#{d.name}, batt_#{pkg}_#{d.name})")
-            }
-            ast.EffectItem.Enum(d) => {
-                emit_eff_enum(#b, pkg, d)
-                b->#push_line("BATT_DEFINE_SLICE(e_#{pkg}_#{d.name}, batt_#{pkg}_#{d.name})")
-            }
             ast.EffectItem.Operation(d) => {
                 let mut recv: text = "batt_arena *arena, const batt_#{pkg}_#{d.type_name} *self"
                 if d.mutate {
@@ -603,6 +525,7 @@ impl fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
                 b->#push_byte('\n')
                 b->#push_line(sb.text_trim(d.code))
             }
+            _ => {}
         }
     }
     return b->to_text()

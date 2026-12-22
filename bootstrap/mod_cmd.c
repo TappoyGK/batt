@@ -7,6 +7,7 @@
 #include "mod_project.h"
 #include "mod_util__strbuf.h"
 #include "mod_util__toml.h"
+#include "mod_batt_lang__ast.h"
 #include "mod_batt_lang__parser.h"
 #include "mod_batt_lang__loader.h"
 #include "mod_codegen.h"
@@ -495,10 +496,38 @@ static int64_t batt_m_cmd_fn_run_emit_effect_file(batt_arena *arena, batt_cli_Cl
         }
         batt_m_batt_lang__ast_EffectFile ef = _batt_m_1.data.Ok;
         batt_m_batt_lang__loader_LoadedEffect eff = (batt_m_batt_lang__loader_LoadedEffect){ .pkg_name = pkg_name, .alias = pkg_name, .file = ef };
-        batt_text hdr = batt_m_codegen_emit_effect_header(arena, eff, false);
+        batt_m_batt_lang__ast_PlatformFile no_decls = (batt_m_batt_lang__ast_PlatformFile){
+            .filename = eff_path,
+            .uses = _batt_as_ro_slice_m_batt_lang__ast_UseDecl(_batt_new_slice_empty_m_batt_lang__ast_UseDecl(arena)),
+            .entries = _batt_as_ro_slice_m_batt_lang__ast_EntryDecl(_batt_new_slice_empty_m_batt_lang__ast_EntryDecl(arena)),
+        };
+        batt_m_batt_lang__ast_SourceFile no_source = (batt_m_batt_lang__ast_SourceFile){
+            .filename = eff_path,
+            .platform_pos = _batt_call_fn_batt_m_util__diag_make_pos(arena, eff_path, INT64_C(0), INT64_C(0), __FILE__, __LINE__),
+            .platform_name = BATT_TEXT(""),
+            .uses = _batt_as_ro_slice_m_batt_lang__ast_UseDecl(_batt_new_slice_empty_m_batt_lang__ast_UseDecl(arena)),
+            .types = _batt_as_ro_slice_m_batt_lang__ast_RefinedTypeDecl(_batt_new_slice_empty_m_batt_lang__ast_RefinedTypeDecl(arena)),
+            .fn_shapes = _batt_as_ro_slice_m_batt_lang__ast_FnShapeDecl(_batt_new_slice_empty_m_batt_lang__ast_FnShapeDecl(arena)),
+            .structs = _batt_as_ro_slice_m_batt_lang__ast_StructDecl(_batt_new_slice_empty_m_batt_lang__ast_StructDecl(arena)),
+            .enums = _batt_as_ro_slice_m_batt_lang__ast_EnumDecl(_batt_new_slice_empty_m_batt_lang__ast_EnumDecl(arena)),
+            .funcs = _batt_as_ro_slice_m_batt_lang__ast_FuncDecl(_batt_new_slice_empty_m_batt_lang__ast_FuncDecl(arena)),
+            .tests = _batt_as_ro_slice_m_batt_lang__ast_TestDecl(_batt_new_slice_empty_m_batt_lang__ast_TestDecl(arena)),
+        };
+        batt_m_batt_lang__checker_CheckResult _batt_m_2 = batt_m_batt_lang__checker_check_program(arena, no_decls, _batt_as_ro_slice_m_batt_lang__loader_LoadedEffect(_batt_new_slice_copy_m_batt_lang__loader_LoadedEffect(arena, (const batt_m_batt_lang__loader_LoadedEffect[]){ eff }, 1)), _batt_as_ro_slice_m_batt_lang__loader_Module(_batt_new_slice_empty_m_batt_lang__loader_Module(arena)), no_source, _batt_as_ro_slice_m_batt_lang__loader_EmbedAsset(_batt_new_slice_empty_m_batt_lang__loader_EmbedAsset(arena)));
+        if (_batt_m_2.tag != batt_m_batt_lang__checker_CheckResult_tag_Ok) {
+            batt_m_util__diag_Diag d = _batt_m_2.data.Err;
+            batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
+            {
+                int64_t _batt_result = INT64_C(1);
+                batt_arena_leave(arena, _batt_am_0);
+                return _batt_result;
+            }
+        }
+        batt_m_batt_lang__checker_CheckedProgram prog = _batt_m_2.data.Ok;
+        batt_text hdr = _batt_call_fn_batt_m_codegen_emit_effect_header(arena, prog, INT64_C(0), false, __FILE__, __LINE__);
         if (!batt_text_is_empty(out_path)) {
-            batt_fs_IoStatus _batt_m_2 = batt_fs_Fs_write_file(arena, fs, out_path, hdr);
-            if (_batt_m_2 != batt_fs_IoStatus_Ok) {
+            batt_fs_IoStatus _batt_m_3 = batt_fs_Fs_write_file(arena, fs, out_path, hdr);
+            if (_batt_m_3 != batt_fs_IoStatus_Ok) {
                 batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated header"));
                 {
                     int64_t _batt_result = INT64_C(1);
@@ -577,11 +606,12 @@ static int64_t batt_m_cmd_fn_emit_loaded_app(batt_arena *arena, batt_cli_Cli *cl
         return INT64_C(1);
     }
     {
-        batt_slice_m_batt_lang__loader_LoadedEffect _batt_it_3 = app.effects;
+        batt_slice_m_batt_lang__checker_EffectInfo _batt_it_3 = prog.effects;
         for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
-            batt_m_batt_lang__loader_LoadedEffect eff = _batt_it_3->ptr[_batt_i_3];
+            int64_t ei = (int64_t)_batt_i_3;
+            batt_m_batt_lang__checker_EffectInfo eff = _batt_it_3->ptr[_batt_i_3];
             batt_text eh_name = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("eff_"), eff.pkg_name, BATT_TEXT(".h") }, 3);
-            batt_fs_IoStatus _batt_m_4 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, out_dir, eh_name), batt_m_codegen_emit_effect_header(arena, eff, false));
+            batt_fs_IoStatus _batt_m_4 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, out_dir, eh_name), _batt_call_fn_batt_m_codegen_emit_effect_header(arena, prog, ei, false, __FILE__, __LINE__));
             if (_batt_m_4 != batt_fs_IoStatus_Ok) {
                 batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write effect header"));
                 return INT64_C(1);
