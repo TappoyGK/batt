@@ -32,6 +32,21 @@ fn underlying_id(types: NamedType[], tid: i64) -> i64
     return cur
 }
 
+// Whether following the base types from base_id leads to the refined type tid.
+fn refined_base_reaches(types: NamedType[], base_id: i64, tid: i64) -> bool
+    requires base_id >= 0 && base_id < types.len()
+    requires tid >= 0 && tid < types.len()
+{
+    let mut cur: i64 = base_id
+    while cur != tid {
+        if types[cur].kind != TypeKind.Refined || types[cur].base_id < 0 {
+            return false
+        }
+        cur = types[cur].base_id
+    }
+    return true
+}
+
 fn type_underlying(types: NamedType[], t: Type) -> Type {
     if t.type_id < 0 {
         return t
