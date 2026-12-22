@@ -157,18 +157,24 @@ fn short_walk_max() -> i64 {
     return 16
 }
 
-// Whether seen has u; when it does not, adds it. Full when there is no room.
-fn short_walk_visit(#seen: mut i64[], u: i64) -> ShortWalk {
+// What short_walk_visit did with a type. Full: it is new, and there is no room.
+enum ShortVisit {
+    Seen,
+    Added,
+    Full,
+}
+
+fn short_walk_visit(#seen: mut i64[], u: i64) -> ShortVisit {
     for s in seen {
         if s == u {
-            return ShortWalk.No
+            return ShortVisit.Seen
         }
     }
     if seen.len() == seen.cap() {
-        return ShortWalk.Full
+        return ShortVisit.Full
     }
     seen.#push(u)
-    return ShortWalk.Yes
+    return ShortVisit.Added
 }
 
 fn contains_mut_ref_short(types: NamedType[], t: Type, #seen: mut i64[]) -> ShortWalk {
@@ -189,9 +195,9 @@ fn contains_mut_ref_short(types: NamedType[], t: Type, #seen: mut i64[]) -> Shor
     }
     let u: i64 = underlying_id(types, t.type_id)
     match short_walk_visit(#seen, u) {
-        ShortWalk.No => { return ShortWalk.No }
-        ShortWalk.Full => { return ShortWalk.Full }
-        ShortWalk.Yes => {}
+        ShortVisit.Seen => { return ShortWalk.No }
+        ShortVisit.Full => { return ShortWalk.Full }
+        ShortVisit.Added => {}
     }
     let nt: NamedType* = &types[u]
     if nt->kind == TypeKind.Struct {
@@ -285,9 +291,9 @@ fn contains_arena_ref_short(types: NamedType[], t: Type, #seen: mut i64[]) -> Sh
         return ShortWalk.Yes
     }
     match short_walk_visit(#seen, u) {
-        ShortWalk.No => { return ShortWalk.No }
-        ShortWalk.Full => { return ShortWalk.Full }
-        ShortWalk.Yes => {}
+        ShortVisit.Seen => { return ShortWalk.No }
+        ShortVisit.Full => { return ShortWalk.Full }
+        ShortVisit.Added => {}
     }
     let nt: NamedType* = &types[u]
     if nt->kind == TypeKind.Struct {
