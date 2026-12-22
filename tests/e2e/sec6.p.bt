@@ -215,9 +215,9 @@ impl fn run_sec6(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     let mut grep_argv: text_list.List = text_list.make()
     grep_argv.#push("grep")
     grep_argv.#push("-En")
-    // The compiler's own table of C names has these words as string literals, so
-    // a word right after a '"' is not a use.
-    grep_argv.#push("\\(void\\)|(^|[^\"[:alnum:]_])NULL\\b|(^|[^\"])_Alignof\\b|<stdbool\\.h>|maybe_unused")
+    // The compiler's own table of C names has NULL as a string literal, so a
+    // NULL right after a '"' is not a use.
+    grep_argv.#push("\\(void\\)|(^|[^\"[:alnum:]_])NULL\\b|_Alignof\\b|<stdbool\\.h>|maybe_unused")
     for f in all_c->slice() { grep_argv.#push(f) }
     for f in s1_h->slice() { grep_argv.#push(f) }
     let hyg: proc.ProcOutput = proc~>exec(grep_argv.slice())

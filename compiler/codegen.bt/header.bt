@@ -12,7 +12,7 @@ fn c_builtin_type_name(name: text) -> text or none {
     return none
 }
 
-// The C23 keywords that are not batt keywords too.
+// The C23 keywords that are not batt keywords and do not start with '_'.
 fn is_c_keyword(name: text) -> bool {
     let n: i64 = name.len()
     if n == 2 {
@@ -27,8 +27,8 @@ fn is_c_keyword(name: text) -> bool {
         return name.eq("void")
     }
     if n == 5 {
-        if name.eq("_Bool") || name.eq("const") || name.eq("float") { return true }
-        return name.eq("short") || name.eq("union")
+        if name.eq("const") || name.eq("float") || name.eq("short") { return true }
+        return name.eq("union")
     }
     if n == 6 {
         if name.eq("double") || name.eq("extern") || name.eq("inline") { return true }
@@ -36,111 +36,163 @@ fn is_c_keyword(name: text) -> bool {
         return name.eq("switch") || name.eq("typeof")
     }
     if n == 7 {
-        if name.eq("_Atomic") || name.eq("_BitInt") || name.eq("alignas") { return true }
-        if name.eq("alignof") || name.eq("default") || name.eq("nullptr") { return true }
-        return name.eq("typedef")
+        if name.eq("alignas") || name.eq("alignof") || name.eq("default") { return true }
+        return name.eq("nullptr") || name.eq("typedef")
     }
     if n == 8 {
-        if name.eq("_Alignas") || name.eq("_Alignof") || name.eq("_Complex") { return true }
-        if name.eq("_Generic") || name.eq("register") || name.eq("restrict") { return true }
-        return name.eq("unsigned") || name.eq("volatile")
+        if name.eq("register") || name.eq("restrict") || name.eq("unsigned") { return true }
+        return name.eq("volatile")
     }
     if n == 9 {
-        return name.eq("_Noreturn") || name.eq("constexpr")
-    }
-    if n == 10 {
-        return name.eq("_Decimal32") || name.eq("_Decimal64") || name.eq("_Imaginary")
-    }
-    if n == 11 {
-        return name.eq("_Decimal128")
+        return name.eq("constexpr")
     }
     if n == 12 {
         return name.eq("thread_local")
     }
     if n == 13 {
-        return name.eq("_Thread_local") || name.eq("static_assert") || name.eq("typeof_unqual")
-    }
-    if n == 14 {
-        return name.eq("_Static_assert")
+        return name.eq("static_assert") || name.eq("typeof_unqual")
     }
     return false
 }
 
-// Names from the headers runtime.h includes: the types the generated code
-// uses, and the standard macros. The list is the same on every platform, so a
-// field has the same C name everywhere.
+// The types the generated code declares variables with, and the macros and
+// functions of the headers runtime.h includes (<stddef.h>, <stdint.h>,
+// <stdio.h>, <stdlib.h>, <string.h>), as C23 lists them. C allows any of the
+// functions to be a macro too. The list follows the standard, not one
+// platform's headers, so a name has the same C name everywhere.
 fn is_c_std_name(name: text) -> bool {
     let n: i64 = name.len()
     if n == 3 {
-        return name.eq("EOF")
+        return name.eq("EOF") || name.eq("abs") || name.eq("div")
     }
     if n == 4 {
-        return name.eq("NULL")
+        if name.eq("NULL") || name.eq("atof") || name.eq("atoi") { return true }
+        if name.eq("atol") || name.eq("exit") || name.eq("feof") { return true }
+        if name.eq("free") || name.eq("getc") || name.eq("labs") { return true }
+        if name.eq("ldiv") || name.eq("putc") || name.eq("puts") { return true }
+        return name.eq("rand")
+    }
+    if n == 5 {
+        if name.eq("abort") || name.eq("atoll") || name.eq("fgetc") { return true }
+        if name.eq("fgets") || name.eq("fopen") || name.eq("fputc") { return true }
+        if name.eq("fputs") || name.eq("fread") || name.eq("fseek") { return true }
+        if name.eq("ftell") || name.eq("llabs") || name.eq("lldiv") { return true }
+        if name.eq("mblen") || name.eq("qsort") || name.eq("scanf") { return true }
+        return name.eq("srand") || name.eq("stdin")
     }
     if n == 6 {
-        if name.eq("BUFSIZ") || name.eq("INT8_C") || name.eq("memcpy") { return true }
-        if name.eq("memset") || name.eq("size_t") || name.eq("strcat") { return true }
-        return name.eq("strcpy")
+        if name.eq("BUFSIZ") || name.eq("INT8_C") || name.eq("atexit") { return true }
+        if name.eq("calloc") || name.eq("fclose") || name.eq("ferror") { return true }
+        if name.eq("fflush") || name.eq("fscanf") || name.eq("fwrite") { return true }
+        if name.eq("getenv") || name.eq("malloc") || name.eq("mbtowc") { return true }
+        if name.eq("memchr") || name.eq("memcmp") || name.eq("memcpy") { return true }
+        if name.eq("memset") || name.eq("perror") || name.eq("printf") { return true }
+        if name.eq("remove") || name.eq("rename") || name.eq("rewind") { return true }
+        if name.eq("setbuf") || name.eq("size_t") || name.eq("sscanf") { return true }
+        if name.eq("stderr") || name.eq("stdout") || name.eq("strcat") { return true }
+        if name.eq("strchr") || name.eq("strcmp") || name.eq("strcpy") { return true }
+        if name.eq("strdup") || name.eq("strlen") || name.eq("strspn") { return true }
+        if name.eq("strstr") || name.eq("strtod") || name.eq("strtof") { return true }
+        if name.eq("strtok") || name.eq("strtol") || name.eq("system") { return true }
+        if name.eq("tmpnam") || name.eq("ungetc") || name.eq("vscanf") { return true }
+        return name.eq("wctomb")
     }
     if n == 7 {
         if name.eq("INT16_C") || name.eq("INT32_C") || name.eq("INT64_C") { return true }
-        if name.eq("TMP_MAX") || name.eq("UINT8_C") || name.eq("int64_t") { return true }
-        if name.eq("memmove") || name.eq("sprintf") || name.eq("strncat") { return true }
-        return name.eq("strncpy") || name.eq("uint8_t")
+        if name.eq("TMP_MAX") || name.eq("UINT8_C") || name.eq("bsearch") { return true }
+        if name.eq("fgetpos") || name.eq("fprintf") || name.eq("freopen") { return true }
+        if name.eq("fsetpos") || name.eq("getchar") || name.eq("int64_t") { return true }
+        if name.eq("memccpy") || name.eq("memmove") || name.eq("putchar") { return true }
+        if name.eq("realloc") || name.eq("setvbuf") || name.eq("sprintf") { return true }
+        if name.eq("strcoll") || name.eq("strcspn") || name.eq("strncat") { return true }
+        if name.eq("strncmp") || name.eq("strncpy") || name.eq("strndup") { return true }
+        if name.eq("strpbrk") || name.eq("strrchr") || name.eq("strtold") { return true }
+        if name.eq("strtoll") || name.eq("strtoul") || name.eq("strxfrm") { return true }
+        if name.eq("tmpfile") || name.eq("uint8_t") || name.eq("vfscanf") { return true }
+        return name.eq("vprintf") || name.eq("vsscanf")
     }
     if n == 8 {
         if name.eq("INT8_MAX") || name.eq("INT8_MIN") || name.eq("INTMAX_C") { return true }
         if name.eq("L_tmpnam") || name.eq("RAND_MAX") || name.eq("SEEK_CUR") { return true }
         if name.eq("SEEK_END") || name.eq("SEEK_SET") || name.eq("SIZE_MAX") { return true }
         if name.eq("UINT16_C") || name.eq("UINT32_C") || name.eq("UINT64_C") { return true }
-        if name.eq("WINT_MAX") || name.eq("WINT_MIN") || name.eq("offsetof") { return true }
-        return name.eq("snprintf") || name.eq("vsprintf")
+        if name.eq("WINT_MAX") || name.eq("WINT_MIN") || name.eq("clearerr") { return true }
+        if name.eq("mbstowcs") || name.eq("offsetof") || name.eq("snprintf") { return true }
+        if name.eq("strerror") || name.eq("strfromd") || name.eq("strfromf") { return true }
+        if name.eq("strfroml") || name.eq("strtoull") || name.eq("vfprintf") { return true }
+        return name.eq("vsprintf") || name.eq("wcstombs")
     }
     if n == 9 {
         if name.eq("FOPEN_MAX") || name.eq("INT16_MAX") || name.eq("INT16_MIN") { return true }
         if name.eq("INT32_MAX") || name.eq("INT32_MIN") || name.eq("INT64_MAX") { return true }
         if name.eq("INT64_MIN") || name.eq("UINT8_MAX") || name.eq("UINTMAX_C") { return true }
-        if name.eq("WCHAR_MAX") || name.eq("WCHAR_MIN") || name.eq("vsnprintf") { return true }
-        return name.eq("batt_text")
+        if name.eq("WCHAR_MAX") || name.eq("WCHAR_MIN") || name.eq("call_once") { return true }
+        return name.eq("vsnprintf")
     }
     if n == 10 {
-        if name.eq("INTMAX_MAX") || name.eq("INTMAX_MIN") || name.eq("INTPTR_MAX") { return true }
-        if name.eq("INTPTR_MIN") || name.eq("MB_CUR_MAX") || name.eq("UINT16_MAX") { return true }
-        return name.eq("UINT32_MAX") || name.eq("UINT64_MAX")
+        if name.eq("INT8_WIDTH") || name.eq("INTMAX_MAX") || name.eq("INTMAX_MIN") { return true }
+        if name.eq("INTPTR_MAX") || name.eq("INTPTR_MIN") || name.eq("MB_CUR_MAX") { return true }
+        if name.eq("SIZE_WIDTH") || name.eq("UINT16_MAX") || name.eq("UINT32_MAX") { return true }
+        if name.eq("UINT64_MAX") || name.eq("WINT_WIDTH") || name.eq("free_sized") { return true }
+        return name.eq("quick_exit")
     }
     if n == 11 {
-        if name.eq("PTRDIFF_MAX") || name.eq("PTRDIFF_MIN") || name.eq("UINTMAX_MAX") { return true }
-        return name.eq("UINTPTR_MAX") || name.eq("unreachable")
+        if name.eq("INT16_WIDTH") || name.eq("INT32_WIDTH") || name.eq("INT64_WIDTH") { return true }
+        if name.eq("PTRDIFF_MAX") || name.eq("PTRDIFF_MIN") || name.eq("UINT8_WIDTH") { return true }
+        if name.eq("UINTMAX_MAX") || name.eq("UINTPTR_MAX") || name.eq("WCHAR_WIDTH") { return true }
+        return name.eq("unreachable")
     }
     if n == 12 {
-        return name.eq("EXIT_FAILURE") || name.eq("EXIT_SUCCESS") || name.eq("FILENAME_MAX")
+        if name.eq("EXIT_FAILURE") || name.eq("EXIT_SUCCESS") || name.eq("FILENAME_MAX") { return true }
+        if name.eq("INTMAX_WIDTH") || name.eq("INTPTR_WIDTH") || name.eq("UINT16_WIDTH") { return true }
+        return name.eq("UINT32_WIDTH") || name.eq("UINT64_WIDTH") || name.eq("memalignment")
     }
     if n == 13 {
-        return name.eq("INT_FAST8_MAX") || name.eq("INT_FAST8_MIN")
+        if name.eq("INT_FAST8_MAX") || name.eq("INT_FAST8_MIN") || name.eq("PTRDIFF_WIDTH") { return true }
+        if name.eq("UINTMAX_WIDTH") || name.eq("UINTPTR_WIDTH") || name.eq("aligned_alloc") { return true }
+        return name.eq("at_quick_exit")
     }
     if n == 14 {
         if name.eq("INT_FAST16_MAX") || name.eq("INT_FAST16_MIN") || name.eq("INT_FAST32_MAX") { return true }
         if name.eq("INT_FAST32_MIN") || name.eq("INT_FAST64_MAX") || name.eq("INT_FAST64_MIN") { return true }
-        if name.eq("INT_LEAST8_MAX") || name.eq("INT_LEAST8_MIN") || name.eq("SIG_ATOMIC_MAX") { return true }
-        return name.eq("SIG_ATOMIC_MIN") || name.eq("UINT_FAST8_MAX")
+        if name.eq("INT_LEAST8_MAX") || name.eq("INT_LEAST8_MIN") || name.eq("ONCE_FLAG_INIT") { return true }
+        return name.eq("SIG_ATOMIC_MAX") || name.eq("SIG_ATOMIC_MIN") || name.eq("UINT_FAST8_MAX")
     }
     if n == 15 {
-        if name.eq("INT_LEAST16_MAX") || name.eq("INT_LEAST16_MIN") || name.eq("INT_LEAST32_MAX") { return true }
-        if name.eq("INT_LEAST32_MIN") || name.eq("INT_LEAST64_MAX") || name.eq("INT_LEAST64_MIN") { return true }
-        if name.eq("UINT_FAST16_MAX") || name.eq("UINT_FAST32_MAX") || name.eq("UINT_FAST64_MAX") { return true }
-        return name.eq("UINT_LEAST8_MAX")
+        if name.eq("INT_FAST8_WIDTH") || name.eq("INT_LEAST16_MAX") || name.eq("INT_LEAST16_MIN") { return true }
+        if name.eq("INT_LEAST32_MAX") || name.eq("INT_LEAST32_MIN") || name.eq("INT_LEAST64_MAX") { return true }
+        if name.eq("INT_LEAST64_MIN") || name.eq("UINT_FAST16_MAX") || name.eq("UINT_FAST32_MAX") { return true }
+        return name.eq("UINT_FAST64_MAX") || name.eq("UINT_LEAST8_MAX") || name.eq("memset_explicit")
     }
     if n == 16 {
+        if name.eq("INT_FAST16_WIDTH") || name.eq("INT_FAST32_WIDTH") || name.eq("INT_FAST64_WIDTH") { return true }
+        if name.eq("INT_LEAST8_WIDTH") || name.eq("SIG_ATOMIC_WIDTH") || name.eq("UINT_FAST8_WIDTH") { return true }
         return name.eq("UINT_LEAST16_MAX") || name.eq("UINT_LEAST32_MAX") || name.eq("UINT_LEAST64_MAX")
+    }
+    if n == 17 {
+        if name.eq("INT_LEAST16_WIDTH") || name.eq("INT_LEAST32_WIDTH") || name.eq("INT_LEAST64_WIDTH") { return true }
+        if name.eq("UINT_FAST16_WIDTH") || name.eq("UINT_FAST32_WIDTH") || name.eq("UINT_FAST64_WIDTH") { return true }
+        return name.eq("UINT_LEAST8_WIDTH")
+    }
+    if n == 18 {
+        if name.eq("UINT_LEAST16_WIDTH") || name.eq("UINT_LEAST32_WIDTH") || name.eq("UINT_LEAST64_WIDTH") { return true }
+        return name.eq("free_aligned_sized")
     }
     return false
 }
 
 // The C name of a variable, a parameter, a field, or an enumerator's payload
-// member. It is the batt name, with a '_' added when C already uses that name.
+// member. It is the batt name, with a '_' added when C already uses that name:
+// - a C keyword, or a type, macro or function from the list above
+// - a name C keeps for the implementation: '_' and a capital letter, or '__'
+// - a name with the prefix the generated code and the runtime use: 'batt_',
+//   '_batt_', 'BATT_', '_BATT_'
 // 'case' becomes 'case_', and 'case_' becomes 'case__', so two names never
 // become the same.
 fn c_name(name: text) -> text {
+    if is_c_reserved_prefix(name) {
+        return "#{name}_"
+    }
     let mut n: i64 = name.len()
     while n > 0 && name.byte(n - 1) == '_' {
         n = n - 1
@@ -150,6 +202,16 @@ fn c_name(name: text) -> text {
         return "#{name}_"
     }
     return name
+}
+
+fn is_c_reserved_prefix(name: text) -> bool {
+    if name.len() >= 2 && name.byte(0) == '_' {
+        let c: u8 = name.byte(1)
+        if c == '_' || (c >= 'A' && c <= 'Z') {
+            return true
+        }
+    }
+    return name.starts_with("batt_") || name.starts_with("_batt_") || name.starts_with("BATT_") || name.starts_with("_BATT_")
 }
 
 fn c_eff_type_name(pkg_name: text, name: text) -> text {

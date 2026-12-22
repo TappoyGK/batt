@@ -8443,7 +8443,7 @@ static batt_m_batt_lang__checker_ALoop batt_m_batt_lang__checker_Checker_an_pop_
 
 static void batt_m_batt_lang__checker_Checker_an_loop(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_Stmt stmt) {
     batt_m_batt_lang__checker_AState head = batt_m_batt_lang__checker_Checker_an_snapshot(arena, self);
-    batt_m_batt_lang__checker_AState exit = head;
+    batt_m_batt_lang__checker_AState exit_ = head;
     int64_t iter = INT64_C(0);
     while (iter < INT64_C(64)) {
         iter = batt_add_i64(iter, INT64_C(1));
@@ -8458,16 +8458,16 @@ static void batt_m_batt_lang__checker_Checker_an_loop(batt_arena *arena, batt_m_
         if (lp.has_cont) {
             next = batt_m_batt_lang__checker_fn_an_join(arena, next, lp.cont);
         }
-        exit = head;
+        exit_ = head;
         if (lp.has_brk) {
-            exit = batt_m_batt_lang__checker_fn_an_join(arena, exit, lp.brk);
+            exit_ = batt_m_batt_lang__checker_fn_an_join(arena, exit_, lp.brk);
         }
         if (batt_m_batt_lang__checker_fn_an_state_eq(arena, next, head)) {
             break;
         }
         head = next;
     }
-    batt_m_batt_lang__checker_Checker_an_restore(arena, self, exit);
+    batt_m_batt_lang__checker_Checker_an_restore(arena, self, exit_);
     self->an_reach = true;
 }
 

@@ -238,6 +238,7 @@ static batt_opt_text batt_m_codegen_fn_c_builtin_type_name(batt_arena *arena, ba
 static bool batt_m_codegen_fn_is_c_keyword(batt_arena *arena, batt_text name);
 static bool batt_m_codegen_fn_is_c_std_name(batt_arena *arena, batt_text name);
 static batt_text batt_m_codegen_fn_c_name(batt_arena *arena, batt_text name);
+static bool batt_m_codegen_fn_is_c_reserved_prefix(batt_arena *arena, batt_text name);
 static batt_text batt_m_codegen_fn_c_eff_type_name(batt_arena *arena, batt_text pkg_name, batt_text name);
 static batt_text batt_m_codegen_fn_c_eff_slice_key(batt_arena *arena, batt_text pkg_name, batt_text name);
 static batt_text batt_m_codegen_fn_c_eff_ast_type(batt_arena *arena, batt_text pkg_name, batt_m_batt_lang__ast_TypeExpr te);
@@ -5267,10 +5268,10 @@ static bool batt_m_codegen_fn_is_c_keyword(batt_arena *, batt_text name) {
         return batt_text_eq(name, BATT_TEXT("void"));
     }
     if (n == INT64_C(5)) {
-        if ((batt_text_eq(name, BATT_TEXT("_Bool")) || batt_text_eq(name, BATT_TEXT("const"))) || batt_text_eq(name, BATT_TEXT("float"))) {
+        if ((batt_text_eq(name, BATT_TEXT("const")) || batt_text_eq(name, BATT_TEXT("float"))) || batt_text_eq(name, BATT_TEXT("short"))) {
             return true;
         }
-        return (batt_text_eq(name, BATT_TEXT("short")) || batt_text_eq(name, BATT_TEXT("union")));
+        return batt_text_eq(name, BATT_TEXT("union"));
     }
     if (n == INT64_C(6)) {
         if ((batt_text_eq(name, BATT_TEXT("double")) || batt_text_eq(name, BATT_TEXT("extern"))) || batt_text_eq(name, BATT_TEXT("inline"))) {
@@ -5282,40 +5283,25 @@ static bool batt_m_codegen_fn_is_c_keyword(batt_arena *, batt_text name) {
         return (batt_text_eq(name, BATT_TEXT("switch")) || batt_text_eq(name, BATT_TEXT("typeof")));
     }
     if (n == INT64_C(7)) {
-        if ((batt_text_eq(name, BATT_TEXT("_Atomic")) || batt_text_eq(name, BATT_TEXT("_BitInt"))) || batt_text_eq(name, BATT_TEXT("alignas"))) {
+        if ((batt_text_eq(name, BATT_TEXT("alignas")) || batt_text_eq(name, BATT_TEXT("alignof"))) || batt_text_eq(name, BATT_TEXT("default"))) {
             return true;
         }
-        if ((batt_text_eq(name, BATT_TEXT("alignof")) || batt_text_eq(name, BATT_TEXT("default"))) || batt_text_eq(name, BATT_TEXT("nullptr"))) {
-            return true;
-        }
-        return batt_text_eq(name, BATT_TEXT("typedef"));
+        return (batt_text_eq(name, BATT_TEXT("nullptr")) || batt_text_eq(name, BATT_TEXT("typedef")));
     }
     if (n == INT64_C(8)) {
-        if ((batt_text_eq(name, BATT_TEXT("_Alignas")) || batt_text_eq(name, BATT_TEXT("_Alignof"))) || batt_text_eq(name, BATT_TEXT("_Complex"))) {
+        if ((batt_text_eq(name, BATT_TEXT("register")) || batt_text_eq(name, BATT_TEXT("restrict"))) || batt_text_eq(name, BATT_TEXT("unsigned"))) {
             return true;
         }
-        if ((batt_text_eq(name, BATT_TEXT("_Generic")) || batt_text_eq(name, BATT_TEXT("register"))) || batt_text_eq(name, BATT_TEXT("restrict"))) {
-            return true;
-        }
-        return (batt_text_eq(name, BATT_TEXT("unsigned")) || batt_text_eq(name, BATT_TEXT("volatile")));
+        return batt_text_eq(name, BATT_TEXT("volatile"));
     }
     if (n == INT64_C(9)) {
-        return (batt_text_eq(name, BATT_TEXT("_Noreturn")) || batt_text_eq(name, BATT_TEXT("constexpr")));
-    }
-    if (n == INT64_C(10)) {
-        return ((batt_text_eq(name, BATT_TEXT("_Decimal32")) || batt_text_eq(name, BATT_TEXT("_Decimal64"))) || batt_text_eq(name, BATT_TEXT("_Imaginary")));
-    }
-    if (n == INT64_C(11)) {
-        return batt_text_eq(name, BATT_TEXT("_Decimal128"));
+        return batt_text_eq(name, BATT_TEXT("constexpr"));
     }
     if (n == INT64_C(12)) {
         return batt_text_eq(name, BATT_TEXT("thread_local"));
     }
     if (n == INT64_C(13)) {
-        return ((batt_text_eq(name, BATT_TEXT("_Thread_local")) || batt_text_eq(name, BATT_TEXT("static_assert"))) || batt_text_eq(name, BATT_TEXT("typeof_unqual")));
-    }
-    if (n == INT64_C(14)) {
-        return batt_text_eq(name, BATT_TEXT("_Static_assert"));
+        return (batt_text_eq(name, BATT_TEXT("static_assert")) || batt_text_eq(name, BATT_TEXT("typeof_unqual")));
     }
     return false;
 }
@@ -5323,31 +5309,121 @@ static bool batt_m_codegen_fn_is_c_keyword(batt_arena *, batt_text name) {
 static bool batt_m_codegen_fn_is_c_std_name(batt_arena *, batt_text name) {
     int64_t n = batt_text_len(name);
     if (n == INT64_C(3)) {
-        return batt_text_eq(name, BATT_TEXT("EOF"));
+        return ((batt_text_eq(name, BATT_TEXT("EOF")) || batt_text_eq(name, BATT_TEXT("abs"))) || batt_text_eq(name, BATT_TEXT("div")));
     }
     if (n == INT64_C(4)) {
-        return batt_text_eq(name, BATT_TEXT("NULL"));
+        if ((batt_text_eq(name, BATT_TEXT("NULL")) || batt_text_eq(name, BATT_TEXT("atof"))) || batt_text_eq(name, BATT_TEXT("atoi"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("atol")) || batt_text_eq(name, BATT_TEXT("exit"))) || batt_text_eq(name, BATT_TEXT("feof"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("free")) || batt_text_eq(name, BATT_TEXT("getc"))) || batt_text_eq(name, BATT_TEXT("labs"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("ldiv")) || batt_text_eq(name, BATT_TEXT("putc"))) || batt_text_eq(name, BATT_TEXT("puts"))) {
+            return true;
+        }
+        return batt_text_eq(name, BATT_TEXT("rand"));
+    }
+    if (n == INT64_C(5)) {
+        if ((batt_text_eq(name, BATT_TEXT("abort")) || batt_text_eq(name, BATT_TEXT("atoll"))) || batt_text_eq(name, BATT_TEXT("fgetc"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("fgets")) || batt_text_eq(name, BATT_TEXT("fopen"))) || batt_text_eq(name, BATT_TEXT("fputc"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("fputs")) || batt_text_eq(name, BATT_TEXT("fread"))) || batt_text_eq(name, BATT_TEXT("fseek"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("ftell")) || batt_text_eq(name, BATT_TEXT("llabs"))) || batt_text_eq(name, BATT_TEXT("lldiv"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("mblen")) || batt_text_eq(name, BATT_TEXT("qsort"))) || batt_text_eq(name, BATT_TEXT("scanf"))) {
+            return true;
+        }
+        return (batt_text_eq(name, BATT_TEXT("srand")) || batt_text_eq(name, BATT_TEXT("stdin")));
     }
     if (n == INT64_C(6)) {
-        if ((batt_text_eq(name, BATT_TEXT("BUFSIZ")) || batt_text_eq(name, BATT_TEXT("INT8_C"))) || batt_text_eq(name, BATT_TEXT("memcpy"))) {
+        if ((batt_text_eq(name, BATT_TEXT("BUFSIZ")) || batt_text_eq(name, BATT_TEXT("INT8_C"))) || batt_text_eq(name, BATT_TEXT("atexit"))) {
             return true;
         }
-        if ((batt_text_eq(name, BATT_TEXT("memset")) || batt_text_eq(name, BATT_TEXT("size_t"))) || batt_text_eq(name, BATT_TEXT("strcat"))) {
+        if ((batt_text_eq(name, BATT_TEXT("calloc")) || batt_text_eq(name, BATT_TEXT("fclose"))) || batt_text_eq(name, BATT_TEXT("ferror"))) {
             return true;
         }
-        return batt_text_eq(name, BATT_TEXT("strcpy"));
+        if ((batt_text_eq(name, BATT_TEXT("fflush")) || batt_text_eq(name, BATT_TEXT("fscanf"))) || batt_text_eq(name, BATT_TEXT("fwrite"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("getenv")) || batt_text_eq(name, BATT_TEXT("malloc"))) || batt_text_eq(name, BATT_TEXT("mbtowc"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("memchr")) || batt_text_eq(name, BATT_TEXT("memcmp"))) || batt_text_eq(name, BATT_TEXT("memcpy"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("memset")) || batt_text_eq(name, BATT_TEXT("perror"))) || batt_text_eq(name, BATT_TEXT("printf"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("remove")) || batt_text_eq(name, BATT_TEXT("rename"))) || batt_text_eq(name, BATT_TEXT("rewind"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("setbuf")) || batt_text_eq(name, BATT_TEXT("size_t"))) || batt_text_eq(name, BATT_TEXT("sscanf"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("stderr")) || batt_text_eq(name, BATT_TEXT("stdout"))) || batt_text_eq(name, BATT_TEXT("strcat"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("strchr")) || batt_text_eq(name, BATT_TEXT("strcmp"))) || batt_text_eq(name, BATT_TEXT("strcpy"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("strdup")) || batt_text_eq(name, BATT_TEXT("strlen"))) || batt_text_eq(name, BATT_TEXT("strspn"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("strstr")) || batt_text_eq(name, BATT_TEXT("strtod"))) || batt_text_eq(name, BATT_TEXT("strtof"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("strtok")) || batt_text_eq(name, BATT_TEXT("strtol"))) || batt_text_eq(name, BATT_TEXT("system"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("tmpnam")) || batt_text_eq(name, BATT_TEXT("ungetc"))) || batt_text_eq(name, BATT_TEXT("vscanf"))) {
+            return true;
+        }
+        return batt_text_eq(name, BATT_TEXT("wctomb"));
     }
     if (n == INT64_C(7)) {
         if ((batt_text_eq(name, BATT_TEXT("INT16_C")) || batt_text_eq(name, BATT_TEXT("INT32_C"))) || batt_text_eq(name, BATT_TEXT("INT64_C"))) {
             return true;
         }
-        if ((batt_text_eq(name, BATT_TEXT("TMP_MAX")) || batt_text_eq(name, BATT_TEXT("UINT8_C"))) || batt_text_eq(name, BATT_TEXT("int64_t"))) {
+        if ((batt_text_eq(name, BATT_TEXT("TMP_MAX")) || batt_text_eq(name, BATT_TEXT("UINT8_C"))) || batt_text_eq(name, BATT_TEXT("bsearch"))) {
             return true;
         }
-        if ((batt_text_eq(name, BATT_TEXT("memmove")) || batt_text_eq(name, BATT_TEXT("sprintf"))) || batt_text_eq(name, BATT_TEXT("strncat"))) {
+        if ((batt_text_eq(name, BATT_TEXT("fgetpos")) || batt_text_eq(name, BATT_TEXT("fprintf"))) || batt_text_eq(name, BATT_TEXT("freopen"))) {
             return true;
         }
-        return (batt_text_eq(name, BATT_TEXT("strncpy")) || batt_text_eq(name, BATT_TEXT("uint8_t")));
+        if ((batt_text_eq(name, BATT_TEXT("fsetpos")) || batt_text_eq(name, BATT_TEXT("getchar"))) || batt_text_eq(name, BATT_TEXT("int64_t"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("memccpy")) || batt_text_eq(name, BATT_TEXT("memmove"))) || batt_text_eq(name, BATT_TEXT("putchar"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("realloc")) || batt_text_eq(name, BATT_TEXT("setvbuf"))) || batt_text_eq(name, BATT_TEXT("sprintf"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("strcoll")) || batt_text_eq(name, BATT_TEXT("strcspn"))) || batt_text_eq(name, BATT_TEXT("strncat"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("strncmp")) || batt_text_eq(name, BATT_TEXT("strncpy"))) || batt_text_eq(name, BATT_TEXT("strndup"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("strpbrk")) || batt_text_eq(name, BATT_TEXT("strrchr"))) || batt_text_eq(name, BATT_TEXT("strtold"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("strtoll")) || batt_text_eq(name, BATT_TEXT("strtoul"))) || batt_text_eq(name, BATT_TEXT("strxfrm"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("tmpfile")) || batt_text_eq(name, BATT_TEXT("uint8_t"))) || batt_text_eq(name, BATT_TEXT("vfscanf"))) {
+            return true;
+        }
+        return (batt_text_eq(name, BATT_TEXT("vprintf")) || batt_text_eq(name, BATT_TEXT("vsscanf")));
     }
     if (n == INT64_C(8)) {
         if ((batt_text_eq(name, BATT_TEXT("INT8_MAX")) || batt_text_eq(name, BATT_TEXT("INT8_MIN"))) || batt_text_eq(name, BATT_TEXT("INTMAX_C"))) {
@@ -5362,10 +5438,19 @@ static bool batt_m_codegen_fn_is_c_std_name(batt_arena *, batt_text name) {
         if ((batt_text_eq(name, BATT_TEXT("UINT16_C")) || batt_text_eq(name, BATT_TEXT("UINT32_C"))) || batt_text_eq(name, BATT_TEXT("UINT64_C"))) {
             return true;
         }
-        if ((batt_text_eq(name, BATT_TEXT("WINT_MAX")) || batt_text_eq(name, BATT_TEXT("WINT_MIN"))) || batt_text_eq(name, BATT_TEXT("offsetof"))) {
+        if ((batt_text_eq(name, BATT_TEXT("WINT_MAX")) || batt_text_eq(name, BATT_TEXT("WINT_MIN"))) || batt_text_eq(name, BATT_TEXT("clearerr"))) {
             return true;
         }
-        return (batt_text_eq(name, BATT_TEXT("snprintf")) || batt_text_eq(name, BATT_TEXT("vsprintf")));
+        if ((batt_text_eq(name, BATT_TEXT("mbstowcs")) || batt_text_eq(name, BATT_TEXT("offsetof"))) || batt_text_eq(name, BATT_TEXT("snprintf"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("strerror")) || batt_text_eq(name, BATT_TEXT("strfromd"))) || batt_text_eq(name, BATT_TEXT("strfromf"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("strfroml")) || batt_text_eq(name, BATT_TEXT("strtoull"))) || batt_text_eq(name, BATT_TEXT("vfprintf"))) {
+            return true;
+        }
+        return (batt_text_eq(name, BATT_TEXT("vsprintf")) || batt_text_eq(name, BATT_TEXT("wcstombs")));
     }
     if (n == INT64_C(9)) {
         if ((batt_text_eq(name, BATT_TEXT("FOPEN_MAX")) || batt_text_eq(name, BATT_TEXT("INT16_MAX"))) || batt_text_eq(name, BATT_TEXT("INT16_MIN"))) {
@@ -5377,31 +5462,55 @@ static bool batt_m_codegen_fn_is_c_std_name(batt_arena *, batt_text name) {
         if ((batt_text_eq(name, BATT_TEXT("INT64_MIN")) || batt_text_eq(name, BATT_TEXT("UINT8_MAX"))) || batt_text_eq(name, BATT_TEXT("UINTMAX_C"))) {
             return true;
         }
-        if ((batt_text_eq(name, BATT_TEXT("WCHAR_MAX")) || batt_text_eq(name, BATT_TEXT("WCHAR_MIN"))) || batt_text_eq(name, BATT_TEXT("vsnprintf"))) {
+        if ((batt_text_eq(name, BATT_TEXT("WCHAR_MAX")) || batt_text_eq(name, BATT_TEXT("WCHAR_MIN"))) || batt_text_eq(name, BATT_TEXT("call_once"))) {
             return true;
         }
-        return batt_text_eq(name, BATT_TEXT("batt_text"));
+        return batt_text_eq(name, BATT_TEXT("vsnprintf"));
     }
     if (n == INT64_C(10)) {
-        if ((batt_text_eq(name, BATT_TEXT("INTMAX_MAX")) || batt_text_eq(name, BATT_TEXT("INTMAX_MIN"))) || batt_text_eq(name, BATT_TEXT("INTPTR_MAX"))) {
+        if ((batt_text_eq(name, BATT_TEXT("INT8_WIDTH")) || batt_text_eq(name, BATT_TEXT("INTMAX_MAX"))) || batt_text_eq(name, BATT_TEXT("INTMAX_MIN"))) {
             return true;
         }
-        if ((batt_text_eq(name, BATT_TEXT("INTPTR_MIN")) || batt_text_eq(name, BATT_TEXT("MB_CUR_MAX"))) || batt_text_eq(name, BATT_TEXT("UINT16_MAX"))) {
+        if ((batt_text_eq(name, BATT_TEXT("INTPTR_MAX")) || batt_text_eq(name, BATT_TEXT("INTPTR_MIN"))) || batt_text_eq(name, BATT_TEXT("MB_CUR_MAX"))) {
             return true;
         }
-        return (batt_text_eq(name, BATT_TEXT("UINT32_MAX")) || batt_text_eq(name, BATT_TEXT("UINT64_MAX")));
+        if ((batt_text_eq(name, BATT_TEXT("SIZE_WIDTH")) || batt_text_eq(name, BATT_TEXT("UINT16_MAX"))) || batt_text_eq(name, BATT_TEXT("UINT32_MAX"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("UINT64_MAX")) || batt_text_eq(name, BATT_TEXT("WINT_WIDTH"))) || batt_text_eq(name, BATT_TEXT("free_sized"))) {
+            return true;
+        }
+        return batt_text_eq(name, BATT_TEXT("quick_exit"));
     }
     if (n == INT64_C(11)) {
-        if ((batt_text_eq(name, BATT_TEXT("PTRDIFF_MAX")) || batt_text_eq(name, BATT_TEXT("PTRDIFF_MIN"))) || batt_text_eq(name, BATT_TEXT("UINTMAX_MAX"))) {
+        if ((batt_text_eq(name, BATT_TEXT("INT16_WIDTH")) || batt_text_eq(name, BATT_TEXT("INT32_WIDTH"))) || batt_text_eq(name, BATT_TEXT("INT64_WIDTH"))) {
             return true;
         }
-        return (batt_text_eq(name, BATT_TEXT("UINTPTR_MAX")) || batt_text_eq(name, BATT_TEXT("unreachable")));
+        if ((batt_text_eq(name, BATT_TEXT("PTRDIFF_MAX")) || batt_text_eq(name, BATT_TEXT("PTRDIFF_MIN"))) || batt_text_eq(name, BATT_TEXT("UINT8_WIDTH"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("UINTMAX_MAX")) || batt_text_eq(name, BATT_TEXT("UINTPTR_MAX"))) || batt_text_eq(name, BATT_TEXT("WCHAR_WIDTH"))) {
+            return true;
+        }
+        return batt_text_eq(name, BATT_TEXT("unreachable"));
     }
     if (n == INT64_C(12)) {
-        return ((batt_text_eq(name, BATT_TEXT("EXIT_FAILURE")) || batt_text_eq(name, BATT_TEXT("EXIT_SUCCESS"))) || batt_text_eq(name, BATT_TEXT("FILENAME_MAX")));
+        if ((batt_text_eq(name, BATT_TEXT("EXIT_FAILURE")) || batt_text_eq(name, BATT_TEXT("EXIT_SUCCESS"))) || batt_text_eq(name, BATT_TEXT("FILENAME_MAX"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("INTMAX_WIDTH")) || batt_text_eq(name, BATT_TEXT("INTPTR_WIDTH"))) || batt_text_eq(name, BATT_TEXT("UINT16_WIDTH"))) {
+            return true;
+        }
+        return ((batt_text_eq(name, BATT_TEXT("UINT32_WIDTH")) || batt_text_eq(name, BATT_TEXT("UINT64_WIDTH"))) || batt_text_eq(name, BATT_TEXT("memalignment")));
     }
     if (n == INT64_C(13)) {
-        return (batt_text_eq(name, BATT_TEXT("INT_FAST8_MAX")) || batt_text_eq(name, BATT_TEXT("INT_FAST8_MIN")));
+        if ((batt_text_eq(name, BATT_TEXT("INT_FAST8_MAX")) || batt_text_eq(name, BATT_TEXT("INT_FAST8_MIN"))) || batt_text_eq(name, BATT_TEXT("PTRDIFF_WIDTH"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("UINTMAX_WIDTH")) || batt_text_eq(name, BATT_TEXT("UINTPTR_WIDTH"))) || batt_text_eq(name, BATT_TEXT("aligned_alloc"))) {
+            return true;
+        }
+        return batt_text_eq(name, BATT_TEXT("at_quick_exit"));
     }
     if (n == INT64_C(14)) {
         if ((batt_text_eq(name, BATT_TEXT("INT_FAST16_MAX")) || batt_text_eq(name, BATT_TEXT("INT_FAST16_MIN"))) || batt_text_eq(name, BATT_TEXT("INT_FAST32_MAX"))) {
@@ -5410,30 +5519,54 @@ static bool batt_m_codegen_fn_is_c_std_name(batt_arena *, batt_text name) {
         if ((batt_text_eq(name, BATT_TEXT("INT_FAST32_MIN")) || batt_text_eq(name, BATT_TEXT("INT_FAST64_MAX"))) || batt_text_eq(name, BATT_TEXT("INT_FAST64_MIN"))) {
             return true;
         }
-        if ((batt_text_eq(name, BATT_TEXT("INT_LEAST8_MAX")) || batt_text_eq(name, BATT_TEXT("INT_LEAST8_MIN"))) || batt_text_eq(name, BATT_TEXT("SIG_ATOMIC_MAX"))) {
+        if ((batt_text_eq(name, BATT_TEXT("INT_LEAST8_MAX")) || batt_text_eq(name, BATT_TEXT("INT_LEAST8_MIN"))) || batt_text_eq(name, BATT_TEXT("ONCE_FLAG_INIT"))) {
             return true;
         }
-        return (batt_text_eq(name, BATT_TEXT("SIG_ATOMIC_MIN")) || batt_text_eq(name, BATT_TEXT("UINT_FAST8_MAX")));
+        return ((batt_text_eq(name, BATT_TEXT("SIG_ATOMIC_MAX")) || batt_text_eq(name, BATT_TEXT("SIG_ATOMIC_MIN"))) || batt_text_eq(name, BATT_TEXT("UINT_FAST8_MAX")));
     }
     if (n == INT64_C(15)) {
-        if ((batt_text_eq(name, BATT_TEXT("INT_LEAST16_MAX")) || batt_text_eq(name, BATT_TEXT("INT_LEAST16_MIN"))) || batt_text_eq(name, BATT_TEXT("INT_LEAST32_MAX"))) {
+        if ((batt_text_eq(name, BATT_TEXT("INT_FAST8_WIDTH")) || batt_text_eq(name, BATT_TEXT("INT_LEAST16_MAX"))) || batt_text_eq(name, BATT_TEXT("INT_LEAST16_MIN"))) {
             return true;
         }
-        if ((batt_text_eq(name, BATT_TEXT("INT_LEAST32_MIN")) || batt_text_eq(name, BATT_TEXT("INT_LEAST64_MAX"))) || batt_text_eq(name, BATT_TEXT("INT_LEAST64_MIN"))) {
+        if ((batt_text_eq(name, BATT_TEXT("INT_LEAST32_MAX")) || batt_text_eq(name, BATT_TEXT("INT_LEAST32_MIN"))) || batt_text_eq(name, BATT_TEXT("INT_LEAST64_MAX"))) {
             return true;
         }
-        if ((batt_text_eq(name, BATT_TEXT("UINT_FAST16_MAX")) || batt_text_eq(name, BATT_TEXT("UINT_FAST32_MAX"))) || batt_text_eq(name, BATT_TEXT("UINT_FAST64_MAX"))) {
+        if ((batt_text_eq(name, BATT_TEXT("INT_LEAST64_MIN")) || batt_text_eq(name, BATT_TEXT("UINT_FAST16_MAX"))) || batt_text_eq(name, BATT_TEXT("UINT_FAST32_MAX"))) {
             return true;
         }
-        return batt_text_eq(name, BATT_TEXT("UINT_LEAST8_MAX"));
+        return ((batt_text_eq(name, BATT_TEXT("UINT_FAST64_MAX")) || batt_text_eq(name, BATT_TEXT("UINT_LEAST8_MAX"))) || batt_text_eq(name, BATT_TEXT("memset_explicit")));
     }
     if (n == INT64_C(16)) {
+        if ((batt_text_eq(name, BATT_TEXT("INT_FAST16_WIDTH")) || batt_text_eq(name, BATT_TEXT("INT_FAST32_WIDTH"))) || batt_text_eq(name, BATT_TEXT("INT_FAST64_WIDTH"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("INT_LEAST8_WIDTH")) || batt_text_eq(name, BATT_TEXT("SIG_ATOMIC_WIDTH"))) || batt_text_eq(name, BATT_TEXT("UINT_FAST8_WIDTH"))) {
+            return true;
+        }
         return ((batt_text_eq(name, BATT_TEXT("UINT_LEAST16_MAX")) || batt_text_eq(name, BATT_TEXT("UINT_LEAST32_MAX"))) || batt_text_eq(name, BATT_TEXT("UINT_LEAST64_MAX")));
+    }
+    if (n == INT64_C(17)) {
+        if ((batt_text_eq(name, BATT_TEXT("INT_LEAST16_WIDTH")) || batt_text_eq(name, BATT_TEXT("INT_LEAST32_WIDTH"))) || batt_text_eq(name, BATT_TEXT("INT_LEAST64_WIDTH"))) {
+            return true;
+        }
+        if ((batt_text_eq(name, BATT_TEXT("UINT_FAST16_WIDTH")) || batt_text_eq(name, BATT_TEXT("UINT_FAST32_WIDTH"))) || batt_text_eq(name, BATT_TEXT("UINT_FAST64_WIDTH"))) {
+            return true;
+        }
+        return batt_text_eq(name, BATT_TEXT("UINT_LEAST8_WIDTH"));
+    }
+    if (n == INT64_C(18)) {
+        if ((batt_text_eq(name, BATT_TEXT("UINT_LEAST16_WIDTH")) || batt_text_eq(name, BATT_TEXT("UINT_LEAST32_WIDTH"))) || batt_text_eq(name, BATT_TEXT("UINT_LEAST64_WIDTH"))) {
+            return true;
+        }
+        return batt_text_eq(name, BATT_TEXT("free_aligned_sized"));
     }
     return false;
 }
 
 static batt_text batt_m_codegen_fn_c_name(batt_arena *arena, batt_text name) {
+    if (batt_m_codegen_fn_is_c_reserved_prefix(arena, name)) {
+        return batt_text_join(arena, (const batt_text[]){ name, BATT_TEXT("_") }, 2);
+    }
     int64_t n = batt_text_len(name);
     while ((n > INT64_C(0)) && (batt_text_byte(name, batt_sub_i64(n, INT64_C(1))) == (uint8_t)95)) {
         n = batt_sub_i64(n, INT64_C(1));
@@ -5443,6 +5576,16 @@ static batt_text batt_m_codegen_fn_c_name(batt_arena *arena, batt_text name) {
         return batt_text_join(arena, (const batt_text[]){ name, BATT_TEXT("_") }, 2);
     }
     return name;
+}
+
+static bool batt_m_codegen_fn_is_c_reserved_prefix(batt_arena *, batt_text name) {
+    if ((batt_text_len(name) >= INT64_C(2)) && (batt_text_byte(name, INT64_C(0)) == (uint8_t)95)) {
+        uint8_t c = batt_text_byte(name, INT64_C(1));
+        if ((c == (uint8_t)95) || ((c >= (uint8_t)65) && (c <= (uint8_t)90))) {
+            return true;
+        }
+    }
+    return (((batt_text_starts_with(name, BATT_TEXT("batt_")) || batt_text_starts_with(name, BATT_TEXT("_batt_"))) || batt_text_starts_with(name, BATT_TEXT("BATT_"))) || batt_text_starts_with(name, BATT_TEXT("_BATT_")));
 }
 
 static batt_text batt_m_codegen_fn_c_eff_type_name(batt_arena *arena, batt_text pkg_name, batt_text name) {

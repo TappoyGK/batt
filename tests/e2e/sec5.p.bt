@@ -25,7 +25,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
 
         fnshape Op(int: i64) -> i64
 
-        struct Plain { case: i64, case_: i64, case__: i64, default: mut i64[], NULL: text }
+        struct Plain { case: i64, case_: i64, case__: i64, default: mut i64[], NULL: text, stdout: i64 }
         struct Checked { short: Pos, long: i64 }
         struct Outer { union: Plain, static: Op }
         enum Tagged { int(i64), char(Plain), void }
@@ -60,7 +60,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
         fn show(signed: cli.Cli; volatile: text) { signed~>println(volatile) }
 
         fn make(#default: mut i64[]) -> Plain {
-            return Plain { case: 1, case_: 2, case__: 3, default: default, NULL: "n" }
+            return Plain { case: 1, case_: 2, case__: 3, default: default, NULL: "n", stdout: 4 }
         }
 
         fn narrow(int: i64) -> Tagged {
@@ -79,7 +79,16 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
             let batt_text: text = "t"
             let size_t: i64 = 2
             let uint8_t: u8 = 3
+            let _IOFBF: i64 = 1
+            let __x: i64 = 1
+            let batt_arena_mark: i64 = 1
+            let batt_x_: i64 = 1
             let mut sum: i64 = int64_t + size_t + batt_text.len()
+            check(_IOFBF + __x + batt_arena_mark + batt_x_ == 4)
+            arena {
+                let p: i64* = new 0
+                sum = sum + *p
+            }
             let byte: u8 = uint8_t
             check(byte == 3)
 
@@ -92,6 +101,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
             let mut plain = make(#new [0; 2])
             plain.#fill(7)
             plain.case_ = 8
+            check(plain.stdout == 4)
             let auto: mut Plain* = new plain
             auto->case__ = 9
             auto->default[1] = 5
@@ -130,7 +140,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
 
             let mut kept: mut Plain* = auto
             arena {
-                let inner: mut Plain* = new Plain { case: 1, case_: 2, case__: 12, default: new [1], NULL: "k" }
+                let inner: mut Plain* = new Plain { case: 1, case_: 2, case__: 12, default: new [1], NULL: "k", stdout: 1 }
                 kept = keep inner
             }
             check(kept->case__ == 12 && kept->NULL.eq("k"))
