@@ -1012,7 +1012,7 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
                 }
                 if !is_var {
                     if let mi = self->find_use_mod(id.name) {
-                        if let fid = self->find_func_in_ids(self->prog.modules[mi].pub_func_ids, e.name) {
+                        if let fid = self->prog.module_names[mi].pub_funcs.get(e.name) {
                             let sym: text = self->#emit_fnval_ref(fid)
                             let ftid: i64 = self->find_fn_type_id(self->prog.funcs[fid].sig) or -1
                             return eexpr(sym, val_t(ftid))
@@ -1159,7 +1159,7 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                         }
                         if !is_var {
                             if let mi = self->find_use_mod(id.name) {
-                                let fid: i64 = self->find_func_in_ids(self->prog.modules[mi].pub_func_ids, sel.name) or 0
+                                let fid: i64 = self->prog.module_names[mi].pub_funcs.get(sel.name) or 0
                                 return self->#emit_func_call(call, fid)
                             }
                             if let tid = self->lookup_type_id("", id.name) {

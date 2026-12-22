@@ -3037,3 +3037,23 @@ test "checker: names of modules, private names and duplicates" {
     expect_names("module: function twice", new [ModSrc { name: "c", h: "fn f() -> i64\n", b: "impl fn f() -> i64 { return g() }\nfn g() -> i64 { return 1 }\nfn g() -> i64 { return 2 }\n" }], use_c, "c.bt:3: duplicate function 'g' in module 'c'")
     expect_names("module: type of the header again", new [ModSrc { name: "c", h: "struct T { x: i64 }\nfn f() -> i64\n", b: "enum T { A }\nimpl fn f() -> i64 { return 1 }\n" }], use_c, "c.bt:1: duplicate type declaration 'T' in module 'c'")
 }
+
+test "checker: functions and methods of a module matched with its header" {
+    let main: text = "platform sys\nuse c\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return c.f() }\n"
+    // The header and the body have a different order, and a method shares its name with a function.
+    let h: text = "struct T { x: i64 }\nstruct U { x: i64 }\nfn T.f() -> i64\nfn f() -> i64\nfn U.f() -> i64\n"
+    let t_f: text = "impl fn T.f() -> i64 { return self->x }\n"
+    let u_f: text = "impl fn U.f() -> i64 { return self->x }\n"
+    let f: text = "impl fn f() -> i64 { return 1 }\n"
+    let g: text = "fn T.g() -> i64 { return self->x }\n"
+
+    expect_names("all there", new [ModSrc { name: "c", h: h, b: "#{g}#{u_f}#{f}#{t_f}" }], main, "ok")
+    expect_names("method missing", new [ModSrc { name: "c", h: h, b: "#{f}#{t_f}" }], main, "c.h.bt:5: missing implementation for public function 'f' in module 'c'")
+    expect_names("function missing", new [ModSrc { name: "c", h: h, b: "#{u_f}#{t_f}" }], main, "c.h.bt:4: missing implementation for public function 'f' in module 'c'")
+    expect_names("method twice", new [ModSrc { name: "c", h: h, b: "#{f}#{u_f}#{t_f}#{u_f}" }], main, "c.bt:4: duplicate implementation of 'f'")
+    expect_names("function twice", new [ModSrc { name: "c", h: h, b: "#{f}#{u_f}#{t_f}#{f}" }], main, "c.bt:4: duplicate implementation of 'f'")
+    expect_names("private method twice", new [ModSrc { name: "c", h: h, b: "#{g}#{u_f}#{f}#{t_f}#{g}" }], main, "c.bt:5: duplicate method 'g' on type 'T'")
+    expect_names("private method with impl", new [ModSrc { name: "c", h: h, b: "#{f}#{u_f}#{t_f}impl #{g}" }], main, "c.bt:4: private method 'T.g' cannot be marked with 'impl'")
+    expect_names("public method without impl", new [ModSrc { name: "c", h: h, b: "#{f}fn U.f() -> i64 { return self->x }\n#{t_f}" }], main, "c.bt:2: public method 'U.f' declared in header must be marked with 'impl'")
+    expect_names("each body is checked", new [ModSrc { name: "c", h: h, b: "#{f}#{u_f}#{t_f}fn T.g() -> i64 { return self->nope }\n" }], main, "c.bt:4: ")
+}
