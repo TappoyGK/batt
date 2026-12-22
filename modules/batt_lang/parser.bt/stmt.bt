@@ -568,11 +568,6 @@ fn Parser.#parse_stmt() -> ast.Stmt {
     if tok.kind == token.Kind.Match {
         return self->#parse_match_stmt()
     }
-    if tok.kind == token.Kind.Arena {
-        self->#advance()
-        let body: ast.Block* = self->#parse_block()
-        return ast.Stmt.Arena(ast.ArenaStmt { pos: tok.pos, body: body })
-    }
     if tok.kind == token.Kind.Star {
         self->#advance()
         let target: ast.Expr* = self->#parse_unary()

@@ -1123,11 +1123,6 @@ static void batt_m_batt_lang__loader_fn_collect_embed_expr(batt_arena *arena, ba
             }
             break;
         }
-        case batt_m_batt_lang__ast_Expr_tag_Keep: {
-            batt_m_batt_lang__ast_KeepExpr e = _batt_m_0->data.Keep;
-            batt_m_batt_lang__loader_fn_collect_embed_expr(arena, ec, pkg_name, pkg_dir, e.expr);
-            break;
-        }
         case batt_m_batt_lang__ast_Expr_tag_Binary: {
             batt_m_batt_lang__ast_BinaryExpr e = _batt_m_0->data.Binary;
             batt_m_batt_lang__loader_fn_collect_embed_expr(arena, ec, pkg_name, pkg_dir, e.left);
@@ -1325,11 +1320,6 @@ static void batt_m_batt_lang__loader_fn_collect_embed_stmt(batt_arena *arena, ba
                     batt_m_batt_lang__loader_fn_collect_embed_block(arena, ec, pkg_name, pkg_dir, arm.body);
                 }
             }
-            break;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_Arena: {
-            batt_m_batt_lang__ast_ArenaStmt s = _batt_m_0.data.Arena;
-            batt_m_batt_lang__loader_fn_collect_embed_block(arena, ec, pkg_name, pkg_dir, s.body);
             break;
         }
         case batt_m_batt_lang__ast_Stmt_tag_Call: {

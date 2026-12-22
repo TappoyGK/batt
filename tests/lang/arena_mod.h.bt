@@ -1,0 +1,7 @@
+struct Tree { sum: i64, kids: Tree[] }
+
+fn first_two(n: i64) -> i64[]
+    requires n >= 2
+    ensures result.len() == 2 && result.cap() == 2
+fn build(depth: i64) -> Tree
+fn Tree.path(depth: i64) -> text

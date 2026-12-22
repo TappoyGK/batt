@@ -377,12 +377,12 @@ static inline bool batt_arena_in_active_lane(const batt_arena *arena, const void
     return false;
 }
 
-// 'keep' walks a value twice. The first walk (batt_keep_scan_*) notes the
-// address ranges the value reaches in the child arena. batt_keep_place joins
-// ranges that overlap and gives each joined range a place in the parent. The
-// second walk writes the objects there with their pointers moved. What shares
-// memory before 'keep' so shares it after, and nothing has to be recorded when
-// memory is allocated.
+// The result of an 'arena fn' is walked twice. The first walk
+// (batt_keep_scan_*) notes the address ranges the value reaches in the child
+// arena. batt_keep_place joins ranges that overlap and gives each joined range a
+// place in the parent. The second walk writes the objects there with their
+// pointers moved. What shares memory in the child shares it in the parent too,
+// and nothing has to be recorded when memory is allocated.
 
 // An address range [lo, hi) in the child arena. Its bytes up to 'bytes_end' hold
 // no pointers and are copied as they are; 'bytes_end' is lo when the second walk
@@ -596,7 +596,7 @@ static inline batt_text batt_arena_keep_text(batt_arena *arena, const void *src,
     return (batt_text){ .ptr = dst, .len = len };
 }
 
-// 'keep' of a text alone: there is nothing else to share with.
+// A text alone: there is nothing else to share with.
 static inline batt_text batt_keep_root_text(batt_arena *arena, batt_text s) {
     if (s.len > 0 && !batt_arena_in_active_lane(arena, s.ptr)) { return s; }
     return batt_arena_keep_text(arena, s.ptr, s.len);

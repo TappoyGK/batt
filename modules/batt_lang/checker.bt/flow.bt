@@ -652,7 +652,6 @@ fn Checker.#an_eval(e: ast.Expr*) -> AEntry[] {
             return no_av()
         }
         ast.Expr.Paren(x) => { return self->#an_eval(x.expr) }
-        ast.Expr.Keep(x) => { return self->#an_eval(x.expr) }
         ast.Expr.OrElse(x) => { return av_join(self->#an_eval(x.expr), self->#an_eval(x.fallback)) }
         ast.Expr.Deref(x) => { return self->an_read(av_ref(self->#an_eval(x.expr))) }
         ast.Expr.Index(x) => { return self->an_read(av_ref(self->#an_eval(x.x))) }
@@ -1055,7 +1054,6 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
     let saved_eff_params: mut EffParamInfo[] = self->eff_params
     let saved_eff_cnt: i64 = self->eff_cnt
     let saved_loop_depth: i64 = self->loop_depth
-    let saved_arena_depth: i64 = self->arena_depth
 
     self->vars = new [dummy_var(); 32]
     self->var_cnt = 0
@@ -1063,7 +1061,6 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
     self->eff_params = new [dummy_eff(); 8]
     self->eff_cnt = 0
     self->loop_depth = 0
-    self->arena_depth = 0
 
     self->an_origin_cnt = cnt
     self->an_self_origin = -1
@@ -1127,7 +1124,6 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
     self->eff_params = saved_eff_params
     self->eff_cnt = saved_eff_cnt
     self->loop_depth = saved_loop_depth
-    self->arena_depth = saved_arena_depth
 
     if !self->has_err {
         self->#an_report(names, poss, is_value, self_name, self_pos)

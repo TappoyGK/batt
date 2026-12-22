@@ -1,0 +1,318 @@
+use arena_mod
+
+enum Next {
+    None,
+    Some(mut Node*),
+}
+
+struct Node {
+    val: i64,
+    next: Next,
+}
+
+struct Cell {
+    v: i64,
+}
+
+struct Pair {
+    a: mut Cell*,
+    b: mut Cell*,
+}
+
+struct SlicePair {
+    a: mut i64[],
+    b: mut i64[],
+}
+
+struct RoMutPair {
+    ro: i64[],
+    rw: mut i64[],
+}
+
+arena fn make_cycle() -> mut Node* {
+    let a: mut Node* = new Node { val: 10, next: Next.None }
+    let b: mut Node* = new Node { val: 20, next: Next.Some(a) }
+    a->next = Next.Some(b)
+    return a
+}
+
+arena fn make_dag() -> Pair {
+    let c: mut Cell* = new Cell { v: 1 }
+    return Pair { a: c, b: c }
+}
+
+arena fn wrap_parent(#outer: mut Cell*) -> Pair {
+    let inner: mut Cell* = new Cell { v: 2 }
+    return Pair { a: outer, b: inner }
+}
+
+arena fn wrap_deep(#outer: mut Cell*) -> Pair {
+    let deep: mut Cell* = new Cell { v: 4 }
+    return Pair { a: outer, b: deep }
+}
+
+arena fn wrap_nested(#outer: mut Cell*) -> Pair {
+    let mid: mut Cell* = new Cell { v: 3 }
+    let mut res: Pair = Pair { a: outer, b: mid }
+    res = wrap_deep(#outer)
+    return res
+}
+
+arena fn full_then_sub() -> SlicePair {
+    let base: mut i64[] = new [10, 20, 30, 40]
+    return SlicePair { a: base[0:4], b: base[1:3] }
+}
+
+arena fn sub_then_full() -> SlicePair {
+    let base: mut i64[] = new [10, 20, 30, 40]
+    return SlicePair { a: base[1:3], b: base[0:4] }
+}
+
+arena fn partial_overlap() -> SlicePair {
+    let base: mut i64[] = new [1, 2, 3, 4]
+    return SlicePair { a: base[0:3], b: base[1:4] }
+}
+
+arena fn ro_and_mut() -> RoMutPair {
+    let base: mut i64[] = new [5, 6, 7, 8]
+    return RoMutPair { ro: base[0:4], rw: base[1:3] }
+}
+
+arena fn overlap_hundreds() -> SlicePair {
+    let base: mut i64[] = new [100, 200, 300, 400]
+    return SlicePair { a: base[1:3], b: base[0:4] }
+}
+
+arena fn nested_overlap() -> SlicePair {
+    let mut p: SlicePair = SlicePair { a: new [], b: new [] }
+    p = overlap_hundreds()
+    return p
+}
+
+test "arena fn: graph preservation (cycle, DAG, parent, nested)" {
+    let cyc: mut Node* = make_cycle()
+    cyc->val = 100
+    let mut cyc_back: i64 = -1
+    if let Next.Some(b) = cyc->next {
+        if let Next.Some(a2) = b->next {
+            cyc_back = a2->val
+        }
+    }
+
+    let dag: Pair = make_dag()
+    dag.a->v = 99
+
+    let outer: mut Cell* = new Cell { v: 5 }
+    let wp: Pair = wrap_parent(#outer)
+    outer->v = 77
+
+    let outer2: mut Cell* = new Cell { v: 6 }
+    let wn: Pair = wrap_nested(#outer2)
+    outer2->v = 88
+
+    assert "cyc=#{cyc_back} dag=#{dag.b->v} parent=#{wp.a->v},#{wp.b->v} nested=#{wn.a->v},#{wn.b->v}".eq("cyc=100 dag=99 parent=77,2 nested=88,4")
+}
+
+test "arena fn: overlapping sub-slice aliasing" {
+    let p1: SlicePair = full_then_sub()
+    p1.b[0] = 99
+
+    let p2: SlicePair = sub_then_full()
+    p2.a[0] = 88
+
+    let p3: SlicePair = partial_overlap()
+    p3.b[0] = 77
+    p3.a[2] = 66
+
+    let p4: RoMutPair = ro_and_mut()
+    p4.rw[0] = 55
+
+    let p5: SlicePair = nested_overlap()
+    p5.a[1] = 333
+
+    assert "fs=#{p1.a[1]} sf=#{p2.b[1]} po=#{p3.a[1]},#{p3.b[1]} rm=#{p4.ro[1]} ns=#{p5.b[2]}".eq("fs=99 sf=88 po=77,66 rm=55 ns=333")
+}
+
+struct Log { n: i64, last: i64 }
+
+fn Log.#next() -> i64 {
+    self->n = self->n + 1
+    return self->n
+}
+
+arena fn Log.#add_all(xs: i64[]) {
+    let copy: mut i64[] = new [; xs.len()]
+    for x in xs {
+        if x < 0 {
+            return
+        }
+        copy.#push(x)
+        self->last = copy[copy.len() - 1]
+    }
+    self->n = self->n + copy.len()
+}
+
+arena fn Log.shown() -> text {
+    return "#{self->n}:#{self->last}"
+}
+
+// The value is evaluated once, even if 'ensures' uses it more than once.
+arena fn next_cell(#log: mut Log*) -> mut Cell*
+    ensures result->v > 0 && result->v < 100
+{
+    return new Cell { v: log->#next() }
+}
+
+arena fn set_twice(#log: mut Log*, stop: bool)
+    ensures log->n > 0
+{
+    log->n = 1
+    if stop {
+        return
+    }
+    let two: i64* = new 2
+    log->n = *two
+}
+
+arena fn broken(n: i64) -> text
+    ensures result.len() > 3
+{
+    return "#{n}"
+}
+
+test "arena fn: methods, 'return' without a value, and one evaluation" {
+    let log: mut Log* = new Log { n: 0, last: 0 }
+    let a: mut Cell* = next_cell(#log)
+    let b: mut Cell* = next_cell(#log)
+    assert a->v == 1 && b->v == 2 && log->n == 2
+    log->#add_all(new [5, 6])
+    assert log->shown().eq("4:6")
+    log->#add_all(new [7, -1, 8])
+    assert log->shown().eq("4:7")
+    set_twice(#log, true)
+    assert log->n == 1
+    set_twice(#log, false)
+    assert log->n == 2
+}
+
+trap "arena fn: 'ensures' sees the returned value", "ensures failed" {
+    let _ = broken(12)
+}
+
+enum Parsed { Ok(text), Bad(text), Empty }
+enum Loaded { Text(text), Bad(text), Empty }
+
+arena fn parse(n: i64) -> Parsed {
+    if n == 0 { return Parsed.Empty }
+    if n < 0 { return Parsed.Bad("bad #{n}") }
+    return Parsed.Ok("ok #{n}")
+}
+
+arena fn load(n: i64) -> Loaded {
+    let Parsed.Ok(s) = parse(n)?
+    let twice: text = "#{s} #{s}"
+    return Loaded.Text(twice)
+}
+
+fn maybe_name(n: i64) -> text or none {
+    if n == 0 { return none }
+    return "name #{n}"
+}
+
+arena fn tail_name(n: i64) -> text or none
+    ensures result.len() > 5
+{
+    return maybe_name(n)
+}
+
+arena fn try_name(n: i64) -> text or none
+    ensures result.len() > 5
+{
+    let s = maybe_name(n)?
+    if n == 1 { return none }
+    return "#{s}!"
+}
+
+arena fn view_name(n: i64) -> i64[] or none {
+    return mut_slice(n)
+}
+
+fn mut_slice(n: i64) -> mut i64[] or none {
+    if n == 0 { return none }
+    return new [n, n + 1]
+}
+
+fn write_junk() -> i64 {
+    let junk: mut i64[] = new [-1; 500]
+    return junk[499]
+}
+
+test "arena fn: early returns, '?', and 'or none'" {
+    let good: Loaded = load(3)
+    let bad: Loaded = load(-3)
+    let empty: Loaded = load(0)
+    let t1 = tail_name(4) or "none"
+    let t2 = try_name(5) or "none"
+    let v: i64[] = view_name(8) or new []
+    assert write_junk() == -1
+    assert good.inspect().eq("Loaded.Text(\"ok 3 ok 3\")")
+    assert bad.inspect().eq("Loaded.Bad(\"bad -3\")")
+    assert empty.inspect().eq("Loaded.Empty")
+    assert t1.eq("name 4") && t2.eq("name 5!") && v.len() == 2 && v[1] == 9
+    assert (tail_name(0) or "none").eq("none") && (try_name(0) or "none").eq("none") && (try_name(1) or "none").eq("none")
+}
+
+fnshape MakeCell(v: i64) -> mut Cell*
+
+arena fn cell_of(v: i64) -> mut Cell* {
+    return new Cell { v: v }
+}
+
+struct Slot { cell: mut Cell* }
+
+fn install(make: MakeCell, #dst: mut Slot*) -> mut Cell* {
+    let p: mut Cell* = make(1)
+    dst->cell = p
+    return p
+}
+
+test "arena fn: through function values, and stored by the caller" {
+    let slot: mut Slot* = new Slot { cell: new Cell { v: 0 } }
+    let p: mut Cell* = install(cell_of, #slot)
+    p->v = 7
+    assert slot->cell->v == 7
+    let q: mut Cell* = install(arena fn(v: i64) -> mut Cell* {
+        let c: mut Cell* = new Cell { v: v + 1 }
+        return c
+    }, #slot)
+    assert write_junk() == -1
+    slot->cell->v = slot->cell->v + 1
+    assert q->v == 3 && p->v == 7
+}
+
+test "arena fn: of a module, and recursive" {
+    let mut sum: i64 = 0
+    for i in 2..<50 {
+        let two: i64[] = arena_mod.first_two(i * 100)
+        sum = sum + two[0] + two.len()
+    }
+    assert sum == 48 * 9
+    let t: arena_mod.Tree* = new arena_mod.build(5)
+    assert write_junk() == -1
+    assert t->sum == 32 && t->path(3).eq("32/16/8/4")
+}
+
+type Named = Slot where self.cell->v > 0
+
+arena fn named(v: i64) -> Named {
+    return Slot { cell: new Cell { v: v } }
+}
+
+test "arena fn: result of a refined type" {
+    let slot: Named = named(3)
+    assert write_junk() == -1 && slot.cell->v == 3
+}
+
+trap "arena fn: result of a refined type is checked", "refinement failed" {
+    let _ = named(0)
+}

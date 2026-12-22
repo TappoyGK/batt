@@ -86,19 +86,22 @@ test "slice_cap: sub-slice shares elements and fixes cap to hi - lo" {
     assert sub[1] == 88 && a[3] == 40
 }
 
-test "slice_cap: keep preserves cap and keep xs[:] trims cap" {
-    let mut kept_full: mut Holder[] = new []
-    let mut kept_trim: mut Holder[] = new []
-    arena {
-        let h1: mut Holder[] = new [; 4]
-        h1.#push(Holder { ptr: new Node { val: 11 } })
-        h1.#push(Holder { ptr: new Node { val: 22 } })
-        kept_full = keep h1
+arena fn full_holders() -> mut Holder[] {
+    let hs: mut Holder[] = new [; 4]
+    hs.#push(Holder { ptr: new Node { val: 11 } })
+    hs.#push(Holder { ptr: new Node { val: 22 } })
+    return hs
+}
 
-        let h2: mut Holder[] = new [; 4]
-        h2.#push(Holder { ptr: new Node { val: 33 } })
-        kept_trim = keep h2[:]
-    }
+arena fn trimmed_holders() -> mut Holder[] {
+    let hs: mut Holder[] = new [; 4]
+    hs.#push(Holder { ptr: new Node { val: 33 } })
+    return hs[:]
+}
+
+test "slice_cap: arena fn preserves cap and returning xs[:] trims cap" {
+    let kept_full: mut Holder[] = full_holders()
+    let kept_trim: mut Holder[] = trimmed_holders()
     assert kept_full.len() == 2 && kept_full.cap() == 4
     assert kept_full[0].ptr->val == 11 && kept_full[1].ptr->val == 22
     kept_full.#push(Holder { ptr: new Node { val: 44 } })
@@ -124,13 +127,14 @@ trap "slice_cap: sub-slice push cannot overwrite parent tail", "slice push excee
     sub.#push(99)
 }
 
-trap "slice_cap: push on keep xs[:] traps", "slice push exceeds capacity" {
-    let mut trimmed: mut i64[] = new []
-    arena {
-        let a: mut i64[] = new [; 4]
-        a.#push(1)
-        trimmed = keep a[:]
-    }
+arena fn trimmed_ints() -> mut i64[] {
+    let a: mut i64[] = new [; 4]
+    a.#push(1)
+    return a[:]
+}
+
+trap "slice_cap: push on xs[:] returned by an arena fn traps", "slice push exceeds capacity" {
+    let trimmed: mut i64[] = trimmed_ints()
     trimmed.#push(2)
 }
 
@@ -150,15 +154,18 @@ trap "slice_cap: capacity multiplication overflow traps", "slice capacity overfl
     let _: mut i64[] = new [; huge]
 }
 
-test "slice_cap: keep empty sub-slice leaves no dangling pointer" {
-    let mut kept: mut i64[] = new []
-    arena {
-        let a: mut i64[] = new [; 4]
-        a.#push(10)
-        kept = keep a[0:0]
-    }
-    arena {
-        let _: mut u8[] = new ['Z'; 4096]
-    }
+arena fn empty_part() -> mut i64[] {
+    let a: mut i64[] = new [; 4]
+    a.#push(10)
+    return a[0:0]
+}
+
+arena fn write_junk() {
+    let _: mut u8[] = new ['Z'; 4096]
+}
+
+test "slice_cap: arena fn returning an empty sub-slice leaves no dangling pointer" {
+    let kept: mut i64[] = empty_part()
+    write_junk()
     assert kept.len() == 0 && kept.cap() == 0
 }

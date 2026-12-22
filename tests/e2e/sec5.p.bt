@@ -73,6 +73,16 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
             return Plain { case: 1, case_: 2, case__: 3, default: default, NULL: "n", stdout: 4 }
         }
 
+        arena fn zero_in_arena(batt_arena_mark: i64) -> i64 {
+            let p: i64* = new 0
+            return *p * batt_arena_mark
+        }
+
+        arena fn plain_in_arena() -> mut Plain* {
+            let auto: mut Plain* = new Plain { case: 1, case_: 2, case__: 12, default: new [1], NULL: "k", stdout: 1 }
+            return auto
+        }
+
         fn narrow(int: i64) -> Tagged {
             if int == 0 { return Tagged.void }
             return Tagged.int(int)
@@ -100,10 +110,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
             check(typed.x == 3)
             let mut sum: i64 = int64_t + size_t + batt_text.len()
             check(_IOFBF + __x + batt_arena_mark + batt_x_ == 4)
-            arena {
-                let p: i64* = new 0
-                sum = sum + *p
-            }
+            sum = sum + zero_in_arena(batt_arena_mark)
             let byte: u8 = uint8_t
             check(byte == 3)
 
@@ -153,11 +160,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
             let Tagged.int(inline) = narrow(6) else { return 3 }
             check(widen(6).inspect().eq("Wider.int(6)"))
 
-            let mut kept: mut Plain* = auto
-            arena {
-                let inner: mut Plain* = new Plain { case: 1, case_: 2, case__: 12, default: new [1], NULL: "k", stdout: 1 }
-                kept = keep inner
-            }
+            let kept: mut Plain* = plain_in_arena()
             check(kept->case__ == 12 && kept->NULL.eq("k"))
             show(extern; "sum=#{sum + inline} #{checked.inspect()} #{Tagged.int(1).inspect()}")
             return 0
@@ -570,7 +573,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     let ef_out: proc.ProcOutput = ctx->run_batt(proc; new ["run", ef_dir])
     ctx->#assert_ok_eq(cli; "effect fnshape callback invoked from C impl", ef_out, "res=135")
 
-    // Arena blocks and 'keep' on both kinds of arena
+    // Results of an 'arena fn' on both kinds of arena
     let ar_bin: text = sb.path_join(ctx->work, "arena_tests")
     let ar_b: proc.ProcOutput = ctx->run_batt(proc; new ["build", "-o", ar_bin, sb.path_join(ctx->root, "tests/arena")])
     if ar_b.exit_code != 0 {
@@ -578,25 +581,25 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     }
     for kind in new ["fixed", "growable"] {
         let graph: proc.ProcOutput = proc~>exec(new [ar_bin, kind, "graph"])
-        ctx->#assert_ok_eq(cli; "arena #{kind}: shared data after keep", graph, "graph ok")
+        ctx->#assert_ok_eq(cli; "arena #{kind}: shared data in results", graph, "graph ok")
     }
     let ar_gp: proc.ProcOutput = proc~>exec(new [ar_bin, "growable", "part"])
-    ctx->#assert_ok_eq(cli; "arena growable: keep a part twice", ar_gp, "call 1: 2\ncall 2: 2")
+    ctx->#assert_ok_eq(cli; "arena growable: return a part twice", ar_gp, "call 1: 2\ncall 2: 2")
     let ar_gw: proc.ProcOutput = proc~>exec(new [ar_bin, "growable", "whole"])
-    ctx->#assert_ok_eq(cli; "arena growable: keep the whole twice", ar_gw, "call 1: 3000\ncall 2: 3000")
+    ctx->#assert_ok_eq(cli; "arena growable: return the whole twice", ar_gw, "call 1: 3000\ncall 2: 3000")
     let ar_fw: proc.ProcOutput = proc~>exec(new [ar_bin, "fixed", "whole"])
-    assert_oom(cli; #ctx, "arena fixed: no room to keep the whole twice", ar_fw, "call 1: 3000")
-    // The parent gets room only for the part kept, not for all of the array.
+    assert_oom(cli; #ctx, "arena fixed: no room to return the whole twice", ar_fw, "call 1: 3000")
+    // The parent gets room only for the part returned, not for all of the array.
     let ar_fp: proc.ProcOutput = proc~>exec(new [ar_bin, "fixed", "part"])
-    ctx->#assert_ok_eq(cli; "arena fixed: keep a part twice", ar_fp, "call 1: 2\ncall 2: 2")
+    ctx->#assert_ok_eq(cli; "arena fixed: return a part twice", ar_fp, "call 1: 2\ncall 2: 2")
 
     // Unit test runner (batt test)
     let lang_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "tests/lang")])
-    ctx->#assert_ok_contains(cli; "batt test tests/lang", lang_t, "Summary: 90 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test tests/lang", lang_t, "Summary: 97 passed, 0 failed")
     let util_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/util")])
     ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, "Summary: 25 passed, 0 failed")
     let bl_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
-    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 25 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 27 passed, 0 failed")
     let loc_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", loc_dir])
     ctx->#assert_ok_contains(cli; "batt test examples/loc", loc_t, "Summary: 3 passed, 0 failed")
 

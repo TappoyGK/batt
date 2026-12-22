@@ -11,7 +11,7 @@ batt の処理系は、batt のソースを C23 に変換する薄いトラン�
    [言語仕様](spec.md) に従って字句解析・構文解析する。
 2. 名前を解決し、各 `entry fn` 宣言およびヘッダ宣言と実装側の `impl fn` 定義の対応・シグネチャを照合する（公開・エントリ実装への `impl` 必須、非公開・非エントリへの `impl` 禁止）。
 3. 式の型を検査し、操作および `mut T*` 実引数での更新明示（`#`）が一致することを確認する。
-4. 仮引数・実引数の `;` によるエフェクト分離、ブランク識別子 `_` を除くエフェクト仮引数の使用、`match` 文の網羅性、および `arena` ブロックからのエスケープ防止を検査する。
+4. 仮引数・実引数の `;` によるエフェクト分離、ブランク識別子 `_` を除くエフェクト仮引数の使用、`match` 文の網羅性、および `arena fn` からのエスケープ防止を検査する。
 
 ## C23 変換規約（ABI）
 
@@ -67,7 +67,7 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
 - `batt_arena_alloc(batt_arena *arena, size_t size, size_t align) -> void *`: 現在のアクティブレーンからアライン済みメモリを確保する。
 - `BATT_ARENA_NEW(arena, T)`: 現在のアクティブレーンに型 `T` の領域を `sizeof(T)`・アライメント付きで確保し `T *` を返すマクロ。
 - `batt_arena_copy_text(batt_arena *arena, const void *src, size_t len) -> batt_text`: 現在のアクティブレーンへ文字列をコピーする。
-- `batt_arena_keep_alloc(batt_arena *arena, size_t size, size_t align) -> void *` / `BATT_ARENA_KEEP_NEW(arena, T)` / `batt_arena_keep_text(batt_arena *arena, const void *src, size_t len) -> batt_text`: 親レーンへ確保・コピーする（`keep` 相当）。
+- `batt_arena_keep_alloc(batt_arena *arena, size_t size, size_t align) -> void *` / `BATT_ARENA_KEEP_NEW(arena, T)` / `batt_arena_keep_text(batt_arena *arena, const void *src, size_t len) -> batt_text`: 親レーンへ確保・コピーする（`arena fn` の戻り値の退避に使う）。
 - `batt_arena_enter(batt_arena *arena) -> batt_arena_mark` / `batt_arena_leave(batt_arena *arena, batt_arena_mark mark)`: 子レーンへの切り替えと O(1) 巻き戻しを行う。
 
 容量超過時は実行時に標準エラー出力へ位置とメッセージを出力して `abort()` する（`--unchecked` 時は `abort()` のみ）。
@@ -109,16 +109,17 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
   - `<platform>.h`: 依存する `<effect>.h` の `#include` および `.platform.bt` の `entry fn` プロトタイプ
   - `_batt_plat.h`: エフェクトの精緻型述語・構造体コンストラクタ・操作契約ラッパー
   - `mod_<mod>.h`: 当該モジュールの公開型定義（`sealed` を含む）、`opaque` 型の前方宣言と `batt_keep_scan_ro_*` / `batt_keep_scan_mut_*` / `batt_keep_ro_*` / `batt_keep_mut_*` プロトタイプ、`extern` 関数宣言、公開契約ラッパー、および直接 `use` するモジュールの `#include`（`opaque` 型の内部フィールドや内部依存はヘッダへ一切露出しないため、実装変更時に利用側の `.o` キャッシュが維持される）
-  - `mod_<mod>.c`: 当該モジュールの非公開型定義・`opaque` 型の本体定義・`opaque` 型のエクスポート `keep` 関数、非公開関数・全関数本体、およびオンデマンド生成ヘルパー
+  - `mod_<mod>.c`: 当該モジュールの非公開型定義・`opaque` 型の本体定義・`opaque` 型の退避用エクスポート関数、非公開関数・全関数本体、およびオンデマンド生成ヘルパー
   - `main.c`: メイン `.p.bt` の型定義・関数本体・入口関数定義
 - **欠損あり戻り値（`-> T or none`）の C23 ABI**: `typedef struct batt_opt_<key> { bool ok; <C 型> value; } batt_opt_<key>;`（`#ifndef _BATT_OPT_<key>` ガード付き）をオンデマンド生成し、`return none` は `{ .ok = false }`（`ensures` 評価なし）、値返却は `{ .ok = true, .value = ... }`（`ensures`・精緻型検査あり）として出力する。`a or b` 式の短絡評価は GNU statement expression を使わず、文単位の事前出力バッファと一時変数（`_batt_or_*` / `_batt_orv_*`）により厳格な ISO C23（`-Wpedantic`）として展開する。スライスの `first()` / `last()` も同様にオンデマンドの `static inline` ヘルパー（`_batt_slice_first_<key>` 等）として生成する。
-- **オンデマンド補助関数と警告ゼロ生成**: ユーザー定義型のスライス操作（`_batt_slice_get_*` 等）、`new` / `keep` / `inspect` ヘルパーは、翻訳単位内で実際に使用されたものだけをオンデマンド生成する（ヘッダとの重複を防ぐためスライス操作は `#ifndef _BATT_OP_<op>_<key>` でガードする）。また、`return` / `continue` 直後の到達不能な `break;` や `batt_arena_leave` を出力しないことで、生成 C23 全体が `clang -std=c23 -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Werror`・`clang-tidy`・`cppcheck` を警告ゼロで通過する。
+- **オンデマンド補助関数と警告ゼロ生成**: ユーザー定義型のスライス操作（`_batt_slice_get_*` 等）、`new`・戻り値の退避・`inspect` のヘルパーは、翻訳単位内で実際に使用されたものだけをオンデマンド生成する（ヘッダとの重複を防ぐためスライス操作は `#ifndef _BATT_OP_<op>_<key>` でガードする）。また、`return` / `continue` 直後の到達不能な `break;` や `batt_arena_leave` を出力しないことで、生成 C23 全体が `clang -std=c23 -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Werror`・`clang-tidy`・`cppcheck` を警告ゼロで通過する。
 - **複数行文字列リテラルの C 整形**: 途中に `\n` を含む文字列リテラルおよび複数行テンプレートの `batt_text_join` は、現在の文のインデントに合わせて C の隣接文字列リテラルとして複数行整形出力する。
 - **ファイル埋め込み（C23 `#embed`）**: `embed "path" as text` / `as u8[]` は出力ディレクトリ（`emit -o <dir>` / `bootstrap/` / ビルド一時ディレクトリ）の `embeds/` 配下へ対象ファイルを同梱し、翻訳単位先頭に `static const uint8_t _batt_embed_N[] = { #embed "embeds/..." };` を出力する（空ファイルは `BATT_TEXT("")` / 空スライスへ直接展開）。`.o` キャッシュハッシュには埋め込みファイルの内容も含める。
 - **構造体・列挙型メソッド**: 型 `T` のメソッド `T.f` / `T.#f` は `static <ret> <T の C 名>_<f>(batt_arena *arena, [const] <T の C 名> *self, ...)` として生成する。
 - **内部関数**: メイン `.p.bt` 内の非入口関数は `static` とし、`batt_fn_<name>(batt_arena *arena, ...)` として生成する。
 - **エフェクト分離子**: 仮引数・実引数の `;` は C23 側では通常の引数区切り `,` として展開する。
-- **`keep` のグラフ保存コピー**: `keep expr` は `expr` を 1 回評価し、その結果を 2 回走査する（`_batt_keep_root_<型>`）。確保時には何も記録しない。
+- **`arena fn`**: 関数の先頭で `batt_arena_enter` を呼び、`return` ごとに、戻り値を退避して `_batt_result`（`or none` では `_batt_opt`）に置き、`ensures` を検査してから `batt_arena_leave` を呼ぶ。シグネチャは通常の関数と変わらない。
+- **戻り値の退避**: 戻り式を 1 回評価し、その結果を 2 回走査する（`_batt_keep_root_<型>`）。確保時には何も記録しない。
   1. **範囲の収集**（`_batt_keep_scan_<型>`）: `batt_arena_in_active_lane` で現在の子アリーナフレーム内と判定された対象のアドレス範囲を `batt_keep_plan` に記録する。スライスはヘッダと要素領域（`cap` 個分）を別々に、ポインタは参照先の型 1 個分、`text` は `len` バイトを記録し、親レーンや静的領域の参照は記録しない。
   2. **配置の決定**（`batt_keep_place`）: 範囲をアドレス順に並べて重複する範囲を結合し、結合後の各範囲を親レーンに確保してゼロ初期化する（アライメント剰余は元のアドレスと揃える）。参照を含まないデータ（`text` の内容や `i64` 列など）は、使用済み部分をここで 1 回ずつコピーする。
   3. **コピー**（`_batt_keep_<型>`）: 参照を含む対象について、参照先を新しいアドレス（`batt_keep_addr`）へ書き換えながら親レーンへ書き出す。

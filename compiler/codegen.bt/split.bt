@@ -33,9 +33,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         scope_level: 0,
         renames: empty_r,
         match_seq: 0,
-        arena_seq: 0,
-        arena_marks: new text_list.make(),
-        loop_arena_depths: new i64_list.make(),
+        in_arena_fn: false,
         new_helpers: new [; 32],
         keep_helpers: new [; 32],
         keep_roots: new [; 8],
@@ -192,10 +190,8 @@ fn Emitter.#emit_func_def(#b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
     self->cur_func_id = fi_idx
     self->cur_ret_type = fi.sig.return_type
     self->cur_ret_can_be_none = fi.sig.can_be_none
-    self->arena_marks = new text_list.make()
-    self->loop_arena_depths = new i64_list.make()
+    self->in_arena_fn = fi.decl.is_arena
     self->match_seq = 0
-    self->arena_seq = 0
     self->pre_stmts = sb.make()
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
@@ -205,11 +201,17 @@ fn Emitter.#emit_func_def(#b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
         self->emit_param_refinements(#body_b, fi.decl.sig, fi.sig, false, "    ")
         self->#emit_func_contracts(#body_b, fi, false, false, "    ")
     }
+    self->emit_arena_enter(#body_b, "    ")
     for st in fi.decl.body->stmts {
         self->#emit_stmt(#body_b, st, "    ")
     }
-    if !fi.sig.has_return && func_has_ensures(self->prog, fi) {
-        self->#emit_func_contracts(#body_b, fi, true, false, "    ")
+    if !fi.sig.has_return {
+        if func_has_ensures(self->prog, fi) {
+            self->#emit_func_contracts(#body_b, fi, true, false, "    ")
+        }
+        if !stmts_end_with_return_or_continue(fi.decl.body->stmts) {
+            self->emit_arena_leave(#body_b, "    ")
+        }
     }
     let body_str: text = body_b->to_text()
 

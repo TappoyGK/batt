@@ -194,6 +194,13 @@ fn Checker.judges_arena() -> bool {
     return !self->modules[self->cur_mod_idx].mod_ast.check_only
 }
 
+// Inside an 'arena fn', depth 1 is its own arena and depth 0 is everything outside.
+// In any other function all arena values have depth 0.
+fn arena_fn_depth(is_arena: bool) -> i64 {
+    if is_arena { return 1 }
+    return 0
+}
+
 fn Checker.#check_expr(expr: ast.Expr*) -> ExprRes {
     return self->#check_expr_expected_opt(expr, false, void_type(), false)
 }
@@ -588,27 +595,6 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
                 }
             }
         }
-        ast.Expr.Keep(e) => {
-            if self->in_contract {
-                self->#fail(e.pos, "'keep' is not allowed inside a contract")
-                return empty_expr_res()
-            }
-            if self->arena_depth == 0 {
-                self->#fail(e.pos, "'keep' is only allowed inside an 'arena' block")
-                return empty_expr_res()
-            }
-            let r: ExprRes = self->#check_expr_expected(e.expr, has_exp, exp_t)
-            if self->has_err { return empty_expr_res() }
-            let mut nd: i64 = r.depth
-            if nd > self->arena_depth - 1 {
-                nd = self->arena_depth - 1
-            }
-            let mut nwd: i64 = r.write_depth
-            if nwd > self->arena_depth - 1 {
-                nwd = self->arena_depth - 1
-            }
-            return expr_res_wd(r.typ, false, nd, nwd)
-        }
         ast.Expr.Index(e) => {
             let xr: ExprRes = self->#check_expr(e.x)
             if self->has_err { return empty_expr_res() }
@@ -777,7 +763,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
     self->eff_params = new [dummy_eff(); 8]
     self->eff_cnt = 0
     self->loop_depth = 0
-    self->arena_depth = 0
+    self->arena_depth = arena_fn_depth(af.is_arena)
     self->has_method_self = false
     self->in_anon_fn = true
     self->anon_sig = rsig
@@ -1160,7 +1146,7 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) {
             self->#an_pass(av_all(av), self_call, target)
         }
         if self->judges_arena() && self->arena_depth > 0 && needs_hash && r.write_depth < self->arena_depth && type_contains_arena_ref(self->types[0:self->type_cnt], value_type(pt.type_id)) {
-            self->#fail(arg.pos, "cannot pass outer mutable argument containing references into a call inside an 'arena' block")
+            self->#fail(arg.pos, "cannot pass outer mutable argument containing references into a call inside an 'arena fn'")
             return
         }
     }
@@ -1400,7 +1386,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         self->#an_escape(av_all(self->av_strip(self->#an_eval(call.pure_args[0].expr), elem_t)))
                     }
                     if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && vr.depth > recv.write_depth {
-                        self->#fail(call.pure_args[0].pos, "cannot store arena-local value into outer slice without 'keep'")
+                        self->#fail(call.pure_args[0].pos, "cannot store arena-local value into outer slice")
                         return empty_expr_res()
                     }
                     return expr_res(void_type(), false, 0)
@@ -1563,7 +1549,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 return empty_expr_res()
             }
             if self->judges_arena() && self->arena_depth > 0 && op.mutate && nt.kind != TypeKind.Effect && recv.write_depth < self->arena_depth && type_contains_arena_ref(self->types[0:self->type_cnt], value_type(target_tid)) {
-                self->#fail(sel.pos, "cannot call mutating method on outer receiver containing references inside an 'arena' block")
+                self->#fail(sel.pos, "cannot call mutating method on outer receiver containing references inside an 'arena fn'")
                 return empty_expr_res()
             }
             if self->an_on && sel.mutate && !sel.effect_op {

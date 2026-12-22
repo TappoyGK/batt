@@ -20,11 +20,9 @@ fn apply_alt(f: AltBinOp, a: i64, b: i64) -> i64 {
     return f(a, b)
 }
 
-fn make_runner_in_arena() -> Runner {
-    arena {
-        let r: Runner = Runner { op: fn(a: i64, b: i64) -> i64 { return a * 10 + b } }
-        return keep r
-    }
+arena fn make_runner_in_arena() -> Runner {
+    let r: Runner = Runner { op: fn(a: i64, b: i64) -> i64 { return a * 10 + b } }
+    return r
 }
 
 fn local_checked_sub(a: i64, b: i64) -> i64
@@ -61,7 +59,7 @@ test "fnshape: named/module/anon fns, structural compat, param module, inspect" 
     assert "add=#{r_add} mul=#{r_mul} sub=#{r_sub} imm=#{r_imm} fld=#{r_fld} mx=#{mx} div=#{r_div} insp=#{insp}".eq("add=7 mul=12 sub=7 imm=21 fld=25 mx=9 div=5 insp=<fn>")
 }
 
-test "fnshape: edge cases (local requires, param T=FnShape, mut #, anon arena/keep/embed, inferred/mut fn)" {
+test "fnshape: edge cases (local requires, param T=FnShape, mut #, anon arena fn/embed, inferred/mut fn)" {
     let f_sub: ops.BinOp = local_checked_sub
     let r1: i64 = f_sub(10, 3)
     let f_wrap: ops.BinOp = fn(a: i64, b: i64) -> i64 { return local_checked_sub(a, b) }
@@ -76,12 +74,10 @@ test "fnshape: edge cases (local requires, param T=FnShape, mut #, anon arena/ke
     let inc2: MutInc = fn(#p: mut i64*) { *p = *p + 5 }
     inc2(#counter)
 
-    let gen: TextGen = fn() -> text {
-        arena {
-            let s: text = embed "assets/msg.txt" as text
-            let out: text = "#{s[0:5]}!"
-            return keep out
-        }
+    let gen: TextGen = arena fn() -> text {
+        let s: text = embed "assets/msg.txt" as text
+        let out: text = "#{s[0:5]}!"
+        return out
     }
     let g: text = gen()
 

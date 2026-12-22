@@ -1392,6 +1392,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
             let t_decl: ast.FuncDecl = ast.FuncDecl {
                 pos: td.pos,
                 is_impl: false,
+                is_arena: false,
                 recv_type: "",
                 recv_mutate: false,
                 name: t_name,

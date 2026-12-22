@@ -14,23 +14,26 @@ fn Emitter.emit_refinement_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Ty
     b->#push_line("#endif")
 }
 
-// How many arenas were open where the innermost loop began.
-fn Emitter.loop_base_depth() -> i64 {
-    let depth = self->loop_arena_depths->last() else {
-        return 0
+// An 'arena fn' works in an arena of its own, from here to emit_arena_leave.
+fn Emitter.emit_arena_enter(#b: mut sb.StrBuf*, indent: text) {
+    if self->in_arena_fn {
+        b->#push_line("#{indent}batt_arena_mark _batt_am = batt_arena_enter(arena);")
     }
-    return *depth
 }
 
-fn Emitter.emit_unwind_arenas(#b: mut sb.StrBuf*, down_to: i64, indent: text)
-    requires down_to >= 0 && down_to <= self->arena_marks->len()
-{
-    let marks: text[] = self->arena_marks->slice()
-    let mut i: i64 = marks.len() - 1
-    while i >= down_to {
-        b->#push_line("#{indent}batt_arena_leave(arena, #{marks[i]});")
-        i = i - 1
+fn Emitter.emit_arena_leave(#b: mut sb.StrBuf*, indent: text) {
+    if self->in_arena_fn {
+        b->#push_line("#{indent}batt_arena_leave(arena, _batt_am);")
     }
+}
+
+// The code of a value to return. An 'arena fn' first copies what the value holds in
+// its own arena to the arena of the caller.
+fn Emitter.#returned(t: checker.Type, code: text) -> text {
+    if self->in_arena_fn {
+        return self->#emit_keep(t, code)
+    }
+    return code
 }
 
 fn Emitter.#emit_block_stmts(#b: mut sb.StrBuf*, stmts: ast.Stmt[], indent: text) {
@@ -365,9 +368,6 @@ fn stmts_contain_loop_break(stmts: ast.Stmt[]) -> bool {
             ast.Stmt.Match(s) => {
                 if arms_contain_loop_break(s.arms) { return true }
             }
-            ast.Stmt.Arena(s) => {
-                if stmts_contain_loop_break(s.body->stmts) { return true }
-            }
             _ => {}
         }
     }
@@ -391,19 +391,19 @@ fn Emitter.#emit_return_val(#b: mut sb.StrBuf*, pos: diag.Pos, val_code: text, i
         has_ens = func_has_ensures(self->prog, fi)
         ret_t = fi.sig.return_type
     }
-    let needs_tmp: bool = self->arena_marks->len() > 0 || is_refined_type(self->prog.types, ret_t) || has_ens
+    let needs_tmp: bool = self->in_arena_fn || is_refined_type(self->prog.types, ret_t) || has_ens
     if needs_tmp {
         b->#push_line("#{indent}{")
         let inner: text = "#{indent}    "
         self->mark_pos(#b, pos)
         b->#push_text(inner)
         push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
-        b->#push_line(" = #{val_code};")
+        b->#push_line(" = #{self->#returned(ret_t, indent_continuation(val_code, "    "))};")
         self->emit_refinement_stmt(#b, pos, ret_t, "_batt_result", inner)
         if has_ens {
             self->#emit_func_contracts(#b, self->prog.funcs[self->cur_func_id], true, false, inner)
         }
-        self->emit_unwind_arenas(#b, 0, inner)
+        self->emit_arena_leave(#b, inner)
         b->#push_line("#{inner}return _batt_result;")
         b->#push_line("#{indent}}")
     } else {
@@ -468,7 +468,7 @@ fn Emitter.#emit_opt_let_else_stmt(#b: mut sb.StrBuf*, s: ast.LetElseStmt, inden
     b->#push_line("#{indent}if (!#{mvar}.ok) {")
     if s.propagate {
         let ret_opt_ct: text = self->#register_opt_helper(self->cur_ret_type)
-        self->emit_unwind_arenas(#b, 0, arm_ind)
+        self->emit_arena_leave(#b, arm_ind)
         b->#push_line("#{arm_ind}return (#{ret_opt_ct}){ .ok = false };")
     } else {
         self->#emit_block_stmts(#b, s.else_block->stmts, arm_ind)
@@ -493,7 +493,7 @@ fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedE
     if vr.is_opt {
         let vr_opt_ct: text = self->#register_opt_helper(vr.typ)
         let same_opt: bool = vr_opt_ct.eq(opt_ct)
-        let needs_tmp: bool = !same_opt || self->arena_marks->len() > 0 || is_refined_type(self->prog.types, ret_t) || has_ens
+        let needs_tmp: bool = !same_opt || self->in_arena_fn || is_refined_type(self->prog.types, ret_t) || has_ens
         if needs_tmp {
             b->#push_line("#{indent}{")
             let inner: text = "#{indent}    "
@@ -501,6 +501,10 @@ fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedE
             b->#push_text(inner)
             push_param_decl(#b, vr_opt_ct, "_batt_opt")
             b->#push_line(" = #{vr.code};")
+            let returned: text = self->#returned(vr.typ, "_batt_opt.value")
+            if !returned.eq("_batt_opt.value") {
+                b->#push_line("#{inner}if (_batt_opt.ok) { _batt_opt.value = #{returned}; }")
+            }
             if is_refined_type(self->prog.types, ret_t) || has_ens {
                 let chk_b: mut sb.StrBuf* = sb.make()
                 let sub: text = "#{inner}    "
@@ -526,7 +530,7 @@ fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedE
                 b->#push_line("#{inner}}")
                 b->#push_line("#endif")
             }
-            self->emit_unwind_arenas(#b, 0, inner)
+            self->emit_arena_leave(#b, inner)
             if same_opt {
                 b->#push_line("#{inner}return _batt_opt;")
             } else {
@@ -540,19 +544,19 @@ fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedE
         return
     }
     let val_code: text = self->#adapt_slice_ro(vr.code, vr.typ, ret_t)
-    let needs_tmp: bool = self->arena_marks->len() > 0 || is_refined_type(self->prog.types, ret_t) || has_ens
+    let needs_tmp: bool = self->in_arena_fn || is_refined_type(self->prog.types, ret_t) || has_ens
     if needs_tmp {
         b->#push_line("#{indent}{")
         let inner: text = "#{indent}    "
         self->mark_pos(#b, pos)
         b->#push_text(inner)
         push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
-        b->#push_line(" = #{val_code};")
+        b->#push_line(" = #{self->#returned(ret_t, indent_continuation(val_code, "    "))};")
         self->emit_refinement_stmt(#b, pos, ret_t, "_batt_result", inner)
         if has_ens {
             self->#emit_func_contracts(#b, self->prog.funcs[self->cur_func_id], true, false, inner)
         }
-        self->emit_unwind_arenas(#b, 0, inner)
+        self->emit_arena_leave(#b, inner)
         b->#push_line("#{inner}return (#{opt_ct}){ .ok = true, .value = _batt_result };")
         b->#push_line("#{indent}}")
     } else {
@@ -945,9 +949,7 @@ fn Emitter.#emit_stmt(#b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
             } else {
                 b->#push_line("#{indent}while (#{strip_outer_parens(cond.code)}) {")
             }
-            self->loop_arena_depths->#push(self->arena_marks->len())
             self->#emit_block_stmts(#b, s.body->stmts, "#{indent}    ")
-            self->loop_arena_depths->#drop()
             b->#push_line("#{indent}}")
         }
         ast.Stmt.For(s) => {
@@ -1017,36 +1019,17 @@ fn Emitter.#emit_stmt(#b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     }
                 }
             }
-            self->loop_arena_depths->#push(self->arena_marks->len())
             self->#emit_block_stmts(#b, s.body->stmts, body_ind)
-            self->loop_arena_depths->#drop()
             self->#pop_scope()
             b->#push_line("#{inner}}")
             b->#push_line("#{indent}}")
         }
-        ast.Stmt.Arena(s) => {
-            let mark_name: text = "_batt_am_#{self->arena_seq}"
-            self->arena_seq = self->arena_seq + 1
-            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-            b->#push_line("#{indent}{")
-            let inner: text = "#{indent}    "
-            b->#push_line("#{inner}batt_arena_mark #{mark_name} = batt_arena_enter(arena);")
-            self->arena_marks->#push(mark_name)
-            self->#emit_block_stmts(#b, s.body->stmts, inner)
-            self->arena_marks->#drop()
-            if !stmts_end_with_return_or_continue(s.body->stmts) {
-                b->#push_line("#{inner}batt_arena_leave(arena, #{mark_name});")
-            }
-            b->#push_line("#{indent}}")
-        }
         ast.Stmt.Break(pos) => {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-            self->emit_unwind_arenas(#b, self->loop_base_depth(), indent)
             b->#push_line("#{indent}break;")
         }
         ast.Stmt.Continue(pos) => {
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-            self->emit_unwind_arenas(#b, self->loop_base_depth(), indent)
             b->#push_line("#{indent}continue;")
         }
         ast.Stmt.Match(s) => {
@@ -1223,13 +1206,13 @@ fn Emitter.#emit_stmt(#b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
                     if has_ens {
                         self->#emit_func_contracts(#b, self->prog.funcs[self->cur_func_id], true, false, indent)
                     }
-                    self->emit_unwind_arenas(#b, 0, indent)
+                    self->emit_arena_leave(#b, indent)
                     b->#push_line("#{indent}return;")
                 }
                 ast.OptExpr.Some(val_expr) => {
                     if let ast.Expr.NoneLit(_) = *val_expr {
                         let opt_ct: text = self->#register_opt_helper(ret_t)
-                        self->emit_unwind_arenas(#b, 0, indent)
+                        self->emit_arena_leave(#b, indent)
                         b->#push_line("#{indent}return (#{opt_ct}){ .ok = false };")
                         return
                     }

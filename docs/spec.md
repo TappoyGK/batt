@@ -73,10 +73,10 @@ identifier = letter { letter | digit } .
 ```text
 arena     as        assert    break     continue  effect    else      embed
 ensures   entry     enum      false     fn        fnshape   for       if
-impl      in        keep      let       match     mut       new       none
-opaque    or        param     platform  requires  result    return    sealed
-self      smoke     struct    test      trap      true      type      use
-where     while
+impl      in        let       match     mut       new       none      opaque
+or        param     platform  requires  result    return    sealed    self
+smoke     struct    test      trap      true      type      use       where
+while
 ```
 
 ### 演算子と区切り記号
@@ -219,7 +219,7 @@ SliceType   = [ "mut" ] TypeRef "[" "]" .
 
 - 関数型どうし、および関数値（トップレベル関数・モジュール公開関数・匿名関数）と関数型の間では、**構造的互換**（`;` の有無、エフェクト仮引数の型列、純粋仮引数の型列、および戻り値型がすべて一致）によって相互に代入・受け渡しできる（仮引数名の違いは問わない）。
 - エフェクト仮引数（`;` の左側）を持つ関数型は、プラットフォーム宣言を持つファイル（`.p.bt` / `.ph.bt`）でのみ宣言・使用できる。
-- 関数値は静的コードへのポインタでありアリーナ寿命に依存しない（`keep` では値をそのまま保持し、`.inspect()` は `"<fn>"` を返す）。
+- 関数値は静的コードへのポインタでありアリーナ寿命に依存しない（`arena fn` からもそのまま返せる。`.inspect()` は `"<fn>"` を返す）。
 
 ### ポインタ型
 
@@ -287,7 +287,7 @@ StatementList = Statement { newline Statement } .
 3. **ファイルブロック**: ソースファイル内のすべてのトップレベル宣言が属する。
 4. **関数ブロック**: 各関数の仮引数と本体が属する。
 
-`if`・`else`・`while`・`match`・`arena` の各本体はそれぞれ独立したブロックを作る。
+`if`・`else`・`while`・`match` の各本体はそれぞれ独立したブロックを作る。
 
 ## 宣言とスコープ
 
@@ -368,7 +368,7 @@ EnumVariant     = identifier [ "(" Type ")" | "=" decimal_lit ] .
 ### 関数の宣言
 
 ```ebnf
-FunctionDecl   = [ "impl" ] "fn" identifier Signature [ newline ContractList ] [ newline ] Block .
+FunctionDecl   = [ "impl" ] [ "arena" ] "fn" identifier Signature [ newline ContractList ] [ newline ] Block .
 Signature      = Parameters [ "->" Type [ "or" "none" ] ] .
 Parameters     = "(" [ EffectParams ";" [ ParameterList ] | ParameterList ] ")" .
 EffectParams   = ParameterList .
@@ -439,6 +439,61 @@ fn sum(#xs: mut i64[]) -> i64 {      // エラー: '#xs' は自身へ渡され�
 - スライスの要素とポインタの参照先は、仮引数または確保地点ごとの領域にまとめる。
 - 分岐の合流では、変数の由来および参照先領域の内容について合流点に到達する経路のみを合わせる。ループは不動点に達するまで繰り返す（`break` は出口へ、`continue` は先頭へ合流し、0 回の実行も含む）。条件式の値は評価しない。
 
+### 呼び出しごとのアリーナ（`arena fn`）
+
+`arena` を付けて定義した関数は、呼び出しごとに子アリーナを作り、本体の `new` や文字列補間などの確保をそこに置く。関数を抜けるときは、戻り値に必要なデータだけを呼び出し元のアリーナ（親アリーナ）へ退避し、子アリーナを解放する。
+
+```batt
+arena fn pick(n: i64) -> i64[]
+    requires n >= 2
+{
+    let big: mut i64[] = new [7; n]
+    return big[0:2]
+}
+```
+
+`pick(1000000)` の呼び出し元に残るのは、長さと容量がともに 2 のスライスと、その 2 要素だけである。
+
+**書ける場所**: `arena` は関数・メソッド・匿名関数の定義にだけ書く。`impl` があるときは `impl arena fn` の順に書く。ヘッダ、`entry` 宣言、エフェクト操作の宣言および `fnshape` には書けない（コンパイル時エラー）。`arena` はシグネチャに含まれず、呼び出し方や関数値の型は通常の関数と同じである。
+
+**確保先**: 実引数は呼び出し元で評価し、呼び出し元のアリーナに確保する。`arena fn` の本体から通常の関数を呼ぶと、その関数も現在の子アリーナに確保する。`arena fn` を呼ぶと、内側にもう 1 つ子アリーナを作る。退避先は常に直近の親アリーナである。
+
+**関数を抜けるときの順序**:
+
+1. 戻り式を 1 回だけ評価し、戻り値を確定する。`?` による列挙型の伝播では、返却先の列挙型の値を組み立てる。
+2. 戻り値全体を一度に調べ、子アリーナ上のデータだけを親アリーナへ退避する。
+3. 退避後の値を `result` として `ensures` を検査する。
+4. 子アリーナを解放し、呼び出し元に戻る。
+
+`return none` および `?` による `none` の伝播では、退避と `ensures` を行わずに子アリーナを解放する。`-> T or none` の式を返す末尾委譲では、実際の結果が値か `none` かに従う。戻り値のない関数では退避を行わない。ループの `break`・`continue` は関数を抜けないため、子アリーナを解放しない。
+
+**退避する範囲**: 戻り値がポインタ・スライス・`text`（およびそれらを含む構造体・タグ付き列挙型）で参照するデータのうち、子アリーナ上にあるものだけを退避する。
+
+- 親アリーナや静的領域のデータは、元の参照を保つ。親のスライスから作った部分スライスは、新しいヘッダだけを退避し、要素は元のスライスと共有する。
+- 共有・循環する参照、重複する部分スライス、および要素やフィールドを指すポインタは、退避後も同じ対象を指す。
+- スライスは `cap` を維持し、使用済み要素 `0..<len` だけをコピーする（`cap` を `len` に切り詰めるには `return xs[:]` と書く）。元の配列のうち、戻り値から到達しない部分は退避しない。
+
+**外に残せる参照**: 子アリーナのデータを呼び出し元に渡す方法は戻り値だけである。次はコンパイル時エラーとなる。
+
+- 子アリーナ上の参照を含む値を、仮引数や `self` の先にあるフィールド・スライス要素へ代入または `#push` すること。
+- 参照（ポインタ・スライス・`text`）を含み得る型への外側の `mut` ポインタ・`mut` スライスを、関数・関数値・更新メソッドへ更新用の実引数またはレシーバとして渡すこと。呼び先が `arena fn` の場合や、整数しか書き換えない場合も同じである。
+
+```batt
+struct Cell { v: i64 }
+struct Box { cell: mut Cell* }
+
+fn bump(#p: mut Cell*) { p->v = 2 }
+
+arena fn update(#dst: mut Box*) {
+    dst->cell->v = 100               // 可。外の Cell に整数を書く
+    bump(#dst->cell)                 // 可。Cell は参照を含まない
+}
+
+arena fn replace(#dst: mut Box*) {
+    dst->cell = new Cell { v: 100 }  // エラー。子アリーナの参照が外に残る
+}
+```
+
 ### 契約（`requires` / `ensures`）
 
 関数、入口関数および操作の宣言には、シグネチャに続けて事前条件（`requires`）および事後条件（`ensures`）を記述できる。
@@ -454,7 +509,7 @@ fn sum(#xs: mut i64[]) -> i64 {      // エラー: '#xs' は自身へ渡され�
 EntryDecl = "entry" "fn" identifier Signature [ newline ContractList ] .
 ```
 
-プラットフォームは `entry` 宣言によって、実行時に呼び出す入口関数を定める。ソースファイルは各 `entry` 宣言に対し、`impl` を前置した同じ名前とシグネチャを持つ関数（`impl fn ...`）をちょうど 1 個定義しなければならない。`impl` の欠落、入口関数ではない関数・メソッドへの `impl` の付与、定義の欠落、重複、またはシグネチャの不一致はコンパイル時エラーである。`entry` 宣言に記述された契約は、対応するソース側の入口関数定義に適用される。
+プラットフォームは `entry` 宣言によって、実行時に呼び出す入口関数を定める。ソースファイルは各 `entry` 宣言に対し、`impl` を前置した同じ名前とシグネチャを持つ関数（`impl fn ...` または `impl arena fn ...`）をちょうど 1 個定義しなければならない。`impl` の欠落、入口関数ではない関数・メソッドへの `impl` の付与、定義の欠落、重複、またはシグネチャの不一致はコンパイル時エラーである。`entry` 宣言に記述された契約は、対応するソース側の入口関数定義に適用される。
 
 シグネチャの一致に仮引数名は影響しない。
 
@@ -472,7 +527,7 @@ OperationDecl = "fn" TypeName "~>" identifier Signature [ newline ContractList ]
 ### 構造体・列挙型のメソッド宣言
 
 ```ebnf
-MethodDecl    = [ "impl" ] "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] [ newline ] Block .
+MethodDecl    = [ "impl" ] [ "arena" ] "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] [ newline ] Block .
 MethodSigDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline ContractList ] .
 ```
 
@@ -490,10 +545,9 @@ MethodSigDecl = "fn" TypeName "." [ "#" ] identifier Signature [ newline Contrac
 Expression     = OrElseExpr .
 OrElseExpr     = BinaryExpr [ "or" OrElseExpr ] .
 BinaryExpr     = UnaryExpr | BinaryExpr binary_op BinaryExpr .
-UnaryExpr      = PrimaryExpr | unary_op UnaryExpr | NewExpr | KeepExpr .
+UnaryExpr      = PrimaryExpr | unary_op UnaryExpr | NewExpr .
 NewExpr        = "new" ( "[" [ ExpressionList | [ Expression ] ";" Expression ] "]" | Expression ) .
 ExpressionList = Expression { "," Expression } [ "," ] .
-KeepExpr       = "keep" Expression .
 PrimaryExpr    = Operand
                | PrimaryExpr Selector
                | PrimaryExpr Arguments
@@ -545,19 +599,6 @@ mul_op         = "*" | "/" | "%" .
 
 アリーナ容量を超過した場合は実行時に異常終了し、検証時には容量超過しないことを検査する。
 
-### 親アリーナへの退避（`keep` 式）
-
-`keep expr` は `arena` ブロックの内部でのみ使用できる式である。`expr` の値（ポインタ型、スライス型、`text`、およびそれらを含む構造体・タグ付き列挙型）のうち、現在の子アリーナ上に確保された対象のみを親アリーナへコピーし、親アリーナ上の値（`expr` と同じ型）として返す。親アリーナや静的領域上のポインタ・スライス・`text` はコピーせずそのまま保持し、子アリーナ内のポインタグラフの共有関係（DAG）および循環参照も同一性を保ったままコピーする。重複する部分スライスや、スライス要素・構造体フィールドを指すポインタも、退避後に同一の要素・フィールドを指す。スライスを `keep` するときはそのスライスの `cap` を維持して親アリーナへ退避し、使用済み要素 `0..<len` のみをコピーする。元の配列のうち `keep` 対象から到達しない部分は親アリーナに確保しない（論理的な `cap` を `len` へ切り詰めたい場合は `keep xs[:]` と明示する）。
-
-```batt
-fn make_val() -> i64* {
-    arena {
-        let a: i64* = new 1
-        return keep a
-    }
-}
-```
-
 ### ファイル埋め込み（`embed` 式）
 
 `embed "path" as text` または `embed "path" as u8[]` は、コンパイル時にパッケージ内の静的ファイルを読み込み、実行バイナリへ埋め込む式である。
@@ -565,7 +606,7 @@ fn make_val() -> i64* {
 - パスは補間を含まない定数文字列リテラルでなければならず、その式を記述したソースファイルが属するパッケージのルート（`batt.toml` があるディレクトリ）からの相対パスとして解決する。
 - 先頭の `/`・`\`（絶対パス）および `..` によるパッケージ外参照はコンパイル時エラーである。
 - `as text` ではコンパイル時に UTF-8 の妥当性を検証する（不正バイト列はコンパイル時エラー）。`as u8[]` は任意のバイナリ列を読み取り専用スライスとして埋め込む。
-- 埋め込まれたデータは静的領域に配置される定数であり、アリーナの寿命に依存しない（`arena` ブロックから `keep` なしで返却できる）。
+- 埋め込まれたデータは静的領域に配置される定数であり、アリーナの寿命に依存しない（`arena fn` から返すときもコピーしない）。
 
 ### 構造体リテラル
 
@@ -590,7 +631,7 @@ fn make_val() -> i64* {
 ### 匿名関数
 
 ```ebnf
-AnonFnExpr = "fn" Signature Block .
+AnonFnExpr = [ "arena" ] "fn" Signature Block .
 ```
 
 匿名関数式は、その場でキャプチャなしの関数値を生成する。匿名関数本体は外側のローカル変数や `self` を参照できない（参照するとコンパイル時エラー）。戻り値型を持つ匿名関数は、通常の関数と同様にすべての実行経路が `return` で終端しなければならない。
@@ -620,7 +661,7 @@ let add = fn(a: i64, b: i64) -> i64 { return a + b }
 文は実行の制御を表す。ブロック内の文は記述順に実行される。
 
 ```ebnf
-Statement = LetStmt | LetElseStmt | AssignStmt | IfStmt | WhileStmt | ForStmt | MatchStmt | ArenaStmt | BreakStmt | ContinueStmt | CallStmt | ReturnStmt | AssertStmt .
+Statement = LetStmt | LetElseStmt | AssignStmt | IfStmt | WhileStmt | ForStmt | MatchStmt | BreakStmt | ContinueStmt | CallStmt | ReturnStmt | AssertStmt .
 ```
 
 ### 変数宣言（`let` 文）
@@ -648,7 +689,7 @@ LetElseStmt = "let" MatchPattern "=" Expression
   - `MatchPattern` および任意の `else` 分岐腕（指定する場合はアーム形式のみ・`_` 不可）で処理されなかった残りの全バリアントを、外側関数（または匿名関数）の戻り値列挙型 `Ret` としてそのまま `return` する。
   - 式の型と `Ret` が同じ列挙型であれば値をそのまま返し、異なる列挙型であれば残り各バリアントが `Ret` に同名かつ互換なペイロード型（または共にペイロードなし）で存在しなければならない。1 つでも欠けている場合や、残りバリアントが 0 個で `?` が到達不能な場合、あるいは `Ret` が列挙型でない・外部モジュールの `opaque` / `sealed` 列挙型である場合はコンパイル時エラーとなる。
   - 暗黙の分岐腕は同等の `match` 文と同じ規則で検査する。読み取り専用の場所から `mut` 参照を持つペイロードを伝播する場合はコンパイル時エラーとなる。
-  - `arena` 内でアリーナ寿命を持つペイロードを `keep` せずに外へ伝播しようとした場合はコンパイル時エラーとなる。早期 `return` 時は通常の `return` 文と同様に `ensures` 事後条件およびアリーナ解放が適用される。
+  - 早期 `return` 時は通常の `return` 文と同様に、`ensures` 事後条件と、`arena fn` の退避およびアリーナ解放が適用される。
 
 - **欠損あり戻り値形式（`let [mut] x [: T] = expr else { ... }` / `let [mut] x [: T] = expr?`）**: `-> T or none` を返す式を受け取り、値があれば変数 `x`（`_` 指定時は破棄）へ束縛する。`none` の場合、`else { ... }` 形式では発散するブロックを実行し、`?` 形式では外側関数（`-> U or none` でなければならない）から `return none` で早期返却する。
 
@@ -693,16 +734,6 @@ ForIter = Expression [ ( "..<" | "..=" ) Expression ] .
 - **スライス／`text` 走査**: `for x in xs` またはインデックス付きの `for i, x in xs`（`i` は `i64` 型、不要な側はブランク識別子 `_` を指定可）。値束縛ではスライス要素は値として取り出され、読み取り専用スライス `T[]` には既存の深い不変性規則が適用される。要素変数の末尾に `*` を付けたポインタ束縛（`for x* in xs` / `for i, x* in xs`）では、要素を複製せずポインタとして束縛する（`T[]` なら `T*`、`mut T[]` なら `mut T*`、`text` なら `u8*`）。`text` の要素型は `u8` である。
 - **ループ変数**: ループ変数は不変であり、本体内で再代入できない。`break`・`continue` の対象となる。
 
-### `arena` 文
-
-```ebnf
-ArenaStmt = "arena" Block .
-```
-
-ダブルバッファアリーナのもう片方のレーン（子アリーナ）をアクティブに切り替えてブロックを実行し、ブロック終了時（`return`・`break`・`continue` による脱出を含む）に子アリーナを O(1) で解放して親アリーナへ戻す。
-
-**エスケープ防止規則**: `arena` ブロック内で確保・取得されたポインタ、スライスおよび `text`（およびそれらを含む構造体・タグ付き列挙型）は、`keep` 式を通さずに `return` 文で返すことや、より外側のスコープで宣言された変数・参照先・スライス要素へ代入することはできない（コンパイル時エラー）。同様に、`arena` ブロック内から関数・更新メソッドを呼び出すとき、参照（ポインタ・スライス・`text`）を含み得る型への外側の `mut` ポインタ・`mut` スライスを実引数またはレシーバとして渡すこともできない。ただし、文字列リテラル定数およびポインタ・スライス・`text` を含まない値型はこの制限を受けない。
-
 ### `break` 文・`continue` 文
 
 ```ebnf
@@ -743,7 +774,7 @@ CallStmt = PrimaryExpr .
 ReturnStmt = "return" [ "none" | Expression ] .
 ```
 
-`return` 文は現在の関数の実行を終了し、呼び出し元に制御を戻す。
+`return` 文は現在の関数の実行を終了し、呼び出し元に制御を戻す。`arena fn` では、その前に戻り値を親アリーナへ退避し、子アリーナを解放する。
 
 - 戻り値のある関数（`-> T`）では、戻り値の型と互換な型の式を 1 つ指定しなければならない。
 - 欠損あり戻り値の関数（`-> T or none`）では、`return none`、型 `T` と互換な式、または `-> T or none` を返す式（末尾委譲）を指定できる。
@@ -756,7 +787,6 @@ ReturnStmt = "return" [ "none" | Expression ] .
 - `return` 文。
 - `else` 節を持ち、本体側と `else` 側の双方が終了文で終わる `if` 文・`if let` 文。
 - すべてのアームが終了文で終わる `match` 文。
-- 本体が終了文で終わる `arena` 文。
 
 戻り値のある関数の本体は終了文で終わらなければならない。戻り値のない関数では、本体の末尾に達すると呼び出し元に制御が戻る。
 

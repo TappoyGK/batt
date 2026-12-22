@@ -217,32 +217,31 @@ struct KeepPairRev {
     o: mut KeepOuter*,
 }
 
-test "keep_addr_of_across_arena" {
-    let mut kept: Item* = new make_item(0, '0')
-    arena {
-        let tmp: mut Item[] = new [; 1]
-        tmp.#push(#make_item(99, 'z'))
-        let ro: Item[] = tmp
-        kept = keep &ro[0]
-    }
+arena fn first_of_one() -> Item* {
+    let tmp: mut Item[] = new [; 1]
+    tmp.#push(#make_item(99, 'z'))
+    let ro: Item[] = tmp
+    return &ro[0]
+}
+
+test "arena_fn_returns_addr_of" {
+    let kept: Item* = first_of_one()
     assert kept->id == 99
     assert kept->buf.len() == 1
     assert kept->buf[0] == 'z'
 }
 
-test "keep_first_field_and_parent_ptr_no_collision" {
-    let mut kept: KeepPairRev = KeepPairRev {
-        i: new KeepInner { x: 0 },
-        o: new KeepOuter { first: KeepInner { x: 0 }, second: 0, third: 0 },
+arena fn field_and_parent() -> KeepPairRev {
+    let o: mut KeepOuter* = new KeepOuter {
+        first: KeepInner { x: 11 },
+        second: 22,
+        third: 33,
     }
-    arena {
-        let o: mut KeepOuter* = new KeepOuter {
-            first: KeepInner { x: 11 },
-            second: 22,
-            third: 33,
-        }
-        kept = keep KeepPairRev { i: &o->first, o: o }
-    }
+    return KeepPairRev { i: &o->first, o: o }
+}
+
+test "arena_fn_first_field_and_parent_ptr_no_collision" {
+    let kept: KeepPairRev = field_and_parent()
     let canary: mut i64* = new 777777777
     assert kept.i->x == 11
     assert kept.o->first.x == 11

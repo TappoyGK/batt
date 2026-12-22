@@ -167,11 +167,6 @@ fn Parser.#parse_unary() -> ast.Expr* {
         let inner: ast.Expr* = self->#parse_expr()
         return new ast.Expr.New(ast.NewExpr { pos: tok.pos, expr: inner })
     }
-    if k == token.Kind.Keep {
-        let tok: token.Token = self->#next()
-        let inner: ast.Expr* = self->#parse_expr()
-        return new ast.Expr.Keep(ast.KeepExpr { pos: tok.pos, expr: inner })
-    }
     if k == token.Kind.Star {
         let tok: token.Token = self->#next()
         let inner: ast.Expr* = self->#parse_unary()
@@ -398,8 +393,16 @@ fn Parser.#parse_operand() -> ast.Expr* {
         self->#skip(token.Kind.RParen)
         return new ast.Expr.Paren(ast.ParenExpr { pos: tok.pos, expr: inner })
     }
-    if tok.kind == token.Kind.Fn {
+    if tok.kind == token.Kind.Fn || tok.kind == token.Kind.Arena {
         self->#advance()
+        let is_arena: bool = tok.kind == token.Kind.Arena
+        if is_arena {
+            if self->cur().kind != token.Kind.Fn {
+                self->#fail_expected(self->cur().pos, "'fn' after 'arena'", self->cur().kind)
+                return dummy_expr(tok.pos)
+            }
+            self->#advance()
+        }
         let prev: bool = self->no_struct_lit
         self->no_struct_lit = false
         let sig: ast.Signature = self->#parse_signature()
@@ -407,6 +410,7 @@ fn Parser.#parse_operand() -> ast.Expr* {
         self->no_struct_lit = prev
         return new ast.Expr.AnonFn(ast.AnonFnExpr {
             pos: tok.pos,
+            is_arena: is_arena,
             sig: sig,
             body: body,
         })

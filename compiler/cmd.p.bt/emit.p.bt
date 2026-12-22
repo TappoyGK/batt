@@ -9,57 +9,54 @@ use batt_lang.checker
 use codegen
 use project
 
-fn run_emit_effect_file(cli: cli.Cli, fs: fs.Fs; pkg_name: text, eff_path: text, out_path: text) -> i64 {
-    arena {
-        let fs.ReadResult.Ok(src) = fs~>read_file(eff_path) else {
-            fs.ReadResult.NotFound => {
-                cli~>eprintln(diag.format(diag.make(diag.make_pos(eff_path, 0, 0), "file not found")))
-                return 1
-            }
-            fs.ReadResult.IoError => {
-                cli~>eprintln(diag.format(diag.make(diag.make_pos(eff_path, 0, 0), "failed to read file")))
-                return 1
-            }
+arena fn run_emit_effect_file(cli: cli.Cli, fs: fs.Fs; pkg_name: text, eff_path: text, out_path: text) -> i64 {
+    let fs.ReadResult.Ok(src) = fs~>read_file(eff_path) else {
+        fs.ReadResult.NotFound => {
+            cli~>eprintln(diag.format(diag.make(diag.make_pos(eff_path, 0, 0), "file not found")))
+            return 1
         }
-        let parser.ParseEffectResult.Ok(ef) = parser.parse_effect(eff_path, src) else {
-            parser.ParseEffectResult.Err(d) => {
-                cli~>eprintln(diag.format(d))
-                return 1
-            }
+        fs.ReadResult.IoError => {
+            cli~>eprintln(diag.format(diag.make(diag.make_pos(eff_path, 0, 0), "failed to read file")))
+            return 1
         }
-        let eff: loader.LoadedEffect = loader.LoadedEffect { pkg_name: pkg_name, alias: pkg_name, file: ef }
-        // The header is written from checked types, so check the effect in an empty program.
-        let no_decls: ast.PlatformFile = ast.PlatformFile { filename: eff_path, uses: new [], entries: new [] }
-        let no_source: ast.SourceFile = ast.SourceFile {
-            filename: eff_path,
-            platform_pos: diag.make_pos(eff_path, 0, 0),
-            platform_name: "",
-            uses: new [],
-            types: new [],
-            fn_shapes: new [],
-            structs: new [],
-            enums: new [],
-            funcs: new [],
-            tests: new [],
-        }
-        let checker.CheckResult.Ok(prog) = checker.check_program(no_decls, new [eff], new [], no_source, new []) else {
-            checker.CheckResult.Err(d) => {
-                cli~>eprintln(diag.format(d))
-                return 1
-            }
-        }
-        let hdr: text = codegen.emit_effect_header(prog, 0, false)
-        if !out_path.is_empty() {
-            let fs.IoStatus.Ok = fs~>write_file(out_path, hdr) else {
-                cli~>eprintln("error: failed to write generated header")
-                return 1
-            }
-        } else {
-            cli~>print(hdr)
-        }
-        return 0
     }
-    return 1
+    let parser.ParseEffectResult.Ok(ef) = parser.parse_effect(eff_path, src) else {
+        parser.ParseEffectResult.Err(d) => {
+            cli~>eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let eff: loader.LoadedEffect = loader.LoadedEffect { pkg_name: pkg_name, alias: pkg_name, file: ef }
+    // The header is written from checked types, so check the effect in an empty program.
+    let no_decls: ast.PlatformFile = ast.PlatformFile { filename: eff_path, uses: new [], entries: new [] }
+    let no_source: ast.SourceFile = ast.SourceFile {
+        filename: eff_path,
+        platform_pos: diag.make_pos(eff_path, 0, 0),
+        platform_name: "",
+        uses: new [],
+        types: new [],
+        fn_shapes: new [],
+        structs: new [],
+        enums: new [],
+        funcs: new [],
+        tests: new [],
+    }
+    let checker.CheckResult.Ok(prog) = checker.check_program(no_decls, new [eff], new [], no_source, new []) else {
+        checker.CheckResult.Err(d) => {
+            cli~>eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let hdr: text = codegen.emit_effect_header(prog, 0, false)
+    if !out_path.is_empty() {
+        let fs.IoStatus.Ok = fs~>write_file(out_path, hdr) else {
+            cli~>eprintln("error: failed to write generated header")
+            return 1
+        }
+    } else {
+        cli~>print(hdr)
+    }
+    return 0
 }
 
 fn run_emit_platform_pkg(cli: cli.Cli, fs: fs.Fs; graph: manifest.PackageGraph*, out_path: text) -> i64 {
@@ -153,7 +150,7 @@ fn emit_loaded_app(cli: cli.Cli, fs: fs.Fs; app: project.LoadedApp, out_dir: tex
     return 0
 }
 
-impl fn emit(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64
+impl arena fn emit(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64
     requires argc >= 1
 {
     let mut out_path: text = ""
@@ -177,36 +174,33 @@ impl fn emit(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64
         let pkg_name: text = base[0:base.len() - 10]
         return run_emit_effect_file(cli, fs; pkg_name, target, out_path)
     }
-    arena {
-        let manifest.GraphResult.Ok(graph) = project.load_graph_io(fs; target) else {
-            manifest.GraphResult.Err(d) => {
-                cli~>eprintln(diag.format(d))
-                return 1
-            }
-        }
-        let root_m: manifest.Manifest = graph->root()
-        match root_m.kind {
-            manifest.PackageKind.Platform => {
-                return run_emit_platform_pkg(cli, fs; graph, out_path)
-            }
-            manifest.PackageKind.Effect => {
-                return run_emit_effect_file(cli, fs; root_m.name, manifest.def_path(root_m), out_path)
-            }
-            manifest.PackageKind.Lib => {
-                cli~>eprintln("error: cannot emit library package directly")
-                return 1
-            }
-            manifest.PackageKind.App => {
-                if out_path.is_empty() {
-                    cli~>eprintln("usage: batt emit -o <dir> [dir|batt.toml]")
-                    return 2
-                }
-                let project.LoadAppResult.Ok(app) = project.load_app_from_graph(cli, fs; graph) else {
-                    return 1
-                }
-                return emit_loaded_app(cli, fs; app, out_path)
-            }
+    let manifest.GraphResult.Ok(graph) = project.load_graph_io(fs; target) else {
+        manifest.GraphResult.Err(d) => {
+            cli~>eprintln(diag.format(d))
+            return 1
         }
     }
-    return 1
+    let root_m: manifest.Manifest = graph->root()
+    match root_m.kind {
+        manifest.PackageKind.Platform => {
+            return run_emit_platform_pkg(cli, fs; graph, out_path)
+        }
+        manifest.PackageKind.Effect => {
+            return run_emit_effect_file(cli, fs; root_m.name, manifest.def_path(root_m), out_path)
+        }
+        manifest.PackageKind.Lib => {
+            cli~>eprintln("error: cannot emit library package directly")
+            return 1
+        }
+        manifest.PackageKind.App => {
+            if out_path.is_empty() {
+                cli~>eprintln("usage: batt emit -o <dir> [dir|batt.toml]")
+                return 2
+            }
+            let project.LoadAppResult.Ok(app) = project.load_app_from_graph(cli, fs; graph) else {
+                return 1
+            }
+            return emit_loaded_app(cli, fs; app, out_path)
+        }
+    }
 }

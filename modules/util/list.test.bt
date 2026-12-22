@@ -228,17 +228,15 @@ test "list: elements holding mutable references across chunks" {
     assert ls.len() == 39
 }
 
-fn build_in_arena(n: i64, pops: i64) -> i64_list.List {
-    arena {
-        let mut xs: i64_list.List = i64_list.make()
-        for i in 0..<n {
-            xs.#push(i)
-        }
-        for _ in 0..<pops {
-            xs.#drop()
-        }
-        return keep xs
+arena fn build_in_arena(n: i64, pops: i64) -> i64_list.List {
+    let mut xs: i64_list.List = i64_list.make()
+    for i in 0..<n {
+        xs.#push(i)
     }
+    for _ in 0..<pops {
+        xs.#drop()
+    }
+    return xs
 }
 
 test "list: keep a list out of an arena, then push and pop" {

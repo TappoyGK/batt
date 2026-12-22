@@ -1,24 +1,22 @@
 type EmbOk = i64 where (embed "assets/msg.txt" as u8[]).len() > 0 && self > 0
 
-fn get_from_arena() -> text {
-    arena {
-        return embed "assets/msg.txt" as text
-    }
+arena fn get_from_arena() -> text {
+    return embed "assets/msg.txt" as text
 }
 
-fn get_bytes_from_arena() -> u8[] {
-    arena {
-        return embed "assets/msg.txt" as u8[]
-    }
+arena fn get_bytes_from_arena() -> u8[] {
+    return embed "assets/msg.txt" as u8[]
+}
+
+arena fn write_junk() {
+    let _: mut u8[] = new ['A'; 4096]
 }
 
 test "embed: text, binary bytes, empty, and arena escape" {
     let t: text = get_from_arena()
     let b: u8[] = embed "assets/msg.txt" as u8[]
     let b2: u8[] = get_bytes_from_arena()
-    arena {
-        let _: mut u8[] = new ['A'; 4096]
-    }
+    write_junk()
     let raw: u8[] = embed "assets/raw.bin" as u8[]
     let e1: text = embed "assets/empty.txt" as text
     let e2: u8[] = embed "assets/empty.txt" as u8[]

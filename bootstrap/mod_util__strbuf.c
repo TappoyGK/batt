@@ -89,9 +89,9 @@ batt_m_util__strbuf_StrBuf * batt_m_util__strbuf_with_cap(batt_arena *arena, int
     }
     {
         batt_m_util__strbuf_StrBuf *_batt_result = _batt_new_m_util__strbuf_StrBuf(arena, (batt_m_util__strbuf_StrBuf){
-        .data = _batt_new_slice_fill_u8(arena, (uint8_t)0, init_cap, __FILE__, __LINE__),
-        .used = INT64_C(0),
-    });
+            .data = _batt_new_slice_fill_u8(arena, (uint8_t)0, init_cap, __FILE__, __LINE__),
+            .used = INT64_C(0),
+        });
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT((batt_m_util__strbuf_StrBuf_len(arena, _batt_result) == INT64_C(0)), "ensures failed: with_cap");
 #endif

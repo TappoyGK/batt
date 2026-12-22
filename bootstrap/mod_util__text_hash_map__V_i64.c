@@ -29,9 +29,9 @@ int64_t batt_m_util__text_hash_map__V_i64_TextHashMap_len(batt_arena *, const ba
 batt_m_util__text_hash_map__V_i64_TextHashMap batt_m_util__text_hash_map__V_i64_make(batt_arena *arena) {
     {
         batt_m_util__text_hash_map__V_i64_TextHashMap _batt_result = (batt_m_util__text_hash_map__V_i64_TextHashMap){
-        .entries = _batt_new_slice_empty_m_util__text_hash_map__V_i64_Entry(arena),
-        .buckets = _batt_new_slice_empty_i64(arena),
-    };
+            .entries = _batt_new_slice_empty_m_util__text_hash_map__V_i64_Entry(arena),
+            .buckets = _batt_new_slice_empty_i64(arena),
+        };
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT((batt_m_util__text_hash_map__V_i64_TextHashMap_len(arena, (const batt_m_util__text_hash_map__V_i64_TextHashMap[1]){ _batt_result }) == INT64_C(0)), "ensures failed: make");
 #endif

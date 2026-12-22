@@ -549,17 +549,22 @@ fn Parser.#parse_enum_decl() -> ast.EnumDecl {
 }
 
 fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.FuncDecl {
-    let fn_tok: token.Token = self->#expect(token.Kind.Fn)
     let mut start_pos: diag.Pos = impl_pos
     if !is_impl {
-        start_pos = fn_tok.pos
+        start_pos = self->cur().pos
     }
+    let is_arena: bool = self->cur().kind == token.Kind.Arena
+    if is_arena {
+        self->#advance()
+    }
+    let _ = self->#expect(token.Kind.Fn)
     let empty_contracts: ast.ContractClause[] = new []
     let no_when: ast.WhenUnmut[] = new []
     if self->has_err {
         return ast.FuncDecl {
             pos: start_pos,
             is_impl: is_impl,
+            is_arena: is_arena,
             recv_type: "",
             recv_mutate: false,
             name: "",
@@ -574,6 +579,7 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
         return ast.FuncDecl {
             pos: start_pos,
             is_impl: is_impl,
+            is_arena: is_arena,
             recv_type: "",
             recv_mutate: false,
             name: "",
@@ -598,6 +604,7 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
             return ast.FuncDecl {
                 pos: start_pos,
                 is_impl: is_impl,
+                is_arena: is_arena,
                 recv_type: "",
                 recv_mutate: false,
                 name: "",
@@ -614,6 +621,7 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
         return ast.FuncDecl {
             pos: start_pos,
             is_impl: is_impl,
+            is_arena: is_arena,
             recv_type: recv_type,
             recv_mutate: recv_mutate,
             name: fn_name,
@@ -630,6 +638,7 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
         return ast.FuncDecl {
             pos: start_pos,
             is_impl: is_impl,
+            is_arena: is_arena,
             recv_type: recv_type,
             recv_mutate: recv_mutate,
             name: fn_name,
@@ -644,6 +653,7 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
     return ast.FuncDecl {
         pos: start_pos,
         is_impl: is_impl,
+        is_arena: is_arena,
         recv_type: recv_type,
         recv_mutate: recv_mutate,
         name: fn_name,
@@ -766,6 +776,8 @@ fn Parser.#parse_header_file(filename: text) -> ast.HeaderFile {
                 contracts: contracts,
                 when_unmut: when_unmut,
             })
+        } else if k == token.Kind.Arena {
+            self->#fail(self->cur().pos, "'arena' is not written in a header (write it on the definition)")
         } else {
             let tok: token.Token = self->cur()
             self->#fail_expected(tok.pos, "header declaration", tok.kind)
@@ -901,12 +913,12 @@ fn Parser.#parse_source_file(filename: text) -> ast.SourceFile {
                 let en: ast.EnumDecl = self->#parse_enum_decl_ex(true, false, false, impl_tok.pos)
                 self->#skip(token.Kind.Newline)
                 enums.#push(en)
-            } else if nk == token.Kind.Fn {
+            } else if nk == token.Kind.Fn || nk == token.Kind.Arena {
                 let f: ast.FuncDecl = self->#parse_func_decl_with_impl(true, impl_tok.pos)
                 self->#skip(token.Kind.Newline)
                 funcs.#push(f)
             } else {
-                self->#fail_expected(self->cur().pos, "'fn', 'struct', or 'enum' after 'impl'", nk)
+                self->#fail_expected(self->cur().pos, "'fn', 'arena fn', 'struct', or 'enum' after 'impl'", nk)
             }
         } else if k == token.Kind.Test || k == token.Kind.Smoke || k == token.Kind.Trap {
             let mut tkind: ast.TestKind = ast.TestKind.Test

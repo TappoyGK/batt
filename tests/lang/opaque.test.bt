@@ -1,14 +1,12 @@
 use opaque_box as box
 
-fn build_in_arena() -> mut box.Counter* {
-    arena {
-        let c: mut box.Counter* = box.make_counter(10)
-        c->#inc()
-        return keep c
-    }
+arena fn build_in_arena() -> mut box.Counter* {
+    let c: mut box.Counter* = box.make_counter(10)
+    c->#inc()
+    return c
 }
 
-test "opaque: struct/enum (tagged + int) runtime + cross-module keep" {
+test "opaque: struct/enum (tagged + int) runtime + returned from an arena fn" {
     let c: mut box.Counter* = build_in_arena()
     c->#inc()
     let m: mut box.Mode* = box.make_mode(42)
