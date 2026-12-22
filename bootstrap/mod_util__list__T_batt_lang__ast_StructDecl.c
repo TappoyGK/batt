@@ -47,7 +47,7 @@ batt_m_util__list__T_batt_lang__ast_StructDecl_List batt_m_util__list__T_batt_la
 }
 
 void batt_m_util__list__T_batt_lang__ast_StructDecl_List_push(batt_arena *arena, batt_m_util__list__T_batt_lang__ast_StructDecl_List *self, batt_m_batt_lang__ast_StructDecl v) {
-    int64_t cap = INT64_C(16);
+    int64_t cap = INT64_C(4);
     {
         batt_m_util__list__T_batt_lang__ast_StructDecl_OptChunk *_batt_m_0 = &self->tail;
         if (_batt_m_0->tag == batt_m_util__list__T_batt_lang__ast_StructDecl_OptChunk_tag_Some) {
