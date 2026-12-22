@@ -606,8 +606,7 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
         }
         ast.Expr.Keep(e) => {
             let r: EmittedExpr = self->#emit_expr_expected(e.expr, has_exp, exp_t)
-            let helper: text = self->#register_keep_helper(r.typ)
-            return eexpr("#{helper}(arena, &(batt_keep_map){0}, #{r.code})", r.typ)
+            return eexpr(self->#emit_keep(r.typ, r.code), r.typ)
         }
         ast.Expr.Index(e) => {
             let xr: EmittedExpr = self->#emit_expr(e.x)

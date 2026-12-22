@@ -1,0 +1,26 @@
+impl struct Vault { xs: mut i64[], tag: text }
+impl struct Plain { v: i64 }
+
+impl fn make(#xs: mut i64[]) -> mut Vault* {
+    return new Vault { xs: xs, tag: "vault #{xs.len()}" }
+}
+
+impl fn Vault.#set(i: i64, v: i64) {
+    self->xs[i] = v
+}
+
+impl fn Vault.get(i: i64) -> i64 {
+    return self->xs[i]
+}
+
+impl fn Vault.label() -> text {
+    return self->tag
+}
+
+impl fn make_plain(v: i64) -> Plain* {
+    return new Plain { v: v }
+}
+
+impl fn Plain.get() -> i64 {
+    return self->v
+}

@@ -1,0 +1,8 @@
+[package]
+name = "raw"
+version = "0.1.0"
+kind = "effect"
+
+[effect]
+def = "raw.effect.bt"
+impl = ["impl/raw.c"]

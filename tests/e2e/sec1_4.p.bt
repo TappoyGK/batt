@@ -46,7 +46,7 @@ impl fn run_sec1_to_4(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner
     // === 2. Parser (all repo files) ===
     cli~>println("=== 2. Parser (all repo files) ===")
     let mut bt_files: mut text_list.List* = new text_list.make()
-    let dirs: text[] = new ["compiler", "modules", "effects", "examples", "platforms"]
+    let dirs: text[] = new ["compiler", "modules", "effects", "examples", "platforms", "tests/arena"]
     for d in dirs {
         runner.collect_files_with_ext(fs; sb.path_join(ctx->root, d), ".bt", #bt_files)
     }

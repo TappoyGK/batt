@@ -191,7 +191,6 @@ batt_fs_DirListResult batt_fs_Fs_list_dir(batt_arena *arena, batt_fs_Fs *, batt_
             items[i] = batt_arena_copy_text(arena, names[i], strlen(names[i]));
             free(names[i]);
         }
-        batt_arena_record_slice_span(arena, items, count * sizeof(batt_text));
     }
     *out = (batt_slice_hdr_text){ .ptr = items, .len = count, .cap = count };
     free((void *)names);

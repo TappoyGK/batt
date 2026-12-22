@@ -52,6 +52,7 @@ struct Emitter {
     loop_arena_depths: mut i64_list.List*,
     new_helpers: mut HelperEntry[],
     keep_helpers: mut HelperEntry[],
+    keep_roots: mut HelperEntry[],
     inspect_helpers: mut HelperEntry[],
     opt_helpers: mut HelperEntry[],
     local_type_ids: i64[],
@@ -529,7 +530,53 @@ fn Emitter.is_external_opaque_ptr(t: checker.Type) -> bool {
     return !self->prog.modules[self->cur_mod_idx].name.eq(nt.module_name)
 }
 
+// What the 'keep' helpers do with a value.
+enum KeepKind {
+    // Holds nothing that points into an arena: copied as it is.
+    Plain,
+    Text,
+    // Walked by a helper generated for the type.
+    Helper,
+}
+
+fn Emitter.keep_kind(t: checker.Type) -> KeepKind {
+    if t.is_ptr || t.is_slice {
+        return KeepKind.Helper
+    }
+    if t.type_id < 0 {
+        return KeepKind.Plain
+    }
+    let nt: checker.NamedType = self->prog.types[underlying_tid(self->prog.types, t.type_id)]
+    if nt.kind == checker.TypeKind.Text {
+        return KeepKind.Text
+    }
+    if nt.kind == checker.TypeKind.Struct {
+        for f in nt.fields {
+            if !self->is_keep_plain(f.typ) {
+                return KeepKind.Helper
+            }
+        }
+    } else if nt.kind == checker.TypeKind.TaggedEnum {
+        for v in nt.variants {
+            if v.has_payload && !self->is_keep_plain(v.payload) {
+                return KeepKind.Helper
+            }
+        }
+    }
+    return KeepKind.Plain
+}
+
+fn Emitter.is_keep_plain(t: checker.Type) -> bool {
+    if let KeepKind.Plain = self->keep_kind(t) {
+        return true
+    }
+    return false
+}
+
 fn Emitter.#ensure_keep_helper(t: checker.Type) {
+    let KeepKind.Helper = self->keep_kind(t) else {
+        return
+    }
     let key: text = type_helper_key(self->prog.types, t)
     for h in self->keep_helpers {
         if h.key.eq(key) {
@@ -549,26 +596,312 @@ fn Emitter.#ensure_keep_helper(t: checker.Type) {
         if !self->is_external_opaque_ptr(t) {
             self->#ensure_keep_helper(val_t(t.type_id))
         }
-    } else if t.type_id >= 0 {
-        let u: i64 = underlying_tid(self->prog.types, t.type_id)
-        let nt: checker.NamedType = self->prog.types[u]
-        if nt.kind == checker.TypeKind.Struct {
-            for f in nt.fields {
-                self->#ensure_keep_helper(f.typ)
-            }
-        } else if nt.kind == checker.TypeKind.TaggedEnum {
-            for v in nt.variants {
-                if v.has_payload {
-                    self->#ensure_keep_helper(v.payload)
-                }
-            }
+        return
+    }
+    let nt: checker.NamedType = self->prog.types[underlying_tid(self->prog.types, t.type_id)]
+    for f in nt.fields {
+        self->#ensure_keep_helper(f.typ)
+    }
+    for v in nt.variants {
+        if v.has_payload {
+            self->#ensure_keep_helper(v.payload)
         }
     }
 }
 
-fn Emitter.#register_keep_helper(t: checker.Type) -> text {
+// The code for 'keep code', where code has type t.
+fn Emitter.#emit_keep(t: checker.Type, code: text) -> text {
+    match self->keep_kind(t) {
+        KeepKind.Plain => { return code }
+        KeepKind.Text => { return "batt_keep_root_text(arena, #{code})" }
+        KeepKind.Helper => {}
+    }
     self->#ensure_keep_helper(t)
-    return "_batt_keep_#{type_helper_key(self->prog.types, t)}"
+    let key: text = type_helper_key(self->prog.types, t)
+    let call: text = "_batt_keep_root_#{key}(arena, #{code})"
+    for h in self->keep_roots {
+        if h.key.eq(key) {
+            return call
+        }
+    }
+    if self->keep_roots.len() == self->keep_roots.cap() {
+        let next: mut HelperEntry[] = new [; self->keep_roots.cap() * 2]
+        for prev in self->keep_roots {
+            next.#push(prev)
+        }
+        self->keep_roots = next
+    }
+    self->keep_roots.#push(HelperEntry { key: key, typ: t })
+    return call
+}
+
+// The statement of the first walk for a value that is not plain.
+fn Emitter.keep_scan_stmt(t: checker.Type, code: text) -> text {
+    if let KeepKind.Text = self->keep_kind(t) {
+        return "batt_keep_note_text(arena, plan, #{code});"
+    }
+    return "_batt_keep_scan_#{type_helper_key(self->prog.types, t)}(arena, plan, map, #{code});"
+}
+
+// The value the second walk writes for 'code'.
+fn Emitter.keep_write_expr(t: checker.Type, code: text) -> text {
+    match self->keep_kind(t) {
+        KeepKind.Plain => { return code }
+        KeepKind.Text => { return "batt_keep_text(plan, #{code})" }
+        KeepKind.Helper => { return "_batt_keep_#{type_helper_key(self->prog.types, t)}(plan, map, #{code})" }
+    }
+}
+
+// The name of the helpers' 'map' parameter, left out when the walk over a t
+// does not use it: only what is behind pointers and slices is remembered.
+fn Emitter.keep_map_param(t: checker.Type) -> text {
+    let unused: text = "batt_keep_map *"
+    let used: text = "batt_keep_map *map"
+    if self->is_external_opaque_ptr(t) {
+        return used
+    }
+    if t.is_ptr || t.is_slice {
+        if self->is_keep_plain(val_t(t.type_id)) {
+            return unused
+        }
+        return used
+    }
+    let nt: checker.NamedType = self->prog.types[underlying_tid(self->prog.types, t.type_id)]
+    for f in nt.fields {
+        if let KeepKind.Helper = self->keep_kind(f.typ) {
+            return used
+        }
+    }
+    for v in nt.variants {
+        if v.has_payload {
+            if let KeepKind.Helper = self->keep_kind(v.payload) {
+                return used
+            }
+        }
+    }
+    return unused
+}
+
+fn Emitter.emit_keep_ptr_scan(#b: mut sb.StrBuf*, t: checker.Type) {
+    let elem_t: checker.Type = val_t(t.type_id)
+    let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
+    if self->is_keep_plain(elem_t) {
+        b->#push_line("""
+                if (!batt_arena_in_active_lane(arena, val)) { return; }
+                batt_keep_note_bytes(arena, plan, val, sizeof(#{elem_ct}), sizeof(#{elem_ct}), alignof(#{elem_ct}));
+            """)
+        return
+    }
+    let u: i64 = underlying_tid(self->prog.types, t.type_id)
+    b->#push_line("""
+            if (!batt_arena_in_active_lane(arena, val)) { return; }
+            if (!batt_keep_scan_once(arena, map, val, batt_keep_ptr_tag(#{u}))) { return; }
+            batt_keep_note(arena, plan, val, sizeof(#{elem_ct}), alignof(#{elem_ct}));
+            #{self->keep_scan_stmt(elem_t, "*val")}
+        """)
+}
+
+fn Emitter.emit_keep_ptr_write(#b: mut sb.StrBuf*, t: checker.Type) {
+    let elem_t: checker.Type = val_t(t.type_id)
+    let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
+    b->#push_line("""
+            #{elem_ct} *p = (#{elem_ct} *)batt_keep_addr(plan, val);
+            if (p == nullptr) { return val; }
+        """)
+    if !self->is_keep_plain(elem_t) {
+        let u: i64 = underlying_tid(self->prog.types, t.type_id)
+        b->#push_line("    if (batt_keep_write_once(map, val, batt_keep_ptr_tag(#{u}))) { *p = #{self->keep_write_expr(elem_t, "*val")}; }")
+    }
+    b->#push_line("    return p;")
+}
+
+fn Emitter.emit_keep_slice_scan(#b: mut sb.StrBuf*, t: checker.Type) {
+    let elem_t: checker.Type = val_t(t.type_id)
+    let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
+    let hdr_ct: text = "batt_slice_hdr_#{self->prog.types[t.type_id].slice_key}"
+    let plain: bool = self->is_keep_plain(elem_t)
+    b->#push_line("    if (!batt_arena_in_active_lane(arena, val)) { return; }")
+    if !plain {
+        b->#push_line("    if (!batt_keep_scan_once(arena, map, val, 0)) { return; }")
+    }
+    b->#push_line("""
+            batt_keep_note(arena, plan, val, sizeof(#{hdr_ct}), alignof(#{hdr_ct}));
+            if (val->cap == 0 || !batt_arena_in_active_lane(arena, val->ptr)) { return; }
+        """)
+    if plain {
+        b->#push_line("    batt_keep_note_bytes(arena, plan, val->ptr, val->len * sizeof(#{elem_ct}), val->cap * sizeof(#{elem_ct}), alignof(#{elem_ct}));")
+        return
+    }
+    let u: i64 = underlying_tid(self->prog.types, t.type_id)
+    b->#push_line("""
+            batt_keep_note(arena, plan, val->ptr, val->cap * sizeof(#{elem_ct}), alignof(#{elem_ct}));
+            if (!batt_keep_scan_once(arena, map, val->ptr, batt_keep_elems_tag(#{u}, val->len))) { return; }
+            for (size_t i = 0; i < val->len; i++) {
+                #{self->keep_scan_stmt(elem_t, "val->ptr[i]")}
+            }
+        """)
+}
+
+fn Emitter.emit_keep_slice_write(#b: mut sb.StrBuf*, t: checker.Type) {
+    let elem_t: checker.Type = val_t(t.type_id)
+    let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
+    let hdr_ct: text = "batt_slice_hdr_#{self->prog.types[t.type_id].slice_key}"
+    let plain: bool = self->is_keep_plain(elem_t)
+    b->#push_line("""
+            #{hdr_ct} *h = (#{hdr_ct} *)batt_keep_addr(plan, val);
+            if (h == nullptr) { return val; }
+        """)
+    if !plain {
+        b->#push_line("    if (!batt_keep_write_once(map, val, 0)) { return h; }")
+    }
+    b->#push_line("""
+            if (val->cap == 0) {
+                *h = (#{hdr_ct}){ .ptr = nullptr, .len = 0, .cap = 0 };
+                return h;
+            }
+            #{elem_ct} *p = (#{elem_ct} *)batt_keep_addr(plan, val->ptr);
+            *h = (#{hdr_ct}){ .ptr = p == nullptr ? val->ptr : p, .len = val->len, .cap = val->cap };
+        """)
+    if !plain {
+        let u: i64 = underlying_tid(self->prog.types, t.type_id)
+        b->#push_line("""
+                if (p == nullptr || !batt_keep_write_once(map, val->ptr, batt_keep_elems_tag(#{u}, val->len))) { return h; }
+                for (size_t i = 0; i < val->len; i++) {
+                    p[i] = #{self->keep_write_expr(elem_t, "val->ptr[i]")};
+                }
+            """)
+    }
+    b->#push_line("    return h;")
+}
+
+// Runs stmts[i] for the i-th variant that is not plain.
+fn Emitter.emit_keep_variants(#b: mut sb.StrBuf*, nt: checker.NamedType, stmts: text[]) {
+    let mut i: i64 = 0
+    if stmts.len() > 1 {
+        b->#push_line("    switch (val.tag) {")
+    }
+    for v in nt.variants {
+        if v.has_payload && !self->is_keep_plain(v.payload) {
+            let tag: text = "#{nt.cname}_tag_#{v.name}"
+            if stmts.len() == 1 {
+                b->#push_line("    if (val.tag == #{tag}) { #{stmts[0]} }")
+            } else {
+                b->#push_line("""
+                        case #{tag}:
+                            #{stmts[i]}
+                            break;
+                    """)
+            }
+            i = i + 1
+        }
+    }
+    if stmts.len() > 1 {
+        b->#push_line("    default: break;\n    }")
+    }
+}
+
+fn Emitter.emit_keep_value_scan(#b: mut sb.StrBuf*, nt: checker.NamedType) {
+    let stmts: mut text[] = new [; nt.variants.len()]
+    for f in nt.fields {
+        if !self->is_keep_plain(f.typ) {
+            b->#push_line("    #{self->keep_scan_stmt(f.typ, "val.#{c_name(f.name)}")}")
+        }
+    }
+    for v in nt.variants {
+        if v.has_payload && !self->is_keep_plain(v.payload) {
+            stmts.#push(self->keep_scan_stmt(v.payload, "val.data.#{c_name(v.name)}"))
+        }
+    }
+    self->emit_keep_variants(#b, nt, stmts)
+}
+
+fn Emitter.emit_keep_value_write(#b: mut sb.StrBuf*, nt: checker.NamedType) {
+    let stmts: mut text[] = new [; nt.variants.len()]
+    for f in nt.fields {
+        if !self->is_keep_plain(f.typ) {
+            let place: text = "val.#{c_name(f.name)}"
+            b->#push_line("    #{place} = #{self->keep_write_expr(f.typ, place)};")
+        }
+    }
+    for v in nt.variants {
+        if v.has_payload && !self->is_keep_plain(v.payload) {
+            let place: text = "val.data.#{c_name(v.name)}"
+            stmts.#push("#{place} = #{self->keep_write_expr(v.payload, place)};")
+        }
+    }
+    self->emit_keep_variants(#b, nt, stmts)
+    b->#push_line("    return val;")
+}
+
+// The pair of helpers for a type: the first walk and the second walk.
+fn Emitter.emit_keep_helper(#b: mut sb.StrBuf*, h: HelperEntry) {
+    let t: checker.Type = h.typ
+    let ct: text = c_resolved_type(self->prog.types, t)
+    let val: text = fmt_param_decl(ct, "val")
+    let map: text = self->keep_map_param(t)
+    let external: bool = self->is_external_opaque_ptr(t)
+    let nt: checker.NamedType = self->prog.types[underlying_tid(self->prog.types, t.type_id)]
+    let mut access: text = "ro"
+    if t.is_mut { access = "mut" }
+
+    b->#push_line("static void _batt_keep_scan_#{h.key}(batt_arena *arena, batt_keep_plan *plan, #{map}, #{val}) {")
+    if external {
+        b->#push_line("    batt_keep_scan_#{access}_#{nt.cname}(arena, plan, map, val);")
+    } else if t.is_slice {
+        self->emit_keep_slice_scan(#b, t)
+    } else if t.is_ptr {
+        self->emit_keep_ptr_scan(#b, t)
+    } else {
+        self->emit_keep_value_scan(#b, nt)
+    }
+    b->#push_line("}\n")
+
+    b->#push_line("static #{ct} _batt_keep_#{h.key}(const batt_keep_plan *plan, #{map}, #{val}) {")
+    if external {
+        b->#push_line("    return batt_keep_#{access}_#{nt.cname}(plan, map, val);")
+    } else if t.is_slice {
+        self->emit_keep_slice_write(#b, t)
+    } else if t.is_ptr {
+        self->emit_keep_ptr_write(#b, t)
+    } else {
+        self->emit_keep_value_write(#b, nt)
+    }
+    b->#push_line("}\n")
+}
+
+// The functions other modules call to keep a pointer to an opaque type.
+fn Emitter.emit_opaque_keep_fns(#b: mut sb.StrBuf*, tid: i64) {
+    let cn: text = self->prog.types[tid].cname
+    let t: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: false, type_id: tid }
+    let map: text = self->keep_map_param(t)
+    b->#push_line("\nvoid batt_keep_scan_ro_#{cn}(batt_arena *arena, batt_keep_plan *plan, #{map}, const #{cn} *val) {")
+    self->emit_keep_ptr_scan(#b, t)
+    b->#push_line("""
+        }
+
+        void batt_keep_scan_mut_#{cn}(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, #{cn} *val) {
+            batt_keep_scan_ro_#{cn}(arena, plan, map, val);
+        }
+
+        const #{cn} *batt_keep_ro_#{cn}(const batt_keep_plan *plan, #{map}, const #{cn} *val) {
+        """)
+    self->emit_keep_ptr_write(#b, t)
+    b->#push_line("""
+        }
+
+        #{cn} *batt_keep_mut_#{cn}(const batt_keep_plan *plan, #{map}, #{cn} *val) {
+        """)
+    self->emit_keep_ptr_write(#b, t)
+    b->#push_line("}")
+}
+
+fn emit_opaque_keep_decls(#b: mut sb.StrBuf*, cn: text) {
+    b->#push_line("""
+        extern void batt_keep_scan_ro_#{cn}(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, const #{cn} *val);
+        extern void batt_keep_scan_mut_#{cn}(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, #{cn} *val);
+        extern const #{cn} *batt_keep_ro_#{cn}(const batt_keep_plan *plan, batt_keep_map *map, const #{cn} *val);
+        extern #{cn} *batt_keep_mut_#{cn}(const batt_keep_plan *plan, batt_keep_map *map, #{cn} *val);
+        """)
 }
 
 fn Emitter.emit_new_keep_helpers(#b: mut sb.StrBuf*) {
@@ -587,145 +920,28 @@ fn Emitter.emit_new_keep_helpers(#b: mut sb.StrBuf*) {
     // Forward declarations for keep helpers (for recursive types)
     for h in self->keep_helpers {
         let ct: text = c_resolved_type(self->prog.types, h.typ)
-        b->#push_line("static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")});")
+        let val: text = fmt_param_decl(ct, "val")
+        b->#push_line("static void _batt_keep_scan_#{h.key}(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, #{val});")
+        b->#push_line("static #{ct} _batt_keep_#{h.key}(const batt_keep_plan *plan, batt_keep_map *map, #{val});")
     }
     if !self->keep_helpers.is_empty() {
         b->#push_byte('\n')
     }
-
     for h in self->keep_helpers {
-        let t: checker.Type = h.typ
-        let ct: text = c_resolved_type(self->prog.types, t)
-        if t.is_slice {
-            let elem_t: checker.Type = val_t(t.type_id)
-            let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
-            let elem_key: text = type_helper_key(self->prog.types, elem_t)
-            let sk: text = self->prog.types[t.type_id].slice_key
-            let hdr_ct: text = "batt_slice_hdr_#{sk}"
-            b->#push_line("""
-                static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
-                    if (!batt_arena_in_active_lane(arena, val)) { return val; }
-                    void *existing_hdr = batt_keep_map_get(map, val, 0);
-                    if (existing_hdr != nullptr) { return (#{ct})existing_hdr; }
-                    #{hdr_ct} *nh = BATT_ARENA_KEEP_NEW(arena, #{hdr_ct});
-                    batt_keep_map_put(arena, map, val, 0, nh);
-                    if (val->cap == 0 || val->ptr == nullptr) {
-                        *nh = (#{hdr_ct}){ .ptr = nullptr, .len = 0, .cap = 0 };
-                        return nh;
-                    }
-                    if (!batt_arena_in_active_lane(arena, val->ptr)) {
-                        *nh = (#{hdr_ct}){ .ptr = val->ptr, .len = val->len, .cap = val->cap };
-                        return nh;
-                    }
-                    const batt_slice_span *sp = batt_arena_find_slice_span(arena, val->ptr);
-                    const #{elem_ct} *base = val->ptr;
-                    size_t full_cap = val->cap;
-                    size_t off = 0;
-                    if (sp != nullptr) {
-                        base = (const #{elem_ct} *)sp->base;
-                        full_cap = sp->size / sizeof(#{elem_ct});
-                        off = (size_t)(val->ptr - base);
-                    }
-                    void *existing = batt_keep_map_get(map, base, full_cap);
-                    #{elem_ct} *p = nullptr;
-                    if (existing != nullptr) {
-                        p = (#{elem_ct} *)existing;
-                    } else {
-                        size_t bytes = full_cap * sizeof(#{elem_ct});
-                        p = (#{elem_ct} *)batt_arena_keep_alloc(arena, bytes, alignof(#{elem_ct}));
-                        memset(p, 0, bytes);
-                        batt_arena_record_keep_slice_span(arena, p, bytes);
-                        batt_keep_map_put(arena, map, base, full_cap, p);
-                    }
-                    for (size_t i = 0; i < val->len; i++) {
-                        p[off + i] = _batt_keep_#{elem_key}(arena, map, val->ptr[i]);
-                    }
-                    *nh = (#{hdr_ct}){ .ptr = p + off, .len = val->len, .cap = val->cap };
-                    return nh;
-                """)
-        } else if t.is_ptr {
-            if self->is_external_opaque_ptr(t) {
-                let u: i64 = underlying_tid(self->prog.types, t.type_id)
-                let nt: checker.NamedType = self->prog.types[u]
-                let mut kfn: text = "batt_keep_ro_#{nt.cname}"
-                if t.is_mut { kfn = "batt_keep_mut_#{nt.cname}" }
-                b->#push_line("""
-                    static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
-                        return #{kfn}(arena, map, val);
-                    """)
-            } else {
-                let u: i64 = underlying_tid(self->prog.types, t.type_id)
-                let elem_t: checker.Type = val_t(t.type_id)
-                let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
-                let elem_key: text = type_helper_key(self->prog.types, elem_t)
-                let mut ex_decl: text = "const void *existing"
-                if t.is_mut { ex_decl = "void *existing" }
-                b->#push_line("""
-                    static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
-                        if (!batt_arena_in_active_lane(arena, val)) { return val; }
-                        #{ex_decl} = batt_keep_map_get(map, val, batt_keep_ptr_tag(#{u}));
-                        if (existing != nullptr) { return (#{ct})existing; }
-                        #{elem_ct} *p = BATT_ARENA_KEEP_NEW(arena, #{elem_ct});
-                        batt_keep_map_put(arena, map, val, batt_keep_ptr_tag(#{u}), p);
-                        *p = _batt_keep_#{elem_key}(arena, map, *val);
-                        return p;
-                    """)
+        self->emit_keep_helper(#b, h)
+    }
+    for h in self->keep_roots {
+        let ct: text = c_resolved_type(self->prog.types, h.typ)
+        b->#push_line("""
+            static #{ct} _batt_keep_root_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
+                batt_keep_plan plan = {0};
+                batt_keep_map map = {0};
+                _batt_keep_scan_#{h.key}(arena, &plan, &map, val);
+                batt_keep_place(arena, &plan);
+                return _batt_keep_#{h.key}(&plan, &map, val);
             }
-        } else {
-            let u: i64 = underlying_tid(self->prog.types, t.type_id)
-            let nt: checker.NamedType = self->prog.types[u]
-            if nt.kind == checker.TypeKind.Text {
-                b->#push_line("""
-                    static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
-                        return batt_arena_keep_text_mapped(arena, map, val);
-                    """)
-            } else if nt.kind == checker.TypeKind.Struct {
-                let mut arena_p: text = "batt_arena *, batt_keep_map *"
-                if !nt.fields.is_empty() { arena_p = "batt_arena *arena, batt_keep_map *map" }
-                b->#push_line("""
-                    static #{ct} _batt_keep_#{h.key}(#{arena_p}, #{fmt_param_decl(ct, "val")}) {
-                        return (#{ct}){
-                    """)
-                for f in nt.fields {
-                    let fkey: text = type_helper_key(self->prog.types, f.typ)
-                    b->#push_line("        .#{c_name(f.name)} = _batt_keep_#{fkey}(arena, map, val.#{c_name(f.name)}),")
-                }
-                b->#push_line("    };")
-            } else if nt.kind == checker.TypeKind.TaggedEnum {
-                if !has_any_payload(nt) {
-                    b->#push_line("""
-                        static #{ct} _batt_keep_#{h.key}(batt_arena *, batt_keep_map *, #{fmt_param_decl(ct, "val")}) {
-                            return val;
-                        """)
-                } else {
-                    b->#push_line("""
-                        static #{ct} _batt_keep_#{h.key}(batt_arena *arena, batt_keep_map *map, #{fmt_param_decl(ct, "val")}) {
-                            switch (val.tag) {
-                        """)
-                    for v in nt.variants {
-                        if v.has_payload {
-                            let pkey: text = type_helper_key(self->prog.types, v.payload)
-                            b->#push_line("""
-                                    case #{nt.cname}_tag_#{v.name}:
-                                        val.data.#{c_name(v.name)} = _batt_keep_#{pkey}(arena, map, val.data.#{c_name(v.name)});
-                                        break;
-                                """)
-                        }
-                    }
-                    b->#push_line("""
-                            default: break;
-                            }
-                            return val;
-                        """)
-                }
-            } else {
-                b->#push_line("""
-                    static #{ct} _batt_keep_#{h.key}(batt_arena *, batt_keep_map *, #{fmt_param_decl(ct, "val")}) {
-                        return val;
-                    """)
-            }
-        }
-        b->#push_line("}\n")
+            """)
+        b->#push_byte('\n')
     }
 }
 

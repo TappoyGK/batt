@@ -2,6 +2,15 @@ platform sys
 use util.strbuf as sb
 use runner
 
+// The program printed 'want' and then ran out of arena memory.
+fn assert_oom(cli: cli.Cli; #ctx: mut runner.Ctx*, name: text, res: proc.ProcOutput, want: text) {
+    if res.exit_code == 0 {
+        ctx->#fail(cli; name, "expected the arena to run out of memory")
+        return
+    }
+    ctx->#assert_eq(cli; name, "#{runner.trim_trailing_nl(res.out)} / #{res.err.contains("arena out of memory")}", "#{want} / true")
+}
+
 impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*) {
     cli~>println("=== 5. Examples & Runtime Checks ===")
     let hello_dir: text = sb.path_join(ctx->root, "examples/hello")
@@ -547,6 +556,26 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
         ''')
     let ef_out: proc.ProcOutput = ctx->run_batt(proc; new ["run", ef_dir])
     ctx->#assert_ok_eq(cli; "effect fnshape callback invoked from C impl", ef_out, "res=132")
+
+    // Arena blocks and 'keep' on both kinds of arena
+    let ar_bin: text = sb.path_join(ctx->work, "arena_tests")
+    let ar_b: proc.ProcOutput = ctx->run_batt(proc; new ["build", "-o", ar_bin, sb.path_join(ctx->root, "tests/arena")])
+    if ar_b.exit_code != 0 {
+        ctx->#fail(cli; "build tests/arena", ar_b.err)
+    }
+    for kind in new ["fixed", "growable"] {
+        let graph: proc.ProcOutput = proc~>exec(new [ar_bin, kind, "graph"])
+        ctx->#assert_ok_eq(cli; "arena #{kind}: shared data after keep", graph, "graph ok")
+    }
+    let ar_gp: proc.ProcOutput = proc~>exec(new [ar_bin, "growable", "part"])
+    ctx->#assert_ok_eq(cli; "arena growable: keep a part twice", ar_gp, "call 1: 2\ncall 2: 2")
+    let ar_gw: proc.ProcOutput = proc~>exec(new [ar_bin, "growable", "whole"])
+    ctx->#assert_ok_eq(cli; "arena growable: keep the whole twice", ar_gw, "call 1: 3000\ncall 2: 3000")
+    let ar_fw: proc.ProcOutput = proc~>exec(new [ar_bin, "fixed", "whole"])
+    assert_oom(cli; #ctx, "arena fixed: no room to keep the whole twice", ar_fw, "call 1: 3000")
+    // The parent gets room only for the part kept, not for all of the array.
+    let ar_fp: proc.ProcOutput = proc~>exec(new [ar_bin, "fixed", "part"])
+    ctx->#assert_ok_eq(cli; "arena fixed: keep a part twice", ar_fp, "call 1: 2\ncall 2: 2")
 
     // Unit test runner (batt test)
     let lang_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "tests/lang")])
