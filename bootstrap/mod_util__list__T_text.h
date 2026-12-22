@@ -19,6 +19,7 @@ struct batt_m_util__list__T_text_OptChunk {
 };
 struct batt_m_util__list__T_text_Chunk {
     batt_mut_slice_text data;
+    int64_t used;
     batt_m_util__list__T_text_OptChunk prev_chunk;
     batt_m_util__list__T_text_OptChunk next_chunk;
 };

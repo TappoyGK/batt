@@ -1405,32 +1405,6 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     }
                     return expr_res(void_type(), false, 0)
                 }
-                if sel.name.eq("pop") {
-                    if !sel.mutate {
-                        self->#fail(sel.pos, "mutating slice method '#pop' must be called with '#'")
-                        return empty_expr_res()
-                    }
-                    if self->in_contract {
-                        self->#fail(sel.pos, "mutating slice method '#pop' is not allowed inside a contract")
-                        return empty_expr_res()
-                    }
-                    if !recv.typ.is_mut {
-                        self->#fail(sel.pos, "cannot call '#pop' on read-only slice")
-                        return empty_expr_res()
-                    }
-                    if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
-                        self->#fail(call.pos, "slice .#pop() takes no arguments")
-                        return empty_expr_res()
-                    }
-                    let elem_t: Type = value_type(recv.typ.type_id)
-                    let mut d: i64 = 0
-                    let mut wd: i64 = 0
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) {
-                        d = recv.depth
-                        wd = recv.write_depth
-                    }
-                    return ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: wd, is_opt: true, av: no_av() }
-                }
                 if sel.name.eq("is_empty") && !sel.mutate {
                     if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
                         self->#fail(call.pos, "slice .is_empty() takes no arguments")

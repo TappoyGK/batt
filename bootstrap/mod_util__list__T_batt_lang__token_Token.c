@@ -11,6 +11,7 @@ typedef struct batt_opt_ptr_m_batt_lang__token_Token { bool ok; const batt_m_bat
 typedef struct batt_opt_ptr_m_util__list__T_batt_lang__token_Token_Chunk { bool ok; const batt_m_util__list__T_batt_lang__token_Token_Chunk *value; } batt_opt_ptr_m_util__list__T_batt_lang__token_Token_Chunk;
 #endif
 
+static void batt_m_util__list__T_batt_lang__token_Token_Chunk_put(batt_arena *arena, batt_m_util__list__T_batt_lang__token_Token_Chunk *self, batt_m_batt_lang__token_Token v);
 
 static inline batt_m_util__list__T_batt_lang__token_Token_Chunk *_batt_new_m_util__list__T_batt_lang__token_Token_Chunk(batt_arena *arena, batt_m_util__list__T_batt_lang__token_Token_Chunk val) {
     batt_m_util__list__T_batt_lang__token_Token_Chunk *p = BATT_ARENA_NEW(arena, batt_m_util__list__T_batt_lang__token_Token_Chunk);
@@ -52,8 +53,8 @@ void batt_m_util__list__T_batt_lang__token_Token_List_push(batt_arena *arena, ba
         batt_m_util__list__T_batt_lang__token_Token_OptChunk *_batt_m_0 = &self->tail;
         if (_batt_m_0->tag == batt_m_util__list__T_batt_lang__token_Token_OptChunk_tag_Some) {
             batt_m_util__list__T_batt_lang__token_Token_Chunk *t = _batt_m_0->data.Some;
-            if ((int64_t)(*(&t->data))->len < (int64_t)(*(&t->data))->cap) {
-                _batt_mut_slice_push_m_batt_lang__token_Token(*(&t->data), v, __FILE__, __LINE__);
+            if (t->used < (int64_t)(*(&t->data))->cap) {
+                batt_m_util__list__T_batt_lang__token_Token_Chunk_put(arena, t, v);
                 self->count = batt_add_i64(self->count, INT64_C(1));
                 return;
             }
@@ -61,7 +62,7 @@ void batt_m_util__list__T_batt_lang__token_Token_List_push(batt_arena *arena, ba
                 batt_m_util__list__T_batt_lang__token_Token_OptChunk *_batt_m_1 = &t->next_chunk;
                 if (_batt_m_1->tag == batt_m_util__list__T_batt_lang__token_Token_OptChunk_tag_Some) {
                     batt_m_util__list__T_batt_lang__token_Token_Chunk *spare = _batt_m_1->data.Some;
-                    _batt_mut_slice_push_m_batt_lang__token_Token(*(&spare->data), v, __FILE__, __LINE__);
+                    batt_m_util__list__T_batt_lang__token_Token_Chunk_put(arena, spare, v);
                     self->tail = t->next_chunk;
                     self->count = batt_add_i64(self->count, INT64_C(1));
                     return;
@@ -77,6 +78,7 @@ void batt_m_util__list__T_batt_lang__token_Token_List_push(batt_arena *arena, ba
     _batt_mut_slice_push_m_batt_lang__token_Token(buf, v, __FILE__, __LINE__);
     batt_m_util__list__T_batt_lang__token_Token_Chunk *nc = _batt_new_m_util__list__T_batt_lang__token_Token_Chunk(arena, (batt_m_util__list__T_batt_lang__token_Token_Chunk){
         .data = buf,
+        .used = INT64_C(1),
         .prev_chunk = self->tail,
         .next_chunk = ((batt_m_util__list__T_batt_lang__token_Token_OptChunk){ .tag = batt_m_util__list__T_batt_lang__token_Token_OptChunk_tag_None }),
     });
@@ -105,16 +107,13 @@ batt_m_batt_lang__token_Token batt_m_util__list__T_batt_lang__token_Token_List_p
         return _batt_mut_slice_get_m_batt_lang__token_Token(empty, INT64_C(0), __FILE__, __LINE__);
     }
     batt_m_util__list__T_batt_lang__token_Token_Chunk *t = _batt_m_0->data.Some;
-    batt_opt_m_batt_lang__token_Token _batt_m_1 = _batt_mut_slice_pop_m_batt_lang__token_Token(*(&t->data));
-    if (!_batt_m_1.ok) {
-        return _batt_mut_slice_get_m_batt_lang__token_Token(t->data, INT64_C(0), __FILE__, __LINE__);
-    }
-    batt_m_batt_lang__token_Token v = _batt_m_1.value;
+    batt_m_batt_lang__token_Token v = _batt_mut_slice_get_m_batt_lang__token_Token(t->data, batt_sub_i64(t->used, INT64_C(1)), __FILE__, __LINE__);
+    t->used = batt_sub_i64(t->used, INT64_C(1));
     self->count = batt_sub_i64(self->count, INT64_C(1));
-    if ((*(&t->data))->len == 0) {
+    if (t->used == INT64_C(0)) {
         {
-            batt_m_util__list__T_batt_lang__token_Token_OptChunk *_batt_m_2 = &t->prev_chunk;
-            if (_batt_m_2->tag == batt_m_util__list__T_batt_lang__token_Token_OptChunk_tag_Some) {
+            batt_m_util__list__T_batt_lang__token_Token_OptChunk *_batt_m_1 = &t->prev_chunk;
+            if (_batt_m_1->tag == batt_m_util__list__T_batt_lang__token_Token_OptChunk_tag_Some) {
                 self->tail = t->prev_chunk;
             }
         }
@@ -132,10 +131,10 @@ batt_opt_ptr_m_batt_lang__token_Token batt_m_util__list__T_batt_lang__token_Toke
         return (batt_opt_ptr_m_batt_lang__token_Token){ .ok = false };
     }
     const batt_m_util__list__T_batt_lang__token_Token_Chunk *t = _batt_m_0->data.Some;
-    if ((*(&t->data))->len == 0) {
+    if (t->used == INT64_C(0)) {
         return (batt_opt_ptr_m_batt_lang__token_Token){ .ok = false };
     }
-    return (batt_opt_ptr_m_batt_lang__token_Token){ .ok = true, .value = _batt_slice_ptr_m_batt_lang__token_Token(t->data, batt_sub_i64((int64_t)(*(&t->data))->len, INT64_C(1)), __FILE__, __LINE__) };
+    return (batt_opt_ptr_m_batt_lang__token_Token){ .ok = true, .value = _batt_slice_ptr_m_batt_lang__token_Token(t->data, batt_sub_i64(t->used, INT64_C(1)), __FILE__, __LINE__) };
 }
 
 batt_opt_ptr_m_util__list__T_batt_lang__token_Token_Chunk batt_m_util__list__T_batt_lang__token_Token_List_first_chunk(batt_arena *, const batt_m_util__list__T_batt_lang__token_Token_List *self) {
@@ -144,14 +143,14 @@ batt_opt_ptr_m_util__list__T_batt_lang__token_Token_Chunk batt_m_util__list__T_b
         return (batt_opt_ptr_m_util__list__T_batt_lang__token_Token_Chunk){ .ok = false };
     }
     const batt_m_util__list__T_batt_lang__token_Token_Chunk *h = _batt_m_0->data.Some;
-    if ((*(&h->data))->len == 0) {
+    if (h->used == INT64_C(0)) {
         return (batt_opt_ptr_m_util__list__T_batt_lang__token_Token_Chunk){ .ok = false };
     }
     return (batt_opt_ptr_m_util__list__T_batt_lang__token_Token_Chunk){ .ok = true, .value = h };
 }
 
-batt_slice_m_batt_lang__token_Token batt_m_util__list__T_batt_lang__token_Token_Chunk_items(batt_arena *, const batt_m_util__list__T_batt_lang__token_Token_Chunk *self) {
-    return self->data;
+batt_slice_m_batt_lang__token_Token batt_m_util__list__T_batt_lang__token_Token_Chunk_items(batt_arena *arena, const batt_m_util__list__T_batt_lang__token_Token_Chunk *self) {
+    return _batt_slice_sub_m_batt_lang__token_Token(arena, self->data, INT64_C(0), true, self->used, __FILE__, __LINE__);
 }
 
 batt_opt_ptr_m_util__list__T_batt_lang__token_Token_Chunk batt_m_util__list__T_batt_lang__token_Token_Chunk_next(batt_arena *, const batt_m_util__list__T_batt_lang__token_Token_Chunk *self) {
@@ -160,7 +159,7 @@ batt_opt_ptr_m_util__list__T_batt_lang__token_Token_Chunk batt_m_util__list__T_b
         return (batt_opt_ptr_m_util__list__T_batt_lang__token_Token_Chunk){ .ok = false };
     }
     const batt_m_util__list__T_batt_lang__token_Token_Chunk *n = _batt_m_0->data.Some;
-    if ((*(&n->data))->len == 0) {
+    if (n->used == INT64_C(0)) {
         return (batt_opt_ptr_m_util__list__T_batt_lang__token_Token_Chunk){ .ok = false };
     }
     return (batt_opt_ptr_m_util__list__T_batt_lang__token_Token_Chunk){ .ok = true, .value = n };
@@ -182,10 +181,9 @@ batt_slice_m_batt_lang__token_Token batt_m_util__list__T_batt_lang__token_Token_
     const batt_m_util__list__T_batt_lang__token_Token_Chunk *cur = first;
     while (true) {
         {
-            batt_slice_m_batt_lang__token_Token _batt_it_1 = cur->data;
-            for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
-                batt_m_batt_lang__token_Token item = _batt_it_1->ptr[_batt_i_1];
-                _batt_mut_slice_push_m_batt_lang__token_Token(out, item, __FILE__, __LINE__);
+            int64_t _batt_e_1 = cur->used;
+            for (int64_t i = INT64_C(0); i < _batt_e_1; i++) {
+                _batt_mut_slice_push_m_batt_lang__token_Token(out, _batt_slice_get_m_batt_lang__token_Token(cur->data, i, __FILE__, __LINE__), __FILE__, __LINE__);
             }
         }
         batt_opt_ptr_m_util__list__T_batt_lang__token_Token_Chunk _batt_m_2 = batt_m_util__list__T_batt_lang__token_Token_Chunk_next(arena, cur);
@@ -202,4 +200,13 @@ batt_slice_m_batt_lang__token_Token batt_m_util__list__T_batt_lang__token_Token_
 #endif
         return _batt_result;
     }
+}
+
+static void batt_m_util__list__T_batt_lang__token_Token_Chunk_put(batt_arena *, batt_m_util__list__T_batt_lang__token_Token_Chunk *self, batt_m_batt_lang__token_Token v) {
+    if (self->used < (int64_t)(*(&self->data))->len) {
+        _batt_mut_slice_set_m_batt_lang__token_Token(self->data, self->used, v, __FILE__, __LINE__);
+    } else {
+        _batt_mut_slice_push_m_batt_lang__token_Token(*(&self->data), v, __FILE__, __LINE__);
+    }
+    self->used = batt_add_i64(self->used, INT64_C(1));
 }

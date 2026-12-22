@@ -4,6 +4,9 @@ param T
 // elements already stored.
 sealed struct Chunk {
     data: mut T[],
+    // The elements of the list are the first 'used' of data. #pop leaves the rest
+    // in place, and #push writes over them.
+    used: i64,
     prev_chunk: OptChunk,
     next_chunk: OptChunk,
 }

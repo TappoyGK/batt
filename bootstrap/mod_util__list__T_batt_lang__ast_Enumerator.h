@@ -20,6 +20,7 @@ struct batt_m_util__list__T_batt_lang__ast_Enumerator_OptChunk {
 };
 struct batt_m_util__list__T_batt_lang__ast_Enumerator_Chunk {
     batt_mut_slice_m_batt_lang__ast_Enumerator data;
+    int64_t used;
     batt_m_util__list__T_batt_lang__ast_Enumerator_OptChunk prev_chunk;
     batt_m_util__list__T_batt_lang__ast_Enumerator_OptChunk next_chunk;
 };

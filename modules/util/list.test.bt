@@ -111,14 +111,23 @@ test "list: many chunks, chunk walk, last, and read-only view" {
 
 test "list: push and pop around a chunk boundary" {
     let mut xs: i64_list.List = i64_list.make()
-    xs.#push(0)
-    let first0 = xs.first_chunk() else {
-        assert false, "expected a chunk"
-        return
-    }
     // The size of the first chunk, whatever the list picks
-    let k: i64 = first0->items().cap()
-    xs.#drop()
+    let mut k: i64 = 0
+    for i in 0..<2000 {
+        xs.#push(i)
+        let first0 = xs.first_chunk() else {
+            assert false, "expected a chunk"
+            return
+        }
+        if let _ = first0->next() {
+            k = i
+            break
+        }
+    }
+    assert k > 0
+    while xs.len() > 0 {
+        xs.#drop()
+    }
     for round in 0..<3 {
         for i in 0..<k + 1 {
             xs.#push(round * 100 + i)
@@ -152,6 +161,33 @@ test "list: push and pop around a chunk boundary" {
             assert false, "first_chunk() on an emptied list"
         }
     }
+}
+
+test "list: what was read before a pop stays readable" {
+    let mut ls: list_list.List = list_list.make()
+    let mut one: i64_list.List = i64_list.make()
+    one.#push(5)
+    ls.#push(#one)
+    let chunk = ls.first_chunk() else {
+        assert false, "expected a chunk"
+        return
+    }
+    let seen: i64_list.List[] = chunk->items()
+    ls.#drop()
+    assert ls.len() == 0 && chunk->items().is_empty()
+    assert seen.len() == 1 && seen[0].len() == 1
+    let v = seen[0].last() else {
+        assert false, "expected an element"
+        return
+    }
+    assert *v == 5
+}
+
+trap "list: pop on an emptied list", "requires failed" {
+    let mut xs: i64_list.List = i64_list.make()
+    xs.#push(1)
+    xs.#drop()
+    let _ = xs.#pop()
 }
 
 test "list: empty list" {

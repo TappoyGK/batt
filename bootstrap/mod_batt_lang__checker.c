@@ -6949,39 +6949,6 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                     }
                     return batt_m_batt_lang__checker_fn_expr_res(arena, batt_m_batt_lang__checker_fn_void_type(arena), false, INT64_C(0));
                 }
-                if (batt_text_eq(sel.name, BATT_TEXT("pop"))) {
-                    if (!sel.mutate) {
-                        batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("mutating slice method '#pop' must be called with '#'"));
-                        return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
-                    }
-                    if (self->in_contract) {
-                        batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("mutating slice method '#pop' is not allowed inside a contract"));
-                        return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
-                    }
-                    if (!recv.typ.is_mut) {
-                        batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("cannot call '#pop' on read-only slice"));
-                        return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
-                    }
-                    if ((call.has_semi || !(call.effect_args->len == 0)) || !(call.pure_args->len == 0)) {
-                        batt_m_batt_lang__checker_Checker_fail(arena, self, call.pos, BATT_TEXT("slice .#pop() takes no arguments"));
-                        return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
-                    }
-                    batt_m_batt_lang__checker_Type elem_t = batt_m_batt_lang__checker_fn_value_type(arena, recv.typ.type_id);
-                    int64_t d = INT64_C(0);
-                    int64_t wd = INT64_C(0);
-                    if (batt_m_batt_lang__checker_fn_type_contains_arena_ref(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), elem_t)) {
-                        d = recv.depth;
-                        wd = recv.write_depth;
-                    }
-                    return (batt_m_batt_lang__checker_ExprRes){
-                        .typ = elem_t,
-                        .is_mut = false,
-                        .depth = d,
-                        .write_depth = wd,
-                        .is_opt = true,
-                        .av = batt_m_batt_lang__checker_fn_no_av(arena),
-                    };
-                }
                 if (batt_text_eq(sel.name, BATT_TEXT("is_empty")) && !sel.mutate) {
                     if ((call.has_semi || !(call.effect_args->len == 0)) || !(call.pure_args->len == 0)) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, call.pos, BATT_TEXT("slice .is_empty() takes no arguments"));

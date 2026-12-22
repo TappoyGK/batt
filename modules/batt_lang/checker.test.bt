@@ -1211,14 +1211,14 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         }
         """, "must be called with '#'")
 
-    expect_sys_err("pop_ro", """
+    expect_sys_err("pop", """
         platform sys
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let xs: i64[] = new [1, 2]
+            let xs: mut i64[] = new [1, 2]
             let _ = xs.#pop() or 0
             return 0
         }
-        """, "cannot call '#pop' on read-only slice")
+        """, "unknown slice operation")
 
     expect_sys_err("sub_slice_in_contract", """
         platform sys
@@ -1252,7 +1252,6 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
             let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
             arena {
                 let sub: mut Holder[] = outer[0:1]
-                let _ = sub.#pop() else { return 1 }
                 sub.#push(Holder { ptr: new Node { val: 9 } })
             }
             return outer[0].ptr->val
@@ -1285,7 +1284,6 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
             let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
             arena {
                 let w: Wrap = Wrap { s: outer[0:1] }
-                let _ = w.s.#pop() else { return 1 }
                 w.s.#push(Holder { ptr: new Node { val: 9 } })
             }
             return outer[0].ptr->val
@@ -2527,13 +2525,6 @@ test "checker: unused '#' follows what stays writable in the stored type" {
     expect_hash_ok("last", """
         fn f(#xs: mut Bag[]) {
             let b = xs.last() else { return }
-            b.cell->v = 1
-        }
-        """)
-
-    expect_hash_ok("pop", """
-        fn f(#xs: mut Bag[]) {
-            let b = xs.#pop() else { return }
             b.cell->v = 1
         }
         """)

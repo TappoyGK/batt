@@ -845,21 +845,12 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         if (s->len == 0) { return (batt_opt_##Name){ .ok = false }; } \
         return (batt_opt_##Name){ .ok = true, .value = s->ptr[s->len - 1] }; \
     }
-#define BATT_DEFINE_MUT_SLICE_POP(Name, ElemC) \
-    static inline batt_opt_##Name _batt_mut_slice_pop_##Name(batt_mut_slice_##Name s) { \
-        if (s->len == 0) { return (batt_opt_##Name){ .ok = false }; } \
-        s->len--; \
-        ElemC v = s->ptr[s->len]; \
-        memset(&s->ptr[s->len], 0, sizeof(ElemC)); \
-        return (batt_opt_##Name){ .ok = true, .value = v }; \
-    }
 
 #define BATT_DEFINE_SLICE_OPT_OPS(Name, ElemC) \
     BATT_DEFINE_SLICE_FIRST(Name, ElemC) \
     BATT_DEFINE_SLICE_LAST(Name, ElemC) \
     BATT_DEFINE_MUT_SLICE_FIRST(Name, ElemC) \
-    BATT_DEFINE_MUT_SLICE_LAST(Name, ElemC) \
-    BATT_DEFINE_MUT_SLICE_POP(Name, ElemC)
+    BATT_DEFINE_MUT_SLICE_LAST(Name, ElemC)
 
 #define BATT_DEFINE_SLICE_OPS(Name, ElemC) \
     BATT_DEFINE_OPT(Name, ElemC) \

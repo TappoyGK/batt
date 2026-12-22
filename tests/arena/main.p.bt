@@ -55,7 +55,7 @@ fn check_overlap(#p: Pair, what: text) {
     check(p.a[2] == 92, what)
 }
 
-// 'a' has room for the element that only 'tail' and 'p' use at the 'keep'.
+// 'a' has room for one more element, which only its own header can add.
 struct Views {
     a: mut i64[],
     same: mut i64[],
@@ -66,20 +66,22 @@ struct Views {
 
 fn views() -> Views {
     arena {
-        let a: mut i64[] = new [10, 20]
+        let a: mut i64[] = new [; 3]
+        a.#push(10)
+        a.#push(7)
         let tail = a[1:2]
-        let _ = a.#pop() or 0
-        tail[0] = 7
         return keep Views { a: a, same: a, part: a[:], tail: tail, p: &tail[0] }
     }
 }
 
 fn check_views() {
     let v = views()
-    check(v.a.len() == 1 && v.a[0] == 10 && v.tail[0] == 7 && *v.p == 7, "views")
+    check(v.a.len() == 2 && v.a.cap() == 3 && v.a[1] == 7 && v.tail[0] == 7 && *v.p == 7, "views")
     v.a.#push(9)
-    check(v.a.len() == 2 && v.same.len() == 2 && v.part.len() == 1 && v.tail.len() == 1, "views: lengths")
-    check(v.a[1] == 9 && v.same[1] == 9 && v.tail[0] == 9 && *v.p == 9, "views: shared element")
+    check(v.a.len() == 3 && v.same.len() == 3 && v.part.len() == 2 && v.tail.len() == 1, "views: lengths")
+    check(v.a[2] == 9 && v.same[2] == 9, "views: pushed element")
+    *v.p = 8
+    check(v.a[1] == 8 && v.same[1] == 8 && v.part[1] == 8 && v.tail[0] == 8, "views: shared element")
 }
 
 struct Inner { x: i64, name: text }
@@ -175,12 +177,15 @@ fn mixed(#outer: mut i64[], s: text) -> Mixed {
 }
 
 fn check_mixed() {
-    let outer: mut i64[] = new [1, 2, 3, 4]
+    let outer: mut i64[] = new [; 5]
+    for v in new [1, 2, 3, 4] {
+        outer.#push(v)
+    }
     let m = mixed(#outer, "outer #{outer[0]}")
     m.cut[0] = 22
     check(outer[1] == 22 && m.outer[1] == 22, "mixed: elements of the caller")
-    let _ = m.outer.#pop() or 0
-    check(outer.len() == 3 && m.cut.len() == 2 && m.deep[0] == 5, "mixed: headers")
+    m.outer.#push(5)
+    check(outer.len() == 5 && m.cut.len() == 2 && m.deep[0] == 5, "mixed: headers")
     check(m.s.eq("outer 1") && m.lit.eq("lit"), "mixed: text")
 }
 
