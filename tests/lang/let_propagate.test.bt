@@ -102,12 +102,9 @@ fn run_step(mode: i64) -> TopCode {
     return TopCode.Ready
 }
 
-fn arena_prop(x: i64) -> ResB {
-    arena {
-        let ResA.Ok(v) = keep make_a(x)?
-        return ResB.Ok(keep "a=#{v}")
-    }
-    return ResB.Err("unreachable")
+arena fn arena_prop(x: i64) -> ResB {
+    let ResA.Ok(v) = make_a(x)?
+    return ResB.Ok("a=#{v}")
 }
 
 fn fmt_b(r: ResB) -> text {
@@ -176,7 +173,7 @@ fn run_match_loop() -> i64 {
     return sum
 }
 
-test "let_propagate: ?, ? else, cross-enum, unit Ok, int enum, arena/keep, anon fn" {
+test "let_propagate: ?, ? else, cross-enum, unit Ok, int enum, arena fn, anon fn" {
     let mut s1: text = ""
     match same_enum(3) {
         ResA.Ok(v) => { s1 = "#{v}" }

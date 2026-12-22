@@ -121,6 +121,7 @@ struct FuncSigDecl {
 struct FuncDecl {
     pos: diag.Pos,
     is_impl: bool,
+    is_arena: bool,
     recv_type: text,
     recv_mutate: bool,
     name: text,
@@ -337,11 +338,6 @@ struct MatchStmt {
     arms: MatchArm[],
 }
 
-struct ArenaStmt {
-    pos: diag.Pos,
-    body: Block*,
-}
-
 struct CallStmt {
     pos: diag.Pos,
     expr: Expr*,
@@ -368,7 +364,6 @@ enum Stmt {
     While(WhileStmt),
     For(ForStmt),
     Match(MatchStmt),
-    Arena(ArenaStmt),
     Break(diag.Pos),
     Continue(diag.Pos),
     Call(CallStmt),
@@ -468,11 +463,6 @@ struct SliceExpr {
     high: OptExpr,
 }
 
-struct KeepExpr {
-    pos: diag.Pos,
-    expr: Expr*,
-}
-
 struct BinaryExpr {
     pos: diag.Pos,
     op: token.Kind,
@@ -517,6 +507,7 @@ struct OrElseExpr {
 
 struct AnonFnExpr {
     pos: diag.Pos,
+    is_arena: bool,
     sig: Signature,
     body: Block*,
 }
@@ -540,7 +531,6 @@ enum Expr {
     NewSlice(NewSliceExpr),
     Index(IndexExpr),
     Slice(SliceExpr),
-    Keep(KeepExpr),
     Binary(BinaryExpr),
     OrElse(OrElseExpr),
     Selector(SelectorExpr),

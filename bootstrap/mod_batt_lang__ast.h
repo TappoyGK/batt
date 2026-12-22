@@ -41,7 +41,6 @@ typedef struct batt_m_batt_lang__ast_ForStmt batt_m_batt_lang__ast_ForStmt;
 typedef struct batt_m_batt_lang__ast_MatchPattern batt_m_batt_lang__ast_MatchPattern;
 typedef struct batt_m_batt_lang__ast_MatchArm batt_m_batt_lang__ast_MatchArm;
 typedef struct batt_m_batt_lang__ast_MatchStmt batt_m_batt_lang__ast_MatchStmt;
-typedef struct batt_m_batt_lang__ast_ArenaStmt batt_m_batt_lang__ast_ArenaStmt;
 typedef struct batt_m_batt_lang__ast_CallStmt batt_m_batt_lang__ast_CallStmt;
 typedef struct batt_m_batt_lang__ast_ReturnStmt batt_m_batt_lang__ast_ReturnStmt;
 typedef struct batt_m_batt_lang__ast_AssertStmt batt_m_batt_lang__ast_AssertStmt;
@@ -60,7 +59,6 @@ typedef struct batt_m_batt_lang__ast_NewExpr batt_m_batt_lang__ast_NewExpr;
 typedef struct batt_m_batt_lang__ast_NewSliceExpr batt_m_batt_lang__ast_NewSliceExpr;
 typedef struct batt_m_batt_lang__ast_IndexExpr batt_m_batt_lang__ast_IndexExpr;
 typedef struct batt_m_batt_lang__ast_SliceExpr batt_m_batt_lang__ast_SliceExpr;
-typedef struct batt_m_batt_lang__ast_KeepExpr batt_m_batt_lang__ast_KeepExpr;
 typedef struct batt_m_batt_lang__ast_BinaryExpr batt_m_batt_lang__ast_BinaryExpr;
 typedef struct batt_m_batt_lang__ast_SelectorExpr batt_m_batt_lang__ast_SelectorExpr;
 typedef struct batt_m_batt_lang__ast_CallArg batt_m_batt_lang__ast_CallArg;
@@ -118,7 +116,6 @@ BATT_DECLARE_SLICE(m_batt_lang__ast_ForStmt, batt_m_batt_lang__ast_ForStmt)
 BATT_DECLARE_SLICE(m_batt_lang__ast_MatchPattern, batt_m_batt_lang__ast_MatchPattern)
 BATT_DECLARE_SLICE(m_batt_lang__ast_MatchArm, batt_m_batt_lang__ast_MatchArm)
 BATT_DECLARE_SLICE(m_batt_lang__ast_MatchStmt, batt_m_batt_lang__ast_MatchStmt)
-BATT_DECLARE_SLICE(m_batt_lang__ast_ArenaStmt, batt_m_batt_lang__ast_ArenaStmt)
 BATT_DECLARE_SLICE(m_batt_lang__ast_CallStmt, batt_m_batt_lang__ast_CallStmt)
 BATT_DECLARE_SLICE(m_batt_lang__ast_ReturnStmt, batt_m_batt_lang__ast_ReturnStmt)
 BATT_DECLARE_SLICE(m_batt_lang__ast_AssertStmt, batt_m_batt_lang__ast_AssertStmt)
@@ -137,7 +134,6 @@ BATT_DECLARE_SLICE(m_batt_lang__ast_NewExpr, batt_m_batt_lang__ast_NewExpr)
 BATT_DECLARE_SLICE(m_batt_lang__ast_NewSliceExpr, batt_m_batt_lang__ast_NewSliceExpr)
 BATT_DECLARE_SLICE(m_batt_lang__ast_IndexExpr, batt_m_batt_lang__ast_IndexExpr)
 BATT_DECLARE_SLICE(m_batt_lang__ast_SliceExpr, batt_m_batt_lang__ast_SliceExpr)
-BATT_DECLARE_SLICE(m_batt_lang__ast_KeepExpr, batt_m_batt_lang__ast_KeepExpr)
 BATT_DECLARE_SLICE(m_batt_lang__ast_BinaryExpr, batt_m_batt_lang__ast_BinaryExpr)
 BATT_DECLARE_SLICE(m_batt_lang__ast_SelectorExpr, batt_m_batt_lang__ast_SelectorExpr)
 BATT_DECLARE_SLICE(m_batt_lang__ast_CallArg, batt_m_batt_lang__ast_CallArg)
@@ -313,10 +309,6 @@ struct batt_m_batt_lang__ast_MatchStmt {
     const batt_m_batt_lang__ast_Expr *target;
     batt_slice_m_batt_lang__ast_MatchArm arms;
 };
-struct batt_m_batt_lang__ast_ArenaStmt {
-    batt_m_util__diag_Pos pos;
-    const batt_m_batt_lang__ast_Block *body;
-};
 struct batt_m_batt_lang__ast_CallStmt {
     batt_m_util__diag_Pos pos;
     const batt_m_batt_lang__ast_Expr *expr;
@@ -384,10 +376,6 @@ struct batt_m_batt_lang__ast_IndexExpr {
     batt_m_util__diag_Pos pos;
     const batt_m_batt_lang__ast_Expr *x;
     const batt_m_batt_lang__ast_Expr *index;
-};
-struct batt_m_batt_lang__ast_KeepExpr {
-    batt_m_util__diag_Pos pos;
-    const batt_m_batt_lang__ast_Expr *expr;
 };
 struct batt_m_batt_lang__ast_BinaryExpr {
     batt_m_util__diag_Pos pos;
@@ -490,6 +478,7 @@ struct batt_m_batt_lang__ast_FuncSigDecl {
 struct batt_m_batt_lang__ast_FuncDecl {
     batt_m_util__diag_Pos pos;
     bool is_impl;
+    bool is_arena;
     batt_text recv_type;
     bool recv_mutate;
     batt_text name;
@@ -568,6 +557,7 @@ struct batt_m_batt_lang__ast_SliceExpr {
 };
 struct batt_m_batt_lang__ast_AnonFnExpr {
     batt_m_util__diag_Pos pos;
+    bool is_arena;
     batt_m_batt_lang__ast_Signature sig;
     const batt_m_batt_lang__ast_Block *body;
 };
@@ -628,12 +618,11 @@ typedef enum batt_m_batt_lang__ast_Expr_tag : int32_t {
     batt_m_batt_lang__ast_Expr_tag_NewSlice = 15,
     batt_m_batt_lang__ast_Expr_tag_Index = 16,
     batt_m_batt_lang__ast_Expr_tag_Slice = 17,
-    batt_m_batt_lang__ast_Expr_tag_Keep = 18,
-    batt_m_batt_lang__ast_Expr_tag_Binary = 19,
-    batt_m_batt_lang__ast_Expr_tag_OrElse = 20,
-    batt_m_batt_lang__ast_Expr_tag_Selector = 21,
-    batt_m_batt_lang__ast_Expr_tag_Call = 22,
-    batt_m_batt_lang__ast_Expr_tag_AnonFn = 23,
+    batt_m_batt_lang__ast_Expr_tag_Binary = 18,
+    batt_m_batt_lang__ast_Expr_tag_OrElse = 19,
+    batt_m_batt_lang__ast_Expr_tag_Selector = 20,
+    batt_m_batt_lang__ast_Expr_tag_Call = 21,
+    batt_m_batt_lang__ast_Expr_tag_AnonFn = 22,
 } batt_m_batt_lang__ast_Expr_tag;
 struct batt_m_batt_lang__ast_Expr {
     batt_m_batt_lang__ast_Expr_tag tag;
@@ -656,7 +645,6 @@ struct batt_m_batt_lang__ast_Expr {
         batt_m_batt_lang__ast_NewSliceExpr NewSlice;
         batt_m_batt_lang__ast_IndexExpr Index;
         batt_m_batt_lang__ast_SliceExpr Slice;
-        batt_m_batt_lang__ast_KeepExpr Keep;
         batt_m_batt_lang__ast_BinaryExpr Binary;
         batt_m_batt_lang__ast_OrElseExpr OrElse;
         batt_m_batt_lang__ast_SelectorExpr Selector;
@@ -678,12 +666,11 @@ typedef enum batt_m_batt_lang__ast_Stmt_tag : int32_t {
     batt_m_batt_lang__ast_Stmt_tag_While = 5,
     batt_m_batt_lang__ast_Stmt_tag_For = 6,
     batt_m_batt_lang__ast_Stmt_tag_Match = 7,
-    batt_m_batt_lang__ast_Stmt_tag_Arena = 8,
-    batt_m_batt_lang__ast_Stmt_tag_Break = 9,
-    batt_m_batt_lang__ast_Stmt_tag_Continue = 10,
-    batt_m_batt_lang__ast_Stmt_tag_Call = 11,
-    batt_m_batt_lang__ast_Stmt_tag_Return = 12,
-    batt_m_batt_lang__ast_Stmt_tag_Assert = 13,
+    batt_m_batt_lang__ast_Stmt_tag_Break = 8,
+    batt_m_batt_lang__ast_Stmt_tag_Continue = 9,
+    batt_m_batt_lang__ast_Stmt_tag_Call = 10,
+    batt_m_batt_lang__ast_Stmt_tag_Return = 11,
+    batt_m_batt_lang__ast_Stmt_tag_Assert = 12,
 } batt_m_batt_lang__ast_Stmt_tag;
 struct batt_m_batt_lang__ast_Stmt {
     batt_m_batt_lang__ast_Stmt_tag tag;
@@ -696,7 +683,6 @@ struct batt_m_batt_lang__ast_Stmt {
         batt_m_batt_lang__ast_WhileStmt While;
         batt_m_batt_lang__ast_ForStmt For;
         batt_m_batt_lang__ast_MatchStmt Match;
-        batt_m_batt_lang__ast_ArenaStmt Arena;
         batt_m_util__diag_Pos Break;
         batt_m_util__diag_Pos Continue;
         batt_m_batt_lang__ast_CallStmt Call;
@@ -742,7 +728,6 @@ BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_ForStmt, batt_m_batt_lang__ast_ForStmt)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_MatchPattern, batt_m_batt_lang__ast_MatchPattern)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_MatchArm, batt_m_batt_lang__ast_MatchArm)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_MatchStmt, batt_m_batt_lang__ast_MatchStmt)
-BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_ArenaStmt, batt_m_batt_lang__ast_ArenaStmt)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_CallStmt, batt_m_batt_lang__ast_CallStmt)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_ReturnStmt, batt_m_batt_lang__ast_ReturnStmt)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_AssertStmt, batt_m_batt_lang__ast_AssertStmt)
@@ -761,7 +746,6 @@ BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_NewExpr, batt_m_batt_lang__ast_NewExpr)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_NewSliceExpr, batt_m_batt_lang__ast_NewSliceExpr)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_IndexExpr, batt_m_batt_lang__ast_IndexExpr)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_SliceExpr, batt_m_batt_lang__ast_SliceExpr)
-BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_KeepExpr, batt_m_batt_lang__ast_KeepExpr)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_BinaryExpr, batt_m_batt_lang__ast_BinaryExpr)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_SelectorExpr, batt_m_batt_lang__ast_SelectorExpr)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_CallArg, batt_m_batt_lang__ast_CallArg)

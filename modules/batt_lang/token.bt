@@ -24,7 +24,6 @@ impl fn kind_name(k: Kind) -> text {
         Kind.False => { return "false" }
         Kind.Fn => { return "fn" }
         Kind.If => { return "if" }
-        Kind.Keep => { return "keep" }
         Kind.Let => { return "let" }
         Kind.Match => { return "match" }
         Kind.Mut => { return "mut" }
@@ -108,7 +107,6 @@ impl fn lookup_ident(s: text) -> Kind {
     if s.eq("fnshape") { return Kind.FnShape }
     if s.eq("if") { return Kind.If }
     if s.eq("impl") { return Kind.Impl }
-    if s.eq("keep") { return Kind.Keep }
     if s.eq("let") { return Kind.Let }
     if s.eq("match") { return Kind.Match }
     if s.eq("mut") { return Kind.Mut }

@@ -81,3 +81,35 @@ test "parser: file kind, platform, header, effect, and syntax errors" {
     expect_source_err("bad.p.bt", "platform sys\nfn f(cli: cli.Cli;) { g(#cli;) }\n", "'#' is not written on effect arguments")
     expect_source_err("bad.p.bt", "platform sys\nfn f(cli: cli.Cli;) { cli~>#println(\"x\") }\n", "'#' cannot follow '~>'")
 }
+
+test "parser: 'arena' is written on the definition of a function" {
+    let src: text = """
+        arena fn f() {}
+        impl arena fn g() -> i64 { return 1 }
+        arena fn T.m() {}
+        arena fn T.#m() {}
+        fn h() {
+            let a = arena fn() {}
+            let b = fn() {}
+        }
+        """
+    let ParseSourceResult.Ok(sf) = parse_source("ok.bt", src) else {
+        assert false, "expected no error"
+        return
+    }
+    assert sf.funcs.len() == 5
+    for i, f in sf.funcs {
+        assert f.is_arena == (i < 4) && f.is_impl == (i == 1)
+        assert f.pos.line == i + 1 && f.pos.col == 1
+    }
+
+    let in_header: text = "'arena' is not written in a header (write it on the definition)"
+    expect_header_err("bad.h.bt", "arena fn f() -> i64\n", in_header)
+    expect_platform_err("bad.platform.bt", "entry arena fn f() -> i64\n", "expected ")
+    expect_platform_err("bad.platform.bt", "arena entry fn f() -> i64\n", "expected platform entry declaration")
+    expect_effect_err("bad.effect.bt", "effect E\narena fn E~>f() -> i64\n", "expected ")
+    expect_source_err("bad.bt", "arena fnshape F() -> i64\n", "expected fn")
+    expect_source_err("bad.bt", "impl arena struct S { v: i64 }\n", "expected fn")
+    expect_source_err("bad.bt", "fn f() {\n    arena {\n        g()\n    }\n}\n", "expected 'fn' after 'arena'")
+    expect_source_err("bad.bt", "fn f() -> i64* {\n    return keep new 1\n}\n", "expected ")
+}

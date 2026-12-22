@@ -80,10 +80,6 @@ batt_m_util__diag_Pos batt_m_batt_lang__ast_expr_pos(batt_arena *, batt_m_batt_l
             batt_m_batt_lang__ast_SliceExpr x = _batt_m_0.data.Slice;
             return x.pos;
         }
-        case batt_m_batt_lang__ast_Expr_tag_Keep: {
-            batt_m_batt_lang__ast_KeepExpr x = _batt_m_0.data.Keep;
-            return x.pos;
-        }
         case batt_m_batt_lang__ast_Expr_tag_Binary: {
             batt_m_batt_lang__ast_BinaryExpr x = _batt_m_0.data.Binary;
             return x.pos;
@@ -142,10 +138,6 @@ batt_m_util__diag_Pos batt_m_batt_lang__ast_stmt_pos(batt_arena *, batt_m_batt_l
         }
         case batt_m_batt_lang__ast_Stmt_tag_Match: {
             batt_m_batt_lang__ast_MatchStmt x = _batt_m_0.data.Match;
-            return x.pos;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_Arena: {
-            batt_m_batt_lang__ast_ArenaStmt x = _batt_m_0.data.Arena;
             return x.pos;
         }
         case batt_m_batt_lang__ast_Stmt_tag_Break: {

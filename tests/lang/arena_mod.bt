@@ -1,0 +1,25 @@
+impl arena fn first_two(n: i64) -> i64[]
+    requires n >= 2
+    ensures result.len() == 2 && result.cap() == 2
+{
+    let big: mut i64[] = new [7; n]
+    return big[0:2]
+}
+
+// Every level copies its subtree out of its own arena.
+impl arena fn build(depth: i64) -> Tree {
+    if depth == 0 {
+        return Tree { sum: 1, kids: new [] }
+    }
+    let l: Tree = build(depth - 1)
+    let r: Tree = build(depth - 1)
+    return Tree { sum: l.sum + r.sum, kids: new [l, r] }
+}
+
+impl arena fn Tree.path(depth: i64) -> text {
+    if depth == 0 {
+        return "#{self->sum}"
+    }
+    let k: Tree* = &self->kids[1]
+    return "#{self->sum}/#{k->path(depth - 1)}"
+}

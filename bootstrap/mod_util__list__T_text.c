@@ -35,10 +35,10 @@ batt_m_util__list__T_text_List batt_m_util__list__T_text_make(batt_arena *arena)
 #endif
     {
         batt_m_util__list__T_text_List _batt_result = (batt_m_util__list__T_text_List){
-        .head = ((batt_m_util__list__T_text_OptChunk){ .tag = batt_m_util__list__T_text_OptChunk_tag_None }),
-        .tail = ((batt_m_util__list__T_text_OptChunk){ .tag = batt_m_util__list__T_text_OptChunk_tag_None }),
-        .count = INT64_C(0),
-    };
+            .head = ((batt_m_util__list__T_text_OptChunk){ .tag = batt_m_util__list__T_text_OptChunk_tag_None }),
+            .tail = ((batt_m_util__list__T_text_OptChunk){ .tag = batt_m_util__list__T_text_OptChunk_tag_None }),
+            .count = INT64_C(0),
+        };
 #ifndef BATT_NO_CONTRACTS
         _BATT_CONTRACT((batt_m_util__list__T_text_List_len(arena, (const batt_m_util__list__T_text_List[1]){ _batt_result }) == INT64_C(0)), "ensures failed: make");
 #endif

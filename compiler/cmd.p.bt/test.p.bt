@@ -2,7 +2,7 @@ platform sys
 use util.strbuf as sb
 use builder
 
-impl fn test_cmd(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env; argc: i64) -> i64
+impl arena fn test_cmd(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env; argc: i64) -> i64
     requires argc >= 1
 {
     let builder.ParseBuildOptsResult.Ok(opts) = builder.parse_build_opts(cli; 1, argc, false) else {
@@ -15,27 +15,24 @@ impl fn test_cmd(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env; argc: i
         cli~>eprintln("error: --no-contracts and --unchecked are not supported by 'batt test'")
         return 2
     }
-    arena {
-        let fs.PathResult.Ok(tmp_dir) = fs~>mkdir_temp("batt_test_") else {
-            cli~>eprintln("error: failed to create temporary directory")
+    let fs.PathResult.Ok(tmp_dir) = fs~>mkdir_temp("batt_test_") else {
+        cli~>eprintln("error: failed to create temporary directory")
+        return 1
+    }
+    let bin_path: text = sb.path_join(tmp_dir, "test_runner")
+    match builder.compile_tests_to_binary(cli, fs, proc, env; opts, bin_path, tmp_dir) {
+        builder.TestCompileResult.Empty => {
+            builder.cleanup_tmp_dir(cli, fs; tmp_dir)
+            return 0
+        }
+        builder.TestCompileResult.Err => {
+            builder.cleanup_tmp_dir(cli, fs; tmp_dir)
             return 1
         }
-        let bin_path: text = sb.path_join(tmp_dir, "test_runner")
-        match builder.compile_tests_to_binary(cli, fs, proc, env; opts, bin_path, tmp_dir) {
-            builder.TestCompileResult.Empty => {
-                builder.cleanup_tmp_dir(cli, fs; tmp_dir)
-                return 0
-            }
-            builder.TestCompileResult.Err => {
-                builder.cleanup_tmp_dir(cli, fs; tmp_dir)
-                return 1
-            }
-            builder.TestCompileResult.Ok => {}
-        }
-        let argv: text[] = new [bin_path]
-        let run_code: i64 = proc~>run_passthrough(argv)
-        builder.cleanup_tmp_dir(cli, fs; tmp_dir)
-        return run_code
+        builder.TestCompileResult.Ok => {}
     }
-    return 1
+    let argv: text[] = new [bin_path]
+    let run_code: i64 = proc~>run_passthrough(argv)
+    builder.cleanup_tmp_dir(cli, fs; tmp_dir)
+    return run_code
 }

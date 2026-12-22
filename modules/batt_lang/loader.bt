@@ -753,7 +753,6 @@ fn collect_embed_expr(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, e
                 collect_embed_expr(#ec, pkg_name, pkg_dir, hi)
             }
         }
-        ast.Expr.Keep(e) => { collect_embed_expr(#ec, pkg_name, pkg_dir, e.expr) }
         ast.Expr.Binary(e) => {
             collect_embed_expr(#ec, pkg_name, pkg_dir, e.left)
             collect_embed_expr(#ec, pkg_name, pkg_dir, e.right)
@@ -860,7 +859,6 @@ fn collect_embed_stmt(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, s
                 collect_embed_block(#ec, pkg_name, pkg_dir, arm.body)
             }
         }
-        ast.Stmt.Arena(s) => { collect_embed_block(#ec, pkg_name, pkg_dir, s.body) }
         ast.Stmt.Call(s) => { collect_embed_expr(#ec, pkg_name, pkg_dir, s.expr) }
         ast.Stmt.Return(s) => {
             if let ast.OptExpr.Some(v) = s.value {

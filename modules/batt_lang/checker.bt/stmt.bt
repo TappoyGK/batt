@@ -56,9 +56,6 @@ fn ends_with_terminating(stmts: ast.Stmt[]) -> bool {
             }
             return true
         }
-        ast.Stmt.Arena(x) => {
-            return ends_with_terminating(x.body->stmts)
-        }
         _ => { return false }
     }
 }
@@ -114,9 +111,6 @@ fn ends_with_diverging(stmts: ast.Stmt[]) -> bool {
             }
             return true
         }
-        ast.Stmt.Arena(x) => {
-            return ends_with_diverging(x.body->stmts)
-        }
         _ => { return false }
     }
 }
@@ -143,7 +137,7 @@ fn Checker.#check_func_body(fid: i64)
     self->scope_level = 0
     self->eff_cnt = 0
     self->loop_depth = 0
-    self->arena_depth = 0
+    self->arena_depth = arena_fn_depth(fi.decl.is_arena)
     self->#push_scope()
 
     for i, p in fi.decl.sig.effect_params {
@@ -961,10 +955,6 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                         }
                         return
                     }
-                    if self->judges_arena() && vi.has_payload && type_contains_arena_ref(self->types[0:self->type_cnt], vi.payload) && target.depth > 0 {
-                        self->#fail(s.pos, "cannot propagate arena-local value without 'keep'")
-                        return
-                    }
                 }
             }
         } else if !has_wildcard && seen_cnt != total {
@@ -1091,11 +1081,6 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             } else {
                 self->#check_loop_once(stmt)
             }
-        }
-        ast.Stmt.Arena(s) => {
-            self->arena_depth = self->arena_depth + 1
-            self->#check_block(s.body)
-            self->arena_depth = self->arena_depth - 1
         }
         ast.Stmt.Break(pos) => {
             if self->loop_depth == 0 {
@@ -1370,10 +1355,6 @@ fn Checker.#check_return_stmt(s: ast.ReturnStmt, cur_sig: ResolvedSig) {
                 self->#fail(s.pos, "return type mismatch: got #{type_str(self->types[0:self->type_cnt], vr.typ)}, want #{type_str(self->types[0:self->type_cnt], cur_sig.return_type)}")
                 return
             }
-            if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], cur_sig.return_type) && vr.depth > 0 {
-                self->#fail(s.pos, "cannot return arena-local value without 'keep'")
-                return
-            }
         }
     }
 }
@@ -1571,7 +1552,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                             return void_type()
                         }
                         if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > p_wdepth {
-                            self->#fail(s.pos, "cannot store arena-local value into outer pointer field without 'keep'")
+                            self->#fail(s.pos, "cannot store arena-local value into outer pointer field")
                             return void_type()
                         }
                         return elem_t
@@ -1584,7 +1565,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                             return void_type()
                         }
                         if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], ft) && val_r.depth > p_wdepth {
-                            self->#fail(s.pos, "cannot store arena-local value into outer pointer field without 'keep'")
+                            self->#fail(s.pos, "cannot store arena-local value into outer pointer field")
                             return void_type()
                         }
                         return ft
@@ -1620,7 +1601,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     return void_type()
                 }
                 if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && val_r.depth > v.write_depth {
-                    self->#fail(s.pos, "cannot store arena-local value into outer slice without 'keep'")
+                    self->#fail(s.pos, "cannot store arena-local value into outer slice")
                     return void_type()
                 }
                 return elem_t
@@ -1645,7 +1626,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     return void_type()
                 }
                 if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], target_t) && val_r.depth > pt_r.write_depth {
-                    self->#fail(s.pos, "cannot store arena-local value into outer pointer without 'keep'")
+                    self->#fail(s.pos, "cannot store arena-local value into outer pointer")
                     return void_type()
                 }
                 return target_t
@@ -1689,21 +1670,16 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     self->#fail(s.pos, "assignment type mismatch for '#{root}': got #{type_str(self->types[0:self->type_cnt], val_r.typ)}, want #{type_str(self->types[0:self->type_cnt], cur_t)}")
                     return void_type()
                 }
-                if type_contains_arena_ref(self->types[0:self->type_cnt], cur_t) {
-                    if self->judges_arena() && val_r.depth > v.decl_depth {
-                        self->#fail(s.pos, "cannot assign arena-local value to outer variable '#{root}' without 'keep'")
-                        return void_type()
-                    }
-                    if val_r.depth > v.val_depth || val_r.write_depth < v.write_depth {
-                        let mut nvd: i64 = v.val_depth
-                        if val_r.depth > nvd { nvd = val_r.depth }
-                        let mut nwd: i64 = v.write_depth
-                        if val_r.write_depth < nwd { nwd = val_r.write_depth }
-                        self->vars[vi] = VarInfo {
-                            name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param, ro_view: v.ro_view,
-                            decl_depth: v.decl_depth, val_depth: nvd, write_depth: nwd, scope_level: v.scope_level,
-                            av: v.av,
-                        }
+                let grows: bool = val_r.depth > v.val_depth || val_r.write_depth < v.write_depth
+                if grows && type_contains_arena_ref(self->types[0:self->type_cnt], cur_t) {
+                    let mut nvd: i64 = v.val_depth
+                    if val_r.depth > nvd { nvd = val_r.depth }
+                    let mut nwd: i64 = v.write_depth
+                    if val_r.write_depth < nwd { nwd = val_r.write_depth }
+                    self->vars[vi] = VarInfo {
+                        name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param, ro_view: v.ro_view,
+                        decl_depth: v.decl_depth, val_depth: nvd, write_depth: nwd, scope_level: v.scope_level,
+                        av: v.av,
                     }
                 }
                 return cur_t
@@ -1718,7 +1694,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     return void_type()
                 }
                 if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], lr.typ) && val_r.depth > lr.depth {
-                    self->#fail(s.pos, "cannot store arena-local value into outer target without 'keep'")
+                    self->#fail(s.pos, "cannot store arena-local value into outer target")
                     return void_type()
                 }
                 return lr.typ

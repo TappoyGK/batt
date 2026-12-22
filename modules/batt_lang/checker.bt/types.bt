@@ -256,7 +256,8 @@ fn contains_mut_ref_dfs(types: NamedType[], t: Type, #seen: mut bool[]) -> bool
     return false
 }
 
-fn type_contains_mut_ref(types: NamedType[], t: Type) -> bool {
+// The lists of the walk live only for this question.
+arena fn type_contains_mut_ref(types: NamedType[], t: Type) -> bool {
     if let known = assumed_mut_ref(types, t) {
         return known
     }
@@ -266,17 +267,14 @@ fn type_contains_mut_ref(types: NamedType[], t: Type) -> bool {
     if t.type_id < 0 {
         return false
     }
-    // Both lists live only for this question.
-    arena {
-        let short: mut i64[] = new [; short_walk_max()]
-        match contains_mut_ref_short(types, t, #short) {
-            ShortWalk.No => { return false }
-            ShortWalk.Yes => { return true }
-            ShortWalk.Full => {}
-        }
-        let seen: mut bool[] = new [false; types.len()]
-        return contains_mut_ref_dfs(types, t, #seen)
+    let short: mut i64[] = new [; short_walk_max()]
+    match contains_mut_ref_short(types, t, #short) {
+        ShortWalk.No => { return false }
+        ShortWalk.Yes => { return true }
+        ShortWalk.Full => {}
     }
+    let seen: mut bool[] = new [false; types.len()]
+    return contains_mut_ref_dfs(types, t, #seen)
 }
 
 fn contains_arena_ref_short(types: NamedType[], t: Type, #seen: mut i64[]) -> ShortWalk {
@@ -352,7 +350,8 @@ fn contains_arena_ref_dfs(types: NamedType[], t: Type, #seen: mut bool[]) -> boo
     return false
 }
 
-fn type_contains_arena_ref(types: NamedType[], t: Type) -> bool {
+// The lists of the walk live only for this question.
+arena fn type_contains_arena_ref(types: NamedType[], t: Type) -> bool {
     if t.is_ptr || t.is_slice {
         return true
     }
@@ -363,17 +362,14 @@ fn type_contains_arena_ref(types: NamedType[], t: Type) -> bool {
     if types[u].kind == TypeKind.Text {
         return true
     }
-    // Both lists live only for this question.
-    arena {
-        let short: mut i64[] = new [; short_walk_max()]
-        match contains_arena_ref_short(types, t, #short) {
-            ShortWalk.No => { return false }
-            ShortWalk.Yes => { return true }
-            ShortWalk.Full => {}
-        }
-        let seen: mut bool[] = new [false; types.len()]
-        return contains_arena_ref_dfs(types, t, #seen)
+    let short: mut i64[] = new [; short_walk_max()]
+    match contains_arena_ref_short(types, t, #short) {
+        ShortWalk.No => { return false }
+        ShortWalk.Yes => { return true }
+        ShortWalk.Full => {}
     }
+    let seen: mut bool[] = new [false; types.len()]
+    return contains_arena_ref_dfs(types, t, #seen)
 }
 
 fn sig_equal(a: ResolvedSig, b: ResolvedSig) -> bool {

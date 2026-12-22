@@ -42,6 +42,8 @@ struct Emitter {
     cur_ret_type: checker.Type,
     cur_ret_can_be_none: bool,
     in_refined_pred: bool,
+    in_arena_fn: bool,
+    in_anon_fn: bool,
     refined_self_type: checker.Type,
     vars: mut ScopeVar[],
     // The variables in scope are the first var_cnt of vars.
@@ -49,9 +51,6 @@ struct Emitter {
     scope_level: i64,
     renames: RenameEntry[],
     match_seq: i64,
-    arena_seq: i64,
-    arena_marks: mut text_list.List*,
-    loop_arena_depths: mut i64_list.List*,
     new_helpers: mut HelperEntry[],
     keep_helpers: mut HelperEntry[],
     keep_roots: mut HelperEntry[],
@@ -61,7 +60,6 @@ struct Emitter {
     local_slice_ops: mut LocalSliceOp[],
     embed_helpers: mut i64_list.List*,
     embed_bytes_helpers: mut i64_list.List*,
-    in_anon_fn: bool,
     anon_fn_seq: i64,
     anon_fns: mut sb.StrBuf*,
     fnval_thunks: mut i64_list.List*,
@@ -525,7 +523,7 @@ fn Emitter.is_external_opaque_ptr(t: checker.Type) -> bool {
     return !self->prog.modules[self->cur_mod_idx].name.eq(nt.module_name)
 }
 
-// What the 'keep' helpers do with a value.
+// What the helpers that move a result out of an 'arena fn' do with a value.
 enum KeepKind {
     // Holds nothing that points into an arena: copied as it is.
     Plain,
@@ -604,7 +602,7 @@ fn Emitter.#ensure_keep_helper(t: checker.Type) {
     }
 }
 
-// The code for 'keep code', where code has type t.
+// The code that copies the value of code, of type t, to the parent arena.
 fn Emitter.#emit_keep(t: checker.Type, code: text) -> text {
     match self->keep_kind(t) {
         KeepKind.Plain => { return code }

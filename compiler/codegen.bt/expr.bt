@@ -604,10 +604,6 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
                 }
             }
         }
-        ast.Expr.Keep(e) => {
-            let r: EmittedExpr = self->#emit_expr_expected(e.expr, has_exp, exp_t)
-            return eexpr(self->#emit_keep(r.typ, r.code), r.typ)
-        }
         ast.Expr.Index(e) => {
             let xr: EmittedExpr = self->#emit_expr(e.x)
             let ir: EmittedExpr = self->#emit_expr_expected(e.index, true, val_t(2))
@@ -840,11 +836,9 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     let saved_ret_type: checker.Type = self->cur_ret_type
     let saved_ret_opt: bool = self->cur_ret_can_be_none
     let saved_in_anon_fn: bool = self->in_anon_fn
-    let saved_arena_marks: mut text_list.List* = self->arena_marks
-    let saved_loop_depths: mut i64_list.List* = self->loop_arena_depths
+    let saved_in_arena_fn: bool = self->in_arena_fn
     let saved_indent: text = self->cur_indent
     let saved_match_seq: i64 = self->match_seq
-    let saved_arena_seq: i64 = self->arena_seq
     let saved_pre_stmts: mut sb.StrBuf* = self->pre_stmts
     let saved_pos: diag.Pos = self->cur_pos
 
@@ -854,18 +848,20 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     self->cur_ret_type = rsig.return_type
     self->cur_ret_can_be_none = rsig.can_be_none
     self->in_anon_fn = true
-    self->arena_marks = new text_list.make()
-    self->loop_arena_depths = new i64_list.make()
+    self->in_arena_fn = af.is_arena
     self->cur_indent = "    "
     self->match_seq = 0
-    self->arena_seq = 0
     self->pre_stmts = sb.make()
 
     self->#setup_param_scope(af.sig, rsig)
     let body_b: mut sb.StrBuf* = sb.with_cap(256)
     self->emit_param_refinements(#body_b, af.sig, rsig, false, "    ")
+    self->emit_arena_enter(#body_b, "    ")
     for st in af.body->stmts {
         self->#emit_stmt(#body_b, st, "    ")
+    }
+    if !rsig.has_return && !stmts_end_with_return_or_continue(af.body->stmts) {
+        self->emit_arena_leave(#body_b, "    ")
     }
     let body_str: text = body_b->to_text()
 
@@ -875,11 +871,9 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     self->cur_ret_type = saved_ret_type
     self->cur_ret_can_be_none = saved_ret_opt
     self->in_anon_fn = saved_in_anon_fn
-    self->arena_marks = saved_arena_marks
-    self->loop_arena_depths = saved_loop_depths
+    self->in_arena_fn = saved_in_arena_fn
     self->cur_indent = saved_indent
     self->match_seq = saved_match_seq
-    self->arena_seq = saved_arena_seq
     self->pre_stmts = saved_pre_stmts
     self->cur_pos = saved_pos
 

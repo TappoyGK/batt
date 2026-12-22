@@ -73,9 +73,6 @@ batt_text batt_m_batt_lang__token_kind_name(batt_arena *, batt_m_batt_lang__toke
         case batt_m_batt_lang__token_Kind_If: {
             return BATT_TEXT("if");
         }
-        case batt_m_batt_lang__token_Kind_Keep: {
-            return BATT_TEXT("keep");
-        }
         case batt_m_batt_lang__token_Kind_Let: {
             return BATT_TEXT("let");
         }
@@ -317,9 +314,6 @@ batt_m_batt_lang__token_Kind batt_m_batt_lang__token_lookup_ident(batt_arena *, 
     }
     if (batt_text_eq(s, BATT_TEXT("impl"))) {
         return batt_m_batt_lang__token_Kind_Impl;
-    }
-    if (batt_text_eq(s, BATT_TEXT("keep"))) {
-        return batt_m_batt_lang__token_Kind_Keep;
     }
     if (batt_text_eq(s, BATT_TEXT("let"))) {
         return batt_m_batt_lang__token_Kind_Let;
