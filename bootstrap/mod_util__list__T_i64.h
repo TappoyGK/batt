@@ -19,6 +19,7 @@ struct batt_m_util__list__T_i64_OptChunk {
 };
 struct batt_m_util__list__T_i64_Chunk {
     batt_mut_slice_i64 data;
+    int64_t used;
     batt_m_util__list__T_i64_OptChunk prev_chunk;
     batt_m_util__list__T_i64_OptChunk next_chunk;
 };

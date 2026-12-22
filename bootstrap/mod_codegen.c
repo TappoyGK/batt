@@ -62,6 +62,7 @@ struct batt_m_codegen_Emitter {
     bool in_refined_pred;
     batt_m_batt_lang__checker_Type refined_self_type;
     batt_mut_slice_m_codegen_ScopeVar vars;
+    int64_t var_cnt;
     int64_t scope_level;
     batt_slice_m_codegen_RenameEntry renames;
     int64_t match_seq;
@@ -129,7 +130,7 @@ typedef struct batt_opt_ptr_i64 { bool ok; const int64_t *value; } batt_opt_ptr_
 #endif
 
 BATT_DEFINE_MUT_SLICE_PTR(m_codegen_ScopeVar, batt_m_codegen_ScopeVar)
-BATT_DEFINE_MUT_SLICE_POP(m_codegen_ScopeVar, batt_m_codegen_ScopeVar)
+BATT_DEFINE_MUT_SLICE_SET(m_codegen_ScopeVar, batt_m_codegen_ScopeVar)
 BATT_DEFINE_NEW_SLICE_CAP(m_codegen_ScopeVar, batt_m_codegen_ScopeVar)
 BATT_DEFINE_MUT_SLICE_PUSH(m_codegen_ScopeVar, batt_m_codegen_ScopeVar)
 BATT_DEFINE_SLICE_PTR(m_codegen_ScopeVar, batt_m_codegen_ScopeVar)
@@ -1275,11 +1276,8 @@ static void batt_m_codegen_Emitter_push_scope(batt_arena *, batt_m_codegen_Emitt
 }
 
 static void batt_m_codegen_Emitter_pop_scope(batt_arena *, batt_m_codegen_Emitter *self) {
-    while (!((*(&self->vars))->len == 0) && (_batt_mut_slice_ptr_m_codegen_ScopeVar(self->vars, batt_sub_i64((int64_t)(*(&self->vars))->len, INT64_C(1)), __FILE__, __LINE__)->scope_level == self->scope_level)) {
-        batt_opt_m_codegen_ScopeVar _batt_m_0 = _batt_mut_slice_pop_m_codegen_ScopeVar(*(&self->vars));
-        if (!_batt_m_0.ok) {
-            break;
-        }
+    while ((self->var_cnt > INT64_C(0)) && (_batt_mut_slice_ptr_m_codegen_ScopeVar(self->vars, batt_sub_i64(self->var_cnt, INT64_C(1)), __FILE__, __LINE__)->scope_level == self->scope_level)) {
+        self->var_cnt = batt_sub_i64(self->var_cnt, INT64_C(1));
     }
     self->scope_level = batt_sub_i64(self->scope_level, INT64_C(1));
 #ifndef BATT_NO_CONTRACTS
@@ -1288,6 +1286,12 @@ static void batt_m_codegen_Emitter_pop_scope(batt_arena *, batt_m_codegen_Emitte
 }
 
 static void batt_m_codegen_Emitter_add_var(batt_arena *arena, batt_m_codegen_Emitter *self, batt_text name, batt_m_batt_lang__checker_Type typ) {
+    batt_m_codegen_ScopeVar v = (batt_m_codegen_ScopeVar){ .name = name, .typ = typ, .scope_level = self->scope_level };
+    if (self->var_cnt < (int64_t)(*(&self->vars))->len) {
+        _batt_mut_slice_set_m_codegen_ScopeVar(self->vars, self->var_cnt, v, __FILE__, __LINE__);
+        self->var_cnt = batt_add_i64(self->var_cnt, INT64_C(1));
+        return;
+    }
     if ((int64_t)(*(&self->vars))->len == (int64_t)(*(&self->vars))->cap) {
         batt_mut_slice_m_codegen_ScopeVar next = _batt_new_slice_cap_m_codegen_ScopeVar(arena, batt_mul_i64((int64_t)(*(&self->vars))->cap, INT64_C(2)), __FILE__, __LINE__);
         {
@@ -1299,17 +1303,18 @@ static void batt_m_codegen_Emitter_add_var(batt_arena *arena, batt_m_codegen_Emi
         }
         self->vars = next;
     }
-    _batt_mut_slice_push_m_codegen_ScopeVar(*(&self->vars), (batt_m_codegen_ScopeVar){ .name = name, .typ = typ, .scope_level = self->scope_level }, __FILE__, __LINE__);
+    _batt_mut_slice_push_m_codegen_ScopeVar(*(&self->vars), v, __FILE__, __LINE__);
+    self->var_cnt = batt_add_i64(self->var_cnt, INT64_C(1));
 }
 
 static batt_opt_i64 batt_m_codegen_Emitter_lookup_var(batt_arena *, const batt_m_codegen_Emitter *self, batt_text name) {
-    int64_t i = batt_sub_i64((int64_t)(*(&self->vars))->len, INT64_C(1));
+    int64_t i = batt_sub_i64(self->var_cnt, INT64_C(1));
     while (i >= INT64_C(0)) {
         if (batt_text_eq(*(&_batt_slice_ptr_m_codegen_ScopeVar(self->vars, i, __FILE__, __LINE__)->name), name)) {
             {
                 int64_t _batt_result = i;
 #ifndef BATT_NO_CONTRACTS
-                _BATT_CONTRACT(((_batt_result >= INT64_C(0)) && (_batt_result < (int64_t)(*(&self->vars))->len)), "ensures failed: lookup_var");
+                _BATT_CONTRACT(((_batt_result >= INT64_C(0)) && (_batt_result < self->var_cnt)), "ensures failed: lookup_var");
 #endif
                 return (batt_opt_i64){ .ok = true, .value = _batt_result };
             }
@@ -3635,6 +3640,7 @@ static void batt_m_codegen_Emitter_emit_func_contracts(batt_arena *arena, batt_m
 
 static void batt_m_codegen_Emitter_setup_param_scope(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_batt_lang__ast_Signature ast_sig, batt_m_batt_lang__checker_ResolvedSig sig) {
     self->vars = _batt_new_slice_cap_m_codegen_ScopeVar(arena, INT64_C(64), __FILE__, __LINE__);
+    self->var_cnt = INT64_C(0);
     self->scope_level = INT64_C(0);
     _batt_call_fn_batt_m_codegen_Emitter_push_scope(arena, self, __FILE__, __LINE__);
     {
@@ -4740,6 +4746,7 @@ static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_anon_fn(batt_arena
         batt_m_codegen_Emitter_register_opt_helper(arena, self, rsig.return_type);
     }
     batt_mut_slice_m_codegen_ScopeVar saved_vars = self->vars;
+    int64_t saved_var_cnt = self->var_cnt;
     int64_t saved_scope_level = self->scope_level;
     batt_m_batt_lang__checker_Type saved_ret_type = self->cur_ret_type;
     bool saved_ret_opt = self->cur_ret_can_be_none;
@@ -4752,6 +4759,7 @@ static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_anon_fn(batt_arena
     batt_m_util__strbuf_StrBuf *saved_pre_stmts = self->pre_stmts;
     batt_m_util__diag_Pos saved_pos = self->cur_pos;
     self->vars = _batt_new_slice_cap_m_codegen_ScopeVar(arena, INT64_C(32), __FILE__, __LINE__);
+    self->var_cnt = INT64_C(0);
     self->scope_level = INT64_C(0);
     self->cur_ret_type = rsig.return_type;
     self->cur_ret_can_be_none = rsig.can_be_none;
@@ -4774,6 +4782,7 @@ static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_anon_fn(batt_arena
     }
     batt_text body_str = batt_m_util__strbuf_StrBuf_to_text(arena, body_b);
     self->vars = saved_vars;
+    self->var_cnt = saved_var_cnt;
     self->scope_level = saved_scope_level;
     self->cur_ret_type = saved_ret_type;
     self->cur_ret_can_be_none = saved_ret_opt;
@@ -5262,15 +5271,6 @@ static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_call_expr(batt_are
                     }
                     batt_m_codegen_Emitter_use_local_slice_op(arena, self, BATT_TEXT("BATT_DEFINE_MUT_SLICE_PUSH"), recv.typ.type_id);
                     return batt_m_codegen_fn_eexpr(arena, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_mut_slice_push_"), sk, BATT_TEXT("("), recv.code, BATT_TEXT(", "), val_code, BATT_TEXT(", __FILE__, __LINE__)") }, 7), batt_m_codegen_fn_void_t(arena));
-                }
-                if (batt_text_eq(sel.name, BATT_TEXT("pop"))) {
-                    batt_text sk = _batt_slice_ptr_m_batt_lang__checker_NamedType((&self->prog)->types, recv.typ.type_id, __FILE__, __LINE__)->slice_key;
-                    batt_m_codegen_Emitter_use_local_slice_op(arena, self, BATT_TEXT("BATT_DEFINE_MUT_SLICE_POP"), recv.typ.type_id);
-                    return (batt_m_codegen_EmittedExpr){
-                        .code = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_mut_slice_pop_"), sk, BATT_TEXT("("), recv.code, BATT_TEXT(")") }, 5),
-                        .typ = batt_m_codegen_fn_val_t(arena, recv.typ.type_id),
-                        .is_opt = true,
-                    };
                 }
                 if (batt_text_eq(sel.name, BATT_TEXT("first")) || batt_text_eq(sel.name, BATT_TEXT("last"))) {
                     batt_text sk = _batt_slice_ptr_m_batt_lang__checker_NamedType((&self->prog)->types, recv.typ.type_id, __FILE__, __LINE__)->slice_key;
@@ -6309,6 +6309,7 @@ static batt_m_codegen_Emitter * batt_m_codegen_fn_new_emitter(batt_arena *arena,
         .in_refined_pred = false,
         .refined_self_type = batt_m_codegen_fn_void_t(arena),
         .vars = _batt_new_slice_cap_m_codegen_ScopeVar(arena, INT64_C(64), __FILE__, __LINE__),
+        .var_cnt = INT64_C(0),
         .scope_level = INT64_C(0),
         .renames = empty_r,
         .match_seq = INT64_C(0),

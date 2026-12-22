@@ -6,19 +6,28 @@ impl fn make() -> List {
     }
 }
 
+fn Chunk.#put(#v: T) {
+    if self->used < self->data.len() {
+        self->data[self->used] = v
+    } else {
+        self->data.#push(#v)
+    }
+    self->used = self->used + 1
+}
+
 impl fn List.#push(#v: T) {
     // Most lists stay short, such as the statements of a block, so the first
     // chunk is small; each next chunk doubles, up to 1024.
     let mut cap: i64 = 4
     if let OptChunk.Some(t) = self->tail {
-        if t->data.len() < t->data.cap() {
-            t->data.#push(#v)
+        if t->used < t->data.cap() {
+            t->#put(#v)
             self->count = self->count + 1
             return
         }
         if let OptChunk.Some(spare) = t->next_chunk {
             // Emptied by #pop and kept for this.
-            spare->data.#push(#v)
+            spare->#put(#v)
             self->tail = t->next_chunk
             self->count = self->count + 1
             return
@@ -32,6 +41,7 @@ impl fn List.#push(#v: T) {
     buf.#push(#v)
     let nc: mut Chunk* = new Chunk {
         data: buf,
+        used: 1,
         prev_chunk: self->tail,
         next_chunk: OptChunk.None,
     }
@@ -50,11 +60,10 @@ impl fn List.#pop() -> T {
         let empty: mut T[] = new []
         return empty[0]
     }
-    let v = t->data.#pop() else {
-        return t->data[0]
-    }
+    let v = t->data[t->used - 1]
+    t->used = t->used - 1
     self->count = self->count - 1
-    if t->data.is_empty() {
+    if t->used == 0 {
         if let OptChunk.Some(_) = t->prev_chunk {
             self->tail = t->prev_chunk
         }
@@ -74,31 +83,31 @@ impl fn List.last() -> T* or none {
     let OptChunk.Some(t) = self->tail else {
         return none
     }
-    if t->data.is_empty() {
+    if t->used == 0 {
         return none
     }
-    return &t->data[t->data.len() - 1]
+    return &t->data[t->used - 1]
 }
 
 impl fn List.first_chunk() -> Chunk* or none {
     let OptChunk.Some(h) = self->head else {
         return none
     }
-    if h->data.is_empty() {
+    if h->used == 0 {
         return none
     }
     return h
 }
 
 impl fn Chunk.items() -> T[] {
-    return self->data
+    return self->data[0:self->used]
 }
 
 impl fn Chunk.next() -> Chunk* or none {
     let OptChunk.Some(n) = self->next_chunk else {
         return none
     }
-    if n->data.is_empty() {
+    if n->used == 0 {
         return none
     }
     return n
@@ -111,8 +120,8 @@ impl fn List.slice() -> T[] {
     let out: mut T[] = new [; self->count]
     let mut cur: Chunk* = first
     while true {
-        for item in cur->data {
-            out.#push(item)
+        for i in 0..<cur->used {
+            out.#push(cur->data[i])
         }
         let nxt = cur->next() else {
             break

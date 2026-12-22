@@ -29,6 +29,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         in_refined_pred: false,
         refined_self_type: void_t(),
         vars: new [; 64],
+        var_cnt: 0,
         scope_level: 0,
         renames: empty_r,
         match_seq: 0,

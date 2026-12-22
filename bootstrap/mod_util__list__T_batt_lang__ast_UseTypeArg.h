@@ -20,6 +20,7 @@ struct batt_m_util__list__T_batt_lang__ast_UseTypeArg_OptChunk {
 };
 struct batt_m_util__list__T_batt_lang__ast_UseTypeArg_Chunk {
     batt_mut_slice_m_batt_lang__ast_UseTypeArg data;
+    int64_t used;
     batt_m_util__list__T_batt_lang__ast_UseTypeArg_OptChunk prev_chunk;
     batt_m_util__list__T_batt_lang__ast_UseTypeArg_OptChunk next_chunk;
 };

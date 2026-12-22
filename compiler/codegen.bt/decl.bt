@@ -44,6 +44,8 @@ struct Emitter {
     in_refined_pred: bool,
     refined_self_type: checker.Type,
     vars: mut ScopeVar[],
+    // The variables in scope are the first var_cnt of vars.
+    var_cnt: i64,
     scope_level: i64,
     renames: RenameEntry[],
     match_seq: i64,
@@ -139,8 +141,8 @@ fn Emitter.#pop_scope()
     requires self->scope_level > 0
     ensures self->scope_level >= 0
 {
-    while !self->vars.is_empty() && self->vars[self->vars.len() - 1].scope_level == self->scope_level {
-        let _ = self->vars.#pop() else { break }
+    while self->var_cnt > 0 && self->vars[self->var_cnt - 1].scope_level == self->scope_level {
+        self->var_cnt = self->var_cnt - 1
     }
     self->scope_level = self->scope_level - 1
 }
@@ -148,6 +150,12 @@ fn Emitter.#pop_scope()
 fn Emitter.#add_var(name: text, typ: checker.Type)
     requires self->vars.cap() > 0
 {
+    let v: ScopeVar = ScopeVar { name: name, typ: typ, scope_level: self->scope_level }
+    if self->var_cnt < self->vars.len() {
+        self->vars[self->var_cnt] = v
+        self->var_cnt = self->var_cnt + 1
+        return
+    }
     if self->vars.len() == self->vars.cap() {
         let next: mut ScopeVar[] = new [; self->vars.cap() * 2]
         for prev in self->vars {
@@ -155,17 +163,14 @@ fn Emitter.#add_var(name: text, typ: checker.Type)
         }
         self->vars = next
     }
-    self->vars.#push(ScopeVar {
-        name: name,
-        typ: typ,
-        scope_level: self->scope_level,
-    })
+    self->vars.#push(v)
+    self->var_cnt = self->var_cnt + 1
 }
 
 fn Emitter.lookup_var(name: text) -> i64 or none
-    ensures result >= 0 && result < self->vars.len()
+    ensures result >= 0 && result < self->var_cnt
 {
-    let mut i: i64 = self->vars.len() - 1
+    let mut i: i64 = self->var_cnt - 1
     while i >= 0 {
         if self->vars[i].name.eq(name) {
             return i
@@ -1690,6 +1695,7 @@ fn Emitter.#emit_func_contracts(#b: mut sb.StrBuf*, fi: checker.FuncInfo, want_e
 
 fn Emitter.#setup_param_scope(ast_sig: ast.Signature, sig: checker.ResolvedSig) {
     self->vars = new [; 64]
+    self->var_cnt = 0
     self->scope_level = 0
     self->#push_scope()
     for i, p in ast_sig.effect_params {

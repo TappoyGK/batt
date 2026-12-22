@@ -835,6 +835,7 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     }
 
     let saved_vars: mut ScopeVar[] = self->vars
+    let saved_var_cnt: i64 = self->var_cnt
     let saved_scope_level: i64 = self->scope_level
     let saved_ret_type: checker.Type = self->cur_ret_type
     let saved_ret_opt: bool = self->cur_ret_can_be_none
@@ -848,6 +849,7 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     let saved_pos: diag.Pos = self->cur_pos
 
     self->vars = new [; 32]
+    self->var_cnt = 0
     self->scope_level = 0
     self->cur_ret_type = rsig.return_type
     self->cur_ret_can_be_none = rsig.can_be_none
@@ -868,6 +870,7 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     let body_str: text = body_b->to_text()
 
     self->vars = saved_vars
+    self->var_cnt = saved_var_cnt
     self->scope_level = saved_scope_level
     self->cur_ret_type = saved_ret_type
     self->cur_ret_can_be_none = saved_ret_opt
@@ -1230,15 +1233,6 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                     }
                     self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_PUSH", recv.typ.type_id)
                     return eexpr("_batt_mut_slice_push_#{sk}(#{recv.code}, #{val_code}, __FILE__, __LINE__)", void_t())
-                }
-                if sel.name.eq("pop") {
-                    let sk: text = self->prog.types[recv.typ.type_id].slice_key
-                    self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_POP", recv.typ.type_id)
-                    return EmittedExpr {
-                        code: "_batt_mut_slice_pop_#{sk}(#{recv.code})",
-                        typ: val_t(recv.typ.type_id),
-                        is_opt: true,
-                    }
                 }
                 if sel.name.eq("first") || sel.name.eq("last") {
                     let sk: text = self->prog.types[recv.typ.type_id].slice_key

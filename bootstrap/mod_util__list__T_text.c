@@ -10,6 +10,7 @@ typedef struct batt_opt_ptr_text { bool ok; const batt_text *value; } batt_opt_p
 typedef struct batt_opt_ptr_m_util__list__T_text_Chunk { bool ok; const batt_m_util__list__T_text_Chunk *value; } batt_opt_ptr_m_util__list__T_text_Chunk;
 #endif
 
+static void batt_m_util__list__T_text_Chunk_put(batt_arena *arena, batt_m_util__list__T_text_Chunk *self, batt_text v);
 
 static inline batt_m_util__list__T_text_Chunk *_batt_new_m_util__list__T_text_Chunk(batt_arena *arena, batt_m_util__list__T_text_Chunk val) {
     batt_m_util__list__T_text_Chunk *p = BATT_ARENA_NEW(arena, batt_m_util__list__T_text_Chunk);
@@ -51,8 +52,8 @@ void batt_m_util__list__T_text_List_push(batt_arena *arena, batt_m_util__list__T
         batt_m_util__list__T_text_OptChunk *_batt_m_0 = &self->tail;
         if (_batt_m_0->tag == batt_m_util__list__T_text_OptChunk_tag_Some) {
             batt_m_util__list__T_text_Chunk *t = _batt_m_0->data.Some;
-            if ((int64_t)(*(&t->data))->len < (int64_t)(*(&t->data))->cap) {
-                _batt_mut_slice_push_text(*(&t->data), v, __FILE__, __LINE__);
+            if (t->used < (int64_t)(*(&t->data))->cap) {
+                batt_m_util__list__T_text_Chunk_put(arena, t, v);
                 self->count = batt_add_i64(self->count, INT64_C(1));
                 return;
             }
@@ -60,7 +61,7 @@ void batt_m_util__list__T_text_List_push(batt_arena *arena, batt_m_util__list__T
                 batt_m_util__list__T_text_OptChunk *_batt_m_1 = &t->next_chunk;
                 if (_batt_m_1->tag == batt_m_util__list__T_text_OptChunk_tag_Some) {
                     batt_m_util__list__T_text_Chunk *spare = _batt_m_1->data.Some;
-                    _batt_mut_slice_push_text(*(&spare->data), v, __FILE__, __LINE__);
+                    batt_m_util__list__T_text_Chunk_put(arena, spare, v);
                     self->tail = t->next_chunk;
                     self->count = batt_add_i64(self->count, INT64_C(1));
                     return;
@@ -76,6 +77,7 @@ void batt_m_util__list__T_text_List_push(batt_arena *arena, batt_m_util__list__T
     _batt_mut_slice_push_text(buf, v, __FILE__, __LINE__);
     batt_m_util__list__T_text_Chunk *nc = _batt_new_m_util__list__T_text_Chunk(arena, (batt_m_util__list__T_text_Chunk){
         .data = buf,
+        .used = INT64_C(1),
         .prev_chunk = self->tail,
         .next_chunk = ((batt_m_util__list__T_text_OptChunk){ .tag = batt_m_util__list__T_text_OptChunk_tag_None }),
     });
@@ -104,16 +106,13 @@ batt_text batt_m_util__list__T_text_List_pop(batt_arena *arena, batt_m_util__lis
         return _batt_mut_slice_get_text(empty, INT64_C(0), __FILE__, __LINE__);
     }
     batt_m_util__list__T_text_Chunk *t = _batt_m_0->data.Some;
-    batt_opt_text _batt_m_1 = _batt_mut_slice_pop_text(*(&t->data));
-    if (!_batt_m_1.ok) {
-        return _batt_mut_slice_get_text(t->data, INT64_C(0), __FILE__, __LINE__);
-    }
-    batt_text v = _batt_m_1.value;
+    batt_text v = _batt_mut_slice_get_text(t->data, batt_sub_i64(t->used, INT64_C(1)), __FILE__, __LINE__);
+    t->used = batt_sub_i64(t->used, INT64_C(1));
     self->count = batt_sub_i64(self->count, INT64_C(1));
-    if ((*(&t->data))->len == 0) {
+    if (t->used == INT64_C(0)) {
         {
-            batt_m_util__list__T_text_OptChunk *_batt_m_2 = &t->prev_chunk;
-            if (_batt_m_2->tag == batt_m_util__list__T_text_OptChunk_tag_Some) {
+            batt_m_util__list__T_text_OptChunk *_batt_m_1 = &t->prev_chunk;
+            if (_batt_m_1->tag == batt_m_util__list__T_text_OptChunk_tag_Some) {
                 self->tail = t->prev_chunk;
             }
         }
@@ -131,10 +130,10 @@ batt_opt_ptr_text batt_m_util__list__T_text_List_last(batt_arena *, const batt_m
         return (batt_opt_ptr_text){ .ok = false };
     }
     const batt_m_util__list__T_text_Chunk *t = _batt_m_0->data.Some;
-    if ((*(&t->data))->len == 0) {
+    if (t->used == INT64_C(0)) {
         return (batt_opt_ptr_text){ .ok = false };
     }
-    return (batt_opt_ptr_text){ .ok = true, .value = _batt_slice_ptr_text(t->data, batt_sub_i64((int64_t)(*(&t->data))->len, INT64_C(1)), __FILE__, __LINE__) };
+    return (batt_opt_ptr_text){ .ok = true, .value = _batt_slice_ptr_text(t->data, batt_sub_i64(t->used, INT64_C(1)), __FILE__, __LINE__) };
 }
 
 batt_opt_ptr_m_util__list__T_text_Chunk batt_m_util__list__T_text_List_first_chunk(batt_arena *, const batt_m_util__list__T_text_List *self) {
@@ -143,14 +142,14 @@ batt_opt_ptr_m_util__list__T_text_Chunk batt_m_util__list__T_text_List_first_chu
         return (batt_opt_ptr_m_util__list__T_text_Chunk){ .ok = false };
     }
     const batt_m_util__list__T_text_Chunk *h = _batt_m_0->data.Some;
-    if ((*(&h->data))->len == 0) {
+    if (h->used == INT64_C(0)) {
         return (batt_opt_ptr_m_util__list__T_text_Chunk){ .ok = false };
     }
     return (batt_opt_ptr_m_util__list__T_text_Chunk){ .ok = true, .value = h };
 }
 
-batt_slice_text batt_m_util__list__T_text_Chunk_items(batt_arena *, const batt_m_util__list__T_text_Chunk *self) {
-    return self->data;
+batt_slice_text batt_m_util__list__T_text_Chunk_items(batt_arena *arena, const batt_m_util__list__T_text_Chunk *self) {
+    return _batt_slice_sub_text(arena, self->data, INT64_C(0), true, self->used, __FILE__, __LINE__);
 }
 
 batt_opt_ptr_m_util__list__T_text_Chunk batt_m_util__list__T_text_Chunk_next(batt_arena *, const batt_m_util__list__T_text_Chunk *self) {
@@ -159,7 +158,7 @@ batt_opt_ptr_m_util__list__T_text_Chunk batt_m_util__list__T_text_Chunk_next(bat
         return (batt_opt_ptr_m_util__list__T_text_Chunk){ .ok = false };
     }
     const batt_m_util__list__T_text_Chunk *n = _batt_m_0->data.Some;
-    if ((*(&n->data))->len == 0) {
+    if (n->used == INT64_C(0)) {
         return (batt_opt_ptr_m_util__list__T_text_Chunk){ .ok = false };
     }
     return (batt_opt_ptr_m_util__list__T_text_Chunk){ .ok = true, .value = n };
@@ -181,10 +180,9 @@ batt_slice_text batt_m_util__list__T_text_List_slice(batt_arena *arena, const ba
     const batt_m_util__list__T_text_Chunk *cur = first;
     while (true) {
         {
-            batt_slice_text _batt_it_1 = cur->data;
-            for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
-                batt_text item = _batt_it_1->ptr[_batt_i_1];
-                _batt_mut_slice_push_text(out, item, __FILE__, __LINE__);
+            int64_t _batt_e_1 = cur->used;
+            for (int64_t i = INT64_C(0); i < _batt_e_1; i++) {
+                _batt_mut_slice_push_text(out, _batt_slice_get_text(cur->data, i, __FILE__, __LINE__), __FILE__, __LINE__);
             }
         }
         batt_opt_ptr_m_util__list__T_text_Chunk _batt_m_2 = batt_m_util__list__T_text_Chunk_next(arena, cur);
@@ -201,4 +199,13 @@ batt_slice_text batt_m_util__list__T_text_List_slice(batt_arena *arena, const ba
 #endif
         return _batt_result;
     }
+}
+
+static void batt_m_util__list__T_text_Chunk_put(batt_arena *, batt_m_util__list__T_text_Chunk *self, batt_text v) {
+    if (self->used < (int64_t)(*(&self->data))->len) {
+        _batt_mut_slice_set_text(self->data, self->used, v, __FILE__, __LINE__);
+    } else {
+        _batt_mut_slice_push_text(*(&self->data), v, __FILE__, __LINE__);
+    }
+    self->used = batt_add_i64(self->used, INT64_C(1));
 }
