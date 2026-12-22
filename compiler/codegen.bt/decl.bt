@@ -124,8 +124,8 @@ fn find_variant_idx(nt: checker.NamedType, name: text) -> i64 or none
 fn find_op_idx(nt: checker.NamedType, name: text) -> i64 or none
     ensures result >= 0 && result < nt.ops.len()
 {
-    for i, op in nt.ops {
-        if op.name.eq(name) { return i }
+    for i, op* in nt.ops {
+        if op->name.eq(name) { return i }
     }
     return none
 }
@@ -245,7 +245,7 @@ fn Emitter.find_effect_idx(alias: text) -> i64 or none {
 fn Emitter.lookup_type_id(mod_alias: text, name: text) -> i64 or none {
     if !mod_alias.is_empty() {
         if let mi = self->find_use_mod(mod_alias) {
-            return self->find_type_in_ids(self->prog.modules[mi].pub_type_ids, name)
+            return self->prog.module_names[mi].pub_types.get(name)
         }
         if let ei = self->find_effect_idx(mod_alias) {
             return self->find_type_in_ids(self->prog.effects[ei].type_ids, name)
@@ -257,33 +257,23 @@ fn Emitter.lookup_type_id(mod_alias: text, name: text) -> i64 or none {
     if name.eq("i64") { return 2 }
     if name.eq("text") { return 3 }
     if self->cur_mod_idx >= 0 {
-        return self->find_type_in_ids(self->prog.modules[self->cur_mod_idx].all_type_ids, name) or self->find_type_in_ids(self->prog.platform_type_ids, name)
+        return self->prog.module_names[self->cur_mod_idx].all_types.get(name) or self->prog.platform_type_names->get(name)
     }
-    return self->find_type_in_ids(self->prog.main_type_ids, name) or self->find_type_in_ids(self->prog.platform_type_ids, name)
-}
-
-fn Emitter.find_func_in_ids(ids: i64[], name: text) -> i64 or none {
-    for fid in ids {
-        let fi: checker.FuncInfo = self->prog.funcs[fid]
-        if fi.recv_type_id < 0 && fi.name.eq(name) {
-            return fid
-        }
-    }
-    return none
+    return self->prog.main_type_names->get(name) or self->prog.platform_type_names->get(name)
 }
 
 fn Emitter.find_cur_func(name: text) -> i64 or none {
     if self->cur_mod_idx >= 0 {
-        return self->find_func_in_ids(self->prog.modules[self->cur_mod_idx].all_func_ids, name)
+        return self->prog.module_names[self->cur_mod_idx].all_funcs.get(name)
     }
-    return self->find_func_in_ids(self->prog.main_func_ids, name)
+    return self->prog.main_func_names->get(name)
 }
 
 fn Emitter.lookup_type_in_canon(canon_mod: text, name: text) -> i64 or none {
     if !canon_mod.is_empty() {
-        for m in self->prog.modules {
+        for i, m in self->prog.modules {
             if m.name.eq(canon_mod) {
-                return self->find_type_in_ids(m.pub_type_ids, name)
+                return self->prog.module_names[i].pub_types.get(name)
             }
         }
         return none
@@ -292,7 +282,7 @@ fn Emitter.lookup_type_in_canon(canon_mod: text, name: text) -> i64 or none {
     if name.eq("u8") { return 1 }
     if name.eq("i64") { return 2 }
     if name.eq("text") { return 3 }
-    return self->find_type_in_ids(self->prog.platform_type_ids, name)
+    return self->prog.platform_type_names->get(name)
 }
 
 fn Emitter.resolve_type_expr(te: ast.TypeExpr) -> checker.Type {

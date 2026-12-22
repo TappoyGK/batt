@@ -441,8 +441,8 @@ fn find_variant(nt: NamedType, name: text) -> i64 or none
 fn find_op(nt: NamedType, name: text) -> i64 or none
     ensures result >= 0 && result < nt.ops.len()
 {
-    for i, op in nt.ops {
-        if op.name.eq(name) {
+    for i, op* in nt.ops {
+        if op->name.eq(name) {
             return i
         }
     }

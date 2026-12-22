@@ -60,7 +60,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
     }
     let nt_empty: NamedType = dummy_named_type()
     if self->cur_mod_idx >= 0 {
-        let mi: ModuleInfo = self->modules[self->cur_mod_idx]
+        let mi: ModuleHead = self->modules[self->cur_mod_idx]
         if let _ = self->module_names[self->cur_mod_idx].all_types.get(name) {
             self->#fail(pos, "duplicate type declaration '#{name}' in module '#{mi.name}'")
             return none
@@ -84,21 +84,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             ops: nt_empty.ops,
             fn_sig: nt_empty.fn_sig,
         })
-        let next_all: i64[] = append_i64(mi.all_type_ids, tid)
-        let mut next_pub: i64[] = mi.pub_type_ids
-        if is_mod_pub {
-            next_pub = append_i64(mi.pub_type_ids, tid)
-            let _ = self->module_names[self->cur_mod_idx].pub_types.#insert(name, tid)
-        }
-        let _ = self->module_names[self->cur_mod_idx].all_types.#insert(name, tid)
-        self->modules[self->cur_mod_idx] = ModuleInfo {
-            name: mi.name,
-            mod_ast: mi.mod_ast,
-            pub_type_ids: next_pub,
-            all_type_ids: next_all,
-            pub_func_ids: mi.pub_func_ids,
-            all_func_ids: mi.all_func_ids,
-        }
+        self->#add_module_type_id(self->cur_mod_idx, tid, is_mod_pub)
         return tid
     }
     if self->cur_eff_idx >= 0 {
@@ -985,16 +971,26 @@ fn Checker.#register_method_op(pos: diag.Pos, recv_tid: i64, recv_mutate: bool, 
     })
 }
 
+// The function or method of this name that the header of the module declares.
+fn Checker.find_pub_func(mi: i64, recv_type: text, name: text) -> i64 or none {
+    if recv_type.is_empty() {
+        return self->module_names[mi].pub_funcs.get(name)
+    }
+    let tid = self->module_names[mi].pub_types.get(recv_type) else {
+        return none
+    }
+    let i = find_op(self->types[tid], name) else {
+        return none
+    }
+    let fid: i64 = self->types[tid].ops[i].func_id
+    if fid < 0 || !self->funcs[fid].is_public {
+        return none
+    }
+    return fid
+}
+
 fn Checker.#check_module(mod_ast: loader.Module) {
-    let ei: i64[] = new []
-    let mi_idx: i64 = self->#add_module(ModuleInfo {
-        name: mod_ast.name,
-        mod_ast: mod_ast,
-        pub_type_ids: ei,
-        all_type_ids: ei,
-        pub_func_ids: ei,
-        all_func_ids: ei,
-    })
+    let mi_idx: i64 = self->#add_module(mod_ast)
     self->cur_mod_idx = mi_idx
     self->cur_allow_platform = !mod_ast.header.platform_name.is_empty()
 
@@ -1179,7 +1175,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         self->#resolve_fn_shapes(sf.fn_shapes, false)
         if self->has_err { return }
     }
-    self->#check_fnshape_cycles(self->modules[mi_idx].all_type_ids)
+    self->#check_fnshape_cycles(self->module_ids[mi_idx].all_types)
     if self->has_err { return }
     self->#set_uses(hf.uses)
     self->cur_allow_platform = !hf.platform_name.is_empty()
@@ -1196,6 +1192,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     self->#set_uses(hf.uses)
     self->cur_allow_platform = !hf.platform_name.is_empty()
     self->cur_in_header = true
+    let first_pub: i64 = self->func_cnt
     for fsd in hf.func_sigs {
         let sig: ResolvedSig = self->#resolve_signature(fsd.sig)
         if self->has_err {
@@ -1248,46 +1245,24 @@ fn Checker.#check_module(mod_ast: loader.Module) {
             self->#check_contracts_with_self(fsd.sig, sig, fsd.contracts, false, void_type())
         }
         if self->has_err { return }
-        let cur_m: ModuleInfo = self->modules[mi_idx]
-        self->modules[mi_idx] = ModuleInfo {
-            name: cur_m.name,
-            mod_ast: cur_m.mod_ast,
-            pub_type_ids: cur_m.pub_type_ids,
-            all_type_ids: cur_m.all_type_ids,
-            pub_func_ids: append_i64(cur_m.pub_func_ids, fid),
-            all_func_ids: append_i64(cur_m.all_func_ids, fid),
-        }
-        self->#add_module_func_name(mi_idx, fid, true)
+        self->#add_module_func_id(mi_idx, fid, true)
     }
     self->cur_in_header = false
 
     // 7. Register implementation functions / methods and match against header
-    let pub_implemented: mut bool[] = new [false; hf.func_sigs.len()]
+    // Whether the header function first_pub + i has its implementation
+    let pub_implemented: mut bool[] = new [false; self->func_cnt - first_pub]
+    // The function of each declaration, in the order of the files
+    let mut body_ids: i64_list.List = i64_list.make()
     for sf in mod_ast.files {
         self->#set_uses(sf.uses)
         self->cur_allow_platform = !sf.platform_name.is_empty()
         for fd in sf.funcs {
             let sig: ResolvedSig = self->#resolve_signature(fd.sig)
             if self->has_err { return }
-            let mut matched_pub: i64 = -1
-            let cur_pub_ids: i64[] = self->modules[mi_idx].pub_func_ids
-            for pub_idx, pfid in cur_pub_ids {
+            if let pfid = self->find_pub_func(mi_idx, fd.recv_type, fd.name) {
                 let pfi: FuncInfo = self->funcs[pfid]
-                if !fd.recv_type.is_empty() {
-                    if pfi.recv_type_id >= 0 && self->types[pfi.recv_type_id].name.eq(fd.recv_type) && pfi.name.eq(fd.name) {
-                        matched_pub = pub_idx
-                        break
-                    }
-                } else {
-                    if pfi.recv_type_id < 0 && pfi.name.eq(fd.name) {
-                        matched_pub = pub_idx
-                        break
-                    }
-                }
-            }
-            if matched_pub >= 0 {
-                let pfid: i64 = cur_pub_ids[matched_pub]
-                let pfi: FuncInfo = self->funcs[pfid]
+                body_ids.#push(pfid)
                 if !fd.is_impl {
                     if !fd.recv_type.is_empty() {
                         self->#fail(fd.pos, "public method '#{fd.recv_type}.#{fd.name}' declared in header must be marked with 'impl'")
@@ -1296,7 +1271,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     }
                     return
                 }
-                if pub_implemented[matched_pub] {
+                if pub_implemented[pfid - first_pub] {
                     self->#fail(fd.pos, "duplicate implementation of '#{fd.name}'")
                     return
                 }
@@ -1308,7 +1283,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     self->#fail(fd.when_unmut[0].pos, "'when unmut' of '#{fd.name}' does not match the header declaration")
                     return
                 }
-                pub_implemented[matched_pub] = true
+                pub_implemented[pfid - first_pub] = true
                 self->funcs[pfid] = FuncInfo {
                     id: pfi.id,
                     module_name: pfi.module_name,
@@ -1388,23 +1363,15 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     self->#check_contracts_with_self(fd.sig, sig, fd.contracts, false, void_type())
                 }
                 if self->has_err { return }
-                let cur_m: ModuleInfo = self->modules[mi_idx]
-                self->modules[mi_idx] = ModuleInfo {
-                    name: cur_m.name,
-                    mod_ast: cur_m.mod_ast,
-                    pub_type_ids: cur_m.pub_type_ids,
-                    all_type_ids: cur_m.all_type_ids,
-                    pub_func_ids: cur_m.pub_func_ids,
-                    all_func_ids: append_i64(cur_m.all_func_ids, fid),
-                }
-                self->#add_module_func_name(mi_idx, fid, false)
+                self->#add_module_func_id(mi_idx, fid, false)
+                body_ids.#push(fid)
             }
         }
     }
 
     // Ensure all public header functions have implementations
     for pi, fsd in hf.func_sigs {
-        if !pub_implemented[pi] {
+        if !pub_implemented[self->module_ids[mi_idx].pub_funcs[pi] - first_pub] {
             self->#fail(fsd.pos, "missing implementation for public function '#{fsd.name}' in module '#{mod_ast.name}'")
             return
         }
@@ -1412,6 +1379,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
 
     // 7b. Register test / smoke blocks from .test.bt files as public void functions
     let empty_contracts: ast.ContractClause[] = new []
+    let mut test_ids: i64_list.List = i64_list.make()
     for sf in mod_ast.files {
         if mod_ast.check_only {
             break
@@ -1459,47 +1427,33 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 line: td.pos.line,
                 cname: t_cname,
             })
-            let cur_m: ModuleInfo = self->modules[mi_idx]
-            self->modules[mi_idx] = ModuleInfo {
-                name: cur_m.name,
-                mod_ast: cur_m.mod_ast,
-                pub_type_ids: cur_m.pub_type_ids,
-                all_type_ids: cur_m.all_type_ids,
-                pub_func_ids: append_i64(cur_m.pub_func_ids, fid),
-                all_func_ids: append_i64(cur_m.all_func_ids, fid),
-            }
-            self->#add_module_func_name(mi_idx, fid, true)
+            self->#add_module_func_id(mi_idx, fid, true)
+            test_ids.#push(fid)
         }
     }
 
     // 8. Check function bodies per implementation file (with per-file uses)
+    let bodies: i64[] = body_ids.slice()
+    let tests: i64[] = test_ids.slice()
+    let mut next_body: i64 = 0
+    let mut next_test: i64 = 0
     for sf in mod_ast.files {
         self->#set_uses(sf.uses)
         self->cur_allow_platform = !sf.platform_name.is_empty()
         self->cur_in_test_file = sf.filename.ends_with(".test.bt")
-        let all_ids: i64[] = self->modules[mi_idx].all_func_ids
-        for fd in sf.funcs {
-            for fid in all_ids {
-                let f: FuncInfo = self->funcs[fid]
-                let pos_match: bool = f.decl.pos.line == fd.pos.line && f.decl.pos.col == fd.pos.col && f.decl.pos.file.eq(fd.pos.file)
-                if pos_match && f.name.eq(fd.name) {
-                    if !f.blocked_by.is_empty() {
-                        break
-                    }
-                    self->#check_func_body(fid)
-                    if self->has_err { return }
-                    break
-                }
+        for _ in sf.funcs {
+            let fid: i64 = bodies[next_body]
+            next_body = next_body + 1
+            if self->funcs[fid].blocked_by.is_empty() {
+                self->#check_func_body(fid)
+                if self->has_err { return }
             }
         }
-        for td in sf.tests {
-            for ti_i in 0..<self->test_cnt {
-                let ti: TestInfo = self->tests[ti_i]
-                if ti.module_idx == mi_idx && ti.line == td.pos.line && ti.file.eq(td.pos.file) && ti.name.eq(td.name) {
-                    self->#check_func_body(ti.func_id)
-                    if self->has_err { return }
-                    break
-                }
+        if !mod_ast.check_only {
+            for _ in sf.tests {
+                self->#check_func_body(tests[next_test])
+                next_test = next_test + 1
+                if self->has_err { return }
             }
         }
         self->cur_in_test_file = false
