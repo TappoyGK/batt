@@ -28,6 +28,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
         struct Plain { case: i64, case_: i64, case__: i64, default: mut i64[], NULL: text, stdout: i64 }
         struct Checked { short: Pos, long: i64 }
         struct Outer { union: Plain, static: Op }
+        struct T_ { x: i64 }
         enum Tagged { int(i64), char(Plain), void }
         enum Wider { int(Pos), char(Plain), void, other }
 
@@ -83,6 +84,11 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
             let __x: i64 = 1
             let batt_arena_mark: i64 = 1
             let batt_x_: i64 = 1
+            let __LINE_: i64 = 1
+            let batt_T: i64 = 1
+            let u_batt_T: i64 = 1
+            let typed = T_ { x: __LINE_ + batt_T + u_batt_T }
+            check(typed.x == 3)
             let mut sum: i64 = int64_t + size_t + batt_text.len()
             check(_IOFBF + __x + batt_arena_mark + batt_x_ == 4)
             arena {

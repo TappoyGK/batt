@@ -5447,10 +5447,13 @@ static bool batt_m_codegen_fn_is_c_std_name(batt_arena *, batt_text name) {
         if ((batt_text_eq(name, BATT_TEXT("strerror")) || batt_text_eq(name, BATT_TEXT("strfromd"))) || batt_text_eq(name, BATT_TEXT("strfromf"))) {
             return true;
         }
-        if ((batt_text_eq(name, BATT_TEXT("strfroml")) || batt_text_eq(name, BATT_TEXT("strtoull"))) || batt_text_eq(name, BATT_TEXT("vfprintf"))) {
+        if ((batt_text_eq(name, BATT_TEXT("strfroml")) || batt_text_eq(name, BATT_TEXT("strtod32"))) || batt_text_eq(name, BATT_TEXT("strtod64"))) {
             return true;
         }
-        return (batt_text_eq(name, BATT_TEXT("vsprintf")) || batt_text_eq(name, BATT_TEXT("wcstombs")));
+        if ((batt_text_eq(name, BATT_TEXT("strtoull")) || batt_text_eq(name, BATT_TEXT("vfprintf"))) || batt_text_eq(name, BATT_TEXT("vsprintf"))) {
+            return true;
+        }
+        return batt_text_eq(name, BATT_TEXT("wcstombs"));
     }
     if (n == INT64_C(9)) {
         if ((batt_text_eq(name, BATT_TEXT("FOPEN_MAX")) || batt_text_eq(name, BATT_TEXT("INT16_MAX"))) || batt_text_eq(name, BATT_TEXT("INT16_MIN"))) {
@@ -5465,7 +5468,7 @@ static bool batt_m_codegen_fn_is_c_std_name(batt_arena *, batt_text name) {
         if ((batt_text_eq(name, BATT_TEXT("WCHAR_MAX")) || batt_text_eq(name, BATT_TEXT("WCHAR_MIN"))) || batt_text_eq(name, BATT_TEXT("call_once"))) {
             return true;
         }
-        return batt_text_eq(name, BATT_TEXT("vsnprintf"));
+        return (batt_text_eq(name, BATT_TEXT("strtod128")) || batt_text_eq(name, BATT_TEXT("vsnprintf")));
     }
     if (n == INT64_C(10)) {
         if ((batt_text_eq(name, BATT_TEXT("INT8_WIDTH")) || batt_text_eq(name, BATT_TEXT("INTMAX_MAX"))) || batt_text_eq(name, BATT_TEXT("INTMAX_MIN"))) {
@@ -5480,7 +5483,7 @@ static bool batt_m_codegen_fn_is_c_std_name(batt_arena *, batt_text name) {
         if ((batt_text_eq(name, BATT_TEXT("UINT64_MAX")) || batt_text_eq(name, BATT_TEXT("WINT_WIDTH"))) || batt_text_eq(name, BATT_TEXT("free_sized"))) {
             return true;
         }
-        return batt_text_eq(name, BATT_TEXT("quick_exit"));
+        return ((batt_text_eq(name, BATT_TEXT("quick_exit")) || batt_text_eq(name, BATT_TEXT("strfromd32"))) || batt_text_eq(name, BATT_TEXT("strfromd64")));
     }
     if (n == INT64_C(11)) {
         if ((batt_text_eq(name, BATT_TEXT("INT16_WIDTH")) || batt_text_eq(name, BATT_TEXT("INT32_WIDTH"))) || batt_text_eq(name, BATT_TEXT("INT64_WIDTH"))) {
@@ -5492,7 +5495,7 @@ static bool batt_m_codegen_fn_is_c_std_name(batt_arena *, batt_text name) {
         if ((batt_text_eq(name, BATT_TEXT("UINTMAX_MAX")) || batt_text_eq(name, BATT_TEXT("UINTPTR_MAX"))) || batt_text_eq(name, BATT_TEXT("WCHAR_WIDTH"))) {
             return true;
         }
-        return batt_text_eq(name, BATT_TEXT("unreachable"));
+        return (batt_text_eq(name, BATT_TEXT("strfromd128")) || batt_text_eq(name, BATT_TEXT("unreachable")));
     }
     if (n == INT64_C(12)) {
         if ((batt_text_eq(name, BATT_TEXT("EXIT_FAILURE")) || batt_text_eq(name, BATT_TEXT("EXIT_SUCCESS"))) || batt_text_eq(name, BATT_TEXT("FILENAME_MAX"))) {
@@ -5564,8 +5567,12 @@ static bool batt_m_codegen_fn_is_c_std_name(batt_arena *, batt_text name) {
 }
 
 static batt_text batt_m_codegen_fn_c_name(batt_arena *arena, batt_text name) {
-    if (batt_m_codegen_fn_is_c_reserved_prefix(arena, name)) {
-        return batt_text_join(arena, (const batt_text[]){ name, BATT_TEXT("_") }, 2);
+    int64_t start = INT64_C(0);
+    while (((batt_sub_i64(batt_text_len(name), start) > INT64_C(2)) && (batt_text_byte(name, start) == (uint8_t)117)) && (batt_text_byte(name, batt_add_i64(start, INT64_C(1))) == (uint8_t)95)) {
+        start = batt_add_i64(start, INT64_C(2));
+    }
+    if (batt_m_codegen_fn_is_c_reserved_prefix(arena, batt_text_sub(name, start, true, batt_text_len(name)))) {
+        return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("u_"), name }, 2);
     }
     int64_t n = batt_text_len(name);
     while ((n > INT64_C(0)) && (batt_text_byte(name, batt_sub_i64(n, INT64_C(1))) == (uint8_t)95)) {

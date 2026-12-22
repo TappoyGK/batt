@@ -119,28 +119,29 @@ fn is_c_std_name(name: text) -> bool {
         if name.eq("WINT_MAX") || name.eq("WINT_MIN") || name.eq("clearerr") { return true }
         if name.eq("mbstowcs") || name.eq("offsetof") || name.eq("snprintf") { return true }
         if name.eq("strerror") || name.eq("strfromd") || name.eq("strfromf") { return true }
-        if name.eq("strfroml") || name.eq("strtoull") || name.eq("vfprintf") { return true }
-        return name.eq("vsprintf") || name.eq("wcstombs")
+        if name.eq("strfroml") || name.eq("strtod32") || name.eq("strtod64") { return true }
+        if name.eq("strtoull") || name.eq("vfprintf") || name.eq("vsprintf") { return true }
+        return name.eq("wcstombs")
     }
     if n == 9 {
         if name.eq("FOPEN_MAX") || name.eq("INT16_MAX") || name.eq("INT16_MIN") { return true }
         if name.eq("INT32_MAX") || name.eq("INT32_MIN") || name.eq("INT64_MAX") { return true }
         if name.eq("INT64_MIN") || name.eq("UINT8_MAX") || name.eq("UINTMAX_C") { return true }
         if name.eq("WCHAR_MAX") || name.eq("WCHAR_MIN") || name.eq("call_once") { return true }
-        return name.eq("vsnprintf")
+        return name.eq("strtod128") || name.eq("vsnprintf")
     }
     if n == 10 {
         if name.eq("INT8_WIDTH") || name.eq("INTMAX_MAX") || name.eq("INTMAX_MIN") { return true }
         if name.eq("INTPTR_MAX") || name.eq("INTPTR_MIN") || name.eq("MB_CUR_MAX") { return true }
         if name.eq("SIZE_WIDTH") || name.eq("UINT16_MAX") || name.eq("UINT32_MAX") { return true }
         if name.eq("UINT64_MAX") || name.eq("WINT_WIDTH") || name.eq("free_sized") { return true }
-        return name.eq("quick_exit")
+        return name.eq("quick_exit") || name.eq("strfromd32") || name.eq("strfromd64")
     }
     if n == 11 {
         if name.eq("INT16_WIDTH") || name.eq("INT32_WIDTH") || name.eq("INT64_WIDTH") { return true }
         if name.eq("PTRDIFF_MAX") || name.eq("PTRDIFF_MIN") || name.eq("UINT8_WIDTH") { return true }
         if name.eq("UINTMAX_MAX") || name.eq("UINTPTR_MAX") || name.eq("WCHAR_WIDTH") { return true }
-        return name.eq("unreachable")
+        return name.eq("strfromd128") || name.eq("unreachable")
     }
     if n == 12 {
         if name.eq("EXIT_FAILURE") || name.eq("EXIT_SUCCESS") || name.eq("FILENAME_MAX") { return true }
@@ -182,16 +183,24 @@ fn is_c_std_name(name: text) -> bool {
 }
 
 // The C name of a variable, a parameter, a field, or an enumerator's payload
-// member. It is the batt name, with a '_' added when C already uses that name:
-// - a C keyword, or a type, macro or function from the list above
-// - a name C keeps for the implementation: '_' and a capital letter, or '__'
-// - a name with the prefix the generated code and the runtime use: 'batt_',
-//   '_batt_', 'BATT_', '_BATT_'
-// 'case' becomes 'case_', and 'case_' becomes 'case__', so two names never
-// become the same.
+// member. It is the batt name, unless C already uses that name.
+// - A name C keeps for the implementation ('_' and a capital letter, or '__'),
+//   or one with the prefix the generated code and the runtime use ('batt_',
+//   '_batt_', 'BATT_', '_BATT_'), gets 'u_' in front: 'batt_T' becomes
+//   'u_batt_T'. A '_' at the end would keep the prefix, and '__LINE_' would
+//   become '__LINE__'.
+// - A C keyword, or a type, macro or function from the list above, gets '_'
+//   at the end: 'case' becomes 'case_'.
+// A name that is one of these after dropping 'u_' from the front, or '_' from
+// the end, gets one more too ('u_batt_T' becomes 'u_u_batt_T', 'case_' becomes
+// 'case__'), so two names never become the same.
 fn c_name(name: text) -> text {
-    if is_c_reserved_prefix(name) {
-        return "#{name}_"
+    let mut start: i64 = 0
+    while name.len() - start > 2 && name.byte(start) == 'u' && name.byte(start + 1) == '_' {
+        start = start + 2
+    }
+    if is_c_reserved_prefix(name[start:name.len()]) {
+        return "u_#{name}"
     }
     let mut n: i64 = name.len()
     while n > 0 && name.byte(n - 1) == '_' {
