@@ -2,8 +2,10 @@
 #include "_batt_plat.h"
 
 typedef struct batt_m_util__strbuf_StrBuf batt_m_util__strbuf_StrBuf;
-extern const batt_m_util__strbuf_StrBuf *batt_keep_ro_batt_m_util__strbuf_StrBuf(batt_arena *arena, batt_keep_map *map, const batt_m_util__strbuf_StrBuf *val);
-extern batt_m_util__strbuf_StrBuf *batt_keep_mut_batt_m_util__strbuf_StrBuf(batt_arena *arena, batt_keep_map *map, batt_m_util__strbuf_StrBuf *val);
+extern void batt_keep_scan_ro_batt_m_util__strbuf_StrBuf(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, const batt_m_util__strbuf_StrBuf *val);
+extern void batt_keep_scan_mut_batt_m_util__strbuf_StrBuf(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_m_util__strbuf_StrBuf *val);
+extern const batt_m_util__strbuf_StrBuf *batt_keep_ro_batt_m_util__strbuf_StrBuf(const batt_keep_plan *plan, batt_keep_map *map, const batt_m_util__strbuf_StrBuf *val);
+extern batt_m_util__strbuf_StrBuf *batt_keep_mut_batt_m_util__strbuf_StrBuf(const batt_keep_plan *plan, batt_keep_map *map, batt_m_util__strbuf_StrBuf *val);
 extern int64_t batt_m_util__strbuf_StrBuf_len(batt_arena *arena, const batt_m_util__strbuf_StrBuf *self);
 extern batt_m_util__strbuf_StrBuf * batt_m_util__strbuf_make(batt_arena *arena);
 extern batt_m_util__strbuf_StrBuf * batt_m_util__strbuf_with_cap(batt_arena *arena, int64_t cap);

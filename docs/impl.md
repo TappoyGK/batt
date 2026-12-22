@@ -108,7 +108,7 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
   - `<effect>.h`: ランタイムおよび各エフェクト（`.effect.bt`）の型・操作プロトタイプ・`extern C {}` 宣言
   - `<platform>.h`: 依存する `<effect>.h` の `#include` および `.platform.bt` の `entry fn` プロトタイプ
   - `_batt_plat.h`: エフェクトの精緻型述語・構造体コンストラクタ・操作契約ラッパー
-  - `mod_<mod>.h`: 当該モジュールの公開型定義（`sealed` を含む）、`opaque` 型の前方宣言と `batt_keep_ro_*` / `batt_keep_mut_*` プロトタイプ、`extern` 関数宣言、公開契約ラッパー、および直接 `use` するモジュールの `#include`（`opaque` 型の内部フィールドや内部依存はヘッダへ一切露出しないため、実装変更時に利用側の `.o` キャッシュが維持される）
+  - `mod_<mod>.h`: 当該モジュールの公開型定義（`sealed` を含む）、`opaque` 型の前方宣言と `batt_keep_scan_ro_*` / `batt_keep_scan_mut_*` / `batt_keep_ro_*` / `batt_keep_mut_*` プロトタイプ、`extern` 関数宣言、公開契約ラッパー、および直接 `use` するモジュールの `#include`（`opaque` 型の内部フィールドや内部依存はヘッダへ一切露出しないため、実装変更時に利用側の `.o` キャッシュが維持される）
   - `mod_<mod>.c`: 当該モジュールの非公開型定義・`opaque` 型の本体定義・`opaque` 型のエクスポート `keep` 関数、非公開関数・全関数本体、およびオンデマンド生成ヘルパー
   - `main.c`: メイン `.p.bt` の型定義・関数本体・入口関数定義
 - **欠損あり戻り値（`-> T or none`）の C23 ABI**: `typedef struct batt_opt_<key> { bool ok; <C 型> value; } batt_opt_<key>;`（`#ifndef _BATT_OPT_<key>` ガード付き）をオンデマンド生成し、`return none` は `{ .ok = false }`（`ensures` 評価なし）、値返却は `{ .ok = true, .value = ... }`（`ensures`・精緻型検査あり）として出力する。`a or b` 式の短絡評価は GNU statement expression を使わず、文単位の事前出力バッファと一時変数（`_batt_or_*` / `_batt_orv_*`）により厳格な ISO C23（`-Wpedantic`）として展開する。スライスの `first()` / `last()` も同様にオンデマンドの `static inline` ヘルパー（`_batt_slice_first_<key>` 等）として生成する。
@@ -118,7 +118,13 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
 - **構造体・列挙型メソッド**: 型 `T` のメソッド `T.f` / `T.#f` は `static <ret> <T の C 名>_<f>(batt_arena *arena, [const] <T の C 名> *self, ...)` として生成する。
 - **内部関数**: メイン `.p.bt` 内の非入口関数は `static` とし、`batt_fn_<name>(batt_arena *arena, ...)` として生成する。
 - **エフェクト分離子**: 仮引数・実引数の `;` は C23 側では通常の引数区切り `,` として展開する。
-- **`keep` のグラフ保存コピー**: `batt_arena_in_active_lane` により現在の子アリーナフレーム内に確保されたポインタ・スライス・`text` のみを親レーンへコピーし、親レーンや静的領域の参照はコピーせずそのまま保持する。コピー中は子レーン上に確保する一時フォワーディングテーブル（`batt_keep_map`）で `旧アドレス → 新アドレス` を記録することで、循環参照・共有参照（DAG）・親レーンとの共有をすべて維持したまま `keep` する。
+- **`keep` のグラフ保存コピー**: `keep expr` は `expr` を 1 回だけ評価し、その結果を 2 回たどる（`_batt_keep_root_<型>`）。確保のときには何も記録しない。
+  1. **範囲を集める**（`_batt_keep_scan_<型>`）: `batt_arena_in_active_lane` で現在の子アリーナフレーム内と分かったものの番地の範囲を、`batt_keep_plan` に控える。スライスはヘッダと要素領域（`cap` 個ぶん）を別々に、ポインタは指す型 1 個ぶん、`text` は `len` バイトを控える。親レーンや静的領域の参照は控えない。
+  2. **配置を決める**（`batt_keep_place`）: 範囲を番地順に並べ、重なるものを 1 つにまとめ、まとめた範囲ごとに親レーンへ場所を取って 0 で埋める。整列の余りは元と揃える。参照を含まないデータ（`text` の中身や `i64` の列など）は、使用中の部分をここで 1 回だけ写す。
+  3. **写す**（`_batt_keep_<型>`）: 参照を含むものを、参照先を新しい番地（`batt_keep_addr`）に直しながら書く。
+
+  どちらの走査も、元の番地と型・対象の種類の組を `batt_keep_map` に記録し、同じものを 1 回だけたどる。これにより、循環参照、共有参照（DAG）、重なる部分スライス、要素やフィールドへのポインタ、親レーンとの共有を保つ。`batt_keep_plan` と `batt_keep_map` は子レーンに置く。
+- **C 実装が作るスライス**: `batt_arena_alloc` で確保した領域からスライスを作ってよく、登録は要らない。要素の型と整列、`len <= cap`、領域がアリーナの寿命の間有効なことは、C 実装が守る。
 - **安全性検査（境界・範囲・オーバーフロー・ゼロ除算）**: 添字アクセス（`a[i]`・`a[i] = v`）、部分スライス（`a[s:e]`・`text[s:e]`）、`text.byte`、`i64.to_u8`、長さ・容量指定確保（`new [init; len]`・`new [; cap]` の非負およびバイト長乗算オーバーフロー検査）、`mut T[]` の `#push` 容量検査（`len < cap`）、および `i64` / `u8` の算術演算（`+` `-` `*` `/` `%`、単項 `-` のオーバーフローとゼロ除算）では、既定で実行時検査を行い、違反時は呼び出し元の `.bt` の位置とメッセージを標準エラー出力へ出して `abort()` する。明示的に `--unchecked`（`-DBATT_UNCHECKED`）を指定した場合のみこれらを無効化できる（`--no-contracts` 指定時も残る）。
 - **契約（`requires` / `ensures`）および精緻型（`where`）の実行時検査**: すべて `#ifndef BATT_NO_CONTRACTS` 内に生成し、既定ビルドでは実行時に検査して違反時は元の `.bt` / `.p.bt` / `.h.bt` / `.ph.bt` / `.platform.bt` / `.effect.bt` の位置とメッセージを標準エラー出力へ出して `abort()` する。`--no-contracts`（`-DBATT_NO_CONTRACTS`）または `--unchecked`（`-DBATT_UNCHECKED`）指定時は単に検査コードを生成・実行しないだけとし、Clang への最適化仮定（`assume` 等）には使わない。
   - 呼び出し側ラッパー（`_batt_call_fn_*`・`_batt_call_*`）および入口関数（`entry fn`）の入口では、`requires` および精緻型仮引数の `where` 述語を検査する（呼び出し元の位置と宣言位置を出力）。

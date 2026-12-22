@@ -1,0 +1,11 @@
+// Types whose fields only this module knows.
+opaque struct Vault
+opaque struct Plain
+
+fn make(#xs: mut i64[]) -> mut Vault*
+fn Vault.#set(i: i64, v: i64)
+fn Vault.get(i: i64) -> i64
+fn Vault.label() -> text
+
+fn make_plain(v: i64) -> Plain*
+fn Plain.get() -> i64

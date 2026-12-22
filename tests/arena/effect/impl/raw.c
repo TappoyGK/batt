@@ -24,6 +24,21 @@ static batt_mut_slice_i64 slice_of(batt_arena *arena, int64_t *ptr, size_t len) 
     return h;
 }
 
+static bool within(const uint8_t *p, const uint8_t *base, size_t size) {
+    return (uintptr_t)p >= (uintptr_t)base && (uintptr_t)p < (uintptr_t)base + size;
+}
+
+bool batt_raw_Raw_in_arena(batt_arena *arena, batt_raw_Raw *, batt_text s) {
+    for (int i = 0; i < 2; i++) {
+        const batt_arena_lane *lane = &arena->lanes[i];
+        if (within(s.ptr, lane->fixed_base, lane->fixed_cap)) { return true; }
+        for (const batt_arena_chunk *c = lane->head; c != nullptr; c = c->next) {
+            if (within(s.ptr, c->base, c->cap)) { return true; }
+        }
+    }
+    return false;
+}
+
 batt_raw_Overlap batt_raw_Raw_overlap(batt_arena *arena, batt_raw_Raw *) {
     int64_t *xs = (int64_t *)batt_arena_alloc(arena, 4 * sizeof(int64_t), alignof(int64_t));
     for (int64_t i = 0; i < 4; i++) {

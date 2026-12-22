@@ -226,19 +226,12 @@ typedef struct batt_arena_chunk {
     size_t pos;
 } batt_arena_chunk;
 
-typedef struct batt_slice_span {
-    struct batt_slice_span *prev;
-    const void *base;
-    size_t size;
-} batt_slice_span;
-
 typedef struct batt_arena_lane {
     uint8_t *fixed_base;
     size_t fixed_cap;
     size_t fixed_pos;
     batt_arena_chunk *head;
     batt_arena_chunk *cur;
-    batt_slice_span *span_head;
 } batt_arena_lane;
 
 typedef struct batt_arena {
@@ -248,7 +241,6 @@ typedef struct batt_arena {
     size_t chunk_size;
     batt_arena_chunk *active_start_cur;
     size_t active_start_pos;
-    batt_slice_span *active_start_span;
 } batt_arena;
 
 typedef struct batt_arena_mark {
@@ -256,8 +248,6 @@ typedef struct batt_arena_mark {
     size_t pos;
     batt_arena_chunk *prev_start_cur;
     size_t prev_start_pos;
-    batt_slice_span *span_head;
-    batt_slice_span *prev_start_span;
     int prev_active;
 } batt_arena_mark;
 
@@ -294,7 +284,6 @@ static inline void batt_arena_destroy(batt_arena *arena) {
         }
         arena->lanes[i].head = nullptr;
         arena->lanes[i].cur = nullptr;
-        arena->lanes[i].span_head = nullptr;
     }
 }
 
@@ -355,35 +344,6 @@ static inline void *batt_arena_keep_alloc(batt_arena *arena, size_t size, size_t
     return _batt_arena_alloc_lane(arena, 1 - arena->active, size, align);
 }
 
-static inline void _batt_arena_record_slice_span_lane(batt_arena *arena, int lane_idx, const void *base, size_t size) {
-    batt_slice_span *sp = (batt_slice_span *)_batt_arena_alloc_lane(arena, lane_idx, sizeof(batt_slice_span), alignof(batt_slice_span));
-    sp->prev = arena->lanes[lane_idx].span_head;
-    sp->base = base;
-    sp->size = size;
-    arena->lanes[lane_idx].span_head = sp;
-}
-
-static inline void batt_arena_record_slice_span(batt_arena *arena, const void *base, size_t size) {
-    _batt_arena_record_slice_span_lane(arena, arena->active, base, size);
-}
-
-static inline void batt_arena_record_keep_slice_span(batt_arena *arena, const void *base, size_t size) {
-    _batt_arena_record_slice_span_lane(arena, 1 - arena->active, base, size);
-}
-
-static inline const batt_slice_span *batt_arena_find_slice_span(const batt_arena *arena, const void *ptr) {
-    uintptr_t p = (uintptr_t)ptr;
-    const batt_slice_span *sp = arena->lanes[arena->active].span_head;
-    while (sp != arena->active_start_span && sp != nullptr) {
-        uintptr_t lo = (uintptr_t)sp->base;
-        if (p >= lo && p < lo + sp->size) {
-            return sp;
-        }
-        sp = sp->prev;
-    }
-    return nullptr;
-}
-
 #define BATT_ARENA_NEW(arena, T) ((T *)batt_arena_alloc((arena), sizeof(T), alignof(T)))
 #define BATT_ARENA_KEEP_NEW(arena, T) ((T *)batt_arena_keep_alloc((arena), sizeof(T), alignof(T)))
 
@@ -417,10 +377,36 @@ static inline bool batt_arena_in_active_lane(const batt_arena *arena, const void
     return false;
 }
 
+// 'keep' walks a value twice. The first walk (batt_keep_scan_*) notes the
+// address ranges the value reaches in the child arena. batt_keep_place joins
+// ranges that overlap and gives each joined range a place in the parent. The
+// second walk writes the objects there with their pointers moved. What shares
+// memory before 'keep' so shares it after, and nothing has to be recorded when
+// memory is allocated.
+
+// An address range [lo, hi) in the child arena. Its bytes up to 'bytes_end' hold
+// no pointers and are copied as they are; 'bytes_end' is lo when the second walk
+// writes the object instead.
+typedef struct batt_keep_range {
+    const uint8_t *lo;
+    const uint8_t *hi;
+    const uint8_t *bytes_end;
+    size_t align;
+    uint8_t *new_lo;
+} batt_keep_range;
+
+typedef struct batt_keep_plan {
+    batt_keep_range *ranges;
+    size_t cap;
+    size_t len;
+} batt_keep_plan;
+
+// The objects walked so far, by address and kind of object: a struct and its
+// first field have the same address, but are walked separately.
 typedef struct batt_keep_entry {
-    const void *old_ptr;
+    const void *ptr;
     size_t tag;
-    void *new_ptr;
+    bool written;
 } batt_keep_entry;
 
 typedef struct batt_keep_map {
@@ -429,57 +415,178 @@ typedef struct batt_keep_map {
     size_t len;
 } batt_keep_map;
 
+static inline int _batt_keep_range_cmp(const void *a, const void *b) {
+    const batt_keep_range *x = (const batt_keep_range *)a;
+    const batt_keep_range *y = (const batt_keep_range *)b;
+    if (x->lo != y->lo) { return (uintptr_t)x->lo < (uintptr_t)y->lo ? -1 : 1; }
+    if (x->hi != y->hi) { return (uintptr_t)x->hi < (uintptr_t)y->hi ? -1 : 1; }
+    if (x->bytes_end != y->bytes_end) { return (uintptr_t)x->bytes_end < (uintptr_t)y->bytes_end ? -1 : 1; }
+    return 0;
+}
+
+// Sorts the ranges and leaves one of each.
+static inline void _batt_keep_sort_ranges(batt_keep_plan *plan) {
+    if (plan->len == 0) { return; }
+    batt_keep_range *rs = plan->ranges;
+    qsort(rs, plan->len, sizeof(batt_keep_range), _batt_keep_range_cmp);
+    size_t out = 1;
+    for (size_t i = 1; i < plan->len; i++) {
+        if (_batt_keep_range_cmp(&rs[out - 1], &rs[i]) != 0) {
+            rs[out] = rs[i];
+            out++;
+        } else if (rs[i].align > rs[out - 1].align) {
+            rs[out - 1].align = rs[i].align;
+        }
+    }
+    plan->len = out;
+}
+
+static inline void _batt_keep_note_range(batt_arena *arena, batt_keep_plan *plan, batt_keep_range r) {
+    // A text or an object held in many places is noted many times, so a full
+    // table drops what it has twice before it grows.
+    if (plan->len == plan->cap) {
+        _batt_keep_sort_ranges(plan);
+        if (plan->len * 2 >= plan->cap) {
+            size_t new_cap = plan->cap == 0 ? 8 : plan->cap * 2;
+            batt_keep_range *next = (batt_keep_range *)batt_arena_alloc(arena, new_cap * sizeof(batt_keep_range), alignof(batt_keep_range));
+            if (plan->len > 0) { memcpy(next, plan->ranges, plan->len * sizeof(batt_keep_range)); }
+            plan->ranges = next;
+            plan->cap = new_cap;
+        }
+    }
+    plan->ranges[plan->len] = r;
+    plan->len++;
+}
+
+// Notes an object of 'size' bytes that the second walk writes.
+static inline void batt_keep_note(batt_arena *arena, batt_keep_plan *plan, const void *ptr, size_t size, size_t align) {
+    const uint8_t *lo = (const uint8_t *)ptr;
+    _batt_keep_note_range(arena, plan, (batt_keep_range){ .lo = lo, .hi = lo + size, .bytes_end = lo, .align = align });
+}
+
+// Notes 'size' bytes without pointers, of which the first 'used' are copied.
+static inline void batt_keep_note_bytes(batt_arena *arena, batt_keep_plan *plan, const void *ptr, size_t used, size_t size, size_t align) {
+    const uint8_t *lo = (const uint8_t *)ptr;
+    _batt_keep_note_range(arena, plan, (batt_keep_range){ .lo = lo, .hi = lo + size, .bytes_end = lo + used, .align = align });
+}
+
+static inline void batt_keep_note_text(batt_arena *arena, batt_keep_plan *plan, batt_text s) {
+    if (s.len == 0 || !batt_arena_in_active_lane(arena, s.ptr)) { return; }
+    batt_keep_note_bytes(arena, plan, s.ptr, s.len, s.len, 1);
+}
+
+// Joins the noted ranges and gives each a place in the parent arena. The gaps
+// between ranges take no room there.
+static inline void batt_keep_place(batt_arena *arena, batt_keep_plan *plan) {
+    if (plan->len == 0) { return; }
+    _batt_keep_sort_ranges(plan);
+    batt_keep_range *rs = plan->ranges;
+    size_t out = 0;
+    size_t i = 0;
+    while (i < plan->len) {
+        batt_keep_range joined = rs[i];
+        size_t end = i + 1;
+        while (end < plan->len && rs[end].lo < joined.hi) {
+            if (rs[end].hi > joined.hi) { joined.hi = rs[end].hi; }
+            if (rs[end].align > joined.align) { joined.align = rs[end].align; }
+            end++;
+        }
+        // The same remainder as before keeps everything inside aligned.
+        size_t lead = (size_t)((uintptr_t)joined.lo % joined.align);
+        size_t size = (size_t)(joined.hi - joined.lo);
+        joined.new_lo = (uint8_t *)batt_arena_keep_alloc(arena, lead + size, joined.align) + lead;
+        memset(joined.new_lo, 0, size);
+        // The ranges are in order, so each byte is copied once.
+        const uint8_t *done = joined.lo;
+        for (; i < end; i++) {
+            const uint8_t *from = rs[i].lo > done ? rs[i].lo : done;
+            if (rs[i].bytes_end > from) {
+                memcpy(joined.new_lo + (from - joined.lo), from, (size_t)(rs[i].bytes_end - from));
+                done = rs[i].bytes_end;
+            }
+        }
+        rs[out] = joined;
+        out++;
+    }
+    plan->len = out;
+}
+
+// Where 'ptr' went, or nullptr when it is not in the child arena.
+static inline void *batt_keep_addr(const batt_keep_plan *plan, const void *ptr) {
+    const uint8_t *p = (const uint8_t *)ptr;
+    size_t lo = 0;
+    size_t hi = plan->len;
+    while (lo < hi) {
+        size_t mid = lo + ((hi - lo) / 2);
+        if ((uintptr_t)plan->ranges[mid].hi <= (uintptr_t)p) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo == plan->len || (uintptr_t)p < (uintptr_t)plan->ranges[lo].lo) { return nullptr; }
+    return plan->ranges[lo].new_lo + (p - plan->ranges[lo].lo);
+}
+
+static inline batt_text batt_keep_text(const batt_keep_plan *plan, batt_text s) {
+    if (s.len == 0) { return BATT_TEXT(""); }
+    const uint8_t *p = (const uint8_t *)batt_keep_addr(plan, s.ptr);
+    return p == nullptr ? s : (batt_text){ .ptr = p, .len = s.len };
+}
+
+// The kinds of objects in a batt_keep_map; a slice header is 0.
 static inline size_t batt_keep_ptr_tag(size_t type_id) {
     return ((size_t)1 << 62U) | type_id;
 }
 
-static inline size_t _batt_keep_hash(const void *old_ptr, size_t tag, size_t mask) {
-    size_t h = ((size_t)(uintptr_t)old_ptr >> 3U) ^ (tag * (size_t)0x9e3779b97f4a7c15ULL);
+// The elements of a slice, so that many headers of the same elements walk them
+// once. More than 2^40 elements do not fit in memory.
+static inline size_t batt_keep_elems_tag(size_t type_id, size_t len) {
+    return ((size_t)1 << 63U) | (type_id << 40U) | len;
+}
+
+static inline size_t _batt_keep_hash(const void *ptr, size_t tag, size_t mask) {
+    size_t h = ((size_t)(uintptr_t)ptr >> 3U) ^ (tag * (size_t)0x9e3779b97f4a7c15ULL);
     return h & mask;
 }
 
-static inline void *batt_keep_map_get(const batt_keep_map *map, const void *old_ptr, size_t tag) {
-    if (map->cap == 0 || map->entries == nullptr) { return nullptr; }
+// The entry of an object, or the free one where it goes.
+static inline batt_keep_entry *_batt_keep_find(const batt_keep_map *map, const void *ptr, size_t tag) {
     size_t mask = map->cap - 1;
-    size_t h = _batt_keep_hash(old_ptr, tag, mask);
-    while (map->entries[h].old_ptr != nullptr) {
-        if (map->entries[h].old_ptr == old_ptr && map->entries[h].tag == tag) {
-            return map->entries[h].new_ptr;
-        }
+    size_t h = _batt_keep_hash(ptr, tag, mask);
+    while (map->entries[h].ptr != nullptr && (map->entries[h].ptr != ptr || map->entries[h].tag != tag)) {
         h = (h + 1) & mask;
     }
-    return nullptr;
+    return &map->entries[h];
 }
 
-static inline void batt_keep_map_put(batt_arena *arena, batt_keep_map *map, const void *old_ptr, size_t tag, void *new_ptr) {
+// Whether the first walk meets the object for the first time.
+static inline bool batt_keep_scan_once(batt_arena *arena, batt_keep_map *map, const void *ptr, size_t tag) {
     if (map->len * 2 >= map->cap) {
-        size_t new_cap = map->cap == 0 ? 16 : map->cap * 2;
-        batt_keep_entry *ne = (batt_keep_entry *)batt_arena_alloc(arena, new_cap * sizeof(batt_keep_entry), alignof(batt_keep_entry));
-        memset(ne, 0, new_cap * sizeof(batt_keep_entry));
-        size_t nmask = new_cap - 1;
-        if (map->entries != nullptr) {
-            for (size_t i = 0; i < map->cap; i++) {
-                if (map->entries[i].old_ptr != nullptr) {
-                    size_t h = _batt_keep_hash(map->entries[i].old_ptr, map->entries[i].tag, nmask);
-                    while (ne[h].old_ptr != nullptr) { h = (h + 1) & nmask; }
-                    ne[h] = map->entries[i];
-                }
+        batt_keep_map next = { .cap = map->cap == 0 ? 16 : map->cap * 2, .len = map->len };
+        next.entries = (batt_keep_entry *)batt_arena_alloc(arena, next.cap * sizeof(batt_keep_entry), alignof(batt_keep_entry));
+        memset(next.entries, 0, next.cap * sizeof(batt_keep_entry));
+        for (size_t i = 0; i < map->cap; i++) {
+            if (map->entries[i].ptr != nullptr) {
+                *_batt_keep_find(&next, map->entries[i].ptr, map->entries[i].tag) = map->entries[i];
             }
         }
-        map->entries = ne;
-        map->cap = new_cap;
+        *map = next;
     }
-    size_t mask = map->cap - 1;
-    size_t h = _batt_keep_hash(old_ptr, tag, mask);
-    while (map->entries[h].old_ptr != nullptr) {
-        if (map->entries[h].old_ptr == old_ptr && map->entries[h].tag == tag) {
-            map->entries[h].new_ptr = new_ptr;
-            return;
-        }
-        h = (h + 1) & mask;
-    }
-    map->entries[h] = (batt_keep_entry){ .old_ptr = old_ptr, .tag = tag, .new_ptr = new_ptr };
+    batt_keep_entry *e = _batt_keep_find(map, ptr, tag);
+    if (e->ptr != nullptr) { return false; }
+    *e = (batt_keep_entry){ .ptr = ptr, .tag = tag };
     map->len++;
+    return true;
+}
+
+// Whether the second walk meets the object for the first time. The first walk
+// has met all of them.
+static inline bool batt_keep_write_once(const batt_keep_map *map, const void *ptr, size_t tag) {
+    batt_keep_entry *e = _batt_keep_find(map, ptr, tag);
+    if (e->written) { return false; }
+    e->written = true;
+    return true;
 }
 
 static inline batt_text batt_arena_keep_text(batt_arena *arena, const void *src, size_t len) {
@@ -489,14 +596,10 @@ static inline batt_text batt_arena_keep_text(batt_arena *arena, const void *src,
     return (batt_text){ .ptr = dst, .len = len };
 }
 
-static inline batt_text batt_arena_keep_text_mapped(batt_arena *arena, batt_keep_map *map, batt_text s) {
-    if (s.len == 0 || !batt_arena_in_active_lane(arena, s.ptr)) { return s; }
-    const void *existing = batt_keep_map_get(map, s.ptr, s.len);
-    if (existing != nullptr) { return (batt_text){ .ptr = (const uint8_t *)existing, .len = s.len }; }
-    uint8_t *dst = (uint8_t *)batt_arena_keep_alloc(arena, s.len, 1);
-    memcpy(dst, s.ptr, s.len);
-    batt_keep_map_put(arena, map, s.ptr, s.len, dst);
-    return (batt_text){ .ptr = dst, .len = s.len };
+// 'keep' of a text alone: there is nothing else to share with.
+static inline batt_text batt_keep_root_text(batt_arena *arena, batt_text s) {
+    if (s.len > 0 && !batt_arena_in_active_lane(arena, s.ptr)) { return s; }
+    return batt_arena_keep_text(arena, s.ptr, s.len);
 }
 
 static inline batt_arena_mark batt_arena_enter(batt_arena *arena) {
@@ -508,8 +611,6 @@ static inline batt_arena_mark batt_arena_enter(batt_arena *arena) {
     m.cur = lane->cur;
     m.prev_start_cur = arena->active_start_cur;
     m.prev_start_pos = arena->active_start_pos;
-    m.span_head = lane->span_head;
-    m.prev_start_span = arena->active_start_span;
     if (!arena->growable) {
         m.pos = lane->fixed_pos;
     } else if (lane->cur != nullptr) {
@@ -520,7 +621,6 @@ static inline batt_arena_mark batt_arena_enter(batt_arena *arena) {
     arena->active = next;
     arena->active_start_cur = lane->cur;
     arena->active_start_pos = m.pos;
-    arena->active_start_span = lane->span_head;
     return m;
 }
 
@@ -542,11 +642,9 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
             lane->cur = lane->head;
         }
     }
-    lane->span_head = mark.span_head;
     arena->active = mark.prev_active;
     arena->active_start_cur = mark.prev_start_cur;
     arena->active_start_pos = mark.prev_start_pos;
-    arena->active_start_span = mark.prev_start_span;
 }
 
 #define BATT_DECLARE_SLICE(Name, ElemC) \
@@ -616,7 +714,6 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         size_t bytes = (size_t)cap * sizeof(ElemC); \
         ElemC *p = (ElemC *)batt_arena_alloc(arena, bytes, alignof(ElemC)); \
         memset(p, 0, bytes); \
-        batt_arena_record_slice_span(arena, p, bytes); \
         *h = (batt_slice_hdr_##Name){ .ptr = p, .len = 0, .cap = (size_t)cap }; \
         return h; \
     }
@@ -629,7 +726,6 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         } \
         ElemC *p = (ElemC *)batt_arena_alloc(arena, (size_t)len * sizeof(ElemC), alignof(ElemC)); \
         for (int64_t i = 0; i < len; i++) { p[i] = init; } \
-        batt_arena_record_slice_span(arena, p, (size_t)len * sizeof(ElemC)); \
         *h = (batt_slice_hdr_##Name){ .ptr = p, .len = (size_t)len, .cap = (size_t)len }; \
         return h; \
     }
@@ -695,7 +791,6 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         size_t bytes = (size_t)cap * sizeof(ElemC); \
         ElemC *p = (ElemC *)batt_arena_alloc(arena, bytes, alignof(ElemC)); \
         memset(p, 0, bytes); \
-        batt_arena_record_slice_span(arena, p, bytes); \
         *h = (batt_slice_hdr_##Name){ .ptr = p, .len = 0, .cap = (size_t)cap }; \
         return h; \
     }
@@ -710,7 +805,6 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         } \
         ElemC *p = (ElemC *)batt_arena_alloc(arena, (size_t)len * sizeof(ElemC), alignof(ElemC)); \
         for (int64_t i = 0; i < len; i++) { p[i] = init; } \
-        batt_arena_record_slice_span(arena, p, (size_t)len * sizeof(ElemC)); \
         *h = (batt_slice_hdr_##Name){ .ptr = p, .len = (size_t)len, .cap = (size_t)len }; \
         return h; \
     }
@@ -724,7 +818,6 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         } \
         ElemC *p = (ElemC *)batt_arena_alloc(arena, len * sizeof(ElemC), alignof(ElemC)); \
         memcpy(p, src, len * sizeof(ElemC)); \
-        batt_arena_record_slice_span(arena, p, len * sizeof(ElemC)); \
         *h = (batt_slice_hdr_##Name){ .ptr = p, .len = len, .cap = len }; \
         return h; \
     }

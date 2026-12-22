@@ -573,9 +573,9 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     ctx->#assert_ok_eq(cli; "arena growable: keep the whole twice", ar_gw, "call 1: 3000\ncall 2: 3000")
     let ar_fw: proc.ProcOutput = proc~>exec(new [ar_bin, "fixed", "whole"])
     assert_oom(cli; #ctx, "arena fixed: no room to keep the whole twice", ar_fw, "call 1: 3000")
-    // The parent gets room for all of the array, not only the part kept.
+    // The parent gets room only for the part kept, not for all of the array.
     let ar_fp: proc.ProcOutput = proc~>exec(new [ar_bin, "fixed", "part"])
-    assert_oom(cli; #ctx, "arena fixed: no room to keep a part twice", ar_fp, "call 1: 2")
+    ctx->#assert_ok_eq(cli; "arena fixed: keep a part twice", ar_fp, "call 1: 2\ncall 2: 2")
 
     // Unit test runner (batt test)
     let lang_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "tests/lang")])

@@ -37,6 +37,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         loop_arena_depths: new i64_list.make(),
         new_helpers: new [; 32],
         keep_helpers: new [; 32],
+        keep_roots: new [; 8],
         inspect_helpers: new [; 32],
         opt_helpers: new [; 16],
         local_type_ids: new [],
@@ -430,8 +431,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
             } else {
                 b->#push_line("typedef struct #{nt.cname} #{nt.cname};")
             }
-            b->#push_line("extern const #{nt.cname} *batt_keep_ro_#{nt.cname}(batt_arena *arena, batt_keep_map *map, const #{nt.cname} *val);")
-            b->#push_line("extern #{nt.cname} *batt_keep_mut_#{nt.cname}(batt_arena *arena, batt_keep_map *map, #{nt.cname} *val);")
+            emit_opaque_keep_decls(#b, nt.cname)
         } else {
             non_opaque_pub.#push(tid)
         }
@@ -574,30 +574,8 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     for tid in m.pub_type_ids {
         let nt: checker.NamedType = prog.types[tid]
         if nt.is_opaque {
-            let u: i64 = underlying_tid(prog.types, tid)
-            let vkey: text = em->#register_keep_helper(val_t(tid))
-            func_buf->#push_line("""
-
-                const #{nt.cname} *batt_keep_ro_#{nt.cname}(batt_arena *arena, batt_keep_map *map, const #{nt.cname} *val) {
-                    if (!batt_arena_in_active_lane(arena, val)) { return val; }
-                    const void *existing = batt_keep_map_get(map, val, batt_keep_ptr_tag(#{u}));
-                    if (existing != nullptr) { return (const #{nt.cname} *)existing; }
-                    #{nt.cname} *p = BATT_ARENA_KEEP_NEW(arena, #{nt.cname});
-                    batt_keep_map_put(arena, map, val, batt_keep_ptr_tag(#{u}), p);
-                    *p = #{vkey}(arena, map, *val);
-                    return p;
-                }
-
-                #{nt.cname} *batt_keep_mut_#{nt.cname}(batt_arena *arena, batt_keep_map *map, #{nt.cname} *val) {
-                    if (!batt_arena_in_active_lane(arena, val)) { return val; }
-                    void *existing = batt_keep_map_get(map, val, batt_keep_ptr_tag(#{u}));
-                    if (existing != nullptr) { return (#{nt.cname} *)existing; }
-                    #{nt.cname} *p = BATT_ARENA_KEEP_NEW(arena, #{nt.cname});
-                    batt_keep_map_put(arena, map, val, batt_keep_ptr_tag(#{u}), p);
-                    *p = #{vkey}(arena, map, *val);
-                    return p;
-                }
-                """)
+            em->#ensure_keep_helper(val_t(tid))
+            em->emit_opaque_keep_fns(#func_buf, tid)
         }
     }
 
