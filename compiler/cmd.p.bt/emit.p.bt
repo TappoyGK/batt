@@ -1,6 +1,7 @@
 platform sys
 use util.strbuf as sb
 use util.diag
+use batt_lang.ast
 use batt_lang.parser
 use batt_lang.manifest
 use batt_lang.loader
@@ -27,7 +28,27 @@ fn run_emit_effect_file(cli: cli.Cli, fs: fs.Fs; pkg_name: text, eff_path: text,
             }
         }
         let eff: loader.LoadedEffect = loader.LoadedEffect { pkg_name: pkg_name, alias: pkg_name, file: ef }
-        let hdr: text = codegen.emit_effect_header(eff, false)
+        // The header is written from checked types, so check the effect in an empty program.
+        let no_decls: ast.PlatformFile = ast.PlatformFile { filename: eff_path, uses: new [], entries: new [] }
+        let no_source: ast.SourceFile = ast.SourceFile {
+            filename: eff_path,
+            platform_pos: diag.make_pos(eff_path, 0, 0),
+            platform_name: "",
+            uses: new [],
+            types: new [],
+            fn_shapes: new [],
+            structs: new [],
+            enums: new [],
+            funcs: new [],
+            tests: new [],
+        }
+        let checker.CheckResult.Ok(prog) = checker.check_program(no_decls, new [eff], new [], no_source, new []) else {
+            checker.CheckResult.Err(d) => {
+                cli~>eprintln(diag.format(d))
+                return 1
+            }
+        }
+        let hdr: text = codegen.emit_effect_header(prog, 0, false)
         if !out_path.is_empty() {
             let fs.IoStatus.Ok = fs~>write_file(out_path, hdr) else {
                 cli~>eprintln("error: failed to write generated header")
@@ -92,9 +113,9 @@ fn emit_loaded_app(cli: cli.Cli, fs: fs.Fs; app: project.LoadedApp, out_dir: tex
         cli~>eprintln("error: failed to write runtime header")
         return 1
     }
-    for eff in app.effects {
+    for ei, eff in prog.effects {
         let eh_name: text = "eff_#{eff.pkg_name}.h"
-        let fs.IoStatus.Ok = fs~>write_file(sb.path_join(out_dir, eh_name), codegen.emit_effect_header(eff, false)) else {
+        let fs.IoStatus.Ok = fs~>write_file(sb.path_join(out_dir, eh_name), codegen.emit_effect_header(prog, ei, false)) else {
             cli~>eprintln("error: failed to write effect header")
             return 1
         }

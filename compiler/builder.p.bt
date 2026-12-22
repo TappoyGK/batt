@@ -395,9 +395,9 @@ impl fn compile_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env
         return 1
     }
     let eff_hdr_codes: mut text[] = new [""; app.effects.len()]
-    for ehi, eff in app.effects {
+    for ehi, eff in prog.effects {
         let eh_name: text = "eff_#{eff.pkg_name}.h"
-        let eh_code: text = codegen.emit_effect_header(eff, true)
+        let eh_code: text = codegen.emit_effect_header(prog, ehi, true)
         eff_hdr_codes[ehi] = eh_code
         let fs.IoStatus.Ok = fs~>write_file(sb.path_join(tmp_dir, eh_name), eh_code) else {
             cli~>eprintln("error: failed to write effect header")

@@ -3,7 +3,8 @@ use batt_lang.checker
 use batt_lang.loader
 
 fn emit_runtime_only_header(emit_lines: bool) -> text
-fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text
+fn emit_effect_header(prog: checker.CheckedProgram, eff_idx: i64, emit_lines: bool) -> text
+    requires eff_idx >= 0 && eff_idx < prog.effects.len()
 fn emit_header(pf: ast.PlatformFile, effects: loader.LoadedEffect[], emit_lines: bool) -> text
 fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> text
 fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text
