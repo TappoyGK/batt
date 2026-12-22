@@ -1,0 +1,98 @@
+platform arenas
+
+fn check(ok: bool, what: text)
+    requires ok
+{
+    let _ = what
+}
+
+// A child arena that holds 24,000 bytes, of which the caller gets two elements.
+// The lanes of the fixed arena are 32 KiB each.
+fn part() -> i64[] {
+    arena {
+        let big: mut i64[] = new [7; 3000]
+        return keep big[0:2]
+    }
+}
+
+fn whole() -> i64[] {
+    arena {
+        let big: mut i64[] = new [7; 3000]
+        return keep big
+    }
+}
+
+struct Pair { a: mut i64[], b: mut i64[] }
+
+fn overlap() -> Pair {
+    arena {
+        let base: mut i64[] = new [1, 2, 3, 4]
+        return keep Pair { a: base[0:3], b: base[1:4] }
+    }
+}
+
+fn overlap_nested() -> Pair {
+    arena {
+        let mut p = Pair { a: new [], b: new [] }
+        arena {
+            let base: mut i64[] = new [1, 2, 3, 4]
+            p = keep Pair { a: base[0:3], b: base[1:4] }
+        }
+        // Reuses what the inner arena gave back.
+        let junk: mut i64[] = new [-1; 100]
+        check(junk[99] == -1, "junk")
+        return keep p
+    }
+}
+
+fn check_overlap(#p: Pair, what: text) {
+    check(p.a.len() == 3 && p.b.len() == 3, what)
+    check(p.a[0] == 1 && p.a[2] == 3 && p.b[2] == 4, what)
+    p.a[1] = 91
+    check(p.b[0] == 91, what)
+    p.b[1] = 92
+    check(p.a[2] == 92, what)
+}
+
+fn graph() {
+    check_overlap(#overlap(), "overlap")
+    check_overlap(#overlap_nested(), "overlap nested")
+
+    // The child arena is given back every time.
+    let mut sum: i64 = 0
+    for i in 0..<100 {
+        arena {
+            let scratch: mut i64[] = new [i; 2000]
+            sum = sum + scratch[1999]
+        }
+    }
+    check(sum == 4950, "repeat")
+
+    let p = overlap()
+    arena {
+        let junk: mut i64[] = new [-1; 2000]
+        check(junk[0] == -1, "junk")
+    }
+    check_overlap(#p, "overlap after reuse")
+}
+
+impl fn app_main(cli: cli.Cli, _: raw.Raw;) -> i64 {
+    let mode: text = cli~>arg(0)
+    if mode.eq("part") || mode.eq("whole") {
+        // The first result stays in the parent during the second call.
+        for i in 1..=2 {
+            let mut xs: i64[] = new []
+            if mode.eq("part") {
+                xs = part()
+            } else {
+                xs = whole()
+            }
+            check(xs[0] == 7 && xs[1] == 7, mode)
+            cli~>println("call #{i}: #{xs.len()}")
+        }
+        return 0
+    }
+    graph()
+    cli~>println("graph ok")
+    return 0
+}

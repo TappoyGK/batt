@@ -1,0 +1,12 @@
+// Data that C code allocates in the arena by itself.
+effect Raw
+
+struct Overlap { a: mut i64[], b: mut i64[] }
+
+// Elements 0..<3 and 1..<4 of the same four elements 10, 11, 12, 13.
+fn Raw~>overlap() -> Overlap
+
+extern C {
+    batt_raw_Raw *batt_raw_create();
+    void batt_raw_destroy(batt_raw_Raw *raw);
+}
