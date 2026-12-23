@@ -1,0 +1,7 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+// An effect type in every place that takes a type but not an effect: "エフェクト型は
+// ローカル変数への束縛、構造体のフィールド、列挙型のペイロード、スライスの要素、戻り値の
+// 型にできない", in every form.
+fn add(repo: cases.Repo, #out: mut case_list.List*)

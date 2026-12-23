@@ -2258,7 +2258,7 @@ test "checker: unused '#' follows what stays writable in the stored type" {
         }
         """, "'#' on parameter 'src'")
 
-    expect_hash_unused("sum", """
+    expect_hash_unused("direct_sum", """
         fn f(#dst: mut Cell*, #src: mut Cell*) {
             dst->v = dst->v + src->v + 1
         }
@@ -2712,7 +2712,7 @@ test "checker: unused '#' and direct recursion" {
         }
         """)
 
-    expect_hash_ok("temp", """
+    expect_hash_ok("swap_temp", """
         fn f(#a: mut Cell*, #b: mut Cell*, n: i64) {
             if n == 0 {
                 return

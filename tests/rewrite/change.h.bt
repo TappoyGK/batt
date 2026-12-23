@@ -1,0 +1,15 @@
+// One change to a source file that parses. The result may be right or wrong.
+struct Change {
+    content: text,
+    line: i64,
+    before: text,
+    after: text,
+}
+
+fn next_rand(#state: mut i64*) -> i64
+    ensures result >= 0
+
+// The names of the kinds of change.
+fn kinds() -> text[]
+// Makes a change of this kind at a random place, or none if there is no place for it.
+fn make(kind: text, path: text, content: text, #state: mut i64*) -> Change or none

@@ -1,0 +1,54 @@
+// A program made from one choice in each column of a table, and what it must do.
+struct Case {
+    name: text,
+    files: File[],
+    want: Want,
+}
+
+struct File {
+    path: text,
+    content: text,
+}
+
+enum Want {
+    // 'batt check' reports this error.
+    Rejected(text),
+    // 'batt build' succeeds, and the program does this.
+    Runs(Run[]),
+}
+
+struct Run {
+    arg: text,
+    outcome: Outcome,
+}
+
+enum Outcome {
+    Prints(text),
+    Traps(text),
+}
+
+// Where the packages of the repository are.
+struct Repo {
+    root: text,
+}
+
+// The app package of a case that runs on platforms/sys, with these files added.
+fn Repo.app(files: File[]) -> File[]
+// The same, with an effect package 'dep' whose effect is dep.Dep. 'decls' goes into
+// its effect file and 'c_impl' into its C file. The entry function is
+// 'impl fn app_main(cli: cli.Cli, dep: dep.Dep;) -> i64' on platform 'combo'.
+fn Repo.app_with_effect(decls: text, c_impl: text, files: File[]) -> File[]
+
+// The same as app, for one main file with these declarations and
+// 'fn run(bad: bool) -> text { <body> }'. The program prints the result; with an
+// argument, 'bad' is true.
+fn Repo.program(decls: text, body: text) -> File[]
+// 'template' with every 'key' in it replaced.
+fn fill(template: text, key: text, value: text) -> text
+
+fn rejected(name: text, files: File[], message: text) -> Case
+fn prints(name: text, files: File[], output: text) -> Case
+// Prints 'output', and with an argument 'when_bad'.
+fn prints_both(name: text, files: File[], output: text, when_bad: text) -> Case
+// Prints 'output', and with an argument stops with 'message'.
+fn prints_or_traps(name: text, files: File[], output: text, message: text) -> Case

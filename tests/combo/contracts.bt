@@ -1,0 +1,121 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+struct Expr {
+    label: text,
+    // Uses 'n: i64' and 's: text' ('$N' and '$S'). True for n > 0 and s = "abc".
+    code: text,
+    error: text,
+}
+
+fn exprs() -> Expr[] {
+    let all: mut Expr[] = new [; 18]
+    all.#push(Expr { label: "compare", code: "$N > 0", error: "" })
+    all.#push(Expr { label: "arithmetic", code: "$N * 2 - 1 > 0 && !($N == 0)", error: "" })
+    all.#push(Expr { label: "function", code: "positive($N)", error: "" })
+    all.#push(Expr { label: "method", code: "Cell { v: $N }.positive()", error: "" })
+    all.#push(Expr { label: "or_none", code: "(half($N) or 1) > 0", error: "" })
+    all.#push(Expr { label: "field", code: "Cell { v: $N }.v > 0", error: "" })
+    all.#push(Expr { label: "enum_value", code: "Color.Red == Color.Red && $N > 0", error: "" })
+    all.#push(Expr { label: "to_text", code: "$N.to_text().len() > 0 && $N > 0", error: "" })
+    all.#push(Expr { label: "embed", code: "(embed \"data.txt\" as text).len() > 0 && $N > 0", error: "" })
+    all.#push(Expr { label: "effect_call", code: "cli~>arg_count() >= 0 && $N > 0", error: "contract" })
+    all.#push(Expr { label: "effect_function", code: "count(cli;) >= 0 && $N > 0", error: "contract" })
+    all.#push(Expr { label: "hash_call", code: "bump(#new 1) > 0 && $N > 0", error: "contract" })
+    all.#push(Expr { label: "updating_method", code: "new_cell()->#next() > 0 && $N > 0", error: "contract" })
+    all.#push(Expr { label: "new", code: "*(new 1) > 0 && $N > 0", error: "contract" })
+    all.#push(Expr { label: "sub_slice", code: "Bytes { all: embed \"data.txt\" as u8[] }.all[0:1].len() == 1 && $N > 0", error: "slice sub-slicing is not allowed inside a contract" })
+    all.#push(Expr { label: "interpolation", code: "\"\#{$N}\".len() > 0 && $N > 0", error: "contract" })
+    all.#push(Expr { label: "anonymous_function", code: "(fn(x: i64) -> bool { return x > 0 })($N)", error: "contract" })
+    all.#push(Expr { label: "not_bool", code: "$N", error: "bool" })
+    return all
+}
+
+fn text_exprs() -> Expr[] {
+    let all: mut Expr[] = new [; 7]
+    all.#push(Expr { label: "text_eq", code: "$S.eq(\"abc\")", error: "" })
+    all.#push(Expr { label: "text_byte", code: "$S.len() > 0 && $S.byte(0) == 'a'", error: "" })
+    all.#push(Expr { label: "text_starts_with", code: "$S.starts_with(\"ab\")", error: "" })
+    all.#push(Expr { label: "text_ends_with", code: "$S.ends_with(\"bc\")", error: "" })
+    all.#push(Expr { label: "text_contains", code: "$S.contains(\"b\")", error: "" })
+    all.#push(Expr { label: "text_index_of", code: "($S.index_of(\"b\") or 0) == 1", error: "" })
+    all.#push(Expr { label: "text_sub", code: "$S.len() > 1 && $S[0:1].eq(\"a\")", error: "" })
+    return all
+}
+
+fn decls() -> text {
+    return '''
+        struct Cell { v: i64 }
+        struct Bytes { all: u8[] }
+        enum Color { Red = 1, Green = 2 }
+        fn positive(n: i64) -> bool { return n > 0 }
+        fn Cell.positive() -> bool { return self->v > 0 }
+        fn Cell.#next() -> i64 {
+            self->v = self->v + 1
+            return self->v
+        }
+        fn new_cell() -> mut Cell* { return new Cell { v: 1 } }
+        fn half(n: i64) -> i64 or none {
+            if n % 2 == 1 { return none }
+            return n / 2
+        }
+        fn bump(#p: mut i64*) -> i64 {
+            *p = *p + 1
+            return *p
+        }
+        fn count(cli: cli.Cli;) -> i64 { return cli~>arg_count() }
+
+        '''
+}
+
+struct Clause {
+    label: text,
+    decl: text,
+    message: text,
+    n: text,
+    s: text,
+}
+
+fn clauses() -> Clause[] {
+    let all: mut Clause[] = new [; 3]
+    all.#push(Clause { label: "requires", decl: "fn f(cli: cli.Cli; n: $T) -> $T\n    requires $C\n{\n    let _ = cli~>arg_count()\n    return n\n}\n", message: "requires failed", n: "n", s: "n" })
+    all.#push(Clause { label: "ensures", decl: "fn f(cli: cli.Cli; n: $T) -> $T\n    ensures $C\n{\n    let _ = cli~>arg_count()\n    return n\n}\n", message: "ensures failed", n: "result", s: "result" })
+    all.#push(Clause { label: "where", decl: "type R = $T where $C\nfn f(cli: cli.Cli; n: $T) -> $T {\n    let _ = cli~>arg_count()\n    let r: R = n\n    return r\n}\n", message: "refinement failed", n: "self", s: "self" })
+    return all
+}
+
+fn add_one(repo: cases.Repo, #out: mut case_list.List*, c: Clause, e: Expr, typ: text, good: text, bad: text) {
+    let cond: text = cases.fill(cases.fill(e.code, "$N", c.n), "$S", c.s)
+    let clause: text = cases.fill(cases.fill(c.decl, "$T", typ), "$C", cond)
+    let main: text = "platform sys\n#{decls()}#{clause}\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    let mut n: #{typ} = #{good}\n    if cli~>arg_count() > 0 { n = #{bad} }\n    cli~>println(f(cli; n).to_text())\n    return 0\n}\n"
+    let files: cases.File[] = repo.app(new [cases.File { path: "main.p.bt", content: main }, cases.File { path: "data.txt", content: "data" }])
+    let name: text = "combo:contracts:#{c.label}:#{e.label}"
+    if e.error.is_empty() {
+        out->#push(cases.prints_or_traps(name, files, without_quotes(good), c.message))
+    } else {
+        let mut message: text = e.error
+        if c.label.eq("where") && e.label.eq("effect_call") {
+            // It has no parameters, so an effect has no name there.
+            message = "undefined variable"
+        }
+        out->#push(cases.rejected(name, files, message))
+    }
+}
+
+fn without_quotes(value: text) -> text {
+    if value.starts_with("\"") {
+        return value[1:value.len() - 1]
+    }
+    return value
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+    for c in clauses() {
+        for e in exprs() {
+            add_one(repo, #out, c, e, "i64", "5", "-4")
+        }
+        for e in text_exprs() {
+            add_one(repo, #out, c, e, "text", "\"abc\"", "\"x\"")
+        }
+    }
+}

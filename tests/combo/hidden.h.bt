@@ -1,0 +1,7 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+// What another module may do with a 'sealed' or 'opaque' type: "外部からのフィールド読み
+// 書き・構造体リテラル構築・`inspect()` はコンパイル時エラー", "バリアント構築・`match` /
+// `if let` / `let ... else` 分解・`inspect()`", "値渡し・スライス化・参照外し `*p`".
+fn add(repo: cases.Repo, #out: mut case_list.List*)

@@ -1,0 +1,230 @@
+use batt_lang.lexer
+use batt_lang.token
+use util.list(T = i64) as i64_list
+use util.list(T = text) as text_list
+
+impl fn next_rand(#state: mut i64*) -> i64 {
+    *state = *state * 48271 % 2147483647
+    return *state
+}
+
+impl fn kinds() -> text[] {
+    return new ["rename-use", "rename-decl", "toggle-impl", "drop-fn", "dup-fn", "drop-header-decl", "change-type"]
+}
+
+struct Source {
+    content: text,
+    toks: token.Token[],
+    // Where each line starts in 'content'. Line 1 is the first.
+    lines: i64[],
+}
+
+// A part of the source and what to write there instead.
+struct Edit {
+    start: i64,
+    end: i64,
+    replacement: text,
+}
+
+fn line_starts(content: text) -> i64[] {
+    let mut out: i64_list.List = i64_list.make()
+    out.#push(0)
+    for i, b in content {
+        if b == '\n' {
+            out.#push(i + 1)
+        }
+    }
+    return out.slice()
+}
+
+fn Source.offset(i: i64) -> i64 {
+    let t: token.Token* = &self->toks[i]
+    return self->lines[t->pos.line - 1] + t->pos.col - 1
+}
+
+fn Source.kind(i: i64) -> token.Kind {
+    if i < 0 || i >= self->toks.len() {
+        return token.Kind.Eof
+    }
+    return self->toks[i].kind
+}
+
+// The first token of a declaration: the only ones in column 1, besides closing braces.
+fn Source.is_top(i: i64) -> bool {
+    return self->toks[i].pos.col == 1 && self->kind(i) != token.Kind.RBrace && self->kind(i) != token.Kind.Newline && self->kind(i) != token.Kind.Eof
+}
+
+// Where the declaration that starts at token 'i' ends: after its last line.
+fn Source.end_of_decl(i: i64) -> i64 {
+    let mut last: i64 = self->toks[i].pos.line
+    let mut j: i64 = i + 1
+    while j < self->toks.len() && !self->is_top(j) && self->kind(j) != token.Kind.Eof {
+        if self->kind(j) != token.Kind.Newline {
+            last = self->toks[j].pos.line
+        }
+        j = j + 1
+    }
+    if last < self->lines.len() {
+        return self->lines[last]
+    }
+    return self->content.len()
+}
+
+fn Source.is_function(i: i64) -> bool {
+    if !self->is_top(i) {
+        return false
+    }
+    let mut j: i64 = i
+    if self->kind(j) == token.Kind.Impl { j = j + 1 }
+    if self->kind(j) == token.Kind.Arena { j = j + 1 }
+    return self->kind(j) == token.Kind.Fn
+}
+
+// A name that the declaration around it gives to something.
+fn Source.is_declared(i: i64) -> bool {
+    if self->kind(i) != token.Kind.Ident {
+        return false
+    }
+    match self->kind(i - 1) {
+        token.Kind.Struct | token.Kind.Enum | token.Kind.Type | token.Kind.FnShape | token.Kind.Let | token.Kind.For => { return true }
+        token.Kind.Mut => { return self->kind(i - 2) == token.Kind.Let }
+        token.Kind.Fn => { return self->kind(i + 1) == token.Kind.LParen }
+        token.Kind.Dot => { return self->kind(i - 3) == token.Kind.Fn }
+        token.Kind.Hash => {
+            return self->kind(i + 1) == token.Kind.Colon || self->kind(i - 2) == token.Kind.Dot && self->kind(i - 4) == token.Kind.Fn
+        }
+        // A parameter or a field; in a struct literal it is a use of the field.
+        _ => { return self->kind(i + 1) == token.Kind.Colon }
+    }
+}
+
+fn Source.is_type_name(i: i64) -> bool {
+    if self->kind(i) != token.Kind.Ident {
+        return false
+    }
+    match self->kind(i - 1) {
+        token.Kind.Struct | token.Kind.Enum | token.Kind.Type | token.Kind.FnShape => { return true }
+        _ => { return false }
+    }
+}
+
+// A type written without a module, where one is expected.
+fn Source.is_type_use(i: i64) -> bool {
+    if self->kind(i) != token.Kind.Ident || self->kind(i + 1) == token.Kind.Dot {
+        return false
+    }
+    let mut j: i64 = i - 1
+    if self->kind(j) == token.Kind.Mut { j = j - 1 }
+    if self->kind(j) == token.Kind.Arrow {
+        // 'a->b' is not a type, '-> T' of a signature is.
+        return self->kind(j - 1) == token.Kind.RParen && self->toks[i].pos.col > self->toks[j].pos.col + 2
+    }
+    if self->kind(j) == token.Kind.Assign {
+        return self->kind(j - 2) == token.Kind.Type
+    }
+    if self->kind(j) != token.Kind.Colon {
+        return false
+    }
+    // 'name: Type' and not 'field: value'
+    match self->kind(i + 1) {
+        token.Kind.Star | token.Kind.LBrack | token.Kind.Comma | token.Kind.RParen | token.Kind.RBrace | token.Kind.Newline | token.Kind.Assign => { return true }
+        _ => { return false }
+    }
+}
+
+fn Source.names_where(types_only: bool) -> text[] {
+    let mut out: text_list.List = text_list.make()
+    for i, t in self->toks {
+        if types_only && self->is_type_name(i) || !types_only && self->is_declared(i) {
+            out.#push(t.lit)
+        }
+    }
+    return out.slice()
+}
+
+fn pick(places: i64[], #state: mut i64*) -> i64 or none {
+    if places.is_empty() {
+        return none
+    }
+    return places[next_rand(#state) % places.len()]
+}
+
+// Another of the names than 'old'.
+fn pick_name(names: text[], old: text, #state: mut i64*) -> text or none {
+    let mut others: text_list.List = text_list.make()
+    for n in names {
+        if !n.eq(old) {
+            others.#push(n)
+        }
+    }
+    if others.len() == 0 {
+        return none
+    }
+    let all: text[] = others.slice()
+    return all[next_rand(#state) % all.len()]
+}
+
+fn Source.fits(kind: text, i: i64) -> bool {
+    if kind.eq("rename-use") {
+        return self->kind(i) == token.Kind.Ident && !self->is_declared(i)
+    }
+    if kind.eq("rename-decl") {
+        return self->is_declared(i)
+    }
+    if kind.eq("change-type") {
+        return self->is_type_use(i)
+    }
+    if kind.eq("drop-header-decl") {
+        return self->is_top(i) && self->kind(i) != token.Kind.Platform && self->kind(i) != token.Kind.Use && self->kind(i) != token.Kind.Param
+    }
+    return self->is_function(i)
+}
+
+fn Source.edit_at(kind: text, i: i64, #state: mut i64*) -> Edit or none {
+    let start: i64 = self->offset(i)
+    if kind.eq("toggle-impl") {
+        if self->kind(i) == token.Kind.Impl {
+            return Edit { start: start, end: self->offset(i + 1), replacement: "" }
+        }
+        return Edit { start: start, end: start, replacement: "impl " }
+    }
+    if kind.eq("drop-fn") || kind.eq("drop-header-decl") {
+        return Edit { start: start, end: self->end_of_decl(i), replacement: "" }
+    }
+    if kind.eq("dup-fn") {
+        let end: i64 = self->end_of_decl(i)
+        return Edit { start: end, end: end, replacement: "\n#{self->content[start:end]}" }
+    }
+    let old: text = self->toks[i].lit
+    let name = pick_name(self->names_where(kind.eq("change-type")), old, #state)?
+    return Edit { start: start, end: start + old.len(), replacement: name }
+}
+
+fn first_line(s: text) -> text {
+    return s[0:s.index_byte('\n') or s.len()]
+}
+
+impl fn make(kind: text, path: text, content: text, #state: mut i64*) -> Change or none {
+    if kind.eq("drop-header-decl") && !path.ends_with(".h.bt") && !path.ends_with(".ph.bt") {
+        return none
+    }
+    let lexer.LexResult.Ok(toks) = lexer.lex(path, content) else { return none }
+    let src: Source* = new Source { content: content, toks: toks, lines: line_starts(content) }
+    let mut places: i64_list.List = i64_list.make()
+    for i, _ in toks {
+        if src->fits(kind, i) {
+            places.#push(i)
+        }
+    }
+    let at = pick(places.slice(), #state)?
+    let e = src->edit_at(kind, at, #state)?
+    let line: i64 = toks[at].pos.line
+    let changed: text = "#{content[0:e.start]}#{e.replacement}#{content[e.end:]}"
+    let mut after: text = first_line(changed[src->lines[line - 1]:])
+    if kind.eq("drop-fn") || kind.eq("drop-header-decl") {
+        after = "(removed)"
+    } else if kind.eq("dup-fn") {
+        after = "(written twice)"
+    }
+    return Change { content: changed, line: line, before: first_line(content[src->lines[line - 1]:]), after: after }
+}

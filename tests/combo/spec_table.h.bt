@@ -1,0 +1,6 @@
+use cases
+use util.list(T = text) as text_list
+
+// Checks the names of these cases in the table of docs/spec-tests.md: each one is
+// there, and '(#N)' follows exactly the ones with cases known to fail.
+fn check(table: text, all: cases.Case[], #problems: mut text_list.List*)

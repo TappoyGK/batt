@@ -1,0 +1,125 @@
+use cases
+use tables
+use util.list(T = text) as text_list
+use util.list(T = i64) as i64_list
+
+// '*' in the pattern stands for any text.
+fn matches(pattern: text, name: text) -> bool {
+    let star = pattern.index_byte('*') else {
+        return pattern.eq(name)
+    }
+    if !name.starts_with(pattern[0:star]) {
+        return false
+    }
+    let rest: text = pattern[star + 1:]
+    for start in star..=name.len() {
+        if matches(rest, name[start:]) {
+            return true
+        }
+    }
+    return false
+}
+
+// "a{b,c}d" is abd and acd.
+fn expand(pattern: text, #out: mut text_list.List*) {
+    let open = pattern.index_byte('{') else {
+        out->#push(pattern)
+        return
+    }
+    let close: i64 = pattern.index_byte('}') or pattern.len() - 1
+    let mut start: i64 = open + 1
+    for i in open + 1..=close {
+        if i == close || pattern.byte(i) == ',' {
+            expand("#{pattern[0:open]}#{pattern[start:i]}#{pattern[close + 1:]}", #out)
+            start = i + 1
+        }
+    }
+}
+
+// The number in " (#123)" at the start of 's', or 0.
+fn mark_at(s: text) -> i64 {
+    if !s.starts_with(" (#") {
+        return 0
+    }
+    let mut n: i64 = 0
+    for b in s[3:] {
+        if b < '0' || b > '9' {
+            return n
+        }
+        n = n * 10 + (b.to_i64() - '0'.to_i64())
+    }
+    return n
+}
+
+fn has(xs: i64[], n: i64) -> bool {
+    for x in xs {
+        if x == n {
+            return true
+        }
+    }
+    return false
+}
+
+// 'issues' has the issue of each case, or 0.
+fn check_name(place: text, name: text, mark: i64, all: cases.Case[], issues: i64[], #problems: mut text_list.List*) {
+    let mut patterns: mut text_list.List* = new text_list.make()
+    expand(name, #patterns)
+    let mut found: i64_list.List = i64_list.make()
+    for p in patterns->slice() {
+        let mut count: i64 = 0
+        for i, c in all {
+            if matches(p, c.name) {
+                count = count + 1
+                if issues[i] != 0 && !has(found.slice(), issues[i]) {
+                    found.#push(issues[i])
+                }
+            }
+        }
+        if count == 0 {
+            problems->#push("#{place}: #{p} matches no test")
+        }
+    }
+    for issue in found.slice() {
+        if mark != issue {
+            problems->#push("#{place}: #{name} has known tests (\##{issue}) but no mark")
+        }
+    }
+    if mark != 0 && !has(found.slice(), mark) {
+        problems->#push("#{place}: #{name} is marked (\##{mark}) but no known test matches")
+    }
+}
+
+fn check_row(place: text, row: text, all: cases.Case[], issues: i64[], #problems: mut text_list.List*) {
+    let mut rest: text = row
+    while rest.contains("`combo:") {
+        let start: i64 = (rest.index_of("`combo:") or 0) + 1
+        rest = rest[start:]
+        let end: i64 = rest.index_byte('`') or rest.len() - 1
+        check_name(place, rest[0:end], mark_at(rest[end + 1:]), all, issues, #problems)
+        rest = rest[end + 1:]
+    }
+}
+
+impl fn check(table: text, all: cases.Case[], #problems: mut text_list.List*) {
+    let mut issues: i64_list.List = i64_list.make()
+    for c in all {
+        if let k = tables.known_failure(c.name) {
+            issues.#push(k.issue)
+        } else {
+            issues.#push(0)
+        }
+    }
+    let by_case: i64[] = issues.slice()
+    let mut line: i64 = 1
+    let mut start: i64 = 0
+    for i, b in table {
+        if b == '\n' {
+            let row: text = table[start:i]
+            if row.starts_with("| ") {
+                check_row("docs/spec-tests.md:#{line}", row, all, by_case, #problems)
+            }
+            line = line + 1
+            start = i + 1
+        }
+    }
+}

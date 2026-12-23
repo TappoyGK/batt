@@ -104,7 +104,7 @@ impl fn run_sec1_to_4(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner
     ctx->#assert_ok_contains(cli; "emit platform package header", plat_hdr, "batt_app_main")
 
     let eff_hdr: proc.ProcOutput = ctx->run_batt(proc; new ["emit", sb.path_join(ctx->root, "effects/cli")])
-    ctx->#assert_ok_contains(cli; "emit effect package header (op)", eff_hdr, "batt_cli_Cli_println")
+    ctx->#assert_ok_contains(cli; "emit effect package header (op)", eff_hdr, "void batt_cli_Cli_println(batt_arena *arena, batt_cli_Cli *self, batt_text line);")
     ctx->#assert_ok_contains(cli; "emit effect package header (extern C)", eff_hdr, "batt_cli_create")
 
     // Cyclic package dependency error

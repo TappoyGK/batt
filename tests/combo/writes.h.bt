@@ -1,0 +1,6 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+// What may be written: "`AssignTarget` は更新可能な左辺値でなければならない" for every way to
+// reach a value, and what a read-only way gives for 'mut' references behind it.
+fn add(repo: cases.Repo, #out: mut case_list.List*)

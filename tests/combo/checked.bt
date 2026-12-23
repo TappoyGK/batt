@@ -1,0 +1,65 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+struct Base {
+    label: text,
+    typ: text,
+    decl: text,
+    good: text,
+    bad: text,
+}
+
+fn bases() -> Base[] {
+    let all: mut Base[] = new [; 4]
+    all.#push(Base { label: "i64", typ: "i64", decl: "type R = i64 where self > 0\n", good: "5", bad: "-5" })
+    all.#push(Base { label: "u8", typ: "u8", decl: "type R = u8 where self > 9\n", good: "50", bad: "5" })
+    all.#push(Base { label: "struct", typ: "Pair", decl: "struct Pair { a: i64 }\ntype R = Pair where self.a > 0\n", good: "Pair { a: 5 }", bad: "Pair { a: 0 }" })
+    all.#push(Base { label: "refined", typ: "Small", decl: "type Small = i64 where self < 10\ntype R = Small where self > 0\n", good: "5", bad: "-5" })
+    return all
+}
+
+struct Place {
+    label: text,
+    decls: text,
+    // Puts the value 'b' of the base into the place.
+    code: text,
+}
+
+fn places() -> Place[] {
+    let all: mut Place[] = new [; 24]
+    all.#push(Place { label: "let", decls: "", code: "let r: R = b" })
+    all.#push(Place { label: "let_mut", decls: "", code: "let mut r: R = b\n    r = b" })
+    all.#push(Place { label: "assign", decls: "", code: "let mut r: R = good()\n    r = b" })
+    all.#push(Place { label: "assign_field", decls: "struct S { r: R }\n", code: "let mut s = S { r: good() }\n    s.r = b" })
+    all.#push(Place { label: "assign_arrow", decls: "struct S { r: R }\n", code: "let s: mut S* = new S { r: good() }\n    s->r = b" })
+    all.#push(Place { label: "assign_elem", decls: "", code: "let rs: mut R[] = new [good()]\n    rs[0] = b" })
+    all.#push(Place { label: "assign_deref", decls: "", code: "let p: mut R* = new good()\n    *p = b" })
+    all.#push(Place { label: "field_init", decls: "struct S { r: R }\n", code: "let s = S { r: b }" })
+    all.#push(Place { label: "argument", decls: "fn take(r: R) {}\n", code: "take(b)" })
+    all.#push(Place { label: "return", decls: "fn give(b: $B) -> R { return b }\n", code: "let _ = give(b)" })
+    all.#push(Place { label: "return_or_none", decls: "fn give(b: $B) -> R or none { return b }\n", code: "if let _ = give(b) {}" })
+    all.#push(Place { label: "return_in_arena", decls: "arena fn give(b: $B) -> R { return b }\n", code: "let _ = give(b)" })
+    all.#push(Place { label: "payload", decls: "enum E { Some(R), None }\n", code: "let e = E.Some(b)" })
+    all.#push(Place { label: "new_value", decls: "", code: "let p: R* = new b" })
+    all.#push(Place { label: "new_elem", decls: "", code: "let rs: R[] = new [good(), b]" })
+    all.#push(Place { label: "new_fill", decls: "", code: "let rs: R[] = new [b; 2]" })
+    all.#push(Place { label: "push", decls: "", code: "let rs: mut R[] = new [; 2]\n    rs.#push(b)" })
+    all.#push(Place { label: "method_argument", decls: "struct S { n: i64 }\nfn S.take(r: R) {}\n", code: "S { n: 1 }.take(b)" })
+    all.#push(Place { label: "fn_value_argument", decls: "fnshape F(r: R)\nfn take(r: R) {}\n", code: "let f: F = take\n    f(b)" })
+    all.#push(Place { label: "fn_value_return", decls: "fnshape F(b: $B) -> R\n", code: "let f: F = fn(b: $B) -> R { return b }\n    let _ = f(b)" })
+    all.#push(Place { label: "or_value", decls: "fn no() -> R or none { return none }\n", code: "let r: R = no() or b" })
+    all.#push(Place { label: "let_else", decls: "fn some(b: $B) -> $B or none { return b }\n", code: "let r: R = some(b) else { return \"none\" }" })
+    all.#push(Place { label: "question", decls: "fn some(b: $B) -> $B or none { return b }\nfn give(b: $B) -> R or none {\n    let r: R = some(b)?\n    return r\n}\n", code: "if let _ = give(b) {}" })
+    all.#push(Place { label: "refined_to_refined", decls: "type Any = $B where true\n", code: "let any: Any = b\n    let r: R = any" })
+    return all
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+    for b in bases() {
+        for p in places() {
+            let decls: text = "#{b.decl}fn good() -> R { return #{b.good} }\n#{cases.fill(p.decls, "$B", b.typ)}"
+            let body: text = "let mut b: #{b.typ} = #{b.good}\n    if bad { b = #{b.bad} }\n    #{cases.fill(p.code, "$B", b.typ)}\n    return \"ok\""
+            out->#push(cases.prints_or_traps("combo:checked:#{p.label}:#{b.label}", repo.program(decls, body), "ok", "refinement"))
+        }
+    }
+}

@@ -10,7 +10,7 @@ EFFECT_SRCS := effects/cli/impl/cli.c effects/fs/impl/fs.c effects/proc/impl/pro
 BOOTSTRAP_SRCS := $(wildcard bootstrap/*.c)
 BOOTSTRAP_HDRS := $(wildcard bootstrap/*.h bootstrap/embeds/*)
 
-.PHONY: all bootstrap selfhost test lint loc update-bootstrap clean
+.PHONY: all bootstrap selfhost test test-combo test-rewrite lint loc update-bootstrap clean
 
 all: $(BATT)
 
@@ -40,8 +40,19 @@ selfhost: $(BATT)
 	@echo "SELF-HOST FIXED POINT OK"
 
 # Run full batt-native test suite (includes 3-stage self-host fixed-point check)
+# and the two below
 test: $(BATT)
 	$(BATT) run tests/e2e -- $(BATT)
+	$(BATT) run tests/combo -- $(BATT)
+	$(BATT) run tests/rewrite -- $(BATT)
+
+# Every combination of what the specification names together, one small program each
+test-combo: $(BATT)
+	$(BATT) run tests/combo -- $(BATT)
+
+# Correct programs with one place changed: the compiler has to stay well-behaved
+test-rewrite: $(BATT)
+	$(BATT) run tests/rewrite -- $(BATT)
 
 # Run C23 linters (clang-tidy + cppcheck) on bootstrap/, effects/, and platforms/sys/impl/sys.c
 JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
@@ -64,4 +75,4 @@ update-bootstrap: $(BATT)
 	@echo "Updated bootstrap/ split C23 sources"
 
 clean:
-	rm -rf $(BUILD_DIR)/batt $(BUILD_DIR)/batt_stage0 $(BUILD_DIR)/batt_s1 $(BUILD_DIR)/batt_s2 $(BUILD_DIR)/batt_s3 $(BUILD_DIR)/s1 $(BUILD_DIR)/s2 $(BUILD_DIR)/s3 $(BUILD_DIR)/s1.* $(BUILD_DIR)/s2.* $(BUILD_DIR)/s3.* $(BUILD_DIR)/e2e_work_*
+	rm -rf $(BUILD_DIR)/batt $(BUILD_DIR)/batt_stage0 $(BUILD_DIR)/batt_s1 $(BUILD_DIR)/batt_s2 $(BUILD_DIR)/batt_s3 $(BUILD_DIR)/s1 $(BUILD_DIR)/s2 $(BUILD_DIR)/s3 $(BUILD_DIR)/s1.* $(BUILD_DIR)/s2.* $(BUILD_DIR)/s3.* $(BUILD_DIR)/e2e_work_* $(BUILD_DIR)/combo_work_* $(BUILD_DIR)/rewrite_work_*

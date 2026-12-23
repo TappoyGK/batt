@@ -1,0 +1,120 @@
+platform sys
+use cases
+use util.strbuf as sb
+use util.list(T = text) as text_list
+use util.list(T = i64) as i64_list
+
+impl fn Share.has(i: i64) -> bool {
+    return (i + i / self->count) % self->count == self->index
+}
+
+impl fn Tally.to_text() -> text {
+    if self->known == 0 {
+        return "#{self->passed} passed, #{self->failed} failed"
+    }
+    return "#{self->passed} passed, #{self->failed} failed, #{self->known} known"
+}
+
+fn parse_i64(s: text) -> i64 {
+    let mut n: i64 = 0
+    for b in s {
+        n = n * 10 + (b.to_i64() - '0'.to_i64())
+    }
+    return n
+}
+
+fn trim_end(s: text) -> text {
+    if s.ends_with("\n") {
+        return s[0:s.len() - 1]
+    }
+    return s
+}
+
+// The three numbers of the last line, 'tally <passed> <failed> <known>'.
+fn parse_tally(line: text) -> Tally or none {
+    if !line.starts_with("tally ") {
+        return none
+    }
+    let mut rest: text = line[6:]
+    let first = rest.index_byte(' ')?
+    let passed: i64 = parse_i64(rest[0:first])
+    rest = rest[first + 1:]
+    let second = rest.index_byte(' ')?
+    return Tally { passed: passed, failed: parse_i64(rest[0:second]), known: parse_i64(rest[second + 1:]) }
+}
+
+impl fn worker_share(cli: cli.Cli;) -> Share or none {
+    if cli~>arg_count() < 3 || !cli~>arg(0).eq("--worker") {
+        return none
+    }
+    return Share { index: parse_i64(cli~>arg(1)), count: parse_i64(cli~>arg(2)) }
+}
+
+impl fn finish(cli: cli.Cli; tally: Tally) {
+    cli~>println("tally #{tally.passed} #{tally.failed} #{tally.known}")
+}
+
+impl fn run(cli: cli.Cli, proc: proc.Proc; args: text[], work: text) -> Tally {
+    let count: i64 = proc~>cpu_count()
+    let cache: text[] = new ["BATT_CACHE_DIR=#{work}/cache"]
+    let mut handles: i64_list.List = i64_list.make()
+    for i in 0..<count {
+        let mut argv: text_list.List = text_list.make()
+        argv.#push(cli~>program_name())
+        argv.#push("--worker")
+        argv.#push(sb.i64_to_text(i))
+        argv.#push(sb.i64_to_text(count))
+        for a in args {
+            argv.#push(a)
+        }
+        handles.#push(proc~>spawn_env(argv.slice(), cache))
+    }
+    let mut total: Tally = Tally { passed: 0, failed: 0, known: 0 }
+    for h in handles.slice() {
+        if h < 0 {
+            cli~>eprintln("  FAIL: a worker did not start")
+            total.failed = total.failed + 1
+            continue
+        }
+        let res: proc.ProcOutput = proc~>wait(h)
+        let out: text = trim_end(res.out)
+        let last: i64 = (out.last_index_byte('\n') or -1) + 1
+        cli~>print(out[0:last])
+        cli~>eprint(res.err)
+        if let t = parse_tally(out[last:]) {
+            total = Tally { passed: total.passed + t.passed, failed: total.failed + t.failed, known: total.known + t.known }
+        } else {
+            cli~>eprintln("  FAIL: a worker stopped early (exit #{res.exit_code})")
+            total.failed = total.failed + 1
+        }
+    }
+    return total
+}
+
+impl fn make_work_dir(fs: fs.Fs, proc: proc.Proc; root: text, name: text) -> text or none {
+    let work: text = sb.path_join(root, "tmp/#{name}_work_#{proc~>pid()}")
+    let _ = fs~>remove_all(work)
+    if fs~>mkdir_all(work) != fs.IoStatus.Ok {
+        return none
+    }
+    return work
+}
+
+impl fn close_work_dir(cli: cli.Cli, fs: fs.Fs; work: text, tally: Tally) {
+    if tally.failed > 0 {
+        cli~>println("The programs are in #{work}")
+        return
+    }
+    let _ = fs~>remove_all(work)
+}
+
+impl fn write_files(fs: fs.Fs; dir: text, files: cases.File[]) -> bool {
+    for f in files {
+        let path: text = sb.path_join(dir, f.path)
+        let _ = fs~>mkdir_all(sb.path_dir(path))
+        if fs~>write_file(path, f.content) != fs.IoStatus.Ok {
+            return false
+        }
+    }
+    return true
+}
