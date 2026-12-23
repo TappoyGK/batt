@@ -65,6 +65,7 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
     out->#push(cases.rejected("combo:whole:operation_of_an_undefined_type", repo.app_with_effect("fn Nope~>f()", "", plain), "operation declared on undefined type 'Nope'"))
     out->#push(cases.prints("combo:whole:operation_named_as_a_type", repo.app_with_effect("struct x { a: i64 }\nenum E { x, y }\nfn Dep~>x()", "void batt_dep_Dep_x(batt_arena *, batt_dep_Dep *) {\n}\n", plain), "a"))
     out->#push(cases.prints("combo:whole:extern_c_digit_separator", repo.app_with_effect("extern C {\n    enum { BATT_DEP_LIMIT = 10'000 };\n}", "", plain), "a"))
+    out->#push(cases.prints("combo:whole:extern_c_numbers_and_chars", repo.app_with_effect("extern C {\n    enum { BATT_DEP_A = 0x1'F + '{', BATT_DEP_B = u8'}' + 1'0, BATT_DEP_C = '\\'' + (int)1.5e+1 };\n    enum { BATT_DEP_D = 1'000, BATT_DEP_E = '}' };\n}", "", plain), "a"))
     out->#push(cases.prints("combo:whole:extern_c_digit_separators_before_brace", repo.app_with_effect("extern C {\n    static const int batt_dep_a = 10'000;\n    enum { BATT_DEP_B = 20'000 };\n}", "", plain), "a"))
     out->#push(cases.prints("combo:whole:extern_c_brace_in_char", repo.app_with_effect("extern C {\n    enum { BATT_DEP_Q = '}' };\n}", "", plain), "a"))
     out->#push(cases.prints("combo:whole:extern_c_brace_in_comment", repo.app_with_effect("extern C {\n    /* don't count this } */\n    enum { BATT_DEP_LIMIT = 10000 };\n}", "", plain), "a"))

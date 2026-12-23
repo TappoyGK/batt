@@ -52,6 +52,8 @@ static batt_m_batt_lang__lexer_IndentScanRes batt_m_batt_lang__lexer_fn_find_mul
 static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_raw_multiline(batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t start_line, batt_m_util__diag_Pos tok_pos);
 static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_multiline_part(batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t start_line, int64_t start_col, batt_m_util__diag_Pos tok_pos, batt_text indent_prefix, bool init_at_line_start, bool init_has_prev_line);
 static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_string_part(batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t line, int64_t start_col, batt_m_util__diag_Pos tok_pos);
+static bool batt_m_batt_lang__lexer_fn_starts_c_number(batt_arena *arena, batt_text src, int64_t i);
+static int64_t batt_m_batt_lang__lexer_fn_c_word_end(batt_arena *arena, batt_text src, int64_t i);
 
 #ifdef BATT_NO_CONTRACTS
 static inline int64_t _batt_call_fn_batt_m_batt_lang__lexer_fn_utf8_seq_len(batt_arena *arena, batt_text s, int64_t i, const char *, int) {
@@ -176,6 +178,28 @@ static inline batt_m_batt_lang__lexer_StrScanRes _batt_call_fn_batt_m_batt_lang_
     _BATT_CONTRACT_AT((line >= INT64_C(1)), "requires failed: scan_string_part", _batt_file, _batt_line);
     _BATT_CONTRACT_AT((start_col >= INT64_C(1)), "requires failed: scan_string_part", _batt_file, _batt_line);
     return batt_m_batt_lang__lexer_fn_scan_string_part(arena, filename, src, start_i, line, start_col, tok_pos);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline bool _batt_call_fn_batt_m_batt_lang__lexer_fn_starts_c_number(batt_arena *arena, batt_text src, int64_t i, const char *, int) {
+    return batt_m_batt_lang__lexer_fn_starts_c_number(arena, src, i);
+}
+#else
+static inline bool _batt_call_fn_batt_m_batt_lang__lexer_fn_starts_c_number(batt_arena *arena, batt_text src, int64_t i, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(((i >= INT64_C(0)) && (i < batt_text_len(src))), "requires failed: starts_c_number", _batt_file, _batt_line);
+    return batt_m_batt_lang__lexer_fn_starts_c_number(arena, src, i);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline int64_t _batt_call_fn_batt_m_batt_lang__lexer_fn_c_word_end(batt_arena *arena, batt_text src, int64_t i, const char *, int) {
+    return batt_m_batt_lang__lexer_fn_c_word_end(arena, src, i);
+}
+#else
+static inline int64_t _batt_call_fn_batt_m_batt_lang__lexer_fn_c_word_end(batt_arena *arena, batt_text src, int64_t i, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(((i >= INT64_C(0)) && (i < batt_text_len(src))), "requires failed: c_word_end", _batt_file, _batt_line);
+    return batt_m_batt_lang__lexer_fn_c_word_end(arena, src, i);
 }
 #endif
 
@@ -315,6 +339,10 @@ batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_lex(batt_arena *arena,
                                     j = batt_add_i64(j, INT64_C(1));
                                     jcol = batt_add_i64(jcol, INT64_C(1));
                                 }
+                            } else if (batt_m_batt_lang__lexer_fn_is_letter(arena, c) || _batt_call_fn_batt_m_batt_lang__lexer_fn_starts_c_number(arena, src, j, __FILE__, __LINE__)) {
+                                int64_t end = _batt_call_fn_batt_m_batt_lang__lexer_fn_c_word_end(arena, src, j, __FILE__, __LINE__);
+                                jcol = batt_add_i64(jcol, (batt_sub_i64(end, j)));
+                                j = end;
                             } else if (c == (uint8_t)123) {
                                 depth = batt_add_i64(depth, INT64_C(1));
                                 j = batt_add_i64(j, INT64_C(1));
@@ -1550,4 +1578,34 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_string
         .next_col = col,
         .err = batt_m_util__diag_make(arena, tok_pos, BATT_TEXT("unterminated string literal")),
     };
+}
+
+static bool batt_m_batt_lang__lexer_fn_starts_c_number(batt_arena *arena, batt_text src, int64_t i) {
+    if (batt_text_byte(src, i) == (uint8_t)46) {
+        return ((batt_add_i64(i, INT64_C(1)) < batt_text_len(src)) && batt_m_batt_lang__lexer_fn_is_digit(arena, batt_text_byte(src, batt_add_i64(i, INT64_C(1)))));
+    }
+    return batt_m_batt_lang__lexer_fn_is_digit(arena, batt_text_byte(src, i));
+}
+
+static int64_t batt_m_batt_lang__lexer_fn_c_word_end(batt_arena *arena, batt_text src, int64_t i) {
+    int64_t n = batt_text_len(src);
+    bool is_number = !batt_m_batt_lang__lexer_fn_is_letter(arena, batt_text_byte(src, i));
+    int64_t j = batt_add_i64(i, INT64_C(1));
+    while (j < n) {
+        uint8_t c = batt_text_byte(src, j);
+        uint8_t prev = batt_text_byte(src, batt_sub_i64(j, INT64_C(1)));
+        bool more = ((batt_add_i64(j, INT64_C(1)) < n) && (batt_m_batt_lang__lexer_fn_is_letter(arena, batt_text_byte(src, batt_add_i64(j, INT64_C(1)))) || batt_m_batt_lang__lexer_fn_is_digit(arena, batt_text_byte(src, batt_add_i64(j, INT64_C(1))))));
+        bool signed_ = (((c == (uint8_t)43) || (c == (uint8_t)45)) && ((((prev == (uint8_t)101) || (prev == (uint8_t)69)) || (prev == (uint8_t)112)) || (prev == (uint8_t)80)));
+        if ((!batt_m_batt_lang__lexer_fn_is_letter(arena, c) && !batt_m_batt_lang__lexer_fn_is_digit(arena, c)) && !(is_number && (((c == (uint8_t)46) || signed_) || ((c == (uint8_t)39) && more)))) {
+            break;
+        }
+        j = batt_add_i64(j, INT64_C(1));
+    }
+    {
+        int64_t _batt_result = j;
+#ifndef BATT_NO_CONTRACTS
+        _BATT_CONTRACT((_batt_result > i), "ensures failed: c_word_end");
+#endif
+        return _batt_result;
+    }
 }

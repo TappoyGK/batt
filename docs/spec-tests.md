@@ -323,7 +323,7 @@
 | ファイルの種類 | プラットフォーム対応ファイル: `platform <name>` 節が必須であり… | できない | 2 | `combo:rules:entry_without_platform`<br>parser.test.bt `parser: file kind, platform, header, effect, and syntax errors` |
 | ファイルの種類 | アプリのエントリポイントは `.p.bt` でなければならない | できない | 1 | tests/e2e `the entry file is a .p.bt file` |
 | ファイルの種類 | エフェクト定義ファイル: `effect`・補助型・操作・`extern C` | できる | 7 | `combo:file_kinds:*:effect`<br>tests/e2e `emit effect package header (extern C)` |
-| ファイルの種類 | `extern C { ... }` のブロックは、対応する `}` で終わる | できる・できない | 5 | `combo:whole:{extern_c_brace_in_char,extern_c_brace_in_comment,extern_c_unterminated}`<br>`combo:whole:{extern_c_digit_separator,extern_c_digit_separators_before_brace}` (#124) |
+| ファイルの種類 | `extern C { ... }` のブロックは、対応する `}` で終わる | できる・できない | 6 | `combo:whole:{extern_c_brace_in_char,extern_c_brace_in_comment,extern_c_unterminated}`<br>`combo:whole:{extern_c_digit_separator,extern_c_digit_separators_before_brace,extern_c_numbers_and_chars}` |
 | ファイルの種類 | C 実装操作は `effect` 型にのみ宣言できる | できない | 1 | `combo:whole:operation_of_a_struct` |
 | ファイルの種類 | プラットフォーム定義ファイル: `use` して `entry fn` のみを宣言する | できない | 1 | `combo:file_kinds:*:platform` |
 | パッケージとモジュール | 依存パッケージは `[dependencies.<name>]` で宣言し… | できる・できない | 3 | loader.test.bt `loader: cyclic module, undeclared dep, and param module errors`<br>tests/e2e `external lib pkg use pkg.mod`<br>loader.test.bt `declared_dep_not_loaded` |
