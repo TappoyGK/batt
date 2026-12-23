@@ -1,13 +1,13 @@
 # 仕様の文とテスト
 
-`docs/spec.md` の文のうち、動きを決めるもの（できる）と、禁じるもの（できない）を並べ、それを確かめるテストを示す。仕様を変える PR では、この表も直す。
+[spec.md](spec.md) の各文のうち、振る舞いを定めるもの（できる）と禁止するもの（できない）を一覧にし、対応するテストを示す。仕様を変更する PR ではこの表も更新する。
 
-- 「数」は、その文が挙げているものの数である。すべてにテストがあるときだけ、テストの名前を書く。1 つでも欠けていれば「なし」と書く。
-- `combo:` で始まる名前は、`tests/combo` のテストである。`*` はその位置のすべての選択肢を、`{a,b}` は a と b を表す。
-- `checker.test.bt`・`parser.test.bt`・`loader.test.bt` は、`modules/batt_lang` にある。
-- 「(#番号)」は、いまは動かない組み合わせがあり、そのイシューで直すことを表す。
+- 「数」はその文が定める項目数である。すべての項目にテストがある場合のみテスト名を記載し、1 つでも欠けていれば「なし」とする。
+- `combo:` で始まる名前は `tests/combo` のテストである。`*` はその位置のすべての選択肢を、`{a,b}` は `a` と `b` を表す。
+- `checker.test.bt`・`parser.test.bt`・`loader.test.bt` は `modules/batt_lang/` 配下にある。
+- `(#番号)` は、未修正の失敗ケースがあり該当イシューで修正予定であることを示す。
 
-文は 369 行あり、「なし」は 2 行である。
+全 369 行のうち「なし」は 2 行である。
 
 | 節 | 文 | 種類 | 数 | テスト |
 | --- | --- | --- | --- | --- |
@@ -65,11 +65,11 @@
 | 構造体型・列挙型 | 整数値指定を持つバリアントと持たないバリアントを混在させることはできない | できない | 2 | `combo:rules:mixed_variants`<br>`combo:rules:mixed_payload_and_value` |
 | 精緻型 | 精緻型の値は、その基底型と同じ演算や操作にそのまま使用できる | できる | 2 | `combo:operators:*:refined`<br>`combo:patterns:*:*:refined:*` (#115) |
 | 精緻型 | 値が精緻型を期待する位置へ渡されるとき…検査する | できない | 5 | `combo:checked:*` (#112)<br>`combo:refined:*` (#113) |
-| 精緻型 | プラットフォームから精緻型の値を受け取るとき（操作の戻り値、および入口関数の実引数）も…検査する | できない | 2 | `combo:whole:operation_refined_result`<br>`combo:whole:entry_refined_parameter` |
-| 精緻型 | 入口関数以外の仮引数として精緻型の値を受け取るとき…仮定する（渡す側の位置で検査している） | できる | 1 | `combo:checked:argument:*` |
+| 精緻型 | プラットフォームから精緻型の値を受け取るとき（操作の戻り値および入口関数の実引数）も…検査する | できない | 2 | `combo:whole:operation_refined_result`<br>`combo:whole:entry_refined_parameter` |
+| 精緻型 | 入口関数以外の仮引数として精緻型の値を受け取るとき…仮定する（呼び出し側で検査済みであるため） | できる | 1 | `combo:checked:argument:*` |
 | 関数型 | …の間では、構造的互換によって相互に代入・受け渡しできる | できる・できない | 5 | `combo:conversions:fnshape:*`<br>`combo:rules:fnshape_effect_differs`<br>`combo:rules:fnshape_or_none_differs`<br>checker.test.bt `fnshape_sig_mismatch`<br>`combo:rules:fnshape_effect_type_differs`<br>`combo:rules:fnshape_from_module`<br>`combo:rules:anon_fn_in_place` |
 | 関数型 | 仮引数名の違いは問わない | できる | 1 | `combo:rules:fnshape_names_differ` |
-| 関数型 | エフェクト仮引数を持つ関数型は、プラットフォーム宣言を持つファイルでのみ…宣言、名前での参照、呼び出しができる。純粋なパラメータ付きモジュールへ、型引数として渡すことはできる | できる・できない | 3 | `combo:rules:effect_fnshape_in_pure_header`<br>`combo:rules:effect_fnshape_in_pure_source`<br>`combo:whole:effect_function_in_pure_container` |
+| 関数型 | エフェクト仮引数を持つ関数型は、プラットフォーム宣言を持つファイルでのみ宣言・名前参照・呼び出しができる。純粋なパラメータ付きモジュールへ型引数として渡すことはできる | できる・できない | 3 | `combo:rules:effect_fnshape_in_pure_header`<br>`combo:rules:effect_fnshape_in_pure_source`<br>`combo:whole:effect_function_in_pure_container` |
 | 関数型 | `arena fn` から返すときもコピーしない | できる | 1 | `combo:rules:fn_value_from_arena_fn` |
 | 関数型 | （関数値の）`.inspect()` は `"<fn>"` を返す | できる | 1 | `combo:rules:inspect_values` |
 | ポインタ型・スライス型 | `T*`: 参照先の更新（`*p = ...` や `p->#op(...)`）はできない | できない | 2 | `combo:writes:ptr:*`<br>`combo:writes:deref:*` (#116) |
@@ -319,7 +319,7 @@
 | `match`・呼び出し文・`return` | 戻り値のある関数の本体は終了文で終わらなければならない | できない | 5 | `combo:rules:no_return_at_end`<br>`combo:rules:no_return_in_else`<br>`combo:rules:no_return_after_if`<br>`combo:rules:no_return_in_arm`<br>`combo:rules:no_return_after_while` |
 | ファイルの種類 | 純粋ファイル: `platform` 節を記述できない | できない | 2 | parser.test.bt `parser: file kind, platform, header, effect, and syntax errors` |
 | ファイルの種類 | 純粋ファイル: プラットフォーム・エフェクトの型を一切参照できない | できない | 1 | `combo:rules:platform_type_in_pure_module` |
-| ファイルの種類 | 純粋ファイル: `use` できるのは純粋モジュールだけである | できない | 2 | `combo:rules:platform_module_in_pure_{header,source}` (#125) |
+| ファイルの種類 | 純粋ファイル: `use` できるのは純粋モジュールのみである | できない | 2 | `combo:rules:platform_module_in_pure_{header,source}` (#125) |
 | ファイルの種類 | プラットフォーム対応ファイル: `platform <name>` 節が必須であり… | できない | 2 | `combo:rules:entry_without_platform`<br>parser.test.bt `parser: file kind, platform, header, effect, and syntax errors` |
 | ファイルの種類 | アプリのエントリポイントは `.p.bt` でなければならない | できない | 1 | tests/e2e `the entry file is a .p.bt file` |
 | ファイルの種類 | エフェクト定義ファイル: `effect`・補助型・操作・`extern C` | できる | 7 | `combo:file_kinds:*:effect`<br>tests/e2e `emit effect package header (extern C)` |
@@ -329,11 +329,11 @@
 | パッケージとモジュール | 依存パッケージは `[dependencies.<name>]` で宣言し… | できる・できない | 3 | loader.test.bt `loader: cyclic module, undeclared dep, and param module errors`<br>tests/e2e `external lib pkg use pkg.mod`<br>loader.test.bt `declared_dep_not_loaded` |
 | パッケージとモジュール | （`[package]`）`name`・`version`・`kind` は必須であり、`kind` は 4 つのいずれか | できない | 4 | `combo:manifest:package_without_{name,version,kind}`<br>`combo:manifest:package_other_kind` |
 | パッケージとモジュール | （`[app]`）`entry`・`platform` は必須である | できない | 2 | `combo:manifest:app_without_{entry,platform}` |
-| パッケージとモジュール | （`[platform]`）`def`・`impl`・`mock` の決まり | できない | 4 | `combo:manifest:platform_without_def`<br>`combo:manifest:platform_def_of_another_kind`<br>`combo:manifest:platform_without_impl`<br>`combo:manifest:platform_with_empty_impl`<br>`combo:manifest:platform_mock_not_an_array` |
-| パッケージとモジュール | （`[effect]`）`def`・`impl`・`mock` の決まり | できない | 4 | `combo:manifest:effect_without_def`<br>`combo:manifest:effect_def_of_another_kind`<br>`combo:manifest:effect_without_impl`<br>`combo:manifest:effect_mock_not_an_array` |
-| パッケージとモジュール | （`[dependencies.<name>]`）名前は空にできない。書けるキーは `path` だけ | できない | 2 | `combo:manifest:dependency_without_name`<br>`combo:manifest:dependency_unknown_key` |
+| パッケージとモジュール | （`[platform]`）`def`・`impl`・`mock` の規則 | できない | 4 | `combo:manifest:platform_without_def`<br>`combo:manifest:platform_def_of_another_kind`<br>`combo:manifest:platform_without_impl`<br>`combo:manifest:platform_with_empty_impl`<br>`combo:manifest:platform_mock_not_an_array` |
+| パッケージとモジュール | （`[effect]`）`def`・`impl`・`mock` の規則 | できない | 4 | `combo:manifest:effect_without_def`<br>`combo:manifest:effect_def_of_another_kind`<br>`combo:manifest:effect_without_impl`<br>`combo:manifest:effect_mock_not_an_array` |
+| パッケージとモジュール | （`[dependencies.<name>]`）`<name>` は空にできない。指定できるキーは `path` のみ | できない | 2 | `combo:manifest:dependency_without_name`<br>`combo:manifest:dependency_unknown_key` |
 | パッケージとモジュール | （`[build]`・`[build.<os>]`）値は文字列の配列でなければならない | できない | 1 | `combo:manifest:build_not_an_array` |
-| パッケージとモジュール | どのセクションでも、知らないキーを書くとコンパイル時エラーである | できない | 7 | `combo:manifest:{build,build_os,package,app,platform,effect,dependency}_unknown_key` |
+| パッケージとモジュール | いずれのセクションでも、未知のキーを記述するとコンパイル時エラーである | できない | 7 | `combo:manifest:{build,build_os,package,app,platform,effect,dependency}_unknown_key` |
 | パッケージとモジュール | `a.h.bt` と `a.ph.bt` の両方を置くことはできない | できない | 1 | tests/e2e `conflicting h.bt and ph.bt error` |
 | パッケージとモジュール | ヘッダに宣言されたもののみが外部モジュールから参照できる | できない | 6 | `combo:rules:module_private_function`<br>`combo:rules:module_private_type`<br>`combo:rules:module_private_method`<br>`combo:rules:interpolate_private_to_text`<br>`combo:whole:type_argument_private_and_used`<br>`combo:whole:type_argument_private` (#122) |
 | パッケージとモジュール | ヘッダに宣言された `fn` は…必ず `impl` を前置して定義されなければならない | できない | 5 | `combo:rules:header_impl_missing`<br>`combo:rules:header_signature_differs`<br>`combo:rules:header_impl_twice`<br>checker.test.bt `public method without impl`<br>checker.test.bt `missing_impl_public`<br>`combo:whole:module_without_implementation`<br>`combo:whole:module_directory_without_sources` |
