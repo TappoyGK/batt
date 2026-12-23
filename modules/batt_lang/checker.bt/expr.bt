@@ -645,6 +645,10 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                         self->#fail(e.pos, "slice element must be a value type")
                         return empty_expr_res()
                     }
+                    if type_is_effect(self->types[0:self->type_cnt], first_r.typ) {
+                        self->#fail(e.pos, "cannot create slice of effect type")
+                        return empty_expr_res()
+                    }
                     let mut elem_t: Type = first_r.typ
                     if has_elem_exp && type_compatible(self->types[0:self->type_cnt], first_r.typ, elem_exp) {
                         elem_t = elem_exp

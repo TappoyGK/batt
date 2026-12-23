@@ -6108,6 +6108,10 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                         batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, BATT_TEXT("slice element must be a value type"));
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                     }
+                    if (batt_m_batt_lang__checker_fn_type_is_effect(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), first_r.typ)) {
+                        batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, BATT_TEXT("cannot create slice of effect type"));
+                        return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+                    }
                     batt_m_batt_lang__checker_Type elem_t = first_r.typ;
                     if (has_elem_exp && batt_m_batt_lang__checker_fn_type_compatible(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), first_r.typ, elem_exp)) {
                         elem_t = elem_exp;

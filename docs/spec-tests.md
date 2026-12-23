@@ -80,7 +80,7 @@
 | ポインタ型・スライス型 | `mut T[]`: 要素の書き換えおよび固定容量内での追加ができる | できる | 2 | `combo:writes:mut_slice:*` |
 | ポインタ型・スライス型 | `mut T[]` から `T[]` への暗黙変換が可能である | できる・できない | 2 | `combo:conversions:mut_slice:slice:*`<br>`combo:conversions:slice:mut_slice:*` |
 | ポインタ型・スライス型 | 同じスライスを参照し合い、…`T[]` からも一貫して観測される | できる | 2 | tests/lang/slice_cap.test.bt `slice_cap: pointer semantics across mut and ro aliases and function calls` |
-| ポインタ型・スライス型 | エフェクト型をスライスの要素型にすることはできない | できない | 1 | `combo:rules:effect_parameter_slice`<br>`combo:rules:slice_of_effect_fill`<br>`combo:rules:{slice_of_effect_list,slice_of_effect_in_for}` (#121)<br>`combo:effect_types:{local,field}:cli.Cli[]` |
+| ポインタ型・スライス型 | エフェクト型をスライスの要素型にすることはできない | できない | 1 | `combo:rules:effect_parameter_slice`<br>`combo:rules:slice_of_effect_fill`<br>`combo:rules:{slice_of_effect_list,slice_of_effect_in_for}`<br>`combo:effect_types:{local,field}:cli.Cli[]` |
 | ポインタ型・スライス型 | スライスの組み込み操作 `len`・`cap`・`is_empty`・`first`・`last` | できる | 5 | `combo:rules:slice_operations`<br>tests/lang/or_none.test.bt `slice built-in methods: is_empty, first, last` |
 | ポインタ型・スライス型 | （`first`・`last`）読み取り専用スライスに対しては…読み取り専用ビュー規則 | できない | 2 | `combo:rules:first_of_read_only`<br>`combo:rules:last_of_read_only` |
 | ポインタ型・スライス型 | `#push(v: T)`: 末尾に要素 `v` を追加して… | できる | 1 | `combo:rules:slice_operations` |
