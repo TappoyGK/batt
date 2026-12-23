@@ -539,4 +539,19 @@ enum Expr {
 }
 
 fn expr_pos(e: Expr) -> diag.Pos
+// 'a + b + c' and 'x.f().g()' are chains: trees that go deep on the left. A pass goes
+// through one in a loop, from chain_at(e, chain_len(e)) up to e itself, so that the
+// length of a chain takes no stack.
+//
+// How many steps down the chain goes from e. 0 when what e is applied to is no part
+// of a chain.
+fn chain_len(e: Expr*) -> i64
+    ensures result >= 0
+fn chain_at(e: Expr*, n: i64) -> Expr*
+    requires n >= 0
+// The x of a plain field 'x.f'.
+fn field_owner(e: Expr*) -> Expr* or none
+// The parts 'a or b' and 'b or c' of 'a or b or c', the tree a or (b or c).
+fn or_chain(e: OrElseExpr) -> OrElseExpr[]
+    ensures result.len() > 0
 fn stmt_pos(s: Stmt) -> diag.Pos

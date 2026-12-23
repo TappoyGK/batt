@@ -11,6 +11,14 @@ fn assert_oom(cli: cli.Cli; #ctx: mut runner.Ctx*, name: text, res: proc.ProcOut
     ctx->#assert_eq(cli; name, "#{runner.trim_trailing_nl(res.out)} / #{res.err.contains("arena out of memory")}", "#{want} / true")
 }
 
+fn repeat(s: text, n: i64) -> text {
+    let b: mut sb.StrBuf* = sb.with_cap(s.len() * n + 1)
+    for _ in 0..<n {
+        b->#push_text(s)
+    }
+    return b->to_text()
+}
+
 impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*) {
     cli~>println("=== 5. Examples & Runtime Checks ===")
     let hello_dir: text = sb.path_join(ctx->root, "examples/hello")
@@ -593,13 +601,48 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     let ar_fp: proc.ProcOutput = proc~>exec(new [ar_bin, "fixed", "part"])
     ctx->#assert_ok_eq(cli; "arena fixed: return a part twice", ar_fp, "call 1: 2\ncall 2: 2")
 
+    // A tree as deep as the limit does not run out of stack in any pass.
+    let deep_dir: text = sb.path_join(ctx->work, "deep")
+    ctx->#make_sys_pkg(cli, fs; deep_dir, "main.p.bt")
+    let deep_ifs: text = "#{repeat("if let E.A(_) = e {\n", 97)}return 1\n#{repeat("}\n", 97)}"
+    let deep_sums: text = "#{repeat("if x == 1 {\n", 50)}return x#{repeat(" + x", 189)}\n#{repeat("}\n", 50)}"
+    let deep_else_ifs: text = "if x == 1 { return 1 }#{repeat(" else if let E.B = e { return 2 }", 960)}\n"
+    ctx->#write_file(cli, fs; sb.path_join(deep_dir, "main.p.bt"), """
+        platform sys
+        enum E { A(i64), B }
+        struct P { v: i64 }
+        fnshape F() -> i64
+        fn f(x: i64) -> i64 { return x }
+        fn call(g: F) -> i64 { return g() }
+        fn sum(x: i64) -> i64 { return x#{repeat(" + x", 389)} }
+        fn both(x: i64) -> i64 {
+        #{deep_sums}return 0
+        }
+        fn P.me() -> P* { return self }
+        fn methods(p: P*) -> i64 { return p#{repeat("->me()", 195)}->v }
+        fn calls(x: i64) -> i64 { return #{repeat("f(", 98)}x#{repeat(")", 98)} }
+        fn anon() -> i64 { return #{repeat("call(fn() -> i64 { return ", 32)}1#{repeat(" })", 32)} }
+        fn ifs(e: E) -> i64 {
+        #{deep_ifs}return 0
+        }
+        fn else_ifs(x: i64, e: E) -> i64 {
+        #{deep_else_ifs}return 0
+        }
+        impl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            cli~>println("#{"#"}{sum(1)} #{"#"}{calls(2)} #{"#"}{anon()} #{"#"}{ifs(E.A(1))} #{"#"}{else_ifs(3, E.A(1))} #{"#"}{both(1)} #{"#"}{methods(new P { v: 7 })}")
+            return 0
+        }
+        """)
+    let deep_out: proc.ProcOutput = ctx->run_batt(proc; new ["run", deep_dir])
+    ctx->#assert_ok_eq(cli; "trees as deep as the limit", deep_out, "390 2 1 1 0 190 7")
+
     // Unit test runner (batt test)
     let lang_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "tests/lang")])
     ctx->#assert_ok_contains(cli; "batt test tests/lang", lang_t, "Summary: 97 passed, 0 failed")
     let util_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/util")])
     ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, "Summary: 25 passed, 0 failed")
     let bl_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
-    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 28 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 29 passed, 0 failed")
     let loc_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", loc_dir])
     ctx->#assert_ok_contains(cli; "batt test examples/loc", loc_t, "Summary: 3 passed, 0 failed")
 

@@ -27,7 +27,18 @@ fn expr_res_wd(typ: Type, is_mut: bool, depth: i64, write_depth: i64) -> ExprRes
 // Whether expr is a place that is read through instead of copied: an arena-backed
 // place (deref, index, '->' chain) or an unmarked parameter holding mutable references.
 fn Checker.is_place_expr(expr: ast.Expr*) -> bool {
-    match *expr {
+    let mut e: ast.Expr* = expr
+    while true {
+        match *e {
+            ast.Expr.Selector(s) => {
+                if s.arrow { return true }
+                e = s.x
+            }
+            ast.Expr.Paren(p) => { e = p.expr }
+            _ => { break }
+        }
+    }
+    match *e {
         ast.Expr.Ident(id) => {
             if let vi = self->lookup_var(id.name) {
                 return self->vars[vi].ro_view
@@ -35,13 +46,6 @@ fn Checker.is_place_expr(expr: ast.Expr*) -> bool {
             return false
         }
         ast.Expr.Deref(_) | ast.Expr.Index(_) => { return true }
-        ast.Expr.Selector(s) => {
-            if s.arrow {
-                return true
-            }
-            return self->is_place_expr(s.x)
-        }
-        ast.Expr.Paren(p) => { return self->is_place_expr(p.expr) }
         _ => { return false }
     }
 }
@@ -61,6 +65,51 @@ fn Checker.#check_expr_or_arena_place(expr: ast.Expr*, is_arena: bool) -> ExprRe
 }
 
 fn Checker.#check_arena_place(expr: ast.Expr*) -> ExprRes {
+    if self->has_chain_res { return self->#take_chain_res() }
+    self->#check_chain(expr)
+    if self->has_err { return empty_expr_res() }
+    return self->#check_place_node(expr)
+}
+
+// Checks what expr is applied to when that is a long chain, from the innermost part
+// up. Every part checks what it is applied to first, and then gets the result here
+// instead of going down again.
+fn Checker.#check_chain(expr: ast.Expr*) {
+    let mut n: i64 = ast.chain_len(expr)
+    while n > 0 {
+        let e: ast.Expr* = ast.chain_at(expr, n)
+        if !takes_value(ast.chain_at(expr, n - 1)) && self->is_place_expr(e) {
+            let r: ExprRes = self->#check_place_node(e)
+            self->chain_res = r
+        } else {
+            let r: ExprRes = self->#check_expr_node(e, false, void_type(), false)
+            self->chain_res = r
+        }
+        if self->has_err { return }
+        self->has_chain_res = true
+        n = n - 1
+    }
+}
+
+fn Checker.#take_chain_res() -> ExprRes {
+    self->has_chain_res = false
+    return self->chain_res
+}
+
+// Whether e reads what it is applied to as a value, also when that is a place.
+fn takes_value(e: ast.Expr*) -> bool {
+    match *e {
+        ast.Expr.Index(_) | ast.Expr.Slice(_) => { return true }
+        ast.Expr.Selector(s) => { return s.arrow }
+        ast.Expr.Call(c) => {
+            if let ast.Expr.Selector(s) = *c.callee { return s.arrow }
+            return true
+        }
+        _ => { return false }
+    }
+}
+
+fn Checker.#check_place_node(expr: ast.Expr*) -> ExprRes {
     match *expr {
         ast.Expr.Ident(id) => {
             let vi = self->lookup_var(id.name) else {
@@ -210,6 +259,42 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> 
 }
 
 fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_opt: bool) -> ExprRes {
+    if self->has_chain_res { return self->#take_chain_res() }
+    self->#check_chain(expr)
+    if self->has_err { return empty_expr_res() }
+    return self->#check_expr_node(expr, has_exp, exp_t, allow_opt)
+}
+
+// The result of 'lr or rr'.
+fn Checker.#or_result(pos: diag.Pos, lr: ExprRes, rr: ExprRes) -> ExprRes {
+    let mut res_t: Type = lr.typ
+    if !type_compatible(self->types[0:self->type_cnt], rr.typ, lr.typ) {
+        if type_compatible(self->types[0:self->type_cnt], lr.typ, rr.typ) {
+            res_t = rr.typ
+        } else {
+            self->#fail(pos, "type mismatch in 'or' expression: got #{type_str(self->types[0:self->type_cnt], rr.typ)}, want #{type_str(self->types[0:self->type_cnt], lr.typ)}")
+            return empty_expr_res()
+        }
+    }
+    if lr.typ.type_id != rr.typ.type_id {
+        res_t = type_underlying(self->types[0:self->type_cnt], res_t)
+    }
+    let mut d: i64 = 0
+    let mut wd: i64 = 0
+    if type_contains_arena_ref(self->types[0:self->type_cnt], res_t) {
+        d = lr.depth
+        if rr.depth > d {
+            d = rr.depth
+        }
+        wd = lr.write_depth
+        if rr.write_depth < wd {
+            wd = rr.write_depth
+        }
+    }
+    return ExprRes { typ: res_t, is_mut: false, depth: d, write_depth: wd, is_opt: rr.is_opt, av: no_av() }
+}
+
+fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_opt: bool) -> ExprRes {
     match *expr {
         ast.Expr.Ident(e) => {
             if e.name.eq("_") {
@@ -353,43 +438,32 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
             return self->#check_expr_expected_opt(e.expr, has_exp, exp_t, allow_opt)
         }
         ast.Expr.OrElse(e) => {
-            let lr: ExprRes = self->#check_expr_expected_opt(e.expr, has_exp, exp_t, true)
-            if self->has_err { return empty_expr_res() }
-            if !lr.is_opt {
-                self->#fail(e.pos, "'or' requires an optional ('... or none') expression on the left")
-                return empty_expr_res()
-            }
-            let mut rhs_exp: Type = lr.typ
-            if has_exp && type_compatible(self->types[0:self->type_cnt], lr.typ, exp_t) {
-                rhs_exp = exp_t
-            }
-            let rr: ExprRes = self->#check_expr_expected_opt(e.fallback, true, rhs_exp, allow_opt)
-            if self->has_err { return empty_expr_res() }
-            let mut res_t: Type = lr.typ
-            if !type_compatible(self->types[0:self->type_cnt], rr.typ, lr.typ) {
-                if type_compatible(self->types[0:self->type_cnt], lr.typ, rr.typ) {
-                    res_t = rr.typ
-                } else {
-                    self->#fail(e.pos, "type mismatch in 'or' expression: got #{type_str(self->types[0:self->type_cnt], rr.typ)}, want #{type_str(self->types[0:self->type_cnt], lr.typ)}")
+            // From the left, each side is what the one before it falls back to.
+            let parts: ast.OrElseExpr[] = ast.or_chain(e)
+            let lefts: mut ExprRes[] = new [; parts.len()]
+            let mut has: bool = has_exp
+            let mut want: Type = exp_t
+            for p in parts {
+                let lr: ExprRes = self->#check_expr_expected_opt(p.expr, has, want, true)
+                if self->has_err { return empty_expr_res() }
+                if !lr.is_opt {
+                    self->#fail(p.pos, "'or' requires an optional ('... or none') expression on the left")
                     return empty_expr_res()
                 }
-            }
-            if lr.typ.type_id != rr.typ.type_id {
-                res_t = type_underlying(self->types[0:self->type_cnt], res_t)
-            }
-            let mut d: i64 = 0
-            let mut wd: i64 = 0
-            if type_contains_arena_ref(self->types[0:self->type_cnt], res_t) {
-                d = lr.depth
-                if rr.depth > d {
-                    d = rr.depth
+                if !has || !type_compatible(self->types[0:self->type_cnt], lr.typ, want) {
+                    want = lr.typ
                 }
-                wd = lr.write_depth
-                if rr.write_depth < wd {
-                    wd = rr.write_depth
-                }
+                has = true
+                lefts.#push(lr)
             }
-            return ExprRes { typ: res_t, is_mut: false, depth: d, write_depth: wd, is_opt: rr.is_opt, av: no_av() }
+            let mut res: ExprRes = self->#check_expr_expected_opt(parts[parts.len() - 1].fallback, true, want, allow_opt)
+            let mut i: i64 = parts.len()
+            while i > 0 && !self->has_err {
+                i = i - 1
+                res = self->#or_result(parts[i].pos, lefts[i], res)
+            }
+            if self->has_err { return empty_expr_res() }
+            return res
         }
         ast.Expr.Deref(e) => {
             let r: ExprRes = self->#check_expr(e.expr)

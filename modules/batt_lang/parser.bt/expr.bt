@@ -5,19 +5,41 @@ use util.list(T = text) as text_list
 use util.list(T = ast.Expr) as expr_list
 use util.list(T = ast.FieldInit) as field_init_list
 use util.list(T = ast.CallArg) as call_arg_list
+use util.list(T = ast.OrElseExpr) as or_else_list
 
 fn Parser.#parse_expr() -> ast.Expr* {
-    let left: ast.Expr* = self->#parse_or()
-    if !self->has_err && self->cur().kind == token.Kind.OrKw {
-        let tok: token.Token = self->#next()
-        let fb: ast.Expr* = self->#parse_expr()
-        return new ast.Expr.OrElse(ast.OrElseExpr {
-            pos: tok.pos,
-            expr: left,
-            fallback: fb,
-        })
+    let pos: diag.Pos = self->cur().pos
+    if !self->#enter(pos) {
+        return dummy_expr(pos)
     }
-    return left
+    // 'a or b or c' is the tree a or (b or c): each 'or' goes further down.
+    let start: i64 = self->depth
+    let mut lefts: or_else_list.List = or_else_list.make()
+    let mut outer: i64 = self->#start_chain()
+    let mut expr: ast.Expr* = self->#parse_or()
+    while !self->has_err && self->cur().kind == token.Kind.OrKw {
+        let tok: token.Token = self->#next()
+        self->#link_from(start, tok.pos)
+        self->#end_chain(outer)
+        self->#go_down(chain_cost())
+        lefts.#push(ast.OrElseExpr { pos: tok.pos, expr: expr, fallback: expr })
+        outer = self->#start_chain()
+        expr = self->#parse_or()
+    }
+    self->#end_chain(outer)
+    let ls: ast.OrElseExpr[] = lefts.slice()
+    let mut i: i64 = ls.len()
+    while i > 0 {
+        i = i - 1
+        expr = new ast.Expr.OrElse(ast.OrElseExpr {
+            pos: ls[i].pos,
+            expr: ls[i].expr,
+            fallback: expr,
+        })
+        self->#leave(chain_cost())
+    }
+    self->#leave(level_cost())
+    return expr
 }
 
 fn Parser.#parse_expr_no_struct_lit() -> ast.Expr* {
@@ -29,10 +51,13 @@ fn Parser.#parse_expr_no_struct_lit() -> ast.Expr* {
 }
 
 fn Parser.#parse_or() -> ast.Expr* {
+    let outer: i64 = self->#start_chain()
     let mut left: ast.Expr* = self->#parse_and()
     while !self->has_err && self->cur().kind == token.Kind.Or {
         let op: token.Token = self->#next()
+        self->#link_binary(op.pos)
         let right: ast.Expr* = self->#parse_and()
+        self->#leave(level_cost())
         left = new ast.Expr.Binary(ast.BinaryExpr {
             pos: op.pos,
             op: op.kind,
@@ -40,14 +65,18 @@ fn Parser.#parse_or() -> ast.Expr* {
             right: right,
         })
     }
+    self->#end_chain(outer)
     return left
 }
 
 fn Parser.#parse_and() -> ast.Expr* {
+    let outer: i64 = self->#start_chain()
     let mut left: ast.Expr* = self->#parse_rel()
     while !self->has_err && self->cur().kind == token.Kind.And {
         let op: token.Token = self->#next()
+        self->#link_binary(op.pos)
         let right: ast.Expr* = self->#parse_rel()
+        self->#leave(level_cost())
         left = new ast.Expr.Binary(ast.BinaryExpr {
             pos: op.pos,
             op: op.kind,
@@ -55,6 +84,7 @@ fn Parser.#parse_and() -> ast.Expr* {
             right: right,
         })
     }
+    self->#end_chain(outer)
     return left
 }
 
@@ -63,10 +93,13 @@ fn is_rel_op(k: token.Kind) -> bool {
 }
 
 fn Parser.#parse_rel() -> ast.Expr* {
+    let outer: i64 = self->#start_chain()
     let mut left: ast.Expr* = self->#parse_add()
     while !self->has_err && is_rel_op(self->cur().kind) {
         let op: token.Token = self->#next()
+        self->#link_binary(op.pos)
         let right: ast.Expr* = self->#parse_add()
+        self->#leave(level_cost())
         left = new ast.Expr.Binary(ast.BinaryExpr {
             pos: op.pos,
             op: op.kind,
@@ -74,14 +107,18 @@ fn Parser.#parse_rel() -> ast.Expr* {
             right: right,
         })
     }
+    self->#end_chain(outer)
     return left
 }
 
 fn Parser.#parse_add() -> ast.Expr* {
+    let outer: i64 = self->#start_chain()
     let mut left: ast.Expr* = self->#parse_mul()
     while !self->has_err && (self->cur().kind == token.Kind.Plus || self->cur().kind == token.Kind.Minus) {
         let op: token.Token = self->#next()
+        self->#link_binary(op.pos)
         let right: ast.Expr* = self->#parse_mul()
+        self->#leave(level_cost())
         left = new ast.Expr.Binary(ast.BinaryExpr {
             pos: op.pos,
             op: op.kind,
@@ -89,14 +126,18 @@ fn Parser.#parse_add() -> ast.Expr* {
             right: right,
         })
     }
+    self->#end_chain(outer)
     return left
 }
 
 fn Parser.#parse_mul() -> ast.Expr* {
+    let outer: i64 = self->#start_chain()
     let mut left: ast.Expr* = self->#parse_unary()
     while !self->has_err && (self->cur().kind == token.Kind.Star || self->cur().kind == token.Kind.Slash || self->cur().kind == token.Kind.Percent) {
         let op: token.Token = self->#next()
+        self->#link_binary(op.pos)
         let right: ast.Expr* = self->#parse_unary()
+        self->#leave(level_cost())
         left = new ast.Expr.Binary(ast.BinaryExpr {
             pos: op.pos,
             op: op.kind,
@@ -104,7 +145,19 @@ fn Parser.#parse_mul() -> ast.Expr* {
             right: right,
         })
     }
+    self->#end_chain(outer)
     return left
+}
+
+// The operand of a prefix operator.
+fn Parser.#parse_unary_operand() -> ast.Expr* {
+    let pos: diag.Pos = self->cur().pos
+    if !self->#enter(pos) {
+        return dummy_expr(pos)
+    }
+    let expr: ast.Expr* = self->#parse_unary()
+    self->#leave(level_cost())
+    return expr
 }
 
 fn Parser.#parse_unary() -> ast.Expr* {
@@ -169,21 +222,27 @@ fn Parser.#parse_unary() -> ast.Expr* {
     }
     if k == token.Kind.Star {
         let tok: token.Token = self->#next()
-        let inner: ast.Expr* = self->#parse_unary()
+        let inner: ast.Expr* = self->#parse_unary_operand()
         return new ast.Expr.Deref(ast.DerefExpr { pos: tok.pos, expr: inner })
     }
     if k == token.Kind.Minus || k == token.Kind.Bang || k == token.Kind.Amp {
         let tok: token.Token = self->#next()
-        let inner: ast.Expr* = self->#parse_unary()
+        let inner: ast.Expr* = self->#parse_unary_operand()
         return new ast.Expr.Unary(ast.UnaryExpr { pos: tok.pos, op: tok.kind, expr: inner })
     }
     return self->#parse_primary_expr()
 }
 
+fn is_suffix_start(k: token.Kind) -> bool {
+    return k == token.Kind.Dot || k == token.Kind.Arrow || k == token.Kind.TildeArrow || k == token.Kind.LParen || k == token.Kind.LBrack
+}
+
 fn Parser.#parse_primary_expr() -> ast.Expr* {
+    let outer: i64 = self->#start_chain()
     let mut expr: ast.Expr* = self->#parse_operand()
-    while !self->has_err {
+    while !self->has_err && is_suffix_start(self->cur().kind) {
         let tok: token.Token = self->cur()
+        self->#link(tok.pos)
         if tok.kind == token.Kind.TildeArrow {
             self->#advance()
             if self->cur().kind == token.Kind.Hash {
@@ -218,7 +277,7 @@ fn Parser.#parse_primary_expr() -> ast.Expr* {
             })
         } else if tok.kind == token.Kind.LParen {
             expr = self->#parse_arguments(expr)
-        } else if tok.kind == token.Kind.LBrack {
+        } else {
             self->#advance() // '['
             if self->cur().kind == token.Kind.Colon {
                 self->#advance() // ':'
@@ -257,10 +316,9 @@ fn Parser.#parse_primary_expr() -> ast.Expr* {
                     })
                 }
             }
-        } else {
-            break
         }
     }
+    self->#end_chain(outer)
     return expr
 }
 

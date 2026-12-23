@@ -762,6 +762,26 @@ BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_Stmt, batt_m_batt_lang__ast_Stmt)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_OptExpr, batt_m_batt_lang__ast_OptExpr)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__ast_Expr, batt_m_batt_lang__ast_Expr)
 
+#ifndef _BATT_OPT_ptr_m_batt_lang__ast_Expr
+#define _BATT_OPT_ptr_m_batt_lang__ast_Expr
+typedef struct batt_opt_ptr_m_batt_lang__ast_Expr { bool ok; const batt_m_batt_lang__ast_Expr *value; } batt_opt_ptr_m_batt_lang__ast_Expr;
+#endif
+
 extern batt_m_util__diag_Pos batt_m_batt_lang__ast_expr_pos(batt_arena *arena, batt_m_batt_lang__ast_Expr e);
+extern int64_t batt_m_batt_lang__ast_chain_len(batt_arena *arena, const batt_m_batt_lang__ast_Expr *e);
+extern const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__ast_chain_at(batt_arena *arena, const batt_m_batt_lang__ast_Expr *e, int64_t n);
+extern batt_opt_ptr_m_batt_lang__ast_Expr batt_m_batt_lang__ast_field_owner(batt_arena *arena, const batt_m_batt_lang__ast_Expr *e);
+extern batt_slice_m_batt_lang__ast_OrElseExpr batt_m_batt_lang__ast_or_chain(batt_arena *arena, batt_m_batt_lang__ast_OrElseExpr e);
 extern batt_m_util__diag_Pos batt_m_batt_lang__ast_stmt_pos(batt_arena *arena, batt_m_batt_lang__ast_Stmt s);
+
+#ifdef BATT_NO_CONTRACTS
+static inline const batt_m_batt_lang__ast_Expr * _batt_call_fn_batt_m_batt_lang__ast_chain_at(batt_arena *arena, const batt_m_batt_lang__ast_Expr *e, int64_t n, const char *, int) {
+    return batt_m_batt_lang__ast_chain_at(arena, e, n);
+}
+#else
+static inline const batt_m_batt_lang__ast_Expr * _batt_call_fn_batt_m_batt_lang__ast_chain_at(batt_arena *arena, const batt_m_batt_lang__ast_Expr *e, int64_t n, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT((n >= INT64_C(0)), "requires failed: chain_at", _batt_file, _batt_line);
+    return batt_m_batt_lang__ast_chain_at(arena, e, n);
+}
+#endif
 

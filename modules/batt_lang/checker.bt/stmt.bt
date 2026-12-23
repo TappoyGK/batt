@@ -475,7 +475,53 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
     }
 }
 
+// The field 'sel' of the assignment target 'base'.
+fn Checker.#lvalue_field(sel: ast.SelectorExpr, base: ExprRes) -> ExprRes {
+    if base.typ.is_ptr || base.typ.is_slice || base.typ.type_id < 0 {
+        self->#fail(sel.pos, "target has no field")
+        return empty_expr_res()
+    }
+    let u: i64 = underlying_id(self->types[0:self->type_cnt], base.typ.type_id)
+    let nt: NamedType = self->types[u]
+    if nt.kind != TypeKind.Struct {
+        self->#fail(sel.pos, "target has no field")
+        return empty_expr_res()
+    }
+    if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
+        self->#fail(sel.pos, "cannot assign field '#{sel.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+        return empty_expr_res()
+    }
+    let fidx = find_field(nt, sel.name) else {
+        self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
+        return empty_expr_res()
+    }
+    return expr_res(nt.fields[fidx].typ, true, base.write_depth)
+}
+
 fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
+    let mut n: i64 = 0
+    let mut base: ast.Expr* = e
+    while true {
+        let x = ast.field_owner(base) else { break }
+        base = x
+        n = n + 1
+    }
+    // The fields of 'a.b.c' apply from the innermost one up.
+    let mut r: ExprRes = self->#check_lvalue_base(base)
+    while n > 0 && !self->has_err {
+        n = n - 1
+        let mut f: ast.Expr* = e
+        for _ in 0..<n {
+            f = ast.field_owner(f) or f
+        }
+        if let ast.Expr.Selector(sel) = *f {
+            r = self->#lvalue_field(sel, r)
+        }
+    }
+    return r
+}
+
+fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
     match *e {
         ast.Expr.Ident(id) => {
             if id.name.eq("_") {
@@ -525,27 +571,8 @@ fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
                 }
                 return expr_res(nt.fields[fidx].typ, true, xr.write_depth)
             }
-            let base: ExprRes = self->#check_lvalue_expr(sel.x)
-            if self->has_err { return empty_expr_res() }
-            if base.typ.is_ptr || base.typ.is_slice || base.typ.type_id < 0 {
-                self->#fail(sel.pos, "target has no field")
-                return empty_expr_res()
-            }
-            let u: i64 = underlying_id(self->types[0:self->type_cnt], base.typ.type_id)
-            let nt: NamedType = self->types[u]
-            if nt.kind != TypeKind.Struct {
-                self->#fail(sel.pos, "target has no field")
-                return empty_expr_res()
-            }
-            if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
-                self->#fail(sel.pos, "cannot assign field '#{sel.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
-                return empty_expr_res()
-            }
-            let fidx = find_field(nt, sel.name) else {
-                self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
-                return empty_expr_res()
-            }
-            return expr_res(nt.fields[fidx].typ, true, base.write_depth)
+            // A plain field, which #check_lvalue_expr takes off
+            return empty_expr_res()
         }
         ast.Expr.Index(ix) => {
             let xr: ExprRes = self->#check_expr(ix.x)

@@ -678,6 +678,16 @@ impl fn build_embed_asset(idx: i64, spec: EmbedSpec, content: text) -> EmbedAsse
 }
 
 fn collect_embed_expr(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, expr: ast.Expr*) {
+    let mut n: i64 = ast.chain_len(expr)
+    collect_embed_node(#ec, pkg_name, pkg_dir, ast.chain_at(expr, n), false)
+    while n > 0 {
+        n = n - 1
+        collect_embed_node(#ec, pkg_name, pkg_dir, ast.chain_at(expr, n), true)
+    }
+}
+
+// 'done': what expr is applied to, the rest of the chain, has been collected.
+fn collect_embed_node(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, expr: ast.Expr*, done: bool) {
     if ec->has_err { return }
     match *expr {
         ast.Expr.Embed(e) => {
@@ -741,11 +751,11 @@ fn collect_embed_expr(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, e
             }
         }
         ast.Expr.Index(e) => {
-            collect_embed_expr(#ec, pkg_name, pkg_dir, e.x)
+            if !done { collect_embed_expr(#ec, pkg_name, pkg_dir, e.x) }
             collect_embed_expr(#ec, pkg_name, pkg_dir, e.index)
         }
         ast.Expr.Slice(e) => {
-            collect_embed_expr(#ec, pkg_name, pkg_dir, e.x)
+            if !done { collect_embed_expr(#ec, pkg_name, pkg_dir, e.x) }
             if let ast.OptExpr.Some(lo) = e.low {
                 collect_embed_expr(#ec, pkg_name, pkg_dir, lo)
             }
@@ -754,16 +764,19 @@ fn collect_embed_expr(#ec: mut EmbedCollector*, pkg_name: text, pkg_dir: text, e
             }
         }
         ast.Expr.Binary(e) => {
-            collect_embed_expr(#ec, pkg_name, pkg_dir, e.left)
+            if !done { collect_embed_expr(#ec, pkg_name, pkg_dir, e.left) }
             collect_embed_expr(#ec, pkg_name, pkg_dir, e.right)
         }
         ast.Expr.OrElse(e) => {
-            collect_embed_expr(#ec, pkg_name, pkg_dir, e.expr)
-            collect_embed_expr(#ec, pkg_name, pkg_dir, e.fallback)
+            let parts: ast.OrElseExpr[] = ast.or_chain(e)
+            for p in parts {
+                collect_embed_expr(#ec, pkg_name, pkg_dir, p.expr)
+            }
+            collect_embed_expr(#ec, pkg_name, pkg_dir, parts[parts.len() - 1].fallback)
         }
-        ast.Expr.Selector(e) => { collect_embed_expr(#ec, pkg_name, pkg_dir, e.x) }
+        ast.Expr.Selector(e) => { if !done { collect_embed_expr(#ec, pkg_name, pkg_dir, e.x) } }
         ast.Expr.Call(e) => {
-            collect_embed_expr(#ec, pkg_name, pkg_dir, e.callee)
+            if !done { collect_embed_expr(#ec, pkg_name, pkg_dir, e.callee) }
             for ea in e.effect_args {
                 collect_embed_expr(#ec, pkg_name, pkg_dir, ea.expr)
             }

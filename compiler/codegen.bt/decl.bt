@@ -44,6 +44,11 @@ struct Emitter {
     in_refined_pred: bool,
     in_arena_fn: bool,
     in_anon_fn: bool,
+    // Set between two parts of a chain (#emit_chain): the code of the inner one, in
+    // chain_place when the outer one works on a place, and else in chain_code.
+    has_chain_code: bool,
+    chain_code: EmittedExpr,
+    chain_place: EmittedPlace,
     refined_self_type: checker.Type,
     vars: mut ScopeVar[],
     // The variables in scope are the first var_cnt of vars.
