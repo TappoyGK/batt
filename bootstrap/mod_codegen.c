@@ -281,6 +281,7 @@ static batt_m_batt_lang__checker_ResolvedSig batt_m_codegen_Emitter_resolve_sig_
 static batt_text batt_m_codegen_Emitter_emit_fnval_ref(batt_arena *arena, batt_m_codegen_Emitter *self, int64_t fid);
 static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_anon_fn(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_batt_lang__ast_AnonFnExpr af);
 static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_binary_expr(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_batt_lang__ast_BinaryExpr e);
+static batt_text batt_m_codegen_fn_tag_code(batt_arena *arena, batt_text code);
 static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_enum_sel(batt_arena *arena, const batt_m_codegen_Emitter *self, int64_t tid, batt_text item_name);
 static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_selector_expr(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_batt_lang__ast_SelectorExpr e);
 static void batt_m_codegen_Emitter_emit_call_args_list(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__strbuf_StrBuf *b, batt_m_batt_lang__ast_CallExpr call, batt_m_batt_lang__checker_ResolvedSig sig, bool has_leading);
@@ -5015,7 +5016,17 @@ static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_binary_expr(batt_a
     } else if (e.op == batt_m_batt_lang__token_Kind_Ge) {
         op_s = BATT_TEXT(" >= ");
     }
+    if (_batt_slice_ptr_m_batt_lang__checker_NamedType((&self->prog)->types, lu, __FILE__, __LINE__)->kind == batt_m_batt_lang__checker_TypeKind_TaggedEnum) {
+        return batt_m_codegen_fn_eexpr(arena, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("("), batt_m_codegen_fn_tag_code(arena, lr.code), op_s, batt_m_codegen_fn_tag_code(arena, rr.code), BATT_TEXT(")") }, 5), batt_m_codegen_fn_val_t(arena, INT64_C(0)));
+    }
     return batt_m_codegen_fn_eexpr(arena, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("("), lr.code, op_s, rr.code, BATT_TEXT(")") }, 5), batt_m_codegen_fn_val_t(arena, INT64_C(0)));
+}
+
+static batt_text batt_m_codegen_fn_tag_code(batt_arena *arena, batt_text code) {
+    if (batt_text_starts_with(code, BATT_TEXT("*"))) {
+        return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("("), code, BATT_TEXT(").tag") }, 3);
+    }
+    return batt_text_join(arena, (const batt_text[]){ code, BATT_TEXT(".tag") }, 2);
 }
 
 static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_enum_sel(batt_arena *arena, const batt_m_codegen_Emitter *self, int64_t tid, batt_text item_name) {

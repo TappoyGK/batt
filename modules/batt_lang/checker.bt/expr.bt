@@ -1125,15 +1125,27 @@ fn Checker.#check_binary_expr(e: ast.BinaryExpr) -> ExprRes {
             self->#fail(e.pos, "operator == / != not supported for this type")
             return empty_expr_res()
         }
-        let k: TypeKind = self->types[lu.type_id].kind
-        if k != TypeKind.Bool && k != TypeKind.U8 && k != TypeKind.I64 && k != TypeKind.IntEnum {
-            self->#fail(e.pos, "operator == is not supported for type #{self->types[lu.type_id].name}")
+        if !has_equality(self->types[lu.type_id]) {
+            let mut op: text = "=="
+            if e.op == token.Kind.Neq { op = "!=" }
+            self->#fail(e.pos, "operator #{op} is not supported for type #{self->types[lu.type_id].name}")
             return empty_expr_res()
         }
         return expr_res(bool_t, false, 0)
     }
     self->#fail(e.pos, "unsupported binary operator")
     return empty_expr_res()
+}
+
+// Whether '==' and '!=' compare values of the type.
+fn has_equality(nt: NamedType) -> bool {
+    if nt.kind == TypeKind.TaggedEnum {
+        for v in nt.variants {
+            if v.has_payload { return false }
+        }
+        return true
+    }
+    return nt.kind == TypeKind.Bool || nt.kind == TypeKind.U8 || nt.kind == TypeKind.I64 || nt.kind == TypeKind.IntEnum
 }
 
 // 'fid' is the called function, -1 when it is not known (a function value).

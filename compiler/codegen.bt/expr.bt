@@ -1070,7 +1070,18 @@ fn Emitter.#emit_binary_expr(e: ast.BinaryExpr) -> EmittedExpr {
     } else if e.op == token.Kind.Ge {
         op_s = " >= "
     }
+    if self->prog.types[lu].kind == checker.TypeKind.TaggedEnum {
+        return eexpr("(#{tag_code(lr.code)}#{op_s}#{tag_code(rr.code)})", val_t(0))
+    }
     return eexpr("(#{lr.code}#{op_s}#{rr.code})", val_t(0))
+}
+
+// The tag of a tagged enum value. '.' binds tighter than the '*' of a dereference.
+fn tag_code(code: text) -> text {
+    if code.starts_with("*") {
+        return "(#{code}).tag"
+    }
+    return "#{code}.tag"
 }
 
 fn Emitter.emit_enum_sel(tid: i64, item_name: text) -> EmittedExpr
