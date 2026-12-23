@@ -27,6 +27,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         cur_ret_type: void_t(),
         cur_ret_can_be_none: false,
         in_refined_pred: false,
+        header_name: "",
         has_chain_code: false,
         chain_code: eexpr("", void_t()),
         chain_place: EmittedPlace { ptr_code: "", typ: void_t(), is_mut: false },
@@ -301,6 +302,7 @@ fn emit_use_includes(#b: mut sb.StrBuf*, raw_mods: loader.Module[], owner_pkg: t
 impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> text {
     let b: mut sb.StrBuf* = sb.with_cap(8192)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
+    em->header_name = "platform"
 
     b->#push_line("#pragma once")
     b->#push_text("#include ")
@@ -397,6 +399,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
     }
 
     em->emit_opt_helpers(#b)
+    em->emit_inspect_helpers(#b)
     b->#push_text(body_buf->to_text())
     return b->to_text()
 }
@@ -405,6 +408,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     let b: mut sb.StrBuf* = sb.with_cap(8192)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
     let m: checker.ModuleInfo = prog.modules[mod_idx]
+    em->header_name = m.name
 
     b->#push_line("#pragma once")
     b->#push_line("#include \"#{plat_header}\"")
@@ -464,6 +468,8 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     em->emit_embed_helpers(#b)
     em->emit_refined_decls(#b, non_opaque_pub.slice())
     b->#push_text(proto_buf->to_text())
+    em->cur_mod_idx = mod_idx
+    em->emit_inspect_helpers(#b)
     b->#push_text(wrap_buf->to_text())
     b->#push_text(pred_buf->to_text())
 

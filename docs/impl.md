@@ -98,7 +98,7 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
 - `batt_u8_slice_to_text(batt_arena *arena, batt_slice_u8 s) -> batt_text` / `batt_mut_u8_slice_to_text(batt_arena *arena, batt_mut_slice_u8 s) -> batt_text`: `batt_arena_copy_text` で現在のアクティブアリーナへコピーした `batt_text` を返す。
 - `batt_bool_to_text(bool v)` / `batt_u8_to_text(batt_arena *arena, uint8_t v)` / `batt_i64_to_text(batt_arena *arena, int64_t v)` / `batt_text_to_text(batt_text s)`: 各組み込み型の `to_text()` 実装。
 - `batt_text_join(batt_arena *arena, const batt_text *parts, size_t count) -> batt_text`: 文字列テンプレート（`#{expr}`）の各部品を現在のアクティブアリーナ上に 1 回で確保・連結する。
-- `batt_inspect_text(batt_arena *arena, batt_text s) -> batt_text`: `text.inspect()` 用のクォート・エスケープ表現を返す。複合型（構造体・列挙型・スライス等）には使用された型だけオンデマンドで `static batt_text _batt_inspect_<key>(...)` ヘルパーを生成する。
+- `batt_inspect_text(batt_arena *arena, batt_text s) -> batt_text`: `text.inspect()` 用のクォート・エスケープ表現を返す。複合型（構造体・列挙型・スライス等）には使用された型だけオンデマンドで `static batt_text _batt_inspect_<key>(...)` ヘルパーを生成する。ヘッダの契約と `where` で使うものは、ヘッダに `static inline batt_text _batt_inspect_in_<module>__<key>(...)` として出す。読み込む側の `.c` に同じ型のヘルパーがあってもぶつからず、`sealed` 型の中身も定義モジュールの中として表示する。
 
 ### 関数のマングリングと呼び出し規約
 

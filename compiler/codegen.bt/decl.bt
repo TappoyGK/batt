@@ -42,6 +42,7 @@ struct Emitter {
     cur_ret_type: checker.Type,
     cur_ret_can_be_none: bool,
     in_refined_pred: bool,
+    header_name: text, // the header being written, "" for a source file
     in_arena_fn: bool,
     in_anon_fn: bool,
     // Set between two parts of a chain (#emit_chain): the code of the inner one, in
@@ -518,7 +519,8 @@ fn Emitter.is_external_opaque_ptr(t: checker.Type) -> bool {
         return false
     }
     let nt: checker.NamedType = self->prog.types[underlying_tid(self->prog.types, t.type_id)]
-    return nt.is_opaque && !self->is_own_type(nt)
+    // A header does not know what is inside an opaque type, not even its own one.
+    return nt.is_opaque && (!self->header_name.is_empty() || !self->is_own_type(nt))
 }
 
 // A sealed type of another module, whose fields and variants are not shown here.
@@ -991,16 +993,28 @@ fn Emitter.#ensure_inspect_helper(t: checker.Type) {
 
 fn Emitter.#register_inspect_helper(t: checker.Type) -> text {
     self->#ensure_inspect_helper(t)
-    return "_batt_inspect_#{type_helper_key(self->prog.types, t)}"
+    return "#{self->inspect_prefix()}#{type_helper_key(self->prog.types, t)}"
+}
+
+// The helpers of a header have names of their own: a file that includes it can have
+// one for the same type, and shows less of a sealed type.
+fn Emitter.inspect_prefix() -> text {
+    if self->header_name.is_empty() {
+        return "_batt_inspect_"
+    }
+    return "_batt_inspect_in_#{self->header_name}__"
 }
 
 fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
     if self->inspect_helpers.is_empty() {
         return
     }
+    let fn_prefix: text = self->inspect_prefix()
+    let mut storage: text = "static"
+    if !self->header_name.is_empty() { storage = "static inline" }
     for h in self->inspect_helpers {
         let ct: text = c_resolved_type(self->prog.types, h.typ)
-        b->#push_line("static batt_text _batt_inspect_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")});")
+        b->#push_line("#{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")});")
     }
     b->#push_byte('\n')
 
@@ -1011,7 +1025,7 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
             let elem_t: checker.Type = val_t(t.type_id)
             let elem_key: text = type_helper_key(self->prog.types, elem_t)
             b->#push_line("""
-                static batt_text _batt_inspect_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
+                #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
                     if (val->len == 0) { return BATT_TEXT("[]"); }
                     size_t n = val->len * 2 + 1;
                     batt_text *items = (batt_text *)batt_arena_alloc(arena, n * sizeof(batt_text), alignof(batt_text));
@@ -1019,7 +1033,7 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
                     items[pos++] = BATT_TEXT("[");
                     for (size_t i = 0; i < val->len; i++) {
                         if (i > 0) { items[pos++] = BATT_TEXT(", "); }
-                        items[pos++] = _batt_inspect_#{elem_key}(arena, val->ptr[i]);
+                        items[pos++] = #{fn_prefix}#{elem_key}(arena, val->ptr[i]);
                     }
                     items[pos++] = BATT_TEXT("]");
                     return batt_text_join(arena, items, pos);
@@ -1029,14 +1043,14 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
             let knd: checker.TypeKind = self->prog.types[u].kind
             if knd == checker.TypeKind.Effect || self->is_external_opaque_ptr(t) {
                 b->#push_line("""
-                    static batt_text _batt_inspect_#{h.key}(batt_arena *, #{ct}) {
+                    #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *, #{ct}) {
                         return BATT_TEXT("<opaque>");
                     """)
             } else {
                 let elem_key: text = type_helper_key(self->prog.types, val_t(t.type_id))
                 b->#push_line("""
-                    static batt_text _batt_inspect_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
-                        return _batt_inspect_#{elem_key}(arena, *val);
+                    #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
+                        return #{fn_prefix}#{elem_key}(arena, *val);
                     """)
             }
         } else {
@@ -1044,32 +1058,32 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
             let nt: checker.NamedType = self->prog.types[u]
             if self->is_external_sealed(nt) {
                 b->#push_line("""
-                    static batt_text _batt_inspect_#{h.key}(batt_arena *, #{ct}) {
+                    #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *, #{ct}) {
                         return BATT_TEXT("<sealed>");
                     """)
             } else if nt.kind == checker.TypeKind.Bool {
                 b->#push_line("""
-                    static batt_text _batt_inspect_#{h.key}(batt_arena *, #{fmt_param_decl(ct, "val")}) {
+                    #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *, #{fmt_param_decl(ct, "val")}) {
                         return batt_bool_to_text(val);
                     """)
             } else if nt.kind == checker.TypeKind.U8 {
                 b->#push_line("""
-                    static batt_text _batt_inspect_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
+                    #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
                         return batt_u8_to_text(arena, val);
                     """)
             } else if nt.kind == checker.TypeKind.I64 {
                 b->#push_line("""
-                    static batt_text _batt_inspect_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
+                    #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
                         return batt_i64_to_text(arena, val);
                     """)
             } else if nt.kind == checker.TypeKind.Text {
                 b->#push_line("""
-                    static batt_text _batt_inspect_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
+                    #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
                         return batt_inspect_text(arena, val);
                     """)
             } else if nt.kind == checker.TypeKind.IntEnum {
                 b->#push_line("""
-                    static batt_text _batt_inspect_#{h.key}(batt_arena *, #{fmt_param_decl(ct, "val")}) {
+                    #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *, #{fmt_param_decl(ct, "val")}) {
                         switch (val) {
                     """)
                 for ev in nt.enum_values {
@@ -1082,13 +1096,13 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
             } else if nt.kind == checker.TypeKind.Struct {
                 if nt.fields.is_empty() {
                     b->#push_line("""
-                        static batt_text _batt_inspect_#{h.key}(batt_arena *, #{ct}) {
+                        #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *, #{ct}) {
                             return BATT_TEXT("#{nt.name} {}");
                         """)
                 } else {
                     let part_cnt: i64 = nt.fields.len() * 2 + 1
                     b->#push_line("""
-                        static batt_text _batt_inspect_#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
+                        #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
                             const batt_text parts[] = {
                         """)
                     for fi, f in nt.fields {
@@ -1099,7 +1113,7 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
                         }
                         b->#push_line("""
                                     BATT_TEXT("#{prefix}#{f.name}: "),
-                                    _batt_inspect_#{fkey}(arena, val.#{c_name(f.name)}),
+                                    #{fn_prefix}#{fkey}(arena, val.#{c_name(f.name)}),
                             """)
                     }
                     b->#push_line("""
@@ -1112,7 +1126,7 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
                 let mut arena_p: text = "batt_arena *"
                 if has_any_payload(nt) { arena_p = "batt_arena *arena" }
                 b->#push_line("""
-                    static batt_text _batt_inspect_#{h.key}(#{arena_p}, #{fmt_param_decl(ct, "val")}) {
+                    #{storage} batt_text #{fn_prefix}#{h.key}(#{arena_p}, #{fmt_param_decl(ct, "val")}) {
                         switch (val.tag) {
                     """)
                 for v in nt.variants {
@@ -1122,7 +1136,7 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
                         let pkey: text = type_helper_key(self->prog.types, v.payload)
                         b->#push_line("""
                                 case #{nt.cname}_tag_#{v.name}: {
-                                    const batt_text parts[3] = { BATT_TEXT("#{nt.name}.#{v.name}("), _batt_inspect_#{pkey}(arena, val.data.#{c_name(v.name)}), BATT_TEXT(")") };
+                                    const batt_text parts[3] = { BATT_TEXT("#{nt.name}.#{v.name}("), #{fn_prefix}#{pkey}(arena, val.data.#{c_name(v.name)}), BATT_TEXT(")") };
                                     return batt_text_join(arena, parts, 3);
                                 }
                             """)
@@ -1134,12 +1148,12 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
                     """)
             } else if nt.kind == checker.TypeKind.FnShape {
                 b->#push_line("""
-                    static batt_text _batt_inspect_#{h.key}(batt_arena *, #{ct}) {
+                    #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *, #{ct}) {
                         return BATT_TEXT("<fn>");
                     """)
             } else {
                 b->#push_line("""
-                    static batt_text _batt_inspect_#{h.key}(batt_arena *, #{ct}) {
+                    #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *, #{ct}) {
                         return BATT_TEXT("<opaque>");
                     """)
             }

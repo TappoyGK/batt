@@ -1518,10 +1518,6 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         self->#fail(sel.pos, "non-mutating operation cannot be called with '#'")
                         return empty_expr_res()
                     }
-                    if self->in_contract {
-                        self->#fail(sel.pos, "'.inspect()' is not allowed inside a contract")
-                        return empty_expr_res()
-                    }
                     if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
                         self->#fail(call.pos, "'.inspect()' takes no arguments")
                         return empty_expr_res()
@@ -1561,10 +1557,6 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             if sel.name.eq("inspect") {
                 if sel.mutate {
                     self->#fail(sel.pos, "non-mutating operation cannot be called with '#'")
-                    return empty_expr_res()
-                }
-                if self->in_contract {
-                    self->#fail(sel.pos, "'.inspect()' is not allowed inside a contract")
                     return empty_expr_res()
                 }
                 if nt.kind == TypeKind.Effect || ((nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt)) {

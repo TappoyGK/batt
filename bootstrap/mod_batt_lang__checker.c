@@ -7264,10 +7264,6 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
                         batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("non-mutating operation cannot be called with '#'"));
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                     }
-                    if (self->in_contract) {
-                        batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("'.inspect()' is not allowed inside a contract"));
-                        return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
-                    }
                     if ((call.has_semi || !(call.effect_args->len == 0)) || !(call.pure_args->len == 0)) {
                         batt_m_batt_lang__checker_Checker_fail(arena, self, call.pos, BATT_TEXT("'.inspect()' takes no arguments"));
                         return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
@@ -7305,10 +7301,6 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
             if (batt_text_eq(sel.name, BATT_TEXT("inspect"))) {
                 if (sel.mutate) {
                     batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("non-mutating operation cannot be called with '#'"));
-                    return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
-                }
-                if (self->in_contract) {
-                    batt_m_batt_lang__checker_Checker_fail(arena, self, sel.pos, BATT_TEXT("'.inspect()' is not allowed inside a contract"));
                     return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
                 }
                 if ((nt.kind == batt_m_batt_lang__checker_TypeKind_Effect) || ((nt.is_opaque || nt.is_sealed) && !batt_m_batt_lang__checker_Checker_is_internal_type(arena, self, nt))) {

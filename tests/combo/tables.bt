@@ -17,8 +17,7 @@ use util.list(T = cases.Case) as case_list
 use util.list(T = text) as text_list
 
 impl fn known() -> Known[] {
-    let all: mut Known[] = new [; 2]
-    all.#push(Known { names: "combo:rules:inspect_in_requires|inspect_in_ensures|inspect_in_where", issue: 127, symptom: "'.inspect()' is not allowed inside a contract" })
+    let all: mut Known[] = new [; 1]
     all.#push(Known { names: "combo:whole:pure_source_last_in_a_platform_module", issue: 128, symptom: "undefined module or effect alias 'cli'" })
     return all
 }
