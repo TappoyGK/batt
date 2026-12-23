@@ -1,0 +1,98 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+struct Use {
+    label: text,
+    decls: text,
+    code: text,
+    // "struct", "enum" or "both"
+    of: text,
+    // Whether it works for a sealed and for an opaque type. Then the program prints 5,
+    // or "<sealed>" / "<opaque>" where the value itself is shown.
+    sealed_ok: bool,
+    opaque_ok: bool,
+}
+
+fn uses() -> Use[] {
+    let all: mut Use[] = new [; 40]
+    all.#push(Use { label: "pointer", decls: "", code: "return p->get().to_text()", of: "both", sealed_ok: true, opaque_ok: true })
+    all.#push(Use { label: "mut_pointer", decls: "", code: "let q: mut m.T* = m.make()\n    q->#set(5)\n    return q->get().to_text()", of: "both", sealed_ok: true, opaque_ok: true })
+    all.#push(Use { label: "pointer_field", decls: "struct S { p: m.T* }\n", code: "return S { p: p }.p->get().to_text()", of: "both", sealed_ok: true, opaque_ok: true })
+    all.#push(Use { label: "local", decls: "", code: "let v: m.T = *p\n    return v.get().to_text()", of: "both", sealed_ok: true, opaque_ok: false })
+    all.#push(Use { label: "deref", decls: "", code: "let v = *p\n    return p->get().to_text()", of: "both", sealed_ok: true, opaque_ok: false })
+    all.#push(Use { label: "parameter", decls: "fn f(v: m.T) -> i64 { return 5 }\n", code: "return \"5\"", of: "both", sealed_ok: true, opaque_ok: false })
+    all.#push(Use { label: "result", decls: "fn f(p: m.T*) -> m.T { return *p }\n", code: "return f(p).get().to_text()", of: "both", sealed_ok: true, opaque_ok: false })
+    all.#push(Use { label: "field", decls: "struct S { v: m.T }\n", code: "return \"5\"", of: "both", sealed_ok: true, opaque_ok: false })
+    all.#push(Use { label: "payload", decls: "enum E { A(m.T), B }\n", code: "return \"5\"", of: "both", sealed_ok: true, opaque_ok: false })
+    all.#push(Use { label: "slice", decls: "", code: "let vs: m.T[] = new [*p]\n    return vs[0].get().to_text()", of: "both", sealed_ok: true, opaque_ok: false })
+    all.#push(Use { label: "slice_type", decls: "fn f(vs: m.T[]) -> i64 { return vs.len() }\n", code: "return \"5\"", of: "both", sealed_ok: true, opaque_ok: false })
+    all.#push(Use { label: "new_value", decls: "", code: "let q: m.T* = new *p\n    return q->get().to_text()", of: "both", sealed_ok: true, opaque_ok: false })
+    all.#push(Use { label: "refined", decls: "type R = m.T where true\n", code: "return \"5\"", of: "both", sealed_ok: true, opaque_ok: false })
+    all.#push(Use { label: "inspect", decls: "", code: "return p->inspect()", of: "both", sealed_ok: false, opaque_ok: false })
+    all.#push(Use { label: "inspect_of_holder", decls: "struct S { p: m.T* }\n", code: "return S { p: p }.inspect()", of: "both", sealed_ok: true, opaque_ok: true })
+    all.#push(Use { label: "read_field", decls: "", code: "return p->n.to_text()", of: "struct", sealed_ok: false, opaque_ok: false })
+    all.#push(Use { label: "write_field", decls: "", code: "let q: mut m.T* = m.make()\n    q->n = 5\n    return \"5\"", of: "struct", sealed_ok: false, opaque_ok: false })
+    all.#push(Use { label: "literal", decls: "", code: "let v = m.T { n: 5 }\n    return \"5\"", of: "struct", sealed_ok: false, opaque_ok: false })
+    all.#push(Use { label: "variant", decls: "", code: "let v = m.T.A(5)\n    return \"5\"", of: "enum", sealed_ok: false, opaque_ok: false })
+    all.#push(Use { label: "variant_without_payload", decls: "", code: "let v = m.T.B\n    return \"5\"", of: "enum", sealed_ok: false, opaque_ok: false })
+    all.#push(Use { label: "match", decls: "", code: "match *p {\n        m.T.A(n) => { return n.to_text() }\n        m.T.B => { return \"b\" }\n    }", of: "enum", sealed_ok: false, opaque_ok: false })
+    all.#push(Use { label: "match_wildcard", decls: "", code: "match *p {\n        _ => { return \"5\" }\n    }", of: "enum", sealed_ok: false, opaque_ok: false })
+    all.#push(Use { label: "if_let", decls: "", code: "if let m.T.A(n) = *p { return n.to_text() }\n    return \"b\"", of: "enum", sealed_ok: false, opaque_ok: false })
+    all.#push(Use { label: "let_else", decls: "", code: "let m.T.A(n) = *p else { return \"b\" }\n    return n.to_text()", of: "enum", sealed_ok: false, opaque_ok: false })
+    return all
+}
+
+fn header(level: text, kind: text) -> text {
+    let ops: text = "fn make() -> mut T*\nfn T.get() -> i64\nfn T.#set(n: i64)\n"
+    if level.eq("opaque") {
+        return "opaque #{kind} T\n#{ops}"
+    }
+    return "sealed #{definition(kind)}\n#{ops}"
+}
+
+fn definition(kind: text) -> text {
+    if kind.eq("struct") {
+        return "struct T { n: i64 }"
+    }
+    return "enum T { A(i64), B }"
+}
+
+fn body(level: text, kind: text) -> text {
+    let mut def: text = ""
+    if level.eq("opaque") {
+        def = "impl #{definition(kind)}\n"
+    }
+    if kind.eq("struct") {
+        return "#{def}impl fn make() -> mut T* { return new T { n: 5 } }\nimpl fn T.get() -> i64 { return self->n }\nimpl fn T.#set(n: i64) { self->n = n }\n"
+    }
+    return "#{def}impl fn make() -> mut T* { return new T.A(5) }\nimpl fn T.get() -> i64 {\n    if let T.A(n) = *self { return n }\n    return 0\n}\nimpl fn T.#set(n: i64) { *self = T.A(n) }\n"
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+    for level in new ["sealed", "opaque"] {
+        for kind in new ["struct", "enum"] {
+            for u in uses() {
+                if !u.of.eq("both") && !u.of.eq(kind) {
+                    continue
+                }
+                let program: cases.File[] = repo.program("use m\n#{u.decls}", "let p: m.T* = m.make()\n    #{u.code}")
+                let files: mut cases.File[] = new [; program.len() + 2]
+                for f in program {
+                    files.#push(f)
+                }
+                files.#push(cases.File { path: "m.h.bt", content: header(level, kind) })
+                files.#push(cases.File { path: "m.bt", content: body(level, kind) })
+                let name: text = "combo:hidden:#{level}_#{kind}:#{u.label}"
+                if level.eq("sealed") && u.sealed_ok || level.eq("opaque") && u.opaque_ok {
+                    let mut output: text = "5"
+                    if u.label.eq("inspect_of_holder") {
+                        output = "S { p: <#{level}> }"
+                    }
+                    out->#push(cases.prints(name, files, output))
+                } else {
+                    out->#push(cases.rejected(name, files, "opaque"))
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,6 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+// Statements of the specification that do not combine with anything, one program each.
+// The titles are the sections of docs/spec.md.
+fn add(repo: cases.Repo, #out: mut case_list.List*)

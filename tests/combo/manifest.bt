@@ -1,0 +1,61 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+struct Mistake {
+    label: text,
+    // The file, and what is written there instead of 'right'
+    path: text,
+    right: text,
+    wrong: text,
+    message: text,
+}
+
+fn mistakes() -> Mistake[] {
+    let all: mut Mistake[] = new [; 24]
+    all.#push(Mistake { label: "build_not_an_array", path: "batt.toml", right: "[dependencies.combo]", wrong: "[build]\ncflags = \"x\"\n\n[dependencies.combo]", message: "cflags: expected string array" })
+    all.#push(Mistake { label: "build_unknown_key", path: "batt.toml", right: "[dependencies.combo]", wrong: "[build]\nzzz = [\"x\"]\n\n[dependencies.combo]", message: "unknown key 'zzz'" })
+    all.#push(Mistake { label: "build_os_unknown_key", path: "batt.toml", right: "[dependencies.combo]", wrong: "[build.macos]\nzzz = [\"x\"]\n\n[dependencies.combo]", message: "unknown key 'zzz'" })
+    all.#push(Mistake { label: "package_unknown_key", path: "batt.toml", right: "kind = \"app\"", wrong: "kind = \"app\"\nzzz = \"x\"", message: "unknown key 'zzz' in [package]" })
+    all.#push(Mistake { label: "app_unknown_key", path: "batt.toml", right: "entry = \"main.p.bt\"", wrong: "entry = \"main.p.bt\"\nzzz = \"x\"", message: "unknown key 'zzz' in [app]" })
+    all.#push(Mistake { label: "platform_mock_not_an_array", path: "platform/batt.toml", right: "impl = [\"combo.c\"]", wrong: "impl = [\"combo.c\"]\nmock = \"x\"", message: "platform.mock: expected string array" })
+    all.#push(Mistake { label: "effect_mock_not_an_array", path: "dep/batt.toml", right: "impl = [\"dep.c\"]", wrong: "impl = [\"dep.c\"]\nmock = \"x\"", message: "effect.mock: expected string array" })
+    all.#push(Mistake { label: "platform_unknown_key", path: "platform/batt.toml", right: "impl = [\"combo.c\"]", wrong: "impl = [\"combo.c\"]\nzzz = \"x\"", message: "unknown key 'zzz' in [platform]" })
+    all.#push(Mistake { label: "effect_unknown_key", path: "dep/batt.toml", right: "impl = [\"dep.c\"]", wrong: "impl = [\"dep.c\"]\nzzz = \"x\"", message: "unknown key 'zzz' in [effect]" })
+    all.#push(Mistake { label: "dependency_without_name", path: "batt.toml", right: "[dependencies.combo]", wrong: "[dependencies.]", message: "empty dependency name" })
+    all.#push(Mistake { label: "dependency_unknown_key", path: "batt.toml", right: "path = \"platform\"", wrong: "path = \"platform\"\nzzz = \"x\"", message: "unknown key 'zzz' in [dependencies.combo] (expected 'path')" })
+    all.#push(Mistake { label: "package_without_name", path: "batt.toml", right: "name = \"combo_case\"\n", wrong: "", message: "missing required field 'package.name'" })
+    all.#push(Mistake { label: "package_without_version", path: "batt.toml", right: "version = \"0.1.0\"\n", wrong: "", message: "missing required field 'package.version'" })
+    all.#push(Mistake { label: "package_without_kind", path: "batt.toml", right: "kind = \"app\"\n", wrong: "", message: "missing required field 'package.kind'" })
+    all.#push(Mistake { label: "package_other_kind", path: "batt.toml", right: "kind = \"app\"", wrong: "kind = \"tool\"", message: "invalid package.kind 'tool' (expected 'app', 'lib', 'platform', or 'effect')" })
+    all.#push(Mistake { label: "app_without_entry", path: "batt.toml", right: "entry = \"main.p.bt\"\n", wrong: "", message: "missing required field 'app.entry'" })
+    all.#push(Mistake { label: "app_without_platform", path: "batt.toml", right: "platform = \"combo\"\n", wrong: "", message: "missing required field 'app.platform'" })
+    all.#push(Mistake { label: "platform_without_def", path: "platform/batt.toml", right: "def = \"combo.platform.bt\"\n", wrong: "", message: "missing required field 'platform.def'" })
+    all.#push(Mistake { label: "platform_def_of_another_kind", path: "platform/batt.toml", right: "def = \"combo.platform.bt\"", wrong: "def = \"combo.bt\"", message: "platform.def must be a '.platform.bt' file" })
+    all.#push(Mistake { label: "platform_without_impl", path: "platform/batt.toml", right: "impl = [\"combo.c\"]\n", wrong: "", message: "'platform.impl' must contain at least one file" })
+    all.#push(Mistake { label: "platform_with_empty_impl", path: "platform/batt.toml", right: "impl = [\"combo.c\"]", wrong: "impl = []", message: "'platform.impl' must contain at least one file" })
+    all.#push(Mistake { label: "effect_without_def", path: "dep/batt.toml", right: "def = \"dep.effect.bt\"\n", wrong: "", message: "missing required field 'effect.def'" })
+    all.#push(Mistake { label: "effect_def_of_another_kind", path: "dep/batt.toml", right: "def = \"dep.effect.bt\"", wrong: "def = \"dep.bt\"", message: "effect.def must be a '.effect.bt' file" })
+    all.#push(Mistake { label: "effect_without_impl", path: "dep/batt.toml", right: "impl = [\"dep.c\"]\n", wrong: "", message: "'effect.impl' must contain at least one file" })
+    return all
+}
+
+fn with_mistake(files: cases.File[], m: Mistake) -> cases.File[] {
+    let all: mut cases.File[] = new [; files.len()]
+    for f in files {
+        if f.path.eq(m.path) {
+            all.#push(cases.File { path: f.path, content: cases.fill(f.content, m.right, m.wrong) })
+        } else {
+            all.#push(f)
+        }
+    }
+    return all
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+    let main: text = "platform combo\n\nimpl fn app_main(cli: cli.Cli, _: dep.Dep;) -> i64 {\n    cli~>println(\"a\")\n    return 0\n}\n"
+    let files: cases.File[] = repo.app_with_effect("", "", new [cases.File { path: "main.p.bt", content: main }])
+    out->#push(cases.prints("combo:manifest:all_right", files, "a"))
+    for m in mistakes() {
+        out->#push(cases.rejected("combo:manifest:#{m.label}", with_mistake(files, m), m.message))
+    }
+}

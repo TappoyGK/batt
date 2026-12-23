@@ -1,0 +1,113 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+struct Root {
+    label: text,
+    // Declares the function 'f' and what 'x' is there.
+    takes: text,
+    local: text,
+    arg: text,
+    // How a field is selected from 'x', and whether the value itself may be written.
+    dot: text,
+    whole: text,
+    writable: bool,
+    // The value is not behind a pointer or a slice.
+    is_value: bool,
+}
+
+fn roots() -> Root[] {
+    let all: mut Root[] = new [; 12]
+    all.#push(Root { label: "let", takes: "", local: "let x: Bag = bag()", arg: "", dot: "x.", whole: "x", writable: false, is_value: true })
+    all.#push(Root { label: "let_mut", takes: "", local: "let mut x: Bag = bag()", arg: "", dot: "x.", whole: "x", writable: true, is_value: true })
+    all.#push(Root { label: "param", takes: "x: Bag", local: "", arg: "bag()", dot: "x.", whole: "x", writable: false, is_value: false })
+    all.#push(Root { label: "ptr", takes: "x: Bag*", local: "", arg: "new bag()", dot: "x->", whole: "*x", writable: false, is_value: false })
+    all.#push(Root { label: "mut_ptr", takes: "#x: mut Bag*", local: "", arg: "#new bag()", dot: "x->", whole: "*x", writable: true, is_value: false })
+    all.#push(Root { label: "deref", takes: "x: Bag*", local: "", arg: "new bag()", dot: "(*x).", whole: "*x", writable: false, is_value: false })
+    all.#push(Root { label: "mut_deref", takes: "#x: mut Bag*", local: "", arg: "#new bag()", dot: "(*x).", whole: "*x", writable: true, is_value: false })
+    all.#push(Root { label: "slice", takes: "x: Bag[]", local: "", arg: "new [bag()]", dot: "x[0].", whole: "x[0]", writable: false, is_value: false })
+    all.#push(Root { label: "mut_slice", takes: "#x: mut Bag[]", local: "", arg: "#new [bag()]", dot: "x[0].", whole: "x[0]", writable: true, is_value: false })
+    return all
+}
+
+struct Write {
+    label: text,
+    // '$X.' is the way to a field, '$X' the value.
+    code: text,
+    read: text,
+    // Writes through a 'mut' reference in the value, not to the value.
+    behind_mut: bool,
+    ok_when_read_only: bool,
+    // Of the error where it is not allowed
+    message: text,
+}
+
+fn writes() -> Write[] {
+    let all: mut Write[] = new [; 16]
+    all.#push(Write { label: "whole", code: "$X = other()", read: "$D n", behind_mut: false, ok_when_read_only: false, message: "cannot assign" })
+    all.#push(Write { label: "field", code: "$D n = 9", read: "$D n", behind_mut: false, ok_when_read_only: false, message: "cannot assign" })
+    all.#push(Write { label: "nested_field", code: "$D sub.n = 9", read: "$D sub.n", behind_mut: false, ok_when_read_only: false, message: "cannot assign" })
+    all.#push(Write { label: "behind_ptr", code: "$D cell->n = 9", read: "$D cell->n", behind_mut: true, ok_when_read_only: false, message: "cannot assign" })
+    all.#push(Write { label: "behind_slice", code: "$D list[0] = 9", read: "$D list[0]", behind_mut: true, ok_when_read_only: false, message: "cannot assign" })
+    all.#push(Write { label: "push", code: "$D list.#push(9)", read: "$D list[1]", behind_mut: true, ok_when_read_only: false, message: "on read-only slice" })
+    all.#push(Write { label: "method_on_ptr", code: "$D cell->#set(9)", read: "$D cell->n", behind_mut: true, ok_when_read_only: false, message: "receiver is not mutable" })
+    all.#push(Write { label: "method_on_field", code: "$D sub.#set(9)", read: "$D sub.n", behind_mut: false, ok_when_read_only: false, message: "receiver is not mutable" })
+    all.#push(Write { label: "pass_ptr", code: "set(#$D cell)", read: "$D cell->n", behind_mut: true, ok_when_read_only: false, message: "argument type mismatch" })
+    all.#push(Write { label: "keep_mut_ptr", code: "let p: mut Cell* = $D cell\n    p->n = 9", read: "$D cell->n", behind_mut: true, ok_when_read_only: false, message: "type mismatch" })
+    all.#push(Write { label: "keep_mut_slice", code: "let p: mut i64[] = $D list\n    p[0] = 9", read: "$D list[0]", behind_mut: true, ok_when_read_only: false, message: "type mismatch" })
+    all.#push(Write { label: "keep_ptr", code: "let p: Cell* = $D cell\n    let q: i64 = p->n + 8", read: "q", behind_mut: true, ok_when_read_only: true, message: "is never used" })
+    all.#push(Write { label: "read_ro_ptr", code: "let q: i64 = $D view->n + 8", read: "q", behind_mut: true, ok_when_read_only: true, message: "is never used" })
+    all.#push(Write { label: "write_ro_ptr", code: "$D view->n = 9", read: "$D view->n", behind_mut: false, ok_when_read_only: false, message: "cannot assign" })
+    return all
+}
+
+fn decls() -> text {
+    return '''
+        struct Cell { n: i64 }
+        struct Bag { n: i64, sub: Cell, cell: mut Cell*, list: mut i64[], view: Cell* }
+        fn bag() -> Bag {
+            let list: mut i64[] = new [; 2]
+            list.#push(1)
+            return Bag { n: 1, sub: Cell { n: 1 }, cell: new Cell { n: 1 }, list: list, view: new Cell { n: 1 } }
+        }
+        fn other() -> Bag {
+            let mut b = bag()
+            b.n = 9
+            return b
+        }
+        fn Cell.#set(n: i64) { self->n = n }
+        fn set(#c: mut Cell*) { c->n = 9 }
+
+        '''
+}
+
+fn may_write(r: Root, w: Write) -> bool {
+    if w.label.eq("write_ro_ptr") {
+        return false
+    }
+    if w.ok_when_read_only {
+        // A parameter with '#' has to be written.
+        return !r.takes.starts_with("#")
+    }
+    if r.writable {
+        return true
+    }
+    // An immutable local still holds its 'mut' references.
+    return r.is_value && w.behind_mut
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+    for r in roots() {
+        for w in writes() {
+            let code: text = cases.fill(cases.fill(w.code, "$D ", r.dot), "$X", r.whole)
+            let read: text = cases.fill(w.read, "$D ", r.dot)
+            let f: text = "fn f(#{r.takes}) -> i64 {\n    #{r.local}\n    #{code}\n    return #{read}\n}\n"
+            let files: cases.File[] = repo.program("#{decls()}#{f}", "return f(#{r.arg}).to_text()")
+            let name: text = "combo:writes:#{r.label}:#{w.label}"
+            if may_write(r, w) {
+                out->#push(cases.prints(name, files, "9"))
+            } else {
+                out->#push(cases.rejected(name, files, w.message))
+            }
+        }
+    }
+}

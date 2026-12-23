@@ -1,0 +1,116 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+// A base type. The refined type is 'type R = Base where <pred>', or on i64 when the
+// base is built in. No predicate can look into a tagged enum, so there the good values
+// go through 'where true' and the bad ones through 'where false'.
+struct Base {
+    label: text,
+    name: text,
+    decl: text,
+    c_name: text,
+    pred: text,
+    // Values of the base, written with '@' where a module name goes.
+    good: text,
+    bad: text,
+    // How to print 'r' of type R.
+    show: text,
+    output: text,
+}
+
+fn bases() -> Base[] {
+    let all: mut Base[] = new [; 5]
+    all.#push(Base { label: "i64", name: "i64", decl: "", c_name: "int64_t", pred: "self > 0", good: "5", bad: "-5", show: "r.to_text()", output: "5" })
+    all.#push(Base { label: "struct", name: "Pair", decl: "struct Pair { a: i64, b: text }\n", c_name: "batt_dep_Pair", pred: "self.a > 0", good: "@Pair { a: 5, b: \"x\" }", bad: "@Pair { a: 0, b: \"x\" }", show: "r.inspect()", output: "Pair { a: 5, b: \"x\" }" })
+    all.#push(Base { label: "int_enum", name: "Color", decl: "enum Color { Red = 1, Green = 2 }\n", c_name: "batt_dep_Color", pred: "self != Color.Green", good: "@Color.Red", bad: "@Color.Green", show: "r.inspect()", output: "Color.Red" })
+    all.#push(Base { label: "tagged_enum", name: "Shape", decl: "enum Shape { Circle(i64), Dot }\n", c_name: "batt_dep_Shape", pred: "true", good: "@Shape.Circle(5)", bad: "@Shape.Dot", show: "r.inspect()", output: "Shape.Circle(5)" })
+    all.#push(Base { label: "refined", name: "Natural", decl: "type Natural = i64 where self >= 0\n", c_name: "batt_dep_Natural", pred: "self < 10", good: "5", bad: "50", show: "r.to_text()", output: "5" })
+    return all
+}
+
+fn in_module(value: text, prefix: text) -> text {
+    let at = value.index_byte('@') else {
+        return value
+    }
+    return "#{prefix}#{value[at + 1:]}"
+}
+
+// Functions that turn a value of the base into R and print it.
+fn use_code(b: Base, prefix: text, export: text) -> text {
+    let mut first_step: text = "let _ = bad"
+    if b.label.eq("tagged_enum") {
+        first_step = "if bad { let _: #{prefix}Never = value(true) }"
+    }
+    let mut base_name: text = "#{prefix}#{b.name}"
+    if b.decl.is_empty() {
+        base_name = b.name
+    }
+    return """
+        struct Holder { r: #{prefix}R, all: #{prefix}R[] }
+
+        fn value(bad: bool) -> #{base_name} {
+            if bad {
+                return #{in_module(b.bad, prefix)}
+            }
+            return #{in_module(b.good, prefix)}
+        }
+
+        fn narrow(v: #{base_name}) -> #{prefix}R {
+            return v
+        }
+
+        #{export}fn show(bad: bool) -> text {
+            #{first_step}
+            let h: Holder = Holder { r: narrow(value(bad)), all: new [narrow(value(false))] }
+            let r: #{prefix}R = h.r
+            let first: #{base_name} = h.all[0]
+            let _ = first
+            return #{b.show}
+        }
+
+        """
+}
+
+fn app_main(params: text, call: text) -> text {
+    return """
+        impl fn app_main(cli: cli.Cli, #{params};) -> i64 {
+            cli~>println(#{call}(cli~>arg_count() > 0))
+            return 0
+        }
+
+        """
+}
+
+fn files(repo: cases.Repo, b: Base, order: text, place: text) -> cases.File[] {
+    let mut refined: text = "type R = #{b.name} where #{b.pred}\n"
+    if b.label.eq("tagged_enum") {
+        refined = "#{refined}type Never = Shape where false\n"
+    }
+    let mut decls: text = "#{b.decl}#{refined}"
+    if order.eq("base_last") {
+        decls = "#{refined}#{b.decl}"
+    }
+    let sys_main: text = "_: fs.Fs, _: proc.Proc, _: env.Env"
+    if place.eq("main") {
+        return repo.app(new [cases.File { path: "main.p.bt", content: "platform sys\n\n#{decls}\n#{use_code(b, "", "")}\n#{app_main(sys_main, "show")}" }])
+    }
+    if place.eq("header") {
+        return repo.app(new [cases.File { path: "m.h.bt", content: decls }, cases.File { path: "main.p.bt", content: "platform sys\nuse m\n\n#{use_code(b, "m.", "")}\n#{app_main(sys_main, "show")}" }])
+    }
+    if place.eq("body") {
+        return repo.app(new [cases.File { path: "m.h.bt", content: "fn show(bad: bool) -> text\n" }, cases.File { path: "m.bt", content: "#{decls}\n#{use_code(b, "", "impl ")}" }, cases.File { path: "main.p.bt", content: "platform sys\nuse m\n\n#{app_main(sys_main, "m.show")}" }])
+    }
+    let c_impl: text = "#{b.c_name} batt_dep_Dep_widen(batt_arena *, batt_dep_Dep *, batt_dep_R r) { return r; }\n"
+    return repo.app_with_effect("#{decls}fn Dep~>widen(r: R) -> #{b.name}\n", c_impl, new [cases.File { path: "main.p.bt", content: "platform combo\n\n#{use_code(b, "dep.", "")}\n#{app_main("_: dep.Dep", "show")}" }])
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+    for b in bases() {
+        for order in new ["base_first", "base_last"] {
+            for place in new ["main", "header", "body", "effect"] {
+                let name: text = "combo:refined:#{b.label}:#{order}:#{place}"
+                out->#push(cases.prints_or_traps(name, files(repo, b, order, place), b.output, "refinement failed"))
+            }
+        }
+    }
+}

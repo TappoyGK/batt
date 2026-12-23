@@ -1,0 +1,6 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+// A value of every type where every other type is expected: "式・引数・戻り値において暗黙の
+// 型変換は行わない。ただし、次の 5 つは許容する".
+fn add(repo: cases.Repo, #out: mut case_list.List*)

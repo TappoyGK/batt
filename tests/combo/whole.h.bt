@@ -1,0 +1,5 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+// Programs of several files, or with their own effect and platform.
+fn add(repo: cases.Repo, #out: mut case_list.List*)

@@ -1,0 +1,181 @@
+use util.strbuf as sb
+
+fn join(a: File[], b: File[]) -> File[] {
+    let all: mut File[] = new [; a.len() + b.len()]
+    for f in a {
+        all.#push(f)
+    }
+    for f in b {
+        all.#push(f)
+    }
+    return all
+}
+
+fn app_toml(plat: text, plat_dir: text) -> File {
+    return File { path: "batt.toml", content: """
+        [package]
+        name = "combo_case"
+        version = "0.1.0"
+        kind = "app"
+
+        [app]
+        entry = "main.p.bt"
+        platform = "#{plat}"
+
+        [dependencies.#{plat}]
+        path = "#{plat_dir}"
+
+        """ }
+}
+
+impl fn Repo.app(files: File[]) -> File[] {
+    return join(new [app_toml("sys", "#{self->root}/platforms/sys")], files)
+}
+
+impl fn Repo.app_with_effect(decls: text, c_impl: text, files: File[]) -> File[] {
+    let platform_toml: text = """
+        [package]
+        name = "combo"
+        version = "0.1.0"
+        kind = "platform"
+
+        [platform]
+        def = "combo.platform.bt"
+        impl = ["combo.c"]
+
+        [dependencies.cli]
+        path = "#{self->root}/effects/cli"
+
+        [dependencies.dep]
+        path = "../dep"
+
+        """
+    let platform_def: text = '''
+        use cli
+        use dep
+
+        entry fn app_main(cli: cli.Cli, dep: dep.Dep;) -> i64
+
+        '''
+    let platform_c: text = '''
+        #include "combo.h"
+
+        int main(int argc, char **argv) {
+            batt_arena arena = batt_arena_init_growable(4096);
+            batt_cli_Cli *cli = batt_cli_create(argc, argv);
+            batt_dep_Dep *dep = batt_dep_create();
+            int64_t code = batt_app_main(&arena, cli, dep);
+            batt_dep_destroy(dep);
+            batt_cli_destroy(cli);
+            batt_arena_destroy(&arena);
+            return (int)code;
+        }
+
+        '''
+    let dep_toml: text = '''
+        [package]
+        name = "dep"
+        version = "0.1.0"
+        kind = "effect"
+
+        [effect]
+        def = "dep.effect.bt"
+        impl = ["dep.c"]
+
+        '''
+    let dep_def: text = """
+        effect Dep
+
+        #{decls}
+
+        extern C {
+            batt_dep_Dep *batt_dep_create();
+            void batt_dep_destroy(batt_dep_Dep *dep);
+        }
+
+        """
+    let dep_c: text = """
+        \#include "eff_dep.h"
+
+        \#include <stdlib.h>
+
+        struct batt_dep_Dep {
+            int unused;
+        };
+
+        batt_dep_Dep *batt_dep_create() {
+            batt_dep_Dep *dep = (batt_dep_Dep *)calloc(1, sizeof(batt_dep_Dep));
+            if (dep == nullptr) {
+                abort();
+            }
+            return dep;
+        }
+
+        void batt_dep_destroy(batt_dep_Dep *dep) {
+            free(dep);
+        }
+
+        #{c_impl}
+
+        """
+    let packages: mut File[] = new [; 7]
+    packages.#push(app_toml("combo", "platform"))
+    packages.#push(File { path: "platform/batt.toml", content: platform_toml })
+    packages.#push(File { path: "platform/combo.platform.bt", content: platform_def })
+    packages.#push(File { path: "platform/combo.c", content: platform_c })
+    packages.#push(File { path: "dep/batt.toml", content: dep_toml })
+    packages.#push(File { path: "dep/dep.effect.bt", content: dep_def })
+    packages.#push(File { path: "dep/dep.c", content: dep_c })
+    return join(packages, files)
+}
+
+impl fn rejected(name: text, files: File[], message: text) -> Case {
+    return Case { name: name, files: files, want: Want.Rejected(message) }
+}
+
+impl fn prints(name: text, files: File[], output: text) -> Case {
+    return Case { name: name, files: files, want: Want.Runs(new [Run { arg: "", outcome: Outcome.Prints(output) }]) }
+}
+
+impl fn prints_both(name: text, files: File[], output: text, when_bad: text) -> Case {
+    let good: Run = Run { arg: "", outcome: Outcome.Prints(output) }
+    let bad: Run = Run { arg: "bad", outcome: Outcome.Prints(when_bad) }
+    return Case { name: name, files: files, want: Want.Runs(new [good, bad]) }
+}
+
+impl fn prints_or_traps(name: text, files: File[], output: text, message: text) -> Case {
+    let good: Run = Run { arg: "", outcome: Outcome.Prints(output) }
+    let bad: Run = Run { arg: "bad", outcome: Outcome.Traps(message) }
+    return Case { name: name, files: files, want: Want.Runs(new [good, bad]) }
+}
+
+impl fn fill(template: text, key: text, value: text) -> text {
+    let out: mut sb.StrBuf* = sb.make()
+    let mut rest: text = template
+    while rest.contains(key) {
+        let at: i64 = rest.index_of(key) or 0
+        out->#push_text(rest[0:at])
+        out->#push_text(value)
+        rest = rest[at + key.len():]
+    }
+    out->#push_text(rest)
+    return out->to_text()
+}
+
+impl fn Repo.program(decls: text, body: text) -> File[] {
+    let content: text = """
+        platform sys
+        #{decls}
+
+        fn run(bad: bool) -> text {
+            #{body}
+        }
+
+        impl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            cli~>println(run(cli~>arg_count() > 0))
+            return 0
+        }
+
+        """
+    return self->app(new [File { path: "main.p.bt", content: content }])
+}

@@ -45,6 +45,9 @@ fn expect_load_err(label: text, main_src: text, sources: ModuleSource[], want: t
 
         [dependencies.sys]
         path = "platforms/sys"
+
+        [dependencies.lib]
+        path = "lib"
         """
     let plat_toml: text = """
         [package]
@@ -110,6 +113,10 @@ test "loader: cyclic module, undeclared dep, and param module errors" {
     let empty_srcs: ModuleSource[] = new []
     let ud_main: text = "platform sys\nuse unknown.mod\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n"
     expect_load_err("undeclared_dep", ud_main, empty_srcs, "does not declare dependency 'unknown'")
+
+    // The commands load every declared package, so only a graph made by hand lacks one.
+    let lib_main: text = "platform sys\nuse lib.m\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n"
+    expect_load_err("declared_dep_not_loaded", lib_main, empty_srcs, "dependency package 'lib' not found")
 
     let list_m: ModuleSource = make_mod_src("list", "param T\nfn id(x: T) -> T\n", "impl fn id(x: T) -> T { return x }\n")
     let pm_main: text = "platform sys\nuse list\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n"

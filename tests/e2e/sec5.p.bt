@@ -433,6 +433,21 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
         ctx->#fail(cli; "Proc.#wait_any finishes fast child before slow child", "unexpected wait_any order")
     }
 
+    // Proc~>exec_within gives the output of a process that ends in time, and stops
+    // one that does not, whether it keeps its output open or not.
+    let within = proc~>exec_within(new ["sh", "-c", "echo out; echo err >&2; exit 3"], 10) else {
+        ctx->#fail(cli; "Proc~>exec_within in time", "timed out")
+        return
+    }
+    ctx->#assert_eq(cli; "Proc~>exec_within in time", "#{within.exit_code} #{within.out}#{within.err}", "3 out\nerr\n")
+    for script in new ["exec sleep 20", "exec sleep 20 >&- 2>&-"] {
+        if let late = proc~>exec_within(new ["sh", "-c", script], 1) {
+            ctx->#fail(cli; "Proc~>exec_within stops '#{script}'", "exit #{late.exit_code}")
+        } else {
+            ctx->#pass(cli; "Proc~>exec_within stops '#{script}'")
+        }
+    }
+
     // Effectful fnshape (named + anonymous)
     let fsh_eff: text = sb.path_join(ctx->work, "fnshape_eff")
     ctx->#make_sys_pkg(cli, fs; fsh_eff, "main.p.bt")
@@ -716,4 +731,145 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     } else {
         ctx->#fail(cli; "batt test rejects --unchecked", "expected non-zero exit")
     }
+
+    check_test_files(cli, fs, proc; #ctx)
+    check_package_files(cli, fs, proc; #ctx)
+}
+
+// Which files 'batt test' reads, and what it lets them see
+fn check_test_files(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*) {
+    let dir: text = sb.path_join(ctx->work, "ut_view")
+    ctx->#write_file(cli, fs; sb.path_join(dir, "batt.toml"), '''
+        [package]
+        name = "ut_view"
+        version = "0.1.0"
+        kind = "lib"
+        ''')
+    ctx->#write_file(cli, fs; sb.path_join(dir, "m.h.bt"), '''
+        sealed struct Open { n: i64 }
+        opaque struct Closed
+
+        fn make() -> Open
+        ''')
+    ctx->#write_file(cli, fs; sb.path_join(dir, "m.bt"), '''
+        impl struct Closed { n: i64 }
+        struct Own { n: i64 }
+
+        impl fn make() -> Open { return Open { n: own() } }
+
+        fn own() -> i64 { return 3 }
+        ''')
+    let inside: text = '''
+        test "inside" {
+            assert Open { n: 1 }.n + Closed { n: 2 }.n + Own { n: 4 }.n + own() == 10
+        }
+        '''
+    ctx->#write_file(cli, fs; sb.path_join(dir, "m.test.bt"), inside)
+    let seen: proc.ProcOutput = ctx->run_batt(proc; new ["test", dir])
+    ctx->#assert_ok_contains(cli; "batt test sees the inside of its module", seen, "Summary: 1 passed, 0 failed")
+
+    // The same file outside of the module, under another name and in 'tests'
+    for path in new ["other.test.bt", "tests/m.test.bt"] {
+        for body in new ["m.own() == 3", "m.make().n == 3"] {
+            let mut message: text = "module 'm' has no public function 'own'"
+            if body.starts_with("m.make") {
+                message = "cannot access field 'n' of opaque or sealed struct 'Open' outside module 'm'"
+            }
+            let file: text = sb.path_join(dir, path)
+            ctx->#write_file(cli, fs; file, "use m\ntest \"outside\" { assert #{body} }\n")
+            let res: proc.ProcOutput = ctx->run_batt(proc; new ["test", dir])
+            ctx->#assert_contains(cli; "batt test #{path} does not see #{body}", res.err, message)
+            let _ = fs~>remove_all(file)
+        }
+    }
+
+    // The files of the directory and of 'tests' run together.
+    let more: text = sb.path_join(dir, "tests/more.test.bt")
+    ctx->#write_file(cli, fs; more, "test \"more\" { assert 1 + 1 == 2 }\n")
+    let both: proc.ProcOutput = ctx->run_batt(proc; new ["test", dir])
+    ctx->#assert_ok_contains(cli; "batt test runs the files of the package and of 'tests'", both, "Summary: 2 passed, 0 failed")
+    let _ = fs~>remove_all(more)
+
+    // A module with type parameters shows no inside, even to a file next to it.
+    ctx->#write_file(cli, fs; sb.path_join(dir, "g.h.bt"), "param T\nfn count(xs: T[]) -> i64\n")
+    ctx->#write_file(cli, fs; sb.path_join(dir, "g.bt"), "impl fn count(xs: T[]) -> i64 { return own() + xs.len() }\nfn own() -> i64 { return 1 }\n")
+    let generic: text = sb.path_join(dir, "g.test.bt")
+    ctx->#write_file(cli, fs; generic, "use g(T = i64)\ntest \"generic\" { assert g.count(new [5]) == 2 }\n")
+    let used: proc.ProcOutput = ctx->run_batt(proc; new ["test", dir])
+    ctx->#assert_ok_contains(cli; "batt test uses a module with type parameters", used, "Summary: 2 passed, 0 failed")
+    ctx->#write_file(cli, fs; generic, "test \"generic\" { assert own() == 1 }\n")
+    let unseen: proc.ProcOutput = ctx->run_batt(proc; new ["test", dir])
+    ctx->#assert_contains(cli; "batt test does not see the inside of a module with type parameters", unseen.err, "undefined function 'own'")
+    let _ = fs~>remove_all(generic)
+
+    let clause: text = sb.path_join(dir, "clause.test.bt")
+    ctx->#write_file(cli, fs; clause, "platform sys\ntest \"t\" { assert 1 == 1 }\n")
+    let with_clause: proc.ProcOutput = ctx->run_batt(proc; new ["test", dir])
+    ctx->#assert_contains(cli; "batt test rejects a platform clause", "#{with_clause.out}#{with_clause.err}", "cannot declare 'platform'")
+
+    let app: text = sb.path_join(ctx->work, "ut_app")
+    ctx->#make_sys_pkg(cli, fs; app, "main.p.bt")
+    ctx->#write_file(cli, fs; sb.path_join(app, "main.p.bt"), '''
+        platform sys
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        ''')
+    ctx->#write_file(cli, fs; sb.path_join(app, "bad.test.bt"), "this is not batt\n")
+    let out: text = sb.path_join(ctx->work, "ut_app_out")
+    for args in new ["check", "run", "build", "emit"] {
+        let mut argv: text[] = new [args, app]
+        if args.eq("build") || args.eq("emit") {
+            argv = new [args, "-o", "#{out}_#{args}", app]
+        }
+        let res: proc.ProcOutput = ctx->run_batt(proc; argv)
+        ctx->#assert_eq(cli; "batt #{args} does not read test files", "#{res.exit_code}#{res.err}", "0")
+    }
+}
+
+fn check_package_files(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*) {
+    let pure: text = sb.path_join(ctx->work, "pure_entry")
+    ctx->#make_sys_pkg(cli, fs; pure, "main.bt")
+    ctx->#write_file(cli, fs; sb.path_join(pure, "main.bt"), "fn f() {}\n")
+    let entry_res: proc.ProcOutput = ctx->run_batt(proc; new ["check", pure])
+    ctx->#assert_contains(cli; "the entry file is a .p.bt file", entry_res.err, "app.entry must be a '.p.bt' file")
+
+    // Functions that a type argument rules out are not in the C code.
+    let gen: text = sb.path_join(ctx->work, "when_c")
+    ctx->#make_sys_pkg(cli, fs; gen, "main.p.bt")
+    ctx->#write_file(cli, fs; sb.path_join(gen, "m.h.bt"), "param T\nfn count(xs: T[]) -> i64\nfn head(xs: T[]) -> T\n    when unmut T\n")
+    ctx->#write_file(cli, fs; sb.path_join(gen, "bag.h.bt"), "struct Bag { c: mut i64* }\n")
+    ctx->#write_file(cli, fs; sb.path_join(gen, "m.bt"), "impl fn count(xs: T[]) -> i64 { return xs.len() }\nimpl fn head(xs: T[]) -> T { return xs[0] }\n")
+    ctx->#write_file(cli, fs; sb.path_join(gen, "main.p.bt"), '''
+        platform sys
+        use bag
+        use m(T = bag.Bag)
+
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            let bags: bag.Bag[] = new [bag.Bag { c: new 1 }]
+            return m.count(bags) - 1
+        }
+        ''')
+    let c_dir: text = sb.path_join(ctx->work, "when_c_out")
+    let emitted: proc.ProcOutput = ctx->run_batt(proc; new ["emit", "-o", c_dir, gen])
+    ctx->#assert_eq(cli; "emit a module with 'when unmut'", "#{emitted.exit_code}#{emitted.err}", "0")
+    let found: proc.ProcOutput = proc~>exec(new ["grep", "-rhoE", "m_[A-Za-z_]*(count|head)\\(", c_dir])
+    ctx->#assert_contains(cli; "a function that is allowed is in the C code", found.out, "count(")
+    ctx->#assert_not_contains(cli; "a function that 'when unmut' rules out is not in the C code", found.out, "head(")
+
+    // --no-contracts also leaves out the predicates of refined types.
+    let refined: text = sb.path_join(ctx->work, "refined_nc")
+    ctx->#make_sys_pkg(cli, fs; refined, "main.p.bt")
+    ctx->#write_file(cli, fs; sb.path_join(refined, "main.p.bt"), '''
+        platform sys
+        type Pos = i64 where self > 0
+
+        impl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            let p: Pos = 0 - cli~>arg_count()
+            cli~>println("#{p}")
+            return 0
+        }
+        ''')
+    let with_check: proc.ProcOutput = ctx->run_batt(proc; new ["run", refined])
+    ctx->#assert_contains(cli; "runtime default checks refined types", with_check.err, "refinement failed")
+    let without: proc.ProcOutput = ctx->run_batt(proc; new ["run", "--no-contracts", refined])
+    ctx->#assert_ok_eq(cli; "runtime --no-contracts skips refined types", without, "0")
 }

@@ -1,0 +1,6 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+// The table of operators in "演算子の優先順位", '-' and '!' in "単項演算子": every
+// operator on every kind of type.
+fn add(repo: cases.Repo, #out: mut case_list.List*)

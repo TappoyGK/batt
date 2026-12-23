@@ -15,6 +15,10 @@ fn Proc~>exec(argv: text[]) -> ProcOutput
     requires argv.len() > 0
 fn Proc~>exec_env(argv: text[], envs: text[]) -> ProcOutput
     requires argv.len() > 0
+// Stops the process and returns none when it takes longer than 'seconds'.
+fn Proc~>exec_within(argv: text[], seconds: i64) -> ProcOutput or none
+    requires argv.len() > 0
+    requires seconds > 0
 fn Proc~>run_passthrough(argv: text[]) -> i64
     requires argv.len() > 0
 fn Proc~>cpu_count() -> i64

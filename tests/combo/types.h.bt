@@ -1,0 +1,6 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+// Every type in every place that takes one: "組み込み型", "ポインタ型", "スライス型",
+// 'inspect()', '-> T or none', results of an 'arena fn' and type arguments.
+fn add(repo: cases.Repo, #out: mut case_list.List*)

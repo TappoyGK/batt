@@ -145,6 +145,18 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
 生成した共通ヘッダ（`.h`）とアプリケーションの C23 ソースを、
 依存パッケージ群の `batt.toml`（`[platform].impl`・`[effect].impl` および `[build]` 設定）と合わせて **Clang**（`-std=c23`）でコンパイル・リンクする。
 
+## テスト（`tests/`）
+
+`make test` は次の 3 つのテストスイートを順に実行する。いずれも batt で実装したアプリであり、テスト対象のコンパイラを引数に取る。
+
+- **`tests/e2e`**: コンパイラ全体、CLI コマンド、生成した C コード、セルフホストを検証する。`tests/lang` および各モジュールの `*.test.bt` もここから実行する。
+- **`tests/combo`**（`make test-combo`）: 仕様の要素を表に整理し、すべての組み合わせを小さなプログラムとして検証する。妥当なケースは `build` して出力を、不正なケースは `check` のエラーを確認する。`tmp/batt run tests/combo -- tmp/batt <名前の一部>` で部分実行できる。
+  - 未修正の失敗ケースは、対応イシュー番号と現在の症状を添えて `tables.bt` の `known` に登録する。記録した症状と異なる失敗や、修正により通るようになったケースも失敗として検出するため、修正 PR で該当項目を削除する。
+  - 実行前に、期待エラー文や `known` の症状が空の項目、[spec-tests.md](spec-tests.md) に記載されているが存在しないテスト名、および `known` と `(#番号)` 印の不一致を検証し、問題があればテストを実行せず失敗とする。
+- **`tests/rewrite`**（`make test-rewrite`）: 妥当なプログラム（コンパイラ自身および `tests/combo` のケース）を 1 箇所書き換え、次の 4 点を検証する: `check` が制限時間内に終了すること、終了コードが 0 または 1 であること、エラーに位置情報が含まれること、`check` が通れば `build` も通ること。`tmp/batt run tests/rewrite -- tmp/batt <件数> <シード>` で件数と乱数シードを指定できる。
+
+仕様の各文とテストの対応は [spec-tests.md](spec-tests.md) にまとめる。
+
 ## セルフホスティング（`compiler/`）
 
 `compiler/` は batt 自身で実装されたセルフホスティング処理系であり、`batt` の知識を一切持たない汎用 OS/CLI プラットフォーム `platforms/sys/` 上で動作する。プラットフォーム依存コードは `compiler/` の CLI／ビルド層（`.p.bt` / `.ph.bt`）に閉じ込め、`codegen` および `modules/` 配下はすべて純粋である。

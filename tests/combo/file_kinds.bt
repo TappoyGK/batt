@@ -1,0 +1,116 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+struct Decl {
+    label: text,
+    text: text,
+    // The kinds of file that take it, each between two spaces
+    files: text,
+    // What has to be in the body when it is in a header
+    body: text,
+}
+
+fn decls() -> Decl[] {
+    let all: mut Decl[] = new [; 24]
+    all.#push(Decl { label: "refined", text: "type NewT = i64 where self > 0", files: " bt h p ph effect ", body: "" })
+    all.#push(Decl { label: "fnshape", text: "fnshape NewF(x: i64) -> i64", files: " bt h p ph effect ", body: "" })
+    all.#push(Decl { label: "struct", text: "struct NewS { x: i64 }", files: " bt h p ph effect ", body: "" })
+    all.#push(Decl { label: "int_enum", text: "enum NewE { A = 1, B = 2 }", files: " bt h p ph effect ", body: "" })
+    all.#push(Decl { label: "tagged_enum", text: "enum NewE { A(i64), B }", files: " bt h p ph effect ", body: "" })
+    all.#push(Decl { label: "sealed_struct", text: "sealed struct NewS { x: i64 }", files: " h ph ", body: "" })
+    all.#push(Decl { label: "sealed_enum", text: "sealed enum NewE { A(i64), B }", files: " h ph ", body: "" })
+    all.#push(Decl { label: "opaque_struct", text: "opaque struct NewS", files: " h ph ", body: "impl struct NewS { x: i64 }" })
+    all.#push(Decl { label: "opaque_enum", text: "opaque enum NewE", files: " h ph ", body: "impl enum NewE { A(i64), B }" })
+    all.#push(Decl { label: "function", text: "fn new_fn(x: i64) -> i64 { return x }", files: " bt p ", body: "" })
+    all.#push(Decl { label: "arena_function", text: "arena fn new_fn(x: i64) -> i64 { return x }", files: " bt p ", body: "" })
+    all.#push(Decl { label: "impl_function", text: "impl fn new_fn(x: i64) -> i64 { return x }", files: " ", body: "" })
+    all.#push(Decl { label: "method", text: "fn Old.new_op() -> i64 { return 1 }", files: " bt p ", body: "" })
+    all.#push(Decl { label: "signature", text: "fn new_fn(x: i64) -> i64", files: " h ph ", body: "impl fn new_fn(x: i64) -> i64 { return x }" })
+    all.#push(Decl { label: "method_signature", text: "fn Old.new_op() -> i64", files: " h ph ", body: "impl fn Old.new_op() -> i64 { return 1 }" })
+    all.#push(Decl { label: "effect", text: "effect NewEff", files: " effect ", body: "" })
+    all.#push(Decl { label: "effect_operation", text: "fn Dep~>new_op()", files: " effect ", body: "" })
+    all.#push(Decl { label: "entry", text: "entry fn new_entry() -> i64", files: " platform ", body: "" })
+    all.#push(Decl { label: "test", text: "test \"new\" { assert 1 == 1 }", files: " ", body: "" })
+    all.#push(Decl { label: "smoke", text: "smoke \"new\" { let _ = 1 }", files: " ", body: "" })
+    all.#push(Decl { label: "trap", text: "trap \"new\", \"x\" { let _ = 1 }", files: " ", body: "" })
+    return all
+}
+
+fn file(path: text, clause: text, own: text, added: text) -> cases.File {
+    return cases.File { path: path, content: "#{clause}#{own}\n#{added}\n" }
+}
+
+fn file_of(kind: text) -> text {
+    if kind.eq("bt") || kind.eq("h") {
+        return "/m.#{suffix(kind)}"
+    }
+    if kind.eq("p") || kind.eq("ph") {
+        return "/pm.#{suffix(kind)}"
+    }
+    if kind.eq("effect") {
+        return "/dep.effect.bt"
+    }
+    return "/combo.platform.bt"
+}
+
+fn suffix(kind: text) -> text {
+    if kind.eq("bt") {
+        return kind
+    }
+    return "#{kind}.bt"
+}
+
+fn added_to(kind: text, target: text, d: Decl) -> text {
+    if kind.eq(target) {
+        return d.text
+    }
+    // The body that goes with a header
+    if kind.eq("bt") && target.eq("h") || kind.eq("p") && target.eq("ph") {
+        return d.body
+    }
+    return ""
+}
+
+fn files(repo: cases.Repo, target: text, d: Decl) -> cases.File[] {
+    let mut c_impl: text = ""
+    if d.label.eq("effect_operation") {
+        c_impl = "void batt_dep_Dep_new_op(batt_arena *, batt_dep_Dep *) {}"
+    }
+    let own: mut cases.File[] = new [; 6]
+    own.#push(file("m.h.bt", "", "struct Old { x: i64 }", added_to("h", target, d)))
+    own.#push(file("m.bt", "", "", added_to("bt", target, d)))
+    own.#push(file("pm.ph.bt", "platform combo\n", "struct Old { x: i64 }", added_to("ph", target, d)))
+    own.#push(file("pm.p.bt", "platform combo\n", "", added_to("p", target, d)))
+    let mut main: text = "platform combo\nuse m\nuse pm\n\nimpl fn app_main(cli: cli.Cli, _: dep.Dep;) -> i64 {\n    cli~>println((m.Old { x: 1 }.x + pm.Old { x: 1 }.x).to_text())\n    return 0\n}\n"
+    if d.label.eq("entry") && target.eq("platform") {
+        main = "#{main}impl fn new_entry() -> i64 { return 1 }\n"
+    }
+    own.#push(cases.File { path: "main.p.bt", content: main })
+    let mut platform_extra: text = ""
+    if target.eq("platform") {
+        platform_extra = d.text
+    }
+    let all: cases.File[] = repo.app_with_effect(added_to("effect", target, d), c_impl, own)
+    let out: mut cases.File[] = new [; all.len()]
+    for f in all {
+        if f.path.ends_with(".platform.bt") {
+            out.#push(cases.File { path: f.path, content: "#{f.content}#{platform_extra}\n" })
+        } else {
+            out.#push(f)
+        }
+    }
+    return out
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+    for d in decls() {
+        for kind in new ["bt", "h", "p", "ph", "effect", "platform"] {
+            let name: text = "combo:file_kinds:#{d.label}:#{kind}"
+            if d.files.contains(" #{kind} ") {
+                out->#push(cases.prints(name, files(repo, kind, d), "2"))
+            } else {
+                out->#push(cases.rejected(name, files(repo, kind, d), "#{file_of(kind)}:"))
+            }
+        }
+    }
+}
