@@ -17,8 +17,7 @@ use util.list(T = cases.Case) as case_list
 use util.list(T = text) as text_list
 
 impl fn known() -> Known[] {
-    let all: mut Known[] = new [; 13]
-    all.#push(Known { names: "combo:patterns:match|if_let|let_else:deref|deref_mut|elem|elem_mut|arrow|arrow_mut:refined:pointer|write", issue: 115, symptom: "type 'Pos' has no operation 'to_text'" })
+    let all: mut Known[] = new [; 12]
     all.#push(Known { names: "combo:writes:deref|mut_deref:field|nested_field", issue: 116, symptom: "invalid assignment target" })
     all.#push(Known { names: "combo:rules:type_named_as_function|type_named_as_entry|module_type_named_as_function", issue: 120, symptom: "'batt check' gives [exit 0: ]" })
     all.#push(Known { names: "combo:rules:slice_of_effect_list|slice_of_effect_in_for", issue: 121, symptom: "'batt check' gives [exit 0: ]" })

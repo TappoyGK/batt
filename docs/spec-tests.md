@@ -63,7 +63,7 @@
 | 構造体型・列挙型 | 各バリアントが任意で 1 個のペイロード値を持てる | できる・できない | 3 | `combo:types:*:value:*`<br>`combo:rules:two_payloads` |
 | 構造体型・列挙型 | ペイロード型にエフェクト型…は指定できない | できない | 2 | `combo:effect_types:payload:*` |
 | 構造体型・列挙型 | 整数値指定を持つバリアントと持たないバリアントを混在させることはできない | できない | 2 | `combo:rules:mixed_variants`<br>`combo:rules:mixed_payload_and_value` |
-| 精緻型 | 精緻型の値は、その基底型と同じ演算や操作にそのまま使用できる | できる | 2 | `combo:operators:*:refined`<br>`combo:patterns:*:*:refined:*` (#115) |
+| 精緻型 | 精緻型の値は、その基底型と同じ演算や操作にそのまま使用できる | できる | 3 | `combo:operators:*:refined`<br>`combo:rules:refined_pointer_operations`<br>`combo:patterns:*:*:refined:*` |
 | 精緻型 | 値が精緻型を期待する位置へ渡されるとき…検査する | できない | 9 | `combo:checked:*`<br>`combo:rules:where_builds_another_refined`<br>`combo:refined:*` |
 | 精緻型 | プラットフォームから精緻型の値を受け取るとき（操作の戻り値および入口関数の実引数）も…検査する | できない | 2 | `combo:whole:operation_refined_result`<br>`combo:whole:entry_refined_parameter` |
 | 精緻型 | 入口関数以外の仮引数として精緻型の値を受け取るとき…仮定する（呼び出し側で検査済みであるため） | できる | 1 | `combo:checked:argument:*` |
@@ -272,8 +272,8 @@
 | 文 | 型注釈がある場合は初期化式の型と互換でなければならない | できない | 1 | `combo:rules:let_type_differs`<br>`combo:conversions:*:*:let` |
 | 文 | `mut` を付けた変数は代入文で値を更新できる | できる・できない | 2 | `combo:writes:{let,let_mut}:whole` |
 | 文 | エフェクト型はローカル変数に束縛できない | できない | 1 | `combo:effect_types:local:*` |
-| 文 | （`let ... else`）一致した場合はペイロード変数を…束縛する | できる・できない | 3 | `combo:patterns:let_else:*` (#115)<br>`combo:rules:let_else_on_i64`<br>`combo:rules:let_else_on_pointer` |
-| 文 | （`let ... else`）一致しなかったときは `else` 側を実行する | できる | 1 | tests/lang/control_flow.test.bt `control_flow: let else (block & arm) and if let`<br>`combo:patterns:let_else:*` (#115) |
+| 文 | （`let ... else`）一致した場合はペイロード変数を…束縛する | できる・できない | 3 | `combo:patterns:let_else:*`<br>`combo:rules:let_else_on_i64`<br>`combo:rules:let_else_on_pointer` |
+| 文 | （`let ... else`）一致しなかったときは `else` 側を実行する | できる | 1 | tests/lang/control_flow.test.bt `control_flow: let else (block & arm) and if let`<br>`combo:patterns:let_else:*` |
 | 文 | （ブロック形式）ブロックは必ず発散しなければならない | できない | 1 | checker.test.bt `let_else_no_diverge` |
 | 文 | （分岐腕形式）残りすべてのバリアントを網羅的に記述する | できない | 3 | checker.test.bt `let_else_non_exhaustive`<br>checker.test.bt `let_else_dup`<br>`combo:rules:let_else_arm_twice` |
 | 文 | （分岐腕形式）すべての腕が発散しなければならない | できない | 1 | checker.test.bt `let_else_arm_no_diverge` |
@@ -287,7 +287,7 @@
 | 文 | 不変変数・仮引数・読み取り専用…・外の `opaque` / `sealed` 型フィールドへの代入は… | できない | 6 | `combo:writes:{let,param,ptr,slice}:*`<br>`combo:hidden:*:write_field`<br>`combo:rules:assign_to_param`<br>`combo:rules:assign_element_of_read_only_field` |
 | 文 | （`if` 文）条件式は `bool` 型でなければならない | できない | 1 | `combo:rules:if_not_bool` |
 | 文 | （`if` 文）条件が `true` なら直後のブロック、`false` なら `else` を実行する | できる | 2 | `combo:rules:if_runs_one_side` |
-| 文 | `if let Pattern = expr`（および `else if let ...`） | できる・できない | 4 | `combo:patterns:if_let:*` (#115)<br>tests/lang/control_flow.test.bt `control_flow: let else (block & arm) and if let`<br>`combo:rules:if_let_on_i64`<br>`combo:rules:if_let_on_pointer` |
+| 文 | `if let Pattern = expr`（および `else if let ...`） | できる・できない | 4 | `combo:patterns:if_let:*`<br>tests/lang/control_flow.test.bt `control_flow: let else (block & arm) and if let`<br>`combo:rules:if_let_on_i64`<br>`combo:rules:if_let_on_pointer` |
 | 文 | （`while` 文）条件式は `bool` 型でなければならない | できない | 1 | `combo:rules:while_not_bool` |
 | 文 | （`while` 文）条件が `true` のあいだ繰り返す | できる | 2 | `combo:rules:while_runs_while_true` |
 | `for`・`break`・`continue` | `..<` と `..=`: 両端は `i64` 型でなければならず | できる・できない | 4 | tests/lang/control_flow.test.bt `control_flow: for loop slice range text`<br>`combo:rules:range_not_i64`<br>`combo:rules:range_start_not_i64` |
@@ -304,7 +304,7 @@
 | `match`・呼び出し文・`return` | 一致するアームのブロックを実行する | できる | 2 | `combo:rules:match_runs_the_arm` |
 | `match`・呼び出し文・`return` | ペイロードを持つバリアントには `(identifier)` を指定しなければならない | できない | 1 | `combo:rules:pattern_without_its_payload` |
 | `match`・呼び出し文・`return` | ペイロードを持たないバリアントには `(identifier)` を指定できない | できない | 5 | `combo:rules:pattern_with_extra_payload`<br>`combo:rules:{match,if_let,let_else,let_else_arm}_payload_of_enumerator` |
-| `match`・呼び出し文・`return` | ポインタ束縛（`v*`）は `match`・`if let`・`let ... else` で共通である | できる・できない | 9 | `combo:patterns:*` (#115) |
+| `match`・呼び出し文・`return` | ポインタ束縛（`v*`）は `match`・`if let`・`let ... else` で共通である | できる・できない | 9 | `combo:patterns:*` |
 | `match`・呼び出し文・`return` | OR パターン: 複数のバリアントを 1 つのアームへまとめられる | できる | 1 | tests/lang/control_flow.test.bt `control_flow: match wildcard and OR patterns` |
 | `match`・呼び出し文・`return` | OR パターン内ではペイロード変数を束縛できない | できない | 1 | checker.test.bt `match_or_bind` |
 | `match`・呼び出し文・`return` | ワイルドカード: 最後のアームにのみ…到達不能になる場合は… | できない | 3 | checker.test.bt `match_wildcard_not_last`<br>checker.test.bt `match_wildcard_unreachable`<br>`combo:rules:let_else_needless_wildcard` |
