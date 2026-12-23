@@ -726,6 +726,23 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
     }
 }
 
+// Contracts of a function or method, once every function they can call is registered.
+fn Checker.#check_func_contracts(fid: i64, contracts: ast.ContractClause[])
+    requires fid >= 0 && fid < self->func_cnt
+{
+    let fi: FuncInfo = self->funcs[fid]
+    let mut names: ast.Signature = fi.decl.sig
+    if self->cur_in_header {
+        names = fi.header_decl.sig
+    }
+    if fi.recv_type_id >= 0 {
+        let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fi.recv_mutate, type_id: fi.recv_type_id }
+        self->#check_contracts_with_self(names, fi.sig, contracts, true, mself)
+    } else {
+        self->#check_contracts_with_self(names, fi.sig, contracts, false, void_type())
+    }
+}
+
 fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, contracts: ast.ContractClause[], has_mself: bool, mself: Type) {
     if contracts.is_empty() {
         return
@@ -1286,15 +1303,14 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         if recv_tid >= 0 {
             self->#register_method_op(fsd.pos, recv_tid, fsd.recv_mutate, fsd.name, sig, fid)
             if self->has_err { return }
-            let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fsd.recv_mutate, type_id: recv_tid }
-            self->#check_contracts_with_self(fsd.sig, sig, fsd.contracts, true, mself)
-        } else {
-            self->#check_contracts_with_self(fsd.sig, sig, fsd.contracts, false, void_type())
         }
-        if self->has_err { return }
         self->#add_module_func_id(mi_idx, fid, true)
     }
-    // The header's predicates see the header's functions and methods only
+    // The header's contracts and predicates see the header's functions and methods only
+    for fid in first_pub..<self->func_cnt {
+        self->#check_func_contracts(fid, self->funcs[fid].header_decl.contracts)
+        if self->has_err { return }
+    }
     self->#check_refined_predicates(hf.types)
     self->cur_in_header = false
     if self->has_err { return }
@@ -1350,13 +1366,6 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     entry_idx: -1,
                     blocked_by: pfi.blocked_by,
                 }
-                if pfi.recv_type_id >= 0 {
-                    let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fd.recv_mutate, type_id: pfi.recv_type_id }
-                    self->#check_contracts_with_self(fd.sig, sig, fd.contracts, true, mself)
-                } else {
-                    self->#check_contracts_with_self(fd.sig, sig, fd.contracts, false, void_type())
-                }
-                if self->has_err { return }
             } else {
                 // Private function or method
                 if fd.is_impl {
@@ -1409,21 +1418,23 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 if recv_tid >= 0 {
                     self->#register_method_op(fd.pos, recv_tid, fd.recv_mutate, fd.name, sig, fid)
                     if self->has_err { return }
-                    let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fd.recv_mutate, type_id: recv_tid }
-                    self->#check_contracts_with_self(fd.sig, sig, fd.contracts, true, mself)
-                } else {
-                    self->#check_contracts_with_self(fd.sig, sig, fd.contracts, false, void_type())
                 }
-                if self->has_err { return }
                 self->#add_module_func_id(mi_idx, fid, false)
                 body_ids.#push(fid)
             }
         }
     }
 
+    let bodies: i64[] = body_ids.slice()
+    let mut next_contract: i64 = 0
     for sf in mod_ast.files {
         self->#set_uses(sf.uses)
         self->cur_allow_platform = !sf.platform_name.is_empty()
+        for fd in sf.funcs {
+            self->#check_func_contracts(bodies[next_contract], fd.contracts)
+            if self->has_err { return }
+            next_contract = next_contract + 1
+        }
         self->#check_refined_predicates(sf.types)
         if self->has_err { return }
     }
@@ -1493,7 +1504,6 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     }
 
     // 8. Check function bodies per implementation file (with per-file uses)
-    let bodies: i64[] = body_ids.slice()
     let tests: i64[] = test_ids.slice()
     let mut next_body: i64 = 0
     let mut next_test: i64 = 0
@@ -1639,14 +1649,14 @@ fn Checker.#check_source(sf: ast.SourceFile) {
         if recv_tid >= 0 {
             self->#register_method_op(fd.pos, recv_tid, fd.recv_mutate, fd.name, sig, fid)
             if self->has_err { return }
-            let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fd.recv_mutate, type_id: recv_tid }
-            self->#check_contracts_with_self(fd.sig, sig, fd.contracts, true, mself)
-        } else {
-            self->#check_contracts_with_self(fd.sig, sig, fd.contracts, false, void_type())
         }
-        if self->has_err { return }
     }
 
+    for i in 0..<self->main_func_ids->len() {
+        let fid: i64 = self->main_func_ids->slice()[i]
+        self->#check_func_contracts(fid, self->funcs[fid].decl.contracts)
+        if self->has_err { return }
+    }
     self->#check_refined_predicates(sf.types)
     if self->has_err { return }
 

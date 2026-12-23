@@ -510,7 +510,7 @@ fn Emitter.#emit_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: checker.Type) 
                             let mfi: checker.FuncInfo = self->prog.funcs[op.func_id]
                             let ct: text = c_resolved_type(self->prog.types, val_t(u))
                             if func_needs_wrapper(self->prog, mfi) {
-                                items[cnt] = "_batt_call_fn_#{mfi.cname}(arena, (#{self->array_lit("const #{ct}[1]", new ["(#{er.code})"])}), __FILE__, __LINE__)"
+                                items[cnt] = "#{self->#wrapper_name(op.func_id)}(arena, (#{self->array_lit("const #{ct}[1]", new ["(#{er.code})"])}), __FILE__, __LINE__)"
                             } else {
                                 items[cnt] = "#{mfi.cname}(arena, (#{self->array_lit("const #{ct}[1]", new ["(#{er.code})"])}))"
                             }
@@ -1182,6 +1182,17 @@ fn Emitter.#emit_call_args_list(#b: mut sb.StrBuf*, call: ast.CallExpr, sig: che
     }
 }
 
+// The function that checks the contracts of 'fid' and calls it. Wrappers are written
+// in the order of the functions, so one that calls a later one needs its declaration.
+fn Emitter.#wrapper_name(fid: i64) -> text
+    requires fid >= 0 && fid < self->prog.funcs.len()
+{
+    if self->wrapper_fid >= 0 && fid > self->wrapper_fid && !i64_list_contains(self->early_wrappers, fid) {
+        self->early_wrappers->#push(fid)
+    }
+    return "_batt_call_fn_#{self->prog.funcs[fid].cname}"
+}
+
 fn Emitter.#emit_func_call(call: ast.CallExpr, fid: i64) -> EmittedExpr
     requires fid >= 0 && fid < self->prog.funcs.len()
 {
@@ -1189,7 +1200,7 @@ fn Emitter.#emit_func_call(call: ast.CallExpr, fid: i64) -> EmittedExpr
     let b: mut sb.StrBuf* = sb.make()
     let wrapped: bool = func_needs_wrapper(self->prog, fi)
     if wrapped {
-        b->#push_text("_batt_call_fn_#{fi.cname}(arena")
+        b->#push_text("#{self->#wrapper_name(fid)}(arena")
     } else {
         b->#push_text("#{fi.cname}(arena")
     }
@@ -1427,8 +1438,7 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                 let wrapped: bool = func_needs_wrapper(self->prog, mfi)
                 let b: mut sb.StrBuf* = sb.make()
                 if wrapped {
-                    b->#push_text("_batt_call_fn_")
-                    b->#push_text(mfi.cname)
+                    b->#push_text(self->#wrapper_name(op.func_id))
                 } else {
                     b->#push_text(mfi.cname)
                 }

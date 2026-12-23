@@ -69,6 +69,8 @@ struct Emitter {
     anon_fn_seq: i64,
     anon_fns: mut sb.StrBuf*,
     fnval_thunks: mut i64_list.List*,
+    wrapper_fid: i64, // the function whose call wrapper is being written, or -1
+    early_wrappers: mut i64_list.List*, // wrappers called by one that is written before them
     cur_indent: text,
     pre_stmts: mut sb.StrBuf*,
     in_no_contracts_guard: bool,
