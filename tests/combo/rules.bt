@@ -575,4 +575,12 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
 
     // 条件の中で、別の精緻型を持つ値を作る
     t->#traps("where_builds_another_refined", "type W = i64 where H { e: E.Some(self), n: 1 }.n > 0\nstruct H { e: E, n: i64 }\nenum E { Some(Pos), None }\ntype Pos = i64 where self > 0\n", "let mut n: i64 = 1\n    if bad { n = -1 }\n    let w: W = n\n    return \"\#{w}\"", "1|refinement failed: Pos")
+
+    // 条件と関数が、互いに呼び合う。ヘッダの条件は、ヘッダの関数だけを呼べる
+    let checked: Module = Module {
+        header: "struct Cell { n: i64 }\ntype Even = i64 where is_even(self)\ntype Deep = Even where half(self) > 1\ntype Good = Cell where self.is_ok()\nfn is_even(n: i64) -> bool\n    requires n > -100\nfn half(n: Even) -> i64\nfn Cell.is_ok() -> bool\n",
+        source: "type Priv = i64 where private_ok(self)\nfn private_ok(n: i64) -> bool { return n > 0 }\nimpl fn is_even(n: i64) -> bool { return n % 2 == 0 }\nimpl fn half(n: Even) -> i64 { return n / 2 }\nimpl fn Cell.is_ok() -> bool {\n    let p: Priv = 1\n    return self->n >= p\n}\n",
+    }
+    t->#module_runs("where_calls_header_functions", checked, "use m\n", "let d: m.Deep = 4\n    let g: m.Good = m.Cell { n: 2 }\n    return \"\#{d} \#{g.n}\"", "4 2")
+    t->#module_fails("where_calls_private_function", Module { header: "type Even = i64 where is_even(self)\n", source: "fn is_even(n: i64) -> bool { return n % 2 == 0 }\n" }, "use m\n", "return \"\"", "undefined function 'is_even'")
 }

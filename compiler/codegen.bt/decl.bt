@@ -1532,19 +1532,39 @@ fn struct_has_refined_field(types: checker.NamedType[], nt: checker.NamedType) -
     return false
 }
 
-// What the code that uses the types 'ids' needs to check their refined types.
-fn Emitter.#emit_refined_helpers(#b: mut sb.StrBuf*, ids: i64[]) {
+// The refined types of 'ids' and the structs with a field of one, in C: their
+// checks are declared first, since a predicate and a function can call each other.
+fn Emitter.emit_refined_decls(#b: mut sb.StrBuf*, ids: i64[]) {
     let types: checker.NamedType[] = self->prog.types
-    let refined: i64[] = refined_base_first(types, ids)
-    // A predicate can build a value that holds another refined type.
-    for tid in refined {
+    let preds: mut sb.StrBuf* = sb.make()
+    let makers: mut sb.StrBuf* = sb.make()
+    for tid in refined_base_first(types, ids) {
         let nt: checker.NamedType = types[tid]
-        b->#push_line("static inline #{nt.cname} _batt_checked_#{nt.slice_key}(#{nt.cname} value, const char *file, int line);")
+        if nt.has_refined_decl {
+            preds->#push_line("static inline bool _batt_pred_#{nt.slice_key}(batt_arena *arena, #{fmt_param_decl(types[nt.base_id].cname, "self")});")
+            makers->#push_line("static inline #{nt.cname} _batt_checked_#{nt.slice_key}(batt_arena *arena, #{nt.cname} value, const char *file, int line);")
+        }
     }
-    if !refined.is_empty() {
+    for tid in ids {
+        let nt: checker.NamedType = types[tid]
+        if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(types, nt) {
+            makers->#push_line("static inline #{nt.cname} _batt_ctor_#{nt.slice_key}(batt_arena *arena, #{struct_ctor_params(types, nt)}, const char *file, int line);")
+        }
+    }
+    if preds->len() > 0 {
+        b->#push_line("#ifndef BATT_NO_CONTRACTS")
+        b->#push_text(preds->to_text())
+        b->#push_line("#endif")
+    }
+    if makers->len() > 0 {
+        b->#push_text(makers->to_text())
         b->#push_byte('\n')
     }
-    for tid in refined {
+}
+
+fn Emitter.#emit_refined_defs(#b: mut sb.StrBuf*, ids: i64[]) {
+    let types: checker.NamedType[] = self->prog.types
+    for tid in refined_base_first(types, ids) {
         self->#emit_refined_pred(#b, types[tid])
     }
     for tid in ids {
@@ -1554,37 +1574,53 @@ fn Emitter.#emit_refined_helpers(#b: mut sb.StrBuf*, ids: i64[]) {
     }
 }
 
+fn struct_ctor_params(types: checker.NamedType[], nt: checker.NamedType) -> text {
+    let pb: mut sb.StrBuf* = sb.with_cap(128)
+    for i, f in nt.fields {
+        if i > 0 { pb->#push_text(", ") }
+        push_param_decl(#pb, c_resolved_type(types, f.typ), c_name(f.name))
+    }
+    return pb->to_text()
+}
+
 fn Emitter.#emit_refined_pred(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     if !nt.has_refined_decl { return }
     let base_ct: text = self->prog.types[nt.base_id].cname
-    b->#push_line("#ifndef BATT_NO_CONTRACTS")
-    push_line_directive(#b, self->emit_lines, nt.refined_decl.pos.file, nt.refined_decl.pos.line)
-    b->#push_line("static inline bool _batt_pred_#{nt.slice_key}(#{fmt_param_decl(base_ct, "self")}) {")
 
     let saved_ind: text = self->cur_indent
     let saved_pre: mut sb.StrBuf* = self->pre_stmts
     let saved_seq: i64 = self->match_seq
+    let saved_pos: diag.Pos = self->cur_pos
     self->cur_indent = "    "
     self->pre_stmts = sb.make()
     self->match_seq = 0
+    self->#set_decl_context(nt.module_name, nt.refined_decl.pos.file)
     self->in_refined_pred = true
     self->refined_self_type = val_t(nt.base_id)
     let cond: EmittedExpr = self->#emit_expr(nt.refined_decl.cond)
     self->in_refined_pred = false
-    let saved_pos: diag.Pos = self->cur_pos
     self->cur_pos = nt.refined_decl.pos
 
+    let body: mut sb.StrBuf* = sb.with_cap(256)
     if self->prog.types[nt.base_id].kind == checker.TypeKind.Refined {
-        b->#push_line("    if (!_batt_pred_#{self->prog.types[nt.base_id].slice_key}(self)) { return false; }")
+        body->#push_line("    if (!_batt_pred_#{self->prog.types[nt.base_id].slice_key}(arena, self)) { return false; }")
     }
-    self->#flush_pre_stmts(#b)
+    self->#flush_pre_stmts(#body)
+    self->mark_pos(#body, nt.refined_decl.pos)
+    body->#push_line("    return #{cond.code};")
     self->cur_indent = saved_ind
     self->pre_stmts = saved_pre
     self->match_seq = saved_seq
     self->cur_pos = saved_pos
-    self->mark_pos(#b, nt.refined_decl.pos)
+
+    let body_str: text = body->to_text()
+    let mut arena_p: text = "batt_arena *"
+    if uses_c_ident(body_str, "arena") { arena_p = "batt_arena *arena" }
+    b->#push_line("#ifndef BATT_NO_CONTRACTS")
+    push_line_directive(#b, self->emit_lines, nt.refined_decl.pos.file, nt.refined_decl.pos.line)
+    b->#push_line("static inline bool _batt_pred_#{nt.slice_key}(#{arena_p}, #{fmt_param_decl(base_ct, "self")}) {")
+    b->#push_text(body_str)
     b->#push_line("""
-            return #{cond.code};
         }
         #endif
         """)
@@ -1597,12 +1633,12 @@ fn Emitter.#emit_refined_pred(#b: mut sb.StrBuf*, nt: checker.NamedType) {
 fn emit_refined_checked(#b: mut sb.StrBuf*, rkey: text, cname: text) {
     b->#push_line("""
         #ifdef BATT_NO_CONTRACTS
-        static inline #{cname} _batt_checked_#{rkey}(#{cname} value, const char *, int) {
+        static inline #{cname} _batt_checked_#{rkey}(batt_arena *, #{cname} value, const char *, int) {
             return value;
         }
         #else
-        static inline #{cname} _batt_checked_#{rkey}(#{cname} value, const char *_batt_file, int _batt_line) {
-            _BATT_CONTRACT_AT(_batt_pred_#{rkey}(value), "refinement failed: #{rkey}", _batt_file, _batt_line);
+        static inline #{cname} _batt_checked_#{rkey}(batt_arena *arena, #{cname} value, const char *_batt_file, int _batt_line) {
+            _BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, value), "refinement failed: #{rkey}", _batt_file, _batt_line);
             return value;
         }
         #endif
@@ -1611,12 +1647,7 @@ fn emit_refined_checked(#b: mut sb.StrBuf*, rkey: text, cname: text) {
 }
 
 fn Emitter.emit_struct_ctor(#b: mut sb.StrBuf*, nt: checker.NamedType) {
-    let pb: mut sb.StrBuf* = sb.with_cap(128)
-    for i, f in nt.fields {
-        if i > 0 { pb->#push_text(", ") }
-        push_param_decl(#pb, c_resolved_type(self->prog.types, f.typ), c_name(f.name))
-    }
-    let params_str: text = pb->to_text()
+    let params_str: text = struct_ctor_params(self->prog.types, nt)
     let ib: mut sb.StrBuf* = sb.with_cap(128)
     for k, f in nt.fields {
         if k > 0 { ib->#push_text(", ") }
@@ -1626,16 +1657,16 @@ fn Emitter.emit_struct_ctor(#b: mut sb.StrBuf*, nt: checker.NamedType) {
 
     b->#push_line("""
         #ifdef BATT_NO_CONTRACTS
-        static inline #{nt.cname} _batt_ctor_#{nt.slice_key}(#{params_str}, const char *, int) {
+        static inline #{nt.cname} _batt_ctor_#{nt.slice_key}(batt_arena *, #{params_str}, const char *, int) {
             return (#{nt.cname}){ #{init_str} };
         }
         #else
-        static inline #{nt.cname} _batt_ctor_#{nt.slice_key}(#{params_str}, const char *_batt_file, int _batt_line) {
+        static inline #{nt.cname} _batt_ctor_#{nt.slice_key}(batt_arena *arena, #{params_str}, const char *_batt_file, int _batt_line) {
         """)
     for f in nt.fields {
         if is_refined_type(self->prog.types, f.typ) {
             let rkey: text = self->prog.types[f.typ.type_id].slice_key
-            b->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(#{c_name(f.name)}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
+            b->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, #{c_name(f.name)}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
         }
     }
     b->#push_line("""
@@ -1652,11 +1683,11 @@ fn Emitter.emit_param_refinements(#b: mut sb.StrBuf*, ast_sig: ast.Signature, si
         if !p.name.eq("_") && is_refined_type(self->prog.types, pt) {
             let rkey: text = self->prog.types[pt.type_id].slice_key
             if at_call_site {
-                b->#push_line("#{indent}_BATT_CONTRACT_AT(_batt_pred_#{rkey}(#{c_name(p.name)}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
+                b->#push_line("#{indent}_BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, #{c_name(p.name)}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
             } else {
                 b->#push_line("#ifndef BATT_NO_CONTRACTS")
                 push_line_directive(#b, self->emit_lines, p.pos.file, p.pos.line)
-                b->#push_line("#{indent}_BATT_CONTRACT(_batt_pred_#{rkey}(#{c_name(p.name)}), \"refinement failed: #{rkey}\");")
+                b->#push_line("#{indent}_BATT_CONTRACT(_batt_pred_#{rkey}(arena, #{c_name(p.name)}), \"refinement failed: #{rkey}\");")
                 b->#push_line("#endif")
             }
         }
@@ -1766,17 +1797,22 @@ fn Emitter.#setup_param_scope(ast_sig: ast.Signature, sig: checker.ResolvedSig) 
 }
 
 fn Emitter.#set_func_context(fi: checker.FuncInfo) {
-    if fi.module_name.is_empty() {
+    self->#set_decl_context(fi.module_name, fi.decl.pos.file)
+}
+
+// Names are looked up as in 'file' of the module.
+fn Emitter.#set_decl_context(module_name: text, file: text) {
+    if module_name.is_empty() {
         self->cur_mod_idx = -1
         self->#set_uses(self->prog.source_file.uses)
         return
     }
     for mi, m in self->prog.modules {
-        if m.name.eq(fi.module_name) {
+        if m.name.eq(module_name) {
             self->cur_mod_idx = mi
-            // Find the implementation file owning this func to apply its per-file uses
+            // Find the implementation file owning the declaration to apply its per-file uses
             for sf in m.mod_ast.files {
-                if sf.filename.eq(fi.decl.pos.file) {
+                if sf.filename.eq(file) {
                     self->#set_uses(sf.uses)
                     return
                 }

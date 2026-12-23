@@ -17,15 +17,7 @@ use util.list(T = cases.Case) as case_list
 use util.list(T = text) as text_list
 
 impl fn known() -> Known[] {
-    let all: mut Known[] = new [; 24]
-    all.#push(Known { names: "combo:contracts:where:function", issue: 113, symptom: "undefined function 'positive'" })
-    all.#push(Known { names: "combo:contracts:where:or_none", issue: 113, symptom: "undefined function 'half'" })
-    all.#push(Known { names: "combo:contracts:where:method", issue: 113, symptom: "type 'Cell' has no operation 'positive'" })
-    all.#push(Known { names: "combo:contracts:where:to_text", issue: 113, symptom: "use of undeclared identifier 'arena" })
-    all.#push(Known { names: "combo:contracts:where:hash_call", issue: 113, symptom: "undefined function 'bump'" })
-    all.#push(Known { names: "combo:contracts:where:updating_method", issue: 113, symptom: "undefined function 'new_cell'" })
-    all.#push(Known { names: "combo:contracts:where:effect_function", issue: 113, symptom: "undefined function 'count'" })
-    all.#push(Known { names: "combo:refined:int_enum:base_first|base_last:header", issue: 113, symptom: "slice index out of bounds" })
+    let all: mut Known[] = new [; 16]
     all.#push(Known { names: "combo:operators:eq|ne:unit_enum", issue: 114, symptom: "is not supported for type Unit" })
     all.#push(Known { names: "combo:patterns:match|if_let|let_else:deref|deref_mut|elem|elem_mut|arrow|arrow_mut:refined:pointer|write", issue: 115, symptom: "type 'Pos' has no operation 'to_text'" })
     all.#push(Known { names: "combo:writes:deref|mut_deref:field|nested_field", issue: 116, symptom: "invalid assignment target" })

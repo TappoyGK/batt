@@ -10,7 +10,7 @@ fn Emitter.emit_refinement_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Ty
     let rkey: text = self->prog.types[t.type_id].slice_key
     b->#push_line("#ifndef BATT_NO_CONTRACTS")
     push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-    b->#push_line("#{indent}_BATT_CONTRACT(_batt_pred_#{rkey}(#{expr_code}), \"refinement failed: #{rkey}\");")
+    b->#push_line("#{indent}_BATT_CONTRACT(_batt_pred_#{rkey}(arena, #{expr_code}), \"refinement failed: #{rkey}\");")
     b->#push_line("#endif")
 }
 
@@ -535,7 +535,7 @@ fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedE
                 if is_refined_type(self->prog.types, ret_t) {
                     let rkey: text = self->prog.types[ret_t.type_id].slice_key
                     push_line_directive(#chk_b, self->emit_lines, pos.file, pos.line)
-                    chk_b->#push_line("#{sub}_BATT_CONTRACT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\");")
+                    chk_b->#push_line("#{sub}_BATT_CONTRACT(_batt_pred_#{rkey}(arena, _batt_result), \"refinement failed: #{rkey}\");")
                 }
                 if has_ens {
                     self->in_no_contracts_guard = true

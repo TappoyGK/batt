@@ -185,7 +185,7 @@ fn Emitter.checked_code(code: text, t: checker.Type) -> text {
     if !is_refined_type(self->prog.types, t) {
         return code
     }
-    return "_batt_checked_#{self->prog.types[t.type_id].slice_key}(#{code}, __FILE__, __LINE__)"
+    return "_batt_checked_#{self->prog.types[t.type_id].slice_key}(arena, #{code}, __FILE__, __LINE__)"
 }
 
 fn has_inner_newline(s: text) -> bool {
@@ -735,7 +735,7 @@ fn Emitter.#emit_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: checker.Type) 
             let nt: checker.NamedType = self->prog.types[u]
             let b: mut sb.StrBuf* = sb.make()
             if struct_has_refined_field(self->prog.types, nt) {
-                b->#push_text("_batt_ctor_#{nt.slice_key}(")
+                b->#push_text("_batt_ctor_#{nt.slice_key}(arena, ")
                 for fi, f in nt.fields {
                     if fi > 0 { b->#push_text(", ") }
                     for finit in e.fields {
@@ -1306,7 +1306,7 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                         if !self->in_no_contracts_guard {
                             self->pre_stmts->#push_line("#ifndef BATT_NO_CONTRACTS")
                         }
-                        self->pre_stmts->#push_line("#{self->cur_indent}_BATT_CONTRACT(_batt_pred_#{rkey}(#{vname}), \"refinement check failed for #{rname}\");")
+                        self->pre_stmts->#push_line("#{self->cur_indent}_BATT_CONTRACT(_batt_pred_#{rkey}(arena, #{vname}), \"refinement check failed for #{rname}\");")
                         if !self->in_no_contracts_guard {
                             self->pre_stmts->#push_line("#endif")
                         }
