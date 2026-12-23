@@ -152,9 +152,7 @@ struct Known {
 
 // Problems with an issue. The fix removes them here.
 fn known() -> Known[] {
-    let all: mut Known[] = new [; 1]
-    all.#push(Known { message: "as different kind of symbol", issue: 120 })
-    return all
+    return new []
 }
 
 fn known_issue(p: text) -> i64 or none {
