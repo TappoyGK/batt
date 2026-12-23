@@ -17,8 +17,7 @@ use util.list(T = cases.Case) as case_list
 use util.list(T = text) as text_list
 
 impl fn known() -> Known[] {
-    let all: mut Known[] = new [; 7]
-    all.#push(Known { names: "combo:rules:type_parameter_named_as_struct|type_parameter_named_as_enum|type_parameter_named_as_refined_type|type_parameter_named_as_fnshape|type_parameter_named_as_private_struct|type_parameter_named_as_function", issue: 123, symptom: "'batt check' gives [exit 0: ]" })
+    let all: mut Known[] = new [; 6]
     all.#push(Known { names: "combo:whole:extern_c_digit_separator", issue: 124, symptom: "unterminated extern C block" })
     all.#push(Known { names: "combo:whole:extern_c_digit_separators_before_brace", issue: 124, symptom: "expected newline, got ;" })
     all.#push(Known { names: "combo:rules:platform_module_in_pure_header|platform_module_in_pure_source", issue: 125, symptom: "'batt check' gives [exit 0: ]" })
