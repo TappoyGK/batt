@@ -519,6 +519,10 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                     self->#fail(it.pos, "enumerator '#{it.name}' in integer enum '#{d.name}' requires an explicit integer value")
                     return
                 }
+                if it.name.eq("_") {
+                    self->#fail(it.pos, "enumerator name cannot be '_'")
+                    return
+                }
                 if !is_valid_i32_decimal(it.value) {
                     self->#fail(it.pos, "enum value out of int32 range: #{it.value}")
                     return
@@ -559,6 +563,10 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
             let dummy_v: VariantInfo = VariantInfo { name: "", tag: 0, has_payload: false, payload: void_type() }
             let vs: mut VariantInfo[] = new [dummy_v; d.items.len()]
             for j, it in d.items {
+                if it.name.eq("_") {
+                    self->#fail(it.pos, "variant name cannot be '_'")
+                    return
+                }
                 for k in 0..<j {
                     if vs[k].name.eq(it.name) {
                         self->#fail(it.pos, "duplicate variant '#{it.name}' in enum '#{d.name}'")
@@ -948,6 +956,10 @@ fn Checker.#register_method_op(pos: diag.Pos, recv_tid: i64, recv_mutate: bool, 
     requires recv_tid >= 0 && recv_tid < self->type_cnt
     requires fid >= 0 && fid < self->func_cnt
 {
+    if name.eq("_") {
+        self->#fail(pos, "method name cannot be '_'")
+        return
+    }
     if name.eq("inspect") {
         self->#fail(pos, "'inspect' is a reserved built-in method and cannot be overridden")
         return
@@ -1010,6 +1022,10 @@ fn Checker.#check_not_a_type_param(pos: diag.Pos, name: text) {
 // A function does not have the name of a type or a type parameter of its module, or of
 // a type of the main file.
 fn Checker.#check_func_name(pos: diag.Pos, name: text) {
+    if name.eq("_") {
+        self->#fail(pos, "function name cannot be '_'")
+        return
+    }
     let mut same: bool = false
     if self->cur_mod_idx >= 0 {
         self->#check_not_a_type_param(pos, name)

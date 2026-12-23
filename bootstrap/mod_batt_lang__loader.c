@@ -603,6 +603,10 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
             for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4->len; _batt_i_4++) {
                 int64_t pi = (int64_t)_batt_i_4;
                 batt_m_batt_lang__ast_TypeParamDecl tp = _batt_it_4->ptr[_batt_i_4];
+                if (batt_text_eq(tp.name, BATT_TEXT("_"))) {
+                    batt_m_batt_lang__loader_LoaderState_fail(arena, st, tp.pos, BATT_TEXT("type parameter name cannot be '_'"));
+                    return;
+                }
                 {
                     int64_t _batt_e_5 = pi;
                     for (int64_t pj = INT64_C(0); pj < _batt_e_5; pj++) {

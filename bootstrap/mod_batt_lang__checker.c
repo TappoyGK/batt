@@ -1566,6 +1566,10 @@ static void batt_m_batt_lang__checker_Checker_resolve_enum_bodies(batt_arena *ar
                             batt_m_batt_lang__checker_Checker_fail(arena, self, it.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("enumerator '"), it.name, BATT_TEXT("' in integer enum '"), d.name, BATT_TEXT("' requires an explicit integer value") }, 5));
                             return;
                         }
+                        if (batt_text_eq(it.name, BATT_TEXT("_"))) {
+                            batt_m_batt_lang__checker_Checker_fail(arena, self, it.pos, BATT_TEXT("enumerator name cannot be '_'"));
+                            return;
+                        }
                         if (!batt_m_batt_lang__checker_fn_is_valid_i32_decimal(arena, it.value)) {
                             batt_m_batt_lang__checker_Checker_fail(arena, self, it.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("enum value out of int32 range: "), it.value }, 2));
                             return;
@@ -1619,6 +1623,10 @@ static void batt_m_batt_lang__checker_Checker_resolve_enum_bodies(batt_arena *ar
                     for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4->len; _batt_i_4++) {
                         int64_t j = (int64_t)_batt_i_4;
                         batt_m_batt_lang__ast_Enumerator it = _batt_it_4->ptr[_batt_i_4];
+                        if (batt_text_eq(it.name, BATT_TEXT("_"))) {
+                            batt_m_batt_lang__checker_Checker_fail(arena, self, it.pos, BATT_TEXT("variant name cannot be '_'"));
+                            return;
+                        }
                         {
                             int64_t _batt_e_5 = j;
                             for (int64_t k = INT64_C(0); k < _batt_e_5; k++) {
@@ -2177,6 +2185,10 @@ static void batt_m_batt_lang__checker_Checker_check_platform(batt_arena *arena, 
 }
 
 static void batt_m_batt_lang__checker_Checker_register_method_op(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, int64_t recv_tid, bool recv_mutate, batt_text name, batt_m_batt_lang__checker_ResolvedSig sig, int64_t fid) {
+    if (batt_text_eq(name, BATT_TEXT("_"))) {
+        batt_m_batt_lang__checker_Checker_fail(arena, self, pos, BATT_TEXT("method name cannot be '_'"));
+        return;
+    }
     if (batt_text_eq(name, BATT_TEXT("inspect"))) {
         batt_m_batt_lang__checker_Checker_fail(arena, self, pos, BATT_TEXT("'inspect' is a reserved built-in method and cannot be overridden"));
         return;
@@ -2250,6 +2262,10 @@ static void batt_m_batt_lang__checker_Checker_check_not_a_type_param(batt_arena 
 }
 
 static void batt_m_batt_lang__checker_Checker_check_func_name(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_util__diag_Pos pos, batt_text name) {
+    if (batt_text_eq(name, BATT_TEXT("_"))) {
+        batt_m_batt_lang__checker_Checker_fail(arena, self, pos, BATT_TEXT("function name cannot be '_'"));
+        return;
+    }
     bool same = false;
     if (self->cur_mod_idx >= INT64_C(0)) {
         batt_m_batt_lang__checker_Checker_check_not_a_type_param(arena, self, pos, name);
@@ -4431,6 +4447,10 @@ static void batt_m_batt_lang__checker_Checker_set_uses(batt_arena *arena, batt_m
         batt_slice_m_batt_lang__ast_UseDecl _batt_it_0 = uses;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
             batt_m_batt_lang__ast_UseDecl u = _batt_it_0->ptr[_batt_i_0];
+            if (batt_text_eq(u.alias, BATT_TEXT("_"))) {
+                batt_m_batt_lang__checker_Checker_fail(arena, self, u.pos, BATT_TEXT("module alias cannot be '_'"));
+                return;
+            }
             batt_opt_text _batt_m_1 = batt_m_batt_lang__loader_resolve_use_canon(arena, self->raw_mods, owner_pkg, uses, owner_binds, u);
             if (!_batt_m_1.ok) {
                 batt_m_batt_lang__checker_Checker_fail(arena, self, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined module '"), u.name, BATT_TEXT("'") }, 3));
