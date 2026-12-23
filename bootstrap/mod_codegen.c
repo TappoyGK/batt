@@ -7107,6 +7107,11 @@ static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_lvalue_base(batt_a
             batt_text sk = _batt_slice_ptr_m_batt_lang__checker_NamedType((&self->prog)->types, xr.typ.type_id, __FILE__, __LINE__)->slice_key;
             return batt_m_codegen_fn_eexpr(arena, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("*_batt_mut_slice_ptr_"), sk, BATT_TEXT("("), xr.code, BATT_TEXT(", "), ir.code, BATT_TEXT(", __FILE__, __LINE__)") }, 7), batt_m_codegen_fn_val_t(arena, xr.typ.type_id));
         }
+        case batt_m_batt_lang__ast_Expr_tag_Paren: {
+            batt_m_batt_lang__ast_ParenExpr p = _batt_m_0->data.Paren;
+            batt_m_codegen_EmittedExpr r = batt_m_codegen_Emitter_emit_lvalue_expr(arena, self, p.expr);
+            return batt_m_codegen_fn_eexpr(arena, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("("), r.code, BATT_TEXT(")") }, 3), r.typ);
+        }
         default: {
             return batt_m_codegen_Emitter_emit_expr(arena, self, e);
         }

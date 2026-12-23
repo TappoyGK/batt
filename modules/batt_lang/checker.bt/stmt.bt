@@ -604,6 +604,9 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
             }
             return expr_res(value_type(xr.typ.type_id), true, xr.write_depth)
         }
+        ast.Expr.Paren(p) => {
+            return self->#check_lvalue_expr(p.expr)
+        }
         _ => {
             self->#fail(ast.expr_pos(*e), "invalid assignment target")
             return empty_expr_res()

@@ -52,6 +52,15 @@ struct batt_m_batt_lang__parser_TypeRef {
 BATT_DEFINE_OPT(m_batt_lang__parser_Parser, batt_m_batt_lang__parser_Parser)
 BATT_DEFINE_OPT(m_batt_lang__parser_TypeRef, batt_m_batt_lang__parser_TypeRef)
 
+#ifndef _BATT_OPT_slice_text
+#define _BATT_OPT_slice_text
+typedef struct batt_opt_slice_text { bool ok; batt_slice_text value; } batt_opt_slice_text;
+#endif
+#ifndef _BATT_OPT_ptr_m_batt_lang__ast_Expr
+#define _BATT_OPT_ptr_m_batt_lang__ast_Expr
+typedef struct batt_opt_ptr_m_batt_lang__ast_Expr { bool ok; const batt_m_batt_lang__ast_Expr *value; } batt_opt_ptr_m_batt_lang__ast_Expr;
+#endif
+
 static batt_m_batt_lang__parser_Parser batt_m_batt_lang__parser_fn_make_parser(batt_arena *arena, batt_slice_m_batt_lang__token_Token tokens);
 static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_cur(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self);
 static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_peek(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self);
@@ -146,6 +155,7 @@ static batt_m_batt_lang__ast_MatchPattern batt_m_batt_lang__parser_Parser_parse_
 static batt_m_batt_lang__ast_MatchArm batt_m_batt_lang__parser_Parser_parse_match_arm(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_match_stmt(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
+static batt_opt_slice_text batt_m_batt_lang__parser_fn_var_path(batt_arena *arena, const batt_m_batt_lang__ast_Expr *e);
 static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt_here(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 
 static inline batt_m_batt_lang__ast_Expr *_batt_new_m_batt_lang__ast_Expr(batt_arena *arena, batt_m_batt_lang__ast_Expr val) {
@@ -2917,6 +2927,51 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt(bat
     return s;
 }
 
+static batt_opt_slice_text batt_m_batt_lang__parser_fn_var_path(batt_arena *arena, const batt_m_batt_lang__ast_Expr *e) {
+    batt_m_util__list__T_text_List names = batt_m_util__list__T_text_make(arena);
+    const batt_m_batt_lang__ast_Expr *cur = e;
+    while (true) {
+        {
+            const batt_m_batt_lang__ast_Expr *_batt_m_0 = cur;
+            if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Paren) {
+                batt_m_batt_lang__ast_ParenExpr p = _batt_m_0->data.Paren;
+                cur = p.expr;
+            }
+            if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Ident) {
+                batt_m_batt_lang__ast_IdentExpr id = _batt_m_0->data.Ident;
+                batt_m_util__list__T_text_List_push(arena, &names, id.name);
+                break;
+            }
+            if (_batt_m_0->tag != batt_m_batt_lang__ast_Expr_tag_Paren && _batt_m_0->tag != batt_m_batt_lang__ast_Expr_tag_Ident) {
+                batt_opt_ptr_m_batt_lang__ast_Expr _batt_m_1 = batt_m_batt_lang__ast_field_owner(arena, cur);
+                if (!_batt_m_1.ok) {
+                    return (batt_opt_slice_text){ .ok = false };
+                }
+                const batt_m_batt_lang__ast_Expr *owner = _batt_m_1.value;
+                {
+                    const batt_m_batt_lang__ast_Expr *_batt_m_2 = cur;
+                    if (_batt_m_2->tag == batt_m_batt_lang__ast_Expr_tag_Selector) {
+                        batt_m_batt_lang__ast_SelectorExpr s = _batt_m_2->data.Selector;
+                        batt_m_util__list__T_text_List_push(arena, &names, s.name);
+                    }
+                }
+                cur = owner;
+            }
+        }
+    }
+    batt_slice_text inner_last = batt_m_util__list__T_text_List_slice(arena, &names);
+    batt_mut_slice_text path = _batt_new_slice_cap_text(arena, (int64_t)inner_last->len, __FILE__, __LINE__);
+    {
+        int64_t _batt_s_3 = INT64_C(1);
+        int64_t _batt_e_3 = (int64_t)inner_last->len;
+        bool _batt_go_3 = (_batt_s_3 <= _batt_e_3);
+        for (int64_t i = _batt_s_3; _batt_go_3; _batt_go_3 = (i < _batt_e_3), i = _batt_go_3 ? (i + 1) : i) {
+            _batt_mut_slice_push_text(path, _batt_slice_get_text(inner_last, batt_sub_i64((int64_t)inner_last->len, i), __FILE__, __LINE__), __FILE__, __LINE__);
+        }
+    }
+    return (batt_opt_slice_text){ .ok = true, .value = _batt_as_ro_slice_text(path) };
+}
+
 static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt_here(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
     if (tok.kind == batt_m_batt_lang__token_Kind_Let) {
@@ -3067,16 +3122,15 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt_her
     if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Assign)) {
         _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
         const batt_m_batt_lang__ast_Expr *val = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
-        return (batt_m_batt_lang__ast_Stmt){
-            .tag = batt_m_batt_lang__ast_Stmt_tag_Assign,
-            .data = {
-                .Assign = (batt_m_batt_lang__ast_AssignStmt){
-                    .pos = tok.pos,
-                    .target = (batt_m_batt_lang__ast_AssignTarget){ .tag = batt_m_batt_lang__ast_AssignTarget_tag_Chain, .data = { .Chain = expr } },
-                    .value = val,
-                },
-            },
-        };
+        batt_m_batt_lang__ast_AssignTarget target = (batt_m_batt_lang__ast_AssignTarget){ .tag = batt_m_batt_lang__ast_AssignTarget_tag_Chain, .data = { .Chain = expr } };
+        {
+            batt_opt_slice_text _batt_m_0 = batt_m_batt_lang__parser_fn_var_path(arena, expr);
+            if (_batt_m_0.ok) {
+                batt_slice_text path = _batt_m_0.value;
+                target = (batt_m_batt_lang__ast_AssignTarget){ .tag = batt_m_batt_lang__ast_AssignTarget_tag_Var, .data = { .Var = path } };
+            }
+        }
+        return (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_Assign, .data = { .Assign = (batt_m_batt_lang__ast_AssignStmt){ .pos = tok.pos, .target = target, .value = val } } };
     }
     return (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_Call, .data = { .Call = (batt_m_batt_lang__ast_CallStmt){ .pos = tok.pos, .expr = expr } } };
 }
