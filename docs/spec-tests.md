@@ -49,7 +49,7 @@
 | 組み込み型 | `text` の組み込み操作 | できる | 13 | `combo:rules:text_operations`<br>tests/lang/or_none.test.bt `text built-in methods: is_empty, contains, index_of, last_index_of, index_byte, last_index_byte` |
 | 組み込み型 | `text.byte`: `0 <= index < self.len()` でなければならない | できない | 2 | `combo:rules:text_byte_end`<br>`combo:rules:text_byte_negative` |
 | 組み込み型 | …を除くすべての型には `inspect() -> text` が自動提供される | できる | 6 | `combo:rules:inspect_values`<br>`combo:rules:slice_operations`<br>`combo:types:*` |
-| 組み込み型 | エフェクト型および定義モジュール外からの `opaque` / `sealed` 型を除く | できない | 3 | checker.test.bt `inspect_effect`<br>`combo:hidden:*:inspect`<br>`combo:hidden:*:inspect_of_holder` (#117) |
+| 組み込み型 | エフェクト型および定義モジュール外からの `opaque` / `sealed` 型を除く | できる・できない | 6 | checker.test.bt `inspect_effect`<br>`combo:hidden:*:inspect`<br>`combo:hidden:*:inspect_of_holder`<br>`combo:hidden:*:inspect_of_{fields,payload,refined}` |
 | 組み込み型 | `inspect` は…ユーザー定義メソッドとして…定義することはできない | できない | 1 | checker.test.bt `define_inspect` |
 | エフェクト型 | エフェクトは…リストの `;` の左側でだけ受け渡す | できない | 1 | `combo:effect_types:pure_parameter:*`<br>`combo:effect_types:right_parameter:*` |
 | エフェクト型 | 型は `cli: cli.Cli` のように名前だけを書き、`mut`・`*`・`[]` を付けない | できない | 3 | `combo:rules:effect_parameter_{mut_pointer,pointer,slice}` |
@@ -130,7 +130,7 @@
 | 構造体型・列挙型の宣言 | `opaque struct`: ポインタ越しにのみ扱え… | できる・できない | 8 | `combo:hidden:opaque_struct:*`<br>`combo:rules:opaque_value_in_header` |
 | 構造体型・列挙型の宣言 | 列挙型も…`sealed enum` および `opaque enum` を宣言できる | できる | 2 | `combo:file_kinds:{sealed_enum,opaque_enum}:*` |
 | 構造体型・列挙型の宣言 | `opaque enum`: 実装側で必ず `impl enum E` として本体を定義する | できない | 5 | `combo:rules:opaque_enum_without_body`<br>`combo:rules:opaque_enum_body_twice`<br>`combo:rules:opaque_enum_body_without_impl`<br>`combo:rules:impl_on_private_enum`<br>`combo:rules:impl_on_enum_with_body` |
-| 構造体型・列挙型の宣言 | 定義モジュール外からのバリアント構築・分解・`inspect()` は… | できない | 5 | `combo:hidden:{sealed_enum,opaque_enum}:*` (#117) |
+| 構造体型・列挙型の宣言 | 定義モジュール外からのバリアント構築・分解・`inspect()` は… | できない | 5 | `combo:hidden:{sealed_enum,opaque_enum}:*` |
 | 構造体型・列挙型の宣言 | 列挙型の宣言は…で記述できる | できる | 3 | `combo:file_kinds:{int_enum,tagged_enum}:*` |
 | 構造体型・列挙型の宣言 | …整数値を割り当て、同一列挙型内で値を重複させることはできない | できない | 3 | `combo:rules:int_enum_too_large`<br>`combo:rules:int_enum_negative`<br>`combo:rules:duplicate_int_value` |
 | 構造体型・列挙型の宣言 | タグ付き列挙型では…0 個または 1 個のペイロード型を指定する | できない | 1 | `combo:rules:two_payloads` |

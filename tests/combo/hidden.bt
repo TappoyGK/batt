@@ -30,6 +30,9 @@ fn uses() -> Use[] {
     all.#push(Use { label: "refined", decls: "type R = m.T where true\n", code: "return \"5\"", of: "both", sealed_ok: true, opaque_ok: false })
     all.#push(Use { label: "inspect", decls: "", code: "return p->inspect()", of: "both", sealed_ok: false, opaque_ok: false })
     all.#push(Use { label: "inspect_of_holder", decls: "struct S { p: m.T* }\n", code: "return S { p: p }.inspect()", of: "both", sealed_ok: true, opaque_ok: true })
+    all.#push(Use { label: "inspect_of_fields", decls: "struct S { v: m.T, vs: m.T[] }\n", code: "return S { v: *p, vs: new [*p] }.inspect()", of: "both", sealed_ok: true, opaque_ok: false })
+    all.#push(Use { label: "inspect_of_payload", decls: "enum E { A(m.T), B }\n", code: "return E.A(*p).inspect()", of: "both", sealed_ok: true, opaque_ok: false })
+    all.#push(Use { label: "inspect_of_refined", decls: "type R = m.T where true\nstruct S { r: R }\n", code: "return S { r: *p }.inspect()", of: "both", sealed_ok: true, opaque_ok: false })
     all.#push(Use { label: "read_field", decls: "", code: "return p->n.to_text()", of: "struct", sealed_ok: false, opaque_ok: false })
     all.#push(Use { label: "write_field", decls: "", code: "let q: mut m.T* = m.make()\n    q->n = 5\n    return \"5\"", of: "struct", sealed_ok: false, opaque_ok: false })
     all.#push(Use { label: "literal", decls: "", code: "let v = m.T { n: 5 }\n    return \"5\"", of: "struct", sealed_ok: false, opaque_ok: false })
@@ -87,6 +90,12 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
                     let mut output: text = "5"
                     if u.label.eq("inspect_of_holder") {
                         output = "S { p: <#{level}> }"
+                    } else if u.label.eq("inspect_of_fields") {
+                        output = "S { v: <sealed>, vs: [<sealed>] }"
+                    } else if u.label.eq("inspect_of_payload") {
+                        output = "E.A(<sealed>)"
+                    } else if u.label.eq("inspect_of_refined") {
+                        output = "S { r: <sealed> }"
                     }
                     out->#push(cases.prints(name, files, output))
                 } else {

@@ -517,15 +517,17 @@ fn Emitter.is_external_opaque_ptr(t: checker.Type) -> bool {
     if !t.is_ptr || t.type_id < 0 {
         return false
     }
-    let u: i64 = underlying_tid(self->prog.types, t.type_id)
-    let nt: checker.NamedType = self->prog.types[u]
-    if !nt.is_opaque {
-        return false
-    }
-    if self->cur_mod_idx < 0 {
-        return true
-    }
-    return !self->prog.modules[self->cur_mod_idx].name.eq(nt.module_name)
+    let nt: checker.NamedType = self->prog.types[underlying_tid(self->prog.types, t.type_id)]
+    return nt.is_opaque && !self->is_own_type(nt)
+}
+
+// A sealed type of another module, whose fields and variants are not shown here.
+fn Emitter.is_external_sealed(nt: checker.NamedType) -> bool {
+    return nt.is_sealed && !self->is_own_type(nt)
+}
+
+fn Emitter.is_own_type(nt: checker.NamedType) -> bool {
+    return self->cur_mod_idx >= 0 && self->prog.modules[self->cur_mod_idx].name.eq(nt.module_name)
 }
 
 // What the helpers that move a result out of an 'arena fn' do with a value.
@@ -970,6 +972,9 @@ fn Emitter.#ensure_inspect_helper(t: checker.Type) {
     } else if t.type_id >= 0 {
         let u: i64 = underlying_tid(self->prog.types, t.type_id)
         let nt: checker.NamedType = self->prog.types[u]
+        if self->is_external_sealed(nt) {
+            return
+        }
         if nt.kind == checker.TypeKind.Struct {
             for f in nt.fields {
                 self->#ensure_inspect_helper(f.typ)
@@ -1037,7 +1042,12 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
         } else {
             let u: i64 = underlying_tid(self->prog.types, t.type_id)
             let nt: checker.NamedType = self->prog.types[u]
-            if nt.kind == checker.TypeKind.Bool {
+            if self->is_external_sealed(nt) {
+                b->#push_line("""
+                    static batt_text _batt_inspect_#{h.key}(batt_arena *, #{ct}) {
+                        return BATT_TEXT("<sealed>");
+                    """)
+            } else if nt.kind == checker.TypeKind.Bool {
                 b->#push_line("""
                     static batt_text _batt_inspect_#{h.key}(batt_arena *, #{fmt_param_decl(ct, "val")}) {
                         return batt_bool_to_text(val);
