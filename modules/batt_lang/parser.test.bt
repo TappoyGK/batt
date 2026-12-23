@@ -1,3 +1,5 @@
+use util.strbuf as sb
+
 fn expect_source_err(filename: text, src: text, want: text) {
     match parse_source(filename, src) {
         ParseSourceResult.Ok(_) => {
@@ -112,4 +114,104 @@ test "parser: 'arena' is written on the definition of a function" {
     expect_source_err("bad.bt", "impl arena struct S { v: i64 }\n", "expected fn")
     expect_source_err("bad.bt", "fn f() {\n    arena {\n        g()\n    }\n}\n", "expected 'fn' after 'arena'")
     expect_source_err("bad.bt", "fn f() -> i64* {\n    return keep new 1\n}\n", "expected ")
+}
+
+fn repeat(s: text, n: i64) -> text {
+    let b: mut sb.StrBuf* = sb.with_cap(s.len() * n + 1)
+    for _ in 0..<n { b->#push_text(s) }
+    return b->to_text()
+}
+
+fn parse_error(body: text) -> text {
+    match parse_source("deep.bt", "fn f() {\n#{body}\n}\n") {
+        ParseSourceResult.Ok(_) => { return "" }
+        ParseSourceResult.Err(d) => { return "#{d.pos.file}:#{d.pos.line}:#{d.pos.col}: #{d.message}" }
+    }
+}
+
+// 'open' and 'close' around 'inner' are accepted n times, and more is the error
+// 'want'. Far too many must not run out of stack either.
+fn expect_max(want: text, n: i64, head: text, open: text, inner: text, close: text) {
+    let ok: text = parse_error("#{head}#{repeat(open, n)}#{inner}#{repeat(close, n)}")
+    assert ok.is_empty(), "'#{open}' '#{close}' #{n}: got '#{ok}'"
+    for m in new [n + 1, 10000] {
+        let err: text = parse_error("#{head}#{repeat(open, m)}#{inner}#{repeat(close, m)}")
+        assert err.starts_with("deep.bt:") && err.ends_with(": #{want}limit: 100 levels)"), "'#{open}' '#{close}' #{m}: got '#{err}'"
+    }
+}
+
+fn expect_max_depth(n: i64, head: text, open: text, inner: text, close: text) {
+    expect_max("nested too deeply (", n, head, open, inner, close)
+}
+
+fn expect_max_chain(n: i64, head: text, open: text, inner: text, close: text) {
+    expect_max("chain too long (4 operators in a row count as one level; ", n, head, open, inner, close)
+}
+
+test "parser: the depth of a tree is limited" {
+    // The statement and its expression are 2 of the 100 levels.
+    let ret: text = "return "
+    expect_max_depth(98, ret, "(", "x", ")")
+    expect_max_depth(98, ret, "f(", "x", ")")
+    expect_max_depth(98, ret, "g(1, ", "x", ", 2)")
+    expect_max_depth(98, ret, "xs[", "0", "]")
+    expect_max_depth(98, ret, "xs[1:", "0", "]")
+    expect_max_depth(98, ret, "new [", "x", "]")
+    expect_max_depth(98, ret, "S { v: ", "x", " }")
+    expect_max_depth(98, ret, "\"#".concat("{"), "x", "}\"")
+    expect_max_depth(98, ret, "-", "x", "")
+    expect_max_depth(98, ret, "*", "x", "")
+    expect_max_depth(98, ret, "new ", "x", "")
+    // Four operators in a row make one level.
+    expect_max_chain(392, ret, "x or ", "x", "")
+    for op in new [".v", "->v", "()"] {
+        expect_max_chain(392, ret, "", "x", op)
+    }
+    // The right side of the first one is a level down from there.
+    for op in new [" + x", " * x", " == x", " && x", " || x", "[0]", "[0:]"] {
+        expect_max_chain(389, ret, "", "x", op)
+    }
+    // An anonymous function is 3: the argument, the statement, and its expression.
+    expect_max_depth(32, ret, "g(fn() -> i64 { return ", "x", " })")
+
+    // Statements
+    expect_max_depth(98, "", "if a {\n", "return x\n", "}\n")
+    expect_max_depth(98, "", "if a {} else {\n", "return x\n", "}\n")
+    expect_max_depth(98, "", "if let E.A(v) = a {\n", "return x\n", "}\n")
+    expect_max_depth(98, "", "while a {\n", "return x\n", "}\n")
+    expect_max_depth(98, "", "for a in xs {\n", "return x\n", "}\n")
+    expect_max_depth(98, "", "match a {\n_ => {\n", "return x\n", "}\n}\n")
+    expect_max_depth(98, "", "let a = b else {\n", "return x\n", "}\n")
+    expect_max_depth(98, "", "let E.A(v) = b else {\n", "return x\n", "}\n")
+    expect_max_depth(98, "", "let E.A(v) = b else {\nE.B => {\n", "return x\n", "}\n}\n")
+    // Ten 'else if' make one level.
+    let else_ifs: text = "'else if' chain too long (10 in a row count as one level; "
+    expect_max(else_ifs, 980, "", "", "if a {}", " else if b {}")
+    expect_max(else_ifs, 980, "", "", "if a {}", " else if let E.A(v) = b {}")
+    // The limit may be hit in the body, which goes further down than the condition.
+    expect_max(else_ifs, 970, "", "", "if a { return 1 }", " else if b { return 1 }")
+    expect_max(else_ifs, 970, "", "", "if a { return 1 }", " else if x == 1 {\nreturn 1\n}")
+    let chain: text = "if a {}#{repeat(" else if b {}", 700)}"
+    assert parse_error("#{chain} else { return x#{repeat(" + x", 300)} }").contains(": #{else_ifs}")
+    // One that has ended does not count.
+    assert parse_error("#{chain}\nreturn #{repeat("(", 99)}x#{repeat(")", 99)}").contains(": nested too deeply (")
+
+    // Levels of different kinds add up, also when the deep part is on the left.
+    assert parse_error("#{ret}#{repeat("(", 78)}x#{repeat(") + x", 78)}").is_empty()
+    assert parse_error("#{ret}#{repeat("(", 79)}x#{repeat(") + x", 79)}").contains("chain too long")
+    let ifs: text = repeat("if a {\n", 50)
+    let ends: text = repeat("\n}", 50)
+    assert parse_error("#{ifs}return #{repeat("(", 48)}x#{repeat(")", 48)}#{ends}").is_empty()
+    assert parse_error("#{ifs}return #{repeat("(", 49)}x#{repeat(")", 49)}#{ends}").contains("nested too deeply")
+    let left: text = "return #{repeat("(", 50)}x#{repeat(")", 50)}"
+    assert parse_error("#{left}#{repeat(" + x", 192)}").is_empty()
+    assert parse_error("#{left}#{repeat(" + x", 193)}").contains("chain too long")
+
+    // What is side by side is not deep.
+    assert parse_error("g(#{repeat("f((x)) == 1 && a, ", 5000)}x)").is_empty()
+    assert parse_error(repeat("if a { return (x) }\n", 5000)).is_empty()
+
+    // The place is where the tree gets too deep.
+    assert parse_error("#{ret}#{repeat("(", 99)}x#{repeat(")", 99)}").starts_with("deep.bt:2:107: ")
+    assert parse_error("#{ret}x#{repeat(" + x", 390)}").starts_with("deep.bt:2:1566: ")
 }

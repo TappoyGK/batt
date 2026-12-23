@@ -19,17 +19,19 @@ struct EmittedPlace {
 }
 
 fn is_arena_place_expr(expr: ast.Expr*) -> bool {
-    match *expr {
-        ast.Expr.Deref(_) | ast.Expr.Index(_) => { return true }
-        ast.Expr.Selector(s) => {
-            if s.arrow {
-                return true
+    let mut e: ast.Expr* = expr
+    while true {
+        match *e {
+            ast.Expr.Deref(_) | ast.Expr.Index(_) => { return true }
+            ast.Expr.Selector(s) => {
+                if s.arrow { return true }
+                e = s.x
             }
-            return is_arena_place_expr(s.x)
+            ast.Expr.Paren(p) => { e = p.expr }
+            _ => { break }
         }
-        ast.Expr.Paren(p) => { return is_arena_place_expr(p.expr) }
-        _ => { return false }
     }
+    return false
 }
 
 fn deref_ptr_code(pcode: text) -> text {
@@ -56,6 +58,46 @@ fn Emitter.#emit_recv_expr(sel: ast.SelectorExpr, #has_place_ptr: mut bool*, #pl
 }
 
 fn Emitter.#emit_arena_place_ptr(expr: ast.Expr*) -> EmittedPlace {
+    if self->has_chain_code {
+        self->has_chain_code = false
+        return self->chain_place
+    }
+    self->#emit_chain(expr)
+    return self->#emit_place_node(expr)
+}
+
+// Emits what expr is applied to when that is a long chain, from the innermost part
+// up. Every part emits what it is applied to first, and then gets the code here
+// instead of going down again.
+fn Emitter.#emit_chain(expr: ast.Expr*) {
+    let mut n: i64 = ast.chain_len(expr)
+    while n > 0 {
+        let e: ast.Expr* = ast.chain_at(expr, n)
+        if takes_place(ast.chain_at(expr, n - 1)) && is_arena_place_expr(e) {
+            let pl: EmittedPlace = self->#emit_place_node(e)
+            self->chain_place = pl
+        } else {
+            let r: EmittedExpr = self->#emit_expr_node(e, false, void_t())
+            self->chain_code = r
+        }
+        self->has_chain_code = true
+        n = n - 1
+    }
+}
+
+// Whether e works on the place it is applied to, when that is one.
+fn takes_place(e: ast.Expr*) -> bool {
+    match *e {
+        ast.Expr.Selector(s) => { return !s.arrow }
+        ast.Expr.Call(c) => {
+            if let ast.Expr.Selector(s) = *c.callee { return !s.arrow }
+            return false
+        }
+        _ => { return false }
+    }
+}
+
+fn Emitter.#emit_place_node(expr: ast.Expr*) -> EmittedPlace {
     match *expr {
         ast.Expr.Paren(e) => {
             return self->#emit_arena_place_ptr(e.expr)
@@ -234,15 +276,19 @@ fn Emitter.text_lit(s: text) -> text {
     return b->to_text()
 }
 
-fn is_c_lvalue_expr(e: ast.Expr*) -> bool {
-    match *e {
-        ast.Expr.Ident(_) | ast.Expr.SelfExpr(_) | ast.Expr.Deref(_) => { return true }
-        ast.Expr.Selector(s) => {
-            if s.arrow { return true }
-            return is_c_lvalue_expr(s.x)
+fn is_c_lvalue_expr(expr: ast.Expr*) -> bool {
+    let mut e: ast.Expr* = expr
+    while true {
+        match *e {
+            ast.Expr.Ident(_) | ast.Expr.SelfExpr(_) | ast.Expr.Deref(_) => { return true }
+            ast.Expr.Selector(s) => {
+                if s.arrow { return true }
+                e = s.x
+            }
+            _ => { break }
         }
-        _ => { return false }
     }
+    return false
 }
 
 fn Emitter.#emit_expr(expr: ast.Expr*) -> EmittedExpr {
@@ -250,6 +296,86 @@ fn Emitter.#emit_expr(expr: ast.Expr*) -> EmittedExpr {
 }
 
 fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Type) -> EmittedExpr {
+    if self->has_chain_code {
+        self->has_chain_code = false
+        return self->chain_code
+    }
+    self->#emit_chain(expr)
+    return self->#emit_expr_node(expr, has_exp, exp_t)
+}
+
+// The left side of an 'or', and what was being written when it was emitted.
+struct OrLeft {
+    r: EmittedExpr,
+    pre: mut sb.StrBuf*,
+    ind: text,
+}
+
+// 'lr or rr', where rhs_pre are the statements that rr needs.
+fn Emitter.#emit_or(lr: EmittedExpr, rr: EmittedExpr, rhs_pre: text) -> EmittedExpr {
+    let mut res_t: checker.Type = lr.typ
+    if (lr.typ.is_slice && lr.typ.is_mut && rr.typ.is_slice && !rr.typ.is_mut) || (lr.typ.is_ptr && lr.typ.is_mut && rr.typ.is_ptr && !rr.typ.is_mut) {
+        res_t = rr.typ
+    }
+    if lr.typ.type_id != rr.typ.type_id {
+        res_t = checker.Type {
+            is_ptr: res_t.is_ptr,
+            is_slice: res_t.is_slice,
+            is_mut: res_t.is_mut,
+            type_id: underlying_tid(self->prog.types, res_t.type_id),
+        }
+    }
+    let lhs_opt_ct: text = self->#register_opt_helper(lr.typ)
+    let seq: i64 = self->match_seq
+    self->match_seq = seq + 1
+    let ovar: text = "_batt_or_#{seq}"
+    let vvar: text = "_batt_orv_#{seq}"
+    let ind: text = self->cur_indent
+    self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(lhs_opt_ct, ovar)} = #{lr.code};")
+    if rr.is_opt {
+        let res_opt_ct: text = self->#register_opt_helper(res_t)
+        self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(res_opt_ct, vvar)};")
+        self->pre_stmts->#push_line("#{ind}if (#{ovar}.ok) {")
+        if lhs_opt_ct.eq(res_opt_ct) {
+            self->pre_stmts->#push_line("#{ind}    #{vvar} = #{ovar};")
+        } else {
+            let av: text = self->#adapt_slice_ro("#{ovar}.value", lr.typ, res_t)
+            self->pre_stmts->#push_line("#{ind}    #{vvar} = (#{res_opt_ct}){ .ok = true, .value = #{av} };")
+        }
+        self->pre_stmts->#push_line("#{ind}} else {")
+        if !rhs_pre.is_empty() {
+            self->pre_stmts->#push_text(rhs_pre)
+        }
+        let rhs_opt_ct: text = self->#register_opt_helper(rr.typ)
+        if rhs_opt_ct.eq(res_opt_ct) {
+            self->pre_stmts->#push_line("#{ind}    #{vvar} = #{rr.code};")
+        } else {
+            let rvar: text = "_batt_orr_#{seq}"
+            self->pre_stmts->#push_line("#{ind}    #{fmt_param_decl(rhs_opt_ct, rvar)} = #{rr.code};")
+            let rav: text = self->#adapt_slice_ro("#{rvar}.value", rr.typ, res_t)
+            self->pre_stmts->#push_line("#{ind}    #{vvar} = #{rvar}.ok ? (#{res_opt_ct}){ .ok = true, .value = #{rav} } : (#{res_opt_ct}){ .ok = false };")
+        }
+        self->pre_stmts->#push_line("#{ind}}")
+        return EmittedExpr { code: vvar, typ: res_t, is_opt: true }
+    }
+    let res_ct: text = c_resolved_type(self->prog.types, res_t)
+    let lhs_val: text = self->#adapt_slice_ro("#{ovar}.value", lr.typ, res_t)
+    let rhs_val: text = self->#adapt_slice_ro(rr.code, rr.typ, res_t)
+    if rhs_pre.is_empty() {
+        self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(res_ct, vvar)} = #{ovar}.ok ? #{lhs_val} : #{rhs_val};")
+    } else {
+        self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(res_ct, vvar)};")
+        self->pre_stmts->#push_line("#{ind}if (#{ovar}.ok) {")
+        self->pre_stmts->#push_line("#{ind}    #{vvar} = #{lhs_val};")
+        self->pre_stmts->#push_line("#{ind}} else {")
+        self->pre_stmts->#push_text(rhs_pre)
+        self->pre_stmts->#push_line("#{ind}    #{vvar} = #{rhs_val};")
+        self->pre_stmts->#push_line("#{ind}}")
+    }
+    return eexpr(vvar, res_t)
+}
+
+fn Emitter.#emit_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: checker.Type) -> EmittedExpr {
     match *expr {
         ast.Expr.Ident(e) => {
             let name: text = self->lookup_rename(e.name)
@@ -417,76 +543,29 @@ fn Emitter.#emit_expr_expected(expr: ast.Expr*, has_exp: bool, exp_t: checker.Ty
             return EmittedExpr { code: "(#{r.code})", typ: r.typ, is_opt: r.is_opt }
         }
         ast.Expr.OrElse(e) => {
-            let lr: EmittedExpr = self->#emit_expr_expected(e.expr, has_exp, exp_t)
-            let saved_pre: mut sb.StrBuf* = self->pre_stmts
-            let saved_ind: text = self->cur_indent
-            self->pre_stmts = sb.make()
-            self->cur_indent = "#{saved_ind}    "
-            let rr: EmittedExpr = self->#emit_expr_expected(e.fallback, true, lr.typ)
-            let rhs_pre: text = self->pre_stmts->to_text()
-            self->pre_stmts = saved_pre
-            self->cur_indent = saved_ind
-
-            let mut res_t: checker.Type = lr.typ
-            if (lr.typ.is_slice && lr.typ.is_mut && rr.typ.is_slice && !rr.typ.is_mut) || (lr.typ.is_ptr && lr.typ.is_mut && rr.typ.is_ptr && !rr.typ.is_mut) {
-                res_t = rr.typ
+            // From the left, each side is what the one before it falls back to.
+            let parts: ast.OrElseExpr[] = ast.or_chain(e)
+            let lefts: mut OrLeft[] = new [; parts.len()]
+            let mut has: bool = has_exp
+            let mut want: checker.Type = exp_t
+            for p in parts {
+                let lr: EmittedExpr = self->#emit_expr_expected(p.expr, has, want)
+                has = true
+                want = lr.typ
+                lefts.#push(#OrLeft { r: lr, pre: self->pre_stmts, ind: self->cur_indent })
+                self->pre_stmts = sb.make()
+                self->cur_indent = "#{self->cur_indent}    "
             }
-            if lr.typ.type_id != rr.typ.type_id {
-                res_t = checker.Type {
-                    is_ptr: res_t.is_ptr,
-                    is_slice: res_t.is_slice,
-                    is_mut: res_t.is_mut,
-                    type_id: underlying_tid(self->prog.types, res_t.type_id),
-                }
+            let mut r: EmittedExpr = self->#emit_expr_expected(parts[parts.len() - 1].fallback, true, want)
+            let mut i: i64 = parts.len()
+            while i > 0 {
+                i = i - 1
+                let rhs_pre: text = self->pre_stmts->to_text()
+                self->pre_stmts = lefts[i].pre
+                self->cur_indent = lefts[i].ind
+                r = self->#emit_or(lefts[i].r, r, rhs_pre)
             }
-            let lhs_opt_ct: text = self->#register_opt_helper(lr.typ)
-            let seq: i64 = self->match_seq
-            self->match_seq = seq + 1
-            let ovar: text = "_batt_or_#{seq}"
-            let vvar: text = "_batt_orv_#{seq}"
-            let ind: text = self->cur_indent
-            self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(lhs_opt_ct, ovar)} = #{lr.code};")
-            if rr.is_opt {
-                let res_opt_ct: text = self->#register_opt_helper(res_t)
-                self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(res_opt_ct, vvar)};")
-                self->pre_stmts->#push_line("#{ind}if (#{ovar}.ok) {")
-                if lhs_opt_ct.eq(res_opt_ct) {
-                    self->pre_stmts->#push_line("#{ind}    #{vvar} = #{ovar};")
-                } else {
-                    let av: text = self->#adapt_slice_ro("#{ovar}.value", lr.typ, res_t)
-                    self->pre_stmts->#push_line("#{ind}    #{vvar} = (#{res_opt_ct}){ .ok = true, .value = #{av} };")
-                }
-                self->pre_stmts->#push_line("#{ind}} else {")
-                if !rhs_pre.is_empty() {
-                    self->pre_stmts->#push_text(rhs_pre)
-                }
-                let rhs_opt_ct: text = self->#register_opt_helper(rr.typ)
-                if rhs_opt_ct.eq(res_opt_ct) {
-                    self->pre_stmts->#push_line("#{ind}    #{vvar} = #{rr.code};")
-                } else {
-                    let rvar: text = "_batt_orr_#{seq}"
-                    self->pre_stmts->#push_line("#{ind}    #{fmt_param_decl(rhs_opt_ct, rvar)} = #{rr.code};")
-                    let rav: text = self->#adapt_slice_ro("#{rvar}.value", rr.typ, res_t)
-                    self->pre_stmts->#push_line("#{ind}    #{vvar} = #{rvar}.ok ? (#{res_opt_ct}){ .ok = true, .value = #{rav} } : (#{res_opt_ct}){ .ok = false };")
-                }
-                self->pre_stmts->#push_line("#{ind}}")
-                return EmittedExpr { code: vvar, typ: res_t, is_opt: true }
-            }
-            let res_ct: text = c_resolved_type(self->prog.types, res_t)
-            let lhs_val: text = self->#adapt_slice_ro("#{ovar}.value", lr.typ, res_t)
-            let rhs_val: text = self->#adapt_slice_ro(rr.code, rr.typ, res_t)
-            if rhs_pre.is_empty() {
-                self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(res_ct, vvar)} = #{ovar}.ok ? #{lhs_val} : #{rhs_val};")
-            } else {
-                self->pre_stmts->#push_line("#{ind}#{fmt_param_decl(res_ct, vvar)};")
-                self->pre_stmts->#push_line("#{ind}if (#{ovar}.ok) {")
-                self->pre_stmts->#push_line("#{ind}    #{vvar} = #{lhs_val};")
-                self->pre_stmts->#push_line("#{ind}} else {")
-                self->pre_stmts->#push_text(rhs_pre)
-                self->pre_stmts->#push_line("#{ind}    #{vvar} = #{rhs_val};")
-                self->pre_stmts->#push_line("#{ind}}")
-            }
-            return eexpr(vvar, res_t)
+            return r
         }
         ast.Expr.Deref(e) => {
             let r: EmittedExpr = self->#emit_expr(e.expr)

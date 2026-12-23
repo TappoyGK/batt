@@ -284,6 +284,34 @@ fn Emitter.#emit_if_let_stmt(#b: mut sb.StrBuf*, s: ast.IfLetStmt, indent: text)
 }
 
 fn Emitter.#emit_lvalue_expr(e: ast.Expr*) -> EmittedExpr {
+    // The fields of 'a.b.c' apply from the innermost one up; #emit_lvalue_base takes
+    // the one of 'a[i].b'.
+    let mut n: i64 = 0
+    let mut base: ast.Expr* = e
+    while true {
+        let x = ast.field_owner(base) else { break }
+        if let ast.Expr.Index(_) = *x { break }
+        base = x
+        n = n + 1
+    }
+    let mut r: EmittedExpr = self->#emit_lvalue_base(base)
+    while n > 0 {
+        n = n - 1
+        let mut f: ast.Expr* = e
+        for _ in 0..<n {
+            f = ast.field_owner(f) or f
+        }
+        if let ast.Expr.Selector(sel) = *f {
+            let u: i64 = underlying_tid(self->prog.types, r.typ.type_id)
+            let nt: checker.NamedType = self->prog.types[u]
+            let fidx: i64 = find_field_idx(nt, sel.name) or 0
+            r = eexpr("#{r.code}.#{c_name(sel.name)}", nt.fields[fidx].typ)
+        }
+    }
+    return r
+}
+
+fn Emitter.#emit_lvalue_base(e: ast.Expr*) -> EmittedExpr {
     match *e {
         ast.Expr.Selector(sel) => {
             if sel.arrow {
@@ -303,11 +331,7 @@ fn Emitter.#emit_lvalue_expr(e: ast.Expr*) -> EmittedExpr {
                 let fidx: i64 = find_field_idx(nt, sel.name) or 0
                 return eexpr("_batt_mut_slice_ptr_#{sk}(#{xr.code}, #{ir.code}, __FILE__, __LINE__)->#{c_name(sel.name)}", nt.fields[fidx].typ)
             }
-            let base: EmittedExpr = self->#emit_lvalue_expr(sel.x)
-            let u: i64 = underlying_tid(self->prog.types, base.typ.type_id)
-            let nt: checker.NamedType = self->prog.types[u]
-            let fidx: i64 = find_field_idx(nt, sel.name) or 0
-            return eexpr("#{base.code}.#{c_name(sel.name)}", nt.fields[fidx].typ)
+            return self->#emit_expr(e)
         }
         ast.Expr.Index(ix) => {
             let xr: EmittedExpr = self->#emit_expr(ix.x)

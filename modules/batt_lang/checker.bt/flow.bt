@@ -635,9 +635,59 @@ fn is_upper_name(name: text) -> bool {
     return c >= 'A' && c <= 'Z'
 }
 
+// What an element, a field, or a part is read from, or none when e reads none of them.
+fn an_read_from(e: ast.Expr*) -> ast.Expr* or none {
+    match *e {
+        ast.Expr.Index(x) => { return x.x }
+        ast.Expr.Slice(x) => { return x.x }
+        ast.Expr.Selector(s) => { return s.x }
+        ast.Expr.Call(c) => {
+            // Slice 'xs.first()' / 'xs.last()' copies an element out, like 'xs[i]'.
+            if let ast.Expr.Selector(cs) = *c.callee {
+                if !cs.arrow && !cs.mutate && (cs.name.eq("first") || cs.name.eq("last")) {
+                    return cs.x
+                }
+            }
+            return none
+        }
+        _ => { return none }
+    }
+}
+
 // Abstract value of an expression, from the current analysis state. Purely syntactic:
 // the declared types at bindings and returns decide what stays writable (av_strip).
 fn Checker.#an_eval(e: ast.Expr*) -> AEntry[] {
+    let mut n: i64 = 0
+    let mut cur: ast.Expr* = e
+    while true {
+        let x = an_read_from(cur) else { break }
+        cur = x
+        n = n + 1
+    }
+    // The reads of 'a.b[i].c' apply from the innermost one up.
+    let mut av: AEntry[] = self->#an_eval_base(cur)
+    while n > 0 {
+        n = n - 1
+        cur = e
+        for _ in 0..<n {
+            cur = an_read_from(cur) or cur
+        }
+        match *cur {
+            ast.Expr.Slice(_) => {}
+            ast.Expr.Selector(s) => {
+                if s.arrow {
+                    av = self->an_read(av_ref(av))
+                } else {
+                    av = av_select(av, s.name)
+                }
+            }
+            _ => { av = self->an_read(av_ref(av)) }
+        }
+    }
+    return av
+}
+
+fn Checker.#an_eval_base(e: ast.Expr*) -> AEntry[] {
     match *e {
         ast.Expr.Ident(id) => {
             if let vi = self->lookup_var(id.name) {
@@ -652,10 +702,17 @@ fn Checker.#an_eval(e: ast.Expr*) -> AEntry[] {
             return no_av()
         }
         ast.Expr.Paren(x) => { return self->#an_eval(x.expr) }
-        ast.Expr.OrElse(x) => { return av_join(self->#an_eval(x.expr), self->#an_eval(x.fallback)) }
+        ast.Expr.OrElse(x) => {
+            let parts: ast.OrElseExpr[] = ast.or_chain(x)
+            let mut av: AEntry[] = self->#an_eval(parts[parts.len() - 1].fallback)
+            let mut i: i64 = parts.len()
+            while i > 0 {
+                i = i - 1
+                av = av_join(self->#an_eval(parts[i].expr), av)
+            }
+            return av
+        }
         ast.Expr.Deref(x) => { return self->an_read(av_ref(self->#an_eval(x.expr))) }
-        ast.Expr.Index(x) => { return self->an_read(av_ref(self->#an_eval(x.x))) }
-        ast.Expr.Slice(x) => { return self->#an_eval(x.x) }
         ast.Expr.Unary(x) => {
             if x.op == token.Kind.Amp {
                 let r: i64[] = self->#an_place_ref(x.expr)
@@ -665,12 +722,6 @@ fn Checker.#an_eval(e: ast.Expr*) -> AEntry[] {
                 return new [AEntry { path: new [], prov: r }]
             }
             return no_av()
-        }
-        ast.Expr.Selector(s) => {
-            if s.arrow {
-                return self->an_read(av_ref(self->#an_eval(s.x)))
-            }
-            return av_select(self->#an_eval(s.x), s.name)
         }
         ast.Expr.StructLit(sl) => {
             let mut out: AEntry[] = new []
@@ -695,10 +746,6 @@ fn Checker.#an_eval(e: ast.Expr*) -> AEntry[] {
         ast.Expr.Call(c) => {
             // Variant construction 'E.V(x)' / 'm.E.V(x)': the payload keeps its origins.
             if let ast.Expr.Selector(cs) = *c.callee {
-                if !cs.arrow && !cs.mutate && (cs.name.eq("first") || cs.name.eq("last")) {
-                    // Slice 'xs.first()' / 'xs.last()' copies an element out, like 'xs[i]'.
-                    return self->an_read(av_ref(self->#an_eval(cs.x)))
-                }
                 if !cs.arrow && !cs.mutate && is_upper_name(cs.name) && c.pure_args.len() == 1 && !c.has_semi {
                     let mut is_var_recv: bool = false
                     if let ast.Expr.Ident(rid) = *cs.x {
@@ -729,18 +776,22 @@ fn Checker.an_read(prov: i64[]) -> AEntry[] {
 // Origins of the region a place expression lives in (for '&', pointer bindings and
 // writes). A place inside a local value has no origin: it is the local storage.
 fn Checker.#an_place_ref(e: ast.Expr*) -> i64[] {
-    match *e {
-        ast.Expr.Paren(x) => { return self->#an_place_ref(x.expr) }
-        ast.Expr.Deref(x) => { return av_ref(self->#an_eval(x.expr)) }
-        ast.Expr.Index(x) => { return av_ref(self->#an_eval(x.x)) }
-        ast.Expr.Selector(s) => {
-            if s.arrow {
-                return av_ref(self->#an_eval(s.x))
+    let mut cur: ast.Expr* = e
+    while true {
+        match *cur {
+            ast.Expr.Paren(x) => { cur = x.expr }
+            ast.Expr.Deref(x) => { return av_ref(self->#an_eval(x.expr)) }
+            ast.Expr.Index(x) => { return av_ref(self->#an_eval(x.x)) }
+            ast.Expr.Selector(s) => {
+                if s.arrow {
+                    return av_ref(self->#an_eval(s.x))
+                }
+                cur = s.x
             }
-            return self->#an_place_ref(s.x)
+            _ => { break }
         }
-        _ => { return new [] }
     }
+    return new []
 }
 
 // Abstract value bound by a pattern 'V(x)' / 'V(x*)' on target.

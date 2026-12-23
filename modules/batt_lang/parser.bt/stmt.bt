@@ -330,6 +330,9 @@ fn Parser.#parse_else_branch() -> ast.ElseBranch {
     if !self->has_err && self->cur().kind == token.Kind.Else {
         self->#advance()
         if self->cur().kind == token.Kind.If {
+            if !self->#enter_else_if(self->cur().pos) {
+                return eb
+            }
             if self->peek_at(1).kind == token.Kind.Let {
                 let nested_let: ast.IfLetStmt = self->#parse_if_let_stmt_node()
                 eb = ast.ElseBranch.ElseIfLet(new nested_let)
@@ -337,6 +340,7 @@ fn Parser.#parse_else_branch() -> ast.ElseBranch {
                 let nested: ast.IfStmt = self->#parse_if_stmt_node()
                 eb = ast.ElseBranch.ElseIf(new nested)
             }
+            self->#leave_else_if()
         } else {
             let else_blk: ast.Block* = self->#parse_block()
             eb = ast.ElseBranch.ElseBlock(else_blk)
@@ -549,6 +553,16 @@ fn Parser.#parse_match_stmt() -> ast.Stmt {
 }
 
 fn Parser.#parse_stmt() -> ast.Stmt {
+    let pos: diag.Pos = self->cur().pos
+    if !self->#enter(pos) {
+        return ast.Stmt.Break(pos)
+    }
+    let s: ast.Stmt = self->#parse_stmt_here()
+    self->#leave(level_cost())
+    return s
+}
+
+fn Parser.#parse_stmt_here() -> ast.Stmt {
     let tok: token.Token = self->cur()
     if tok.kind == token.Kind.Let {
         return self->#parse_let_stmt()
