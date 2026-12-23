@@ -84,6 +84,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             ops: nt_empty.ops,
             fn_sig: nt_empty.fn_sig,
         })
+        self->type_pos[tid] = pos
         self->#add_module_type_id(self->cur_mod_idx, tid, is_mod_pub)
         return tid
     }
@@ -112,6 +113,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             ops: nt_empty.ops,
             fn_sig: nt_empty.fn_sig,
         })
+        self->type_pos[tid] = pos
         self->#add_platform_type_id(tid)
         self->effects[self->cur_eff_idx] = EffectInfo {
             pkg_name: ei.pkg_name,
@@ -144,6 +146,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         ops: nt_empty.ops,
         fn_sig: nt_empty.fn_sig,
     })
+    self->type_pos[tid] = pos
     if is_platform {
         self->#add_platform_type_id(tid)
     } else {
@@ -606,7 +609,7 @@ fn Checker.#check_value_cycles_dfs(tid: i64, #state: mut i64[])
         return
     }
     if state[u] == 1 {
-        self->#fail(diag.make_pos("", 0, 0), "cyclic value type definition involving '#{self->types[u].name}' (use a pointer or slice to break the cycle)")
+        self->#fail(self->type_pos[u], "cyclic value type definition involving '#{self->types[u].name}' (use a pointer or slice to break the cycle)")
         return
     }
     state[u] = 1
@@ -651,7 +654,7 @@ fn Checker.#check_fnshape_cycles_dfs(tid: i64, #state: mut i64[])
         return
     }
     if state[u] == 1 {
-        self->#fail(diag.make_pos("", 0, 0), "cyclic fnshape definition involving '#{self->types[u].name}'")
+        self->#fail(self->type_pos[u], "cyclic fnshape definition involving '#{self->types[u].name}'")
         return
     }
     state[u] = 1

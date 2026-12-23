@@ -3096,3 +3096,13 @@ test "a refined type is not based on itself" {
 
     expect_names("a chain that ends", none_mods, "platform sys\ntype D = C where self >= 3\ntype C = B where self >= 2\n#{b_a}type A = i64 where self >= 0\n#{main_fn}", "ok")
 }
+
+test "checker: a cycle of types is reported at a declaration in it" {
+    let app: text = "impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n"
+    let none_a: ModSrc[] = new []
+    expect_names("main: struct", none_a, "platform sys\nstruct A { n: i64 }\nstruct S { s: S }\n#{app}", "main.p.bt:3: cyclic value type definition involving 'S'")
+    expect_names("main: struct and enum", none_a, "platform sys\nstruct A { n: i64 }\nstruct S { e: E }\nenum E { X(S), Y }\n#{app}", "main.p.bt:3: cyclic value type definition involving 'S'")
+    expect_names("main: fnshape", none_a, "platform sys\nstruct A { n: i64 }\nfnshape Op(x: Op) -> i64\n#{app}", "main.p.bt:3: cyclic fnshape definition involving 'Op'")
+    expect_names("header", new [ModSrc { name: "a", h: "struct A { n: i64 }\nenum E { X(E), Y }\n", b: "" }], "platform sys\nuse a\n#{app}", "a.h.bt:2: cyclic value type definition involving 'E'")
+    expect_names("implementation", new [ModSrc { name: "a", h: "opaque struct A\n", b: "struct B { a: A }\nimpl struct A { b: B }\n" }], "platform sys\nuse a\n#{app}", "a.")
+}
