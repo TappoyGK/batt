@@ -7,10 +7,12 @@ test "ids: the first, the last and none" {
     assert !types.has(checker.bool_id()) && !types.has(checker.no_type())
     let e: checker.IrExpr = checker.IrExpr { pos: diag.make_pos("a", 1, 1), typ: checker.value_type(checker.bool_id()), is_opt: false, node: checker.IrNode.Bool(true) }
     let last: checker.IrExpr = checker.IrExpr { pos: diag.make_pos("b", 2, 1), typ: e.typ, is_opt: false, node: checker.IrNode.Not(checker.ExprId { index: 0 }) }
-    let body: checker.IrBody = checker.IrBody { exprs: new [e, last], root: checker.ExprId { index: 1 } }
-    assert body.at(checker.ExprId { index: 0 })->pos.file.eq("a")
-    assert body.at(body.root)->pos.file.eq("b")
-    assert body.has(body.root) && !body.has(checker.ExprId { index: 2 }) && !body.has(checker.no_expr())
+    let exprs: checker.IrExprs = checker.IrExprs { list: new [e, last] }
+    let root: checker.ExprId = checker.ExprId { index: 1 }
+    assert exprs.at(checker.ExprId { index: 0 })->pos.file.eq("a")
+    assert exprs.at(root)->pos.file.eq("b")
+    assert exprs.has(root) && !exprs.has(checker.ExprId { index: 2 }) && !exprs.has(checker.no_expr())
+    assert checker.no_local().is_none() && !checker.LocalId { index: 0 }.is_none()
     assert checker.no_type().is_none() && !checker.bool_id().is_none()
     assert checker.bool_id().eq(checker.bool_id()) && !checker.bool_id().eq(checker.u8_id())
 }

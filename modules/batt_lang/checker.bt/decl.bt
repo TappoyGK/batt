@@ -3,7 +3,6 @@ use util.diag
 use loader
 use util.chunk_chain(T = TypeId) as type_list
 use util.chunk_chain(T = FuncId) as func_list
-use util.chunk_chain(T = IrExpr) as ir_list
 use util.chunk_chain(T = ast.RefinedTypeDecl) as rtype_list
 use util.chunk_chain(T = ast.FnShapeDecl) as fnshape_list
 use util.chunk_chain(T = ast.StructDecl) as struct_list
@@ -702,15 +701,16 @@ fn Checker.#check_fnshape_cycles(type_ids: TypeId[]) {
     }
 }
 
-fn Checker.#start_condition() {
-    self->ir_on = true
-    self->ir_exprs = new ir_list.make()
+// The parameters that the condition can name have these places.
+fn Checker.#start_condition(params: ParamId[]) {
+    self->rec = make_recorder(false, params)
+    self->rec->on = true
 }
 
 // The condition recorded since #start_condition, whose result is er.
 fn Checker.#end_condition(er: ExprRes) -> Condition {
-    self->ir_on = false
-    return Condition.Typed(IrBody { exprs: self->ir_exprs->to_slice(), root: er.ir })
+    self->rec->on = false
+    return Condition.Typed(IrCond { exprs: IrExprs { list: self->rec->exprs->to_slice() }, root: er.ir })
 }
 
 fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
@@ -726,7 +726,7 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
         self->allow_result = false
         self->self_type = value_type(self->types.at(tid)->base_id)
 
-        self->#start_condition()
+        self->#start_condition(new [])
         let er: ExprRes = self->#check_operand(d.cond, Expected.Of(bool_t))
         let cond: Condition = self->#end_condition(er)
 
@@ -783,7 +783,7 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
     self->has_method_self = has_mself
     self->cur_method_self = mself
     self->#push_scope()
-    let places: mut ParamId[] = new [; ast_sig.effect_params.len() + ast_sig.pure_params.len()]
+    let places: ParamId[] = param_places(ast_sig)
 
     for i, p in ast_sig.effect_params {
         if !p.name.eq("_") {
@@ -793,7 +793,6 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
                 decl_depth: 0, val_depth: 0, write_depth: 0, scope_level: 1,
                 av: no_av(),
             })
-            places.#push(ParamId { index: i })
         }
     }
     for j, p in ast_sig.pure_params {
@@ -803,11 +802,9 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
                 decl_depth: 0, val_depth: 0, write_depth: 0, scope_level: 1,
                 av: no_av(),
             })
-            places.#push(ParamId { index: ast_sig.effect_params.len() + j })
         }
     }
 
-    self->ir_params = places
     self->in_contract = true
     self->allow_self = false
     self->has_contract_ret = sig.has_return
@@ -816,7 +813,7 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
     let bool_t: Type = value_type(self->bool_id)
     for cl in contracts {
         self->allow_result = cl.is_ensures
-        self->#start_condition()
+        self->#start_condition(places)
         let er: ExprRes = self->#check_operand(cl.cond, Expected.Of(bool_t))
         conds.#push(self->#end_condition(er))
         if self->has_err {

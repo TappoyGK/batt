@@ -39,6 +39,8 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         scope_level: 0,
         contract_params: new [],
         contract_names: new [],
+        in_condition: false,
+        body: no_body(),
         match_seq: 0,
         in_arena_fn: false,
         new_helpers: new [; 32],
@@ -236,14 +238,18 @@ fn Emitter.#emit_func_def(#b: mut sb.StrBuf*, fi_idx: checker.FuncId, is_extern:
         self->#emit_func_contracts(#body_b, fi, false, false, "    ")
     }
     self->emit_arena_enter(#body_b, "    ")
-    for st in fi.decl.body->stmts {
-        self->#emit_stmt(#body_b, st, "    ")
+    let checker.FuncBody.Typed(body) = *self->prog.body(fi_idx) else {
+        self->#fail_ir(fi.decl.pos, "no body for '#{fi.name}'")
+        return
     }
+    self->#start_body(body, fi.decl.pos)
+    if self->has_err { return }
+    self->#emit_stmts(#body_b, body.root, "    ")
     if !fi.sig.has_return {
         if func_has_ensures(self->prog, fi) {
             self->#emit_func_contracts(#body_b, fi, true, false, "    ")
         }
-        if !stmts_end_with_return_or_continue(fi.decl.body->stmts) {
+        if !body_leaves_block(body, body.root) {
             self->emit_arena_leave(#body_b, "    ")
         }
     }

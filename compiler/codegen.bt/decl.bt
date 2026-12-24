@@ -67,6 +67,7 @@ struct Emitter {
     // reach by the name in the definition: '_', or hidden by a variable of the body.
     // "" for the others.
     contract_names: mut text[],
+    body: checker.IrBody, // the function body that is being written
     match_seq: i64,
     new_helpers: mut HelperEntry[],
     keep_helpers: mut HelperEntry[],
@@ -86,7 +87,19 @@ struct Emitter {
     cur_indent: text,
     pre_stmts: mut sb.StrBuf*,
     in_no_contracts_guard: bool,
+    in_condition: bool, // a contract or the condition of a refined type is being written
     cur_pos: diag.Pos, // the statement or clause being emitted
+}
+
+fn no_body() -> checker.IrBody {
+    return checker.IrBody {
+        exprs: checker.IrExprs { list: new [] },
+        stmts: new [],
+        blocks: new [],
+        locals: new [],
+        anon_fns: new [],
+        root: checker.BlockId { index: -1 },
+    }
 }
 
 fn underlying_tid(types: checker.Types, tid: checker.TypeId) -> checker.TypeId

@@ -107,20 +107,3 @@ impl fn or_chain(e: OrElseExpr) -> OrElseExpr[] {
     return parts
 }
 
-impl fn stmt_pos(s: Stmt) -> diag.Pos {
-    match s {
-        Stmt.Let(x) => { return x.pos }
-        Stmt.LetElse(x) => { return x.pos }
-        Stmt.Assign(x) => { return x.pos }
-        Stmt.If(x) => { return x.pos }
-        Stmt.IfLet(x) => { return x.pos }
-        Stmt.While(x) => { return x.pos }
-        Stmt.For(x) => { return x.pos }
-        Stmt.Match(x) => { return x.pos }
-        Stmt.Break(p) => { return p }
-        Stmt.Continue(p) => { return p }
-        Stmt.Call(x) => { return x.pos }
-        Stmt.Return(x) => { return x.pos }
-        Stmt.Assert(x) => { return x.pos }
-    }
-}

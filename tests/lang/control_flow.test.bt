@@ -126,3 +126,80 @@ test "control_flow: for loop slice range text" {
     }
     assert "for=#{s1}|#{s2}|#{s3}|#{s4}|#{empty_cnt}|#{bsum}".eq("for=60|80|7|7|0|201")
 }
+
+fn shadow(n: i64) -> i64 {
+    let mut out: i64 = n
+    if n > 0 {
+        let n: i64 = out + 1
+        out = n * 10
+        if n > 5 {
+            let n: i64 = 100
+            return n + out
+        }
+        out = out + n
+    }
+    return out + n
+}
+
+test "control_flow: a name means the inner variable, and the outer one again after the block" {
+    assert "#{shadow(0)}|#{shadow(1)}|#{shadow(7)}".eq("0|23|180")
+}
+
+fn walk(rows: i64[], stop: i64) -> i64 {
+    let mut sum: i64 = 0
+    for i, row in rows {
+        if row < 0 { continue }
+        for k in 0..<row {
+            if k == 3 { break } else if k % 2 == 1 { continue }
+            let mut left: i64 = k
+            while true {
+                if left == stop { return sum }
+                if left <= 0 { break }
+                left = left - 1
+            }
+            sum = sum + 1
+        }
+        if i == 4 { break }
+    }
+    return -sum
+}
+
+test "control_flow: nested loops and branches, and each way out of them" {
+    assert walk(new [1, -1, 5], 9) == -3
+    assert walk(new [1, -1, 5], 2) == 2
+    assert walk(new [1, 1, 1, 1, 1, 1], 9) == -5
+    assert walk(new [], 9) == 0
+}
+
+struct Log { seen: text }
+
+fn Log.#see(name: text, v: bool) -> bool {
+    self->seen = "#{self->seen}#{name}"
+    return v
+}
+
+fn Log.#find(name: text, v: i64) -> i64 or none {
+    self->seen = "#{self->seen}#{name}"
+    if v < 0 { return none }
+    return v
+}
+
+test "control_flow: the right side of && || or runs once, and only when it is needed" {
+    let log: mut Log* = new Log { seen: "" }
+    if log->#see("a", false) && log->#see("b", true) { log->seen = "no" }
+    if log->#see("c", true) && log->#see("d", true) { log->seen = "#{log->seen}," }
+    if log->#see("e", true) || log->#see("f", true) { log->seen = "#{log->seen}," }
+    if log->#see("g", false) || log->#see("h", false) { log->seen = "no" }
+    assert log->seen.eq("acd,e,gh"), log->seen
+
+    let calls: mut Log* = new Log { seen: "" }
+    let x: i64 = calls->#find("a", 1) or calls->#find("b", 2) or 3
+    let y: i64 = calls->#find("c", -1) or calls->#find("d", 2) or 3
+    let z: i64 = calls->#find("e", -1) or calls->#find("f", -1) or 3
+    assert "#{x}#{y}#{z}#{calls->seen}".eq("123acdef"), calls->seen
+
+    let loops: mut Log* = new Log { seen: "" }
+    let mut n: i64 = 0
+    while n < 2 && loops->#see("w", true) { n = n + 1 }
+    assert loops->seen.eq("ww"), loops->seen
+}

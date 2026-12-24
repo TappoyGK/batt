@@ -44,6 +44,7 @@ struct batt_m_batt_lang__parser_Parser {
     int64_t depth;
     int64_t deepest;
     int64_t else_if_units;
+    int64_t anon_fn_cnt;
     bool has_err;
     batt_m_util__diag_Diag err;
 };
@@ -296,6 +297,7 @@ static batt_m_batt_lang__parser_Parser batt_m_batt_lang__parser_fn_make_parser(b
             .depth = INT64_C(0),
             .deepest = INT64_C(0),
             .else_if_units = INT64_C(0),
+            .anon_fn_cnt = INT64_C(0),
             .has_err = false,
             .err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("")),
         };
@@ -2182,7 +2184,19 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
         batt_m_batt_lang__ast_Signature sig = batt_m_batt_lang__parser_Parser_parse_signature(arena, self);
         const batt_m_batt_lang__ast_Block *body = batt_m_batt_lang__parser_Parser_parse_block(arena, self);
         self->no_struct_lit = prev;
-        return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_AnonFn, .data = { .AnonFn = (batt_m_batt_lang__ast_AnonFnExpr){ .pos = tok.pos, .is_arena = is_arena, .sig = sig, .body = body } } });
+        self->anon_fn_cnt = batt_add_i64(self->anon_fn_cnt, INT64_C(1));
+        return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){
+            .tag = batt_m_batt_lang__ast_Expr_tag_AnonFn,
+            .data = {
+                .AnonFn = (batt_m_batt_lang__ast_AnonFnExpr){
+                    .pos = tok.pos,
+                    .number = self->anon_fn_cnt,
+                    .is_arena = is_arena,
+                    .sig = sig,
+                    .body = body,
+                },
+            },
+        });
     }
     batt_m_batt_lang__parser_Parser_fail_expected(arena, self, tok.pos, BATT_TEXT("expression"), tok.kind);
     return batt_m_batt_lang__parser_fn_dummy_expr(arena, tok.pos);

@@ -17,6 +17,7 @@ struct Parser {
     deepest: i64,
     // The part of depth that comes from else_if_cost()
     else_if_units: i64,
+    anon_fn_cnt: i64,
     has_err: bool,
     err: diag.Diag,
 }
@@ -34,6 +35,7 @@ fn make_parser(tokens: tok_array.PagedArray*) -> Parser
         depth: 0,
         deepest: 0,
         else_if_units: 0,
+        anon_fn_cnt: 0,
         has_err: false,
         err: diag.make(diag.make_pos("", 0, 0), ""),
     }
