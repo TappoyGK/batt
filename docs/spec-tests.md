@@ -127,7 +127,7 @@
 | 構造体型・列挙型の宣言 | `sealed struct`: 外部から値型・スライス要素・構造体フィールドとして扱える | できる | 3 | `combo:hidden:sealed_struct:{local,slice,field}` |
 | 構造体型・列挙型の宣言 | `sealed struct`: 外部からのフィールド読み書き・リテラル構築・`inspect()` は… | できない | 4 | `combo:hidden:sealed_struct:{read_field,write_field,literal,inspect}` |
 | 構造体型・列挙型の宣言 | `opaque struct`: 実装側で必ず `impl struct T` として本体を定義する | できない | 5 | `combo:rules:opaque_without_body`<br>`combo:rules:opaque_body_twice`<br>`combo:rules:opaque_body_without_impl`<br>`combo:rules:impl_on_private_struct`<br>`combo:rules:impl_on_struct_with_body` |
-| 構造体型・列挙型の宣言 | `opaque struct`: ポインタ越しにのみ扱え… | できる・できない | 12 | `combo:hidden:opaque_struct:*`<br>`combo:rules:opaque_value_in_header`<br>`combo:rules:opaque_{field,inspect,method}_in_header_contract`<br>`combo:rules:opaque_field_in_header_where` |
+| 構造体型・列挙型の宣言 | `opaque struct`: ポインタ越しにのみ扱え… | できる・できない | 15 | `combo:hidden:opaque_struct:*`<br>`combo:rules:opaque_value_in_header`<br>`combo:rules:opaque_{field,inspect,method,deref,literal}_in_header_contract`<br>`combo:rules:other_opaque_in_header_contract`<br>`combo:rules:opaque_field_in_header_where` |
 | 構造体型・列挙型の宣言 | 列挙型も…`sealed enum` および `opaque enum` を宣言できる | できる | 2 | `combo:file_kinds:{sealed_enum,opaque_enum}:*` |
 | 構造体型・列挙型の宣言 | `opaque enum`: 実装側で必ず `impl enum E` として本体を定義する | できない | 5 | `combo:rules:opaque_enum_without_body`<br>`combo:rules:opaque_enum_body_twice`<br>`combo:rules:opaque_enum_body_without_impl`<br>`combo:rules:impl_on_private_enum`<br>`combo:rules:impl_on_enum_with_body` |
 | 構造体型・列挙型の宣言 | 定義モジュール外からのバリアント構築・分解・`inspect()` は… | できない | 5 | `combo:hidden:{sealed_enum,opaque_enum}:*` |
