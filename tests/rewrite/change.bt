@@ -2,6 +2,7 @@ use batt_lang.lexer
 use batt_lang.token
 use util.list(T = i64) as i64_list
 use util.list(T = text) as text_list
+use util.paged_array(T = token.Token) as tok_array
 
 impl fn next_rand(#state: mut i64*) -> i64 {
     *state = *state * 48271 % 2147483647
@@ -14,7 +15,7 @@ impl fn kinds() -> text[] {
 
 struct Source {
     content: text,
-    toks: token.Token[],
+    toks: tok_array.PagedArray*,
     // Where each line starts in 'content'. Line 1 is the first.
     lines: i64[],
 }
@@ -38,29 +39,29 @@ fn line_starts(content: text) -> i64[] {
 }
 
 fn Source.offset(i: i64) -> i64 {
-    let t: token.Token* = &self->toks[i]
+    let t: token.Token* = self->toks->at(i)
     return self->lines[t->pos.line - 1] + t->pos.col - 1
 }
 
 fn Source.kind(i: i64) -> token.Kind {
-    if i < 0 || i >= self->toks.len() {
+    if i < 0 || i >= self->toks->len() {
         return token.Kind.Eof
     }
-    return self->toks[i].kind
+    return self->toks->at(i)->kind
 }
 
 // The first token of a declaration: the only ones in column 1, besides closing braces.
 fn Source.is_top(i: i64) -> bool {
-    return self->toks[i].pos.col == 1 && self->kind(i) != token.Kind.RBrace && self->kind(i) != token.Kind.Newline && self->kind(i) != token.Kind.Eof
+    return self->toks->at(i)->pos.col == 1 && self->kind(i) != token.Kind.RBrace && self->kind(i) != token.Kind.Newline && self->kind(i) != token.Kind.Eof
 }
 
 // Where the declaration that starts at token 'i' ends: after its last line.
 fn Source.end_of_decl(i: i64) -> i64 {
-    let mut last: i64 = self->toks[i].pos.line
+    let mut last: i64 = self->toks->at(i)->pos.line
     let mut j: i64 = i + 1
-    while j < self->toks.len() && !self->is_top(j) && self->kind(j) != token.Kind.Eof {
+    while j < self->toks->len() && !self->is_top(j) && self->kind(j) != token.Kind.Eof {
         if self->kind(j) != token.Kind.Newline {
-            last = self->toks[j].pos.line
+            last = self->toks->at(j)->pos.line
         }
         j = j + 1
     }
@@ -117,7 +118,7 @@ fn Source.is_type_use(i: i64) -> bool {
     if self->kind(j) == token.Kind.Mut { j = j - 1 }
     if self->kind(j) == token.Kind.Arrow {
         // 'a->b' is not a type, '-> T' of a signature is.
-        return self->kind(j - 1) == token.Kind.RParen && self->toks[i].pos.col > self->toks[j].pos.col + 2
+        return self->kind(j - 1) == token.Kind.RParen && self->toks->at(i)->pos.col > self->toks->at(j)->pos.col + 2
     }
     if self->kind(j) == token.Kind.Assign {
         return self->kind(j - 2) == token.Kind.Type
@@ -134,9 +135,10 @@ fn Source.is_type_use(i: i64) -> bool {
 
 fn Source.names_where(types_only: bool) -> text[] {
     let mut out: text_list.List = text_list.make()
-    for i, t in self->toks {
+    for i in 0..<self->toks->len() {
+        let t: token.Token* = self->toks->at(i)
         if types_only && self->is_type_name(i) || !types_only && self->is_declared(i) {
-            out.#push(t.lit)
+            out.#push(t->lit)
         }
     }
     return out.slice()
@@ -195,7 +197,7 @@ fn Source.edit_at(kind: text, i: i64, #state: mut i64*) -> Edit or none {
         let end: i64 = self->end_of_decl(i)
         return Edit { start: end, end: end, replacement: "\n#{self->content[start:end]}" }
     }
-    let old: text = self->toks[i].lit
+    let old: text = self->toks->at(i)->lit
     let name = pick_name(self->names_where(kind.eq("change-type")), old, #state)?
     return Edit { start: start, end: start + old.len(), replacement: name }
 }
@@ -211,14 +213,14 @@ impl fn make(kind: text, path: text, content: text, #state: mut i64*) -> Change 
     let lexer.LexResult.Ok(toks) = lexer.lex(path, content) else { return none }
     let src: Source* = new Source { content: content, toks: toks, lines: line_starts(content) }
     let mut places: i64_list.List = i64_list.make()
-    for i, _ in toks {
+    for i in 0..<toks->len() {
         if src->fits(kind, i) {
             places.#push(i)
         }
     }
     let at = pick(places.slice(), #state)?
     let e = src->edit_at(kind, at, #state)?
-    let line: i64 = toks[at].pos.line
+    let line: i64 = toks->at(at)->pos.line
     let changed: text = "#{content[0:e.start]}#{e.replacement}#{content[e.end:]}"
     let mut after: text = first_line(changed[src->lines[line - 1]:])
     if kind.eq("drop-fn") || kind.eq("drop-header-decl") {

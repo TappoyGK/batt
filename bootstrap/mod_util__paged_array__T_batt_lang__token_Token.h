@@ -1,0 +1,34 @@
+#pragma once
+#include "_batt_plat.h"
+#include "mod_batt_lang__token.h"
+
+typedef struct batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray;
+typedef struct batt_m_util__paged_array__T_batt_lang__token_Token_Page batt_m_util__paged_array__T_batt_lang__token_Token_Page;
+BATT_DECLARE_SLICE(m_util__paged_array__T_batt_lang__token_Token_PagedArray, batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray)
+BATT_DECLARE_SLICE(m_util__paged_array__T_batt_lang__token_Token_Page, batt_m_util__paged_array__T_batt_lang__token_Token_Page)
+struct batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray {
+    batt_mut_slice_m_util__paged_array__T_batt_lang__token_Token_Page pages;
+    int64_t count;
+};
+struct batt_m_util__paged_array__T_batt_lang__token_Token_Page {
+    batt_mut_slice_m_batt_lang__token_Token items;
+};
+BATT_DEFINE_SLICE_OPS(m_util__paged_array__T_batt_lang__token_Token_PagedArray, batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray)
+BATT_DEFINE_SLICE_OPS(m_util__paged_array__T_batt_lang__token_Token_Page, batt_m_util__paged_array__T_batt_lang__token_Token_Page)
+
+extern batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray batt_m_util__paged_array__T_batt_lang__token_Token_make(batt_arena *arena);
+extern int64_t batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_len(batt_arena *arena, const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *self);
+extern void batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_push(batt_arena *arena, batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *self, batt_m_batt_lang__token_Token v);
+extern const batt_m_batt_lang__token_Token * batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_at(batt_arena *arena, const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *self, int64_t i);
+
+#ifdef BATT_NO_CONTRACTS
+static inline const batt_m_batt_lang__token_Token * _batt_call_fn_batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_at(batt_arena *arena, const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *self, int64_t i, const char *, int) {
+    return batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_at(arena, self, i);
+}
+#else
+static inline const batt_m_batt_lang__token_Token * _batt_call_fn_batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_at(batt_arena *arena, const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *self, int64_t i, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(((i >= INT64_C(0)) && (i < batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_len(arena, self))), "requires failed: at", _batt_file, _batt_line);
+    return batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_at(arena, self, i);
+}
+#endif
+

@@ -3,9 +3,11 @@ use util.diag
 use lexer
 use util.strbuf as sb
 use token
+use util.paged_array(T = token.Token) as tok_array
 
 struct Parser {
-    tokens: token.Token[],
+    tokens: tok_array.PagedArray*,
+    last: i64, // the last token, which is Eof: pos never goes past it
     pos: i64,
     no_struct_lit: bool,
     // How deep in the tree the parser is, and the deepest place of the operator
@@ -18,12 +20,13 @@ struct Parser {
     err: diag.Diag,
 }
 
-fn make_parser(tokens: token.Token[]) -> Parser
-    requires !tokens.is_empty()
+fn make_parser(tokens: tok_array.PagedArray*) -> Parser
+    requires tokens->len() > 0
     ensures result.pos == 0 && !result.has_err
 {
     return Parser {
         tokens: tokens,
+        last: tokens->len() - 1,
         pos: 0,
         no_struct_lit: false,
         depth: 0,
@@ -34,43 +37,29 @@ fn make_parser(tokens: token.Token[]) -> Parser
     }
 }
 
-fn Parser.cur() -> token.Token
-    requires !self->tokens.is_empty() && self->pos >= 0
-{
-    let n: i64 = self->tokens.len()
-    if self->pos >= n {
-        return self->tokens[n - 1]
-    }
-    return self->tokens[self->pos]
+fn Parser.cur() -> token.Token {
+    return *self->tokens->at(self->pos)
 }
 
-fn Parser.peek() -> token.Token
-    requires !self->tokens.is_empty() && self->pos >= 0
-{
-    let n: i64 = self->tokens.len()
-    if self->pos + 1 >= n {
-        return self->tokens[n - 1]
-    }
-    return self->tokens[self->pos + 1]
+fn Parser.peek() -> token.Token {
+    return self->peek_at(1)
 }
 
 fn Parser.peek_at(offset: i64) -> token.Token
-    requires !self->tokens.is_empty() && self->pos >= 0 && offset >= 0
+    requires offset >= 0
 {
-    let n: i64 = self->tokens.len()
     let idx: i64 = self->pos + offset
-    if idx >= n {
-        return self->tokens[n - 1]
+    if idx >= self->last {
+        return *self->tokens->at(self->last)
     }
-    return self->tokens[idx]
+    return *self->tokens->at(idx)
 }
 
 fn Parser.#next() -> token.Token
-    requires !self->tokens.is_empty() && self->pos >= 0
-    ensures self->pos < self->tokens.len()
+    ensures self->pos <= self->last
 {
     let tok: token.Token = self->cur()
-    if self->pos < self->tokens.len() - 1 {
+    if self->pos < self->last {
         self->pos = self->pos + 1
     }
     return tok
@@ -186,10 +175,9 @@ fn Parser.#end_chain(outer: i64) {
 }
 
 fn Parser.#advance()
-    requires !self->tokens.is_empty() && self->pos >= 0
-    ensures self->pos < self->tokens.len()
+    ensures self->pos <= self->last
 {
-    if self->pos < self->tokens.len() - 1 {
+    if self->pos < self->last {
         self->pos = self->pos + 1
     }
 }

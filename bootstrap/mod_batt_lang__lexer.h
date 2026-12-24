@@ -2,6 +2,7 @@
 #include "_batt_plat.h"
 #include "mod_util__diag.h"
 #include "mod_batt_lang__token.h"
+#include "mod_util__paged_array__T_batt_lang__token_Token.h"
 
 typedef struct batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_LexResult;
 BATT_DECLARE_SLICE(m_batt_lang__lexer_LexResult, batt_m_batt_lang__lexer_LexResult)
@@ -12,7 +13,7 @@ typedef enum batt_m_batt_lang__lexer_LexResult_tag : int32_t {
 struct batt_m_batt_lang__lexer_LexResult {
     batt_m_batt_lang__lexer_LexResult_tag tag;
     union {
-        batt_slice_m_batt_lang__token_Token Ok;
+        const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *Ok;
         batt_m_util__diag_Diag Err;
     } data;
 };

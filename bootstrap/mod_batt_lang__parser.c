@@ -5,6 +5,7 @@
 #include "mod_batt_lang__lexer.h"
 #include "mod_util__strbuf.h"
 #include "mod_batt_lang__token.h"
+#include "mod_util__paged_array__T_batt_lang__token_Token.h"
 #include "mod_util__list__T_batt_lang__ast_Param.h"
 #include "mod_util__list__T_batt_lang__ast_ContractClause.h"
 #include "mod_util__list__T_batt_lang__ast_UseTypeArg.h"
@@ -35,7 +36,8 @@ typedef struct batt_m_batt_lang__parser_TypeRef batt_m_batt_lang__parser_TypeRef
 BATT_DECLARE_SLICE(m_batt_lang__parser_Parser, batt_m_batt_lang__parser_Parser)
 BATT_DECLARE_SLICE(m_batt_lang__parser_TypeRef, batt_m_batt_lang__parser_TypeRef)
 struct batt_m_batt_lang__parser_Parser {
-    batt_slice_m_batt_lang__token_Token tokens;
+    const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *tokens;
+    int64_t last;
     int64_t pos;
     bool no_struct_lit;
     int64_t depth;
@@ -61,7 +63,7 @@ typedef struct batt_opt_slice_text { bool ok; batt_slice_text value; } batt_opt_
 typedef struct batt_opt_ptr_m_batt_lang__ast_Expr { bool ok; const batt_m_batt_lang__ast_Expr *value; } batt_opt_ptr_m_batt_lang__ast_Expr;
 #endif
 
-static batt_m_batt_lang__parser_Parser batt_m_batt_lang__parser_fn_make_parser(batt_arena *arena, batt_slice_m_batt_lang__token_Token tokens);
+static batt_m_batt_lang__parser_Parser batt_m_batt_lang__parser_fn_make_parser(batt_arena *arena, const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *tokens);
 static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_cur(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self);
 static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_peek(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self);
 static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_peek_at(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self, int64_t offset);
@@ -183,35 +185,13 @@ static inline batt_m_batt_lang__ast_IfStmt *_batt_new_m_batt_lang__ast_IfStmt(ba
 }
 
 #ifdef BATT_NO_CONTRACTS
-static inline batt_m_batt_lang__parser_Parser _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(batt_arena *arena, batt_slice_m_batt_lang__token_Token tokens, const char *, int) {
+static inline batt_m_batt_lang__parser_Parser _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(batt_arena *arena, const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *tokens, const char *, int) {
     return batt_m_batt_lang__parser_fn_make_parser(arena, tokens);
 }
 #else
-static inline batt_m_batt_lang__parser_Parser _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(batt_arena *arena, batt_slice_m_batt_lang__token_Token tokens, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(!(tokens->len == 0), "requires failed: make_parser", _batt_file, _batt_line);
+static inline batt_m_batt_lang__parser_Parser _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(batt_arena *arena, const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *tokens, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT((batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_len(arena, tokens) > INT64_C(0)), "requires failed: make_parser", _batt_file, _batt_line);
     return batt_m_batt_lang__parser_fn_make_parser(arena, tokens);
-}
-#endif
-
-#ifdef BATT_NO_CONTRACTS
-static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self, const char *, int) {
-    return batt_m_batt_lang__parser_Parser_cur(arena, self);
-}
-#else
-static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((!((*(&self->tokens))->len == 0) && (self->pos >= INT64_C(0))), "requires failed: cur", _batt_file, _batt_line);
-    return batt_m_batt_lang__parser_Parser_cur(arena, self);
-}
-#endif
-
-#ifdef BATT_NO_CONTRACTS
-static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_peek(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self, const char *, int) {
-    return batt_m_batt_lang__parser_Parser_peek(arena, self);
-}
-#else
-static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_peek(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((!((*(&self->tokens))->len == 0) && (self->pos >= INT64_C(0))), "requires failed: peek", _batt_file, _batt_line);
-    return batt_m_batt_lang__parser_Parser_peek(arena, self);
 }
 #endif
 
@@ -221,30 +201,8 @@ static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__pars
 }
 #else
 static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self, int64_t offset, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((!((*(&self->tokens))->len == 0) && (self->pos >= INT64_C(0))) && (offset >= INT64_C(0))), "requires failed: peek_at", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT((offset >= INT64_C(0)), "requires failed: peek_at", _batt_file, _batt_line);
     return batt_m_batt_lang__parser_Parser_peek_at(arena, self, offset);
-}
-#endif
-
-#ifdef BATT_NO_CONTRACTS
-static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_next(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, const char *, int) {
-    return batt_m_batt_lang__parser_Parser_next(arena, self);
-}
-#else
-static inline batt_m_batt_lang__token_Token _batt_call_fn_batt_m_batt_lang__parser_Parser_next(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((!((*(&self->tokens))->len == 0) && (self->pos >= INT64_C(0))), "requires failed: next", _batt_file, _batt_line);
-    return batt_m_batt_lang__parser_Parser_next(arena, self);
-}
-#endif
-
-#ifdef BATT_NO_CONTRACTS
-static inline void _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, const char *, int) {
-    batt_m_batt_lang__parser_Parser_advance(arena, self);
-}
-#else
-static inline void _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT((!((*(&self->tokens))->len == 0) && (self->pos >= INT64_C(0))), "requires failed: advance", _batt_file, _batt_line);
-    batt_m_batt_lang__parser_Parser_advance(arena, self);
 }
 #endif
 
@@ -275,7 +233,7 @@ batt_m_batt_lang__parser_ParseSourceResult batt_m_batt_lang__parser_parse_source
     if (_batt_m_0.tag != batt_m_batt_lang__lexer_LexResult_tag_Ok) {
         return (batt_m_batt_lang__parser_ParseSourceResult){ .tag = batt_m_batt_lang__parser_ParseSourceResult_tag_Err, .data = { .Err = _batt_m_0.data.Err } };
     }
-    batt_slice_m_batt_lang__token_Token toks = _batt_m_0.data.Ok;
+    const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *toks = _batt_m_0.data.Ok;
     batt_m_batt_lang__parser_Parser p = _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(arena, toks, __FILE__, __LINE__);
     batt_m_batt_lang__ast_SourceFile sf = batt_m_batt_lang__parser_Parser_parse_source_file(arena, &p, filename);
     if (p.has_err) {
@@ -289,7 +247,7 @@ batt_m_batt_lang__parser_ParseHeaderResult batt_m_batt_lang__parser_parse_header
     if (_batt_m_0.tag != batt_m_batt_lang__lexer_LexResult_tag_Ok) {
         return (batt_m_batt_lang__parser_ParseHeaderResult){ .tag = batt_m_batt_lang__parser_ParseHeaderResult_tag_Err, .data = { .Err = _batt_m_0.data.Err } };
     }
-    batt_slice_m_batt_lang__token_Token toks = _batt_m_0.data.Ok;
+    const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *toks = _batt_m_0.data.Ok;
     batt_m_batt_lang__parser_Parser p = _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(arena, toks, __FILE__, __LINE__);
     batt_m_batt_lang__ast_HeaderFile hf = batt_m_batt_lang__parser_Parser_parse_header_file(arena, &p, filename);
     if (p.has_err) {
@@ -303,7 +261,7 @@ batt_m_batt_lang__parser_ParsePlatformResult batt_m_batt_lang__parser_parse_plat
     if (_batt_m_0.tag != batt_m_batt_lang__lexer_LexResult_tag_Ok) {
         return (batt_m_batt_lang__parser_ParsePlatformResult){ .tag = batt_m_batt_lang__parser_ParsePlatformResult_tag_Err, .data = { .Err = _batt_m_0.data.Err } };
     }
-    batt_slice_m_batt_lang__token_Token toks = _batt_m_0.data.Ok;
+    const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *toks = _batt_m_0.data.Ok;
     batt_m_batt_lang__parser_Parser p = _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(arena, toks, __FILE__, __LINE__);
     batt_m_batt_lang__ast_PlatformFile pf = batt_m_batt_lang__parser_Parser_parse_platform_file(arena, &p, filename);
     if (p.has_err) {
@@ -317,7 +275,7 @@ batt_m_batt_lang__parser_ParseEffectResult batt_m_batt_lang__parser_parse_effect
     if (_batt_m_0.tag != batt_m_batt_lang__lexer_LexResult_tag_Ok) {
         return (batt_m_batt_lang__parser_ParseEffectResult){ .tag = batt_m_batt_lang__parser_ParseEffectResult_tag_Err, .data = { .Err = _batt_m_0.data.Err } };
     }
-    batt_slice_m_batt_lang__token_Token toks = _batt_m_0.data.Ok;
+    const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *toks = _batt_m_0.data.Ok;
     batt_m_batt_lang__parser_Parser p = _batt_call_fn_batt_m_batt_lang__parser_fn_make_parser(arena, toks, __FILE__, __LINE__);
     batt_m_batt_lang__ast_EffectFile ef = batt_m_batt_lang__parser_Parser_parse_effect_file(arena, &p, filename);
     if (p.has_err) {
@@ -326,10 +284,11 @@ batt_m_batt_lang__parser_ParseEffectResult batt_m_batt_lang__parser_parse_effect
     return (batt_m_batt_lang__parser_ParseEffectResult){ .tag = batt_m_batt_lang__parser_ParseEffectResult_tag_Ok, .data = { .Ok = ef } };
 }
 
-static batt_m_batt_lang__parser_Parser batt_m_batt_lang__parser_fn_make_parser(batt_arena *arena, batt_slice_m_batt_lang__token_Token tokens) {
+static batt_m_batt_lang__parser_Parser batt_m_batt_lang__parser_fn_make_parser(batt_arena *arena, const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *tokens) {
     {
         batt_m_batt_lang__parser_Parser _batt_result = (batt_m_batt_lang__parser_Parser){
             .tokens = tokens,
+            .last = batt_sub_i64(batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_len(arena, tokens), INT64_C(1)),
             .pos = INT64_C(0),
             .no_struct_lit = false,
             .depth = INT64_C(0),
@@ -345,40 +304,31 @@ static batt_m_batt_lang__parser_Parser batt_m_batt_lang__parser_fn_make_parser(b
     }
 }
 
-static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_cur(batt_arena *, const batt_m_batt_lang__parser_Parser *self) {
-    int64_t n = (int64_t)(*(&self->tokens))->len;
-    if (self->pos >= n) {
-        return _batt_slice_get_m_batt_lang__token_Token(self->tokens, batt_sub_i64(n, INT64_C(1)), __FILE__, __LINE__);
-    }
-    return _batt_slice_get_m_batt_lang__token_Token(self->tokens, self->pos, __FILE__, __LINE__);
+static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_cur(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self) {
+    return *_batt_call_fn_batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_at(arena, self->tokens, self->pos, __FILE__, __LINE__);
 }
 
-static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_peek(batt_arena *, const batt_m_batt_lang__parser_Parser *self) {
-    int64_t n = (int64_t)(*(&self->tokens))->len;
-    if (batt_add_i64(self->pos, INT64_C(1)) >= n) {
-        return _batt_slice_get_m_batt_lang__token_Token(self->tokens, batt_sub_i64(n, INT64_C(1)), __FILE__, __LINE__);
-    }
-    return _batt_slice_get_m_batt_lang__token_Token(self->tokens, batt_add_i64(self->pos, INT64_C(1)), __FILE__, __LINE__);
+static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_peek(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self) {
+    return _batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, INT64_C(1), __FILE__, __LINE__);
 }
 
-static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_peek_at(batt_arena *, const batt_m_batt_lang__parser_Parser *self, int64_t offset) {
-    int64_t n = (int64_t)(*(&self->tokens))->len;
+static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_peek_at(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self, int64_t offset) {
     int64_t idx = batt_add_i64(self->pos, offset);
-    if (idx >= n) {
-        return _batt_slice_get_m_batt_lang__token_Token(self->tokens, batt_sub_i64(n, INT64_C(1)), __FILE__, __LINE__);
+    if (idx >= self->last) {
+        return *_batt_call_fn_batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_at(arena, self->tokens, self->last, __FILE__, __LINE__);
     }
-    return _batt_slice_get_m_batt_lang__token_Token(self->tokens, idx, __FILE__, __LINE__);
+    return *_batt_call_fn_batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_at(arena, self->tokens, idx, __FILE__, __LINE__);
 }
 
 static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_next(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
-    if (self->pos < batt_sub_i64((int64_t)(*(&self->tokens))->len, INT64_C(1))) {
+    batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_cur(arena, self);
+    if (self->pos < self->last) {
         self->pos = batt_add_i64(self->pos, INT64_C(1));
     }
     {
         batt_m_batt_lang__token_Token _batt_result = tok;
 #ifndef BATT_NO_CONTRACTS
-        _BATT_CONTRACT((self->pos < (int64_t)(*(&self->tokens))->len), "ensures failed: next");
+        _BATT_CONTRACT((self->pos <= self->last), "ensures failed: next");
 #endif
         return _batt_result;
     }
@@ -491,35 +441,35 @@ static void batt_m_batt_lang__parser_Parser_end_chain(batt_arena *, batt_m_batt_
 }
 
 static void batt_m_batt_lang__parser_Parser_advance(batt_arena *, batt_m_batt_lang__parser_Parser *self) {
-    if (self->pos < batt_sub_i64((int64_t)(*(&self->tokens))->len, INT64_C(1))) {
+    if (self->pos < self->last) {
         self->pos = batt_add_i64(self->pos, INT64_C(1));
     }
 #ifndef BATT_NO_CONTRACTS
-    _BATT_CONTRACT((self->pos < (int64_t)(*(&self->tokens))->len), "ensures failed: advance");
+    _BATT_CONTRACT((self->pos <= self->last), "ensures failed: advance");
 #endif
 }
 
 static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_expect(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, batt_m_batt_lang__token_Kind kind) {
-    batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+    batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_cur(arena, self);
     if (tok.kind != kind) {
         batt_m_batt_lang__parser_Parser_fail_expected(arena, self, tok.pos, batt_m_batt_lang__token_kind_name(arena, kind), tok.kind);
         return tok;
     }
-    return _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    return batt_m_batt_lang__parser_Parser_next(arena, self);
 }
 
 static void batt_m_batt_lang__parser_Parser_skip(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, batt_m_batt_lang__token_Kind kind) {
-    batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+    batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_cur(arena, self);
     if (tok.kind != kind) {
         batt_m_batt_lang__parser_Parser_fail_expected(arena, self, tok.pos, batt_m_batt_lang__token_kind_name(arena, kind), tok.kind);
         return;
     }
-    _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    batt_m_batt_lang__parser_Parser_advance(arena, self);
 }
 
 static void batt_m_batt_lang__parser_Parser_skip_optional_newline(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Newline) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Newline) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
     }
 }
 
@@ -561,8 +511,8 @@ static batt_m_batt_lang__parser_TypeRef batt_m_batt_lang__parser_Parser_parse_ty
     if (self->has_err) {
         return (batt_m_batt_lang__parser_TypeRef){ .pos = first.pos, .module_name = BATT_TEXT(""), .name = BATT_TEXT("") };
     }
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Dot) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Dot) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__token_Token second = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         return (batt_m_batt_lang__parser_TypeRef){ .pos = first.pos, .module_name = first.lit, .name = second.lit };
     }
@@ -570,11 +520,11 @@ static batt_m_batt_lang__parser_TypeRef batt_m_batt_lang__parser_Parser_parse_ty
 }
 
 static batt_m_batt_lang__ast_TypeExpr batt_m_batt_lang__parser_Parser_parse_type(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+    batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_cur(arena, self);
     bool is_mut = false;
     if (tok.kind == batt_m_batt_lang__token_Kind_Mut) {
         is_mut = true;
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
     }
     batt_m_batt_lang__parser_TypeRef tr = batt_m_batt_lang__parser_Parser_parse_type_ref(arena, self);
     if (self->has_err) {
@@ -582,11 +532,11 @@ static batt_m_batt_lang__ast_TypeExpr batt_m_batt_lang__parser_Parser_parse_type
     }
     bool is_ptr = false;
     bool is_slice = false;
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Star) {
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Star) {
         is_ptr = true;
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-    } else if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_LBrack) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
+    } else if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_LBrack) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_RBrack);
         if (self->has_err) {
             return batt_m_batt_lang__parser_fn_dummy_type(arena, tok.pos);
@@ -609,9 +559,9 @@ static batt_m_batt_lang__ast_TypeExpr batt_m_batt_lang__parser_Parser_parse_type
 
 static batt_m_batt_lang__ast_Param batt_m_batt_lang__parser_Parser_parse_param(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     bool hash = false;
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Hash) {
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Hash) {
         hash = true;
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
     }
     batt_m_batt_lang__token_Token name_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
     if (self->has_err) {
@@ -652,8 +602,8 @@ static batt_slice_m_batt_lang__ast_Param batt_m_batt_lang__parser_Parser_parse_p
     }
     batt_m_util__list__T_batt_lang__ast_Param_List items = batt_m_util__list__T_batt_lang__ast_Param_make(arena);
     batt_m_util__list__T_batt_lang__ast_Param_List_push(arena, &items, first);
-    while (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Comma) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    while (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Comma) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__ast_Param prm = batt_m_batt_lang__parser_Parser_parse_param(arena, self);
         if (self->has_err) {
             batt_slice_m_batt_lang__ast_Param empty = _batt_as_ro_slice_m_batt_lang__ast_Param(_batt_new_slice_empty_m_batt_lang__ast_Param(arena));
@@ -679,13 +629,13 @@ static batt_m_batt_lang__ast_Signature batt_m_batt_lang__parser_Parser_parse_sig
     bool has_semi = false;
     batt_slice_m_batt_lang__ast_Param effect_params = _batt_as_ro_slice_m_batt_lang__ast_Param(_batt_new_slice_empty_m_batt_lang__ast_Param(arena));
     batt_slice_m_batt_lang__ast_Param pure_params = _batt_as_ro_slice_m_batt_lang__ast_Param(_batt_new_slice_empty_m_batt_lang__ast_Param(arena));
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_RParen) {
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_RParen) {
         batt_slice_m_batt_lang__ast_Param first_list = batt_m_batt_lang__parser_Parser_parse_param_list(arena, self);
         if (self->has_err) {
             return batt_m_batt_lang__parser_fn_dummy_sig(arena, lp.pos);
         }
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Semi) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Semi) {
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
             has_semi = true;
             batt_mut_slice_m_batt_lang__ast_Param eps = _batt_new_slice_cap_m_batt_lang__ast_Param(arena, (int64_t)first_list->len, __FILE__, __LINE__);
             {
@@ -716,7 +666,7 @@ static batt_m_batt_lang__ast_Signature batt_m_batt_lang__parser_Parser_parse_sig
                 }
             }
             effect_params = _batt_as_ro_slice_m_batt_lang__ast_Param(eps);
-            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_RParen) {
+            if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_RParen) {
                 pure_params = batt_m_batt_lang__parser_Parser_parse_param_list(arena, self);
                 if (self->has_err) {
                     return batt_m_batt_lang__parser_fn_dummy_sig(arena, lp.pos);
@@ -732,15 +682,15 @@ static batt_m_batt_lang__ast_Signature batt_m_batt_lang__parser_Parser_parse_sig
     }
     batt_m_batt_lang__ast_OptTypeExpr ret_type = ((batt_m_batt_lang__ast_OptTypeExpr){ .tag = batt_m_batt_lang__ast_OptTypeExpr_tag_None });
     bool can_be_none = false;
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Arrow) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Arrow) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__ast_TypeExpr rt = batt_m_batt_lang__parser_Parser_parse_type(arena, self);
         if (self->has_err) {
             return batt_m_batt_lang__parser_fn_dummy_sig(arena, lp.pos);
         }
         ret_type = (batt_m_batt_lang__ast_OptTypeExpr){ .tag = batt_m_batt_lang__ast_OptTypeExpr_tag_Some, .data = { .Some = rt } };
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_OrKw) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_OrKw) {
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
             batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_None);
             if (self->has_err) {
                 return batt_m_batt_lang__parser_fn_dummy_sig(arena, lp.pos);
@@ -760,9 +710,9 @@ static batt_m_batt_lang__ast_Signature batt_m_batt_lang__parser_Parser_parse_sig
 
 static batt_slice_m_batt_lang__ast_ContractClause batt_m_batt_lang__parser_Parser_parse_contracts(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     batt_m_util__list__T_batt_lang__ast_ContractClause_List items = batt_m_util__list__T_batt_lang__ast_ContractClause_make(arena);
-    while ((_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Newline) && ((_batt_call_fn_batt_m_batt_lang__parser_Parser_peek(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Requires) || (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Ensures))) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-        batt_m_batt_lang__token_Token kw = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    while ((batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Newline) && ((batt_m_batt_lang__parser_Parser_peek(arena, self).kind == batt_m_batt_lang__token_Kind_Requires) || (batt_m_batt_lang__parser_Parser_peek(arena, self).kind == batt_m_batt_lang__token_Kind_Ensures))) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
+        batt_m_batt_lang__token_Token kw = batt_m_batt_lang__parser_Parser_next(arena, self);
         const batt_m_batt_lang__ast_Expr *cond = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
         if (self->has_err) {
             batt_slice_m_batt_lang__ast_ContractClause empty = _batt_as_ro_slice_m_batt_lang__ast_ContractClause(_batt_new_slice_empty_m_batt_lang__ast_ContractClause(arena));
@@ -779,15 +729,15 @@ static batt_slice_m_batt_lang__ast_ContractClause batt_m_batt_lang__parser_Parse
 
 static batt_slice_m_batt_lang__ast_WhenUnmut batt_m_batt_lang__parser_Parser_parse_when_clauses(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     batt_slice_m_batt_lang__ast_WhenUnmut items = _batt_as_ro_slice_m_batt_lang__ast_WhenUnmut(_batt_new_slice_empty_m_batt_lang__ast_WhenUnmut(arena));
-    while (((!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Newline)) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Ident)) && batt_text_eq(_batt_call_fn_batt_m_batt_lang__parser_Parser_peek(arena, self, __FILE__, __LINE__).lit, BATT_TEXT("when"))) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-        batt_m_batt_lang__token_Token ut = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+    while (((!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Newline)) && (batt_m_batt_lang__parser_Parser_peek(arena, self).kind == batt_m_batt_lang__token_Kind_Ident)) && batt_text_eq(batt_m_batt_lang__parser_Parser_peek(arena, self).lit, BATT_TEXT("when"))) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
+        batt_m_batt_lang__token_Token ut = batt_m_batt_lang__parser_Parser_cur(arena, self);
         if ((ut.kind != batt_m_batt_lang__token_Kind_Ident) || !batt_text_eq(ut.lit, BATT_TEXT("unmut"))) {
             batt_m_batt_lang__parser_Parser_fail(arena, self, ut.pos, BATT_TEXT("expected 'unmut' after 'when' (write 'when unmut T')"));
             return items;
         }
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         while (!self->has_err) {
             batt_m_batt_lang__token_Token nt = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
             if (self->has_err) {
@@ -803,10 +753,10 @@ static batt_slice_m_batt_lang__ast_WhenUnmut batt_m_batt_lang__parser_Parser_par
             }
             _batt_mut_slice_push_m_batt_lang__ast_WhenUnmut(next, (batt_m_batt_lang__ast_WhenUnmut){ .pos = nt.pos, .name = nt.lit }, __FILE__, __LINE__);
             items = _batt_as_ro_slice_m_batt_lang__ast_WhenUnmut(next);
-            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_Comma) {
+            if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_Comma) {
                 break;
             }
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
         }
     }
     return items;
@@ -838,7 +788,7 @@ static batt_slice_m_batt_lang__ast_WhenUnmut batt_m_batt_lang__parser_Parser_par
 static batt_slice_m_batt_lang__ast_UseTypeArg batt_m_batt_lang__parser_Parser_parse_use_type_args(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_LParen);
     batt_m_util__list__T_batt_lang__ast_UseTypeArg_List items = batt_m_util__list__T_batt_lang__ast_UseTypeArg_make(arena);
-    while ((!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_RParen)) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_Eof)) {
+    while ((!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_RParen)) && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_Eof)) {
         batt_m_batt_lang__token_Token ptok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Assign);
         batt_m_batt_lang__ast_TypeExpr te = batt_m_batt_lang__parser_Parser_parse_type(arena, self);
@@ -847,8 +797,8 @@ static batt_slice_m_batt_lang__ast_UseTypeArg batt_m_batt_lang__parser_Parser_pa
             return empty;
         }
         batt_m_util__list__T_batt_lang__ast_UseTypeArg_List_push(arena, &items, (batt_m_batt_lang__ast_UseTypeArg){ .pos = ptok.pos, .param_name = ptok.lit, .typ = te });
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Comma) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Comma) {
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
         } else {
             break;
         }
@@ -860,8 +810,8 @@ static batt_slice_m_batt_lang__ast_UseTypeArg batt_m_batt_lang__parser_Parser_pa
 static batt_slice_m_batt_lang__ast_UseDecl batt_m_batt_lang__parser_Parser_parse_use_decls(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     batt_slice_m_batt_lang__ast_UseTypeArg empty_args = _batt_as_ro_slice_m_batt_lang__ast_UseTypeArg(_batt_new_slice_empty_m_batt_lang__ast_UseTypeArg(arena));
     batt_m_util__list__T_batt_lang__ast_UseDecl_List items = batt_m_util__list__T_batt_lang__ast_UseDecl_make(arena);
-    while (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Use) {
-        batt_m_batt_lang__token_Token use_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    while (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Use) {
+        batt_m_batt_lang__token_Token use_tok = batt_m_batt_lang__parser_Parser_next(arena, self);
         batt_m_batt_lang__token_Token first_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         if (self->has_err) {
             batt_slice_m_batt_lang__ast_UseDecl empty = _batt_as_ro_slice_m_batt_lang__ast_UseDecl(_batt_new_slice_empty_m_batt_lang__ast_UseDecl(arena));
@@ -869,8 +819,8 @@ static batt_slice_m_batt_lang__ast_UseDecl batt_m_batt_lang__parser_Parser_parse
         }
         batt_text pkg_name = BATT_TEXT("");
         batt_text mod_name = first_tok.lit;
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Dot) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Dot) {
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
             batt_m_batt_lang__token_Token second_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
             if (self->has_err) {
                 batt_slice_m_batt_lang__ast_UseDecl empty = _batt_as_ro_slice_m_batt_lang__ast_UseDecl(_batt_new_slice_empty_m_batt_lang__ast_UseDecl(arena));
@@ -880,7 +830,7 @@ static batt_slice_m_batt_lang__ast_UseDecl batt_m_batt_lang__parser_Parser_parse
             mod_name = second_tok.lit;
         }
         batt_slice_m_batt_lang__ast_UseTypeArg uargs = empty_args;
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_LParen) {
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_LParen) {
             uargs = batt_m_batt_lang__parser_Parser_parse_use_type_args(arena, self);
             if (self->has_err) {
                 batt_slice_m_batt_lang__ast_UseDecl empty = _batt_as_ro_slice_m_batt_lang__ast_UseDecl(_batt_new_slice_empty_m_batt_lang__ast_UseDecl(arena));
@@ -888,8 +838,8 @@ static batt_slice_m_batt_lang__ast_UseDecl batt_m_batt_lang__parser_Parser_parse
             }
         }
         batt_text alias = mod_name;
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_As) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_As) {
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
             batt_m_batt_lang__token_Token alias_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
             if (self->has_err) {
                 batt_slice_m_batt_lang__ast_UseDecl empty = _batt_as_ro_slice_m_batt_lang__ast_UseDecl(_batt_new_slice_empty_m_batt_lang__ast_UseDecl(arena));
@@ -915,12 +865,12 @@ static batt_slice_m_batt_lang__ast_UseDecl batt_m_batt_lang__parser_Parser_parse
 
 static batt_slice_m_batt_lang__ast_TypeParamDecl batt_m_batt_lang__parser_Parser_parse_type_param_decls(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     batt_m_util__list__T_batt_lang__ast_TypeParamDecl_List items = batt_m_util__list__T_batt_lang__ast_TypeParamDecl_make(arena);
-    while (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Param) {
-        batt_m_batt_lang__token_Token pt = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    while (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Param) {
+        batt_m_batt_lang__token_Token pt = batt_m_batt_lang__parser_Parser_next(arena, self);
         bool unmut = false;
-        if (((_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Ident) && batt_text_eq(_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).lit, BATT_TEXT("unmut"))) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Ident)) {
+        if (((batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Ident) && batt_text_eq(batt_m_batt_lang__parser_Parser_cur(arena, self).lit, BATT_TEXT("unmut"))) && (batt_m_batt_lang__parser_Parser_peek(arena, self).kind == batt_m_batt_lang__token_Kind_Ident)) {
             unmut = true;
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
         }
         batt_m_batt_lang__token_Token nt = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
@@ -1082,10 +1032,10 @@ static batt_m_batt_lang__ast_StructDecl batt_m_batt_lang__parser_Parser_parse_st
     }
     batt_m_util__list__T_batt_lang__ast_FieldDecl_List fields = batt_m_util__list__T_batt_lang__ast_FieldDecl_make(arena);
     batt_m_util__list__T_batt_lang__ast_FieldDecl_List_push(arena, &fields, first);
-    while (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Comma) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    while (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Comma) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__parser_Parser_skip_optional_newline(arena, self);
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_RBrace) {
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_RBrace) {
             break;
         }
         batt_m_batt_lang__ast_FieldDecl field = batt_m_batt_lang__parser_Parser_parse_field_decl(arena, self);
@@ -1114,7 +1064,7 @@ static batt_m_batt_lang__ast_StructDecl batt_m_batt_lang__parser_Parser_parse_st
 }
 
 static batt_m_batt_lang__ast_StructDecl batt_m_batt_lang__parser_Parser_parse_struct_decl(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    return _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, false, false, false, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos, __FILE__, __LINE__);
+    return _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, false, false, false, batt_m_batt_lang__parser_Parser_cur(arena, self).pos, __FILE__, __LINE__);
 }
 
 static batt_m_batt_lang__ast_Enumerator batt_m_batt_lang__parser_Parser_parse_enumerator(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
@@ -1127,8 +1077,8 @@ static batt_m_batt_lang__ast_Enumerator batt_m_batt_lang__parser_Parser_parse_en
             .payload = ((batt_m_batt_lang__ast_OptTypeExpr){ .tag = batt_m_batt_lang__ast_OptTypeExpr_tag_None }),
         };
     }
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Assign) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Assign) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__token_Token val_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Decimal);
         return (batt_m_batt_lang__ast_Enumerator){
             .pos = name_tok.pos,
@@ -1137,8 +1087,8 @@ static batt_m_batt_lang__ast_Enumerator batt_m_batt_lang__parser_Parser_parse_en
             .payload = ((batt_m_batt_lang__ast_OptTypeExpr){ .tag = batt_m_batt_lang__ast_OptTypeExpr_tag_None }),
         };
     }
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_LParen) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_LParen) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__ast_TypeExpr typ = batt_m_batt_lang__parser_Parser_parse_type(arena, self);
         if (self->has_err) {
             return (batt_m_batt_lang__ast_Enumerator){
@@ -1227,10 +1177,10 @@ static batt_m_batt_lang__ast_EnumDecl batt_m_batt_lang__parser_Parser_parse_enum
     }
     batt_m_util__list__T_batt_lang__ast_Enumerator_List items = batt_m_util__list__T_batt_lang__ast_Enumerator_make(arena);
     batt_m_util__list__T_batt_lang__ast_Enumerator_List_push(arena, &items, first);
-    while (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Comma) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    while (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Comma) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__parser_Parser_skip_optional_newline(arena, self);
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_RBrace) {
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_RBrace) {
             break;
         }
         batt_m_batt_lang__ast_Enumerator item = batt_m_batt_lang__parser_Parser_parse_enumerator(arena, self);
@@ -1259,17 +1209,17 @@ static batt_m_batt_lang__ast_EnumDecl batt_m_batt_lang__parser_Parser_parse_enum
 }
 
 static batt_m_batt_lang__ast_EnumDecl batt_m_batt_lang__parser_Parser_parse_enum_decl(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    return _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(arena, self, false, false, false, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos, __FILE__, __LINE__);
+    return _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_enum_decl_ex(arena, self, false, false, false, batt_m_batt_lang__parser_Parser_cur(arena, self).pos, __FILE__, __LINE__);
 }
 
 static batt_m_batt_lang__ast_FuncDecl batt_m_batt_lang__parser_Parser_parse_func_decl_with_impl(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, bool is_impl, batt_m_util__diag_Pos impl_pos) {
     batt_m_util__diag_Pos start_pos = impl_pos;
     if (!is_impl) {
-        start_pos = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos;
+        start_pos = batt_m_batt_lang__parser_Parser_cur(arena, self).pos;
     }
-    bool is_arena = (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Arena);
+    bool is_arena = (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Arena);
     if (is_arena) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
     }
     batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Fn);
     batt_slice_m_batt_lang__ast_ContractClause empty_contracts = _batt_as_ro_slice_m_batt_lang__ast_ContractClause(_batt_new_slice_empty_m_batt_lang__ast_ContractClause(arena));
@@ -1306,12 +1256,12 @@ static batt_m_batt_lang__ast_FuncDecl batt_m_batt_lang__parser_Parser_parse_func
     batt_text recv_type = BATT_TEXT("");
     bool recv_mutate = false;
     batt_text fn_name = name_tok.lit;
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Dot) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Dot) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         recv_type = name_tok.lit;
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Hash) {
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Hash) {
             recv_mutate = true;
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
         }
         batt_m_batt_lang__token_Token m_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         if (self->has_err) {
@@ -1388,8 +1338,8 @@ static batt_m_batt_lang__ast_FnShapeDecl batt_m_batt_lang__parser_Parser_parse_f
 static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_header_file(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, batt_text filename) {
     batt_m_util__diag_Pos plat_pos = _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, INT64_C(0), INT64_C(0), __FILE__, __LINE__);
     batt_text plat_name = BATT_TEXT("");
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Platform) {
-        batt_m_batt_lang__token_Token pt = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Platform) {
+        batt_m_batt_lang__token_Token pt = batt_m_batt_lang__parser_Parser_next(arena, self);
         batt_m_batt_lang__token_Token nt = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
         plat_pos = pt.pos;
@@ -1408,8 +1358,8 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
     batt_m_util__list__T_batt_lang__ast_StructDecl_List structs = batt_m_util__list__T_batt_lang__ast_StructDecl_make(arena);
     batt_m_util__list__T_batt_lang__ast_EnumDecl_List enums = batt_m_util__list__T_batt_lang__ast_EnumDecl_make(arena);
     batt_m_util__list__T_batt_lang__ast_FuncSigDecl_List funcs = batt_m_util__list__T_batt_lang__ast_FuncSigDecl_make(arena);
-    while (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_Eof)) {
-        batt_m_batt_lang__token_Kind k = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind;
+    while (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_Eof)) {
+        batt_m_batt_lang__token_Kind k = batt_m_batt_lang__parser_Parser_cur(arena, self).kind;
         if (k == batt_m_batt_lang__token_Kind_Type) {
             batt_m_batt_lang__ast_RefinedTypeDecl rt = batt_m_batt_lang__parser_Parser_parse_refined_type_decl(arena, self);
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
@@ -1419,8 +1369,8 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
             batt_m_util__list__T_batt_lang__ast_FnShapeDecl_List_push(arena, &fn_shapes, fsh);
         } else if (k == batt_m_batt_lang__token_Kind_Opaque) {
-            batt_m_batt_lang__token_Token op_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
-            batt_m_batt_lang__token_Kind nk = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind;
+            batt_m_batt_lang__token_Token op_tok = batt_m_batt_lang__parser_Parser_next(arena, self);
+            batt_m_batt_lang__token_Kind nk = batt_m_batt_lang__parser_Parser_cur(arena, self).kind;
             if (nk == batt_m_batt_lang__token_Kind_Struct) {
                 batt_m_batt_lang__ast_StructDecl st = _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, false, true, false, op_tok.pos, __FILE__, __LINE__);
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
@@ -1430,11 +1380,11 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
                 batt_m_util__list__T_batt_lang__ast_EnumDecl_List_push(arena, &enums, en);
             } else {
-                batt_m_batt_lang__parser_Parser_fail_expected(arena, self, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos, BATT_TEXT("'struct' or 'enum' after 'opaque'"), nk);
+                batt_m_batt_lang__parser_Parser_fail_expected(arena, self, batt_m_batt_lang__parser_Parser_cur(arena, self).pos, BATT_TEXT("'struct' or 'enum' after 'opaque'"), nk);
             }
         } else if (k == batt_m_batt_lang__token_Kind_Sealed) {
-            batt_m_batt_lang__token_Token sd_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
-            batt_m_batt_lang__token_Kind nk = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind;
+            batt_m_batt_lang__token_Token sd_tok = batt_m_batt_lang__parser_Parser_next(arena, self);
+            batt_m_batt_lang__token_Kind nk = batt_m_batt_lang__parser_Parser_cur(arena, self).kind;
             if (nk == batt_m_batt_lang__token_Kind_Struct) {
                 batt_m_batt_lang__ast_StructDecl st = _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, false, false, true, sd_tok.pos, __FILE__, __LINE__);
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
@@ -1444,7 +1394,7 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
                 batt_m_util__list__T_batt_lang__ast_EnumDecl_List_push(arena, &enums, en);
             } else {
-                batt_m_batt_lang__parser_Parser_fail_expected(arena, self, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos, BATT_TEXT("'struct' or 'enum' after 'sealed'"), nk);
+                batt_m_batt_lang__parser_Parser_fail_expected(arena, self, batt_m_batt_lang__parser_Parser_cur(arena, self).pos, BATT_TEXT("'struct' or 'enum' after 'sealed'"), nk);
             }
         } else if (k == batt_m_batt_lang__token_Kind_Struct) {
             batt_m_batt_lang__ast_StructDecl st = batt_m_batt_lang__parser_Parser_parse_struct_decl(arena, self);
@@ -1455,17 +1405,17 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
             batt_m_util__list__T_batt_lang__ast_EnumDecl_List_push(arena, &enums, en);
         } else if (k == batt_m_batt_lang__token_Kind_Fn) {
-            batt_m_batt_lang__token_Token fn_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__token_Token fn_tok = batt_m_batt_lang__parser_Parser_next(arena, self);
             batt_m_batt_lang__token_Token name_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
             batt_text recv_type = BATT_TEXT("");
             bool recv_mutate = false;
             batt_text fn_name = name_tok.lit;
-            if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Dot)) {
-                _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Dot)) {
+                batt_m_batt_lang__parser_Parser_advance(arena, self);
                 recv_type = name_tok.lit;
-                if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Hash) {
+                if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Hash) {
                     recv_mutate = true;
-                    _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+                    batt_m_batt_lang__parser_Parser_advance(arena, self);
                 }
                 batt_m_batt_lang__token_Token m_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
                 fn_name = m_tok.lit;
@@ -1485,9 +1435,9 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
                 .when_unmut = when_unmut,
             });
         } else if (k == batt_m_batt_lang__token_Kind_Arena) {
-            batt_m_batt_lang__parser_Parser_fail(arena, self, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos, BATT_TEXT("'arena' is not written in a header (write it on the definition)"));
+            batt_m_batt_lang__parser_Parser_fail(arena, self, batt_m_batt_lang__parser_Parser_cur(arena, self).pos, BATT_TEXT("'arena' is not written in a header (write it on the definition)"));
         } else {
-            batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_cur(arena, self);
             batt_m_batt_lang__parser_Parser_fail_expected(arena, self, tok.pos, BATT_TEXT("header declaration"), tok.kind);
         }
     }
@@ -1506,7 +1456,7 @@ static batt_m_batt_lang__ast_HeaderFile batt_m_batt_lang__parser_Parser_parse_he
 }
 
 static batt_m_batt_lang__ast_TestDecl batt_m_batt_lang__parser_Parser_parse_test_decl(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, batt_m_batt_lang__ast_TestKind kind) {
-    batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_next(arena, self);
     batt_m_batt_lang__token_Token name_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_String);
     if (self->has_err) {
         return (batt_m_batt_lang__ast_TestDecl){
@@ -1572,8 +1522,8 @@ static batt_m_batt_lang__ast_TestDecl batt_m_batt_lang__parser_Parser_parse_test
 static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_source_file(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, batt_text filename) {
     batt_m_util__diag_Pos plat_pos = _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, INT64_C(0), INT64_C(0), __FILE__, __LINE__);
     batt_text plat_name = BATT_TEXT("");
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Platform) {
-        batt_m_batt_lang__token_Token pt = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Platform) {
+        batt_m_batt_lang__token_Token pt = batt_m_batt_lang__parser_Parser_next(arena, self);
         batt_m_batt_lang__token_Token nt = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
         plat_pos = pt.pos;
@@ -1593,8 +1543,8 @@ static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_so
     batt_m_util__list__T_batt_lang__ast_EnumDecl_List enums = batt_m_util__list__T_batt_lang__ast_EnumDecl_make(arena);
     batt_m_util__list__T_batt_lang__ast_FuncDecl_List funcs = batt_m_util__list__T_batt_lang__ast_FuncDecl_make(arena);
     batt_m_util__list__T_batt_lang__ast_TestDecl_List tests = batt_m_util__list__T_batt_lang__ast_TestDecl_make(arena);
-    while (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_Eof)) {
-        batt_m_batt_lang__token_Kind k = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind;
+    while (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_Eof)) {
+        batt_m_batt_lang__token_Kind k = batt_m_batt_lang__parser_Parser_cur(arena, self).kind;
         if (k == batt_m_batt_lang__token_Kind_Type) {
             batt_m_batt_lang__ast_RefinedTypeDecl rt = batt_m_batt_lang__parser_Parser_parse_refined_type_decl(arena, self);
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
@@ -1612,8 +1562,8 @@ static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_so
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
             batt_m_util__list__T_batt_lang__ast_EnumDecl_List_push(arena, &enums, en);
         } else if (k == batt_m_batt_lang__token_Kind_Impl) {
-            batt_m_batt_lang__token_Token impl_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
-            batt_m_batt_lang__token_Kind nk = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind;
+            batt_m_batt_lang__token_Token impl_tok = batt_m_batt_lang__parser_Parser_next(arena, self);
+            batt_m_batt_lang__token_Kind nk = batt_m_batt_lang__parser_Parser_cur(arena, self).kind;
             if (nk == batt_m_batt_lang__token_Kind_Struct) {
                 batt_m_batt_lang__ast_StructDecl st = _batt_call_fn_batt_m_batt_lang__parser_Parser_parse_struct_decl_ex(arena, self, true, false, false, impl_tok.pos, __FILE__, __LINE__);
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
@@ -1627,7 +1577,7 @@ static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_so
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
                 batt_m_util__list__T_batt_lang__ast_FuncDecl_List_push(arena, &funcs, f);
             } else {
-                batt_m_batt_lang__parser_Parser_fail_expected(arena, self, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos, BATT_TEXT("'fn', 'arena fn', 'struct', or 'enum' after 'impl'"), nk);
+                batt_m_batt_lang__parser_Parser_fail_expected(arena, self, batt_m_batt_lang__parser_Parser_cur(arena, self).pos, BATT_TEXT("'fn', 'arena fn', 'struct', or 'enum' after 'impl'"), nk);
             }
         } else if (((k == batt_m_batt_lang__token_Kind_Test) || (k == batt_m_batt_lang__token_Kind_Smoke)) || (k == batt_m_batt_lang__token_Kind_Trap)) {
             batt_m_batt_lang__ast_TestKind tkind = batt_m_batt_lang__ast_TestKind_Test;
@@ -1643,7 +1593,7 @@ static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_so
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
             batt_m_util__list__T_batt_lang__ast_TestDecl_List_push(arena, &tests, td);
         } else {
-            batt_m_batt_lang__ast_FuncDecl f = batt_m_batt_lang__parser_Parser_parse_func_decl_with_impl(arena, self, false, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos);
+            batt_m_batt_lang__ast_FuncDecl f = batt_m_batt_lang__parser_Parser_parse_func_decl_with_impl(arena, self, false, batt_m_batt_lang__parser_Parser_cur(arena, self).pos);
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
             batt_m_util__list__T_batt_lang__ast_FuncDecl_List_push(arena, &funcs, f);
         }
@@ -1663,12 +1613,12 @@ static batt_m_batt_lang__ast_SourceFile batt_m_batt_lang__parser_Parser_parse_so
 }
 
 static batt_m_batt_lang__ast_EffectItem batt_m_batt_lang__parser_Parser_parse_effect_item(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+    batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_cur(arena, self);
     if (tok.kind == batt_m_batt_lang__token_Kind_Type) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__token_Token name = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         if (!self->has_err) {
-            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_Assign) {
+            if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_Assign) {
                 batt_m_batt_lang__parser_Parser_fail(arena, self, tok.pos, BATT_TEXT("opaque 'type' is not allowed in '.effect.bt' (use 'effect' or refined 'type T = Base where ...')"));
                 return (batt_m_batt_lang__ast_EffectItem){ .tag = batt_m_batt_lang__ast_EffectItem_tag_Effect, .data = { .Effect = (batt_m_batt_lang__ast_EffectDecl){ .pos = tok.pos, .name = BATT_TEXT("") } } };
             }
@@ -1680,7 +1630,7 @@ static batt_m_batt_lang__ast_EffectItem batt_m_batt_lang__parser_Parser_parse_ef
         return (batt_m_batt_lang__ast_EffectItem){ .tag = batt_m_batt_lang__ast_EffectItem_tag_FnShape, .data = { .FnShape = batt_m_batt_lang__parser_Parser_parse_fnshape_decl(arena, self) } };
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_Effect) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__token_Token name = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         return (batt_m_batt_lang__ast_EffectItem){ .tag = batt_m_batt_lang__ast_EffectItem_tag_Effect, .data = { .Effect = (batt_m_batt_lang__ast_EffectDecl){ .pos = tok.pos, .name = name.lit } } };
     }
@@ -1691,10 +1641,10 @@ static batt_m_batt_lang__ast_EffectItem batt_m_batt_lang__parser_Parser_parse_ef
         return (batt_m_batt_lang__ast_EffectItem){ .tag = batt_m_batt_lang__ast_EffectItem_tag_Enum, .data = { .Enum = batt_m_batt_lang__parser_Parser_parse_enum_decl(arena, self) } };
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_Fn) {
-        batt_m_batt_lang__token_Token fn_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__token_Token fn_tok = batt_m_batt_lang__parser_Parser_next(arena, self);
         batt_m_batt_lang__token_Token type_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
-        if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_TildeArrow)) {
-            batt_m_batt_lang__parser_Parser_fail(arena, self, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("effect operations are declared as 'fn "), type_tok.lit, BATT_TEXT("~>name(...)'") }, 3));
+        if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_TildeArrow)) {
+            batt_m_batt_lang__parser_Parser_fail(arena, self, batt_m_batt_lang__parser_Parser_cur(arena, self).pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("effect operations are declared as 'fn "), type_tok.lit, BATT_TEXT("~>name(...)'") }, 3));
             return (batt_m_batt_lang__ast_EffectItem){ .tag = batt_m_batt_lang__ast_EffectItem_tag_Effect, .data = { .Effect = (batt_m_batt_lang__ast_EffectDecl){ .pos = tok.pos, .name = BATT_TEXT("") } } };
         }
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_TildeArrow);
@@ -1717,7 +1667,7 @@ static batt_m_batt_lang__ast_EffectItem batt_m_batt_lang__parser_Parser_parse_ef
         };
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_ExternC) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         return (batt_m_batt_lang__ast_EffectItem){ .tag = batt_m_batt_lang__ast_EffectItem_tag_ExternC, .data = { .ExternC = (batt_m_batt_lang__ast_ExternCDecl){ .pos = tok.pos, .code = tok.lit } } };
     }
     batt_m_batt_lang__parser_Parser_fail_expected(arena, self, tok.pos, BATT_TEXT("effect declaration"), tok.kind);
@@ -1726,7 +1676,7 @@ static batt_m_batt_lang__ast_EffectItem batt_m_batt_lang__parser_Parser_parse_ef
 
 static batt_m_batt_lang__ast_EffectFile batt_m_batt_lang__parser_Parser_parse_effect_file(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, batt_text filename) {
     batt_m_util__list__T_batt_lang__ast_EffectItem_List decls = batt_m_util__list__T_batt_lang__ast_EffectItem_make(arena);
-    while (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_Eof)) {
+    while (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_Eof)) {
         batt_m_batt_lang__ast_EffectItem d = batt_m_batt_lang__parser_Parser_parse_effect_item(arena, self);
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Newline);
         batt_m_util__list__T_batt_lang__ast_EffectItem_List_push(arena, &decls, d);
@@ -1740,13 +1690,13 @@ static batt_m_batt_lang__ast_EffectFile batt_m_batt_lang__parser_Parser_parse_ef
 static batt_m_batt_lang__ast_PlatformFile batt_m_batt_lang__parser_Parser_parse_platform_file(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, batt_text filename) {
     batt_slice_m_batt_lang__ast_UseDecl uses = batt_m_batt_lang__parser_Parser_parse_use_decls(arena, self);
     batt_m_util__list__T_batt_lang__ast_EntryDecl_List entries = batt_m_util__list__T_batt_lang__ast_EntryDecl_make(arena);
-    while (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_Eof)) {
-        batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+    while (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_Eof)) {
+        batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_cur(arena, self);
         if (tok.kind != batt_m_batt_lang__token_Kind_Entry) {
             batt_m_batt_lang__parser_Parser_fail_expected(arena, self, tok.pos, BATT_TEXT("platform entry declaration ('entry fn')"), tok.kind);
             break;
         }
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Fn);
         batt_m_batt_lang__token_Token name = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         batt_m_batt_lang__ast_Signature sig = batt_m_batt_lang__parser_Parser_parse_signature(arena, self);
@@ -1762,7 +1712,7 @@ static batt_m_batt_lang__ast_PlatformFile batt_m_batt_lang__parser_Parser_parse_
 }
 
 static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_expr(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    batt_m_util__diag_Pos pos = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos;
+    batt_m_util__diag_Pos pos = batt_m_batt_lang__parser_Parser_cur(arena, self).pos;
     if (!batt_m_batt_lang__parser_Parser_enter(arena, self, pos)) {
         return batt_m_batt_lang__parser_fn_dummy_expr(arena, pos);
     }
@@ -1770,8 +1720,8 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
     batt_m_util__list__T_batt_lang__ast_OrElseExpr_List lefts = batt_m_util__list__T_batt_lang__ast_OrElseExpr_make(arena);
     int64_t outer = batt_m_batt_lang__parser_Parser_start_chain(arena, self);
     const batt_m_batt_lang__ast_Expr *expr = batt_m_batt_lang__parser_Parser_parse_or(arena, self);
-    while (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_OrKw)) {
-        batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    while (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_OrKw)) {
+        batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_next(arena, self);
         batt_m_batt_lang__parser_Parser_link_from(arena, self, start, tok.pos);
         batt_m_batt_lang__parser_Parser_end_chain(arena, self, outer);
         batt_m_batt_lang__parser_Parser_go_down(arena, self, batt_m_batt_lang__parser_fn_chain_cost(arena));
@@ -1811,8 +1761,8 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
 static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_or(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     int64_t outer = batt_m_batt_lang__parser_Parser_start_chain(arena, self);
     const batt_m_batt_lang__ast_Expr *left = batt_m_batt_lang__parser_Parser_parse_and(arena, self);
-    while (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Or)) {
-        batt_m_batt_lang__token_Token op = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    while (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Or)) {
+        batt_m_batt_lang__token_Token op = batt_m_batt_lang__parser_Parser_next(arena, self);
         batt_m_batt_lang__parser_Parser_link_binary(arena, self, op.pos);
         const batt_m_batt_lang__ast_Expr *right = batt_m_batt_lang__parser_Parser_parse_and(arena, self);
         batt_m_batt_lang__parser_Parser_leave(arena, self, batt_m_batt_lang__parser_fn_level_cost(arena));
@@ -1825,8 +1775,8 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
 static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_and(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     int64_t outer = batt_m_batt_lang__parser_Parser_start_chain(arena, self);
     const batt_m_batt_lang__ast_Expr *left = batt_m_batt_lang__parser_Parser_parse_rel(arena, self);
-    while (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_And)) {
-        batt_m_batt_lang__token_Token op = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    while (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_And)) {
+        batt_m_batt_lang__token_Token op = batt_m_batt_lang__parser_Parser_next(arena, self);
         batt_m_batt_lang__parser_Parser_link_binary(arena, self, op.pos);
         const batt_m_batt_lang__ast_Expr *right = batt_m_batt_lang__parser_Parser_parse_rel(arena, self);
         batt_m_batt_lang__parser_Parser_leave(arena, self, batt_m_batt_lang__parser_fn_level_cost(arena));
@@ -1843,8 +1793,8 @@ static bool batt_m_batt_lang__parser_fn_is_rel_op(batt_arena *, batt_m_batt_lang
 static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_rel(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     int64_t outer = batt_m_batt_lang__parser_Parser_start_chain(arena, self);
     const batt_m_batt_lang__ast_Expr *left = batt_m_batt_lang__parser_Parser_parse_add(arena, self);
-    while (!self->has_err && batt_m_batt_lang__parser_fn_is_rel_op(arena, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind)) {
-        batt_m_batt_lang__token_Token op = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    while (!self->has_err && batt_m_batt_lang__parser_fn_is_rel_op(arena, batt_m_batt_lang__parser_Parser_cur(arena, self).kind)) {
+        batt_m_batt_lang__token_Token op = batt_m_batt_lang__parser_Parser_next(arena, self);
         batt_m_batt_lang__parser_Parser_link_binary(arena, self, op.pos);
         const batt_m_batt_lang__ast_Expr *right = batt_m_batt_lang__parser_Parser_parse_add(arena, self);
         batt_m_batt_lang__parser_Parser_leave(arena, self, batt_m_batt_lang__parser_fn_level_cost(arena));
@@ -1857,8 +1807,8 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
 static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_add(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     int64_t outer = batt_m_batt_lang__parser_Parser_start_chain(arena, self);
     const batt_m_batt_lang__ast_Expr *left = batt_m_batt_lang__parser_Parser_parse_mul(arena, self);
-    while (!self->has_err && ((_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Plus) || (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Minus))) {
-        batt_m_batt_lang__token_Token op = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    while (!self->has_err && ((batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Plus) || (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Minus))) {
+        batt_m_batt_lang__token_Token op = batt_m_batt_lang__parser_Parser_next(arena, self);
         batt_m_batt_lang__parser_Parser_link_binary(arena, self, op.pos);
         const batt_m_batt_lang__ast_Expr *right = batt_m_batt_lang__parser_Parser_parse_mul(arena, self);
         batt_m_batt_lang__parser_Parser_leave(arena, self, batt_m_batt_lang__parser_fn_level_cost(arena));
@@ -1871,8 +1821,8 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
 static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_mul(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     int64_t outer = batt_m_batt_lang__parser_Parser_start_chain(arena, self);
     const batt_m_batt_lang__ast_Expr *left = batt_m_batt_lang__parser_Parser_parse_unary(arena, self);
-    while (!self->has_err && (((_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Star) || (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Slash)) || (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Percent))) {
-        batt_m_batt_lang__token_Token op = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    while (!self->has_err && (((batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Star) || (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Slash)) || (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Percent))) {
+        batt_m_batt_lang__token_Token op = batt_m_batt_lang__parser_Parser_next(arena, self);
         batt_m_batt_lang__parser_Parser_link_binary(arena, self, op.pos);
         const batt_m_batt_lang__ast_Expr *right = batt_m_batt_lang__parser_Parser_parse_unary(arena, self);
         batt_m_batt_lang__parser_Parser_leave(arena, self, batt_m_batt_lang__parser_fn_level_cost(arena));
@@ -1883,7 +1833,7 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
 }
 
 static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_unary_operand(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    batt_m_util__diag_Pos pos = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos;
+    batt_m_util__diag_Pos pos = batt_m_batt_lang__parser_Parser_cur(arena, self).pos;
     if (!batt_m_batt_lang__parser_Parser_enter(arena, self, pos)) {
         return batt_m_batt_lang__parser_fn_dummy_expr(arena, pos);
     }
@@ -1893,14 +1843,14 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
 }
 
 static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_unary(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    batt_m_batt_lang__token_Kind k = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind;
+    batt_m_batt_lang__token_Kind k = batt_m_batt_lang__parser_Parser_cur(arena, self).kind;
     if (k == batt_m_batt_lang__token_Kind_New) {
-        batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_LBrack) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_next(arena, self);
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_LBrack) {
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
             batt_slice_m_batt_lang__ast_Expr empty_elems = _batt_as_ro_slice_m_batt_lang__ast_Expr(_batt_new_slice_empty_m_batt_lang__ast_Expr(arena));
-            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_RBrack) {
-                _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_RBrack) {
+                batt_m_batt_lang__parser_Parser_advance(arena, self);
                 return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){
                     .tag = batt_m_batt_lang__ast_Expr_tag_NewSlice,
                     .data = {
@@ -1913,8 +1863,8 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
                     },
                 });
             }
-            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Semi) {
-                _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Semi) {
+                batt_m_batt_lang__parser_Parser_advance(arena, self);
                 const batt_m_batt_lang__ast_Expr *cap_expr = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_RBrack);
                 return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){
@@ -1930,8 +1880,8 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
                 });
             }
             const batt_m_batt_lang__ast_Expr *first = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
-            if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Semi)) {
-                _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Semi)) {
+                batt_m_batt_lang__parser_Parser_advance(arena, self);
                 const batt_m_batt_lang__ast_Expr *len_expr = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_RBrack);
                 return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){
@@ -1948,9 +1898,9 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
             }
             batt_m_util__list__T_batt_lang__ast_Expr_List elems = batt_m_util__list__T_batt_lang__ast_Expr_make(arena);
             batt_m_util__list__T_batt_lang__ast_Expr_List_push(arena, &elems, *first);
-            while (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Comma)) {
-                _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-                if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_RBrack) {
+            while (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Comma)) {
+                batt_m_batt_lang__parser_Parser_advance(arena, self);
+                if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_RBrack) {
                     break;
                 }
                 const batt_m_batt_lang__ast_Expr *el = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
@@ -1973,12 +1923,12 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_New, .data = { .New = (batt_m_batt_lang__ast_NewExpr){ .pos = tok.pos, .expr = inner } } });
     }
     if (k == batt_m_batt_lang__token_Kind_Star) {
-        batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_next(arena, self);
         const batt_m_batt_lang__ast_Expr *inner = batt_m_batt_lang__parser_Parser_parse_unary_operand(arena, self);
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_Deref, .data = { .Deref = (batt_m_batt_lang__ast_DerefExpr){ .pos = tok.pos, .expr = inner } } });
     }
     if (((k == batt_m_batt_lang__token_Kind_Minus) || (k == batt_m_batt_lang__token_Kind_Bang)) || (k == batt_m_batt_lang__token_Kind_Amp)) {
-        batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_next(arena, self);
         const batt_m_batt_lang__ast_Expr *inner = batt_m_batt_lang__parser_Parser_parse_unary_operand(arena, self);
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_Unary, .data = { .Unary = (batt_m_batt_lang__ast_UnaryExpr){ .pos = tok.pos, .op = tok.kind, .expr = inner } } });
     }
@@ -1992,13 +1942,13 @@ static bool batt_m_batt_lang__parser_fn_is_suffix_start(batt_arena *, batt_m_bat
 static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_primary_expr(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     int64_t outer = batt_m_batt_lang__parser_Parser_start_chain(arena, self);
     const batt_m_batt_lang__ast_Expr *expr = batt_m_batt_lang__parser_Parser_parse_operand(arena, self);
-    while (!self->has_err && batt_m_batt_lang__parser_fn_is_suffix_start(arena, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind)) {
-        batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+    while (!self->has_err && batt_m_batt_lang__parser_fn_is_suffix_start(arena, batt_m_batt_lang__parser_Parser_cur(arena, self).kind)) {
+        batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_cur(arena, self);
         batt_m_batt_lang__parser_Parser_link(arena, self, tok.pos);
         if (tok.kind == batt_m_batt_lang__token_Kind_TildeArrow) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Hash) {
-                batt_m_batt_lang__parser_Parser_fail(arena, self, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos, BATT_TEXT("'#' cannot follow '~>' (effect operations are called as 'e~>name(...)')"));
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
+            if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Hash) {
+                batt_m_batt_lang__parser_Parser_fail(arena, self, batt_m_batt_lang__parser_Parser_cur(arena, self).pos, BATT_TEXT("'#' cannot follow '~>' (effect operations are called as 'e~>name(...)')"));
                 return expr;
             }
             batt_m_batt_lang__token_Token name_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
@@ -2016,12 +1966,12 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
                 },
             });
         } else if ((tok.kind == batt_m_batt_lang__token_Kind_Dot) || (tok.kind == batt_m_batt_lang__token_Kind_Arrow)) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
             bool is_arrow = (tok.kind == batt_m_batt_lang__token_Kind_Arrow);
             bool mutate = false;
-            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Hash) {
+            if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Hash) {
                 mutate = true;
-                _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+                batt_m_batt_lang__parser_Parser_advance(arena, self);
             }
             batt_m_batt_lang__token_Token name_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
             expr = _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){
@@ -2040,11 +1990,11 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
         } else if (tok.kind == batt_m_batt_lang__token_Kind_LParen) {
             expr = batt_m_batt_lang__parser_Parser_parse_arguments(arena, self, expr);
         } else {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Colon) {
-                _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
+            if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Colon) {
+                batt_m_batt_lang__parser_Parser_advance(arena, self);
                 batt_m_batt_lang__ast_OptExpr high = ((batt_m_batt_lang__ast_OptExpr){ .tag = batt_m_batt_lang__ast_OptExpr_tag_None });
-                if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_RBrack) {
+                if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_RBrack) {
                     high = (batt_m_batt_lang__ast_OptExpr){ .tag = batt_m_batt_lang__ast_OptExpr_tag_Some, .data = { .Some = batt_m_batt_lang__parser_Parser_parse_expr(arena, self) } };
                 }
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_RBrack);
@@ -2061,10 +2011,10 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
                 });
             } else {
                 const batt_m_batt_lang__ast_Expr *first = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
-                if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Colon)) {
-                    _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+                if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Colon)) {
+                    batt_m_batt_lang__parser_Parser_advance(arena, self);
                     batt_m_batt_lang__ast_OptExpr high = ((batt_m_batt_lang__ast_OptExpr){ .tag = batt_m_batt_lang__ast_OptExpr_tag_None });
-                    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_RBrack) {
+                    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_RBrack) {
                         high = (batt_m_batt_lang__ast_OptExpr){ .tag = batt_m_batt_lang__ast_OptExpr_tag_Some, .data = { .Some = batt_m_batt_lang__parser_Parser_parse_expr(arena, self) } };
                     }
                     batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_RBrack);
@@ -2091,26 +2041,26 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
 }
 
 static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_operand(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+    batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_cur(arena, self);
     if (tok.kind == batt_m_batt_lang__token_Kind_Ident) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-        if (!self->no_struct_lit && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_LBrace)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
+        if (!self->no_struct_lit && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_LBrace)) {
             return batt_m_batt_lang__parser_Parser_parse_struct_lit(arena, self, tok.pos, BATT_TEXT(""), tok.lit);
         }
-        if (((!self->no_struct_lit && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Dot)) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Ident)) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, INT64_C(2), __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_LBrace)) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-            batt_m_batt_lang__token_Token type_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+        if (((!self->no_struct_lit && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Dot)) && (batt_m_batt_lang__parser_Parser_peek(arena, self).kind == batt_m_batt_lang__token_Kind_Ident)) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, INT64_C(2), __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_LBrace)) {
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
+            batt_m_batt_lang__token_Token type_tok = batt_m_batt_lang__parser_Parser_next(arena, self);
             return batt_m_batt_lang__parser_Parser_parse_struct_lit(arena, self, tok.pos, tok.lit, type_tok.lit);
         }
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_Ident, .data = { .Ident = (batt_m_batt_lang__ast_IdentExpr){ .pos = tok.pos, .name = tok.lit } } });
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_Result) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_Result, .data = { .Result = tok.pos } });
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_Embed) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-        batt_m_batt_lang__token_Token path_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
+        batt_m_batt_lang__token_Token path_tok = batt_m_batt_lang__parser_Parser_cur(arena, self);
         if (path_tok.kind == batt_m_batt_lang__token_Kind_InterpStart) {
             batt_m_batt_lang__parser_Parser_fail(arena, self, path_tok.pos, BATT_TEXT("embed path must be a constant string literal without interpolation"));
             return batt_m_batt_lang__parser_fn_dummy_expr(arena, tok.pos);
@@ -2119,18 +2069,18 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
             batt_m_batt_lang__parser_Parser_fail(arena, self, path_tok.pos, BATT_TEXT("expected string literal path after 'embed'"));
             return batt_m_batt_lang__parser_fn_dummy_expr(arena, tok.pos);
         }
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_As);
         if (self->has_err) {
             return batt_m_batt_lang__parser_fn_dummy_expr(arena, tok.pos);
         }
-        batt_m_batt_lang__token_Token type_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__token_Token type_tok = batt_m_batt_lang__parser_Parser_cur(arena, self);
         if ((type_tok.kind == batt_m_batt_lang__token_Kind_Ident) && batt_text_eq(type_tok.lit, BATT_TEXT("text"))) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
             return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_Embed, .data = { .Embed = (batt_m_batt_lang__ast_EmbedExpr){ .pos = tok.pos, .path = path_tok.lit, .is_bytes = false } } });
         }
         if ((type_tok.kind == batt_m_batt_lang__token_Kind_Ident) && batt_text_eq(type_tok.lit, BATT_TEXT("u8"))) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_LBrack);
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_RBrack);
             return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_Embed, .data = { .Embed = (batt_m_batt_lang__ast_EmbedExpr){ .pos = tok.pos, .path = path_tok.lit, .is_bytes = true } } });
@@ -2139,35 +2089,35 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
         return batt_m_batt_lang__parser_fn_dummy_expr(arena, tok.pos);
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_Self) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_SelfExpr, .data = { .SelfExpr = tok.pos } });
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_None) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_NoneLit, .data = { .NoneLit = tok.pos } });
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_Decimal) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_Int, .data = { .Int = (batt_m_batt_lang__ast_IntLit){ .pos = tok.pos, .value = tok.lit } } });
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_Byte) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_Byte, .data = { .Byte = (batt_m_batt_lang__ast_ByteLit){ .pos = tok.pos, .value = batt_text_byte(tok.lit, INT64_C(0)) } } });
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_True) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_Bool, .data = { .Bool = (batt_m_batt_lang__ast_BoolLit){ .pos = tok.pos, .value = true } } });
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_False) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_Bool, .data = { .Bool = (batt_m_batt_lang__ast_BoolLit){ .pos = tok.pos, .value = false } } });
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_String) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_String, .data = { .String = (batt_m_batt_lang__ast_StringLit){ .pos = tok.pos, .value = tok.lit } } });
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_InterpStart) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_util__list__T_text_List parts = batt_m_util__list__T_text_make(arena);
         batt_m_util__list__T_text_List_push(arena, &parts, tok.lit);
         batt_m_util__list__T_batt_lang__ast_Expr_List exprs = batt_m_util__list__T_batt_lang__ast_Expr_make(arena);
@@ -2179,12 +2129,12 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
                 break;
             }
             batt_m_util__list__T_batt_lang__ast_Expr_List_push(arena, &exprs, *ex);
-            batt_m_batt_lang__token_Token cur = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__token_Token cur = batt_m_batt_lang__parser_Parser_cur(arena, self);
             if (cur.kind == batt_m_batt_lang__token_Kind_InterpMid) {
-                _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+                batt_m_batt_lang__parser_Parser_advance(arena, self);
                 batt_m_util__list__T_text_List_push(arena, &parts, cur.lit);
             } else if (cur.kind == batt_m_batt_lang__token_Kind_InterpEnd) {
-                _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+                batt_m_batt_lang__parser_Parser_advance(arena, self);
                 batt_m_util__list__T_text_List_push(arena, &parts, cur.lit);
                 break;
             } else {
@@ -2205,7 +2155,7 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
         });
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_LParen) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         bool prev = self->no_struct_lit;
         self->no_struct_lit = false;
         const batt_m_batt_lang__ast_Expr *inner = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
@@ -2214,14 +2164,14 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){ .tag = batt_m_batt_lang__ast_Expr_tag_Paren, .data = { .Paren = (batt_m_batt_lang__ast_ParenExpr){ .pos = tok.pos, .expr = inner } } });
     }
     if ((tok.kind == batt_m_batt_lang__token_Kind_Fn) || (tok.kind == batt_m_batt_lang__token_Kind_Arena)) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         bool is_arena = (tok.kind == batt_m_batt_lang__token_Kind_Arena);
         if (is_arena) {
-            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_Fn) {
-                batt_m_batt_lang__parser_Parser_fail_expected(arena, self, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos, BATT_TEXT("'fn' after 'arena'"), _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind);
+            if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_Fn) {
+                batt_m_batt_lang__parser_Parser_fail_expected(arena, self, batt_m_batt_lang__parser_Parser_cur(arena, self).pos, BATT_TEXT("'fn' after 'arena'"), batt_m_batt_lang__parser_Parser_cur(arena, self).kind);
                 return batt_m_batt_lang__parser_fn_dummy_expr(arena, tok.pos);
             }
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
         }
         bool prev = self->no_struct_lit;
         self->no_struct_lit = false;
@@ -2247,10 +2197,10 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
     batt_m_batt_lang__ast_FieldInit first = batt_m_batt_lang__parser_Parser_parse_field_init(arena, self);
     batt_m_util__list__T_batt_lang__ast_FieldInit_List fields = batt_m_util__list__T_batt_lang__ast_FieldInit_make(arena);
     batt_m_util__list__T_batt_lang__ast_FieldInit_List_push(arena, &fields, first);
-    while (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Comma)) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    while (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Comma)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__parser_Parser_skip_optional_newline(arena, self);
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_RBrace) {
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_RBrace) {
             break;
         }
         batt_m_util__list__T_batt_lang__ast_FieldInit_List_push(arena, &fields, batt_m_batt_lang__parser_Parser_parse_field_init(arena, self));
@@ -2271,11 +2221,11 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
 }
 
 static batt_m_batt_lang__ast_CallArg batt_m_batt_lang__parser_Parser_parse_call_arg(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    batt_m_util__diag_Pos pos = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos;
+    batt_m_util__diag_Pos pos = batt_m_batt_lang__parser_Parser_cur(arena, self).pos;
     bool mutate = false;
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Hash) {
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Hash) {
         mutate = true;
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
     }
     const batt_m_batt_lang__ast_Expr *expr = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
     return (batt_m_batt_lang__ast_CallArg){ .pos = pos, .mutate = mutate, .expr = expr };
@@ -2285,8 +2235,8 @@ static batt_slice_m_batt_lang__ast_CallArg batt_m_batt_lang__parser_Parser_parse
     batt_m_batt_lang__ast_CallArg first = batt_m_batt_lang__parser_Parser_parse_call_arg(arena, self);
     batt_m_util__list__T_batt_lang__ast_CallArg_List items = batt_m_util__list__T_batt_lang__ast_CallArg_make(arena);
     batt_m_util__list__T_batt_lang__ast_CallArg_List_push(arena, &items, first);
-    while (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Comma)) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    while (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Comma)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_util__list__T_batt_lang__ast_CallArg_List_push(arena, &items, batt_m_batt_lang__parser_Parser_parse_call_arg(arena, self));
     }
     return batt_m_util__list__T_batt_lang__ast_CallArg_List_slice(arena, &items);
@@ -2297,10 +2247,10 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
     bool has_semi = false;
     batt_slice_m_batt_lang__ast_CallArg effect_args = _batt_as_ro_slice_m_batt_lang__ast_CallArg(_batt_new_slice_empty_m_batt_lang__ast_CallArg(arena));
     batt_slice_m_batt_lang__ast_CallArg pure_args = _batt_as_ro_slice_m_batt_lang__ast_CallArg(_batt_new_slice_empty_m_batt_lang__ast_CallArg(arena));
-    if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_RParen)) {
+    if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_RParen)) {
         batt_slice_m_batt_lang__ast_CallArg first_list = batt_m_batt_lang__parser_Parser_parse_call_arg_list(arena, self);
-        if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Semi)) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Semi)) {
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
             has_semi = true;
             batt_mut_slice_m_batt_lang__ast_CallArg eargs = _batt_new_slice_cap_m_batt_lang__ast_CallArg(arena, (int64_t)first_list->len, __FILE__, __LINE__);
             {
@@ -2315,7 +2265,7 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
                 }
             }
             effect_args = _batt_as_ro_slice_m_batt_lang__ast_CallArg(eargs);
-            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_RParen) {
+            if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_RParen) {
                 pure_args = batt_m_batt_lang__parser_Parser_parse_call_arg_list(arena, self);
             }
         } else {
@@ -2344,15 +2294,15 @@ static const batt_m_batt_lang__ast_Block * batt_m_batt_lang__parser_Parser_parse
     }
     batt_m_batt_lang__parser_Parser_skip_optional_newline(arena, self);
     batt_m_util__list__T_batt_lang__ast_Stmt_List stmts = batt_m_util__list__T_batt_lang__ast_Stmt_make(arena);
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_RBrace) {
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_RBrace) {
         batt_m_batt_lang__ast_Stmt first = batt_m_batt_lang__parser_Parser_parse_stmt(arena, self);
         if (self->has_err) {
             return batt_m_batt_lang__parser_fn_dummy_block(arena, lb.pos);
         }
         batt_m_util__list__T_batt_lang__ast_Stmt_List_push(arena, &stmts, first);
-        while (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Newline) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_RBrace) {
+        while (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Newline) {
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
+            if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_RBrace) {
                 break;
             }
             batt_m_batt_lang__ast_Stmt s = batt_m_batt_lang__parser_Parser_parse_stmt(arena, self);
@@ -2435,7 +2385,7 @@ static bool batt_m_batt_lang__parser_Parser_is_assign_target(batt_arena *arena, 
 }
 
 static bool batt_m_batt_lang__parser_Parser_is_match_arm_start(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self) {
-    batt_m_batt_lang__token_Token t0 = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+    batt_m_batt_lang__token_Token t0 = batt_m_batt_lang__parser_Parser_cur(arena, self);
     if (((t0.kind == batt_m_batt_lang__token_Kind_Ident) && batt_text_eq(t0.lit, BATT_TEXT("_"))) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, INT64_C(1), __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_FatArrow)) {
         return true;
     }
@@ -2462,11 +2412,11 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_let_else
     batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Assign);
     const batt_m_batt_lang__ast_Expr *val = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
     bool propagate = false;
-    if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Question)) {
+    if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Question)) {
         propagate = true;
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
     }
-    if (propagate && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_Else)) {
+    if (propagate && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_Else)) {
         batt_slice_m_batt_lang__ast_MatchArm empty_a = _batt_as_ro_slice_m_batt_lang__ast_MatchArm(_batt_new_slice_empty_m_batt_lang__ast_MatchArm(arena));
         return (batt_m_batt_lang__ast_Stmt){
             .tag = batt_m_batt_lang__ast_Stmt_tag_LetElse,
@@ -2513,9 +2463,9 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_let_else
         batt_m_batt_lang__ast_MatchArm first = batt_m_batt_lang__parser_Parser_parse_match_arm(arena, self);
         batt_m_util__list__T_batt_lang__ast_MatchArm_List arms = batt_m_util__list__T_batt_lang__ast_MatchArm_make(arena);
         batt_m_util__list__T_batt_lang__ast_MatchArm_List_push(arena, &arms, first);
-        while (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Newline)) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_RBrace) {
+        while (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Newline)) {
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
+            if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_RBrace) {
                 break;
             }
             batt_m_util__list__T_batt_lang__ast_MatchArm_List_push(arena, &arms, batt_m_batt_lang__parser_Parser_parse_match_arm(arena, self));
@@ -2561,13 +2511,13 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_let_else
         };
     }
     batt_m_util__list__T_batt_lang__ast_Stmt_List stmts = batt_m_util__list__T_batt_lang__ast_Stmt_make(arena);
-    if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_RBrace) {
+    if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind != batt_m_batt_lang__token_Kind_RBrace) {
         batt_m_batt_lang__ast_Stmt first = batt_m_batt_lang__parser_Parser_parse_stmt(arena, self);
         if (!self->has_err) {
             batt_m_util__list__T_batt_lang__ast_Stmt_List_push(arena, &stmts, first);
-            while (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Newline) {
-                _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-                if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_RBrace) {
+            while (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Newline) {
+                batt_m_batt_lang__parser_Parser_advance(arena, self);
+                if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_RBrace) {
                     break;
                 }
                 batt_m_batt_lang__ast_Stmt s = batt_m_batt_lang__parser_Parser_parse_stmt(arena, self);
@@ -2604,26 +2554,26 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_let_else
 
 static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_let_stmt(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     batt_m_batt_lang__token_Token let_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Let);
-    if ((!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Ident)) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, INT64_C(1), __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Dot)) {
+    if ((!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Ident)) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, INT64_C(1), __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Dot)) {
         return batt_m_batt_lang__parser_Parser_parse_let_else_stmt(arena, self, let_tok);
     }
     bool is_mut = false;
-    if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Mut)) {
+    if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Mut)) {
         is_mut = true;
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
     }
     batt_m_batt_lang__token_Token name_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
     batt_m_batt_lang__ast_OptTypeExpr typ = ((batt_m_batt_lang__ast_OptTypeExpr){ .tag = batt_m_batt_lang__ast_OptTypeExpr_tag_None });
-    if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Colon)) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Colon)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         typ = (batt_m_batt_lang__ast_OptTypeExpr){ .tag = batt_m_batt_lang__ast_OptTypeExpr_tag_Some, .data = { .Some = batt_m_batt_lang__parser_Parser_parse_type(arena, self) } };
     }
     batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Assign);
     const batt_m_batt_lang__ast_Expr *val = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
-    if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Question)) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Else) {
-            batt_m_batt_lang__parser_Parser_fail(arena, self, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos, BATT_TEXT("let x = expr? does not accept 'else' (use 'let x = expr else { ... }' instead)"));
+    if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Question)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Else) {
+            batt_m_batt_lang__parser_Parser_fail(arena, self, batt_m_batt_lang__parser_Parser_cur(arena, self).pos, BATT_TEXT("let x = expr? does not accept 'else' (use 'let x = expr else { ... }' instead)"));
         }
         batt_slice_m_batt_lang__ast_MatchArm empty_a = _batt_as_ro_slice_m_batt_lang__ast_MatchArm(_batt_new_slice_empty_m_batt_lang__ast_MatchArm(arena));
         batt_m_batt_lang__ast_MatchPattern pat = (batt_m_batt_lang__ast_MatchPattern){
@@ -2652,8 +2602,8 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_let_stmt
             },
         };
     }
-    if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Else)) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Else)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         const batt_m_batt_lang__ast_Block *blk = batt_m_batt_lang__parser_Parser_parse_block(arena, self);
         batt_slice_m_batt_lang__ast_MatchArm empty_a = _batt_as_ro_slice_m_batt_lang__ast_MatchArm(_batt_new_slice_empty_m_batt_lang__ast_MatchArm(arena));
         batt_m_batt_lang__ast_MatchPattern pat = (batt_m_batt_lang__ast_MatchPattern){
@@ -2698,10 +2648,10 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_let_stmt
 
 static batt_m_batt_lang__ast_ElseBranch batt_m_batt_lang__parser_Parser_parse_else_branch(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     batt_m_batt_lang__ast_ElseBranch eb = ((batt_m_batt_lang__ast_ElseBranch){ .tag = batt_m_batt_lang__ast_ElseBranch_tag_None });
-    if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Else)) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_If) {
-            if (!batt_m_batt_lang__parser_Parser_enter_else_if(arena, self, _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos)) {
+    if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Else)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_If) {
+            if (!batt_m_batt_lang__parser_Parser_enter_else_if(arena, self, batt_m_batt_lang__parser_Parser_cur(arena, self).pos)) {
                 return eb;
             }
             if (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, INT64_C(1), __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Let) {
@@ -2723,8 +2673,8 @@ static batt_m_batt_lang__ast_ElseBranch batt_m_batt_lang__parser_Parser_parse_el
 static batt_m_batt_lang__ast_IfLetStmt batt_m_batt_lang__parser_Parser_parse_if_let_stmt_node(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     batt_m_batt_lang__token_Token if_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_If);
     batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Let);
-    if ((!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Ident)) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, INT64_C(1), __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Assign)) {
-        batt_m_batt_lang__token_Token name_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    if ((!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Ident)) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, INT64_C(1), __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Assign)) {
+        batt_m_batt_lang__token_Token name_tok = batt_m_batt_lang__parser_Parser_next(arena, self);
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Assign);
         const batt_m_batt_lang__ast_Expr *val = batt_m_batt_lang__parser_Parser_parse_expr_no_struct_lit(arena, self);
         const batt_m_batt_lang__ast_Block *then_blk = batt_m_batt_lang__parser_Parser_parse_block(arena, self);
@@ -2784,26 +2734,26 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_for_stmt
     batt_text idx_var = BATT_TEXT("");
     batt_text val_var = first_tok.lit;
     bool val_is_ptr = false;
-    if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Comma)) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Comma)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__token_Token second_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         has_idx = true;
         idx_var = first_tok.lit;
         val_var = second_tok.lit;
     }
-    if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Star)) {
+    if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Star)) {
         val_is_ptr = true;
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
     }
     batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_In);
     const batt_m_batt_lang__ast_Expr *iter_expr = batt_m_batt_lang__parser_Parser_parse_expr_no_struct_lit(arena, self);
     bool is_range = false;
     bool is_inclusive = false;
     const batt_m_batt_lang__ast_Expr *end_expr = iter_expr;
-    if (!self->has_err && ((_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_DotDotLt) || (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_DotDotEq))) {
+    if (!self->has_err && ((batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_DotDotLt) || (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_DotDotEq))) {
         is_range = true;
-        is_inclusive = (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_DotDotEq);
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        is_inclusive = (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_DotDotEq);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         end_expr = batt_m_batt_lang__parser_Parser_parse_expr_no_struct_lit(arena, self);
     }
     batt_m_batt_lang__parser_Parser_skip_optional_newline(arena, self);
@@ -2834,8 +2784,8 @@ static batt_m_batt_lang__ast_MatchPattern batt_m_batt_lang__parser_Parser_parse_
     batt_text mod_name = BATT_TEXT("");
     batt_text type_name = first.lit;
     batt_text item_name = second.lit;
-    if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Dot)) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Dot)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__token_Token third = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         mod_name = first.lit;
         type_name = second.lit;
@@ -2843,13 +2793,13 @@ static batt_m_batt_lang__ast_MatchPattern batt_m_batt_lang__parser_Parser_parse_
     }
     batt_text bind_name = BATT_TEXT("");
     bool bind_is_ptr = false;
-    if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_LParen)) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_LParen)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__token_Token bind_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
         bind_name = bind_tok.lit;
-        if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Star)) {
+        if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Star)) {
             bind_is_ptr = true;
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
         }
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_RParen);
     }
@@ -2864,8 +2814,8 @@ static batt_m_batt_lang__ast_MatchPattern batt_m_batt_lang__parser_Parser_parse_
 }
 
 static batt_m_batt_lang__ast_MatchArm batt_m_batt_lang__parser_Parser_parse_match_arm(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    if ((_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Ident) && batt_text_eq(_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).lit, BATT_TEXT("_"))) {
-        batt_m_batt_lang__token_Token wt = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+    if ((batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Ident) && batt_text_eq(batt_m_batt_lang__parser_Parser_cur(arena, self).lit, BATT_TEXT("_"))) {
+        batt_m_batt_lang__token_Token wt = batt_m_batt_lang__parser_Parser_next(arena, self);
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_FatArrow);
         const batt_m_batt_lang__ast_Block *body = batt_m_batt_lang__parser_Parser_parse_block(arena, self);
         batt_slice_m_batt_lang__ast_MatchPattern empty = _batt_as_ro_slice_m_batt_lang__ast_MatchPattern(_batt_new_slice_empty_m_batt_lang__ast_MatchPattern(arena));
@@ -2874,8 +2824,8 @@ static batt_m_batt_lang__ast_MatchArm batt_m_batt_lang__parser_Parser_parse_matc
     batt_m_batt_lang__ast_MatchPattern first = batt_m_batt_lang__parser_Parser_parse_match_pattern(arena, self);
     batt_m_util__list__T_batt_lang__ast_MatchPattern_List pats = batt_m_util__list__T_batt_lang__ast_MatchPattern_make(arena);
     batt_m_util__list__T_batt_lang__ast_MatchPattern_List_push(arena, &pats, first);
-    while (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Pipe)) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    while (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Pipe)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         batt_m_batt_lang__parser_Parser_skip_optional_newline(arena, self);
         batt_m_util__list__T_batt_lang__ast_MatchPattern_List_push(arena, &pats, batt_m_batt_lang__parser_Parser_parse_match_pattern(arena, self));
     }
@@ -2897,9 +2847,9 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_match_st
     batt_m_batt_lang__ast_MatchArm first = batt_m_batt_lang__parser_Parser_parse_match_arm(arena, self);
     batt_m_util__list__T_batt_lang__ast_MatchArm_List arms = batt_m_util__list__T_batt_lang__ast_MatchArm_make(arena);
     batt_m_util__list__T_batt_lang__ast_MatchArm_List_push(arena, &arms, first);
-    while (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Newline)) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-        if (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_RBrace) {
+    while (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Newline)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
+        if (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_RBrace) {
             break;
         }
         batt_m_util__list__T_batt_lang__ast_MatchArm_List_push(arena, &arms, batt_m_batt_lang__parser_Parser_parse_match_arm(arena, self));
@@ -2918,7 +2868,7 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_match_st
 }
 
 static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    batt_m_util__diag_Pos pos = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).pos;
+    batt_m_util__diag_Pos pos = batt_m_batt_lang__parser_Parser_cur(arena, self).pos;
     if (!batt_m_batt_lang__parser_Parser_enter(arena, self, pos)) {
         return (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_Break, .data = { .Break = pos } };
     }
@@ -2973,7 +2923,7 @@ static batt_opt_slice_text batt_m_batt_lang__parser_fn_var_path(batt_arena *aren
 }
 
 static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt_here(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
-    batt_m_batt_lang__token_Token tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__);
+    batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_cur(arena, self);
     if (tok.kind == batt_m_batt_lang__token_Kind_Let) {
         return batt_m_batt_lang__parser_Parser_parse_let_stmt(arena, self);
     }
@@ -2993,7 +2943,7 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt_her
         return batt_m_batt_lang__parser_Parser_parse_match_stmt(arena, self);
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_Star) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         const batt_m_batt_lang__ast_Expr *target = batt_m_batt_lang__parser_Parser_parse_unary(arena, self);
         batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Assign);
         const batt_m_batt_lang__ast_Expr *val = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
@@ -3009,28 +2959,28 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt_her
         };
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_Break) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         return (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_Break, .data = { .Break = tok.pos } };
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_Continue) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         return (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_Continue, .data = { .Continue = tok.pos } };
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_Assert) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         const batt_m_batt_lang__ast_Expr *cond = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
         bool has_msg = false;
         const batt_m_batt_lang__ast_Expr *msg = cond;
-        if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Comma)) {
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+        if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Comma)) {
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
             has_msg = true;
             msg = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
         }
         return (batt_m_batt_lang__ast_Stmt){ .tag = batt_m_batt_lang__ast_Stmt_tag_Assert, .data = { .Assert = (batt_m_batt_lang__ast_AssertStmt){ .pos = tok.pos, .cond = cond, .has_msg = has_msg, .msg = msg } } };
     }
     if (tok.kind == batt_m_batt_lang__token_Kind_Return) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
-        if ((_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Newline) || (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_RBrace)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
+        if ((batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Newline) || (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_RBrace)) {
             return (batt_m_batt_lang__ast_Stmt){
                 .tag = batt_m_batt_lang__ast_Stmt_tag_Return,
                 .data = {
@@ -3054,12 +3004,12 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt_her
     }
     if ((tok.kind == batt_m_batt_lang__token_Kind_Ident) || (tok.kind == batt_m_batt_lang__token_Kind_Self)) {
         if (batt_m_batt_lang__parser_Parser_is_ptr_field_assign_target(arena, self)) {
-            batt_m_batt_lang__token_Token ptr_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__token_Token ptr_tok = batt_m_batt_lang__parser_Parser_next(arena, self);
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
             batt_m_batt_lang__token_Token field_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
             batt_m_batt_lang__ast_OptExpr idx_opt = ((batt_m_batt_lang__ast_OptExpr){ .tag = batt_m_batt_lang__ast_OptExpr_tag_None });
-            if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_LBrack)) {
-                _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_LBrack)) {
+                batt_m_batt_lang__parser_Parser_advance(arena, self);
                 const batt_m_batt_lang__ast_Expr *idx_expr = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
                 batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_RBrack);
                 idx_opt = (batt_m_batt_lang__ast_OptExpr){ .tag = batt_m_batt_lang__ast_OptExpr_tag_Some, .data = { .Some = idx_expr } };
@@ -3078,8 +3028,8 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt_her
             };
         }
         if ((tok.kind == batt_m_batt_lang__token_Kind_Ident) && batt_m_batt_lang__parser_Parser_is_index_assign_target(arena, self)) {
-            batt_m_batt_lang__token_Token id_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__token_Token id_tok = batt_m_batt_lang__parser_Parser_next(arena, self);
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
             const batt_m_batt_lang__ast_Expr *idx_expr = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_RBrack);
             batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_Assign);
@@ -3096,15 +3046,15 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt_her
             };
         }
         if ((tok.kind == batt_m_batt_lang__token_Kind_Ident) && batt_m_batt_lang__parser_Parser_is_assign_target(arena, self)) {
-            batt_m_batt_lang__token_Token id_tok = _batt_call_fn_batt_m_batt_lang__parser_Parser_next(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__token_Token id_tok = batt_m_batt_lang__parser_Parser_next(arena, self);
             batt_m_util__list__T_text_List parts = batt_m_util__list__T_text_make(arena);
             batt_m_util__list__T_text_List_push(arena, &parts, id_tok.lit);
-            while (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Dot) {
-                _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            while (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Dot) {
+                batt_m_batt_lang__parser_Parser_advance(arena, self);
                 batt_m_batt_lang__token_Token field_tok = batt_m_batt_lang__parser_Parser_expect(arena, self, batt_m_batt_lang__token_Kind_Ident);
                 batt_m_util__list__T_text_List_push(arena, &parts, field_tok.lit);
             }
-            _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+            batt_m_batt_lang__parser_Parser_advance(arena, self);
             const batt_m_batt_lang__ast_Expr *val = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
             return (batt_m_batt_lang__ast_Stmt){
                 .tag = batt_m_batt_lang__ast_Stmt_tag_Assign,
@@ -3119,8 +3069,8 @@ static batt_m_batt_lang__ast_Stmt batt_m_batt_lang__parser_Parser_parse_stmt_her
         }
     }
     const batt_m_batt_lang__ast_Expr *expr = batt_m_batt_lang__parser_Parser_parse_primary_expr(arena, self);
-    if (!self->has_err && (_batt_call_fn_batt_m_batt_lang__parser_Parser_cur(arena, self, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Assign)) {
-        _batt_call_fn_batt_m_batt_lang__parser_Parser_advance(arena, self, __FILE__, __LINE__);
+    if (!self->has_err && (batt_m_batt_lang__parser_Parser_cur(arena, self).kind == batt_m_batt_lang__token_Kind_Assign)) {
+        batt_m_batt_lang__parser_Parser_advance(arena, self);
         const batt_m_batt_lang__ast_Expr *val = batt_m_batt_lang__parser_Parser_parse_expr(arena, self);
         batt_m_batt_lang__ast_AssignTarget target = (batt_m_batt_lang__ast_AssignTarget){ .tag = batt_m_batt_lang__ast_AssignTarget_tag_Chain, .data = { .Chain = expr } };
         {
