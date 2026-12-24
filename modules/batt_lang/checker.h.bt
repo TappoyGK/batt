@@ -2,7 +2,18 @@ use ast
 use util.diag
 use loader
 use token
-use util.text_hash_map(V = i64) as id_by_name
+use util.text_hash_map(V = TypeId) as type_by_name
+use util.text_hash_map(V = FuncId) as func_by_name
+
+// What a program has is known by its place in one of the tables of CheckedProgram. Each
+// table has ids of its own type, so an id of one cannot be used with another. They mean
+// nothing outside of the program that they are from.
+struct TypeId { index: i64 } // in types
+struct FuncId { index: i64 } // in funcs
+struct ModuleId { index: i64 } // in modules; no_module() for the main file
+struct ExprId { index: i64 } // in the IrBody that uses it
+struct ParamId { index: i64 } // the place of a parameter in the declaration, see IrNode.Param
+struct VarId { index: i64 } // a variable in scope, by its place among them
 
 enum TypeKind {
     Bool = 0,
@@ -21,7 +32,7 @@ struct Type {
     is_ptr: bool,
     is_slice: bool,
     is_mut: bool,
-    type_id: i64, // -1 for void / unset
+    type_id: TypeId, // no_type() for void / unset
 }
 
 struct FieldInfo {
@@ -57,8 +68,8 @@ struct OpInfo {
     needs_arena: bool,
     has_decl: bool,
     decl: ast.OperationDecl,
-    func_id: i64, // -1 if not a batt-defined method
-    owner_id: i64,
+    func_id: FuncId, // no_func() if not a batt-defined method
+    owner_id: TypeId,
     mutate: bool,
     name: text,
     sig: ResolvedSig,
@@ -77,7 +88,7 @@ enum TypeAssume {
 }
 
 struct NamedType {
-    id: i64,
+    id: TypeId,
     name: text,
     module_name: text,
     cname: text,
@@ -85,7 +96,7 @@ struct NamedType {
     kind: TypeKind,
     is_opaque: bool,
     is_sealed: bool,
-    base_id: i64, // -1 if not Refined
+    base_id: TypeId, // no_type() if not Refined
     assume: TypeAssume,
     has_refined_decl: bool,
     refined_decl: ast.RefinedTypeDecl,
@@ -97,9 +108,9 @@ struct NamedType {
 }
 
 // The typed IR: what the checker made of an expression. The names in it are settled, so
-// nothing has to be looked up again. An expression is known by its index in IrBody.exprs,
-// and uses only ones that come before it. An index of -1 stands for one that the
-// checker failed to record.
+// nothing has to be looked up again. An expression is known by its ExprId in the
+// IrBody, and uses only ones that come before it. no_expr() stands for one that
+// the checker failed to record.
 struct IrExpr {
     pos: diag.Pos,
     typ: Type,
@@ -112,9 +123,9 @@ enum IrNode {
     Receiver, // 'self' in the contract of a method
     // A parameter by its place in the declaration, from 0. The effect parameters come
     // first, and one named '_' has a place too, so it is the same in the definition.
-    Param(i64),
+    Param(ParamId),
     Result, // the value that the function returns there
-    FuncValue(i64), // a function that is not called: its id
+    FuncValue(FuncId), // a function that is not called
 
     Int(text), // of type i64 or u8, in decimal
     Bool(bool),
@@ -124,11 +135,11 @@ enum IrNode {
     Variant(IrVariant),
     Struct(IrFieldInit[]), // in the order of the source
 
-    Paren(i64),
-    Not(i64),
-    Neg(i64),
-    Deref(i64),
-    AddrOf(i64),
+    Paren(ExprId),
+    Not(ExprId),
+    Neg(ExprId),
+    Deref(ExprId),
+    AddrOf(ExprId),
     Binary(IrBinary),
     OrElse(IrOrElse),
     Index(IrIndex),
@@ -145,79 +156,79 @@ enum IrNode {
 
 struct IrVariant {
     variant: i64, // index in variants of the type
-    payload: i64,
+    payload: ExprId,
 }
 
 struct IrFieldInit {
     field: i64, // index in fields of the type
-    value: i64,
+    value: ExprId,
 }
 
 // '&&' and '||' look at the right side only when the left one does not decide.
 struct IrBinary {
     op: token.Kind,
-    left: i64,
-    right: i64,
+    left: ExprId,
+    right: ExprId,
 }
 
 // 'a or b or c': the first of the lefts that has a value, or else the fallback.
 struct IrOrElse {
-    lefts: i64[],
-    fallback: i64,
+    lefts: ExprId[],
+    fallback: ExprId,
 }
 
 struct IrIndex {
-    x: i64,
-    index: i64,
+    x: ExprId,
+    index: ExprId,
 }
 
 enum IrBound {
     None, // not written
-    At(i64),
+    At(ExprId),
 }
 
 struct IrTextSub {
-    x: i64,
+    x: ExprId,
     low: IrBound,
     high: IrBound,
 }
 
 // 'x.f', or 'x->f' with 'arrow'
 struct IrField {
-    x: i64,
+    x: ExprId,
     arrow: bool,
     field: i64, // index in fields of the type of x
 }
 
 struct IrCall {
-    func_id: i64,
-    args: i64[],
+    func_id: FuncId,
+    args: ExprId[],
 }
 
 struct IrValueCall {
-    callee: i64,
-    args: i64[],
+    callee: ExprId,
+    args: ExprId[],
 }
 
 // A method written in batt
 struct IrMethod {
-    func_id: i64,
-    recv: i64,
+    func_id: FuncId,
+    recv: ExprId,
     arrow: bool,
-    args: i64[],
+    args: ExprId[],
 }
 
 // An operation that the language has for bool, u8, i64 or text
 struct IrBuiltin {
     op: i64, // index in ops of the type of recv
-    recv: i64,
+    recv: ExprId,
     arrow: bool,
-    args: i64[],
+    args: ExprId[],
 }
 
 struct IrSliceCall {
     op: SliceOp,
-    x: i64,
+    x: ExprId,
 }
 
 // The operations of a slice that only look at it
@@ -233,13 +244,13 @@ enum SliceOp {
 
 // 'x.inspect()' of something that is no slice
 struct IrInspect {
-    x: i64,
+    x: ExprId,
     arrow: bool,
 }
 
 struct IrBody {
     exprs: IrExpr[],
-    root: i64,
+    root: ExprId,
 }
 
 // What the checker made of a condition
@@ -255,9 +266,9 @@ struct EntryInfo {
 }
 
 struct FuncInfo {
-    id: i64,
+    id: FuncId,
     module_name: text,
-    recv_type_id: i64, // -1 if not a method
+    recv_type_id: TypeId, // no_type() if not a method
     recv_mutate: bool,
     name: text,
     cname: text,
@@ -280,32 +291,33 @@ struct EffectInfo {
     pkg_name: text,
     alias: text,
     eff_ast: loader.LoadedEffect,
-    type_ids: i64[],
+    type_ids: TypeId[],
 }
 
 struct ModuleInfo {
+    id: ModuleId,
     name: text,
     mod_ast: loader.Module,
-    pub_type_ids: i64[],
-    all_type_ids: i64[],
-    pub_func_ids: i64[],
-    all_func_ids: i64[],
+    pub_type_ids: TypeId[],
+    all_type_ids: TypeId[],
+    pub_func_ids: FuncId[],
+    all_func_ids: FuncId[],
 }
 
 // The ids of a module by name, next to the lists of the same names in ModuleInfo,
 // which keep the order of declaration. Methods are not in the function maps, and
 // a function type without a name has the name "<fn>" in the type maps.
 struct ModuleNames {
-    pub_types: id_by_name.TextHashMap,
-    all_types: id_by_name.TextHashMap,
-    pub_funcs: id_by_name.TextHashMap,
-    all_funcs: id_by_name.TextHashMap,
+    pub_types: type_by_name.TextHashMap,
+    all_types: type_by_name.TextHashMap,
+    pub_funcs: func_by_name.TextHashMap,
+    all_funcs: func_by_name.TextHashMap,
 }
 
 struct TestInfo {
     id: i64,
-    func_id: i64,
-    module_idx: i64,
+    func_id: FuncId,
+    module_idx: ModuleId,
     kind: ast.TestKind,
     name: text,
     expect_msg: text,
@@ -314,22 +326,27 @@ struct TestInfo {
     cname: text,
 }
 
+// The tables. What 'at' gives is in the table itself.
+struct Types { list: NamedType[] }
+struct Funcs { list: FuncInfo[] }
+struct Modules { list: ModuleInfo[] }
+
 struct CheckedProgram {
     platform_file: ast.PlatformFile,
     effects: EffectInfo[],
     source_file: ast.SourceFile,
-    types: NamedType[],
+    types: Types,
     predicates: Condition[], // of the refined types; same index as types
-    platform_type_ids: i64[],
-    main_type_ids: i64[],
-    platform_type_names: id_by_name.TextHashMap*,
-    main_type_names: id_by_name.TextHashMap*,
-    modules: ModuleInfo[],
+    platform_type_ids: TypeId[],
+    main_type_ids: TypeId[],
+    platform_type_names: type_by_name.TextHashMap*,
+    main_type_names: type_by_name.TextHashMap*,
+    modules: Modules,
     module_names: ModuleNames[], // same index as modules
     entries: EntryInfo[],
-    funcs: FuncInfo[],
-    main_func_ids: i64[],
-    main_func_names: id_by_name.TextHashMap*,
+    funcs: Funcs,
+    main_func_ids: FuncId[],
+    main_func_names: func_by_name.TextHashMap*,
     embeds: loader.EmbedAsset[],
     tests: TestInfo[],
 }
@@ -339,5 +356,38 @@ enum CheckResult {
     Err(diag.Diag),
 }
 
+fn no_type() -> TypeId
+fn bool_id() -> TypeId
+fn u8_id() -> TypeId
+fn i64_id() -> TypeId
+fn text_id() -> TypeId
+fn no_func() -> FuncId
+fn no_module() -> ModuleId
+fn no_expr() -> ExprId
+fn TypeId.eq(o: TypeId) -> bool
+fn FuncId.eq(o: FuncId) -> bool
+fn ModuleId.eq(o: ModuleId) -> bool
+fn TypeId.is_none() -> bool
+fn FuncId.is_none() -> bool
+fn ModuleId.is_none() -> bool
+fn Types.len() -> i64
+fn Funcs.len() -> i64
+fn Modules.len() -> i64
+fn Types.has(id: TypeId) -> bool
+fn Funcs.has(id: FuncId) -> bool
+fn Modules.has(id: ModuleId) -> bool
+fn IrBody.has(id: ExprId) -> bool
+fn Types.at(id: TypeId) -> NamedType*
+    requires self->has(id)
+fn Funcs.at(id: FuncId) -> FuncInfo*
+    requires self->has(id)
+fn Modules.at(id: ModuleId) -> ModuleInfo*
+    requires self->has(id)
+fn IrBody.at(id: ExprId) -> IrExpr*
+    requires self->has(id)
+fn CheckedProgram.predicate(id: TypeId) -> Condition
+    requires self->types.has(id)
+fn CheckedProgram.names(id: ModuleId) -> ModuleNames*
+    requires self->modules.has(id)
 fn slice_op_named(name: text) -> SliceOp or none
 fn check_program(pf: ast.PlatformFile, effects: loader.LoadedEffect[], mods: loader.Module[], sf: ast.SourceFile, embeds: loader.EmbedAsset[]) -> CheckResult

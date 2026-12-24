@@ -128,13 +128,13 @@ fn CNames.#name_func(fi: checker.FuncInfo, base: text) -> checker.FuncInfo {
 
 fn CNames.#take_fixed(prog: checker.CheckedProgram) {
     self->#take_all_in(embed "assets/runtime.h" as text)
-    for nt in prog.types {
+    for nt in prog.types.list {
         if nt.module_name.is_empty() && nt.name.eq(nt.slice_key) && is_builtin_name(nt.name) {
             for name in names_of_type(nt, nt.cname, nt.slice_key) { self->#take(name) }
         }
     }
     for tid in prog.platform_type_ids {
-        let nt: checker.NamedType = prog.types[tid]
+        let nt: checker.NamedType = *prog.types.at(tid)
         for name in names_of_type(nt, nt.cname, nt.slice_key) { self->#take(name) }
         for op in nt.ops { self->#take("#{nt.cname}_#{op.name}") }
     }
@@ -156,32 +156,32 @@ impl fn with_c_names(prog: checker.CheckedProgram) -> checker.CheckedProgram {
     let names: mut CNames* = new CNames { taken: new id_by_name.make() }
     names->#take_fixed(prog)
     let types: mut checker.NamedType[] = new [; prog.types.len()]
-    for nt in prog.types { types.#push(nt) }
+    for nt in prog.types.list { types.#push(nt) }
     let funcs: mut checker.FuncInfo[] = new [; prog.funcs.len()]
-    for fi in prog.funcs { funcs.#push(fi) }
-    for m in prog.modules {
-        for tid in m.all_type_ids { types[tid] = names->#name_type(types[tid]) }
+    for fi in prog.funcs.list { funcs.#push(fi) }
+    for m in prog.modules.list {
+        for tid in m.all_type_ids { types[tid.index] = names->#name_type(types[tid.index]) }
     }
-    for tid in prog.main_type_ids { types[tid] = names->#name_type(types[tid]) }
+    for tid in prog.main_type_ids { types[tid.index] = names->#name_type(types[tid.index]) }
     let is_test: mut bool[] = new [false; funcs.len()]
-    for t in prog.tests { is_test[t.func_id] = true }
-    let ids: mut i64[] = new [; funcs.len()]
-    for m in prog.modules {
+    for t in prog.tests { is_test[t.func_id.index] = true }
+    let ids: mut checker.FuncId[] = new [; funcs.len()]
+    for m in prog.modules.list {
         for fid in m.all_func_ids { ids.#push(fid) }
     }
     for fid in prog.main_func_ids { ids.#push(fid) }
     for fid in ids {
-        let fi: checker.FuncInfo = funcs[fid]
-        if fi.is_entry || is_test[fid] { continue }
+        let fi: checker.FuncInfo = funcs[fid.index]
+        if fi.is_entry || is_test[fid.index] { continue }
         let mut base: text = fi.cname
-        if fi.recv_type_id >= 0 { base = "#{types[fi.recv_type_id].cname}_#{fi.name}" }
-        funcs[fid] = names->#name_func(fi, base)
+        if !fi.recv_type_id.is_none() { base = "#{types[fi.recv_type_id.index].cname}_#{fi.name}" }
+        funcs[fid.index] = names->#name_func(fi, base)
     }
     return checker.CheckedProgram {
         platform_file: prog.platform_file,
         effects: prog.effects,
         source_file: prog.source_file,
-        types: types,
+        types: checker.Types { list: types },
         predicates: prog.predicates,
         platform_type_ids: prog.platform_type_ids,
         main_type_ids: prog.main_type_ids,
@@ -190,7 +190,7 @@ impl fn with_c_names(prog: checker.CheckedProgram) -> checker.CheckedProgram {
         modules: prog.modules,
         module_names: prog.module_names,
         entries: prog.entries,
-        funcs: funcs,
+        funcs: checker.Funcs { list: funcs },
         main_func_ids: prog.main_func_ids,
         main_func_names: prog.main_func_names,
         embeds: prog.embeds,

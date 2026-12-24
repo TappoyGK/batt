@@ -342,11 +342,11 @@ fn emit_plat_opt_typedef(#b: mut sb.StrBuf*, effects: loader.LoadedEffect[], sig
     }
 }
 
-fn c_resolved_type(types: checker.NamedType[], t: checker.Type) -> text {
-    if t.type_id < 0 {
+fn c_resolved_type(types: checker.Types, t: checker.Type) -> text {
+    if t.type_id.is_none() {
         return "void"
     }
-    let nt: checker.NamedType = types[t.type_id]
+    let nt: checker.NamedType = *types.at(t.type_id)
     if t.is_slice {
         if t.is_mut {
             return "batt_mut_slice_#{nt.slice_key}"
@@ -362,11 +362,11 @@ fn c_resolved_type(types: checker.NamedType[], t: checker.Type) -> text {
     return nt.cname
 }
 
-fn c_opt_type(types: checker.NamedType[], t: checker.Type) -> text {
+fn c_opt_type(types: checker.Types, t: checker.Type) -> text {
     return "batt_opt_#{type_helper_key(types, t)}"
 }
 
-fn emit_opt_typedef(#b: mut sb.StrBuf*, types: checker.NamedType[], t: checker.Type) {
+fn emit_opt_typedef(#b: mut sb.StrBuf*, types: checker.Types, t: checker.Type) {
     if !t.is_ptr && !t.is_slice { return }
     let key: text = type_helper_key(types, t)
     let ct: text = c_resolved_type(types, t)
@@ -378,7 +378,7 @@ fn emit_opt_typedef(#b: mut sb.StrBuf*, types: checker.NamedType[], t: checker.T
         """)
 }
 
-fn c_resolved_return_type(types: checker.NamedType[], sig: checker.ResolvedSig) -> text {
+fn c_resolved_return_type(types: checker.Types, sig: checker.ResolvedSig) -> text {
     if !sig.has_return {
         return "void"
     }
@@ -502,7 +502,7 @@ impl fn emit_effect_header(prog: checker.CheckedProgram, eff_idx: i64, emit_line
     push_synthetic_line(#b, emit_lines, "<batt effect #{pkg}>")
 
     for tid in eff.type_ids {
-        let nt: checker.NamedType = prog.types[tid]
+        let nt: checker.NamedType = *prog.types.at(tid)
         if nt.kind == checker.TypeKind.Effect {
             b->#push_line("typedef struct #{nt.cname} #{nt.cname};")
         }

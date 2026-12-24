@@ -25,8 +25,8 @@ extern batt_text batt_m_codegen_emit_runtime_only_header(batt_arena *arena, bool
 extern batt_text batt_m_codegen_emit_effect_header(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, int64_t eff_idx, bool emit_lines);
 extern batt_text batt_m_codegen_emit_header(batt_arena *arena, batt_m_batt_lang__ast_PlatformFile pf, batt_slice_m_batt_lang__loader_LoadedEffect effects, bool emit_lines);
 extern batt_m_codegen_EmitResult batt_m_codegen_emit_platform_header(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text header_name, bool emit_lines);
-extern batt_m_codegen_EmitResult batt_m_codegen_emit_module_header(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, int64_t mod_idx, bool emit_lines);
-extern batt_m_codegen_EmitResult batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, int64_t mod_idx, bool emit_lines);
+extern batt_m_codegen_EmitResult batt_m_codegen_emit_module_header(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, batt_m_batt_lang__checker_ModuleId mod_idx, bool emit_lines);
+extern batt_m_codegen_EmitResult batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, batt_m_batt_lang__checker_ModuleId mod_idx, bool emit_lines);
 extern batt_m_codegen_EmitResult batt_m_codegen_emit_main_source(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, bool emit_lines);
 extern batt_text batt_m_codegen_emit_test_main_source(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, bool emit_lines);
 
@@ -42,23 +42,23 @@ static inline batt_text _batt_call_fn_batt_m_codegen_emit_effect_header(batt_are
 #endif
 
 #ifdef BATT_NO_CONTRACTS
-static inline batt_m_codegen_EmitResult _batt_call_fn_batt_m_codegen_emit_module_header(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, int64_t mod_idx, bool emit_lines, const char *, int) {
+static inline batt_m_codegen_EmitResult _batt_call_fn_batt_m_codegen_emit_module_header(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, batt_m_batt_lang__checker_ModuleId mod_idx, bool emit_lines, const char *, int) {
     return batt_m_codegen_emit_module_header(arena, prog, plat_header, mod_idx, emit_lines);
 }
 #else
-static inline batt_m_codegen_EmitResult _batt_call_fn_batt_m_codegen_emit_module_header(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, int64_t mod_idx, bool emit_lines, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((mod_idx >= INT64_C(0)) && (mod_idx < (int64_t)prog.modules->len)), "requires failed: emit_module_header", _batt_file, _batt_line);
+static inline batt_m_codegen_EmitResult _batt_call_fn_batt_m_codegen_emit_module_header(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, batt_m_batt_lang__checker_ModuleId mod_idx, bool emit_lines, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(batt_m_batt_lang__checker_Modules_has(arena, &prog.modules, mod_idx), "requires failed: emit_module_header", _batt_file, _batt_line);
     return batt_m_codegen_emit_module_header(arena, prog, plat_header, mod_idx, emit_lines);
 }
 #endif
 
 #ifdef BATT_NO_CONTRACTS
-static inline batt_m_codegen_EmitResult _batt_call_fn_batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, int64_t mod_idx, bool emit_lines, const char *, int) {
+static inline batt_m_codegen_EmitResult _batt_call_fn_batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, batt_m_batt_lang__checker_ModuleId mod_idx, bool emit_lines, const char *, int) {
     return batt_m_codegen_emit_module_source(arena, prog, plat_header, mod_idx, emit_lines);
 }
 #else
-static inline batt_m_codegen_EmitResult _batt_call_fn_batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, int64_t mod_idx, bool emit_lines, const char *_batt_file, int _batt_line) {
-    _BATT_CONTRACT_AT(((mod_idx >= INT64_C(0)) && (mod_idx < (int64_t)prog.modules->len)), "requires failed: emit_module_source", _batt_file, _batt_line);
+static inline batt_m_codegen_EmitResult _batt_call_fn_batt_m_codegen_emit_module_source(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, batt_text plat_header, batt_m_batt_lang__checker_ModuleId mod_idx, bool emit_lines, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(batt_m_batt_lang__checker_Modules_has(arena, &prog.modules, mod_idx), "requires failed: emit_module_source", _batt_file, _batt_line);
     return batt_m_codegen_emit_module_source(arena, prog, plat_header, mod_idx, emit_lines);
 }
 #endif

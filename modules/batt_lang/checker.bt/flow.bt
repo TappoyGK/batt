@@ -266,11 +266,11 @@ fn av_set_path(av: AEntry[], path: text[], nv: AEntry[]) -> AEntry[] {
 fn Checker.type_at_path(t: Type, path: text[]) -> Type {
     let mut cur: Type = t
     for seg in path {
-        if seg.eq("*") || cur.is_ptr || cur.is_slice || cur.type_id < 0 {
+        if seg.eq("*") || cur.is_ptr || cur.is_slice || cur.type_id.is_none() {
             return cur
         }
-        let u: i64 = underlying_id(self->types[0:self->type_cnt], cur.type_id)
-        let nt: NamedType = self->types[u]
+        let u: TypeId = underlying_id(self->types, cur.type_id)
+        let nt: NamedType = *self->types.at(u)
         if nt.kind == TypeKind.Struct {
             let fidx = find_field(nt, seg) else { return cur }
             cur = nt.fields[fidx].typ
@@ -295,7 +295,7 @@ fn Checker.av_strip(av: AEntry[], t: Type) -> AEntry[] {
             continue
         }
         let pt: Type = self->type_at_path(t, e.path)
-        if type_contains_mut_ref(self->types[0:self->type_cnt], pt) {
+        if type_contains_mut_ref(self->types, pt) {
             out = av_add(out, e.path, e.prov)
         }
     }
@@ -306,14 +306,14 @@ fn Checker.av_strip(av: AEntry[], t: Type) -> AEntry[] {
 // a mutable reference. A value cannot contain itself (check_value_cycles), so the
 // recursion ends without a depth limit.
 fn Checker.av_expand(t: Type, prov: i64[], prefix: text[]) -> AEntry[] {
-    if !type_contains_mut_ref(self->types[0:self->type_cnt], t) {
+    if !type_contains_mut_ref(self->types, t) {
         return no_av()
     }
-    if t.is_ptr || t.is_slice || t.type_id < 0 {
+    if t.is_ptr || t.is_slice || t.type_id.is_none() {
         return new [AEntry { path: prefix, prov: prov }]
     }
-    let u: i64 = underlying_id(self->types[0:self->type_cnt], t.type_id)
-    let nt: NamedType = self->types[u]
+    let u: TypeId = underlying_id(self->types, t.type_id)
+    let nt: NamedType = *self->types.at(u)
     let mut out: AEntry[] = new []
     if nt.kind == TypeKind.Struct {
         for f in nt.fields {
@@ -409,8 +409,8 @@ fn Checker.#an_pass(prov: i64[], self_call: bool, target: i64) {
 
 // Whether a call to function 'fid' is a direct recursion of the analysed body. An
 // anonymous function is a body of its own.
-fn Checker.an_is_self_call(fid: i64) -> bool {
-    return self->an_on && !self->in_anon_fn && fid >= 0 && fid == self->cur_func_id
+fn Checker.an_is_self_call(fid: FuncId) -> bool {
+    return self->an_on && !self->in_anon_fn && !fid.is_none() && fid.eq(self->cur_func_id)
 }
 
 // Carries 'used' from each position back to what the body passes to it when calling
@@ -485,7 +485,7 @@ fn Checker.#an_alloc(pos: diag.Pos, inner: AEntry[]) -> AEntry[] {
     let id: i64 = self->#an_region(pos)
     let t: Type = self->an_sites[id - self->an_origin_cnt].typ
     let mut kept: i64[] = av_all(inner)
-    if t.type_id >= 0 {
+    if !t.type_id.is_none() {
         kept = av_all(self->av_strip(inner, t))
     }
     if !kept.is_empty() {
@@ -601,9 +601,9 @@ fn unreachable_state() -> AState {
 }
 
 // Sets the abstract value of a local variable.
-fn Checker.#an_set_var(vi: i64, av: AEntry[]) {
-    let v: VarInfo = self->vars[vi]
-    self->vars[vi] = VarInfo {
+fn Checker.#an_set_var(vi: VarId, av: AEntry[]) {
+    let v: VarInfo = *self->var_at(vi)
+    self->vars[vi.index] = VarInfo {
         name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param, ro_view: v.ro_view,
         decl_depth: v.decl_depth, val_depth: v.val_depth, write_depth: v.write_depth,
         scope_level: v.scope_level, av: av,
@@ -616,7 +616,7 @@ fn Checker.#an_bind(name: text, av: AEntry[]) {
         return
     }
     if let vi = self->lookup_var(name) {
-        self->#an_set_var(vi, self->av_strip(av, self->vars[vi].typ))
+        self->#an_set_var(vi, self->av_strip(av, self->var_at(vi)->typ))
     }
 }
 
@@ -691,7 +691,7 @@ fn Checker.#an_eval_base(e: ast.Expr*) -> AEntry[] {
     match *e {
         ast.Expr.Ident(id) => {
             if let vi = self->lookup_var(id.name) {
-                return self->vars[vi].av
+                return self->var_at(vi)->av
             }
             return no_av()
         }
@@ -813,8 +813,8 @@ fn Checker.an_ret_type() -> Type {
     if self->in_anon_fn {
         return self->anon_sig.return_type
     }
-    if self->cur_func_id >= 0 {
-        return self->funcs[self->cur_func_id].sig.return_type
+    if !self->cur_func_id.is_none() {
+        return self->funcs.at(self->cur_func_id)->sig.return_type
     }
     return void_type()
 }
@@ -826,7 +826,7 @@ fn Checker.#an_assign(s: ast.AssignStmt, t: Type) {
     match s.target {
         ast.AssignTarget.Var(names) => {
             let vi = self->lookup_var(names[0]) else { return }
-            let v: VarInfo = self->vars[vi]
+            let v: VarInfo = *self->var_at(vi)
             self->#an_set_var(vi, av_set_path(v.av, names[1:], nv))
         }
         ast.AssignTarget.Deref(e) => {
@@ -834,7 +834,7 @@ fn Checker.#an_assign(s: ast.AssignStmt, t: Type) {
         }
         ast.AssignTarget.Index(ix) => {
             let vi = self->lookup_var(ix.name) else { return }
-            self->#an_store(av_ref(self->vars[vi].av), val)
+            self->#an_store(av_ref(self->var_at(vi)->av), val)
         }
         ast.AssignTarget.PtrField(pf) => {
             let mut base: AEntry[] = no_av()
@@ -843,7 +843,7 @@ fn Checker.#an_assign(s: ast.AssignStmt, t: Type) {
                     base = new [AEntry { path: new [], prov: prov_one(self->an_self_origin) }]
                 }
             } else if let vi = self->lookup_var(pf.ptr_name) {
-                base = self->vars[vi].av
+                base = self->var_at(vi)->av
             }
             let target: i64[] = av_ref(base)
             match pf.index {
@@ -897,7 +897,7 @@ fn Checker.#an_report(names: text[], poss: diag.Pos[], is_value: bool[], self_na
         if i != self->an_self_origin {
             name = names[i]
         }
-        let this_case: ACase = ACase { binds: self->modules[self->cur_mod_idx].mod_ast.type_binds, used: self->an_used[i] }
+        let this_case: ACase = ACase { binds: self->mod_head(self->cur_mod_idx)->mod_ast.type_binds, used: self->an_used[i] }
         self->#an_note_generic(AHash { pos: pos, is_self: i == self->an_self_origin, name: name, msg: msg, recur: recur, cases: new [this_case] })
     }
 }

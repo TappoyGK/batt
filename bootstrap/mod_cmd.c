@@ -641,16 +641,15 @@ static int64_t batt_m_cmd_fn_emit_loaded_app(batt_arena *arena, batt_cli_Cli *cl
         return INT64_C(1);
     }
     {
-        batt_slice_m_batt_lang__checker_ModuleInfo _batt_it_8 = prog.modules;
+        batt_slice_m_batt_lang__checker_ModuleInfo _batt_it_8 = prog.modules.list;
         for (size_t _batt_i_8 = 0; _batt_i_8 < _batt_it_8->len; _batt_i_8++) {
-            int64_t mi = (int64_t)_batt_i_8;
             batt_m_batt_lang__checker_ModuleInfo pm = _batt_it_8->ptr[_batt_i_8];
             batt_m_batt_lang__loader_Home _batt_m_9 = pm.mod_ast.home;
             if (_batt_m_9.tag != batt_m_batt_lang__loader_Home_tag_Own) {
                 continue;
             }
             batt_text mod_h_file = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("mod_"), pm.name, BATT_TEXT(".h") }, 3);
-            batt_m_codegen_EmitResult _batt_m_10 = _batt_call_fn_batt_m_codegen_emit_module_header(arena, prog, plat_hdr_name, mi, false, __FILE__, __LINE__);
+            batt_m_codegen_EmitResult _batt_m_10 = _batt_call_fn_batt_m_codegen_emit_module_header(arena, prog, plat_hdr_name, pm.id, false, __FILE__, __LINE__);
             if (_batt_m_10.tag != batt_m_codegen_EmitResult_tag_Ok) {
                 batt_m_util__diag_Diag d = _batt_m_10.data.Err;
                 batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
@@ -663,7 +662,7 @@ static int64_t batt_m_cmd_fn_emit_loaded_app(batt_arena *arena, batt_cli_Cli *cl
                 return INT64_C(1);
             }
             batt_text mod_c_file = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("mod_"), pm.name, BATT_TEXT(".c") }, 3);
-            batt_m_codegen_EmitResult _batt_m_12 = _batt_call_fn_batt_m_codegen_emit_module_source(arena, prog, plat_hdr_name, mi, false, __FILE__, __LINE__);
+            batt_m_codegen_EmitResult _batt_m_12 = _batt_call_fn_batt_m_codegen_emit_module_source(arena, prog, plat_hdr_name, pm.id, false, __FILE__, __LINE__);
             if (_batt_m_12.tag != batt_m_codegen_EmitResult_tag_Ok) {
                 batt_m_util__diag_Diag d = _batt_m_12.data.Err;
                 batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
