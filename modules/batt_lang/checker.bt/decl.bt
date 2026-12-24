@@ -61,6 +61,8 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
     let nt_empty: NamedType = dummy_named_type()
     if self->cur_mod_idx >= 0 {
         let mi: ModuleHead = self->modules[self->cur_mod_idx]
+        self->#check_not_a_type_param(pos, name)
+        if self->has_err { return none }
         if let _ = self->module_names[self->cur_mod_idx].all_types.get(name) {
             self->#fail(pos, "duplicate type declaration '#{name}' in module '#{mi.name}'")
             return none
@@ -996,10 +998,22 @@ fn Checker.find_pub_func(mi: i64, recv_type: text, name: text) -> i64 or none {
     return fid
 }
 
-// A function does not have the name of a type of its module or main file.
-fn Checker.#check_not_a_type(pos: diag.Pos, name: text) {
+fn Checker.#check_not_a_type_param(pos: diag.Pos, name: text) {
+    for tp in self->modules[self->cur_mod_idx].mod_ast.header.type_params {
+        if tp.name.eq(name) {
+            self->#fail(pos, "'#{name}' is already declared as a type parameter")
+            return
+        }
+    }
+}
+
+// A function does not have the name of a type or a type parameter of its module, or of
+// a type of the main file.
+fn Checker.#check_func_name(pos: diag.Pos, name: text) {
     let mut same: bool = false
     if self->cur_mod_idx >= 0 {
+        self->#check_not_a_type_param(pos, name)
+        if self->has_err { return }
         if let _ = self->module_names[self->cur_mod_idx].all_types.get(name) { same = true }
     } else if let _ = self->find_main_type(name) {
         same = true
@@ -1227,7 +1241,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 self->#fail(fsd.pos, "duplicate function '#{fsd.name}' in header of module '#{mod_ast.name}'")
                 return
             }
-            self->#check_not_a_type(fsd.pos, fsd.name)
+            self->#check_func_name(fsd.pos, fsd.name)
             if self->has_err { return }
             cname = "batt_m_#{mod_ast.name}_#{fsd.name}"
         }
@@ -1350,7 +1364,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                         self->#fail(fd.pos, "duplicate function '#{fd.name}' in module '#{mod_ast.name}'")
                         return
                     }
-                    self->#check_not_a_type(fd.pos, fd.name)
+                    self->#check_func_name(fd.pos, fd.name)
                     if self->has_err { return }
                     cname = "batt_m_#{mod_ast.name}_fn_#{fd.name}"
                 }
@@ -1560,7 +1574,7 @@ fn Checker.#check_source(sf: ast.SourceFile) {
                 self->#fail(fd.pos, "duplicate function '#{fd.name}'")
                 return
             }
-            self->#check_not_a_type(fd.pos, fd.name)
+            self->#check_func_name(fd.pos, fd.name)
             if self->has_err { return }
             if let eidx = self->find_entry(fd.name) {
                 entry_idx = eidx
