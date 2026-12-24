@@ -53,6 +53,8 @@ struct Emitter {
     header_name: text, // the header being written, "" for a source file
     in_arena_fn: bool,
     in_anon_fn: bool,
+    // In the contracts of a declaration, where the variables of the body are not visible
+    in_contract: bool,
     // Set between two parts of a chain (#emit_chain): the code of the inner one, in
     // chain_place when the outer one works on a place, and else in chain_code.
     has_chain_code: bool,
@@ -64,6 +66,12 @@ struct Emitter {
     var_cnt: i64,
     scope_level: i64,
     renames: RenameEntry[],
+    // The first param_cnt of vars are the parameters of the function.
+    param_cnt: i64,
+    // The names of the parameters of the declaration, when in_contract
+    contract_params: text[],
+    // The parameters that a contract uses where the body has a variable of the same name
+    hidden_params: mut i64[],
     match_seq: i64,
     new_helpers: mut HelperEntry[],
     keep_helpers: mut HelperEntry[],
@@ -193,6 +201,56 @@ fn Emitter.lookup_var(name: text) -> i64 or none
         i = i - 1
     }
     return none
+}
+
+// The variable that a name in the source stands for.
+fn Emitter.#find_source_var(name: text) -> EmittedExpr or none {
+    if !self->in_contract {
+        let vi = self->lookup_var(name) else { return none }
+        return eexpr(c_name(name), self->vars[vi].typ)
+    }
+    let mut is_param: bool = false
+    for p in self->contract_params {
+        if p.eq(name) { is_param = true }
+    }
+    if !is_param { return none }
+    let own_name: text = self->lookup_rename(name)
+    for i, v in self->vars[0:self->param_cnt] {
+        if v.name.eq(own_name) {
+            let nearest: i64 = self->lookup_var(own_name) or i
+            if nearest == i {
+                return eexpr(c_name(own_name), v.typ)
+            }
+            self->#add_hidden_param(i)
+            return eexpr("_batt_param_#{own_name}", v.typ)
+        }
+    }
+    return none
+}
+
+fn Emitter.#add_hidden_param(i: i64) {
+    if contains_i64(self->hidden_params, i) { return }
+    if self->hidden_params.len() == self->hidden_params.cap() {
+        let next: mut i64[] = new [; self->hidden_params.cap() * 2]
+        for prev in self->hidden_params {
+            next.#push(prev)
+        }
+        self->hidden_params = next
+    }
+    self->hidden_params.#push(i)
+}
+
+// Keeps the hidden parameters under a name that the body cannot use.
+fn Emitter.emit_hidden_params(#b: mut sb.StrBuf*, indent: text) {
+    if self->hidden_params.is_empty() { return }
+    b->#push_line("#ifndef BATT_NO_CONTRACTS")
+    for i in self->hidden_params {
+        let v: ScopeVar = self->vars[i]
+        b->#push_text(indent)
+        push_param_decl(#b, c_resolved_type(self->prog.types, v.typ), "_batt_param_#{v.name}")
+        b->#push_line(" = #{c_name(v.name)};")
+    }
+    b->#push_line("#endif")
 }
 
 fn Emitter.lookup_rename(name: text) -> text {
@@ -1824,24 +1882,32 @@ fn Emitter.#emit_contract_list(#b: mut sb.StrBuf*, contracts: ast.ContractClause
 fn Emitter.#emit_func_contracts(#b: mut sb.StrBuf*, fi: checker.FuncInfo, want_ensures: bool, at_call_site: bool, indent: text) {
     if fi.entry_idx >= 0 {
         let ed: ast.EntryDecl = self->prog.entries[fi.entry_idx].decl
-        self->renames = build_renames(ed.sig, fi.decl.sig)
-        self->#emit_contract_list(#b, ed.contracts, want_ensures, at_call_site, fi.name, indent)
-        let empty: RenameEntry[] = new []
-        self->renames = empty
+        self->#emit_decl_contracts(#b, fi, ed.sig, ed.contracts, want_ensures, at_call_site, indent)
     }
-    if fi.has_header_decl {
-        self->renames = build_renames(fi.header_decl.sig, fi.decl.sig)
+    if fi.has_header_decl && has_contract_kind(fi.header_decl.contracts, want_ensures) {
         // The modules it names are those of the header, not of the source file
         let saved_uses: UseMapEntry[] = self->cur_uses
-        if self->cur_mod_idx >= 0 && has_contract_kind(fi.header_decl.contracts, want_ensures) {
+        if self->cur_mod_idx >= 0 {
             self->#set_uses(self->prog.modules[self->cur_mod_idx].mod_ast.header.uses)
         }
-        self->#emit_contract_list(#b, fi.header_decl.contracts, want_ensures, at_call_site, fi.name, indent)
+        self->#emit_decl_contracts(#b, fi, fi.header_decl.sig, fi.header_decl.contracts, want_ensures, at_call_site, indent)
         self->cur_uses = saved_uses
-        let empty: RenameEntry[] = new []
-        self->renames = empty
     }
-    self->#emit_contract_list(#b, fi.decl.contracts, want_ensures, at_call_site, fi.name, indent)
+    self->#emit_decl_contracts(#b, fi, fi.decl.sig, fi.decl.contracts, want_ensures, at_call_site, indent)
+}
+
+// The contracts of one declaration of the function, whose signature there is 'sig'.
+fn Emitter.#emit_decl_contracts(#b: mut sb.StrBuf*, fi: checker.FuncInfo, sig: ast.Signature, contracts: ast.ContractClause[], want_ensures: bool, at_call_site: bool, indent: text) {
+    if !has_contract_kind(contracts, want_ensures) { return }
+    let params: mut text[] = new [; sig.effect_params.len() + sig.pure_params.len()]
+    for p in sig.effect_params { params.#push(p.name) }
+    for p in sig.pure_params { params.#push(p.name) }
+    self->contract_params = params
+    self->in_contract = true
+    self->renames = build_renames(sig, fi.decl.sig)
+    self->#emit_contract_list(#b, contracts, want_ensures, at_call_site, fi.name, indent)
+    self->renames = new []
+    self->in_contract = false
 }
 
 fn Emitter.#setup_param_scope(ast_sig: ast.Signature, sig: checker.ResolvedSig) {
@@ -1859,6 +1925,7 @@ fn Emitter.#setup_param_scope(ast_sig: ast.Signature, sig: checker.ResolvedSig) 
             self->#add_var(p.name, sig.pure_params[j])
         }
     }
+    self->param_cnt = self->var_cnt
 }
 
 fn Emitter.#set_func_context(fi: checker.FuncInfo) {

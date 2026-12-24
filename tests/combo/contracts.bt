@@ -202,6 +202,54 @@ fn add_header_uses(repo: cases.Repo, #out: mut case_list.List*) {
     }
 }
 
+// "`ensures` の式ではその宣言の仮引数に加え、…`result`…を参照できる": a variable of the
+// body is not visible in a contract, whatever its name.
+fn add_local_names(repo: cases.Repo, #out: mut case_list.List*) {
+    let ok: text = "fn ok(n: i64) -> bool"
+    let ok_body: text = " { return n > 0 }\n"
+    let run: text = "let mut n: i64 = 5\n    if bad { n = -10 }\n    return $F(n).to_text()"
+    let last: text = "\n    return 0"
+
+    // A function called in the contract, then a parameter
+    for body in new ["let ok: i64 = n\n    return ok", "let ok = fn(n: i64) -> bool { return n < 0 }\n    if ok(n) { return n }\n    return n", "if n != 0 {\n        let n: i64 = 6\n        return n\n    }#{last}", "for _, n in new [6] {\n        return n\n    }#{last}", "let xs: i64[] = new [6]\n    if let n = xs.first() {\n        return n\n    }#{last}"] {
+        let mut label: text = "function:value"
+        let mut cond: text = "ok(result)"
+        let mut want: text = "5"
+        if body.starts_with("let ok: ") { label = "function:let" }
+        if !body.contains("ok") {
+            label = "param:let"
+            if body.starts_with("for") { label = "param:for" } else if body.contains("if let") { label = "param:if_let" }
+            cond = "result == n + 1"
+            want = "6"
+        }
+        let name: text = "combo:contracts:local_names:#{label}"
+        let clause: text = "    ensures #{cond}\n"
+        out->#push(cases.prints_or_traps("#{name}:main", repo.program("#{ok}#{ok_body}fn f(n: i64) -> i64\n#{clause}{\n    #{body}\n}\n", cases.fill(run, "$F", "f")), want, "ensures failed: f"))
+        let header: cases.File = cases.File { path: "m.h.bt", content: "#{ok}\nfn f(n: i64) -> i64\n#{clause}" }
+        let source: cases.File = cases.File { path: "m.bt", content: "impl #{ok}#{ok_body}impl fn f(n: i64) -> i64 {\n    #{body}\n}\n" }
+        out->#push(cases.prints_or_traps("#{name}:header", with_files(repo.program("use m\n", cases.fill(run, "$F", "m.f")), new [header, source]), want, "ensures failed: f"))
+    }
+
+    // The definition names its parameter in another way
+    let m: cases.File = cases.File { path: "m.h.bt", content: "#{ok}\n" }
+    let m_impl: cases.File = cases.File { path: "m.bt", content: "impl #{ok}#{ok_body}" }
+    let renamed: cases.File = cases.File { path: "k.h.bt", content: "fn f(n: i64) -> i64\n    ensures result == n + 1\n" }
+    let renamed_impl: cases.File = cases.File { path: "k.bt", content: "impl fn f(x: i64) -> i64 {\n    for _, x in new [6] {\n        let n: i64 = x\n        return n\n    }#{last}\n}\n" }
+    out->#push(cases.prints_or_traps("combo:contracts:local_names:param:renamed", with_files(repo.program("use k\n", cases.fill(run, "$F", "k.f")), new [renamed, renamed_impl]), "6", "ensures failed: f"))
+
+    // A module named in the contract
+    for clause in new ["requires m.ok(n)", "ensures m.ok(result)"] {
+        let kind: text = clause[0:clause.index_of(" ") or 0]
+        let header: cases.File = cases.File { path: "k.h.bt", content: "use m\nfn f(n: i64) -> i64\n    #{clause}\n" }
+        for def in new ["impl fn f(m: i64) -> i64 { return m }\n", "impl fn f(n: i64) -> i64 {\n    let m: i64 = n\n    return m\n}\n"] {
+            let mut label: text = "let"
+            if def.contains("f(m") { label = "param" }
+            let source: cases.File = cases.File { path: "k.bt", content: def }
+            out->#push(cases.prints_or_traps("combo:contracts:local_names:module:#{label}:#{kind}", with_files(repo.program("use k\n", cases.fill(run, "$F", "k.f")), new [m, m_impl, header, source]), "5", "#{kind} failed: f"))
+        }
+    }
+}
+
 fn with_files(files: cases.File[], more: cases.File[]) -> cases.File[] {
     let all: mut cases.File[] = new [; files.len() + more.len()]
     for f in files { all.#push(f) }
@@ -221,4 +269,5 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
     add_function_values(repo, #out)
     add_on_definitions(repo, #out)
     add_header_uses(repo, #out)
+    add_local_names(repo, #out)
 }

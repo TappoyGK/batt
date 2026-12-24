@@ -386,9 +386,9 @@ fn Emitter.#emit_or(lr: EmittedExpr, rr: EmittedExpr, rhs_pre: text) -> EmittedE
 fn Emitter.#emit_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: checker.Type) -> EmittedExpr {
     match *expr {
         ast.Expr.Ident(e) => {
-            let name: text = self->lookup_rename(e.name)
-            if let vi = self->lookup_var(name) {
-                return eexpr(c_name(name), self->vars[vi].typ)
+            let name: text = e.name
+            if let v = self->#find_source_var(name) {
+                return v
             }
             if let fid = self->find_cur_func(name) {
                 let sym: text = self->#emit_fnval_ref(fid)
@@ -941,6 +941,7 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
 
     let saved_vars: mut ScopeVar[] = self->vars
     let saved_var_cnt: i64 = self->var_cnt
+    let saved_param_cnt: i64 = self->param_cnt
     let saved_scope_level: i64 = self->scope_level
     let saved_ret_type: checker.Type = self->cur_ret_type
     let saved_ret_opt: bool = self->cur_ret_can_be_none
@@ -976,6 +977,7 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
 
     self->vars = saved_vars
     self->var_cnt = saved_var_cnt
+    self->param_cnt = saved_param_cnt
     self->scope_level = saved_scope_level
     self->cur_ret_type = saved_ret_type
     self->cur_ret_can_be_none = saved_ret_opt
@@ -1121,7 +1123,7 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
         match *e.x {
             ast.Expr.Ident(id) => {
                 let mut is_var: bool = false
-                if let _ = self->lookup_var(id.name) {
+                if let _ = self->#find_source_var(id.name) {
                     is_var = true
                 }
                 if !is_var {
@@ -1267,9 +1269,8 @@ fn Emitter.#emit_fn_value_call(call: ast.CallExpr, callee_code: text, callee_t: 
 fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
     match *call.callee {
         ast.Expr.Ident(id) => {
-            let name: text = self->lookup_rename(id.name)
-            if let vi = self->lookup_var(name) {
-                return self->#emit_fn_value_call(call, c_name(name), self->vars[vi].typ)
+            if let v = self->#find_source_var(id.name) {
+                return self->#emit_fn_value_call(call, v.code, v.typ)
             }
             let fid: i64 = self->find_cur_func(id.name) or 0
             return self->#emit_func_call(call, fid)
@@ -1279,7 +1280,7 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                 match *sel.x {
                     ast.Expr.Ident(id) => {
                         let mut is_var: bool = false
-                        if let _ = self->lookup_var(id.name) {
+                        if let _ = self->#find_source_var(id.name) {
                             is_var = true
                         }
                         if !is_var {

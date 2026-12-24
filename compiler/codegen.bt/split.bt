@@ -37,6 +37,9 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         var_cnt: 0,
         scope_level: 0,
         renames: empty_r,
+        param_cnt: 0,
+        contract_params: new [],
+        hidden_params: new [; 4],
         match_seq: 0,
         in_arena_fn: false,
         new_helpers: new [; 32],
@@ -49,6 +52,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         embed_helpers: new i64_list.make(),
         embed_bytes_helpers: new i64_list.make(),
         in_anon_fn: false,
+        in_contract: false,
         anon_fn_seq: 0,
         anon_fns: sb.with_cap(256),
         fnval_thunks: new i64_list.make(),
@@ -223,6 +227,7 @@ fn Emitter.#emit_func_def(#b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
 
+    self->hidden_params = new [; 4]
     let body_b: mut sb.StrBuf* = sb.with_cap(512)
     if fi.is_entry {
         self->emit_param_refinements(#body_b, fi.decl.sig, fi.sig, false, "    ")
@@ -240,7 +245,9 @@ fn Emitter.#emit_func_def(#b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
             self->emit_arena_leave(#body_b, "    ")
         }
     }
-    let body_str: text = body_b->to_text()
+    let head_b: mut sb.StrBuf* = sb.make()
+    self->emit_hidden_params(#head_b, "    ")
+    let body_str: text = "#{head_b->to_text()}#{body_b->to_text()}"
 
     let use_arena: bool = uses_c_ident(body_str, "arena")
     let use_self: bool = fi.recv_type_id >= 0 && uses_c_ident(body_str, "self")
