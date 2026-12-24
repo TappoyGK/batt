@@ -104,3 +104,45 @@ fn run_check(c: CheckInt, x: i64) {
 test "fnshape: assert via fn value" {
     run_check(check_pos, 5)
 }
+
+fnshape Step(n: i64) -> i64
+
+struct Choice {
+    step: Step,
+    asked: i64,
+}
+
+fn inc(n: i64) -> i64 { return n + 1 }
+
+fn double(n: i64) -> i64 { return n * 2 }
+
+fn apply(f: Step, n: i64) -> i64 { return f(n) }
+
+fn chosen(twice: bool) -> Step {
+    if twice { return double }
+    return inc
+}
+
+fn Choice.#ask() -> Step {
+    self->asked = self->asked + 1
+    return self->step
+}
+
+test "fnshape: the function is the one chosen at run time, and is looked for once" {
+    let mut out: text = ""
+    for i in 0..<2 {
+        let f: Step = chosen(i == 1)
+        let c: mut Choice* = new Choice { step: f, asked: 0 }
+        out = "#{out}#{apply(f, 3)} #{apply(chosen(i == 1), 3)} #{chosen(i == 1)(3)} #{c->#ask()(3)} #{c->asked};"
+    }
+    assert out.eq("4 4 4 4 1;6 6 6 6 1;"), out
+}
+
+test "fnshape: a variable hides the function of the same name" {
+    let before: i64 = inc(3)
+    let inc: Step = double
+    let g: Step = plus_ten
+    assert "#{before} #{inc(3)} #{g(3)}".eq("4 6 13")
+}
+
+fn plus_ten(n: i64) -> i64 { return n + 10 }

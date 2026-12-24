@@ -45,6 +45,7 @@ struct batt_m_batt_lang__parser_Parser {
     int64_t deepest;
     int64_t else_if_units;
     int64_t anon_fn_cnt;
+    int64_t call_cnt;
     bool has_err;
     batt_m_util__diag_Diag err;
 };
@@ -143,6 +144,7 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
 static batt_m_batt_lang__ast_CallArg batt_m_batt_lang__parser_Parser_parse_call_arg(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 static batt_slice_m_batt_lang__ast_CallArg batt_m_batt_lang__parser_Parser_parse_call_arg_list(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_arguments(batt_arena *arena, batt_m_batt_lang__parser_Parser *self, const batt_m_batt_lang__ast_Expr *callee);
+static const batt_m_batt_lang__ast_Block * batt_m_batt_lang__parser_Parser_parse_body(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 static const batt_m_batt_lang__ast_Block * batt_m_batt_lang__parser_Parser_parse_block(batt_arena *arena, batt_m_batt_lang__parser_Parser *self);
 static bool batt_m_batt_lang__parser_Parser_is_ptr_field_assign_target(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self);
 static bool batt_m_batt_lang__parser_Parser_is_index_assign_target(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self);
@@ -298,6 +300,7 @@ static batt_m_batt_lang__parser_Parser batt_m_batt_lang__parser_fn_make_parser(b
             .deepest = INT64_C(0),
             .else_if_units = INT64_C(0),
             .anon_fn_cnt = INT64_C(0),
+            .call_cnt = INT64_C(0),
             .has_err = false,
             .err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0), __FILE__, __LINE__), BATT_TEXT("")),
         };
@@ -1319,7 +1322,7 @@ static batt_m_batt_lang__ast_FuncDecl batt_m_batt_lang__parser_Parser_parse_func
         };
     }
     batt_m_batt_lang__parser_Parser_skip_optional_newline(arena, self);
-    const batt_m_batt_lang__ast_Block *body = batt_m_batt_lang__parser_Parser_parse_block(arena, self);
+    const batt_m_batt_lang__ast_Block *body = batt_m_batt_lang__parser_Parser_parse_body(arena, self);
     return (batt_m_batt_lang__ast_FuncDecl){
         .pos = start_pos,
         .is_impl = is_impl,
@@ -1515,7 +1518,7 @@ static batt_m_batt_lang__ast_TestDecl batt_m_batt_lang__parser_Parser_parse_test
         expect_msg = expect_tok.lit;
     }
     batt_m_batt_lang__parser_Parser_skip_optional_newline(arena, self);
-    const batt_m_batt_lang__ast_Block *body = batt_m_batt_lang__parser_Parser_parse_block(arena, self);
+    const batt_m_batt_lang__ast_Block *body = batt_m_batt_lang__parser_Parser_parse_body(arena, self);
     return (batt_m_batt_lang__ast_TestDecl){
         .pos = tok.pos,
         .kind = kind,
@@ -2182,7 +2185,7 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
         bool prev = self->no_struct_lit;
         self->no_struct_lit = false;
         batt_m_batt_lang__ast_Signature sig = batt_m_batt_lang__parser_Parser_parse_signature(arena, self);
-        const batt_m_batt_lang__ast_Block *body = batt_m_batt_lang__parser_Parser_parse_block(arena, self);
+        const batt_m_batt_lang__ast_Block *body = batt_m_batt_lang__parser_Parser_parse_body(arena, self);
         self->no_struct_lit = prev;
         self->anon_fn_cnt = batt_add_i64(self->anon_fn_cnt, INT64_C(1));
         return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){
@@ -2291,11 +2294,13 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
         }
     }
     batt_m_batt_lang__parser_Parser_skip(arena, self, batt_m_batt_lang__token_Kind_RParen);
+    self->call_cnt = batt_add_i64(self->call_cnt, INT64_C(1));
     return _batt_new_m_batt_lang__ast_Expr(arena, (batt_m_batt_lang__ast_Expr){
         .tag = batt_m_batt_lang__ast_Expr_tag_Call,
         .data = {
             .Call = (batt_m_batt_lang__ast_CallExpr){
                 .pos = lp.pos,
+                .number = batt_sub_i64(self->call_cnt, INT64_C(1)),
                 .callee = callee,
                 .has_semi = has_semi,
                 .effect_args = effect_args,
@@ -2303,6 +2308,14 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__parser_Parser_parse_
             },
         },
     });
+}
+
+static const batt_m_batt_lang__ast_Block * batt_m_batt_lang__parser_Parser_parse_body(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
+    int64_t outer = self->call_cnt;
+    self->call_cnt = INT64_C(0);
+    const batt_m_batt_lang__ast_Block *body = batt_m_batt_lang__parser_Parser_parse_block(arena, self);
+    self->call_cnt = outer;
+    return body;
 }
 
 static const batt_m_batt_lang__ast_Block * batt_m_batt_lang__parser_Parser_parse_block(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {

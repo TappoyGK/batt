@@ -19,6 +19,7 @@ struct Recorder {
     blocks: mut block_list.ChunkChain*,
     locals: mut local_list.ChunkChain*,
     anon_fns: mut anon_list.ChunkChain*,
+    calls: mut ExprId[], // by the number of the ast.CallExpr
     var_locals: mut LocalId[], // same index as vars; not for the parameters
 }
 
@@ -32,6 +33,7 @@ fn make_recorder(is_body: bool, params: ParamId[]) -> mut Recorder* {
         blocks: new block_list.make(),
         locals: new local_list.make(),
         anon_fns: new anon_list.make(),
+        calls: new [; 16],
         var_locals: new [; 16],
     }
 }
@@ -57,6 +59,7 @@ fn Recorder.body(root: BlockId) -> IrBody {
         blocks: self->blocks->to_slice(),
         locals: self->locals->to_slice(),
         anon_fns: self->anon_fns->to_slice(),
+        tree_calls: self->calls,
         root: root,
     }
 }
@@ -98,6 +101,18 @@ fn Recorder.#add_local(at: VarId, name: text, typ: Type) {
     self->var_locals[at.index] = LocalId { index: self->locals->len() - 1 }
 }
 
+fn Recorder.#add_call(number: i64, id: ExprId) {
+    while self->calls.len() <= number {
+        if self->calls.len() == self->calls.cap() {
+            let next: mut ExprId[] = new [; self->calls.cap() * 2]
+            for c in self->calls { next.#push(c) }
+            self->calls = next
+        }
+        self->calls.#push(no_expr())
+    }
+    self->calls[number] = id
+}
+
 // How the IR names the variable 'at', whose VarInfo is v
 fn Recorder.var_node(at: VarId, v: VarInfo*) -> IrNode {
     if v->is_param { return IrNode.Param(self->params[at.index]) }
@@ -108,14 +123,45 @@ fn Recorder.var_node(at: VarId, v: VarInfo*) -> IrNode {
 // with all that is inside of them.
 fn Checker.in_ir(expr: ast.Expr*) -> bool {
     match *expr {
-        ast.Expr.Ident(id) => {
-            if let _ = self->lookup_var(id.name) { return true }
-            return false
-        }
-        ast.Expr.SelfExpr(_) | ast.Expr.Int(_) | ast.Expr.Byte(_) | ast.Expr.Bool(_) | ast.Expr.String(_) | ast.Expr.Embed(_) | ast.Expr.Paren(_) | ast.Expr.Binary(_) | ast.Expr.OrElse(_) => { return true }
+        ast.Expr.Selector(s) => { return self->names_decl(s) }
+        ast.Expr.Ident(_) | ast.Expr.Call(_) | ast.Expr.SelfExpr(_) | ast.Expr.Int(_) | ast.Expr.Byte(_) | ast.Expr.Bool(_) | ast.Expr.String(_) | ast.Expr.Embed(_) | ast.Expr.Paren(_) | ast.Expr.Binary(_) | ast.Expr.OrElse(_) => { return true }
         ast.Expr.Unary(u) => { return u.op != token.Kind.Amp }
         _ => { return false }
     }
+}
+
+// Whether 'm.f', 'E.A' or 'm.E.A' stands for a function or an enum value, and not for a
+// field of a variable.
+fn Checker.names_decl(s: ast.SelectorExpr) -> bool {
+    let mut x: ast.Expr* = s.x
+    if s.arrow { return false }
+    if let ast.Expr.Selector(inner) = *x {
+        if inner.arrow { return false }
+        x = inner.x
+    }
+    let ast.Expr.Ident(id) = *x else { return false }
+    if let _ = self->lookup_var(id.name) { return false }
+    return true
+}
+
+// Which parts of the chain 'expr' (ast.chain_at) the IR has to have: what a call or
+// another expression of the IR is applied to. A part of these that is not in_ir becomes
+// an IrTree. The first one is 'expr' itself.
+fn Checker.recorded_parts(expr: ast.Expr*, n: i64) -> bool[] {
+    let out: mut bool[] = new [; n + 1]
+    let mut e: ast.Expr* = expr
+    let mut on: bool = self->rec->on
+    out.#push(on)
+    for i in 1..=n {
+        if let ast.Expr.Call(_) = *e {
+            on = true
+        } else {
+            on = on && self->in_ir(e)
+        }
+        out.#push(on)
+        e = ast.chain_at(expr, i)
+    }
+    return out
 }
 
 // The result r of 'expr', which was checked without recording it

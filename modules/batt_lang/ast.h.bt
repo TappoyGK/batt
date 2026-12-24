@@ -487,6 +487,7 @@ struct CallArg {
 
 struct CallExpr {
     pos: diag.Pos,
+    number: i64, // from 0 in a function body; one of an anonymous function has its own
     callee: Expr*,
     has_semi: bool,
     effect_args: CallArg[],

@@ -1303,15 +1303,13 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
         }
         ast.Stmt.Call(s) => {
             if let ast.Expr.Call(ce) = *s.expr {
-                self->rec->on = false
                 let cr: ExprRes = self->#check_call(ce)
-                self->rec->on = self->rec->is_body
                 if !self->has_err && cr.is_opt {
                     self->#fail(s.pos, "optional return value ('... or none') cannot be ignored (handle with 'else', '?', 'if let', or 'or')")
                 } else if !self->has_err && !cr.typ.is_void() {
                     self->#fail(s.pos, "return value of type #{type_str(self->types, cr.typ)} cannot be ignored (use 'let _ = ...' to discard)")
                 }
-                self->rec->#add_stmt(s.pos, IrStmtNode.Call(self->#as_tree(s.expr, Expected.Any, cr).ir))
+                self->rec->#add_stmt(s.pos, IrStmtNode.Call(cr.ir))
             } else {
                 self->#fail(s.pos, "call statement expression must be a call")
             }

@@ -6,6 +6,10 @@ use parser
 use token
 
 fn check_app(main_src: text, sources: loader.ModuleSource[]) -> checker.CheckedProgram or none {
+    return check_with(new [], main_src, sources)
+}
+
+fn check_with(effects: loader.LoadedEffect[], main_src: text, sources: loader.ModuleSource[]) -> checker.CheckedProgram or none {
     let root_toml: text = """
         [package]
         name = "test_app"
@@ -45,7 +49,7 @@ fn check_app(main_src: text, sources: loader.ModuleSource[]) -> checker.CheckedP
             return none
         }
     }
-    match checker.check_program(pf, new [], mods, sf, new []) {
+    match checker.check_program(pf, effects, mods, sf, new []) {
         checker.CheckResult.Ok(prog) => { return prog }
         checker.CheckResult.Err(d) => {
             assert false, "check: #{diag.format(d)}"
@@ -165,6 +169,8 @@ fn shown_node(prog: checker.CheckedProgram, exprs: checker.IrExprs, e: checker.I
         checker.IrNode.ValueCall(c) => { return "(call #{shown_expr(prog, exprs, c.callee)}#{shown_args(prog, exprs, c.args)})" }
         checker.IrNode.Method(m) => { return "(method #{func_name(prog, m.func_id)} #{shown_expr(prog, exprs, m.recv)}#{shown_args(prog, exprs, m.args)})" }
         checker.IrNode.Builtin(c) => { return "(builtin #{base_type(prog, *exprs.at(c.recv)).ops[c.op].name} #{shown_expr(prog, exprs, c.recv)}#{shown_args(prog, exprs, c.args)})" }
+        checker.IrNode.EffectOp(c) => { return "(effect #{base_type(prog, *exprs.at(c.recv)).ops[c.op].name} #{shown_expr(prog, exprs, c.recv)}#{shown_args(prog, exprs, c.args)})" }
+        checker.IrNode.Push(p) => { return "(push #{shown_expr(prog, exprs, p.x)} #{shown_expr(prog, exprs, p.value)})" }
         checker.IrNode.SliceOp(s) => { return "(slice #{s.op.inspect()} #{shown_expr(prog, exprs, s.x)})" }
         checker.IrNode.Inspect(i) => { return "(inspect #{shown_expr(prog, exprs, i.x)})" }
     }
@@ -527,11 +533,11 @@ test "typed IR: the statements whose patterns are in the syntax tree have their 
 
         """)
     expect_body(prog, "sum", "", """
-        10 call tree:nothing
+        10 call (method .add param0:mut Log* 1:i64):nothing
         11 match {
           12 return none
         } {
-          13 return (or tree:i64 or none else [tree:i64 or none]:i64 or none):i64 or none
+          13 return (or (.half local0:i64):i64 or none else [(.half (+ local0:i64 1:i64):i64):i64 or none]:i64 or none):i64 or none
         } {
           15 let local2 s = 0:i64
           16 for _, local3 n in local1:i64[] {
@@ -545,7 +551,7 @@ test "typed IR: the statements whose patterns are in the syntax tree have their 
           } else if (> local2:i64 9:i64):bool {
             18 return local2:i64
           } else {
-            18 return tree:i64
+            18 return (builtin to_i64 97:u8):i64
           }
         }
 
@@ -584,7 +590,7 @@ test "typed IR: the body of an anonymous function is apart from the one around i
         """
     let prog = check_app(main, new []) else { return }
     expect_body(prog, "two", "", """
-        5 let local0 a = (+ tree:i64 tree:i64):i64
+        5 let local0 a = (+ (.ap tree:F param0:i64):i64 (.ap tree:F param0:i64):i64):i64
         9 return local0:i64
 
         """)
@@ -616,16 +622,110 @@ test "typed IR: a body of each instance of a module has the types of that instan
     }
     let want: text = """
         2 let local0 ys = param0:i64[]
-        3 if (> tree:i64 0:i64):bool {
+        3 if (> (slice SliceOp.Len local0:i64[]):i64 0:i64):bool {
           3 return 1:i64
         }
         4 return 0:i64
         2 let local0 ys = param0:text[]
-        3 if (> tree:i64 0:i64):bool {
+        3 if (> (slice SliceOp.Len local0:text[]):i64 0:i64):bool {
           3 return 1:i64
         }
         4 return 0:i64
 
         """
     assert seen.eq(want), "got\n#{seen}\nwant\n#{want}"
+}
+
+test "typed IR: each kind of call in a body" {
+    let m = mod_src("m", "enum E { A = 1, B = 2 }\nfn ok(n: i64) -> bool\n", "impl fn ok(n: i64) -> bool { return n > 0 }\n")
+    let main: text = """
+        use m
+        fnshape F(n: i64) -> bool
+        enum T { None, Num(i64) }
+        struct S { f: F, ns: i64[] }
+        fn S.has(n: i64) -> bool { return self->ns.len() > n }
+        fn S.#fill(f: F) { self->f = f }
+        fn ok(n: i64) -> bool { return n > 1 }
+        fn quiet(n: i64) { return }
+        fn calls(n: i64, #s: mut S*, #ns: mut i64[]) -> bool {
+            quiet(n)
+            let a: bool = ok(n)
+            let b: bool = m.ok(n)
+            let ok: F = m.ok
+            let c: bool = ok(n)
+            let d: bool = s->f(n) || s->has(n) || s->ns.is_empty()
+            s->#fill(ok)
+            ns.#push(n)
+            let t: T = T.Num(n)
+            let u: T = T.None
+            let e: m.E = m.E.B
+            return n.to_text().is_empty()
+        }
+
+        """
+    let prog = check_app(main, new [m]) else { return }
+    expect_body(prog, "calls", "", """
+        11 call (.quiet param0:i64):nothing
+        12 let local0 a = (.ok param0:i64):bool
+        13 let local1 b = (m.ok param0:i64):bool
+        14 let local2 ok = &m.ok:F
+        15 let local3 c = (call local2:F param0:i64):bool
+        16 let local4 d = (or (or (call (param1:mut S* ->f):F param0:i64):bool (method .has param1:mut S* param0:i64):bool):bool (slice SliceOp.IsEmpty tree:i64[]):bool):bool
+        17 call (method .fill param1:mut S* local2:F):nothing
+        18 call (push param2:mut i64[] param0:i64):nothing
+        19 let local5 t = (Num param0:i64):T
+        20 let local6 u = None:T
+        21 let local7 e = B:E
+        22 return (builtin is_empty (builtin to_text param0:i64):text):bool
+
+        """)
+}
+
+test "typed IR: the arguments for the effects come first" {
+    let parser.ParseEffectResult.Ok(ef) = parser.parse_effect("cli.effect.bt", "effect Cli\n\nfn Cli~>say(s: text) -> i64\nfn Cli~>quit()\n") else {
+        assert false, "the effect is not parsed"
+        return
+    }
+    let cli: loader.LoadedEffect = loader.LoadedEffect { pkg_name: "cli", alias: "cli", file: ef }
+    let main: text = """
+        fn twice(c: cli.Cli; s: text) -> i64 { return c~>say(s) + c~>say(s) }
+        fn run(c: cli.Cli; s: text) {
+            let _ = twice(c; s)
+            c~>quit()
+        }
+
+        """
+    let prog = check_with(new [cli], main, new []) else { return }
+    expect_body(prog, "twice", "", """
+        2 return (+ (effect say param0:mut Cli* param1:text):i64 (effect say param0:mut Cli* param1:text):i64):i64
+
+        """)
+    expect_body(prog, "run", "", """
+        4 let _ = (.twice param0:mut Cli* param1:text):i64
+        5 call (effect quit param0:mut Cli*):nothing
+
+        """)
+}
+
+test "typed IR: a call inside of what is in the syntax tree is found by its number" {
+    let main: text = """
+        struct P { x: i64, y: i64 }
+        fn half(n: i64) -> i64 { return n / 2 }
+        fn made(n: i64) -> P {
+            let p: P = P { x: half(1), y: half(half(n)) }
+            return p
+        }
+
+        """
+    let prog = check_app(main, new []) else { return }
+    let body = body_of(prog, "made", "") else { return }
+    let mut got: text = ""
+    for id in body.tree_calls { got = "#{got}#{shown_expr(prog, body.exprs, id)}\n" }
+    let want: text = """
+        (.half 1:i64):i64
+        (.half param0:i64):i64
+        (.half (.half param0:i64):i64):i64
+
+        """
+    assert got.eq(want), "got\n#{got}\nwant\n#{want}"
 }

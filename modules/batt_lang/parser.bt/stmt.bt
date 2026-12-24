@@ -6,6 +6,15 @@ use util.chunk_chain(T = ast.Stmt) as stmt_list
 use util.chunk_chain(T = ast.MatchArm) as arm_list
 use util.chunk_chain(T = ast.MatchPattern) as pat_list
 
+// The body of a function, whose calls are numbered from 0.
+fn Parser.#parse_body() -> ast.Block* {
+    let outer: i64 = self->call_cnt
+    self->call_cnt = 0
+    let body: ast.Block* = self->#parse_block()
+    self->call_cnt = outer
+    return body
+}
+
 fn Parser.#parse_block() -> ast.Block* {
     let lb: token.Token = self->#expect(token.Kind.LBrace)
     if self->has_err {

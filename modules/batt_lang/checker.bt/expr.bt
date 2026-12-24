@@ -60,17 +60,6 @@ fn Checker.find_embed(path: text) -> i64 or none {
     return none
 }
 
-impl fn slice_op_named(name: text) -> SliceOp or none {
-    if name.eq("len") { return SliceOp.Len }
-    if name.eq("cap") { return SliceOp.Cap }
-    if name.eq("is_empty") { return SliceOp.IsEmpty }
-    if name.eq("first") { return SliceOp.First }
-    if name.eq("last") { return SliceOp.Last }
-    if name.eq("to_text") { return SliceOp.ToText }
-    if name.eq("inspect") { return SliceOp.Inspect }
-    return none
-}
-
 // The same, for the variable self->var_at(vi)
 fn Checker.#add_ir_var(pos: diag.Pos, vi: VarId) -> ExprId
     requires vi.index >= 0 && vi.index < self->var_cnt
@@ -138,19 +127,17 @@ fn Checker.#check_arena_place(expr: ast.Expr*) -> ExprRes {
 // instead of going down again.
 fn Checker.#check_chain(expr: ast.Expr*) {
     let mut n: i64 = ast.chain_len(expr)
-    // The outermost part of a function body that has no form in the IR takes all that
-    // is inside of it.
-    let mut tree_at: i64 = -1
-    if self->rec->on && self->rec->is_body {
-        let mut i: i64 = 1
-        while tree_at < 0 && i <= n {
-            if !self->in_ir(ast.chain_at(expr, i)) { tree_at = i }
-            i = i + 1
-        }
-        if tree_at > 0 { self->rec->on = false }
-    }
+    if n == 0 { return }
+    let was_on: bool = self->rec->on
+    let mut wanted: bool[] = new []
+    if self->rec->is_body { wanted = self->recorded_parts(expr, n) }
     while n > 0 {
         let e: ast.Expr* = ast.chain_at(expr, n)
+        let mut to_tree: bool = false
+        if self->rec->is_body {
+            self->rec->on = wanted[n] && self->in_ir(e)
+            to_tree = wanted[n] && !self->rec->on
+        }
         if !takes_value(ast.chain_at(expr, n - 1)) && self->is_place_expr(e) {
             let r: ExprRes = self->#check_place_node(e)
             self->chain_res = r
@@ -159,7 +146,7 @@ fn Checker.#check_chain(expr: ast.Expr*) {
             self->chain_res = r
         }
         if self->has_err { return }
-        if n == tree_at {
+        if to_tree {
             self->rec->on = true
             let r: ExprRes = self->#as_tree(e, Expected.Any, self->chain_res)
             self->chain_res = r
@@ -167,6 +154,7 @@ fn Checker.#check_chain(expr: ast.Expr*) {
         self->has_chain_res = true
         n = n - 1
     }
+    self->rec->on = was_on
 }
 
 fn Checker.#take_chain_res() -> ExprRes {
@@ -1265,6 +1253,8 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: FuncId) -
         self->#fail(call.pos, "wrong number of arguments")
         return new []
     }
+    let mut args: mut ExprId[] = new []
+    if self->rec->on { args = new [; call.effect_args.len() + call.pure_args.len()] }
     for i, arg in call.effect_args {
         let pt: Type = sig.effect_params[i]
         let needs_hash: bool = type_contains_mut_ref(self->types, pt)
@@ -1283,9 +1273,8 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: FuncId) -
             return new []
         }
         self->#mark_eff_used(arg.expr)
+        if self->rec->on { args.#push(r.ir) }
     }
-    let mut args: mut ExprId[] = new []
-    if self->rec->on { args = new [; call.pure_args.len()] }
     for j, arg in call.pure_args {
         let pt: Type = sig.pure_params[j]
         let needs_hash: bool = sig.pure_hash[j]
@@ -1383,6 +1372,16 @@ fn Checker.#check_variant_call(call: ast.CallExpr, tid: TypeId, vname: text) -> 
     return self->#noted(call.pos, expr_res_wd(res_t, false, d, wd), IrNode.Variant(IrVariant { variant: vidx, payload: r.ir }))
 }
 
+// The result of a call of something with the signature 'sig'
+fn Checker.returned_by(sig: ResolvedSig) -> ExprRes {
+    if !sig.has_return { return empty_expr_res() }
+    let mut d: i64 = 0
+    if type_contains_arena_ref(self->types, sig.return_type) {
+        d = self->arena_depth
+    }
+    return ExprRes { typ: sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: sig.can_be_none, av: no_av(), ir: no_expr() }
+}
+
 fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee_t: Type, callee: ExprId) -> ExprRes {
     if !callee_t.is_value() {
         self->#fail(callee_pos, "expression is not callable")
@@ -1400,14 +1399,7 @@ fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee
     }
     let args: ExprId[] = self->#check_call_args(call, sig, no_func())
     if self->has_err { return empty_expr_res() }
-    if !sig.has_return {
-        return empty_expr_res()
-    }
-    let mut d: i64 = 0
-    if type_contains_arena_ref(self->types, sig.return_type) {
-        d = self->arena_depth
-    }
-    return self->#noted(call.pos, ExprRes { typ: sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: sig.can_be_none, av: no_av(), ir: no_expr() }, IrNode.ValueCall(IrValueCall { callee: callee, args: args }))
+    return self->#noted(call.pos, self->returned_by(sig), IrNode.ValueCall(IrValueCall { callee: callee, args: args }))
 }
 
 // A call of the function 'fid', which the name at 'pos' stands for
@@ -1424,17 +1416,21 @@ fn Checker.#check_direct_call(call: ast.CallExpr, pos: diag.Pos, fid: FuncId) ->
     self->#check_func_usable(pos, fid)
     if self->has_err { return empty_expr_res() }
     self->#record_test_call_edge(fid)
-    if !fi.sig.has_return {
-        return empty_expr_res()
-    }
-    let mut d: i64 = 0
-    if type_contains_arena_ref(self->types, fi.sig.return_type) {
-        d = self->arena_depth
-    }
-    return self->#noted(call.pos, ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: fi.sig.can_be_none, av: no_av(), ir: no_expr() }, IrNode.DirectCall(IrCall { func_id: fid, args: args }))
+    return self->#noted(call.pos, self->returned_by(fi.sig), IrNode.DirectCall(IrCall { func_id: fid, args: args }))
 }
 
+// A call in a function body is always recorded, also inside of an IrTree.
 fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
+    if !self->rec->is_body { return self->#check_call_node(call) }
+    let was_on: bool = self->rec->on
+    self->rec->on = true
+    let r: ExprRes = self->#check_call_node(call)
+    self->rec->on = was_on
+    if !self->has_err { self->rec->#add_call(call.number, r.ir) }
+    return r
+}
+
+fn Checker.#check_call_node(call: ast.CallExpr) -> ExprRes {
     match *call.callee {
         ast.Expr.Ident(id) => {
             if let vi = self->lookup_var(id.name) {
@@ -1569,7 +1565,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         self->#fail(call.pure_args[0].pos, "cannot store arena-local value into outer slice")
                         return empty_expr_res()
                     }
-                    return expr_res(Type.Void, false, 0)
+                    return self->#noted(call.pos, expr_res(Type.Void, false, 0), IrNode.Push(IrPush { x: recv.ir, value: vr.ir }))
                 }
                 if sel.name.eq("is_empty") && !sel.mutate {
                     if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
@@ -1733,19 +1729,13 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             if nt.kind == TypeKind.Effect {
                 self->#mark_eff_used(sel.x)
             }
-            if !op.sig.has_return {
-                return empty_expr_res()
-            }
-            let mut d: i64 = 0
-            if type_contains_arena_ref(self->types, op.sig.return_type) {
-                d = self->arena_depth
-            }
-            let r: ExprRes = ExprRes { typ: op.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: op.sig.can_be_none, av: no_av(), ir: no_expr() }
+            let r: ExprRes = self->returned_by(op.sig)
             if !op.func_id.is_none() {
                 return self->#noted(call.pos, r, IrNode.Method(IrMethod { func_id: op.func_id, recv: recv.ir, arrow: sel.arrow, args: args }))
             }
-            if !op.is_builtin { return r }
-            return self->#noted(call.pos, r, IrNode.Builtin(IrBuiltin { op: op_idx, recv: recv.ir, arrow: sel.arrow, args: args }))
+            let oc: IrOpCall = IrOpCall { op: op_idx, recv: recv.ir, arrow: sel.arrow, args: args }
+            if op.is_builtin { return self->#noted(call.pos, r, IrNode.Builtin(oc)) }
+            return self->#noted(call.pos, r, IrNode.EffectOp(oc))
         }
         _ => {
             let cr: ExprRes = self->#check_expr(call.callee)

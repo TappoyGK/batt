@@ -138,9 +138,9 @@ struct IrExpr {
 enum IrNode {
     SelfValue, // 'self' in a 'where': the value that it is about
     Receiver, // 'self' in a method and its contract
-    // An expression of a function body that has no form here yet: a call, what builds or
-    // reads a struct, a slice or memory, and what is inside of them. It is written from
-    // the syntax tree.
+    // An expression of a function body that has no form here yet: what builds or reads a
+    // struct, a slice or memory. It is written from the syntax tree with what is inside of
+    // it, but for the calls (tree_calls of IrBody).
     Tree(IrTree),
 
     // A parameter by its place in the declaration, from 0. The effect parameters come
@@ -172,8 +172,10 @@ enum IrNode {
     DirectCall(IrCall),
     ValueCall(IrValueCall),
     Method(IrMethod),
-    Builtin(IrBuiltin),
+    Builtin(IrOpCall), // of bool, u8, i64 or text
+    EffectOp(IrOpCall),
     SliceOp(IrSliceCall),
+    Push(IrPush),
     Inspect(IrInspect),
 }
 
@@ -228,6 +230,8 @@ struct IrField {
     field: i64, // index in fields of the type of x
 }
 
+// The arguments of a call are numbered as the parameters are (ParamId): first those for
+// the effect parameters. What the callee may change is in its signature.
 struct IrCall {
     func_id: FuncId,
     args: ExprId[],
@@ -246,8 +250,8 @@ struct IrMethod {
     args: ExprId[],
 }
 
-// An operation that the language has for bool, u8, i64 or text
-struct IrBuiltin {
+// An operation that is not written in batt
+struct IrOpCall {
     op: i64, // index in ops of the type of recv
     recv: ExprId,
     arrow: bool,
@@ -257,6 +261,12 @@ struct IrBuiltin {
 struct IrSliceCall {
     op: SliceOp,
     x: ExprId,
+}
+
+// 'x.#push(value)' of a slice
+struct IrPush {
+    x: ExprId,
+    value: ExprId,
 }
 
 // The operations of a slice that only look at it
@@ -295,6 +305,9 @@ struct IrBody {
     blocks: IrBlock[],
     locals: IrLocal[],
     anon_fns: IrAnonFn[], // the anonymous functions right in this body
+    // The calls by the number of the ast.CallExpr, for what is still in the syntax tree.
+    // no_expr() for one that is not in this body.
+    tree_calls: ExprId[],
     root: BlockId,
 }
 
@@ -578,5 +591,4 @@ fn CheckedProgram.predicate(id: TypeId) -> Condition
     requires self->types.has(id)
 fn CheckedProgram.names(id: ModuleId) -> ModuleNames*
     requires self->modules.has(id)
-fn slice_op_named(name: text) -> SliceOp or none
 fn check_program(pf: ast.PlatformFile, effects: loader.LoadedEffect[], mods: loader.Module[], sf: ast.SourceFile, embeds: loader.EmbedAsset[]) -> CheckResult

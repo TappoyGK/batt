@@ -58,8 +58,9 @@ typedef struct batt_m_batt_lang__checker_IrField batt_m_batt_lang__checker_IrFie
 typedef struct batt_m_batt_lang__checker_IrCall batt_m_batt_lang__checker_IrCall;
 typedef struct batt_m_batt_lang__checker_IrValueCall batt_m_batt_lang__checker_IrValueCall;
 typedef struct batt_m_batt_lang__checker_IrMethod batt_m_batt_lang__checker_IrMethod;
-typedef struct batt_m_batt_lang__checker_IrBuiltin batt_m_batt_lang__checker_IrBuiltin;
+typedef struct batt_m_batt_lang__checker_IrOpCall batt_m_batt_lang__checker_IrOpCall;
 typedef struct batt_m_batt_lang__checker_IrSliceCall batt_m_batt_lang__checker_IrSliceCall;
+typedef struct batt_m_batt_lang__checker_IrPush batt_m_batt_lang__checker_IrPush;
 typedef struct batt_m_batt_lang__checker_IrInspect batt_m_batt_lang__checker_IrInspect;
 typedef struct batt_m_batt_lang__checker_IrCond batt_m_batt_lang__checker_IrCond;
 typedef struct batt_m_batt_lang__checker_IrBody batt_m_batt_lang__checker_IrBody;
@@ -178,8 +179,9 @@ BATT_DECLARE_SLICE(m_batt_lang__checker_IrField, batt_m_batt_lang__checker_IrFie
 BATT_DECLARE_SLICE(m_batt_lang__checker_IrCall, batt_m_batt_lang__checker_IrCall)
 BATT_DECLARE_SLICE(m_batt_lang__checker_IrValueCall, batt_m_batt_lang__checker_IrValueCall)
 BATT_DECLARE_SLICE(m_batt_lang__checker_IrMethod, batt_m_batt_lang__checker_IrMethod)
-BATT_DECLARE_SLICE(m_batt_lang__checker_IrBuiltin, batt_m_batt_lang__checker_IrBuiltin)
+BATT_DECLARE_SLICE(m_batt_lang__checker_IrOpCall, batt_m_batt_lang__checker_IrOpCall)
 BATT_DECLARE_SLICE(m_batt_lang__checker_IrSliceCall, batt_m_batt_lang__checker_IrSliceCall)
+BATT_DECLARE_SLICE(m_batt_lang__checker_IrPush, batt_m_batt_lang__checker_IrPush)
 BATT_DECLARE_SLICE(m_batt_lang__checker_IrInspect, batt_m_batt_lang__checker_IrInspect)
 BATT_DECLARE_SLICE(m_batt_lang__checker_IrCond, batt_m_batt_lang__checker_IrCond)
 BATT_DECLARE_SLICE(m_batt_lang__checker_IrBody, batt_m_batt_lang__checker_IrBody)
@@ -373,7 +375,7 @@ struct batt_m_batt_lang__checker_IrMethod {
     bool arrow;
     batt_slice_m_batt_lang__checker_ExprId args;
 };
-struct batt_m_batt_lang__checker_IrBuiltin {
+struct batt_m_batt_lang__checker_IrOpCall {
     int64_t op;
     batt_m_batt_lang__checker_ExprId recv;
     bool arrow;
@@ -382,6 +384,10 @@ struct batt_m_batt_lang__checker_IrBuiltin {
 struct batt_m_batt_lang__checker_IrSliceCall {
     batt_m_batt_lang__checker_SliceOp op;
     batt_m_batt_lang__checker_ExprId x;
+};
+struct batt_m_batt_lang__checker_IrPush {
+    batt_m_batt_lang__checker_ExprId x;
+    batt_m_batt_lang__checker_ExprId value;
 };
 struct batt_m_batt_lang__checker_IrInspect {
     batt_m_batt_lang__checker_ExprId x;
@@ -709,6 +715,7 @@ struct batt_m_batt_lang__checker_IrBody {
     batt_slice_m_batt_lang__checker_IrBlock blocks;
     batt_slice_m_batt_lang__checker_IrLocal locals;
     batt_slice_m_batt_lang__checker_IrAnonFn anon_fns;
+    batt_slice_m_batt_lang__checker_ExprId tree_calls;
     batt_m_batt_lang__checker_BlockId root;
 };
 struct batt_m_batt_lang__checker_IrLocal {
@@ -785,8 +792,10 @@ typedef enum batt_m_batt_lang__checker_IrNode_tag : int32_t {
     batt_m_batt_lang__checker_IrNode_tag_ValueCall = 25,
     batt_m_batt_lang__checker_IrNode_tag_Method = 26,
     batt_m_batt_lang__checker_IrNode_tag_Builtin = 27,
-    batt_m_batt_lang__checker_IrNode_tag_SliceOp = 28,
-    batt_m_batt_lang__checker_IrNode_tag_Inspect = 29,
+    batt_m_batt_lang__checker_IrNode_tag_EffectOp = 28,
+    batt_m_batt_lang__checker_IrNode_tag_SliceOp = 29,
+    batt_m_batt_lang__checker_IrNode_tag_Push = 30,
+    batt_m_batt_lang__checker_IrNode_tag_Inspect = 31,
 } batt_m_batt_lang__checker_IrNode_tag;
 struct batt_m_batt_lang__checker_IrNode {
     batt_m_batt_lang__checker_IrNode_tag tag;
@@ -815,8 +824,10 @@ struct batt_m_batt_lang__checker_IrNode {
         batt_m_batt_lang__checker_IrCall DirectCall;
         batt_m_batt_lang__checker_IrValueCall ValueCall;
         batt_m_batt_lang__checker_IrMethod Method;
-        batt_m_batt_lang__checker_IrBuiltin Builtin;
+        batt_m_batt_lang__checker_IrOpCall Builtin;
+        batt_m_batt_lang__checker_IrOpCall EffectOp;
         batt_m_batt_lang__checker_IrSliceCall SliceOp;
+        batt_m_batt_lang__checker_IrPush Push;
         batt_m_batt_lang__checker_IrInspect Inspect;
     } data;
 };
@@ -936,8 +947,9 @@ BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrField, batt_m_batt_lang__checker_Ir
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrCall, batt_m_batt_lang__checker_IrCall)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrValueCall, batt_m_batt_lang__checker_IrValueCall)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrMethod, batt_m_batt_lang__checker_IrMethod)
-BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrBuiltin, batt_m_batt_lang__checker_IrBuiltin)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrOpCall, batt_m_batt_lang__checker_IrOpCall)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrSliceCall, batt_m_batt_lang__checker_IrSliceCall)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrPush, batt_m_batt_lang__checker_IrPush)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrInspect, batt_m_batt_lang__checker_IrInspect)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrCond, batt_m_batt_lang__checker_IrCond)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrBody, batt_m_batt_lang__checker_IrBody)
@@ -1168,7 +1180,6 @@ extern const batt_m_batt_lang__checker_IrLocal * batt_m_batt_lang__checker_IrBod
 extern const batt_m_batt_lang__checker_FuncBody * batt_m_batt_lang__checker_CheckedProgram_body(batt_arena *arena, const batt_m_batt_lang__checker_CheckedProgram *self, batt_m_batt_lang__checker_FuncId id);
 extern batt_m_batt_lang__checker_Condition batt_m_batt_lang__checker_CheckedProgram_predicate(batt_arena *arena, const batt_m_batt_lang__checker_CheckedProgram *self, batt_m_batt_lang__checker_TypeId id);
 extern const batt_m_batt_lang__checker_ModuleNames * batt_m_batt_lang__checker_CheckedProgram_names(batt_arena *arena, const batt_m_batt_lang__checker_CheckedProgram *self, batt_m_batt_lang__checker_ModuleId id);
-extern batt_opt_m_batt_lang__checker_SliceOp batt_m_batt_lang__checker_slice_op_named(batt_arena *arena, batt_text name);
 extern batt_m_batt_lang__checker_CheckResult batt_m_batt_lang__checker_check_program(batt_arena *arena, batt_m_batt_lang__ast_PlatformFile pf, batt_slice_m_batt_lang__loader_LoadedEffect effects, batt_slice_m_batt_lang__loader_Module mods, batt_m_batt_lang__ast_SourceFile sf, batt_slice_m_batt_lang__loader_EmbedAsset embeds);
 
 #ifdef BATT_NO_CONTRACTS

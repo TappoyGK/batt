@@ -649,7 +649,7 @@ fn Parser.#parse_func_decl_with_impl(is_impl: bool, impl_pos: diag.Pos) -> ast.F
         }
     }
     self->#skip_optional_newline()
-    let body: ast.Block* = self->#parse_block()
+    let body: ast.Block* = self->#parse_body()
     return ast.FuncDecl {
         pos: start_pos,
         is_impl: is_impl,
@@ -848,7 +848,7 @@ fn Parser.#parse_test_decl(kind: ast.TestKind) -> ast.TestDecl {
         expect_msg = expect_tok.lit
     }
     self->#skip_optional_newline()
-    let body: ast.Block* = self->#parse_block()
+    let body: ast.Block* = self->#parse_body()
     return ast.TestDecl {
         pos: tok.pos,
         kind: kind,

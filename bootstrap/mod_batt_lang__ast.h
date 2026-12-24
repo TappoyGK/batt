@@ -398,6 +398,7 @@ struct batt_m_batt_lang__ast_CallArg {
 };
 struct batt_m_batt_lang__ast_CallExpr {
     batt_m_util__diag_Pos pos;
+    int64_t number;
     const batt_m_batt_lang__ast_Expr *callee;
     bool has_semi;
     batt_slice_m_batt_lang__ast_CallArg effect_args;
