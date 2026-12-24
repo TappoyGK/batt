@@ -72,8 +72,8 @@
 | 関数型 | エフェクト仮引数を持つ関数型は、プラットフォーム宣言を持つファイルでのみ宣言・名前参照・呼び出しができる。純粋なパラメータ付きモジュールへ型引数として渡すことはできる | できる・できない | 3 | `combo:rules:effect_fnshape_in_pure_header`<br>`combo:rules:effect_fnshape_in_pure_source`<br>`combo:whole:effect_function_in_pure_container` |
 | 関数型 | `arena fn` から返すときもコピーしない | できる | 1 | `combo:rules:fn_value_from_arena_fn` |
 | 関数型 | （関数値の）`.inspect()` は `"<fn>"` を返す | できる | 1 | `combo:rules:inspect_values` |
-| ポインタ型・スライス型 | `T*`: 参照先の更新（`*p = ...` や `p->#op(...)`）はできない | できない | 2 | `combo:writes:ptr:*`<br>`combo:writes:deref:*` (#116) |
-| ポインタ型・スライス型 | `mut T*`: …その対象を更新できる | できる | 1 | `combo:writes:mut_ptr:*`<br>`combo:writes:mut_deref:*` (#116) |
+| ポインタ型・スライス型 | `T*`: 参照先の更新（`*p = ...` や `p->#op(...)`）はできない | できない | 2 | `combo:writes:ptr:*`<br>`combo:writes:deref:*` |
+| ポインタ型・スライス型 | `mut T*`: …その対象を更新できる | できる | 1 | `combo:writes:mut_ptr:*`<br>`combo:writes:mut_deref:*` |
 | ポインタ型・スライス型 | `T*` と `mut T*` は異なる型である | できない | 1 | `combo:conversions:ptr:mut_ptr:*` |
 | ポインタ型・スライス型 | エフェクト型へのポインタ型は書けない | できない | 2 | `combo:rules:effect_parameter_pointer`<br>`combo:rules:effect_parameter_mut_pointer` |
 | ポインタ型・スライス型 | `T[]`: 要素の書き換えや `#push` はできない | できない | 2 | `combo:writes:slice:*` |
@@ -235,7 +235,7 @@
 | 構造体リテラル・選択・呼び出し | （構造体リテラル）`T` は構造体型でなければならない | できない | 1 | `combo:rules:literal_of_an_enum` |
 | 構造体リテラル・選択・呼び出し | ペイロードを持たないバリアントは `T.m`、持つバリアントは `T.m(expr)` | できる・できない | 7 | `combo:rules:inspect_values`<br>`combo:rules:variant_without_its_payload`<br>`combo:rules:variant_with_extra_payload`<br>`combo:rules:unknown_variant`<br>`combo:rules:unknown_enumerator`<br>`combo:rules:variant_with_two_arguments`<br>`combo:rules:variant_with_no_arguments` |
 | 構造体リテラル・選択・呼び出し | `x.field`、`p->field` は `(*p).field` と等価 | できる・できない | 6 | `combo:types:struct:*`<br>`combo:rules:dot_on_pointer`<br>`combo:rules:arrow_on_value`<br>`combo:rules:unknown_field`<br>`combo:rules:field_of_pointer_to_i64`<br>`combo:rules:field_of_i64` |
-| 構造体リテラル・選択・呼び出し | 読み取り専用の…先から読んだ値では、`mut T*` / `mut T[]` は読み取り専用になり… | できない | 4 | `combo:writes:{ptr,deref,slice}:*` (#116)<br>checker.test.bt `match_ro_val_bind_mut_ref_err`<br>checker.test.bt `deep_immutability`<br>`combo:rules:copy_of_read_only_element`<br>`combo:rules:copy_of_read_only_field` |
+| 構造体リテラル・選択・呼び出し | 読み取り専用の…先から読んだ値では、`mut T*` / `mut T[]` は読み取り専用になり… | できない | 4 | `combo:writes:{ptr,deref,slice}:*`<br>checker.test.bt `match_ro_val_bind_mut_ref_err`<br>checker.test.bt `deep_immutability`<br>`combo:rules:copy_of_read_only_element`<br>`combo:rules:copy_of_read_only_field` |
 | 構造体リテラル・選択・呼び出し | 構造体自体を値として抜き出さずに…直結する式は許可される | できる | 4 | tests/lang/arena_ref.test.bt `chained_ro_access_on_slice_and_ptr` |
 | 構造体リテラル・選択・呼び出し | `x.f` は値、`p->f` はポインタに使う（ポインタのメソッドを `.` では呼べない） | できない | 1 | `combo:rules:method_by_dot_on_pointer` |
 | 構造体リテラル・選択・呼び出し | `x.#f` では `x` が更新可能でなければならない | できない | 1 | `combo:rules:update_through_let`<br>`combo:writes:*:method_on_field` |
@@ -259,7 +259,7 @@
 | 添字アクセスと部分スライス | 検証時に `0 <= s && s <= e && e <= a.len()` を検査する | できない | 6 | `combo:rules:{slice,text}_part_{past_end,reversed,negative}` |
 | 添字アクセスと部分スライス | 要素領域は元スライスと共有しつつ確保量を `cap == e - s` に固定する | できる・できない | 2 | `combo:rules:sub_slice_shares`<br>tests/lang/slice_cap.test.bt `slice_cap: sub-slice push cannot overwrite parent tail` |
 | 添字アクセスと部分スライス | スライスに対する部分スライスは契約内では使用できない（`text` は使用可能） | できる・できない | 6 | `combo:contracts:*:sub_slice`<br>`combo:contracts:*:text_sub` |
-| 単項演算子 | `*p`: …ポインタ型以外の式に `*` は適用できない | できる・できない | 2 | `combo:rules:deref_of_value`<br>`combo:writes:{deref,mut_deref}:*` (#116) |
+| 単項演算子 | `*p`: …ポインタ型以外の式に `*` は適用できない | できる・できない | 2 | `combo:rules:deref_of_value`<br>`combo:writes:{deref,mut_deref}:*` |
 | 単項演算子 | `&e`: アリーナ上の参照先にのみ適用でき… | できる | 3 | tests/lang/arena_ref.test.bt `addr_of_arena_places_ro_and_mut`<br>`combo:rules:address_of_deref` |
 | 単項演算子 | （`&e`）ローカル変数や一時値には適用できず… | できない | 2 | checker.test.bt `addr_of_local_var_err`<br>`combo:rules:address_of_call` |
 | 単項演算子 | （`&e`）対象が…（ポインタ・スライス・エフェクト型を除く） | できない | 3 | `combo:rules:address_of_pointer`<br>`combo:rules:address_of_slice`<br>`combo:rules:address_of_effect` |
@@ -283,7 +283,7 @@
 | 文 | （`?`）残りが 0 個、`Ret` が列挙型でない・外部の `sealed`…（外部の `opaque` 列挙型は値で返せないので、書けない） | できない | 3 | checker.test.bt `let_prop_unreachable`<br>checker.test.bt `let_prop_non_enum_ret`<br>checker.test.bt `let_prop_sealed_ret`<br>`combo:rules:question_to_pointer_of_an_enum` |
 | 文 | （`?`）読み取り専用の場所から `mut` 参照を持つペイロードを伝播する場合は… | できない | 2 | checker.test.bt `prop_from_read_only_place`<br>`combo:rules:question_mut_payload_of_read_only` |
 | 文 | （`?`）`ensures` 事後条件および `arena fn` の退避…が適用される | できる | 2 | tests/lang/trap.test.bt `trap: ensures violation on ? early return`<br>tests/lang/let_propagate.test.bt `let_propagate: ?, ? else, cross-enum, unit Ok, int enum, arena fn, anon fn`<br>tests/lang/arena_fn.test.bt `arena fn: early returns, '?', and 'or none'` |
-| 文 | （代入文）`AssignTarget` は更新可能な左辺値でなければならない | できる・できない | 13 | `combo:writes:*` (#116)<br>`combo:rules:assign_field_of_i64`<br>`combo:rules:assign_field_by_dot_on_pointer`<br>`combo:rules:assign_field_of_field_of_i64`<br>`combo:rules:assign_unknown_field`<br>`combo:rules:assign_to_hash_field`<br>`combo:rules:assign_to_call` |
+| 文 | （代入文）`AssignTarget` は更新可能な左辺値でなければならない | できる・できない | 18 | `combo:writes:*`<br>`combo:rules:assign_through_parentheses`<br>`combo:rules:hash_used_through_parentheses`<br>`combo:rules:assign_to_{let,blank,sum}_in_parentheses`<br>`combo:rules:assign_field_of_i64`<br>`combo:rules:assign_field_by_dot_on_pointer`<br>`combo:rules:assign_field_of_field_of_i64`<br>`combo:rules:assign_unknown_field`<br>`combo:rules:assign_to_hash_field`<br>`combo:rules:assign_to_call` |
 | 文 | 不変変数・仮引数・読み取り専用…・外の `opaque` / `sealed` 型フィールドへの代入は… | できない | 6 | `combo:writes:{let,param,ptr,slice}:*`<br>`combo:hidden:*:write_field`<br>`combo:rules:assign_to_param`<br>`combo:rules:assign_element_of_read_only_field` |
 | 文 | （`if` 文）条件式は `bool` 型でなければならない | できない | 1 | `combo:rules:if_not_bool` |
 | 文 | （`if` 文）条件が `true` なら直後のブロック、`false` なら `else` を実行する | できる | 2 | `combo:rules:if_runs_one_side` |

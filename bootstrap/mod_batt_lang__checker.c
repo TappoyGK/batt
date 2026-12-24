@@ -9629,6 +9629,10 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
             }
             return batt_m_batt_lang__checker_fn_expr_res(arena, batt_m_batt_lang__checker_fn_value_type(arena, xr.typ.type_id), true, xr.write_depth);
         }
+        case batt_m_batt_lang__ast_Expr_tag_Paren: {
+            batt_m_batt_lang__ast_ParenExpr p = _batt_m_0->data.Paren;
+            return batt_m_batt_lang__checker_Checker_check_lvalue_expr(arena, self, p.expr);
+        }
         default: {
             batt_m_batt_lang__checker_Checker_fail(arena, self, batt_m_batt_lang__ast_expr_pos(arena, *e), BATT_TEXT("invalid assignment target"));
             return batt_m_batt_lang__checker_fn_empty_expr_res(arena);

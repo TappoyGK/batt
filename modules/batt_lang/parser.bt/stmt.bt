@@ -562,6 +562,32 @@ fn Parser.#parse_stmt() -> ast.Stmt {
     return s
 }
 
+// The names of a variable or a field of one written with parentheses: '(v).a.b'.
+fn var_path(e: ast.Expr*) -> text[] or none {
+    let mut names: text_list.List = text_list.make()
+    let mut cur: ast.Expr* = e
+    while true {
+        match *cur {
+            ast.Expr.Paren(p) => { cur = p.expr }
+            ast.Expr.Ident(id) => {
+                names.#push(id.name)
+                break
+            }
+            _ => {
+                let owner = ast.field_owner(cur) else { return none }
+                if let ast.Expr.Selector(s) = *cur { names.#push(s.name) }
+                cur = owner
+            }
+        }
+    }
+    let inner_last: text[] = names.slice()
+    let path: mut text[] = new [; inner_last.len()]
+    for i in 1..=inner_last.len() {
+        path.#push(inner_last[inner_last.len() - i])
+    }
+    return path
+}
+
 fn Parser.#parse_stmt_here() -> ast.Stmt {
     let tok: token.Token = self->cur()
     if tok.kind == token.Kind.Let {
@@ -688,11 +714,11 @@ fn Parser.#parse_stmt_here() -> ast.Stmt {
     if !self->has_err && self->cur().kind == token.Kind.Assign {
         self->#advance()
         let val: ast.Expr* = self->#parse_expr()
-        return ast.Stmt.Assign(ast.AssignStmt {
-            pos: tok.pos,
-            target: ast.AssignTarget.Chain(expr),
-            value: val,
-        })
+        let mut target: ast.AssignTarget = ast.AssignTarget.Chain(expr)
+        if let path = var_path(expr) {
+            target = ast.AssignTarget.Var(path)
+        }
+        return ast.Stmt.Assign(ast.AssignStmt { pos: tok.pos, target: target, value: val })
     }
     return ast.Stmt.Call(ast.CallStmt { pos: tok.pos, expr: expr })
 }

@@ -340,6 +340,10 @@ fn Emitter.#emit_lvalue_base(e: ast.Expr*) -> EmittedExpr {
             let sk: text = self->prog.types[xr.typ.type_id].slice_key
             return eexpr("*_batt_mut_slice_ptr_#{sk}(#{xr.code}, #{ir.code}, __FILE__, __LINE__)", val_t(xr.typ.type_id))
         }
+        ast.Expr.Paren(p) => {
+            let r: EmittedExpr = self->#emit_lvalue_expr(p.expr)
+            return eexpr("(#{r.code})", r.typ)
+        }
         _ => {
             return self->#emit_expr(e)
         }
