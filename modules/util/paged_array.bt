@@ -1,0 +1,35 @@
+// The number of elements in a page. The last page is partly empty: a larger one wastes
+// more for a short array, a smaller one makes the table longer.
+fn page_len() -> i64 { return 256 }
+
+impl fn make() -> PagedArray {
+    return PagedArray { pages: new [], count: 0 }
+}
+
+impl fn PagedArray.len() -> i64 {
+    return self->count
+}
+
+impl fn PagedArray.#push(#v: T) {
+    if self->count == self->pages.len() * page_len() {
+        self->#add_page()
+    }
+    self->pages[self->count / page_len()].items.#push(#v)
+    self->count = self->count + 1
+}
+
+// Only the table is copied when it is full, not the elements.
+fn PagedArray.#add_page() {
+    if self->pages.len() == self->pages.cap() {
+        let table: mut Page[] = new [; self->pages.cap() * 2 + 4]
+        for i in 0..<self->pages.len() {
+            table.#push(#self->pages[i])
+        }
+        self->pages = table
+    }
+    self->pages.#push(#Page { items: new [; page_len()] })
+}
+
+impl fn PagedArray.at(i: i64) -> T* {
+    return &self->pages[i / page_len()].items[i % page_len()]
+}

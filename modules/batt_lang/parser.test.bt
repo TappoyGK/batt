@@ -215,3 +215,31 @@ test "parser: the depth of a tree is limited" {
     assert parse_error("#{ret}#{repeat("(", 99)}x#{repeat(")", 99)}").starts_with("deep.bt:2:107: ")
     assert parse_error("#{ret}x#{repeat(" + x", 390)}").starts_with("deep.bt:2:1566: ")
 }
+
+test "parser: looks past an index of any length" {
+    // The tokens are kept in pages of 256
+    for n in new [1, 100, 130, 380] {
+        let parser_src: text = "platform sys\nfn f(x: i64) {\n    ys[x#{repeat(" + x", n)}] = 1\n    ys[x#{repeat(" + x", n)}].#go()\n}\n"
+        let ParseSourceResult.Ok(sf) = parse_source("a.p.bt", parser_src) else {
+            ParseSourceResult.Err(d) => {
+                assert false, "#{n}: #{d.message}"
+                return
+            }
+        }
+        assert sf.funcs[0].body->stmts.len() == 2
+    }
+}
+
+test "parser: a source that ends at any place in a page" {
+    for n in 110..<140 {
+        let good: text = "platform sys\nfn f(x: i64) -> i64 { return x#{repeat(" + x", n)} }"
+        match parse_source("a.p.bt", good) {
+            ParseSourceResult.Ok(sf) => { assert sf.funcs.len() == 1 }
+            ParseSourceResult.Err(d) => { assert false, "#{n}: #{d.message}" }
+        }
+        match parse_source("a.p.bt", good[0:good.len() - 2]) {
+            ParseSourceResult.Ok(_) => { assert false, "#{n}: no error" }
+            ParseSourceResult.Err(_) => {}
+        }
+    }
+}

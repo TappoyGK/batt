@@ -1,8 +1,9 @@
 use util.diag
 use token
+use util.paged_array(T = token.Token) as tok_array
 
 enum LexResult {
-    Ok(token.Token[]),
+    Ok(tok_array.PagedArray*),
     Err(diag.Diag),
 }
 
