@@ -109,6 +109,52 @@ fn without_quotes(value: text) -> text {
     return value
 }
 
+// A function with a contract, passed as a value inside a contract: its contract is
+// checked too. "契約" and "関数値": both are allowed in all of these places.
+fn add_function_values(repo: cases.Repo, #out: mut case_list.List*) {
+    let shape: text = "fnshape F(n: i64) -> bool\n"
+    let ok: text = "fn ok(n: i64) -> bool\n    requires n > -9\n"
+    let ok_body: text = "{ return n > 0 }\n"
+    let ap: text = "fn ap(g: F, n: i64) -> bool"
+    let ap_body: text = " { return g(n) }\n"
+    let helpers: text = "#{shape}#{ok}#{ok_body}#{ap}#{ap_body}"
+    let run: text = "let mut n: i64 = 5\n    if bad { n = -10 }\n    return $F(n).to_text()"
+    let body: text = " { return n }\n"
+
+    for c in new ["fn f(n: i64) -> i64\n    requires ap(ok, n)\n", "fn f(n: i64) -> i64\n    ensures ap(ok, result)\n", "type R = i64 where ap(ok, self)\nfn f(n: R) -> i64"] {
+        let mut label: text = "where"
+        if c.contains("requires") { label = "requires" } else if c.contains("ensures") { label = "ensures" }
+        let name: text = "combo:contracts:function_value:#{label}"
+        out->#push(cases.prints_or_traps("#{name}:main", repo.program("#{helpers}#{c}#{body}", cases.fill(run, "$F", "f")), "5", "requires failed: ok"))
+
+        let mut typ: text = "i64"
+        if label.eq("where") { typ = "R" }
+        let header: cases.File = cases.File { path: "m.h.bt", content: "#{shape}#{ok}#{ap}\n#{c}\n" }
+        // The source file has one for the same function
+        let source: cases.File = cases.File { path: "m.bt", content: "impl fn ok(n: i64) -> bool #{ok_body}impl #{ap}#{ap_body}impl fn f(n: #{typ}) -> i64 {\n    let _: bool = ap(ok, 1)\n    return n\n}\n" }
+        out->#push(cases.prints_or_traps("#{name}:header", with_files(repo.program("use m\n", cases.fill(run, "$F", "m.f")), new [header, source]), "5", "requires failed: ok"))
+
+        let plain: cases.File = cases.File { path: "m.h.bt", content: "fn g(n: i64) -> i64\n" }
+        let private: cases.File = cases.File { path: "m.bt", content: "#{helpers}#{c}#{body}impl fn g(n: i64) -> i64 { return f(n) }\n" }
+        out->#push(cases.prints_or_traps("#{name}:private", with_files(repo.program("use m\n", cases.fill(run, "$F", "m.g")), new [plain, private]), "5", "requires failed: ok"))
+    }
+
+    // Two headers and the main file, each with one for the same function
+    let m: cases.File = cases.File { path: "m.h.bt", content: "#{shape}#{ok}#{ap}\nfn f(n: i64) -> i64\n    requires ap(ok, n)\n" }
+    let m_impl: cases.File = cases.File { path: "m.bt", content: "impl fn ok(n: i64) -> bool #{ok_body}impl #{ap}#{ap_body}impl fn f(n: i64) -> i64#{body}" }
+    let k: cases.File = cases.File { path: "k.h.bt", content: "use m\nfn f(n: i64) -> i64\n    requires m.ap(m.ok, n)\n" }
+    let k_impl: cases.File = cases.File { path: "k.bt", content: "use m\nimpl fn f(n: i64) -> i64 { return m.f(n) }\n" }
+    let decls: text = "use m\nuse k\nfn f(n: i64) -> i64\n    requires m.ap(m.ok, n)\n{\n    return k.f(m.f(n))\n}\n"
+    out->#push(cases.prints_or_traps("combo:contracts:function_value:requires:many_files", with_files(repo.program(decls, cases.fill(run, "$F", "f")), new [m, m_impl, k, k_impl]), "5", "requires failed: ok"))
+}
+
+fn with_files(files: cases.File[], more: cases.File[]) -> cases.File[] {
+    let all: mut cases.File[] = new [; files.len() + more.len()]
+    for f in files { all.#push(f) }
+    for f in more { all.#push(f) }
+    return all
+}
+
 impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
     for c in clauses() {
         for e in exprs() {
@@ -118,4 +164,5 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
             add_one(repo, #out, c, e, "text", "\"abc\"", "\"x\"")
         }
     }
+    add_function_values(repo, #out)
 }

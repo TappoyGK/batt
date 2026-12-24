@@ -7,7 +7,7 @@
 - `checker.test.bt`・`parser.test.bt`・`loader.test.bt` は `modules/batt_lang/` 配下にある。
 - `(#番号)` は、未修正の失敗ケースがあり該当イシューで修正予定であることを示す。
 
-全 375 行のうち「なし」は 2 行である。
+全 376 行のうち「なし」は 2 行である。
 
 | 節 | 文 | 種類 | 数 | テスト |
 | --- | --- | --- | --- | --- |
@@ -194,6 +194,7 @@
 | 呼び出しごとのアリーナ（`arena fn`） | （例）外側の Cell へ整数を書き込む、Cell は参照を含まない（は可） | できる | 2 | checker.test.bt `arena_update` |
 | 契約 | 関数、入口関数および操作の宣言には…`requires` / `ensures` を記述できる | できる・できない | 6 | `combo:rules:contract_calls_later_function`<br>`combo:rules:header_contract_calls_{later,private}_function`<br>tests/lang/trap.test.bt `trap: requires contract violation`<br>`combo:whole:entry_ensures`<br>`combo:whole:operation_requires`<br>`combo:whole:operation_ensures` |
 | 契約 | 各条件式は `bool` 型でなければならず、純粋式のみ記述できる | できる・できない | 10 | `combo:contracts:{requires,ensures}:*`<br>`combo:rules:effectful_method_in_contract`<br>`combo:rules:inspect_in_header_contracts`<br>`combo:whole:operation_requires_inspect`<br>`combo:rules:inspect_in_requires`<br>`combo:rules:inspect_in_ensures`<br>`combo:rules:inspect_in_where` |
+| 契約 | 契約を持つ関数を、契約の中で関数値として渡せる。渡した関数の契約も検査する | できる | 10 | `combo:contracts:function_value:*` |
 | 契約 | `requires` では仮引数を参照できる。`result` は参照できない | できる・できない | 2 | `combo:contracts:requires:*`<br>`combo:rules:result_in_requires` |
 | 契約 | `ensures` では仮引数に加え…`result` を参照できる | できる | 2 | `combo:rules:ensures_sees_params` |
 | 契約 | 戻り値のない宣言で `result` を参照すると… | できない | 1 | `combo:rules:result_without_value` |
