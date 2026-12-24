@@ -345,7 +345,12 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
                     pt = Type { is_ptr: pt.is_ptr, is_slice: pt.is_slice, is_mut: false, type_id: pt.type_id }
                 } else {
                     let ro: Type = Type { is_ptr: pt.is_ptr, is_slice: pt.is_slice, is_mut: false, type_id: pt.type_id }
-                    self->#fail(p.pos, "parameter '#{p.name}' of type #{type_str(self->types[0:self->type_cnt], pt)} must be declared '\##{p.name}' (take #{type_str(self->types[0:self->type_cnt], ro)} to only read)")
+                    let ro_name: text = type_str(self->types[0:self->type_cnt], ro)
+                    let mut declared: text = "'\##{p.name}' (take #{ro_name} to only read)"
+                    if p.name.eq("_") {
+                        declared = "'_: #{ro_name}': '\#' cannot be declared on it"
+                    }
+                    self->#fail(p.pos, "parameter '#{p.name}' of type #{type_str(self->types[0:self->type_cnt], pt)} must be declared #{declared}")
                     return dummy_sig()
                 }
             }
