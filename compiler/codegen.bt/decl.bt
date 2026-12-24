@@ -89,14 +89,6 @@ struct Emitter {
     cur_pos: diag.Pos, // the statement or clause being emitted
 }
 
-fn void_t() -> checker.Type {
-    return checker.Type { is_ptr: false, is_slice: false, is_mut: false, type_id: checker.no_type() }
-}
-
-fn val_t(tid: checker.TypeId) -> checker.Type {
-    return checker.Type { is_ptr: false, is_slice: false, is_mut: false, type_id: tid }
-}
-
 fn underlying_tid(types: checker.Types, tid: checker.TypeId) -> checker.TypeId
     requires tid.is_none() || types.has(tid)
     ensures result.is_none() || types.has(result)
@@ -109,7 +101,7 @@ fn underlying_tid(types: checker.Types, tid: checker.TypeId) -> checker.TypeId
 }
 
 fn is_refined_type(types: checker.Types, t: checker.Type) -> bool {
-    return !t.is_ptr && !t.is_slice && !t.type_id.is_none() && types.at(t.type_id)->kind == checker.TypeKind.Refined
+    return t.is_value() && types.at(t.id())->kind == checker.TypeKind.Refined
 }
 
 fn has_any_payload(nt: checker.NamedType) -> bool {
@@ -355,33 +347,37 @@ fn Emitter.resolve_type_expr(te: ast.TypeExpr) -> checker.Type {
         let binds: loader.TypeParamBind[] = self->prog.modules.at(self->cur_mod_idx)->mod_ast.type_binds
         for b in binds {
             if b.param_name.eq(te.name) {
-                let tid: checker.TypeId = self->lookup_bound_type(b) or checker.no_type()
-                return checker.Type {
-                    is_ptr: te.is_ptr || b.target_type.is_ptr,
-                    is_slice: te.is_slice || b.target_type.is_slice,
-                    is_mut: te.is_mut || b.target_type.is_mut,
-                    type_id: tid,
+                let tid = self->lookup_bound_type(b) else {
+                    return checker.Type.Void
                 }
+                let t: checker.Type = checker.written_type(te, tid)
+                if t.is_ref() { return t }
+                return checker.written_type(b.target_type, tid)
             }
         }
     }
-    let tid: checker.TypeId = self->lookup_type_id(te.module_name, te.name) or checker.no_type()
-    return checker.Type {
-        is_ptr: te.is_ptr,
-        is_slice: te.is_slice,
-        is_mut: te.is_mut,
-        type_id: tid,
+    let tid = self->lookup_type_id(te.module_name, te.name) else {
+        return checker.Type.Void
+    }
+    return checker.written_type(te, tid)
+}
+
+// The type that a 'let' asks its value for
+fn Emitter.expected_by(typ: ast.OptTypeExpr) -> checker.Expected {
+    match typ {
+        ast.OptTypeExpr.None => { return checker.Expected.Any }
+        ast.OptTypeExpr.Some(te) => { return checker.Expected.Of(self->resolve_type_expr(te)) }
     }
 }
 
 fn type_helper_key(types: checker.Types, t: checker.Type) -> text {
-    let sk: text = types.at(t.type_id)->slice_key
-    if t.is_slice {
-        if t.is_mut { return "mslice_#{sk}" }
+    let sk: text = types.at(t.id())->slice_key
+    if t.is_slice() {
+        if t.is_mut() { return "mslice_#{sk}" }
         return "slice_#{sk}"
     }
-    if t.is_ptr {
-        if t.is_mut { return "mptr_#{sk}" }
+    if t.is_ptr() {
+        if t.is_mut() { return "mptr_#{sk}" }
         return "ptr_#{sk}"
     }
     return sk
@@ -427,7 +423,7 @@ fn Emitter.#flush_pre_stmts(#b: mut sb.StrBuf*) {
 
 fn Emitter.#register_opt_helper(t: checker.Type) -> text {
     let key: text = type_helper_key(self->prog.types, t)
-    if !t.is_ptr && !t.is_slice {
+    if !t.is_ref() {
         return "batt_opt_#{key}"
     }
     for h in self->opt_helpers {
@@ -591,19 +587,19 @@ fn Emitter.#register_new_helper(t: checker.Type) -> text {
 
 // A pointer to an opaque type whose body is not written in this file.
 fn Emitter.is_opaque_elsewhere(t: checker.Type) -> bool {
-    if !t.is_ptr || t.type_id.is_none() {
+    if !t.is_ptr() || t.is_void() {
         return false
     }
-    let u: checker.TypeId = underlying_tid(self->prog.types, t.type_id)
+    let u: checker.TypeId = underlying_tid(self->prog.types, t.id())
     return self->prog.types.at(u)->is_opaque && !contains_type(self->local_type_ids, u)
 }
 
 // A pointer to an opaque type, where the current module cannot look inside.
 fn Emitter.is_external_opaque_ptr(t: checker.Type) -> bool {
-    if !t.is_ptr || t.type_id.is_none() {
+    if !t.is_ptr() || t.is_void() {
         return false
     }
-    let nt: checker.NamedType = *self->prog.types.at(underlying_tid(self->prog.types, t.type_id))
+    let nt: checker.NamedType = *self->prog.types.at(underlying_tid(self->prog.types, t.id()))
     // A header does not know what is inside an opaque type, not even its own one.
     return nt.is_opaque && (!self->header_name.is_empty() || !self->is_own_type(nt))
 }
@@ -627,13 +623,13 @@ enum KeepKind {
 }
 
 fn Emitter.keep_kind(t: checker.Type) -> KeepKind {
-    if t.is_ptr || t.is_slice {
+    if t.is_ref() {
         return KeepKind.Helper
     }
-    if t.type_id.is_none() {
+    if t.is_void() {
         return KeepKind.Plain
     }
-    let nt: checker.NamedType = *self->prog.types.at(underlying_tid(self->prog.types, t.type_id))
+    let nt: checker.NamedType = *self->prog.types.at(underlying_tid(self->prog.types, t.id()))
     if nt.kind == checker.TypeKind.Text {
         return KeepKind.Text
     }
@@ -679,13 +675,13 @@ fn Emitter.#ensure_keep_helper(t: checker.Type) {
     }
     self->keep_helpers.#push(HelperEntry { key: key, typ: t })
 
-    if t.is_ptr || t.is_slice {
+    if t.is_ref() {
         if !self->is_opaque_elsewhere(t) {
-            self->#ensure_keep_helper(val_t(t.type_id))
+            self->#ensure_keep_helper(checker.value_type(t.id()))
         }
         return
     }
-    let nt: checker.NamedType = *self->prog.types.at(underlying_tid(self->prog.types, t.type_id))
+    let nt: checker.NamedType = *self->prog.types.at(underlying_tid(self->prog.types, t.id()))
     for f in nt.fields {
         self->#ensure_keep_helper(f.typ)
     }
@@ -747,13 +743,13 @@ fn Emitter.keep_map_param(t: checker.Type) -> text {
     if self->is_opaque_elsewhere(t) {
         return used
     }
-    if t.is_ptr || t.is_slice {
-        if self->is_keep_plain(val_t(t.type_id)) {
+    if t.is_ref() {
+        if self->is_keep_plain(checker.value_type(t.id())) {
             return unused
         }
         return used
     }
-    let nt: checker.NamedType = *self->prog.types.at(underlying_tid(self->prog.types, t.type_id))
+    let nt: checker.NamedType = *self->prog.types.at(underlying_tid(self->prog.types, t.id()))
     for f in nt.fields {
         if let KeepKind.Helper = self->keep_kind(f.typ) {
             return used
@@ -770,7 +766,7 @@ fn Emitter.keep_map_param(t: checker.Type) -> text {
 }
 
 fn Emitter.emit_keep_ptr_scan(#b: mut sb.StrBuf*, t: checker.Type) {
-    let elem_t: checker.Type = val_t(t.type_id)
+    let elem_t: checker.Type = checker.value_type(t.id())
     let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
     if self->is_keep_plain(elem_t) {
         b->#push_line("""
@@ -779,7 +775,7 @@ fn Emitter.emit_keep_ptr_scan(#b: mut sb.StrBuf*, t: checker.Type) {
             """)
         return
     }
-    let u: checker.TypeId = underlying_tid(self->prog.types, t.type_id)
+    let u: checker.TypeId = underlying_tid(self->prog.types, t.id())
     b->#push_line("""
             if (!batt_arena_in_active_lane(arena, val)) { return; }
             if (!batt_keep_scan_once(arena, map, val, batt_keep_ptr_tag(#{u.index}))) { return; }
@@ -789,23 +785,23 @@ fn Emitter.emit_keep_ptr_scan(#b: mut sb.StrBuf*, t: checker.Type) {
 }
 
 fn Emitter.emit_keep_ptr_write(#b: mut sb.StrBuf*, t: checker.Type) {
-    let elem_t: checker.Type = val_t(t.type_id)
+    let elem_t: checker.Type = checker.value_type(t.id())
     let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
     b->#push_line("""
             #{elem_ct} *p = (#{elem_ct} *)batt_keep_addr(plan, val);
             if (p == nullptr) { return val; }
         """)
     if !self->is_keep_plain(elem_t) {
-        let u: checker.TypeId = underlying_tid(self->prog.types, t.type_id)
+        let u: checker.TypeId = underlying_tid(self->prog.types, t.id())
         b->#push_line("    if (batt_keep_write_once(map, val, batt_keep_ptr_tag(#{u.index}))) { *p = #{self->keep_write_expr(elem_t, "*val")}; }")
     }
     b->#push_line("    return p;")
 }
 
 fn Emitter.emit_keep_slice_scan(#b: mut sb.StrBuf*, t: checker.Type) {
-    let elem_t: checker.Type = val_t(t.type_id)
+    let elem_t: checker.Type = checker.value_type(t.id())
     let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
-    let hdr_ct: text = "batt_slice_hdr_#{self->prog.types.at(t.type_id)->slice_key}"
+    let hdr_ct: text = "batt_slice_hdr_#{self->prog.types.at(t.id())->slice_key}"
     let plain: bool = self->is_keep_plain(elem_t)
     b->#push_line("    if (!batt_arena_in_active_lane(arena, val)) { return; }")
     if !plain {
@@ -819,7 +815,7 @@ fn Emitter.emit_keep_slice_scan(#b: mut sb.StrBuf*, t: checker.Type) {
         b->#push_line("    batt_keep_note_bytes(arena, plan, val->ptr, val->len * sizeof(#{elem_ct}), val->cap * sizeof(#{elem_ct}), alignof(#{elem_ct}));")
         return
     }
-    let u: checker.TypeId = underlying_tid(self->prog.types, t.type_id)
+    let u: checker.TypeId = underlying_tid(self->prog.types, t.id())
     b->#push_line("""
             batt_keep_note(arena, plan, val->ptr, val->cap * sizeof(#{elem_ct}), alignof(#{elem_ct}));
             if (!batt_keep_scan_once(arena, map, val->ptr, batt_keep_elems_tag(#{u.index}, val->len))) { return; }
@@ -830,9 +826,9 @@ fn Emitter.emit_keep_slice_scan(#b: mut sb.StrBuf*, t: checker.Type) {
 }
 
 fn Emitter.emit_keep_slice_write(#b: mut sb.StrBuf*, t: checker.Type) {
-    let elem_t: checker.Type = val_t(t.type_id)
+    let elem_t: checker.Type = checker.value_type(t.id())
     let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
-    let hdr_ct: text = "batt_slice_hdr_#{self->prog.types.at(t.type_id)->slice_key}"
+    let hdr_ct: text = "batt_slice_hdr_#{self->prog.types.at(t.id())->slice_key}"
     let plain: bool = self->is_keep_plain(elem_t)
     b->#push_line("""
             #{hdr_ct} *h = (#{hdr_ct} *)batt_keep_addr(plan, val);
@@ -850,7 +846,7 @@ fn Emitter.emit_keep_slice_write(#b: mut sb.StrBuf*, t: checker.Type) {
             *h = (#{hdr_ct}){ .ptr = p == nullptr ? val->ptr : p, .len = val->len, .cap = val->cap };
         """)
     if !plain {
-        let u: checker.TypeId = underlying_tid(self->prog.types, t.type_id)
+        let u: checker.TypeId = underlying_tid(self->prog.types, t.id())
         b->#push_line("""
                 if (p == nullptr || !batt_keep_write_once(map, val->ptr, batt_keep_elems_tag(#{u.index}, val->len))) { return h; }
                 for (size_t i = 0; i < val->len; i++) {
@@ -927,16 +923,16 @@ fn Emitter.emit_keep_helper(#b: mut sb.StrBuf*, h: HelperEntry) {
     let val: text = fmt_param_decl(ct, "val")
     let map: text = self->keep_map_param(t)
     let external: bool = self->is_opaque_elsewhere(t)
-    let nt: checker.NamedType = *self->prog.types.at(underlying_tid(self->prog.types, t.type_id))
+    let nt: checker.NamedType = *self->prog.types.at(underlying_tid(self->prog.types, t.id()))
     let mut access: text = "ro"
-    if t.is_mut { access = "mut" }
+    if t.is_mut() { access = "mut" }
 
     b->#push_line("static void _batt_keep_scan_#{h.key}(batt_arena *arena, batt_keep_plan *plan, #{map}, #{val}) {")
     if external {
         b->#push_line("    batt_keep_scan_#{access}_#{nt.cname}(arena, plan, map, val);")
-    } else if t.is_slice {
+    } else if t.is_slice() {
         self->emit_keep_slice_scan(#b, t)
-    } else if t.is_ptr {
+    } else if t.is_ptr() {
         self->emit_keep_ptr_scan(#b, t)
     } else {
         self->emit_keep_value_scan(#b, nt)
@@ -946,9 +942,9 @@ fn Emitter.emit_keep_helper(#b: mut sb.StrBuf*, h: HelperEntry) {
     b->#push_line("static #{ct} _batt_keep_#{h.key}(const batt_keep_plan *plan, #{map}, #{val}) {")
     if external {
         b->#push_line("    return batt_keep_#{access}_#{nt.cname}(plan, map, val);")
-    } else if t.is_slice {
+    } else if t.is_slice() {
         self->emit_keep_slice_write(#b, t)
-    } else if t.is_ptr {
+    } else if t.is_ptr() {
         self->emit_keep_ptr_write(#b, t)
     } else {
         self->emit_keep_value_write(#b, nt)
@@ -959,7 +955,7 @@ fn Emitter.emit_keep_helper(#b: mut sb.StrBuf*, h: HelperEntry) {
 // The functions other modules call to keep a pointer to an opaque type.
 fn Emitter.emit_opaque_keep_fns(#b: mut sb.StrBuf*, tid: checker.TypeId) {
     let cn: text = self->prog.types.at(tid)->cname
-    let t: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: false, type_id: tid }
+    let t: checker.Type = checker.ptr_type(tid, false)
     let map: text = self->keep_map_param(t)
     b->#push_line("\nvoid batt_keep_scan_ro_#{cn}(batt_arena *arena, batt_keep_plan *plan, #{map}, const #{cn} *val) {")
     self->emit_keep_ptr_scan(#b, t)
@@ -1048,16 +1044,16 @@ fn Emitter.#ensure_inspect_helper(t: checker.Type) {
     }
     self->inspect_helpers.#push(InspectHelper { key: key, typ: t, viewer: self->cur_mod_idx })
 
-    if t.is_slice {
-        self->#ensure_inspect_helper(val_t(t.type_id))
-    } else if t.is_ptr {
-        let u: checker.TypeId = underlying_tid(self->prog.types, t.type_id)
+    if t.is_slice() {
+        self->#ensure_inspect_helper(checker.value_type(t.id()))
+    } else if t.is_ptr() {
+        let u: checker.TypeId = underlying_tid(self->prog.types, t.id())
         let knd: checker.TypeKind = self->prog.types.at(u)->kind
         if knd != checker.TypeKind.Effect && !self->is_external_opaque_ptr(t) {
-            self->#ensure_inspect_helper(val_t(t.type_id))
+            self->#ensure_inspect_helper(checker.value_type(t.id()))
         }
-    } else if !t.type_id.is_none() {
-        let u: checker.TypeId = underlying_tid(self->prog.types, t.type_id)
+    } else if !t.is_void() {
+        let u: checker.TypeId = underlying_tid(self->prog.types, t.id())
         let nt: checker.NamedType = *self->prog.types.at(u)
         if self->is_external_sealed(nt) {
             return
@@ -1117,8 +1113,8 @@ fn Emitter.#emit_inspect_helpers(#b: mut sb.StrBuf*) {
         let fn_prefix: text = self->inspect_prefix(h.viewer)
         let t: checker.Type = h.typ
         let ct: text = c_resolved_type(self->prog.types, t)
-        if t.is_slice {
-            let elem_t: checker.Type = val_t(t.type_id)
+        if t.is_slice() {
+            let elem_t: checker.Type = checker.value_type(t.id())
             let elem_key: text = type_helper_key(self->prog.types, elem_t)
             b->#push_line("""
                 #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
@@ -1134,8 +1130,8 @@ fn Emitter.#emit_inspect_helpers(#b: mut sb.StrBuf*) {
                     items[pos++] = BATT_TEXT("]");
                     return batt_text_join(arena, items, pos);
                 """)
-        } else if t.is_ptr {
-            let u: checker.TypeId = underlying_tid(self->prog.types, t.type_id)
+        } else if t.is_ptr() {
+            let u: checker.TypeId = underlying_tid(self->prog.types, t.id())
             let knd: checker.TypeKind = self->prog.types.at(u)->kind
             if knd == checker.TypeKind.Effect || self->is_external_opaque_ptr(t) {
                 b->#push_line("""
@@ -1143,14 +1139,14 @@ fn Emitter.#emit_inspect_helpers(#b: mut sb.StrBuf*) {
                         return BATT_TEXT("<opaque>");
                     """)
             } else {
-                let elem_key: text = type_helper_key(self->prog.types, val_t(t.type_id))
+                let elem_key: text = type_helper_key(self->prog.types, checker.value_type(t.id()))
                 b->#push_line("""
                     #{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")}) {
                         return #{fn_prefix}#{elem_key}(arena, *val);
                     """)
             }
         } else {
-            let u: checker.TypeId = underlying_tid(self->prog.types, t.type_id)
+            let u: checker.TypeId = underlying_tid(self->prog.types, t.id())
             let nt: checker.NamedType = *self->prog.types.at(u)
             if self->is_external_sealed(nt) {
                 b->#push_line("""
@@ -1318,9 +1314,9 @@ fn emit_named_type_group(#b: mut sb.StrBuf*, types: checker.Types, ids: checker.
                 let nt: checker.NamedType = *types.at(tid)
                 let mut ready: bool = true
                 for ep in nt.fn_sig.effect_params {
-                    if !ep.type_id.is_none() && types.at(ep.type_id)->kind == checker.TypeKind.FnShape && !emitted_fn[ep.type_id.index] {
+                    if !ep.is_void() && types.at(ep.id())->kind == checker.TypeKind.FnShape && !emitted_fn[ep.id().index] {
                         for gid in ids {
-                            if gid.eq(ep.type_id) {
+                            if gid.eq(ep.id()) {
                                 ready = false
                                 break
                             }
@@ -1328,18 +1324,18 @@ fn emit_named_type_group(#b: mut sb.StrBuf*, types: checker.Types, ids: checker.
                     }
                 }
                 for pp in nt.fn_sig.pure_params {
-                    if !pp.type_id.is_none() && types.at(pp.type_id)->kind == checker.TypeKind.FnShape && !emitted_fn[pp.type_id.index] {
+                    if !pp.is_void() && types.at(pp.id())->kind == checker.TypeKind.FnShape && !emitted_fn[pp.id().index] {
                         for gid in ids {
-                            if gid.eq(pp.type_id) {
+                            if gid.eq(pp.id()) {
                                 ready = false
                                 break
                             }
                         }
                     }
                 }
-                if nt.fn_sig.has_return && !nt.fn_sig.return_type.type_id.is_none() && types.at(nt.fn_sig.return_type.type_id)->kind == checker.TypeKind.FnShape && !emitted_fn[nt.fn_sig.return_type.type_id.index] {
+                if nt.fn_sig.has_return && !nt.fn_sig.return_type.is_void() && types.at(nt.fn_sig.return_type.id())->kind == checker.TypeKind.FnShape && !emitted_fn[nt.fn_sig.return_type.id().index] {
                     for gid in ids {
-                        if gid.eq(nt.fn_sig.return_type.type_id) {
+                        if gid.eq(nt.fn_sig.return_type.id()) {
                             ready = false
                             break
                         }
@@ -1381,8 +1377,8 @@ fn emit_named_type_group(#b: mut sb.StrBuf*, types: checker.Types, ids: checker.
                     let mut ready: bool = true
                     for f in nt.fields {
                         let ft: checker.Type = f.typ
-                        if !ft.is_ptr && !ft.is_slice && !ft.type_id.is_none() {
-                            let dep: checker.TypeId = underlying_tid(types, ft.type_id)
+                        if ft.is_value() {
+                            let dep: checker.TypeId = underlying_tid(types, ft.id())
                             let dk: checker.TypeKind = types.at(dep)->kind
                             if (dk == checker.TypeKind.Struct || dk == checker.TypeKind.TaggedEnum) && !emitted[dep.index] {
                                 let mut in_grp: bool = false
@@ -1411,8 +1407,8 @@ fn emit_named_type_group(#b: mut sb.StrBuf*, types: checker.Types, ids: checker.
                 } else if nt.kind == checker.TypeKind.TaggedEnum {
                     let mut ready: bool = true
                     for v in nt.variants {
-                        if v.has_payload && !v.payload.is_ptr && !v.payload.is_slice && !v.payload.type_id.is_none() {
-                            let dep: checker.TypeId = underlying_tid(types, v.payload.type_id)
+                        if v.has_payload && v.payload.is_value() {
+                            let dep: checker.TypeId = underlying_tid(types, v.payload.id())
                             let dk: checker.TypeKind = types.at(dep)->kind
                             if (dk == checker.TypeKind.Struct || dk == checker.TypeKind.TaggedEnum) && !emitted[dep.index] {
                                 let mut in_grp: bool = false
@@ -1793,7 +1789,7 @@ fn Emitter.emit_struct_ctor(#b: mut sb.StrBuf*, nt: checker.NamedType) {
         """)
     for f in nt.fields {
         if is_refined_type(self->prog.types, f.typ) {
-            let rkey: text = self->prog.types.at(f.typ.type_id)->slice_key
+            let rkey: text = self->prog.types.at(f.typ.id())->slice_key
             b->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, #{c_name(f.name)}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
         }
     }
@@ -1814,7 +1810,7 @@ fn Emitter.#emit_param_refinements(#b: mut sb.StrBuf*, ast_sig: ast.Signature, s
                 self->contract_names[at] = "_batt_param_#{at}"
             }
             let name: text = param_c_name(p.name, self->contract_names, at)
-            let rkey: text = self->prog.types.at(pt.type_id)->slice_key
+            let rkey: text = self->prog.types.at(pt.id())->slice_key
             if at_call_site {
                 b->#push_line("#{indent}_BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, #{name}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
             } else {

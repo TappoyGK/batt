@@ -343,18 +343,18 @@ fn emit_plat_opt_typedef(#b: mut sb.StrBuf*, effects: loader.LoadedEffect[], sig
 }
 
 fn c_resolved_type(types: checker.Types, t: checker.Type) -> text {
-    if t.type_id.is_none() {
+    if t.is_void() {
         return "void"
     }
-    let nt: checker.NamedType = *types.at(t.type_id)
-    if t.is_slice {
-        if t.is_mut {
+    let nt: checker.NamedType = *types.at(t.id())
+    if t.is_slice() {
+        if t.is_mut() {
             return "batt_mut_slice_#{nt.slice_key}"
         }
         return "batt_slice_#{nt.slice_key}"
     }
-    if t.is_ptr {
-        if t.is_mut {
+    if t.is_ptr() {
+        if t.is_mut() {
             return "#{nt.cname} *"
         }
         return "const #{nt.cname} *"
@@ -367,7 +367,7 @@ fn c_opt_type(types: checker.Types, t: checker.Type) -> text {
 }
 
 fn emit_opt_typedef(#b: mut sb.StrBuf*, types: checker.Types, t: checker.Type) {
-    if !t.is_ptr && !t.is_slice { return }
+    if !t.is_ref() { return }
     let key: text = type_helper_key(types, t)
     let ct: text = c_resolved_type(types, t)
     b->#push_line("""

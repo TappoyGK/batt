@@ -28,12 +28,12 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         home_idx: checker.no_module(),
         cur_uses: empty_u,
         cur_func_id: checker.no_func(),
-        cur_ret_type: void_t(),
+        cur_ret_type: checker.Type.Void,
         cur_ret_can_be_none: false,
         header_name: "",
         has_chain_code: false,
-        chain_code: eexpr("", void_t()),
-        chain_place: EmittedPlace { ptr_code: "", typ: void_t(), is_mut: false },
+        chain_code: eexpr("", checker.Type.Void),
+        chain_place: EmittedPlace { ptr_code: "", typ: checker.Type.Void, is_mut: false },
         vars: new [; 64],
         var_cnt: 0,
         scope_level: 0,
@@ -469,7 +469,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                 } else if op.sig.can_be_none {
                     let ens_b: mut sb.StrBuf* = sb.make()
                     if is_refined_type(prog.types, op.sig.return_type) {
-                        let rkey: text = prog.types.at(op.sig.return_type.type_id)->slice_key
+                        let rkey: text = prog.types.at(op.sig.return_type.id())->slice_key
                         ens_b->#push_line("        _BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, _batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
                     }
                     em->#emit_contract_list(#ens_b, op.decl.sig, op.decl.contracts, op.conds, true, true, label, "        ")
@@ -489,7 +489,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                 } else {
                     body_buf->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = #{nt.cname}_#{op.name}(#{checked_args});")
                     if is_refined_type(prog.types, op.sig.return_type) {
-                        let rkey: text = prog.types.at(op.sig.return_type.type_id)->slice_key
+                        let rkey: text = prog.types.at(op.sig.return_type.id())->slice_key
                         body_buf->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, _batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
                     }
                     em->#emit_contract_list(#body_buf, op.decl.sig, op.decl.contracts, op.conds, true, true, label, "    ")
@@ -713,7 +713,7 @@ fn Emitter.#emit_source_body(#b: mut sb.StrBuf*, members: checker.ModuleId[], ma
     for mi in members {
         for tid in prog.modules.at(mi)->pub_type_ids {
             if prog.types.at(tid)->is_opaque {
-                self->#ensure_keep_helper(val_t(tid))
+                self->#ensure_keep_helper(checker.value_type(tid))
                 self->emit_opaque_keep_fns(#func_buf, tid)
             }
         }

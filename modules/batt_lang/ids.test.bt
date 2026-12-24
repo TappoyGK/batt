@@ -5,7 +5,7 @@ use util.diag
 test "ids: the first, the last and none" {
     let types: checker.Types = checker.Types { list: new [] }
     assert !types.has(checker.bool_id()) && !types.has(checker.no_type())
-    let e: checker.IrExpr = checker.IrExpr { pos: diag.make_pos("a", 1, 1), typ: checker.Type { is_ptr: false, is_slice: false, is_mut: false, type_id: checker.bool_id() }, is_opt: false, node: checker.IrNode.Bool(true) }
+    let e: checker.IrExpr = checker.IrExpr { pos: diag.make_pos("a", 1, 1), typ: checker.value_type(checker.bool_id()), is_opt: false, node: checker.IrNode.Bool(true) }
     let last: checker.IrExpr = checker.IrExpr { pos: diag.make_pos("b", 2, 1), typ: e.typ, is_opt: false, node: checker.IrNode.Not(checker.ExprId { index: 0 }) }
     let body: checker.IrBody = checker.IrBody { exprs: new [e, last], root: checker.ExprId { index: 1 } }
     assert body.at(checker.ExprId { index: 0 })->pos.file.eq("a")

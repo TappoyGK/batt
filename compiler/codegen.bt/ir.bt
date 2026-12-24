@@ -44,7 +44,7 @@ fn Emitter.#check_ir(body: checker.IrBody, pos: diag.Pos) {
     self->#need_index(pos, "expression", body.root.index, body.exprs.len())
     for i, e in body.exprs {
         if self->has_err { return }
-        if !self->prog.types.has(e.typ.type_id) {
+        if !self->prog.types.has(e.typ.id()) {
             self->#fail_ir(e.pos, "expression #{i} has no type")
             return
         }
@@ -72,7 +72,7 @@ fn Emitter.#need_args(body: checker.IrBody, id: checker.ExprId, args: checker.Ex
 
 // The type of an expression without the names given to it by 'type'
 fn Emitter.base_type(e: checker.IrExpr) -> checker.NamedType {
-    return *self->prog.types.at(underlying_tid(self->prog.types, e.typ.type_id))
+    return *self->prog.types.at(underlying_tid(self->prog.types, e.typ.id()))
 }
 
 fn Emitter.#check_ir_expr(body: checker.IrBody, id: checker.ExprId) {
@@ -83,11 +83,11 @@ fn Emitter.#check_ir_expr(body: checker.IrBody, id: checker.ExprId) {
         checker.IrNode.FuncValue(fid) => { self->#need_index(e.pos, "function", fid.index, self->prog.funcs.len()) }
         checker.IrNode.Embed(i) => { self->#need_index(e.pos, "embedded file", i, self->prog.embeds.len()) }
         checker.IrNode.EnumValue(i) => {
-            let nt: checker.NamedType = *self->prog.types.at(e.typ.type_id)
+            let nt: checker.NamedType = *self->prog.types.at(e.typ.id())
             self->#need_index(e.pos, "enum value", i, nt.enum_values.len() + nt.variants.len())
         }
         checker.IrNode.Variant(v) => {
-            self->#need_index(e.pos, "variant", v.variant, self->prog.types.at(e.typ.type_id)->variants.len())
+            self->#need_index(e.pos, "variant", v.variant, self->prog.types.at(e.typ.id())->variants.len())
             self->#need_expr(body, id, v.payload)
         }
         checker.IrNode.Struct(inits) => {
@@ -284,7 +284,7 @@ fn Emitter.#emit_ir_place_node(body: checker.IrBody, id: checker.ExprId) -> Emit
         checker.IrNode.Paren(x) => { return self->#emit_ir_place(body, x) }
         checker.IrNode.Deref(x) => {
             let p: EmittedExpr = self->#emit_ir(body, x)
-            return EmittedPlace { ptr_code: p.code, typ: e.typ, is_mut: p.typ.is_mut }
+            return EmittedPlace { ptr_code: p.code, typ: e.typ, is_mut: p.typ.is_mut() }
         }
         checker.IrNode.Index(i) => {
             let x: EmittedExpr = self->#emit_ir(body, i.x)
@@ -294,7 +294,7 @@ fn Emitter.#emit_ir_place_node(body: checker.IrBody, id: checker.ExprId) -> Emit
             let name: text = self->base_type(*body.at(f.x)).fields[f.field].name
             if f.arrow {
                 let x: EmittedExpr = self->#emit_ir(body, f.x)
-                return EmittedPlace { ptr_code: "&#{field_code(x.code, true, name)}", typ: e.typ, is_mut: x.typ.is_mut }
+                return EmittedPlace { ptr_code: "&#{field_code(x.code, true, name)}", typ: e.typ, is_mut: x.typ.is_mut() }
             }
             let x: EmittedPlace = self->#emit_ir_place(body, f.x)
             return EmittedPlace { ptr_code: "&#{field_code(x.ptr_code, true, name)}", typ: e.typ, is_mut: x.is_mut }
@@ -359,14 +359,14 @@ fn Emitter.#ir_code(body: checker.IrBody, e: checker.IrExpr) -> text {
             return "false"
         }
         checker.IrNode.Text(v) => { return self->text_lit(v) }
-        checker.IrNode.Embed(i) => { return self->#embed_code(i, e.typ.is_slice) }
+        checker.IrNode.Embed(i) => { return self->#embed_code(i, e.typ.is_slice()) }
         checker.IrNode.EnumValue(i) => {
-            let nt: checker.NamedType = *self->prog.types.at(e.typ.type_id)
+            let nt: checker.NamedType = *self->prog.types.at(e.typ.id())
             if nt.kind == checker.TypeKind.IntEnum { return self->emit_enum_sel(nt.id, nt.enum_values[i].name).code }
             return self->emit_enum_sel(nt.id, nt.variants[i].name).code
         }
         checker.IrNode.Variant(v) => {
-            let nt: checker.NamedType = *self->prog.types.at(e.typ.type_id)
+            let nt: checker.NamedType = *self->prog.types.at(e.typ.id())
             let info: checker.VariantInfo = nt.variants[v.variant]
             let payload: text = self->#emit_ir_as(body, v.payload, info.payload)
             return self->variant_lit(nt.cname, info.name, self->checked_code(payload, info.payload))
