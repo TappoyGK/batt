@@ -599,4 +599,7 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
     t->#fails("assign_to_let_in_parentheses", "", "let n = 1\n    (n) = 2\n    return \"\"", "cannot assign to immutable variable 'n'")
     t->#fails("assign_to_blank_in_parentheses", "", "(_) = 2\n    return \"\"", "'_'")
     t->#fails("assign_to_sum_in_parentheses", "", "let mut n = 1\n    (n + 1) = 2\n    return \"\"", "invalid assignment target")
+
+    // ヘッダの契約の inspect は、モジュールの中と同じに見える。使う側では sealed の中身を見せない
+    t->#module_runs("inspect_in_header_contracts", Module { header: "sealed struct Token { secret: i64 }\nopaque struct Op\nstruct Cell { n: i64, t: Token, p: Op* }\ntype Good = Cell where self.inspect().contains(\"secret\")\nfn cell() -> Cell\nfn f(c: Cell) -> i64\n    requires c.inspect().contains(\"secret\")\n    requires c.inspect().contains(\"<opaque>\")\nfn g(xs: i64[]) -> i64\n    ensures xs.inspect().len() == result\n", source: "impl struct Op { n: i64 }\nimpl fn cell() -> Cell { return Cell { n: 1, t: Token { secret: 7 }, p: new Op { n: 2 } } }\nimpl fn f(c: Cell) -> i64 { return c.t.secret }\nimpl fn g(xs: i64[]) -> i64 { return xs.inspect().len() }\n" }, "use m\n", "let c: m.Good = m.cell()\n    return \"\#{m.f(c)} \#{m.g(new [1])} \#{c.inspect()}\"", "7 3 Cell { n: 1, t: <sealed>, p: <opaque> }")
 }
