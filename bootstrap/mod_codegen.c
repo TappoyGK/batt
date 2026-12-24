@@ -3606,7 +3606,10 @@ static void batt_m_codegen_Emitter_emit_refined_pred(batt_arena *arena, batt_m_c
     batt_m_codegen_Emitter_set_decl_context(arena, self, nt.module_name, nt.refined_decl.pos.file);
     self->in_refined_pred = true;
     self->refined_self_type = batt_m_codegen_fn_val_t(arena, nt.base_id);
+    self->contract_params = _batt_as_ro_slice_text(_batt_new_slice_empty_text(arena));
+    self->in_contract = true;
     batt_m_codegen_EmittedExpr cond = batt_m_codegen_Emitter_emit_expr(arena, self, nt.refined_decl.cond);
+    self->in_contract = false;
     self->in_refined_pred = false;
     self->cur_pos = nt.refined_decl.pos;
     batt_m_util__strbuf_StrBuf *body = _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(256), __FILE__, __LINE__);
