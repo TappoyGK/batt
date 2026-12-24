@@ -48,7 +48,8 @@ struct Emitter {
     header_name: text, // the header being written, "" for a source file
     in_arena_fn: bool,
     in_anon_fn: bool,
-    // In the contracts of a declaration, where the variables of the body are not visible
+    // In the contracts of a declaration or the condition of a refined type, where the
+    // variables of a body are not visible
     in_contract: bool,
     // Set between two parts of a chain (#emit_chain): the code of the inner one, in
     // chain_place when the outer one works on a place, and else in chain_code.
@@ -1709,7 +1710,11 @@ fn Emitter.#emit_refined_pred(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     self->#set_decl_context(nt.module_name, nt.refined_decl.pos.file)
     self->in_refined_pred = true
     self->refined_self_type = val_t(nt.base_id)
+    // No variable is visible there, whatever function was written before.
+    self->contract_params = new []
+    self->in_contract = true
     let cond: EmittedExpr = self->#emit_expr(nt.refined_decl.cond)
+    self->in_contract = false
     self->in_refined_pred = false
     self->cur_pos = nt.refined_decl.pos
 

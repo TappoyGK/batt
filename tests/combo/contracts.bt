@@ -248,6 +248,16 @@ fn add_local_names(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
             out->#push(cases.prints_or_traps("combo:contracts:local_names:module:#{label}:#{kind}", with_files(repo.program("use k\n", cases.fill(run, "$F", "k.f")), new [m, m_impl, header, source]), "5", "#{kind} failed: f"))
         }
     }
+
+    // A function called in 'where', which has no variables at all
+    for def in new ["impl fn half(is_even: Even) -> i64 { return is_even / 2 }\n", "fnshape F(n: i64) -> bool\nfn ap(is_even: F, n: i64) -> bool { return is_even(n) }\nimpl fn half(is_even: Even) -> i64 {\n    let small: Small = is_even\n    if ap(fn(n: i64) -> bool { return n > 0 }, small) { return small / 2 }\n    return 0\n}\ntype Small = i64 where is_even(self) && self < 9\n"] {
+        let mut label: text = "header"
+        if def.contains("Small") { label = "source" }
+        let header: cases.File = cases.File { path: "k.h.bt", content: "fn is_even(n: i64) -> bool\ntype Even = i64 where is_even(self)\nfn half(n: Even) -> i64\n" }
+        let source: cases.File = cases.File { path: "k.bt", content: "impl fn is_even(n: i64) -> bool { return n % 2 == 0 }\n#{def}" }
+        let halved: text = "let mut n: i64 = 4\n    if bad { n = 5 }\n    return k.half(n).to_text()"
+        out->#push(cases.prints_or_traps("combo:contracts:local_names:where:#{label}", with_files(repo.program("use k\n", halved), new [header, source]), "2", "refinement failed"))
+    }
 }
 
 // "契約": the names are those of the parameters in the declaration, even for one that the
