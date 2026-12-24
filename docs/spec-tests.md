@@ -152,7 +152,7 @@
 | 仮引数の `#` | 型が `mut T*` または `mut T[]` の仮引数は `#` を付けて宣言しなければならない | できない | 4 | `combo:rules:parameter_mut_pointer_without_hash`<br>`combo:rules:parameter_mut_slice_without_hash`<br>`combo:rules:blank_mut_pointer_parameter`<br>`combo:rules:blank_mut_slice_parameter` |
 | 仮引数の `#` | 型が unmut の仮引数に `#` を付けると… | できない | 1 | checker.test.bt `hash_on_unmut_param` |
 | 仮引数の `#` | 型引数に依存する `#` は、型引数が unmut のとき…除かれる | できる | 2 | tests/e2e `hash_dropped_forward`<br>tests/e2e `dropped_pass_value` |
-| 仮引数の `#` | `#` のない `v: T` で `T = mut X*` のときは `X*` として扱う | できる | 1 | `combo:rules:mut_type_argument_without_hash` |
+| 仮引数の `#` | `#` のない `v: T` で `T = mut X*` のときは `X*` として扱う | できる | 17 | `combo:rules:mut_type_argument_without_hash`<br>`combo:rules:anonymous_function_*`<br>`combo:rules:function_value_*` |
 | 仮引数の `#` | ブランク識別子 `_` およびエフェクト仮引数には `#` を付けられない | できない | 2 | `combo:rules:hash_on_blank`<br>`combo:rules:hash_on_effect_parameter` |
 | 仮引数の `#` | 呼び出し側と仮引数の `#` の有無は一致しなければならない | できない | 2 | checker.test.bt `hash_missing_at_call`<br>checker.test.bt `hash_extra_at_call` |
 | 仮引数の `#` | フィールドおよび列挙型のペイロードには `#` を付けない | できない | 2 | `combo:rules:hash_in_struct_literal`<br>`combo:rules:hash_in_payload` |

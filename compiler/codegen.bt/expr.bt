@@ -444,8 +444,7 @@ fn Emitter.#emit_expr_node(expr: ast.Expr*, exp: checker.Expected) -> EmittedExp
             }
             if let fid = self->find_cur_func(e.name) {
                 let sym: text = self->#emit_fnval_ref(fid)
-                let ftid: checker.TypeId = self->find_fn_type_id(self->prog.funcs.at(fid)->sig) or checker.no_type()
-                return eexpr(sym, checker.value_type(ftid))
+                return self->#fn_value(e.pos, sym, self->prog.funcs.at(fid)->sig)
             }
             return eexpr(e.name, checker.Type.Void)
         }
@@ -844,6 +843,15 @@ fn Emitter.find_fn_type_id(sig: checker.ResolvedSig) -> checker.TypeId or none {
     return none
 }
 
+// The function 'code' as a value, whose type is the one that the checker added for sig
+fn Emitter.#fn_value(pos: diag.Pos, code: text, sig: checker.ResolvedSig) -> EmittedExpr {
+    let tid = self->find_fn_type_id(sig) else {
+        self->#fail_ir(pos, "no type for the function #{code}")
+        return eexpr(code, checker.Type.Void)
+    }
+    return eexpr(code, checker.value_type(tid))
+}
+
 fn Emitter.resolve_sig_types(ast_sig: ast.Signature) -> checker.ResolvedSig {
     let eps: mut checker.Type[] = new [checker.Type.Void; ast_sig.effect_params.len()]
     for i, ep in ast_sig.effect_params {
@@ -852,6 +860,8 @@ fn Emitter.resolve_sig_types(ast_sig: ast.Signature) -> checker.ResolvedSig {
     let pps: mut checker.Type[] = new [checker.Type.Void; ast_sig.pure_params.len()]
     for j, pp in ast_sig.pure_params {
         pps[j] = self->resolve_type_expr(pp.typ)
+        // 'v: T' with T = mut X*: the unmarked parameter only reads.
+        if !pp.hash { pps[j] = pps[j].read_only() }
     }
     let mut has_ret: bool = false
     let mut ret_t: checker.Type = checker.Type.Void
@@ -1012,8 +1022,7 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     self->anon_fns->#push_text(body_str)
     self->anon_fns->#push_line("}\n")
 
-    let ftid: checker.TypeId = self->find_fn_type_id(rsig) or checker.no_type()
-    return eexpr(aname, checker.value_type(ftid))
+    return self->#fn_value(af.pos, aname, rsig)
 }
 
 fn Emitter.#emit_binary_expr(e: ast.BinaryExpr) -> EmittedExpr {
@@ -1148,8 +1157,7 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
                     if let mi = self->find_use_mod(id.name) {
                         if let fid = self->prog.names(mi)->pub_funcs.get(e.name) {
                             let sym: text = self->#emit_fnval_ref(fid)
-                            let ftid: checker.TypeId = self->find_fn_type_id(self->prog.funcs.at(fid)->sig) or checker.no_type()
-                            return eexpr(sym, checker.value_type(ftid))
+                            return self->#fn_value(e.pos, sym, self->prog.funcs.at(fid)->sig)
                         }
                     }
                     if let tid = self->lookup_type_id("", id.name) {
