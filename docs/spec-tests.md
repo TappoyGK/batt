@@ -335,7 +335,7 @@
 | パッケージとモジュール | （`[build]`・`[build.<os>]`）値は文字列の配列でなければならない | できない | 1 | `combo:manifest:build_not_an_array` |
 | パッケージとモジュール | いずれのセクションでも、未知のキーを記述するとコンパイル時エラーである | できない | 7 | `combo:manifest:{build,build_os,package,app,platform,effect,dependency}_unknown_key` |
 | パッケージとモジュール | `a.h.bt` と `a.ph.bt` の両方を置くことはできない | できない | 1 | tests/e2e `conflicting h.bt and ph.bt error` |
-| パッケージとモジュール | ヘッダに宣言されたもののみが外部モジュールから参照できる | できない | 6 | `combo:rules:module_private_function`<br>`combo:rules:module_private_type`<br>`combo:rules:module_private_method`<br>`combo:rules:interpolate_private_to_text`<br>`combo:whole:type_argument_private_and_used`<br>`combo:whole:type_argument_private` (#122) |
+| パッケージとモジュール | ヘッダに宣言されたもののみが外部モジュールから参照できる | できない | 6 | `combo:rules:module_private_function`<br>`combo:rules:module_private_type`<br>`combo:rules:module_private_method`<br>`combo:rules:interpolate_private_to_text`<br>`combo:whole:type_argument_private_and_used`<br>`combo:whole:type_argument_private` |
 | パッケージとモジュール | ヘッダに宣言された `fn` は…必ず `impl` を前置して定義されなければならない | できない | 5 | `combo:rules:header_impl_missing`<br>`combo:rules:header_signature_differs`<br>`combo:rules:header_impl_twice`<br>checker.test.bt `public method without impl`<br>checker.test.bt `missing_impl_public`<br>`combo:whole:module_without_implementation`<br>`combo:whole:module_directory_without_sources` |
 | パッケージとモジュール | `a.bt`、`a.bt/`、`a.p.bt`、`a.p.bt/` | できる | 4 | `combo:whole:module_in_a_directory`<br>`combo:whole:platform_module`<br>`combo:whole:platform_module_in_a_directory`<br>`combo:rules:module_alias`<br>`combo:whole:pure_source_first_in_a_platform_module`<br>`combo:whole:pure_source_last_in_a_platform_module` (#128) |
 | パッケージとモジュール | 非公開の関数・メソッドには `impl` を付けることはできず | できない | 2 | `combo:file_kinds:impl_function:*`<br>checker.test.bt `private method with impl` |
@@ -345,7 +345,7 @@
 | パッケージとモジュール | `use pkg.mod`（または `use pkg.mod as alias`） | できる | 2 | tests/e2e `external lib pkg use pkg.mod` |
 | パッケージとモジュール | 未宣言の外部パッケージ参照およびパッケージ・モジュールの循環依存は… | できない | 3 | loader.test.bt `loader: cyclic module, undeclared dep, and param module errors`<br>tests/e2e `cyclic package dep error` |
 | パッケージとモジュール | （`param`）`platform` 節の後、`use` 宣言の前 | できない | 1 | `combo:rules:param_after_use` |
-| パッケージとモジュール | （`param`）すべての型パラメータへ具体型を指定して実体化する | できる・できない | 4 | tests/lang/param_mod.test.bt `param_mod: monomorphization with single and multiple type params`<br>`combo:rules:type_argument_undefined` (#122)<br>`combo:whole:type_argument_undefined_in_module` (#122) |
+| パッケージとモジュール | （`param`）すべての型パラメータへ具体型を指定して実体化する | できる・できない | 5 | tests/lang/param_mod.test.bt `param_mod: monomorphization with single and multiple type params`<br>`combo:rules:type_argument_undefined`<br>`combo:whole:type_argument_undefined_in_module`<br>`combo:whole:type_argument_undefined_through_a_module` |
 | パッケージとモジュール | 型引数の順序は問わない | できる | 1 | `combo:rules:type_arguments_any_order` |
 | パッケージとモジュール | 異なる型引数で複数回実体化する場合は `as` で別名を付ける | できる | 1 | `combo:rules:type_arguments_twice` |
 | パッケージとモジュール | 型引数の不足・未知のパラメータ名・重複指定は… | できない | 3 | `combo:rules:type_argument_missing`<br>`combo:rules:type_argument_unknown`<br>`combo:rules:type_argument_twice` |

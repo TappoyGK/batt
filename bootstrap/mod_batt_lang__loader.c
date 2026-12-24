@@ -510,7 +510,7 @@ static batt_m_batt_lang__loader_TypeParamBind batt_m_batt_lang__loader_fn_resolv
                 .param_name = arg.param_name,
                 .target_mod = ob.target_mod,
                 .target_type = (batt_m_batt_lang__ast_TypeExpr){
-                    .pos = te.pos,
+                    .pos = ob.target_type.pos,
                     .is_mut = (te.is_mut || ob.target_type.is_mut),
                     .is_ptr = (te.is_ptr || ob.target_type.is_ptr),
                     .is_slice = (te.is_slice || ob.target_type.is_slice),

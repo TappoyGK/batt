@@ -1017,6 +1017,10 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     let hf: ast.HeaderFile = mod_ast.header
     self->#set_uses(hf.uses)
     if self->has_err { return }
+    // The types in 'use m(T = ...)', which the module may not use itself
+    for b in mod_ast.type_binds {
+        let _ = self->#lookup_type_in_canon(b.target_type.pos, b.target_mod, b.target_type.name) else { return }
+    }
     self->#check_unmut_binds(mod_ast)
     if self->has_err { return }
 
