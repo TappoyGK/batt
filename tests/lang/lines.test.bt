@@ -210,11 +210,11 @@ fn while_or(xs: i64[], i: i64) -> i64 {
     return n
 }
 
-fn return_in_arena(xs: i64[], i: i64) -> i64 {
-    arena {
-        let a: i64 = 1
-        return a + xs[i]
-    }
+// The value is evaluated once, before the arena is given back, so
+// a failed check in it shows the line of the 'return'.
+arena fn return_in_arena(xs: i64[], i: i64) -> i64 {
+    let a: i64 = 1
+    return a + xs[i]
 }
 
 fn with_ensures(xs: i64[], i: i64) -> i64
@@ -301,7 +301,7 @@ trap "line: while or", "lines.test.bt:207: slice index out of bounds" {
     let _ = while_or(new [1], 5)
 }
 
-trap "line: return in arena", "lines.test.bt:216: slice index out of bounds" {
+trap "line: return in arena fn", "lines.test.bt:217: slice index out of bounds" {
     let _ = return_in_arena(new [1], 5)
 }
 

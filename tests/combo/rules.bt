@@ -1,0 +1,623 @@
+use cases
+use util.chunk_chain(T = cases.Case) as case_list
+
+struct Table {
+    repo: cases.Repo,
+    list: mut case_list.ChunkChain*,
+}
+
+fn Table.#runs(label: text, decls: text, body: text, output: text) {
+    self->list->#push(cases.prints("combo:rules:#{label}", self->repo.program(decls, body), output))
+}
+
+fn Table.#fails(label: text, decls: text, body: text, message: text) {
+    self->list->#push(cases.rejected("combo:rules:#{label}", self->repo.program(decls, body), message))
+}
+
+// 'want' is the output of the good run and the message of the bad one: 'output|message'.
+fn Table.#traps(label: text, decls: text, body: text, want: text) {
+    let bar: i64 = want.index_byte('|') or 0
+    self->list->#push(cases.prints_or_traps("combo:rules:#{label}", self->repo.program(decls, body), want[0:bar], want[bar + 1:]))
+}
+
+struct Module {
+    header: text,
+    source: text,
+}
+
+// A program with a module 'm'.
+fn Table.module(m: Module, decls: text, body: text) -> cases.File[] {
+    let program: cases.File[] = self->repo.program(decls, body)
+    let files: mut cases.File[] = new [; program.len() + 2]
+    for f in program {
+        files.#push(f)
+    }
+    files.#push(cases.File { path: "m.h.bt", content: m.header })
+    files.#push(cases.File { path: "m.bt", content: m.source })
+    return files
+}
+
+fn Table.#module_runs(label: text, m: Module, decls: text, body: text, output: text) {
+    self->list->#push(cases.prints("combo:rules:#{label}", self->module(m, decls, body), output))
+}
+
+fn Table.#module_fails(label: text, m: Module, decls: text, body: text, message: text) {
+    self->list->#push(cases.rejected("combo:rules:#{label}", self->module(m, decls, body), message))
+}
+
+fn Table.#main_fails(label: text, main: text, message: text) {
+    self->list->#push(cases.rejected("combo:rules:#{label}", self->repo.app(new [cases.File { path: "main.p.bt", content: main }]), message))
+}
+
+fn keywords() -> text[] {
+    return new ["arena", "as", "assert", "break", "continue", "effect", "else", "embed", "ensures", "entry", "enum", "false", "fn", "fnshape", "for", "if", "impl", "in", "let", "match", "mut", "new", "none", "opaque", "or", "param", "platform", "requires", "result", "return", "sealed", "self", "smoke", "struct", "test", "trap", "true", "type", "use", "where", "while"]
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    let t: mut Table* = new Table { repo: repo, list: out }
+    for k in keywords() {
+        t->#fails("keyword_#{k}", "", "let #{k} = 1\n    return \"\"", "expected identifier, got ")
+    }
+
+    // 字句要素
+    t->#runs("comments", "// a comment\nfn f() -> i64 { // another\n    // in a body\n\n    return 1 // at the end\n}\n", "return f().to_text()", "1")
+    t->#runs("case_sensitive", "fn a() -> i64 { return 1 }\nfn A() -> i64 { return 2 }\n", "return \"\#{a()}\#{A()}\"", "12")
+    t->#runs("tabs", "fn\tf(\tx: i64\t)\t-> i64 {\treturn x\t}\n", "return f(\t3\t).to_text()", "3")
+    t->#runs("crlf", "fn f() -> i64 {\r\n    let x = 1\r\n    return x\r\n}\r\n", "return f().to_text()", "1")
+    t->#runs("byte_escapes", "", "return \"\#{'\\n'} \#{'\\r'} \#{'\\t'} \#{'\\\\'} \#{'\\''} \#{'\\0'} \#{'a'}\"", "10 13 9 92 39 0 97")
+    t->#fails("byte_two_chars", "", "let b = 'ab'\n    return \"\"", "unterminated byte literal")
+    t->#fails("byte_not_ascii", "", "let b = 'あ'\n    return \"\"", "invalid byte literal")
+    t->#fails("byte_bad_escape", "", "let b = '\\q'\n    return \"\"", "invalid byte escape")
+    t->#runs("text_escapes", "", "let s = \"\\n\\r\\t\\\\\\\"\\#\\0\"\n    return \"\#{s.len()} \#{s.byte(0)} \#{s.byte(1)} \#{s.byte(2)} \#{s.byte(3)} \#{s.byte(4)} \#{s.byte(5)} \#{s.byte(6)}\"", "7 10 13 9 92 34 35 0")
+    t->#runs("text_is_utf8", "", "return \"\#{\"あ\".len()} あ\"", "3 あ")
+    t->#runs("int_max", "", "return 9223372036854775807.to_text()", "9223372036854775807")
+    t->#runs("int_min", "", "let x: i64 = -9223372036854775807 - 1\n    return x.to_text()", "-9223372036854775808")
+    t->#fails("int_too_large", "", "return 9223372036854775808.to_text()", "integer literal out of i64 range")
+    t->#runs("u8_max", "", "let x: u8 = 255\n    return x.to_text()", "255")
+    t->#fails("u8_too_large", "", "let x: u8 = 256\n    return x.to_text()", "integer literal out of u8 range")
+    t->#fails("u8_negative", "", "let x: u8 = -1\n    return x.to_text()", "variable 'x' type mismatch: got i64, want u8")
+
+    // 文字列テンプレートの型規則
+    t->#runs("interpolate_values", "", "let b: u8 = 65\n    let bs: u8[] = new [65, 66]\n    let mb: mut u8[] = new [67]\n    return \"\#{\"t\"} \#{5} \#{b} \#{true} \#{bs} \#{mb}\"", "t 5 65 true AB C")
+    t->#runs("interpolate_enum", "enum E { A, B }\nfn E.to_text() -> text { return \"e\" }\n", "return \"\#{E.A}\"", "e")
+    t->#runs("interpolate_ptr_values", "struct P { x: i64 }\nfn P.to_text() -> text { return \"p\#{self->x}\" }\n", "let p: P* = new P { x: 1 }\n    return \"\#{*p} \#{p->to_text()}\"", "p1 p1")
+    t->#fails("interpolate_slice_without_to_text", "fnshape F() -> i64\nenum E { A, B }\n", "let v: i64[] = new [1]\n    return \"\#{v}\"", "interpolat")
+    t->#fails("interpolate_text_slice_without_to_text", "fnshape F() -> i64\nenum E { A, B }\n", "let v: text[] = new [\"a\"]\n    return \"\#{v}\"", "interpolat")
+    t->#fails("interpolate_mut_ptr_without_to_text", "fnshape F() -> i64\nenum E { A, B }\n", "let v: mut i64* = new 1\n    return \"\#{v}\"", "interpolat")
+    t->#fails("interpolate_fn_without_to_text", "fnshape F() -> i64\nenum E { A, B }\n", "let v: F = fn() -> i64 { return 1 }\n    return \"\#{v}\"", "interpolat")
+    t->#fails("interpolate_enum_without_to_text", "fnshape F() -> i64\nenum E { A, B }\n", "let v: E = E.A\n    return \"\#{v}\"", "interpolat")
+
+    // 組み込み型
+    t->#runs("bool_to_text", "", "return \"\#{true.to_text()} \#{(1 > 2).to_text()}\"", "true false")
+    t->#runs("u8_operations", "", "return \"\#{'a'.to_i64()} \#{'a'.to_text()}\"", "97 97")
+    t->#runs("i64_operations", "", "return \"\#{255.to_u8()} \#{(-12).to_text()}\"", "255 -12")
+    t->#traps("to_u8_too_large", "", "let mut n: i64 = 255\n    if bad { n = 256 }\n    return n.to_u8().to_text()", "255|i64.to_u8 out of range")
+    t->#traps("to_u8_negative", "", "let mut n: i64 = 0\n    if bad { n = -1 }\n    return n.to_u8().to_text()", "0|i64.to_u8 out of range")
+    t->#runs("text_operations", "", "let s = \"hello\"\n    return \"\#{s.len()} \#{s.is_empty()} \#{s.byte(1)} \#{s.eq(\"hello\")} \#{s.eq(\"hell\")} \#{s.starts_with(\"he\")} \#{s.starts_with(\"lo\")} \#{s.ends_with(\"lo\")} \#{s.ends_with(\"he\")} \#{s.concat(\"!\")} \#{s.to_text()}\"", "5 false 101 true false true false true false hello! hello")
+    t->#traps("text_byte_end", "", "let mut n: i64 = 2\n    if bad { n = 3 }\n    return \"abc\".byte(n).to_text()", "99|out of bounds")
+    t->#traps("text_byte_negative", "", "let mut n: i64 = 0\n    if bad { n = -1 }\n    return \"abc\".byte(n).to_text()", "97|out of bounds")
+
+    // 構造体型・列挙型
+    t->#runs("struct_refers_to_itself", "struct Node { v: i64, next: Node[], up: OptNode }\nenum OptNode { None, Some(Node*) }\n", "let a: Node* = new Node { v: 1, next: new [], up: OptNode.None }\n    let b = Node { v: 2, next: new [*a], up: OptNode.Some(a) }\n    return b.inspect()", "Node { v: 2, next: [Node { v: 1, next: [], up: OptNode.None }], up: OptNode.Some(Node { v: 1, next: [], up: OptNode.None }) }")
+    t->#fails("struct_contains_itself", "struct S { s: S }\n", "return \"\"", "cyclic value type")
+    t->#fails("enum_contains_itself", "enum E { A(E), B }\n", "return \"\"", "cyclic value type")
+    t->#fails("cycle_of_struct_and_enum", "struct S { e: E }\nenum E { A(S), B }\n", "return \"\"", "cyclic value type")
+    t->#fails("cycle_through_refined", "struct S { r: R }\ntype R = S where true\n", "return \"\"", "cyclic")
+    t->#fails("duplicate_field", "struct S { a: i64, a: i64 }\n", "return \"\"", "duplicate field 'a' in struct 'S'")
+    t->#fails("duplicate_variant", "enum E { A, A }\n", "return \"\"", "duplicate variant 'A' in enum 'E'")
+    t->#fails("duplicate_int_value", "enum E { A = 1, B = 1 }\n", "return \"\"", "duplicate enum value 1 in enum 'E'")
+    t->#fails("mixed_variants", "enum E { A = 1, B }\n", "return \"\"", "enumerator 'B' in integer enum 'E' requires an explicit integer value")
+    t->#fails("mixed_payload_and_value", "enum E { A = 1, B(i64) }\n", "return \"\"", "enum 'E' cannot mix integer values and tagged payloads")
+    t->#runs("int_enum_max", "enum E { A = 0, B = 2147483647 }\n", "return E.B.inspect()", "E.B")
+    t->#fails("int_enum_too_large", "enum E { A = 2147483648 }\n", "return \"\"", "enum value out of int32 range: 2147483648")
+    t->#fails("int_enum_negative", "enum E { A = -1 }\n", "return \"\"", "expected decimal_lit, got -")
+    t->#fails("two_payloads", "enum E { A(i64, i64) }\n", "return \"\"", "expected ), got ,")
+
+    // 関数型
+    t->#runs("fnshape_names_differ", "fnshape F(a: i64) -> i64\nfn g(zzz: i64) -> i64 { return zzz }\n", "let f: F = g\n    return f(4).to_text()", "4")
+    t->#fails("fnshape_effect_differs", "fnshape F(cli: cli.Cli; a: i64)\nfn g(a: i64) {}\n", "let f: F = g\n    return \"\"", "variable 'f' type mismatch: got <fn>, want F")
+    t->#fails("fnshape_or_none_differs", "fnshape F() -> i64\nfn g() -> i64 or none { return 1 }\n", "let f: F = g\n    return \"\"", "variable 'f' type mismatch: got <fn>, want F")
+    t->#fails("fnshape_without_names", "fnshape F(i64) -> i64\n", "return \"\"", "expected :, got )")
+    t->#fails("anon_fn_must_return", "", "let f = fn() -> i64 { let x = 1 }\n    return \"\"", "missing return statement in anonymous function")
+
+    // スライス
+    t->#traps("index_end", "", "let xs: i64[] = new [7, 8]\n    let mut i: i64 = 1\n    if bad { i = 2 }\n    return xs[i].to_text()", "8|out of bounds")
+    t->#traps("store_end", "", "let xs: mut i64[] = new [7, 8]\n    let mut i: i64 = 1\n    if bad { i = 2 }\n    xs[i] = 9\n    return xs[i].to_text()", "9|out of bounds")
+    t->#traps("index_negative", "", "let xs: i64[] = new [7, 8]\n    let mut i: i64 = 1\n    if bad { i = -1 }\n    return xs[i].to_text()", "8|out of bounds")
+    t->#traps("store_negative", "", "let xs: mut i64[] = new [7, 8]\n    let mut i: i64 = 1\n    if bad { i = -1 }\n    xs[i] = 9\n    return xs[i].to_text()", "9|out of bounds")
+    t->#runs("slice_parts", "", "let x: i64[] = new [1, 2, 3]\n    return \"\#{x[1:2].len()} \#{x[:2].len()} \#{x[1:].len()} \#{x[:].len()} \#{x[3:].len()}\"", "1 2 2 3 0")
+    t->#traps("slice_part_past_end", "", "let x: i64[] = new [1, 2, 3]\n    let mut e: i64 = 3\n    if bad { e = 4 }\n    return x[1:e].len().to_text()", "2|out of range")
+    t->#traps("slice_part_reversed", "", "let x: i64[] = new [1, 2, 3]\n    let mut s: i64 = 1\n    if bad { s = 2 }\n    return x[s:1].len().to_text()", "0|out of range")
+    t->#traps("slice_part_negative", "", "let x: i64[] = new [1, 2, 3]\n    let mut s: i64 = 0\n    if bad { s = -1 }\n    return x[s:1].len().to_text()", "1|out of range")
+    t->#runs("text_parts", "", "let x: text = \"abc\"\n    return \"\#{x[1:2].len()} \#{x[:2].len()} \#{x[1:].len()} \#{x[:].len()} \#{x[3:].len()}\"", "1 2 2 3 0")
+    t->#traps("text_part_past_end", "", "let x: text = \"abc\"\n    let mut e: i64 = 3\n    if bad { e = 4 }\n    return x[1:e].len().to_text()", "2|out of range")
+    t->#traps("text_part_reversed", "", "let x: text = \"abc\"\n    let mut s: i64 = 1\n    if bad { s = 2 }\n    return x[s:1].len().to_text()", "0|out of range")
+    t->#traps("text_part_negative", "", "let x: text = \"abc\"\n    let mut s: i64 = 0\n    if bad { s = -1 }\n    return x[s:1].len().to_text()", "1|out of range")
+    t->#fails("index_not_i64", "", "let xs: i64[] = new [1]\n    let b: u8 = 0\n    return xs[b].to_text()", "slice index must be i64")
+    t->#fails("index_text", "", "return \"abc\"[0].to_text()", "cannot index non-slice type")
+    t->#runs("bytes_to_text", "", "let xs: mut u8[] = new [; 4]\n    xs.#push(65)\n    let s = xs.to_text()\n    xs[0] = 66\n    return \"\#{s}\#{xs.to_text()}\"", "AB")
+    t->#fails("to_text_of_i64_slice", "", "let xs: i64[] = new [1]\n    return xs.to_text()", "unknown slice operation")
+
+    // 宣言とスコープ
+    t->#fails("duplicate_local", "", "let a = 1\n    let a = 2\n    return \"\"", "redeclaration of variable 'a'")
+    t->#fails("duplicate_param", "fn f(a: i64, a: i64) {}\n", "return \"\"", "duplicate parameter 'a'")
+    t->#fails("duplicate_function", "fn f() {}\nfn f() {}\n", "return \"\"", "duplicate function 'f'")
+    t->#fails("duplicate_type", "struct S { a: i64 }\nenum S { A }\n", "return \"\"", "duplicate type declaration 'S'")
+    t->#fails("type_named_as_function", "struct helper { a: i64 }\nfn helper() {}\n", "return \"\"", "duplicate")
+    t->#fails("type_named_as_entry", "struct app_main { a: i64 }\n", "return \"\"", "duplicate")
+    t->#module_fails("module_type_named_as_function", Module { header: "struct f { a: i64 }\nfn f() -> i64\n", source: "impl fn f() -> i64 { return 1 }\n" }, "use m\n", "return \"\"", "duplicate")
+    t->#module_fails("private_type_named_as_function", Module { header: "fn f() -> i64\n", source: "enum g { A }\nfn g() -> i64 { return 1 }\nimpl fn f() -> i64 { return g() }\n" }, "use m\n", "return \"\"", "duplicate declaration of 'g'")
+    t->#module_runs("method_named_as_type", Module { header: "struct f { a: i64 }\nfn f.f() -> i64\n", source: "impl fn f.f() -> i64 { return self->a }\n" }, "use m\n", "return m.f { a: 3 }.f().to_text()", "3")
+    t->#fails("type_named_as_builtin", "struct text { a: i64 }\n", "return \"\"", "cannot redeclare built-in type 'text'")
+    t->#fails("local_after_its_block", "", "if true { let a = 1 }\n    return a.to_text()", "undefined variable")
+    t->#fails("local_before_let", "", "let b = a\n    let a = 1\n    return \"\"", "undefined variable")
+    t->#fails("if_let_name_in_else", "fn f() -> i64 or none { return none }\n", "if let x = f() { return \"\" } else { return x.to_text() }", "undefined variable")
+    t->#fails("arm_name_in_other_arm", "enum E { A(i64), B }\n", "match E.B {\n        E.A(x) => { return \"\" }\n        E.B => { return x.to_text() }\n    }", "undefined variable")
+    t->#fails("blank_is_not_a_value", "", "let _ = 1\n    return _.to_text()", "'_' cannot be used as a value")
+    t->#runs("blank_many_times", "fn f(_: i64, _: i64) -> i64 { return 1 }\n", "let _ = 1\n    let _ = 2\n    return f(1, 2).to_text()", "1")
+
+    // 関数・メソッドの宣言
+    t->#fails("or_none_local", "fn f() -> i64 or none { return none }\n", "let a: i64 or none = f()\n    return \"\"", "expected =, got or")
+    t->#fails("or_none_field", "struct S { a: i64 or none }\n", "return \"\"", "expected }, got or")
+    t->#fails("or_none_param", "fn f(a: i64 or none) {}\n", "return \"\"", "expected ), got or")
+    t->#fails("or_none_payload", "enum E { A(i64 or none) }\n", "return \"\"", "expected ), got or")
+    t->#fails("method_on_builtin", "fn i64.f() -> i64 { return 1 }\n", "return \"\"", "method receiver type 'i64' must be defined in the current file")
+    t->#fails("method_with_and_without_hash", "struct S { a: i64 }\nfn S.f() -> i64 { return self->a }\nfn S.#f() { self->a = 1 }\n", "return \"\"", "duplicate method 'f' on type 'S'")
+    t->#fails("method_named_as_field", "struct S { a: i64 }\nfn S.a() -> i64 { return self->a }\n", "return \"\"", "method 'a' conflicts with field of struct 'S'")
+    t->#fails("update_through_let", "struct S { a: i64 }\nfn S.#f() { self->a = 1 }\n", "let s = S { a: 0 }\n    s.#f()\n    return \"\"", "receiver is not mutable")
+    t->#fails("update_without_hash", "struct S { a: i64 }\nfn S.#f() { self->a = 1 }\n", "let mut s = S { a: 0 }\n    s.f()\n    return \"\"", "mutating operation requires '#' at call site")
+    t->#fails("hash_on_plain_method", "struct S { a: i64 }\nfn S.f() -> i64 { return self->a }\n", "let mut s = S { a: 0 }\n    return s.#f().to_text()", "non-mutating operation cannot be called with '#'")
+    t->#fails("hash_on_blank", "fn f(#_: mut i64*) {}\n", "return \"\"", "'#' cannot be declared on the blank parameter '_'")
+    t->#fails("result_in_requires", "fn f(a: i64) -> i64\n    requires result > 0\n{ return a }\n", "return \"\"", "result")
+    t->#fails("result_without_value", "fn f(a: i64)\n    ensures result > 0\n{}\n", "return \"\"", "result")
+    t->#runs("ensures_sees_params", "fn f(a: i64) -> i64\n    ensures result == a + 1\n{ return a + 1 }\n", "return f(1).to_text()", "2")
+    t->#fails("self_outside", "fn f() -> i64 { return self->a }\n", "return \"\"", "self")
+
+    // 式
+    t->#runs("precedence", "", "return \"\#{1 + 2 * 3} \#{10 - 3 - 2} \#{100 / 10 / 5} \#{7 - 2 * 3 % 4} \#{1 + 1 == 2 && 3 < 4} \#{true || false && false} \#{-2 + 5} \#{!false && true}\"", "7 5 2 5 true true 3 true")
+    t->#runs("deref_binds_last", "struct S { a: i64 }\nfn S.p() -> i64* { return new self->a }\n", "let s: S* = new S { a: 6 }\n    return (*s->p()).to_text()", "6")
+    t->#runs("and_or_stop_early", "fn stop() -> bool\n    requires false\n{ return true }\n", "return \"\#{false && stop()} \#{true || stop()}\"", "false true")
+    t->#traps("division_by_zero", "", "let mut d: i64 = 2\n    if bad { d = 0 }\n    return (6 / d).to_text()", "3|division by zero")
+    t->#traps("remainder_by_zero", "", "let mut d: i64 = 4\n    if bad { d = 0 }\n    return (6 % d).to_text()", "2|by zero")
+    t->#traps("overflow_add", "", "let mut a: i64 = 9223372036854775806\n    if bad { a = 9223372036854775807 }\n    return (a + 1).to_text()", "9223372036854775807|overflow")
+    t->#traps("overflow_mul", "", "let mut a: i64 = 9223372036854775806\n    if bad { a = 9223372036854775807 }\n    return (a * (a / 9223372036854775806 + (a % 9223372036854775806))).to_text()", "9223372036854775806|overflow")
+    t->#traps("overflow_sub", "", "let mut a: i64 = -9223372036854775807\n    if bad { a = -9223372036854775807 - 1 }\n    return (a - 1).to_text()", "-9223372036854775808|overflow")
+    t->#traps("overflow_neg", "", "let mut a: i64 = -9223372036854775807\n    if bad { a = -9223372036854775807 - 1 }\n    return (-a).to_text()", "9223372036854775807|overflow")
+    t->#traps("overflow_div", "", "let mut a: i64 = -9223372036854775807\n    if bad { a = -9223372036854775807 - 1 }\n    return (a / -1).to_text()", "9223372036854775807|overflow")
+    t->#traps("overflow_u8_add", "", "let mut a: u8 = 254\n    if bad { a = 255 }\n    return (a + 1).to_text()", "255|overflow")
+    t->#traps("overflow_u8_sub", "", "let mut a: u8 = 1\n    if bad { a = 0 }\n    return (a - 1).to_text()", "0|overflow")
+    t->#fails("new_of_pointer", "", "let p: i64* = new 1\n    let q = new p\n    return \"\"", "'new' requires a value expression")
+    t->#fails("new_of_slice", "", "let p: i64[] = new [1]\n    let q = new p\n    return \"\"", "'new' requires a value expression")
+    t->#fails("new_empty_without_type", "", "let xs = new []\n    return \"\"", "empty 'new []' requires an explicit slice type")
+    t->#fails("new_mixed_elements", "", "let xs: i64[] = new [1, true]\n    return \"\"", "slice literal element type mismatch")
+    t->#runs("new_fill", "", "let xs: i64[] = new [7; 3]\n    return \"\#{xs.inspect()} \#{xs.cap()}\"", "[7, 7, 7] 3")
+    t->#traps("new_fill_negative", "", "let mut n: i64 = 0\n    if bad { n = -1 }\n    let xs: i64[] = new [7; n]\n    return xs.len().to_text()", "0|negative")
+    t->#fails("literal_missing_field", "struct S { a: i64, b: i64 }\n", "let s = S { a: 1 }\n    return \"\"", "missing field 'b' in struct literal 'S'")
+    t->#fails("literal_unknown_field", "struct S { a: i64 }\n", "let s = S { a: 1, c: 1 }\n    return \"\"", "struct 'S' has no field 'c'")
+    t->#fails("literal_field_twice", "struct S { a: i64 }\n", "let s = S { a: 1, a: 1 }\n    return \"\"", "duplicate field initializer")
+    t->#runs("literal_any_order", "struct S { a: i64, b: i64 }\n", "return S { b: 2, a: 1 }.inspect()", "S { a: 1, b: 2 }")
+    t->#fails("unknown_field", "struct S { a: i64 }\n", "return S { a: 1 }.z.to_text()", "struct 'S' has no field 'z'")
+    t->#fails("unknown_variant", "enum E { A }\n", "return E.Z.inspect()", "unknown enum variant")
+    t->#fails("variant_without_its_payload", "enum E { A(i64), B }\n", "return E.A.inspect()", "variant requires payload argument")
+    t->#fails("variant_with_extra_payload", "enum E { A(i64), B }\n", "return E.B(1).inspect()", "variant takes no payload")
+    t->#fails("too_few_arguments", "fn f(a: i64, b: i64) {}\n", "f(1)\n    return \"\"", "wrong number of arguments")
+    t->#fails("too_many_arguments", "fn f(a: i64) {}\n", "f(1, 2)\n    return \"\"", "wrong number of arguments")
+    t->#fails("effect_argument_missing", "fn f(cli: cli.Cli; a: i64) { cli~>println(\"\") }\n", "f(1)\n    return \"\"", "call requires ';' to separate effect arguments")
+    t->#fails("effect_argument_extra", "fn f(a: i64) {}\n", "f(; 1)\n    return \"\"", "expected expression, got ;")
+    t->#fails("call_of_a_value", "", "let a = 1\n    a()\n    return \"\"", "expression is not callable")
+    t->#fails("nothing_as_a_value", "fn f() {}\n", "let a = f()\n    return \"\"", "cannot bind void expression in 'let'")
+    t->#fails("dot_on_pointer", "struct S { a: i64 }\n", "let p: S* = new S { a: 1 }\n    return p.a.to_text()", "field access requires struct value or '->'")
+    t->#fails("arrow_on_value", "struct S { a: i64 }\n", "let p = S { a: 1 }\n    return p->a.to_text()", "cannot use '->' on non-pointer type")
+    t->#fails("deref_of_value", "", "let p = 1\n    return (*p).to_text()", "cannot dereference non-pointer type")
+    t->#fails("address_of_call", "fn f() -> i64 { return 1 }\n", "let p = &f()\n    return \"\"", "cannot take address of local or temporary value; use 'new' to allocate on arena")
+
+    // 文
+    t->#fails("let_type_differs", "", "let a: text = 1\n    return \"\"", "mismatch")
+    t->#fails("if_not_bool", "", "if 1 { return \"\" }\n    return \"\"", "bool")
+    t->#fails("while_not_bool", "", "while 1 { return \"\" }\n    return \"\"", "bool")
+    t->#fails("break_outside_loop", "", "break\n    return \"\"", "'break' is only allowed inside a while loop")
+    t->#fails("continue_outside_loop", "", "continue\n    return \"\"", "'continue' is only allowed inside a while loop")
+    t->#runs("break_and_continue_inner", "", "let mut s: text = \"\"\n    for i in 0..<3 {\n        for j in 0..<3 {\n            if j == 1 { continue }\n            if i == 1 { break }\n            s = \"\#{s}\#{i}\#{j} \"\n        }\n    }\n    return \"\#{s}end\"", "00 02 20 22 end")
+    t->#fails("range_not_i64", "", "for i in 0..<true {}\n    return \"\"", "for range end must be i64")
+    t->#runs("range_ends_once", "fn end(#n: mut i64*) -> i64 {\n    *n = *n + 1\n    return 3\n}\n", "let n: mut i64* = new 0\n    let mut s: i64 = 0\n    for i in 0..<end(#n) { s = s + i }\n    return \"\#{s} \#{*n}\"", "3 1")
+    t->#runs("range_to_the_last_i64", "", "let mut n: i64 = 0\n    for i in 9223372036854775806..=9223372036854775807 { n = n + 1 }\n    return n.to_text()", "2")
+    t->#runs("for_index_blank", "", "let mut n: i64 = 0\n    let xs: i64[] = new [5, 6]\n    for i, _ in xs { n = n + i }\n    for _, x in xs { n = n + x }\n    return n.to_text()", "12")
+    t->#fails("match_on_i64", "", "match 1 {\n        _ => {}\n    }\n    return \"\"", "match target must be an enum type")
+    t->#fails("match_other_enum", "enum E { A }\nenum F { A }\n", "match E.A {\n        F.A => {}\n    }\n    return \"\"", "match arm type does not match target enum")
+    t->#fails("pattern_without_its_payload", "enum E { A(i64) }\n", "match E.A(1) {\n        E.A => {}\n    }\n    return \"\"", "variant requires a payload binding")
+    t->#fails("pattern_with_extra_payload", "enum E { A }\n", "match E.A {\n        E.A(x) => {}\n    }\n    return \"\"", "variant has no payload")
+    t->#fails("return_without_value", "fn f() -> i64 { return }\n", "return \"\"", "missing return value")
+    t->#fails("return_value_from_nothing", "fn f() { return 1 }\n", "return \"\"", "cannot return a value from a void function")
+    t->#fails("no_return_at_end", "fn f() -> i64 { let a = 1 }\n", "return \"\"", "return")
+    t->#fails("no_return_in_else", "fn f(a: bool) -> i64 {\n    if a { return 1 } else { let b = 1 }\n}\n", "return \"\"", "return")
+    t->#fails("no_return_after_if", "fn f(a: bool) -> i64 {\n    if a { return 1 }\n}\n", "return \"\"", "return")
+    t->#fails("no_return_in_arm", "enum E { A, B }\nfn f(e: E) -> i64 {\n    match e {\n        E.A => { return 1 }\n        E.B => {}\n    }\n}\n", "return \"\"", "return")
+    t->#fails("no_return_after_while", "fn f() -> i64 {\n    while true { return 1 }\n}\n", "return \"\"", "return")
+    t->#runs("if_let_else_ends", "enum E { A(i64), B }\nfn f(e: E) -> i64 {\n    if let E.A(x) = e { return x } else { return 9 }\n}\n", "return \"\#{f(E.A(1))}\#{f(E.B)}\"", "19")
+    t->#fails("assign_to_param", "fn f(a: i64) { a = 1 }\n", "return \"\"", "cannot assign to immutable variable 'a'")
+    t->#fails("assign_to_call", "fn f() -> i64 { return 1 }\n", "f() = 2\n    return \"\"", "invalid assignment target")
+    t->#fails("assign_other_type", "", "let mut a = 1\n    a = \"x\"\n    return \"\"", "mismatch")
+    t->#fails("value_as_statement", "", "1 + 1\n    return \"\"", "expected }, got +")
+    t->#fails("extra_entry", "fn helper() {}\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n", "return \"\"", "duplicate function 'app_main'")
+
+    // スライス型の組み込み操作
+    t->#runs("slice_operations", "", "let xs: mut i64[] = new [; 3]\n    let e = \"\#{xs.len()} \#{xs.cap()} \#{xs.is_empty()}\"\n    xs.#push(4)\n    xs.#push(5)\n    let ro: i64[] = xs\n    xs.#push(6)\n    return \"\#{e} \#{ro.len()} \#{ro.cap()} \#{ro.is_empty()} \#{ro.first() or 0} \#{ro.last() or 0} \#{ro.inspect()}\"", "0 3 true 3 3 false 4 6 [4, 5, 6]")
+    t->#traps("push_past_cap", "", "let xs: mut i64[] = new [; 2]\n    xs.#push(1)\n    if bad { xs.#push(2) }\n    xs.#push(3)\n    return xs.len().to_text()", "2|slice push exceeds capacity")
+    t->#fails("push_in_contract", "fn f(#xs: mut i64[]) -> i64\n    requires xs.#push(1)\n{\n    xs[0] = 1\n    return 1\n}\n", "return \"\"", "mutating slice method '#push' is not allowed inside a contract")
+    t->#runs("sub_slice_shares", "", "let xs: mut i64[] = new [1, 2, 3, 4]\n    let part: mut i64[] = xs[1:3]\n    part[0] = 9\n    return \"\#{xs[1]} \#{part.len()} \#{part.cap()}\"", "9 2 2")
+    t->#runs("new_empty_slice", "", "let xs: i64[] = new []\n    return \"\#{xs.len()} \#{xs.cap()}\"", "0 0")
+
+    // inspect
+    t->#runs("inspect_values", "struct S { a: i64, b: text }\nenum E { A(i64), B }\nenum I { X = 1 }\nfnshape F() -> i64\n", "let p: S* = new S { a: 1, b: \"x\" }\n    let f: F = fn() -> i64 { return 1 }\n    let b: u8 = 7\n    return \"\#{p->inspect()} \#{E.A(2).inspect()} \#{E.B.inspect()} \#{I.X.inspect()} \#{f.inspect()} \#{b.inspect()} \#{true.inspect()} \#{5.inspect()}\"", "S { a: 1, b: \"x\" } E.A(2) E.B I.X <fn> 7 true 5")
+
+    // スコープ
+    t->#runs("order_does_not_matter", "fn first() -> i64 { return second(S { a: 3 }) }\nfn second(s: S) -> i64 { return s.a }\nstruct S { a: i64 }\n", "return first().to_text()", "3")
+    t->#runs("members_have_their_own_names", "struct a { a: i64 }\nenum E { a, b }\nfn b() -> i64 { return 2 }\n", "let a = a { a: 1 }\n    return \"\#{a.a} \#{b()} \#{E.a.inspect()} \#{E.b.inspect()}\"", "1 2 E.a E.b")
+    t->#runs("blocks_are_separate", "", "let mut s: text = \"\"\n    if true { let a = 1\n    s = \"\#{s}\#{a}\" } else { let a = 2\n    s = \"\#{s}\#{a}\" }\n    for i in 0..<2 { let a = i\n    s = \"\#{s}\#{a}\" }\n    return s", "101")
+
+    // モジュール
+    t->#module_runs("module_alias", Module { header: "fn f() -> i64\n", source: "impl fn f() -> i64 { return 4 }\n" }, "use m as other\n", "return other.f().to_text()", "4")
+    t->#module_fails("module_without_alias", Module { header: "fn f() -> i64\n", source: "impl fn f() -> i64 { return 4 }\n" }, "use m as other\n", "return m.f().to_text()", "undefined variable 'm'")
+    t->#module_fails("module_without_prefix", Module { header: "fn f() -> i64\n", source: "impl fn f() -> i64 { return 4 }\n" }, "use m\n", "return f().to_text()", "undefined function 'f'")
+    t->#module_fails("module_not_used", Module { header: "fn f() -> i64\n", source: "impl fn f() -> i64 { return 4 }\n" }, "", "return m.f().to_text()", "undefined variable 'm'")
+    t->#module_fails("module_used_twice", Module { header: "fn f() -> i64\n", source: "impl fn f() -> i64 { return 4 }\n" }, "use m\nuse m\n", "return m.f().to_text()", "duplicate use alias 'm'")
+    t->#module_runs("module_types", Module { header: "struct S { a: i64 }\nenum E { A(i64), B }\ntype P = i64 where self > 0\nfnshape F(n: i64) -> i64\nfn S.get() -> i64\nfn S.#set(n: i64)\n", source: "impl fn S.get() -> i64 { return self->a }\nimpl fn S.#set(n: i64) { self->a = n }\n" }, "use m\nfn inc(n: i64) -> i64 { return n + 1 }\n", "let mut s = m.S { a: 1 }\n    s.#set(6)\n    let f: m.F = inc\n    let p: m.P = 3\n    match m.E.A(2) {\n        m.E.A(n) => { return \"\#{s.get()} \#{f(n)} \#{p}\" }\n        m.E.B => { return \"\" }\n    }", "6 3 3")
+    t->#module_fails("module_private_function", Module { header: "fn f() -> i64\n", source: "impl fn f() -> i64 { return g() }\nfn g() -> i64 { return 1 }\n" }, "use m\n", "return m.g().to_text()", "module 'm' has no public function 'g'")
+    t->#module_fails("module_private_type", Module { header: "fn f() -> i64\n", source: "impl fn f() -> i64 { return S { a: 1 }.a }\nstruct S { a: i64 }\n" }, "use m\n", "return m.S { a: 1 }.a.to_text()", "module 'm' has no public type 'S'")
+    t->#module_fails("module_method_from_outside", Module { header: "struct S { a: i64 }\n", source: "fn g() {}\n" }, "use m\nfn m.S.f() -> i64 { return 1 }\n", "return \"\"", "expected (, got .")
+    t->#module_fails("use_unknown_module", Module { header: "fn f() -> i64\n", source: "impl fn f() -> i64 { return 4 }\n" }, "use nothing\n", "return \"\"", "module 'nothing' not found (expected nothing.h.bt or nothing.ph.bt)")
+    t->#module_fails("platform_type_in_pure_module", Module { header: "fn f(cli: cli.Cli;)\n", source: "impl fn f(cli: cli.Cli;) {}\n" }, "use m\n", "return \"\"", "undefined module or effect alias 'cli'")
+    t->#module_fails("header_impl_missing", Module { header: "fn f() -> i64\n", source: "fn g() {}\n" }, "use m\n", "return \"\"", "missing implementation for public function 'f' in module 'm'")
+    t->#module_fails("header_signature_differs", Module { header: "fn f() -> i64\n", source: "impl fn f() -> text { return \"\" }\n" }, "use m\n", "return \"\"", "implementation of 'f' does not match header signature")
+    t->#module_fails("header_impl_twice", Module { header: "fn f() -> i64\n", source: "impl fn f() -> i64 { return 1 }\nimpl fn f() -> i64 { return 1 }\n" }, "use m\n", "return \"\"", "duplicate implementation of 'f'")
+    t->#module_runs("header_names_may_differ", Module { header: "fn f(a: i64) -> i64\n", source: "impl fn f(b: i64) -> i64 { return b }\n" }, "use m\n", "return m.f(3).to_text()", "3")
+    t->#module_fails("opaque_without_body", Module { header: "opaque struct T\n", source: "fn g() {}\n" }, "use m\n", "return \"\"", "missing implementation for opaque struct 'T' in module 'm'")
+    t->#module_fails("opaque_body_twice", Module { header: "opaque struct T\n", source: "impl struct T { a: i64 }\nimpl struct T { a: i64 }\n" }, "use m\n", "return \"\"", "duplicate implementation of opaque struct 'T'")
+    t->#module_fails("opaque_body_without_impl", Module { header: "opaque struct T\n", source: "struct T { a: i64 }\n" }, "use m\n", "return \"\"", "opaque struct 'T' declared in header must be marked with 'impl'")
+    t->#module_fails("impl_on_private_struct", Module { header: "fn f() -> i64\n", source: "impl struct T { a: i64 }\nimpl fn f() -> i64 { return 1 }\n" }, "use m\n", "return \"\"", "private struct 'T' cannot be marked with 'impl' (not declared 'opaque' in header)")
+    t->#module_fails("opaque_value_in_header", Module { header: "opaque struct T\nfn f(t: T) -> i64\n", source: "impl struct T { a: i64 }\nimpl fn f(t: T) -> i64 { return t.a }\n" }, "use m\n", "return \"\"", "opaque type 'T' can only be used behind a pointer ('*' or 'mut *')")
+
+    // 型パラメータ
+    t->#module_runs("type_arguments_any_order", Module { header: "param unmut T\nparam unmut V\nstruct Both { t: T, v: V }\nfn make(t: T, v: V) -> Both\n", source: "impl fn make(t: T, v: V) -> Both { return Both { t: t, v: v } }\n" }, "use m(V = text, T = i64)\n", "return m.make(1, \"a\").inspect()", "Both { t: 1, v: \"a\" }")
+    t->#module_runs("type_arguments_twice", Module { header: "param unmut T\nparam unmut V\nstruct Both { t: T, v: V }\nfn make(t: T, v: V) -> Both\n", source: "impl fn make(t: T, v: V) -> Both { return Both { t: t, v: v } }\n" }, "use m(T = i64, V = bool) as a\nuse m(T = text, V = u8) as b\n", "return \"\#{a.make(1, true).inspect()} \#{b.make(\"x\", 2).inspect()}\"", "Both { t: 1, v: true } Both { t: \"x\", v: 2 }")
+    t->#module_fails("type_argument_missing", Module { header: "param unmut T\nparam unmut V\nstruct Both { t: T, v: V }\nfn make(t: T, v: V) -> Both\n", source: "impl fn make(t: T, v: V) -> Both { return Both { t: t, v: v } }\n" }, "use m(T = i64)\n", "return \"\"", "missing type argument 'V'")
+    t->#module_fails("type_argument_unknown", Module { header: "param unmut T\nparam unmut V\nstruct Both { t: T, v: V }\nfn make(t: T, v: V) -> Both\n", source: "impl fn make(t: T, v: V) -> Both { return Both { t: t, v: v } }\n" }, "use m(T = i64, V = i64, W = i64)\n", "return \"\"", "unknown type parameter 'W'")
+    t->#module_fails("type_argument_twice", Module { header: "param unmut T\nparam unmut V\nstruct Both { t: T, v: V }\nfn make(t: T, v: V) -> Both\n", source: "impl fn make(t: T, v: V) -> Both { return Both { t: t, v: v } }\n" }, "use m(T = i64, V = i64, T = i64)\n", "return \"\"", "duplicate type argument 'T'")
+    t->#module_fails("type_arguments_absent", Module { header: "param unmut T\nparam unmut V\nstruct Both { t: T, v: V }\nfn make(t: T, v: V) -> Both\n", source: "impl fn make(t: T, v: V) -> Both { return Both { t: t, v: v } }\n" }, "use m\n", "return \"\"", "missing type argument 'T' for module 'm'")
+    t->#module_fails("type_arguments_not_wanted", Module { header: "fn f() -> i64\n", source: "impl fn f() -> i64 { return 1 }\n" }, "use m(T = i64)\n", "return \"\"", "module 'm' does not take type parameters")
+    t->#module_fails("operator_of_type_argument", Module { header: "param T\nfn gt(a: T, b: T) -> bool\n", source: "impl fn gt(a: T, b: T) -> bool { return a > b }\n" }, "use m(T = text)\n", "return \"\"", "ordering operator requires integer operands")
+    t->#module_runs("operator_of_type_argument_i64", Module { header: "param T\nfn gt(a: T, b: T) -> bool\n", source: "impl fn gt(a: T, b: T) -> bool { return a > b }\n" }, "use m(T = i64)\n", "return m.gt(2, 1).to_text()", "true")
+    t->#module_fails("param_after_use", Module { header: "use n\nparam T\nfn f() -> i64\n", source: "impl fn f() -> i64 { return 1 }\n" }, "use m(T = i64)\n", "return \"\"", "expected header declaration, got param")
+
+    // 入口関数
+    t->#main_fails("entry_missing", "platform sys\nfn f() {}\n", "missing implementation for platform entry 'app_main'")
+    t->#main_fails("entry_without_impl", "platform sys\nfn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n", "entry function 'app_main' declared in platform must be marked with 'impl'")
+    t->#main_fails("entry_other_result", "platform sys\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> text { return \"\" }\n", "entry function 'app_main' signature does not match platform declaration")
+    t->#main_fails("entry_other_params", "platform sys\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc;) -> i64 { return 0 }\n", "entry function 'app_main' signature does not match platform declaration")
+    t->#main_fails("entry_without_platform", "impl fn app_main() -> i64 { return 0 }\n", "platform")
+    t->#main_fails("entry_other_platform", "platform other\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n", "file declares platform 'other', expected 'sys' from batt.toml")
+
+    // 匿名関数・match
+    t->#fails("anon_fn_sees_parameter", "fn f(a: i64) -> i64 {\n    let g = fn() -> i64 { return a }\n    return g()\n}\n", "return \"\"", "undefined variable 'a'")
+    t->#runs("anon_fn_in_place", "fnshape F(n: i64) -> i64\nfn twice(f: F, n: i64) -> i64 { return f(f(n)) }\nstruct H { f: F }\n", "let h = H { f: fn(n: i64) -> i64 { return n * 2 } }\n    let fs: F[] = new [h.f]\n    return \"\#{twice(fn(n: i64) -> i64 { return n + 3 }, 1)} \#{h.f(4)} \#{fs[0](5)}\"", "7 8 10")
+    t->#fails("match_missing_variant", "enum E { A, B }\n", "match E.A {\n        E.A => {}\n    }\n    return \"\"", "non-exhaustive match on E")
+    t->#fails("match_variant_twice", "enum E { A, B }\n", "match E.A {\n        E.A => {}\n        E.A => {}\n        E.B => {}\n    }\n    return \"\"", "duplicate match arm")
+
+    // トークンと複数行の文字列
+    t->#runs("longest_match", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\n", "let p: mut Cell* = new Cell { n: 1 }\n    p->#up()\n    return \"\#{p->n==2} \#{p->n<=2} \#{p->n>=3} \#{1!=2} \#{p->n<-1}\"", "true true false true false")
+    t->#runs("multiline_escapes", "", "let b: u8 = 65\n    let s = \"\"\"\n        \\n\\r\\t\\\\\\\"\\#\\0\#{b}\n        \"\"\"\n    return \"\#{s.len()} \#{s.byte(0)} \#{s.byte(1)} \#{s.byte(2)} \#{s.byte(3)} \#{s.byte(4)} \#{s.byte(5)} \#{s.byte(6)} \#{s.byte(7)}\"", "9 10 13 9 92 34 35 0 54")
+    t->#fails("multiline_template_end_after_text", "", "let s = \"\"\"\n        abc\"\"\"\n    return s", "unterminated multiline string literal")
+    t->#fails("multiline_template_short_indent", "", "let s = \"\"\"\n      abc\n        \"\"\"\n    return s", "insufficient indentation")
+    t->#runs("multiline_template_ends", "", "let a = \"\"\"\n        x\n        \"\"\"\n    let b = \"\"\"\n        \"\"\"\n    let c = \"\"\"\n\n        x\n\n        \"\"\"\n    return \"[\#{a}][\#{b}][\#{c.len()}]\"", "[x][][3]")
+    t->#fails("multiline_raw_end_after_text", "", "let s = '''\n        abc'''\n    return s", "unterminated multiline string literal")
+    t->#fails("multiline_raw_short_indent", "", "let s = '''\n      abc\n        '''\n    return s", "insufficient indentation")
+    t->#runs("multiline_raw_ends", "", "let a = '''\n        x\n        '''\n    let b = '''\n        '''\n    let c = '''\n\n        x\n\n        '''\n    return \"[\#{a}][\#{b}][\#{c.len()}]\"", "[x][][3]")
+    t->#runs("multiline_value_keeps_its_indent", "", "let v = \"a\\n      b\"\n    let s = \"\"\"\n        \#{v}\n        \"\"\"\n    return s.len().to_text()", "9")
+    t->#runs("literal_outlives_arena", "arena fn f() -> text { return \"abc\" }\n", "return f()", "abc")
+
+    // エフェクト仮引数・関数型
+    t->#fails("effect_parameter_mut", "fn f(cli: mut cli.Cli;) { cli~>println(\"\") }\n", "return \"\"", "'mut' type requires pointer '*' or slice '[]'")
+    t->#fails("effect_parameter_pointer", "fn f(cli: cli.Cli*;) { cli~>println(\"\") }\n", "return \"\"", "effect parameter 'cli' is written without 'mut', '*' or '[]'")
+    t->#fails("effect_parameter_mut_pointer", "fn f(cli: mut cli.Cli*;) { cli~>println(\"\") }\n", "return \"\"", "effect parameter 'cli' is written without 'mut', '*' or '[]'")
+    t->#fails("effect_parameter_slice", "fn f(cli: cli.Cli[];) { cli~>println(\"\") }\n", "return \"\"", "effect parameter 'cli' is written without 'mut', '*' or '[]'")
+    t->#fails("hash_on_effect_parameter", "fn f(#cli: cli.Cli;) { cli~>println(\"\") }\n", "return \"\"", "'#' is not declared on effect parameters")
+    t->#fails("refined_effect", "type R = cli.Cli where true\n", "return \"\"", "cannot refine fnshape, opaque, or effect type 'Cli'")
+    t->#module_fails("effect_fnshape_in_pure_header", Module { header: "fnshape F(cli: cli.Cli;)\n", source: "" }, "use m\n", "return \"\"", "undefined module or effect alias 'cli'")
+    t->#module_fails("effect_fnshape_in_pure_source", Module { header: "fn f()\n", source: "fnshape F(cli: cli.Cli;)\nimpl fn f() {}\n" }, "use m\n", "return \"\"", "undefined module or effect alias 'cli'")
+    t->#runs("fn_value_from_arena_fn", "fnshape F(n: i64) -> i64\nfn one(n: i64) -> i64 { return n + 1 }\narena fn f() -> F { return one }\narena fn g() -> F { return fn(n: i64) -> i64 { return n + 2 } }\n", "return \"\#{f()(1)} \#{g()(1)}\"", "2 3")
+
+    // ブロックとブランク識別子
+    t->#runs("bodies_are_blocks", "enum E { A, B }\n", "let mut s: text = \"\"\n    let mut n: i64 = 0\n    while n < 1 {\n        let a = \"w\"\n        s = \"\#{s}\#{a}\"\n        n = n + 1\n    }\n    if n == 0 { let a = \"i\"\n    s = \"\#{s}\#{a}\" } else { let a = \"e\"\n    s = \"\#{s}\#{a}\" }\n    if n == 1 { let a = \"i\"\n    s = \"\#{s}\#{a}\" }\n    match E.B {\n        E.A => { let a = \"A\"\n    s = \"\#{s}\#{a}\" }\n        E.B => { let a = \"B\"\n    s = \"\#{s}\#{a}\" }\n    }\n    let a = \".\"\n    return \"\#{s}\#{a}\"", "weiB.")
+    t->#runs("blank_everywhere", "enum E { A(i64), B }\nfn f(_: i64) -> i64 or none { return 1 }\n", "let _ = 5\n    let _: i64 = 6\n    let mut n: i64 = 0\n    for _ in 0..<2 { n = n + 1 }\n    match E.A(1) {\n        E.A(_) => { n = n + 1 }\n        E.B => {}\n    }\n    if let E.A(_) = E.A(1) { n = n + 1 }\n    let E.A(_) = E.A(1) else { return \"\" }\n    if let _ = f(1) { n = n + 1 }\n    let _ = f(2) else { return \"\" }\n    return n.to_text()", "5")
+
+    // 欠損あり戻り値
+    t->#runs("or_none_everywhere", "struct S { a: i64 }\nfnshape F(n: i64) -> i64 or none\nfn f(n: i64) -> i64 or none {\n    if n > 0 { return n }\n    return none\n}\nfn S.g() -> i64 or none { return f(self->a) }\n", "let s = S { a: 3 }\n    let h: F = f\n    let k: F = fn(n: i64) -> i64 or none { return none }\n    return \"\#{f(0) or 9} \#{s.g() or 9} \#{h(4) or 9} \#{k(4) or 9}\"", "9 3 4 9")
+    t->#fails("or_none_slice_element", "fn f(a: i64 or none[]) {}\n", "return \"\"", "expected ), got or")
+    t->#fails("or_none_pointer_target", "fn f(a: i64 or none*) {}\n", "return \"\"", "expected ), got or")
+
+    // 仮引数の #
+    t->#fails("parameter_mut_pointer_without_hash", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(p: mut Cell*) { p->n = 1 }\n", "return \"\"", "parameter 'p' of type mut Cell* must be declared '#p'")
+    t->#fails("parameter_mut_slice_without_hash", "fn f(p: mut i64[]) { p[0] = 1 }\n", "return \"\"", "parameter 'p' of type mut i64[] must be declared '#p'")
+    t->#fails("blank_mut_pointer_parameter", "struct Cell { n: i64 }\nfn f(_: mut Cell*) {}\n", "return \"\"", "parameter '_' of type mut Cell* must be declared '_: Cell*': '\#' cannot be declared on it")
+    t->#fails("blank_mut_slice_parameter", "fn f(_: mut i64[]) {}\n", "return \"\"", "parameter '_' of type mut i64[] must be declared '_: i64[]': '\#' cannot be declared on it")
+    // As the message says
+    t->#runs("blank_read_only_parameters", "struct Cell { n: i64 }\nfn f(_: Cell*, _: i64[]) -> i64 { return 5 }\n", "return f(new Cell { n: 1 }, new [1]).to_text()", "5")
+    t->#fails("hash_in_struct_literal", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\n", "let p: mut Cell* = new Cell { n: 1 }\n    let b = Bag { c: #p }\n    return \"\"", "expected expression, got #")
+    t->#fails("hash_in_payload", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nenum E { A(mut Cell*) }\n", "let p: mut Cell* = new Cell { n: 1 }\n    let b = E.A(#p)\n    return \"\"", "'#' is not written on a variant payload")
+    t->#module_runs("mut_type_argument_without_hash", Module { header: "param T\nstruct Box { v: T }\nfn f(b: Box*, v: T) -> i64\n", source: "impl fn f(b: Box*, v: T) -> i64 { return 7 }\n" }, "use m(T = mut i64*)\n", "let p: mut i64* = new 1\n    let b: m.Box* = new m.Box { v: p }\n    return m.f(b, p).to_text()", "7")
+    t->#runs("unmarked_reads", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(b: Bag, xs: i64[]) -> text {\n    let mut n: i64 = b.c->n + 1\n    if b.c->n == 2 { n = n + 10 }\n    while b.c->n > n { n = n + 1 }\n    for i in 0..<b.c->n { n = n + 100 }\n    return \"\#{n} \#{xs[b.c->n]} \#{b.c->n}\"\n}\n", "return f(Bag { c: new Cell { n: 2 } }, new [4, 5, 6])", "213 6 2")
+    t->#fails("copy_by_let", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(#out: mut Bag[], b: Bag, bs: Bag[]) {\n    out[0] = Bag { c: new Cell { n: 1 } }\n    let x = b\n}\n", "return \"\"", "'b' is declared without '#'")
+    t->#fails("copy_by_return", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(b: Bag) -> Bag { return b }\n", "return \"\"", "'b' is declared without '#'")
+    t->#fails("copy_by_new", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(#out: mut Bag[], b: Bag, bs: Bag[]) {\n    out[0] = Bag { c: new Cell { n: 1 } }\n    let x: Bag* = new b\n}\n", "return \"\"", "'b' is declared without '#'")
+    t->#fails("copy_by_new_elements", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(#out: mut Bag[], b: Bag, bs: Bag[]) {\n    out[0] = Bag { c: new Cell { n: 1 } }\n    let x: Bag[] = new [b]\n}\n", "return \"\"", "'b' is declared without '#'")
+    t->#fails("copy_by_store", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(#out: mut Bag[], b: Bag, bs: Bag[]) {\n    out[0] = Bag { c: new Cell { n: 1 } }\n    out[0] = b\n}\n", "return \"\"", "'b' is declared without '#'")
+    t->#fails("copy_by_for", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(#out: mut Bag[], b: Bag, bs: Bag[]) {\n    out[0] = Bag { c: new Cell { n: 1 } }\n    for x in bs { let _ = 1 }\n}\n", "return \"\"", "cannot read value of type Bag containing mutable references through read-only reference")
+    t->#fails("first_of_read_only", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(bs: Bag[]) {\n    if let b = bs.first() { b.c->n = 1 }\n}\n", "return \"\"", "cannot read value of type Bag containing mutable references through read-only reference")
+    t->#fails("last_of_read_only", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(bs: Bag[]) {\n    if let b = bs.last() { b.c->n = 1 }\n}\n", "return \"\"", "cannot read value of type Bag containing mutable references through read-only reference")
+
+    // 呼び出しごとのアリーナ・契約
+    t->#runs("arena_fn_with_loops", "arena fn f() -> text {\n    let mut s: text = \"\"\n    for i in 0..<4 {\n        s = \"\#{s}\#{i}\"\n        if i == 0 { continue }\n        if i == 2 { break }\n        s = \"\#{s}.\"\n    }\n    return s\n}\n", "return f()", "01.2")
+
+    // 選択・添字・単項演算子
+    t->#runs("update_keeps_the_pointer", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\n", "let p: mut Cell* = new Cell { n: 1 }\n    let q: Cell* = p\n    p->#up()\n    p->#up()\n    return \"\#{q->n} \#{p->n}\"", "3 3")
+    t->#fails("part_start_not_i64", "", "let xs: i64[] = new [1]\n    let b: u8 = 0\n    return xs[b:].len().to_text()", "slice low bound must be i64")
+    t->#fails("part_end_not_i64", "", "let xs: i64[] = new [1]\n    let b: u8 = 0\n    return xs[:b].len().to_text()", "slice high bound must be i64")
+    t->#fails("address_of_pointer", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\n", "let b: mut Bag* = new Bag { c: new Cell { n: 1 } }\n    let x = &b->c\n    return \"\"", "cannot take address of pointer or slice type")
+    t->#fails("address_of_slice", "struct L { xs: i64[] }\n", "let b: L* = new L { xs: new [1] }\n    let x = &b->xs\n    return \"\"", "cannot take address of pointer or slice type")
+    t->#fails("address_of_effect", "fn f(cli: cli.Cli;) {\n    let x = &*cli\n    cli~>println(\"\")\n}\n", "return \"\"", "cannot take address of effect type")
+    t->#fails("embed_path_slash", "", "let s = embed \"/a.txt\" as text\n    return s", "embed path must be a relative path")
+    t->#fails("embed_path_backslash", "", "let s = embed \"\\\\a.txt\" as text\n    return s", "embed path must be a relative path")
+    t->#fails("embed_path_parent", "", "let s = embed \"../a.txt\" as text\n    return s", "embed path must be a relative path")
+    t->#fails("embed_path_inner_parent", "", "let s = embed \"a/../../a.txt\" as text\n    return s", "embed path must be a relative path")
+    t->#fails("embed_path_with_interpolation", "", "let a = \"x\"\n    let s = embed \"\#{a}.txt\" as text\n    return s", "embed path must be a constant string literal without interpolation")
+
+    // ? の伝播・終了文・呼び出し文
+    t->#module_fails("question_to_pointer_of_an_enum", Module { header: "opaque enum T\nfn f() -> T*\n", source: "impl enum T { A(i64), B }\nimpl fn f() -> T* { return new T.B }\n" }, "use m\nenum E { A(i64), B }\nfn g(e: E) -> m.T* {\n    let E.A(x) = e?\n    return m.f()\n}\n", "return \"\"", "cannot use '?' in a function that does not return an enum")
+    t->#runs("terminating_statements", "enum E { A(i64), B }\nfn f(e: E, b: bool) -> i64 {\n    if b {\n        if let E.A(x) = e { return x } else { return 0 }\n    } else {\n        match e {\n            E.A(x) => { return x + 1 }\n            E.B => { return 9 }\n        }\n    }\n}\n", "return \"\#{f(E.A(1), true)} \#{f(E.B, true)} \#{f(E.A(1), false)} \#{f(E.B, false)}\"", "1 0 2 9")
+    t->#fails("ignored_function_result", "fn f() -> i64 { return 1 }\n", "f()\n    return \"\"", "return value of type i64 cannot be ignored")
+    t->#fails("ignored_update_result", "struct S { a: i64 }\nfn S.#f() -> i64 {\n    self->a = 1\n    return 1\n}\n", "let mut s = S { a: 0 }\n    s.#f()\n    return \"\"", "return value of type i64 cannot be ignored")
+    t->#fails("ignored_operation_result", "fn f(cli: cli.Cli;) { cli~>arg_count() }\n", "return \"\"", "return value of type i64 cannot be ignored")
+
+    // when unmut をヘッダと実装に書く
+    t->#module_runs("when_only_in_header", Module { header: "param T\nfn f(x: T) -> T\n    when unmut T\n", source: "impl fn f(x: T) -> T { return x }\n" }, "use m(T = i64)\n", "return m.f(1).to_text()", "1")
+    t->#module_runs("when_in_both", Module { header: "param T\nfn f(x: T) -> T\n    when unmut T\n", source: "impl fn f(x: T) -> T\n    when unmut T\n{ return x }\n" }, "use m(T = i64)\n", "return m.f(1).to_text()", "1")
+    t->#module_fails("when_differs", Module { header: "param T\nparam V\nfn f(x: T, v: V) -> i64\n    when unmut T\n", source: "impl fn f(x: T, v: V) -> i64\n    when unmut V\n{ return 1 }\n" }, "use m(T = i64, V = i64)\n", "return \"\"", "'when unmut' of 'f' does not match the header declaration")
+
+    // 字句要素・文字列
+    t->#runs("blank_lines", "\n  \n\t\n// a comment\n  // another\n\nfn f() -> i64 {\n\n    \n    // here\n    let a = 1\n\n    return a\n\n}\n\n", "return f().to_text()", "1")
+    t->#runs("longest_match_arrow", "enum E { A(i64), B }\n", "match E.A(1) {\n        E.A(x)=>{ return x.to_text() }\n        E.B=>{ return \"b\" }\n    }", "1")
+    t->#runs("literal_in_the_static_area", "struct Box { t: text }\narena fn f(#b: mut Box*) { b->t = \"abc\" }\n", "let b: mut Box* = new Box { t: \"\" }\n    f(#b)\n    return b->t", "abc")
+    t->#fails("template_in_the_arena", "struct Box { t: text }\narena fn f(#b: mut Box*) { b->t = \"\#{1}\" }\n", "return \"\"", "cannot store arena-local value into outer pointer field")
+    t->#fails("multiline_template_tab_indent", "", "let s = \"\"\"\n\t\tabc\n        \"\"\"\n    return s", "insufficient indentation")
+    t->#fails("multiline_raw_tab_indent", "", "let s = '''\n\t\tabc\n        '''\n    return s", "insufficient indentation")
+    t->#fails("interpolate_two_expressions", "", "let a = 1\n    return \"\#{a, a}\"", "expected '}', got ,")
+    t->#fails("interpolate_nothing", "fn f() {}\n", "return \"\#{f()}\"", "void expression cannot be interpolated")
+    t->#fails("interpolate_updating_to_text", "struct S { a: i64 }\nfn S.#to_text() -> text {\n    self->a = 1\n    return \"\"\n}\n", "let mut s = S { a: 1 }\n    return \"\#{s}\"", "'to_text' used in string interpolation must not mutate receiver")
+    t->#fails("interpolate_to_text_with_a_parameter", "struct S { a: i64 }\nfn S.to_text(n: i64) -> text { return \"\" }\n", "let s = S { a: 1 }\n    return \"\#{s}\"", "'to_text' used in string interpolation must be pure and take no arguments")
+    t->#fails("interpolate_to_text_of_i64", "struct S { a: i64 }\nfn S.to_text() -> i64 { return 1 }\n", "let s = S { a: 1 }\n    return \"\#{s}\"", "'to_text' used in string interpolation must return 'text'")
+    t->#module_fails("interpolate_private_to_text", Module { header: "struct S { a: i64 }\nfn make() -> S\n", source: "impl fn make() -> S { return S { a: 1 } }\nfn S.to_text() -> text { return \"\" }\n" }, "use m\n", "let s = m.make()\n    return \"\#{s}\"", "method 'to_text' is not public")
+
+    // 型
+    t->#runs("types_refer_to_each_other", "struct Node { v: i64, a: Node[], b: mut Node[], c: Link }\nenum Link { None, Ro(Node*), Mut(mut Node*), More(Link*) }\nstruct A { v: i64, b: B[] }\nstruct B { v: i64, a: A[] }\n", "let n: mut Node* = new Node { v: 1, a: new [], b: new [], c: Link.None }\n    let m: mut Node* = new Node { v: 2, a: new [*n], b: new [*n], c: Link.Mut(n) }\n    let l = Link.More(&m->c)\n    let a = A { v: 3, b: new [B { v: 4, a: new [] }] }\n    let mut s: text = \"\"\n    if let Link.More(p) = l {\n        if let Link.Mut(o) = *p { s = o->v.to_text() }\n    }\n    return \"\#{m->a[0].v} \#{m->b[0].v} \#{s} \#{a.b[0].v}\"", "1 1 1 4")
+    t->#fails("fnshape_effect_type_differs", "fnshape F(c: cli.Cli;)\nfn g(e: fs.Fs;) { let _ = e~>cwd() }\n", "let f: F = g\n    return \"\"", "variable 'f' type mismatch: got <fn>, want F")
+    t->#module_runs("fnshape_from_module", Module { header: "fn f(n: i64) -> i64\n", source: "impl fn f(n: i64) -> i64 { return n + 1 }\n" }, "use m\nfnshape F(a: i64) -> i64\n", "let f: F = m.f\n    return f(3).to_text()", "4")
+    t->#fails("refined_fnshape", "fnshape F() -> i64\ntype R = F where true\n", "return \"\"", "cannot refine fnshape, opaque, or effect type 'F'")
+    t->#runs("to_text_of_read_only_bytes", "", "let b: u8[] = new [65, 66]\n    return b.to_text()", "AB")
+    t->#fails("mixed_operands_add", "", "let a: i64 = 1\n    let b: u8 = 2\n    return (a + b).to_text()", "binary operator operand type mismatch: i64 vs u8")
+    t->#fails("mixed_operands_eq", "", "let a: i64 = 1\n    let b: u8 = 2\n    return (a == b).to_text()", "binary operator operand type mismatch: i64 vs u8")
+    t->#fails("mixed_operands_lt", "", "let a: i64 = 1\n    let b: u8 = 2\n    return (b < a).to_text()", "binary operator operand type mismatch: u8 vs i64")
+    t->#fails("slice_of_effect_fill", "fn f(c: cli.Cli;) -> i64 { return (new [*c; 3]).len() + c~>arg_count() }\n", "return \"\"", "cannot create slice of effect type")
+    t->#fails("slice_of_effect_list", "fn f(c: cli.Cli;) -> i64 { return (new [*c, *c]).len() + c~>arg_count() }\n", "return \"\"", "cannot create slice of effect type")
+    t->#fails("slice_of_effect_in_for", "fn f(c: cli.Cli;) -> i64 {\n    let mut n = c~>arg_count()\n    for _ in new [*c] { n = n + 1 }\n    return n\n}\n", "return \"\"", "cannot create slice of effect type")
+
+    // 宣言とスコープ
+    t->#fails("duplicate_enumerator", "enum E { A = 1, A = 2 }\n", "return \"\"", "duplicate enumerator 'A' in enum 'E'")
+    t->#fails("duplicate_loop_variable", "", "let xs: i64[] = new [1]\n    for i, i in xs {}\n    return \"\"", "duplicate loop variable 'i'")
+    t->#module_fails("duplicate_type_parameter", Module { header: "param T\nparam T\nfn f() -> i64\n", source: "impl fn f() -> i64 { return 1 }\n" }, "use m(T = i64)\n", "return \"\"", "duplicate type parameter 'T'")
+    t->#fails("local_named_as_parameter", "fn f(a: i64) -> i64 {\n    let a = 2\n    return a\n}\n", "return \"\"", "redeclaration of variable 'a'")
+    t->#fails("type_named_as_bool", "struct bool { a: i64 }\n", "return \"\"", "cannot redeclare built-in type 'bool'")
+    t->#fails("type_named_as_u8", "struct u8 { a: i64 }\n", "return \"\"", "cannot redeclare built-in type 'u8'")
+    t->#fails("type_named_as_i64", "struct i64 { a: i64 }\n", "return \"\"", "cannot redeclare built-in type 'i64'")
+    t->#fails("parameter_outside_its_function", "fn f(a: i64) -> i64 { return a }\nfn g() -> i64 { return a }\n", "return \"\"", "undefined variable 'a'")
+    t->#fails("blank_assigned", "", "_ = 2\n    return \"\"", "cannot assign to '_'")
+    t->#fails("blank_field_assigned", "", "_.f = 2\n    return \"\"", "cannot assign to '_'")
+    t->#fails("blank_element_assigned", "", "_[0] = 2\n    return \"\"", "cannot assign to '_'")
+    t->#fails("blank_pointer_field_assigned", "", "_->f = 2\n    return \"\"", "cannot assign to '_'")
+    t->#fails("type_without_prefix", "fn f(c: Cli) {}\n", "return \"\"", "undefined type 'Cli'")
+    t->#module_fails("module_type_without_prefix", Module { header: "struct S { a: i64 }\n", source: "fn g() {}\n" }, "use m\nfn f(s: S) {}\n", "return \"\"", "undefined type 'S'")
+    t->#fails("effect_without_the_type", "fn f(c: cli.Nope) {}\n", "return \"\"", "effect 'cli' has no type 'Nope'")
+
+    // 関数・メソッド
+    t->#fails("or_none_discarded", "fn f() -> i64 or none { return 1 }\n", "let _ = f()\n    return \"\"", "optional return value ('... or none') must be handled")
+    t->#runs("effect_passed_on", "fn say(c: cli.Cli;) { c~>println(\"\") }\nfn relay(c: cli.Cli;) { say(c;) }\n", "return \"a\"", "a")
+    t->#fails("effect_unused_in_anonymous_function", "fnshape H(c: cli.Cli; n: i64) -> i64\n", "let f: H = fn(c: cli.Cli; n: i64) -> i64 { return n }\n    return \"\"", "unused effect parameter 'c'")
+    t->#runs("interpolation_reads_through", "struct Cell { v: i64 }\nstruct Bag { c: mut Cell* }\nfn Bag.to_text() -> text { return self->c->v.to_text() }\nfn f(b: Bag) -> text { return \"\#{b}\" }\n", "return f(Bag { c: new Cell { v: 4 } })", "4")
+    t->#fails("self_copied_in_plain_method", "struct Cell { v: i64 }\nstruct Bag { c: mut Cell* }\nfn Bag.get() -> Bag { return *self }\n", "return \"\"", "containing mutable references")
+    t->#runs("hash_used_by_element_write", "fn f(#xs: mut i64[]) { xs[0] = 1 }\n", "let xs: mut i64[] = new [0]\n    f(#xs)\n    return xs[0].to_text()", "1")
+    t->#runs("hash_used_by_push", "fn f(#xs: mut i64[]) { xs.#push(1) }\n", "let xs: mut i64[] = new [; 1]\n    f(#xs)\n    return xs[0].to_text()", "1")
+    t->#fails("hash_unused_local_copy", "struct Cell { v: i64 }\nfn f(#p: mut Cell*) {\n    let mut c: Cell = *p\n    c.v = 1\n}\n", "return \"\"", "'#' on parameter 'p' is never used")
+    t->#fails("impl_on_method", "struct S { a: i64 }\nimpl fn S.f() {}\n", "return \"\"", "private method 'S.f' cannot be marked with 'impl' (not a platform entry)")
+    t->#runs("enum_method", "enum E { A, B }\nfn E.next() -> E {\n    match *self {\n        E.A => { return E.B }\n        E.B => { return E.A }\n    }\n}\n", "let e = E.A\n    return e.next().inspect()", "E.B")
+    t->#fails("method_on_refined", "type Pos = i64 where self > 0\nfn Pos.f() {}\n", "return \"\"", "cannot define method on type 'Pos'")
+    t->#fails("method_on_fnshape", "fnshape H()\nfn H.f() {}\n", "return \"\"", "cannot define method on type 'H'")
+    t->#module_fails("header_method_on_builtin", Module { header: "fn i64.twice() -> i64\n", source: "impl fn i64.twice() -> i64 { return 1 }\n" }, "use m\n", "return \"\"", "method receiver type 'i64' must be a public type of module 'm'")
+    t->#module_fails("module_method_on_undefined", Module { header: "fn f() -> i64\n", source: "impl fn f() -> i64 { return 1 }\nfn Nope.get() -> i64 { return 1 }\n" }, "use m\n", "return \"\"", "method receiver type 'Nope' not defined in module 'm'")
+    t->#module_fails("module_private_method", Module { header: "struct S { a: i64 }\nfn make() -> S\n", source: "impl fn make() -> S { return S { a: 1 } }\nfn S.hidden() -> i64 { return self->a }\n" }, "use m\n", "let s = m.make()\n    return s.hidden().to_text()", "method is not public")
+    t->#runs("self_in_contract", "struct S { a: i64 }\nfn S.f() -> i64\n    requires self->a > 0\n    ensures result == self->a\n{ return self->a }\n", "let s = S { a: 5 }\n    return s.f().to_text()", "5")
+    t->#fails("self_assigned_outside", "fn f(n: i64) { self->v = n }\n", "return \"\"", "'self' can only be used inside a method")
+    t->#fails("write_in_plain_method", "struct S { a: i64 }\nfn S.f() { self->a = 1 }\n", "return \"\"", "cannot assign field through non-mutable pointer type S*")
+    t->#fails("effectful_method_in_contract", "struct S { a: i64 }\nfn S.ask(c: cli.Cli;) -> bool { return c~>arg_count() > self->a }\nfn f(c: cli.Cli; s: S) -> i64\n    requires s.ask(c;)\n{ return c~>arg_count() }\n", "return \"\"", "effectful method cannot be called inside a contract")
+
+    // アリーナ・契約
+    t->#runs("arena_argument_in_the_caller", "struct Cell { v: i64 }\nstruct Hold { c: mut Cell* }\narena fn relay(#b: mut Hold*, #c: mut Cell*) { b->c = c }\n", "let b: mut Hold* = new Hold { c: new Cell { v: 1 } }\n    relay(#b, #new Cell { v: 7 })\n    return b->c->v.to_text()", "7")
+    t->#fails("arena_integer_only_call", "struct Hold { v: i64, p: i64* }\nfn set_n(#h: mut Hold*) { h->v = 1 }\narena fn f(#h: mut Hold*) { set_n(#h) }\n", "return \"\"", "cannot pass outer mutable argument containing references into a call inside an 'arena fn'")
+    t->#traps("requires_position", "fn f(n: i64) -> i64\n    requires n > 0\n{ return n }\n", "let mut n: i64 = 1\n    if bad { n = 0 }\n    return f(n).to_text()", "1|main.p.bt:10: requires failed: f")
+    t->#traps("ensures_position", "fn f(n: i64) -> i64\n    ensures result > 0\n{ return n }\n", "let mut n: i64 = 1\n    if bad { n = 0 }\n    return f(n).to_text()", "1|main.p.bt:3: ensures failed: f")
+
+    // 式
+    t->#runs("precedence_of_or", "fn half(n: i64) -> i64 or none {\n    if n % 2 == 1 { return none }\n    return n / 2\n}\n", "let a = half(4) or 1 + 2\n    let b = half(3) or 1 + 2\n    let c = half(3) or half(5) or 9\n    return \"\#{a} \#{b} \#{c}\"", "2 3 9")
+    t->#fails("new_of_effect", "fn f(c: cli.Cli;) {\n    let p = new *c\n    c~>println(\"\")\n}\n", "return \"\"", "cannot allocate effect type with 'new'")
+    t->#runs("new_list_len_and_cap", "", "let a: i64[] = new [1, 2, 3]\n    let b: mut i64[] = new [1, 2]\n    return \"\#{a.len()} \#{a.cap()} \#{b.len()} \#{b.cap()}\"", "3 3 2 2")
+    t->#fails("new_fill_length_not_i64", "", "let xs = new [0; true]\n    return \"\"", "slice length must be i64")
+    t->#traps("read_between_len_and_cap", "", "let xs: mut i64[] = new [; 4]\n    xs.#push(1)\n    let mut i: i64 = 0\n    if bad { i = 2 }\n    return xs[i].to_text()", "1|slice index out of bounds")
+    t->#fails("embed_as_i64", "", "let s = embed \"a.txt\" as i64\n    return \"\"", "expected 'text' or 'u8[]' after 'as' in embed expression")
+    t->#fails("literal_of_an_enum", "enum I { X = 1, Y = 2 }\n", "let c = I { v: 1 }\n    return \"\"", "type is not a struct")
+    t->#fails("unknown_enumerator", "enum I { X = 1, Y = 2 }\n", "return I.Z.inspect()", "unknown enum value")
+    t->#fails("variant_with_two_arguments", "enum E { A(i64), B }\n", "return E.A(1, 2).inspect()", "variant constructor requires exactly 1 argument")
+    t->#fails("variant_with_no_arguments", "enum E { A(i64), B }\n", "return E.A().inspect()", "variant constructor requires exactly 1 argument")
+    t->#fails("variant_with_another_payload", "enum E { A(i64), B }\n", "return E.A(true).inspect()", "variant payload type mismatch")
+    t->#fails("field_of_pointer_to_i64", "", "let p: i64* = new 1\n    return p->x.to_text()", "pointer target is not a struct")
+    t->#fails("field_of_i64", "", "let n = 1\n    return n.x.to_text()", "type has no fields")
+    t->#fails("arrow_on_slice", "", "let xs: i64[] = new [1]\n    return xs->len().to_text()", "cannot use '->' on slice type")
+    t->#fails("method_by_dot_on_pointer", "struct Cell { v: i64 }\nfn Cell.get() -> i64 { return self->v }\n", "let p: Cell* = new Cell { v: 1 }\n    return p.get().to_text()", "direct selection on pointer type requires '->'")
+    t->#fails("copy_of_read_only_element", "struct Cell { v: i64 }\nstruct Bag { c: mut Cell* }\nstruct Hold { bag: Bag }\n", "let xs: Bag[] = new [Bag { c: new Cell { v: 1 } }]\n    let b: Bag = xs[0]\n    return \"\"", "cannot read value of type Bag containing mutable references through read-only reference")
+    t->#fails("copy_of_read_only_field", "struct Cell { v: i64 }\nstruct Bag { c: mut Cell* }\nstruct Hold { bag: Bag }\n", "let p: Hold* = new Hold { bag: Bag { c: new Cell { v: 1 } } }\n    let b: Bag = p->bag\n    return \"\"", "cannot read value of type Bag containing mutable references through read-only reference")
+    t->#fails("effect_arguments_too_many", "fn f(c: cli.Cli; n: i64) { c~>println(\"\") }\nfn p(n: i64) {}\nfn g(c: cli.Cli;) { f(c, c; 1) }\n", "return \"\"", "wrong number of effect arguments")
+    t->#fails("effect_argument_of_another_type", "fn f(c: cli.Cli; n: i64) { c~>println(\"\") }\nfn p(n: i64) {}\nfn g(e: fs.Fs;) { f(e; 1) }\n", "return \"\"", "effect argument type mismatch")
+    t->#fails("effect_argument_to_pure_function", "fn f(c: cli.Cli; n: i64) { c~>println(\"\") }\nfn p(n: i64) {}\nfn g(c: cli.Cli;) { p(c; 1) }\n", "return \"\"", "unexpected ';' in pure call")
+    t->#fails("slice_len_with_argument", "", "let xs: mut i64[] = new [; 3]\n    let a = xs.len(1)\n    return \"\"", "slice .len() takes no arguments")
+    t->#fails("slice_cap_with_argument", "", "let xs: mut i64[] = new [; 3]\n    let a = xs.cap(1)\n    return \"\"", "slice .cap() takes no arguments")
+    t->#fails("slice_is_empty_with_argument", "", "let xs: mut i64[] = new [; 3]\n    let a = xs.is_empty(1)\n    return \"\"", "slice .is_empty() takes no arguments")
+    t->#fails("slice_first_with_argument", "", "let xs: mut i64[] = new [; 3]\n    let a = xs.first(1)\n    return \"\"", "slice .first() takes no arguments")
+    t->#fails("slice_last_with_argument", "", "let xs: mut i64[] = new [; 3]\n    let a = xs.last(1)\n    return \"\"", "slice .last() takes no arguments")
+    t->#fails("push_without_argument", "", "let xs: mut i64[] = new [; 3]\n    xs.#push()\n    return \"\"", "slice .#push() takes 1 argument")
+    t->#fails("push_two_arguments", "", "let xs: mut i64[] = new [; 3]\n    xs.#push(1, 2)\n    return \"\"", "slice .#push() takes 1 argument")
+    t->#fails("push_another_type", "", "let xs: mut i64[] = new [; 3]\n    xs.#push(true)\n    return \"\"", "slice .#push() argument type mismatch: got bool, want i64")
+    t->#fails("push_with_needless_hash", "", "let xs: mut i64[] = new [; 3]\n    let v = 1\n    xs.#push(#v)\n    return \"\"", "argument cannot use '#': elements of type i64 hold no mutable reference")
+    t->#fails("bytes_to_text_with_argument", "", "let b: u8[] = new [65]\n    return b.to_text(1)", "u8[].to_text() takes no arguments")
+    t->#fails("inspect_with_argument", "", "return 1.inspect(1)", "'.inspect()' takes no arguments")
+    t->#fails("slice_inspect_with_argument", "", "let xs: mut i64[] = new [; 3]\n    return xs.inspect(1)", "'.inspect()' takes no arguments")
+    t->#fails("index_i64", "", "let x: i64 = 1\n    let y: i64 = x[0]\n    return \"\"", "indexing requires a slice type")
+    t->#fails("part_of_i64", "", "let x: i64 = 1\n    let y = x[0:1]\n    return \"\"", "slicing requires a slice or text type")
+    t->#runs("slice_part_contents", "", "let x: i64[] = new [1, 2, 3]\n    return \"\#{x[1:2].inspect()} \#{x[:2].inspect()} \#{x[1:].inspect()} \#{x[:].inspect()}\"", "[2] [1, 2] [2, 3] [1, 2, 3]")
+    t->#runs("text_part_contents", "", "let x: text = \"abc\"\n    return \"\#{x[1:2]} \#{x[:2]} \#{x[1:]} \#{x[:]}\"", "b ab bc abc")
+    t->#runs("address_of_deref", "", "let p: i64* = new 5\n    let q: i64* = &*p\n    return (*q).to_text()", "5")
+
+    // 文
+    t->#runs("let_without_type", "struct S { a: i64 }\n", "let a = 1\n    let b = \"t\"\n    let c = S { a: 2 }\n    let d = new [true]\n    let n: i64 = a\n    let t: text = b\n    let s: S = c\n    let f: bool[] = d\n    return \"\#{n} \#{t} \#{s.a} \#{f[0]}\"", "1 t 2 true")
+    t->#fails("let_else_arm_twice", "enum Res { Ok(i64), NotFound, Bad }\n", "let Res.Ok(x) = Res.Bad else {\n        Res.NotFound => { return \"\" }\n        Res.NotFound => { return \"\" }\n        Res.Bad => { return \"\" }\n    }\n    return x.to_text()", "duplicate match arm")
+    t->#fails("let_else_needless_wildcard", "enum Res { Ok(i64), NotFound, Bad }\n", "let Res.Ok(x) = Res.Bad else {\n        Res.NotFound => { return \"\" }\n        Res.Bad => { return \"\" }\n        _ => { return \"\" }\n    }\n    return x.to_text()", "unreachable wildcard '_' in let ... else (all variants already covered)")
+    t->#fails("let_else_on_i64", "enum E { A(i64), B }\n", "let E.A(x) = 1 else { return \"\" }\n    return \"\"", "let ... else target must be an enum type")
+    t->#fails("let_else_on_pointer", "enum E { A(i64), B }\n", "let p: E* = new E.B\n    let E.A(x) = p else { return \"\" }\n    return \"\"", "let ... else target must be an enum type")
+    t->#fails("if_let_on_i64", "enum E { A(i64), B }\n", "if let E.A(x) = 1 { return \"\" }\n    return \"\"", "if let target must be an enum type")
+    t->#fails("if_let_on_pointer", "enum E { A(i64), B }\n", "let p: E* = new E.B\n    if let E.A(x) = p { return \"\" }\n    return \"\"", "if let target must be an enum type")
+    t->#fails("match_payload_of_enumerator", "enum I { X = 1, Y = 2 }\n", "match I.X {\n        I.X(v) => { return \"\" }\n        _ => { return \"\" }\n    }", "integer enum variant has no payload")
+    t->#fails("match_unknown_enumerator", "enum I { X = 1, Y = 2 }\n", "match I.X {\n        I.Z => { return \"\" }\n        _ => { return \"\" }\n    }", "unknown enumerator in match arm")
+    t->#fails("match_unknown_variant", "enum E { A(i64), B }\n", "match E.B {\n        E.Z => { return \"\" }\n        _ => { return \"\" }\n    }", "unknown variant in match arm")
+    t->#fails("if_let_payload_of_enumerator", "enum I { X = 1, Y = 2 }\n", "if let I.X(v) = I.X { return \"\" }\n    return \"\"", "integer enum variant has no payload")
+    t->#fails("if_let_unknown_enumerator", "enum I { X = 1, Y = 2 }\n", "if let I.Z = I.X { return \"\" }\n    return \"\"", "unknown enumerator in if let pattern")
+    t->#fails("if_let_unknown_variant", "enum E { A(i64), B }\n", "if let E.Z = E.B { return \"\" }\n    return \"\"", "unknown variant in if let pattern")
+    t->#fails("let_else_payload_of_enumerator", "enum I { X = 1, Y = 2 }\n", "let I.X(v) = I.X else { return \"\" }\n    return \"\"", "integer enum variant has no payload")
+    t->#fails("let_else_unknown_enumerator", "enum I { X = 1, Y = 2 }\n", "let I.Z = I.X else { return \"\" }\n    return \"\"", "unknown enumerator in let ... else pattern")
+    t->#fails("let_else_unknown_variant", "enum E { A(i64), B }\n", "let E.Z = E.B else { return \"\" }\n    return \"\"", "unknown variant in let ... else pattern")
+    t->#fails("let_else_arm_payload_of_enumerator", "enum I { X = 1, Y = 2 }\n", "let I.X = I.X else {\n        I.Y(v) => { return \"\" }\n        _ => { return \"\" }\n    }\n    return \"\"", "integer enum variant has no payload")
+    t->#fails("let_else_arm_unknown_enumerator", "enum I { X = 1, Y = 2 }\n", "let I.X = I.X else {\n        I.Z => { return \"\" }\n        _ => { return \"\" }\n    }\n    return \"\"", "unknown enumerator in match arm")
+    t->#fails("let_else_arm_unknown_variant", "enum E { A(i64), B }\n", "let E.A(x) = E.B else {\n        E.Z => { return \"\" }\n        _ => { return \"\" }\n    }\n    return \"\"", "unknown variant in match arm")
+    t->#fails("if_let_other_enum", "enum E { A }\nenum F { A }\n", "if let F.A = E.A { return \"\" }\n    return \"\"", "if let pattern type does not match target enum")
+    t->#fails("let_else_other_enum", "enum E { A, B }\nenum F { A, B }\n", "let F.A = E.A else { return \"\" }\n    return \"\"", "let ... else pattern type does not match target enum")
+    t->#fails("question_missing_enumerator", "enum E { A = 1, B = 2, Z = 3 }\nenum R { A = 1, B = 2 }\nfn f(e: E) -> R {\n    let E.A = e?\n    return R.A\n}\n", "return \"\"", "cannot propagate enumerator 'E.Z' to return type 'R'")
+    t->#fails("question_mut_payload_of_read_only", "struct Bag { xs: mut i64[] }\nenum E { A(i64), Z(Bag) }\nfn f(p: E*) -> E {\n    let E.A(n) = *p?\n    return E.A(n)\n}\n", "return \"\"", "cannot propagate variant 'E.Z': its payload Bag holds mutable references and cannot be taken out of a read-only place")
+    t->#fails("assign_field_of_i64", "", "let mut n = 1\n    n.f = 2\n    return \"\"", "target has no field")
+    t->#fails("assign_field_by_dot_on_pointer", "struct Cell { v: i64 }\n", "let mut p: mut Cell* = new Cell { v: 1 }\n    p.v = 2\n    return \"\"", "target has no field")
+    t->#fails("assign_field_of_field_of_i64", "struct Cell { v: i64 }\n", "let xs: mut Cell[] = new [Cell { v: 1 }]\n    xs[0].v.w = 2\n    return \"\"", "target has no field")
+    t->#fails("assign_unknown_field", "struct Cell { v: i64 }\n", "let mut c = Cell { v: 1 }\n    c.w = 2\n    return \"\"", "struct has no such field")
+    t->#fails("assign_to_hash_field", "struct Cell { v: i64 }\n", "let mut c = Cell { v: 1 }\n    c.#v = 2\n    return \"\"", "'#' cannot be used in assignment target")
+    t->#fails("assign_to_tilde", "fn f(c: cli.Cli;) { c~>x = 2 }\n", "return \"\"", "'~>' cannot be used in assignment target")
+    t->#fails("assign_element_of_read_only_field", "struct L { xs: i64[] }\n", "let p: mut L* = new L { xs: new [1] }\n    p->xs[0] = 1\n    return \"\"", "cannot assign element of non-mutable slice field")
+    t->#fails("assign_other_type_to_element", "", "let xs: mut i64[] = new [1]\n    xs[0] = true\n    return \"\"", "slice element assignment type mismatch")
+    t->#fails("assign_other_type_to_field_element", "struct L { xs: mut i64[] }\n", "let p: mut L* = new L { xs: new [1] }\n    p->xs[0] = true\n    return \"\"", "slice element assignment type mismatch")
+    t->#fails("assign_other_type_to_field", "struct Cell { v: i64 }\n", "let p: mut Cell* = new Cell { v: 1 }\n    p->v = true\n    return \"\"", "field assignment type mismatch for 'v': got bool, want i64")
+    t->#fails("assign_other_type_to_deref", "", "let p: mut i64* = new 1\n    *p = true\n    return \"\"", "assignment type mismatch")
+    t->#fails("assign_other_type_to_element_field", "struct Cell { v: i64 }\n", "let xs: mut Cell[] = new [Cell { v: 1 }]\n    xs[0].v = true\n    return \"\"", "assignment type mismatch: got bool, want i64")
+    t->#runs("if_runs_one_side", "fn f(n: i64) -> text {\n    if n == 1 { return \"a\" } else if n == 2 { return \"b\" } else { return \"c\" }\n}\n", "let mut s = \"\"\n    if true { s = \"x\" }\n    if false { s = \"y\" }\n    return \"\#{f(1)}\#{f(2)}\#{f(3)}\#{s}\"", "abcx")
+    t->#runs("while_runs_while_true", "", "let mut n: i64 = 0\n    while n < 3 { n = n + 1 }\n    let mut m: i64 = 0\n    while false { m = 1 }\n    return \"\#{n} \#{m}\"", "3 0")
+    t->#runs("match_runs_the_arm", "enum Res { Ok(i64), NotFound, Bad }\nenum I { X = 1, Y = 2 }\nfn f(r: Res) -> text {\n    match r {\n        Res.Ok(x) => { return x.to_text() }\n        Res.NotFound => { return \"n\" }\n        Res.Bad => { return \"b\" }\n    }\n}\nfn g(i: I) -> text {\n    match i {\n        I.X => { return \"x\" }\n        I.Y => { return \"y\" }\n    }\n}\n", "return \"\#{f(Res.Ok(1))}\#{f(Res.NotFound)}\#{f(Res.Bad)}\#{g(I.X)}\#{g(I.Y)}\"", "1nbxy")
+    t->#runs("break_and_continue_in_while", "", "let mut s: text = \"\"\n    let mut i: i64 = 0\n    while i < 3 {\n        i = i + 1\n        let mut j: i64 = 0\n        while j < 3 {\n            j = j + 1\n            if j == 1 { continue }\n            if i == 2 { break }\n            s = \"\#{s}\#{i}\#{j} \"\n        }\n    }\n    return \"\#{s}.\"", "12 13 32 33 .")
+    t->#fails("range_start_not_i64", "", "for i in true..<3 {}\n    return \"\"", "for range start must be i64")
+    t->#runs("range_start_once", "fn start(#n: mut i64*) -> i64 {\n    *n = *n + 1\n    return 0\n}\n", "let n: mut i64* = new 0\n    let mut s: i64 = 0\n    for i in start(#n)..<3 { s = s + i }\n    return \"\#{s} \#{*n}\"", "3 1")
+
+    // モジュール・型パラメータ
+    t->#runs("effect_variant", "fn f(r: fs.ReadResult) -> text {\n    if let fs.ReadResult.Ok(s) = r { return s }\n    return \"none\"\n}\n", "return f(fs.ReadResult.Ok(\"a\"))", "a")
+    t->#module_fails("opaque_before_fn", Module { header: "opaque fn f()\n", source: "fn g() {}\n" }, "use m\n", "return \"\"", "expected 'struct' or 'enum' after 'opaque', got fn")
+    t->#module_fails("sealed_before_type", Module { header: "sealed type P = i64 where true\n", source: "fn g() {}\n" }, "use m\n", "return \"\"", "expected 'struct' or 'enum' after 'sealed', got type")
+    t->#fails("impl_before_type", "impl type P = i64 where true\n", "return \"\"", "expected 'fn', 'arena fn', 'struct', or 'enum' after 'impl', got type")
+    t->#module_fails("opaque_enum_without_body", Module { header: "opaque enum E\n", source: "fn g() {}\n" }, "use m\n", "return \"\"", "missing implementation for opaque enum 'E' in module 'm'")
+    t->#module_fails("opaque_enum_body_twice", Module { header: "opaque enum E\n", source: "impl enum E { A, B }\nimpl enum E { A, B }\n" }, "use m\n", "return \"\"", "duplicate implementation of opaque enum 'E'")
+    t->#module_fails("opaque_enum_body_without_impl", Module { header: "opaque enum E\n", source: "enum E { A, B }\n" }, "use m\n", "return \"\"", "opaque enum 'E' declared in header must be marked with 'impl'")
+    t->#module_fails("impl_on_private_enum", Module { header: "fn f() -> i64\n", source: "impl enum E { A, B }\nimpl fn f() -> i64 { return 1 }\n" }, "use m\n", "return \"\"", "private enum 'E' cannot be marked with 'impl' (not declared 'opaque' in header)")
+    t->#module_fails("impl_on_struct_with_body", Module { header: "struct S { x: i64 }\n", source: "impl struct S { x: i64 }\n" }, "use m\n", "return \"\"", "struct 'S' is already defined in header and cannot be marked with 'impl'")
+    t->#module_fails("impl_on_enum_with_body", Module { header: "enum E { A, B }\n", source: "impl enum E { A, B }\n" }, "use m\n", "return \"\"", "enum 'E' is already defined in header and cannot be marked with 'impl'")
+    t->#module_fails("type_argument_undefined", Module { header: "param T\nfn one() -> i64\n", source: "impl fn one() -> i64 { return 1 }\n" }, "use m(T = Nope) as gen\n", "return gen.one().to_text()", "undefined type 'Nope' in type argument")
+    t->#module_fails("type_parameter_named_as_struct", Module { header: "param T\nstruct T { x: i64 }\nfn f() -> i64\n", source: "impl fn f() -> i64 { return 1 }\n" }, "use m(T = i64)\n", "return m.f().to_text()", "is already declared as a type parameter")
+    t->#module_fails("type_parameter_named_as_enum", Module { header: "param T\nenum T { A, B }\nfn f() -> i64\n", source: "impl fn f() -> i64 { return 1 }\n" }, "use m(T = i64)\n", "return m.f().to_text()", "is already declared as a type parameter")
+    t->#module_fails("type_parameter_named_as_refined_type", Module { header: "param T\ntype T = i64 where self >= 0\nfn f() -> i64\n", source: "impl fn f() -> i64 { return 1 }\n" }, "use m(T = i64)\n", "return m.f().to_text()", "is already declared as a type parameter")
+    t->#module_fails("type_parameter_named_as_fnshape", Module { header: "param T\nfnshape T(n: i64) -> i64\nfn f() -> i64\n", source: "impl fn f() -> i64 { return 1 }\n" }, "use m(T = i64)\n", "return m.f().to_text()", "is already declared as a type parameter")
+    t->#module_fails("type_parameter_named_as_private_struct", Module { header: "param T\nfn f() -> i64\n", source: "struct T { x: i64 }\nimpl fn f() -> i64 { return 1 }\n" }, "use m(T = i64)\n", "return m.f().to_text()", "is already declared as a type parameter")
+    t->#module_fails("type_parameter_named_as_function", Module { header: "param T\nfn T() -> i64\nfn f() -> i64\n", source: "impl fn T() -> i64 { return 1 }\nimpl fn f() -> i64 { return 1 }\n" }, "use m(T = i64)\n", "return m.f().to_text()", "is already declared as a type parameter")
+    t->#fails("when_unmut_without_parameters", "fn f(n: i64) -> i64\n    when unmut T\n{ return n }\n", "return \"\"", "'when unmut T' is only allowed in a module with type parameters")
+    t->#module_runs("arena_value_of_type_argument_i64", Module { header: "param unmut T\nfn f(#out: mut T[], x: T)\n", source: "impl arena fn f(#out: mut T[], x: T) { out[0] = same(new x) }\nfn same(p: T*) -> T { return *p }\n" }, "use m(T = i64)\n", "let xs: mut i64[] = new [0]\n    m.f(#xs, 3)\n    return xs[0].to_text()", "3")
+    t->#module_fails("arena_value_of_type_argument_text", Module { header: "param unmut T\nfn f(#out: mut T[], x: T)\n", source: "impl arena fn f(#out: mut T[], x: T) { out[0] = same(new x) }\nfn same(p: T*) -> T { return *p }\n" }, "use m(T = text)\n", "return \"\"", "arena-local value")
+    t->#module_fails("method_of_type_argument", Module { header: "param T\nfn f(a: T) -> i64\n", source: "impl fn f(a: T) -> i64 { return a.len() }\n" }, "use m(T = i64)\n", "return \"\"", "type 'i64' has no operation 'len'")
+    t->#module_runs("method_of_type_argument_text", Module { header: "param T\nfn f(a: T) -> i64\n", source: "impl fn f(a: T) -> i64 { return a.len() }\n" }, "use m(T = text)\n", "return m.f(\"abc\").to_text()", "3")
+
+    // '_' を名前にする
+    t->#fails("blank_type_name", "struct _ { x: i64 }\n", "return \"\"", "type name cannot be '_'")
+    t->#fails("blank_field_name", "struct P { _: i64 }\n", "return \"\"", "field name cannot be '_'")
+    t->#fails("blank_function_name", "fn _() -> i64 { return 1 }\n", "return \"\"", "function name cannot be '_'")
+    t->#fails("blank_method_name", "struct S { x: i64 }\nfn S._() -> i64 { return 1 }\n", "return \"\"", "method name cannot be '_'")
+    t->#fails("blank_variant_name", "enum E { _, A }\n", "return \"\"", "variant name cannot be '_'")
+    t->#fails("blank_enumerator_name", "enum E { _ = 0, A = 1 }\n", "return \"\"", "enumerator name cannot be '_'")
+    t->#module_fails("blank_module_alias", Module { header: "fn f() -> i64\n", source: "impl fn f() -> i64 { return 1 }\n" }, "use m as _\n", "return \"\"", "module alias cannot be '_'")
+    t->#module_fails("blank_type_parameter_name", Module { header: "param _\nfn f() -> i64\n", source: "impl fn f() -> i64 { return 1 }\n" }, "use m(_ = i64)\n", "return \"\"", "type parameter name cannot be '_'")
+
+    // 契約と where の中の inspect()
+    t->#runs("inspect_in_requires", "fn g(xs: i64[]) -> i64\n    requires xs.inspect().len() > 0\n{ return xs.len() }\n", "return g(new [1]).to_text()", "1")
+    t->#runs("inspect_in_ensures", "fn g(n: i64) -> i64\n    ensures n.inspect().len() > 0\n{ return n }\n", "return g(1).to_text()", "1")
+    t->#runs("inspect_in_where", "struct S { a: i64 }\ntype R = S where self.inspect().len() > 0\n", "let r: R = S { a: 1 }\n    return r.a.to_text()", "1")
+
+    // 純粋なファイルからの use
+    out->#push(cases.rejected("combo:rules:platform_module_in_pure_header", repo.app(new [cases.File { path: "m.ph.bt", content: "platform sys\nstruct S { x: i64 }\n" }, cases.File { path: "n.h.bt", content: "use m\nstruct Own { s: m.S }\nfn f() -> i64\n" }, cases.File { path: "n.bt", content: "impl fn f() -> i64 { return 1 }\n" }, cases.File { path: "main.p.bt", content: "platform sys\nuse n\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    cli~>println(n.f().to_text())\n    return 0\n}\n" }]), "pure file cannot use platform module 'm'"))
+    out->#push(cases.rejected("combo:rules:platform_module_in_pure_source", repo.app(new [cases.File { path: "m.ph.bt", content: "platform sys\nstruct S { x: i64 }\n" }, cases.File { path: "n.h.bt", content: "fn f() -> i64\n" }, cases.File { path: "n.bt", content: "use m\nimpl fn f() -> i64 { return m.S { x: 1 }.x }\n" }, cases.File { path: "main.p.bt", content: "platform sys\nuse n\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    cli~>println(n.f().to_text())\n    return 0\n}\n" }]), "pure file cannot use platform module 'm'"))
+
+    // 条件の中で、別の精緻型を持つ値を作る
+    t->#traps("where_builds_another_refined", "type W = i64 where H { e: E.Some(self), n: 1 }.n > 0\nstruct H { e: E, n: i64 }\nenum E { Some(Pos), None }\ntype Pos = i64 where self > 0\n", "let mut n: i64 = 1\n    if bad { n = -1 }\n    let w: W = n\n    return \"\#{w}\"", "1|refinement failed: Pos")
+
+    // 条件と関数が、互いに呼び合う。ヘッダの条件は、ヘッダの関数だけを呼べる
+    let checked: Module = Module {
+        header: "struct Cell { n: i64 }\ntype Even = i64 where is_even(self)\ntype Deep = Even where half(self) > 1\ntype Good = Cell where self.is_ok()\nfn is_even(n: i64) -> bool\n    requires n > -100\nfn half(n: Even) -> i64\nfn Cell.is_ok() -> bool\n",
+        source: "type Priv = i64 where private_ok(self)\nfn private_ok(n: i64) -> bool { return n > 0 }\nimpl fn is_even(n: i64) -> bool { return n % 2 == 0 }\nimpl fn half(n: Even) -> i64 { return n / 2 }\nimpl fn Cell.is_ok() -> bool {\n    let p: Priv = 1\n    return self->n >= p\n}\n",
+    }
+    t->#module_runs("where_calls_header_functions", checked, "use m\n", "let d: m.Deep = 4\n    let g: m.Good = m.Cell { n: 2 }\n    return \"\#{d} \#{g.n}\"", "4 2")
+    t->#module_fails("where_calls_private_function", Module { header: "type Even = i64 where is_even(self)\n", source: "fn is_even(n: i64) -> bool { return n % 2 == 0 }\n" }, "use m\n", "return \"\"", "undefined function 'is_even'")
+
+    // どのバリアントもペイロードを持たない列挙型は、比べられる
+    t->#runs("unit_enum_equality_forms", "enum U { A, B }\ntype R = U where self != U.B\nstruct S { u: U }\nfn f() -> U { return U.B }\nfn g() -> U or none { return none }\n", "let p: U* = new U.A\n    let r: R = U.A\n    let us: U[] = new [U.B]\n    let s: S = S { u: U.B }\n    let all: bool = *p == U.A && *p == r && us[0] != *p && s.u == f() && (g() or U.B) == U.B\n    return \"\#{all} \#{*p != r}\"", "true false")
+    t->#fails("payload_enum_equality", "enum E { A(i64), B }\n", "if E.B != E.B { return \"\" }\n    return \"\"", "operator != is not supported for type E")
+
+    // 精緻型へのポインタから、もとの型の操作・メソッド・フィールドを使う
+    t->#runs("refined_pointer_operations", "struct S { n: i64 }\nfn S.get() -> i64 { return self->n }\nfn S.#inc() { self->n = self->n + 1 }\ntype R = S where self.n > 0\ntype Big = R where self.n > 1\ntype Name = text where self.len() > 0\n", "let b: mut Big* = new S { n: 5 }\n    b->#inc()\n    let s: Name* = new \"abc\"\n    return \"\#{b->get()} \#{b->n} \#{b->inspect()} \#{s->len()} \#{s->inspect()}\"", "6 6 S { n: 6 } 3 \"abc\"")
+
+    // 代入先のかっこは、外したものと同じ
+    t->#runs("assign_through_parentheses", "struct C { n: i64 }\nstruct S { c: C, xs: mut i64[] }\n", "let p: mut S* = new S { c: C { n: 1 }, xs: new [1, 2] }\n    let mut v: S = S { c: C { n: 1 }, xs: new [1, 2] }\n    let cs: mut C[] = new [C { n: 1 }]\n    let mut n: i64 = 0\n    ((*p).c).n = 2\n    (p->xs)[0] = 3\n    (v).c.n = 4\n    (v.c).n = v.c.n + 1\n    (cs[0]).n = 6\n    (cs)[0].n = cs[0].n + 1\n    (*p).xs[1] = 8\n    ((n)) = 9\n    return \"\#{p->c.n} \#{p->xs[0]} \#{v.c.n} \#{cs[0].n} \#{p->xs[1]} \#{n}\"", "2 3 5 7 8 9")
+    t->#runs("hash_used_through_parentheses", "struct S { p: mut i64* }\nfn f(#p: mut i64*) {\n    let mut s: S = S { p: new 0 }\n    (s).p = p\n    *s.p = 7\n}\n", "let p: mut i64* = new 1\n    f(#p)\n    return (*p).to_text()", "7")
+    t->#fails("assign_to_let_in_parentheses", "", "let n = 1\n    (n) = 2\n    return \"\"", "cannot assign to immutable variable 'n'")
+    t->#fails("assign_to_blank_in_parentheses", "", "(_) = 2\n    return \"\"", "'_'")
+    t->#fails("assign_to_sum_in_parentheses", "", "let mut n = 1\n    (n + 1) = 2\n    return \"\"", "invalid assignment target")
+
+    // ヘッダの契約の inspect は、モジュールの中と同じに見える。使う側では sealed の中身を見せない
+    t->#module_runs("inspect_in_header_contracts", Module { header: "sealed struct Token { secret: i64 }\nopaque struct Op\nstruct Cell { n: i64, t: Token, p: Op* }\ntype Good = Cell where self.inspect().contains(\"secret\")\nfn cell() -> Cell\nfn f(c: Cell) -> i64\n    requires c.inspect().contains(\"secret\")\n    requires c.inspect().contains(\"<opaque>\")\nfn g(xs: i64[]) -> i64\n    ensures xs.inspect().len() == result\n", source: "impl struct Op { n: i64 }\nimpl fn cell() -> Cell { return Cell { n: 1, t: Token { secret: 7 }, p: new Op { n: 2 } } }\nimpl fn f(c: Cell) -> i64 { return c.t.secret }\nimpl fn g(xs: i64[]) -> i64 { return xs.inspect().len() }\n" }, "use m\n", "let c: m.Good = m.cell()\n    return \"\#{m.f(c)} \#{m.g(new [1])} \#{c.inspect()}\"", "7 3 Cell { n: 1, t: <sealed>, p: <opaque> }")
+
+    // ヘッダの契約と条件は、自分のモジュールの opaque 型の中身も読めない。本体の契約は読める
+    t->#module_fails("opaque_field_in_header_contract", Module { header: "opaque struct Op\nfn Op.get() -> i64\n    requires self->n > 0\n", source: "impl struct Op { n: i64 }\nimpl fn Op.get() -> i64 { return self->n }\n" }, "use m\n", "return \"\"", "m.h.bt:3:18: cannot access field 'n' of opaque or sealed struct 'Op' in the header of module 'm'")
+    t->#module_fails("opaque_inspect_in_header_contract", Module { header: "opaque struct Op\nfn f(p: Op*) -> i64\n    requires p->inspect().len() > 0\n", source: "impl struct Op { n: i64 }\nimpl fn f(p: Op*) -> i64 { return p->n }\n" }, "use m\n", "return \"\"", "'.inspect()' is not supported for opaque, sealed, or effect types")
+    t->#module_fails("opaque_field_in_header_where", Module { header: "opaque struct Op\nstruct H { p: Op* }\ntype Good = H where self.p->n > 0\n", source: "impl struct Op { n: i64 }\n" }, "use m\n", "return \"\"", "cannot access field 'n' of opaque or sealed struct 'Op' in the header of module 'm'")
+    t->#module_fails("opaque_deref_in_header_contract", Module { header: "opaque struct Op\nfn f(p: Op*) -> i64\n    requires (*p).n > 0\n", source: "impl struct Op { n: i64 }\nimpl fn f(p: Op*) -> i64 { return p->n }\n" }, "use m\n", "return \"\"", "cannot dereference pointer to opaque type 'Op' in the header of module 'm'")
+    t->#module_fails("opaque_literal_in_header_contract", Module { header: "opaque struct Op\nfn f(n: i64) -> i64\n    requires Op { n: 1 }.n == n\n", source: "impl struct Op { n: i64 }\nimpl fn f(n: i64) -> i64 { return n }\n" }, "use m\n", "return \"\"", "cannot construct opaque or sealed struct 'Op' in the header of module 'm'")
+    t->list->#push(cases.rejected("combo:rules:other_opaque_in_header_contract", t->repo.app(new [cases.File { path: "k.h.bt", content: "opaque struct Op\n" }, cases.File { path: "k.bt", content: "impl struct Op { n: i64 }\n" }, cases.File { path: "m.h.bt", content: "use k\nfn f(p: k.Op*) -> i64\n    requires p->n > 0\n" }, cases.File { path: "m.bt", content: "use k\nimpl fn f(p: k.Op*) -> i64 { return 1 }\n" }, cases.File { path: "main.p.bt", content: "platform sys\nuse m\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n" }]), "cannot access field 'n' of opaque or sealed struct 'Op' outside module 'k'"))
+    t->#module_runs("opaque_method_in_header_contract", Module { header: "opaque struct Op\nstruct H { p: Op* }\ntype Good = H where self.p->get() > 0\nfn op() -> Op*\nfn Op.get() -> i64\nfn f(p: Op*) -> i64\n    requires p->get() > 0\n", source: "impl struct Op { n: i64 }\nimpl fn op() -> Op* { return new Op { n: 4 } }\nimpl fn Op.get() -> i64 { return self->n }\nimpl fn f(p: Op*) -> i64 { return twice(p) }\nfn twice(p: Op*) -> i64\n    requires p->n > 0\n{\n    return p->n * 2\n}\n" }, "use m\n", "let g: m.Good = m.H { p: m.op() }\n    return m.f(g.p).to_text()", "8")
+
+    // 契約から、あとに書いた関数とメソッドを呼べる
+    t->#traps("contract_calls_later_function", "struct S { n: i64 }\nfn f(n: i64) -> i64\n    requires ok(n) && S { n: n }.good()\n    ensures later(result) > 0\n{\n    return n\n}\nfn ok(n: i64) -> bool\n    requires later(n) > -100\n{\n    return n > 0\n}\nfn S.good() -> bool\n    requires self->n > -100\n{\n    return self->n > 0\n}\nfn later(n: i64) -> i64 { return n }\n", "let mut n: i64 = 1\n    if bad { n = -1 }\n    return f(n).to_text()", "1|requires failed: f")
+    t->#module_runs("header_contract_calls_later_function", Module { header: "fn f(n: i64) -> i64\n    requires ok(n)\nfn ok(n: i64) -> bool\n    requires n > -100\n", source: "impl fn f(n: i64) -> i64 { return g(n) }\nfn g(n: i64) -> i64\n    requires private_ok(n)\n{\n    return n\n}\nfn private_ok(n: i64) -> bool\n    requires ok(n)\n{\n    return n > 0\n}\nimpl fn ok(n: i64) -> bool { return n > 0 }\n" }, "use m\n", "return m.f(3).to_text()", "3")
+    t->#module_fails("header_contract_calls_private_function", Module { header: "fn f(n: i64) -> i64\n    requires ok(n)\n", source: "impl fn f(n: i64) -> i64 { return n }\nfn ok(n: i64) -> bool { return n > 0 }\n" }, "use m\n", "return \"\"", "undefined function 'ok'")
+}

@@ -50,22 +50,18 @@ fn checked_positive(x: i64) -> i64 or none
     return x
 }
 
-fn arena_opt_text(ok: bool) -> text or none {
-    arena {
-        if !ok {
-            return none
-        }
-        let s: text = "hello-#{42}"
-        return keep s
+arena fn arena_opt_text(ok: bool) -> text or none {
+    if !ok {
+        return none
     }
+    let s: text = "hello-#{42}"
+    return s
 }
 
-fn arena_propagate(ok: bool) -> text or none {
-    arena {
-        let s = arena_opt_text(ok)?
-        let out: text = "#{s}!"
-        return keep out
-    }
+arena fn arena_propagate(ok: bool) -> text or none {
+    let s = arena_opt_text(ok)?
+    let out: text = "#{s}!"
+    return out
 }
 
 fnshape Finder(xs: i64[]) -> i64 or none
@@ -169,7 +165,7 @@ test "or none: or fallback, chaining, short-circuit, while and &&" {
     assert total == 3
 }
 
-test "or none: fnshape, anon fn, arena/keep, ensures skipped on none" {
+test "or none: fnshape, anon fn, arena fn, ensures skipped on none" {
     let vals: i64[] = new [-1, 42]
     let negs: i64[] = new [-1, -2]
 

@@ -1,0 +1,6 @@
+use cases
+use util.chunk_chain(T = cases.Case) as case_list
+
+// 'match', 'if let' and 'let ... else' on every kind of place, with every kind of binding:
+// "**ポインタ束縛（`v*`）**: ... この規則は `match`・`if let`・`let ... else` で共通である".
+fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*)

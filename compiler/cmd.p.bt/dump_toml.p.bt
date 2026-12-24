@@ -3,9 +3,7 @@ use util.strbuf as sb
 use util.diag
 use util.toml
 
-impl fn dump_toml(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64
-    requires argc >= 1
-{
+impl fn dump_toml(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64 {
     if argc < 2 {
         cli~>eprintln("usage: batt dump-toml <file.toml>")
         return 2

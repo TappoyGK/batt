@@ -62,6 +62,18 @@ static inline batt_proc_ProcOutput _batt_call_e_proc_Proc_exec_env(batt_arena *a
 #endif
 
 #ifdef BATT_NO_CONTRACTS
+static inline batt_opt_e_proc_ProcOutput _batt_call_e_proc_Proc_exec_within(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, int64_t seconds, const char *, int) {
+    return batt_proc_Proc_exec_within(arena, self, argv, seconds);
+}
+#else
+static inline batt_opt_e_proc_ProcOutput _batt_call_e_proc_Proc_exec_within(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, int64_t seconds, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(((int64_t)argv->len > INT64_C(0)), "requires failed: Proc.exec_within", _batt_file, _batt_line);
+    _BATT_CONTRACT_AT((seconds > INT64_C(0)), "requires failed: Proc.exec_within", _batt_file, _batt_line);
+    return batt_proc_Proc_exec_within(arena, self, argv, seconds);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
 static inline int64_t _batt_call_e_proc_Proc_run_passthrough(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv, const char *, int) {
     return batt_proc_Proc_run_passthrough(arena, self, argv);
 }

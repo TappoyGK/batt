@@ -1,0 +1,93 @@
+use cases
+use util.chunk_chain(T = cases.Case) as case_list
+
+struct Target {
+    label: text,
+    setup: text,
+    expr: text,
+    in_arena: bool,
+    is_mut: bool,
+}
+
+fn targets() -> Target[] {
+    let all: mut Target[] = new [; 9]
+    all.#push(Target { label: "local", setup: "let e: E = make(bad)", expr: "e", in_arena: false, is_mut: true })
+    all.#push(Target { label: "call", setup: "", expr: "make(bad)", in_arena: false, is_mut: true })
+    all.#push(Target { label: "local_field", setup: "let h = Holder { e: make(bad) }", expr: "h.e", in_arena: false, is_mut: true })
+    all.#push(Target { label: "deref", setup: "let p: E* = new make(bad)", expr: "*p", in_arena: true, is_mut: false })
+    all.#push(Target { label: "deref_mut", setup: "let p: mut E* = new make(bad)", expr: "*p", in_arena: true, is_mut: true })
+    all.#push(Target { label: "elem", setup: "let es: E[] = new [make(bad)]", expr: "es[0]", in_arena: true, is_mut: false })
+    all.#push(Target { label: "elem_mut", setup: "let es: mut E[] = new [make(bad)]", expr: "es[0]", in_arena: true, is_mut: true })
+    all.#push(Target { label: "arrow", setup: "let h: Holder* = new Holder { e: make(bad) }", expr: "h->e", in_arena: true, is_mut: false })
+    all.#push(Target { label: "arrow_mut", setup: "let h: mut Holder* = new Holder { e: make(bad) }", expr: "h->e", in_arena: true, is_mut: true })
+    return all
+}
+
+struct Payload {
+    label: text,
+    typ: text,
+    value: text,
+    // From a value 'v', and from a pointer 'v'
+    read: text,
+    read_ptr: text,
+    write_ptr: text,
+    can_point: bool,
+    has_mut: bool,
+}
+
+fn payloads() -> Payload[] {
+    let all: mut Payload[] = new [; 7]
+    all.#push(Payload { label: "i64", typ: "i64", value: "5", read: "v.to_text()", read_ptr: "v->to_text()", write_ptr: "*v = 6", can_point: true, has_mut: false })
+    all.#push(Payload { label: "text", typ: "text", value: "\"5\"", read: "v", read_ptr: "*v", write_ptr: "*v = \"6\"", can_point: true, has_mut: false })
+    all.#push(Payload { label: "struct", typ: "Pair", value: "Pair { a: 5 }", read: "v.a.to_text()", read_ptr: "v->a.to_text()", write_ptr: "v->a = 6", can_point: true, has_mut: false })
+    all.#push(Payload { label: "struct_with_mut", typ: "Bag", value: "Bag { c: new Pair { a: 5 } }", read: "v.c->a.to_text()", read_ptr: "v->c->a.to_text()", write_ptr: "v->c->a = 6", can_point: true, has_mut: true })
+    all.#push(Payload { label: "refined", typ: "Pos", value: "5", read: "v.to_text()", read_ptr: "v->to_text()", write_ptr: "*v = 6", can_point: true, has_mut: false })
+    all.#push(Payload { label: "pointer", typ: "Pair*", value: "new Pair { a: 5 }", read: "v->a.to_text()", read_ptr: "\"\"", write_ptr: "", can_point: false, has_mut: false })
+    all.#push(Payload { label: "slice", typ: "mut i64[]", value: "new [5]", read: "v[0].to_text()", read_ptr: "\"\"", write_ptr: "", can_point: false, has_mut: false })
+    return all
+}
+
+// '$P' is the pattern, '$X' the target and '$R' the result.
+fn statement(label: text) -> text {
+    if label.eq("match") {
+        return "match $X {\n        $P => { return $R }\n        E.None => { return \"none\" }\n    }"
+    }
+    if label.eq("if_let") {
+        return "if let $P = $X { return $R }\n    return \"none\""
+    }
+    return "let $P = $X else { return \"none\" }\n    return $R"
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    for s in new ["match", "if_let", "let_else"] {
+        for t in targets() {
+            for p in payloads() {
+                let decls: text = "struct Pair { a: i64 }\nstruct Bag { c: mut Pair* }\ntype Pos = i64 where self > 0\nenum E { Some(#{p.typ}), None }\nstruct Holder { e: E }\nfn make(bad: bool) -> E {\n    if bad { return E.None }\n    return E.Some(#{p.value})\n}\n"
+                let name: text = "combo:patterns:#{s}:#{t.label}:#{p.label}"
+                let code: text = "#{t.setup}\n    #{cases.fill(statement(s), "$X", t.expr)}"
+                let by_value: cases.File[] = repo.program(decls, cases.fill(cases.fill(code, "$P", "E.Some(v)"), "$R", p.read))
+                if p.has_mut && t.in_arena && !t.is_mut {
+                    out->#push(cases.rejected("#{name}:value", by_value, "containing mutable references through read-only reference"))
+                } else {
+                    out->#push(cases.prints_both("#{name}:value", by_value, "5", "none"))
+                }
+                let by_ptr: cases.File[] = repo.program(decls, cases.fill(cases.fill(code, "$P", "E.Some(v*)"), "$R", p.read_ptr))
+                if t.in_arena && p.can_point {
+                    out->#push(cases.prints_both("#{name}:pointer", by_ptr, "5", "none"))
+                } else {
+                    out->#push(cases.rejected("#{name}:pointer", by_ptr, "pointer"))
+                }
+                if t.in_arena && p.can_point {
+                    let write: text = "write(#v)"
+                    let writer: text = "fn write(#v: mut #{p.typ}*) -> text {\n    #{p.write_ptr}\n    return #{p.read_ptr}\n}\n"
+                    let by_write: cases.File[] = repo.program("#{decls}#{writer}", cases.fill(cases.fill(code, "$P", "E.Some(v*)"), "$R", write))
+                    if t.is_mut {
+                        out->#push(cases.prints_both("#{name}:write", by_write, "6", "none"))
+                    } else {
+                        out->#push(cases.rejected("#{name}:write", by_write, "mut"))
+                    }
+                }
+            }
+        }
+    }
+}

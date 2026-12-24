@@ -1,0 +1,27 @@
+param unmut V
+
+// Values found by a text key. The map keeps no order: it has no way to walk its
+// keys, so keep the order elsewhere if it matters. To find something large or
+// writable, store its number here and keep the thing itself in a table.
+sealed struct TextHashMap {
+    // The first 'len' of the entries are filled, in no promised order.
+    entries: mut Entry[],
+    // Twice as many as the entries have room for. 0 is a free bucket; n is
+    // entries[n - 1].
+    buckets: mut i64[],
+}
+
+sealed struct Entry {
+    hash: i64,
+    key: text,
+    value: V,
+}
+
+fn TextHashMap.len() -> i64
+    ensures result >= 0
+fn make() -> TextHashMap
+    ensures result.len() == 0
+fn TextHashMap.get(key: text) -> V or none
+// Adds the key and returns true. A key that is already there keeps its value, and
+// the result is false.
+fn TextHashMap.#insert(key: text, v: V) -> bool

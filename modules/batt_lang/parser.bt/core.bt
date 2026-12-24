@@ -3,66 +3,67 @@ use util.diag
 use lexer
 use util.strbuf as sb
 use token
+use util.paged_array(T = token.Token) as tok_array
 
 struct Parser {
-    tokens: token.Token[],
+    tokens: tok_array.PagedArray*,
+    last: i64, // the last token, which is Eof: pos never goes past it
     pos: i64,
+    tok: token.Token*, // the one at pos: most of the parser looks only at this
     no_struct_lit: bool,
+    // How deep in the tree the parser is, and the deepest place of the operator
+    // chain being parsed. A step down adds level_cost() or else_if_cost().
+    depth: i64,
+    deepest: i64,
+    // The part of depth that comes from else_if_cost()
+    else_if_units: i64,
     has_err: bool,
     err: diag.Diag,
 }
 
-fn make_parser(tokens: token.Token[]) -> Parser
-    requires !tokens.is_empty()
+fn make_parser(tokens: tok_array.PagedArray*) -> Parser
+    requires tokens->len() > 0
     ensures result.pos == 0 && !result.has_err
 {
     return Parser {
         tokens: tokens,
+        last: tokens->len() - 1,
         pos: 0,
+        tok: tokens->at(0),
         no_struct_lit: false,
+        depth: 0,
+        deepest: 0,
+        else_if_units: 0,
         has_err: false,
         err: diag.make(diag.make_pos("", 0, 0), ""),
     }
 }
 
-fn Parser.cur() -> token.Token
-    requires !self->tokens.is_empty() && self->pos >= 0
-{
-    let n: i64 = self->tokens.len()
-    if self->pos >= n {
-        return self->tokens[n - 1]
-    }
-    return self->tokens[self->pos]
+fn Parser.cur() -> token.Token {
+    return *self->tok
 }
 
-fn Parser.peek() -> token.Token
-    requires !self->tokens.is_empty() && self->pos >= 0
-{
-    let n: i64 = self->tokens.len()
-    if self->pos + 1 >= n {
-        return self->tokens[n - 1]
-    }
-    return self->tokens[self->pos + 1]
+fn Parser.peek() -> token.Token {
+    return self->peek_at(1)
 }
 
 fn Parser.peek_at(offset: i64) -> token.Token
-    requires !self->tokens.is_empty() && self->pos >= 0 && offset >= 0
+    requires offset >= 0
 {
-    let n: i64 = self->tokens.len()
     let idx: i64 = self->pos + offset
-    if idx >= n {
-        return self->tokens[n - 1]
+    if idx >= self->last {
+        return *self->tokens->at(self->last)
     }
-    return self->tokens[idx]
+    return *self->tokens->at(idx)
 }
 
 fn Parser.#next() -> token.Token
-    requires !self->tokens.is_empty() && self->pos >= 0
-    ensures self->pos < self->tokens.len()
+    ensures self->pos <= self->last
 {
     let tok: token.Token = self->cur()
-    if self->pos < self->tokens.len() - 1 {
+    if self->pos < self->last {
         self->pos = self->pos + 1
+        self->tok = self->tokens->at(self->pos)
     }
     return tok
 }
@@ -78,12 +79,110 @@ fn Parser.#fail_expected(pos: diag.Pos, expected: text, got: token.Kind) {
     self->#fail(pos, "expected #{expected}, got #{token.kind_name(got)}")
 }
 
+// The passes over the tree recurse, so the depth of a tree is limited to keep them
+// from running out of stack. They go through a chain of operators and suffixes
+// ('a + b + c', 'x.f().g()') in a loop, but the C made from it is nested, and clang
+// recurses there: four operators make one level. Ten 'else if' make one level.
+fn max_levels() -> i64 { return 100 }
+
+fn level_cost() -> i64 { return 20 }
+
+fn chain_cost() -> i64 { return 5 }
+
+fn else_if_cost() -> i64 { return 2 }
+
+fn Parser.is_too_deep() -> bool {
+    return self->deepest > max_levels() * level_cost()
+}
+
+// Wherever the limit is hit, a chain of 'else if' that takes up most of it is to blame.
+fn Parser.#fail_depth(pos: diag.Pos, what: text) {
+    let mut cause: text = what
+    if self->else_if_units > max_levels() * level_cost() / 2 {
+        cause = "'else if' chain too long (#{level_cost() / else_if_cost()} in a row count as one level; "
+    }
+    self->#fail(pos, "#{cause}limit: #{max_levels()} levels)")
+}
+
+fn Parser.#go_down(cost: i64) {
+    self->depth = self->depth + cost
+    if self->depth > self->deepest {
+        self->deepest = self->depth
+    }
+}
+
+// Goes down in the tree. Returns false when that is too deep; the caller then stops
+// without parsing what is there. Otherwise it calls #leave when it is done.
+fn Parser.#enter(pos: diag.Pos) -> bool {
+    return self->#enter_by(level_cost(), pos)
+}
+
+fn Parser.#enter_by(cost: i64, pos: diag.Pos) -> bool {
+    self->#go_down(cost)
+    if self->is_too_deep() {
+        self->#fail_depth(pos, "nested too deeply (")
+        return false
+    }
+    return true
+}
+
+fn Parser.#enter_else_if(pos: diag.Pos) -> bool {
+    self->else_if_units = self->else_if_units + else_if_cost()
+    return self->#enter_by(else_if_cost(), pos)
+}
+
+fn Parser.#leave_else_if() {
+    self->else_if_units = self->else_if_units - else_if_cost()
+    self->#leave(else_if_cost())
+}
+
+fn Parser.#leave(cost: i64) {
+    self->depth = self->depth - cost
+}
+
+// 'a + b + c' is the tree (a + b) + c: each operator puts all that is before it
+// further down. #start_chain, #link at each operator, and #end_chain keep count of it.
+fn Parser.#start_chain() -> i64 {
+    let outer: i64 = self->deepest
+    self->deepest = self->depth
+    return outer
+}
+
+fn Parser.#link(pos: diag.Pos) {
+    self->#link_from(self->depth, pos)
+}
+
+// 'start' is the depth where the chain began.
+fn Parser.#link_from(start: i64, pos: diag.Pos) {
+    self->deepest = self->deepest + chain_cost()
+    if !self->is_too_deep() { return }
+    // With no level left, as in 'f(f(...))', it is the nesting that is too deep.
+    let mut what: text = "nested too deeply ("
+    if start + level_cost() <= max_levels() * level_cost() {
+        what = "chain too long (#{level_cost() / chain_cost()} operators in a row count as one level; "
+    }
+    self->#fail_depth(pos, what)
+}
+
+// The same for an operator with a right side, which is one level down. The caller
+// calls #leave after parsing it.
+fn Parser.#link_binary(pos: diag.Pos) {
+    self->#link(pos)
+    let _ = self->#enter(pos)
+}
+
+fn Parser.#end_chain(outer: i64) {
+    if outer > self->deepest {
+        self->deepest = outer
+    }
+}
+
 fn Parser.#advance()
-    requires !self->tokens.is_empty() && self->pos >= 0
-    ensures self->pos < self->tokens.len()
+    ensures self->pos <= self->last
 {
-    if self->pos < self->tokens.len() - 1 {
+    if self->pos < self->last {
         self->pos = self->pos + 1
+        self->tok = self->tokens->at(self->pos)
     }
 }
 

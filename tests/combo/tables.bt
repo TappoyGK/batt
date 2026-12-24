@@ -1,0 +1,90 @@
+use cases
+use checked
+use contracts
+use conversions
+use effect_types
+use file_kinds
+use hidden
+use manifest
+use operators
+use joined_names
+use own_types
+use patterns
+use refined
+use rules
+use types
+use whole
+use writes
+use util.chunk_chain(T = cases.Case) as case_list
+use util.chunk_chain(T = text) as text_list
+
+impl fn known() -> Known[] {
+    return new []
+}
+
+fn has_choice(choices: text, part: text) -> bool {
+    for c in split(choices, '|') {
+        if c.eq(part) {
+            return true
+        }
+    }
+    return false
+}
+
+fn covers(names: text, name: text) -> bool {
+    let choices: text[] = split(names, ':')
+    let parts: text[] = split(name, ':')
+    if choices.len() != parts.len() {
+        return false
+    }
+    for i, p in parts {
+        if !has_choice(choices[i], p) {
+            return false
+        }
+    }
+    return true
+}
+
+fn split(s: text, sep: u8) -> text[] {
+    let mut out: text_list.ChunkChain = text_list.make()
+    let mut start: i64 = 0
+    for i, b in s {
+        if b == sep {
+            out.#push(s[start:i])
+            start = i + 1
+        }
+    }
+    out.#push(s[start:])
+    return out.to_slice()
+}
+
+impl fn known_failure(name: text) -> Known or none {
+    for k in known() {
+        if covers(k.names, name) {
+            return k
+        }
+    }
+    return none
+}
+
+impl fn all(root: text) -> cases.Case[] {
+    let repo: cases.Repo = cases.Repo { root: root }
+    let out: mut case_list.ChunkChain* = new case_list.make()
+    checked.add(repo, #out)
+    contracts.add(repo, #out)
+    conversions.add(repo, #out)
+    effect_types.add(repo, #out)
+    file_kinds.add(repo, #out)
+    hidden.add(repo, #out)
+    manifest.add(repo, #out)
+    operators.add(repo, #out)
+    joined_names.add(repo, #out)
+    own_types.add(repo, #out)
+    patterns.add(repo, #out)
+    refined.add(repo, #out)
+    rules.add(repo, #out)
+    types.add(repo, #out)
+    whole.add(repo, #out)
+    writes.add(repo, #out)
+    return out->to_slice()
+}

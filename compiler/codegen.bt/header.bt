@@ -12,6 +12,217 @@ fn c_builtin_type_name(name: text) -> text or none {
     return none
 }
 
+// The C23 keywords that are not batt keywords and do not start with '_'.
+fn is_c_keyword(name: text) -> bool {
+    let n: i64 = name.len()
+    if n == 2 {
+        return name.eq("do")
+    }
+    if n == 3 {
+        return name.eq("int")
+    }
+    if n == 4 {
+        if name.eq("auto") || name.eq("bool") || name.eq("case") { return true }
+        if name.eq("char") || name.eq("goto") || name.eq("long") { return true }
+        return name.eq("void")
+    }
+    if n == 5 {
+        if name.eq("const") || name.eq("float") || name.eq("short") { return true }
+        return name.eq("union")
+    }
+    if n == 6 {
+        if name.eq("double") || name.eq("extern") || name.eq("inline") { return true }
+        if name.eq("signed") || name.eq("sizeof") || name.eq("static") { return true }
+        return name.eq("switch") || name.eq("typeof")
+    }
+    if n == 7 {
+        if name.eq("alignas") || name.eq("alignof") || name.eq("default") { return true }
+        return name.eq("nullptr") || name.eq("typedef")
+    }
+    if n == 8 {
+        if name.eq("register") || name.eq("restrict") || name.eq("unsigned") { return true }
+        return name.eq("volatile")
+    }
+    if n == 9 {
+        return name.eq("constexpr")
+    }
+    if n == 12 {
+        return name.eq("thread_local")
+    }
+    if n == 13 {
+        return name.eq("static_assert") || name.eq("typeof_unqual")
+    }
+    return false
+}
+
+// The types the generated code declares variables with, and the macros and
+// functions of the headers runtime.h includes (<stddef.h>, <stdint.h>,
+// <stdio.h>, <stdlib.h>, <string.h>), as C23 lists them. C allows any of the
+// functions to be a macro too. The list follows the standard, not one
+// platform's headers, so a name has the same C name everywhere.
+fn is_c_std_name(name: text) -> bool {
+    let n: i64 = name.len()
+    if n == 3 {
+        return name.eq("EOF") || name.eq("abs") || name.eq("div")
+    }
+    if n == 4 {
+        if name.eq("NULL") || name.eq("atof") || name.eq("atoi") { return true }
+        if name.eq("atol") || name.eq("exit") || name.eq("feof") { return true }
+        if name.eq("free") || name.eq("getc") || name.eq("labs") { return true }
+        if name.eq("ldiv") || name.eq("putc") || name.eq("puts") { return true }
+        return name.eq("rand")
+    }
+    if n == 5 {
+        if name.eq("abort") || name.eq("atoll") || name.eq("fgetc") { return true }
+        if name.eq("fgets") || name.eq("fopen") || name.eq("fputc") { return true }
+        if name.eq("fputs") || name.eq("fread") || name.eq("fseek") { return true }
+        if name.eq("ftell") || name.eq("llabs") || name.eq("lldiv") { return true }
+        if name.eq("mblen") || name.eq("qsort") || name.eq("scanf") { return true }
+        return name.eq("srand") || name.eq("stdin")
+    }
+    if n == 6 {
+        if name.eq("BUFSIZ") || name.eq("INT8_C") || name.eq("atexit") { return true }
+        if name.eq("calloc") || name.eq("fclose") || name.eq("ferror") { return true }
+        if name.eq("fflush") || name.eq("fscanf") || name.eq("fwrite") { return true }
+        if name.eq("getenv") || name.eq("malloc") || name.eq("mbtowc") { return true }
+        if name.eq("memchr") || name.eq("memcmp") || name.eq("memcpy") { return true }
+        if name.eq("memset") || name.eq("perror") || name.eq("printf") { return true }
+        if name.eq("remove") || name.eq("rename") || name.eq("rewind") { return true }
+        if name.eq("setbuf") || name.eq("size_t") || name.eq("sscanf") { return true }
+        if name.eq("stderr") || name.eq("stdout") || name.eq("strcat") { return true }
+        if name.eq("strchr") || name.eq("strcmp") || name.eq("strcpy") { return true }
+        if name.eq("strdup") || name.eq("strlen") || name.eq("strspn") { return true }
+        if name.eq("strstr") || name.eq("strtod") || name.eq("strtof") { return true }
+        if name.eq("strtok") || name.eq("strtol") || name.eq("system") { return true }
+        if name.eq("tmpnam") || name.eq("ungetc") || name.eq("vscanf") { return true }
+        return name.eq("wctomb")
+    }
+    if n == 7 {
+        if name.eq("INT16_C") || name.eq("INT32_C") || name.eq("INT64_C") { return true }
+        if name.eq("TMP_MAX") || name.eq("UINT8_C") || name.eq("bsearch") { return true }
+        if name.eq("fgetpos") || name.eq("fprintf") || name.eq("freopen") { return true }
+        if name.eq("fsetpos") || name.eq("getchar") || name.eq("int64_t") { return true }
+        if name.eq("memccpy") || name.eq("memmove") || name.eq("putchar") { return true }
+        if name.eq("realloc") || name.eq("setvbuf") || name.eq("sprintf") { return true }
+        if name.eq("strcoll") || name.eq("strcspn") || name.eq("strncat") { return true }
+        if name.eq("strncmp") || name.eq("strncpy") || name.eq("strndup") { return true }
+        if name.eq("strpbrk") || name.eq("strrchr") || name.eq("strtold") { return true }
+        if name.eq("strtoll") || name.eq("strtoul") || name.eq("strxfrm") { return true }
+        if name.eq("tmpfile") || name.eq("uint8_t") || name.eq("vfscanf") { return true }
+        return name.eq("vprintf") || name.eq("vsscanf")
+    }
+    if n == 8 {
+        if name.eq("INT8_MAX") || name.eq("INT8_MIN") || name.eq("INTMAX_C") { return true }
+        if name.eq("L_tmpnam") || name.eq("RAND_MAX") || name.eq("SEEK_CUR") { return true }
+        if name.eq("SEEK_END") || name.eq("SEEK_SET") || name.eq("SIZE_MAX") { return true }
+        if name.eq("UINT16_C") || name.eq("UINT32_C") || name.eq("UINT64_C") { return true }
+        if name.eq("WINT_MAX") || name.eq("WINT_MIN") || name.eq("clearerr") { return true }
+        if name.eq("mbstowcs") || name.eq("offsetof") || name.eq("snprintf") { return true }
+        if name.eq("strerror") || name.eq("strfromd") || name.eq("strfromf") { return true }
+        if name.eq("strfroml") || name.eq("strtod32") || name.eq("strtod64") { return true }
+        if name.eq("strtoull") || name.eq("vfprintf") || name.eq("vsprintf") { return true }
+        return name.eq("wcstombs")
+    }
+    if n == 9 {
+        if name.eq("FOPEN_MAX") || name.eq("INT16_MAX") || name.eq("INT16_MIN") { return true }
+        if name.eq("INT32_MAX") || name.eq("INT32_MIN") || name.eq("INT64_MAX") { return true }
+        if name.eq("INT64_MIN") || name.eq("UINT8_MAX") || name.eq("UINTMAX_C") { return true }
+        if name.eq("WCHAR_MAX") || name.eq("WCHAR_MIN") || name.eq("call_once") { return true }
+        return name.eq("strtod128") || name.eq("vsnprintf")
+    }
+    if n == 10 {
+        if name.eq("INT8_WIDTH") || name.eq("INTMAX_MAX") || name.eq("INTMAX_MIN") { return true }
+        if name.eq("INTPTR_MAX") || name.eq("INTPTR_MIN") || name.eq("MB_CUR_MAX") { return true }
+        if name.eq("SIZE_WIDTH") || name.eq("UINT16_MAX") || name.eq("UINT32_MAX") { return true }
+        if name.eq("UINT64_MAX") || name.eq("WINT_WIDTH") || name.eq("free_sized") { return true }
+        return name.eq("quick_exit") || name.eq("strfromd32") || name.eq("strfromd64")
+    }
+    if n == 11 {
+        if name.eq("INT16_WIDTH") || name.eq("INT32_WIDTH") || name.eq("INT64_WIDTH") { return true }
+        if name.eq("PTRDIFF_MAX") || name.eq("PTRDIFF_MIN") || name.eq("UINT8_WIDTH") { return true }
+        if name.eq("UINTMAX_MAX") || name.eq("UINTPTR_MAX") || name.eq("WCHAR_WIDTH") { return true }
+        return name.eq("strfromd128") || name.eq("unreachable")
+    }
+    if n == 12 {
+        if name.eq("EXIT_FAILURE") || name.eq("EXIT_SUCCESS") || name.eq("FILENAME_MAX") { return true }
+        if name.eq("INTMAX_WIDTH") || name.eq("INTPTR_WIDTH") || name.eq("UINT16_WIDTH") { return true }
+        return name.eq("UINT32_WIDTH") || name.eq("UINT64_WIDTH") || name.eq("memalignment")
+    }
+    if n == 13 {
+        if name.eq("INT_FAST8_MAX") || name.eq("INT_FAST8_MIN") || name.eq("PTRDIFF_WIDTH") { return true }
+        if name.eq("UINTMAX_WIDTH") || name.eq("UINTPTR_WIDTH") || name.eq("aligned_alloc") { return true }
+        return name.eq("at_quick_exit")
+    }
+    if n == 14 {
+        if name.eq("INT_FAST16_MAX") || name.eq("INT_FAST16_MIN") || name.eq("INT_FAST32_MAX") { return true }
+        if name.eq("INT_FAST32_MIN") || name.eq("INT_FAST64_MAX") || name.eq("INT_FAST64_MIN") { return true }
+        if name.eq("INT_LEAST8_MAX") || name.eq("INT_LEAST8_MIN") || name.eq("ONCE_FLAG_INIT") { return true }
+        return name.eq("SIG_ATOMIC_MAX") || name.eq("SIG_ATOMIC_MIN") || name.eq("UINT_FAST8_MAX")
+    }
+    if n == 15 {
+        if name.eq("INT_FAST8_WIDTH") || name.eq("INT_LEAST16_MAX") || name.eq("INT_LEAST16_MIN") { return true }
+        if name.eq("INT_LEAST32_MAX") || name.eq("INT_LEAST32_MIN") || name.eq("INT_LEAST64_MAX") { return true }
+        if name.eq("INT_LEAST64_MIN") || name.eq("UINT_FAST16_MAX") || name.eq("UINT_FAST32_MAX") { return true }
+        return name.eq("UINT_FAST64_MAX") || name.eq("UINT_LEAST8_MAX") || name.eq("memset_explicit")
+    }
+    if n == 16 {
+        if name.eq("INT_FAST16_WIDTH") || name.eq("INT_FAST32_WIDTH") || name.eq("INT_FAST64_WIDTH") { return true }
+        if name.eq("INT_LEAST8_WIDTH") || name.eq("SIG_ATOMIC_WIDTH") || name.eq("UINT_FAST8_WIDTH") { return true }
+        return name.eq("UINT_LEAST16_MAX") || name.eq("UINT_LEAST32_MAX") || name.eq("UINT_LEAST64_MAX")
+    }
+    if n == 17 {
+        if name.eq("INT_LEAST16_WIDTH") || name.eq("INT_LEAST32_WIDTH") || name.eq("INT_LEAST64_WIDTH") { return true }
+        if name.eq("UINT_FAST16_WIDTH") || name.eq("UINT_FAST32_WIDTH") || name.eq("UINT_FAST64_WIDTH") { return true }
+        return name.eq("UINT_LEAST8_WIDTH")
+    }
+    if n == 18 {
+        if name.eq("UINT_LEAST16_WIDTH") || name.eq("UINT_LEAST32_WIDTH") || name.eq("UINT_LEAST64_WIDTH") { return true }
+        return name.eq("free_aligned_sized")
+    }
+    return false
+}
+
+// The C name of a variable, a parameter, a field, or an enumerator's payload
+// member. It is the batt name, unless C already uses that name.
+// - A name C keeps for the implementation ('_' and a capital letter, or '__'),
+//   or one with the prefix the generated code and the runtime use ('batt_',
+//   '_batt_', 'BATT_', '_BATT_'), gets 'u_' in front: 'batt_T' becomes
+//   'u_batt_T'. A '_' at the end would keep the prefix, and '__LINE_' would
+//   become '__LINE__'.
+// - A C keyword, or a type, macro or function from the list above, gets '_'
+//   at the end: 'case' becomes 'case_'.
+// A name that is one of these after dropping 'u_' from the front, or '_' from
+// the end, gets one more too ('u_batt_T' becomes 'u_u_batt_T', 'case_' becomes
+// 'case__'), so two names never become the same.
+fn c_name(name: text) -> text {
+    let mut start: i64 = 0
+    while name.len() - start > 2 && name.byte(start) == 'u' && name.byte(start + 1) == '_' {
+        start = start + 2
+    }
+    if is_c_reserved_prefix(name[start:name.len()]) {
+        return "u_#{name}"
+    }
+    let mut n: i64 = name.len()
+    while n > 0 && name.byte(n - 1) == '_' {
+        n = n - 1
+    }
+    let base: text = name[0:n]
+    if is_c_keyword(base) || is_c_std_name(base) {
+        return "#{name}_"
+    }
+    return name
+}
+
+fn is_c_reserved_prefix(name: text) -> bool {
+    if name.len() >= 2 && name.byte(0) == '_' {
+        let c: u8 = name.byte(1)
+        if c == '_' || (c >= 'A' && c <= 'Z') {
+            return true
+        }
+    }
+    return name.starts_with("batt_") || name.starts_with("_batt_") || name.starts_with("BATT_") || name.starts_with("_BATT_")
+}
+
 fn c_eff_type_name(pkg_name: text, name: text) -> text {
     return c_builtin_type_name(name) or "batt_#{pkg_name}_#{name}"
 }
@@ -198,8 +409,8 @@ fn format_eff_ast_params(pkg_name: text, sig: ast.Signature, leading: text) -> t
     let mut unused_idx: i64 = 0
     for p in sig.effect_params {
         if count > 0 { b->#push_text(", ") }
-        let mut pname: text = p.name
-        if pname.eq("_") {
+        let mut pname: text = c_name(p.name)
+        if p.name.eq("_") {
             pname = "_batt_unused_#{unused_idx}"
             unused_idx = unused_idx + 1
         }
@@ -208,8 +419,8 @@ fn format_eff_ast_params(pkg_name: text, sig: ast.Signature, leading: text) -> t
     }
     for p in sig.pure_params {
         if count > 0 { b->#push_text(", ") }
-        let mut pname: text = p.name
-        if pname.eq("_") {
+        let mut pname: text = c_name(p.name)
+        if p.name.eq("_") {
             pname = "_batt_unused_#{unused_idx}"
             unused_idx = unused_idx + 1
         }
@@ -232,8 +443,8 @@ fn format_plat_ast_params(effects: loader.LoadedEffect[], sig: ast.Signature, le
     let mut unused_idx: i64 = 0
     for p in sig.effect_params {
         if count > 0 { b->#push_text(", ") }
-        let mut pname: text = p.name
-        if pname.eq("_") {
+        let mut pname: text = c_name(p.name)
+        if p.name.eq("_") {
             pname = "_batt_unused_#{unused_idx}"
             unused_idx = unused_idx + 1
         }
@@ -242,8 +453,8 @@ fn format_plat_ast_params(effects: loader.LoadedEffect[], sig: ast.Signature, le
     }
     for p in sig.pure_params {
         if count > 0 { b->#push_text(", ") }
-        let mut pname: text = p.name
-        if pname.eq("_") {
+        let mut pname: text = c_name(p.name)
+        if p.name.eq("_") {
             pname = "_batt_unused_#{unused_idx}"
             unused_idx = unused_idx + 1
         }
@@ -254,61 +465,6 @@ fn format_plat_ast_params(effects: loader.LoadedEffect[], sig: ast.Signature, le
         return "void"
     }
     return b->to_text()
-}
-
-fn emit_eff_struct(#b: mut sb.StrBuf*, pkg_name: text, d: ast.StructDecl) {
-    let cn: text = "batt_#{pkg_name}_#{d.name}"
-    b->#push_line("typedef struct #{cn} {")
-    for f in d.fields {
-        b->#push_line("    #{fmt_param_decl(c_eff_ast_type(pkg_name, f.typ), f.name)};")
-    }
-    b->#push_line("} #{cn};")
-}
-
-fn emit_eff_enum(#b: mut sb.StrBuf*, pkg_name: text, d: ast.EnumDecl) {
-    let cn: text = "batt_#{pkg_name}_#{d.name}"
-    let mut is_int_enum: bool = false
-    for it in d.items {
-        if !it.value.is_empty() {
-            is_int_enum = true
-            break
-        }
-    }
-    if is_int_enum {
-        b->#push_line("typedef enum #{cn} : int32_t {")
-        for it in d.items {
-            b->#push_line("    #{cn}_#{it.name} = #{it.value},")
-        }
-        b->#push_line("} #{cn};")
-        return
-    }
-
-    b->#push_line("typedef enum #{cn}_tag : int32_t {")
-    for j, it in d.items {
-        b->#push_line("    #{cn}_tag_#{it.name} = #{j},")
-    }
-    b->#push_line("""
-        } #{cn}_tag;
-        typedef struct #{cn} {
-            #{cn}_tag tag;
-        """)
-    let mut has_payload: bool = false
-    for it in d.items {
-        if let ast.OptTypeExpr.Some(_) = it.payload {
-            has_payload = true
-            break
-        }
-    }
-    if has_payload {
-        b->#push_line("    union {")
-        for it in d.items {
-            if let ast.OptTypeExpr.Some(te) = it.payload {
-                b->#push_line("        #{fmt_param_decl(c_eff_ast_type(pkg_name, te), it.name)};")
-            }
-        }
-        b->#push_line("    } data;")
-    }
-    b->#push_line("} #{cn};")
 }
 
 fn push_line_directive(#b: mut sb.StrBuf*, emit_lines: bool, file: text, line: i64) {
@@ -334,52 +490,27 @@ impl fn emit_runtime_only_header(emit_lines: bool) -> text {
     return b->to_text()
 }
 
-impl fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
+impl fn emit_effect_header(prog: checker.CheckedProgram, eff_idx: i64, emit_lines: bool) -> text {
+    let eff: checker.EffectInfo = prog.effects[eff_idx]
+    let pkg: text = eff.pkg_name
     let b: mut sb.StrBuf* = sb.with_cap(4096)
     b->#push_line("""
         #pragma once
         #include "_batt_runtime.h"
 
         """)
-    push_synthetic_line(#b, emit_lines, "<batt effect #{eff.pkg_name}>")
-    let pkg: text = eff.pkg_name
+    push_synthetic_line(#b, emit_lines, "<batt effect #{pkg}>")
 
-    for decl in eff.file.decls {
+    for tid in eff.type_ids {
+        let nt: checker.NamedType = prog.types[tid]
+        if nt.kind == checker.TypeKind.Effect {
+            b->#push_line("typedef struct #{nt.cname} #{nt.cname};")
+        }
+    }
+    emit_named_type_group(#b, prog.types, eff.type_ids, true)
+
+    for decl in eff.eff_ast.file.decls {
         match decl {
-            ast.EffectItem.Effect(d) => {
-                b->#push_line("typedef struct batt_#{pkg}_#{d.name} batt_#{pkg}_#{d.name};")
-            }
-            ast.EffectItem.RefinedType(d) => {
-                b->#push_line("""
-                    typedef #{c_eff_type_name(pkg, d.base_name)} batt_#{pkg}_#{d.name};
-                    BATT_DEFINE_SLICE(e_#{pkg}_#{d.name}, batt_#{pkg}_#{d.name})
-                    """)
-            }
-            ast.EffectItem.FnShape(d) => {
-                let pb: mut sb.StrBuf* = sb.make()
-                pb->#push_text("batt_arena *")
-                for p in d.sig.effect_params {
-                    pb->#push_text(", ")
-                    pb->#push_text(c_eff_ast_type(pkg, p.typ))
-                }
-                for p in d.sig.pure_params {
-                    pb->#push_text(", ")
-                    pb->#push_text(c_eff_ast_type(pkg, p.typ))
-                }
-                emit_eff_opt_typedef(#b, pkg, d.sig)
-                b->#push_line("""
-                    typedef #{c_eff_ast_return_type(pkg, d.sig)} (*batt_#{pkg}_#{d.name})(#{pb->to_text()});
-                    BATT_DEFINE_SLICE(e_#{pkg}_#{d.name}, batt_#{pkg}_#{d.name})
-                    """)
-            }
-            ast.EffectItem.Struct(d) => {
-                emit_eff_struct(#b, pkg, d)
-                b->#push_line("BATT_DEFINE_SLICE(e_#{pkg}_#{d.name}, batt_#{pkg}_#{d.name})")
-            }
-            ast.EffectItem.Enum(d) => {
-                emit_eff_enum(#b, pkg, d)
-                b->#push_line("BATT_DEFINE_SLICE(e_#{pkg}_#{d.name}, batt_#{pkg}_#{d.name})")
-            }
             ast.EffectItem.Operation(d) => {
                 let mut recv: text = "batt_arena *arena, const batt_#{pkg}_#{d.type_name} *self"
                 if d.mutate {
@@ -392,6 +523,7 @@ impl fn emit_effect_header(eff: loader.LoadedEffect, emit_lines: bool) -> text {
                 b->#push_byte('\n')
                 b->#push_line(sb.text_trim(d.code))
             }
+            _ => {}
         }
     }
     return b->to_text()

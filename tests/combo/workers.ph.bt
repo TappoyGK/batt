@@ -1,0 +1,33 @@
+platform sys
+use cases
+
+struct Tally {
+    passed: i64,
+    failed: i64,
+    known: i64,
+}
+
+// The share of the work that one process does: one item of every 'count' in
+// a row, not always the same one, because the tables repeat themselves.
+struct Share {
+    index: i64,
+    count: i64,
+}
+
+fn Share.has(i: i64) -> bool
+fn Tally.to_text() -> text
+
+// Runs this program once per CPU as 'program --worker <index> <count> <args>', prints
+// what the workers print, and adds up their results. A worker ends with #finish.
+// 'work' is the directory of this run; the compiler keeps its cache there.
+fn run(cli: cli.Cli, proc: proc.Proc; args: text[], work: text) -> Tally
+// The share of this process and nothing else, if it is a worker.
+fn worker_share(cli: cli.Cli;) -> Share or none
+fn finish(cli: cli.Cli; tally: Tally)
+
+fn write_files(fs: fs.Fs; dir: text, files: cases.File[]) -> bool
+
+// Makes an empty directory under tmp/ for this run.
+fn make_work_dir(fs: fs.Fs, proc: proc.Proc; root: text, name: text) -> text or none
+// Removes it, unless something failed. Then the programs stay there to look at.
+fn close_work_dir(cli: cli.Cli, fs: fs.Fs; work: text, tally: Tally)

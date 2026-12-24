@@ -1,0 +1,51 @@
+use paged_array(T = i64) as i64_array
+use paged_array(T = Cell) as cell_array
+use paged_array(T = Bag) as bag_array
+
+struct Cell { name: text, n: i64 }
+struct Bag { items: mut i64[] }
+
+test "paged_array: empty, then one element" {
+    let mut xs: i64_array.PagedArray = i64_array.make()
+    assert xs.len() == 0
+    xs.#push(7)
+    assert xs.len() == 1
+    assert *xs.at(0) == 7
+}
+
+test "paged_array: across the ends of pages" {
+    let mut xs: i64_array.PagedArray = i64_array.make()
+    for i in 0..<1000 {
+        xs.#push(i * 3)
+        assert xs.len() == i + 1
+        assert *xs.at(i) == i * 3
+    }
+    for i in 0..<1000 {
+        assert *xs.at(i) == i * 3, "element #{i}"
+    }
+}
+
+test "paged_array: elements stay in place while the table of pages grows" {
+    let mut xs: cell_array.PagedArray = cell_array.make()
+    xs.#push(Cell { name: "first", n: 0 })
+    let first: Cell* = xs.at(0)
+    for i in 1..<5000 {
+        xs.#push(Cell { name: "later", n: i })
+    }
+    assert first->name.eq("first") && first->n == 0
+    assert xs.at(4999)->n == 4999
+}
+
+test "paged_array: elements that hold 'mut' references" {
+    let mut xs: bag_array.PagedArray = bag_array.make()
+    let items: mut i64[] = new [1, 2]
+    xs.#push(#Bag { items: items })
+    items[0] = 5
+    assert xs.at(0)->items[0] == 5
+}
+
+trap "paged_array: at the length", "requires failed: at" {
+    let mut xs: i64_array.PagedArray = i64_array.make()
+    xs.#push(1)
+    let _ = xs.at(1)
+}

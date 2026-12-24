@@ -25,7 +25,7 @@ int64_t batt_app_main(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt
     }
     batt_text name = _batt_call_e_cli_Cli_arg(arena, cli, INT64_C(0), __FILE__, __LINE__);
     if ((batt_text_eq(name, BATT_TEXT("version")) || batt_text_eq(name, BATT_TEXT("--version"))) || batt_text_eq(name, BATT_TEXT("-v"))) {
-        batt_cli_Cli_println(arena, cli, BATT_TEXT("batt 0.3.1"));
+        batt_cli_Cli_println(arena, cli, BATT_TEXT("batt 0.3.2"));
         return INT64_C(0);
     }
     if ((batt_text_eq(name, BATT_TEXT("help")) || batt_text_eq(name, BATT_TEXT("--help"))) || batt_text_eq(name, BATT_TEXT("-h"))) {

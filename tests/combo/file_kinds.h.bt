@@ -1,0 +1,6 @@
+use cases
+use util.chunk_chain(T = cases.Case) as case_list
+
+// Every kind of declaration in every kind of file: "〜で宣言できる", "〜でのみ" in the
+// sections of the declarations and in "ファイル・モジュールとプログラムの実行".
+fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*)

@@ -2,34 +2,29 @@ platform sys
 use util.strbuf as sb
 use builder
 
-impl fn run(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env; argc: i64) -> i64
-    requires argc >= 1
-{
+impl arena fn run(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env; argc: i64) -> i64 {
     let builder.ParseBuildOptsResult.Ok(opts) = builder.parse_build_opts(cli; 1, argc, false) else {
         builder.ParseBuildOptsResult.Err(msg) => {
             cli~>eprintln(msg)
             return 2
         }
     }
-    arena {
-        let fs.PathResult.Ok(tmp_dir) = fs~>mkdir_temp("batt_run_") else {
-            cli~>eprintln("error: failed to create temporary directory")
-            return 1
-        }
-        let bin_path: text = sb.path_join(tmp_dir, "app")
-        let code: i64 = builder.compile_to_binary(cli, fs, proc, env; opts, bin_path, tmp_dir)
-        if code != 0 {
-            builder.cleanup_tmp_dir(cli, fs; tmp_dir)
-            return code
-        }
-        let mut argv: mut text[] = new [""; opts.run_args.len() + 1]
-        argv[0] = bin_path
-        for i, arg in opts.run_args {
-            argv[i + 1] = arg
-        }
-        let run_code: i64 = proc~>run_passthrough(argv[0:opts.run_args.len() + 1])
-        builder.cleanup_tmp_dir(cli, fs; tmp_dir)
-        return run_code
+    let fs.PathResult.Ok(tmp_dir) = fs~>mkdir_temp("batt_run_") else {
+        cli~>eprintln("error: failed to create temporary directory")
+        return 1
     }
-    return 1
+    let bin_path: text = sb.path_join(tmp_dir, "app")
+    let code: i64 = builder.compile_to_binary(cli, fs, proc, env; opts, bin_path, tmp_dir)
+    if code != 0 {
+        builder.cleanup_tmp_dir(cli, fs; tmp_dir)
+        return code
+    }
+    let mut argv: mut text[] = new [""; opts.run_args.len() + 1]
+    argv[0] = bin_path
+    for i, arg in opts.run_args {
+        argv[i + 1] = arg
+    }
+    let run_code: i64 = proc~>run_passthrough(argv[0:opts.run_args.len() + 1])
+    builder.cleanup_tmp_dir(cli, fs; tmp_dir)
+    return run_code
 }

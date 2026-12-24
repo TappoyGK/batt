@@ -1,0 +1,232 @@
+use cases
+use util.chunk_chain(T = cases.Case) as case_list
+
+struct Kind {
+    label: text,
+    // The type, a value of it, and what inspect() gives. '@' stands for the module.
+    typ: text,
+    value: text,
+    shown: text,
+}
+
+fn decls() -> text {
+    return '''
+        struct Pair { a: i64, b: text }
+        struct Outer { p: Pair, list: Pair[] }
+        enum Color { Red = 1, Green = 2 }
+        enum Unit { On, Off }
+        enum Shape { Circle(i64), Tag(text), Dot }
+        enum Deep { Sub(Shape), Many(Pair[]) }
+        type Pos = i64 where self > 0
+        type Named = Pair where self.a > 0
+        type Warm = Color where true
+        fnshape Op(x: i64) -> i64
+
+        '''
+}
+
+fn kinds() -> Kind[] {
+    let all: mut Kind[] = new [; 14]
+    all.#push(Kind { label: "bool", typ: "bool", value: "true", shown: "true" })
+    all.#push(Kind { label: "u8", typ: "u8", value: "65", shown: "65" })
+    all.#push(Kind { label: "i64", typ: "i64", value: "-5", shown: "-5" })
+    all.#push(Kind { label: "text", typ: "text", value: "\"hi\"", shown: "\"hi\"" })
+    all.#push(Kind { label: "struct", typ: "@Pair", value: "@Pair { a: 1, b: \"x\" }", shown: "Pair { a: 1, b: \"x\" }" })
+    all.#push(Kind { label: "nested_struct", typ: "@Outer", value: "@Outer { p: @Pair { a: 1, b: \"x\" }, list: new [@Pair { a: 2, b: \"y\" }] }", shown: "Outer { p: Pair { a: 1, b: \"x\" }, list: [Pair { a: 2, b: \"y\" }] }" })
+    all.#push(Kind { label: "int_enum", typ: "@Color", value: "@Color.Green", shown: "Color.Green" })
+    all.#push(Kind { label: "unit_enum", typ: "@Unit", value: "@Unit.Off", shown: "Unit.Off" })
+    all.#push(Kind { label: "tagged_enum", typ: "@Shape", value: "@Shape.Tag(\"t\")", shown: "Shape.Tag(\"t\")" })
+    all.#push(Kind { label: "nested_enum", typ: "@Deep", value: "@Deep.Sub(@Shape.Circle(3))", shown: "Deep.Sub(Shape.Circle(3))" })
+    all.#push(Kind { label: "refined_i64", typ: "@Pos", value: "5", shown: "5" })
+    all.#push(Kind { label: "refined_struct", typ: "@Named", value: "@Pair { a: 1, b: \"x\" }", shown: "Pair { a: 1, b: \"x\" }" })
+    all.#push(Kind { label: "refined_enum", typ: "@Warm", value: "@Color.Red", shown: "Color.Red" })
+    all.#push(Kind { label: "fnshape", typ: "@Op", value: "fn(x: i64) -> i64 { return x }", shown: "<fn>" })
+    return all
+}
+
+struct Form {
+    label: text,
+    typ: text,
+    value: text,
+    shown: text,
+    show: text,
+    is_mut: bool,
+}
+
+// '$K' is the type without its form, '$V' a value of it and '$S' how it is shown.
+fn forms() -> Form[] {
+    let all: mut Form[] = new [; 5]
+    all.#push(Form { label: "value", typ: "$K", value: "$V", shown: "$S", show: "v.inspect()", is_mut: false })
+    all.#push(Form { label: "ptr", typ: "$K*", value: "new $V", shown: "$S", show: "v->inspect()", is_mut: false })
+    all.#push(Form { label: "mut_ptr", typ: "mut $K*", value: "new $V", shown: "$S", show: "v->inspect()", is_mut: true })
+    all.#push(Form { label: "slice", typ: "$K[]", value: "new [$V, $V]", shown: "[$S, $S]", show: "v.inspect()", is_mut: false })
+    all.#push(Form { label: "mut_slice", typ: "mut $K[]", value: "new [$V, $V]", shown: "[$S, $S]", show: "v.inspect()", is_mut: true })
+    return all
+}
+
+// One function for each place. '$T' is the type, '$E' a value, '#' of a parameter is
+// left out: all of them only read it.
+fn places() -> text {
+    return '''
+        struct Box { before: u8, v: $T, after: bool }
+        enum Maybe { Nothing, Just($T), Num(i64) }
+        fnshape Make() -> $T
+        fnshape Try(ok: bool) -> $T or none
+
+        fn show(v: $R) -> text { return $W }
+        fn make() -> $T { return $E }
+        arena fn make_in_arena() -> $T {
+            let v: $T = $E
+            return v
+        }
+        fn try_make(ok: bool) -> $T or none {
+            if ok { return $E }
+            return none
+        }
+        arena fn try_in_arena(ok: bool) -> $T or none {
+            let v: $T = try_make(ok)?
+            return v
+        }
+        fn pass_on(ok: bool) -> $T or none { return try_make(ok) }
+        fn boxed() -> Box { return Box { before: 1, v: $E, after: true } }
+        arena fn maybe_in_arena(n: i64) -> Maybe {
+            if n == 0 { return Maybe.Nothing }
+            if n == 1 { return Maybe.Num(n) }
+            return Maybe.Just($E)
+        }
+        fn from_maybe(m: Maybe) -> text {
+            match m {
+                Maybe.Nothing => { return "nothing" }
+                Maybe.Just(v) => { return show(v) }
+                Maybe.Num(n) => { return "#{n}" }
+            }
+        }
+        fn from_ptr(m: Maybe*) -> text {
+            if let Maybe.Just(v) = *m { return show(v) }
+            return "nothing"
+        }
+        fn assigned() -> text {
+            let mut v: $T = make()
+            v = make_in_arena()
+            let b: mut Box* = new boxed()
+            b->v = v
+            let bs: mut Box[] = new [boxed(); 2]
+            bs[1].v = b->v
+            bs[0] = bs[1]
+            return "#{show(b->v)} #{show(bs[0].v)}"
+        }
+        '''
+}
+
+fn body() -> text {
+    return '''
+        let local: $T = $E
+            let inferred = make()
+            let made: Make = make_in_arena
+            let tried: Try = try_in_arena
+            let t1 = tried(true) else { return "none" }
+            let mut t2: text = "none"
+            if let v = tried(false) { t2 = show(v) }
+            return "#{show(local)} #{show(inferred)} #{show(made())} #{show(t1)} #{t2} #{show(try_make(false) or make())} #{show(pass_on(true) or make())} #{show(boxed().v)} #{from_maybe(maybe_in_arena(0))} #{from_maybe(maybe_in_arena(1))} #{from_maybe(maybe_in_arena(2))} #{from_ptr(new maybe_in_arena(2))} #{assigned()}"
+        '''
+}
+
+fn expected(shown: text) -> text {
+    return cases.fill("$S $S $S $S none $S $S $S nothing 1 $S $S $S $S", "$S", shown)
+}
+
+fn fill_all(template: text, k: Kind, f: Form, prefix: text) -> text {
+    // As a read-only parameter
+    let mut read_type: text = f.typ
+    if f.is_mut {
+        read_type = f.typ[4:]
+    }
+    let mut s: text = cases.fill(template, "$T", f.typ)
+    s = cases.fill(s, "$R", read_type)
+    s = cases.fill(s, "$E", f.value)
+    s = cases.fill(s, "$W", f.show)
+    s = cases.fill(s, "$K", k.typ)
+    s = cases.fill(s, "$V", k.value)
+    return cases.fill(s, "@", prefix)
+}
+
+fn generic_header() -> text {
+    return '''
+        param T
+        struct Cell { item: T, n: i64 }
+        enum Opt { None, Some(T) }
+        fnshape Get() -> T
+        fn wrap(#v: T) -> Cell
+        fn call(f: Get) -> T
+        fn try_call(f: Get, ok: bool) -> T or none
+        fn call_in_arena(f: Get) -> Opt
+
+        '''
+}
+
+fn generic_body() -> text {
+    return '''
+        impl fn wrap(#v: T) -> Cell { return Cell { item: v, n: 1 } }
+        impl fn call(f: Get) -> T { return f() }
+        impl fn try_call(f: Get, ok: bool) -> T or none {
+            if ok { return f() }
+            return none
+        }
+        impl arena fn call_in_arena(f: Get) -> Opt { return Opt.Some(f()) }
+
+        '''
+}
+
+fn generic_main() -> text {
+    return '''
+        fn show(v: $R) -> text { return $W }
+        fn make() -> $T { return $E }
+        fn shown(o: gen.Opt) -> text {
+            if let gen.Opt.Some(v) = o { return show(v) }
+            return "none"
+        }
+        '''
+}
+
+fn generic_run() -> text {
+    return '''
+        let c: gen.Cell = gen.wrap($Hmake())
+            return "#{show(c.item)} #{show(gen.call(make))} #{show(gen.try_call(make, false) or make())} #{shown(gen.call_in_arena(make))}"
+        '''
+}
+
+fn with_file(files: cases.File[], extra: cases.File[]) -> cases.File[] {
+    let all: mut cases.File[] = new [; files.len() + extra.len()]
+    for f in files {
+        all.#push(f)
+    }
+    for f in extra {
+        all.#push(f)
+    }
+    return all
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    let types_file: cases.File[] = new [cases.File { path: "m.h.bt", content: decls() }]
+    for k in kinds() {
+        for f in forms() {
+            let shown: text = cases.fill(f.shown, "$S", k.shown)
+            let here: text = "combo:types:#{k.label}:#{f.label}"
+            let main_decls: text = "#{decls()}#{fill_all(places(), k, f, "")}"
+            out->#push(cases.prints("#{here}:main", repo.program(main_decls, fill_all(body(), k, f, "")), expected(shown)))
+
+            let mod_decls: text = "use m\n#{fill_all(places(), k, f, "m.")}"
+            let mod_files: cases.File[] = repo.program(mod_decls, fill_all(body(), k, f, "m."))
+            out->#push(cases.prints("#{here}:module", with_file(mod_files, types_file), expected(shown)))
+
+            let mut hash: text = ""
+            if f.is_mut {
+                hash = "#"
+            }
+            let gen_use: text = cases.fill(cases.fill("use m\nuse g(T = $T) as gen\n", "$T", f.typ), "$K", cases.fill(k.typ, "@", "m."))
+            let gen_files: cases.File[] = repo.program("#{gen_use}#{fill_all(generic_main(), k, f, "m.")}", cases.fill(fill_all(generic_run(), k, f, "m."), "$H", hash))
+            let gen_mod: cases.File[] = new [cases.File { path: "g.h.bt", content: generic_header() }, cases.File { path: "g.bt", content: generic_body() }]
+            out->#push(cases.prints("#{here}:type_argument", with_file(with_file(gen_files, types_file), gen_mod), "#{shown} #{shown} #{shown} #{shown}"))
+        }
+    }
+}

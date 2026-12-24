@@ -1,0 +1,22 @@
+param T
+
+// An array that grows without moving its elements: they are in pages of the same
+// size, and a table of the pages finds one by its number. A pointer from 'at' stays
+// good while the array grows. There is no slice of all the elements; when they are
+// needed as one, use a slice from the start.
+sealed struct PagedArray {
+    pages: mut Page[],
+    count: i64,
+}
+
+sealed struct Page {
+    items: mut T[],
+}
+
+fn make() -> PagedArray
+    ensures result.len() == 0
+fn PagedArray.len() -> i64
+    ensures result >= 0
+fn PagedArray.#push(#v: T)
+fn PagedArray.at(i: i64) -> T*
+    requires i >= 0 && i < self->len()

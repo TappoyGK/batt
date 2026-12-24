@@ -1,6 +1,6 @@
 use diag
 use strbuf as sb
-use list(T = text) as text_list
+use chunk_chain(T = text) as text_list
 
 struct StrParsed {
     value: text,
@@ -103,7 +103,7 @@ fn parse_string_list(val: text) -> ListParseResult {
     }
     let inner: text = val[1:n - 1]
     let m: i64 = inner.len()
-    let mut items: text_list.List = text_list.make()
+    let mut items: text_list.ChunkChain = text_list.make()
     let mut i: i64 = 0
 
     while i < m {
@@ -128,7 +128,7 @@ fn parse_string_list(val: text) -> ListParseResult {
         }
     }
 
-    return ListParseResult.Ok(items.slice())
+    return ListParseResult.Ok(items.to_slice())
 }
 
 impl fn parse(filename: text, content: text) -> ParseResult {

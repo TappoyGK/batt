@@ -157,6 +157,7 @@ fn expect_mod_err(label: text, mod_name: text, h_src: text, b_src: text, main_sr
         header: hf,
         files: new [bf],
         check_only: false,
+        home: loader.Home.Own,
     }
     let mods: loader.Module[] = new [m]
     let empty_embeds: loader.EmbedAsset[] = new []
@@ -188,6 +189,7 @@ fn expect_test_err(label: text, src: text, want: text) {
         header: hf,
         files: new [tf],
         check_only: false,
+        home: loader.Home.Own,
     }
     let mods: loader.Module[] = new [m]
     let empty_embeds: loader.EmbedAsset[] = new []
@@ -340,22 +342,17 @@ test "checker: types, effects, arena, immutability, contracts, and interpolation
 
     expect_sys_err("arena_escape_assign", """
         platform sys
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let mut p: i64* = new 1
-            arena { p = new 2 }
-            return *p
-        }
-        """, "without 'keep'")
+        struct Box { p: i64* }
+        arena fn f(#b: mut Box*) { b->p = new 2 }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer pointer field")
 
     expect_sys_err("arena_escape_arg", """
         platform sys
         struct Box { p: i64* }
         fn set(#b: mut Box*, v: i64) { b->p = new v }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let b: mut Box* = new Box { p: new 1 }
-            arena { set(#b, 2) }
-            return *(b->p)
-        }
+        arena fn f(#b: mut Box*) { set(#b, 2) }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
         """, "cannot pass outer mutable argument")
 
     expect_sys_err("deep_immutability", """
@@ -465,6 +462,7 @@ test "checker: types, effects, arena, immutability, contracts, and interpolation
         header: io_h,
         files: new [io_fmt, io_greet],
         check_only: false,
+        home: loader.Home.Own,
     }
     let io_main: ast.SourceFile = must_parse_source("main.p.bt", "platform sys\nuse io\nimpl fn app_main(c: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    io.greet(c; \"p.bt\")\n    return 0\n}\n")
     match check_program(pf, effs, new [io_mod], io_main, empty_embeds) {
@@ -958,20 +956,6 @@ test "checker: let propagation (?) errors" {
         }
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
         """, "unreachable '?' in let ...")
-
-    expect_sys_err("let_prop_arena_escape", '''
-        platform sys
-        enum A { Ok(i64), Err(text) }
-        fn mk(n: i64) -> A { return A.Err("e=#{n}") }
-        fn f(n: i64) -> A {
-            arena {
-                let A.Ok(x) = mk(n)?
-                return A.Ok(x)
-            }
-            return A.Ok(0)
-        }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
-        ''', "cannot propagate arena-local value without 'keep'")
 }
 
 test "checker: test, smoke, and assert rules" {
@@ -1211,14 +1195,14 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         }
         """, "must be called with '#'")
 
-    expect_sys_err("pop_ro", """
+    expect_sys_err("pop", """
         platform sys
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let xs: i64[] = new [1, 2]
+            let xs: mut i64[] = new [1, 2]
             let _ = xs.#pop() or 0
             return 0
         }
-        """, "cannot call '#pop' on read-only slice")
+        """, "unknown slice operation")
 
     expect_sys_err("sub_slice_in_contract", """
         platform sys
@@ -1234,30 +1218,23 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
-            arena {
-                let sub: mut Holder[] = outer[0:1]
-                sub[0] = Holder { ptr: new Node { val: 9 } }
-            }
-            return outer[0].ptr->val
+        arena fn f(#outer: mut Holder[]) {
+            let sub: mut Holder[] = outer[0:1]
+            sub[0] = Holder { ptr: new Node { val: 9 } }
         }
-        """, "cannot store arena-local value into outer slice without 'keep'")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer slice")
 
     expect_sys_err("arena_sub_slice_push_escape", """
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
-            arena {
-                let sub: mut Holder[] = outer[0:1]
-                let _ = sub.#pop() else { return 1 }
-                sub.#push(Holder { ptr: new Node { val: 9 } })
-            }
-            return outer[0].ptr->val
+        arena fn f(#outer: mut Holder[]) {
+            let sub: mut Holder[] = outer[0:1]
+            sub.#push(Holder { ptr: new Node { val: 9 } })
         }
-        """, "cannot store arena-local value into outer slice without 'keep'")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer slice")
 
     expect_sys_err("arena_sub_slice_call_escape", """
         platform sys
@@ -1266,95 +1243,74 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         fn mutate(#s: mut Holder[]) {
             s[0] = Holder { ptr: new Node { val: 7 } }
         }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
-            arena {
-                let sub: mut Holder[] = outer[0:1]
-                mutate(#sub)
-            }
-            return outer[0].ptr->val
+        arena fn f(#outer: mut Holder[]) {
+            let sub: mut Holder[] = outer[0:1]
+            mutate(#sub)
         }
-        """, "cannot pass outer mutable argument containing references into a call inside an 'arena' block")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot pass outer mutable argument containing references into a call inside an 'arena fn'")
 
     expect_sys_err("arena_sub_slice_struct_field_push_escape", """
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
         struct Wrap { s: mut Holder[] }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
-            arena {
-                let w: Wrap = Wrap { s: outer[0:1] }
-                let _ = w.s.#pop() else { return 1 }
-                w.s.#push(Holder { ptr: new Node { val: 9 } })
-            }
-            return outer[0].ptr->val
+        arena fn f(#outer: mut Holder[]) {
+            let w: Wrap = Wrap { s: outer[0:1] }
+            w.s.#push(Holder { ptr: new Node { val: 9 } })
         }
-        """, "cannot store arena-local value into outer slice without 'keep'")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer slice")
 
     expect_sys_err("arena_sub_slice_ptr_field_index_escape", """
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
         struct Wrap { s: mut Holder[] }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
-            arena {
-                let wp: mut Wrap* = new Wrap { s: outer[0:1] }
-                wp->s[0] = Holder { ptr: new Node { val: 9 } }
-            }
-            return outer[0].ptr->val
+        arena fn f(#outer: mut Holder[]) {
+            let wp: mut Wrap* = new Wrap { s: outer[0:1] }
+            wp->s[0] = Holder { ptr: new Node { val: 9 } }
         }
-        """, "cannot store arena-local value into outer pointer field without 'keep'")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer pointer field")
 
     expect_sys_err("arena_sub_slice_new_slice_escape", """
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
         struct Wrap { s: mut Holder[] }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
-            arena {
-                let ws: mut Wrap[] = new [Wrap { s: outer[0:1] }]
-                ws[0].s[0] = Holder { ptr: new Node { val: 9 } }
-            }
-            return outer[0].ptr->val
+        arena fn f(#outer: mut Holder[]) {
+            let ws: mut Wrap[] = new [Wrap { s: outer[0:1] }]
+            ws[0].s[0] = Holder { ptr: new Node { val: 9 } }
         }
-        """, "cannot store arena-local value into outer target without 'keep'")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer target")
 
-    expect_sys_err("arena_sub_slice_keep_nested_escape", """
+    expect_sys_err("arena_sub_slice_assigned_escape", """
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
-            arena {
-                let mut kept_sub: mut Holder[] = new []
-                arena {
-                    kept_sub = keep outer[0:1]
-                }
-                kept_sub[0] = Holder { ptr: new Node { val: 9 } }
-            }
-            return outer[0].ptr->val
+        arena fn f(#outer: mut Holder[]) {
+            let mut sub: mut Holder[] = new []
+            sub = outer[0:1]
+            sub[0] = Holder { ptr: new Node { val: 9 } }
         }
-        """, "cannot store arena-local value into outer slice without 'keep'")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer slice")
 
     expect_sys_err("arena_sub_slice_variant_escape", """
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
         enum OptSub { None, Some(mut Holder[]) }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
-            arena {
-                let sub: mut Holder[] = outer[0:1]
-                let o: OptSub = OptSub.Some(sub)
-                let OptSub.Some(s2) = o else { return 1 }
-                s2[0] = Holder { ptr: new Node { val: 9 } }
-            }
-            return outer[0].ptr->val
+        arena fn f(#outer: mut Holder[]) {
+            let sub: mut Holder[] = outer[0:1]
+            let o: OptSub = OptSub.Some(sub)
+            let OptSub.Some(s2) = o else { return }
+            s2[0] = Holder { ptr: new Node { val: 9 } }
         }
-        """, "cannot store arena-local value into outer slice without 'keep'")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer slice")
 
     expect_sys_err("arena_sub_slice_method_escape", """
         platform sys
@@ -1364,63 +1320,50 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         fn Wrap.#corrupt() {
             self->s[0] = Holder { ptr: new Node { val: 9 } }
         }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
-            arena {
-                let mut w: Wrap = Wrap { s: outer[0:1] }
-                w.#corrupt()
-            }
-            return outer[0].ptr->val
+        arena fn f(#outer: mut Holder[]) {
+            let mut w: Wrap = Wrap { s: outer[0:1] }
+            w.#corrupt()
         }
-        """, "cannot call mutating method on outer receiver containing references inside an 'arena' block")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot call mutating method on outer receiver containing references inside an 'arena fn'")
 
     expect_sys_err("arena_sub_slice_ptr_field_escape", """
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
         struct WrapPtr { p: mut Holder* }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer_ws: mut WrapPtr[] = new [WrapPtr { p: new Holder { ptr: new Node { val: 1 } } }]
-            arena {
-                let sub: mut WrapPtr[] = outer_ws[0:1]
-                let hp: mut Holder* = sub[0].p
-                hp->ptr = new Node { val: 9 }
-            }
-            return outer_ws[0].p->ptr->val
+        arena fn f(#outer_ws: mut WrapPtr[]) {
+            let sub: mut WrapPtr[] = outer_ws[0:1]
+            let hp: mut Holder* = sub[0].p
+            hp->ptr = new Node { val: 9 }
         }
-        """, "cannot store arena-local value into outer pointer field without 'keep'")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer pointer field")
 
     expect_sys_err("arena_sub_slice_deref_escape", """
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
         struct WrapPtr { p: mut Holder* }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer_ws: mut WrapPtr[] = new [WrapPtr { p: new Holder { ptr: new Node { val: 1 } } }]
-            arena {
-                let sub: mut WrapPtr[] = outer_ws[0:1]
-                *(sub[0].p) = Holder { ptr: new Node { val: 9 } }
-            }
-            return outer_ws[0].p->ptr->val
+        arena fn f(#outer_ws: mut WrapPtr[]) {
+            let sub: mut WrapPtr[] = outer_ws[0:1]
+            *(sub[0].p) = Holder { ptr: new Node { val: 9 } }
         }
-        """, "cannot store arena-local value into outer pointer without 'keep'")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer pointer")
 
     expect_sys_err("arena_sub_slice_for_escape", """
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
         struct Wrap { s: mut Holder[] }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
-            let outer_ws: mut Wrap[] = new [Wrap { s: outer }]
-            arena {
-                for w in outer_ws[0:1] {
-                    w.s[0] = Holder { ptr: new Node { val: 9 } }
-                }
+        arena fn f(#outer_ws: mut Wrap[]) {
+            for w in outer_ws[0:1] {
+                w.s[0] = Holder { ptr: new Node { val: 9 } }
             }
-            return outer[0].ptr->val
         }
-        """, "cannot store arena-local value into outer target without 'keep'")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer target")
 
     expect_sys_err("addr_of_local_var_err", """
         platform sys
@@ -1514,46 +1457,37 @@ test "checker: fixed-cap slice and sub-slice arena safety errors" {
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
-            arena {
-                let p: mut Holder* = &outer[0]
-                p->ptr = new Node { val: 9 }
-            }
-            return outer[0].ptr->val
+        arena fn f(#outer: mut Holder[]) {
+            let p: mut Holder* = &outer[0]
+            p->ptr = new Node { val: 9 }
         }
-        """, "cannot store arena-local value into outer pointer field without 'keep'")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer pointer field")
 
     expect_sys_err("arena_for_ptr_escape_err", """
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer: mut Holder[] = new [Holder { ptr: new Node { val: 1 } }]
-            arena {
-                for h* in outer {
-                    h->ptr = new Node { val: 9 }
-                }
+        arena fn f(#outer: mut Holder[]) {
+            for h* in outer {
+                h->ptr = new Node { val: 9 }
             }
-            return outer[0].ptr->val
         }
-        """, "cannot store arena-local value into outer pointer field without 'keep'")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer pointer field")
 
     expect_sys_err("arena_match_ptr_escape_err", """
         platform sys
         struct Node { val: i64 }
         struct Holder { ptr: Node* }
         enum E { A(Holder), B }
-        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
-            let outer: mut E* = new E.A(Holder { ptr: new Node { val: 1 } })
-            arena {
-                if let E.A(h*) = *outer {
-                    h->ptr = new Node { val: 9 }
-                }
+        arena fn f(#outer: mut E*) {
+            if let E.A(h*) = *outer {
+                h->ptr = new Node { val: 9 }
             }
-            return 0
         }
-        """, "cannot store arena-local value into outer pointer field without 'keep'")
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """, "cannot store arena-local value into outer pointer field")
 
     expect_sys_err("addr_of_field_hash_err", """
         platform sys
@@ -2285,4 +2219,894 @@ test "checker: unmarked places and '?' relay" {
         }
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
         """, "cannot propagate variant 'R.Err' from a read-only place")
+}
+
+// Declarations shared by the unused-'#' tables below.
+fn hash_src(body: text) -> text {
+    let head: text = """
+        platform sys
+        struct Cell { v: i64 }
+        struct Bag { n: i64, cell: mut Cell* }
+        struct RoV { view: Cell* }
+        struct RwV { view: mut Cell* }
+        struct CellBox { c: Cell }
+        enum Opt { No, Some(mut Cell*) }
+        fn bump(#p: mut Cell*) { p->v = p->v + 1 }
+        fn takeb(#b: Bag) { b.cell->v = b.n }
+        fn head_mut(#xs: mut Cell[]) -> mut Cell* { return &xs[0] }
+        """
+    return "#{head}\n#{body}\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n"
+}
+
+fn expect_hash_ok(label: text, body: text) {
+    expect_sys_ok(label, hash_src(body))
+}
+
+fn expect_hash_unused(label: text, body: text, who: text) {
+    expect_sys_err(label, hash_src(body), who)
+    expect_sys_err(label, hash_src(body), "is never used")
+}
+
+test "checker: unused '#' follows what stays writable in the stored type" {
+    expect_hash_unused("direct", """
+        fn f(#dst: mut Cell*, #src: mut Cell*) {
+            dst->v = src->v
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_unused("temp", """
+        fn f(#dst: mut Cell*, #src: mut Cell*) {
+            let n = src->v
+            dst->v = n
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_unused("direct_sum", """
+        fn f(#dst: mut Cell*, #src: mut Cell*) {
+            dst->v = dst->v + src->v + 1
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_ok("ok_unmarked", """
+        fn f(#dst: mut Cell*, src: Cell*) {
+            dst->v = src->v
+        }
+        """)
+
+    expect_hash_unused("bag_n", """
+        fn f(#dst: mut Bag*, #src: mut Bag*) {
+            dst->n = src->n
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_ok("bag", """
+        fn f(#dst: mut Bag*, #src: mut Bag*) {
+            *dst = *src
+        }
+        """)
+
+    expect_hash_unused("cell", """
+        fn f(#dst: mut Cell*, #src: mut Cell*) {
+            *dst = *src
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_unused("slice_i64", """
+        fn f(#dst: mut i64[], #src: mut i64[]) {
+            dst[0] = src[0]
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_ok("slice_bag", """
+        fn f(#dst: mut Bag[], #src: mut Bag[]) {
+            dst[0] = src[0]
+        }
+        """)
+
+    expect_hash_unused("slice_bag_n", """
+        fn f(#dst: mut Bag[], #src: mut Bag[]) {
+            dst[0].n = src[0].n
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_unused("new_cell", """
+        fn f(#p: mut Cell*) -> mut Cell* {
+            return new Cell { v: p->v }
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_unused("new_slice", """
+        fn f(#p: mut Cell*) -> mut i64[] {
+            return new [p->v, 2]
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_unused("new_fill", """
+        fn f(#p: mut Cell*) -> mut i64[] {
+            return new [p->v; 3]
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_unused("new_bag_n", """
+        fn f(#p: mut Bag*) -> mut Bag* {
+            return new Bag { n: p->n, cell: new Cell { v: 0 } }
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_ok("new_bag_cell", """
+        fn f(#p: mut Bag*) -> mut Bag* {
+            return new Bag { n: 0, cell: p->cell }
+        }
+        """)
+
+    expect_hash_unused("view_ro", """
+        fn f(#out: mut RoV*, #src: mut Cell*) {
+            out->view = src
+        }
+        """, "'#' on parameter 'src'")
+
+    expect_hash_ok("view_rw", """
+        fn f(#out: mut RwV*, #src: mut Cell*) {
+            out->view = src
+        }
+        """)
+
+    expect_hash_ok("view_rw_temp", """
+        fn f(#out: mut RwV*, #src: mut Cell*) {
+            let s = src
+            out->view = s
+        }
+        """)
+
+    expect_hash_unused("view_new_ro", """
+        fn f(#p: mut Cell*) -> mut RoV* {
+            return new RoV { view: p }
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_ok("view_new_rw", """
+        fn f(#p: mut Cell*) -> mut RwV* {
+            return new RwV { view: p }
+        }
+        """)
+
+    expect_hash_unused("method", """
+        fn Cell.#copy_to(#dst: mut Cell*) {
+            dst->v = self->v
+        }
+        """, "'#' on method")
+
+    expect_hash_unused("push", """
+        fn f(#xs: mut i64[], #p: mut Cell*) {
+            xs.#push(p->v)
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_unused("arg_literal", """
+        fn f(#p: mut Bag*, #c: mut Cell*) {
+            takeb(#Bag { n: p->n, cell: c })
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_unused("push_literal", """
+        fn f(#xs: mut Bag[], #p: mut Bag*, #c: mut Cell*) {
+            xs.#push(#Bag { n: p->n, cell: c })
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_ok("enum", """
+        fn f(#out: mut Opt[], #c: mut Cell*) {
+            out[0] = Opt.Some(c)
+        }
+        """)
+
+    expect_hash_unused("chain", """
+        fn f(#out: mut Bag[], #c: mut Cell*) {
+            out[0].cell->v = c->v
+        }
+        """, "'#' on parameter 'c'")
+
+    expect_hash_ok("local_region", """
+        fn f(#c: mut Cell*) {
+            let t = new RwV { view: c }
+            t->view->v = 1
+        }
+        """)
+
+    expect_hash_unused("local_region_ro", """
+        fn f(#c: mut Cell*) -> i64 {
+            let t = new RwV { view: c }
+            return t->view->v
+        }
+        """, "'#' on parameter 'c'")
+
+    expect_hash_ok("slice_of_bags", """
+        fn f(#c: mut Cell*) {
+            let t = new [Bag { n: 1, cell: c }]
+            t[0].cell->v = 1
+        }
+        """)
+
+    expect_hash_unused("ro_slice_of_bags", """
+        fn f(#c: mut Cell*) {
+            let t: Bag[] = new [Bag { n: 1, cell: c }]
+            let _ = t[0].cell->v
+        }
+        """, "'#' on parameter 'c'")
+
+    expect_hash_unused("or_fallback", """
+        fn g() -> i64 or none {
+            return none
+        }
+        fn f(#d: mut Cell*, #p: mut Cell*) {
+            d->v = g() or p->v
+        }
+        """, "'#' on parameter 'p'")
+
+    expect_hash_unused("cellbox", """
+        fn f(#a: mut CellBox*, #b: mut CellBox*) {
+            a->c = b->c
+        }
+        """, "'#' on parameter 'b'")
+
+    expect_hash_ok("place_recv", """
+        fn Cell.#inc() {
+            self->v = 1
+        }
+        fn f(#xs: mut Cell[]) {
+            xs[0].#inc()
+        }
+        """)
+
+    expect_hash_ok("last", """
+        fn f(#xs: mut Bag[]) {
+            let b = xs.last() else { return }
+            b.cell->v = 1
+        }
+        """)
+
+    expect_hash_ok("let_else_new", """
+        fn f(#c: mut Cell*) {
+            let Opt.Some(t) = Opt.Some(c) else { return }
+            t->v = 1
+        }
+        """)
+
+    expect_hash_ok("store_in_view", """
+        fn f(#d: mut RwV*, #c: mut Cell*) {
+            let t = new RwV { view: c }
+            *d = *t
+        }
+        """)
+
+    expect_hash_ok("for_ptr", """
+        fn f(#xs: mut Bag[]) {
+            for b* in xs {
+                b->cell->v = 1
+            }
+        }
+        """)
+}
+
+test "checker: unused '#' ignores stores on paths that left the function" {
+    expect_hash_unused("return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new Bag { n: 0, cell: b }
+            if stop {
+                t->cell = a
+                return
+            }
+            let r = t->cell
+            r->v = 1
+        }
+        """, "'#' on parameter 'a'")
+
+    expect_hash_ok("no_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new Bag { n: 0, cell: b }
+            if stop {
+                t->cell = a
+            }
+            let r = t->cell
+            r->v = 1
+        }
+        """)
+
+    expect_hash_unused("else_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new Bag { n: 0, cell: b }
+            if stop {} else {
+                t->cell = a
+                return
+            }
+            t->cell->v = 1
+        }
+        """, "'#' on parameter 'a'")
+
+    expect_hash_unused("slice_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new [Bag { n: 0, cell: b }]
+            if stop {
+                t[0].cell = a
+                return
+            }
+            t[0].cell->v = 1
+        }
+        """, "'#' on parameter 'a'")
+
+    expect_hash_ok("slice_no_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new [Bag { n: 0, cell: b }]
+            if stop {
+                t[0].cell = a
+            }
+            t[0].cell->v = 1
+        }
+        """)
+
+    expect_hash_ok("write_then_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new Bag { n: 0, cell: b }
+            if stop {
+                t->cell = a
+                t->cell->v = 2
+                return
+            }
+            t->cell->v = 1
+        }
+        """)
+
+    expect_hash_ok("pass_then_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            let t = new Bag { n: 0, cell: b }
+            if stop {
+                t->cell = a
+                bump(#t->cell)
+                return
+            }
+            t->cell->v = 1
+        }
+        """)
+
+    expect_hash_ok("loop_break", """
+        fn f(#a: mut Cell*, #b: mut Cell*, k: i64) {
+            let t = new Bag { n: 0, cell: b }
+            for i in 0..<k {
+                if i == 3 {
+                    t->cell = a
+                    break
+                }
+            }
+            t->cell->v = 1
+        }
+        """)
+
+    expect_hash_unused("loop_return", """
+        fn f(#a: mut Cell*, #b: mut Cell*, k: i64) {
+            let t = new Bag { n: 0, cell: b }
+            for i in 0..<k {
+                if i == 3 {
+                    t->cell = a
+                    return
+                }
+            }
+            t->cell->v = 1
+        }
+        """, "'#' on parameter 'a'")
+
+    expect_hash_ok("loop_continue", """
+        fn f(#a: mut Cell*, #b: mut Cell*, k: i64) {
+            let t = new Bag { n: 0, cell: b }
+            for i in 0..<k {
+                if i == 3 {
+                    t->cell = a
+                    continue
+                }
+                t->cell->v = 1
+            }
+        }
+        """)
+
+    expect_hash_unused("alloc_in_dead_path", """
+        fn f(#a: mut Cell*, #b: mut Cell*, stop: bool) {
+            if stop {
+                let q = new Bag { n: 0, cell: a }
+                let _ = q->n
+                return
+            }
+            let t = new Bag { n: 0, cell: b }
+            t->cell->v = 1
+        }
+        """, "'#' on parameter 'a'")
+
+    expect_hash_ok("region_after_dead", """
+        fn f(#a: mut Cell*, stop: bool) {
+            if stop {
+                let q = new Cell { v: 1 }
+                q->v = 2
+                return
+            }
+            let t = new Bag { n: 0, cell: a }
+            t->cell->v = 1
+        }
+        """)
+
+    expect_hash_unused("match_return", """
+        enum K { A, B }
+        fn f(#a: mut Cell*, #b: mut Cell*, k: K) {
+            let t = new Bag { n: 0, cell: b }
+            match k {
+                K.A => {
+                    t->cell = a
+                    return
+                }
+                K.B => {}
+            }
+            t->cell->v = 1
+        }
+        """, "'#' on parameter 'a'")
+}
+
+test "checker: unused '#' and direct recursion" {
+    expect_hash_unused("sum", """
+        fn f(#xs: mut i64[]) -> i64 {
+            if xs.len() == 0 {
+                return 0
+            }
+            return xs[0] + f(#xs[1:])
+        }
+        """, "'#' on parameter 'xs'")
+
+    expect_hash_ok("sum_unmarked", """
+        fn f(xs: i64[]) -> i64 {
+            if xs.len() == 0 {
+                return 0
+            }
+            return xs[0] + f(xs[1:])
+        }
+        """)
+
+    expect_hash_ok("sum_write", """
+        fn f(#xs: mut i64[]) -> i64 {
+            if xs.len() == 0 {
+                return 0
+            }
+            xs[0] = 0
+            return f(#xs[1:])
+        }
+        """)
+
+    expect_hash_unused("swap", """
+        fn f(#a: mut Cell*, #b: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            f(#b, #a, n - 1)
+        }
+        """, "'#' on parameter 'a'")
+
+    expect_hash_ok("swap_write", """
+        fn f(#a: mut Cell*, #b: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            a->v = n
+            f(#b, #a, n - 1)
+        }
+        """)
+
+    expect_hash_unused("one_side", """
+        fn f(#a: mut Cell*, #b: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            a->v = n
+            f(#a, #b, n - 1)
+        }
+        """, "'#' on parameter 'b'")
+
+    expect_hash_ok("rot3", """
+        fn f(#a: mut Cell*, #b: mut Cell*, #c: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            c->v = n
+            f(#b, #c, #a, n - 1)
+        }
+        """)
+
+    expect_hash_ok("swap_temp", """
+        fn f(#a: mut Cell*, #b: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            a->v = n
+            let t = b
+            f(#t, #a, n - 1)
+        }
+        """)
+
+    expect_hash_ok("through_region", """
+        fn f(#t: mut Bag*, #a: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            t->n = 1
+            f(#new Bag { n: 0, cell: a }, #a, n - 1)
+        }
+        """)
+
+    expect_hash_unused("self", """
+        fn Cell.#m(n: i64) {
+            if n == 0 {
+                return
+            }
+            self->#m(n - 1)
+        }
+        """, "'#' on method")
+
+    expect_hash_ok("self_write", """
+        fn Cell.#m(n: i64) {
+            if n == 0 {
+                return
+            }
+            self->v = n
+            self->#m(n - 1)
+        }
+        """)
+
+    expect_hash_ok("self_arg", """
+        fn Cell.#m(#o: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            o->v = n
+            o->#m(#self, n - 1)
+        }
+        """)
+
+    expect_hash_unused("self_arg_none", """
+        fn Cell.#m(#o: mut Cell*, n: i64) {
+            if n == 0 {
+                return
+            }
+            o->#m(#self, n - 1)
+        }
+        """, "'#' on parameter 'o'")
+
+    expect_hash_ok("return", """
+        fn f(#a: mut Cell*, n: i64) -> mut Cell* {
+            if n == 0 {
+                return a
+            }
+            return f(#a, n - 1)
+        }
+        """)
+
+    expect_hash_ok("mutual", """
+        fn f(#p: mut Cell*, n: i64) {
+            if n > 0 {
+                g(#p, n - 1)
+            }
+        }
+        fn g(#p: mut Cell*, n: i64) {
+            if n > 0 {
+                f(#p, n - 1)
+            }
+        }
+        """)
+
+    expect_hash_ok("anon", """
+        fnshape Fn(#c: mut Cell*, n: i64)
+        fn f(#a: mut Cell*, n: i64) {
+            let h: Fn = fn(#c: mut Cell*, n: i64) { f(#c, n) }
+            h(#a, n)
+        }
+        """)
+
+    expect_hash_ok("fn_value", """
+        fnshape Fn(#c: mut Cell*, n: i64)
+        fn f(#a: mut Cell*, n: i64) {
+            let h: Fn = f
+            h(#a, n)
+        }
+        """)
+
+    expect_hash_unused("bag_value", """
+        fn f(#b: Bag, n: i64) {
+            if n == 0 {
+                return
+            }
+            f(#b, n - 1)
+        }
+        """, "'#' on parameter 'b'")
+}
+
+test "checker: uses that count without evaluating conditions or indices" {
+    expect_hash_ok("head_mut", """
+        fn f(#xs: mut Cell[]) -> i64 {
+            let p = head_mut(#xs)
+            return p->v
+        }
+        """)
+
+    expect_hash_ok("if_false", """
+        fn f(#p: mut Cell*) {
+            if false {
+                p->v = 1
+            }
+        }
+        """)
+
+    expect_hash_ok("flags", """
+        fn f(#a: mut Cell*, #b: mut Cell*, flag: bool) {
+            let mut r = a
+            if flag {
+                r = b
+            }
+            if flag {
+                r->v = 1
+            }
+        }
+        """)
+
+    expect_hash_ok("const_idx", """
+        fn f(#a: mut Cell*, #b: mut Cell*) {
+            let xs = new [Bag { n: 0, cell: a }, Bag { n: 0, cell: b }]
+            xs[1].cell->v = 1
+        }
+        """)
+
+    expect_hash_ok("overwrite", """
+        fn f(#a: mut Cell*, #b: mut Cell*) {
+            let t = new Bag { n: 0, cell: a }
+            t->cell = b
+            t->cell->v = 1
+        }
+        """)
+}
+
+fn arena_src(body: text) -> text {
+    return """
+        platform sys
+        struct Cell { v: i64 }
+        struct Box { cell: mut Cell* }
+        fnshape Install(#b: mut Box*)
+        fn bump(#p: mut Cell*) { p->v = 2 }
+        fn install(#b: mut Box*) { b->cell = new Cell { v: 0 } }
+        fn Box.#reset() { self->cell = new Cell { v: 0 } }
+        #{body}
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """
+}
+
+test "checker: what an 'arena fn' may do with data from outside" {
+    expect_sys_ok("arena_update", arena_src("""
+        arena fn f(#dst: mut Box*) {
+            dst->cell->v = 100
+            bump(#dst->cell)
+        }
+        """))
+    expect_sys_ok("arena_relay", arena_src("arena fn f(#dst: mut Box*, #p: mut Cell*) { dst->cell = p }"))
+    expect_sys_ok("arena_own", arena_src("""
+        arena fn f() -> Box {
+            let mut b = Box { cell: new Cell { v: 1 } }
+            b.cell = new Cell { v: 2 }
+            let p: mut Box* = new b
+            install(#p)
+            p->#reset()
+            return *p
+        }
+        """))
+    expect_sys_ok("arena_nested_result", arena_src("""
+        arena fn mk() -> mut Cell* { return new Cell { v: 1 } }
+        fn f(#dst: mut Box*) { dst->cell = mk() }
+        """))
+
+    let store: text = "cannot store arena-local value into outer pointer field"
+    let pass: text = "cannot pass outer mutable argument containing references into a call inside an 'arena fn'"
+    let method: text = "cannot call mutating method on outer receiver containing references inside an 'arena fn'"
+    expect_sys_err("arena_store", arena_src("arena fn f(#dst: mut Box*) { dst->cell = new Cell { v: 1 } }"), store)
+    expect_sys_err("arena_store_nested_result", arena_src("""
+        arena fn mk() -> mut Cell* { return new Cell { v: 1 } }
+        arena fn f(#dst: mut Box*) { dst->cell = mk() }
+        """), store)
+    expect_sys_err("arena_store_self", arena_src("arena fn Box.#f() { self->cell = new Cell { v: 1 } }"), store)
+    expect_sys_err("arena_store_later", arena_src("""
+        arena fn f(#dst: mut Box*, #c: mut Cell*) {
+            let mut p: mut Cell* = c
+            for i in 0..<2 {
+                dst->cell = p
+                p = new Cell { v: i }
+            }
+        }
+        """), store)
+    expect_sys_err("arena_store_anon", arena_src("""
+        fn f() {
+            let g = arena fn(#dst: mut Box*) { dst->cell = new Cell { v: 1 } }
+            g(#new Box { cell: new Cell { v: 0 } })
+        }
+        """), store)
+    expect_sys_err("arena_pass", arena_src("arena fn f(#dst: mut Box*) { install(#dst) }"), pass)
+    expect_sys_err("arena_pass_value", arena_src("arena fn f(g: Install, #dst: mut Box*) { g(#dst) }"), pass)
+    expect_sys_err("arena_pass_arena_fn", arena_src("""
+        arena fn relay(#dst: mut Box*, #p: mut Cell*) { dst->cell = p }
+        arena fn f(#dst: mut Box*) {
+            let p: mut Cell* = new Cell { v: 1 }
+            relay(#dst, #p)
+        }
+        """), pass)
+    expect_sys_err("arena_method", arena_src("arena fn f(#dst: mut Box*) { dst->#reset() }"), method)
+    expect_sys_err("arena_method_self", arena_src("arena fn Box.#f() { self->#reset() }"), method)
+    // The copy for the caller does not turn a read-only view into a mutable one.
+    expect_sys_err("arena_ro_to_mut", arena_src("arena fn f(p: Cell*) -> mut Cell* { return p }"), "return type mismatch")
+}
+
+// A chain of n structs, S0 holding S1 and so on, each also holding the same
+// Leaf. Only the last one holds 'last'. The walk over the types sees n + 1
+// types, so n around 16 crosses the end of the short list the walk keeps.
+fn chain_src(n: i64, last: text, mk_last: text, body: text) -> text {
+    let mut decls: text = "platform sys\nstruct Leaf { v: i64 }\n"
+    let mut lit: text = mk_last
+    let mut i: i64 = n - 1
+    while i >= 0 {
+        if i == n - 1 {
+            decls = "#{decls}struct S#{i} { a: Leaf, b: Leaf, last: #{last} }\n"
+            lit = "S#{i} { a: Leaf { v: 0 }, b: Leaf { v: 0 }, last: #{lit} }"
+        } else {
+            decls = "#{decls}struct S#{i} { a: Leaf, b: Leaf, next: S#{i + 1} }\n"
+            lit = "S#{i} { a: Leaf { v: 0 }, b: Leaf { v: 0 }, next: #{lit} }"
+        }
+        i = i - 1
+    }
+    return """
+        #{decls}
+        fn mk() -> S0 { return #{lit} }
+        #{body}
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """
+}
+
+test "checker: a type found deep in a chain of many types" {
+    let hash_fn: text = "fn f(#x: S0) {}"
+    let escape_fn: text = """
+        arena fn g(#out: mut S0*) { *out = mk() }
+        """
+    for n in new [1, 14, 15, 16, 17, 30] {
+        // Whether S0 holds a mutable reference
+        expect_sys_err("chain #{n} without", chain_src(n, "i64", "0", hash_fn), "holds no mutable reference")
+        expect_sys_err("chain #{n} with", chain_src(n, "mut Leaf*", "new Leaf { v: 0 }", hash_fn), "is never used")
+        expect_sys_err("chain #{n} read-only", chain_src(n, "Leaf*", "new Leaf { v: 0 }", hash_fn), "holds no mutable reference")
+        // Whether S0 holds something in an arena
+        expect_sys_ok("chain #{n} no arena", chain_src(n, "i64", "0", escape_fn))
+        expect_sys_err("chain #{n} text", chain_src(n, "text", "\"a\"", escape_fn), "cannot store arena-local value")
+        expect_sys_err("chain #{n} pointer", chain_src(n, "Leaf*", "new Leaf { v: 0 }", escape_fn), "cannot store arena-local value")
+    }
+}
+
+struct ModSrc { name: text, h: text, b: text }
+
+// Checks a program of several modules. 'want' is "ok", or the place and a part of
+// the message as "file:line: message".
+fn expect_names(label: text, mods: ModSrc[], main_src: text, want: text) {
+    let out: mut loader.Module[] = new [; mods.len()]
+    let no_binds: loader.TypeParamBind[] = new []
+    for m in mods {
+        out.#push(loader.Module {
+            name: m.name,
+            pkg_name: "test_app",
+            mod_name: m.name,
+            pkg_dir: ".",
+            type_binds: no_binds,
+            header: must_parse_header("#{m.name}.h.bt", m.h),
+            files: new [must_parse_source("#{m.name}.bt", m.b)],
+            check_only: false,
+            home: loader.Home.Own,
+        })
+    }
+    let no_embeds: loader.EmbedAsset[] = new []
+    match check_program(sys_platform(), sys_effects(), out, must_parse_source("main.p.bt", main_src), no_embeds) {
+        CheckResult.Ok(_) => { assert want.eq("ok"), "#{label}: no error, want '#{want}'" }
+        CheckResult.Err(d) => {
+            let got: text = "#{d.pos.file}:#{d.pos.line}: #{d.message}"
+            assert got.starts_with(want), "#{label}: got '#{got}', want '#{want}'"
+        }
+    }
+}
+
+test "checker: names of modules, private names and duplicates" {
+    let app: text = "impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 "
+    let main: text = "platform sys\nuse a\nuse b\n#{app}"
+    let a: ModSrc = ModSrc {
+        name: "a",
+        h: "struct S { x: i64 }\nfn make() -> S\nfn S.get() -> i64\n",
+        b: "struct Priv { x: i64 }\nfn hidden() -> i64 { return 1 }\nfn get() -> i64 { return hidden() }\nimpl fn make() -> S { return S { x: get() } }\nimpl fn S.get() -> i64 { return self->x }\n",
+    }
+    let b: ModSrc = ModSrc {
+        name: "b",
+        h: "struct S { y: text }\nfn make() -> S\n",
+        b: "fn hidden() -> text { return \"b\" }\nimpl fn make() -> S { return S { y: hidden() } }\n",
+    }
+    let ab: ModSrc[] = new [a, b]
+
+    expect_names("same names in two modules", ab, "#{main}{\n    let s: a.S = a.make()\n    let t: b.S = b.make()\n    return s.get() + t.y.len()\n}\n", "ok")
+    expect_names("a type of the other module", ab, "#{main}{\n    let s: a.S = b.make()\n    return s.x\n}\n", "main.p.bt:5: ")
+    expect_names("private type", ab, "#{main}{\n    let s: a.Priv = a.make()\n    return 0\n}\n", "main.p.bt:5: module 'a' has no public type 'Priv'")
+    expect_names("private function", ab, "#{main}{\n    return a.hidden()\n}\n", "main.p.bt:5: ")
+    expect_names("method called as a function", ab, "#{main}{\n    return a.get()\n}\n", "main.p.bt:5: ")
+
+    let none_a: ModSrc[] = new []
+    expect_names("main: function twice", none_a, "platform sys\nfn f() -> i64 { return 1 }\nfn f() -> i64 { return 2 }\n#{app}{ return f() }\n", "main.p.bt:3: duplicate function 'f'")
+    expect_names("main: type twice", none_a, "platform sys\nstruct T { x: i64 }\nenum T { A }\n#{app}{ return 0 }\n", "main.p.bt:3: duplicate type declaration 'T'")
+    expect_names("main: function and method", none_a, "platform sys\nstruct T { x: i64 }\nfn T.f() -> i64 { return self->x }\nfn f() -> i64 { return 2 }\n#{app}{\n    let t = T { x: 1 }\n    return f() + t.f()\n}\n", "ok")
+    expect_names("main: method called as a function", none_a, "platform sys\nstruct T { x: i64 }\nfn T.f() -> i64 { return self->x }\n#{app}{\n    return f()\n}\n", "main.p.bt:5: ")
+
+    let use_c: text = "platform sys\nuse c\n#{app}{ return c.f() }\n"
+    expect_names("header: function twice", new [ModSrc { name: "c", h: "fn f() -> i64\nfn f() -> i64\n", b: "impl fn f() -> i64 { return 1 }\n" }], use_c, "c.h.bt:2: duplicate function 'f' in header of module 'c'")
+    expect_names("module: function twice", new [ModSrc { name: "c", h: "fn f() -> i64\n", b: "impl fn f() -> i64 { return g() }\nfn g() -> i64 { return 1 }\nfn g() -> i64 { return 2 }\n" }], use_c, "c.bt:3: duplicate function 'g' in module 'c'")
+    expect_names("module: type of the header again", new [ModSrc { name: "c", h: "struct T { x: i64 }\nfn f() -> i64\n", b: "enum T { A }\nimpl fn f() -> i64 { return 1 }\n" }], use_c, "c.bt:1: duplicate type declaration 'T' in module 'c'")
+}
+
+test "checker: functions and methods of a module matched with its header" {
+    let main: text = "platform sys\nuse c\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return c.f() }\n"
+    // The header and the body have a different order, and a method shares its name with a function.
+    let h: text = "struct T { x: i64 }\nstruct U { x: i64 }\nfn T.f() -> i64\nfn f() -> i64\nfn U.f() -> i64\n"
+    let t_f: text = "impl fn T.f() -> i64 { return self->x }\n"
+    let u_f: text = "impl fn U.f() -> i64 { return self->x }\n"
+    let f: text = "impl fn f() -> i64 { return 1 }\n"
+    let g: text = "fn T.g() -> i64 { return self->x }\n"
+
+    expect_names("all there", new [ModSrc { name: "c", h: h, b: "#{g}#{u_f}#{f}#{t_f}" }], main, "ok")
+    expect_names("method missing", new [ModSrc { name: "c", h: h, b: "#{f}#{t_f}" }], main, "c.h.bt:5: missing implementation for public function 'f' in module 'c'")
+    expect_names("function missing", new [ModSrc { name: "c", h: h, b: "#{u_f}#{t_f}" }], main, "c.h.bt:4: missing implementation for public function 'f' in module 'c'")
+    expect_names("method twice", new [ModSrc { name: "c", h: h, b: "#{f}#{u_f}#{t_f}#{u_f}" }], main, "c.bt:4: duplicate implementation of 'f'")
+    expect_names("function twice", new [ModSrc { name: "c", h: h, b: "#{f}#{u_f}#{t_f}#{f}" }], main, "c.bt:4: duplicate implementation of 'f'")
+    expect_names("private method twice", new [ModSrc { name: "c", h: h, b: "#{g}#{u_f}#{f}#{t_f}#{g}" }], main, "c.bt:5: duplicate method 'g' on type 'T'")
+    expect_names("private method with impl", new [ModSrc { name: "c", h: h, b: "#{f}#{u_f}#{t_f}impl #{g}" }], main, "c.bt:4: private method 'T.g' cannot be marked with 'impl'")
+    expect_names("public method without impl", new [ModSrc { name: "c", h: h, b: "#{f}fn U.f() -> i64 { return self->x }\n#{t_f}" }], main, "c.bt:2: public method 'U.f' declared in header must be marked with 'impl'")
+    expect_names("each body is checked", new [ModSrc { name: "c", h: h, b: "#{f}#{u_f}#{t_f}fn T.g() -> i64 { return self->nope }\n" }], main, "c.bt:4: ")
+}
+
+test "a refined type is not based on itself" {
+    let none_mods: ModSrc[] = new []
+    let main_fn: text = "impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n"
+    let a_b: text = "type A = B where self >= 0\n"
+    let b_a: text = "type B = A where self >= 1\n"
+
+    // Line 1 is the platform clause.
+    expect_names("itself", none_mods, "platform sys\ntype A = A where self >= 0\n#{main_fn}", "main.p.bt:2: refined type 'A' is based on itself")
+    expect_names("two", none_mods, "platform sys\n#{a_b}#{b_a}#{main_fn}", "main.p.bt:3: refined type 'B' is based on itself")
+    expect_names("three", none_mods, "platform sys\n#{a_b}type B = C where self >= 1\ntype C = A where self >= 2\n#{main_fn}", "main.p.bt:4: refined type 'C' is based on itself")
+    expect_names("after others", none_mods, "platform sys\ntype N = i64 where self >= 0\ntype M = N where self >= 1\n#{a_b}#{b_a}#{main_fn}", "main.p.bt:5: refined type 'B' is based on itself")
+    expect_names("leads into a cycle", none_mods, "platform sys\ntype D = A where self >= 3\n#{a_b}#{b_a}#{main_fn}", "main.p.bt:4: refined type 'B' is based on itself")
+
+    let main_src: text = "platform sys\nuse shapes\n#{main_fn}"
+    expect_names("header", new [ModSrc { name: "shapes", h: "#{a_b}#{b_a}", b: "" }], main_src, "shapes.h.bt:2: refined type 'B' is based on itself")
+    expect_names("module body", new [ModSrc { name: "shapes", h: "", b: "#{a_b}#{b_a}" }], main_src, "shapes.bt:2: refined type 'B' is based on itself")
+    expect_names("header and body", new [ModSrc { name: "shapes", h: a_b, b: b_a }], main_src, "shapes.bt:1: refined type 'B' is based on itself")
+
+    let effs: loader.LoadedEffect[] = sys_effects()
+    let eff: loader.LoadedEffect = must_parse_effect("shapes", "effect Shapes\n#{a_b}#{b_a}")
+    let no_mods: loader.Module[] = new []
+    let no_embeds: loader.EmbedAsset[] = new []
+    let sf: ast.SourceFile = must_parse_source("main.p.bt", "platform sys\n#{main_fn}")
+    match check_program(sys_platform(), new [effs[0], effs[1], effs[2], effs[3], eff], no_mods, sf, no_embeds) {
+        CheckResult.Ok(_) => { assert false, "effect file: no error" }
+        CheckResult.Err(d) => {
+            let got: text = "#{d.pos.file}:#{d.pos.line}: #{d.message}"
+            assert got.eq("shapes.effect.bt:3: refined type 'B' is based on itself"), "effect file: got '#{got}'"
+        }
+    }
+
+    expect_names("a chain that ends", none_mods, "platform sys\ntype D = C where self >= 3\ntype C = B where self >= 2\n#{b_a}type A = i64 where self >= 0\n#{main_fn}", "ok")
+}
+
+test "checker: a cycle of types is reported at a declaration in it" {
+    let app: text = "impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n"
+    let none_a: ModSrc[] = new []
+    expect_names("main: struct", none_a, "platform sys\nstruct A { n: i64 }\nstruct S { s: S }\n#{app}", "main.p.bt:3: cyclic value type definition involving 'S'")
+    expect_names("main: struct and enum", none_a, "platform sys\nstruct A { n: i64 }\nstruct S { e: E }\nenum E { X(S), Y }\n#{app}", "main.p.bt:3: cyclic value type definition involving 'S'")
+    expect_names("main: fnshape", none_a, "platform sys\nstruct A { n: i64 }\nfnshape Op(x: Op) -> i64\n#{app}", "main.p.bt:3: cyclic fnshape definition involving 'Op'")
+    expect_names("header", new [ModSrc { name: "a", h: "struct A { n: i64 }\nenum E { X(E), Y }\n", b: "" }], "platform sys\nuse a\n#{app}", "a.h.bt:2: cyclic value type definition involving 'E'")
+    expect_names("implementation", new [ModSrc { name: "a", h: "opaque struct A\n", b: "struct B { a: A }\nimpl struct A { b: B }\n" }], "platform sys\nuse a\n#{app}", "a.")
 }

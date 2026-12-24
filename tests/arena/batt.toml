@@ -1,0 +1,11 @@
+[package]
+name = "arena_tests"
+version = "0.1.0"
+kind = "app"
+
+[app]
+entry = "main.p.bt"
+platform = "arenas"
+
+[dependencies.arenas]
+path = "platform"

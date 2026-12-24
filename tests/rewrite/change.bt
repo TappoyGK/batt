@@ -1,0 +1,184 @@
+use batt_lang.token
+use source
+use util.chunk_chain(T = i64) as i64_list
+use util.chunk_chain(T = text) as text_list
+
+impl fn next_rand(#state: mut i64*) -> i64 {
+    *state = *state * 48271 % 2147483647
+    return *state
+}
+
+impl fn kinds() -> text[] {
+    return new ["rename-use", "rename-decl", "toggle-impl", "drop-fn", "dup-fn", "drop-header-decl", "change-type"]
+}
+
+// Where the declaration that starts at token 'i' ends: after its last line.
+fn end_of_decl(src: source.Source*, i: i64) -> i64 {
+    let mut last: i64 = src->toks->at(i)->pos.line
+    let mut j: i64 = i + 1
+    while j < src->toks->len() && !src->is_top(j) && src->kind(j) != token.Kind.Eof {
+        if src->kind(j) != token.Kind.Newline {
+            last = src->toks->at(j)->pos.line
+        }
+        j = j + 1
+    }
+    if last < src->lines.len() {
+        return src->lines[last]
+    }
+    return src->content.len()
+}
+
+fn is_function(src: source.Source*, i: i64) -> bool {
+    if !src->is_top(i) {
+        return false
+    }
+    let mut j: i64 = i
+    if src->kind(j) == token.Kind.Impl { j = j + 1 }
+    if src->kind(j) == token.Kind.Arena { j = j + 1 }
+    return src->kind(j) == token.Kind.Fn
+}
+
+// A name that the declaration around it gives to something.
+fn is_declared(src: source.Source*, i: i64) -> bool {
+    if src->kind(i) != token.Kind.Ident {
+        return false
+    }
+    match src->kind(i - 1) {
+        token.Kind.Struct | token.Kind.Enum | token.Kind.Type | token.Kind.FnShape | token.Kind.Let | token.Kind.For => { return true }
+        token.Kind.Mut => { return src->kind(i - 2) == token.Kind.Let }
+        token.Kind.Fn => { return src->kind(i + 1) == token.Kind.LParen }
+        token.Kind.Dot => { return src->kind(i - 3) == token.Kind.Fn }
+        token.Kind.Hash => {
+            return src->kind(i + 1) == token.Kind.Colon || src->kind(i - 2) == token.Kind.Dot && src->kind(i - 4) == token.Kind.Fn
+        }
+        // A parameter or a field; in a struct literal it is a use of the field.
+        _ => { return src->kind(i + 1) == token.Kind.Colon }
+    }
+}
+
+fn is_type_name(src: source.Source*, i: i64) -> bool {
+    if src->kind(i) != token.Kind.Ident {
+        return false
+    }
+    match src->kind(i - 1) {
+        token.Kind.Struct | token.Kind.Enum | token.Kind.Type | token.Kind.FnShape => { return true }
+        _ => { return false }
+    }
+}
+
+// A type written without a module, where one is expected.
+fn is_type_use(src: source.Source*, i: i64) -> bool {
+    if src->kind(i) != token.Kind.Ident || src->kind(i + 1) == token.Kind.Dot {
+        return false
+    }
+    let mut j: i64 = i - 1
+    if src->kind(j) == token.Kind.Mut { j = j - 1 }
+    if src->kind(j) == token.Kind.Arrow {
+        // 'a->b' is not a type, '-> T' of a signature is.
+        return src->kind(j - 1) == token.Kind.RParen && src->toks->at(i)->pos.col > src->toks->at(j)->pos.col + 2
+    }
+    if src->kind(j) == token.Kind.Assign {
+        return src->kind(j - 2) == token.Kind.Type
+    }
+    if src->kind(j) != token.Kind.Colon {
+        return false
+    }
+    // 'name: Type' and not 'field: value'
+    match src->kind(i + 1) {
+        token.Kind.Star | token.Kind.LBrack | token.Kind.Comma | token.Kind.RParen | token.Kind.RBrace | token.Kind.Newline | token.Kind.Assign => { return true }
+        _ => { return false }
+    }
+}
+
+fn names_where(src: source.Source*, types_only: bool) -> text[] {
+    let mut out: text_list.ChunkChain = text_list.make()
+    for i in 0..<src->toks->len() {
+        let t: token.Token* = src->toks->at(i)
+        if types_only && is_type_name(src, i) || !types_only && is_declared(src, i) {
+            out.#push(t->lit)
+        }
+    }
+    return out.to_slice()
+}
+
+fn pick(places: i64[], #state: mut i64*) -> i64 or none {
+    if places.is_empty() {
+        return none
+    }
+    return places[next_rand(#state) % places.len()]
+}
+
+// Another of the names than 'old'.
+fn pick_name(names: text[], old: text, #state: mut i64*) -> text or none {
+    let mut others: text_list.ChunkChain = text_list.make()
+    for n in names {
+        if !n.eq(old) {
+            others.#push(n)
+        }
+    }
+    if others.len() == 0 {
+        return none
+    }
+    let all: text[] = others.to_slice()
+    return all[next_rand(#state) % all.len()]
+}
+
+fn fits(src: source.Source*, kind: text, i: i64) -> bool {
+    if kind.eq("rename-use") {
+        return src->kind(i) == token.Kind.Ident && !is_declared(src, i)
+    }
+    if kind.eq("rename-decl") {
+        return is_declared(src, i)
+    }
+    if kind.eq("change-type") {
+        return is_type_use(src, i)
+    }
+    if kind.eq("drop-header-decl") {
+        return src->is_top(i) && src->kind(i) != token.Kind.Platform && src->kind(i) != token.Kind.Use && src->kind(i) != token.Kind.Param
+    }
+    return is_function(src, i)
+}
+
+fn edit_at(src: source.Source*, kind: text, i: i64, #state: mut i64*) -> source.Edit or none {
+    let start: i64 = src->offset(i)
+    if kind.eq("toggle-impl") {
+        if src->kind(i) == token.Kind.Impl {
+            return source.Edit { start: start, end: src->offset(i + 1), replacement: "" }
+        }
+        return source.Edit { start: start, end: start, replacement: "impl " }
+    }
+    if kind.eq("drop-fn") || kind.eq("drop-header-decl") {
+        return source.Edit { start: start, end: end_of_decl(src, i), replacement: "" }
+    }
+    if kind.eq("dup-fn") {
+        let end: i64 = end_of_decl(src, i)
+        return source.Edit { start: end, end: end, replacement: "\n#{src->content[start:end]}" }
+    }
+    let old: text = src->toks->at(i)->lit
+    let name = pick_name(names_where(src, kind.eq("change-type")), old, #state)?
+    return source.Edit { start: start, end: start + old.len(), replacement: name }
+}
+
+impl fn make(kind: text, path: text, content: text, #state: mut i64*) -> Change or none {
+    if kind.eq("drop-header-decl") && !path.ends_with(".h.bt") && !path.ends_with(".ph.bt") {
+        return none
+    }
+    let src = source.load(path, content)?
+    let mut places: i64_list.ChunkChain = i64_list.make()
+    for i in 0..<src->len() {
+        if fits(src, kind, i) {
+            places.#push(i)
+        }
+    }
+    let at = pick(places.to_slice(), #state)?
+    let e = edit_at(src, kind, at, #state)?
+    let line: i64 = src->line(at)
+    let changed: text = src->edited(new [e])
+    let mut after: text = source.first_line(changed[src->lines[line - 1]:])
+    if kind.eq("drop-fn") || kind.eq("drop-header-decl") {
+        after = "(removed)"
+    } else if kind.eq("dup-fn") {
+        after = "(written twice)"
+    }
+    return Change { content: changed, line: line, before: source.first_line(content[src->lines[line - 1]:]), after: after }
+}

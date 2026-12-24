@@ -1,0 +1,106 @@
+use cases
+use util.chunk_chain(T = cases.Case) as case_list
+
+struct Operand {
+    label: text,
+    // Two values of the type, a >= b where it has an order.
+    typ: text,
+    a: text,
+    b: text,
+    is_int: bool,
+    has_eq: bool,
+}
+
+fn decls() -> text {
+    return '''
+        struct Pair { x: i64 }
+        enum Color { Red = 1, Green = 2 }
+        enum Unit { On, Off }
+        enum Shape { Circle(i64), Dot }
+        type Pos = i64 where self > 0
+        fnshape Op(x: i64) -> i64
+        '''
+}
+
+fn operands() -> Operand[] {
+    let all: mut Operand[] = new [; 13]
+    all.#push(Operand { label: "i64", typ: "i64", a: "7", b: "2", is_int: true, has_eq: true })
+    all.#push(Operand { label: "u8", typ: "u8", a: "7", b: "2", is_int: true, has_eq: true })
+    all.#push(Operand { label: "refined", typ: "Pos", a: "7", b: "2", is_int: true, has_eq: true })
+    all.#push(Operand { label: "bool", typ: "bool", a: "true", b: "false", is_int: false, has_eq: true })
+    all.#push(Operand { label: "int_enum", typ: "Color", a: "Color.Red", b: "Color.Green", is_int: false, has_eq: true })
+    all.#push(Operand { label: "unit_enum", typ: "Unit", a: "Unit.On", b: "Unit.Off", is_int: false, has_eq: true })
+    all.#push(Operand { label: "tagged_enum", typ: "Shape", a: "Shape.Circle(1)", b: "Shape.Dot", is_int: false, has_eq: false })
+    all.#push(Operand { label: "text", typ: "text", a: "\"b\"", b: "\"a\"", is_int: false, has_eq: false })
+    all.#push(Operand { label: "struct", typ: "Pair", a: "Pair { x: 2 }", b: "Pair { x: 1 }", is_int: false, has_eq: false })
+    all.#push(Operand { label: "pointer", typ: "i64*", a: "new 2", b: "new 1", is_int: false, has_eq: false })
+    all.#push(Operand { label: "slice", typ: "i64[]", a: "new [2]", b: "new [1]", is_int: false, has_eq: false })
+    all.#push(Operand { label: "fnshape", typ: "Op", a: "fn(x: i64) -> i64 { return x }", b: "fn(x: i64) -> i64 { return 0 }", is_int: false, has_eq: false })
+    return all
+}
+
+struct Op {
+    label: text,
+    sign: text,
+    // "int", "eq" or "bool": the operands it takes
+    takes: text,
+    // The result on (a, b), and on (b, b)
+    output: text,
+    output_same: text,
+}
+
+fn ops() -> Op[] {
+    let all: mut Op[] = new [; 13]
+    all.#push(Op { label: "mul", sign: "*", takes: "int", output: "14", output_same: "4" })
+    all.#push(Op { label: "div", sign: "/", takes: "int", output: "3", output_same: "1" })
+    all.#push(Op { label: "rem", sign: "%", takes: "int", output: "1", output_same: "0" })
+    all.#push(Op { label: "add", sign: "+", takes: "int", output: "9", output_same: "4" })
+    all.#push(Op { label: "sub", sign: "-", takes: "int", output: "5", output_same: "0" })
+    all.#push(Op { label: "eq", sign: "==", takes: "eq", output: "false", output_same: "true" })
+    all.#push(Op { label: "ne", sign: "!=", takes: "eq", output: "true", output_same: "false" })
+    all.#push(Op { label: "lt", sign: "<", takes: "int", output: "false", output_same: "false" })
+    all.#push(Op { label: "le", sign: "<=", takes: "int", output: "false", output_same: "true" })
+    all.#push(Op { label: "gt", sign: ">", takes: "int", output: "true", output_same: "false" })
+    all.#push(Op { label: "ge", sign: ">=", takes: "int", output: "true", output_same: "true" })
+    all.#push(Op { label: "and", sign: "&&", takes: "bool", output: "false", output_same: "false" })
+    all.#push(Op { label: "or", sign: "||", takes: "bool", output: "true", output_same: "false" })
+    return all
+}
+
+fn takes(op: Op, o: Operand) -> bool {
+    if op.takes.eq("int") {
+        return o.is_int
+    }
+    if op.takes.eq("eq") {
+        return o.has_eq
+    }
+    return o.typ.eq("bool")
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    for o in operands() {
+        let values: text = "let a: #{o.typ} = #{o.a}\n    let b: #{o.typ} = #{o.b}"
+        for op in ops() {
+            let name: text = "combo:operators:#{op.label}:#{o.label}"
+            let body: text = "#{values}\n    return \"\#{a #{op.sign} b} \#{b #{op.sign} b}\""
+            let files: cases.File[] = repo.program(decls(), body)
+            if takes(op, o) {
+                out->#push(cases.prints(name, files, "#{op.output} #{op.output_same}"))
+            } else {
+                out->#push(cases.rejected(name, files, "operator"))
+            }
+        }
+        let neg: cases.File[] = repo.program(decls(), "#{values}\n    return (-a).to_text()")
+        if o.typ.eq("i64") || o.typ.eq("Pos") {
+            out->#push(cases.prints("combo:operators:neg:#{o.label}", neg, "-7"))
+        } else {
+            out->#push(cases.rejected("combo:operators:neg:#{o.label}", neg, "unary '-' requires"))
+        }
+        let not: cases.File[] = repo.program(decls(), "#{values}\n    return (!a).to_text()")
+        if o.typ.eq("bool") {
+            out->#push(cases.prints("combo:operators:not:#{o.label}", not, "false"))
+        } else {
+            out->#push(cases.rejected("combo:operators:not:#{o.label}", not, "operator"))
+        }
+    }
+}

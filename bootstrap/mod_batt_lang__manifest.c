@@ -3,7 +3,7 @@
 #include "mod_util__diag.h"
 #include "mod_util__strbuf.h"
 #include "mod_util__toml.h"
-#include "mod_util__list__T_text.h"
+#include "mod_util__chunk_chain__T_text.h"
 
 typedef struct batt_m_batt_lang__manifest_PackageGraph batt_m_batt_lang__manifest_PackageGraph;
 BATT_DECLARE_SLICE(m_batt_lang__manifest_PackageGraph, batt_m_batt_lang__manifest_PackageGraph)
@@ -25,241 +25,216 @@ static inline batt_m_batt_lang__manifest_PackageGraph *_batt_new_m_batt_lang__ma
     return p;
 }
 
-static batt_m_batt_lang__manifest_PackageGraph _batt_keep_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph val);
-static batt_m_batt_lang__manifest_Manifest _batt_keep_m_batt_lang__manifest_Manifest(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_Manifest val);
-static batt_text _batt_keep_text(batt_arena *arena, batt_keep_map *map, batt_text val);
-static batt_m_batt_lang__manifest_PackageKind _batt_keep_m_batt_lang__manifest_PackageKind(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_PackageKind val);
-static batt_slice_text _batt_keep_slice_text(batt_arena *arena, batt_keep_map *map, batt_slice_text val);
-static batt_slice_m_batt_lang__manifest_DepEntry _batt_keep_slice_m_batt_lang__manifest_DepEntry(batt_arena *arena, batt_keep_map *map, batt_slice_m_batt_lang__manifest_DepEntry val);
-static batt_m_batt_lang__manifest_DepEntry _batt_keep_m_batt_lang__manifest_DepEntry(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_DepEntry val);
-static batt_m_batt_lang__manifest_BuildConfig _batt_keep_m_batt_lang__manifest_BuildConfig(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_BuildConfig val);
-static batt_slice_m_batt_lang__manifest_OsBuildEntry _batt_keep_slice_m_batt_lang__manifest_OsBuildEntry(batt_arena *arena, batt_keep_map *map, batt_slice_m_batt_lang__manifest_OsBuildEntry val);
-static batt_m_batt_lang__manifest_OsBuildEntry _batt_keep_m_batt_lang__manifest_OsBuildEntry(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_OsBuildEntry val);
-static bool _batt_keep_bool(batt_arena *arena, batt_keep_map *map, bool val);
-static batt_slice_m_batt_lang__manifest_Manifest _batt_keep_slice_m_batt_lang__manifest_Manifest(batt_arena *arena, batt_keep_map *map, batt_slice_m_batt_lang__manifest_Manifest val);
+static void _batt_keep_scan_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph val);
+static batt_m_batt_lang__manifest_PackageGraph _batt_keep_m_batt_lang__manifest_PackageGraph(const batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph val);
+static void _batt_keep_scan_m_batt_lang__manifest_Manifest(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_Manifest val);
+static batt_m_batt_lang__manifest_Manifest _batt_keep_m_batt_lang__manifest_Manifest(const batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_Manifest val);
+static void _batt_keep_scan_slice_text(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_slice_text val);
+static batt_slice_text _batt_keep_slice_text(const batt_keep_plan *plan, batt_keep_map *map, batt_slice_text val);
+static void _batt_keep_scan_slice_m_batt_lang__manifest_DepEntry(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_slice_m_batt_lang__manifest_DepEntry val);
+static batt_slice_m_batt_lang__manifest_DepEntry _batt_keep_slice_m_batt_lang__manifest_DepEntry(const batt_keep_plan *plan, batt_keep_map *map, batt_slice_m_batt_lang__manifest_DepEntry val);
+static void _batt_keep_scan_m_batt_lang__manifest_DepEntry(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_DepEntry val);
+static batt_m_batt_lang__manifest_DepEntry _batt_keep_m_batt_lang__manifest_DepEntry(const batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_DepEntry val);
+static void _batt_keep_scan_m_batt_lang__manifest_BuildConfig(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_BuildConfig val);
+static batt_m_batt_lang__manifest_BuildConfig _batt_keep_m_batt_lang__manifest_BuildConfig(const batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_BuildConfig val);
+static void _batt_keep_scan_slice_m_batt_lang__manifest_OsBuildEntry(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_slice_m_batt_lang__manifest_OsBuildEntry val);
+static batt_slice_m_batt_lang__manifest_OsBuildEntry _batt_keep_slice_m_batt_lang__manifest_OsBuildEntry(const batt_keep_plan *plan, batt_keep_map *map, batt_slice_m_batt_lang__manifest_OsBuildEntry val);
+static void _batt_keep_scan_m_batt_lang__manifest_OsBuildEntry(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_OsBuildEntry val);
+static batt_m_batt_lang__manifest_OsBuildEntry _batt_keep_m_batt_lang__manifest_OsBuildEntry(const batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_OsBuildEntry val);
+static void _batt_keep_scan_slice_m_batt_lang__manifest_Manifest(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_slice_m_batt_lang__manifest_Manifest val);
+static batt_slice_m_batt_lang__manifest_Manifest _batt_keep_slice_m_batt_lang__manifest_Manifest(const batt_keep_plan *plan, batt_keep_map *map, batt_slice_m_batt_lang__manifest_Manifest val);
 
-static batt_m_batt_lang__manifest_PackageGraph _batt_keep_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph val) {
-    return (batt_m_batt_lang__manifest_PackageGraph){
-        .root_pkg = _batt_keep_m_batt_lang__manifest_Manifest(arena, map, val.root_pkg),
-        .has_plat = _batt_keep_bool(arena, map, val.has_plat),
-        .plat_pkg = _batt_keep_m_batt_lang__manifest_Manifest(arena, map, val.plat_pkg),
-        .pkgs = _batt_keep_slice_m_batt_lang__manifest_Manifest(arena, map, val.pkgs),
-    };
+static void _batt_keep_scan_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph val) {
+    _batt_keep_scan_m_batt_lang__manifest_Manifest(arena, plan, map, val.root_pkg);
+    _batt_keep_scan_m_batt_lang__manifest_Manifest(arena, plan, map, val.plat_pkg);
+    _batt_keep_scan_slice_m_batt_lang__manifest_Manifest(arena, plan, map, val.pkgs);
 }
 
-static batt_m_batt_lang__manifest_Manifest _batt_keep_m_batt_lang__manifest_Manifest(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_Manifest val) {
-    return (batt_m_batt_lang__manifest_Manifest){
-        .dir = _batt_keep_text(arena, map, val.dir),
-        .name = _batt_keep_text(arena, map, val.name),
-        .version = _batt_keep_text(arena, map, val.version),
-        .kind = _batt_keep_m_batt_lang__manifest_PackageKind(arena, map, val.kind),
-        .entry_file = _batt_keep_text(arena, map, val.entry_file),
-        .platform_name = _batt_keep_text(arena, map, val.platform_name),
-        .def_file = _batt_keep_text(arena, map, val.def_file),
-        .impl_files = _batt_keep_slice_text(arena, map, val.impl_files),
-        .mock_files = _batt_keep_slice_text(arena, map, val.mock_files),
-        .deps = _batt_keep_slice_m_batt_lang__manifest_DepEntry(arena, map, val.deps),
-        .build = _batt_keep_m_batt_lang__manifest_BuildConfig(arena, map, val.build),
-        .build_os = _batt_keep_slice_m_batt_lang__manifest_OsBuildEntry(arena, map, val.build_os),
-    };
-}
-
-static batt_text _batt_keep_text(batt_arena *arena, batt_keep_map *map, batt_text val) {
-    return batt_arena_keep_text_mapped(arena, map, val);
-}
-
-static batt_m_batt_lang__manifest_PackageKind _batt_keep_m_batt_lang__manifest_PackageKind(batt_arena *, batt_keep_map *, batt_m_batt_lang__manifest_PackageKind val) {
+static batt_m_batt_lang__manifest_PackageGraph _batt_keep_m_batt_lang__manifest_PackageGraph(const batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph val) {
+    val.root_pkg = _batt_keep_m_batt_lang__manifest_Manifest(plan, map, val.root_pkg);
+    val.plat_pkg = _batt_keep_m_batt_lang__manifest_Manifest(plan, map, val.plat_pkg);
+    val.pkgs = _batt_keep_slice_m_batt_lang__manifest_Manifest(plan, map, val.pkgs);
     return val;
 }
 
-static batt_slice_text _batt_keep_slice_text(batt_arena *arena, batt_keep_map *map, batt_slice_text val) {
-    if (!batt_arena_in_active_lane(arena, val)) { return val; }
-    void *existing_hdr = batt_keep_map_get(map, val, 0);
-    if (existing_hdr != nullptr) { return (batt_slice_text)existing_hdr; }
-    batt_slice_hdr_text *nh = BATT_ARENA_KEEP_NEW(arena, batt_slice_hdr_text);
-    batt_keep_map_put(arena, map, val, 0, nh);
-    if (val->cap == 0 || val->ptr == nullptr) {
-        *nh = (batt_slice_hdr_text){ .ptr = nullptr, .len = 0, .cap = 0 };
-        return nh;
-    }
-    if (!batt_arena_in_active_lane(arena, val->ptr)) {
-        *nh = (batt_slice_hdr_text){ .ptr = val->ptr, .len = val->len, .cap = val->cap };
-        return nh;
-    }
-    const batt_slice_span *sp = batt_arena_find_slice_span(arena, val->ptr);
-    const batt_text *base = val->ptr;
-    size_t full_cap = val->cap;
-    size_t off = 0;
-    if (sp != nullptr) {
-        base = (const batt_text *)sp->base;
-        full_cap = sp->size / sizeof(batt_text);
-        off = (size_t)(val->ptr - base);
-    }
-    void *existing = batt_keep_map_get(map, base, full_cap);
-    batt_text *p = nullptr;
-    if (existing != nullptr) {
-        p = (batt_text *)existing;
-    } else {
-        size_t bytes = full_cap * sizeof(batt_text);
-        p = (batt_text *)batt_arena_keep_alloc(arena, bytes, alignof(batt_text));
-        memset(p, 0, bytes);
-        batt_arena_record_keep_slice_span(arena, p, bytes);
-        batt_keep_map_put(arena, map, base, full_cap, p);
-    }
-    for (size_t i = 0; i < val->len; i++) {
-        p[off + i] = _batt_keep_text(arena, map, val->ptr[i]);
-    }
-    *nh = (batt_slice_hdr_text){ .ptr = p + off, .len = val->len, .cap = val->cap };
-    return nh;
+static void _batt_keep_scan_m_batt_lang__manifest_Manifest(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_Manifest val) {
+    batt_keep_note_text(arena, plan, val.dir);
+    batt_keep_note_text(arena, plan, val.name);
+    batt_keep_note_text(arena, plan, val.version);
+    batt_keep_note_text(arena, plan, val.entry_file);
+    batt_keep_note_text(arena, plan, val.platform_name);
+    batt_keep_note_text(arena, plan, val.def_file);
+    _batt_keep_scan_slice_text(arena, plan, map, val.impl_files);
+    _batt_keep_scan_slice_text(arena, plan, map, val.mock_files);
+    _batt_keep_scan_slice_m_batt_lang__manifest_DepEntry(arena, plan, map, val.deps);
+    _batt_keep_scan_m_batt_lang__manifest_BuildConfig(arena, plan, map, val.build);
+    _batt_keep_scan_slice_m_batt_lang__manifest_OsBuildEntry(arena, plan, map, val.build_os);
 }
 
-static batt_slice_m_batt_lang__manifest_DepEntry _batt_keep_slice_m_batt_lang__manifest_DepEntry(batt_arena *arena, batt_keep_map *map, batt_slice_m_batt_lang__manifest_DepEntry val) {
-    if (!batt_arena_in_active_lane(arena, val)) { return val; }
-    void *existing_hdr = batt_keep_map_get(map, val, 0);
-    if (existing_hdr != nullptr) { return (batt_slice_m_batt_lang__manifest_DepEntry)existing_hdr; }
-    batt_slice_hdr_m_batt_lang__manifest_DepEntry *nh = BATT_ARENA_KEEP_NEW(arena, batt_slice_hdr_m_batt_lang__manifest_DepEntry);
-    batt_keep_map_put(arena, map, val, 0, nh);
-    if (val->cap == 0 || val->ptr == nullptr) {
-        *nh = (batt_slice_hdr_m_batt_lang__manifest_DepEntry){ .ptr = nullptr, .len = 0, .cap = 0 };
-        return nh;
-    }
-    if (!batt_arena_in_active_lane(arena, val->ptr)) {
-        *nh = (batt_slice_hdr_m_batt_lang__manifest_DepEntry){ .ptr = val->ptr, .len = val->len, .cap = val->cap };
-        return nh;
-    }
-    const batt_slice_span *sp = batt_arena_find_slice_span(arena, val->ptr);
-    const batt_m_batt_lang__manifest_DepEntry *base = val->ptr;
-    size_t full_cap = val->cap;
-    size_t off = 0;
-    if (sp != nullptr) {
-        base = (const batt_m_batt_lang__manifest_DepEntry *)sp->base;
-        full_cap = sp->size / sizeof(batt_m_batt_lang__manifest_DepEntry);
-        off = (size_t)(val->ptr - base);
-    }
-    void *existing = batt_keep_map_get(map, base, full_cap);
-    batt_m_batt_lang__manifest_DepEntry *p = nullptr;
-    if (existing != nullptr) {
-        p = (batt_m_batt_lang__manifest_DepEntry *)existing;
-    } else {
-        size_t bytes = full_cap * sizeof(batt_m_batt_lang__manifest_DepEntry);
-        p = (batt_m_batt_lang__manifest_DepEntry *)batt_arena_keep_alloc(arena, bytes, alignof(batt_m_batt_lang__manifest_DepEntry));
-        memset(p, 0, bytes);
-        batt_arena_record_keep_slice_span(arena, p, bytes);
-        batt_keep_map_put(arena, map, base, full_cap, p);
-    }
-    for (size_t i = 0; i < val->len; i++) {
-        p[off + i] = _batt_keep_m_batt_lang__manifest_DepEntry(arena, map, val->ptr[i]);
-    }
-    *nh = (batt_slice_hdr_m_batt_lang__manifest_DepEntry){ .ptr = p + off, .len = val->len, .cap = val->cap };
-    return nh;
-}
-
-static batt_m_batt_lang__manifest_DepEntry _batt_keep_m_batt_lang__manifest_DepEntry(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_DepEntry val) {
-    return (batt_m_batt_lang__manifest_DepEntry){
-        .name = _batt_keep_text(arena, map, val.name),
-        .path = _batt_keep_text(arena, map, val.path),
-    };
-}
-
-static batt_m_batt_lang__manifest_BuildConfig _batt_keep_m_batt_lang__manifest_BuildConfig(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_BuildConfig val) {
-    return (batt_m_batt_lang__manifest_BuildConfig){
-        .pkg_config = _batt_keep_slice_text(arena, map, val.pkg_config),
-        .cflags = _batt_keep_slice_text(arena, map, val.cflags),
-        .ldflags = _batt_keep_slice_text(arena, map, val.ldflags),
-    };
-}
-
-static batt_slice_m_batt_lang__manifest_OsBuildEntry _batt_keep_slice_m_batt_lang__manifest_OsBuildEntry(batt_arena *arena, batt_keep_map *map, batt_slice_m_batt_lang__manifest_OsBuildEntry val) {
-    if (!batt_arena_in_active_lane(arena, val)) { return val; }
-    void *existing_hdr = batt_keep_map_get(map, val, 0);
-    if (existing_hdr != nullptr) { return (batt_slice_m_batt_lang__manifest_OsBuildEntry)existing_hdr; }
-    batt_slice_hdr_m_batt_lang__manifest_OsBuildEntry *nh = BATT_ARENA_KEEP_NEW(arena, batt_slice_hdr_m_batt_lang__manifest_OsBuildEntry);
-    batt_keep_map_put(arena, map, val, 0, nh);
-    if (val->cap == 0 || val->ptr == nullptr) {
-        *nh = (batt_slice_hdr_m_batt_lang__manifest_OsBuildEntry){ .ptr = nullptr, .len = 0, .cap = 0 };
-        return nh;
-    }
-    if (!batt_arena_in_active_lane(arena, val->ptr)) {
-        *nh = (batt_slice_hdr_m_batt_lang__manifest_OsBuildEntry){ .ptr = val->ptr, .len = val->len, .cap = val->cap };
-        return nh;
-    }
-    const batt_slice_span *sp = batt_arena_find_slice_span(arena, val->ptr);
-    const batt_m_batt_lang__manifest_OsBuildEntry *base = val->ptr;
-    size_t full_cap = val->cap;
-    size_t off = 0;
-    if (sp != nullptr) {
-        base = (const batt_m_batt_lang__manifest_OsBuildEntry *)sp->base;
-        full_cap = sp->size / sizeof(batt_m_batt_lang__manifest_OsBuildEntry);
-        off = (size_t)(val->ptr - base);
-    }
-    void *existing = batt_keep_map_get(map, base, full_cap);
-    batt_m_batt_lang__manifest_OsBuildEntry *p = nullptr;
-    if (existing != nullptr) {
-        p = (batt_m_batt_lang__manifest_OsBuildEntry *)existing;
-    } else {
-        size_t bytes = full_cap * sizeof(batt_m_batt_lang__manifest_OsBuildEntry);
-        p = (batt_m_batt_lang__manifest_OsBuildEntry *)batt_arena_keep_alloc(arena, bytes, alignof(batt_m_batt_lang__manifest_OsBuildEntry));
-        memset(p, 0, bytes);
-        batt_arena_record_keep_slice_span(arena, p, bytes);
-        batt_keep_map_put(arena, map, base, full_cap, p);
-    }
-    for (size_t i = 0; i < val->len; i++) {
-        p[off + i] = _batt_keep_m_batt_lang__manifest_OsBuildEntry(arena, map, val->ptr[i]);
-    }
-    *nh = (batt_slice_hdr_m_batt_lang__manifest_OsBuildEntry){ .ptr = p + off, .len = val->len, .cap = val->cap };
-    return nh;
-}
-
-static batt_m_batt_lang__manifest_OsBuildEntry _batt_keep_m_batt_lang__manifest_OsBuildEntry(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_OsBuildEntry val) {
-    return (batt_m_batt_lang__manifest_OsBuildEntry){
-        .os_name = _batt_keep_text(arena, map, val.os_name),
-        .config = _batt_keep_m_batt_lang__manifest_BuildConfig(arena, map, val.config),
-    };
-}
-
-static bool _batt_keep_bool(batt_arena *, batt_keep_map *, bool val) {
+static batt_m_batt_lang__manifest_Manifest _batt_keep_m_batt_lang__manifest_Manifest(const batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_Manifest val) {
+    val.dir = batt_keep_text(plan, val.dir);
+    val.name = batt_keep_text(plan, val.name);
+    val.version = batt_keep_text(plan, val.version);
+    val.entry_file = batt_keep_text(plan, val.entry_file);
+    val.platform_name = batt_keep_text(plan, val.platform_name);
+    val.def_file = batt_keep_text(plan, val.def_file);
+    val.impl_files = _batt_keep_slice_text(plan, map, val.impl_files);
+    val.mock_files = _batt_keep_slice_text(plan, map, val.mock_files);
+    val.deps = _batt_keep_slice_m_batt_lang__manifest_DepEntry(plan, map, val.deps);
+    val.build = _batt_keep_m_batt_lang__manifest_BuildConfig(plan, map, val.build);
+    val.build_os = _batt_keep_slice_m_batt_lang__manifest_OsBuildEntry(plan, map, val.build_os);
     return val;
 }
 
-static batt_slice_m_batt_lang__manifest_Manifest _batt_keep_slice_m_batt_lang__manifest_Manifest(batt_arena *arena, batt_keep_map *map, batt_slice_m_batt_lang__manifest_Manifest val) {
-    if (!batt_arena_in_active_lane(arena, val)) { return val; }
-    void *existing_hdr = batt_keep_map_get(map, val, 0);
-    if (existing_hdr != nullptr) { return (batt_slice_m_batt_lang__manifest_Manifest)existing_hdr; }
-    batt_slice_hdr_m_batt_lang__manifest_Manifest *nh = BATT_ARENA_KEEP_NEW(arena, batt_slice_hdr_m_batt_lang__manifest_Manifest);
-    batt_keep_map_put(arena, map, val, 0, nh);
-    if (val->cap == 0 || val->ptr == nullptr) {
-        *nh = (batt_slice_hdr_m_batt_lang__manifest_Manifest){ .ptr = nullptr, .len = 0, .cap = 0 };
-        return nh;
-    }
-    if (!batt_arena_in_active_lane(arena, val->ptr)) {
-        *nh = (batt_slice_hdr_m_batt_lang__manifest_Manifest){ .ptr = val->ptr, .len = val->len, .cap = val->cap };
-        return nh;
-    }
-    const batt_slice_span *sp = batt_arena_find_slice_span(arena, val->ptr);
-    const batt_m_batt_lang__manifest_Manifest *base = val->ptr;
-    size_t full_cap = val->cap;
-    size_t off = 0;
-    if (sp != nullptr) {
-        base = (const batt_m_batt_lang__manifest_Manifest *)sp->base;
-        full_cap = sp->size / sizeof(batt_m_batt_lang__manifest_Manifest);
-        off = (size_t)(val->ptr - base);
-    }
-    void *existing = batt_keep_map_get(map, base, full_cap);
-    batt_m_batt_lang__manifest_Manifest *p = nullptr;
-    if (existing != nullptr) {
-        p = (batt_m_batt_lang__manifest_Manifest *)existing;
-    } else {
-        size_t bytes = full_cap * sizeof(batt_m_batt_lang__manifest_Manifest);
-        p = (batt_m_batt_lang__manifest_Manifest *)batt_arena_keep_alloc(arena, bytes, alignof(batt_m_batt_lang__manifest_Manifest));
-        memset(p, 0, bytes);
-        batt_arena_record_keep_slice_span(arena, p, bytes);
-        batt_keep_map_put(arena, map, base, full_cap, p);
-    }
+static void _batt_keep_scan_slice_text(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_slice_text val) {
+    if (!batt_arena_in_active_lane(arena, val)) { return; }
+    if (!batt_keep_scan_once(arena, map, val, 0)) { return; }
+    batt_keep_note(arena, plan, val, sizeof(batt_slice_hdr_text), alignof(batt_slice_hdr_text));
+    if (val->cap == 0 || !batt_arena_in_active_lane(arena, val->ptr)) { return; }
+    batt_keep_note(arena, plan, val->ptr, val->cap * sizeof(batt_text), alignof(batt_text));
+    if (!batt_keep_scan_once(arena, map, val->ptr, batt_keep_elems_tag(3, val->len))) { return; }
     for (size_t i = 0; i < val->len; i++) {
-        p[off + i] = _batt_keep_m_batt_lang__manifest_Manifest(arena, map, val->ptr[i]);
+        batt_keep_note_text(arena, plan, val->ptr[i]);
     }
-    *nh = (batt_slice_hdr_m_batt_lang__manifest_Manifest){ .ptr = p + off, .len = val->len, .cap = val->cap };
-    return nh;
+}
+
+static batt_slice_text _batt_keep_slice_text(const batt_keep_plan *plan, batt_keep_map *map, batt_slice_text val) {
+    batt_slice_hdr_text *h = (batt_slice_hdr_text *)batt_keep_addr(plan, val);
+    if (h == nullptr) { return val; }
+    if (!batt_keep_write_once(map, val, 0)) { return h; }
+    if (val->cap == 0) {
+        *h = (batt_slice_hdr_text){ .ptr = nullptr, .len = 0, .cap = 0 };
+        return h;
+    }
+    batt_text *p = (batt_text *)batt_keep_addr(plan, val->ptr);
+    *h = (batt_slice_hdr_text){ .ptr = p == nullptr ? val->ptr : p, .len = val->len, .cap = val->cap };
+    if (p == nullptr || !batt_keep_write_once(map, val->ptr, batt_keep_elems_tag(3, val->len))) { return h; }
+    for (size_t i = 0; i < val->len; i++) {
+        p[i] = batt_keep_text(plan, val->ptr[i]);
+    }
+    return h;
+}
+
+static void _batt_keep_scan_slice_m_batt_lang__manifest_DepEntry(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_slice_m_batt_lang__manifest_DepEntry val) {
+    if (!batt_arena_in_active_lane(arena, val)) { return; }
+    if (!batt_keep_scan_once(arena, map, val, 0)) { return; }
+    batt_keep_note(arena, plan, val, sizeof(batt_slice_hdr_m_batt_lang__manifest_DepEntry), alignof(batt_slice_hdr_m_batt_lang__manifest_DepEntry));
+    if (val->cap == 0 || !batt_arena_in_active_lane(arena, val->ptr)) { return; }
+    batt_keep_note(arena, plan, val->ptr, val->cap * sizeof(batt_m_batt_lang__manifest_DepEntry), alignof(batt_m_batt_lang__manifest_DepEntry));
+    if (!batt_keep_scan_once(arena, map, val->ptr, batt_keep_elems_tag(102, val->len))) { return; }
+    for (size_t i = 0; i < val->len; i++) {
+        _batt_keep_scan_m_batt_lang__manifest_DepEntry(arena, plan, map, val->ptr[i]);
+    }
+}
+
+static batt_slice_m_batt_lang__manifest_DepEntry _batt_keep_slice_m_batt_lang__manifest_DepEntry(const batt_keep_plan *plan, batt_keep_map *map, batt_slice_m_batt_lang__manifest_DepEntry val) {
+    batt_slice_hdr_m_batt_lang__manifest_DepEntry *h = (batt_slice_hdr_m_batt_lang__manifest_DepEntry *)batt_keep_addr(plan, val);
+    if (h == nullptr) { return val; }
+    if (!batt_keep_write_once(map, val, 0)) { return h; }
+    if (val->cap == 0) {
+        *h = (batt_slice_hdr_m_batt_lang__manifest_DepEntry){ .ptr = nullptr, .len = 0, .cap = 0 };
+        return h;
+    }
+    batt_m_batt_lang__manifest_DepEntry *p = (batt_m_batt_lang__manifest_DepEntry *)batt_keep_addr(plan, val->ptr);
+    *h = (batt_slice_hdr_m_batt_lang__manifest_DepEntry){ .ptr = p == nullptr ? val->ptr : p, .len = val->len, .cap = val->cap };
+    if (p == nullptr || !batt_keep_write_once(map, val->ptr, batt_keep_elems_tag(102, val->len))) { return h; }
+    for (size_t i = 0; i < val->len; i++) {
+        p[i] = _batt_keep_m_batt_lang__manifest_DepEntry(plan, map, val->ptr[i]);
+    }
+    return h;
+}
+
+static void _batt_keep_scan_m_batt_lang__manifest_DepEntry(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *, batt_m_batt_lang__manifest_DepEntry val) {
+    batt_keep_note_text(arena, plan, val.name);
+    batt_keep_note_text(arena, plan, val.path);
+}
+
+static batt_m_batt_lang__manifest_DepEntry _batt_keep_m_batt_lang__manifest_DepEntry(const batt_keep_plan *plan, batt_keep_map *, batt_m_batt_lang__manifest_DepEntry val) {
+    val.name = batt_keep_text(plan, val.name);
+    val.path = batt_keep_text(plan, val.path);
+    return val;
+}
+
+static void _batt_keep_scan_m_batt_lang__manifest_BuildConfig(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_BuildConfig val) {
+    _batt_keep_scan_slice_text(arena, plan, map, val.pkg_config);
+    _batt_keep_scan_slice_text(arena, plan, map, val.cflags);
+    _batt_keep_scan_slice_text(arena, plan, map, val.ldflags);
+}
+
+static batt_m_batt_lang__manifest_BuildConfig _batt_keep_m_batt_lang__manifest_BuildConfig(const batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_BuildConfig val) {
+    val.pkg_config = _batt_keep_slice_text(plan, map, val.pkg_config);
+    val.cflags = _batt_keep_slice_text(plan, map, val.cflags);
+    val.ldflags = _batt_keep_slice_text(plan, map, val.ldflags);
+    return val;
+}
+
+static void _batt_keep_scan_slice_m_batt_lang__manifest_OsBuildEntry(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_slice_m_batt_lang__manifest_OsBuildEntry val) {
+    if (!batt_arena_in_active_lane(arena, val)) { return; }
+    if (!batt_keep_scan_once(arena, map, val, 0)) { return; }
+    batt_keep_note(arena, plan, val, sizeof(batt_slice_hdr_m_batt_lang__manifest_OsBuildEntry), alignof(batt_slice_hdr_m_batt_lang__manifest_OsBuildEntry));
+    if (val->cap == 0 || !batt_arena_in_active_lane(arena, val->ptr)) { return; }
+    batt_keep_note(arena, plan, val->ptr, val->cap * sizeof(batt_m_batt_lang__manifest_OsBuildEntry), alignof(batt_m_batt_lang__manifest_OsBuildEntry));
+    if (!batt_keep_scan_once(arena, map, val->ptr, batt_keep_elems_tag(104, val->len))) { return; }
+    for (size_t i = 0; i < val->len; i++) {
+        _batt_keep_scan_m_batt_lang__manifest_OsBuildEntry(arena, plan, map, val->ptr[i]);
+    }
+}
+
+static batt_slice_m_batt_lang__manifest_OsBuildEntry _batt_keep_slice_m_batt_lang__manifest_OsBuildEntry(const batt_keep_plan *plan, batt_keep_map *map, batt_slice_m_batt_lang__manifest_OsBuildEntry val) {
+    batt_slice_hdr_m_batt_lang__manifest_OsBuildEntry *h = (batt_slice_hdr_m_batt_lang__manifest_OsBuildEntry *)batt_keep_addr(plan, val);
+    if (h == nullptr) { return val; }
+    if (!batt_keep_write_once(map, val, 0)) { return h; }
+    if (val->cap == 0) {
+        *h = (batt_slice_hdr_m_batt_lang__manifest_OsBuildEntry){ .ptr = nullptr, .len = 0, .cap = 0 };
+        return h;
+    }
+    batt_m_batt_lang__manifest_OsBuildEntry *p = (batt_m_batt_lang__manifest_OsBuildEntry *)batt_keep_addr(plan, val->ptr);
+    *h = (batt_slice_hdr_m_batt_lang__manifest_OsBuildEntry){ .ptr = p == nullptr ? val->ptr : p, .len = val->len, .cap = val->cap };
+    if (p == nullptr || !batt_keep_write_once(map, val->ptr, batt_keep_elems_tag(104, val->len))) { return h; }
+    for (size_t i = 0; i < val->len; i++) {
+        p[i] = _batt_keep_m_batt_lang__manifest_OsBuildEntry(plan, map, val->ptr[i]);
+    }
+    return h;
+}
+
+static void _batt_keep_scan_m_batt_lang__manifest_OsBuildEntry(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_OsBuildEntry val) {
+    batt_keep_note_text(arena, plan, val.os_name);
+    _batt_keep_scan_m_batt_lang__manifest_BuildConfig(arena, plan, map, val.config);
+}
+
+static batt_m_batt_lang__manifest_OsBuildEntry _batt_keep_m_batt_lang__manifest_OsBuildEntry(const batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_OsBuildEntry val) {
+    val.os_name = batt_keep_text(plan, val.os_name);
+    val.config = _batt_keep_m_batt_lang__manifest_BuildConfig(plan, map, val.config);
+    return val;
+}
+
+static void _batt_keep_scan_slice_m_batt_lang__manifest_Manifest(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_slice_m_batt_lang__manifest_Manifest val) {
+    if (!batt_arena_in_active_lane(arena, val)) { return; }
+    if (!batt_keep_scan_once(arena, map, val, 0)) { return; }
+    batt_keep_note(arena, plan, val, sizeof(batt_slice_hdr_m_batt_lang__manifest_Manifest), alignof(batt_slice_hdr_m_batt_lang__manifest_Manifest));
+    if (val->cap == 0 || !batt_arena_in_active_lane(arena, val->ptr)) { return; }
+    batt_keep_note(arena, plan, val->ptr, val->cap * sizeof(batt_m_batt_lang__manifest_Manifest), alignof(batt_m_batt_lang__manifest_Manifest));
+    if (!batt_keep_scan_once(arena, map, val->ptr, batt_keep_elems_tag(105, val->len))) { return; }
+    for (size_t i = 0; i < val->len; i++) {
+        _batt_keep_scan_m_batt_lang__manifest_Manifest(arena, plan, map, val->ptr[i]);
+    }
+}
+
+static batt_slice_m_batt_lang__manifest_Manifest _batt_keep_slice_m_batt_lang__manifest_Manifest(const batt_keep_plan *plan, batt_keep_map *map, batt_slice_m_batt_lang__manifest_Manifest val) {
+    batt_slice_hdr_m_batt_lang__manifest_Manifest *h = (batt_slice_hdr_m_batt_lang__manifest_Manifest *)batt_keep_addr(plan, val);
+    if (h == nullptr) { return val; }
+    if (!batt_keep_write_once(map, val, 0)) { return h; }
+    if (val->cap == 0) {
+        *h = (batt_slice_hdr_m_batt_lang__manifest_Manifest){ .ptr = nullptr, .len = 0, .cap = 0 };
+        return h;
+    }
+    batt_m_batt_lang__manifest_Manifest *p = (batt_m_batt_lang__manifest_Manifest *)batt_keep_addr(plan, val->ptr);
+    *h = (batt_slice_hdr_m_batt_lang__manifest_Manifest){ .ptr = p == nullptr ? val->ptr : p, .len = val->len, .cap = val->cap };
+    if (p == nullptr || !batt_keep_write_once(map, val->ptr, batt_keep_elems_tag(105, val->len))) { return h; }
+    for (size_t i = 0; i < val->len; i++) {
+        p[i] = _batt_keep_m_batt_lang__manifest_Manifest(plan, map, val->ptr[i]);
+    }
+    return h;
 }
 
 batt_m_batt_lang__manifest_Manifest batt_m_batt_lang__manifest_PackageGraph_root(batt_arena *, const batt_m_batt_lang__manifest_PackageGraph *self) {
@@ -644,7 +619,7 @@ batt_m_batt_lang__manifest_BuildConfig batt_m_batt_lang__manifest_effective_buil
 
 batt_slice_text batt_m_batt_lang__manifest_split_fields(batt_arena *arena, batt_text s) {
     int64_t n = batt_text_len(s);
-    batt_m_util__list__T_text_List items = batt_m_util__list__T_text_make(arena);
+    batt_m_util__chunk_chain__T_text_ChunkChain items = batt_m_util__chunk_chain__T_text_make(arena);
     int64_t i = INT64_C(0);
     while (i < n) {
         while ((i < n) && ((((batt_text_byte(s, i) == (uint8_t)32) || (batt_text_byte(s, i) == (uint8_t)9)) || (batt_text_byte(s, i) == (uint8_t)13)) || (batt_text_byte(s, i) == (uint8_t)10))) {
@@ -657,9 +632,9 @@ batt_slice_text batt_m_batt_lang__manifest_split_fields(batt_arena *arena, batt_
         while (((((i < n) && (batt_text_byte(s, i) != (uint8_t)32)) && (batt_text_byte(s, i) != (uint8_t)9)) && (batt_text_byte(s, i) != (uint8_t)13)) && (batt_text_byte(s, i) != (uint8_t)10)) {
             i = batt_add_i64(i, INT64_C(1));
         }
-        batt_m_util__list__T_text_List_push(arena, &items, batt_text_sub(s, start, true, i));
+        batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &items, batt_text_sub(s, start, true, i));
     }
-    return batt_m_util__list__T_text_List_slice(arena, &items);
+    return batt_m_util__chunk_chain__T_text_ChunkChain_to_slice(arena, &items);
 }
 
 batt_slice_text batt_m_batt_lang__manifest_concat_text_slices(batt_arena *arena, batt_slice_text a, batt_slice_text b) {
@@ -758,22 +733,27 @@ static batt_opt_i64 batt_m_batt_lang__manifest_fn_find_pkg_idx(batt_arena *arena
     return (batt_opt_i64){ .ok = false };
 }
 
-const batt_m_batt_lang__manifest_PackageGraph *batt_keep_ro_batt_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_map *map, const batt_m_batt_lang__manifest_PackageGraph *val) {
-    if (!batt_arena_in_active_lane(arena, val)) { return val; }
-    const void *existing = batt_keep_map_get(map, val, batt_keep_ptr_tag(108));
-    if (existing != nullptr) { return (const batt_m_batt_lang__manifest_PackageGraph *)existing; }
-    batt_m_batt_lang__manifest_PackageGraph *p = BATT_ARENA_KEEP_NEW(arena, batt_m_batt_lang__manifest_PackageGraph);
-    batt_keep_map_put(arena, map, val, batt_keep_ptr_tag(108), p);
-    *p = _batt_keep_m_batt_lang__manifest_PackageGraph(arena, map, *val);
+void batt_keep_scan_ro_batt_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, const batt_m_batt_lang__manifest_PackageGraph *val) {
+    if (!batt_arena_in_active_lane(arena, val)) { return; }
+    if (!batt_keep_scan_once(arena, map, val, batt_keep_ptr_tag(106))) { return; }
+    batt_keep_note(arena, plan, val, sizeof(batt_m_batt_lang__manifest_PackageGraph), alignof(batt_m_batt_lang__manifest_PackageGraph));
+    _batt_keep_scan_m_batt_lang__manifest_PackageGraph(arena, plan, map, *val);
+}
+
+void batt_keep_scan_mut_batt_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph *val) {
+    batt_keep_scan_ro_batt_m_batt_lang__manifest_PackageGraph(arena, plan, map, val);
+}
+
+const batt_m_batt_lang__manifest_PackageGraph *batt_keep_ro_batt_m_batt_lang__manifest_PackageGraph(const batt_keep_plan *plan, batt_keep_map *map, const batt_m_batt_lang__manifest_PackageGraph *val) {
+    batt_m_batt_lang__manifest_PackageGraph *p = (batt_m_batt_lang__manifest_PackageGraph *)batt_keep_addr(plan, val);
+    if (p == nullptr) { return val; }
+    if (batt_keep_write_once(map, val, batt_keep_ptr_tag(106))) { *p = _batt_keep_m_batt_lang__manifest_PackageGraph(plan, map, *val); }
     return p;
 }
 
-batt_m_batt_lang__manifest_PackageGraph *batt_keep_mut_batt_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph *val) {
-    if (!batt_arena_in_active_lane(arena, val)) { return val; }
-    void *existing = batt_keep_map_get(map, val, batt_keep_ptr_tag(108));
-    if (existing != nullptr) { return (batt_m_batt_lang__manifest_PackageGraph *)existing; }
-    batt_m_batt_lang__manifest_PackageGraph *p = BATT_ARENA_KEEP_NEW(arena, batt_m_batt_lang__manifest_PackageGraph);
-    batt_keep_map_put(arena, map, val, batt_keep_ptr_tag(108), p);
-    *p = _batt_keep_m_batt_lang__manifest_PackageGraph(arena, map, *val);
+batt_m_batt_lang__manifest_PackageGraph *batt_keep_mut_batt_m_batt_lang__manifest_PackageGraph(const batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph *val) {
+    batt_m_batt_lang__manifest_PackageGraph *p = (batt_m_batt_lang__manifest_PackageGraph *)batt_keep_addr(plan, val);
+    if (p == nullptr) { return val; }
+    if (batt_keep_write_once(map, val, batt_keep_ptr_tag(106))) { *p = _batt_keep_m_batt_lang__manifest_PackageGraph(plan, map, *val); }
     return p;
 }

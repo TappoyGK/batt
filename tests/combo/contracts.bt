@@ -1,0 +1,335 @@
+use cases
+use util.chunk_chain(T = cases.Case) as case_list
+
+struct Expr {
+    label: text,
+    // Uses 'n: i64' and 's: text' ('$N' and '$S'). True for n > 0 and s = "abc".
+    code: text,
+    error: text,
+}
+
+fn exprs() -> Expr[] {
+    let all: mut Expr[] = new [; 18]
+    all.#push(Expr { label: "compare", code: "$N > 0", error: "" })
+    all.#push(Expr { label: "arithmetic", code: "$N * 2 - 1 > 0 && !($N == 0)", error: "" })
+    all.#push(Expr { label: "function", code: "positive($N)", error: "" })
+    all.#push(Expr { label: "method", code: "Cell { v: $N }.positive()", error: "" })
+    all.#push(Expr { label: "or_none", code: "(half($N) or 1) > 0", error: "" })
+    all.#push(Expr { label: "field", code: "Cell { v: $N }.v > 0", error: "" })
+    all.#push(Expr { label: "enum_value", code: "Color.Red == Color.Red && $N > 0", error: "" })
+    all.#push(Expr { label: "to_text", code: "$N.to_text().len() > 0 && $N > 0", error: "" })
+    all.#push(Expr { label: "embed", code: "(embed \"data.txt\" as text).len() > 0 && $N > 0", error: "" })
+    all.#push(Expr { label: "effect_call", code: "cli~>arg_count() >= 0 && $N > 0", error: "contract" })
+    all.#push(Expr { label: "effect_function", code: "count(cli;) >= 0 && $N > 0", error: "contract" })
+    all.#push(Expr { label: "hash_call", code: "bump(#new 1) > 0 && $N > 0", error: "contract" })
+    all.#push(Expr { label: "updating_method", code: "new_cell()->#next() > 0 && $N > 0", error: "contract" })
+    all.#push(Expr { label: "new", code: "*(new 1) > 0 && $N > 0", error: "contract" })
+    all.#push(Expr { label: "sub_slice", code: "Bytes { all: embed \"data.txt\" as u8[] }.all[0:1].len() == 1 && $N > 0", error: "slice sub-slicing is not allowed inside a contract" })
+    all.#push(Expr { label: "interpolation", code: "\"\#{$N}\".len() > 0 && $N > 0", error: "contract" })
+    all.#push(Expr { label: "anonymous_function", code: "(fn(x: i64) -> bool { return x > 0 })($N)", error: "contract" })
+    all.#push(Expr { label: "not_bool", code: "$N", error: "bool" })
+    return all
+}
+
+fn text_exprs() -> Expr[] {
+    let all: mut Expr[] = new [; 7]
+    all.#push(Expr { label: "text_eq", code: "$S.eq(\"abc\")", error: "" })
+    all.#push(Expr { label: "text_byte", code: "$S.len() > 0 && $S.byte(0) == 'a'", error: "" })
+    all.#push(Expr { label: "text_starts_with", code: "$S.starts_with(\"ab\")", error: "" })
+    all.#push(Expr { label: "text_ends_with", code: "$S.ends_with(\"bc\")", error: "" })
+    all.#push(Expr { label: "text_contains", code: "$S.contains(\"b\")", error: "" })
+    all.#push(Expr { label: "text_index_of", code: "($S.index_of(\"b\") or 0) == 1", error: "" })
+    all.#push(Expr { label: "text_sub", code: "$S.len() > 1 && $S[0:1].eq(\"a\")", error: "" })
+    return all
+}
+
+fn decls() -> text {
+    return '''
+        struct Cell { v: i64 }
+        struct Bytes { all: u8[] }
+        enum Color { Red = 1, Green = 2 }
+        fn positive(n: i64) -> bool { return n > 0 }
+        fn Cell.positive() -> bool { return self->v > 0 }
+        fn Cell.#next() -> i64 {
+            self->v = self->v + 1
+            return self->v
+        }
+        fn new_cell() -> mut Cell* { return new Cell { v: 1 } }
+        fn half(n: i64) -> i64 or none {
+            if n % 2 == 1 { return none }
+            return n / 2
+        }
+        fn bump(#p: mut i64*) -> i64 {
+            *p = *p + 1
+            return *p
+        }
+        fn count(cli: cli.Cli;) -> i64 { return cli~>arg_count() }
+
+        '''
+}
+
+struct Clause {
+    label: text,
+    decl: text,
+    message: text,
+    n: text,
+    s: text,
+}
+
+fn clauses() -> Clause[] {
+    let all: mut Clause[] = new [; 3]
+    all.#push(Clause { label: "requires", decl: "fn f(cli: cli.Cli; n: $T) -> $T\n    requires $C\n{\n    let _ = cli~>arg_count()\n    return n\n}\n", message: "requires failed", n: "n", s: "n" })
+    all.#push(Clause { label: "ensures", decl: "fn f(cli: cli.Cli; n: $T) -> $T\n    ensures $C\n{\n    let _ = cli~>arg_count()\n    return n\n}\n", message: "ensures failed", n: "result", s: "result" })
+    all.#push(Clause { label: "where", decl: "type R = $T where $C\nfn f(cli: cli.Cli; n: $T) -> $T {\n    let _ = cli~>arg_count()\n    let r: R = n\n    return r\n}\n", message: "refinement failed", n: "self", s: "self" })
+    return all
+}
+
+fn add_one(repo: cases.Repo, #out: mut case_list.ChunkChain*, c: Clause, e: Expr, typ: text, good: text, bad: text) {
+    let cond: text = cases.fill(cases.fill(e.code, "$N", c.n), "$S", c.s)
+    let clause: text = cases.fill(cases.fill(c.decl, "$T", typ), "$C", cond)
+    let main: text = "platform sys\n#{decls()}#{clause}\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    let mut n: #{typ} = #{good}\n    if cli~>arg_count() > 0 { n = #{bad} }\n    cli~>println(f(cli; n).to_text())\n    return 0\n}\n"
+    let files: cases.File[] = repo.app(new [cases.File { path: "main.p.bt", content: main }, cases.File { path: "data.txt", content: "data" }])
+    let name: text = "combo:contracts:#{c.label}:#{e.label}"
+    if e.error.is_empty() {
+        out->#push(cases.prints_or_traps(name, files, without_quotes(good), c.message))
+    } else {
+        let mut message: text = e.error
+        if c.label.eq("where") && e.label.eq("effect_call") {
+            // It has no parameters, so an effect has no name there.
+            message = "undefined variable"
+        }
+        out->#push(cases.rejected(name, files, message))
+    }
+}
+
+fn without_quotes(value: text) -> text {
+    if value.starts_with("\"") {
+        return value[1:value.len() - 1]
+    }
+    return value
+}
+
+// A function with a contract, passed as a value inside a contract: its contract is
+// checked too. "契約" and "関数値": both are allowed in all of these places.
+fn add_function_values(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    let shape: text = "fnshape F(n: i64) -> bool\n"
+    let ok: text = "fn ok(n: i64) -> bool\n    requires n > -9\n"
+    let ok_body: text = "{ return n > 0 }\n"
+    let ap: text = "fn ap(g: F, n: i64) -> bool"
+    let ap_body: text = " { return g(n) }\n"
+    let helpers: text = "#{shape}#{ok}#{ok_body}#{ap}#{ap_body}"
+    let run: text = "let mut n: i64 = 5\n    if bad { n = -10 }\n    return $F(n).to_text()"
+    let body: text = " { return n }\n"
+
+    for c in new ["fn f(n: i64) -> i64\n    requires ap(ok, n)\n", "fn f(n: i64) -> i64\n    ensures ap(ok, result)\n", "type R = i64 where ap(ok, self)\nfn f(n: R) -> i64"] {
+        let mut label: text = "where"
+        if c.contains("requires") { label = "requires" } else if c.contains("ensures") { label = "ensures" }
+        let name: text = "combo:contracts:function_value:#{label}"
+        out->#push(cases.prints_or_traps("#{name}:main", repo.program("#{helpers}#{c}#{body}", cases.fill(run, "$F", "f")), "5", "requires failed: ok"))
+
+        let mut typ: text = "i64"
+        if label.eq("where") { typ = "R" }
+        let header: cases.File = cases.File { path: "m.h.bt", content: "#{shape}#{ok}#{ap}\n#{c}\n" }
+        // The source file has one for the same function
+        let source: cases.File = cases.File { path: "m.bt", content: "impl fn ok(n: i64) -> bool #{ok_body}impl #{ap}#{ap_body}impl fn f(n: #{typ}) -> i64 {\n    let _: bool = ap(ok, 1)\n    return n\n}\n" }
+        out->#push(cases.prints_or_traps("#{name}:header", with_files(repo.program("use m\n", cases.fill(run, "$F", "m.f")), new [header, source]), "5", "requires failed: ok"))
+
+        let plain: cases.File = cases.File { path: "m.h.bt", content: "fn g(n: i64) -> i64\n" }
+        let private: cases.File = cases.File { path: "m.bt", content: "#{helpers}#{c}#{body}impl fn g(n: i64) -> i64 { return f(n) }\n" }
+        out->#push(cases.prints_or_traps("#{name}:private", with_files(repo.program("use m\n", cases.fill(run, "$F", "m.g")), new [plain, private]), "5", "requires failed: ok"))
+    }
+
+    // Two headers and the main file, each with one for the same function
+    let m: cases.File = cases.File { path: "m.h.bt", content: "#{shape}#{ok}#{ap}\nfn f(n: i64) -> i64\n    requires ap(ok, n)\n" }
+    let m_impl: cases.File = cases.File { path: "m.bt", content: "impl fn ok(n: i64) -> bool #{ok_body}impl #{ap}#{ap_body}impl fn f(n: i64) -> i64#{body}" }
+    let k: cases.File = cases.File { path: "k.h.bt", content: "use m\nfn f(n: i64) -> i64\n    requires m.ap(m.ok, n)\n" }
+    let k_impl: cases.File = cases.File { path: "k.bt", content: "use m\nimpl fn f(n: i64) -> i64 { return m.f(n) }\n" }
+    let decls: text = "use m\nuse k\nfn f(n: i64) -> i64\n    requires m.ap(m.ok, n)\n{\n    return k.f(m.f(n))\n}\n"
+    out->#push(cases.prints_or_traps("combo:contracts:function_value:requires:many_files", with_files(repo.program(decls, cases.fill(run, "$F", "f")), new [m, m_impl, k, k_impl]), "5", "requires failed: ok"))
+}
+
+// "対応する定義…に書くと、宣言と同じ条件であってもコンパイル時エラーである"
+fn add_on_definitions(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    for clause in new ["requires n > 0", "ensures result > 0"] {
+        let kind: text = clause[0:clause.index_of(" ") or 0]
+        let error: text = "'#{kind}' cannot be written on the 'impl' side: write it"
+        for def in new ["impl fn f(n: i64) -> i64", "impl arena fn f(n: i64) -> i64", "impl fn X.f(n: i64) -> i64"] {
+            let mut label: text = "function"
+            if def.contains("arena") { label = "arena" } else if def.contains("X.") { label = "method" }
+            let decl: text = "fn #{def[(def.index_of("fn ") or 0) + 3:]}"
+            for in_header in new ["", "    #{clause}\n"] {
+                let mut also: text = "only_there"
+                if !in_header.is_empty() { also = "in_header_too" }
+                let header: cases.File = cases.File { path: "m.h.bt", content: "struct X { n: i64 }\n#{decl}\n#{in_header}" }
+                let source: cases.File = cases.File { path: "m.bt", content: "#{def}\n    #{clause}\n{\n    return n\n}\n" }
+                out->#push(cases.rejected("combo:contracts:on_definition:#{label}:#{kind}:#{also}", with_files(repo.program("use m\n", "return \"\""), new [header, source]), "m.bt:2:5: #{error} in the header, on the declaration of 'f'"))
+            }
+        }
+        for def in new ["impl fn", "impl arena fn"] {
+            let mut label: text = "entry"
+            if def.contains("arena") { label = "arena_entry" }
+            let main: text = "platform sys\n#{def} app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64\n    #{cases.fill(clause, "n > 0", "true")}\n{\n    return 1\n}\n"
+            out->#push(cases.rejected("combo:contracts:on_definition:#{label}:#{kind}", repo.app(new [cases.File { path: "main.p.bt", content: main }]), "main.p.bt:3:5: #{error} on 'entry fn app_main' of the platform"))
+        }
+    }
+}
+
+// "`use` はファイル単位で有効である": a contract in a header names the modules of the
+// header, whatever the source file calls by the same name.
+fn add_header_uses(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    let decls: text = "fnshape F(n: i64) -> bool\nenum E { A = 1, B = 2 }\nstruct P { x: i64 }\nfn ok(n: i64) -> bool\nfn ap(g: F, n: i64) -> bool\n"
+    let ap_impl: text = "impl fn ap(g: F, n: i64) -> bool { return g(n) }\n"
+    let m: cases.File = cases.File { path: "m.h.bt", content: decls }
+    let m_impl: cases.File = cases.File { path: "m.bt", content: "impl fn ok(n: i64) -> bool { return n > 0 }\n#{ap_impl}" }
+    let other: cases.File = cases.File { path: "other.h.bt", content: "fn ok(n: i64) -> bool\n" }
+    let other_impl: cases.File = cases.File { path: "other.bt", content: "impl fn ok(n: i64) -> bool { return n < 0 }\n" }
+    let run: text = "let mut n: i64 = 5\n    if bad { n = -10 }\n    return k.f(n).to_text()"
+
+    for cond in new ["q.ok($V)", "q.E.A != q.E.B && $V > 0", "q.P { x: $V }.x > 0", "q.ap(q.ok, $V)"] {
+        let mut label: text = "function"
+        if cond.contains("q.E") { label = "enum" } else if cond.contains("q.P") { label = "struct" } else if cond.contains("q.ap") { label = "function_value" }
+        for kind in new ["requires", "ensures"] {
+            let mut v: text = "n"
+            if kind.eq("ensures") { v = "result" }
+            let header: cases.File = cases.File { path: "k.h.bt", content: "use m as q\nfn f(n: i64) -> i64\n    #{kind} #{cases.fill(cond, "$V", v)}\n" }
+            let name: text = "combo:contracts:header_uses:#{label}:#{kind}"
+            let without: cases.File = cases.File { path: "k.bt", content: "impl fn f(n: i64) -> i64 { return n }\n" }
+            out->#push(cases.prints_or_traps("#{name}:not_in_source", with_files(repo.program("use k\n", run), new [m, m_impl, header, without]), "5", "#{kind} failed: f"))
+            // In the body, 'q' is the one of the source file
+            let differs: cases.File = cases.File { path: "k.bt", content: "use other as q\nimpl fn f(n: i64) -> i64 {\n    if q.ok(n) { return 0 }\n    return n\n}\n" }
+            out->#push(cases.prints_or_traps("#{name}:other_in_source", with_files(repo.program("use k\n", run), new [m, m_impl, other, other_impl, header, differs]), "5", "#{kind} failed: f"))
+        }
+    }
+}
+
+// "`ensures` の式ではその宣言の仮引数に加え、…`result`…を参照できる": a variable of the
+// body is not visible in a contract, whatever its name.
+fn add_local_names(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    let ok: text = "fn ok(n: i64) -> bool"
+    let ok_body: text = " { return n > 0 }\n"
+    let run: text = "let mut n: i64 = 5\n    if bad { n = -10 }\n    return $F(n).to_text()"
+    let last: text = "\n    return 0"
+
+    // A function called in the contract, then a parameter
+    for body in new ["let ok: i64 = n\n    return ok", "let ok = fn(n: i64) -> bool { return n < 0 }\n    if ok(n) { return n }\n    return n", "if n != 0 {\n        let n: i64 = 6\n        return n\n    }#{last}", "for _, n in new [6] {\n        return n\n    }#{last}", "let xs: i64[] = new [6]\n    if let n = xs.first() {\n        return n\n    }#{last}"] {
+        let mut label: text = "function:value"
+        let mut cond: text = "ok(result)"
+        let mut want: text = "5"
+        if body.starts_with("let ok: ") { label = "function:let" }
+        if !body.contains("ok") {
+            label = "param:let"
+            if body.starts_with("for") { label = "param:for" } else if body.contains("if let") { label = "param:if_let" }
+            cond = "result == n + 1"
+            want = "6"
+        }
+        let name: text = "combo:contracts:local_names:#{label}"
+        let clause: text = "    ensures #{cond}\n"
+        out->#push(cases.prints_or_traps("#{name}:main", repo.program("#{ok}#{ok_body}fn f(n: i64) -> i64\n#{clause}{\n    #{body}\n}\n", cases.fill(run, "$F", "f")), want, "ensures failed: f"))
+        let header: cases.File = cases.File { path: "m.h.bt", content: "#{ok}\nfn f(n: i64) -> i64\n#{clause}" }
+        let source: cases.File = cases.File { path: "m.bt", content: "impl #{ok}#{ok_body}impl fn f(n: i64) -> i64 {\n    #{body}\n}\n" }
+        out->#push(cases.prints_or_traps("#{name}:header", with_files(repo.program("use m\n", cases.fill(run, "$F", "m.f")), new [header, source]), want, "ensures failed: f"))
+    }
+
+    // The definition names its parameter in another way
+    let m: cases.File = cases.File { path: "m.h.bt", content: "#{ok}\n" }
+    let m_impl: cases.File = cases.File { path: "m.bt", content: "impl #{ok}#{ok_body}" }
+    let renamed: cases.File = cases.File { path: "k.h.bt", content: "fn f(n: i64) -> i64\n    ensures result == n + 1\n" }
+    let renamed_impl: cases.File = cases.File { path: "k.bt", content: "impl fn f(x: i64) -> i64 {\n    for _, x in new [6] {\n        let n: i64 = x\n        return n\n    }#{last}\n}\n" }
+    out->#push(cases.prints_or_traps("combo:contracts:local_names:param:renamed", with_files(repo.program("use k\n", cases.fill(run, "$F", "k.f")), new [renamed, renamed_impl]), "6", "ensures failed: f"))
+
+    // A module named in the contract
+    for clause in new ["requires m.ok(n)", "ensures m.ok(result)"] {
+        let kind: text = clause[0:clause.index_of(" ") or 0]
+        let header: cases.File = cases.File { path: "k.h.bt", content: "use m\nfn f(n: i64) -> i64\n    #{clause}\n" }
+        for def in new ["impl fn f(m: i64) -> i64 { return m }\n", "impl fn f(n: i64) -> i64 {\n    let m: i64 = n\n    return m\n}\n"] {
+            let mut label: text = "let"
+            if def.contains("f(m") { label = "param" }
+            let source: cases.File = cases.File { path: "k.bt", content: def }
+            out->#push(cases.prints_or_traps("combo:contracts:local_names:module:#{label}:#{kind}", with_files(repo.program("use k\n", cases.fill(run, "$F", "k.f")), new [m, m_impl, header, source]), "5", "#{kind} failed: f"))
+        }
+    }
+
+    // A function called in 'where', which has no variables at all
+    for def in new ["impl fn half(is_even: Even) -> i64 { return is_even / 2 }\n", "fnshape F(n: i64) -> bool\nfn ap(is_even: F, n: i64) -> bool { return is_even(n) }\nimpl fn half(is_even: Even) -> i64 {\n    let small: Small = is_even\n    if ap(fn(n: i64) -> bool { return n > 0 }, small) { return small / 2 }\n    return 0\n}\ntype Small = i64 where is_even(self) && self < 9\n"] {
+        let mut label: text = "header"
+        if def.contains("Small") { label = "source" }
+        let header: cases.File = cases.File { path: "k.h.bt", content: "fn is_even(n: i64) -> bool\ntype Even = i64 where is_even(self)\nfn half(n: Even) -> i64\n" }
+        let source: cases.File = cases.File { path: "k.bt", content: "impl fn is_even(n: i64) -> bool { return n % 2 == 0 }\n#{def}" }
+        let halved: text = "let mut n: i64 = 4\n    if bad { n = 5 }\n    return k.half(n).to_text()"
+        out->#push(cases.prints_or_traps("combo:contracts:local_names:where:#{label}", with_files(repo.program("use k\n", halved), new [header, source]), "2", "refinement failed"))
+    }
+}
+
+// "契約": the names are those of the parameters in the declaration, even for one that the
+// definition does not use ('_') or names in another way.
+fn add_unused_params(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    for shape in new ["function", "method", "all_unused", "one_unused", "swapped", "hidden"] {
+        for clause in new ["requires a > 0", "ensures result == a"] {
+            let kind: text = clause[0:clause.index_of(" ") or 0]
+            let mut decl: text = "fn f(a: i64) -> i64"
+            let mut def: text = "impl fn f(_: i64) -> i64 { return 5 }"
+            let mut call: text = "k.f(n)"
+            if shape.eq("method") {
+                decl = "fn X.f(a: i64) -> i64"
+                def = "impl fn X.f(_: i64) -> i64 { return 5 }"
+                call = "x.f(n)"
+            } else if !shape.eq("function") {
+                decl = "fn f(a: i64, b: i64) -> i64"
+                call = "k.f(n, 5)"
+                if shape.eq("all_unused") {
+                    def = "impl fn f(_: i64, _: i64) -> i64 { return 5 }"
+                } else if shape.eq("one_unused") {
+                    def = "impl fn f(_: i64, a: i64) -> i64 { return a }"
+                } else if shape.eq("swapped") {
+                    def = "impl fn f(b: i64, a: i64) -> i64 {\n    if b > 0 { return b }\n    return a\n}"
+                } else {
+                    def = "impl fn f(_: i64, a: i64) -> i64 {\n    for _, a in new [5] { return a }\n    return a\n}"
+                }
+            }
+            let header: cases.File = cases.File { path: "k.h.bt", content: "struct X { v: i64 }\n#{decl}\n    #{clause}\n" }
+            let source: cases.File = cases.File { path: "k.bt", content: "#{def}\n" }
+            let run: text = "let mut n: i64 = 5\n    if bad { n = -10 }\n    let x = k.X { v: 1 }\n    return (#{call} + x.v).to_text()"
+            out->#push(cases.prints_or_traps("combo:contracts:unused_params:#{shape}:#{kind}", with_files(repo.program("use k\n", run), new [header, source]), "6", "#{kind} failed: f"))
+        }
+    }
+
+    // Both the type and a contract check the same parameter
+    let header: cases.File = cases.File { path: "k.h.bt", content: "type Pos = i64 where self > 0\nfn f(a: Pos) -> i64\n    requires a < 9\n    ensures result == a\n" }
+    let source: cases.File = cases.File { path: "k.bt", content: "impl fn f(_: Pos) -> i64 { return 5 }\n" }
+    for bad in new ["-10", "10", "6"] {
+        let mut label: text = "ensures"
+        let mut message: text = "ensures failed: f"
+        if bad.eq("-10") {
+            label = "where"
+            message = "refinement failed"
+        } else if bad.eq("10") {
+            label = "requires"
+            message = "requires failed: f"
+        }
+        let run: text = "let mut n: i64 = 5\n    if bad { n = #{bad} }\n    return k.f(n).to_text()"
+        out->#push(cases.prints_or_traps("combo:contracts:unused_params:refined:#{label}", with_files(repo.program("use k\n", run), new [header, source]), "5", message))
+    }
+}
+
+fn with_files(files: cases.File[], more: cases.File[]) -> cases.File[] {
+    let all: mut cases.File[] = new [; files.len() + more.len()]
+    for f in files { all.#push(f) }
+    for f in more { all.#push(f) }
+    return all
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    for c in clauses() {
+        for e in exprs() {
+            add_one(repo, #out, c, e, "i64", "5", "-4")
+        }
+        for e in text_exprs() {
+            add_one(repo, #out, c, e, "text", "\"abc\"", "\"x\"")
+        }
+    }
+    add_function_values(repo, #out)
+    add_on_definitions(repo, #out)
+    add_header_uses(repo, #out)
+    add_local_names(repo, #out)
+    add_unused_params(repo, #out)
+}

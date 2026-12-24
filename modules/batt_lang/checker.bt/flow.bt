@@ -1,4 +1,5 @@
 use ast
+use loader
 use util.diag
 use token
 
@@ -14,7 +15,10 @@ use token
 //   the origins; assigning to a local replaces them.
 // - Slice elements and pointer targets are merged per region (an_contents).
 // - Writing through a reference, passing it with '#', or returning / storing it in a
-//   writable form uses the origins of that reference.
+//   writable form uses the origins of that reference. The type of the place a value
+//   is stored in decides which parts of it stay writable (av_strip).
+// - Passing a reference to the function itself uses its origins only if the body uses
+//   the receiving position in some other way (an_self_pass, settled in an_report).
 // - Branches merge only the arms that can reach the join; loops iterate until the
 //   candidates stop growing. Condition values are never evaluated.
 
@@ -35,6 +39,28 @@ struct AState {
     reach: bool,
     vars: AVal[],
     contents: AProv[],
+}
+
+// An allocation site ('new') and the type of the value / elements it holds.
+struct ASite {
+    key: text,
+    typ: Type,
+}
+
+// A '#' declared in a generic module. It must be used in every case the declaration
+// allows; the cases that do use it decide which correction the error suggests.
+struct AHash {
+    pos: diag.Pos,
+    is_self: bool, // the '#' of a method
+    name: text, // the parameter, or the method
+    msg: text, // the plain message, for a '#' no case uses
+    recur: text,
+    cases: ACase[],
+}
+
+struct ACase {
+    binds: loader.TypeParamBind[],
+    used: bool,
 }
 
 struct ALoop {
@@ -345,7 +371,13 @@ fn Checker.#an_write_through(prov: i64[]) {
 // The reference leaves the function in a writable form: its origins and everything
 // reachable from the regions it points to are used.
 fn Checker.#an_escape(prov: i64[]) {
+    self->#an_write_through(self->an_reachable(prov))
+}
+
+// The ids in prov and everything reachable from the regions they stand for.
+fn Checker.an_reachable(prov: i64[]) -> i64[] {
     let seen: mut bool[] = new [false; self->an_contents.len()]
+    let mut out: i64[] = new []
     let mut work: i64[] = prov
     while !work.is_empty() {
         let mut next: i64[] = new []
@@ -354,10 +386,50 @@ fn Checker.#an_escape(prov: i64[]) {
                 continue
             }
             seen[id] = true
-            self->#an_mark(id)
+            out = prov_union(out, prov_one(id))
             next = prov_union(next, self->an_contents[id].ids)
         }
         work = next
+    }
+    return out
+}
+
+// A reference passed with '#' to a call. 'target' is the origin id of the receiving
+// position when the body calls itself (-1 if that position has no '#').
+fn Checker.#an_pass(prov: i64[], self_call: bool, target: i64) {
+    if !self_call {
+        self->#an_escape(prov)
+        return
+    }
+    if target >= 0 && target < self->an_self_pass.len() {
+        let ids: i64[] = prov_union(self->an_self_pass[target].ids, self->an_reachable(prov))
+        self->an_self_pass[target] = AProv { ids: ids }
+    }
+}
+
+// Whether a call to function 'fid' is a direct recursion of the analysed body. An
+// anonymous function is a body of its own.
+fn Checker.an_is_self_call(fid: i64) -> bool {
+    return self->an_on && !self->in_anon_fn && fid >= 0 && fid == self->cur_func_id
+}
+
+// Carries 'used' from each position back to what the body passes to it when calling
+// itself, until nothing new becomes used.
+fn Checker.#an_settle_self_pass() {
+    let mut changed: bool = true
+    while changed {
+        changed = false
+        for t in 0..<self->an_origin_cnt {
+            if !self->an_used[t] {
+                continue
+            }
+            for id in self->an_self_pass[t].ids {
+                if id < self->an_origin_cnt && !self->an_used[id] {
+                    self->#an_mark(id)
+                    changed = true
+                }
+            }
+        }
     }
 }
 
@@ -379,18 +451,18 @@ fn Checker.#an_store(base: i64[], val: i64[]) {
 // Region id for an allocation site, stable across loop iterations.
 fn Checker.#an_region(pos: diag.Pos) -> i64 {
     let key: text = "#{pos.file}:#{pos.line}:#{pos.col}"
-    for i, k in self->an_site_keys {
-        if k.eq(key) {
+    for i, st* in self->an_sites {
+        if st->key.eq(key) {
             return self->an_origin_cnt + i
         }
     }
     let id: i64 = self->an_contents.len()
-    let keys: mut text[] = new [; self->an_site_keys.len() + 1]
-    for k in self->an_site_keys {
-        keys.#push(k)
+    let sites: mut ASite[] = new [; self->an_sites.len() + 1]
+    for st in self->an_sites {
+        sites.#push(st)
     }
-    keys.#push(key)
-    self->an_site_keys = keys
+    sites.#push(ASite { key: key, typ: void_type() })
+    self->an_sites = sites
     let cs: mut AProv[] = new [; id + 1]
     for c in self->an_contents {
         cs.#push(c)
@@ -400,11 +472,24 @@ fn Checker.#an_region(pos: diag.Pos) -> i64 {
     return id
 }
 
+// Records what the 'new' at pos holds; the type check knows it, an_eval does not.
+fn Checker.#an_note_alloc(pos: diag.Pos, t: Type) {
+    if !self->an_on {
+        return
+    }
+    let i: i64 = self->#an_region(pos) - self->an_origin_cnt
+    self->an_sites[i] = ASite { key: self->an_sites[i].key, typ: t }
+}
+
 fn Checker.#an_alloc(pos: diag.Pos, inner: AEntry[]) -> AEntry[] {
     let id: i64 = self->#an_region(pos)
-    let all: i64[] = av_all(inner)
-    if !all.is_empty() {
-        self->an_contents[id] = AProv { ids: prov_union(self->an_contents[id].ids, all) }
+    let t: Type = self->an_sites[id - self->an_origin_cnt].typ
+    let mut kept: i64[] = av_all(inner)
+    if t.type_id >= 0 {
+        kept = av_all(self->av_strip(inner, t))
+    }
+    if !kept.is_empty() {
+        self->an_contents[id] = AProv { ids: prov_union(self->an_contents[id].ids, kept) }
     }
     return new [AEntry { path: new [], prov: prov_one(id) }]
 }
@@ -478,10 +563,10 @@ fn join_contents(a: AProv[], b: AProv[]) -> AProv[] {
 
 fn an_join(a: AState, b: AState) -> AState {
     if !a.reach {
-        return AState { reach: b.reach, vars: b.vars, contents: join_contents(a.contents, b.contents) }
+        return b
     }
     if !b.reach {
-        return AState { reach: a.reach, vars: a.vars, contents: join_contents(a.contents, b.contents) }
+        return a
     }
     let mut n: i64 = a.vars.len()
     if b.vars.len() < n {
@@ -550,9 +635,59 @@ fn is_upper_name(name: text) -> bool {
     return c >= 'A' && c <= 'Z'
 }
 
+// What an element, a field, or a part is read from, or none when e reads none of them.
+fn an_read_from(e: ast.Expr*) -> ast.Expr* or none {
+    match *e {
+        ast.Expr.Index(x) => { return x.x }
+        ast.Expr.Slice(x) => { return x.x }
+        ast.Expr.Selector(s) => { return s.x }
+        ast.Expr.Call(c) => {
+            // Slice 'xs.first()' / 'xs.last()' copies an element out, like 'xs[i]'.
+            if let ast.Expr.Selector(cs) = *c.callee {
+                if !cs.arrow && !cs.mutate && (cs.name.eq("first") || cs.name.eq("last")) {
+                    return cs.x
+                }
+            }
+            return none
+        }
+        _ => { return none }
+    }
+}
+
 // Abstract value of an expression, from the current analysis state. Purely syntactic:
 // the declared types at bindings and returns decide what stays writable (av_strip).
 fn Checker.#an_eval(e: ast.Expr*) -> AEntry[] {
+    let mut n: i64 = 0
+    let mut cur: ast.Expr* = e
+    while true {
+        let x = an_read_from(cur) else { break }
+        cur = x
+        n = n + 1
+    }
+    // The reads of 'a.b[i].c' apply from the innermost one up.
+    let mut av: AEntry[] = self->#an_eval_base(cur)
+    while n > 0 {
+        n = n - 1
+        cur = e
+        for _ in 0..<n {
+            cur = an_read_from(cur) or cur
+        }
+        match *cur {
+            ast.Expr.Slice(_) => {}
+            ast.Expr.Selector(s) => {
+                if s.arrow {
+                    av = self->an_read(av_ref(av))
+                } else {
+                    av = av_select(av, s.name)
+                }
+            }
+            _ => { av = self->an_read(av_ref(av)) }
+        }
+    }
+    return av
+}
+
+fn Checker.#an_eval_base(e: ast.Expr*) -> AEntry[] {
     match *e {
         ast.Expr.Ident(id) => {
             if let vi = self->lookup_var(id.name) {
@@ -567,11 +702,17 @@ fn Checker.#an_eval(e: ast.Expr*) -> AEntry[] {
             return no_av()
         }
         ast.Expr.Paren(x) => { return self->#an_eval(x.expr) }
-        ast.Expr.Keep(x) => { return self->#an_eval(x.expr) }
-        ast.Expr.OrElse(x) => { return av_join(self->#an_eval(x.expr), self->#an_eval(x.fallback)) }
+        ast.Expr.OrElse(x) => {
+            let parts: ast.OrElseExpr[] = ast.or_chain(x)
+            let mut av: AEntry[] = self->#an_eval(parts[parts.len() - 1].fallback)
+            let mut i: i64 = parts.len()
+            while i > 0 {
+                i = i - 1
+                av = av_join(self->#an_eval(parts[i].expr), av)
+            }
+            return av
+        }
         ast.Expr.Deref(x) => { return self->an_read(av_ref(self->#an_eval(x.expr))) }
-        ast.Expr.Index(x) => { return self->an_read(av_ref(self->#an_eval(x.x))) }
-        ast.Expr.Slice(x) => { return self->#an_eval(x.x) }
         ast.Expr.Unary(x) => {
             if x.op == token.Kind.Amp {
                 let r: i64[] = self->#an_place_ref(x.expr)
@@ -581,12 +722,6 @@ fn Checker.#an_eval(e: ast.Expr*) -> AEntry[] {
                 return new [AEntry { path: new [], prov: r }]
             }
             return no_av()
-        }
-        ast.Expr.Selector(s) => {
-            if s.arrow {
-                return self->an_read(av_ref(self->#an_eval(s.x)))
-            }
-            return av_select(self->#an_eval(s.x), s.name)
         }
         ast.Expr.StructLit(sl) => {
             let mut out: AEntry[] = new []
@@ -641,18 +776,22 @@ fn Checker.an_read(prov: i64[]) -> AEntry[] {
 // Origins of the region a place expression lives in (for '&', pointer bindings and
 // writes). A place inside a local value has no origin: it is the local storage.
 fn Checker.#an_place_ref(e: ast.Expr*) -> i64[] {
-    match *e {
-        ast.Expr.Paren(x) => { return self->#an_place_ref(x.expr) }
-        ast.Expr.Deref(x) => { return av_ref(self->#an_eval(x.expr)) }
-        ast.Expr.Index(x) => { return av_ref(self->#an_eval(x.x)) }
-        ast.Expr.Selector(s) => {
-            if s.arrow {
-                return av_ref(self->#an_eval(s.x))
+    let mut cur: ast.Expr* = e
+    while true {
+        match *cur {
+            ast.Expr.Paren(x) => { cur = x.expr }
+            ast.Expr.Deref(x) => { return av_ref(self->#an_eval(x.expr)) }
+            ast.Expr.Index(x) => { return av_ref(self->#an_eval(x.x)) }
+            ast.Expr.Selector(s) => {
+                if s.arrow {
+                    return av_ref(self->#an_eval(s.x))
+                }
+                cur = s.x
             }
-            return self->#an_place_ref(s.x)
+            _ => { break }
         }
-        _ => { return new [] }
     }
+    return new []
 }
 
 // Abstract value bound by a pattern 'V(x)' / 'V(x*)' on target.
@@ -680,16 +819,15 @@ fn Checker.an_ret_type() -> Type {
     return void_type()
 }
 
-fn Checker.#an_assign(s: ast.AssignStmt) {
-    let val: i64[] = av_all(self->#an_eval(s.value))
+// 't' is the type of the assigned place: only what stays writable there is stored.
+fn Checker.#an_assign(s: ast.AssignStmt, t: Type) {
+    let nv: AEntry[] = self->av_strip(self->#an_eval(s.value), t)
+    let val: i64[] = av_all(nv)
     match s.target {
         ast.AssignTarget.Var(names) => {
             let vi = self->lookup_var(names[0]) else { return }
             let v: VarInfo = self->vars[vi]
-            let path: text[] = names[1:]
-            let pt: Type = self->type_at_path(v.typ, path)
-            let nv: AEntry[] = self->av_strip(self->#an_eval(s.value), pt)
-            self->#an_set_var(vi, av_set_path(v.av, path, nv))
+            self->#an_set_var(vi, av_set_path(v.av, names[1:], nv))
         }
         ast.AssignTarget.Deref(e) => {
             self->#an_store(av_ref(self->#an_eval(e)), val)
@@ -724,25 +862,133 @@ fn Checker.#an_assign(s: ast.AssignStmt) {
     }
 }
 
-// Runs the use analysis on a body whose parameters are already declared, then
-// reports the first '#' that is never used.
+// Reports the first '#' of the analysed body that is never used. In a generic module
+// the result of this case is only noted; an_report_generic reports it.
 fn Checker.#an_report(names: text[], poss: diag.Pos[], is_value: bool[], self_name: text, self_pos: diag.Pos) {
+    self->#an_settle_self_pass()
+    let generic: bool = self->in_generic_module()
     for i in 0..<self->an_origin_cnt {
-        if self->an_used[i] {
+        if self->an_used[i] && !generic {
             continue
         }
-        if i == self->an_self_origin {
-            self->#fail(self_pos, "'#' on method '#{self_name}' is never used: it does not write through 'self', pass it with '#', or return / store it as a writable reference (declare it without '#')")
-            return
+        let mut recur: text = ""
+        for p* in self->an_self_pass {
+            for id in p->ids {
+                if id == i {
+                    recur = "; passing it on to the function itself does not count, because nothing uses it there either"
+                }
+            }
         }
-        if i < names.len() {
+        let mut pos: diag.Pos = self_pos
+        let mut msg: text = "'#' on method '#{self_name}' is never used: it does not write through 'self', pass it with '#', or return / store it as a writable reference (declare it without '#'#{recur})"
+        if i != self->an_self_origin {
             let mut hint: text = ""
             if is_value[i] {
                 hint = "; if the body only needs a copy, read the fields it uses instead of copying '#{names[i]}'"
             }
-            self->#fail(poss[i], "'#' on parameter '#{names[i]}' is never used: the body does not write through it, pass it with '#', or return / store it as a writable reference (remove '#'#{hint})")
+            pos = poss[i]
+            msg = "'#' on parameter '#{names[i]}' is never used: the body does not write through it, pass it with '#', or return / store it as a writable reference (remove '#'#{hint}#{recur})"
+        }
+        if !generic {
+            self->#fail(pos, msg)
             return
         }
+        let mut name: text = self_name
+        if i != self->an_self_origin {
+            name = names[i]
+        }
+        let this_case: ACase = ACase { binds: self->modules[self->cur_mod_idx].mod_ast.type_binds, used: self->an_used[i] }
+        self->#an_note_generic(AHash { pos: pos, is_self: i == self->an_self_origin, name: name, msg: msg, recur: recur, cases: new [this_case] })
+    }
+}
+
+fn Checker.#an_note_generic(h: AHash) {
+    for i, k in self->an_generic {
+        if k.pos.line == h.pos.line && k.pos.col == h.pos.col && k.pos.file.eq(h.pos.file) {
+            let cases: mut ACase[] = new [; k.cases.len() + h.cases.len()]
+            for c in k.cases {
+                cases.#push(c)
+            }
+            for c in h.cases {
+                cases.#push(c)
+            }
+            self->an_generic[i] = AHash { pos: k.pos, is_self: k.is_self, name: k.name, msg: k.msg, recur: k.recur, cases: cases }
+            return
+        }
+    }
+    let next: mut AHash[] = new [; self->an_generic.len() + 1]
+    for k in self->an_generic {
+        next.#push(k)
+    }
+    next.#push(h)
+    self->an_generic = next
+}
+
+// Whether type parameter 'pi' is assumed unmut in every case with this outcome.
+fn always_unmut(cases: ACase[], used: bool, pi: i64) -> bool {
+    for c in cases {
+        if c.used == used && (pi >= c.binds.len() || c.binds[pi].assume == loader.Assume.Mut) {
+            return false
+        }
+    }
+    return true
+}
+
+// Called once every case of every generic module is checked.
+fn Checker.#an_report_generic() {
+    for h in self->an_generic {
+        // The type parameters that are unmut whenever the '#' is unused, but not
+        // whenever it is used: the ones it is needed for.
+        let mut any_used: bool = false
+        let mut any_unused: bool = false
+        let checked: mut ACase[] = new [; h.cases.len()]
+        for c in h.cases {
+            if c.used {
+                any_used = true
+            } else {
+                any_unused = true
+            }
+            // The instance of a real 'use' repeats one of the assumed cases.
+            if !c.binds.is_empty() && c.binds[0].assume != loader.Assume.None {
+                checked.#push(c)
+            }
+        }
+        if !any_unused {
+            continue
+        }
+        let mut names: text = ""
+        let mut plain: text = ""
+        let mut cnt: i64 = 0
+        if any_used && !checked.is_empty() {
+            for pi, b in checked[0].binds {
+                if !always_unmut(checked, false, pi) || always_unmut(checked, true, pi) {
+                    continue
+                }
+                if cnt > 0 {
+                    names = "#{names} and "
+                    plain = "#{plain}, "
+                }
+                names = "#{names}#{b.param_name}"
+                plain = "#{plain}#{b.param_name}"
+                cnt = cnt + 1
+            }
+        }
+        if cnt == 0 {
+            self->#fail(h.pos, h.msg)
+            return
+        }
+        let mut unmut: text = "#{names} is unmut"
+        let mut needed: text = "#{names} holds mutable references"
+        if cnt > 1 {
+            unmut = "#{names} are unmut"
+            needed = "any of #{plain} holds mutable references"
+        }
+        if h.is_self {
+            self->#fail(h.pos, "'#' on method '#{h.name}' is never used when #{unmut}: the body then only reads 'self' (it is needed when #{needed}; declare the method with 'when unmut #{plain}' and without '#'#{h.recur})")
+        } else {
+            self->#fail(h.pos, "'#' on parameter '#{h.name}' is never used when #{unmut}: the body then only reads '#{h.name}' (it is needed when #{needed}; declare the function with 'when unmut #{plain}' and take '#{h.name}' as read-only, without '#'#{h.recur})")
+        }
+        return
     }
 }
 
@@ -859,7 +1105,6 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
     let saved_eff_params: mut EffParamInfo[] = self->eff_params
     let saved_eff_cnt: i64 = self->eff_cnt
     let saved_loop_depth: i64 = self->loop_depth
-    let saved_arena_depth: i64 = self->arena_depth
 
     self->vars = new [dummy_var(); 32]
     self->var_cnt = 0
@@ -867,7 +1112,6 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
     self->eff_params = new [dummy_eff(); 8]
     self->eff_cnt = 0
     self->loop_depth = 0
-    self->arena_depth = 0
 
     self->an_origin_cnt = cnt
     self->an_self_origin = -1
@@ -880,7 +1124,9 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
         cs.#push(AProv { ids: prov_one(i) })
     }
     self->an_contents = cs
-    self->an_site_keys = new []
+    self->an_sites = new []
+    self->an_param_origin = origin_of
+    self->an_self_pass = new [AProv { ids: new [] }; cnt]
     self->an_loops = new []
     self->an_loop_cnt = 0
     self->an_reach = true
@@ -929,7 +1175,6 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
     self->eff_params = saved_eff_params
     self->eff_cnt = saved_eff_cnt
     self->loop_depth = saved_loop_depth
-    self->arena_depth = saved_arena_depth
 
     if !self->has_err {
         self->#an_report(names, poss, is_value, self_name, self_pos)

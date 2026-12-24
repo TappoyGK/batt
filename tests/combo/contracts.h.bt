@@ -1,0 +1,6 @@
+use cases
+use util.chunk_chain(T = cases.Case) as case_list
+
+// What each clause may contain: "`Cond` は `bool` 型の純粋式", "**純粋式**のみ記述できる",
+// and what is listed as not allowed inside a contract.
+fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*)

@@ -2,6 +2,23 @@ platform sys
 use util.strbuf as sb
 use runner
 
+// The program printed 'want' and then ran out of arena memory.
+fn assert_oom(cli: cli.Cli; #ctx: mut runner.Ctx*, name: text, res: proc.ProcOutput, want: text) {
+    if res.exit_code == 0 {
+        ctx->#fail(cli; name, "expected the arena to run out of memory")
+        return
+    }
+    ctx->#assert_eq(cli; name, "#{runner.trim_trailing_nl(res.out)} / #{res.err.contains("arena out of memory")}", "#{want} / true")
+}
+
+fn repeat(s: text, n: i64) -> text {
+    let b: mut sb.StrBuf* = sb.with_cap(s.len() * n + 1)
+    for _ in 0..<n {
+        b->#push_text(s)
+    }
+    return b->to_text()
+}
+
 impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*) {
     cli~>println("=== 5. Examples & Runtime Checks ===")
     let hello_dir: text = sb.path_join(ctx->root, "examples/hello")
@@ -13,6 +30,152 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
 
     let loc_res: proc.ProcOutput = ctx->run_batt(proc; new ["run", loc_dir, "--", hello_dir])
     ctx->#assert_ok_contains(cli; "run loc", loc_res, "Total")
+
+    // Names that C already uses, in every place where a batt name reaches C.
+    // 'case', 'case_' and 'case__' together check that the C names stay apart.
+    let cnames: text = sb.path_join(ctx->work, "cnames")
+    ctx->#make_sys_pkg(cli, fs; cnames, "main.p.bt")
+    ctx->#write_file(cli, fs; sb.path_join(cnames, "main.p.bt"), '''
+        platform sys
+
+        type Pos = i64 where self > 0
+
+        fnshape Op(int: i64) -> i64
+
+        struct Plain { case: i64, case_: i64, case__: i64, default: mut i64[], NULL: text, stdout: i64 }
+        struct Checked { short: Pos, long: i64 }
+        struct Outer { union: Plain, static: Op }
+        struct T_ { x: i64 }
+        enum Tagged { int(i64), char(Plain), void }
+        enum Wider { int(Pos), char(Plain), void, other }
+
+        fn add(case: i64, case_: i64, register: Pos) -> i64
+            requires case > 0 && case_ > 0
+            ensures result > case
+        {
+            return case + case_ + register
+        }
+
+        fn check(ok: bool)
+            requires ok
+        {
+        }
+
+        fn twice(double: i64) -> i64 { return double * 2 }
+
+        fn apply(memcpy: Op, int: i64) -> i64 { return memcpy(int) }
+
+        fn some(int: i64) -> i64 or none {
+            if int > 0 { return int }
+            return none
+        }
+
+        fn Plain.#fill(const: i64) {
+            self->case = const
+            self->default[0] = const
+        }
+
+        fn show(signed: cli.Cli; volatile: text) { signed~>println(volatile) }
+
+        fn make(#default: mut i64[]) -> Plain {
+            return Plain { case: 1, case_: 2, case__: 3, default: default, NULL: "n", stdout: 4 }
+        }
+
+        arena fn zero_in_arena(batt_arena_mark: i64) -> i64 {
+            let p: i64* = new 0
+            return *p * batt_arena_mark
+        }
+
+        arena fn plain_in_arena() -> mut Plain* {
+            let auto: mut Plain* = new Plain { case: 1, case_: 2, case__: 12, default: new [1], NULL: "k", stdout: 1 }
+            return auto
+        }
+
+        fn narrow(int: i64) -> Tagged {
+            if int == 0 { return Tagged.void }
+            return Tagged.int(int)
+        }
+
+        fn widen(int: i64) -> Wider {
+            let Tagged.void = narrow(int)?
+            return Wider.other
+        }
+
+        impl fn app_main(extern: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            // Type names, declared before other variables of those types
+            let int64_t: i64 = 1
+            let batt_text: text = "t"
+            let size_t: i64 = 2
+            let uint8_t: u8 = 3
+            let _IOFBF: i64 = 1
+            let __x: i64 = 1
+            let batt_arena_mark: i64 = 1
+            let batt_x_: i64 = 1
+            let __LINE_: i64 = 1
+            let batt_T: i64 = 1
+            let u_batt_T: i64 = 1
+            let typed = T_ { x: __LINE_ + batt_T + u_batt_T }
+            check(typed.x == 3)
+            let mut sum: i64 = int64_t + size_t + batt_text.len()
+            check(_IOFBF + __x + batt_arena_mark + batt_x_ == 4)
+            sum = sum + zero_in_arena(batt_arena_mark)
+            let byte: u8 = uint8_t
+            check(byte == 3)
+
+            let mut case: i64 = 10
+            let case_: i64 = 20
+            let case__: Pos = 30
+            case = case + 1
+            check(add(case, case_, case__) == 61)
+
+            let mut plain = make(#new [0; 2])
+            plain.#fill(7)
+            plain.case_ = 8
+            check(plain.stdout == 4)
+            let auto: mut Plain* = new plain
+            auto->case__ = 9
+            auto->default[1] = 5
+            let float: mut i64[] = auto->default
+            float[0] = float[0] + 1
+            check(plain.case == 7 && auto->case == 7 && auto->case_ == 8 && auto->case__ == 9)
+            check(float[0] == 8 && plain.default[1] == 5)
+
+            let mut outer = Outer { union: *auto, static: twice }
+            outer.union.case = 4
+            check(outer.union.case == 4 && outer.static(3) == 6 && apply(twice, 4) == 8)
+            let outers: mut Outer[] = new [outer]
+            outers[0].union.case_ = 6
+            check(outers[0].union.case_ == 6)
+
+            let checked = Checked { short: 5, long: 6 }
+            check(checked.short + checked.long == 11)
+
+            for goto in 0..<3 { sum = sum + goto }
+            for goto in 0..=3 { sum = sum + goto }
+            for int, long in float { sum = sum + int * long }
+            for EOF* in float { sum = sum + *EOF }
+
+            let unsigned = some(3) else { return 1 }
+            if let sizeof = some(4) { sum = sum + sizeof }
+            sum = sum + unsigned
+
+            let tagged: Tagged* = new Tagged.char(*auto)
+            match *tagged {
+                Tagged.int(typedef) => { return typedef }
+                Tagged.char(typeof*) => { sum = sum + typeof->case_ }
+                Tagged.void => { return 2 }
+            }
+            let Tagged.int(inline) = narrow(6) else { return 3 }
+            check(widen(6).inspect().eq("Wider.int(6)"))
+
+            let kept: mut Plain* = plain_in_arena()
+            check(kept->case__ == 12 && kept->NULL.eq("k"))
+            show(extern; "sum=#{sum + inline} #{checked.inspect()} #{Tagged.int(1).inspect()}")
+            return 0
+        }
+        ''')
+    let cn_res: proc.ProcOutput = ctx->run_batt(proc; new ["run", cnames])
+    ctx->#assert_ok_eq(cli; "names that C already uses", cn_res, "sum=52 Checked { short: 5, long: 6 } Tagged.int(1)")
 
     // Runtime contract / --no-contracts checks
     let rtcheck: text = sb.path_join(ctx->work, "rtcheck")
@@ -270,6 +433,21 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
         ctx->#fail(cli; "Proc.#wait_any finishes fast child before slow child", "unexpected wait_any order")
     }
 
+    // Proc~>exec_within gives the output of a process that ends in time, and stops
+    // one that does not, whether it keeps its output open or not.
+    let within = proc~>exec_within(new ["sh", "-c", "echo out; echo err >&2; exit 3"], 10) else {
+        ctx->#fail(cli; "Proc~>exec_within in time", "timed out")
+        return
+    }
+    ctx->#assert_eq(cli; "Proc~>exec_within in time", "#{within.exit_code} #{within.out}#{within.err}", "3 out\nerr\n")
+    for script in new ["exec sleep 20", "exec sleep 20 >&- 2>&-"] {
+        if let late = proc~>exec_within(new ["sh", "-c", script], 1) {
+            ctx->#fail(cli; "Proc~>exec_within stops '#{script}'", "exit #{late.exit_code}")
+        } else {
+            ctx->#pass(cli; "Proc~>exec_within stops '#{script}'")
+        }
+    }
+
     // Effectful fnshape (named + anonymous)
     let fsh_eff: text = sb.path_join(ctx->work, "fnshape_eff")
     ctx->#make_sys_pkg(cli, fs; fsh_eff, "main.p.bt")
@@ -308,6 +486,18 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
         fnshape Mapper(x: i64) -> i64
         fn Cb~>apply_twice(f: Mapper, x: i64) -> i64
 
+        // Names that C already uses
+        struct Limits { short: i64, default: i64 }
+        enum Clamped { int(i64), void }
+        fn Cb~>clamp(auto: Limits, int: i64) -> Clamped
+
+        // Types that come before the types they use
+        fn Cb~>depth(top: SmallNode) -> i64
+        type SmallNode = Node where self.size < 10
+        type Node = RawNode where self.size >= 0
+        struct Tree { root: RawNode }
+        struct RawNode { size: i64, kids: Node[], trees: Tree[] }
+
         extern C {
             batt_cb_Cb *batt_cb_create();
             void batt_cb_destroy(batt_cb_Cb *cb);
@@ -326,6 +516,18 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
 
         int64_t batt_cb_Cb_apply_twice(batt_arena *arena, batt_cb_Cb *, batt_cb_Mapper f, int64_t x) {
             return f(arena, f(arena, x));
+        }
+
+        batt_cb_Clamped batt_cb_Cb_clamp(batt_arena *, batt_cb_Cb *, batt_cb_Limits limits, int64_t v) {
+            if (v == 0) {
+                return (batt_cb_Clamped){ .tag = batt_cb_Clamped_tag_void };
+            }
+            int64_t r = v > limits.short_ ? limits.default_ : v;
+            return (batt_cb_Clamped){ .tag = batt_cb_Clamped_tag_int, .data.int_ = r };
+        }
+
+        int64_t batt_cb_Cb_depth(batt_arena *, batt_cb_Cb *, batt_cb_SmallNode top) {
+            return top.size + (int64_t)top.kids->len;
         }
         ''')
     let eff_cb_hdr: proc.ProcOutput = ctx->run_batt(proc; new ["emit", ef_eff])
@@ -385,19 +587,77 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
         impl fn app_main(cb: cb.Cb;) -> i64 {
             let a: i64 = cb~>apply_twice(double_it, 3)
             let b: i64 = cb~>apply_twice(fn(v: i64) -> i64 { return v + 10 }, a)
-            return b
+            let cb.Clamped.int(int) = cb~>clamp(cb.Limits { short: 5, default: 100 }, b) else { return 1 }
+            let leaf: cb.Node = cb.RawNode { size: 1, kids: new [], trees: new [] }
+            let top: cb.SmallNode = cb.RawNode { size: 2, kids: new [leaf], trees: new [] }
+            return b + int + cb~>depth(top)
         }
         ''')
     let ef_out: proc.ProcOutput = ctx->run_batt(proc; new ["run", ef_dir])
-    ctx->#assert_ok_eq(cli; "effect fnshape callback invoked from C impl", ef_out, "res=32")
+    ctx->#assert_ok_eq(cli; "effect fnshape callback invoked from C impl", ef_out, "res=135")
+
+    // Results of an 'arena fn' on both kinds of arena
+    let ar_bin: text = sb.path_join(ctx->work, "arena_tests")
+    let ar_b: proc.ProcOutput = ctx->run_batt(proc; new ["build", "-o", ar_bin, sb.path_join(ctx->root, "tests/arena")])
+    if ar_b.exit_code != 0 {
+        ctx->#fail(cli; "build tests/arena", ar_b.err)
+    }
+    for kind in new ["fixed", "growable"] {
+        let graph: proc.ProcOutput = proc~>exec(new [ar_bin, kind, "graph"])
+        ctx->#assert_ok_eq(cli; "arena #{kind}: shared data in results", graph, "graph ok")
+    }
+    let ar_gp: proc.ProcOutput = proc~>exec(new [ar_bin, "growable", "part"])
+    ctx->#assert_ok_eq(cli; "arena growable: return a part twice", ar_gp, "call 1: 2\ncall 2: 2")
+    let ar_gw: proc.ProcOutput = proc~>exec(new [ar_bin, "growable", "whole"])
+    ctx->#assert_ok_eq(cli; "arena growable: return the whole twice", ar_gw, "call 1: 3000\ncall 2: 3000")
+    let ar_fw: proc.ProcOutput = proc~>exec(new [ar_bin, "fixed", "whole"])
+    assert_oom(cli; #ctx, "arena fixed: no room to return the whole twice", ar_fw, "call 1: 3000")
+    // The parent gets room only for the part returned, not for all of the array.
+    let ar_fp: proc.ProcOutput = proc~>exec(new [ar_bin, "fixed", "part"])
+    ctx->#assert_ok_eq(cli; "arena fixed: return a part twice", ar_fp, "call 1: 2\ncall 2: 2")
+
+    // A tree as deep as the limit does not run out of stack in any pass.
+    let deep_dir: text = sb.path_join(ctx->work, "deep")
+    ctx->#make_sys_pkg(cli, fs; deep_dir, "main.p.bt")
+    let deep_ifs: text = "#{repeat("if let E.A(_) = e {\n", 97)}return 1\n#{repeat("}\n", 97)}"
+    let deep_sums: text = "#{repeat("if x == 1 {\n", 50)}return x#{repeat(" + x", 189)}\n#{repeat("}\n", 50)}"
+    let deep_else_ifs: text = "if x == 1 { return 1 }#{repeat(" else if let E.B = e { return 2 }", 960)}\n"
+    ctx->#write_file(cli, fs; sb.path_join(deep_dir, "main.p.bt"), """
+        platform sys
+        enum E { A(i64), B }
+        struct P { v: i64 }
+        fnshape F() -> i64
+        fn f(x: i64) -> i64 { return x }
+        fn call(g: F) -> i64 { return g() }
+        fn sum(x: i64) -> i64 { return x#{repeat(" + x", 389)} }
+        fn both(x: i64) -> i64 {
+        #{deep_sums}return 0
+        }
+        fn P.me() -> P* { return self }
+        fn methods(p: P*) -> i64 { return p#{repeat("->me()", 195)}->v }
+        fn calls(x: i64) -> i64 { return #{repeat("f(", 98)}x#{repeat(")", 98)} }
+        fn anon() -> i64 { return #{repeat("call(fn() -> i64 { return ", 32)}1#{repeat(" })", 32)} }
+        fn ifs(e: E) -> i64 {
+        #{deep_ifs}return 0
+        }
+        fn else_ifs(x: i64, e: E) -> i64 {
+        #{deep_else_ifs}return 0
+        }
+        impl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            cli~>println("#{"#"}{sum(1)} #{"#"}{calls(2)} #{"#"}{anon()} #{"#"}{ifs(E.A(1))} #{"#"}{else_ifs(3, E.A(1))} #{"#"}{both(1)} #{"#"}{methods(new P { v: 7 })}")
+            return 0
+        }
+        """)
+    let deep_out: proc.ProcOutput = ctx->run_batt(proc; new ["run", deep_dir])
+    ctx->#assert_ok_eq(cli; "trees as deep as the limit", deep_out, "390 2 1 1 0 190 7")
 
     // Unit test runner (batt test)
     let lang_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "tests/lang")])
-    ctx->#assert_ok_contains(cli; "batt test tests/lang", lang_t, "Summary: 82 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test tests/lang", lang_t, "Summary: 97 passed, 0 failed")
     let util_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/util")])
-    ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, "Summary: 18 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, "Summary: 32 passed, 0 failed")
     let bl_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
-    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 18 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 32 passed, 0 failed")
     let loc_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", loc_dir])
     ctx->#assert_ok_contains(cli; "batt test examples/loc", loc_t, "Summary: 3 passed, 0 failed")
 
@@ -417,9 +677,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
             requires b > 0
         ''')
     ctx->#write_file(cli, fs; sb.path_join(ut_iso, "math.bt"), '''
-        impl fn div_pos(a: i64, b: i64) -> i64
-            requires b > 0
-        {
+        impl fn div_pos(a: i64, b: i64) -> i64 {
             return a / b
         }
         ''')
@@ -471,4 +729,145 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     } else {
         ctx->#fail(cli; "batt test rejects --unchecked", "expected non-zero exit")
     }
+
+    check_test_files(cli, fs, proc; #ctx)
+    check_package_files(cli, fs, proc; #ctx)
+}
+
+// Which files 'batt test' reads, and what it lets them see
+fn check_test_files(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*) {
+    let dir: text = sb.path_join(ctx->work, "ut_view")
+    ctx->#write_file(cli, fs; sb.path_join(dir, "batt.toml"), '''
+        [package]
+        name = "ut_view"
+        version = "0.1.0"
+        kind = "lib"
+        ''')
+    ctx->#write_file(cli, fs; sb.path_join(dir, "m.h.bt"), '''
+        sealed struct Open { n: i64 }
+        opaque struct Closed
+
+        fn make() -> Open
+        ''')
+    ctx->#write_file(cli, fs; sb.path_join(dir, "m.bt"), '''
+        impl struct Closed { n: i64 }
+        struct Own { n: i64 }
+
+        impl fn make() -> Open { return Open { n: own() } }
+
+        fn own() -> i64 { return 3 }
+        ''')
+    let inside: text = '''
+        test "inside" {
+            assert Open { n: 1 }.n + Closed { n: 2 }.n + Own { n: 4 }.n + own() == 10
+        }
+        '''
+    ctx->#write_file(cli, fs; sb.path_join(dir, "m.test.bt"), inside)
+    let seen: proc.ProcOutput = ctx->run_batt(proc; new ["test", dir])
+    ctx->#assert_ok_contains(cli; "batt test sees the inside of its module", seen, "Summary: 1 passed, 0 failed")
+
+    // The same file outside of the module, under another name and in 'tests'
+    for path in new ["other.test.bt", "tests/m.test.bt"] {
+        for body in new ["m.own() == 3", "m.make().n == 3"] {
+            let mut message: text = "module 'm' has no public function 'own'"
+            if body.starts_with("m.make") {
+                message = "cannot access field 'n' of opaque or sealed struct 'Open' outside module 'm'"
+            }
+            let file: text = sb.path_join(dir, path)
+            ctx->#write_file(cli, fs; file, "use m\ntest \"outside\" { assert #{body} }\n")
+            let res: proc.ProcOutput = ctx->run_batt(proc; new ["test", dir])
+            ctx->#assert_contains(cli; "batt test #{path} does not see #{body}", res.err, message)
+            let _ = fs~>remove_all(file)
+        }
+    }
+
+    // The files of the directory and of 'tests' run together.
+    let more: text = sb.path_join(dir, "tests/more.test.bt")
+    ctx->#write_file(cli, fs; more, "test \"more\" { assert 1 + 1 == 2 }\n")
+    let both: proc.ProcOutput = ctx->run_batt(proc; new ["test", dir])
+    ctx->#assert_ok_contains(cli; "batt test runs the files of the package and of 'tests'", both, "Summary: 2 passed, 0 failed")
+    let _ = fs~>remove_all(more)
+
+    // A module with type parameters shows no inside, even to a file next to it.
+    ctx->#write_file(cli, fs; sb.path_join(dir, "g.h.bt"), "param T\nfn count(xs: T[]) -> i64\n")
+    ctx->#write_file(cli, fs; sb.path_join(dir, "g.bt"), "impl fn count(xs: T[]) -> i64 { return own() + xs.len() }\nfn own() -> i64 { return 1 }\n")
+    let generic: text = sb.path_join(dir, "g.test.bt")
+    ctx->#write_file(cli, fs; generic, "use g(T = i64)\ntest \"generic\" { assert g.count(new [5]) == 2 }\n")
+    let used: proc.ProcOutput = ctx->run_batt(proc; new ["test", dir])
+    ctx->#assert_ok_contains(cli; "batt test uses a module with type parameters", used, "Summary: 2 passed, 0 failed")
+    ctx->#write_file(cli, fs; generic, "test \"generic\" { assert own() == 1 }\n")
+    let unseen: proc.ProcOutput = ctx->run_batt(proc; new ["test", dir])
+    ctx->#assert_contains(cli; "batt test does not see the inside of a module with type parameters", unseen.err, "undefined function 'own'")
+    let _ = fs~>remove_all(generic)
+
+    let clause: text = sb.path_join(dir, "clause.test.bt")
+    ctx->#write_file(cli, fs; clause, "platform sys\ntest \"t\" { assert 1 == 1 }\n")
+    let with_clause: proc.ProcOutput = ctx->run_batt(proc; new ["test", dir])
+    ctx->#assert_contains(cli; "batt test rejects a platform clause", "#{with_clause.out}#{with_clause.err}", "cannot declare 'platform'")
+
+    let app: text = sb.path_join(ctx->work, "ut_app")
+    ctx->#make_sys_pkg(cli, fs; app, "main.p.bt")
+    ctx->#write_file(cli, fs; sb.path_join(app, "main.p.bt"), '''
+        platform sys
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        ''')
+    ctx->#write_file(cli, fs; sb.path_join(app, "bad.test.bt"), "this is not batt\n")
+    let out: text = sb.path_join(ctx->work, "ut_app_out")
+    for args in new ["check", "run", "build", "emit"] {
+        let mut argv: text[] = new [args, app]
+        if args.eq("build") || args.eq("emit") {
+            argv = new [args, "-o", "#{out}_#{args}", app]
+        }
+        let res: proc.ProcOutput = ctx->run_batt(proc; argv)
+        ctx->#assert_eq(cli; "batt #{args} does not read test files", "#{res.exit_code}#{res.err}", "0")
+    }
+}
+
+fn check_package_files(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*) {
+    let pure: text = sb.path_join(ctx->work, "pure_entry")
+    ctx->#make_sys_pkg(cli, fs; pure, "main.bt")
+    ctx->#write_file(cli, fs; sb.path_join(pure, "main.bt"), "fn f() {}\n")
+    let entry_res: proc.ProcOutput = ctx->run_batt(proc; new ["check", pure])
+    ctx->#assert_contains(cli; "the entry file is a .p.bt file", entry_res.err, "app.entry must be a '.p.bt' file")
+
+    // Functions that a type argument rules out are not in the C code.
+    let gen: text = sb.path_join(ctx->work, "when_c")
+    ctx->#make_sys_pkg(cli, fs; gen, "main.p.bt")
+    ctx->#write_file(cli, fs; sb.path_join(gen, "m.h.bt"), "param T\nfn count(xs: T[]) -> i64\nfn head(xs: T[]) -> T\n    when unmut T\n")
+    ctx->#write_file(cli, fs; sb.path_join(gen, "bag.h.bt"), "struct Bag { c: mut i64* }\n")
+    ctx->#write_file(cli, fs; sb.path_join(gen, "m.bt"), "impl fn count(xs: T[]) -> i64 { return xs.len() }\nimpl fn head(xs: T[]) -> T { return xs[0] }\n")
+    ctx->#write_file(cli, fs; sb.path_join(gen, "main.p.bt"), '''
+        platform sys
+        use bag
+        use m(T = bag.Bag)
+
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            let bags: bag.Bag[] = new [bag.Bag { c: new 1 }]
+            return m.count(bags) - 1
+        }
+        ''')
+    let c_dir: text = sb.path_join(ctx->work, "when_c_out")
+    let emitted: proc.ProcOutput = ctx->run_batt(proc; new ["emit", "-o", c_dir, gen])
+    ctx->#assert_eq(cli; "emit a module with 'when unmut'", "#{emitted.exit_code}#{emitted.err}", "0")
+    let found: proc.ProcOutput = proc~>exec(new ["grep", "-rhoE", "m_[A-Za-z_]*(count|head)\\(", c_dir])
+    ctx->#assert_contains(cli; "a function that is allowed is in the C code", found.out, "count(")
+    ctx->#assert_not_contains(cli; "a function that 'when unmut' rules out is not in the C code", found.out, "head(")
+
+    // --no-contracts also leaves out the predicates of refined types.
+    let refined: text = sb.path_join(ctx->work, "refined_nc")
+    ctx->#make_sys_pkg(cli, fs; refined, "main.p.bt")
+    ctx->#write_file(cli, fs; sb.path_join(refined, "main.p.bt"), '''
+        platform sys
+        type Pos = i64 where self > 0
+
+        impl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            let p: Pos = 0 - cli~>arg_count()
+            cli~>println("#{p}")
+            return 0
+        }
+        ''')
+    let with_check: proc.ProcOutput = ctx->run_batt(proc; new ["run", refined])
+    ctx->#assert_contains(cli; "runtime default checks refined types", with_check.err, "refinement failed")
+    let without: proc.ProcOutput = ctx->run_batt(proc; new ["run", "--no-contracts", refined])
+    ctx->#assert_ok_eq(cli; "runtime --no-contracts skips refined types", without, "0")
 }

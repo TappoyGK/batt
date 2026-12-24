@@ -3,8 +3,10 @@
 #include "mod_util__diag.h"
 
 typedef struct batt_m_batt_lang__manifest_PackageGraph batt_m_batt_lang__manifest_PackageGraph;
-extern const batt_m_batt_lang__manifest_PackageGraph *batt_keep_ro_batt_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_map *map, const batt_m_batt_lang__manifest_PackageGraph *val);
-extern batt_m_batt_lang__manifest_PackageGraph *batt_keep_mut_batt_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph *val);
+extern void batt_keep_scan_ro_batt_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, const batt_m_batt_lang__manifest_PackageGraph *val);
+extern void batt_keep_scan_mut_batt_m_batt_lang__manifest_PackageGraph(batt_arena *arena, batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph *val);
+extern const batt_m_batt_lang__manifest_PackageGraph *batt_keep_ro_batt_m_batt_lang__manifest_PackageGraph(const batt_keep_plan *plan, batt_keep_map *map, const batt_m_batt_lang__manifest_PackageGraph *val);
+extern batt_m_batt_lang__manifest_PackageGraph *batt_keep_mut_batt_m_batt_lang__manifest_PackageGraph(const batt_keep_plan *plan, batt_keep_map *map, batt_m_batt_lang__manifest_PackageGraph *val);
 typedef struct batt_m_batt_lang__manifest_DepEntry batt_m_batt_lang__manifest_DepEntry;
 typedef struct batt_m_batt_lang__manifest_BuildConfig batt_m_batt_lang__manifest_BuildConfig;
 typedef struct batt_m_batt_lang__manifest_OsBuildEntry batt_m_batt_lang__manifest_OsBuildEntry;

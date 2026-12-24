@@ -3,14 +3,15 @@ use token
 test "lexer: keywords test smoke trap assert and question" {
     match lex("sample.test.bt", "test \"a\" {\n    assert x?\n}\nsmoke \"b\" {}\ntrap \"c\", \"err\" {}\n") {
         LexResult.Ok(toks) => {
-            assert toks.len() >= 16
-            assert toks[0].kind == token.Kind.Test
-            assert toks[1].kind == token.Kind.String
-            assert toks[1].lit.eq("a")
-            assert toks[4].kind == token.Kind.Assert
-            assert toks[6].kind == token.Kind.Question
+            assert toks->len() >= 16
+            assert toks->at(0)->kind == token.Kind.Test
+            assert toks->at(1)->kind == token.Kind.String
+            assert toks->at(1)->lit.eq("a")
+            assert toks->at(4)->kind == token.Kind.Assert
+            assert toks->at(6)->kind == token.Kind.Question
             let mut saw_trap: bool = false
-            for t in toks {
+            for i in 0..<toks->len() {
+                let t: token.Token = *toks->at(i)
                 if t.kind == token.Kind.Trap {
                     saw_trap = true
                 }
@@ -39,7 +40,8 @@ test "lexer: keywords or and none" {
         LexResult.Ok(toks) => {
             let mut saw_or: bool = false
             let mut saw_none: bool = false
-            for t in toks {
+            for i in 0..<toks->len() {
+                let t: token.Token = *toks->at(i)
                 if t.kind == token.Kind.OrKw { saw_or = true }
                 if t.kind == token.Kind.None { saw_none = true }
             }

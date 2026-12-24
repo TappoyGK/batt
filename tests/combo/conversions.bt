@@ -1,0 +1,91 @@
+use cases
+use util.chunk_chain(T = cases.Case) as case_list
+
+struct Kind {
+    label: text,
+    typ: text,
+    value: text,
+    // Types of one group convert to each other.
+    group: text,
+    // From a writable one to the read-only one only
+    is_mut: bool,
+}
+
+fn kinds() -> Kind[] {
+    let all: mut Kind[] = new [; 21]
+    all.#push(Kind { label: "bool", typ: "bool", value: "true", group: "bool", is_mut: false })
+    all.#push(Kind { label: "u8", typ: "u8", value: "5", group: "u8", is_mut: false })
+    all.#push(Kind { label: "i64", typ: "i64", value: "5", group: "i64", is_mut: false })
+    all.#push(Kind { label: "refined", typ: "Pos", value: "5", group: "i64", is_mut: false })
+    all.#push(Kind { label: "refined_2", typ: "Small", value: "5", group: "i64", is_mut: false })
+    all.#push(Kind { label: "text", typ: "text", value: "\"5\"", group: "text", is_mut: false })
+    all.#push(Kind { label: "struct", typ: "Pair", value: "Pair { x: 5 }", group: "Pair", is_mut: false })
+    all.#push(Kind { label: "refined_struct", typ: "Good", value: "Pair { x: 5 }", group: "Pair", is_mut: false })
+    all.#push(Kind { label: "same_struct", typ: "Twin", value: "Twin { x: 5 }", group: "Twin", is_mut: false })
+    all.#push(Kind { label: "int_enum", typ: "Color", value: "Color.Red", group: "Color", is_mut: false })
+    all.#push(Kind { label: "same_enum", typ: "Hue", value: "Hue.Red", group: "Hue", is_mut: false })
+    all.#push(Kind { label: "tagged_enum", typ: "Shape", value: "Shape.Dot", group: "Shape", is_mut: false })
+    all.#push(Kind { label: "fnshape", typ: "Op", value: "one", group: "Op", is_mut: false })
+    all.#push(Kind { label: "same_fnshape", typ: "Op2", value: "one", group: "Op", is_mut: false })
+    all.#push(Kind { label: "other_fnshape", typ: "Get", value: "zero", group: "Get", is_mut: false })
+    all.#push(Kind { label: "ptr", typ: "Pair*", value: "new Pair { x: 5 }", group: "ptr", is_mut: false })
+    all.#push(Kind { label: "mut_ptr", typ: "mut Pair*", value: "new Pair { x: 5 }", group: "ptr", is_mut: true })
+    all.#push(Kind { label: "other_ptr", typ: "Twin*", value: "new Twin { x: 5 }", group: "other_ptr", is_mut: false })
+    all.#push(Kind { label: "slice", typ: "Pair[]", value: "new [Pair { x: 5 }]", group: "slice", is_mut: false })
+    all.#push(Kind { label: "mut_slice", typ: "mut Pair[]", value: "new [Pair { x: 5 }]", group: "slice", is_mut: true })
+    all.#push(Kind { label: "other_slice", typ: "Twin[]", value: "new [Twin { x: 5 }]", group: "other_slice", is_mut: false })
+    return all
+}
+
+fn decls() -> text {
+    return '''
+        type Pos = i64 where self > 0
+        type Small = i64 where self < 10
+        struct Pair { x: i64 }
+        struct Twin { x: i64 }
+        type Good = Pair where self.x > 0
+        enum Color { Red = 1, Green = 2 }
+        enum Hue { Red = 1, Green = 2 }
+        enum Shape { Circle(i64), Dot }
+        fnshape Op(x: i64) -> i64
+        fnshape Op2(y: i64) -> i64
+        fnshape Get() -> i64
+        fn one(n: i64) -> i64 { return n }
+        fn zero() -> i64 { return 0 }
+
+        '''
+}
+
+fn converts(from: Kind, to: Kind) -> bool {
+    return from.group.eq(to.group) && (from.is_mut || !to.is_mut)
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    for from in kinds() {
+        for to in kinds() {
+            let value: text = "let v: #{from.typ} = #{from.value}"
+            for way in new ["let", "argument", "return"] {
+                let mut more: text = ""
+                let mut body: text = "#{value}\n    let w: #{to.typ} = v\n    return \"ok\""
+                if way.eq("argument") {
+                    more = "fn take(w: #{to.typ}) {}\n"
+                    body = "#{value}\n    take(v)\n    return \"ok\""
+                    if to.is_mut {
+                        more = "fn take(#w: #{to.typ}) -> #{to.typ} { return w }\n"
+                        body = "#{value}\n    let _ = take(#v)\n    return \"ok\""
+                    }
+                } else if way.eq("return") {
+                    more = "fn give() -> #{to.typ} {\n    #{value}\n    return v\n}\n"
+                    body = "let _ = give()\n    return \"ok\""
+                }
+                let files: cases.File[] = repo.program("#{decls()}#{more}", body)
+                let name: text = "combo:conversions:#{from.label}:#{to.label}:#{way}"
+                if converts(from, to) {
+                    out->#push(cases.prints(name, files, "ok"))
+                } else {
+                    out->#push(cases.rejected(name, files, "mismatch"))
+                }
+            }
+        }
+    }
+}

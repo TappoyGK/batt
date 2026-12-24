@@ -1,0 +1,75 @@
+use batt_lang.lexer
+use batt_lang.token
+use util.chunk_chain(T = i64) as i64_list
+use util.strbuf as sb
+
+fn line_starts(content: text) -> i64[] {
+    let mut out: i64_list.ChunkChain = i64_list.make()
+    out.#push(0)
+    for i, b in content {
+        if b == '\n' {
+            out.#push(i + 1)
+        }
+    }
+    return out.to_slice()
+}
+
+impl fn load(path: text, content: text) -> Source* or none {
+    let lexer.LexResult.Ok(toks) = lexer.lex(path, content) else { return none }
+    return new Source { path: path, content: content, toks: toks, lines: line_starts(content) }
+}
+
+impl fn Source.len() -> i64 {
+    return self->toks->len()
+}
+
+impl fn Source.offset(i: i64) -> i64 {
+    let t: token.Token* = self->toks->at(i)
+    return self->lines[t->pos.line - 1] + t->pos.col - 1
+}
+
+impl fn Source.kind(i: i64) -> token.Kind {
+    if i < 0 || i >= self->toks->len() {
+        return token.Kind.Eof
+    }
+    return self->toks->at(i)->kind
+}
+
+impl fn Source.lit(i: i64) -> text {
+    if i < 0 || i >= self->toks->len() {
+        return ""
+    }
+    return self->toks->at(i)->lit
+}
+
+impl fn Source.line(i: i64) -> i64 {
+    return self->toks->at(i)->pos.line
+}
+
+impl fn Source.is_top(i: i64) -> bool {
+    return self->toks->at(i)->pos.col == 1 && self->kind(i) != token.Kind.RBrace && self->kind(i) != token.Kind.Newline && self->kind(i) != token.Kind.Eof
+}
+
+impl fn Source.edited(edits: Edit[]) -> text {
+    let out: mut sb.StrBuf* = sb.with_cap(self->content.len() + 64)
+    let mut at: i64 = 0
+    for _ in edits {
+        // The next one after 'at'
+        let mut next: i64 = -1
+        for i, e in edits {
+            if e.start >= at && (next < 0 || e.start < edits[next].start) {
+                next = i
+            }
+        }
+        if next < 0 { break }
+        out->#push_text(self->content[at:edits[next].start])
+        out->#push_text(edits[next].replacement)
+        at = edits[next].end
+    }
+    out->#push_text(self->content[at:])
+    return out->to_text()
+}
+
+impl fn first_line(s: text) -> text {
+    return s[0:s.index_byte('\n') or s.len()]
+}

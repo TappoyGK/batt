@@ -3,6 +3,7 @@
 #include "mod_batt_lang__ast.h"
 #include "mod_util__diag.h"
 #include "mod_batt_lang__loader.h"
+#include "mod_util__text_hash_map__V_i64.h"
 
 typedef struct batt_m_batt_lang__checker_Type batt_m_batt_lang__checker_Type;
 typedef struct batt_m_batt_lang__checker_FieldInfo batt_m_batt_lang__checker_FieldInfo;
@@ -15,6 +16,7 @@ typedef struct batt_m_batt_lang__checker_EntryInfo batt_m_batt_lang__checker_Ent
 typedef struct batt_m_batt_lang__checker_FuncInfo batt_m_batt_lang__checker_FuncInfo;
 typedef struct batt_m_batt_lang__checker_EffectInfo batt_m_batt_lang__checker_EffectInfo;
 typedef struct batt_m_batt_lang__checker_ModuleInfo batt_m_batt_lang__checker_ModuleInfo;
+typedef struct batt_m_batt_lang__checker_ModuleNames batt_m_batt_lang__checker_ModuleNames;
 typedef struct batt_m_batt_lang__checker_TestInfo batt_m_batt_lang__checker_TestInfo;
 typedef struct batt_m_batt_lang__checker_CheckedProgram batt_m_batt_lang__checker_CheckedProgram;
 typedef enum batt_m_batt_lang__checker_TypeKind : int32_t {
@@ -48,6 +50,7 @@ BATT_DECLARE_SLICE(m_batt_lang__checker_EntryInfo, batt_m_batt_lang__checker_Ent
 BATT_DECLARE_SLICE(m_batt_lang__checker_FuncInfo, batt_m_batt_lang__checker_FuncInfo)
 BATT_DECLARE_SLICE(m_batt_lang__checker_EffectInfo, batt_m_batt_lang__checker_EffectInfo)
 BATT_DECLARE_SLICE(m_batt_lang__checker_ModuleInfo, batt_m_batt_lang__checker_ModuleInfo)
+BATT_DECLARE_SLICE(m_batt_lang__checker_ModuleNames, batt_m_batt_lang__checker_ModuleNames)
 BATT_DECLARE_SLICE(m_batt_lang__checker_TestInfo, batt_m_batt_lang__checker_TestInfo)
 BATT_DECLARE_SLICE(m_batt_lang__checker_CheckedProgram, batt_m_batt_lang__checker_CheckedProgram)
 BATT_DECLARE_SLICE(m_batt_lang__checker_TypeKind, batt_m_batt_lang__checker_TypeKind)
@@ -147,6 +150,12 @@ struct batt_m_batt_lang__checker_ModuleInfo {
     batt_slice_i64 pub_func_ids;
     batt_slice_i64 all_func_ids;
 };
+struct batt_m_batt_lang__checker_ModuleNames {
+    batt_m_util__text_hash_map__V_i64_TextHashMap pub_types;
+    batt_m_util__text_hash_map__V_i64_TextHashMap all_types;
+    batt_m_util__text_hash_map__V_i64_TextHashMap pub_funcs;
+    batt_m_util__text_hash_map__V_i64_TextHashMap all_funcs;
+};
 struct batt_m_batt_lang__checker_TestInfo {
     int64_t id;
     int64_t func_id;
@@ -165,10 +174,14 @@ struct batt_m_batt_lang__checker_CheckedProgram {
     batt_slice_m_batt_lang__checker_NamedType types;
     batt_slice_i64 platform_type_ids;
     batt_slice_i64 main_type_ids;
+    const batt_m_util__text_hash_map__V_i64_TextHashMap *platform_type_names;
+    const batt_m_util__text_hash_map__V_i64_TextHashMap *main_type_names;
     batt_slice_m_batt_lang__checker_ModuleInfo modules;
+    batt_slice_m_batt_lang__checker_ModuleNames module_names;
     batt_slice_m_batt_lang__checker_EntryInfo entries;
     batt_slice_m_batt_lang__checker_FuncInfo funcs;
     batt_slice_i64 main_func_ids;
+    const batt_m_util__text_hash_map__V_i64_TextHashMap *main_func_names;
     batt_slice_m_batt_lang__loader_EmbedAsset embeds;
     batt_slice_m_batt_lang__checker_TestInfo tests;
 };
@@ -194,6 +207,7 @@ BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_EntryInfo, batt_m_batt_lang__checker_
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_FuncInfo, batt_m_batt_lang__checker_FuncInfo)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_EffectInfo, batt_m_batt_lang__checker_EffectInfo)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_ModuleInfo, batt_m_batt_lang__checker_ModuleInfo)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_ModuleNames, batt_m_batt_lang__checker_ModuleNames)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_TestInfo, batt_m_batt_lang__checker_TestInfo)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_CheckedProgram, batt_m_batt_lang__checker_CheckedProgram)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_TypeKind, batt_m_batt_lang__checker_TypeKind)

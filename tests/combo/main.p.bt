@@ -1,0 +1,197 @@
+platform sys
+use cases
+use spec_table
+use tables
+use util.chunk_chain(T = text) as text_list
+use util.strbuf as sb
+use workers
+
+// The time a compiler or a program made here may take, in seconds.
+fn time_limit() -> i64 { return 10 }
+
+fn all_output(res: proc.ProcOutput) -> text {
+    return "exit #{res.exit_code}: #{sb.text_trim("#{res.out}#{res.err}")}"
+}
+
+// The first line without its position.
+fn message_of(err: text) -> text {
+    let line: text = err[0:err.index_byte('\n') or err.len()]
+    let at = line.index_of(": ") else {
+        return line
+    }
+    return line[at + 2:]
+}
+
+// What is wrong with the outcome of running the program, or none.
+fn problem_of_run(proc: proc.Proc; bin: text, r: cases.Run) -> text or none {
+    let mut argv: text[] = new [bin]
+    if !r.arg.is_empty() {
+        argv = new [bin, r.arg]
+    }
+    let res = proc~>exec_within(argv, time_limit()) else {
+        return "the program with '#{r.arg}' does not end"
+    }
+    match r.outcome {
+        cases.Outcome.Prints(want) => {
+            if res.exit_code != 0 || !sb.text_trim(res.out).eq(want) {
+                return "the program with '#{r.arg}' gives [#{all_output(res)}], want [#{want}]"
+            }
+        }
+        cases.Outcome.Traps(want) => {
+            // 134 is SIGABRT.
+            if res.exit_code != 134 || !res.err.contains(want) {
+                return "the program with '#{r.arg}' gives [#{all_output(res)}], want a trap [#{want}]"
+            }
+        }
+    }
+    return none
+}
+
+// With 'loud', also prints the error of a case that is rejected as it should be.
+fn problem_of_case(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; batt: text, dir: text, c: cases.Case, loud: bool) -> text or none {
+    if !workers.write_files(fs; dir, c.files) {
+        return "cannot write the files"
+    }
+    match c.want {
+        cases.Want.Rejected(want) => {
+            let res = proc~>exec_within(new [batt, "check", dir], time_limit()) else {
+                return "'batt check' does not end"
+            }
+            if res.exit_code != 1 || !res.err.contains(want) {
+                return "'batt check' gives [#{all_output(res)}], want an error [#{want}]"
+            }
+            if loud {
+                cli~>println("  #{c.name}: #{message_of(res.err)}")
+            }
+        }
+        cases.Want.Runs(runs) => {
+            let bin: text = sb.path_join(dir, "case.out")
+            let res = proc~>exec_within(new [batt, "build", "-j", "1", "-o", bin, dir], time_limit()) else {
+                return "'batt build' does not end"
+            }
+            if res.exit_code != 0 {
+                return "'batt build' gives [#{all_output(res)}]"
+            }
+            for r in runs {
+                if let problem = problem_of_run(proc; bin, r) {
+                    return problem
+                }
+            }
+        }
+    }
+    return none
+}
+
+fn run_share(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; share: workers.Share) -> workers.Tally {
+    let batt: text = cli~>arg(3)
+    let work: text = cli~>arg(5)
+    let filter: text = cli~>arg(6)
+    let mut tally: workers.Tally = workers.Tally { passed: 0, failed: 0, known: 0 }
+    for i, c in tables.all(cli~>arg(4)) {
+        if !share.has(i) || !c.name.contains(filter) {
+            continue
+        }
+        let dir: text = sb.path_join(work, "case_#{i}")
+        let mut problem: text = ""
+        if let p = problem_of_case(cli, fs, proc; batt, dir, c, !filter.is_empty()) {
+            problem = p
+        }
+        if let k = tables.known_failure(c.name) {
+            if problem.is_empty() {
+                cli~>println("  FAIL: #{c.name}\n        passes now: remove it from the known ones (\##{k.issue})")
+                tally.failed = tally.failed + 1
+            } else if !problem.contains(k.symptom) {
+                cli~>println("  FAIL: #{c.name} (case_#{i})\n        #{problem}\n        not the known failure [#{k.symptom}] (\##{k.issue})")
+                tally.failed = tally.failed + 1
+            } else {
+                cli~>println("  KNOWN: #{c.name} (\##{k.issue})")
+                tally.known = tally.known + 1
+            }
+        } else if problem.is_empty() {
+            tally.passed = tally.passed + 1
+            let _ = fs~>remove_all(dir)
+        } else {
+            cli~>println("  FAIL: #{c.name} (case_#{i})\n        #{problem}")
+            tally.failed = tally.failed + 1
+        }
+    }
+    return tally
+}
+
+fn wants_nothing(c: cases.Case) -> bool {
+    match c.want {
+        cases.Want.Rejected(message) => { return message.is_empty() }
+        cases.Want.Runs(runs) => {
+            for r in runs {
+                if let cases.Outcome.Traps(message) = r.outcome {
+                    if message.is_empty() { return true }
+                }
+            }
+            return false
+        }
+    }
+}
+
+// Mistakes in the tables themselves, which would hide a failure
+fn check_tables(cli: cli.Cli, fs: fs.Fs; root: text) -> bool {
+    let all: cases.Case[] = tables.all(root)
+    let mut problems: mut text_list.ChunkChain* = new text_list.make()
+    for c in all {
+        if wants_nothing(c) {
+            problems->#push("#{c.name}: the expected message is empty")
+        }
+    }
+    for k in tables.known() {
+        if k.symptom.is_empty() {
+            problems->#push("#{k.names}: the symptom of the known failure is empty (\##{k.issue})")
+        }
+    }
+    if let fs.ReadResult.Ok(table) = fs~>read_file(sb.path_join(root, "docs/spec-tests.md")) {
+        spec_table.check(table, all, #problems)
+    } else {
+        problems->#push("cannot read docs/spec-tests.md")
+    }
+    for p in problems->to_slice() {
+        cli~>println("FAIL: #{p}")
+    }
+    return problems->len() == 0
+}
+
+// combo <batt> [part of the names to run]
+// With a part of the names, it also prints the errors that were expected.
+impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
+    if let share = workers.worker_share(cli;) {
+        workers.finish(cli; run_share(cli, fs, proc; share))
+        return 0
+    }
+    if cli~>arg_count() == 0 {
+        cli~>eprintln("usage: combo <batt> [part of the names to run]")
+        return 2
+    }
+    let fs.PathResult.Ok(batt) = fs~>abs_path(cli~>arg(0)) else {
+        cli~>eprintln("error: no such compiler: #{cli~>arg(0)}")
+        return 1
+    }
+    let fs.PathResult.Ok(root) = fs~>cwd() else {
+        cli~>eprintln("error: cannot find the current directory")
+        return 1
+    }
+    if !check_tables(cli, fs; root) {
+        return 1
+    }
+    let work = workers.make_work_dir(fs, proc; root, "combo") else {
+        cli~>eprintln("error: cannot make a work directory")
+        return 1
+    }
+    let mut filter: text = ""
+    if cli~>arg_count() > 1 {
+        filter = cli~>arg(1)
+    }
+    let tally: workers.Tally = workers.run(cli, proc; new [batt, root, work, filter], work)
+    workers.close_work_dir(cli, fs; work, tally)
+    cli~>println("Summary: #{tally}")
+    if tally.failed > 0 || tally.passed == 0 {
+        return 1
+    }
+    return 0
+}

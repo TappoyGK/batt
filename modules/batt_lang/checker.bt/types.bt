@@ -32,6 +32,21 @@ fn underlying_id(types: NamedType[], tid: i64) -> i64
     return cur
 }
 
+// Whether following the base types from base_id leads to the refined type tid.
+fn refined_base_reaches(types: NamedType[], base_id: i64, tid: i64) -> bool
+    requires base_id >= 0 && base_id < types.len()
+    requires tid >= 0 && tid < types.len()
+{
+    let mut cur: i64 = base_id
+    while cur != tid {
+        if types[cur].kind != TypeKind.Refined || types[cur].base_id < 0 {
+            return false
+        }
+        cur = types[cur].base_id
+    }
+    return true
+}
+
 fn type_underlying(types: NamedType[], t: Type) -> Type {
     if t.type_id < 0 {
         return t
@@ -143,6 +158,85 @@ fn assumed_mut_ref(types: NamedType[], t: Type) -> bool or none {
     return none
 }
 
+// The answer of a walk that remembers the types it has seen in a short list.
+// Full: the list ran out of room before the answer was known.
+enum ShortWalk {
+    No,
+    Yes,
+    Full,
+}
+
+// The types a walk can remember without a table as large as all types. Most
+// walks stop within a few types, as they do not go through pointers and slices.
+fn short_walk_max() -> i64 {
+    return 16
+}
+
+// What short_walk_visit did with a type. Full: it is new, and there is no room.
+enum ShortVisit {
+    Seen,
+    Added,
+    Full,
+}
+
+fn short_walk_visit(#seen: mut i64[], u: i64) -> ShortVisit {
+    for s in seen {
+        if s == u {
+            return ShortVisit.Seen
+        }
+    }
+    if seen.len() == seen.cap() {
+        return ShortVisit.Full
+    }
+    seen.#push(u)
+    return ShortVisit.Added
+}
+
+fn contains_mut_ref_short(types: NamedType[], t: Type, #seen: mut i64[]) -> ShortWalk {
+    if let known = assumed_mut_ref(types, t) {
+        if known {
+            return ShortWalk.Yes
+        }
+        return ShortWalk.No
+    }
+    if t.is_ptr || t.is_slice {
+        if t.is_mut {
+            return ShortWalk.Yes
+        }
+        return ShortWalk.No
+    }
+    if t.type_id < 0 {
+        return ShortWalk.No
+    }
+    let u: i64 = underlying_id(types, t.type_id)
+    match short_walk_visit(#seen, u) {
+        ShortVisit.Seen => { return ShortWalk.No }
+        ShortVisit.Full => { return ShortWalk.Full }
+        ShortVisit.Added => {}
+    }
+    let nt: NamedType* = &types[u]
+    if nt->kind == TypeKind.Struct {
+        for f in nt->fields {
+            let r: ShortWalk = contains_mut_ref_short(types, f.typ, #seen)
+            if let ShortWalk.No = r {
+                continue
+            }
+            return r
+        }
+    } else if nt->kind == TypeKind.TaggedEnum {
+        for v in nt->variants {
+            if v.has_payload {
+                let r: ShortWalk = contains_mut_ref_short(types, v.payload, #seen)
+                if let ShortWalk.No = r {
+                    continue
+                }
+                return r
+            }
+        }
+    }
+    return ShortWalk.No
+}
+
 fn contains_mut_ref_dfs(types: NamedType[], t: Type, #seen: mut bool[]) -> bool
     requires seen.len() == types.len()
 {
@@ -177,7 +271,8 @@ fn contains_mut_ref_dfs(types: NamedType[], t: Type, #seen: mut bool[]) -> bool
     return false
 }
 
-fn type_contains_mut_ref(types: NamedType[], t: Type) -> bool {
+// The lists of the walk live only for this question.
+arena fn type_contains_mut_ref(types: NamedType[], t: Type) -> bool {
     if let known = assumed_mut_ref(types, t) {
         return known
     }
@@ -187,8 +282,53 @@ fn type_contains_mut_ref(types: NamedType[], t: Type) -> bool {
     if t.type_id < 0 {
         return false
     }
+    let short: mut i64[] = new [; short_walk_max()]
+    match contains_mut_ref_short(types, t, #short) {
+        ShortWalk.No => { return false }
+        ShortWalk.Yes => { return true }
+        ShortWalk.Full => {}
+    }
     let seen: mut bool[] = new [false; types.len()]
     return contains_mut_ref_dfs(types, t, #seen)
+}
+
+fn contains_arena_ref_short(types: NamedType[], t: Type, #seen: mut i64[]) -> ShortWalk {
+    if t.is_ptr || t.is_slice {
+        return ShortWalk.Yes
+    }
+    if t.type_id < 0 {
+        return ShortWalk.No
+    }
+    let u: i64 = underlying_id(types, t.type_id)
+    if types[u].kind == TypeKind.Text {
+        return ShortWalk.Yes
+    }
+    match short_walk_visit(#seen, u) {
+        ShortVisit.Seen => { return ShortWalk.No }
+        ShortVisit.Full => { return ShortWalk.Full }
+        ShortVisit.Added => {}
+    }
+    let nt: NamedType* = &types[u]
+    if nt->kind == TypeKind.Struct {
+        for f in nt->fields {
+            let r: ShortWalk = contains_arena_ref_short(types, f.typ, #seen)
+            if let ShortWalk.No = r {
+                continue
+            }
+            return r
+        }
+    } else if nt->kind == TypeKind.TaggedEnum {
+        for v in nt->variants {
+            if v.has_payload {
+                let r: ShortWalk = contains_arena_ref_short(types, v.payload, #seen)
+                if let ShortWalk.No = r {
+                    continue
+                }
+                return r
+            }
+        }
+    }
+    return ShortWalk.No
 }
 
 fn contains_arena_ref_dfs(types: NamedType[], t: Type, #seen: mut bool[]) -> bool
@@ -225,7 +365,8 @@ fn contains_arena_ref_dfs(types: NamedType[], t: Type, #seen: mut bool[]) -> boo
     return false
 }
 
-fn type_contains_arena_ref(types: NamedType[], t: Type) -> bool {
+// The lists of the walk live only for this question.
+arena fn type_contains_arena_ref(types: NamedType[], t: Type) -> bool {
     if t.is_ptr || t.is_slice {
         return true
     }
@@ -235,6 +376,12 @@ fn type_contains_arena_ref(types: NamedType[], t: Type) -> bool {
     let u: i64 = underlying_id(types, t.type_id)
     if types[u].kind == TypeKind.Text {
         return true
+    }
+    let short: mut i64[] = new [; short_walk_max()]
+    match contains_arena_ref_short(types, t, #short) {
+        ShortWalk.No => { return false }
+        ShortWalk.Yes => { return true }
+        ShortWalk.Full => {}
     }
     let seen: mut bool[] = new [false; types.len()]
     return contains_arena_ref_dfs(types, t, #seen)
@@ -305,8 +452,8 @@ fn find_variant(nt: NamedType, name: text) -> i64 or none
 fn find_op(nt: NamedType, name: text) -> i64 or none
     ensures result >= 0 && result < nt.ops.len()
 {
-    for i, op in nt.ops {
-        if op.name.eq(name) {
+    for i, op* in nt.ops {
+        if op->name.eq(name) {
             return i
         }
     }

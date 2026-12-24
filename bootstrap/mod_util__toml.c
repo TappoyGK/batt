@@ -2,7 +2,7 @@
 #include "mod_util__toml.h"
 #include "mod_util__diag.h"
 #include "mod_util__strbuf.h"
-#include "mod_util__list__T_text.h"
+#include "mod_util__chunk_chain__T_text.h"
 
 typedef struct batt_m_util__toml_StrParsed batt_m_util__toml_StrParsed;
 typedef struct batt_m_util__toml_StrParseResult batt_m_util__toml_StrParseResult;
@@ -229,7 +229,7 @@ static batt_m_util__toml_ListParseResult batt_m_util__toml_fn_parse_string_list(
     }
     batt_text inner = batt_text_sub(val, INT64_C(1), true, batt_sub_i64(n, INT64_C(1)));
     int64_t m = batt_text_len(inner);
-    batt_m_util__list__T_text_List items = batt_m_util__list__T_text_make(arena);
+    batt_m_util__chunk_chain__T_text_ChunkChain items = batt_m_util__chunk_chain__T_text_make(arena);
     int64_t i = INT64_C(0);
     while (i < m) {
         while ((i < m) && batt_m_util__toml_fn_is_ws(arena, batt_text_byte(inner, i))) {
@@ -243,7 +243,7 @@ static batt_m_util__toml_ListParseResult batt_m_util__toml_fn_parse_string_list(
             return (batt_m_util__toml_ListParseResult){ .tag = batt_m_util__toml_ListParseResult_tag_Err, .data = { .Err = _batt_m_0.data.Err } };
         }
         batt_m_util__toml_StrParsed parsed = _batt_m_0.data.Ok;
-        batt_m_util__list__T_text_List_push(arena, &items, parsed.value);
+        batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &items, parsed.value);
         i = parsed.next_pos;
         while ((i < m) && batt_m_util__toml_fn_is_ws(arena, batt_text_byte(inner, i))) {
             i = batt_add_i64(i, INT64_C(1));
@@ -256,5 +256,5 @@ static batt_m_util__toml_ListParseResult batt_m_util__toml_fn_parse_string_list(
             }
         }
     }
-    return (batt_m_util__toml_ListParseResult){ .tag = batt_m_util__toml_ListParseResult_tag_Ok, .data = { .Ok = batt_m_util__list__T_text_List_slice(arena, &items) } };
+    return (batt_m_util__toml_ListParseResult){ .tag = batt_m_util__toml_ListParseResult_tag_Ok, .data = { .Ok = batt_m_util__chunk_chain__T_text_ChunkChain_to_slice(arena, &items) } };
 }

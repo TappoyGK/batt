@@ -21,13 +21,90 @@ impl fn expr_pos(e: Expr) -> diag.Pos {
         Expr.NewSlice(x) => { return x.pos }
         Expr.Index(x) => { return x.pos }
         Expr.Slice(x) => { return x.pos }
-        Expr.Keep(x) => { return x.pos }
         Expr.Binary(x) => { return x.pos }
         Expr.OrElse(x) => { return x.pos }
         Expr.Selector(x) => { return x.pos }
         Expr.Call(x) => { return x.pos }
         Expr.AnonFn(x) => { return x.pos }
     }
+}
+
+// Whether e is an operator or a suffix applied to something. 'a.b' is not: what 'a'
+// is, a value, a module, or a type, is found out together with '.b'.
+fn is_chain_part(e: Expr*) -> bool {
+    match *e {
+        Expr.Binary(_) | Expr.Index(_) | Expr.Slice(_) | Expr.Call(_) => { return true }
+        Expr.Selector(s) => {
+            if let Expr.Ident(_) = *s.x {
+                return s.arrow
+            }
+            return true
+        }
+        _ => { return false }
+    }
+}
+
+// What e is applied to, when that is a part of the chain too.
+fn chain_next(e: Expr*) -> Expr* or none {
+    let mut x: Expr* = e
+    match *e {
+        Expr.Binary(b) => { x = b.left }
+        Expr.Index(i) => { x = i.x }
+        Expr.Slice(s) => { x = s.x }
+        Expr.Selector(s) => {
+            // An error, whatever it is applied to
+            if s.mutate || s.effect_op { return none }
+            x = s.x
+        }
+        Expr.Call(c) => {
+            x = c.callee
+            if let Expr.Selector(s) = *c.callee { x = s.x }
+        }
+        _ => { return none }
+    }
+    if !is_chain_part(x) { return none }
+    return x
+}
+
+impl fn chain_len(e: Expr*) -> i64 {
+    let mut n: i64 = 0
+    let mut cur: Expr* = e
+    while true {
+        let x = chain_next(cur) else { break }
+        cur = x
+        n = n + 1
+    }
+    return n
+}
+
+impl fn chain_at(e: Expr*, n: i64) -> Expr* {
+    let mut cur: Expr* = e
+    for _ in 0..<n {
+        cur = chain_next(cur) or cur
+    }
+    return cur
+}
+
+impl fn field_owner(e: Expr*) -> Expr* or none {
+    if let Expr.Selector(s) = *e {
+        if !s.arrow && !s.mutate && !s.effect_op { return s.x }
+    }
+    return none
+}
+
+impl fn or_chain(e: OrElseExpr) -> OrElseExpr[] {
+    let mut n: i64 = 1
+    let mut last: OrElseExpr = e
+    while true {
+        let Expr.OrElse(next) = *last.fallback else { break }
+        last = next
+        n = n + 1
+    }
+    let parts: mut OrElseExpr[] = new [e; n]
+    for i in 1..<n {
+        if let Expr.OrElse(next) = *parts[i - 1].fallback { parts[i] = next }
+    }
+    return parts
 }
 
 impl fn stmt_pos(s: Stmt) -> diag.Pos {
@@ -40,7 +117,6 @@ impl fn stmt_pos(s: Stmt) -> diag.Pos {
         Stmt.While(x) => { return x.pos }
         Stmt.For(x) => { return x.pos }
         Stmt.Match(x) => { return x.pos }
-        Stmt.Arena(x) => { return x.pos }
         Stmt.Break(p) => { return p }
         Stmt.Continue(p) => { return p }
         Stmt.Call(x) => { return x.pos }

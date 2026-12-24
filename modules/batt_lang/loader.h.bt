@@ -13,10 +13,28 @@ struct TypeParamBind {
     pos: diag.Pos, // the type argument in 'use'
     param_name: text,
     target_mod: text,
+    is_own: bool, // a type of the file or module that 'use' is written in; target_mod is "" for the main file
     target_type: ast.TypeExpr,
     assume: Assume,
     assume_param: text, // the type parameter the assumption is about ("" for None)
     assume_ref: bool, // the assumed argument itself is a pointer or slice
+}
+
+// Whose C file a module is written to. An instance made with a type of the user's own
+// is a part of the user: its types and the user's can hold each other.
+enum Home {
+    Own,
+    Module(text),
+    Main,
+}
+
+// Where a 'use' is written, as far as its type arguments depend on it.
+struct UseSite {
+    pkg_name: text,
+    canon: text, // "" for the main file
+    binds: TypeParamBind[],
+    own_types: text[],
+    hidden_types: text[], // in a header: the types of the module that only its source files see
 }
 
 struct LoadedEffect {
@@ -36,6 +54,7 @@ struct Module {
     // Instantiated only to check the '#' rules of a generic module with its type
     // arguments assumed to be unmut / to hold mutable references; never emitted.
     check_only: bool,
+    home: Home,
 }
 
 struct EmbedAsset {
@@ -90,5 +109,7 @@ fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph*, sources: ModuleS
 fn collect_embed_specs(main_sf: ast.SourceFile, mods: Module[], root_dir: text) -> EmbedSpecResult
 fn build_embed_asset(idx: i64, spec: EmbedSpec, content: text) -> EmbedAssetResult
     requires idx >= 0
-fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) -> text or none
+fn main_site(sf: ast.SourceFile) -> UseSite
+fn module_site(m: Module) -> UseSite
+fn resolve_use_canon(mods: Module[], site: UseSite, uses: ast.UseDecl[], u: ast.UseDecl) -> text or none
 fn mangle_type_name(b: TypeParamBind) -> text

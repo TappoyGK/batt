@@ -1,6 +1,6 @@
 platform sys
 use util.strbuf as sb
-use util.list(T = text) as text_list
+use util.chunk_chain(T = text) as text_list
 use runner
 
 fn has_platform_decl(content: text) -> bool {
@@ -45,13 +45,13 @@ impl fn run_sec1_to_4(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner
 
     // === 2. Parser (all repo files) ===
     cli~>println("=== 2. Parser (all repo files) ===")
-    let mut bt_files: mut text_list.List* = new text_list.make()
-    let dirs: text[] = new ["compiler", "modules", "effects", "examples", "platforms"]
+    let mut bt_files: mut text_list.ChunkChain* = new text_list.make()
+    let dirs: text[] = new ["compiler", "modules", "effects", "examples", "platforms", "tests/arena"]
     for d in dirs {
         runner.collect_files_with_ext(fs; sb.path_join(ctx->root, d), ".bt", #bt_files)
     }
     let mut parse_ok: bool = true
-    for f in bt_files->slice() {
+    for f in bt_files->to_slice() {
         let pres: proc.ProcOutput = ctx->run_batt(proc; new ["parse", f])
         if pres.exit_code != 0 {
             ctx->#fail(cli; "parse #{f}", pres.err)
@@ -71,15 +71,15 @@ impl fn run_sec1_to_4(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner
     cli~>println("=== 3. Manifest & Module Loader ===")
     let comp_dir: text = sb.path_join(ctx->root, "compiler")
     let load_res: proc.ProcOutput = ctx->run_batt(proc; new ["load", comp_dir])
-    ctx->#assert_ok_contains(cli; "load compiler", load_res, "platform sys (0.1.0): 45 modules")
+    ctx->#assert_ok_contains(cli; "load compiler", load_res, "platform sys (0.1.0): 47 modules")
 
     // Compiler purity check: codegen.h.bt, codegen.bt/*, modules/**/* must not declare 'platform '
-    let mut pure_files: mut text_list.List* = new text_list.make()
+    let mut pure_files: mut text_list.ChunkChain* = new text_list.make()
     pure_files->#push(sb.path_join(comp_dir, "codegen.h.bt"))
     runner.collect_files_with_ext(fs; sb.path_join(comp_dir, "codegen.bt"), ".bt", #pure_files)
     runner.collect_files_with_ext(fs; sb.path_join(ctx->root, "modules"), ".bt", #pure_files)
     let mut purity_ok: bool = true
-    for pf in pure_files->slice() {
+    for pf in pure_files->to_slice() {
         let fs.ReadResult.Ok(content) = fs~>read_file(pf) else {
             ctx->#fail(cli; "compiler purity read #{pf}", "failed to read file")
             purity_ok = false
@@ -93,7 +93,7 @@ impl fn run_sec1_to_4(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner
     if purity_ok {
         ctx->#pass(cli; "compiler purity (codegen and modules are pure)")
     }
-    ctx->#assert_ok_contains(cli; "load compiler codegen", load_res, "  codegen (6 files)")
+    ctx->#assert_ok_contains(cli; "load compiler codegen", load_res, "  codegen (7 files)")
     ctx->#assert_ok_contains(cli; "load compiler cmd", load_res, "  cmd (8 files)")
 
     let loc_dir: text = sb.path_join(ctx->root, "examples/loc")
@@ -104,7 +104,7 @@ impl fn run_sec1_to_4(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner
     ctx->#assert_ok_contains(cli; "emit platform package header", plat_hdr, "batt_app_main")
 
     let eff_hdr: proc.ProcOutput = ctx->run_batt(proc; new ["emit", sb.path_join(ctx->root, "effects/cli")])
-    ctx->#assert_ok_contains(cli; "emit effect package header (op)", eff_hdr, "batt_cli_Cli_println")
+    ctx->#assert_ok_contains(cli; "emit effect package header (op)", eff_hdr, "void batt_cli_Cli_println(batt_arena *arena, batt_cli_Cli *self, batt_text line);")
     ctx->#assert_ok_contains(cli; "emit effect package header (extern C)", eff_hdr, "batt_cli_create")
 
     // Cyclic package dependency error
@@ -198,7 +198,6 @@ impl fn run_sec1_to_4(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner
     check_generic_case(cli, fs, proc; #ctx, "param_unmut_arg", "param unmut T\nfn head(xs: T[]) -> T\n", "impl fn head(xs: T[]) -> T { return xs[0] }\n", "use gm(T = bags.Bag) as bg\n", "", "type argument 'T = Bag' holds mutable references, but module 'gm' declares 'param unmut T'")
     check_generic_case(cli, fs, proc; #ctx, "hash_dropped_forward", "param T\nfn pass(#v: T) -> T\nfn forward(#v: T) -> T\n", "impl fn pass(#v: T) -> T { return v }\nimpl fn forward(#v: T) -> T { return pass(#v) }\n", "", "fn f() -> i64 { return ig.forward(5) }\n", "")
     check_generic_case(cli, fs, proc; #ctx, "hash_dropped_call", "param T\nstruct Box { item: T }\nfn Box.#put(#v: T)\n", "impl fn Box.#put(#v: T) { self->item = v }\n", "", "fn f(#b: mut ig.Box*) { b->#put(#5) }\n", "'#' is dropped here because its type i64 holds no mutable reference")
-    check_generic_case(cli, fs, proc; #ctx, "hash_slice_unused", "param T\nfn head(#xs: mut T[]) -> T\n", "impl fn head(#xs: mut T[]) -> T { return xs[0] }\n", "", "", "'#' on parameter 'xs' is never used")
     check_generic_case(cli, fs, proc; #ctx, "store_needs_hash", "param T\nfn put(#xs: mut T[], v: T)\n", "impl fn put(#xs: mut T[], v: T) { xs[0] = v }\n", "", "", "[generic check of 'gm' with T holding mutable references]")
     check_generic_case(cli, fs, proc; #ctx, "op_compare", "param T\nfn gt(a: T, b: T) -> bool\nfn eq(a: T, b: T) -> bool\n", "impl fn gt(a: T, b: T) -> bool { return a > b }\nimpl fn eq(a: T, b: T) -> bool { return a == b }\n", "", "", "")
     check_generic_case(cli, fs, proc; #ctx, "op_sum", "param T\nfn sum(xs: T[]) -> i64\n", "impl fn sum(xs: T[]) -> i64 {\n    let mut n: i64 = 0\n    for x* in xs {\n        n = n + *x\n    }\n    return n\n}\n", "", "", "")
@@ -208,8 +207,32 @@ impl fn run_sec1_to_4(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner
     check_generic_case(cli, fs, proc; #ctx, "op_then_hash_rule", "param T\nfn put(#xs: mut T[], v: T)\n", "impl fn put(#xs: mut T[], v: T) {\n    if v == v {\n        xs[0] = v\n    }\n}\n", "", "", "'v' is declared without '#', so its value of type T")
     check_generic_case(cli, fs, proc; #ctx, "hash_param_unmut", "param unmut T\nfn put(#xs: mut T[], #v: T)\n", "impl fn put(#xs: mut T[], #v: T) { xs[0] = v }\n", "", "", "'#' cannot be declared on parameter 'v': type T holds no mutable reference in any instance")
     check_generic_case(cli, fs, proc; #ctx, "hash_when_unmut", "param T\nfn put(#xs: mut T[], #v: T)\n    when unmut T\n", "impl fn put(#xs: mut T[], #v: T) { xs[0] = v }\n", "", "", "holds no mutable reference under 'when unmut T'")
-    check_generic_case(cli, fs, proc; #ctx, "two_params_unused", "param A\nparam B\nstruct Entry { left: A, right: B }\nfn left(#e: Entry) -> A\n", "impl fn left(#e: Entry) -> A { return e.left }\n", "use gm(A = i64, B = i64) as ig2\n", "", "[generic check of 'gm' with A unmut, B holding mutable references]")
     check_generic_case(cli, fs, proc; #ctx, "two_params_when", "param A\nparam B\nstruct Entry { left: A, right: B }\nfn left(#e: Entry) -> A\n    when unmut B\n", "impl fn left(#e: Entry) -> A { return e.left }\n", "use gm(A = i64, B = i64) as ig2\n", "", "")
+    // Unused in the cases where T is unmut only: the error names the case and
+    // suggests 'when unmut T'.
+    check_generic_case(cli, fs, proc; #ctx, "hash_some_case_head", "param T\nfn head(#xs: mut T[]) -> T\n", "impl fn head(#xs: mut T[]) -> T { return xs[0] }\n", "", "", "'#' on parameter 'xs' is never used when T is unmut: the body then only reads 'xs' (it is needed when T holds mutable references; declare the function with 'when unmut T' and take 'xs' as read-only, without '#')")
+    check_generic_case(cli, fs, proc; #ctx, "hash_some_case_store", "param T\nstruct Box { n: i64, val: T }\nfn f(#dst: mut Box*, #src: mut Box*)\n", "impl fn f(#dst: mut Box*, #src: mut Box*) { dst->val = src->val }\n", "", "", "'#' on parameter 'src' is never used when T is unmut: the body then only reads 'src' (it is needed when T holds mutable references; declare the function with 'when unmut T' and take 'src' as read-only, without '#')")
+    check_generic_case(cli, fs, proc; #ctx, "hash_some_case_push", "param T\nstruct Box { n: i64, val: T }\nfn f(#xs: mut T[], #p: mut Box*)\n", "impl fn f(#xs: mut T[], #p: mut Box*) { xs.#push(#p->val) }\n", "", "", "'#' on parameter 'p' is never used when T is unmut: the body then only reads 'p' (it is needed when T holds mutable references; declare the function with 'when unmut T' and take 'p' as read-only, without '#')")
+    check_generic_case(cli, fs, proc; #ctx, "hash_some_case_push_elem", "param T\nfn f(#dst: mut T[], #src: mut T[], i: i64)\n", "impl fn f(#dst: mut T[], #src: mut T[], i: i64) { dst.#push(#src[i]) }\n", "", "", "'#' on parameter 'src' is never used when T is unmut: the body then only reads 'src' (it is needed when T holds mutable references; declare the function with 'when unmut T' and take 'src' as read-only, without '#')")
+    check_generic_case(cli, fs, proc; #ctx, "hash_some_case_new", "param T\nstruct Box { n: i64, val: T }\nfn f(#p: mut Box*) -> mut Box*\n", "impl fn f(#p: mut Box*) -> mut Box* { return new Box { n: 0, val: p->val } }\n", "", "", "'#' on parameter 'p' is never used when T is unmut: the body then only reads 'p' (it is needed when T holds mutable references; declare the function with 'when unmut T' and take 'p' as read-only, without '#')")
+    check_generic_case(cli, fs, proc; #ctx, "hash_some_case_self", "param T\nstruct Box { n: i64, val: T }\nfn Box.#get() -> T\n", "impl fn Box.#get() -> T { return self->val }\n", "", "", "'#' on method 'Box.#get' is never used when T is unmut: the body then only reads 'self' (it is needed when T holds mutable references; declare the method with 'when unmut T' and without '#')")
+    check_generic_case(cli, fs, proc; #ctx, "hash_some_case_two_params", "param A\nparam B\nstruct Entry { left: A, right: B }\nfn left(#e: Entry) -> A\n", "impl fn left(#e: Entry) -> A { return e.left }\n", "use gm(A = i64, B = i64) as ig2\n", "", "'#' on parameter 'e' is never used when A is unmut: the body then only reads 'e' (it is needed when A holds mutable references; declare the function with 'when unmut A' and take 'e' as read-only, without '#')")
+    check_generic_case(cli, fs, proc; #ctx, "hash_some_case_both_params", "param A\nparam B\nstruct Entry { left: A, right: B }\nfn f(#d: mut Entry*, #e: mut Entry*)\n", "impl fn f(#d: mut Entry*, #e: mut Entry*) { *d = *e }\n", "use gm(A = i64, B = i64) as ig2\n", "", "'#' on parameter 'e' is never used when A and B are unmut: the body then only reads 'e' (it is needed when any of A, B holds mutable references; declare the function with 'when unmut A, B' and take 'e' as read-only, without '#')")
+    // The two ways to write them: read-only under 'when unmut T', or through a
+    // function that returns a writable pointer.
+    check_generic_case(cli, fs, proc; #ctx, "hash_split_when", "param T\nstruct Box { n: i64, val: T }\nfn f(#dst: mut Box*, src: Box*)\n    when unmut T\nfn head(xs: T[]) -> T\n    when unmut T\nfn Box.get() -> T\n    when unmut T\n", "impl fn f(#dst: mut Box*, src: Box*) { dst->val = src->val }\nimpl fn head(xs: T[]) -> T { return xs[0] }\nimpl fn Box.get() -> T { return self->val }\n", "use gm(T = i64) as ig\nuse gm(T = bags.Bag) as bg\n", "fn g(#a: mut ig.Box*, b: ig.Box*) { ig.f(#a, b) }\n", "")
+    check_generic_case(cli, fs, proc; #ctx, "hash_split_pointer", "param T\nstruct Box { n: i64, val: T }\nfn val_mut(#p: mut Box*) -> mut T*\nfn f(#dst: mut Box*, #src: mut Box*)\nfn head_mut(#xs: mut T[]) -> mut T*\nfn head(#xs: mut T[]) -> T\n", "impl fn val_mut(#p: mut Box*) -> mut T* { return &p->val }\nimpl fn f(#dst: mut Box*, #src: mut Box*) { dst->val = *val_mut(#src) }\nimpl fn head_mut(#xs: mut T[]) -> mut T* { return &xs[0] }\nimpl fn head(#xs: mut T[]) -> T { return *head_mut(#xs) }\n", "use gm(T = i64) as ig\nuse gm(T = bags.Bag) as bg\n", "fn g(#a: mut bg.Box*, #b: mut bg.Box*) { bg.f(#a, #b) }\n", "")
+    // Unused in every case.
+    check_generic_case(cli, fs, proc; #ctx, "hash_no_case_read", "param T\nfn f(#xs: mut T[]) -> i64\n", "impl fn f(#xs: mut T[]) -> i64 { return xs.len() }\n", "", "", "'#' on parameter 'xs' is never used: ")
+    check_generic_case(cli, fs, proc; #ctx, "hash_no_case_other_field", "param T\nstruct Box { n: i64, val: T }\nfn f(#dst: mut Box*, #src: mut Box*)\n", "impl fn f(#dst: mut Box*, #src: mut Box*) { dst->n = src->n }\n", "", "", "'#' on parameter 'src' is never used: ")
+    check_generic_case(cli, fs, proc; #ctx, "hash_no_case_self", "param T\nstruct Box { n: i64, val: T }\nfn Box.#get() -> i64\n", "impl fn Box.#get() -> i64 { return self->n }\n", "", "", "is never used: ")
+    check_generic_case(cli, fs, proc; #ctx, "hash_no_case_recursion", "param T\nfn f(#xs: mut T[], n: i64)\n", "impl fn f(#xs: mut T[], n: i64) { if n > 0 { f(#xs, n - 1) } }\n", "", "", "'#' on parameter 'xs' is never used: ")
+    check_generic_case(cli, fs, proc; #ctx, "hash_no_case_two_params", "param A\nparam B\nstruct Entry { left: A, right: B }\nfn f(#e: mut Entry*, #o: mut Entry*)\n", "impl fn f(#e: mut Entry*, #o: mut Entry*) { o->left = o->left }\n", "use gm(A = i64, B = i64) as ig2\n", "", "'#' on parameter 'e' is never used: ")
+    check_generic_case(cli, fs, proc; #ctx, "hash_no_case_when_store", "param T\nstruct Box { n: i64, val: T }\nfn f(#dst: mut Box*, #src: mut Box*)\n    when unmut T\n", "impl fn f(#dst: mut Box*, #src: mut Box*) { dst->val = src->val }\n", "", "", "'#' on parameter 'src' is never used: ")
+    check_generic_case(cli, fs, proc; #ctx, "hash_no_case_when_head", "param T\nfn head(#xs: mut T[]) -> T\n    when unmut T\n", "impl fn head(#xs: mut T[]) -> T { return xs[0] }\n", "", "", "'#' on parameter 'xs' is never used: ")
+    check_generic_case(cli, fs, proc; #ctx, "hash_no_case_param_unmut", "param unmut T\nfn head(#xs: mut T[]) -> T\n", "impl fn head(#xs: mut T[]) -> T { return xs[0] }\n", "", "", "'#' on parameter 'xs' is never used: ")
+    check_generic_case(cli, fs, proc; #ctx, "dropped_pass_written", "param T\nstruct Box { n: i64, val: T }\nfn put(#xs: mut T[], #v: T)\nfn f(#xs: mut T[], #p: mut Box*)\n", "impl fn put(#xs: mut T[], #v: T) { xs[0] = v }\nimpl fn f(#xs: mut T[], #p: mut Box*) {\n    p->n = p->n + 1\n    put(#xs, #p->val)\n}\n", "", "", "")
+    check_generic_case(cli, fs, proc; #ctx, "dropped_pass_value", "param T\nstruct Box { n: i64, val: T }\nfn put(#xs: mut T[], #v: T)\nfn f(#xs: mut T[], #v: T)\n", "impl fn put(#xs: mut T[], #v: T) { xs[0] = v }\nimpl fn f(#xs: mut T[], #v: T) { put(#xs, #v) }\n", "", "", "")
 }
 
 // Writes a package with a generic module 'gm' (used as 'ig' with T = i64 unless

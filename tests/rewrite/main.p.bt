@@ -1,0 +1,463 @@
+platform sys
+use change
+use same
+use combo.cases
+use combo.tables
+use combo.workers
+use util.chunk_chain(T = text) as text_list
+use util.chunk_chain(T = cases.Case) as case_list
+use util.strbuf as sb
+
+// The compiler checks itself in 0.14 seconds.
+fn check_limit() -> i64 { return 10 }
+
+fn build_limit() -> i64 { return 120 }
+
+fn tree_dirs() -> text[] {
+    return new ["compiler", "modules", "effects", "platforms"]
+}
+
+fn is_source(name: text) -> bool {
+    return name.ends_with(".bt") && !name.ends_with(".test.bt")
+}
+
+fn collect_sources(fs: fs.Fs; root: text, dir: text, #out: mut text_list.ChunkChain*) {
+    let fs.DirListResult.Ok(names) = fs~>list_dir(sb.path_join(root, dir)) else { return }
+    for name in names {
+        let path: text = sb.path_join(dir, name)
+        let kind: fs.PathKind = fs~>stat(sb.path_join(root, path))
+        if kind == fs.PathKind.Dir {
+            collect_sources(fs; root, path, #out)
+        } else if kind == fs.PathKind.File && is_source(name) {
+            out->#push(path)
+        }
+    }
+}
+
+struct Paths {
+    batt: text,
+    root: text,
+    work: text,
+    // The copy of the compiler's own sources
+    tree: text,
+}
+
+// A program with one change in it, ready to be written.
+struct Changed {
+    label: text,
+    // The package of the app, and the file that is changed
+    app: text,
+    path: text,
+    file: text,
+    content: text,
+    change: change.Change,
+}
+
+fn change_compiler(fs: fs.Fs; paths: Paths, files: text[], kind: text, #state: mut i64*) -> Changed or none {
+    let file: text = files[change.next_rand(#state) % files.len()]
+    let path: text = sb.path_join(paths.tree, file)
+    let fs.ReadResult.Ok(content) = fs~>read_file(path) else { return none }
+    let c = change.make(kind, file, content, #state)?
+    return Changed { label: "compiler", app: sb.path_join(paths.tree, "compiler"), path: path, file: file, content: content, change: c }
+}
+
+fn change_combo(fs: fs.Fs; paths: Paths, programs: cases.Case[], kind: text, #state: mut i64*) -> Changed or none {
+    let c: cases.Case = programs[change.next_rand(#state) % programs.len()]
+    let f: cases.File = c.files[change.next_rand(#state) % c.files.len()]
+    if !is_source(f.path) {
+        return none
+    }
+    let made = change.make(kind, f.path, f.content, #state)?
+    let dir: text = sb.path_join(paths.work, "program")
+    let _ = fs~>remove_all(dir)
+    let _ = workers.write_files(fs; dir, c.files)
+    return Changed { label: c.name, app: dir, path: sb.path_join(dir, f.path), file: f.path, content: f.content, change: made }
+}
+
+// The programs of the tables that compile
+fn good_programs(root: text) -> cases.Case[] {
+    let mut out: case_list.ChunkChain = case_list.make()
+    for c in tables.all(root) {
+        if let _ = tables.known_failure(c.name) { continue }
+        if let cases.Want.Runs(_) = c.want {
+            out.#push(c)
+        }
+    }
+    return out.to_slice()
+}
+
+fn is_number(s: text) -> bool {
+    for b in s {
+        if b < '0' || b > '9' {
+            return false
+        }
+    }
+    return !s.is_empty()
+}
+
+// 'file:line:column: message'
+fn has_position(line: text) -> bool {
+    let bt = line.index_of(".bt:") else { return false }
+    let rest: text = line[bt + 4:]
+    let first = rest.index_byte(':') else { return false }
+    let after: text = rest[first + 1:]
+    let second = after.index_byte(':') else { return false }
+    return is_number(rest[0:first]) && is_number(after[0:second])
+}
+
+fn first_line(s: text) -> text {
+    return s[0:s.index_byte('\n') or s.len()]
+}
+
+// The C code of an effect or a platform is written by hand and does not change with
+// the declarations, so a program with a change there may not build.
+fn has_own_c(file: text) -> bool {
+    return file.ends_with(".effect.bt") || file.ends_with(".platform.bt")
+}
+
+// Which rule the compiler breaks on the program, or none.
+fn problem(proc: proc.Proc; batt: text, app: text, out: text, builds: bool) -> text or none {
+    let res = proc~>exec_within(new [batt, "check", app], check_limit()) else {
+        return "'batt check' takes more than #{check_limit()} seconds"
+    }
+    let line: text = first_line("#{res.err}#{res.out}")
+    if res.exit_code != 0 && res.exit_code != 1 {
+        return "'batt check' ends with exit code #{res.exit_code}: #{line}"
+    }
+    if res.exit_code == 1 {
+        if !has_position(line) {
+            return "the error has no position: #{line}"
+        }
+        return none
+    }
+    let mut step: text = "build"
+    let mut argv: text[] = new [batt, "build", "-j", "1", "-o", sb.path_join(out, "changed.out"), app]
+    if !builds {
+        step = "emit"
+        argv = new [batt, "emit", "-o", sb.path_join(out, "changed_c"), app]
+    }
+    let made = proc~>exec_within(argv, build_limit()) else {
+        return "'batt check' passes, but 'batt #{step}' takes more than #{build_limit()} seconds"
+    }
+    if made.exit_code != 0 {
+        return "'batt check' passes, but 'batt #{step}' ends with exit code #{made.exit_code}: #{first_line("#{made.err}#{made.out}")}"
+    }
+    return none
+}
+
+struct Known {
+    // A part of the problem
+    message: text,
+    issue: i64,
+}
+
+// Problems with an issue. The fix removes them here.
+fn known() -> Known[] {
+    return new []
+}
+
+fn known_issue(p: text) -> i64 or none {
+    for k in known() {
+        if p.contains(k.message) {
+            return k.issue
+        }
+    }
+    return none
+}
+
+struct Settings {
+    seed: i64,
+    // Changes that may make the program wrong
+    count: i64,
+    // Programs written in another way that means the same
+    same_count: i64,
+}
+
+// Every change has its own random numbers, so it does not matter who makes it.
+fn start_state(seed: i64, i: i64) -> i64 {
+    return (seed * 1000003 + i * 7919) % 2147483646 + 1
+}
+
+fn add(a: workers.Tally, b: workers.Tally) -> workers.Tally {
+    return workers.Tally { passed: a.passed + b.passed, failed: a.failed + b.failed, known: a.known + b.known }
+}
+
+fn run_limit() -> i64 { return 10 }
+
+// The message of a program that stops, without the place in the source: "x.bt:3: a" is "a".
+fn without_place(line: text) -> text {
+    let bt = line.index_of(".bt:") else { return line }
+    let rest: text = line[bt + 4:]
+    let colon = rest.index_of(": ") else { return line }
+    if !is_number(rest[0:colon]) { return line }
+    return rest[colon + 2:]
+}
+
+// The type in the message of a refined type can have the name of its module in it.
+fn stop_message(err: text) -> text {
+    let message: text = without_place(first_line(err))
+    if message.starts_with("refinement failed") { return "refinement failed" }
+    return message
+}
+
+// What a program does with each argument, in one text.
+fn outcome(proc: proc.Proc; bin: text, runs: cases.Run[]) -> text {
+    let out: mut sb.StrBuf* = sb.make()
+    for r in runs {
+        let mut argv: text[] = new [bin]
+        if !r.arg.is_empty() { argv = new [bin, r.arg] }
+        if let res = proc~>exec_within(argv, run_limit()) {
+            out->#push_text("[#{r.arg}] exit #{res.exit_code}, #{stop_message(res.err)}, #{res.out}")
+        } else {
+            out->#push_text("[#{r.arg}] does not end")
+        }
+    }
+    return out->to_text()
+}
+
+enum Built {
+    Outcome(text),
+    Failed(text),
+}
+
+fn build_and_run(fs: fs.Fs, proc: proc.Proc; batt: text, dir: text, files: cases.File[], runs: cases.Run[]) -> Built {
+    let _ = fs~>remove_all(dir)
+    let _ = workers.write_files(fs; dir, files)
+    let bin: text = sb.path_join(dir, "same.out")
+    let made = proc~>exec_within(new [batt, "build", "-j", "1", "-o", bin, dir], build_limit()) else {
+        return Built.Failed("'batt build' takes more than #{build_limit()} seconds")
+    }
+    if made.exit_code != 0 {
+        return Built.Failed("'batt build' ends with exit code #{made.exit_code}: #{first_line("#{made.err}#{made.out}")}")
+    }
+    return Built.Outcome(outcome(proc; bin, runs))
+}
+
+fn has_contract(c: cases.Case) -> bool {
+    for f in c.files {
+        if f.content.contains("    requires ") || f.content.contains("    ensures ") { return true }
+    }
+    return false
+}
+
+// Programs with more than one place to look a name up in
+fn has_many_places(c: cases.Case) -> bool {
+    for f in c.files {
+        if f.path.ends_with(".h.bt") { return true }
+    }
+    return has_contract(c) || has_refined(c)
+}
+
+struct Programs {
+    all: cases.Case[],
+    many_places: cases.Case[],
+    contracts: cases.Case[],
+    refined: cases.Case[],
+}
+
+fn has_refined(c: cases.Case) -> bool {
+    for f in c.files {
+        if f.content.contains(" where ") { return true }
+    }
+    return false
+}
+
+fn sorted_programs(all: cases.Case[]) -> Programs {
+    let mut many_places: case_list.ChunkChain = case_list.make()
+    let mut contracts: case_list.ChunkChain = case_list.make()
+    let mut refined: case_list.ChunkChain = case_list.make()
+    for c in all {
+        if has_many_places(c) { many_places.#push(c) }
+        if has_contract(c) { contracts.#push(c) }
+        if has_refined(c) { refined.#push(c) }
+    }
+    return Programs { all: all, many_places: many_places.to_slice(), contracts: contracts.to_slice(), refined: refined.to_slice() }
+}
+
+struct Rewritten {
+    program: cases.Case,
+    same: same.Same,
+}
+
+fn rewrite_combo(p: Programs, kind: text, focus: bool, #state: mut i64*) -> Rewritten or none {
+    let mut programs: cases.Case[] = p.many_places
+    if focus && kind.eq("blank-param") { programs = p.refined } else if focus { programs = p.contracts } else if change.next_rand(#state) % 4 == 0 { programs = p.all }
+    let c: cases.Case = programs[change.next_rand(#state) % programs.len()]
+    let s = same.make(kind, focus, c.files, #state)?
+    return Rewritten { program: c, same: s }
+}
+
+// The program has to do the same before and after.
+fn try_same(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; paths: Paths, r: Rewritten, name: text) -> workers.Tally {
+    let mut runs: cases.Run[] = new []
+    if let cases.Want.Runs(all) = r.program.want { runs = all }
+    let mut before: text = ""
+    match build_and_run(fs, proc; paths.batt, sb.path_join(paths.work, "before"), r.program.files, runs) {
+        Built.Outcome(o) => { before = same.with_names(o, r.same.renamed) }
+        Built.Failed(p) => {
+            // Only with another compiler: tests/combo builds all of them.
+            cli~>println("  SKIP: #{name} of #{r.program.name}: #{p}")
+            return workers.Tally { passed: 0, failed: 0, known: 0 }
+        }
+    }
+    let mut found: text = ""
+    match build_and_run(fs, proc; paths.batt, sb.path_join(paths.work, "after"), r.same.files, runs) {
+        Built.Outcome(after) => {
+            if !after.eq(before) { found = "before: #{before}\n        after:  #{after}" }
+        }
+        Built.Failed(p) => { found = p }
+    }
+    if found.is_empty() {
+        return workers.Tally { passed: 1, failed: 0, known: 0 }
+    }
+    if let issue = known_issue(found) {
+        cli~>println("  KNOWN: #{name} of #{r.program.name} (\##{issue})")
+        return workers.Tally { passed: 0, failed: 0, known: 1 }
+    }
+    cli~>println("  FAIL: #{name} of #{r.program.name}\n        #{r.same.what}\n        #{found}")
+    return workers.Tally { passed: 0, failed: 1, known: 0 }
+}
+
+fn run_same(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; share: workers.Share, paths: Paths, set: Settings, good: cases.Case[]) -> workers.Tally {
+    let mut tally: workers.Tally = workers.Tally { passed: 0, failed: 0, known: 0 }
+    let programs: Programs = sorted_programs(good)
+    let kinds: text[] = same.kinds()
+    for i in 0..<set.same_count {
+        if !share.has(i) { continue }
+        let kind: text = kinds[i % kinds.len()]
+        let name: text = "#{kind} \##{i}"
+        let state: mut i64* = new start_state(set.seed, i)
+        let mut tries: i64 = 0
+        let mut found: bool = false
+        while !found && tries < 2000 {
+            tries = tries + 1
+            if let r = rewrite_combo(programs, kind, i / kinds.len() % 2 == 0, #state) {
+                tally = add(tally, try_same(cli, fs, proc; paths, r, name))
+                found = true
+            }
+        }
+        if !found {
+            cli~>println("  FAIL: #{name}: no place for it")
+            tally.failed = tally.failed + 1
+        }
+    }
+    return tally
+}
+
+// Writes the change, checks the program, and takes the change back.
+fn try_change(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; paths: Paths, c: Changed, name: text) -> workers.Tally {
+    let _ = fs~>write_file(c.path, c.change.content)
+    let found = problem(proc; paths.batt, c.app, paths.work, !has_own_c(c.file)) or ""
+    let _ = fs~>write_file(c.path, c.content)
+    if found.is_empty() {
+        return workers.Tally { passed: 1, failed: 0, known: 0 }
+    }
+    let what: text = "#{name} of #{c.label}, #{c.file}:#{c.change.line}"
+    if let issue = known_issue(found) {
+        cli~>println("  KNOWN: #{what} (\##{issue})")
+        return workers.Tally { passed: 0, failed: 0, known: 1 }
+    }
+    cli~>println("  FAIL: #{what}\n        before: #{c.change.before}\n        after:  #{c.change.after}\n        #{found}")
+    return workers.Tally { passed: 0, failed: 1, known: 0 }
+}
+
+fn run_share(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; share: workers.Share, paths: Paths, set: Settings) -> workers.Tally {
+    let mut tally: workers.Tally = workers.Tally { passed: 0, failed: 0, known: 0 }
+    let _ = fs~>mkdir_all(paths.tree)
+    for d in tree_dirs() {
+        let copied: proc.ProcOutput = proc~>exec(new ["cp", "-R", sb.path_join(paths.root, d), sb.path_join(paths.tree, d)])
+        if copied.exit_code != 0 {
+            cli~>println("  FAIL: cannot copy #{d}: #{copied.err}")
+            tally.failed = 1
+            return tally
+        }
+    }
+    let own: mut text_list.ChunkChain* = new text_list.make()
+    for d in tree_dirs() {
+        collect_sources(fs; paths.tree, d, #own)
+    }
+    let own_files: text[] = own->to_slice()
+    let good: cases.Case[] = good_programs(paths.root)
+    let kinds: text[] = change.kinds()
+    for i in 0..<set.count {
+        if !share.has(i) { continue }
+        let kind: text = kinds[i % kinds.len()]
+        let state: mut i64* = new start_state(set.seed, i)
+        let mut tries: i64 = 0
+        // Not every file has a place for every kind.
+        let mut found: bool = false
+        while !found && tries < 1000 {
+            tries = tries + 1
+            if i / kinds.len() % 2 == 0 {
+                if let c = change_compiler(fs; paths, own_files, kind, #state) {
+                    tally = add(tally, try_change(cli, fs, proc; paths, c, "#{kind} \##{i}"))
+                    found = true
+                }
+            } else if let c = change_combo(fs; paths, good, kind, #state) {
+                tally = add(tally, try_change(cli, fs, proc; paths, c, "#{kind} \##{i}"))
+                found = true
+            }
+        }
+        if !found {
+            cli~>println("  FAIL: #{kind} \##{i}: no place for it")
+            tally.failed = tally.failed + 1
+        }
+    }
+    return add(tally, run_same(cli, fs, proc; share, paths, set, good))
+}
+
+fn arg_or(cli: cli.Cli; i: i64, default: text) -> text {
+    if i < cli~>arg_count() {
+        return cli~>arg(i)
+    }
+    return default
+}
+
+fn parse_i64(s: text) -> i64 {
+    let mut n: i64 = 0
+    for b in s {
+        if b >= '0' && b <= '9' {
+            n = n * 10 + (b.to_i64() - '0'.to_i64())
+        }
+    }
+    return n
+}
+
+// rewrite <batt> [number of changes] [seed] [number of programs written in another way]
+impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
+    if let share = workers.worker_share(cli;) {
+        let work: text = sb.path_join(cli~>arg(5), "worker_#{share.index}")
+        let paths: Paths = Paths { batt: cli~>arg(3), root: cli~>arg(4), work: work, tree: sb.path_join(work, "tree") }
+        let set: Settings = Settings { count: parse_i64(cli~>arg(6)), seed: parse_i64(cli~>arg(7)), same_count: parse_i64(cli~>arg(8)) }
+        workers.finish(cli; run_share(cli, fs, proc; share, paths, set))
+        return 0
+    }
+    if cli~>arg_count() == 0 {
+        cli~>eprintln("usage: rewrite <batt> [number of changes] [seed] [number of programs written in another way]")
+        return 2
+    }
+    let fs.PathResult.Ok(batt) = fs~>abs_path(cli~>arg(0)) else {
+        cli~>eprintln("error: no such compiler: #{cli~>arg(0)}")
+        return 1
+    }
+    let fs.PathResult.Ok(root) = fs~>cwd() else {
+        cli~>eprintln("error: cannot find the current directory")
+        return 1
+    }
+    let work = workers.make_work_dir(fs, proc; root, "rewrite") else {
+        cli~>eprintln("error: cannot make a work directory")
+        return 1
+    }
+    let args: text[] = new [batt, root, work, arg_or(cli; 1, "3000"), arg_or(cli; 2, "1"), arg_or(cli; 3, "500")]
+    let tally: workers.Tally = workers.run(cli, proc; args, work)
+    // A failure says what to change, so nothing here is worth keeping.
+    let _ = fs~>remove_all(work)
+    if tally.failed > 0 {
+        cli~>println("The same again: #{args[0]} run tests/rewrite -- #{args[0]} #{args[3]} #{args[4]} #{args[5]}")
+    }
+    cli~>println("Summary: #{tally}")
+    if tally.failed > 0 || tally.passed == 0 {
+        return 1
+    }
+    return 0
+}

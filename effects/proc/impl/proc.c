@@ -5,11 +5,13 @@
 
 #include <errno.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 typedef struct {
@@ -156,7 +158,27 @@ static batt_proc_ProcOutput proc_finish_child(batt_arena *arena, proc_child *ch)
     };
 }
 
-static batt_proc_ProcOutput proc_drain_and_wait_child(batt_arena *arena, proc_child *ch) {
+static int64_t now_ms() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ((int64_t)ts.tv_sec * 1000) + ((int64_t)ts.tv_nsec / 1000000);
+}
+
+// The time left until 'deadline' as a timeout for poll(); -1 waits forever.
+static int poll_timeout(int64_t deadline) {
+    if (deadline < 0) {
+        return -1;
+    }
+    int64_t left = deadline - now_ms();
+    if (left < 0) {
+        return 0;
+    }
+    return left > 1000000 ? 1000000 : (int)left;
+}
+
+// Reads what the child writes until it closes both pipes. Returns false when
+// 'deadline' (in now_ms() time, -1 for none) comes first.
+static bool proc_drain_child(proc_child *ch, int64_t deadline) {
     struct pollfd pfds[2];
     pfds[0].fd = ch->out_fd;
     pfds[0].events = POLLIN;
@@ -166,7 +188,10 @@ static batt_proc_ProcOutput proc_drain_and_wait_child(batt_arena *arena, proc_ch
     uint8_t chunk[4096];
 
     while (open_cnt > 0) {
-        int ready = poll(pfds, 2, -1);
+        if (deadline >= 0 && now_ms() >= deadline) {
+            return false;
+        }
+        int ready = poll(pfds, 2, poll_timeout(deadline));
         if (ready < 0) {
             if (errno == EINTR) {
                 continue;
@@ -194,7 +219,30 @@ static batt_proc_ProcOutput proc_drain_and_wait_child(batt_arena *arena, proc_ch
             }
         }
     }
+    return true;
+}
+
+static batt_proc_ProcOutput proc_drain_and_wait_child(batt_arena *arena, proc_child *ch) {
+    proc_drain_child(ch, -1);
     return proc_finish_child(arena, ch);
+}
+
+// Waits for the child to exit, but leaves its status for proc_finish_child.
+static bool proc_exits_by(pid_t pid, int64_t deadline) {
+    while (true) {
+        siginfo_t info = { .si_pid = 0 };
+        if (waitid(P_PID, (id_t)pid, &info, WEXITED | WNOHANG | WNOWAIT) != 0 && errno != EINTR) {
+            return true;
+        }
+        if (info.si_pid == pid) {
+            return true;
+        }
+        if (now_ms() >= deadline) {
+            return false;
+        }
+        struct timespec pause = { .tv_sec = 0, .tv_nsec = 2000000 };
+        nanosleep(&pause, nullptr);
+    }
 }
 
 static bool proc_fork_exec_piped(batt_slice_text argv, batt_slice_text envs, pid_t *out_pid, int *out_fd, int *err_fd) {
@@ -285,6 +333,28 @@ batt_proc_ProcOutput batt_proc_Proc_exec_env(batt_arena *arena, batt_proc_Proc *
 batt_proc_ProcOutput batt_proc_Proc_exec(batt_arena *arena, batt_proc_Proc *self, batt_slice_text argv) {
     static const batt_slice_hdr_text empty = { .ptr = nullptr, .len = 0, .cap = 0 };
     return batt_proc_Proc_exec_env(arena, self, argv, &empty);
+}
+
+batt_opt_e_proc_ProcOutput batt_proc_Proc_exec_within(batt_arena *arena, batt_proc_Proc *, batt_slice_text argv, int64_t seconds) {
+    static const batt_slice_hdr_text no_envs = { .ptr = nullptr, .len = 0, .cap = 0 };
+    static const int64_t max_seconds = 1000000000;
+    proc_child ch = { .obuf = {0}, .ebuf = {0}, .pid = -1, .out_fd = -1, .err_fd = -1, .active = true };
+    if (!proc_fork_exec_piped(argv, &no_envs, &ch.pid, &ch.out_fd, &ch.err_fd)) {
+        return (batt_opt_e_proc_ProcOutput){
+            .ok = true,
+            .value = { .exit_code = -1, .out = BATT_TEXT(""), .err = BATT_TEXT("") },
+        };
+    }
+    int64_t deadline = now_ms() + ((seconds < max_seconds ? seconds : max_seconds) * 1000);
+    bool in_time = proc_drain_child(&ch, deadline) && proc_exits_by(ch.pid, deadline);
+    if (!in_time) {
+        kill(ch.pid, SIGKILL);
+    }
+    batt_proc_ProcOutput output = proc_finish_child(arena, &ch);
+    if (!in_time) {
+        return (batt_opt_e_proc_ProcOutput){ .ok = false };
+    }
+    return (batt_opt_e_proc_ProcOutput){ .ok = true, .value = output };
 }
 
 int64_t batt_proc_Proc_cpu_count(batt_arena *, batt_proc_Proc *) {

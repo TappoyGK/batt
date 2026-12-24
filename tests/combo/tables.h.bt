@@ -1,0 +1,14 @@
+use cases
+
+// Combinations that fail because of an issue. The fix removes them here.
+struct Known {
+    // The parts of the name, each with all its choices: "a:b|c" is a:b and a:c.
+    names: text,
+    issue: i64,
+    // In what goes wrong now. Another failure is not the known one.
+    symptom: text,
+}
+
+fn all(root: text) -> cases.Case[]
+fn known() -> Known[]
+fn known_failure(name: text) -> Known or none

@@ -1,0 +1,5 @@
+use cli
+use raw
+
+// Runs on the arena the first argument names, "fixed" (64 KiB) or "growable".
+entry fn app_main(cli: cli.Cli, raw: raw.Raw;) -> i64

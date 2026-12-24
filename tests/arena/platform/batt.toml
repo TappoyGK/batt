@@ -1,0 +1,14 @@
+[package]
+name = "arenas"
+version = "0.1.0"
+kind = "platform"
+
+[platform]
+def = "arenas.platform.bt"
+impl = ["impl/arenas.c"]
+
+[dependencies.cli]
+path = "../../../effects/cli"
+
+[dependencies.raw]
+path = "../effect"

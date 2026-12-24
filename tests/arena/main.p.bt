@@ -1,0 +1,292 @@
+platform arenas
+use vault
+
+fn check(ok: bool, what: text)
+    requires ok
+{
+    let _ = what
+}
+
+// A child arena that holds 24,000 bytes, of which the caller gets two elements.
+// The lanes of the fixed arena are 32 KiB each.
+arena fn part() -> i64[] {
+    let big: mut i64[] = new [7; 3000]
+    return big[0:2]
+}
+
+arena fn whole() -> i64[] {
+    let big: mut i64[] = new [7; 3000]
+    return big
+}
+
+struct Pair { a: mut i64[], b: mut i64[] }
+
+arena fn overlap() -> Pair {
+    let base: mut i64[] = new [1, 2, 3, 4]
+    return Pair { a: base[0:3], b: base[1:4] }
+}
+
+arena fn overlap_nested() -> Pair {
+    let p = overlap()
+    // Reuses what overlap() gave back.
+    let junk: mut i64[] = new [-1; 100]
+    check(junk[99] == -1, "junk")
+    return p
+}
+
+fn check_overlap(#p: Pair, what: text) {
+    check(p.a.len() == 3 && p.b.len() == 3, what)
+    check(p.a[0] == 1 && p.a[2] == 3 && p.b[2] == 4, what)
+    p.a[1] = 91
+    check(p.b[0] == 91, what)
+    p.b[1] = 92
+    check(p.a[2] == 92, what)
+}
+
+// 'a' has room for one more element, which only its own header can add.
+struct Views {
+    a: mut i64[],
+    same: mut i64[],
+    part: mut i64[],
+    tail: mut i64[],
+    p: mut i64*,
+}
+
+arena fn views() -> Views {
+    let a: mut i64[] = new [; 3]
+    a.#push(10)
+    a.#push(7)
+    let tail = a[1:2]
+    return Views { a: a, same: a, part: a[:], tail: tail, p: &tail[0] }
+}
+
+fn check_views() {
+    let v = views()
+    check(v.a.len() == 2 && v.a.cap() == 3 && v.a[1] == 7 && v.tail[0] == 7 && *v.p == 7, "views")
+    v.a.#push(9)
+    check(v.a.len() == 3 && v.same.len() == 3 && v.part.len() == 2 && v.tail.len() == 1, "views: lengths")
+    check(v.a[2] == 9 && v.same[2] == 9, "views: pushed element")
+    *v.p = 8
+    check(v.a[1] == 8 && v.same[1] == 8 && v.part[1] == 8 && v.tail[0] == 8, "views: shared element")
+}
+
+struct Inner { x: i64, name: text }
+struct Outer { first: Inner, second: Inner, list: mut i64[] }
+struct Fields { o: mut Outer*, first: mut Inner*, second: mut Inner*, x: mut i64*, elem: mut i64* }
+struct FieldsRev { elem: mut i64*, x: mut i64*, second: mut Inner*, first: mut Inner*, o: mut Outer* }
+
+fn make_outer(n: i64) -> mut Outer* {
+    return new Outer {
+        first: Inner { x: n, name: "first #{n}" },
+        second: Inner { x: n + 1, name: "second #{n}" },
+        list: new [n, n + 1, n + 2],
+    }
+}
+
+arena fn fields() -> Fields {
+    let o = make_outer(1)
+    return Fields { o: o, first: &o->first, second: &o->second, x: &o->second.x, elem: &o->list[1] }
+}
+
+arena fn make_fields_rev() -> FieldsRev {
+    let o = make_outer(1)
+    return FieldsRev { elem: &o->list[1], x: &o->second.x, second: &o->second, first: &o->first, o: o }
+}
+
+fn fields_rev() -> Fields {
+    let r = make_fields_rev()
+    return Fields { o: r.o, first: r.first, second: r.second, x: r.x, elem: r.elem }
+}
+
+fn check_fields(#f: Fields, what: text) {
+    check(f.o->first.name.eq("first 1") && f.second->name.eq("second 1"), what)
+    f.first->x = 91
+    check(f.o->first.x == 91, what)
+    f.o->first.name = "new"
+    check(f.first->name.eq("new"), what)
+    f.o->second.x = 92
+    check(f.second->x == 92 && *f.x == 92, what)
+    *f.x = 93
+    check(f.o->second.x == 93, what)
+    *f.elem = 94
+    check(f.o->list[1] == 94 && f.o->list[0] == 1 && f.o->list[2] == 3, what)
+    f.o->list[1] = 95
+    check(*f.elem == 95, what)
+}
+
+enum Link { End, To(mut Node*) }
+struct Node { v: i64, link: Link, all: mut Link[] }
+
+// Two nodes that reach each other through an enum and through a slice.
+arena fn cycle() -> mut Node* {
+    let a: mut Node* = new Node { v: 1, link: Link.End, all: new [Link.End; 2] }
+    let b: mut Node* = new Node { v: 2, link: Link.To(a), all: a->all }
+    a->link = Link.To(b)
+    a->all[0] = Link.To(a)
+    a->all[1] = Link.To(b)
+    return a
+}
+
+fn check_cycle() {
+    let a = cycle()
+    let Link.To(b) = a->link else {
+        check(false, "cycle: b")
+        return
+    }
+    let Link.To(back) = b->link else {
+        check(false, "cycle: a")
+        return
+    }
+    back->v = 11
+    check(a->v == 11 && b->v == 2, "cycle: a")
+    let Link.To(b2) = a->all[1] else {
+        check(false, "cycle: all")
+        return
+    }
+    b2->v = 12
+    check(b->v == 12, "cycle: all")
+    b->all[0] = Link.End
+    if let Link.To(_) = a->all[0] {
+        check(false, "cycle: one header")
+    }
+}
+
+struct Mixed { outer: mut i64[], cut: mut i64[], deep: mut i64[], s: text, lit: text }
+
+// The header of 'cut' is made in the child, its elements are the caller's.
+arena fn mixed(#outer: mut i64[], s: text) -> Mixed {
+    return Mixed { outer: outer, cut: outer[1:3], deep: new [5], s: s, lit: "lit" }
+}
+
+fn check_mixed() {
+    let outer: mut i64[] = new [; 5]
+    for v in new [1, 2, 3, 4] {
+        outer.#push(v)
+    }
+    let m = mixed(#outer, "outer #{outer[0]}")
+    m.cut[0] = 22
+    check(outer[1] == 22 && m.outer[1] == 22, "mixed: elements of the caller")
+    m.outer.#push(5)
+    check(outer.len() == 5 && m.cut.len() == 2 && m.deep[0] == 5, "mixed: headers")
+    check(m.s.eq("outer 1") && m.lit.eq("lit"), "mixed: text")
+}
+
+struct Texts { whole: text, part: text, again: text, empty: text, list: text[] }
+
+arena fn texts(n: i64) -> Texts {
+    let s = "number #{n} in the child"
+    return Texts { whole: s, part: s[7:9], again: s, empty: s[3:3], list: new [s, s[0:6], ""] }
+}
+
+arena fn empty_text(n: i64) -> text {
+    let s = "#{n}"
+    return s[1:1]
+}
+
+arena fn write_junk() {
+    let junk: mut i64[] = new [-1; 2000]
+    check(junk[0] == -1, "junk")
+}
+
+fn check_texts(raw: raw.Raw;) {
+    let t = texts(42)
+    write_junk()
+    check(t.whole.eq("number 42 in the child") && t.part.eq("42") && t.again.eq(t.whole), "texts")
+    check(t.list[0].eq(t.whole) && t.list[1].eq("number") && t.list[2].is_empty(), "texts: list")
+    check(raw~>in_arena(t.part), "texts: in the arena")
+    check(t.empty.is_empty() && !raw~>in_arena(t.empty) && !raw~>in_arena(empty_text(7)), "texts: empty")
+}
+
+fn count_call(#calls: mut i64*) -> i64[] {
+    *calls = *calls + 1
+    return new [*calls]
+}
+
+arena fn once(#calls: mut i64*) -> i64[] {
+    return count_call(#calls)
+}
+
+fn check_once() {
+    let calls: mut i64* = new 0
+    let got = once(#calls)
+    check(*calls == 1 && got[0] == 1, "evaluated once")
+}
+
+struct Vaults { a: mut vault.Vault*, b: mut vault.Vault*, plain: vault.Plain*, xs: mut i64[] }
+
+arena fn vaults() -> Vaults {
+    let xs: mut i64[] = new [1, 2, 3]
+    let v = vault.make(#xs)
+    return Vaults { a: v, b: v, plain: vault.make_plain(8), xs: xs }
+}
+
+fn check_vaults() {
+    let v = vaults()
+    v.a->#set(1, 50)
+    check(v.b->get(1) == 50 && v.xs[1] == 50, "opaque: shared")
+    v.xs[2] = 60
+    check(v.a->get(2) == 60 && v.a->label().eq("vault 3") && v.plain->get() == 8, "opaque")
+}
+
+arena fn raw_overlap(raw: raw.Raw;) -> raw.Overlap {
+    return raw~>overlap()
+}
+
+fn check_raw(raw: raw.Raw;) {
+    let p = raw_overlap(raw;)
+    check(p.a[0] == 10 && p.b[2] == 13, "raw")
+    p.a[1] = 91
+    check(p.b[0] == 91, "raw: shared without registering")
+}
+
+arena fn last_of_scratch(i: i64) -> i64 {
+    let scratch: mut i64[] = new [i; 2000]
+    return scratch[1999]
+}
+
+fn graph(raw: raw.Raw;) {
+    check_overlap(#overlap(), "overlap")
+    check_overlap(#overlap_nested(), "overlap nested")
+
+    // The child arena is given back every time.
+    let mut sum: i64 = 0
+    for i in 0..<100 {
+        sum = sum + last_of_scratch(i)
+    }
+    check(sum == 4950, "repeat")
+
+    let p = overlap()
+    write_junk()
+    check_overlap(#p, "overlap after reuse")
+
+    check_views()
+    check_fields(#fields(), "fields")
+    check_fields(#fields_rev(), "fields, in the other order")
+    check_cycle()
+    check_mixed()
+    check_texts(raw;)
+    check_once()
+    check_vaults()
+    check_raw(raw;)
+}
+
+impl arena fn app_main(cli: cli.Cli, raw: raw.Raw;) -> i64 {
+    let mode: text = cli~>arg(0)
+    if mode.eq("part") || mode.eq("whole") {
+        // The first result stays in the parent during the second call.
+        for i in 1..=2 {
+            let mut xs: i64[] = new []
+            if mode.eq("part") {
+                xs = part()
+            } else {
+                xs = whole()
+            }
+            check(xs[0] == 7 && xs[1] == 7, mode)
+            cli~>println("call #{i}: #{xs.len()}")
+        }
+        return 0
+    }
+    graph(raw;)
+    cli~>println("graph ok")
+    return 0
+}

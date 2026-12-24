@@ -13,6 +13,29 @@ fn record_file(#counts: mut loc_io.FileCount[], #stats: mut loc_io.FileStats[], 
     stats[idx] = cnt.add_stats(stats[idx], st)
 }
 
+// Adds the file to the counts. Returns false, with a message, if it cannot be read.
+arena fn count_path(cli: loc_io.Cli, fs: loc_io.Fs; fi: loc_io.ArgIndex, #counts: mut loc_io.FileCount[], #stats: mut loc_io.FileStats[]) -> bool
+    requires counts.len() == 9 && stats.len() == 9
+{
+    let path: text = fs~>collected_path(fi)
+    let l: lang.Lang = lang.detect(path)
+    match fs~>read_file(path) {
+        loc_io.ReadResult.Ok(content) => {
+            let st: loc_io.FileStats = cnt.count_file(content, l)
+            record_file(#counts, #stats, lang.to_index(l), st)
+            return true
+        }
+        loc_io.ReadResult.NotFound => {
+            cli~>eprintln("error: file not found")
+            return false
+        }
+        loc_io.ReadResult.IoError => {
+            cli~>eprintln("error: failed to read file")
+            return false
+        }
+    }
+}
+
 impl fn loc_main(cli: loc_io.Cli, fs: loc_io.Fs;) -> loc_io.LocStatus {
     let argc: loc_io.ArgCount = cli~>arg_count()
     if argc == 0 {
@@ -31,24 +54,8 @@ impl fn loc_main(cli: loc_io.Cli, fs: loc_io.Fs;) -> loc_io.LocStatus {
         let nfiles: loc_io.FileCount = fs~>collect(target)
         let mut fi: loc_io.ArgIndex = 0
         while fi < nfiles {
-            arena {
-                let path: text = fs~>collected_path(fi)
-                let l: lang.Lang = lang.detect(path)
-                match fs~>read_file(path) {
-                    loc_io.ReadResult.Ok(content) => {
-                        let st: loc_io.FileStats = cnt.count_file(content, l)
-                        let idx: lang.LangIdx = lang.to_index(l)
-                        record_file(#file_counts, #stats_list, idx, st)
-                    }
-                    loc_io.ReadResult.NotFound => {
-                        cli~>eprintln("error: file not found")
-                        failed = true
-                    }
-                    loc_io.ReadResult.IoError => {
-                        cli~>eprintln("error: failed to read file")
-                        failed = true
-                    }
-                }
+            if !count_path(cli, fs; fi, #file_counts, #stats_list) {
+                failed = true
             }
             fi = fi + 1
         }

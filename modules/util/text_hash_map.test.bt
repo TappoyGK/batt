@@ -1,0 +1,61 @@
+use text_hash_map(V = i64) as i64_map
+use text_hash_map(V = text) as text_map
+
+test "text_hash_map: insert, get, len" {
+    let mut m: i64_map.TextHashMap = i64_map.make()
+    if let _ = m.get("a") {
+        assert false, "get on an empty map"
+    }
+    assert m.#insert("a", 1)
+    assert m.#insert("", 2)
+    assert m.len() == 2
+    assert (m.get("a") or -1) == 1
+    assert (m.get("") or -1) == 2
+    assert (m.get("b") or -1) == -1
+}
+
+test "text_hash_map: a key that is there keeps its value" {
+    let mut m: text_map.TextHashMap = text_map.make()
+    assert m.#insert("k", "first")
+    assert !m.#insert("k", "second")
+    assert m.len() == 1
+    assert (m.get("k") or "").eq("first")
+}
+
+test "text_hash_map: many keys, through several growths" {
+    let mut m: i64_map.TextHashMap = i64_map.make()
+    for i in 0..<5000 {
+        assert m.#insert("key#{i}", i)
+        assert !m.#insert("key#{i / 2}", -1)
+    }
+    assert m.len() == 5000
+    for i in 0..<5000 {
+        assert (m.get("key#{i}") or -1) == i
+        assert (m.get("no#{i}") or -1) == -1
+    }
+}
+
+test "text_hash_map: keys with the same hash are kept apart" {
+    // Both words of a pair have the same hash_text.
+    let mut m: i64_map.TextHashMap = i64_map.make()
+    assert m.#insert("vivqkl", 1)
+    assert (m.get("pjchig") or -1) == -1
+    assert m.#insert("pjchig", 2)
+    assert m.#insert("zfcctk", 3)
+    assert m.#insert("refzgm", 4)
+    for i in 0..<100 {
+        assert m.#insert("key#{i}", i)
+    }
+    assert (m.get("vivqkl") or -1) == 1 && (m.get("pjchig") or -1) == 2
+    assert (m.get("zfcctk") or -1) == 3 && (m.get("refzgm") or -1) == 4
+}
+
+test "text_hash_map: long keys that are not ASCII" {
+    let mut m: i64_map.TextHashMap = i64_map.make()
+    let mut key: text = "名前"
+    for i in 0..<8 {
+        assert m.#insert(key, i)
+        key = "#{key}#{key}"
+    }
+    assert (m.get("名前名前") or -1) == 1
+}

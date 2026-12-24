@@ -1,0 +1,47 @@
+use cases
+use util.chunk_chain(T = cases.Case) as case_list
+
+struct Place {
+    label: text,
+    decls: text,
+    code: text,
+}
+
+fn places() -> Place[] {
+    let all: mut Place[] = new [; 16]
+    all.#push(Place { label: "local", decls: "", code: "let c: $T = cli" })
+    all.#push(Place { label: "local_mut", decls: "", code: "let mut c: $T = cli" })
+    all.#push(Place { label: "field", decls: "struct S { c: $T }\n", code: "" })
+    all.#push(Place { label: "payload", decls: "enum E { A($T), B }\n", code: "" })
+    all.#push(Place { label: "result", decls: "fn f(c: cli.Cli;) -> $T {\n    c~>println(\"\")\n    return c\n}\n", code: "" })
+    all.#push(Place { label: "result_or_none", decls: "fn f(c: cli.Cli;) -> $T or none {\n    c~>println(\"\")\n    return c\n}\n", code: "" })
+    all.#push(Place { label: "right_parameter", decls: "fn f(e: env.Env; c: $T) {}\n", code: "" })
+    all.#push(Place { label: "pure_parameter", decls: "fn f(c: $T) {}\n", code: "" })
+    all.#push(Place { label: "fnshape_parameter", decls: "fnshape F(c: $T)\n", code: "" })
+    all.#push(Place { label: "fnshape_result", decls: "fnshape F() -> $T\n", code: "" })
+    all.#push(Place { label: "type_argument", decls: "", code: "" })
+    return all
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    let gen: cases.File[] = new [cases.File { path: "g.h.bt", content: "param T\nstruct Cell { item: T }\n" }]
+    for p in places() {
+        for form in new ["cli.Cli", "cli.Cli*", "mut cli.Cli*", "cli.Cli[]", "mut cli.Cli[]"] {
+            let mut uses: text = ""
+            if p.label.eq("type_argument") {
+                uses = "use g(T = #{form}) as gen\n"
+            }
+            let decls: text = cases.fill(p.decls, "$T", form)
+            let code: text = cases.fill(p.code, "$T", form)
+            let main: text = "platform sys\n#{uses}#{decls}\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    #{code}\n    cli~>println(\"\")\n    return 0\n}\n"
+            let own: mut cases.File[] = new [; 2]
+            own.#push(gen[0])
+            own.#push(cases.File { path: "main.p.bt", content: main })
+            let mut message: text = "ffect"
+            if p.label.eq("type_argument") {
+                message = "undefined module alias 'cli'"
+            }
+            out->#push(cases.rejected("combo:effect_types:#{p.label}:#{form}", repo.app(own), message))
+        }
+    }
+}
