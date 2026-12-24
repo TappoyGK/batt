@@ -727,6 +727,14 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
 }
 
 // Contracts of a function or method, once every function they can call is registered.
+// The contracts of a function that has a declaration for its callers are there only.
+fn Checker.#check_no_contracts(fd: ast.FuncDecl, place: text) {
+    let cl = fd.contracts.first() else { return }
+    let mut kind: text = "requires"
+    if cl.is_ensures { kind = "ensures" }
+    self->#fail(cl.pos, "'#{kind}' cannot be written on the 'impl' side: write it #{place}")
+}
+
 fn Checker.#check_func_contracts(fid: i64, contracts: ast.ContractClause[])
     requires fid >= 0 && fid < self->func_cnt
 {
@@ -1415,6 +1423,8 @@ fn Checker.#register_module_funcs(mod_ast: loader.Module, first_pub: i64) -> i64
                     self->#fail(fd.when_unmut[0].pos, "'when unmut' of '#{fd.name}' does not match the header declaration")
                     return no_ids
                 }
+                self->#check_no_contracts(fd, "in the header, on the declaration of '#{fd.name}'")
+                if self->has_err { return no_ids }
                 pub_implemented[pfid - first_pub] = true
                 self->funcs[pfid] = FuncInfo {
                     id: pfi.id,
@@ -1691,6 +1701,8 @@ fn Checker.#register_main_funcs(sf: ast.SourceFile) {
                     self->#fail(fd.pos, "entry function '#{fd.name}' signature does not match platform declaration")
                     return
                 }
+                self->#check_no_contracts(fd, "on 'entry fn #{fd.name}' of the platform")
+                if self->has_err { return }
                 cname = "batt_#{fd.name}"
             } else {
                 if fd.is_impl {

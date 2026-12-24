@@ -2,9 +2,7 @@ platform sys
 use util.diag
 use batt_lang.parser
 
-impl fn parse(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64
-    requires argc >= 1
-{
+impl fn parse(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64 {
     if argc < 2 {
         cli~>eprintln("usage: batt parse <file.bt|file.bh|file.bp>")
         return 2

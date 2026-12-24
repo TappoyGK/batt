@@ -21,7 +21,6 @@ static inline batt_text _batt_call_fn_batt_m_codegen_emit_effect_header(batt_are
 #else
 static inline batt_text _batt_call_fn_batt_m_codegen_emit_effect_header(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, int64_t eff_idx, bool emit_lines, const char *_batt_file, int _batt_line) {
     _BATT_CONTRACT_AT(((eff_idx >= INT64_C(0)) && (eff_idx < (int64_t)prog.effects->len)), "requires failed: emit_effect_header", _batt_file, _batt_line);
-    _BATT_CONTRACT_AT(((eff_idx >= INT64_C(0)) && (eff_idx < (int64_t)prog.effects->len)), "requires failed: emit_effect_header", _batt_file, _batt_line);
     return batt_m_codegen_emit_effect_header(arena, prog, eff_idx, emit_lines);
 }
 #endif

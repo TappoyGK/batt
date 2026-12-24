@@ -490,9 +490,7 @@ impl fn emit_runtime_only_header(emit_lines: bool) -> text {
     return b->to_text()
 }
 
-impl fn emit_effect_header(prog: checker.CheckedProgram, eff_idx: i64, emit_lines: bool) -> text
-    requires eff_idx >= 0 && eff_idx < prog.effects.len()
-{
+impl fn emit_effect_header(prog: checker.CheckedProgram, eff_idx: i64, emit_lines: bool) -> text {
     let eff: checker.EffectInfo = prog.effects[eff_idx]
     let pkg: text = eff.pkg_name
     let b: mut sb.StrBuf* = sb.with_cap(4096)

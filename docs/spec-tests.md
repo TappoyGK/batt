@@ -7,7 +7,7 @@
 - `checker.test.bt`・`parser.test.bt`・`loader.test.bt` は `modules/batt_lang/` 配下にある。
 - `(#番号)` は、未修正の失敗ケースがあり該当イシューで修正予定であることを示す。
 
-全 376 行のうち「なし」は 2 行である。
+全 377 行のうち「なし」は 2 行である。
 
 | 節 | 文 | 種類 | 数 | テスト |
 | --- | --- | --- | --- | --- |
@@ -193,6 +193,7 @@
 | 呼び出しごとのアリーナ（`arena fn`） | 参照を含み得る型への外側の `mut` ポインタ…として渡すこと（はエラー） | できない | 6 | checker.test.bt `arena_pass`<br>checker.test.bt `arena_pass_value`<br>checker.test.bt `arena_method`<br>checker.test.bt `arena_pass_arena_fn`<br>checker.test.bt `arena_sub_slice_call_escape`<br>`combo:rules:arena_integer_only_call` |
 | 呼び出しごとのアリーナ（`arena fn`） | （例）外側の Cell へ整数を書き込む、Cell は参照を含まない（は可） | できる | 2 | checker.test.bt `arena_update` |
 | 契約 | 関数、入口関数および操作の宣言には…`requires` / `ensures` を記述できる | できる・できない | 6 | `combo:rules:contract_calls_later_function`<br>`combo:rules:header_contract_calls_{later,private}_function`<br>tests/lang/trap.test.bt `trap: requires contract violation`<br>`combo:whole:entry_ensures`<br>`combo:whole:operation_requires`<br>`combo:whole:operation_ensures` |
+| 契約 | 契約は、呼び出す側に見える宣言にだけ書く。…対応する定義に書くと、宣言と同じ条件であってもコンパイル時エラーである | できない | 16 | `combo:contracts:on_definition:*` |
 | 契約 | 各条件式は `bool` 型でなければならず、純粋式のみ記述できる | できる・できない | 10 | `combo:contracts:{requires,ensures}:*`<br>`combo:rules:effectful_method_in_contract`<br>`combo:rules:inspect_in_header_contracts`<br>`combo:whole:operation_requires_inspect`<br>`combo:rules:inspect_in_requires`<br>`combo:rules:inspect_in_ensures`<br>`combo:rules:inspect_in_where` |
 | 契約 | 契約を持つ関数を、契約の中で関数値として渡せる。渡した関数の契約も検査する | できる | 10 | `combo:contracts:function_value:*` |
 | 契約 | `requires` では仮引数を参照できる。`result` は参照できない | できる・できない | 2 | `combo:contracts:requires:*`<br>`combo:rules:result_in_requires` |

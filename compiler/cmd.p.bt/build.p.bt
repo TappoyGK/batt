@@ -1,9 +1,7 @@
 platform sys
 use builder
 
-impl arena fn build(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env; argc: i64) -> i64
-    requires argc >= 1
-{
+impl arena fn build(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env; argc: i64) -> i64 {
     let builder.ParseBuildOptsResult.Ok(opts) = builder.parse_build_opts(cli; 1, argc, true) else {
         builder.ParseBuildOptsResult.Err(msg) => {
             cli~>eprintln(msg)

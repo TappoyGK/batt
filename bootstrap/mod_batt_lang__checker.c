@@ -378,6 +378,7 @@ static void batt_m_batt_lang__checker_Checker_check_value_cycles(batt_arena *are
 static void batt_m_batt_lang__checker_Checker_check_fnshape_cycles_dfs(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, int64_t tid, batt_mut_slice_i64 state);
 static void batt_m_batt_lang__checker_Checker_check_fnshape_cycles(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_slice_i64 type_ids);
 static void batt_m_batt_lang__checker_Checker_check_refined_predicates(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_slice_m_batt_lang__ast_RefinedTypeDecl decls);
+static void batt_m_batt_lang__checker_Checker_check_no_contracts(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_FuncDecl fd, batt_text place);
 static void batt_m_batt_lang__checker_Checker_check_func_contracts(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, int64_t fid, batt_slice_m_batt_lang__ast_ContractClause contracts);
 static void batt_m_batt_lang__checker_Checker_check_contracts_with_self(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_Signature ast_sig, batt_m_batt_lang__checker_ResolvedSig sig, batt_slice_m_batt_lang__ast_ContractClause contracts, bool has_mself, batt_m_batt_lang__checker_Type mself);
 static void batt_m_batt_lang__checker_Checker_declare_operation(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_OperationDecl d);
@@ -1934,6 +1935,19 @@ static void batt_m_batt_lang__checker_Checker_check_refined_predicates(batt_aren
     }
 }
 
+static void batt_m_batt_lang__checker_Checker_check_no_contracts(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_FuncDecl fd, batt_text place) {
+    batt_opt_m_batt_lang__ast_ContractClause _batt_m_0 = _batt_slice_first_m_batt_lang__ast_ContractClause(fd.contracts);
+    if (!_batt_m_0.ok) {
+        return;
+    }
+    batt_m_batt_lang__ast_ContractClause cl = _batt_m_0.value;
+    batt_text kind = BATT_TEXT("requires");
+    if (cl.is_ensures) {
+        kind = BATT_TEXT("ensures");
+    }
+    batt_m_batt_lang__checker_Checker_fail(arena, self, cl.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'"), kind, BATT_TEXT("' cannot be written on the 'impl' side: write it "), place }, 4));
+}
+
 static void batt_m_batt_lang__checker_Checker_check_func_contracts(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, int64_t fid, batt_slice_m_batt_lang__ast_ContractClause contracts) {
     batt_m_batt_lang__checker_FuncInfo fi = _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(self->funcs, fid, __FILE__, __LINE__);
     batt_m_batt_lang__ast_Signature names = fi.decl.sig;
@@ -2963,6 +2977,10 @@ static batt_slice_i64 batt_m_batt_lang__checker_Checker_register_module_funcs(ba
                                 batt_m_batt_lang__checker_Checker_fail(arena, self, _batt_slice_ptr_m_batt_lang__ast_WhenUnmut(fd.when_unmut, INT64_C(0), __FILE__, __LINE__)->pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'when unmut' of '"), fd.name, BATT_TEXT("' does not match the header declaration") }, 3));
                                 return no_ids;
                             }
+                            batt_m_batt_lang__checker_Checker_check_no_contracts(arena, self, fd, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("in the header, on the declaration of '"), fd.name, BATT_TEXT("'") }, 3));
+                            if (self->has_err) {
+                                return no_ids;
+                            }
                             _batt_mut_slice_set_bool(pub_implemented, batt_sub_i64(pfid, first_pub), true, __FILE__, __LINE__);
                             _batt_mut_slice_set_m_batt_lang__checker_FuncInfo(self->funcs, pfid, (batt_m_batt_lang__checker_FuncInfo){
                                 .id = pfi.id,
@@ -3364,6 +3382,10 @@ static void batt_m_batt_lang__checker_Checker_register_main_funcs(batt_arena *ar
                         }
                         if (!batt_m_batt_lang__checker_fn_sig_equal(arena, sig, _batt_mut_slice_ptr_m_batt_lang__checker_EntryInfo(self->entries, entry_idx, __FILE__, __LINE__)->sig)) {
                             batt_m_batt_lang__checker_Checker_fail(arena, self, fd.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("entry function '"), fd.name, BATT_TEXT("' signature does not match platform declaration") }, 3));
+                            return;
+                        }
+                        batt_m_batt_lang__checker_Checker_check_no_contracts(arena, self, fd, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("on 'entry fn "), fd.name, BATT_TEXT("' of the platform") }, 3));
+                        if (self->has_err) {
                             return;
                         }
                         cname = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_"), fd.name }, 2);
