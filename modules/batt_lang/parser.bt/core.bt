@@ -9,6 +9,7 @@ struct Parser {
     tokens: tok_array.PagedArray*,
     last: i64, // the last token, which is Eof: pos never goes past it
     pos: i64,
+    tok: token.Token*, // the one at pos: most of the parser looks only at this
     no_struct_lit: bool,
     // How deep in the tree the parser is, and the deepest place of the operator
     // chain being parsed. A step down adds level_cost() or else_if_cost().
@@ -28,6 +29,7 @@ fn make_parser(tokens: tok_array.PagedArray*) -> Parser
         tokens: tokens,
         last: tokens->len() - 1,
         pos: 0,
+        tok: tokens->at(0),
         no_struct_lit: false,
         depth: 0,
         deepest: 0,
@@ -38,7 +40,7 @@ fn make_parser(tokens: tok_array.PagedArray*) -> Parser
 }
 
 fn Parser.cur() -> token.Token {
-    return *self->tokens->at(self->pos)
+    return *self->tok
 }
 
 fn Parser.peek() -> token.Token {
@@ -61,6 +63,7 @@ fn Parser.#next() -> token.Token
     let tok: token.Token = self->cur()
     if self->pos < self->last {
         self->pos = self->pos + 1
+        self->tok = self->tokens->at(self->pos)
     }
     return tok
 }
@@ -179,6 +182,7 @@ fn Parser.#advance()
 {
     if self->pos < self->last {
         self->pos = self->pos + 1
+        self->tok = self->tokens->at(self->pos)
     }
 }
 

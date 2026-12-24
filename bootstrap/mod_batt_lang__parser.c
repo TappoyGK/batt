@@ -39,6 +39,7 @@ struct batt_m_batt_lang__parser_Parser {
     const batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *tokens;
     int64_t last;
     int64_t pos;
+    const batt_m_batt_lang__token_Token *tok;
     bool no_struct_lit;
     int64_t depth;
     int64_t deepest;
@@ -290,6 +291,7 @@ static batt_m_batt_lang__parser_Parser batt_m_batt_lang__parser_fn_make_parser(b
             .tokens = tokens,
             .last = batt_sub_i64(batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_len(arena, tokens), INT64_C(1)),
             .pos = INT64_C(0),
+            .tok = _batt_call_fn_batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_at(arena, tokens, INT64_C(0), __FILE__, __LINE__),
             .no_struct_lit = false,
             .depth = INT64_C(0),
             .deepest = INT64_C(0),
@@ -304,8 +306,8 @@ static batt_m_batt_lang__parser_Parser batt_m_batt_lang__parser_fn_make_parser(b
     }
 }
 
-static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_cur(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self) {
-    return *_batt_call_fn_batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_at(arena, self->tokens, self->pos, __FILE__, __LINE__);
+static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_cur(batt_arena *, const batt_m_batt_lang__parser_Parser *self) {
+    return *self->tok;
 }
 
 static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_peek(batt_arena *arena, const batt_m_batt_lang__parser_Parser *self) {
@@ -324,6 +326,7 @@ static batt_m_batt_lang__token_Token batt_m_batt_lang__parser_Parser_next(batt_a
     batt_m_batt_lang__token_Token tok = batt_m_batt_lang__parser_Parser_cur(arena, self);
     if (self->pos < self->last) {
         self->pos = batt_add_i64(self->pos, INT64_C(1));
+        self->tok = _batt_call_fn_batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_at(arena, self->tokens, self->pos, __FILE__, __LINE__);
     }
     {
         batt_m_batt_lang__token_Token _batt_result = tok;
@@ -440,9 +443,10 @@ static void batt_m_batt_lang__parser_Parser_end_chain(batt_arena *, batt_m_batt_
     }
 }
 
-static void batt_m_batt_lang__parser_Parser_advance(batt_arena *, batt_m_batt_lang__parser_Parser *self) {
+static void batt_m_batt_lang__parser_Parser_advance(batt_arena *arena, batt_m_batt_lang__parser_Parser *self) {
     if (self->pos < self->last) {
         self->pos = batt_add_i64(self->pos, INT64_C(1));
+        self->tok = _batt_call_fn_batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_at(arena, self->tokens, self->pos, __FILE__, __LINE__);
     }
 #ifndef BATT_NO_CONTRACTS
     _BATT_CONTRACT((self->pos <= self->last), "ensures failed: advance");
