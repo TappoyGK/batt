@@ -1,0 +1,67 @@
+use source
+
+// What the names in a file stand for, as far as a renaming has to know.
+struct Scopes {
+    src: source.Source*,
+    // For each token: the bracket around it (-1: none), the bracket that closes the one
+    // opened here (-1: not an opening one), and the first token of its declaration.
+    outer: i64[],
+    close: i64[],
+    top: i64[],
+    funcs: Func[],
+}
+
+// A function with a body: tokens 'first' to 'body_close'.
+struct Func {
+    first: i64,
+    name: i64,
+    params: i64,
+    body: i64,
+    body_close: i64,
+    is_impl: bool,
+    is_method: bool,
+    // The names it gives to its parameters and variables, where they are declared.
+    decls: i64[],
+    param_cnt: i64,
+}
+
+fn of(src: source.Source*) -> Scopes*
+// A name that is looked up or declared: not a member after '.', '->' or '~>', a field in
+// a literal or a declaration, a variant in its enum, or a part of a module's path.
+fn Scopes.is_name(i: i64) -> bool
+// The same, and it can only stand for a module or a type.
+fn Scopes.is_type_or_module(i: i64) -> bool
+// The name before '.' in 'module.name'.
+fn Scopes.is_module(i: i64) -> bool
+// The function around the token.
+fn Scopes.func_at(i: i64) -> Func or none
+fn Scopes.declares(f: Func, name: text) -> i64
+// Whether the name is looked up or declared between two tokens (not including 'end').
+fn Scopes.has_name(name: text, start: i64, end: i64) -> bool
+// Whether a function gives the name to a parameter or a variable.
+fn Scopes.has_local(name: text) -> bool
+
+struct UseDecl {
+    // The module's path: 'a.b'
+    path: text,
+    alias: text,
+    // The first token of the path
+    path_at: i64,
+    // The token to rename, and whether it is the alias (else, the end of a path without one)
+    at: i64,
+    has_alias: bool,
+}
+
+fn Scopes.uses() -> UseDecl[]
+// The functions that the file declares, with or without a body, that are not methods.
+fn Scopes.function_names() -> text[]
+fn Scopes.type_names() -> text[]
+
+struct Method {
+    typ: text,
+    name: text,
+}
+
+fn Scopes.methods() -> Method[]
+// The names in the contracts of the file.
+fn Scopes.contract_names() -> text[]

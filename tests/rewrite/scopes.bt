@@ -1,0 +1,274 @@
+use batt_lang.token
+use source
+use util.chunk_chain(T = text) as text_list
+
+fn is_open(k: token.Kind) -> bool {
+    return k == token.Kind.LParen || k == token.Kind.LBrace || k == token.Kind.LBrack
+}
+
+fn is_close(k: token.Kind) -> bool {
+    return k == token.Kind.RParen || k == token.Kind.RBrace || k == token.Kind.RBrack
+}
+
+impl fn of(src: source.Source*) -> Scopes* {
+    let n: i64 = src->len()
+    let outer: mut i64[] = new [-1; n]
+    let close: mut i64[] = new [-1; n]
+    let top: mut i64[] = new [0; n]
+    let mut open: i64 = -1
+    let mut first: i64 = 0
+    for i in 0..<n {
+        let k: token.Kind = src->kind(i)
+        if is_close(k) && open >= 0 {
+            close[open] = i
+            open = outer[open]
+        }
+        // The body of a function with contracts starts in column 1 too.
+        if open < 0 && src->is_top(i) && k != token.Kind.LBrace { first = i }
+        outer[i] = open
+        top[i] = first
+        if is_open(k) { open = i }
+    }
+    let s: mut Scopes* = new Scopes { src: src, outer: outer, close: close, top: top, funcs: new [] }
+    let funcs: mut Func[] = new [; n]
+    for i in 0..<n {
+        if top[i] == i {
+            if let f = s->function_at(i) { funcs.#push(f) }
+        }
+    }
+    s->funcs = funcs
+    return s
+}
+
+fn Scopes.name_of_function(i: i64) -> i64 or none {
+    let mut j: i64 = i
+    if self->src->kind(j) == token.Kind.Impl { j = j + 1 }
+    if self->src->kind(j) == token.Kind.Arena { j = j + 1 }
+    if self->src->kind(j) != token.Kind.Fn { return none }
+    j = j + 1
+    while self->src->kind(j) != token.Kind.LParen {
+        if self->src->kind(j) == token.Kind.Eof || self->src->kind(j) == token.Kind.Newline { return none }
+        j = j + 1
+    }
+    return j - 1
+}
+
+fn Scopes.function_at(i: i64) -> Func or none {
+    let name = self->name_of_function(i)?
+    // The body is the last block of the declaration.
+    let mut body: i64 = -1
+    let mut j: i64 = name + 1
+    while j < self->src->len() && self->top[j] == i {
+        if self->outer[j] < 0 && self->src->kind(j) == token.Kind.LBrace { body = j }
+        j = j + 1
+    }
+    if body < 0 || self->close[body] < 0 { return none }
+    let decls: mut i64[] = new [; self->close[body] - i]
+    self->add_params(name + 1, #decls)
+    let param_cnt: i64 = decls.len()
+    for k in body + 1..<self->close[body] {
+        if self->is_local_decl(k) { decls.#push(k) }
+    }
+    let before: token.Kind = self->src->kind(name - 1)
+    return Func {
+        first: i,
+        name: name,
+        params: name + 1,
+        body: body,
+        body_close: self->close[body],
+        is_impl: self->src->kind(i) == token.Kind.Impl,
+        is_method: before != token.Kind.Fn,
+        decls: decls,
+        param_cnt: param_cnt,
+    }
+}
+
+fn Scopes.add_params(open: i64, #out: mut i64[]) {
+    for k in open + 1..<self->close[open] {
+        if self->outer[k] == open && self->src->kind(k) == token.Kind.Ident && self->src->kind(k + 1) == token.Kind.Colon {
+            out.#push(k)
+        }
+    }
+}
+
+// A name declared in a body: by 'let', 'for', a pattern, or an anonymous function.
+fn Scopes.is_local_decl(i: i64) -> bool {
+    if self->src->kind(i) != token.Kind.Ident { return false }
+    let before: token.Kind = self->src->kind(i - 1)
+    let after: token.Kind = self->src->kind(i + 1)
+    if before == token.Kind.Let || before == token.Kind.Mut && self->src->kind(i - 2) == token.Kind.Let {
+        return after != token.Kind.Dot
+    }
+    if after == token.Kind.FatArrow { return before != token.Kind.Dot }
+    let mut j: i64 = i - 1
+    while self->src->kind(j) == token.Kind.Ident || self->src->kind(j) == token.Kind.Comma || self->src->kind(j) == token.Kind.Star || self->src->kind(j) == token.Kind.Mut {
+        j = j - 1
+    }
+    if self->src->kind(j) == token.Kind.For { return true }
+    let open: i64 = self->outer[i]
+    if open < 0 || self->src->kind(open) != token.Kind.LParen { return false }
+    if after == token.Kind.Colon { return true }
+    if self->src->kind(open - 1) != token.Kind.Ident || self->src->kind(open - 2) != token.Kind.Dot { return false }
+    let end: token.Kind = self->src->kind(self->close[open] + 1)
+    return end == token.Kind.FatArrow || end == token.Kind.Assign || end == token.Kind.Pipe
+}
+
+fn Scopes.touches(i: i64) -> bool {
+    return self->src->offset(i - 1) + 2 == self->src->offset(i)
+}
+
+fn Scopes.is_member(i: i64) -> bool {
+    let mut j: i64 = i - 1
+    if self->src->kind(j) == token.Kind.Hash { j = j - 1 }
+    match self->src->kind(j) {
+        token.Kind.Dot | token.Kind.TildeArrow => { return true }
+        // 'a->b', and not '-> T' of a signature
+        token.Kind.Arrow => { return self->touches(j + 1) }
+        _ => { return false }
+    }
+}
+
+impl fn Scopes.is_name(i: i64) -> bool {
+    if self->src->kind(i) != token.Kind.Ident || self->src->lit(i).eq("_") || self->is_member(i) { return false }
+    let before: token.Kind = self->src->kind(i - 1)
+    let after: token.Kind = self->src->kind(i + 1)
+    match self->src->kind(self->top[i]) {
+        token.Kind.Platform | token.Kind.Param | token.Kind.Effect => { return false }
+        token.Kind.Use => {
+            if before == token.Kind.As { return true }
+            return self->outer[i] >= 0 && after != token.Kind.Assign
+        }
+        _ => {}
+    }
+    let open: i64 = self->outer[i]
+    if open < 0 || self->src->kind(open) != token.Kind.LBrace { return true }
+    if after == token.Kind.Colon { return before == token.Kind.Let || before == token.Kind.Mut }
+    if self->src->kind(open - 2) == token.Kind.Enum {
+        return before != token.Kind.LBrace && before != token.Kind.Comma && before != token.Kind.Newline
+    }
+    return true
+}
+
+fn is_upper(s: text) -> bool {
+    return !s.is_empty() && s.byte(0) >= 'A' && s.byte(0) <= 'Z'
+}
+
+impl fn Scopes.is_type_or_module(i: i64) -> bool {
+    if self->src->kind(i + 1) == token.Kind.Dot && is_upper(self->src->lit(i + 2)) { return true }
+    let mut j: i64 = i - 1
+    if self->src->kind(j) == token.Kind.Mut { j = j - 1 }
+    if self->src->kind(j) == token.Kind.Arrow { return true }
+    if self->src->kind(j) != token.Kind.Colon { return false }
+    // A parameter 'a: T' or 'let a: T', and not 'S { a: value }' or 'xs[a:b]'
+    let open: i64 = self->outer[i]
+    if open >= 0 && self->src->kind(open) == token.Kind.LParen { return true }
+    let before: token.Kind = self->src->kind(j - 2)
+    return before == token.Kind.Let || before == token.Kind.Mut
+}
+
+impl fn Scopes.is_module(i: i64) -> bool {
+    if !self->is_name(i) || self->src->kind(i + 1) != token.Kind.Dot { return false }
+    if self->is_type_or_module(i) { return true }
+    let f = self->func_at(i) else { return true }
+    return self->declares(f, self->src->lit(i)) == 0
+}
+
+impl fn Scopes.func_at(i: i64) -> Func or none {
+    for f in self->funcs {
+        if i >= f.first && i <= f.body_close { return f }
+    }
+    return none
+}
+
+impl fn Scopes.declares(f: Func, name: text) -> i64 {
+    let mut cnt: i64 = 0
+    for d in f.decls {
+        if self->src->lit(d).eq(name) { cnt = cnt + 1 }
+    }
+    return cnt
+}
+
+impl fn Scopes.has_name(name: text, start: i64, end: i64) -> bool {
+    for i in start..<end {
+        if self->src->lit(i).eq(name) && self->is_name(i) { return true }
+    }
+    return false
+}
+
+impl fn Scopes.has_local(name: text) -> bool {
+    for f in self->funcs {
+        if self->declares(f, name) > 0 { return true }
+    }
+    return false
+}
+
+impl fn Scopes.uses() -> UseDecl[] {
+    let out: mut UseDecl[] = new [; self->src->len()]
+    for i in 0..<self->src->len() {
+        if self->top[i] != i || self->src->kind(i) != token.Kind.Use { continue }
+        let mut path: text = self->src->lit(i + 1)
+        let mut j: i64 = i + 1
+        while self->src->kind(j + 1) == token.Kind.Dot {
+            j = j + 2
+            path = "#{path}.#{self->src->lit(j)}"
+        }
+        let mut alias: text = self->src->lit(j)
+        if self->src->kind(j + 1) == token.Kind.LParen { j = self->close[j + 1] }
+        let has_alias: bool = self->src->kind(j + 1) == token.Kind.As
+        if has_alias {
+            j = j + 2
+            alias = self->src->lit(j)
+        }
+        out.#push(UseDecl { path: path, alias: alias, path_at: i + 1, at: j, has_alias: has_alias })
+    }
+    return out
+}
+
+impl fn Scopes.function_names() -> text[] {
+    let mut out: text_list.ChunkChain = text_list.make()
+    for i in 0..<self->src->len() {
+        if self->top[i] != i { continue }
+        let name = self->name_of_function(i) else { continue }
+        if self->src->kind(name - 1) == token.Kind.Fn { out.#push(self->src->lit(name)) }
+    }
+    return out.to_slice()
+}
+
+impl fn Scopes.type_names() -> text[] {
+    let mut out: text_list.ChunkChain = text_list.make()
+    for i in 0..<self->src->len() {
+        if self->outer[i] >= 0 || self->src->kind(i) != token.Kind.Ident { continue }
+        let k: token.Kind = self->src->kind(i - 1)
+        if k == token.Kind.Struct || k == token.Kind.Enum { out.#push(self->src->lit(i)) }
+    }
+    return out.to_slice()
+}
+
+impl fn Scopes.methods() -> Method[] {
+    let out: mut Method[] = new [; self->src->len()]
+    for i in 0..<self->src->len() {
+        if self->top[i] != i { continue }
+        let name = self->name_of_function(i) else { continue }
+        let mut dot: i64 = name - 1
+        if self->src->kind(dot) == token.Kind.Hash { dot = dot - 1 }
+        if self->src->kind(dot) == token.Kind.Dot {
+            out.#push(Method { typ: self->src->lit(dot - 1), name: self->src->lit(name) })
+        }
+    }
+    return out
+}
+
+impl fn Scopes.contract_names() -> text[] {
+    let mut out: text_list.ChunkChain = text_list.make()
+    let mut inside: bool = false
+    for i in 0..<self->src->len() {
+        match self->src->kind(i) {
+            token.Kind.Requires | token.Kind.Ensures => { inside = true }
+            token.Kind.Newline => { inside = false }
+            _ => {
+                if inside && self->is_name(i) { out.#push(self->src->lit(i)) }
+            }
+        }
+    }
+    return out.to_slice()
+}
