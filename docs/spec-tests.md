@@ -64,7 +64,7 @@
 | 構造体型・列挙型 | ペイロード型にエフェクト型…は指定できない | できない | 2 | `combo:effect_types:payload:*` |
 | 構造体型・列挙型 | 整数値指定を持つバリアントと持たないバリアントを混在させることはできない | できない | 2 | `combo:rules:mixed_variants`<br>`combo:rules:mixed_payload_and_value` |
 | 精緻型 | 精緻型の値は、その基底型と同じ演算や操作にそのまま使用できる | できる | 2 | `combo:operators:*:refined`<br>`combo:patterns:*:*:refined:*` (#115) |
-| 精緻型 | 値が精緻型を期待する位置へ渡されるとき…検査する | できない | 9 | `combo:checked:*`<br>`combo:rules:where_builds_another_refined`<br>`combo:refined:*` (#113) |
+| 精緻型 | 値が精緻型を期待する位置へ渡されるとき…検査する | できない | 9 | `combo:checked:*`<br>`combo:rules:where_builds_another_refined`<br>`combo:refined:*` |
 | 精緻型 | プラットフォームから精緻型の値を受け取るとき（操作の戻り値および入口関数の実引数）も…検査する | できない | 2 | `combo:whole:operation_refined_result`<br>`combo:whole:entry_refined_parameter` |
 | 精緻型 | 入口関数以外の仮引数として精緻型の値を受け取るとき…仮定する（呼び出し側で検査済みであるため） | できる | 1 | `combo:checked:argument:*` |
 | 関数型 | …の間では、構造的互換によって相互に代入・受け渡しできる | できる・できない | 5 | `combo:conversions:fnshape:*`<br>`combo:rules:fnshape_effect_differs`<br>`combo:rules:fnshape_or_none_differs`<br>checker.test.bt `fnshape_sig_mismatch`<br>`combo:rules:fnshape_effect_type_differs`<br>`combo:rules:fnshape_from_module`<br>`combo:rules:anon_fn_in_place` |
@@ -111,11 +111,11 @@
 | ブランク識別子 | `let mut _ = ...` および戻り値のない式に対する `let _ = ...` は… | できない | 2 | checker.test.bt `let_mut_blank`<br>checker.test.bt `let_void_blank` |
 | エフェクト型・精緻型・関数型の宣言 | `effect E` は…宣言する（`.effect.bt` のみ） | できる・できない | 6 | `combo:file_kinds:effect:*` |
 | エフェクト型・精緻型・関数型の宣言 | `type R = Base where Cond` は…（エフェクトファイル・ヘッダファイル・ソースファイル） | できる | 3 | `combo:file_kinds:refined:*` |
-| エフェクト型・精緻型・関数型の宣言 | `Base` は組み込み型、構造体型、列挙型または別の精緻型… | できる | 4 | `combo:refined:*` (#113) |
+| エフェクト型・精緻型・関数型の宣言 | `Base` は組み込み型、構造体型、列挙型または別の精緻型… | できる | 4 | `combo:refined:*` |
 | エフェクト型・精緻型・関数型の宣言 | `fnshape` を精緻型のもとにできない | できない | 1 | `combo:rules:refined_fnshape` |
 | エフェクト型・精緻型・関数型の宣言 | （`Base` に）エフェクト型および `opaque` 型は不可 | できない | 2 | `combo:rules:refined_effect`<br>`combo:hidden:*:refined` |
 | エフェクト型・精緻型・関数型の宣言 | 基底型をたどって自身へ戻る循環定義は… | できない | 1 | checker.test.bt `a refined type is not based on itself` |
-| エフェクト型・精緻型・関数型の宣言 | `Cond` は `bool` 型の純粋式であり、…`self` で参照できる | できる・できない | 3 | `combo:contracts:where:*` (#113) |
+| エフェクト型・精緻型・関数型の宣言 | `Cond` は `bool` 型の純粋式であり、…`self` で参照できる | できる・できない | 5 | `combo:contracts:where:*`<br>`combo:rules:where_calls_*` |
 | エフェクト型・精緻型・関数型の宣言 | `fnshape` 宣言は…で記述できる | できる | 5 | `combo:file_kinds:fnshape:*` |
 | エフェクト型・精緻型・関数型の宣言 | （`fnshape` の）仮引数名は必須であり… | できない | 1 | `combo:rules:fnshape_without_names` |
 | エフェクト型・精緻型・関数型の宣言 | （`fnshape` は）パラメータ化モジュールの型パラメータも参照できる | できる | 1 | tests/lang/fnshape.test.bt `fnshape: named/module/anon fns, structural compat, param module, inspect` |

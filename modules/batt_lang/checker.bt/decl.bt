@@ -1163,7 +1163,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         if self->has_err { return }
     }
 
-    // 5. Value cycles & fnshape cycles & refined predicates
+    // 5. Value cycles & fnshape cycles
     self->#check_value_cycles(cyc_ids.slice())
     if self->has_err { return }
     self->#set_uses(hf.uses)
@@ -1181,16 +1181,6 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     }
     self->#check_fnshape_cycles(self->module_ids[mi_idx].all_types)
     if self->has_err { return }
-    self->#set_uses(hf.uses)
-    self->cur_allow_platform = !hf.platform_name.is_empty()
-    self->#check_refined_predicates(hf.types)
-    if self->has_err { return }
-    for sf in mod_ast.files {
-        self->#set_uses(sf.uses)
-        self->cur_allow_platform = !sf.platform_name.is_empty()
-        self->#check_refined_predicates(sf.types)
-        if self->has_err { return }
-    }
 
     // 6. Register header public function / method signatures
     self->#set_uses(hf.uses)
@@ -1252,6 +1242,9 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         self->#add_module_func_id(mi_idx, fid, true)
     }
     self->cur_in_header = false
+    // The header's predicates see the header's functions and methods only
+    self->#check_refined_predicates(hf.types)
+    if self->has_err { return }
 
     // 7. Register implementation functions / methods and match against header
     // Whether the header function first_pub + i has its implementation
@@ -1371,6 +1364,13 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 body_ids.#push(fid)
             }
         }
+    }
+
+    for sf in mod_ast.files {
+        self->#set_uses(sf.uses)
+        self->cur_allow_platform = !sf.platform_name.is_empty()
+        self->#check_refined_predicates(sf.types)
+        if self->has_err { return }
     }
 
     // Ensure all public header functions have implementations
@@ -1509,8 +1509,6 @@ fn Checker.#check_source(sf: ast.SourceFile) {
     if self->has_err { return }
     self->#check_fnshape_cycles(self->main_type_ids->slice())
     if self->has_err { return }
-    self->#check_refined_predicates(sf.types)
-    if self->has_err { return }
 
     // Register main functions and methods
     for fd in sf.funcs {
@@ -1591,6 +1589,9 @@ fn Checker.#check_source(sf: ast.SourceFile) {
         }
         if self->has_err { return }
     }
+
+    self->#check_refined_predicates(sf.types)
+    if self->has_err { return }
 
     // Verify all platform entry points are implemented
     for ei in 0..<self->entry_cnt {

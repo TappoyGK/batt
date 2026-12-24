@@ -314,7 +314,8 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
     let body_buf: mut sb.StrBuf* = sb.with_cap(4096)
 
     // 1. Platform refined type predicate helpers & struct constructors with refined fields
-    em->#emit_refined_helpers(#body_buf, prog.platform_type_ids)
+    em->emit_refined_decls(#body_buf, prog.platform_type_ids)
+    em->#emit_refined_defs(#body_buf, prog.platform_type_ids)
 
     // 2. Platform operation contract wrappers
     for pid in prog.platform_type_ids {
@@ -361,7 +362,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                     let ens_b: mut sb.StrBuf* = sb.make()
                     if is_refined_type(prog.types, op.sig.return_type) {
                         let rkey: text = prog.types[op.sig.return_type.type_id].slice_key
-                        ens_b->#push_line("        _BATT_CONTRACT_AT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
+                        ens_b->#push_line("        _BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, _batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
                     }
                     em->#emit_contract_list(#ens_b, op.decl.contracts, true, true, label, "        ")
                     let ens_str: text = ens_b->to_text()
@@ -381,7 +382,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                     body_buf->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = #{nt.cname}_#{op.name}(#{arg_names});")
                     if is_refined_type(prog.types, op.sig.return_type) {
                         let rkey: text = prog.types[op.sig.return_type.type_id].slice_key
-                        body_buf->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(_batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
+                        body_buf->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, _batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
                     }
                     em->#emit_contract_list(#body_buf, op.decl.contracts, true, true, label, "    ")
                     body_buf->#push_line("    return _batt_result;")
@@ -431,11 +432,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     }
     emit_named_type_group(#b, prog.types, non_opaque_pub.slice(), true)
 
-    // 2. Refined type predicate helpers & struct constructors for non-opaque public types
-    let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
-    em->#emit_refined_helpers(#pred_buf, non_opaque_pub.slice())
-
-    // 3. External prototypes & call wrappers for public functions/methods
+    // 2. External prototypes & call wrappers for public functions/methods
     let pfids: i64[] = m.pub_func_ids
     let proto_buf: mut sb.StrBuf* = sb.with_cap(2048)
     for fid in pfids {
@@ -458,11 +455,17 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
             em->#emit_func_wrapper(#wrap_buf, fid)
         }
     }
+
+    // 3. Refined type predicate helpers & struct constructors for non-opaque public types
+    let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
+    em->#emit_refined_defs(#pred_buf, non_opaque_pub.slice())
+
     em->emit_opt_helpers(#b)
     em->emit_embed_helpers(#b)
-    b->#push_text(pred_buf->to_text())
+    em->emit_refined_decls(#b, non_opaque_pub.slice())
     b->#push_text(proto_buf->to_text())
     b->#push_text(wrap_buf->to_text())
+    b->#push_text(pred_buf->to_text())
 
     return b->to_text()
 }
@@ -501,7 +504,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     em->local_type_ids = src_tid_slice
     emit_named_type_group(#b, prog.types, src_tid_slice, false)
     let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
-    em->#emit_refined_helpers(#pred_buf, src_tid_slice)
+    em->#emit_refined_defs(#pred_buf, src_tid_slice)
 
     let fids: i64[] = m.all_func_ids
 
@@ -553,12 +556,13 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     em->emit_opt_helpers(#b)
     em->emit_local_slice_ops(#b)
     em->emit_embed_helpers(#b)
-    b->#push_text(pred_buf->to_text())
+    em->emit_refined_decls(#b, src_tid_slice)
     b->#push_text(fwd_buf->to_text())
     em->emit_new_keep_helpers(#b)
     em->emit_inspect_helpers(#b)
     b->#push_text(wrap_buf->to_text())
     b->#push_text(em->anon_fns->to_text())
+    b->#push_text(pred_buf->to_text())
     b->#push_text(func_buf->to_text())
     return b->to_text()
 }
@@ -579,7 +583,7 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     em->local_type_ids = prog.main_type_ids
     emit_named_type_group(#b, prog.types, prog.main_type_ids, false)
     let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
-    em->#emit_refined_helpers(#pred_buf, prog.main_type_ids)
+    em->#emit_refined_defs(#pred_buf, prog.main_type_ids)
 
     let fids: i64[] = prog.main_func_ids
 
@@ -621,12 +625,13 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     em->emit_opt_helpers(#b)
     em->emit_local_slice_ops(#b)
     em->emit_embed_helpers(#b)
-    b->#push_text(pred_buf->to_text())
+    em->emit_refined_decls(#b, prog.main_type_ids)
     b->#push_text(fwd_buf->to_text())
     em->emit_new_keep_helpers(#b)
     em->emit_inspect_helpers(#b)
     b->#push_text(wrap_buf->to_text())
     b->#push_text(em->anon_fns->to_text())
+    b->#push_text(pred_buf->to_text())
     b->#push_text(func_buf->to_text())
     return b->to_text()
 }
