@@ -243,56 +243,53 @@ fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
         for b in binds {
             if b.param_name.eq(te.name) {
                 let tid = self->#bind_type_id(te.pos, b) else {
-                    return void_type()
+                    return Type.Void
                 }
                 if (b.target_type.is_ptr || b.target_type.is_slice) && (te.is_ptr || te.is_slice) {
                     self->#fail(te.pos, "nested pointer or slice type is not supported for type parameter '#{te.name}'")
-                    return void_type()
+                    return Type.Void
                 }
-                let res_slice: bool = te.is_slice || b.target_type.is_slice
-                let res_ptr: bool = te.is_ptr || b.target_type.is_ptr
-                let res_mut: bool = te.is_mut || b.target_type.is_mut
+                let mut t: Type = written_type(te, tid)
+                if !t.is_ref() { t = written_type(b.target_type, tid) }
                 let u: TypeId = underlying_id(self->types, tid)
-                if res_slice && self->types.at(u)->kind == TypeKind.Effect {
+                if t.is_slice() && self->types.at(u)->kind == TypeKind.Effect {
                     self->#fail(te.pos, "cannot create slice of effect type '#{b.target_type.name}'")
-                    return void_type()
+                    return Type.Void
                 }
-                if self->types.at(u)->is_opaque && !res_ptr && !self->is_internal_type(*self->types.at(u)) {
+                if self->types.at(u)->is_opaque && !t.is_ptr() && !self->is_internal_type(*self->types.at(u)) {
                     self->#fail(te.pos, "opaque type '#{self->types.at(u)->name}' can only be used behind a pointer ('*' or 'mut *')")
-                    return void_type()
+                    return Type.Void
                 }
-                return Type {
-                    is_ptr: res_ptr,
-                    is_slice: res_slice,
-                    is_mut: res_mut,
-                    type_id: tid,
-                }
+                return t
             }
         }
     }
     let tid = self->#lookup_type(te.pos, te.module_name, te.name) else {
-        return void_type()
+        return Type.Void
     }
     let u: TypeId = underlying_id(self->types, tid)
     if te.is_slice && self->types.at(u)->kind == TypeKind.Effect {
         self->#fail(te.pos, "cannot create slice of effect type '#{te.name}'")
-        return void_type()
+        return Type.Void
     }
     if self->types.at(u)->is_opaque && !te.is_ptr && !self->is_internal_type(*self->types.at(u)) {
         self->#fail(te.pos, "opaque type '#{self->types.at(u)->name}' can only be used behind a pointer ('*' or 'mut *')")
-        return void_type()
+        return Type.Void
     }
-    return Type {
-        is_ptr: te.is_ptr,
-        is_slice: te.is_slice,
-        is_mut: te.is_mut,
-        type_id: tid,
+    return written_type(te, tid)
+}
+
+// The type that a 'let' asks its value for
+fn Checker.#expected_by(typ: ast.OptTypeExpr) -> Expected {
+    match typ {
+        ast.OptTypeExpr.None => { return Expected.Any }
+        ast.OptTypeExpr.Some(te) => { return Expected.Of(self->#resolve_type(te)) }
     }
 }
 
 fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
-    let mut ep: mut Type[] = new [void_type(); sig.effect_params.len()]
-    let mut pp: mut Type[] = new [void_type(); sig.pure_params.len()]
+    let mut ep: mut Type[] = new [Type.Void; sig.effect_params.len()]
+    let mut pp: mut Type[] = new [Type.Void; sig.pure_params.len()]
     let total_p: i64 = sig.effect_params.len() + sig.pure_params.len()
     let seen: mut text[] = new [""; total_p]
     let mut seen_cnt: i64 = 0
@@ -312,7 +309,7 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
         if self->has_err { return dummy_sig() }
         if !type_is_effect(self->types, t) {
             // Effect parameters are written by name only (the parser stores them as 'mut T*').
-            self->#fail(p.pos, "only effect types are allowed before ';' (#{type_str(self->types, value_type(t.type_id))} is not an effect type)")
+            self->#fail(p.pos, "only effect types are allowed before ';' (#{type_str(self->types, value_type(t.id()))} is not an effect type)")
             return dummy_sig()
         }
         ep[i] = t
@@ -341,12 +338,12 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
         let mut hash: bool = p.hash
         if !self->defer_sig_hash {
             let dep: bool = self->te_depends_on_type_param(p.typ, 0)
-            if !hash && (pt.is_ptr || pt.is_slice) && type_contains_mut_ref(self->types, pt) {
+            if !hash && pt.is_ref() && type_contains_mut_ref(self->types, pt) {
                 if dep && !p.typ.is_ptr && !p.typ.is_slice {
                     // 'v: T' with T = mut X*: the unmarked parameter only reads.
-                    pt = Type { is_ptr: pt.is_ptr, is_slice: pt.is_slice, is_mut: false, type_id: pt.type_id }
+                    pt = pt.read_only()
                 } else {
-                    let ro: Type = Type { is_ptr: pt.is_ptr, is_slice: pt.is_slice, is_mut: false, type_id: pt.type_id }
+                    let ro: Type = pt.read_only()
                     let ro_name: text = type_str(self->types, ro)
                     let mut declared: text = "'\##{p.name}' (take #{ro_name} to only read)"
                     if p.name.eq("_") {
@@ -375,7 +372,7 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
     }
 
     let mut has_ret: bool = false
-    let mut ret_t: Type = void_type()
+    let mut ret_t: Type = Type.Void
     if let ast.OptTypeExpr.Some(rt_ast) = sig.return_type {
         ret_t = self->#resolve_type(rt_ast)
         if self->has_err { return dummy_sig() }
@@ -469,7 +466,7 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
     for d in decls {
         if d.is_opaque { continue }
         let tid = self->find_local_declared_type(d.name) else { continue }
-        let dummy_f: FieldInfo = FieldInfo { name: "", typ: void_type() }
+        let dummy_f: FieldInfo = FieldInfo { name: "", typ: Type.Void }
         let flist: mut FieldInfo[] = new [dummy_f; d.fields.len()]
         for j, f in d.fields {
             if f.name.eq("_") {
@@ -567,7 +564,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 fn_sig: nt.fn_sig,
             })
         } else {
-            let dummy_v: VariantInfo = VariantInfo { name: "", tag: 0, has_payload: false, payload: void_type() }
+            let dummy_v: VariantInfo = VariantInfo { name: "", tag: 0, has_payload: false, payload: Type.Void }
             let vs: mut VariantInfo[] = new [dummy_v; d.items.len()]
             for j, it in d.items {
                 if it.name.eq("_") {
@@ -581,7 +578,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                     }
                 }
                 let mut has_p: bool = false
-                let mut pt: Type = void_type()
+                let mut pt: Type = Type.Void
                 if let ast.OptTypeExpr.Some(te) = it.payload {
                     pt = self->#resolve_type(te)
                     if self->has_err { return }
@@ -634,15 +631,15 @@ fn Checker.#check_value_cycles_dfs(tid: TypeId, #state: mut i64[])
     if nt.kind == TypeKind.Struct {
         for f in nt.fields {
             let ft: Type = f.typ
-            if !ft.is_ptr && !ft.is_slice && !ft.type_id.is_none() {
-                self->#check_value_cycles_dfs(ft.type_id, #state)
+            if ft.is_value() {
+                self->#check_value_cycles_dfs(ft.id(), #state)
                 if self->has_err { return }
             }
         }
     } else if nt.kind == TypeKind.TaggedEnum {
         for v in nt.variants {
-            if v.has_payload && !v.payload.is_ptr && !v.payload.is_slice && !v.payload.type_id.is_none() {
-                self->#check_value_cycles_dfs(v.payload.type_id, #state)
+            if v.has_payload && v.payload.is_value() {
+                self->#check_value_cycles_dfs(v.payload.id(), #state)
                 if self->has_err { return }
             }
         }
@@ -677,19 +674,19 @@ fn Checker.#check_fnshape_cycles_dfs(tid: TypeId, #state: mut i64[])
     state[u.index] = 1
     let sig: ResolvedSig = self->types.at(u)->fn_sig
     for ep in sig.effect_params {
-        if !ep.type_id.is_none() {
-            self->#check_fnshape_cycles_dfs(ep.type_id, #state)
+        if !ep.is_void() {
+            self->#check_fnshape_cycles_dfs(ep.id(), #state)
             if self->has_err { return }
         }
     }
     for pp in sig.pure_params {
-        if !pp.type_id.is_none() {
-            self->#check_fnshape_cycles_dfs(pp.type_id, #state)
+        if !pp.is_void() {
+            self->#check_fnshape_cycles_dfs(pp.id(), #state)
             if self->has_err { return }
         }
     }
-    if sig.has_return && !sig.return_type.type_id.is_none() {
-        self->#check_fnshape_cycles_dfs(sig.return_type.type_id, #state)
+    if sig.has_return && !sig.return_type.is_void() {
+        self->#check_fnshape_cycles_dfs(sig.return_type.id(), #state)
         if self->has_err { return }
     }
     state[u.index] = 2
@@ -730,7 +727,7 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
         self->self_type = value_type(self->types.at(tid)->base_id)
 
         self->#start_condition()
-        let er: ExprRes = self->#check_operand(d.cond, true, bool_t)
+        let er: ExprRes = self->#check_operand(d.cond, Expected.Of(bool_t))
         let cond: Condition = self->#end_condition(er)
 
         self->in_contract = false
@@ -739,7 +736,7 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
         self->scope_level = prev_sl
 
         if self->has_err { return }
-        if !type_equal(type_underlying(self->types, er.typ), bool_t) {
+        if !type_underlying(self->types, er.typ).eq(bool_t) {
             self->#fail(d.pos, "where predicate for '#{d.name}' must be bool, got #{type_str(self->types, er.typ)}")
             return
         }
@@ -767,10 +764,10 @@ fn Checker.#check_func_contracts(fid: FuncId, contracts: ast.ContractClause[])
     // The definition of a function with a header declaration has none
     if contracts.is_empty() { return }
     if !fi.recv_type_id.is_none() {
-        let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fi.recv_mutate, type_id: fi.recv_type_id }
+        let mself: Type = ptr_type(fi.recv_type_id, fi.recv_mutate)
         self->func_list[fid.index].conds = self->#check_contracts_with_self(names, fi.sig, contracts, true, mself)
     } else {
-        self->func_list[fid.index].conds = self->#check_contracts_with_self(names, fi.sig, contracts, false, void_type())
+        self->func_list[fid.index].conds = self->#check_contracts_with_self(names, fi.sig, contracts, false, Type.Void)
     }
 }
 
@@ -820,12 +817,12 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
     for cl in contracts {
         self->allow_result = cl.is_ensures
         self->#start_condition()
-        let er: ExprRes = self->#check_operand(cl.cond, true, bool_t)
+        let er: ExprRes = self->#check_operand(cl.cond, Expected.Of(bool_t))
         conds.#push(self->#end_condition(er))
         if self->has_err {
             break
         }
-        if !type_equal(type_underlying(self->types, er.typ), bool_t) {
+        if !type_underlying(self->types, er.typ).eq(bool_t) {
             self->#fail(cl.pos, "contract condition must be bool, got #{type_str(self->types, er.typ)}")
             break
         }
@@ -972,7 +969,7 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
         let nt: NamedType = *self->types.at(tid)
         for oi, op in nt.ops {
             if op.has_decl {
-                self->type_ops[tid.index].ops[oi].conds = self->#check_contracts_with_self(op.decl.sig, op.sig, op.decl.contracts, false, void_type())
+                self->type_ops[tid.index].ops[oi].conds = self->#check_contracts_with_self(op.decl.sig, op.sig, op.decl.contracts, false, Type.Void)
                 if self->has_err { return }
             }
         }
@@ -1002,7 +999,7 @@ fn Checker.#check_platform(pf: ast.PlatformFile, effects: loader.LoadedEffect[])
 
     for e_i in 0..<self->entry_cnt {
         let ei: EntryInfo = self->entries[e_i]
-        self->entries[e_i].conds = self->#check_contracts_with_self(ei.decl.sig, ei.sig, ei.decl.contracts, false, void_type())
+        self->entries[e_i].conds = self->#check_contracts_with_self(ei.decl.sig, ei.sig, ei.decl.contracts, false, Type.Void)
         if self->has_err { return }
     }
 }
@@ -2044,12 +2041,7 @@ fn Checker.#bind_type(b: loader.TypeParamBind) -> Type or none {
     let tid = self->#bind_type_id(b.pos, b) else {
         return none
     }
-    return Type {
-        is_ptr: b.target_type.is_ptr,
-        is_slice: b.target_type.is_slice,
-        is_mut: b.target_type.is_mut,
-        type_id: tid,
-    }
+    return written_type(b.target_type, tid)
 }
 
 fn Checker.#bind_holds_mut(name: text) -> bool {

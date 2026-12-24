@@ -664,17 +664,21 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     let util_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/util")])
     ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, "Summary: 32 passed, 0 failed")
     let bl_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
-    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 41 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 45 passed, 0 failed")
     let comp_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "compiler")])
     ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, "Summary: 6 passed, 0 failed")
     // Each table of the checked program takes only ids of its own
     let ids_dir: text = sb.path_join(ctx->work, "ids")
-    let ids_uses: mut IdUse[] = new [; 5]
+    let ids_uses: mut IdUse[] = new [; 8]
     ids_uses.#push(IdUse { label: "each id with its own table", expr: "prog.types.at(t)->name.len() + prog.funcs.at(f)->name.len() + take(v)", want: "" })
     ids_uses.#push(IdUse { label: "a type id for a function", expr: "prog.funcs.at(t)->name.len()", want: "argument type mismatch: got TypeId, want FuncId" })
     ids_uses.#push(IdUse { label: "a module id for a type", expr: "prog.types.at(m)->name.len()", want: "argument type mismatch: got ModuleId, want TypeId" })
     ids_uses.#push(IdUse { label: "a parameter for a variable", expr: "take(p)", want: "argument type mismatch: got ParamId, want VarId" })
     ids_uses.#push(IdUse { label: "a number for a type", expr: "prog.types.at(0)->name.len()", want: "argument type mismatch: got i64, want TypeId" })
+    // A type is one form, and a value has nothing that can be updated through it
+    ids_uses.#push(IdUse { label: "a type of one form", expr: "checker.ptr_type(t, true).id().index + checker.value_type(t).id().index", want: "" })
+    ids_uses.#push(IdUse { label: "a pointer that is a slice", expr: "checker.Type { is_ptr: true, is_slice: true, is_mut: true, type_id: t }.id().index", want: "type is not a struct" })
+    ids_uses.#push(IdUse { label: "a value that is mut", expr: "checker.Type.Value(checker.Ref { id: t, is_mut: true }).id().index", want: "payload type mismatch" })
     ctx->#write_file(cli, fs; sb.path_join(ids_dir, "batt.toml"), """
         [package]
         name = "ids"

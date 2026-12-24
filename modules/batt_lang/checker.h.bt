@@ -28,11 +28,25 @@ enum TypeKind {
     FnShape = 10,
 }
 
-struct Type {
-    is_ptr: bool,
-    is_slice: bool,
+// The type of a value. Only a pointer and a slice say whether what they refer to can be
+// updated. Whether a variable can be assigned again belongs to the variable.
+enum Type {
+    Void, // there is no value
+    Value(TypeId),
+    Ptr(Ref),
+    Slice(Ref),
+}
+
+// What a pointer or a slice refers to
+struct Ref {
+    id: TypeId,
     is_mut: bool,
-    type_id: TypeId, // no_type() for void / unset
+}
+
+// The type that the place of an expression asks for
+enum Expected {
+    Any, // it takes a value of any type
+    Of(Type),
 }
 
 struct FieldInfo {
@@ -385,6 +399,28 @@ fn Modules.at(id: ModuleId) -> ModuleInfo*
     requires self->has(id)
 fn IrBody.at(id: ExprId) -> IrExpr*
     requires self->has(id)
+fn value_type(id: TypeId) -> Type
+    requires !id.is_none()
+fn ptr_type(id: TypeId, is_mut: bool) -> Type
+    requires !id.is_none()
+fn slice_type(id: TypeId, is_mut: bool) -> Type
+    requires !id.is_none()
+fn written_type(te: ast.TypeExpr, id: TypeId) -> Type
+    requires !id.is_none()
+fn Type.id() -> TypeId
+fn Type.is_void() -> bool
+fn Type.is_value() -> bool
+fn Type.is_ptr() -> bool
+fn Type.is_slice() -> bool
+fn Type.is_ref() -> bool
+fn Type.is_mut() -> bool
+fn Type.read_only() -> Type
+fn Type.with_id(id: TypeId) -> Type
+    requires !id.is_none()
+fn Type.eq(o: Type) -> bool
+fn Expected.or_else(t: Type) -> Type
+fn Expected.pointee() -> Ref or none
+fn Expected.slice_of() -> Ref or none
 fn CheckedProgram.predicate(id: TypeId) -> Condition
     requires self->types.has(id)
 fn CheckedProgram.names(id: ModuleId) -> ModuleNames*

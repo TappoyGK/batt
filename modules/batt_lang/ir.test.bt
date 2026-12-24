@@ -96,10 +96,10 @@ fn shown_contracts(prog: checker.CheckedProgram, name: text, module: text) -> te
 fn shown_expr(prog: checker.CheckedProgram, body: checker.IrBody, id: checker.ExprId) -> text {
     if !body.has(id) { return "MISSING" }
     let e: checker.IrExpr = *body.at(id)
-    let mut typ: text = prog.types.at(e.typ.type_id)->name
-    if e.typ.is_mut { typ = "mut #{typ}" }
-    if e.typ.is_ptr { typ = "#{typ}*" }
-    if e.typ.is_slice { typ = "#{typ}[]" }
+    let mut typ: text = prog.types.at(e.typ.id())->name
+    if e.typ.is_mut() { typ = "mut #{typ}" }
+    if e.typ.is_ptr() { typ = "#{typ}*" }
+    if e.typ.is_slice() { typ = "#{typ}[]" }
     if e.is_opt { typ = "#{typ} or none" }
     return "#{shown_node(prog, body, e)}:#{typ}"
 }
@@ -116,7 +116,7 @@ fn func_name(prog: checker.CheckedProgram, fid: checker.FuncId) -> text {
 
 // The type of an expression without the names given to it by 'type'
 fn base_type(prog: checker.CheckedProgram, e: checker.IrExpr) -> checker.NamedType {
-    let mut nt: checker.NamedType = *prog.types.at(e.typ.type_id)
+    let mut nt: checker.NamedType = *prog.types.at(e.typ.id())
     while nt.kind == checker.TypeKind.Refined { nt = *prog.types.at(nt.base_id) }
     return nt
 }
@@ -133,11 +133,11 @@ fn shown_node(prog: checker.CheckedProgram, body: checker.IrBody, e: checker.IrE
         checker.IrNode.Text(v) => { return "'#{v}'" }
         checker.IrNode.Embed(i) => { return "(embed #{i})" }
         checker.IrNode.EnumValue(i) => {
-            let nt: checker.NamedType = *prog.types.at(e.typ.type_id)
+            let nt: checker.NamedType = *prog.types.at(e.typ.id())
             if nt.kind == checker.TypeKind.IntEnum { return nt.enum_values[i].name }
             return nt.variants[i].name
         }
-        checker.IrNode.Variant(v) => { return "(#{prog.types.at(e.typ.type_id)->variants[v.variant].name} #{shown_expr(prog, body, v.payload)})" }
+        checker.IrNode.Variant(v) => { return "(#{prog.types.at(e.typ.id())->variants[v.variant].name} #{shown_expr(prog, body, v.payload)})" }
         checker.IrNode.Struct(inits) => {
             let mut out: text = "{"
             for f in inits { out = "#{out} #{base_type(prog, e).fields[f.field].name}=#{shown_expr(prog, body, f.value)}" }
@@ -275,7 +275,7 @@ test "typed IR: each instance of a module has its own" {
                 return
             }
             assert call.func_id.eq(prog.names(m.id)->pub_funcs.get("ok") or checker.no_func())
-            assert body.at(call.args[0])->typ.type_id.eq(nt.base_id)
+            assert body.at(call.args[0])->typ.id().eq(nt.base_id)
             assert prog.types.at(nt.base_id)->module_name.eq(m.name)
             seen = seen + 1
         }

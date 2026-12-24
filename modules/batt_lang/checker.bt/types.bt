@@ -3,22 +3,111 @@ use util.diag
 use loader
 use util.strbuf as sb
 
-fn void_type() -> Type {
-    return Type {
-        is_ptr: false,
-        is_slice: false,
-        is_mut: false,
-        type_id: no_type(),
+// The only functions that build a type
+impl fn value_type(id: TypeId) -> Type { return Type.Value(id) }
+impl fn ptr_type(id: TypeId, is_mut: bool) -> Type { return Type.Ptr(Ref { id: id, is_mut: is_mut }) }
+impl fn slice_type(id: TypeId, is_mut: bool) -> Type { return Type.Slice(Ref { id: id, is_mut: is_mut }) }
+
+// The type written as te, whose name is that of id
+impl fn written_type(te: ast.TypeExpr, id: TypeId) -> Type {
+    if te.is_ptr { return ptr_type(id, te.is_mut) }
+    if te.is_slice { return slice_type(id, te.is_mut) }
+    return value_type(id)
+}
+
+// The type of the value, or of what the pointer or the slice refers to. no_type() for Void.
+impl fn Type.id() -> TypeId {
+    if let Type.Value(id) = *self { return id }
+    if let Type.Ptr(r) = *self { return r.id }
+    if let Type.Slice(r) = *self { return r.id }
+    return no_type()
+}
+
+impl fn Type.is_void() -> bool {
+    if let Type.Void = *self { return true }
+    return false
+}
+
+impl fn Type.is_value() -> bool {
+    if let Type.Value(_) = *self { return true }
+    return false
+}
+
+impl fn Type.is_ptr() -> bool {
+    if let Type.Ptr(_) = *self { return true }
+    return false
+}
+
+impl fn Type.is_slice() -> bool {
+    if let Type.Slice(_) = *self { return true }
+    return false
+}
+
+impl fn Type.is_ref() -> bool {
+    match *self {
+        Type.Void | Type.Value(_) => { return false }
+        Type.Ptr(_) | Type.Slice(_) => { return true }
     }
 }
 
-fn value_type(tid: TypeId) -> Type {
-    return Type {
-        is_ptr: false,
-        is_slice: false,
-        is_mut: false,
-        type_id: tid,
+// Whether what it refers to can be updated through it
+impl fn Type.is_mut() -> bool {
+    if let Type.Ptr(r) = *self { return r.is_mut }
+    if let Type.Slice(r) = *self { return r.is_mut }
+    return false
+}
+
+// The same type, but nothing can be updated through it
+impl fn Type.read_only() -> Type {
+    match *self {
+        Type.Void => { return Type.Void }
+        Type.Value(id) => { return value_type(id) }
+        Type.Ptr(r) => { return ptr_type(r.id, false) }
+        Type.Slice(r) => { return slice_type(r.id, false) }
     }
+}
+
+// The same form of type for id. Void stays Void.
+impl fn Type.with_id(id: TypeId) -> Type {
+    match *self {
+        Type.Void => { return Type.Void }
+        Type.Value(_) => { return value_type(id) }
+        Type.Ptr(r) => { return ptr_type(id, r.is_mut) }
+        Type.Slice(r) => { return slice_type(id, r.is_mut) }
+    }
+}
+
+impl fn Type.eq(o: Type) -> bool {
+    match *self {
+        Type.Void => { return o.is_void() }
+        Type.Value(id) => { return o.is_value() && id.eq(o.id()) }
+        Type.Ptr(r) => { return o.is_ptr() && r.is_mut == o.is_mut() && r.id.eq(o.id()) }
+        Type.Slice(r) => { return o.is_slice() && r.is_mut == o.is_mut() && r.id.eq(o.id()) }
+    }
+}
+
+// The type asked for, or t when any will do
+impl fn Expected.or_else(t: Type) -> Type {
+    match *self {
+        Expected.Any => { return t }
+        Expected.Of(want) => { return want }
+    }
+}
+
+// What a pointer that is asked for refers to
+impl fn Expected.pointee() -> Ref or none {
+    if let Expected.Of(t) = *self {
+        if let Type.Ptr(r) = t { return r }
+    }
+    return none
+}
+
+// What a slice that is asked for refers to
+impl fn Expected.slice_of() -> Ref or none {
+    if let Expected.Of(t) = *self {
+        if let Type.Slice(r) = t { return r }
+    }
+    return none
 }
 
 fn underlying_id(types: Types, tid: TypeId) -> TypeId
@@ -48,87 +137,78 @@ fn refined_base_reaches(types: Types, base_id: TypeId, tid: TypeId) -> bool
 }
 
 fn type_underlying(types: Types, t: Type) -> Type {
-    if t.type_id.is_none() {
+    if t.is_void() {
         return t
     }
-    return Type {
-        is_ptr: t.is_ptr,
-        is_slice: t.is_slice,
-        is_mut: t.is_mut,
-        type_id: underlying_id(types, t.type_id),
-    }
-}
-
-fn type_equal(a: Type, b: Type) -> bool {
-    return a.is_ptr == b.is_ptr && a.is_slice == b.is_slice && a.is_mut == b.is_mut && a.type_id.eq(b.type_id)
+    return t.with_id(underlying_id(types, t.id()))
 }
 
 fn type_compatible(types: Types, actual: Type, target: Type) -> bool {
-    if actual.is_ptr != target.is_ptr || actual.is_slice != target.is_slice {
+    if actual.is_ptr() != target.is_ptr() || actual.is_slice() != target.is_slice() {
         return false
     }
-    if (actual.is_ptr || actual.is_slice) && !actual.is_mut && target.is_mut {
+    if actual.is_ref() && !actual.is_mut() && target.is_mut() {
         return false
     }
-    if actual.type_id.is_none() || target.type_id.is_none() {
-        return actual.type_id.eq(target.type_id)
+    if actual.is_void() || target.is_void() {
+        return actual.id().eq(target.id())
     }
-    let ua: TypeId = underlying_id(types, actual.type_id)
-    let ut: TypeId = underlying_id(types, target.type_id)
+    let ua: TypeId = underlying_id(types, actual.id())
+    let ut: TypeId = underlying_id(types, target.id())
     if ua.eq(ut) {
         return true
     }
-    if !actual.is_ptr && !actual.is_slice && types.at(ua)->kind == TypeKind.FnShape && types.at(ut)->kind == TypeKind.FnShape {
+    if !actual.is_ref() && types.at(ua)->kind == TypeKind.FnShape && types.at(ut)->kind == TypeKind.FnShape {
         return sig_equal(types.at(ua)->fn_sig, types.at(ut)->fn_sig)
     }
     return false
 }
 
 fn type_is_effect(types: Types, t: Type) -> bool {
-    if t.type_id.is_none() {
+    if t.is_void() {
         return false
     }
-    let u: TypeId = underlying_id(types, t.type_id)
+    let u: TypeId = underlying_id(types, t.id())
     return types.at(u)->kind == TypeKind.Effect
 }
 
 fn type_is_int(types: Types, t: Type) -> bool {
-    if t.is_ptr || t.is_slice || t.type_id.is_none() {
+    if !t.is_value() {
         return false
     }
-    let u: TypeId = underlying_id(types, t.type_id)
+    let u: TypeId = underlying_id(types, t.id())
     let k: TypeKind = types.at(u)->kind
     return k == TypeKind.U8 || k == TypeKind.I64
 }
 
 fn type_str(types: Types, t: Type) -> text {
-    if t.type_id.is_none() {
+    if t.is_void() {
         return "<void>"
     }
-    let name: text = types.at(t.type_id)->name
+    let name: text = types.at(t.id())->name
     // A type argument that is itself a reference is shown as its parameter.
-    if types.at(t.type_id)->assume == TypeAssume.UnmutRef {
+    if types.at(t.id())->assume == TypeAssume.UnmutRef {
         return name
     }
-    if types.at(t.type_id)->assume == TypeAssume.MutRef {
-        if t.is_mut {
+    if types.at(t.id())->assume == TypeAssume.MutRef {
+        if t.is_mut() {
             return name
         }
         return "read-only #{name}"
     }
     // Effects are written by name only ('cli: cli.Cli'); the internal pointer form
     // is never shown.
-    if types.at(t.type_id)->kind == TypeKind.Effect {
+    if types.at(t.id())->kind == TypeKind.Effect {
         return name
     }
-    if t.is_slice {
-        if t.is_mut {
+    if t.is_slice() {
+        if t.is_mut() {
             return "mut #{name}[]"
         }
         return "#{name}[]"
     }
-    if t.is_ptr {
-        if t.is_mut {
+    if t.is_ptr() {
+        if t.is_mut() {
             return "mut #{name}*"
         }
         return "#{name}*"
@@ -139,14 +219,14 @@ fn type_str(types: Types, t: Type) -> text {
 // The answer a generic check instance assumes for t, or none when t is not (a
 // value of) an assumed type argument.
 fn assumed_mut_ref(types: Types, t: Type) -> bool or none {
-    if t.type_id.is_none() {
+    if t.is_void() {
         return none
     }
-    let a: TypeAssume = types.at(t.type_id)->assume
+    let a: TypeAssume = types.at(t.id())->assume
     if a == TypeAssume.UnmutRef {
         return false
     }
-    if t.is_ptr || t.is_slice {
+    if t.is_ref() {
         return none
     }
     if a == TypeAssume.Unmut {
@@ -199,16 +279,16 @@ fn contains_mut_ref_short(types: Types, t: Type, #seen: mut TypeId[]) -> ShortWa
         }
         return ShortWalk.No
     }
-    if t.is_ptr || t.is_slice {
-        if t.is_mut {
+    if t.is_ref() {
+        if t.is_mut() {
             return ShortWalk.Yes
         }
         return ShortWalk.No
     }
-    if t.type_id.is_none() {
+    if t.is_void() {
         return ShortWalk.No
     }
-    let u: TypeId = underlying_id(types, t.type_id)
+    let u: TypeId = underlying_id(types, t.id())
     match short_walk_visit(#seen, u) {
         ShortVisit.Seen => { return ShortWalk.No }
         ShortVisit.Full => { return ShortWalk.Full }
@@ -243,13 +323,13 @@ fn contains_mut_ref_dfs(types: Types, t: Type, #seen: mut bool[]) -> bool
     if let known = assumed_mut_ref(types, t) {
         return known
     }
-    if t.is_ptr || t.is_slice {
-        return t.is_mut
+    if t.is_ref() {
+        return t.is_mut()
     }
-    if t.type_id.is_none() {
+    if t.is_void() {
         return false
     }
-    let u: TypeId = underlying_id(types, t.type_id)
+    let u: TypeId = underlying_id(types, t.id())
     if seen[u.index] {
         return false
     }
@@ -276,10 +356,10 @@ arena fn type_contains_mut_ref(types: Types, t: Type) -> bool {
     if let known = assumed_mut_ref(types, t) {
         return known
     }
-    if t.is_ptr || t.is_slice {
-        return t.is_mut
+    if t.is_ref() {
+        return t.is_mut()
     }
-    if t.type_id.is_none() {
+    if t.is_void() {
         return false
     }
     let short: mut TypeId[] = new [; short_walk_max()]
@@ -293,13 +373,13 @@ arena fn type_contains_mut_ref(types: Types, t: Type) -> bool {
 }
 
 fn contains_arena_ref_short(types: Types, t: Type, #seen: mut TypeId[]) -> ShortWalk {
-    if t.is_ptr || t.is_slice {
+    if t.is_ref() {
         return ShortWalk.Yes
     }
-    if t.type_id.is_none() {
+    if t.is_void() {
         return ShortWalk.No
     }
-    let u: TypeId = underlying_id(types, t.type_id)
+    let u: TypeId = underlying_id(types, t.id())
     if types.at(u)->kind == TypeKind.Text {
         return ShortWalk.Yes
     }
@@ -334,13 +414,13 @@ fn contains_arena_ref_short(types: Types, t: Type, #seen: mut TypeId[]) -> Short
 fn contains_arena_ref_dfs(types: Types, t: Type, #seen: mut bool[]) -> bool
     requires seen.len() == types.len()
 {
-    if t.is_ptr || t.is_slice {
+    if t.is_ref() {
         return true
     }
-    if t.type_id.is_none() {
+    if t.is_void() {
         return false
     }
-    let u: TypeId = underlying_id(types, t.type_id)
+    let u: TypeId = underlying_id(types, t.id())
     if types.at(u)->kind == TypeKind.Text {
         return true
     }
@@ -367,13 +447,13 @@ fn contains_arena_ref_dfs(types: Types, t: Type, #seen: mut bool[]) -> bool
 
 // The lists of the walk live only for this question.
 arena fn type_contains_arena_ref(types: Types, t: Type) -> bool {
-    if t.is_ptr || t.is_slice {
+    if t.is_ref() {
         return true
     }
-    if t.type_id.is_none() {
+    if t.is_void() {
         return false
     }
-    let u: TypeId = underlying_id(types, t.type_id)
+    let u: TypeId = underlying_id(types, t.id())
     if types.at(u)->kind == TypeKind.Text {
         return true
     }
@@ -395,12 +475,12 @@ fn sig_equal(a: ResolvedSig, b: ResolvedSig) -> bool {
         return false
     }
     for i, ep in a.effect_params {
-        if !type_equal(ep, b.effect_params[i]) {
+        if !ep.eq(b.effect_params[i]) {
             return false
         }
     }
     for j, pp in a.pure_params {
-        if !type_equal(pp, b.pure_params[j]) {
+        if !pp.eq(b.pure_params[j]) {
             return false
         }
         if j < a.pure_hash.len() && j < b.pure_hash.len() && a.pure_hash[j] != b.pure_hash[j] {
@@ -410,7 +490,7 @@ fn sig_equal(a: ResolvedSig, b: ResolvedSig) -> bool {
     if a.has_return != b.has_return || a.can_be_none != b.can_be_none {
         return false
     }
-    if a.has_return && !type_equal(a.return_type, b.return_type) {
+    if a.has_return && !a.return_type.eq(b.return_type) {
         return false
     }
     return true

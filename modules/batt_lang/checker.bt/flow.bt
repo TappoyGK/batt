@@ -266,10 +266,10 @@ fn av_set_path(av: AEntry[], path: text[], nv: AEntry[]) -> AEntry[] {
 fn Checker.type_at_path(t: Type, path: text[]) -> Type {
     let mut cur: Type = t
     for seg in path {
-        if seg.eq("*") || cur.is_ptr || cur.is_slice || cur.type_id.is_none() {
+        if seg.eq("*") || !cur.is_value() {
             return cur
         }
-        let u: TypeId = underlying_id(self->types, cur.type_id)
+        let u: TypeId = underlying_id(self->types, cur.id())
         let nt: NamedType = *self->types.at(u)
         if nt.kind == TypeKind.Struct {
             let fidx = find_field(nt, seg) else { return cur }
@@ -309,10 +309,10 @@ fn Checker.av_expand(t: Type, prov: i64[], prefix: text[]) -> AEntry[] {
     if !type_contains_mut_ref(self->types, t) {
         return no_av()
     }
-    if t.is_ptr || t.is_slice || t.type_id.is_none() {
+    if !t.is_value() {
         return new [AEntry { path: prefix, prov: prov }]
     }
-    let u: TypeId = underlying_id(self->types, t.type_id)
+    let u: TypeId = underlying_id(self->types, t.id())
     let nt: NamedType = *self->types.at(u)
     let mut out: AEntry[] = new []
     if nt.kind == TypeKind.Struct {
@@ -461,7 +461,7 @@ fn Checker.#an_region(pos: diag.Pos) -> i64 {
     for st in self->an_sites {
         sites.#push(st)
     }
-    sites.#push(ASite { key: key, typ: void_type() })
+    sites.#push(ASite { key: key, typ: Type.Void })
     self->an_sites = sites
     let cs: mut AProv[] = new [; id + 1]
     for c in self->an_contents {
@@ -485,7 +485,7 @@ fn Checker.#an_alloc(pos: diag.Pos, inner: AEntry[]) -> AEntry[] {
     let id: i64 = self->#an_region(pos)
     let t: Type = self->an_sites[id - self->an_origin_cnt].typ
     let mut kept: i64[] = av_all(inner)
-    if !t.type_id.is_none() {
+    if !t.is_void() {
         kept = av_all(self->av_strip(inner, t))
     }
     if !kept.is_empty() {
@@ -816,7 +816,7 @@ fn Checker.an_ret_type() -> Type {
     if !self->cur_func_id.is_none() {
         return self->funcs.at(self->cur_func_id)->sig.return_type
     }
-    return void_type()
+    return Type.Void
 }
 
 // 't' is the type of the assigned place: only what stays writable there is stored.
@@ -1095,7 +1095,7 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
             names.#push(p.name)
             poss.#push(p.pos)
             let t: Type = sig.pure_params[j]
-            is_value.#push(!t.is_ptr && !t.is_slice)
+            is_value.#push(!t.is_ref())
         }
     }
 
@@ -1146,7 +1146,7 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
             let t: Type = sig.pure_params[j]
             let mut av: AEntry[] = no_av()
             if origin_of[j] >= 0 {
-                if t.is_ptr || t.is_slice {
+                if t.is_ref() {
                     av = new [AEntry { path: new [], prov: prov_one(origin_of[j]) }]
                 } else {
                     av = self->av_strip(new [AEntry { path: wild_path(), prov: prov_one(origin_of[j]) }], t)

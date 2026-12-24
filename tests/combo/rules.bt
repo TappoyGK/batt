@@ -49,6 +49,22 @@ fn Table.#main_fails(label: text, main: text, message: text) {
     self->list->#push(cases.rejected("combo:rules:#{label}", self->repo.app(new [cases.File { path: "main.p.bt", content: main }]), message))
 }
 
+// Functions as values in a module whose T is typ, with 'v: T' that only reads.
+fn Table.#function_values(label: text, typ: text, value: text) {
+    let header: text = "param T\nfnshape See(v: T) -> i64\nfn run(v: T) -> i64\n"
+    let source: text = "fn seen(_: T) -> i64 { return 3 }\nfn call(f: See, v: T) -> i64 { return f(v) }\n"
+    let decls: text = "use m(T = #{typ})\nstruct C { n: i64 }\n"
+    let body: text = "let v: #{typ} = #{value}\n    return m.run(v).to_text()"
+    let by_let: text = "impl fn run(v: T) -> i64 {\n    let f = fn(x: T) -> i64 { return seen(x) + 1 }\n    return f(v)\n}\n"
+    self->#module_runs("anonymous_function_by_let_#{label}", Module { header: header, source: "#{source}#{by_let}" }, decls, body, "4")
+    let unused: text = "impl fn run(v: T) -> i64 {\n    let f = fn(_: T) -> i64 { return 5 }\n    return f(v)\n}\n"
+    self->#module_runs("anonymous_function_unused_#{label}", Module { header: header, source: "#{source}#{unused}" }, decls, body, "5")
+    let direct: text = "impl fn run(v: T) -> i64 { return call(fn(x: T) -> i64 { return seen(x) + 1 }, v) }\n"
+    self->#module_runs("anonymous_function_direct_#{label}", Module { header: header, source: "#{source}#{direct}" }, decls, body, "4")
+    let named: text = "impl fn run(v: T) -> i64 {\n    let f = seen\n    return f(v) + call(seen, v)\n}\n"
+    self->#module_runs("function_value_#{label}", Module { header: header, source: "#{source}#{named}" }, decls, body, "6")
+}
+
 fn keywords() -> text[] {
     return new ["arena", "as", "assert", "break", "continue", "effect", "else", "embed", "ensures", "entry", "enum", "false", "fn", "fnshape", "for", "if", "impl", "in", "let", "match", "mut", "new", "none", "opaque", "or", "param", "platform", "requires", "result", "return", "sealed", "self", "smoke", "struct", "test", "trap", "true", "type", "use", "where", "while"]
 }
@@ -345,6 +361,10 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#fails("hash_in_struct_literal", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\n", "let p: mut Cell* = new Cell { n: 1 }\n    let b = Bag { c: #p }\n    return \"\"", "expected expression, got #")
     t->#fails("hash_in_payload", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nenum E { A(mut Cell*) }\n", "let p: mut Cell* = new Cell { n: 1 }\n    let b = E.A(#p)\n    return \"\"", "'#' is not written on a variant payload")
     t->#module_runs("mut_type_argument_without_hash", Module { header: "param T\nstruct Box { v: T }\nfn f(b: Box*, v: T) -> i64\n", source: "impl fn f(b: Box*, v: T) -> i64 { return 7 }\n" }, "use m(T = mut i64*)\n", "let p: mut i64* = new 1\n    let b: m.Box* = new m.Box { v: p }\n    return m.f(b, p).to_text()", "7")
+    t->#function_values("mut_pointer", "mut C*", "new C { n: 1 }")
+    t->#function_values("mut_slice", "mut i64[]", "new [1]")
+    t->#function_values("pointer", "C*", "new C { n: 1 }")
+    t->#function_values("value", "i64", "1")
     t->#runs("unmarked_reads", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(b: Bag, xs: i64[]) -> text {\n    let mut n: i64 = b.c->n + 1\n    if b.c->n == 2 { n = n + 10 }\n    while b.c->n > n { n = n + 1 }\n    for i in 0..<b.c->n { n = n + 100 }\n    return \"\#{n} \#{xs[b.c->n]} \#{b.c->n}\"\n}\n", "return f(Bag { c: new Cell { n: 2 } }, new [4, 5, 6])", "213 6 2")
     t->#fails("copy_by_let", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(#out: mut Bag[], b: Bag, bs: Bag[]) {\n    out[0] = Bag { c: new Cell { n: 1 } }\n    let x = b\n}\n", "return \"\"", "'b' is declared without '#'")
     t->#fails("copy_by_return", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(b: Bag) -> Bag { return b }\n", "return \"\"", "'b' is declared without '#'")
