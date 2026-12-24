@@ -88,4 +88,7 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
     out->#push(cases.rejected("combo:own_types:mistake:holds_itself", repo.app(with(c, new [main_file("use c(T = X)\n", "struct X { v: c.C }\n", "\"\"")])), "main.p.bt:8:1: cyclic value type definition involving 'X'"))
     out->#push(cases.rejected("combo:own_types:mistake:module_uses_itself", repo.app(new [file("r.h.bt", "param T\nfn f() -> i64\n"), file("r.bt", "use r(T = X)\nstruct X { v: T }\nimpl fn f() -> i64 { return 1 }\n"), main_file("use r(T = i64)\n", "", "r.f().to_text()")]), "r.bt:1:1: cyclic module dependency involving 'r'"))
     out->#push(cases.rejected("combo:own_types:mistake:mut_type", repo.app(with(c, new [main_file("use c(T = X)\n", "struct X { p: mut i64* }\n", "\"\"")])), "main.p.bt:2:7: type argument 'T = X' holds mutable references"))
+    out->#push(cases.rejected("combo:own_types:mistake:use_of_itself", repo.app(with(g, new [main_file("use g(T = a.L) as a\n", "", "\"\"")])), "main.p.bt:2:1: the type arguments of 'a' depend on 'a' itself"))
+    out->#push(cases.rejected("combo:own_types:mistake:uses_of_each_other", repo.app(with(g, new [main_file("use g(T = b.L) as a\nuse g(T = a.L) as b\n", "", "\"\"")])), "main.p.bt:2:1: the type arguments of 'a' depend on 'a' itself"))
+    out->#push(cases.prints("combo:own_types:nested:use_of_a_later_one", repo.app(with(g, new [main_file("use g(T = b.L) as a\nuse g(T = X) as b\n", "struct X { n: i64 }\n", "a.of(new [b.empty()]).show()")])), "L { items: [L { items: [] }] }"))
 }

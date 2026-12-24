@@ -20,6 +20,7 @@ struct LoaderState {
     sources: ModuleSource[],
     visits: mut Visit[], // the first visit_cnt are being loaded, each used by the one before
     visit_cnt: i64,
+    arg_uses: text_list.List, // the places of the uses whose type arguments are being loaded
     visited: text_list.List,
     order: mut Module[],
     has_err: bool,
@@ -33,6 +34,7 @@ fn make_loader(platform_name: text, graph: manifest.PackageGraph*, sources: Modu
         sources: sources,
         visits: new [; 16],
         visit_cnt: 0,
+        arg_uses: text_list.make(),
         visited: text_list.make(),
         order: new [; 32],
         has_err: false,
@@ -470,6 +472,12 @@ fn load_use(#st: mut LoaderState*, site: UseSite, owner_m: manifest.Manifest, ow
             }
         }
         // Ensure modules referenced by type arguments are loaded first
+        let place: text = "#{u.pos.file}:#{u.pos.line}:#{u.pos.col}"
+        if list_contains_name(&st->arg_uses, place) {
+            st->#fail(u.pos, "the type arguments of '#{u.alias}' depend on '#{u.alias}' itself")
+            return
+        }
+        st->arg_uses.#push(place)
         for ua in u.args {
             if !ua.typ.module_name.is_empty() {
                 let mut found_u: bool = false
@@ -490,6 +498,7 @@ fn load_use(#st: mut LoaderState*, site: UseSite, owner_m: manifest.Manifest, ow
                 return
             }
         }
+        st->arg_uses.#drop()
         // Build ordered type_binds matching hf.type_params order
         let b_arr: mut TypeParamBind[] = new [; hf.type_params.len()]
         let cb: mut sb.StrBuf* = sb.make()
