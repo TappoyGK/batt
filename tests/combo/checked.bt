@@ -26,7 +26,7 @@ struct Place {
 }
 
 fn places() -> Place[] {
-    let all: mut Place[] = new [; 24]
+    let all: mut Place[] = new [; 29]
     all.#push(Place { label: "let", decls: "", code: "let r: R = b" })
     all.#push(Place { label: "let_mut", decls: "", code: "let mut r: R = b\n    r = b" })
     all.#push(Place { label: "assign", decls: "", code: "let mut r: R = good()\n    r = b" })
@@ -46,6 +46,12 @@ fn places() -> Place[] {
     all.#push(Place { label: "push", decls: "", code: "let rs: mut R[] = new [; 2]\n    rs.#push(b)" })
     all.#push(Place { label: "method_argument", decls: "struct S { n: i64 }\nfn S.take(r: R) {}\n", code: "S { n: 1 }.take(b)" })
     all.#push(Place { label: "fn_value_argument", decls: "fnshape F(r: R)\nfn take(r: R) {}\n", code: "let f: F = take\n    f(b)" })
+    // Checked whether or not the function uses it
+    all.#push(Place { label: "unused_argument", decls: "fn take(_: R) {}\n", code: "take(b)" })
+    all.#push(Place { label: "unused_second_argument", decls: "fn take(_: i64, _: R) {}\n", code: "take(1, b)" })
+    all.#push(Place { label: "unused_method_argument", decls: "struct S { n: i64 }\nfn S.take(_: R) {}\n", code: "S { n: 1 }.take(b)" })
+    all.#push(Place { label: "unused_fn_value_argument", decls: "fnshape F(r: R)\nfn take(_: R) {}\n", code: "let f: F = take\n    f(b)" })
+    all.#push(Place { label: "unused_anonymous_fn_argument", decls: "fnshape F(r: R)\n", code: "let f: F = fn(_: R) {}\n    f(b)" })
     all.#push(Place { label: "fn_value_return", decls: "fnshape F(b: $B) -> R\n", code: "let f: F = fn(b: $B) -> R { return b }\n    let _ = f(b)" })
     all.#push(Place { label: "or_value", decls: "fn no() -> R or none { return none }\n", code: "let r: R = no() or b" })
     all.#push(Place { label: "let_else", decls: "fn some(b: $B) -> $B or none { return b }\n", code: "let r: R = some(b) else { return \"none\" }" })

@@ -141,10 +141,10 @@ fn Emitter.#emit_func_wrapper(#b: mut sb.StrBuf*, fi_idx: i64) {
     let ret_ct: text = c_resolved_return_type(self->prog.types, fi.sig)
     let checks: mut sb.StrBuf* = sb.make()
     self->wrapper_fid = fi_idx
-    self->emit_param_refinements(#checks, fi.decl.sig, fi.sig, true, "    ")
+    self->#emit_param_refinements(#checks, fi.decl.sig, fi.sig, true, "    ")
     self->#emit_func_contracts(#checks, fi, false, true, "    ")
     self->wrapper_fid = -1
-    // With the names that the contracts use for the parameters
+    // With the names that the checks use for the parameters
     let checked_fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false, self->contract_names)
     let checked_args: text = format_arg_names(fi.decl.sig, func_leading_args(fi), self->contract_names)
     b->#push_line("""
@@ -231,7 +231,7 @@ fn Emitter.#emit_func_def(#b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
 
     let body_b: mut sb.StrBuf* = sb.with_cap(512)
     if fi.is_entry {
-        self->emit_param_refinements(#body_b, fi.decl.sig, fi.sig, false, "    ")
+        self->#emit_param_refinements(#body_b, fi.decl.sig, fi.sig, false, "    ")
         self->#emit_func_contracts(#body_b, fi, false, false, "    ")
     }
     self->emit_arena_enter(#body_b, "    ")
@@ -444,6 +444,12 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                 let arg_names: text = format_arg_names(op.decl.sig, "arena, self", new [])
                 let ret_ct: text = c_resolved_return_type(prog.types, op.sig)
                 let label: text = "#{nt.name}.#{op.name}"
+                let checks: mut sb.StrBuf* = sb.make()
+                em->#emit_param_refinements(#checks, op.decl.sig, op.sig, true, "    ")
+                em->#emit_contract_list(#checks, op.decl.contracts, false, true, label, "    ")
+                // With the names that the checks use for the parameters
+                let checked_fp: FormattedParams = format_resolved_params(prog.types, op.decl.sig, op.sig, recv, false, em->contract_names)
+                let checked_args: text = format_arg_names(op.decl.sig, "arena, self", em->contract_names)
 
                 body_buf->#push_line("""
                     #ifdef BATT_NO_CONTRACTS
@@ -457,12 +463,11 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                 body_buf->#push_line("""
                     }
                     #else
-                    static inline #{ret_ct} _batt_call_#{nt.slice_key}_#{op.name}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
+                    static inline #{ret_ct} _batt_call_#{nt.slice_key}_#{op.name}(#{checked_fp.params_str}, const char *_batt_file, int _batt_line) {
                     """)
-                em->emit_param_refinements(#body_buf, op.decl.sig, op.sig, true, "    ")
-                em->#emit_contract_list(#body_buf, op.decl.contracts, false, true, label, "    ")
+                body_buf->#push_text(checks->to_text())
                 if !op.sig.has_return {
-                    body_buf->#push_line("    #{nt.cname}_#{op.name}(#{arg_names});")
+                    body_buf->#push_line("    #{nt.cname}_#{op.name}(#{checked_args});")
                     em->#emit_contract_list(#body_buf, op.decl.contracts, true, true, label, "    ")
                 } else if op.sig.can_be_none {
                     let ens_b: mut sb.StrBuf* = sb.make()
@@ -473,9 +478,9 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                     em->#emit_contract_list(#ens_b, op.decl.contracts, true, true, label, "        ")
                     let ens_str: text = ens_b->to_text()
                     if ens_str.is_empty() {
-                        body_buf->#push_line("    return #{nt.cname}_#{op.name}(#{arg_names});")
+                        body_buf->#push_line("    return #{nt.cname}_#{op.name}(#{checked_args});")
                     } else {
-                        body_buf->#push_line("    #{fmt_param_decl(ret_ct, "_batt_opt")} = #{nt.cname}_#{op.name}(#{arg_names});")
+                        body_buf->#push_line("    #{fmt_param_decl(ret_ct, "_batt_opt")} = #{nt.cname}_#{op.name}(#{checked_args});")
                         body_buf->#push_line("    if (_batt_opt.ok) {")
                         if uses_c_ident(ens_str, "_batt_result") {
                             body_buf->#push_line("        #{fmt_param_decl(c_resolved_type(prog.types, op.sig.return_type), "_batt_result")} = _batt_opt.value;")
@@ -485,7 +490,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                         body_buf->#push_line("    return _batt_opt;")
                     }
                 } else {
-                    body_buf->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = #{nt.cname}_#{op.name}(#{arg_names});")
+                    body_buf->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = #{nt.cname}_#{op.name}(#{checked_args});")
                     if is_refined_type(prog.types, op.sig.return_type) {
                         let rkey: text = prog.types[op.sig.return_type.type_id].slice_key
                         body_buf->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, _batt_result), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")

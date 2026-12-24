@@ -63,8 +63,9 @@ struct Emitter {
     scope_level: i64,
     // The names of the parameters in the declaration, when in_contract
     contract_params: text[],
-    // The C names for the parameters that a contract cannot reach by the name in the
-    // definition: '_', or hidden by a variable of the body. "" for the others.
+    // The C names for the parameters that a contract or the check of a refined type cannot
+    // reach by the name in the definition: '_', or hidden by a variable of the body.
+    // "" for the others.
     contract_names: mut text[],
     match_seq: i64,
     new_helpers: mut HelperEntry[],
@@ -210,9 +211,10 @@ fn Emitter.#find_source_var(name: text) -> EmittedExpr or none {
             if nearest == i && !v.name.eq("_") {
                 return eexpr(c_name(v.name), v.typ)
             }
-            let c: text = "_batt_param_#{name}"
-            self->contract_names[i] = c
-            return eexpr(c, v.typ)
+            if self->contract_names[i].is_empty() {
+                self->contract_names[i] = "_batt_param_#{name}"
+            }
+            return eexpr(self->contract_names[i], v.typ)
         }
     }
     return none
@@ -235,7 +237,7 @@ fn Emitter.emit_hidden_params(#b: mut sb.StrBuf*, indent: text) {
     b->#push_line("#endif")
 }
 
-// Whether a contract uses a parameter that the definition names '_'.
+// Whether a check uses a parameter that the definition names '_'.
 fn Emitter.names_unused_param() -> bool {
     let mut found: bool = false
     for i, c in self->contract_names {
@@ -1459,7 +1461,7 @@ fn emit_named_type_group(#b: mut sb.StrBuf*, types: checker.NamedType[], ids: i6
     b->#push_byte('\n')
 }
 
-// The C name of the i-th parameter, "" for one named '_' that no contract uses.
+// The C name of the i-th parameter, "" for one named '_' that no check uses.
 fn param_c_name(name: text, contract_names: text[], i: i64) -> text {
     if !name.eq("_") { return c_name(name) }
     if i < contract_names.len() { return contract_names[i] }
@@ -1787,17 +1789,22 @@ fn Emitter.emit_struct_ctor(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     b->#push_byte('\n')
 }
 
-fn Emitter.emit_param_refinements(#b: mut sb.StrBuf*, ast_sig: ast.Signature, sig: checker.ResolvedSig, at_call_site: bool, indent: text) {
+fn Emitter.#emit_param_refinements(#b: mut sb.StrBuf*, ast_sig: ast.Signature, sig: checker.ResolvedSig, at_call_site: bool, indent: text) {
     for i, p in ast_sig.pure_params {
         let pt: checker.Type = sig.pure_params[i]
-        if !p.name.eq("_") && is_refined_type(self->prog.types, pt) {
+        if is_refined_type(self->prog.types, pt) {
+            let at: i64 = ast_sig.effect_params.len() + i
+            if p.name.eq("_") {
+                self->contract_names[at] = "_batt_param_#{at}"
+            }
+            let name: text = param_c_name(p.name, self->contract_names, at)
             let rkey: text = self->prog.types[pt.type_id].slice_key
             if at_call_site {
-                b->#push_line("#{indent}_BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, #{c_name(p.name)}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
+                b->#push_line("#{indent}_BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, #{name}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
             } else {
                 b->#push_line("#ifndef BATT_NO_CONTRACTS")
                 push_line_directive(#b, self->emit_lines, p.pos.file, p.pos.line)
-                b->#push_line("#{indent}_BATT_CONTRACT(_batt_pred_#{rkey}(arena, #{c_name(p.name)}), \"refinement failed: #{rkey}\");")
+                b->#push_line("#{indent}_BATT_CONTRACT(_batt_pred_#{rkey}(arena, #{name}), \"refinement failed: #{rkey}\");")
                 b->#push_line("#endif")
             }
         }

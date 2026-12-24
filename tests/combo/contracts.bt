@@ -282,6 +282,23 @@ fn add_unused_params(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
             out->#push(cases.prints_or_traps("combo:contracts:unused_params:#{shape}:#{kind}", with_files(repo.program("use k\n", run), new [header, source]), "6", "#{kind} failed: f"))
         }
     }
+
+    // Both the type and a contract check the same parameter
+    let header: cases.File = cases.File { path: "k.h.bt", content: "type Pos = i64 where self > 0\nfn f(a: Pos) -> i64\n    requires a < 9\n    ensures result == a\n" }
+    let source: cases.File = cases.File { path: "k.bt", content: "impl fn f(_: Pos) -> i64 { return 5 }\n" }
+    for bad in new ["-10", "10", "6"] {
+        let mut label: text = "ensures"
+        let mut message: text = "ensures failed: f"
+        if bad.eq("-10") {
+            label = "where"
+            message = "refinement failed"
+        } else if bad.eq("10") {
+            label = "requires"
+            message = "requires failed: f"
+        }
+        let run: text = "let mut n: i64 = 5\n    if bad { n = #{bad} }\n    return k.f(n).to_text()"
+        out->#push(cases.prints_or_traps("combo:contracts:unused_params:refined:#{label}", with_files(repo.program("use k\n", run), new [header, source]), "5", message))
+    }
 }
 
 fn with_files(files: cases.File[], more: cases.File[]) -> cases.File[] {

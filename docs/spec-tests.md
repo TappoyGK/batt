@@ -64,8 +64,8 @@
 | 構造体型・列挙型 | ペイロード型にエフェクト型…は指定できない | できない | 2 | `combo:effect_types:payload:*` |
 | 構造体型・列挙型 | 整数値指定を持つバリアントと持たないバリアントを混在させることはできない | できない | 2 | `combo:rules:mixed_variants`<br>`combo:rules:mixed_payload_and_value` |
 | 精緻型 | 精緻型の値は、その基底型と同じ演算や操作にそのまま使用できる | できる | 3 | `combo:operators:*:refined`<br>`combo:rules:refined_pointer_operations`<br>`combo:patterns:*:*:refined:*` |
-| 精緻型 | 値が精緻型を期待する位置へ渡されるとき…検査する | できない | 9 | `combo:checked:*`<br>`combo:rules:where_builds_another_refined`<br>`combo:refined:*` |
-| 精緻型 | プラットフォームから精緻型の値を受け取るとき（操作の戻り値および入口関数の実引数）も…検査する | できない | 2 | `combo:whole:operation_refined_result`<br>`combo:whole:entry_refined_parameter` |
+| 精緻型 | 値が精緻型を期待する位置へ渡されるとき…検査する | できない | 10 | `combo:checked:*`<br>`combo:whole:operation_unused_refined_parameter`<br>`combo:rules:where_builds_another_refined`<br>`combo:refined:*` |
+| 精緻型 | プラットフォームから精緻型の値を受け取るとき（操作の戻り値および入口関数の実引数）も…検査する | できない | 3 | `combo:whole:operation_refined_result`<br>`combo:whole:entry_refined_parameter`<br>`combo:whole:entry_unused_refined_parameter` |
 | 精緻型 | 入口関数以外の仮引数として精緻型の値を受け取るとき…仮定する（呼び出し側で検査済みであるため） | できる | 1 | `combo:checked:argument:*` |
 | 関数型 | …の間では、構造的互換によって相互に代入・受け渡しできる | できる・できない | 5 | `combo:conversions:fnshape:*`<br>`combo:rules:fnshape_effect_differs`<br>`combo:rules:fnshape_or_none_differs`<br>checker.test.bt `fnshape_sig_mismatch`<br>`combo:rules:fnshape_effect_type_differs`<br>`combo:rules:fnshape_from_module`<br>`combo:rules:anon_fn_in_place` |
 | 関数型 | 仮引数名の違いは問わない | できる | 1 | `combo:rules:fnshape_names_differ` |
@@ -197,7 +197,7 @@
 | 契約 | 各条件式は `bool` 型でなければならず、純粋式のみ記述できる | できる・できない | 10 | `combo:contracts:{requires,ensures}:*`<br>`combo:rules:effectful_method_in_contract`<br>`combo:rules:inspect_in_header_contracts`<br>`combo:whole:operation_requires_inspect`<br>`combo:rules:inspect_in_requires`<br>`combo:rules:inspect_in_ensures`<br>`combo:rules:inspect_in_where` |
 | 契約 | 契約を持つ関数を、契約の中で関数値として渡せる。渡した関数の契約も検査する | できる | 10 | `combo:contracts:function_value:*` |
 | 契約 | `ensures` の式ではその宣言の仮引数に加え、…`result`…を参照できる（本体のローカル変数は、同じ名前でも見えない） | できる | 15 | `combo:contracts:local_names:*` |
-| 契約 | `ensures` の式ではその宣言の仮引数…を参照できる（本体の側で `_` にしても、違う名前にしてもよい） | できる | 12 | `combo:contracts:unused_params:*` |
+| 契約 | `ensures` の式ではその宣言の仮引数…を参照できる（本体の側で `_` にしても、違う名前にしてもよい） | できる | 15 | `combo:contracts:unused_params:*` |
 | 契約 | `requires` では仮引数を参照できる。`result` は参照できない | できる・できない | 2 | `combo:contracts:requires:*`<br>`combo:rules:result_in_requires` |
 | 契約 | `ensures` では仮引数に加え…`result` を参照できる | できる | 2 | `combo:rules:ensures_sees_params` |
 | 契約 | 戻り値のない宣言で `result` を参照すると… | できない | 1 | `combo:rules:result_without_value` |

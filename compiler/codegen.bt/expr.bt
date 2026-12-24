@@ -965,7 +965,7 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
 
     self->#setup_param_scope(af.sig, rsig)
     let body_b: mut sb.StrBuf* = sb.with_cap(256)
-    self->emit_param_refinements(#body_b, af.sig, rsig, false, "    ")
+    self->#emit_param_refinements(#body_b, af.sig, rsig, false, "    ")
     self->emit_arena_enter(#body_b, "    ")
     for st in af.body->stmts {
         self->#emit_stmt(#body_b, st, "    ")
@@ -974,6 +974,8 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
         self->emit_arena_leave(#body_b, "    ")
     }
     let body_str: text = body_b->to_text()
+    let own_names: text[] = self->contract_names
+    let names_unused: bool = self->names_unused_param()
 
     self->vars = saved_vars
     self->var_cnt = saved_var_cnt
@@ -995,10 +997,10 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     if use_arena { lead = "batt_arena *arena" }
     let mut lead_nc: text = "batt_arena *"
     if use_arena_nc { lead_nc = "batt_arena *arena" }
-    let fp: FormattedParams = format_resolved_params(self->prog.types, af.sig, rsig, lead, true, new [])
+    let fp: FormattedParams = format_resolved_params(self->prog.types, af.sig, rsig, lead, true, own_names)
     let ret_c: text = c_resolved_return_type(self->prog.types, rsig)
     push_line_directive(#self->anon_fns, self->emit_lines, af.pos.file, af.pos.line)
-    if use_arena != use_arena_nc {
+    if use_arena != use_arena_nc || names_unused {
         let fp_nc: FormattedParams = format_resolved_params(self->prog.types, af.sig, rsig, lead_nc, true, new [])
         self->anon_fns->#push_line("""
             #ifdef BATT_NO_CONTRACTS
