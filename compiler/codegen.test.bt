@@ -1,0 +1,146 @@
+use util.diag
+use batt_lang.checker
+use batt_lang.loader
+use batt_lang.manifest
+use batt_lang.parser
+use util.text_hash_map(V = i64) as id_by_name
+
+fn check_app(main_src: text, sources: loader.ModuleSource[]) -> checker.CheckedProgram or none {
+    let root_toml: text = """
+        [package]
+        name = "test_app"
+        version = "0.1.0"
+        kind = "app"
+
+        [app]
+        entry = "main.p.bt"
+        platform = "sys"
+
+        [dependencies.sys]
+        path = "platforms/sys"
+        """
+    let plat_toml: text = """
+        [package]
+        name = "sys"
+        version = "0.1.0"
+        kind = "platform"
+
+        [platform]
+        def = "sys.platform.bt"
+        impl = ["impl/sys.c"]
+        """
+    let manifest.ManifestResult.Ok(root) = manifest.parse_manifest("batt.toml", root_toml) else { return none }
+    let manifest.ManifestResult.Ok(plat) = manifest.parse_manifest("platforms/sys/batt.toml", plat_toml) else { return none }
+    let manifest.GraphResult.Ok(graph) = manifest.build_graph(manifest.with_dir(root, "."), new [manifest.with_dir(root, "."), manifest.with_dir(plat, "platforms/sys")]) else { return none }
+    let parser.ParsePlatformResult.Ok(pf) = parser.parse_platform("sys.platform.bt", "entry fn app_main() -> i64\n") else { return none }
+    let parser.ParseSourceResult.Ok(sf) = parser.parse_source("main.p.bt", "platform sys\n#{main_src}impl fn app_main() -> i64 { return 0 }\n") else {
+        parser.ParseSourceResult.Err(d) => {
+            assert false, "parse: #{diag.format(d)}"
+            return none
+        }
+    }
+    let loader.LoadResult.Ok(mods) = loader.load(sf, graph, sources) else {
+        loader.LoadResult.Err(d) => {
+            assert false, "load: #{diag.format(d)}"
+            return none
+        }
+    }
+    match checker.check_program(pf, new [], mods, sf, new []) {
+        checker.CheckResult.Ok(prog) => { return prog }
+        checker.CheckResult.Err(d) => {
+            assert false, "check: #{diag.format(d)}"
+            return none
+        }
+    }
+}
+
+fn mod_src(name: text, h: text, b: text) -> loader.ModuleSource {
+    return loader.ModuleSource {
+        pkg_dir: ".",
+        mod_name: name,
+        bh_path: "#{name}.h.bt",
+        bh_src: h,
+        has_impl: true,
+        impl_is_dir: false,
+        impl_path: "#{name}.bt",
+        impl_files: new [loader.SourceEntry { path: "#{name}.bt", content: b }],
+    }
+}
+
+// The program without any table of names: what is left are the numbers.
+fn without_names(prog: checker.CheckedProgram) -> checker.CheckedProgram {
+    let mods: mut checker.ModuleNames[] = new [; prog.modules.len()]
+    for _ in prog.modules {
+        mods.#push(#checker.ModuleNames { pub_types: id_by_name.make(), all_types: id_by_name.make(), pub_funcs: id_by_name.make(), all_funcs: id_by_name.make() })
+    }
+    let mut p: checker.CheckedProgram = prog
+    p.module_names = mods
+    p.main_func_names = new id_by_name.make()
+    p.main_type_names = new id_by_name.make()
+    p.platform_type_names = new id_by_name.make()
+    return p
+}
+
+fn main_c(prog: checker.CheckedProgram) -> text {
+    match emit_main_source(with_c_names(prog), "plat.h", false) {
+        EmitResult.Ok(code) => { return code }
+        EmitResult.Err(d) => { return "error: #{diag.format(d)}" }
+    }
+}
+
+test "codegen: the condition of a refined type is written without looking up names" {
+    let m = mod_src("m", "fn is_even(n: i64) -> bool\ntype Even = i64 where is_even(self)\n", "impl fn is_even(n: i64) -> bool { return n % 2 == 0 }\n")
+    let main: text = "use m\nfn half(n: i64) -> i64 { return n / 2 }\nfn small(n: i64) -> bool { return n < 9 }\ntype Small = i64 where small(self)\ntype Half = i64 where m.is_even(half(self))\n"
+    let prog = check_app(main, new [m]) else { return }
+    let bare: checker.CheckedProgram = without_names(prog)
+    assert (bare.main_func_names->get("small") or -1) == -1
+
+    let code: text = main_c(bare)
+    assert code.contains("    return batt_fn_small(arena, self);\n"), code
+    assert code.contains("    return batt_m_m_is_even(arena, batt_fn_half(arena, self));\n"), code
+    assert code.eq(main_c(prog))
+
+    match emit_module_header(with_c_names(bare), "plat.h", 0, false) {
+        EmitResult.Ok(h) => { assert h.contains("    return batt_m_m_is_even(arena, self);\n"), h }
+        EmitResult.Err(d) => { assert false, diag.format(d) }
+    }
+}
+
+test "codegen: what is missing from the typed IR is an error with a place" {
+    // The first function has the number 0.
+    let prog = check_app("fn ok(n: i64) -> bool { return n > 0 }\ntype Pos = i64 where ok(self)\n", new []) else { return }
+    let tid = prog.main_type_names->get("Pos") else {
+        assert false, "no type 'Pos'"
+        return
+    }
+    let checker.Predicate.Typed(body) = prog.predicates[tid] else {
+        assert false, "'Pos' has no typed condition"
+        return
+    }
+    let checker.IrNode.DirectCall(call) = body.exprs[body.root].node else {
+        assert false, "the condition is not a call"
+        return
+    }
+    assert call.func_id == 0
+    assert main_c(prog).contains("    return batt_fn_ok(arena, self);\n")
+
+    let at: diag.Pos = body.exprs[body.root].pos
+    let me: checker.IrExpr = body.exprs[0]
+    let cases: checker.Predicate[] = new [with_call(me, at, -1, new [0]), with_call(me, at, 99, new [0]), with_call(me, at, 0, new []), with_call(me, at, 0, new [-1]), with_call(me, at, 0, new [1]), checker.Predicate.Typed(checker.IrBody { exprs: body.exprs, root: 2 }), checker.Predicate.None]
+    let wants: text[] = new ["no function -1", "no function 99", "0 arguments for the 1 parameters of function 0", "no expression -1", "expression 1 uses 1, which comes after it", "no expression 2 (there are 2)", "no condition for 'Pos'"]
+    for i, broken in cases {
+        let preds: mut checker.Predicate[] = new [; prog.predicates.len()]
+        for p in prog.predicates { preds.#push(p) }
+        preds[tid] = broken
+        let mut bad: checker.CheckedProgram = prog
+        bad.predicates = preds
+        let got: text = main_c(bad)
+        assert got.starts_with("error: main.p.bt:3:"), got
+        assert got.contains("internal error: typed IR: #{wants[i]}"), got
+    }
+}
+
+fn with_call(me: checker.IrExpr, at: diag.Pos, func_id: i64, args: i64[]) -> checker.Predicate {
+    let call: checker.IrExpr = checker.IrExpr { pos: at, typ: me.typ, node: checker.IrNode.DirectCall(checker.IrCall { func_id: func_id, args: args }) }
+    return checker.Predicate.Typed(checker.IrBody { exprs: new [me, call], root: 1 })
+}

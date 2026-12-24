@@ -94,6 +94,38 @@ struct NamedType {
     fn_sig: ResolvedSig,
 }
 
+// The typed IR: expressions as the checker understood them. A name is replaced by what
+// it stands for, so whoever reads this looks up no name again.
+struct IrExpr {
+    pos: diag.Pos,
+    typ: Type,
+    node: IrNode,
+}
+
+enum IrNode {
+    SelfValue, // the value that a 'where' is about
+    DirectCall(IrCall),
+}
+
+struct IrCall {
+    func_id: i64,
+    args: i64[], // expressions of the same body
+}
+
+// A condition with everything in it. An expression is known by its index in 'exprs',
+// and comes after the expressions that it uses.
+struct IrBody {
+    exprs: IrExpr[],
+    root: i64,
+}
+
+// The condition of a refined type
+enum Predicate {
+    None, // the type has no condition
+    FromAst, // checked, but part of it has no form in the IR yet: read refined_decl.cond
+    Typed(IrBody),
+}
+
 struct EntryInfo {
     decl: ast.EntryDecl,
     sig: ResolvedSig,
@@ -161,6 +193,7 @@ struct CheckedProgram {
     effects: EffectInfo[],
     source_file: ast.SourceFile,
     types: NamedType[],
+    predicates: Predicate[], // same index as types
     platform_type_ids: i64[],
     main_type_ids: i64[],
     platform_type_names: id_by_name.TextHashMap*,

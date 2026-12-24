@@ -71,7 +71,7 @@ impl fn run_sec1_to_4(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner
     cli~>println("=== 3. Manifest & Module Loader ===")
     let comp_dir: text = sb.path_join(ctx->root, "compiler")
     let load_res: proc.ProcOutput = ctx->run_batt(proc; new ["load", comp_dir])
-    ctx->#assert_ok_contains(cli; "load compiler", load_res, "platform sys (0.1.0): 47 modules")
+    ctx->#assert_ok_contains(cli; "load compiler", load_res, "platform sys (0.1.0): 48 modules")
 
     // Compiler purity check: codegen.h.bt, codegen.bt/*, modules/**/* must not declare 'platform '
     let mut pure_files: mut text_list.ChunkChain* = new text_list.make()
@@ -93,7 +93,7 @@ impl fn run_sec1_to_4(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner
     if purity_ok {
         ctx->#pass(cli; "compiler purity (codegen and modules are pure)")
     }
-    ctx->#assert_ok_contains(cli; "load compiler codegen", load_res, "  codegen (7 files)")
+    ctx->#assert_ok_contains(cli; "load compiler codegen", load_res, "  codegen (8 files)")
     ctx->#assert_ok_contains(cli; "load compiler cmd", load_res, "  cmd (8 files)")
 
     let loc_dir: text = sb.path_join(ctx->root, "examples/loc")

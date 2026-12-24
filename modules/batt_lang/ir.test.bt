@@ -1,0 +1,148 @@
+use util.diag
+use checker
+use loader
+use manifest
+use parser
+
+fn check_app(main_src: text, sources: loader.ModuleSource[]) -> checker.CheckedProgram or none {
+    let root_toml: text = """
+        [package]
+        name = "test_app"
+        version = "0.1.0"
+        kind = "app"
+
+        [app]
+        entry = "main.p.bt"
+        platform = "sys"
+
+        [dependencies.sys]
+        path = "platforms/sys"
+        """
+    let plat_toml: text = """
+        [package]
+        name = "sys"
+        version = "0.1.0"
+        kind = "platform"
+
+        [platform]
+        def = "sys.platform.bt"
+        impl = ["impl/sys.c"]
+        """
+    let manifest.ManifestResult.Ok(root) = manifest.parse_manifest("batt.toml", root_toml) else { return none }
+    let manifest.ManifestResult.Ok(plat) = manifest.parse_manifest("platforms/sys/batt.toml", plat_toml) else { return none }
+    let manifest.GraphResult.Ok(graph) = manifest.build_graph(manifest.with_dir(root, "."), new [manifest.with_dir(root, "."), manifest.with_dir(plat, "platforms/sys")]) else { return none }
+    let parser.ParsePlatformResult.Ok(pf) = parser.parse_platform("sys.platform.bt", "entry fn app_main() -> i64\n") else { return none }
+    let parser.ParseSourceResult.Ok(sf) = parser.parse_source("main.p.bt", "platform sys\n#{main_src}impl fn app_main() -> i64 { return 0 }\n") else {
+        parser.ParseSourceResult.Err(d) => {
+            assert false, "parse: #{diag.format(d)}"
+            return none
+        }
+    }
+    let loader.LoadResult.Ok(mods) = loader.load(sf, graph, sources) else {
+        loader.LoadResult.Err(d) => {
+            assert false, "load: #{diag.format(d)}"
+            return none
+        }
+    }
+    match checker.check_program(pf, new [], mods, sf, new []) {
+        checker.CheckResult.Ok(prog) => { return prog }
+        checker.CheckResult.Err(d) => {
+            assert false, "check: #{diag.format(d)}"
+            return none
+        }
+    }
+}
+
+fn mod_src(name: text, h: text, b: text) -> loader.ModuleSource {
+    return loader.ModuleSource {
+        pkg_dir: ".",
+        mod_name: name,
+        bh_path: "#{name}.h.bt",
+        bh_src: h,
+        has_impl: true,
+        impl_is_dir: false,
+        impl_path: "#{name}.bt",
+        impl_files: new [loader.SourceEntry { path: "#{name}.bt", content: b }],
+    }
+}
+
+// The condition of a type as text, with each expression as "node:type". A function
+// has its module, name and number.
+fn shown(prog: checker.CheckedProgram, type_name: text, module: text) -> text {
+    for nt in prog.types {
+        if !nt.name.eq(type_name) || !nt.module_name.eq(module) { continue }
+        match prog.predicates[nt.id] {
+            checker.Predicate.None => { return "none" }
+            checker.Predicate.FromAst => { return "from the AST" }
+            checker.Predicate.Typed(body) => { return shown_expr(prog, body, body.root) }
+        }
+    }
+    return "no type '#{type_name}' in '#{module}'"
+}
+
+fn shown_expr(prog: checker.CheckedProgram, body: checker.IrBody, id: i64) -> text {
+    let e: checker.IrExpr = body.exprs[id]
+    let typ: text = prog.types[e.typ.type_id].name
+    match e.node {
+        checker.IrNode.SelfValue => { return "self:#{typ}" }
+        checker.IrNode.DirectCall(call) => {
+            let fi: checker.FuncInfo = prog.funcs[call.func_id]
+            let mut args: text = ""
+            for a in call.args { args = "#{args} #{shown_expr(prog, body, a)}" }
+            return "(#{fi.module_name}.#{fi.name}#{args}):#{typ}"
+        }
+    }
+}
+
+fn expect_shown(prog: checker.CheckedProgram, type_name: text, module: text, want: text) {
+    let got: text = shown(prog, type_name, module)
+    assert got.eq(want), "#{module}.#{type_name}: got '#{got}', want '#{want}'"
+}
+
+test "typed IR: the condition of a refined type" {
+    let q = mod_src("q", "fn ok(n: i64) -> bool\n", "impl fn ok(n: i64) -> bool { return n > 5 }\n")
+    // 'q' and 'ok' are other things in the source file than in the header.
+    let r = mod_src("r", "fn ok(n: i64) -> bool\n", "impl fn ok(n: i64) -> bool { return n < 5 }\n")
+    let m = mod_src("m", "use q\nfn is_even(n: i64) -> bool\ntype Even = i64 where is_even(self)\ntype Big = Even where (q.ok(self))\nfn half(n: Even) -> i64\n", "use r as q\ntype Low = i64 where q.ok(self)\nimpl fn is_even(n: i64) -> bool { return n % 2 == 0 }\nimpl fn half(is_even: Even) -> i64 { return is_even / 2 }\n")
+    let main: text = "use m\nfn twice(n: i64) -> i64 { return n * 2 }\nstruct Cell { n: i64 }\nfn good(c: Cell) -> bool { return c.n > 0 }\ntype A = i64 where m.is_even(twice(twice(self)))\ntype B = Cell where good(self)\ntype C = bool where self\n"
+    let prog = check_app(main, new [q, r, m]) else { return }
+    expect_shown(prog, "Even", "m", "(m.is_even self:i64):bool")
+    expect_shown(prog, "Big", "m", "(q.ok self:Even):bool")
+    expect_shown(prog, "Low", "m", "(r.ok self:i64):bool")
+    expect_shown(prog, "A", "", "(m.is_even (.twice (.twice self:i64):i64):i64):bool")
+    expect_shown(prog, "B", "", "(.good self:Cell):bool")
+    expect_shown(prog, "C", "", "self:bool")
+}
+
+test "typed IR: a condition with a part that has no form in it yet" {
+    let main: text = "fn ok(n: i64) -> bool { return n > 0 }\nstruct Cell { n: i64 }\nfn Cell.good() -> bool { return self->n > 0 }\ntype A = i64 where self > 0\ntype B = i64 where ok(self) && ok(self)\ntype C = i64 where ok(self + 1)\ntype D = Cell where self.good()\ntype E = Cell where ok(self.n)\ntype F = i64 where ok(3)\n"
+    let prog = check_app(main, new []) else { return }
+    for name in new ["A", "B", "C", "D", "E", "F"] {
+        expect_shown(prog, name, "", "from the AST")
+    }
+    expect_shown(prog, "Cell", "", "none")
+}
+
+test "typed IR: each instance of a module has its own" {
+    let g = mod_src("g", "param T\nstruct Box { v: T, n: i64 }\nfn ok(b: Box) -> bool\ntype Full = Box where ok(self)\n", "impl fn ok(b: Box) -> bool { return b.n > 0 }\n")
+    let prog = check_app("use g(T = i64) as a\nuse g(T = text) as b\n", new [g]) else { return }
+    let mut seen: i64 = 0
+    for mi, m in prog.modules {
+        for nt in prog.types {
+            if !nt.name.eq("Full") || !nt.module_name.eq(m.name) { continue }
+            let checker.Predicate.Typed(body) = prog.predicates[nt.id] else {
+                assert false, "no typed condition in '#{m.name}'"
+                return
+            }
+            let checker.IrNode.DirectCall(call) = body.exprs[body.root].node else {
+                assert false, "not a call in '#{m.name}'"
+                return
+            }
+            assert call.func_id == (prog.module_names[mi].pub_funcs.get("ok") or -1)
+            assert body.exprs[call.args[0]].typ.type_id == nt.base_id
+            assert prog.types[nt.base_id].module_name.eq(m.name)
+            seen = seen + 1
+        }
+    }
+    assert seen == 2
+}

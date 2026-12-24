@@ -1222,23 +1222,24 @@ fn Emitter.#wrapper_name(fid: i64) -> text
 fn Emitter.#emit_func_call(call: ast.CallExpr, fid: i64) -> EmittedExpr
     requires fid >= 0 && fid < self->prog.funcs.len()
 {
+    let args: mut sb.StrBuf* = sb.make()
+    self->#emit_call_args_list(#args, call, self->prog.funcs[fid].sig, true)
+    return self->#func_call(fid, args->to_text())
+}
+
+// A call of the function 'fid'. Each of the arguments in 'args' has a ", " before it.
+fn Emitter.#func_call(fid: i64, args: text) -> EmittedExpr
+    requires fid >= 0 && fid < self->prog.funcs.len()
+{
     let fi: checker.FuncInfo = self->prog.funcs[fid]
-    let b: mut sb.StrBuf* = sb.make()
-    let wrapped: bool = func_needs_wrapper(self->prog, fi)
-    if wrapped {
-        b->#push_text("#{self->#wrapper_name(fid)}(arena")
-    } else {
-        b->#push_text("#{fi.cname}(arena")
+    let mut code: text = "#{fi.cname}(arena#{args})"
+    if func_needs_wrapper(self->prog, fi) {
+        code = "#{self->#wrapper_name(fid)}(arena#{args}, __FILE__, __LINE__)"
     }
-    self->#emit_call_args_list(#b, call, fi.sig, true)
-    if wrapped {
-        b->#push_text(", __FILE__, __LINE__")
-    }
-    b->#push_byte(')')
     if !fi.sig.has_return {
-        return eexpr(b->to_text(), void_t())
+        return eexpr(code, void_t())
     }
-    return EmittedExpr { code: b->to_text(), typ: fi.sig.return_type, is_opt: fi.sig.can_be_none }
+    return EmittedExpr { code: code, typ: fi.sig.return_type, is_opt: fi.sig.can_be_none }
 }
 
 fn Emitter.#emit_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> EmittedExpr

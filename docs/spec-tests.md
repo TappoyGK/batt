@@ -115,7 +115,7 @@
 | エフェクト型・精緻型・関数型の宣言 | `fnshape` を精緻型のもとにできない | できない | 1 | `combo:rules:refined_fnshape` |
 | エフェクト型・精緻型・関数型の宣言 | （`Base` に）エフェクト型および `opaque` 型は不可 | できない | 2 | `combo:rules:refined_effect`<br>`combo:hidden:*:refined` |
 | エフェクト型・精緻型・関数型の宣言 | 基底型をたどって自身へ戻る循環定義は… | できない | 1 | checker.test.bt `a refined type is not based on itself` |
-| エフェクト型・精緻型・関数型の宣言 | `Cond` は `bool` 型の純粋式であり、…`self` で参照できる | できる・できない | 5 | `combo:contracts:where:*`<br>`combo:rules:where_calls_*` |
+| エフェクト型・精緻型・関数型の宣言 | `Cond` は `bool` 型の純粋式であり、…`self` で参照できる | できる・できない | 6 | `combo:contracts:where:*`<br>`combo:rules:where_calls_*` |
 | エフェクト型・精緻型・関数型の宣言 | `fnshape` 宣言は…で記述できる | できる | 5 | `combo:file_kinds:fnshape:*` |
 | エフェクト型・精緻型・関数型の宣言 | （`fnshape` の）仮引数名は必須であり… | できない | 1 | `combo:rules:fnshape_without_names` |
 | エフェクト型・精緻型・関数型の宣言 | （`fnshape` は）パラメータ化モジュールの型パラメータも参照できる | できる | 1 | tests/lang/fnshape.test.bt `fnshape: named/module/anon fns, structural compat, param module, inspect` |

@@ -36,6 +36,8 @@ struct LocalSliceOp {
 
 struct Emitter {
     prog: checker.CheckedProgram,
+    has_err: bool, // the typed IR lacked something (#fail_ir)
+    err: diag.Diag,
     raw_mods: loader.Module[],
     emit_lines: bool,
     cur_mod_idx: i64,
@@ -1696,6 +1698,20 @@ fn struct_ctor_params(types: checker.NamedType[], nt: checker.NamedType) -> text
     return pb->to_text()
 }
 
+// The condition from the AST, for one that is not in the typed IR yet
+fn Emitter.#emit_ast_predicate(nt: checker.NamedType) -> text {
+    self->#set_decl_context(nt.module_name, nt.refined_decl.pos.file)
+    self->in_refined_pred = true
+    self->refined_self_type = val_t(nt.base_id)
+    // No variable is visible there, whatever function was written before.
+    self->contract_params = new []
+    self->in_contract = true
+    let cond: EmittedExpr = self->#emit_expr(nt.refined_decl.cond)
+    self->in_contract = false
+    self->in_refined_pred = false
+    return cond.code
+}
+
 fn Emitter.#emit_refined_pred(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     if !nt.has_refined_decl { return }
     let base_ct: text = self->prog.types[nt.base_id].cname
@@ -1707,15 +1723,7 @@ fn Emitter.#emit_refined_pred(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     self->cur_indent = "    "
     self->pre_stmts = sb.make()
     self->match_seq = 0
-    self->#set_decl_context(nt.module_name, nt.refined_decl.pos.file)
-    self->in_refined_pred = true
-    self->refined_self_type = val_t(nt.base_id)
-    // No variable is visible there, whatever function was written before.
-    self->contract_params = new []
-    self->in_contract = true
-    let cond: EmittedExpr = self->#emit_expr(nt.refined_decl.cond)
-    self->in_contract = false
-    self->in_refined_pred = false
+    let cond: text = self->#emit_predicate(nt)
     self->cur_pos = nt.refined_decl.pos
 
     let body: mut sb.StrBuf* = sb.with_cap(256)
@@ -1724,7 +1732,7 @@ fn Emitter.#emit_refined_pred(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     }
     self->#flush_pre_stmts(#body)
     self->mark_pos(#body, nt.refined_decl.pos)
-    body->#push_line("    return #{cond.code};")
+    body->#push_line("    return #{cond};")
     self->cur_indent = saved_ind
     self->pre_stmts = saved_pre
     self->match_seq = saved_seq
