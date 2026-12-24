@@ -61,6 +61,7 @@ struct OpInfo {
     mutate: bool,
     name: text,
     sig: ResolvedSig,
+    conds: Condition[], // of decl.contracts, in the same order
 }
 
 // Set on the stand-in for a type argument in a generic check instance: a refined
@@ -103,7 +104,13 @@ struct IrExpr {
 }
 
 enum IrNode {
-    SelfValue, // the value that a 'where' is about
+    SelfValue, // 'self' in a 'where': the value that it is about
+    Receiver, // 'self' in the contract of a method
+    // A parameter by its place in the declaration, from 0. The effect parameters come
+    // first, and one named '_' has a place too, so it is the same in the definition.
+    Param(i64),
+    Result, // the value that the function returns there
+    FuncValue(i64), // a function that is not called: its id
     DirectCall(IrCall),
 }
 
@@ -119,16 +126,19 @@ struct IrBody {
     root: i64,
 }
 
-// The condition of a refined type
-enum Predicate {
-    None, // the type has no condition
-    FromAst, // checked, but part of it has no form in the IR yet: read refined_decl.cond
+// What the checker made of a condition
+enum Condition {
+    None, // there is no condition
+    // Part of it has no form in the IR yet: read the AST. What the names in it stand
+    // for is here, each at the place of the name.
+    FromAst(IrExpr[]),
     Typed(IrBody),
 }
 
 struct EntryInfo {
     decl: ast.EntryDecl,
     sig: ResolvedSig,
+    conds: Condition[], // of decl.contracts, in the same order
 }
 
 struct FuncInfo {
@@ -148,6 +158,9 @@ struct FuncInfo {
     // Type parameter named by an unmet 'when unmut T' ("" when usable). Such a
     // function cannot be called or taken as a value, and is not emitted.
     blocked_by: text,
+    // Of the contracts of header_decl if there is one, else of decl; in the same order.
+    // Those of an entry function are in EntryInfo.
+    conds: Condition[],
 }
 
 struct EffectInfo {
@@ -193,7 +206,7 @@ struct CheckedProgram {
     effects: EffectInfo[],
     source_file: ast.SourceFile,
     types: NamedType[],
-    predicates: Predicate[], // same index as types
+    predicates: Condition[], // of the refined types; same index as types
     platform_type_ids: i64[],
     main_type_ids: i64[],
     platform_type_names: id_by_name.TextHashMap*,

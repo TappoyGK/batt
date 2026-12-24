@@ -264,8 +264,10 @@ fn add_local_names(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
 // definition does not use ('_') or names in another way.
 fn add_unused_params(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     for shape in new ["function", "method", "all_unused", "one_unused", "swapped", "hidden"] {
-        for clause in new ["requires a > 0", "ensures result == a"] {
+        for clause in new ["requires a > 0", "ensures result == a", "requires ok(a)", "requires ap(ok, a)", "ensures same(result, a)"] {
             let kind: text = clause[0:clause.index_of(" ") or 0]
+            let mut form: text = kind
+            if clause.contains("ap(") { form = "#{kind}_function_value" } else if clause.contains("(") { form = "#{kind}_call" }
             let mut decl: text = "fn f(a: i64) -> i64"
             let mut def: text = "impl fn f(_: i64) -> i64 { return 5 }"
             let mut call: text = "k.f(n)"
@@ -286,11 +288,20 @@ fn add_unused_params(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
                     def = "impl fn f(_: i64, a: i64) -> i64 {\n    for _, a in new [5] { return a }\n    return a\n}"
                 }
             }
-            let header: cases.File = cases.File { path: "k.h.bt", content: "struct X { v: i64 }\n#{decl}\n    #{clause}\n" }
-            let source: cases.File = cases.File { path: "k.bt", content: "#{def}\n" }
+            let header: cases.File = cases.File { path: "k.h.bt", content: "struct X { v: i64 }\nfnshape F(n: i64) -> bool\nfn ok(n: i64) -> bool\nfn ap(f: F, n: i64) -> bool\nfn same(n: i64, m: i64) -> bool\n#{decl}\n    #{clause}\n" }
+            let source: cases.File = cases.File { path: "k.bt", content: "impl fn ok(n: i64) -> bool { return n > 0 }\nimpl fn ap(f: F, n: i64) -> bool { return f(n) }\nimpl fn same(n: i64, m: i64) -> bool { return n == m }\n#{def}\n" }
             let run: text = "let mut n: i64 = 5\n    if bad { n = -10 }\n    let x = k.X { v: 1 }\n    return (#{call} + x.v).to_text()"
-            out->#push(cases.prints_or_traps("combo:contracts:unused_params:#{shape}:#{kind}", with_files(repo.program("use k\n", run), new [header, source]), "6", "#{kind} failed: f"))
+            out->#push(cases.prints_or_traps("combo:contracts:unused_params:#{shape}:#{form}", with_files(repo.program("use k\n", run), new [header, source]), "6", "#{kind} failed: f"))
         }
+    }
+
+    // An effect parameter comes before the others
+    for clause in new ["requires ok(a)", "ensures result == a"] {
+        let kind: text = clause[0:clause.index_of(" ") or 0]
+        let header: cases.File = cases.File { path: "k.ph.bt", content: "platform sys\nfn ok(n: i64) -> bool\nfn f(cli: cli.Cli; b: i64, a: i64) -> i64\n    #{clause}\n" }
+        let source: cases.File = cases.File { path: "k.p.bt", content: "platform sys\nimpl fn ok(n: i64) -> bool { return n > 0 }\nimpl fn f(a: cli.Cli; _: i64, b: i64) -> i64 {\n    let _ = a~>arg_count()\n    if b > 0 { return b }\n    return 7\n}\n" }
+        let main: cases.File = cases.File { path: "main.p.bt", content: "platform sys\nuse k\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    let mut n: i64 = 5\n    if cli~>arg_count() > 0 { n = -10 }\n    cli~>println(k.f(cli; 1, n).to_text())\n    return 0\n}\n" }
+        out->#push(cases.prints_or_traps("combo:contracts:unused_params:effect:#{kind}", repo.app(new [header, source, main]), "5", "#{kind} failed: f"))
     }
 
     // Both the type and a contract check the same parameter
