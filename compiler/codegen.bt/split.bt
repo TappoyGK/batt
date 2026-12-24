@@ -18,6 +18,8 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
     let empty_u: UseMapEntry[] = new []
     return new Emitter {
         prog: prog,
+        has_err: false,
+        err: diag.make(no_pos(), ""),
         raw_mods: extract_raw_mods(prog),
         emit_lines: emit_lines,
         cur_mod_idx: -1,
@@ -403,7 +405,7 @@ fn Includes.#add_files_of(#b: mut sb.StrBuf*, m: loader.Module) {
     }
 }
 
-impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> text {
+impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> EmitResult {
     let b: mut sb.StrBuf* = sb.with_cap(8192)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
     em->header_name = "platform"
@@ -510,7 +512,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
     em->emit_opt_helpers(#b)
     em->#emit_inspect_helpers(#b)
     b->#push_text(body_buf->to_text())
-    return b->to_text()
+    return em->finish(b->to_text())
 }
 
 fn emit_opaque_decl(#b: mut sb.StrBuf*, nt: checker.NamedType) {
@@ -522,7 +524,7 @@ fn emit_opaque_decl(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     emit_opaque_keep_decls(#b, nt.cname)
 }
 
-impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text {
+impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> EmitResult {
     let b: mut sb.StrBuf* = sb.with_cap(8192)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
     em->header_name = prog.modules[mod_idx].name
@@ -593,7 +595,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     b->#push_text(em->anon_fns->to_text())
     b->#push_text(pred_buf->to_text())
 
-    return b->to_text()
+    return em->finish(b->to_text())
 }
 
 fn Emitter.#emit_func_proto(#b: mut sb.StrBuf*, fi: checker.FuncInfo) {
@@ -606,7 +608,7 @@ fn Emitter.#emit_func_proto(#b: mut sb.StrBuf*, fi: checker.FuncInfo) {
     b->#push_line("#{storage} #{c_resolved_return_type(self->prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
 }
 
-impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text {
+impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> EmitResult {
     let b: mut sb.StrBuf* = sb.with_cap(16384)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
     em->cur_mod_idx = mod_idx
@@ -621,10 +623,10 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
         incs.#add_files_of(#b, prog.modules[mi].mod_ast)
     }
     em->#emit_source_body(#b, members, new [], new [])
-    return b->to_text()
+    return em->finish(b->to_text())
 }
 
-impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> text {
+impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> EmitResult {
     let b: mut sb.StrBuf* = sb.with_cap(16384)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
     let members: i64[] = members_of(prog, -1)
@@ -637,7 +639,7 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     }
     incs.#add_uses(#b, loader.main_site(prog.source_file), prog.source_file.uses)
     em->#emit_source_body(#b, members, prog.main_type_ids, prog.main_func_ids)
-    return b->to_text()
+    return em->finish(b->to_text())
 }
 
 // The rest of a source file after its includes: what the headers do not have of the

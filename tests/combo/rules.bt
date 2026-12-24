@@ -580,6 +580,7 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     out->#push(cases.rejected("combo:rules:platform_module_in_pure_source", repo.app(new [cases.File { path: "m.ph.bt", content: "platform sys\nstruct S { x: i64 }\n" }, cases.File { path: "n.h.bt", content: "fn f() -> i64\n" }, cases.File { path: "n.bt", content: "use m\nimpl fn f() -> i64 { return m.S { x: 1 }.x }\n" }, cases.File { path: "main.p.bt", content: "platform sys\nuse n\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    cli~>println(n.f().to_text())\n    return 0\n}\n" }]), "pure file cannot use platform module 'm'"))
 
     // 条件の中で、別の精緻型を持つ値を作る
+    t->#traps("where_calls_in_calls", "fn pair(n: i64) -> mut i64[] { return new [n, 1] }\nfn sum(xs: i64[]) -> i64 { return xs[0] + xs[1] }\nfn ok(n: i64) -> bool\n    requires n > -100\n{\n    return n > 0\n}\ntype Pos = i64 where ok(sum(pair(self)))\n", "let mut n: i64 = 5\n    if bad { n = -1 }\n    let p: Pos = n\n    return \"\#{p}\"", "5|refinement failed: Pos")
     t->#traps("where_builds_another_refined", "type W = i64 where H { e: E.Some(self), n: 1 }.n > 0\nstruct H { e: E, n: i64 }\nenum E { Some(Pos), None }\ntype Pos = i64 where self > 0\n", "let mut n: i64 = 1\n    if bad { n = -1 }\n    let w: W = n\n    return \"\#{w}\"", "1|refinement failed: Pos")
 
     // 条件と関数が、互いに呼び合う。ヘッダの条件は、ヘッダの関数だけを呼べる

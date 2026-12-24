@@ -181,6 +181,7 @@ impl fn with_c_names(prog: checker.CheckedProgram) -> checker.CheckedProgram {
         effects: prog.effects,
         source_file: prog.source_file,
         types: types,
+        predicates: prog.predicates,
         platform_type_ids: prog.platform_type_ids,
         main_type_ids: prog.main_type_ids,
         platform_type_names: prog.platform_type_names,

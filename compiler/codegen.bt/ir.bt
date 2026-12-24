@@ -1,0 +1,70 @@
+use batt_lang.checker
+use util.diag
+use util.strbuf as sb
+
+// C from the typed IR. What a name stands for was settled by the checker, so nothing
+// here looks up a name. When something is missing from the IR, that is an error of
+// the compiler: the file being written must not be used.
+
+fn Emitter.#fail_ir(pos: diag.Pos, what: text) {
+    if self->has_err { return }
+    self->has_err = true
+    self->err = diag.make(pos, "internal error: typed IR: #{what}")
+}
+
+fn Emitter.finish(code: text) -> EmitResult {
+    if self->has_err { return EmitResult.Err(self->err) }
+    return EmitResult.Ok(code)
+}
+
+// The condition of a refined type
+fn Emitter.#emit_predicate(nt: checker.NamedType) -> text {
+    let mut pred: checker.Predicate = checker.Predicate.None
+    if nt.id >= 0 && nt.id < self->prog.predicates.len() { pred = self->prog.predicates[nt.id] }
+    match pred {
+        checker.Predicate.Typed(body) => {
+            return self->#emit_ir_expr(body, body.root, nt.refined_decl.pos)
+        }
+        checker.Predicate.FromAst => {
+            return self->#emit_ast_predicate(nt)
+        }
+        checker.Predicate.None => {
+            self->#fail_ir(nt.refined_decl.pos, "no condition for '#{nt.name}'")
+            return ""
+        }
+    }
+}
+
+// 'user' is where the expression is used, for the message when there is no such one.
+fn Emitter.#emit_ir_expr(body: checker.IrBody, id: i64, user: diag.Pos) -> text {
+    if id < 0 || id >= body.exprs.len() {
+        self->#fail_ir(user, "no expression #{id} (there are #{body.exprs.len()})")
+        return ""
+    }
+    let e: checker.IrExpr = body.exprs[id]
+    match e.node {
+        checker.IrNode.SelfValue => { return "self" }
+        checker.IrNode.DirectCall(call) => {
+            if call.func_id < 0 || call.func_id >= self->prog.funcs.len() {
+                self->#fail_ir(e.pos, "no function #{call.func_id} (there are #{self->prog.funcs.len()})")
+                return ""
+            }
+            let params: checker.Type[] = self->prog.funcs[call.func_id].sig.pure_params
+            if call.args.len() != params.len() {
+                self->#fail_ir(e.pos, "#{call.args.len()} arguments for the #{params.len()} parameters of function #{call.func_id}")
+                return ""
+            }
+            let args: mut sb.StrBuf* = sb.make()
+            for i, arg in call.args {
+                if arg >= id {
+                    self->#fail_ir(e.pos, "expression #{id} uses #{arg}, which comes after it")
+                    return ""
+                }
+                let code: text = self->#emit_ir_expr(body, arg, e.pos)
+                if self->has_err { return "" }
+                args->#push_text(", #{self->#adapt_slice_ro(code, body.exprs[arg].typ, params[i])}")
+            }
+            return self->#func_call(call.func_id, args->to_text()).code
+        }
+    }
+}

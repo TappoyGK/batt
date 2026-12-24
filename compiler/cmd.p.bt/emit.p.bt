@@ -125,26 +125,47 @@ fn emit_loaded_app(cli: cli.Cli, fs: fs.Fs; app: project.LoadedApp, out_dir: tex
         cli~>eprintln("error: failed to write generated header")
         return 1
     }
-    let fs.IoStatus.Ok = fs~>write_file(sb.path_join(out_dir, plat_hdr_name), codegen.emit_platform_header(prog, hdr_name, false)) else {
+    let codegen.EmitResult.Ok(plat_hdr) = codegen.emit_platform_header(prog, hdr_name, false) else {
+        codegen.EmitResult.Err(d) => {
+            cli~>eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let fs.IoStatus.Ok = fs~>write_file(sb.path_join(out_dir, plat_hdr_name), plat_hdr) else {
         cli~>eprintln("error: failed to write platform header")
         return 1
     }
     for mi, pm in prog.modules {
         let loader.Home.Own = pm.mod_ast.home else { continue }
         let mod_h_file: text = "mod_#{pm.name}.h"
-        let mod_h: text = codegen.emit_module_header(prog, plat_hdr_name, mi, false)
+        let codegen.EmitResult.Ok(mod_h) = codegen.emit_module_header(prog, plat_hdr_name, mi, false) else {
+            codegen.EmitResult.Err(d) => {
+                cli~>eprintln(diag.format(d))
+                return 1
+            }
+        }
         let fs.IoStatus.Ok = fs~>write_file(sb.path_join(out_dir, mod_h_file), mod_h) else {
             cli~>eprintln("error: failed to write generated module header")
             return 1
         }
         let mod_c_file: text = "mod_#{pm.name}.c"
-        let mod_c: text = codegen.emit_module_source(prog, plat_hdr_name, mi, false)
+        let codegen.EmitResult.Ok(mod_c) = codegen.emit_module_source(prog, plat_hdr_name, mi, false) else {
+            codegen.EmitResult.Err(d) => {
+                cli~>eprintln(diag.format(d))
+                return 1
+            }
+        }
         let fs.IoStatus.Ok = fs~>write_file(sb.path_join(out_dir, mod_c_file), mod_c) else {
             cli~>eprintln("error: failed to write generated module C file")
             return 1
         }
     }
-    let main_c: text = codegen.emit_main_source(prog, plat_hdr_name, false)
+    let codegen.EmitResult.Ok(main_c) = codegen.emit_main_source(prog, plat_hdr_name, false) else {
+        codegen.EmitResult.Err(d) => {
+            cli~>eprintln(diag.format(d))
+            return 1
+        }
+    }
     let fs.IoStatus.Ok = fs~>write_file(sb.path_join(out_dir, "main.c"), main_c) else {
         cli~>eprintln("error: failed to write generated main.c")
         return 1

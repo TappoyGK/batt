@@ -628,39 +628,64 @@ static int64_t batt_m_cmd_fn_emit_loaded_app(batt_arena *arena, batt_cli_Cli *cl
         batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated header"));
         return INT64_C(1);
     }
-    batt_fs_IoStatus _batt_m_6 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, out_dir, plat_hdr_name), batt_m_codegen_emit_platform_header(arena, prog, hdr_name, false));
-    if (_batt_m_6 != batt_fs_IoStatus_Ok) {
+    batt_m_codegen_EmitResult _batt_m_6 = batt_m_codegen_emit_platform_header(arena, prog, hdr_name, false);
+    if (_batt_m_6.tag != batt_m_codegen_EmitResult_tag_Ok) {
+        batt_m_util__diag_Diag d = _batt_m_6.data.Err;
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
+        return INT64_C(1);
+    }
+    batt_text plat_hdr = _batt_m_6.data.Ok;
+    batt_fs_IoStatus _batt_m_7 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, out_dir, plat_hdr_name), plat_hdr);
+    if (_batt_m_7 != batt_fs_IoStatus_Ok) {
         batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write platform header"));
         return INT64_C(1);
     }
     {
-        batt_slice_m_batt_lang__checker_ModuleInfo _batt_it_7 = prog.modules;
-        for (size_t _batt_i_7 = 0; _batt_i_7 < _batt_it_7->len; _batt_i_7++) {
-            int64_t mi = (int64_t)_batt_i_7;
-            batt_m_batt_lang__checker_ModuleInfo pm = _batt_it_7->ptr[_batt_i_7];
-            batt_m_batt_lang__loader_Home _batt_m_8 = pm.mod_ast.home;
-            if (_batt_m_8.tag != batt_m_batt_lang__loader_Home_tag_Own) {
+        batt_slice_m_batt_lang__checker_ModuleInfo _batt_it_8 = prog.modules;
+        for (size_t _batt_i_8 = 0; _batt_i_8 < _batt_it_8->len; _batt_i_8++) {
+            int64_t mi = (int64_t)_batt_i_8;
+            batt_m_batt_lang__checker_ModuleInfo pm = _batt_it_8->ptr[_batt_i_8];
+            batt_m_batt_lang__loader_Home _batt_m_9 = pm.mod_ast.home;
+            if (_batt_m_9.tag != batt_m_batt_lang__loader_Home_tag_Own) {
                 continue;
             }
             batt_text mod_h_file = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("mod_"), pm.name, BATT_TEXT(".h") }, 3);
-            batt_text mod_h = _batt_call_fn_batt_m_codegen_emit_module_header(arena, prog, plat_hdr_name, mi, false, __FILE__, __LINE__);
-            batt_fs_IoStatus _batt_m_9 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, out_dir, mod_h_file), mod_h);
-            if (_batt_m_9 != batt_fs_IoStatus_Ok) {
+            batt_m_codegen_EmitResult _batt_m_10 = _batt_call_fn_batt_m_codegen_emit_module_header(arena, prog, plat_hdr_name, mi, false, __FILE__, __LINE__);
+            if (_batt_m_10.tag != batt_m_codegen_EmitResult_tag_Ok) {
+                batt_m_util__diag_Diag d = _batt_m_10.data.Err;
+                batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
+                return INT64_C(1);
+            }
+            batt_text mod_h = _batt_m_10.data.Ok;
+            batt_fs_IoStatus _batt_m_11 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, out_dir, mod_h_file), mod_h);
+            if (_batt_m_11 != batt_fs_IoStatus_Ok) {
                 batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated module header"));
                 return INT64_C(1);
             }
             batt_text mod_c_file = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("mod_"), pm.name, BATT_TEXT(".c") }, 3);
-            batt_text mod_c = _batt_call_fn_batt_m_codegen_emit_module_source(arena, prog, plat_hdr_name, mi, false, __FILE__, __LINE__);
-            batt_fs_IoStatus _batt_m_10 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, out_dir, mod_c_file), mod_c);
-            if (_batt_m_10 != batt_fs_IoStatus_Ok) {
+            batt_m_codegen_EmitResult _batt_m_12 = _batt_call_fn_batt_m_codegen_emit_module_source(arena, prog, plat_hdr_name, mi, false, __FILE__, __LINE__);
+            if (_batt_m_12.tag != batt_m_codegen_EmitResult_tag_Ok) {
+                batt_m_util__diag_Diag d = _batt_m_12.data.Err;
+                batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
+                return INT64_C(1);
+            }
+            batt_text mod_c = _batt_m_12.data.Ok;
+            batt_fs_IoStatus _batt_m_13 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, out_dir, mod_c_file), mod_c);
+            if (_batt_m_13 != batt_fs_IoStatus_Ok) {
                 batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated module C file"));
                 return INT64_C(1);
             }
         }
     }
-    batt_text main_c = batt_m_codegen_emit_main_source(arena, prog, plat_hdr_name, false);
-    batt_fs_IoStatus _batt_m_11 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, out_dir, BATT_TEXT("main.c")), main_c);
-    if (_batt_m_11 != batt_fs_IoStatus_Ok) {
+    batt_m_codegen_EmitResult _batt_m_14 = batt_m_codegen_emit_main_source(arena, prog, plat_hdr_name, false);
+    if (_batt_m_14.tag != batt_m_codegen_EmitResult_tag_Ok) {
+        batt_m_util__diag_Diag d = _batt_m_14.data.Err;
+        batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
+        return INT64_C(1);
+    }
+    batt_text main_c = _batt_m_14.data.Ok;
+    batt_fs_IoStatus _batt_m_15 = batt_fs_Fs_write_file(arena, fs, batt_m_util__strbuf_path_join(arena, out_dir, BATT_TEXT("main.c")), main_c);
+    if (_batt_m_15 != batt_fs_IoStatus_Ok) {
         batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to write generated main.c"));
         return INT64_C(1);
     }

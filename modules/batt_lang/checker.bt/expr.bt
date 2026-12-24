@@ -10,18 +10,33 @@ struct ExprRes {
     write_depth: i64,
     is_opt: bool,
     av: AEntry[], // use analysis (flow.bt); empty outside the analysis pass
+    ir: i64, // the expression in ir_exprs, -1 if it has no form in the IR or is not recorded
 }
 
 fn empty_expr_res() -> ExprRes {
-    return ExprRes { typ: void_type(), is_mut: false, depth: 0, write_depth: 0, is_opt: false, av: no_av() }
+    return ExprRes { typ: void_type(), is_mut: false, depth: 0, write_depth: 0, is_opt: false, av: no_av(), ir: -1 }
 }
 
 fn expr_res(typ: Type, is_mut: bool, depth: i64) -> ExprRes {
-    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: depth, is_opt: false, av: no_av() }
+    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: depth, is_opt: false, av: no_av(), ir: -1 }
 }
 
 fn expr_res_wd(typ: Type, is_mut: bool, depth: i64, write_depth: i64) -> ExprRes {
-    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: write_depth, is_opt: false, av: no_av() }
+    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: write_depth, is_opt: false, av: no_av(), ir: -1 }
+}
+
+fn i64_in(xs: i64[], v: i64) -> bool {
+    for x in xs {
+        if x == v { return true }
+    }
+    return false
+}
+
+// Records an expression of the body being checked, and returns its index.
+fn Checker.#add_ir(pos: diag.Pos, typ: Type, node: IrNode) -> i64 {
+    if !self->ir_on { return -1 }
+    self->ir_exprs->#push(IrExpr { pos: pos, typ: typ, node: node })
+    return self->ir_exprs->len() - 1
 }
 
 // Whether expr is a place that is read through instead of copied: an arena-backed
@@ -291,7 +306,7 @@ fn Checker.#or_result(pos: diag.Pos, lr: ExprRes, rr: ExprRes) -> ExprRes {
             wd = rr.write_depth
         }
     }
-    return ExprRes { typ: res_t, is_mut: false, depth: d, write_depth: wd, is_opt: rr.is_opt, av: no_av() }
+    return ExprRes { typ: res_t, is_mut: false, depth: d, write_depth: wd, is_opt: rr.is_opt, av: no_av(), ir: -1 }
 }
 
 fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_opt: bool) -> ExprRes {
@@ -332,7 +347,9 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
         }
         ast.Expr.SelfExpr(pos) => {
             if self->allow_self {
-                return expr_res(self->self_type, false, 0)
+                let mut r: ExprRes = expr_res(self->self_type, false, 0)
+                r.ir = self->#add_ir(pos, r.typ, IrNode.SelfValue)
+                return r
             }
             if self->has_method_self {
                 return expr_res(self->cur_method_self, false, 0)
@@ -1153,7 +1170,8 @@ fn has_equality(nt: NamedType) -> bool {
 }
 
 // 'fid' is the called function, -1 when it is not known (a function value).
-fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) {
+// Returns the arguments in ir_exprs, while the IR is recorded.
+fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) -> i64[] {
     let self_call: bool = self->an_is_self_call(fid)
     if call.has_semi != sig.has_semi {
         if sig.has_semi {
@@ -1161,70 +1179,73 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) {
         } else {
             self->#fail(call.pos, "unexpected ';' in pure call")
         }
-        return
+        return new []
     }
     if call.effect_args.len() != sig.effect_params.len() {
         self->#fail(call.pos, "wrong number of effect arguments")
-        return
+        return new []
     }
     if call.pure_args.len() != sig.pure_params.len() {
         self->#fail(call.pos, "wrong number of arguments")
-        return
+        return new []
     }
     for i, arg in call.effect_args {
         let pt: Type = sig.effect_params[i]
         let needs_hash: bool = type_contains_mut_ref(self->types[0:self->type_cnt], pt)
         if needs_hash && !arg.mutate {
             self->#fail(arg.pos, "mutable effect argument requires '#' at call site")
-            return
+            return new []
         }
         if !needs_hash && arg.mutate {
             self->#fail(arg.pos, "effect argument cannot use '#' for non-mutable parameter")
-            return
+            return new []
         }
         let r: ExprRes = self->#check_expr_expected(arg.expr, true, pt)
-        if self->has_err { return }
+        if self->has_err { return new [] }
         if !type_compatible(self->types[0:self->type_cnt], r.typ, pt) {
             self->#fail(arg.pos, "effect argument type mismatch")
-            return
+            return new []
         }
         self->#mark_eff_used(arg.expr)
     }
+    let mut args: mut i64[] = new []
+    if self->ir_on { args = new [; call.pure_args.len()] }
     for j, arg in call.pure_args {
         let pt: Type = sig.pure_params[j]
         let needs_hash: bool = sig.pure_hash[j]
         if self->in_contract && arg.mutate {
             self->#fail(arg.pos, "a call passing '#' is not allowed inside a contract")
-            return
+            return new []
         }
         if needs_hash && !arg.mutate {
             self->#fail(arg.pos, "argument for a parameter declared with '#' requires '#' at call site")
-            return
+            return new []
         }
         if !needs_hash && arg.mutate && sig.hash_dropped[j] && !self->in_generic_module() {
             self->#fail(arg.pos, "argument cannot use '#': the parameter is declared with '#', but '#' is dropped here because its type #{type_str(self->types[0:self->type_cnt], sig.pure_params[j])} holds no mutable reference (write it without '#')")
-            return
+            return new []
         }
         if !needs_hash && arg.mutate && !sig.hash_dropped[j] {
             self->#fail(arg.pos, "argument cannot use '#': the parameter is not declared with '#'")
-            return
+            return new []
         }
         if !needs_hash && !arg.mutate && self->is_place_expr(arg.expr) && !pt.is_ptr && !pt.is_slice {
             // Direct pass from an unmarked place to an unmarked parameter: the callee
             // also sees it as unmarked, so the value is not extracted.
             let pr: ExprRes = self->#check_arena_place(arg.expr)
-            if self->has_err { return }
+            if self->has_err { return new [] }
             if !type_compatible(self->types[0:self->type_cnt], pr.typ, pt) {
                 self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types[0:self->type_cnt], pr.typ)}, want #{type_str(self->types[0:self->type_cnt], pt)}")
-                return
+                return new []
             }
+            if self->ir_on { args.#push(pr.ir) }
             continue
         }
         let r: ExprRes = self->#check_expr_expected(arg.expr, true, pt)
-        if self->has_err { return }
+        if self->has_err { return new [] }
         if !type_compatible(self->types[0:self->type_cnt], r.typ, pt) {
             self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types[0:self->type_cnt], r.typ)}, want #{type_str(self->types[0:self->type_cnt], pt)}")
-            return
+            return new []
         }
         if self->an_on && arg.mutate {
             // Where '#' is dropped (pt holds no mutable reference), nothing is used.
@@ -1237,9 +1258,11 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) {
         }
         if self->judges_arena() && self->arena_depth > 0 && needs_hash && r.write_depth < self->arena_depth && type_contains_arena_ref(self->types[0:self->type_cnt], value_type(pt.type_id)) {
             self->#fail(arg.pos, "cannot pass outer mutable argument containing references into a call inside an 'arena fn'")
-            return
+            return new []
         }
+        if self->ir_on { args.#push(r.ir) }
     }
+    return args
 }
 
 fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> ExprRes
@@ -1299,7 +1322,7 @@ fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee
         self->#fail(callee_pos, "effectful function cannot be called inside a contract")
         return empty_expr_res()
     }
-    self->#check_call_args(call, sig, -1)
+    let _ = self->#check_call_args(call, sig, -1)
     if self->has_err { return empty_expr_res() }
     if !sig.has_return {
         return empty_expr_res()
@@ -1308,7 +1331,35 @@ fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee
     if type_contains_arena_ref(self->types[0:self->type_cnt], sig.return_type) {
         d = self->arena_depth
     }
-    return ExprRes { typ: sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: sig.can_be_none, av: no_av() }
+    return ExprRes { typ: sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: sig.can_be_none, av: no_av(), ir: -1 }
+}
+
+// A call of the function 'fid', which the name at 'pos' stands for
+fn Checker.#check_direct_call(call: ast.CallExpr, pos: diag.Pos, fid: i64) -> ExprRes
+    requires fid >= 0 && fid < self->func_cnt
+{
+    let fi: FuncInfo = self->funcs[fid]
+    if self->in_contract && fi.sig.has_semi {
+        self->#fail(pos, "effectful function cannot be called inside a contract")
+        return empty_expr_res()
+    }
+    let args: i64[] = self->#check_call_args(call, fi.sig, fid)
+    if self->has_err { return empty_expr_res() }
+    self->#check_func_usable(pos, fid)
+    if self->has_err { return empty_expr_res() }
+    self->#record_test_call_edge(fid)
+    if !fi.sig.has_return {
+        return empty_expr_res()
+    }
+    let mut d: i64 = 0
+    if type_contains_arena_ref(self->types[0:self->type_cnt], fi.sig.return_type) {
+        d = self->arena_depth
+    }
+    let mut ir: i64 = -1
+    if self->ir_on && !fi.sig.can_be_none && !i64_in(args, -1) {
+        ir = self->#add_ir(call.pos, fi.sig.return_type, IrNode.DirectCall(IrCall { func_id: fid, args: args }))
+    }
+    return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: fi.sig.can_be_none, av: no_av(), ir: ir }
 }
 
 fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
@@ -1321,24 +1372,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 self->#fail(id.pos, "undefined function '#{id.name}'")
                 return empty_expr_res()
             }
-            let fi: FuncInfo = self->funcs[fid]
-            if self->in_contract && fi.sig.has_semi {
-                self->#fail(id.pos, "effectful function cannot be called inside a contract")
-                return empty_expr_res()
-            }
-            self->#check_call_args(call, fi.sig, fid)
-            if self->has_err { return empty_expr_res() }
-            self->#check_func_usable(id.pos, fid)
-            if self->has_err { return empty_expr_res() }
-            self->#record_test_call_edge(fid)
-            if !fi.sig.has_return {
-                return empty_expr_res()
-            }
-            let mut d: i64 = 0
-            if type_contains_arena_ref(self->types[0:self->type_cnt], fi.sig.return_type) {
-                d = self->arena_depth
-            }
-            return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: fi.sig.can_be_none, av: no_av() }
+            return self->#check_direct_call(call, id.pos, fid)
         }
         ast.Expr.Selector(sel) => {
             // 1. Module function call: mod.fn(...) or Enum.Variant(...) or mod.Enum.Variant(...)
@@ -1355,24 +1389,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                                     self->#fail(sel.pos, "module '#{self->modules[mi].name}' has no public function '#{sel.name}'")
                                     return empty_expr_res()
                                 }
-                                let fi: FuncInfo = self->funcs[fid]
-                                if self->in_contract && fi.sig.has_semi {
-                                    self->#fail(sel.pos, "effectful function cannot be called inside a contract")
-                                    return empty_expr_res()
-                                }
-                                self->#check_call_args(call, fi.sig, fid)
-                                if self->has_err { return empty_expr_res() }
-                                self->#check_func_usable(sel.pos, fid)
-                                if self->has_err { return empty_expr_res() }
-                                self->#record_test_call_edge(fid)
-                                if !fi.sig.has_return {
-                                    return empty_expr_res()
-                                }
-                                let mut d: i64 = 0
-                                if type_contains_arena_ref(self->types[0:self->type_cnt], fi.sig.return_type) {
-                                    d = self->arena_depth
-                                }
-                                return ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: fi.sig.can_be_none, av: no_av() }
+                                return self->#check_direct_call(call, sel.pos, fid)
                             }
                             let mut tid: i64 = self->find_local_declared_type(id.name) or -1
                             if tid < 0 && self->cur_allow_platform {
@@ -1504,7 +1521,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         d = recv.depth
                         wd = recv.write_depth
                     }
-                    return ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: wd, is_opt: true, av: no_av() }
+                    return ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: wd, is_opt: true, av: no_av(), ir: -1 }
                 }
                 if sel.name.eq("to_text") && !sel.mutate && self->types[underlying_id(self->types[0:self->type_cnt], recv.typ.type_id)].kind == TypeKind.U8 {
                     if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
@@ -1629,7 +1646,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             if self->an_on && sel.mutate && !sel.effect_op {
                 self->#an_pass(av_all(self->#an_eval(sel.x)), self->an_is_self_call(op.func_id), self->an_self_origin)
             }
-            self->#check_call_args(call, op.sig, op.func_id)
+            let _ = self->#check_call_args(call, op.sig, op.func_id)
             if self->has_err { return empty_expr_res() }
             if op.func_id >= 0 {
                 self->#check_func_usable(sel.pos, op.func_id)
@@ -1646,7 +1663,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             if type_contains_arena_ref(self->types[0:self->type_cnt], op.sig.return_type) {
                 d = self->arena_depth
             }
-            return ExprRes { typ: op.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: op.sig.can_be_none, av: no_av() }
+            return ExprRes { typ: op.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: op.sig.can_be_none, av: no_av(), ir: -1 }
         }
         _ => {
             let cr: ExprRes = self->#check_expr(call.callee)

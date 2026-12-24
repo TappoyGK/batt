@@ -2,6 +2,7 @@ use ast
 use util.diag
 use loader
 use util.chunk_chain(T = i64) as i64_list
+use util.chunk_chain(T = IrExpr) as ir_list
 use util.chunk_chain(T = ast.RefinedTypeDecl) as rtype_list
 use util.chunk_chain(T = ast.FnShapeDecl) as fnshape_list
 use util.chunk_chain(T = ast.StructDecl) as struct_list
@@ -716,7 +717,12 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
         self->allow_result = false
         self->self_type = value_type(self->types[tid].base_id)
 
+        self->ir_on = true
+        self->ir_exprs = new ir_list.make()
+
         let er: ExprRes = self->#check_operand(d.cond, true, bool_t)
+
+        self->ir_on = false
 
         self->in_contract = false
         self->allow_self = false
@@ -727,6 +733,11 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
         if !type_equal(type_underlying(self->types[0:self->type_cnt], er.typ), bool_t) {
             self->#fail(d.pos, "where predicate for '#{d.name}' must be bool, got #{type_str(self->types[0:self->type_cnt], er.typ)}")
             return
+        }
+        if er.ir >= 0 {
+            self->predicates[tid] = Predicate.Typed(IrBody { exprs: self->ir_exprs->to_slice(), root: er.ir })
+        } else {
+            self->predicates[tid] = Predicate.FromAst
         }
     }
 }
