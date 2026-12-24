@@ -319,7 +319,7 @@
 | `match`・呼び出し文・`return` | 戻り値のある関数の本体は終了文で終わらなければならない | できない | 5 | `combo:rules:no_return_at_end`<br>`combo:rules:no_return_in_else`<br>`combo:rules:no_return_after_if`<br>`combo:rules:no_return_in_arm`<br>`combo:rules:no_return_after_while` |
 | ファイルの種類 | 純粋ファイル: `platform` 節を記述できない | できない | 2 | parser.test.bt `parser: file kind, platform, header, effect, and syntax errors` |
 | ファイルの種類 | 純粋ファイル: プラットフォーム・エフェクトの型を一切参照できない | できない | 1 | `combo:rules:platform_type_in_pure_module` |
-| ファイルの種類 | 純粋ファイル: `use` できるのは純粋モジュールのみである | できない | 2 | `combo:rules:platform_module_in_pure_{header,source}` (#125) |
+| ファイルの種類 | 純粋ファイル: `use` できるのは純粋モジュールのみである | できない | 2 | `combo:rules:platform_module_in_pure_{header,source}` |
 | ファイルの種類 | プラットフォーム対応ファイル: `platform <name>` 節が必須であり… | できない | 2 | `combo:rules:entry_without_platform`<br>parser.test.bt `parser: file kind, platform, header, effect, and syntax errors` |
 | ファイルの種類 | アプリのエントリポイントは `.p.bt` でなければならない | できない | 1 | tests/e2e `the entry file is a .p.bt file` |
 | ファイルの種類 | エフェクト定義ファイル: `effect`・補助型・操作・`extern C` | できる | 7 | `combo:file_kinds:*:effect`<br>tests/e2e `emit effect package header (extern C)` |

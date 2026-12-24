@@ -264,7 +264,7 @@ impl fn resolve_use_canon(mods: Module[], owner_pkg: text, owner_uses: ast.UseDe
     return none
 }
 
-fn load_use(#st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifest, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], u: ast.UseDecl) {
+fn load_use(#st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manifest, owner_uses: ast.UseDecl[], owner_binds: TypeParamBind[], owner_pure: bool, u: ast.UseDecl) {
     if st->has_err {
         return
     }
@@ -306,6 +306,11 @@ fn load_use(#st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manife
     }
     if !hf.platform_name.is_empty() && !hf.platform_name.eq(st->platform_name) {
         st->#fail(hf.platform_pos, "module '#{u.name}' declares platform '#{hf.platform_name}', expected '#{st->platform_name}'")
+        return
+    }
+
+    if owner_pure && !hf.platform_name.is_empty() {
+        st->#fail(u.pos, "pure file cannot use platform module '#{u.name}'")
         return
     }
 
@@ -355,7 +360,7 @@ fn load_use(#st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manife
                 for ou in owner_uses {
                     if ou.alias.eq(ua.typ.module_name) {
                         found_u = true
-                        load_use(#st, owner_pkg_key, owner_m, owner_uses, owner_binds, ou)
+                        load_use(#st, owner_pkg_key, owner_m, owner_uses, owner_binds, owner_pure, ou)
                         if st->has_err { return }
                         break
                     }
@@ -427,7 +432,7 @@ fn load_use(#st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manife
 
     st->visiting.#push(canon)
     for hu in hf.uses {
-        load_use(#st, target_pkg_key, target_m, hf.uses, binds, hu)
+        load_use(#st, target_pkg_key, target_m, hf.uses, binds, hf.platform_name.is_empty(), hu)
         if st->has_err {
             return
         }
@@ -435,7 +440,7 @@ fn load_use(#st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manife
     let file_slice: ast.SourceFile[] = files.slice()
     for sf in file_slice {
         for su in sf.uses {
-            load_use(#st, target_pkg_key, target_m, sf.uses, binds, su)
+            load_use(#st, target_pkg_key, target_m, sf.uses, binds, sf.platform_name.is_empty(), su)
             if st->has_err {
                 return
             }
@@ -465,7 +470,7 @@ impl fn load(main_sf: ast.SourceFile, graph: manifest.PackageGraph*, sources: Mo
     let st: mut LoaderState* = new make_loader(plat_name, graph, sources)
     let empty_binds: TypeParamBind[] = new []
     for u in main_sf.uses {
-        load_use(#st, "", root_m, main_sf.uses, empty_binds, u)
+        load_use(#st, "", root_m, main_sf.uses, empty_binds, false, u)
         if st->has_err {
             return LoadResult.Err(st->err)
         }
@@ -581,14 +586,14 @@ fn load_check_instance(#st: mut LoaderState*, m: Module, binds: TypeParamBind[],
     }
     st->visiting.#push(canon)
     for hu in m.header.uses {
-        load_use(#st, m.pkg_name, target_m, m.header.uses, binds, hu)
+        load_use(#st, m.pkg_name, target_m, m.header.uses, binds, m.header.platform_name.is_empty(), hu)
         if st->has_err {
             return
         }
     }
     for sf in m.files {
         for su in sf.uses {
-            load_use(#st, m.pkg_name, target_m, sf.uses, binds, su)
+            load_use(#st, m.pkg_name, target_m, sf.uses, binds, sf.platform_name.is_empty(), su)
             if st->has_err {
                 return
             }
