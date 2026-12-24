@@ -2580,6 +2580,7 @@ static void batt_m_batt_lang__checker_Checker_check_module(batt_arena *arena, ba
     if (self->has_err) {
         return;
     }
+    self->cur_allow_platform = !batt_text_is_empty(hf.platform_name);
     self->cur_in_header = true;
     batt_m_batt_lang__checker_Checker_resolve_fn_shapes(arena, self, hf.fn_shapes, false);
     self->cur_in_header = false;

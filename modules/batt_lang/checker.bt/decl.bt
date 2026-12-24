@@ -1218,6 +1218,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     if self->has_err { return }
     self->#set_uses(hf.uses)
     if self->has_err { return }
+    self->cur_allow_platform = !hf.platform_name.is_empty()
     self->cur_in_header = true
     self->#resolve_fn_shapes(hf.fn_shapes, false)
     self->cur_in_header = false
