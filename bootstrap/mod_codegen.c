@@ -201,6 +201,8 @@ static batt_text batt_m_codegen_Emitter_register_embed_bytes_helper(batt_arena *
 static void batt_m_codegen_Emitter_emit_embed_helpers(batt_arena *arena, const batt_m_codegen_Emitter *self, batt_m_util__strbuf_StrBuf *b);
 static batt_text batt_m_codegen_Emitter_register_new_helper(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_batt_lang__checker_Type t);
 static bool batt_m_codegen_Emitter_is_external_opaque_ptr(batt_arena *arena, const batt_m_codegen_Emitter *self, batt_m_batt_lang__checker_Type t);
+static bool batt_m_codegen_Emitter_is_external_sealed(batt_arena *arena, const batt_m_codegen_Emitter *self, batt_m_batt_lang__checker_NamedType nt);
+static bool batt_m_codegen_Emitter_is_own_type(batt_arena *arena, const batt_m_codegen_Emitter *self, batt_m_batt_lang__checker_NamedType nt);
 static batt_m_codegen_KeepKind batt_m_codegen_Emitter_keep_kind(batt_arena *arena, const batt_m_codegen_Emitter *self, batt_m_batt_lang__checker_Type t);
 static bool batt_m_codegen_Emitter_is_keep_plain(batt_arena *arena, const batt_m_codegen_Emitter *self, batt_m_batt_lang__checker_Type t);
 static void batt_m_codegen_Emitter_ensure_keep_helper(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_batt_lang__checker_Type t);
@@ -1686,15 +1688,16 @@ static bool batt_m_codegen_Emitter_is_external_opaque_ptr(batt_arena *arena, con
     if (!t.is_ptr || (t.type_id < INT64_C(0))) {
         return false;
     }
-    int64_t u = _batt_call_fn_batt_m_codegen_fn_underlying_tid(arena, (&self->prog)->types, t.type_id, __FILE__, __LINE__);
-    batt_m_batt_lang__checker_NamedType nt = _batt_slice_get_m_batt_lang__checker_NamedType((&self->prog)->types, u, __FILE__, __LINE__);
-    if (!nt.is_opaque) {
-        return false;
-    }
-    if (self->cur_mod_idx < INT64_C(0)) {
-        return true;
-    }
-    return !batt_text_eq(*(&_batt_slice_ptr_m_batt_lang__checker_ModuleInfo((&self->prog)->modules, self->cur_mod_idx, __FILE__, __LINE__)->name), nt.module_name);
+    batt_m_batt_lang__checker_NamedType nt = _batt_slice_get_m_batt_lang__checker_NamedType((&self->prog)->types, _batt_call_fn_batt_m_codegen_fn_underlying_tid(arena, (&self->prog)->types, t.type_id, __FILE__, __LINE__), __FILE__, __LINE__);
+    return (nt.is_opaque && !batt_m_codegen_Emitter_is_own_type(arena, self, nt));
+}
+
+static bool batt_m_codegen_Emitter_is_external_sealed(batt_arena *arena, const batt_m_codegen_Emitter *self, batt_m_batt_lang__checker_NamedType nt) {
+    return (nt.is_sealed && !batt_m_codegen_Emitter_is_own_type(arena, self, nt));
+}
+
+static bool batt_m_codegen_Emitter_is_own_type(batt_arena *, const batt_m_codegen_Emitter *self, batt_m_batt_lang__checker_NamedType nt) {
+    return ((self->cur_mod_idx >= INT64_C(0)) && batt_text_eq(*(&_batt_slice_ptr_m_batt_lang__checker_ModuleInfo((&self->prog)->modules, self->cur_mod_idx, __FILE__, __LINE__)->name), nt.module_name));
 }
 
 static batt_m_codegen_KeepKind batt_m_codegen_Emitter_keep_kind(batt_arena *arena, const batt_m_codegen_Emitter *self, batt_m_batt_lang__checker_Type t) {
@@ -2415,6 +2418,9 @@ static void batt_m_codegen_Emitter_ensure_inspect_helper(batt_arena *arena, batt
     } else if (t.type_id >= INT64_C(0)) {
         int64_t u = _batt_call_fn_batt_m_codegen_fn_underlying_tid(arena, (&self->prog)->types, t.type_id, __FILE__, __LINE__);
         batt_m_batt_lang__checker_NamedType nt = _batt_slice_get_m_batt_lang__checker_NamedType((&self->prog)->types, u, __FILE__, __LINE__);
+        if (batt_m_codegen_Emitter_is_external_sealed(arena, self, nt)) {
+            return;
+        }
         if (nt.kind == batt_m_batt_lang__checker_TypeKind_Struct) {
             {
                 batt_slice_m_batt_lang__checker_FieldInfo _batt_it_2 = nt.fields;
@@ -2520,7 +2526,18 @@ static void batt_m_codegen_Emitter_emit_inspect_helpers(batt_arena *arena, const
             } else {
                 int64_t u = _batt_call_fn_batt_m_codegen_fn_underlying_tid(arena, (&self->prog)->types, t.type_id, __FILE__, __LINE__);
                 batt_m_batt_lang__checker_NamedType nt = _batt_slice_get_m_batt_lang__checker_NamedType((&self->prog)->types, u, __FILE__, __LINE__);
-                if (nt.kind == batt_m_batt_lang__checker_TypeKind_Bool) {
+                if (batt_m_codegen_Emitter_is_external_sealed(arena, self, nt)) {
+                    batt_m_util__strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){
+                        BATT_TEXT("static batt_text _batt_inspect_"),
+                        h.key,
+                        BATT_TEXT("(batt_arena *, "),
+                        ct,
+                        BATT_TEXT(
+                            ") {\n"
+                            "    return BATT_TEXT(\"<sealed>\");"
+                        ),
+                    }, 5));
+                } else if (nt.kind == batt_m_batt_lang__checker_TypeKind_Bool) {
                     batt_m_util__strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){
                         BATT_TEXT("static batt_text _batt_inspect_"),
                         h.key,
