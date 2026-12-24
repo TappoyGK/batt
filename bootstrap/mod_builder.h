@@ -50,7 +50,6 @@ static inline batt_m_builder_ParseBuildOptsResult _batt_call_fn_batt_m_builder_p
 #else
 static inline batt_m_builder_ParseBuildOptsResult _batt_call_fn_batt_m_builder_parse_build_opts(batt_arena *arena, batt_cli_Cli *cli, int64_t start_idx, int64_t argc, bool allow_output, const char *_batt_file, int _batt_line) {
     _BATT_CONTRACT_AT(((start_idx >= INT64_C(0)) && (start_idx <= argc)), "requires failed: parse_build_opts", _batt_file, _batt_line);
-    _BATT_CONTRACT_AT(((start_idx >= INT64_C(0)) && (start_idx <= argc)), "requires failed: parse_build_opts", _batt_file, _batt_line);
     return batt_m_builder_parse_build_opts(arena, cli, start_idx, argc, allow_output);
 }
 #endif

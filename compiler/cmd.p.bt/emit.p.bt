@@ -152,9 +152,7 @@ fn emit_loaded_app(cli: cli.Cli, fs: fs.Fs; app: project.LoadedApp, out_dir: tex
     return 0
 }
 
-impl arena fn emit(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64
-    requires argc >= 1
-{
+impl arena fn emit(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64 {
     let mut out_path: text = ""
     let mut target: text = ""
     let mut i: i64 = 1

@@ -26,9 +26,7 @@ fn parse_pos_i64(s: text) -> i64
     return v
 }
 
-impl fn parse_build_opts(cli: cli.Cli; start_idx: i64, argc: i64, allow_output: bool) -> ParseBuildOptsResult
-    requires start_idx >= 0 && start_idx <= argc
-{
+impl fn parse_build_opts(cli: cli.Cli; start_idx: i64, argc: i64, allow_output: bool) -> ParseBuildOptsResult {
     let mut rargs: text_list.List = text_list.make()
     let mut target: text = ""
     let mut output: text = ""

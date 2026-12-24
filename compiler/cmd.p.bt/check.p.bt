@@ -4,9 +4,7 @@ use batt_lang.manifest
 use batt_lang.checker
 use project
 
-impl arena fn check(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64
-    requires argc >= 1
-{
+impl arena fn check(cli: cli.Cli, fs: fs.Fs; argc: i64) -> i64 {
     let mut target: text = "."
     if argc >= 2 {
         target = cli~>arg(1)

@@ -677,9 +677,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
             requires b > 0
         ''')
     ctx->#write_file(cli, fs; sb.path_join(ut_iso, "math.bt"), '''
-        impl fn div_pos(a: i64, b: i64) -> i64
-            requires b > 0
-        {
+        impl fn div_pos(a: i64, b: i64) -> i64 {
             return a / b
         }
         ''')

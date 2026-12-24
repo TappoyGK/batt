@@ -1,7 +1,4 @@
-impl arena fn first_two(n: i64) -> i64[]
-    requires n >= 2
-    ensures result.len() == 2 && result.cap() == 2
-{
+impl arena fn first_two(n: i64) -> i64[] {
     let big: mut i64[] = new [7; n]
     return big[0:2]
 }

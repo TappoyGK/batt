@@ -148,6 +148,32 @@ fn add_function_values(repo: cases.Repo, #out: mut case_list.List*) {
     out->#push(cases.prints_or_traps("combo:contracts:function_value:requires:many_files", with_files(repo.program(decls, cases.fill(run, "$F", "f")), new [m, m_impl, k, k_impl]), "5", "requires failed: ok"))
 }
 
+// "対応する定義…に書くと、宣言と同じ条件であってもコンパイル時エラーである"
+fn add_on_definitions(repo: cases.Repo, #out: mut case_list.List*) {
+    for clause in new ["requires n > 0", "ensures result > 0"] {
+        let kind: text = clause[0:clause.index_of(" ") or 0]
+        let error: text = "'#{kind}' cannot be written on the 'impl' side: write it"
+        for def in new ["impl fn f(n: i64) -> i64", "impl arena fn f(n: i64) -> i64", "impl fn X.f(n: i64) -> i64"] {
+            let mut label: text = "function"
+            if def.contains("arena") { label = "arena" } else if def.contains("X.") { label = "method" }
+            let decl: text = "fn #{def[(def.index_of("fn ") or 0) + 3:]}"
+            for in_header in new ["", "    #{clause}\n"] {
+                let mut also: text = "only_there"
+                if !in_header.is_empty() { also = "in_header_too" }
+                let header: cases.File = cases.File { path: "m.h.bt", content: "struct X { n: i64 }\n#{decl}\n#{in_header}" }
+                let source: cases.File = cases.File { path: "m.bt", content: "#{def}\n    #{clause}\n{\n    return n\n}\n" }
+                out->#push(cases.rejected("combo:contracts:on_definition:#{label}:#{kind}:#{also}", with_files(repo.program("use m\n", "return \"\""), new [header, source]), "m.bt:2:5: #{error} in the header, on the declaration of 'f'"))
+            }
+        }
+        for def in new ["impl fn", "impl arena fn"] {
+            let mut label: text = "entry"
+            if def.contains("arena") { label = "arena_entry" }
+            let main: text = "platform sys\n#{def} app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64\n    #{cases.fill(clause, "n > 0", "true")}\n{\n    return 1\n}\n"
+            out->#push(cases.rejected("combo:contracts:on_definition:#{label}:#{kind}", repo.app(new [cases.File { path: "main.p.bt", content: main }]), "main.p.bt:3:5: #{error} on 'entry fn app_main' of the platform"))
+        }
+    }
+}
+
 fn with_files(files: cases.File[], more: cases.File[]) -> cases.File[] {
     let all: mut cases.File[] = new [; files.len() + more.len()]
     for f in files { all.#push(f) }
@@ -165,4 +191,5 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
         }
     }
     add_function_values(repo, #out)
+    add_on_definitions(repo, #out)
 }
