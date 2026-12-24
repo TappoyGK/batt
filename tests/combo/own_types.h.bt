@@ -1,0 +1,6 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+// Type arguments that are types of the file or module 'use' is written in, wherever
+// they are declared: "型引数には…そのファイルで名前だけで使える型も書ける".
+fn add(repo: cases.Repo, #out: mut case_list.List*)

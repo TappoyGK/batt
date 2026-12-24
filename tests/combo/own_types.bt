@@ -1,0 +1,91 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+struct Kind {
+    label: text,
+    arg: text, // the type argument
+    decls: text, // after the 'use g(T = arg)' that needs them
+    value: text,
+    shown: text,
+}
+
+fn kinds() -> Kind[] {
+    let all: mut Kind[] = new [; 12]
+    all.#push(Kind { label: "struct", arg: "X", decls: "struct X { n: i64 }\n", value: "X { n: 5 }", shown: "X { n: 5 }" })
+    all.#push(Kind { label: "integer_enum", arg: "X", decls: "enum X { A = 1, B = 5 }\n", value: "X.B", shown: "X.B" })
+    all.#push(Kind { label: "enum", arg: "X", decls: "enum X { A(i64), B }\n", value: "X.A(5)", shown: "X.A(5)" })
+    all.#push(Kind { label: "refined", arg: "X", decls: "type X = i64 where self > 0\n", value: "5", shown: "5" })
+    all.#push(Kind { label: "refined_struct", arg: "X", decls: "type X = S where self.n > 0\nstruct S { n: i64 }\n", value: "S { n: 5 }", shown: "S { n: 5 }" })
+    all.#push(Kind { label: "fnshape", arg: "X", decls: "fnshape X(n: i64) -> i64\n", value: "fn(n: i64) -> i64 { return n }", shown: "<fn>" })
+    all.#push(Kind { label: "pointer", arg: "X*", decls: "struct X { n: i64 }\n", value: "new X { n: 5 }", shown: "X { n: 5 }" })
+    // The type and the instance made with it hold each other
+    all.#push(Kind { label: "holds_the_instance", arg: "X", decls: "struct X { n: i64, more: more.L }\n", value: "X { n: 5, more: more.empty() }", shown: "X { n: 5, more: L { items: [] } }" })
+    all.#push(Kind { label: "enum_holds_the_instance", arg: "X", decls: "enum X { A(more.L), B }\n", value: "X.A(more.empty())", shown: "X.A(L { items: [] })" })
+    all.#push(Kind { label: "through_another_type", arg: "X", decls: "struct X { y: Y }\nstruct Y { more: more.L }\n", value: "X { y: Y { more: more.empty() } }", shown: "X { y: Y { more: L { items: [] } } }" })
+    return all
+}
+
+fn file(path: text, content: text) -> cases.File {
+    return cases.File { path: path, content: content }
+}
+
+// A program whose main file prints 'expr'.
+fn main_file(uses: text, decls: text, expr: text) -> cases.File {
+    return file("main.p.bt", "platform sys\n#{uses}\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    cli~>println(#{expr})\n    return 0\n}\n#{decls}")
+}
+
+fn with(files: cases.File[], more: cases.File[]) -> cases.File[] {
+    let all: mut cases.File[] = new [; files.len() + more.len()]
+    for f in files {
+        all.#push(f)
+    }
+    for f in more {
+        all.#push(f)
+    }
+    return all
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+    // 'g' takes a type that can be in a slice, 'c' any value
+    let g: cases.File[] = new [file("g.h.bt", "param unmut T\nstruct L { items: T[] }\nfn empty() -> L\nfn of(xs: T[]) -> L\nfn L.at(i: i64) -> T\n    requires i < self->items.len()\nfn L.show() -> text\n    requires self->inspect().len() > 0\n"), file("g.bt", "impl fn empty() -> L { return L { items: new [] } }\nimpl fn of(xs: T[]) -> L { return L { items: xs } }\nimpl fn L.at(i: i64) -> T { return self->items[i] }\nimpl fn L.show() -> text { return self->inspect() }\n")]
+    let c: cases.File[] = new [file("c.h.bt", "param unmut T\nstruct C { v: T }\nfn of(x: T) -> C\nfn C.show() -> text\n"), file("c.bt", "impl fn of(x: T) -> C { return C { v: x } }\nimpl fn C.show() -> text { return self->inspect() }\n")]
+
+    for k in kinds() {
+        let mut uses: text = "use c(T = #{k.arg}) as own\n"
+        if k.decls.contains("more.L") {
+            uses = "#{uses}use g(T = #{k.arg}) as more\n"
+        }
+        let shown: text = "C { v: #{k.shown} }"
+        let base: cases.File[] = with(g, c)
+        out->#push(cases.prints("combo:own_types:#{k.label}:main", repo.app(with(base, new [main_file(uses, k.decls, "own.of(#{k.value}).show()")])), shown))
+        out->#push(cases.prints("combo:own_types:#{k.label}:source", repo.app(with(base, new [file("m.h.bt", "fn f() -> text\n"), file("m.bt", "#{uses}impl fn f() -> text { return own.of(#{k.value}).show() }\n#{k.decls}"), main_file("use m\n", "", "m.f()")])), shown))
+        // Another file uses the same instance
+        out->#push(cases.prints("combo:own_types:#{k.label}:header", repo.app(with(base, new [file("m.h.bt", "#{uses}fn f() -> own.C\n#{k.decls}"), file("m.bt", "#{uses}impl fn f() -> own.C { return own.of(#{k.value}) }\n"), main_file("use m\nuse c(T = m.#{k.arg}) as cells\n", "fn show(x: cells.C) -> text { return x.show() }\n", "show(m.f())")])), shown))
+    }
+
+    // Methods and contracts of the type, seen from the module that takes it
+    let k: cases.File[] = new [file("k.h.bt", "param unmut T\nstruct C { v: T }\ntype Good = C where self.v.ok()\nfn f(x: T) -> i64\n    requires x.ok()\n"), file("k.bt", "impl fn f(x: T) -> i64 {\n    let g: Good = C { v: x }\n    return g.v.get()\n}\n")]
+    let methods: text = "struct X { n: i64 }\nfn X.ok() -> bool\n    requires self->n < 9\n{ return self->n > 0 }\nfn X.get() -> i64 { return self->n }\n"
+    out->#push(cases.prints("combo:own_types:methods:main", repo.app(with(k, new [main_file("use k(T = X)\n", methods, "k.f(X { n: 5 }).to_text()")])), "5"))
+    out->#push(cases.prints("combo:own_types:methods:private_type", repo.app(with(k, new [file("m.h.bt", "fn f() -> text\n"), file("m.bt", "use k(T = X)\nimpl fn f() -> text { return k.f(X { n: 5 }).to_text() }\n#{methods}"), main_file("use m\n", "", "m.f()")])), "5"))
+    out->#push(cases.prints("combo:own_types:methods:public_type", repo.app(with(k, new [file("m.h.bt", "use k(T = X)\nstruct X { n: i64 }\nfn X.ok() -> bool\n    requires self->n < 9\nfn X.get() -> i64\nfn f() -> i64\n    ensures result == k.f(X { n: 5 })\n"), file("m.bt", "use k(T = X)\nimpl fn X.ok() -> bool { return self->n > 0 }\nimpl fn X.get() -> i64 { return self->n }\nimpl fn f() -> i64 { return k.f(X { n: 5 }) }\n"), main_file("use m\nuse k(T = m.X)\n", "", "(m.f() + k.f(m.X { n: 1 })).to_text()")])), "6"))
+    out->#push(cases.rejected("combo:own_types:methods:private_method", repo.app(with(k, new [file("m.h.bt", "struct X { n: i64 }\nfn f() -> i64\n"), file("m.bt", "use k(T = X)\nfn X.ok() -> bool { return true }\nfn X.get() -> i64 { return 1 }\nimpl fn f() -> i64 { return k.f(X { n: 5 }) }\n"), main_file("use m\n", "", "m.f().to_text()")])), "method is not public"))
+
+    // Only the module of a sealed or opaque type sees what is inside, also in one C file
+    out->#push(cases.prints("combo:own_types:hidden:sealed", repo.app(with(c, new [file("m.h.bt", "sealed struct X { n: i64 }\nfn f() -> text\n"), file("m.bt", "use c(T = X)\nstruct Own { c: c.C }\nimpl fn f() -> text { return \"\#{c.of(X { n: 5 }).show()} \#{Own { c: c.of(X { n: 5 }) }.inspect()}\" }\n"), main_file("use m\n", "", "m.f()")])), "C { v: <sealed> } Own { c: C { v: X { n: 5 } } }"))
+    out->#push(cases.prints("combo:own_types:hidden:opaque_pointer", repo.app(with(c, new [file("m.h.bt", "use c(T = X*)\nopaque struct X\nfn f() -> c.C\nfn X.get() -> i64\n"), file("m.bt", "use c(T = X*)\nimpl struct X { n: i64, more: c.C[] }\nimpl arena fn f() -> c.C { return c.of(new X { n: 5, more: new [] }) }\nimpl fn X.get() -> i64 { return self->n }\n"), main_file("use m\n", "", "\"\#{m.f().v->get()} \#{m.f().show()}\"")])), "5 C { v: <opaque> }"))
+    out->#push(cases.rejected("combo:own_types:hidden:opaque_value", repo.app(with(c, new [file("m.h.bt", "opaque struct X\nfn f() -> i64\n"), file("m.bt", "use c(T = X)\nimpl struct X { n: i64 }\nimpl fn f() -> i64 { return 1 }\n"), main_file("use m\n", "", "m.f().to_text()")])), "can only be used behind a pointer"))
+
+    // A module with type parameters that passes its own type on, which holds its parameter
+    let box: cases.File[] = new [file("box.h.bt", "param unmut T\nfn show(x: T) -> text\n"), file("box.bt", "use g(T = Entry) as entries\nstruct Entry { v: T, more: entries.L }\nimpl fn show(x: T) -> text { return entries.of(new [Entry { v: x, more: entries.empty() }]).show() }\n")]
+    out->#push(cases.prints("combo:own_types:nested:own_type", repo.app(with(with(g, box), new [main_file("use box(T = X)\n", "struct X { n: i64 }\n", "box.show(X { n: 5 })")])), "L { items: [Entry { v: X { n: 5 }, more: L { items: [] } }] }"))
+    out->#push(cases.prints("combo:own_types:nested:built_in_type", repo.app(with(with(g, box), new [main_file("use box(T = i64)\n", "", "box.show(5)")])), "L { items: [Entry { v: 5, more: L { items: [] } }] }"))
+    out->#push(cases.prints("combo:own_types:nested:instance_of_an_instance", repo.app(with(g, new [main_file("use g(T = X)\nuse g(T = g.L) as rows\n", "struct X { n: i64 }\n", "rows.of(new [g.of(new [X { n: 5 }])]).show()")])), "L { items: [L { items: [X { n: 5 }] }] }"))
+
+    // Mistakes
+    out->#push(cases.rejected("combo:own_types:mistake:private_type_in_header", repo.app(with(g, new [file("m.h.bt", "use g(T = X)\nfn f() -> i64\n"), file("m.bt", "struct X { n: i64 }\nimpl fn f() -> i64 { return 1 }\n"), main_file("use m\n", "", "m.f().to_text()")])), "m.h.bt:1:11: private type 'X' cannot be a type argument in the header"))
+    out->#push(cases.rejected("combo:own_types:mistake:private_type_of_another_module", repo.app(with(g, new [file("m.h.bt", "fn f() -> i64\n"), file("m.bt", "use g(T = X)\nstruct X { n: i64 }\nimpl fn f() -> i64 { return g.empty().items.len() }\n"), main_file("use m\nuse g(T = m.X)\n", "", "m.f().to_text()")])), "main.p.bt:3:11: module 'm' has no public type 'X'"))
+    out->#push(cases.rejected("combo:own_types:mistake:holds_itself", repo.app(with(c, new [main_file("use c(T = X)\n", "struct X { v: c.C }\n", "\"\"")])), "main.p.bt:8:1: cyclic value type definition involving 'X'"))
+    out->#push(cases.rejected("combo:own_types:mistake:module_uses_itself", repo.app(new [file("r.h.bt", "param T\nfn f() -> i64\n"), file("r.bt", "use r(T = X)\nstruct X { v: T }\nimpl fn f() -> i64 { return 1 }\n"), main_file("use r(T = i64)\n", "", "r.f().to_text()")]), "r.bt:1:1: cyclic module dependency involving 'r'"))
+    out->#push(cases.rejected("combo:own_types:mistake:mut_type", repo.app(with(c, new [main_file("use c(T = X)\n", "struct X { p: mut i64* }\n", "\"\"")])), "main.p.bt:2:7: type argument 'T = X' holds mutable references"))
+}

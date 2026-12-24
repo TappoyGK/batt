@@ -1597,11 +1597,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             let op: OpInfo = nt.ops[op_idx]
             if op.func_id >= 0 {
                 let mfi: FuncInfo = self->funcs[op.func_id]
-                let mut same_mod: bool = false
-                if self->cur_mod_idx >= 0 && self->modules[self->cur_mod_idx].name.eq(mfi.module_name) {
-                    same_mod = true
-                }
-                if !mfi.module_name.is_empty() && !same_mod && !mfi.is_public {
+                if !self->can_call_method(mfi) {
                     self->#fail(sel.pos, "method is not public")
                     return empty_expr_res()
                 }

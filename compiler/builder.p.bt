@@ -336,7 +336,8 @@ fn run_compile_jobs(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; queue: CompileQueu
     return 0
 }
 
-fn mark_mod_by_canon(prog: checker.CheckedProgram, raw_mods: loader.Module[], canon: text, #used: mut bool[])
+// Marks the headers that a file including the one of module 'canon' reads.
+fn mark_header(prog: checker.CheckedProgram, raw_mods: loader.Module[], canon: text, #used: mut bool[])
     requires used.len() == prog.modules.len()
 {
     if canon.is_empty() { return }
@@ -344,24 +345,78 @@ fn mark_mod_by_canon(prog: checker.CheckedProgram, raw_mods: loader.Module[], ca
         if m.name.eq(canon) {
             if !used[j] {
                 used[j] = true
-                for tb in m.mod_ast.type_binds {
-                    mark_mod_by_canon(prog, raw_mods, tb.target_mod, #used)
+                mark_header_uses(prog, raw_mods, m.mod_ast, #used)
+                if let loader.Home.Module(home) = m.mod_ast.home {
+                    mark_header(prog, raw_mods, home, #used)
                 }
-                mark_mod_deps(prog, raw_mods, m.mod_ast.pkg_name, m.mod_ast.type_binds, m.mod_ast.header.uses, #used)
+                for r in prog.modules {
+                    if is_written_to(r.mod_ast, canon) {
+                        mark_header(prog, raw_mods, r.name, #used)
+                    }
+                }
             }
             break
         }
     }
 }
 
-fn mark_mod_deps(prog: checker.CheckedProgram, raw_mods: loader.Module[], owner_pkg: text, owner_binds: loader.TypeParamBind[], uses: ast.UseDecl[], #used: mut bool[])
+fn mark_header_uses(prog: checker.CheckedProgram, raw_mods: loader.Module[], m: loader.Module, #used: mut bool[])
+    requires used.len() == prog.modules.len()
+{
+    for tb in m.type_binds {
+        mark_header(prog, raw_mods, tb.target_mod, #used)
+    }
+    mark_uses(prog, raw_mods, loader.module_site(m), m.header.uses, #used)
+}
+
+fn mark_uses(prog: checker.CheckedProgram, raw_mods: loader.Module[], site: loader.UseSite, uses: ast.UseDecl[], #used: mut bool[])
     requires used.len() == prog.modules.len()
 {
     for u in uses {
-        if let canon = loader.resolve_use_canon(raw_mods, owner_pkg, uses, owner_binds, u) {
-            mark_mod_by_canon(prog, raw_mods, canon, #used)
+        if let canon = loader.resolve_use_canon(raw_mods, site, uses, u) {
+            mark_header(prog, raw_mods, canon, #used)
         }
     }
+}
+
+fn has_own_files(m: checker.ModuleInfo) -> bool {
+    let mut own: bool = false
+    if let loader.Home.Own = m.mod_ast.home { own = true }
+    return own
+}
+
+// Whether the module is written to the files of module 'canon' ("": of the main file).
+fn is_written_to(m: loader.Module, canon: text) -> bool {
+    match m.home {
+        loader.Home.Own => { return false }
+        loader.Home.Main => { return canon.is_empty() }
+        loader.Home.Module(home) => { return home.eq(canon) }
+    }
+}
+
+// The hash of the headers that the source file of module 'canon' ("": the main file) reads.
+fn hash_headers(prog: checker.CheckedProgram, raw_mods: loader.Module[], canon: text, codes: text[], base: HashState) -> HashState
+    requires codes.len() == prog.modules.len()
+{
+    let used: mut bool[] = new [false; prog.modules.len()]
+    if canon.is_empty() {
+        mark_uses(prog, raw_mods, loader.main_site(prog.source_file), prog.source_file.uses, #used)
+    }
+    for m in prog.modules {
+        if m.name.eq(canon) || is_written_to(m.mod_ast, canon) {
+            mark_header(prog, raw_mods, m.name, #used)
+            for sf in m.mod_ast.files {
+                mark_uses(prog, raw_mods, loader.module_site(m.mod_ast), sf.uses, #used)
+            }
+        }
+    }
+    let mut h: HashState = base
+    for i, is_used in used {
+        if is_used {
+            h.#update_text(codes[i])
+        }
+    }
+    return h
 }
 
 impl fn compile_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env; opts: BuildOpts, out_path_in: text, tmp_dir: text) -> i64 {
@@ -422,6 +477,7 @@ impl fn compile_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env
     }
     let mod_hdr_codes: mut text[] = new [""; prog.modules.len()]
     for mhi, pm in prog.modules {
+        if !has_own_files(pm) { continue }
         let mh_name: text = "mod_#{pm.name}.h"
         let mh_code: text = codegen.emit_module_header(prog, plat_hdr_name, mhi, true)
         mod_hdr_codes[mhi] = mh_code
@@ -468,23 +524,8 @@ impl fn compile_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env
 
     // 1. Prepare each batt module for cached .o compilation (hashed only by its transitive module headers)
     for mi, pm in prog.modules {
-        let used: mut bool[] = new [false; prog.modules.len()]
-        used[mi] = true
-        let owner_pkg: text = pm.mod_ast.pkg_name
-        let owner_binds: loader.TypeParamBind[] = pm.mod_ast.type_binds
-        for tb in owner_binds {
-            mark_mod_by_canon(prog, app.mods, tb.target_mod, #used)
-        }
-        mark_mod_deps(prog, app.mods, owner_pkg, owner_binds, pm.mod_ast.header.uses, #used)
-        for sf in pm.mod_ast.files {
-            mark_mod_deps(prog, app.mods, owner_pkg, owner_binds, sf.uses, #used)
-        }
-        let mut mod_hash: HashState = plat_base_hash
-        for di, is_used in used {
-            if is_used {
-                mod_hash.#update_text(mod_hdr_codes[di])
-            }
-        }
+        if !has_own_files(pm) { continue }
+        let mod_hash: HashState = hash_headers(prog, app.mods, pm.name, mod_hdr_codes, plat_base_hash)
         let mod_c: text = codegen.emit_module_source(prog, plat_hdr_name, mi, true)
         let unit_name: text = "mod_#{pm.name}"
         let obj = prepare_unit_cached(cli, fs; #queue, cache_dir, tmp_dir, unit_name, mod_c, "", mod_hash) else {
@@ -494,15 +535,7 @@ impl fn compile_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env
     }
 
     // 2. Prepare main translation unit for cached .o compilation
-    let main_used: mut bool[] = new [false; prog.modules.len()]
-    let empty_binds: loader.TypeParamBind[] = new []
-    mark_mod_deps(prog, app.mods, "", empty_binds, prog.source_file.uses, #main_used)
-    let mut main_hash: HashState = plat_base_hash
-    for mdi, is_used in main_used {
-        if is_used {
-            main_hash.#update_text(mod_hdr_codes[mdi])
-        }
-    }
+    let main_hash: HashState = hash_headers(prog, app.mods, "", mod_hdr_codes, plat_base_hash)
     let main_c: text = codegen.emit_main_source(prog, plat_hdr_name, true)
     let main_obj = prepare_unit_cached(cli, fs; #queue, cache_dir, tmp_dir, "main", main_c, "", main_hash) else {
         return 1
@@ -626,6 +659,7 @@ impl fn compile_tests_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: e
     }
     let mod_hdr_codes: mut text[] = new [""; prog.modules.len()]
     for mhi, pm in prog.modules {
+        if !has_own_files(pm) { continue }
         let mh_name: text = "mod_#{pm.name}.h"
         let mh_code: text = codegen.emit_module_header(prog, plat_hdr_name, mhi, true)
         mod_hdr_codes[mhi] = mh_code
@@ -668,23 +702,8 @@ impl fn compile_tests_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: e
     let queue: mut CompileQueue* = make_compile_queue(proc~>pid())
 
     for mi, pm in prog.modules {
-        let used: mut bool[] = new [false; prog.modules.len()]
-        used[mi] = true
-        let owner_pkg: text = pm.mod_ast.pkg_name
-        let owner_binds: loader.TypeParamBind[] = pm.mod_ast.type_binds
-        for tb in owner_binds {
-            mark_mod_by_canon(prog, app.mods, tb.target_mod, #used)
-        }
-        mark_mod_deps(prog, app.mods, owner_pkg, owner_binds, pm.mod_ast.header.uses, #used)
-        for sf in pm.mod_ast.files {
-            mark_mod_deps(prog, app.mods, owner_pkg, owner_binds, sf.uses, #used)
-        }
-        let mut mod_hash: HashState = plat_base_hash
-        for di, is_used in used {
-            if is_used {
-                mod_hash.#update_text(mod_hdr_codes[di])
-            }
-        }
+        if !has_own_files(pm) { continue }
+        let mod_hash: HashState = hash_headers(prog, app.mods, pm.name, mod_hdr_codes, plat_base_hash)
         let mod_c: text = codegen.emit_module_source(prog, plat_hdr_name, mi, true)
         let unit_name: text = "mod_#{pm.name}"
         let obj = prepare_unit_cached(cli, fs; #queue, cache_dir, tmp_dir, unit_name, mod_c, "", mod_hash) else {
@@ -696,7 +715,7 @@ impl fn compile_tests_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: e
     let main_used: mut bool[] = new [false; prog.modules.len()]
     for ti in prog.tests {
         if ti.module_idx >= 0 && ti.module_idx < prog.modules.len() {
-            mark_mod_by_canon(prog, app.mods, prog.modules[ti.module_idx].name, #main_used)
+            mark_header(prog, app.mods, prog.modules[ti.module_idx].name, #main_used)
         }
     }
     let mut main_hash: HashState = plat_base_hash

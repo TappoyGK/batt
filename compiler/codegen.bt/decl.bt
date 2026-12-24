@@ -22,6 +22,13 @@ struct ScopeVar {
     scope_level: i64,
 }
 
+// What inspect() shows of a type depends on the module that calls it.
+struct InspectHelper {
+    key: text,
+    typ: checker.Type,
+    viewer: i64, // the index of that module, or -1
+}
+
 struct HelperEntry {
     key: text,
     typ: checker.Type,
@@ -37,6 +44,7 @@ struct Emitter {
     raw_mods: loader.Module[],
     emit_lines: bool,
     cur_mod_idx: i64,
+    home_idx: i64, // the module whose file is being written, -1 for the main file
     cur_uses: UseMapEntry[],
     cur_func_id: i64,
     cur_ret_type: checker.Type,
@@ -60,7 +68,7 @@ struct Emitter {
     new_helpers: mut HelperEntry[],
     keep_helpers: mut HelperEntry[],
     keep_roots: mut HelperEntry[],
-    inspect_helpers: mut HelperEntry[],
+    inspect_helpers: mut InspectHelper[],
     opt_helpers: mut HelperEntry[],
     local_type_ids: i64[],
     local_slice_ops: mut LocalSliceOp[],
@@ -201,15 +209,13 @@ fn Emitter.#set_uses(uses: ast.UseDecl[]) {
         self->cur_uses = empty
         return
     }
-    let mut owner_pkg: text = ""
-    let mut owner_binds: loader.TypeParamBind[] = new []
+    let mut site: loader.UseSite = loader.main_site(self->prog.source_file)
     if self->cur_mod_idx >= 0 {
-        owner_pkg = self->prog.modules[self->cur_mod_idx].mod_ast.pkg_name
-        owner_binds = self->prog.modules[self->cur_mod_idx].mod_ast.type_binds
+        site = loader.module_site(self->prog.modules[self->cur_mod_idx].mod_ast)
     }
     let out: mut UseMapEntry[] = new [; uses.len()]
     for u in uses {
-        if let canon = loader.resolve_use_canon(self->raw_mods, owner_pkg, uses, owner_binds, u) {
+        if let canon = loader.resolve_use_canon(self->raw_mods, site, uses, u) {
             for j, m in self->prog.modules {
                 if m.name.eq(canon) {
                     out.#push(UseMapEntry { alias: u.alias, mod_idx: j })
@@ -275,15 +281,19 @@ fn Emitter.find_cur_func(name: text) -> i64 or none {
     return self->prog.main_func_names->get(name)
 }
 
-fn Emitter.lookup_type_in_canon(canon_mod: text, name: text) -> i64 or none {
-    if !canon_mod.is_empty() {
+// The type a type argument names.
+fn Emitter.lookup_bound_type(b: loader.TypeParamBind) -> i64 or none {
+    let name: text = b.target_type.name
+    if !b.target_mod.is_empty() {
         for i, m in self->prog.modules {
-            if m.name.eq(canon_mod) {
+            if m.name.eq(b.target_mod) {
+                if b.is_own { return self->prog.module_names[i].all_types.get(name) }
                 return self->prog.module_names[i].pub_types.get(name)
             }
         }
         return none
     }
+    if b.is_own { return self->prog.main_type_names->get(name) }
     if name.eq("bool") { return 0 }
     if name.eq("u8") { return 1 }
     if name.eq("i64") { return 2 }
@@ -296,7 +306,7 @@ fn Emitter.resolve_type_expr(te: ast.TypeExpr) -> checker.Type {
         let binds: loader.TypeParamBind[] = self->prog.modules[self->cur_mod_idx].mod_ast.type_binds
         for b in binds {
             if b.param_name.eq(te.name) {
-                let tid: i64 = self->lookup_type_in_canon(b.target_mod, b.target_type.name) or -1
+                let tid: i64 = self->lookup_bound_type(b) or -1
                 return checker.Type {
                     is_ptr: te.is_ptr || b.target_type.is_ptr,
                     is_slice: te.is_slice || b.target_type.is_slice,
@@ -516,6 +526,16 @@ fn Emitter.#register_new_helper(t: checker.Type) -> text {
     return "_batt_new_#{key}"
 }
 
+// A pointer to an opaque type whose body is not written in this file.
+fn Emitter.is_opaque_elsewhere(t: checker.Type) -> bool {
+    if !t.is_ptr || t.type_id < 0 {
+        return false
+    }
+    let u: i64 = underlying_tid(self->prog.types, t.type_id)
+    return self->prog.types[u].is_opaque && !contains_i64(self->local_type_ids, u)
+}
+
+// A pointer to an opaque type, where the current module cannot look inside.
 fn Emitter.is_external_opaque_ptr(t: checker.Type) -> bool {
     if !t.is_ptr || t.type_id < 0 {
         return false
@@ -597,7 +617,7 @@ fn Emitter.#ensure_keep_helper(t: checker.Type) {
     self->keep_helpers.#push(HelperEntry { key: key, typ: t })
 
     if t.is_ptr || t.is_slice {
-        if !self->is_external_opaque_ptr(t) {
+        if !self->is_opaque_elsewhere(t) {
             self->#ensure_keep_helper(val_t(t.type_id))
         }
         return
@@ -661,7 +681,7 @@ fn Emitter.keep_write_expr(t: checker.Type, code: text) -> text {
 fn Emitter.keep_map_param(t: checker.Type) -> text {
     let unused: text = "batt_keep_map *"
     let used: text = "batt_keep_map *map"
-    if self->is_external_opaque_ptr(t) {
+    if self->is_opaque_elsewhere(t) {
         return used
     }
     if t.is_ptr || t.is_slice {
@@ -843,7 +863,7 @@ fn Emitter.emit_keep_helper(#b: mut sb.StrBuf*, h: HelperEntry) {
     let ct: text = c_resolved_type(self->prog.types, t)
     let val: text = fmt_param_decl(ct, "val")
     let map: text = self->keep_map_param(t)
-    let external: bool = self->is_external_opaque_ptr(t)
+    let external: bool = self->is_opaque_elsewhere(t)
     let nt: checker.NamedType = self->prog.types[underlying_tid(self->prog.types, t.type_id)]
     let mut access: text = "ro"
     if t.is_mut { access = "mut" }
@@ -952,18 +972,18 @@ fn Emitter.emit_new_keep_helpers(#b: mut sb.StrBuf*) {
 fn Emitter.#ensure_inspect_helper(t: checker.Type) {
     let key: text = type_helper_key(self->prog.types, t)
     for h in self->inspect_helpers {
-        if h.key.eq(key) {
+        if h.viewer == self->cur_mod_idx && h.key.eq(key) {
             return
         }
     }
     if self->inspect_helpers.len() == self->inspect_helpers.cap() {
-        let next: mut HelperEntry[] = new [; self->inspect_helpers.cap() * 2]
+        let next: mut InspectHelper[] = new [; self->inspect_helpers.cap() * 2]
         for prev in self->inspect_helpers {
             next.#push(prev)
         }
         self->inspect_helpers = next
     }
-    self->inspect_helpers.#push(HelperEntry { key: key, typ: t })
+    self->inspect_helpers.#push(InspectHelper { key: key, typ: t, viewer: self->cur_mod_idx })
 
     if t.is_slice {
         self->#ensure_inspect_helper(val_t(t.type_id))
@@ -995,32 +1015,40 @@ fn Emitter.#ensure_inspect_helper(t: checker.Type) {
 
 fn Emitter.#register_inspect_helper(t: checker.Type) -> text {
     self->#ensure_inspect_helper(t)
-    return "#{self->inspect_prefix()}#{type_helper_key(self->prog.types, t)}"
+    return "#{self->inspect_prefix(self->cur_mod_idx)}#{type_helper_key(self->prog.types, t)}"
 }
 
 // The helpers of a header have names of their own: a file that includes it can have
-// one for the same type, and shows less of a sealed type.
-fn Emitter.inspect_prefix() -> text {
-    if self->header_name.is_empty() {
+// one for the same type, and shows less of a sealed type. So have the helpers of a
+// module that is written to the file of its user.
+fn Emitter.inspect_prefix(viewer: i64) -> text {
+    if !self->header_name.is_empty() {
+        if viewer < 0 { return "_batt_inspect_in_#{self->header_name}__" }
+        return "_batt_inspect_in_#{self->prog.modules[viewer].name}__"
+    }
+    if viewer == self->home_idx {
         return "_batt_inspect_"
     }
-    return "_batt_inspect_in_#{self->header_name}__"
+    return "_batt_inspect_by_#{self->prog.modules[viewer].name}__"
 }
 
-fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
+fn Emitter.#emit_inspect_helpers(#b: mut sb.StrBuf*) {
     if self->inspect_helpers.is_empty() {
         return
     }
-    let fn_prefix: text = self->inspect_prefix()
     let mut storage: text = "static"
     if !self->header_name.is_empty() { storage = "static inline" }
     for h in self->inspect_helpers {
+        let fn_prefix: text = self->inspect_prefix(h.viewer)
         let ct: text = c_resolved_type(self->prog.types, h.typ)
         b->#push_line("#{storage} batt_text #{fn_prefix}#{h.key}(batt_arena *arena, #{fmt_param_decl(ct, "val")});")
     }
     b->#push_byte('\n')
 
+    let prev_mod: i64 = self->cur_mod_idx
     for h in self->inspect_helpers {
+        self->cur_mod_idx = h.viewer
+        let fn_prefix: text = self->inspect_prefix(h.viewer)
         let t: checker.Type = h.typ
         let ct: text = c_resolved_type(self->prog.types, t)
         if t.is_slice {
@@ -1162,6 +1190,7 @@ fn Emitter.emit_inspect_helpers(#b: mut sb.StrBuf*) {
         }
         b->#push_line("}\n")
     }
+    self->cur_mod_idx = prev_mod
 }
 
 fn push_refined_base_first(types: checker.NamedType[], tid: i64, #pending: mut bool[], #out: mut i64_list.List*) {
