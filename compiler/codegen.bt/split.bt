@@ -52,6 +52,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         anon_fn_seq: 0,
         anon_fns: sb.with_cap(256),
         fnval_thunks: new i64_list.make(),
+        early_fnvals: new i64_list.make(),
         wrapper_fid: -1,
         early_wrappers: new i64_list.make(),
         cur_indent: "    ",
@@ -167,14 +168,19 @@ fn Emitter.#emit_func_wrapper(#b: mut sb.StrBuf*, fi_idx: i64) {
         """)
 }
 
-fn Emitter.emit_early_wrapper_decls(#b: mut sb.StrBuf*) {
+// What the call wrappers use and the file has only after them.
+fn Emitter.emit_early_decls(#b: mut sb.StrBuf*) {
     let fids: i64[] = self->early_wrappers->slice()
     for fid in fids {
         let fi: checker.FuncInfo = self->prog.funcs[fid]
         let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false)
         b->#push_line("static inline #{c_resolved_return_type(self->prog.types, fi.sig)} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *file, int line);")
     }
-    if !fids.is_empty() {
+    let vals: i64[] = self->early_fnvals->slice()
+    for fid in vals {
+        b->#push_line("#{self->fnval_head(fid)};")
+    }
+    if !fids.is_empty() || !vals.is_empty() {
         b->#push_byte('\n')
     }
 }
@@ -569,8 +575,9 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     em->emit_refined_decls(#b, non_opaque_pub.slice())
     b->#push_text(proto_buf->to_text())
     em->#emit_inspect_helpers(#b)
-    em->emit_early_wrapper_decls(#b)
+    em->emit_early_decls(#b)
     b->#push_text(wrap_buf->to_text())
+    b->#push_text(em->anon_fns->to_text())
     b->#push_text(pred_buf->to_text())
 
     return b->to_text()
@@ -709,7 +716,7 @@ fn Emitter.#emit_source_body(#b: mut sb.StrBuf*, members: i64[], main_types: i64
     b->#push_text(fwd_buf->to_text())
     self->emit_new_keep_helpers(#b)
     self->#emit_inspect_helpers(#b)
-    self->emit_early_wrapper_decls(#b)
+    self->emit_early_decls(#b)
     b->#push_text(wrap_buf->to_text())
     b->#push_text(self->anon_fns->to_text())
     b->#push_text(pred_buf->to_text())

@@ -878,6 +878,26 @@ fn Emitter.resolve_sig_types(ast_sig: ast.Signature) -> checker.ResolvedSig {
     }
 }
 
+// The function that stands for 'fid' as a value: it checks the contracts too. A header
+// has its own, since a file that includes it can have one for the same function.
+fn Emitter.fnval_name(fid: i64) -> text
+    requires fid >= 0 && fid < self->prog.funcs.len()
+{
+    let cname: text = self->prog.funcs[fid].cname
+    if self->header_name.is_empty() { return "_batt_fnval_#{cname}" }
+    return "_batt_fnval_#{self->header_name.len()}in_#{self->header_name}__#{cname}"
+}
+
+fn Emitter.fnval_head(fid: i64) -> text
+    requires fid >= 0 && fid < self->prog.funcs.len()
+{
+    let fi: checker.FuncInfo = self->prog.funcs[fid]
+    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, "batt_arena *arena", false)
+    let mut storage: text = "static"
+    if !self->header_name.is_empty() { storage = "static inline" }
+    return "#{storage} #{c_resolved_return_type(self->prog.types, fi.sig)} #{self->fnval_name(fid)}(#{fp.params_str})"
+}
+
 fn Emitter.#emit_fnval_ref(fid: i64) -> text
     requires fid >= 0 && fid < self->prog.funcs.len()
 {
@@ -885,15 +905,17 @@ fn Emitter.#emit_fnval_ref(fid: i64) -> text
     if !func_needs_wrapper(self->prog, fi) {
         return fi.cname
     }
-    let sym: text = "_batt_fnval_#{fi.cname}"
+    let sym: text = self->fnval_name(fid)
+    // The wrappers come first in the file
+    if self->wrapper_fid >= 0 && !i64_list_contains(self->early_fnvals, fid) {
+        self->early_fnvals->#push(fid)
+    }
     if i64_list_contains(self->fnval_thunks, fid) {
         return sym
     }
     self->fnval_thunks->#push(fid)
-    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, "batt_arena *arena", false)
     let arg_names: text = format_arg_names(fi.decl.sig, "arena")
-    let ret_ct: text = c_resolved_return_type(self->prog.types, fi.sig)
-    self->anon_fns->#push_line("static #{ret_ct} #{sym}(#{fp.params_str}) {")
+    self->anon_fns->#push_line("#{self->fnval_head(fid)} {")
     // The caller of a function value is unknown here, so an unmet contract reports
     // the function itself.
     self->mark_pos(#self->anon_fns, fi.decl.pos)
