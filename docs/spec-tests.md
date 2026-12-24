@@ -7,7 +7,7 @@
 - `checker.test.bt`・`parser.test.bt`・`loader.test.bt` は `modules/batt_lang/` 配下にある。
 - `(#番号)` は、未修正の失敗ケースがあり該当イシューで修正予定であることを示す。
 
-全 378 行のうち「なし」は 2 行である。
+全 380 行のうち「なし」は 2 行である。
 
 | 節 | 文 | 種類 | 数 | テスト |
 | --- | --- | --- | --- | --- |
@@ -196,6 +196,8 @@
 | 契約 | 契約は、呼び出す側に見える宣言にだけ書く。…対応する定義に書くと、宣言と同じ条件であってもコンパイル時エラーである | できない | 16 | `combo:contracts:on_definition:*` |
 | 契約 | 各条件式は `bool` 型でなければならず、純粋式のみ記述できる | できる・できない | 10 | `combo:contracts:{requires,ensures}:*`<br>`combo:rules:effectful_method_in_contract`<br>`combo:rules:inspect_in_header_contracts`<br>`combo:whole:operation_requires_inspect`<br>`combo:rules:inspect_in_requires`<br>`combo:rules:inspect_in_ensures`<br>`combo:rules:inspect_in_where` |
 | 契約 | 契約を持つ関数を、契約の中で関数値として渡せる。渡した関数の契約も検査する | できる | 10 | `combo:contracts:function_value:*` |
+| 契約 | `ensures` の式ではその宣言の仮引数に加え、…`result`…を参照できる（本体のローカル変数は、同じ名前でも見えない） | できる | 15 | `combo:contracts:local_names:*` |
+| 契約 | `ensures` の式ではその宣言の仮引数…を参照できる（本体の側で `_` にしても、違う名前にしてもよい） | できる | 12 | `combo:contracts:unused_params:*` |
 | 契約 | `requires` では仮引数を参照できる。`result` は参照できない | できる・できない | 2 | `combo:contracts:requires:*`<br>`combo:rules:result_in_requires` |
 | 契約 | `ensures` では仮引数に加え…`result` を参照できる | できる | 2 | `combo:rules:ensures_sees_params` |
 | 契約 | 戻り値のない宣言で `result` を参照すると… | できない | 1 | `combo:rules:result_without_value` |
