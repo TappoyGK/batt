@@ -9,7 +9,7 @@ struct Expr {
 }
 
 fn exprs() -> Expr[] {
-    let all: mut Expr[] = new [; 18]
+    let all: mut Expr[] = new [; 20]
     all.#push(Expr { label: "compare", code: "$N > 0", error: "" })
     all.#push(Expr { label: "arithmetic", code: "$N * 2 - 1 > 0 && !($N == 0)", error: "" })
     all.#push(Expr { label: "function", code: "positive($N)", error: "" })
@@ -17,6 +17,8 @@ fn exprs() -> Expr[] {
     all.#push(Expr { label: "or_none", code: "(half($N) or 1) > 0", error: "" })
     all.#push(Expr { label: "field", code: "Cell { v: $N }.v > 0", error: "" })
     all.#push(Expr { label: "enum_value", code: "Color.Red == Color.Red && $N > 0", error: "" })
+    all.#push(Expr { label: "enum_method", code: "Color.Red.is_red() && $N > 0", error: "" })
+    all.#push(Expr { label: "function_field", code: "Test { ok: positive }.ok($N)", error: "" })
     all.#push(Expr { label: "to_text", code: "$N.to_text().len() > 0 && $N > 0", error: "" })
     all.#push(Expr { label: "embed", code: "(embed \"data.txt\" as text).len() > 0 && $N > 0", error: "" })
     all.#push(Expr { label: "effect_call", code: "cli~>arg_count() >= 0 && $N > 0", error: "contract" })
@@ -48,6 +50,9 @@ fn decls() -> text {
         struct Cell { v: i64 }
         struct Bytes { all: u8[] }
         enum Color { Red = 1, Green = 2 }
+        fnshape Judge(n: i64) -> bool
+        struct Test { ok: Judge }
+        fn Color.is_red() -> bool { return *self == Color.Red }
         fn positive(n: i64) -> bool { return n > 0 }
         fn Cell.positive() -> bool { return self->v > 0 }
         fn Cell.#next() -> i64 {

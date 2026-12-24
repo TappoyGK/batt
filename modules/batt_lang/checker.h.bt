@@ -1,6 +1,7 @@
 use ast
 use util.diag
 use loader
+use token
 use util.text_hash_map(V = i64) as id_by_name
 
 enum TypeKind {
@@ -95,11 +96,14 @@ struct NamedType {
     fn_sig: ResolvedSig,
 }
 
-// The typed IR: expressions as the checker understood them. A name is replaced by what
-// it stands for, so whoever reads this looks up no name again.
+// The typed IR: what the checker made of an expression. The names in it are settled, so
+// nothing has to be looked up again. An expression is known by its index in IrBody.exprs,
+// and uses only ones that come before it. An index of -1 stands for one that the
+// checker failed to record.
 struct IrExpr {
     pos: diag.Pos,
     typ: Type,
+    is_opt: bool, // the value may be 'none'
     node: IrNode,
 }
 
@@ -111,16 +115,128 @@ enum IrNode {
     Param(i64),
     Result, // the value that the function returns there
     FuncValue(i64), // a function that is not called: its id
+
+    Int(text), // of type i64 or u8, in decimal
+    Bool(bool),
+    Text(text),
+    Embed(i64), // index in CheckedProgram.embeds; u8[] or text
+    EnumValue(i64), // one without a payload: index in enum_values or variants of the type
+    Variant(IrVariant),
+    Struct(IrFieldInit[]), // in the order of the source
+
+    Paren(i64),
+    Not(i64),
+    Neg(i64),
+    Deref(i64),
+    AddrOf(i64),
+    Binary(IrBinary),
+    OrElse(IrOrElse),
+    Index(IrIndex),
+    TextSub(IrTextSub),
+    Field(IrField),
+
     DirectCall(IrCall),
+    ValueCall(IrValueCall),
+    Method(IrMethod),
+    Builtin(IrBuiltin),
+    SliceOp(IrSliceCall),
+    Inspect(IrInspect),
+}
+
+struct IrVariant {
+    variant: i64, // index in variants of the type
+    payload: i64,
+}
+
+struct IrFieldInit {
+    field: i64, // index in fields of the type
+    value: i64,
+}
+
+// '&&' and '||' look at the right side only when the left one does not decide.
+struct IrBinary {
+    op: token.Kind,
+    left: i64,
+    right: i64,
+}
+
+// 'a or b or c': the first of the lefts that has a value, or else the fallback.
+struct IrOrElse {
+    lefts: i64[],
+    fallback: i64,
+}
+
+struct IrIndex {
+    x: i64,
+    index: i64,
+}
+
+enum IrBound {
+    None, // not written
+    At(i64),
+}
+
+struct IrTextSub {
+    x: i64,
+    low: IrBound,
+    high: IrBound,
+}
+
+// 'x.f', or 'x->f' with 'arrow'
+struct IrField {
+    x: i64,
+    arrow: bool,
+    field: i64, // index in fields of the type of x
 }
 
 struct IrCall {
     func_id: i64,
-    args: i64[], // expressions of the same body
+    args: i64[],
 }
 
-// A condition with everything in it. An expression is known by its index in 'exprs',
-// and comes after the expressions that it uses.
+struct IrValueCall {
+    callee: i64,
+    args: i64[],
+}
+
+// A method written in batt
+struct IrMethod {
+    func_id: i64,
+    recv: i64,
+    arrow: bool,
+    args: i64[],
+}
+
+// An operation that the language has for bool, u8, i64 or text
+struct IrBuiltin {
+    op: i64, // index in ops of the type of recv
+    recv: i64,
+    arrow: bool,
+    args: i64[],
+}
+
+struct IrSliceCall {
+    op: SliceOp,
+    x: i64,
+}
+
+// The operations of a slice that only look at it
+enum SliceOp {
+    Len = 0,
+    Cap = 1,
+    IsEmpty = 2,
+    First = 3,
+    Last = 4,
+    ToText = 5,
+    Inspect = 6,
+}
+
+// 'x.inspect()' of something that is no slice
+struct IrInspect {
+    x: i64,
+    arrow: bool,
+}
+
 struct IrBody {
     exprs: IrExpr[],
     root: i64,
@@ -129,9 +245,6 @@ struct IrBody {
 // What the checker made of a condition
 enum Condition {
     None, // there is no condition
-    // Part of it has no form in the IR yet: read the AST. What the names in it stand
-    // for is here, each at the place of the name.
-    FromAst(IrExpr[]),
     Typed(IrBody),
 }
 
@@ -226,4 +339,5 @@ enum CheckResult {
     Err(diag.Diag),
 }
 
+fn slice_op_named(name: text) -> SliceOp or none
 fn check_program(pf: ast.PlatformFile, effects: loader.LoadedEffect[], mods: loader.Module[], sf: ast.SourceFile, embeds: loader.EmbedAsset[]) -> CheckResult

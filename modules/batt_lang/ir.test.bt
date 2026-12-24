@@ -3,6 +3,7 @@ use checker
 use loader
 use manifest
 use parser
+use token
 
 fn check_app(main_src: text, sources: loader.ModuleSource[]) -> checker.CheckedProgram or none {
     let root_toml: text = """
@@ -76,21 +77,9 @@ fn shown(prog: checker.CheckedProgram, type_name: text, module: text) -> text {
     return "no type '#{type_name}' in '#{module}'"
 }
 
-// What has no form in the IR is shown as the names in it.
 fn shown_cond(prog: checker.CheckedProgram, cond: checker.Condition) -> text {
-    match cond {
-        checker.Condition.None => { return "none" }
-        checker.Condition.FromAst(refs) => {
-            let mut out: text = "from the AST:"
-            let body: checker.IrBody = checker.IrBody { exprs: refs, root: 0 }
-            for i, e in refs {
-                if let checker.IrNode.DirectCall(_) = e.node { continue }
-                out = "#{out} #{shown_expr(prog, body, i)}"
-            }
-            return out
-        }
-        checker.Condition.Typed(body) => { return shown_expr(prog, body, body.root) }
-    }
+    let checker.Condition.Typed(body) = cond else { return "none" }
+    return shown_expr(prog, body, body.root)
 }
 
 // The contracts of a function, one per line
@@ -105,21 +94,91 @@ fn shown_contracts(prog: checker.CheckedProgram, name: text, module: text) -> te
 }
 
 fn shown_expr(prog: checker.CheckedProgram, body: checker.IrBody, id: i64) -> text {
+    if id < 0 { return "MISSING" }
     let e: checker.IrExpr = body.exprs[id]
-    let typ: text = prog.types[e.typ.type_id].name
+    let mut typ: text = prog.types[e.typ.type_id].name
+    if e.typ.is_mut { typ = "mut #{typ}" }
+    if e.typ.is_ptr { typ = "#{typ}*" }
+    if e.typ.is_slice { typ = "#{typ}[]" }
+    if e.is_opt { typ = "#{typ} or none" }
+    return "#{shown_node(prog, body, e)}:#{typ}"
+}
+
+fn shown_args(prog: checker.CheckedProgram, body: checker.IrBody, args: i64[]) -> text {
+    let mut out: text = ""
+    for a in args { out = "#{out} #{shown_expr(prog, body, a)}" }
+    return out
+}
+
+fn func_name(prog: checker.CheckedProgram, fid: i64) -> text {
+    return "#{prog.funcs[fid].module_name}.#{prog.funcs[fid].name}"
+}
+
+// The type of an expression without the names given to it by 'type'
+fn base_type(prog: checker.CheckedProgram, e: checker.IrExpr) -> checker.NamedType {
+    let mut nt: checker.NamedType = prog.types[e.typ.type_id]
+    while nt.kind == checker.TypeKind.Refined { nt = prog.types[nt.base_id] }
+    return nt
+}
+
+fn shown_node(prog: checker.CheckedProgram, body: checker.IrBody, e: checker.IrExpr) -> text {
     match e.node {
-        checker.IrNode.SelfValue => { return "self:#{typ}" }
-        checker.IrNode.Receiver => { return "receiver:#{typ}" }
-        checker.IrNode.Param(i) => { return "param#{i}:#{typ}" }
-        checker.IrNode.Result => { return "result:#{typ}" }
-        checker.IrNode.FuncValue(fid) => { return "&#{prog.funcs[fid].module_name}.#{prog.funcs[fid].name}" }
-        checker.IrNode.DirectCall(call) => {
-            let fi: checker.FuncInfo = prog.funcs[call.func_id]
-            let mut args: text = ""
-            for a in call.args { args = "#{args} #{shown_expr(prog, body, a)}" }
-            return "(#{fi.module_name}.#{fi.name}#{args}):#{typ}"
+        checker.IrNode.SelfValue => { return "self" }
+        checker.IrNode.Receiver => { return "receiver" }
+        checker.IrNode.Param(i) => { return "param#{i}" }
+        checker.IrNode.Result => { return "result" }
+        checker.IrNode.FuncValue(fid) => { return "&#{func_name(prog, fid)}" }
+        checker.IrNode.Int(v) => { return v }
+        checker.IrNode.Bool(v) => { return v.to_text() }
+        checker.IrNode.Text(v) => { return "'#{v}'" }
+        checker.IrNode.Embed(i) => { return "(embed #{i})" }
+        checker.IrNode.EnumValue(i) => {
+            let nt: checker.NamedType = prog.types[e.typ.type_id]
+            if nt.kind == checker.TypeKind.IntEnum { return nt.enum_values[i].name }
+            return nt.variants[i].name
         }
+        checker.IrNode.Variant(v) => { return "(#{prog.types[e.typ.type_id].variants[v.variant].name} #{shown_expr(prog, body, v.payload)})" }
+        checker.IrNode.Struct(inits) => {
+            let mut out: text = "{"
+            for f in inits { out = "#{out} #{base_type(prog, e).fields[f.field].name}=#{shown_expr(prog, body, f.value)}" }
+            return "#{out} }"
+        }
+        checker.IrNode.Paren(x) => { return "[#{shown_expr(prog, body, x)}]" }
+        checker.IrNode.Not(x) => { return "(not #{shown_expr(prog, body, x)})" }
+        checker.IrNode.Neg(x) => { return "(neg #{shown_expr(prog, body, x)})" }
+        checker.IrNode.Deref(x) => { return "(deref #{shown_expr(prog, body, x)})" }
+        checker.IrNode.AddrOf(x) => { return "(addr #{shown_expr(prog, body, x)})" }
+        checker.IrNode.Binary(b) => { return "(#{op_name(b.op)} #{shown_expr(prog, body, b.left)} #{shown_expr(prog, body, b.right)})" }
+        checker.IrNode.OrElse(o) => { return "(or#{shown_args(prog, body, o.lefts)} else #{shown_expr(prog, body, o.fallback)})" }
+        checker.IrNode.Index(i) => { return "(index #{shown_expr(prog, body, i.x)} #{shown_expr(prog, body, i.index)})" }
+        checker.IrNode.TextSub(t) => { return "(sub #{shown_expr(prog, body, t.x)} #{shown_bound(prog, body, t.low)} #{shown_bound(prog, body, t.high)})" }
+        checker.IrNode.Field(f) => {
+            let x: checker.IrExpr = body.exprs[f.x]
+            let mut dot: text = "."
+            if f.arrow { dot = "->" }
+            return "(#{shown_expr(prog, body, f.x)} #{dot}#{base_type(prog, x).fields[f.field].name})"
+        }
+        checker.IrNode.DirectCall(c) => { return "(#{func_name(prog, c.func_id)}#{shown_args(prog, body, c.args)})" }
+        checker.IrNode.ValueCall(c) => { return "(call #{shown_expr(prog, body, c.callee)}#{shown_args(prog, body, c.args)})" }
+        checker.IrNode.Method(m) => { return "(method #{func_name(prog, m.func_id)} #{shown_expr(prog, body, m.recv)}#{shown_args(prog, body, m.args)})" }
+        checker.IrNode.Builtin(c) => { return "(builtin #{base_type(prog, body.exprs[c.recv]).ops[c.op].name} #{shown_expr(prog, body, c.recv)}#{shown_args(prog, body, c.args)})" }
+        checker.IrNode.SliceOp(s) => { return "(slice #{s.op.inspect()} #{shown_expr(prog, body, s.x)})" }
+        checker.IrNode.Inspect(i) => { return "(inspect #{shown_expr(prog, body, i.x)})" }
     }
+}
+
+fn shown_bound(prog: checker.CheckedProgram, body: checker.IrBody, b: checker.IrBound) -> text {
+    let checker.IrBound.At(id) = b else { return "_" }
+    return shown_expr(prog, body, id)
+}
+
+fn op_name(op: token.Kind) -> text {
+    if op == token.Kind.And { return "and" }
+    if op == token.Kind.Or { return "or" }
+    if op == token.Kind.Eq { return "==" }
+    if op == token.Kind.Gt { return ">" }
+    if op == token.Kind.Plus { return "+" }
+    return op.inspect()
 }
 
 fn expect_shown(prog: checker.CheckedProgram, type_name: text, module: text, want: text) {
@@ -135,23 +194,69 @@ test "typed IR: the condition of a refined type" {
     let main: text = "use m\nfn twice(n: i64) -> i64 { return n * 2 }\nstruct Cell { n: i64 }\nfn good(c: Cell) -> bool { return c.n > 0 }\ntype A = i64 where m.is_even(twice(twice(self)))\ntype B = Cell where good(self)\ntype C = bool where self\n"
     let prog = check_app(main, new [q, r, m]) else { return }
     expect_shown(prog, "Even", "m", "(m.is_even self:i64):bool")
-    expect_shown(prog, "Big", "m", "(q.ok self:Even):bool")
+    expect_shown(prog, "Big", "m", "[(q.ok self:Even):bool]:bool")
     expect_shown(prog, "Low", "m", "(r.ok self:i64):bool")
     expect_shown(prog, "A", "", "(m.is_even (.twice (.twice self:i64):i64):i64):bool")
     expect_shown(prog, "B", "", "(.good self:Cell):bool")
     expect_shown(prog, "C", "", "self:bool")
 }
 
-test "typed IR: a condition with a part that has no form in it yet" {
-    let main: text = "fn ok(n: i64) -> bool { return n > 0 }\nstruct Cell { n: i64 }\nfn Cell.good() -> bool { return self->n > 0 }\ntype A = i64 where self > 0\ntype B = i64 where ok(self) && ok(self)\ntype C = i64 where ok(self + 1)\ntype D = Cell where self.good()\ntype E = Cell where ok(self.n)\ntype F = i64 where ok(3)\n"
+test "typed IR: each form of expression in a condition" {
+    let m = mod_src("m", "enum E { A = 1, B = 2 }\nstruct P { x: i64, e: E }\nfn P.good(n: i64) -> bool\n", "impl fn P.good(n: i64) -> bool { return self->x > n }\n")
+    let main: text = """
+        use m
+        fnshape F(n: i64) -> bool
+        enum T { None, Num(u8) }
+        struct S { p: m.P, ps: m.P[], f: F, t: text }
+        fn half(n: i64) -> i64 or none { return n / 2 }
+        fn is_num(t: T) -> bool { return true }
+        fn at(p: m.P*) -> bool { return true }
+        fn S.all(n: i64, b: u8) -> bool
+            requires !(n > -1) || b == 3
+            requires self->p.e == m.E.B && self->ps[n].x > 0
+            requires self->p.good(n)
+            requires m.P { e: m.E.A, x: n }.good(2)
+            requires self->f(n)
+            requires (half(n) or half(2) or 1) > 0
+            requires self->t[1:n].starts_with("a")
+            requires self->ps.len() > self->t.len()
+            requires is_num(T.Num(7)) == is_num(T.None)
+            requires at(&self->ps[0]) == true
+            requires n.to_text().inspect().eq(self->t)
+            ensures result
+        { return true }
+
+        """
+    let prog = check_app(main, new [m]) else { return }
+    expect_contracts(prog, "all", "", """
+        (or (not [(> param0:i64 (neg 1:i64):i64):bool]:bool):bool (== param1:u8 3:u8):bool):bool
+        (and (== ((receiver:S* ->p):P .e):E B:E):bool (> ((index (receiver:S* ->ps):P[] param0:i64):P .x):i64 0:i64):bool):bool
+        (method m.good (receiver:S* ->p):P param0:i64):bool
+        (method m.good { e=A:E x=param0:i64 }:P 2:i64):bool
+        (call (receiver:S* ->f):F param0:i64):bool
+        (> [(or (.half param0:i64):i64 or none (.half 2:i64):i64 or none else 1:i64):i64]:i64 0:i64):bool
+        (builtin starts_with (sub (receiver:S* ->t):text 1:i64 param0:i64):text 'a':text):bool
+        (> (slice SliceOp.Len (receiver:S* ->ps):P[]):i64 (builtin len (receiver:S* ->t):text):i64):bool
+        (== (.is_num (Num 7:u8):T):bool (.is_num None:T):bool):bool
+        (== (.at (addr (index (receiver:S* ->ps):P[] 0:i64):P):P*):bool true:bool):bool
+        (builtin eq (inspect (builtin to_text param0:i64):text):text (receiver:S* ->t):text):bool
+        result:bool
+
+        """)
+}
+
+test "typed IR: what is read through a value that is not mutable is read-only" {
+    let main: text = "struct M { data: mut i64[] }\nfn f(m: M, p: M*, #q: mut M*) -> i64\n    requires m.data.len() > 0\n    requires (m).data[0] > 0\n    requires p->data.len() > 0\n    requires q->data.len() > 0\n{\n    q->data[0] = 1\n    return 1\n}\n"
     let prog = check_app(main, new []) else { return }
-    expect_shown(prog, "A", "", "from the AST: self:i64")
-    expect_shown(prog, "B", "", "from the AST: self:i64 self:i64")
-    expect_shown(prog, "C", "", "from the AST: self:i64")
-    expect_shown(prog, "D", "", "from the AST: self:Cell")
-    expect_shown(prog, "E", "", "from the AST: self:Cell")
-    expect_shown(prog, "F", "", "from the AST:")
-    expect_shown(prog, "Cell", "", "none")
+    expect_contracts(prog, "f", "", "(> (slice SliceOp.Len (param0:M .data):i64[]):i64 0:i64):bool\n(> (index ([param0:M]:M .data):i64[] 0:i64):i64 0:i64):bool\n(> (slice SliceOp.Len (param1:M* ->data):i64[]):i64 0:i64):bool\n(> (slice SliceOp.Len (param2:mut M* ->data):mut i64[]):i64 0:i64):bool\n")
+}
+
+test "typed IR: the names in a contract are those of the header" {
+    let p = mod_src("p", "fn ok(n: i64) -> bool\n", "impl fn ok(n: i64) -> bool { return n > 0 }\n")
+    let r = mod_src("r", "fn ok(n: i64) -> bool\n", "impl fn ok(n: i64) -> bool { return n < 0 }\n")
+    let k = mod_src("k", "use p as q\nfn f(n: i64) -> i64\n    ensures q.ok(result) && n > 0\n", "use r as q\nimpl fn f(n: i64) -> i64 {\n    if q.ok(n) { return 0 }\n    return n\n}\n")
+    let prog = check_app("use k\n", new [p, r, k]) else { return }
+    expect_contracts(prog, "f", "k", "(and (p.ok result:i64):bool (> param0:i64 0:i64):bool):bool\n")
 }
 
 test "typed IR: each instance of a module has its own" {
@@ -188,8 +293,8 @@ test "typed IR: a parameter in a contract is its place in the declaration" {
     // The definition swaps the names of f, and does not use those of g.
     let k = mod_src("k", h, "impl fn ok(n: i64) -> bool { return n > 0 }\nimpl fn f(b: i64, a: i64) -> i64 {\n    if b > 0 { return b }\n    let result_of: i64 = a\n    return result_of\n}\nimpl fn g(a: i64, _: text, _: i64) -> i64 { return a }\n")
     let prog = check_app("use k\n", new [k]) else { return }
-    expect_contracts(prog, "f", "k", "(k.ok param1:i64):bool\nfrom the AST: result:i64 param0:i64\n")
-    expect_contracts(prog, "g", "k", "(k.ok param2:i64):bool\nfrom the AST: param1:text param2:i64\n(k.ok result:i64):bool\n")
+    expect_contracts(prog, "f", "k", "(k.ok param1:i64):bool\n(== result:i64 param0:i64):bool\n")
+    expect_contracts(prog, "g", "k", "(k.ok param2:i64):bool\n(> (builtin len param1:text):i64 param2:i64):bool\n(k.ok result:i64):bool\n")
     expect_contracts(prog, "ok", "k", "")
 }
 
@@ -197,7 +302,7 @@ test "typed IR: 'self' of a method, and a function as a value" {
     let m = mod_src("m", "fn ok(n: i64) -> bool\n", "impl fn ok(n: i64) -> bool { return n > 0 }\n")
     let main: text = "use m\nfnshape F(n: i64) -> bool\nstruct X { n: i64 }\nfn full(x: X*) -> bool { return x->n > 0 }\nfn ok(n: i64) -> bool { return n > 1 }\nfn ap(f: F, n: i64) -> bool { return f(n) }\nfn X.get(n: i64) -> i64\n    requires full(self)\n    requires self->n > n\n{ return n }\nfn h(ok: F, n: i64) -> bool\n    requires ap(ok, n)\n    requires ap(m.ok, n)\n    requires ok(n)\n    ensures result\n{ return true }\nfn i(n: i64)\n    requires ap(ok, n)\n{ }\n"
     let prog = check_app(main, new [m]) else { return }
-    expect_contracts(prog, "get", "", "(.full receiver:X):bool\nfrom the AST: receiver:X param0:i64\n")
-    expect_contracts(prog, "h", "", "(.ap param0:F param1:i64):bool\n(.ap &m.ok param1:i64):bool\nfrom the AST: param0:F param1:i64\nresult:bool\n")
-    expect_contracts(prog, "i", "", "(.ap &.ok param0:i64):bool\n")
+    expect_contracts(prog, "get", "", "(.full receiver:X*):bool\n(> (receiver:X* ->n):i64 param0:i64):bool\n")
+    expect_contracts(prog, "h", "", "(.ap param0:F param1:i64):bool\n(.ap &m.ok:F param1:i64):bool\n(call param0:F param1:i64):bool\nresult:bool\n")
+    expect_contracts(prog, "i", "", "(.ap &.ok:F param0:i64):bool\n")
 }

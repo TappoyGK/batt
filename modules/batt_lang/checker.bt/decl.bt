@@ -712,9 +712,7 @@ fn Checker.#start_condition() {
 // The condition recorded since #start_condition, whose result is er.
 fn Checker.#end_condition(er: ExprRes) -> Condition {
     self->ir_on = false
-    let exprs: IrExpr[] = self->ir_exprs->to_slice()
-    if er.ir >= 0 { return Condition.Typed(IrBody { exprs: exprs, root: er.ir }) }
-    return Condition.FromAst(exprs)
+    return Condition.Typed(IrBody { exprs: self->ir_exprs->to_slice(), root: er.ir })
 }
 
 fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
