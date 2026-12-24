@@ -7,7 +7,7 @@
 - `checker.test.bt`・`parser.test.bt`・`loader.test.bt` は `modules/batt_lang/` 配下にある。
 - `(#番号)` は、未修正の失敗ケースがあり該当イシューで修正予定であることを示す。
 
-全 374 行のうち「なし」は 2 行である。
+全 375 行のうち「なし」は 2 行である。
 
 | 節 | 文 | 種類 | 数 | テスト |
 | --- | --- | --- | --- | --- |
@@ -348,11 +348,12 @@
 | パッケージとモジュール | （`param`）すべての型パラメータへ具体型を指定して実体化する | できる・できない | 5 | tests/lang/param_mod.test.bt `param_mod: monomorphization with single and multiple type params`<br>`combo:rules:type_argument_undefined`<br>`combo:whole:type_argument_undefined_in_module`<br>`combo:whole:type_argument_undefined_through_a_module` |
 | パッケージとモジュール | 型引数の順序は問わない | できる | 1 | `combo:rules:type_arguments_any_order` |
 | パッケージとモジュール | 異なる型引数で複数回実体化する場合は `as` で別名を付ける | できる | 1 | `combo:rules:type_arguments_twice` |
-| パッケージとモジュール | 型引数には、`use` を書いたファイルの中で名前だけで使える型も渡せる。型は `use` より後ろで宣言してよく… | できる | 30 | `combo:own_types:{struct,integer_enum,enum,refined,refined_struct,fnshape,pointer,holds_the_instance,enum_holds_the_instance,through_another_type}:*`<br>`combo:own_types:nested:*`<br>`combo:own_types:hidden:*`<br>`combo:own_types:module_named_main:*` |
-| パッケージとモジュール | 型引数がその `use` 自身に戻る指定は… | できない | 2 | `combo:own_types:mistake:use_of_itself`<br>`combo:own_types:mistake:uses_of_each_other` |
-| パッケージとモジュール | 値として自分自身を含む形は、循環のエラーである | できない | 1 | `combo:own_types:mistake:holds_itself` |
-| パッケージとモジュール | ヘッダの `use` に、実装ファイルだけにある型は渡せない | できない | 1 | `combo:own_types:mistake:private_type_in_header` |
-| パッケージとモジュール | 渡した先のモジュールは、型の公開メソッドを呼べる。実装ファイルだけにある型は、すべてのメソッドを呼べる | できる・できない | 3 | `combo:own_types:methods:*` |
+| パッケージとモジュール | 型引数には、`use` を記述したファイル内で修飾なしに参照できる型も渡せる。その型は `use` より後に宣言でき… | できる | 30 | `combo:own_types:{struct,integer_enum,enum,refined,refined_struct,fnshape,pointer,holds_the_instance,enum_holds_the_instance,through_another_type}:*`<br>`combo:own_types:nested:*`<br>`combo:own_types:hidden:*`<br>`combo:own_types:module_named_main:*` |
+| パッケージとモジュール | 型引数がその `use` 自身へ循環する指定は… | できない | 2 | `combo:own_types:mistake:use_of_itself`<br>`combo:own_types:mistake:uses_of_each_other` |
+| パッケージとモジュール | 名前に `_` があっても異なるモジュール・型・関数を区別する | できる | 25 | `combo:joined_names:*` |
+| パッケージとモジュール | 値として自身を含む循環定義はコンパイル時エラーである | できない | 1 | `combo:own_types:mistake:holds_itself` |
+| パッケージとモジュール | ヘッダの `use` には、実装ファイルのみに定義された型を渡せない | できない | 1 | `combo:own_types:mistake:private_type_in_header` |
+| パッケージとモジュール | 実体化先モジュールからは型の公開メソッドを呼び出せる。実装ファイルのみの型はすべてのメソッドを呼び出せる | できる・できない | 3 | `combo:own_types:methods:*` |
 | パッケージとモジュール | 型引数の不足・未知のパラメータ名・重複指定は… | できない | 3 | `combo:rules:type_argument_missing`<br>`combo:rules:type_argument_unknown`<br>`combo:rules:type_argument_twice` |
 | パッケージとモジュール | 修飾参照（型・列挙バリアント・関数・エフェクトの型） | できる・できない | 9 | `combo:rules:module_types`<br>`combo:rules:module_without_prefix`<br>`combo:rules:module_alias`<br>`combo:rules:effect_variant`<br>`combo:rules:module_type_without_prefix`<br>`combo:rules:type_without_prefix`<br>`combo:rules:effect_without_the_type` |
 | パッケージとモジュール | `platform` 節は…プラットフォーム名と一致しなければならない | できない | 3 | `combo:rules:entry_other_platform`<br>`combo:whole:header_of_another_platform`<br>`combo:whole:implementation_of_another_platform` |

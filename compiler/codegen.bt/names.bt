@@ -1,0 +1,197 @@
+use batt_lang.ast
+use batt_lang.checker
+use util.strbuf as sb
+use util.text_hash_map(V = i64) as id_by_name
+
+// The names in C are the names in batt joined with '_', which names in batt can also
+// have: 'a.b_c' and 'a_b.c' would both be 'batt_m_a_b_c'. Here the second one to need
+// a name gets a number after it.
+
+struct CNames {
+    taken: mut id_by_name.TextHashMap*,
+}
+
+fn CNames.#take(name: text) {
+    let _ = self->taken->#insert(name, 0)
+}
+
+fn CNames.are_free(names: text[]) -> bool {
+    for n in names {
+        if let _ = self->taken->get(n) { return false }
+    }
+    return true
+}
+
+// The runtime and the 'extern C' of effects are C already, so their names stay.
+fn CNames.#take_all_in(code: text) {
+    let mut start: i64 = -1
+    for i in 0..<code.len() {
+        let c: u8 = code.byte(i)
+        let in_name: bool = c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+        if in_name && start < 0 {
+            start = i
+        } else if !in_name && start >= 0 {
+            let word: text = code[start:i]
+            if word.starts_with("batt_") || word.starts_with("_batt_") { self->#take(word) }
+            start = -1
+        }
+    }
+}
+
+// Every name that the C of a type can have, on demand or not.
+fn names_of_type(nt: checker.NamedType, cname: text, key: text) -> text[] {
+    let names: mut text[] = new [; 68 + nt.enum_values.len() + nt.variants.len() + nt.ops.len()]
+    names.#push(cname)
+    for ev in nt.enum_values { names.#push("#{cname}_#{ev.name}") }
+    if !nt.variants.is_empty() { names.#push("#{cname}_tag") }
+    for v in nt.variants { names.#push("#{cname}_tag_#{v.name}") }
+    names.#push("batt_slice_#{key}")
+    names.#push("batt_mut_slice_#{key}")
+    names.#push("batt_slice_hdr_#{key}")
+    for op in new ["cap", "copy", "empty", "fill"] { names.#push("_batt_new_slice_#{op}_#{key}") }
+    for k in new [key, "slice_#{key}", "mslice_#{key}", "ptr_#{key}", "mptr_#{key}"] {
+        names.#push("batt_opt_#{k}")
+        names.#push("_batt_new_#{k}")
+        names.#push("_batt_keep_#{k}")
+        names.#push("_batt_keep_scan_#{k}")
+        names.#push("_batt_keep_root_#{k}")
+        names.#push("_batt_inspect_#{k}")
+    }
+    if nt.is_opaque {
+        for op in new ["scan_ro", "scan_mut", "ro", "mut"] { names.#push("batt_keep_#{op}_#{cname}") }
+    }
+    return names
+}
+
+fn CNames.#name_type(nt: checker.NamedType) -> checker.NamedType {
+    let mut cname: text = nt.cname
+    let mut key: text = nt.slice_key
+    let mut names: text[] = names_of_type(nt, cname, key)
+    let mut n: i64 = 1
+    while !self->are_free(names) {
+        n = n + 1
+        cname = "#{nt.cname}_#{n}"
+        key = "#{nt.slice_key}_#{n}"
+        names = names_of_type(nt, cname, key)
+    }
+    for name in names { self->#take(name) }
+    if n == 1 { return nt }
+    return checker.NamedType {
+        id: nt.id,
+        name: nt.name,
+        module_name: nt.module_name,
+        cname: cname,
+        slice_key: key,
+        kind: nt.kind,
+        is_opaque: nt.is_opaque,
+        is_sealed: nt.is_sealed,
+        base_id: nt.base_id,
+        assume: nt.assume,
+        has_refined_decl: nt.has_refined_decl,
+        refined_decl: nt.refined_decl,
+        fields: nt.fields,
+        enum_values: nt.enum_values,
+        variants: nt.variants,
+        ops: nt.ops,
+        fn_sig: nt.fn_sig,
+    }
+}
+
+// 'base' is the name to have if it is free.
+fn CNames.#name_func(fi: checker.FuncInfo, base: text) -> checker.FuncInfo {
+    let mut cname: text = base
+    let mut n: i64 = 1
+    while !self->are_free(new [cname]) {
+        n = n + 1
+        cname = "#{base}_#{n}"
+    }
+    self->#take(cname)
+    if cname.eq(fi.cname) { return fi }
+    return checker.FuncInfo {
+        id: fi.id,
+        module_name: fi.module_name,
+        recv_type_id: fi.recv_type_id,
+        recv_mutate: fi.recv_mutate,
+        name: fi.name,
+        cname: cname,
+        decl: fi.decl,
+        has_header_decl: fi.has_header_decl,
+        header_decl: fi.header_decl,
+        sig: fi.sig,
+        is_entry: fi.is_entry,
+        is_public: fi.is_public,
+        entry_idx: fi.entry_idx,
+        blocked_by: fi.blocked_by,
+    }
+}
+
+fn CNames.#take_fixed(prog: checker.CheckedProgram) {
+    self->#take_all_in(embed "assets/runtime.h" as text)
+    for nt in prog.types {
+        if nt.module_name.is_empty() && nt.name.eq(nt.slice_key) && is_builtin_name(nt.name) {
+            for name in names_of_type(nt, nt.cname, nt.slice_key) { self->#take(name) }
+        }
+    }
+    for tid in prog.platform_type_ids {
+        let nt: checker.NamedType = prog.types[tid]
+        for name in names_of_type(nt, nt.cname, nt.slice_key) { self->#take(name) }
+        for op in nt.ops { self->#take("#{nt.cname}_#{op.name}") }
+    }
+    for eff in prog.effects {
+        for item in eff.eff_ast.file.decls {
+            if let ast.EffectItem.ExternC(c) = item { self->#take_all_in(c.code) }
+        }
+    }
+    for e in prog.entries { self->#take("batt_#{e.decl.name}") }
+    for t in prog.tests { self->#take(t.cname) }
+}
+
+fn is_builtin_name(name: text) -> bool {
+    if let _ = c_builtin_type_name(name) { return true }
+    return false
+}
+
+impl fn with_c_names(prog: checker.CheckedProgram) -> checker.CheckedProgram {
+    let names: mut CNames* = new CNames { taken: new id_by_name.make() }
+    names->#take_fixed(prog)
+    let types: mut checker.NamedType[] = new [; prog.types.len()]
+    for nt in prog.types { types.#push(nt) }
+    let funcs: mut checker.FuncInfo[] = new [; prog.funcs.len()]
+    for fi in prog.funcs { funcs.#push(fi) }
+    for m in prog.modules {
+        for tid in m.all_type_ids { types[tid] = names->#name_type(types[tid]) }
+    }
+    for tid in prog.main_type_ids { types[tid] = names->#name_type(types[tid]) }
+    let is_test: mut bool[] = new [false; funcs.len()]
+    for t in prog.tests { is_test[t.func_id] = true }
+    let ids: mut i64[] = new [; funcs.len()]
+    for m in prog.modules {
+        for fid in m.all_func_ids { ids.#push(fid) }
+    }
+    for fid in prog.main_func_ids { ids.#push(fid) }
+    for fid in ids {
+        let fi: checker.FuncInfo = funcs[fid]
+        if fi.is_entry || is_test[fid] { continue }
+        let mut base: text = fi.cname
+        if fi.recv_type_id >= 0 { base = "#{types[fi.recv_type_id].cname}_#{fi.name}" }
+        funcs[fid] = names->#name_func(fi, base)
+    }
+    return checker.CheckedProgram {
+        platform_file: prog.platform_file,
+        effects: prog.effects,
+        source_file: prog.source_file,
+        types: types,
+        platform_type_ids: prog.platform_type_ids,
+        main_type_ids: prog.main_type_ids,
+        platform_type_names: prog.platform_type_names,
+        main_type_names: prog.main_type_names,
+        modules: prog.modules,
+        module_names: prog.module_names,
+        entries: prog.entries,
+        funcs: funcs,
+        main_func_ids: prog.main_func_ids,
+        main_func_names: prog.main_func_names,
+        embeds: prog.embeds,
+        tests: prog.tests,
+    }
+}

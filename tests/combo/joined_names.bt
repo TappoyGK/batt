@@ -1,0 +1,69 @@
+use cases
+use util.list(T = cases.Case) as case_list
+
+fn file(path: text, content: text) -> cases.File {
+    return cases.File { path: path, content: content }
+}
+
+// A program that prints the two values, which are 1 and 2 or hold them.
+fn both(repo: cases.Repo, label: text, files: cases.File[], uses: text, decls: text, a: text, b: text, shown: text) -> cases.Case {
+    let all: mut cases.File[] = new [; files.len() + 1]
+    for f in files {
+        all.#push(f)
+    }
+    all.#push(file("main.p.bt", "platform sys\n#{uses}\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    cli~>println(\"\#{#{a}} \#{#{b}}\")\n    return 0\n}\n#{decls}"))
+    return cases.prints("combo:joined_names:#{label}", repo.app(all), shown)
+}
+
+fn in_main(repo: cases.Repo, label: text, decls: text, a: text, b: text, shown: text) -> cases.Case {
+    return both(repo, "main:#{label}", new [], "", decls, a, b, shown)
+}
+
+impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+    let c: cases.File = file("c.h.bt", "param unmut T\nstruct C { v: T }\nfn of(v: T) -> C\nfn C.show() -> text\n")
+    let c_impl: cases.File = file("c.bt", "impl fn of(v: T) -> C { return C { v: v } }\nimpl fn C.show() -> text { return self->inspect() }\n")
+
+    // Modules
+    let types: cases.File[] = new [file("a.h.bt", "struct b_c { n: i64 }\n"), file("a_b.h.bt", "struct c { n: i64 }\n"), c, c_impl]
+    let shown: text = "b_c { n: 1 } c { n: 2 }"
+    out->#push(both(repo, "modules:types", types, "use a\nuse a_b\n", "", "a.b_c { n: 1 }.inspect()", "a_b.c { n: 2 }.inspect()", shown))
+    out->#push(both(repo, "modules:types_other_order", types, "use a_b\nuse a\n", "", "a.b_c { n: 1 }.inspect()", "a_b.c { n: 2 }.inspect()", shown))
+    let in_c: text = "C { v: b_c { n: 1 } } C { v: c { n: 2 } }"
+    out->#push(both(repo, "modules:type_arguments", types, "use a\nuse a_b\nuse c(T = a.b_c) as p\nuse c(T = a_b.c) as q\n", "", "p.of(a.b_c { n: 1 }).show()", "q.of(a_b.c { n: 2 }).show()", in_c))
+    out->#push(both(repo, "modules:type_arguments_other_order", types, "use c(T = a_b.c) as q\nuse c(T = a.b_c) as p\nuse a_b\nuse a\n", "", "p.of(a.b_c { n: 1 }).show()", "q.of(a_b.c { n: 2 }).show()", in_c))
+    let ptrs: cases.File[] = new [file("a.h.bt", "struct X { n: i64 }\n"), file("ptr_a.h.bt", "struct X { n: i64 }\n"), c, c_impl]
+    out->#push(both(repo, "modules:pointer_argument", ptrs, "use a\nuse ptr_a\nuse c(T = a.X*) as p\nuse c(T = ptr_a.X) as q\n", "", "p.of(new a.X { n: 1 }).show()", "q.of(ptr_a.X { n: 2 }).show()", "C { v: X { n: 1 } } C { v: X { n: 2 } }"))
+    let named: cases.File[] = new [file("a.h.bt", "struct X { n: i64 }\n"), file("c__T_a_X.h.bt", "struct C { n: i64 }\n"), c, c_impl]
+    out->#push(both(repo, "modules:named_as_an_instance", named, "use a\nuse c__T_a_X as q\nuse c(T = a.X) as p\n", "", "p.of(a.X { n: 1 }).show()", "q.C { n: 2 }.inspect()", "C { v: X { n: 1 } } C { n: 2 }"))
+    let funcs: cases.File[] = new [file("a.h.bt", "fn b_f() -> i64\n"), file("a.bt", "impl fn b_f() -> i64 { return 1 }\n"), file("a_b.h.bt", "fn f() -> i64\n    ensures result > 0\n"), file("a_b.bt", "impl fn f() -> i64 { return 2 }\n")]
+    out->#push(both(repo, "modules:functions", funcs, "use a\nuse a_b\n", "", "a.b_f()", "a_b.f()", "1 2"))
+    let methods: cases.File[] = new [file("a.h.bt", "struct S { n: i64 }\nfn S.f() -> i64\nfn S_f() -> i64\n"), file("a.bt", "impl fn S.f() -> i64 { return self->n }\nimpl fn S_f() -> i64 { return 2 }\n")]
+    out->#push(both(repo, "modules:method_and_function", methods, "use a\n", "", "a.S { n: 1 }.f()", "a.S_f()", "1 2"))
+    let private: cases.File[] = new [file("a.h.bt", "fn fn_f() -> i64\nfn g() -> i64\n"), file("a.bt", "impl fn fn_f() -> i64 { return 1 }\nimpl fn g() -> i64 { return f() }\nfn f() -> i64 { return 2 }\n")]
+    out->#push(both(repo, "modules:private_function", private, "use a\n", "", "a.fn_f()", "a.g()", "1 2"))
+    let hidden: cases.File[] = new [file("a.h.bt", "opaque struct b_c\nfn make() -> b_c*\nfn b_c.get() -> i64\n"), file("a.bt", "impl struct b_c { n: i64 }\nimpl fn make() -> b_c* { return new b_c { n: 1 } }\nimpl fn b_c.get() -> i64 { return self->n }\n"), file("a_b.h.bt", "opaque struct c\nfn make() -> c*\nfn c.get() -> i64\n"), file("a_b.bt", "impl struct c { n: i64 }\nimpl fn make() -> c* { return new c { n: 2 } }\nimpl fn c.get() -> i64 { return self->n }\n")]
+    out->#push(both(repo, "modules:opaque", hidden, "use a\nuse a_b\n", "", "a.make()->get()", "a_b.make()->get()", "1 2"))
+
+    let kept: cases.File[] = new [file("a.h.bt", "opaque struct X\nfn make() -> X*\nfn X.get() -> i64\n"), file("a.bt", "impl struct X { n: i64 }\nimpl arena fn make() -> X* { return new X { n: 1 } }\nimpl fn X.get() -> i64 { return self->n }\n")]
+    let keepers: text = "struct keep_scan_ro_batt_m_a_X { n: i64 }\nstruct keep_scan_mut_batt_m_a_X { n: i64 }\nstruct keep_ro_batt_m_a_X { n: i64 }\nstruct keep_mut_batt_m_a_X { n: i64 }\narena fn again() -> a.X* { return a.make() }\n"
+    out->#push(both(repo, "modules:opaque_kept", kept, "use a\n", keepers, "again()->get()", "keep_scan_ro_batt_m_a_X { n: keep_scan_mut_batt_m_a_X { n: keep_ro_batt_m_a_X { n: keep_mut_batt_m_a_X { n: 2 }.n }.n }.n }.n", "1 2"))
+    let contract: cases.File[] = new [file("m.h.bt", "struct X { n: i64 }\nfn f(x: X) -> X\n    requires x.inspect().len() > 0\n"), file("m.bt", "impl fn f(x: X) -> X { return x }\n")]
+    out->#push(both(repo, "modules:inspect_in_header", contract, "use m\n", "struct in_m__m_m_X { z: i64 }\n", "m.f(m.X { n: 1 }).inspect()", "in_m__m_m_X { z: 2 }.inspect()", "X { n: 1 } in_m__m_m_X { z: 2 }"))
+    out->#push(both(repo, "modules:inspect_in_instance", new [c, c_impl], "use c(T = X)\n", "struct X { n: i64 }\nstruct by_c__T_0main_X__X { z: i64 }\n", "c.of(X { n: 1 }).show()} \#{X { n: 1 }.inspect()", "by_c__T_0main_X__X { z: 2 }.inspect()", "C { v: X { n: 1 } } X { n: 1 } by_c__T_0main_X__X { z: 2 }"))
+    let sys: cases.File[] = new [file("sys.h.bt", "fn f(x: i64[]) -> i64\n    requires x.inspect().len() > 0\n"), file("sys.bt", "impl fn f(x: i64[]) -> i64 { return x.len() }\n")]
+    out->#push(both(repo, "modules:named_as_the_platform", sys, "use sys\n", "", "sys.f(new [5])", "(new [5, 6]).len()", "1 2"))
+
+    // One file
+    let x: text = "struct X { n: i64 }\n"
+    out->#push(in_main(repo, "enumerator_and_struct", "enum E { A = 1 }\nstruct E_A { n: i64 }\n", "E.A.inspect()", "E_A { n: 2 }.inspect()", "E.A E_A { n: 2 }"))
+    out->#push(in_main(repo, "variant_and_struct", "enum E { A(i64), B }\nstruct E_tag { n: i64 }\nstruct E_tag_A { n: i64 }\n", "E.A(1).inspect()", "E_tag { n: E_tag_A { n: 2 }.n }.inspect()", "E.A(1) E_tag { n: 2 }"))
+    out->#push(in_main(repo, "variant_and_method", "enum E { A(i64), B }\nfn E.tag_A() -> i64 { return 1 }\nfn E.tag() -> i64 { return 2 }\n", "E.A(1).tag_A()", "E.B.tag()", "1 2"))
+    out->#push(in_main(repo, "slice_and_struct", "#{x}struct slice_X { n: i64 }\nstruct mut_slice_X { n: i64 }\nstruct hdr_X { n: i64 }\n", "(new [X { n: 1 }]).inspect()", "(new [slice_X { n: mut_slice_X { n: hdr_X { n: 2 }.n }.n }]).inspect()", "[X { n: 1 }] [slice_X { n: 2 }]"))
+    out->#push(in_main(repo, "pointer_and_struct", "#{x}struct ptr_X { n: i64 }\narena fn kept() -> X* { return new X { n: 1 } }\narena fn kept_too() -> ptr_X* { return new ptr_X { n: 2 } }\n", "kept()->inspect()", "kept_too()->inspect()", "X { n: 1 } ptr_X { n: 2 }"))
+    out->#push(in_main(repo, "none_and_struct", "#{x}struct opt_X { n: i64 }\nstruct ptr_X { n: i64 }\nfn x() -> X or none { return X { n: 1 } }\nfn p() -> X* or none { return new X { n: 1 } }\nfn q() -> ptr_X or none { return ptr_X { n: 2 } }\n", "(x() or X { n: (p() or new X { n: 3 })->n }).n", "(q() or ptr_X { n: opt_X { n: 3 }.n }).n", "1 2"))
+    out->#push(in_main(repo, "function_and_struct", "struct fn_f { n: i64 }\nfn f() -> i64 { return 2 }\n", "fn_f { n: 1 }.n", "f()", "1 2"))
+    out->#push(in_main(repo, "method_and_struct", "#{x}struct X_go { n: i64 }\nfn X.go() -> i64 { return self->n }\n", "X { n: 1 }.go()", "X_go { n: 2 }.n", "1 2"))
+    out->#push(in_main(repo, "numbered_struct", "#{x}struct slice_X { n: i64 }\nstruct slice_X_2 { n: i64 }\n", "(new [X { n: 1 }]).len()", "slice_X { n: 1 }.n + slice_X_2 { n: 1 }.n", "1 2"))
+    out->#push(in_main(repo, "runtime", "struct text_len { n: i64 }\nstruct opt_i64 { n: i64 }\nstruct keep_plan { n: i64 }\n", "text_len { n: \"a\".len() }.n", "opt_i64 { n: keep_plan { n: 2 }.n }.n", "1 2"))
+    out->#push(in_main(repo, "effect_type", "struct cli_Cli { n: i64 }\nstruct cli_Cli_println { n: i64 }\n", "cli_Cli { n: 1 }.n", "cli_Cli_println { n: 2 }.n", "1 2"))
+}

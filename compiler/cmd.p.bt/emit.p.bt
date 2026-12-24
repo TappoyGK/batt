@@ -93,12 +93,13 @@ fn run_emit_platform_pkg(cli: cli.Cli, fs: fs.Fs; graph: manifest.PackageGraph*,
 }
 
 fn emit_loaded_app(cli: cli.Cli, fs: fs.Fs; app: project.LoadedApp, out_dir: text) -> i64 {
-    let checker.CheckResult.Ok(prog) = checker.check_program(app.pf, app.effects, app.mods, app.sf, app.embeds) else {
+    let checker.CheckResult.Ok(checked) = checker.check_program(app.pf, app.effects, app.mods, app.sf, app.embeds) else {
         checker.CheckResult.Err(d) => {
             cli~>eprintln(diag.format(d))
             return 1
         }
     }
+    let prog: checker.CheckedProgram = codegen.with_c_names(checked)
     let fs.IoStatus.Ok = fs~>mkdir_all(out_dir) else {
         cli~>eprintln("error: failed to create output directory")
         return 1

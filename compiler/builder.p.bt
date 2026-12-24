@@ -434,12 +434,13 @@ impl fn compile_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env
         let root_m: manifest.Manifest = app.graph->root()
         out_path = root_m.name
     }
-    let checker.CheckResult.Ok(prog) = checker.check_program(app.pf, app.effects, app.mods, app.sf, app.embeds) else {
+    let checker.CheckResult.Ok(checked) = checker.check_program(app.pf, app.effects, app.mods, app.sf, app.embeds) else {
         checker.CheckResult.Err(d) => {
             cli~>eprintln(diag.format(d))
             return 1
         }
     }
+    let prog: checker.CheckedProgram = codegen.with_c_names(checked)
     if project.write_embed_assets(cli, fs; tmp_dir, app.embeds) != 0 {
         return 1
     }
@@ -626,12 +627,13 @@ impl fn compile_tests_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: e
             return TestCompileResult.Err
         }
     }
-    let checker.CheckResult.Ok(prog) = checker.check_program(app.pf, app.effects, app.mods, app.sf, app.embeds) else {
+    let checker.CheckResult.Ok(checked) = checker.check_program(app.pf, app.effects, app.mods, app.sf, app.embeds) else {
         checker.CheckResult.Err(d) => {
             cli~>eprintln(diag.format(d))
             return TestCompileResult.Err
         }
     }
+    let prog: checker.CheckedProgram = codegen.with_c_names(checked)
     if prog.tests.is_empty() {
         cli~>println("0 passed, 0 failed (no tests found)")
         return TestCompileResult.Empty

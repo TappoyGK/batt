@@ -7,6 +7,7 @@ use file_kinds
 use hidden
 use manifest
 use operators
+use joined_names
 use own_types
 use patterns
 use refined
@@ -77,6 +78,7 @@ impl fn all(root: text) -> cases.Case[] {
     hidden.add(repo, #out)
     manifest.add(repo, #out)
     operators.add(repo, #out)
+    joined_names.add(repo, #out)
     own_types.add(repo, #out)
     patterns.add(repo, #out)
     refined.add(repo, #out)

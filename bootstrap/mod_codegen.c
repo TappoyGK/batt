@@ -8,6 +8,7 @@
 #include "mod_util__list__T_i64.h"
 #include "mod_util__list__T_text.h"
 #include "mod_batt_lang__token.h"
+#include "mod_util__text_hash_map__V_i64.h"
 
 typedef struct batt_m_codegen_UseMapEntry batt_m_codegen_UseMapEntry;
 typedef struct batt_m_codegen_RenameEntry batt_m_codegen_RenameEntry;
@@ -21,6 +22,7 @@ typedef struct batt_m_codegen_KeepKind batt_m_codegen_KeepKind;
 typedef struct batt_m_codegen_EmittedExpr batt_m_codegen_EmittedExpr;
 typedef struct batt_m_codegen_EmittedPlace batt_m_codegen_EmittedPlace;
 typedef struct batt_m_codegen_OrLeft batt_m_codegen_OrLeft;
+typedef struct batt_m_codegen_CNames batt_m_codegen_CNames;
 typedef struct batt_m_codegen_Includes batt_m_codegen_Includes;
 BATT_DECLARE_SLICE(m_codegen_UseMapEntry, batt_m_codegen_UseMapEntry)
 BATT_DECLARE_SLICE(m_codegen_RenameEntry, batt_m_codegen_RenameEntry)
@@ -34,6 +36,7 @@ BATT_DECLARE_SLICE(m_codegen_KeepKind, batt_m_codegen_KeepKind)
 BATT_DECLARE_SLICE(m_codegen_EmittedExpr, batt_m_codegen_EmittedExpr)
 BATT_DECLARE_SLICE(m_codegen_EmittedPlace, batt_m_codegen_EmittedPlace)
 BATT_DECLARE_SLICE(m_codegen_OrLeft, batt_m_codegen_OrLeft)
+BATT_DECLARE_SLICE(m_codegen_CNames, batt_m_codegen_CNames)
 BATT_DECLARE_SLICE(m_codegen_Includes, batt_m_codegen_Includes)
 struct batt_m_codegen_UseMapEntry {
     batt_text alias;
@@ -87,6 +90,9 @@ struct batt_m_codegen_OrLeft {
     batt_m_codegen_EmittedExpr r;
     batt_m_util__strbuf_StrBuf *pre;
     batt_text ind;
+};
+struct batt_m_codegen_CNames {
+    batt_m_util__text_hash_map__V_i64_TextHashMap *taken;
 };
 struct batt_m_codegen_Includes {
     batt_m_batt_lang__checker_CheckedProgram prog;
@@ -147,6 +153,7 @@ BATT_DEFINE_OPT(m_codegen_KeepKind, batt_m_codegen_KeepKind)
 BATT_DEFINE_OPT(m_codegen_EmittedExpr, batt_m_codegen_EmittedExpr)
 BATT_DEFINE_OPT(m_codegen_EmittedPlace, batt_m_codegen_EmittedPlace)
 BATT_DEFINE_OPT(m_codegen_OrLeft, batt_m_codegen_OrLeft)
+BATT_DEFINE_OPT(m_codegen_CNames, batt_m_codegen_CNames)
 BATT_DEFINE_OPT(m_codegen_Includes, batt_m_codegen_Includes)
 
 #ifndef _BATT_OPT_ptr_m_util__list__T_i64_Chunk
@@ -340,6 +347,14 @@ static batt_text batt_m_codegen_fn_format_eff_ast_params(batt_arena *arena, batt
 static batt_text batt_m_codegen_fn_format_plat_ast_params(batt_arena *arena, batt_slice_m_batt_lang__loader_LoadedEffect effects, batt_m_batt_lang__ast_Signature sig, batt_text leading);
 static void batt_m_codegen_fn_push_line_directive(batt_arena *arena, batt_m_util__strbuf_StrBuf *b, bool emit_lines, batt_text file, int64_t line);
 static void batt_m_codegen_fn_push_synthetic_line(batt_arena *arena, batt_m_util__strbuf_StrBuf *b, bool emit_lines, batt_text tag);
+static void batt_m_codegen_CNames_take(batt_arena *arena, batt_m_codegen_CNames *self, batt_text name);
+static bool batt_m_codegen_CNames_are_free(batt_arena *arena, const batt_m_codegen_CNames *self, batt_slice_text names);
+static void batt_m_codegen_CNames_take_all_in(batt_arena *arena, batt_m_codegen_CNames *self, batt_text code);
+static batt_slice_text batt_m_codegen_fn_names_of_type(batt_arena *arena, batt_m_batt_lang__checker_NamedType nt, batt_text cname, batt_text key);
+static batt_m_batt_lang__checker_NamedType batt_m_codegen_CNames_name_type(batt_arena *arena, batt_m_codegen_CNames *self, batt_m_batt_lang__checker_NamedType nt);
+static batt_m_batt_lang__checker_FuncInfo batt_m_codegen_CNames_name_func(batt_arena *arena, batt_m_codegen_CNames *self, batt_m_batt_lang__checker_FuncInfo fi, batt_text base);
+static void batt_m_codegen_CNames_take_fixed(batt_arena *arena, batt_m_codegen_CNames *self, batt_m_batt_lang__checker_CheckedProgram prog);
+static bool batt_m_codegen_fn_is_builtin_name(batt_arena *arena, batt_text name);
 static void batt_m_codegen_fn_emit_runtime_header(batt_arena *arena, batt_m_util__strbuf_StrBuf *b);
 static batt_slice_m_batt_lang__loader_Module batt_m_codegen_fn_extract_raw_mods(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog);
 static batt_m_codegen_Emitter * batt_m_codegen_fn_new_emitter(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog, bool emit_lines);
@@ -384,6 +399,18 @@ static void batt_m_codegen_Emitter_emit_opt_let_else_stmt(batt_arena *arena, bat
 static void batt_m_codegen_Emitter_emit_opt_return_stmt(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__strbuf_StrBuf *b, batt_m_util__diag_Pos pos, batt_m_codegen_EmittedExpr vr, batt_m_batt_lang__checker_Type ret_t, bool has_ens, batt_text indent);
 static batt_text batt_m_codegen_fn_slice_acc(batt_arena *arena, bool is_slice);
 static void batt_m_codegen_Emitter_emit_stmt(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__strbuf_StrBuf *b, batt_m_batt_lang__ast_Stmt stmt, batt_text indent);
+
+static inline batt_m_util__text_hash_map__V_i64_TextHashMap *_batt_new_m_util__text_hash_map__V_i64_TextHashMap(batt_arena *arena, batt_m_util__text_hash_map__V_i64_TextHashMap val) {
+    batt_m_util__text_hash_map__V_i64_TextHashMap *p = BATT_ARENA_NEW(arena, batt_m_util__text_hash_map__V_i64_TextHashMap);
+    *p = val;
+    return p;
+}
+
+static inline batt_m_codegen_CNames *_batt_new_m_codegen_CNames(batt_arena *arena, batt_m_codegen_CNames val) {
+    batt_m_codegen_CNames *p = BATT_ARENA_NEW(arena, batt_m_codegen_CNames);
+    *p = val;
+    return p;
+}
 
 static inline batt_m_util__list__T_i64_List *_batt_new_m_util__list__T_i64_List(batt_arena *arena, batt_m_util__list__T_i64_List val) {
     batt_m_util__list__T_i64_List *p = BATT_ARENA_NEW(arena, batt_m_util__list__T_i64_List);
@@ -513,6 +540,111 @@ static inline batt_m_codegen_EmittedExpr _batt_call_fn_batt_m_codegen_Emitter_em
     return batt_m_codegen_Emitter_emit_variant_call(arena, self, call, tid, vname);
 }
 #endif
+
+batt_m_batt_lang__checker_CheckedProgram batt_m_codegen_with_c_names(batt_arena *arena, batt_m_batt_lang__checker_CheckedProgram prog) {
+    batt_m_codegen_CNames *names = _batt_new_m_codegen_CNames(arena, (batt_m_codegen_CNames){
+        .taken = _batt_new_m_util__text_hash_map__V_i64_TextHashMap(arena, batt_m_util__text_hash_map__V_i64_make(arena)),
+    });
+    batt_m_codegen_CNames_take_fixed(arena, names, prog);
+    batt_mut_slice_m_batt_lang__checker_NamedType types = _batt_new_slice_cap_m_batt_lang__checker_NamedType(arena, (int64_t)prog.types->len, __FILE__, __LINE__);
+    {
+        batt_slice_m_batt_lang__checker_NamedType _batt_it_0 = prog.types;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_m_batt_lang__checker_NamedType nt = _batt_it_0->ptr[_batt_i_0];
+            _batt_mut_slice_push_m_batt_lang__checker_NamedType(types, nt, __FILE__, __LINE__);
+        }
+    }
+    batt_mut_slice_m_batt_lang__checker_FuncInfo funcs = _batt_new_slice_cap_m_batt_lang__checker_FuncInfo(arena, (int64_t)prog.funcs->len, __FILE__, __LINE__);
+    {
+        batt_slice_m_batt_lang__checker_FuncInfo _batt_it_1 = prog.funcs;
+        for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+            batt_m_batt_lang__checker_FuncInfo fi = _batt_it_1->ptr[_batt_i_1];
+            _batt_mut_slice_push_m_batt_lang__checker_FuncInfo(funcs, fi, __FILE__, __LINE__);
+        }
+    }
+    {
+        batt_slice_m_batt_lang__checker_ModuleInfo _batt_it_2 = prog.modules;
+        for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2->len; _batt_i_2++) {
+            batt_m_batt_lang__checker_ModuleInfo m = _batt_it_2->ptr[_batt_i_2];
+            {
+                batt_slice_i64 _batt_it_3 = m.all_type_ids;
+                for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
+                    int64_t tid = _batt_it_3->ptr[_batt_i_3];
+                    _batt_mut_slice_set_m_batt_lang__checker_NamedType(types, tid, batt_m_codegen_CNames_name_type(arena, names, _batt_mut_slice_get_m_batt_lang__checker_NamedType(types, tid, __FILE__, __LINE__)), __FILE__, __LINE__);
+                }
+            }
+        }
+    }
+    {
+        batt_slice_i64 _batt_it_4 = prog.main_type_ids;
+        for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4->len; _batt_i_4++) {
+            int64_t tid = _batt_it_4->ptr[_batt_i_4];
+            _batt_mut_slice_set_m_batt_lang__checker_NamedType(types, tid, batt_m_codegen_CNames_name_type(arena, names, _batt_mut_slice_get_m_batt_lang__checker_NamedType(types, tid, __FILE__, __LINE__)), __FILE__, __LINE__);
+        }
+    }
+    batt_mut_slice_bool is_test = _batt_new_slice_fill_bool(arena, false, (int64_t)funcs->len, __FILE__, __LINE__);
+    {
+        batt_slice_m_batt_lang__checker_TestInfo _batt_it_5 = prog.tests;
+        for (size_t _batt_i_5 = 0; _batt_i_5 < _batt_it_5->len; _batt_i_5++) {
+            batt_m_batt_lang__checker_TestInfo t = _batt_it_5->ptr[_batt_i_5];
+            _batt_mut_slice_set_bool(is_test, t.func_id, true, __FILE__, __LINE__);
+        }
+    }
+    batt_mut_slice_i64 ids = _batt_new_slice_cap_i64(arena, (int64_t)funcs->len, __FILE__, __LINE__);
+    {
+        batt_slice_m_batt_lang__checker_ModuleInfo _batt_it_6 = prog.modules;
+        for (size_t _batt_i_6 = 0; _batt_i_6 < _batt_it_6->len; _batt_i_6++) {
+            batt_m_batt_lang__checker_ModuleInfo m = _batt_it_6->ptr[_batt_i_6];
+            {
+                batt_slice_i64 _batt_it_7 = m.all_func_ids;
+                for (size_t _batt_i_7 = 0; _batt_i_7 < _batt_it_7->len; _batt_i_7++) {
+                    int64_t fid = _batt_it_7->ptr[_batt_i_7];
+                    _batt_mut_slice_push_i64(ids, fid, __FILE__, __LINE__);
+                }
+            }
+        }
+    }
+    {
+        batt_slice_i64 _batt_it_8 = prog.main_func_ids;
+        for (size_t _batt_i_8 = 0; _batt_i_8 < _batt_it_8->len; _batt_i_8++) {
+            int64_t fid = _batt_it_8->ptr[_batt_i_8];
+            _batt_mut_slice_push_i64(ids, fid, __FILE__, __LINE__);
+        }
+    }
+    {
+        batt_mut_slice_i64 _batt_it_9 = ids;
+        for (size_t _batt_i_9 = 0; _batt_i_9 < _batt_it_9->len; _batt_i_9++) {
+            int64_t fid = _batt_it_9->ptr[_batt_i_9];
+            batt_m_batt_lang__checker_FuncInfo fi = _batt_mut_slice_get_m_batt_lang__checker_FuncInfo(funcs, fid, __FILE__, __LINE__);
+            if (fi.is_entry || _batt_mut_slice_get_bool(is_test, fid, __FILE__, __LINE__)) {
+                continue;
+            }
+            batt_text base = fi.cname;
+            if (fi.recv_type_id >= INT64_C(0)) {
+                base = batt_text_join(arena, (const batt_text[]){ _batt_mut_slice_ptr_m_batt_lang__checker_NamedType(types, fi.recv_type_id, __FILE__, __LINE__)->cname, BATT_TEXT("_"), fi.name }, 3);
+            }
+            _batt_mut_slice_set_m_batt_lang__checker_FuncInfo(funcs, fid, batt_m_codegen_CNames_name_func(arena, names, fi, base), __FILE__, __LINE__);
+        }
+    }
+    return (batt_m_batt_lang__checker_CheckedProgram){
+        .platform_file = prog.platform_file,
+        .effects = prog.effects,
+        .source_file = prog.source_file,
+        .types = _batt_as_ro_slice_m_batt_lang__checker_NamedType(types),
+        .platform_type_ids = prog.platform_type_ids,
+        .main_type_ids = prog.main_type_ids,
+        .platform_type_names = prog.platform_type_names,
+        .main_type_names = prog.main_type_names,
+        .modules = prog.modules,
+        .module_names = prog.module_names,
+        .entries = prog.entries,
+        .funcs = _batt_as_ro_slice_m_batt_lang__checker_FuncInfo(funcs),
+        .main_func_ids = prog.main_func_ids,
+        .main_func_names = prog.main_func_names,
+        .embeds = prog.embeds,
+        .tests = prog.tests,
+    };
+}
 
 batt_text batt_m_codegen_emit_runtime_only_header(batt_arena *arena, bool emit_lines) {
     batt_m_util__strbuf_StrBuf *b = _batt_call_fn_batt_m_util__strbuf_with_cap(arena, INT64_C(16384), __FILE__, __LINE__);
@@ -2376,14 +2508,16 @@ static batt_text batt_m_codegen_Emitter_register_inspect_helper(batt_arena *aren
 static batt_text batt_m_codegen_Emitter_inspect_prefix(batt_arena *arena, const batt_m_codegen_Emitter *self, int64_t viewer) {
     if (!batt_text_is_empty(*(&self->header_name))) {
         if (viewer < INT64_C(0)) {
-            return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_inspect_in_"), self->header_name, BATT_TEXT("__") }, 3);
+            return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_inspect_0in_"), self->header_name, BATT_TEXT("__") }, 3);
         }
-        return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_inspect_in_"), _batt_slice_ptr_m_batt_lang__checker_ModuleInfo((&self->prog)->modules, viewer, __FILE__, __LINE__)->name, BATT_TEXT("__") }, 3);
+        batt_text name = _batt_slice_ptr_m_batt_lang__checker_ModuleInfo((&self->prog)->modules, viewer, __FILE__, __LINE__)->name;
+        return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_inspect_"), batt_i64_to_text(arena, batt_text_len(name)), BATT_TEXT("in_"), name, BATT_TEXT("__") }, 5);
     }
     if (viewer == self->home_idx) {
         return BATT_TEXT("_batt_inspect_");
     }
-    return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_inspect_by_"), _batt_slice_ptr_m_batt_lang__checker_ModuleInfo((&self->prog)->modules, viewer, __FILE__, __LINE__)->name, BATT_TEXT("__") }, 3);
+    batt_text name = _batt_slice_ptr_m_batt_lang__checker_ModuleInfo((&self->prog)->modules, viewer, __FILE__, __LINE__)->name;
+    return batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_inspect_"), batt_i64_to_text(arena, batt_text_len(name)), BATT_TEXT("by_"), name, BATT_TEXT("__") }, 5);
 }
 
 static void batt_m_codegen_Emitter_emit_inspect_helpers(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__strbuf_StrBuf *b) {
@@ -6264,6 +6398,254 @@ static void batt_m_codegen_fn_push_synthetic_line(batt_arena *arena, batt_m_util
         return;
     }
     batt_m_util__strbuf_StrBuf_push_line(arena, b, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("#line 1 \""), tag, BATT_TEXT("\"") }, 3));
+}
+
+static void batt_m_codegen_CNames_take(batt_arena *arena, batt_m_codegen_CNames *self, batt_text name) {
+    batt_m_util__text_hash_map__V_i64_TextHashMap_insert(arena, self->taken, name, INT64_C(0));
+}
+
+static bool batt_m_codegen_CNames_are_free(batt_arena *arena, const batt_m_codegen_CNames *self, batt_slice_text names) {
+    {
+        batt_slice_text _batt_it_0 = names;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_text n = _batt_it_0->ptr[_batt_i_0];
+            {
+                batt_opt_i64 _batt_m_1 = batt_m_util__text_hash_map__V_i64_TextHashMap_get(arena, self->taken, n);
+                if (_batt_m_1.ok) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+static void batt_m_codegen_CNames_take_all_in(batt_arena *arena, batt_m_codegen_CNames *self, batt_text code) {
+    int64_t start = batt_neg_i64(INT64_C(1));
+    {
+        int64_t _batt_e_0 = batt_text_len(code);
+        for (int64_t i = INT64_C(0); i < _batt_e_0; i++) {
+            uint8_t c = batt_text_byte(code, i);
+            bool in_name = ((((c == (uint8_t)95) || ((c >= (uint8_t)97) && (c <= (uint8_t)122))) || ((c >= (uint8_t)65) && (c <= (uint8_t)90))) || ((c >= (uint8_t)48) && (c <= (uint8_t)57)));
+            if (in_name && (start < INT64_C(0))) {
+                start = i;
+            } else if (!in_name && (start >= INT64_C(0))) {
+                batt_text word = batt_text_sub(code, start, true, i);
+                if (batt_text_starts_with(word, BATT_TEXT("batt_")) || batt_text_starts_with(word, BATT_TEXT("_batt_"))) {
+                    batt_m_codegen_CNames_take(arena, self, word);
+                }
+                start = batt_neg_i64(INT64_C(1));
+            }
+        }
+    }
+}
+
+static batt_slice_text batt_m_codegen_fn_names_of_type(batt_arena *arena, batt_m_batt_lang__checker_NamedType nt, batt_text cname, batt_text key) {
+    batt_mut_slice_text names = _batt_new_slice_cap_text(arena, batt_add_i64(batt_add_i64(batt_add_i64(INT64_C(68), (int64_t)nt.enum_values->len), (int64_t)nt.variants->len), (int64_t)nt.ops->len), __FILE__, __LINE__);
+    _batt_mut_slice_push_text(names, cname, __FILE__, __LINE__);
+    {
+        batt_slice_m_batt_lang__checker_EnumValueInfo _batt_it_0 = nt.enum_values;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_m_batt_lang__checker_EnumValueInfo ev = _batt_it_0->ptr[_batt_i_0];
+            _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ cname, BATT_TEXT("_"), ev.name }, 3), __FILE__, __LINE__);
+        }
+    }
+    if (!(nt.variants->len == 0)) {
+        _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ cname, BATT_TEXT("_tag") }, 2), __FILE__, __LINE__);
+    }
+    {
+        batt_slice_m_batt_lang__checker_VariantInfo _batt_it_1 = nt.variants;
+        for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+            batt_m_batt_lang__checker_VariantInfo v = _batt_it_1->ptr[_batt_i_1];
+            _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ cname, BATT_TEXT("_tag_"), v.name }, 3), __FILE__, __LINE__);
+        }
+    }
+    _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_slice_"), key }, 2), __FILE__, __LINE__);
+    _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_mut_slice_"), key }, 2), __FILE__, __LINE__);
+    _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_slice_hdr_"), key }, 2), __FILE__, __LINE__);
+    {
+        batt_mut_slice_text _batt_it_2 = _batt_new_slice_copy_text(arena, (const batt_text[]){ BATT_TEXT("cap"), BATT_TEXT("copy"), BATT_TEXT("empty"), BATT_TEXT("fill") }, 4);
+        for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2->len; _batt_i_2++) {
+            batt_text op = _batt_it_2->ptr[_batt_i_2];
+            _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_new_slice_"), op, BATT_TEXT("_"), key }, 4), __FILE__, __LINE__);
+        }
+    }
+    {
+        batt_mut_slice_text _batt_it_3 = _batt_new_slice_copy_text(arena, (const batt_text[]){ key, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("slice_"), key }, 2), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("mslice_"), key }, 2), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("ptr_"), key }, 2), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("mptr_"), key }, 2) }, 5);
+        for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
+            batt_text k = _batt_it_3->ptr[_batt_i_3];
+            _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_opt_"), k }, 2), __FILE__, __LINE__);
+            _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_new_"), k }, 2), __FILE__, __LINE__);
+            _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_keep_"), k }, 2), __FILE__, __LINE__);
+            _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_keep_scan_"), k }, 2), __FILE__, __LINE__);
+            _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_keep_root_"), k }, 2), __FILE__, __LINE__);
+            _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("_batt_inspect_"), k }, 2), __FILE__, __LINE__);
+        }
+    }
+    if (nt.is_opaque) {
+        {
+            batt_mut_slice_text _batt_it_4 = _batt_new_slice_copy_text(arena, (const batt_text[]){ BATT_TEXT("scan_ro"), BATT_TEXT("scan_mut"), BATT_TEXT("ro"), BATT_TEXT("mut") }, 4);
+            for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4->len; _batt_i_4++) {
+                batt_text op = _batt_it_4->ptr[_batt_i_4];
+                _batt_mut_slice_push_text(names, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_keep_"), op, BATT_TEXT("_"), cname }, 4), __FILE__, __LINE__);
+            }
+        }
+    }
+    return _batt_as_ro_slice_text(names);
+}
+
+static batt_m_batt_lang__checker_NamedType batt_m_codegen_CNames_name_type(batt_arena *arena, batt_m_codegen_CNames *self, batt_m_batt_lang__checker_NamedType nt) {
+    batt_text cname = nt.cname;
+    batt_text key = nt.slice_key;
+    batt_slice_text names = batt_m_codegen_fn_names_of_type(arena, nt, cname, key);
+    int64_t n = INT64_C(1);
+    while (!batt_m_codegen_CNames_are_free(arena, self, names)) {
+        n = batt_add_i64(n, INT64_C(1));
+        cname = batt_text_join(arena, (const batt_text[]){ nt.cname, BATT_TEXT("_"), batt_i64_to_text(arena, n) }, 3);
+        key = batt_text_join(arena, (const batt_text[]){ nt.slice_key, BATT_TEXT("_"), batt_i64_to_text(arena, n) }, 3);
+        names = batt_m_codegen_fn_names_of_type(arena, nt, cname, key);
+    }
+    {
+        batt_slice_text _batt_it_0 = names;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_text name = _batt_it_0->ptr[_batt_i_0];
+            batt_m_codegen_CNames_take(arena, self, name);
+        }
+    }
+    if (n == INT64_C(1)) {
+        return nt;
+    }
+    return (batt_m_batt_lang__checker_NamedType){
+        .id = nt.id,
+        .name = nt.name,
+        .module_name = nt.module_name,
+        .cname = cname,
+        .slice_key = key,
+        .kind = nt.kind,
+        .is_opaque = nt.is_opaque,
+        .is_sealed = nt.is_sealed,
+        .base_id = nt.base_id,
+        .assume = nt.assume,
+        .has_refined_decl = nt.has_refined_decl,
+        .refined_decl = nt.refined_decl,
+        .fields = nt.fields,
+        .enum_values = nt.enum_values,
+        .variants = nt.variants,
+        .ops = nt.ops,
+        .fn_sig = nt.fn_sig,
+    };
+}
+
+static batt_m_batt_lang__checker_FuncInfo batt_m_codegen_CNames_name_func(batt_arena *arena, batt_m_codegen_CNames *self, batt_m_batt_lang__checker_FuncInfo fi, batt_text base) {
+    batt_text cname = base;
+    int64_t n = INT64_C(1);
+    while (!batt_m_codegen_CNames_are_free(arena, self, _batt_as_ro_slice_text(_batt_new_slice_copy_text(arena, (const batt_text[]){ cname }, 1)))) {
+        n = batt_add_i64(n, INT64_C(1));
+        cname = batt_text_join(arena, (const batt_text[]){ base, BATT_TEXT("_"), batt_i64_to_text(arena, n) }, 3);
+    }
+    batt_m_codegen_CNames_take(arena, self, cname);
+    if (batt_text_eq(cname, fi.cname)) {
+        return fi;
+    }
+    return (batt_m_batt_lang__checker_FuncInfo){
+        .id = fi.id,
+        .module_name = fi.module_name,
+        .recv_type_id = fi.recv_type_id,
+        .recv_mutate = fi.recv_mutate,
+        .name = fi.name,
+        .cname = cname,
+        .decl = fi.decl,
+        .has_header_decl = fi.has_header_decl,
+        .header_decl = fi.header_decl,
+        .sig = fi.sig,
+        .is_entry = fi.is_entry,
+        .is_public = fi.is_public,
+        .entry_idx = fi.entry_idx,
+        .blocked_by = fi.blocked_by,
+    };
+}
+
+static void batt_m_codegen_CNames_take_fixed(batt_arena *arena, batt_m_codegen_CNames *self, batt_m_batt_lang__checker_CheckedProgram prog) {
+    batt_m_codegen_CNames_take_all_in(arena, self, batt_text_from_bytes(_batt_embed_0, sizeof(_batt_embed_0)));
+    {
+        batt_slice_m_batt_lang__checker_NamedType _batt_it_0 = prog.types;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_m_batt_lang__checker_NamedType nt = _batt_it_0->ptr[_batt_i_0];
+            if ((batt_text_is_empty(nt.module_name) && batt_text_eq(nt.name, nt.slice_key)) && batt_m_codegen_fn_is_builtin_name(arena, nt.name)) {
+                {
+                    batt_slice_text _batt_it_1 = batt_m_codegen_fn_names_of_type(arena, nt, nt.cname, nt.slice_key);
+                    for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+                        batt_text name = _batt_it_1->ptr[_batt_i_1];
+                        batt_m_codegen_CNames_take(arena, self, name);
+                    }
+                }
+            }
+        }
+    }
+    {
+        batt_slice_i64 _batt_it_2 = prog.platform_type_ids;
+        for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2->len; _batt_i_2++) {
+            int64_t tid = _batt_it_2->ptr[_batt_i_2];
+            batt_m_batt_lang__checker_NamedType nt = _batt_slice_get_m_batt_lang__checker_NamedType(prog.types, tid, __FILE__, __LINE__);
+            {
+                batt_slice_text _batt_it_3 = batt_m_codegen_fn_names_of_type(arena, nt, nt.cname, nt.slice_key);
+                for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
+                    batt_text name = _batt_it_3->ptr[_batt_i_3];
+                    batt_m_codegen_CNames_take(arena, self, name);
+                }
+            }
+            {
+                batt_slice_m_batt_lang__checker_OpInfo _batt_it_4 = nt.ops;
+                for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4->len; _batt_i_4++) {
+                    batt_m_batt_lang__checker_OpInfo op = _batt_it_4->ptr[_batt_i_4];
+                    batt_m_codegen_CNames_take(arena, self, batt_text_join(arena, (const batt_text[]){ nt.cname, BATT_TEXT("_"), op.name }, 3));
+                }
+            }
+        }
+    }
+    {
+        batt_slice_m_batt_lang__checker_EffectInfo _batt_it_5 = prog.effects;
+        for (size_t _batt_i_5 = 0; _batt_i_5 < _batt_it_5->len; _batt_i_5++) {
+            batt_m_batt_lang__checker_EffectInfo eff = _batt_it_5->ptr[_batt_i_5];
+            {
+                batt_slice_m_batt_lang__ast_EffectItem _batt_it_6 = eff.eff_ast.file.decls;
+                for (size_t _batt_i_6 = 0; _batt_i_6 < _batt_it_6->len; _batt_i_6++) {
+                    batt_m_batt_lang__ast_EffectItem item = _batt_it_6->ptr[_batt_i_6];
+                    {
+                        batt_m_batt_lang__ast_EffectItem _batt_m_7 = item;
+                        if (_batt_m_7.tag == batt_m_batt_lang__ast_EffectItem_tag_ExternC) {
+                            batt_m_batt_lang__ast_ExternCDecl c = _batt_m_7.data.ExternC;
+                            batt_m_codegen_CNames_take_all_in(arena, self, c.code);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    {
+        batt_slice_m_batt_lang__checker_EntryInfo _batt_it_8 = prog.entries;
+        for (size_t _batt_i_8 = 0; _batt_i_8 < _batt_it_8->len; _batt_i_8++) {
+            batt_m_batt_lang__checker_EntryInfo e = _batt_it_8->ptr[_batt_i_8];
+            batt_m_codegen_CNames_take(arena, self, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_"), e.decl.name }, 2));
+        }
+    }
+    {
+        batt_slice_m_batt_lang__checker_TestInfo _batt_it_9 = prog.tests;
+        for (size_t _batt_i_9 = 0; _batt_i_9 < _batt_it_9->len; _batt_i_9++) {
+            batt_m_batt_lang__checker_TestInfo t = _batt_it_9->ptr[_batt_i_9];
+            batt_m_codegen_CNames_take(arena, self, t.cname);
+        }
+    }
+}
+
+static bool batt_m_codegen_fn_is_builtin_name(batt_arena *arena, batt_text name) {
+    {
+        batt_opt_text _batt_m_0 = batt_m_codegen_fn_c_builtin_type_name(arena, name);
+        if (_batt_m_0.ok) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static void batt_m_codegen_fn_emit_runtime_header(batt_arena *arena, batt_m_util__strbuf_StrBuf *b) {

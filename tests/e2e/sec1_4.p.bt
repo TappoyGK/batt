@@ -93,7 +93,7 @@ impl fn run_sec1_to_4(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner
     if purity_ok {
         ctx->#pass(cli; "compiler purity (codegen and modules are pure)")
     }
-    ctx->#assert_ok_contains(cli; "load compiler codegen", load_res, "  codegen (6 files)")
+    ctx->#assert_ok_contains(cli; "load compiler codegen", load_res, "  codegen (7 files)")
     ctx->#assert_ok_contains(cli; "load compiler cmd", load_res, "  cmd (8 files)")
 
     let loc_dir: text = sb.path_join(ctx->root, "examples/loc")
