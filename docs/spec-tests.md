@@ -64,7 +64,7 @@
 | 構造体型・列挙型 | ペイロード型にエフェクト型…は指定できない | できない | 2 | `combo:effect_types:payload:*` |
 | 構造体型・列挙型 | 整数値指定を持つバリアントと持たないバリアントを混在させることはできない | できない | 2 | `combo:rules:mixed_variants`<br>`combo:rules:mixed_payload_and_value` |
 | 精緻型 | 精緻型の値は、その基底型と同じ演算や操作にそのまま使用できる | できる | 2 | `combo:operators:*:refined`<br>`combo:patterns:*:*:refined:*` (#115) |
-| 精緻型 | 値が精緻型を期待する位置へ渡されるとき…検査する | できない | 5 | `combo:checked:*` (#112)<br>`combo:refined:*` (#113) |
+| 精緻型 | 値が精緻型を期待する位置へ渡されるとき…検査する | できない | 9 | `combo:checked:*`<br>`combo:rules:where_builds_another_refined`<br>`combo:refined:*` (#113) |
 | 精緻型 | プラットフォームから精緻型の値を受け取るとき（操作の戻り値および入口関数の実引数）も…検査する | できない | 2 | `combo:whole:operation_refined_result`<br>`combo:whole:entry_refined_parameter` |
 | 精緻型 | 入口関数以外の仮引数として精緻型の値を受け取るとき…仮定する（呼び出し側で検査済みであるため） | できる | 1 | `combo:checked:argument:*` |
 | 関数型 | …の間では、構造的互換によって相互に代入・受け渡しできる | できる・できない | 5 | `combo:conversions:fnshape:*`<br>`combo:rules:fnshape_effect_differs`<br>`combo:rules:fnshape_or_none_differs`<br>checker.test.bt `fnshape_sig_mismatch`<br>`combo:rules:fnshape_effect_type_differs`<br>`combo:rules:fnshape_from_module`<br>`combo:rules:anon_fn_in_place` |

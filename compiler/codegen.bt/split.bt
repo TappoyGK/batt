@@ -313,20 +313,10 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
 
     let body_buf: mut sb.StrBuf* = sb.with_cap(4096)
 
-    // 1. Platform refined type predicate helpers
-    for pid in refined_base_first(prog.types, prog.platform_type_ids) {
-        em->#emit_refined_pred(#body_buf, prog.types[pid])
-    }
+    // 1. Platform refined type predicate helpers & struct constructors with refined fields
+    em->#emit_refined_helpers(#body_buf, prog.platform_type_ids)
 
-    // 2. Platform struct constructors with refined fields
-    for pid in prog.platform_type_ids {
-        let nt: checker.NamedType = prog.types[pid]
-        if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
-            em->emit_struct_ctor(#body_buf, nt)
-        }
-    }
-
-    // 3. Platform operation contract wrappers
+    // 2. Platform operation contract wrappers
     for pid in prog.platform_type_ids {
         let nt: checker.NamedType = prog.types[pid]
         for op in nt.ops {
@@ -443,15 +433,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
 
     // 2. Refined type predicate helpers & struct constructors for non-opaque public types
     let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
-    for tid in refined_base_first(prog.types, m.pub_type_ids) {
-        em->#emit_refined_pred(#pred_buf, prog.types[tid])
-    }
-    for tid in m.pub_type_ids {
-        let nt: checker.NamedType = prog.types[tid]
-        if !nt.is_opaque && nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
-            em->emit_struct_ctor(#pred_buf, nt)
-        }
-    }
+    em->#emit_refined_helpers(#pred_buf, non_opaque_pub.slice())
 
     // 3. External prototypes & call wrappers for public functions/methods
     let pfids: i64[] = m.pub_func_ids
@@ -519,15 +501,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     em->local_type_ids = src_tid_slice
     emit_named_type_group(#b, prog.types, src_tid_slice, false)
     let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
-    for tid in refined_base_first(prog.types, src_tid_slice) {
-        em->#emit_refined_pred(#pred_buf, prog.types[tid])
-    }
-    for tid in src_tid_slice {
-        let nt: checker.NamedType = prog.types[tid]
-        if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
-            em->emit_struct_ctor(#pred_buf, nt)
-        }
-    }
+    em->#emit_refined_helpers(#pred_buf, src_tid_slice)
 
     let fids: i64[] = m.all_func_ids
 
@@ -605,15 +579,7 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     em->local_type_ids = prog.main_type_ids
     emit_named_type_group(#b, prog.types, prog.main_type_ids, false)
     let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
-    for tid in refined_base_first(prog.types, prog.main_type_ids) {
-        em->#emit_refined_pred(#pred_buf, prog.types[tid])
-    }
-    for tid in prog.main_type_ids {
-        let nt: checker.NamedType = prog.types[tid]
-        if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(prog.types, nt) {
-            em->emit_struct_ctor(#pred_buf, nt)
-        }
-    }
+    em->#emit_refined_helpers(#pred_buf, prog.main_type_ids)
 
     let fids: i64[] = prog.main_func_ids
 

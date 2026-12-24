@@ -180,6 +180,14 @@ fn Emitter.#emit_expr_as(expr: ast.Expr*, target: checker.Type) -> text {
     return self->#adapt_slice_ro(r.code, r.typ, target)
 }
 
+// The code of a value put into a place of type 't', which checks a refined type.
+fn Emitter.checked_code(code: text, t: checker.Type) -> text {
+    if !is_refined_type(self->prog.types, t) {
+        return code
+    }
+    return "_batt_checked_#{self->prog.types[t.type_id].slice_key}(#{code}, __FILE__, __LINE__)"
+}
+
 fn has_inner_newline(s: text) -> bool {
     return s.len() > 1 && s[:s.len() - 1].contains("\n")
 }
@@ -604,7 +612,7 @@ fn Emitter.#emit_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: checker.Type) 
                 is_mut = false
             }
             let ptr_t: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut, type_id: elem_t.type_id }
-            return eexpr("#{helper}(arena, #{val_code})", ptr_t)
+            return eexpr("#{helper}(arena, #{self->checked_code(val_code, elem_t)})", ptr_t)
         }
         ast.Expr.NewSlice(e) => {
             let mut has_elem: bool = false
@@ -631,7 +639,7 @@ fn Emitter.#emit_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: checker.Type) 
                     }
                     self->#use_local_slice_op("BATT_DEFINE_NEW_SLICE_FILL", final_et.type_id)
                     let sk: text = self->prog.types[final_et.type_id].slice_key
-                    let mut code: text = "_batt_new_slice_fill_#{sk}(arena, #{init_code}, #{len_code}, __FILE__, __LINE__)"
+                    let mut code: text = "_batt_new_slice_fill_#{sk}(arena, #{self->checked_code(init_code, final_et)}, #{len_code}, __FILE__, __LINE__)"
                     let res_t: checker.Type = checker.Type { is_ptr: false, is_slice: true, is_mut: is_mut, type_id: final_et.type_id }
                     if !is_mut {
                         self->#use_local_slice_op("BATT_DEFINE_SLICE_AS_RO", final_et.type_id)
@@ -668,9 +676,9 @@ fn Emitter.#emit_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: checker.Type) 
                     let elem_ct: text = c_resolved_type(self->prog.types, final_et)
                     let b: mut sb.StrBuf* = sb.make()
                     let items: mut text[] = new [""; e.elems.len()]
-                    items[0] = self->#adapt_slice_ro(first_r.code, first_r.typ, final_et)
+                    items[0] = self->checked_code(self->#adapt_slice_ro(first_r.code, first_r.typ, final_et), final_et)
                     for i in 1..<e.elems.len() {
-                        items[i] = self->#emit_expr_as(new e.elems[i], final_et)
+                        items[i] = self->checked_code(self->#emit_expr_as(new e.elems[i], final_et), final_et)
                     }
                     b->#push_text("_batt_new_slice_copy_#{sk}(arena, #{self->array_lit("const #{elem_ct}[]", items)}, #{e.elems.len()})")
                     let mut code: text = b->to_text()
@@ -1191,7 +1199,7 @@ fn Emitter.#emit_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Emit
     let nt: checker.NamedType = self->prog.types[tid]
     let vidx: i64 = find_variant_idx(nt, vname) or 0
     let pt: checker.Type = nt.variants[vidx].payload
-    let arg_code: text = self->#emit_expr_as(call.pure_args[0].expr, pt)
+    let arg_code: text = self->checked_code(self->#emit_expr_as(call.pure_args[0].expr, pt), pt)
     return eexpr(self->variant_lit(nt.cname, vname, arg_code), val_t(tid))
 }
 
