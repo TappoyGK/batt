@@ -258,7 +258,7 @@ test "codegen: what is missing from a contract is an error with a place" {
                 wants = new ["0 values for the 1 fields"]
             }
             checker.IrNode.Builtin(c) => {
-                broken = new [checker.IrNode.Builtin(checker.IrBuiltin { op: 99, recv: c.recv, arrow: false, args: c.args })]
+                broken = new [checker.IrNode.Builtin(checker.IrOpCall { op: 99, recv: c.recv, arrow: false, args: c.args })]
                 wants = new ["no operation 99"]
             }
             checker.IrNode.Binary(b) => {
@@ -500,3 +500,71 @@ test "codegen: an anonymous function without a body is an error with a place" {
     let got: text = main_c(with_body(prog, fid, checker.FuncBody.Typed(bare)))
     assert got.starts_with("error: main.p.bt:5:15: internal error: typed IR: no body for the anonymous function"), got
 }
+
+test "codegen: the calls in a body are written without looking up names" {
+    let m = mod_src("m", "enum E { A = 1, B = 2 }\nstruct P { x: i64 }\nfn half(n: i64) -> i64\nfn P.good(n: i64) -> bool\n", "impl fn half(n: i64) -> i64 { return n / 2 }\nimpl fn P.good(n: i64) -> bool { return self->x > n }\n")
+    let main: text = """
+        use m
+        fnshape F(n: i64) -> i64
+        enum T { None, Num(i64) }
+        fn half(n: i64) -> i64 { return n / 4 }
+        fn quiet() { return }
+        fn f(p: m.P, n: i64, #out: mut T[]) -> i64 {
+            let a: i64 = half(n) + m.half(n)
+            let half: F = m.half
+            let ns: i64[] = new [half(a), m.half(a)]
+            out.#push(T.Num(half(n)))
+            quiet()
+            if p.good(ns.len()) && m.E.A == m.E.B { return 1 }
+            return a
+        }
+
+        """
+    let prog = check_app(main, new [m]) else { return }
+    let mut p: checker.CheckedProgram = without_names(prog)
+    let code: text = main_c(prog)
+    assert code.contains("int64_t a = batt_add_i64(batt_fn_half(arena, n), batt_m_m_half(arena, n));"), code
+    assert code.contains("(const int64_t[]){ half(arena, a), batt_m_m_half(arena, a) }"), code
+    assert code.contains("    batt_fn_quiet(arena);"), code
+    // The parameters and 'new i64[]' are written from the syntax tree, which needs the types.
+    p.module_names = prog.module_names
+    p.main_type_names = prog.main_type_names
+    assert code.eq(main_c(p))
+}
+
+test "codegen: a call that is missing from a body is an error with a place" {
+    // The first function has the number 0, and must not be called instead.
+    let prog = check_app("fn first(n: i64) -> i64 { return n }\nfn other(n: i64) -> i64 { return n + 1 }\nfn f() -> i64 {\n    let ns: i64[] = new [other(1)]\n    return other(ns[0])\n}\n", new []) else { return }
+    let fid = prog.main_func_names->get("f") else { return }
+    let checker.FuncBody.Typed(body) = *prog.body(fid) else {
+        assert false, "'f' has no typed body"
+        return
+    }
+    let mut calls: i64 = 0
+    for i, e in body.exprs.list {
+        let checker.IrNode.DirectCall(c) = e.node else { continue }
+        calls = calls + 1
+        let nodes: checker.IrNode[] = new [checker.IrNode.DirectCall(checker.IrCall { func_id: fn_no(-1), args: c.args }), checker.IrNode.DirectCall(checker.IrCall { func_id: c.func_id, args: new [] })]
+        let wants: text[] = new ["no function -1", "0 arguments for the 1 parameters of function 1"]
+        for j, node in nodes {
+            let mut b: checker.IrBody = body
+            b.exprs = exprs_with(body.exprs, ex(i), node)
+            let got: text = main_c(with_body(prog, fid, checker.FuncBody.Typed(b)))
+            assert got.starts_with("error: main.p.bt:") && got.contains("internal error: typed IR: #{wants[j]}"), got
+        }
+    }
+    assert calls == 2 && body.tree_calls.len() == 2
+    let tables: CallTable[] = new [CallTable { ids: new [] }, CallTable { ids: new [checker.no_expr(), body.tree_calls[1]] }]
+    for t in tables {
+        let mut b: checker.IrBody = body
+        b.tree_calls = t.ids
+        let got: text = main_c(with_body(prog, fid, checker.FuncBody.Typed(b)))
+        assert got.starts_with("error: main.p.bt:5:") && got.contains("internal error: typed IR: no expression for the call 0"), got
+    }
+    let mut far: checker.IrBody = body
+    far.tree_calls = new [ex(99), body.tree_calls[1]]
+    let got: text = main_c(with_body(prog, fid, checker.FuncBody.Typed(far)))
+    assert got.contains("internal error: typed IR: no expression 99"), got
+}
+
+struct CallTable { ids: checker.ExprId[] }

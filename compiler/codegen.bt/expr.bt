@@ -40,22 +40,6 @@ fn deref_ptr_code(pcode: text) -> text {
     return "*#{pcode}"
 }
 
-fn Emitter.#emit_recv_expr(sel: ast.SelectorExpr, #has_place_ptr: mut bool*, #place_ptr_code: mut text*) -> EmittedExpr {
-    if !sel.arrow && is_arena_place_expr(sel.x) {
-        let pl: EmittedPlace = self->#emit_arena_place_ptr(sel.x)
-        let mut pt: checker.Type = pl.typ
-        if !pl.is_mut && pt.is_ref() && pt.is_mut() {
-            pt = pt.read_only()
-        }
-        if !pt.is_slice() && !pt.is_ptr() {
-            *has_place_ptr = true
-            *place_ptr_code = pl.ptr_code
-        }
-        return eexpr(deref_ptr_code(pl.ptr_code), pt)
-    }
-    return self->#emit_expr(sel.x)
-}
-
 fn Emitter.#emit_arena_place_ptr(expr: ast.Expr*) -> EmittedPlace {
     if self->has_chain_code {
         self->has_chain_code = false
@@ -65,11 +49,29 @@ fn Emitter.#emit_arena_place_ptr(expr: ast.Expr*) -> EmittedPlace {
     return self->#emit_place_node(expr)
 }
 
+struct ChainCall {
+    at: i64, // for ast.chain_at
+    number: i64,
+}
+
+// The outermost call in the chain 'expr'
+fn chain_call(expr: ast.Expr*) -> ChainCall or none {
+    for i in 0..=ast.chain_len(expr) {
+        if let ast.Expr.Call(c) = *ast.chain_at(expr, i) { return ChainCall { at: i, number: c.number } }
+    }
+    return none
+}
+
 // Emits what expr is applied to when that is a long chain, from the innermost part
 // up. Every part emits what it is applied to first, and then gets the code here
-// instead of going down again.
+// instead of going down again. A call is written from the IR, with what it is applied
+// to. When its code is there already (#emit_ir_chain), this goes on with what is around it.
 fn Emitter.#emit_chain(expr: ast.Expr*) {
     let mut n: i64 = ast.chain_len(expr)
+    if let c = chain_call(expr) {
+        n = c.at
+        if self->has_chain_code { n = n - 1 }
+    }
     while n > 0 {
         let e: ast.Expr* = ast.chain_at(expr, n)
         if takes_place(ast.chain_at(expr, n - 1)) && is_arena_place_expr(e) {
@@ -86,14 +88,8 @@ fn Emitter.#emit_chain(expr: ast.Expr*) {
 
 // Whether e works on the place it is applied to, when that is one.
 fn takes_place(e: ast.Expr*) -> bool {
-    match *e {
-        ast.Expr.Selector(s) => { return !s.arrow }
-        ast.Expr.Call(c) => {
-            if let ast.Expr.Selector(s) = *c.callee { return !s.arrow }
-            return false
-        }
-        _ => { return false }
-    }
+    if let ast.Expr.Selector(s) = *e { return !s.arrow }
+    return false
 }
 
 fn Emitter.#emit_place_node(expr: ast.Expr*) -> EmittedPlace {
@@ -771,7 +767,7 @@ fn Emitter.#emit_expr_node(expr: ast.Expr*, exp: checker.Expected) -> EmittedExp
             return self->#emit_selector_expr(e)
         }
         ast.Expr.Call(e) => {
-            return self->#emit_call_expr(e)
+            return self->#emit_tree_call(e)
         }
         ast.Expr.AnonFn(e) => {
             return self->#emit_anon_fn(e)
@@ -1224,21 +1220,6 @@ fn Emitter.#emit_selector_expr(e: ast.SelectorExpr) -> EmittedExpr {
     return eexpr(field_code(xr.code, false, e.name), ft)
 }
 
-fn Emitter.#emit_call_args_list(#b: mut sb.StrBuf*, call: ast.CallExpr, sig: checker.ResolvedSig, has_leading: bool) {
-    let mut cnt: i64 = 0
-    if has_leading { cnt = 1 }
-    for i, ea in call.effect_args {
-        if cnt > 0 { b->#push_text(", ") }
-        b->#push_text(self->#emit_expr_as(ea.expr, sig.effect_params[i]))
-        cnt = cnt + 1
-    }
-    for j, pa in call.pure_args {
-        if cnt > 0 { b->#push_text(", ") }
-        b->#push_text(self->#emit_expr_as(pa.expr, sig.pure_params[j]))
-        cnt = cnt + 1
-    }
-}
-
 // The function that checks the contracts of 'fid' and calls it. Wrappers are written
 // in the order of the functions, so one that calls a later one needs its declaration.
 fn Emitter.#wrapper_name(fid: checker.FuncId) -> text
@@ -1248,14 +1229,6 @@ fn Emitter.#wrapper_name(fid: checker.FuncId) -> text
         self->early_wrappers->#push(fid)
     }
     return "_batt_call_fn_#{self->prog.funcs.at(fid)->cname}"
-}
-
-fn Emitter.#emit_func_call(call: ast.CallExpr, fid: checker.FuncId) -> EmittedExpr
-    requires self->prog.funcs.has(fid)
-{
-    let args: mut sb.StrBuf* = sb.make()
-    self->#emit_call_args_list(#args, call, self->prog.funcs.at(fid)->sig, true)
-    return self->func_call(fid, self->#callee_name(fid), args->to_text())
 }
 
 // What a call of the function 'fid' calls: the function or its wrapper
@@ -1278,28 +1251,6 @@ fn Emitter.func_call(fid: checker.FuncId, callee: text, args: text) -> EmittedEx
         return eexpr(code, checker.Type.Void)
     }
     return EmittedExpr { code: code, typ: fi.sig.return_type, is_opt: fi.sig.can_be_none }
-}
-
-fn Emitter.#emit_variant_call(call: ast.CallExpr, tid: checker.TypeId, vname: text) -> EmittedExpr
-    requires self->prog.types.has(tid)
-{
-    let nt: checker.NamedType = *self->prog.types.at(tid)
-    let vidx: i64 = find_variant_idx(nt, vname) or 0
-    let pt: checker.Type = nt.variants[vidx].payload
-    let arg_code: text = self->checked_code(self->#emit_expr_as(call.pure_args[0].expr, pt), pt)
-    return eexpr(self->variant_lit(nt.cname, vname, arg_code), checker.value_type(tid))
-}
-
-fn Emitter.#emit_fn_value_call(call: ast.CallExpr, callee_code: text, callee_t: checker.Type) -> EmittedExpr {
-    let u: checker.TypeId = underlying_tid(self->prog.types, callee_t.id())
-    let sig: checker.ResolvedSig = self->prog.types.at(u)->fn_sig
-    let args: mut sb.StrBuf* = sb.make()
-    self->#emit_call_args_list(#args, call, sig, true)
-    let code: text = value_call_code(callee_code, args->to_text())
-    if !sig.has_return {
-        return eexpr(code, checker.Type.Void)
-    }
-    return EmittedExpr { code: code, typ: sig.return_type, is_opt: sig.can_be_none }
 }
 
 fn Emitter.#slice_op_code(op: checker.SliceOp, x: EmittedExpr) -> text {
@@ -1359,169 +1310,4 @@ fn Emitter.recv_arg(code: text, is_lvalue: bool, tid: checker.TypeId) -> text {
 fn value_call_code(callee: text, args: text) -> text {
     if !callee.is_empty() && callee.byte(0) == '*' { return "(#{callee})(arena#{args})" }
     return "#{callee}(arena#{args})"
-}
-
-fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
-    match *call.callee {
-        ast.Expr.Ident(id) => {
-            if let v = self->find_source_var(id) {
-                return self->#emit_fn_value_call(call, v.code, v.typ)
-            }
-            let fid = self->find_cur_func(id.name) else {
-                self->#fail_ir(id.pos, "no function '#{id.name}'")
-                return eexpr("", checker.Type.Void)
-            }
-            return self->#emit_func_call(call, fid)
-        }
-        ast.Expr.Selector(sel) => {
-            if !sel.arrow && !sel.mutate {
-                match *sel.x {
-                    ast.Expr.Ident(id) => {
-                        let mut is_var: bool = false
-                        if let _ = self->find_source_var(id) {
-                            is_var = true
-                        }
-                        if !is_var {
-                            if let mi = self->find_use_mod(id.name) {
-                                let fid: checker.FuncId = self->prog.names(mi)->pub_funcs.get(sel.name) or checker.no_func()
-                                return self->#emit_func_call(call, fid)
-                            }
-                            if let tid = self->lookup_type_id("", id.name) {
-                                if self->prog.types.at(tid)->kind == checker.TypeKind.TaggedEnum {
-                                    return self->#emit_variant_call(call, tid, sel.name)
-                                }
-                            }
-                        }
-                    }
-                    ast.Expr.Selector(inner) => {
-                        if !inner.arrow && !inner.mutate {
-                            if let ast.Expr.Ident(mod_id) = *inner.x {
-                                if let tid = self->lookup_type_id(mod_id.name, inner.name) {
-                                    if self->prog.types.at(tid)->kind == checker.TypeKind.TaggedEnum {
-                                        return self->#emit_variant_call(call, tid, sel.name)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-
-            // Receiver call (slice builtin / builtin op / method / platform op)
-            let has_place_ptr: mut bool* = new false
-            let place_ptr_code: mut text* = new ""
-            let recv: EmittedExpr = self->#emit_recv_expr(sel, #has_place_ptr, #place_ptr_code)
-            if recv.typ.is_slice() {
-                if sel.name.eq("push") {
-                    let sk: text = self->prog.types.at(recv.typ.id())->slice_key
-                    let elem_t: checker.Type = checker.value_type(recv.typ.id())
-                    let mut val_code: text = self->#emit_expr_as(call.pure_args[0].expr, elem_t)
-                    if is_refined_type(self->prog.types, elem_t) {
-                        let seq: i64 = self->match_seq
-                        self->match_seq = self->match_seq + 1
-                        let vname: text = "_batt_pv_#{seq}"
-                        let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
-                        let rkey: text = self->prog.types.at(elem_t.id())->slice_key
-                        let rname: text = self->prog.types.at(elem_t.id())->name
-                        self->pre_stmts->#push_line("#{self->cur_indent}#{fmt_param_decl(elem_ct, vname)} = #{val_code};")
-                        if !self->in_no_contracts_guard {
-                            self->pre_stmts->#push_line("#ifndef BATT_NO_CONTRACTS")
-                        }
-                        self->pre_stmts->#push_line("#{self->cur_indent}_BATT_CONTRACT(_batt_pred_#{rkey}(arena, #{vname}), \"refinement check failed for #{rname}\");")
-                        if !self->in_no_contracts_guard {
-                            self->pre_stmts->#push_line("#endif")
-                        }
-                        val_code = vname
-                    }
-                    self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_PUSH", recv.typ.id())
-                    return eexpr("_batt_mut_slice_push_#{sk}(#{recv.code}, #{val_code}, __FILE__, __LINE__)", checker.Type.Void)
-                }
-                let op: checker.SliceOp = checker.slice_op_named(sel.name) or checker.SliceOp.ToText
-                let code: text = self->#slice_op_code(op, recv)
-                if op == checker.SliceOp.Len || op == checker.SliceOp.Cap { return eexpr(code, checker.value_type(checker.i64_id())) }
-                if op == checker.SliceOp.IsEmpty { return eexpr(code, checker.value_type(checker.bool_id())) }
-                if op == checker.SliceOp.First || op == checker.SliceOp.Last {
-                    return EmittedExpr { code: code, typ: checker.value_type(recv.typ.id()), is_opt: true }
-                }
-                return eexpr(code, checker.value_type(checker.text_id()))
-            }
-
-            let target_tid: checker.TypeId = underlying_tid(self->prog.types, recv.typ.id())
-            if sel.name.eq("inspect") {
-                return eexpr(self->#inspect_code(target_tid, recv.code, sel.arrow), checker.value_type(checker.text_id()))
-            }
-            let nt: checker.NamedType = *self->prog.types.at(target_tid)
-            let oidx = find_op_idx(nt, sel.name) else {
-                let fidx: i64 = find_field_idx(nt, sel.name) or 0
-                let ft: checker.Type = nt.fields[fidx].typ
-                let mut base_code: text = recv.code
-                if !base_code.is_empty() && base_code.byte(0) == '*' {
-                    base_code = "(#{base_code})"
-                }
-                let mut fcode: text = "#{base_code}.#{c_name(sel.name)}"
-                if sel.arrow {
-                    fcode = "#{base_code}->#{c_name(sel.name)}"
-                }
-                return self->#emit_fn_value_call(call, fcode, ft)
-            }
-            let op: checker.OpInfo = nt.ops[oidx]
-
-            if op.is_builtin {
-                let mut arg: text = recv.code
-                if sel.arrow {
-                    match *sel.x {
-                        ast.Expr.Ident(_) | ast.Expr.SelfExpr(_) | ast.Expr.Selector(_) => { arg = "*#{arg}" }
-                        _ => { arg = "*(#{arg})" }
-                    }
-                }
-                let args: mut sb.StrBuf* = sb.make()
-                self->#emit_call_args_list(#args, call, op.sig, true)
-                return EmittedExpr { code: builtin_code(nt, op, arg, args->to_text()), typ: op.sig.return_type, is_opt: op.sig.can_be_none }
-            }
-
-            let mut recv_arg: text = recv.code
-            if *has_place_ptr {
-                recv_arg = *place_ptr_code
-            } else if !sel.arrow {
-                recv_arg = self->recv_arg(recv.code, is_c_lvalue_expr(sel.x), target_tid)
-            }
-
-            if !op.func_id.is_none() {
-                let callee: text = self->#callee_name(op.func_id)
-                let args: mut sb.StrBuf* = sb.make()
-                self->#emit_call_args_list(#args, call, self->prog.funcs.at(op.func_id)->sig, true)
-                return self->func_call(op.func_id, callee, ", #{recv_arg}#{args->to_text()}")
-            }
-
-            // Platform operation
-            let wrapped: bool = op_needs_wrapper(self->prog.types, op)
-            let b: mut sb.StrBuf* = sb.make()
-            if wrapped {
-                b->#push_text("_batt_call_")
-                b->#push_text(nt.slice_key)
-                b->#push_byte('_')
-                b->#push_text(op.name)
-            } else {
-                b->#push_text(nt.cname)
-                b->#push_byte('_')
-                b->#push_text(op.name)
-            }
-            b->#push_text("(arena, ")
-            b->#push_text(recv_arg)
-            self->#emit_call_args_list(#b, call, op.sig, true)
-            if wrapped {
-                b->#push_text(", __FILE__, __LINE__")
-            }
-            b->#push_byte(')')
-            if !op.sig.has_return {
-                return eexpr(b->to_text(), checker.Type.Void)
-            }
-            return EmittedExpr { code: b->to_text(), typ: op.sig.return_type, is_opt: op.sig.can_be_none }
-        }
-        _ => {
-            let cr: EmittedExpr = self->#emit_expr(call.callee)
-            return self->#emit_fn_value_call(call, cr.code, cr.typ)
-        }
-    }
 }

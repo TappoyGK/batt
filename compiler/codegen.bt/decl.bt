@@ -98,6 +98,7 @@ fn no_body() -> checker.IrBody {
         blocks: new [],
         locals: new [],
         anon_fns: new [],
+        tree_calls: new [],
         root: checker.BlockId { index: -1 },
     }
 }
