@@ -726,7 +726,6 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
     }
 }
 
-// Contracts of a function or method, once every function they can call is registered.
 // The contracts of a function that has a declaration for its callers are there only.
 fn Checker.#check_no_contracts(fd: ast.FuncDecl, place: text) {
     let cl = fd.contracts.first() else { return }
@@ -735,6 +734,7 @@ fn Checker.#check_no_contracts(fd: ast.FuncDecl, place: text) {
     self->#fail(cl.pos, "'#{kind}' cannot be written on the 'impl' side: write it #{place}")
 }
 
+// Contracts of a function or method, once every function they can call is registered.
 fn Checker.#check_func_contracts(fid: i64, contracts: ast.ContractClause[])
     requires fid >= 0 && fid < self->func_cnt
 {
