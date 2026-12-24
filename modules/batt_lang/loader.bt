@@ -4,8 +4,8 @@ use lexer
 use manifest
 use parser
 use util.strbuf as sb
-use util.list(T = text) as text_list
-use util.list(T = ast.SourceFile) as sf_list
+use util.chunk_chain(T = text) as text_list
+use util.chunk_chain(T = ast.SourceFile) as sf_list
 
 // A module being loaded.
 struct Visit {
@@ -21,7 +21,7 @@ struct LoaderState {
     sources: ModuleSource[],
     visits: mut Visit[], // the first visit_cnt are being loaded, each used by the one before
     visit_cnt: i64,
-    arg_uses: text_list.List, // the places of the uses whose type arguments are being loaded
+    arg_uses: text_list.ChunkChain, // the places of the uses whose type arguments are being loaded
     order: mut Module[],
     has_err: bool,
     err: diag.Diag,
@@ -203,10 +203,10 @@ impl fn mangle_type_name(b: TypeParamBind) -> text {
     return s->to_text()
 }
 
-fn list_contains_name(xs: text_list.List*, name: text) -> bool {
+fn list_contains_name(xs: text_list.ChunkChain*, name: text) -> bool {
     let mut cur = xs->first_chunk() else { return false }
     while true {
-        if contains_name(cur->items(), name) {
+        if contains_name(cur->as_slice(), name) {
             return true
         }
         let nxt = cur->next() else { return false }
@@ -567,7 +567,7 @@ fn load_use(#st: mut LoaderState*, site: UseSite, owner_m: manifest.Manifest, ow
     if let _ = find_instance(st->order, target_pkg_key, u.name, binds) { return }
     canon = st->unused_name(canon)
 
-    let mut files: sf_list.List = sf_list.make()
+    let mut files: sf_list.ChunkChain = sf_list.make()
 
     if !msrc.has_impl {
         if !hf.func_sigs.is_empty() {
@@ -594,7 +594,7 @@ fn load_use(#st: mut LoaderState*, site: UseSite, owner_m: manifest.Manifest, ow
         }
     }
 
-    let file_slice: ast.SourceFile[] = files.slice()
+    let file_slice: ast.SourceFile[] = files.to_slice()
     let home: Home = st->home_of(binds)
     st->#push_visit(Visit { canon: canon, pkg_name: target_pkg_key, mod_name: u.name, home: home })
     let hsite: UseSite = header_site(target_pkg_key, canon, binds, hf, file_slice)
@@ -697,7 +697,7 @@ fn check_bind(real: TypeParamBind, tp: ast.TypeParamDecl, holds_mut: bool) -> Ty
 // combination of assumptions ('param unmut T' is only assumed to be unmut).
 fn load_check_instances(#st: mut LoaderState*) {
     let loaded: Module[] = st->order[:]
-    let seen: mut text_list.List* = new text_list.make()
+    let seen: mut text_list.ChunkChain* = new text_list.make()
     for m in loaded {
         if m.type_binds.is_empty() || m.check_only {
             continue

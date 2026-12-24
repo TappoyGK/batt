@@ -3,8 +3,8 @@ use batt_lang.checker
 use util.diag
 use batt_lang.loader
 use util.strbuf as sb
-use util.list(T = i64) as i64_list
-use util.list(T = text) as text_list
+use util.chunk_chain(T = i64) as i64_list
+use util.chunk_chain(T = text) as text_list
 
 fn extract_raw_mods(prog: checker.CheckedProgram) -> loader.Module[] {
     let out: mut loader.Module[] = new [; prog.modules.len()]
@@ -176,13 +176,13 @@ fn Emitter.#emit_func_wrapper(#b: mut sb.StrBuf*, fi_idx: i64) {
 
 // What the call wrappers use and the file has only after them.
 fn Emitter.emit_early_decls(#b: mut sb.StrBuf*) {
-    let fids: i64[] = self->early_wrappers->slice()
+    let fids: i64[] = self->early_wrappers->to_slice()
     for fid in fids {
         let fi: checker.FuncInfo = self->prog.funcs[fid]
         let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false, new [])
         b->#push_line("static inline #{c_resolved_return_type(self->prog.types, fi.sig)} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *file, int line);")
     }
-    let vals: i64[] = self->early_fnvals->slice()
+    let vals: i64[] = self->early_fnvals->to_slice()
     for fid in vals {
         b->#push_line("#{self->fnval_head(fid)};")
     }
@@ -538,8 +538,8 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     push_synthetic_line(#b, emit_lines, "<batt generated>")
 
     // 1. Public types of the modules (opaque types: forward decl + keep prototypes only)
-    let mut non_opaque_pub: i64_list.List = i64_list.make()
-    let mut pub_funcs: i64_list.List = i64_list.make()
+    let mut non_opaque_pub: i64_list.ChunkChain = i64_list.make()
+    let mut pub_funcs: i64_list.ChunkChain = i64_list.make()
     for mi in members {
         for tid in prog.modules[mi].pub_type_ids {
             let nt: checker.NamedType = prog.types[tid]
@@ -553,10 +553,10 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
             pub_funcs.#push(fid)
         }
     }
-    emit_named_type_group(#b, prog.types, non_opaque_pub.slice(), true)
+    emit_named_type_group(#b, prog.types, non_opaque_pub.to_slice(), true)
 
     // 2. External prototypes & call wrappers for public functions/methods
-    let pfids: i64[] = sorted_ids(pub_funcs.slice())
+    let pfids: i64[] = sorted_ids(pub_funcs.to_slice())
     let proto_buf: mut sb.StrBuf* = sb.with_cap(2048)
     for fid in pfids {
         if !prog.funcs[fid].blocked_by.is_empty() { continue }
@@ -576,11 +576,11 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
 
     // 3. Refined type predicate helpers & struct constructors for non-opaque public types
     let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
-    em->#emit_refined_defs(#pred_buf, non_opaque_pub.slice())
+    em->#emit_refined_defs(#pred_buf, non_opaque_pub.to_slice())
 
     em->emit_opt_helpers(#b)
     em->emit_embed_helpers(#b)
-    em->emit_refined_decls(#b, non_opaque_pub.slice())
+    em->emit_refined_decls(#b, non_opaque_pub.to_slice())
     b->#push_text(proto_buf->to_text())
     em->#emit_inspect_helpers(#b)
     em->emit_early_decls(#b)
@@ -642,10 +642,10 @@ fn Emitter.#emit_source_body(#b: mut sb.StrBuf*, members: i64[], main_types: i64
     b->#push_byte('\n')
     push_synthetic_line(#b, self->emit_lines, "<batt generated>")
 
-    let mut tids: i64_list.List = i64_list.make()
-    let mut all_funcs: i64_list.List = i64_list.make()
+    let mut tids: i64_list.ChunkChain = i64_list.make()
+    let mut all_funcs: i64_list.ChunkChain = i64_list.make()
     // The functions that no header declares
-    let mut local_funcs: i64_list.List = i64_list.make()
+    let mut local_funcs: i64_list.ChunkChain = i64_list.make()
     for mi in members {
         let m: checker.ModuleInfo = prog.modules[mi]
         let declared: bool = in_header(prog, mi)
@@ -676,14 +676,14 @@ fn Emitter.#emit_source_body(#b: mut sb.StrBuf*, members: i64[], main_types: i64
         local_funcs.#push(fid)
     }
 
-    let type_ids: i64[] = tids.slice()
+    let type_ids: i64[] = tids.to_slice()
     self->local_type_ids = type_ids
     emit_named_type_group(#b, prog.types, type_ids, false)
     let pred_buf: mut sb.StrBuf* = sb.with_cap(2048)
     self->#emit_refined_defs(#pred_buf, type_ids)
 
     let fwd_buf: mut sb.StrBuf* = sb.with_cap(2048)
-    for fid in local_funcs.slice() {
+    for fid in local_funcs.to_slice() {
         // The platform's header declares its entries
         if !prog.funcs[fid].is_entry {
             self->#emit_func_proto(#fwd_buf, prog.funcs[fid])
@@ -695,12 +695,12 @@ fn Emitter.#emit_source_body(#b: mut sb.StrBuf*, members: i64[], main_types: i64
     // and call wrappers precede anon_fns/_batt_fnval_* thunks)
     let wrap_buf: mut sb.StrBuf* = sb.with_cap(4096)
     let func_buf: mut sb.StrBuf* = sb.with_cap(16384)
-    for fid in sorted_ids(local_funcs.slice()) {
+    for fid in sorted_ids(local_funcs.to_slice()) {
         if func_needs_wrapper(prog, prog.funcs[fid]) {
             self->#emit_func_wrapper(#wrap_buf, fid)
         }
     }
-    for f, fid in all_funcs.slice() {
+    for f, fid in all_funcs.to_slice() {
         if f > 0 {
             func_buf->#push_byte('\n')
         }

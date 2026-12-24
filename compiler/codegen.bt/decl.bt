@@ -3,8 +3,8 @@ use batt_lang.checker
 use util.diag
 use batt_lang.loader
 use util.strbuf as sb
-use util.list(T = i64) as i64_list
-use util.list(T = text) as text_list
+use util.chunk_chain(T = i64) as i64_list
+use util.chunk_chain(T = text) as text_list
 
 struct UseMapEntry {
     alias: text,
@@ -74,14 +74,14 @@ struct Emitter {
     opt_helpers: mut HelperEntry[],
     local_type_ids: i64[],
     local_slice_ops: mut LocalSliceOp[],
-    embed_helpers: mut i64_list.List*,
-    embed_bytes_helpers: mut i64_list.List*,
+    embed_helpers: mut i64_list.ChunkChain*,
+    embed_bytes_helpers: mut i64_list.ChunkChain*,
     anon_fn_seq: i64,
     anon_fns: mut sb.StrBuf*,
-    fnval_thunks: mut i64_list.List*,
-    early_fnvals: mut i64_list.List*, // the ones of fnval_thunks that call wrappers use
+    fnval_thunks: mut i64_list.ChunkChain*,
+    early_fnvals: mut i64_list.ChunkChain*, // the ones of fnval_thunks that call wrappers use
     wrapper_fid: i64, // the function whose call wrapper is being written, or -1
-    early_wrappers: mut i64_list.List*, // wrappers called by one that is written before them
+    early_wrappers: mut i64_list.ChunkChain*, // wrappers called by one that is written before them
     cur_indent: text,
     pre_stmts: mut sb.StrBuf*,
     in_no_contracts_guard: bool,
@@ -485,10 +485,10 @@ fn Emitter.emit_local_slice_ops(#b: mut sb.StrBuf*) {
     b->#push_byte('\n')
 }
 
-fn i64_list_contains(xs: i64_list.List*, target: i64) -> bool {
+fn i64_list_contains(xs: i64_list.ChunkChain*, target: i64) -> bool {
     let mut cur = xs->first_chunk() else { return false }
     while true {
-        for v in cur->items() {
+        for v in cur->as_slice() {
             if v == target {
                 return true
             }
@@ -517,11 +517,11 @@ fn Emitter.#register_embed_bytes_helper(asset_idx: i64) -> text {
 }
 
 fn Emitter.emit_embed_helpers(#b: mut sb.StrBuf*) {
-    let helpers: i64[] = self->embed_helpers->slice()
+    let helpers: i64[] = self->embed_helpers->to_slice()
     if helpers.is_empty() {
         return
     }
-    let bytes_helpers: i64[] = self->embed_bytes_helpers->slice()
+    let bytes_helpers: i64[] = self->embed_bytes_helpers->to_slice()
     for idx in helpers {
         let mut is_bytes: bool = false
         for bidx in bytes_helpers {
@@ -1237,7 +1237,7 @@ fn Emitter.#emit_inspect_helpers(#b: mut sb.StrBuf*) {
     self->cur_mod_idx = prev_mod
 }
 
-fn push_refined_base_first(types: checker.NamedType[], tid: i64, #pending: mut bool[], #out: mut i64_list.List*) {
+fn push_refined_base_first(types: checker.NamedType[], tid: i64, #pending: mut bool[], #out: mut i64_list.ChunkChain*) {
     if !pending[tid] { return }
     pending[tid] = false
     push_refined_base_first(types, types[tid].base_id, #pending, #out)
@@ -1250,11 +1250,11 @@ fn refined_base_first(types: checker.NamedType[], ids: i64[]) -> i64[] {
     for tid in ids {
         pending[tid] = types[tid].kind == checker.TypeKind.Refined
     }
-    let out: mut i64_list.List* = new i64_list.make()
+    let out: mut i64_list.ChunkChain* = new i64_list.make()
     for tid in ids {
         push_refined_base_first(types, tid, #pending, #out)
     }
-    return out->slice()
+    return out->to_slice()
 }
 
 fn emit_named_type_group(#b: mut sb.StrBuf*, types: checker.NamedType[], ids: i64[], define_all_slice_ops: bool) {

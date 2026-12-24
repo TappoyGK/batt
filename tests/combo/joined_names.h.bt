@@ -1,6 +1,6 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 // Names in C are names in batt joined with '_', which names in batt can also have:
 // different types and functions stay different however their names are joined.
-fn add(repo: cases.Repo, #out: mut case_list.List*)
+fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*)

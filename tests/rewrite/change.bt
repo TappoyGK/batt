@@ -1,7 +1,7 @@
 use batt_lang.lexer
 use batt_lang.token
-use util.list(T = i64) as i64_list
-use util.list(T = text) as text_list
+use util.chunk_chain(T = i64) as i64_list
+use util.chunk_chain(T = text) as text_list
 use util.paged_array(T = token.Token) as tok_array
 
 impl fn next_rand(#state: mut i64*) -> i64 {
@@ -28,14 +28,14 @@ struct Edit {
 }
 
 fn line_starts(content: text) -> i64[] {
-    let mut out: i64_list.List = i64_list.make()
+    let mut out: i64_list.ChunkChain = i64_list.make()
     out.#push(0)
     for i, b in content {
         if b == '\n' {
             out.#push(i + 1)
         }
     }
-    return out.slice()
+    return out.to_slice()
 }
 
 fn Source.offset(i: i64) -> i64 {
@@ -134,14 +134,14 @@ fn Source.is_type_use(i: i64) -> bool {
 }
 
 fn Source.names_where(types_only: bool) -> text[] {
-    let mut out: text_list.List = text_list.make()
+    let mut out: text_list.ChunkChain = text_list.make()
     for i in 0..<self->toks->len() {
         let t: token.Token* = self->toks->at(i)
         if types_only && self->is_type_name(i) || !types_only && self->is_declared(i) {
             out.#push(t->lit)
         }
     }
-    return out.slice()
+    return out.to_slice()
 }
 
 fn pick(places: i64[], #state: mut i64*) -> i64 or none {
@@ -153,7 +153,7 @@ fn pick(places: i64[], #state: mut i64*) -> i64 or none {
 
 // Another of the names than 'old'.
 fn pick_name(names: text[], old: text, #state: mut i64*) -> text or none {
-    let mut others: text_list.List = text_list.make()
+    let mut others: text_list.ChunkChain = text_list.make()
     for n in names {
         if !n.eq(old) {
             others.#push(n)
@@ -162,7 +162,7 @@ fn pick_name(names: text[], old: text, #state: mut i64*) -> text or none {
     if others.len() == 0 {
         return none
     }
-    let all: text[] = others.slice()
+    let all: text[] = others.to_slice()
     return all[next_rand(#state) % all.len()]
 }
 
@@ -212,13 +212,13 @@ impl fn make(kind: text, path: text, content: text, #state: mut i64*) -> Change 
     }
     let lexer.LexResult.Ok(toks) = lexer.lex(path, content) else { return none }
     let src: Source* = new Source { content: content, toks: toks, lines: line_starts(content) }
-    let mut places: i64_list.List = i64_list.make()
+    let mut places: i64_list.ChunkChain = i64_list.make()
     for i in 0..<toks->len() {
         if src->fits(kind, i) {
             places.#push(i)
         }
     }
-    let at = pick(places.slice(), #state)?
+    let at = pick(places.to_slice(), #state)?
     let e = src->edit_at(kind, at, #state)?
     let line: i64 = toks->at(at)->pos.line
     let changed: text = "#{content[0:e.start]}#{e.replacement}#{content[e.end:]}"

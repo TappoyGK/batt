@@ -3,7 +3,7 @@
 #include "mod_util__diag.h"
 #include "mod_util__strbuf.h"
 #include "mod_util__toml.h"
-#include "mod_util__list__T_text.h"
+#include "mod_util__chunk_chain__T_text.h"
 
 typedef struct batt_m_batt_lang__manifest_PackageGraph batt_m_batt_lang__manifest_PackageGraph;
 BATT_DECLARE_SLICE(m_batt_lang__manifest_PackageGraph, batt_m_batt_lang__manifest_PackageGraph)
@@ -619,7 +619,7 @@ batt_m_batt_lang__manifest_BuildConfig batt_m_batt_lang__manifest_effective_buil
 
 batt_slice_text batt_m_batt_lang__manifest_split_fields(batt_arena *arena, batt_text s) {
     int64_t n = batt_text_len(s);
-    batt_m_util__list__T_text_List items = batt_m_util__list__T_text_make(arena);
+    batt_m_util__chunk_chain__T_text_ChunkChain items = batt_m_util__chunk_chain__T_text_make(arena);
     int64_t i = INT64_C(0);
     while (i < n) {
         while ((i < n) && ((((batt_text_byte(s, i) == (uint8_t)32) || (batt_text_byte(s, i) == (uint8_t)9)) || (batt_text_byte(s, i) == (uint8_t)13)) || (batt_text_byte(s, i) == (uint8_t)10))) {
@@ -632,9 +632,9 @@ batt_slice_text batt_m_batt_lang__manifest_split_fields(batt_arena *arena, batt_
         while (((((i < n) && (batt_text_byte(s, i) != (uint8_t)32)) && (batt_text_byte(s, i) != (uint8_t)9)) && (batt_text_byte(s, i) != (uint8_t)13)) && (batt_text_byte(s, i) != (uint8_t)10)) {
             i = batt_add_i64(i, INT64_C(1));
         }
-        batt_m_util__list__T_text_List_push(arena, &items, batt_text_sub(s, start, true, i));
+        batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &items, batt_text_sub(s, start, true, i));
     }
-    return batt_m_util__list__T_text_List_slice(arena, &items);
+    return batt_m_util__chunk_chain__T_text_ChunkChain_to_slice(arena, &items);
 }
 
 batt_slice_text batt_m_batt_lang__manifest_concat_text_slices(batt_arena *arena, batt_slice_text a, batt_slice_text b) {

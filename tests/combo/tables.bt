@@ -15,8 +15,8 @@ use rules
 use types
 use whole
 use writes
-use util.list(T = cases.Case) as case_list
-use util.list(T = text) as text_list
+use util.chunk_chain(T = cases.Case) as case_list
+use util.chunk_chain(T = text) as text_list
 
 impl fn known() -> Known[] {
     return new []
@@ -46,7 +46,7 @@ fn covers(names: text, name: text) -> bool {
 }
 
 fn split(s: text, sep: u8) -> text[] {
-    let mut out: text_list.List = text_list.make()
+    let mut out: text_list.ChunkChain = text_list.make()
     let mut start: i64 = 0
     for i, b in s {
         if b == sep {
@@ -55,7 +55,7 @@ fn split(s: text, sep: u8) -> text[] {
         }
     }
     out.#push(s[start:])
-    return out.slice()
+    return out.to_slice()
 }
 
 impl fn known_failure(name: text) -> Known or none {
@@ -69,7 +69,7 @@ impl fn known_failure(name: text) -> Known or none {
 
 impl fn all(root: text) -> cases.Case[] {
     let repo: cases.Repo = cases.Repo { root: root }
-    let out: mut case_list.List* = new case_list.make()
+    let out: mut case_list.ChunkChain* = new case_list.make()
     checked.add(repo, #out)
     contracts.add(repo, #out)
     conversions.add(repo, #out)
@@ -86,5 +86,5 @@ impl fn all(root: text) -> cases.Case[] {
     types.add(repo, #out)
     whole.add(repo, #out)
     writes.add(repo, #out)
-    return out->slice()
+    return out->to_slice()
 }

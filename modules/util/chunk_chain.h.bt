@@ -1,0 +1,59 @@
+param T
+
+// A growing sequence, stored as chunks linked in a chain (an unrolled linked list):
+//
+//  head             tail
+//   |                |
+// [ a b c d ]  <->  [ e f . . ]  <->  [ . . . . ]  emptied by #pop, kept for #push
+//
+// Growing links one more chunk and never moves the elements already stored, so a
+// pointer to an element stays valid. There is no access by index: walk the chunks,
+// or use util.paged_array.
+//
+// Every operation takes constant time, except to_slice().
+//
+// last() and Chunk.as_slice() give the places in the chunks, not copies. #pop
+// leaves the value in its place, and the next #push writes over it, so a pointer or a
+// slice taken before them then shows the new element. To keep a value, copy it:
+// '*p', or what #pop returns.
+sealed struct Chunk {
+    data: mut T[],
+    // The elements of the chain are the first 'used' of data.
+    used: i64,
+    prev_chunk: OptChunk,
+    next_chunk: OptChunk,
+}
+
+sealed enum OptChunk {
+    None,
+    Some(mut Chunk*),
+}
+
+sealed struct ChunkChain {
+    head: OptChunk,
+    tail: OptChunk,
+    count: i64,
+}
+
+fn ChunkChain.len() -> i64
+    ensures result >= 0
+fn make() -> ChunkChain
+    ensures result.len() == 0
+fn ChunkChain.#push(#v: T)
+fn ChunkChain.#pop() -> T
+    requires self->len() > 0
+fn ChunkChain.#drop()
+    requires self->len() > 0
+// The place of the element that is the last one now.
+fn ChunkChain.last() -> T* or none
+// The first chunk that has elements; Chunk.next() gives the one after it.
+fn ChunkChain.first_chunk() -> Chunk* or none
+// The elements of the chunk, in their places: nothing is copied.
+fn Chunk.as_slice() -> T[]
+fn Chunk.next() -> Chunk* or none
+// A copy of all elements in one slice, even when there is only one chunk: it takes
+// time in proportion to len(), and later changes to the chain do not show in it.
+// Walk the chunks instead when only looking through the elements.
+fn ChunkChain.to_slice() -> T[]
+    when unmut T
+    ensures result.len() == self->len()

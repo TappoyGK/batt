@@ -1,10 +1,10 @@
 use ast
 use util.diag
 use token
-use util.list(T = text) as text_list
-use util.list(T = ast.Stmt) as stmt_list
-use util.list(T = ast.MatchArm) as arm_list
-use util.list(T = ast.MatchPattern) as pat_list
+use util.chunk_chain(T = text) as text_list
+use util.chunk_chain(T = ast.Stmt) as stmt_list
+use util.chunk_chain(T = ast.MatchArm) as arm_list
+use util.chunk_chain(T = ast.MatchPattern) as pat_list
 
 fn Parser.#parse_block() -> ast.Block* {
     let lb: token.Token = self->#expect(token.Kind.LBrace)
@@ -13,7 +13,7 @@ fn Parser.#parse_block() -> ast.Block* {
     }
     self->#skip_optional_newline()
 
-    let mut stmts: stmt_list.List = stmt_list.make()
+    let mut stmts: stmt_list.ChunkChain = stmt_list.make()
 
     if self->cur().kind != token.Kind.RBrace {
         let first: ast.Stmt = self->#parse_stmt()
@@ -38,7 +38,7 @@ fn Parser.#parse_block() -> ast.Block* {
     self->#skip(token.Kind.RBrace)
     return new ast.Block {
         pos: lb.pos,
-        stmts: stmts.slice(),
+        stmts: stmts.to_slice(),
     }
 }
 
@@ -174,7 +174,7 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
     self->#skip_optional_newline()
     if self->is_match_arm_start() {
         let first: ast.MatchArm = self->#parse_match_arm()
-        let mut arms: arm_list.List = arm_list.make()
+        let mut arms: arm_list.ChunkChain = arm_list.make()
         arms.#push(first)
         while !self->has_err && self->cur().kind == token.Kind.Newline {
             self->#advance()
@@ -194,7 +194,7 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
             propagate: propagate,
             has_arms: true,
             else_block: dummy_block(lb.pos),
-            else_arms: arms.slice(),
+            else_arms: arms.to_slice(),
         })
     }
     if propagate {
@@ -214,7 +214,7 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
         })
     }
     // Parse normal block body (opening '{' already consumed)
-    let mut stmts: stmt_list.List = stmt_list.make()
+    let mut stmts: stmt_list.ChunkChain = stmt_list.make()
     if self->cur().kind != token.Kind.RBrace {
         let first: ast.Stmt = self->#parse_stmt()
         if !self->has_err {
@@ -241,7 +241,7 @@ fn Parser.#parse_let_else_stmt(let_tok: token.Token) -> ast.Stmt {
         value: val,
         propagate: false,
         has_arms: false,
-        else_block: new ast.Block { pos: lb.pos, stmts: stmts.slice() },
+        else_block: new ast.Block { pos: lb.pos, stmts: stmts.to_slice() },
         else_arms: empty_a,
     })
 }
@@ -510,7 +510,7 @@ fn Parser.#parse_match_arm() -> ast.MatchArm {
         }
     }
     let first: ast.MatchPattern = self->#parse_match_pattern()
-    let mut pats: pat_list.List = pat_list.make()
+    let mut pats: pat_list.ChunkChain = pat_list.make()
     pats.#push(first)
     while !self->has_err && self->cur().kind == token.Kind.Pipe {
         self->#advance()
@@ -522,7 +522,7 @@ fn Parser.#parse_match_arm() -> ast.MatchArm {
     return ast.MatchArm {
         pos: first.pos,
         is_wildcard: false,
-        patterns: pats.slice(),
+        patterns: pats.to_slice(),
         body: body,
     }
 }
@@ -534,7 +534,7 @@ fn Parser.#parse_match_stmt() -> ast.Stmt {
     self->#skip_optional_newline()
 
     let first: ast.MatchArm = self->#parse_match_arm()
-    let mut arms: arm_list.List = arm_list.make()
+    let mut arms: arm_list.ChunkChain = arm_list.make()
     arms.#push(first)
 
     while !self->has_err && self->cur().kind == token.Kind.Newline {
@@ -548,7 +548,7 @@ fn Parser.#parse_match_stmt() -> ast.Stmt {
     return ast.Stmt.Match(ast.MatchStmt {
         pos: match_tok.pos,
         target: target,
-        arms: arms.slice(),
+        arms: arms.to_slice(),
     })
 }
 
@@ -564,7 +564,7 @@ fn Parser.#parse_stmt() -> ast.Stmt {
 
 // The names of a variable or a field of one written with parentheses: '(v).a.b'.
 fn var_path(e: ast.Expr*) -> text[] or none {
-    let mut names: text_list.List = text_list.make()
+    let mut names: text_list.ChunkChain = text_list.make()
     let mut cur: ast.Expr* = e
     while true {
         match *cur {
@@ -580,7 +580,7 @@ fn var_path(e: ast.Expr*) -> text[] or none {
             }
         }
     }
-    let inner_last: text[] = names.slice()
+    let inner_last: text[] = names.to_slice()
     let path: mut text[] = new [; inner_last.len()]
     for i in 1..=inner_last.len() {
         path.#push(inner_last[inner_last.len() - i])
@@ -694,7 +694,7 @@ fn Parser.#parse_stmt_here() -> ast.Stmt {
         }
         if tok.kind == token.Kind.Ident && self->is_assign_target() {
             let id_tok: token.Token = self->#next()
-            let mut parts: text_list.List = text_list.make()
+            let mut parts: text_list.ChunkChain = text_list.make()
             parts.#push(id_tok.lit)
             while self->cur().kind == token.Kind.Dot {
                 self->#advance()
@@ -705,7 +705,7 @@ fn Parser.#parse_stmt_here() -> ast.Stmt {
             let val: ast.Expr* = self->#parse_expr()
             return ast.Stmt.Assign(ast.AssignStmt {
                 pos: tok.pos,
-                target: ast.AssignTarget.Var(parts.slice()),
+                target: ast.AssignTarget.Var(parts.to_slice()),
                 value: val,
             })
         }

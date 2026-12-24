@@ -1,6 +1,6 @@
 platform sys
 use util.strbuf as sb
-use util.list(T = text) as text_list
+use util.chunk_chain(T = text) as text_list
 
 impl fn trim_trailing_nl(s: text) -> text {
     let mut end: i64 = s.len()
@@ -102,12 +102,12 @@ impl fn Ctx.#make_sys_pkg(cli: cli.Cli, fs: fs.Fs; dir: text, entry_file: text) 
 }
 
 impl fn Ctx.run_batt(proc: proc.Proc; args: text[]) -> proc.ProcOutput {
-    let mut argv: text_list.List = text_list.make()
+    let mut argv: text_list.ChunkChain = text_list.make()
     argv.#push(self->batt)
     for a in args {
         argv.#push(a)
     }
-    return proc~>exec(argv.slice())
+    return proc~>exec(argv.to_slice())
 }
 
 impl fn Ctx.#check_err(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; name: text, src: text, want: text) {
@@ -123,7 +123,7 @@ impl fn Ctx.#check_err(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; name: text, src
     }
 }
 
-impl fn collect_files_with_ext(fs: fs.Fs; dir: text, ext: text, #out: mut text_list.List*) {
+impl fn collect_files_with_ext(fs: fs.Fs; dir: text, ext: text, #out: mut text_list.ChunkChain*) {
     let fs.DirListResult.Ok(entries) = fs~>list_dir(dir) else {
         return
     }

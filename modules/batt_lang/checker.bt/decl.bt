@@ -1,11 +1,11 @@
 use ast
 use util.diag
 use loader
-use util.list(T = i64) as i64_list
-use util.list(T = ast.RefinedTypeDecl) as rtype_list
-use util.list(T = ast.FnShapeDecl) as fnshape_list
-use util.list(T = ast.StructDecl) as struct_list
-use util.list(T = ast.EnumDecl) as enum_list
+use util.chunk_chain(T = i64) as i64_list
+use util.chunk_chain(T = ast.RefinedTypeDecl) as rtype_list
+use util.chunk_chain(T = ast.FnShapeDecl) as fnshape_list
+use util.chunk_chain(T = ast.StructDecl) as struct_list
+use util.chunk_chain(T = ast.EnumDecl) as enum_list
 
 fn parse_i64_lit(s: text) -> i64 {
     let mut acc: i64 = 0
@@ -875,11 +875,11 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
     self->cur_mod_idx = -1
     self->cur_allow_platform = true
 
-    let mut rts: rtype_list.List = rtype_list.make()
-    let mut fshs: fnshape_list.List = fnshape_list.make()
-    let mut sts: struct_list.List = struct_list.make()
-    let mut ens: enum_list.List = enum_list.make()
-    let mut cyc_ids: i64_list.List = i64_list.make()
+    let mut rts: rtype_list.ChunkChain = rtype_list.make()
+    let mut fshs: fnshape_list.ChunkChain = fnshape_list.make()
+    let mut sts: struct_list.ChunkChain = struct_list.make()
+    let mut ens: enum_list.ChunkChain = enum_list.make()
+    let mut cyc_ids: i64_list.ChunkChain = i64_list.make()
 
     // Pass 1: declare type names
     for decl in eff.file.decls {
@@ -911,18 +911,18 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
     }
 
     // Pass 2: resolve bodies & value/fnshape cycles
-    let rt_slice: ast.RefinedTypeDecl[] = rts.slice()
+    let rt_slice: ast.RefinedTypeDecl[] = rts.to_slice()
     self->#resolve_refined_bases(rt_slice)
     if self->has_err { return }
-    self->#resolve_fn_shapes(fshs.slice(), true)
+    self->#resolve_fn_shapes(fshs.to_slice(), true)
     if self->has_err { return }
-    self->#resolve_struct_fields(sts.slice())
+    self->#resolve_struct_fields(sts.to_slice())
     if self->has_err { return }
-    self->#resolve_enum_bodies(ens.slice())
+    self->#resolve_enum_bodies(ens.to_slice())
     if self->has_err { return }
-    self->#check_value_cycles(cyc_ids.slice())
+    self->#check_value_cycles(cyc_ids.to_slice())
     if self->has_err { return }
-    self->#resolve_fn_shapes(fshs.slice(), false)
+    self->#resolve_fn_shapes(fshs.to_slice(), false)
     if self->has_err { return }
     self->#check_fnshape_cycles(self->effects[eidx].type_ids)
     if self->has_err { return }
@@ -1135,7 +1135,7 @@ fn Checker.#declare_module_types(mod_ast: loader.Module) -> i64[] {
     let hf: ast.HeaderFile = mod_ast.header
     self->#enter_header(mod_ast)
     if self->has_err { return no_ids }
-    let mut cyc_ids: i64_list.List = i64_list.make()
+    let mut cyc_ids: i64_list.ChunkChain = i64_list.make()
 
     // The types of the header
     for ht in hf.types {
@@ -1255,7 +1255,7 @@ fn Checker.#declare_module_types(mod_ast: loader.Module) -> i64[] {
             return no_ids
         }
     }
-    return cyc_ids.slice()
+    return cyc_ids.to_slice()
 }
 
 fn Checker.#resolve_module_bases(m: loader.Module) {
@@ -1394,7 +1394,7 @@ fn Checker.#register_module_funcs(mod_ast: loader.Module, first_pub: i64) -> i64
     let hf: ast.HeaderFile = mod_ast.header
     // Whether the header function first_pub + i has its implementation
     let pub_implemented: mut bool[] = new [false; hf.func_sigs.len()]
-    let mut body_ids: i64_list.List = i64_list.make()
+    let mut body_ids: i64_list.ChunkChain = i64_list.make()
     for sf in mod_ast.files {
         self->#enter_file(sf)
         for fd in sf.funcs {
@@ -1508,14 +1508,14 @@ fn Checker.#register_module_funcs(mod_ast: loader.Module, first_pub: i64) -> i64
             return no_ids
         }
     }
-    return body_ids.slice()
+    return body_ids.to_slice()
 }
 
 // The test / smoke blocks of .test.bt files are public functions without a result.
 fn Checker.#register_module_tests(mod_ast: loader.Module) -> i64[] {
     let mi_idx: i64 = self->cur_mod_idx
     let empty_contracts: ast.ContractClause[] = new []
-    let mut test_ids: i64_list.List = i64_list.make()
+    let mut test_ids: i64_list.ChunkChain = i64_list.make()
     for sf in mod_ast.files {
         if mod_ast.check_only {
             break
@@ -1568,7 +1568,7 @@ fn Checker.#register_module_tests(mod_ast: loader.Module) -> i64[] {
             test_ids.#push(fid)
         }
     }
-    return test_ids.slice()
+    return test_ids.to_slice()
 }
 
 fn Checker.#check_module_contracts(m: loader.Module, bodies: i64[]) {
@@ -1624,7 +1624,7 @@ fn Checker.#check_source(phase: Phase, sf: ast.SourceFile, work: ModuleWork) -> 
         Phase.Cycles => { self->#check_value_cycles(work.cyc_ids) }
         Phase.FnShapes => {
             self->#resolve_fn_shapes(sf.fn_shapes, false)
-            if !self->has_err { self->#check_fnshape_cycles(self->main_type_ids->slice()) }
+            if !self->has_err { self->#check_fnshape_cycles(self->main_type_ids->to_slice()) }
         }
         Phase.Signatures => { self->#register_main_funcs(sf) }
         Phase.Contracts => { self->#check_main_contracts(sf) }
@@ -1636,7 +1636,7 @@ fn Checker.#check_source(phase: Phase, sf: ast.SourceFile, work: ModuleWork) -> 
 
 fn Checker.#declare_main_types(sf: ast.SourceFile) -> i64[] {
     let no_ids: i64[] = new []
-    let mut cyc_ids: i64_list.List = i64_list.make()
+    let mut cyc_ids: i64_list.ChunkChain = i64_list.make()
     for st in sf.types {
         let _ = self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) else { return no_ids }
     }
@@ -1659,7 +1659,7 @@ fn Checker.#declare_main_types(sf: ast.SourceFile) -> i64[] {
         let tid = self->#register_enum_header(se, false, false) else { return no_ids }
         cyc_ids.#push(tid)
     }
-    return cyc_ids.slice()
+    return cyc_ids.to_slice()
 }
 
 fn Checker.#register_main_funcs(sf: ast.SourceFile) {
@@ -1744,7 +1744,7 @@ fn Checker.#register_main_funcs(sf: ast.SourceFile) {
 
 fn Checker.#check_main_contracts(sf: ast.SourceFile) {
     for i in 0..<self->main_func_ids->len() {
-        let fid: i64 = self->main_func_ids->slice()[i]
+        let fid: i64 = self->main_func_ids->to_slice()[i]
         self->#check_func_contracts(fid, self->funcs[fid].decl.contracts)
         if self->has_err { return }
     }
@@ -1763,7 +1763,7 @@ fn Checker.#check_main_contracts(sf: ast.SourceFile) {
 
 fn Checker.#check_main_code(sf: ast.SourceFile) {
     self->cur_in_test_file = sf.filename.ends_with(".test.bt")
-    for fid in self->main_func_ids->slice() {
+    for fid in self->main_func_ids->to_slice() {
         self->#check_func_body(fid)
         if self->has_err { return }
     }

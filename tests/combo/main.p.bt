@@ -2,7 +2,7 @@ platform sys
 use cases
 use spec_table
 use tables
-use util.list(T = text) as text_list
+use util.chunk_chain(T = text) as text_list
 use util.strbuf as sb
 use workers
 
@@ -135,7 +135,7 @@ fn wants_nothing(c: cases.Case) -> bool {
 // Mistakes in the tables themselves, which would hide a failure
 fn check_tables(cli: cli.Cli, fs: fs.Fs; root: text) -> bool {
     let all: cases.Case[] = tables.all(root)
-    let mut problems: mut text_list.List* = new text_list.make()
+    let mut problems: mut text_list.ChunkChain* = new text_list.make()
     for c in all {
         if wants_nothing(c) {
             problems->#push("#{c.name}: the expected message is empty")
@@ -151,7 +151,7 @@ fn check_tables(cli: cli.Cli, fs: fs.Fs; root: text) -> bool {
     } else {
         problems->#push("cannot read docs/spec-tests.md")
     }
-    for p in problems->slice() {
+    for p in problems->to_slice() {
         cli~>println("FAIL: #{p}")
     }
     return problems->len() == 0

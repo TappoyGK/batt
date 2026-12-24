@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 struct Root {
     label: text,
@@ -95,7 +95,7 @@ fn may_write(r: Root, w: Write) -> bool {
     return r.is_value && w.behind_mut
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     for r in roots() {
         for w in writes() {
             let code: text = cases.fill(cases.fill(w.code, "$D ", r.dot), "$X", r.whole)

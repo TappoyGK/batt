@@ -1,9 +1,9 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 struct Table {
     repo: cases.Repo,
-    list: mut case_list.List*,
+    list: mut case_list.ChunkChain*,
 }
 
 fn Table.#runs(label: text, decls: text, body: text, output: text) {
@@ -53,7 +53,7 @@ fn keywords() -> text[] {
     return new ["arena", "as", "assert", "break", "continue", "effect", "else", "embed", "ensures", "entry", "enum", "false", "fn", "fnshape", "for", "if", "impl", "in", "let", "match", "mut", "new", "none", "opaque", "or", "param", "platform", "requires", "result", "return", "sealed", "self", "smoke", "struct", "test", "trap", "true", "type", "use", "where", "while"]
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     let t: mut Table* = new Table { repo: repo, list: out }
     for k in keywords() {
         t->#fails("keyword_#{k}", "", "let #{k} = 1\n    return \"\"", "expected identifier, got ")

@@ -3,8 +3,8 @@ use change
 use combo.cases
 use combo.tables
 use combo.workers
-use util.list(T = text) as text_list
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = text) as text_list
+use util.chunk_chain(T = cases.Case) as case_list
 use util.strbuf as sb
 
 // The compiler checks itself in 0.14 seconds.
@@ -20,7 +20,7 @@ fn is_source(name: text) -> bool {
     return name.ends_with(".bt") && !name.ends_with(".test.bt")
 }
 
-fn collect_sources(fs: fs.Fs; root: text, dir: text, #out: mut text_list.List*) {
+fn collect_sources(fs: fs.Fs; root: text, dir: text, #out: mut text_list.ChunkChain*) {
     let fs.DirListResult.Ok(names) = fs~>list_dir(sb.path_join(root, dir)) else { return }
     for name in names {
         let path: text = sb.path_join(dir, name)
@@ -75,14 +75,14 @@ fn change_combo(fs: fs.Fs; paths: Paths, programs: cases.Case[], kind: text, #st
 
 // The programs of the tables that compile
 fn good_programs(root: text) -> cases.Case[] {
-    let mut out: case_list.List = case_list.make()
+    let mut out: case_list.ChunkChain = case_list.make()
     for c in tables.all(root) {
         if let _ = tables.known_failure(c.name) { continue }
         if let cases.Want.Runs(_) = c.want {
             out.#push(c)
         }
     }
-    return out.slice()
+    return out.to_slice()
 }
 
 fn is_number(s: text) -> bool {
@@ -206,11 +206,11 @@ fn run_share(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; share: workers.Share, pat
             return tally
         }
     }
-    let own: mut text_list.List* = new text_list.make()
+    let own: mut text_list.ChunkChain* = new text_list.make()
     for d in tree_dirs() {
         collect_sources(fs; paths.tree, d, #own)
     }
-    let own_files: text[] = own->slice()
+    let own_files: text[] = own->to_slice()
     let good: cases.Case[] = good_programs(paths.root)
     let kinds: text[] = change.kinds()
     for i in 0..<set.count {

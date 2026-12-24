@@ -1,8 +1,8 @@
 platform sys
 use cases
 use util.strbuf as sb
-use util.list(T = text) as text_list
-use util.list(T = i64) as i64_list
+use util.chunk_chain(T = text) as text_list
+use util.chunk_chain(T = i64) as i64_list
 
 impl fn Share.has(i: i64) -> bool {
     return (i + i / self->count) % self->count == self->index
@@ -57,9 +57,9 @@ impl fn finish(cli: cli.Cli; tally: Tally) {
 impl fn run(cli: cli.Cli, proc: proc.Proc; args: text[], work: text) -> Tally {
     let count: i64 = proc~>cpu_count()
     let cache: text[] = new ["BATT_CACHE_DIR=#{work}/cache"]
-    let mut handles: i64_list.List = i64_list.make()
+    let mut handles: i64_list.ChunkChain = i64_list.make()
     for i in 0..<count {
-        let mut argv: text_list.List = text_list.make()
+        let mut argv: text_list.ChunkChain = text_list.make()
         argv.#push(cli~>program_name())
         argv.#push("--worker")
         argv.#push(sb.i64_to_text(i))
@@ -67,10 +67,10 @@ impl fn run(cli: cli.Cli, proc: proc.Proc; args: text[], work: text) -> Tally {
         for a in args {
             argv.#push(a)
         }
-        handles.#push(proc~>spawn_env(argv.slice(), cache))
+        handles.#push(proc~>spawn_env(argv.to_slice(), cache))
     }
     let mut total: Tally = Tally { passed: 0, failed: 0, known: 0 }
-    for h in handles.slice() {
+    for h in handles.to_slice() {
         if h < 0 {
             cli~>eprintln("  FAIL: a worker did not start")
             total.failed = total.failed + 1
