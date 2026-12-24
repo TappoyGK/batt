@@ -157,6 +157,7 @@ fn expect_mod_err(label: text, mod_name: text, h_src: text, b_src: text, main_sr
         header: hf,
         files: new [bf],
         check_only: false,
+        home: loader.Home.Own,
     }
     let mods: loader.Module[] = new [m]
     let empty_embeds: loader.EmbedAsset[] = new []
@@ -188,6 +189,7 @@ fn expect_test_err(label: text, src: text, want: text) {
         header: hf,
         files: new [tf],
         check_only: false,
+        home: loader.Home.Own,
     }
     let mods: loader.Module[] = new [m]
     let empty_embeds: loader.EmbedAsset[] = new []
@@ -460,6 +462,7 @@ test "checker: types, effects, arena, immutability, contracts, and interpolation
         header: io_h,
         files: new [io_fmt, io_greet],
         check_only: false,
+        home: loader.Home.Own,
     }
     let io_main: ast.SourceFile = must_parse_source("main.p.bt", "platform sys\nuse io\nimpl fn app_main(c: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    io.greet(c; \"p.bt\")\n    return 0\n}\n")
     match check_program(pf, effs, new [io_mod], io_main, empty_embeds) {
@@ -2998,6 +3001,7 @@ fn expect_names(label: text, mods: ModSrc[], main_src: text, want: text) {
             header: must_parse_header("#{m.name}.h.bt", m.h),
             files: new [must_parse_source("#{m.name}.bt", m.b)],
             check_only: false,
+            home: loader.Home.Own,
         })
     }
     let no_embeds: loader.EmbedAsset[] = new []

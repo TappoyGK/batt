@@ -129,6 +129,7 @@ fn emit_loaded_app(cli: cli.Cli, fs: fs.Fs; app: project.LoadedApp, out_dir: tex
         return 1
     }
     for mi, pm in prog.modules {
+        let loader.Home.Own = pm.mod_ast.home else { continue }
         let mod_h_file: text = "mod_#{pm.name}.h"
         let mod_h: text = codegen.emit_module_header(prog, plat_hdr_name, mi, false)
         let fs.IoStatus.Ok = fs~>write_file(sb.path_join(out_dir, mod_h_file), mod_h) else {

@@ -1056,34 +1056,90 @@ fn Checker.#check_func_name(pos: diag.Pos, name: text) {
     }
 }
 
-fn Checker.#check_module(mod_ast: loader.Module) {
-    let mi_idx: i64 = self->#add_module(mod_ast)
-    self->cur_mod_idx = mi_idx
-    self->cur_allow_platform = !mod_ast.header.platform_name.is_empty()
-
-    let hf: ast.HeaderFile = mod_ast.header
-    self->#set_uses(hf.uses)
-    if self->has_err { return }
-    // The types in 'use m(T = ...)', which the module may not use itself
-    for b in mod_ast.type_binds {
-        let _ = self->#lookup_type_in_canon(b.target_type.pos, b.target_mod, b.target_type.name) else { return }
+// Does one step for a module and returns what the steps after it need.
+fn Checker.#check_module(phase: Phase, mi: i64, m: loader.Module, work: ModuleWork) -> ModuleWork {
+    if phase == Phase.Declare {
+        let _ = self->#add_module(m)
     }
-    self->#check_unmut_binds(mod_ast)
-    if self->has_err { return }
+    self->cur_mod_idx = mi
+    let mut next: ModuleWork = work
+    match phase {
+        Phase.Declare => { next.cyc_ids = self->#declare_module_types(m) }
+        Phase.Bases => { self->#resolve_module_bases(m) }
+        Phase.Bodies => { self->#resolve_module_types(m) }
+        Phase.Cycles => {
+            if !is_instance_of_user(m) { self->#check_value_cycles(work.cyc_ids) }
+        }
+        Phase.InstanceCycles => {
+            if is_instance_of_user(m) { self->#check_value_cycles(work.cyc_ids) }
+        }
+        Phase.FnShapes => { self->#finish_module_types(m) }
+        Phase.Signatures => {
+            next.first_pub = self->func_cnt
+            self->#register_header_funcs(m)
+        }
+        Phase.HeaderContracts => {
+            if !is_instance_of_user(m) { self->#check_header_contracts(m) }
+        }
+        Phase.Implementations => {
+            if !is_instance_of_user(m) { next = self->#register_implementations(m, work) }
+        }
+        Phase.InstanceFuncs => {
+            if is_instance_of_user(m) {
+                self->#check_header_contracts(m)
+                if !self->has_err { next = self->#register_implementations(m, work) }
+            }
+        }
+        Phase.Contracts => { self->#check_module_contracts(m, work.body_ids) }
+        Phase.Code => { self->#check_module_code(m, work.body_ids, work.test_ids) }
+    }
+    return next
+}
 
+fn Checker.#register_implementations(m: loader.Module, work: ModuleWork) -> ModuleWork {
+    let mut next: ModuleWork = work
+    next.body_ids = self->#register_module_funcs(m, work.first_pub)
+    if self->has_err { return next }
+    next.test_ids = self->#register_module_tests(m)
+    return next
+}
+
+// Whether a type argument of the module can be a type of the file that uses it.
+fn is_instance_of_user(m: loader.Module) -> bool {
+    let mut other_home: bool = true
+    if let loader.Home.Own = m.home { other_home = false }
+    return other_home || m.check_only
+}
+
+fn Checker.#enter_header(m: loader.Module) {
+    self->#set_uses(m.header.uses)
+    self->cur_allow_platform = !m.header.platform_name.is_empty()
+}
+
+fn Checker.#enter_file(sf: ast.SourceFile) {
+    self->#set_uses(sf.uses)
+    self->cur_allow_platform = !sf.platform_name.is_empty()
+}
+
+// Returns the structs and enums.
+fn Checker.#declare_module_types(mod_ast: loader.Module) -> i64[] {
+    let no_ids: i64[] = new []
+    let hf: ast.HeaderFile = mod_ast.header
+    self->#enter_header(mod_ast)
+    if self->has_err { return no_ids }
     let mut cyc_ids: i64_list.List = i64_list.make()
 
-    // 1. Declare header types
+    // The types of the header
     for ht in hf.types {
-        let _ = self->#declare_type(ht.pos, ht.name, TypeKind.Refined, false, true) else { return }
+        let _ = self->#declare_type(ht.pos, ht.name, TypeKind.Refined, false, true) else { return no_ids }
     }
     for hfs in hf.fn_shapes {
-        let _ = self->#declare_type(hfs.pos, hfs.name, TypeKind.FnShape, false, true) else { return }
+        let _ = self->#declare_type(hfs.pos, hfs.name, TypeKind.FnShape, false, true) else { return no_ids }
     }
     let opaque_st_tids: mut i64[] = new [-1; hf.structs.len()]
     let opaque_st_impl: mut bool[] = new [false; hf.structs.len()]
     for hsi, hs in hf.structs {
-        let tid = self->#declare_type(hs.pos, hs.name, TypeKind.Struct, false, true) else { return }
+        let tid = self->#declare_type(hs.pos, hs.name, TypeKind.Struct, false, true) else { return no_ids }
         self->#set_type_visibility(tid, hs.is_opaque, hs.is_sealed)
         if hs.is_opaque {
             opaque_st_tids[hsi] = tid
@@ -1094,24 +1150,24 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     let opaque_en_impl: mut bool[] = new [false; hf.enums.len()]
     for hei, he in hf.enums {
         if he.is_opaque {
-            let tid = self->#declare_type(he.pos, he.name, TypeKind.IntEnum, false, true) else { return }
+            let tid = self->#declare_type(he.pos, he.name, TypeKind.IntEnum, false, true) else { return no_ids }
             self->#set_type_visibility(tid, true, false)
             opaque_en_tids[hei] = tid
             cyc_ids.#push(tid)
         } else {
-            let tid = self->#register_enum_header(he, false, true) else { return }
+            let tid = self->#register_enum_header(he, false, true) else { return no_ids }
             self->#set_type_visibility(tid, false, he.is_sealed)
             cyc_ids.#push(tid)
         }
     }
 
-    // 2. Declare private types and match opaque type implementations from implementation files
+    // Private types, and the bodies of opaque types
     for sf in mod_ast.files {
         for st in sf.types {
-            let _ = self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) else { return }
+            let _ = self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) else { return no_ids }
         }
         for sfs in sf.fn_shapes {
-            let _ = self->#declare_type(sfs.pos, sfs.name, TypeKind.FnShape, false, false) else { return }
+            let _ = self->#declare_type(sfs.pos, sfs.name, TypeKind.FnShape, false, false) else { return no_ids }
         }
         for ss in sf.structs {
             let mut matched_hs: i64 = -1
@@ -1124,23 +1180,23 @@ fn Checker.#check_module(mod_ast: loader.Module) {
             if ss.is_impl {
                 if matched_hs < 0 {
                     self->#fail(ss.pos, "private struct '#{ss.name}' cannot be marked with 'impl' (not declared 'opaque' in header)")
-                    return
+                    return no_ids
                 }
                 if !hf.structs[matched_hs].is_opaque {
                     self->#fail(ss.pos, "struct '#{ss.name}' is already defined in header and cannot be marked with 'impl'")
-                    return
+                    return no_ids
                 }
                 if opaque_st_impl[matched_hs] {
                     self->#fail(ss.pos, "duplicate implementation of opaque struct '#{ss.name}'")
-                    return
+                    return no_ids
                 }
                 opaque_st_impl[matched_hs] = true
             } else {
                 if matched_hs >= 0 && hf.structs[matched_hs].is_opaque {
                     self->#fail(ss.pos, "opaque struct '#{ss.name}' declared in header must be marked with 'impl'")
-                    return
+                    return no_ids
                 }
-                let tid = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false) else { return }
+                let tid = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false) else { return no_ids }
                 cyc_ids.#push(tid)
             }
         }
@@ -1155,26 +1211,26 @@ fn Checker.#check_module(mod_ast: loader.Module) {
             if se.is_impl {
                 if matched_he < 0 {
                     self->#fail(se.pos, "private enum '#{se.name}' cannot be marked with 'impl' (not declared 'opaque' in header)")
-                    return
+                    return no_ids
                 }
                 if !hf.enums[matched_he].is_opaque {
                     self->#fail(se.pos, "enum '#{se.name}' is already defined in header and cannot be marked with 'impl'")
-                    return
+                    return no_ids
                 }
                 if opaque_en_impl[matched_he] {
                     self->#fail(se.pos, "duplicate implementation of opaque enum '#{se.name}'")
-                    return
+                    return no_ids
                 }
                 opaque_en_impl[matched_he] = true
                 let ek: TypeKind = self->#classify_enum_kind(se)
-                if self->has_err { return }
+                if self->has_err { return no_ids }
                 self->#set_type_kind(opaque_en_tids[matched_he], ek)
             } else {
                 if matched_he >= 0 && hf.enums[matched_he].is_opaque {
                     self->#fail(se.pos, "opaque enum '#{se.name}' declared in header must be marked with 'impl'")
-                    return
+                    return no_ids
                 }
-                let tid = self->#register_enum_header(se, false, false) else { return }
+                let tid = self->#register_enum_header(se, false, false) else { return no_ids }
                 cyc_ids.#push(tid)
             }
         }
@@ -1182,79 +1238,79 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     for hsi, hs in hf.structs {
         if hs.is_opaque && !opaque_st_impl[hsi] {
             self->#fail(hs.pos, "missing implementation for opaque struct '#{hs.name}' in module '#{mod_ast.name}'")
-            return
+            return no_ids
         }
     }
     for hei, he in hf.enums {
         if he.is_opaque && !opaque_en_impl[hei] {
             self->#fail(he.pos, "missing implementation for opaque enum '#{he.name}' in module '#{mod_ast.name}'")
-            return
+            return no_ids
         }
     }
+    return cyc_ids.slice()
+}
 
-    // 3. Resolve header type bodies
-    self->#set_uses(hf.uses)
-    self->cur_allow_platform = !hf.platform_name.is_empty()
+fn Checker.#resolve_module_bases(m: loader.Module) {
+    self->#enter_header(m)
+    if self->has_err { return }
+    // The types in 'use m(T = ...)', which the module may not use itself
+    for b in m.type_binds {
+        let _ = self->#lookup_bound_type(b.target_type.pos, b) else { return }
+    }
     self->cur_in_header = true
-    self->#resolve_refined_bases(hf.types)
-    if self->has_err {
-        self->cur_in_header = false
-        return
-    }
-    self->#resolve_fn_shapes(hf.fn_shapes, true)
-    if self->has_err {
-        self->cur_in_header = false
-        return
-    }
-    self->#resolve_struct_fields(hf.structs)
-    if self->has_err {
-        self->cur_in_header = false
-        return
-    }
-    self->#resolve_enum_bodies(hf.enums)
+    self->#resolve_refined_bases(m.header.types)
     self->cur_in_header = false
     if self->has_err { return }
-
-    // 4. Resolve impl file type bodies
-    for sf in mod_ast.files {
-        self->#set_uses(sf.uses)
+    for sf in m.files {
+        self->#enter_file(sf)
         if self->has_err { return }
-        self->cur_allow_platform = !sf.platform_name.is_empty()
         self->#resolve_refined_bases(sf.types)
         if self->has_err { return }
-        self->#resolve_fn_shapes(sf.fn_shapes, true)
-        if self->has_err { return }
-        self->#resolve_struct_fields(sf.structs)
-        if self->has_err { return }
-        self->#resolve_enum_bodies(sf.enums)
-        if self->has_err { return }
     }
+}
 
-    // 5. Value cycles & fnshape cycles
-    self->#check_value_cycles(cyc_ids.slice())
+fn Checker.#resolve_type_bodies(fn_shapes: ast.FnShapeDecl[], structs: ast.StructDecl[], enums: ast.EnumDecl[]) {
+    self->#resolve_fn_shapes(fn_shapes, true)
     if self->has_err { return }
-    self->#set_uses(hf.uses)
+    self->#resolve_struct_fields(structs)
     if self->has_err { return }
-    self->cur_allow_platform = !hf.platform_name.is_empty()
+    self->#resolve_enum_bodies(enums)
+}
+
+fn Checker.#resolve_module_types(m: loader.Module) {
+    self->#enter_header(m)
     self->cur_in_header = true
-    self->#resolve_fn_shapes(hf.fn_shapes, false)
+    self->#resolve_type_bodies(m.header.fn_shapes, m.header.structs, m.header.enums)
     self->cur_in_header = false
     if self->has_err { return }
-    for sf in mod_ast.files {
-        self->#set_uses(sf.uses)
+    for sf in m.files {
+        self->#enter_file(sf)
+        self->#resolve_type_bodies(sf.fn_shapes, sf.structs, sf.enums)
         if self->has_err { return }
-        self->cur_allow_platform = !sf.platform_name.is_empty()
+    }
+}
+
+fn Checker.#finish_module_types(m: loader.Module) {
+    self->#enter_header(m)
+    self->#check_unmut_binds(m)
+    if self->has_err { return }
+    self->cur_in_header = true
+    self->#resolve_fn_shapes(m.header.fn_shapes, false)
+    self->cur_in_header = false
+    if self->has_err { return }
+    for sf in m.files {
+        self->#enter_file(sf)
         self->#resolve_fn_shapes(sf.fn_shapes, false)
         if self->has_err { return }
     }
-    self->#check_fnshape_cycles(self->module_ids[mi_idx].all_types)
-    if self->has_err { return }
+    self->#check_fnshape_cycles(self->module_ids[self->cur_mod_idx].all_types)
+}
 
-    // 6. Register header public function / method signatures
-    self->#set_uses(hf.uses)
-    self->cur_allow_platform = !hf.platform_name.is_empty()
+fn Checker.#register_header_funcs(mod_ast: loader.Module) {
+    let mi_idx: i64 = self->cur_mod_idx
+    let hf: ast.HeaderFile = mod_ast.header
+    self->#enter_header(mod_ast)
     self->cur_in_header = true
-    let first_pub: i64 = self->func_cnt
     for fsd in hf.func_sigs {
         let sig: ResolvedSig = self->#resolve_signature(fsd.sig)
         if self->has_err {
@@ -1306,26 +1362,36 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         }
         self->#add_module_func_id(mi_idx, fid, true)
     }
-    // The header's contracts and predicates see the header's functions and methods only
-    for fid in first_pub..<self->func_cnt {
+    self->cur_in_header = false
+}
+
+// No function of the module's source files is registered yet, so the contracts and
+// predicates of the header see only the ones of the header.
+fn Checker.#check_header_contracts(m: loader.Module) {
+    self->#enter_header(m)
+    self->cur_in_header = true
+    for fid in self->module_ids[self->cur_mod_idx].pub_funcs[:] {
         self->#check_func_contracts(fid, self->funcs[fid].header_decl.contracts)
         if self->has_err { return }
     }
-    self->#check_refined_predicates(hf.types)
+    self->#check_refined_predicates(m.header.types)
     self->cur_in_header = false
-    if self->has_err { return }
+}
 
-    // 7. Register implementation functions / methods and match against header
+// Matches the functions of the source files against the header. Returns the function
+// of each declaration.
+fn Checker.#register_module_funcs(mod_ast: loader.Module, first_pub: i64) -> i64[] {
+    let no_ids: i64[] = new []
+    let mi_idx: i64 = self->cur_mod_idx
+    let hf: ast.HeaderFile = mod_ast.header
     // Whether the header function first_pub + i has its implementation
-    let pub_implemented: mut bool[] = new [false; self->func_cnt - first_pub]
-    // The function of each declaration, in the order of the files
+    let pub_implemented: mut bool[] = new [false; hf.func_sigs.len()]
     let mut body_ids: i64_list.List = i64_list.make()
     for sf in mod_ast.files {
-        self->#set_uses(sf.uses)
-        self->cur_allow_platform = !sf.platform_name.is_empty()
+        self->#enter_file(sf)
         for fd in sf.funcs {
             let sig: ResolvedSig = self->#resolve_signature(fd.sig)
-            if self->has_err { return }
+            if self->has_err { return no_ids }
             if let pfid = self->find_pub_func(mi_idx, fd.recv_type, fd.name) {
                 let pfi: FuncInfo = self->funcs[pfid]
                 body_ids.#push(pfid)
@@ -1335,19 +1401,19 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     } else {
                         self->#fail(fd.pos, "public function '#{fd.name}' declared in header must be marked with 'impl'")
                     }
-                    return
+                    return no_ids
                 }
                 if pub_implemented[pfid - first_pub] {
                     self->#fail(fd.pos, "duplicate implementation of '#{fd.name}'")
-                    return
+                    return no_ids
                 }
                 if fd.recv_mutate != pfi.recv_mutate || !sig_equal(sig, pfi.sig) {
                     self->#fail(fd.pos, "implementation of '#{fd.name}' does not match header signature")
-                    return
+                    return no_ids
                 }
                 if !fd.when_unmut.is_empty() && !when_names_equal(fd.when_unmut, pfi.header_decl.when_unmut) {
                     self->#fail(fd.when_unmut[0].pos, "'when unmut' of '#{fd.name}' does not match the header declaration")
-                    return
+                    return no_ids
                 }
                 pub_implemented[pfid - first_pub] = true
                 self->funcs[pfid] = FuncInfo {
@@ -1374,30 +1440,30 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                     } else {
                         self->#fail(fd.pos, "private function '#{fd.name}' cannot be marked with 'impl' (not declared in header)")
                     }
-                    return
+                    return no_ids
                 }
                 let mut recv_tid: i64 = -1
                 let mut cname: text = ""
                 if !fd.recv_type.is_empty() {
                     let rtid = self->module_names[mi_idx].all_types.get(fd.recv_type) else {
                         self->#fail(fd.pos, "method receiver type '#{fd.recv_type}' not defined in module '#{mod_ast.name}'")
-                        return
+                        return no_ids
                     }
                     recv_tid = rtid
                     cname = "#{self->types[recv_tid].cname}_#{fd.name}"
                 } else {
                     if let _ = self->module_names[mi_idx].all_funcs.get(fd.name) {
                         self->#fail(fd.pos, "duplicate function '#{fd.name}' in module '#{mod_ast.name}'")
-                        return
+                        return no_ids
                     }
                     self->#check_func_name(fd.pos, fd.name)
-                    if self->has_err { return }
+                    if self->has_err { return no_ids }
                     cname = "batt_m_#{mod_ast.name}_fn_#{fd.name}"
                 }
                 let fd_blocked: text = self->#when_blocked(fd.when_unmut)
-                if self->has_err { return }
+                if self->has_err { return no_ids }
                 self->#check_when_hash(fd.sig, sig, fd.when_unmut)
-                if self->has_err { return }
+                if self->has_err { return no_ids }
                 let dummy_f: FuncInfo = dummy_func_info()
                 let fid: i64 = self->#add_func(FuncInfo {
                     id: -1,
@@ -1417,7 +1483,7 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 })
                 if recv_tid >= 0 {
                     self->#register_method_op(fd.pos, recv_tid, fd.recv_mutate, fd.name, sig, fid)
-                    if self->has_err { return }
+                    if self->has_err { return no_ids }
                 }
                 self->#add_module_func_id(mi_idx, fid, false)
                 body_ids.#push(fid)
@@ -1425,29 +1491,19 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         }
     }
 
-    let bodies: i64[] = body_ids.slice()
-    let mut next_contract: i64 = 0
-    for sf in mod_ast.files {
-        self->#set_uses(sf.uses)
-        self->cur_allow_platform = !sf.platform_name.is_empty()
-        for fd in sf.funcs {
-            self->#check_func_contracts(bodies[next_contract], fd.contracts)
-            if self->has_err { return }
-            next_contract = next_contract + 1
-        }
-        self->#check_refined_predicates(sf.types)
-        if self->has_err { return }
-    }
-
     // Ensure all public header functions have implementations
     for pi, fsd in hf.func_sigs {
         if !pub_implemented[self->module_ids[mi_idx].pub_funcs[pi] - first_pub] {
             self->#fail(fsd.pos, "missing implementation for public function '#{fsd.name}' in module '#{mod_ast.name}'")
-            return
+            return no_ids
         }
     }
+    return body_ids.slice()
+}
 
-    // 7b. Register test / smoke blocks from .test.bt files as public void functions
+// The test / smoke blocks of .test.bt files are public functions without a result.
+fn Checker.#register_module_tests(mod_ast: loader.Module) -> i64[] {
+    let mi_idx: i64 = self->cur_mod_idx
     let empty_contracts: ast.ContractClause[] = new []
     let mut test_ids: i64_list.List = i64_list.make()
     for sf in mod_ast.files {
@@ -1502,14 +1558,28 @@ fn Checker.#check_module(mod_ast: loader.Module) {
             test_ids.#push(fid)
         }
     }
+    return test_ids.slice()
+}
 
-    // 8. Check function bodies per implementation file (with per-file uses)
-    let tests: i64[] = test_ids.slice()
+fn Checker.#check_module_contracts(m: loader.Module, bodies: i64[]) {
+    let mut next: i64 = 0
+    for sf in m.files {
+        self->#enter_file(sf)
+        for fd in sf.funcs {
+            self->#check_func_contracts(bodies[next], fd.contracts)
+            if self->has_err { return }
+            next = next + 1
+        }
+        self->#check_refined_predicates(sf.types)
+        if self->has_err { return }
+    }
+}
+
+fn Checker.#check_module_code(mod_ast: loader.Module, bodies: i64[], tests: i64[]) {
     let mut next_body: i64 = 0
     let mut next_test: i64 = 0
     for sf in mod_ast.files {
-        self->#set_uses(sf.uses)
-        self->cur_allow_platform = !sf.platform_name.is_empty()
+        self->#enter_file(sf)
         self->cur_in_test_file = sf.filename.ends_with(".test.bt")
         for _ in sf.funcs {
             let fid: i64 = bodies[next_body]
@@ -1530,52 +1600,59 @@ fn Checker.#check_module(mod_ast: loader.Module) {
     }
 }
 
-fn Checker.#check_source(sf: ast.SourceFile) {
+// The same steps for the main file.
+fn Checker.#check_source(phase: Phase, sf: ast.SourceFile, work: ModuleWork) -> ModuleWork {
     self->cur_mod_idx = -1
-    self->cur_allow_platform = true
     self->#set_uses(sf.uses)
-    if self->has_err { return }
+    self->cur_allow_platform = true
+    if self->has_err { return work }
+    let mut next: ModuleWork = work
+    match phase {
+        Phase.Declare => { next.cyc_ids = self->#declare_main_types(sf) }
+        Phase.Bases => { self->#resolve_refined_bases(sf.types) }
+        Phase.Bodies => { self->#resolve_type_bodies(sf.fn_shapes, sf.structs, sf.enums) }
+        Phase.Cycles => { self->#check_value_cycles(work.cyc_ids) }
+        Phase.FnShapes => {
+            self->#resolve_fn_shapes(sf.fn_shapes, false)
+            if !self->has_err { self->#check_fnshape_cycles(self->main_type_ids->slice()) }
+        }
+        Phase.Signatures => { self->#register_main_funcs(sf) }
+        Phase.Contracts => { self->#check_main_contracts(sf) }
+        Phase.Code => { self->#check_main_code(sf) }
+        Phase.InstanceCycles | Phase.HeaderContracts | Phase.Implementations | Phase.InstanceFuncs => {}
+    }
+    return next
+}
 
+fn Checker.#declare_main_types(sf: ast.SourceFile) -> i64[] {
+    let no_ids: i64[] = new []
     let mut cyc_ids: i64_list.List = i64_list.make()
     for st in sf.types {
-        let _ = self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) else { return }
+        let _ = self->#declare_type(st.pos, st.name, TypeKind.Refined, false, false) else { return no_ids }
     }
     for sfs in sf.fn_shapes {
-        let _ = self->#declare_type(sfs.pos, sfs.name, TypeKind.FnShape, false, false) else { return }
+        let _ = self->#declare_type(sfs.pos, sfs.name, TypeKind.FnShape, false, false) else { return no_ids }
     }
     for ss in sf.structs {
         if ss.is_impl {
             self->#fail(ss.pos, "private struct '#{ss.name}' cannot be marked with 'impl'")
-            return
+            return no_ids
         }
-        let tid = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false) else { return }
+        let tid = self->#declare_type(ss.pos, ss.name, TypeKind.Struct, false, false) else { return no_ids }
         cyc_ids.#push(tid)
     }
     for se in sf.enums {
         if se.is_impl {
             self->#fail(se.pos, "private enum '#{se.name}' cannot be marked with 'impl'")
-            return
+            return no_ids
         }
-        let tid = self->#register_enum_header(se, false, false) else { return }
+        let tid = self->#register_enum_header(se, false, false) else { return no_ids }
         cyc_ids.#push(tid)
     }
+    return cyc_ids.slice()
+}
 
-    self->#resolve_refined_bases(sf.types)
-    if self->has_err { return }
-    self->#resolve_fn_shapes(sf.fn_shapes, true)
-    if self->has_err { return }
-    self->#resolve_struct_fields(sf.structs)
-    if self->has_err { return }
-    self->#resolve_enum_bodies(sf.enums)
-    if self->has_err { return }
-    self->#check_value_cycles(cyc_ids.slice())
-    if self->has_err { return }
-    self->#resolve_fn_shapes(sf.fn_shapes, false)
-    if self->has_err { return }
-    self->#check_fnshape_cycles(self->main_type_ids->slice())
-    if self->has_err { return }
-
-    // Register main functions and methods
+fn Checker.#register_main_funcs(sf: ast.SourceFile) {
     for fd in sf.funcs {
         let sig: ResolvedSig = self->#resolve_signature(fd.sig)
         if self->has_err { return }
@@ -1651,7 +1728,9 @@ fn Checker.#check_source(sf: ast.SourceFile) {
             if self->has_err { return }
         }
     }
+}
 
+fn Checker.#check_main_contracts(sf: ast.SourceFile) {
     for i in 0..<self->main_func_ids->len() {
         let fid: i64 = self->main_func_ids->slice()[i]
         self->#check_func_contracts(fid, self->funcs[fid].decl.contracts)
@@ -1668,8 +1747,9 @@ fn Checker.#check_source(sf: ast.SourceFile) {
             return
         }
     }
+}
 
-    // Check function bodies
+fn Checker.#check_main_code(sf: ast.SourceFile) {
     self->cur_in_test_file = sf.filename.ends_with(".test.bt")
     for fid in self->main_func_ids->slice() {
         self->#check_func_body(fid)
@@ -1775,7 +1855,7 @@ fn when_names_equal(a: ast.WhenUnmut[], b: ast.WhenUnmut[]) -> bool {
 // The type id a type parameter stands for. In a generic check instance it is a
 // refined view of the real type that carries the assumed mutability.
 fn Checker.#bind_type_id(pos: diag.Pos, b: loader.TypeParamBind) -> i64 or none {
-    let base = self->#lookup_type_in_canon(pos, b.target_mod, b.target_type.name) else {
+    let base = self->#lookup_bound_type(pos, b) else {
         return none
     }
     if b.assume == loader.Assume.None {

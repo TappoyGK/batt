@@ -9,15 +9,23 @@
 #include "mod_util__list__T_text.h"
 #include "mod_util__list__T_batt_lang__ast_SourceFile.h"
 
+typedef struct batt_m_batt_lang__loader_Visit batt_m_batt_lang__loader_Visit;
 typedef struct batt_m_batt_lang__loader_LoaderState batt_m_batt_lang__loader_LoaderState;
 typedef struct batt_m_batt_lang__loader_EmbedCollector batt_m_batt_lang__loader_EmbedCollector;
+BATT_DECLARE_SLICE(m_batt_lang__loader_Visit, batt_m_batt_lang__loader_Visit)
 BATT_DECLARE_SLICE(m_batt_lang__loader_LoaderState, batt_m_batt_lang__loader_LoaderState)
 BATT_DECLARE_SLICE(m_batt_lang__loader_EmbedCollector, batt_m_batt_lang__loader_EmbedCollector)
+struct batt_m_batt_lang__loader_Visit {
+    batt_text canon;
+    batt_text base;
+    batt_m_batt_lang__loader_Home home;
+};
 struct batt_m_batt_lang__loader_LoaderState {
     batt_text platform_name;
     const batt_m_batt_lang__manifest_PackageGraph *graph;
     batt_slice_m_batt_lang__loader_ModuleSource sources;
-    batt_m_util__list__T_text_List visiting;
+    batt_mut_slice_m_batt_lang__loader_Visit visits;
+    int64_t visit_cnt;
     batt_m_util__list__T_text_List visited;
     batt_mut_slice_m_batt_lang__loader_Module order;
     bool has_err;
@@ -28,6 +36,7 @@ struct batt_m_batt_lang__loader_EmbedCollector {
     bool has_err;
     batt_m_util__diag_Diag err;
 };
+BATT_DEFINE_OPT(m_batt_lang__loader_Visit, batt_m_batt_lang__loader_Visit)
 BATT_DEFINE_OPT(m_batt_lang__loader_LoaderState, batt_m_batt_lang__loader_LoaderState)
 BATT_DEFINE_OPT(m_batt_lang__loader_EmbedCollector, batt_m_batt_lang__loader_EmbedCollector)
 
@@ -36,9 +45,17 @@ BATT_DEFINE_OPT(m_batt_lang__loader_EmbedCollector, batt_m_batt_lang__loader_Emb
 typedef struct batt_opt_ptr_m_util__list__T_text_Chunk { bool ok; const batt_m_util__list__T_text_Chunk *value; } batt_opt_ptr_m_util__list__T_text_Chunk;
 #endif
 
+BATT_DEFINE_NEW_SLICE_CAP(m_batt_lang__loader_Visit, batt_m_batt_lang__loader_Visit)
+BATT_DEFINE_MUT_SLICE_SET(m_batt_lang__loader_Visit, batt_m_batt_lang__loader_Visit)
+BATT_DEFINE_MUT_SLICE_PUSH(m_batt_lang__loader_Visit, batt_m_batt_lang__loader_Visit)
+BATT_DEFINE_SLICE_SUB(m_batt_lang__loader_Visit, batt_m_batt_lang__loader_Visit)
+BATT_DEFINE_MUT_SLICE_SUB(m_batt_lang__loader_Visit, batt_m_batt_lang__loader_Visit)
+
 static batt_m_batt_lang__loader_LoaderState batt_m_batt_lang__loader_fn_make_loader(batt_arena *arena, batt_text platform_name, const batt_m_batt_lang__manifest_PackageGraph *graph, batt_slice_m_batt_lang__loader_ModuleSource sources);
 static bool batt_m_batt_lang__loader_fn_contains_name(batt_arena *arena, batt_slice_text arr, batt_text name);
 static void batt_m_batt_lang__loader_LoaderState_push_order(batt_arena *arena, batt_m_batt_lang__loader_LoaderState *self, batt_m_batt_lang__loader_Module m);
+static void batt_m_batt_lang__loader_LoaderState_push_visit(batt_arena *arena, batt_m_batt_lang__loader_LoaderState *self, batt_m_batt_lang__loader_Visit v);
+static batt_m_batt_lang__loader_Home batt_m_batt_lang__loader_LoaderState_home_of(batt_arena *arena, const batt_m_batt_lang__loader_LoaderState *self, batt_slice_m_batt_lang__loader_TypeParamBind binds);
 static void batt_m_batt_lang__loader_LoaderState_fail(batt_arena *arena, batt_m_batt_lang__loader_LoaderState *self, batt_m_util__diag_Pos pos, batt_text msg);
 static bool batt_m_batt_lang__loader_fn_has_dep(batt_arena *arena, batt_m_batt_lang__manifest_Manifest m, batt_text dep_name);
 static int64_t batt_m_batt_lang__loader_fn_count_module_sources(batt_arena *arena, batt_slice_m_batt_lang__loader_ModuleSource sources, batt_m_batt_lang__manifest_Manifest pkg, batt_text mod_name);
@@ -48,8 +65,13 @@ static batt_text batt_m_batt_lang__loader_fn_mangle_type_bind(batt_arena *arena,
 static bool batt_m_batt_lang__loader_fn_list_contains_name(batt_arena *arena, const batt_m_util__list__T_text_List *xs, batt_text name);
 static batt_opt_i64 batt_m_batt_lang__loader_fn_find_bind_by_name(batt_arena *arena, batt_slice_m_batt_lang__loader_TypeParamBind binds, batt_text name);
 static bool batt_m_batt_lang__loader_fn_type_bind_eq(batt_arena *arena, batt_m_batt_lang__loader_TypeParamBind a, batt_m_batt_lang__loader_TypeParamBind b);
-static batt_m_batt_lang__loader_TypeParamBind batt_m_batt_lang__loader_fn_resolve_arg_bind(batt_arena *arena, batt_slice_m_batt_lang__loader_Module mods, batt_text owner_pkg, batt_slice_m_batt_lang__ast_UseDecl owner_uses, batt_slice_m_batt_lang__loader_TypeParamBind owner_binds, batt_m_batt_lang__ast_UseTypeArg arg);
-static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_lang__loader_LoaderState *st, batt_text owner_pkg_key, batt_m_batt_lang__manifest_Manifest owner_m, batt_slice_m_batt_lang__ast_UseDecl owner_uses, batt_slice_m_batt_lang__loader_TypeParamBind owner_binds, bool owner_pure, batt_m_batt_lang__ast_UseDecl u);
+static bool batt_m_batt_lang__loader_fn_is_builtin_type(batt_arena *arena, batt_text name);
+static batt_slice_text batt_m_batt_lang__loader_fn_header_type_names(batt_arena *arena, batt_m_batt_lang__ast_HeaderFile hf);
+static batt_slice_text batt_m_batt_lang__loader_fn_source_type_names(batt_arena *arena, batt_slice_m_batt_lang__ast_SourceFile files);
+static batt_m_batt_lang__loader_UseSite batt_m_batt_lang__loader_fn_header_site(batt_arena *arena, batt_text pkg_name, batt_text canon, batt_slice_m_batt_lang__loader_TypeParamBind binds, batt_m_batt_lang__ast_HeaderFile hf, batt_slice_m_batt_lang__ast_SourceFile files);
+static batt_m_batt_lang__loader_UseSite batt_m_batt_lang__loader_fn_source_site(batt_arena *arena, batt_text pkg_name, batt_text canon, batt_slice_m_batt_lang__loader_TypeParamBind binds, batt_m_batt_lang__ast_HeaderFile hf, batt_slice_m_batt_lang__ast_SourceFile files);
+static batt_m_batt_lang__loader_TypeParamBind batt_m_batt_lang__loader_fn_resolve_arg_bind(batt_arena *arena, batt_slice_m_batt_lang__loader_Module mods, batt_m_batt_lang__loader_UseSite site, batt_slice_m_batt_lang__ast_UseDecl uses, batt_m_batt_lang__ast_UseTypeArg arg);
+static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_lang__loader_LoaderState *st, batt_m_batt_lang__loader_UseSite site, batt_m_batt_lang__manifest_Manifest owner_m, batt_slice_m_batt_lang__ast_UseDecl owner_uses, bool owner_pure, batt_m_batt_lang__ast_UseDecl u);
 static batt_m_batt_lang__loader_TypeParamBind batt_m_batt_lang__loader_fn_check_bind(batt_arena *arena, batt_m_batt_lang__loader_TypeParamBind real, batt_m_batt_lang__ast_TypeParamDecl tp, bool holds_mut);
 static void batt_m_batt_lang__loader_fn_load_check_instances(batt_arena *arena, batt_m_batt_lang__loader_LoaderState *st);
 static void batt_m_batt_lang__loader_fn_load_check_instance(batt_arena *arena, batt_m_batt_lang__loader_LoaderState *st, batt_m_batt_lang__loader_Module m, batt_slice_m_batt_lang__loader_TypeParamBind binds, batt_text canon);
@@ -95,12 +117,12 @@ batt_m_batt_lang__loader_LoadResult batt_m_batt_lang__loader_load(batt_arena *ar
     }
     batt_m_batt_lang__manifest_Manifest root_m = batt_m_batt_lang__manifest_PackageGraph_root(arena, graph);
     batt_m_batt_lang__loader_LoaderState *st = _batt_new_m_batt_lang__loader_LoaderState(arena, batt_m_batt_lang__loader_fn_make_loader(arena, plat_name, graph, sources));
-    batt_slice_m_batt_lang__loader_TypeParamBind empty_binds = _batt_as_ro_slice_m_batt_lang__loader_TypeParamBind(_batt_new_slice_empty_m_batt_lang__loader_TypeParamBind(arena));
+    batt_m_batt_lang__loader_UseSite site = batt_m_batt_lang__loader_main_site(arena, main_sf);
     {
         batt_slice_m_batt_lang__ast_UseDecl _batt_it_0 = main_sf.uses;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
             batt_m_batt_lang__ast_UseDecl u = _batt_it_0->ptr[_batt_i_0];
-            batt_m_batt_lang__loader_fn_load_use(arena, st, BATT_TEXT(""), root_m, main_sf.uses, empty_binds, false, u);
+            batt_m_batt_lang__loader_fn_load_use(arena, st, site, root_m, main_sf.uses, false, u);
             if (st->has_err) {
                 return (batt_m_batt_lang__loader_LoadResult){ .tag = batt_m_batt_lang__loader_LoadResult_tag_Err, .data = { .Err = st->err } };
             }
@@ -124,6 +146,7 @@ batt_m_batt_lang__loader_LoadResult batt_m_batt_lang__loader_load(batt_arena *ar
                 .header = m.header,
                 .files = m.files,
                 .check_only = true,
+                .home = m.home,
             }, __FILE__, __LINE__);
         }
     }
@@ -193,10 +216,24 @@ batt_m_batt_lang__loader_EmbedAssetResult batt_m_batt_lang__loader_build_embed_a
     };
 }
 
-batt_opt_text batt_m_batt_lang__loader_resolve_use_canon(batt_arena *arena, batt_slice_m_batt_lang__loader_Module mods, batt_text owner_pkg, batt_slice_m_batt_lang__ast_UseDecl owner_uses, batt_slice_m_batt_lang__loader_TypeParamBind owner_binds, batt_m_batt_lang__ast_UseDecl u) {
+batt_m_batt_lang__loader_UseSite batt_m_batt_lang__loader_main_site(batt_arena *arena, batt_m_batt_lang__ast_SourceFile sf) {
+    return (batt_m_batt_lang__loader_UseSite){
+        .pkg_name = BATT_TEXT(""),
+        .canon = BATT_TEXT(""),
+        .binds = _batt_as_ro_slice_m_batt_lang__loader_TypeParamBind(_batt_new_slice_empty_m_batt_lang__loader_TypeParamBind(arena)),
+        .own_types = batt_m_batt_lang__loader_fn_source_type_names(arena, _batt_as_ro_slice_m_batt_lang__ast_SourceFile(_batt_new_slice_copy_m_batt_lang__ast_SourceFile(arena, (const batt_m_batt_lang__ast_SourceFile[]){ sf }, 1))),
+        .hidden_types = _batt_as_ro_slice_text(_batt_new_slice_empty_text(arena)),
+    };
+}
+
+batt_m_batt_lang__loader_UseSite batt_m_batt_lang__loader_module_site(batt_arena *arena, batt_m_batt_lang__loader_Module m) {
+    return batt_m_batt_lang__loader_fn_source_site(arena, m.pkg_name, m.name, m.type_binds, m.header, m.files);
+}
+
+batt_opt_text batt_m_batt_lang__loader_resolve_use_canon(batt_arena *arena, batt_slice_m_batt_lang__loader_Module mods, batt_m_batt_lang__loader_UseSite site, batt_slice_m_batt_lang__ast_UseDecl uses, batt_m_batt_lang__ast_UseDecl u) {
     batt_text tpkg = u.pkg_name;
     if (batt_text_is_empty(tpkg)) {
-        tpkg = owner_pkg;
+        tpkg = site.pkg_name;
     }
     if (u.args->len == 0) {
         return (batt_opt_text){ .ok = true, .value = batt_m_batt_lang__loader_fn_canon_mod_name(arena, tpkg, u.name) };
@@ -217,7 +254,7 @@ batt_opt_text batt_m_batt_lang__loader_resolve_use_canon(batt_arena *arena, batt
                             for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2->len; _batt_i_2++) {
                                 batt_m_batt_lang__ast_UseTypeArg ua = _batt_it_2->ptr[_batt_i_2];
                                 if (batt_text_eq(ua.param_name, mb.param_name)) {
-                                    batt_m_batt_lang__loader_TypeParamBind rb = batt_m_batt_lang__loader_fn_resolve_arg_bind(arena, mods, owner_pkg, owner_uses, owner_binds, ua);
+                                    batt_m_batt_lang__loader_TypeParamBind rb = batt_m_batt_lang__loader_fn_resolve_arg_bind(arena, mods, site, uses, ua);
                                     if (batt_m_batt_lang__loader_fn_type_bind_eq(arena, mb, rb)) {
                                         found = true;
                                     }
@@ -263,7 +300,8 @@ static batt_m_batt_lang__loader_LoaderState batt_m_batt_lang__loader_fn_make_loa
         .platform_name = platform_name,
         .graph = graph,
         .sources = sources,
-        .visiting = batt_m_util__list__T_text_make(arena),
+        .visits = _batt_new_slice_cap_m_batt_lang__loader_Visit(arena, INT64_C(16), __FILE__, __LINE__),
+        .visit_cnt = INT64_C(0),
         .visited = batt_m_util__list__T_text_make(arena),
         .order = _batt_new_slice_cap_m_batt_lang__loader_Module(arena, INT64_C(32), __FILE__, __LINE__),
         .has_err = false,
@@ -297,6 +335,90 @@ static void batt_m_batt_lang__loader_LoaderState_push_order(batt_arena *arena, b
         self->order = next;
     }
     _batt_mut_slice_push_m_batt_lang__loader_Module(*(&self->order), m, __FILE__, __LINE__);
+}
+
+static void batt_m_batt_lang__loader_LoaderState_push_visit(batt_arena *arena, batt_m_batt_lang__loader_LoaderState *self, batt_m_batt_lang__loader_Visit v) {
+    if (self->visit_cnt < (int64_t)(*(&self->visits))->len) {
+        _batt_mut_slice_set_m_batt_lang__loader_Visit(self->visits, self->visit_cnt, v, __FILE__, __LINE__);
+    } else {
+        if ((int64_t)(*(&self->visits))->len == (int64_t)(*(&self->visits))->cap) {
+            batt_mut_slice_m_batt_lang__loader_Visit next = _batt_new_slice_cap_m_batt_lang__loader_Visit(arena, batt_mul_i64((int64_t)(*(&self->visits))->cap, INT64_C(2)), __FILE__, __LINE__);
+            {
+                batt_mut_slice_m_batt_lang__loader_Visit _batt_it_0 = self->visits;
+                for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+                    batt_m_batt_lang__loader_Visit prev = _batt_it_0->ptr[_batt_i_0];
+                    _batt_mut_slice_push_m_batt_lang__loader_Visit(next, prev, __FILE__, __LINE__);
+                }
+            }
+            self->visits = next;
+        }
+        _batt_mut_slice_push_m_batt_lang__loader_Visit(*(&self->visits), v, __FILE__, __LINE__);
+    }
+    self->visit_cnt = batt_add_i64(self->visit_cnt, INT64_C(1));
+}
+
+static batt_m_batt_lang__loader_Home batt_m_batt_lang__loader_LoaderState_home_of(batt_arena *arena, const batt_m_batt_lang__loader_LoaderState *self, batt_slice_m_batt_lang__loader_TypeParamBind binds) {
+    {
+        batt_slice_m_batt_lang__loader_TypeParamBind _batt_it_0 = binds;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_m_batt_lang__loader_TypeParamBind b = _batt_it_0->ptr[_batt_i_0];
+            if (batt_text_is_empty(b.target_mod)) {
+                if (b.is_own) {
+                    return ((batt_m_batt_lang__loader_Home){ .tag = batt_m_batt_lang__loader_Home_tag_Main });
+                }
+                continue;
+            }
+            {
+                batt_slice_m_batt_lang__loader_Visit _batt_it_1 = _batt_slice_sub_m_batt_lang__loader_Visit(arena, self->visits, INT64_C(0), true, self->visit_cnt, __FILE__, __LINE__);
+                for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+                    batt_m_batt_lang__loader_Visit v = _batt_it_1->ptr[_batt_i_1];
+                    if (batt_text_eq(v.canon, b.target_mod)) {
+                        {
+                            batt_m_batt_lang__loader_Home _batt_m_2 = v.home;
+                            if (_batt_m_2.tag == batt_m_batt_lang__loader_Home_tag_Own) {
+                                return (batt_m_batt_lang__loader_Home){ .tag = batt_m_batt_lang__loader_Home_tag_Module, .data = { .Module = v.canon } };
+                            }
+                        }
+                        return v.home;
+                    }
+                }
+            }
+            {
+                batt_slice_m_batt_lang__loader_Module _batt_it_3 = self->order;
+                for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
+                    batt_m_batt_lang__loader_Module m = _batt_it_3->ptr[_batt_i_3];
+                    if (batt_text_eq(m.name, b.target_mod)) {
+                        {
+                            batt_m_batt_lang__loader_Home _batt_m_4 = m.home;
+                            switch (_batt_m_4.tag) {
+                            case batt_m_batt_lang__loader_Home_tag_Main: {
+                                return ((batt_m_batt_lang__loader_Home){ .tag = batt_m_batt_lang__loader_Home_tag_Main });
+                            }
+                            case batt_m_batt_lang__loader_Home_tag_Module: {
+                                batt_text h = _batt_m_4.data.Module;
+                                {
+                                    batt_slice_m_batt_lang__loader_Visit _batt_it_5 = _batt_slice_sub_m_batt_lang__loader_Visit(arena, self->visits, INT64_C(0), true, self->visit_cnt, __FILE__, __LINE__);
+                                    for (size_t _batt_i_5 = 0; _batt_i_5 < _batt_it_5->len; _batt_i_5++) {
+                                        batt_m_batt_lang__loader_Visit v = _batt_it_5->ptr[_batt_i_5];
+                                        if (batt_text_eq(v.canon, h)) {
+                                            return m.home;
+                                        }
+                                    }
+                                }
+                                break;
+                            }
+                            case batt_m_batt_lang__loader_Home_tag_Own: {
+                                break;
+                            }
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    return ((batt_m_batt_lang__loader_Home){ .tag = batt_m_batt_lang__loader_Home_tag_Own });
 }
 
 static void batt_m_batt_lang__loader_LoaderState_fail(batt_arena *arena, batt_m_batt_lang__loader_LoaderState *self, batt_m_util__diag_Pos pos, batt_text msg) {
@@ -390,6 +512,10 @@ static batt_text batt_m_batt_lang__loader_fn_canon_mod_name(batt_arena *arena, b
 
 static batt_text batt_m_batt_lang__loader_fn_mangle_type_bind(batt_arena *arena, batt_m_batt_lang__loader_TypeParamBind b) {
     batt_m_util__strbuf_StrBuf *s = batt_m_util__strbuf_make(arena);
+    bool of_main = (b.is_own && batt_text_is_empty(b.target_mod));
+    if (of_main) {
+        batt_m_util__strbuf_StrBuf_push_text(arena, s, BATT_TEXT("0"));
+    }
     if (b.target_type.is_mut) {
         batt_m_util__strbuf_StrBuf_push_text(arena, s, BATT_TEXT("mut_"));
     }
@@ -401,6 +527,8 @@ static batt_text batt_m_batt_lang__loader_fn_mangle_type_bind(batt_arena *arena,
     }
     if (!batt_text_is_empty(b.target_mod)) {
         batt_m_util__strbuf_StrBuf_push_text(arena, s, batt_text_join(arena, (const batt_text[]){ b.target_mod, BATT_TEXT("_") }, 2));
+    } else if (of_main) {
+        batt_m_util__strbuf_StrBuf_push_text(arena, s, BATT_TEXT("main_"));
     }
     batt_m_util__strbuf_StrBuf_push_text(arena, s, b.target_type.name);
     if (b.assume == batt_m_batt_lang__loader_Assume_Unmut) {
@@ -452,6 +580,9 @@ static bool batt_m_batt_lang__loader_fn_type_bind_eq(batt_arena *, batt_m_batt_l
     if (!batt_text_eq(a.target_mod, b.target_mod)) {
         return false;
     }
+    if (batt_text_is_empty(a.target_mod) && (a.is_own != b.is_own)) {
+        return false;
+    }
     if (a.target_type.is_mut != b.target_type.is_mut) {
         return false;
     }
@@ -467,78 +598,198 @@ static bool batt_m_batt_lang__loader_fn_type_bind_eq(batt_arena *, batt_m_batt_l
     return batt_text_eq(a.target_type.name, b.target_type.name);
 }
 
-static batt_m_batt_lang__loader_TypeParamBind batt_m_batt_lang__loader_fn_resolve_arg_bind(batt_arena *arena, batt_slice_m_batt_lang__loader_Module mods, batt_text owner_pkg, batt_slice_m_batt_lang__ast_UseDecl owner_uses, batt_slice_m_batt_lang__loader_TypeParamBind owner_binds, batt_m_batt_lang__ast_UseTypeArg arg) {
+static bool batt_m_batt_lang__loader_fn_is_builtin_type(batt_arena *, batt_text name) {
+    return (((batt_text_eq(name, BATT_TEXT("bool")) || batt_text_eq(name, BATT_TEXT("u8"))) || batt_text_eq(name, BATT_TEXT("i64"))) || batt_text_eq(name, BATT_TEXT("text")));
+}
+
+static batt_slice_text batt_m_batt_lang__loader_fn_header_type_names(batt_arena *arena, batt_m_batt_lang__ast_HeaderFile hf) {
+    batt_mut_slice_text names = _batt_new_slice_cap_text(arena, batt_add_i64(batt_add_i64(batt_add_i64((int64_t)hf.types->len, (int64_t)hf.fn_shapes->len), (int64_t)hf.structs->len), (int64_t)hf.enums->len), __FILE__, __LINE__);
+    {
+        batt_slice_m_batt_lang__ast_RefinedTypeDecl _batt_it_0 = hf.types;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_m_batt_lang__ast_RefinedTypeDecl d = _batt_it_0->ptr[_batt_i_0];
+            _batt_mut_slice_push_text(names, d.name, __FILE__, __LINE__);
+        }
+    }
+    {
+        batt_slice_m_batt_lang__ast_FnShapeDecl _batt_it_1 = hf.fn_shapes;
+        for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+            batt_m_batt_lang__ast_FnShapeDecl d = _batt_it_1->ptr[_batt_i_1];
+            _batt_mut_slice_push_text(names, d.name, __FILE__, __LINE__);
+        }
+    }
+    {
+        batt_slice_m_batt_lang__ast_StructDecl _batt_it_2 = hf.structs;
+        for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2->len; _batt_i_2++) {
+            batt_m_batt_lang__ast_StructDecl d = _batt_it_2->ptr[_batt_i_2];
+            _batt_mut_slice_push_text(names, d.name, __FILE__, __LINE__);
+        }
+    }
+    {
+        batt_slice_m_batt_lang__ast_EnumDecl _batt_it_3 = hf.enums;
+        for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
+            batt_m_batt_lang__ast_EnumDecl d = _batt_it_3->ptr[_batt_i_3];
+            _batt_mut_slice_push_text(names, d.name, __FILE__, __LINE__);
+        }
+    }
+    return _batt_as_ro_slice_text(names);
+}
+
+static batt_slice_text batt_m_batt_lang__loader_fn_source_type_names(batt_arena *arena, batt_slice_m_batt_lang__ast_SourceFile files) {
+    int64_t cnt = INT64_C(0);
+    {
+        batt_slice_m_batt_lang__ast_SourceFile _batt_it_0 = files;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_m_batt_lang__ast_SourceFile sf = _batt_it_0->ptr[_batt_i_0];
+            cnt = batt_add_i64(batt_add_i64(batt_add_i64(batt_add_i64(cnt, (int64_t)sf.types->len), (int64_t)sf.fn_shapes->len), (int64_t)sf.structs->len), (int64_t)sf.enums->len);
+        }
+    }
+    batt_mut_slice_text names = _batt_new_slice_cap_text(arena, cnt, __FILE__, __LINE__);
+    {
+        batt_slice_m_batt_lang__ast_SourceFile _batt_it_1 = files;
+        for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+            batt_m_batt_lang__ast_SourceFile sf = _batt_it_1->ptr[_batt_i_1];
+            {
+                batt_slice_m_batt_lang__ast_RefinedTypeDecl _batt_it_2 = sf.types;
+                for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2->len; _batt_i_2++) {
+                    batt_m_batt_lang__ast_RefinedTypeDecl d = _batt_it_2->ptr[_batt_i_2];
+                    _batt_mut_slice_push_text(names, d.name, __FILE__, __LINE__);
+                }
+            }
+            {
+                batt_slice_m_batt_lang__ast_FnShapeDecl _batt_it_3 = sf.fn_shapes;
+                for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
+                    batt_m_batt_lang__ast_FnShapeDecl d = _batt_it_3->ptr[_batt_i_3];
+                    _batt_mut_slice_push_text(names, d.name, __FILE__, __LINE__);
+                }
+            }
+            {
+                batt_slice_m_batt_lang__ast_StructDecl _batt_it_4 = sf.structs;
+                for (size_t _batt_i_4 = 0; _batt_i_4 < _batt_it_4->len; _batt_i_4++) {
+                    batt_m_batt_lang__ast_StructDecl d = _batt_it_4->ptr[_batt_i_4];
+                    _batt_mut_slice_push_text(names, d.name, __FILE__, __LINE__);
+                }
+            }
+            {
+                batt_slice_m_batt_lang__ast_EnumDecl _batt_it_5 = sf.enums;
+                for (size_t _batt_i_5 = 0; _batt_i_5 < _batt_it_5->len; _batt_i_5++) {
+                    batt_m_batt_lang__ast_EnumDecl d = _batt_it_5->ptr[_batt_i_5];
+                    _batt_mut_slice_push_text(names, d.name, __FILE__, __LINE__);
+                }
+            }
+        }
+    }
+    return _batt_as_ro_slice_text(names);
+}
+
+static batt_m_batt_lang__loader_UseSite batt_m_batt_lang__loader_fn_header_site(batt_arena *arena, batt_text pkg_name, batt_text canon, batt_slice_m_batt_lang__loader_TypeParamBind binds, batt_m_batt_lang__ast_HeaderFile hf, batt_slice_m_batt_lang__ast_SourceFile files) {
+    return (batt_m_batt_lang__loader_UseSite){
+        .pkg_name = pkg_name,
+        .canon = canon,
+        .binds = binds,
+        .own_types = batt_m_batt_lang__loader_fn_header_type_names(arena, hf),
+        .hidden_types = batt_m_batt_lang__loader_fn_source_type_names(arena, files),
+    };
+}
+
+static batt_m_batt_lang__loader_UseSite batt_m_batt_lang__loader_fn_source_site(batt_arena *arena, batt_text pkg_name, batt_text canon, batt_slice_m_batt_lang__loader_TypeParamBind binds, batt_m_batt_lang__ast_HeaderFile hf, batt_slice_m_batt_lang__ast_SourceFile files) {
+    batt_slice_text public = batt_m_batt_lang__loader_fn_header_type_names(arena, hf);
+    batt_slice_text private = batt_m_batt_lang__loader_fn_source_type_names(arena, files);
+    batt_mut_slice_text names = _batt_new_slice_cap_text(arena, batt_add_i64((int64_t)public->len, (int64_t)private->len), __FILE__, __LINE__);
+    {
+        batt_slice_text _batt_it_0 = public;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_text n = _batt_it_0->ptr[_batt_i_0];
+            _batt_mut_slice_push_text(names, n, __FILE__, __LINE__);
+        }
+    }
+    {
+        batt_slice_text _batt_it_1 = private;
+        for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+            batt_text n = _batt_it_1->ptr[_batt_i_1];
+            _batt_mut_slice_push_text(names, n, __FILE__, __LINE__);
+        }
+    }
+    return (batt_m_batt_lang__loader_UseSite){
+        .pkg_name = pkg_name,
+        .canon = canon,
+        .binds = binds,
+        .own_types = _batt_as_ro_slice_text(names),
+        .hidden_types = _batt_as_ro_slice_text(_batt_new_slice_empty_text(arena)),
+    };
+}
+
+static batt_m_batt_lang__loader_TypeParamBind batt_m_batt_lang__loader_fn_resolve_arg_bind(batt_arena *arena, batt_slice_m_batt_lang__loader_Module mods, batt_m_batt_lang__loader_UseSite site, batt_slice_m_batt_lang__ast_UseDecl uses, batt_m_batt_lang__ast_UseTypeArg arg) {
     batt_m_batt_lang__ast_TypeExpr te = arg.typ;
+    int64_t bound = batt_neg_i64(INT64_C(1));
+    if (batt_text_is_empty(te.module_name)) {
+        batt_opt_i64 _batt_or_0 = batt_m_batt_lang__loader_fn_find_bind_by_name(arena, site.binds, te.name);
+        int64_t _batt_orv_0 = _batt_or_0.ok ? _batt_or_0.value : batt_neg_i64(INT64_C(1));
+        bound = _batt_orv_0;
+    }
+    if (bound >= INT64_C(0)) {
+        batt_m_batt_lang__loader_TypeParamBind ob = _batt_slice_get_m_batt_lang__loader_TypeParamBind(site.binds, bound, __FILE__, __LINE__);
+        return (batt_m_batt_lang__loader_TypeParamBind){
+            .pos = arg.pos,
+            .param_name = arg.param_name,
+            .target_mod = ob.target_mod,
+            .is_own = ob.is_own,
+            .target_type = (batt_m_batt_lang__ast_TypeExpr){
+                .pos = ob.target_type.pos,
+                .is_mut = (te.is_mut || ob.target_type.is_mut),
+                .is_ptr = (te.is_ptr || ob.target_type.is_ptr),
+                .is_slice = (te.is_slice || ob.target_type.is_slice),
+                .module_name = ob.target_mod,
+                .name = ob.target_type.name,
+            },
+            .assume = ob.assume,
+            .assume_param = ob.assume_param,
+            .assume_ref = ob.assume_ref,
+        };
+    }
+    batt_text target_mod = BATT_TEXT("");
+    bool is_own = false;
     if (!batt_text_is_empty(te.module_name)) {
-        batt_text ref_canon = BATT_TEXT("");
         {
-            batt_slice_m_batt_lang__ast_UseDecl _batt_it_0 = owner_uses;
-            for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
-                batt_m_batt_lang__ast_UseDecl ou = _batt_it_0->ptr[_batt_i_0];
+            batt_slice_m_batt_lang__ast_UseDecl _batt_it_1 = uses;
+            for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+                batt_m_batt_lang__ast_UseDecl ou = _batt_it_1->ptr[_batt_i_1];
                 if (batt_text_eq(ou.alias, te.module_name)) {
-                    batt_opt_text _batt_or_1 = batt_m_batt_lang__loader_resolve_use_canon(arena, mods, owner_pkg, owner_uses, owner_binds, ou);
-                    batt_text _batt_orv_1 = _batt_or_1.ok ? _batt_or_1.value : BATT_TEXT("");
-                    ref_canon = _batt_orv_1;
+                    batt_opt_text _batt_or_2 = batt_m_batt_lang__loader_resolve_use_canon(arena, mods, site, uses, ou);
+                    batt_text _batt_orv_2 = _batt_or_2.ok ? _batt_or_2.value : BATT_TEXT("");
+                    target_mod = _batt_orv_2;
                     break;
                 }
             }
         }
-        return (batt_m_batt_lang__loader_TypeParamBind){
-            .pos = arg.pos,
-            .param_name = arg.param_name,
-            .target_mod = ref_canon,
-            .target_type = (batt_m_batt_lang__ast_TypeExpr){
-                .pos = te.pos,
-                .is_mut = te.is_mut,
-                .is_ptr = te.is_ptr,
-                .is_slice = te.is_slice,
-                .module_name = ref_canon,
-                .name = te.name,
-            },
-            .assume = batt_m_batt_lang__loader_Assume_None,
-            .assume_param = BATT_TEXT(""),
-            .assume_ref = false,
-        };
-    }
-    {
-        batt_opt_i64 _batt_m_2 = batt_m_batt_lang__loader_fn_find_bind_by_name(arena, owner_binds, te.name);
-        if (_batt_m_2.ok) {
-            int64_t bi = _batt_m_2.value;
-            batt_m_batt_lang__loader_TypeParamBind ob = _batt_slice_get_m_batt_lang__loader_TypeParamBind(owner_binds, bi, __FILE__, __LINE__);
-            return (batt_m_batt_lang__loader_TypeParamBind){
-                .pos = arg.pos,
-                .param_name = arg.param_name,
-                .target_mod = ob.target_mod,
-                .target_type = (batt_m_batt_lang__ast_TypeExpr){
-                    .pos = ob.target_type.pos,
-                    .is_mut = (te.is_mut || ob.target_type.is_mut),
-                    .is_ptr = (te.is_ptr || ob.target_type.is_ptr),
-                    .is_slice = (te.is_slice || ob.target_type.is_slice),
-                    .module_name = ob.target_mod,
-                    .name = ob.target_type.name,
-                },
-                .assume = ob.assume,
-                .assume_param = ob.assume_param,
-                .assume_ref = ob.assume_ref,
-            };
-        }
+    } else if (!batt_m_batt_lang__loader_fn_is_builtin_type(arena, te.name) && batt_m_batt_lang__loader_fn_contains_name(arena, site.own_types, te.name)) {
+        target_mod = site.canon;
+        is_own = true;
     }
     return (batt_m_batt_lang__loader_TypeParamBind){
         .pos = arg.pos,
         .param_name = arg.param_name,
-        .target_mod = BATT_TEXT(""),
-        .target_type = te,
+        .target_mod = target_mod,
+        .is_own = is_own,
+        .target_type = (batt_m_batt_lang__ast_TypeExpr){
+            .pos = te.pos,
+            .is_mut = te.is_mut,
+            .is_ptr = te.is_ptr,
+            .is_slice = te.is_slice,
+            .module_name = target_mod,
+            .name = te.name,
+        },
         .assume = batt_m_batt_lang__loader_Assume_None,
         .assume_param = BATT_TEXT(""),
         .assume_ref = false,
     };
 }
 
-static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_lang__loader_LoaderState *st, batt_text owner_pkg_key, batt_m_batt_lang__manifest_Manifest owner_m, batt_slice_m_batt_lang__ast_UseDecl owner_uses, batt_slice_m_batt_lang__loader_TypeParamBind owner_binds, bool owner_pure, batt_m_batt_lang__ast_UseDecl u) {
+static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_lang__loader_LoaderState *st, batt_m_batt_lang__loader_UseSite site, batt_m_batt_lang__manifest_Manifest owner_m, batt_slice_m_batt_lang__ast_UseDecl owner_uses, bool owner_pure, batt_m_batt_lang__ast_UseDecl u) {
     if (st->has_err) {
         return;
     }
-    batt_text target_pkg_key = owner_pkg_key;
+    batt_text target_pkg_key = site.pkg_name;
     batt_m_batt_lang__manifest_Manifest target_m = owner_m;
     if (!batt_text_is_empty(u.pkg_name)) {
         if (!batt_m_batt_lang__loader_fn_has_dep(arena, owner_m, u.pkg_name)) {
@@ -587,7 +838,8 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
         return;
     }
     batt_slice_m_batt_lang__loader_TypeParamBind binds = _batt_as_ro_slice_m_batt_lang__loader_TypeParamBind(_batt_new_slice_empty_m_batt_lang__loader_TypeParamBind(arena));
-    batt_text canon = batt_m_batt_lang__loader_fn_canon_mod_name(arena, target_pkg_key, u.name);
+    batt_text base = batt_m_batt_lang__loader_fn_canon_mod_name(arena, target_pkg_key, u.name);
+    batt_text canon = base;
     if (hf.type_params->len == 0) {
         {
             batt_opt_m_batt_lang__ast_UseTypeArg _batt_m_3 = _batt_slice_first_m_batt_lang__ast_UseTypeArg(u.args);
@@ -661,7 +913,7 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
                             batt_m_batt_lang__ast_UseDecl ou = _batt_it_10->ptr[_batt_i_10];
                             if (batt_text_eq(ou.alias, ua.typ.module_name)) {
                                 found_u = true;
-                                batt_m_batt_lang__loader_fn_load_use(arena, st, owner_pkg_key, owner_m, owner_uses, owner_binds, owner_pure, ou);
+                                batt_m_batt_lang__loader_fn_load_use(arena, st, site, owner_m, owner_uses, owner_pure, ou);
                                 if (st->has_err) {
                                     return;
                                 }
@@ -673,6 +925,9 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
                         batt_m_batt_lang__loader_LoaderState_fail(arena, st, ua.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("undefined module alias '"), ua.typ.module_name, BATT_TEXT("' in type argument '"), ua.param_name, BATT_TEXT("'") }, 5));
                         return;
                     }
+                } else if (batt_m_batt_lang__loader_fn_contains_name(arena, site.hidden_types, ua.typ.name) && !batt_m_batt_lang__loader_fn_contains_name(arena, site.own_types, ua.typ.name)) {
+                    batt_m_batt_lang__loader_LoaderState_fail(arena, st, ua.typ.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("private type '"), ua.typ.name, BATT_TEXT("' cannot be a type argument in the header") }, 3));
+                    return;
                 }
             }
         }
@@ -689,7 +944,7 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
                     for (size_t _batt_i_12 = 0; _batt_i_12 < _batt_it_12->len; _batt_i_12++) {
                         batt_m_batt_lang__ast_UseTypeArg ua = _batt_it_12->ptr[_batt_i_12];
                         if (batt_text_eq(ua.param_name, tp.name)) {
-                            batt_m_batt_lang__loader_TypeParamBind rb = batt_m_batt_lang__loader_fn_resolve_arg_bind(arena, _batt_as_ro_slice_m_batt_lang__loader_Module(st->order), owner_pkg_key, owner_uses, owner_binds, ua);
+                            batt_m_batt_lang__loader_TypeParamBind rb = batt_m_batt_lang__loader_fn_resolve_arg_bind(arena, _batt_as_ro_slice_m_batt_lang__loader_Module(st->order), site, owner_uses, ua);
                             _batt_mut_slice_push_m_batt_lang__loader_TypeParamBind(b_arr, rb, __FILE__, __LINE__);
                             batt_m_util__strbuf_StrBuf_push_text(arena, cb, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("__"), tp.name, BATT_TEXT("_"), batt_m_batt_lang__loader_fn_mangle_type_bind(arena, rb) }, 4));
                             found_a = true;
@@ -706,9 +961,15 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
         binds = _batt_as_ro_slice_m_batt_lang__loader_TypeParamBind(b_arr);
         canon = batt_m_util__strbuf_StrBuf_to_text(arena, cb);
     }
-    if (batt_m_batt_lang__loader_fn_list_contains_name(arena, &st->visiting, canon)) {
-        batt_m_batt_lang__loader_LoaderState_fail(arena, st, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cyclic module dependency involving '"), u.name, BATT_TEXT("'") }, 3));
-        return;
+    {
+        batt_mut_slice_m_batt_lang__loader_Visit _batt_it_13 = _batt_mut_slice_sub_m_batt_lang__loader_Visit(arena, st->visits, INT64_C(0), true, st->visit_cnt, __FILE__, __LINE__);
+        for (size_t _batt_i_13 = 0; _batt_i_13 < _batt_it_13->len; _batt_i_13++) {
+            batt_m_batt_lang__loader_Visit v = _batt_it_13->ptr[_batt_i_13];
+            if (batt_text_eq(v.base, base)) {
+                batt_m_batt_lang__loader_LoaderState_fail(arena, st, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cyclic module dependency involving '"), u.name, BATT_TEXT("'") }, 3));
+                return;
+            }
+        }
     }
     if (batt_m_batt_lang__loader_fn_list_contains_name(arena, &st->visited, canon)) {
         return;
@@ -721,16 +982,16 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
         }
     } else {
         {
-            batt_slice_m_batt_lang__loader_SourceEntry _batt_it_13 = msrc.impl_files;
-            for (size_t _batt_i_13 = 0; _batt_i_13 < _batt_it_13->len; _batt_i_13++) {
-                batt_m_batt_lang__loader_SourceEntry ent = _batt_it_13->ptr[_batt_i_13];
-                batt_m_batt_lang__parser_ParseSourceResult _batt_m_14 = batt_m_batt_lang__parser_parse_source(arena, ent.path, ent.content);
-                if (_batt_m_14.tag != batt_m_batt_lang__parser_ParseSourceResult_tag_Ok) {
-                    batt_m_util__diag_Diag d = _batt_m_14.data.Err;
+            batt_slice_m_batt_lang__loader_SourceEntry _batt_it_14 = msrc.impl_files;
+            for (size_t _batt_i_14 = 0; _batt_i_14 < _batt_it_14->len; _batt_i_14++) {
+                batt_m_batt_lang__loader_SourceEntry ent = _batt_it_14->ptr[_batt_i_14];
+                batt_m_batt_lang__parser_ParseSourceResult _batt_m_15 = batt_m_batt_lang__parser_parse_source(arena, ent.path, ent.content);
+                if (_batt_m_15.tag != batt_m_batt_lang__parser_ParseSourceResult_tag_Ok) {
+                    batt_m_util__diag_Diag d = _batt_m_15.data.Err;
                     batt_m_batt_lang__loader_LoaderState_fail(arena, st, d.pos, d.message);
                     return;
                 }
-                batt_m_batt_lang__ast_SourceFile sf = _batt_m_14.data.Ok;
+                batt_m_batt_lang__ast_SourceFile sf = _batt_m_15.data.Ok;
                 if (!batt_text_is_empty(sf.platform_name) && !batt_text_eq(sf.platform_name, st->platform_name)) {
                     batt_m_batt_lang__loader_LoaderState_fail(arena, st, sf.platform_pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("module '"), u.name, BATT_TEXT("' file declares platform '"), sf.platform_name, BATT_TEXT("', expected '"), st->platform_name, BATT_TEXT("'") }, 7));
                     return;
@@ -743,27 +1004,30 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
             return;
         }
     }
-    batt_m_util__list__T_text_List_push(arena, &st->visiting, canon);
+    batt_slice_m_batt_lang__ast_SourceFile file_slice = batt_m_util__list__T_batt_lang__ast_SourceFile_List_slice(arena, &files);
+    batt_m_batt_lang__loader_Home home = batt_m_batt_lang__loader_LoaderState_home_of(arena, st, binds);
+    batt_m_batt_lang__loader_LoaderState_push_visit(arena, st, (batt_m_batt_lang__loader_Visit){ .canon = canon, .base = base, .home = home });
+    batt_m_batt_lang__loader_UseSite hsite = batt_m_batt_lang__loader_fn_header_site(arena, target_pkg_key, canon, binds, hf, file_slice);
     {
-        batt_slice_m_batt_lang__ast_UseDecl _batt_it_15 = hf.uses;
-        for (size_t _batt_i_15 = 0; _batt_i_15 < _batt_it_15->len; _batt_i_15++) {
-            batt_m_batt_lang__ast_UseDecl hu = _batt_it_15->ptr[_batt_i_15];
-            batt_m_batt_lang__loader_fn_load_use(arena, st, target_pkg_key, target_m, hf.uses, binds, batt_text_is_empty(hf.platform_name), hu);
+        batt_slice_m_batt_lang__ast_UseDecl _batt_it_16 = hf.uses;
+        for (size_t _batt_i_16 = 0; _batt_i_16 < _batt_it_16->len; _batt_i_16++) {
+            batt_m_batt_lang__ast_UseDecl hu = _batt_it_16->ptr[_batt_i_16];
+            batt_m_batt_lang__loader_fn_load_use(arena, st, hsite, target_m, hf.uses, batt_text_is_empty(hf.platform_name), hu);
             if (st->has_err) {
                 return;
             }
         }
     }
-    batt_slice_m_batt_lang__ast_SourceFile file_slice = batt_m_util__list__T_batt_lang__ast_SourceFile_List_slice(arena, &files);
+    batt_m_batt_lang__loader_UseSite ssite = batt_m_batt_lang__loader_fn_source_site(arena, target_pkg_key, canon, binds, hf, file_slice);
     {
-        batt_slice_m_batt_lang__ast_SourceFile _batt_it_16 = file_slice;
-        for (size_t _batt_i_16 = 0; _batt_i_16 < _batt_it_16->len; _batt_i_16++) {
-            batt_m_batt_lang__ast_SourceFile sf = _batt_it_16->ptr[_batt_i_16];
+        batt_slice_m_batt_lang__ast_SourceFile _batt_it_17 = file_slice;
+        for (size_t _batt_i_17 = 0; _batt_i_17 < _batt_it_17->len; _batt_i_17++) {
+            batt_m_batt_lang__ast_SourceFile sf = _batt_it_17->ptr[_batt_i_17];
             {
-                batt_slice_m_batt_lang__ast_UseDecl _batt_it_17 = sf.uses;
-                for (size_t _batt_i_17 = 0; _batt_i_17 < _batt_it_17->len; _batt_i_17++) {
-                    batt_m_batt_lang__ast_UseDecl su = _batt_it_17->ptr[_batt_i_17];
-                    batt_m_batt_lang__loader_fn_load_use(arena, st, target_pkg_key, target_m, sf.uses, binds, batt_text_is_empty(sf.platform_name), su);
+                batt_slice_m_batt_lang__ast_UseDecl _batt_it_18 = sf.uses;
+                for (size_t _batt_i_18 = 0; _batt_i_18 < _batt_it_18->len; _batt_i_18++) {
+                    batt_m_batt_lang__ast_UseDecl su = _batt_it_18->ptr[_batt_i_18];
+                    batt_m_batt_lang__loader_fn_load_use(arena, st, ssite, target_m, sf.uses, batt_text_is_empty(sf.platform_name), su);
                     if (st->has_err) {
                         return;
                     }
@@ -771,7 +1035,7 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
             }
         }
     }
-    _batt_call_fn_batt_m_util__list__T_text_List_drop(arena, &st->visiting, __FILE__, __LINE__);
+    st->visit_cnt = batt_sub_i64(st->visit_cnt, INT64_C(1));
     batt_m_util__list__T_text_List_push(arena, &st->visited, canon);
     batt_m_batt_lang__loader_LoaderState_push_order(arena, st, (batt_m_batt_lang__loader_Module){
         .name = canon,
@@ -782,6 +1046,7 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
         .header = hf,
         .files = file_slice,
         .check_only = false,
+        .home = home,
     });
 }
 
@@ -796,6 +1061,7 @@ static batt_m_batt_lang__loader_TypeParamBind batt_m_batt_lang__loader_fn_check_
         .pos = tp.pos,
         .param_name = tp.name,
         .target_mod = real.target_mod,
+        .is_own = real.is_own,
         .target_type = (batt_m_batt_lang__ast_TypeExpr){
             .pos = tp.pos,
             .is_mut = (te.is_mut || (is_ref && holds_mut)),
@@ -891,12 +1157,17 @@ static void batt_m_batt_lang__loader_fn_load_check_instance(batt_arena *arena, b
             }
         }
     }
-    batt_m_util__list__T_text_List_push(arena, &st->visiting, canon);
+    batt_m_batt_lang__loader_LoaderState_push_visit(arena, st, (batt_m_batt_lang__loader_Visit){
+        .canon = canon,
+        .base = batt_m_batt_lang__loader_fn_canon_mod_name(arena, m.pkg_name, m.mod_name),
+        .home = ((batt_m_batt_lang__loader_Home){ .tag = batt_m_batt_lang__loader_Home_tag_Own }),
+    });
+    batt_m_batt_lang__loader_UseSite site = batt_m_batt_lang__loader_fn_source_site(arena, m.pkg_name, canon, binds, m.header, m.files);
     {
         batt_slice_m_batt_lang__ast_UseDecl _batt_it_1 = m.header.uses;
         for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
             batt_m_batt_lang__ast_UseDecl hu = _batt_it_1->ptr[_batt_i_1];
-            batt_m_batt_lang__loader_fn_load_use(arena, st, m.pkg_name, target_m, m.header.uses, binds, batt_text_is_empty(m.header.platform_name), hu);
+            batt_m_batt_lang__loader_fn_load_use(arena, st, site, target_m, m.header.uses, batt_text_is_empty(m.header.platform_name), hu);
             if (st->has_err) {
                 return;
             }
@@ -910,7 +1181,7 @@ static void batt_m_batt_lang__loader_fn_load_check_instance(batt_arena *arena, b
                 batt_slice_m_batt_lang__ast_UseDecl _batt_it_3 = sf.uses;
                 for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
                     batt_m_batt_lang__ast_UseDecl su = _batt_it_3->ptr[_batt_i_3];
-                    batt_m_batt_lang__loader_fn_load_use(arena, st, m.pkg_name, target_m, sf.uses, binds, batt_text_is_empty(sf.platform_name), su);
+                    batt_m_batt_lang__loader_fn_load_use(arena, st, site, target_m, sf.uses, batt_text_is_empty(sf.platform_name), su);
                     if (st->has_err) {
                         return;
                     }
@@ -918,7 +1189,7 @@ static void batt_m_batt_lang__loader_fn_load_check_instance(batt_arena *arena, b
             }
         }
     }
-    _batt_call_fn_batt_m_util__list__T_text_List_drop(arena, &st->visiting, __FILE__, __LINE__);
+    st->visit_cnt = batt_sub_i64(st->visit_cnt, INT64_C(1));
     batt_m_util__list__T_text_List_push(arena, &st->visited, canon);
     batt_m_batt_lang__loader_LoaderState_push_order(arena, st, (batt_m_batt_lang__loader_Module){
         .name = canon,
@@ -929,6 +1200,7 @@ static void batt_m_batt_lang__loader_fn_load_check_instance(batt_arena *arena, b
         .header = m.header,
         .files = m.files,
         .check_only = true,
+        .home = ((batt_m_batt_lang__loader_Home){ .tag = batt_m_batt_lang__loader_Home_tag_Own }),
     });
 }
 
