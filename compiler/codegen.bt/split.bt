@@ -51,6 +51,8 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         anon_fn_seq: 0,
         anon_fns: sb.with_cap(256),
         fnval_thunks: new i64_list.make(),
+        wrapper_fid: -1,
+        early_wrappers: new i64_list.make(),
         cur_indent: "    ",
         pre_stmts: sb.make(),
         in_no_contracts_guard: false,
@@ -148,8 +150,10 @@ fn Emitter.#emit_func_wrapper(#b: mut sb.StrBuf*, fi_idx: i64) {
         #else
         static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
         """)
+    self->wrapper_fid = fi_idx
     self->emit_param_refinements(#b, fi.decl.sig, fi.sig, true, "    ")
     self->#emit_func_contracts(#b, fi, false, true, "    ")
+    self->wrapper_fid = -1
     if !fi.sig.has_return {
         b->#push_line("    #{fi.cname}(#{arg_names});")
     } else {
@@ -160,6 +164,18 @@ fn Emitter.#emit_func_wrapper(#b: mut sb.StrBuf*, fi_idx: i64) {
         #endif
 
         """)
+}
+
+fn Emitter.emit_early_wrapper_decls(#b: mut sb.StrBuf*) {
+    let fids: i64[] = self->early_wrappers->slice()
+    for fid in fids {
+        let fi: checker.FuncInfo = self->prog.funcs[fid]
+        let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false)
+        b->#push_line("static inline #{c_resolved_return_type(self->prog.types, fi.sig)} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *file, int line);")
+    }
+    if !fids.is_empty() {
+        b->#push_byte('\n')
+    }
 }
 
 fn strip_contract_lines(code: text) -> text {
@@ -470,6 +486,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     b->#push_text(proto_buf->to_text())
     em->cur_mod_idx = mod_idx
     em->emit_inspect_helpers(#b)
+    em->emit_early_wrapper_decls(#b)
     b->#push_text(wrap_buf->to_text())
     b->#push_text(pred_buf->to_text())
 
@@ -566,6 +583,7 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
     b->#push_text(fwd_buf->to_text())
     em->emit_new_keep_helpers(#b)
     em->emit_inspect_helpers(#b)
+    em->emit_early_wrapper_decls(#b)
     b->#push_text(wrap_buf->to_text())
     b->#push_text(em->anon_fns->to_text())
     b->#push_text(pred_buf->to_text())
@@ -635,6 +653,7 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     b->#push_text(fwd_buf->to_text())
     em->emit_new_keep_helpers(#b)
     em->emit_inspect_helpers(#b)
+    em->emit_early_wrapper_decls(#b)
     b->#push_text(wrap_buf->to_text())
     b->#push_text(em->anon_fns->to_text())
     b->#push_text(pred_buf->to_text())
