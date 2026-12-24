@@ -152,9 +152,7 @@ struct Known {
 
 // Problems with an issue. The fix removes them here.
 fn known() -> Known[] {
-    let all: mut Known[] = new [; 3]
-    all.#push(Known { message: "cyclic value type definition", issue: 118 })
-    all.#push(Known { message: "cyclic fnshape definition", issue: 118 })
+    let all: mut Known[] = new [; 1]
     all.#push(Known { message: "as different kind of symbol", issue: 120 })
     return all
 }

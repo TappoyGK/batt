@@ -151,6 +151,7 @@ struct batt_m_batt_lang__checker_ShortVisit {
 };
 struct batt_m_batt_lang__checker_Checker {
     batt_mut_slice_m_batt_lang__checker_NamedType types;
+    batt_mut_slice_m_util__diag_Pos type_pos;
     batt_mut_slice_m_batt_lang__checker_TypeOps type_ops;
     int64_t type_cnt;
     batt_m_util__list__T_i64_List *platform_type_ids;
@@ -1021,6 +1022,7 @@ static batt_opt_i64 batt_m_batt_lang__checker_Checker_declare_type(batt_arena *a
             .ops = nt_empty.ops,
             .fn_sig = nt_empty.fn_sig,
         }, __FILE__, __LINE__);
+        _batt_mut_slice_set_m_util__diag_Pos(self->type_pos, tid, pos, __FILE__, __LINE__);
         batt_m_batt_lang__checker_Checker_add_module_type_id(arena, self, self->cur_mod_idx, tid, is_mod_pub);
         return (batt_opt_i64){ .ok = true, .value = tid };
     }
@@ -1052,6 +1054,7 @@ static batt_opt_i64 batt_m_batt_lang__checker_Checker_declare_type(batt_arena *a
             .ops = nt_empty.ops,
             .fn_sig = nt_empty.fn_sig,
         }, __FILE__, __LINE__);
+        _batt_mut_slice_set_m_util__diag_Pos(self->type_pos, tid, pos, __FILE__, __LINE__);
         batt_m_batt_lang__checker_Checker_add_platform_type_id(arena, self, tid);
         _batt_mut_slice_set_m_batt_lang__checker_EffectInfo(self->effects, self->cur_eff_idx, (batt_m_batt_lang__checker_EffectInfo){
             .pkg_name = ei.pkg_name,
@@ -1094,6 +1097,7 @@ static batt_opt_i64 batt_m_batt_lang__checker_Checker_declare_type(batt_arena *a
         .ops = nt_empty.ops,
         .fn_sig = nt_empty.fn_sig,
     }, __FILE__, __LINE__);
+    _batt_mut_slice_set_m_util__diag_Pos(self->type_pos, tid, pos, __FILE__, __LINE__);
     if (is_platform) {
         batt_m_batt_lang__checker_Checker_add_platform_type_id(arena, self, tid);
     } else {
@@ -1671,7 +1675,7 @@ static void batt_m_batt_lang__checker_Checker_check_value_cycles_dfs(batt_arena 
         return;
     }
     if (_batt_mut_slice_get_i64(state, u, __FILE__, __LINE__) == INT64_C(1)) {
-        batt_m_batt_lang__checker_Checker_fail(arena, self, _batt_call_fn_batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0), __FILE__, __LINE__), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cyclic value type definition involving '"), _batt_mut_slice_ptr_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__)->name, BATT_TEXT("' (use a pointer or slice to break the cycle)") }, 3));
+        batt_m_batt_lang__checker_Checker_fail(arena, self, _batt_mut_slice_get_m_util__diag_Pos(self->type_pos, u, __FILE__, __LINE__), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cyclic value type definition involving '"), _batt_mut_slice_ptr_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__)->name, BATT_TEXT("' (use a pointer or slice to break the cycle)") }, 3));
         return;
     }
     _batt_mut_slice_set_i64(state, u, INT64_C(1), __FILE__, __LINE__);
@@ -1733,7 +1737,7 @@ static void batt_m_batt_lang__checker_Checker_check_fnshape_cycles_dfs(batt_aren
         return;
     }
     if (_batt_mut_slice_get_i64(state, u, __FILE__, __LINE__) == INT64_C(1)) {
-        batt_m_batt_lang__checker_Checker_fail(arena, self, _batt_call_fn_batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0), __FILE__, __LINE__), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cyclic fnshape definition involving '"), _batt_mut_slice_ptr_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__)->name, BATT_TEXT("'") }, 3));
+        batt_m_batt_lang__checker_Checker_fail(arena, self, _batt_mut_slice_get_m_util__diag_Pos(self->type_pos, u, __FILE__, __LINE__), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("cyclic fnshape definition involving '"), _batt_mut_slice_ptr_m_batt_lang__checker_NamedType(self->types, u, __FILE__, __LINE__)->name, BATT_TEXT("'") }, 3));
         return;
     }
     _batt_mut_slice_set_i64(state, u, INT64_C(1), __FILE__, __LINE__);
@@ -3981,8 +3985,18 @@ static int64_t batt_m_batt_lang__checker_Checker_add_type(batt_arena *arena, bat
             }
         }
         self->type_ops = next_ops;
+        batt_mut_slice_m_util__diag_Pos next_pos = _batt_new_slice_cap_m_util__diag_Pos(arena, nc, __FILE__, __LINE__);
+        {
+            batt_mut_slice_m_util__diag_Pos _batt_it_2 = self->type_pos;
+            for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2->len; _batt_i_2++) {
+                batt_m_util__diag_Pos p = _batt_it_2->ptr[_batt_i_2];
+                _batt_mut_slice_push_m_util__diag_Pos(next_pos, p, __FILE__, __LINE__);
+            }
+        }
+        self->type_pos = next_pos;
     }
     _batt_mut_slice_push_m_batt_lang__checker_TypeOps(*(&self->type_ops), (batt_m_batt_lang__checker_TypeOps){ .ops = _batt_new_slice_empty_m_batt_lang__checker_OpInfo(arena) }, __FILE__, __LINE__);
+    _batt_mut_slice_push_m_util__diag_Pos(*(&self->type_pos), _batt_call_fn_batt_m_util__diag_make_pos(arena, BATT_TEXT(""), INT64_C(0), INT64_C(0), __FILE__, __LINE__), __FILE__, __LINE__);
     _batt_mut_slice_set_m_batt_lang__checker_NamedType(self->types, id, (batt_m_batt_lang__checker_NamedType){
         .id = id,
         .name = nt.name,
@@ -4691,6 +4705,7 @@ static batt_m_batt_lang__checker_Checker * batt_m_batt_lang__checker_fn_make_che
     batt_slice_m_batt_lang__checker_UseBinding empty_u = _batt_as_ro_slice_m_batt_lang__checker_UseBinding(_batt_new_slice_empty_m_batt_lang__checker_UseBinding(arena));
     batt_m_batt_lang__checker_Checker *c = _batt_new_m_batt_lang__checker_Checker(arena, (batt_m_batt_lang__checker_Checker){
         .types = _batt_new_slice_fill_m_batt_lang__checker_NamedType(arena, batt_m_batt_lang__checker_fn_dummy_named_type(arena), INT64_C(64), __FILE__, __LINE__),
+        .type_pos = _batt_new_slice_cap_m_util__diag_Pos(arena, INT64_C(64), __FILE__, __LINE__),
         .type_ops = _batt_new_slice_cap_m_batt_lang__checker_TypeOps(arena, INT64_C(64), __FILE__, __LINE__),
         .type_cnt = INT64_C(0),
         .platform_type_ids = _batt_new_m_util__list__T_i64_List(arena, batt_m_util__list__T_i64_make(arena)),
