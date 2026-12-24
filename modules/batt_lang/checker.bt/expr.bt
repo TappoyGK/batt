@@ -71,7 +71,7 @@ impl fn slice_op_named(name: text) -> SliceOp or none {
     return none
 }
 
-// The same, for the variable self->var_at(vi)-> Those of a condition are parameters.
+// The same, for the variable self->var_at(vi). Those of a condition are parameters.
 fn Checker.#add_ir_var(pos: diag.Pos, vi: VarId) -> ExprId
     requires vi.index >= 0 && vi.index < self->var_cnt
 {
@@ -1230,7 +1230,7 @@ fn has_equality(nt: NamedType) -> bool {
     return nt.kind == TypeKind.Bool || nt.kind == TypeKind.U8 || nt.kind == TypeKind.I64 || nt.kind == TypeKind.IntEnum
 }
 
-// 'fid' is the called function, -1 when it is not known (a function value).
+// 'fid' is the called function, no_func() when it is not known (a function value).
 // Returns the arguments in ir_exprs, while the IR is recorded.
 fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: FuncId) -> ExprId[] {
     let self_call: bool = self->an_is_self_call(fid)
