@@ -49,9 +49,6 @@ struct Emitter {
     header_name: text, // the header being written, "" for a source file
     in_arena_fn: bool,
     in_anon_fn: bool,
-    // In the contracts of a declaration or the condition of a refined type, where the
-    // variables of a body are not visible
-    in_contract: bool,
     // Set between two parts of a chain (#emit_chain): the code of the inner one, in
     // chain_place when the outer one works on a place, and else in chain_code.
     has_chain_code: bool,
@@ -62,10 +59,8 @@ struct Emitter {
     // function come first, in order.
     var_cnt: i64,
     scope_level: i64,
-    // When in_contract: the names of the parameters in the declaration, and what the
-    // checker recorded for the names in the condition
+    // The names of the parameters in the declaration whose contract is being written
     contract_params: text[],
-    refs: checker.IrExpr[],
     // The C names for the parameters that a contract or the check of a refined type cannot
     // reach by the name in the definition: '_', or hidden by a variable of the body.
     // "" for the others.
@@ -201,14 +196,8 @@ fn Emitter.lookup_var(name: text) -> i64 or none
     return none
 }
 
-// The variable that a name in the source stands for. In a condition it is what the
-// checker recorded there.
-fn Emitter.#find_source_var(id: ast.IdentExpr) -> EmittedExpr or none {
-    if self->in_contract {
-        let e = self->find_ref(id.pos) else { return none }
-        let checker.IrNode.Param(_) = e.node else { return none }
-        return eexpr(self->#emit_ref(e), e.typ)
-    }
+// The variable that a name in a body stands for
+fn Emitter.find_source_var(id: ast.IdentExpr) -> EmittedExpr or none {
     let vi = self->lookup_var(id.name) else { return none }
     return eexpr(c_name(id.name), self->vars[vi].typ)
 }
@@ -1701,12 +1690,6 @@ fn struct_ctor_params(types: checker.NamedType[], nt: checker.NamedType) -> text
     return pb->to_text()
 }
 
-// The condition from the AST, for one that is not in the typed IR yet
-fn Emitter.#emit_ast_predicate(nt: checker.NamedType, refs: checker.IrExpr[]) -> text {
-    self->#set_decl_context(nt.module_name, nt.refined_decl.pos.file)
-    return self->#emit_ast_condition(nt.refined_decl.cond, refs)
-}
-
 fn Emitter.#emit_refined_pred(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     if !nt.has_refined_decl { return }
     let base_ct: text = self->prog.types[nt.base_id].cname
@@ -1830,7 +1813,7 @@ fn Emitter.#emit_contract_list(#b: mut sb.StrBuf*, sig: ast.Signature, contracts
             self->cur_indent = indent
             let mut checked: checker.Condition = checker.Condition.None
             if i < conds.len() { checked = conds[i] }
-            let cond: text = self->#emit_contract(cl, checked)
+            let cond: text = self->#emit_condition(checked, cl.pos, "the contract")
             self->cur_indent = saved_ind
             let saved_pos: diag.Pos = self->cur_pos
             self->cur_pos = cl.pos
@@ -1871,13 +1854,7 @@ fn Emitter.#emit_func_contracts(#b: mut sb.StrBuf*, fi: checker.FuncInfo, want_e
         self->#emit_contract_list(#b, ed.decl.sig, ed.decl.contracts, ed.conds, want_ensures, at_call_site, fi.name, indent)
     }
     if fi.has_header_decl && has_contract_kind(fi.header_decl.contracts, want_ensures) {
-        // The modules it names are those of the header, not of the source file
-        let saved_uses: UseMapEntry[] = self->cur_uses
-        if self->cur_mod_idx >= 0 {
-            self->#set_uses(self->prog.modules[self->cur_mod_idx].mod_ast.header.uses)
-        }
         self->#emit_contract_list(#b, fi.header_decl.sig, fi.header_decl.contracts, fi.conds, want_ensures, at_call_site, fi.name, indent)
-        self->cur_uses = saved_uses
     }
     self->#emit_contract_list(#b, fi.decl.sig, fi.decl.contracts, fi.conds, want_ensures, at_call_site, fi.name, indent)
 }
