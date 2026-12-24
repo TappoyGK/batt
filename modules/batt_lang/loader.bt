@@ -326,6 +326,10 @@ fn load_use(#st: mut LoaderState*, owner_pkg_key: text, owner_m: manifest.Manife
     } else {
         // Check duplicate param declarations in .bh
         for pi, tp in hf.type_params {
+            if tp.name.eq("_") {
+                st->#fail(tp.pos, "type parameter name cannot be '_'")
+                return
+            }
             for pj in 0..<pi {
                 if hf.type_params[pj].name.eq(tp.name) {
                     st->#fail(tp.pos, "duplicate type parameter '#{tp.name}'")

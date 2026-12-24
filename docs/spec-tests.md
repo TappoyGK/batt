@@ -105,7 +105,7 @@
 | ブロック・宣言とスコープ | ローカル変数のスコープは `let` 文の直後から…末尾までである | できない | 2 | `combo:rules:local_before_let`<br>`combo:rules:local_after_its_block` |
 | ブロック・宣言とスコープ | `match` アームおよび `if let` で束縛されたペイロード変数のスコープは… | できない | 2 | `combo:rules:arm_name_in_other_arm`<br>`combo:rules:if_let_name_in_else` |
 | ブロック・宣言とスコープ | 列挙子、構造体フィールドおよび操作の識別子は…型の名前空間に属する | できる | 3 | `combo:rules:members_have_their_own_names`<br>`combo:whole:operation_named_as_a_type` |
-| ブランク識別子 | 仮引数名、`let _`、`for`、`match` / `if let` / `let ... else` の束縛名として指定できる | できる・できない | 15 | `combo:rules:blank_everywhere`<br>`combo:rules:for_index_blank`<br>`combo:rules:blank_type_name`<br>`combo:rules:blank_field_name`<br>`combo:whole:blank_operation_name`<br>`combo:rules:blank_{function_name,method_name,variant_name,enumerator_name,module_alias,type_parameter_name}` (#126) |
+| ブランク識別子 | 仮引数名、`let _`、`for`、`match` / `if let` / `let ... else` の束縛名として指定できる | できる・できない | 15 | `combo:rules:blank_everywhere`<br>`combo:rules:for_index_blank`<br>`combo:rules:blank_type_name`<br>`combo:rules:blank_field_name`<br>`combo:whole:blank_operation_name`<br>`combo:rules:blank_{function_name,method_name,variant_name,enumerator_name,module_alias,type_parameter_name}` |
 | ブランク識別子 | 名前を束縛せず、式の中で参照することはできない | できない | 5 | `combo:rules:blank_is_not_a_value`<br>`combo:rules:blank_assigned`<br>`combo:rules:blank_field_assigned`<br>`combo:rules:blank_element_assigned`<br>`combo:rules:blank_pointer_field_assigned` |
 | ブランク識別子 | 同一ブロック内で `_` を複数回使用しても重複宣言にはならない | できる | 1 | `combo:rules:blank_many_times` |
 | ブランク識別子 | `let mut _ = ...` および戻り値のない式に対する `let _ = ...` は… | できない | 2 | checker.test.bt `let_mut_blank`<br>checker.test.bt `let_void_blank` |
