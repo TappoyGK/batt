@@ -255,7 +255,7 @@ fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
                     self->#fail(te.pos, "cannot create slice of effect type '#{b.target_type.name}'")
                     return void_type()
                 }
-                if self->types[u].is_opaque && !res_ptr && (self->cur_in_header || !self->is_internal_type(self->types[u])) {
+                if self->types[u].is_opaque && !res_ptr && !self->is_internal_type(self->types[u]) {
                     self->#fail(te.pos, "opaque type '#{self->types[u].name}' can only be used behind a pointer ('*' or 'mut *')")
                     return void_type()
                 }
@@ -276,7 +276,7 @@ fn Checker.#resolve_type(te: ast.TypeExpr) -> Type {
         self->#fail(te.pos, "cannot create slice of effect type '#{te.name}'")
         return void_type()
     }
-    if self->types[u].is_opaque && !te.is_ptr && (self->cur_in_header || !self->is_internal_type(self->types[u])) {
+    if self->types[u].is_opaque && !te.is_ptr && !self->is_internal_type(self->types[u]) {
         self->#fail(te.pos, "opaque type '#{self->types[u].name}' can only be used behind a pointer ('*' or 'mut *')")
         return void_type()
     }
@@ -1294,9 +1294,9 @@ fn Checker.#check_module(mod_ast: loader.Module) {
         if self->has_err { return }
         self->#add_module_func_id(mi_idx, fid, true)
     }
-    self->cur_in_header = false
     // The header's predicates see the header's functions and methods only
     self->#check_refined_predicates(hf.types)
+    self->cur_in_header = false
     if self->has_err { return }
 
     // 7. Register implementation functions / methods and match against header

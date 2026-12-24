@@ -131,7 +131,7 @@ fn Checker.#check_place_node(expr: ast.Expr*) -> ExprRes {
             }
             let du: i64 = underlying_id(self->types[0:self->type_cnt], r.typ.type_id)
             if self->types[du].is_opaque && !self->is_internal_type(self->types[du]) {
-                self->#fail(e.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' outside module '#{self->types[du].module_name}'")
+                self->#fail(e.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' #{self->hidden_place(self->types[du])}")
                 return empty_expr_res()
             }
             return expr_res_wd(value_type(r.typ.type_id), r.typ.is_mut, r.depth, r.write_depth)
@@ -171,7 +171,7 @@ fn Checker.#check_place_node(expr: ast.Expr*) -> ExprRes {
                     return empty_expr_res()
                 }
                 if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
-                    self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+                    self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' #{self->hidden_place(nt)}")
                     return empty_expr_res()
                 }
                 let fidx = find_field(nt, e.name) else {
@@ -193,7 +193,7 @@ fn Checker.#check_place_node(expr: ast.Expr*) -> ExprRes {
                 return empty_expr_res()
             }
             if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
-                self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+                self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' #{self->hidden_place(nt)}")
                 return empty_expr_res()
             }
             let fidx = find_field(nt, e.name) else {
@@ -474,7 +474,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
             }
             let du: i64 = underlying_id(self->types[0:self->type_cnt], r.typ.type_id)
             if self->types[du].is_opaque && !self->is_internal_type(self->types[du]) {
-                self->#fail(e.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' outside module '#{self->types[du].module_name}'")
+                self->#fail(e.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' #{self->hidden_place(self->types[du])}")
                 return empty_expr_res()
             }
             let mut inner: Type = value_type(r.typ.type_id)
@@ -743,7 +743,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                 return empty_expr_res()
             }
             if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
-                self->#fail(e.pos, "cannot construct opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+                self->#fail(e.pos, "cannot construct opaque or sealed struct '#{nt.name}' #{self->hidden_place(nt)}")
                 return empty_expr_res()
             }
             let seen: mut bool[] = new [false; nt.fields.len()]
@@ -984,7 +984,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                             if tid >= 0 {
                                 let nt: NamedType = self->types[tid]
                                 if (nt.kind == TypeKind.IntEnum || nt.kind == TypeKind.TaggedEnum) && (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
-                                    self->#fail(e.pos, "cannot access variant of opaque or sealed enum '#{nt.name}' outside module '#{nt.module_name}'")
+                                    self->#fail(e.pos, "cannot access variant of opaque or sealed enum '#{nt.name}' #{self->hidden_place(nt)}")
                                     return empty_expr_res()
                                 }
                                 if nt.kind == TypeKind.IntEnum {
@@ -1032,7 +1032,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
             return empty_expr_res()
         }
         if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
-            self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+            self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' #{self->hidden_place(nt)}")
             return empty_expr_res()
         }
         let fidx = find_field(nt, e.name) else {
@@ -1063,7 +1063,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
         return empty_expr_res()
     }
     if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
-        self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+        self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' #{self->hidden_place(nt)}")
         return empty_expr_res()
     }
     let fidx = find_field(nt, e.name) else {
@@ -1247,7 +1247,7 @@ fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Exp
 {
     let nt: NamedType = self->types[tid]
     if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
-        self->#fail(call.pos, "cannot construct variant of opaque or sealed enum '#{nt.name}' outside module '#{nt.module_name}'")
+        self->#fail(call.pos, "cannot construct variant of opaque or sealed enum '#{nt.name}' #{self->hidden_place(nt)}")
         return empty_expr_res()
     }
     let vidx = find_variant(nt, vname) else {
@@ -1585,7 +1585,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 if !sel.mutate && nt.kind == TypeKind.Struct {
                     if let fidx = find_field(nt, sel.name) {
                         if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
-                            self->#fail(sel.pos, "cannot access field '#{sel.name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
+                            self->#fail(sel.pos, "cannot access field '#{sel.name}' of opaque or sealed struct '#{nt.name}' #{self->hidden_place(nt)}")
                             return empty_expr_res()
                         }
                         return self->#check_fn_value_call(call, sel.pos, nt.fields[fidx].typ)
