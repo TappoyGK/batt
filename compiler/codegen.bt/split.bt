@@ -16,7 +16,6 @@ fn extract_raw_mods(prog: checker.CheckedProgram) -> loader.Module[] {
 
 fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
     let empty_u: UseMapEntry[] = new []
-    let empty_r: RenameEntry[] = new []
     return new Emitter {
         prog: prog,
         raw_mods: extract_raw_mods(prog),
@@ -36,10 +35,8 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         vars: new [; 64],
         var_cnt: 0,
         scope_level: 0,
-        renames: empty_r,
-        param_cnt: 0,
         contract_params: new [],
-        hidden_params: new [; 4],
+        contract_names: new [],
         match_seq: 0,
         in_arena_fn: false,
         new_helpers: new [; 32],
@@ -139,9 +136,17 @@ fn Emitter.#emit_func_wrapper(#b: mut sb.StrBuf*, fi_idx: i64) {
     self->pre_stmts = sb.make()
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
-    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false)
-    let arg_names: text = format_arg_names(fi.decl.sig, func_leading_args(fi))
+    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false, new [])
+    let arg_names: text = format_arg_names(fi.decl.sig, func_leading_args(fi), new [])
     let ret_ct: text = c_resolved_return_type(self->prog.types, fi.sig)
+    let checks: mut sb.StrBuf* = sb.make()
+    self->wrapper_fid = fi_idx
+    self->emit_param_refinements(#checks, fi.decl.sig, fi.sig, true, "    ")
+    self->#emit_func_contracts(#checks, fi, false, true, "    ")
+    self->wrapper_fid = -1
+    // With the names that the contracts use for the parameters
+    let checked_fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false, self->contract_names)
+    let checked_args: text = format_arg_names(fi.decl.sig, func_leading_args(fi), self->contract_names)
     b->#push_line("""
         #ifdef BATT_NO_CONTRACTS
         static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *, int) {
@@ -154,16 +159,13 @@ fn Emitter.#emit_func_wrapper(#b: mut sb.StrBuf*, fi_idx: i64) {
     b->#push_line("""
         }
         #else
-        static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *_batt_file, int _batt_line) {
+        static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{checked_fp.params_str}, const char *_batt_file, int _batt_line) {
         """)
-    self->wrapper_fid = fi_idx
-    self->emit_param_refinements(#b, fi.decl.sig, fi.sig, true, "    ")
-    self->#emit_func_contracts(#b, fi, false, true, "    ")
-    self->wrapper_fid = -1
+    b->#push_text(checks->to_text())
     if !fi.sig.has_return {
-        b->#push_line("    #{fi.cname}(#{arg_names});")
+        b->#push_line("    #{fi.cname}(#{checked_args});")
     } else {
-        b->#push_line("    return #{fi.cname}(#{arg_names});")
+        b->#push_line("    return #{fi.cname}(#{checked_args});")
     }
     b->#push_line("""
         }
@@ -177,7 +179,7 @@ fn Emitter.emit_early_decls(#b: mut sb.StrBuf*) {
     let fids: i64[] = self->early_wrappers->slice()
     for fid in fids {
         let fi: checker.FuncInfo = self->prog.funcs[fid]
-        let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false)
+        let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false, new [])
         b->#push_line("static inline #{c_resolved_return_type(self->prog.types, fi.sig)} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *file, int line);")
     }
     let vals: i64[] = self->early_fnvals->slice()
@@ -227,7 +229,6 @@ fn Emitter.#emit_func_def(#b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
 
-    self->hidden_params = new [; 4]
     let body_b: mut sb.StrBuf* = sb.with_cap(512)
     if fi.is_entry {
         self->emit_param_refinements(#body_b, fi.decl.sig, fi.sig, false, "    ")
@@ -251,7 +252,7 @@ fn Emitter.#emit_func_def(#b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
 
     let use_arena: bool = uses_c_ident(body_str, "arena")
     let use_self: bool = fi.recv_type_id >= 0 && uses_c_ident(body_str, "self")
-    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param_used(self->prog.types, fi, use_arena, use_self), true)
+    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param_used(self->prog.types, fi, use_arena, use_self), true, self->contract_names)
     let body_nc: text = strip_contract_lines(body_str)
     let use_arena_nc: bool = uses_c_ident(body_nc, "arena")
     let use_self_nc: bool = fi.recv_type_id >= 0 && uses_c_ident(body_nc, "self")
@@ -261,8 +262,8 @@ fn Emitter.#emit_func_def(#b: mut sb.StrBuf*, fi_idx: i64, is_extern: bool) {
         storage = "static "
     }
     let ret_c: text = c_resolved_return_type(self->prog.types, fi.sig)
-    if use_arena != use_arena_nc || use_self != use_self_nc {
-        let fp_nc: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param_used(self->prog.types, fi, use_arena_nc, use_self_nc), true)
+    if use_arena != use_arena_nc || use_self != use_self_nc || self->names_unused_param() {
+        let fp_nc: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param_used(self->prog.types, fi, use_arena_nc, use_self_nc), true, new [])
         b->#push_line("""
             #ifdef BATT_NO_CONTRACTS
             #{storage}#{ret_c} #{fi.cname}(#{fp_nc.params_str}) {
@@ -439,8 +440,8 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                 if op.mutate {
                     recv = "batt_arena *arena, #{nt.cname} *self"
                 }
-                let fp: FormattedParams = format_resolved_params(prog.types, op.decl.sig, op.sig, recv, false)
-                let arg_names: text = format_arg_names(op.decl.sig, "arena, self")
+                let fp: FormattedParams = format_resolved_params(prog.types, op.decl.sig, op.sig, recv, false, new [])
+                let arg_names: text = format_arg_names(op.decl.sig, "arena, self", new [])
                 let ret_ct: text = c_resolved_return_type(prog.types, op.sig)
                 let label: text = "#{nt.name}.#{op.name}"
 
@@ -596,7 +597,7 @@ fn Emitter.#emit_func_proto(#b: mut sb.StrBuf*, fi: checker.FuncInfo) {
     }
     let mut storage: text = "static"
     if fi.is_public { storage = "extern" }
-    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), true)
+    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), true, new [])
     b->#push_line("#{storage} #{c_resolved_return_type(self->prog.types, fi.sig)} #{fi.cname}(#{fp.params_str});")
 }
 

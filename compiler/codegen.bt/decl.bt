@@ -11,11 +11,6 @@ struct UseMapEntry {
     mod_idx: i64,
 }
 
-struct RenameEntry {
-    from_name: text,
-    to_name: text,
-}
-
 struct ScopeVar {
     name: text,
     typ: checker.Type,
@@ -62,16 +57,15 @@ struct Emitter {
     chain_place: EmittedPlace,
     refined_self_type: checker.Type,
     vars: mut ScopeVar[],
-    // The variables in scope are the first var_cnt of vars.
+    // The variables in scope are the first var_cnt of vars. The parameters of the
+    // function come first, in order.
     var_cnt: i64,
     scope_level: i64,
-    renames: RenameEntry[],
-    // The first param_cnt of vars are the parameters of the function.
-    param_cnt: i64,
-    // The names of the parameters of the declaration, when in_contract
+    // The names of the parameters in the declaration, when in_contract
     contract_params: text[],
-    // The parameters that a contract uses where the body has a variable of the same name
-    hidden_params: mut i64[],
+    // The C names for the parameters that a contract cannot reach by the name in the
+    // definition: '_', or hidden by a variable of the body. "" for the others.
+    contract_names: mut text[],
     match_seq: i64,
     new_helpers: mut HelperEntry[],
     keep_helpers: mut HelperEntry[],
@@ -209,57 +203,45 @@ fn Emitter.#find_source_var(name: text) -> EmittedExpr or none {
         let vi = self->lookup_var(name) else { return none }
         return eexpr(c_name(name), self->vars[vi].typ)
     }
-    let mut is_param: bool = false
-    for p in self->contract_params {
-        if p.eq(name) { is_param = true }
-    }
-    if !is_param { return none }
-    let own_name: text = self->lookup_rename(name)
-    for i, v in self->vars[0:self->param_cnt] {
-        if v.name.eq(own_name) {
-            let nearest: i64 = self->lookup_var(own_name) or i
-            if nearest == i {
-                return eexpr(c_name(own_name), v.typ)
+    for i, p in self->contract_params {
+        if p.eq(name) {
+            let v: ScopeVar = self->vars[i]
+            let nearest: i64 = self->lookup_var(v.name) or i
+            if nearest == i && !v.name.eq("_") {
+                return eexpr(c_name(v.name), v.typ)
             }
-            self->#add_hidden_param(i)
-            return eexpr("_batt_param_#{own_name}", v.typ)
+            let c: text = "_batt_param_#{name}"
+            self->contract_names[i] = c
+            return eexpr(c, v.typ)
         }
     }
     return none
 }
 
-fn Emitter.#add_hidden_param(i: i64) {
-    if contains_i64(self->hidden_params, i) { return }
-    if self->hidden_params.len() == self->hidden_params.cap() {
-        let next: mut i64[] = new [; self->hidden_params.cap() * 2]
-        for prev in self->hidden_params {
-            next.#push(prev)
-        }
-        self->hidden_params = next
-    }
-    self->hidden_params.#push(i)
-}
-
-// Keeps the hidden parameters under a name that the body cannot use.
+// Keeps the parameters that the body hides, under their names for the contracts.
 fn Emitter.emit_hidden_params(#b: mut sb.StrBuf*, indent: text) {
-    if self->hidden_params.is_empty() { return }
-    b->#push_line("#ifndef BATT_NO_CONTRACTS")
-    for i in self->hidden_params {
+    let decls: mut sb.StrBuf* = sb.make()
+    for i, c in self->contract_names {
         let v: ScopeVar = self->vars[i]
-        b->#push_text(indent)
-        push_param_decl(#b, c_resolved_type(self->prog.types, v.typ), "_batt_param_#{v.name}")
-        b->#push_line(" = #{c_name(v.name)};")
+        if !c.is_empty() && !v.name.eq("_") {
+            decls->#push_text(indent)
+            push_param_decl(#decls, c_resolved_type(self->prog.types, v.typ), c)
+            decls->#push_line(" = #{c_name(v.name)};")
+        }
     }
+    if decls->len() == 0 { return }
+    b->#push_line("#ifndef BATT_NO_CONTRACTS")
+    b->#push_text(decls->to_text())
     b->#push_line("#endif")
 }
 
-fn Emitter.lookup_rename(name: text) -> text {
-    for r in self->renames {
-        if r.from_name.eq(name) {
-            return r.to_name
-        }
+// Whether a contract uses a parameter that the definition names '_'.
+fn Emitter.names_unused_param() -> bool {
+    let mut found: bool = false
+    for i, c in self->contract_names {
+        if !c.is_empty() && self->vars[i].name.eq("_") { found = true }
     }
-    return name
+    return found
 }
 
 fn Emitter.#set_uses(uses: ast.UseDecl[]) {
@@ -1477,12 +1459,19 @@ fn emit_named_type_group(#b: mut sb.StrBuf*, types: checker.NamedType[], ids: i6
     b->#push_byte('\n')
 }
 
+// The C name of the i-th parameter, "" for one named '_' that no contract uses.
+fn param_c_name(name: text, contract_names: text[], i: i64) -> text {
+    if !name.eq("_") { return c_name(name) }
+    if i < contract_names.len() { return contract_names[i] }
+    return ""
+}
+
 struct FormattedParams {
     params_str: text,
     unused_names: text[],
 }
 
-fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, sig: checker.ResolvedSig, leading: text, omit_unused: bool) -> FormattedParams {
+fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, sig: checker.ResolvedSig, leading: text, omit_unused: bool, contract_names: text[]) -> FormattedParams {
     let b: mut sb.StrBuf* = sb.make()
     let mut count: i64 = 0
     if !leading.is_empty() {
@@ -1496,7 +1485,8 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
     for i, p in ast_sig.effect_params {
         if count > 0 { b->#push_text(", ") }
         let ct: text = c_resolved_type(types, sig.effect_params[i])
-        if p.name.eq("_") {
+        let name: text = param_c_name(p.name, contract_names, i)
+        if name.is_empty() {
             if omit_unused {
                 b->#push_text(ct)
             } else {
@@ -1506,14 +1496,15 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
                 push_param_decl(#b, ct, pname)
             }
         } else {
-            push_param_decl(#b, ct, c_name(p.name))
+            push_param_decl(#b, ct, name)
         }
         count = count + 1
     }
     for j, p in ast_sig.pure_params {
         if count > 0 { b->#push_text(", ") }
         let ct: text = c_resolved_type(types, sig.pure_params[j])
-        if p.name.eq("_") {
+        let name: text = param_c_name(p.name, contract_names, ast_sig.effect_params.len() + j)
+        if name.is_empty() {
             if omit_unused {
                 b->#push_text(ct)
             } else {
@@ -1523,7 +1514,7 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
                 push_param_decl(#b, ct, pname)
             }
         } else {
-            push_param_decl(#b, ct, c_name(p.name))
+            push_param_decl(#b, ct, name)
         }
         count = count + 1
     }
@@ -1533,7 +1524,7 @@ fn format_resolved_params(types: checker.NamedType[], ast_sig: ast.Signature, si
     return FormattedParams { params_str: b->to_text(), unused_names: unused[0:unused_cnt] }
 }
 
-fn format_arg_names(ast_sig: ast.Signature, leading: text) -> text {
+fn format_arg_names(ast_sig: ast.Signature, leading: text, contract_names: text[]) -> text {
     let b: mut sb.StrBuf* = sb.make()
     let mut count: i64 = 0
     if !leading.is_empty() {
@@ -1541,23 +1532,25 @@ fn format_arg_names(ast_sig: ast.Signature, leading: text) -> text {
         count = 1
     }
     let mut unused_cnt: i64 = 0
-    for p in ast_sig.effect_params {
+    for i, p in ast_sig.effect_params {
         if count > 0 { b->#push_text(", ") }
-        if p.name.eq("_") {
+        let name: text = param_c_name(p.name, contract_names, i)
+        if name.is_empty() {
             b->#push_text("_batt_unused_#{unused_cnt}")
             unused_cnt = unused_cnt + 1
         } else {
-            b->#push_text(c_name(p.name))
+            b->#push_text(name)
         }
         count = count + 1
     }
-    for p in ast_sig.pure_params {
+    for j, p in ast_sig.pure_params {
         if count > 0 { b->#push_text(", ") }
-        if p.name.eq("_") {
+        let name: text = param_c_name(p.name, contract_names, ast_sig.effect_params.len() + j)
+        if name.is_empty() {
             b->#push_text("_batt_unused_#{unused_cnt}")
             unused_cnt = unused_cnt + 1
         } else {
-            b->#push_text(c_name(p.name))
+            b->#push_text(name)
         }
         count = count + 1
     }
@@ -1811,34 +1804,6 @@ fn Emitter.emit_param_refinements(#b: mut sb.StrBuf*, ast_sig: ast.Signature, si
     }
 }
 
-fn build_renames(from_sig: ast.Signature, to_sig: ast.Signature) -> RenameEntry[] {
-    let total: i64 = from_sig.effect_params.len() + from_sig.pure_params.len()
-    if total == 0 {
-        let empty: RenameEntry[] = new []
-        return empty
-    }
-    let out: mut RenameEntry[] = new [; total]
-    let mut i: i64 = 0
-    while i < from_sig.effect_params.len() && i < to_sig.effect_params.len() {
-        let a: text = from_sig.effect_params[i].name
-        let b: text = to_sig.effect_params[i].name
-        if !a.eq("_") && !b.eq("_") && !a.eq(b) {
-            out.#push(RenameEntry { from_name: a, to_name: b })
-        }
-        i = i + 1
-    }
-    let mut j: i64 = 0
-    while j < from_sig.pure_params.len() && j < to_sig.pure_params.len() {
-        let a: text = from_sig.pure_params[j].name
-        let b: text = to_sig.pure_params[j].name
-        if !a.eq("_") && !b.eq("_") && !a.eq(b) {
-            out.#push(RenameEntry { from_name: a, to_name: b })
-        }
-        j = j + 1
-    }
-    return out
-}
-
 fn Emitter.#emit_contract_list(#b: mut sb.StrBuf*, contracts: ast.ContractClause[], want_ensures: bool, at_call_site: bool, label: text, indent: text) {
     for cl in contracts {
         if cl.is_ensures == want_ensures {
@@ -1904,9 +1869,7 @@ fn Emitter.#emit_decl_contracts(#b: mut sb.StrBuf*, fi: checker.FuncInfo, sig: a
     for p in sig.pure_params { params.#push(p.name) }
     self->contract_params = params
     self->in_contract = true
-    self->renames = build_renames(sig, fi.decl.sig)
     self->#emit_contract_list(#b, contracts, want_ensures, at_call_site, fi.name, indent)
-    self->renames = new []
     self->in_contract = false
 }
 
@@ -1915,17 +1878,14 @@ fn Emitter.#setup_param_scope(ast_sig: ast.Signature, sig: checker.ResolvedSig) 
     self->var_cnt = 0
     self->scope_level = 0
     self->#push_scope()
+    // Also those named '_', which a contract can use by the name in its declaration
     for i, p in ast_sig.effect_params {
-        if !p.name.eq("_") {
-            self->#add_var(p.name, sig.effect_params[i])
-        }
+        self->#add_var(p.name, sig.effect_params[i])
     }
     for j, p in ast_sig.pure_params {
-        if !p.name.eq("_") {
-            self->#add_var(p.name, sig.pure_params[j])
-        }
+        self->#add_var(p.name, sig.pure_params[j])
     }
-    self->param_cnt = self->var_cnt
+    self->contract_names = new [""; self->var_cnt]
 }
 
 fn Emitter.#set_func_context(fi: checker.FuncInfo) {

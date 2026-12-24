@@ -250,6 +250,40 @@ fn add_local_names(repo: cases.Repo, #out: mut case_list.List*) {
     }
 }
 
+// "契約": the names are those of the parameters in the declaration, even for one that the
+// definition does not use ('_') or names in another way.
+fn add_unused_params(repo: cases.Repo, #out: mut case_list.List*) {
+    for shape in new ["function", "method", "all_unused", "one_unused", "swapped", "hidden"] {
+        for clause in new ["requires a > 0", "ensures result == a"] {
+            let kind: text = clause[0:clause.index_of(" ") or 0]
+            let mut decl: text = "fn f(a: i64) -> i64"
+            let mut def: text = "impl fn f(_: i64) -> i64 { return 5 }"
+            let mut call: text = "k.f(n)"
+            if shape.eq("method") {
+                decl = "fn X.f(a: i64) -> i64"
+                def = "impl fn X.f(_: i64) -> i64 { return 5 }"
+                call = "x.f(n)"
+            } else if !shape.eq("function") {
+                decl = "fn f(a: i64, b: i64) -> i64"
+                call = "k.f(n, 5)"
+                if shape.eq("all_unused") {
+                    def = "impl fn f(_: i64, _: i64) -> i64 { return 5 }"
+                } else if shape.eq("one_unused") {
+                    def = "impl fn f(_: i64, a: i64) -> i64 { return a }"
+                } else if shape.eq("swapped") {
+                    def = "impl fn f(b: i64, a: i64) -> i64 {\n    if b > 0 { return b }\n    return a\n}"
+                } else {
+                    def = "impl fn f(_: i64, a: i64) -> i64 {\n    for _, a in new [5] { return a }\n    return a\n}"
+                }
+            }
+            let header: cases.File = cases.File { path: "k.h.bt", content: "struct X { v: i64 }\n#{decl}\n    #{clause}\n" }
+            let source: cases.File = cases.File { path: "k.bt", content: "#{def}\n" }
+            let run: text = "let mut n: i64 = 5\n    if bad { n = -10 }\n    let x = k.X { v: 1 }\n    return (#{call} + x.v).to_text()"
+            out->#push(cases.prints_or_traps("combo:contracts:unused_params:#{shape}:#{kind}", with_files(repo.program("use k\n", run), new [header, source]), "6", "#{kind} failed: f"))
+        }
+    }
+}
+
 fn with_files(files: cases.File[], more: cases.File[]) -> cases.File[] {
     let all: mut cases.File[] = new [; files.len() + more.len()]
     for f in files { all.#push(f) }
@@ -270,4 +304,5 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
     add_on_definitions(repo, #out)
     add_header_uses(repo, #out)
     add_local_names(repo, #out)
+    add_unused_params(repo, #out)
 }

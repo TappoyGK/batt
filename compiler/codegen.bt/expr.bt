@@ -892,7 +892,7 @@ fn Emitter.fnval_head(fid: i64) -> text
     requires fid >= 0 && fid < self->prog.funcs.len()
 {
     let fi: checker.FuncInfo = self->prog.funcs[fid]
-    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, "batt_arena *arena", false)
+    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, "batt_arena *arena", false, new [])
     let mut storage: text = "static"
     if !self->header_name.is_empty() { storage = "static inline" }
     return "#{storage} #{c_resolved_return_type(self->prog.types, fi.sig)} #{self->fnval_name(fid)}(#{fp.params_str})"
@@ -914,7 +914,7 @@ fn Emitter.#emit_fnval_ref(fid: i64) -> text
         return sym
     }
     self->fnval_thunks->#push(fid)
-    let arg_names: text = format_arg_names(fi.decl.sig, "arena")
+    let arg_names: text = format_arg_names(fi.decl.sig, "arena", new [])
     self->anon_fns->#push_line("#{self->fnval_head(fid)} {")
     // The caller of a function value is unknown here, so an unmet contract reports
     // the function itself.
@@ -941,7 +941,7 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
 
     let saved_vars: mut ScopeVar[] = self->vars
     let saved_var_cnt: i64 = self->var_cnt
-    let saved_param_cnt: i64 = self->param_cnt
+    let saved_contract_names: mut text[] = self->contract_names
     let saved_scope_level: i64 = self->scope_level
     let saved_ret_type: checker.Type = self->cur_ret_type
     let saved_ret_opt: bool = self->cur_ret_can_be_none
@@ -977,7 +977,7 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
 
     self->vars = saved_vars
     self->var_cnt = saved_var_cnt
-    self->param_cnt = saved_param_cnt
+    self->contract_names = saved_contract_names
     self->scope_level = saved_scope_level
     self->cur_ret_type = saved_ret_type
     self->cur_ret_can_be_none = saved_ret_opt
@@ -995,11 +995,11 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     if use_arena { lead = "batt_arena *arena" }
     let mut lead_nc: text = "batt_arena *"
     if use_arena_nc { lead_nc = "batt_arena *arena" }
-    let fp: FormattedParams = format_resolved_params(self->prog.types, af.sig, rsig, lead, true)
+    let fp: FormattedParams = format_resolved_params(self->prog.types, af.sig, rsig, lead, true, new [])
     let ret_c: text = c_resolved_return_type(self->prog.types, rsig)
     push_line_directive(#self->anon_fns, self->emit_lines, af.pos.file, af.pos.line)
     if use_arena != use_arena_nc {
-        let fp_nc: FormattedParams = format_resolved_params(self->prog.types, af.sig, rsig, lead_nc, true)
+        let fp_nc: FormattedParams = format_resolved_params(self->prog.types, af.sig, rsig, lead_nc, true, new [])
         self->anon_fns->#push_line("""
             #ifdef BATT_NO_CONTRACTS
             static #{ret_c} #{aname}(#{fp_nc.params_str}) {
