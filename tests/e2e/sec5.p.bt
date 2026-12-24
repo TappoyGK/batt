@@ -657,9 +657,9 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     let util_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/util")])
     ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, "Summary: 32 passed, 0 failed")
     let bl_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
-    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 35 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 37 passed, 0 failed")
     let comp_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "compiler")])
-    ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, "Summary: 2 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, "Summary: 4 passed, 0 failed")
     let loc_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", loc_dir])
     ctx->#assert_ok_contains(cli; "batt test examples/loc", loc_t, "Summary: 3 passed, 0 failed")
 

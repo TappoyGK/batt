@@ -36,17 +36,16 @@ struct LocalSliceOp {
 
 struct Emitter {
     prog: checker.CheckedProgram,
+    emit_lines: bool,
     has_err: bool, // the typed IR lacked something (#fail_ir)
     err: diag.Diag,
     raw_mods: loader.Module[],
-    emit_lines: bool,
     cur_mod_idx: i64,
     home_idx: i64, // the module whose file is being written, -1 for the main file
     cur_uses: UseMapEntry[],
     cur_func_id: i64,
     cur_ret_type: checker.Type,
     cur_ret_can_be_none: bool,
-    in_refined_pred: bool,
     header_name: text, // the header being written, "" for a source file
     in_arena_fn: bool,
     in_anon_fn: bool,
@@ -58,14 +57,15 @@ struct Emitter {
     has_chain_code: bool,
     chain_code: EmittedExpr,
     chain_place: EmittedPlace,
-    refined_self_type: checker.Type,
     vars: mut ScopeVar[],
     // The variables in scope are the first var_cnt of vars. The parameters of the
     // function come first, in order.
     var_cnt: i64,
     scope_level: i64,
-    // The names of the parameters in the declaration, when in_contract
+    // When in_contract: the names of the parameters in the declaration, and what the
+    // checker recorded for the names in the condition
     contract_params: text[],
+    refs: checker.IrExpr[],
     // The C names for the parameters that a contract or the check of a refined type cannot
     // reach by the name in the definition: '_', or hidden by a variable of the body.
     // "" for the others.
@@ -201,26 +201,29 @@ fn Emitter.lookup_var(name: text) -> i64 or none
     return none
 }
 
-// The variable that a name in the source stands for.
-fn Emitter.#find_source_var(name: text) -> EmittedExpr or none {
-    if !self->in_contract {
-        let vi = self->lookup_var(name) else { return none }
-        return eexpr(c_name(name), self->vars[vi].typ)
+// The variable that a name in the source stands for. In a condition it is what the
+// checker recorded there.
+fn Emitter.#find_source_var(id: ast.IdentExpr) -> EmittedExpr or none {
+    if self->in_contract {
+        let e = self->find_ref(id.pos) else { return none }
+        let checker.IrNode.Param(_) = e.node else { return none }
+        return eexpr(self->#emit_ref(e), e.typ)
     }
-    for i, p in self->contract_params {
-        if p.eq(name) {
-            let v: ScopeVar = self->vars[i]
-            let nearest: i64 = self->lookup_var(v.name) or i
-            if nearest == i && !v.name.eq("_") {
-                return eexpr(c_name(v.name), v.typ)
-            }
-            if self->contract_names[i].is_empty() {
-                self->contract_names[i] = "_batt_param_#{name}"
-            }
-            return eexpr(self->contract_names[i], v.typ)
-        }
+    let vi = self->lookup_var(id.name) else { return none }
+    return eexpr(c_name(id.name), self->vars[vi].typ)
+}
+
+// The C name in a contract for the parameter at place i of the declaration.
+fn Emitter.#contract_param(i: i64) -> text
+    requires i >= 0 && i < self->contract_params.len()
+{
+    let name: text = self->vars[i].name
+    let nearest: i64 = self->lookup_var(name) or i
+    if nearest == i && !name.eq("_") { return c_name(name) }
+    if self->contract_names[i].is_empty() {
+        self->contract_names[i] = "_batt_param_#{self->contract_params[i]}"
     }
-    return none
+    return self->contract_names[i]
 }
 
 // Keeps the parameters that the body hides, under their names for the contracts.
@@ -1699,17 +1702,9 @@ fn struct_ctor_params(types: checker.NamedType[], nt: checker.NamedType) -> text
 }
 
 // The condition from the AST, for one that is not in the typed IR yet
-fn Emitter.#emit_ast_predicate(nt: checker.NamedType) -> text {
+fn Emitter.#emit_ast_predicate(nt: checker.NamedType, refs: checker.IrExpr[]) -> text {
     self->#set_decl_context(nt.module_name, nt.refined_decl.pos.file)
-    self->in_refined_pred = true
-    self->refined_self_type = val_t(nt.base_id)
-    // No variable is visible there, whatever function was written before.
-    self->contract_params = new []
-    self->in_contract = true
-    let cond: EmittedExpr = self->#emit_expr(nt.refined_decl.cond)
-    self->in_contract = false
-    self->in_refined_pred = false
-    return cond.code
+    return self->#emit_ast_condition(nt.refined_decl.cond, refs)
 }
 
 fn Emitter.#emit_refined_pred(#b: mut sb.StrBuf*, nt: checker.NamedType) {
@@ -1824,12 +1819,18 @@ fn Emitter.#emit_param_refinements(#b: mut sb.StrBuf*, ast_sig: ast.Signature, s
     }
 }
 
-fn Emitter.#emit_contract_list(#b: mut sb.StrBuf*, contracts: ast.ContractClause[], want_ensures: bool, at_call_site: bool, label: text, indent: text) {
-    for cl in contracts {
+fn Emitter.#emit_contract_list(#b: mut sb.StrBuf*, sig: ast.Signature, contracts: ast.ContractClause[], conds: checker.Condition[], want_ensures: bool, at_call_site: bool, label: text, indent: text) {
+    let params: mut text[] = new [; sig.effect_params.len() + sig.pure_params.len()]
+    for p in sig.effect_params { params.#push(p.name) }
+    for p in sig.pure_params { params.#push(p.name) }
+    self->contract_params = params
+    for i, cl in contracts {
         if cl.is_ensures == want_ensures {
             let saved_ind: text = self->cur_indent
             self->cur_indent = indent
-            let cond: EmittedExpr = self->#emit_expr(cl.cond)
+            let mut checked: checker.Condition = checker.Condition.None
+            if i < conds.len() { checked = conds[i] }
+            let cond: text = self->#emit_contract(cl, checked)
             self->cur_indent = saved_ind
             let saved_pos: diag.Pos = self->cur_pos
             self->cur_pos = cl.pos
@@ -1840,21 +1841,21 @@ fn Emitter.#emit_contract_list(#b: mut sb.StrBuf*, contracts: ast.ContractClause
                 // A check that fails inside the clause reports the clause.
                 self->#flush_pre_stmts(#b)
                 self->mark_pos(#b, cl.pos)
-                b->#push_text("#{indent}_BATT_CONTRACT_AT(#{cond.code}, \"#{kind_s} failed: ")
+                b->#push_text("#{indent}_BATT_CONTRACT_AT(#{cond}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
                 b->#push_line("\", _batt_file, _batt_line);")
                 push_synthetic_line(#b, self->emit_lines, "<batt generated>")
             } else if self->in_no_contracts_guard {
                 self->#flush_pre_stmts(#b)
                 push_line_directive(#b, self->emit_lines, cl.pos.file, cl.pos.line)
-                b->#push_text("#{indent}_BATT_CONTRACT(#{cond.code}, \"#{kind_s} failed: ")
+                b->#push_text("#{indent}_BATT_CONTRACT(#{cond}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
                 b->#push_line("\");")
             } else {
                 b->#push_line("#ifndef BATT_NO_CONTRACTS")
                 self->#flush_pre_stmts(#b)
                 push_line_directive(#b, self->emit_lines, cl.pos.file, cl.pos.line)
-                b->#push_text("#{indent}_BATT_CONTRACT(#{cond.code}, \"#{kind_s} failed: ")
+                b->#push_text("#{indent}_BATT_CONTRACT(#{cond}, \"#{kind_s} failed: ")
                 b->#push_c_escaped(label)
                 b->#push_line("\");")
                 b->#push_line("#endif")
@@ -1866,8 +1867,8 @@ fn Emitter.#emit_contract_list(#b: mut sb.StrBuf*, contracts: ast.ContractClause
 
 fn Emitter.#emit_func_contracts(#b: mut sb.StrBuf*, fi: checker.FuncInfo, want_ensures: bool, at_call_site: bool, indent: text) {
     if fi.entry_idx >= 0 {
-        let ed: ast.EntryDecl = self->prog.entries[fi.entry_idx].decl
-        self->#emit_decl_contracts(#b, fi, ed.sig, ed.contracts, want_ensures, at_call_site, indent)
+        let ed: checker.EntryInfo = self->prog.entries[fi.entry_idx]
+        self->#emit_contract_list(#b, ed.decl.sig, ed.decl.contracts, ed.conds, want_ensures, at_call_site, fi.name, indent)
     }
     if fi.has_header_decl && has_contract_kind(fi.header_decl.contracts, want_ensures) {
         // The modules it names are those of the header, not of the source file
@@ -1875,22 +1876,10 @@ fn Emitter.#emit_func_contracts(#b: mut sb.StrBuf*, fi: checker.FuncInfo, want_e
         if self->cur_mod_idx >= 0 {
             self->#set_uses(self->prog.modules[self->cur_mod_idx].mod_ast.header.uses)
         }
-        self->#emit_decl_contracts(#b, fi, fi.header_decl.sig, fi.header_decl.contracts, want_ensures, at_call_site, indent)
+        self->#emit_contract_list(#b, fi.header_decl.sig, fi.header_decl.contracts, fi.conds, want_ensures, at_call_site, fi.name, indent)
         self->cur_uses = saved_uses
     }
-    self->#emit_decl_contracts(#b, fi, fi.decl.sig, fi.decl.contracts, want_ensures, at_call_site, indent)
-}
-
-// The contracts of one declaration of the function, whose signature there is 'sig'.
-fn Emitter.#emit_decl_contracts(#b: mut sb.StrBuf*, fi: checker.FuncInfo, sig: ast.Signature, contracts: ast.ContractClause[], want_ensures: bool, at_call_site: bool, indent: text) {
-    if !has_contract_kind(contracts, want_ensures) { return }
-    let params: mut text[] = new [; sig.effect_params.len() + sig.pure_params.len()]
-    for p in sig.effect_params { params.#push(p.name) }
-    for p in sig.pure_params { params.#push(p.name) }
-    self->contract_params = params
-    self->in_contract = true
-    self->#emit_contract_list(#b, contracts, want_ensures, at_call_site, fi.name, indent)
-    self->in_contract = false
+    self->#emit_contract_list(#b, fi.decl.sig, fi.decl.contracts, fi.conds, want_ensures, at_call_site, fi.name, indent)
 }
 
 fn Emitter.#setup_param_scope(ast_sig: ast.Signature, sig: checker.ResolvedSig) {

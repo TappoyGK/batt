@@ -1,3 +1,4 @@
+use batt_lang.ast
 use batt_lang.checker
 use util.diag
 use util.strbuf as sb
@@ -19,20 +20,161 @@ fn Emitter.finish(code: text) -> EmitResult {
 
 // The condition of a refined type
 fn Emitter.#emit_predicate(nt: checker.NamedType) -> text {
-    let mut pred: checker.Predicate = checker.Predicate.None
-    if nt.id >= 0 && nt.id < self->prog.predicates.len() { pred = self->prog.predicates[nt.id] }
-    match pred {
-        checker.Predicate.Typed(body) => {
-            return self->#emit_ir_expr(body, body.root, nt.refined_decl.pos)
-        }
-        checker.Predicate.FromAst => {
-            return self->#emit_ast_predicate(nt)
-        }
-        checker.Predicate.None => {
-            self->#fail_ir(nt.refined_decl.pos, "no condition for '#{nt.name}'")
+    let pos: diag.Pos = nt.refined_decl.pos
+    self->contract_params = new [] // a 'where' has none
+    let mut cond: checker.Condition = checker.Condition.None
+    if nt.id >= 0 && nt.id < self->prog.predicates.len() { cond = self->prog.predicates[nt.id] }
+    match cond {
+        checker.Condition.Typed(body) => { return self->#emit_ir_expr(body, body.root, pos) }
+        checker.Condition.FromAst(refs) => { return self->#emit_ast_predicate(nt, refs) }
+        checker.Condition.None => {
+            self->#fail_ir(pos, "no condition for '#{nt.name}'")
             return ""
         }
     }
+}
+
+// The condition of a contract, with the parameters named in contract_params
+fn Emitter.#emit_contract(cl: ast.ContractClause, cond: checker.Condition) -> text {
+    match cond {
+        checker.Condition.Typed(body) => { return self->#emit_ir_expr(body, body.root, cl.pos) }
+        checker.Condition.FromAst(refs) => { return self->#emit_ast_condition(cl.cond, refs) }
+        checker.Condition.None => {
+            self->#fail_ir(cl.pos, "no condition for the contract")
+            return ""
+        }
+    }
+}
+
+fn Emitter.#emit_ast_condition(cond: ast.Expr*, refs: checker.IrExpr[]) -> text {
+    self->refs = refs
+    self->#need_refs(cond)
+    if self->has_err { return "" }
+    self->in_contract = true
+    let code: text = self->#emit_expr(cond).code
+    self->in_contract = false
+    return code
+}
+
+// Fails unless the checker recorded every value that the condition names. The code
+// that writes the AST goes by the types of the values, so it needs all of them.
+fn Emitter.#need_refs(expr: ast.Expr*) {
+    let total: i64 = ast.chain_len(expr)
+    let mut n: i64 = total
+    while n >= 0 && !self->has_err {
+        self->#need_refs_node(*ast.chain_at(expr, n), n < total)
+        n = n - 1
+    }
+}
+
+fn Emitter.#need_ref(pos: diag.Pos, what: text) {
+    if let _ = self->find_ref(pos) { return }
+    self->#fail_ir(pos, "nothing is recorded for #{what}")
+}
+
+// 'done': what expr is applied to has been looked at.
+fn Emitter.#need_refs_node(expr: ast.Expr, done: bool) {
+    match expr {
+        ast.Expr.Ident(e) => { self->#need_ref(e.pos, "'#{e.name}'") }
+        ast.Expr.Result(pos) => { self->#need_ref(pos, "'result'") }
+        ast.Expr.SelfExpr(pos) => { self->#need_ref(pos, "'self'") }
+        ast.Expr.Paren(e) => { self->#need_refs(e.expr) }
+        ast.Expr.Deref(e) => { self->#need_refs(e.expr) }
+        ast.Expr.Unary(e) => { self->#need_refs(e.expr) }
+        ast.Expr.StructLit(e) => {
+            for f in e.fields { self->#need_refs(f.value) }
+        }
+        ast.Expr.Index(e) => {
+            if !done { self->#need_refs(e.x) }
+            self->#need_refs(e.index)
+        }
+        ast.Expr.Slice(e) => {
+            if !done { self->#need_refs(e.x) }
+            if let ast.OptExpr.Some(lo) = e.low { self->#need_refs(lo) }
+            if let ast.OptExpr.Some(hi) = e.high { self->#need_refs(hi) }
+        }
+        ast.Expr.Binary(e) => {
+            if !done { self->#need_refs(e.left) }
+            self->#need_refs(e.right)
+        }
+        ast.Expr.OrElse(e) => {
+            let parts: ast.OrElseExpr[] = ast.or_chain(e)
+            for part in parts { self->#need_refs(part.expr) }
+            self->#need_refs(parts[parts.len() - 1].fallback)
+        }
+        ast.Expr.Selector(e) => {
+            if done { return }
+            if let ast.Expr.Ident(id) = *e.x {
+                // The name of a module or a type is not a value
+                if self->names_scope(id.name) { return }
+            }
+            self->#need_refs(e.x)
+        }
+        ast.Expr.Call(e) => {
+            for a in e.effect_args { self->#need_refs(a.expr) }
+            for a in e.pure_args { self->#need_refs(a.expr) }
+            if done { return }
+            if let ast.Expr.Ident(id) = *e.callee {
+                if let _ = self->find_cur_func(id.name) { return }
+            }
+            self->#need_refs(e.callee)
+        }
+        _ => {}
+    }
+}
+
+fn Emitter.names_scope(name: text) -> bool {
+    if let _ = self->find_use_mod(name) { return true }
+    if let _ = self->find_effect_idx(name) { return true }
+    if let _ = self->lookup_type_id("", name) { return true }
+    return false
+}
+
+// What the checker recorded for the name at 'pos'
+fn Emitter.find_ref(pos: diag.Pos) -> checker.IrExpr or none {
+    for e in self->refs {
+        if e.pos.line != pos.line || e.pos.col != pos.col { continue }
+        if let checker.IrNode.DirectCall(_) = e.node { continue }
+        return e
+    }
+    return none
+}
+
+fn Emitter.#emit_ref_at(pos: diag.Pos, what: text) -> EmittedExpr {
+    let e = self->find_ref(pos) else {
+        self->#fail_ir(pos, "nothing is recorded for #{what}")
+        return eexpr("", void_t())
+    }
+    return eexpr(self->#emit_ref(e), e.typ)
+}
+
+// An expression that stands for a value by itself
+fn Emitter.#emit_ref(e: checker.IrExpr) -> text {
+    match e.node {
+        checker.IrNode.SelfValue | checker.IrNode.Receiver => { return "self" }
+        checker.IrNode.Result => { return "_batt_result" }
+        checker.IrNode.Param(i) => {
+            if i < 0 || i >= self->contract_params.len() {
+                self->#fail_ir(e.pos, "no parameter #{i} (there are #{self->contract_params.len()})")
+                return ""
+            }
+            return self->#contract_param(i)
+        }
+        checker.IrNode.FuncValue(fid) => {
+            if !self->#has_func(e.pos, fid) { return "" }
+            return self->#emit_fnval_ref(fid)
+        }
+        checker.IrNode.DirectCall(_) => {
+            self->#fail_ir(e.pos, "a call where a value is expected")
+            return ""
+        }
+    }
+}
+
+fn Emitter.#has_func(pos: diag.Pos, fid: i64) -> bool {
+    if fid >= 0 && fid < self->prog.funcs.len() { return true }
+    self->#fail_ir(pos, "no function #{fid} (there are #{self->prog.funcs.len()})")
+    return false
 }
 
 // 'user' is where the expression is used, for the message when there is no such one.
@@ -42,29 +184,22 @@ fn Emitter.#emit_ir_expr(body: checker.IrBody, id: i64, user: diag.Pos) -> text 
         return ""
     }
     let e: checker.IrExpr = body.exprs[id]
-    match e.node {
-        checker.IrNode.SelfValue => { return "self" }
-        checker.IrNode.DirectCall(call) => {
-            if call.func_id < 0 || call.func_id >= self->prog.funcs.len() {
-                self->#fail_ir(e.pos, "no function #{call.func_id} (there are #{self->prog.funcs.len()})")
-                return ""
-            }
-            let params: checker.Type[] = self->prog.funcs[call.func_id].sig.pure_params
-            if call.args.len() != params.len() {
-                self->#fail_ir(e.pos, "#{call.args.len()} arguments for the #{params.len()} parameters of function #{call.func_id}")
-                return ""
-            }
-            let args: mut sb.StrBuf* = sb.make()
-            for i, arg in call.args {
-                if arg >= id {
-                    self->#fail_ir(e.pos, "expression #{id} uses #{arg}, which comes after it")
-                    return ""
-                }
-                let code: text = self->#emit_ir_expr(body, arg, e.pos)
-                if self->has_err { return "" }
-                args->#push_text(", #{self->#adapt_slice_ro(code, body.exprs[arg].typ, params[i])}")
-            }
-            return self->#func_call(call.func_id, args->to_text()).code
-        }
+    let checker.IrNode.DirectCall(call) = e.node else { return self->#emit_ref(e) }
+    if !self->#has_func(e.pos, call.func_id) { return "" }
+    let params: checker.Type[] = self->prog.funcs[call.func_id].sig.pure_params
+    if call.args.len() != params.len() {
+        self->#fail_ir(e.pos, "#{call.args.len()} arguments for the #{params.len()} parameters of function #{call.func_id}")
+        return ""
     }
+    let args: mut sb.StrBuf* = sb.make()
+    for i, arg in call.args {
+        if arg >= id {
+            self->#fail_ir(e.pos, "expression #{id} uses #{arg}, which comes after it")
+            return ""
+        }
+        let code: text = self->#emit_ir_expr(body, arg, e.pos)
+        if self->has_err { return "" }
+        args->#push_text(", #{self->#adapt_slice_ro(code, body.exprs[arg].typ, params[i])}")
+    }
+    return self->#func_call(call.func_id, args->to_text()).code
 }

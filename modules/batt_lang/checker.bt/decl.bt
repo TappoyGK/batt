@@ -704,6 +704,19 @@ fn Checker.#check_fnshape_cycles(type_ids: i64[]) {
     }
 }
 
+fn Checker.#start_condition() {
+    self->ir_on = true
+    self->ir_exprs = new ir_list.make()
+}
+
+// The condition recorded since #start_condition, whose result is er.
+fn Checker.#end_condition(er: ExprRes) -> Condition {
+    self->ir_on = false
+    let exprs: IrExpr[] = self->ir_exprs->to_slice()
+    if er.ir >= 0 { return Condition.Typed(IrBody { exprs: exprs, root: er.ir }) }
+    return Condition.FromAst(exprs)
+}
+
 fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
     let bool_t: Type = value_type(self->bool_id)
     for d in decls {
@@ -717,12 +730,9 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
         self->allow_result = false
         self->self_type = value_type(self->types[tid].base_id)
 
-        self->ir_on = true
-        self->ir_exprs = new ir_list.make()
-
+        self->#start_condition()
         let er: ExprRes = self->#check_operand(d.cond, true, bool_t)
-
-        self->ir_on = false
+        let cond: Condition = self->#end_condition(er)
 
         self->in_contract = false
         self->allow_self = false
@@ -734,11 +744,7 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
             self->#fail(d.pos, "where predicate for '#{d.name}' must be bool, got #{type_str(self->types[0:self->type_cnt], er.typ)}")
             return
         }
-        if er.ir >= 0 {
-            self->predicates[tid] = Predicate.Typed(IrBody { exprs: self->ir_exprs->to_slice(), root: er.ir })
-        } else {
-            self->predicates[tid] = Predicate.FromAst
-        }
+        self->predicates[tid] = cond
     }
 }
 
@@ -759,18 +765,19 @@ fn Checker.#check_func_contracts(fid: i64, contracts: ast.ContractClause[])
     if self->cur_in_header {
         names = fi.header_decl.sig
     }
+    // The definition of a function with a header declaration has none
+    if contracts.is_empty() { return }
     if fi.recv_type_id >= 0 {
         let mself: Type = Type { is_ptr: true, is_slice: false, is_mut: fi.recv_mutate, type_id: fi.recv_type_id }
-        self->#check_contracts_with_self(names, fi.sig, contracts, true, mself)
+        self->funcs[fid].conds = self->#check_contracts_with_self(names, fi.sig, contracts, true, mself)
     } else {
-        self->#check_contracts_with_self(names, fi.sig, contracts, false, void_type())
+        self->funcs[fid].conds = self->#check_contracts_with_self(names, fi.sig, contracts, false, void_type())
     }
 }
 
-fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, contracts: ast.ContractClause[], has_mself: bool, mself: Type) {
-    if contracts.is_empty() {
-        return
-    }
+fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, contracts: ast.ContractClause[], has_mself: bool, mself: Type) -> Condition[] {
+    let conds: mut Condition[] = new [; contracts.len()]
+    if contracts.is_empty() { return conds }
     let prev_vc: i64 = self->var_cnt
     let prev_sl: i64 = self->scope_level
     let prev_hms: bool = self->has_method_self
@@ -780,6 +787,7 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
     self->has_method_self = has_mself
     self->cur_method_self = mself
     self->#push_scope()
+    let places: mut i64[] = new [; ast_sig.effect_params.len() + ast_sig.pure_params.len()]
 
     for i, p in ast_sig.effect_params {
         if !p.name.eq("_") {
@@ -789,6 +797,7 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
                 decl_depth: 0, val_depth: 0, write_depth: 0, scope_level: 1,
                 av: no_av(),
             })
+            places.#push(i)
         }
     }
     for j, p in ast_sig.pure_params {
@@ -798,9 +807,11 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
                 decl_depth: 0, val_depth: 0, write_depth: 0, scope_level: 1,
                 av: no_av(),
             })
+            places.#push(ast_sig.effect_params.len() + j)
         }
     }
 
+    self->ir_params = places
     self->in_contract = true
     self->allow_self = false
     self->has_contract_ret = sig.has_return
@@ -809,7 +820,9 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
     let bool_t: Type = value_type(self->bool_id)
     for cl in contracts {
         self->allow_result = cl.is_ensures
+        self->#start_condition()
         let er: ExprRes = self->#check_operand(cl.cond, true, bool_t)
+        conds.#push(self->#end_condition(er))
         if self->has_err {
             break
         }
@@ -826,6 +839,7 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
     self->cur_method_self = prev_ms
     self->var_cnt = prev_vc
     self->scope_level = prev_sl
+    return conds
 }
 
 fn Checker.#declare_operation(d: ast.OperationDecl) {
@@ -858,6 +872,7 @@ fn Checker.#declare_operation(d: ast.OperationDecl) {
         mutate: d.mutate,
         name: d.name,
         sig: sig,
+        conds: new [],
     })
 }
 
@@ -956,9 +971,9 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
     // Pass 4: check operation contracts
     for tid in self->effects[eidx].type_ids {
         let nt: NamedType = self->types[tid]
-        for op in nt.ops {
+        for oi, op in nt.ops {
             if op.has_decl {
-                self->#check_contracts_with_self(op.decl.sig, op.sig, op.decl.contracts, false, void_type())
+                self->type_ops[tid].ops[oi].conds = self->#check_contracts_with_self(op.decl.sig, op.sig, op.decl.contracts, false, void_type())
                 if self->has_err { return }
             }
         }
@@ -983,12 +998,12 @@ fn Checker.#check_platform(pf: ast.PlatformFile, effects: loader.LoadedEffect[])
         }
         let sig: ResolvedSig = self->#resolve_signature(d.sig)
         if self->has_err { return }
-        self->#add_entry(EntryInfo { decl: d, sig: sig })
+        self->#add_entry(EntryInfo { decl: d, sig: sig, conds: new [] })
     }
 
     for e_i in 0..<self->entry_cnt {
         let ei: EntryInfo = self->entries[e_i]
-        self->#check_contracts_with_self(ei.decl.sig, ei.sig, ei.decl.contracts, false, void_type())
+        self->entries[e_i].conds = self->#check_contracts_with_self(ei.decl.sig, ei.sig, ei.decl.contracts, false, void_type())
         if self->has_err { return }
     }
 }
@@ -1030,6 +1045,7 @@ fn Checker.#register_method_op(pos: diag.Pos, recv_tid: i64, recv_mutate: bool, 
         mutate: recv_mutate,
         name: name,
         sig: sig,
+        conds: new [],
     })
 }
 
@@ -1379,6 +1395,7 @@ fn Checker.#register_header_funcs(mod_ast: loader.Module) {
             is_public: true,
             entry_idx: -1,
             blocked_by: fsd_blocked,
+            conds: new [],
         })
         if recv_tid >= 0 {
             self->#register_method_op(fsd.pos, recv_tid, fsd.recv_mutate, fsd.name, sig, fid)
@@ -1457,6 +1474,7 @@ fn Checker.#register_module_funcs(mod_ast: loader.Module, first_pub: i64) -> i64
                     is_public: true,
                     entry_idx: -1,
                     blocked_by: pfi.blocked_by,
+                    conds: pfi.conds,
                 }
             } else {
                 // Private function or method
@@ -1506,6 +1524,7 @@ fn Checker.#register_module_funcs(mod_ast: loader.Module, first_pub: i64) -> i64
                     is_public: false,
                     entry_idx: -1,
                     blocked_by: fd_blocked,
+                    conds: new [],
                 })
                 if recv_tid >= 0 {
                     self->#register_method_op(fd.pos, recv_tid, fd.recv_mutate, fd.name, sig, fid)
@@ -1568,6 +1587,7 @@ fn Checker.#register_module_tests(mod_ast: loader.Module) -> i64[] {
                 is_public: true,
                 entry_idx: -1,
                 blocked_by: "",
+                conds: new [],
             })
             let _ = self->#add_test(TestInfo {
                 id: -1,
@@ -1749,6 +1769,7 @@ fn Checker.#register_main_funcs(sf: ast.SourceFile) {
             is_public: is_entry,
             entry_idx: entry_idx,
             blocked_by: "",
+            conds: new [],
         })
         self->#add_main_func_id(fid)
         if recv_tid >= 0 {

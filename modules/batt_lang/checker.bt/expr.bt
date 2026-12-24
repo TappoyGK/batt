@@ -39,6 +39,14 @@ fn Checker.#add_ir(pos: diag.Pos, typ: Type, node: IrNode) -> i64 {
     return self->ir_exprs->len() - 1
 }
 
+// The same, for the variable self->vars[vi]. Those of a condition are parameters.
+fn Checker.#add_ir_var(pos: diag.Pos, vi: i64) -> i64
+    requires vi >= 0 && vi < self->var_cnt
+{
+    if !self->ir_on { return -1 }
+    return self->#add_ir(pos, self->vars[vi].typ, IrNode.Param(self->ir_params[vi]))
+}
+
 // Whether expr is a place that is read through instead of copied: an arena-backed
 // place (deref, index, '->' chain) or an unmarked parameter holding mutable references.
 fn Checker.is_place_expr(expr: ast.Expr*) -> bool {
@@ -132,7 +140,9 @@ fn Checker.#check_place_node(expr: ast.Expr*) -> ExprRes {
                 return empty_expr_res()
             }
             let v: VarInfo = self->vars[vi]
-            return expr_res_wd(v.typ, false, v.val_depth, v.write_depth)
+            let mut r: ExprRes = expr_res_wd(v.typ, false, v.val_depth, v.write_depth)
+            r.ir = self->#add_ir_var(id.pos, vi)
+            return r
         }
         ast.Expr.Paren(e) => {
             return self->#check_arena_place(e.expr)
@@ -322,14 +332,18 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                     self->#fail(e.pos, "'#{e.name}' is declared without '#', so its value of type #{type_str(self->types[0:self->type_cnt], v.typ)}, which holds mutable references, cannot be copied or passed with '#' (declare it '##{e.name}', or read only the fields you need)")
                     return empty_expr_res()
                 }
-                return expr_res_wd(v.typ, v.is_mut, v.val_depth, v.write_depth)
+                let mut r: ExprRes = expr_res_wd(v.typ, v.is_mut, v.val_depth, v.write_depth)
+                r.ir = self->#add_ir_var(e.pos, vi)
+                return r
             }
             if let fid = self->find_cur_func(e.name) {
                 self->#check_func_usable(e.pos, fid)
                 if self->has_err { return empty_expr_res() }
                 self->#record_test_call_edge(fid)
                 let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
-                return expr_res(value_type(ftid), false, 0)
+                let mut r: ExprRes = expr_res(value_type(ftid), false, 0)
+                r.ir = self->#add_ir(e.pos, r.typ, IrNode.FuncValue(fid))
+                return r
             }
             self->#fail(e.pos, "undefined variable '#{e.name}'")
             return empty_expr_res()
@@ -343,7 +357,9 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                 self->#fail(pos, "'result' cannot be used in a void function")
                 return empty_expr_res()
             }
-            return expr_res(self->contract_ret, false, 0)
+            let mut r: ExprRes = expr_res(self->contract_ret, false, 0)
+            r.ir = self->#add_ir(pos, r.typ, IrNode.Result)
+            return r
         }
         ast.Expr.SelfExpr(pos) => {
             if self->allow_self {
@@ -352,7 +368,9 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                 return r
             }
             if self->has_method_self {
-                return expr_res(self->cur_method_self, false, 0)
+                let mut r: ExprRes = expr_res(self->cur_method_self, false, 0)
+                r.ir = self->#add_ir(pos, r.typ, IrNode.Receiver)
+                return r
             }
             self->#fail(pos, "'self' is only allowed inside a 'where' predicate or method")
             return empty_expr_res()
@@ -956,7 +974,9 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                             if self->has_err { return empty_expr_res() }
                             self->#record_test_call_edge(fid)
                             let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
-                            return expr_res(value_type(ftid), false, 0)
+                            let mut r: ExprRes = expr_res(value_type(ftid), false, 0)
+                            r.ir = self->#add_ir(e.pos, r.typ, IrNode.FuncValue(fid))
+                            return r
                         }
                     }
                     let mut resolved_tid: i64 = self->find_local_declared_type(id.name) or -1
@@ -1366,6 +1386,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
     match *call.callee {
         ast.Expr.Ident(id) => {
             if let vi = self->lookup_var(id.name) {
+                let _ = self->#add_ir_var(id.pos, vi)
                 return self->#check_fn_value_call(call, id.pos, self->vars[vi].typ)
             }
             let fid = self->find_cur_func(id.name) else {
