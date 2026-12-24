@@ -1748,8 +1748,7 @@ fn Checker.#register_main_funcs(sf: ast.SourceFile) {
 }
 
 fn Checker.#check_main_contracts(sf: ast.SourceFile) {
-    for i in 0..<self->main_func_ids->len() {
-        let fid: i64 = self->main_func_ids->to_slice()[i]
+    for fid in self->main_func_ids->to_slice() {
         self->#check_func_contracts(fid, self->funcs[fid].decl.contracts)
         if self->has_err { return }
     }

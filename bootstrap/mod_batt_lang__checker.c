@@ -3441,9 +3441,9 @@ static void batt_m_batt_lang__checker_Checker_register_main_funcs(batt_arena *ar
 
 static void batt_m_batt_lang__checker_Checker_check_main_contracts(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_SourceFile sf) {
     {
-        int64_t _batt_e_0 = batt_m_util__chunk_chain__T_i64_ChunkChain_len(arena, self->main_func_ids);
-        for (int64_t i = INT64_C(0); i < _batt_e_0; i++) {
-            int64_t fid = _batt_slice_get_i64(batt_m_util__chunk_chain__T_i64_ChunkChain_to_slice(arena, self->main_func_ids), i, __FILE__, __LINE__);
+        batt_slice_i64 _batt_it_0 = batt_m_util__chunk_chain__T_i64_ChunkChain_to_slice(arena, self->main_func_ids);
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            int64_t fid = _batt_it_0->ptr[_batt_i_0];
             _batt_call_fn_batt_m_batt_lang__checker_Checker_check_func_contracts(arena, self, fid, (&_batt_mut_slice_ptr_m_batt_lang__checker_FuncInfo(self->funcs, fid, __FILE__, __LINE__)->decl)->contracts, __FILE__, __LINE__);
             if (self->has_err) {
                 return;
