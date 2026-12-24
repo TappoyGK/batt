@@ -821,6 +821,8 @@ EffectItem     = EffectDecl | RefinedTypeDecl | FnShapeDecl | StructDecl | EnumD
 ExternCDecl    = "extern" "C" "{" raw_c_code "}" .
 ```
 
+`extern C` ブロックは、始まりの `{` に対応する `}` で終わる。C のコメント、文字列リテラル、文字リテラルの中の `{` と `}` は数えない。数の中の `'`（C23 の桁区切り）は、文字リテラルの始まりとして扱わない。
+
 ### パッケージ（`batt.toml`）とモジュール（`.h.bt` / `.bt` / `.ph.bt` / `.p.bt` / `use`）
 
 - **パッケージマニフェスト（`batt.toml`）**: すべてのアプリ（`kind = "app"`）、ライブラリ（`kind = "lib"`）、プラットフォーム（`kind = "platform"`）、およびエフェクト（`kind = "effect"`）は、ルートディレクトリに `batt.toml` を持つ。依存パッケージは `[dependencies.<name>]`（`path = "..."`）で宣言し、アプリは `[app].platform` でプラットフォームを、プラットフォームは `.platform.bt` の `use` と `[dependencies.<eff>]` でエフェクトを解決する。
