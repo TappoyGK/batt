@@ -79,7 +79,7 @@ fn shown(prog: checker.CheckedProgram, type_name: text, module: text) -> text {
 
 fn shown_cond(prog: checker.CheckedProgram, cond: checker.Condition) -> text {
     let checker.Condition.Typed(body) = cond else { return "none" }
-    return shown_expr(prog, body, body.root)
+    return shown_expr(prog, body.exprs, body.root)
 }
 
 // The contracts of a function, one per line
@@ -93,20 +93,21 @@ fn shown_contracts(prog: checker.CheckedProgram, name: text, module: text) -> te
     return "no function '#{name}' in '#{module}'"
 }
 
-fn shown_expr(prog: checker.CheckedProgram, body: checker.IrBody, id: checker.ExprId) -> text {
-    if !body.has(id) { return "MISSING" }
-    let e: checker.IrExpr = *body.at(id)
+fn shown_expr(prog: checker.CheckedProgram, exprs: checker.IrExprs, id: checker.ExprId) -> text {
+    if !exprs.has(id) { return "MISSING" }
+    let e: checker.IrExpr = *exprs.at(id)
+    if e.typ.is_void() { return "#{shown_node(prog, exprs, e)}:nothing" }
     let mut typ: text = prog.types.at(e.typ.id())->name
     if e.typ.is_mut() { typ = "mut #{typ}" }
     if e.typ.is_ptr() { typ = "#{typ}*" }
     if e.typ.is_slice() { typ = "#{typ}[]" }
     if e.is_opt { typ = "#{typ} or none" }
-    return "#{shown_node(prog, body, e)}:#{typ}"
+    return "#{shown_node(prog, exprs, e)}:#{typ}"
 }
 
-fn shown_args(prog: checker.CheckedProgram, body: checker.IrBody, args: checker.ExprId[]) -> text {
+fn shown_args(prog: checker.CheckedProgram, exprs: checker.IrExprs, args: checker.ExprId[]) -> text {
     let mut out: text = ""
-    for a in args { out = "#{out} #{shown_expr(prog, body, a)}" }
+    for a in args { out = "#{out} #{shown_expr(prog, exprs, a)}" }
     return out
 }
 
@@ -121,11 +122,13 @@ fn base_type(prog: checker.CheckedProgram, e: checker.IrExpr) -> checker.NamedTy
     return nt
 }
 
-fn shown_node(prog: checker.CheckedProgram, body: checker.IrBody, e: checker.IrExpr) -> text {
+fn shown_node(prog: checker.CheckedProgram, exprs: checker.IrExprs, e: checker.IrExpr) -> text {
     match e.node {
         checker.IrNode.SelfValue => { return "self" }
         checker.IrNode.Receiver => { return "receiver" }
         checker.IrNode.Param(i) => { return "param#{i.index}" }
+        checker.IrNode.Local(i) => { return "local#{i.index}" }
+        checker.IrNode.Tree(_) => { return "tree" }
         checker.IrNode.Result => { return "result" }
         checker.IrNode.FuncValue(fid) => { return "&#{func_name(prog, fid)}" }
         checker.IrNode.Int(v) => { return v }
@@ -137,39 +140,39 @@ fn shown_node(prog: checker.CheckedProgram, body: checker.IrBody, e: checker.IrE
             if nt.kind == checker.TypeKind.IntEnum { return nt.enum_values[i].name }
             return nt.variants[i].name
         }
-        checker.IrNode.Variant(v) => { return "(#{prog.types.at(e.typ.id())->variants[v.variant].name} #{shown_expr(prog, body, v.payload)})" }
+        checker.IrNode.Variant(v) => { return "(#{prog.types.at(e.typ.id())->variants[v.variant].name} #{shown_expr(prog, exprs, v.payload)})" }
         checker.IrNode.Struct(inits) => {
             let mut out: text = "{"
-            for f in inits { out = "#{out} #{base_type(prog, e).fields[f.field].name}=#{shown_expr(prog, body, f.value)}" }
+            for f in inits { out = "#{out} #{base_type(prog, e).fields[f.field].name}=#{shown_expr(prog, exprs, f.value)}" }
             return "#{out} }"
         }
-        checker.IrNode.Paren(x) => { return "[#{shown_expr(prog, body, x)}]" }
-        checker.IrNode.Not(x) => { return "(not #{shown_expr(prog, body, x)})" }
-        checker.IrNode.Neg(x) => { return "(neg #{shown_expr(prog, body, x)})" }
-        checker.IrNode.Deref(x) => { return "(deref #{shown_expr(prog, body, x)})" }
-        checker.IrNode.AddrOf(x) => { return "(addr #{shown_expr(prog, body, x)})" }
-        checker.IrNode.Binary(b) => { return "(#{op_name(b.op)} #{shown_expr(prog, body, b.left)} #{shown_expr(prog, body, b.right)})" }
-        checker.IrNode.OrElse(o) => { return "(or#{shown_args(prog, body, o.lefts)} else #{shown_expr(prog, body, o.fallback)})" }
-        checker.IrNode.Index(i) => { return "(index #{shown_expr(prog, body, i.x)} #{shown_expr(prog, body, i.index)})" }
-        checker.IrNode.TextSub(t) => { return "(sub #{shown_expr(prog, body, t.x)} #{shown_bound(prog, body, t.low)} #{shown_bound(prog, body, t.high)})" }
+        checker.IrNode.Paren(x) => { return "[#{shown_expr(prog, exprs, x)}]" }
+        checker.IrNode.Not(x) => { return "(not #{shown_expr(prog, exprs, x)})" }
+        checker.IrNode.Neg(x) => { return "(neg #{shown_expr(prog, exprs, x)})" }
+        checker.IrNode.Deref(x) => { return "(deref #{shown_expr(prog, exprs, x)})" }
+        checker.IrNode.AddrOf(x) => { return "(addr #{shown_expr(prog, exprs, x)})" }
+        checker.IrNode.Binary(b) => { return "(#{op_name(b.op)} #{shown_expr(prog, exprs, b.left)} #{shown_expr(prog, exprs, b.right)})" }
+        checker.IrNode.OrElse(o) => { return "(or#{shown_args(prog, exprs, o.lefts)} else #{shown_expr(prog, exprs, o.fallback)})" }
+        checker.IrNode.Index(i) => { return "(index #{shown_expr(prog, exprs, i.x)} #{shown_expr(prog, exprs, i.index)})" }
+        checker.IrNode.TextSub(t) => { return "(sub #{shown_expr(prog, exprs, t.x)} #{shown_bound(prog, exprs, t.low)} #{shown_bound(prog, exprs, t.high)})" }
         checker.IrNode.Field(f) => {
-            let x: checker.IrExpr = *body.at(f.x)
+            let x: checker.IrExpr = *exprs.at(f.x)
             let mut dot: text = "."
             if f.arrow { dot = "->" }
-            return "(#{shown_expr(prog, body, f.x)} #{dot}#{base_type(prog, x).fields[f.field].name})"
+            return "(#{shown_expr(prog, exprs, f.x)} #{dot}#{base_type(prog, x).fields[f.field].name})"
         }
-        checker.IrNode.DirectCall(c) => { return "(#{func_name(prog, c.func_id)}#{shown_args(prog, body, c.args)})" }
-        checker.IrNode.ValueCall(c) => { return "(call #{shown_expr(prog, body, c.callee)}#{shown_args(prog, body, c.args)})" }
-        checker.IrNode.Method(m) => { return "(method #{func_name(prog, m.func_id)} #{shown_expr(prog, body, m.recv)}#{shown_args(prog, body, m.args)})" }
-        checker.IrNode.Builtin(c) => { return "(builtin #{base_type(prog, *body.at(c.recv)).ops[c.op].name} #{shown_expr(prog, body, c.recv)}#{shown_args(prog, body, c.args)})" }
-        checker.IrNode.SliceOp(s) => { return "(slice #{s.op.inspect()} #{shown_expr(prog, body, s.x)})" }
-        checker.IrNode.Inspect(i) => { return "(inspect #{shown_expr(prog, body, i.x)})" }
+        checker.IrNode.DirectCall(c) => { return "(#{func_name(prog, c.func_id)}#{shown_args(prog, exprs, c.args)})" }
+        checker.IrNode.ValueCall(c) => { return "(call #{shown_expr(prog, exprs, c.callee)}#{shown_args(prog, exprs, c.args)})" }
+        checker.IrNode.Method(m) => { return "(method #{func_name(prog, m.func_id)} #{shown_expr(prog, exprs, m.recv)}#{shown_args(prog, exprs, m.args)})" }
+        checker.IrNode.Builtin(c) => { return "(builtin #{base_type(prog, *exprs.at(c.recv)).ops[c.op].name} #{shown_expr(prog, exprs, c.recv)}#{shown_args(prog, exprs, c.args)})" }
+        checker.IrNode.SliceOp(s) => { return "(slice #{s.op.inspect()} #{shown_expr(prog, exprs, s.x)})" }
+        checker.IrNode.Inspect(i) => { return "(inspect #{shown_expr(prog, exprs, i.x)})" }
     }
 }
 
-fn shown_bound(prog: checker.CheckedProgram, body: checker.IrBody, b: checker.IrBound) -> text {
+fn shown_bound(prog: checker.CheckedProgram, exprs: checker.IrExprs, b: checker.IrBound) -> text {
     let checker.IrBound.At(id) = b else { return "_" }
-    return shown_expr(prog, body, id)
+    return shown_expr(prog, exprs, id)
 }
 
 fn op_name(op: token.Kind) -> text {
@@ -270,12 +273,12 @@ test "typed IR: each instance of a module has its own" {
                 assert false, "no typed condition in '#{m.name}'"
                 return
             }
-            let checker.IrNode.DirectCall(call) = body.at(body.root)->node else {
+            let checker.IrNode.DirectCall(call) = body.exprs.at(body.root)->node else {
                 assert false, "not a call in '#{m.name}'"
                 return
             }
             assert call.func_id.eq(prog.names(m.id)->pub_funcs.get("ok") or checker.no_func())
-            assert body.at(call.args[0])->typ.id().eq(nt.base_id)
+            assert body.exprs.at(call.args[0])->typ.id().eq(nt.base_id)
             assert prog.types.at(nt.base_id)->module_name.eq(m.name)
             seen = seen + 1
         }
@@ -305,4 +308,324 @@ test "typed IR: 'self' of a method, and a function as a value" {
     expect_contracts(prog, "get", "", "(.full receiver:X*):bool\n(> (receiver:X* ->n):i64 param0:i64):bool\n")
     expect_contracts(prog, "h", "", "(.ap param0:F param1:i64):bool\n(.ap &m.ok:F param1:i64):bool\n(call param0:F param1:i64):bool\nresult:bool\n")
     expect_contracts(prog, "i", "", "(.ap &.ok:F param0:i64):bool\n")
+}
+
+fn body_of(prog: checker.CheckedProgram, name: text, module: text) -> checker.IrBody or none {
+    for fi in prog.funcs.list {
+        if !fi.name.eq(name) || !fi.module_name.eq(module) { continue }
+        let checker.FuncBody.Typed(body) = *prog.body(fi.id) else { return none }
+        return body
+    }
+    return none
+}
+
+// The statements of a block, one per line, each with its line in the source
+fn shown_block(prog: checker.CheckedProgram, body: checker.IrBody, block: checker.BlockId, indent: text) -> text {
+    let mut out: text = ""
+    for id in body.block(block) {
+        out = "#{out}#{indent}#{body.stmt(id)->pos.line} #{shown_stmt(prog, body, id, indent)}\n"
+    }
+    return out
+}
+
+fn shown_inner(prog: checker.CheckedProgram, body: checker.IrBody, block: checker.BlockId, indent: text) -> text {
+    return "{\n#{shown_block(prog, body, block, "#{indent}  ")}#{indent}}"
+}
+
+fn shown_else(prog: checker.CheckedProgram, body: checker.IrBody, other: checker.IrElse, indent: text) -> text {
+    match other {
+        checker.IrElse.None => { return "" }
+        checker.IrElse.If(id) => { return " else #{shown_stmt(prog, body, id, indent)}" }
+        checker.IrElse.Block(block) => { return " else #{shown_inner(prog, body, block, indent)}" }
+    }
+}
+
+fn shown_local(prog: checker.CheckedProgram, body: checker.IrBody, id: checker.LocalId) -> text {
+    if id.is_none() { return "_" }
+    return "local#{id.index} #{body.local(id)->name}"
+}
+
+fn shown_stmt(prog: checker.CheckedProgram, body: checker.IrBody, id: checker.StmtId, indent: text) -> text {
+    let x: checker.IrExprs = body.exprs
+    match body.stmt(id)->node {
+        checker.IrStmtNode.Let(s) => { return "let #{shown_local(prog, body, s.local)} = #{shown_expr(prog, x, s.value)}" }
+        checker.IrStmtNode.Call(c) => { return "call #{shown_expr(prog, x, c)}" }
+        checker.IrStmtNode.Assert(s) => { return "assert #{shown_expr(prog, x, s.cond)} #{shown_bound(prog, x, s.message)}" }
+        checker.IrStmtNode.If(s) => {
+            return "if #{shown_expr(prog, x, s.cond)} #{shown_inner(prog, body, s.then, indent)}#{shown_else(prog, body, s.other, indent)}"
+        }
+        checker.IrStmtNode.While(s) => { return "while #{shown_expr(prog, x, s.cond)} #{shown_inner(prog, body, s.body, indent)}" }
+        checker.IrStmtNode.Range(s) => {
+            let mut to: text = "..<"
+            if s.is_inclusive { to = "..=" }
+            return "for #{shown_local(prog, body, s.local)} in #{shown_expr(prog, x, s.low)} #{to} #{shown_expr(prog, x, s.high)} #{shown_inner(prog, body, s.body, indent)}"
+        }
+        checker.IrStmtNode.Each(s) => {
+            return "for #{shown_local(prog, body, s.index)}, #{shown_local(prog, body, s.item)} in #{shown_expr(prog, x, s.x)} #{shown_inner(prog, body, s.body, indent)}"
+        }
+        checker.IrStmtNode.Break => { return "break" }
+        checker.IrStmtNode.Continue => { return "continue" }
+        checker.IrStmtNode.Return(v) => {
+            match v {
+                checker.IrReturn.Nothing => { return "return" }
+                checker.IrReturn.None => { return "return none" }
+                checker.IrReturn.Value(e) => { return "return #{shown_expr(prog, x, e)}" }
+            }
+        }
+        checker.IrStmtNode.Assign(_) => { return "assign" }
+        checker.IrStmtNode.IfLet(s) => { return "if let #{shown_inner(prog, body, s.then, indent)}#{shown_else(prog, body, s.other, indent)}" }
+        checker.IrStmtNode.LetElse(s) => { return "let else#{shown_arms(prog, body, s.blocks, indent)}" }
+        checker.IrStmtNode.Match(s) => { return "match#{shown_arms(prog, body, s.arms, indent)}" }
+    }
+}
+
+fn shown_arms(prog: checker.CheckedProgram, body: checker.IrBody, arms: checker.BlockId[], indent: text) -> text {
+    let mut out: text = ""
+    for a in arms { out = "#{out} #{shown_inner(prog, body, a, indent)}" }
+    return out
+}
+
+fn expect_body(prog: checker.CheckedProgram, name: text, module: text, want: text) {
+    let body = body_of(prog, name, module) else {
+        assert false, "no body of '#{name}' in '#{module}'"
+        return
+    }
+    let got: text = shown_block(prog, body, body.root, "")
+    assert got.eq(want), "#{module}.#{name}: got\n#{got}\nwant\n#{want}"
+}
+
+test "typed IR: a variable of a body has its own number" {
+    let main: text = """
+        fn shadow(n: i64) -> i64 {
+            let mut out: i64 = n
+            if n > 0 {
+                let n: i64 = out + 1
+                out = n * 10
+                if n > 5 {
+                    let n: i64 = 100
+                    return n + out
+                }
+                out = out + n
+            }
+            return out + n
+        }
+
+        """
+    let prog = check_app(main, new []) else { return }
+    expect_body(prog, "shadow", "", """
+        3 let local0 out = param0:i64
+        4 if (> param0:i64 0:i64):bool {
+          5 let local1 n = (+ local0:i64 1:i64):i64
+          6 assign
+          7 if (> local1:i64 5:i64):bool {
+            8 let local2 n = 100:i64
+            9 return (+ local2:i64 local0:i64):i64
+          }
+          11 assign
+        }
+        13 return (+ local0:i64 param0:i64):i64
+
+        """)
+}
+
+test "typed IR: nested loops and branches, and each way out of them" {
+    let main: text = """
+        fn walk(rows: i64[], stop: i64) -> i64 {
+            let mut sum: i64 = 0
+            for i, row in rows {
+                if row < 0 { continue }
+                for k in 0..<row {
+                    if k == 3 { break } else if k % 2 == 1 { continue }
+                    let mut left: i64 = k
+                    while true {
+                        if left == stop { return sum }
+                        if left <= 0 { break }
+                        left = left - 1
+                    }
+                    sum = sum + 1
+                }
+                if i == 4 { break }
+            }
+            return -sum
+        }
+
+        """
+    let prog = check_app(main, new []) else { return }
+    expect_body(prog, "walk", "", """
+        3 let local0 sum = 0:i64
+        4 for local1 i, local2 row in param0:i64[] {
+          5 if (Kind.Lt local2:i64 0:i64):bool {
+            5 continue
+          }
+          6 for local3 k in 0:i64 ..< local2:i64 {
+            7 if (== local3:i64 3:i64):bool {
+              7 break
+            } else if (== (Kind.Percent local3:i64 2:i64):i64 1:i64):bool {
+              7 continue
+            }
+            8 let local4 left = local3:i64
+            9 while true:bool {
+              10 if (== local4:i64 param1:i64):bool {
+                10 return local0:i64
+              }
+              11 if (Kind.Le local4:i64 0:i64):bool {
+                11 break
+              }
+              12 assign
+            }
+            14 assign
+          }
+          16 if (== local1:i64 4:i64):bool {
+            16 break
+          }
+        }
+        18 return (neg local0:i64):i64
+
+        """)
+}
+
+test "typed IR: the statements whose patterns are in the syntax tree have their blocks" {
+    let main: text = """
+        enum E { None, Num(i64), Many(i64[]) }
+        struct Log { n: i64 }
+        fn Log.#add(n: i64) { self->n = self->n + n }
+        fn half(n: i64) -> i64 or none {
+            if n % 2 == 1 { return none }
+            return n / 2
+        }
+        fn E.sum(#log: mut Log*) -> i64 or none {
+            log->#add(1)
+            match *self {
+                E.None => { return none }
+                E.Num(n) => { return half(n) or (half(n + 1)) }
+                E.Many(ns) => {
+                    let mut s: i64 = 0
+                    for _, n* in ns { s = s + *n }
+                    for _ in 1..=2 { s = s + 1 }
+                    if let v = half(s) { return v } else if s > 9 { return s } else { return 'a'.to_i64() }
+                }
+            }
+        }
+        fn first(e: E) -> i64 {
+            let E.Num(n) = e else {
+                E.Many(_) => { return 1 }
+                _ => { return 2 }
+            }
+            let m = half(n) else { return n }
+            let _ = m
+            return m
+        }
+        fn quiet() { return }
+
+        """
+    let prog = check_app(main, new []) else { return }
+    expect_body(prog, "half", "", """
+        6 if (== (Kind.Percent param0:i64 2:i64):i64 1:i64):bool {
+          6 return none
+        }
+        7 return (Kind.Slash param0:i64 2:i64):i64
+
+        """)
+    expect_body(prog, "sum", "", """
+        10 call tree:nothing
+        11 match {
+          12 return none
+        } {
+          13 return (or tree:i64 or none else [tree:i64 or none]:i64 or none):i64 or none
+        } {
+          15 let local2 s = 0:i64
+          16 for _, local3 n in local1:i64[] {
+            16 assign
+          }
+          17 for _ in 1:i64 ..= 2:i64 {
+            17 assign
+          }
+          18 if let {
+            18 return local4:i64
+          } else if (> local2:i64 9:i64):bool {
+            18 return local2:i64
+          } else {
+            18 return tree:i64
+          }
+        }
+
+        """)
+    expect_body(prog, "first", "", """
+        23 let else {
+          24 return 1:i64
+        } {
+          25 return 2:i64
+        }
+        27 let else {
+          27 return local0:i64
+        }
+        28 let _ = local1:i64
+        29 return local1:i64
+
+        """)
+    expect_body(prog, "quiet", "", """
+        31 return
+
+        """)
+}
+
+test "typed IR: the body of an anonymous function is apart from the one around it" {
+    let main: text = """
+        fnshape F(n: i64) -> i64
+        fn ap(f: F, n: i64) -> i64 { return f(n) }
+        fn two(n: i64) -> i64 {
+            let a: i64 = ap(fn(k: i64) -> i64 {
+                let a: i64 = k + 1
+                return a
+            }, n) + ap(fn(n: i64) -> i64 { return n }, n)
+            return a
+        }
+
+        """
+    let prog = check_app(main, new []) else { return }
+    expect_body(prog, "two", "", """
+        5 let local0 a = (+ tree:i64 tree:i64):i64
+        9 return local0:i64
+
+        """)
+    let outer = body_of(prog, "two", "") else { return }
+    assert outer.anon_fns.len() == 2
+    let mut inner: text = ""
+    for f in outer.anon_fns { inner = "#{inner}#{shown_block(prog, *f.body, f.body->root, "")}--\n" }
+    let want: text = """
+        6 let local0 a = (+ param0:i64 1:i64):i64
+        7 return local0:i64
+        --
+        8 return param0:i64
+        --
+
+        """
+    assert inner.eq(want), "got\n#{inner}\nwant\n#{want}"
+}
+
+test "typed IR: a body of each instance of a module has the types of that instance" {
+    let g = mod_src("g", "param T\nfn size(xs: T[]) -> i64\n", "impl fn size(xs: T[]) -> i64 {\n    let ys: T[] = xs\n    if ys.len() > 0 { return 1 }\n    return 0\n}\n")
+    let prog = check_app("use g(T = i64) as a\nuse g(T = text) as b\n", new [g]) else { return }
+    let mut seen: text = ""
+    for m in prog.modules.list {
+        let body = body_of(prog, "size", m.name) else {
+            assert false, "no body in '#{m.name}'"
+            return
+        }
+        seen = "#{seen}#{shown_block(prog, body, body.root, "")}"
+    }
+    let want: text = """
+        2 let local0 ys = param0:i64[]
+        3 if (> tree:i64 0:i64):bool {
+          3 return 1:i64
+        }
+        4 return 0:i64
+        2 let local0 ys = param0:text[]
+        3 if (> tree:i64 0:i64):bool {
+          3 return 1:i64
+        }
+        4 return 0:i64
+
+        """
+    assert seen.eq(want), "got\n#{seen}\nwant\n#{want}"
 }

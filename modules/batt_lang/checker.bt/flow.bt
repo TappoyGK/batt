@@ -1040,7 +1040,7 @@ fn Checker.#an_pop_loop() -> ALoop
 
 // A loop runs its body zero or more times: iterate until the state at the loop head
 // stops growing, then leave with the head (zero iterations) joined with every 'break'.
-fn Checker.#an_loop(stmt: ast.Stmt) {
+fn Checker.#an_loop(stmt: ast.Stmt*) {
     let mut head: AState = self->an_snapshot()
     let mut exit: AState = head
     let mut iter: i64 = 0
@@ -1105,7 +1105,9 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
     let saved_eff_params: mut EffParamInfo[] = self->eff_params
     let saved_eff_cnt: i64 = self->eff_cnt
     let saved_loop_depth: i64 = self->loop_depth
+    let saved_rec: mut Recorder* = self->rec
 
+    self->rec = make_recorder(false, new [])
     self->vars = new [dummy_var(); 32]
     self->var_cnt = 0
     self->scope_level = 0
@@ -1160,8 +1162,8 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
     }
 
     self->an_on = true
-    for st in stmts {
-        self->#check_stmt(st)
+    for st* in stmts {
+        let _ = self->#check_stmt(st)
         if self->has_err {
             break
         }
@@ -1175,6 +1177,7 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
     self->eff_params = saved_eff_params
     self->eff_cnt = saved_eff_cnt
     self->loop_depth = saved_loop_depth
+    self->rec = saved_rec
 
     if !self->has_err {
         self->#an_report(names, poss, is_value, self_name, self_pos)

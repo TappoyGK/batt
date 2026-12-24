@@ -466,8 +466,10 @@ fn Parser.#parse_operand() -> ast.Expr* {
         let sig: ast.Signature = self->#parse_signature()
         let body: ast.Block* = self->#parse_block()
         self->no_struct_lit = prev
+        self->anon_fn_cnt = self->anon_fn_cnt + 1
         return new ast.Expr.AnonFn(ast.AnonFnExpr {
             pos: tok.pos,
+            number: self->anon_fn_cnt,
             is_arena: is_arena,
             sig: sig,
             body: body,

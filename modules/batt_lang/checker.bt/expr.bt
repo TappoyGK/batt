@@ -25,16 +25,16 @@ fn expr_res_wd(typ: Type, is_mut: bool, depth: i64, write_depth: i64) -> ExprRes
     return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: write_depth, is_opt: false, av: no_av(), ir: no_expr() }
 }
 
-// Records an expression of the condition being checked, and returns its index.
+// Records an expression of the condition or the body being checked.
 fn Checker.#add_ir(pos: diag.Pos, typ: Type, is_opt: bool, node: IrNode) -> ExprId {
-    if !self->ir_on { return no_expr() }
-    self->ir_exprs->#push(IrExpr { pos: pos, typ: typ, is_opt: is_opt, node: node })
-    return ExprId { index: self->ir_exprs->len() - 1 }
+    if !self->rec->on { return no_expr() }
+    self->rec->exprs->#push(IrExpr { pos: pos, typ: typ, is_opt: is_opt, node: node })
+    return ExprId { index: self->rec->exprs->len() - 1 }
 }
 
 // The result r of an expression, recorded as 'node'.
 fn Checker.#noted(pos: diag.Pos, r: ExprRes, node: IrNode) -> ExprRes {
-    if !self->ir_on { return r }
+    if !self->rec->on { return r }
     let mut out: ExprRes = r
     out.ir = self->#add_ir(pos, r.typ, r.is_opt, node)
     return out
@@ -42,7 +42,7 @@ fn Checker.#noted(pos: diag.Pos, r: ExprRes, node: IrNode) -> ExprRes {
 
 // The same for a place. What is read from one that is not mutable is read-only.
 fn Checker.#noted_place(pos: diag.Pos, r: ExprRes, node: IrNode) -> ExprRes {
-    if !self->ir_on { return r }
+    if !self->rec->on { return r }
     let mut out: ExprRes = r
     let mut t: Type = r.typ
     if !r.is_mut && t.is_ref() { t = t.read_only() }
@@ -71,12 +71,12 @@ impl fn slice_op_named(name: text) -> SliceOp or none {
     return none
 }
 
-// The same, for the variable self->var_at(vi). Those of a condition are parameters.
+// The same, for the variable self->var_at(vi)
 fn Checker.#add_ir_var(pos: diag.Pos, vi: VarId) -> ExprId
     requires vi.index >= 0 && vi.index < self->var_cnt
 {
-    if !self->ir_on { return no_expr() }
-    return self->#add_ir(pos, self->var_at(vi)->typ, false, IrNode.Param(self->ir_params[vi.index]))
+    if !self->rec->on { return no_expr() }
+    return self->#add_ir(pos, self->var_at(vi)->typ, false, self->rec->var_node(vi, self->var_at(vi)))
 }
 
 // Whether expr is a place that is read through instead of copied: an arena-backed
@@ -121,6 +121,13 @@ fn Checker.#check_expr_or_arena_place(expr: ast.Expr*, is_arena: bool) -> ExprRe
 
 fn Checker.#check_arena_place(expr: ast.Expr*) -> ExprRes {
     if self->has_chain_res { return self->#take_chain_res() }
+    if self->rec->on && self->rec->is_body {
+        if let ast.Expr.Ident(_) = *expr { return self->#check_place_node(expr) }
+        self->rec->on = false
+        let r: ExprRes = self->#check_arena_place(expr)
+        self->rec->on = true
+        return self->#as_tree(expr, Expected.Any, r)
+    }
     self->#check_chain(expr)
     if self->has_err { return empty_expr_res() }
     return self->#check_place_node(expr)
@@ -131,6 +138,17 @@ fn Checker.#check_arena_place(expr: ast.Expr*) -> ExprRes {
 // instead of going down again.
 fn Checker.#check_chain(expr: ast.Expr*) {
     let mut n: i64 = ast.chain_len(expr)
+    // The outermost part of a function body that has no form in the IR takes all that
+    // is inside of it.
+    let mut tree_at: i64 = -1
+    if self->rec->on && self->rec->is_body {
+        let mut i: i64 = 1
+        while tree_at < 0 && i <= n {
+            if !self->in_ir(ast.chain_at(expr, i)) { tree_at = i }
+            i = i + 1
+        }
+        if tree_at > 0 { self->rec->on = false }
+    }
     while n > 0 {
         let e: ast.Expr* = ast.chain_at(expr, n)
         if !takes_value(ast.chain_at(expr, n - 1)) && self->is_place_expr(e) {
@@ -141,6 +159,11 @@ fn Checker.#check_chain(expr: ast.Expr*) {
             self->chain_res = r
         }
         if self->has_err { return }
+        if n == tree_at {
+            self->rec->on = true
+            let r: ExprRes = self->#as_tree(e, Expected.Any, self->chain_res)
+            self->chain_res = r
+        }
         self->has_chain_res = true
         n = n - 1
     }
@@ -314,6 +337,12 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, exp: Expected) -> ExprRes {
 
 fn Checker.#check_expr_expected_opt(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> ExprRes {
     if self->has_chain_res { return self->#take_chain_res() }
+    if self->rec->on && self->rec->is_body && !self->in_ir(expr) {
+        self->rec->on = false
+        let r: ExprRes = self->#check_expr_expected_opt(expr, exp, allow_opt)
+        self->rec->on = true
+        return self->#as_tree(expr, exp, r)
+    }
     self->#check_chain(expr)
     if self->has_err { return empty_expr_res() }
     return self->#check_expr_node(expr, exp, allow_opt)
@@ -417,7 +446,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
         }
         ast.Expr.Byte(e) => {
             let r: ExprRes = expr_res(value_type(self->u8_id), false, 0)
-            if !self->ir_on { return r }
+            if !self->rec->on { return r }
             return self->#noted(e.pos, r, IrNode.Int(e.value.to_text()))
         }
         ast.Expr.Bool(e) => {
@@ -435,7 +464,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
             if e.is_bytes {
                 r.typ = slice_type(self->u8_id, false)
             }
-            if !self->ir_on { return r }
+            if !self->rec->on { return r }
             return self->#noted(e.pos, r, IrNode.Embed(self->find_embed(e.path) or -1))
         }
         ast.Expr.Interp(e) => {
@@ -524,7 +553,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                 i = i - 1
                 res = self->#or_result(parts[i].pos, lefts[i], res)
             }
-            if self->has_err || !self->ir_on { return res }
+            if self->has_err || !self->rec->on { return res }
             let ids: mut ExprId[] = new [; lefts.len()]
             for l in lefts { ids.#push(l.ir) }
             return self->#noted(e.pos, res, IrNode.OrElse(IrOrElse { lefts: ids, fallback: fallback }))
@@ -807,7 +836,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
             let mut has_mut_f: bool = false
             let mut min_wd: i64 = self->arena_depth
             let mut inits: mut IrFieldInit[] = new []
-            if self->ir_on { inits = new [; e.fields.len()] }
+            if self->rec->on { inits = new [; e.fields.len()] }
             for fi in e.fields {
                 let fidx = find_field(nt, fi.name) else {
                     self->#fail(fi.pos, "struct '#{nt.name}' has no field '#{fi.name}'")
@@ -825,7 +854,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                     self->#fail(fi.pos, "field '#{fi.name}' type mismatch: got #{type_str(self->types, vr.typ)}, want #{type_str(self->types, ft)}")
                     return empty_expr_res()
                 }
-                if self->ir_on { inits.#push(IrFieldInit { field: fidx, value: vr.ir }) }
+                if self->rec->on { inits.#push(IrFieldInit { field: fidx, value: vr.ir }) }
                 if type_contains_arena_ref(self->types, ft) && vr.depth > max_d {
                     max_d = vr.depth
                 }
@@ -893,6 +922,8 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
     let saved_has_method_self: bool = self->has_method_self
     let saved_in_anon_fn: bool = self->in_anon_fn
     let saved_anon_sig: ResolvedSig = self->anon_sig
+    let outer: mut Recorder* = self->rec
+    self->rec = make_recorder(true, param_places(af.sig))
 
     self->vars = new [dummy_var(); 32]
     self->var_cnt = 0
@@ -944,8 +975,10 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
         }
     }
     if !self->has_err {
-        self->#check_block(af.body)
+        let root: BlockId = self->#check_block(af.body)
+        outer->anon_fns->#push(IrAnonFn { number: af.number, body: new self->rec->body(root) })
     }
+    self->rec = outer
     if !self->has_err && rsig.has_return && !ends_with_terminating(af.body->stmts) {
         self->#fail(af.pos, "missing return statement in anonymous function")
     }
@@ -1252,7 +1285,7 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: FuncId) -
         self->#mark_eff_used(arg.expr)
     }
     let mut args: mut ExprId[] = new []
-    if self->ir_on { args = new [; call.pure_args.len()] }
+    if self->rec->on { args = new [; call.pure_args.len()] }
     for j, arg in call.pure_args {
         let pt: Type = sig.pure_params[j]
         let needs_hash: bool = sig.pure_hash[j]
@@ -1281,7 +1314,7 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: FuncId) -
                 self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types, pr.typ)}, want #{type_str(self->types, pt)}")
                 return new []
             }
-            if self->ir_on { args.#push(pr.ir) }
+            if self->rec->on { args.#push(pr.ir) }
             continue
         }
         let r: ExprRes = self->#check_expr_expected(arg.expr, Expected.Of(pt))
@@ -1303,7 +1336,7 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: FuncId) -
             self->#fail(arg.pos, "cannot pass outer mutable argument containing references into a call inside an 'arena fn'")
             return new []
         }
-        if self->ir_on { args.#push(r.ir) }
+        if self->rec->on { args.#push(r.ir) }
     }
     return args
 }

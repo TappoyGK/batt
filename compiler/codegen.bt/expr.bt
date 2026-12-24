@@ -936,6 +936,14 @@ fn Emitter.#emit_fnval_ref(fid: checker.FuncId) -> text
     return sym
 }
 
+// The anonymous function 'number', which is right in the body 'outer'
+fn find_anon_body(outer: checker.IrBody, number: i64) -> checker.IrBody* or none {
+    for f in outer.anon_fns {
+        if f.number == number { return f.body }
+    }
+    return none
+}
+
 fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     let rsig: checker.ResolvedSig = self->resolve_sig_types(af.sig)
     let seq: i64 = self->anon_fn_seq
@@ -944,6 +952,12 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
 
     if rsig.can_be_none {
         let _ = self->#register_opt_helper(rsig.return_type)
+    }
+
+    let outer: checker.IrBody = self->body
+    let body = find_anon_body(outer, af.number) else {
+        self->#fail_ir(af.pos, "no body for the anonymous function")
+        return eexpr("", checker.Type.Void)
     }
 
     let saved_vars: mut ScopeVar[] = self->vars
@@ -974,16 +988,17 @@ fn Emitter.#emit_anon_fn(af: ast.AnonFnExpr) -> EmittedExpr {
     let body_b: mut sb.StrBuf* = sb.with_cap(256)
     self->#emit_param_refinements(#body_b, af.sig, rsig, false, "    ")
     self->emit_arena_enter(#body_b, "    ")
-    for st in af.body->stmts {
-        self->#emit_stmt(#body_b, st, "    ")
-    }
-    if !rsig.has_return && !stmts_end_with_return_or_continue(af.body->stmts) {
+    self->#start_body(*body, af.pos)
+    if self->has_err { return eexpr("", checker.Type.Void) }
+    self->#emit_stmts(#body_b, body->root, "    ")
+    if !rsig.has_return && !body_leaves_block(*body, body->root) {
         self->emit_arena_leave(#body_b, "    ")
     }
     let body_str: text = body_b->to_text()
     let own_names: text[] = self->contract_names
     let names_unused: bool = self->names_unused_param()
 
+    self->body = outer
     self->vars = saved_vars
     self->var_cnt = saved_var_cnt
     self->contract_names = saved_contract_names

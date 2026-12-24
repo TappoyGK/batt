@@ -11,7 +11,10 @@ use util.text_hash_map(V = FuncId) as func_by_name
 struct TypeId { index: i64 } // in types
 struct FuncId { index: i64 } // in funcs
 struct ModuleId { index: i64 } // in modules; no_module() for the main file
-struct ExprId { index: i64 } // in the IrBody that uses it
+struct ExprId { index: i64 } // in the IrExprs of the condition or the body that uses it
+struct StmtId { index: i64 } // in the IrBody that uses it, as the next two
+struct BlockId { index: i64 }
+struct LocalId { index: i64 } // a variable that the body declares; no_local() for '_'
 struct ParamId { index: i64 } // the place of a parameter in the declaration, see IrNode.Param
 struct VarId { index: i64 } // a variable in scope, by its place among them
 
@@ -122,8 +125,8 @@ struct NamedType {
 }
 
 // The typed IR: what the checker made of an expression. The names in it are settled, so
-// nothing has to be looked up again. An expression is known by its ExprId in the
-// IrBody, and uses only ones that come before it. no_expr() stands for one that
+// nothing has to be looked up again. An expression is known by its ExprId in its
+// IrExprs, and uses only ones that come before it. no_expr() stands for one that
 // the checker failed to record.
 struct IrExpr {
     pos: diag.Pos,
@@ -134,10 +137,16 @@ struct IrExpr {
 
 enum IrNode {
     SelfValue, // 'self' in a 'where': the value that it is about
-    Receiver, // 'self' in the contract of a method
+    Receiver, // 'self' in a method and its contract
+    // An expression of a function body that has no form here yet: a call, what builds or
+    // reads a struct, a slice or memory, and what is inside of them. It is written from
+    // the syntax tree.
+    Tree(IrTree),
+
     // A parameter by its place in the declaration, from 0. The effect parameters come
     // first, and one named '_' has a place too, so it is the same in the definition.
     Param(ParamId),
+    Local(LocalId),
     Result, // the value that the function returns there
     FuncValue(FuncId), // a function that is not called
 
@@ -166,6 +175,11 @@ enum IrNode {
     Builtin(IrBuiltin),
     SliceOp(IrSliceCall),
     Inspect(IrInspect),
+}
+
+struct IrTree {
+    expr: ast.Expr*,
+    expected: Expected,
 }
 
 struct IrVariant {
@@ -262,14 +276,137 @@ struct IrInspect {
     arrow: bool,
 }
 
-struct IrBody {
-    exprs: IrExpr[],
+struct IrCond {
+    exprs: IrExprs,
     root: ExprId,
 }
 
 // What the checker made of a condition
 enum Condition {
     None, // there is no condition
+    Typed(IrCond),
+}
+
+// The body of a function. A block has its statements in order. A statement uses only
+// blocks whose statements all come before it, so there is no way around in a circle.
+struct IrBody {
+    exprs: IrExprs,
+    stmts: IrStmt[],
+    blocks: IrBlock[],
+    locals: IrLocal[],
+    anon_fns: IrAnonFn[], // the anonymous functions right in this body
+    root: BlockId,
+}
+
+struct IrBlock { stmts: StmtId[] }
+
+struct IrLocal {
+    name: text,
+    typ: Type,
+}
+
+struct IrAnonFn {
+    number: i64, // of the ast.AnonFnExpr
+    body: IrBody*,
+}
+
+struct IrStmt {
+    pos: diag.Pos,
+    node: IrStmtNode,
+}
+
+enum IrStmtNode {
+    Let(IrLet),
+    Call(ExprId), // of no value
+    Assert(IrAssert),
+    If(IrIf),
+    While(IrWhile),
+    Range(IrRange),
+    Each(IrEach),
+    Break, // out of the nearest loop
+    Continue, // with the nearest loop
+    Return(IrReturn),
+
+    // What these four look at or write to, and their patterns, are still in the syntax
+    // tree. The blocks are here.
+    Assign(ast.AssignStmt*),
+    IfLet(IrIfLet),
+    LetElse(IrLetElse),
+    Match(IrMatch),
+}
+
+struct IrLet {
+    local: LocalId,
+    typ: Type, // of the variable, or what '_' is written with
+    value: ExprId,
+}
+
+struct IrAssert {
+    cond: ExprId,
+    message: IrBound,
+}
+
+struct IrIf {
+    cond: ExprId,
+    then: BlockId,
+    other: IrElse,
+}
+
+enum IrElse {
+    None,
+    If(StmtId), // 'else if': an If or an IfLet that is in no block
+    Block(BlockId),
+}
+
+// The condition is looked at before each round.
+struct IrWhile {
+    cond: ExprId,
+    body: BlockId,
+}
+
+// 'for i in low..<high', or 'low..=high' when inclusive
+struct IrRange {
+    local: LocalId,
+    low: ExprId,
+    high: ExprId,
+    is_inclusive: bool,
+    body: BlockId,
+}
+
+// 'for index, item in x' for a slice or a text
+struct IrEach {
+    index: LocalId,
+    item: LocalId,
+    by_ptr: bool, // the item is a pointer to the one in x
+    x: ExprId,
+    body: BlockId,
+}
+
+enum IrReturn {
+    Nothing, // the function returns no value
+    None,
+    Value(ExprId),
+}
+
+struct IrIfLet {
+    stmt: ast.IfLetStmt*,
+    then: BlockId,
+    other: IrElse,
+}
+
+struct IrLetElse {
+    stmt: ast.LetElseStmt*,
+    blocks: BlockId[], // of 'else', or one for each arm of it
+}
+
+struct IrMatch {
+    stmt: ast.MatchStmt*,
+    arms: BlockId[], // one for each arm, in the same order
+}
+
+// What the checker made of the body of a function
+enum FuncBody {
+    None, // it was not checked
     Typed(IrBody),
 }
 
@@ -344,6 +481,7 @@ struct TestInfo {
 struct Types { list: NamedType[] }
 struct Funcs { list: FuncInfo[] }
 struct Modules { list: ModuleInfo[] }
+struct IrExprs { list: IrExpr[] }
 
 struct CheckedProgram {
     platform_file: ast.PlatformFile,
@@ -351,6 +489,7 @@ struct CheckedProgram {
     source_file: ast.SourceFile,
     types: Types,
     predicates: Condition[], // of the refined types; same index as types
+    bodies: FuncBody[], // same index as funcs
     platform_type_ids: TypeId[],
     main_type_ids: TypeId[],
     platform_type_names: type_by_name.TextHashMap*,
@@ -378,26 +517,32 @@ fn text_id() -> TypeId
 fn no_func() -> FuncId
 fn no_module() -> ModuleId
 fn no_expr() -> ExprId
+fn no_local() -> LocalId
 fn TypeId.eq(o: TypeId) -> bool
 fn FuncId.eq(o: FuncId) -> bool
 fn ModuleId.eq(o: ModuleId) -> bool
 fn TypeId.is_none() -> bool
 fn FuncId.is_none() -> bool
 fn ModuleId.is_none() -> bool
+fn LocalId.is_none() -> bool
 fn Types.len() -> i64
 fn Funcs.len() -> i64
 fn Modules.len() -> i64
 fn Types.has(id: TypeId) -> bool
 fn Funcs.has(id: FuncId) -> bool
 fn Modules.has(id: ModuleId) -> bool
-fn IrBody.has(id: ExprId) -> bool
+fn IrExprs.len() -> i64
+fn IrExprs.has(id: ExprId) -> bool
+fn IrBody.has_stmt(id: StmtId) -> bool
+fn IrBody.has_block(id: BlockId) -> bool
+fn IrBody.has_local(id: LocalId) -> bool
 fn Types.at(id: TypeId) -> NamedType*
     requires self->has(id)
 fn Funcs.at(id: FuncId) -> FuncInfo*
     requires self->has(id)
 fn Modules.at(id: ModuleId) -> ModuleInfo*
     requires self->has(id)
-fn IrBody.at(id: ExprId) -> IrExpr*
+fn IrExprs.at(id: ExprId) -> IrExpr*
     requires self->has(id)
 fn value_type(id: TypeId) -> Type
     requires !id.is_none()
@@ -421,6 +566,14 @@ fn Type.eq(o: Type) -> bool
 fn Expected.or_else(t: Type) -> Type
 fn Expected.pointee() -> Ref or none
 fn Expected.slice_of() -> Ref or none
+fn IrBody.stmt(id: StmtId) -> IrStmt*
+    requires self->has_stmt(id)
+fn IrBody.block(id: BlockId) -> StmtId[]
+    requires self->has_block(id)
+fn IrBody.local(id: LocalId) -> IrLocal*
+    requires self->has_local(id)
+fn CheckedProgram.body(id: FuncId) -> FuncBody*
+    requires self->funcs.has(id)
 fn CheckedProgram.predicate(id: TypeId) -> Condition
     requires self->types.has(id)
 fn CheckedProgram.names(id: ModuleId) -> ModuleNames*

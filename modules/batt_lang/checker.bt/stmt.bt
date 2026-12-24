@@ -128,6 +128,7 @@ fn Checker.#check_func_body(fid: FuncId)
         self->cur_method_self = Type.Void
     }
 
+    self->rec = make_recorder(true, param_places(fi.decl.sig))
     self->var_cnt = 0
     self->scope_level = 0
     self->eff_cnt = 0
@@ -170,15 +171,15 @@ fn Checker.#check_func_body(fid: FuncId)
     }
 
     let stmts: ast.Stmt[] = fi.decl.body->stmts
-    for st in stmts {
-        self->#check_stmt(st)
-        if self->has_err {
-            self->var_cnt = 0
-            self->scope_level = 0
-            self->eff_cnt = 0
-            return
-        }
+    let root: BlockId = self->#check_stmts(stmts)
+    if self->has_err {
+        self->var_cnt = 0
+        self->scope_level = 0
+        self->eff_cnt = 0
+        return
     }
+    self->#set_body(fid, FuncBody.Typed(self->rec->body(root)))
+    self->rec = make_recorder(false, new [])
 
     // Verify all named effect parameters were used
     for ei in 0..<self->eff_cnt {
@@ -210,16 +211,43 @@ fn Checker.#check_func_body(fid: FuncId)
     self->has_method_self = false
 }
 
-fn Checker.#check_block(b: ast.Block*) {
+fn Checker.#check_block(b: ast.Block*) -> BlockId {
     self->#push_scope()
-    for st in b->stmts {
-        self->#check_stmt(st)
-        if self->has_err {
-            self->#pop_scope()
-            return
-        }
-    }
+    let block: BlockId = self->#check_stmts(b->stmts)
     self->#pop_scope()
+    return block
+}
+
+// The statements of a block, in the scope that is open
+fn Checker.#check_stmts(stmts: ast.Stmt[]) -> BlockId {
+    let mut ids: mut StmtId[] = new []
+    if self->rec->is_body { ids = new [; stmts.len()] }
+    for st* in stmts {
+        let id: StmtId = self->#check_stmt(st)
+        if self->has_err { return no_block() }
+        if self->rec->is_body { ids.#push(id) }
+    }
+    return self->rec->#add_block(ids)
+}
+
+fn Checker.#check_else(branch: ast.ElseBranch) -> IrElse {
+    let was_on: bool = self->rec->on
+    self->rec->on = self->rec->is_body
+    let mut other: IrElse = IrElse.None
+    match branch {
+        ast.ElseBranch.None => {}
+        ast.ElseBranch.ElseIf(ei) => {
+            self->#check_if_stmt(*ei)
+            other = IrElse.If(self->rec->last_stmt())
+        }
+        ast.ElseBranch.ElseIfLet(eil) => {
+            self->#check_if_let_stmt(eil)
+            other = IrElse.If(self->rec->last_stmt())
+        }
+        ast.ElseBranch.ElseBlock(eb) => { other = IrElse.Block(self->#check_block(eb)) }
+    }
+    self->rec->on = was_on
+    return other
 }
 
 fn Checker.#check_if_stmt(s: ast.IfStmt) {
@@ -234,31 +262,23 @@ fn Checker.#check_if_stmt(s: ast.IfStmt) {
     if self->an_on {
         an_pre = self->an_snapshot()
     }
-    self->#check_block(s.then_block)
+    let then: BlockId = self->#check_block(s.then_block)
     if self->has_err { return }
     let mut an_then: AState = unreachable_state()
     if self->an_on {
         an_then = self->an_snapshot()
         self->#an_restore(an_pre)
     }
-    match s.else_branch {
-        ast.ElseBranch.None => {}
-        ast.ElseBranch.ElseIf(ei) => {
-            self->#check_if_stmt(*ei)
-        }
-        ast.ElseBranch.ElseIfLet(eil) => {
-            self->#check_if_let_stmt(*eil)
-        }
-        ast.ElseBranch.ElseBlock(eb) => {
-            self->#check_block(eb)
-        }
-    }
+    let other: IrElse = self->#check_else(s.else_branch)
     if self->an_on && !self->has_err {
         self->#an_restore(an_join(an_then, self->an_snapshot()))
     }
+    self->rec->#add_stmt(s.pos, IrStmtNode.If(IrIf { cond: cond.ir, then: then, other: other }))
 }
 
-fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
+fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
+    let s: ast.IfLetStmt = *stmt
+    self->rec->on = false // but for the blocks
     if s.is_opt {
         let target: ExprRes = self->#check_expr_expected_opt(s.value, Expected.Any, true)
         if self->has_err { return }
@@ -300,12 +320,10 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
                 return
             }
         }
-        for st in s.then_block->stmts {
-            self->#check_stmt(st)
-            if self->has_err {
-                self->#pop_scope()
-                return
-            }
+        let then: BlockId = self->#check_stmts(s.then_block->stmts)
+        if self->has_err {
+            self->#pop_scope()
+            return
         }
         self->#pop_scope()
         let mut an_then: AState = unreachable_state()
@@ -313,21 +331,11 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
             an_then = self->an_snapshot()
             self->#an_restore(an_pre)
         }
-        match s.else_branch {
-            ast.ElseBranch.None => {}
-            ast.ElseBranch.ElseIf(ei) => {
-                self->#check_if_stmt(*ei)
-            }
-            ast.ElseBranch.ElseIfLet(eil) => {
-                self->#check_if_let_stmt(*eil)
-            }
-            ast.ElseBranch.ElseBlock(eb) => {
-                self->#check_block(eb)
-            }
-        }
+        let other: IrElse = self->#check_else(s.else_branch)
         if self->an_on && !self->has_err {
             self->#an_restore(an_join(an_then, self->an_snapshot()))
         }
+        self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { stmt: stmt, then: then, other: other }))
         return
     }
     let target_is_arena: bool = self->is_place_expr(s.value)
@@ -440,12 +448,10 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
             return
         }
     }
-    for st in s.then_block->stmts {
-        self->#check_stmt(st)
-        if self->has_err {
-            self->#pop_scope()
-            return
-        }
+    let then: BlockId = self->#check_stmts(s.then_block->stmts)
+    if self->has_err {
+        self->#pop_scope()
+        return
     }
     self->#pop_scope()
     let mut an_then_e: AState = unreachable_state()
@@ -453,21 +459,11 @@ fn Checker.#check_if_let_stmt(s: ast.IfLetStmt) {
         an_then_e = self->an_snapshot()
         self->#an_restore(an_pre_e)
     }
-    match s.else_branch {
-        ast.ElseBranch.None => {}
-        ast.ElseBranch.ElseIf(ei) => {
-            self->#check_if_stmt(*ei)
-        }
-        ast.ElseBranch.ElseIfLet(eil) => {
-            self->#check_if_let_stmt(*eil)
-        }
-        ast.ElseBranch.ElseBlock(eb) => {
-            self->#check_block(eb)
-        }
-    }
+    let other: IrElse = self->#check_else(s.else_branch)
     if self->an_on && !self->has_err {
         self->#an_restore(an_join(an_then_e, self->an_snapshot()))
     }
+    self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { stmt: stmt, then: then, other: other }))
 }
 
 // The field 'sel' of the assignment target 'base'.
@@ -609,7 +605,10 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
     }
 }
 
-fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
+fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
+    let s: ast.LetElseStmt = *stmt
+    self->rec->on = false // but for the blocks
+    let blocks: mut BlockId[] = new [; s.else_arms.len() + 1]
     if s.is_opt {
         if s.pattern.bind_name.eq("_") && s.opt_is_mut {
             self->#fail(s.pos, "cannot use 'mut' with blank identifier '_'")
@@ -646,7 +645,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                 return
             }
         } else {
-            self->#check_block(s.else_block)
+            blocks.#push(self->#check_block(s.else_block))
             if self->has_err { return }
             if !ends_with_diverging(s.else_block->stmts) {
                 self->#fail(s.else_block->pos, "let ... else block must diverge (return, break, or continue)")
@@ -674,6 +673,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
             })
             self->#an_bind(s.pattern.bind_name, self->#an_eval(s.value))
         }
+        self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { stmt: stmt, blocks: blocks }))
         return
     }
     let target_is_arena: bool = self->is_place_expr(s.value)
@@ -777,7 +777,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                     return
                 }
                 has_wildcard = true
-                self->#check_block(arm.body)
+                blocks.#push(self->#check_block(arm.body))
                 if self->has_err { return }
                 if !ends_with_diverging(arm.body->stmts) {
                     self->#fail(arm.pos, "let ... else arm must diverge (return, break, or continue)")
@@ -890,16 +890,14 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
                     self->#fail(ep0.pos, "cannot use pointer binding '*' with wildcard '_'")
                     return
                 }
-                for st in arm.body->stmts {
-                    self->#check_stmt(st)
-                    if self->has_err {
-                        self->#pop_scope()
-                        return
-                    }
+                blocks.#push(self->#check_stmts(arm.body->stmts))
+                if self->has_err {
+                    self->#pop_scope()
+                    return
                 }
                 self->#pop_scope()
             } else {
-                self->#check_block(arm.body)
+                blocks.#push(self->#check_block(arm.body))
                 if self->has_err { return }
             }
             if !ends_with_diverging(arm.body->stmts) {
@@ -979,7 +977,7 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
             return
         }
     } else {
-        self->#check_block(s.else_block)
+        blocks.#push(self->#check_block(s.else_block))
         if self->has_err { return }
         if !ends_with_diverging(s.else_block->stmts) {
             self->#fail(s.else_block->pos, "let ... else block must diverge (return, break, or continue)")
@@ -1008,13 +1006,23 @@ fn Checker.#check_let_else_stmt(s: ast.LetElseStmt) {
         })
         self->#an_bind(pat.bind_name, self->#an_pat_av(s.value, pat.item_name, pat.bind_is_ptr))
     }
+    self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { stmt: stmt, blocks: blocks }))
 }
 
-fn Checker.#check_stmt(stmt: ast.Stmt) {
+fn Checker.#check_stmt(stmt: ast.Stmt*) -> StmtId {
+    let was_on: bool = self->rec->on
+    self->rec->on = self->rec->is_body
+    self->#check_stmt_node(stmt)
+    self->rec->on = was_on
+    return self->rec->last_stmt()
+}
+
+// Adds the statement to the IR when there is nothing wrong with it.
+fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
     if self->an_on && !self->an_reach {
         return
     }
-    match stmt {
+    match *stmt {
         ast.Stmt.Let(s) => {
             if s.name.eq("_") && s.is_mut {
                 self->#fail(s.pos, "cannot use 'mut' with blank identifier '_'")
@@ -1037,6 +1045,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 self->#fail(s.pos, "variable '#{s.name}' type mismatch: got #{type_str(self->types, val.typ)}, want #{type_str(self->types, final_t)}")
                 return
             }
+            let mut local: LocalId = no_local()
             if !s.name.eq("_") {
                 let mut vd: i64 = val.depth
                 let mut wd: i64 = val.write_depth
@@ -1056,16 +1065,21 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     scope_level: self->scope_level,
                     av: no_av(),
                 })
+                local = self->rec->last_local()
                 self->#an_bind(s.name, self->#an_eval(s.value))
             }
+            self->rec->#add_stmt(s.pos, IrStmtNode.Let(IrLet { local: local, typ: final_t, value: val.ir }))
         }
-        ast.Stmt.Assign(s) => {
+        ast.Stmt.Assign(a*) => {
+            let s: ast.AssignStmt = *a
+            self->rec->on = false
             let place_t: Type = self->#check_assign_stmt(s)
+            self->rec->#add_stmt(s.pos, IrStmtNode.Assign(a))
             if self->an_on && !self->has_err {
                 self->#an_assign(s, place_t)
             }
         }
-        ast.Stmt.LetElse(s) => {
+        ast.Stmt.LetElse(s*) => {
             let mut an_pre: AState = unreachable_state()
             if self->an_on {
                 an_pre = self->an_snapshot()
@@ -1073,15 +1087,15 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             self->#check_let_else_stmt(s)
             if self->an_on && !self->has_err {
                 self->#an_restore(an_pre)
-                if s.propagate {
-                    self->#an_return(self->#an_eval(s.value), self->an_ret_type())
+                if s->propagate {
+                    self->#an_return(self->#an_eval(s->value), self->an_ret_type())
                 }
             }
         }
         ast.Stmt.If(s) => {
             self->#check_if_stmt(s)
         }
-        ast.Stmt.IfLet(s) => {
+        ast.Stmt.IfLet(s*) => {
             self->#check_if_let_stmt(s)
         }
         ast.Stmt.While(_) | ast.Stmt.For(_) => {
@@ -1098,6 +1112,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             if self->an_on {
                 self->#an_jump(false)
             }
+            self->rec->#add_stmt(pos, IrStmtNode.Break)
         }
         ast.Stmt.Continue(pos) => {
             if self->loop_depth == 0 {
@@ -1106,8 +1121,12 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             if self->an_on {
                 self->#an_jump(true)
             }
+            self->rec->#add_stmt(pos, IrStmtNode.Continue)
         }
-        ast.Stmt.Match(s) => {
+        ast.Stmt.Match(m*) => {
+            let s: ast.MatchStmt = *m
+            self->rec->on = false // but for the blocks
+            let arms: mut BlockId[] = new [; s.arms.len()]
             let target_is_arena: bool = self->is_place_expr(s.target)
             let target: ExprRes = self->#check_expr_or_arena_place(s.target, target_is_arena)
             if self->has_err { return }
@@ -1153,7 +1172,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         return
                     }
                     has_wildcard = true
-                    self->#check_block(arm.body)
+                    arms.#push(self->#check_block(arm.body))
                     if self->has_err { return }
                     continue
                 }
@@ -1262,16 +1281,14 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                         self->#fail(pat0.pos, "cannot use pointer binding '*' with wildcard '_'")
                         return
                     }
-                    for st in arm.body->stmts {
-                        self->#check_stmt(st)
-                        if self->has_err {
-                            self->#pop_scope()
-                            return
-                        }
+                    arms.#push(self->#check_stmts(arm.body->stmts))
+                    if self->has_err {
+                        self->#pop_scope()
+                        return
                     }
                     self->#pop_scope()
                 } else {
-                    self->#check_block(arm.body)
+                    arms.#push(self->#check_block(arm.body))
                     if self->has_err { return }
                 }
             }
@@ -1282,15 +1299,19 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
             if self->an_on && !self->has_err && !s.arms.is_empty() {
                 self->#an_restore(an_join(an_acc, self->an_snapshot()))
             }
+            self->rec->#add_stmt(s.pos, IrStmtNode.Match(IrMatch { stmt: m, arms: arms }))
         }
         ast.Stmt.Call(s) => {
             if let ast.Expr.Call(ce) = *s.expr {
+                self->rec->on = false
                 let cr: ExprRes = self->#check_call(ce)
+                self->rec->on = self->rec->is_body
                 if !self->has_err && cr.is_opt {
                     self->#fail(s.pos, "optional return value ('... or none') cannot be ignored (handle with 'else', '?', 'if let', or 'or')")
                 } else if !self->has_err && !cr.typ.is_void() {
                     self->#fail(s.pos, "return value of type #{type_str(self->types, cr.typ)} cannot be ignored (use 'let _ = ...' to discard)")
                 }
+                self->rec->#add_stmt(s.pos, IrStmtNode.Call(self->#as_tree(s.expr, Expected.Any, cr).ir))
             } else {
                 self->#fail(s.pos, "call statement expression must be a call")
             }
@@ -1312,6 +1333,7 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                 self->#fail(ast.expr_pos(*s.cond), "assert condition must be bool")
                 return
             }
+            let mut message: IrBound = IrBound.None
             if s.has_msg {
                 let mr: ExprRes = self->#check_expr(s.msg)
                 if self->has_err { return }
@@ -1319,8 +1341,10 @@ fn Checker.#check_stmt(stmt: ast.Stmt) {
                     self->#fail(ast.expr_pos(*s.msg), "assert message must be text")
                     return
                 }
+                message = IrBound.At(mr.ir)
             }
             self->#mark_func_has_assert(self->cur_func_id)
+            self->rec->#add_stmt(s.pos, IrStmtNode.Assert(IrAssert { cond: cr.ir, message: message }))
         }
         ast.Stmt.Return(s) => {
             let mut cur_sig: ResolvedSig = self->funcs.at(self->cur_func_id)->sig
@@ -1345,6 +1369,7 @@ fn Checker.#check_return_stmt(s: ast.ReturnStmt, cur_sig: ResolvedSig) {
         if let ast.OptExpr.Some(_) = s.value {
             self->#fail(s.pos, "cannot return a value from a void function")
         }
+        self->rec->#add_stmt(s.pos, IrStmtNode.Return(IrReturn.Nothing))
         return
     }
     match s.value {
@@ -1356,6 +1381,7 @@ fn Checker.#check_return_stmt(s: ast.ReturnStmt, cur_sig: ResolvedSig) {
                 if !cur_sig.can_be_none {
                     self->#fail(npos, "cannot return 'none' from a function that does not return '... or none'")
                 }
+                self->rec->#add_stmt(s.pos, IrStmtNode.Return(IrReturn.None))
                 return
             }
             let vr: ExprRes = self->#check_expr_expected_opt(val_expr, Expected.Of(cur_sig.return_type), cur_sig.can_be_none)
@@ -1364,12 +1390,13 @@ fn Checker.#check_return_stmt(s: ast.ReturnStmt, cur_sig: ResolvedSig) {
                 self->#fail(s.pos, "return type mismatch: got #{type_str(self->types, vr.typ)}, want #{type_str(self->types, cur_sig.return_type)}")
                 return
             }
+            self->rec->#add_stmt(s.pos, IrStmtNode.Return(IrReturn.Value(vr.ir)))
         }
     }
 }
 
-fn Checker.#check_loop_once(stmt: ast.Stmt) {
-    match stmt {
+fn Checker.#check_loop_once(stmt: ast.Stmt*) {
+    match *stmt {
     ast.Stmt.While(s) => {
                 let bool_t: Type = value_type(self->bool_id)
                 let cond: ExprRes = self->#check_operand(s.cond, Expected.Of(bool_t))
@@ -1379,14 +1406,18 @@ fn Checker.#check_loop_once(stmt: ast.Stmt) {
                     return
                 }
                 self->loop_depth = self->loop_depth + 1
-                self->#check_block(s.body)
+                let body: BlockId = self->#check_block(s.body)
                 self->loop_depth = self->loop_depth - 1
+                self->rec->#add_stmt(s.pos, IrStmtNode.While(IrWhile { cond: cond.ir, body: body }))
             }
             ast.Stmt.For(s) => {
                 let i64_t: Type = value_type(self->i64_id)
                 let mut val_t_res: Type = i64_t
                 let mut val_depth: i64 = 0
                 let mut val_wdepth: i64 = 0
+                let mut low: ExprId = no_expr()
+                let mut high: ExprId = no_expr()
+                let mut x: ExprId = no_expr()
                 if s.is_range {
                     if s.val_is_ptr {
                         self->#fail(s.pos, "cannot use pointer binding '*' in for range loop")
@@ -1402,15 +1433,18 @@ fn Checker.#check_loop_once(stmt: ast.Stmt) {
                         self->#fail(ast.expr_pos(*s.iter_expr), "for range start must be i64")
                         return
                     }
+                    low = sr.ir
                     let er: ExprRes = self->#check_operand(s.end_expr, Expected.Of(i64_t))
                     if self->has_err { return }
                     if !type_underlying(self->types, er.typ).eq(i64_t) {
                         self->#fail(ast.expr_pos(*s.end_expr), "for range end must be i64")
                         return
                     }
+                    high = er.ir
                 } else {
                     let ir: ExprRes = self->#check_expr(s.iter_expr)
                     if self->has_err { return }
+                    x = ir.ir
                     if ir.typ.is_slice() {
                         if s.val_is_ptr {
                             val_t_res = ptr_type(ir.typ.id(), ir.typ.is_mut())
@@ -1448,6 +1482,8 @@ fn Checker.#check_loop_once(stmt: ast.Stmt) {
                         return
                     }
                 }
+                let mut index: LocalId = no_local()
+                let mut item: LocalId = no_local()
                 self->#push_scope()
                 if s.has_idx && !s.idx_var.eq("_") {
                     self->#declare_var(s.pos, VarInfo {
@@ -1462,6 +1498,7 @@ fn Checker.#check_loop_once(stmt: ast.Stmt) {
                         scope_level: self->scope_level,
                         av: no_av(),
                     })
+                    index = self->rec->last_local()
                 }
                 if !s.val_var.eq("_") {
                     self->#declare_var(s.pos, VarInfo {
@@ -1476,6 +1513,7 @@ fn Checker.#check_loop_once(stmt: ast.Stmt) {
                         scope_level: self->scope_level,
                         av: no_av(),
                     })
+                    item = self->rec->last_local()
                 } else if s.val_is_ptr {
                     self->#pop_scope()
                     self->#fail(s.pos, "cannot use pointer binding '*' with wildcard '_'")
@@ -1490,9 +1528,14 @@ fn Checker.#check_loop_once(stmt: ast.Stmt) {
                     }
                 }
                 self->loop_depth = self->loop_depth + 1
-                self->#check_block(s.body)
+                let body: BlockId = self->#check_block(s.body)
                 self->loop_depth = self->loop_depth - 1
                 self->#pop_scope()
+                if s.is_range {
+                    self->rec->#add_stmt(s.pos, IrStmtNode.Range(IrRange { local: item, low: low, high: high, is_inclusive: s.is_inclusive, body: body }))
+                } else {
+                    self->rec->#add_stmt(s.pos, IrStmtNode.Each(IrEach { index: index, item: item, by_ptr: s.val_is_ptr, x: x, body: body }))
+                }
             }
         _ => {}
     }

@@ -1,0 +1,129 @@
+use ast
+use token
+use util.diag
+use util.chunk_chain(T = IrExpr) as ir_list
+use util.chunk_chain(T = IrStmt) as stmt_list
+use util.chunk_chain(T = IrBlock) as block_list
+use util.chunk_chain(T = IrLocal) as local_list
+use util.chunk_chain(T = IrAnonFn) as anon_list
+
+// The typed IR of the condition or the function body that is being checked
+struct Recorder {
+    // Whether the expressions being checked are recorded. Off outside of a condition or
+    // a body, and in a part of a body that is recorded as an IrTree.
+    on: bool,
+    is_body: bool,
+    params: ParamId[], // the place in the declaration of each of vars that is a parameter
+    exprs: mut ir_list.ChunkChain*,
+    stmts: mut stmt_list.ChunkChain*,
+    blocks: mut block_list.ChunkChain*,
+    locals: mut local_list.ChunkChain*,
+    anon_fns: mut anon_list.ChunkChain*,
+    var_locals: mut LocalId[], // same index as vars; not for the parameters
+}
+
+fn make_recorder(is_body: bool, params: ParamId[]) -> mut Recorder* {
+    return new Recorder {
+        on: is_body,
+        is_body: is_body,
+        params: params,
+        exprs: new ir_list.make(),
+        stmts: new stmt_list.make(),
+        blocks: new block_list.make(),
+        locals: new local_list.make(),
+        anon_fns: new anon_list.make(),
+        var_locals: new [; 16],
+    }
+}
+
+// The places of the parameters that have a name, in order
+fn param_places(sig: ast.Signature) -> ParamId[] {
+    let n: i64 = sig.effect_params.len()
+    let places: mut ParamId[] = new [; n + sig.pure_params.len()]
+    for i, p in sig.effect_params {
+        if !p.name.eq("_") { places.#push(ParamId { index: i }) }
+    }
+    for j, p in sig.pure_params {
+        if !p.name.eq("_") { places.#push(ParamId { index: n + j }) }
+    }
+    return places
+}
+
+// Everything recorded, with 'root' for the whole body
+fn Recorder.body(root: BlockId) -> IrBody {
+    return IrBody {
+        exprs: IrExprs { list: self->exprs->to_slice() },
+        stmts: self->stmts->to_slice(),
+        blocks: self->blocks->to_slice(),
+        locals: self->locals->to_slice(),
+        anon_fns: self->anon_fns->to_slice(),
+        root: root,
+    }
+}
+
+fn Recorder.#add_stmt(pos: diag.Pos, node: IrStmtNode) {
+    if self->is_body { self->stmts->#push(IrStmt { pos: pos, node: node }) }
+}
+
+// The statement that was just checked: it is added after the ones inside of it.
+fn Recorder.last_stmt() -> StmtId {
+    if !self->is_body { return no_stmt() }
+    return StmtId { index: self->stmts->len() - 1 }
+}
+
+// The variable that was just declared, whose place in vars is the last one
+fn Recorder.last_local() -> LocalId {
+    if !self->is_body { return no_local() }
+    return LocalId { index: self->locals->len() - 1 }
+}
+
+fn Recorder.#add_block(stmts: StmtId[]) -> BlockId {
+    if !self->is_body { return no_block() }
+    self->blocks->#push(IrBlock { stmts: stmts })
+    return BlockId { index: self->blocks->len() - 1 }
+}
+
+// The variable at 'at' in vars is declared.
+fn Recorder.#add_local(at: VarId, name: text, typ: Type) {
+    if !self->is_body { return }
+    self->locals->#push(IrLocal { name: name, typ: typ })
+    while self->var_locals.len() <= at.index {
+        if self->var_locals.len() == self->var_locals.cap() {
+            let next: mut LocalId[] = new [; self->var_locals.cap() * 2]
+            for l in self->var_locals { next.#push(l) }
+            self->var_locals = next
+        }
+        self->var_locals.#push(no_local())
+    }
+    self->var_locals[at.index] = LocalId { index: self->locals->len() - 1 }
+}
+
+// How the IR names the variable 'at', whose VarInfo is v
+fn Recorder.var_node(at: VarId, v: VarInfo*) -> IrNode {
+    if v->is_param { return IrNode.Param(self->params[at.index]) }
+    return IrNode.Local(self->var_locals[at.index])
+}
+
+// Whether a function body has this expression in the IR. The others become an IrTree
+// with all that is inside of them.
+fn Checker.in_ir(expr: ast.Expr*) -> bool {
+    match *expr {
+        ast.Expr.Ident(id) => {
+            if let _ = self->lookup_var(id.name) { return true }
+            return false
+        }
+        ast.Expr.SelfExpr(_) | ast.Expr.Int(_) | ast.Expr.Byte(_) | ast.Expr.Bool(_) | ast.Expr.String(_) | ast.Expr.Embed(_) | ast.Expr.Paren(_) | ast.Expr.Binary(_) | ast.Expr.OrElse(_) => { return true }
+        ast.Expr.Unary(u) => { return u.op != token.Kind.Amp }
+        _ => { return false }
+    }
+}
+
+// The result r of 'expr', which was checked without recording it
+fn Checker.#as_tree(expr: ast.Expr*, exp: Expected, r: ExprRes) -> ExprRes {
+    if self->has_err { return r }
+    let mut t: Type = r.typ
+    if !r.is_mut && self->is_place_expr(expr) { t = t.read_only() }
+    let mut out: ExprRes = r
+    out.ir = self->#add_ir(ast.expr_pos(*expr), t, r.is_opt, IrNode.Tree(IrTree { expr: expr, expected: exp }))
+    return out
+}
