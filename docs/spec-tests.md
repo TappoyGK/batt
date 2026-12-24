@@ -348,7 +348,7 @@
 | パッケージとモジュール | （`param`）すべての型パラメータへ具体型を指定して実体化する | できる・できない | 5 | tests/lang/param_mod.test.bt `param_mod: monomorphization with single and multiple type params`<br>`combo:rules:type_argument_undefined`<br>`combo:whole:type_argument_undefined_in_module`<br>`combo:whole:type_argument_undefined_through_a_module` |
 | パッケージとモジュール | 型引数の順序は問わない | できる | 1 | `combo:rules:type_arguments_any_order` |
 | パッケージとモジュール | 異なる型引数で複数回実体化する場合は `as` で別名を付ける | できる | 1 | `combo:rules:type_arguments_twice` |
-| パッケージとモジュール | 型引数には、`use` を書いたファイルの中で名前だけで使える型も渡せる。型は `use` より後ろで宣言してよく… | できる | 30 | `combo:own_types:{struct,integer_enum,enum,refined,refined_struct,fnshape,pointer,holds_the_instance,enum_holds_the_instance,through_another_type}:*`<br>`combo:own_types:nested:*`<br>`combo:own_types:hidden:*` |
+| パッケージとモジュール | 型引数には、`use` を書いたファイルの中で名前だけで使える型も渡せる。型は `use` より後ろで宣言してよく… | できる | 30 | `combo:own_types:{struct,integer_enum,enum,refined,refined_struct,fnshape,pointer,holds_the_instance,enum_holds_the_instance,through_another_type}:*`<br>`combo:own_types:nested:*`<br>`combo:own_types:hidden:*`<br>`combo:own_types:module_named_main:*` |
 | パッケージとモジュール | 値として自分自身を含む形は、循環のエラーである | できない | 1 | `combo:own_types:mistake:holds_itself` |
 | パッケージとモジュール | ヘッダの `use` に、実装ファイルだけにある型は渡せない | できない | 1 | `combo:own_types:mistake:private_type_in_header` |
 | パッケージとモジュール | 渡した先のモジュールは、型の公開メソッドを呼べる。実装ファイルだけにある型は、すべてのメソッドを呼べる | できる・できない | 3 | `combo:own_types:methods:*` |

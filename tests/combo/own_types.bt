@@ -82,6 +82,15 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
     out->#push(cases.prints("combo:own_types:nested:built_in_type", repo.app(with(with(g, box), new [main_file("use box(T = i64)\n", "", "box.show(5)")])), "L { items: [Entry { v: 5, more: L { items: [] } }] }"))
     out->#push(cases.prints("combo:own_types:nested:instance_of_an_instance", repo.app(with(g, new [main_file("use g(T = X)\nuse g(T = g.L) as rows\n", "struct X { n: i64 }\n", "rows.of(new [g.of(new [X { n: 5 }])]).show()")])), "L { items: [L { items: [X { n: 5 }] }] }"))
 
+    // Types of the same name in the main file and in a module 'main'
+    let both: cases.File[] = with(c, new [file("main.h.bt", "struct X { b: i64 }\n")])
+    let show_both: text = "\"\#{own.of(X { a: 5 }).show()} \#{other.of(main.X { b: 6 }).show()} \#{ptr.of(new X { a: 7 }).show()} \#{named.of(ptr_X { p: 8 }).show()}\""
+    let more: text = "use c(T = X*) as ptr\nuse c(T = ptr_X) as named\n"
+    let types: text = "struct X { a: i64 }\nstruct ptr_X { p: i64 }\n"
+    let shown_both: text = "C { v: X { a: 5 } } C { v: X { b: 6 } } C { v: X { a: 7 } } C { v: ptr_X { p: 8 } }"
+    out->#push(cases.prints("combo:own_types:module_named_main:own_first", repo.app(with(both, new [main_file("use main\nuse c(T = X) as own\nuse c(T = main.X) as other\n#{more}", types, show_both)])), shown_both))
+    out->#push(cases.prints("combo:own_types:module_named_main:module_first", repo.app(with(both, new [main_file("use main\nuse c(T = main.X) as other\nuse c(T = X) as own\n#{more}", types, show_both)])), shown_both))
+
     // Mistakes
     out->#push(cases.rejected("combo:own_types:mistake:private_type_in_header", repo.app(with(g, new [file("m.h.bt", "use g(T = X)\nfn f() -> i64\n"), file("m.bt", "struct X { n: i64 }\nimpl fn f() -> i64 { return 1 }\n"), main_file("use m\n", "", "m.f().to_text()")])), "m.h.bt:1:11: private type 'X' cannot be a type argument in the header"))
     out->#push(cases.rejected("combo:own_types:mistake:private_type_of_another_module", repo.app(with(g, new [file("m.h.bt", "fn f() -> i64\n"), file("m.bt", "use g(T = X)\nstruct X { n: i64 }\nimpl fn f() -> i64 { return g.empty().items.len() }\n"), main_file("use m\nuse g(T = m.X)\n", "", "m.f().to_text()")])), "main.p.bt:3:11: module 'm' has no public type 'X'"))
