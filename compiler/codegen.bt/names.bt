@@ -40,7 +40,7 @@ fn CNames.#take_all_in(code: text) {
 
 // Every name that the C of a type can have, on demand or not.
 fn names_of_type(nt: checker.NamedType, cname: text, key: text) -> text[] {
-    let names: mut text[] = new [; 64 + nt.enum_values.len() + nt.variants.len() + nt.ops.len()]
+    let names: mut text[] = new [; 68 + nt.enum_values.len() + nt.variants.len() + nt.ops.len()]
     names.#push(cname)
     for ev in nt.enum_values { names.#push("#{cname}_#{ev.name}") }
     if !nt.variants.is_empty() { names.#push("#{cname}_tag") }
@@ -56,6 +56,9 @@ fn names_of_type(nt: checker.NamedType, cname: text, key: text) -> text[] {
         names.#push("_batt_keep_scan_#{k}")
         names.#push("_batt_keep_root_#{k}")
         names.#push("_batt_inspect_#{k}")
+    }
+    if nt.is_opaque {
+        for op in new ["scan_ro", "scan_mut", "ro", "mut"] { names.#push("batt_keep_#{op}_#{cname}") }
     }
     return names
 }

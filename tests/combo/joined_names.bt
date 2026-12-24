@@ -44,6 +44,15 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
     let hidden: cases.File[] = new [file("a.h.bt", "opaque struct b_c\nfn make() -> b_c*\nfn b_c.get() -> i64\n"), file("a.bt", "impl struct b_c { n: i64 }\nimpl fn make() -> b_c* { return new b_c { n: 1 } }\nimpl fn b_c.get() -> i64 { return self->n }\n"), file("a_b.h.bt", "opaque struct c\nfn make() -> c*\nfn c.get() -> i64\n"), file("a_b.bt", "impl struct c { n: i64 }\nimpl fn make() -> c* { return new c { n: 2 } }\nimpl fn c.get() -> i64 { return self->n }\n")]
     out->#push(both(repo, "modules:opaque", hidden, "use a\nuse a_b\n", "", "a.make()->get()", "a_b.make()->get()", "1 2"))
 
+    let kept: cases.File[] = new [file("a.h.bt", "opaque struct X\nfn make() -> X*\nfn X.get() -> i64\n"), file("a.bt", "impl struct X { n: i64 }\nimpl arena fn make() -> X* { return new X { n: 1 } }\nimpl fn X.get() -> i64 { return self->n }\n")]
+    let keepers: text = "struct keep_scan_ro_batt_m_a_X { n: i64 }\nstruct keep_scan_mut_batt_m_a_X { n: i64 }\nstruct keep_ro_batt_m_a_X { n: i64 }\nstruct keep_mut_batt_m_a_X { n: i64 }\narena fn again() -> a.X* { return a.make() }\n"
+    out->#push(both(repo, "modules:opaque_kept", kept, "use a\n", keepers, "again()->get()", "keep_scan_ro_batt_m_a_X { n: keep_scan_mut_batt_m_a_X { n: keep_ro_batt_m_a_X { n: keep_mut_batt_m_a_X { n: 2 }.n }.n }.n }.n", "1 2"))
+    let contract: cases.File[] = new [file("m.h.bt", "struct X { n: i64 }\nfn f(x: X) -> X\n    requires x.inspect().len() > 0\n"), file("m.bt", "impl fn f(x: X) -> X { return x }\n")]
+    out->#push(both(repo, "modules:inspect_in_header", contract, "use m\n", "struct in_m__m_m_X { z: i64 }\n", "m.f(m.X { n: 1 }).inspect()", "in_m__m_m_X { z: 2 }.inspect()", "X { n: 1 } in_m__m_m_X { z: 2 }"))
+    out->#push(both(repo, "modules:inspect_in_instance", new [c, c_impl], "use c(T = X)\n", "struct X { n: i64 }\nstruct by_c__T_0main_X__X { z: i64 }\n", "c.of(X { n: 1 }).show()} \#{X { n: 1 }.inspect()", "by_c__T_0main_X__X { z: 2 }.inspect()", "C { v: X { n: 1 } } X { n: 1 } by_c__T_0main_X__X { z: 2 }"))
+    let sys: cases.File[] = new [file("sys.h.bt", "fn f(x: i64[]) -> i64\n    requires x.inspect().len() > 0\n"), file("sys.bt", "impl fn f(x: i64[]) -> i64 { return x.len() }\n")]
+    out->#push(both(repo, "modules:named_as_the_platform", sys, "use sys\n", "", "sys.f(new [5])", "(new [5, 6]).len()", "1 2"))
+
     // One file
     let x: text = "struct X { n: i64 }\n"
     out->#push(in_main(repo, "enumerator_and_struct", "enum E { A = 1 }\nstruct E_A { n: i64 }\n", "E.A.inspect()", "E_A { n: 2 }.inspect()", "E.A E_A { n: 2 }"))

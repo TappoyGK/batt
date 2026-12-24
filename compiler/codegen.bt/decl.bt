@@ -1020,16 +1020,19 @@ fn Emitter.#register_inspect_helper(t: checker.Type) -> text {
 
 // The helpers of a header have names of their own: a file that includes it can have
 // one for the same type, and shows less of a sealed type. So have the helpers of a
-// module that is written to the file of its user.
+// module that is written to the file of its user. The number is the length of the name
+// of the module: no type name starts with a digit, and it tells where that name ends.
 fn Emitter.inspect_prefix(viewer: i64) -> text {
     if !self->header_name.is_empty() {
-        if viewer < 0 { return "_batt_inspect_in_#{self->header_name}__" }
-        return "_batt_inspect_in_#{self->prog.modules[viewer].name}__"
+        if viewer < 0 { return "_batt_inspect_0in_#{self->header_name}__" }
+        let name: text = self->prog.modules[viewer].name
+        return "_batt_inspect_#{name.len()}in_#{name}__"
     }
     if viewer == self->home_idx {
         return "_batt_inspect_"
     }
-    return "_batt_inspect_by_#{self->prog.modules[viewer].name}__"
+    let name: text = self->prog.modules[viewer].name
+    return "_batt_inspect_#{name.len()}by_#{name}__"
 }
 
 fn Emitter.#emit_inspect_helpers(#b: mut sb.StrBuf*) {
