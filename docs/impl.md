@@ -15,7 +15,7 @@ batt の処理系は、batt のソースを C23 に変換する薄いトラン�
    - `else if` の連鎖は 10 個で 1 段とする。
 2. 名前を解決し、各 `entry fn` 宣言およびヘッダ宣言と実装側の `impl fn` 定義の対応・シグネチャを照合する（公開・エントリ実装への `impl` 必須、非公開・非エントリへの `impl` 禁止）。
 3. 式の型を検査し、操作および `mut T*` 実引数での更新明示（`#`）が一致することを確認する。
-   検査は段階（型の名前 → 型の中身 → シグネチャ → 契約 → 関数本体）に分け、1 つの段階を全モジュールとメインに行ってから次へ進む。実体化したモジュールと、その型引数の型を書いたモジュールは、互いの型を使えるためである。
+   検査は段階（型名 → 型定義 → シグネチャ → 契約 → 関数本体）に分け、各段階を全モジュールおよびメインに対して完了してから次へ進む。実体化したモジュールと、型引数の型を定義したモジュールが互いの型を参照できるためである。
 4. 仮引数・実引数の `;` によるエフェクト分離、ブランク識別子 `_` を除くエフェクト仮引数の使用、`match` 文の網羅性、および `arena fn` からのエスケープ防止を検査する。
 
 ## C23 変換規約（ABI）
@@ -99,7 +99,7 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
 - `batt_u8_slice_to_text(batt_arena *arena, batt_slice_u8 s) -> batt_text` / `batt_mut_u8_slice_to_text(batt_arena *arena, batt_mut_slice_u8 s) -> batt_text`: `batt_arena_copy_text` で現在のアクティブアリーナへコピーした `batt_text` を返す。
 - `batt_bool_to_text(bool v)` / `batt_u8_to_text(batt_arena *arena, uint8_t v)` / `batt_i64_to_text(batt_arena *arena, int64_t v)` / `batt_text_to_text(batt_text s)`: 各組み込み型の `to_text()` 実装。
 - `batt_text_join(batt_arena *arena, const batt_text *parts, size_t count) -> batt_text`: 文字列テンプレート（`#{expr}`）の各部品を現在のアクティブアリーナ上に 1 回で確保・連結する。
-- `batt_inspect_text(batt_arena *arena, batt_text s) -> batt_text`: `text.inspect()` 用のクォート・エスケープ表現を返す。複合型（構造体・列挙型・スライス等）には使用された型だけオンデマンドで `static batt_text _batt_inspect_<key>(...)` ヘルパーを生成する。ヘッダの契約と `where` で使うものは、ヘッダに `static inline batt_text _batt_inspect_in_<module>__<key>(...)` として出す。読み込む側の `.c` に同じ型のヘルパーがあってもぶつからず、`sealed` 型の中身も定義モジュールの中として表示する。
+- `batt_inspect_text(batt_arena *arena, batt_text s) -> batt_text`: `text.inspect()` 用のクォート・エスケープ表現を返す。複合型（構造体・列挙型・スライス等）には使用された型だけオンデマンドで `static batt_text _batt_inspect_<key>(...)` ヘルパーを生成する。ヘッダの契約および `where` で使用するものは、ヘッダに `static inline batt_text _batt_inspect_in_<module>__<key>(...)` として出力する。インクルード側の `.c` に同一型のヘルパーがあっても衝突せず、`sealed` 型の内容も定義モジュール内部として表示する。
 
 ### 関数のマングリングと呼び出し規約
 
@@ -109,7 +109,7 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
 - **エフェクト操作**: `fn <T>~><op>(...)` → `batt_<eff>_<T>_<op>(batt_arena *arena, batt_<eff>_<T> *self, ...)`（操作に更新・非更新の区別はなく、`self` は常に `const` なし）
 - **エフェクト仮引数**: `;` の左の `e: <eff>.<T>` は C では `batt_<eff>_<T> *e` として渡す
 - **C23 衛生規約**: 関数定義内で未使用の仮引数（`arena` や `_` など）は C23 の無名仮引数（型のみ）で出力し、`(void)x;`・`[[maybe_unused]]`・`NULL`・`_Alignof`・`<stdbool.h>`・`(void)` 引数リストは一切生成しない。
-- **名前の重なり**: C の名前は batt の名前を `_` でつないで作るため、`a.b_c` と `a_b.c` のように、違うものが同じ名前になることがある。そのときだけ、あとの方の名前の末尾に番号を付ける（`batt_m_a_b_c_2`）。型と関数は検査のあとに 1 回だけ（`codegen.with_c_names`）、実体化したモジュールは読み込むときに決める。ランタイム、エフェクト、入口関数の C の名前は変えない。ヘッダの中と、使う側のファイルの中に出すモジュールの `inspect` の補助関数は、モジュール名の長さを前に置いて区別する（`_batt_inspect_1in_m__m_m_X`、`_batt_inspect_<長さ>by_<モジュール>__<型>`）。
+- **C 名の衝突回避**: C 識別子は batt の名前を `_` で連結して生成するため、`a.b_c` と `a_b.c` のように異なる宣言が同じ名前になり得る。衝突した場合に限り、後出の名前の末尾に連番を付与する（`batt_m_a_b_c_2`）。型と関数の C 名は型検査後に 1 回（`codegen.with_c_names`）で決定し、実体化したモジュール名は読み込み時に決定する。ランタイム・エフェクト・入口関数の C 名は変更しない。ヘッダ内および利用側ファイル内に出力するモジュールの `inspect` 補助関数は、モジュール名の長さを前置して区別する（`_batt_inspect_1in_m__m_m_X`、`_batt_inspect_<長さ>by_<モジュール>__<型>`）。
 - **モジュール宣言と分割 C23 出力**: 自パッケージのモジュール `<mod>` は正規名 `<mod>`、外部依存パッケージ `<pkg>` のモジュール `<mod>` は正規名 `<pkg>__<mod>`、パラメータ付きモジュールの単相化インスタンスは `<base>__<Param>_<MangledType>...` として一意に管理し、型・関数を `batt_m_<canon>_<name>`（公開関数は外部リンケージ、非公開関数は `static batt_m_<canon>_fn_<name>`）へマングリングする。同一型引数での複数回の `use` は 1 つの翻訳単位へ重複排除される。以下の分割ファイル構成で出力する（`emit -o <dir>` と `build` / `run` は完全に同一の生成経路を使う）。
   - `<effect>.h`: ランタイムおよび各エフェクト（`.effect.bt`）の型・操作プロトタイプ・`extern C {}` 宣言。型は、書いた順序にかかわらず、使われる側を先に出力する。操作と `extern C {}` は、すべての型のあとに、書いた順で出力する
   - `<platform>.h`: 依存する `<effect>.h` の `#include` および `.platform.bt` の `entry fn` プロトタイプ
@@ -117,7 +117,7 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
   - `mod_<mod>.h`: 当該モジュールの公開型定義（`sealed` を含む）、`opaque` 型の前方宣言と `batt_keep_scan_ro_*` / `batt_keep_scan_mut_*` / `batt_keep_ro_*` / `batt_keep_mut_*` プロトタイプ、`extern` 関数宣言、公開契約ラッパー、および直接 `use` するモジュールの `#include`（`opaque` 型の内部フィールドや内部依存はヘッダへ一切露出しないため、実装変更時に利用側の `.o` キャッシュが維持される）
   - `mod_<mod>.c`: 当該モジュールの非公開型定義・`opaque` 型の本体定義・`opaque` 型の退避用エクスポート関数、非公開関数・全関数本体、およびオンデマンド生成ヘルパー
   - `main.c`: メイン `.p.bt` の型定義・関数本体・入口関数定義
-  - 使う側の型を型引数に渡して実体化したモジュールは、自分の `mod_*.h` / `mod_*.c` を持たず、使う側のファイルの中に出力する（互いの型を持ち合えるため）。ヘッダの型を渡したときは `mod_<mod>.h` と `mod_<mod>.c`、実装ファイルだけにある型を渡したときは `mod_<mod>.c`、メインの型を渡したときは `main.c` に入る
+  - 利用側の型を型引数に渡して実体化したモジュールは、独立した `mod_*.h` / `mod_*.c` を持たず、利用側のファイル内へ出力する（互いの型を参照できるようにするため）。ヘッダの型を渡した場合は `mod_<mod>.h` と `mod_<mod>.c`、実装ファイルのみの型を渡した場合は `mod_<mod>.c`、メインの型を渡した場合は `main.c` に出力する
 - **欠損あり戻り値（`-> T or none`）の C23 ABI**: `typedef struct batt_opt_<key> { bool ok; <C 型> value; } batt_opt_<key>;`（`#ifndef _BATT_OPT_<key>` ガード付き）をオンデマンド生成し、`return none` は `{ .ok = false }`（`ensures` 評価なし）、値返却は `{ .ok = true, .value = ... }`（`ensures`・精緻型検査あり）として出力する。`a or b` 式の短絡評価は GNU statement expression を使わず、文単位の事前出力バッファと一時変数（`_batt_or_*` / `_batt_orv_*`）により厳格な ISO C23（`-Wpedantic`）として展開する。スライスの `first()` / `last()` も同様にオンデマンドの `static inline` ヘルパー（`_batt_slice_first_<key>` 等）として生成する。
 - **オンデマンド補助関数と警告ゼロ生成**: ユーザー定義型のスライス操作（`_batt_slice_get_*` 等）、`new`・戻り値退避・`inspect` のヘルパーは、翻訳単位内で実際に使用されたものだけをオンデマンド生成する（ヘッダとの重複を防ぐためスライス操作は `#ifndef _BATT_OP_<op>_<key>` でガードする）。また、`return` / `continue` 直後の到達不能な `break;` や `batt_arena_leave` を出力しないことで、生成 C23 全体が `clang -std=c23 -Wall -Wextra -Wpedantic -Wunreachable-code -Wshadow -Werror`・`clang-tidy`・`cppcheck` を警告ゼロで通過する。
 - **複数行文字列リテラルの C 整形**: 途中に `\n` を含む文字列リテラルおよび複数行テンプレートの `batt_text_join` は、現在の文のインデントに合わせて C の隣接文字列リテラルとして複数行整形出力する。
@@ -137,8 +137,8 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
 - **契約（`requires` / `ensures`）および精緻型（`where`）の実行時検査**: すべて `#ifndef BATT_NO_CONTRACTS` 内に生成し、既定ビルドでは実行時に検査して違反時は元の `.bt` / `.p.bt` / `.h.bt` / `.ph.bt` / `.platform.bt` / `.effect.bt` の位置とメッセージを標準エラー出力へ出して `abort()` する。`--no-contracts`（`-DBATT_NO_CONTRACTS`）または `--unchecked`（`-DBATT_UNCHECKED`）指定時は単に検査コードを生成・実行しないだけとし、Clang への最適化仮定（`assume` 等）には使わない。
   - 呼び出し側ラッパー（`_batt_call_fn_*`・`_batt_call_*`）および入口関数（`entry fn`）の入口では、`requires` および精緻型仮引数の `where` 述語を検査する（呼び出し元の位置と宣言位置を出力）。
   - 精緻型を期待する位置（`let`・代入・構造体構築・列挙型のペイロード・`new`・`return`）では `where` 述語を検査する。
-  - `where` 述語は、C の関数 `_batt_pred_<型>(arena, self)` にする。述語とモジュールの関数は互いに呼び合えるので、述語の宣言を関数の宣言より前に、述語の定義を呼び出し側ラッパーのあとに出す。
-  - ラッパーは関数の順に出す。契約からあとの関数のラッパーを呼ぶときだけ、そのラッパーの宣言を先に出す。
+  - `where` 述語は C 関数 `_batt_pred_<型>(arena, self)` として生成する。述語とモジュールの関数は互いに呼び合えるため、述語の宣言を関数宣言より前に、定義を呼び出し側ラッパーの後に出力する。
+  - ラッパーは関数の定義順に出力し、契約から後出の関数のラッパーを呼び出す場合に限り、そのラッパーの宣言を先に出力する。
   - `return` の直前では戻り値を一時変数 `_batt_result` に評価し、`ensures` を検査する。エフェクト操作の `ensures` および精緻型戻り値の `where` 述語も呼び出し後に検査する。
 - **ソース位置情報（`#line`）**: `build`・`run` で生成する C23 ソースおよび共通ヘッダには `#line` ディレクティブを出力する（関数の先頭、各文、`requires` / `ensures` / `where` には元の Batt ファイルの位置を、自動生成した補助関数には `<batt generated>`、ランタイムには `<batt runtime>` を出力する）。`emit` の出力には `#line` を入れない。実行時検査は `__LINE__` で位置を示すため、`#line` を出すときは 1 つの式を C でも 1 行に収める。長い構造体リテラルや複数行の文字列を複数行に折り返すのは `emit` の出力だけである。1 つの文が C の複数の文になるとき（`for`・`match`・`else if`・`or` など）は、実行時検査を含む行ごとに `#line` を出し直す。`requires` が成り立たないときは呼び出し側の行を示し、関数値を通した呼び出しでは関数の宣言の行を示す。契約の式の中の検査が失敗したときは、その契約の行を示す。
 - **単体テストランナー（`batt test`）**: 対象パッケージの `*.test.bt` から生成されるテストランナー（`test_main.c`）は各 `test` / `smoke` / `trap` ケースを独立した `fork()` / `waitpid()` 子プロセスと新規 `batt_arena` 上で実行する。`trap` では `pipe()` で子プロセスの `stderr` を回収し、`SIGABRT` 終了かつ期待文字列の部分一致を検証する（正常終了・`SIGSEGV` 等別シグナル・メッセージ不一致はすべて FAIL）。`batt test` では `--no-contracts` および `--unchecked` を受け付けない。
