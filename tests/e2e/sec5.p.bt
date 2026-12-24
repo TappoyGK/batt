@@ -658,6 +658,32 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     let deep_out: proc.ProcOutput = ctx->run_batt(proc; new ["run", deep_dir])
     ctx->#assert_ok_eq(cli; "trees as deep as the limit", deep_out, "390 2 1 1 0 190 7")
 
+    // A chain of calls and fields as long as the limit is written in a loop, so that it
+    // takes no more stack than a short one.
+    let long_dir: text = sb.path_join(ctx->work, "long_chains")
+    ctx->#make_sys_pkg(cli, fs; long_dir, "main.p.bt")
+    ctx->#write_file(cli, fs; sb.path_join(long_dir, "main.p.bt"), """
+        platform sys
+        struct N { v: i64 }
+        struct W { a: N, ns: N[], p: N* }
+        fn N.w() -> W { return W { a: *self, ns: new [*self], p: new *self } }
+        fn N.add(n: i64) -> N { return N { v: self->v + n } }
+        fn calls(a: N) -> i64 { return a#{repeat(".add(1)", 190)}.v }
+        fn fields(a: N) -> i64 { return a#{repeat(".w().a", 129)}.v }
+        fn elements(a: N) -> i64 { return a#{repeat(".w().ns[0]", 96)}.v }
+        fn pointers(a: N) -> i64 { return a#{repeat(".w().p->add(1)", 77)}.v }
+        impl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            let a: N = N { v: 3 }
+            cli~>println("#{"#"}{calls(a)} #{"#"}{fields(a)} #{"#"}{elements(a)} #{"#"}{pointers(a)}")
+            return 0
+        }
+        """)
+    let long_c: text = sb.path_join(ctx->work, "long_chains_c")
+    let long_emit: proc.ProcOutput = proc~>exec(new ["sh", "-c", "ulimit -s 1024 && exec \"$0\" \"$@\"", ctx->batt, "emit", "-o", long_c, long_dir])
+    ctx->#assert_ok_contains(cli; "long chains of calls and fields with a small stack", long_emit, "")
+    let long_out: proc.ProcOutput = ctx->run_batt(proc; new ["run", long_dir])
+    ctx->#assert_ok_eq(cli; "chains of calls and fields as long as the limit", long_out, "193 3 3 80")
+
     // Unit test runner (batt test)
     let lang_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "tests/lang")])
     ctx->#assert_ok_contains(cli; "batt test tests/lang", lang_t, "Summary: 102 passed, 0 failed")

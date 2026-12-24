@@ -224,7 +224,8 @@ fn Emitter.#check_ir_expr(exprs: checker.IrExprs, id: checker.ExprId) {
     let e: checker.IrExpr = *exprs.at(id)
     match e.node {
         checker.IrNode.SelfValue | checker.IrNode.Receiver | checker.IrNode.Result | checker.IrNode.Int(_) | checker.IrNode.Bool(_) | checker.IrNode.Text(_) => {}
-        checker.IrNode.Tree(_) => {
+        checker.IrNode.Tree(t) => {
+            if let c = self->tree_inner(t) { self->#need_expr(exprs, id, c) }
             if self->in_condition { self->#fail_ir(e.pos, "expression #{id.index} of a condition is only in the syntax tree") }
         }
         checker.IrNode.Param(i) => { self->#need_index(e.pos, "parameter", i.index, self->param_count()) }
@@ -310,12 +311,22 @@ fn Emitter.#check_ir_expr(exprs: checker.IrExprs, id: checker.ExprId) {
     }
 }
 
+// The outermost call in a chain that is written from the syntax tree
+fn Emitter.tree_inner(t: checker.IrTree) -> checker.ExprId or none {
+    let c = chain_call(t.expr)?
+    if c.number >= self->body.tree_calls.len() { return none }
+    let id: checker.ExprId = self->body.tree_calls[c.number]
+    if !self->body.exprs.has(id) { return none }
+    return id
+}
+
 // What the expression is applied to: the next one of a chain like 'a + b + c' or
 // 'x.f().g()', which goes deep on the left.
-fn ir_inner(exprs: checker.IrExprs, id: checker.ExprId) -> checker.ExprId or none
+fn Emitter.ir_inner(exprs: checker.IrExprs, id: checker.ExprId) -> checker.ExprId or none
     requires exprs.has(id)
 {
     match exprs.at(id)->node {
+        checker.IrNode.Tree(t) => { return self->tree_inner(t) }
         checker.IrNode.Binary(b) => { return b.left }
         checker.IrNode.Index(i) => { return i.x }
         checker.IrNode.TextSub(t) => { return t.x }
@@ -414,7 +425,7 @@ fn Emitter.#emit_ir_chain(exprs: checker.IrExprs, id: checker.ExprId)
     let parts: mut expr_list.ChunkChain* = new expr_list.make()
     let mut cur: checker.ExprId = id
     while true {
-        let x = ir_inner(exprs, cur) else { break }
+        let x = self->ir_inner(exprs, cur) else { break }
         parts->#push(cur)
         cur = x
     }
@@ -438,7 +449,10 @@ fn Emitter.#emit_ir_place_node(exprs: checker.IrExprs, id: checker.ExprId) -> Em
     let e: checker.IrExpr = *exprs.at(id)
     match e.node {
         checker.IrNode.Paren(x) => { return self->#emit_ir_place(exprs, x) }
-        checker.IrNode.Tree(t) => { return self->#emit_arena_place_ptr(t.expr) }
+        checker.IrNode.Tree(t) => {
+            self->#emit_chain(t.expr)
+            return self->#emit_place_node(t.expr)
+        }
         checker.IrNode.Deref(x) => {
             let p: EmittedExpr = self->#emit_ir(exprs, x)
             return EmittedPlace { ptr_code: p.code, typ: e.typ, is_mut: p.typ.is_mut() }
@@ -566,7 +580,10 @@ fn Emitter.#ir_code(exprs: checker.IrExprs, e: checker.IrExpr) -> text {
     match e.node {
         checker.IrNode.SelfValue | checker.IrNode.Receiver => { return "self" }
         checker.IrNode.Result => { return "_batt_result" }
-        checker.IrNode.Tree(t) => { return self->#emit_expr_expected(t.expr, t.expected).code }
+        checker.IrNode.Tree(t) => {
+            self->#emit_chain(t.expr)
+            return self->#emit_expr_node(t.expr, t.expected).code
+        }
         checker.IrNode.Param(i) => {
             if self->in_condition { return self->#contract_param(i) }
             return c_name(self->vars[i.index].name)

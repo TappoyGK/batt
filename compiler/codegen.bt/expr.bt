@@ -49,16 +49,28 @@ fn Emitter.#emit_arena_place_ptr(expr: ast.Expr*) -> EmittedPlace {
     return self->#emit_place_node(expr)
 }
 
+struct ChainCall {
+    at: i64, // for ast.chain_at
+    number: i64,
+}
+
+// The outermost call in the chain 'expr'
+fn chain_call(expr: ast.Expr*) -> ChainCall or none {
+    for i in 0..=ast.chain_len(expr) {
+        if let ast.Expr.Call(c) = *ast.chain_at(expr, i) { return ChainCall { at: i, number: c.number } }
+    }
+    return none
+}
+
 // Emits what expr is applied to when that is a long chain, from the innermost part
 // up. Every part emits what it is applied to first, and then gets the code here
-// instead of going down again. A call is written from the IR, with what it is applied to.
+// instead of going down again. A call is written from the IR, with what it is applied
+// to. When its code is there already (#emit_ir_chain), this goes on with what is around it.
 fn Emitter.#emit_chain(expr: ast.Expr*) {
     let mut n: i64 = ast.chain_len(expr)
-    for i in 0..<n {
-        if let ast.Expr.Call(_) = *ast.chain_at(expr, i) {
-            n = i
-            break
-        }
+    if let c = chain_call(expr) {
+        n = c.at
+        if self->has_chain_code { n = n - 1 }
     }
     while n > 0 {
         let e: ast.Expr* = ast.chain_at(expr, n)
@@ -76,14 +88,8 @@ fn Emitter.#emit_chain(expr: ast.Expr*) {
 
 // Whether e works on the place it is applied to, when that is one.
 fn takes_place(e: ast.Expr*) -> bool {
-    match *e {
-        ast.Expr.Selector(s) => { return !s.arrow }
-        ast.Expr.Call(c) => {
-            if let ast.Expr.Selector(s) = *c.callee { return !s.arrow }
-            return false
-        }
-        _ => { return false }
-    }
+    if let ast.Expr.Selector(s) = *e { return !s.arrow }
+    return false
 }
 
 fn Emitter.#emit_place_node(expr: ast.Expr*) -> EmittedPlace {
