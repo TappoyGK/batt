@@ -10,26 +10,26 @@ struct ExprRes {
     write_depth: i64,
     is_opt: bool,
     av: AEntry[], // use analysis (flow.bt); empty outside the analysis pass
-    ir: i64, // the expression in ir_exprs, -1 if it has no form in the IR or is not recorded
+    ir: ExprId, // no_expr() if it has no form in the IR or is not recorded
 }
 
 fn empty_expr_res() -> ExprRes {
-    return ExprRes { typ: void_type(), is_mut: false, depth: 0, write_depth: 0, is_opt: false, av: no_av(), ir: -1 }
+    return ExprRes { typ: void_type(), is_mut: false, depth: 0, write_depth: 0, is_opt: false, av: no_av(), ir: no_expr() }
 }
 
 fn expr_res(typ: Type, is_mut: bool, depth: i64) -> ExprRes {
-    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: depth, is_opt: false, av: no_av(), ir: -1 }
+    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: depth, is_opt: false, av: no_av(), ir: no_expr() }
 }
 
 fn expr_res_wd(typ: Type, is_mut: bool, depth: i64, write_depth: i64) -> ExprRes {
-    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: write_depth, is_opt: false, av: no_av(), ir: -1 }
+    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: write_depth, is_opt: false, av: no_av(), ir: no_expr() }
 }
 
 // Records an expression of the condition being checked, and returns its index.
-fn Checker.#add_ir(pos: diag.Pos, typ: Type, is_opt: bool, node: IrNode) -> i64 {
-    if !self->ir_on { return -1 }
+fn Checker.#add_ir(pos: diag.Pos, typ: Type, is_opt: bool, node: IrNode) -> ExprId {
+    if !self->ir_on { return no_expr() }
     self->ir_exprs->#push(IrExpr { pos: pos, typ: typ, is_opt: is_opt, node: node })
-    return self->ir_exprs->len() - 1
+    return ExprId { index: self->ir_exprs->len() - 1 }
 }
 
 // The result r of an expression, recorded as 'node'.
@@ -53,7 +53,7 @@ fn Checker.#noted_place(pos: diag.Pos, r: ExprRes, node: IrNode) -> ExprRes {
 // The file that an 'embed' in the module being checked names.
 fn Checker.find_embed(path: text) -> i64 or none {
     let mut pkg: text = ""
-    if self->cur_mod_idx >= 0 { pkg = self->modules[self->cur_mod_idx].mod_ast.pkg_name }
+    if !self->cur_mod_idx.is_none() { pkg = self->mod_head(self->cur_mod_idx)->mod_ast.pkg_name }
     for i, a in self->embeds {
         if a.pkg_name.eq(pkg) && a.rel_path.eq(path) { return i }
     }
@@ -71,12 +71,12 @@ impl fn slice_op_named(name: text) -> SliceOp or none {
     return none
 }
 
-// The same, for the variable self->vars[vi]. Those of a condition are parameters.
-fn Checker.#add_ir_var(pos: diag.Pos, vi: i64) -> i64
-    requires vi >= 0 && vi < self->var_cnt
+// The same, for the variable self->var_at(vi). Those of a condition are parameters.
+fn Checker.#add_ir_var(pos: diag.Pos, vi: VarId) -> ExprId
+    requires vi.index >= 0 && vi.index < self->var_cnt
 {
-    if !self->ir_on { return -1 }
-    return self->#add_ir(pos, self->vars[vi].typ, false, IrNode.Param(self->ir_params[vi]))
+    if !self->ir_on { return no_expr() }
+    return self->#add_ir(pos, self->var_at(vi)->typ, false, IrNode.Param(self->ir_params[vi.index]))
 }
 
 // Whether expr is a place that is read through instead of copied: an arena-backed
@@ -96,7 +96,7 @@ fn Checker.is_place_expr(expr: ast.Expr*) -> bool {
     match *e {
         ast.Expr.Ident(id) => {
             if let vi = self->lookup_var(id.name) {
-                return self->vars[vi].ro_view
+                return self->var_at(vi)->ro_view
             }
             return false
         }
@@ -106,10 +106,10 @@ fn Checker.is_place_expr(expr: ast.Expr*) -> bool {
 }
 
 fn Checker.in_generic_module() -> bool {
-    if self->cur_mod_idx < 0 {
+    if self->cur_mod_idx.is_none() {
         return false
     }
-    return !self->modules[self->cur_mod_idx].mod_ast.type_binds.is_empty()
+    return !self->mod_head(self->cur_mod_idx)->mod_ast.type_binds.is_empty()
 }
 
 fn Checker.#check_expr_or_arena_place(expr: ast.Expr*, is_arena: bool) -> ExprRes {
@@ -171,7 +171,7 @@ fn Checker.#check_place_node(expr: ast.Expr*) -> ExprRes {
                 self->#fail(id.pos, "expected arena-backed place")
                 return empty_expr_res()
             }
-            let v: VarInfo = self->vars[vi]
+            let v: VarInfo = *self->var_at(vi)
             let mut r: ExprRes = expr_res_wd(v.typ, false, v.val_depth, v.write_depth)
             r.ir = self->#add_ir_var(id.pos, vi)
             return r
@@ -188,9 +188,9 @@ fn Checker.#check_place_node(expr: ast.Expr*) -> ExprRes {
                 self->#fail(e.pos, "cannot dereference non-pointer type")
                 return empty_expr_res()
             }
-            let du: i64 = underlying_id(self->types[0:self->type_cnt], r.typ.type_id)
-            if self->types[du].is_opaque && !self->is_internal_type(self->types[du]) {
-                self->#fail(e.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' #{self->hidden_place(self->types[du])}")
+            let du: TypeId = underlying_id(self->types, r.typ.type_id)
+            if self->types.at(du)->is_opaque && !self->is_internal_type(*self->types.at(du)) {
+                self->#fail(e.pos, "cannot dereference pointer to opaque type '#{self->types.at(du)->name}' #{self->hidden_place(*self->types.at(du))}")
                 return empty_expr_res()
             }
             return self->#noted_place(e.pos, expr_res_wd(value_type(r.typ.type_id), r.typ.is_mut, r.depth, r.write_depth), IrNode.Deref(r.ir))
@@ -205,7 +205,7 @@ fn Checker.#check_place_node(expr: ast.Expr*) -> ExprRes {
             let i64_t: Type = value_type(self->i64_id)
             let ir: ExprRes = self->#check_operand(e.index, true, i64_t)
             if self->has_err { return empty_expr_res() }
-            if !type_equal(type_underlying(self->types[0:self->type_cnt], ir.typ), i64_t) {
+            if !type_equal(type_underlying(self->types, ir.typ), i64_t) {
                 self->#fail(ast.expr_pos(*e.index), "slice index must be i64")
                 return empty_expr_res()
             }
@@ -223,8 +223,8 @@ fn Checker.#check_place_node(expr: ast.Expr*) -> ExprRes {
                     self->#fail(e.pos, "cannot use '->' on non-pointer type")
                     return empty_expr_res()
                 }
-                let u: i64 = underlying_id(self->types[0:self->type_cnt], xr.typ.type_id)
-                let nt: NamedType = self->types[u]
+                let u: TypeId = underlying_id(self->types, xr.typ.type_id)
+                let nt: NamedType = *self->types.at(u)
                 if nt.kind != TypeKind.Struct {
                     self->#fail(e.pos, "pointer target is not a struct")
                     return empty_expr_res()
@@ -241,12 +241,12 @@ fn Checker.#check_place_node(expr: ast.Expr*) -> ExprRes {
             }
             let xr: ExprRes = self->#check_arena_place(e.x)
             if self->has_err { return empty_expr_res() }
-            if xr.typ.is_ptr || xr.typ.is_slice || xr.typ.type_id < 0 {
+            if xr.typ.is_ptr || xr.typ.is_slice || xr.typ.type_id.is_none() {
                 self->#fail(e.pos, "field access requires struct value or '->'")
                 return empty_expr_res()
             }
-            let u: i64 = underlying_id(self->types[0:self->type_cnt], xr.typ.type_id)
-            let nt: NamedType = self->types[u]
+            let u: TypeId = underlying_id(self->types, xr.typ.type_id)
+            let nt: NamedType = *self->types.at(u)
             if nt.kind != TypeKind.Struct {
                 self->#fail(e.pos, "type has no fields")
                 return empty_expr_res()
@@ -269,7 +269,7 @@ fn Checker.#check_place_node(expr: ast.Expr*) -> ExprRes {
 }
 
 fn Checker.#read_only_view(pos: diag.Pos, t: Type) -> Type {
-    if (t.is_ptr || t.is_slice) && type_contains_mut_ref(self->types[0:self->type_cnt], t) {
+    if (t.is_ptr || t.is_slice) && type_contains_mut_ref(self->types, t) {
         return Type {
             is_ptr: t.is_ptr,
             is_slice: t.is_slice,
@@ -277,8 +277,8 @@ fn Checker.#read_only_view(pos: diag.Pos, t: Type) -> Type {
             type_id: t.type_id,
         }
     }
-    if type_contains_mut_ref(self->types[0:self->type_cnt], t) {
-        self->#fail(pos, "cannot read value of type #{type_str(self->types[0:self->type_cnt], t)} containing mutable references through read-only reference")
+    if type_contains_mut_ref(self->types, t) {
+        self->#fail(pos, "cannot read value of type #{type_str(self->types, t)} containing mutable references through read-only reference")
         return void_type()
     }
     return t
@@ -296,10 +296,10 @@ fn Checker.#check_operand(expr: ast.Expr*, has_exp: bool, exp_t: Type) -> ExprRe
 // Generic check instances judge the '#' rules only; the lifetimes of arena values
 // depend on the real type argument and are judged there.
 fn Checker.judges_arena() -> bool {
-    if self->cur_mod_idx < 0 {
+    if self->cur_mod_idx.is_none() {
         return true
     }
-    return !self->modules[self->cur_mod_idx].mod_ast.check_only
+    return !self->mod_head(self->cur_mod_idx)->mod_ast.check_only
 }
 
 // Inside an 'arena fn', depth 1 is its own arena and depth 0 is everything outside.
@@ -327,20 +327,20 @@ fn Checker.#check_expr_expected_opt(expr: ast.Expr*, has_exp: bool, exp_t: Type,
 // The result of 'lr or rr'.
 fn Checker.#or_result(pos: diag.Pos, lr: ExprRes, rr: ExprRes) -> ExprRes {
     let mut res_t: Type = lr.typ
-    if !type_compatible(self->types[0:self->type_cnt], rr.typ, lr.typ) {
-        if type_compatible(self->types[0:self->type_cnt], lr.typ, rr.typ) {
+    if !type_compatible(self->types, rr.typ, lr.typ) {
+        if type_compatible(self->types, lr.typ, rr.typ) {
             res_t = rr.typ
         } else {
-            self->#fail(pos, "type mismatch in 'or' expression: got #{type_str(self->types[0:self->type_cnt], rr.typ)}, want #{type_str(self->types[0:self->type_cnt], lr.typ)}")
+            self->#fail(pos, "type mismatch in 'or' expression: got #{type_str(self->types, rr.typ)}, want #{type_str(self->types, lr.typ)}")
             return empty_expr_res()
         }
     }
-    if lr.typ.type_id != rr.typ.type_id {
-        res_t = type_underlying(self->types[0:self->type_cnt], res_t)
+    if !lr.typ.type_id.eq(rr.typ.type_id) {
+        res_t = type_underlying(self->types, res_t)
     }
     let mut d: i64 = 0
     let mut wd: i64 = 0
-    if type_contains_arena_ref(self->types[0:self->type_cnt], res_t) {
+    if type_contains_arena_ref(self->types, res_t) {
         d = lr.depth
         if rr.depth > d {
             d = rr.depth
@@ -350,7 +350,7 @@ fn Checker.#or_result(pos: diag.Pos, lr: ExprRes, rr: ExprRes) -> ExprRes {
             wd = rr.write_depth
         }
     }
-    return ExprRes { typ: res_t, is_mut: false, depth: d, write_depth: wd, is_opt: rr.is_opt, av: no_av(), ir: -1 }
+    return ExprRes { typ: res_t, is_mut: false, depth: d, write_depth: wd, is_opt: rr.is_opt, av: no_av(), ir: no_expr() }
 }
 
 fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_opt: bool) -> ExprRes {
@@ -361,9 +361,9 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                 return empty_expr_res()
             }
             if let vi = self->lookup_var(e.name) {
-                let v: VarInfo = self->vars[vi]
-                if v.ro_view && type_contains_mut_ref(self->types[0:self->type_cnt], v.typ) {
-                    self->#fail(e.pos, "'#{e.name}' is declared without '#', so its value of type #{type_str(self->types[0:self->type_cnt], v.typ)}, which holds mutable references, cannot be copied or passed with '#' (declare it '##{e.name}', or read only the fields you need)")
+                let v: VarInfo = *self->var_at(vi)
+                if v.ro_view && type_contains_mut_ref(self->types, v.typ) {
+                    self->#fail(e.pos, "'#{e.name}' is declared without '#', so its value of type #{type_str(self->types, v.typ)}, which holds mutable references, cannot be copied or passed with '#' (declare it '##{e.name}', or read only the fields you need)")
                     return empty_expr_res()
                 }
                 let mut r: ExprRes = expr_res_wd(v.typ, v.is_mut, v.val_depth, v.write_depth)
@@ -374,7 +374,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                 self->#check_func_usable(e.pos, fid)
                 if self->has_err { return empty_expr_res() }
                 self->#record_test_call_edge(fid)
-                let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
+                let ftid: TypeId = self->#intern_fn_type(self->funcs.at(fid)->sig)
                 return self->#noted(e.pos, expr_res(value_type(ftid), false, 0), IrNode.FuncValue(fid))
             }
             self->#fail(e.pos, "undefined variable '#{e.name}'")
@@ -406,9 +406,9 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                 self->#fail(e.pos, "integer literal out of i64 range")
                 return empty_expr_res()
             }
-            if has_exp && !exp_t.is_ptr && !exp_t.is_slice && exp_t.type_id >= 0 {
-                let u: i64 = underlying_id(self->types[0:self->type_cnt], exp_t.type_id)
-                if self->types[u].kind == TypeKind.U8 {
+            if has_exp && !exp_t.is_ptr && !exp_t.is_slice && !exp_t.type_id.is_none() {
+                let u: TypeId = underlying_id(self->types, exp_t.type_id)
+                if self->types.at(u)->kind == TypeKind.U8 {
                     let v: i64 = parse_i64_lit(e.value)
                     if v > 255 {
                         self->#fail(e.pos, "integer literal out of u8 range")
@@ -456,26 +456,26 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                     return empty_expr_res()
                 }
                 if er.typ.is_slice {
-                    if self->types[underlying_id(self->types[0:self->type_cnt], er.typ.type_id)].kind != TypeKind.U8 {
+                    if self->types.at(underlying_id(self->types, er.typ.type_id))->kind != TypeKind.U8 {
                         self->#fail(ep, "slice type cannot be interpolated; call '.inspect()' or convert to text")
                         return empty_expr_res()
                     }
                 } else {
-                    if er.typ.type_id < 0 {
+                    if er.typ.type_id.is_none() {
                         self->#fail(ep, "void expression cannot be interpolated")
                         return empty_expr_res()
                     }
-                    let u: i64 = underlying_id(self->types[0:self->type_cnt], er.typ.type_id)
-                    let nt: NamedType = self->types[u]
+                    let u: TypeId = underlying_id(self->types, er.typ.type_id)
+                    let nt: NamedType = *self->types.at(u)
                     let op_idx = find_op(nt, "to_text") else {
                         self->#fail(ep, "type '#{nt.name}' cannot be interpolated: define 'fn #{nt.name}.to_text() -> text'")
                         return empty_expr_res()
                     }
                     let op: OpInfo = nt.ops[op_idx]
-                    if op.func_id >= 0 {
-                        let mfi: FuncInfo = self->funcs[op.func_id]
+                    if !op.func_id.is_none() {
+                        let mfi: FuncInfo = *self->funcs.at(op.func_id)
                         let mut same_mod: bool = false
-                        if self->cur_mod_idx >= 0 && self->modules[self->cur_mod_idx].name.eq(mfi.module_name) {
+                        if !self->cur_mod_idx.is_none() && self->mod_head(self->cur_mod_idx)->name.eq(mfi.module_name) {
                             same_mod = true
                         }
                         if !mfi.module_name.is_empty() && !same_mod && !mfi.is_public {
@@ -491,7 +491,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                         self->#fail(ep, "'to_text' used in string interpolation must be pure and take no arguments")
                         return empty_expr_res()
                     }
-                    if !op.sig.has_return || op.sig.can_be_none || !type_equal(type_underlying(self->types[0:self->type_cnt], op.sig.return_type), value_type(self->text_id)) {
+                    if !op.sig.has_return || op.sig.can_be_none || !type_equal(type_underlying(self->types, op.sig.return_type), value_type(self->text_id)) {
                         self->#fail(ep, "'to_text' used in string interpolation must return 'text'")
                         return empty_expr_res()
                     }
@@ -517,21 +517,21 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                     self->#fail(p.pos, "'or' requires an optional ('... or none') expression on the left")
                     return empty_expr_res()
                 }
-                if !has || !type_compatible(self->types[0:self->type_cnt], lr.typ, want) {
+                if !has || !type_compatible(self->types, lr.typ, want) {
                     want = lr.typ
                 }
                 has = true
                 lefts.#push(lr)
             }
             let mut res: ExprRes = self->#check_expr_expected_opt(parts[parts.len() - 1].fallback, true, want, allow_opt)
-            let fallback: i64 = res.ir
+            let fallback: ExprId = res.ir
             let mut i: i64 = parts.len()
             while i > 0 && !self->has_err {
                 i = i - 1
                 res = self->#or_result(parts[i].pos, lefts[i], res)
             }
             if self->has_err || !self->ir_on { return res }
-            let ids: mut i64[] = new [; lefts.len()]
+            let ids: mut ExprId[] = new [; lefts.len()]
             for l in lefts { ids.#push(l.ir) }
             return self->#noted(e.pos, res, IrNode.OrElse(IrOrElse { lefts: ids, fallback: fallback }))
         }
@@ -542,9 +542,9 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                 self->#fail(e.pos, "cannot dereference non-pointer type")
                 return empty_expr_res()
             }
-            let du: i64 = underlying_id(self->types[0:self->type_cnt], r.typ.type_id)
-            if self->types[du].is_opaque && !self->is_internal_type(self->types[du]) {
-                self->#fail(e.pos, "cannot dereference pointer to opaque type '#{self->types[du].name}' #{self->hidden_place(self->types[du])}")
+            let du: TypeId = underlying_id(self->types, r.typ.type_id)
+            if self->types.at(du)->is_opaque && !self->is_internal_type(*self->types.at(du)) {
+                self->#fail(e.pos, "cannot dereference pointer to opaque type '#{self->types.at(du)->name}' #{self->hidden_place(*self->types.at(du))}")
                 return empty_expr_res()
             }
             let mut inner: Type = value_type(r.typ.type_id)
@@ -554,7 +554,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
             }
             let mut d: i64 = 0
             let mut wd: i64 = 0
-            if type_contains_arena_ref(self->types[0:self->type_cnt], inner) {
+            if type_contains_arena_ref(self->types, inner) {
                 d = r.depth
                 wd = r.write_depth
             }
@@ -565,7 +565,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                 let bool_t: Type = value_type(self->bool_id)
                 let r: ExprRes = self->#check_operand(e.expr, true, bool_t)
                 if self->has_err { return empty_expr_res() }
-                if !type_equal(type_underlying(self->types[0:self->type_cnt], r.typ), bool_t) {
+                if !type_equal(type_underlying(self->types, r.typ), bool_t) {
                     self->#fail(e.pos, "operator '!' requires bool operand")
                     return empty_expr_res()
                 }
@@ -575,7 +575,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                 let i64_t: Type = value_type(self->i64_id)
                 let r: ExprRes = self->#check_operand(e.expr, true, i64_t)
                 if self->has_err { return empty_expr_res() }
-                if !type_equal(type_underlying(self->types[0:self->type_cnt], r.typ), i64_t) {
+                if !type_equal(type_underlying(self->types, r.typ), i64_t) {
                     self->#fail(e.pos, "unary '-' requires i64 operand")
                     return empty_expr_res()
                 }
@@ -588,11 +588,11 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                 }
                 let pr: ExprRes = self->#check_arena_place(e.expr)
                 if self->has_err { return empty_expr_res() }
-                if pr.typ.is_ptr || pr.typ.is_slice || pr.typ.type_id < 0 {
+                if pr.typ.is_ptr || pr.typ.is_slice || pr.typ.type_id.is_none() {
                     self->#fail(e.pos, "cannot take address of pointer or slice type")
                     return empty_expr_res()
                 }
-                if type_is_effect(self->types[0:self->type_cnt], pr.typ) {
+                if type_is_effect(self->types, pr.typ) {
                     self->#fail(e.pos, "cannot take address of effect type")
                     return empty_expr_res()
                 }
@@ -609,22 +609,22 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
             }
             let mut inner_has_exp: bool = false
             let mut inner_exp: Type = void_type()
-            if has_exp && exp_t.is_ptr && exp_t.type_id >= 0 {
+            if has_exp && exp_t.is_ptr && !exp_t.type_id.is_none() {
                 inner_has_exp = true
                 inner_exp = value_type(exp_t.type_id)
             }
             let r: ExprRes = self->#check_expr_expected(e.expr, inner_has_exp, inner_exp)
             if self->has_err { return empty_expr_res() }
-            if r.typ.is_ptr || r.typ.is_slice || r.typ.type_id < 0 {
+            if r.typ.is_ptr || r.typ.is_slice || r.typ.type_id.is_none() {
                 self->#fail(e.pos, "'new' requires a value expression")
                 return empty_expr_res()
             }
-            if type_is_effect(self->types[0:self->type_cnt], r.typ) {
+            if type_is_effect(self->types, r.typ) {
                 self->#fail(e.pos, "cannot allocate effect type with 'new'")
                 return empty_expr_res()
             }
-            let mut res_tid: i64 = r.typ.type_id
-            if inner_has_exp && type_compatible(self->types[0:self->type_cnt], r.typ, inner_exp) {
+            let mut res_tid: TypeId = r.typ.type_id
+            if inner_has_exp && type_compatible(self->types, r.typ, inner_exp) {
                 res_tid = inner_exp.type_id
             }
             let mut is_mut: bool = true
@@ -632,7 +632,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                 is_mut = false
             }
             let mut wd: i64 = self->arena_depth
-            if type_contains_mut_ref(self->types[0:self->type_cnt], r.typ) && r.write_depth < wd {
+            if type_contains_mut_ref(self->types, r.typ) && r.write_depth < wd {
                 wd = r.write_depth
             }
             self->#an_note_alloc(e.pos, value_type(res_tid))
@@ -646,7 +646,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
             let mut has_elem_exp: bool = false
             let mut elem_exp: Type = void_type()
             let mut is_mut: bool = true
-            if has_exp && exp_t.is_slice && exp_t.type_id >= 0 {
+            if has_exp && exp_t.is_slice && !exp_t.type_id.is_none() {
                 has_elem_exp = true
                 elem_exp = value_type(exp_t.type_id)
                 is_mut = exp_t.is_mut
@@ -655,11 +655,11 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                 ast.OptExpr.Some(init_expr) => {
                     let ir: ExprRes = self->#check_expr_expected(init_expr, has_elem_exp, elem_exp)
                     if self->has_err { return empty_expr_res() }
-                    if ir.typ.is_ptr || ir.typ.is_slice || ir.typ.type_id < 0 {
+                    if ir.typ.is_ptr || ir.typ.is_slice || ir.typ.type_id.is_none() {
                         self->#fail(e.pos, "slice element must be a value type")
                         return empty_expr_res()
                     }
-                    if type_is_effect(self->types[0:self->type_cnt], ir.typ) {
+                    if type_is_effect(self->types, ir.typ) {
                         self->#fail(e.pos, "cannot create slice of effect type")
                         return empty_expr_res()
                     }
@@ -667,17 +667,17 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                         let i64_t: Type = value_type(self->i64_id)
                         let lr: ExprRes = self->#check_operand(le, true, i64_t)
                         if self->has_err { return empty_expr_res() }
-                        if !type_equal(type_underlying(self->types[0:self->type_cnt], lr.typ), i64_t) {
+                        if !type_equal(type_underlying(self->types, lr.typ), i64_t) {
                             self->#fail(ast.expr_pos(*le), "slice length must be i64")
                             return empty_expr_res()
                         }
                     }
-                    let mut elem_tid: i64 = ir.typ.type_id
-                    if has_elem_exp && type_compatible(self->types[0:self->type_cnt], ir.typ, elem_exp) {
+                    let mut elem_tid: TypeId = ir.typ.type_id
+                    if has_elem_exp && type_compatible(self->types, ir.typ, elem_exp) {
                         elem_tid = elem_exp.type_id
                     }
                     let mut wd: i64 = self->arena_depth
-                    if type_contains_mut_ref(self->types[0:self->type_cnt], ir.typ) && ir.write_depth < wd {
+                    if type_contains_mut_ref(self->types, ir.typ) && ir.write_depth < wd {
                         wd = ir.write_depth
                     }
                     self->#an_note_alloc(e.pos, value_type(elem_tid))
@@ -696,7 +696,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                         let i64_t: Type = value_type(self->i64_id)
                         let cr: ExprRes = self->#check_operand(cap_e, true, i64_t)
                         if self->has_err { return empty_expr_res() }
-                        if !type_equal(type_underlying(self->types[0:self->type_cnt], cr.typ), i64_t) {
+                        if !type_equal(type_underlying(self->types, cr.typ), i64_t) {
                             self->#fail(ast.expr_pos(*cap_e), "slice capacity must be i64")
                             return empty_expr_res()
                         }
@@ -711,30 +711,30 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                     }
                     let first_r: ExprRes = self->#check_expr_expected(new first_elem, has_elem_exp, elem_exp)
                     if self->has_err { return empty_expr_res() }
-                    if first_r.typ.is_ptr || first_r.typ.is_slice || first_r.typ.type_id < 0 {
+                    if first_r.typ.is_ptr || first_r.typ.is_slice || first_r.typ.type_id.is_none() {
                         self->#fail(e.pos, "slice element must be a value type")
                         return empty_expr_res()
                     }
-                    if type_is_effect(self->types[0:self->type_cnt], first_r.typ) {
+                    if type_is_effect(self->types, first_r.typ) {
                         self->#fail(e.pos, "cannot create slice of effect type")
                         return empty_expr_res()
                     }
                     let mut elem_t: Type = first_r.typ
-                    if has_elem_exp && type_compatible(self->types[0:self->type_cnt], first_r.typ, elem_exp) {
+                    if has_elem_exp && type_compatible(self->types, first_r.typ, elem_exp) {
                         elem_t = elem_exp
                     }
                     let mut wd: i64 = self->arena_depth
-                    if type_contains_mut_ref(self->types[0:self->type_cnt], elem_t) && first_r.write_depth < wd {
+                    if type_contains_mut_ref(self->types, elem_t) && first_r.write_depth < wd {
                         wd = first_r.write_depth
                     }
                     for i in 1..<e.elems.len() {
                         let er: ExprRes = self->#check_expr_expected(new e.elems[i], true, elem_t)
                         if self->has_err { return empty_expr_res() }
-                        if !type_compatible(self->types[0:self->type_cnt], er.typ, elem_t) {
+                        if !type_compatible(self->types, er.typ, elem_t) {
                             self->#fail(e.pos, "slice literal element type mismatch")
                             return empty_expr_res()
                         }
-                        if type_contains_mut_ref(self->types[0:self->type_cnt], elem_t) && er.write_depth < wd {
+                        if type_contains_mut_ref(self->types, elem_t) && er.write_depth < wd {
                             wd = er.write_depth
                         }
                     }
@@ -753,7 +753,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
             let i64_t: Type = value_type(self->i64_id)
             let ir: ExprRes = self->#check_operand(e.index, true, i64_t)
             if self->has_err { return empty_expr_res() }
-            if !type_equal(type_underlying(self->types[0:self->type_cnt], ir.typ), i64_t) {
+            if !type_equal(type_underlying(self->types, ir.typ), i64_t) {
                 self->#fail(ast.expr_pos(*e.index), "slice index must be i64")
                 return empty_expr_res()
             }
@@ -764,7 +764,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
             }
             let mut d: i64 = 0
             let mut wd: i64 = 0
-            if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) {
+            if type_contains_arena_ref(self->types, elem_t) {
                 d = xr.depth
                 wd = xr.write_depth
             }
@@ -773,7 +773,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
         ast.Expr.Slice(e) => {
             let xr: ExprRes = self->#check_expr(e.x)
             if self->has_err { return empty_expr_res() }
-            let is_text: bool = !xr.typ.is_ptr && !xr.typ.is_slice && xr.typ.type_id >= 0 && self->types[underlying_id(self->types[0:self->type_cnt], xr.typ.type_id)].kind == TypeKind.Text
+            let is_text: bool = !xr.typ.is_ptr && !xr.typ.is_slice && !xr.typ.type_id.is_none() && self->types.at(underlying_id(self->types, xr.typ.type_id))->kind == TypeKind.Text
             if !xr.typ.is_slice && !is_text {
                 self->#fail(e.pos, "slicing requires a slice or text type")
                 return empty_expr_res()
@@ -784,7 +784,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
             if let ast.OptExpr.Some(lo) = e.low {
                 let lr: ExprRes = self->#check_operand(lo, true, i64_t)
                 if self->has_err { return empty_expr_res() }
-                if !type_equal(type_underlying(self->types[0:self->type_cnt], lr.typ), i64_t) {
+                if !type_equal(type_underlying(self->types, lr.typ), i64_t) {
                     self->#fail(ast.expr_pos(*lo), "slice low bound must be i64")
                     return empty_expr_res()
                 }
@@ -793,7 +793,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
             if let ast.OptExpr.Some(hi) = e.high {
                 let hr: ExprRes = self->#check_operand(hi, true, i64_t)
                 if self->has_err { return empty_expr_res() }
-                if !type_equal(type_underlying(self->types[0:self->type_cnt], hr.typ), i64_t) {
+                if !type_equal(type_underlying(self->types, hr.typ), i64_t) {
                     self->#fail(ast.expr_pos(*hi), "slice high bound must be i64")
                     return empty_expr_res()
                 }
@@ -810,8 +810,8 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
         }
         ast.Expr.StructLit(e) => {
             let tid = self->#lookup_type(e.pos, e.module_name, e.type_name) else { return empty_expr_res() }
-            let u: i64 = underlying_id(self->types[0:self->type_cnt], tid)
-            let nt: NamedType = self->types[u]
+            let u: TypeId = underlying_id(self->types, tid)
+            let nt: NamedType = *self->types.at(u)
             if nt.kind != TypeKind.Struct {
                 self->#fail(e.pos, "type is not a struct")
                 return empty_expr_res()
@@ -839,15 +839,15 @@ fn Checker.#check_expr_node(expr: ast.Expr*, has_exp: bool, exp_t: Type, allow_o
                 let ft: Type = nt.fields[fidx].typ
                 let vr: ExprRes = self->#check_expr_expected(fi.value, true, ft)
                 if self->has_err { return empty_expr_res() }
-                if !type_compatible(self->types[0:self->type_cnt], vr.typ, ft) {
-                    self->#fail(fi.pos, "field '#{fi.name}' type mismatch: got #{type_str(self->types[0:self->type_cnt], vr.typ)}, want #{type_str(self->types[0:self->type_cnt], ft)}")
+                if !type_compatible(self->types, vr.typ, ft) {
+                    self->#fail(fi.pos, "field '#{fi.name}' type mismatch: got #{type_str(self->types, vr.typ)}, want #{type_str(self->types, ft)}")
                     return empty_expr_res()
                 }
                 if self->ir_on { inits.#push(IrFieldInit { field: fidx, value: vr.ir }) }
-                if type_contains_arena_ref(self->types[0:self->type_cnt], ft) && vr.depth > max_d {
+                if type_contains_arena_ref(self->types, ft) && vr.depth > max_d {
                     max_d = vr.depth
                 }
-                if type_contains_mut_ref(self->types[0:self->type_cnt], ft) && (!has_mut_f || vr.write_depth < min_wd) {
+                if type_contains_mut_ref(self->types, ft) && (!has_mut_f || vr.write_depth < min_wd) {
                     min_wd = vr.write_depth
                     has_mut_f = true
                 }
@@ -897,7 +897,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
     if self->has_err { return empty_expr_res() }
     if self->an_on {
         // The body was checked (and analysed) on its own in the first pass.
-        let aftid: i64 = self->#intern_fn_type(rsig)
+        let aftid: TypeId = self->#intern_fn_type(rsig)
         return expr_res(value_type(aftid), false, 0)
     }
 
@@ -992,7 +992,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
     self->anon_sig = saved_anon_sig
 
     if self->has_err { return empty_expr_res() }
-    let ftid: i64 = self->#intern_fn_type(rsig)
+    let ftid: TypeId = self->#intern_fn_type(rsig)
     return expr_res(value_type(ftid), false, 0)
 }
 
@@ -1011,20 +1011,20 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                 }
                 if !is_var {
                     if let mi = self->find_use_alias(id.name) {
-                        if let fid = self->module_names[mi].pub_funcs.get(e.name) {
+                        if let fid = self->mod_names(mi)->pub_funcs.get(e.name) {
                             self->#check_func_usable(e.pos, fid)
                             if self->has_err { return empty_expr_res() }
                             self->#record_test_call_edge(fid)
-                            let ftid: i64 = self->#intern_fn_type(self->funcs[fid].sig)
+                            let ftid: TypeId = self->#intern_fn_type(self->funcs.at(fid)->sig)
                             return self->#noted(e.pos, expr_res(value_type(ftid), false, 0), IrNode.FuncValue(fid))
                         }
                     }
-                    let mut resolved_tid: i64 = self->find_local_declared_type(id.name) or -1
-                    if resolved_tid < 0 && self->cur_allow_platform {
-                        resolved_tid = self->find_platform_type(id.name) or -1
+                    let mut resolved_tid: TypeId = self->find_local_declared_type(id.name) or no_type()
+                    if resolved_tid.is_none() && self->cur_allow_platform {
+                        resolved_tid = self->find_platform_type(id.name) or no_type()
                     }
-                    if resolved_tid >= 0 {
-                        let nt: NamedType = self->types[resolved_tid]
+                    if !resolved_tid.is_none() {
+                        let nt: NamedType = *self->types.at(resolved_tid)
                         if nt.kind == TypeKind.IntEnum {
                             let vidx = find_enum_value(nt, e.name) else {
                                 self->#fail(e.pos, "unknown enum value")
@@ -1050,16 +1050,16 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
                 if !inner.arrow && !inner.mutate {
                     match *inner.x {
                         ast.Expr.Ident(mod_id) => {
-                            let mut tid: i64 = -1
+                            let mut tid: TypeId = no_type()
                             if let mi = self->find_use_alias(mod_id.name) {
-                                tid = self->module_names[mi].pub_types.get(inner.name) or -1
+                                tid = self->mod_names(mi)->pub_types.get(inner.name) or no_type()
                             } else if self->cur_allow_platform {
                                 if let ei = self->find_effect_alias(mod_id.name) {
-                                    tid = self->find_type_in_list(self->effects[ei].type_ids, inner.name) or -1
+                                    tid = self->find_type_in_list(self->effects[ei].type_ids, inner.name) or no_type()
                                 }
                             }
-                            if tid >= 0 {
-                                let nt: NamedType = self->types[tid]
+                            if !tid.is_none() {
+                                let nt: NamedType = *self->types.at(tid)
                                 if (nt.kind == TypeKind.IntEnum || nt.kind == TypeKind.TaggedEnum) && (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
                                     self->#fail(e.pos, "cannot access variant of opaque or sealed enum '#{nt.name}' #{self->hidden_place(nt)}")
                                     return empty_expr_res()
@@ -1102,8 +1102,8 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
             self->#fail(e.pos, "cannot use '->' on non-pointer type")
             return empty_expr_res()
         }
-        let u: i64 = underlying_id(self->types[0:self->type_cnt], xr.typ.type_id)
-        let nt: NamedType = self->types[u]
+        let u: TypeId = underlying_id(self->types, xr.typ.type_id)
+        let nt: NamedType = *self->types.at(u)
         if nt.kind != TypeKind.Struct {
             self->#fail(e.pos, "pointer target is not a struct")
             return empty_expr_res()
@@ -1123,18 +1123,18 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
         }
         let mut d: i64 = 0
         let mut wd: i64 = 0
-        if type_contains_arena_ref(self->types[0:self->type_cnt], ft) {
+        if type_contains_arena_ref(self->types, ft) {
             d = xr.depth
             wd = xr.write_depth
         }
         return self->#noted(e.pos, expr_res_wd(ft, xr.typ.is_mut, d, wd), IrNode.Field(IrField { x: xr.ir, arrow: true, field: fidx }))
     }
-    if xr.typ.is_ptr || xr.typ.is_slice || xr.typ.type_id < 0 {
+    if xr.typ.is_ptr || xr.typ.is_slice || xr.typ.type_id.is_none() {
         self->#fail(e.pos, "field access requires struct value or '->'")
         return empty_expr_res()
     }
-    let u: i64 = underlying_id(self->types[0:self->type_cnt], xr.typ.type_id)
-    let nt: NamedType = self->types[u]
+    let u: TypeId = underlying_id(self->types, xr.typ.type_id)
+    let nt: NamedType = *self->types.at(u)
     if nt.kind != TypeKind.Struct {
         self->#fail(e.pos, "type has no fields")
         return empty_expr_res()
@@ -1154,7 +1154,7 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
     }
     let mut d: i64 = 0
     let mut wd: i64 = 0
-    if type_contains_arena_ref(self->types[0:self->type_cnt], ft) {
+    if type_contains_arena_ref(self->types, ft) {
         d = xr.depth
         wd = xr.write_depth
     }
@@ -1168,7 +1168,7 @@ fn Checker.#check_binary_expr(e: ast.BinaryExpr) -> ExprRes {
         if self->has_err { return empty_expr_res() }
         let rr: ExprRes = self->#check_operand(e.right, true, bool_t)
         if self->has_err { return empty_expr_res() }
-        if !type_equal(type_underlying(self->types[0:self->type_cnt], lr.typ), bool_t) || !type_equal(type_underlying(self->types[0:self->type_cnt], rr.typ), bool_t) {
+        if !type_equal(type_underlying(self->types, lr.typ), bool_t) || !type_equal(type_underlying(self->types, rr.typ), bool_t) {
             self->#fail(e.pos, "logical operator requires bool operands")
             return empty_expr_res()
         }
@@ -1181,36 +1181,36 @@ fn Checker.#check_binary_expr(e: ast.BinaryExpr) -> ExprRes {
     if self->has_err { return empty_expr_res() }
 
     let node: IrNode = IrNode.Binary(IrBinary { op: e.op, left: lr.ir, right: rr.ir })
-    let lu: Type = type_underlying(self->types[0:self->type_cnt], lr.typ)
-    let ru: Type = type_underlying(self->types[0:self->type_cnt], rr.typ)
+    let lu: Type = type_underlying(self->types, lr.typ)
+    let ru: Type = type_underlying(self->types, rr.typ)
     if !type_equal(lu, ru) {
-        self->#fail(e.pos, "binary operator operand type mismatch: #{type_str(self->types[0:self->type_cnt], lr.typ)} vs #{type_str(self->types[0:self->type_cnt], rr.typ)}")
+        self->#fail(e.pos, "binary operator operand type mismatch: #{type_str(self->types, lr.typ)} vs #{type_str(self->types, rr.typ)}")
         return empty_expr_res()
     }
 
     if e.op == token.Kind.Plus || e.op == token.Kind.Minus || e.op == token.Kind.Star || e.op == token.Kind.Slash || e.op == token.Kind.Percent {
-        if !type_is_int(self->types[0:self->type_cnt], lu) {
+        if !type_is_int(self->types, lu) {
             self->#fail(e.pos, "arithmetic operator requires integer operands")
             return empty_expr_res()
         }
         return self->#noted(e.pos, expr_res(lu, false, 0), node)
     }
     if e.op == token.Kind.Lt || e.op == token.Kind.Le || e.op == token.Kind.Gt || e.op == token.Kind.Ge {
-        if !type_is_int(self->types[0:self->type_cnt], lu) {
+        if !type_is_int(self->types, lu) {
             self->#fail(e.pos, "ordering operator requires integer operands")
             return empty_expr_res()
         }
         return self->#noted(e.pos, expr_res(bool_t, false, 0), node)
     }
     if e.op == token.Kind.Eq || e.op == token.Kind.Neq {
-        if lu.is_ptr || lu.is_slice || lu.type_id < 0 {
+        if lu.is_ptr || lu.is_slice || lu.type_id.is_none() {
             self->#fail(e.pos, "operator == / != not supported for this type")
             return empty_expr_res()
         }
-        if !has_equality(self->types[lu.type_id]) {
+        if !has_equality(*self->types.at(lu.type_id)) {
             let mut op: text = "=="
             if e.op == token.Kind.Neq { op = "!=" }
-            self->#fail(e.pos, "operator #{op} is not supported for type #{self->types[lu.type_id].name}")
+            self->#fail(e.pos, "operator #{op} is not supported for type #{self->types.at(lu.type_id)->name}")
             return empty_expr_res()
         }
         return self->#noted(e.pos, expr_res(bool_t, false, 0), node)
@@ -1230,9 +1230,9 @@ fn has_equality(nt: NamedType) -> bool {
     return nt.kind == TypeKind.Bool || nt.kind == TypeKind.U8 || nt.kind == TypeKind.I64 || nt.kind == TypeKind.IntEnum
 }
 
-// 'fid' is the called function, -1 when it is not known (a function value).
+// 'fid' is the called function, no_func() when it is not known (a function value).
 // Returns the arguments in ir_exprs, while the IR is recorded.
-fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) -> i64[] {
+fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: FuncId) -> ExprId[] {
     let self_call: bool = self->an_is_self_call(fid)
     if call.has_semi != sig.has_semi {
         if sig.has_semi {
@@ -1252,7 +1252,7 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) -> i
     }
     for i, arg in call.effect_args {
         let pt: Type = sig.effect_params[i]
-        let needs_hash: bool = type_contains_mut_ref(self->types[0:self->type_cnt], pt)
+        let needs_hash: bool = type_contains_mut_ref(self->types, pt)
         if needs_hash && !arg.mutate {
             self->#fail(arg.pos, "mutable effect argument requires '#' at call site")
             return new []
@@ -1263,13 +1263,13 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) -> i
         }
         let r: ExprRes = self->#check_expr_expected(arg.expr, true, pt)
         if self->has_err { return new [] }
-        if !type_compatible(self->types[0:self->type_cnt], r.typ, pt) {
+        if !type_compatible(self->types, r.typ, pt) {
             self->#fail(arg.pos, "effect argument type mismatch")
             return new []
         }
         self->#mark_eff_used(arg.expr)
     }
-    let mut args: mut i64[] = new []
+    let mut args: mut ExprId[] = new []
     if self->ir_on { args = new [; call.pure_args.len()] }
     for j, arg in call.pure_args {
         let pt: Type = sig.pure_params[j]
@@ -1283,7 +1283,7 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) -> i
             return new []
         }
         if !needs_hash && arg.mutate && sig.hash_dropped[j] && !self->in_generic_module() {
-            self->#fail(arg.pos, "argument cannot use '#': the parameter is declared with '#', but '#' is dropped here because its type #{type_str(self->types[0:self->type_cnt], sig.pure_params[j])} holds no mutable reference (write it without '#')")
+            self->#fail(arg.pos, "argument cannot use '#': the parameter is declared with '#', but '#' is dropped here because its type #{type_str(self->types, sig.pure_params[j])} holds no mutable reference (write it without '#')")
             return new []
         }
         if !needs_hash && arg.mutate && !sig.hash_dropped[j] {
@@ -1295,8 +1295,8 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) -> i
             // also sees it as unmarked, so the value is not extracted.
             let pr: ExprRes = self->#check_arena_place(arg.expr)
             if self->has_err { return new [] }
-            if !type_compatible(self->types[0:self->type_cnt], pr.typ, pt) {
-                self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types[0:self->type_cnt], pr.typ)}, want #{type_str(self->types[0:self->type_cnt], pt)}")
+            if !type_compatible(self->types, pr.typ, pt) {
+                self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types, pr.typ)}, want #{type_str(self->types, pt)}")
                 return new []
             }
             if self->ir_on { args.#push(pr.ir) }
@@ -1304,8 +1304,8 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) -> i
         }
         let r: ExprRes = self->#check_expr_expected(arg.expr, true, pt)
         if self->has_err { return new [] }
-        if !type_compatible(self->types[0:self->type_cnt], r.typ, pt) {
-            self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types[0:self->type_cnt], r.typ)}, want #{type_str(self->types[0:self->type_cnt], pt)}")
+        if !type_compatible(self->types, r.typ, pt) {
+            self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types, r.typ)}, want #{type_str(self->types, pt)}")
             return new []
         }
         if self->an_on && arg.mutate {
@@ -1317,7 +1317,7 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) -> i
             }
             self->#an_pass(av_all(av), self_call, target)
         }
-        if self->judges_arena() && self->arena_depth > 0 && needs_hash && r.write_depth < self->arena_depth && type_contains_arena_ref(self->types[0:self->type_cnt], value_type(pt.type_id)) {
+        if self->judges_arena() && self->arena_depth > 0 && needs_hash && r.write_depth < self->arena_depth && type_contains_arena_ref(self->types, value_type(pt.type_id)) {
             self->#fail(arg.pos, "cannot pass outer mutable argument containing references into a call inside an 'arena fn'")
             return new []
         }
@@ -1326,10 +1326,10 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: i64) -> i
     return args
 }
 
-fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> ExprRes
-    requires tid >= 0 && tid < self->type_cnt
+fn Checker.#check_variant_call(call: ast.CallExpr, tid: TypeId, vname: text) -> ExprRes
+    requires self->types.has(tid)
 {
-    let nt: NamedType = self->types[tid]
+    let nt: NamedType = *self->types.at(tid)
     if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
         self->#fail(call.pos, "cannot construct variant of opaque or sealed enum '#{nt.name}' #{self->hidden_place(nt)}")
         return empty_expr_res()
@@ -1354,57 +1354,57 @@ fn Checker.#check_variant_call(call: ast.CallExpr, tid: i64, vname: text) -> Exp
     }
     let r: ExprRes = self->#check_expr_expected(arg.expr, true, vi.payload)
     if self->has_err { return empty_expr_res() }
-    if !type_compatible(self->types[0:self->type_cnt], r.typ, vi.payload) {
+    if !type_compatible(self->types, r.typ, vi.payload) {
         self->#fail(arg.pos, "variant payload type mismatch")
         return empty_expr_res()
     }
     let res_t: Type = value_type(tid)
     let mut d: i64 = r.depth
     let mut wd: i64 = r.write_depth
-    if !type_contains_arena_ref(self->types[0:self->type_cnt], res_t) {
+    if !type_contains_arena_ref(self->types, res_t) {
         d = 0
         wd = 0
     }
     return self->#noted(call.pos, expr_res_wd(res_t, false, d, wd), IrNode.Variant(IrVariant { variant: vidx, payload: r.ir }))
 }
 
-fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee_t: Type, callee: i64) -> ExprRes {
-    if callee_t.is_ptr || callee_t.is_slice || callee_t.type_id < 0 {
+fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee_t: Type, callee: ExprId) -> ExprRes {
+    if callee_t.is_ptr || callee_t.is_slice || callee_t.type_id.is_none() {
         self->#fail(callee_pos, "expression is not callable")
         return empty_expr_res()
     }
-    let u: i64 = underlying_id(self->types[0:self->type_cnt], callee_t.type_id)
-    if self->types[u].kind != TypeKind.FnShape {
+    let u: TypeId = underlying_id(self->types, callee_t.type_id)
+    if self->types.at(u)->kind != TypeKind.FnShape {
         self->#fail(callee_pos, "expression is not callable")
         return empty_expr_res()
     }
-    let sig: ResolvedSig = self->types[u].fn_sig
+    let sig: ResolvedSig = self->types.at(u)->fn_sig
     if self->in_contract && sig.has_semi {
         self->#fail(callee_pos, "effectful function cannot be called inside a contract")
         return empty_expr_res()
     }
-    let args: i64[] = self->#check_call_args(call, sig, -1)
+    let args: ExprId[] = self->#check_call_args(call, sig, no_func())
     if self->has_err { return empty_expr_res() }
     if !sig.has_return {
         return empty_expr_res()
     }
     let mut d: i64 = 0
-    if type_contains_arena_ref(self->types[0:self->type_cnt], sig.return_type) {
+    if type_contains_arena_ref(self->types, sig.return_type) {
         d = self->arena_depth
     }
-    return self->#noted(call.pos, ExprRes { typ: sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: sig.can_be_none, av: no_av(), ir: -1 }, IrNode.ValueCall(IrValueCall { callee: callee, args: args }))
+    return self->#noted(call.pos, ExprRes { typ: sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: sig.can_be_none, av: no_av(), ir: no_expr() }, IrNode.ValueCall(IrValueCall { callee: callee, args: args }))
 }
 
 // A call of the function 'fid', which the name at 'pos' stands for
-fn Checker.#check_direct_call(call: ast.CallExpr, pos: diag.Pos, fid: i64) -> ExprRes
-    requires fid >= 0 && fid < self->func_cnt
+fn Checker.#check_direct_call(call: ast.CallExpr, pos: diag.Pos, fid: FuncId) -> ExprRes
+    requires self->funcs.has(fid)
 {
-    let fi: FuncInfo = self->funcs[fid]
+    let fi: FuncInfo = *self->funcs.at(fid)
     if self->in_contract && fi.sig.has_semi {
         self->#fail(pos, "effectful function cannot be called inside a contract")
         return empty_expr_res()
     }
-    let args: i64[] = self->#check_call_args(call, fi.sig, fid)
+    let args: ExprId[] = self->#check_call_args(call, fi.sig, fid)
     if self->has_err { return empty_expr_res() }
     self->#check_func_usable(pos, fid)
     if self->has_err { return empty_expr_res() }
@@ -1413,18 +1413,18 @@ fn Checker.#check_direct_call(call: ast.CallExpr, pos: diag.Pos, fid: i64) -> Ex
         return empty_expr_res()
     }
     let mut d: i64 = 0
-    if type_contains_arena_ref(self->types[0:self->type_cnt], fi.sig.return_type) {
+    if type_contains_arena_ref(self->types, fi.sig.return_type) {
         d = self->arena_depth
     }
-    return self->#noted(call.pos, ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: fi.sig.can_be_none, av: no_av(), ir: -1 }, IrNode.DirectCall(IrCall { func_id: fid, args: args }))
+    return self->#noted(call.pos, ExprRes { typ: fi.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: fi.sig.can_be_none, av: no_av(), ir: no_expr() }, IrNode.DirectCall(IrCall { func_id: fid, args: args }))
 }
 
 fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
     match *call.callee {
         ast.Expr.Ident(id) => {
             if let vi = self->lookup_var(id.name) {
-                let callee: i64 = self->#add_ir_var(id.pos, vi)
-                return self->#check_fn_value_call(call, id.pos, self->vars[vi].typ, callee)
+                let callee: ExprId = self->#add_ir_var(id.pos, vi)
+                return self->#check_fn_value_call(call, id.pos, self->var_at(vi)->typ, callee)
             }
             let fid = self->find_cur_func(id.name) else {
                 self->#fail(id.pos, "undefined function '#{id.name}'")
@@ -1443,17 +1443,17 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         }
                         if !is_var {
                             if let mi = self->find_use_alias(id.name) {
-                                let fid = self->module_names[mi].pub_funcs.get(sel.name) else {
-                                    self->#fail(sel.pos, "module '#{self->modules[mi].name}' has no public function '#{sel.name}'")
+                                let fid = self->mod_names(mi)->pub_funcs.get(sel.name) else {
+                                    self->#fail(sel.pos, "module '#{self->mod_head(mi)->name}' has no public function '#{sel.name}'")
                                     return empty_expr_res()
                                 }
                                 return self->#check_direct_call(call, sel.pos, fid)
                             }
-                            let mut tid: i64 = self->find_local_declared_type(id.name) or -1
-                            if tid < 0 && self->cur_allow_platform {
-                                tid = self->find_platform_type(id.name) or -1
+                            let mut tid: TypeId = self->find_local_declared_type(id.name) or no_type()
+                            if tid.is_none() && self->cur_allow_platform {
+                                tid = self->find_platform_type(id.name) or no_type()
                             }
-                            if tid >= 0 && self->types[tid].kind == TypeKind.TaggedEnum {
+                            if !tid.is_none() && self->types.at(tid)->kind == TypeKind.TaggedEnum {
                                 return self->#check_variant_call(call, tid, sel.name)
                             }
                         }
@@ -1461,15 +1461,15 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     ast.Expr.Selector(inner) => {
                         if !inner.arrow && !inner.mutate {
                             if let ast.Expr.Ident(mod_id) = *inner.x {
-                                let mut tid: i64 = -1
+                                let mut tid: TypeId = no_type()
                                 if let mi = self->find_use_alias(mod_id.name) {
-                                    tid = self->module_names[mi].pub_types.get(inner.name) or -1
+                                    tid = self->mod_names(mi)->pub_types.get(inner.name) or no_type()
                                 } else if self->cur_allow_platform {
                                     if let ei = self->find_effect_alias(mod_id.name) {
-                                        tid = self->find_type_in_list(self->effects[ei].type_ids, inner.name) or -1
+                                        tid = self->find_type_in_list(self->effects[ei].type_ids, inner.name) or no_type()
                                     }
                                 }
-                                if tid >= 0 && self->types[tid].kind == TypeKind.TaggedEnum {
+                                if !tid.is_none() && self->types.at(tid)->kind == TypeKind.TaggedEnum {
                                     return self->#check_variant_call(call, tid, sel.name)
                                 }
                             }
@@ -1488,7 +1488,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 if self->has_err { return empty_expr_res() }
             }
             if sel.effect_op && (recv.typ.is_slice || !recv.typ.is_ptr) {
-                self->#fail(sel.pos, "'~>' is only for effect operations ('#{type_str(self->types[0:self->type_cnt], recv.typ)}' is not an effect type)")
+                self->#fail(sel.pos, "'~>' is only for effect operations ('#{type_str(self->types, recv.typ)}' is not an effect type)")
                 return empty_expr_res()
             }
             if recv.typ.is_slice {
@@ -1532,25 +1532,25 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     }
                     let elem_t: Type = value_type(recv.typ.type_id)
                     // '#push(#v: T)': '#' is declared exactly when T holds mutable references.
-                    let push_hash: bool = type_contains_mut_ref(self->types[0:self->type_cnt], elem_t)
+                    let push_hash: bool = type_contains_mut_ref(self->types, elem_t)
                     if push_hash && !call.pure_args[0].mutate {
-                        self->#fail(call.pure_args[0].pos, "pushing a value of type #{type_str(self->types[0:self->type_cnt], elem_t)} holding mutable references requires '#' (write 'xs.#push(#v)')")
+                        self->#fail(call.pure_args[0].pos, "pushing a value of type #{type_str(self->types, elem_t)} holding mutable references requires '#' (write 'xs.#push(#v)')")
                         return empty_expr_res()
                     }
                     if !push_hash && call.pure_args[0].mutate && !self->in_generic_module() {
-                        self->#fail(call.pure_args[0].pos, "argument cannot use '#': elements of type #{type_str(self->types[0:self->type_cnt], elem_t)} hold no mutable reference")
+                        self->#fail(call.pure_args[0].pos, "argument cannot use '#': elements of type #{type_str(self->types, elem_t)} hold no mutable reference")
                         return empty_expr_res()
                     }
                     let vr: ExprRes = self->#check_expr_expected(call.pure_args[0].expr, true, elem_t)
                     if self->has_err { return empty_expr_res() }
-                    if !type_compatible(self->types[0:self->type_cnt], vr.typ, elem_t) {
-                        self->#fail(call.pure_args[0].pos, "slice .#push() argument type mismatch: got #{type_str(self->types[0:self->type_cnt], vr.typ)}, want #{type_str(self->types[0:self->type_cnt], elem_t)}")
+                    if !type_compatible(self->types, vr.typ, elem_t) {
+                        self->#fail(call.pure_args[0].pos, "slice .#push() argument type mismatch: got #{type_str(self->types, vr.typ)}, want #{type_str(self->types, elem_t)}")
                         return empty_expr_res()
                     }
                     if self->an_on && call.pure_args[0].mutate {
                         self->#an_escape(av_all(self->av_strip(self->#an_eval(call.pure_args[0].expr), elem_t)))
                     }
-                    if self->judges_arena() && type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) && vr.depth > recv.write_depth {
+                    if self->judges_arena() && type_contains_arena_ref(self->types, elem_t) && vr.depth > recv.write_depth {
                         self->#fail(call.pure_args[0].pos, "cannot store arena-local value into outer slice")
                         return empty_expr_res()
                     }
@@ -1575,15 +1575,15 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     }
                     let mut d: i64 = 0
                     let mut wd: i64 = 0
-                    if type_contains_arena_ref(self->types[0:self->type_cnt], elem_t) {
+                    if type_contains_arena_ref(self->types, elem_t) {
                         d = recv.depth
                         wd = recv.write_depth
                     }
                     let mut end: SliceOp = SliceOp.First
                     if sel.name.eq("last") { end = SliceOp.Last }
-                    return self->#noted(call.pos, ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: wd, is_opt: true, av: no_av(), ir: -1 }, IrNode.SliceOp(IrSliceCall { op: end, x: recv.ir }))
+                    return self->#noted(call.pos, ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: wd, is_opt: true, av: no_av(), ir: no_expr() }, IrNode.SliceOp(IrSliceCall { op: end, x: recv.ir }))
                 }
-                if sel.name.eq("to_text") && !sel.mutate && self->types[underlying_id(self->types[0:self->type_cnt], recv.typ.type_id)].kind == TypeKind.U8 {
+                if sel.name.eq("to_text") && !sel.mutate && self->types.at(underlying_id(self->types, recv.typ.type_id))->kind == TypeKind.U8 {
                     if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
                         self->#fail(call.pos, "u8[].to_text() takes no arguments")
                         return empty_expr_res()
@@ -1599,8 +1599,8 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         self->#fail(call.pos, "'.inspect()' takes no arguments")
                         return empty_expr_res()
                     }
-                    let su: i64 = underlying_id(self->types[0:self->type_cnt], recv.typ.type_id)
-                    let snt: NamedType = self->types[su]
+                    let su: TypeId = underlying_id(self->types, recv.typ.type_id)
+                    let snt: NamedType = *self->types.at(su)
                     if (snt.is_opaque || snt.is_sealed) && !self->is_internal_type(snt) {
                         self->#fail(sel.pos, "'.inspect()' is not supported for slices of opaque or sealed types")
                         return empty_expr_res()
@@ -1618,7 +1618,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     return empty_expr_res()
                 }
             } else {
-                if recv.typ.is_ptr && type_is_effect(self->types[0:self->type_cnt], recv.typ) {
+                if recv.typ.is_ptr && type_is_effect(self->types, recv.typ) {
                     self->#fail(sel.pos, "effect operations are called with '~>' (write 'x~>#{sel.name}(...)')")
                     return empty_expr_res()
                 }
@@ -1629,8 +1629,8 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 can_mutate = recv.is_mut
             }
 
-            let target_tid: i64 = underlying_id(self->types[0:self->type_cnt], recv.typ.type_id)
-            let nt: NamedType = self->types[target_tid]
+            let target_tid: TypeId = underlying_id(self->types, recv.typ.type_id)
+            let nt: NamedType = *self->types.at(target_tid)
             if sel.name.eq("inspect") {
                 if sel.mutate {
                     self->#fail(sel.pos, "non-mutating operation cannot be called with '#'")
@@ -1666,7 +1666,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                             return empty_expr_res()
                         }
                         let ft: Type = nt.fields[fidx].typ
-                        let callee: i64 = self->#add_ir(sel.pos, ft, false, IrNode.Field(IrField { x: recv.ir, arrow: sel.arrow, field: fidx }))
+                        let callee: ExprId = self->#add_ir(sel.pos, ft, false, IrNode.Field(IrField { x: recv.ir, arrow: sel.arrow, field: fidx }))
                         return self->#check_fn_value_call(call, sel.pos, ft, callee)
                     }
                 }
@@ -1674,8 +1674,8 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 return empty_expr_res()
             }
             let op: OpInfo = nt.ops[op_idx]
-            if op.func_id >= 0 {
-                let mfi: FuncInfo = self->funcs[op.func_id]
+            if !op.func_id.is_none() {
+                let mfi: FuncInfo = *self->funcs.at(op.func_id)
                 if !self->can_call_method(mfi) {
                     self->#fail(sel.pos, "method is not public")
                     return empty_expr_res()
@@ -1701,16 +1701,16 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 self->#fail(sel.pos, "receiver is not mutable")
                 return empty_expr_res()
             }
-            if self->judges_arena() && self->arena_depth > 0 && op.mutate && nt.kind != TypeKind.Effect && recv.write_depth < self->arena_depth && type_contains_arena_ref(self->types[0:self->type_cnt], value_type(target_tid)) {
+            if self->judges_arena() && self->arena_depth > 0 && op.mutate && nt.kind != TypeKind.Effect && recv.write_depth < self->arena_depth && type_contains_arena_ref(self->types, value_type(target_tid)) {
                 self->#fail(sel.pos, "cannot call mutating method on outer receiver containing references inside an 'arena fn'")
                 return empty_expr_res()
             }
             if self->an_on && sel.mutate && !sel.effect_op {
                 self->#an_pass(av_all(self->#an_eval(sel.x)), self->an_is_self_call(op.func_id), self->an_self_origin)
             }
-            let args: i64[] = self->#check_call_args(call, op.sig, op.func_id)
+            let args: ExprId[] = self->#check_call_args(call, op.sig, op.func_id)
             if self->has_err { return empty_expr_res() }
-            if op.func_id >= 0 {
+            if !op.func_id.is_none() {
                 self->#check_func_usable(sel.pos, op.func_id)
                 if self->has_err { return empty_expr_res() }
                 self->#record_test_call_edge(op.func_id)
@@ -1722,11 +1722,11 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 return empty_expr_res()
             }
             let mut d: i64 = 0
-            if type_contains_arena_ref(self->types[0:self->type_cnt], op.sig.return_type) {
+            if type_contains_arena_ref(self->types, op.sig.return_type) {
                 d = self->arena_depth
             }
-            let r: ExprRes = ExprRes { typ: op.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: op.sig.can_be_none, av: no_av(), ir: -1 }
-            if op.func_id >= 0 {
+            let r: ExprRes = ExprRes { typ: op.sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: op.sig.can_be_none, av: no_av(), ir: no_expr() }
+            if !op.func_id.is_none() {
                 return self->#noted(call.pos, r, IrNode.Method(IrMethod { func_id: op.func_id, recv: recv.ir, arrow: sel.arrow, args: args }))
             }
             if !op.is_builtin { return r }

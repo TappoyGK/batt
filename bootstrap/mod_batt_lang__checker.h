@@ -4,11 +4,26 @@
 #include "mod_util__diag.h"
 #include "mod_batt_lang__loader.h"
 #include "mod_batt_lang__token.h"
-#include "mod_util__text_hash_map__V_i64.h"
 
+typedef struct batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap;
+typedef struct batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_Entry batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_Entry;
+typedef struct batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap;
+typedef struct batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_Entry batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_Entry;
+typedef struct batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk;
+typedef struct batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain;
+typedef struct batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk;
+typedef struct batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk;
+typedef struct batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain;
+typedef struct batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk;
 typedef struct batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk;
 typedef struct batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain;
 typedef struct batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_OptChunk batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_OptChunk;
+typedef struct batt_m_batt_lang__checker_TypeId batt_m_batt_lang__checker_TypeId;
+typedef struct batt_m_batt_lang__checker_FuncId batt_m_batt_lang__checker_FuncId;
+typedef struct batt_m_batt_lang__checker_ModuleId batt_m_batt_lang__checker_ModuleId;
+typedef struct batt_m_batt_lang__checker_ExprId batt_m_batt_lang__checker_ExprId;
+typedef struct batt_m_batt_lang__checker_ParamId batt_m_batt_lang__checker_ParamId;
+typedef struct batt_m_batt_lang__checker_VarId batt_m_batt_lang__checker_VarId;
 typedef struct batt_m_batt_lang__checker_Type batt_m_batt_lang__checker_Type;
 typedef struct batt_m_batt_lang__checker_FieldInfo batt_m_batt_lang__checker_FieldInfo;
 typedef struct batt_m_batt_lang__checker_EnumValueInfo batt_m_batt_lang__checker_EnumValueInfo;
@@ -37,6 +52,9 @@ typedef struct batt_m_batt_lang__checker_EffectInfo batt_m_batt_lang__checker_Ef
 typedef struct batt_m_batt_lang__checker_ModuleInfo batt_m_batt_lang__checker_ModuleInfo;
 typedef struct batt_m_batt_lang__checker_ModuleNames batt_m_batt_lang__checker_ModuleNames;
 typedef struct batt_m_batt_lang__checker_TestInfo batt_m_batt_lang__checker_TestInfo;
+typedef struct batt_m_batt_lang__checker_Types batt_m_batt_lang__checker_Types;
+typedef struct batt_m_batt_lang__checker_Funcs batt_m_batt_lang__checker_Funcs;
+typedef struct batt_m_batt_lang__checker_Modules batt_m_batt_lang__checker_Modules;
 typedef struct batt_m_batt_lang__checker_CheckedProgram batt_m_batt_lang__checker_CheckedProgram;
 typedef enum batt_m_batt_lang__checker_TypeKind : int32_t {
     batt_m_batt_lang__checker_TypeKind_Bool = 0,
@@ -70,9 +88,25 @@ typedef enum batt_m_batt_lang__checker_SliceOp : int32_t {
 } batt_m_batt_lang__checker_SliceOp;
 typedef struct batt_m_batt_lang__checker_Condition batt_m_batt_lang__checker_Condition;
 typedef struct batt_m_batt_lang__checker_CheckResult batt_m_batt_lang__checker_CheckResult;
+BATT_DECLARE_SLICE(m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap, batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap)
+BATT_DECLARE_SLICE(m_util__text_hash_map__V_batt_lang__checker_TypeId_Entry, batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_Entry)
+BATT_DECLARE_SLICE(m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap, batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap)
+BATT_DECLARE_SLICE(m_util__text_hash_map__V_batt_lang__checker_FuncId_Entry, batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_Entry)
+BATT_DECLARE_SLICE(m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk, batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk)
+BATT_DECLARE_SLICE(m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain, batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain)
+BATT_DECLARE_SLICE(m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk, batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk)
+BATT_DECLARE_SLICE(m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk, batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk)
+BATT_DECLARE_SLICE(m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain, batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain)
+BATT_DECLARE_SLICE(m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk, batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk)
 BATT_DECLARE_SLICE(m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk, batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk)
 BATT_DECLARE_SLICE(m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain, batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain)
 BATT_DECLARE_SLICE(m_util__chunk_chain__T_batt_lang__checker_IrExpr_OptChunk, batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_OptChunk)
+BATT_DECLARE_SLICE(m_batt_lang__checker_TypeId, batt_m_batt_lang__checker_TypeId)
+BATT_DECLARE_SLICE(m_batt_lang__checker_FuncId, batt_m_batt_lang__checker_FuncId)
+BATT_DECLARE_SLICE(m_batt_lang__checker_ModuleId, batt_m_batt_lang__checker_ModuleId)
+BATT_DECLARE_SLICE(m_batt_lang__checker_ExprId, batt_m_batt_lang__checker_ExprId)
+BATT_DECLARE_SLICE(m_batt_lang__checker_ParamId, batt_m_batt_lang__checker_ParamId)
+BATT_DECLARE_SLICE(m_batt_lang__checker_VarId, batt_m_batt_lang__checker_VarId)
 BATT_DECLARE_SLICE(m_batt_lang__checker_Type, batt_m_batt_lang__checker_Type)
 BATT_DECLARE_SLICE(m_batt_lang__checker_FieldInfo, batt_m_batt_lang__checker_FieldInfo)
 BATT_DECLARE_SLICE(m_batt_lang__checker_EnumValueInfo, batt_m_batt_lang__checker_EnumValueInfo)
@@ -101,6 +135,9 @@ BATT_DECLARE_SLICE(m_batt_lang__checker_EffectInfo, batt_m_batt_lang__checker_Ef
 BATT_DECLARE_SLICE(m_batt_lang__checker_ModuleInfo, batt_m_batt_lang__checker_ModuleInfo)
 BATT_DECLARE_SLICE(m_batt_lang__checker_ModuleNames, batt_m_batt_lang__checker_ModuleNames)
 BATT_DECLARE_SLICE(m_batt_lang__checker_TestInfo, batt_m_batt_lang__checker_TestInfo)
+BATT_DECLARE_SLICE(m_batt_lang__checker_Types, batt_m_batt_lang__checker_Types)
+BATT_DECLARE_SLICE(m_batt_lang__checker_Funcs, batt_m_batt_lang__checker_Funcs)
+BATT_DECLARE_SLICE(m_batt_lang__checker_Modules, batt_m_batt_lang__checker_Modules)
 BATT_DECLARE_SLICE(m_batt_lang__checker_CheckedProgram, batt_m_batt_lang__checker_CheckedProgram)
 BATT_DECLARE_SLICE(m_batt_lang__checker_TypeKind, batt_m_batt_lang__checker_TypeKind)
 BATT_DECLARE_SLICE(m_batt_lang__checker_TypeAssume, batt_m_batt_lang__checker_TypeAssume)
@@ -109,6 +146,34 @@ BATT_DECLARE_SLICE(m_batt_lang__checker_IrBound, batt_m_batt_lang__checker_IrBou
 BATT_DECLARE_SLICE(m_batt_lang__checker_SliceOp, batt_m_batt_lang__checker_SliceOp)
 BATT_DECLARE_SLICE(m_batt_lang__checker_Condition, batt_m_batt_lang__checker_Condition)
 BATT_DECLARE_SLICE(m_batt_lang__checker_CheckResult, batt_m_batt_lang__checker_CheckResult)
+struct batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap {
+    batt_mut_slice_m_util__text_hash_map__V_batt_lang__checker_TypeId_Entry entries;
+    batt_mut_slice_i64 buckets;
+};
+struct batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap {
+    batt_mut_slice_m_util__text_hash_map__V_batt_lang__checker_FuncId_Entry entries;
+    batt_mut_slice_i64 buckets;
+};
+typedef enum batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk_tag : int32_t {
+    batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk_tag_None = 0,
+    batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk_tag_Some = 1,
+} batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk_tag;
+struct batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk {
+    batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk_tag tag;
+    union {
+        batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk *Some;
+    } data;
+};
+typedef enum batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk_tag : int32_t {
+    batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk_tag_None = 0,
+    batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk_tag_Some = 1,
+} batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk_tag;
+struct batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk {
+    batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk_tag tag;
+    union {
+        batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk *Some;
+    } data;
+};
 typedef enum batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_OptChunk_tag : int32_t {
     batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_OptChunk_tag_None = 0,
     batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_OptChunk_tag_Some = 1,
@@ -119,11 +184,29 @@ struct batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_OptChunk {
         batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk *Some;
     } data;
 };
+struct batt_m_batt_lang__checker_TypeId {
+    int64_t index;
+};
+struct batt_m_batt_lang__checker_FuncId {
+    int64_t index;
+};
+struct batt_m_batt_lang__checker_ModuleId {
+    int64_t index;
+};
+struct batt_m_batt_lang__checker_ExprId {
+    int64_t index;
+};
+struct batt_m_batt_lang__checker_ParamId {
+    int64_t index;
+};
+struct batt_m_batt_lang__checker_VarId {
+    int64_t index;
+};
 struct batt_m_batt_lang__checker_Type {
     bool is_ptr;
     bool is_slice;
     bool is_mut;
-    int64_t type_id;
+    batt_m_batt_lang__checker_TypeId type_id;
 };
 struct batt_m_batt_lang__checker_FieldInfo {
     batt_text name;
@@ -154,15 +237,15 @@ struct batt_m_batt_lang__checker_OpInfo {
     bool needs_arena;
     bool has_decl;
     batt_m_batt_lang__ast_OperationDecl decl;
-    int64_t func_id;
-    int64_t owner_id;
+    batt_m_batt_lang__checker_FuncId func_id;
+    batt_m_batt_lang__checker_TypeId owner_id;
     bool mutate;
     batt_text name;
     batt_m_batt_lang__checker_ResolvedSig sig;
     batt_slice_m_batt_lang__checker_Condition conds;
 };
 struct batt_m_batt_lang__checker_NamedType {
-    int64_t id;
+    batt_m_batt_lang__checker_TypeId id;
     batt_text name;
     batt_text module_name;
     batt_text cname;
@@ -170,7 +253,7 @@ struct batt_m_batt_lang__checker_NamedType {
     batt_m_batt_lang__checker_TypeKind kind;
     bool is_opaque;
     bool is_sealed;
-    int64_t base_id;
+    batt_m_batt_lang__checker_TypeId base_id;
     batt_m_batt_lang__checker_TypeAssume assume;
     bool has_refined_decl;
     batt_m_batt_lang__ast_RefinedTypeDecl refined_decl;
@@ -182,61 +265,61 @@ struct batt_m_batt_lang__checker_NamedType {
 };
 struct batt_m_batt_lang__checker_IrVariant {
     int64_t variant;
-    int64_t payload;
+    batt_m_batt_lang__checker_ExprId payload;
 };
 struct batt_m_batt_lang__checker_IrFieldInit {
     int64_t field;
-    int64_t value;
+    batt_m_batt_lang__checker_ExprId value;
 };
 struct batt_m_batt_lang__checker_IrBinary {
     batt_m_batt_lang__token_Kind op;
-    int64_t left;
-    int64_t right;
+    batt_m_batt_lang__checker_ExprId left;
+    batt_m_batt_lang__checker_ExprId right;
 };
 struct batt_m_batt_lang__checker_IrOrElse {
-    batt_slice_i64 lefts;
-    int64_t fallback;
+    batt_slice_m_batt_lang__checker_ExprId lefts;
+    batt_m_batt_lang__checker_ExprId fallback;
 };
 struct batt_m_batt_lang__checker_IrIndex {
-    int64_t x;
-    int64_t index;
+    batt_m_batt_lang__checker_ExprId x;
+    batt_m_batt_lang__checker_ExprId index;
 };
 struct batt_m_batt_lang__checker_IrField {
-    int64_t x;
+    batt_m_batt_lang__checker_ExprId x;
     bool arrow;
     int64_t field;
 };
 struct batt_m_batt_lang__checker_IrCall {
-    int64_t func_id;
-    batt_slice_i64 args;
+    batt_m_batt_lang__checker_FuncId func_id;
+    batt_slice_m_batt_lang__checker_ExprId args;
 };
 struct batt_m_batt_lang__checker_IrValueCall {
-    int64_t callee;
-    batt_slice_i64 args;
+    batt_m_batt_lang__checker_ExprId callee;
+    batt_slice_m_batt_lang__checker_ExprId args;
 };
 struct batt_m_batt_lang__checker_IrMethod {
-    int64_t func_id;
-    int64_t recv;
+    batt_m_batt_lang__checker_FuncId func_id;
+    batt_m_batt_lang__checker_ExprId recv;
     bool arrow;
-    batt_slice_i64 args;
+    batt_slice_m_batt_lang__checker_ExprId args;
 };
 struct batt_m_batt_lang__checker_IrBuiltin {
     int64_t op;
-    int64_t recv;
+    batt_m_batt_lang__checker_ExprId recv;
     bool arrow;
-    batt_slice_i64 args;
+    batt_slice_m_batt_lang__checker_ExprId args;
 };
 struct batt_m_batt_lang__checker_IrSliceCall {
     batt_m_batt_lang__checker_SliceOp op;
-    int64_t x;
+    batt_m_batt_lang__checker_ExprId x;
 };
 struct batt_m_batt_lang__checker_IrInspect {
-    int64_t x;
+    batt_m_batt_lang__checker_ExprId x;
     bool arrow;
 };
 struct batt_m_batt_lang__checker_IrBody {
     batt_slice_m_batt_lang__checker_IrExpr exprs;
-    int64_t root;
+    batt_m_batt_lang__checker_ExprId root;
 };
 struct batt_m_batt_lang__checker_EntryInfo {
     batt_m_batt_lang__ast_EntryDecl decl;
@@ -244,9 +327,9 @@ struct batt_m_batt_lang__checker_EntryInfo {
     batt_slice_m_batt_lang__checker_Condition conds;
 };
 struct batt_m_batt_lang__checker_FuncInfo {
-    int64_t id;
+    batt_m_batt_lang__checker_FuncId id;
     batt_text module_name;
-    int64_t recv_type_id;
+    batt_m_batt_lang__checker_TypeId recv_type_id;
     bool recv_mutate;
     batt_text name;
     batt_text cname;
@@ -264,26 +347,27 @@ struct batt_m_batt_lang__checker_EffectInfo {
     batt_text pkg_name;
     batt_text alias;
     batt_m_batt_lang__loader_LoadedEffect eff_ast;
-    batt_slice_i64 type_ids;
+    batt_slice_m_batt_lang__checker_TypeId type_ids;
 };
 struct batt_m_batt_lang__checker_ModuleInfo {
+    batt_m_batt_lang__checker_ModuleId id;
     batt_text name;
     batt_m_batt_lang__loader_Module mod_ast;
-    batt_slice_i64 pub_type_ids;
-    batt_slice_i64 all_type_ids;
-    batt_slice_i64 pub_func_ids;
-    batt_slice_i64 all_func_ids;
+    batt_slice_m_batt_lang__checker_TypeId pub_type_ids;
+    batt_slice_m_batt_lang__checker_TypeId all_type_ids;
+    batt_slice_m_batt_lang__checker_FuncId pub_func_ids;
+    batt_slice_m_batt_lang__checker_FuncId all_func_ids;
 };
 struct batt_m_batt_lang__checker_ModuleNames {
-    batt_m_util__text_hash_map__V_i64_TextHashMap pub_types;
-    batt_m_util__text_hash_map__V_i64_TextHashMap all_types;
-    batt_m_util__text_hash_map__V_i64_TextHashMap pub_funcs;
-    batt_m_util__text_hash_map__V_i64_TextHashMap all_funcs;
+    batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap pub_types;
+    batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap all_types;
+    batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap pub_funcs;
+    batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap all_funcs;
 };
 struct batt_m_batt_lang__checker_TestInfo {
     int64_t id;
-    int64_t func_id;
-    int64_t module_idx;
+    batt_m_batt_lang__checker_FuncId func_id;
+    batt_m_batt_lang__checker_ModuleId module_idx;
     batt_m_batt_lang__ast_TestKind kind;
     batt_text name;
     batt_text expect_msg;
@@ -291,22 +375,31 @@ struct batt_m_batt_lang__checker_TestInfo {
     int64_t line;
     batt_text cname;
 };
+struct batt_m_batt_lang__checker_Types {
+    batt_slice_m_batt_lang__checker_NamedType list;
+};
+struct batt_m_batt_lang__checker_Funcs {
+    batt_slice_m_batt_lang__checker_FuncInfo list;
+};
+struct batt_m_batt_lang__checker_Modules {
+    batt_slice_m_batt_lang__checker_ModuleInfo list;
+};
 struct batt_m_batt_lang__checker_CheckedProgram {
     batt_m_batt_lang__ast_PlatformFile platform_file;
     batt_slice_m_batt_lang__checker_EffectInfo effects;
     batt_m_batt_lang__ast_SourceFile source_file;
-    batt_slice_m_batt_lang__checker_NamedType types;
+    batt_m_batt_lang__checker_Types types;
     batt_slice_m_batt_lang__checker_Condition predicates;
-    batt_slice_i64 platform_type_ids;
-    batt_slice_i64 main_type_ids;
-    const batt_m_util__text_hash_map__V_i64_TextHashMap *platform_type_names;
-    const batt_m_util__text_hash_map__V_i64_TextHashMap *main_type_names;
-    batt_slice_m_batt_lang__checker_ModuleInfo modules;
+    batt_slice_m_batt_lang__checker_TypeId platform_type_ids;
+    batt_slice_m_batt_lang__checker_TypeId main_type_ids;
+    const batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap *platform_type_names;
+    const batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap *main_type_names;
+    batt_m_batt_lang__checker_Modules modules;
     batt_slice_m_batt_lang__checker_ModuleNames module_names;
     batt_slice_m_batt_lang__checker_EntryInfo entries;
-    batt_slice_m_batt_lang__checker_FuncInfo funcs;
-    batt_slice_i64 main_func_ids;
-    const batt_m_util__text_hash_map__V_i64_TextHashMap *main_func_names;
+    batt_m_batt_lang__checker_Funcs funcs;
+    batt_slice_m_batt_lang__checker_FuncId main_func_ids;
+    const batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap *main_func_names;
     batt_slice_m_batt_lang__loader_EmbedAsset embeds;
     batt_slice_m_batt_lang__checker_TestInfo tests;
 };
@@ -317,7 +410,7 @@ typedef enum batt_m_batt_lang__checker_IrBound_tag : int32_t {
 struct batt_m_batt_lang__checker_IrBound {
     batt_m_batt_lang__checker_IrBound_tag tag;
     union {
-        int64_t At;
+        batt_m_batt_lang__checker_ExprId At;
     } data;
 };
 typedef enum batt_m_batt_lang__checker_Condition_tag : int32_t {
@@ -341,6 +434,38 @@ struct batt_m_batt_lang__checker_CheckResult {
         batt_m_util__diag_Diag Err;
     } data;
 };
+struct batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_Entry {
+    int64_t hash;
+    batt_text key;
+    batt_m_batt_lang__checker_TypeId value;
+};
+struct batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_Entry {
+    int64_t hash;
+    batt_text key;
+    batt_m_batt_lang__checker_FuncId value;
+};
+struct batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk {
+    batt_mut_slice_m_batt_lang__checker_TypeId data;
+    int64_t used;
+    batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk prev_chunk;
+    batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk next_chunk;
+};
+struct batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain {
+    batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk head;
+    batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk tail;
+    int64_t count;
+};
+struct batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk {
+    batt_mut_slice_m_batt_lang__checker_FuncId data;
+    int64_t used;
+    batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk prev_chunk;
+    batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk next_chunk;
+};
+struct batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain {
+    batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk head;
+    batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk tail;
+    int64_t count;
+};
 struct batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk {
     batt_mut_slice_m_batt_lang__checker_IrExpr data;
     int64_t used;
@@ -353,7 +478,7 @@ struct batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain {
     int64_t count;
 };
 struct batt_m_batt_lang__checker_IrTextSub {
-    int64_t x;
+    batt_m_batt_lang__checker_ExprId x;
     batt_m_batt_lang__checker_IrBound low;
     batt_m_batt_lang__checker_IrBound high;
 };
@@ -390,8 +515,8 @@ typedef enum batt_m_batt_lang__checker_IrNode_tag : int32_t {
 struct batt_m_batt_lang__checker_IrNode {
     batt_m_batt_lang__checker_IrNode_tag tag;
     union {
-        int64_t Param;
-        int64_t FuncValue;
+        batt_m_batt_lang__checker_ParamId Param;
+        batt_m_batt_lang__checker_FuncId FuncValue;
         batt_text Int;
         bool Bool;
         batt_text Text;
@@ -399,11 +524,11 @@ struct batt_m_batt_lang__checker_IrNode {
         int64_t EnumValue;
         batt_m_batt_lang__checker_IrVariant Variant;
         batt_slice_m_batt_lang__checker_IrFieldInit Struct;
-        int64_t Paren;
-        int64_t Not;
-        int64_t Neg;
-        int64_t Deref;
-        int64_t AddrOf;
+        batt_m_batt_lang__checker_ExprId Paren;
+        batt_m_batt_lang__checker_ExprId Not;
+        batt_m_batt_lang__checker_ExprId Neg;
+        batt_m_batt_lang__checker_ExprId Deref;
+        batt_m_batt_lang__checker_ExprId AddrOf;
         batt_m_batt_lang__checker_IrBinary Binary;
         batt_m_batt_lang__checker_IrOrElse OrElse;
         batt_m_batt_lang__checker_IrIndex Index;
@@ -423,9 +548,25 @@ struct batt_m_batt_lang__checker_IrExpr {
     bool is_opt;
     batt_m_batt_lang__checker_IrNode node;
 };
+BATT_DEFINE_SLICE_OPS(m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap, batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap)
+BATT_DEFINE_SLICE_OPS(m_util__text_hash_map__V_batt_lang__checker_TypeId_Entry, batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_Entry)
+BATT_DEFINE_SLICE_OPS(m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap, batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap)
+BATT_DEFINE_SLICE_OPS(m_util__text_hash_map__V_batt_lang__checker_FuncId_Entry, batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_Entry)
+BATT_DEFINE_SLICE_OPS(m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk, batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk)
+BATT_DEFINE_SLICE_OPS(m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain, batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain)
+BATT_DEFINE_SLICE_OPS(m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk, batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_OptChunk)
+BATT_DEFINE_SLICE_OPS(m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk, batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk)
+BATT_DEFINE_SLICE_OPS(m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain, batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain)
+BATT_DEFINE_SLICE_OPS(m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk, batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_OptChunk)
 BATT_DEFINE_SLICE_OPS(m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk, batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk)
 BATT_DEFINE_SLICE_OPS(m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain, batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain)
 BATT_DEFINE_SLICE_OPS(m_util__chunk_chain__T_batt_lang__checker_IrExpr_OptChunk, batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_OptChunk)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_TypeId, batt_m_batt_lang__checker_TypeId)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_FuncId, batt_m_batt_lang__checker_FuncId)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_ModuleId, batt_m_batt_lang__checker_ModuleId)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_ExprId, batt_m_batt_lang__checker_ExprId)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_ParamId, batt_m_batt_lang__checker_ParamId)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_VarId, batt_m_batt_lang__checker_VarId)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_Type, batt_m_batt_lang__checker_Type)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_FieldInfo, batt_m_batt_lang__checker_FieldInfo)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_EnumValueInfo, batt_m_batt_lang__checker_EnumValueInfo)
@@ -454,6 +595,9 @@ BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_EffectInfo, batt_m_batt_lang__checker
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_ModuleInfo, batt_m_batt_lang__checker_ModuleInfo)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_ModuleNames, batt_m_batt_lang__checker_ModuleNames)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_TestInfo, batt_m_batt_lang__checker_TestInfo)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_Types, batt_m_batt_lang__checker_Types)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_Funcs, batt_m_batt_lang__checker_Funcs)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_Modules, batt_m_batt_lang__checker_Modules)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_CheckedProgram, batt_m_batt_lang__checker_CheckedProgram)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_TypeKind, batt_m_batt_lang__checker_TypeKind)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_TypeAssume, batt_m_batt_lang__checker_TypeAssume)
@@ -463,6 +607,22 @@ BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_SliceOp, batt_m_batt_lang__checker_Sl
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_Condition, batt_m_batt_lang__checker_Condition)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_CheckResult, batt_m_batt_lang__checker_CheckResult)
 
+#ifndef _BATT_OPT_ptr_m_batt_lang__checker_TypeId
+#define _BATT_OPT_ptr_m_batt_lang__checker_TypeId
+typedef struct batt_opt_ptr_m_batt_lang__checker_TypeId { bool ok; const batt_m_batt_lang__checker_TypeId *value; } batt_opt_ptr_m_batt_lang__checker_TypeId;
+#endif
+#ifndef _BATT_OPT_ptr_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk
+#define _BATT_OPT_ptr_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk
+typedef struct batt_opt_ptr_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk { bool ok; const batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk *value; } batt_opt_ptr_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk;
+#endif
+#ifndef _BATT_OPT_ptr_m_batt_lang__checker_FuncId
+#define _BATT_OPT_ptr_m_batt_lang__checker_FuncId
+typedef struct batt_opt_ptr_m_batt_lang__checker_FuncId { bool ok; const batt_m_batt_lang__checker_FuncId *value; } batt_opt_ptr_m_batt_lang__checker_FuncId;
+#endif
+#ifndef _BATT_OPT_ptr_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk
+#define _BATT_OPT_ptr_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk
+typedef struct batt_opt_ptr_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk { bool ok; const batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk *value; } batt_opt_ptr_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk;
+#endif
 #ifndef _BATT_OPT_ptr_m_batt_lang__checker_IrExpr
 #define _BATT_OPT_ptr_m_batt_lang__checker_IrExpr
 typedef struct batt_opt_ptr_m_batt_lang__checker_IrExpr { bool ok; const batt_m_batt_lang__checker_IrExpr *value; } batt_opt_ptr_m_batt_lang__checker_IrExpr;
@@ -472,6 +632,34 @@ typedef struct batt_opt_ptr_m_batt_lang__checker_IrExpr { bool ok; const batt_m_
 typedef struct batt_opt_ptr_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk { bool ok; const batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk *value; } batt_opt_ptr_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk;
 #endif
 
+extern int64_t batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap_len(batt_arena *arena, const batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap *self);
+extern batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_make(batt_arena *arena);
+extern batt_opt_m_batt_lang__checker_TypeId batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap_get(batt_arena *arena, const batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap *self, batt_text key);
+extern bool batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap_insert(batt_arena *arena, batt_m_util__text_hash_map__V_batt_lang__checker_TypeId_TextHashMap *self, batt_text key, batt_m_batt_lang__checker_TypeId v);
+extern int64_t batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap_len(batt_arena *arena, const batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap *self);
+extern batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_make(batt_arena *arena);
+extern batt_opt_m_batt_lang__checker_FuncId batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap_get(batt_arena *arena, const batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap *self, batt_text key);
+extern bool batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap_insert(batt_arena *arena, batt_m_util__text_hash_map__V_batt_lang__checker_FuncId_TextHashMap *self, batt_text key, batt_m_batt_lang__checker_FuncId v);
+extern int64_t batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_len(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain *self);
+extern batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_make(batt_arena *arena);
+extern void batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_push(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain *self, batt_m_batt_lang__checker_TypeId v);
+extern batt_m_batt_lang__checker_TypeId batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_pop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain *self);
+extern void batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_drop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain *self);
+extern batt_opt_ptr_m_batt_lang__checker_TypeId batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_last(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain *self);
+extern batt_opt_ptr_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_first_chunk(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain *self);
+extern batt_slice_m_batt_lang__checker_TypeId batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk_as_slice(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk *self);
+extern batt_opt_ptr_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk_next(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk *self);
+extern batt_slice_m_batt_lang__checker_TypeId batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_to_slice(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain *self);
+extern int64_t batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_len(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain *self);
+extern batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_make(batt_arena *arena);
+extern void batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_push(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain *self, batt_m_batt_lang__checker_FuncId v);
+extern batt_m_batt_lang__checker_FuncId batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_pop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain *self);
+extern void batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_drop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain *self);
+extern batt_opt_ptr_m_batt_lang__checker_FuncId batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_last(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain *self);
+extern batt_opt_ptr_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_first_chunk(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain *self);
+extern batt_slice_m_batt_lang__checker_FuncId batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk_as_slice(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk *self);
+extern batt_opt_ptr_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk_next(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_Chunk *self);
+extern batt_slice_m_batt_lang__checker_FuncId batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_to_slice(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain *self);
 extern int64_t batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain_len(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain *self);
 extern batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_make(batt_arena *arena);
 extern void batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain_push(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain *self, batt_m_batt_lang__checker_IrExpr v);
@@ -482,8 +670,79 @@ extern batt_opt_ptr_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk batt_
 extern batt_slice_m_batt_lang__checker_IrExpr batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk_as_slice(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk *self);
 extern batt_opt_ptr_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk_next(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_Chunk *self);
 extern batt_slice_m_batt_lang__checker_IrExpr batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain_to_slice(batt_arena *arena, const batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain *self);
+extern batt_m_batt_lang__checker_TypeId batt_m_batt_lang__checker_no_type(batt_arena *arena);
+extern batt_m_batt_lang__checker_TypeId batt_m_batt_lang__checker_bool_id(batt_arena *arena);
+extern batt_m_batt_lang__checker_TypeId batt_m_batt_lang__checker_u8_id(batt_arena *arena);
+extern batt_m_batt_lang__checker_TypeId batt_m_batt_lang__checker_i64_id(batt_arena *arena);
+extern batt_m_batt_lang__checker_TypeId batt_m_batt_lang__checker_text_id(batt_arena *arena);
+extern batt_m_batt_lang__checker_FuncId batt_m_batt_lang__checker_no_func(batt_arena *arena);
+extern batt_m_batt_lang__checker_ModuleId batt_m_batt_lang__checker_no_module(batt_arena *arena);
+extern batt_m_batt_lang__checker_ExprId batt_m_batt_lang__checker_no_expr(batt_arena *arena);
+extern bool batt_m_batt_lang__checker_TypeId_eq(batt_arena *arena, const batt_m_batt_lang__checker_TypeId *self, batt_m_batt_lang__checker_TypeId o);
+extern bool batt_m_batt_lang__checker_FuncId_eq(batt_arena *arena, const batt_m_batt_lang__checker_FuncId *self, batt_m_batt_lang__checker_FuncId o);
+extern bool batt_m_batt_lang__checker_ModuleId_eq(batt_arena *arena, const batt_m_batt_lang__checker_ModuleId *self, batt_m_batt_lang__checker_ModuleId o);
+extern bool batt_m_batt_lang__checker_TypeId_is_none(batt_arena *arena, const batt_m_batt_lang__checker_TypeId *self);
+extern bool batt_m_batt_lang__checker_FuncId_is_none(batt_arena *arena, const batt_m_batt_lang__checker_FuncId *self);
+extern bool batt_m_batt_lang__checker_ModuleId_is_none(batt_arena *arena, const batt_m_batt_lang__checker_ModuleId *self);
+extern int64_t batt_m_batt_lang__checker_Types_len(batt_arena *arena, const batt_m_batt_lang__checker_Types *self);
+extern int64_t batt_m_batt_lang__checker_Funcs_len(batt_arena *arena, const batt_m_batt_lang__checker_Funcs *self);
+extern int64_t batt_m_batt_lang__checker_Modules_len(batt_arena *arena, const batt_m_batt_lang__checker_Modules *self);
+extern bool batt_m_batt_lang__checker_Types_has(batt_arena *arena, const batt_m_batt_lang__checker_Types *self, batt_m_batt_lang__checker_TypeId id);
+extern bool batt_m_batt_lang__checker_Funcs_has(batt_arena *arena, const batt_m_batt_lang__checker_Funcs *self, batt_m_batt_lang__checker_FuncId id);
+extern bool batt_m_batt_lang__checker_Modules_has(batt_arena *arena, const batt_m_batt_lang__checker_Modules *self, batt_m_batt_lang__checker_ModuleId id);
+extern bool batt_m_batt_lang__checker_IrBody_has(batt_arena *arena, const batt_m_batt_lang__checker_IrBody *self, batt_m_batt_lang__checker_ExprId id);
+extern const batt_m_batt_lang__checker_NamedType * batt_m_batt_lang__checker_Types_at(batt_arena *arena, const batt_m_batt_lang__checker_Types *self, batt_m_batt_lang__checker_TypeId id);
+extern const batt_m_batt_lang__checker_FuncInfo * batt_m_batt_lang__checker_Funcs_at(batt_arena *arena, const batt_m_batt_lang__checker_Funcs *self, batt_m_batt_lang__checker_FuncId id);
+extern const batt_m_batt_lang__checker_ModuleInfo * batt_m_batt_lang__checker_Modules_at(batt_arena *arena, const batt_m_batt_lang__checker_Modules *self, batt_m_batt_lang__checker_ModuleId id);
+extern const batt_m_batt_lang__checker_IrExpr * batt_m_batt_lang__checker_IrBody_at(batt_arena *arena, const batt_m_batt_lang__checker_IrBody *self, batt_m_batt_lang__checker_ExprId id);
+extern batt_m_batt_lang__checker_Condition batt_m_batt_lang__checker_CheckedProgram_predicate(batt_arena *arena, const batt_m_batt_lang__checker_CheckedProgram *self, batt_m_batt_lang__checker_TypeId id);
+extern const batt_m_batt_lang__checker_ModuleNames * batt_m_batt_lang__checker_CheckedProgram_names(batt_arena *arena, const batt_m_batt_lang__checker_CheckedProgram *self, batt_m_batt_lang__checker_ModuleId id);
 extern batt_opt_m_batt_lang__checker_SliceOp batt_m_batt_lang__checker_slice_op_named(batt_arena *arena, batt_text name);
 extern batt_m_batt_lang__checker_CheckResult batt_m_batt_lang__checker_check_program(batt_arena *arena, batt_m_batt_lang__ast_PlatformFile pf, batt_slice_m_batt_lang__loader_LoadedEffect effects, batt_slice_m_batt_lang__loader_Module mods, batt_m_batt_lang__ast_SourceFile sf, batt_slice_m_batt_lang__loader_EmbedAsset embeds);
+
+#ifdef BATT_NO_CONTRACTS
+static inline batt_m_batt_lang__checker_TypeId _batt_call_fn_batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_pop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain *self, const char *, int) {
+    return batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_pop(arena, self);
+}
+#else
+static inline batt_m_batt_lang__checker_TypeId _batt_call_fn_batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_pop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain *self, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT((batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_len(arena, self) > INT64_C(0)), "requires failed: pop", _batt_file, _batt_line);
+    return batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_pop(arena, self);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline void _batt_call_fn_batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_drop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain *self, const char *, int) {
+    batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_drop(arena, self);
+}
+#else
+static inline void _batt_call_fn_batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_drop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain *self, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT((batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_len(arena, self) > INT64_C(0)), "requires failed: drop", _batt_file, _batt_line);
+    batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain_drop(arena, self);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline batt_m_batt_lang__checker_FuncId _batt_call_fn_batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_pop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain *self, const char *, int) {
+    return batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_pop(arena, self);
+}
+#else
+static inline batt_m_batt_lang__checker_FuncId _batt_call_fn_batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_pop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain *self, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT((batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_len(arena, self) > INT64_C(0)), "requires failed: pop", _batt_file, _batt_line);
+    return batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_pop(arena, self);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline void _batt_call_fn_batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_drop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain *self, const char *, int) {
+    batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_drop(arena, self);
+}
+#else
+static inline void _batt_call_fn_batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_drop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain *self, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT((batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_len(arena, self) > INT64_C(0)), "requires failed: drop", _batt_file, _batt_line);
+    batt_m_util__chunk_chain__T_batt_lang__checker_FuncId_ChunkChain_drop(arena, self);
+}
+#endif
 
 #ifdef BATT_NO_CONTRACTS
 static inline batt_m_batt_lang__checker_IrExpr _batt_call_fn_batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain_pop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain *self, const char *, int) {
@@ -504,6 +763,72 @@ static inline void _batt_call_fn_batt_m_util__chunk_chain__T_batt_lang__checker_
 static inline void _batt_call_fn_batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain_drop(batt_arena *arena, batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain *self, const char *_batt_file, int _batt_line) {
     _BATT_CONTRACT_AT((batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain_len(arena, self) > INT64_C(0)), "requires failed: drop", _batt_file, _batt_line);
     batt_m_util__chunk_chain__T_batt_lang__checker_IrExpr_ChunkChain_drop(arena, self);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline const batt_m_batt_lang__checker_NamedType * _batt_call_fn_batt_m_batt_lang__checker_Types_at(batt_arena *arena, const batt_m_batt_lang__checker_Types *self, batt_m_batt_lang__checker_TypeId id, const char *, int) {
+    return batt_m_batt_lang__checker_Types_at(arena, self, id);
+}
+#else
+static inline const batt_m_batt_lang__checker_NamedType * _batt_call_fn_batt_m_batt_lang__checker_Types_at(batt_arena *arena, const batt_m_batt_lang__checker_Types *self, batt_m_batt_lang__checker_TypeId id, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(batt_m_batt_lang__checker_Types_has(arena, self, id), "requires failed: at", _batt_file, _batt_line);
+    return batt_m_batt_lang__checker_Types_at(arena, self, id);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline const batt_m_batt_lang__checker_FuncInfo * _batt_call_fn_batt_m_batt_lang__checker_Funcs_at(batt_arena *arena, const batt_m_batt_lang__checker_Funcs *self, batt_m_batt_lang__checker_FuncId id, const char *, int) {
+    return batt_m_batt_lang__checker_Funcs_at(arena, self, id);
+}
+#else
+static inline const batt_m_batt_lang__checker_FuncInfo * _batt_call_fn_batt_m_batt_lang__checker_Funcs_at(batt_arena *arena, const batt_m_batt_lang__checker_Funcs *self, batt_m_batt_lang__checker_FuncId id, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(batt_m_batt_lang__checker_Funcs_has(arena, self, id), "requires failed: at", _batt_file, _batt_line);
+    return batt_m_batt_lang__checker_Funcs_at(arena, self, id);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline const batt_m_batt_lang__checker_ModuleInfo * _batt_call_fn_batt_m_batt_lang__checker_Modules_at(batt_arena *arena, const batt_m_batt_lang__checker_Modules *self, batt_m_batt_lang__checker_ModuleId id, const char *, int) {
+    return batt_m_batt_lang__checker_Modules_at(arena, self, id);
+}
+#else
+static inline const batt_m_batt_lang__checker_ModuleInfo * _batt_call_fn_batt_m_batt_lang__checker_Modules_at(batt_arena *arena, const batt_m_batt_lang__checker_Modules *self, batt_m_batt_lang__checker_ModuleId id, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(batt_m_batt_lang__checker_Modules_has(arena, self, id), "requires failed: at", _batt_file, _batt_line);
+    return batt_m_batt_lang__checker_Modules_at(arena, self, id);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline const batt_m_batt_lang__checker_IrExpr * _batt_call_fn_batt_m_batt_lang__checker_IrBody_at(batt_arena *arena, const batt_m_batt_lang__checker_IrBody *self, batt_m_batt_lang__checker_ExprId id, const char *, int) {
+    return batt_m_batt_lang__checker_IrBody_at(arena, self, id);
+}
+#else
+static inline const batt_m_batt_lang__checker_IrExpr * _batt_call_fn_batt_m_batt_lang__checker_IrBody_at(batt_arena *arena, const batt_m_batt_lang__checker_IrBody *self, batt_m_batt_lang__checker_ExprId id, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(batt_m_batt_lang__checker_IrBody_has(arena, self, id), "requires failed: at", _batt_file, _batt_line);
+    return batt_m_batt_lang__checker_IrBody_at(arena, self, id);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline batt_m_batt_lang__checker_Condition _batt_call_fn_batt_m_batt_lang__checker_CheckedProgram_predicate(batt_arena *arena, const batt_m_batt_lang__checker_CheckedProgram *self, batt_m_batt_lang__checker_TypeId id, const char *, int) {
+    return batt_m_batt_lang__checker_CheckedProgram_predicate(arena, self, id);
+}
+#else
+static inline batt_m_batt_lang__checker_Condition _batt_call_fn_batt_m_batt_lang__checker_CheckedProgram_predicate(batt_arena *arena, const batt_m_batt_lang__checker_CheckedProgram *self, batt_m_batt_lang__checker_TypeId id, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(batt_m_batt_lang__checker_Types_has(arena, &self->types, id), "requires failed: predicate", _batt_file, _batt_line);
+    return batt_m_batt_lang__checker_CheckedProgram_predicate(arena, self, id);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline const batt_m_batt_lang__checker_ModuleNames * _batt_call_fn_batt_m_batt_lang__checker_CheckedProgram_names(batt_arena *arena, const batt_m_batt_lang__checker_CheckedProgram *self, batt_m_batt_lang__checker_ModuleId id, const char *, int) {
+    return batt_m_batt_lang__checker_CheckedProgram_names(arena, self, id);
+}
+#else
+static inline const batt_m_batt_lang__checker_ModuleNames * _batt_call_fn_batt_m_batt_lang__checker_CheckedProgram_names(batt_arena *arena, const batt_m_batt_lang__checker_CheckedProgram *self, batt_m_batt_lang__checker_ModuleId id, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT(batt_m_batt_lang__checker_Modules_has(arena, &self->modules, id), "requires failed: names", _batt_file, _batt_line);
+    return batt_m_batt_lang__checker_CheckedProgram_names(arena, self, id);
 }
 #endif
 

@@ -2,6 +2,13 @@ platform sys
 use util.strbuf as sb
 use runner
 
+// A use of an id in a program that is checked
+struct IdUse {
+    label: text,
+    expr: text,
+    want: text, // the error, "" if it is right
+}
+
 // The program printed 'want' and then ran out of arena memory.
 fn assert_oom(cli: cli.Cli; #ctx: mut runner.Ctx*, name: text, res: proc.ProcOutput, want: text) {
     if res.exit_code == 0 {
@@ -657,9 +664,50 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     let util_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/util")])
     ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, "Summary: 32 passed, 0 failed")
     let bl_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
-    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 39 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 41 passed, 0 failed")
     let comp_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "compiler")])
-    ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, "Summary: 5 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, "Summary: 6 passed, 0 failed")
+    // Each table of the checked program takes only ids of its own
+    let ids_dir: text = sb.path_join(ctx->work, "ids")
+    let ids_uses: mut IdUse[] = new [; 5]
+    ids_uses.#push(IdUse { label: "each id with its own table", expr: "prog.types.at(t)->name.len() + prog.funcs.at(f)->name.len() + take(v)", want: "" })
+    ids_uses.#push(IdUse { label: "a type id for a function", expr: "prog.funcs.at(t)->name.len()", want: "argument type mismatch: got TypeId, want FuncId" })
+    ids_uses.#push(IdUse { label: "a module id for a type", expr: "prog.types.at(m)->name.len()", want: "argument type mismatch: got ModuleId, want TypeId" })
+    ids_uses.#push(IdUse { label: "a parameter for a variable", expr: "take(p)", want: "argument type mismatch: got ParamId, want VarId" })
+    ids_uses.#push(IdUse { label: "a number for a type", expr: "prog.types.at(0)->name.len()", want: "argument type mismatch: got i64, want TypeId" })
+    ctx->#write_file(cli, fs; sb.path_join(ids_dir, "batt.toml"), """
+        [package]
+        name = "ids"
+        version = "0.1.0"
+        kind = "app"
+        [app]
+        entry = "main.p.bt"
+        platform = "sys"
+        [dependencies.sys]
+        path = "#{sb.path_join(ctx->root, "platforms/sys")}"
+        [dependencies.batt_lang]
+        path = "#{sb.path_join(ctx->root, "modules/batt_lang")}"
+        """)
+    for u in ids_uses {
+        ctx->#write_file(cli, fs; sb.path_join(ids_dir, "main.p.bt"), """
+            platform sys
+            use batt_lang.checker
+            fn take(v: checker.VarId) -> i64 { return v.index }
+            fn look(prog: checker.CheckedProgram, t: checker.TypeId, f: checker.FuncId, m: checker.ModuleId, p: checker.ParamId, v: checker.VarId) -> i64 {
+                return #{u.expr}
+            }
+            impl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+                cli~>println("ok")
+                return 0
+            }
+            """)
+        let ids_res: proc.ProcOutput = ctx->run_batt(proc; new ["check", ids_dir])
+        if u.want.is_empty() {
+            ctx->#assert_ok_contains(cli; "ids: #{u.label}", ids_res, "")
+        } else {
+            ctx->#assert_contains(cli; "ids: #{u.label}", ids_res.err, u.want)
+        }
+    }
     let loc_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", loc_dir])
     ctx->#assert_ok_contains(cli; "batt test examples/loc", loc_t, "Summary: 3 passed, 0 failed")
 

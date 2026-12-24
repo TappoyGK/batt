@@ -135,10 +135,10 @@ fn emit_loaded_app(cli: cli.Cli, fs: fs.Fs; app: project.LoadedApp, out_dir: tex
         cli~>eprintln("error: failed to write platform header")
         return 1
     }
-    for mi, pm in prog.modules {
+    for pm in prog.modules.list {
         let loader.Home.Own = pm.mod_ast.home else { continue }
         let mod_h_file: text = "mod_#{pm.name}.h"
-        let codegen.EmitResult.Ok(mod_h) = codegen.emit_module_header(prog, plat_hdr_name, mi, false) else {
+        let codegen.EmitResult.Ok(mod_h) = codegen.emit_module_header(prog, plat_hdr_name, pm.id, false) else {
             codegen.EmitResult.Err(d) => {
                 cli~>eprintln(diag.format(d))
                 return 1
@@ -149,7 +149,7 @@ fn emit_loaded_app(cli: cli.Cli, fs: fs.Fs; app: project.LoadedApp, out_dir: tex
             return 1
         }
         let mod_c_file: text = "mod_#{pm.name}.c"
-        let codegen.EmitResult.Ok(mod_c) = codegen.emit_module_source(prog, plat_hdr_name, mi, false) else {
+        let codegen.EmitResult.Ok(mod_c) = codegen.emit_module_source(prog, plat_hdr_name, pm.id, false) else {
             codegen.EmitResult.Err(d) => {
                 cli~>eprintln(diag.format(d))
                 return 1

@@ -2,7 +2,7 @@ use batt_lang.checker
 use util.diag
 use util.strbuf as sb
 use batt_lang.token
-use util.chunk_chain(T = i64) as i64_list
+use util.chunk_chain(T = checker.ExprId) as expr_list
 
 // C from the typed IR. What a name stands for was settled by the checker, so nothing
 // here looks up a name. When something is missing from the IR, that is an error of
@@ -23,7 +23,7 @@ fn Emitter.finish(code: text) -> EmitResult {
 fn Emitter.#emit_predicate(nt: checker.NamedType) -> text {
     self->contract_params = new [] // a 'where' has none
     let mut cond: checker.Condition = checker.Condition.None
-    if nt.id >= 0 && nt.id < self->prog.predicates.len() { cond = self->prog.predicates[nt.id] }
+    if self->prog.types.has(nt.id) { cond = self->prog.predicate(nt.id) }
     return self->#emit_condition(cond, nt.refined_decl.pos, "'#{nt.name}'")
 }
 
@@ -41,14 +41,14 @@ fn Emitter.#emit_condition(cond: checker.Condition, pos: diag.Pos, what: text) -
 // Looks at everything in the body before any of it is written: that each expression uses
 // only ones before it, and that each index is in its range. Writing goes by both.
 fn Emitter.#check_ir(body: checker.IrBody, pos: diag.Pos) {
-    self->#need_index(pos, "expression", body.root, body.exprs.len())
-    for id, e in body.exprs {
+    self->#need_index(pos, "expression", body.root.index, body.exprs.len())
+    for i, e in body.exprs {
         if self->has_err { return }
-        if e.typ.type_id < 0 || e.typ.type_id >= self->prog.types.len() {
-            self->#fail_ir(e.pos, "expression #{id} has no type")
+        if !self->prog.types.has(e.typ.type_id) {
+            self->#fail_ir(e.pos, "expression #{i} has no type")
             return
         }
-        self->#check_ir_expr(body, id)
+        self->#check_ir_expr(body, checker.ExprId { index: i })
     }
 }
 
@@ -57,37 +57,37 @@ fn Emitter.#need_index(pos: diag.Pos, what: text, i: i64, n: i64) {
 }
 
 // The expression 'id' uses 'x'.
-fn Emitter.#need_expr(body: checker.IrBody, id: i64, x: i64) {
-    let pos: diag.Pos = body.exprs[id].pos
-    self->#need_index(pos, "expression", x, body.exprs.len())
-    if x >= id { self->#fail_ir(pos, "expression #{id} uses #{x}, which comes after it") }
+fn Emitter.#need_expr(body: checker.IrBody, id: checker.ExprId, x: checker.ExprId) {
+    let pos: diag.Pos = body.at(id)->pos
+    self->#need_index(pos, "expression", x.index, body.exprs.len())
+    if x.index >= id.index { self->#fail_ir(pos, "expression #{id.index} uses #{x.index}, which comes after it") }
 }
 
-fn Emitter.#need_args(body: checker.IrBody, id: i64, args: i64[], params: checker.Type[], callee: text) {
+fn Emitter.#need_args(body: checker.IrBody, id: checker.ExprId, args: checker.ExprId[], params: checker.Type[], callee: text) {
     if args.len() != params.len() {
-        self->#fail_ir(body.exprs[id].pos, "#{args.len()} arguments for the #{params.len()} parameters of #{callee}")
+        self->#fail_ir(body.at(id)->pos, "#{args.len()} arguments for the #{params.len()} parameters of #{callee}")
     }
     for a in args { self->#need_expr(body, id, a) }
 }
 
 // The type of an expression without the names given to it by 'type'
 fn Emitter.base_type(e: checker.IrExpr) -> checker.NamedType {
-    return self->prog.types[underlying_tid(self->prog.types, e.typ.type_id)]
+    return *self->prog.types.at(underlying_tid(self->prog.types, e.typ.type_id))
 }
 
-fn Emitter.#check_ir_expr(body: checker.IrBody, id: i64) {
-    let e: checker.IrExpr = body.exprs[id]
+fn Emitter.#check_ir_expr(body: checker.IrBody, id: checker.ExprId) {
+    let e: checker.IrExpr = *body.at(id)
     match e.node {
         checker.IrNode.SelfValue | checker.IrNode.Receiver | checker.IrNode.Result | checker.IrNode.Int(_) | checker.IrNode.Bool(_) | checker.IrNode.Text(_) => {}
-        checker.IrNode.Param(i) => { self->#need_index(e.pos, "parameter", i, self->contract_params.len()) }
-        checker.IrNode.FuncValue(fid) => { self->#need_index(e.pos, "function", fid, self->prog.funcs.len()) }
+        checker.IrNode.Param(i) => { self->#need_index(e.pos, "parameter", i.index, self->contract_params.len()) }
+        checker.IrNode.FuncValue(fid) => { self->#need_index(e.pos, "function", fid.index, self->prog.funcs.len()) }
         checker.IrNode.Embed(i) => { self->#need_index(e.pos, "embedded file", i, self->prog.embeds.len()) }
         checker.IrNode.EnumValue(i) => {
-            let nt: checker.NamedType = self->prog.types[e.typ.type_id]
+            let nt: checker.NamedType = *self->prog.types.at(e.typ.type_id)
             self->#need_index(e.pos, "enum value", i, nt.enum_values.len() + nt.variants.len())
         }
         checker.IrNode.Variant(v) => {
-            self->#need_index(e.pos, "variant", v.variant, self->prog.types[e.typ.type_id].variants.len())
+            self->#need_index(e.pos, "variant", v.variant, self->prog.types.at(e.typ.type_id)->variants.len())
             self->#need_expr(body, id, v.payload)
         }
         checker.IrNode.Struct(inits) => {
@@ -123,33 +123,33 @@ fn Emitter.#check_ir_expr(body: checker.IrBody, id: i64) {
         checker.IrNode.Field(f) => {
             self->#need_expr(body, id, f.x)
             if self->has_err { return }
-            self->#need_index(e.pos, "field", f.field, self->base_type(body.exprs[f.x]).fields.len())
+            self->#need_index(e.pos, "field", f.field, self->base_type(*body.at(f.x)).fields.len())
         }
         checker.IrNode.DirectCall(c) => {
-            self->#need_index(e.pos, "function", c.func_id, self->prog.funcs.len())
+            self->#need_index(e.pos, "function", c.func_id.index, self->prog.funcs.len())
             if self->has_err { return }
-            self->#need_args(body, id, c.args, self->prog.funcs[c.func_id].sig.pure_params, "function #{c.func_id}")
+            self->#need_args(body, id, c.args, self->prog.funcs.at(c.func_id)->sig.pure_params, "function #{c.func_id.index}")
         }
         checker.IrNode.ValueCall(c) => {
             self->#need_expr(body, id, c.callee)
             if self->has_err { return }
-            let shape: checker.NamedType = self->base_type(body.exprs[c.callee])
+            let shape: checker.NamedType = self->base_type(*body.at(c.callee))
             if shape.kind != checker.TypeKind.FnShape {
-                self->#fail_ir(e.pos, "expression #{c.callee} is no function")
+                self->#fail_ir(e.pos, "expression #{c.callee.index} is no function")
                 return
             }
             self->#need_args(body, id, c.args, shape.fn_sig.pure_params, "'#{shape.name}'")
         }
         checker.IrNode.Method(m) => {
-            self->#need_index(e.pos, "function", m.func_id, self->prog.funcs.len())
+            self->#need_index(e.pos, "function", m.func_id.index, self->prog.funcs.len())
             self->#need_expr(body, id, m.recv)
             if self->has_err { return }
-            self->#need_args(body, id, m.args, self->prog.funcs[m.func_id].sig.pure_params, "function #{m.func_id}")
+            self->#need_args(body, id, m.args, self->prog.funcs.at(m.func_id)->sig.pure_params, "function #{m.func_id.index}")
         }
         checker.IrNode.Builtin(c) => {
             self->#need_expr(body, id, c.recv)
             if self->has_err { return }
-            let ops: checker.OpInfo[] = self->base_type(body.exprs[c.recv]).ops
+            let ops: checker.OpInfo[] = self->base_type(*body.at(c.recv)).ops
             self->#need_index(e.pos, "operation", c.op, ops.len())
             if self->has_err { return }
             self->#need_args(body, id, c.args, ops[c.op].sig.pure_params, "'#{ops[c.op].name}'")
@@ -161,10 +161,10 @@ fn Emitter.#check_ir_expr(body: checker.IrBody, id: i64) {
 
 // What the expression is applied to: the next one of a chain like 'a + b + c' or
 // 'x.f().g()', which goes deep on the left.
-fn ir_inner(body: checker.IrBody, id: i64) -> i64 or none
-    requires id >= 0 && id < body.exprs.len()
+fn ir_inner(body: checker.IrBody, id: checker.ExprId) -> checker.ExprId or none
+    requires body.has(id)
 {
-    match body.exprs[id].node {
+    match body.at(id)->node {
         checker.IrNode.Binary(b) => { return b.left }
         checker.IrNode.Index(i) => { return i.x }
         checker.IrNode.TextSub(t) => { return t.x }
@@ -180,12 +180,12 @@ fn ir_inner(body: checker.IrBody, id: i64) -> i64 or none
 
 // Whether the expression is in memory that C can point to: read through a pointer or a
 // slice.
-fn is_ir_place(body: checker.IrBody, id: i64) -> bool
-    requires id >= 0 && id < body.exprs.len()
+fn is_ir_place(body: checker.IrBody, id: checker.ExprId) -> bool
+    requires body.has(id)
 {
-    let mut cur: i64 = id
+    let mut cur: checker.ExprId = id
     while true {
-        match body.exprs[cur].node {
+        match body.at(cur)->node {
             checker.IrNode.Deref(_) | checker.IrNode.Index(_) => { return true }
             checker.IrNode.Field(f) => {
                 if f.arrow { return true }
@@ -198,12 +198,12 @@ fn is_ir_place(body: checker.IrBody, id: i64) -> bool
     return false
 }
 
-fn is_ir_lvalue(body: checker.IrBody, id: i64) -> bool
-    requires id >= 0 && id < body.exprs.len()
+fn is_ir_lvalue(body: checker.IrBody, id: checker.ExprId) -> bool
+    requires body.has(id)
 {
-    let mut cur: i64 = id
+    let mut cur: checker.ExprId = id
     while true {
-        match body.exprs[cur].node {
+        match body.at(cur)->node {
             checker.IrNode.Param(_) | checker.IrNode.SelfValue | checker.IrNode.Receiver | checker.IrNode.Deref(_) => { return true }
             checker.IrNode.Field(f) => {
                 if f.arrow { return true }
@@ -228,8 +228,8 @@ fn ir_takes_place(node: checker.IrNode) -> bool {
 }
 
 // Writes a body that #check_ir has passed.
-fn Emitter.#emit_ir(body: checker.IrBody, id: i64) -> EmittedExpr
-    requires id >= 0 && id < body.exprs.len()
+fn Emitter.#emit_ir(body: checker.IrBody, id: checker.ExprId) -> EmittedExpr
+    requires body.has(id)
 {
     if self->has_chain_code {
         self->has_chain_code = false
@@ -240,8 +240,8 @@ fn Emitter.#emit_ir(body: checker.IrBody, id: i64) -> EmittedExpr
 }
 
 // The pointer to an expression that is_ir_place
-fn Emitter.#emit_ir_place(body: checker.IrBody, id: i64) -> EmittedPlace
-    requires id >= 0 && id < body.exprs.len()
+fn Emitter.#emit_ir_place(body: checker.IrBody, id: checker.ExprId) -> EmittedPlace
+    requires body.has(id)
 {
     if self->has_chain_code {
         self->has_chain_code = false
@@ -252,19 +252,19 @@ fn Emitter.#emit_ir_place(body: checker.IrBody, id: i64) -> EmittedPlace
 }
 
 // The same as #emit_chain, for the IR
-fn Emitter.#emit_ir_chain(body: checker.IrBody, id: i64)
-    requires id >= 0 && id < body.exprs.len()
+fn Emitter.#emit_ir_chain(body: checker.IrBody, id: checker.ExprId)
+    requires body.has(id)
 {
-    let parts: mut i64_list.ChunkChain* = new i64_list.make()
-    let mut cur: i64 = id
+    let parts: mut expr_list.ChunkChain* = new expr_list.make()
+    let mut cur: checker.ExprId = id
     while true {
         let x = ir_inner(body, cur) else { break }
         parts->#push(cur)
         cur = x
     }
     while parts->len() > 0 {
-        let user: i64 = parts->#pop()
-        if ir_takes_place(body.exprs[user].node) && is_ir_place(body, cur) {
+        let user: checker.ExprId = parts->#pop()
+        if ir_takes_place(body.at(user)->node) && is_ir_place(body, cur) {
             let pl: EmittedPlace = self->#emit_ir_place_node(body, cur)
             self->chain_place = pl
         } else {
@@ -276,10 +276,10 @@ fn Emitter.#emit_ir_chain(body: checker.IrBody, id: i64)
     }
 }
 
-fn Emitter.#emit_ir_place_node(body: checker.IrBody, id: i64) -> EmittedPlace
-    requires id >= 0 && id < body.exprs.len()
+fn Emitter.#emit_ir_place_node(body: checker.IrBody, id: checker.ExprId) -> EmittedPlace
+    requires body.has(id)
 {
-    let e: checker.IrExpr = body.exprs[id]
+    let e: checker.IrExpr = *body.at(id)
     match e.node {
         checker.IrNode.Paren(x) => { return self->#emit_ir_place(body, x) }
         checker.IrNode.Deref(x) => {
@@ -291,7 +291,7 @@ fn Emitter.#emit_ir_place_node(body: checker.IrBody, id: i64) -> EmittedPlace
             return self->#index_place(x, self->#emit_ir(body, i.index).code)
         }
         checker.IrNode.Field(f) => {
-            let name: text = self->base_type(body.exprs[f.x]).fields[f.field].name
+            let name: text = self->base_type(*body.at(f.x)).fields[f.field].name
             if f.arrow {
                 let x: EmittedExpr = self->#emit_ir(body, f.x)
                 return EmittedPlace { ptr_code: "&#{field_code(x.code, true, name)}", typ: e.typ, is_mut: x.typ.is_mut }
@@ -312,24 +312,24 @@ struct IrRecv {
     ptr: text, // "" if there is none
 }
 
-fn Emitter.#emit_ir_recv(body: checker.IrBody, id: i64, arrow: bool) -> IrRecv
-    requires id >= 0 && id < body.exprs.len()
+fn Emitter.#emit_ir_recv(body: checker.IrBody, id: checker.ExprId, arrow: bool) -> IrRecv
+    requires body.has(id)
 {
     if arrow || !is_ir_place(body, id) { return IrRecv { x: self->#emit_ir(body, id), ptr: "" } }
     let ptr: text = self->#emit_ir_place(body, id).ptr_code
-    return IrRecv { x: eexpr(deref_ptr_code(ptr), body.exprs[id].typ), ptr: ptr }
+    return IrRecv { x: eexpr(deref_ptr_code(ptr), body.at(id)->typ), ptr: ptr }
 }
 
 // The value of 'id' for a place of type 't'
-fn Emitter.#emit_ir_as(body: checker.IrBody, id: i64, t: checker.Type) -> text
-    requires id >= 0 && id < body.exprs.len()
+fn Emitter.#emit_ir_as(body: checker.IrBody, id: checker.ExprId, t: checker.Type) -> text
+    requires body.has(id)
 {
     let x: EmittedExpr = self->#emit_ir(body, id)
     return self->#adapt_slice_ro(x.code, x.typ, t)
 }
 
 // The arguments, each with a ", " before it
-fn Emitter.#emit_ir_args(body: checker.IrBody, args: i64[], params: checker.Type[]) -> text
+fn Emitter.#emit_ir_args(body: checker.IrBody, args: checker.ExprId[], params: checker.Type[]) -> text
     requires args.len() == params.len()
 {
     let b: mut sb.StrBuf* = sb.make()
@@ -337,10 +337,10 @@ fn Emitter.#emit_ir_args(body: checker.IrBody, args: i64[], params: checker.Type
     return b->to_text()
 }
 
-fn Emitter.#emit_ir_node(body: checker.IrBody, id: i64) -> EmittedExpr
-    requires id >= 0 && id < body.exprs.len()
+fn Emitter.#emit_ir_node(body: checker.IrBody, id: checker.ExprId) -> EmittedExpr
+    requires body.has(id)
 {
-    let e: checker.IrExpr = body.exprs[id]
+    let e: checker.IrExpr = *body.at(id)
     return EmittedExpr { code: self->#ir_code(body, e), typ: e.typ, is_opt: e.is_opt }
 }
 
@@ -361,12 +361,12 @@ fn Emitter.#ir_code(body: checker.IrBody, e: checker.IrExpr) -> text {
         checker.IrNode.Text(v) => { return self->text_lit(v) }
         checker.IrNode.Embed(i) => { return self->#embed_code(i, e.typ.is_slice) }
         checker.IrNode.EnumValue(i) => {
-            let nt: checker.NamedType = self->prog.types[e.typ.type_id]
+            let nt: checker.NamedType = *self->prog.types.at(e.typ.type_id)
             if nt.kind == checker.TypeKind.IntEnum { return self->emit_enum_sel(nt.id, nt.enum_values[i].name).code }
             return self->emit_enum_sel(nt.id, nt.variants[i].name).code
         }
         checker.IrNode.Variant(v) => {
-            let nt: checker.NamedType = self->prog.types[e.typ.type_id]
+            let nt: checker.NamedType = *self->prog.types.at(e.typ.type_id)
             let info: checker.VariantInfo = nt.variants[v.variant]
             let payload: text = self->#emit_ir_as(body, v.payload, info.payload)
             return self->variant_lit(nt.cname, info.name, self->checked_code(payload, info.payload))
@@ -391,19 +391,19 @@ fn Emitter.#ir_code(body: checker.IrBody, e: checker.IrExpr) -> text {
             return "batt_text_sub(#{x}, #{low}, true, #{self->#emit_ir(body, b).code})"
         }
         checker.IrNode.Field(f) => {
-            let name: text = self->base_type(body.exprs[f.x]).fields[f.field].name
+            let name: text = self->base_type(*body.at(f.x)).fields[f.field].name
             if !f.arrow && is_ir_place(body, f.x) {
                 return field_code(self->#emit_ir_place(body, f.x).ptr_code, true, name)
             }
             return field_code(self->#emit_ir(body, f.x).code, f.arrow, name)
         }
         checker.IrNode.DirectCall(c) => {
-            let args: text = self->#emit_ir_args(body, c.args, self->prog.funcs[c.func_id].sig.pure_params)
+            let args: text = self->#emit_ir_args(body, c.args, self->prog.funcs.at(c.func_id)->sig.pure_params)
             return self->func_call(c.func_id, self->#callee_name(c.func_id), args).code
         }
         checker.IrNode.ValueCall(c) => {
             let callee: EmittedExpr = self->#emit_ir(body, c.callee)
-            let sig: checker.ResolvedSig = self->base_type(body.exprs[c.callee]).fn_sig
+            let sig: checker.ResolvedSig = self->base_type(*body.at(c.callee)).fn_sig
             return value_call_code(callee.code, self->#emit_ir_args(body, c.args, sig.pure_params))
         }
         checker.IrNode.Method(m) => {
@@ -412,28 +412,28 @@ fn Emitter.#ir_code(body: checker.IrBody, e: checker.IrExpr) -> text {
             if !recv.ptr.is_empty() {
                 arg = recv.ptr
             } else if !m.arrow {
-                arg = self->recv_arg(arg, is_ir_lvalue(body, m.recv), self->base_type(body.exprs[m.recv]).id)
+                arg = self->recv_arg(arg, is_ir_lvalue(body, m.recv), self->base_type(*body.at(m.recv)).id)
             }
             let callee: text = self->#callee_name(m.func_id)
-            let args: text = self->#emit_ir_args(body, m.args, self->prog.funcs[m.func_id].sig.pure_params)
+            let args: text = self->#emit_ir_args(body, m.args, self->prog.funcs.at(m.func_id)->sig.pure_params)
             return self->func_call(m.func_id, callee, ", #{arg}#{args}").code
         }
         checker.IrNode.Builtin(c) => {
             let mut arg: text = self->#emit_ir_recv(body, c.recv, c.arrow).x.code
             if c.arrow {
-                match body.exprs[c.recv].node {
+                match body.at(c.recv)->node {
                     checker.IrNode.Param(_) | checker.IrNode.Receiver | checker.IrNode.Field(_) => { arg = "*#{arg}" }
                     _ => { arg = "*(#{arg})" }
                 }
             }
-            let nt: checker.NamedType = self->base_type(body.exprs[c.recv])
+            let nt: checker.NamedType = self->base_type(*body.at(c.recv))
             let op: checker.OpInfo = nt.ops[c.op]
             return builtin_code(nt, op, arg, self->#emit_ir_args(body, c.args, op.sig.pure_params))
         }
         checker.IrNode.SliceOp(s) => { return self->#slice_op_code(s.op, self->#emit_ir_recv(body, s.x, false).x) }
         checker.IrNode.Inspect(i) => {
             let x: text = self->#emit_ir_recv(body, i.x, i.arrow).x.code
-            return self->#inspect_code(self->base_type(body.exprs[i.x]).id, x, i.arrow)
+            return self->#inspect_code(self->base_type(*body.at(i.x)).id, x, i.arrow)
         }
     }
 }

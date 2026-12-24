@@ -3,7 +3,8 @@ use batt_lang.checker
 use batt_lang.loader
 use batt_lang.manifest
 use batt_lang.parser
-use util.text_hash_map(V = i64) as id_by_name
+use util.text_hash_map(V = checker.TypeId) as type_by_name
+use util.text_hash_map(V = checker.FuncId) as func_by_name
 
 fn check_app(main_src: text, sources: loader.ModuleSource[]) -> checker.CheckedProgram or none {
     let root_toml: text = """
@@ -70,14 +71,14 @@ fn mod_src(name: text, h: text, b: text) -> loader.ModuleSource {
 // The program without any table of names: what is left are the numbers.
 fn without_names(prog: checker.CheckedProgram) -> checker.CheckedProgram {
     let mods: mut checker.ModuleNames[] = new [; prog.modules.len()]
-    for _ in prog.modules {
-        mods.#push(#checker.ModuleNames { pub_types: id_by_name.make(), all_types: id_by_name.make(), pub_funcs: id_by_name.make(), all_funcs: id_by_name.make() })
+    for _ in prog.modules.list {
+        mods.#push(#checker.ModuleNames { pub_types: type_by_name.make(), all_types: type_by_name.make(), pub_funcs: func_by_name.make(), all_funcs: func_by_name.make() })
     }
     let mut p: checker.CheckedProgram = prog
     p.module_names = mods
-    p.main_func_names = new id_by_name.make()
-    p.main_type_names = new id_by_name.make()
-    p.platform_type_names = new id_by_name.make()
+    p.main_func_names = new func_by_name.make()
+    p.main_type_names = new type_by_name.make()
+    p.platform_type_names = new type_by_name.make()
     return p
 }
 
@@ -93,14 +94,14 @@ test "codegen: the condition of a refined type is written without looking up nam
     let main: text = "use m\nfn half(n: i64) -> i64 { return n / 2 }\nfn small(n: i64) -> bool { return n < 9 }\ntype Small = i64 where small(self)\ntype Half = i64 where m.is_even(half(self))\n"
     let prog = check_app(main, new [m]) else { return }
     let bare: checker.CheckedProgram = without_names(prog)
-    assert (bare.main_func_names->get("small") or -1) == -1
+    assert (bare.main_func_names->get("small") or checker.no_func()).is_none()
 
     let code: text = main_c(bare)
     assert code.contains("    return batt_fn_small(arena, self);\n"), code
     assert code.contains("    return batt_m_m_is_even(arena, batt_fn_half(arena, self));\n"), code
     assert code.eq(main_c(prog))
 
-    match emit_module_header(with_c_names(bare), "plat.h", 0, false) {
+    match emit_module_header(with_c_names(bare), "plat.h", prog.modules.list[0].id, false) {
         EmitResult.Ok(h) => { assert h.contains("    return batt_m_m_is_even(arena, self);\n"), h }
         EmitResult.Err(d) => { assert false, diag.format(d) }
     }
@@ -113,25 +114,25 @@ test "codegen: what is missing from the typed IR is an error with a place" {
         assert false, "no type 'Pos'"
         return
     }
-    let checker.Condition.Typed(body) = prog.predicates[tid] else {
+    let checker.Condition.Typed(body) = prog.predicate(tid) else {
         assert false, "'Pos' has no typed condition"
         return
     }
-    let checker.IrNode.DirectCall(call) = body.exprs[body.root].node else {
+    let checker.IrNode.DirectCall(call) = body.at(body.root)->node else {
         assert false, "the condition is not a call"
         return
     }
-    assert call.func_id == 0
+    assert call.func_id.index == 0
     assert main_c(prog).contains("    return batt_fn_ok(arena, self);\n")
 
-    let at: diag.Pos = body.exprs[body.root].pos
+    let at: diag.Pos = body.at(body.root)->pos
     let me: checker.IrExpr = body.exprs[0]
-    let cases: checker.Condition[] = new [with_call(me, at, -1, new [0]), with_call(me, at, 99, new [0]), with_call(me, at, 0, new []), with_call(me, at, 0, new [-1]), with_call(me, at, 0, new [1]), checker.Condition.Typed(checker.IrBody { exprs: body.exprs, root: 2 }), checker.Condition.None]
+    let cases: checker.Condition[] = new [with_call(me, at, fn_no(-1), new [ex(0)]), with_call(me, at, fn_no(99), new [ex(0)]), with_call(me, at, fn_no(0), new []), with_call(me, at, fn_no(0), new [ex(-1)]), with_call(me, at, fn_no(0), new [ex(1)]), checker.Condition.Typed(checker.IrBody { exprs: body.exprs, root: ex(2) }), checker.Condition.None]
     let wants: text[] = new ["no function -1", "no function 99", "0 arguments for the 1 parameters of function 0", "no expression -1", "expression 1 uses 1, which comes after it", "no expression 2 (there are 2)", "no condition for 'Pos'"]
     for i, broken in cases {
         let preds: mut checker.Condition[] = new [; prog.predicates.len()]
         for p in prog.predicates { preds.#push(p) }
-        preds[tid] = broken
+        preds[tid.index] = broken
         let mut bad: checker.CheckedProgram = prog
         bad.predicates = preds
         let got: text = main_c(bad)
@@ -140,23 +141,27 @@ test "codegen: what is missing from the typed IR is an error with a place" {
     }
 }
 
-fn with_call(me: checker.IrExpr, at: diag.Pos, func_id: i64, args: i64[]) -> checker.Condition {
+fn ex(index: i64) -> checker.ExprId { return checker.ExprId { index: index } }
+
+fn fn_no(index: i64) -> checker.FuncId { return checker.FuncId { index: index } }
+
+fn with_call(me: checker.IrExpr, at: diag.Pos, func_id: checker.FuncId, args: checker.ExprId[]) -> checker.Condition {
     let call: checker.IrExpr = checker.IrExpr { pos: at, typ: me.typ, is_opt: false, node: checker.IrNode.DirectCall(checker.IrCall { func_id: func_id, args: args }) }
-    return checker.Condition.Typed(checker.IrBody { exprs: new [me, call], root: 1 })
+    return checker.Condition.Typed(checker.IrBody { exprs: new [me, call], root: ex(1) })
 }
 
 // The same function, with other conditions for its contracts
-fn with_conds(prog: checker.CheckedProgram, fid: i64, conds: checker.Condition[]) -> checker.CheckedProgram {
+fn with_conds(prog: checker.CheckedProgram, fid: checker.FuncId, conds: checker.Condition[]) -> checker.CheckedProgram {
     let funcs: mut checker.FuncInfo[] = new [; prog.funcs.len()]
-    for f in prog.funcs { funcs.#push(f) }
-    funcs[fid].conds = conds
+    for f in prog.funcs.list { funcs.#push(f) }
+    funcs[fid.index].conds = conds
     let mut p: checker.CheckedProgram = prog
-    p.funcs = funcs
+    p.funcs = checker.Funcs { list: funcs }
     return p
 }
 
 fn module_c(prog: checker.CheckedProgram) -> text {
-    match emit_module_source(with_c_names(prog), "plat.h", 0, false) {
+    match emit_module_source(with_c_names(prog), "plat.h", prog.modules.list[0].id, false) {
         EmitResult.Ok(code) => { return code }
         EmitResult.Err(d) => { return "error: #{diag.format(d)}" }
     }
@@ -177,10 +182,10 @@ test "codegen: the values in a contract are written without looking up names" {
 }
 
 // The same condition, with 'node' for the expression 'id'
-fn with_node(body: checker.IrBody, id: i64, node: checker.IrNode) -> checker.Condition {
+fn with_node(body: checker.IrBody, id: checker.ExprId, node: checker.IrNode) -> checker.Condition {
     let exprs: mut checker.IrExpr[] = new [; body.exprs.len()]
     for e in body.exprs { exprs.#push(e) }
-    exprs[id].node = node
+    exprs[id.index].node = node
     return checker.Condition.Typed(checker.IrBody { exprs: exprs, root: body.root })
 }
 
@@ -189,9 +194,9 @@ test "codegen: every form in a contract is written without looking up names" {
     // The source file does not use 'q'.
     let k = mod_src("k", "use q\nfn f(p: q.P, n: i64) -> i64\n    ensures p.good(n) && p.e == q.E.A\n    ensures q.P { x: result, e: q.E.B }.x > 0\n", "use q as other\nimpl fn f(p: other.P, n: i64) -> i64 { return n + p.x }\n")
     let prog = check_app("use k\n", new [q, k]) else { return }
-    for mi, m in prog.modules {
+    for m in prog.modules.list {
         if !m.name.eq("k") { continue }
-        let EmitResult.Ok(code) = emit_module_source(with_c_names(without_names(prog)), "plat.h", mi, false) else {
+        let EmitResult.Ok(code) = emit_module_source(with_c_names(without_names(prog)), "plat.h", m.id, false) else {
             assert false, "not written"
             return
         }
@@ -208,36 +213,37 @@ test "codegen: what is missing from a contract is an error with a place" {
     let h: text = "use q\nfnshape F(n: i64) -> bool\nstruct S { n: i64 }\nenum E { A = 1 }\nfn ok(n: i64) -> bool\nfn S.good(n: i64) -> bool\nfn f(ok: F, q: S) -> i64\n    ensures ok(1) && q.n == 1 && q.good(2) && E.A == E.A && S { n: 3 }.n == 3 && \"a\".eq(\"b\")\n"
     let k = mod_src("k", h, "impl fn ok(n: i64) -> bool { return n > 0 }\nimpl fn S.good(n: i64) -> bool { return self->n > n }\nimpl fn f(_: F, _: S) -> i64 { return 1 }\n")
     let prog = check_app("use k\n", new [q, k]) else { return }
-    let mut mi: i64 = 0
-    if !prog.modules[0].name.eq("k") { mi = 1 }
-    let fid = prog.module_names[mi].pub_funcs.get("f") else {
+    let mut mi: checker.ModuleId = prog.modules.list[0].id
+    if !prog.modules.at(mi)->name.eq("k") { mi = prog.modules.list[1].id }
+    let fid = prog.names(mi)->pub_funcs.get("f") else {
         assert false, "no function 'f'"
         return
     }
-    let checker.Condition.Typed(body) = prog.funcs[fid].conds[0] else {
+    let checker.Condition.Typed(body) = prog.funcs.at(fid)->conds[0] else {
         assert false, "no condition"
         return
     }
     let mut tried: i64 = 0
-    for id, e in body.exprs {
+    for i_e, e in body.exprs {
+        let id: checker.ExprId = ex(i_e)
         let mut broken: checker.IrNode[] = new []
         let mut wants: text[] = new []
         match e.node {
             checker.IrNode.Param(_) => {
-                broken = new [checker.IrNode.Param(2)]
+                broken = new [checker.IrNode.Param(checker.ParamId { index: 2 })]
                 wants = new ["no parameter 2 (there are 2)"]
             }
             checker.IrNode.ValueCall(c) => {
-                broken = new [checker.IrNode.ValueCall(checker.IrValueCall { callee: -1, args: c.args }), checker.IrNode.ValueCall(checker.IrValueCall { callee: c.callee, args: new [] }), checker.IrNode.ValueCall(checker.IrValueCall { callee: c.args[0], args: c.args })]
+                broken = new [checker.IrNode.ValueCall(checker.IrValueCall { callee: ex(-1), args: c.args }), checker.IrNode.ValueCall(checker.IrValueCall { callee: c.callee, args: new [] }), checker.IrNode.ValueCall(checker.IrValueCall { callee: c.args[0], args: c.args })]
                 wants = new ["no expression -1", "0 arguments for the 1 parameters of 'F'", "is no function"]
             }
             checker.IrNode.Field(f) => {
-                broken = new [checker.IrNode.Field(checker.IrField { x: -1, arrow: false, field: 0 }), checker.IrNode.Field(checker.IrField { x: f.x, arrow: false, field: 1 })]
+                broken = new [checker.IrNode.Field(checker.IrField { x: ex(-1), arrow: false, field: 0 }), checker.IrNode.Field(checker.IrField { x: f.x, arrow: false, field: 1 })]
                 wants = new ["no expression -1", "no field 1 (there are 1)"]
             }
             checker.IrNode.Method(m) => {
-                broken = new [checker.IrNode.Method(checker.IrMethod { func_id: -1, recv: m.recv, arrow: false, args: m.args }), checker.IrNode.Method(checker.IrMethod { func_id: m.func_id, recv: id, arrow: false, args: m.args })]
-                wants = new ["no function -1", "expression #{id} uses #{id}, which comes after it"]
+                broken = new [checker.IrNode.Method(checker.IrMethod { func_id: fn_no(-1), recv: m.recv, arrow: false, args: m.args }), checker.IrNode.Method(checker.IrMethod { func_id: m.func_id, recv: id, arrow: false, args: m.args })]
+                wants = new ["no function -1", "expression #{i_e} uses #{i_e}, which comes after it"]
             }
             checker.IrNode.EnumValue(_) => {
                 broken = new [checker.IrNode.EnumValue(1)]
@@ -252,7 +258,7 @@ test "codegen: what is missing from a contract is an error with a place" {
                 wants = new ["no operation 99"]
             }
             checker.IrNode.Binary(b) => {
-                broken = new [checker.IrNode.Binary(checker.IrBinary { op: b.op, left: b.left, right: -1 })]
+                broken = new [checker.IrNode.Binary(checker.IrBinary { op: b.op, left: b.left, right: ex(-1) })]
                 wants = new ["no expression -1"]
             }
             checker.IrNode.Text(_) => {
@@ -285,3 +291,23 @@ test "codegen: what is missing from a contract is an error with a place" {
 }
 
 struct NoConds { v: checker.Condition[] }
+
+test "codegen: an id stands for the same declaration after with_c_names" {
+    // 'a.b_c' and 'a_b.c' want the same name in C, so one of them gets another.
+    let a = mod_src("a", "struct B_c { x: i64 }\nfn b_c() -> i64\nfn B_c.get() -> i64\n", "impl fn b_c() -> i64 { return 1 }\nimpl fn B_c.get() -> i64 { return self->x }\n")
+    let a_b = mod_src("a_b", "struct C { x: i64 }\nfn c() -> i64\n", "impl fn c() -> i64 { return 2 }\n")
+    let prog = check_app("use a\nuse a_b\nstruct Own { x: a.B_c }\nfn own() -> i64 { return a.b_c() + a_b.c() }\n", new [a, a_b]) else { return }
+    let named: checker.CheckedProgram = with_c_names(prog)
+    assert named.types.len() == prog.types.len() && named.funcs.len() == prog.funcs.len()
+    let mut renamed: i64 = 0
+    for nt in prog.types.list {
+        let after: checker.NamedType* = named.types.at(nt.id)
+        assert after->id.eq(nt.id) && after->name.eq(nt.name) && after->module_name.eq(nt.module_name), nt.name
+    }
+    for fi in prog.funcs.list {
+        let after: checker.FuncInfo* = named.funcs.at(fi.id)
+        assert after->id.eq(fi.id) && after->name.eq(fi.name) && after->module_name.eq(fi.module_name), fi.name
+        if !after->cname.eq(fi.cname) { renamed = renamed + 1 }
+    }
+    assert renamed == 1, "#{renamed}"
+}
