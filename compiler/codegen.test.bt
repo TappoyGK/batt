@@ -204,3 +204,32 @@ test "codegen: a value missing from a contract is an error with a place" {
     }
     assert module_c(with_conds(prog, fid, new [])).contains("no condition for the contract")
 }
+
+test "codegen: a missing parameter is not taken for a function or a module of its name" {
+    let q = mod_src("q", "fn n() -> i64\n", "impl fn n() -> i64 { return 1 }\n")
+    let k = mod_src("k", "use q\nstruct S { n: i64 }\nfnshape F(n: i64) -> bool\nfn ok(n: i64) -> bool\nfn f(ok: F, n: i64)\n    requires ok(n) && n != 0\nfn g(q: S)\n    requires q.n > 0\n", "impl fn ok(n: i64) -> bool { return n > 0 }\nimpl fn f(_: F, _: i64) { }\nimpl fn g(_: S) { }\n")
+    let prog = check_app("use k\n", new [q, k]) else { return }
+    let names: text[] = new ["f", "g"]
+    let wants: text[] = new ["error: k.h.bt:6:14: internal error: typed IR: nothing is recorded for 'ok'", "error: k.h.bt:8:14: internal error: typed IR: nothing is recorded for 'q'"]
+    for mi, m in prog.modules {
+        if !m.name.eq("k") { continue }
+        for i, name in names {
+            let fid = prog.module_names[mi].pub_funcs.get(name) else {
+                assert false, "no function '#{name}'"
+                return
+            }
+            let checker.Condition.FromAst(refs) = prog.funcs[fid].conds[0] else {
+                assert false, "not read from the AST"
+                return
+            }
+            // The first one is the parameter that has the name of something else.
+            let bad: checker.CheckedProgram = with_conds(prog, fid, new [checker.Condition.FromAst(refs[1:])])
+            match emit_module_header(with_c_names(bad), "plat.h", mi, false) {
+                EmitResult.Ok(code) => { assert false, code }
+                EmitResult.Err(d) => { assert "error: #{diag.format(d)}".eq(wants[i]), diag.format(d) }
+            }
+        }
+        return
+    }
+    assert false, "no module 'k'"
+}

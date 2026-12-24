@@ -356,6 +356,7 @@ static batt_text batt_m_codegen_Emitter_emit_ast_condition(batt_arena *arena, ba
 static void batt_m_codegen_Emitter_need_refs(batt_arena *arena, batt_m_codegen_Emitter *self, const batt_m_batt_lang__ast_Expr *expr);
 static void batt_m_codegen_Emitter_need_ref(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__diag_Pos pos, batt_text what);
 static void batt_m_codegen_Emitter_need_refs_node(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_batt_lang__ast_Expr expr, bool done);
+static bool batt_m_codegen_Emitter_is_contract_param(batt_arena *arena, const batt_m_codegen_Emitter *self, batt_text name);
 static bool batt_m_codegen_Emitter_names_scope(batt_arena *arena, const batt_m_codegen_Emitter *self, batt_text name);
 static batt_opt_m_batt_lang__checker_IrExpr batt_m_codegen_Emitter_find_ref(batt_arena *arena, const batt_m_codegen_Emitter *self, batt_m_util__diag_Pos pos);
 static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_ref_at(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__diag_Pos pos, batt_text what);
@@ -6767,7 +6768,7 @@ static void batt_m_codegen_Emitter_need_refs_node(batt_arena *arena, batt_m_code
                 const batt_m_batt_lang__ast_Expr *_batt_m_5 = e.x;
                 if (_batt_m_5->tag == batt_m_batt_lang__ast_Expr_tag_Ident) {
                     batt_m_batt_lang__ast_IdentExpr id = _batt_m_5->data.Ident;
-                    if (batt_m_codegen_Emitter_names_scope(arena, self, id.name)) {
+                    if (!batt_m_codegen_Emitter_is_contract_param(arena, self, id.name) && batt_m_codegen_Emitter_names_scope(arena, self, id.name)) {
                         return;
                     }
                 }
@@ -6798,10 +6799,12 @@ static void batt_m_codegen_Emitter_need_refs_node(batt_arena *arena, batt_m_code
                 const batt_m_batt_lang__ast_Expr *_batt_m_8 = e.callee;
                 if (_batt_m_8->tag == batt_m_batt_lang__ast_Expr_tag_Ident) {
                     batt_m_batt_lang__ast_IdentExpr id = _batt_m_8->data.Ident;
-                    {
-                        batt_opt_i64 _batt_m_9 = batt_m_codegen_Emitter_find_cur_func(arena, self, id.name);
-                        if (_batt_m_9.ok) {
-                            return;
+                    if (!batt_m_codegen_Emitter_is_contract_param(arena, self, id.name)) {
+                        {
+                            batt_opt_i64 _batt_m_9 = batt_m_codegen_Emitter_find_cur_func(arena, self, id.name);
+                            if (_batt_m_9.ok) {
+                                return;
+                            }
                         }
                     }
                 }
@@ -6814,6 +6817,19 @@ static void batt_m_codegen_Emitter_need_refs_node(batt_arena *arena, batt_m_code
         }
         }
     }
+}
+
+static bool batt_m_codegen_Emitter_is_contract_param(batt_arena *, const batt_m_codegen_Emitter *self, batt_text name) {
+    {
+        batt_slice_text _batt_it_0 = self->contract_params;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_text p = _batt_it_0->ptr[_batt_i_0];
+            if (batt_text_eq(p, name)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 static bool batt_m_codegen_Emitter_names_scope(batt_arena *arena, const batt_m_codegen_Emitter *self, batt_text name) {

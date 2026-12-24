@@ -106,7 +106,7 @@ fn Emitter.#need_refs_node(expr: ast.Expr, done: bool) {
             if done { return }
             if let ast.Expr.Ident(id) = *e.x {
                 // The name of a module or a type is not a value
-                if self->names_scope(id.name) { return }
+                if !self->is_contract_param(id.name) && self->names_scope(id.name) { return }
             }
             self->#need_refs(e.x)
         }
@@ -115,12 +115,22 @@ fn Emitter.#need_refs_node(expr: ast.Expr, done: bool) {
             for a in e.pure_args { self->#need_refs(a.expr) }
             if done { return }
             if let ast.Expr.Ident(id) = *e.callee {
-                if let _ = self->find_cur_func(id.name) { return }
+                if !self->is_contract_param(id.name) {
+                    if let _ = self->find_cur_func(id.name) { return }
+                }
             }
             self->#need_refs(e.callee)
         }
         _ => {}
     }
+}
+
+// A parameter hides a function, module or type of the same name.
+fn Emitter.is_contract_param(name: text) -> bool {
+    for p in self->contract_params {
+        if p.eq(name) { return true }
+    }
+    return false
 }
 
 fn Emitter.names_scope(name: text) -> bool {
