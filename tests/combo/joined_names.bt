@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 fn file(path: text, content: text) -> cases.File {
     return cases.File { path: path, content: content }
@@ -19,7 +19,7 @@ fn in_main(repo: cases.Repo, label: text, decls: text, a: text, b: text, shown: 
     return both(repo, "main:#{label}", new [], "", decls, a, b, shown)
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     let c: cases.File = file("c.h.bt", "param unmut T\nstruct C { v: T }\nfn of(v: T) -> C\nfn C.show() -> text\n")
     let c_impl: cases.File = file("c.bt", "impl fn of(v: T) -> C { return C { v: v } }\nimpl fn C.show() -> text { return self->inspect() }\n")
 

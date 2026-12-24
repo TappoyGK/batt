@@ -1,6 +1,6 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 // Refined types: "`Base` は組み込み型、構造体型、列挙型または別の精緻型でなければならない",
 // in every kind of file that can declare them, before and after their base.
-fn add(repo: cases.Repo, #out: mut case_list.List*)
+fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*)

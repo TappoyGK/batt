@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 // A base type. The refined type is 'type R = Base where <pred>', or on i64 when the
 // base is built in. No predicate can look into a tagged enum, so there the good values
@@ -104,7 +104,7 @@ fn files(repo: cases.Repo, b: Base, order: text, place: text) -> cases.File[] {
     return repo.app_with_effect("#{decls}fn Dep~>widen(r: R) -> #{b.name}\n", c_impl, new [cases.File { path: "main.p.bt", content: "platform combo\n\n#{use_code(b, "dep.", "")}\n#{app_main("_: dep.Dep", "show")}" }])
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     for b in bases() {
         for order in new ["base_first", "base_last"] {
             for place in new ["main", "header", "body", "effect"] {

@@ -1,5 +1,5 @@
 platform sys
-use util.list(T = text) as text_list
+use util.chunk_chain(T = text) as text_list
 
 struct Ctx {
     batt: text,
@@ -23,4 +23,4 @@ fn Ctx.#write_file(cli: cli.Cli, fs: fs.Fs; path: text, content: text)
 fn Ctx.#make_sys_pkg(cli: cli.Cli, fs: fs.Fs; dir: text, entry_file: text)
 fn Ctx.run_batt(proc: proc.Proc; args: text[]) -> proc.ProcOutput
 fn Ctx.#check_err(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; name: text, src: text, want: text)
-fn collect_files_with_ext(fs: fs.Fs; dir: text, ext: text, #out: mut text_list.List*)
+fn collect_files_with_ext(fs: fs.Fs; dir: text, ext: text, #out: mut text_list.ChunkChain*)

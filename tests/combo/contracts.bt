@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 struct Expr {
     label: text,
@@ -84,7 +84,7 @@ fn clauses() -> Clause[] {
     return all
 }
 
-fn add_one(repo: cases.Repo, #out: mut case_list.List*, c: Clause, e: Expr, typ: text, good: text, bad: text) {
+fn add_one(repo: cases.Repo, #out: mut case_list.ChunkChain*, c: Clause, e: Expr, typ: text, good: text, bad: text) {
     let cond: text = cases.fill(cases.fill(e.code, "$N", c.n), "$S", c.s)
     let clause: text = cases.fill(cases.fill(c.decl, "$T", typ), "$C", cond)
     let main: text = "platform sys\n#{decls()}#{clause}\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    let mut n: #{typ} = #{good}\n    if cli~>arg_count() > 0 { n = #{bad} }\n    cli~>println(f(cli; n).to_text())\n    return 0\n}\n"
@@ -111,7 +111,7 @@ fn without_quotes(value: text) -> text {
 
 // A function with a contract, passed as a value inside a contract: its contract is
 // checked too. "契約" and "関数値": both are allowed in all of these places.
-fn add_function_values(repo: cases.Repo, #out: mut case_list.List*) {
+fn add_function_values(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     let shape: text = "fnshape F(n: i64) -> bool\n"
     let ok: text = "fn ok(n: i64) -> bool\n    requires n > -9\n"
     let ok_body: text = "{ return n > 0 }\n"
@@ -149,7 +149,7 @@ fn add_function_values(repo: cases.Repo, #out: mut case_list.List*) {
 }
 
 // "対応する定義…に書くと、宣言と同じ条件であってもコンパイル時エラーである"
-fn add_on_definitions(repo: cases.Repo, #out: mut case_list.List*) {
+fn add_on_definitions(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     for clause in new ["requires n > 0", "ensures result > 0"] {
         let kind: text = clause[0:clause.index_of(" ") or 0]
         let error: text = "'#{kind}' cannot be written on the 'impl' side: write it"
@@ -176,7 +176,7 @@ fn add_on_definitions(repo: cases.Repo, #out: mut case_list.List*) {
 
 // "`use` はファイル単位で有効である": a contract in a header names the modules of the
 // header, whatever the source file calls by the same name.
-fn add_header_uses(repo: cases.Repo, #out: mut case_list.List*) {
+fn add_header_uses(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     let decls: text = "fnshape F(n: i64) -> bool\nenum E { A = 1, B = 2 }\nstruct P { x: i64 }\nfn ok(n: i64) -> bool\nfn ap(g: F, n: i64) -> bool\n"
     let ap_impl: text = "impl fn ap(g: F, n: i64) -> bool { return g(n) }\n"
     let m: cases.File = cases.File { path: "m.h.bt", content: decls }
@@ -204,7 +204,7 @@ fn add_header_uses(repo: cases.Repo, #out: mut case_list.List*) {
 
 // "`ensures` の式ではその宣言の仮引数に加え、…`result`…を参照できる": a variable of the
 // body is not visible in a contract, whatever its name.
-fn add_local_names(repo: cases.Repo, #out: mut case_list.List*) {
+fn add_local_names(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     let ok: text = "fn ok(n: i64) -> bool"
     let ok_body: text = " { return n > 0 }\n"
     let run: text = "let mut n: i64 = 5\n    if bad { n = -10 }\n    return $F(n).to_text()"
@@ -252,7 +252,7 @@ fn add_local_names(repo: cases.Repo, #out: mut case_list.List*) {
 
 // "契約": the names are those of the parameters in the declaration, even for one that the
 // definition does not use ('_') or names in another way.
-fn add_unused_params(repo: cases.Repo, #out: mut case_list.List*) {
+fn add_unused_params(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     for shape in new ["function", "method", "all_unused", "one_unused", "swapped", "hidden"] {
         for clause in new ["requires a > 0", "ensures result == a"] {
             let kind: text = clause[0:clause.index_of(" ") or 0]
@@ -291,7 +291,7 @@ fn with_files(files: cases.File[], more: cases.File[]) -> cases.File[] {
     return all
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     for c in clauses() {
         for e in exprs() {
             add_one(repo, #out, c, e, "i64", "5", "-4")

@@ -167,7 +167,7 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
 `compiler/` は batt 自身で実装されたセルフホスティング処理系であり、`batt` の知識を一切持たない汎用 OS/CLI プラットフォーム `platforms/sys/` 上で動作する。プラットフォーム依存コードは `compiler/` の CLI／ビルド層（`.p.bt` / `.ph.bt`）に閉じ込め、`codegen` および `modules/` 配下はすべて純粋である。
 
 - **パッケージ・モジュール構成（3 層 DAG）**:
-  - `modules/util/`（`kind = "lib"`）: `list`, `paged_array`, `text_hash_map`, `strbuf`, `diag`, `toml`
+  - `modules/util/`（`kind = "lib"`）: `chunk_chain`, `paged_array`, `text_hash_map`, `strbuf`, `diag`, `toml`
   - `modules/batt_lang/`（`kind = "lib"`）: `token`, `ast`, `lexer`, `parser`, `manifest`, `loader`, `checker`
   - `compiler/`（`kind = "app"`）: `codegen`（純粋モジュール）, `project`（プロジェクト読込 I/O）, `builder`（キャッシュ・並列コンパイル・リンク）, `cmd`（`cmd.p.bt/` 配下にサブコマンド別ファイル）, `main.p.bt`（ディスパッチ）
   - エフェクト・プラットフォーム: `effects/{cli,fs,proc,env}/`（`kind = "effect"`）, `platforms/sys/`（`kind = "platform"`）

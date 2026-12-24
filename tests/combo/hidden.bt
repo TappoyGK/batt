@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 struct Use {
     label: text,
@@ -71,7 +71,7 @@ fn body(level: text, kind: text) -> text {
     return "#{def}impl fn make() -> mut T* { return new T.A(5) }\nimpl fn T.get() -> i64 {\n    if let T.A(n) = *self { return n }\n    return 0\n}\nimpl fn T.#set(n: i64) { *self = T.A(n) }\n"
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     for level in new ["sealed", "opaque"] {
         for kind in new ["struct", "enum"] {
             for u in uses() {

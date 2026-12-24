@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 struct Kind {
     label: text,
@@ -45,7 +45,7 @@ fn with(files: cases.File[], more: cases.File[]) -> cases.File[] {
     return all
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     // 'g' takes a type that can be in a slice, 'c' any value
     let g: cases.File[] = new [file("g.h.bt", "param unmut T\nstruct L { items: T[] }\nfn empty() -> L\nfn of(xs: T[]) -> L\nfn L.at(i: i64) -> T\n    requires i < self->items.len()\nfn L.show() -> text\n    requires self->inspect().len() > 0\n"), file("g.bt", "impl fn empty() -> L { return L { items: new [] } }\nimpl fn of(xs: T[]) -> L { return L { items: xs } }\nimpl fn L.at(i: i64) -> T { return self->items[i] }\nimpl fn L.show() -> text { return self->inspect() }\n")]
     let c: cases.File[] = new [file("c.h.bt", "param unmut T\nstruct C { v: T }\nfn of(x: T) -> C\nfn C.show() -> text\n"), file("c.bt", "impl fn of(x: T) -> C { return C { v: x } }\nimpl fn C.show() -> text { return self->inspect() }\n")]

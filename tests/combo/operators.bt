@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 struct Operand {
     label: text,
@@ -77,7 +77,7 @@ fn takes(op: Op, o: Operand) -> bool {
     return o.typ.eq("bool")
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     for o in operands() {
         let values: text = "let a: #{o.typ} = #{o.a}\n    let b: #{o.typ} = #{o.b}"
         for op in ops() {

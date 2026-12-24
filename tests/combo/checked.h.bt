@@ -1,7 +1,7 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 // A refined type in every place that expects one: "値が精緻型を期待する位置（`let` 宣言、
 // 代入、構造体フィールド初期化、実引数、`return`）へ渡されるとき", and the places a
 // value goes into besides those.
-fn add(repo: cases.Repo, #out: mut case_list.List*)
+fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*)

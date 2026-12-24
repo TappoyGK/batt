@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 struct Kind {
     label: text,
@@ -60,7 +60,7 @@ fn converts(from: Kind, to: Kind) -> bool {
     return from.group.eq(to.group) && (from.is_mut || !to.is_mut)
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     for from in kinds() {
         for to in kinds() {
             let value: text = "let v: #{from.typ} = #{from.value}"

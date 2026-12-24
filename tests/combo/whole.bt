@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 // 'files' with other content in one of them
 fn with_file(files: cases.File[], path: text, content: text) -> cases.File[] {
@@ -19,7 +19,7 @@ fn new_byte(b: u8) -> text {
     return one.to_text()
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     // The files of a program
     out->#push(cases.prints("combo:whole:no_newline_at_the_end", repo.app(new [cases.File { path: "main.p.bt", content: "platform sys\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    cli~>println(\"a\")\n    return 0\n}" }]), "a"))
     out->#push(cases.prints("combo:whole:arena_entry", repo.app(new [cases.File { path: "main.p.bt", content: "platform sys\nimpl arena fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    cli~>println(\"a\#{1}\")\n    return 0\n}\n" }]), "a1"))

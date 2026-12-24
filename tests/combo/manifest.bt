@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 struct Mistake {
     label: text,
@@ -51,7 +51,7 @@ fn with_mistake(files: cases.File[], m: Mistake) -> cases.File[] {
     return all
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     let main: text = "platform combo\n\nimpl fn app_main(cli: cli.Cli, _: dep.Dep;) -> i64 {\n    cli~>println(\"a\")\n    return 0\n}\n"
     let files: cases.File[] = repo.app_with_effect("", "", new [cases.File { path: "main.p.bt", content: main }])
     out->#push(cases.prints("combo:manifest:all_right", files, "a"))

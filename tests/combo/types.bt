@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 struct Kind {
     label: text,
@@ -206,7 +206,7 @@ fn with_file(files: cases.File[], extra: cases.File[]) -> cases.File[] {
     return all
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     let types_file: cases.File[] = new [cases.File { path: "m.h.bt", content: decls() }]
     for k in kinds() {
         for f in forms() {

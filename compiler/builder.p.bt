@@ -7,7 +7,7 @@ use batt_lang.loader
 use batt_lang.checker
 use codegen
 use project
-use util.list(T = text) as text_list
+use util.chunk_chain(T = text) as text_list
 
 fn parse_pos_i64(s: text) -> i64
     ensures result >= 0
@@ -27,7 +27,7 @@ fn parse_pos_i64(s: text) -> i64
 }
 
 impl fn parse_build_opts(cli: cli.Cli; start_idx: i64, argc: i64, allow_output: bool) -> ParseBuildOptsResult {
-    let mut rargs: text_list.List = text_list.make()
+    let mut rargs: text_list.ChunkChain = text_list.make()
     let mut target: text = ""
     let mut output: text = ""
     let mut no_contracts: bool = false
@@ -79,7 +79,7 @@ impl fn parse_build_opts(cli: cli.Cli; start_idx: i64, argc: i64, allow_output: 
         no_contracts: no_contracts,
         unchecked: unchecked,
         jobs: jobs,
-        run_args: rargs.slice(),
+        run_args: rargs.to_slice(),
     })
 }
 
@@ -196,7 +196,7 @@ fn prepare_unit_cached(cli: cli.Cli, fs: fs.Fs; #queue: mut CompileQueue*, cache
 }
 
 fn build_compile_argv(tmp_dir: text, opts: BuildOpts, cflags: text[], job: CompileJob) -> text[] {
-    let mut argv: text_list.List = text_list.make()
+    let mut argv: text_list.ChunkChain = text_list.make()
     argv.#push("clang")
     argv.#push("-std=c23")
     argv.#push("-c")
@@ -214,7 +214,7 @@ fn build_compile_argv(tmp_dir: text, opts: BuildOpts, cflags: text[], job: Compi
     argv.#push(job.c_path)
     argv.#push("-o")
     argv.#push(job.tmp_obj_path)
-    return argv.slice()
+    return argv.to_slice()
 }
 
 fn report_compile_failure(cli: cli.Cli; res: proc.ProcOutput) {
@@ -518,7 +518,7 @@ impl fn compile_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env
         plat_base_hash.#update_text(emb.content)
     }
 
-    let mut objs: text_list.List = text_list.make()
+    let mut objs: text_list.ChunkChain = text_list.make()
     let queue: mut CompileQueue* = make_compile_queue(proc~>pid())
 
     // 1. Prepare each batt module for cached .o compilation (hashed only by its transitive module headers)
@@ -587,9 +587,9 @@ impl fn compile_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env
     }
 
     // 5. Link all cached .o files into final binary
-    let mut argv: text_list.List = text_list.make()
+    let mut argv: text_list.ChunkChain = text_list.make()
     argv.#push("clang")
-    for obj in objs.slice() {
+    for obj in objs.to_slice() {
         argv.#push(obj)
     }
     for lf in flags.ldflags {
@@ -597,7 +597,7 @@ impl fn compile_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env
     }
     argv.#push("-o")
     argv.#push(out_path)
-    let res: proc.ProcOutput = proc~>exec(argv.slice())
+    let res: proc.ProcOutput = proc~>exec(argv.to_slice())
     if res.exit_code != 0 {
         if !res.err.is_empty() {
             cli~>eprint(res.err)
@@ -698,7 +698,7 @@ impl fn compile_tests_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: e
         plat_base_hash.#update_text(emb.content)
     }
 
-    let mut objs: text_list.List = text_list.make()
+    let mut objs: text_list.ChunkChain = text_list.make()
     let queue: mut CompileQueue* = make_compile_queue(proc~>pid())
 
     for mi, pm in prog.modules {
@@ -734,9 +734,9 @@ impl fn compile_tests_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: e
         return TestCompileResult.Err
     }
 
-    let mut argv: text_list.List = text_list.make()
+    let mut argv: text_list.ChunkChain = text_list.make()
     argv.#push("clang")
-    for obj in objs.slice() {
+    for obj in objs.to_slice() {
         argv.#push(obj)
     }
     for lf in flags.ldflags {
@@ -744,7 +744,7 @@ impl fn compile_tests_to_binary(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: e
     }
     argv.#push("-o")
     argv.#push(out_path)
-    let res: proc.ProcOutput = proc~>exec(argv.slice())
+    let res: proc.ProcOutput = proc~>exec(argv.to_slice())
     if res.exit_code != 0 {
         if !res.err.is_empty() {
             cli~>eprint(res.err)

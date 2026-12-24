@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 struct Target {
     label: text,
@@ -58,7 +58,7 @@ fn statement(label: text) -> text {
     return "let $P = $X else { return \"none\" }\n    return $R"
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     for s in new ["match", "if_let", "let_else"] {
         for t in targets() {
             for p in payloads() {

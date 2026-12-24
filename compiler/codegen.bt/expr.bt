@@ -3,8 +3,8 @@ use batt_lang.checker
 use util.diag
 use util.strbuf as sb
 use batt_lang.token
-use util.list(T = i64) as i64_list
-use util.list(T = text) as text_list
+use util.chunk_chain(T = i64) as i64_list
+use util.chunk_chain(T = text) as text_list
 
 struct EmittedExpr {
     code: text,

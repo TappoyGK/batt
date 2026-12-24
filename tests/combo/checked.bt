@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 struct Base {
     label: text,
@@ -54,7 +54,7 @@ fn places() -> Place[] {
     return all
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     for b in bases() {
         for p in places() {
             let decls: text = "#{b.decl}fn good() -> R { return #{b.good} }\n#{cases.fill(p.decls, "$B", b.typ)}"

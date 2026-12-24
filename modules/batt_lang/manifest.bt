@@ -1,7 +1,7 @@
 use util.diag
 use util.strbuf as sb
 use util.toml
-use util.list(T = text) as text_list
+use util.chunk_chain(T = text) as text_list
 
 fn empty_build_config() -> BuildConfig {
     let empty: text[] = new []
@@ -77,7 +77,7 @@ impl fn concat_text_slices(a: text[], b: text[]) -> text[] {
 
 impl fn split_fields(s: text) -> text[] {
     let n: i64 = s.len()
-    let mut items: text_list.List = text_list.make()
+    let mut items: text_list.ChunkChain = text_list.make()
     let mut i: i64 = 0
     while i < n {
         while i < n && (s.byte(i) == ' ' || s.byte(i) == '\t' || s.byte(i) == '\r' || s.byte(i) == '\n') {
@@ -92,7 +92,7 @@ impl fn split_fields(s: text) -> text[] {
         }
         items.#push(s[start:i])
     }
-    return items.slice()
+    return items.to_slice()
 }
 
 fn BuildConfig.#apply_key(filename: text, line: i64, key: text, val: toml.Value) -> diag.Diag {

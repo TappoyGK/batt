@@ -1,5 +1,5 @@
 use cases
-use util.list(T = cases.Case) as case_list
+use util.chunk_chain(T = cases.Case) as case_list
 
 struct Place {
     label: text,
@@ -23,7 +23,7 @@ fn places() -> Place[] {
     return all
 }
 
-impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
+impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     let gen: cases.File[] = new [cases.File { path: "g.h.bt", content: "param T\nstruct Cell { item: T }\n" }]
     for p in places() {
         for form in new ["cli.Cli", "cli.Cli*", "mut cli.Cli*", "cli.Cli[]", "mut cli.Cli[]"] {
