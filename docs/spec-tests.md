@@ -214,7 +214,7 @@
 | エフェクト操作・メソッドの宣言 | 非更新メソッドでは `T*`、更新メソッドでは `mut T*` | できる・できない | 2 | checker.test.bt `unused_hash_self_write`<br>`combo:rules:write_in_plain_method` |
 | エフェクト操作・メソッドの宣言 | 宣言と呼び出しで `#` の有無は一致しなければならない | できない | 2 | `combo:rules:update_without_hash`<br>`combo:rules:hash_on_plain_method` |
 | 式 | 単項演算子は最も優先順位が高く、二項演算子は…左結合 | できる | 8 | `combo:rules:precedence`<br>`combo:rules:precedence_of_or` |
-| 式 | 演算子の表の「対象型」 | できる・できない | 13 | `combo:operators:*` (#114)<br>`combo:rules:mixed_operands_{add,eq,lt}` |
+| 式 | 演算子の表の「対象型」 | できる・できない | 15 | `combo:operators:*`<br>`combo:rules:unit_enum_equality_forms`<br>`combo:rules:payload_enum_equality`<br>`combo:rules:mixed_operands_{add,eq,lt}` |
 | 式 | `&&`・`\|\|`（短絡評価） | できる | 2 | `combo:rules:and_or_stop_early` |
 | 式 | `or`（右結合、短絡評価） | できる | 2 | tests/lang/or_none.test.bt `or none: or fallback, chaining, short-circuit, while and &&` |
 | 式 | `/` および `%` の右辺は 0 であってはならない | できない | 2 | `combo:rules:division_by_zero`<br>`combo:rules:remainder_by_zero` |

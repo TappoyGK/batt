@@ -583,4 +583,8 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
     }
     t->#module_runs("where_calls_header_functions", checked, "use m\n", "let d: m.Deep = 4\n    let g: m.Good = m.Cell { n: 2 }\n    return \"\#{d} \#{g.n}\"", "4 2")
     t->#module_fails("where_calls_private_function", Module { header: "type Even = i64 where is_even(self)\n", source: "fn is_even(n: i64) -> bool { return n % 2 == 0 }\n" }, "use m\n", "return \"\"", "undefined function 'is_even'")
+
+    // どのバリアントもペイロードを持たない列挙型は、比べられる
+    t->#runs("unit_enum_equality_forms", "enum U { A, B }\ntype R = U where self != U.B\nstruct S { u: U }\nfn f() -> U { return U.B }\nfn g() -> U or none { return none }\n", "let p: U* = new U.A\n    let r: R = U.A\n    let us: U[] = new [U.B]\n    let s: S = S { u: U.B }\n    let all: bool = *p == U.A && *p == r && us[0] != *p && s.u == f() && (g() or U.B) == U.B\n    return \"\#{all} \#{*p != r}\"", "true false")
+    t->#fails("payload_enum_equality", "enum E { A(i64), B }\n", "if E.B != E.B { return \"\" }\n    return \"\"", "operator != is not supported for type E")
 }

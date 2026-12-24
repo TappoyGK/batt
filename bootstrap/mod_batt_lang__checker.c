@@ -442,6 +442,7 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
 static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check_anon_fn(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_AnonFnExpr af);
 static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check_selector_expr(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_SelectorExpr e);
 static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check_binary_expr(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_BinaryExpr e);
+static bool batt_m_batt_lang__checker_fn_has_equality(batt_arena *arena, batt_m_batt_lang__checker_NamedType nt);
 static void batt_m_batt_lang__checker_Checker_check_call_args(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_CallExpr call, batt_m_batt_lang__checker_ResolvedSig sig, int64_t fid);
 static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check_variant_call(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_CallExpr call, int64_t tid, batt_text vname);
 static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check_fn_value_call(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_CallExpr call, batt_m_util__diag_Pos callee_pos, batt_m_batt_lang__checker_Type callee_t);
@@ -6657,15 +6658,34 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
             batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, BATT_TEXT("operator == / != not supported for this type"));
             return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
         }
-        batt_m_batt_lang__checker_TypeKind k = _batt_mut_slice_ptr_m_batt_lang__checker_NamedType(self->types, lu.type_id, __FILE__, __LINE__)->kind;
-        if ((((k != batt_m_batt_lang__checker_TypeKind_Bool) && (k != batt_m_batt_lang__checker_TypeKind_U8)) && (k != batt_m_batt_lang__checker_TypeKind_I64)) && (k != batt_m_batt_lang__checker_TypeKind_IntEnum)) {
-            batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("operator == is not supported for type "), _batt_mut_slice_ptr_m_batt_lang__checker_NamedType(self->types, lu.type_id, __FILE__, __LINE__)->name }, 2));
+        if (!batt_m_batt_lang__checker_fn_has_equality(arena, _batt_mut_slice_get_m_batt_lang__checker_NamedType(self->types, lu.type_id, __FILE__, __LINE__))) {
+            batt_text op = BATT_TEXT("==");
+            if (e.op == batt_m_batt_lang__token_Kind_Neq) {
+                op = BATT_TEXT("!=");
+            }
+            batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("operator "), op, BATT_TEXT(" is not supported for type "), _batt_mut_slice_ptr_m_batt_lang__checker_NamedType(self->types, lu.type_id, __FILE__, __LINE__)->name }, 4));
             return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
         }
         return batt_m_batt_lang__checker_fn_expr_res(arena, bool_t, false, INT64_C(0));
     }
     batt_m_batt_lang__checker_Checker_fail(arena, self, e.pos, BATT_TEXT("unsupported binary operator"));
     return batt_m_batt_lang__checker_fn_empty_expr_res(arena);
+}
+
+static bool batt_m_batt_lang__checker_fn_has_equality(batt_arena *, batt_m_batt_lang__checker_NamedType nt) {
+    if (nt.kind == batt_m_batt_lang__checker_TypeKind_TaggedEnum) {
+        {
+            batt_slice_m_batt_lang__checker_VariantInfo _batt_it_0 = nt.variants;
+            for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+                batt_m_batt_lang__checker_VariantInfo v = _batt_it_0->ptr[_batt_i_0];
+                if (v.has_payload) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+    return ((((nt.kind == batt_m_batt_lang__checker_TypeKind_Bool) || (nt.kind == batt_m_batt_lang__checker_TypeKind_U8)) || (nt.kind == batt_m_batt_lang__checker_TypeKind_I64)) || (nt.kind == batt_m_batt_lang__checker_TypeKind_IntEnum));
 }
 
 static void batt_m_batt_lang__checker_Checker_check_call_args(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_CallExpr call, batt_m_batt_lang__checker_ResolvedSig sig, int64_t fid) {
