@@ -26,6 +26,7 @@ struct batt_m_batt_lang__loader_LoaderState {
     batt_slice_m_batt_lang__loader_ModuleSource sources;
     batt_mut_slice_m_batt_lang__loader_Visit visits;
     int64_t visit_cnt;
+    batt_m_util__list__T_text_List arg_uses;
     batt_m_util__list__T_text_List visited;
     batt_mut_slice_m_batt_lang__loader_Module order;
     bool has_err;
@@ -302,6 +303,7 @@ static batt_m_batt_lang__loader_LoaderState batt_m_batt_lang__loader_fn_make_loa
         .sources = sources,
         .visits = _batt_new_slice_cap_m_batt_lang__loader_Visit(arena, INT64_C(16), __FILE__, __LINE__),
         .visit_cnt = INT64_C(0),
+        .arg_uses = batt_m_util__list__T_text_make(arena),
         .visited = batt_m_util__list__T_text_make(arena),
         .order = _batt_new_slice_cap_m_batt_lang__loader_Module(arena, INT64_C(32), __FILE__, __LINE__),
         .has_err = false,
@@ -901,6 +903,12 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
                 }
             }
         }
+        batt_text place = batt_text_join(arena, (const batt_text[]){ u.pos.file, BATT_TEXT(":"), batt_i64_to_text(arena, u.pos.line), BATT_TEXT(":"), batt_i64_to_text(arena, u.pos.col) }, 5);
+        if (batt_m_batt_lang__loader_fn_list_contains_name(arena, &st->arg_uses, place)) {
+            batt_m_batt_lang__loader_LoaderState_fail(arena, st, u.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("the type arguments of '"), u.alias, BATT_TEXT("' depend on '"), u.alias, BATT_TEXT("' itself") }, 5));
+            return;
+        }
+        batt_m_util__list__T_text_List_push(arena, &st->arg_uses, place);
         {
             batt_slice_m_batt_lang__ast_UseTypeArg _batt_it_9 = u.args;
             for (size_t _batt_i_9 = 0; _batt_i_9 < _batt_it_9->len; _batt_i_9++) {
@@ -931,6 +939,7 @@ static void batt_m_batt_lang__loader_fn_load_use(batt_arena *arena, batt_m_batt_
                 }
             }
         }
+        _batt_call_fn_batt_m_util__list__T_text_List_drop(arena, &st->arg_uses, __FILE__, __LINE__);
         batt_mut_slice_m_batt_lang__loader_TypeParamBind b_arr = _batt_new_slice_cap_m_batt_lang__loader_TypeParamBind(arena, (int64_t)hf.type_params->len, __FILE__, __LINE__);
         batt_m_util__strbuf_StrBuf *cb = batt_m_util__strbuf_make(arena);
         batt_m_util__strbuf_StrBuf_push_text(arena, cb, canon);
