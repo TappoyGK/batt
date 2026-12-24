@@ -338,6 +338,10 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     // 仮引数の #
     t->#fails("parameter_mut_pointer_without_hash", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(p: mut Cell*) { p->n = 1 }\n", "return \"\"", "parameter 'p' of type mut Cell* must be declared '#p'")
     t->#fails("parameter_mut_slice_without_hash", "fn f(p: mut i64[]) { p[0] = 1 }\n", "return \"\"", "parameter 'p' of type mut i64[] must be declared '#p'")
+    t->#fails("blank_mut_pointer_parameter", "struct Cell { n: i64 }\nfn f(_: mut Cell*) {}\n", "return \"\"", "parameter '_' of type mut Cell* must be declared '_: Cell*': '\#' cannot be declared on it")
+    t->#fails("blank_mut_slice_parameter", "fn f(_: mut i64[]) {}\n", "return \"\"", "parameter '_' of type mut i64[] must be declared '_: i64[]': '\#' cannot be declared on it")
+    // As the message says
+    t->#runs("blank_read_only_parameters", "struct Cell { n: i64 }\nfn f(_: Cell*, _: i64[]) -> i64 { return 5 }\n", "return f(new Cell { n: 1 }, new [1]).to_text()", "5")
     t->#fails("hash_in_struct_literal", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\n", "let p: mut Cell* = new Cell { n: 1 }\n    let b = Bag { c: #p }\n    return \"\"", "expected expression, got #")
     t->#fails("hash_in_payload", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nenum E { A(mut Cell*) }\n", "let p: mut Cell* = new Cell { n: 1 }\n    let b = E.A(#p)\n    return \"\"", "'#' is not written on a variant payload")
     t->#module_runs("mut_type_argument_without_hash", Module { header: "param T\nstruct Box { v: T }\nfn f(b: Box*, v: T) -> i64\n", source: "impl fn f(b: Box*, v: T) -> i64 { return 7 }\n" }, "use m(T = mut i64*)\n", "let p: mut i64* = new 1\n    let b: m.Box* = new m.Box { v: p }\n    return m.f(b, p).to_text()", "7")

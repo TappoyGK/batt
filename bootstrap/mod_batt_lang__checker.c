@@ -1427,7 +1427,12 @@ static batt_m_batt_lang__checker_ResolvedSig batt_m_batt_lang__checker_Checker_r
                             .is_mut = false,
                             .type_id = pt.type_id,
                         };
-                        batt_m_batt_lang__checker_Checker_fail(arena, self, p.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("parameter '"), p.name, BATT_TEXT("' of type "), batt_m_batt_lang__checker_fn_type_str(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), pt), BATT_TEXT(" must be declared '#"), p.name, BATT_TEXT("' (take "), batt_m_batt_lang__checker_fn_type_str(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), ro), BATT_TEXT(" to only read)") }, 9));
+                        batt_text ro_name = batt_m_batt_lang__checker_fn_type_str(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), ro);
+                        batt_text declared = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'#"), p.name, BATT_TEXT("' (take "), ro_name, BATT_TEXT(" to only read)") }, 5);
+                        if (batt_text_eq(p.name, BATT_TEXT("_"))) {
+                            declared = batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'_: "), ro_name, BATT_TEXT("': '#' cannot be declared on it") }, 3);
+                        }
+                        batt_m_batt_lang__checker_Checker_fail(arena, self, p.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("parameter '"), p.name, BATT_TEXT("' of type "), batt_m_batt_lang__checker_fn_type_str(arena, _batt_as_ro_slice_m_batt_lang__checker_NamedType(_batt_mut_slice_sub_m_batt_lang__checker_NamedType(arena, self->types, INT64_C(0), true, self->type_cnt, __FILE__, __LINE__)), pt), BATT_TEXT(" must be declared "), declared }, 6));
                         return batt_m_batt_lang__checker_fn_dummy_sig(arena);
                     }
                 }

@@ -149,7 +149,7 @@
 | 関数の宣言・欠損あり戻り値 | エフェクト型は戻り値の型にできない | できない | 1 | `combo:effect_types:result:*` |
 | 関数の宣言・欠損あり戻り値 | `;` の右側および `;` のない仮引数リストにはエフェクト型を指定できない | できない | 2 | `combo:effect_types:right_parameter:*`<br>`combo:effect_types:pure_parameter:*` |
 | 関数の宣言・欠損あり戻り値 | エフェクト仮引数は…1 回以上使用されなければならない | できる・できない | 4 | checker.test.bt `unused_effect`<br>tests/e2e `run hello`<br>`combo:rules:effect_passed_on`<br>`combo:rules:effect_unused_in_anonymous_function` |
-| 仮引数の `#` | 型が `mut T*` または `mut T[]` の仮引数は `#` を付けて宣言しなければならない | できない | 2 | `combo:rules:parameter_mut_pointer_without_hash`<br>`combo:rules:parameter_mut_slice_without_hash` |
+| 仮引数の `#` | 型が `mut T*` または `mut T[]` の仮引数は `#` を付けて宣言しなければならない | できない | 4 | `combo:rules:parameter_mut_pointer_without_hash`<br>`combo:rules:parameter_mut_slice_without_hash`<br>`combo:rules:blank_mut_pointer_parameter`<br>`combo:rules:blank_mut_slice_parameter` |
 | 仮引数の `#` | 型が unmut の仮引数に `#` を付けると… | できない | 1 | checker.test.bt `hash_on_unmut_param` |
 | 仮引数の `#` | 型引数に依存する `#` は、型引数が unmut のとき…除かれる | できる | 2 | tests/e2e `hash_dropped_forward`<br>tests/e2e `dropped_pass_value` |
 | 仮引数の `#` | `#` のない `v: T` で `T = mut X*` のときは `X*` として扱う | できる | 1 | `combo:rules:mut_type_argument_without_hash` |
