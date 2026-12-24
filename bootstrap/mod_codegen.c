@@ -3777,7 +3777,12 @@ static void batt_m_codegen_Emitter_emit_func_contracts(batt_arena *arena, batt_m
     }
     if (fi.has_header_decl) {
         self->renames = batt_m_codegen_fn_build_renames(arena, fi.header_decl.sig, fi.decl.sig);
+        batt_slice_m_codegen_UseMapEntry saved_uses = self->cur_uses;
+        if ((self->cur_mod_idx >= INT64_C(0)) && batt_m_codegen_fn_has_contract_kind(arena, fi.header_decl.contracts, want_ensures)) {
+            batt_m_codegen_Emitter_set_uses(arena, self, (&(&_batt_slice_ptr_m_batt_lang__checker_ModuleInfo((&self->prog)->modules, self->cur_mod_idx, __FILE__, __LINE__)->mod_ast)->header)->uses);
+        }
         batt_m_codegen_Emitter_emit_contract_list(arena, self, b, fi.header_decl.contracts, want_ensures, at_call_site, fi.name, indent);
+        self->cur_uses = saved_uses;
         batt_slice_m_codegen_RenameEntry empty = _batt_as_ro_slice_m_codegen_RenameEntry(_batt_new_slice_empty_m_codegen_RenameEntry(arena));
         self->renames = empty;
     }

@@ -1831,7 +1831,13 @@ fn Emitter.#emit_func_contracts(#b: mut sb.StrBuf*, fi: checker.FuncInfo, want_e
     }
     if fi.has_header_decl {
         self->renames = build_renames(fi.header_decl.sig, fi.decl.sig)
+        // The modules it names are those of the header, not of the source file
+        let saved_uses: UseMapEntry[] = self->cur_uses
+        if self->cur_mod_idx >= 0 && has_contract_kind(fi.header_decl.contracts, want_ensures) {
+            self->#set_uses(self->prog.modules[self->cur_mod_idx].mod_ast.header.uses)
+        }
         self->#emit_contract_list(#b, fi.header_decl.contracts, want_ensures, at_call_site, fi.name, indent)
+        self->cur_uses = saved_uses
         let empty: RenameEntry[] = new []
         self->renames = empty
     }

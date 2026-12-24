@@ -174,6 +174,34 @@ fn add_on_definitions(repo: cases.Repo, #out: mut case_list.List*) {
     }
 }
 
+// "`use` はファイル単位で有効である": a contract in a header names the modules of the
+// header, whatever the source file calls by the same name.
+fn add_header_uses(repo: cases.Repo, #out: mut case_list.List*) {
+    let decls: text = "fnshape F(n: i64) -> bool\nenum E { A = 1, B = 2 }\nstruct P { x: i64 }\nfn ok(n: i64) -> bool\nfn ap(g: F, n: i64) -> bool\n"
+    let ap_impl: text = "impl fn ap(g: F, n: i64) -> bool { return g(n) }\n"
+    let m: cases.File = cases.File { path: "m.h.bt", content: decls }
+    let m_impl: cases.File = cases.File { path: "m.bt", content: "impl fn ok(n: i64) -> bool { return n > 0 }\n#{ap_impl}" }
+    let other: cases.File = cases.File { path: "other.h.bt", content: "fn ok(n: i64) -> bool\n" }
+    let other_impl: cases.File = cases.File { path: "other.bt", content: "impl fn ok(n: i64) -> bool { return n < 0 }\n" }
+    let run: text = "let mut n: i64 = 5\n    if bad { n = -10 }\n    return k.f(n).to_text()"
+
+    for cond in new ["q.ok($V)", "q.E.A != q.E.B && $V > 0", "q.P { x: $V }.x > 0", "q.ap(q.ok, $V)"] {
+        let mut label: text = "function"
+        if cond.contains("q.E") { label = "enum" } else if cond.contains("q.P") { label = "struct" } else if cond.contains("q.ap") { label = "function_value" }
+        for kind in new ["requires", "ensures"] {
+            let mut v: text = "n"
+            if kind.eq("ensures") { v = "result" }
+            let header: cases.File = cases.File { path: "k.h.bt", content: "use m as q\nfn f(n: i64) -> i64\n    #{kind} #{cases.fill(cond, "$V", v)}\n" }
+            let name: text = "combo:contracts:header_uses:#{label}:#{kind}"
+            let without: cases.File = cases.File { path: "k.bt", content: "impl fn f(n: i64) -> i64 { return n }\n" }
+            out->#push(cases.prints_or_traps("#{name}:not_in_source", with_files(repo.program("use k\n", run), new [m, m_impl, header, without]), "5", "#{kind} failed: f"))
+            // In the body, 'q' is the one of the source file
+            let differs: cases.File = cases.File { path: "k.bt", content: "use other as q\nimpl fn f(n: i64) -> i64 {\n    if q.ok(n) { return 0 }\n    return n\n}\n" }
+            out->#push(cases.prints_or_traps("#{name}:other_in_source", with_files(repo.program("use k\n", run), new [m, m_impl, other, other_impl, header, differs]), "5", "#{kind} failed: f"))
+        }
+    }
+}
+
 fn with_files(files: cases.File[], more: cases.File[]) -> cases.File[] {
     let all: mut cases.File[] = new [; files.len() + more.len()]
     for f in files { all.#push(f) }
@@ -192,4 +220,5 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
     }
     add_function_values(repo, #out)
     add_on_definitions(repo, #out)
+    add_header_uses(repo, #out)
 }
