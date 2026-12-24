@@ -55,7 +55,10 @@ struct UseDecl {
 fn Scopes.uses() -> UseDecl[]
 // The functions that the file declares, with or without a body, that are not methods.
 fn Scopes.function_names() -> text[]
+// Structs and enums
 fn Scopes.type_names() -> text[]
+// A type of any kind
+fn Scopes.declares_type(name: text) -> bool
 
 struct Method {
     typ: text,

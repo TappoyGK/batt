@@ -244,6 +244,17 @@ impl fn Scopes.type_names() -> text[] {
     return out.to_slice()
 }
 
+impl fn Scopes.declares_type(name: text) -> bool {
+    for i in 0..<self->src->len() {
+        if self->outer[i] >= 0 || !self->src->lit(i).eq(name) || self->src->kind(i) != token.Kind.Ident { continue }
+        match self->src->kind(i - 1) {
+            token.Kind.Struct | token.Kind.Enum | token.Kind.Type | token.Kind.FnShape => { return true }
+            _ => {}
+        }
+    }
+    return false
+}
+
 impl fn Scopes.methods() -> Method[] {
     let out: mut Method[] = new [; self->src->len()]
     for i in 0..<self->src->len() {

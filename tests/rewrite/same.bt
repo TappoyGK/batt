@@ -69,6 +69,13 @@ fn header_of(files: cases.File[], mod: text) -> scopes.Scopes* or none {
     return none
 }
 
+// Whether the file can name a type like this. Then 'name { ... }' is not the variable.
+fn is_type(files: cases.File[], s: scopes.Scopes*, name: text) -> bool {
+    if s->declares_type(name) { return true }
+    let h = header_of(files, module_of(s->src->path)) else { return false }
+    return h->declares_type(name)
+}
+
 fn pick(names: text[], #state: mut i64*) -> text or none {
     if names.is_empty() { return none }
     return names[change.next_rand(#state) % names.len()]
@@ -164,7 +171,7 @@ fn name_local(files: cases.File[], s: scopes.Scopes*, f: scopes.Func, focus: boo
     let at: i64 = locals[change.next_rand(#state) % locals.len()]
     let old: text = s->src->lit(at)
     let outer: Outer = outer_names(s, files)
-    if old.eq("_") || s->declares(f, old) != 1 || has(outer.all, old) { return none }
+    if old.eq("_") || s->declares(f, old) != 1 || has(outer.all, old) || is_type(files, s, old) { return none }
     let mut params: text_list.ChunkChain = text_list.make()
     for p in f.decls[0:f.param_cnt] { params.#push(s->src->lit(p)) }
     let name = outer.pick(params.to_slice(), focus, #state)?
@@ -186,10 +193,10 @@ fn name_param(files: cases.File[], s: scopes.Scopes*, f: scopes.Func, focus: boo
     let at: i64 = f.decls[change.next_rand(#state) % f.param_cnt]
     let old: text = s->src->lit(at)
     let outer: Outer = outer_names(s, files)
-    if old.eq("_") || has(s->function_names(), old) { return none }
+    if old.eq("_") || has(s->function_names(), old) || is_type(files, s, old) { return none }
     let edits: mut edit_list.ChunkChain* = new edit_list.make()
     let other: text = s->src->lit(f.decls[change.next_rand(#state) % f.param_cnt])
-    if !focus && !other.eq(old) && !other.eq("_") && !has(s->function_names(), other) {
+    if !focus && !other.eq(old) && !other.eq("_") && !has(s->function_names(), other) && !is_type(files, s, other) {
         let swapped: Renamed[] = new [Renamed { from_name: old, to_name: other }, Renamed { from_name: other, to_name: old }]
         rename_values(s, f.first, f.body_close, swapped, #edits)
         return one_file(files, s, edits, s->src->line(at), "the parameters '#{old}' and '#{other}' have each other's name")
@@ -204,7 +211,7 @@ fn blank_param(files: cases.File[], s: scopes.Scopes*, f: scopes.Func, focus: bo
     if f.param_cnt == 0 { return none }
     let at: i64 = f.decls[change.next_rand(#state) % f.param_cnt]
     let old: text = s->src->lit(at)
-    if old.eq("_") || s->src->kind(at - 1) == token.Kind.Hash { return none }
+    if old.eq("_") || s->src->kind(at - 1) == token.Kind.Hash || is_type(files, s, old) { return none }
     let typ: text = s->src->lit(at + 2)
     if focus && (typ.is_empty() || typ.byte(0) < 'A' || typ.byte(0) > 'Z') { return none }
     // '_: mut T*' cannot be written.

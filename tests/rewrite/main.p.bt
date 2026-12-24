@@ -328,14 +328,15 @@ fn run_same(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; share: workers.Share, path
         let name: text = "#{kind} \##{i}"
         let state: mut i64* = new start_state(set.seed, i)
         let mut tries: i64 = 0
-        while tries < 2000 {
+        let mut found: bool = false
+        while !found && tries < 2000 {
             tries = tries + 1
             if let r = rewrite_combo(programs, kind, i / kinds.len() % 2 == 0, #state) {
                 tally = add(tally, try_same(cli, fs, proc; paths, r, name))
-                break
+                found = true
             }
         }
-        if tries == 2000 {
+        if !found {
             cli~>println("  FAIL: #{name}: no place for it")
             tally.failed = tally.failed + 1
         }
@@ -384,19 +385,20 @@ fn run_share(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; share: workers.Share, pat
         let state: mut i64* = new start_state(set.seed, i)
         let mut tries: i64 = 0
         // Not every file has a place for every kind.
-        while tries < 1000 {
+        let mut found: bool = false
+        while !found && tries < 1000 {
             tries = tries + 1
             if i / kinds.len() % 2 == 0 {
                 if let c = change_compiler(fs; paths, own_files, kind, #state) {
                     tally = add(tally, try_change(cli, fs, proc; paths, c, "#{kind} \##{i}"))
-                    break
+                    found = true
                 }
             } else if let c = change_combo(fs; paths, good, kind, #state) {
                 tally = add(tally, try_change(cli, fs, proc; paths, c, "#{kind} \##{i}"))
-                break
+                found = true
             }
         }
-        if tries == 1000 {
+        if !found {
             cli~>println("  FAIL: #{kind} \##{i}: no place for it")
             tally.failed = tally.failed + 1
         }
