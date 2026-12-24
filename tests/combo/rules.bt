@@ -146,6 +146,8 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
     t->#fails("type_named_as_function", "struct helper { a: i64 }\nfn helper() {}\n", "return \"\"", "duplicate")
     t->#fails("type_named_as_entry", "struct app_main { a: i64 }\n", "return \"\"", "duplicate")
     t->#module_fails("module_type_named_as_function", Module { header: "struct f { a: i64 }\nfn f() -> i64\n", source: "impl fn f() -> i64 { return 1 }\n" }, "use m\n", "return \"\"", "duplicate")
+    t->#module_fails("private_type_named_as_function", Module { header: "fn f() -> i64\n", source: "enum g { A }\nfn g() -> i64 { return 1 }\nimpl fn f() -> i64 { return g() }\n" }, "use m\n", "return \"\"", "duplicate declaration of 'g'")
+    t->#module_runs("method_named_as_type", Module { header: "struct f { a: i64 }\nfn f.f() -> i64\n", source: "impl fn f.f() -> i64 { return self->a }\n" }, "use m\n", "return m.f { a: 3 }.f().to_text()", "3")
     t->#fails("type_named_as_builtin", "struct text { a: i64 }\n", "return \"\"", "cannot redeclare built-in type 'text'")
     t->#fails("local_after_its_block", "", "if true { let a = 1 }\n    return a.to_text()", "undefined variable")
     t->#fails("local_before_let", "", "let b = a\n    let a = 1\n    return \"\"", "undefined variable")

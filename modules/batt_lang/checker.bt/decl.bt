@@ -996,6 +996,19 @@ fn Checker.find_pub_func(mi: i64, recv_type: text, name: text) -> i64 or none {
     return fid
 }
 
+// A function does not have the name of a type of its module or main file.
+fn Checker.#check_not_a_type(pos: diag.Pos, name: text) {
+    let mut same: bool = false
+    if self->cur_mod_idx >= 0 {
+        if let _ = self->module_names[self->cur_mod_idx].all_types.get(name) { same = true }
+    } else if let _ = self->find_main_type(name) {
+        same = true
+    }
+    if same {
+        self->#fail(pos, "duplicate declaration of '#{name}': a type has the same name")
+    }
+}
+
 fn Checker.#check_module(mod_ast: loader.Module) {
     let mi_idx: i64 = self->#add_module(mod_ast)
     self->cur_mod_idx = mi_idx
@@ -1210,6 +1223,8 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                 self->#fail(fsd.pos, "duplicate function '#{fsd.name}' in header of module '#{mod_ast.name}'")
                 return
             }
+            self->#check_not_a_type(fsd.pos, fsd.name)
+            if self->has_err { return }
             cname = "batt_m_#{mod_ast.name}_#{fsd.name}"
         }
         let fsd_blocked: text = self->#when_blocked(fsd.when_unmut)
@@ -1331,6 +1346,8 @@ fn Checker.#check_module(mod_ast: loader.Module) {
                         self->#fail(fd.pos, "duplicate function '#{fd.name}' in module '#{mod_ast.name}'")
                         return
                     }
+                    self->#check_not_a_type(fd.pos, fd.name)
+                    if self->has_err { return }
                     cname = "batt_m_#{mod_ast.name}_fn_#{fd.name}"
                 }
                 let fd_blocked: text = self->#when_blocked(fd.when_unmut)
@@ -1539,6 +1556,8 @@ fn Checker.#check_source(sf: ast.SourceFile) {
                 self->#fail(fd.pos, "duplicate function '#{fd.name}'")
                 return
             }
+            self->#check_not_a_type(fd.pos, fd.name)
+            if self->has_err { return }
             if let eidx = self->find_entry(fd.name) {
                 entry_idx = eidx
                 is_entry = true
