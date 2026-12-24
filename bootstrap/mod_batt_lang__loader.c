@@ -514,6 +514,10 @@ static batt_text batt_m_batt_lang__loader_fn_canon_mod_name(batt_arena *arena, b
 
 static batt_text batt_m_batt_lang__loader_fn_mangle_type_bind(batt_arena *arena, batt_m_batt_lang__loader_TypeParamBind b) {
     batt_m_util__strbuf_StrBuf *s = batt_m_util__strbuf_make(arena);
+    bool of_main = (b.is_own && batt_text_is_empty(b.target_mod));
+    if (of_main) {
+        batt_m_util__strbuf_StrBuf_push_text(arena, s, BATT_TEXT("0"));
+    }
     if (b.target_type.is_mut) {
         batt_m_util__strbuf_StrBuf_push_text(arena, s, BATT_TEXT("mut_"));
     }
@@ -525,7 +529,7 @@ static batt_text batt_m_batt_lang__loader_fn_mangle_type_bind(batt_arena *arena,
     }
     if (!batt_text_is_empty(b.target_mod)) {
         batt_m_util__strbuf_StrBuf_push_text(arena, s, batt_text_join(arena, (const batt_text[]){ b.target_mod, BATT_TEXT("_") }, 2));
-    } else if (b.is_own) {
+    } else if (of_main) {
         batt_m_util__strbuf_StrBuf_push_text(arena, s, BATT_TEXT("main_"));
     }
     batt_m_util__strbuf_StrBuf_push_text(arena, s, b.target_type.name);

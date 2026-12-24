@@ -172,12 +172,15 @@ fn canon_mod_name(pkg_name: text, mod_name: text) -> text {
 
 fn mangle_type_bind(b: TypeParamBind) -> text {
     let s: mut sb.StrBuf* = sb.make()
+    // No name starts with a digit, so this is not a type of a module 'main'
+    let of_main: bool = b.is_own && b.target_mod.is_empty()
+    if of_main { s->#push_text("0") }
     if b.target_type.is_mut { s->#push_text("mut_") }
     if b.target_type.is_ptr { s->#push_text("ptr_") }
     if b.target_type.is_slice { s->#push_text("slice_") }
     if !b.target_mod.is_empty() {
         s->#push_text("#{b.target_mod}_")
-    } else if b.is_own {
+    } else if of_main {
         s->#push_text("main_")
     }
     s->#push_text(b.target_type.name)
