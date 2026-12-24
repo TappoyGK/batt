@@ -1,0 +1,25 @@
+use combo.cases
+
+// A program written in another way that means the same.
+struct Same {
+    files: cases.File[],
+    // What was renamed to what, and where
+    what: text,
+    // The names to find in the messages of the program, when they change there
+    renamed: Renamed[],
+}
+
+struct Renamed {
+    from_name: text,
+    to_name: text,
+}
+
+// The names of the ways to write it.
+fn kinds() -> text[]
+// none if the program has no place where this surely keeps the meaning. With 'focus',
+// only where a contract names a function or a module: it is written in one place and
+// checked in another, so the names have to be looked up in the right one. For
+// 'blank-param', only a parameter of a type of the program: it may have a condition.
+fn make(kind: text, focus: bool, files: cases.File[], #state: mut i64*) -> Same or none
+// 'message' with the names replaced where they are whole words.
+fn with_names(message: text, renamed: Renamed[]) -> text

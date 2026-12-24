@@ -1,0 +1,33 @@
+use batt_lang.token
+use util.paged_array(T = token.Token) as tok_array
+
+// The tokens of a source file and where they are in it.
+struct Source {
+    path: text,
+    content: text,
+    toks: tok_array.PagedArray*,
+    // Where each line starts in 'content'. Line 1 is the first.
+    lines: i64[],
+}
+
+// A part of the source and what to write there instead.
+struct Edit {
+    start: i64,
+    end: i64,
+    replacement: text,
+}
+
+// none if the file has an error in its tokens.
+fn load(path: text, content: text) -> Source* or none
+fn Source.len() -> i64
+fn Source.offset(i: i64) -> i64
+// Eof for a place before the first token or after the last.
+fn Source.kind(i: i64) -> token.Kind
+// "" for a token that is not a name or a literal, or not there.
+fn Source.lit(i: i64) -> text
+fn Source.line(i: i64) -> i64
+// The first token of a declaration: the only ones in column 1, besides closing braces.
+fn Source.is_top(i: i64) -> bool
+// The source with the edits, which do not overlap, in any order.
+fn Source.edited(edits: Edit[]) -> text
+fn first_line(s: text) -> text

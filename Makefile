@@ -10,7 +10,7 @@ EFFECT_SRCS := effects/cli/impl/cli.c effects/fs/impl/fs.c effects/proc/impl/pro
 BOOTSTRAP_SRCS := $(wildcard bootstrap/*.c)
 BOOTSTRAP_HDRS := $(wildcard bootstrap/*.h bootstrap/embeds/*)
 
-.PHONY: all bootstrap selfhost test test-combo test-rewrite lint loc update-bootstrap clean
+.PHONY: all bootstrap selfhost test test-combo test-rewrite test-rewrite-random lint loc update-bootstrap clean
 
 all: $(BATT)
 
@@ -50,9 +50,15 @@ test: $(BATT)
 test-combo: $(BATT)
 	$(BATT) run tests/combo -- $(BATT)
 
-# Correct programs with one place changed: the compiler has to stay well-behaved
+# Correct programs with one place changed: the compiler has to stay well-behaved, and
+# a program written in another way that means the same has to do the same
 test-rewrite: $(BATT)
 	$(BATT) run tests/rewrite -- $(BATT)
+
+# The same with other changes every time, before a release
+SEED ?= $(shell date +%s)
+test-rewrite-random: $(BATT)
+	$(BATT) run tests/rewrite -- $(BATT) 3000 $(SEED) 2000
 
 # Run C23 linters (clang-tidy + cppcheck) on bootstrap/, effects/, and platforms/sys/impl/sys.c
 JOBS ?= $(shell getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)

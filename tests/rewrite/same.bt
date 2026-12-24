@@ -1,0 +1,420 @@
+use batt_lang.token
+use change
+use combo.cases
+use scopes
+use source
+use util.chunk_chain(T = source.Edit) as edit_list
+use util.chunk_chain(T = text) as text_list
+use util.strbuf as sb
+
+impl fn kinds() -> text[] {
+    return new ["name-local", "name-param", "blank-param", "name-use", "join-names"]
+}
+
+fn has(names: text[], name: text) -> bool {
+    for n in names {
+        if n.eq(name) { return true }
+    }
+    return false
+}
+
+fn is_word_byte(b: u8) -> bool {
+    return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_'
+}
+
+impl fn with_names(message: text, renamed: Renamed[]) -> text {
+    let out: mut sb.StrBuf* = sb.make()
+    let mut at: i64 = 0
+    while at < message.len() {
+        let mut end: i64 = at
+        while end < message.len() && is_word_byte(message.byte(end)) { end = end + 1 }
+        let mut word: text = message[at:end]
+        for r in renamed {
+            if message[at:end].eq(r.from_name) { word = r.to_name }
+        }
+        out->#push_text(word)
+        if end < message.len() {
+            out->#push_byte(message.byte(end))
+            end = end + 1
+        }
+        at = end
+    }
+    return out->to_text()
+}
+
+// The files of the app, without the packages of effects and platforms.
+fn is_app_source(path: text) -> bool {
+    return path.ends_with(".bt") && !path.starts_with("platform/") && !path.starts_with("dep/")
+}
+
+fn is_header(path: text) -> bool {
+    return path.ends_with(".h.bt") || path.ends_with(".ph.bt")
+}
+
+// The module that the file belongs to, "" for the main file.
+fn module_of(path: text) -> text {
+    if path.eq("main.p.bt") { return "" }
+    return path[0:path.index_byte('.') or path.len()]
+}
+
+fn scopes_of(f: cases.File) -> scopes.Scopes* or none {
+    let src = source.load(f.path, f.content)?
+    return scopes.of(src)
+}
+
+fn header_of(files: cases.File[], mod: text) -> scopes.Scopes* or none {
+    for f in files {
+        if !mod.is_empty() && is_header(f.path) && module_of(f.path).eq(mod) { return scopes_of(f) }
+    }
+    return none
+}
+
+// Whether the file can name a type like this. Then 'name { ... }' is not the variable.
+fn is_type(files: cases.File[], s: scopes.Scopes*, name: text) -> bool {
+    if s->declares_type(name) { return true }
+    let h = header_of(files, module_of(s->src->path)) else { return false }
+    return h->declares_type(name)
+}
+
+fn pick(names: text[], #state: mut i64*) -> text or none {
+    if names.is_empty() { return none }
+    return names[change.next_rand(#state) % names.len()]
+}
+
+// The functions and modules that the file or its header can name. The contracts
+// are where a name of the definition is looked up in two places.
+struct Outer {
+    in_contracts: text[],
+    all: text[],
+    aliases: text[],
+}
+
+fn outer_names(s: scopes.Scopes*, files: cases.File[]) -> Outer {
+    let mut all: text_list.ChunkChain = text_list.make()
+    let mut aliases: text_list.ChunkChain = text_list.make()
+    let mut contracts: text_list.ChunkChain = text_list.make()
+    for n in s->function_names() { all.#push(n) }
+    for u in s->uses() { aliases.#push(u.alias) }
+    for n in s->contract_names() { contracts.#push(n) }
+    if let h = header_of(files, module_of(s->src->path)) {
+        for n in h->function_names() { all.#push(n) }
+        for u in h->uses() { aliases.#push(u.alias) }
+        for n in h->contract_names() { contracts.#push(n) }
+    }
+    for a in aliases.to_slice() { all.#push(a) }
+    let names: text[] = all.to_slice()
+    let mut used: text_list.ChunkChain = text_list.make()
+    for n in contracts.to_slice() {
+        if has(names, n) { used.#push(n) }
+    }
+    return Outer { in_contracts: used.to_slice(), all: names, aliases: aliases.to_slice() }
+}
+
+fn Outer.pick(more: text[], focus: bool, #state: mut i64*) -> text or none {
+    if focus { return pick(self->in_contracts, #state) }
+    if change.next_rand(#state) % 2 == 0 {
+        if let n = pick(more, #state) { return n }
+    }
+    return pick(self->all, #state)
+}
+
+// Renames the variables and functions between two tokens.
+fn rename_values(s: scopes.Scopes*, start: i64, end: i64, renamed: Renamed[], #out: mut edit_list.ChunkChain*) {
+    for i in start..<end {
+        if !s->is_name(i) || s->is_type_or_module(i) { continue }
+        for r in renamed {
+            if s->src->lit(i).eq(r.from_name) {
+                out->#push(source.Edit { start: s->src->offset(i), end: s->src->offset(i) + r.from_name.len(), replacement: r.to_name })
+            }
+        }
+    }
+}
+
+fn with_file(files: cases.File[], changed: cases.File) -> cases.File[] {
+    let out: mut cases.File[] = new [; files.len()]
+    for f in files {
+        if f.path.eq(changed.path) { out.#push(changed) } else { out.#push(f) }
+    }
+    return out
+}
+
+fn one_file(files: cases.File[], s: scopes.Scopes*, edits: edit_list.ChunkChain*, line: i64, what: text) -> Same or none {
+    if edits->len() == 0 { return none }
+    let content: text = s->src->edited(edits->to_slice())
+    return Same { files: with_file(files, cases.File { path: s->src->path, content: content }), what: "#{s->src->path}:#{line}: #{what}", renamed: new [] }
+}
+
+// Whether the variable declared at the token stays visible to the end of its block, where
+// a parameter cannot have the same name.
+fn is_in_block(s: scopes.Scopes*, at: i64) -> bool {
+    let mut j: i64 = at - 1
+    while s->src->kind(j) == token.Kind.Ident || s->src->kind(j) == token.Kind.Dot || s->src->kind(j) == token.Kind.LParen || s->src->kind(j) == token.Kind.Comma || s->src->kind(j) == token.Kind.Mut {
+        j = j - 1
+    }
+    return s->src->kind(j) == token.Kind.Let && s->src->kind(j - 1) != token.Kind.If && s->src->kind(j - 1) != token.Kind.While
+}
+
+// Few functions with contracts have variables, so this gives them one that is not used.
+fn add_local(files: cases.File[], s: scopes.Scopes*, f: scopes.Func, #state: mut i64*) -> Same or none {
+    let name = pick(outer_names(s, files).in_contracts, #state)?
+    if s->declares(f, name) > 0 || s->has_name(name, f.body, f.body_close) { return none }
+    let edits: mut edit_list.ChunkChain* = new edit_list.make()
+    let start: i64 = s->src->offset(f.body)
+    edits->#push(source.Edit { start: start, end: start + 1, replacement: "{\n    let #{name}: i64 = 0\n" })
+    return one_file(files, s, edits, s->src->line(f.body), "a variable '#{name}' is new")
+}
+
+fn name_local(files: cases.File[], s: scopes.Scopes*, f: scopes.Func, focus: bool, #state: mut i64*) -> Same or none {
+    let locals: i64[] = f.decls[f.param_cnt:]
+    if focus && locals.is_empty() { return add_local(files, s, f, #state) }
+    if locals.is_empty() { return none }
+    let at: i64 = locals[change.next_rand(#state) % locals.len()]
+    let old: text = s->src->lit(at)
+    let outer: Outer = outer_names(s, files)
+    if old.eq("_") || s->declares(f, old) != 1 || has(outer.all, old) || is_type(files, s, old) { return none }
+    let mut params: text_list.ChunkChain = text_list.make()
+    for p in f.decls[0:f.param_cnt] { params.#push(s->src->lit(p)) }
+    let name = outer.pick(params.to_slice(), focus, #state)?
+    let mut block: i64 = s->outer[at]
+    while s->src->kind(block) != token.Kind.LBrace { block = s->outer[block] }
+    // Where the variable is visible, the name must not mean anything yet.
+    if name.eq(old) || name.eq("_") || s->has_name(name, at, s->close[block]) { return none }
+    for d in locals {
+        if s->src->lit(d).eq(name) { return none }
+    }
+    if has(params.to_slice(), name) && block == f.body && is_in_block(s, at) { return none }
+    let edits: mut edit_list.ChunkChain* = new edit_list.make()
+    rename_values(s, f.body, f.body_close, new [Renamed { from_name: old, to_name: name }], #edits)
+    return one_file(files, s, edits, s->src->line(at), "the variable '#{old}' is now '#{name}'")
+}
+
+fn name_param(files: cases.File[], s: scopes.Scopes*, f: scopes.Func, focus: bool, #state: mut i64*) -> Same or none {
+    if f.param_cnt == 0 { return none }
+    let at: i64 = f.decls[change.next_rand(#state) % f.param_cnt]
+    let old: text = s->src->lit(at)
+    let outer: Outer = outer_names(s, files)
+    if old.eq("_") || has(s->function_names(), old) || is_type(files, s, old) { return none }
+    let edits: mut edit_list.ChunkChain* = new edit_list.make()
+    let other: text = s->src->lit(f.decls[change.next_rand(#state) % f.param_cnt])
+    if !focus && !other.eq(old) && !other.eq("_") && !has(s->function_names(), other) && !is_type(files, s, other) {
+        let swapped: Renamed[] = new [Renamed { from_name: old, to_name: other }, Renamed { from_name: other, to_name: old }]
+        rename_values(s, f.first, f.body_close, swapped, #edits)
+        return one_file(files, s, edits, s->src->line(at), "the parameters '#{old}' and '#{other}' have each other's name")
+    }
+    let name = outer.pick(new ["renamed"], focus, #state)?
+    if name.eq("_") || s->has_name(name, f.params, f.body_close) { return none }
+    rename_values(s, f.params, f.body_close, new [Renamed { from_name: old, to_name: name }], #edits)
+    return one_file(files, s, edits, s->src->line(at), "the parameter '#{old}' is now '#{name}'")
+}
+
+fn blank_param(files: cases.File[], s: scopes.Scopes*, f: scopes.Func, focus: bool, #state: mut i64*) -> Same or none {
+    if f.param_cnt == 0 { return none }
+    let at: i64 = f.decls[change.next_rand(#state) % f.param_cnt]
+    let old: text = s->src->lit(at)
+    if old.eq("_") || s->src->kind(at - 1) == token.Kind.Hash || is_type(files, s, old) { return none }
+    let typ: text = s->src->lit(at + 2)
+    if focus && (typ.is_empty() || typ.byte(0) < 'A' || typ.byte(0) > 'Z') { return none }
+    // '_: mut T*' cannot be written.
+    if s->src->kind(at + 2) == token.Kind.Mut { return none }
+    let edits: mut edit_list.ChunkChain* = new edit_list.make()
+    rename_values(s, f.params, f.body_close, new [Renamed { from_name: old, to_name: "_" }], #edits)
+    if edits->len() != 1 { return none }
+    return one_file(files, s, edits, s->src->line(at), "the unused parameter '#{old}' is now '_'")
+}
+
+fn text_at(s: scopes.Scopes*, i: i64) -> text {
+    if s->src->kind(i) == token.Kind.RParen { return ")" }
+    return s->src->lit(i)
+}
+
+fn replace_token(s: scopes.Scopes*, i: i64, replacement: text) -> source.Edit {
+    let start: i64 = s->src->offset(i)
+    return source.Edit { start: start, end: start + text_at(s, i).len(), replacement: replacement }
+}
+
+fn rename_use(s: scopes.Scopes*, u: scopes.UseDecl, name: text, #out: mut edit_list.ChunkChain*) {
+    if u.has_alias {
+        out->#push(replace_token(s, u.at, name))
+    } else {
+        out->#push(replace_token(s, u.at, "#{text_at(s, u.at)} as #{name}"))
+    }
+    for i in 0..<s->src->len() {
+        if i != u.at && s->src->lit(i).eq(u.alias) && s->is_module(i) { out->#push(replace_token(s, i, name)) }
+    }
+}
+
+fn name_use(files: cases.File[], s: scopes.Scopes*, focus: bool, #state: mut i64*) -> Same or none {
+    let uses: scopes.UseDecl[] = s->uses()
+    if uses.is_empty() { return none }
+    let u: scopes.UseDecl = uses[change.next_rand(#state) % uses.len()]
+    let v: scopes.UseDecl = uses[change.next_rand(#state) % uses.len()]
+    if focus {
+        let h = header_of(files, module_of(s->src->path))?
+        if !has(h->contract_names(), u.alias) { return none }
+    }
+    for f in s->funcs {
+        for d in f.decls[f.param_cnt:] {
+            if s->src->lit(d).eq(u.alias) || s->src->lit(d).eq(v.alias) { return none }
+        }
+    }
+    let edits: mut edit_list.ChunkChain* = new edit_list.make()
+    let line: i64 = s->src->line(u.at)
+    if !u.alias.eq(v.alias) {
+        if s->has_local(u.alias) || s->has_local(v.alias) { return none }
+        rename_use(s, u, v.alias, #edits)
+        rename_use(s, v, u.alias, #edits)
+        return one_file(files, s, edits, line, "the modules '#{u.alias}' and '#{v.alias}' have each other's name")
+    }
+    let mut names: text_list.ChunkChain = text_list.make()
+    names.#push("renamed")
+    if let h = header_of(files, module_of(s->src->path)) {
+        for hu in h->uses() { names.#push(hu.alias) }
+    }
+    let name = pick(names.to_slice(), #state)?
+    if s->has_name(name, 0, s->src->len()) || has(outer_names(s, files).all, name) && !name.eq("renamed") && has(s->function_names(), name) { return none }
+    for w in uses {
+        if w.alias.eq(name) { return none }
+    }
+    rename_use(s, u, name, #edits)
+    return one_file(files, s, edits, line, "the module '#{u.alias}' is now '#{name}'")
+}
+
+fn has_word(s: text, word: text) -> bool {
+    return !with_names(s, new [Renamed { from_name: word, to_name: "" }]).eq(s)
+}
+
+// Renames a function or a type of the module ("" for the main file) in all files.
+fn rename_decl(files: cases.File[], mod: text, old: text, name: text) -> cases.File[] or none {
+    let out: mut cases.File[] = new [; files.len()]
+    for f in files {
+        if !is_app_source(f.path) {
+            out.#push(f)
+            continue
+        }
+        let s = scopes_of(f)?
+        let edits: mut edit_list.ChunkChain* = new edit_list.make()
+        let inside: bool = module_of(f.path).eq(mod)
+        if inside && s->has_local(old) { return none }
+        for i in 0..<s->src->len() {
+            let k: token.Kind = s->src->kind(i)
+            // The name could be printed by the program itself.
+            if k != token.Kind.Ident && has_word(s->src->lit(i), old) { return none }
+            if s->src->lit(i).eq(name) { return none }
+            if inside && s->src->lit(i).eq(old) && s->is_name(i) { edits->#push(replace_token(s, i, name)) }
+        }
+        for u in s->uses() {
+            if inside && u.alias.eq(old) { return none }
+            if inside || mod.is_empty() || !u.path.eq(mod) { continue }
+            for i in 0..<s->src->len() {
+                if s->src->lit(i).eq(u.alias) && s->is_module(i) && s->src->lit(i + 2).eq(old) {
+                    edits->#push(replace_token(s, i + 2, name))
+                }
+            }
+        }
+        out.#push(cases.File { path: f.path, content: s->src->edited(edits->to_slice()) })
+    }
+    return out
+}
+
+fn rename_module(files: cases.File[], old: text, name: text) -> cases.File[] or none {
+    let out: mut cases.File[] = new [; files.len()]
+    for f in files {
+        if !is_app_source(f.path) {
+            out.#push(f)
+            continue
+        }
+        let s = scopes_of(f)?
+        let edits: mut edit_list.ChunkChain* = new edit_list.make()
+        for u in s->uses() {
+            if !u.path.eq(old) { continue }
+            if u.has_alias {
+                edits->#push(replace_token(s, u.path_at, name))
+            } else if u.at == u.path_at {
+                edits->#push(replace_token(s, u.at, "#{name} as #{old}"))
+            } else {
+                edits->#push(replace_token(s, u.path_at, name))
+                edits->#push(replace_token(s, u.at, "#{text_at(s, u.at)} as #{old}"))
+            }
+        }
+        let mut path: text = f.path
+        if module_of(path).eq(old) { path = "#{name}#{path[old.len():]}" }
+        out.#push(cases.File { path: path, content: s->src->edited(edits->to_slice()) })
+    }
+    return out
+}
+
+struct Named {
+    mod: text,
+    name: text,
+}
+
+// 'S.f' and 'g' of one module: 'g' gets the name 'S_f'.
+fn join_method(files: cases.File[], #state: mut i64*) -> Same or none {
+    let f: cases.File = files[change.next_rand(#state) % files.len()]
+    if !is_app_source(f.path) { return none }
+    let s = scopes_of(f)?
+    let methods: scopes.Method[] = s->methods()
+    let old = pick(s->function_names(), #state)?
+    if methods.is_empty() || old.eq("app_main") { return none }
+    let m: scopes.Method = methods[change.next_rand(#state) % methods.len()]
+    if is_shared(files, module_of(f.path), old) { return none }
+    let name: text = "#{m.typ}_#{m.name}"
+    let out = rename_decl(files, module_of(f.path), old, name)?
+    return Same { files: out, what: "#{f.path}: the function '#{old}' is now '#{name}'", renamed: new [Renamed { from_name: old, to_name: name }] }
+}
+
+// Whether something outside the module, or a method, has the name too. Then a message
+// with the name does not say which one it is.
+fn is_shared(files: cases.File[], mod: text, name: text) -> bool {
+    for f in files {
+        if !is_app_source(f.path) { continue }
+        let s = scopes_of(f) else { return true }
+        for m in s->methods() {
+            if m.name.eq(name) { return true }
+        }
+        if !module_of(f.path).eq(mod) && (has(s->function_names(), name) || has(s->type_names(), name)) { return true }
+    }
+    return false
+}
+
+// Two functions or two types of two modules: they get the names 'ja.jb_jc' and 'ja_jb.jc'.
+fn join_modules(files: cases.File[], #state: mut i64*) -> Same or none {
+    let types: bool = change.next_rand(#state) % 2 == 0
+    let found: mut Named[] = new [; 2]
+    let start: i64 = change.next_rand(#state)
+    for i in 0..<files.len() {
+        let f: cases.File = files[(start + i) % files.len()]
+        if found.len() == 2 { break }
+        if !is_app_source(f.path) || !is_header(f.path) || f.path.contains("/") { continue }
+        let s = scopes_of(f)?
+        let mut names: text[] = s->function_names()
+        if types { names = s->type_names() }
+        if let n = pick(names, #state) { found.#push(Named { mod: module_of(f.path), name: n }) }
+    }
+    if found.len() < 2 { return none }
+    let a: Named = found[0]
+    let b: Named = found[1]
+    if is_shared(files, a.mod, a.name) || is_shared(files, b.mod, b.name) { return none }
+    let one = rename_decl(files, a.mod, a.name, "jb_jc")?
+    let two = rename_decl(one, b.mod, b.name, "jc")?
+    let three = rename_module(two, a.mod, "ja")?
+    let four = rename_module(three, b.mod, "ja_jb")?
+    let what: text = "'#{a.mod}.#{a.name}' is now 'ja.jb_jc', and '#{b.mod}.#{b.name}' is 'ja_jb.jc'"
+    return Same { files: four, what: what, renamed: new [Renamed { from_name: a.name, to_name: "jb_jc" }, Renamed { from_name: b.name, to_name: "jc" }] }
+}
+
+impl fn make(kind: text, focus: bool, files: cases.File[], #state: mut i64*) -> Same or none {
+    if kind.eq("join-names") {
+        if change.next_rand(#state) % 2 == 0 { return join_method(files, #state) }
+        return join_modules(files, #state)
+    }
+    let f: cases.File = files[change.next_rand(#state) % files.len()]
+    if !is_app_source(f.path) || is_header(f.path) { return none }
+    let s = scopes_of(f)?
+    if kind.eq("name-use") { return name_use(files, s, focus, #state) }
+    if s->funcs.is_empty() { return none }
+    let func: scopes.Func = s->funcs[change.next_rand(#state) % s->funcs.len()]
+    if kind.eq("name-local") { return name_local(files, s, func, focus, #state) }
+    if kind.eq("name-param") { return name_param(files, s, func, focus, #state) }
+    return blank_param(files, s, func, focus, #state)
+}
