@@ -2,6 +2,9 @@ use batt_lang.ast
 use batt_lang.checker
 use batt_lang.loader
 
+// The program with a different name in C for each type and function. The other
+// functions here take such a program.
+fn with_c_names(prog: checker.CheckedProgram) -> checker.CheckedProgram
 fn emit_runtime_only_header(emit_lines: bool) -> text
 fn emit_effect_header(prog: checker.CheckedProgram, eff_idx: i64, emit_lines: bool) -> text
     requires eff_idx >= 0 && eff_idx < prog.effects.len()

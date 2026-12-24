@@ -592,7 +592,8 @@ static int64_t batt_m_cmd_fn_emit_loaded_app(batt_arena *arena, batt_cli_Cli *cl
         batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
         return INT64_C(1);
     }
-    batt_m_batt_lang__checker_CheckedProgram prog = _batt_m_0.data.Ok;
+    batt_m_batt_lang__checker_CheckedProgram checked = _batt_m_0.data.Ok;
+    batt_m_batt_lang__checker_CheckedProgram prog = batt_m_codegen_with_c_names(arena, checked);
     batt_fs_IoStatus _batt_m_1 = batt_fs_Fs_mkdir_all(arena, fs, out_dir);
     if (_batt_m_1 != batt_fs_IoStatus_Ok) {
         batt_cli_Cli_eprintln(arena, cli, BATT_TEXT("error: failed to create output directory"));

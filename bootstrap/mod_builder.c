@@ -219,7 +219,8 @@ int64_t batt_m_builder_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
         batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
         return INT64_C(1);
     }
-    batt_m_batt_lang__checker_CheckedProgram prog = _batt_m_2.data.Ok;
+    batt_m_batt_lang__checker_CheckedProgram checked = _batt_m_2.data.Ok;
+    batt_m_batt_lang__checker_CheckedProgram prog = batt_m_codegen_with_c_names(arena, checked);
     if (batt_m_project_write_embed_assets(arena, cli, fs, tmp_dir, app.embeds) != INT64_C(0)) {
         return INT64_C(1);
     }
@@ -473,7 +474,8 @@ batt_m_builder_TestCompileResult batt_m_builder_compile_tests_to_binary(batt_are
         batt_cli_Cli_eprintln(arena, cli, batt_m_util__diag_format(arena, d));
         return ((batt_m_builder_TestCompileResult){ .tag = batt_m_builder_TestCompileResult_tag_Err });
     }
-    batt_m_batt_lang__checker_CheckedProgram prog = _batt_m_2.data.Ok;
+    batt_m_batt_lang__checker_CheckedProgram checked = _batt_m_2.data.Ok;
+    batt_m_batt_lang__checker_CheckedProgram prog = batt_m_codegen_with_c_names(arena, checked);
     if (prog.tests->len == 0) {
         batt_cli_Cli_println(arena, cli, BATT_TEXT("0 passed, 0 failed (no tests found)"));
         return ((batt_m_builder_TestCompileResult){ .tag = batt_m_builder_TestCompileResult_tag_Empty });

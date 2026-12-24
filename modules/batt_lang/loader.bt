@@ -10,7 +10,8 @@ use util.list(T = ast.SourceFile) as sf_list
 // A module being loaded.
 struct Visit {
     canon: text,
-    base: text, // without its type arguments
+    pkg_name: text,
+    mod_name: text,
     home: Home,
 }
 
@@ -21,7 +22,6 @@ struct LoaderState {
     visits: mut Visit[], // the first visit_cnt are being loaded, each used by the one before
     visit_cnt: i64,
     arg_uses: text_list.List, // the places of the uses whose type arguments are being loaded
-    visited: text_list.List,
     order: mut Module[],
     has_err: bool,
     err: diag.Diag,
@@ -35,7 +35,6 @@ fn make_loader(platform_name: text, graph: manifest.PackageGraph*, sources: Modu
         visits: new [; 16],
         visit_cnt: 0,
         arg_uses: text_list.make(),
-        visited: text_list.make(),
         order: new [; 32],
         has_err: false,
         err: diag.make(diag.make_pos("", 0, 0), ""),
@@ -236,6 +235,39 @@ fn type_bind_eq(a: TypeParamBind, b: TypeParamBind) -> bool {
     return a.target_type.name.eq(b.target_type.name)
 }
 
+fn find_instance(mods: Module[], pkg_name: text, mod_name: text, binds: TypeParamBind[]) -> text or none {
+    for m in mods {
+        if !m.mod_name.eq(mod_name) || !m.pkg_name.eq(pkg_name) || m.type_binds.len() != binds.len() { continue }
+        let mut same: bool = true
+        for i, b in binds {
+            if !type_bind_eq(m.type_binds[i], b) { same = false }
+        }
+        if same { return m.name }
+    }
+    return none
+}
+
+// Joined names can be the same for different modules: 'c(T = a.b_c)' and 'c(T = a_b.c)'.
+fn LoaderState.unused_name(name: text) -> text {
+    let mut res: text = name
+    let mut n: i64 = 1
+    while self->is_name_used(res) {
+        n = n + 1
+        res = "#{name}_#{n}"
+    }
+    return res
+}
+
+fn LoaderState.is_name_used(name: text) -> bool {
+    for m in self->order {
+        if m.name.eq(name) { return true }
+    }
+    for v in self->visits[0:self->visit_cnt] {
+        if v.canon.eq(name) { return true }
+    }
+    return false
+}
+
 fn is_builtin_type(name: text) -> bool {
     return name.eq("bool") || name.eq("u8") || name.eq("i64") || name.eq("text")
 }
@@ -351,7 +383,7 @@ impl fn resolve_use_canon(mods: Module[], site: UseSite, uses: ast.UseDecl[], u:
         tpkg = site.pkg_name
     }
     if u.args.is_empty() {
-        return canon_mod_name(tpkg, u.name)
+        return find_instance(mods, tpkg, u.name, new []) or canon_mod_name(tpkg, u.name)
     }
     for m in mods {
         if m.pkg_name.eq(tpkg) && m.mod_name.eq(u.name) && m.type_binds.len() == u.args.len() {
@@ -432,8 +464,7 @@ fn load_use(#st: mut LoaderState*, site: UseSite, owner_m: manifest.Manifest, ow
 
     // Validate and resolve type arguments against hf.type_params
     let mut binds: TypeParamBind[] = new []
-    let base: text = canon_mod_name(target_pkg_key, u.name)
-    let mut canon: text = base
+    let mut canon: text = canon_mod_name(target_pkg_key, u.name)
 
     if hf.type_params.is_empty() {
         if let first_arg = u.args.first() {
@@ -528,14 +559,13 @@ fn load_use(#st: mut LoaderState*, site: UseSite, owner_m: manifest.Manifest, ow
 
     // A module that uses itself with other type arguments would never end either.
     for v in st->visits[0:st->visit_cnt] {
-        if v.base.eq(base) {
+        if v.mod_name.eq(u.name) && v.pkg_name.eq(target_pkg_key) {
             st->#fail(u.pos, "cyclic module dependency involving '#{u.name}'")
             return
         }
     }
-    if list_contains_name(&st->visited, canon) {
-        return
-    }
+    if let _ = find_instance(st->order, target_pkg_key, u.name, binds) { return }
+    canon = st->unused_name(canon)
 
     let mut files: sf_list.List = sf_list.make()
 
@@ -566,7 +596,7 @@ fn load_use(#st: mut LoaderState*, site: UseSite, owner_m: manifest.Manifest, ow
 
     let file_slice: ast.SourceFile[] = files.slice()
     let home: Home = st->home_of(binds)
-    st->#push_visit(Visit { canon: canon, base: base, home: home })
+    st->#push_visit(Visit { canon: canon, pkg_name: target_pkg_key, mod_name: u.name, home: home })
     let hsite: UseSite = header_site(target_pkg_key, canon, binds, hf, file_slice)
     for hu in hf.uses {
         load_use(#st, hsite, target_m, hf.uses, hf.platform_name.is_empty(), hu)
@@ -584,7 +614,6 @@ fn load_use(#st: mut LoaderState*, site: UseSite, owner_m: manifest.Manifest, ow
         }
     }
     st->visit_cnt = st->visit_cnt - 1
-    st->visited.#push(canon)
 
     st->#push_order(Module {
         name: canon,
@@ -712,10 +741,9 @@ fn load_check_instances(#st: mut LoaderState*) {
     }
 }
 
-fn load_check_instance(#st: mut LoaderState*, m: Module, binds: TypeParamBind[], canon: text) {
-    if list_contains_name(&st->visited, canon) {
-        return
-    }
+fn load_check_instance(#st: mut LoaderState*, m: Module, binds: TypeParamBind[], joined_name: text) {
+    if let _ = find_instance(st->order, m.pkg_name, m.mod_name, binds) { return }
+    let canon: text = st->unused_name(joined_name)
     let root_m: manifest.Manifest = st->graph->root()
     let mut target_m: manifest.Manifest = root_m
     if !m.pkg_name.is_empty() {
@@ -724,7 +752,7 @@ fn load_check_instance(#st: mut LoaderState*, m: Module, binds: TypeParamBind[],
             target_m = pkgs[pidx]
         }
     }
-    st->#push_visit(Visit { canon: canon, base: canon_mod_name(m.pkg_name, m.mod_name), home: Home.Own })
+    st->#push_visit(Visit { canon: canon, pkg_name: m.pkg_name, mod_name: m.mod_name, home: Home.Own })
     let site: UseSite = source_site(m.pkg_name, canon, binds, m.header, m.files)
     for hu in m.header.uses {
         load_use(#st, site, target_m, m.header.uses, m.header.platform_name.is_empty(), hu)
@@ -741,7 +769,6 @@ fn load_check_instance(#st: mut LoaderState*, m: Module, binds: TypeParamBind[],
         }
     }
     st->visit_cnt = st->visit_cnt - 1
-    st->visited.#push(canon)
     st->#push_order(Module {
         name: canon,
         pkg_name: m.pkg_name,
