@@ -5406,10 +5406,7 @@ static batt_m_codegen_EmittedExpr batt_m_codegen_Emitter_emit_call_expr(batt_are
                 }
                 return batt_m_codegen_fn_eexpr(arena, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("batt_u8_slice_to_text(arena, "), recv.code, BATT_TEXT(")") }, 3), batt_m_codegen_fn_val_t(arena, INT64_C(3)));
             }
-            int64_t target_tid = recv.typ.type_id;
-            if (!sel.arrow) {
-                target_tid = _batt_call_fn_batt_m_codegen_fn_underlying_tid(arena, (&self->prog)->types, recv.typ.type_id, __FILE__, __LINE__);
-            }
+            int64_t target_tid = _batt_call_fn_batt_m_codegen_fn_underlying_tid(arena, (&self->prog)->types, recv.typ.type_id, __FILE__, __LINE__);
             if (batt_text_eq(sel.name, BATT_TEXT("inspect"))) {
                 batt_text helper = batt_m_codegen_Emitter_register_inspect_helper(arena, self, batt_m_codegen_fn_val_t(arena, target_tid));
                 batt_text arg_code = recv.code;

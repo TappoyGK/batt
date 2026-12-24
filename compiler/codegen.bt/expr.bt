@@ -1358,10 +1358,7 @@ fn Emitter.#emit_call_expr(call: ast.CallExpr) -> EmittedExpr {
                 return eexpr("batt_u8_slice_to_text(arena, #{recv.code})", val_t(3))
             }
 
-            let mut target_tid: i64 = recv.typ.type_id
-            if !sel.arrow {
-                target_tid = underlying_tid(self->prog.types, recv.typ.type_id)
-            }
+            let target_tid: i64 = underlying_tid(self->prog.types, recv.typ.type_id)
             if sel.name.eq("inspect") {
                 let helper: text = self->#register_inspect_helper(val_t(target_tid))
                 let mut arg_code: text = recv.code

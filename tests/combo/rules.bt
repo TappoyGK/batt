@@ -587,4 +587,7 @@ impl fn add(repo: cases.Repo, #out: mut case_list.List*) {
     // どのバリアントもペイロードを持たない列挙型は、比べられる
     t->#runs("unit_enum_equality_forms", "enum U { A, B }\ntype R = U where self != U.B\nstruct S { u: U }\nfn f() -> U { return U.B }\nfn g() -> U or none { return none }\n", "let p: U* = new U.A\n    let r: R = U.A\n    let us: U[] = new [U.B]\n    let s: S = S { u: U.B }\n    let all: bool = *p == U.A && *p == r && us[0] != *p && s.u == f() && (g() or U.B) == U.B\n    return \"\#{all} \#{*p != r}\"", "true false")
     t->#fails("payload_enum_equality", "enum E { A(i64), B }\n", "if E.B != E.B { return \"\" }\n    return \"\"", "operator != is not supported for type E")
+
+    // 精緻型へのポインタから、もとの型の操作・メソッド・フィールドを使う
+    t->#runs("refined_pointer_operations", "struct S { n: i64 }\nfn S.get() -> i64 { return self->n }\nfn S.#inc() { self->n = self->n + 1 }\ntype R = S where self.n > 0\ntype Big = R where self.n > 1\ntype Name = text where self.len() > 0\n", "let b: mut Big* = new S { n: 5 }\n    b->#inc()\n    let s: Name* = new \"abc\"\n    return \"\#{b->get()} \#{b->n} \#{b->inspect()} \#{s->len()} \#{s->inspect()}\"", "6 6 S { n: 6 } 3 \"abc\"")
 }
