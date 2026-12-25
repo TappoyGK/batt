@@ -29,6 +29,13 @@ fn Table.#hides(label: text, typ: text, start: text, stmts: text, output: text) 
     self->#runs("hides_loop_variable_#{label}", decls, "for #{item} {\n    if 1 > 0 {\n        #{stmts}\n    }\n    }\n    return \"\"", output)
 }
 
+// 'stmts' takes a reference from the parameter 'x' under the same name, and adds 1 to what
+// it points to: that is a use of the '#' on the parameter.
+fn Table.#hides_writable(label: text, typ: text, arg: text, stmts: text) {
+    let decls: text = "struct C { n: i64 }\nstruct H { c: mut C* }\nenum P { A(mut C*), B }\nfn maybe(#c: mut C*) -> mut C* or none { return c }\n"
+    self->#runs("hides_writable_#{label}", "#{decls}fn f(#x: #{typ}) {\n    #{stmts}\n}\n", "let cs: mut C[] = new [; 1]\n    let one = C { n: 4 }\n    cs.#push(one)\n    let c: mut C* = &cs[0]\n    let h = H { c: c }\n    let hs: mut H[] = new [h]\n    f(##{arg})\n    return \"\#{c->n} \#{hs.len()}\"", "5 1")
+}
+
 fn Table.#fails(label: text, decls: text, body: text, message: text) {
     self->list->#push(cases.rejected("combo:rules:#{label}", self->repo.program(decls, body), message))
 }
@@ -193,6 +200,17 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#hides("beside_an_anonymous_function", "i64", "4", "let x: i64 = apply(fn(n: i64) -> i64 {\n            if n > 0 {\n                let n: i64 = n * 3\n                return n\n            }\n            return 0\n        }, 1) + x\n        return x.to_text()", "7")
     t->#hides("range", "i64", "4", "let mut s: text = \"\"\n        for x in x..<6 { s = \"\#{s}\#{x}\" }\n        return s", "45")
     t->#hides("range_with_end", "i64", "4", "let mut s: text = \"\"\n        for x in x..=x + 1 { s = \"\#{s}\#{x}\" }\n        return s", "45")
+    t->#hides_writable("let", "mut C*", "c", "if 1 > 0 {\n        let x: mut C* = x\n        x->n = x->n + 1\n    }")
+    t->#hides_writable("match", "P", "P.A(c)", "match x {\n        P.A(x) => { x->n = x->n + 1 }\n        P.B => {}\n    }")
+    t->#hides_writable("if_let", "P", "P.A(c)", "if let P.A(x) = x { x->n = x->n + 1 }")
+    t->#hides_writable("if_let_some", "mut C*", "c", "if let x = maybe(#x) { x->n = x->n + 1 }")
+    t->#hides_writable("let_else", "P", "P.A(c)", "if 1 > 0 {\n        let P.A(x) = x else { return }\n        x->n = x->n + 1\n    }")
+    t->#hides_writable("let_else_some", "mut C*", "c", "if 1 > 0 {\n        let x = maybe(#x) else { return }\n        x->n = x->n + 1\n    }")
+    t->#hides_writable("let_else_arm", "P", "P.A(c)", "let P.B = x else {\n        P.A(x) => {\n            x->n = x->n + 1\n            return\n        }\n    }")
+    t->#hides_writable("for_pointer", "mut C[]", "cs", "for x* in x { x->n = x->n + 1 }")
+    t->#hides_writable("for_index", "mut C[]", "cs", "for x, y* in x { y->n = y->n + 1 + x }")
+    t->#hides_writable("for_value", "mut H[]", "hs", "for x in x { x.c->n = x.c->n + 1 }")
+    t->#fails("hides_writable_unrelated", "struct C { n: i64 }\nfn f(#x: mut C*) -> i64 {\n    if x->n > 0 {\n        let x: mut C* = new C { n: 1 }\n        x->n = 2\n    }\n    return x->n\n}\n", "return \"\"", "'#' on parameter 'x' is never used")
     t->#fails("local_after_its_block", "", "if true { let a = 1 }\n    return a.to_text()", "undefined variable")
     t->#fails("local_before_let", "", "let b = a\n    let a = 1\n    return \"\"", "undefined variable")
     t->#fails("if_let_name_in_else", "fn f() -> i64 or none { return none }\n", "if let x = f() { return \"\" } else { return x.to_text() }", "undefined variable")

@@ -299,6 +299,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                 bd = target.depth
                 wd = target.write_depth
             }
+            let av: AEntry[] = self->#an_eval(s.value)
             self->#declare_var(s.pattern.pos, VarInfo {
                 name: s.pattern.bind_name,
                 typ: target.typ,
@@ -312,7 +313,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                 av: no_av(),
             })
             local = self->rec->last_local()
-            self->#an_bind(s.pattern.bind_name, self->#an_eval(s.value))
+            self->#an_bind(s.pattern.bind_name, av)
             if self->has_err {
                 self->#pop_scope()
                 return
@@ -427,6 +428,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                     wd = target.write_depth
                 }
             }
+            let av: AEntry[] = self->#an_pat_av(s.value, pat.item_name, pat.bind_is_ptr)
             self->#declare_var(pat.pos, VarInfo {
                 name: pat.bind_name,
                 typ: bt,
@@ -440,7 +442,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                 av: no_av(),
             })
             local = self->rec->last_local()
-            self->#an_bind(pat.bind_name, self->#an_pat_av(s.value, pat.item_name, pat.bind_is_ptr))
+            self->#an_bind(pat.bind_name, av)
             if self->has_err {
                 self->#pop_scope()
                 return
@@ -669,6 +671,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                 vd = target.depth
                 wd = target.write_depth
             }
+            let av: AEntry[] = self->#an_eval(s.value)
             self->#declare_var(s.pattern.pos, VarInfo {
                 name: s.pattern.bind_name,
                 typ: final_t,
@@ -682,7 +685,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                 av: no_av(),
             })
             local = self->rec->last_local()
-            self->#an_bind(s.pattern.bind_name, self->#an_eval(s.value))
+            self->#an_bind(s.pattern.bind_name, av)
         }
         self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { x: target.ir, pattern: IrPattern.Some(IrSome { local: local, typ: final_t, check: check_of(self->types, final_t) }), arms: arms, rest: rest }))
         return
@@ -889,6 +892,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                             wd = target.write_depth
                         }
                     }
+                    let av: AEntry[] = self->#an_pat_av(s.value, ep0.item_name, ep0.bind_is_ptr)
                     self->#declare_var(ep0.pos, VarInfo {
                         name: ep0.bind_name,
                         typ: bt,
@@ -902,7 +906,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                         av: no_av(),
                     })
                     items[0].local = self->rec->last_local()
-                    self->#an_bind(ep0.bind_name, self->#an_pat_av(s.value, ep0.item_name, ep0.bind_is_ptr))
+                    self->#an_bind(ep0.bind_name, av)
                 } else if ep0.bind_is_ptr {
                     self->#pop_scope()
                     self->#fail(ep0.pos, "cannot use pointer binding '*' with wildcard '_'")
@@ -1018,6 +1022,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
             bd = target.depth
             wd = target.write_depth
         }
+        let av: AEntry[] = self->#an_pat_av(s.value, pat.item_name, pat.bind_is_ptr)
         self->#declare_var(pat.pos, VarInfo {
             name: pat.bind_name,
             typ: bind_typ,
@@ -1031,7 +1036,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
             av: no_av(),
         })
         local = self->rec->last_local()
-        self->#an_bind(pat.bind_name, self->#an_pat_av(s.value, pat.item_name, pat.bind_is_ptr))
+        self->#an_bind(pat.bind_name, av)
     }
     let taken: IrItem = IrItem { item: item, local: local, by_ptr: pat.bind_is_ptr }
     self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { x: target.ir, pattern: IrPattern.Item(taken), arms: arms, rest: rest }))
@@ -1078,6 +1083,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                     vd = 0
                     wd = self->arena_depth
                 }
+                let av: AEntry[] = self->#an_eval(s.value)
                 self->#declare_var(s.pos, VarInfo {
                     name: s.name,
                     typ: final_t,
@@ -1091,7 +1097,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                     av: no_av(),
                 })
                 local = self->rec->last_local()
-                self->#an_bind(s.name, self->#an_eval(s.value))
+                self->#an_bind(s.name, av)
             }
             self->rec->#add_stmt(s.pos, IrStmtNode.Let(IrLet { local: local, typ: final_t, value: val.ir, check: check_of(self->types, final_t) }))
         }
@@ -1287,6 +1293,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                                 wd = target.write_depth
                             }
                         }
+                        let av: AEntry[] = self->#an_pat_av(s.target, pat0.item_name, pat0.bind_is_ptr)
                         self->#declare_var(pat0.pos, VarInfo {
                             name: pat0.bind_name,
                             typ: bt,
@@ -1300,7 +1307,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                             av: no_av(),
                         })
                         items[0].local = self->rec->last_local()
-                        self->#an_bind(pat0.bind_name, self->#an_pat_av(s.target, pat0.item_name, pat0.bind_is_ptr))
+                        self->#an_bind(pat0.bind_name, av)
                     } else if pat0.bind_is_ptr {
                         self->#pop_scope()
                         self->#fail(pat0.pos, "cannot use pointer binding '*' with wildcard '_'")
@@ -1505,6 +1512,16 @@ fn Checker.#check_loop_once(stmt: ast.Stmt*) {
                         return
                     }
                 }
+                // Before the variables of the loop hide those that the expression reads
+                let mut item_av: AEntry[] = no_av()
+                if self->an_on && !s.is_range && !s.val_var.eq("_") {
+                    let iter_ref: i64[] = av_ref(self->#an_eval(s.iter_expr))
+                    if s.val_is_ptr {
+                        item_av = new [AEntry { path: new [], prov: iter_ref }]
+                    } else {
+                        item_av = self->an_read(iter_ref)
+                    }
+                }
                 let mut index: LocalId = no_local()
                 let mut item: LocalId = no_local()
                 self->#push_scope()
@@ -1542,14 +1559,7 @@ fn Checker.#check_loop_once(stmt: ast.Stmt*) {
                     self->#fail(s.pos, "cannot use pointer binding '*' with wildcard '_'")
                     return
                 }
-                if self->an_on && !s.is_range && !s.val_var.eq("_") {
-                    let iter_ref: i64[] = av_ref(self->#an_eval(s.iter_expr))
-                    if s.val_is_ptr {
-                        self->#an_bind(s.val_var, new [AEntry { path: new [], prov: iter_ref }])
-                    } else {
-                        self->#an_bind(s.val_var, self->an_read(iter_ref))
-                    }
-                }
+                self->#an_bind(s.val_var, item_av)
                 self->loop_depth = self->loop_depth + 1
                 let body: BlockId = self->#check_block(s.body)
                 self->loop_depth = self->loop_depth - 1
