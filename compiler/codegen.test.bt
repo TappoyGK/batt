@@ -7,6 +7,11 @@ use util.text_hash_map(V = checker.TypeId) as type_by_name
 use util.text_hash_map(V = checker.FuncId) as func_by_name
 
 fn check_app(main_src: text, sources: loader.ModuleSource[]) -> checker.CheckedProgram or none {
+    return check_entry("", main_src, sources)
+}
+
+// 'contracts' are those of the entry function.
+fn check_entry(contracts: text, main_src: text, sources: loader.ModuleSource[]) -> checker.CheckedProgram or none {
     let root_toml: text = """
         [package]
         name = "test_app"
@@ -33,7 +38,7 @@ fn check_app(main_src: text, sources: loader.ModuleSource[]) -> checker.CheckedP
     let manifest.ManifestResult.Ok(root) = manifest.parse_manifest("batt.toml", root_toml) else { return none }
     let manifest.ManifestResult.Ok(plat) = manifest.parse_manifest("platforms/sys/batt.toml", plat_toml) else { return none }
     let manifest.GraphResult.Ok(graph) = manifest.build_graph(manifest.with_dir(root, "."), new [manifest.with_dir(root, "."), manifest.with_dir(plat, "platforms/sys")]) else { return none }
-    let parser.ParsePlatformResult.Ok(pf) = parser.parse_platform("sys.platform.bt", "entry fn app_main() -> i64\n") else { return none }
+    let parser.ParsePlatformResult.Ok(pf) = parser.parse_platform("sys.platform.bt", "entry fn app_main() -> i64\n#{contracts}") else { return none }
     let parser.ParseSourceResult.Ok(sf) = parser.parse_source("main.p.bt", "platform sys\n#{main_src}impl fn app_main() -> i64 { return 0 }\n") else {
         parser.ParseSourceResult.Err(d) => {
             assert false, "parse: #{diag.format(d)}"
@@ -913,17 +918,17 @@ test "codegen: a step that is missing, too many or on another path is an error w
     let good: checker.IrPaths = *prog.funcs.at(fid)->paths
     let none_left: checker.IrStep[] = new []
     let cases: mut BrokenPaths[] = new [; 20]
-    for i in 0..<14 { cases.#push(BrokenPaths { paths: good, want: "" }) }
+    for i in 0..<17 { cases.#push(BrokenPaths { paths: good, want: "" }) }
     cases[0] = BrokenPaths { paths: good, want: "0 checks of parameter 0, want 1" }
     cases[0].paths.call = good.call[1:]
     cases[1].paths.call = good.call[:1]
     cases[1].want = "0 checks before the body, want 1"
     cases[2].paths.enter = new [good.call[0], good.enter[0]]
-    cases[2].want = "2 checks of parameter 0, want 1"
+    cases[2].want = "the arguments are checked on the wrong side of the call"
     cases[3].paths.enter = new [good.call[1], good.enter[0]]
-    cases[3].want = "2 checks before the body, want 1"
+    cases[3].want = "the arguments are checked on the wrong side of the call"
     cases[4].paths.enter = none_left
-    cases[4].want = "1 copies of the result, want 0"
+    cases[4].want = "0 starts of the arena, want 1"
     cases[5].paths.value = good.value[1:]
     cases[5].want = "0 copies of the result, want 1"
     cases[6].paths.value = new [good.value[0], good.value[2], good.value[3]]
@@ -933,22 +938,45 @@ test "codegen: a step that is missing, too many or on another path is an error w
     cases[8].paths.value = good.value[:3]
     cases[8].want = "0 ends of the arena, want 1"
     cases[9].paths.value = new [good.value[1], good.value[0], good.value[2], good.value[3]]
-    cases[9].want = "the value is copied after a check of it"
+    cases[9].want = "steps out of order"
     cases[10].paths.value = new [good.value[0], good.value[1], good.value[3], good.value[2]]
-    cases[10].want = "a step after the arena is left"
+    cases[10].want = "steps out of order"
     cases[11].paths.no_value = good.value[2:]
     cases[11].want = "a check of 'none'"
     cases[12].paths.end = good.no_value
     cases[12].want = "steps for a path that the function does not have"
     cases[13].paths.call = new [good.call[0], good.call[1], checker.IrStep.Requires(9)]
     cases[13].want = "a step for something that the function does not have"
+    // Without the arena at all
+    cases[14].paths = checker.IrPaths { call: good.call, enter: none_left, value: good.value[1:3], no_value: none_left, end: none_left }
+    cases[14].want = "0 copies of the result, want 1"
+    cases[15].paths.call = new [good.call[1], good.call[0]]
+    cases[15].want = "steps out of order"
+    cases[16].paths.value = new [good.value[0], good.value[2], good.value[1], good.value[3]]
+    cases[16].want = "steps out of order"
     for c in cases {
-        let funcs: mut checker.FuncInfo[] = new [; prog.funcs.len()]
-        for f in prog.funcs.list { funcs.#push(f) }
-        funcs[fid.index].paths = new c.paths
-        let mut p: checker.CheckedProgram = prog
-        p.funcs = checker.Funcs { list: funcs }
-        let got: text = main_c(p)
+        let got: text = main_c(with_paths(prog, fid, c.paths))
         assert got.starts_with("error: main.p.bt:") && got.contains("internal error: typed IR: #{c.want}"), "want '#{c.want}', got '#{got}'"
     }
+}
+
+fn with_paths(prog: checker.CheckedProgram, fid: checker.FuncId, paths: checker.IrPaths) -> checker.CheckedProgram {
+    let funcs: mut checker.FuncInfo[] = new [; prog.funcs.len()]
+    for f in prog.funcs.list { funcs.#push(f) }
+    funcs[fid.index].paths = new paths
+    let mut p: checker.CheckedProgram = prog
+    p.funcs = checker.Funcs { list: funcs }
+    return p
+}
+
+test "codegen: an entry function that leaves its checks to the caller is an error" {
+    let prog = check_entry("    requires 1 > 0\n    ensures result == 0\n", "", new []) else { return }
+    let fid = prog.main_func_names->get("app_main") else { return }
+    let good: checker.IrPaths = *prog.funcs.at(fid)->paths
+    assert !main_c(prog).starts_with("error"), main_c(prog)
+    let mut moved: checker.IrPaths = good
+    moved.call = good.enter
+    moved.enter = good.call
+    let got: text = main_c(with_paths(prog, fid, moved))
+    assert got.starts_with("error: main.p.bt:") && got.contains("the arguments are checked on the wrong side of the call"), got
 }

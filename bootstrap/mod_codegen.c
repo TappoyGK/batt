@@ -131,6 +131,8 @@ struct batt_m_codegen_Frame {
     batt_m_batt_lang__checker_ResolvedSig sig;
     const batt_m_batt_lang__checker_IrPaths *paths;
     batt_m_codegen_Contracts contracts;
+    bool checks_args;
+    bool is_arena;
 };
 struct batt_m_codegen_Emitter {
     batt_m_batt_lang__checker_CheckedProgram prog;
@@ -386,7 +388,8 @@ static void batt_m_codegen_Emitter_need_else(batt_arena *arena, batt_m_codegen_E
 static void batt_m_codegen_Emitter_check_ir_stmt(batt_arena *arena, batt_m_codegen_Emitter *self, int64_t user, batt_m_batt_lang__checker_IrStmt st);
 static bool batt_m_codegen_Emitter_is_writable(batt_arena *arena, const batt_m_codegen_Emitter *self, batt_m_batt_lang__checker_ExprId id);
 static void batt_m_codegen_Emitter_need_paths(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__diag_Pos pos);
-static int64_t batt_m_codegen_Emitter_count_args(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__diag_Pos pos, batt_mut_slice_i64 counts, batt_slice_m_batt_lang__checker_IrStep steps, int64_t first);
+static void batt_m_codegen_Emitter_need_order(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__diag_Pos pos, batt_slice_m_batt_lang__checker_IrStep steps, int64_t limit);
+static int64_t batt_m_codegen_Emitter_count_args(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__diag_Pos pos, batt_mut_slice_i64 counts, batt_slice_m_batt_lang__checker_IrStep steps, int64_t first, bool is_here);
 static void batt_m_codegen_Emitter_count_step(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__diag_Pos pos, batt_mut_slice_i64 counts, int64_t i);
 static void batt_m_codegen_Emitter_need_steps(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__diag_Pos pos, batt_text what, int64_t count, bool is_needed);
 static void batt_m_codegen_Emitter_need_check(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__diag_Pos pos, batt_m_batt_lang__checker_IrCheck check, batt_m_batt_lang__checker_Type t);
@@ -3520,7 +3523,14 @@ static batt_m_codegen_Frame batt_m_codegen_fn_func_frame(batt_arena *, batt_m_ba
             .label = fi.name,
         };
     }
-    return (batt_m_codegen_Frame){ .decl = fi.decl.sig, .sig = fi.sig, .paths = fi.paths, .contracts = contracts };
+    return (batt_m_codegen_Frame){
+        .decl = fi.decl.sig,
+        .sig = fi.sig,
+        .paths = fi.paths,
+        .contracts = contracts,
+        .checks_args = fi.is_entry,
+        .is_arena = fi.decl.is_arena,
+    };
 }
 
 static batt_m_codegen_Frame batt_m_codegen_fn_no_frame(batt_arena *arena) {
@@ -3556,6 +3566,8 @@ static batt_m_codegen_Frame batt_m_codegen_fn_no_frame(batt_arena *arena) {
             .conds = _batt_as_ro_slice_m_batt_lang__checker_Condition(_batt_new_slice_empty_m_batt_lang__checker_Condition(arena)),
             .label = BATT_TEXT(""),
         },
+        .checks_args = false,
+        .is_arena = false,
     };
 }
 
@@ -3570,6 +3582,8 @@ static batt_m_codegen_Frame batt_m_codegen_fn_op_frame(batt_arena *, batt_m_batt
             .conds = op.conds,
             .label = label,
         },
+        .checks_args = false,
+        .is_arena = false,
     };
 }
 
@@ -3584,6 +3598,8 @@ static batt_m_codegen_Frame batt_m_codegen_fn_anon_frame(batt_arena *arena, batt
             .conds = _batt_as_ro_slice_m_batt_lang__checker_Condition(_batt_new_slice_empty_m_batt_lang__checker_Condition(arena)),
             .label = BATT_TEXT(""),
         },
+        .checks_args = true,
+        .is_arena = f.decl.is_arena,
     };
 }
 
@@ -5894,7 +5910,10 @@ static void batt_m_codegen_Emitter_need_paths(batt_arena *arena, batt_m_codegen_
     int64_t first = batt_add_i64((int64_t)sig.effect_params->len, (int64_t)sig.pure_params->len);
     batt_mut_slice_i64 args = _batt_new_slice_fill_i64(arena, INT64_C(0), batt_add_i64(first, (int64_t)f.contracts.clauses->len), __FILE__, __LINE__);
     batt_mut_slice_i64 leave = _batt_new_slice_fill_i64(arena, INT64_C(0), batt_add_i64(first, (int64_t)f.contracts.clauses->len), __FILE__, __LINE__);
-    int64_t enters = batt_add_i64(batt_m_codegen_Emitter_count_args(arena, self, pos, args, f.paths->call, first), batt_m_codegen_Emitter_count_args(arena, self, pos, args, f.paths->enter, first));
+    if (batt_m_codegen_Emitter_count_args(arena, self, pos, args, f.paths->call, first, !f.checks_args) > INT64_C(0)) {
+        batt_m_codegen_Emitter_fail_ir(arena, self, pos, BATT_TEXT("the caller enters the arena"));
+    }
+    int64_t enters = batt_m_codegen_Emitter_count_args(arena, self, pos, args, f.paths->enter, first, f.checks_args);
     batt_slice_m_batt_lang__checker_IrStep path = f.paths->end;
     batt_slice_m_batt_lang__checker_IrStep other = f.paths->value;
     if (sig.has_return) {
@@ -5910,16 +5929,12 @@ static void batt_m_codegen_Emitter_need_paths(batt_arena *arena, batt_m_codegen_
     {
         batt_slice_m_batt_lang__checker_IrStep _batt_it_1 = path;
         for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
-            int64_t i = (int64_t)_batt_i_1;
             batt_m_batt_lang__checker_IrStep s = _batt_it_1->ptr[_batt_i_1];
             {
                 batt_m_batt_lang__checker_IrStep _batt_m_2 = s;
                 switch (_batt_m_2.tag) {
                 case batt_m_batt_lang__checker_IrStep_tag_KeepResult: {
                     keeps = batt_add_i64(keeps, INT64_C(1));
-                    if (i > INT64_C(0)) {
-                        batt_m_codegen_Emitter_fail_ir(arena, self, pos, BATT_TEXT("the value is copied after a check of it"));
-                    }
                     break;
                 }
                 case batt_m_batt_lang__checker_IrStep_tag_CheckResult: {
@@ -5933,9 +5948,6 @@ static void batt_m_codegen_Emitter_need_paths(batt_arena *arena, batt_m_codegen_
                 }
                 case batt_m_batt_lang__checker_IrStep_tag_LeaveArena: {
                     leaves = batt_add_i64(leaves, INT64_C(1));
-                    if (i != batt_sub_i64((int64_t)path->len, INT64_C(1))) {
-                        batt_m_codegen_Emitter_fail_ir(arena, self, pos, BATT_TEXT("a step after the arena is left"));
-                    }
                     break;
                 }
                 default: {
@@ -5964,9 +5976,10 @@ static void batt_m_codegen_Emitter_need_paths(batt_arena *arena, batt_m_codegen_
     if (self->has_err) {
         return;
     }
-    batt_m_codegen_Emitter_need_steps(arena, self, pos, BATT_TEXT("copies of the result"), keeps, (sig.has_return && (enters > INT64_C(0))));
-    batt_m_codegen_Emitter_need_steps(arena, self, pos, BATT_TEXT("ends of the arena"), leaves, (enters > INT64_C(0)));
-    batt_m_codegen_Emitter_need_steps(arena, self, pos, BATT_TEXT("ends of the arena for 'none'"), none_leaves, (sig.can_be_none && (enters > INT64_C(0))));
+    batt_m_codegen_Emitter_need_steps(arena, self, pos, BATT_TEXT("copies of the result"), keeps, (sig.has_return && f.is_arena));
+    batt_m_codegen_Emitter_need_steps(arena, self, pos, BATT_TEXT("starts of the arena"), enters, f.is_arena);
+    batt_m_codegen_Emitter_need_steps(arena, self, pos, BATT_TEXT("ends of the arena"), leaves, f.is_arena);
+    batt_m_codegen_Emitter_need_steps(arena, self, pos, BATT_TEXT("ends of the arena for 'none'"), none_leaves, (sig.can_be_none && f.is_arena));
     batt_m_codegen_Emitter_need_steps(arena, self, pos, BATT_TEXT("checks of the result"), results, !batt_m_batt_lang__checker_IrCheck_is_none(arena, &sig.return_check));
     {
         batt_slice_m_batt_lang__checker_IrCheck _batt_it_5 = sig.pure_checks;
@@ -5985,10 +5998,65 @@ static void batt_m_codegen_Emitter_need_paths(batt_arena *arena, batt_m_codegen_
             batt_m_codegen_Emitter_need_steps(arena, self, cl.pos, BATT_TEXT("checks after the body"), _batt_mut_slice_get_i64(leave, batt_add_i64(first, i), __FILE__, __LINE__), cl.is_ensures);
         }
     }
+    batt_m_codegen_Emitter_need_order(arena, self, pos, f.paths->call, (int64_t)args->len);
+    batt_m_codegen_Emitter_need_order(arena, self, pos, f.paths->enter, (int64_t)args->len);
+    batt_m_codegen_Emitter_need_order(arena, self, pos, path, (int64_t)args->len);
 }
 
-static int64_t batt_m_codegen_Emitter_count_args(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__diag_Pos pos, batt_mut_slice_i64 counts, batt_slice_m_batt_lang__checker_IrStep steps, int64_t first) {
+static void batt_m_codegen_Emitter_need_order(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__diag_Pos pos, batt_slice_m_batt_lang__checker_IrStep steps, int64_t limit) {
+    int64_t last = batt_neg_i64(INT64_C(1));
+    {
+        batt_slice_m_batt_lang__checker_IrStep _batt_it_0 = steps;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_m_batt_lang__checker_IrStep s = _batt_it_0->ptr[_batt_i_0];
+            int64_t at = INT64_C(0);
+            {
+                batt_m_batt_lang__checker_IrStep _batt_m_1 = s;
+                switch (_batt_m_1.tag) {
+                case batt_m_batt_lang__checker_IrStep_tag_CheckParam: {
+                    batt_m_batt_lang__checker_ParamId id = _batt_m_1.data.CheckParam;
+                    at = id.index;
+                    break;
+                }
+                case batt_m_batt_lang__checker_IrStep_tag_Requires: {
+                    int64_t i = _batt_m_1.data.Requires;
+                    at = batt_add_i64(limit, i);
+                    break;
+                }
+                case batt_m_batt_lang__checker_IrStep_tag_EnterArena: {
+                    at = batt_mul_i64(limit, INT64_C(2));
+                    break;
+                }
+                case batt_m_batt_lang__checker_IrStep_tag_KeepResult: {
+                    at = batt_add_i64(batt_mul_i64(limit, INT64_C(2)), INT64_C(1));
+                    break;
+                }
+                case batt_m_batt_lang__checker_IrStep_tag_CheckResult: {
+                    at = batt_add_i64(batt_mul_i64(limit, INT64_C(2)), INT64_C(2));
+                    break;
+                }
+                case batt_m_batt_lang__checker_IrStep_tag_Ensures: {
+                    int64_t i = _batt_m_1.data.Ensures;
+                    at = batt_add_i64(batt_add_i64(batt_mul_i64(limit, INT64_C(2)), INT64_C(3)), i);
+                    break;
+                }
+                case batt_m_batt_lang__checker_IrStep_tag_LeaveArena: {
+                    at = batt_add_i64(batt_mul_i64(limit, INT64_C(3)), INT64_C(3));
+                    break;
+                }
+                }
+            }
+            if (at <= last) {
+                batt_m_codegen_Emitter_fail_ir(arena, self, pos, BATT_TEXT("steps out of order"));
+            }
+            last = at;
+        }
+    }
+}
+
+static int64_t batt_m_codegen_Emitter_count_args(batt_arena *arena, batt_m_codegen_Emitter *self, batt_m_util__diag_Pos pos, batt_mut_slice_i64 counts, batt_slice_m_batt_lang__checker_IrStep steps, int64_t first, bool is_here) {
     int64_t enters = INT64_C(0);
+    int64_t checks = INT64_C(0);
     {
         batt_slice_m_batt_lang__checker_IrStep _batt_it_0 = steps;
         for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
@@ -5998,11 +6066,13 @@ static int64_t batt_m_codegen_Emitter_count_args(batt_arena *arena, batt_m_codeg
                 switch (_batt_m_1.tag) {
                 case batt_m_batt_lang__checker_IrStep_tag_CheckParam: {
                     batt_m_batt_lang__checker_ParamId id = _batt_m_1.data.CheckParam;
+                    checks = batt_add_i64(checks, INT64_C(1));
                     batt_m_codegen_Emitter_count_step(arena, self, pos, counts, id.index);
                     break;
                 }
                 case batt_m_batt_lang__checker_IrStep_tag_Requires: {
                     int64_t i = _batt_m_1.data.Requires;
+                    checks = batt_add_i64(checks, INT64_C(1));
                     batt_m_codegen_Emitter_count_step(arena, self, pos, counts, batt_add_i64(first, i));
                     break;
                 }
@@ -6017,6 +6087,9 @@ static int64_t batt_m_codegen_Emitter_count_args(batt_arena *arena, batt_m_codeg
                 }
             }
         }
+    }
+    if ((checks > INT64_C(0)) && !is_here) {
+        batt_m_codegen_Emitter_fail_ir(arena, self, pos, BATT_TEXT("the arguments are checked on the wrong side of the call"));
     }
     return enters;
 }

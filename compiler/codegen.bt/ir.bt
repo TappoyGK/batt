@@ -294,7 +294,8 @@ fn Emitter.is_writable(id: checker.ExprId) -> bool
 }
 
 // Looks at the paths of self->frame before any C is written: each argument, value and
-// contract that has to be checked is checked once, and an arena that is entered is left.
+// contract that has to be checked is checked once, on the right side of the call and in
+// order, and an 'arena fn' enters its arena and leaves it.
 fn Emitter.#need_paths(pos: diag.Pos) {
     let f: Frame = self->frame
     let sig: checker.ResolvedSig = f.sig
@@ -309,7 +310,8 @@ fn Emitter.#need_paths(pos: diag.Pos) {
     let first: i64 = sig.effect_params.len() + sig.pure_params.len()
     let args: mut i64[] = new [0; first + f.contracts.clauses.len()]
     let leave: mut i64[] = new [0; first + f.contracts.clauses.len()]
-    let enters: i64 = self->#count_args(pos, #args, f.paths->call, first) + self->#count_args(pos, #args, f.paths->enter, first)
+    if self->#count_args(pos, #args, f.paths->call, first, !f.checks_args) > 0 { self->#fail_ir(pos, "the caller enters the arena") }
+    let enters: i64 = self->#count_args(pos, #args, f.paths->enter, first, f.checks_args)
     let mut path: checker.IrStep[] = f.paths->end
     let mut other: checker.IrStep[] = f.paths->value
     if sig.has_return {
@@ -320,18 +322,12 @@ fn Emitter.#need_paths(pos: diag.Pos) {
     let mut keeps: i64 = 0
     let mut leaves: i64 = 0
     let mut results: i64 = 0
-    for i, s in path {
+    for s in path {
         match s {
-            checker.IrStep.KeepResult => {
-                keeps = keeps + 1
-                if i > 0 { self->#fail_ir(pos, "the value is copied after a check of it") }
-            }
+            checker.IrStep.KeepResult => { keeps = keeps + 1 }
             checker.IrStep.CheckResult => { results = results + 1 }
             checker.IrStep.Ensures(k) => { self->#count_step(pos, #leave, first + k) }
-            checker.IrStep.LeaveArena => {
-                leaves = leaves + 1
-                if i != path.len() - 1 { self->#fail_ir(pos, "a step after the arena is left") }
-            }
+            checker.IrStep.LeaveArena => { leaves = leaves + 1 }
             _ => { self->#fail_ir(pos, "a step for the arguments after the body") }
         }
     }
@@ -345,28 +341,61 @@ fn Emitter.#need_paths(pos: diag.Pos) {
     }
     if self->has_err { return }
 
-    self->#need_steps(pos, "copies of the result", keeps, sig.has_return && enters > 0)
-    self->#need_steps(pos, "ends of the arena", leaves, enters > 0)
-    self->#need_steps(pos, "ends of the arena for 'none'", none_leaves, sig.can_be_none && enters > 0)
+    self->#need_steps(pos, "copies of the result", keeps, sig.has_return && f.is_arena)
+    self->#need_steps(pos, "starts of the arena", enters, f.is_arena)
+    self->#need_steps(pos, "ends of the arena", leaves, f.is_arena)
+    self->#need_steps(pos, "ends of the arena for 'none'", none_leaves, sig.can_be_none && f.is_arena)
     self->#need_steps(pos, "checks of the result", results, !sig.return_check.is_none())
     for i, c in sig.pure_checks { self->#need_steps(pos, "checks of parameter #{i}", args[sig.effect_params.len() + i], !c.is_none()) }
     for i, cl in f.contracts.clauses {
         self->#need_steps(cl.pos, "checks before the body", args[first + i], !cl.is_ensures)
         self->#need_steps(cl.pos, "checks after the body", leave[first + i], cl.is_ensures)
     }
+    self->#need_order(pos, f.paths->call, args.len())
+    self->#need_order(pos, f.paths->enter, args.len())
+    self->#need_order(pos, path, args.len())
 }
 
-// Counts steps from before the body. Returns how many of them enter an arena.
-fn Emitter.#count_args(pos: diag.Pos, #counts: mut i64[], steps: checker.IrStep[], first: i64) -> i64 {
+// The steps come in the order of IrStep, and those of one kind in the order of what they
+// check. 'limit' is more than any index in a step.
+fn Emitter.#need_order(pos: diag.Pos, steps: checker.IrStep[], limit: i64) {
+    let mut last: i64 = -1
+    for s in steps {
+        let mut at: i64 = 0
+        match s {
+            checker.IrStep.CheckParam(id) => { at = id.index }
+            checker.IrStep.Requires(i) => { at = limit + i }
+            checker.IrStep.EnterArena => { at = limit * 2 }
+            checker.IrStep.KeepResult => { at = limit * 2 + 1 }
+            checker.IrStep.CheckResult => { at = limit * 2 + 2 }
+            checker.IrStep.Ensures(i) => { at = limit * 2 + 3 + i }
+            checker.IrStep.LeaveArena => { at = limit * 3 + 3 }
+        }
+        if at <= last { self->#fail_ir(pos, "steps out of order") }
+        last = at
+    }
+}
+
+// Counts steps from before the body. 'is_here' tells that the arguments are checked in
+// this path. Returns how many steps enter an arena.
+fn Emitter.#count_args(pos: diag.Pos, #counts: mut i64[], steps: checker.IrStep[], first: i64, is_here: bool) -> i64 {
     let mut enters: i64 = 0
+    let mut checks: i64 = 0
     for s in steps {
         match s {
-            checker.IrStep.CheckParam(id) => { self->#count_step(pos, #counts, id.index) }
-            checker.IrStep.Requires(i) => { self->#count_step(pos, #counts, first + i) }
+            checker.IrStep.CheckParam(id) => {
+                checks = checks + 1
+                self->#count_step(pos, #counts, id.index)
+            }
+            checker.IrStep.Requires(i) => {
+                checks = checks + 1
+                self->#count_step(pos, #counts, first + i)
+            }
             checker.IrStep.EnterArena => { enters = enters + 1 }
             _ => { self->#fail_ir(pos, "a step for leaving the function before its body") }
         }
     }
+    if checks > 0 && !is_here { self->#fail_ir(pos, "the arguments are checked on the wrong side of the call") }
     return enters
 }
 

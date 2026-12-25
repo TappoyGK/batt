@@ -36,6 +36,9 @@ struct Frame {
     sig: checker.ResolvedSig,
     paths: checker.IrPaths*,
     contracts: Contracts,
+    // What the paths must agree with (#need_paths)
+    checks_args: bool, // itself: an entry function or an anonymous function
+    is_arena: bool,
 }
 
 // The contracts, from the declaration that has them
@@ -1476,7 +1479,7 @@ fn func_frame(prog: checker.CheckedProgram, fi: checker.FuncInfo) -> Frame {
         let e: checker.EntryInfo = prog.entries[fi.entry_idx]
         contracts = Contracts { decl: e.decl.sig, clauses: e.decl.contracts, conds: e.conds, label: fi.name }
     }
-    return Frame { decl: fi.decl.sig, sig: fi.sig, paths: fi.paths, contracts: contracts }
+    return Frame { decl: fi.decl.sig, sig: fi.sig, paths: fi.paths, contracts: contracts, checks_args: fi.is_entry, is_arena: fi.decl.is_arena }
 }
 
 // Before any function is written
@@ -1496,15 +1499,15 @@ fn no_frame() -> Frame {
     }
     let steps: checker.IrStep[] = new []
     let paths: checker.IrPaths* = new checker.IrPaths { call: steps, enter: steps, value: steps, no_value: steps, end: steps }
-    return Frame { decl: decl, sig: sig, paths: paths, contracts: Contracts { decl: decl, clauses: new [], conds: new [], label: "" } }
+    return Frame { decl: decl, sig: sig, paths: paths, contracts: Contracts { decl: decl, clauses: new [], conds: new [], label: "" }, checks_args: false, is_arena: false }
 }
 
 fn op_frame(op: checker.OpInfo, label: text) -> Frame {
-    return Frame { decl: op.decl.sig, sig: op.sig, paths: op.paths, contracts: Contracts { decl: op.decl.sig, clauses: op.decl.contracts, conds: op.conds, label: label } }
+    return Frame { decl: op.decl.sig, sig: op.sig, paths: op.paths, contracts: Contracts { decl: op.decl.sig, clauses: op.decl.contracts, conds: op.conds, label: label }, checks_args: false, is_arena: false }
 }
 
 fn anon_frame(f: checker.IrAnonFn) -> Frame {
-    return Frame { decl: f.decl.sig, sig: f.sig, paths: f.paths, contracts: Contracts { decl: f.decl.sig, clauses: new [], conds: new [], label: "" } }
+    return Frame { decl: f.decl.sig, sig: f.sig, paths: f.paths, contracts: Contracts { decl: f.decl.sig, clauses: new [], conds: new [], label: "" }, checks_args: true, is_arena: f.decl.is_arena }
 }
 
 fn has_checked_field(nt: checker.NamedType) -> bool {
