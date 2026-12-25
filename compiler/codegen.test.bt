@@ -1401,6 +1401,104 @@ test "codegen: each id of a declaration, changed to each other one, is an error"
     assert s.missed.is_empty(), "of #{s.count}:\n#{s.missed}"
 }
 
+test "codegen: each id of an effect, an entry or a test, changed to each other one, is an error" {
+    let disk_src: text = "effect Disk\nstruct Size { bytes: i64 }\nfn Disk~>size(path: text) -> i64\nfn Disk~>read(path: text) -> i64\n"
+    let tape_src: text = "effect Tape\neffect Disk\nfn Disk~>size(path: text) -> i64\nfn Tape~>size(path: text) -> i64\n"
+    let parser.ParseEffectResult.Ok(disk) = parser.parse_effect("disk.effect.bt", disk_src) else {
+        assert false, "'disk' cannot be parsed"
+        return
+    }
+    let parser.ParseEffectResult.Ok(tape) = parser.parse_effect("tape.effect.bt", tape_src) else {
+        assert false, "'tape' cannot be parsed"
+        return
+    }
+    let pf: ast.PlatformFile = ast.PlatformFile { filename: "p.platform.bt", uses: new [], entries: new [] }
+    let effects: loader.LoadedEffect[] = new [loader.LoadedEffect { pkg_name: "disk", alias: "d", file: disk }, loader.LoadedEffect { pkg_name: "tape", alias: "t", file: tape }]
+    let checker.CheckResult.Ok(prog) = checker.check_platform(pf, effects) else {
+        assert false, "the effects are wrong"
+        return
+    }
+    let NamedResult.Ok(_) = with_c_names(prog) else {
+        assert false, "a bad id"
+        return
+    }
+    let mut s: Sweep = Sweep { count: 0, missed: "" }
+    for e, eff in prog.effects {
+        for at, old in eff.ops {
+            for i in -1..<prog.types.len() {
+                for op in -1..<3 {
+                    let id: checker.EffectOpId = checker.EffectOpId { owner: checker.TypeId { index: i }, op: op }
+                    if id.owner.eq(old.owner) && op == old.op { continue }
+                    let ops: mut checker.EffectOpId[] = new [; eff.ops.len()]
+                    for x in eff.ops { ops.#push(x) }
+                    ops[at] = id
+                    let mut b: checker.EffectInfo = eff
+                    b.ops = ops
+                    s.#try("operation #{at} of #{eff.alias}: #{i}, #{op}", with_effect(prog, e, b))
+                }
+            }
+        }
+        for i in -1..<prog.types.len() {
+            for at, old in eff.type_ids {
+                let mut b: checker.EffectInfo = eff
+                b.type_ids = swapped_type(eff.type_ids, at, checker.TypeId { index: i })
+                if i != old.index { s.#try("type #{at} of #{eff.alias}: #{i}", with_effect(prog, e, b)) }
+            }
+        }
+    }
+    let mut first: checker.EffectInfo = prog.effects[0]
+    let mut second: checker.EffectInfo = prog.effects[1]
+    first.type_ids = prog.effects[1].type_ids
+    second.type_ids = prog.effects[0].type_ids
+    s.#try("the types of both effects", with_effect(with_effect(prog, 0, first), 1, second))
+    for i in -1..<prog.types.len() {
+        for at, old in prog.platform_type_ids {
+            let mut p: checker.CheckedProgram = prog
+            p.platform_type_ids = swapped_type(prog.platform_type_ids, at, checker.TypeId { index: i })
+            if i != old.index { s.#try("platform type #{at}: #{i}", p) }
+        }
+    }
+
+    let m = mod_src("m", "fn free() -> i64\n", "impl fn free() -> i64 { return 1 }\n")
+    let k = mod_src("k", "fn free() -> i64\n", "impl fn free() -> i64 { return 1 }\n")
+    let app = check_app("use m\nuse k\nfn first() -> i64 { return m.free() + k.free() }\n", new [m, k]) else { return }
+    for fi in app.funcs.list {
+        let mut t: checker.TestInfo = checker.TestInfo { id: 0, func_id: fi.id, module_idx: fi.module_id, kind: ast.TestKind.Test, name: "t", expect_msg: "", file: "a.test.bt", line: 7, cname: fi.cname }
+        let mut p: checker.CheckedProgram = app
+        p.tests = new [t]
+        let NamedResult.Ok(_) = with_c_names(p) else {
+            assert false, "a bad id for '#{fi.name}'"
+            return
+        }
+        for i in -1..<app.funcs.len() + 1 {
+            t.func_id = checker.FuncId { index: i }
+            p.tests = new [t]
+            if i != fi.id.index { s.#try("function of the test of #{fi.cname}: #{i}", p) }
+        }
+        t.func_id = fi.id
+        for i in -1..<3 {
+            t.module_idx = checker.ModuleId { index: i }
+            p.tests = new [t]
+            if i != fi.module_id.index { s.#try("module of the test of #{fi.cname}: #{i}", p) }
+        }
+        for i in -1..<2 {
+            let mut f: checker.FuncInfo = fi
+            f.entry_idx = i
+            if fi.is_entry && i != fi.entry_idx { s.#try("entry of #{fi.name}: #{i}", with_func(app, fi.id, f)) }
+        }
+    }
+    assert s.missed.is_empty(), "of #{s.count}:\n#{s.missed}"
+}
+
+fn with_effect(prog: checker.CheckedProgram, at: i64, eff: checker.EffectInfo) -> checker.CheckedProgram {
+    let effects: mut checker.EffectInfo[] = new [; prog.effects.len()]
+    for e in prog.effects { effects.#push(e) }
+    effects[at] = eff
+    let mut p: checker.CheckedProgram = prog
+    p.effects = effects
+    return p
+}
+
 test "codegen: the headers of effects and platforms are written from the checked types" {
     // The platform calls the effect 'disk' by another name than the package has.
     let src: text = "effect Disk\nstruct Size { bytes: i64 }\nfn Disk~>size(path: text, _: i64) -> Size\nfn Disk~>read(path: text) -> u8[] or none\n"

@@ -201,15 +201,30 @@ fn Verifier.#check_effect(eff: checker.EffectInfo) {
     let pos: diag.Pos = diag.make_pos(eff.eff_ast.file.filename, 0, 0)
     let what: text = "effect '#{eff.pkg_name}'"
     self->#need_types(pos, what, eff.type_ids, checker.no_module())
+    if self->has_err { return }
+    for id in eff.type_ids {
+        if !self->prog.types.at(id)->module_name.eq(eff.alias) { self->#fail(self->prog.type_pos[id.index], "type '#{self->prog.types.at(id)->name}' is not of #{what}") }
+    }
     let mut n: i64 = 0
-    for d in eff.eff_ast.file.decls {
-        if let ast.EffectItem.Operation(_) = d { n = n + 1 }
+    for item in eff.eff_ast.file.decls {
+        if let ast.EffectItem.Operation(d) = item {
+            if n < eff.ops.len() { self->#need_operation(eff, d, eff.ops[n]) }
+            n = n + 1
+        }
     }
     if eff.ops.len() != n { self->#fail(pos, "#{eff.ops.len()} ids for the #{n} operations of #{what}") }
-    for o in eff.ops {
-        self->#need(pos, "the type of an operation of #{what}", o.owner.index, self->prog.types.len())
-        if self->has_err { return }
-        self->#need(pos, "an operation of #{what}", o.op, self->prog.types.at(o.owner)->ops.len())
+}
+
+// 'id' is that of the operation declared by 'd'.
+fn Verifier.#need_operation(eff: checker.EffectInfo, d: ast.OperationDecl, id: checker.EffectOpId) {
+    let what: text = "operation '#{d.type_name}~>#{d.name}'"
+    self->#need(d.pos, "the type of #{what}", id.owner.index, self->prog.types.len())
+    if self->has_err { return }
+    let nt: checker.NamedType* = self->prog.types.at(id.owner)
+    self->#need(d.pos, what, id.op, nt->ops.len())
+    if self->has_err { return }
+    if !nt->module_name.eq(eff.alias) || !nt->name.eq(d.type_name) || !nt->ops[id.op].name.eq(d.name) {
+        self->#fail(d.pos, "#{what} is another one, '#{nt->name}~>#{nt->ops[id.op].name}' of '#{nt->module_name}'")
     }
 }
 
@@ -283,6 +298,8 @@ fn find_bad_id(prog: checker.CheckedProgram) -> diag.Diag or none {
         if v.has_err { return v.err }
         if !prog.funcs.at(t.func_id)->cname.eq(t.cname) { v.#fail(pos, "the function of test '#{t.name}' is '#{prog.funcs.at(t.func_id)->name}'") }
         if !t.module_idx.is_none() { v.#need(pos, "the module of test '#{t.name}'", t.module_idx.index, prog.modules.len()) }
+        if v.has_err { return v.err }
+        if !prog.funcs.at(t.func_id)->module_id.eq(t.module_idx) { v.#fail(pos, "test '#{t.name}' is not of the module of its function") }
     }
     if v.has_err { return v.err }
     v.#check_lists()
