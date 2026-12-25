@@ -9,6 +9,7 @@
 #include "mod_batt_lang__token.h"
 #include "mod_util__chunk_chain__T_batt_lang__checker_ExprId.h"
 #include "mod_util__text_hash_map__V_i64.h"
+#include "mod_batt_lang__loader.h"
 
 typedef struct batt_m_codegen_ScopeVar batt_m_codegen_ScopeVar;
 typedef struct batt_m_codegen_InspectHelper batt_m_codegen_InspectHelper;
@@ -503,6 +504,9 @@ static void batt_m_codegen_Verifier_need_method(batt_arena *arena, batt_m_codege
 static void batt_m_codegen_Verifier_check_type(batt_arena *arena, batt_m_codegen_Verifier *self, int64_t i);
 static void batt_m_codegen_Verifier_check_bases(batt_arena *arena, batt_m_codegen_Verifier *self, int64_t i);
 static void batt_m_codegen_Verifier_check_func(batt_arena *arena, batt_m_codegen_Verifier *self, int64_t i);
+static bool batt_m_codegen_fn_is_in_header(batt_arena *arena, batt_m_batt_lang__ast_HeaderFile h, batt_text name);
+static bool batt_m_codegen_Verifier_is_loaded_home(batt_arena *arena, const batt_m_codegen_Verifier *self, const batt_m_batt_lang__checker_ModuleInfo *m);
+static bool batt_m_codegen_Verifier_can_be_in_header(batt_arena *arena, const batt_m_codegen_Verifier *self, const batt_m_batt_lang__checker_ModuleInfo *m);
 static void batt_m_codegen_Verifier_check_module(batt_arena *arena, batt_m_codegen_Verifier *self, int64_t i);
 static void batt_m_codegen_Verifier_check_effect(batt_arena *arena, batt_m_codegen_Verifier *self, batt_m_batt_lang__checker_EffectInfo eff);
 static bool batt_m_codegen_Verifier_is_listed(batt_arena *arena, const batt_m_codegen_Verifier *self, batt_m_batt_lang__checker_ModuleId id);
@@ -928,6 +932,17 @@ static inline void _batt_call_fn_batt_m_codegen_Verifier_check_func(batt_arena *
 static inline void _batt_call_fn_batt_m_codegen_Verifier_check_func(batt_arena *arena, batt_m_codegen_Verifier *self, int64_t i, const char *_batt_file, int _batt_line) {
     _BATT_CONTRACT_AT(((i >= INT64_C(0)) && (i < batt_m_batt_lang__checker_Funcs_len(arena, &(&self->prog)->funcs))), "requires failed: check_func", _batt_file, _batt_line);
     batt_m_codegen_Verifier_check_func(arena, self, i);
+}
+#endif
+
+#ifdef BATT_NO_CONTRACTS
+static inline bool _batt_call_fn_batt_m_codegen_Verifier_is_loaded_home(batt_arena *arena, const batt_m_codegen_Verifier *self, const batt_m_batt_lang__checker_ModuleInfo *m, const char *, int) {
+    return batt_m_codegen_Verifier_is_loaded_home(arena, self, m);
+}
+#else
+static inline bool _batt_call_fn_batt_m_codegen_Verifier_is_loaded_home(batt_arena *arena, const batt_m_codegen_Verifier *self, const batt_m_batt_lang__checker_ModuleInfo *m, const char *_batt_file, int _batt_line) {
+    _BATT_CONTRACT_AT((batt_m_batt_lang__checker_ModuleId_is_none(arena, &m->home) || batt_m_batt_lang__checker_Modules_has(arena, &(&self->prog)->modules, m->home)), "requires failed: is_loaded_home", _batt_file, _batt_line);
+    return batt_m_codegen_Verifier_is_loaded_home(arena, self, m);
 }
 #endif
 
@@ -9107,7 +9122,9 @@ static void batt_m_codegen_Verifier_check_type(batt_arena *arena, batt_m_codegen
         batt_slice_m_batt_lang__checker_OpInfo _batt_it_2 = nt->ops;
         for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2->len; _batt_i_2++) {
             batt_m_batt_lang__checker_OpInfo op = _batt_it_2->ptr[_batt_i_2];
-            batt_m_codegen_Verifier_need(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("the owner of '"), op.name, BATT_TEXT("' of "), what }, 4), op.owner_id.index, batt_m_batt_lang__checker_Types_len(arena, &(&self->prog)->types));
+            if (!batt_m_batt_lang__checker_TypeId_eq(arena, &op.owner_id, nt->id)) {
+                batt_m_codegen_Verifier_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("the owner of '"), op.name, BATT_TEXT("' of "), what, BATT_TEXT(" is number "), batt_i64_to_text(arena, op.owner_id.index), BATT_TEXT(", want "), batt_i64_to_text(arena, i) }, 8));
+            }
             if (op.has_decl) {
                 batt_m_codegen_Verifier_need_params(arena, self, op.decl.pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("'"), op.name, BATT_TEXT("' of "), what }, 4), op.decl.sig, op.sig);
             } else {
@@ -9147,6 +9164,9 @@ static void batt_m_codegen_Verifier_check_func(batt_arena *arena, batt_m_codegen
     if (!batt_m_batt_lang__checker_TypeId_is_none(arena, &fi->recv_type_id)) {
         batt_m_codegen_Verifier_need(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("the receiver of "), what }, 2), (&fi->recv_type_id)->index, batt_m_batt_lang__checker_Types_len(arena, &(&self->prog)->types));
     }
+    if (batt_m_batt_lang__checker_TypeId_is_none(arena, &fi->recv_type_id) != batt_text_is_empty(*(&(&fi->decl)->recv_type))) {
+        batt_m_codegen_Verifier_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ what, BATT_TEXT(" is declared on '"), (&fi->decl)->recv_type, BATT_TEXT("', but its receiver is number "), batt_i64_to_text(arena, (&fi->recv_type_id)->index) }, 5));
+    }
     if (fi->is_entry) {
         batt_m_codegen_Verifier_need(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("the entry of "), what }, 2), fi->entry_idx, (int64_t)(*(&(&self->prog)->entries))->len);
         if (self->has_err) {
@@ -9158,6 +9178,89 @@ static void batt_m_codegen_Verifier_check_func(batt_arena *arena, batt_m_codegen
         }
     }
     batt_m_codegen_Verifier_need_params(arena, self, pos, what, (&fi->decl)->sig, fi->sig);
+}
+
+static bool batt_m_codegen_fn_is_in_header(batt_arena *, batt_m_batt_lang__ast_HeaderFile h, batt_text name) {
+    {
+        batt_slice_m_batt_lang__ast_RefinedTypeDecl _batt_it_0 = h.types;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_m_batt_lang__ast_RefinedTypeDecl d = _batt_it_0->ptr[_batt_i_0];
+            if (batt_text_eq(d.name, name)) {
+                return true;
+            }
+        }
+    }
+    {
+        batt_slice_m_batt_lang__ast_FnShapeDecl _batt_it_1 = h.fn_shapes;
+        for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+            batt_m_batt_lang__ast_FnShapeDecl d = _batt_it_1->ptr[_batt_i_1];
+            if (batt_text_eq(d.name, name)) {
+                return true;
+            }
+        }
+    }
+    {
+        batt_slice_m_batt_lang__ast_StructDecl _batt_it_2 = h.structs;
+        for (size_t _batt_i_2 = 0; _batt_i_2 < _batt_it_2->len; _batt_i_2++) {
+            batt_m_batt_lang__ast_StructDecl d = _batt_it_2->ptr[_batt_i_2];
+            if (batt_text_eq(d.name, name)) {
+                return true;
+            }
+        }
+    }
+    {
+        batt_slice_m_batt_lang__ast_EnumDecl _batt_it_3 = h.enums;
+        for (size_t _batt_i_3 = 0; _batt_i_3 < _batt_it_3->len; _batt_i_3++) {
+            batt_m_batt_lang__ast_EnumDecl d = _batt_it_3->ptr[_batt_i_3];
+            if (batt_text_eq(d.name, name)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool batt_m_codegen_Verifier_is_loaded_home(batt_arena *arena, const batt_m_codegen_Verifier *self, const batt_m_batt_lang__checker_ModuleInfo *m) {
+    {
+        const batt_m_batt_lang__loader_Home *_batt_m_0 = &(&m->mod_ast)->home;
+        switch (_batt_m_0->tag) {
+        case batt_m_batt_lang__loader_Home_tag_Own: {
+            return batt_m_batt_lang__checker_ModuleInfo_has_files(arena, m);
+        }
+        case batt_m_batt_lang__loader_Home_tag_Main: {
+            return batt_m_batt_lang__checker_ModuleId_is_none(arena, &m->home);
+        }
+        case batt_m_batt_lang__loader_Home_tag_Module: {
+            batt_text name = _batt_m_0->data.Module;
+            return ((!batt_m_batt_lang__checker_ModuleId_is_none(arena, &m->home) && !batt_m_batt_lang__checker_ModuleInfo_has_files(arena, m)) && batt_text_eq(*(&_batt_call_fn_batt_m_batt_lang__checker_Modules_at(arena, &(&self->prog)->modules, m->home, __FILE__, __LINE__)->name), name));
+        }
+        }
+    }
+}
+
+static bool batt_m_codegen_Verifier_can_be_in_header(batt_arena *arena, const batt_m_codegen_Verifier *self, const batt_m_batt_lang__checker_ModuleInfo *m) {
+    if (batt_m_batt_lang__checker_ModuleId_is_none(arena, &m->home)) {
+        return false;
+    }
+    if (batt_m_batt_lang__checker_ModuleInfo_has_files(arena, m)) {
+        return true;
+    }
+    {
+        batt_slice_m_batt_lang__loader_TypeParamBind _batt_it_0 = (&m->mod_ast)->type_binds;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_m_batt_lang__loader_TypeParamBind b = _batt_it_0->ptr[_batt_i_0];
+            {
+                batt_slice_m_batt_lang__checker_ModuleInfo _batt_it_1 = (&(&self->prog)->modules)->list;
+                for (size_t _batt_i_1 = 0; _batt_i_1 < _batt_it_1->len; _batt_i_1++) {
+                    batt_m_batt_lang__checker_ModuleInfo t = _batt_it_1->ptr[_batt_i_1];
+                    if (batt_text_eq(t.name, b.target_mod) && (!t.in_header || !batt_m_codegen_fn_is_in_header(arena, t.mod_ast.header, b.target_type.name))) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    return true;
 }
 
 static void batt_m_codegen_Verifier_check_module(batt_arena *arena, batt_m_codegen_Verifier *self, int64_t i) {
@@ -9172,9 +9275,12 @@ static void batt_m_codegen_Verifier_check_module(batt_arena *arena, batt_m_codeg
         if (self->has_err) {
             return;
         }
-        if (!batt_m_batt_lang__checker_ModuleInfo_has_files(arena, _batt_call_fn_batt_m_batt_lang__checker_Modules_at(arena, &(&self->prog)->modules, m->home, __FILE__, __LINE__))) {
-            batt_m_codegen_Verifier_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("the home of "), what, BATT_TEXT(" has no files") }, 3));
-        }
+    }
+    if (!_batt_call_fn_batt_m_codegen_Verifier_is_loaded_home(arena, self, m, __FILE__, __LINE__)) {
+        batt_m_codegen_Verifier_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ what, BATT_TEXT(" is written to another file than it was loaded for") }, 2));
+    }
+    if (m->in_header != batt_m_codegen_Verifier_can_be_in_header(arena, self, m)) {
+        batt_m_codegen_Verifier_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ BATT_TEXT("whether "), what, BATT_TEXT(" is in a header is "), batt_bool_to_text(m->in_header), BATT_TEXT(", want "), batt_bool_to_text(!m->in_header) }, 6));
     }
     batt_m_codegen_Verifier_need_modules(arena, self, pos, what, m->uses);
     batt_m_codegen_Verifier_need_modules(arena, self, pos, what, m->file_uses);
@@ -9182,6 +9288,19 @@ static void batt_m_codegen_Verifier_check_module(batt_arena *arena, batt_m_codeg
     batt_m_codegen_Verifier_need_types(arena, self, pos, what, m->pub_type_ids, m->id);
     batt_m_batt_lang__ast_HeaderFile h = (&m->mod_ast)->header;
     int64_t n = batt_add_i64(batt_add_i64(batt_add_i64((int64_t)h.types->len, (int64_t)h.fn_shapes->len), (int64_t)h.structs->len), (int64_t)h.enums->len);
+    {
+        batt_slice_m_batt_lang__checker_TypeId _batt_it_0 = m->pub_type_ids;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0->len; _batt_i_0++) {
+            batt_m_batt_lang__checker_TypeId id = _batt_it_0->ptr[_batt_i_0];
+            if (self->has_err) {
+                return;
+            }
+            const batt_m_batt_lang__checker_NamedType *nt = _batt_call_fn_batt_m_batt_lang__checker_Types_at(arena, &(&self->prog)->types, id, __FILE__, __LINE__);
+            if (!batt_m_codegen_fn_is_in_header(arena, h, nt->name)) {
+                batt_m_codegen_Verifier_fail(arena, self, _batt_slice_get_m_util__diag_Pos((&self->prog)->type_pos, id.index, __FILE__, __LINE__), batt_text_join(arena, (const batt_text[]){ BATT_TEXT("type '"), nt->name, BATT_TEXT("' is public, but not in the header of "), what }, 4));
+            }
+        }
+    }
     if ((int64_t)(*(&m->pub_type_ids))->len != n) {
         batt_m_codegen_Verifier_fail(arena, self, pos, batt_text_join(arena, (const batt_text[]){ batt_i64_to_text(arena, (int64_t)(*(&m->pub_type_ids))->len), BATT_TEXT(" public types for the "), batt_i64_to_text(arena, n), BATT_TEXT(" in the header of "), what }, 5));
     }

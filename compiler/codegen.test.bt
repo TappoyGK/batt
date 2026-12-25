@@ -1050,7 +1050,10 @@ fn with_func(prog: checker.CheckedProgram, id: checker.FuncId, fi: checker.FuncI
 
 fn with_module(prog: checker.CheckedProgram, m: checker.ModuleInfo) -> checker.CheckedProgram {
     let mut p: checker.CheckedProgram = prog
-    p.modules = checker.Modules { list: new [m] }
+    let mods: mut checker.ModuleInfo[] = new [; prog.modules.len()]
+    for old in prog.modules.list { mods.#push(old) }
+    mods[m.id.index] = m
+    p.modules = checker.Modules { list: mods }
     return p
 }
 
@@ -1257,6 +1260,145 @@ test "codegen: a type or function that is not in one list is an error with a pla
         let got: text = main_c(b.prog)
         assert got.starts_with("error: ") && got.contains(b.want), "want '#{b.want}', got '#{got}'"
     }
+}
+
+test "codegen: the file that an instance is written to, changed to each other one, is an error" {
+    let g = mod_src("g", "param unmut T\nstruct Cell { v: T }\nfn cell(v: T) -> Cell\n", "impl fn cell(v: T) -> Cell { return Cell { v: v } }\n")
+    let m = mod_src("m", "struct Box { n: i64 }\nfn free() -> i64\n", "use g(T = Priv) as priv_g\nstruct Priv { n: i64 }\nimpl fn free() -> i64 { return priv_g.cell(Priv { n: 1 }).v.n }\n")
+    let main: text = "use m\nuse g(T = Pair) as own_g\nuse g(T = m.Box) as box_g\nuse g(T = i64) as int_g\nstruct Pair { a: i64 }\nfn first(b: m.Box) -> i64 { return own_g.cell(Pair { a: 1 }).v.a + box_g.cell(b).v.n + int_g.cell(m.free()).v }\n"
+    let prog = check_app(main, new [g, m]) else { return }
+    assert !main_c(prog).starts_with("error"), main_c(prog)
+    let mut s: Sweep = Sweep { count: 0, missed: "" }
+    let mut hidden: i64 = 0
+    for old in prog.modules.list {
+        for i in -1..<prog.modules.len() + 1 {
+            let mut b: checker.ModuleInfo = old
+            b.home = checker.ModuleId { index: i }
+            if i != old.home.index { s.#try("home of #{old.name}: #{i}", with_module(prog, b)) }
+        }
+        let mut b: checker.ModuleInfo = old
+        b.in_header = !old.in_header
+        s.#try("#{old.name} in a header", with_module(prog, b))
+        if !old.in_header { hidden = hidden + 1 }
+    }
+    assert s.missed.is_empty(), "of #{s.count}:\n#{s.missed}"
+    assert prog.modules.len() == 5 && hidden == 2, "#{prog.modules.len()} modules, #{hidden} not in a header"
+}
+
+fn swapped_type(ids: checker.TypeId[], at: i64, id: checker.TypeId) -> checker.TypeId[] {
+    let out: mut checker.TypeId[] = new [; ids.len()]
+    for x in ids { out.#push(x) }
+    out[at] = id
+    return out
+}
+
+fn swapped_func(ids: checker.FuncId[], at: i64, id: checker.FuncId) -> checker.FuncId[] {
+    let out: mut checker.FuncId[] = new [; ids.len()]
+    for x in ids { out.#push(x) }
+    out[at] = id
+    return out
+}
+
+struct Sweep {
+    count: i64,
+    missed: text,
+}
+
+fn Sweep.#try(what: text, prog: checker.CheckedProgram) {
+    self->count = self->count + 1
+    if let NamedResult.Ok(_) = with_c_names(prog) { self->missed = "#{self->missed}#{what}\n" }
+}
+
+test "codegen: each id of a declaration, changed to each other one, is an error" {
+    let m = mod_src("m", "struct Box { n: i64 }\nfn free(n: i64) -> i64\nfn Box.get() -> i64\n", "struct Priv { n: i64 }\nfn own(p: Priv) -> i64 { return p.n }\nimpl fn free(n: i64) -> i64 { return own(Priv { n: n }) }\nimpl fn Box.get() -> i64 { return self->n }\n")
+    let main: text = "use m\nstruct Pair { a: i64 }\nstruct Twin { a: i64 }\nfn Pair.get() -> i64 { return self->a }\nfn show(p: Pair) -> i64 { return p.get() }\nfn free(b: m.Box) -> i64 { return m.free(b.n) + b.get() }\n"
+    let prog = check_app(main, new [m]) else { return }
+    assert !main_c(prog).starts_with("error"), main_c(prog)
+    let mut s: Sweep = Sweep { count: 0, missed: "" }
+    let home: checker.ModuleInfo = prog.modules.list[0]
+    for fi in prog.funcs.list {
+        for i in -1..<prog.types.len() {
+            let mut f: checker.FuncInfo = fi
+            f.recv_type_id = checker.TypeId { index: i }
+            if i != fi.recv_type_id.index { s.#try("receiver of #{fi.name}: #{i}", with_func(prog, fi.id, f)) }
+        }
+        for i in -1..<2 {
+            let mut f: checker.FuncInfo = fi
+            f.module_id = checker.ModuleId { index: i }
+            if i != fi.module_id.index { s.#try("module of #{fi.name}: #{i}", with_func(prog, fi.id, f)) }
+        }
+    }
+    for nt in prog.types.list {
+        if nt.id.index <= checker.text_id().index { continue }
+        for i in -1..<2 {
+            let mut t: checker.NamedType = nt
+            t.module_id = checker.ModuleId { index: i }
+            if i != nt.module_id.index { s.#try("module of #{nt.name}: #{i}", with_type(prog, nt.id, t)) }
+        }
+        for o, op in nt.ops {
+            for i in -1..<prog.funcs.len() {
+                let ops: mut checker.OpInfo[] = new [; nt.ops.len()]
+                for x in nt.ops { ops.#push(x) }
+                ops[o].func_id = checker.FuncId { index: i }
+                let mut t: checker.NamedType = nt
+                t.ops = ops
+                if i != op.func_id.index { s.#try("function of #{nt.name}.#{op.name}: #{i}", with_type(prog, nt.id, t)) }
+            }
+            for i in -1..<prog.types.len() {
+                let ops: mut checker.OpInfo[] = new [; nt.ops.len()]
+                for x in nt.ops { ops.#push(x) }
+                ops[o].owner_id = checker.TypeId { index: i }
+                let mut t: checker.NamedType = nt
+                t.ops = ops
+                if i != op.owner_id.index { s.#try("owner of #{nt.name}.#{op.name}: #{i}", with_type(prog, nt.id, t)) }
+            }
+        }
+    }
+    for i in -1..<prog.types.len() {
+        let id: checker.TypeId = checker.TypeId { index: i }
+        for at, old in prog.main_type_ids {
+            let mut p: checker.CheckedProgram = prog
+            p.main_type_ids = swapped_type(prog.main_type_ids, at, id)
+            if !id.eq(old) { s.#try("main type #{at}: #{i}", p) }
+        }
+        for at, old in home.all_type_ids {
+            let mut b: checker.ModuleInfo = home
+            b.all_type_ids = swapped_type(home.all_type_ids, at, id)
+            if !id.eq(old) { s.#try("type #{at} of m: #{i}", with_module(prog, b)) }
+        }
+        for at, old in home.pub_type_ids {
+            let mut b: checker.ModuleInfo = home
+            b.pub_type_ids = swapped_type(home.pub_type_ids, at, id)
+            if !id.eq(old) { s.#try("public type #{at} of m: #{i}", with_module(prog, b)) }
+        }
+    }
+    for i in -1..<prog.funcs.len() {
+        let id: checker.FuncId = checker.FuncId { index: i }
+        for at, old in prog.main_func_ids {
+            let mut p: checker.CheckedProgram = prog
+            p.main_func_ids = swapped_func(prog.main_func_ids, at, id)
+            if !id.eq(old) { s.#try("main function #{at}: #{i}", p) }
+        }
+        for at, old in home.all_func_ids {
+            let mut b: checker.ModuleInfo = home
+            b.all_func_ids = swapped_func(home.all_func_ids, at, id)
+            if !id.eq(old) { s.#try("function #{at} of m: #{i}", with_module(prog, b)) }
+        }
+        for at, old in home.pub_func_ids {
+            let mut b: checker.ModuleInfo = home
+            b.pub_func_ids = swapped_func(home.pub_func_ids, at, id)
+            if !id.eq(old) { s.#try("public function #{at} of m: #{i}", with_module(prog, b)) }
+        }
+    }
+    for i in -1..<2 {
+        let mut b: checker.ModuleInfo = home
+        b.home = checker.ModuleId { index: i }
+        if i != home.home.index { s.#try("home of m: #{i}", with_module(prog, b)) }
+    }
+    let mut b: checker.ModuleInfo = home
+    b.in_header = false
+    s.#try("m is not in its header", with_module(prog, b))
+    assert s.missed.is_empty(), "of #{s.count}:\n#{s.missed}"
 }
 
 test "codegen: the headers of effects and platforms are written from the checked types" {

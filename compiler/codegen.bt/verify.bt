@@ -1,5 +1,6 @@
 use batt_lang.ast
 use batt_lang.checker
+use batt_lang.loader
 use util.diag
 
 // What the declarations of a program refer to. All of it is looked at once, before any
@@ -88,7 +89,7 @@ fn Verifier.#check_type(i: i64)
         if v.has_payload { self->#need_type(pos, "the payload of '#{v.name}' of #{what}", v.payload) }
     }
     for op in nt->ops {
-        self->#need(pos, "the owner of '#{op.name}' of #{what}", op.owner_id.index, self->prog.types.len())
+        if !op.owner_id.eq(nt->id) { self->#fail(pos, "the owner of '#{op.name}' of #{what} is number #{op.owner_id.index}, want #{i}") }
         if op.has_decl {
             self->#need_params(op.decl.pos, "'#{op.name}' of #{what}", op.decl.sig, op.sig)
         } else {
@@ -119,6 +120,7 @@ fn Verifier.#check_func(i: i64)
     let what: text = "function '#{fi->name}'"
     if fi->id.index != i { self->#fail(pos, "#{what} is number #{fi->id.index}, want #{i}") }
     if !fi->recv_type_id.is_none() { self->#need(pos, "the receiver of #{what}", fi->recv_type_id.index, self->prog.types.len()) }
+    if fi->recv_type_id.is_none() != fi->decl.recv_type.is_empty() { self->#fail(pos, "#{what} is declared on '#{fi->decl.recv_type}', but its receiver is number #{fi->recv_type_id.index}") }
     if fi->is_entry {
         self->#need(pos, "the entry of #{what}", fi->entry_idx, self->prog.entries.len())
         if self->has_err { return }
@@ -126,6 +128,44 @@ fn Verifier.#check_func(i: i64)
         if !e.name.eq(fi->name) { self->#fail(pos, "the entry of #{what} is '#{e.name}'") }
     }
     self->#need_params(pos, what, fi->decl.sig, fi->sig)
+}
+
+fn is_in_header(h: ast.HeaderFile, name: text) -> bool {
+    for d in h.types {
+        if d.name.eq(name) { return true }
+    }
+    for d in h.fn_shapes {
+        if d.name.eq(name) { return true }
+    }
+    for d in h.structs {
+        if d.name.eq(name) { return true }
+    }
+    for d in h.enums {
+        if d.name.eq(name) { return true }
+    }
+    return false
+}
+
+fn Verifier.is_loaded_home(m: checker.ModuleInfo*) -> bool
+    requires m->home.is_none() || self->prog.modules.has(m->home)
+{
+    match m->mod_ast.home {
+        loader.Home.Own => { return m->has_files() }
+        loader.Home.Main => { return m->home.is_none() }
+        loader.Home.Module(name) => { return !m->home.is_none() && !m->has_files() && self->prog.modules.at(m->home)->name.eq(name) }
+    }
+}
+
+// An instance is in a header if the types that it is made with are.
+fn Verifier.can_be_in_header(m: checker.ModuleInfo*) -> bool {
+    if m->home.is_none() { return false }
+    if m->has_files() { return true }
+    for b in m->mod_ast.type_binds {
+        for t in self->prog.modules.list {
+            if t.name.eq(b.target_mod) && (!t.in_header || !is_in_header(t.mod_ast.header, b.target_type.name)) { return false }
+        }
+    }
+    return true
 }
 
 fn Verifier.#check_module(i: i64)
@@ -138,14 +178,20 @@ fn Verifier.#check_module(i: i64)
     if !m->home.is_none() {
         self->#need(pos, "the home of #{what}", m->home.index, self->prog.modules.len())
         if self->has_err { return }
-        if !self->prog.modules.at(m->home)->has_files() { self->#fail(pos, "the home of #{what} has no files") }
     }
+    if !self->is_loaded_home(m) { self->#fail(pos, "#{what} is written to another file than it was loaded for") }
+    if m->in_header != self->can_be_in_header(m) { self->#fail(pos, "whether #{what} is in a header is #{m->in_header}, want #{!m->in_header}") }
     self->#need_modules(pos, what, m->uses)
     self->#need_modules(pos, what, m->file_uses)
     self->#need_types(pos, what, m->all_type_ids, m->id)
     self->#need_types(pos, what, m->pub_type_ids, m->id)
     let h: ast.HeaderFile = m->mod_ast.header
     let n: i64 = h.types.len() + h.fn_shapes.len() + h.structs.len() + h.enums.len()
+    for id in m->pub_type_ids {
+        if self->has_err { return }
+        let nt: checker.NamedType* = self->prog.types.at(id)
+        if !is_in_header(h, nt->name) { self->#fail(self->prog.type_pos[id.index], "type '#{nt->name}' is public, but not in the header of #{what}") }
+    }
     if m->pub_type_ids.len() != n { self->#fail(pos, "#{m->pub_type_ids.len()} public types for the #{n} in the header of #{what}") }
     self->#need_funcs(pos, what, m->all_func_ids, m->id)
     self->#need_funcs(pos, what, m->pub_func_ids, m->id)
