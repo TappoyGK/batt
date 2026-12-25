@@ -724,6 +724,7 @@ static void batt_m_batt_lang__checker_Checker_check_if_let_stmt(batt_arena *aren
 static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_lvalue_field(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, batt_m_batt_lang__ast_SelectorExpr sel, batt_m_batt_lang__checker_ExprRes base);
 static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check_lvalue_expr(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, const batt_m_batt_lang__ast_Expr *e);
 static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check_lvalue_base(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, const batt_m_batt_lang__ast_Expr *e);
+static void batt_m_batt_lang__checker_Checker_an_propagate(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, const batt_m_batt_lang__ast_Expr *value);
 static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, const batt_m_batt_lang__ast_LetElseStmt *stmt);
 static batt_m_batt_lang__checker_StmtId batt_m_batt_lang__checker_Checker_check_stmt(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, const batt_m_batt_lang__ast_Stmt *stmt);
 static void batt_m_batt_lang__checker_Checker_check_stmt_node(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, const batt_m_batt_lang__ast_Stmt *stmt);
@@ -13510,6 +13511,13 @@ static batt_m_batt_lang__checker_ExprRes batt_m_batt_lang__checker_Checker_check
     }
 }
 
+static void batt_m_batt_lang__checker_Checker_an_propagate(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, const batt_m_batt_lang__ast_Expr *value) {
+    if (!self->an_on) {
+        return;
+    }
+    batt_m_batt_lang__checker_Checker_an_return(arena, self, batt_m_batt_lang__checker_Checker_an_eval(arena, self, value), batt_m_batt_lang__checker_Checker_an_ret_type(arena, self));
+}
+
 static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *arena, batt_m_batt_lang__checker_Checker *self, const batt_m_batt_lang__ast_LetElseStmt *stmt) {
     batt_m_batt_lang__ast_LetElseStmt s = *stmt;
     batt_mut_slice_m_batt_lang__checker_IrArm arms = _batt_new_slice_cap_m_batt_lang__checker_IrArm(arena, batt_add_i64((int64_t)s.else_arms->len, INT64_C(1)), __FILE__, __LINE__);
@@ -13526,6 +13534,9 @@ static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *ar
         batt_m_batt_lang__checker_ExprRes target = batt_m_batt_lang__checker_Checker_check_expr_expected_opt(arena, self, s.value, exp, true);
         if (self->has_err) {
             return;
+        }
+        if (s.propagate) {
+            batt_m_batt_lang__checker_Checker_an_propagate(arena, self, s.value);
         }
         if (!target.is_opt) {
             if (s.propagate) {
@@ -13617,6 +13628,9 @@ static void batt_m_batt_lang__checker_Checker_check_let_else_stmt(batt_arena *ar
     batt_m_batt_lang__checker_ExprRes target = batt_m_batt_lang__checker_Checker_check_expr_or_arena_place(arena, self, s.value, target_is_arena);
     if (self->has_err) {
         return;
+    }
+    if (s.propagate) {
+        batt_m_batt_lang__checker_Checker_an_propagate(arena, self, s.value);
     }
     if (!batt_m_batt_lang__checker_Type_is_value(arena, &target.typ)) {
         batt_m_batt_lang__checker_Checker_fail(arena, self, batt_m_batt_lang__ast_expr_pos(arena, *s.value), BATT_TEXT("let ... else target must be an enum type"));
@@ -14141,9 +14155,6 @@ static void batt_m_batt_lang__checker_Checker_check_stmt_node(batt_arena *arena,
             batt_m_batt_lang__checker_Checker_check_let_else_stmt(arena, self, s);
             if (self->an_on && !self->has_err) {
                 batt_m_batt_lang__checker_Checker_an_restore(arena, self, an_pre);
-                if (s->propagate) {
-                    batt_m_batt_lang__checker_Checker_an_return(arena, self, batt_m_batt_lang__checker_Checker_an_eval(arena, self, s->value), batt_m_batt_lang__checker_Checker_an_ret_type(arena, self));
-                }
             }
             break;
         }

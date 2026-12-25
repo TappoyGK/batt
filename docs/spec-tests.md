@@ -165,7 +165,7 @@
 | 仮引数の `#` | `for b* in items` は可 | できる | 1 | checker.test.bt `unmarked_ptr_bind` |
 | 仮引数の `#` | 未使用の `#` は…（`fnshape` の値として使う匿名関数にも適用する） | できない | 3 | checker.test.bt `unused_hash_read`<br>checker.test.bt `unused_hash_self`<br>checker.test.bt `unused_hash_anon` |
 | 仮引数の `#` | 到達できない所での使用は数えない | できない | 3 | checker.test.bt `unused_hash_after_return`<br>checker.test.bt `unused_hash_after_break`<br>checker.test.bt `unused_hash_after_continue` |
-| 仮引数の `#` | （使用）それを通して書き込む | できる・できない | 13 | checker.test.bt `unused_hash_write`<br>checker.test.bt `overwrite`<br>`combo:rules:hash_used_by_element_write`<br>`combo:rules:hides_writable_*` |
+| 仮引数の `#` | （使用）それを通して書き込む | できる・できない | 17 | checker.test.bt `unused_hash_write`<br>checker.test.bt `overwrite`<br>`combo:rules:hash_used_by_element_write`<br>`combo:rules:hides_writable_*` |
 | 仮引数の `#` | （使用）`#` を付けて渡す | できる | 3 | checker.test.bt `unused_hash_pass`<br>checker.test.bt `unused_hash_self_relay`<br>checker.test.bt `place_recv`<br>`combo:rules:hash_used_by_push` |
 | 仮引数の `#` | （使用）更新可能な参照として `return` または格納する | できる・できない | 5 | checker.test.bt `unused_hash_return_mut`<br>checker.test.bt `unused_hash_store`<br>checker.test.bt `unused_hash_return_ro`<br>checker.test.bt `direct`<br>checker.test.bt `new_cell` |
 | 仮引数の `#` | 総称コードで…`#` が除かれる受け渡しは、使用に含まない | できない | 1 | tests/e2e `hash_some_case_push`<br>tests/e2e `hash_some_case_push_elem` |

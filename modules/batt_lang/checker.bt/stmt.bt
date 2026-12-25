@@ -615,6 +615,13 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
     }
 }
 
+// '?' can return the value as it is. This comes before the variable of the 'let', which
+// can hide one that the value reads.
+fn Checker.#an_propagate(value: ast.Expr*) {
+    if !self->an_on { return }
+    self->#an_return(self->#an_eval(value), self->an_ret_type())
+}
+
 fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
     let s: ast.LetElseStmt = *stmt
     let arms: mut IrArm[] = new [; s.else_arms.len() + 1]
@@ -628,6 +635,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
         if self->has_err { return }
         let target: ExprRes = self->#check_expr_expected_opt(s.value, exp, true)
         if self->has_err { return }
+        if s.propagate { self->#an_propagate(s.value) }
         if !target.is_opt {
             if s.propagate {
                 self->#fail(ast.expr_pos(*s.value), "'?' requires an optional ('... or none') expression")
@@ -693,6 +701,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
     let target_is_arena: bool = self->is_place_expr(s.value)
     let target: ExprRes = self->#check_expr_or_arena_place(s.value, target_is_arena)
     if self->has_err { return }
+    if s.propagate { self->#an_propagate(s.value) }
     if !target.typ.is_value() {
         self->#fail(ast.expr_pos(*s.value), "let ... else target must be an enum type")
         return
@@ -1115,9 +1124,6 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
             self->#check_let_else_stmt(s)
             if self->an_on && !self->has_err {
                 self->#an_restore(an_pre)
-                if s->propagate {
-                    self->#an_return(self->#an_eval(s->value), self->an_ret_type())
-                }
             }
         }
         ast.Stmt.If(s) => {
