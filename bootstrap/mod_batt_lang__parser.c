@@ -2890,13 +2890,11 @@ static batt_opt_slice_text batt_m_batt_lang__parser_fn_var_path(batt_arena *aren
             if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Paren) {
                 batt_m_batt_lang__ast_ParenExpr p = _batt_m_0->data.Paren;
                 cur = p.expr;
-            }
-            if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Ident) {
+            } else if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Ident) {
                 batt_m_batt_lang__ast_IdentExpr id = _batt_m_0->data.Ident;
                 batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &names, id.name);
                 break;
-            }
-            if (_batt_m_0->tag != batt_m_batt_lang__ast_Expr_tag_Paren && _batt_m_0->tag != batt_m_batt_lang__ast_Expr_tag_Ident) {
+            } else {
                 batt_opt_ptr_m_batt_lang__ast_Expr _batt_m_1 = batt_m_batt_lang__ast_field_owner(arena, cur);
                 if (!_batt_m_1.ok) {
                     return (batt_opt_slice_text){ .ok = false };
