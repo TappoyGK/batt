@@ -10,6 +10,13 @@ fn Table.#runs(label: text, decls: text, body: text, output: text) {
     self->list->#push(cases.prints("combo:rules:#{label}", self->repo.program(decls, body), output))
 }
 
+// A 'break' in the arm of a 'match' leaves the loop around it. 'leave' breaks when i is 2.
+fn Table.#breaks_in_an_arm(label: text, leave: text, output: text) {
+    let decls: text = "enum Way { Go, Stop }\nfn way(i: i64) -> Way {\n    if i == 2 { return Way.Stop }\n    return Way.Go\n}\nenum Part { Body, End }\nfn part(i: i64) -> Part {\n    if i < 3 { return Part.Body }\n    return Part.End\n}\n"
+    let body: text = "let mut n: i64 = 0\n    for i in 0..<4 {\n        match part(i) {\n            Part.Body => {\n                #{leave}\n                n = n + 10\n            }\n            Part.End => { n = n + 100 }\n        }\n    }\n    return n.to_text()"
+    self->#runs("break_in_an_arm_#{label}", decls, body, output)
+}
+
 fn Table.#fails(label: text, decls: text, body: text, message: text) {
     self->list->#push(cases.rejected("combo:rules:#{label}", self->repo.program(decls, body), message))
 }
@@ -555,6 +562,12 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#runs("while_runs_while_true", "", "let mut n: i64 = 0\n    while n < 3 { n = n + 1 }\n    let mut m: i64 = 0\n    while false { m = 1 }\n    return \"\#{n} \#{m}\"", "3 0")
     t->#runs("match_runs_the_arm", "enum Res { Ok(i64), NotFound, Bad }\nenum I { X = 1, Y = 2 }\nfn f(r: Res) -> text {\n    match r {\n        Res.Ok(x) => { return x.to_text() }\n        Res.NotFound => { return \"n\" }\n        Res.Bad => { return \"b\" }\n    }\n}\nfn g(i: I) -> text {\n    match i {\n        I.X => { return \"x\" }\n        I.Y => { return \"y\" }\n    }\n}\n", "return \"\#{f(Res.Ok(1))}\#{f(Res.NotFound)}\#{f(Res.Bad)}\#{g(I.X)}\#{g(I.Y)}\"", "1nbxy")
     t->#runs("break_and_continue_in_while", "", "let mut s: text = \"\"\n    let mut i: i64 = 0\n    while i < 3 {\n        i = i + 1\n        let mut j: i64 = 0\n        while j < 3 {\n            j = j + 1\n            if j == 1 { continue }\n            if i == 2 { break }\n            s = \"\#{s}\#{i}\#{j} \"\n        }\n    }\n    return \"\#{s}.\"", "12 13 32 33 .")
+    t->#breaks_in_an_arm("if", "if i == 2 { break }", "20")
+    t->#breaks_in_an_arm("else", "if i != 2 { n = n + 1 } else { break }", "22")
+    t->#breaks_in_an_arm("else_if", "if i == 0 { n = n + 1 } else if i == 2 { break }", "21")
+    t->#breaks_in_an_arm("if_let", "if let Way.Stop = way(i) { break }", "20")
+    t->#breaks_in_an_arm("let_else", "let Way.Go = way(i) else { break }", "20")
+    t->#breaks_in_an_arm("match", "match way(i) {\n                    Way.Go => { n = n + 1 }\n                    Way.Stop => { break }\n                }", "22")
     t->#fails("range_start_not_i64", "", "for i in true..<3 {}\n    return \"\"", "for range start must be i64")
     t->#runs("range_start_once", "fn start(#n: mut i64*) -> i64 {\n    *n = *n + 1\n    return 0\n}\n", "let n: mut i64* = new 0\n    let mut s: i64 = 0\n    for i in start(#n)..<3 { s = s + i }\n    return \"\#{s} \#{*n}\"", "3 1")
 

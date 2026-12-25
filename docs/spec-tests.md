@@ -302,7 +302,7 @@
 | `for`・`break`・`continue` | 読み取り専用スライスには既存の深い不変性規則が適用される | できない | 1 | checker.test.bt `unmarked_for_copy` |
 | `for`・`break`・`continue` | ポインタ束縛（`T*`・`mut T*`・`u8*`） | できる | 3 | tests/lang/arena_ref.test.bt `for_ptr_binding_ro_mut_and_text` |
 | `for`・`break`・`continue` | ループ変数は不変であり、本体内で再代入できない | できない | 1 | checker.test.bt `for_immutable_var` |
-| `for`・`break`・`continue` | `break` は最も内側の…ループを終了し、`continue` は次の反復へ移る | できる | 4 | `combo:rules:break_and_continue_inner`<br>`combo:rules:break_and_continue_in_while` |
+| `for`・`break`・`continue` | `break` は最も内側の…ループを終了し、`continue` は次の反復へ移る | できる | 10 | `combo:rules:break_and_continue_inner`<br>`combo:rules:break_and_continue_in_while`<br>`combo:rules:break_in_an_arm_*` |
 | `for`・`break`・`continue` | ループの外側に記述すると… | できない | 2 | `combo:rules:break_outside_loop`<br>`combo:rules:continue_outside_loop` |
 | `match`・呼び出し文・`return` | 対象式は列挙型 `E` でなければならない | できない | 4 | `combo:rules:match_on_i64`<br>`combo:rules:match_other_enum`<br>`combo:rules:{if_let,let_else}_other_enum` |
 | `match`・呼び出し文・`return` | 一致するアームのブロックを実行する | できる | 2 | `combo:rules:match_runs_the_arm` |
