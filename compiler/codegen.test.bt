@@ -1146,7 +1146,112 @@ test "codegen: an id in a declaration that is out of range is an error with a pl
     p.tests = new [checker.TestInfo { id: 0, func_id: checker.FuncId { index: 99 }, module_idx: checker.no_module(), kind: ast.TestKind.Test, name: "t", expect_msg: "", file: "a.test.bt", line: 7, cname: "t" }]
     bad.#push(BadProgram { prog: p, want: "a.test.bt:7: internal error: typed IR: the function of test 't' is number 99" })
     p.tests = new [checker.TestInfo { id: 0, func_id: first, module_idx: far_module, kind: ast.TestKind.Test, name: "t", expect_msg: "", file: "a.test.bt", line: 7, cname: "t" }]
+    bad.#push(BadProgram { prog: p, want: "a.test.bt:7: internal error: typed IR: the function of test 't' is 'first'" })
+    p.tests = new [checker.TestInfo { id: 0, func_id: first, module_idx: far_module, kind: ast.TestKind.Test, name: "t", expect_msg: "", file: "a.test.bt", line: 7, cname: prog.funcs.at(first)->cname }]
     bad.#push(BadProgram { prog: p, want: "a.test.bt:7: internal error: typed IR: the module of test 't' is number 9" })
+
+    for b in bad {
+        let got: text = main_c(b.prog)
+        assert got.starts_with("error: ") && got.contains(b.want), "want '#{b.want}', got '#{got}'"
+    }
+}
+
+fn without_func(ids: checker.FuncId[], id: checker.FuncId) -> checker.FuncId[] {
+    let out: mut checker.FuncId[] = new [; ids.len()]
+    for x in ids {
+        if !x.eq(id) { out.#push(x) }
+    }
+    return out
+}
+
+// The same program, with 'fid' for the function of the only method of type 'id' that is called 'to_text'
+fn with_method(prog: checker.CheckedProgram, id: checker.TypeId, fid: checker.FuncId) -> checker.CheckedProgram {
+    let mut t: checker.NamedType = *prog.types.at(id)
+    let ops: mut checker.OpInfo[] = new [; t.ops.len()]
+    for op in t.ops {
+        let mut o: checker.OpInfo = op
+        if op.name.eq("to_text") { o.func_id = fid }
+        ops.#push(o)
+    }
+    t.ops = ops
+    return with_type(prog, id, t)
+}
+
+test "codegen: a method that stands for another function is an error with a place" {
+    let m = mod_src("m", "fn name() -> text\n", "impl fn name() -> text { return \"m\" }\n")
+    let main: text = """
+        use m
+        struct Pair { a: i64 }
+        fn Pair.to_text() -> text { return "right" }
+        fn Pair.other() -> text { return "wrong" }
+        struct Twin { a: i64 }
+        fn show(p: Pair) -> text { return "\#{p}" }
+        fn quiet() -> text { return m.name() }
+
+        """
+    let prog = check_app(main, new [m]) else { return }
+    let code: text = main_c(prog)
+    assert code.contains("batt_Pair_to_text(arena, "), code
+    let pair = type_named(prog, "Pair") else { return }
+    let twin = type_named(prog, "Twin") else { return }
+    let to_text = func_named(prog, "to_text") else { return }
+    let other = func_named(prog, "other") else { return }
+    let name = func_named(prog, "name") else { return }
+    let mut moved: checker.FuncInfo = *prog.funcs.at(to_text)
+    moved.recv_type_id = twin
+    let bad: mut BadProgram[] = new [; 5]
+    bad.#push(BadProgram { prog: with_method(prog, pair, checker.FuncId { index: 999 }), want: "the function of 'to_text' of type 'Pair' is number 999" })
+    bad.#push(BadProgram { prog: with_method(prog, pair, checker.no_func()), want: "the function of 'to_text' of type 'Pair' is number -1" })
+    bad.#push(BadProgram { prog: with_method(prog, pair, other), want: "the function of 'to_text' of type 'Pair' is another one, 'other' at main.p.bt:5" })
+    bad.#push(BadProgram { prog: with_method(prog, pair, name), want: "the function of 'to_text' of type 'Pair' is another one, 'name' at m.bt:1" })
+    bad.#push(BadProgram { prog: with_func(prog, to_text, moved), want: "the function of 'to_text' of type 'Pair' is another one, 'to_text' at main.p.bt:4" })
+    for b in bad {
+        let got: text = main_c(b.prog)
+        assert got.starts_with("error: main.p.bt:3:1: internal error: typed IR: #{b.want}"), "want '#{b.want}', got '#{got}'"
+    }
+}
+
+test "codegen: a type or function that is not in one list is an error with a place" {
+    let m = mod_src("m", "struct Box { n: i64 }\nfn make() -> Box\n", "fn one() -> i64 { return 1 }\nimpl fn make() -> Box { return Box { n: one() } }\n")
+    let prog = check_app("use m\nstruct Pair { a: i64 }\nfn first(p: Pair) -> i64 { return p.a }\n", new [m]) else { return }
+    assert !main_c(prog).starts_with("error"), main_c(prog)
+    let start = func_named(prog, "app_main") else { return }
+    let first = func_named(prog, "first") else { return }
+    let one = func_named(prog, "one") else { return }
+    let bad: mut BadProgram[] = new [; 10]
+
+    let mut p: checker.CheckedProgram = prog
+    p.main_func_ids = without_func(prog.main_func_ids, start)
+    bad.#push(BadProgram { prog: p, want: "main.p.bt:5:1: internal error: typed IR: function 'app_main' is in 0 lists, want 1" })
+    p.main_func_ids = new [start, first, first]
+    bad.#push(BadProgram { prog: p, want: "main.p.bt:4:1: internal error: typed IR: function 'first' is in 2 lists, want 1" })
+    p = prog
+    p.main_type_ids = new []
+    bad.#push(BadProgram { prog: p, want: "main.p.bt:3:1: internal error: typed IR: type 'Pair' is in 0 lists, want 1" })
+    p.main_type_ids = new [checker.i64_id(), prog.main_type_ids[0]]
+    bad.#push(BadProgram { prog: p, want: "internal error: typed IR: type 'i64' is in 1 lists, want 0" })
+
+    let mut mi: checker.ModuleInfo = prog.modules.list[0]
+    mi.all_type_ids = new []
+    bad.#push(BadProgram { prog: with_module(prog, mi), want: "m.h.bt:1:1: internal error: typed IR: type 'Box' is in 0 lists, want 1" })
+    mi = prog.modules.list[0]
+    mi.all_func_ids = without_func(mi.all_func_ids, one)
+    bad.#push(BadProgram { prog: with_module(prog, mi), want: "m.bt:1:1: internal error: typed IR: function 'one' is in 0 lists, want 1" })
+    mi = prog.modules.list[0]
+    mi.pub_func_ids = new []
+    bad.#push(BadProgram { prog: with_module(prog, mi), want: "m.bt:2:1: internal error: typed IR: function 'make' is in 0 lists of public functions, want 1" })
+    mi.pub_func_ids = mi.all_func_ids
+    bad.#push(BadProgram { prog: with_module(prog, mi), want: "m.bt:1:1: internal error: typed IR: function 'one' is in 1 lists of public functions, want 0" })
+
+    mi = prog.modules.list[0]
+    mi.pub_type_ids = new []
+    bad.#push(BadProgram { prog: with_module(prog, mi), want: "m.h.bt: internal error: typed IR: 0 public types for the 1 in the header of module 'm'" })
+
+    let entries: mut checker.EntryInfo[] = new [prog.entries[0]]
+    entries[0].decl.name = "other"
+    p = prog
+    p.entries = entries
+    bad.#push(BadProgram { prog: p, want: "main.p.bt:5:1: internal error: typed IR: the entry of function 'app_main' is 'other'" })
 
     for b in bad {
         let got: text = main_c(b.prog)
@@ -1192,4 +1297,12 @@ test "codegen: the headers of effects and platforms are written from the checked
         return
     }
     assert diag.format(d).eq("disk.effect.bt: internal error: typed IR: 0 ids for the 2 operations of effect 'disk'"), diag.format(d)
+
+    effects[0] = prog.effects[0]
+    effects[0].type_ids = new []
+    let NamedResult.Err(lost) = with_c_names(bad) else {
+        assert false, "no error"
+        return
+    }
+    assert diag.format(lost).eq("disk.effect.bt:1:1: internal error: typed IR: type 'Disk' is in 0 lists of the effects, want 1"), diag.format(lost)
 }

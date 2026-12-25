@@ -65,6 +65,16 @@ fn Verifier.#need_modules(pos: diag.Pos, what: text, ids: checker.ModuleId[]) {
     for id in ids { self->#need(pos, "a module that #{what} uses", id.index, self->prog.modules.len()) }
 }
 
+// The function of an operation that is a method in batt
+fn Verifier.#need_method(pos: diag.Pos, nt: checker.NamedType*, op: checker.OpInfo) {
+    self->#need(pos, "the function of '#{op.name}' of type '#{nt->name}'", op.func_id.index, self->prog.funcs.len())
+    if self->has_err { return }
+    let fi: checker.FuncInfo* = self->prog.funcs.at(op.func_id)
+    if !fi->recv_type_id.eq(nt->id) || !fi->name.eq(op.name) || fi->recv_mutate != op.mutate {
+        self->#fail(pos, "the function of '#{op.name}' of type '#{nt->name}' is another one, '#{fi->name}' at #{fi->decl.pos.file}:#{fi->decl.pos.line}")
+    }
+}
+
 fn Verifier.#check_type(i: i64)
     requires i >= 0 && i < self->prog.types.len() && i < self->prog.type_pos.len()
 {
@@ -84,6 +94,7 @@ fn Verifier.#check_type(i: i64)
         } else {
             self->#need_sig(pos, "'#{op.name}' of #{what}", op.sig)
         }
+        if !op.is_builtin && !op.has_decl { self->#need_method(pos, nt, op) }
     }
     if nt->kind == checker.TypeKind.FnShape { self->#need_sig(pos, what, nt->fn_sig) }
 }
@@ -108,7 +119,12 @@ fn Verifier.#check_func(i: i64)
     let what: text = "function '#{fi->name}'"
     if fi->id.index != i { self->#fail(pos, "#{what} is number #{fi->id.index}, want #{i}") }
     if !fi->recv_type_id.is_none() { self->#need(pos, "the receiver of #{what}", fi->recv_type_id.index, self->prog.types.len()) }
-    if fi->is_entry { self->#need(pos, "the entry of #{what}", fi->entry_idx, self->prog.entries.len()) }
+    if fi->is_entry {
+        self->#need(pos, "the entry of #{what}", fi->entry_idx, self->prog.entries.len())
+        if self->has_err { return }
+        let e: ast.EntryDecl = self->prog.entries[fi->entry_idx].decl
+        if !e.name.eq(fi->name) { self->#fail(pos, "the entry of #{what} is '#{e.name}'") }
+    }
     self->#need_params(pos, what, fi->decl.sig, fi->sig)
 }
 
@@ -128,6 +144,9 @@ fn Verifier.#check_module(i: i64)
     self->#need_modules(pos, what, m->file_uses)
     self->#need_types(pos, what, m->all_type_ids, m->id)
     self->#need_types(pos, what, m->pub_type_ids, m->id)
+    let h: ast.HeaderFile = m->mod_ast.header
+    let n: i64 = h.types.len() + h.fn_shapes.len() + h.structs.len() + h.enums.len()
+    if m->pub_type_ids.len() != n { self->#fail(pos, "#{m->pub_type_ids.len()} public types for the #{n} in the header of #{what}") }
     self->#need_funcs(pos, what, m->all_func_ids, m->id)
     self->#need_funcs(pos, what, m->pub_func_ids, m->id)
 }
@@ -148,6 +167,50 @@ fn Verifier.#check_effect(eff: checker.EffectInfo) {
     }
 }
 
+// Whether a program has the declaration in one of its lists. A module that is only
+// checked is not in the program, and what it declares is in the tables only.
+fn Verifier.is_listed(id: checker.ModuleId) -> bool {
+    return id.is_none() || self->prog.modules.has(id)
+}
+
+// Each type and function is written where a list has it, so each must be in one, once.
+fn Verifier.#check_lists() {
+    let types: mut i64[] = new [0; self->prog.types.len()]
+    let of_effects: mut i64[] = new [0; self->prog.types.len()]
+    let public_types: mut i64[] = new [0; self->prog.types.len()]
+    let funcs: mut i64[] = new [0; self->prog.funcs.len()]
+    let public: mut i64[] = new [0; self->prog.funcs.len()]
+    for id in self->prog.platform_type_ids { types[id.index] = types[id.index] + 1 }
+    for id in self->prog.main_type_ids { types[id.index] = types[id.index] + 1 }
+    for id in self->prog.main_func_ids { funcs[id.index] = funcs[id.index] + 1 }
+    for m in self->prog.modules.list {
+        for id in m.all_type_ids { types[id.index] = types[id.index] + 1 }
+        for id in m.all_func_ids { funcs[id.index] = funcs[id.index] + 1 }
+        for id in m.pub_type_ids { public_types[id.index] = public_types[id.index] + 1 }
+        for id in m.pub_func_ids { public[id.index] = public[id.index] + 1 }
+    }
+    for eff in self->prog.effects {
+        for id in eff.type_ids { of_effects[id.index] = of_effects[id.index] + 1 }
+    }
+    for id in self->prog.platform_type_ids {
+        if of_effects[id.index] != 1 { self->#fail(self->prog.type_pos[id.index], "type '#{self->prog.types.at(id)->name}' is in #{of_effects[id.index]} lists of the effects, want 1") }
+    }
+    for i, nt in self->prog.types.list {
+        // The types of the language and the stand-ins for type arguments are in no list.
+        let mut want: i64 = 1
+        if i <= checker.text_id().index || nt.assume != checker.TypeAssume.None { want = 0 }
+        if self->is_listed(nt.module_id) && types[i] != want { self->#fail(self->prog.type_pos[i], "type '#{nt.name}' is in #{types[i]} lists, want #{want}") }
+        if public_types[i] > 1 { self->#fail(self->prog.type_pos[i], "type '#{nt.name}' is in #{public_types[i]} lists of public types, want 1") }
+    }
+    for i, fi in self->prog.funcs.list {
+        if !self->is_listed(fi.module_id) { continue }
+        if funcs[i] != 1 { self->#fail(fi.decl.pos, "function '#{fi.name}' is in #{funcs[i]} lists, want 1") }
+        let mut want: i64 = 0
+        if fi.is_public && !fi.module_id.is_none() { want = 1 }
+        if public[i] != want { self->#fail(fi.decl.pos, "function '#{fi.name}' is in #{public[i]} lists of public functions, want #{want}") }
+    }
+}
+
 // What is wrong with an id in the declarations, if anything is
 fn find_bad_id(prog: checker.CheckedProgram) -> diag.Diag or none {
     let nowhere: diag.Pos = diag.make_pos("", 0, 0)
@@ -157,10 +220,10 @@ fn find_bad_id(prog: checker.CheckedProgram) -> diag.Diag or none {
     if prog.predicates.len() != types { v.#fail(nowhere, "#{prog.predicates.len()} conditions for the #{types} types") }
     if prog.bodies.len() != prog.funcs.len() { v.#fail(nowhere, "#{prog.bodies.len()} bodies for the #{prog.funcs.len()} functions") }
     if v.has_err { return v.err }
+    for i in 0..<prog.funcs.len() { v.#check_func(i) }
     for i in 0..<types { v.#check_type(i) }
     if v.has_err { return v.err }
     for i in 0..<types { v.#check_bases(i) }
-    for i in 0..<prog.funcs.len() { v.#check_func(i) }
     for i in 0..<prog.modules.len() { v.#check_module(i) }
     for eff in prog.effects { v.#check_effect(eff) }
     v.#need_types(nowhere, "the platform", prog.platform_type_ids, checker.no_module())
@@ -171,8 +234,12 @@ fn find_bad_id(prog: checker.CheckedProgram) -> diag.Diag or none {
     for t in prog.tests {
         let pos: diag.Pos = diag.make_pos(t.file, t.line, 0)
         v.#need(pos, "the function of test '#{t.name}'", t.func_id.index, prog.funcs.len())
+        if v.has_err { return v.err }
+        if !prog.funcs.at(t.func_id)->cname.eq(t.cname) { v.#fail(pos, "the function of test '#{t.name}' is '#{prog.funcs.at(t.func_id)->name}'") }
         if !t.module_idx.is_none() { v.#need(pos, "the module of test '#{t.name}'", t.module_idx.index, prog.modules.len()) }
     }
+    if v.has_err { return v.err }
+    v.#check_lists()
     if v.has_err { return v.err }
     return none
 }
