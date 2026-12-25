@@ -36,6 +36,13 @@ fn Table.#hides_writable(label: text, typ: text, arg: text, stmts: text) {
     self->#runs("hides_writable_#{label}", "#{decls}fn f(#x: #{typ}) {\n    #{stmts}\n}\n", "let cs: mut C[] = new [; 1]\n    let one = C { n: 4 }\n    cs.#push(one)\n    let c: mut C* = &cs[0]\n    let h = H { c: c }\n    let hs: mut H[] = new [h]\n    f(##{arg})\n    return \"\#{c->n} \#{hs.len()}\"", "5 1")
 }
 
+// The parameters hold mutable references, so they are read in place: that is still a
+// variable of the function, and no pointer may point into it.
+fn Table.#points_into_param(label: text, stmts: text, message: text) {
+    let decls: text = "struct Pair { a: i64 }\nenum E { Some(mut Pair*), Num(i64), None }\nstruct H { e: E, p: Pair }\n"
+    self->#fails("points_into_param_#{label}", "#{decls}fn f(e: E, h: H) -> i64* {\n    #{stmts}\n}\n", "return \"\"", message)
+}
+
 fn Table.#fails(label: text, decls: text, body: text, message: text) {
     self->list->#push(cases.rejected("combo:rules:#{label}", self->repo.program(decls, body), message))
 }
@@ -275,6 +282,18 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#fails("dot_on_pointer", "struct S { a: i64 }\n", "let p: S* = new S { a: 1 }\n    return p.a.to_text()", "field access requires struct value or '->'")
     t->#fails("arrow_on_value", "struct S { a: i64 }\n", "let p = S { a: 1 }\n    return p->a.to_text()", "cannot use '->' on non-pointer type")
     t->#fails("deref_of_value", "", "let p = 1\n    return (*p).to_text()", "cannot dereference non-pointer type")
+    t->#points_into_param("match_itself", "match e {\n        E.Num(n*) => { return n }\n        _ => { return new 9 }\n    }", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("if_let_itself", "if let E.Num(n*) = e { return n }\n    return new 9", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("let_else_itself", "let E.Num(n*) = e else { return new 9 }\n    return n", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("let_else_arm_itself", "let E.None = e else {\n        E.Some(_) => { return new 8 }\n        E.Num(n*) => { return n }\n    }\n    return new 9", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("match_field", "match h.e {\n        E.Num(n*) => { return n }\n        _ => { return new 9 }\n    }", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("if_let_field", "if let E.Num(n*) = h.e { return n }\n    return new 9", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("let_else_field", "let E.Num(n*) = h.e else { return new 9 }\n    return n", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("let_else_arm_field", "let E.None = h.e else {\n        E.Some(_) => { return new 8 }\n        E.Num(n*) => { return n }\n    }\n    return new 9", "cannot bind pointer pattern '*' to non-arena value")
+    t->#fails("points_into_param_propagated", "struct Pair { a: i64 }\nenum E { Some(mut Pair*), Num(i64), None }\nfn f(e: E) -> E {\n    let E.Num(n*) = e?\n    return E.Num(*n + 1)\n}\n", "return \"\"", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("address_of_field", "return &h.p.a", "cannot take address of local or temporary value")
+    t->#points_into_param("address_in_parentheses", "return &(h.p).a", "cannot take address of local or temporary value")
+    t->#runs("points_through_param", "struct Pair { a: i64 }\nenum E { Some(mut Pair*), Num(i64), None }\nstruct H { e: E, p: mut Pair* }\nfn f(h: H) -> i64* { return &h.p->a }\nfn g(h: H) -> i64 {\n    if let E.Some(p) = h.e { return p->a }\n    return 0\n}\n", "let h = H { e: E.Some(new Pair { a: 5 }), p: new Pair { a: 6 } }\n    return \"\#{*f(h)} \#{g(h)}\"", "6 5")
     t->#fails("address_of_call", "fn f() -> i64 { return 1 }\n", "let p = &f()\n    return \"\"", "cannot take address of local or temporary value; use 'new' to allocate on arena")
 
     // 文

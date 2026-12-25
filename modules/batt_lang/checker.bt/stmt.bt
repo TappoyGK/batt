@@ -337,8 +337,8 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
         self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { x: target.ir, pattern: IrPattern.Some(IrSome { local: local, typ: target.typ, check: IrCheck.None }), then: then, other: other }))
         return
     }
-    let target_is_arena: bool = self->is_place_expr(s.value)
-    let target: ExprRes = self->#check_expr_or_arena_place(s.value, target_is_arena)
+    let target_is_place: bool = self->is_place_expr(s.value)
+    let target: ExprRes = self->#check_expr_or_arena_place(s.value, target_is_place)
     if self->has_err { return }
     if !target.typ.is_value() {
         self->#fail(ast.expr_pos(*s.value), "if let target must be an enum type")
@@ -402,7 +402,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
             let mut bd: i64 = 0
             let mut wd: i64 = 0
             if pat.bind_is_ptr {
-                if !target_is_arena {
+                if !is_arena_place(s.value) {
                     self->#pop_scope()
                     self->#fail(pat.pos, "cannot bind pointer pattern '*' to non-arena value")
                     return
@@ -416,7 +416,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                 bd = target.depth
                 wd = target.write_depth
             } else {
-                if target_is_arena && !target.is_mut {
+                if target_is_place && !target.is_mut {
                     bt = self->#read_only_view(pat.pos, bt)
                     if self->has_err {
                         self->#pop_scope()
@@ -698,8 +698,8 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
         self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { x: target.ir, pattern: IrPattern.Some(IrSome { local: local, typ: final_t, check: check_of(self->types, final_t) }), arms: arms, rest: rest }))
         return
     }
-    let target_is_arena: bool = self->is_place_expr(s.value)
-    let target: ExprRes = self->#check_expr_or_arena_place(s.value, target_is_arena)
+    let target_is_place: bool = self->is_place_expr(s.value)
+    let target: ExprRes = self->#check_expr_or_arena_place(s.value, target_is_place)
     if self->has_err { return }
     if s.propagate { self->#an_propagate(s.value) }
     if !target.typ.is_value() {
@@ -764,7 +764,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
         if vi.has_payload && !pat.bind_name.eq("_") {
             has_bind = true
             if pat.bind_is_ptr {
-                if !target_is_arena {
+                if !is_arena_place(s.value) {
                     self->#fail(pat.pos, "cannot bind pointer pattern '*' to non-arena value")
                     return
                 }
@@ -775,7 +775,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                 bind_typ = ptr_type(vi.payload.id(), target.is_mut)
             } else {
                 bind_typ = vi.payload
-                if target_is_arena && !target.is_mut {
+                if target_is_place && !target.is_mut {
                     bind_typ = self->#read_only_view(pat.pos, bind_typ)
                     if self->has_err { return }
                 }
@@ -875,7 +875,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                     let mut bd: i64 = 0
                     let mut wd: i64 = 0
                     if ep0.bind_is_ptr {
-                        if !target_is_arena {
+                        if !is_arena_place(s.value) {
                             self->#pop_scope()
                             self->#fail(ep0.pos, "cannot bind pointer pattern '*' to non-arena value")
                             return
@@ -889,7 +889,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                         bd = target.depth
                         wd = target.write_depth
                     } else {
-                        if target_is_arena && !target.is_mut {
+                        if target_is_place && !target.is_mut {
                             bt = self->#read_only_view(ep0.pos, bt)
                             if self->has_err {
                                 self->#pop_scope()
@@ -982,7 +982,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                     // The implied arm is 'E.V(x) => { return R.V(x) }': x is read from the
                     // target, so from an unmarked place it is read-only.
                     let mut pv: Type = vi.payload
-                    if vi.has_payload && target_is_arena && !target.is_mut {
+                    if vi.has_payload && target_is_place && !target.is_mut {
                         if pv.is_ref() {
                             pv = pv.read_only()
                         } else if type_contains_mut_ref(self->types, pv) {
@@ -1160,8 +1160,8 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
         ast.Stmt.Match(m*) => {
             let s: ast.MatchStmt = *m
             let arms: mut IrArm[] = new [; s.arms.len()]
-            let target_is_arena: bool = self->is_place_expr(s.target)
-            let target: ExprRes = self->#check_expr_or_arena_place(s.target, target_is_arena)
+            let target_is_place: bool = self->is_place_expr(s.target)
+            let target: ExprRes = self->#check_expr_or_arena_place(s.target, target_is_place)
             if self->has_err { return }
             if !target.typ.is_value() {
                 self->#fail(ast.expr_pos(*s.target), "match target must be an enum type")
@@ -1273,7 +1273,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                         let mut bd: i64 = 0
                         let mut wd: i64 = 0
                         if pat0.bind_is_ptr {
-                            if !target_is_arena {
+                            if !is_arena_place(s.target) {
                                 self->#pop_scope()
                                 self->#fail(pat0.pos, "cannot bind pointer pattern '*' to non-arena value")
                                 return
@@ -1287,7 +1287,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                             bd = target.depth
                             wd = target.write_depth
                         } else {
-                            if target_is_arena && !target.is_mut {
+                            if target_is_place && !target.is_mut {
                                 bt = self->#read_only_view(pat0.pos, bt)
                                 if self->has_err {
                                     self->#pop_scope()
