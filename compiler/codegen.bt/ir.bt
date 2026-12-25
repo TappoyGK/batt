@@ -110,9 +110,82 @@ fn Emitter.#need_block(pos: diag.Pos, id: checker.BlockId, user: i64) {
     }
 }
 
-fn Emitter.#need_blocks(pos: diag.Pos, ids: checker.BlockId[], want: i64, user: i64) {
-    if ids.len() != want { self->#fail_ir(pos, "#{ids.len()} blocks for the #{want} arms") }
-    for id in ids { self->#need_block(pos, id, user) }
+// The pattern looks at 'x'.
+fn Emitter.#need_pattern(pos: diag.Pos, x: checker.ExprId, pattern: checker.IrPattern) {
+    self->#need_value(pos, x)
+    if self->has_err { return }
+    match pattern {
+        checker.IrPattern.Item(it) => { self->#need_item(pos, x, it) }
+        checker.IrPattern.Some(some) => {
+            self->#need_local(pos, some.local)
+            if !self->prog.types.has(some.typ.id()) { self->#fail_ir(pos, "a pattern has no type") }
+            if !self->body.exprs.at(x)->is_opt { self->#fail_ir(pos, "expression #{x.index} is never none") }
+        }
+    }
+}
+
+fn Emitter.#need_item(pos: diag.Pos, x: checker.ExprId, it: checker.IrItem)
+    requires self->body.exprs.has(x)
+{
+    let nt: checker.NamedType = self->base_type(*self->body.exprs.at(x))
+    self->#need_index(pos, "enumerator", it.item, item_count(nt))
+    self->#need_local(pos, it.local)
+    if self->has_err || it.local.is_none() { return }
+    if !item_payload(nt, it.item) { self->#fail_ir(pos, "enumerator #{it.item} has no payload") }
+    if it.by_ptr && !self->body.local(it.local)->typ.is_ptr() { self->#fail_ir(pos, "variable #{it.local.index} is no pointer") }
+}
+
+// How many enumerators a type has
+fn item_count(nt: checker.NamedType) -> i64 {
+    if nt.kind == checker.TypeKind.IntEnum { return nt.enum_values.len() }
+    return nt.variants.len()
+}
+
+fn item_payload(nt: checker.NamedType, i: i64) -> bool {
+    return nt.kind == checker.TypeKind.TaggedEnum && nt.variants[i].has_payload
+}
+
+fn Emitter.#need_arms(pos: diag.Pos, x: checker.ExprId, arms: checker.IrArm[], user: i64) {
+    for i, arm in arms {
+        if self->has_err { return }
+        for it in arm.items { self->#need_item(pos, x, it) }
+        if arm.items.is_empty() && i < arms.len() - 1 { self->#fail_ir(pos, "arm #{i} for '_' is not the last one") }
+        self->#need_block(pos, arm.body, user)
+    }
+}
+
+fn Emitter.#need_rest(pos: diag.Pos, s: checker.IrLetElse) {
+    if self->has_err { return }
+    match s.rest {
+        checker.IrRest.Covered => {
+            if s.arms.is_empty() { self->#fail_ir(pos, "no arm for what the pattern does not take") }
+        }
+        checker.IrRest.ReturnNone => {
+            if let checker.IrPattern.Item(_) = s.pattern { self->#fail_ir(pos, "'none' for an enumerator") }
+        }
+        checker.IrRest.ReturnSame => {
+            if let checker.IrPattern.Some(_) = s.pattern { self->#fail_ir(pos, "an enumerator for 'none'") }
+        }
+        checker.IrRest.ReturnAs(r) => {
+            self->#need_index(pos, "type", r.typ.index, self->prog.types.len())
+            if r.items.is_empty() { self->#fail_ir(pos, "no enumerator to return") }
+            for pair in r.items { self->#need_pair(pos, s.x, r.typ, pair) }
+        }
+    }
+}
+
+fn Emitter.#need_pair(pos: diag.Pos, x: checker.ExprId, ret_id: checker.TypeId, pair: checker.IrItemPair)
+    requires self->body.exprs.has(x)
+{
+    if self->has_err { return }
+    let from: checker.NamedType = self->base_type(*self->body.exprs.at(x))
+    let to: checker.NamedType = *self->prog.types.at(ret_id)
+    self->#need_index(pos, "enumerator", pair.from, item_count(from))
+    self->#need_index(pos, "enumerator", pair.to, item_count(to))
+    if self->has_err { return }
+    if from.kind != to.kind || item_payload(from, pair.from) != item_payload(to, pair.to) {
+        self->#fail_ir(pos, "enumerator #{pair.from} cannot be returned as #{pair.to}")
+    }
 }
 
 fn Emitter.#need_else(pos: diag.Pos, other: checker.IrElse, user: i64) {
@@ -174,19 +247,18 @@ fn Emitter.#check_ir_stmt(user: i64, st: checker.IrStmt) {
             self->#need_block(pos, s.body, user)
         }
         checker.IrStmtNode.IfLet(s) => {
-            self->#need_value(pos, s.x)
+            self->#need_pattern(pos, s.x, s.pattern)
             self->#need_block(pos, s.then, user)
             self->#need_else(pos, s.other, user)
         }
         checker.IrStmtNode.LetElse(s) => {
-            self->#need_value(pos, s.x)
-            let mut want: i64 = 1
-            if s.stmt->propagate || s.stmt->has_arms { want = s.stmt->else_arms.len() }
-            self->#need_blocks(pos, s.blocks, want, user)
+            self->#need_pattern(pos, s.x, s.pattern)
+            self->#need_arms(pos, s.x, s.arms, user)
+            self->#need_rest(pos, s)
         }
         checker.IrStmtNode.Match(s) => {
             self->#need_value(pos, s.x)
-            self->#need_blocks(pos, s.arms, s.stmt->arms.len(), user)
+            self->#need_arms(pos, s.x, s.arms, user)
         }
     }
 }

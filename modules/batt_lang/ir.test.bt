@@ -101,12 +101,17 @@ fn shown_expr(prog: checker.CheckedProgram, exprs: checker.IrExprs, id: checker.
     if !exprs.has(id) { return "MISSING" }
     let e: checker.IrExpr = *exprs.at(id)
     if e.typ.is_void() { return "#{shown_node(prog, exprs, e)}:nothing" }
-    let mut typ: text = prog.types.at(e.typ.id())->name
-    if e.typ.is_mut() { typ = "mut #{typ}" }
-    if e.typ.is_ptr() { typ = "#{typ}*" }
-    if e.typ.is_slice() { typ = "#{typ}[]" }
+    let mut typ: text = shown_type(prog, e.typ)
     if e.is_opt { typ = "#{typ} or none" }
     return "#{shown_node(prog, exprs, e)}:#{typ}"
+}
+
+fn shown_type(prog: checker.CheckedProgram, t: checker.Type) -> text {
+    let mut out: text = prog.types.at(t.id())->name
+    if t.is_mut() { out = "mut #{out}" }
+    if t.is_ptr() { out = "#{out}*" }
+    if t.is_slice() { out = "#{out}[]" }
+    return out
 }
 
 fn shown_args(prog: checker.CheckedProgram, exprs: checker.IrExprs, args: checker.ExprId[]) -> text {
@@ -401,16 +406,61 @@ fn shown_stmt(prog: checker.CheckedProgram, body: checker.IrBody, id: checker.St
             }
         }
         checker.IrStmtNode.Assign(s) => { return "#{shown_expr(prog, x, s.place)} := #{shown_expr(prog, x, s.value)}" }
-        checker.IrStmtNode.IfLet(s) => { return "if let #{shown_expr(prog, x, s.x)} #{shown_inner(prog, body, s.then, indent)}#{shown_else(prog, body, s.other, indent)}" }
-        checker.IrStmtNode.LetElse(s) => { return "let #{shown_expr(prog, x, s.x)} else#{shown_arms(prog, body, s.blocks, indent)}" }
-        checker.IrStmtNode.Match(s) => { return "match #{shown_expr(prog, x, s.x)}#{shown_arms(prog, body, s.arms, indent)}" }
+        checker.IrStmtNode.IfLet(s) => {
+            return "if let #{shown_pattern(prog, body, s.x, s.pattern)} = #{shown_expr(prog, x, s.x)} #{shown_inner(prog, body, s.then, indent)}#{shown_else(prog, body, s.other, indent)}"
+        }
+        checker.IrStmtNode.LetElse(s) => {
+            return "let #{shown_pattern(prog, body, s.x, s.pattern)} = #{shown_expr(prog, x, s.x)} else#{shown_arms(prog, body, s.x, s.arms, indent)}#{shown_rest(prog, body, s)}"
+        }
+        checker.IrStmtNode.Match(s) => { return "match #{shown_expr(prog, x, s.x)}#{shown_arms(prog, body, s.x, s.arms, indent)}" }
     }
 }
 
-fn shown_arms(prog: checker.CheckedProgram, body: checker.IrBody, arms: checker.BlockId[], indent: text) -> text {
+fn item_name(nt: checker.NamedType, i: i64) -> text {
+    if nt.kind == checker.TypeKind.IntEnum { return "#{nt.name}.#{nt.enum_values[i].name}" }
+    return "#{nt.name}.#{nt.variants[i].name}"
+}
+
+// 'E.A#0', and with a variable for the payload 'E.A#0(local1 n: i64)'
+fn shown_item(prog: checker.CheckedProgram, body: checker.IrBody, x: checker.ExprId, it: checker.IrItem) -> text {
+    let name: text = "#{item_name(base_type(prog, *body.exprs.at(x)), it.item)}\##{it.item}"
+    if it.local.is_none() { return name }
+    let mut ptr: text = ""
+    if it.by_ptr { ptr = "*" }
+    return "#{name}(#{shown_local(prog, body, it.local)}#{ptr}: #{shown_type(prog, body.local(it.local)->typ)})"
+}
+
+fn shown_pattern(prog: checker.CheckedProgram, body: checker.IrBody, x: checker.ExprId, pattern: checker.IrPattern) -> text {
+    match pattern {
+        checker.IrPattern.Some(some) => { return "some(#{shown_local(prog, body, some.local)}: #{shown_type(prog, some.typ)})" }
+        checker.IrPattern.Item(it) => { return shown_item(prog, body, x, it) }
+    }
+}
+
+fn shown_arms(prog: checker.CheckedProgram, body: checker.IrBody, x: checker.ExprId, arms: checker.IrArm[], indent: text) -> text {
     let mut out: text = ""
-    for a in arms { out = "#{out} #{shown_inner(prog, body, a, indent)}" }
+    for a in arms {
+        let mut items: text = ""
+        for it in a.items { items = "#{items} #{shown_item(prog, body, x, it)}" }
+        if a.items.is_empty() { items = " _" }
+        out = "#{out}#{items} #{shown_inner(prog, body, a.body, indent)}"
+    }
     return out
+}
+
+fn shown_rest(prog: checker.CheckedProgram, body: checker.IrBody, s: checker.IrLetElse) -> text {
+    match s.rest {
+        checker.IrRest.Covered => { return "" }
+        checker.IrRest.ReturnNone => { return " return none" }
+        checker.IrRest.ReturnSame => { return " return it" }
+        checker.IrRest.ReturnAs(r) => {
+            let mut out: text = " return"
+            let from: checker.NamedType = base_type(prog, *body.exprs.at(s.x))
+            let to: checker.NamedType = *prog.types.at(r.typ)
+            for p in r.items { out = "#{out} #{item_name(from, p.from)}\##{p.from}->#{item_name(to, p.to)}\##{p.to}" }
+            return out
+        }
+    }
 }
 
 fn expect_body(prog: checker.CheckedProgram, name: text, module: text, want: text) {
@@ -512,7 +562,7 @@ test "typed IR: nested loops and branches, and each way out of them" {
         """)
 }
 
-test "typed IR: the statements whose patterns are in the syntax tree have their blocks" {
+test "typed IR: a pattern has the number of its enumerator and its variable" {
     let main: text = """
         enum E { None, Num(i64), Many(i64[]) }
         struct Log { n: i64 }
@@ -556,11 +606,11 @@ test "typed IR: the statements whose patterns are in the syntax tree have their 
         """)
     expect_body(prog, "sum", "", """
         10 call (method .add param0:mut Log* 1:i64):nothing
-        11 match (deref receiver:E*):E {
+        11 match (deref receiver:E*):E E.None#0 {
           12 return none
-        } {
+        } E.Num#1(local0 n: i64) {
           13 return (or (.half local0:i64):i64 or none else [(.half (+ local0:i64 1:i64):i64):i64 or none]:i64 or none):i64 or none
-        } {
+        } E.Many#2(local1 ns: i64[]) {
           15 let local2 s = 0:i64
           16 for _, local3 n in local1:i64[] {
             16 local2:i64 := (+ local2:i64 (deref local3:i64*):i64):i64
@@ -568,7 +618,7 @@ test "typed IR: the statements whose patterns are in the syntax tree have their 
           17 for _ in 1:i64 ..= 2:i64 {
             17 local2:i64 := (+ local2:i64 1:i64):i64
           }
-          18 if let (.half local2:i64):i64 or none {
+          18 if let some(local4 v: i64) = (.half local2:i64):i64 or none {
             18 return local4:i64
           } else if (> local2:i64 9:i64):bool {
             18 return local2:i64
@@ -579,12 +629,12 @@ test "typed IR: the statements whose patterns are in the syntax tree have their 
 
         """)
     expect_body(prog, "first", "", """
-        23 let param0:E else {
+        23 let E.Num#1(local0 n: i64) = param0:E else E.Many#2 {
           24 return 1:i64
-        } {
+        } _ {
           25 return 2:i64
         }
-        27 let (.half local0:i64):i64 or none else {
+        27 let some(local1 m: i64) = (.half local0:i64):i64 or none else _ {
           27 return local0:i64
         }
         28 let _ = local1:i64
@@ -595,6 +645,100 @@ test "typed IR: the statements whose patterns are in the syntax tree have their 
         31 return
 
         """)
+}
+
+test "typed IR: '?' has the enumerator that is returned for each one that is left" {
+    let main: text = """
+        type Pos = i64 where self > 0
+        struct Cell { n: i64, ns: mut i64[] }
+        enum E { Ok(i64), Bad(text), Late, Full(mut i64[]) }
+        enum R { Full(i64[]), Late, Ok(i64), Bad(text) }
+        enum Step { Done = 4, Skip = 1, Stop = 9 }
+        enum Top { Stop = 1, Done = 2, Skip = 3 }
+        enum K { None, Some(Cell) }
+        fnshape F(e: E) -> R
+        fn next(e: E, #k: mut K*) -> R {
+            let E.Ok(n) = e?
+            let E.Ok(_) = e? else {
+                E.Bad(_) | E.Late => { return R.Late }
+            }
+            if let K.Some(c*) = *k { c->n = n }
+            return R.Late
+        }
+        fn same(e: E*) -> Step {
+            match step() {
+                Step.Skip | Step.Done => {}
+                Step.Stop => { return Step.Done }
+            }
+            let Step.Skip = step()?
+            if let E.Ok(n*) = *e { return Step.Done }
+            return Step.Stop
+        }
+        fn step() -> Step { return Step.Done }
+        fn top() -> Top {
+            let Step.Done = step()?
+            return Top.Done
+        }
+        fn half(n: i64) -> i64 or none { return n / 2 }
+        fn quarter(n: i64) -> Pos or none {
+            let mut h: Pos = half(n)?
+            let _: Pos = half(h)?
+            h = h + 1
+            return h
+        }
+        fn hold() -> F {
+            return fn(e: E) -> R {
+                let E.Late = e?
+                return R.Late
+            }
+        }
+
+        """
+    let prog = check_app(main, new []) else { return }
+    expect_body(prog, "next", "", """
+        11 let E.Ok#0(local0 n: i64) = param0:E else return E.Bad#1->R.Bad#3 E.Late#2->R.Late#1 E.Full#3->R.Full#0
+        12 let E.Ok#0 = param0:E else E.Bad#1 E.Late#2 {
+          13 return Late:R
+        } return E.Full#3->R.Full#0
+        15 if let K.Some#1(local1 c*: mut Cell*) = (deref param1:mut K*):K {
+          15 (local1:mut Cell* ->n):i64 := local0:i64
+        }
+        16 return Late:R
+
+        """)
+    expect_body(prog, "same", "", """
+        19 match (.step):Step Step.Skip#1 Step.Done#0 {
+        } Step.Stop#2 {
+          21 return Done:Step
+        }
+        23 let Step.Skip#1 = (.step):Step else return it
+        24 if let E.Ok#0(local0 n*: i64*) = (deref param0:E*):E {
+          24 return Done:Step
+        }
+        25 return Stop:Step
+
+        """)
+    expect_body(prog, "top", "", """
+        29 let Step.Done#0 = (.step):Step else return Step.Skip#1->Top.Skip#2 Step.Stop#2->Top.Stop#0
+        30 return Done:Top
+
+        """)
+    expect_body(prog, "quarter", "", """
+        34 let some(local0 h: Pos) = (.half param0:i64):i64 or none else return none
+        35 let some(_: Pos) = (.half local0:Pos):i64 or none else return none
+        36 local0:Pos := (+ local0:Pos 1:i64):i64
+        37 return local0:Pos
+
+        """)
+    let body = body_of(prog, "hold", "") else { return }
+    let inner: checker.IrBody = *body.anon_fns[0].body
+    let got: text = shown_block(prog, inner, inner.root, "")
+    let want: text = """
+        41 let E.Late#2 = param0:E else return E.Ok#0->R.Ok#2 E.Bad#1->R.Bad#3 E.Full#3->R.Full#0
+        42 return Late:R
+
+        """
+    assert got.eq(want), "got\n#{got}\nwant\n#{want}"
 }
 
 test "typed IR: the body of an anonymous function is apart from the one around it" {

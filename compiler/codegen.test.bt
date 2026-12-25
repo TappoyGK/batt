@@ -459,30 +459,150 @@ test "codegen: what is missing from the body of a function is an error with a pl
                 nodes = new [checker.IrStmtNode.Call(ex(-1))]
                 wants = new ["no expression -1"]
             }
-            checker.IrStmtNode.Match(s) => {
-                nodes = new [checker.IrStmtNode.Match(checker.IrMatch { stmt: s.stmt, x: s.x, arms: new [s.arms[0]] }), checker.IrStmtNode.Match(checker.IrMatch { stmt: s.stmt, x: s.x, arms: new [s.arms[0], block_no(99)] }), checker.IrStmtNode.Match(checker.IrMatch { stmt: s.stmt, x: ex(-1), arms: s.arms })]
-                wants = new ["1 blocks for the 2 arms", "no block 99", "no expression -1"]
-            }
-            checker.IrStmtNode.LetElse(s) => {
-                nodes = new [checker.IrStmtNode.LetElse(checker.IrLetElse { stmt: s.stmt, x: s.x, blocks: new [] }), checker.IrStmtNode.LetElse(checker.IrLetElse { stmt: s.stmt, x: ex(-1), blocks: s.blocks })]
-                wants = new ["0 blocks for the 1 arms", "no expression -1"]
-            }
-            checker.IrStmtNode.IfLet(s) => {
-                nodes = new [checker.IrStmtNode.IfLet(checker.IrIfLet { stmt: s.stmt, x: s.x, then: block_no(99), other: s.other }), checker.IrStmtNode.IfLet(checker.IrIfLet { stmt: s.stmt, x: ex(-1), then: s.then, other: s.other })]
-                wants = new ["no block 99", "no expression -1"]
-            }
             _ => {}
         }
         for j, node in nodes {
             cases.#push(Broken { body: checker.FuncBody.Typed(with_stmt(body, i, node)), want: wants[j] })
         }
     }
-    assert last > 15 && cases.len() > 45, "#{last} statements, #{cases.len()} cases"
+    assert last > 15 && cases.len() > 40, "#{last} statements, #{cases.len()} cases"
     for c in cases {
         let got: text = main_c(with_body(prog, fid, c.body))
         assert got.starts_with("error: main.p.bt:"), "#{got}, want '#{c.want}'"
         assert got.contains("internal error: typed IR: ") && got.contains(c.want), "#{got}, want '#{c.want}'"
     }
+}
+
+struct BrokenStmt {
+    node: checker.IrStmtNode,
+    want: text,
+}
+
+fn item_no(item: i64) -> checker.IrItem { return checker.IrItem { item: item, local: checker.no_local(), by_ptr: false } }
+
+fn arm_of(items: checker.IrItem[], body: checker.BlockId) -> checker.IrArm { return checker.IrArm { items: items, body: body } }
+
+fn match_with(s: checker.IrMatch, arms: checker.IrArm[]) -> checker.IrStmtNode {
+    return checker.IrStmtNode.Match(checker.IrMatch { x: s.x, arms: arms })
+}
+
+fn else_with(s: checker.IrLetElse, arms: checker.IrArm[], rest: checker.IrRest) -> checker.IrStmtNode {
+    return checker.IrStmtNode.LetElse(checker.IrLetElse { x: s.x, pattern: s.pattern, arms: arms, rest: rest })
+}
+
+fn return_as(typ: checker.TypeId, from: i64, to: i64) -> checker.IrRest {
+    return checker.IrRest.ReturnAs(checker.IrReturnAs { typ: typ, items: new [checker.IrItemPair { from: from, to: to }] })
+}
+
+fn if_let_with(s: checker.IrIfLet, pattern: checker.IrPattern) -> checker.IrStmtNode {
+    return checker.IrStmtNode.IfLet(checker.IrIfLet { x: s.x, pattern: pattern, then: s.then, other: s.other })
+}
+
+test "codegen: what is missing from a pattern is an error with a place" {
+    let main: text = """
+        enum E { A(i64), B, C(i64) }
+        enum R { C(i64), B, A(i64) }
+        enum N { A = 1 }
+        fn f(e: E) -> R {
+            match e {
+                E.A(v) => { return R.A(v) }
+                E.B | E.C(_) => {}
+            }
+            let E.B = e?
+            if let E.C(w) = e { return R.C(w) }
+            return R.B
+        }
+        fn g(n: i64) -> i64 or none {
+            let v = g(n)?
+            return v
+        }
+
+        """
+    let prog = check_app(main, new []) else { return }
+    let r_id = prog.main_type_names->get("R") else { return }
+    let n_id = prog.main_type_names->get("N") else { return }
+    let mut cnt: i64 = 0
+    for name in new ["f", "g"] {
+        let fid = prog.main_func_names->get(name) else { return }
+        let checker.FuncBody.Typed(body) = *prog.body(fid) else {
+            assert false, "'#{name}' has no typed body"
+            return
+        }
+        for i, st in body.stmts {
+            let all: mut BrokenStmt[] = new [; 12]
+            match st.node {
+                checker.IrStmtNode.Match(s) => {
+                    let a: checker.IrArm = s.arms[0]
+                    let bc: checker.IrArm = s.arms[1]
+                    all.#push(BrokenStmt { node: checker.IrStmtNode.Match(checker.IrMatch { x: ex(-1), arms: s.arms }), want: "no expression -1" })
+                    all.#push(BrokenStmt { node: match_with(s, new [arm_of(a.items, block_no(99)), bc]), want: "no block 99" })
+                    all.#push(BrokenStmt { node: match_with(s, new [arm_of(a.items, body.root), bc]), want: "which comes after it" })
+                    all.#push(BrokenStmt { node: match_with(s, new [arm_of(new [item_no(3)], a.body), bc]), want: "no enumerator 3 (there are 3)" })
+                    all.#push(BrokenStmt { node: match_with(s, new [arm_of(new [item_no(-1)], a.body), bc]), want: "no enumerator -1" })
+                    all.#push(BrokenStmt { node: match_with(s, new [arm_of(new [], a.body), bc]), want: "arm 0 for '_' is not the last one" })
+                    let no_payload: checker.IrItem = checker.IrItem { item: 1, local: a.items[0].local, by_ptr: false }
+                    all.#push(BrokenStmt { node: match_with(s, new [arm_of(new [no_payload], a.body), bc]), want: "enumerator 1 has no payload" })
+                    let no_ptr: checker.IrItem = checker.IrItem { item: 0, local: a.items[0].local, by_ptr: true }
+                    all.#push(BrokenStmt { node: match_with(s, new [arm_of(new [no_ptr], a.body), bc]), want: "is no pointer" })
+                }
+                checker.IrStmtNode.LetElse(s) => {
+                    if let checker.IrPattern.Some(_) = s.pattern {
+                        all.#push(BrokenStmt { node: else_with(s, new [], checker.IrRest.ReturnSame), want: "an enumerator for 'none'" })
+                        all.#push(BrokenStmt { node: else_with(s, new [], return_as(r_id, 0, 0)), want: "no enumerator 0 (there are 0)" })
+                        all.#push(BrokenStmt { node: checker.IrStmtNode.LetElse(checker.IrLetElse { x: ex(0), pattern: s.pattern, arms: s.arms, rest: s.rest }), want: "expression 0 is never none" })
+                    } else {
+                        all.#push(BrokenStmt { node: else_with(s, new [], checker.IrRest.Covered), want: "no arm for what the pattern does not take" })
+                        all.#push(BrokenStmt { node: else_with(s, new [], checker.IrRest.ReturnNone), want: "'none' for an enumerator" })
+                        all.#push(BrokenStmt { node: else_with(s, new [], checker.IrRest.ReturnAs(checker.IrReturnAs { typ: r_id, items: new [] })), want: "no enumerator to return" })
+                        all.#push(BrokenStmt { node: else_with(s, new [], return_as(checker.no_type(), 0, 2)), want: "no type -1" })
+                        all.#push(BrokenStmt { node: else_with(s, new [], return_as(r_id, 3, 2)), want: "no enumerator 3" })
+                        all.#push(BrokenStmt { node: else_with(s, new [], return_as(r_id, 0, 3)), want: "no enumerator 3" })
+                        all.#push(BrokenStmt { node: else_with(s, new [], return_as(r_id, 0, 1)), want: "enumerator 0 cannot be returned as 1" })
+                        all.#push(BrokenStmt { node: else_with(s, new [], return_as(n_id, 1, 0)), want: "enumerator 1 cannot be returned as 0" })
+                    }
+                }
+                checker.IrStmtNode.IfLet(s) => {
+                    all.#push(BrokenStmt { node: if_let_with(s, checker.IrPattern.Item(checker.IrItem { item: 2, local: checker.LocalId { index: 99 }, by_ptr: false })), want: "no variable 99" })
+                    all.#push(BrokenStmt { node: if_let_with(s, checker.IrPattern.Item(item_no(3))), want: "no enumerator 3" })
+                    all.#push(BrokenStmt { node: if_let_with(s, checker.IrPattern.Some(checker.IrSome { local: checker.no_local(), typ: checker.value_type(checker.i64_id()) })), want: "is never none" })
+                    all.#push(BrokenStmt { node: checker.IrStmtNode.IfLet(checker.IrIfLet { x: s.x, pattern: s.pattern, then: block_no(99), other: s.other }), want: "no block 99" })
+                }
+                _ => {}
+            }
+            for c in all {
+                cnt = cnt + 1
+                let got: text = main_c(with_body(prog, fid, checker.FuncBody.Typed(with_stmt(body, i, c.node))))
+                assert got.starts_with("error: main.p.bt:") && got.contains("internal error: typed IR: ") && got.contains(c.want), "#{got}, want '#{c.want}'"
+            }
+        }
+    }
+    assert cnt == 23, "#{cnt} cases"
+}
+
+test "codegen: a pattern and what '?' returns are written without looking up names" {
+    let m = mod_src("m", "enum E { A(i64), B, C(text) }\nfn next(n: i64) -> E\n", "impl fn next(n: i64) -> E {\n    if n > 0 { return E.A(n) }\n    return E.B\n}\n")
+    let main: text = """
+        use m
+        enum E { A = 1, B = 2 }
+        enum R { C(text), B, A(i64) }
+        fn half(n: i64) -> i64 or none { return n / 2 }
+        fn f(e: m.E, k: E) -> R {
+            let m.E.A(n) = e?
+            match k {
+                E.A => { return R.A(n) }
+                E.B => {}
+            }
+            let v: i64 = half(n) or 0
+            let w: i64 = half(v) else { return R.B }
+            if let m.E.C(s) = m.next(w) { return R.C(s) }
+            return R.A(w)
+        }
+
+        """
+    let prog = check_app(main, new [m]) else { return }
+    let code: text = main_c(prog)
+    assert code.contains("if (_batt_m_0.tag != batt_m_m_E_tag_A) {\n        if (_batt_m_0.tag == batt_m_m_E_tag_B) {\n            return (batt_R){ .tag = batt_R_tag_B };\n        }\n        return (batt_R){ .tag = batt_R_tag_C, .data = { .C = _batt_m_0.data.C } };\n    }"), code
+    assert code.eq(main_c(without_names(prog)))
 }
 
 test "codegen: an anonymous function without a body is an error with a place" {
