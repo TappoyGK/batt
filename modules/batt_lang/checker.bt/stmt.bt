@@ -333,7 +333,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
         if self->an_on && !self->has_err {
             self->#an_restore(an_join(an_then, self->an_snapshot()))
         }
-        self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { x: target.ir, pattern: IrPattern.Some(IrSome { local: local, typ: target.typ }), then: then, other: other }))
+        self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { x: target.ir, pattern: IrPattern.Some(IrSome { local: local, typ: target.typ, check: IrCheck.None }), then: then, other: other }))
         return
     }
     let target_is_arena: bool = self->is_place_expr(s.value)
@@ -684,7 +684,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
             local = self->rec->last_local()
             self->#an_bind(s.pattern.bind_name, self->#an_eval(s.value))
         }
-        self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { x: target.ir, pattern: IrPattern.Some(IrSome { local: local, typ: final_t }), arms: arms, rest: rest }))
+        self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { x: target.ir, pattern: IrPattern.Some(IrSome { local: local, typ: final_t, check: check_of(self->types, final_t) }), arms: arms, rest: rest }))
         return
     }
     let target_is_arena: bool = self->is_place_expr(s.value)
@@ -962,7 +962,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                             self->#fail(s.pos, "cannot propagate enumerator '#{et.name}.#{ev_name}' to return type '#{ret_et.name}'")
                             return
                         }
-                        pairs.#push(IrItemPair { from: idx, to: ridx })
+                        pairs.#push(IrItemPair { from: idx, to: ridx, check: IrCheck.None })
                     }
                 } else {
                     let vi: VariantInfo = et.variants[idx]
@@ -990,7 +990,9 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                         }
                         return
                     }
-                    pairs.#push(IrItemPair { from: idx, to: rvidx })
+                    let mut check: IrCheck = rvi.check
+                    if vi.payload.id().eq(rvi.payload.id()) { check = IrCheck.None }
+                    pairs.#push(IrItemPair { from: idx, to: rvidx, check: check })
                 }
             }
             rest = IrRest.ReturnSame
@@ -1091,7 +1093,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                 local = self->rec->last_local()
                 self->#an_bind(s.name, self->#an_eval(s.value))
             }
-            self->rec->#add_stmt(s.pos, IrStmtNode.Let(IrLet { local: local, typ: final_t, value: val.ir }))
+            self->rec->#add_stmt(s.pos, IrStmtNode.Let(IrLet { local: local, typ: final_t, value: val.ir, check: check_of(self->types, final_t) }))
         }
         ast.Stmt.Assign(s) => {
             let place_t: Type = self->#check_assign_stmt(s)
@@ -1562,8 +1564,8 @@ fn Checker.#check_loop_once(stmt: ast.Stmt*) {
     }
 }
 
-fn Checker.#add_assign(pos: diag.Pos, place: ExprId, value: ExprId) {
-    self->rec->#add_stmt(pos, IrStmtNode.Assign(IrAssign { place: place, value: value }))
+fn Checker.#add_assign(pos: diag.Pos, place: ExprId, typ: Type, value: ExprId) {
+    self->rec->#add_stmt(pos, IrStmtNode.Assign(IrAssign { place: place, value: value, check: check_of(self->types, typ) }))
 }
 
 // Returns the type of the assigned place.
@@ -1636,7 +1638,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                             self->#fail(s.pos, "cannot store arena-local value into outer pointer field")
                             return Type.Void
                         }
-                        self->#add_assign(s.pos, place, val_r.ir)
+                        self->#add_assign(s.pos, place, elem_t, val_r.ir)
                         return elem_t
                     }
                     ast.OptExpr.None => {
@@ -1650,7 +1652,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                             self->#fail(s.pos, "cannot store arena-local value into outer pointer field")
                             return Type.Void
                         }
-                        self->#add_assign(s.pos, field, val_r.ir)
+                        self->#add_assign(s.pos, field, ft, val_r.ir)
                         return ft
                     }
                 }
@@ -1689,7 +1691,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     self->#fail(s.pos, "cannot store arena-local value into outer slice")
                     return Type.Void
                 }
-                self->#add_assign(s.pos, place, val_r.ir)
+                self->#add_assign(s.pos, place, elem_t, val_r.ir)
                 return elem_t
             }
             ast.AssignTarget.Deref(de) => {
@@ -1716,7 +1718,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     self->#fail(s.pos, "cannot store arena-local value into outer pointer")
                     return Type.Void
                 }
-                self->#add_assign(s.pos, place, val_r.ir)
+                self->#add_assign(s.pos, place, target_t, val_r.ir)
                 return target_t
             }
             ast.AssignTarget.Var(parts) => {
@@ -1772,7 +1774,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                         av: v.av,
                     }
                 }
-                self->#add_assign(s.pos, place, val_r.ir)
+                self->#add_assign(s.pos, place, cur_t, val_r.ir)
                 return cur_t
             }
             ast.AssignTarget.Chain(lhs) => {
@@ -1788,7 +1790,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     self->#fail(s.pos, "cannot store arena-local value into outer target")
                     return Type.Void
                 }
-                self->#add_assign(s.pos, lr.ir, val_r.ir)
+                self->#add_assign(s.pos, lr.ir, lr.typ, val_r.ir)
                 return lr.typ
             }
         }

@@ -2,15 +2,28 @@ use batt_lang.checker
 use util.diag
 use util.strbuf as sb
 
-fn Emitter.emit_refinement_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Type, expr_code: text, indent: text) {
-    if !is_refined_type(self->prog.types, t) {
-        return
-    }
-    let rkey: text = self->prog.types.at(t.id())->slice_key
+// The line that stops the program when 'code' does not meet the check
+fn Emitter.check_line(check: checker.IrCheck, code: text) -> text or none {
+    let checker.IrCheck.Refined(tid) = check else { return none }
+    let rkey: text = self->prog.types.at(tid)->slice_key
+    return "_BATT_CONTRACT(_batt_pred_#{rkey}(arena, #{code}), \"refinement failed: #{rkey}\");"
+}
+
+// Checks what 'code' reads, and reports 'pos'. Without the contracts the code is not
+// there, so it must run nothing of the program.
+fn Emitter.emit_check(#b: mut sb.StrBuf*, pos: diag.Pos, check: checker.IrCheck, code: text, indent: text) {
+    let line = self->check_line(check, code) else { return }
     b->#push_line("#ifndef BATT_NO_CONTRACTS")
     push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-    b->#push_line("#{indent}_BATT_CONTRACT(_batt_pred_#{rkey}(arena, #{expr_code}), \"refinement failed: #{rkey}\");")
+    b->#push_line("#{indent}#{line}")
     b->#push_line("#endif")
+}
+
+// The same in a function of C that gets the place to report from its caller
+fn Emitter.emit_caller_check(#b: mut sb.StrBuf*, check: checker.IrCheck, code: text, indent: text) {
+    let checker.IrCheck.Refined(tid) = check else { return }
+    let rkey: text = self->prog.types.at(tid)->slice_key
+    b->#push_line("#{indent}_BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, #{code}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
 }
 
 // An 'arena fn' works in an arena of its own, from here to emit_arena_leave.
@@ -222,7 +235,7 @@ fn Emitter.#emit_return_val(#b: mut sb.StrBuf*, pos: diag.Pos, val_code: text, i
         has_ens = func_has_ensures(self->prog, fi)
         ret_t = fi.sig.return_type
     }
-    let needs_tmp: bool = self->in_arena_fn || is_refined_type(self->prog.types, ret_t) || has_ens
+    let needs_tmp: bool = self->in_arena_fn || !self->cur_ret_check.is_none() || has_ens
     if needs_tmp {
         b->#push_line("#{indent}{")
         let inner: text = "#{indent}    "
@@ -230,7 +243,7 @@ fn Emitter.#emit_return_val(#b: mut sb.StrBuf*, pos: diag.Pos, val_code: text, i
         b->#push_text(inner)
         push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
         b->#push_line(" = #{self->#returned(ret_t, indent_continuation(val_code, "    "))};")
-        self->emit_refinement_stmt(#b, pos, ret_t, "_batt_result", inner)
+        self->emit_check(#b, pos, self->cur_ret_check, "_batt_result", inner)
         if has_ens {
             self->#emit_func_contracts(#b, *self->prog.funcs.at(self->cur_func_id), true, false, inner)
         }
@@ -340,9 +353,7 @@ fn Emitter.#emit_return_item(#b: mut sb.StrBuf*, pos: diag.Pos, m: Matched, ret:
         return
     }
     let raw_payload: text = "#{m.name}#{m.acc}data.#{c_name(from.name)}"
-    if is_refined_type(self->prog.types, to.payload) && !from.payload.id().eq(to.payload.id()) {
-        self->emit_refinement_stmt(#b, pos, to.payload, raw_payload, indent)
-    }
+    self->emit_check(#b, pos, pair.check, raw_payload, indent)
     let payload: text = self->#adapt_slice_ro(raw_payload, from.payload, to.payload)
     self->#emit_return_val(#b, pos, self->variant_lit(ret.cname, to.name, payload), indent)
 }
@@ -420,13 +431,13 @@ fn Emitter.#emit_opt_let_else_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, s: checker
     b->#push_line("#{indent}}")
     let raw_val: text = self->#adapt_slice_ro("#{mvar}.value", val.typ, some.typ)
     if some.local.is_none() {
-        self->emit_refinement_stmt(#b, pos, some.typ, raw_val, indent)
+        self->emit_check(#b, pos, some.check, raw_val, indent)
         return
     }
     b->#push_text(indent)
     self->#emit_local_decl(#b, some.local)
     b->#push_line(" = #{raw_val};")
-    self->emit_refinement_stmt(#b, pos, some.typ, c_name(self->body.local(some.local)->name), indent)
+    self->emit_check(#b, pos, some.check, c_name(self->body.local(some.local)->name), indent)
 }
 
 fn Emitter.#emit_match_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, s: checker.IrMatch, indent: text) {
@@ -478,7 +489,7 @@ fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedE
     if vr.is_opt {
         let vr_opt_ct: text = self->#register_opt_helper(vr.typ)
         let same_opt: bool = vr_opt_ct.eq(opt_ct)
-        let needs_tmp: bool = !same_opt || self->in_arena_fn || is_refined_type(self->prog.types, ret_t) || has_ens
+        let needs_tmp: bool = !same_opt || self->in_arena_fn || !self->cur_ret_check.is_none() || has_ens
         if needs_tmp {
             b->#push_line("#{indent}{")
             let inner: text = "#{indent}    "
@@ -490,13 +501,12 @@ fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedE
             if !returned.eq("_batt_opt.value") {
                 b->#push_line("#{inner}if (_batt_opt.ok) { _batt_opt.value = #{returned}; }")
             }
-            if is_refined_type(self->prog.types, ret_t) || has_ens {
+            if !self->cur_ret_check.is_none() || has_ens {
                 let chk_b: mut sb.StrBuf* = sb.make()
                 let sub: text = "#{inner}    "
-                if is_refined_type(self->prog.types, ret_t) {
-                    let rkey: text = self->prog.types.at(ret_t.id())->slice_key
+                if let line = self->check_line(self->cur_ret_check, "_batt_result") {
                     push_line_directive(#chk_b, self->emit_lines, pos.file, pos.line)
-                    chk_b->#push_line("#{sub}_BATT_CONTRACT(_batt_pred_#{rkey}(arena, _batt_result), \"refinement failed: #{rkey}\");")
+                    chk_b->#push_line("#{sub}#{line}")
                 }
                 if has_ens {
                     self->in_no_contracts_guard = true
@@ -529,7 +539,7 @@ fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedE
         return
     }
     let val_code: text = self->#adapt_slice_ro(vr.code, vr.typ, ret_t)
-    let needs_tmp: bool = self->in_arena_fn || is_refined_type(self->prog.types, ret_t) || has_ens
+    let needs_tmp: bool = self->in_arena_fn || !self->cur_ret_check.is_none() || has_ens
     if needs_tmp {
         b->#push_line("#{indent}{")
         let inner: text = "#{indent}    "
@@ -537,7 +547,7 @@ fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedE
         b->#push_text(inner)
         push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
         b->#push_line(" = #{self->#returned(ret_t, indent_continuation(val_code, "    "))};")
-        self->emit_refinement_stmt(#b, pos, ret_t, "_batt_result", inner)
+        self->emit_check(#b, pos, self->cur_ret_check, "_batt_result", inner)
         if has_ens {
             self->#emit_func_contracts(#b, *self->prog.funcs.at(self->cur_func_id), true, false, inner)
         }
@@ -587,14 +597,14 @@ fn Emitter.#emit_stmt(#b: mut sb.StrBuf*, id: checker.StmtId, indent: text) {
             let code: text = self->#adapt_slice_ro(val.code, val.typ, final_t)
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
             if s.local.is_none() {
-                if is_refined_type(self->prog.types, final_t) {
+                if !s.check.is_none() {
                     b->#push_line("#{indent}{")
                     let inner: text = "#{indent}    "
                     self->mark_pos(#b, pos)
                     b->#push_text(inner)
                     push_param_decl(#b, c_resolved_type(self->prog.types, final_t), "_batt_discard")
                     b->#push_line(" = #{code};")
-                    self->emit_refinement_stmt(#b, pos, final_t, "_batt_discard", inner)
+                    self->emit_check(#b, pos, s.check, "_batt_discard", inner)
                     b->#push_line("#{indent}}")
                 } else {
                     b->#push_line("#{indent}#{code};")
@@ -604,7 +614,7 @@ fn Emitter.#emit_stmt(#b: mut sb.StrBuf*, id: checker.StmtId, indent: text) {
                 b->#push_text(indent)
                 push_param_decl(#b, c_resolved_type(self->prog.types, final_t), c_name(name))
                 b->#push_line(" = #{code};")
-                self->emit_refinement_stmt(#b, pos, final_t, c_name(name), indent)
+                self->emit_check(#b, pos, s.check, c_name(name), indent)
                 self->#add_var(name, final_t)
             }
         }

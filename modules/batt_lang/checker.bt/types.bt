@@ -164,6 +164,27 @@ fn type_compatible(types: Types, actual: Type, target: Type) -> bool {
     return false
 }
 
+// What a value has to meet to be put into a place of type t
+fn check_of(types: Types, t: Type) -> IrCheck {
+    if t.is_value() && types.at(t.id())->kind == TypeKind.Refined { return IrCheck.Refined(t.id()) }
+    return IrCheck.None
+}
+
+impl fn IrCheck.is_none() -> bool { return self->eq(IrCheck.None) }
+
+impl fn IrCheck.eq(o: IrCheck) -> bool {
+    match *self {
+        IrCheck.None => {
+            if let IrCheck.None = o { return true }
+            return false
+        }
+        IrCheck.Refined(a) => {
+            if let IrCheck.Refined(b) = o { return a.eq(b) }
+            return false
+        }
+    }
+}
+
 fn type_is_effect(types: Types, t: Type) -> bool {
     if t.is_void() {
         return false

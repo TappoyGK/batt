@@ -382,6 +382,8 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
         has_ret = true
     }
 
+    let checks: mut IrCheck[] = new [; sig.pure_params.len()]
+    for j in 0..<sig.pure_params.len() { checks.#push(check_of(self->types, pp[j])) }
     return ResolvedSig {
         has_semi: sig.has_semi,
         effect_params: ep[0:sig.effect_params.len()],
@@ -391,6 +393,8 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
         has_return: has_ret,
         can_be_none: sig.can_be_none,
         return_type: ret_t,
+        pure_checks: checks,
+        return_check: check_of(self->types, ret_t),
     }
 }
 
@@ -465,7 +469,7 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
     for d in decls {
         if d.is_opaque { continue }
         let tid = self->find_local_declared_type(d.name) else { continue }
-        let dummy_f: FieldInfo = FieldInfo { name: "", typ: Type.Void }
+        let dummy_f: FieldInfo = FieldInfo { name: "", typ: Type.Void, check: IrCheck.None }
         let flist: mut FieldInfo[] = new [dummy_f; d.fields.len()]
         for j, f in d.fields {
             if f.name.eq("_") {
@@ -484,7 +488,7 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
                 self->#fail(f.pos, "struct field '#{f.name}' cannot have effect type")
                 return
             }
-            flist[j] = FieldInfo { name: f.name, typ: ft }
+            flist[j] = FieldInfo { name: f.name, typ: ft, check: check_of(self->types, ft) }
         }
         let nt: NamedType = *self->types.at(tid)
         self->#set_type(tid, NamedType {
@@ -563,7 +567,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 fn_sig: nt.fn_sig,
             })
         } else {
-            let dummy_v: VariantInfo = VariantInfo { name: "", tag: 0, has_payload: false, payload: Type.Void }
+            let dummy_v: VariantInfo = VariantInfo { name: "", tag: 0, has_payload: false, payload: Type.Void, check: IrCheck.None }
             let vs: mut VariantInfo[] = new [dummy_v; d.items.len()]
             for j, it in d.items {
                 if it.name.eq("_") {
@@ -587,7 +591,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                     }
                     has_p = true
                 }
-                vs[j] = VariantInfo { name: it.name, tag: j, has_payload: has_p, payload: pt }
+                vs[j] = VariantInfo { name: it.name, tag: j, has_payload: has_p, payload: pt, check: check_of(self->types, pt) }
             }
             self->#set_type(tid, NamedType {
                 id: nt.id,
