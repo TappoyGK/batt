@@ -566,8 +566,10 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#breaks_in_an_arm("else", "if i != 2 { n = n + 1 } else { break }", "22")
     t->#breaks_in_an_arm("else_if", "if i == 0 { n = n + 1 } else if i == 2 { break }", "21")
     t->#breaks_in_an_arm("if_let", "if let Way.Stop = way(i) { break }", "20")
+    t->#breaks_in_an_arm("if_let_else", "if let Way.Go = way(i) { n = n + 1 } else { break }", "22")
     t->#breaks_in_an_arm("let_else", "let Way.Go = way(i) else { break }", "20")
     t->#breaks_in_an_arm("match", "match way(i) {\n                    Way.Go => { n = n + 1 }\n                    Way.Stop => { break }\n                }", "22")
+    t->#breaks_in_an_arm("after_a_statement", "if i == 2 {\n                    n = n + 1\n                    break\n                }", "21")
     t->#fails("range_start_not_i64", "", "for i in true..<3 {}\n    return \"\"", "for range start must be i64")
     t->#runs("range_start_once", "fn start(#n: mut i64*) -> i64 {\n    *n = *n + 1\n    return 0\n}\n", "let n: mut i64* = new 0\n    let mut s: i64 = 0\n    for i in start(#n)..<3 { s = s + i }\n    return \"\#{s} \#{*n}\"", "3 1")
 
