@@ -813,7 +813,7 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     let bl_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
     ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 57 passed, 0 failed")
     let comp_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "compiler")])
-    ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, "Summary: 19 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, "Summary: 26 passed, 0 failed")
     // Each table of the checked program takes only ids of its own
     let ids_dir: text = sb.path_join(ctx->work, "ids")
     let ids_uses: mut IdUse[] = new [; 8]
@@ -1053,6 +1053,67 @@ fn check_package_files(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runne
     let found: proc.ProcOutput = proc~>exec(new ["grep", "-rhoE", "m_[A-Za-z_]*(count|head)\\(", c_dir])
     ctx->#assert_contains(cli; "a function that is allowed is in the C code", found.out, "count(")
     ctx->#assert_not_contains(cli; "a function that 'when unmut' rules out is not in the C code", found.out, "head(")
+
+    // A compiler whose checker loses the body of the function 'lost'. What it cannot write
+    // must reach neither the files of 'emit' nor the cache.
+    let bad_src: text = sb.path_join(ctx->work, "bad_compiler/compiler")
+    let bad_batt: text = sb.path_join(ctx->work, "bad_batt")
+    ctx->#write_file(cli, fs; sb.path_join(ctx->work, "bad_compiler/make.sh"), '''
+        set -e
+        for d in effects modules platforms; do ln -sfn "$1/$d" "$(dirname "$2")/$d"; done
+        cp -Rf "$1/compiler" "$2"
+        for f in builder.p.bt cmd.p.bt/emit.p.bt; do
+            sed 's/with_c_names(checked)/with_c_names(broken.lose(checked))/' "$1/compiler/$f" | awk '{ print } /^use codegen$/ { print "use broken" }' > "$2/$f"
+        done
+        ''')
+    let copied: proc.ProcOutput = proc~>exec(new ["sh", sb.path_join(ctx->work, "bad_compiler/make.sh"), ctx->root, bad_src])
+    ctx->#assert_ok_eq(cli; "copy the compiler to break it", copied, "")
+    ctx->#write_file(cli, fs; sb.path_join(bad_src, "broken.h.bt"), '''
+        use batt_lang.checker
+
+        fn lose(prog: checker.CheckedProgram) -> checker.CheckedProgram
+        ''')
+    ctx->#write_file(cli, fs; sb.path_join(bad_src, "broken.bt"), '''
+        use batt_lang.checker
+
+        impl fn lose(prog: checker.CheckedProgram) -> checker.CheckedProgram {
+            let bodies: mut checker.FuncBody[] = new [; prog.bodies.len()]
+            for i, b in prog.bodies {
+                if prog.funcs.list[i].name.eq("lost") {
+                    bodies.#push(checker.FuncBody.None)
+                } else {
+                    bodies.#push(b)
+                }
+            }
+            let mut p: checker.CheckedProgram = prog
+            p.bodies = bodies
+            return p
+        }
+        ''')
+    let bad_build: proc.ProcOutput = ctx->run_batt(proc; new ["build", "-o", bad_batt, bad_src])
+    ctx->#assert_ok_eq(cli; "build the broken compiler", bad_build, "")
+    let lost: text = sb.path_join(ctx->work, "lost_pkg")
+    ctx->#make_sys_pkg(cli, fs; lost, "main.p.bt")
+    ctx->#write_file(cli, fs; sb.path_join(lost, "m.h.bt"), "fn lost() -> i64\n")
+    ctx->#write_file(cli, fs; sb.path_join(lost, "m.bt"), "impl fn lost() -> i64 { return 0 }\n")
+    ctx->#write_file(cli, fs; sb.path_join(lost, "m.test.bt"), "test \"lost\" { assert lost() == 0 }\n")
+    ctx->#write_file(cli, fs; sb.path_join(lost, "main.p.bt"), '''
+        platform sys
+        use m
+
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return m.lost() }
+        ''')
+    for cmd in new ["emit", "build", "test"] {
+        let out: text = sb.path_join(ctx->work, "lost_#{cmd}")
+        let cache: text = "#{out}_cache"
+        let _ = fs~>mkdir_all(cache)
+        let mut args: text[] = new [bad_batt, cmd, "-o", out, lost]
+        if cmd.eq("test") { args = new [bad_batt, cmd, lost] }
+        let res: proc.ProcOutput = proc~>exec_env(args, new ["BATT_CACHE_DIR=#{cache}"])
+        let said: bool = res.err.contains("m.bt:1:1: internal error: typed IR: no body for 'lost'")
+        let left: proc.ProcOutput = proc~>exec(new ["find", ctx->work, "-path", "#{out}*", "-type", "f", "!", "-name", "*.h"])
+        ctx->#assert_eq(cli; "#{cmd}: what cannot be written is not left anywhere", "#{res.exit_code} #{said} #{left.out}", "1 true ")
+    }
 
     // --no-contracts also leaves out the predicates of refined types.
     let refined: text = sb.path_join(ctx->work, "refined_nc")

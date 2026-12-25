@@ -80,6 +80,7 @@ fn CNames.#name_type(nt: checker.NamedType) -> checker.NamedType {
         id: nt.id,
         name: nt.name,
         module_name: nt.module_name,
+        module_id: nt.module_id,
         cname: cname,
         slice_key: key,
         kind: nt.kind,
@@ -110,6 +111,7 @@ fn CNames.#name_func(fi: checker.FuncInfo, base: text) -> checker.FuncInfo {
     return checker.FuncInfo {
         id: fi.id,
         module_name: fi.module_name,
+        module_id: fi.module_id,
         recv_type_id: fi.recv_type_id,
         recv_mutate: fi.recv_mutate,
         name: fi.name,
@@ -153,7 +155,8 @@ fn is_builtin_name(name: text) -> bool {
     return false
 }
 
-impl fn with_c_names(prog: checker.CheckedProgram) -> checker.CheckedProgram {
+impl fn with_c_names(prog: checker.CheckedProgram) -> NamedResult {
+    if let bad = find_bad_id(prog) { return NamedResult.Err(bad) }
     let names: mut CNames* = new CNames { taken: new id_by_name.make() }
     names->#take_fixed(prog)
     let types: mut checker.NamedType[] = new [; prog.types.len()]
@@ -178,24 +181,8 @@ impl fn with_c_names(prog: checker.CheckedProgram) -> checker.CheckedProgram {
         if !fi.recv_type_id.is_none() { base = "#{types[fi.recv_type_id.index].cname}_#{fi.name}" }
         funcs[fid.index] = names->#name_func(fi, base)
     }
-    return checker.CheckedProgram {
-        platform_file: prog.platform_file,
-        effects: prog.effects,
-        source_file: prog.source_file,
-        types: checker.Types { list: types },
-        predicates: prog.predicates,
-        bodies: prog.bodies,
-        platform_type_ids: prog.platform_type_ids,
-        main_type_ids: prog.main_type_ids,
-        platform_type_names: prog.platform_type_names,
-        main_type_names: prog.main_type_names,
-        modules: prog.modules,
-        module_names: prog.module_names,
-        entries: prog.entries,
-        funcs: checker.Funcs { list: funcs },
-        main_func_ids: prog.main_func_ids,
-        main_func_names: prog.main_func_names,
-        embeds: prog.embeds,
-        tests: prog.tests,
-    }
+    let mut named: checker.CheckedProgram = prog
+    named.types = checker.Types { list: types }
+    named.funcs = checker.Funcs { list: funcs }
+    return NamedResult.Ok(named)
 }

@@ -367,7 +367,8 @@ test "typed IR: each instance of a module has its own" {
                 assert false, "not a call in '#{m.name}'"
                 return
             }
-            assert call.func_id.eq(prog.names(m.id)->pub_funcs.get("ok") or checker.no_func())
+            let ok: checker.FuncInfo* = prog.funcs.at(call.func_id)
+            assert ok->name.eq("ok") && ok->module_id.eq(m.id) && ok->is_public
             assert body.exprs.at(call.args[0])->typ.id().eq(nt.base_id)
             assert prog.types.at(nt.base_id)->module_name.eq(m.name)
             seen = seen + 1

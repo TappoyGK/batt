@@ -27,22 +27,16 @@ arena fn run_emit_effect_file(cli: cli.Cli, fs: fs.Fs; pkg_name: text, eff_path:
         }
     }
     let eff: loader.LoadedEffect = loader.LoadedEffect { pkg_name: pkg_name, alias: pkg_name, file: ef }
-    // The header is written from checked types, so check the effect in an empty program.
+    // The header is written from checked types, so check the effect without a platform.
     let no_decls: ast.PlatformFile = ast.PlatformFile { filename: eff_path, uses: new [], entries: new [] }
-    let no_source: ast.SourceFile = ast.SourceFile {
-        filename: eff_path,
-        platform_pos: diag.make_pos(eff_path, 0, 0),
-        platform_name: "",
-        uses: new [],
-        types: new [],
-        fn_shapes: new [],
-        structs: new [],
-        enums: new [],
-        funcs: new [],
-        tests: new [],
-    }
-    let checker.CheckResult.Ok(prog) = checker.check_program(no_decls, new [eff], new [], no_source, new []) else {
+    let checker.CheckResult.Ok(checked) = checker.check_platform(no_decls, new [eff]) else {
         checker.CheckResult.Err(d) => {
+            cli~>eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let codegen.NamedResult.Ok(prog) = codegen.with_c_names(checked) else {
+        codegen.NamedResult.Err(d) => {
             cli~>eprintln(diag.format(d))
             return 1
         }
@@ -80,7 +74,19 @@ fn run_emit_platform_pkg(cli: cli.Cli, fs: fs.Fs; graph: manifest.PackageGraph*,
     let project.LoadEffectsResult.Ok(effects) = project.load_platform_effects(cli, fs; graph, pf) else {
         return 1
     }
-    let hdr: text = codegen.emit_header(pf, effects, false)
+    let checker.CheckResult.Ok(checked) = checker.check_platform(pf, effects) else {
+        checker.CheckResult.Err(d) => {
+            cli~>eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let codegen.NamedResult.Ok(prog) = codegen.with_c_names(checked) else {
+        codegen.NamedResult.Err(d) => {
+            cli~>eprintln(diag.format(d))
+            return 1
+        }
+    }
+    let hdr: text = codegen.emit_header(prog, false)
     if !out_path.is_empty() {
         let fs.IoStatus.Ok = fs~>write_file(out_path, hdr) else {
             cli~>eprintln("error: failed to write generated header")
@@ -99,7 +105,12 @@ fn emit_loaded_app(cli: cli.Cli, fs: fs.Fs; app: project.LoadedApp, out_dir: tex
             return 1
         }
     }
-    let prog: checker.CheckedProgram = codegen.with_c_names(checked)
+    let codegen.NamedResult.Ok(prog) = codegen.with_c_names(checked) else {
+        codegen.NamedResult.Err(d) => {
+            cli~>eprintln(diag.format(d))
+            return 1
+        }
+    }
     let fs.IoStatus.Ok = fs~>mkdir_all(out_dir) else {
         cli~>eprintln("error: failed to create output directory")
         return 1
@@ -121,7 +132,7 @@ fn emit_loaded_app(cli: cli.Cli, fs: fs.Fs; app: project.LoadedApp, out_dir: tex
     let plat_m: manifest.Manifest = app.graph->plat()
     let hdr_name: text = "#{plat_m.name}.h"
     let plat_hdr_name: text = "_batt_plat.h"
-    let fs.IoStatus.Ok = fs~>write_file(sb.path_join(out_dir, hdr_name), codegen.emit_header(app.pf, app.effects, false)) else {
+    let fs.IoStatus.Ok = fs~>write_file(sb.path_join(out_dir, hdr_name), codegen.emit_header(prog, false)) else {
         cli~>eprintln("error: failed to write generated header")
         return 1
     }
@@ -136,7 +147,7 @@ fn emit_loaded_app(cli: cli.Cli, fs: fs.Fs; app: project.LoadedApp, out_dir: tex
         return 1
     }
     for pm in prog.modules.list {
-        let loader.Home.Own = pm.mod_ast.home else { continue }
+        if !pm.has_files() { continue }
         let mod_h_file: text = "mod_#{pm.name}.h"
         let codegen.EmitResult.Ok(mod_h) = codegen.emit_module_header(prog, plat_hdr_name, pm.id, false) else {
             codegen.EmitResult.Err(d) => {

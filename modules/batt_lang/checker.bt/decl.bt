@@ -72,6 +72,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             id: no_type(),
             name: name,
             module_name: mi.name,
+            module_id: self->cur_mod_idx,
             cname: "batt_m_#{mi.name}_#{name}",
             slice_key: "m_#{mi.name}_#{name}",
             kind: kind,
@@ -101,6 +102,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             id: no_type(),
             name: name,
             module_name: ei.alias,
+            module_id: no_module(),
             cname: "batt_#{ei.pkg_name}_#{name}",
             slice_key: "e_#{ei.pkg_name}_#{name}",
             kind: kind,
@@ -123,6 +125,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             alias: ei.alias,
             eff_ast: ei.eff_ast,
             type_ids: append_type(ei.type_ids, tid),
+            ops: ei.ops,
         }
         return tid
     }
@@ -134,6 +137,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         id: no_type(),
         name: name,
         module_name: "",
+        module_id: no_module(),
         cname: "batt_#{name}",
         slice_key: name,
         kind: kind,
@@ -167,6 +171,7 @@ fn Checker.#set_type_visibility(tid: TypeId, is_opaque: bool, is_sealed: bool)
         id: nt.id,
         name: nt.name,
         module_name: nt.module_name,
+        module_id: nt.module_id,
         cname: nt.cname,
         slice_key: nt.slice_key,
         kind: nt.kind,
@@ -192,6 +197,7 @@ fn Checker.#set_type_kind(tid: TypeId, kind: TypeKind)
         id: nt.id,
         name: nt.name,
         module_name: nt.module_name,
+        module_id: nt.module_id,
         cname: nt.cname,
         slice_key: nt.slice_key,
         kind: kind,
@@ -417,6 +423,7 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
             id: nt.id,
             name: nt.name,
             module_name: nt.module_name,
+            module_id: nt.module_id,
             cname: nt.cname,
             slice_key: nt.slice_key,
             kind: nt.kind,
@@ -447,6 +454,7 @@ fn Checker.#resolve_fn_shapes(decls: ast.FnShapeDecl[], defer: bool) {
             id: nt.id,
             name: nt.name,
             module_name: nt.module_name,
+            module_id: nt.module_id,
             cname: nt.cname,
             slice_key: nt.slice_key,
             kind: nt.kind,
@@ -495,6 +503,7 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
             id: nt.id,
             name: nt.name,
             module_name: nt.module_name,
+            module_id: nt.module_id,
             cname: nt.cname,
             slice_key: nt.slice_key,
             kind: nt.kind,
@@ -551,6 +560,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 id: nt.id,
                 name: nt.name,
                 module_name: nt.module_name,
+                module_id: nt.module_id,
                 cname: nt.cname,
                 slice_key: nt.slice_key,
                 kind: nt.kind,
@@ -597,6 +607,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 id: nt.id,
                 name: nt.name,
                 module_name: nt.module_name,
+                module_id: nt.module_id,
                 cname: nt.cname,
                 slice_key: nt.slice_key,
                 kind: nt.kind,
@@ -893,26 +904,27 @@ fn Checker.#check_contracts_with_self(ast_sig: ast.Signature, sig: ResolvedSig, 
     return conds
 }
 
-fn Checker.#declare_operation(d: ast.OperationDecl) {
+fn Checker.#declare_operation(d: ast.OperationDecl) -> EffectOpId or none {
     if d.name.eq("_") {
         self->#fail(d.pos, "operation name cannot be '_'")
-        return
+        return none
     }
     let tid = self->find_platform_type(d.type_name) else {
         self->#fail(d.pos, "operation declared on undefined type '#{d.type_name}'")
-        return
+        return none
     }
     let nt: NamedType = *self->types.at(tid)
     if nt.kind != TypeKind.Effect {
         self->#fail(d.pos, "platform operations can only be declared on effect types (got '#{d.type_name}')")
-        return
+        return none
     }
     if let _ = find_op(nt, d.name) {
         self->#fail(d.pos, "duplicate operation '#{d.name}' on type '#{d.type_name}'")
-        return
+        return none
     }
     let sig: ResolvedSig = self->#resolve_signature(d.sig)
-    if self->has_err { return }
+    if self->has_err { return none }
+    let id: EffectOpId = EffectOpId { owner: tid, op: nt.ops.len() } // before it is added
     self->#add_op(tid, OpInfo {
         is_builtin: false,
         needs_arena: true,
@@ -926,6 +938,7 @@ fn Checker.#declare_operation(d: ast.OperationDecl) {
         conds: new [],
         paths: no_paths(),
     })
+    return id
 }
 
 fn Checker.#add_effect_info(ei: EffectInfo) -> i64
@@ -953,6 +966,7 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
         alias: eff.alias,
         eff_ast: eff,
         type_ids: empty_ids,
+        ops: new [],
     })
     self->cur_eff_idx = eidx
     self->cur_mod_idx = no_module()
@@ -1013,12 +1027,14 @@ fn Checker.#check_effect(eff: loader.LoadedEffect) {
     if self->has_err { return }
 
     // Pass 3: operations
+    let ops: mut EffectOpId[] = new [; eff.file.decls.len()]
     for decl in eff.file.decls {
         if let ast.EffectItem.Operation(d) = decl {
-            self->#declare_operation(d)
-            if self->has_err { return }
+            let id = self->#declare_operation(d) else { return }
+            ops.#push(id)
         }
     }
+    self->effects[eidx].ops = ops
 
     // Pass 4: check operation contracts
     for tid in self->effects[eidx].type_ids {
@@ -1436,6 +1452,7 @@ fn Checker.#register_header_funcs(mod_ast: loader.Module) {
         let fid: FuncId = self->#add_func(FuncInfo {
             id: no_func(),
             module_name: mod_ast.name,
+            module_id: self->cur_mod_idx,
             recv_type_id: recv_tid,
             recv_mutate: fsd.recv_mutate,
             name: fsd.name,
@@ -1516,6 +1533,7 @@ fn Checker.#register_module_funcs(mod_ast: loader.Module, first_pub: FuncId) -> 
                 self->#set_func(pfid, FuncInfo {
                     id: pfi.id,
                     module_name: pfi.module_name,
+                    module_id: pfi.module_id,
                     recv_type_id: pfi.recv_type_id,
                     recv_mutate: pfi.recv_mutate,
                     name: pfi.name,
@@ -1567,6 +1585,7 @@ fn Checker.#register_module_funcs(mod_ast: loader.Module, first_pub: FuncId) -> 
                 let fid: FuncId = self->#add_func(FuncInfo {
                     id: no_func(),
                     module_name: mod_ast.name,
+                    module_id: self->cur_mod_idx,
                     recv_type_id: recv_tid,
                     recv_mutate: fd.recv_mutate,
                     name: fd.name,
@@ -1631,6 +1650,7 @@ fn Checker.#register_module_tests(mod_ast: loader.Module) -> FuncId[] {
             let fid: FuncId = self->#add_func(FuncInfo {
                 id: no_func(),
                 module_name: mod_ast.name,
+                module_id: self->cur_mod_idx,
                 recv_type_id: no_type(),
                 recv_mutate: false,
                 name: t_name,
@@ -1814,6 +1834,7 @@ fn Checker.#register_main_funcs(sf: ast.SourceFile) {
         let fid: FuncId = self->#add_func(FuncInfo {
             id: no_func(),
             module_name: "",
+            module_id: no_module(),
             recv_type_id: recv_tid,
             recv_mutate: fd.recv_mutate,
             name: fd.name,
@@ -1987,6 +2008,7 @@ fn Checker.#bind_type_id(pos: diag.Pos, b: loader.TypeParamBind) -> TypeId or no
         id: no_type(),
         name: b.assume_param,
         module_name: "",
+        module_id: no_module(),
         cname: "",
         slice_key: "",
         kind: TypeKind.Refined,
@@ -2081,6 +2103,7 @@ fn Checker.#set_type_assume(tid: TypeId, assume: TypeAssume)
         id: nt.id,
         name: nt.name,
         module_name: nt.module_name,
+        module_id: nt.module_id,
         cname: nt.cname,
         slice_key: nt.slice_key,
         kind: nt.kind,
