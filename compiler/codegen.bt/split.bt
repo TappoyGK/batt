@@ -26,6 +26,8 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         contract_params: new [],
         contract_names: new [],
         in_condition: false,
+        reads_hidden: false,
+        declared: "",
         body: no_body(),
         match_seq: 0,
         new_helpers: new [; 32],

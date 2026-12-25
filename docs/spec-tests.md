@@ -103,6 +103,7 @@
 | ブロック・宣言とスコープ | 組み込み型が宣言される（ユニバースブロック） | できない | 4 | `combo:rules:type_named_as_builtin`<br>`combo:rules:type_named_as_{bool,u8,i64}` |
 | ブロック・宣言とスコープ | 仮引数のスコープはその関数の本体である | できない | 1 | `combo:rules:parameter_outside_its_function` |
 | ブロック・宣言とスコープ | ローカル変数のスコープは `let` 文の直後から…末尾までである | できない | 2 | `combo:rules:local_before_let`<br>`combo:rules:local_after_its_block` |
+| ブロック・宣言とスコープ | ローカル変数のスコープは `let` 文の直後から…末尾までである | できる | 27 | `combo:rules:hides_{param,local,loop_variable}_*` |
 | ブロック・宣言とスコープ | `match` アームおよび `if let` で束縛されたペイロード変数のスコープは… | できない | 2 | `combo:rules:arm_name_in_other_arm`<br>`combo:rules:if_let_name_in_else` |
 | ブロック・宣言とスコープ | 列挙子、構造体フィールドおよび操作の識別子は…型の名前空間に属する | できる | 3 | `combo:rules:members_have_their_own_names`<br>`combo:whole:operation_named_as_a_type` |
 | ブランク識別子 | 仮引数名、`let _`、`for`、`match` / `if let` / `let ... else` の束縛名として指定できる | できる・できない | 15 | `combo:rules:blank_everywhere`<br>`combo:rules:for_index_blank`<br>`combo:rules:blank_type_name`<br>`combo:rules:blank_field_name`<br>`combo:whole:blank_operation_name`<br>`combo:rules:blank_{function_name,method_name,variant_name,enumerator_name,module_alias,type_parameter_name}` |

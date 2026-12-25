@@ -565,6 +565,30 @@ fn Emitter.#emit_local_decl(#b: mut sb.StrBuf*, id: checker.LocalId) {
     push_param_decl(#b, ct, self->#add_local(id))
 }
 
+// The value that a new variable starts with. In C the variable is in scope in its own
+// initializer and hides an outer one of the same name there: when the value reads that
+// one, 'reads_hidden' is set, and the value must be kept before the declaration.
+struct FirstValue {
+    val: EmittedExpr,
+    reads_hidden: bool,
+}
+
+fn Emitter.#emit_first_value(id: checker.ExprId, local: checker.LocalId) -> FirstValue {
+    if local.is_none() { return FirstValue { val: self->#emit_value(id), reads_hidden: false } }
+    let name: text = c_name(self->body.local(local)->name)
+    // The value can have an anonymous function with variables of its own.
+    let outer_name: text = self->declared
+    let outer_reads: bool = self->reads_hidden
+    self->declared = name
+    self->reads_hidden = false
+    let val: EmittedExpr = self->#emit_value(id)
+    // What was hoisted is written before the declaration.
+    let reads: bool = self->reads_hidden && uses_c_ident(val.code, name)
+    self->declared = outer_name
+    self->reads_hidden = outer_reads
+    return FirstValue { val: val, reads_hidden: reads }
+}
+
 fn Emitter.#emit_stmt(#b: mut sb.StrBuf*, id: checker.StmtId, indent: text) {
     let node: checker.IrStmtNode = self->body.stmt(id)->node
     let pos: diag.Pos = self->body.stmt(id)->pos
@@ -572,10 +596,11 @@ fn Emitter.#emit_stmt(#b: mut sb.StrBuf*, id: checker.StmtId, indent: text) {
     self->cur_pos = pos
     match node {
         checker.IrStmtNode.Let(s) => {
-            let val: EmittedExpr = self->#emit_value(s.value)
+            let first: FirstValue = self->#emit_first_value(s.value, s.local)
+            let val: EmittedExpr = first.val
             self->#flush_pre_stmts(#b)
             let final_t: checker.Type = s.typ
-            let code: text = self->#adapt_slice_ro(val.code, val.typ, final_t)
+            let mut code: text = self->#adapt_slice_ro(val.code, val.typ, final_t)
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
             if s.local.is_none() {
                 if !s.check.is_none() {
@@ -592,6 +617,14 @@ fn Emitter.#emit_stmt(#b: mut sb.StrBuf*, id: checker.StmtId, indent: text) {
                 }
             } else {
                 let name: text = self->body.local(s.local)->name
+                if first.reads_hidden {
+                    let kept: text = "_batt_v_#{self->match_seq}"
+                    self->match_seq = self->match_seq + 1
+                    b->#push_text(indent)
+                    push_param_decl(#b, c_resolved_type(self->prog.types, final_t), kept)
+                    b->#push_line(" = #{code};")
+                    code = kept
+                }
                 b->#push_text(indent)
                 push_param_decl(#b, c_resolved_type(self->prog.types, final_t), c_name(name))
                 b->#push_line(" = #{code};")
@@ -635,23 +668,29 @@ fn Emitter.#emit_stmt(#b: mut sb.StrBuf*, id: checker.StmtId, indent: text) {
             b->#push_line("#{indent}{")
             self->#push_scope()
             self->cur_indent = inner
-            let low: EmittedExpr = self->#emit_value(s.low)
+            let first: FirstValue = self->#emit_first_value(s.low, s.local)
+            let mut low: text = first.val.code
             let high: EmittedExpr = self->#emit_value(s.high)
             self->#flush_pre_stmts(#b)
             let mut vname: text = "_batt_i_#{seq}"
             if !s.local.is_none() { vname = self->#add_local(s.local) }
             if s.is_inclusive {
                 self->mark_pos(#b, pos)
-                b->#push_line("#{inner}int64_t _batt_s_#{seq} = #{low.code};")
+                b->#push_line("#{inner}int64_t _batt_s_#{seq} = #{low};")
                 self->mark_pos(#b, pos)
                 b->#push_line("#{inner}int64_t _batt_e_#{seq} = #{high.code};")
                 b->#push_line("#{inner}bool _batt_go_#{seq} = (_batt_s_#{seq} <= _batt_e_#{seq});")
                 b->#push_line("#{inner}for (int64_t #{vname} = _batt_s_#{seq}; _batt_go_#{seq}; _batt_go_#{seq} = (#{vname} < _batt_e_#{seq}), #{vname} = _batt_go_#{seq} ? (#{vname} + 1) : #{vname}) {")
             } else {
+                if first.reads_hidden {
+                    self->mark_pos(#b, pos)
+                    b->#push_line("#{inner}int64_t _batt_s_#{seq} = #{low};")
+                    low = "_batt_s_#{seq}"
+                }
                 self->mark_pos(#b, pos)
                 b->#push_line("#{inner}int64_t _batt_e_#{seq} = #{high.code};")
                 self->mark_pos(#b, pos)
-                b->#push_line("#{inner}for (int64_t #{vname} = #{low.code}; #{vname} < _batt_e_#{seq}; #{vname}++) {")
+                b->#push_line("#{inner}for (int64_t #{vname} = #{low}; #{vname} < _batt_e_#{seq}; #{vname}++) {")
             }
             self->#emit_block(#b, s.body, body_ind)
             self->#pop_scope()
