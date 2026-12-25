@@ -972,18 +972,28 @@ fn Emitter.#ir_lvalue(exprs: checker.IrExprs, id: checker.ExprId) -> text
     }
 }
 
-// Whether the C of a place only follows names, fields and pointers. It can be read once
-// more after the assignment, which runs nothing again.
-fn is_plain_place(exprs: checker.IrExprs, id: checker.ExprId) -> bool
+// Whether the place is a variable, or what a pointer in a variable points to. Its C means
+// the same after the assignment: the value cannot move that pointer, but it can move one
+// that is read from a field.
+fn is_fixed_place(exprs: checker.IrExprs, id: checker.ExprId) -> bool
     requires exprs.has(id)
 {
     let mut cur: checker.ExprId = id
+    let mut is_ptr: bool = false
     while true {
         match exprs.at(cur)->node {
             checker.IrNode.Param(_) | checker.IrNode.Local(_) | checker.IrNode.Receiver => { return true }
-            checker.IrNode.Field(f) => { cur = f.x }
-            checker.IrNode.Deref(x) => { cur = x }
             checker.IrNode.Paren(x) => { cur = x }
+            checker.IrNode.Field(f) => {
+                if is_ptr { return false }
+                is_ptr = f.arrow
+                cur = f.x
+            }
+            checker.IrNode.Deref(x) => {
+                if is_ptr { return false }
+                is_ptr = true
+                cur = x
+            }
             _ => { break }
         }
     }
@@ -1010,12 +1020,13 @@ fn Emitter.#emit_assign(#b: mut sb.StrBuf*, pos: diag.Pos, s: checker.IrAssign, 
     let val: text = self->#emit_ir_as(exprs, s.value, t)
     if let checker.IrNode.Index(i) = exprs.at(s.place)->node { self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_SET", exprs.at(i.x)->typ.id()) }
     self->#flush_pre_stmts(#b)
-    if s.check.is_none() || is_plain_place(exprs, s.place) {
+    if s.check.is_none() || is_fixed_place(exprs, s.place) {
         b->#push_line("#{indent}#{before}#{val}#{after}")
         self->emit_check(#b, pos, s.check, place, indent)
         return
     }
-    // The place runs something, so the value is checked before it is put there.
+    // The place may run something, or mean another one once the value is known, so the
+    // value is checked before it is put there.
     let inner: text = "#{indent}    "
     b->#push_line("#{indent}{")
     self->mark_pos(#b, pos)
