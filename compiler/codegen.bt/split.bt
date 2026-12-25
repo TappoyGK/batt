@@ -1,20 +1,11 @@
 use batt_lang.ast
 use batt_lang.checker
 use util.diag
-use batt_lang.loader
 use util.strbuf as sb
 use util.chunk_chain(T = i64) as i64_list
 use util.chunk_chain(T = checker.TypeId) as type_list
 use util.chunk_chain(T = checker.FuncId) as func_list
 use util.chunk_chain(T = text) as text_list
-
-fn extract_raw_mods(prog: checker.CheckedProgram) -> loader.Module[] {
-    let out: mut loader.Module[] = new [; prog.modules.len()]
-    for m in prog.modules.list {
-        out.#push(m.mod_ast)
-    }
-    return out
-}
 
 fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
     return new Emitter {
@@ -289,38 +280,10 @@ fn private_type_ids(all_ids: checker.TypeId[], pub_ids: checker.TypeId[]) -> che
 fn members_of(prog: checker.CheckedProgram, home_idx: checker.ModuleId) -> checker.ModuleId[] {
     let out: mut checker.ModuleId[] = new [; prog.modules.len() + 1]
     for m in prog.modules.list {
-        match m.mod_ast.home {
-            loader.Home.Own => {}
-            loader.Home.Main => {
-                if home_idx.is_none() { out.#push(m.id) }
-            }
-            loader.Home.Module(name) => {
-                if !home_idx.is_none() && prog.modules.at(home_idx)->name.eq(name) { out.#push(m.id) }
-            }
-        }
+        if m.home.eq(home_idx) && !m.has_files() { out.#push(m.id) }
     }
     if !home_idx.is_none() { out.#push(home_idx) }
     return out
-}
-
-// Whether the header of the file declares the module: other files can then use it too.
-// An instance made with a private type is known only to the source file.
-fn in_header(prog: checker.CheckedProgram, mod_idx: checker.ModuleId) -> bool {
-    let m: loader.Module = prog.modules.at(mod_idx)->mod_ast
-    match m.home {
-        loader.Home.Own => { return true }
-        loader.Home.Main => { return false }
-        loader.Home.Module(_) => {}
-    }
-    for b in m.type_binds {
-        for t in prog.modules.list {
-            if t.name.eq(b.target_mod) {
-                if !in_header(prog, t.id) { return false }
-                let _ = prog.names(t.id)->pub_types.get(b.target_type.name) else { return false }
-            }
-        }
-    }
-    return true
 }
 
 fn sorted_ids(ids: checker.FuncId[]) -> checker.FuncId[] {
@@ -339,51 +302,27 @@ fn sorted_ids(ids: checker.FuncId[]) -> checker.FuncId[] {
 
 // The headers that a file includes, each once.
 struct Includes {
-    prog: checker.CheckedProgram,
-    raw_mods: loader.Module[],
+    modules: checker.Modules,
     done: mut bool[], // by module
 }
 
 fn make_includes(em: Emitter*) -> Includes {
-    return Includes { prog: em->prog, raw_mods: extract_raw_mods(em->prog), done: new [false; em->prog.modules.len()] }
+    return Includes { modules: em->prog.modules, done: new [false; em->prog.modules.len()] }
 }
 
-fn Includes.#add(#b: mut sb.StrBuf*, name: text) {
-    for m in self->prog.modules.list {
-        if m.name.eq(name) {
-            if self->done[m.id.index] { return }
-            self->done[m.id.index] = true
-            match m.mod_ast.home {
-                loader.Home.Own => { b->#push_line("#include \"mod_#{name}.h\"") }
-                loader.Home.Module(home) => { self->#add(#b, home) }
-                loader.Home.Main => {}
-            }
-            return
-        }
+fn Includes.#add(#b: mut sb.StrBuf*, id: checker.ModuleId) {
+    if self->done[id.index] { return }
+    self->done[id.index] = true
+    let m: checker.ModuleInfo* = self->modules.at(id)
+    if m->has_files() {
+        b->#push_line("#include \"mod_#{m->name}.h\"")
+    } else if !m->home.is_none() {
+        self->#add(#b, m->home)
     }
 }
 
-fn Includes.#add_uses(#b: mut sb.StrBuf*, site: loader.UseSite, uses: ast.UseDecl[]) {
-    for u in uses {
-        if let name = loader.resolve_use_canon(self->raw_mods, site, uses, u) {
-            self->#add(#b, name)
-        }
-    }
-}
-
-// What the header of the module needs.
-fn Includes.#add_header_of(#b: mut sb.StrBuf*, m: loader.Module) {
-    for tb in m.type_binds {
-        self->#add(#b, tb.target_mod)
-    }
-    self->#add_uses(#b, loader.module_site(m), m.header.uses)
-}
-
-fn Includes.#add_files_of(#b: mut sb.StrBuf*, m: loader.Module) {
-    let site: loader.UseSite = loader.module_site(m)
-    for sf in m.files {
-        self->#add_uses(#b, site, sf.uses)
-    }
+fn Includes.#add_all(#b: mut sb.StrBuf*, ids: checker.ModuleId[]) {
+    for id in ids { self->#add(#b, id) }
 }
 
 impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> EmitResult {
@@ -503,7 +442,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     em->home_idx = mod_idx
     let members: mut checker.ModuleId[] = new [; prog.modules.len()]
     for mi in members_of(prog, mod_idx) {
-        if in_header(prog, mi) { members.#push(mi) }
+        if prog.modules.at(mi)->in_header { members.#push(mi) }
     }
 
     b->#push_line("#pragma once")
@@ -511,7 +450,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     let mut incs: Includes = make_includes(em)
     incs.done[mod_idx.index] = true
     for mi in members {
-        incs.#add_header_of(#b, prog.modules.at(mi)->mod_ast)
+        incs.#add_all(#b, prog.modules.at(mi)->uses)
     }
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt generated>")
@@ -589,10 +528,10 @@ impl fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_
 
     b->#push_line("#include \"#{plat_header}\"")
     let mut incs: Includes = make_includes(em)
-    incs.#add(#b, prog.modules.at(mod_idx)->name)
+    incs.#add(#b, mod_idx)
     for mi in members {
-        incs.#add_header_of(#b, prog.modules.at(mi)->mod_ast)
-        incs.#add_files_of(#b, prog.modules.at(mi)->mod_ast)
+        incs.#add_all(#b, prog.modules.at(mi)->uses)
+        incs.#add_all(#b, prog.modules.at(mi)->file_uses)
     }
     em->#emit_source_body(#b, members, new [], new [])
     return em->finish(b->to_text())
@@ -606,10 +545,10 @@ impl fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_l
     b->#push_line("#include \"#{plat_header}\"")
     let mut incs: Includes = make_includes(em)
     for mi in members {
-        incs.#add_header_of(#b, prog.modules.at(mi)->mod_ast)
-        incs.#add_files_of(#b, prog.modules.at(mi)->mod_ast)
+        incs.#add_all(#b, prog.modules.at(mi)->uses)
+        incs.#add_all(#b, prog.modules.at(mi)->file_uses)
     }
-    incs.#add_uses(#b, loader.main_site(prog.source_file), prog.source_file.uses)
+    incs.#add_all(#b, prog.main_uses)
     em->#emit_source_body(#b, members, prog.main_type_ids, prog.main_func_ids)
     return em->finish(b->to_text())
 }
@@ -627,7 +566,7 @@ fn Emitter.#emit_source_body(#b: mut sb.StrBuf*, members: checker.ModuleId[], ma
     let mut local_funcs: func_list.ChunkChain = func_list.make()
     for mi in members {
         let m: checker.ModuleInfo = *prog.modules.at(mi)
-        let declared: bool = in_header(prog, mi)
+        let declared: bool = prog.modules.at(mi)->in_header
         for tid in m.pub_type_ids {
             if prog.types.at(tid)->is_opaque {
                 tids.#push(tid)
@@ -731,8 +670,8 @@ impl fn emit_test_main_source(prog: checker.CheckedProgram, plat_header: text, e
     let protos: mut sb.StrBuf* = sb.make()
     for ti in prog.tests {
         if prog.modules.has(ti.module_idx) {
-            incs.#add(#b, prog.modules.at(ti.module_idx)->name)
-            if !in_header(prog, ti.module_idx) {
+            incs.#add(#b, ti.module_idx)
+            if !prog.modules.at(ti.module_idx)->in_header {
                 protos->#push_line("extern void #{ti.cname}(batt_arena *);")
             }
         }

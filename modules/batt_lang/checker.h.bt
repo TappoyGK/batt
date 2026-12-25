@@ -2,8 +2,6 @@ use ast
 use util.diag
 use loader
 use token
-use util.text_hash_map(V = TypeId) as type_by_name
-use util.text_hash_map(V = FuncId) as func_by_name
 
 // What a program has is known by its place in one of the tables of CheckedProgram. Each
 // table has ids of its own type, so an id of one cannot be used with another. They mean
@@ -120,6 +118,7 @@ struct NamedType {
     id: TypeId,
     name: text,
     module_name: text,
+    module_id: ModuleId, // no_module() if no module declares it; for an effect as well
     cname: text,
     slice_key: text,
     kind: TypeKind,
@@ -557,6 +556,7 @@ struct EntryInfo {
 struct FuncInfo {
     id: FuncId,
     module_name: text,
+    module_id: ModuleId,
     recv_type_id: TypeId, // no_type() if not a method
     recv_mutate: bool,
     name: text,
@@ -582,26 +582,26 @@ struct EffectInfo {
     alias: text,
     eff_ast: loader.LoadedEffect,
     type_ids: TypeId[],
+    ops: EffectOpId[], // of the operations in eff_ast, in the same order
+}
+
+struct EffectOpId {
+    owner: TypeId,
+    op: i64, // in the operations of the type
 }
 
 struct ModuleInfo {
     id: ModuleId,
     name: text,
     mod_ast: loader.Module,
+    home: ModuleId, // whose pair of files has the C: often itself, no_module() for that of the main file
+    in_header: bool, // whether other files can use it too, and not only the source file
+    uses: ModuleId[], // in the header, after those of the type arguments
+    file_uses: ModuleId[], // in the source files
     pub_type_ids: TypeId[],
     all_type_ids: TypeId[],
     pub_func_ids: FuncId[],
     all_func_ids: FuncId[],
-}
-
-// The ids of a module by name, next to the lists of the same names in ModuleInfo,
-// which keep the order of declaration. Methods are not in the function maps, and
-// a function type without a name has the name "<fn>" in the type maps.
-struct ModuleNames {
-    pub_types: type_by_name.TextHashMap,
-    all_types: type_by_name.TextHashMap,
-    pub_funcs: func_by_name.TextHashMap,
-    all_funcs: func_by_name.TextHashMap,
 }
 
 struct TestInfo {
@@ -622,23 +622,20 @@ struct Funcs { list: FuncInfo[] }
 struct Modules { list: ModuleInfo[] }
 struct IrExprs { list: IrExpr[] }
 
+// What a program is, without any table of names: whoever writes it out goes by the ids.
 struct CheckedProgram {
-    platform_file: ast.PlatformFile,
     effects: EffectInfo[],
-    source_file: ast.SourceFile,
     types: Types,
+    type_pos: diag.Pos[], // where each type is declared; no file for a built-in or unnamed one
     predicates: Condition[], // of the refined types; same index as types
     bodies: FuncBody[], // same index as funcs
     platform_type_ids: TypeId[],
     main_type_ids: TypeId[],
-    platform_type_names: type_by_name.TextHashMap*,
-    main_type_names: type_by_name.TextHashMap*,
     modules: Modules,
-    module_names: ModuleNames[], // same index as modules
+    main_uses: ModuleId[], // in the main file
     entries: EntryInfo[],
     funcs: Funcs,
     main_func_ids: FuncId[],
-    main_func_names: func_by_name.TextHashMap*,
     embeds: loader.EmbedAsset[],
     tests: TestInfo[],
 }
@@ -669,6 +666,8 @@ fn IrCheck.eq(o: IrCheck) -> bool
 fn Types.len() -> i64
 fn Funcs.len() -> i64
 fn Modules.len() -> i64
+// Whether the module has a pair of files in C
+fn ModuleInfo.has_files() -> bool
 fn Types.has(id: TypeId) -> bool
 fn Funcs.has(id: FuncId) -> bool
 fn Modules.has(id: ModuleId) -> bool
@@ -717,6 +716,6 @@ fn CheckedProgram.body(id: FuncId) -> FuncBody*
     requires self->funcs.has(id)
 fn CheckedProgram.predicate(id: TypeId) -> Condition
     requires self->types.has(id)
-fn CheckedProgram.names(id: ModuleId) -> ModuleNames*
-    requires self->modules.has(id)
+// Only what a platform and its effects declare
+fn check_platform(pf: ast.PlatformFile, effects: loader.LoadedEffect[]) -> CheckResult
 fn check_program(pf: ast.PlatformFile, effects: loader.LoadedEffect[], mods: loader.Module[], sf: ast.SourceFile, embeds: loader.EmbedAsset[]) -> CheckResult

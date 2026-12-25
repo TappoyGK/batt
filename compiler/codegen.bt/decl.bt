@@ -464,7 +464,7 @@ fn Emitter.is_external_sealed(nt: checker.NamedType) -> bool {
 }
 
 fn Emitter.is_own_type(nt: checker.NamedType) -> bool {
-    return !self->cur_mod_idx.is_none() && self->prog.modules.at(self->cur_mod_idx)->name.eq(nt.module_name)
+    return !self->cur_mod_idx.is_none() && self->cur_mod_idx.eq(nt.module_id)
 }
 
 // What the helpers that move a result out of an 'arena fn' do with a value.
@@ -1749,8 +1749,5 @@ fn Emitter.#setup_param_scope(ast_sig: ast.Signature, sig: checker.ResolvedSig) 
 }
 
 fn Emitter.#set_func_context(fi: checker.FuncInfo) {
-    self->cur_mod_idx = checker.no_module()
-    for m in self->prog.modules.list {
-        if m.name.eq(fi.module_name) { self->cur_mod_idx = m.id }
-    }
+    self->cur_mod_idx = fi.module_id
 }

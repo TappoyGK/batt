@@ -26,6 +26,7 @@ impl fn LocalId.is_none() -> bool { return self->index < 0 }
 impl fn Types.len() -> i64 { return self->list.len() }
 impl fn Funcs.len() -> i64 { return self->list.len() }
 impl fn Modules.len() -> i64 { return self->list.len() }
+impl fn ModuleInfo.has_files() -> bool { return self->home.eq(self->id) }
 
 impl fn Types.has(id: TypeId) -> bool { return id.index >= 0 && id.index < self->list.len() }
 impl fn Funcs.has(id: FuncId) -> bool { return id.index >= 0 && id.index < self->list.len() }
@@ -45,5 +46,4 @@ impl fn IrBody.block(id: BlockId) -> StmtId[] { return self->blocks[id.index].st
 impl fn IrBody.local(id: LocalId) -> IrLocal* { return &self->locals[id.index] }
 
 impl fn CheckedProgram.predicate(id: TypeId) -> Condition { return self->predicates[id.index] }
-impl fn CheckedProgram.names(id: ModuleId) -> ModuleNames* { return &self->module_names[id.index] }
 impl fn CheckedProgram.body(id: FuncId) -> FuncBody* { return &self->bodies[id.index] }

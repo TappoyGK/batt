@@ -1,0 +1,178 @@
+use batt_lang.ast
+use batt_lang.checker
+use util.diag
+
+// What the declarations of a program refer to. All of it is looked at once, before any
+// C is written, so that the code that writes C can go by an id as it is. What the
+// expressions and statements refer to is looked at where they are written (ir.bt).
+struct Verifier {
+    prog: checker.CheckedProgram,
+    has_err: bool,
+    err: diag.Diag,
+}
+
+fn new_verifier(prog: checker.CheckedProgram) -> Verifier {
+    return Verifier { prog: prog, has_err: false, err: diag.make(diag.make_pos("", 0, 0), "") }
+}
+
+fn Verifier.#fail(pos: diag.Pos, what: text) {
+    if self->has_err { return }
+    self->has_err = true
+    self->err = diag.make(pos, "internal error: typed IR: #{what}")
+}
+
+fn Verifier.#need(pos: diag.Pos, what: text, i: i64, n: i64) {
+    if i < 0 || i >= n { self->#fail(pos, "#{what} is number #{i} (there are #{n})") }
+}
+
+fn Verifier.#need_type(pos: diag.Pos, what: text, t: checker.Type) {
+    self->#need(pos, "the type of #{what}", t.id().index, self->prog.types.len())
+}
+
+fn Verifier.#need_sig(pos: diag.Pos, what: text, sig: checker.ResolvedSig) {
+    for i, t in sig.effect_params { self->#need_type(pos, "parameter #{i} of #{what}", t) }
+    for i, t in sig.pure_params { self->#need_type(pos, "parameter #{sig.effect_params.len() + i} of #{what}", t) }
+    if sig.has_return { self->#need_type(pos, "the result of #{what}", sig.return_type) }
+}
+
+// 'decl' has the names of the parameters.
+fn Verifier.#need_params(pos: diag.Pos, what: text, decl: ast.Signature, sig: checker.ResolvedSig) {
+    if decl.effect_params.len() != sig.effect_params.len() || decl.pure_params.len() != sig.pure_params.len() {
+        self->#fail(pos, "#{what} has #{sig.effect_params.len()}; #{sig.pure_params.len()} types for the #{decl.effect_params.len()}; #{decl.pure_params.len()} parameters")
+    }
+    self->#need_sig(pos, what, sig)
+}
+
+// The types that 'owner' declares: a module, or no_module() for anything else
+fn Verifier.#need_types(pos: diag.Pos, what: text, ids: checker.TypeId[], owner: checker.ModuleId) {
+    for id in ids {
+        self->#need(pos, "a type of #{what}", id.index, self->prog.types.len())
+        if self->has_err { return }
+        if !self->prog.types.at(id)->module_id.eq(owner) { self->#fail(self->prog.type_pos[id.index], "type '#{self->prog.types.at(id)->name}' is not of #{what}") }
+    }
+}
+
+fn Verifier.#need_funcs(pos: diag.Pos, what: text, ids: checker.FuncId[], owner: checker.ModuleId) {
+    for id in ids {
+        self->#need(pos, "a function of #{what}", id.index, self->prog.funcs.len())
+        if self->has_err { return }
+        let fi: checker.FuncInfo* = self->prog.funcs.at(id)
+        if !fi->module_id.eq(owner) { self->#fail(fi->decl.pos, "function '#{fi->name}' is not of #{what}") }
+    }
+}
+
+fn Verifier.#need_modules(pos: diag.Pos, what: text, ids: checker.ModuleId[]) {
+    for id in ids { self->#need(pos, "a module that #{what} uses", id.index, self->prog.modules.len()) }
+}
+
+fn Verifier.#check_type(i: i64)
+    requires i >= 0 && i < self->prog.types.len() && i < self->prog.type_pos.len()
+{
+    let nt: checker.NamedType* = &self->prog.types.list[i]
+    let pos: diag.Pos = self->prog.type_pos[i]
+    let what: text = "type '#{nt->name}'"
+    if nt->id.index != i { self->#fail(pos, "#{what} is number #{nt->id.index}, want #{i}") }
+    if nt->kind == checker.TypeKind.Refined { self->#need(pos, "the base of #{what}", nt->base_id.index, self->prog.types.len()) }
+    for f in nt->fields { self->#need_type(pos, "field '#{f.name}' of #{what}", f.typ) }
+    for v in nt->variants {
+        if v.has_payload { self->#need_type(pos, "the payload of '#{v.name}' of #{what}", v.payload) }
+    }
+    for op in nt->ops {
+        self->#need(pos, "the owner of '#{op.name}' of #{what}", op.owner_id.index, self->prog.types.len())
+        if op.has_decl {
+            self->#need_params(op.decl.pos, "'#{op.name}' of #{what}", op.decl.sig, op.sig)
+        } else {
+            self->#need_sig(pos, "'#{op.name}' of #{what}", op.sig)
+        }
+    }
+    if nt->kind == checker.TypeKind.FnShape { self->#need_sig(pos, what, nt->fn_sig) }
+}
+
+// The base of the base, and so on, must end.
+fn Verifier.#check_bases(i: i64)
+    requires i >= 0 && i < self->prog.types.len() && i < self->prog.type_pos.len()
+{
+    let mut cur: checker.TypeId = checker.TypeId { index: i }
+    for _ in 0..<self->prog.types.len() {
+        if self->prog.types.at(cur)->kind != checker.TypeKind.Refined { return }
+        cur = self->prog.types.at(cur)->base_id
+    }
+    self->#fail(self->prog.type_pos[i], "type '#{self->prog.types.list[i].name}' is based on itself")
+}
+
+fn Verifier.#check_func(i: i64)
+    requires i >= 0 && i < self->prog.funcs.len()
+{
+    let fi: checker.FuncInfo* = &self->prog.funcs.list[i]
+    let pos: diag.Pos = fi->decl.pos
+    let what: text = "function '#{fi->name}'"
+    if fi->id.index != i { self->#fail(pos, "#{what} is number #{fi->id.index}, want #{i}") }
+    if !fi->recv_type_id.is_none() { self->#need(pos, "the receiver of #{what}", fi->recv_type_id.index, self->prog.types.len()) }
+    if fi->is_entry { self->#need(pos, "the entry of #{what}", fi->entry_idx, self->prog.entries.len()) }
+    self->#need_params(pos, what, fi->decl.sig, fi->sig)
+}
+
+fn Verifier.#check_module(i: i64)
+    requires i >= 0 && i < self->prog.modules.len()
+{
+    let m: checker.ModuleInfo* = &self->prog.modules.list[i]
+    let pos: diag.Pos = diag.make_pos(m->mod_ast.header.filename, 0, 0)
+    let what: text = "module '#{m->name}'"
+    if m->id.index != i { self->#fail(pos, "#{what} is number #{m->id.index}, want #{i}") }
+    if !m->home.is_none() {
+        self->#need(pos, "the home of #{what}", m->home.index, self->prog.modules.len())
+        if self->has_err { return }
+        if !self->prog.modules.at(m->home)->has_files() { self->#fail(pos, "the home of #{what} has no files") }
+    }
+    self->#need_modules(pos, what, m->uses)
+    self->#need_modules(pos, what, m->file_uses)
+    self->#need_types(pos, what, m->all_type_ids, m->id)
+    self->#need_types(pos, what, m->pub_type_ids, m->id)
+    self->#need_funcs(pos, what, m->all_func_ids, m->id)
+    self->#need_funcs(pos, what, m->pub_func_ids, m->id)
+}
+
+fn Verifier.#check_effect(eff: checker.EffectInfo) {
+    let pos: diag.Pos = diag.make_pos(eff.eff_ast.file.filename, 0, 0)
+    let what: text = "effect '#{eff.pkg_name}'"
+    self->#need_types(pos, what, eff.type_ids, checker.no_module())
+    let mut n: i64 = 0
+    for d in eff.eff_ast.file.decls {
+        if let ast.EffectItem.Operation(_) = d { n = n + 1 }
+    }
+    if eff.ops.len() != n { self->#fail(pos, "#{eff.ops.len()} ids for the #{n} operations of #{what}") }
+    for o in eff.ops {
+        self->#need(pos, "the type of an operation of #{what}", o.owner.index, self->prog.types.len())
+        if self->has_err { return }
+        self->#need(pos, "an operation of #{what}", o.op, self->prog.types.at(o.owner)->ops.len())
+    }
+}
+
+// What is wrong with an id in the declarations, if anything is
+fn find_bad_id(prog: checker.CheckedProgram) -> diag.Diag or none {
+    let nowhere: diag.Pos = diag.make_pos("", 0, 0)
+    let mut v: Verifier = new_verifier(prog)
+    let types: i64 = prog.types.len()
+    if prog.type_pos.len() != types { v.#fail(nowhere, "#{prog.type_pos.len()} places for the #{types} types") }
+    if prog.predicates.len() != types { v.#fail(nowhere, "#{prog.predicates.len()} conditions for the #{types} types") }
+    if prog.bodies.len() != prog.funcs.len() { v.#fail(nowhere, "#{prog.bodies.len()} bodies for the #{prog.funcs.len()} functions") }
+    if v.has_err { return v.err }
+    for i in 0..<types { v.#check_type(i) }
+    if v.has_err { return v.err }
+    for i in 0..<types { v.#check_bases(i) }
+    for i in 0..<prog.funcs.len() { v.#check_func(i) }
+    for i in 0..<prog.modules.len() { v.#check_module(i) }
+    for eff in prog.effects { v.#check_effect(eff) }
+    v.#need_types(nowhere, "the platform", prog.platform_type_ids, checker.no_module())
+    v.#need_types(nowhere, "the main file", prog.main_type_ids, checker.no_module())
+    v.#need_funcs(nowhere, "the main file", prog.main_func_ids, checker.no_module())
+    v.#need_modules(nowhere, "the main file", prog.main_uses)
+    for e in prog.entries { v.#need_params(e.decl.pos, "entry '#{e.decl.name}'", e.decl.sig, e.sig) }
+    for t in prog.tests {
+        let pos: diag.Pos = diag.make_pos(t.file, t.line, 0)
+        v.#need(pos, "the function of test '#{t.name}'", t.func_id.index, prog.funcs.len())
+        if !t.module_idx.is_none() { v.#need(pos, "the module of test '#{t.name}'", t.module_idx.index, prog.modules.len()) }
+    }
+    if v.has_err { return v.err }
+    return none
+}

@@ -483,6 +483,16 @@ fn Emitter.#need_slice(exprs: checker.IrExprs, id: checker.ExprId, x: checker.Ex
     if !exprs.at(x)->typ.is_slice() { self->#fail_ir(exprs.at(id)->pos, "expression #{x.index} is no slice") }
 }
 
+// The declarations have been looked at (verify.bt), but not those in a body.
+fn Emitter.#need_anon_sig(f: checker.IrAnonFn) {
+    let mut v: Verifier = new_verifier(self->prog)
+    v.#need_params(f.decl.pos, "an anonymous function", f.decl.sig, f.sig)
+    if v.has_err && !self->has_err {
+        self->has_err = true
+        self->err = v.err
+    }
+}
+
 fn Emitter.#check_ir_expr(exprs: checker.IrExprs, id: checker.ExprId) {
     let e: checker.IrExpr = *exprs.at(id)
     match e.node {
@@ -523,6 +533,7 @@ fn Emitter.#check_ir_expr(exprs: checker.IrExprs, id: checker.ExprId) {
             let mut n: i64 = self->body.anon_fns.len()
             if self->in_condition { n = 0 }
             self->#need_index(e.pos, "anonymous function", i, n)
+            if !self->has_err { self->#need_anon_sig(self->body.anon_fns[i]) }
         }
         checker.IrNode.New(n) => {
             self->#need_expr(exprs, id, n.value)
