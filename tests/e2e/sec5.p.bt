@@ -9,6 +9,18 @@ struct IdUse {
     want: text, // the error, "" if it is right
 }
 
+fn in_one_line(s: text) -> text {
+    let out: mut sb.StrBuf* = sb.make()
+    for i in 0..<s.len() {
+        if s.byte(i) == '\n' {
+            out->#push_text(" ")
+        } else {
+            out->#push_text(s[i:i + 1])
+        }
+    }
+    return out->to_text()
+}
+
 // The program printed 'want' and then ran out of arena memory.
 fn assert_oom(cli: cli.Cli; #ctx: mut runner.Ctx*, name: text, res: proc.ProcOutput, want: text) {
     if res.exit_code == 0 {
@@ -249,6 +261,105 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
         ctx->#assert_contains(cli; "runtime --no-contracts keeps div0", "#{rt3.out}#{rt3.err}", "division by zero")
     } else {
         ctx->#fail(cli; "runtime --no-contracts keeps div0", "expected failure")
+    }
+
+    // An argument, a body and the value of a 'return' run once whatever is checked. Each
+    // one leaves its digit in 'seen'.
+    let ways: text = sb.path_join(ctx->work, "ways")
+    ctx->#make_sys_pkg(cli, fs; ways, "main.p.bt")
+    ctx->#write_file(cli, fs; sb.path_join(ways, "main.p.bt"), '''
+        platform sys
+        type Pos = i64 where self > 0
+        struct Log { seen: i64 }
+
+        fn Log.#add(digit: i64, n: i64) -> i64 {
+            self->seen = self->seen * 10 + digit
+            return n
+        }
+
+        fn Log.#opt(digit: i64, n: i64) -> i64 or none {
+            self->seen = self->seen * 10 + digit
+            if n == 9 { return none }
+            return n
+        }
+
+        fn value(#log: mut Log*, n: Pos) -> i64
+            requires n < 60
+            ensures result != 7
+        {
+            let _ = log->#add(2, n)
+            return log->#add(3, n)
+        }
+
+        arena fn kept(#log: mut Log*, n: Pos) -> text
+            requires n < 60
+            ensures !result.eq("<7>")
+        {
+            let _ = log->#add(2, n)
+            return "<#{log->#add(3, n)}>"
+        }
+
+        arena fn maybe(#log: mut Log*, n: Pos) -> Pos or none
+            requires n < 60
+            ensures result != 7
+        {
+            let _ = log->#add(2, n)
+            return log->#opt(3, n)
+        }
+
+        arena fn nothing(#log: mut Log*, n: Pos)
+            requires n < 60
+            ensures log->seen % 10 != 7
+        {
+            let _ = log->#add(2, n)
+            if n == 7 {
+                let _ = log->#add(7, n)
+                return
+            }
+            let _ = log->#add(3, n)
+        }
+
+        impl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            let mut n: i64 = 5
+            let mut way: text = ""
+            if cli~>arg_count() > 1 {
+                way = cli~>arg(0)
+                n = cli~>arg(1).byte(0).to_i64() - 48
+            }
+            let log: mut Log* = new Log { seen: 0 }
+            if way.is_empty() || way.eq("value") { cli~>println("#{value(#log, log->#add(1, n))}") }
+            if way.is_empty() || way.eq("kept") { cli~>println(kept(#log, log->#add(1, n))) }
+            if way.is_empty() || way.eq("maybe") { cli~>println("#{maybe(#log, log->#add(1, n)) or 0}") }
+            if way.is_empty() || way.eq("nothing") { nothing(#log, log->#add(1, n)) }
+            cli~>println("#{log->seen}")
+            return 0
+        }
+        ''')
+    let modes: text[] = new ["", "--no-contracts", "--unchecked"]
+    for i, mode in modes {
+        let bin: text = sb.path_join(ctx->work, "ways_#{i}")
+        let mut args: text[] = new ["build", "-o", bin, ways]
+        if i > 0 { args = new ["build", mode, "-o", bin, ways] }
+        let built: proc.ProcOutput = ctx->run_batt(proc; args)
+        ctx->#assert_ok_eq(cli; "ways out of a function: build #{mode}", built, "")
+        if built.exit_code != 0 { continue }
+        ctx->#assert_ok_eq(cli; "ways out of a function: each part runs once #{mode}", proc~>exec(new [bin]), "5\n<5>\n5\n123123123123")
+        ctx->#assert_ok_eq(cli; "ways out of a function: none #{mode}", proc~>exec(new [bin, "maybe", "9"]), "0\n123")
+        // What the checks say, and what the program does without them
+        let mut got: text = ""
+        for way in new ["value 0", "value z", "value 7", "kept 0", "kept z", "kept 7", "maybe 0", "maybe z", "maybe 7", "nothing 0", "nothing z", "nothing 7"] {
+            let at: i64 = way.index_of(" ") or 0
+            let res: proc.ProcOutput = proc~>exec(new [bin, way[:at], way[at + 1:]])
+            let mut said: text = res.out
+            if res.exit_code != 0 {
+                said = "exit 0"
+                if let k = res.err.index_of("main.p.bt:") { said = res.err[k + "main.p.bt:".len():] }
+            }
+            got = "#{got}#{in_one_line(said)}/ "
+        }
+        let mut want: text = "0 123 / 74 123 / 7 123 / <0> 123 / <74> 123 / <7> 123 / 0 123 / 74 123 / 7 123 / 123 / 123 / 127 / "
+        if i == 0 { want = "60: refinement failed: Pos / 60: requires failed: value / 18: ensures failed: value / 61: refinement failed: Pos / 61: requires failed: kept / 26: ensures failed: kept / 62: refinement failed: Pos / 62: requires failed: maybe / 34: ensures failed: maybe / 63: refinement failed: Pos / 63: requires failed: nothing / 42: ensures failed: nothing / " }
+        ctx->#assert_eq(cli; "ways out of a function: unmet checks #{mode}", got, want)
     }
 
     // embed filesystem error cases: missing file, invalid UTF-8 as text
@@ -700,9 +811,9 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     let util_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/util")])
     ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, "Summary: 32 passed, 0 failed")
     let bl_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
-    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 56 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 57 passed, 0 failed")
     let comp_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "compiler")])
-    ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, "Summary: 17 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, "Summary: 19 passed, 0 failed")
     // Each table of the checked program takes only ids of its own
     let ids_dir: text = sb.path_join(ctx->work, "ids")
     let ids_uses: mut IdUse[] = new [; 8]

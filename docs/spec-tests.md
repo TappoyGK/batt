@@ -201,13 +201,13 @@
 | 契約 | `requires` では仮引数を参照できる。`result` は参照できない | できる・できない | 2 | `combo:contracts:requires:*`<br>`combo:rules:result_in_requires` |
 | 契約 | `ensures` では仮引数に加え…`result` を参照できる | できる | 2 | `combo:rules:ensures_sees_params` |
 | 契約 | 戻り値のない宣言で `result` を参照すると… | できない | 1 | `combo:rules:result_without_value` |
-| 契約 | 契約検査は、既定で実行時に評価される（…`abort()` する） | できない | 2 | tests/lang/trap.test.bt `trap: requires contract violation`<br>tests/e2e `runtime default requires`<br>`combo:rules:requires_position`<br>`combo:rules:ensures_position` |
-| 契約 | `--no-contracts`（契約・精緻型のみ無効化）…で無効化でき | できる | 2 | tests/e2e `runtime --no-contracts skips requires`<br>tests/e2e `runtime --no-contracts skips refined types`<br>tests/e2e `runtime --no-contracts keeps bounds` |
+| 契約 | 契約検査は、既定で実行時に評価される（…`abort()` する） | できない | 2 | tests/lang/trap.test.bt `trap: requires contract violation`<br>tests/e2e `runtime default requires`<br>`combo:rules:requires_position`<br>`combo:rules:ensures_position`<br>`combo:contracts:leaving:*`<br>tests/e2e `ways out of a function: unmet checks` |
+| 契約 | `--no-contracts`（契約・精緻型のみ無効化）…で無効化でき | できる | 2 | tests/e2e `runtime --no-contracts skips requires`<br>tests/e2e `runtime --no-contracts skips refined types`<br>tests/e2e `runtime --no-contracts keeps bounds`<br>tests/e2e `ways out of a function: * --no-contracts` |
 | 契約 | `--unchecked`（境界・オーバーフロー・ゼロ除算を含む全検査を無効化） | できる | 3 | なし |
 | 入口関数の宣言 | 同じ名前とシグネチャを持つ関数をちょうど 1 個定義しなければならない | できない | 5 | `combo:rules:entry_missing`<br>`combo:rules:entry_without_impl`<br>`combo:rules:extra_entry`<br>`combo:rules:entry_other_result`<br>checker.test.bt `impl_on_non_entry`<br>`combo:rules:impl_on_method` |
 | 入口関数の宣言 | `impl` のあとに書けるのは `fn`・`arena fn`・`struct`・`enum` だけである | できない | 1 | `combo:rules:impl_before_type` |
 | 入口関数の宣言 | `impl fn ...` または `impl arena fn ...` | できる | 2 | `combo:whole:arena_entry`<br>`combo:whole:no_newline_at_the_end` |
-| 入口関数の宣言 | `entry` 宣言に記述された契約は…入口関数定義に適用される | できない | 1 | `combo:whole:entry_ensures` |
+| 入口関数の宣言 | `entry` 宣言に記述された契約は…入口関数定義に適用される | できない | 1 | `combo:whole:entry_ensures`<br>`combo:whole:entry_called_by_the_program` |
 | 入口関数の宣言 | シグネチャの一致に仮引数名は影響しない | できる | 1 | `combo:whole:other_parameter_names` |
 | エフェクト操作・メソッドの宣言 | 操作は、`effect` 型に対してのみ定義でき… | できない | 1 | `combo:whole:operation_of_a_struct`<br>`combo:whole:operation_of_an_undefined_type` |
 | エフェクト操作・メソッドの宣言 | `fn T.f` / `fn T.#f` の形では宣言できない | できない | 2 | parser.test.bt `parser: file kind, platform, header, effect, and syntax errors` |

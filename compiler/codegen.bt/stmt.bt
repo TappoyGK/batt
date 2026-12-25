@@ -26,26 +26,18 @@ fn Emitter.emit_caller_check(#b: mut sb.StrBuf*, check: checker.IrCheck, code: t
     b->#push_line("#{indent}_BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, #{code}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
 }
 
-// An 'arena fn' works in an arena of its own, from here to emit_arena_leave.
-fn Emitter.emit_arena_enter(#b: mut sb.StrBuf*, indent: text) {
-    if self->in_arena_fn {
-        b->#push_line("#{indent}batt_arena_mark _batt_am = batt_arena_enter(arena);")
-    }
-}
-
-fn Emitter.emit_arena_leave(#b: mut sb.StrBuf*, indent: text) {
-    if self->in_arena_fn {
-        b->#push_line("#{indent}batt_arena_leave(arena, _batt_am);")
-    }
-}
-
 // The code of a value to return. An 'arena fn' first copies what the value holds in
 // its own arena to the arena of the caller.
 fn Emitter.#returned(t: checker.Type, code: text) -> text {
-    if self->in_arena_fn {
-        return self->#emit_keep(t, code)
-    }
+    if let checker.IrStep.KeepResult = self->frame.paths->value[0] { return self->#emit_keep(t, code) }
     return code
+}
+
+// The end of the body that has been written, where a function that returns nothing can
+// come without a 'return'
+fn Emitter.#emit_body_end(#b: mut sb.StrBuf*, pos: diag.Pos, indent: text) {
+    if self->frame.sig.has_return || body_leaves_block(self->body, self->body.root) { return }
+    self->#emit_steps(#b, pos, self->frame.paths->end, StepPlace.Body, indent)
 }
 
 // The statements of a block, in the scope that is open
@@ -228,26 +220,16 @@ fn stmt_has_loop_break(body: checker.IrBody, id: checker.StmtId) -> bool {
 }
 
 fn Emitter.#emit_return_val(#b: mut sb.StrBuf*, pos: diag.Pos, val_code: text, indent: text) {
-    let mut has_ens: bool = false
-    let mut ret_t: checker.Type = self->cur_ret_type
-    if !self->in_anon_fn && !self->cur_func_id.is_none() {
-        let fi: checker.FuncInfo = *self->prog.funcs.at(self->cur_func_id)
-        has_ens = func_has_ensures(self->prog, fi)
-        ret_t = fi.sig.return_type
-    }
-    let needs_tmp: bool = self->in_arena_fn || !self->cur_ret_check.is_none() || has_ens
-    if needs_tmp {
+    let steps: checker.IrStep[] = self->frame.paths->value
+    if !steps.is_empty() {
+        let ret_t: checker.Type = self->frame.sig.return_type
         b->#push_line("#{indent}{")
         let inner: text = "#{indent}    "
         self->mark_pos(#b, pos)
         b->#push_text(inner)
         push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
         b->#push_line(" = #{self->#returned(ret_t, indent_continuation(val_code, "    "))};")
-        self->emit_check(#b, pos, self->cur_ret_check, "_batt_result", inner)
-        if has_ens {
-            self->#emit_func_contracts(#b, *self->prog.funcs.at(self->cur_func_id), true, false, inner)
-        }
-        self->emit_arena_leave(#b, inner)
+        self->#emit_steps(#b, pos, steps, StepPlace.Body, inner)
         b->#push_line("#{inner}return _batt_result;")
         b->#push_line("#{indent}}")
     } else {
@@ -422,8 +404,8 @@ fn Emitter.#emit_opt_let_else_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, s: checker
     let arm_ind: text = "#{indent}    "
     b->#push_line("#{indent}if (!#{mvar}.ok) {")
     if s.arms.is_empty() {
-        let ret_opt_ct: text = self->#register_opt_helper(self->cur_ret_type)
-        self->emit_arena_leave(#b, arm_ind)
+        let ret_opt_ct: text = self->#register_opt_helper(self->frame.sig.return_type)
+        self->#emit_steps(#b, pos, self->frame.paths->no_value, StepPlace.Body, arm_ind)
         b->#push_line("#{arm_ind}return (#{ret_opt_ct}){ .ok = false };")
     } else {
         self->#emit_block(#b, s.arms[0].body, arm_ind)
@@ -484,36 +466,40 @@ fn Emitter.#emit_match_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, s: checker.IrMatc
     b->#push_line("#{indent}}")
 }
 
-fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedExpr, ret_t: checker.Type, has_ens: bool, indent: text) {
+fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedExpr, indent: text) {
+    let ret_t: checker.Type = self->frame.sig.return_type
+    let steps: checker.IrStep[] = self->frame.paths->value
     let opt_ct: text = self->#register_opt_helper(ret_t)
     if vr.is_opt {
         let vr_opt_ct: text = self->#register_opt_helper(vr.typ)
         let same_opt: bool = vr_opt_ct.eq(opt_ct)
-        let needs_tmp: bool = !same_opt || self->in_arena_fn || !self->cur_ret_check.is_none() || has_ens
-        if needs_tmp {
+        if !same_opt || !steps.is_empty() {
             b->#push_line("#{indent}{")
             let inner: text = "#{indent}    "
             self->mark_pos(#b, pos)
             b->#push_text(inner)
             push_param_decl(#b, vr_opt_ct, "_batt_opt")
             b->#push_line(" = #{vr.code};")
-            let returned: text = self->#returned(vr.typ, "_batt_opt.value")
-            if !returned.eq("_batt_opt.value") {
-                b->#push_line("#{inner}if (_batt_opt.ok) { _batt_opt.value = #{returned}; }")
+            if !steps.is_empty() {
+                let returned: text = self->#returned(vr.typ, "_batt_opt.value")
+                if !returned.eq("_batt_opt.value") {
+                    b->#push_line("#{inner}if (_batt_opt.ok) { _batt_opt.value = #{returned}; }")
+                }
             }
-            if !self->cur_ret_check.is_none() || has_ens {
-                let chk_b: mut sb.StrBuf* = sb.make()
-                let sub: text = "#{inner}    "
-                if let line = self->check_line(self->cur_ret_check, "_batt_result") {
-                    push_line_directive(#chk_b, self->emit_lines, pos.file, pos.line)
-                    chk_b->#push_line("#{sub}#{line}")
-                }
-                if has_ens {
-                    self->in_no_contracts_guard = true
-                    self->#emit_func_contracts(#chk_b, *self->prog.funcs.at(self->cur_func_id), true, false, sub)
-                    self->in_no_contracts_guard = false
-                }
-                let chk_str: text = chk_b->to_text()
+            // The checks are only for a value. To leave is for both, so it comes after them.
+            let mut checks: checker.IrStep[] = steps
+            let mut leave: checker.IrStep[] = new []
+            if let checker.IrStep.LeaveArena = steps.last() or checker.IrStep.KeepResult {
+                checks = steps[:steps.len() - 1]
+                leave = steps[steps.len() - 1:]
+            }
+            let sub: text = "#{inner}    "
+            let chk_b: mut sb.StrBuf* = sb.make()
+            self->in_no_contracts_guard = true
+            self->#emit_steps(#chk_b, pos, checks, StepPlace.Unguarded, sub)
+            self->in_no_contracts_guard = false
+            let chk_str: text = chk_b->to_text()
+            if !chk_str.is_empty() {
                 b->#push_line("#ifndef BATT_NO_CONTRACTS")
                 b->#push_line("#{inner}if (_batt_opt.ok) {")
                 if uses_c_ident(chk_str, "_batt_result") {
@@ -525,7 +511,7 @@ fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedE
                 b->#push_line("#{inner}}")
                 b->#push_line("#endif")
             }
-            self->emit_arena_leave(#b, inner)
+            self->#emit_steps(#b, pos, leave, StepPlace.Body, inner)
             if same_opt {
                 b->#push_line("#{inner}return _batt_opt;")
             } else {
@@ -539,19 +525,14 @@ fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedE
         return
     }
     let val_code: text = self->#adapt_slice_ro(vr.code, vr.typ, ret_t)
-    let needs_tmp: bool = self->in_arena_fn || !self->cur_ret_check.is_none() || has_ens
-    if needs_tmp {
+    if !steps.is_empty() {
         b->#push_line("#{indent}{")
         let inner: text = "#{indent}    "
         self->mark_pos(#b, pos)
         b->#push_text(inner)
         push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
         b->#push_line(" = #{self->#returned(ret_t, indent_continuation(val_code, "    "))};")
-        self->emit_check(#b, pos, self->cur_ret_check, "_batt_result", inner)
-        if has_ens {
-            self->#emit_func_contracts(#b, *self->prog.funcs.at(self->cur_func_id), true, false, inner)
-        }
-        self->emit_arena_leave(#b, inner)
+        self->#emit_steps(#b, pos, steps, StepPlace.Body, inner)
         b->#push_line("#{inner}return (#{opt_ct}){ .ok = true, .value = _batt_result };")
         b->#push_line("#{indent}}")
     } else {
@@ -747,36 +728,25 @@ fn Emitter.#emit_stmt(#b: mut sb.StrBuf*, id: checker.StmtId, indent: text) {
             b->#push_line("#{indent}}")
         }
         checker.IrStmtNode.Return(x) => {
-            let mut has_ens: bool = false
-            let mut ret_t: checker.Type = self->cur_ret_type
-            if !self->in_anon_fn && !self->cur_func_id.is_none() {
-                let fi: checker.FuncInfo = *self->prog.funcs.at(self->cur_func_id)
-                has_ens = func_has_ensures(self->prog, fi)
-                ret_t = fi.sig.return_type
-            }
             push_line_directive(#b, self->emit_lines, pos.file, pos.line)
             match x {
                 checker.IrReturn.Nothing => {
-                    if has_ens {
-                        self->#emit_func_contracts(#b, *self->prog.funcs.at(self->cur_func_id), true, false, indent)
-                    }
-                    self->emit_arena_leave(#b, indent)
+                    self->#emit_steps(#b, pos, self->frame.paths->end, StepPlace.Body, indent)
                     b->#push_line("#{indent}return;")
                 }
                 checker.IrReturn.None => {
-                    let opt_ct: text = self->#register_opt_helper(ret_t)
-                    self->emit_arena_leave(#b, indent)
+                    let opt_ct: text = self->#register_opt_helper(self->frame.sig.return_type)
+                    self->#emit_steps(#b, pos, self->frame.paths->no_value, StepPlace.Body, indent)
                     b->#push_line("#{indent}return (#{opt_ct}){ .ok = false };")
                 }
                 checker.IrReturn.Value(v) => {
                     let vr: EmittedExpr = self->#emit_value(v)
                     self->#flush_pre_stmts(#b)
-                    if self->cur_ret_can_be_none {
-                        self->#emit_opt_return_stmt(#b, pos, vr, ret_t, has_ens, indent)
+                    if self->frame.sig.can_be_none {
+                        self->#emit_opt_return_stmt(#b, pos, vr, indent)
                         return
                     }
-                    let val_code: text = self->#adapt_slice_ro(vr.code, vr.typ, ret_t)
-                    self->#emit_return_val(#b, pos, val_code, indent)
+                    self->#emit_return_val(#b, pos, self->#adapt_slice_ro(vr.code, vr.typ, self->frame.sig.return_type), indent)
                 }
             }
         }

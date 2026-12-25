@@ -102,6 +102,7 @@ struct OpInfo {
     name: text,
     sig: ResolvedSig,
     conds: Condition[], // of decl.contracts, in the same order
+    paths: IrPaths*, // empty if !has_decl
 }
 
 // Set on the stand-in for a type argument in a generic check instance: a refined
@@ -341,6 +342,30 @@ enum Condition {
     Typed(IrCond),
 }
 
+// What runs around the body of a function. The steps of a path run in order, and there is
+// nothing to do but these. 'break' and 'continue' stay in the body, so they have none.
+struct IrPaths {
+    // Before the call, once the arguments are known. The caller does these, and an unmet
+    // one is reported at the call. Those of an entry function and of an anonymous function
+    // are in 'enter': not all of their callers are written in batt.
+    call: IrStep[],
+    enter: IrStep[], // before the body
+    value: IrStep[], // once the value to return is known: IrReturn.Value, IrRest.ReturnSame and ReturnAs
+    no_value: IrStep[], // IrReturn.None and IrRest.ReturnNone
+    end: IrStep[], // IrReturn.Nothing, and the end of a body that returns nothing
+}
+
+// An operation of an effect has no body in batt, so its caller does 'value' and 'end' too.
+enum IrStep {
+    CheckParam(ParamId), // the 'where' of its type, see ResolvedSig.pure_checks
+    Requires(i64), // the condition with this index
+    EnterArena, // of an 'arena fn'
+    KeepResult, // copies the value to the arena of the caller; 'result' is the copy
+    CheckResult, // the 'where' of its type, see ResolvedSig.return_check
+    Ensures(i64), // the condition with this index
+    LeaveArena,
+}
+
 // The body of a function. A block has its statements in order. A statement uses only
 // blocks whose statements all come before it, so there is no way around in a circle.
 struct IrBody {
@@ -363,6 +388,7 @@ struct IrLocal {
 struct IrAnonFn {
     decl: ast.AnonFnExpr,
     sig: ResolvedSig,
+    paths: IrPaths*,
     body: IrBody*,
 }
 
@@ -548,6 +574,7 @@ struct FuncInfo {
     // Of the contracts of header_decl if there is one, else of decl; in the same order.
     // Those of an entry function are in EntryInfo.
     conds: Condition[],
+    paths: IrPaths*,
 }
 
 struct EffectInfo {

@@ -24,10 +24,7 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         emit_lines: emit_lines,
         cur_mod_idx: checker.no_module(),
         home_idx: checker.no_module(),
-        cur_func_id: checker.no_func(),
-        cur_ret_type: checker.Type.Void,
-        cur_ret_can_be_none: false,
-        cur_ret_check: checker.IrCheck.None,
+        frame: no_frame(),
         header_name: "",
         has_chain_code: false,
         chain_code: eexpr("", checker.Type.Void),
@@ -40,7 +37,6 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         in_condition: false,
         body: no_body(),
         match_seq: 0,
-        in_arena_fn: false,
         new_helpers: new [; 32],
         keep_helpers: new [; 32],
         keep_roots: new [; 8],
@@ -50,7 +46,6 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         local_slice_ops: new [; 32],
         embed_helpers: new i64_list.make(),
         embed_bytes_helpers: new i64_list.make(),
-        in_anon_fn: false,
         anon_fn_seq: 0,
         anon_fns: sb.with_cap(256),
         fnval_thunks: new func_list.make(),
@@ -130,10 +125,7 @@ fn uses_c_ident(code: text, ident: text) -> bool {
 
 fn Emitter.#emit_func_wrapper(#b: mut sb.StrBuf*, fi_idx: checker.FuncId) {
     let fi: checker.FuncInfo = *self->prog.funcs.at(fi_idx)
-    self->cur_func_id = fi_idx
-    self->cur_ret_type = fi.sig.return_type
-    self->cur_ret_can_be_none = fi.sig.can_be_none
-    self->cur_ret_check = fi.sig.return_check
+    self->frame = func_frame(self->prog, fi)
     self->match_seq = 0
     self->pre_stmts = sb.make()
     self->#set_func_context(fi)
@@ -141,10 +133,11 @@ fn Emitter.#emit_func_wrapper(#b: mut sb.StrBuf*, fi_idx: checker.FuncId) {
     let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false, new [])
     let arg_names: text = format_arg_names(fi.decl.sig, func_leading_args(fi), new [])
     let ret_ct: text = c_resolved_return_type(self->prog.types, fi.sig)
+    self->#need_paths(fi.decl.pos)
+    if self->has_err { return }
     let checks: mut sb.StrBuf* = sb.make()
     self->wrapper_fid = fi_idx
-    self->#emit_param_checks(#checks, fi.decl.sig, fi.sig, true, "    ")
-    self->#emit_func_contracts(#checks, fi, false, true, "    ")
+    self->#emit_steps(#checks, fi.decl.pos, fi.paths->call, StepPlace.Caller, "    ")
     self->wrapper_fid = checker.no_func()
     // With the names that the checks use for the parameters
     let checked_fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false, self->contract_names)
@@ -222,24 +215,16 @@ fn strip_contract_lines(code: text) -> text {
 
 fn Emitter.#emit_func_def(#b: mut sb.StrBuf*, fi_idx: checker.FuncId, is_extern: bool) {
     let fi: checker.FuncInfo = *self->prog.funcs.at(fi_idx)
-    self->cur_func_id = fi_idx
-    self->cur_ret_type = fi.sig.return_type
-    self->cur_ret_can_be_none = fi.sig.can_be_none
-    self->cur_ret_check = fi.sig.return_check
-    self->in_arena_fn = fi.decl.is_arena
+    self->frame = func_frame(self->prog, fi)
     self->match_seq = 0
     self->pre_stmts = sb.make()
     self->#set_func_context(fi)
     self->#setup_param_scope(fi.decl.sig, fi.sig)
 
-    self->#need_sig_checks(fi.decl.pos, fi.sig)
+    self->#need_paths(fi.decl.pos)
     if self->has_err { return }
     let body_b: mut sb.StrBuf* = sb.with_cap(512)
-    if fi.is_entry {
-        self->#emit_param_checks(#body_b, fi.decl.sig, fi.sig, false, "    ")
-        self->#emit_func_contracts(#body_b, fi, false, false, "    ")
-    }
-    self->emit_arena_enter(#body_b, "    ")
+    self->#emit_steps(#body_b, fi.decl.pos, fi.paths->enter, StepPlace.Body, "    ")
     let checker.FuncBody.Typed(body) = *self->prog.body(fi_idx) else {
         self->#fail_ir(fi.decl.pos, "no body for '#{fi.name}'")
         return
@@ -247,14 +232,7 @@ fn Emitter.#emit_func_def(#b: mut sb.StrBuf*, fi_idx: checker.FuncId, is_extern:
     self->#start_body(body, fi.decl.pos)
     if self->has_err { return }
     self->#emit_stmts(#body_b, body.root, "    ")
-    if !fi.sig.has_return {
-        if func_has_ensures(self->prog, fi) {
-            self->#emit_func_contracts(#body_b, fi, true, false, "    ")
-        }
-        if !body_leaves_block(body, body.root) {
-            self->emit_arena_leave(#body_b, "    ")
-        }
-    }
+    self->#emit_body_end(#body_b, fi.decl.pos, "    ")
     let head_b: mut sb.StrBuf* = sb.make()
     self->emit_hidden_params(#head_b, "    ")
     let body_str: text = "#{head_b->to_text()}#{body_b->to_text()}"
@@ -432,12 +410,13 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
     for pid in prog.platform_type_ids {
         let nt: checker.NamedType = *prog.types.at(pid)
         for op in nt.ops {
-            if op.has_decl { em->#need_sig_checks(op.decl.pos, op.sig) }
+            if op.has_decl {
+                em->frame = op_frame(op, "#{nt.name}.#{op.name}")
+                em->#need_paths(op.decl.pos)
+                if em->has_err { return EmitResult.Err(em->err) }
+            }
             if op_needs_wrapper(op) {
                 em->cur_mod_idx = checker.no_module()
-                em->cur_func_id = checker.no_func()
-                em->cur_ret_type = op.sig.return_type
-                em->cur_ret_can_be_none = op.sig.can_be_none
                 em->match_seq = 0
                 em->pre_stmts = sb.make()
                 em->#setup_param_scope(op.decl.sig, op.sig)
@@ -448,10 +427,8 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                 let fp: FormattedParams = format_resolved_params(prog.types, op.decl.sig, op.sig, recv, false, new [])
                 let arg_names: text = format_arg_names(op.decl.sig, "arena, self", new [])
                 let ret_ct: text = c_resolved_return_type(prog.types, op.sig)
-                let label: text = "#{nt.name}.#{op.name}"
                 let checks: mut sb.StrBuf* = sb.make()
-                em->#emit_param_checks(#checks, op.decl.sig, op.sig, true, "    ")
-                em->#emit_contract_list(#checks, op.decl.sig, op.decl.contracts, op.conds, false, true, label, "    ")
+                em->#emit_steps(#checks, op.decl.pos, op.paths->call, StepPlace.Caller, "    ")
                 // With the names that the checks use for the parameters
                 let checked_fp: FormattedParams = format_resolved_params(prog.types, op.decl.sig, op.sig, recv, false, em->contract_names)
                 let checked_args: text = format_arg_names(op.decl.sig, "arena, self", em->contract_names)
@@ -473,11 +450,10 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                 body_buf->#push_text(checks->to_text())
                 if !op.sig.has_return {
                     body_buf->#push_line("    #{nt.cname}_#{op.name}(#{checked_args});")
-                    em->#emit_contract_list(#body_buf, op.decl.sig, op.decl.contracts, op.conds, true, true, label, "    ")
+                    em->#emit_steps(#body_buf, op.decl.pos, op.paths->end, StepPlace.Caller, "    ")
                 } else if op.sig.can_be_none {
                     let ens_b: mut sb.StrBuf* = sb.make()
-                    em->emit_caller_check(#ens_b, op.sig.return_check, "_batt_result", "        ")
-                    em->#emit_contract_list(#ens_b, op.decl.sig, op.decl.contracts, op.conds, true, true, label, "        ")
+                    em->#emit_steps(#ens_b, op.decl.pos, op.paths->value, StepPlace.Caller, "        ")
                     let ens_str: text = ens_b->to_text()
                     if ens_str.is_empty() {
                         body_buf->#push_line("    return #{nt.cname}_#{op.name}(#{checked_args});")
@@ -493,8 +469,7 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                     }
                 } else {
                     body_buf->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = #{nt.cname}_#{op.name}(#{checked_args});")
-                    em->emit_caller_check(#body_buf, op.sig.return_check, "_batt_result", "    ")
-                    em->#emit_contract_list(#body_buf, op.decl.sig, op.decl.contracts, op.conds, true, true, label, "    ")
+                    em->#emit_steps(#body_buf, op.decl.pos, op.paths->value, StepPlace.Caller, "    ")
                     body_buf->#push_line("    return _batt_result;")
                 }
                 body_buf->#push_line("""
@@ -573,7 +548,7 @@ impl fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_
     let wrap_buf: mut sb.StrBuf* = sb.with_cap(4096)
     for fid in pfids {
         if !prog.funcs.at(fid)->blocked_by.is_empty() { continue }
-        if func_needs_wrapper(prog, *prog.funcs.at(fid)) {
+        if func_needs_wrapper(*prog.funcs.at(fid)) {
             em->#emit_func_wrapper(#wrap_buf, fid)
         }
     }
@@ -700,7 +675,7 @@ fn Emitter.#emit_source_body(#b: mut sb.StrBuf*, members: checker.ModuleId[], ma
     let wrap_buf: mut sb.StrBuf* = sb.with_cap(4096)
     let func_buf: mut sb.StrBuf* = sb.with_cap(16384)
     for fid in sorted_ids(local_funcs.to_slice()) {
-        if func_needs_wrapper(prog, *prog.funcs.at(fid)) {
+        if func_needs_wrapper(*prog.funcs.at(fid)) {
             self->#emit_func_wrapper(#wrap_buf, fid)
         }
     }

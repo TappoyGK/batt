@@ -951,7 +951,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
     }
     if !self->has_err {
         let root: BlockId = self->#check_block(af.body)
-        outer->anon_fns->#push(IrAnonFn { decl: af, sig: rsig, body: new self->rec->body(root) })
+        outer->anon_fns->#push(IrAnonFn { decl: af, sig: rsig, paths: paths_of(af.sig, rsig, new [], true, af.is_arena), body: new self->rec->body(root) })
     }
     self->rec = outer
     if !self->has_err && rsig.has_return && !ends_with_terminating(af.body->stmts) {

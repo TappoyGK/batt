@@ -10,6 +10,11 @@ fn check_app(main_src: text, sources: loader.ModuleSource[]) -> checker.CheckedP
 }
 
 fn check_with(effects: loader.LoadedEffect[], main_src: text, sources: loader.ModuleSource[]) -> checker.CheckedProgram or none {
+    return check_entry("", effects, main_src, sources)
+}
+
+// 'contracts' are those of the entry function.
+fn check_entry(contracts: text, effects: loader.LoadedEffect[], main_src: text, sources: loader.ModuleSource[]) -> checker.CheckedProgram or none {
     let root_toml: text = """
         [package]
         name = "test_app"
@@ -36,7 +41,7 @@ fn check_with(effects: loader.LoadedEffect[], main_src: text, sources: loader.Mo
     let manifest.ManifestResult.Ok(root) = manifest.parse_manifest("batt.toml", root_toml) else { return none }
     let manifest.ManifestResult.Ok(plat) = manifest.parse_manifest("platforms/sys/batt.toml", plat_toml) else { return none }
     let manifest.GraphResult.Ok(graph) = manifest.build_graph(manifest.with_dir(root, "."), new [manifest.with_dir(root, "."), manifest.with_dir(plat, "platforms/sys")]) else { return none }
-    let parser.ParsePlatformResult.Ok(pf) = parser.parse_platform("sys.platform.bt", "entry fn app_main() -> i64\n") else { return none }
+    let parser.ParsePlatformResult.Ok(pf) = parser.parse_platform("sys.platform.bt", "entry fn app_main() -> i64\n#{contracts}") else { return none }
     let parser.ParseSourceResult.Ok(sf) = parser.parse_source("main.p.bt", "platform sys\n#{main_src}impl fn app_main() -> i64 { return 0 }\n") else {
         parser.ParseSourceResult.Err(d) => {
             assert false, "parse: #{diag.format(d)}"
@@ -117,6 +122,39 @@ fn shown_sig_checks(prog: checker.CheckedProgram, sig: checker.ResolvedSig) -> t
     let mut out: text = ""
     for i, c in sig.pure_checks { out = "#{out}#{i}#{shown_check(prog, c)}, " }
     return "#{out}return#{shown_check(prog, sig.return_check)}"
+}
+
+// The paths of a function that are not empty, one per line
+fn shown_paths(p: checker.IrPaths) -> text {
+    return "#{shown_steps("call", p.call)}#{shown_steps("enter", p.enter)}#{shown_steps("value", p.value)}#{shown_steps("none", p.no_value)}#{shown_steps("end", p.end)}"
+}
+
+fn shown_steps(path: text, steps: checker.IrStep[]) -> text {
+    if steps.is_empty() { return "" }
+    let mut out: text = "#{path}:"
+    for s in steps {
+        match s {
+            checker.IrStep.CheckParam(id) => { out = "#{out} param#{id.index}" }
+            checker.IrStep.Requires(i) => { out = "#{out} requires#{i}" }
+            checker.IrStep.EnterArena => { out = "#{out} enter" }
+            checker.IrStep.KeepResult => { out = "#{out} keep" }
+            checker.IrStep.CheckResult => { out = "#{out} result" }
+            checker.IrStep.Ensures(i) => { out = "#{out} ensures#{i}" }
+            checker.IrStep.LeaveArena => { out = "#{out} leave" }
+        }
+    }
+    return "#{out}\n"
+}
+
+fn expect_paths(prog: checker.CheckedProgram, name: text, module: text, want: text) {
+    for fi in prog.funcs.list {
+        if fi.name.eq(name) && fi.module_name.eq(module) {
+            let got: text = shown_paths(*fi.paths)
+            assert got.eq(want), "#{name}:\n#{got}"
+            return
+        }
+    }
+    assert false, "no function '#{name}'"
 }
 
 fn shown_type(prog: checker.CheckedProgram, t: checker.Type) -> text {
@@ -827,6 +865,59 @@ test "typed IR: each place that a value is put into has its check" {
         if fi.name.eq("some") || fi.name.eq("next") { sigs = "#{sigs}; #{shown_sig_checks(prog, fi.sig)}" }
     }
     assert sigs.eq("0 where Pos, 1, return where Odd; 0, return; 0, return"), sigs
+}
+
+test "typed IR: what runs around a body is in order, on each way out of it" {
+    let main: text = """
+        use m
+        type Pos = i64 where self > 0
+        struct C { n: i64 }
+        fnshape F(_: Pos, n: i64) -> Pos
+        fn plain(n: i64) -> i64 { return n }
+        fn full(_: i64, p: Pos, q: Pos) -> Pos
+            ensures result > p
+            requires p > 1
+            ensures result > q
+            requires q > 1
+        { return p + q }
+        arena fn text_of(n: Pos) -> text
+            ensures result.len() > 0
+        { return n.to_text() }
+        arena fn maybe(n: i64) -> Pos or none
+            requires n > 0
+            ensures result > n
+        {
+            if n == 1 { return none }
+            return n + 1
+        }
+        fn opt(n: i64) -> i64 or none
+            ensures result > n
+        { return maybe(n) }
+        arena fn done(#c: mut C*)
+            requires c->n > 0
+            ensures c->n > 1
+        { c->n = c->n + 1 }
+        fn C.#up(p: Pos)
+            ensures self->n == p
+        { self->n = p }
+        fn hold() -> F { return arena fn(p: Pos, n: i64) -> Pos { return p + n } }
+
+        """
+    let m = mod_src("m", "type Big = i64 where self > 9\nfn half(n: Big) -> i64\n    requires n % 2 == 0\n    ensures result * 2 == n\n", "impl fn half(_: Big) -> i64 { return 5 }\n")
+    let prog = check_entry("    requires 1 > 0\n    ensures result == 0\n", new [], main, new [m]) else { return }
+    expect_paths(prog, "plain", "", "")
+    expect_paths(prog, "full", "", "call: param1 param2 requires1 requires3\nvalue: result ensures0 ensures2\n")
+    expect_paths(prog, "text_of", "", "call: param0\nenter: enter\nvalue: keep ensures0 leave\n")
+    expect_paths(prog, "maybe", "", "call: requires0\nenter: enter\nvalue: keep result ensures1 leave\nnone: leave\n")
+    expect_paths(prog, "opt", "", "value: ensures0\n")
+    expect_paths(prog, "done", "", "call: requires0\nenter: enter\nend: ensures1 leave\n")
+    expect_paths(prog, "up", "", "call: param0\nend: ensures0\n")
+    expect_paths(prog, "half", "m", "call: param0 requires0\nvalue: ensures1\n")
+    // An entry function and an anonymous function check their arguments themselves.
+    expect_paths(prog, "app_main", "", "enter: requires0\nvalue: ensures1\n")
+    let body = body_of(prog, "hold", "") else { return }
+    let got: text = shown_paths(*body.anon_fns[0].paths)
+    assert got.eq("enter: param0 enter\nvalue: keep result leave\n"), got
 }
 
 test "typed IR: the body of an anonymous function is apart from the one around it" {
