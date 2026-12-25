@@ -204,7 +204,17 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
                 let z: i64 = a + 1
                 return 10 / z
             }
+            // The place of a checked value is looked at once in every mode.
+            let b: mut Box* = new Box { p: 1, cnt: 0 }
+            b->#next()->p = 5
+            if b->cnt != 1 || b->p != 5 { return 7 }
             return a + 1
+        }
+        type Pos = i64 where self > 0
+        struct Box { p: Pos, cnt: i64 }
+        fn Box.#next() -> mut Box* {
+            self->cnt = self->cnt + 1
+            return self
         }
         ''')
     let rt1: proc.ProcOutput = ctx->run_batt(proc; new ["run", rtcheck])
@@ -690,9 +700,9 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     let util_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/util")])
     ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, "Summary: 32 passed, 0 failed")
     let bl_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
-    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 55 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 56 passed, 0 failed")
     let comp_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "compiler")])
-    ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, "Summary: 15 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, "Summary: 17 passed, 0 failed")
     // Each table of the checked program takes only ids of its own
     let ids_dir: text = sb.path_join(ctx->work, "ids")
     let ids_uses: mut IdUse[] = new [; 8]

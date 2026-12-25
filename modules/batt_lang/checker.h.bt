@@ -52,9 +52,17 @@ enum Expected {
     Of(Type),
 }
 
+// What a value has to meet where it is put into a place, when the program runs. It is
+// settled once, by the type that the place is declared with.
+enum IrCheck {
+    None,
+    Refined(TypeId), // the 'where' of this type, see CheckedProgram.predicate
+}
+
 struct FieldInfo {
     name: text,
     typ: Type,
+    check: IrCheck,
 }
 
 struct EnumValueInfo {
@@ -67,6 +75,7 @@ struct VariantInfo {
     tag: i64,
     has_payload: bool,
     payload: Type,
+    check: IrCheck, // of the payload
 }
 
 struct ResolvedSig {
@@ -78,6 +87,8 @@ struct ResolvedSig {
     has_return: bool,
     can_be_none: bool,
     return_type: Type,
+    pure_checks: IrCheck[], // of each pure parameter; empty for a builtin operation
+    return_check: IrCheck,
 }
 
 struct OpInfo {
@@ -156,8 +167,8 @@ enum IrNode {
     AnonFn(i64), // index in anon_fns of the IrBody
 
     // What 'new' puts in the arena. The type is that of the pointer or the slice to it.
-    New(ExprId),
-    SliceOf(ExprId[]), // 'new [a, b]'
+    New(IrNew),
+    SliceOf(IrSliceOf), // 'new [a, b]'
     SliceFill(IrSliceFill), // 'new [value; len]'
     SliceCap(ExprId), // 'new [; cap]'
 
@@ -210,9 +221,20 @@ enum IrToText {
     Op(i64), // index in ops of the type of the value
 }
 
+struct IrNew {
+    value: ExprId,
+    check: IrCheck,
+}
+
+struct IrSliceOf {
+    elems: ExprId[],
+    check: IrCheck, // of each element
+}
+
 struct IrSliceFill {
     value: ExprId,
     len: ExprId,
+    check: IrCheck,
 }
 
 // '&&' and '||' look at the right side only when the left one does not decide.
@@ -288,6 +310,7 @@ struct IrSliceCall {
 struct IrPush {
     x: ExprId,
     value: ExprId,
+    check: IrCheck,
 }
 
 // The operations of a slice that only look at it
@@ -370,6 +393,7 @@ struct IrLet {
     local: LocalId,
     typ: Type, // of the variable, or what '_' is written with
     value: ExprId,
+    check: IrCheck,
 }
 
 // The place is a variable that can be assigned to, what a mutable pointer points to, an
@@ -377,6 +401,7 @@ struct IrLet {
 struct IrAssign {
     place: ExprId,
     value: ExprId,
+    check: IrCheck,
 }
 
 struct IrAssert {
@@ -435,6 +460,7 @@ enum IrPattern {
 struct IrSome {
     local: LocalId,
     typ: Type, // of the variable, or what '_' is written with
+    check: IrCheck, // None in 'if let', which takes the value with the type that it has
 }
 
 // One enumerator, and the variable for its payload
@@ -482,6 +508,7 @@ struct IrReturnAs {
 struct IrItemPair {
     from: i64,
     to: i64,
+    check: IrCheck, // of the payload, when it is returned as one of another type
 }
 
 struct IrMatch {
@@ -610,6 +637,8 @@ fn TypeId.is_none() -> bool
 fn FuncId.is_none() -> bool
 fn ModuleId.is_none() -> bool
 fn LocalId.is_none() -> bool
+fn IrCheck.is_none() -> bool
+fn IrCheck.eq(o: IrCheck) -> bool
 fn Types.len() -> i64
 fn Funcs.len() -> i64
 fn Modules.len() -> i64

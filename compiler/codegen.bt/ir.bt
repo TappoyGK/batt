@@ -186,6 +186,10 @@ fn Emitter.#need_pair(pos: diag.Pos, x: checker.ExprId, ret_id: checker.TypeId, 
     if from.kind != to.kind || item_payload(from, pair.from) != item_payload(to, pair.to) {
         self->#fail_ir(pos, "enumerator #{pair.from} cannot be returned as #{pair.to}")
     }
+    if self->has_err || !item_payload(to, pair.to) { return }
+    let payload: checker.Type = to.variants[pair.to].payload
+    if pair.check.is_none() && payload.id().eq(from.variants[pair.from].payload.id()) { return }
+    self->#need_check(pos, pair.check, payload)
 }
 
 fn Emitter.#need_else(pos: diag.Pos, other: checker.IrElse, user: i64) {
@@ -211,11 +215,13 @@ fn Emitter.#check_ir_stmt(user: i64, st: checker.IrStmt) {
             self->#need_value(pos, s.place)
             self->#need_value(pos, s.value)
             if !self->has_err && !self->is_writable(s.place) { self->#fail_ir(pos, "expression #{s.place.index} cannot be assigned to") }
+            if !self->has_err { self->#need_check(pos, s.check, self->body.exprs.at(s.place)->typ) }
         }
         checker.IrStmtNode.Let(s) => {
             self->#need_local(pos, s.local)
             self->#need_value(pos, s.value)
             if !self->prog.types.has(s.typ.id()) { self->#fail_ir(pos, "statement #{user} has no type") }
+            self->#need_check(pos, s.check, s.typ)
         }
         checker.IrStmtNode.Call(x) => { self->#need_index(pos, "expression", x.index, self->body.exprs.len()) }
         checker.IrStmtNode.Assert(s) => {
@@ -253,6 +259,7 @@ fn Emitter.#check_ir_stmt(user: i64, st: checker.IrStmt) {
         }
         checker.IrStmtNode.LetElse(s) => {
             self->#need_pattern(pos, s.x, s.pattern)
+            if let checker.IrPattern.Some(some) = s.pattern { self->#need_check(pos, some.check, some.typ) }
             self->#need_arms(pos, s.x, s.arms, user)
             self->#need_rest(pos, s)
         }
@@ -284,6 +291,30 @@ fn Emitter.is_writable(id: checker.ExprId) -> bool
         }
     }
     return false
+}
+
+// What a function or an operation checks of its arguments and of what it returns
+fn Emitter.#need_sig_checks(pos: diag.Pos, sig: checker.ResolvedSig) {
+    if sig.pure_checks.len() != sig.pure_params.len() {
+        self->#fail_ir(pos, "#{sig.pure_checks.len()} checks for the #{sig.pure_params.len()} parameters")
+        return
+    }
+    for i, t in sig.pure_params { self->#need_check(pos, sig.pure_checks[i], t) }
+    self->#need_check(pos, sig.return_check, sig.return_type)
+}
+
+// A value is put into a place of type 't' with 'check'. One that is left out would be
+// a program that goes on with a wrong value.
+fn Emitter.#need_check(pos: diag.Pos, check: checker.IrCheck, t: checker.Type) {
+    if self->has_err || !self->prog.types.has(t.id()) { return }
+    match check {
+        checker.IrCheck.None => {
+            if is_refined_type(self->prog.types, t) { self->#fail_ir(pos, "no check for '#{self->prog.types.at(t.id())->name}'") }
+        }
+        checker.IrCheck.Refined(tid) => {
+            if !t.is_value() || !tid.eq(t.id()) || !is_refined_type(self->prog.types, t) { self->#fail_ir(pos, "a check of type #{tid.index} for a place of type #{t.id().index}") }
+        }
+    }
 }
 
 fn Emitter.#need_index(pos: diag.Pos, what: text, i: i64, n: i64) {
@@ -361,10 +392,14 @@ fn Emitter.#check_ir_expr(exprs: checker.IrExprs, id: checker.ExprId) {
         checker.IrNode.Variant(v) => {
             self->#need_index(e.pos, "variant", v.variant, self->prog.types.at(e.typ.id())->variants.len())
             self->#need_expr(exprs, id, v.payload)
+            if self->has_err { return }
+            let info: checker.VariantInfo = self->prog.types.at(e.typ.id())->variants[v.variant]
+            self->#need_check(e.pos, info.check, info.payload)
         }
         checker.IrNode.Struct(inits) => {
             let n: i64 = self->base_type(e).fields.len()
             if inits.len() != n { self->#fail_ir(e.pos, "#{inits.len()} values for the #{n} fields") }
+            for f in self->base_type(e).fields { self->#need_check(e.pos, f.check, f.typ) }
             for f in inits {
                 self->#need_index(e.pos, "field", f.field, n)
                 self->#need_expr(exprs, id, f.value)
@@ -379,18 +414,21 @@ fn Emitter.#check_ir_expr(exprs: checker.IrExprs, id: checker.ExprId) {
             if self->in_condition { n = 0 }
             self->#need_index(e.pos, "anonymous function", i, n)
         }
-        checker.IrNode.New(x) => {
-            self->#need_expr(exprs, id, x)
+        checker.IrNode.New(n) => {
+            self->#need_expr(exprs, id, n.value)
             if !e.typ.is_ptr() { self->#fail_ir(e.pos, "expression #{id.index} makes no pointer") }
+            self->#need_check(e.pos, n.check, checker.value_type(e.typ.id()))
         }
-        checker.IrNode.SliceOf(elems) => {
-            for x in elems { self->#need_expr(exprs, id, x) }
+        checker.IrNode.SliceOf(l) => {
+            for x in l.elems { self->#need_expr(exprs, id, x) }
             self->#need_slice(exprs, id, id)
+            self->#need_check(e.pos, l.check, checker.value_type(e.typ.id()))
         }
         checker.IrNode.SliceFill(f) => {
             self->#need_expr(exprs, id, f.value)
             self->#need_expr(exprs, id, f.len)
             self->#need_slice(exprs, id, id)
+            self->#need_check(e.pos, f.check, checker.value_type(e.typ.id()))
         }
         checker.IrNode.SliceCap(n) => {
             self->#need_expr(exprs, id, n)
@@ -451,6 +489,8 @@ fn Emitter.#check_ir_expr(exprs: checker.IrExprs, id: checker.ExprId) {
         checker.IrNode.Push(p) => {
             self->#need_expr(exprs, id, p.x)
             self->#need_expr(exprs, id, p.value)
+            self->#need_slice(exprs, id, p.x)
+            if !self->has_err { self->#need_check(e.pos, p.check, checker.value_type(exprs.at(p.x)->typ.id())) }
         }
         checker.IrNode.Inspect(i) => { self->#need_expr(exprs, id, i.x) }
     }
@@ -672,13 +712,13 @@ fn Emitter.#ir_push(exprs: checker.IrExprs, p: checker.IrPush) -> text {
     let sk: text = self->prog.types.at(x.typ.id())->slice_key
     let elem_t: checker.Type = checker.value_type(x.typ.id())
     let mut val_code: text = self->#emit_ir_as(exprs, p.value, elem_t)
-    if is_refined_type(self->prog.types, elem_t) {
+    if let checker.IrCheck.Refined(tid) = p.check {
         let seq: i64 = self->match_seq
         self->match_seq = self->match_seq + 1
         let vname: text = "_batt_pv_#{seq}"
         let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
-        let rkey: text = self->prog.types.at(elem_t.id())->slice_key
-        let rname: text = self->prog.types.at(elem_t.id())->name
+        let rkey: text = self->prog.types.at(tid)->slice_key
+        let rname: text = self->prog.types.at(tid)->name
         self->pre_stmts->#push_line("#{self->cur_indent}#{fmt_param_decl(elem_ct, vname)} = #{val_code};")
         if !self->in_no_contracts_guard {
             self->pre_stmts->#push_line("#ifndef BATT_NO_CONTRACTS")
@@ -722,24 +762,24 @@ fn Emitter.#ir_code(exprs: checker.IrExprs, e: checker.IrExpr) -> text {
             let nt: checker.NamedType = *self->prog.types.at(e.typ.id())
             let info: checker.VariantInfo = nt.variants[v.variant]
             let payload: text = self->#emit_ir_as(exprs, v.payload, info.payload)
-            return self->variant_lit(nt.cname, info.name, self->checked_code(payload, info.payload))
+            return self->variant_lit(nt.cname, info.name, self->checked_code(payload, info.check))
         }
         checker.IrNode.Struct(inits) => { return self->#ir_struct(exprs, self->base_type(e), inits) }
         checker.IrNode.Interp(p) => { return self->#ir_interp(exprs, p) }
         checker.IrNode.AnonFn(i) => { return self->#emit_anon_fn(self->body.anon_fns[i]) }
-        checker.IrNode.New(x) => {
+        checker.IrNode.New(n) => {
             let t: checker.Type = checker.value_type(e.typ.id())
-            let val: text = self->#emit_ir_as(exprs, x, t)
-            return "#{self->#register_new_helper(t)}(arena, #{self->checked_code(val, t)})"
+            let val: text = self->#emit_ir_as(exprs, n.value, t)
+            return "#{self->#register_new_helper(t)}(arena, #{self->checked_code(val, n.check)})"
         }
-        checker.IrNode.SliceOf(elems) => { return self->#ir_slice_of(exprs, elems, e.typ) }
+        checker.IrNode.SliceOf(l) => { return self->#ir_slice_of(exprs, l, e.typ) }
         checker.IrNode.SliceFill(f) => {
             let t: checker.Type = checker.value_type(e.typ.id())
             let val: text = self->#emit_ir_as(exprs, f.value, t)
             let len: text = self->#emit_ir(exprs, f.len).code
             self->#use_local_slice_op("BATT_DEFINE_NEW_SLICE_FILL", t.id())
             let sk: text = self->prog.types.at(t.id())->slice_key
-            return self->#built_slice("_batt_new_slice_fill_#{sk}(arena, #{self->checked_code(val, t)}, #{len}, __FILE__, __LINE__)", e.typ)
+            return self->#built_slice("_batt_new_slice_fill_#{sk}(arena, #{self->checked_code(val, f.check)}, #{len}, __FILE__, __LINE__)", e.typ)
         }
         checker.IrNode.SliceCap(n) => {
             let cap: text = self->#emit_ir(exprs, n).code
@@ -813,7 +853,7 @@ fn Emitter.#ir_code(exprs: checker.IrExprs, e: checker.IrExpr) -> text {
             let nt: checker.NamedType = self->base_type(*exprs.at(c.recv))
             let op: checker.OpInfo = nt.ops[c.op]
             let args: text = self->#emit_ir_args(exprs, c.args, op.sig)
-            if op_needs_wrapper(self->prog.types, op) {
+            if op_needs_wrapper(op) {
                 return "_batt_call_#{nt.slice_key}_#{op.name}(arena, #{arg}#{args}, __FILE__, __LINE__)"
             }
             return "#{nt.cname}_#{op.name}(arena, #{arg}#{args})"
@@ -841,18 +881,18 @@ fn Emitter.#built_slice(code: text, t: checker.Type) -> text {
     return self->#adapt_slice_ro(code, checker.slice_type(t.id(), true), t)
 }
 
-fn Emitter.#ir_slice_of(exprs: checker.IrExprs, elems: checker.ExprId[], t: checker.Type) -> text {
+fn Emitter.#ir_slice_of(exprs: checker.IrExprs, l: checker.IrSliceOf, t: checker.Type) -> text {
     let sk: text = self->prog.types.at(t.id())->slice_key
-    if elems.is_empty() {
+    if l.elems.is_empty() {
         self->#use_local_slice_op("BATT_DEFINE_NEW_SLICE_EMPTY", t.id())
         return self->#built_slice("_batt_new_slice_empty_#{sk}(arena)", t)
     }
     let elem_t: checker.Type = checker.value_type(t.id())
-    let items: mut text[] = new [; elems.len()]
-    for x in elems { items.#push(self->checked_code(self->#emit_ir_as(exprs, x, elem_t), elem_t)) }
+    let items: mut text[] = new [; l.elems.len()]
+    for x in l.elems { items.#push(self->checked_code(self->#emit_ir_as(exprs, x, elem_t), l.check)) }
     self->#use_local_slice_op("BATT_DEFINE_NEW_SLICE_COPY", t.id())
     let ct: text = c_resolved_type(self->prog.types, elem_t)
-    return self->#built_slice("_batt_new_slice_copy_#{sk}(arena, #{self->array_lit("const #{ct}[]", items)}, #{elems.len()})", t)
+    return self->#built_slice("_batt_new_slice_copy_#{sk}(arena, #{self->array_lit("const #{ct}[]", items)}, #{l.elems.len()})", t)
 }
 
 // The text of a value between the parts of a text
@@ -932,43 +972,76 @@ fn Emitter.#ir_lvalue(exprs: checker.IrExprs, id: checker.ExprId) -> text
     }
 }
 
+// Whether the place is a variable, or what a pointer in a variable points to. Its C means
+// the same after the assignment: the value cannot move that pointer, but it can move one
+// that is read from a field.
+fn is_fixed_place(exprs: checker.IrExprs, id: checker.ExprId) -> bool
+    requires exprs.has(id)
+{
+    let mut cur: checker.ExprId = id
+    let mut is_ptr: bool = false
+    while true {
+        match exprs.at(cur)->node {
+            checker.IrNode.Param(_) | checker.IrNode.Local(_) | checker.IrNode.Receiver => { return true }
+            checker.IrNode.Paren(x) => { cur = x }
+            checker.IrNode.Field(f) => {
+                if is_ptr { return false }
+                is_ptr = f.arrow
+                cur = f.x
+            }
+            checker.IrNode.Deref(x) => {
+                if is_ptr { return false }
+                is_ptr = true
+                cur = x
+            }
+            _ => { break }
+        }
+    }
+    return false
+}
+
 fn Emitter.#emit_assign(#b: mut sb.StrBuf*, pos: diag.Pos, s: checker.IrAssign, indent: text) {
     let exprs: checker.IrExprs = self->body.exprs
     let t: checker.Type = exprs.at(s.place)->typ
     push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-    let checker.IrNode.Index(i) = exprs.at(s.place)->node else {
-        let place: text = self->#ir_lvalue(exprs, s.place)
-        let val: text = self->#emit_ir_as(exprs, s.value, t)
-        self->#flush_pre_stmts(#b)
-        b->#push_line("#{indent}#{place} = #{val};")
-        self->emit_refinement_stmt(#b, pos, t, place, indent)
-        return
+    // What comes before the value in C, and after it
+    let mut before: text = ""
+    let mut after: text = ";"
+    let mut place: text = ""
+    if let checker.IrNode.Index(i) = exprs.at(s.place)->node {
+        let x: EmittedExpr = self->#emit_ir(exprs, i.x)
+        let index: text = self->#emit_ir(exprs, i.index).code
+        before = "_batt_mut_slice_set_#{self->prog.types.at(x.typ.id())->slice_key}(#{x.code}, #{index}, "
+        after = ", __FILE__, __LINE__);"
+    } else {
+        place = self->#ir_lvalue(exprs, s.place)
+        before = "#{place} = "
     }
-    let x: EmittedExpr = self->#emit_ir(exprs, i.x)
-    let index: text = self->#emit_ir(exprs, i.index).code
     let val: text = self->#emit_ir_as(exprs, s.value, t)
+    if let checker.IrNode.Index(i) = exprs.at(s.place)->node { self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_SET", exprs.at(i.x)->typ.id()) }
     self->#flush_pre_stmts(#b)
-    self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_SET", x.typ.id())
-    let set: text = "_batt_mut_slice_set_#{self->prog.types.at(x.typ.id())->slice_key}(#{x.code}, #{index}"
-    if !is_refined_type(self->prog.types, t) {
-        b->#push_line("#{indent}#{set}, #{val}, __FILE__, __LINE__);")
+    if s.check.is_none() || is_fixed_place(exprs, s.place) {
+        b->#push_line("#{indent}#{before}#{val}#{after}")
+        self->emit_check(#b, pos, s.check, place, indent)
         return
     }
+    // The place may run something, or mean another one once the value is known, so the
+    // value is checked before it is put there.
     let inner: text = "#{indent}    "
     b->#push_line("#{indent}{")
     self->mark_pos(#b, pos)
     b->#push_text(inner)
     push_param_decl(#b, c_resolved_type(self->prog.types, t), "_batt_v")
     b->#push_line(" = #{val};")
-    self->emit_refinement_stmt(#b, pos, t, "_batt_v", inner)
+    self->emit_check(#b, pos, s.check, "_batt_v", inner)
     self->mark_pos(#b, pos)
-    b->#push_line("#{inner}#{set}, _batt_v, __FILE__, __LINE__);")
+    b->#push_line("#{inner}#{before}_batt_v#{after}")
     b->#push_line("#{indent}}")
 }
 
 fn Emitter.#ir_struct(exprs: checker.IrExprs, nt: checker.NamedType, inits: checker.IrFieldInit[]) -> text {
     let vals: mut text[] = new [; inits.len()]
-    if !struct_has_refined_field(self->prog.types, nt) {
+    if !has_checked_field(nt) {
         for f in inits {
             let info: checker.FieldInfo = nt.fields[f.field]
             vals.#push(".#{c_name(info.name)} = #{self->#emit_ir_as(exprs, f.value, info.typ)}")

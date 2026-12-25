@@ -69,12 +69,10 @@ fn Emitter.#adapt_slice_ro(code: text, actual: checker.Type, target: checker.Typ
     return code
 }
 
-// The code of a value put into a place of type 't', which checks a refined type.
-fn Emitter.checked_code(code: text, t: checker.Type) -> text {
-    if !is_refined_type(self->prog.types, t) {
-        return code
-    }
-    return "_batt_checked_#{self->prog.types.at(t.id())->slice_key}(arena, #{code}, __FILE__, __LINE__)"
+// The code of a value inside an expression, which goes through the check on its way
+fn Emitter.checked_code(code: text, check: checker.IrCheck) -> text {
+    let checker.IrCheck.Refined(tid) = check else { return code }
+    return "_batt_checked_#{self->prog.types.at(tid)->slice_key}(arena, #{code}, __FILE__, __LINE__)"
 }
 
 fn has_inner_newline(s: text) -> bool {
@@ -353,6 +351,8 @@ fn Emitter.#emit_fnval_ref(fid: checker.FuncId) -> text
 fn Emitter.#emit_anon_fn(f: checker.IrAnonFn) -> text {
     let af: ast.AnonFnExpr = f.decl
     let rsig: checker.ResolvedSig = f.sig
+    self->#need_sig_checks(af.pos, rsig)
+    if self->has_err { return "" }
     let seq: i64 = self->anon_fn_seq
     self->anon_fn_seq = seq + 1
     let aname: text = "_batt_anon_#{seq}"
@@ -369,6 +369,7 @@ fn Emitter.#emit_anon_fn(f: checker.IrAnonFn) -> text {
     let saved_scope_level: i64 = self->scope_level
     let saved_ret_type: checker.Type = self->cur_ret_type
     let saved_ret_opt: bool = self->cur_ret_can_be_none
+    let saved_ret_check: checker.IrCheck = self->cur_ret_check
     let saved_in_anon_fn: bool = self->in_anon_fn
     let saved_in_arena_fn: bool = self->in_arena_fn
     let saved_indent: text = self->cur_indent
@@ -381,6 +382,7 @@ fn Emitter.#emit_anon_fn(f: checker.IrAnonFn) -> text {
     self->scope_level = 0
     self->cur_ret_type = rsig.return_type
     self->cur_ret_can_be_none = rsig.can_be_none
+    self->cur_ret_check = rsig.return_check
     self->in_anon_fn = true
     self->in_arena_fn = af.is_arena
     self->cur_indent = "    "
@@ -389,7 +391,7 @@ fn Emitter.#emit_anon_fn(f: checker.IrAnonFn) -> text {
 
     self->#setup_param_scope(af.sig, rsig)
     let body_b: mut sb.StrBuf* = sb.with_cap(256)
-    self->#emit_param_refinements(#body_b, af.sig, rsig, false, "    ")
+    self->#emit_param_checks(#body_b, af.sig, rsig, false, "    ")
     self->emit_arena_enter(#body_b, "    ")
     self->#start_body(*f.body, af.pos)
     if self->has_err { return "" }
@@ -408,6 +410,7 @@ fn Emitter.#emit_anon_fn(f: checker.IrAnonFn) -> text {
     self->scope_level = saved_scope_level
     self->cur_ret_type = saved_ret_type
     self->cur_ret_can_be_none = saved_ret_opt
+    self->cur_ret_check = saved_ret_check
     self->in_anon_fn = saved_in_anon_fn
     self->in_arena_fn = saved_in_arena_fn
     self->cur_indent = saved_indent

@@ -318,6 +318,14 @@ test "codegen: an id stands for the same declaration after with_c_names" {
 
 fn st_no(index: i64) -> checker.StmtId { return checker.StmtId { index: index } }
 
+fn new_of(x: checker.ExprId) -> checker.IrNode {
+    return checker.IrNode.New(checker.IrNew { value: x, check: checker.IrCheck.None })
+}
+
+fn slice_of(elems: checker.ExprId[]) -> checker.IrNode {
+    return checker.IrNode.SliceOf(checker.IrSliceOf { elems: elems, check: checker.IrCheck.None })
+}
+
 fn block_no(index: i64) -> checker.BlockId { return checker.BlockId { index: index } }
 
 // The same program, with another body for 'fid'
@@ -432,7 +440,7 @@ test "codegen: what is missing from the body of a function is an error with a pl
         let mut wants: text[] = new []
         match st.node {
             checker.IrStmtNode.Let(s) => {
-                nodes = new [checker.IrStmtNode.Let(checker.IrLet { local: s.local, typ: s.typ, value: ex(-1) }), checker.IrStmtNode.Let(checker.IrLet { local: checker.LocalId { index: 99 }, typ: s.typ, value: s.value }), checker.IrStmtNode.Let(checker.IrLet { local: s.local, typ: checker.Type.Void, value: s.value }), checker.IrStmtNode.Let(checker.IrLet { local: s.local, typ: s.typ, value: void_id })]
+                nodes = new [checker.IrStmtNode.Let(checker.IrLet { local: s.local, typ: s.typ, value: ex(-1), check: s.check }), checker.IrStmtNode.Let(checker.IrLet { local: checker.LocalId { index: 99 }, typ: s.typ, value: s.value, check: s.check }), checker.IrStmtNode.Let(checker.IrLet { local: s.local, typ: checker.Type.Void, value: s.value, check: s.check }), checker.IrStmtNode.Let(checker.IrLet { local: s.local, typ: s.typ, value: void_id, check: s.check })]
                 wants = new ["no expression -1", "no variable 99", "statement #{i} has no type", "expression #{void_id.index} has no value"]
             }
             checker.IrStmtNode.If(s) => {
@@ -491,7 +499,7 @@ fn else_with(s: checker.IrLetElse, arms: checker.IrArm[], rest: checker.IrRest) 
 }
 
 fn return_as(typ: checker.TypeId, from: i64, to: i64) -> checker.IrRest {
-    return checker.IrRest.ReturnAs(checker.IrReturnAs { typ: typ, items: new [checker.IrItemPair { from: from, to: to }] })
+    return checker.IrRest.ReturnAs(checker.IrReturnAs { typ: typ, items: new [checker.IrItemPair { from: from, to: to, check: checker.IrCheck.None }] })
 }
 
 fn if_let_with(s: checker.IrIfLet, pattern: checker.IrPattern) -> checker.IrStmtNode {
@@ -564,7 +572,7 @@ test "codegen: what is missing from a pattern is an error with a place" {
                 checker.IrStmtNode.IfLet(s) => {
                     all.#push(BrokenStmt { node: if_let_with(s, checker.IrPattern.Item(checker.IrItem { item: 2, local: checker.LocalId { index: 99 }, by_ptr: false })), want: "no variable 99" })
                     all.#push(BrokenStmt { node: if_let_with(s, checker.IrPattern.Item(item_no(3))), want: "no enumerator 3" })
-                    all.#push(BrokenStmt { node: if_let_with(s, checker.IrPattern.Some(checker.IrSome { local: checker.no_local(), typ: checker.value_type(checker.i64_id()) })), want: "is never none" })
+                    all.#push(BrokenStmt { node: if_let_with(s, checker.IrPattern.Some(checker.IrSome { local: checker.no_local(), typ: checker.value_type(checker.i64_id()), check: checker.IrCheck.None })), want: "is never none" })
                     all.#push(BrokenStmt { node: checker.IrStmtNode.IfLet(checker.IrIfLet { x: s.x, pattern: s.pattern, then: block_no(99), other: s.other }), want: "no block 99" })
                 }
                 _ => {}
@@ -735,9 +743,9 @@ test "codegen: what is missing from a value or a place is an error with a place"
             checker.IrNode.Field(f) => {
                 if !body.exprs.at(f.x)->typ.is_mut() && f.arrow { ro_field = ex(i) }
             }
-            checker.IrNode.New(_) => { all = new [BrokenNode { node: checker.IrNode.New(ex(-1)), want: "no expression -1" }, BrokenNode { node: checker.IrNode.SliceCap(int_id), want: "is no slice" }, BrokenNode { node: checker.IrNode.SliceOf(new []), want: "expression #{i} is no slice" }] }
-            checker.IrNode.SliceOf(_) => { all = new [BrokenNode { node: checker.IrNode.SliceOf(new [ex(-1)]), want: "no expression -1" }, BrokenNode { node: checker.IrNode.New(int_id), want: "expression #{i} makes no pointer" }, BrokenNode { node: checker.IrNode.AnonFn(0), want: "no anonymous function 0 (there are 0)" }] }
-            checker.IrNode.SliceFill(f) => { all = new [BrokenNode { node: checker.IrNode.SliceFill(checker.IrSliceFill { value: ex(-1), len: f.len }), want: "no expression -1" }, BrokenNode { node: checker.IrNode.SliceFill(checker.IrSliceFill { value: f.value, len: ex(i) }), want: "expression #{i} uses #{i}, which comes after it" }] }
+            checker.IrNode.New(_) => { all = new [BrokenNode { node: new_of(ex(-1)), want: "no expression -1" }, BrokenNode { node: checker.IrNode.SliceCap(int_id), want: "is no slice" }, BrokenNode { node: slice_of(new []), want: "expression #{i} is no slice" }] }
+            checker.IrNode.SliceOf(_) => { all = new [BrokenNode { node: slice_of(new [ex(-1)]), want: "no expression -1" }, BrokenNode { node: new_of(int_id), want: "expression #{i} makes no pointer" }, BrokenNode { node: checker.IrNode.AnonFn(0), want: "no anonymous function 0 (there are 0)" }] }
+            checker.IrNode.SliceFill(f) => { all = new [BrokenNode { node: checker.IrNode.SliceFill(checker.IrSliceFill { value: ex(-1), len: f.len, check: f.check }), want: "no expression -1" }, BrokenNode { node: checker.IrNode.SliceFill(checker.IrSliceFill { value: f.value, len: ex(i), check: f.check }), want: "expression #{i} uses #{i}, which comes after it" }] }
             checker.IrNode.SliceCap(_) => { all = new [BrokenNode { node: checker.IrNode.SliceCap(ex(-1)), want: "no expression -1" }] }
             checker.IrNode.SliceSub(t) => { all = new [BrokenNode { node: checker.IrNode.SliceSub(checker.IrSub { x: int_id, low: t.low, high: t.high }), want: "expression #{int_id.index} is no slice" }, BrokenNode { node: checker.IrNode.SliceSub(checker.IrSub { x: t.x, low: t.low, high: checker.IrBound.At(ex(-1)) }), want: "no expression -1" }] }
             checker.IrNode.Interp(p) => {
@@ -760,9 +768,9 @@ test "codegen: what is missing from a value or a place is an error with a place"
         let places: checker.ExprId[] = new [ex(-1), int_id, ro_field]
         let wants: text[] = new ["no expression -1", "expression #{int_id.index} cannot be assigned to", "expression #{ro_field.index} cannot be assigned to"]
         for j, x in places {
-            cases.#push(Broken { body: checker.FuncBody.Typed(with_stmt(body, i, checker.IrStmtNode.Assign(checker.IrAssign { place: x, value: s.value }))), want: wants[j] })
+            cases.#push(Broken { body: checker.FuncBody.Typed(with_stmt(body, i, checker.IrStmtNode.Assign(checker.IrAssign { place: x, value: s.value, check: s.check }))), want: wants[j] })
         }
-        cases.#push(Broken { body: checker.FuncBody.Typed(with_stmt(body, i, checker.IrStmtNode.Assign(checker.IrAssign { place: s.place, value: ex(-1) }))), want: "no expression -1" })
+        cases.#push(Broken { body: checker.FuncBody.Typed(with_stmt(body, i, checker.IrStmtNode.Assign(checker.IrAssign { place: s.place, value: ex(-1), check: s.check }))), want: "no expression -1" })
     }
     let fixed: mut checker.IrLocal[] = new [; body.locals.len()]
     for l in body.locals { fixed.#push(checker.IrLocal { name: l.name, typ: l.typ, is_mut: false }) }
@@ -773,5 +781,112 @@ test "codegen: what is missing from a value or a place is an error with a place"
     for c in cases {
         let got: text = main_c(with_body(prog, fid, c.body))
         assert got.starts_with("error: main.p.bt:") && got.contains("internal error: typed IR: ") && got.contains(c.want), "#{got}, want '#{c.want}'"
+    }
+}
+
+// 'n' with 'check' in place of the one that it has
+fn node_with_check(n: checker.IrNode, check: checker.IrCheck) -> checker.IrNode or none {
+    match n {
+        checker.IrNode.New(x) => { return checker.IrNode.New(checker.IrNew { value: x.value, check: check }) }
+        checker.IrNode.SliceOf(x) => { return checker.IrNode.SliceOf(checker.IrSliceOf { elems: x.elems, check: check }) }
+        checker.IrNode.SliceFill(x) => { return checker.IrNode.SliceFill(checker.IrSliceFill { value: x.value, len: x.len, check: check }) }
+        checker.IrNode.Push(x) => { return checker.IrNode.Push(checker.IrPush { x: x.x, value: x.value, check: check }) }
+        _ => { return none }
+    }
+}
+
+fn stmt_with_check(n: checker.IrStmtNode, check: checker.IrCheck) -> checker.IrStmtNode or none {
+    match n {
+        checker.IrStmtNode.Let(s) => { return checker.IrStmtNode.Let(checker.IrLet { local: s.local, typ: s.typ, value: s.value, check: check }) }
+        checker.IrStmtNode.Assign(s) => { return checker.IrStmtNode.Assign(checker.IrAssign { place: s.place, value: s.value, check: check }) }
+        checker.IrStmtNode.LetElse(s) => {
+            let mut pattern: checker.IrPattern = s.pattern
+            let mut rest: checker.IrRest = s.rest
+            if let checker.IrPattern.Some(some) = s.pattern { pattern = checker.IrPattern.Some(checker.IrSome { local: some.local, typ: some.typ, check: check }) }
+            if let checker.IrRest.ReturnAs(r) = s.rest {
+                let pair: checker.IrItemPair = checker.IrItemPair { from: r.items[0].from, to: r.items[0].to, check: check }
+                rest = checker.IrRest.ReturnAs(checker.IrReturnAs { typ: r.typ, items: new [pair] })
+            }
+            return checker.IrStmtNode.LetElse(checker.IrLetElse { x: s.x, pattern: pattern, arms: s.arms, rest: rest })
+        }
+        _ => { return none }
+    }
+}
+
+test "codegen: a check that is missing where a value is put is an error with a place" {
+    let main: text = """
+        type Pos = i64 where self > 0
+        type Big = i64 where self > 99
+        enum E { Ok, Got(i64) }
+        enum R { Got(Pos), Ok }
+        fn some(n: i64) -> i64 or none { return n }
+        fn f(n: i64, e: E) -> R {
+            let mut a: Pos = n
+            a = n
+            let b: Pos = some(n) else { return R.Ok }
+            let E.Ok = e?
+            let p: Pos* = new n
+            let ps: Pos[] = new [n]
+            let fill: Pos[] = new [n; 2]
+            let more: mut Pos[] = new [; 2]
+            more.#push(n)
+            return R.Ok
+        }
+
+        """
+    let prog = check_app(main, new []) else { return }
+    let fid = prog.main_func_names->get("f") else { return }
+    let big = prog.main_type_names->get("Big") else { return }
+    let checker.FuncBody.Typed(body) = *prog.body(fid) else {
+        assert false, "'f' has no typed body"
+        return
+    }
+    let mut cnt: i64 = 0
+    for k, check in new [checker.IrCheck.None, checker.IrCheck.Refined(big)] {
+        let mut want: text = "no check for 'Pos'"
+        if k == 1 { want = "a check of type #{big.index} for a place of type" }
+        let bodies: mut checker.IrBody[] = new [; 16]
+        for i, st in body.stmts {
+            // The 'let' of a pointer or a slice has nothing to check.
+            if let checker.IrStmtNode.Let(s) = st.node {
+                if s.check.is_none() { continue }
+            }
+            if let node = stmt_with_check(st.node, check) { bodies.#push(with_stmt(body, i, node)) }
+        }
+        for i, e in body.exprs.list {
+            if let node = node_with_check(e.node, check) {
+                let mut b: checker.IrBody = body
+                b.exprs = exprs_with(body.exprs, ex(i), node)
+                bodies.#push(b)
+            }
+        }
+        for b in bodies {
+            cnt = cnt + 1
+            let got: text = main_c(with_body(prog, fid, checker.FuncBody.Typed(b)))
+            assert got.starts_with("error: main.p.bt:") && got.contains("internal error: typed IR: #{want}"), got
+        }
+    }
+    assert cnt == 16, "#{cnt} cases"
+}
+
+test "codegen: a check that is missing from a declaration is an error with a place" {
+    let prog = check_app("type Pos = i64 where self > 0\nfn f(_: i64, n: Pos) -> Pos {\n    return n\n}\n", new []) else { return }
+    let fid = prog.main_func_names->get("f") else { return }
+    let sig: checker.ResolvedSig = prog.funcs.at(fid)->sig
+    let mut no_param: checker.ResolvedSig = sig
+    no_param.pure_checks = new [checker.IrCheck.None, checker.IrCheck.None]
+    let mut too_few: checker.ResolvedSig = sig
+    too_few.pure_checks = new [sig.pure_checks[1]]
+    let mut no_return: checker.ResolvedSig = sig
+    no_return.return_check = checker.IrCheck.None
+    let wants: text[] = new ["no check for 'Pos'", "1 checks for the 2 parameters", "no check for 'Pos'"]
+    for i, broken in new [no_param, too_few, no_return] {
+        let funcs: mut checker.FuncInfo[] = new [; prog.funcs.len()]
+        for f in prog.funcs.list { funcs.#push(f) }
+        funcs[fid.index].sig = broken
+        let mut p: checker.CheckedProgram = prog
+        p.funcs = checker.Funcs { list: funcs }
+        let got: text = main_c(p)
+        assert got.starts_with("error: main.p.bt:3:") && got.contains("internal error: typed IR: #{wants[i]}"), got
     }
 }

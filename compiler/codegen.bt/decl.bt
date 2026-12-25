@@ -40,6 +40,7 @@ struct Emitter {
     cur_func_id: checker.FuncId,
     cur_ret_type: checker.Type,
     cur_ret_can_be_none: bool,
+    cur_ret_check: checker.IrCheck,
     header_name: text, // the header being written, "" for a source file
     in_arena_fn: bool,
     in_anon_fn: bool,
@@ -1456,11 +1457,9 @@ fn has_contract_kind(contracts: ast.ContractClause[], want_ensures: bool) -> boo
     return false
 }
 
-fn has_refined_param(types: checker.Types, sig: checker.ResolvedSig) -> bool {
-    for p in sig.pure_params {
-        if is_refined_type(types, p) {
-            return true
-        }
+fn has_checked_param(sig: checker.ResolvedSig) -> bool {
+    for c in sig.pure_checks {
+        if !c.is_none() { return true }
     }
     return false
 }
@@ -1480,21 +1479,18 @@ fn func_has_ensures(prog: checker.CheckedProgram, fi: checker.FuncInfo) -> bool 
 }
 
 fn func_needs_wrapper(prog: checker.CheckedProgram, fi: checker.FuncInfo) -> bool {
-    return has_refined_param(prog.types, fi.sig) || func_has_requires(prog, fi)
+    return has_checked_param(fi.sig) || func_has_requires(prog, fi)
 }
 
-fn op_needs_wrapper(types: checker.Types, op: checker.OpInfo) -> bool {
+fn op_needs_wrapper(op: checker.OpInfo) -> bool {
     if !op.has_decl { return false }
-    if has_refined_param(types, op.sig) { return true }
-    if op.sig.has_return && is_refined_type(types, op.sig.return_type) { return true }
+    if has_checked_param(op.sig) || !op.sig.return_check.is_none() { return true }
     return !op.decl.contracts.is_empty()
 }
 
-fn struct_has_refined_field(types: checker.Types, nt: checker.NamedType) -> bool {
+fn has_checked_field(nt: checker.NamedType) -> bool {
     for f in nt.fields {
-        if is_refined_type(types, f.typ) {
-            return true
-        }
+        if !f.check.is_none() { return true }
     }
     return false
 }
@@ -1514,7 +1510,7 @@ fn Emitter.emit_refined_decls(#b: mut sb.StrBuf*, ids: checker.TypeId[]) {
     }
     for tid in ids {
         let nt: checker.NamedType = *types.at(tid)
-        if nt.kind == checker.TypeKind.Struct && struct_has_refined_field(types, nt) {
+        if nt.kind == checker.TypeKind.Struct && has_checked_field(nt) {
             makers->#push_line("static inline #{nt.cname} _batt_ctor_#{nt.slice_key}(batt_arena *arena, #{struct_ctor_params(types, nt)}, const char *file, int line);")
         }
     }
@@ -1535,7 +1531,7 @@ fn Emitter.#emit_refined_defs(#b: mut sb.StrBuf*, ids: checker.TypeId[]) {
         self->#emit_refined_pred(#b, *types.at(tid))
     }
     for tid in ids {
-        if types.at(tid)->kind == checker.TypeKind.Struct && struct_has_refined_field(types, *types.at(tid)) {
+        if types.at(tid)->kind == checker.TypeKind.Struct && has_checked_field(*types.at(tid)) {
             self->emit_struct_ctor(#b, *types.at(tid))
         }
     }
@@ -1627,10 +1623,7 @@ fn Emitter.emit_struct_ctor(#b: mut sb.StrBuf*, nt: checker.NamedType) {
         static inline #{nt.cname} _batt_ctor_#{nt.slice_key}(batt_arena *arena, #{params_str}, const char *_batt_file, int _batt_line) {
         """)
     for f in nt.fields {
-        if is_refined_type(self->prog.types, f.typ) {
-            let rkey: text = self->prog.types.at(f.typ.id())->slice_key
-            b->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, #{c_name(f.name)}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
-        }
+        self->emit_caller_check(#b, f.check, c_name(f.name), "    ")
     }
     b->#push_line("""
             return (#{nt.cname}){ #{init_str} };
@@ -1640,24 +1633,19 @@ fn Emitter.emit_struct_ctor(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     b->#push_byte('\n')
 }
 
-fn Emitter.#emit_param_refinements(#b: mut sb.StrBuf*, ast_sig: ast.Signature, sig: checker.ResolvedSig, at_call_site: bool, indent: text) {
-    for i, p in ast_sig.pure_params {
-        let pt: checker.Type = sig.pure_params[i]
-        if is_refined_type(self->prog.types, pt) {
-            let at: i64 = ast_sig.effect_params.len() + i
-            if p.name.eq("_") {
-                self->contract_names[at] = "_batt_param_#{at}"
-            }
-            let name: text = param_c_name(p.name, self->contract_names, at)
-            let rkey: text = self->prog.types.at(pt.id())->slice_key
-            if at_call_site {
-                b->#push_line("#{indent}_BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, #{name}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
-            } else {
-                b->#push_line("#ifndef BATT_NO_CONTRACTS")
-                push_line_directive(#b, self->emit_lines, p.pos.file, p.pos.line)
-                b->#push_line("#{indent}_BATT_CONTRACT(_batt_pred_#{rkey}(arena, #{name}), \"refinement failed: #{rkey}\");")
-                b->#push_line("#endif")
-            }
+// The checks of the parameters: those that the caller must meet, or else those of values
+// that come from outside of the program or through a function value
+fn Emitter.#emit_param_checks(#b: mut sb.StrBuf*, ast_sig: ast.Signature, sig: checker.ResolvedSig, at_call_site: bool, indent: text) {
+    for i, check in sig.pure_checks {
+        if check.is_none() { continue }
+        let p: ast.Param = ast_sig.pure_params[i]
+        let at: i64 = ast_sig.effect_params.len() + i
+        if p.name.eq("_") { self->contract_names[at] = "_batt_param_#{at}" }
+        let name: text = param_c_name(p.name, self->contract_names, at)
+        if at_call_site {
+            self->emit_caller_check(#b, check, name, indent)
+        } else {
+            self->emit_check(#b, p.pos, check, name, indent)
         }
     }
 }

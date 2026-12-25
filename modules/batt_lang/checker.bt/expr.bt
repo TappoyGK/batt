@@ -619,7 +619,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                 wd = r.write_depth
             }
             self->#an_note_alloc(e.pos, val_t)
-            return self->#noted(e.pos, expr_res_wd(ptr_type(val_t.id(), is_mut), false, self->arena_depth, wd), IrNode.New(r.ir))
+            return self->#noted(e.pos, expr_res_wd(ptr_type(val_t.id(), is_mut), false, self->arena_depth, wd), IrNode.New(IrNew { value: r.ir, check: check_of(self->types, val_t) }))
         }
         ast.Expr.NewSlice(e) => {
             if self->in_contract {
@@ -662,7 +662,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                         wd = ir.write_depth
                     }
                     self->#an_note_alloc(e.pos, elem_t)
-                    return self->#noted(e.pos, expr_res_wd(slice_type(elem_t.id(), is_mut), false, self->arena_depth, wd), IrNode.SliceFill(IrSliceFill { value: ir.ir, len: len }))
+                    return self->#noted(e.pos, expr_res_wd(slice_type(elem_t.id(), is_mut), false, self->arena_depth, wd), IrNode.SliceFill(IrSliceFill { value: ir.ir, len: len, check: check_of(self->types, elem_t) }))
                 }
                 ast.OptExpr.None => {
                     if let ast.OptExpr.Some(cap_e) = e.len_expr {
@@ -688,7 +688,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                             self->#fail(e.pos, "empty 'new []' requires an explicit slice type")
                             return empty_expr_res()
                         }
-                        return self->#noted(e.pos, expr_res(slice_type(elem_t.id(), is_mut), false, self->arena_depth), IrNode.SliceOf(new []))
+                        return self->#noted(e.pos, expr_res(slice_type(elem_t.id(), is_mut), false, self->arena_depth), IrNode.SliceOf(IrSliceOf { elems: new [], check: check_of(self->types, elem_t) }))
                     }
                     let first_r: ExprRes = self->#check_expr_expected(new first_elem, elem)
                     if self->has_err { return empty_expr_res() }
@@ -724,7 +724,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                         }
                     }
                     self->#an_note_alloc(e.pos, value_type(elem_t.id()))
-                    return self->#noted(e.pos, expr_res_wd(slice_type(elem_t.id(), is_mut), false, self->arena_depth, wd), IrNode.SliceOf(elems))
+                    return self->#noted(e.pos, expr_res_wd(slice_type(elem_t.id(), is_mut), false, self->arena_depth, wd), IrNode.SliceOf(IrSliceOf { elems: elems, check: check_of(self->types, elem_t) }))
                 }
             }
         }
@@ -1541,7 +1541,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         self->#fail(call.pure_args[0].pos, "cannot store arena-local value into outer slice")
                         return empty_expr_res()
                     }
-                    return self->#noted(call.pos, expr_res(Type.Void, false, 0), IrNode.Push(IrPush { x: recv.ir, value: vr.ir }))
+                    return self->#noted(call.pos, expr_res(Type.Void, false, 0), IrNode.Push(IrPush { x: recv.ir, value: vr.ir, check: check_of(self->types, elem_t) }))
                 }
                 if sel.name.eq("is_empty") && !sel.mutate {
                     if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
