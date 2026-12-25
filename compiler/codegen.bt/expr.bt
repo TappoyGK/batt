@@ -320,7 +320,7 @@ fn Emitter.#emit_fnval_ref(fid: checker.FuncId) -> text
     requires self->prog.funcs.has(fid)
 {
     let fi: checker.FuncInfo = *self->prog.funcs.at(fid)
-    if !func_needs_wrapper(self->prog, fi) {
+    if !func_needs_wrapper(fi) {
         return fi.cname
     }
     let sym: text = self->fnval_name(fid)
@@ -351,8 +351,6 @@ fn Emitter.#emit_fnval_ref(fid: checker.FuncId) -> text
 fn Emitter.#emit_anon_fn(f: checker.IrAnonFn) -> text {
     let af: ast.AnonFnExpr = f.decl
     let rsig: checker.ResolvedSig = f.sig
-    self->#need_sig_checks(af.pos, rsig)
-    if self->has_err { return "" }
     let seq: i64 = self->anon_fn_seq
     self->anon_fn_seq = seq + 1
     let aname: text = "_batt_anon_#{seq}"
@@ -367,11 +365,7 @@ fn Emitter.#emit_anon_fn(f: checker.IrAnonFn) -> text {
     let saved_var_cnt: i64 = self->var_cnt
     let saved_contract_names: mut text[] = self->contract_names
     let saved_scope_level: i64 = self->scope_level
-    let saved_ret_type: checker.Type = self->cur_ret_type
-    let saved_ret_opt: bool = self->cur_ret_can_be_none
-    let saved_ret_check: checker.IrCheck = self->cur_ret_check
-    let saved_in_anon_fn: bool = self->in_anon_fn
-    let saved_in_arena_fn: bool = self->in_arena_fn
+    let saved_frame: Frame = self->frame
     let saved_indent: text = self->cur_indent
     let saved_match_seq: i64 = self->match_seq
     let saved_pre_stmts: mut sb.StrBuf* = self->pre_stmts
@@ -380,25 +374,20 @@ fn Emitter.#emit_anon_fn(f: checker.IrAnonFn) -> text {
     self->vars = new [; 32]
     self->var_cnt = 0
     self->scope_level = 0
-    self->cur_ret_type = rsig.return_type
-    self->cur_ret_can_be_none = rsig.can_be_none
-    self->cur_ret_check = rsig.return_check
-    self->in_anon_fn = true
-    self->in_arena_fn = af.is_arena
+    self->frame = anon_frame(f)
     self->cur_indent = "    "
     self->match_seq = 0
     self->pre_stmts = sb.make()
 
     self->#setup_param_scope(af.sig, rsig)
+    self->#need_paths(af.pos)
+    if self->has_err { return "" }
     let body_b: mut sb.StrBuf* = sb.with_cap(256)
-    self->#emit_param_checks(#body_b, af.sig, rsig, false, "    ")
-    self->emit_arena_enter(#body_b, "    ")
+    self->#emit_steps(#body_b, af.pos, f.paths->enter, StepPlace.Body, "    ")
     self->#start_body(*f.body, af.pos)
     if self->has_err { return "" }
     self->#emit_stmts(#body_b, f.body->root, "    ")
-    if !rsig.has_return && !body_leaves_block(*f.body, f.body->root) {
-        self->emit_arena_leave(#body_b, "    ")
-    }
+    self->#emit_body_end(#body_b, af.pos, "    ")
     let body_str: text = body_b->to_text()
     let own_names: text[] = self->contract_names
     let names_unused: bool = self->names_unused_param()
@@ -408,11 +397,7 @@ fn Emitter.#emit_anon_fn(f: checker.IrAnonFn) -> text {
     self->var_cnt = saved_var_cnt
     self->contract_names = saved_contract_names
     self->scope_level = saved_scope_level
-    self->cur_ret_type = saved_ret_type
-    self->cur_ret_can_be_none = saved_ret_opt
-    self->cur_ret_check = saved_ret_check
-    self->in_anon_fn = saved_in_anon_fn
-    self->in_arena_fn = saved_in_arena_fn
+    self->frame = saved_frame
     self->cur_indent = saved_indent
     self->match_seq = saved_match_seq
     self->pre_stmts = saved_pre_stmts
@@ -560,7 +545,7 @@ fn Emitter.#wrapper_name(fid: checker.FuncId) -> text
 fn Emitter.#callee_name(fid: checker.FuncId) -> text
     requires self->prog.funcs.has(fid)
 {
-    if func_needs_wrapper(self->prog, *self->prog.funcs.at(fid)) { return self->#wrapper_name(fid) }
+    if func_needs_wrapper(*self->prog.funcs.at(fid)) { return self->#wrapper_name(fid) }
     return self->prog.funcs.at(fid)->cname
 }
 
@@ -571,7 +556,7 @@ fn Emitter.func_call(fid: checker.FuncId, callee: text, args: text) -> EmittedEx
 {
     let fi: checker.FuncInfo = *self->prog.funcs.at(fid)
     let mut code: text = "#{callee}(arena#{args})"
-    if func_needs_wrapper(self->prog, fi) { code = "#{callee}(arena#{args}, __FILE__, __LINE__)" }
+    if func_needs_wrapper(fi) { code = "#{callee}(arena#{args}, __FILE__, __LINE__)" }
     if !fi.sig.has_return {
         return eexpr(code, checker.Type.Void)
     }

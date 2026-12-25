@@ -30,6 +30,22 @@ struct LocalSliceOp {
     type_id: checker.TypeId,
 }
 
+// The function or operation that is being written
+struct Frame {
+    decl: ast.Signature,
+    sig: checker.ResolvedSig,
+    paths: checker.IrPaths*,
+    contracts: Contracts,
+}
+
+// The contracts, from the declaration that has them
+struct Contracts {
+    decl: ast.Signature, // the parameters have its names
+    clauses: ast.ContractClause[],
+    conds: checker.Condition[],
+    label: text,
+}
+
 struct Emitter {
     prog: checker.CheckedProgram,
     emit_lines: bool,
@@ -37,13 +53,8 @@ struct Emitter {
     err: diag.Diag,
     cur_mod_idx: checker.ModuleId,
     home_idx: checker.ModuleId, // the module whose file is being written, no_module() for the main file
-    cur_func_id: checker.FuncId,
-    cur_ret_type: checker.Type,
-    cur_ret_can_be_none: bool,
-    cur_ret_check: checker.IrCheck,
+    frame: Frame,
     header_name: text, // the header being written, "" for a source file
-    in_arena_fn: bool,
-    in_anon_fn: bool,
     // Set between two parts of a chain (#emit_ir_chain): the code of the inner one, in
     // chain_place when the outer one works on a place, and else in chain_code.
     has_chain_code: bool,
@@ -1448,44 +1459,52 @@ fn func_leading_args(fi: checker.FuncInfo) -> text {
     return "arena"
 }
 
-fn has_contract_kind(contracts: ast.ContractClause[], want_ensures: bool) -> bool {
-    for c in contracts {
-        if c.is_ensures == want_ensures {
-            return true
-        }
-    }
-    return false
-}
-
-fn has_checked_param(sig: checker.ResolvedSig) -> bool {
-    for c in sig.pure_checks {
-        if !c.is_none() { return true }
-    }
-    return false
-}
-
-fn func_has_requires(prog: checker.CheckedProgram, fi: checker.FuncInfo) -> bool {
-    if has_contract_kind(fi.decl.contracts, false) { return true }
-    if fi.has_header_decl && has_contract_kind(fi.header_decl.contracts, false) { return true }
-    if fi.entry_idx >= 0 && has_contract_kind(prog.entries[fi.entry_idx].decl.contracts, false) { return true }
-    return false
-}
-
-fn func_has_ensures(prog: checker.CheckedProgram, fi: checker.FuncInfo) -> bool {
-    if has_contract_kind(fi.decl.contracts, true) { return true }
-    if fi.has_header_decl && has_contract_kind(fi.header_decl.contracts, true) { return true }
-    if fi.entry_idx >= 0 && has_contract_kind(prog.entries[fi.entry_idx].decl.contracts, true) { return true }
-    return false
-}
-
-fn func_needs_wrapper(prog: checker.CheckedProgram, fi: checker.FuncInfo) -> bool {
-    return has_checked_param(fi.sig) || func_has_requires(prog, fi)
-}
+// Whether the caller has something to check
+fn func_needs_wrapper(fi: checker.FuncInfo) -> bool { return !fi.paths->call.is_empty() }
 
 fn op_needs_wrapper(op: checker.OpInfo) -> bool {
-    if !op.has_decl { return false }
-    if has_checked_param(op.sig) || !op.sig.return_check.is_none() { return true }
-    return !op.decl.contracts.is_empty()
+    return !op.paths->call.is_empty() || !op.paths->value.is_empty() || !op.paths->end.is_empty()
+}
+
+fn func_frame(prog: checker.CheckedProgram, fi: checker.FuncInfo) -> Frame {
+    let mut contracts: Contracts = Contracts { decl: fi.decl.sig, clauses: fi.decl.contracts, conds: fi.conds, label: fi.name }
+    if fi.has_header_decl {
+        contracts.decl = fi.header_decl.sig
+        contracts.clauses = fi.header_decl.contracts
+    }
+    if fi.is_entry && fi.entry_idx >= 0 {
+        let e: checker.EntryInfo = prog.entries[fi.entry_idx]
+        contracts = Contracts { decl: e.decl.sig, clauses: e.decl.contracts, conds: e.conds, label: fi.name }
+    }
+    return Frame { decl: fi.decl.sig, sig: fi.sig, paths: fi.paths, contracts: contracts }
+}
+
+// Before any function is written
+fn no_frame() -> Frame {
+    let decl: ast.Signature = ast.Signature { pos: diag.make_pos("", 0, 0), has_semi: false, effect_params: new [], pure_params: new [], return_type: ast.OptTypeExpr.None, can_be_none: false }
+    let sig: checker.ResolvedSig = checker.ResolvedSig {
+        has_semi: false,
+        effect_params: new [],
+        pure_params: new [],
+        pure_hash: new [],
+        hash_dropped: new [],
+        has_return: false,
+        can_be_none: false,
+        return_type: checker.Type.Void,
+        pure_checks: new [],
+        return_check: checker.IrCheck.None,
+    }
+    let steps: checker.IrStep[] = new []
+    let paths: checker.IrPaths* = new checker.IrPaths { call: steps, enter: steps, value: steps, no_value: steps, end: steps }
+    return Frame { decl: decl, sig: sig, paths: paths, contracts: Contracts { decl: decl, clauses: new [], conds: new [], label: "" } }
+}
+
+fn op_frame(op: checker.OpInfo, label: text) -> Frame {
+    return Frame { decl: op.decl.sig, sig: op.sig, paths: op.paths, contracts: Contracts { decl: op.decl.sig, clauses: op.decl.contracts, conds: op.conds, label: label } }
+}
+
+fn anon_frame(f: checker.IrAnonFn) -> Frame {
+    return Frame { decl: f.decl.sig, sig: f.sig, paths: f.paths, contracts: Contracts { decl: f.decl.sig, clauses: new [], conds: new [], label: "" } }
 }
 
 fn has_checked_field(nt: checker.NamedType) -> bool {
@@ -1633,78 +1652,82 @@ fn Emitter.emit_struct_ctor(#b: mut sb.StrBuf*, nt: checker.NamedType) {
     b->#push_byte('\n')
 }
 
-// The checks of the parameters: those that the caller must meet, or else those of values
-// that come from outside of the program or through a function value
-fn Emitter.#emit_param_checks(#b: mut sb.StrBuf*, ast_sig: ast.Signature, sig: checker.ResolvedSig, at_call_site: bool, indent: text) {
-    for i, check in sig.pure_checks {
-        if check.is_none() { continue }
-        let p: ast.Param = ast_sig.pure_params[i]
-        let at: i64 = ast_sig.effect_params.len() + i
-        if p.name.eq("_") { self->contract_names[at] = "_batt_param_#{at}" }
-        let name: text = param_c_name(p.name, self->contract_names, at)
-        if at_call_site {
-            self->emit_caller_check(#b, check, name, indent)
-        } else {
-            self->emit_check(#b, p.pos, check, name, indent)
+// Where the C of a step is
+enum StepPlace {
+    Body = 0, // in the function
+    Unguarded = 1, // the same, between an #ifndef for the contracts and its #endif
+    Caller = 2, // in a function of C that gets the place to report from its caller
+}
+
+// Steps of the function in self->frame, in their order. A return statement is at 'pos'.
+fn Emitter.#emit_steps(#b: mut sb.StrBuf*, pos: diag.Pos, steps: checker.IrStep[], place: StepPlace, indent: text) {
+    for s in steps { self->#emit_step(#b, pos, s, place, indent) }
+}
+
+fn Emitter.#emit_step(#b: mut sb.StrBuf*, pos: diag.Pos, step: checker.IrStep, place: StepPlace, indent: text) {
+    match step {
+        checker.IrStep.CheckParam(id) => {
+            let i: i64 = id.index - self->frame.decl.effect_params.len()
+            let p: ast.Param = self->frame.decl.pure_params[i]
+            if p.name.eq("_") { self->contract_names[id.index] = "_batt_param_#{id.index}" }
+            self->emit_value_check(#b, p.pos, self->frame.sig.pure_checks[i], param_c_name(p.name, self->contract_names, id.index), place, indent)
         }
+        checker.IrStep.Requires(i) => { self->#emit_contract(#b, i, "requires", place, indent) }
+        checker.IrStep.EnterArena => { b->#push_line("#{indent}batt_arena_mark _batt_am = batt_arena_enter(arena);") }
+        checker.IrStep.KeepResult => {} // a part of the C that makes the value (#returned)
+        checker.IrStep.CheckResult => { self->emit_value_check(#b, pos, self->frame.sig.return_check, "_batt_result", place, indent) }
+        checker.IrStep.Ensures(i) => { self->#emit_contract(#b, i, "ensures", place, indent) }
+        checker.IrStep.LeaveArena => { b->#push_line("#{indent}batt_arena_leave(arena, _batt_am);") }
     }
 }
 
-fn Emitter.#emit_contract_list(#b: mut sb.StrBuf*, sig: ast.Signature, contracts: ast.ContractClause[], conds: checker.Condition[], want_ensures: bool, at_call_site: bool, label: text, indent: text) {
-    let params: mut text[] = new [; sig.effect_params.len() + sig.pure_params.len()]
-    for p in sig.effect_params { params.#push(p.name) }
-    for p in sig.pure_params { params.#push(p.name) }
+fn Emitter.emit_value_check(#b: mut sb.StrBuf*, pos: diag.Pos, check: checker.IrCheck, code: text, place: StepPlace, indent: text) {
+    match place {
+        StepPlace.Body => { self->emit_check(#b, pos, check, code, indent) }
+        StepPlace.Unguarded => {
+            let line = self->check_line(check, code) else { return }
+            push_line_directive(#b, self->emit_lines, pos.file, pos.line)
+            b->#push_line("#{indent}#{line}")
+        }
+        StepPlace.Caller => { self->emit_caller_check(#b, check, code, indent) }
+    }
+}
+
+// The contract with the index i. 'kind' is the word that it is written with.
+fn Emitter.#emit_contract(#b: mut sb.StrBuf*, i: i64, kind: text, place: StepPlace, indent: text) {
+    let c: Contracts = self->frame.contracts
+    let params: mut text[] = new [; c.decl.effect_params.len() + c.decl.pure_params.len()]
+    for p in c.decl.effect_params { params.#push(p.name) }
+    for p in c.decl.pure_params { params.#push(p.name) }
     self->contract_params = params
-    for i, cl in contracts {
-        if cl.is_ensures == want_ensures {
-            let saved_ind: text = self->cur_indent
-            self->cur_indent = indent
-            let mut checked: checker.Condition = checker.Condition.None
-            if i < conds.len() { checked = conds[i] }
-            let cond: text = self->#emit_condition(checked, cl.pos, "the contract")
-            self->cur_indent = saved_ind
-            let saved_pos: diag.Pos = self->cur_pos
-            self->cur_pos = cl.pos
-            let mut kind_s: text = "requires"
-            if want_ensures { kind_s = "ensures" }
-            if at_call_site {
-                // An unmet clause reports the caller's line, passed in as an argument.
-                // A check that fails inside the clause reports the clause.
-                self->#flush_pre_stmts(#b)
-                self->mark_pos(#b, cl.pos)
-                b->#push_text("#{indent}_BATT_CONTRACT_AT(#{cond}, \"#{kind_s} failed: ")
-                b->#push_c_escaped(label)
-                b->#push_line("\", _batt_file, _batt_line);")
-                push_synthetic_line(#b, self->emit_lines, "<batt generated>")
-            } else if self->in_no_contracts_guard {
-                self->#flush_pre_stmts(#b)
-                push_line_directive(#b, self->emit_lines, cl.pos.file, cl.pos.line)
-                b->#push_text("#{indent}_BATT_CONTRACT(#{cond}, \"#{kind_s} failed: ")
-                b->#push_c_escaped(label)
-                b->#push_line("\");")
-            } else {
-                b->#push_line("#ifndef BATT_NO_CONTRACTS")
-                self->#flush_pre_stmts(#b)
-                push_line_directive(#b, self->emit_lines, cl.pos.file, cl.pos.line)
-                b->#push_text("#{indent}_BATT_CONTRACT(#{cond}, \"#{kind_s} failed: ")
-                b->#push_c_escaped(label)
-                b->#push_line("\");")
-                b->#push_line("#endif")
-            }
-            self->cur_pos = saved_pos
-        }
+    let pos: diag.Pos = c.clauses[i].pos
+    let mut checked: checker.Condition = checker.Condition.None
+    if i < c.conds.len() { checked = c.conds[i] }
+    let saved_ind: text = self->cur_indent
+    self->cur_indent = indent
+    let cond: text = self->#emit_condition(checked, pos, "the contract")
+    self->cur_indent = saved_ind
+    let saved_pos: diag.Pos = self->cur_pos
+    self->cur_pos = pos
+    if place == StepPlace.Caller {
+        // An unmet clause reports the caller's line, passed in as an argument.
+        // A check that fails inside the clause reports the clause.
+        self->#flush_pre_stmts(#b)
+        self->mark_pos(#b, pos)
+        b->#push_text("#{indent}_BATT_CONTRACT_AT(#{cond}, \"#{kind} failed: ")
+        b->#push_c_escaped(c.label)
+        b->#push_line("\", _batt_file, _batt_line);")
+        push_synthetic_line(#b, self->emit_lines, "<batt generated>")
+    } else {
+        if place == StepPlace.Body { b->#push_line("#ifndef BATT_NO_CONTRACTS") }
+        self->#flush_pre_stmts(#b)
+        push_line_directive(#b, self->emit_lines, pos.file, pos.line)
+        b->#push_text("#{indent}_BATT_CONTRACT(#{cond}, \"#{kind} failed: ")
+        b->#push_c_escaped(c.label)
+        b->#push_line("\");")
+        if place == StepPlace.Body { b->#push_line("#endif") }
     }
-}
-
-fn Emitter.#emit_func_contracts(#b: mut sb.StrBuf*, fi: checker.FuncInfo, want_ensures: bool, at_call_site: bool, indent: text) {
-    if fi.entry_idx >= 0 {
-        let ed: checker.EntryInfo = self->prog.entries[fi.entry_idx]
-        self->#emit_contract_list(#b, ed.decl.sig, ed.decl.contracts, ed.conds, want_ensures, at_call_site, fi.name, indent)
-    }
-    if fi.has_header_decl && has_contract_kind(fi.header_decl.contracts, want_ensures) {
-        self->#emit_contract_list(#b, fi.header_decl.sig, fi.header_decl.contracts, fi.conds, want_ensures, at_call_site, fi.name, indent)
-    }
-    self->#emit_contract_list(#b, fi.decl.sig, fi.decl.contracts, fi.conds, want_ensures, at_call_site, fi.name, indent)
+    self->cur_pos = saved_pos
 }
 
 fn Emitter.#setup_param_scope(ast_sig: ast.Signature, sig: checker.ResolvedSig) {

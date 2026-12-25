@@ -748,6 +748,60 @@ fn Checker.#check_refined_predicates(decls: ast.RefinedTypeDecl[]) {
     }
 }
 
+fn no_paths() -> IrPaths* {
+    let steps: IrStep[] = new []
+    return new IrPaths { call: steps, enter: steps, value: steps, no_value: steps, end: steps }
+}
+
+// 'in_body' tells that the function itself checks its arguments, and not its caller.
+fn paths_of(ast_sig: ast.Signature, sig: ResolvedSig, contracts: ast.ContractClause[], in_body: bool, is_arena: bool) -> IrPaths* {
+    let steps: mut IrStep[] = new [; sig.pure_checks.len() + contracts.len() + 1]
+    for i, c in sig.pure_checks {
+        if !c.is_none() { steps.#push(IrStep.CheckParam(ParamId { index: ast_sig.effect_params.len() + i })) }
+    }
+    let leave: mut IrStep[] = new [; contracts.len() + 3]
+    if is_arena && sig.has_return { leave.#push(IrStep.KeepResult) }
+    if !sig.return_check.is_none() { leave.#push(IrStep.CheckResult) }
+    for i, cl in contracts {
+        if cl.is_ensures {
+            leave.#push(IrStep.Ensures(i))
+        } else {
+            steps.#push(IrStep.Requires(i))
+        }
+    }
+    let mut call: IrStep[] = new []
+    if !in_body { call = steps }
+    let mut enter: IrStep[] = new []
+    let mut none_steps: IrStep[] = new []
+    if is_arena {
+        leave.#push(IrStep.LeaveArena)
+        enter = new [IrStep.EnterArena]
+        if sig.can_be_none { none_steps = new [IrStep.LeaveArena] }
+    }
+    if in_body {
+        if is_arena { steps.#push(IrStep.EnterArena) }
+        enter = steps
+    }
+    let no_steps: IrStep[] = new []
+    if sig.has_return { return new IrPaths { call: call, enter: enter, value: leave, no_value: none_steps, end: no_steps } }
+    return new IrPaths { call: call, enter: enter, value: no_steps, no_value: no_steps, end: leave }
+}
+
+// Of every function and operation, once all the contracts are known
+fn Checker.#set_paths() {
+    for i, fi in self->funcs.list {
+        let mut contracts: ast.ContractClause[] = fi.decl.contracts
+        if fi.has_header_decl { contracts = fi.header_decl.contracts }
+        if fi.is_entry { contracts = self->entries[fi.entry_idx].decl.contracts }
+        self->func_list[i].paths = paths_of(fi.decl.sig, fi.sig, contracts, fi.is_entry, fi.decl.is_arena)
+    }
+    for tid in self->platform_type_ids->to_slice() {
+        for i, op in self->types.at(tid)->ops {
+            if op.has_decl { self->type_ops[tid.index].ops[i].paths = paths_of(op.decl.sig, op.sig, op.decl.contracts, false, false) }
+        }
+    }
+}
+
 // The contracts of a function that has a declaration for its callers are there only.
 fn Checker.#check_no_contracts(fd: ast.FuncDecl, place: text) {
     let cl = fd.contracts.first() else { return }
@@ -870,6 +924,7 @@ fn Checker.#declare_operation(d: ast.OperationDecl) {
         name: d.name,
         sig: sig,
         conds: new [],
+        paths: no_paths(),
     })
 }
 
@@ -1043,6 +1098,7 @@ fn Checker.#register_method_op(pos: diag.Pos, recv_tid: TypeId, recv_mutate: boo
         name: name,
         sig: sig,
         conds: new [],
+        paths: no_paths(),
     })
 }
 
@@ -1393,6 +1449,7 @@ fn Checker.#register_header_funcs(mod_ast: loader.Module) {
             entry_idx: -1,
             blocked_by: fsd_blocked,
             conds: new [],
+            paths: no_paths(),
         })
         if !recv_tid.is_none() {
             self->#register_method_op(fsd.pos, recv_tid, fsd.recv_mutate, fsd.name, sig, fid)
@@ -1472,6 +1529,7 @@ fn Checker.#register_module_funcs(mod_ast: loader.Module, first_pub: FuncId) -> 
                     entry_idx: -1,
                     blocked_by: pfi.blocked_by,
                     conds: pfi.conds,
+                    paths: pfi.paths,
                 })
             } else {
                 // Private function or method
@@ -1522,6 +1580,7 @@ fn Checker.#register_module_funcs(mod_ast: loader.Module, first_pub: FuncId) -> 
                     entry_idx: -1,
                     blocked_by: fd_blocked,
                     conds: new [],
+                    paths: no_paths(),
                 })
                 if !recv_tid.is_none() {
                     self->#register_method_op(fd.pos, recv_tid, fd.recv_mutate, fd.name, sig, fid)
@@ -1585,6 +1644,7 @@ fn Checker.#register_module_tests(mod_ast: loader.Module) -> FuncId[] {
                 entry_idx: -1,
                 blocked_by: "",
                 conds: new [],
+                paths: no_paths(),
             })
             let _ = self->#add_test(TestInfo {
                 id: -1,
@@ -1767,6 +1827,7 @@ fn Checker.#register_main_funcs(sf: ast.SourceFile) {
             entry_idx: entry_idx,
             blocked_by: "",
             conds: new [],
+            paths: no_paths(),
         })
         self->#add_main_func_id(fid)
         if !recv_tid.is_none() {

@@ -890,3 +890,65 @@ test "codegen: a check that is missing from a declaration is an error with a pla
         assert got.starts_with("error: main.p.bt:3:") && got.contains("internal error: typed IR: #{wants[i]}"), got
     }
 }
+
+struct BrokenPaths {
+    paths: checker.IrPaths,
+    want: text,
+}
+
+test "codegen: a step that is missing, too many or on another path is an error with a place" {
+    let main: text = """
+        type Pos = i64 where self > 0
+        arena fn f(n: Pos) -> Pos or none
+            requires n > 1
+            ensures result > n
+        {
+            if n > 9 { return none }
+            return n + 1
+        }
+
+        """
+    let prog = check_app(main, new []) else { return }
+    let fid = prog.main_func_names->get("f") else { return }
+    let good: checker.IrPaths = *prog.funcs.at(fid)->paths
+    let none_left: checker.IrStep[] = new []
+    let cases: mut BrokenPaths[] = new [; 20]
+    for i in 0..<14 { cases.#push(BrokenPaths { paths: good, want: "" }) }
+    cases[0] = BrokenPaths { paths: good, want: "0 checks of parameter 0, want 1" }
+    cases[0].paths.call = good.call[1:]
+    cases[1].paths.call = good.call[:1]
+    cases[1].want = "0 checks before the body, want 1"
+    cases[2].paths.enter = new [good.call[0], good.enter[0]]
+    cases[2].want = "2 checks of parameter 0, want 1"
+    cases[3].paths.enter = new [good.call[1], good.enter[0]]
+    cases[3].want = "2 checks before the body, want 1"
+    cases[4].paths.enter = none_left
+    cases[4].want = "1 copies of the result, want 0"
+    cases[5].paths.value = good.value[1:]
+    cases[5].want = "0 copies of the result, want 1"
+    cases[6].paths.value = new [good.value[0], good.value[2], good.value[3]]
+    cases[6].want = "0 checks of the result, want 1"
+    cases[7].paths.value = new [good.value[0], good.value[1], good.value[3]]
+    cases[7].want = "0 checks after the body, want 1"
+    cases[8].paths.value = good.value[:3]
+    cases[8].want = "0 ends of the arena, want 1"
+    cases[9].paths.value = new [good.value[1], good.value[0], good.value[2], good.value[3]]
+    cases[9].want = "the value is copied after a check of it"
+    cases[10].paths.value = new [good.value[0], good.value[1], good.value[3], good.value[2]]
+    cases[10].want = "a step after the arena is left"
+    cases[11].paths.no_value = good.value[2:]
+    cases[11].want = "a check of 'none'"
+    cases[12].paths.end = good.no_value
+    cases[12].want = "steps for a path that the function does not have"
+    cases[13].paths.call = new [good.call[0], good.call[1], checker.IrStep.Requires(9)]
+    cases[13].want = "a step for something that the function does not have"
+    for c in cases {
+        let funcs: mut checker.FuncInfo[] = new [; prog.funcs.len()]
+        for f in prog.funcs.list { funcs.#push(f) }
+        funcs[fid.index].paths = new c.paths
+        let mut p: checker.CheckedProgram = prog
+        p.funcs = checker.Funcs { list: funcs }
+        let got: text = main_c(p)
+        assert got.starts_with("error: main.p.bt:") && got.contains("internal error: typed IR: #{c.want}"), "want '#{c.want}', got '#{got}'"
+    }
+}

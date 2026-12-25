@@ -123,6 +123,7 @@ fn CNames.#name_func(fi: checker.FuncInfo, base: text) -> checker.FuncInfo {
         entry_idx: fi.entry_idx,
         blocked_by: fi.blocked_by,
         conds: fi.conds,
+        paths: fi.paths,
     }
 }
 
