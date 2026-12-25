@@ -215,7 +215,8 @@ fn stmt_has_loop_break(body: checker.IrBody, id: checker.StmtId) -> bool {
         checker.IrStmtNode.IfLet(s) => { return has_loop_break(body, s.then) || else_has_loop_break(body, s.other) }
         checker.IrStmtNode.LetElse(s) => { return any_loop_break(body, s.arms) }
         checker.IrStmtNode.Match(s) => { return any_loop_break(body, s.arms) }
-        _ => { return false }
+        // A loop keeps a 'break' in its body to itself, and the others have no block.
+        checker.IrStmtNode.While(_) | checker.IrStmtNode.Range(_) | checker.IrStmtNode.Each(_) | checker.IrStmtNode.Let(_) | checker.IrStmtNode.Assign(_) | checker.IrStmtNode.Call(_) | checker.IrStmtNode.Assert(_) | checker.IrStmtNode.Return(_) | checker.IrStmtNode.Continue => { return false }
     }
 }
 

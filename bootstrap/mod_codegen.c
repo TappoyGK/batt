@@ -8353,7 +8353,15 @@ static bool batt_m_codegen_fn_stmt_has_loop_break(batt_arena *arena, batt_m_batt
             batt_m_batt_lang__checker_IrMatch s = _batt_m_0->data.Match;
             return batt_m_codegen_fn_any_loop_break(arena, body, s.arms);
         }
-        default: {
+        case batt_m_batt_lang__checker_IrStmtNode_tag_While:
+        case batt_m_batt_lang__checker_IrStmtNode_tag_Range:
+        case batt_m_batt_lang__checker_IrStmtNode_tag_Each:
+        case batt_m_batt_lang__checker_IrStmtNode_tag_Let:
+        case batt_m_batt_lang__checker_IrStmtNode_tag_Assign:
+        case batt_m_batt_lang__checker_IrStmtNode_tag_Call:
+        case batt_m_batt_lang__checker_IrStmtNode_tag_Assert:
+        case batt_m_batt_lang__checker_IrStmtNode_tag_Return:
+        case batt_m_batt_lang__checker_IrStmtNode_tag_Continue: {
             return false;
         }
         }
