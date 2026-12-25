@@ -17,16 +17,13 @@ fn extract_raw_mods(prog: checker.CheckedProgram) -> loader.Module[] {
 }
 
 fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
-    let empty_u: UseMapEntry[] = new []
     return new Emitter {
         prog: prog,
         has_err: false,
         err: diag.make(no_pos(), ""),
-        raw_mods: extract_raw_mods(prog),
         emit_lines: emit_lines,
         cur_mod_idx: checker.no_module(),
         home_idx: checker.no_module(),
-        cur_uses: empty_u,
         cur_func_id: checker.no_func(),
         cur_ret_type: checker.Type.Void,
         cur_ret_can_be_none: false,
@@ -365,7 +362,7 @@ struct Includes {
 }
 
 fn make_includes(em: Emitter*) -> Includes {
-    return Includes { prog: em->prog, raw_mods: em->raw_mods, done: new [false; em->prog.modules.len()] }
+    return Includes { prog: em->prog, raw_mods: extract_raw_mods(em->prog), done: new [false; em->prog.modules.len()] }
 }
 
 fn Includes.#add(#b: mut sb.StrBuf*, name: text) {
@@ -437,7 +434,6 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                 em->cur_ret_can_be_none = op.sig.can_be_none
                 em->match_seq = 0
                 em->pre_stmts = sb.make()
-                em->#set_uses(prog.source_file.uses)
                 em->#setup_param_scope(op.decl.sig, op.sig)
                 let mut recv: text = "batt_arena *arena, const #{nt.cname} *self"
                 if op.mutate {

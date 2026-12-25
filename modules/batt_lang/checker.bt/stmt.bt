@@ -291,6 +291,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
             an_pre = self->an_snapshot()
         }
         self->#push_scope()
+        let mut local: LocalId = no_local()
         if !s.pattern.bind_name.eq("_") {
             let mut bd: i64 = 0
             let mut wd: i64 = 0
@@ -310,6 +311,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                 scope_level: self->scope_level,
                 av: no_av(),
             })
+            local = self->rec->last_local()
             self->#an_bind(s.pattern.bind_name, self->#an_eval(s.value))
             if self->has_err {
                 self->#pop_scope()
@@ -331,7 +333,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
         if self->an_on && !self->has_err {
             self->#an_restore(an_join(an_then, self->an_snapshot()))
         }
-        self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { stmt: stmt, x: target.ir, then: then, other: other }))
+        self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { x: target.ir, pattern: IrPattern.Some(IrSome { local: local, typ: target.typ }), then: then, other: other }))
         return
     }
     let target_is_arena: bool = self->is_place_expr(s.value)
@@ -361,9 +363,11 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
     if self->an_on {
         an_pre_e = self->an_snapshot()
     }
+    let mut item: i64 = 0
+    let mut local: LocalId = no_local()
     self->#push_scope()
     if et.kind == TypeKind.IntEnum {
-        let _ = find_enum_value(et, pat.item_name) else {
+        let eidx = find_enum_value(et, pat.item_name) else {
             self->#pop_scope()
             self->#fail(pat.pos, "unknown enumerator in if let pattern")
             return
@@ -373,12 +377,14 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
             self->#fail(pat.pos, "integer enum variant has no payload")
             return
         }
+        item = eidx
     } else {
         let vidx = find_variant(et, pat.item_name) else {
             self->#pop_scope()
             self->#fail(pat.pos, "unknown variant in if let pattern")
             return
         }
+        item = vidx
         let vi: VariantInfo = et.variants[vidx]
         if vi.has_payload && pat.bind_name.is_empty() {
             self->#pop_scope()
@@ -433,6 +439,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                 scope_level: self->scope_level,
                 av: no_av(),
             })
+            local = self->rec->last_local()
             self->#an_bind(pat.bind_name, self->#an_pat_av(s.value, pat.item_name, pat.bind_is_ptr))
             if self->has_err {
                 self->#pop_scope()
@@ -459,7 +466,8 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
     if self->an_on && !self->has_err {
         self->#an_restore(an_join(an_then_e, self->an_snapshot()))
     }
-    self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { stmt: stmt, x: target.ir, then: then, other: other }))
+    let taken: IrItem = IrItem { item: item, local: local, by_ptr: pat.bind_is_ptr }
+    self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { x: target.ir, pattern: IrPattern.Item(taken), then: then, other: other }))
 }
 
 // The field 'sel' of the assignment target 'base'.
@@ -607,7 +615,8 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
 
 fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
     let s: ast.LetElseStmt = *stmt
-    let blocks: mut BlockId[] = new [; s.else_arms.len() + 1]
+    let arms: mut IrArm[] = new [; s.else_arms.len() + 1]
+    let mut rest: IrRest = IrRest.Covered
     if s.is_opt {
         if s.pattern.bind_name.eq("_") && s.opt_is_mut {
             self->#fail(s.pos, "cannot use 'mut' with blank identifier '_'")
@@ -643,14 +652,16 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                 self->#fail(s.pos, "cannot use '?' in a function that does not return '... or none'")
                 return
             }
+            rest = IrRest.ReturnNone
         } else {
-            blocks.#push(self->#check_block(s.else_block))
+            arms.#push(IrArm { items: new [], body: self->#check_block(s.else_block) })
             if self->has_err { return }
             if !ends_with_diverging(s.else_block->stmts) {
                 self->#fail(s.else_block->pos, "let ... else block must diverge (return, break, or continue)")
                 return
             }
         }
+        let mut local: LocalId = no_local()
         if !s.pattern.bind_name.eq("_") {
             let mut vd: i64 = 0
             let mut wd: i64 = 0
@@ -670,9 +681,10 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                 scope_level: self->scope_level,
                 av: no_av(),
             })
+            local = self->rec->last_local()
             self->#an_bind(s.pattern.bind_name, self->#an_eval(s.value))
         }
-        self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { stmt: stmt, x: target.ir, blocks: blocks }))
+        self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { x: target.ir, pattern: IrPattern.Some(IrSome { local: local, typ: final_t }), arms: arms, rest: rest }))
         return
     }
     let target_is_arena: bool = self->is_place_expr(s.value)
@@ -706,6 +718,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
     let mut seen_cnt: i64 = 0
     let mut has_bind: bool = false
     let mut bind_typ: Type = Type.Void
+    let mut item: i64 = 0
 
     if et.kind == TypeKind.IntEnum {
         let eidx = find_enum_value(et, pat.item_name) else {
@@ -716,6 +729,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
             self->#fail(pat.pos, "integer enum variant has no payload")
             return
         }
+        item = eidx
         seen[eidx] = true
         seen_cnt = 1
     } else {
@@ -732,6 +746,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
             self->#fail(pat.pos, "variant has no payload")
             return
         }
+        item = vidx
         seen[vidx] = true
         seen_cnt = 1
         if vi.has_payload && !pat.bind_name.eq("_") {
@@ -776,7 +791,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                     return
                 }
                 has_wildcard = true
-                blocks.#push(self->#check_block(arm.body))
+                arms.#push(IrArm { items: new [], body: self->#check_block(arm.body) })
                 if self->has_err { return }
                 if !ends_with_diverging(arm.body->stmts) {
                     self->#fail(arm.pos, "let ... else arm must diverge (return, break, or continue)")
@@ -785,6 +800,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                 continue
             }
             let is_or: bool = arm.patterns.len() > 1
+            let items: mut IrItem[] = new [; arm.patterns.len()]
             for ep in arm.patterns {
                 let ep_tid = self->#lookup_type(ep.pos, ep.module_name, ep.type_name) else { return }
                 if !ep_tid.eq(enum_id) {
@@ -806,6 +822,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                     }
                     seen[eidx] = true
                     seen_cnt = seen_cnt + 1
+                    items.#push(IrItem { item: eidx, local: no_local(), by_ptr: false })
                 } else {
                     let vidx = find_variant(et, ep.item_name) else {
                         self->#fail(ep.pos, "unknown variant in match arm")
@@ -834,11 +851,12 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                     }
                     seen[vidx] = true
                     seen_cnt = seen_cnt + 1
+                    items.#push(IrItem { item: vidx, local: no_local(), by_ptr: ep.bind_is_ptr })
                 }
             }
             if et.kind == TypeKind.TaggedEnum && !is_or {
                 let ep0: ast.MatchPattern = arm.patterns[0]
-                let vi: VariantInfo = et.variants[find_variant(et, ep0.item_name) or 0]
+                let vi: VariantInfo = et.variants[items[0].item]
                 self->#push_scope()
                 if vi.has_payload && !ep0.bind_name.eq("_") {
                     let mut bt: Type = vi.payload
@@ -883,20 +901,21 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                         scope_level: self->scope_level,
                         av: no_av(),
                     })
+                    items[0].local = self->rec->last_local()
                     self->#an_bind(ep0.bind_name, self->#an_pat_av(s.value, ep0.item_name, ep0.bind_is_ptr))
                 } else if ep0.bind_is_ptr {
                     self->#pop_scope()
                     self->#fail(ep0.pos, "cannot use pointer binding '*' with wildcard '_'")
                     return
                 }
-                blocks.#push(self->#check_stmts(arm.body->stmts))
+                arms.#push(IrArm { items: items, body: self->#check_stmts(arm.body->stmts) })
                 if self->has_err {
                     self->#pop_scope()
                     return
                 }
                 self->#pop_scope()
             } else {
-                blocks.#push(self->#check_block(arm.body))
+                arms.#push(IrArm { items: items, body: self->#check_block(arm.body) })
                 if self->has_err { return }
             }
             if !ends_with_diverging(arm.body->stmts) {
@@ -931,6 +950,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                 self->#fail(s.pos, "cannot propagate '#{et.name}' to return type '#{ret_et.name}'")
                 return
             }
+            let pairs: mut IrItemPair[] = new [; total]
             for idx in 0..<total {
                 if seen[idx] {
                     continue
@@ -938,10 +958,11 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                 if et.kind == TypeKind.IntEnum {
                     let ev_name: text = et.enum_values[idx].name
                     if !enum_id.eq(ret_enum_id) {
-                        let _ = find_enum_value(ret_et, ev_name) else {
+                        let ridx = find_enum_value(ret_et, ev_name) else {
                             self->#fail(s.pos, "cannot propagate enumerator '#{et.name}.#{ev_name}' to return type '#{ret_et.name}'")
                             return
                         }
+                        pairs.#push(IrItemPair { from: idx, to: ridx })
                     }
                 } else {
                     let vi: VariantInfo = et.variants[idx]
@@ -969,14 +990,17 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                         }
                         return
                     }
+                    pairs.#push(IrItemPair { from: idx, to: rvidx })
                 }
             }
+            rest = IrRest.ReturnSame
+            if !enum_id.eq(ret_enum_id) { rest = IrRest.ReturnAs(IrReturnAs { typ: ret_enum_id, items: pairs }) }
         } else if !has_wildcard && seen_cnt != total {
             self->#fail(s.pos, "non-exhaustive let ... else on #{et.name}")
             return
         }
     } else {
-        blocks.#push(self->#check_block(s.else_block))
+        arms.#push(IrArm { items: new [], body: self->#check_block(s.else_block) })
         if self->has_err { return }
         if !ends_with_diverging(s.else_block->stmts) {
             self->#fail(s.else_block->pos, "let ... else block must diverge (return, break, or continue)")
@@ -984,6 +1008,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
         }
     }
 
+    let mut local: LocalId = no_local()
     if has_bind {
         let mut bd: i64 = 0
         let mut wd: i64 = 0
@@ -1003,9 +1028,11 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
             scope_level: self->scope_level,
             av: no_av(),
         })
+        local = self->rec->last_local()
         self->#an_bind(pat.bind_name, self->#an_pat_av(s.value, pat.item_name, pat.bind_is_ptr))
     }
-    self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { stmt: stmt, x: target.ir, blocks: blocks }))
+    let taken: IrItem = IrItem { item: item, local: local, by_ptr: pat.bind_is_ptr }
+    self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { x: target.ir, pattern: IrPattern.Item(taken), arms: arms, rest: rest }))
 }
 
 fn Checker.#check_stmt(stmt: ast.Stmt*) -> StmtId {
@@ -1118,7 +1145,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
         }
         ast.Stmt.Match(m*) => {
             let s: ast.MatchStmt = *m
-            let arms: mut BlockId[] = new [; s.arms.len()]
+            let arms: mut IrArm[] = new [; s.arms.len()]
             let target_is_arena: bool = self->is_place_expr(s.target)
             let target: ExprRes = self->#check_expr_or_arena_place(s.target, target_is_arena)
             if self->has_err { return }
@@ -1164,11 +1191,12 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                         return
                     }
                     has_wildcard = true
-                    arms.#push(self->#check_block(arm.body))
+                    arms.#push(IrArm { items: new [], body: self->#check_block(arm.body) })
                     if self->has_err { return }
                     continue
                 }
                 let is_or: bool = arm.patterns.len() > 1
+                let items: mut IrItem[] = new [; arm.patterns.len()]
                 for pat in arm.patterns {
                     let pat_tid = self->#lookup_type(pat.pos, pat.module_name, pat.type_name) else { return }
                     if !pat_tid.eq(enum_id) {
@@ -1190,6 +1218,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                         }
                         seen[eidx] = true
                         seen_cnt = seen_cnt + 1
+                        items.#push(IrItem { item: eidx, local: no_local(), by_ptr: false })
                     } else {
                         let vidx = find_variant(et, pat.item_name) else {
                             self->#fail(pat.pos, "unknown variant in match arm")
@@ -1218,11 +1247,12 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                         }
                         seen[vidx] = true
                         seen_cnt = seen_cnt + 1
+                        items.#push(IrItem { item: vidx, local: no_local(), by_ptr: pat.bind_is_ptr })
                     }
                 }
                 if et.kind == TypeKind.TaggedEnum && !is_or {
                     let pat0: ast.MatchPattern = arm.patterns[0]
-                    let vi: VariantInfo = et.variants[find_variant(et, pat0.item_name) or 0]
+                    let vi: VariantInfo = et.variants[items[0].item]
                     self->#push_scope()
                     if vi.has_payload && !pat0.bind_name.eq("_") {
                         let mut bt: Type = vi.payload
@@ -1267,20 +1297,21 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                             scope_level: self->scope_level,
                             av: no_av(),
                         })
+                        items[0].local = self->rec->last_local()
                         self->#an_bind(pat0.bind_name, self->#an_pat_av(s.target, pat0.item_name, pat0.bind_is_ptr))
                     } else if pat0.bind_is_ptr {
                         self->#pop_scope()
                         self->#fail(pat0.pos, "cannot use pointer binding '*' with wildcard '_'")
                         return
                     }
-                    arms.#push(self->#check_stmts(arm.body->stmts))
+                    arms.#push(IrArm { items: items, body: self->#check_stmts(arm.body->stmts) })
                     if self->has_err {
                         self->#pop_scope()
                         return
                     }
                     self->#pop_scope()
                 } else {
-                    arms.#push(self->#check_block(arm.body))
+                    arms.#push(IrArm { items: items, body: self->#check_block(arm.body) })
                     if self->has_err { return }
                 }
             }
@@ -1291,7 +1322,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
             if self->an_on && !self->has_err && !s.arms.is_empty() {
                 self->#an_restore(an_join(an_acc, self->an_snapshot()))
             }
-            self->rec->#add_stmt(s.pos, IrStmtNode.Match(IrMatch { stmt: m, x: target.ir, arms: arms }))
+            self->rec->#add_stmt(s.pos, IrStmtNode.Match(IrMatch { x: target.ir, arms: arms }))
         }
         ast.Stmt.Call(s) => {
             if let ast.Expr.Call(ce) = *s.expr {

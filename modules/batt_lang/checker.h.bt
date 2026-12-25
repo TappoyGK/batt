@@ -361,8 +361,6 @@ enum IrStmtNode {
     Return(IrReturn),
 
     Assign(IrAssign),
-
-    // The patterns of these three are still in the syntax tree.
     IfLet(IrIfLet),
     LetElse(IrLetElse),
     Match(IrMatch),
@@ -428,23 +426,67 @@ enum IrReturn {
     Value(ExprId),
 }
 
+// What a value must be for the pattern to take it
+enum IrPattern {
+    Some(IrSome), // of a call that may return none: it has a value
+    Item(IrItem),
+}
+
+struct IrSome {
+    local: LocalId,
+    typ: Type, // of the variable, or what '_' is written with
+}
+
+// One enumerator, and the variable for its payload
+struct IrItem {
+    item: i64, // index in enum_values or variants of the type of the value
+    local: LocalId, // no_local() when it has no payload, too
+    by_ptr: bool, // the variable points to the payload in the place of the value
+}
+
+// 'E.A | E.B => { ... }'
+struct IrArm {
+    items: IrItem[], // empty for '_', which only the last arm can be
+    body: BlockId,
+}
+
 struct IrIfLet {
-    stmt: ast.IfLetStmt*,
-    x: ExprId, // what the patterns look at
+    x: ExprId,
+    pattern: IrPattern,
     then: BlockId,
     other: IrElse,
 }
 
+// 'let pattern = x else { ... }'
 struct IrLetElse {
-    stmt: ast.LetElseStmt*,
-    x: ExprId, // what the patterns look at
-    blocks: BlockId[], // of 'else', or one for each arm of it
+    x: ExprId,
+    pattern: IrPattern,
+    arms: IrArm[], // each goes out of the block; 'else { ... }' is one for '_'
+    rest: IrRest,
+}
+
+// What becomes of a value that neither the pattern nor an arm takes
+enum IrRest {
+    Covered, // there is no such value
+    ReturnNone, // 'f()?'
+    ReturnSame, // 'x?' in a function that returns the type of x
+    ReturnAs(IrReturnAs), // 'x?' in a function that returns another enum
+}
+
+struct IrReturnAs {
+    typ: TypeId, // the enum that is returned
+    items: IrItemPair[], // one for each enumerator that is left
+}
+
+// An enumerator of the value, and the one that is returned for it, with its payload
+struct IrItemPair {
+    from: i64,
+    to: i64,
 }
 
 struct IrMatch {
-    stmt: ast.MatchStmt*,
-    x: ExprId, // what the patterns look at
-    arms: BlockId[], // one for each arm, in the same order
+    x: ExprId,
+    arms: IrArm[], // they take every value
 }
 
 // What the checker made of the body of a function

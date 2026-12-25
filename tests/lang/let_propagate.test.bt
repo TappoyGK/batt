@@ -218,3 +218,81 @@ test "let_propagate: mut slice->ro slice and loop break in ? else & match" {
     let msum: i64 = run_match_loop()
     assert "#{s1}|#{s2}|m=#{msum}".eq("len=2,b0=65|ok:10|m=10")
 }
+
+struct Source { cnt: i64, items: mut IoRes[] }
+
+// The place of the next item; 'cnt' tells how often it was asked for.
+fn Source.#next() -> mut IoRes* {
+    let i: i64 = self->cnt
+    self->cnt = self->cnt + 1
+    return &self->items[i]
+}
+
+fn Source.#next_half() -> i64 or none {
+    self->cnt = self->cnt + 1
+    if self->cnt % 2 == 1 { return none }
+    return self->cnt / 2
+}
+
+fn source() -> mut Source* {
+    return new Source { cnt: 0, items: new [IoRes.Ok(1), IoRes.IoError("disk"), IoRes.NotFound, IoRes.Ok(4)] }
+}
+
+// 'after' is updated only when the value is taken.
+fn take(#s: mut Source*, #after: mut i64*) -> AppRes {
+    let IoRes.Ok(n*) = *s->#next()? else {
+        IoRes.Timeout => { return AppRes.Ok("timeout") }
+    }
+    *after = *after + *n
+    *n = 100
+    return AppRes.Ok("#{*after}")
+}
+
+fn take_half(#s: mut Source*, #after: mut i64*) -> i64 or none {
+    let h: i64 = s->#next_half()?
+    *after = *after + h
+    return h
+}
+
+test "let_propagate: the value is looked at once, and what follows runs only when it is taken" {
+    let s: mut Source* = source()
+    let after: mut i64* = new 0
+    let mut out: text = ""
+    for _ in 0..<4 { out = "#{out}#{fmt_app(take(#s, #after))} " }
+    assert out.eq("ok:1 io:disk nf ok:5 "), out
+    assert s->cnt == 4 && *after == 5, "#{s->cnt} #{*after}"
+    if let IoRes.Ok(n) = s->items[3] { assert n == 100 } else { assert false, "not Ok" }
+    let opt: mut Source* = source()
+    *after = 0
+    assert (take_half(#opt, #after) or -1) == -1 && *after == 0
+    assert (take_half(#opt, #after) or -1) == 1 && *after == 1
+    assert opt->cnt == 2
+}
+
+test "let_propagate: each form of pattern looks at the value once" {
+    let s: mut Source* = source()
+    match *s->#next() {
+        IoRes.Ok(n*) => { *n = *n + 10 }
+        IoRes.NotFound | IoRes.Timeout => { assert false, "not Ok" }
+        IoRes.IoError(_) => { assert false, "not Ok" }
+    }
+    assert s->cnt == 1
+    if let IoRes.NotFound = *s->#next() { assert false, "disk" } else if let IoRes.NotFound = *s->#next() { s->items[3] = IoRes.Timeout }
+    assert s->cnt == 3
+    let IoRes.Timeout = *s->#next() else {
+        IoRes.Ok(n) => {
+            assert false, "Ok(#{n})"
+            return
+        }
+        _ => {
+            assert false, "another"
+            return
+        }
+    }
+    assert s->cnt == 4
+    let IoRes.Ok(first) = s->items[0] else {
+        assert false, "not Ok"
+        return
+    }
+    assert first == 11
+}

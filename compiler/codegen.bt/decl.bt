@@ -1,17 +1,11 @@
 use batt_lang.ast
 use batt_lang.checker
 use util.diag
-use batt_lang.loader
 use util.strbuf as sb
 use util.chunk_chain(T = i64) as i64_list
 use util.chunk_chain(T = checker.TypeId) as type_list
 use util.chunk_chain(T = checker.FuncId) as func_list
 use util.chunk_chain(T = text) as text_list
-
-struct UseMapEntry {
-    alias: text,
-    mod_idx: checker.ModuleId,
-}
 
 struct ScopeVar {
     name: text,
@@ -41,10 +35,8 @@ struct Emitter {
     emit_lines: bool,
     has_err: bool, // the typed IR lacked something (#fail_ir)
     err: diag.Diag,
-    raw_mods: loader.Module[],
     cur_mod_idx: checker.ModuleId,
     home_idx: checker.ModuleId, // the module whose file is being written, no_module() for the main file
-    cur_uses: UseMapEntry[],
     cur_func_id: checker.FuncId,
     cur_ret_type: checker.Type,
     cur_ret_can_be_none: bool,
@@ -124,15 +116,6 @@ fn has_any_payload(nt: checker.NamedType) -> bool {
         }
     }
     return false
-}
-
-fn find_variant_idx(nt: checker.NamedType, name: text) -> i64 or none
-    ensures result >= 0 && result < nt.variants.len()
-{
-    for i, v in nt.variants {
-        if v.name.eq(name) { return i }
-    }
-    return none
 }
 
 fn Emitter.#push_scope()
@@ -224,125 +207,6 @@ fn Emitter.names_unused_param() -> bool {
         if !c.is_empty() && self->vars[i].name.eq("_") { found = true }
     }
     return found
-}
-
-fn Emitter.#set_uses(uses: ast.UseDecl[]) {
-    if uses.is_empty() {
-        let empty: UseMapEntry[] = new []
-        self->cur_uses = empty
-        return
-    }
-    let mut site: loader.UseSite = loader.main_site(self->prog.source_file)
-    if !self->cur_mod_idx.is_none() {
-        site = loader.module_site(self->prog.modules.at(self->cur_mod_idx)->mod_ast)
-    }
-    let out: mut UseMapEntry[] = new [; uses.len()]
-    for u in uses {
-        if let canon = loader.resolve_use_canon(self->raw_mods, site, uses, u) {
-            for m in self->prog.modules.list {
-                if m.name.eq(canon) {
-                    out.#push(UseMapEntry { alias: u.alias, mod_idx: m.id })
-                    break
-                }
-            }
-        }
-    }
-    self->cur_uses = out
-}
-
-fn Emitter.find_use_mod(alias: text) -> checker.ModuleId or none {
-    for u in self->cur_uses {
-        if u.alias.eq(alias) {
-            return u.mod_idx
-        }
-    }
-    return none
-}
-
-fn Emitter.find_type_in_ids(ids: checker.TypeId[], name: text) -> checker.TypeId or none {
-    for tid in ids {
-        if self->prog.types.at(tid)->name.eq(name) {
-            return tid
-        }
-    }
-    return none
-}
-
-fn Emitter.find_effect_idx(alias: text) -> i64 or none {
-    for i, e in self->prog.effects {
-        if e.alias.eq(alias) {
-            return i
-        }
-    }
-    return none
-}
-
-fn Emitter.lookup_type_id(mod_alias: text, name: text) -> checker.TypeId or none {
-    if !mod_alias.is_empty() {
-        if let mi = self->find_use_mod(mod_alias) {
-            return self->prog.names(mi)->pub_types.get(name)
-        }
-        if let ei = self->find_effect_idx(mod_alias) {
-            return self->find_type_in_ids(self->prog.effects[ei].type_ids, name)
-        }
-        return none
-    }
-    if name.eq("bool") { return checker.bool_id() }
-    if name.eq("u8") { return checker.u8_id() }
-    if name.eq("i64") { return checker.i64_id() }
-    if name.eq("text") { return checker.text_id() }
-    if !self->cur_mod_idx.is_none() {
-        return self->prog.names(self->cur_mod_idx)->all_types.get(name) or self->prog.platform_type_names->get(name)
-    }
-    return self->prog.main_type_names->get(name) or self->prog.platform_type_names->get(name)
-}
-
-// The type a type argument names.
-fn Emitter.lookup_bound_type(b: loader.TypeParamBind) -> checker.TypeId or none {
-    let name: text = b.target_type.name
-    if !b.target_mod.is_empty() {
-        for m in self->prog.modules.list {
-            if m.name.eq(b.target_mod) {
-                if b.is_own { return self->prog.names(m.id)->all_types.get(name) }
-                return self->prog.names(m.id)->pub_types.get(name)
-            }
-        }
-        return none
-    }
-    if b.is_own { return self->prog.main_type_names->get(name) }
-    if name.eq("bool") { return checker.bool_id() }
-    if name.eq("u8") { return checker.u8_id() }
-    if name.eq("i64") { return checker.i64_id() }
-    if name.eq("text") { return checker.text_id() }
-    return self->prog.platform_type_names->get(name)
-}
-
-fn Emitter.resolve_type_expr(te: ast.TypeExpr) -> checker.Type {
-    if te.module_name.is_empty() && !self->cur_mod_idx.is_none() {
-        let binds: loader.TypeParamBind[] = self->prog.modules.at(self->cur_mod_idx)->mod_ast.type_binds
-        for b in binds {
-            if b.param_name.eq(te.name) {
-                let tid = self->lookup_bound_type(b) else {
-                    return checker.Type.Void
-                }
-                let t: checker.Type = checker.written_type(te, tid)
-                if t.is_ref() { return t }
-                return checker.written_type(b.target_type, tid)
-            }
-        }
-    }
-    let tid = self->lookup_type_id(te.module_name, te.name) else {
-        return checker.Type.Void
-    }
-    return checker.written_type(te, tid)
-}
-
-// The type that a 'let' asks its value for
-fn Emitter.expected_by(typ: ast.OptTypeExpr) -> checker.Expected {
-    match typ {
-        ast.OptTypeExpr.None => { return checker.Expected.Any }
-        ast.OptTypeExpr.Some(te) => { return checker.Expected.Of(self->resolve_type_expr(te)) }
-    }
 }
 
 fn type_helper_key(types: checker.Types, t: checker.Type) -> text {
@@ -1871,28 +1735,8 @@ fn Emitter.#setup_param_scope(ast_sig: ast.Signature, sig: checker.ResolvedSig) 
 }
 
 fn Emitter.#set_func_context(fi: checker.FuncInfo) {
-    self->#set_decl_context(fi.module_name, fi.decl.pos.file)
-}
-
-// Names are looked up as in 'file' of the module.
-fn Emitter.#set_decl_context(module_name: text, file: text) {
-    if module_name.is_empty() {
-        self->cur_mod_idx = checker.no_module()
-        self->#set_uses(self->prog.source_file.uses)
-        return
-    }
+    self->cur_mod_idx = checker.no_module()
     for m in self->prog.modules.list {
-        if m.name.eq(module_name) {
-            self->cur_mod_idx = m.id
-            // Find the implementation file owning the declaration to apply its per-file uses
-            for sf in m.mod_ast.files {
-                if sf.filename.eq(file) {
-                    self->#set_uses(sf.uses)
-                    return
-                }
-            }
-            self->#set_uses(m.mod_ast.header.uses)
-            return
-        }
+        if m.name.eq(fi.module_name) { self->cur_mod_idx = m.id }
     }
 }

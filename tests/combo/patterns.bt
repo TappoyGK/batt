@@ -90,4 +90,78 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
             }
         }
     }
+    add_places(repo, #out)
+}
+
+// A statement whose pattern is the enumerator '$I'; '$J' and '$K' are the two others.
+// '$P' becomes the pattern for the payload, which is a pointer where it can be one, and
+// '$V' its value. '$Q' is both for a payload that is taken as a value.
+struct Form {
+    label: text,
+    code: text,
+}
+
+fn forms() -> Form[] {
+    let all: mut Form[] = new [; 6]
+    all.#push(Form { label: "match", code: "match $X {\n        E.$I$P => { return R.$I$V }\n        E.$J$P => { return R.$J$V }\n        E.$K$P => { return R.$K$V }\n    }" })
+    all.#push(Form { label: "match_rest", code: "match $X {\n        E.$I$P => { return R.$I$V }\n        _ => { return R.Z }\n    }" })
+    all.#push(Form { label: "if_let", code: "if let E.$I$P = $X { return R.$I$V }\n    return R.Z" })
+    all.#push(Form { label: "let_else", code: "let E.$I$P = $X else { return R.Z }\n    return R.$I$V" })
+    all.#push(Form { label: "let_else_arms", code: "let E.$I$P = $X else {\n        E.$K$Q => { return R.$K$Q }\n        E.$J$Q => { return R.$J$Q }\n    }\n    return R.$I$V" })
+    all.#push(Form { label: "question", code: "let E.$I$P = $X?\n    return R.$I$V" })
+    return all
+}
+
+// The first, the middle and the last enumerator, in an enum of integers and in one with
+// payloads of one type. R has them in another order, so a wrong index gives another name.
+fn add_places(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    let names: text[] = new ["A", "B", "C"]
+    for f in forms() {
+        for t in targets() {
+            if !t.label.eq("local") && !t.label.eq("elem") && !t.label.eq("arrow_mut") { continue }
+            for i, name in names {
+                let code: text = fill_names(f.code, i, names)
+                let label: text = "combo:patterns:#{f.label}:#{t.label}:#{name}"
+                let mut want: text = "A B C"
+                let mut want_data: text = "A1 B2 C3"
+                if f.label.eq("match_rest") || f.label.eq("if_let") || f.label.eq("let_else") {
+                    want = only(i, new ["A", "B", "C"])
+                    want_data = only(i, new ["A1", "B2", "C3"])
+                }
+                let ints: text = "enum E { A = 5, B = 2, C = 9 }\nenum R { C = 1, Z = 2, A = 3, B = 4 }\nfn make_no(n: i64) -> E {\n    if n == 1 { return E.A }\n    if n == 2 { return E.B }\n    return E.C\n}\nfn shown(r: R) -> text {\n    match r {\n        R.A => { return \"A\" }\n        R.B => { return \"B\" }\n        R.C => { return \"C\" }\n        R.Z => { return \"-\" }\n    }\n}\n"
+                out->#push(cases.prints("#{label}:int", place_program(repo, ints, t, payload(code, "", "", "")), want))
+                let data: text = "enum E { A(i64), B(i64), C(i64) }\nenum R { C(i64), Z, A(i64), B(i64) }\nfn make_no(n: i64) -> E {\n    if n == 1 { return E.A(n) }\n    if n == 2 { return E.B(n) }\n    return E.C(n)\n}\nfn shown(r: R) -> text {\n    match r {\n        R.A(v) => { return \"A\#{v}\" }\n        R.B(v) => { return \"B\#{v}\" }\n        R.C(v) => { return \"C\#{v}\" }\n        R.Z => { return \"-\" }\n    }\n}\n"
+                let mut bind: text = "(v)"
+                let mut value: text = "(v)"
+                if t.in_arena {
+                    bind = "(v*)"
+                    value = "(*v)"
+                }
+                out->#push(cases.prints("#{label}:payload", place_program(repo, data, t, payload(code, bind, value, "(v)")), want_data))
+            }
+        }
+    }
+}
+
+fn fill_names(code: text, i: i64, names: text[]) -> text {
+    let first: text = cases.fill(code, "$I", names[i])
+    return cases.fill(cases.fill(first, "$J", names[(i + 1) % 3]), "$K", names[(i + 2) % 3])
+}
+
+fn payload(code: text, bind: text, value: text, both: text) -> text {
+    return cases.fill(cases.fill(cases.fill(code, "$P", bind), "$V", value), "$Q", both)
+}
+
+fn only(i: i64, shown: text[]) -> text {
+    let mut out: text = ""
+    for j, s in shown {
+        if j > 0 { out = "#{out} " }
+        if i == j { out = "#{out}#{s}" } else { out = "#{out}-" }
+    }
+    return out
+}
+
+fn place_program(repo: cases.Repo, decls: text, t: Target, code: text) -> cases.File[] {
+    let look: text = "struct Holder { e: E }\nfn look(n: i64) -> R {\n    #{cases.fill(t.setup, "make(bad)", "make_no(n)")}\n    #{cases.fill(code, "$X", cases.fill(t.expr, "make(bad)", "make_no(n)"))}\n}\n"
+    return repo.program("#{decls}#{look}", "return \"\#{shown(look(1))} \#{shown(look(2))} \#{shown(look(3))}\"")
 }
