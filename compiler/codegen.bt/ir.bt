@@ -854,15 +854,22 @@ fn Emitter.#ir_push(exprs: checker.IrExprs, p: checker.IrPush) -> text {
     return "_batt_mut_slice_push_#{sk}(#{x.code}, #{val_code}, __FILE__, __LINE__)"
 }
 
+// The C name of a variable that is read.
+fn Emitter.#read_var(name: text) -> text {
+    let c: text = c_name(name)
+    if c.eq(self->declared) { self->reads_hidden = true }
+    return c
+}
+
 fn Emitter.#ir_code(exprs: checker.IrExprs, e: checker.IrExpr) -> text {
     match e.node {
         checker.IrNode.SelfValue | checker.IrNode.Receiver => { return "self" }
         checker.IrNode.Result => { return "_batt_result" }
         checker.IrNode.Param(i) => {
             if self->in_condition { return self->#contract_param(i) }
-            return c_name(self->vars[i.index].name)
+            return self->#read_var(self->vars[i.index].name)
         }
-        checker.IrNode.Local(i) => { return c_name(self->body.local(i)->name) }
+        checker.IrNode.Local(i) => { return self->#read_var(self->body.local(i)->name) }
         checker.IrNode.FuncValue(fid) => { return self->#emit_fnval_ref(fid) }
         checker.IrNode.Int(v) => {
             if self->base_type(e).kind == checker.TypeKind.U8 { return "(uint8_t)#{v}" }

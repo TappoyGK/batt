@@ -611,6 +611,8 @@ fn Checker.#an_set_var(vi: VarId, av: AEntry[]) {
 }
 
 // Sets the abstract value of the most recently declared variable 'name'.
+// 'av' must be worked out before the variable is declared: the analysis finds variables
+// by name, and the new one hides an outer 'name' that the value reads.
 fn Checker.#an_bind(name: text, av: AEntry[]) {
     if !self->an_on || name.eq("_") {
         return
