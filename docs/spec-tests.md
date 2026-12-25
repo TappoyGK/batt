@@ -266,7 +266,7 @@
 | 添字アクセスと部分スライス | スライスに対する部分スライスは契約内では使用できない（`text` は使用可能） | できる・できない | 6 | `combo:contracts:*:sub_slice`<br>`combo:contracts:*:text_sub` |
 | 単項演算子 | `*p`: …ポインタ型以外の式に `*` は適用できない | できる・できない | 2 | `combo:rules:deref_of_value`<br>`combo:writes:{deref,mut_deref}:*` |
 | 単項演算子 | `&e`: アリーナ上の参照先にのみ適用でき… | できる | 3 | tests/lang/arena_ref.test.bt `addr_of_arena_places_ro_and_mut`<br>`combo:rules:address_of_deref` |
-| 単項演算子 | （`&e`）ローカル変数や一時値には適用できず… | できない | 2 | checker.test.bt `addr_of_local_var_err`<br>`combo:rules:address_of_call` |
+| 単項演算子 | （`&e`）ローカル変数・仮引数や一時値には適用できず… | できない | 4 | checker.test.bt `addr_of_local_var_err`<br>`combo:rules:address_of_call`<br>`combo:rules:points_into_param_address_*` |
 | 単項演算子 | （`&e`）対象が…（ポインタ・スライス・エフェクト型を除く） | できない | 3 | `combo:rules:address_of_pointer`<br>`combo:rules:address_of_slice`<br>`combo:rules:address_of_effect` |
 | 単項演算子 | （`&e`）元の参照先のアリーナ深度を引き継ぐ | できない | 1 | checker.test.bt `arena_addr_of_escape_err` |
 | 単項演算子 | `-x`: `i64` でなければならない | できない | 1 | `combo:operators:neg:*` |
@@ -310,6 +310,7 @@
 | `match`・呼び出し文・`return` | ペイロードを持つバリアントには `(identifier)` を指定しなければならない | できない | 1 | `combo:rules:pattern_without_its_payload` |
 | `match`・呼び出し文・`return` | ペイロードを持たないバリアントには `(identifier)` を指定できない | できない | 5 | `combo:rules:pattern_with_extra_payload`<br>`combo:rules:{match,if_let,let_else,let_else_arm}_payload_of_enumerator` |
 | `match`・呼び出し文・`return` | ポインタ束縛（`v*`）は `match`・`if let`・`let ... else` で共通である | できる・できない | 9 | `combo:patterns:*` |
+| `match`・呼び出し文・`return` | ローカル変数や仮引数などの非アリーナ値に `v*` を指定すると… | できない | 10 | checker.test.bt `match_non_arena_ptr_bind_err`<br>`combo:rules:points_into_param_{match,if_let,let_else,let_else_arm}_{itself,field}`<br>`combo:rules:points_into_param_propagated` |
 | `match`・呼び出し文・`return` | OR パターン: 複数のバリアントを 1 つのアームへまとめられる | できる | 1 | tests/lang/control_flow.test.bt `control_flow: match wildcard and OR patterns` |
 | `match`・呼び出し文・`return` | OR パターン内ではペイロード変数を束縛できない | できない | 1 | checker.test.bt `match_or_bind` |
 | `match`・呼び出し文・`return` | ワイルドカード: 最後のアームにのみ…到達不能になる場合は… | できない | 3 | checker.test.bt `match_wildcard_not_last`<br>checker.test.bt `match_wildcard_unreachable`<br>`combo:rules:let_else_needless_wildcard` |

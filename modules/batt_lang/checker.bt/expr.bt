@@ -68,30 +68,39 @@ fn Checker.#add_ir_var(pos: diag.Pos, vi: VarId) -> ExprId
     return self->#add_ir(pos, self->var_at(vi)->typ, false, self->rec->var_node(vi, self->var_at(vi)))
 }
 
-// Whether expr is a place that is read through instead of copied: an arena-backed
-// place (deref, index, '->' chain) or an unmarked parameter holding mutable references.
-fn Checker.is_place_expr(expr: ast.Expr*) -> bool {
+// What the fields of expr are read from: 'p->a' of '(p->a).b.c', and 'x' of 'x.b.c'.
+fn place_root(expr: ast.Expr*) -> ast.Expr* {
     let mut e: ast.Expr* = expr
     while true {
         match *e {
             ast.Expr.Selector(s) => {
-                if s.arrow { return true }
+                if s.arrow { return e }
                 e = s.x
             }
             ast.Expr.Paren(p) => { e = p.expr }
             _ => { break }
         }
     }
-    match *e {
-        ast.Expr.Ident(id) => {
-            if let vi = self->lookup_var(id.name) {
-                return self->var_at(vi)->ro_view
-            }
-            return false
-        }
-        ast.Expr.Deref(_) | ast.Expr.Index(_) => { return true }
+    return e
+}
+
+// Whether expr is a place on an arena (deref, index, '->' chain), which a pointer can point
+// to after the function has returned.
+fn is_arena_place(expr: ast.Expr*) -> bool {
+    match *place_root(expr) {
+        ast.Expr.Selector(_) | ast.Expr.Deref(_) | ast.Expr.Index(_) => { return true }
         _ => { return false }
     }
+}
+
+// Whether expr is a place that is read through instead of copied: one on an arena, or an
+// unmarked parameter holding mutable references. That one is a variable of the function.
+fn Checker.is_place_expr(expr: ast.Expr*) -> bool {
+    if let ast.Expr.Ident(id) = *place_root(expr) {
+        let vi = self->lookup_var(id.name) else { return false }
+        return self->var_at(vi)->ro_view
+    }
+    return is_arena_place(expr)
 }
 
 fn Checker.in_generic_module() -> bool {
@@ -571,7 +580,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                 return self->#noted(e.pos, expr_res(i64_t, false, 0), IrNode.Neg(r.ir))
             }
             if e.op == token.Kind.Amp {
-                if !self->is_place_expr(e.expr) {
+                if !is_arena_place(e.expr) {
                     self->#fail(e.pos, "cannot take address of local or temporary value; use 'new' to allocate on arena")
                     return empty_expr_res()
                 }
