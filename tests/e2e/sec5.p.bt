@@ -686,13 +686,13 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
 
     // Unit test runner (batt test)
     let lang_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "tests/lang")])
-    ctx->#assert_ok_contains(cli; "batt test tests/lang", lang_t, "Summary: 102 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test tests/lang", lang_t, "Summary: 105 passed, 0 failed")
     let util_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/util")])
     ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, "Summary: 32 passed, 0 failed")
     let bl_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
-    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 53 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 54 passed, 0 failed")
     let comp_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "compiler")])
-    ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, "Summary: 11 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, "Summary: 13 passed, 0 failed")
     // Each table of the checked program takes only ids of its own
     let ids_dir: text = sb.path_join(ctx->work, "ids")
     let ids_uses: mut IdUse[] = new [; 8]

@@ -51,7 +51,7 @@ struct Emitter {
     header_name: text, // the header being written, "" for a source file
     in_arena_fn: bool,
     in_anon_fn: bool,
-    // Set between two parts of a chain (#emit_chain): the code of the inner one, in
+    // Set between two parts of a chain (#emit_ir_chain): the code of the inner one, in
     // chain_place when the outer one works on a place, and else in chain_code.
     has_chain_code: bool,
     chain_code: EmittedExpr,
@@ -98,7 +98,6 @@ fn no_body() -> checker.IrBody {
         blocks: new [],
         locals: new [],
         anon_fns: new [],
-        tree_calls: new [],
         root: checker.BlockId { index: -1 },
     }
 }
@@ -127,29 +126,11 @@ fn has_any_payload(nt: checker.NamedType) -> bool {
     return false
 }
 
-fn find_field_idx(nt: checker.NamedType, name: text) -> i64 or none
-    ensures result >= 0 && result < nt.fields.len()
-{
-    for i, f in nt.fields {
-        if f.name.eq(name) { return i }
-    }
-    return none
-}
-
 fn find_variant_idx(nt: checker.NamedType, name: text) -> i64 or none
     ensures result >= 0 && result < nt.variants.len()
 {
     for i, v in nt.variants {
         if v.name.eq(name) { return i }
-    }
-    return none
-}
-
-fn find_op_idx(nt: checker.NamedType, name: text) -> i64 or none
-    ensures result >= 0 && result < nt.ops.len()
-{
-    for i, op* in nt.ops {
-        if op->name.eq(name) { return i }
     }
     return none
 }
@@ -202,19 +183,6 @@ fn Emitter.lookup_var(name: text) -> checker.VarId or none
         i = i - 1
     }
     return none
-}
-
-// The variable of an id from lookup_var
-fn Emitter.var_at(id: checker.VarId) -> ScopeVar*
-    requires id.index >= 0 && id.index < self->var_cnt
-{
-    return &self->vars[id.index]
-}
-
-// The variable that a name in a body stands for
-fn Emitter.find_source_var(id: ast.IdentExpr) -> EmittedExpr or none {
-    let vi = self->lookup_var(id.name) else { return none }
-    return eexpr(c_name(id.name), self->var_at(vi)->typ)
 }
 
 // The C name in a contract for a parameter of the declaration. The parameters of the
@@ -327,13 +295,6 @@ fn Emitter.lookup_type_id(mod_alias: text, name: text) -> checker.TypeId or none
         return self->prog.names(self->cur_mod_idx)->all_types.get(name) or self->prog.platform_type_names->get(name)
     }
     return self->prog.main_type_names->get(name) or self->prog.platform_type_names->get(name)
-}
-
-fn Emitter.find_cur_func(name: text) -> checker.FuncId or none {
-    if !self->cur_mod_idx.is_none() {
-        return self->prog.names(self->cur_mod_idx)->all_funcs.get(name)
-    }
-    return self->prog.main_func_names->get(name)
 }
 
 // The type a type argument names.

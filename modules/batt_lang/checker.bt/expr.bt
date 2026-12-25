@@ -110,13 +110,6 @@ fn Checker.#check_expr_or_arena_place(expr: ast.Expr*, is_arena: bool) -> ExprRe
 
 fn Checker.#check_arena_place(expr: ast.Expr*) -> ExprRes {
     if self->has_chain_res { return self->#take_chain_res() }
-    if self->rec->on && self->rec->is_body {
-        if let ast.Expr.Ident(_) = *expr { return self->#check_place_node(expr) }
-        self->rec->on = false
-        let r: ExprRes = self->#check_arena_place(expr)
-        self->rec->on = true
-        return self->#as_tree(expr, Expected.Any, r)
-    }
     self->#check_chain(expr)
     if self->has_err { return empty_expr_res() }
     return self->#check_place_node(expr)
@@ -128,16 +121,8 @@ fn Checker.#check_arena_place(expr: ast.Expr*) -> ExprRes {
 fn Checker.#check_chain(expr: ast.Expr*) {
     let mut n: i64 = ast.chain_len(expr)
     if n == 0 { return }
-    let was_on: bool = self->rec->on
-    let mut wanted: bool[] = new []
-    if self->rec->is_body { wanted = self->recorded_parts(expr, n) }
     while n > 0 {
         let e: ast.Expr* = ast.chain_at(expr, n)
-        let mut to_tree: bool = false
-        if self->rec->is_body {
-            self->rec->on = wanted[n] && self->in_ir(e)
-            to_tree = wanted[n] && !self->rec->on
-        }
         if !takes_value(ast.chain_at(expr, n - 1)) && self->is_place_expr(e) {
             let r: ExprRes = self->#check_place_node(e)
             self->chain_res = r
@@ -146,15 +131,9 @@ fn Checker.#check_chain(expr: ast.Expr*) {
             self->chain_res = r
         }
         if self->has_err { return }
-        if to_tree {
-            self->rec->on = true
-            let r: ExprRes = self->#as_tree(e, Expected.Any, self->chain_res)
-            self->chain_res = r
-        }
         self->has_chain_res = true
         n = n - 1
     }
-    self->rec->on = was_on
 }
 
 fn Checker.#take_chain_res() -> ExprRes {
@@ -325,12 +304,6 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, exp: Expected) -> ExprRes {
 
 fn Checker.#check_expr_expected_opt(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> ExprRes {
     if self->has_chain_res { return self->#take_chain_res() }
-    if self->rec->on && self->rec->is_body && !self->in_ir(expr) {
-        self->rec->on = false
-        let r: ExprRes = self->#check_expr_expected_opt(expr, exp, allow_opt)
-        self->rec->on = true
-        return self->#as_tree(expr, exp, r)
-    }
     self->#check_chain(expr)
     if self->has_err { return empty_expr_res() }
     return self->#check_expr_node(expr, exp, allow_opt)
@@ -460,6 +433,8 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                 self->#fail(e.pos, "string interpolation is not allowed inside a contract")
                 return empty_expr_res()
             }
+            let mut values: mut IrInterpValue[] = new []
+            if self->rec->on { values = new [; e.exprs.len()] }
             for ex in e.exprs {
                 let er: ExprRes = self->#check_operand(new ex, Expected.Any)
                 if self->has_err { return empty_expr_res() }
@@ -468,6 +443,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                     self->#fail(ep, "cannot interpolate pointer type directly; dereference with '*p' or call 'p->to_text()'")
                     return empty_expr_res()
                 }
+                let mut to_text: IrToText = IrToText.Bytes
                 if er.typ.is_slice() {
                     if self->types.at(underlying_id(self->types, er.typ.id()))->kind != TypeKind.U8 {
                         self->#fail(ep, "slice type cannot be interpolated; call '.inspect()' or convert to text")
@@ -508,9 +484,11 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                         self->#fail(ep, "'to_text' used in string interpolation must return 'text'")
                         return empty_expr_res()
                     }
+                    to_text = IrToText.Op(op_idx)
                 }
+                if self->rec->on { values.#push(IrInterpValue { x: er.ir, to_text: to_text }) }
             }
-            return expr_res(value_type(self->text_id), false, self->arena_depth)
+            return self->#noted(e.pos, expr_res(value_type(self->text_id), false, self->arena_depth), IrNode.Interp(IrInterp { parts: e.parts, values: values }))
         }
         ast.Expr.Paren(e) => {
             let r: ExprRes = self->#check_expr_expected_opt(e.expr, exp, allow_opt)
@@ -641,7 +619,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                 wd = r.write_depth
             }
             self->#an_note_alloc(e.pos, val_t)
-            return expr_res_wd(ptr_type(val_t.id(), is_mut), false, self->arena_depth, wd)
+            return self->#noted(e.pos, expr_res_wd(ptr_type(val_t.id(), is_mut), false, self->arena_depth, wd), IrNode.New(r.ir))
         }
         ast.Expr.NewSlice(e) => {
             if self->in_contract {
@@ -666,6 +644,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                         self->#fail(e.pos, "cannot create slice of effect type")
                         return empty_expr_res()
                     }
+                    let mut len: ExprId = no_expr()
                     if let ast.OptExpr.Some(le) = e.len_expr {
                         let i64_t: Type = value_type(self->i64_id)
                         let lr: ExprRes = self->#check_operand(le, Expected.Of(i64_t))
@@ -674,6 +653,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                             self->#fail(ast.expr_pos(*le), "slice length must be i64")
                             return empty_expr_res()
                         }
+                        len = lr.ir
                     }
                     let mut elem_t: Type = elem.or_else(ir.typ)
                     if !type_compatible(self->types, ir.typ, elem_t) { elem_t = ir.typ }
@@ -682,7 +662,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                         wd = ir.write_depth
                     }
                     self->#an_note_alloc(e.pos, elem_t)
-                    return expr_res_wd(slice_type(elem_t.id(), is_mut), false, self->arena_depth, wd)
+                    return self->#noted(e.pos, expr_res_wd(slice_type(elem_t.id(), is_mut), false, self->arena_depth, wd), IrNode.SliceFill(IrSliceFill { value: ir.ir, len: len }))
                 }
                 ast.OptExpr.None => {
                     if let ast.OptExpr.Some(cap_e) = e.len_expr {
@@ -701,14 +681,14 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                             self->#fail(ast.expr_pos(*cap_e), "slice capacity must be i64")
                             return empty_expr_res()
                         }
-                        return expr_res(slice_type(elem_t.id(), true), false, self->arena_depth)
+                        return self->#noted(e.pos, expr_res(slice_type(elem_t.id(), true), false, self->arena_depth), IrNode.SliceCap(cr.ir))
                     }
                     let first_elem = e.elems.first() else {
                         let Expected.Of(elem_t) = elem else {
                             self->#fail(e.pos, "empty 'new []' requires an explicit slice type")
                             return empty_expr_res()
                         }
-                        return expr_res(slice_type(elem_t.id(), is_mut), false, self->arena_depth)
+                        return self->#noted(e.pos, expr_res(slice_type(elem_t.id(), is_mut), false, self->arena_depth), IrNode.SliceOf(new []))
                     }
                     let first_r: ExprRes = self->#check_expr_expected(new first_elem, elem)
                     if self->has_err { return empty_expr_res() }
@@ -726,6 +706,11 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                     if type_contains_mut_ref(self->types, elem_t) && first_r.write_depth < wd {
                         wd = first_r.write_depth
                     }
+                    let mut elems: mut ExprId[] = new []
+                    if self->rec->on {
+                        elems = new [; e.elems.len()]
+                        elems.#push(first_r.ir)
+                    }
                     for i in 1..<e.elems.len() {
                         let er: ExprRes = self->#check_expr_expected(new e.elems[i], Expected.Of(elem_t))
                         if self->has_err { return empty_expr_res() }
@@ -733,12 +718,13 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                             self->#fail(e.pos, "slice literal element type mismatch")
                             return empty_expr_res()
                         }
+                        if self->rec->on { elems.#push(er.ir) }
                         if type_contains_mut_ref(self->types, elem_t) && er.write_depth < wd {
                             wd = er.write_depth
                         }
                     }
                     self->#an_note_alloc(e.pos, value_type(elem_t.id()))
-                    return expr_res_wd(slice_type(elem_t.id(), is_mut), false, self->arena_depth, wd)
+                    return self->#noted(e.pos, expr_res_wd(slice_type(elem_t.id(), is_mut), false, self->arena_depth, wd), IrNode.SliceOf(elems))
                 }
             }
         }
@@ -798,14 +784,15 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                 }
                 high = IrBound.At(hr.ir)
             }
+            let sub: IrSub = IrSub { x: xr.ir, low: low, high: high }
             if xr.typ.is_slice() {
                 if self->in_contract {
                     self->#fail(e.pos, "slice sub-slicing is not allowed inside a contract")
                     return empty_expr_res()
                 }
-                return expr_res_wd(xr.typ, false, self->arena_depth, xr.write_depth)
+                return self->#noted(e.pos, expr_res_wd(xr.typ, false, self->arena_depth, xr.write_depth), IrNode.SliceSub(sub))
             }
-            return self->#noted(e.pos, expr_res(xr.typ, false, xr.depth), IrNode.TextSub(IrTextSub { x: xr.ir, low: low, high: high }))
+            return self->#noted(e.pos, expr_res(xr.typ, false, xr.depth), IrNode.TextSub(sub))
         }
         ast.Expr.StructLit(e) => {
             let tid = self->#lookup_type(e.pos, e.module_name, e.type_name) else { return empty_expr_res() }
@@ -964,7 +951,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
     }
     if !self->has_err {
         let root: BlockId = self->#check_block(af.body)
-        outer->anon_fns->#push(IrAnonFn { number: af.number, body: new self->rec->body(root) })
+        outer->anon_fns->#push(IrAnonFn { decl: af, sig: rsig, body: new self->rec->body(root) })
     }
     self->rec = outer
     if !self->has_err && rsig.has_return && !ends_with_terminating(af.body->stmts) {
@@ -996,7 +983,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
 
     if self->has_err { return empty_expr_res() }
     let ftid: TypeId = self->#intern_fn_type(rsig)
-    return expr_res(value_type(ftid), false, 0)
+    return self->#noted(af.pos, expr_res(value_type(ftid), false, 0), IrNode.AnonFn(self->rec->anon_fns->len() - 1))
 }
 
 fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
@@ -1419,18 +1406,7 @@ fn Checker.#check_direct_call(call: ast.CallExpr, pos: diag.Pos, fid: FuncId) ->
     return self->#noted(call.pos, self->returned_by(fi.sig), IrNode.DirectCall(IrCall { func_id: fid, args: args }))
 }
 
-// A call in a function body is always recorded, also inside of an IrTree.
 fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
-    if !self->rec->is_body { return self->#check_call_node(call) }
-    let was_on: bool = self->rec->on
-    self->rec->on = true
-    let r: ExprRes = self->#check_call_node(call)
-    self->rec->on = was_on
-    if !self->has_err { self->rec->#add_call(call.number, r.ir) }
-    return r
-}
-
-fn Checker.#check_call_node(call: ast.CallExpr) -> ExprRes {
     match *call.callee {
         ast.Expr.Ident(id) => {
             if let vi = self->lookup_var(id.name) {

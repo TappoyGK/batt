@@ -138,11 +138,6 @@ struct IrExpr {
 enum IrNode {
     SelfValue, // 'self' in a 'where': the value that it is about
     Receiver, // 'self' in a method and its contract
-    // An expression of a function body that has no form here yet: what builds or reads a
-    // struct, a slice or memory. It is written from the syntax tree with what is inside of
-    // it, but for the calls (tree_calls of IrBody).
-    Tree(IrTree),
-
     // A parameter by its place in the declaration, from 0. The effect parameters come
     // first, and one named '_' has a place too, so it is the same in the definition.
     Param(ParamId),
@@ -157,6 +152,14 @@ enum IrNode {
     EnumValue(i64), // one without a payload: index in enum_values or variants of the type
     Variant(IrVariant),
     Struct(IrFieldInit[]), // in the order of the source
+    Interp(IrInterp),
+    AnonFn(i64), // index in anon_fns of the IrBody
+
+    // What 'new' puts in the arena. The type is that of the pointer or the slice to it.
+    New(ExprId),
+    SliceOf(ExprId[]), // 'new [a, b]'
+    SliceFill(IrSliceFill), // 'new [value; len]'
+    SliceCap(ExprId), // 'new [; cap]'
 
     Paren(ExprId),
     Not(ExprId),
@@ -166,7 +169,8 @@ enum IrNode {
     Binary(IrBinary),
     OrElse(IrOrElse),
     Index(IrIndex),
-    TextSub(IrTextSub),
+    TextSub(IrSub),
+    SliceSub(IrSub),
     Field(IrField),
 
     DirectCall(IrCall),
@@ -179,11 +183,6 @@ enum IrNode {
     Inspect(IrInspect),
 }
 
-struct IrTree {
-    expr: ast.Expr*,
-    expected: Expected,
-}
-
 struct IrVariant {
     variant: i64, // index in variants of the type
     payload: ExprId,
@@ -192,6 +191,28 @@ struct IrVariant {
 struct IrFieldInit {
     field: i64, // index in fields of the type
     value: ExprId,
+}
+
+// "a#{x}b": the parts are "a" and "b", one more than the values.
+struct IrInterp {
+    parts: text[],
+    values: IrInterpValue[],
+}
+
+struct IrInterpValue {
+    x: ExprId,
+    to_text: IrToText,
+}
+
+// What makes a text of a value
+enum IrToText {
+    Bytes, // of a u8[]
+    Op(i64), // index in ops of the type of the value
+}
+
+struct IrSliceFill {
+    value: ExprId,
+    len: ExprId,
 }
 
 // '&&' and '||' look at the right side only when the left one does not decide.
@@ -217,7 +238,7 @@ enum IrBound {
     At(ExprId),
 }
 
-struct IrTextSub {
+struct IrSub {
     x: ExprId,
     low: IrBound,
     high: IrBound,
@@ -305,9 +326,6 @@ struct IrBody {
     blocks: IrBlock[],
     locals: IrLocal[],
     anon_fns: IrAnonFn[], // the anonymous functions right in this body
-    // The calls by the number of the ast.CallExpr, for what is still in the syntax tree.
-    // no_expr() for one that is not in this body.
-    tree_calls: ExprId[],
     root: BlockId,
 }
 
@@ -316,10 +334,12 @@ struct IrBlock { stmts: StmtId[] }
 struct IrLocal {
     name: text,
     typ: Type,
+    is_mut: bool, // declared with 'mut': it can be assigned to
 }
 
 struct IrAnonFn {
-    number: i64, // of the ast.AnonFnExpr
+    decl: ast.AnonFnExpr,
+    sig: ResolvedSig,
     body: IrBody*,
 }
 
@@ -340,9 +360,9 @@ enum IrStmtNode {
     Continue, // with the nearest loop
     Return(IrReturn),
 
-    // What these four look at or write to, and their patterns, are still in the syntax
-    // tree. The blocks are here.
-    Assign(ast.AssignStmt*),
+    Assign(IrAssign),
+
+    // The patterns of these three are still in the syntax tree.
     IfLet(IrIfLet),
     LetElse(IrLetElse),
     Match(IrMatch),
@@ -351,6 +371,13 @@ enum IrStmtNode {
 struct IrLet {
     local: LocalId,
     typ: Type, // of the variable, or what '_' is written with
+    value: ExprId,
+}
+
+// The place is a variable that can be assigned to, what a mutable pointer points to, an
+// element of a mutable slice, or a field of one of these.
+struct IrAssign {
+    place: ExprId,
     value: ExprId,
 }
 
@@ -403,17 +430,20 @@ enum IrReturn {
 
 struct IrIfLet {
     stmt: ast.IfLetStmt*,
+    x: ExprId, // what the patterns look at
     then: BlockId,
     other: IrElse,
 }
 
 struct IrLetElse {
     stmt: ast.LetElseStmt*,
+    x: ExprId, // what the patterns look at
     blocks: BlockId[], // of 'else', or one for each arm of it
 }
 
 struct IrMatch {
     stmt: ast.MatchStmt*,
+    x: ExprId, // what the patterns look at
     arms: BlockId[], // one for each arm, in the same order
 }
 

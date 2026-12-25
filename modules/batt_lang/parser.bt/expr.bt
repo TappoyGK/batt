@@ -464,12 +464,10 @@ fn Parser.#parse_operand() -> ast.Expr* {
         let prev: bool = self->no_struct_lit
         self->no_struct_lit = false
         let sig: ast.Signature = self->#parse_signature()
-        let body: ast.Block* = self->#parse_body()
+        let body: ast.Block* = self->#parse_block()
         self->no_struct_lit = prev
-        self->anon_fn_cnt = self->anon_fn_cnt + 1
         return new ast.Expr.AnonFn(ast.AnonFnExpr {
             pos: tok.pos,
-            number: self->anon_fn_cnt,
             is_arena: is_arena,
             sig: sig,
             body: body,
@@ -562,10 +560,8 @@ fn Parser.#parse_arguments(callee: ast.Expr*) -> ast.Expr* {
         }
     }
     self->#skip(token.Kind.RParen)
-    self->call_cnt = self->call_cnt + 1
     return new ast.Expr.Call(ast.CallExpr {
         pos: lp.pos,
-        number: self->call_cnt - 1,
         callee: callee,
         has_semi: has_semi,
         effect_args: effect_args,
