@@ -487,7 +487,6 @@ struct CallArg {
 
 struct CallExpr {
     pos: diag.Pos,
-    number: i64, // from 0 in a function body; one of an anonymous function has its own
     callee: Expr*,
     has_semi: bool,
     effect_args: CallArg[],
@@ -508,7 +507,6 @@ struct OrElseExpr {
 
 struct AnonFnExpr {
     pos: diag.Pos,
-    number: i64, // its own among the anonymous functions of the file
     is_arena: bool,
     sig: Signature,
     body: Block*,

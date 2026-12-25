@@ -126,13 +126,34 @@ fn base_type(prog: checker.CheckedProgram, e: checker.IrExpr) -> checker.NamedTy
     return nt
 }
 
+fn shown_to_text(prog: checker.CheckedProgram, exprs: checker.IrExprs, v: checker.IrInterpValue) -> text {
+    let x: text = shown_expr(prog, exprs, v.x)
+    match v.to_text {
+        checker.IrToText.Bytes => { return "(bytes #{x})" }
+        checker.IrToText.Op(i) => {
+            let op: checker.OpInfo = base_type(prog, *exprs.at(v.x)).ops[i]
+            if op.is_builtin { return "(builtin #{op.name} #{x})" }
+            return "(#{func_name(prog, op.func_id)} #{x})"
+        }
+    }
+}
+
 fn shown_node(prog: checker.CheckedProgram, exprs: checker.IrExprs, e: checker.IrExpr) -> text {
     match e.node {
         checker.IrNode.SelfValue => { return "self" }
         checker.IrNode.Receiver => { return "receiver" }
         checker.IrNode.Param(i) => { return "param#{i.index}" }
         checker.IrNode.Local(i) => { return "local#{i.index}" }
-        checker.IrNode.Tree(_) => { return "tree" }
+        checker.IrNode.AnonFn(i) => { return "fn#{i}" }
+        checker.IrNode.Interp(p) => {
+            let mut out: text = "(text '#{p.parts[0]}'"
+            for i, v in p.values { out = "#{out} #{shown_to_text(prog, exprs, v)} '#{p.parts[i + 1]}'" }
+            return "#{out})"
+        }
+        checker.IrNode.New(x) => { return "(new #{shown_expr(prog, exprs, x)})" }
+        checker.IrNode.SliceOf(xs) => { return "(new [#{shown_args(prog, exprs, xs)} ])" }
+        checker.IrNode.SliceFill(f) => { return "(new [ #{shown_expr(prog, exprs, f.value)} ; #{shown_expr(prog, exprs, f.len)} ])" }
+        checker.IrNode.SliceCap(n) => { return "(new [ ; #{shown_expr(prog, exprs, n)} ])" }
         checker.IrNode.Result => { return "result" }
         checker.IrNode.FuncValue(fid) => { return "&#{func_name(prog, fid)}" }
         checker.IrNode.Int(v) => { return v }
@@ -159,6 +180,7 @@ fn shown_node(prog: checker.CheckedProgram, exprs: checker.IrExprs, e: checker.I
         checker.IrNode.OrElse(o) => { return "(or#{shown_args(prog, exprs, o.lefts)} else #{shown_expr(prog, exprs, o.fallback)})" }
         checker.IrNode.Index(i) => { return "(index #{shown_expr(prog, exprs, i.x)} #{shown_expr(prog, exprs, i.index)})" }
         checker.IrNode.TextSub(t) => { return "(sub #{shown_expr(prog, exprs, t.x)} #{shown_bound(prog, exprs, t.low)} #{shown_bound(prog, exprs, t.high)})" }
+        checker.IrNode.SliceSub(t) => { return "(part #{shown_expr(prog, exprs, t.x)} #{shown_bound(prog, exprs, t.low)} #{shown_bound(prog, exprs, t.high)})" }
         checker.IrNode.Field(f) => {
             let x: checker.IrExpr = *exprs.at(f.x)
             let mut dot: text = "."
@@ -378,10 +400,10 @@ fn shown_stmt(prog: checker.CheckedProgram, body: checker.IrBody, id: checker.St
                 checker.IrReturn.Value(e) => { return "return #{shown_expr(prog, x, e)}" }
             }
         }
-        checker.IrStmtNode.Assign(_) => { return "assign" }
-        checker.IrStmtNode.IfLet(s) => { return "if let #{shown_inner(prog, body, s.then, indent)}#{shown_else(prog, body, s.other, indent)}" }
-        checker.IrStmtNode.LetElse(s) => { return "let else#{shown_arms(prog, body, s.blocks, indent)}" }
-        checker.IrStmtNode.Match(s) => { return "match#{shown_arms(prog, body, s.arms, indent)}" }
+        checker.IrStmtNode.Assign(s) => { return "#{shown_expr(prog, x, s.place)} := #{shown_expr(prog, x, s.value)}" }
+        checker.IrStmtNode.IfLet(s) => { return "if let #{shown_expr(prog, x, s.x)} #{shown_inner(prog, body, s.then, indent)}#{shown_else(prog, body, s.other, indent)}" }
+        checker.IrStmtNode.LetElse(s) => { return "let #{shown_expr(prog, x, s.x)} else#{shown_arms(prog, body, s.blocks, indent)}" }
+        checker.IrStmtNode.Match(s) => { return "match #{shown_expr(prog, x, s.x)}#{shown_arms(prog, body, s.arms, indent)}" }
     }
 }
 
@@ -422,12 +444,12 @@ test "typed IR: a variable of a body has its own number" {
         3 let local0 out = param0:i64
         4 if (> param0:i64 0:i64):bool {
           5 let local1 n = (+ local0:i64 1:i64):i64
-          6 assign
+          6 local0:i64 := (Kind.Star local1:i64 10:i64):i64
           7 if (> local1:i64 5:i64):bool {
             8 let local2 n = 100:i64
             9 return (+ local2:i64 local0:i64):i64
           }
-          11 assign
+          11 local0:i64 := (+ local0:i64 local1:i64):i64
         }
         13 return (+ local0:i64 param0:i64):i64
 
@@ -477,9 +499,9 @@ test "typed IR: nested loops and branches, and each way out of them" {
               11 if (Kind.Le local4:i64 0:i64):bool {
                 11 break
               }
-              12 assign
+              12 local4:i64 := (Kind.Minus local4:i64 1:i64):i64
             }
-            14 assign
+            14 local0:i64 := (+ local0:i64 1:i64):i64
           }
           16 if (== local1:i64 4:i64):bool {
             16 break
@@ -534,19 +556,19 @@ test "typed IR: the statements whose patterns are in the syntax tree have their 
         """)
     expect_body(prog, "sum", "", """
         10 call (method .add param0:mut Log* 1:i64):nothing
-        11 match {
+        11 match (deref receiver:E*):E {
           12 return none
         } {
           13 return (or (.half local0:i64):i64 or none else [(.half (+ local0:i64 1:i64):i64):i64 or none]:i64 or none):i64 or none
         } {
           15 let local2 s = 0:i64
           16 for _, local3 n in local1:i64[] {
-            16 assign
+            16 local2:i64 := (+ local2:i64 (deref local3:i64*):i64):i64
           }
           17 for _ in 1:i64 ..= 2:i64 {
-            17 assign
+            17 local2:i64 := (+ local2:i64 1:i64):i64
           }
-          18 if let {
+          18 if let (.half local2:i64):i64 or none {
             18 return local4:i64
           } else if (> local2:i64 9:i64):bool {
             18 return local2:i64
@@ -557,12 +579,12 @@ test "typed IR: the statements whose patterns are in the syntax tree have their 
 
         """)
     expect_body(prog, "first", "", """
-        23 let else {
+        23 let param0:E else {
           24 return 1:i64
         } {
           25 return 2:i64
         }
-        27 let else {
+        27 let (.half local0:i64):i64 or none else {
           27 return local0:i64
         }
         28 let _ = local1:i64
@@ -590,7 +612,7 @@ test "typed IR: the body of an anonymous function is apart from the one around i
         """
     let prog = check_app(main, new []) else { return }
     expect_body(prog, "two", "", """
-        5 let local0 a = (+ (.ap tree:F param0:i64):i64 (.ap tree:F param0:i64):i64):i64
+        5 let local0 a = (+ (.ap fn0:F param0:i64):i64 (.ap fn1:F param0:i64):i64):i64
         9 return local0:i64
 
         """)
@@ -670,7 +692,7 @@ test "typed IR: each kind of call in a body" {
         13 let local1 b = (m.ok param0:i64):bool
         14 let local2 ok = &m.ok:F
         15 let local3 c = (call local2:F param0:i64):bool
-        16 let local4 d = (or (or (call (param1:mut S* ->f):F param0:i64):bool (method .has param1:mut S* param0:i64):bool):bool (slice SliceOp.IsEmpty tree:i64[]):bool):bool
+        16 let local4 d = (or (or (call (param1:mut S* ->f):F param0:i64):bool (method .has param1:mut S* param0:i64):bool):bool (slice SliceOp.IsEmpty (param1:mut S* ->ns):i64[]):bool):bool
         17 call (method .fill param1:mut S* local2:F):nothing
         18 call (push param2:mut i64[] param0:i64):nothing
         19 let local5 t = (Num param0:i64):T
@@ -707,25 +729,89 @@ test "typed IR: the arguments for the effects come first" {
         """)
 }
 
-test "typed IR: a call inside of what is in the syntax tree is found by its number" {
+test "typed IR: what builds a value has its type, its fields and its operations" {
     let main: text = """
-        struct P { x: i64, y: i64 }
-        fn half(n: i64) -> i64 { return n / 2 }
-        fn made(n: i64) -> P {
-            let p: P = P { x: half(1), y: half(half(n)) }
-            return p
+        fnshape F(n: i64) -> i64
+        type Small = i64 where self < 100
+        struct P { x: i64, y: Small, f: F }
+        struct S { p: P }
+        fn P.to_text() -> text { return "p" }
+        fn made(n: i64, bs: u8[]) -> P* {
+            let p: P = P { f: fn(k: i64) -> i64 { return k }, y: n, x: 1 }
+            let ro: i64[] = new [n, 2]
+            let rw: mut u8[] = new [1]
+            let none_yet: S[] = new []
+            let same: mut i64[] = new [n; 3]
+            let room: mut P[] = new [; n + 1]
+            let s: text = "a\#{n}\#{bs}b\#{p}\#{rw[0:n]}"
+            let t: text = s[1:]
+            return new p
         }
 
         """
     let prog = check_app(main, new []) else { return }
-    let body = body_of(prog, "made", "") else { return }
-    let mut got: text = ""
-    for id in body.tree_calls { got = "#{got}#{shown_expr(prog, body.exprs, id)}\n" }
-    let want: text = """
-        (.half 1:i64):i64
-        (.half param0:i64):i64
-        (.half (.half param0:i64):i64):i64
+    expect_body(prog, "made", "", """
+        8 let local0 p = { f=fn0:F y=param0:i64 x=1:i64 }:P
+        9 let local1 ro = (new [ param0:i64 2:i64 ]):i64[]
+        10 let local2 rw = (new [ 1:u8 ]):mut u8[]
+        11 let local3 none_yet = (new [ ]):S[]
+        12 let local4 same = (new [ param0:i64 ; 3:i64 ]):mut i64[]
+        13 let local5 room = (new [ ; (+ param0:i64 1:i64):i64 ]):mut P[]
+        14 let local6 s = (text 'a' (builtin to_text param0:i64) '' (bytes param1:u8[]) 'b' (.to_text local0:P) '' (bytes (part local2:mut u8[] 0:i64 param0:i64):mut u8[]) ''):text
+        15 let local7 t = (sub local6:text 1:i64 _):text
+        16 return (new local0:P):P*
+
+        """)
+}
+
+test "typed IR: an assignment has the way to the place, and what is read has no more rights than it" {
+    let main: text = """
+        struct Cell { n: i64, ns: mut i64[] }
+        struct Box { c: Cell, cells: mut Cell[], p: mut Cell* }
+        fn at(n: i64) -> i64 { return n }
+        fn Box.#write(#p: mut Cell*, #cells: mut Cell[]) {
+            p->n = 1
+            (*p).n = 2
+            *p = cells[0]
+            cells[at(1)] = *p
+            cells[0].n = 3
+            p->ns[2] = 4
+            self->c.n = 5
+            let mut v: Cell = *p
+            v.n = 6
+            v.ns[0] = 7
+            v = *p
+            self->p->n = 8
+            (*self).cells[1].ns[at(2)] = 9
+        }
+        fn read(b: Box*) -> i64 {
+            let c: Cell* = &b->c
+            let ns: i64[] = b->cells[0].ns
+            return (*c).n
+        }
 
         """
-    assert got.eq(want), "got\n#{got}\nwant\n#{want}"
+    let prog = check_app(main, new []) else { return }
+    expect_body(prog, "write", "", """
+        6 (param0:mut Cell* ->n):i64 := 1:i64
+        7 ([(deref param0:mut Cell*):Cell]:Cell .n):i64 := 2:i64
+        8 (deref param0:mut Cell*):Cell := (index param1:mut Cell[] 0:i64):Cell
+        9 (index param1:mut Cell[] (.at 1:i64):i64):Cell := (deref param0:mut Cell*):Cell
+        10 ((index param1:mut Cell[] 0:i64):Cell .n):i64 := 3:i64
+        11 (index (param0:mut Cell* ->ns):mut i64[] 2:i64):i64 := 4:i64
+        12 ((receiver:mut Box* ->c):Cell .n):i64 := 5:i64
+        13 let local0 v = (deref param0:mut Cell*):Cell
+        14 (local0:Cell .n):i64 := 6:i64
+        15 (index (local0:Cell .ns):mut i64[] 0:i64):i64 := 7:i64
+        16 local0:Cell := (deref param0:mut Cell*):Cell
+        17 ((receiver:mut Box* ->p):mut Cell* ->n):i64 := 8:i64
+        18 (index ((index ([(deref receiver:mut Box*):Box]:Box .cells):mut Cell[] 1:i64):Cell .ns):mut i64[] (.at 2:i64):i64):i64 := 9:i64
+
+        """)
+    expect_body(prog, "read", "", """
+        21 let local0 c = (addr (param0:Box* ->c):Cell):Cell*
+        22 let local1 ns = ((index (param0:Box* ->cells):Cell[] 0:i64):Cell .ns):i64[]
+        23 return ([(deref local0:Cell*):Cell]:Cell .n):i64
+
+        """)
 }

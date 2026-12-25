@@ -231,8 +231,6 @@ fn Checker.#check_stmts(stmts: ast.Stmt[]) -> BlockId {
 }
 
 fn Checker.#check_else(branch: ast.ElseBranch) -> IrElse {
-    let was_on: bool = self->rec->on
-    self->rec->on = self->rec->is_body
     let mut other: IrElse = IrElse.None
     match branch {
         ast.ElseBranch.None => {}
@@ -246,7 +244,6 @@ fn Checker.#check_else(branch: ast.ElseBranch) -> IrElse {
         }
         ast.ElseBranch.ElseBlock(eb) => { other = IrElse.Block(self->#check_block(eb)) }
     }
-    self->rec->on = was_on
     return other
 }
 
@@ -278,7 +275,6 @@ fn Checker.#check_if_stmt(s: ast.IfStmt) {
 
 fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
     let s: ast.IfLetStmt = *stmt
-    self->rec->on = false // but for the blocks
     if s.is_opt {
         let target: ExprRes = self->#check_expr_expected_opt(s.value, Expected.Any, true)
         if self->has_err { return }
@@ -335,7 +331,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
         if self->an_on && !self->has_err {
             self->#an_restore(an_join(an_then, self->an_snapshot()))
         }
-        self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { stmt: stmt, then: then, other: other }))
+        self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { stmt: stmt, x: target.ir, then: then, other: other }))
         return
     }
     let target_is_arena: bool = self->is_place_expr(s.value)
@@ -463,7 +459,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
     if self->an_on && !self->has_err {
         self->#an_restore(an_join(an_then_e, self->an_snapshot()))
     }
-    self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { stmt: stmt, then: then, other: other }))
+    self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { stmt: stmt, x: target.ir, then: then, other: other }))
 }
 
 // The field 'sel' of the assignment target 'base'.
@@ -486,7 +482,7 @@ fn Checker.#lvalue_field(sel: ast.SelectorExpr, base: ExprRes) -> ExprRes {
         self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
         return empty_expr_res()
     }
-    return expr_res(nt.fields[fidx].typ, true, base.write_depth)
+    return self->#noted(sel.pos, expr_res(nt.fields[fidx].typ, true, base.write_depth), IrNode.Field(IrField { x: base.ir, arrow: false, field: fidx }))
 }
 
 fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
@@ -528,7 +524,9 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
                 self->#fail(id.pos, "cannot assign to immutable variable '#{id.name}'")
                 return empty_expr_res()
             }
-            return expr_res(v.typ, true, v.decl_depth)
+            let mut r: ExprRes = expr_res(v.typ, true, v.decl_depth)
+            r.ir = self->#add_ir_var(id.pos, vi)
+            return r
         }
         ast.Expr.Selector(sel) => {
             if sel.effect_op {
@@ -560,7 +558,7 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
                     self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
                     return empty_expr_res()
                 }
-                return expr_res(nt.fields[fidx].typ, true, xr.write_depth)
+                return self->#noted(sel.pos, expr_res(nt.fields[fidx].typ, true, xr.write_depth), IrNode.Field(IrField { x: xr.ir, arrow: true, field: fidx }))
             }
             // A plain field, which #check_lvalue_expr takes off
             return empty_expr_res()
@@ -579,7 +577,7 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
                 self->#fail(ast.expr_pos(*ix.index), "slice index must be i64")
                 return empty_expr_res()
             }
-            return expr_res(value_type(xr.typ.id()), true, xr.write_depth)
+            return self->#noted(ix.pos, expr_res(value_type(xr.typ.id()), true, xr.write_depth), IrNode.Index(IrIndex { x: xr.ir, index: ir.ir }))
         }
         ast.Expr.Deref(de) => {
             let xr: ExprRes = self->#check_expr(de.expr)
@@ -593,10 +591,12 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
                 self->#fail(de.pos, "cannot dereference pointer to opaque type '#{self->types.at(du)->name}' outside module '#{self->types.at(du)->module_name}'")
                 return empty_expr_res()
             }
-            return expr_res(value_type(xr.typ.id()), true, xr.write_depth)
+            return self->#noted(de.pos, expr_res(value_type(xr.typ.id()), true, xr.write_depth), IrNode.Deref(xr.ir))
         }
         ast.Expr.Paren(p) => {
-            return self->#check_lvalue_expr(p.expr)
+            let r: ExprRes = self->#check_lvalue_expr(p.expr)
+            if self->has_err { return empty_expr_res() }
+            return self->#noted(p.pos, r, IrNode.Paren(r.ir))
         }
         _ => {
             self->#fail(ast.expr_pos(*e), "invalid assignment target")
@@ -607,7 +607,6 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
 
 fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
     let s: ast.LetElseStmt = *stmt
-    self->rec->on = false // but for the blocks
     let blocks: mut BlockId[] = new [; s.else_arms.len() + 1]
     if s.is_opt {
         if s.pattern.bind_name.eq("_") && s.opt_is_mut {
@@ -673,7 +672,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
             })
             self->#an_bind(s.pattern.bind_name, self->#an_eval(s.value))
         }
-        self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { stmt: stmt, blocks: blocks }))
+        self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { stmt: stmt, x: target.ir, blocks: blocks }))
         return
     }
     let target_is_arena: bool = self->is_place_expr(s.value)
@@ -1006,14 +1005,11 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
         })
         self->#an_bind(pat.bind_name, self->#an_pat_av(s.value, pat.item_name, pat.bind_is_ptr))
     }
-    self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { stmt: stmt, blocks: blocks }))
+    self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { stmt: stmt, x: target.ir, blocks: blocks }))
 }
 
 fn Checker.#check_stmt(stmt: ast.Stmt*) -> StmtId {
-    let was_on: bool = self->rec->on
-    self->rec->on = self->rec->is_body
     self->#check_stmt_node(stmt)
-    self->rec->on = was_on
     return self->rec->last_stmt()
 }
 
@@ -1070,11 +1066,8 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
             }
             self->rec->#add_stmt(s.pos, IrStmtNode.Let(IrLet { local: local, typ: final_t, value: val.ir }))
         }
-        ast.Stmt.Assign(a*) => {
-            let s: ast.AssignStmt = *a
-            self->rec->on = false
+        ast.Stmt.Assign(s) => {
             let place_t: Type = self->#check_assign_stmt(s)
-            self->rec->#add_stmt(s.pos, IrStmtNode.Assign(a))
             if self->an_on && !self->has_err {
                 self->#an_assign(s, place_t)
             }
@@ -1125,7 +1118,6 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
         }
         ast.Stmt.Match(m*) => {
             let s: ast.MatchStmt = *m
-            self->rec->on = false // but for the blocks
             let arms: mut BlockId[] = new [; s.arms.len()]
             let target_is_arena: bool = self->is_place_expr(s.target)
             let target: ExprRes = self->#check_expr_or_arena_place(s.target, target_is_arena)
@@ -1299,7 +1291,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
             if self->an_on && !self->has_err && !s.arms.is_empty() {
                 self->#an_restore(an_join(an_acc, self->an_snapshot()))
             }
-            self->rec->#add_stmt(s.pos, IrStmtNode.Match(IrMatch { stmt: m, arms: arms }))
+            self->rec->#add_stmt(s.pos, IrStmtNode.Match(IrMatch { stmt: m, x: target.ir, arms: arms }))
         }
         ast.Stmt.Call(s) => {
             if let ast.Expr.Call(ce) = *s.expr {
@@ -1539,12 +1531,17 @@ fn Checker.#check_loop_once(stmt: ast.Stmt*) {
     }
 }
 
+fn Checker.#add_assign(pos: diag.Pos, place: ExprId, value: ExprId) {
+    self->rec->#add_stmt(pos, IrStmtNode.Assign(IrAssign { place: place, value: value }))
+}
+
 // Returns the type of the assigned place.
 fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
             match s.target {
             ast.AssignTarget.PtrField(pf) => {
                 let mut pt: Type = self->cur_method_self
                 let mut p_wdepth: i64 = 0
+                let mut ptr: IrNode = IrNode.Receiver
                 if pf.ptr_name.eq("self") {
                     if !self->has_method_self {
                         self->#fail(s.pos, "'self' can only be used inside a method")
@@ -1561,6 +1558,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     }
                     pt = self->var_at(vi)->typ
                     p_wdepth = self->var_at(vi)->write_depth
+                    if self->rec->on { ptr = self->rec->var_node(vi, self->var_at(vi)) }
                 }
                 if !pt.is_ptr() || !pt.is_mut() {
                     self->#fail(s.pos, "cannot assign field through non-mutable pointer type #{type_str(self->types, pt)}")
@@ -1581,6 +1579,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     return Type.Void
                 }
                 let ft: Type = nt.fields[fidx].typ
+                let field: ExprId = self->#add_ir(s.pos, ft, false, IrNode.Field(IrField { x: self->#add_ir(s.pos, pt, false, ptr), arrow: true, field: fidx }))
                 match pf.index {
                     ast.OptExpr.Some(idx_expr) => {
                         if !ft.is_slice() || !ft.is_mut() {
@@ -1595,6 +1594,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                             return Type.Void
                         }
                         let elem_t: Type = value_type(ft.id())
+                        let place: ExprId = self->#add_ir(s.pos, elem_t, false, IrNode.Index(IrIndex { x: field, index: idx_r.ir }))
                         let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(elem_t))
                         if self->has_err { return Type.Void }
                         if !type_compatible(self->types, val_r.typ, elem_t) {
@@ -1605,6 +1605,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                             self->#fail(s.pos, "cannot store arena-local value into outer pointer field")
                             return Type.Void
                         }
+                        self->#add_assign(s.pos, place, val_r.ir)
                         return elem_t
                     }
                     ast.OptExpr.None => {
@@ -1618,6 +1619,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                             self->#fail(s.pos, "cannot store arena-local value into outer pointer field")
                             return Type.Void
                         }
+                        self->#add_assign(s.pos, field, val_r.ir)
                         return ft
                     }
                 }
@@ -1636,6 +1638,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     self->#fail(s.pos, "cannot assign element of non-mutable slice")
                     return Type.Void
                 }
+                let x: ExprId = self->#add_ir_var(s.pos, vi)
                 let i64_t: Type = value_type(self->i64_id)
                 let idx_r: ExprRes = self->#check_operand(ix.index, Expected.Of(i64_t))
                 if self->has_err { return Type.Void }
@@ -1644,6 +1647,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     return Type.Void
                 }
                 let elem_t: Type = value_type(v.typ.id())
+                let place: ExprId = self->#add_ir(s.pos, elem_t, false, IrNode.Index(IrIndex { x: x, index: idx_r.ir }))
                 let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(elem_t))
                 if self->has_err { return Type.Void }
                 if !type_compatible(self->types, val_r.typ, elem_t) {
@@ -1654,6 +1658,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     self->#fail(s.pos, "cannot store arena-local value into outer slice")
                     return Type.Void
                 }
+                self->#add_assign(s.pos, place, val_r.ir)
                 return elem_t
             }
             ast.AssignTarget.Deref(de) => {
@@ -1669,6 +1674,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     return Type.Void
                 }
                 let target_t: Type = value_type(pt_r.typ.id())
+                let place: ExprId = self->#add_ir(s.pos, target_t, false, IrNode.Deref(pt_r.ir))
                 let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(target_t))
                 if self->has_err { return Type.Void }
                 if !type_compatible(self->types, val_r.typ, target_t) {
@@ -1679,6 +1685,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     self->#fail(s.pos, "cannot store arena-local value into outer pointer")
                     return Type.Void
                 }
+                self->#add_assign(s.pos, place, val_r.ir)
                 return target_t
             }
             ast.AssignTarget.Var(parts) => {
@@ -1697,6 +1704,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     return Type.Void
                 }
                 let mut cur_t: Type = v.typ
+                let mut place: ExprId = self->#add_ir_var(s.pos, vi)
                 for pi in 1..<parts.len() {
                     let fname: text = parts[pi]
                     let u: TypeId = underlying_id(self->types, cur_t.id())
@@ -1713,6 +1721,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                         return Type.Void
                     }
                     cur_t = self->types.at(u)->fields[fidx].typ
+                    place = self->#add_ir(s.pos, cur_t, false, IrNode.Field(IrField { x: place, arrow: false, field: fidx }))
                 }
                 let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(cur_t))
                 if self->has_err { return Type.Void }
@@ -1732,6 +1741,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                         av: v.av,
                     }
                 }
+                self->#add_assign(s.pos, place, val_r.ir)
                 return cur_t
             }
             ast.AssignTarget.Chain(lhs) => {
@@ -1747,6 +1757,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     self->#fail(s.pos, "cannot store arena-local value into outer target")
                     return Type.Void
                 }
+                self->#add_assign(s.pos, lr.ir, val_r.ir)
                 return lr.typ
             }
         }

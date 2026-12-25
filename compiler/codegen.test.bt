@@ -460,16 +460,16 @@ test "codegen: what is missing from the body of a function is an error with a pl
                 wants = new ["no expression -1"]
             }
             checker.IrStmtNode.Match(s) => {
-                nodes = new [checker.IrStmtNode.Match(checker.IrMatch { stmt: s.stmt, arms: new [s.arms[0]] }), checker.IrStmtNode.Match(checker.IrMatch { stmt: s.stmt, arms: new [s.arms[0], block_no(99)] })]
-                wants = new ["1 blocks for the 2 arms", "no block 99"]
+                nodes = new [checker.IrStmtNode.Match(checker.IrMatch { stmt: s.stmt, x: s.x, arms: new [s.arms[0]] }), checker.IrStmtNode.Match(checker.IrMatch { stmt: s.stmt, x: s.x, arms: new [s.arms[0], block_no(99)] }), checker.IrStmtNode.Match(checker.IrMatch { stmt: s.stmt, x: ex(-1), arms: s.arms })]
+                wants = new ["1 blocks for the 2 arms", "no block 99", "no expression -1"]
             }
             checker.IrStmtNode.LetElse(s) => {
-                nodes = new [checker.IrStmtNode.LetElse(checker.IrLetElse { stmt: s.stmt, blocks: new [] })]
-                wants = new ["0 blocks for the 1 arms"]
+                nodes = new [checker.IrStmtNode.LetElse(checker.IrLetElse { stmt: s.stmt, x: s.x, blocks: new [] }), checker.IrStmtNode.LetElse(checker.IrLetElse { stmt: s.stmt, x: ex(-1), blocks: s.blocks })]
+                wants = new ["0 blocks for the 1 arms", "no expression -1"]
             }
             checker.IrStmtNode.IfLet(s) => {
-                nodes = new [checker.IrStmtNode.IfLet(checker.IrIfLet { stmt: s.stmt, then: block_no(99), other: s.other })]
-                wants = new ["no block 99"]
+                nodes = new [checker.IrStmtNode.IfLet(checker.IrIfLet { stmt: s.stmt, x: s.x, then: block_no(99), other: s.other }), checker.IrStmtNode.IfLet(checker.IrIfLet { stmt: s.stmt, x: ex(-1), then: s.then, other: s.other })]
+                wants = new ["no block 99", "no expression -1"]
             }
             _ => {}
         }
@@ -498,7 +498,7 @@ test "codegen: an anonymous function without a body is an error with a place" {
     let mut bare: checker.IrBody = body
     bare.anon_fns = new []
     let got: text = main_c(with_body(prog, fid, checker.FuncBody.Typed(bare)))
-    assert got.starts_with("error: main.p.bt:5:15: internal error: typed IR: no body for the anonymous function"), got
+    assert got.starts_with("error: main.p.bt:5:15: internal error: typed IR: no anonymous function 0 (there are 0)"), got
 }
 
 test "codegen: the calls in a body are written without looking up names" {
@@ -521,15 +521,11 @@ test "codegen: the calls in a body are written without looking up names" {
 
         """
     let prog = check_app(main, new [m]) else { return }
-    let mut p: checker.CheckedProgram = without_names(prog)
     let code: text = main_c(prog)
     assert code.contains("int64_t a = batt_add_i64(batt_fn_half(arena, n), batt_m_m_half(arena, n));"), code
     assert code.contains("(const int64_t[]){ half(arena, a), batt_m_m_half(arena, a) }"), code
     assert code.contains("    batt_fn_quiet(arena);"), code
-    // The parameters and 'new i64[]' are written from the syntax tree, which needs the types.
-    p.module_names = prog.module_names
-    p.main_type_names = prog.main_type_names
-    assert code.eq(main_c(p))
+    assert code.eq(main_c(without_names(prog)))
 }
 
 test "codegen: a call that is missing from a body is an error with a place" {
@@ -553,18 +549,109 @@ test "codegen: a call that is missing from a body is an error with a place" {
             assert got.starts_with("error: main.p.bt:") && got.contains("internal error: typed IR: #{wants[j]}"), got
         }
     }
-    assert calls == 2 && body.tree_calls.len() == 2
-    let tables: CallTable[] = new [CallTable { ids: new [] }, CallTable { ids: new [checker.no_expr(), body.tree_calls[1]] }]
-    for t in tables {
-        let mut b: checker.IrBody = body
-        b.tree_calls = t.ids
-        let got: text = main_c(with_body(prog, fid, checker.FuncBody.Typed(b)))
-        assert got.starts_with("error: main.p.bt:5:") && got.contains("internal error: typed IR: no expression for the call 0"), got
-    }
-    let mut far: checker.IrBody = body
-    far.tree_calls = new [ex(99), body.tree_calls[1]]
-    let got: text = main_c(with_body(prog, fid, checker.FuncBody.Typed(far)))
-    assert got.contains("internal error: typed IR: no expression 99"), got
+    assert calls == 2
 }
 
-struct CallTable { ids: checker.ExprId[] }
+test "codegen: what builds, reads and writes a value is written without looking up names" {
+    let m = mod_src("m", "enum E { A = 1, B = 2 }\nstruct Cell { n: i64, ns: mut i64[] }\nfn Cell.to_text() -> text\n", "impl fn Cell.to_text() -> text { return \"cell\" }\n")
+    let main: text = """
+        use m
+        fnshape F(n: i64) -> i64
+        struct Box { c: m.Cell, p: mut m.Cell* }
+        fn f(#b: mut Box*, n: i64) -> text {
+            let c: m.Cell = m.Cell { ns: new [n, 1], n: n }
+            b->p = new c
+            (*b).p->n = 3
+            b->c.ns[0] = b->p->n
+            let g: F = fn(k: i64) -> i64 { return k + 1 }
+            let ns: i64[] = new [g(1); 3]
+            return "\#{c}: \#{ns[1:].len()}"
+        }
+
+        """
+    let prog = check_app(main, new [m]) else { return }
+    let code: text = main_c(prog)
+    assert code.contains("    b->p = _batt_new_m_m_Cell(arena, c);"), code
+    assert code.contains("    b->p->n = INT64_C(3);"), code
+    assert code.contains("    _batt_mut_slice_set_i64((&b->c)->ns, INT64_C(0), b->p->n, __FILE__, __LINE__);"), code
+    assert code.eq(main_c(without_names(prog)))
+}
+
+struct BrokenNode {
+    node: checker.IrNode,
+    want: text,
+}
+
+test "codegen: what is missing from a value or a place is an error with a place" {
+    let main: text = """
+        struct Cell { n: i64, ns: mut i64[] }
+        fn f(#p: mut Cell*, ro: Cell*, n: i64) -> text {
+            let one: i64 = 1
+            let q: Cell* = new *p
+            let ns: i64[] = new [n, 1]
+            let fill: i64[] = new [n; 2]
+            let room: mut i64[] = new [; 2]
+            let part: i64[] = ns[1:]
+            let mut v: Cell = *p
+            v.n = q->n + ro->n + one + room.len() + fill[0]
+            p->n = 1
+            return "a\#{n}b\#{part.len()}"
+        }
+
+        """
+    let prog = check_app(main, new []) else { return }
+    let fid = prog.main_func_names->get("f") else { return }
+    let checker.FuncBody.Typed(body) = *prog.body(fid) else {
+        assert false, "'f' has no typed body"
+        return
+    }
+    let cases: mut Broken[] = new [; 32]
+    let mut int_id: checker.ExprId = ex(-1)
+    let mut ro_field: checker.ExprId = ex(-1)
+    for i, e in body.exprs.list {
+        let mut all: BrokenNode[] = new []
+        match e.node {
+            checker.IrNode.Int(_) => { int_id = ex(i) }
+            checker.IrNode.Field(f) => {
+                if !body.exprs.at(f.x)->typ.is_mut() && f.arrow { ro_field = ex(i) }
+            }
+            checker.IrNode.New(_) => { all = new [BrokenNode { node: checker.IrNode.New(ex(-1)), want: "no expression -1" }, BrokenNode { node: checker.IrNode.SliceCap(int_id), want: "is no slice" }, BrokenNode { node: checker.IrNode.SliceOf(new []), want: "expression #{i} is no slice" }] }
+            checker.IrNode.SliceOf(_) => { all = new [BrokenNode { node: checker.IrNode.SliceOf(new [ex(-1)]), want: "no expression -1" }, BrokenNode { node: checker.IrNode.New(int_id), want: "expression #{i} makes no pointer" }, BrokenNode { node: checker.IrNode.AnonFn(0), want: "no anonymous function 0 (there are 0)" }] }
+            checker.IrNode.SliceFill(f) => { all = new [BrokenNode { node: checker.IrNode.SliceFill(checker.IrSliceFill { value: ex(-1), len: f.len }), want: "no expression -1" }, BrokenNode { node: checker.IrNode.SliceFill(checker.IrSliceFill { value: f.value, len: ex(i) }), want: "expression #{i} uses #{i}, which comes after it" }] }
+            checker.IrNode.SliceCap(_) => { all = new [BrokenNode { node: checker.IrNode.SliceCap(ex(-1)), want: "no expression -1" }] }
+            checker.IrNode.SliceSub(t) => { all = new [BrokenNode { node: checker.IrNode.SliceSub(checker.IrSub { x: int_id, low: t.low, high: t.high }), want: "expression #{int_id.index} is no slice" }, BrokenNode { node: checker.IrNode.SliceSub(checker.IrSub { x: t.x, low: t.low, high: checker.IrBound.At(ex(-1)) }), want: "no expression -1" }] }
+            checker.IrNode.Interp(p) => {
+                let bytes: checker.IrInterpValue = checker.IrInterpValue { x: p.values[0].x, to_text: checker.IrToText.Bytes }
+                let no_op: checker.IrInterpValue = checker.IrInterpValue { x: p.values[0].x, to_text: checker.IrToText.Op(99) }
+                all = new [BrokenNode { node: checker.IrNode.Interp(checker.IrInterp { parts: p.parts, values: new [] }), want: "3 parts of a text around 0 values" }, BrokenNode { node: checker.IrNode.Interp(checker.IrInterp { parts: p.parts, values: new [bytes, p.values[1]] }), want: "is no slice" }, BrokenNode { node: checker.IrNode.Interp(checker.IrInterp { parts: p.parts, values: new [p.values[0], no_op] }), want: "no operation 99" }]
+            }
+            _ => {}
+        }
+        for c in all {
+            let mut b: checker.IrBody = body
+            b.exprs = exprs_with(body.exprs, ex(i), c.node)
+            cases.#push(Broken { body: checker.FuncBody.Typed(b), want: c.want })
+        }
+    }
+    let value_cases: i64 = cases.len()
+    // A place that the way to it, or the variable, does not let one write to
+    for i, st in body.stmts {
+        let checker.IrStmtNode.Assign(s) = st.node else { continue }
+        let places: checker.ExprId[] = new [ex(-1), int_id, ro_field]
+        let wants: text[] = new ["no expression -1", "expression #{int_id.index} cannot be assigned to", "expression #{ro_field.index} cannot be assigned to"]
+        for j, x in places {
+            cases.#push(Broken { body: checker.FuncBody.Typed(with_stmt(body, i, checker.IrStmtNode.Assign(checker.IrAssign { place: x, value: s.value }))), want: wants[j] })
+        }
+        cases.#push(Broken { body: checker.FuncBody.Typed(with_stmt(body, i, checker.IrStmtNode.Assign(checker.IrAssign { place: s.place, value: ex(-1) }))), want: "no expression -1" })
+    }
+    let fixed: mut checker.IrLocal[] = new [; body.locals.len()]
+    for l in body.locals { fixed.#push(checker.IrLocal { name: l.name, typ: l.typ, is_mut: false }) }
+    let mut no_mut: checker.IrBody = body
+    no_mut.locals = fixed
+    cases.#push(Broken { body: checker.FuncBody.Typed(no_mut), want: "cannot be assigned to" })
+    assert value_cases == 14 && cases.len() == 23, "#{value_cases} values, #{cases.len()} cases"
+    for c in cases {
+        let got: text = main_c(with_body(prog, fid, c.body))
+        assert got.starts_with("error: main.p.bt:") && got.contains("internal error: typed IR: ") && got.contains(c.want), "#{got}, want '#{c.want}'"
+    }
+}

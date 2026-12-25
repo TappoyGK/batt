@@ -398,7 +398,6 @@ struct batt_m_batt_lang__ast_CallArg {
 };
 struct batt_m_batt_lang__ast_CallExpr {
     batt_m_util__diag_Pos pos;
-    int64_t number;
     const batt_m_batt_lang__ast_Expr *callee;
     bool has_semi;
     batt_slice_m_batt_lang__ast_CallArg effect_args;
@@ -558,7 +557,6 @@ struct batt_m_batt_lang__ast_SliceExpr {
 };
 struct batt_m_batt_lang__ast_AnonFnExpr {
     batt_m_util__diag_Pos pos;
-    int64_t number;
     bool is_arena;
     batt_m_batt_lang__ast_Signature sig;
     const batt_m_batt_lang__ast_Block *body;
