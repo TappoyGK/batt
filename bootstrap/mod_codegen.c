@@ -6476,28 +6476,7 @@ static batt_opt_m_batt_lang__checker_ExprId batt_m_codegen_fn_ir_inner(batt_aren
 }
 
 static bool batt_m_codegen_fn_is_ir_place(batt_arena *arena, batt_m_batt_lang__checker_IrExprs exprs, batt_m_batt_lang__checker_ExprId id) {
-    batt_m_batt_lang__checker_ExprId cur = id;
-    while (true) {
-        {
-            const batt_m_batt_lang__checker_IrNode *_batt_m_0 = &_batt_call_fn_batt_m_batt_lang__checker_IrExprs_at(arena, &exprs, cur, __FILE__, __LINE__)->node;
-            if ((_batt_m_0->tag == batt_m_batt_lang__checker_IrNode_tag_Deref) || (_batt_m_0->tag == batt_m_batt_lang__checker_IrNode_tag_Index)) {
-                return true;
-            }
-            if (_batt_m_0->tag == batt_m_batt_lang__checker_IrNode_tag_Field) {
-                batt_m_batt_lang__checker_IrField f = _batt_m_0->data.Field;
-                if (f.arrow) {
-                    return true;
-                }
-                cur = f.x;
-            } else if (_batt_m_0->tag == batt_m_batt_lang__checker_IrNode_tag_Paren) {
-                batt_m_batt_lang__checker_ExprId x = _batt_m_0->data.Paren;
-                cur = x;
-            } else {
-                break;
-            }
-        }
-    }
-    return false;
+    return (_batt_call_fn_batt_m_batt_lang__checker_IrExprs_at(arena, &exprs, id, __FILE__, __LINE__)->place == batt_m_batt_lang__checker_Place_Arena);
 }
 
 static bool batt_m_codegen_fn_is_ir_lvalue(batt_arena *arena, batt_m_batt_lang__checker_IrExprs exprs, batt_m_batt_lang__checker_ExprId id) {

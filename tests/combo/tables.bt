@@ -11,6 +11,7 @@ use order
 use joined_names
 use own_types
 use patterns
+use places
 use refined
 use rules
 use types
@@ -78,6 +79,7 @@ impl fn all(root: text) -> cases.Case[] {
     file_kinds.add(repo, #out)
     hidden.add(repo, #out)
     order.add(#out, repo)
+    places.add(#out, repo)
     manifest.add(repo, #out)
     operators.add(repo, #out)
     joined_names.add(repo, #out)

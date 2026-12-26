@@ -636,19 +636,7 @@ fn ir_inner(exprs: checker.IrExprs, id: checker.ExprId) -> checker.ExprId or non
 fn is_ir_place(exprs: checker.IrExprs, id: checker.ExprId) -> bool
     requires exprs.has(id)
 {
-    let mut cur: checker.ExprId = id
-    while true {
-        match exprs.at(cur)->node {
-            checker.IrNode.Deref(_) | checker.IrNode.Index(_) => { return true }
-            checker.IrNode.Field(f) => {
-                if f.arrow { return true }
-                cur = f.x
-            }
-            checker.IrNode.Paren(x) => { cur = x }
-            _ => { break }
-        }
-    }
-    return false
+    return exprs.at(id)->place == checker.Place.Arena
 }
 
 fn is_ir_lvalue(exprs: checker.IrExprs, id: checker.ExprId) -> bool
