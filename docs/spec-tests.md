@@ -7,7 +7,7 @@
 - `checker.test.bt`・`parser.test.bt`・`loader.test.bt` は `modules/batt_lang/` 配下にある。
 - `(#番号)` は、未修正の失敗ケースがあり該当イシューで修正予定であることを示す。
 
-全 380 行のうち「なし」は 2 行である。
+全 384 行のうち「なし」は 2 行である。
 
 | 節 | 文 | 種類 | 数 | テスト |
 | --- | --- | --- | --- | --- |
@@ -220,6 +220,10 @@
 | エフェクト操作・メソッドの宣言 | 宣言と呼び出しで `#` の有無は一致しなければならない | できない | 2 | `combo:rules:update_without_hash`<br>`combo:rules:hash_on_plain_method` |
 | 式 | 単項演算子は最も優先順位が高く、二項演算子は…左結合 | できる | 8 | `combo:rules:precedence`<br>`combo:rules:precedence_of_or` |
 | 式 | 演算子の表の「対象型」 | できる・できない | 15 | `combo:operators:*`<br>`combo:rules:unit_enum_equality_forms`<br>`combo:rules:payload_enum_equality`<br>`combo:rules:mixed_operands_{add,eq,lt}` |
+| 式 | 式の各部分は、書いた順に左から 1 回ずつ評価する（実引数・演算子・`new`・構造体リテラル・文字列テンプレート・添字・部分スライス） | できる | 26 | `combo:order:*:*` |
+| 式 | 先に評価した部分の値は、後の部分が…書き換えても変わらない | できる | 14 | `combo:order:changed_*` |
+| 式 | 代入文は、代入先の場所、値の順に評価する | できる | 5 | `combo:order:set_*:*` |
+| 式 | 構造体リテラルは、フィールドの宣言順ではなく、リテラルに書いた順とする | できる | 2 | `combo:order:{fields,checked_fields}_in_another_order:*` |
 | 式 | `&&`・`\|\|`（短絡評価） | できる | 2 | `combo:rules:and_or_stop_early` |
 | 式 | `or`（右結合、短絡評価） | できる | 2 | tests/lang/or_none.test.bt `or none: or fallback, chaining, short-circuit, while and &&` |
 | 式 | `/` および `%` の右辺は 0 であってはならない | できない | 2 | `combo:rules:division_by_zero`<br>`combo:rules:remainder_by_zero` |
@@ -296,7 +300,7 @@
 | 文 | （`while` 文）条件式は `bool` 型でなければならない | できない | 1 | `combo:rules:while_not_bool` |
 | 文 | （`while` 文）条件が `true` のあいだ繰り返す | できる | 2 | `combo:rules:while_runs_while_true` |
 | `for`・`break`・`continue` | `..<` と `..=`: 両端は `i64` 型でなければならず | できる・できない | 4 | tests/lang/control_flow.test.bt `control_flow: for loop slice range text`<br>`combo:rules:range_not_i64`<br>`combo:rules:range_start_not_i64` |
-| `for`・`break`・`continue` | ループ開始前に 1 回だけ評価される | できる | 2 | `combo:rules:range_ends_once`<br>`combo:rules:range_start_once` |
+| `for`・`break`・`continue` | ループ開始前に `start`、`end` の順に 1 回だけ評価される | できる | 4 | `combo:rules:range_ends_once`<br>`combo:rules:range_start_once`<br>`combo:order:{range,closed_range}:*` |
 | `for`・`break`・`continue` | `start >= end` または `start > end` の場合は 0 回実行する | できる | 2 | tests/lang/control_flow.test.bt `control_flow: for loop slice range text` |
 | `for`・`break`・`continue` | レンジ走査では変数は 1 個のみ…`*` は指定できない | できない | 2 | checker.test.bt `for_range_two_vars`<br>checker.test.bt `for_range_ptr_bind_err` |
 | `for`・`break`・`continue` | `for x in xs` または…`for i, x in xs`（`_` を指定可） | できる | 3 | `combo:rules:for_index_blank`<br>tests/lang/control_flow.test.bt `control_flow: for loop slice range text` |

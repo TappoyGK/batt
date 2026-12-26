@@ -1,0 +1,218 @@
+use util.stack(T = CheckJob) as check_list
+use util.stack(T = Expr) as cexpr_list
+
+// The state of 'check'
+struct Checker {
+    vars: Var[],
+    is_seen: mut bool[], // by variable: C can see it
+    in_scope: mut VarId[], // those, the first scope_len of it
+    scope_len: i64,
+    used: mut bool[],
+    used_unguarded: mut bool[], // outside the guards of the contracts
+    is_guarded: bool,
+    loop: LoopId, // the innermost one
+    in_switch: bool, // a 'break' in C would leave a 'switch' in that loop
+    problem: text, // "" for none
+}
+
+fn make_checker(vars: Var[]) -> mut Checker* {
+    let n: i64 = vars.len()
+    return new Checker { vars: vars, is_seen: new [false; n], in_scope: new [no_var(); n], scope_len: 0, used: new [false; n], used_unguarded: new [false; n], is_guarded: false, loop: LoopId { index: -1 }, in_switch: false, problem: "" }
+}
+
+fn Checker.#fail(what: text) {
+    if self->problem.is_empty() { self->problem = what }
+}
+
+fn Checker.#declare(id: VarId) {
+    if id.index < 0 || id.index >= self->vars.len() {
+        self->#fail("variable #{id.index} of the C (there are #{self->vars.len()})")
+        return
+    }
+    if self->is_seen[id.index] {
+        self->#fail("'#{self->vars[id.index].name}' is declared twice in the C")
+        return
+    }
+    self->is_seen[id.index] = true
+    self->in_scope[self->scope_len] = id
+    self->scope_len = self->scope_len + 1
+}
+
+fn Checker.#check_expr(x: Expr) {
+    let left: mut cexpr_list.Stack* = new cexpr_list.make()
+    left->#push(x)
+    while true {
+        let e = left->#pop() else { break }
+        match e.node {
+            Node.Var(id) => {
+                if id.index < 0 || id.index >= self->vars.len() {
+                    self->#fail("variable #{id.index} of the C (there are #{self->vars.len()})")
+                    return
+                }
+                if !self->is_seen[id.index] { self->#fail("'#{self->vars[id.index].name}' is used in the C where it is not declared") }
+                self->used[id.index] = true
+                if !self->is_guarded { self->used_unguarded[id.index] = true }
+            }
+            Node.Name(_) | Node.Text(_) | Node.Chars(_) => {}
+            Node.Call(c) => {
+                left->#push(*c.callee)
+                for a in c.args { left->#push(a) }
+            }
+            Node.Prefix(p) => { left->#push(*p.x) }
+            Node.Infix(i) => {
+                left->#push(*i.left)
+                left->#push(*i.right)
+            }
+            Node.Choice(c) => {
+                left->#push(*c.cond)
+                left->#push(*c.yes)
+                left->#push(*c.no)
+            }
+            Node.Member(m) => { left->#push(*m.x) }
+            Node.Elem(i) => {
+                left->#push(*i.x)
+                left->#push(*i.index)
+            }
+            Node.Paren(p) => { left->#push(*p) }
+            Node.StructLit(l) => {
+                for i in l.inits { left->#push(i.value) }
+            }
+            Node.ArrayLit(l) => {
+                for i in l.items { left->#push(i) }
+            }
+        }
+    }
+}
+
+// What is still to be looked at, and what to go back to after that. It is kept in a list
+// and not on the stack of C, since 'else if' can go deep.
+enum CheckJob {
+    Stmt(Stmt),
+    EndScope(i64),
+    EndLoop(Around),
+    EndSwitch(bool), // whether the 'switch' is in another one
+    EndGuard,
+}
+
+struct Around {
+    loop: LoopId,
+    in_switch: bool,
+}
+
+fn Checker.add_block(#left: mut check_list.Stack*, block: Block) {
+    left->#push(CheckJob.EndScope(self->scope_len))
+    for i in 0..<block.stmts.len() { left->#push(CheckJob.Stmt(block.stmts[block.stmts.len() - 1 - i])) }
+}
+
+fn Checker.#add_loop(#left: mut check_list.Stack*, id: LoopId, body: Block) {
+    left->#push(CheckJob.EndLoop(Around { loop: self->loop, in_switch: self->in_switch }))
+    self->loop = id
+    self->in_switch = false
+    self->add_block(#left, body)
+}
+
+fn Checker.#check_block(block: Block) {
+    let left: mut check_list.Stack* = new check_list.make()
+    self->add_block(#left, block)
+    while true {
+        let next = left->#pop() else { break }
+        match next {
+            CheckJob.Stmt(s) => { self->#check_stmt(#left, s) }
+            CheckJob.EndScope(n) => {
+                for id in self->in_scope[n:self->scope_len] { self->is_seen[id.index] = false }
+                self->scope_len = n
+            }
+            CheckJob.EndLoop(around) => {
+                self->loop = around.loop
+                self->in_switch = around.in_switch
+            }
+            CheckJob.EndSwitch(was_in) => { self->in_switch = was_in }
+            CheckJob.EndGuard => { self->is_guarded = false }
+        }
+    }
+}
+
+fn Checker.#check_stmt(#left: mut check_list.Stack*, s: Stmt) {
+    match s.node {
+        StmtNode.Decl(d) => {
+            // The value comes first: in C the variable is in scope there without one.
+            if let OptExpr.Some(x) = d.value { self->#check_expr(x) }
+            self->#declare(d.id)
+        }
+        StmtNode.Assign(a) => {
+            self->#check_expr(a.place)
+            self->#check_expr(a.value)
+        }
+        StmtNode.Run(x) => { self->#check_expr(x) }
+        StmtNode.If(i) => {
+            self->#check_expr(i.cond)
+            match i.other {
+                Else.None => {}
+                Else.If(st) => {
+                    if !is_if(*st) { self->#fail("an 'else if' without an 'if' in the C") }
+                    left->#push(CheckJob.Stmt(*st))
+                }
+                Else.Block(block) => { self->add_block(#left, block) }
+            }
+            self->add_block(#left, i.then)
+        }
+        StmtNode.Switch(w) => {
+            self->#check_expr(w.x)
+            left->#push(CheckJob.EndSwitch(self->in_switch))
+            self->in_switch = true
+            for c in w.cases { self->add_block(#left, c.body) }
+        }
+        StmtNode.While(w) => {
+            self->#check_expr(w.cond)
+            self->#add_loop(#left, w.id, w.body)
+        }
+        StmtNode.For(f) => {
+            self->#check_expr(f.start)
+            left->#push(CheckJob.EndScope(self->scope_len))
+            self->#declare(f.counter)
+            self->#check_expr(f.cond)
+            for x in f.steps { self->#check_expr(x) }
+            self->#add_loop(#left, f.id, f.body)
+        }
+        StmtNode.Block(block) => { self->add_block(#left, block) }
+        StmtNode.Break(id) => {
+            if self->in_switch || id.index != self->loop.index || id.index < 0 { self->#fail("a 'break' in the C does not leave loop #{id.index}") }
+        }
+        StmtNode.EndCase => {
+            if !self->in_switch { self->#fail("the end of a 'case' in the C is in no 'switch'") }
+        }
+        StmtNode.Continue(id) => {
+            if id.index != self->loop.index || id.index < 0 { self->#fail("a 'continue' in the C is not for loop #{id.index}") }
+        }
+        StmtNode.Return(v) => {
+            if let Return.Value(x) = v { self->#check_expr(x) }
+        }
+        StmtNode.Contract(c) => { self->#check_expr(c.cond) }
+        StmtNode.Guarded(block) => {
+            // What it declares is in the scope that is around it.
+            if !self->is_guarded { left->#push(CheckJob.EndGuard) }
+            self->is_guarded = true
+            for i in 0..<block.stmts.len() { left->#push(CheckJob.Stmt(block.stmts[block.stmts.len() - 1 - i])) }
+        }
+    }
+}
+
+fn is_if(s: Stmt) -> bool {
+    if let StmtNode.If(_) = s.node { return true }
+    return false
+}
+
+// Whether one of the statements uses the variable
+impl arena fn uses_var(stmts: Stmt[], id: VarId) -> bool {
+    let ck: mut Checker* = make_checker(new [Var { name: "", ctype: "" }; id.index + 1])
+    ck->#check_block(Block { stmts: stmts })
+    return ck->used[id.index]
+}
+
+impl arena fn check(f: Fun) -> CheckResult {
+    let ck: mut Checker* = make_checker(f.vars)
+    for id in f.params { ck->#declare(id) }
+    ck->#check_block(f.block)
+    if !ck->problem.is_empty() { return CheckResult.Err(ck->problem) }
+    return CheckResult.Ok(Uses { all: ck->used, unguarded: ck->used_unguarded })
+}

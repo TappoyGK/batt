@@ -1,3 +1,4 @@
+use cir
 use batt_lang.ast
 use batt_lang.checker
 use util.diag
@@ -6,6 +7,7 @@ use util.chunk_chain(T = i64) as i64_list
 use util.chunk_chain(T = checker.TypeId) as type_list
 use util.chunk_chain(T = checker.FuncId) as func_list
 use util.chunk_chain(T = text) as text_list
+use util.chunk_chain(T = cir.Stmt) as cstmt_list
 
 fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
     return new Emitter {
@@ -18,18 +20,11 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         frame: no_frame(),
         header_name: "",
         has_chain_code: false,
-        chain_code: eexpr("", checker.Type.Void),
-        chain_place: EmittedPlace { ptr_code: "", typ: checker.Type.Void, is_mut: false },
-        vars: new [; 64],
-        var_cnt: 0,
-        scope_level: 0,
-        contract_params: new [],
-        contract_names: new [],
+        chain_code: eexpr(cir.named(""), checker.Type.Void),
+        chain_place: EmittedPlace { ptr: cir.named(""), typ: checker.Type.Void, is_mut: false },
         in_condition: false,
-        reads_hidden: false,
-        declared: "",
         body: no_body(),
-        match_seq: 0,
+        fun: no_func_state(),
         new_helpers: new [; 32],
         keep_helpers: new [; 32],
         keep_roots: new [; 8],
@@ -45,96 +40,28 @@ fn new_emitter(prog: checker.CheckedProgram, emit_lines: bool) -> mut Emitter* {
         early_fnvals: new func_list.make(),
         wrapper_fid: checker.no_func(),
         early_wrappers: new func_list.make(),
-        cur_indent: "    ",
-        pre_stmts: sb.make(),
-        in_no_contracts_guard: false,
-        cur_pos: no_pos(),
     }
-}
-
-fn is_c_ident_char(ch: u8) -> bool {
-    let v: i64 = ch.to_i64()
-    return (v >= 65 && v <= 90) || (v >= 97 && v <= 122) || (v >= 48 && v <= 57) || ch == '_'
-}
-
-fn uses_c_ident(code: text, ident: text) -> bool {
-    let n: i64 = code.len()
-    let m: i64 = ident.len()
-    if m == 0 || n < m {
-        return false
-    }
-    let mut in_str: bool = false
-    let mut in_chr: bool = false
-    let mut esc: bool = false
-    for i in 0..<n {
-        let ch: u8 = code.byte(i)
-        if in_str {
-            if esc {
-                esc = false
-            } else if ch == '\\' {
-                esc = true
-            } else if ch == '"' {
-                in_str = false
-            }
-            continue
-        }
-        if in_chr {
-            if esc {
-                esc = false
-            } else if ch == '\\' {
-                esc = true
-            } else if ch == '\'' {
-                in_chr = false
-            }
-            continue
-        }
-        if ch == '"' {
-            in_str = true
-            continue
-        }
-        if ch == '\'' {
-            in_chr = true
-            continue
-        }
-        if i <= n - m && ch == ident.byte(0) {
-            let mut ok: bool = true
-            for k in 1..<m {
-                if code.byte(i + k) != ident.byte(k) {
-                    ok = false
-                    break
-                }
-            }
-            if ok {
-                let before_ok: bool = i == 0 || !is_c_ident_char(code.byte(i - 1))
-                let after_ok: bool = i + m == n || !is_c_ident_char(code.byte(i + m))
-                if before_ok && after_ok {
-                    return true
-                }
-            }
-        }
-    }
-    return false
 }
 
 fn Emitter.#emit_func_wrapper(#b: mut sb.StrBuf*, fi_idx: checker.FuncId) {
     let fi: checker.FuncInfo = *self->prog.funcs.at(fi_idx)
     self->frame = func_frame(self->prog, fi)
-    self->match_seq = 0
-    self->pre_stmts = sb.make()
     self->#set_func_context(fi)
-    self->#setup_param_scope(fi.decl.sig, fi.sig)
+    self->#start_fun(fi.decl.sig, fi.sig, self->self_ctype(fi))
     let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false, new [])
     let arg_names: text = format_arg_names(fi.decl.sig, func_leading_args(fi), new [])
     let ret_ct: text = c_resolved_return_type(self->prog.types, fi.sig)
     self->#need_paths(fi.decl.pos)
     if self->has_err { return }
-    let checks: mut sb.StrBuf* = sb.make()
+    let checks: mut cstmt_list.ChunkChain* = new cstmt_list.make()
     self->wrapper_fid = fi_idx
-    self->#emit_steps(#checks, fi.decl.pos, fi.paths->call, StepPlace.Caller, "    ")
+    self->#emit_steps(#checks, fi.paths->call, true)
     self->wrapper_fid = checker.no_func()
+    let w: WrittenFun = self->#finish_fun(fi.decl.sig, fi.decl.pos, checks)
+    if self->has_err { return }
     // With the names that the checks use for the parameters
-    let checked_fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false, self->contract_names)
-    let checked_args: text = format_arg_names(fi.decl.sig, func_leading_args(fi), self->contract_names)
+    let checked_fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param(self->prog.types, fi), false, w.names)
+    let checked_args: text = format_arg_names(fi.decl.sig, func_leading_args(fi), w.names)
     b->#push_line("""
         #ifdef BATT_NO_CONTRACTS
         static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{fp.params_str}, const char *, int) {
@@ -149,7 +76,8 @@ fn Emitter.#emit_func_wrapper(#b: mut sb.StrBuf*, fi_idx: checker.FuncId) {
         #else
         static inline #{ret_ct} _batt_call_fn_#{fi.cname}(#{checked_fp.params_str}, const char *_batt_file, int _batt_line) {
         """)
-    b->#push_text(checks->to_text())
+    b->#push_text(w.body)
+    if !w.body.is_empty() { push_synthetic_line(#b, self->emit_lines, "<batt generated>") }
     if !fi.sig.has_return {
         b->#push_line("    #{fi.cname}(#{checked_args});")
     } else {
@@ -179,83 +107,39 @@ fn Emitter.emit_early_decls(#b: mut sb.StrBuf*) {
     }
 }
 
-fn strip_contract_lines(code: text) -> text {
-    let out: mut sb.StrBuf* = sb.with_cap(code.len())
-    let n: i64 = code.len()
-    let mut start: i64 = 0
-    let mut nc_depth: i64 = 0
-    while start < n {
-        let mut end: i64 = n
-        if let off = code[start:].index_byte('\n') {
-            end = start + off
-        }
-        let line: text = code[start:end]
-        if nc_depth > 0 {
-            if line.starts_with("#if") {
-                nc_depth = nc_depth + 1
-            } else if line.eq("#endif") {
-                nc_depth = nc_depth - 1
-            }
-        } else if line.eq("#ifndef BATT_NO_CONTRACTS") {
-            nc_depth = 1
-        } else if !uses_c_ident(line, "_BATT_CONTRACT") && !uses_c_ident(line, "_BATT_CONTRACT_AT") {
-            out->#push_line(line)
-        }
-        start = end + 1
-    }
-    return out->to_text()
-}
-
 fn Emitter.#emit_func_def(#b: mut sb.StrBuf*, fi_idx: checker.FuncId, is_extern: bool) {
     let fi: checker.FuncInfo = *self->prog.funcs.at(fi_idx)
     self->frame = func_frame(self->prog, fi)
-    self->match_seq = 0
-    self->pre_stmts = sb.make()
     self->#set_func_context(fi)
-    self->#setup_param_scope(fi.decl.sig, fi.sig)
-
+    self->#start_fun(fi.decl.sig, fi.sig, self->self_ctype(fi))
     self->#need_paths(fi.decl.pos)
     if self->has_err { return }
-    let body_b: mut sb.StrBuf* = sb.with_cap(512)
-    self->#emit_steps(#body_b, fi.decl.pos, fi.paths->enter, StepPlace.Body, "    ")
+    let out: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    self->fun.pos = fi.decl.pos
+    self->#emit_steps(#out, fi.paths->enter, false)
     let checker.FuncBody.Typed(body) = *self->prog.body(fi_idx) else {
         self->#fail_ir(fi.decl.pos, "no body for '#{fi.name}'")
         return
     }
     self->#start_body(body, fi.decl.pos)
     if self->has_err { return }
-    self->#emit_stmts(#body_b, body.root, "    ")
-    self->#emit_body_end(#body_b, fi.decl.pos, "    ")
-    let head_b: mut sb.StrBuf* = sb.make()
-    self->emit_hidden_params(#head_b, "    ")
-    let body_str: text = "#{head_b->to_text()}#{body_b->to_text()}"
+    self->#emit_body(#out, fi.decl.pos)
+    if self->has_err { return }
+    let w: WrittenFun = self->#finish_fun(fi.decl.sig, fi.decl.pos, out)
+    if self->has_err { return }
 
-    let use_arena: bool = uses_c_ident(body_str, "arena")
-    let use_self: bool = !fi.recv_type_id.is_none() && uses_c_ident(body_str, "self")
-    let fp: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param_used(self->prog.types, fi, use_arena, use_self), true, self->contract_names)
-    let body_nc: text = strip_contract_lines(body_str)
-    let use_arena_nc: bool = uses_c_ident(body_nc, "arena")
-    let use_self_nc: bool = !fi.recv_type_id.is_none() && uses_c_ident(body_nc, "self")
-    push_line_directive(#b, self->emit_lines, fi.decl.pos.file, fi.decl.pos.line)
+    cir.push_line_directive(#b, self->emit_lines, fi.decl.pos.file, fi.decl.pos.line)
     let mut storage: text = ""
-    if !is_extern {
-        storage = "static "
-    }
-    let ret_c: text = c_resolved_return_type(self->prog.types, fi.sig)
-    if use_arena != use_arena_nc || use_self != use_self_nc || self->names_unused_param() {
-        let fp_nc: FormattedParams = format_resolved_params(self->prog.types, fi.decl.sig, fi.sig, func_leading_param_used(self->prog.types, fi, use_arena_nc, use_self_nc), true, new [])
-        b->#push_line("""
-            #ifdef BATT_NO_CONTRACTS
-            #{storage}#{ret_c} #{fi.cname}(#{fp_nc.params_str}) {
-            #else
-            #{storage}#{ret_c} #{fi.cname}(#{fp.params_str}) {
-            #endif
-            """)
-    } else {
-        b->#push_line("#{storage}#{ret_c} #{fi.cname}(#{fp.params_str}) {")
-    }
-    b->#push_text(body_str)
-    b->#push_line("}")
+    if !is_extern { storage = "static " }
+    let lead: text = func_leading_param_used(self->prog.types, fi, w.uses_arena, w.uses_self)
+    let lead_nc: text = func_leading_param_used(self->prog.types, fi, w.uses_arena_unguarded, w.uses_self_unguarded)
+    self->push_fun(#b, "#{storage}#{c_resolved_return_type(self->prog.types, fi.sig)} #{fi.cname}", fi.decl.sig, fi.sig, w, lead, lead_nc)
+}
+
+// The type in C of 'self' in a method, "" in another function
+fn Emitter.self_ctype(fi: checker.FuncInfo) -> text {
+    if fi.recv_type_id.is_none() { return "" }
+    return c_resolved_type(self->prog.types, checker.ptr_type(fi.recv_type_id, fi.recv_mutate))
 }
 
 fn contains_type(ids: checker.TypeId[], target: checker.TypeId) -> bool {
@@ -327,6 +211,75 @@ fn Includes.#add_all(#b: mut sb.StrBuf*, ids: checker.ModuleId[]) {
     for id in ids { self->#add(#b, id) }
 }
 
+// The function that checks the contracts of an operation of a platform and calls it
+fn Emitter.#emit_op_wrapper(#b: mut sb.StrBuf*, nt: checker.NamedType, op: checker.OpInfo) {
+    self->cur_mod_idx = checker.no_module()
+    let mut self_ct: text = "const #{nt.cname} *"
+    if op.mutate { self_ct = "#{nt.cname} *" }
+    self->#start_fun(op.decl.sig, op.sig, self_ct)
+    let recv: text = "batt_arena *arena, #{self_ct}self"
+    let ret_ct: text = c_resolved_return_type(self->prog.types, op.sig)
+    let out: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    self->#emit_steps(#out, op.paths->call, true)
+    let args: mut cir.Expr[] = new [; self->fun.params.len() + 2]
+    args.#push(self->arena_x())
+    args.#push(cir.fixed_var(self->fun.receiver))
+    for id in self->fun.params { args.#push(cir.fixed_var(id)) }
+    let call: cir.Expr = cir.program_call(cir.named("#{nt.cname}_#{op.name}"), args, false, true)
+    self->fun.pos = no_pos()
+    if !op.sig.has_return {
+        out->#push(self->stmt(cir.StmtNode.Run(call)))
+        self->#emit_steps(#out, op.paths->end, true)
+    } else if op.sig.can_be_none {
+        self->#emit_checked_opt(#out, op, ret_ct, call)
+    } else {
+        let v: cir.VarId = self->#new_cvar("_batt_result", ret_ct)
+        out->#push(self->decl(v, call))
+        self->fun.returned = v
+        self->#emit_steps(#out, op.paths->value, true)
+        self->push_return(#out, cir.fixed_var(v))
+    }
+    let w: WrittenFun = self->#finish_fun(op.decl.sig, op.decl.pos, out)
+    if self->has_err { return }
+
+    let name: text = "_batt_call_#{nt.slice_key}_#{op.name}"
+    let mut ret: text = "return "
+    if !op.sig.has_return { ret = "" }
+    b->#push_line("""
+        #ifdef BATT_NO_CONTRACTS
+        static inline #{ret_ct} #{name}(#{format_resolved_params(self->prog.types, op.decl.sig, op.sig, recv, false, new []).params_str}, const char *, int) {
+            #{ret}#{nt.cname}_#{op.name}(#{format_arg_names(op.decl.sig, "arena, self", new [])});
+        }
+        #else
+        static inline #{ret_ct} #{name}(#{format_resolved_params(self->prog.types, op.decl.sig, op.sig, recv, true, w.names).params_str}, const char *_batt_file, int _batt_line) {
+        """)
+    b->#push_text(w.body)
+    b->#push_line("""
+        }
+        #endif
+
+        """)
+}
+
+// Returns what the call gives, after the checks of it when it is a value.
+fn Emitter.#emit_checked_opt(#out: mut cstmt_list.ChunkChain*, op: checker.OpInfo, opt_ct: text, call: cir.Expr) {
+    let checks: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    let returned: cir.VarId = self->#new_cvar("_batt_result", c_resolved_type(self->prog.types, op.sig.return_type))
+    self->fun.returned = returned
+    self->#emit_steps(#checks, op.paths->value, true)
+    if checks->len() == 0 {
+        self->push_return(#out, call)
+        return
+    }
+    let v: cir.VarId = self->#new_cvar("_batt_opt", opt_ct)
+    out->#push(self->decl(v, call))
+    let then: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    if cir.uses_var(checks->to_slice(), returned) { then->#push(self->decl(returned, cir.member(cir.fixed_var(v), false, "value"))) }
+    move_stmts(checks, #then)
+    out->#push(self->if_stmt(cir.member(cir.fixed_var(v), false, "ok"), cir.Block { stmts: then->to_slice() }))
+    self->push_return(#out, cir.fixed_var(v))
+}
+
 impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> EmitResult {
     let b: mut sb.StrBuf* = sb.with_cap(8192)
     let em: mut Emitter* = new_emitter(prog, emit_lines)
@@ -357,67 +310,8 @@ impl fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, em
                 if em->has_err { return EmitResult.Err(em->err) }
             }
             if op_needs_wrapper(op) {
-                em->cur_mod_idx = checker.no_module()
-                em->match_seq = 0
-                em->pre_stmts = sb.make()
-                em->#setup_param_scope(op.decl.sig, op.sig)
-                let mut recv: text = "batt_arena *arena, const #{nt.cname} *self"
-                if op.mutate {
-                    recv = "batt_arena *arena, #{nt.cname} *self"
-                }
-                let fp: FormattedParams = format_resolved_params(prog.types, op.decl.sig, op.sig, recv, false, new [])
-                let arg_names: text = format_arg_names(op.decl.sig, "arena, self", new [])
-                let ret_ct: text = c_resolved_return_type(prog.types, op.sig)
-                let checks: mut sb.StrBuf* = sb.make()
-                em->#emit_steps(#checks, op.decl.pos, op.paths->call, StepPlace.Caller, "    ")
-                // With the names that the checks use for the parameters
-                let checked_fp: FormattedParams = format_resolved_params(prog.types, op.decl.sig, op.sig, recv, false, em->contract_names)
-                let checked_args: text = format_arg_names(op.decl.sig, "arena, self", em->contract_names)
-
-                body_buf->#push_line("""
-                    #ifdef BATT_NO_CONTRACTS
-                    static inline #{ret_ct} _batt_call_#{nt.slice_key}_#{op.name}(#{fp.params_str}, const char *, int) {
-                    """)
-                if !op.sig.has_return {
-                    body_buf->#push_line("    #{nt.cname}_#{op.name}(#{arg_names});")
-                } else {
-                    body_buf->#push_line("    return #{nt.cname}_#{op.name}(#{arg_names});")
-                }
-                body_buf->#push_line("""
-                    }
-                    #else
-                    static inline #{ret_ct} _batt_call_#{nt.slice_key}_#{op.name}(#{checked_fp.params_str}, const char *_batt_file, int _batt_line) {
-                    """)
-                body_buf->#push_text(checks->to_text())
-                if !op.sig.has_return {
-                    body_buf->#push_line("    #{nt.cname}_#{op.name}(#{checked_args});")
-                    em->#emit_steps(#body_buf, op.decl.pos, op.paths->end, StepPlace.Caller, "    ")
-                } else if op.sig.can_be_none {
-                    let ens_b: mut sb.StrBuf* = sb.make()
-                    em->#emit_steps(#ens_b, op.decl.pos, op.paths->value, StepPlace.Caller, "        ")
-                    let ens_str: text = ens_b->to_text()
-                    if ens_str.is_empty() {
-                        body_buf->#push_line("    return #{nt.cname}_#{op.name}(#{checked_args});")
-                    } else {
-                        body_buf->#push_line("    #{fmt_param_decl(ret_ct, "_batt_opt")} = #{nt.cname}_#{op.name}(#{checked_args});")
-                        body_buf->#push_line("    if (_batt_opt.ok) {")
-                        if uses_c_ident(ens_str, "_batt_result") {
-                            body_buf->#push_line("        #{fmt_param_decl(c_resolved_type(prog.types, op.sig.return_type), "_batt_result")} = _batt_opt.value;")
-                        }
-                        body_buf->#push_text(ens_str)
-                        body_buf->#push_line("    }")
-                        body_buf->#push_line("    return _batt_opt;")
-                    }
-                } else {
-                    body_buf->#push_line("    #{fmt_param_decl(ret_ct, "_batt_result")} = #{nt.cname}_#{op.name}(#{checked_args});")
-                    em->#emit_steps(#body_buf, op.decl.pos, op.paths->value, StepPlace.Caller, "    ")
-                    body_buf->#push_line("    return _batt_result;")
-                }
-                body_buf->#push_line("""
-                    }
-                    #endif
-
-                    """)
+                em->#emit_op_wrapper(#body_buf, nt, op)
+                if em->has_err { return EmitResult.Err(em->err) }
             }
         }
     }
