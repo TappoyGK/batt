@@ -582,7 +582,7 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#fails("bytes_to_text_with_argument", "", "let b: u8[] = new [65]\n    return b.to_text(1)", "u8[].to_text() takes no arguments")
     t->#fails("inspect_with_argument", "", "return 1.inspect(1)", "'.inspect()' takes no arguments")
     t->#fails("slice_inspect_with_argument", "", "let xs: mut i64[] = new [; 3]\n    return xs.inspect(1)", "'.inspect()' takes no arguments")
-    t->#fails("index_i64", "", "let x: i64 = 1\n    let y: i64 = x[0]\n    return \"\"", "indexing requires a slice type")
+    t->#fails("index_i64", "", "let x: i64 = 1\n    let y: i64 = x[0]\n    return \"\"", "cannot index non-slice type")
     t->#fails("part_of_i64", "", "let x: i64 = 1\n    let y = x[0:1]\n    return \"\"", "slicing requires a slice or text type")
     t->#runs("slice_part_contents", "", "let x: i64[] = new [1, 2, 3]\n    return \"\#{x[1:2].inspect()} \#{x[:2].inspect()} \#{x[1:].inspect()} \#{x[:].inspect()}\"", "[2] [1, 2] [2, 3] [1, 2, 3]")
     t->#runs("text_part_contents", "", "let x: text = \"abc\"\n    return \"\#{x[1:2]} \#{x[:2]} \#{x[1:]} \#{x[:]}\"", "b ab bc abc")

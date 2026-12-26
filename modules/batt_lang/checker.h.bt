@@ -143,7 +143,16 @@ struct IrExpr {
     pos: diag.Pos,
     typ: Type,
     is_opt: bool, // the value may be 'none'
+    place: Place,
     node: IrNode,
+}
+
+// Where the value of an expression is. A field is where the value that it is in is.
+enum Place {
+    Arena = 0, // behind a pointer or in a slice: a pointer can point to it
+    Viewed = 1, // in a parameter without '#' that holds mutable references: read there, and never copied
+    Variable = 2, // in any other variable of the function
+    Temporary = 3, // nowhere yet: the expression makes it
 }
 
 enum IrNode {

@@ -124,6 +124,12 @@ typedef enum batt_m_batt_lang__checker_TypeAssume : int32_t {
     batt_m_batt_lang__checker_TypeAssume_UnmutRef = 3,
     batt_m_batt_lang__checker_TypeAssume_MutRef = 4,
 } batt_m_batt_lang__checker_TypeAssume;
+typedef enum batt_m_batt_lang__checker_Place : int32_t {
+    batt_m_batt_lang__checker_Place_Arena = 0,
+    batt_m_batt_lang__checker_Place_Viewed = 1,
+    batt_m_batt_lang__checker_Place_Variable = 2,
+    batt_m_batt_lang__checker_Place_Temporary = 3,
+} batt_m_batt_lang__checker_Place;
 typedef struct batt_m_batt_lang__checker_IrNode batt_m_batt_lang__checker_IrNode;
 typedef struct batt_m_batt_lang__checker_IrToText batt_m_batt_lang__checker_IrToText;
 typedef struct batt_m_batt_lang__checker_IrBound batt_m_batt_lang__checker_IrBound;
@@ -247,6 +253,7 @@ BATT_DECLARE_SLICE(m_batt_lang__checker_Type, batt_m_batt_lang__checker_Type)
 BATT_DECLARE_SLICE(m_batt_lang__checker_Expected, batt_m_batt_lang__checker_Expected)
 BATT_DECLARE_SLICE(m_batt_lang__checker_IrCheck, batt_m_batt_lang__checker_IrCheck)
 BATT_DECLARE_SLICE(m_batt_lang__checker_TypeAssume, batt_m_batt_lang__checker_TypeAssume)
+BATT_DECLARE_SLICE(m_batt_lang__checker_Place, batt_m_batt_lang__checker_Place)
 BATT_DECLARE_SLICE(m_batt_lang__checker_IrNode, batt_m_batt_lang__checker_IrNode)
 BATT_DECLARE_SLICE(m_batt_lang__checker_IrToText, batt_m_batt_lang__checker_IrToText)
 BATT_DECLARE_SLICE(m_batt_lang__checker_IrBound, batt_m_batt_lang__checker_IrBound)
@@ -1040,6 +1047,7 @@ struct batt_m_batt_lang__checker_IrExpr {
     batt_m_util__diag_Pos pos;
     batt_m_batt_lang__checker_Type typ;
     bool is_opt;
+    batt_m_batt_lang__checker_Place place;
     batt_m_batt_lang__checker_IrNode node;
 };
 struct batt_m_batt_lang__checker_IrIfLet {
@@ -1193,6 +1201,7 @@ BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_Type, batt_m_batt_lang__checker_Type)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_Expected, batt_m_batt_lang__checker_Expected)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrCheck, batt_m_batt_lang__checker_IrCheck)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_TypeAssume, batt_m_batt_lang__checker_TypeAssume)
+BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_Place, batt_m_batt_lang__checker_Place)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrNode, batt_m_batt_lang__checker_IrNode)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrToText, batt_m_batt_lang__checker_IrToText)
 BATT_DEFINE_SLICE_OPS(m_batt_lang__checker_IrBound, batt_m_batt_lang__checker_IrBound)

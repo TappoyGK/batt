@@ -7,7 +7,7 @@
 - `checker.test.bt`・`parser.test.bt`・`loader.test.bt` は `modules/batt_lang/` 配下にある。
 - `(#番号)` は、未修正の失敗ケースがあり該当イシューで修正予定であることを示す。
 
-全 384 行のうち「なし」は 2 行である。
+全 385 行のうち「なし」は 2 行である。
 
 | 節 | 文 | 種類 | 数 | テスト |
 | --- | --- | --- | --- | --- |
@@ -218,6 +218,7 @@
 | エフェクト操作・メソッドの宣言 | メソッド本体および契約内では、レシーバを `self` で参照する | できる・できない | 3 | `combo:rules:self_outside`<br>`combo:rules:interpolate_ptr_values`<br>`combo:rules:self_in_contract`<br>`combo:rules:self_assigned_outside` |
 | エフェクト操作・メソッドの宣言 | 非更新メソッドでは `T*`、更新メソッドでは `mut T*` | できる・できない | 2 | checker.test.bt `unused_hash_self_write`<br>`combo:rules:write_in_plain_method` |
 | エフェクト操作・メソッドの宣言 | 宣言と呼び出しで `#` の有無は一致しなければならない | できない | 2 | `combo:rules:update_without_hash`<br>`combo:rules:hash_on_plain_method` |
+| エフェクト操作・メソッドの宣言 | レシーバの中を指すポインタを…残す可能性のあるメソッドは、アリーナ上にない値をレシーバにして呼び出せない | できる・できない | 2 | `combo:places:method_*:*`<br>`combo:places:methods_in_a_circle`<br>`combo:places:in_*` |
 | 式 | 単項演算子は最も優先順位が高く、二項演算子は…左結合 | できる | 8 | `combo:rules:precedence`<br>`combo:rules:precedence_of_or` |
 | 式 | 演算子の表の「対象型」 | できる・できない | 15 | `combo:operators:*`<br>`combo:rules:unit_enum_equality_forms`<br>`combo:rules:payload_enum_equality`<br>`combo:rules:mixed_operands_{add,eq,lt}` |
 | 式 | 式の各部分は、書いた順に左から 1 回ずつ評価する（実引数・演算子・`new`・構造体リテラル・文字列テンプレート・添字・部分スライス） | できる | 26 | `combo:order:*:*` |

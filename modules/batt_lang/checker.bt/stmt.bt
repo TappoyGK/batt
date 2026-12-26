@@ -143,7 +143,7 @@ fn Checker.#check_func_body(fid: FuncId)
                 typ: fi.sig.effect_params[i],
                 is_mut: false,
                 is_param: true,
-                ro_view: false,
+                place: Place.Variable,
                 decl_depth: 0,
                 val_depth: 0,
                 write_depth: 0,
@@ -160,7 +160,7 @@ fn Checker.#check_func_body(fid: FuncId)
                 typ: fi.sig.pure_params[j],
                 is_mut: false,
                 is_param: true,
-                ro_view: self->param_ro_view(fi.sig, j),
+                place: self->param_place(fi.sig, j),
                 decl_depth: 0,
                 val_depth: 0,
                 write_depth: 0,
@@ -305,7 +305,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                 typ: target.typ,
                 is_mut: false,
                 is_param: false,
-                ro_view: false,
+                place: Place.Variable,
                 decl_depth: self->arena_depth,
                 val_depth: bd,
                 write_depth: wd,
@@ -337,8 +337,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
         self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { x: target.ir, pattern: IrPattern.Some(IrSome { local: local, typ: target.typ, check: IrCheck.None }), then: then, other: other }))
         return
     }
-    let target_is_place: bool = self->is_place_expr(s.value)
-    let target: ExprRes = self->#check_expr_or_arena_place(s.value, target_is_place)
+    let target: ExprRes = self->#look(s.value, Expected.Any, false)
     if self->has_err { return }
     if !target.typ.is_value() {
         self->#fail(ast.expr_pos(*s.value), "if let target must be an enum type")
@@ -402,7 +401,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
             let mut bd: i64 = 0
             let mut wd: i64 = 0
             if pat.bind_is_ptr {
-                if !is_arena_place(s.value) {
+                if target.place != Place.Arena {
                     self->#pop_scope()
                     self->#fail(pat.pos, "cannot bind pointer pattern '*' to non-arena value")
                     return
@@ -416,7 +415,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                 bd = target.depth
                 wd = target.write_depth
             } else {
-                if target_is_place && !target.is_mut {
+                if target.is_read_only_place() {
                     bt = self->#read_only_view(pat.pos, bt)
                     if self->has_err {
                         self->#pop_scope()
@@ -434,7 +433,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                 typ: bt,
                 is_mut: false,
                 is_param: false,
-                ro_view: false,
+                place: Place.Variable,
                 decl_depth: self->arena_depth,
                 val_depth: bd,
                 write_depth: wd,
@@ -492,7 +491,7 @@ fn Checker.#lvalue_field(sel: ast.SelectorExpr, base: ExprRes) -> ExprRes {
         self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
         return empty_expr_res()
     }
-    return self->#noted(sel.pos, expr_res(nt.fields[fidx].typ, true, base.write_depth), IrNode.Field(IrField { x: base.ir, arrow: false, field: fidx }))
+    return self->#noted(sel.pos, expr_res(nt.fields[fidx].typ, true, base.write_depth).at(base.place), IrNode.Field(IrField { x: base.ir, arrow: false, field: fidx }))
 }
 
 fn Checker.#check_lvalue_expr(e: ast.Expr*) -> ExprRes {
@@ -534,7 +533,7 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
                 self->#fail(id.pos, "cannot assign to immutable variable '#{id.name}'")
                 return empty_expr_res()
             }
-            let mut r: ExprRes = expr_res(v.typ, true, v.decl_depth)
+            let mut r: ExprRes = expr_res(v.typ, true, v.decl_depth).at(v.place)
             r.ir = self->#add_ir_var(id.pos, vi)
             return r
         }
@@ -568,7 +567,7 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
                     self->#fail(sel.pos, "struct '#{nt.name}' has no field '#{sel.name}'")
                     return empty_expr_res()
                 }
-                return self->#noted(sel.pos, expr_res(nt.fields[fidx].typ, true, xr.write_depth), IrNode.Field(IrField { x: xr.ir, arrow: true, field: fidx }))
+                return self->#noted(sel.pos, expr_res(nt.fields[fidx].typ, true, xr.write_depth).at(Place.Arena), IrNode.Field(IrField { x: xr.ir, arrow: true, field: fidx }))
             }
             // A plain field, which #check_lvalue_expr takes off
             return empty_expr_res()
@@ -587,7 +586,7 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
                 self->#fail(ast.expr_pos(*ix.index), "slice index must be i64")
                 return empty_expr_res()
             }
-            return self->#noted(ix.pos, expr_res(value_type(xr.typ.id()), true, xr.write_depth), IrNode.Index(IrIndex { x: xr.ir, index: ir.ir }))
+            return self->#noted(ix.pos, expr_res(value_type(xr.typ.id()), true, xr.write_depth).at(Place.Arena), IrNode.Index(IrIndex { x: xr.ir, index: ir.ir }))
         }
         ast.Expr.Deref(de) => {
             let xr: ExprRes = self->#check_expr(de.expr)
@@ -601,7 +600,7 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
                 self->#fail(de.pos, "cannot dereference pointer to opaque type '#{self->types.at(du)->name}' outside module '#{self->types.at(du)->module_name}'")
                 return empty_expr_res()
             }
-            return self->#noted(de.pos, expr_res(value_type(xr.typ.id()), true, xr.write_depth), IrNode.Deref(xr.ir))
+            return self->#noted(de.pos, expr_res(value_type(xr.typ.id()), true, xr.write_depth).at(Place.Arena), IrNode.Deref(xr.ir))
         }
         ast.Expr.Paren(p) => {
             let r: ExprRes = self->#check_lvalue_expr(p.expr)
@@ -685,7 +684,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                 typ: final_t,
                 is_mut: s.opt_is_mut,
                 is_param: false,
-                ro_view: false,
+                place: Place.Variable,
                 decl_depth: self->arena_depth,
                 val_depth: vd,
                 write_depth: wd,
@@ -698,8 +697,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
         self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { x: target.ir, pattern: IrPattern.Some(IrSome { local: local, typ: final_t, check: check_of(self->types, final_t) }), arms: arms, rest: rest }))
         return
     }
-    let target_is_place: bool = self->is_place_expr(s.value)
-    let target: ExprRes = self->#check_expr_or_arena_place(s.value, target_is_place)
+    let target: ExprRes = self->#look(s.value, Expected.Any, false)
     if self->has_err { return }
     if s.propagate { self->#an_propagate(s.value) }
     if !target.typ.is_value() {
@@ -764,7 +762,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
         if vi.has_payload && !pat.bind_name.eq("_") {
             has_bind = true
             if pat.bind_is_ptr {
-                if !is_arena_place(s.value) {
+                if target.place != Place.Arena {
                     self->#fail(pat.pos, "cannot bind pointer pattern '*' to non-arena value")
                     return
                 }
@@ -775,7 +773,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                 bind_typ = ptr_type(vi.payload.id(), target.is_mut)
             } else {
                 bind_typ = vi.payload
-                if target_is_place && !target.is_mut {
+                if target.is_read_only_place() {
                     bind_typ = self->#read_only_view(pat.pos, bind_typ)
                     if self->has_err { return }
                 }
@@ -875,7 +873,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                     let mut bd: i64 = 0
                     let mut wd: i64 = 0
                     if ep0.bind_is_ptr {
-                        if !is_arena_place(s.value) {
+                        if target.place != Place.Arena {
                             self->#pop_scope()
                             self->#fail(ep0.pos, "cannot bind pointer pattern '*' to non-arena value")
                             return
@@ -889,7 +887,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                         bd = target.depth
                         wd = target.write_depth
                     } else {
-                        if target_is_place && !target.is_mut {
+                        if target.is_read_only_place() {
                             bt = self->#read_only_view(ep0.pos, bt)
                             if self->has_err {
                                 self->#pop_scope()
@@ -907,7 +905,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                         typ: bt,
                         is_mut: false,
                         is_param: false,
-                        ro_view: false,
+                        place: Place.Variable,
                         decl_depth: self->arena_depth,
                         val_depth: bd,
                         write_depth: wd,
@@ -982,7 +980,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                     // The implied arm is 'E.V(x) => { return R.V(x) }': x is read from the
                     // target, so from an unmarked place it is read-only.
                     let mut pv: Type = vi.payload
-                    if vi.has_payload && target_is_place && !target.is_mut {
+                    if vi.has_payload && target.is_read_only_place() {
                         if pv.is_ref() {
                             pv = pv.read_only()
                         } else if type_contains_mut_ref(self->types, pv) {
@@ -1037,7 +1035,7 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
             typ: bind_typ,
             is_mut: false,
             is_param: false,
-            ro_view: false,
+            place: Place.Variable,
             decl_depth: self->arena_depth,
             val_depth: bd,
             write_depth: wd,
@@ -1098,7 +1096,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                     typ: final_t,
                     is_mut: s.is_mut,
                     is_param: false,
-                    ro_view: false,
+                    place: Place.Variable,
                     decl_depth: self->arena_depth,
                     val_depth: vd,
                     write_depth: wd,
@@ -1160,8 +1158,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
         ast.Stmt.Match(m*) => {
             let s: ast.MatchStmt = *m
             let arms: mut IrArm[] = new [; s.arms.len()]
-            let target_is_place: bool = self->is_place_expr(s.target)
-            let target: ExprRes = self->#check_expr_or_arena_place(s.target, target_is_place)
+            let target: ExprRes = self->#look(s.target, Expected.Any, false)
             if self->has_err { return }
             if !target.typ.is_value() {
                 self->#fail(ast.expr_pos(*s.target), "match target must be an enum type")
@@ -1273,7 +1270,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                         let mut bd: i64 = 0
                         let mut wd: i64 = 0
                         if pat0.bind_is_ptr {
-                            if !is_arena_place(s.target) {
+                            if target.place != Place.Arena {
                                 self->#pop_scope()
                                 self->#fail(pat0.pos, "cannot bind pointer pattern '*' to non-arena value")
                                 return
@@ -1287,7 +1284,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                             bd = target.depth
                             wd = target.write_depth
                         } else {
-                            if target_is_place && !target.is_mut {
+                            if target.is_read_only_place() {
                                 bt = self->#read_only_view(pat0.pos, bt)
                                 if self->has_err {
                                     self->#pop_scope()
@@ -1305,7 +1302,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                             typ: bt,
                             is_mut: false,
                             is_param: false,
-                            ro_view: false,
+                            place: Place.Variable,
                             decl_depth: self->arena_depth,
                             val_depth: bd,
                             write_depth: wd,
@@ -1537,7 +1534,7 @@ fn Checker.#check_loop_once(stmt: ast.Stmt*) {
                         typ: i64_t,
                         is_mut: false,
                         is_param: false,
-                        ro_view: false,
+                        place: Place.Variable,
                         decl_depth: self->arena_depth,
                         val_depth: 0,
                         write_depth: 0,
@@ -1552,7 +1549,7 @@ fn Checker.#check_loop_once(stmt: ast.Stmt*) {
                         typ: val_t_res,
                         is_mut: false,
                         is_param: false,
-                        ro_view: false,
+                        place: Place.Variable,
                         decl_depth: self->arena_depth,
                         val_depth: val_depth,
                         write_depth: val_wdepth,
@@ -1628,7 +1625,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     return Type.Void
                 }
                 let ft: Type = nt.fields[fidx].typ
-                let field: ExprId = self->#add_ir(s.pos, ft, false, IrNode.Field(IrField { x: self->#add_ir(s.pos, pt, false, ptr), arrow: true, field: fidx }))
+                let field: ExprId = self->#add_ir(s.pos, ft, false, Place.Arena, IrNode.Field(IrField { x: self->#add_ir(s.pos, pt, false, Place.Variable, ptr), arrow: true, field: fidx }))
                 match pf.index {
                     ast.OptExpr.Some(idx_expr) => {
                         if !ft.is_slice() || !ft.is_mut() {
@@ -1643,7 +1640,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                             return Type.Void
                         }
                         let elem_t: Type = value_type(ft.id())
-                        let place: ExprId = self->#add_ir(s.pos, elem_t, false, IrNode.Index(IrIndex { x: field, index: idx_r.ir }))
+                        let place: ExprId = self->#add_ir(s.pos, elem_t, false, Place.Arena, IrNode.Index(IrIndex { x: field, index: idx_r.ir }))
                         let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(elem_t))
                         if self->has_err { return Type.Void }
                         if !type_compatible(self->types, val_r.typ, elem_t) {
@@ -1696,7 +1693,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     return Type.Void
                 }
                 let elem_t: Type = value_type(v.typ.id())
-                let place: ExprId = self->#add_ir(s.pos, elem_t, false, IrNode.Index(IrIndex { x: x, index: idx_r.ir }))
+                let place: ExprId = self->#add_ir(s.pos, elem_t, false, Place.Arena, IrNode.Index(IrIndex { x: x, index: idx_r.ir }))
                 let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(elem_t))
                 if self->has_err { return Type.Void }
                 if !type_compatible(self->types, val_r.typ, elem_t) {
@@ -1723,7 +1720,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     return Type.Void
                 }
                 let target_t: Type = value_type(pt_r.typ.id())
-                let place: ExprId = self->#add_ir(s.pos, target_t, false, IrNode.Deref(pt_r.ir))
+                let place: ExprId = self->#add_ir(s.pos, target_t, false, Place.Arena, IrNode.Deref(pt_r.ir))
                 let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(target_t))
                 if self->has_err { return Type.Void }
                 if !type_compatible(self->types, val_r.typ, target_t) {
@@ -1770,7 +1767,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                         return Type.Void
                     }
                     cur_t = self->types.at(u)->fields[fidx].typ
-                    place = self->#add_ir(s.pos, cur_t, false, IrNode.Field(IrField { x: place, arrow: false, field: fidx }))
+                    place = self->#add_ir(s.pos, cur_t, false, v.place, IrNode.Field(IrField { x: place, arrow: false, field: fidx }))
                 }
                 let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(cur_t))
                 if self->has_err { return Type.Void }
@@ -1785,7 +1782,7 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     let mut nwd: i64 = v.write_depth
                     if val_r.write_depth < nwd { nwd = val_r.write_depth }
                     self->vars[vi.index] = VarInfo {
-                        name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param, ro_view: v.ro_view,
+                        name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param, place: v.place,
                         decl_depth: v.decl_depth, val_depth: nvd, write_depth: nwd, scope_level: v.scope_level,
                         av: v.av,
                     }

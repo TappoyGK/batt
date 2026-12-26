@@ -1,0 +1,6 @@
+use cases
+use util.chunk_chain(T = cases.Case) as case_list
+
+// Every way to make a pointer into a value, with every place that the value can be in. One
+// into a value that is not on an arena must not get out of the function.
+fn add(#out: mut case_list.ChunkChain*, repo: cases.Repo)

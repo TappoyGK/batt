@@ -517,7 +517,7 @@ fn Checker.#an_restore(st: AState) {
         if i < n {
             let v: VarInfo = self->vars[i]
             self->vars[i] = VarInfo {
-                name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param, ro_view: v.ro_view,
+                name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param, place: v.place,
                 decl_depth: v.decl_depth, val_depth: v.val_depth, write_depth: v.write_depth,
                 scope_level: v.scope_level, av: st.vars[i].es,
             }
@@ -604,7 +604,7 @@ fn unreachable_state() -> AState {
 fn Checker.#an_set_var(vi: VarId, av: AEntry[]) {
     let v: VarInfo = *self->var_at(vi)
     self->vars[vi.index] = VarInfo {
-        name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param, ro_view: v.ro_view,
+        name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param, place: v.place,
         decl_depth: v.decl_depth, val_depth: v.val_depth, write_depth: v.write_depth,
         scope_level: v.scope_level, av: av,
     }
@@ -1139,7 +1139,7 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
     for i, p in eps {
         if !p.name.eq("_") && i < sig.effect_params.len() {
             self->#declare_var(p.pos, VarInfo {
-                name: p.name, typ: sig.effect_params[i], is_mut: false, is_param: true, ro_view: false,
+                name: p.name, typ: sig.effect_params[i], is_mut: false, is_param: true, place: Place.Variable,
                 decl_depth: 0, val_depth: 0, write_depth: 0, scope_level: 1, av: no_av(),
             })
             self->#add_eff_param(p.name, p.pos)
@@ -1157,7 +1157,7 @@ fn Checker.#an_body(eps: ast.Param[], sig: ResolvedSig, pps: ast.Param[], self_m
                 }
             }
             self->#declare_var(p.pos, VarInfo {
-                name: p.name, typ: t, is_mut: false, is_param: true, ro_view: self->param_ro_view(sig, j),
+                name: p.name, typ: t, is_mut: false, is_param: true, place: self->param_place(sig, j),
                 decl_depth: 0, val_depth: 0, write_depth: 0, scope_level: 1, av: av,
             })
         }

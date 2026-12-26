@@ -9,44 +9,57 @@ struct ExprRes {
     depth: i64,
     write_depth: i64,
     is_opt: bool,
+    place: Place,
     av: AEntry[], // use analysis (flow.bt); empty outside the analysis pass
     ir: ExprId, // no_expr() if it has no form in the IR or is not recorded
 }
 
 fn empty_expr_res() -> ExprRes {
-    return ExprRes { typ: Type.Void, is_mut: false, depth: 0, write_depth: 0, is_opt: false, av: no_av(), ir: no_expr() }
+    return ExprRes { typ: Type.Void, is_mut: false, depth: 0, write_depth: 0, is_opt: false, place: Place.Temporary, av: no_av(), ir: no_expr() }
 }
 
 fn expr_res(typ: Type, is_mut: bool, depth: i64) -> ExprRes {
-    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: depth, is_opt: false, av: no_av(), ir: no_expr() }
+    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: depth, is_opt: false, place: Place.Temporary, av: no_av(), ir: no_expr() }
 }
 
 fn expr_res_wd(typ: Type, is_mut: bool, depth: i64, write_depth: i64) -> ExprRes {
-    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: write_depth, is_opt: false, av: no_av(), ir: no_expr() }
+    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: write_depth, is_opt: false, place: Place.Temporary, av: no_av(), ir: no_expr() }
 }
 
-// Records an expression of the condition or the body being checked.
-fn Checker.#add_ir(pos: diag.Pos, typ: Type, is_opt: bool, node: IrNode) -> ExprId {
-    if !self->rec->on { return no_expr() }
-    self->rec->exprs->#push(IrExpr { pos: pos, typ: typ, is_opt: is_opt, node: node })
-    return ExprId { index: self->rec->exprs->len() - 1 }
-}
-
-// The result r of an expression, recorded as 'node'.
-fn Checker.#noted(pos: diag.Pos, r: ExprRes, node: IrNode) -> ExprRes {
-    if !self->rec->on { return r }
-    let mut out: ExprRes = r
-    out.ir = self->#add_ir(pos, r.typ, r.is_opt, node)
+fn ExprRes.at(place: Place) -> ExprRes {
+    let mut out: ExprRes = *self
+    out.place = place
     return out
 }
 
-// The same for a place. What is read from one that is not mutable is read-only.
-fn Checker.#noted_place(pos: diag.Pos, r: ExprRes, node: IrNode) -> ExprRes {
+// Whether the value is looked at where it is. Taking it from there makes a copy.
+fn ExprRes.is_in_place() -> bool {
+    let mut is_in: bool = false
+    match self->place {
+        Place.Arena | Place.Viewed => { is_in = true }
+        Place.Variable | Place.Temporary => {}
+    }
+    return is_in
+}
+
+// The same, for a value that must not be changed through the copy
+fn ExprRes.is_read_only_place() -> bool { return self->is_in_place() && !self->is_mut }
+
+// Records an expression of the condition or the body being checked.
+fn Checker.#add_ir(pos: diag.Pos, typ: Type, is_opt: bool, place: Place, node: IrNode) -> ExprId {
+    if !self->rec->on { return no_expr() }
+    self->rec->exprs->#push(IrExpr { pos: pos, typ: typ, is_opt: is_opt, place: place, node: node })
+    return ExprId { index: self->rec->exprs->len() - 1 }
+}
+
+// The result r of an expression, recorded as 'node'. What is read from a place that is not
+// mutable is read-only.
+fn Checker.#noted(pos: diag.Pos, r: ExprRes, node: IrNode) -> ExprRes {
     if !self->rec->on { return r }
     let mut out: ExprRes = r
     let mut t: Type = r.typ
-    if !r.is_mut && t.is_ref() { t = t.read_only() }
-    out.ir = self->#add_ir(pos, t, false, node)
+    if r.is_read_only_place() && t.is_ref() { t = t.read_only() }
+    out.ir = self->#add_ir(pos, t, r.is_opt, r.place, node)
     return out
 }
 
@@ -65,42 +78,7 @@ fn Checker.#add_ir_var(pos: diag.Pos, vi: VarId) -> ExprId
     requires vi.index >= 0 && vi.index < self->var_cnt
 {
     if !self->rec->on { return no_expr() }
-    return self->#add_ir(pos, self->var_at(vi)->typ, false, self->rec->var_node(vi, self->var_at(vi)))
-}
-
-// What the fields of expr are read from: 'p->a' of '(p->a).b.c', and 'x' of 'x.b.c'.
-fn place_root(expr: ast.Expr*) -> ast.Expr* {
-    let mut e: ast.Expr* = expr
-    while true {
-        match *e {
-            ast.Expr.Selector(s) => {
-                if s.arrow { return e }
-                e = s.x
-            }
-            ast.Expr.Paren(p) => { e = p.expr }
-            _ => { break }
-        }
-    }
-    return e
-}
-
-// Whether expr is a place on an arena (deref, index, '->' chain), which a pointer can point
-// to after the function has returned.
-fn is_arena_place(expr: ast.Expr*) -> bool {
-    match *place_root(expr) {
-        ast.Expr.Selector(_) | ast.Expr.Deref(_) | ast.Expr.Index(_) => { return true }
-        _ => { return false }
-    }
-}
-
-// Whether expr is a place that is read through instead of copied: one on an arena, or an
-// unmarked parameter holding mutable references. That one is a variable of the function.
-fn Checker.is_place_expr(expr: ast.Expr*) -> bool {
-    if let ast.Expr.Ident(id) = *place_root(expr) {
-        let vi = self->lookup_var(id.name) else { return false }
-        return self->var_at(vi)->ro_view
-    }
-    return is_arena_place(expr)
+    return self->#add_ir(pos, self->var_at(vi)->typ, false, self->var_at(vi)->place, self->rec->var_node(vi, self->var_at(vi)))
 }
 
 fn Checker.in_generic_module() -> bool {
@@ -110,18 +88,13 @@ fn Checker.in_generic_module() -> bool {
     return !self->mod_head(self->cur_mod_idx)->mod_ast.type_binds.is_empty()
 }
 
-fn Checker.#check_expr_or_arena_place(expr: ast.Expr*, is_arena: bool) -> ExprRes {
-    if is_arena {
-        return self->#check_arena_place(expr)
-    }
-    return self->#check_expr(expr)
-}
-
-fn Checker.#check_arena_place(expr: ast.Expr*) -> ExprRes {
+// What expr stands for, without a copy of a value that is in a place: the caller goes on
+// from there, or takes the value with #taken.
+fn Checker.#look(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> ExprRes {
     if self->has_chain_res { return self->#take_chain_res() }
     self->#check_chain(expr)
     if self->has_err { return empty_expr_res() }
-    return self->#check_place_node(expr)
+    return self->#check_expr_node(expr, exp, allow_opt)
 }
 
 // Checks what expr is applied to when that is a long chain, from the innermost part
@@ -131,14 +104,8 @@ fn Checker.#check_chain(expr: ast.Expr*) {
     let mut n: i64 = ast.chain_len(expr)
     if n == 0 { return }
     while n > 0 {
-        let e: ast.Expr* = ast.chain_at(expr, n)
-        if !takes_value(ast.chain_at(expr, n - 1)) && self->is_place_expr(e) {
-            let r: ExprRes = self->#check_place_node(e)
-            self->chain_res = r
-        } else {
-            let r: ExprRes = self->#check_expr_node(e, Expected.Any, false)
-            self->chain_res = r
-        }
+        let r: ExprRes = self->#check_expr_node(ast.chain_at(expr, n), Expected.Any, false)
+        self->chain_res = r
         if self->has_err { return }
         self->has_chain_res = true
         n = n - 1
@@ -150,121 +117,28 @@ fn Checker.#take_chain_res() -> ExprRes {
     return self->chain_res
 }
 
-// Whether e reads what it is applied to as a value, also when that is a place.
-fn takes_value(e: ast.Expr*) -> bool {
-    match *e {
-        ast.Expr.Index(_) | ast.Expr.Slice(_) => { return true }
-        ast.Expr.Selector(s) => { return s.arrow }
-        ast.Expr.Call(c) => {
-            if let ast.Expr.Selector(s) = *c.callee { return s.arrow }
-            return true
-        }
-        _ => { return false }
+// The value of expr, whose result is r, copied out of the place where it is
+fn Checker.#taken(expr: ast.Expr*, r: ExprRes) -> ExprRes {
+    if !r.is_in_place() { return r }
+    let mut e: ast.Expr* = expr
+    while true {
+        let ast.Expr.Paren(p) = *e else { break }
+        e = p.expr
     }
-}
-
-fn Checker.#check_place_node(expr: ast.Expr*) -> ExprRes {
-    match *expr {
-        ast.Expr.Ident(id) => {
-            let vi = self->lookup_var(id.name) else {
-                self->#fail(id.pos, "expected arena-backed place")
-                return empty_expr_res()
-            }
-            let v: VarInfo = *self->var_at(vi)
-            let mut r: ExprRes = expr_res_wd(v.typ, false, v.val_depth, v.write_depth)
-            r.ir = self->#add_ir_var(id.pos, vi)
-            return r
-        }
-        ast.Expr.Paren(e) => {
-            let r: ExprRes = self->#check_arena_place(e.expr)
-            if self->has_err { return empty_expr_res() }
-            return self->#noted_place(e.pos, r, IrNode.Paren(r.ir))
-        }
-        ast.Expr.Deref(e) => {
-            let r: ExprRes = self->#check_expr(e.expr)
-            if self->has_err { return empty_expr_res() }
-            if !r.typ.is_ptr() {
-                self->#fail(e.pos, "cannot dereference non-pointer type")
-                return empty_expr_res()
-            }
-            let du: TypeId = underlying_id(self->types, r.typ.id())
-            if self->types.at(du)->is_opaque && !self->is_internal_type(*self->types.at(du)) {
-                self->#fail(e.pos, "cannot dereference pointer to opaque type '#{self->types.at(du)->name}' #{self->hidden_place(*self->types.at(du))}")
-                return empty_expr_res()
-            }
-            return self->#noted_place(e.pos, expr_res_wd(value_type(r.typ.id()), r.typ.is_mut(), r.depth, r.write_depth), IrNode.Deref(r.ir))
-        }
-        ast.Expr.Index(e) => {
-            let xr: ExprRes = self->#check_expr(e.x)
-            if self->has_err { return empty_expr_res() }
-            if !xr.typ.is_slice() {
-                self->#fail(e.pos, "cannot index non-slice type")
-                return empty_expr_res()
-            }
-            let i64_t: Type = value_type(self->i64_id)
-            let ir: ExprRes = self->#check_operand(e.index, Expected.Of(i64_t))
-            if self->has_err { return empty_expr_res() }
-            if !type_underlying(self->types, ir.typ).eq(i64_t) {
-                self->#fail(ast.expr_pos(*e.index), "slice index must be i64")
-                return empty_expr_res()
-            }
-            return self->#noted_place(e.pos, expr_res_wd(value_type(xr.typ.id()), xr.typ.is_mut(), xr.depth, xr.write_depth), IrNode.Index(IrIndex { x: xr.ir, index: ir.ir }))
-        }
-        ast.Expr.Selector(e) => {
-            if e.mutate {
-                self->#fail(e.pos, "'#' can only be used in an operation or method call")
-                return empty_expr_res()
-            }
-            if e.arrow {
-                let xr: ExprRes = self->#check_expr(e.x)
-                if self->has_err { return empty_expr_res() }
-                if !xr.typ.is_ptr() {
-                    self->#fail(e.pos, "cannot use '->' on non-pointer type")
-                    return empty_expr_res()
-                }
-                let u: TypeId = underlying_id(self->types, xr.typ.id())
-                let nt: NamedType = *self->types.at(u)
-                if nt.kind != TypeKind.Struct {
-                    self->#fail(e.pos, "pointer target is not a struct")
-                    return empty_expr_res()
-                }
-                if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
-                    self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' #{self->hidden_place(nt)}")
-                    return empty_expr_res()
-                }
-                let fidx = find_field(nt, e.name) else {
-                    self->#fail(e.pos, "struct '#{nt.name}' has no field '#{e.name}'")
-                    return empty_expr_res()
-                }
-                return self->#noted_place(e.pos, expr_res_wd(nt.fields[fidx].typ, xr.typ.is_mut(), xr.depth, xr.write_depth), IrNode.Field(IrField { x: xr.ir, arrow: true, field: fidx }))
-            }
-            let xr: ExprRes = self->#check_arena_place(e.x)
-            if self->has_err { return empty_expr_res() }
-            if !xr.typ.is_value() {
-                self->#fail(e.pos, "field access requires struct value or '->'")
-                return empty_expr_res()
-            }
-            let u: TypeId = underlying_id(self->types, xr.typ.id())
-            let nt: NamedType = *self->types.at(u)
-            if nt.kind != TypeKind.Struct {
-                self->#fail(e.pos, "type has no fields")
-                return empty_expr_res()
-            }
-            if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
-                self->#fail(e.pos, "cannot access field '#{e.name}' of opaque or sealed struct '#{nt.name}' #{self->hidden_place(nt)}")
-                return empty_expr_res()
-            }
-            let fidx = find_field(nt, e.name) else {
-                self->#fail(e.pos, "struct '#{nt.name}' has no field '#{e.name}'")
-                return empty_expr_res()
-            }
-            return self->#noted_place(e.pos, expr_res_wd(nt.fields[fidx].typ, xr.is_mut, xr.depth, xr.write_depth), IrNode.Field(IrField { x: xr.ir, arrow: false, field: fidx }))
-        }
-        _ => {
-            self->#fail(ast.expr_pos(*expr), "expected arena-backed place")
-            return empty_expr_res()
-        }
+    if let ast.Expr.Ident(id) = *e {
+        self->#fail(id.pos, "'#{id.name}' is declared without '#', so its value of type #{type_str(self->types, r.typ)}, which holds mutable references, cannot be copied or passed with '#' (declare it '##{id.name}', or read only the fields you need)")
+        return empty_expr_res()
     }
+    let mut out: ExprRes = r.at(Place.Temporary)
+    if !r.is_mut {
+        out.typ = self->#read_only_view(ast.expr_pos(*e), r.typ)
+        if self->has_err { return empty_expr_res() }
+    }
+    if !type_contains_arena_ref(self->types, out.typ) {
+        out.depth = 0
+        out.write_depth = 0
+    }
+    return out
 }
 
 fn Checker.#read_only_view(pos: diag.Pos, t: Type) -> Type {
@@ -281,10 +155,7 @@ fn Checker.#read_only_view(pos: diag.Pos, t: Type) -> Type {
 // Checks an operand that is only looked at (operators, conditions, indexes,
 // interpolation). Reading it through an unmarked place takes no copy out.
 fn Checker.#check_operand(expr: ast.Expr*, exp: Expected) -> ExprRes {
-    if self->is_place_expr(expr) {
-        return self->#check_arena_place(expr)
-    }
-    return self->#check_expr_expected(expr, exp)
+    return self->#look(expr, exp, false)
 }
 
 // Generic check instances judge the '#' rules only; the lifetimes of arena values
@@ -312,10 +183,9 @@ fn Checker.#check_expr_expected(expr: ast.Expr*, exp: Expected) -> ExprRes {
 }
 
 fn Checker.#check_expr_expected_opt(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> ExprRes {
-    if self->has_chain_res { return self->#take_chain_res() }
-    self->#check_chain(expr)
+    let r: ExprRes = self->#look(expr, exp, allow_opt)
     if self->has_err { return empty_expr_res() }
-    return self->#check_expr_node(expr, exp, allow_opt)
+    return self->#taken(expr, r)
 }
 
 // The result of 'lr or rr'.
@@ -344,9 +214,10 @@ fn Checker.#or_result(pos: diag.Pos, lr: ExprRes, rr: ExprRes) -> ExprRes {
             wd = rr.write_depth
         }
     }
-    return ExprRes { typ: res_t, is_mut: false, depth: d, write_depth: wd, is_opt: rr.is_opt, av: no_av(), ir: no_expr() }
+    return ExprRes { typ: res_t, is_mut: false, depth: d, write_depth: wd, is_opt: rr.is_opt, place: Place.Temporary, av: no_av(), ir: no_expr() }
 }
 
+// One that is in a place is not taken from there: see #look.
 fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> ExprRes {
     match *expr {
         ast.Expr.Ident(e) => {
@@ -356,11 +227,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
             }
             if let vi = self->lookup_var(e.name) {
                 let v: VarInfo = *self->var_at(vi)
-                if v.ro_view && type_contains_mut_ref(self->types, v.typ) {
-                    self->#fail(e.pos, "'#{e.name}' is declared without '#', so its value of type #{type_str(self->types, v.typ)}, which holds mutable references, cannot be copied or passed with '#' (declare it '##{e.name}', or read only the fields you need)")
-                    return empty_expr_res()
-                }
-                let mut r: ExprRes = expr_res_wd(v.typ, v.is_mut, v.val_depth, v.write_depth)
+                let mut r: ExprRes = expr_res_wd(v.typ, v.is_mut, v.val_depth, v.write_depth).at(v.place)
                 r.ir = self->#add_ir_var(e.pos, vi)
                 return r
             }
@@ -383,11 +250,11 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                 self->#fail(pos, "'result' cannot be used in a void function")
                 return empty_expr_res()
             }
-            return self->#noted(pos, expr_res(self->contract_ret, false, 0), IrNode.Result)
+            return self->#noted(pos, expr_res(self->contract_ret, false, 0).at(Place.Variable), IrNode.Result)
         }
         ast.Expr.SelfExpr(pos) => {
             if self->allow_self {
-                return self->#noted(pos, expr_res(self->self_type, false, 0), IrNode.SelfValue)
+                return self->#noted(pos, expr_res(self->self_type, false, 0).at(Place.Variable), IrNode.SelfValue)
             }
             if self->has_method_self {
                 return self->#noted(pos, expr_res(self->cur_method_self, false, 0), IrNode.Receiver)
@@ -500,7 +367,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
             return self->#noted(e.pos, expr_res(value_type(self->text_id), false, self->arena_depth), IrNode.Interp(IrInterp { parts: e.parts, values: values }))
         }
         ast.Expr.Paren(e) => {
-            let r: ExprRes = self->#check_expr_expected_opt(e.expr, exp, allow_opt)
+            let r: ExprRes = self->#look(e.expr, exp, allow_opt)
             if self->has_err { return empty_expr_res() }
             return self->#noted(e.pos, r, IrNode.Paren(r.ir))
         }
@@ -545,18 +412,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                 self->#fail(e.pos, "cannot dereference pointer to opaque type '#{self->types.at(du)->name}' #{self->hidden_place(*self->types.at(du))}")
                 return empty_expr_res()
             }
-            let mut inner: Type = value_type(r.typ.id())
-            if !r.typ.is_mut() {
-                inner = self->#read_only_view(e.pos, inner)
-                if self->has_err { return empty_expr_res() }
-            }
-            let mut d: i64 = 0
-            let mut wd: i64 = 0
-            if type_contains_arena_ref(self->types, inner) {
-                d = r.depth
-                wd = r.write_depth
-            }
-            return self->#noted(e.pos, expr_res_wd(inner, r.typ.is_mut(), d, wd), IrNode.Deref(r.ir))
+            return self->#noted(e.pos, expr_res_wd(value_type(r.typ.id()), r.typ.is_mut(), r.depth, r.write_depth).at(Place.Arena), IrNode.Deref(r.ir))
         }
         ast.Expr.Unary(e) => {
             if e.op == token.Kind.Bang {
@@ -580,12 +436,15 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                 return self->#noted(e.pos, expr_res(i64_t, false, 0), IrNode.Neg(r.ir))
             }
             if e.op == token.Kind.Amp {
-                if !is_arena_place(e.expr) {
-                    self->#fail(e.pos, "cannot take address of local or temporary value; use 'new' to allocate on arena")
-                    return empty_expr_res()
-                }
-                let pr: ExprRes = self->#check_arena_place(e.expr)
+                let pr: ExprRes = self->#look(e.expr, Expected.Any, false)
                 if self->has_err { return empty_expr_res() }
+                match pr.place {
+                    Place.Arena => {}
+                    Place.Viewed | Place.Variable | Place.Temporary => {
+                        self->#fail(e.pos, "cannot take address of local or temporary value; use 'new' to allocate on arena")
+                        return empty_expr_res()
+                    }
+                }
                 if !pr.typ.is_value() {
                     self->#fail(e.pos, "cannot take address of pointer or slice type")
                     return empty_expr_res()
@@ -741,7 +600,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
             let xr: ExprRes = self->#check_expr(e.x)
             if self->has_err { return empty_expr_res() }
             if !xr.typ.is_slice() {
-                self->#fail(e.pos, "indexing requires a slice type")
+                self->#fail(e.pos, "cannot index non-slice type")
                 return empty_expr_res()
             }
             let i64_t: Type = value_type(self->i64_id)
@@ -751,18 +610,7 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                 self->#fail(ast.expr_pos(*e.index), "slice index must be i64")
                 return empty_expr_res()
             }
-            let mut elem_t: Type = value_type(xr.typ.id())
-            if !xr.typ.is_mut() {
-                elem_t = self->#read_only_view(e.pos, elem_t)
-                if self->has_err { return empty_expr_res() }
-            }
-            let mut d: i64 = 0
-            let mut wd: i64 = 0
-            if type_contains_arena_ref(self->types, elem_t) {
-                d = xr.depth
-                wd = xr.write_depth
-            }
-            return self->#noted(e.pos, expr_res_wd(elem_t, xr.typ.is_mut(), d, wd), IrNode.Index(IrIndex { x: xr.ir, index: ir.ir }))
+            return self->#noted(e.pos, expr_res_wd(value_type(xr.typ.id()), xr.typ.is_mut(), xr.depth, xr.write_depth).at(Place.Arena), IrNode.Index(IrIndex { x: xr.ir, index: ir.ir }))
         }
         ast.Expr.Slice(e) => {
             let xr: ExprRes = self->#check_expr(e.x)
@@ -929,7 +777,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
                 typ: et,
                 is_mut: false,
                 is_param: true,
-                ro_view: false,
+                place: Place.Variable,
                 decl_depth: 0,
                 val_depth: 0,
                 write_depth: 0,
@@ -949,7 +797,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
                 typ: pt,
                 is_mut: false,
                 is_param: true,
-                ro_view: self->param_ro_view(rsig, j),
+                place: self->param_place(rsig, j),
                 decl_depth: 0,
                 val_depth: 0,
                 write_depth: 0,
@@ -1092,11 +940,9 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
     }
 
     // Struct field access
-    let is_ro_place: bool = !e.arrow && self->is_place_expr(e.x)
-    let xr: ExprRes = self->#check_expr_or_arena_place(e.x, is_ro_place)
-    let from_ro_arena: bool = is_ro_place && !xr.is_mut
-    if self->has_err { return empty_expr_res() }
     if e.arrow {
+        let xr: ExprRes = self->#check_expr(e.x)
+        if self->has_err { return empty_expr_res() }
         if !xr.typ.is_ptr() {
             self->#fail(e.pos, "cannot use '->' on non-pointer type")
             return empty_expr_res()
@@ -1115,19 +961,10 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
             self->#fail(e.pos, "struct '#{nt.name}' has no field '#{e.name}'")
             return empty_expr_res()
         }
-        let mut ft: Type = nt.fields[fidx].typ
-        if !xr.typ.is_mut() {
-            ft = self->#read_only_view(e.pos, ft)
-            if self->has_err { return empty_expr_res() }
-        }
-        let mut d: i64 = 0
-        let mut wd: i64 = 0
-        if type_contains_arena_ref(self->types, ft) {
-            d = xr.depth
-            wd = xr.write_depth
-        }
-        return self->#noted(e.pos, expr_res_wd(ft, xr.typ.is_mut(), d, wd), IrNode.Field(IrField { x: xr.ir, arrow: true, field: fidx }))
+        return self->#noted(e.pos, expr_res_wd(nt.fields[fidx].typ, xr.typ.is_mut(), xr.depth, xr.write_depth).at(Place.Arena), IrNode.Field(IrField { x: xr.ir, arrow: true, field: fidx }))
     }
+    let xr: ExprRes = self->#look(e.x, Expected.Any, false)
+    if self->has_err { return empty_expr_res() }
     if !xr.typ.is_value() {
         self->#fail(e.pos, "field access requires struct value or '->'")
         return empty_expr_res()
@@ -1146,18 +983,14 @@ fn Checker.#check_selector_expr(e: ast.SelectorExpr) -> ExprRes {
         self->#fail(e.pos, "struct '#{nt.name}' has no field '#{e.name}'")
         return empty_expr_res()
     }
-    let mut ft: Type = nt.fields[fidx].typ
-    if from_ro_arena {
-        ft = self->#read_only_view(e.pos, ft)
-        if self->has_err { return empty_expr_res() }
-    }
+    let ft: Type = nt.fields[fidx].typ
     let mut d: i64 = 0
     let mut wd: i64 = 0
-    if type_contains_arena_ref(self->types, ft) {
+    if xr.is_in_place() || type_contains_arena_ref(self->types, ft) {
         d = xr.depth
         wd = xr.write_depth
     }
-    return self->#noted(e.pos, expr_res_wd(ft, xr.is_mut, d, wd), IrNode.Field(IrField { x: xr.ir, arrow: false, field: fidx }))
+    return self->#noted(e.pos, expr_res_wd(ft, xr.is_mut, d, wd).at(xr.place), IrNode.Field(IrField { x: xr.ir, arrow: false, field: fidx }))
 }
 
 fn Checker.#check_binary_expr(e: ast.BinaryExpr) -> ExprRes {
@@ -1290,19 +1123,19 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: FuncId) -
             self->#fail(arg.pos, "argument cannot use '#': the parameter is not declared with '#'")
             return new []
         }
-        if !needs_hash && !arg.mutate && self->is_place_expr(arg.expr) && !pt.is_ref() {
+        let seen: ExprRes = self->#look(arg.expr, Expected.Of(pt), false)
+        if self->has_err { return new [] }
+        if !needs_hash && !arg.mutate && seen.is_in_place() && !pt.is_ref() {
             // Direct pass from an unmarked place to an unmarked parameter: the callee
             // also sees it as unmarked, so the value is not extracted.
-            let pr: ExprRes = self->#check_arena_place(arg.expr)
-            if self->has_err { return new [] }
-            if !type_compatible(self->types, pr.typ, pt) {
-                self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types, pr.typ)}, want #{type_str(self->types, pt)}")
+            if !type_compatible(self->types, seen.typ, pt) {
+                self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types, seen.typ)}, want #{type_str(self->types, pt)}")
                 return new []
             }
-            if self->rec->on { args.#push(pr.ir) }
+            if self->rec->on { args.#push(seen.ir) }
             continue
         }
-        let r: ExprRes = self->#check_expr_expected(arg.expr, Expected.Of(pt))
+        let r: ExprRes = self->#taken(arg.expr, seen)
         if self->has_err { return new [] }
         if !type_compatible(self->types, r.typ, pt) {
             self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types, r.typ)}, want #{type_str(self->types, pt)}")
@@ -1375,7 +1208,7 @@ fn Checker.returned_by(sig: ResolvedSig) -> ExprRes {
     if type_contains_arena_ref(self->types, sig.return_type) {
         d = self->arena_depth
     }
-    return ExprRes { typ: sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: sig.can_be_none, av: no_av(), ir: no_expr() }
+    return ExprRes { typ: sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: sig.can_be_none, place: Place.Temporary, av: no_av(), ir: no_expr() }
 }
 
 fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee_t: Type, callee: ExprId) -> ExprRes {
@@ -1476,10 +1309,13 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
             }
 
             // 2. Receiver operation / method / slice built-in call
-            let is_place_recv: bool = !sel.arrow && self->is_place_expr(sel.x)
-            let mut recv: ExprRes = self->#check_expr_or_arena_place(sel.x, is_place_recv)
+            let mut recv: ExprRes = self->#look(sel.x, Expected.Any, false)
             if self->has_err { return empty_expr_res() }
-            if is_place_recv && !recv.is_mut && recv.typ.is_ref() {
+            if sel.arrow {
+                recv = self->#taken(sel.x, recv)
+                if self->has_err { return empty_expr_res() }
+            }
+            if recv.is_read_only_place() && recv.typ.is_ref() {
                 recv.typ = self->#read_only_view(sel.pos, recv.typ)
                 if self->has_err { return empty_expr_res() }
             }
@@ -1577,7 +1413,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     }
                     let mut end: SliceOp = SliceOp.First
                     if sel.name.eq("last") { end = SliceOp.Last }
-                    return self->#noted(call.pos, ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: wd, is_opt: true, av: no_av(), ir: no_expr() }, IrNode.SliceOp(IrSliceCall { op: end, x: recv.ir }))
+                    return self->#noted(call.pos, ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: wd, is_opt: true, place: Place.Temporary, av: no_av(), ir: no_expr() }, IrNode.SliceOp(IrSliceCall { op: end, x: recv.ir }))
                 }
                 if sel.name.eq("to_text") && !sel.mutate && self->types.at(underlying_id(self->types, recv.typ.id()))->kind == TypeKind.U8 {
                     if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
@@ -1662,7 +1498,9 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                             return empty_expr_res()
                         }
                         let ft: Type = nt.fields[fidx].typ
-                        let callee: ExprId = self->#add_ir(sel.pos, ft, false, IrNode.Field(IrField { x: recv.ir, arrow: sel.arrow, field: fidx }))
+                        let mut place: Place = recv.place
+                        if sel.arrow { place = Place.Arena }
+                        let callee: ExprId = self->#add_ir(sel.pos, ft, false, place, IrNode.Field(IrField { x: recv.ir, arrow: sel.arrow, field: fidx }))
                         return self->#check_fn_value_call(call, sel.pos, ft, callee)
                     }
                 }

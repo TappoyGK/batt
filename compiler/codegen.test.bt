@@ -205,7 +205,7 @@ fn ex(index: i64) -> checker.ExprId { return checker.ExprId { index: index } }
 fn fn_no(index: i64) -> checker.FuncId { return checker.FuncId { index: index } }
 
 fn with_call(me: checker.IrExpr, at: diag.Pos, func_id: checker.FuncId, args: checker.ExprId[]) -> checker.Condition {
-    let call: checker.IrExpr = checker.IrExpr { pos: at, typ: me.typ, is_opt: false, node: checker.IrNode.DirectCall(checker.IrCall { func_id: func_id, args: args }) }
+    let call: checker.IrExpr = checker.IrExpr { pos: at, typ: me.typ, is_opt: false, place: checker.Place.Temporary, node: checker.IrNode.DirectCall(checker.IrCall { func_id: func_id, args: args }) }
     return checker.Condition.Typed(checker.IrCond { exprs: checker.IrExprs { list: new [me, call] }, root: ex(1) })
 }
 

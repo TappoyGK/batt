@@ -1,0 +1,207 @@
+use cases
+use util.chunk_chain(T = cases.Case) as case_list
+
+// Where an In is: 'x' is the expression for it, after 'start'.
+struct Place {
+    name: text,
+    start: text,
+    x: text,
+    end: text,
+    is_arena: bool,
+}
+
+// A pointer 'p' made of the In 'before' ... 'after'. 'message' is the error for a place that
+// is not on an arena, "" when there is none.
+struct Way {
+    name: text,
+    before: text,
+    after: text,
+    message: text,
+}
+
+fn decls(method: text) -> text {
+    return """
+        struct Pair { a: i64, b: i64 }
+        enum Num { One(i64), No, More }
+        struct In { p: Pair, e: Num, at: i64*, name: text }
+        struct Box { inner: In }
+        struct Keep { at: i64* }
+        enum Find { Some(In), None }
+        fnshape Op(p: i64*) -> i64*
+        fnshape Look(p: i64*) -> i64
+        fn Pair.first() -> i64* { return &self->a }
+        fn same(p: i64*) -> i64* { return p }
+        fn value(p: i64*) -> i64 { return *p }
+        fn of(x: In*) -> i64* { return &x->p.a }
+        fn maybe(p: i64*) -> i64* or none { return p }
+        fn put(#k: mut Keep*, p: i64*) { k->at = p }
+        fn again(p: i64*, n: i64) -> i64* {
+            if n > 0 { return again(p, n - 1) }
+            return p
+        }
+        fn make() -> In { return In { p: Pair { a: 7, b: 8 }, e: Num.One(7), at: new 7, name: "7" } }
+        fn found() -> In or none { return make() }
+        #{method}
+
+        """
+}
+
+fn places() -> Place[] {
+    let all: mut Place[] = new [; 40]
+    all.#push(Place { name: "deref", start: "let q: In* = new make()", x: "(*q)", end: "", is_arena: true })
+    all.#push(Place { name: "field_of_pointer", start: "let q: Box* = new Box { inner: make() }", x: "q->inner", end: "", is_arena: true })
+    all.#push(Place { name: "element", start: "let q: In[] = new [make()]", x: "q[0]", end: "", is_arena: true })
+    all.#push(Place { name: "field_of_element", start: "let q: Box[] = new [Box { inner: make() }]", x: "q[0].inner", end: "", is_arena: true })
+    all.#push(Place { name: "arena_in_parentheses", start: "let q: Box* = new Box { inner: make() }", x: "((q->inner))", end: "", is_arena: true })
+    all.#push(Place { name: "variable", start: "let v = make()", x: "v", end: "", is_arena: false })
+    all.#push(Place { name: "mut_variable", start: "let mut v = make()\n    v.p.a = 7", x: "v", end: "", is_arena: false })
+    all.#push(Place { name: "field_of_variable", start: "let v = Box { inner: make() }", x: "v.inner", end: "", is_arena: false })
+    all.#push(Place { name: "variable_in_parentheses", start: "let v = make()", x: "((v))", end: "", is_arena: false })
+    all.#push(Place { name: "copy_of_a_place", start: "let q: In* = new make()\n    let v = *q", x: "v", end: "", is_arena: false })
+    all.#push(Place { name: "item_of_a_loop", start: "for v in new [make()] {", x: "v", end: "}\n    return \"\"", is_arena: false })
+    all.#push(Place { name: "payload", start: "if let Find.Some(v) = Find.Some(make()) {", x: "v", end: "}\n    return \"\"", is_arena: false })
+    all.#push(Place { name: "struct_literal", start: "", x: "(In { p: Pair { a: 7, b: 8 }, e: Num.One(7), at: new 7, name: \"7\" })", end: "", is_arena: false })
+    all.#push(Place { name: "result_of_a_call", start: "", x: "make()", end: "", is_arena: false })
+    all.#push(Place { name: "fallback", start: "", x: "(found() or make())", end: "", is_arena: false })
+    return all
+}
+
+// What 'batt check' says about a method that lets a pointer into 'self' out.
+fn method_error() -> text { return "it returns or stores a pointer into the value" }
+
+struct Body {
+    name: text,
+    code: text,
+    is_safe: bool,
+}
+
+// The bodies of 'fn In.way() -> i64*'
+fn bodies() -> Body[] {
+    let all: mut Body[] = new [; 60]
+    all.#push(Body { name: "address", code: "return &self->p.a", is_safe: false })
+    all.#push(Body { name: "address_of_deref", code: "return &(*self).p.a", is_safe: false })
+    all.#push(Body { name: "match", code: "match self->e {\n        Num.One(v*) => { return v }\n        _ => { return new 0 }\n    }", is_safe: false })
+    all.#push(Body { name: "match_deref", code: "match (*self).e {\n        Num.One(v*) => { return v }\n        _ => { return new 0 }\n    }", is_safe: false })
+    all.#push(Body { name: "if_let", code: "if let Num.One(v*) = self->e { return v }\n    return new 0", is_safe: false })
+    all.#push(Body { name: "let_else", code: "let Num.One(v*) = self->e else { return new 0 }\n    return v", is_safe: false })
+    all.#push(Body { name: "let_else_arm", code: "let Num.No = self->e else {\n        Num.More => { return new 1 }\n        Num.One(v*) => { return v }\n    }\n    return new 0", is_safe: false })
+    all.#push(Body { name: "method_of_field", code: "return self->p.first()", is_safe: false })
+    all.#push(Body { name: "function", code: "return same(&self->p.a)", is_safe: false })
+    all.#push(Body { name: "function_that_gets_self", code: "return of(self)", is_safe: false })
+    all.#push(Body { name: "function_that_calls_itself", code: "return again(&self->p.a, 3)", is_safe: false })
+    all.#push(Body { name: "function_value", code: "let f: Op = same\n    return f(&self->p.a)", is_safe: false })
+    all.#push(Body { name: "variable", code: "let me = self\n    return &me->p.a", is_safe: false })
+    all.#push(Body { name: "assigned_variable", code: "let mut p: i64* = new 0\n    if self->p.a > 0 { p = &self->p.a }\n    return p", is_safe: false })
+    all.#push(Body { name: "variable_of_a_loop", code: "let mut p: i64* = new 0\n    let mut out: i64* = new 0\n    for _ in 0..<2 {\n        out = p\n        p = &self->p.a\n    }\n    return out", is_safe: false })
+    all.#push(Body { name: "field_of_variable", code: "let mut k = Keep { at: new 0 }\n    k.at = &self->p.a\n    return k.at", is_safe: false })
+    all.#push(Body { name: "struct", code: "let k = Keep { at: &self->p.a }\n    return k.at", is_safe: false })
+    all.#push(Body { name: "struct_on_the_arena", code: "let k: Keep* = new Keep { at: &self->p.a }\n    return k->at", is_safe: false })
+    all.#push(Body { name: "slice", code: "let ks: Keep[] = new [Keep { at: &self->p.a }]\n    return ks[0].at", is_safe: false })
+    all.#push(Body { name: "item_of_a_slice", code: "let ks: Keep[] = new [Keep { at: &self->p.a }]\n    for k in ks { return k.at }\n    return new 0", is_safe: false })
+    all.#push(Body { name: "first_of_a_slice", code: "let ks: Keep[] = new [Keep { at: &self->p.a }]\n    let k = ks.first() else { return new 0 }\n    return k.at", is_safe: false })
+    all.#push(Body { name: "or", code: "return maybe(&self->p.a) or new 0", is_safe: false })
+    all.#push(Body { name: "stored_and_read", code: "let k: mut Keep* = new Keep { at: new 0 }\n    put(#k, &self->p.a)\n    return k->at", is_safe: false })
+    all.#push(Body { name: "a_pointer_that_it_has", code: "return self->at", is_safe: true })
+    all.#push(Body { name: "a_copy", code: "return new self->p.a", is_safe: true })
+    all.#push(Body { name: "a_copy_by_pointer", code: "let p = &self->p.a\n    return new *p", is_safe: true })
+    all.#push(Body { name: "a_copy_of_a_payload", code: "if let Num.One(v*) = self->e { return new *v }\n    return new 0", is_safe: true })
+    all.#push(Body { name: "a_pointer_of_a_copy", code: "let me: In* = new *self\n    return &me->p.a", is_safe: true })
+    all.#push(Body { name: "a_number_of_a_function", code: "return new value(&self->p.a)", is_safe: true })
+    all.#push(Body { name: "a_number_of_a_function_value", code: "let f: Look = value\n    return new f(&self->p.a)", is_safe: true })
+    all.#push(Body { name: "another_field_of_a_struct", code: "let q: In* = self\n    return q->at", is_safe: true })
+    return all
+}
+
+struct Table {
+    list: mut case_list.ChunkChain*,
+    repo: cases.Repo,
+}
+
+fn Table.#add_way(w: Way, extra: text) {
+    for p in places() {
+        let name: text = "combo:places:#{w.name}:#{p.name}"
+        let body: text = "#{p.start}\n    #{w.before}#{p.x}#{w.after}\n    return (*p).to_text()\n    #{p.end}"
+        self->#add_case(name, self->repo.program(decls(extra), body), w.message, p.is_arena)
+    }
+    // A parameter is a variable of the function.
+    let given: text = "fn given(v: In) -> text {\n    #{w.before}v#{w.after}\n    return (*p).to_text()\n}\n"
+    self->#add_case("combo:places:#{w.name}:parameter", self->repo.program("#{decls(extra)}#{given}", "return given(make())"), w.message, false)
+}
+
+fn Table.#add_case(name: text, files: cases.File[], message: text, is_arena: bool) {
+    if message.is_empty() || is_arena {
+        self->list->#push(cases.prints(name, files, "7"))
+    } else {
+        self->list->#push(cases.rejected(name, files, message))
+    }
+}
+
+fn Table.#runs(label: text, more: text, body: text, output: text) {
+    self->list->#push(cases.prints("combo:places:#{label}", self->repo.program(decls(more), body), output))
+}
+
+fn Table.#fails(label: text, more: text, body: text) {
+    self->list->#push(cases.rejected("combo:places:#{label}", self->repo.program(decls(more), body), method_error()))
+}
+
+impl fn add(#out: mut case_list.ChunkChain*, repo: cases.Repo) {
+    let t: mut Table* = new Table { list: out, repo: repo }
+    let bind: text = "cannot bind pointer pattern '*' to non-arena value"
+    t->#add_way(Way { name: "address", before: "let p: i64* = &", after: ".p.a", message: "cannot take address of local or temporary value" }, "")
+    t->#add_way(Way { name: "let_else", before: "let Num.One(p*) = ", after: ".e else { return \"\" }", message: bind }, "")
+    t->#add_way(Way { name: "if_let", before: "let mut p: i64* = new 0\n    if let Num.One(v*) = ", after: ".e { p = v }", message: bind }, "")
+    t->#add_way(Way { name: "match", before: "let mut p: i64* = new 0\n    match ", after: ".e {\n        Num.One(v*) => { p = v }\n        _ => {}\n    }", message: bind }, "")
+    t->#add_way(Way { name: "let_else_arm", before: "let mut p: i64* = new 0\n    for _ in 0..<1 {\n        let Num.No = ", after: ".e else {\n            Num.More => { break }\n            Num.One(v*) => {\n                p = v\n                break\n            }\n        }\n    }", message: bind }, "")
+    for b in bodies() {
+        let mut message: text = method_error()
+        if b.is_safe { message = "" }
+        t->#add_way(Way { name: "method_#{b.name}", before: "let p: i64* = ", after: ".way()", message: message }, "fn In.way() -> i64* {\n    #{b.code}\n}\n")
+    }
+    // Without a result: the pointer is put where the caller finds it.
+    let stored: Way = Way { name: "method_stores", before: "let k: mut Keep* = new Keep { at: new 0 }\n    ", after: ".store(#k)\n    let p: i64* = k->at", message: method_error() }
+    t->#add_way(stored, "fn In.store(#k: mut Keep*) { k->at = &self->p.a }\n")
+    t->#add_way(Way { name: "method_stores_by_function", before: stored.before, after: stored.after, message: method_error() }, "fn In.store(#k: mut Keep*) { put(#k, &self->p.a) }\n")
+    t->#add_way(Way { name: "method_stores_in_a_slice", before: "let ks: mut Keep[] = new [; 4]\n    ", after: ".store(#ks)\n    let p: i64* = ks[0].at", message: method_error() }, "fn In.store(#ks: mut Keep[]) { ks.#push(Keep { at: &self->p.a }) }\n")
+    t->#add_way(Way { name: "method_stores_what_it_has", before: stored.before, after: stored.after, message: "" }, "fn In.store(#k: mut Keep*) { k->at = self->at }\n")
+    t->#add_way(Way { name: "method_returns_a_struct", before: "let p: i64* = ", after: ".keep().at", message: method_error() }, "fn In.keep() -> Keep { return Keep { at: &self->p.a } }\n")
+    t->#add_way(Way { name: "method_returns_itself", before: "let p: i64* = &", after: ".me()->p.a", message: method_error() }, "fn In.me() -> In* { return self }\n")
+    t->#add_way(Way { name: "method_or_none", before: "let p = ", after: ".some() else { return \"\" }", message: method_error() }, "fn In.some() -> i64* or none { return &self->p.a }\n")
+    t->#add_way(Way { name: "arena_method", before: "let p: i64* = ", after: ".way()", message: method_error() }, "arena fn In.way() -> i64* { return &self->p.a }\n")
+
+    // Methods that change the value are the same.
+    let up: text = "struct Count { n: i64 }\nfn Count.#up() -> mut i64* {\n    self->n = self->n + 1\n    return &self->n\n}\n"
+    t->#fails("changing_method", up, "let mut c = Count { n: 6 }\n    return (*c.#up()).to_text()")
+    t->#runs("changing_method_on_the_arena", up, "let c: mut Count* = new Count { n: 6 }\n    return (*c->#up()).to_text()", "7")
+    // A parameter that is read in place is a variable, too.
+    let view: text = "struct View { n: i64, to: mut Keep* }\nfn View.at() -> i64* { return &self->n }\nfn View.kept() -> i64* { return self->to->at }\n"
+    t->#fails("viewed_parameter", "#{view}fn f(v: View) -> i64* { return v.at() }\n", "return \"\"")
+    t->#runs("viewed_parameter_safe", "#{view}fn f(v: View) -> i64* { return v.kept() }\n", "return (*f(View { n: 1, to: new Keep { at: new 7 } })).to_text()", "7")
+    // Two methods that call each other
+    let two: text = "fn In.one(n: i64) -> i64* {\n    if n > 0 { return self->other(n - 1) }\n    return self->at\n}\nfn In.other(n: i64) -> i64* {\n    if n > 0 { return self->one(n - 1) }\n    return LAST\n}\n"
+    t->#fails("methods_in_a_circle", with_last(two, "&self->p.a"), "let v = make()\n    return (*v.one(1)).to_text()")
+    t->#runs("methods_in_a_circle_safe", with_last(two, "self->at"), "let v = make()\n    return (*v.one(1)).to_text()", "7")
+    // In every place that has code
+    let at: text = "fn In.way() -> i64* { return &self->p.a }\n"
+    t->#fails("in_an_anonymous_function", "#{at}fnshape Get(n: i64) -> i64\n", "let f: Get = fn(n: i64) -> i64 {\n        let v = make()\n        return *v.way() + n\n    }\n    return f(1).to_text()")
+    t->#fails("in_a_contract", "#{at}fn f(v: In) -> i64\n    requires *v.way() > 0\n{ return 1 }\n", "return f(make()).to_text()")
+    t->#fails("in_a_where", "#{at}type Good = In where *self.way() > 0\n", "return \"\"")
+    t->#fails("in_a_method", "#{at}fn In.copy() -> i64* {\n    let v = *self\n    return v.way()\n}\n", "return \"\"")
+    let files: cases.File[] = new [cases.File { path: "m.h.bt", content: "struct P { n: i64, to: i64* }\nfn P.at() -> i64*\nfn P.kept() -> i64*\n" }, cases.File { path: "m.bt", content: "impl fn P.at() -> i64* { return &self->n }\nimpl fn P.kept() -> i64* { return self->to }\n" }]
+    out->#push(cases.rejected("combo:places:method_of_a_module", with_files(repo.program("use m\n", "let v = m.P { n: 7, to: new 7 }\n    return (*v.at()).to_text()"), files), method_error()))
+    out->#push(cases.prints("combo:places:method_of_a_module_safe", with_files(repo.program("use m\n", "let v = m.P { n: 1, to: new 7 }\n    return (*v.kept()).to_text()"), files), "7"))
+    let generic: cases.File[] = new [cases.File { path: "g.h.bt", content: "param unmut T\nstruct G { v: T }\nfn of(v: T) -> G\nfn G.at() -> T*\n" }, cases.File { path: "g.bt", content: "impl fn of(v: T) -> G { return G { v: v } }\nimpl fn G.at() -> T* { return &self->v }\n" }]
+    out->#push(cases.rejected("combo:places:method_of_a_generic_module", with_files(repo.program("use g(T = i64)\n", "return (*g.of(7).at()).to_text()"), generic), method_error()))
+    out->#push(cases.prints("combo:places:method_of_a_generic_module_on_the_arena", with_files(repo.program("use g(T = i64)\n", "let p: g.G* = new g.of(7)\n    return (*p->at()).to_text()"), generic), "7"))
+}
+
+fn with_last(code: text, last: text) -> text {
+    let at: i64 = code.index_of("LAST") or 0
+    return "#{code[0:at]}#{last}#{code[at + 4:]}"
+}
+
+fn with_files(files: cases.File[], more: cases.File[]) -> cases.File[] {
+    let all: mut cases.File[] = new [; files.len() + more.len()]
+    for f in files { all.#push(f) }
+    for f in more { all.#push(f) }
+    return all
+}
