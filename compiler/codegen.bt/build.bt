@@ -154,7 +154,12 @@ fn Operands.exprs() -> cir.Expr[] {
 // Whether C takes a whole struct from its place only when it makes the call, after what
 // the other arguments run
 fn Emitter.is_read_late(o: Operand) -> bool {
-    match o.x.node {
+    let mut x: cir.Expr = o.x
+    while true {
+        let cir.Node.Paren(inner) = x.node else { break }
+        x = *inner
+    }
+    match x.node {
         cir.Node.Var(_) | cir.Node.Prefix(_) | cir.Node.Member(_) | cir.Node.Elem(_) => {}
         _ => { return false }
     }

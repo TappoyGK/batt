@@ -468,38 +468,29 @@ fn is_plain_read(exprs: checker.IrExprs, id: checker.ExprId) -> bool
 fn Emitter.#emit_arms_in_turn(#out: mut cstmt_list.ChunkChain*, m: Matched, arms: checker.IrArm[]) {
     let blocks: mut cir.Block[] = new [; arms.len()]
     for arm in arms { blocks.#push(self->#emit_arm(m, arm)) }
-    // From the last arm up: what comes after arm i, as statements and as an 'else'.
-    let mut after: cir.Stmt[] = new []
+    // Nothing after an arm that leaves is reached once it has run, so the first ones that
+    // do need no 'else'.
+    let mut alone: i64 = 0
+    while alone < arms.len() && !arms[alone].items.is_empty() && body_leaves_block(self->body, arms[alone].body) {
+        out->#push(self->if_stmt(m.is_one_of(arms[alone].items), blocks[alone]))
+        alone = alone + 1
+    }
+    // The others are one 'if', made from the last arm up.
+    let mut rest: cir.Stmt[] = new []
     let mut other: cir.Else = cir.Else.None
     let mut i: i64 = arms.len()
-    while i > 0 {
+    while i > alone {
         i = i - 1
         if arms[i].items.is_empty() {
-            after = new [self->stmt(cir.StmtNode.Block(blocks[i]))]
+            rest = new [self->stmt(cir.StmtNode.Block(blocks[i]))]
             other = cir.Else.Block(blocks[i])
             continue
         }
-        let cond: cir.Expr = m.is_one_of(arms[i].items)
-        if all_leave(self->body, arms[:i + 1]) {
-            // Nothing after this arm is reached once it has run, so no 'else' is needed.
-            let own: mut cir.Stmt[] = new [; after.len() + 1]
-            own.#push(self->if_stmt(cond, blocks[i]))
-            for s in after { own.#push(s) }
-            after = own
-            continue
-        }
-        let one: cir.Stmt = self->stmt(cir.StmtNode.If(cir.If { cond: cond, then: blocks[i], other: other }))
-        after = new [one]
+        let one: cir.Stmt = self->stmt(cir.StmtNode.If(cir.If { cond: m.is_one_of(arms[i].items), then: blocks[i], other: other }))
+        rest = new [one]
         other = cir.Else.If(new one)
     }
-    for s in after { out->#push(s) }
-}
-
-fn all_leave(body: checker.IrBody, arms: checker.IrArm[]) -> bool {
-    for arm in arms {
-        if !body_leaves_block(body, arm.body) { return false }
-    }
-    return true
+    for s in rest { out->#push(s) }
 }
 
 fn Emitter.#emit_looked_at(id: checker.ExprId) -> cir.Expr {
@@ -592,11 +583,31 @@ fn AssignPlace.at(base: cir.Expr) -> cir.Expr {
     return x
 }
 
+// How many fields a place goes through at its end
+fn count_fields(exprs: checker.IrExprs, id: checker.ExprId) -> i64
+    requires exprs.has(id)
+{
+    let mut n: i64 = 0
+    let mut cur: checker.ExprId = id
+    while true {
+        match exprs.at(cur)->node {
+            checker.IrNode.Paren(x) => { cur = x }
+            checker.IrNode.Field(f) => {
+                n = n + 1
+                if f.arrow { return n }
+                cur = f.x
+            }
+            _ => { return n }
+        }
+    }
+    return n
+}
+
 fn Emitter.#emit_assign_place(id: checker.ExprId) -> AssignPlace
     requires self->body.exprs.has(id)
 {
     let exprs: checker.IrExprs = self->body.exprs
-    let from_end: mut text[] = new [; exprs.len()]
+    let from_end: mut text[] = new [; count_fields(exprs, id)]
     let mut cur: checker.ExprId = id
     while true {
         match exprs.at(cur)->node {
