@@ -1,0 +1,14 @@
+param T
+
+// A list that grows and shrinks at its end: what is pushed last is popped first. For work
+// that goes deep, kept here instead of on the stack of C.
+sealed struct Stack {
+    // The elements are the first 'count' of data.
+    data: mut T[],
+    count: i64,
+}
+
+fn make() -> Stack
+fn Stack.#push(#v: T)
+// Takes the last element off, none when there is none.
+fn Stack.#pop() -> T or none

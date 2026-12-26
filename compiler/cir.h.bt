@@ -1,0 +1,248 @@
+use util.diag
+use util.strbuf as sb
+
+// The C of a function as a tree, between the typed IR and the text in C. A variable is
+// declared and used by its number, and a 'break' has the number of the loop that it
+// leaves, so both can be looked at before anything is written (cverify.bt). Only
+// cprint.bt turns the tree into text.
+
+struct VarId { index: i64 }
+
+struct LoopId { index: i64 }
+
+struct Var {
+    name: text, // the one to have, unless a variable that is in scope has it
+    ctype: text,
+}
+
+// What it takes to move an expression to another time. Each one takes in those before it.
+enum Timing {
+    Fixed = 0, // the same at any time: a constant, or a variable that does not change
+    Reads = 1, // reads what a call can change
+    Runs = 2, // calls a function of the program or an operation of an effect
+    Changes = 3, // the same with something that the callee can change
+}
+
+struct Expr {
+    node: Node,
+    timing: Timing,
+}
+
+enum Node {
+    Var(VarId),
+    Name(text), // a constant, a macro or a function, as it is in C
+    Text(text), // a text of the program
+    Chars(text), // a text of C
+    Call(Call),
+    Prefix(Prefix),
+    Infix(Infix),
+    Choice(Choice), // 'cond ? yes : no'
+    Member(Member),
+    Elem(Elem), // 'x[index]' of C
+    Paren(Expr*),
+    StructLit(StructLit),
+    ArrayLit(ArrayLit),
+}
+
+struct Call {
+    callee: Expr*,
+    args: Expr[],
+    has_place: bool, // gets '__FILE__, __LINE__' after the arguments
+}
+
+enum PrefixOp {
+    Deref = 0,
+    Addr = 1,
+    Not = 2,
+    ToI64 = 3, // '(int64_t)'
+    ToChars = 4, // '(const char *)'
+    Next = 5, // 'x++'
+}
+
+struct Prefix {
+    op: PrefixOp,
+    x: Expr*,
+}
+
+struct Infix {
+    op: text, // as in C
+    left: Expr*,
+    right: Expr*,
+}
+
+struct Choice {
+    cond: Expr*,
+    yes: Expr*,
+    no: Expr*,
+}
+
+struct Member {
+    x: Expr*,
+    arrow: bool,
+    name: text,
+}
+
+struct Elem {
+    x: Expr*,
+    index: Expr*,
+}
+
+struct Init {
+    name: text, // the member
+    value: Expr,
+}
+
+struct StructLit {
+    ctype: text, // "" inside another one, where C knows it
+    inits: Init[],
+    is_short: bool, // on one line, as long as no value has several
+}
+
+struct ArrayLit {
+    ctype: text, // with its '[]'
+    items: Expr[],
+}
+
+struct Stmt {
+    // What the '#line' before it says; diag.Pos.line is 0 for none
+    pos: diag.Pos,
+    node: StmtNode,
+}
+
+enum StmtNode {
+    Decl(Decl),
+    Assign(Assign),
+    Run(Expr), // an expression whose value is not used
+    If(If),
+    Switch(Switch),
+    While(While),
+    For(For),
+    Block(Block),
+    Break(LoopId),
+    EndCase, // the 'break' at the end of a 'case'
+    Continue(LoopId),
+    Return(Return),
+    Contract(Contract),
+    Guarded(Block), // not there without the contracts
+}
+
+struct Block { stmts: Stmt[] }
+
+enum OptExpr {
+    None,
+    Some(Expr),
+}
+
+struct Decl {
+    id: VarId,
+    value: OptExpr,
+}
+
+struct Assign {
+    place: Expr,
+    value: Expr,
+}
+
+struct If {
+    cond: Expr,
+    then: Block,
+    other: Else,
+}
+
+enum Else {
+    None,
+    If(Stmt*), // 'else if'
+    Block(Block),
+}
+
+struct Switch {
+    x: Expr,
+    cases: Case[],
+}
+
+struct Case {
+    items: text[], // empty for 'default'
+    body: Block,
+}
+
+struct While {
+    id: LoopId,
+    cond: Expr,
+    body: Block,
+}
+
+struct For {
+    id: LoopId,
+    counter: VarId,
+    start: Expr,
+    cond: Expr,
+    steps: Expr[], // what the third part of the 'for' has
+    body: Block,
+}
+
+enum Return {
+    Nothing,
+    Value(Expr),
+}
+
+struct Contract {
+    cond: Expr,
+    message: text,
+    is_caller: bool, // reports the place that the caller gave
+}
+
+fn VarId.is_none() -> bool
+
+fn no_var() -> VarId
+fn later(a: Timing, b: Timing) -> Timing
+fn order_matters(first: Timing, second: Timing) -> bool
+fn named(name: text) -> Expr
+fn text_of(s: text) -> Expr
+fn call(name: text, args: Expr[]) -> Expr
+fn checked_call(name: text, args: Expr[]) -> Expr
+fn program_call(callee: Expr, args: Expr[], has_place: bool, changes: bool) -> Expr
+fn prefix(op: PrefixOp, x: Expr) -> Expr
+fn next(x: Expr) -> Expr
+fn infix(op: text, left: Expr, right: Expr) -> Expr
+fn choice(cond: Expr, yes: Expr, no: Expr) -> Expr
+fn member(x: Expr, arrow: bool, name: text) -> Expr
+fn elem(x: Expr, index: Expr) -> Expr
+fn addr(x: Expr) -> Expr
+fn paren(x: Expr) -> Expr
+fn struct_lit(ctype: text, inits: Init[], is_short: bool) -> Expr
+fn array_lit(ctype: text, items: Expr[]) -> Expr
+fn fixed_var(id: VarId) -> Expr
+fn mut_var(id: VarId) -> Expr
+fn push_line_directive(#b: mut sb.StrBuf*, emit_lines: bool, file: text, line: i64)
+fn fmt_decl(ctype: text, name: text) -> text
+fn uses_var(stmts: Stmt[], id: VarId) -> bool
+
+// A function in C: the variables of all of it, by number, those that it starts with, and
+// its statements
+struct Fun {
+    vars: Var[],
+    params: VarId[],
+    block: Block,
+}
+
+// What a function that can be written uses, by the number of the variable
+struct Uses {
+    all: bool[],
+    unguarded: bool[], // without the contracts
+}
+
+enum CheckResult {
+    Ok(Uses),
+    Err(text), // what is wrong
+}
+
+// Looks at the C of a function before it is written: that a variable is used only where C
+// can see it, and that a 'break' in C leaves the loop that it is meant for.
+fn check(f: Fun) -> CheckResult
+
+// Writes the statements of a function that 'check' passes, without the braces around them.
+// With emit_lines there is a '#line' for each statement, and no expression has several
+// lines.
+fn write(f: Fun, emit_lines: bool) -> text
+// The names of the parameters in what 'write' gives
+fn param_names(f: Fun) -> text[]

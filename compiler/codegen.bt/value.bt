@@ -1,0 +1,426 @@
+use cir
+use batt_lang.checker
+use batt_lang.token
+use util.chunk_chain(T = checker.ExprId) as expr_list
+
+// Makes an expression of those that #check_ir has passed.
+fn Emitter.#emit_ir(exprs: checker.IrExprs, id: checker.ExprId) -> EmittedExpr
+    requires exprs.has(id)
+{
+    if self->has_chain_code {
+        self->has_chain_code = false
+        return self->chain_code
+    }
+    self->#emit_ir_chain(exprs, id)
+    return self->#emit_ir_node(exprs, id)
+}
+
+// The pointer to an expression that is_ir_place
+fn Emitter.#emit_ir_place(exprs: checker.IrExprs, id: checker.ExprId) -> EmittedPlace
+    requires exprs.has(id)
+{
+    if self->has_chain_code {
+        self->has_chain_code = false
+        return self->chain_place
+    }
+    self->#emit_ir_chain(exprs, id)
+    return self->#emit_ir_place_node(exprs, id)
+}
+
+// Makes what the expression is applied to when that is a long chain, from the innermost
+// part up. Every part makes what it is applied to first, and then gets it here instead of
+// going down again.
+fn Emitter.#emit_ir_chain(exprs: checker.IrExprs, id: checker.ExprId)
+    requires exprs.has(id)
+{
+    let parts: mut expr_list.ChunkChain* = new expr_list.make()
+    let mut cur: checker.ExprId = id
+    while true {
+        let x = ir_inner(exprs, cur) else { break }
+        parts->#push(cur)
+        cur = x
+    }
+    while parts->len() > 0 {
+        let user: checker.ExprId = parts->#pop()
+        if ir_takes_place(exprs.at(user)->node) && is_ir_place(exprs, cur) {
+            let pl: EmittedPlace = self->#emit_ir_place_node(exprs, cur)
+            self->chain_place = pl
+        } else {
+            let r: EmittedExpr = self->#emit_ir_node(exprs, cur)
+            self->chain_code = r
+        }
+        self->has_chain_code = true
+        cur = user
+    }
+}
+
+fn Emitter.#emit_ir_place_node(exprs: checker.IrExprs, id: checker.ExprId) -> EmittedPlace
+    requires exprs.has(id)
+{
+    let e: checker.IrExpr = *exprs.at(id)
+    match e.node {
+        checker.IrNode.Paren(x) => { return self->#emit_ir_place(exprs, x) }
+        checker.IrNode.Deref(x) => {
+            let p: EmittedExpr = self->#emit_ir(exprs, x)
+            return EmittedPlace { ptr: p.x, typ: e.typ, is_mut: p.typ.is_mut() }
+        }
+        checker.IrNode.Index(i) => {
+            let x: EmittedExpr = self->#emit_ir(exprs, i.x)
+            let ops: mut Operands* = operands(2, true)
+            ops->#add(x.operand())
+            self->#emit_operand(#ops, exprs, i.index)
+            let ptr: cir.Expr = cir.checked_call(self->#slice_helper("ptr", "PTR", x.typ), ops->exprs())
+            return EmittedPlace { ptr: ptr, typ: checker.value_type(x.typ.id()), is_mut: x.typ.is_mut() }
+        }
+        checker.IrNode.Field(f) => {
+            let name: text = c_name(self->base_type(*exprs.at(f.x)).fields[f.field].name)
+            if f.arrow {
+                let x: EmittedExpr = self->#emit_ir(exprs, f.x)
+                return EmittedPlace { ptr: cir.addr(cir.member(x.x, true, name)), typ: e.typ, is_mut: x.typ.is_mut() }
+            }
+            let x: EmittedPlace = self->#emit_ir_place(exprs, f.x)
+            return EmittedPlace { ptr: cir.addr(cir.member(x.ptr, true, name)), typ: e.typ, is_mut: x.is_mut }
+        }
+        _ => { return EmittedPlace { ptr: cir.addr(self->#emit_ir(exprs, id).x), typ: e.typ, is_mut: false } }
+    }
+}
+
+fn Emitter.#emit_operand(#ops: mut Operands*, exprs: checker.IrExprs, id: checker.ExprId) {
+    self->#emit_operand_as(#ops, exprs, id, exprs.at(id)->typ, checker.IrCheck.None)
+}
+
+// Adds the value of 'id' for a place of type t, after the check of it.
+fn Emitter.#emit_operand_as(#ops: mut Operands*, exprs: checker.IrExprs, id: checker.ExprId, t: checker.Type, check: checker.IrCheck) {
+    let outer: CPre = self->#open_pre()
+    let x: cir.Expr = self->checked(self->#emit_ir_as(exprs, id, t), check)
+    let own: CPre = self->#close_pre(#outer)
+    self->#add_operand(#ops, Operand { x: x, typ: t }, own)
+}
+
+// The value of 'id' for a place of type t
+fn Emitter.#emit_ir_as(exprs: checker.IrExprs, id: checker.ExprId, t: checker.Type) -> cir.Expr
+    requires exprs.has(id)
+{
+    let x: EmittedExpr = self->#emit_ir(exprs, id)
+    return self->#adapt_slice_ro(x.x, x.typ, t)
+}
+
+fn Emitter.#emit_ir_args(#ops: mut Operands*, exprs: checker.IrExprs, args: checker.ExprId[], sig: checker.ResolvedSig)
+    requires args.len() == sig.effect_params.len() + sig.pure_params.len()
+{
+    let n: i64 = sig.effect_params.len()
+    for i, t in sig.effect_params { self->#emit_operand_as(#ops, exprs, args[i], t, checker.IrCheck.None) }
+    for i, t in sig.pure_params { self->#emit_operand_as(#ops, exprs, args[n + i], t, checker.IrCheck.None) }
+}
+
+fn Emitter.with_arena(ops: Operands*) -> cir.Expr[] {
+    let xs: mut cir.Expr[] = new [; ops->len + 1]
+    xs.#push(self->arena_x())
+    for x in ops->exprs() { xs.#push(x) }
+    return xs
+}
+
+// A receiver that is looked at: its value
+fn Emitter.#emit_ir_recv(exprs: checker.IrExprs, id: checker.ExprId, arrow: bool) -> cir.Expr
+    requires exprs.has(id)
+{
+    if arrow {
+        let x: cir.Expr = self->#emit_ir(exprs, id).x
+        if let cir.Node.Call(_) = x.node { return cir.prefix(cir.PrefixOp.Deref, cir.paren(x)) }
+        return cir.prefix(cir.PrefixOp.Deref, x)
+    }
+    if is_ir_place(exprs, id) { return cir.prefix(cir.PrefixOp.Deref, self->#emit_ir_place(exprs, id).ptr) }
+    return self->#emit_ir(exprs, id).x
+}
+
+// What a method or the operation of an effect gets for its receiver: a pointer
+fn Emitter.#emit_recv_ptr(exprs: checker.IrExprs, id: checker.ExprId, arrow: bool, mutates: bool) -> Operand
+    requires exprs.has(id)
+{
+    let t: checker.Type = checker.ptr_type(self->base_type(*exprs.at(id)).id, mutates)
+    if arrow { return Operand { x: self->#emit_ir(exprs, id).x, typ: t } }
+    if is_ir_place(exprs, id) { return Operand { x: self->#emit_ir_place(exprs, id).ptr, typ: t } }
+    let x: cir.Expr = self->#emit_ir(exprs, id).x
+    if is_ir_lvalue(exprs, id) { return Operand { x: cir.addr(x), typ: t } }
+    return Operand { x: self->boxed(x, t.id()), typ: t }
+}
+
+// A pointer to a value that has no place of its own
+fn Emitter.boxed(x: cir.Expr, tid: checker.TypeId) -> cir.Expr {
+    return cir.array_lit("const #{c_resolved_type(self->prog.types, checker.value_type(tid))}[1]", new [x])
+}
+
+fn Emitter.#call_func(fid: checker.FuncId, ops: Operands*) -> cir.Expr
+    requires self->prog.funcs.has(fid)
+{
+    let fi: checker.FuncInfo* = self->prog.funcs.at(fid)
+    let changes: bool = sig_changes(fi->sig) || (!fi->recv_type_id.is_none() && fi->recv_mutate)
+    return cir.program_call(cir.named(self->#callee_name(fid)), self->with_arena(ops), func_needs_wrapper(*fi), changes)
+}
+
+// An operation that the language has for the type nt
+fn Emitter.builtin(nt: checker.NamedType, op: checker.OpInfo, ops: Operands*) -> cir.Expr {
+    let name: text = "batt_#{nt.name}_#{op.name}"
+    if op.needs_arena { return cir.call(name, self->with_arena(ops)) }
+    return cir.call(name, ops->exprs())
+}
+
+fn Emitter.#emit_ir_node(exprs: checker.IrExprs, id: checker.ExprId) -> EmittedExpr
+    requires exprs.has(id)
+{
+    let e: checker.IrExpr = *exprs.at(id)
+    return EmittedExpr { x: self->#emit_node(exprs, e), typ: e.typ, is_opt: e.is_opt }
+}
+
+fn Emitter.#emit_push(exprs: checker.IrExprs, p: checker.IrPush) -> cir.Expr {
+    let t: checker.Type = exprs.at(p.x)->typ
+    let elem_t: checker.Type = checker.value_type(t.id())
+    let ops: mut Operands* = operands(2, true)
+    ops->#add(Operand { x: self->#emit_ir_recv(exprs, p.x, false), typ: t })
+    if let checker.IrCheck.Refined(tid) = p.check {
+        // The place of the statement is what is reported for the value.
+        let outer: CPre = self->#open_pre()
+        let val: cir.Expr = self->#emit_ir_as(exprs, p.value, elem_t)
+        let kept: cir.Expr = self->#hoist_value("_batt_pv_#{self->#next_seq()}", c_resolved_type(self->prog.types, elem_t), val)
+        let nt: checker.NamedType* = self->prog.types.at(tid)
+        let pred: cir.Expr = cir.call("_batt_pred_#{nt->slice_key}", new [self->arena_x(), kept])
+        let check: cir.Stmt = self->stmt(cir.StmtNode.Contract(cir.Contract { cond: pred, message: "refinement check failed for #{nt->name}", is_caller: false }))
+        self->#hoist(self->stmt(cir.StmtNode.Guarded(cir.Block { stmts: new [check] })), cir.Timing.Runs)
+        let own: CPre = self->#close_pre(#outer)
+        self->#add_operand(#ops, Operand { x: kept, typ: elem_t }, own)
+    } else {
+        self->#emit_operand_as(#ops, exprs, p.value, elem_t, checker.IrCheck.None)
+    }
+    self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_PUSH", t.id())
+    return cir.program_call(cir.named("_batt_mut_slice_push_#{self->slice_key(t)}"), ops->exprs(), true, true)
+}
+
+fn Emitter.#emit_node(exprs: checker.IrExprs, e: checker.IrExpr) -> cir.Expr {
+    match e.node {
+        checker.IrNode.SelfValue | checker.IrNode.Receiver => { return cir.fixed_var(self->fun.receiver) }
+        checker.IrNode.Result => { return cir.fixed_var(self->fun.returned) }
+        checker.IrNode.Param(i) => { return cir.fixed_var(self->fun.params[i.index]) }
+        checker.IrNode.Local(i) => {
+            if self->fun.is_lent[i.index] { return cir.mut_var(self->fun.locals[i.index]) }
+            return cir.fixed_var(self->fun.locals[i.index])
+        }
+        checker.IrNode.FuncValue(fid) => { return cir.named(self->#emit_fnval_ref(fid)) }
+        checker.IrNode.Int(v) => {
+            if self->base_type(e).kind == checker.TypeKind.U8 { return cir.named("(uint8_t)#{v}") }
+            return cir.named("INT64_C(#{v})")
+        }
+        checker.IrNode.Bool(v) => {
+            if v { return cir.named("true") }
+            return cir.named("false")
+        }
+        checker.IrNode.Text(v) => { return cir.text_of(v) }
+        checker.IrNode.Embed(i) => { return self->#embedded(i, e.typ.is_slice()) }
+        checker.IrNode.EnumValue(i) => {
+            let nt: checker.NamedType = *self->prog.types.at(e.typ.id())
+            if nt.kind == checker.TypeKind.IntEnum { return c_enum_value(nt, i) }
+            return cir.paren(c_enum_value(nt, i))
+        }
+        checker.IrNode.Variant(v) => {
+            let nt: checker.NamedType* = self->prog.types.at(e.typ.id())
+            let info: checker.VariantInfo = nt->variants[v.variant]
+            return c_variant(nt->cname, info.name, self->checked(self->#emit_ir_as(exprs, v.payload, info.payload), info.check))
+        }
+        checker.IrNode.Struct(inits) => { return self->#emit_struct(exprs, self->base_type(e), inits) }
+        checker.IrNode.Interp(p) => { return self->#emit_interp(exprs, p) }
+        checker.IrNode.AnonFn(i) => { return cir.named(self->#emit_anon_fn(self->body.anon_fns[i])) }
+        checker.IrNode.New(n) => {
+            let t: checker.Type = checker.value_type(e.typ.id())
+            let val: cir.Expr = self->checked(self->#emit_ir_as(exprs, n.value, t), n.check)
+            return cir.call(self->#register_new_helper(t), new [self->arena_x(), val])
+        }
+        checker.IrNode.SliceOf(l) => { return self->#emit_slice_of(exprs, l, e.typ) }
+        checker.IrNode.SliceFill(f) => {
+            let t: checker.Type = checker.value_type(e.typ.id())
+            let ops: mut Operands* = operands(2, true)
+            self->#emit_operand_as(#ops, exprs, f.value, t, f.check)
+            self->#emit_operand(#ops, exprs, f.len)
+            self->#use_local_slice_op("BATT_DEFINE_NEW_SLICE_FILL", t.id())
+            return self->#built_slice(cir.checked_call("_batt_new_slice_fill_#{self->slice_key(t)}", self->with_arena(ops)), e.typ)
+        }
+        checker.IrNode.SliceCap(n) => {
+            let cap: cir.Expr = self->#emit_ir(exprs, n).x
+            self->#use_local_slice_op("BATT_DEFINE_NEW_SLICE_CAP", e.typ.id())
+            return self->#built_slice(cir.checked_call("_batt_new_slice_cap_#{self->slice_key(e.typ)}", new [self->arena_x(), cap]), e.typ)
+        }
+        checker.IrNode.Paren(x) => { return cir.paren(self->#emit_ir(exprs, x).x) }
+        checker.IrNode.Not(x) => { return cir.prefix(cir.PrefixOp.Not, self->#emit_ir(exprs, x).x) }
+        checker.IrNode.Neg(x) => { return cir.call("batt_neg_i64", new [self->#emit_ir(exprs, x).x]) }
+        checker.IrNode.Deref(x) => { return cir.prefix(cir.PrefixOp.Deref, self->#emit_ir(exprs, x).x) }
+        checker.IrNode.AddrOf(x) => { return self->#emit_ir_place(exprs, x).ptr }
+        checker.IrNode.Binary(b) => {
+            if b.op == token.Kind.And || b.op == token.Kind.Or { return self->#emit_short_circuit(exprs, b) }
+            let left: EmittedExpr = self->#emit_ir(exprs, b.left)
+            let ops: mut Operands* = operands(2, true)
+            ops->#add(left.operand())
+            self->#emit_operand(#ops, exprs, b.right)
+            return self->binary(b.op, left.typ, ops->at(0), ops->at(1))
+        }
+        checker.IrNode.OrElse(o) => { return self->#emit_or_else(exprs, o).x }
+        checker.IrNode.Index(i) => {
+            let x: EmittedExpr = self->#emit_ir(exprs, i.x)
+            let ops: mut Operands* = operands(2, true)
+            ops->#add(x.operand())
+            self->#emit_operand(#ops, exprs, i.index)
+            return cir.checked_call(self->#slice_helper("get", "GET", x.typ), ops->exprs())
+        }
+        checker.IrNode.TextSub(t) => { return cir.call("batt_text_sub", self->#emit_sub(exprs, t)->exprs()) }
+        checker.IrNode.SliceSub(s) => {
+            let ops: mut Operands* = self->#emit_sub(exprs, s)
+            return cir.checked_call(self->#slice_helper("sub", "SUB", exprs.at(s.x)->typ), self->with_arena(ops))
+        }
+        checker.IrNode.Field(f) => {
+            let name: text = c_name(self->base_type(*exprs.at(f.x)).fields[f.field].name)
+            if !f.arrow && is_ir_place(exprs, f.x) { return cir.member(self->#emit_ir_place(exprs, f.x).ptr, true, name) }
+            return cir.member(self->#emit_ir(exprs, f.x).x, f.arrow, name)
+        }
+        checker.IrNode.DirectCall(c) => {
+            let ops: mut Operands* = operands(c.args.len(), true)
+            self->#emit_ir_args(#ops, exprs, c.args, self->prog.funcs.at(c.func_id)->sig)
+            return self->#call_func(c.func_id, ops)
+        }
+        checker.IrNode.ValueCall(c) => {
+            let callee: EmittedExpr = self->#emit_ir(exprs, c.callee)
+            let sig: checker.ResolvedSig = self->base_type(*exprs.at(c.callee)).fn_sig
+            let ops: mut Operands* = operands(c.args.len() + 1, true)
+            ops->#add(callee.operand())
+            self->#emit_ir_args(#ops, exprs, c.args, sig)
+            let args: mut cir.Expr[] = new [; ops->len]
+            args.#push(self->arena_x())
+            for i in 1..<ops->len { args.#push(ops->at(i)) }
+            return cir.program_call(ops->at(0), args, false, sig_changes(sig))
+        }
+        checker.IrNode.Method(m) => {
+            let fi: checker.FuncInfo* = self->prog.funcs.at(m.func_id)
+            let ops: mut Operands* = operands(m.args.len() + 1, true)
+            ops->#add(self->#emit_recv_ptr(exprs, m.recv, m.arrow, fi->recv_mutate))
+            self->#emit_ir_args(#ops, exprs, m.args, fi->sig)
+            return self->#call_func(m.func_id, ops)
+        }
+        checker.IrNode.Builtin(c) => {
+            let nt: checker.NamedType = self->base_type(*exprs.at(c.recv))
+            let op: checker.OpInfo = nt.ops[c.op]
+            let ops: mut Operands* = operands(c.args.len() + 1, true)
+            ops->#add(Operand { x: self->#emit_ir_recv(exprs, c.recv, c.arrow), typ: checker.value_type(nt.id) })
+            self->#emit_ir_args(#ops, exprs, c.args, op.sig)
+            return self->builtin(nt, op, ops)
+        }
+        checker.IrNode.EffectOp(c) => {
+            let nt: checker.NamedType = self->base_type(*exprs.at(c.recv))
+            let op: checker.OpInfo = nt.ops[c.op]
+            let ops: mut Operands* = operands(c.args.len() + 1, true)
+            ops->#add(self->#emit_recv_ptr(exprs, c.recv, c.arrow, op.mutate))
+            self->#emit_ir_args(#ops, exprs, c.args, op.sig)
+            let changes: bool = op.mutate || sig_changes(op.sig)
+            if op_needs_wrapper(op) { return cir.program_call(cir.named("_batt_call_#{nt.slice_key}_#{op.name}"), self->with_arena(ops), true, changes) }
+            return cir.program_call(cir.named("#{nt.cname}_#{op.name}"), self->with_arena(ops), false, changes)
+        }
+        checker.IrNode.Push(p) => { return self->#emit_push(exprs, p) }
+        checker.IrNode.SliceOp(s) => {
+            let x: cir.Expr = self->#emit_ir_recv(exprs, s.x, false)
+            return self->#slice_op(s.op, x, exprs.at(s.x)->typ)
+        }
+        checker.IrNode.Inspect(i) => {
+            let x: cir.Expr = self->#emit_ir_recv(exprs, i.x, i.arrow)
+            let helper: text = self->#register_inspect_helper(checker.value_type(self->base_type(*exprs.at(i.x)).id))
+            return cir.call(helper, new [self->arena_x(), x])
+        }
+    }
+}
+
+// What is taken a part of, and the bounds as the runtime takes them: the low one, whether
+// there is a high one, and the high one
+fn Emitter.#emit_sub(exprs: checker.IrExprs, s: checker.IrSub) -> mut Operands* {
+    let ops: mut Operands* = operands(4, true)
+    ops->#add(self->#emit_ir(exprs, s.x).operand())
+    if let checker.IrBound.At(b) = s.low { self->#emit_operand(#ops, exprs, b) } else { ops->#add(constant("INT64_C(0)")) }
+    if let checker.IrBound.At(b) = s.high {
+        ops->#add(constant("true"))
+        self->#emit_operand(#ops, exprs, b)
+    } else {
+        ops->#add(constant("false"))
+        ops->#add(constant("INT64_C(0)"))
+    }
+    return ops
+}
+
+// A slice that was just built, which is mutable in C, as one of type t
+fn Emitter.#built_slice(x: cir.Expr, t: checker.Type) -> cir.Expr {
+    return self->#adapt_slice_ro(x, checker.slice_type(t.id(), true), t)
+}
+
+fn Emitter.#emit_slice_of(exprs: checker.IrExprs, l: checker.IrSliceOf, t: checker.Type) -> cir.Expr {
+    let sk: text = self->slice_key(t)
+    if l.elems.is_empty() {
+        self->#use_local_slice_op("BATT_DEFINE_NEW_SLICE_EMPTY", t.id())
+        return self->#built_slice(cir.call("_batt_new_slice_empty_#{sk}", new [self->arena_x()]), t)
+    }
+    let elem_t: checker.Type = checker.value_type(t.id())
+    let ops: mut Operands* = operands(l.elems.len(), false)
+    for x in l.elems { self->#emit_operand_as(#ops, exprs, x, elem_t, l.check) }
+    self->#use_local_slice_op("BATT_DEFINE_NEW_SLICE_COPY", t.id())
+    let items: cir.Expr = cir.array_lit("const #{c_resolved_type(self->prog.types, elem_t)}[]", ops->exprs())
+    return self->#built_slice(cir.call("_batt_new_slice_copy_#{sk}", new [self->arena_x(), items, cir.named("#{l.elems.len()}")]), t)
+}
+
+// The text of a value between the parts of a text
+fn Emitter.#emit_to_text(exprs: checker.IrExprs, v: checker.IrInterpValue) -> cir.Expr {
+    let x: EmittedExpr = self->#emit_ir(exprs, v.x)
+    let checker.IrToText.Op(i) = v.to_text else { return self->#slice_op(checker.SliceOp.ToText, x.x, x.typ) }
+    let nt: checker.NamedType = self->base_type(*exprs.at(v.x))
+    let op: checker.OpInfo = nt.ops[i]
+    if nt.kind == checker.TypeKind.Text { return x.x }
+    let ops: mut Operands* = operands(1, true)
+    if op.is_builtin {
+        ops->#add(x.operand())
+        return self->builtin(nt, op, ops)
+    }
+    ops->#add(Operand { x: cir.paren(self->boxed(cir.paren(x.x), nt.id)), typ: checker.ptr_type(nt.id, false) })
+    return self->#call_func(op.func_id, ops)
+}
+
+fn Emitter.#emit_interp(exprs: checker.IrExprs, p: checker.IrInterp) -> cir.Expr {
+    let text_t: checker.Type = checker.value_type(checker.text_id())
+    let ops: mut Operands* = operands(p.parts.len() + p.values.len(), false)
+    for i, part in p.parts {
+        if !part.is_empty() { ops->#add(Operand { x: cir.text_of(part), typ: text_t }) }
+        if i < p.values.len() {
+            let outer: CPre = self->#open_pre()
+            let x: cir.Expr = self->#emit_to_text(exprs, p.values[i])
+            let own: CPre = self->#close_pre(#outer)
+            self->#add_operand(#ops, Operand { x: x, typ: text_t }, own)
+        }
+    }
+    if ops->len == 0 { return cir.text_of("") }
+    if ops->len == 1 { return ops->at(0) }
+    return cir.call("batt_text_join", new [self->arena_x(), cir.array_lit("const batt_text[]", ops->exprs()), cir.named("#{ops->len}")])
+}
+
+fn Emitter.#emit_struct(exprs: checker.IrExprs, nt: checker.NamedType, inits: checker.IrFieldInit[]) -> cir.Expr {
+    let ops: mut Operands* = operands(inits.len(), has_checked_field(nt))
+    let ranks: mut i64[] = new [; inits.len()]
+    for f in inits {
+        self->#emit_operand_as(#ops, exprs, f.value, nt.fields[f.field].typ, checker.IrCheck.None)
+        ranks.#push(f.field)
+    }
+    // C takes the values in the order in which the struct has its fields.
+    self->#keep_order(#ops, ranks)
+    if !has_checked_field(nt) {
+        let vals: mut cir.Init[] = new [; inits.len()]
+        for i, f in inits { vals.#push(cir.Init { name: c_name(nt.fields[f.field].name), value: ops->at(i) }) }
+        return cir.struct_lit(nt.cname, vals, false)
+    }
+    let args: mut cir.Expr[] = new [; inits.len() + 1]
+    args.#push(self->arena_x())
+    for i in 0..<nt.fields.len() {
+        for k, f in inits {
+            if f.field == i { args.#push(ops->at(k)) }
+        }
+    }
+    let call: cir.Expr = cir.checked_call("_batt_ctor_#{nt.slice_key}", args)
+    return cir.Expr { node: call.node, timing: cir.later(call.timing, cir.Timing.Runs) }
+}

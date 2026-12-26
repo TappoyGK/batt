@@ -1,0 +1,513 @@
+use util.stack(T = Job) as job_list
+use util.stack(T = OpenLiteral) as literal_list
+use util.stack(T = Piece) as piece_list
+use util.diag
+use util.strbuf as sb
+use util.text_hash_map(V = i64) as id_by_name
+
+// Writes the tree of cir.bt as text in C: the indentation, the '#line's, the guards of the
+// contracts and the names of the variables are put on here and nowhere else.
+
+struct Printer {
+    vars: Var[],
+    names: mut text[], // of the variables, by number; "" before the declaration
+    in_scope: mut VarId[], // the first scope_len of it
+    scope_len: i64,
+    name_ids: mut id_by_name.TextHashMap*, // a number for each name that was declared
+    name_counts: mut i64[], // by that number: how many of the variables in scope have it
+    emit_lines: bool,
+    is_guarded: bool, // between an #ifndef for the contracts and its #endif
+}
+
+fn make_printer(vars: Var[], emit_lines: bool) -> mut Printer* {
+    return new Printer { vars: vars, names: new [""; vars.len()], in_scope: new [no_var(); vars.len()], scope_len: 0, name_ids: new id_by_name.make(), name_counts: new [; vars.len()], emit_lines: emit_lines, is_guarded: false }
+}
+
+// Gives the variable its name in C, for as long as the scope is open. Only one that would
+// hide another gets a name of its own.
+fn Printer.#declare(id: VarId) -> text
+    requires id.index >= 0 && id.index < self->vars.len() && self->scope_len < self->in_scope.len()
+{
+    let mut name: text = self->vars[id.index].name
+    if self->count(name) > 0 { name = "_batt_l_#{id.index}_#{name}" }
+    self->#add_count(name, 1)
+    self->names[id.index] = name
+    self->in_scope[self->scope_len] = id
+    self->scope_len = self->scope_len + 1
+    return name
+}
+
+// How many of the variables in scope have the name
+fn Printer.count(name: text) -> i64 {
+    let i = self->name_ids->get(name) else { return 0 }
+    return self->name_counts[i]
+}
+
+fn Printer.#add_count(name: text, n: i64) {
+    if let i = self->name_ids->get(name) {
+        self->name_counts[i] = self->name_counts[i] + n
+        return
+    }
+    let _ = self->name_ids->#insert(name, self->name_counts.len())
+    self->name_counts.#push(n)
+}
+
+fn Printer.#end_scope(scope_len: i64)
+    requires scope_len >= 0 && scope_len <= self->scope_len
+{
+    for id in self->in_scope[scope_len:self->scope_len] {
+        self->#add_count(self->names[id.index], -1)
+    }
+    self->scope_len = scope_len
+}
+
+fn Printer.wraps() -> bool { return !self->emit_lines }
+
+fn prefix_text(op: PrefixOp) -> text {
+    match op {
+        PrefixOp.Deref => { return "*" }
+        PrefixOp.Addr => { return "&" }
+        PrefixOp.Not => { return "!" }
+        PrefixOp.ToI64 => { return "(int64_t)" }
+        PrefixOp.ToChars => { return "(const char *)" }
+        PrefixOp.Next => { return "" }
+    }
+}
+
+fn is_prefix(x: Expr) -> bool {
+    if let Node.Prefix(_) = x.node { return true }
+    return false
+}
+
+// What is still to be written of an expression. It is kept in a list and not on the stack
+// of C, since 'a + b + c' and 'x.f().g()' can go deep.
+enum Piece {
+    Code(text),
+    Whole(Expr),
+    Operand(Expr), // of something that binds more tightly than a prefix
+    Bare(Expr), // without parentheses around the whole
+    EndItem, // the item of a literal that has been written so far
+    EndLiteral(ItemsStyle),
+}
+
+struct ItemsStyle {
+    ctype: text, // "" for none
+    max: i64, // the length from which each item has a line of its own, 0 for none
+}
+
+// A literal whose items are being written: how it is laid out depends on all of them.
+struct OpenLiteral {
+    outer: mut sb.StrBuf*, // what it is a part of
+    items: mut text[],
+}
+
+fn Printer.push_expr(#b: mut sb.StrBuf*, x: Expr, ind: text) { self->push_pieces(#b, Piece.Whole(x), ind) }
+
+fn Printer.push_bare(#b: mut sb.StrBuf*, x: Expr, ind: text) { self->push_pieces(#b, Piece.Bare(x), ind) }
+
+fn Printer.push_pieces(#to: mut sb.StrBuf*, first: Piece, ind: text) {
+    let left: mut piece_list.Stack* = new piece_list.make()
+    let literals: mut literal_list.Stack* = new literal_list.make()
+    let mut b: mut sb.StrBuf* = to
+    left->#push(first)
+    while true {
+        let next = left->#pop() else { break }
+        match next {
+            Piece.Code(s) => { b->#push_text(s) }
+            Piece.Whole(x) => {
+                let n: i64 = literal_len(x)
+                if n > 0 {
+                    literals->#push(#OpenLiteral { outer: b, items: new [; n] })
+                    b = sb.make()
+                }
+                self->push_parts(#b, #left, x, ind)
+            }
+            Piece.Operand(x) => {
+                if is_prefix(x) {
+                    push_all(#left, new [Piece.Code("("), Piece.Whole(x), Piece.Code(")")])
+                } else {
+                    left->#push(Piece.Whole(x))
+                }
+            }
+            Piece.Bare(x) => {
+                match x.node {
+                    Node.Infix(i) => { push_all(#left, new [Piece.Whole(*i.left), Piece.Code(" #{i.op} "), Piece.Whole(*i.right)]) }
+                    Node.Paren(p) => { left->#push(Piece.Whole(*p)) }
+                    _ => { left->#push(Piece.Whole(x)) }
+                }
+            }
+            Piece.EndItem => {
+                let l = literals->#pop() else { break }
+                l.items.#push(b->to_text())
+                literals->#push(#l)
+                b = sb.make()
+            }
+            Piece.EndLiteral(style) => {
+                let l = literals->#pop() else { break }
+                b = l.outer
+                self->push_items(#b, style.ctype, l.items, style.max, ind)
+            }
+        }
+    }
+}
+
+// The number of the items of a literal, 0 for anything else
+fn literal_len(x: Expr) -> i64 {
+    match x.node {
+        Node.StructLit(l) => { return l.inits.len() }
+        Node.ArrayLit(l) => { return l.items.len() }
+        _ => { return 0 }
+    }
+}
+
+// The last one that is pushed is the next one to be written.
+fn push_all(#left: mut piece_list.Stack*, pieces: Piece[]) {
+    let mut i: i64 = pieces.len()
+    while i > 0 {
+        i = i - 1
+        left->#push(pieces[i])
+    }
+}
+
+fn Printer.push_parts(#b: mut sb.StrBuf*, #left: mut piece_list.Stack*, x: Expr, ind: text) {
+    match x.node {
+        Node.Var(id) => { b->#push_text(self->names[id.index]) }
+        Node.Name(s) => { b->#push_text(s) }
+        Node.Text(s) => { b->#push_text(self->text_lit(s, ind)) }
+        Node.Chars(s) => {
+            b->#push_byte('"')
+            b->#push_c_escaped(s)
+            b->#push_byte('"')
+        }
+        Node.Call(c) => {
+            let parts: mut Piece[] = new [; c.args.len() * 2 + 4]
+            parts.#push(Piece.Operand(*c.callee))
+            parts.#push(Piece.Code("("))
+            for i, a in c.args {
+                if i > 0 { parts.#push(Piece.Code(", ")) }
+                parts.#push(Piece.Whole(a))
+            }
+            if c.has_place {
+                if !c.args.is_empty() { parts.#push(Piece.Code(", ")) }
+                parts.#push(Piece.Code("__FILE__, __LINE__"))
+            }
+            parts.#push(Piece.Code(")"))
+            push_all(#left, parts)
+        }
+        Node.Prefix(p) => {
+            b->#push_text(prefix_text(p.op))
+            if p.op == PrefixOp.Next { left->#push(Piece.Code("++")) }
+            if p.op == PrefixOp.Deref { left->#push(Piece.Operand(*p.x)) } else { left->#push(Piece.Whole(*p.x)) }
+        }
+        Node.Infix(_) => { push_all(#left, new [Piece.Code("("), Piece.Bare(x), Piece.Code(")")]) }
+        Node.Choice(c) => { push_all(#left, new [Piece.Whole(*c.cond), Piece.Code(" ? "), Piece.Whole(*c.yes), Piece.Code(" : "), Piece.Whole(*c.no)]) }
+        Node.Member(m) => {
+            let mut dot: text = "."
+            if m.arrow { dot = "->" }
+            push_all(#left, new [Piece.Operand(*m.x), Piece.Code("#{dot}#{m.name}")])
+        }
+        Node.Elem(e) => { push_all(#left, new [Piece.Operand(*e.x), Piece.Code("["), Piece.Bare(*e.index), Piece.Code("]")]) }
+        Node.Paren(p) => { push_all(#left, new [Piece.Code("("), Piece.Whole(*p), Piece.Code(")")]) }
+        Node.StructLit(l) => {
+            let parts: mut Piece[] = new [; l.inits.len() * 3 + 1]
+            for i in l.inits {
+                parts.#push(Piece.Code(".#{i.name} = "))
+                parts.#push(Piece.Whole(i.value))
+                parts.#push(Piece.EndItem)
+            }
+            let mut max: i64 = struct_lit_inline_max()
+            if l.is_short { max = 0 }
+            parts.#push(Piece.EndLiteral(ItemsStyle { ctype: l.ctype, max: max }))
+            push_all(#left, parts)
+        }
+        Node.ArrayLit(l) => {
+            let parts: mut Piece[] = new [; l.items.len() * 2 + 1]
+            for i in l.items {
+                parts.#push(Piece.Whole(i))
+                parts.#push(Piece.EndItem)
+            }
+            parts.#push(Piece.EndLiteral(ItemsStyle { ctype: l.ctype, max: 0 }))
+            push_all(#left, parts)
+        }
+    }
+}
+
+fn Printer.expr_text(x: Expr, ind: text) -> text {
+    let b: mut sb.StrBuf* = sb.make()
+    self->push_expr(#b, x, ind)
+    return b->to_text()
+}
+
+fn Printer.text_lit(s: text, ind: text) -> text {
+    let b: mut sb.StrBuf* = sb.with_cap(s.len() + 32)
+    if !self->wraps() || !has_inner_newline(s) {
+        b->#push_text("BATT_TEXT(\"")
+        b->#push_c_escaped(s)
+        b->#push_text("\")")
+        return b->to_text()
+    }
+    b->#push_text("BATT_TEXT(\n")
+    let mut start: i64 = 0
+    while start < s.len() {
+        let mut end: i64 = s.len()
+        if let off = s[start:].index_byte('\n') { end = start + off + 1 }
+        b->#push_text("#{ind}    \"")
+        b->#push_c_escaped(s[start:end])
+        b->#push_text("\"\n")
+        start = end
+    }
+    b->#push_text("#{ind})")
+    return b->to_text()
+}
+
+// 'open' and the items on one line, or an item a line when one has several lines or
+// together they are longer than 'max' (0: any length).
+fn Printer.push_items(#b: mut sb.StrBuf*, ctype: text, items: text[], max: i64, ind: text) {
+    let mut total: i64 = 0
+    let mut is_tall: bool = false
+    for it in items {
+        total = total + it.len() + 2
+        if it.contains("\n") { is_tall = true }
+    }
+    if max > 0 && self->wraps() && total > max { is_tall = true }
+    let mut head: text = ""
+    if !ctype.is_empty() { head = "(#{ctype})" }
+    if is_tall {
+        b->#push_text("#{head}{\n")
+        for it in items { b->#push_text("#{ind}    #{indent_continuation(it, "    ")},\n") }
+        b->#push_text("#{ind}}")
+        return
+    }
+    b->#push_text("#{head}{ ")
+    for i, it in items {
+        if i > 0 { b->#push_text(", ") }
+        b->#push_text(it)
+    }
+    b->#push_text(" }")
+}
+
+impl fn push_line_directive(#b: mut sb.StrBuf*, emit_lines: bool, file: text, line: i64) {
+    if !emit_lines || file.is_empty() || line <= 0 {
+        return
+    }
+    b->#push_text("#line #{line} \"")
+    b->#push_c_escaped(file)
+    b->#push_line("\"")
+}
+
+impl fn fmt_decl(ctype: text, name: text) -> text {
+    if ctype.is_empty() || ctype.byte(ctype.len() - 1) != '*' {
+        return "#{ctype} #{name}"
+    }
+    return "#{ctype}#{name}"
+}
+
+fn has_inner_newline(s: text) -> bool {
+    return s.len() > 1 && s[:s.len() - 1].contains("\n")
+}
+
+// A struct literal longer than this is written one field per line.
+fn struct_lit_inline_max() -> i64 {
+    return 80
+}
+
+// Adds 'extra' after every line break of 'code', so a multi-line value keeps its
+// shape when placed one level deeper.
+fn indent_continuation(code: text, extra: text) -> text {
+    if !code.contains("\n") {
+        return code
+    }
+    let b: mut sb.StrBuf* = sb.with_cap(code.len() + 32)
+    for ch in code {
+        b->#push_byte(ch)
+        if ch == '\n' {
+            b->#push_text(extra)
+        }
+    }
+    return b->to_text()
+}
+
+// What is still to be written of the statements, kept in a list as Piece is
+enum Job {
+    Stmt(StmtJob),
+    ElseIf(StmtJob), // an 'if' whose line has the 'else' of the one before it
+    Line(text),
+    EndScope(i64), // the variables from this one on are no longer in scope
+    EndGuard,
+}
+
+struct StmtJob {
+    s: Stmt,
+    ind: text,
+}
+
+// Puts a block with a scope of its own in front of what is left.
+fn add_block(#left: mut job_list.Stack*, scope_len: i64, block: Block, ind: text) {
+    left->#push(Job.EndScope(scope_len))
+    add_stmts(#left, block, ind)
+}
+
+fn add_stmts(#left: mut job_list.Stack*, block: Block, ind: text) {
+    let mut i: i64 = block.stmts.len()
+    while i > 0 {
+        i = i - 1
+        left->#push(Job.Stmt(StmtJob { s: block.stmts[i], ind: ind }))
+    }
+}
+
+fn Printer.#push_stmts(#b: mut sb.StrBuf*, block: Block, ind: text) {
+    let left: mut job_list.Stack* = new job_list.make()
+    add_stmts(#left, block, ind)
+    while true {
+        let next = left->#pop() else { break }
+        match next {
+            Job.Stmt(j) => { self->#push_stmt(#b, #left, j.s, j.ind) }
+            Job.ElseIf(j) => {
+                push_line_directive(#b, self->emit_lines, j.s.pos.file, j.s.pos.line)
+                b->#push_text("#{j.ind}} else ")
+                if let StmtNode.If(i) = j.s.node { self->push_if(#b, #left, i, j.ind) }
+            }
+            Job.Line(s) => { b->#push_line(s) }
+            Job.EndScope(n) => { self->#end_scope(n) }
+            Job.EndGuard => {
+                self->is_guarded = false
+                b->#push_line("#endif")
+            }
+        }
+    }
+}
+
+fn Printer.push_if(#b: mut sb.StrBuf*, #left: mut job_list.Stack*, s: If, ind: text) {
+    b->#push_text("if (")
+    self->push_bare(#b, s.cond, ind)
+    b->#push_line(") {")
+    let inner: text = "#{ind}    "
+    match s.other {
+        Else.None => { left->#push(Job.Line("#{ind}}")) }
+        Else.If(st) => { left->#push(Job.ElseIf(StmtJob { s: *st, ind: ind })) }
+        Else.Block(block) => {
+            left->#push(Job.Line("#{ind}}"))
+            add_block(#left, self->scope_len, block, inner)
+            left->#push(Job.Line("#{ind}} else {"))
+        }
+    }
+    add_block(#left, self->scope_len, s.then, inner)
+}
+
+fn Printer.push_switch(#b: mut sb.StrBuf*, #left: mut job_list.Stack*, s: Switch, ind: text) {
+    b->#push_text("#{ind}switch (")
+    self->push_bare(#b, s.x, ind)
+    b->#push_line(") {")
+    left->#push(Job.Line("#{ind}}"))
+    let mut i: i64 = s.cases.len()
+    while i > 0 {
+        i = i - 1
+        let c: Case = s.cases[i]
+        left->#push(Job.Line("#{ind}}"))
+        add_block(#left, self->scope_len, c.body, "#{ind}    ")
+        let head: mut sb.StrBuf* = sb.make()
+        for k, item in c.items {
+            if k > 0 { head->#push_text("\n") }
+            head->#push_text("#{ind}case #{item}:")
+        }
+        if c.items.is_empty() { head->#push_text("#{ind}default:") }
+        left->#push(Job.Line("#{head->to_text()} {"))
+    }
+}
+
+fn Printer.#push_for(#b: mut sb.StrBuf*, #left: mut job_list.Stack*, s: For, ind: text) {
+    left->#push(Job.EndScope(self->scope_len))
+    // The start is written before the counter is in scope.
+    let start: text = self->expr_text(s.start, ind)
+    let ctype: text = self->vars[s.counter.index].ctype
+    b->#push_text("#{ind}for (#{fmt_decl(ctype, self->#declare(s.counter))} = #{start}; ")
+    self->push_bare(#b, s.cond, ind)
+    b->#push_text("; ")
+    for i, step in s.steps {
+        if i > 0 { b->#push_text(", ") }
+        self->push_bare(#b, step, ind)
+    }
+    b->#push_line(") {")
+    left->#push(Job.Line("#{ind}}"))
+    add_block(#left, self->scope_len, s.body, "#{ind}    ")
+}
+
+fn Printer.#push_stmt(#b: mut sb.StrBuf*, #left: mut job_list.Stack*, s: Stmt, ind: text) {
+    if let StmtNode.Guarded(block) = s.node {
+        // The guard comes before the '#line' of what is in it.
+        if !self->is_guarded {
+            b->#push_line("#ifndef BATT_NO_CONTRACTS")
+            self->is_guarded = true
+            left->#push(Job.EndGuard)
+        }
+        add_stmts(#left, block, ind)
+        return
+    }
+    push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
+    match s.node {
+        StmtNode.Decl(d) => {
+            let ctype: text = self->vars[d.id.index].ctype
+            let mut value: text = ""
+            if let OptExpr.Some(x) = d.value { value = " = #{self->expr_text(x, ind)}" }
+            b->#push_line("#{ind}#{fmt_decl(ctype, self->#declare(d.id))}#{value};")
+        }
+        StmtNode.Assign(a) => { b->#push_line("#{ind}#{self->expr_text(a.place, ind)} = #{self->expr_text(a.value, ind)};") }
+        StmtNode.Run(x) => { b->#push_line("#{ind}#{self->expr_text(x, ind)};") }
+        StmtNode.If(i) => {
+            b->#push_text(ind)
+            self->push_if(#b, #left, i, ind)
+        }
+        StmtNode.Switch(w) => { self->push_switch(#b, #left, w, ind) }
+        StmtNode.While(w) => {
+            b->#push_text("#{ind}while (")
+            self->push_bare(#b, w.cond, ind)
+            b->#push_line(") {")
+            left->#push(Job.Line("#{ind}}"))
+            add_block(#left, self->scope_len, w.body, "#{ind}    ")
+        }
+        StmtNode.For(f) => { self->#push_for(#b, #left, f, ind) }
+        StmtNode.Block(block) => {
+            b->#push_line("#{ind}{")
+            left->#push(Job.Line("#{ind}}"))
+            add_block(#left, self->scope_len, block, "#{ind}    ")
+        }
+        StmtNode.Break(_) | StmtNode.EndCase => { b->#push_line("#{ind}break;") }
+        StmtNode.Continue(_) => { b->#push_line("#{ind}continue;") }
+        StmtNode.Return(r) => {
+            match r {
+                Return.Nothing => { b->#push_line("#{ind}return;") }
+                Return.Value(x) => { b->#push_line("#{ind}return #{self->expr_text(x, ind)};") }
+            }
+        }
+        StmtNode.Contract(c) => {
+            let mut name: text = "_BATT_CONTRACT"
+            let mut place: text = ""
+            if c.is_caller {
+                name = "_BATT_CONTRACT_AT"
+                place = ", _batt_file, _batt_line"
+            }
+            b->#push_text("#{ind}#{name}(#{self->expr_text(c.cond, ind)}, \"")
+            b->#push_c_escaped(c.message)
+            b->#push_line("\"#{place});")
+        }
+        StmtNode.Guarded(_) => {}
+    }
+}
+
+fn Printer.#declare_params(f: Fun) -> text[] {
+    let names: mut text[] = new [; f.params.len()]
+    for id in f.params { names.#push(self->#declare(id)) }
+    return names
+}
+
+impl arena fn param_names(f: Fun) -> text[] {
+    return make_printer(f.vars, false)->#declare_params(f)
+}
+
+impl arena fn write(f: Fun, emit_lines: bool) -> text {
+    let p: mut Printer* = make_printer(f.vars, emit_lines)
+    let _ = p->#declare_params(f)
+    let b: mut sb.StrBuf* = sb.with_cap(512)
+    p->#push_stmts(#b, f.block, "    ")
+    return b->to_text()
+}

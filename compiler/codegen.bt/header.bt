@@ -1,3 +1,4 @@
+use cir
 use batt_lang.ast
 use batt_lang.checker
 use util.diag
@@ -253,7 +254,7 @@ fn emit_opt_typedef(#b: mut sb.StrBuf*, types: checker.Types, t: checker.Type) {
     b->#push_line("""
         #ifndef _BATT_OPT_#{key}
         #define _BATT_OPT_#{key}
-        typedef struct batt_opt_#{key} { bool ok; #{fmt_param_decl(ct, "value")}; } batt_opt_#{key};
+        typedef struct batt_opt_#{key} { bool ok; #{cir.fmt_decl(ct, "value")}; } batt_opt_#{key};
         #endif
         """)
 }
@@ -268,24 +269,8 @@ fn c_resolved_return_type(types: checker.Types, sig: checker.ResolvedSig) -> tex
     return c_resolved_type(types, sig.return_type)
 }
 
-fn fmt_param_decl(ctype: text, name: text) -> text {
-    if ctype.is_empty() || ctype.byte(ctype.len() - 1) != '*' {
-        return "#{ctype} #{name}"
-    }
-    return "#{ctype}#{name}"
-}
-
 fn push_param_decl(#b: mut sb.StrBuf*, ctype: text, name: text) {
-    b->#push_text(fmt_param_decl(ctype, name))
-}
-
-fn push_line_directive(#b: mut sb.StrBuf*, emit_lines: bool, file: text, line: i64) {
-    if !emit_lines || file.is_empty() || line <= 0 {
-        return
-    }
-    b->#push_text("#line #{line} \"")
-    b->#push_c_escaped(file)
-    b->#push_line("\"")
+    b->#push_text(cir.fmt_decl(ctype, name))
 }
 
 fn push_synthetic_line(#b: mut sb.StrBuf*, emit_lines: bool, tag: text) {

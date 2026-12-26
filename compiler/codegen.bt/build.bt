@@ -1,0 +1,210 @@
+use cir
+use batt_lang.checker
+use util.chunk_chain(T = cir.Stmt) as cstmt_list
+use util.chunk_chain(T = cir.Var) as cvar_list
+use util.diag
+
+// Makes the tree of cir.bt. An expression of batt can need statements of C before the one
+// that it is in: they are kept in self->pre until that one is made.
+
+// The C function that is being made
+struct CFuncState {
+    vars: mut cvar_list.ChunkChain*,
+    arena_var: cir.VarId,
+    receiver: cir.VarId, // 'self', or cir.no_var()
+    mark: cir.VarId, // where the arena of an 'arena fn' starts
+    returned: cir.VarId, // what the function returns, where its checks look at it
+    params: cir.VarId[], // as ParamId counts them
+    locals: mut cir.VarId[], // by LocalId; cir.no_var() before the declaration
+    pre: mut cstmt_list.ChunkChain*,
+    pre_timing: cir.Timing, // of all that is in pre
+    pos: diag.Pos, // the statement or clause that is being made
+    seq: i64, // the number of the next variable that batt has no name for
+    loop: cir.LoopId, // the innermost one
+    loop_cnt: i64,
+    is_lent: mut bool[], // by LocalId: a call can get a pointer to it, and change it
+}
+
+fn no_func_state() -> CFuncState {
+    return CFuncState {
+        vars: new cvar_list.make(),
+        arena_var: cir.no_var(),
+        receiver: cir.no_var(),
+        mark: cir.no_var(),
+        returned: cir.no_var(),
+        params: new [],
+        locals: new [],
+        pre: new cstmt_list.make(),
+        pre_timing: cir.Timing.Fixed,
+        pos: no_pos(),
+        seq: 0,
+        loop: cir.LoopId { index: -1 },
+        loop_cnt: 0,
+        is_lent: new [],
+    }
+}
+
+fn Emitter.#new_cvar(name: text, ctype: text) -> cir.VarId {
+    let id: cir.VarId = cir.VarId { index: self->fun.vars->len() }
+    self->fun.vars->#push(cir.Var { name: name, ctype: ctype })
+    return id
+}
+
+fn Emitter.#next_seq() -> i64 {
+    let seq: i64 = self->fun.seq
+    self->fun.seq = seq + 1
+    return seq
+}
+
+fn Emitter.arena_x() -> cir.Expr { return cir.fixed_var(self->fun.arena_var) }
+
+fn Emitter.stmt(node: cir.StmtNode) -> cir.Stmt { return cir.Stmt { pos: self->fun.pos, node: node } }
+
+fn Emitter.decl(id: cir.VarId, value: cir.Expr) -> cir.Stmt {
+    return self->stmt(cir.StmtNode.Decl(cir.Decl { id: id, value: cir.OptExpr.Some(value) }))
+}
+
+// Puts a statement before the one that is being made.
+fn Emitter.#hoist(s: cir.Stmt, timing: cir.Timing) {
+    self->fun.pre->#push(s)
+    self->fun.pre_timing = cir.later(self->fun.pre_timing, timing)
+}
+
+// A new variable with the value, declared before the statement that is being made
+fn Emitter.#hoist_value(name: text, ctype: text, x: cir.Expr) -> cir.Expr {
+    let id: cir.VarId = self->#new_cvar(name, ctype)
+    self->#hoist(self->decl(id, x), x.timing)
+    return cir.fixed_var(id)
+}
+
+// What had to be put before a statement or a part of an expression
+struct CPre {
+    stmts: mut cstmt_list.ChunkChain*,
+    timing: cir.Timing,
+}
+
+// Starts a part whose statements are kept apart, and returns those before it.
+fn Emitter.#open_pre() -> CPre {
+    let outer: CPre = CPre { stmts: self->fun.pre, timing: self->fun.pre_timing }
+    self->fun.pre = new cstmt_list.make()
+    self->fun.pre_timing = cir.Timing.Fixed
+    return outer
+}
+
+// Ends the part, and returns its statements.
+fn Emitter.#close_pre(#outer: CPre) -> CPre {
+    let own: CPre = CPre { stmts: self->fun.pre, timing: self->fun.pre_timing }
+    self->fun.pre = outer.stmts
+    self->fun.pre_timing = outer.timing
+    return own
+}
+
+fn move_stmts(from: cstmt_list.ChunkChain*, #to: mut cstmt_list.ChunkChain*) {
+    for s in from->to_slice() { to->#push(s) }
+}
+
+// Puts the statements that came up before the next one of 'out'.
+fn Emitter.#flush_pre(#out: mut cstmt_list.ChunkChain*) {
+    if self->fun.pre->len() == 0 { return }
+    move_stmts(self->fun.pre, #out)
+    self->fun.pre = new cstmt_list.make()
+    self->fun.pre_timing = cir.Timing.Fixed
+}
+
+// The parts of an expression, which batt runs in the order in which they are written
+struct Operands {
+    list: mut Operand[],
+    len: i64,
+    in_call: bool, // the arguments of a call in C
+}
+
+struct Operand {
+    x: cir.Expr,
+    typ: checker.Type,
+}
+
+fn operands(n: i64, in_call: bool) -> mut Operands* {
+    let none_yet: Operand = Operand { x: cir.named(""), typ: checker.Type.Void }
+    return new Operands { list: new [none_yet; n], len: 0, in_call: in_call }
+}
+
+// Adds a part that needs no statements of its own, or whose statements are in place, which
+// can only be so for the first one.
+fn Operands.#add(o: Operand)
+    requires self->len < self->list.len()
+{
+    self->list[self->len] = o
+    self->len = self->len + 1
+}
+
+fn constant(name: text) -> Operand { return Operand { x: cir.named(name), typ: checker.Type.Void } }
+
+fn Operands.at(i: i64) -> cir.Expr
+    requires i >= 0 && i < self->len
+{
+    return self->list[i].x
+}
+
+fn Operands.exprs() -> cir.Expr[] {
+    let xs: mut cir.Expr[] = new [; self->len]
+    for o in self->list[:self->len] { xs.#push(o.x) }
+    return xs
+}
+
+// Whether C takes a whole struct from its place only when it makes the call, after what
+// the other arguments run
+fn Emitter.is_read_late(o: Operand) -> bool {
+    match o.x.node {
+        cir.Node.Var(_) | cir.Node.Prefix(_) | cir.Node.Member(_) | cir.Node.Elem(_) => {}
+        _ => { return false }
+    }
+    if !o.typ.is_value() { return false }
+    match self->base_kind(o.typ) {
+        checker.TypeKind.Struct | checker.TypeKind.TaggedEnum | checker.TypeKind.Text => { return true }
+        _ => { return false }
+    }
+}
+
+fn Emitter.base_kind(t: checker.Type) -> checker.TypeKind {
+    return self->prog.types.at(underlying_tid(self->prog.types, t.id()))->kind
+}
+
+// Keeps part i in a variable, so that it is run or read before what comes next.
+fn Emitter.#hold(#ops: mut Operands*, i: i64) {
+    let o: Operand = ops->list[i]
+    if o.x.timing == cir.Timing.Fixed { return }
+    let ctype: text = c_resolved_type(self->prog.types, o.typ)
+    let x: cir.Expr = self->#hoist_value("_batt_a_#{self->#next_seq()}", ctype, o.x)
+    ops->list[i] = Operand { x: x, typ: o.typ }
+}
+
+// Adds the next part. This is the only place that keeps the order of evaluation: 'own' has
+// the statements for this part, which come before the whole expression, and so before the
+// parts on the left of it, too.
+fn Emitter.#add_operand(#ops: mut Operands*, next: Operand, own: CPre) {
+    for i, o in ops->list[:ops->len] {
+        let is_late: bool = ops->in_call && o.x.timing != cir.Timing.Fixed && next.x.timing == cir.Timing.Changes && self->is_read_late(o)
+        if cir.order_matters(o.x.timing, own.timing) || is_late {
+            // What is on the left of a part that is kept has to be kept before it.
+            for k in 0..=i {
+                if cir.order_matters(ops->list[k].x.timing, o.x.timing) || k == i { self->#hold(#ops, k) }
+            }
+        }
+    }
+    move_stmts(own.stmts, #self->fun.pre)
+    self->fun.pre_timing = cir.later(self->fun.pre_timing, own.timing)
+    ops->#add(next)
+}
+
+// Keeps the parts whose order C would change: it takes them in the order of 'ranks'.
+fn Emitter.#keep_order(#ops: mut Operands*, ranks: i64[]) {
+    for i in 0..<ops->len {
+        for k in i + 1..<ops->len {
+            if ranks[k] < ranks[i] && cir.order_matters(ops->list[i].x.timing, ops->list[k].x.timing) {
+                // The last one is then all that is left to run.
+                for all in 0..<ops->len - 1 { self->#hold(#ops, all) }
+                return
+            }
+        }
+    }
+}

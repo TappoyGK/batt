@@ -411,8 +411,8 @@ test "codegen: the variables and the flow of a body are written without looking 
         """
     let prog = check_app(main, new []) else { return }
     let code: text = main_c(without_source(prog))
-    assert code.contains("int64_t stop = batt_add_i64(row, i);"), code
-    assert code.contains("while (left > stop) {"), code
+    assert code.contains("int64_t _batt_l_8_stop = batt_add_i64(row, i);"), code
+    assert code.contains("while (left > _batt_l_8_stop) {"), code
     assert code.contains("return (batt_add_i64(left, stop));"), code
     assert code.eq(main_c(prog))
 }

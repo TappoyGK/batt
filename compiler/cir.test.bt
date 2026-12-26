@@ -1,0 +1,87 @@
+use util.diag
+
+fn at(node: StmtNode) -> Stmt { return Stmt { pos: diag.make_pos("", 0, 0), node: node } }
+
+fn block(stmts: Stmt[]) -> Block { return Block { stmts: stmts } }
+
+fn v(index: i64) -> VarId { return VarId { index: index } }
+
+fn loop_no(index: i64) -> LoopId { return LoopId { index: index } }
+
+fn declared(index: i64, value: Expr) -> Stmt {
+    return at(StmtNode.Decl(Decl { id: v(index), value: OptExpr.Some(value) }))
+}
+
+fn run(x: Expr) -> Stmt { return at(StmtNode.Run(x)) }
+
+fn while_loop(index: i64, stmts: Stmt[]) -> Stmt {
+    return at(StmtNode.While(While { id: loop_no(index), cond: named("true"), body: block(stmts) }))
+}
+
+fn switch_of(stmts: Stmt[]) -> Stmt {
+    return at(StmtNode.Switch(Switch { x: fixed_var(v(0)), cases: new [Case { items: new ["A"], body: block(stmts) }] }))
+}
+
+fn leave(index: i64) -> Stmt { return at(StmtNode.Break(loop_no(index))) }
+
+fn again(index: i64) -> Stmt { return at(StmtNode.Continue(loop_no(index))) }
+
+// A function with the parameter 'n' (0) and the variables 'n' (1), 'm' (2) and 'n' (3)
+fn fun(stmts: Stmt[]) -> Fun {
+    let n = Var { name: "n", ctype: "int64_t" }
+    let m = Var { name: "m", ctype: "int64_t" }
+    return Fun { vars: new [n, n, m, n], params: new [v(0)], block: block(stmts) }
+}
+
+fn problem(stmts: Stmt[]) -> text {
+    let CheckResult.Err(what) = check(fun(stmts)) else { return "" }
+    return what
+}
+
+test "cir: a variable is used only where C can see it" {
+    let zero: Expr = named("0")
+    let m: Expr = fixed_var(v(2))
+    assert problem(new [declared(2, zero), run(m)]).is_empty()
+    assert problem(new [run(m)]).eq("'m' is used in the C where it is not declared"), problem(new [run(m)])
+    assert problem(new [declared(2, m)]).contains("where it is not declared")
+    assert problem(new [at(StmtNode.Block(block(new [declared(2, zero)]))), run(m)]).contains("where it is not declared")
+    assert problem(new [declared(2, zero), declared(2, zero)]).contains("declared twice")
+    assert problem(new [run(fixed_var(v(9)))]).contains("variable 9 of the C (there are 4)")
+    // What is declared for the contracts stays in scope after the guard.
+    assert problem(new [at(StmtNode.Guarded(block(new [declared(2, zero)]))), at(StmtNode.Guarded(block(new [run(m)])))]).is_empty()
+}
+
+test "cir: a 'break' leaves the loop that it is meant for" {
+    assert problem(new [while_loop(0, new [leave(0)])]).is_empty()
+    assert problem(new [while_loop(0, new [while_loop(1, new [leave(1)]), leave(0)])]).is_empty()
+    assert problem(new [while_loop(0, new [switch_of(new [again(0)]), leave(0)])]).is_empty()
+    assert problem(new [while_loop(0, new [switch_of(new [while_loop(1, new [leave(1)])])])]).is_empty()
+    assert problem(new [leave(0)]).eq("a 'break' in the C does not leave loop 0")
+    assert problem(new [while_loop(0, new [while_loop(1, new [leave(0)])])]).eq("a 'break' in the C does not leave loop 0")
+    assert problem(new [while_loop(0, new [switch_of(new [leave(0)])])]).eq("a 'break' in the C does not leave loop 0")
+    assert problem(new [while_loop(0, new [while_loop(1, new [again(0)])])]).contains("a 'continue' in the C is not for loop 0")
+    assert problem(new [at(StmtNode.EndCase)]).contains("is in no 'switch'")
+}
+
+test "cir: only a variable that hides another has a name of its own" {
+    let zero: Expr = named("0")
+    let inner: Stmt = at(StmtNode.Block(block(new [declared(1, fixed_var(v(0))), run(fixed_var(v(1)))])))
+    let twice: Stmt = at(StmtNode.Block(block(new [declared(1, zero), at(StmtNode.Block(block(new [declared(3, fixed_var(v(1)))])))])))
+    assert write(fun(new [inner, declared(2, zero)]), false).eq("""
+            {
+                int64_t _batt_l_1_n = n;
+                _batt_l_1_n;
+            }
+            int64_t m = 0;
+
+        """)
+    assert write(fun(new [twice]), false).contains("int64_t _batt_l_3_n = _batt_l_1_n;")
+    // Beside each other, neither hides the other.
+    let f: Fun = Fun { vars: fun(new []).vars, params: new [], block: block(new [at(StmtNode.Block(block(new [declared(1, zero)]))), at(StmtNode.Block(block(new [declared(3, zero)])))]) }
+    assert !write(f, false).contains("_batt_l_")
+}
+
+test "cir: what is used only by the contracts is known" {
+    let CheckResult.Ok(uses) = check(fun(new [at(StmtNode.Guarded(block(new [run(fixed_var(v(0)))])))])) else { return }
+    assert uses.all[0] && !uses.unguarded[0]
+}
