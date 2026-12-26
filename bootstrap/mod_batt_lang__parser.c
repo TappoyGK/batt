@@ -2399,11 +2399,17 @@ static bool batt_m_batt_lang__parser_Parser_is_match_arm_start(batt_arena *arena
             off = batt_add_i64(off, INT64_C(2));
         }
         if (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, off, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_LParen) {
-            if ((_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, batt_add_i64(off, INT64_C(1)), __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Ident) && (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, batt_add_i64(off, INT64_C(2)), __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_RParen)) {
-                off = batt_add_i64(off, INT64_C(3));
-            } else {
+            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, batt_add_i64(off, INT64_C(1)), __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_Ident) {
                 return false;
             }
+            off = batt_add_i64(off, INT64_C(2));
+            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, off, __FILE__, __LINE__).kind == batt_m_batt_lang__token_Kind_Star) {
+                off = batt_add_i64(off, INT64_C(1));
+            }
+            if (_batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, off, __FILE__, __LINE__).kind != batt_m_batt_lang__token_Kind_RParen) {
+                return false;
+            }
+            off = batt_add_i64(off, INT64_C(1));
         }
         batt_m_batt_lang__token_Kind nk = _batt_call_fn_batt_m_batt_lang__parser_Parser_peek_at(arena, self, off, __FILE__, __LINE__).kind;
         return ((nk == batt_m_batt_lang__token_Kind_FatArrow) || (nk == batt_m_batt_lang__token_Kind_Pipe));

@@ -146,6 +146,20 @@ test "for_ptr_binding_ro_mut_and_text" {
     assert byte_sum == 65 + 66 + 67
 }
 
+fn data_id(e: Entry*) -> i64 {
+    let Entry.Num(n) = *e else {
+        Entry.Data(it*) => { return it->id }
+        _ => { return -1 }
+    }
+    return n
+}
+
+test "ptr_binding_in_the_first_arm_of_let_else" {
+    assert data_id(new Entry.Data(make_item(100, 'm'))) == 100
+    assert data_id(new Entry.Num(3)) == 3
+    assert data_id(new Entry.Empty) == -1
+}
+
 test "match_if_let_let_else_ptr_binding" {
     let ep_mut: mut Entry* = new Entry.Data(make_item(100, 'm'))
     let ep: Entry* = ep_mut

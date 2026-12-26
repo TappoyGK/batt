@@ -332,6 +332,7 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#points_into_param("match_itself", "match e {\n        E.Num(n*) => { return n }\n        _ => { return new 9 }\n    }", "cannot bind pointer pattern '*' to non-arena value")
     t->#points_into_param("if_let_itself", "if let E.Num(n*) = e { return n }\n    return new 9", "cannot bind pointer pattern '*' to non-arena value")
     t->#points_into_param("let_else_itself", "let E.Num(n*) = e else { return new 9 }\n    return n", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("let_else_first_arm_itself", "let E.None = e else {\n        E.Num(n*) => { return n }\n        E.Some(_) => { return new 8 }\n    }\n    return new 9", "cannot bind pointer pattern '*' to non-arena value")
     t->#points_into_param("let_else_arm_itself", "let E.None = e else {\n        E.Some(_) => { return new 8 }\n        E.Num(n*) => { return n }\n    }\n    return new 9", "cannot bind pointer pattern '*' to non-arena value")
     t->#points_into_param("match_field", "match h.e {\n        E.Num(n*) => { return n }\n        _ => { return new 9 }\n    }", "cannot bind pointer pattern '*' to non-arena value")
     t->#points_into_param("if_let_field", "if let E.Num(n*) = h.e { return n }\n    return new 9", "cannot bind pointer pattern '*' to non-arena value")
@@ -635,6 +636,11 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#runs("let_without_type", "struct S { a: i64 }\n", "let a = 1\n    let b = \"t\"\n    let c = S { a: 2 }\n    let d = new [true]\n    let n: i64 = a\n    let t: text = b\n    let s: S = c\n    let f: bool[] = d\n    return \"\#{n} \#{t} \#{s.a} \#{f[0]}\"", "1 t 2 true")
     t->#fails("let_else_arm_twice", "enum Res { Ok(i64), NotFound, Bad }\n", "let Res.Ok(x) = Res.Bad else {\n        Res.NotFound => { return \"\" }\n        Res.NotFound => { return \"\" }\n        Res.Bad => { return \"\" }\n    }\n    return x.to_text()", "duplicate match arm")
     t->#fails("let_else_needless_wildcard", "enum Res { Ok(i64), NotFound, Bad }\n", "let Res.Ok(x) = Res.Bad else {\n        Res.NotFound => { return \"\" }\n        Res.Bad => { return \"\" }\n        _ => { return \"\" }\n    }\n    return x.to_text()", "unreachable wildcard '_' in let ... else (all variants already covered)")
+    // What starts like an arm, and is a statement
+    let six: text = "enum E { A(i64), B }\nstruct S { n: i64 }\nstruct H { s: S }\nfn S.need(n: i64)\n    requires n == self->n\n{}\n"
+    t->#runs("let_else_statement_like_an_arm", six, "let s = S { n: 6 }\n    let x: i64 = 2\n    let E.A(v) = E.B else {\n        s.need(x * 3)\n        return \"else\"\n    }\n    return v.to_text()", "else")
+    t->#runs("let_else_name_like_an_arm", six, "let s = S { n: 6 }\n    let x: i64 = 6\n    let E.A(v) = E.B else {\n        s.need(x)\n        return \"else\"\n    }\n    return v.to_text()", "else")
+    t->#runs("let_else_longer_statement_like_an_arm", six, "let h = H { s: S { n: 6 } }\n    let x: i64 = 2\n    let E.A(v) = E.B else {\n        h.s.need(x * 3)\n        return \"else\"\n    }\n    return v.to_text()", "else")
     t->#fails("let_else_on_i64", "enum E { A(i64), B }\n", "let E.A(x) = 1 else { return \"\" }\n    return \"\"", "let ... else target must be an enum type")
     t->#fails("let_else_on_pointer", "enum E { A(i64), B }\n", "let p: E* = new E.B\n    let E.A(x) = p else { return \"\" }\n    return \"\"", "let ... else target must be an enum type")
     t->#fails("if_let_on_i64", "enum E { A(i64), B }\n", "if let E.A(x) = 1 { return \"\" }\n    return \"\"", "if let target must be an enum type")
