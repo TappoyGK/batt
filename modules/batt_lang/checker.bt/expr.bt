@@ -736,6 +736,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
     if self->has_err { return empty_expr_res() }
     let saved_vars: mut VarInfo[] = self->vars
     let saved_var_cnt: i64 = self->var_cnt
+    let saved_var_names: mut VarNames* = self->var_names
     let saved_scope_level: i64 = self->scope_level
     let saved_eff_params: mut EffParamInfo[] = self->eff_params
     let saved_eff_cnt: i64 = self->eff_cnt
@@ -750,6 +751,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
 
     self->vars = new [dummy_var(); 32]
     self->var_cnt = 0
+    self->var_names = make_var_names()
     self->scope_level = 0
     self->eff_params = new [dummy_eff(); 8]
     self->eff_cnt = 0
@@ -821,6 +823,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
 
     self->vars = saved_vars
     self->var_cnt = saved_var_cnt
+    self->var_names = saved_var_names
     self->scope_level = saved_scope_level
     self->eff_params = saved_eff_params
     self->eff_cnt = saved_eff_cnt

@@ -6668,7 +6668,9 @@ static batt_m_batt_lang__checker_NamedType batt_m_codegen_CNames_name_type(batt_
         .fields = nt.fields,
         .enum_values = nt.enum_values,
         .variants = nt.variants,
+        .by_name = nt.by_name,
         .ops = nt.ops,
+        .op_by_name = nt.op_by_name,
         .fn_sig = nt.fn_sig,
     };
 }
