@@ -24,6 +24,39 @@ impl fn known() -> Known[] {
     return new []
 }
 
+impl fn always_built() -> text[] {
+    let names: mut text[] = new [; 8]
+    names.#push("combo:rules:sub_slice_shares|overflow_add|anon_fn_in_place|ensures_position")
+    names.#push("combo:rules:hides_writable_let_else|hides_loop_variable_twice")
+    names.#push("combo:rules:break_in_only_wildcard_tagged_enum_place|one_arm_runs_int_enum_wildcard")
+    names.#push("combo:order:changed_struct_in_parentheses|changed_index")
+    names.#push("combo:places:methods_in_a_circle_safe")
+    names.#push("combo:whole:module_in_a_directory|operation_ensures|embed_from_the_package_root")
+    return names
+}
+
+// One program in this many is in a short run. It is a prime number: the tables repeat
+// themselves (combo:order does every 8 programs), and with a step like 40 the programs that
+// are taken would all be of the same column.
+fn short_run_step() -> i64 { return 41 }
+
+impl fn in_short_run(all: cases.Case[]) -> bool[] {
+    let out: mut bool[] = new [; all.len()]
+    let mut programs: i64 = 0
+    for c in all {
+        let mut is_in: bool = true
+        if let cases.Want.Runs(_) = c.want {
+            is_in = programs % short_run_step() == 0
+            programs = programs + 1
+            for names in always_built() {
+                if is_covered(names, c.name) { is_in = true }
+            }
+        }
+        out.#push(is_in)
+    }
+    return out
+}
+
 fn has_choice(choices: text, part: text) -> bool {
     for c in split(choices, '|') {
         if c.eq(part) {
@@ -33,7 +66,7 @@ fn has_choice(choices: text, part: text) -> bool {
     return false
 }
 
-fn covers(names: text, name: text) -> bool {
+impl fn is_covered(names: text, name: text) -> bool {
     let choices: text[] = split(names, ':')
     let parts: text[] = split(name, ':')
     if choices.len() != parts.len() {
@@ -62,7 +95,7 @@ fn split(s: text, sep: u8) -> text[] {
 
 impl fn known_failure(name: text) -> Known or none {
     for k in known() {
-        if covers(k.names, name) {
+        if is_covered(k.names, name) {
             return k
         }
     }

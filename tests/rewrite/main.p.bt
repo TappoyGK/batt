@@ -455,7 +455,7 @@ impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
     if tally.failed > 0 {
         cli~>println("The same again: #{args[0]} run tests/rewrite -- #{args[0]} #{args[3]} #{args[4]} #{args[5]}")
     }
-    cli~>println("Summary: #{tally}")
+    cli~>println("Summary: #{tally} (#{args[3]} changes and #{args[5]} programs written in another way, seed #{args[4]})")
     if tally.failed > 0 || tally.passed == 0 {
         return 1
     }
