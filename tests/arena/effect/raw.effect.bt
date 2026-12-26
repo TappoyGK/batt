@@ -9,8 +9,9 @@ fn Raw~>overlap() -> Overlap
 fn Raw~>in_arena(s: text) -> bool
 
 // Mistakes in C, which '--asan' has to find. The first one leaves a child arena with an
-// object of this size and reads it, the second one reads a variable of a function that ended.
-fn Raw~>read_left_arena(size: i64) -> i64
+// object of this size and reads it, with 'again' while a second child arena has one of the
+// same size. The second one reads a variable of a function that ended.
+fn Raw~>read_left_arena(size: i64, again: bool) -> i64
 fn Raw~>read_ended_variable() -> i64
 
 extern C {

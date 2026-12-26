@@ -761,6 +761,13 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
             ctx->#assert_eq(cli; "arena #{kind}: #{size}, --asan", "#{found.exit_code != 0} #{found.err.contains("use-after-poison")}", "true true")
         }
     }
+    // A growable arena does not use its memory again with --asan. A fixed one has to.
+    for size in new ["left_again", "left_chunks_again"] {
+        let plain: proc.ProcOutput = proc~>exec(new [ar_bin, "growable", size])
+        ctx->#assert_ok_eq(cli; "arena growable: #{size}", plain, "read 9")
+        let found: proc.ProcOutput = proc~>exec(new [as_bin, "growable", size])
+        ctx->#assert_eq(cli; "arena growable: #{size}, --asan", "#{found.exit_code != 0} #{found.err.contains("use-after-poison")}", "true true")
+    }
     let ended: proc.ProcOutput = proc~>exec(new [as_bin, "fixed", "ended"])
     ctx->#assert_eq(cli; "a variable of a function that ended, --asan", "#{ended.exit_code != 0} #{ended.err.contains("stack-use-after-return")}", "true true")
 

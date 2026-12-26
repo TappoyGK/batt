@@ -48,12 +48,22 @@ batt_raw_Overlap batt_raw_Raw_overlap(batt_arena *arena, batt_raw_Raw *) {
     return (batt_raw_Overlap){ .a = slice_of(arena, xs, 3), .b = slice_of(arena, xs + 1, 3) };
 }
 
-int64_t batt_raw_Raw_read_left_arena(batt_arena *arena, batt_raw_Raw *, int64_t size) {
+static const uint8_t *bytes_of(batt_arena *arena, size_t size, int value) {
+    uint8_t *bytes = (uint8_t *)batt_arena_alloc(arena, size, 1);
+    memset(bytes, value, size);
+    return bytes;
+}
+
+int64_t batt_raw_Raw_read_left_arena(batt_arena *arena, batt_raw_Raw *, int64_t size, bool again) {
     batt_arena_mark mark = batt_arena_enter(arena);
-    uint8_t *bytes = (uint8_t *)batt_arena_alloc(arena, (size_t)size, 1);
-    memset(bytes, 7, (size_t)size);
+    const uint8_t *bytes = bytes_of(arena, (size_t)size, 7);
     batt_arena_leave(arena, mark);
-    return bytes[size - 1];
+    if (!again) { return bytes[size - 1]; }
+    mark = batt_arena_enter(arena);
+    (void)bytes_of(arena, (size_t)size, 9);
+    int64_t seen = bytes[size - 1];
+    batt_arena_leave(arena, mark);
+    return seen;
 }
 
 static const volatile int64_t *kept;

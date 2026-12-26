@@ -650,21 +650,32 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
         _BATT_ARENA_UNUSED(lane->fixed_base + mark.pos, lane->fixed_cap - mark.pos);
         lane->fixed_pos = mark.pos;
     } else {
+#ifdef BATT_ASAN
+        // The memory is not used again: an old pointer into it would be right again then. The
+        // next object begins at a multiple of 8, because marks are kept for 8 bytes at a time.
+        batt_arena_chunk *c = mark.cur != nullptr ? mark.cur : lane->head;
+        size_t from = mark.pos;
+        while (c != nullptr) {
+            _BATT_ARENA_UNUSED(c->base + from, c->cap - from);
+            c->pos = (c->pos + 7) & ~(size_t)7;
+            if (c->pos > c->cap) { c->pos = c->cap; }
+            c = c->next;
+            from = 0;
+        }
+#else
         if (mark.cur != nullptr) {
             lane->cur = mark.cur;
-            _BATT_ARENA_UNUSED(lane->cur->base + mark.pos, lane->cur->pos - mark.pos);
             lane->cur->pos = mark.pos;
             for (batt_arena_chunk *c = lane->cur->next; c != nullptr; c = c->next) {
-                _BATT_ARENA_UNUSED(c->base, c->pos);
                 c->pos = 0;
             }
         } else {
             for (batt_arena_chunk *c = lane->head; c != nullptr; c = c->next) {
-                _BATT_ARENA_UNUSED(c->base, c->pos);
                 c->pos = 0;
             }
             lane->cur = lane->head;
         }
+#endif
     }
     arena->active = mark.prev_active;
     arena->active_start_cur = mark.prev_start_cur;
