@@ -85,11 +85,11 @@ Type          Files     Code    Blank  Comment    Total
 batt            208    40612     3460     1379    45451
 C                12     2341      206       43     2590
 bootstrap       112    54258     2440       72    56770
-Markdown          6     1787      486        0     2273
+Markdown          6     1800      488        0     2288
 TOML             21      188       43        0      231
 Makefile          1       77       22       19      118
 Other             4       18        0        0       18
-Total           364    99281     6657     1513   107451
+Total           364    99294     6659     1513   107466
 ```
 
 ## [0.3.2] - 2026-12-24
