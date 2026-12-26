@@ -671,6 +671,28 @@ fn c_word_end(src: text, i: i64) -> i64
     return j
 }
 
+struct Spot {
+    line: i64,
+    col: i64,
+}
+
+// Where the source goes on after 'part', which starts at 'start'. A column is one code
+// point: the bytes 128 to 191 only continue one.
+fn spot_after(start: Spot, part: text) -> Spot {
+    let mut line: i64 = start.line
+    let mut col: i64 = start.col
+    for b in part {
+        let v: i64 = b.to_i64()
+        if b == '\n' {
+            line = line + 1
+            col = 1
+        } else if v < 128 || v > 191 {
+            col = col + 1
+        }
+    }
+    return Spot { line: line, col: col }
+}
+
 impl fn lex(filename: text, src: text) -> LexResult {
     if !is_valid_utf8(src) {
         return LexResult.Err(diag.make(diag.make_pos(filename, 0, 0), "source code must be valid UTF-8"))
@@ -741,107 +763,73 @@ impl fn lex(filename: text, src: text) -> LexResult {
             let lit: text = src[start:i]
             if lit.eq("extern") {
                 let mut j: i64 = i
-                let mut jcol: i64 = col
                 while j < n && (src.byte(j) == ' ' || src.byte(j) == '\t') {
                     j = j + 1
-                    jcol = jcol + 1
                 }
                 if j < n && src.byte(j) == 'C' && (j + 1 >= n || (!is_letter(src.byte(j + 1)) && !is_digit(src.byte(j + 1)))) {
                     j = j + 1
-                    jcol = jcol + 1
                     while j < n && (src.byte(j) == ' ' || src.byte(j) == '\t') {
                         j = j + 1
-                        jcol = jcol + 1
                     }
                     if j < n && src.byte(j) == '{' {
                         j = j + 1
-                        jcol = jcol + 1
                         let body_start: i64 = j
                         let mut depth: i64 = 1
-                        let mut jline: i64 = line
                         while j < n && depth > 0 {
                             let c: u8 = src.byte(j)
                             if c == '\r' {
                                 if j + 1 < n && src.byte(j + 1) == '\n' {
                                     j = j + 2
-                                    jline = jline + 1
-                                    jcol = 1
                                 } else {
-                                    return LexResult.Err(diag.make(diag.make_pos(filename, jline, jcol), "standalone CR is not allowed"))
+                                    let bad: Spot = spot_after(Spot { line: line, col: col }, src[i:j])
+                                    return LexResult.Err(diag.make(diag.make_pos(filename, bad.line, bad.col), "standalone CR is not allowed"))
                                 }
-                            } else if c == '\n' {
-                                j = j + 1
-                                jline = jline + 1
-                                jcol = 1
                             } else if c == '/' && j + 1 < n && src.byte(j + 1) == '/' {
                                 j = j + 2
-                                jcol = jcol + 2
                                 while j < n && src.byte(j) != '\n' && src.byte(j) != '\r' {
                                     j = j + 1
-                                    jcol = jcol + 1
                                 }
                             } else if c == '/' && j + 1 < n && src.byte(j + 1) == '*' {
                                 j = j + 2
-                                jcol = jcol + 2
                                 while j + 1 < n && !(src.byte(j) == '*' && src.byte(j + 1) == '/') {
-                                    if src.byte(j) == '\n' {
-                                        j = j + 1
-                                        jline = jline + 1
-                                        jcol = 1
-                                    } else {
-                                        j = j + 1
-                                        jcol = jcol + 1
-                                    }
+                                    j = j + 1
                                 }
                                 if j + 1 < n {
                                     j = j + 2
-                                    jcol = jcol + 2
                                 }
                             } else if c == '"' || c == '\'' {
                                 let q: u8 = c
                                 j = j + 1
-                                jcol = jcol + 1
                                 while j < n && src.byte(j) != q {
                                     if src.byte(j) == '\\' && j + 1 < n {
                                         j = j + 2
-                                        jcol = jcol + 2
-                                    } else if src.byte(j) == '\n' {
-                                        j = j + 1
-                                        jline = jline + 1
-                                        jcol = 1
                                     } else {
                                         j = j + 1
-                                        jcol = jcol + 1
                                     }
                                 }
                                 if j < n {
                                     j = j + 1
-                                    jcol = jcol + 1
                                 }
                             } else if is_letter(c) || starts_c_number(src, j) {
-                                let end: i64 = c_word_end(src, j)
-                                jcol = jcol + (end - j)
-                                j = end
+                                j = c_word_end(src, j)
                             } else if c == '{' {
                                 depth = depth + 1
                                 j = j + 1
-                                jcol = jcol + 1
                             } else if c == '}' {
                                 depth = depth - 1
                                 j = j + 1
-                                jcol = jcol + 1
                             } else {
                                 j = j + 1
-                                jcol = jcol + 1
                             }
                         }
                         if depth != 0 {
                             return LexResult.Err(diag.make(p, "unterminated extern C block"))
                         }
                         let raw_c: text = src[body_start:j - 1]
+                        let after: Spot = spot_after(Spot { line: line, col: col }, src[i:j])
                         i = j
-                        line = jline
-                        col = jcol
+                        line = after.line
+                        col = after.col
                         tokens->#push(token.Token {
                             kind: token.Kind.ExternC,
                             lit: raw_c,
