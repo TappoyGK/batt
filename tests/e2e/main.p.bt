@@ -36,6 +36,12 @@ impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
         return 0
     }
 
+    let is_short: bool = cli~>arg_count() >= 2
+    if is_short && !cli~>arg(1).eq("--short") {
+        cli~>eprintln("usage: e2e <batt> [--short]")
+        return 2
+    }
+
     let mut batt_arg: text = "tmp/batt"
     if cli~>arg_count() >= 1 {
         batt_arg = cli~>arg(0)
@@ -56,11 +62,7 @@ impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
     }
 
     let ctx: mut runner.Ctx* = runner.make_ctx(batt_abs, root, work)
-    if cli~>arg_count() >= 2 {
-        if !cli~>arg(1).eq("--short") {
-            cli~>eprintln("usage: e2e <batt> [--short]")
-            return 2
-        }
+    if is_short {
         sec1_4.run_sec1_to_4(cli, fs, proc; #ctx)
         let _ = fs~>remove_all(work)
         cli~>println("")

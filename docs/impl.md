@@ -199,11 +199,11 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
 
 | いつ | コマンド | 実行するもの |
 | --- | --- | --- |
-| 開発中・PR | `make test`（`make test-fast` も同じ） | `batt check compiler`、4 つのパッケージの単体テスト（`modules/util`・`modules/batt_lang`・`compiler`・`tests/lang`）、`tests/e2e` の 1〜4 節、`tests/combo` の短い実行、`tests/rewrite` の 38 件 |
+| 開発中・PR | `make test`（`make test-fast` も同じ） | `batt check compiler`、4 つのパッケージの単体テスト（`modules/util`・`modules/batt_lang`・`compiler`・`tests/lang`）、`tests/e2e` の 1〜4 節、`tests/combo` の短い実行、`tests/rewrite` の 38 件、`bootstrap/` の一致 |
 | 変更箇所の確認 | 下の「絞り込み」 | 変更に関係するものだけ |
 | リリース前 | `make test-release` | `bootstrap/` の一致、`tests/e2e`・`tests/combo`・`tests/rewrite` の全件、乱数シードを変えた `tests/rewrite` |
 
-- **短い実行と全件の区別**: 各スイートは最後の `Summary` に、件数と対象（`2705 of all 4872 cases` など）を表示する。`make test` は `SHORT TESTS OK`、`make test-release` は `ALL TESTS OK` で終わる。1 件でも失敗すれば、どちらも 0 以外の終了コードで終わる。
+- **短い実行と全件の区別**: 各スイートは最後の `Summary` に、件数と対象（`2704 of all 4872 cases` など）を表示する。`make test` は `SHORT TESTS OK`、`make test-release` は `ALL TESTS OK` で終わる。1 件でも失敗すれば、どちらも 0 以外の終了コードで終わる。
 - **`tests/combo` の短い実行**（`--short`）: エラーになるケースの全件と、`build` して動かすケースの一部を実行する。`build` するのは、一定の間隔で選んだものと、`tables.bt` の `always_built` に名前を書いたものである。不具合を直したら、最も小さい再現例を `tests/lang` などの単体テストに置くか、`always_built` に加える。
 - **絞り込み**:
 

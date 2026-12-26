@@ -35,8 +35,10 @@ impl fn always_built() -> text[] {
     return names
 }
 
-// One program in this many is in a short run.
-fn short_run_step() -> i64 { return 40 }
+// One program in this many is in a short run. It is a prime number: the tables repeat
+// themselves (combo:order does every 8 programs), and with a step like 40 the programs that
+// are taken would all be of the same column.
+fn short_run_step() -> i64 { return 41 }
 
 impl fn in_short_run(all: cases.Case[]) -> bool[] {
     let out: mut bool[] = new [; all.len()]

@@ -39,7 +39,8 @@ selfhost: $(BATT)
 	diff -ru $(BUILD_DIR)/s2 $(BUILD_DIR)/s3
 	@echo "SELF-HOST FIXED POINT OK"
 
-# The tests of everyday work and of a pull request: short, and not every case
+# The tests of everyday work and of a pull request: short, and not every case.
+# bootstrap/ is last, so that the others run while it is behind the sources.
 UNIT_TESTS := modules/util modules/batt_lang compiler tests/lang
 test: $(BATT)
 	$(BATT) check compiler
@@ -47,6 +48,7 @@ test: $(BATT)
 	$(BATT) run tests/e2e -- $(BATT) --short
 	$(BATT) run tests/combo -- $(BATT) --short
 	$(BATT) run tests/rewrite -- $(BATT) 28 1 10
+	@$(MAKE) --no-print-directory check-bootstrap
 	@echo "SHORT TESTS OK (not every case: 'make test-release' runs all of them)"
 
 test-fast: test
@@ -64,7 +66,7 @@ test-e2e: $(BATT)
 check-bootstrap: $(BATT)
 	rm -rf $(BUILD_DIR)/bootstrap_now
 	$(BATT) emit -o $(BUILD_DIR)/bootstrap_now compiler
-	diff -r bootstrap $(BUILD_DIR)/bootstrap_now
+	@diff -rq bootstrap $(BUILD_DIR)/bootstrap_now || { echo "error: bootstrap/ is not up to date (run 'make update-bootstrap')"; exit 1; }
 	@echo "BOOTSTRAP UP TO DATE"
 
 # Every combination of what the specification names together, one small program each
