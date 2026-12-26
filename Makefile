@@ -10,7 +10,7 @@ EFFECT_SRCS := effects/cli/impl/cli.c effects/fs/impl/fs.c effects/proc/impl/pro
 BOOTSTRAP_SRCS := $(wildcard bootstrap/*.c)
 BOOTSTRAP_HDRS := $(wildcard bootstrap/*.h bootstrap/embeds/*)
 
-.PHONY: all bootstrap selfhost test test-combo test-rewrite test-rewrite-random lint loc update-bootstrap clean
+.PHONY: all bootstrap selfhost test test-fast test-release test-e2e check-bootstrap test-combo test-rewrite test-rewrite-random lint loc update-bootstrap clean
 
 all: $(BATT)
 
@@ -39,12 +39,33 @@ selfhost: $(BATT)
 	diff -ru $(BUILD_DIR)/s2 $(BUILD_DIR)/s3
 	@echo "SELF-HOST FIXED POINT OK"
 
-# Run full batt-native test suite (includes 3-stage self-host fixed-point check)
-# and the two below
+# The tests of everyday work and of a pull request: short, and not every case
+UNIT_TESTS := modules/util modules/batt_lang compiler tests/lang
 test: $(BATT)
+	$(BATT) check compiler
+	@set -e; for d in $(UNIT_TESTS); do echo "$(BATT) test $$d"; $(BATT) test $$d; done
+	$(BATT) run tests/e2e -- $(BATT) --short
+	$(BATT) run tests/combo -- $(BATT) --short
+	$(BATT) run tests/rewrite -- $(BATT) 28 1 10
+	@echo "SHORT TESTS OK (not every case: 'make test-release' runs all of them)"
+
+test-fast: test
+
+# Everything, before a release. The unit tests, the 3-stage self-host fixed point and the
+# checks of the generated C are in tests/e2e. With bootstrap/ the same as that C, they
+# hold for it too.
+test-release: check-bootstrap test-e2e test-combo test-rewrite test-rewrite-random
+	@echo "ALL TESTS OK"
+
+test-e2e: $(BATT)
 	$(BATT) run tests/e2e -- $(BATT)
-	$(BATT) run tests/combo -- $(BATT)
-	$(BATT) run tests/rewrite -- $(BATT)
+
+# bootstrap/ is what the compiler makes of its own sources now
+check-bootstrap: $(BATT)
+	rm -rf $(BUILD_DIR)/bootstrap_now
+	$(BATT) emit -o $(BUILD_DIR)/bootstrap_now compiler
+	diff -r bootstrap $(BUILD_DIR)/bootstrap_now
+	@echo "BOOTSTRAP UP TO DATE"
 
 # Every combination of what the specification names together, one small program each
 test-combo: $(BATT)
@@ -55,7 +76,7 @@ test-combo: $(BATT)
 test-rewrite: $(BATT)
 	$(BATT) run tests/rewrite -- $(BATT)
 
-# The same with other changes every time, before a release
+# The same with other changes every time
 SEED ?= $(shell date +%s)
 test-rewrite-random: $(BATT)
 	$(BATT) run tests/rewrite -- $(BATT) 3000 $(SEED) 2000
@@ -81,4 +102,4 @@ update-bootstrap: $(BATT)
 	@echo "Updated bootstrap/ split C23 sources"
 
 clean:
-	rm -rf $(BUILD_DIR)/batt $(BUILD_DIR)/batt_stage0 $(BUILD_DIR)/batt_s1 $(BUILD_DIR)/batt_s2 $(BUILD_DIR)/batt_s3 $(BUILD_DIR)/s1 $(BUILD_DIR)/s2 $(BUILD_DIR)/s3 $(BUILD_DIR)/s1.* $(BUILD_DIR)/s2.* $(BUILD_DIR)/s3.* $(BUILD_DIR)/e2e_work_* $(BUILD_DIR)/combo_work_* $(BUILD_DIR)/rewrite_work_*
+	rm -rf $(BUILD_DIR)/batt $(BUILD_DIR)/batt_stage0 $(BUILD_DIR)/batt_s1 $(BUILD_DIR)/batt_s2 $(BUILD_DIR)/batt_s3 $(BUILD_DIR)/s1 $(BUILD_DIR)/s2 $(BUILD_DIR)/s3 $(BUILD_DIR)/s1.* $(BUILD_DIR)/s2.* $(BUILD_DIR)/s3.* $(BUILD_DIR)/bootstrap_now $(BUILD_DIR)/e2e_work_* $(BUILD_DIR)/combo_work_* $(BUILD_DIR)/rewrite_work_*

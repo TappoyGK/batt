@@ -15,6 +15,8 @@ fn parse_i64(s: text) -> i64 {
     return n
 }
 
+// e2e <batt> [--short]
+// A short run has sections 1 to 4: the others build and run many programs.
 impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
     // Worker mode: run section 6 in parallel child process
     if cli~>arg_count() >= 4 && cli~>arg(0).eq("--sec6") {
@@ -53,11 +55,24 @@ impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
         return 1
     }
 
+    let ctx: mut runner.Ctx* = runner.make_ctx(batt_abs, root, work)
+    if cli~>arg_count() >= 2 {
+        if !cli~>arg(1).eq("--short") {
+            cli~>eprintln("usage: e2e <batt> [--short]")
+            return 2
+        }
+        sec1_4.run_sec1_to_4(cli, fs, proc; #ctx)
+        let _ = fs~>remove_all(work)
+        cli~>println("")
+        cli~>println("Summary: #{ctx->pass_cnt} passed, #{ctx->fail_cnt} failed (sections 1 to 4 of 6)")
+        if ctx->fail_cnt > 0 { return 1 }
+        return 0
+    }
+
     // Spawn section 6 in parallel with sections 1-5
     let self_bin: text = cli~>program_name()
     let h_sec6: i64 = proc~>spawn(new [self_bin, "--sec6", batt_abs, root, work])
 
-    let ctx: mut runner.Ctx* = runner.make_ctx(batt_abs, root, work)
     sec1_4.run_sec1_to_4(cli, fs, proc; #ctx)
     sec5.run_sec5(cli, fs, proc; #ctx)
 
@@ -92,7 +107,7 @@ impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
 
     let _ = fs~>remove_all(work)
     cli~>println("")
-    cli~>println("Summary: #{ctx->pass_cnt} passed, #{ctx->fail_cnt} failed")
+    cli~>println("Summary: #{ctx->pass_cnt} passed, #{ctx->fail_cnt} failed (all 6 sections)")
     if ctx->fail_cnt > 0 {
         return 1
     }

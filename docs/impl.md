@@ -195,10 +195,31 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
 
 ## テスト（`tests/`）
 
-`make test` は次の 3 つのテストスイートを順に実行する。いずれも batt で実装したアプリであり、テスト対象のコンパイラを引数に取る。
+開発中と PR では短いテストだけを実行し、全件はリリース前に実行する。
 
-- **`tests/e2e`**: コンパイラ全体、CLI コマンド、生成した C コード、セルフホストを検証する。`tests/lang` および各モジュールの `*.test.bt` もここから実行する。
-- **`tests/combo`**（`make test-combo`）: 仕様の要素を表に整理し、すべての組み合わせを小さなプログラムとして検証する。妥当なケースは `build` して出力を、不正なケースは `check` のエラーを確認する。`tmp/batt run tests/combo -- tmp/batt <名前の一部>` で部分実行できる。
+| いつ | コマンド | 実行するもの |
+| --- | --- | --- |
+| 開発中・PR | `make test`（`make test-fast` も同じ） | `batt check compiler`、4 つのパッケージの単体テスト（`modules/util`・`modules/batt_lang`・`compiler`・`tests/lang`）、`tests/e2e` の 1〜4 節、`tests/combo` の短い実行、`tests/rewrite` の 38 件 |
+| 変更箇所の確認 | 下の「絞り込み」 | 変更に関係するものだけ |
+| リリース前 | `make test-release` | `bootstrap/` の一致、`tests/e2e`・`tests/combo`・`tests/rewrite` の全件、乱数シードを変えた `tests/rewrite` |
+
+- **短い実行と全件の区別**: 各スイートは最後の `Summary` に、件数と対象（`2705 of all 4872 cases` など）を表示する。`make test` は `SHORT TESTS OK`、`make test-release` は `ALL TESTS OK` で終わる。1 件でも失敗すれば、どちらも 0 以外の終了コードで終わる。
+- **`tests/combo` の短い実行**（`--short`）: エラーになるケースの全件と、`build` して動かすケースの一部を実行する。`build` するのは、一定の間隔で選んだものと、`tables.bt` の `always_built` に名前を書いたものである。不具合を直したら、最も小さい再現例を `tests/lang` などの単体テストに置くか、`always_built` に加える。
+- **絞り込み**:
+
+  ```sh
+  tmp/batt test modules/batt_lang                       # 1 つのパッケージの単体テスト
+  tmp/batt run tests/combo -- tmp/batt combo:places:    # 名前の一部が一致するケース
+  tmp/batt run tests/e2e -- tmp/batt --short            # e2e の 1〜4 節
+  tmp/batt run tests/rewrite -- tmp/batt 280 1 50       # 書き換えの件数、シード、意味を保つ書き換えの件数
+  ```
+
+- **リリース前にだけ行う検査**: 3 世代のセルフホスト、生成した C の警告・`clang-tidy`・`cppcheck` は、`tests/e2e` の 6 節にある。`make check-bootstrap` で `bootstrap/` が同じ C であることを確かめるため、`make selfhost` と `make lint` を重ねて実行する必要はない。この 2 つは、単独で調べるときに使う。
+
+テストスイートは次の 3 つである。いずれも batt で実装したアプリであり、テスト対象のコンパイラを引数に取る。
+
+- **`tests/e2e`**（`make test-e2e`）: コンパイラ全体、CLI コマンド、生成した C コード、セルフホストを検証する。`tests/lang` および各モジュールの `*.test.bt` もここから実行する。
+- **`tests/combo`**（`make test-combo`）: 仕様の要素を表に整理し、すべての組み合わせを小さなプログラムとして検証する。妥当なケースは `build` して出力を、不正なケースは `check` のエラーを確認する。
   - 未修正の失敗ケースは、対応イシュー番号と現在の症状を添えて `tables.bt` の `known` に登録する。記録した症状と異なる失敗や、修正により通るようになったケースも失敗として検出するため、修正 PR で該当項目を削除する。
   - 実行前に、期待エラー文や `known` の症状が空の項目、[spec-tests.md](spec-tests.md) に記載されているが存在しないテスト名、および `known` と `(#番号)` 印の不一致を検証し、問題があればテストを実行せず失敗とする。
 - **`tests/rewrite`**（`make test-rewrite`）: 妥当なプログラム（コンパイラ自身および `tests/combo` のケース）を 1 箇所書き換え、次の 4 点を検証する: `check` が制限時間内に終了すること、終了コードが 0 または 1 であること、エラーに位置情報が含まれること、`check` が通れば `build` も通ること。さらに、`tests/combo` のケースを意味を変えずに書き換え、書き換え前後で実行結果（標準出力・終了コード・違反の種類と名前）が一致することを検証する。元の実行結果を基準とするため期待値は記述しない。
@@ -210,7 +231,7 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
     - `join-names`: モジュール・型・関数を、`_` で連結すると一致する名前に改名する
   - 半数は、契約が名前を参照する箇所と、プログラム内で宣言した型の仮引数を対象にする。宣言箇所と検査箇所が離れており、名前の取り違えや検査漏れが起きやすいためである。
   - 元の実行結果自体が誤っている不具合は検出できないため、期待値を持つ `tests/combo` および `tests/lang` で検証する。
-  - `make test` では固定の乱数シードを用いる。`make test-rewrite-random` は毎回異なるシードで件数を増やして実行する（`SEED=<数値>` で指定可）。失敗時は書き換え内容と再現コマンドを出力する。`tmp/batt run tests/rewrite -- tmp/batt <書き換え件数> <シード> <意味保存書き換え件数>` でも直接指定できる。
+  - `make test` と `make test-rewrite` では固定の乱数シードを用いる。`make test-rewrite-random` は毎回異なるシードで件数を増やして実行する（`SEED=<数値>` で指定可）。失敗時は書き換え内容と再現コマンドを出力する。`tmp/batt run tests/rewrite -- tmp/batt <書き換え件数> <シード> <意味保存書き換え件数>` でも直接指定できる。
 
 仕様の各文とテストの対応は [spec-tests.md](spec-tests.md) にまとめる。
 
@@ -226,4 +247,4 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
 - **ランタイム生成**: `batt_runtime.h` の内容もプラットフォームへ委ねず、`compiler/assets/runtime.h` を `compiler/codegen.bt/runtime.bt` から `embed "assets/runtime.h" as text` で取り込んで出力する。
 - **分割コンパイルと `.o` キャッシュ**: `build` / `run` 時はモジュール別ヘッダ（`<effect>.h`, `<platform>.h`, `_batt_plat.h`, `mod_<name>.h`）とモジュール別 `.c`（`mod_<name>.c`, `main.c`）に分割し、各 `.c` が推移的に依存するヘッダのみをハッシュ対象とした `.o` キャッシュ（`BATT_CACHE_DIR` または `$TMPDIR/batt_cache`）を用いて影響モジュールのみ再コンパイルする。
 - **C23 ブートストラップ**: `bootstrap/` 配下に分割生成された `cli.h`, `fs.h`, `proc.h`, `env.h`, `sys.h`, `_batt_plat.h`, `mod_*.h`, `mod_*.c`, `main.c`, `embeds/` をシードとして保持し、Clang のみから `make bootstrap` / `make selfhost` / `make test` を実行できる。
-- **3 段階ブートストラップ検証**: Stage 0（`bootstrap/`）→ Stage 1 → Stage 2 → Stage 3 をビルドし、分割出力される C23 ヘッダおよびソース群がディレクトリ全体でバイト単位完全一致すること（不動点）および厳格な Clang 警告ゼロ・C23 hygiene・`clang-tidy`・`cppcheck` チェックを `make selfhost` および `make test` で検証する。
+- **3 段階ブートストラップ検証**: Stage 0（`bootstrap/`）→ Stage 1 → Stage 2 → Stage 3 をビルドし、分割出力される C23 ヘッダおよびソース群がディレクトリ全体でバイト単位完全一致すること（不動点）および厳格な Clang 警告ゼロ・C23 hygiene・`clang-tidy`・`cppcheck` チェックを `make test-release` で検証する。不動点だけなら `make selfhost` で検証できる。
