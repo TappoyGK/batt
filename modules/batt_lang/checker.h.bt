@@ -134,6 +134,7 @@ struct NamedType {
     variants: VariantInfo[],
     by_name: number_by_name.TextHashMap*, // the place of each field, enumerator or variant
     ops: OpInfo[],
+    op_by_name: number_by_name.TextHashMap*, // the place of each operation
     fn_sig: ResolvedSig,
 }
 

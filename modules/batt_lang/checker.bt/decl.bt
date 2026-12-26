@@ -88,6 +88,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             variants: nt_empty.variants,
             by_name: nt_empty.by_name,
             ops: nt_empty.ops,
+            op_by_name: nt_empty.op_by_name,
             fn_sig: nt_empty.fn_sig,
         })
         self->#set_type_pos(tid, pos)
@@ -119,6 +120,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             variants: nt_empty.variants,
             by_name: nt_empty.by_name,
             ops: nt_empty.ops,
+            op_by_name: nt_empty.op_by_name,
             fn_sig: nt_empty.fn_sig,
         })
         self->#set_type_pos(tid, pos)
@@ -155,6 +157,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         variants: nt_empty.variants,
         by_name: nt_empty.by_name,
         ops: nt_empty.ops,
+        op_by_name: nt_empty.op_by_name,
         fn_sig: nt_empty.fn_sig,
     })
     self->#set_type_pos(tid, pos)
@@ -190,6 +193,7 @@ fn Checker.#set_type_visibility(tid: TypeId, is_opaque: bool, is_sealed: bool)
         variants: nt.variants,
         by_name: nt.by_name,
         ops: nt.ops,
+        op_by_name: nt.op_by_name,
         fn_sig: nt.fn_sig,
     })
 }
@@ -217,6 +221,7 @@ fn Checker.#set_type_kind(tid: TypeId, kind: TypeKind)
         variants: nt.variants,
         by_name: nt.by_name,
         ops: nt.ops,
+        op_by_name: nt.op_by_name,
         fn_sig: nt.fn_sig,
     })
 }
@@ -301,20 +306,12 @@ fn Checker.#expected_by(typ: ast.OptTypeExpr) -> Expected {
 fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
     let mut ep: mut Type[] = new [Type.Void; sig.effect_params.len()]
     let mut pp: mut Type[] = new [Type.Void; sig.pure_params.len()]
-    let total_p: i64 = sig.effect_params.len() + sig.pure_params.len()
-    let seen: mut text[] = new [""; total_p]
-    let mut seen_cnt: i64 = 0
+    let seen: mut number_by_name.TextHashMap* = new number_by_name.make()
 
     for i, p in sig.effect_params {
-        if !p.name.eq("_") {
-            for k in 0..<seen_cnt {
-                if seen[k].eq(p.name) {
-                    self->#fail(p.pos, "duplicate parameter '#{p.name}'")
-                    return dummy_sig()
-                }
-            }
-            seen[seen_cnt] = p.name
-            seen_cnt = seen_cnt + 1
+        if !p.name.eq("_") && !seen->#insert(p.name, 0) {
+            self->#fail(p.pos, "duplicate parameter '#{p.name}'")
+            return dummy_sig()
         }
         let t: Type = self->#resolve_type(p.typ)
         if self->has_err { return dummy_sig() }
@@ -329,15 +326,9 @@ fn Checker.#resolve_signature(sig: ast.Signature) -> ResolvedSig {
     let ph: mut bool[] = new [false; sig.pure_params.len()]
     let hd: mut bool[] = new [false; sig.pure_params.len()]
     for j, p in sig.pure_params {
-        if !p.name.eq("_") {
-            for k in 0..<seen_cnt {
-                if seen[k].eq(p.name) {
-                    self->#fail(p.pos, "duplicate parameter '#{p.name}'")
-                    return dummy_sig()
-                }
-            }
-            seen[seen_cnt] = p.name
-            seen_cnt = seen_cnt + 1
+        if !p.name.eq("_") && !seen->#insert(p.name, 0) {
+            self->#fail(p.pos, "duplicate parameter '#{p.name}'")
+            return dummy_sig()
         }
         let t: Type = self->#resolve_type(p.typ)
         if self->has_err { return dummy_sig() }
@@ -444,6 +435,7 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
             variants: nt.variants,
             by_name: nt.by_name,
             ops: nt.ops,
+            op_by_name: nt.op_by_name,
             fn_sig: nt.fn_sig,
         })
     }
@@ -476,6 +468,7 @@ fn Checker.#resolve_fn_shapes(decls: ast.FnShapeDecl[], defer: bool) {
             variants: nt.variants,
             by_name: nt.by_name,
             ops: nt.ops,
+            op_by_name: nt.op_by_name,
             fn_sig: sig,
         })
     }
@@ -525,6 +518,7 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
             variants: nt.variants,
             by_name: by_name,
             ops: nt.ops,
+            op_by_name: nt.op_by_name,
             fn_sig: nt.fn_sig,
         })
     }
@@ -587,6 +581,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 variants: nt.variants,
                 by_name: by_name,
                 ops: nt.ops,
+                op_by_name: nt.op_by_name,
                 fn_sig: nt.fn_sig,
             })
         } else {
@@ -633,6 +628,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 variants: vs[0:d.items.len()],
                 by_name: by_name,
                 ops: nt.ops,
+                op_by_name: nt.op_by_name,
                 fn_sig: nt.fn_sig,
             })
         }
@@ -2033,6 +2029,7 @@ fn Checker.#bind_type_id(pos: diag.Pos, b: loader.TypeParamBind) -> TypeId or no
         variants: e.variants,
         by_name: e.by_name,
         ops: e.ops,
+        op_by_name: e.op_by_name,
         fn_sig: e.fn_sig,
     })
 }
@@ -2129,6 +2126,7 @@ fn Checker.#set_type_assume(tid: TypeId, assume: TypeAssume)
         variants: nt.variants,
         by_name: nt.by_name,
         ops: nt.ops,
+        op_by_name: nt.op_by_name,
         fn_sig: nt.fn_sig,
     })
 }

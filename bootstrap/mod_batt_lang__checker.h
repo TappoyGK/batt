@@ -828,6 +828,7 @@ struct batt_m_batt_lang__checker_NamedType {
     batt_slice_m_batt_lang__checker_VariantInfo variants;
     const batt_m_util__text_hash_map__V_i64_TextHashMap *by_name;
     batt_slice_m_batt_lang__checker_OpInfo ops;
+    const batt_m_util__text_hash_map__V_i64_TextHashMap *op_by_name;
     batt_m_batt_lang__checker_ResolvedSig fn_sig;
 };
 struct batt_m_batt_lang__checker_IrInterpValue {

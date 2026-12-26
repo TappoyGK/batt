@@ -785,7 +785,11 @@ fn Uses.#bind(id: LocalId, av: AEntry[]) {
     if id.is_none() { return }
     self->#need_cell(var_cell(self->var_cnt))
     self->slots[id.index] = self->var_cnt
-    self->#set(var_cell(self->var_cnt), av_strip(self->types, av, self->body.local(id)->typ))
+    // Nothing to put back: it is gone at the end of the branch. A change after the next mark
+    // is logged.
+    let c: mut Cell* = &self->cells[var_cell(self->var_cnt)]
+    c->es = av_strip(self->types, av, self->body.local(id)->typ)
+    c->logged = self->mark
     self->var_cnt = self->var_cnt + 1
 }
 

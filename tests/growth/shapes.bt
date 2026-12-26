@@ -76,7 +76,9 @@ impl fn all() -> Shape[] {
     t->#add("variants", 4000, "enum E {\n$[    V$i(i64),\n$]}\nfn f(e: E) -> i64 {\n    match e {\n$[        E.V$i(x) => { return x + $i }\n$]    }\n}\n")
     t->#add("variants without a payload", 4000, "enum E {\n$[    V$i,\n$]}\nfn f(e: E) -> i64 {\n    match e {\n$[        E.V$i => { return $i }\n$]    }\n}\n")
     t->#add("integer enum", 4000, "enum E {\n$[    V$i = $i,\n$]}\nfn f(e: E) -> i64 {\n    match e {\n$[        E.V$i => { return $i }\n$]    }\n}\n")
-    t->#add("parameters", 2000, "fn f($[x$i: i64, $]y: i64) -> i64 {\n    let mut n: i64 = y\n$[    n = n + x$i\n$]    return n\n}\n")
+    t->#add("parameters", 8000, "fn f($[x$i: i64, $]y: i64) -> i64 {\n    let mut n: i64 = y\n$[    n = n + x$i\n$]    return n\n}\n")
+
+    t->#add("methods of one type", 4000, "struct S { a: i64 }\n$[fn S.m$i() -> i64 { return self->a + $i }\n$]fn f(s: S) -> i64 {\n    let mut n: i64 = 0\n$[    n = n + s.m$i()\n$]    return n\n}\n")
 
     t->#in_function("let", 4000, "let v$i: i64 = x + $i")
     t->#in_function("let that is read later", 4000, "let v$i: i64 = x\n$]$[    s = s + v$i")
@@ -88,6 +90,9 @@ impl fn all() -> Shape[] {
     t->#in_function("while", 2000, "while s < $i { s = s + 1 }")
     t->#in_function("if let", 2000, "if let v = maybe(x) { s = s + v }")
     t->#in_function("let ... else", 2000, "let v$i = maybe(x) else { return $i }")
+    t->#in_function("let and break", 4000, "$]    while s < 9 {\n$[        let v$i: i64 = x\n        if v$i > $i { break }\n$]        s = s + 1\n    }\n$[")
+    t->#in_function("let and continue", 4000, "$]    while s < 9 {\n        s = s + 1\n$[        let v$i: i64 = x\n        if v$i > $i { continue }\n$]    }\n$[")
+    t->#in_function("let ... else that leaves a loop", 4000, "$]    while s < 9 {\n$[        let v$i = maybe(x) else { break }\n$]        s = s + 1\n    }\n$[")
     t->#in_function("or", 2000, "s = maybe(x) or $i")
     t->#in_function("interpolation", 2000, "s = s + \"\#{x} and \#{s}\".len()")
     t->#in_function("struct literal", 2000, "*b = B { n: x, m: $i }")

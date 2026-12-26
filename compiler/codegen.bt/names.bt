@@ -95,6 +95,7 @@ fn CNames.#name_type(nt: checker.NamedType) -> checker.NamedType {
         variants: nt.variants,
         by_name: nt.by_name,
         ops: nt.ops,
+        op_by_name: nt.op_by_name,
         fn_sig: nt.fn_sig,
     }
 }
