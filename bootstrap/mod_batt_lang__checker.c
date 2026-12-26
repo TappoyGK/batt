@@ -8928,12 +8928,10 @@ static const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__checker_fn_place_roo
                     return e;
                 }
                 e = s.x;
-            }
-            if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Paren) {
+            } else if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Paren) {
                 batt_m_batt_lang__ast_ParenExpr p = _batt_m_0->data.Paren;
                 e = p.expr;
-            }
-            if (_batt_m_0->tag != batt_m_batt_lang__ast_Expr_tag_Selector && _batt_m_0->tag != batt_m_batt_lang__ast_Expr_tag_Paren) {
+            } else {
                 break;
             }
         }
@@ -12048,23 +12046,19 @@ static batt_slice_i64 batt_m_batt_lang__checker_Checker_an_place_ref(batt_arena 
             if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Paren) {
                 batt_m_batt_lang__ast_ParenExpr x = _batt_m_0->data.Paren;
                 cur = x.expr;
-            }
-            if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Deref) {
+            } else if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Deref) {
                 batt_m_batt_lang__ast_DerefExpr x = _batt_m_0->data.Deref;
                 return batt_m_batt_lang__checker_fn_av_ref(arena, batt_m_batt_lang__checker_Checker_an_eval(arena, self, x.expr));
-            }
-            if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Index) {
+            } else if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Index) {
                 batt_m_batt_lang__ast_IndexExpr x = _batt_m_0->data.Index;
                 return batt_m_batt_lang__checker_fn_av_ref(arena, batt_m_batt_lang__checker_Checker_an_eval(arena, self, x.x));
-            }
-            if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Selector) {
+            } else if (_batt_m_0->tag == batt_m_batt_lang__ast_Expr_tag_Selector) {
                 batt_m_batt_lang__ast_SelectorExpr s = _batt_m_0->data.Selector;
                 if (s.arrow) {
                     return batt_m_batt_lang__checker_fn_av_ref(arena, batt_m_batt_lang__checker_Checker_an_eval(arena, self, s.x));
                 }
                 cur = s.x;
-            }
-            if (_batt_m_0->tag != batt_m_batt_lang__ast_Expr_tag_Paren && _batt_m_0->tag != batt_m_batt_lang__ast_Expr_tag_Deref && _batt_m_0->tag != batt_m_batt_lang__ast_Expr_tag_Index && _batt_m_0->tag != batt_m_batt_lang__ast_Expr_tag_Selector) {
+            } else {
                 break;
             }
         }

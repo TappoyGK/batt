@@ -56,11 +56,11 @@ fn Emitter.#emit_value(id: checker.ExprId) -> EmittedExpr {
     return self->#emit_ir(self->body.exprs, id)
 }
 
-// Whether the last statement of the block is a 'return' or a 'continue'
+// Whether the last statement of the block is a 'return', a 'break' or a 'continue'
 fn body_leaves_block(body: checker.IrBody, block: checker.BlockId) -> bool {
     let last = body.block(block).last() else { return false }
     match body.stmt(last)->node {
-        checker.IrStmtNode.Return(_) | checker.IrStmtNode.Continue => { return true }
+        checker.IrStmtNode.Return(_) | checker.IrStmtNode.Break | checker.IrStmtNode.Continue => { return true }
         _ => { return false }
     }
 }
@@ -215,7 +215,8 @@ fn stmt_has_loop_break(body: checker.IrBody, id: checker.StmtId) -> bool {
         checker.IrStmtNode.IfLet(s) => { return has_loop_break(body, s.then) || else_has_loop_break(body, s.other) }
         checker.IrStmtNode.LetElse(s) => { return any_loop_break(body, s.arms) }
         checker.IrStmtNode.Match(s) => { return any_loop_break(body, s.arms) }
-        _ => { return false }
+        // A loop keeps a 'break' in its body to itself, and the others have no block.
+        checker.IrStmtNode.While(_) | checker.IrStmtNode.Range(_) | checker.IrStmtNode.Each(_) | checker.IrStmtNode.Let(_) | checker.IrStmtNode.Assign(_) | checker.IrStmtNode.Call(_) | checker.IrStmtNode.Assert(_) | checker.IrStmtNode.Return(_) | checker.IrStmtNode.Continue => { return false }
     }
 }
 
@@ -306,18 +307,6 @@ fn Matched.is_one_of(items: checker.IrItem[]) -> text {
     for i, it in items {
         if i > 0 { cond->#push_text(" || ") }
         cond->#push_text(self->is(it.item))
-    }
-    return cond->to_text()
-}
-
-// Whether no arm but the one for '_' takes the value
-fn Matched.is_none_of(arms: checker.IrArm[]) -> text {
-    let cond: mut sb.StrBuf* = sb.make()
-    for arm in arms {
-        for it in arm.items {
-            if cond->len() > 0 { cond->#push_text(" && ") }
-            cond->#push_text(self->is_not(it.item))
-        }
     }
     return cond->to_text()
 }
@@ -422,6 +411,44 @@ fn Emitter.#emit_opt_let_else_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, s: checker
     self->emit_check(#b, pos, some.check, c_name(self->body.local(some.local)->name), indent)
 }
 
+// Whether the expression only reads variables, and what they point to: nothing is lost when
+// it is not written.
+fn is_plain_read(exprs: checker.IrExprs, id: checker.ExprId) -> bool
+    requires exprs.has(id)
+{
+    let mut cur: checker.ExprId = id
+    while true {
+        match exprs.at(cur)->node {
+            checker.IrNode.Param(_) | checker.IrNode.Local(_) | checker.IrNode.Receiver => { return true }
+            checker.IrNode.Field(f) => { cur = f.x }
+            checker.IrNode.Paren(x) => { cur = x }
+            checker.IrNode.Deref(x) => { cur = x }
+            _ => { return false }
+        }
+    }
+    return false
+}
+
+// The arms of a 'match' that a 'break' leaves, which in a 'switch' would only leave that.
+// An arm can change the value that is matched, so once one has run no other is tried.
+fn Emitter.#emit_arms_in_turn(#b: mut sb.StrBuf*, m: Matched, arms: checker.IrArm[], indent: text) {
+    // Whether what follows can be reached after an arm has run
+    let mut needs_else: bool = false
+    for i, arm in arms {
+        let mut head: text = "{"
+        if !arm.items.is_empty() { head = "if (#{m.is_one_of(arm.items)}) {" }
+        if needs_else {
+            b->#push_line("#{indent}} else #{head}")
+        } else {
+            if i > 0 { b->#push_line("#{indent}}") }
+            b->#push_line("#{indent}#{head}")
+        }
+        self->#emit_arm(#b, m, arm, "#{indent}    ")
+        if !body_leaves_block(self->body, arm.body) { needs_else = true }
+    }
+    b->#push_line("#{indent}}")
+}
+
 fn Emitter.#emit_match_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, s: checker.IrMatch, indent: text) {
     let inner: text = "#{indent}    "
     let body_ind: text = "#{inner}    "
@@ -431,6 +458,13 @@ fn Emitter.#emit_match_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, s: checker.IrMatc
     b->#push_line("#{indent}{")
     self->#flush_pre_stmts(#b)
     self->mark_pos(#b, pos)
+    if s.arms[0].items.is_empty() {
+        // Only '_': nothing looks at the value.
+        if !is_plain_read(self->body.exprs, s.x) { b->#push_line("#{inner}#{target.code};") }
+        self->#emit_block(#b, s.arms[0].body, inner)
+        b->#push_line("#{indent}}")
+        return
+    }
     let m: Matched = self->#emit_matched(#b, target, inner)
     if s.arms.len() == 2 && s.arms[0].items.len() == 1 && s.arms[1].items.is_empty() {
         b->#push_line("#{inner}if (#{m.is(s.arms[0].items[0].item)}) {")
@@ -441,13 +475,7 @@ fn Emitter.#emit_match_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, s: checker.IrMatc
         }
         b->#push_line("#{inner}}")
     } else if any_loop_break(self->body, s.arms) {
-        for arm in s.arms {
-            let mut cond: text = m.is_one_of(arm.items)
-            if arm.items.is_empty() { cond = m.is_none_of(s.arms) }
-            b->#push_line("#{inner}if (#{cond}) {")
-            self->#emit_arm(#b, m, arm, body_ind)
-            b->#push_line("#{inner}}")
-        }
+        self->#emit_arms_in_turn(#b, m, s.arms, inner)
     } else {
         b->#push_line("#{inner}switch (#{m.tag()}) {")
         for arm in s.arms {
