@@ -8,9 +8,11 @@
 typedef struct batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_StrScanRes;
 typedef struct batt_m_batt_lang__lexer_InterpFrame batt_m_batt_lang__lexer_InterpFrame;
 typedef struct batt_m_batt_lang__lexer_IndentScanRes batt_m_batt_lang__lexer_IndentScanRes;
+typedef struct batt_m_batt_lang__lexer_Spot batt_m_batt_lang__lexer_Spot;
 BATT_DECLARE_SLICE(m_batt_lang__lexer_StrScanRes, batt_m_batt_lang__lexer_StrScanRes)
 BATT_DECLARE_SLICE(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
 BATT_DECLARE_SLICE(m_batt_lang__lexer_IndentScanRes, batt_m_batt_lang__lexer_IndentScanRes)
+BATT_DECLARE_SLICE(m_batt_lang__lexer_Spot, batt_m_batt_lang__lexer_Spot)
 struct batt_m_batt_lang__lexer_StrScanRes {
     bool ok;
     bool hit_interp;
@@ -30,9 +32,14 @@ struct batt_m_batt_lang__lexer_IndentScanRes {
     batt_text indent;
     batt_m_util__diag_Diag err;
 };
+struct batt_m_batt_lang__lexer_Spot {
+    int64_t line;
+    int64_t col;
+};
 BATT_DEFINE_OPT(m_batt_lang__lexer_StrScanRes, batt_m_batt_lang__lexer_StrScanRes)
 BATT_DEFINE_OPT(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
 BATT_DEFINE_OPT(m_batt_lang__lexer_IndentScanRes, batt_m_batt_lang__lexer_IndentScanRes)
+BATT_DEFINE_OPT(m_batt_lang__lexer_Spot, batt_m_batt_lang__lexer_Spot)
 
 BATT_DEFINE_NEW_SLICE_FILL(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
 BATT_DEFINE_MUT_SLICE_GET(m_batt_lang__lexer_InterpFrame, batt_m_batt_lang__lexer_InterpFrame)
@@ -54,6 +61,7 @@ static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_multil
 static batt_m_batt_lang__lexer_StrScanRes batt_m_batt_lang__lexer_fn_scan_string_part(batt_arena *arena, batt_text filename, batt_text src, int64_t start_i, int64_t line, int64_t start_col, batt_m_util__diag_Pos tok_pos);
 static bool batt_m_batt_lang__lexer_fn_starts_c_number(batt_arena *arena, batt_text src, int64_t i);
 static int64_t batt_m_batt_lang__lexer_fn_c_word_end(batt_arena *arena, batt_text src, int64_t i);
+static batt_m_batt_lang__lexer_Spot batt_m_batt_lang__lexer_fn_spot_after(batt_arena *arena, batt_m_batt_lang__lexer_Spot start, batt_text part);
 
 static inline batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *_batt_new_m_util__paged_array__T_batt_lang__token_Token_PagedArray(batt_arena *arena, batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray val) {
     batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray *p = BATT_ARENA_NEW(arena, batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray);
@@ -268,107 +276,73 @@ batt_m_batt_lang__lexer_LexResult batt_m_batt_lang__lexer_lex(batt_arena *arena,
             batt_text lit = batt_text_sub(src, start, true, i);
             if (batt_text_eq(lit, BATT_TEXT("extern"))) {
                 int64_t j = i;
-                int64_t jcol = col;
                 while ((j < n) && ((batt_text_byte(src, j) == (uint8_t)32) || (batt_text_byte(src, j) == (uint8_t)9))) {
                     j = batt_add_i64(j, INT64_C(1));
-                    jcol = batt_add_i64(jcol, INT64_C(1));
                 }
                 if (((j < n) && (batt_text_byte(src, j) == (uint8_t)67)) && ((batt_add_i64(j, INT64_C(1)) >= n) || (!batt_m_batt_lang__lexer_fn_is_letter(arena, batt_text_byte(src, batt_add_i64(j, INT64_C(1)))) && !batt_m_batt_lang__lexer_fn_is_digit(arena, batt_text_byte(src, batt_add_i64(j, INT64_C(1))))))) {
                     j = batt_add_i64(j, INT64_C(1));
-                    jcol = batt_add_i64(jcol, INT64_C(1));
                     while ((j < n) && ((batt_text_byte(src, j) == (uint8_t)32) || (batt_text_byte(src, j) == (uint8_t)9))) {
                         j = batt_add_i64(j, INT64_C(1));
-                        jcol = batt_add_i64(jcol, INT64_C(1));
                     }
                     if ((j < n) && (batt_text_byte(src, j) == (uint8_t)123)) {
                         j = batt_add_i64(j, INT64_C(1));
-                        jcol = batt_add_i64(jcol, INT64_C(1));
                         int64_t body_start = j;
                         int64_t depth = INT64_C(1);
-                        int64_t jline = line;
                         while ((j < n) && (depth > INT64_C(0))) {
                             uint8_t c = batt_text_byte(src, j);
                             if (c == (uint8_t)13) {
                                 if ((batt_add_i64(j, INT64_C(1)) < n) && (batt_text_byte(src, batt_add_i64(j, INT64_C(1))) == (uint8_t)10)) {
                                     j = batt_add_i64(j, INT64_C(2));
-                                    jline = batt_add_i64(jline, INT64_C(1));
-                                    jcol = INT64_C(1);
                                 } else {
-                                    return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, jline, jcol, __FILE__, __LINE__), BATT_TEXT("standalone CR is not allowed")) } };
+                                    batt_m_batt_lang__lexer_Spot bad = batt_m_batt_lang__lexer_fn_spot_after(arena, (batt_m_batt_lang__lexer_Spot){ .line = line, .col = col }, batt_text_sub(src, i, true, j));
+                                    return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, _batt_call_fn_batt_m_util__diag_make_pos(arena, filename, bad.line, bad.col, __FILE__, __LINE__), BATT_TEXT("standalone CR is not allowed")) } };
                                 }
-                            } else if (c == (uint8_t)10) {
-                                j = batt_add_i64(j, INT64_C(1));
-                                jline = batt_add_i64(jline, INT64_C(1));
-                                jcol = INT64_C(1);
                             } else if (((c == (uint8_t)47) && (batt_add_i64(j, INT64_C(1)) < n)) && (batt_text_byte(src, batt_add_i64(j, INT64_C(1))) == (uint8_t)47)) {
                                 j = batt_add_i64(j, INT64_C(2));
-                                jcol = batt_add_i64(jcol, INT64_C(2));
                                 while (((j < n) && (batt_text_byte(src, j) != (uint8_t)10)) && (batt_text_byte(src, j) != (uint8_t)13)) {
                                     j = batt_add_i64(j, INT64_C(1));
-                                    jcol = batt_add_i64(jcol, INT64_C(1));
                                 }
                             } else if (((c == (uint8_t)47) && (batt_add_i64(j, INT64_C(1)) < n)) && (batt_text_byte(src, batt_add_i64(j, INT64_C(1))) == (uint8_t)42)) {
                                 j = batt_add_i64(j, INT64_C(2));
-                                jcol = batt_add_i64(jcol, INT64_C(2));
                                 while ((batt_add_i64(j, INT64_C(1)) < n) && !((batt_text_byte(src, j) == (uint8_t)42) && (batt_text_byte(src, batt_add_i64(j, INT64_C(1))) == (uint8_t)47))) {
-                                    if (batt_text_byte(src, j) == (uint8_t)10) {
-                                        j = batt_add_i64(j, INT64_C(1));
-                                        jline = batt_add_i64(jline, INT64_C(1));
-                                        jcol = INT64_C(1);
-                                    } else {
-                                        j = batt_add_i64(j, INT64_C(1));
-                                        jcol = batt_add_i64(jcol, INT64_C(1));
-                                    }
+                                    j = batt_add_i64(j, INT64_C(1));
                                 }
                                 if (batt_add_i64(j, INT64_C(1)) < n) {
                                     j = batt_add_i64(j, INT64_C(2));
-                                    jcol = batt_add_i64(jcol, INT64_C(2));
                                 }
                             } else if ((c == (uint8_t)34) || (c == (uint8_t)39)) {
                                 uint8_t q = c;
                                 j = batt_add_i64(j, INT64_C(1));
-                                jcol = batt_add_i64(jcol, INT64_C(1));
                                 while ((j < n) && (batt_text_byte(src, j) != q)) {
                                     if ((batt_text_byte(src, j) == (uint8_t)92) && (batt_add_i64(j, INT64_C(1)) < n)) {
                                         j = batt_add_i64(j, INT64_C(2));
-                                        jcol = batt_add_i64(jcol, INT64_C(2));
-                                    } else if (batt_text_byte(src, j) == (uint8_t)10) {
-                                        j = batt_add_i64(j, INT64_C(1));
-                                        jline = batt_add_i64(jline, INT64_C(1));
-                                        jcol = INT64_C(1);
                                     } else {
                                         j = batt_add_i64(j, INT64_C(1));
-                                        jcol = batt_add_i64(jcol, INT64_C(1));
                                     }
                                 }
                                 if (j < n) {
                                     j = batt_add_i64(j, INT64_C(1));
-                                    jcol = batt_add_i64(jcol, INT64_C(1));
                                 }
                             } else if (batt_m_batt_lang__lexer_fn_is_letter(arena, c) || _batt_call_fn_batt_m_batt_lang__lexer_fn_starts_c_number(arena, src, j, __FILE__, __LINE__)) {
-                                int64_t end = _batt_call_fn_batt_m_batt_lang__lexer_fn_c_word_end(arena, src, j, __FILE__, __LINE__);
-                                jcol = batt_add_i64(jcol, (batt_sub_i64(end, j)));
-                                j = end;
+                                j = _batt_call_fn_batt_m_batt_lang__lexer_fn_c_word_end(arena, src, j, __FILE__, __LINE__);
                             } else if (c == (uint8_t)123) {
                                 depth = batt_add_i64(depth, INT64_C(1));
                                 j = batt_add_i64(j, INT64_C(1));
-                                jcol = batt_add_i64(jcol, INT64_C(1));
                             } else if (c == (uint8_t)125) {
                                 depth = batt_sub_i64(depth, INT64_C(1));
                                 j = batt_add_i64(j, INT64_C(1));
-                                jcol = batt_add_i64(jcol, INT64_C(1));
                             } else {
                                 j = batt_add_i64(j, INT64_C(1));
-                                jcol = batt_add_i64(jcol, INT64_C(1));
                             }
                         }
                         if (depth != INT64_C(0)) {
                             return (batt_m_batt_lang__lexer_LexResult){ .tag = batt_m_batt_lang__lexer_LexResult_tag_Err, .data = { .Err = batt_m_util__diag_make(arena, p, BATT_TEXT("unterminated extern C block")) } };
                         }
                         batt_text raw_c = batt_text_sub(src, body_start, true, batt_sub_i64(j, INT64_C(1)));
+                        batt_m_batt_lang__lexer_Spot after = batt_m_batt_lang__lexer_fn_spot_after(arena, (batt_m_batt_lang__lexer_Spot){ .line = line, .col = col }, batt_text_sub(src, i, true, j));
                         i = j;
-                        line = jline;
-                        col = jcol;
+                        line = after.line;
+                        col = after.col;
                         batt_m_util__paged_array__T_batt_lang__token_Token_PagedArray_push(arena, tokens, (batt_m_batt_lang__token_Token){ .kind = batt_m_batt_lang__token_Kind_ExternC, .lit = raw_c, .pos = p });
                         line_has_token = true;
                         continue;
@@ -1614,4 +1588,23 @@ static int64_t batt_m_batt_lang__lexer_fn_c_word_end(batt_arena *arena, batt_tex
 #endif
         return _batt_result;
     }
+}
+
+static batt_m_batt_lang__lexer_Spot batt_m_batt_lang__lexer_fn_spot_after(batt_arena *, batt_m_batt_lang__lexer_Spot start, batt_text part) {
+    int64_t line = start.line;
+    int64_t col = start.col;
+    {
+        batt_text _batt_it_0 = part;
+        for (size_t _batt_i_0 = 0; _batt_i_0 < _batt_it_0.len; _batt_i_0++) {
+            uint8_t b = _batt_it_0.ptr[_batt_i_0];
+            int64_t v = batt_u8_to_i64(b);
+            if (b == (uint8_t)10) {
+                line = batt_add_i64(line, INT64_C(1));
+                col = INT64_C(1);
+            } else if ((v < INT64_C(128)) || (v > INT64_C(191))) {
+                col = batt_add_i64(col, INT64_C(1));
+            }
+        }
+    }
+    return (batt_m_batt_lang__lexer_Spot){ .line = line, .col = col };
 }
