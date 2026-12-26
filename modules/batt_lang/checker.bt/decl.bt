@@ -1,6 +1,7 @@
 use ast
 use util.diag
 use loader
+use util.text_hash_map(V = i64) as number_by_name
 use util.chunk_chain(T = TypeId) as type_list
 use util.chunk_chain(T = FuncId) as func_list
 use util.chunk_chain(T = ast.RefinedTypeDecl) as rtype_list
@@ -85,6 +86,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             fields: nt_empty.fields,
             enum_values: nt_empty.enum_values,
             variants: nt_empty.variants,
+            by_name: nt_empty.by_name,
             ops: nt_empty.ops,
             fn_sig: nt_empty.fn_sig,
         })
@@ -115,6 +117,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
             fields: nt_empty.fields,
             enum_values: nt_empty.enum_values,
             variants: nt_empty.variants,
+            by_name: nt_empty.by_name,
             ops: nt_empty.ops,
             fn_sig: nt_empty.fn_sig,
         })
@@ -150,6 +153,7 @@ fn Checker.#declare_type(pos: diag.Pos, name: text, kind: TypeKind, is_platform:
         fields: nt_empty.fields,
         enum_values: nt_empty.enum_values,
         variants: nt_empty.variants,
+        by_name: nt_empty.by_name,
         ops: nt_empty.ops,
         fn_sig: nt_empty.fn_sig,
     })
@@ -184,6 +188,7 @@ fn Checker.#set_type_visibility(tid: TypeId, is_opaque: bool, is_sealed: bool)
         fields: nt.fields,
         enum_values: nt.enum_values,
         variants: nt.variants,
+        by_name: nt.by_name,
         ops: nt.ops,
         fn_sig: nt.fn_sig,
     })
@@ -210,6 +215,7 @@ fn Checker.#set_type_kind(tid: TypeId, kind: TypeKind)
         fields: nt.fields,
         enum_values: nt.enum_values,
         variants: nt.variants,
+        by_name: nt.by_name,
         ops: nt.ops,
         fn_sig: nt.fn_sig,
     })
@@ -436,6 +442,7 @@ fn Checker.#resolve_refined_bases(decls: ast.RefinedTypeDecl[]) {
             fields: nt.fields,
             enum_values: nt.enum_values,
             variants: nt.variants,
+            by_name: nt.by_name,
             ops: nt.ops,
             fn_sig: nt.fn_sig,
         })
@@ -467,6 +474,7 @@ fn Checker.#resolve_fn_shapes(decls: ast.FnShapeDecl[], defer: bool) {
             fields: nt.fields,
             enum_values: nt.enum_values,
             variants: nt.variants,
+            by_name: nt.by_name,
             ops: nt.ops,
             fn_sig: sig,
         })
@@ -479,16 +487,15 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
         let tid = self->find_local_declared_type(d.name) else { continue }
         let dummy_f: FieldInfo = FieldInfo { name: "", typ: Type.Void, check: IrCheck.None }
         let flist: mut FieldInfo[] = new [dummy_f; d.fields.len()]
+        let by_name: mut number_by_name.TextHashMap* = new number_by_name.make()
         for j, f in d.fields {
             if f.name.eq("_") {
                 self->#fail(f.pos, "field name cannot be '_'")
                 return
             }
-            for k in 0..<j {
-                if flist[k].name.eq(f.name) {
-                    self->#fail(f.pos, "duplicate field '#{f.name}' in struct '#{d.name}'")
-                    return
-                }
+            if !by_name->#insert(f.name, j) {
+                self->#fail(f.pos, "duplicate field '#{f.name}' in struct '#{d.name}'")
+                return
             }
             let ft: Type = self->#resolve_type(f.typ)
             if self->has_err { return }
@@ -516,6 +523,7 @@ fn Checker.#resolve_struct_fields(decls: ast.StructDecl[]) {
             fields: flist[0:d.fields.len()],
             enum_values: nt.enum_values,
             variants: nt.variants,
+            by_name: by_name,
             ops: nt.ops,
             fn_sig: nt.fn_sig,
         })
@@ -527,9 +535,11 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
         if d.is_opaque { continue }
         let tid = self->find_local_declared_type(d.name) else { continue }
         let nt: NamedType = *self->types.at(tid)
+        let by_name: mut number_by_name.TextHashMap* = new number_by_name.make()
         if nt.kind == TypeKind.IntEnum {
             let dummy_ev: EnumValueInfo = EnumValueInfo { name: "", value: 0 }
             let evs: mut EnumValueInfo[] = new [dummy_ev; d.items.len()]
+            let by_value: mut number_by_name.TextHashMap* = new number_by_name.make()
             for j, it in d.items {
                 if it.value.is_empty() {
                     self->#fail(it.pos, "enumerator '#{it.name}' in integer enum '#{d.name}' requires an explicit integer value")
@@ -544,16 +554,18 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                     return
                 }
                 let val: i64 = parse_i64_lit(it.value)
-                for k in 0..<j {
-                    if evs[k].name.eq(it.name) {
-                        self->#fail(it.pos, "duplicate enumerator '#{it.name}' in enum '#{d.name}'")
-                        return
-                    }
-                    if evs[k].value == val {
-                        self->#fail(it.pos, "duplicate enum value #{val} in enum '#{d.name}'")
-                        return
-                    }
+                let same_name: i64 = by_name->get(it.name) or j
+                let same_value: i64 = by_value->get(val.to_text()) or j
+                if same_name < j && same_name <= same_value {
+                    self->#fail(it.pos, "duplicate enumerator '#{it.name}' in enum '#{d.name}'")
+                    return
                 }
+                if same_value < j {
+                    self->#fail(it.pos, "duplicate enum value #{val} in enum '#{d.name}'")
+                    return
+                }
+                let _ = by_name->#insert(it.name, j)
+                let _ = by_value->#insert(val.to_text(), j)
                 evs[j] = EnumValueInfo { name: it.name, value: val }
             }
             self->#set_type(tid, NamedType {
@@ -573,6 +585,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 fields: nt.fields,
                 enum_values: evs[0:d.items.len()],
                 variants: nt.variants,
+                by_name: by_name,
                 ops: nt.ops,
                 fn_sig: nt.fn_sig,
             })
@@ -584,11 +597,9 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                     self->#fail(it.pos, "variant name cannot be '_'")
                     return
                 }
-                for k in 0..<j {
-                    if vs[k].name.eq(it.name) {
-                        self->#fail(it.pos, "duplicate variant '#{it.name}' in enum '#{d.name}'")
-                        return
-                    }
+                if !by_name->#insert(it.name, j) {
+                    self->#fail(it.pos, "duplicate variant '#{it.name}' in enum '#{d.name}'")
+                    return
                 }
                 let mut has_p: bool = false
                 let mut pt: Type = Type.Void
@@ -620,6 +631,7 @@ fn Checker.#resolve_enum_bodies(decls: ast.EnumDecl[]) {
                 fields: nt.fields,
                 enum_values: nt.enum_values,
                 variants: vs[0:d.items.len()],
+                by_name: by_name,
                 ops: nt.ops,
                 fn_sig: nt.fn_sig,
             })
@@ -2019,6 +2031,7 @@ fn Checker.#bind_type_id(pos: diag.Pos, b: loader.TypeParamBind) -> TypeId or no
         fields: e.fields,
         enum_values: e.enum_values,
         variants: e.variants,
+        by_name: e.by_name,
         ops: e.ops,
         fn_sig: e.fn_sig,
     })
@@ -2114,6 +2127,7 @@ fn Checker.#set_type_assume(tid: TypeId, assume: TypeAssume)
         fields: nt.fields,
         enum_values: nt.enum_values,
         variants: nt.variants,
+        by_name: nt.by_name,
         ops: nt.ops,
         fn_sig: nt.fn_sig,
     })

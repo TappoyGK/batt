@@ -1,0 +1,117 @@
+use util.strbuf as sb
+use util.chunk_chain(T = Shape) as shape_list
+
+struct Numbers {
+    n: i64,
+    i: i64,
+}
+
+// Writes 'part' with the numbers in it.
+fn fill(part: text, numbers: Numbers, #out: mut sb.StrBuf*) {
+    let mut start: i64 = 0
+    let mut at: i64 = 0
+    while at + 1 < part.len() {
+        if part.byte(at) != '$' {
+            at = at + 1
+            continue
+        }
+        out->#push_text(part[start:at])
+        let which: u8 = part.byte(at + 1)
+        if which == 'i' { out->#push_i64(numbers.i) }
+        if which == 'p' { out->#push_i64(numbers.i - 1) }
+        if which == 'x' { out->#push_i64(numbers.i + 1) }
+        if which == 'n' { out->#push_i64(numbers.n) }
+        at = at + 2
+        start = at
+    }
+    out->#push_text(part[start:])
+}
+
+impl fn Shape.program(n: i64) -> text {
+    let out: mut sb.StrBuf* = sb.make()
+    out->#push_text("platform sys\n")
+    let mut rest: text = self->source
+    while true {
+        let open = rest.index_of("$[") else { break }
+        let close = rest.index_of("$]") else { break }
+        fill(rest[:open], Numbers { n: n, i: 0 }, #out)
+        for i in 1..=n { fill(rest[open + 2:close], Numbers { n: n, i: i }, #out) }
+        rest = rest[close + 2:]
+    }
+    fill(rest, Numbers { n: n, i: 0 }, #out)
+    out->#push_text("\nimpl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }\n")
+    return out->to_text()
+}
+
+struct Table {
+    list: mut shape_list.ChunkChain*,
+}
+
+// Twice as much is right, and three times leaves room for tables that grow by doubling.
+fn Table.#add(name: text, count: i64, source: text) { self->#add_with_limit(name, count, 3, source) }
+
+fn Table.#add_with_limit(name: text, count: i64, limit: i64, source: text) {
+    self->list->#push(Shape { name: name, count: count, limit: limit, source: source })
+}
+
+// Many statements in one function. 'stmts' can use x, b, e and the functions here.
+fn Table.#in_function(name: text, count: i64, stmts: text) {
+    self->#add(name, count, "struct B { n: i64, m: i64 }\nenum E { A(i64), Z }\nfn g(x: i64) -> i64 { return x + 1 }\nfn h(x: i64, y: i64) -> i64 { return x + y }\nfn maybe(x: i64) -> i64 or none {\n    if x > 0 { return x }\n    return none\n}\nfn f(x: i64, e: E, #b: mut B*) -> i64 {\n    let mut s: i64 = 0\n$[    #{stmts}\n$]    b->n = s\n    return s\n}\n")
+}
+
+// A method that is called on a variable, with a pointer to a field of it. Whether that
+// pointer can stay is what checker.bt/escape.bt looks for.
+fn Table.#pointers(name: text, count: i64, funcs: text, stmts: text) {
+    self->#add(name, count, "struct P { a: i64, at: i64* }\n#{funcs}fn P.m() -> i64* {\n#{stmts}    return self->at\n}\nfn u(p: P) -> i64* { return p.m() }\n")
+}
+
+impl fn all() -> Shape[] {
+    let t: mut Table* = new Table { list: new shape_list.make() }
+
+    t->#add("functions", 4000, "$[fn f$i(x: i64) -> i64 { return x + $i }\n$]")
+    t->#add("functions with contracts", 4000, "$[fn f$i(x: i64) -> i64\n    requires x > $i\n    ensures result > x\n{\n    return x + 1\n}\n$]")
+    t->#add("structs", 4000, "$[struct S$i { a: i64, b: text }\n$]")
+    t->#add("fields", 4000, "struct S {\n$[    a$i: i64,\n$]}\nfn f(s: S*) -> i64 {\n    let mut n: i64 = 0\n$[    n = n + s->a$i\n$]    return n\n}\n")
+    t->#add("refined types", 4000, "$[type T$i = i64 where self > $i\n$]")
+    t->#add("variants", 4000, "enum E {\n$[    V$i(i64),\n$]}\nfn f(e: E) -> i64 {\n    match e {\n$[        E.V$i(x) => { return x + $i }\n$]    }\n}\n")
+    t->#add("variants without a payload", 4000, "enum E {\n$[    V$i,\n$]}\nfn f(e: E) -> i64 {\n    match e {\n$[        E.V$i => { return $i }\n$]    }\n}\n")
+    t->#add("integer enum", 4000, "enum E {\n$[    V$i = $i,\n$]}\nfn f(e: E) -> i64 {\n    match e {\n$[        E.V$i => { return $i }\n$]    }\n}\n")
+    t->#add("parameters", 2000, "fn f($[x$i: i64, $]y: i64) -> i64 {\n    let mut n: i64 = y\n$[    n = n + x$i\n$]    return n\n}\n")
+
+    t->#in_function("let", 4000, "let v$i: i64 = x + $i")
+    t->#in_function("let that is read later", 4000, "let v$i: i64 = x\n$]$[    s = s + v$i")
+    t->#in_function("the first of many let", 4000, "let v$i: i64 = x\n    s = s + v1")
+    t->#in_function("blocks with let", 4000, "if x > $i {\n        let v: i64 = x\n        s = v\n    }")
+    t->#in_function("assignment", 4000, "b->n = b->n + 1")
+    t->#in_function("if", 4000, "if x > $i { s = s + 1 }")
+    t->#in_function("for", 2000, "for i in 0..<x { s = s + i }")
+    t->#in_function("while", 2000, "while s < $i { s = s + 1 }")
+    t->#in_function("if let", 2000, "if let v = maybe(x) { s = s + v }")
+    t->#in_function("let ... else", 2000, "let v$i = maybe(x) else { return $i }")
+    t->#in_function("or", 2000, "s = maybe(x) or $i")
+    t->#in_function("interpolation", 2000, "s = s + \"\#{x} and \#{s}\".len()")
+    t->#in_function("struct literal", 2000, "*b = B { n: x, m: $i }")
+    t->#in_function("calls in arguments", 2000, "s = h(g(x), g(s))")
+    t->#in_function("match that leaves a loop", 1000, "while true {\n        match e {\n            E.A(n) => {\n                s = s + n\n                break\n            }\n            E.Z => { break }\n        }\n    }")
+    t->#in_function("match that may leave a loop", 1000, "while true {\n        match e {\n            E.A(n) => { s = s + n }\n            E.Z => { break }\n        }\n    }")
+
+    let id: text = "$[fn f$i(p: i64*) -> i64* { return p }\n$]"
+    t->#pointers("pointer to many functions", 1000, id, "$[    let _ = f$i(&self->a)\n$]")
+    t->#pointers("pointer to many functions, twice", 1000, "#{id}fn P.k() -> i64* {\n$[    let _ = f$i(&self->a)\n$]    return self->at\n}\n", "    let _ = self->k()\n$[    let _ = f$i(&self->a)\n$]")
+    t->#pointers("pointer from call to call", 1000, id, "    let v0: i64* = &self->a\n$[    let v$i: i64* = f$i(v$p)\n$]")
+    t->#pointers("pointer to calls of any depth", 1000, "fn f0(p: i64*) -> i64* { return p }\n$[fn f$i(p: i64*) -> i64* { return f$p(p) }\n$]", "$[    let _ = f$i(&self->a)\n$]")
+    let circle: text = "fn f0(p: i64*, k: i64) -> i64* {\n    if k > 0 { return f$n(p, k - 1) }\n    return p\n}\n$[fn f$i(p: i64*, k: i64) -> i64* {\n    if k > 0 { return f$p(p, k - 1) }\n    return p\n}\n$]"
+    t->#pointers("pointer to calls in a circle", 1000, circle, "$[    let _ = f$i(&self->a, 1)\n$]")
+    let back: text = "        let _ = self->m()\n        return self->at\n    }\n    return self->at\n}\n"
+    t->#pointers("circle with one large method", 1000, "fn P.c0(k: i64) -> i64* {\n    if k > 0 {\n        let _ = self->c$n(k - 1)\n#{back}$[fn P.c$i(k: i64) -> i64* {\n    if k > 0 {\n        let _ = self->c$p(k - 1)\n#{back}$]", "$[    let _ = self->c$i(1)\n$]")
+    let moved: text = "    let mut x0: i64* = self->at\n$[    let mut x$i: i64* = x$p\n$]    for _ in 0..<3 {\n$[        x$p = x$i\n$]        x$n = &self->a\n"
+    t->#pointers("variables in reverse in a loop", 1000, "", "#{moved}    }\n    let _ = x0\n")
+    t->#pointers("the same and all in one call", 100, "fn g($[_: i64*, $]_: i64) -> i64 { return 0 }\n", "#{moved}        let _ = g($[x$i, $]0)\n    }\n")
+    t->#pointers("the same and all in one slice", 1000, "struct W { at: i64* }\n", "#{moved}        let _ = new [$[W { at: x$i }, $]W { at: x0 }]\n    }\n")
+    t->#pointers("pointer to many parameters", 100, "fn g($[p$i: i64*, $]k: i64) -> i64* {\n$[    let _ = p$i\n$]    return new k\n}\n", "    let _ = g($[&self->a, $]1)\n")
+    // Each variable may hold what is in any of the ones after it, and learns of one more in
+    // each round: that is n * n steps, with up to n things each. So this one is 8 times as much.
+    t->#add_with_limit("'#' of variables in reverse in a loop", 200, 10, "struct C { n: i64 }\nstruct H { c: mut C* }\nfn f(#c: mut H*) {\n    let mut x0: mut H* = new H { c: new C { n: 0 } }\n$[    let mut x$i: mut H* = new H { c: new C { n: 0 } }\n$]    for _ in 0..<3 {\n        x0->c = new C { n: 1 }\n$[        x$p = x$i\n$]        x$n = c\n    }\n}\n")
+    t->#add("'#' of plain variables in reverse in a loop", 200, "struct C { n: i64 }\nfn f(#c: mut C*) {\n    let mut x0: mut C* = new C { n: 0 }\n$[    let mut x$i: mut C* = new C { n: 0 }\n$]    for _ in 0..<3 {\n        x0->n = 1\n$[        x$p = x$i\n$]        x$n = c\n    }\n}\n")
+    return t->list->to_slice()
+}

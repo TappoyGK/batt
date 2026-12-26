@@ -4,6 +4,7 @@
 #include "mod_util__diag.h"
 #include "mod_batt_lang__loader.h"
 #include "mod_batt_lang__token.h"
+#include "mod_util__text_hash_map__V_i64.h"
 
 typedef struct batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_Chunk;
 typedef struct batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain batt_m_util__chunk_chain__T_batt_lang__checker_TypeId_ChunkChain;
@@ -825,6 +826,7 @@ struct batt_m_batt_lang__checker_NamedType {
     batt_slice_m_batt_lang__checker_FieldInfo fields;
     batt_slice_m_batt_lang__checker_EnumValueInfo enum_values;
     batt_slice_m_batt_lang__checker_VariantInfo variants;
+    const batt_m_util__text_hash_map__V_i64_TextHashMap *by_name;
     batt_slice_m_batt_lang__checker_OpInfo ops;
     batt_m_batt_lang__checker_ResolvedSig fn_sig;
 };

@@ -1,0 +1,64 @@
+use util.text_hash_map(V = i64) as number_by_name
+
+// Finds the variables in scope by name, without looking through all of them.
+struct VarNames {
+    ids: mut number_by_name.TextHashMap*,
+    // By number of the name: the last variable with it, -1 if there is none
+    latest: mut i64[],
+    // For each variable, in the order of 'vars' of the checker. They stay when a block ends,
+    // until another variable takes the place.
+    list: mut NamedVar[],
+    cnt: i64,
+}
+
+struct NamedVar {
+    name: i64,
+    hidden: i64, // the variable before it with the same name, or -1
+}
+
+fn make_var_names() -> mut VarNames* {
+    return new VarNames { ids: new number_by_name.make(), latest: new [; 16], list: new [NamedVar { name: 0, hidden: -1 }; 16], cnt: 0 }
+}
+
+// The last one of the first var_cnt variables that has the name.
+fn VarNames.find(name: text, var_cnt: i64) -> i64 or none
+    ensures result >= 0 && result < var_cnt
+{
+    let id = self->ids->get(name)?
+    let mut at: i64 = self->latest[id]
+    while at >= var_cnt { at = self->list[at].hidden }
+    if at < 0 { return none }
+    return at
+}
+
+// The variable after the first var_cnt ones has the name.
+fn VarNames.#add(name: text, var_cnt: i64)
+    requires var_cnt >= 0 && var_cnt <= self->cnt
+{
+    while self->cnt > var_cnt {
+        self->cnt = self->cnt - 1
+        self->latest[self->list[self->cnt].name] = self->list[self->cnt].hidden
+    }
+    let id: i64 = self->#id_of(name)
+    if self->cnt == self->list.len() {
+        let next: mut NamedVar[] = new [NamedVar { name: 0, hidden: -1 }; self->list.len() * 2]
+        for i, v in self->list { next[i] = v }
+        self->list = next
+    }
+    self->list[self->cnt] = NamedVar { name: id, hidden: self->latest[id] }
+    self->latest[id] = self->cnt
+    self->cnt = self->cnt + 1
+}
+
+fn VarNames.#id_of(name: text) -> i64 {
+    if let id = self->ids->get(name) { return id }
+    let id: i64 = self->latest.len()
+    let _ = self->ids->#insert(name, id)
+    if self->latest.len() == self->latest.cap() {
+        let next: mut i64[] = new [; self->latest.cap() * 2]
+        for i in self->latest { next.#push(i) }
+        self->latest = next
+    }
+    self->latest.#push(-1)
+    return id
+}

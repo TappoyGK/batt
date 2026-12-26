@@ -164,6 +164,25 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#fails("cycle_through_refined", "struct S { r: R }\ntype R = S where true\n", "return \"\"", "cyclic")
     t->#fails("duplicate_field", "struct S { a: i64, a: i64 }\n", "return \"\"", "duplicate field 'a' in struct 'S'")
     t->#fails("duplicate_variant", "enum E { A, A }\n", "return \"\"", "duplicate variant 'A' in enum 'E'")
+    // More members than are looked through one by one
+    let mut fields: text = ""
+    let mut inits: text = ""
+    let mut variants: text = ""
+    let mut arms: text = ""
+    let mut values: text = ""
+    for i in 1..=12 {
+        fields = "#{fields}a#{i}: i64, "
+        inits = "#{inits}a#{i}: #{i}, "
+        variants = "#{variants}V#{i}(i64), "
+        arms = "#{arms}        E.V#{i}(x) => { return x * #{i} }\n"
+        values = "#{values}N#{i} = #{i}, "
+    }
+    let many: text = "struct S { #{fields}}\nenum E { #{variants}}\nenum N { #{values}}\nfn f(e: E) -> i64 {\n    match e {\n#{arms}    }\n}\n"
+    t->#runs("many_members", many, "let s = S { #{inits}}\n    let mut n: i64 = 0\n    if N.N11 == N.N11 { n = 1000 }\n    return (n + s.a1 + s.a12 + f(E.V12(10))).to_text()", "1133")
+    t->#fails("many_members_unknown_field", many, "let s = S { #{inits}}\n    return s.a13.to_text()", "has no field 'a13'")
+    t->#fails("many_members_unknown_variant", many, "return f(E.V13(1)).to_text()", "unknown enum variant")
+    t->#fails("many_members_unknown_enumerator", many, "let n = N.N13\n    return \"\"", "unknown")
+    t->#fails("duplicate_name_and_value", "enum E { A = 1, B = 2, B = 1 }\n", "return \"\"", "duplicate enum value 1 in enum 'E'")
     t->#fails("duplicate_int_value", "enum E { A = 1, B = 1 }\n", "return \"\"", "duplicate enum value 1 in enum 'E'")
     t->#fails("mixed_variants", "enum E { A = 1, B }\n", "return \"\"", "enumerator 'B' in integer enum 'E' requires an explicit integer value")
     t->#fails("mixed_payload_and_value", "enum E { A = 1, B(i64) }\n", "return \"\"", "enum 'E' cannot mix integer values and tagged payloads")

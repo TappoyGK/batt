@@ -517,9 +517,13 @@ fn sig_equal(a: ResolvedSig, b: ResolvedSig) -> bool {
     return true
 }
 
+// So many names are looked through faster than one is found in a table.
+fn few() -> i64 { return 8 }
+
 fn find_field(nt: NamedType, name: text) -> i64 or none
     ensures result >= 0 && result < nt.fields.len()
 {
+    if nt.fields.len() > few() { return nt.by_name->get(name) }
     for i, f in nt.fields {
         if f.name.eq(name) {
             return i
@@ -531,6 +535,7 @@ fn find_field(nt: NamedType, name: text) -> i64 or none
 fn find_enum_value(nt: NamedType, name: text) -> i64 or none
     ensures result >= 0 && result < nt.enum_values.len()
 {
+    if nt.enum_values.len() > few() { return nt.by_name->get(name) }
     for i, ev in nt.enum_values {
         if ev.name.eq(name) {
             return i
@@ -542,6 +547,7 @@ fn find_enum_value(nt: NamedType, name: text) -> i64 or none
 fn find_variant(nt: NamedType, name: text) -> i64 or none
     ensures result >= 0 && result < nt.variants.len()
 {
+    if nt.variants.len() > few() { return nt.by_name->get(name) }
     for i, v in nt.variants {
         if v.name.eq(name) {
             return i

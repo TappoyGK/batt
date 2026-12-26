@@ -1751,6 +1751,24 @@ test "checker: parameter '#' declarations and unused '#'" {
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
         """)
 
+    // A branch inside of a branch changes the same variable, and leaves the function.
+    expect_sys_ok("unused_hash_branch_in_branch", """
+        platform sys
+        struct Cell { v: i64 }
+        fn f(#p: mut Cell*, n: i64) {
+            let mut x: mut Cell* = new Cell { v: 0 }
+            if n > 0 {
+                x = p
+                if n > 1 {
+                    x = new Cell { v: n }
+                    return
+                }
+            }
+            x->v = 1
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
     expect_sys_ok("unused_hash_branch", """
         platform sys
         struct Cell { v: i64 }

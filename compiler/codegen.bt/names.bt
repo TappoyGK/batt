@@ -93,6 +93,7 @@ fn CNames.#name_type(nt: checker.NamedType) -> checker.NamedType {
         fields: nt.fields,
         enum_values: nt.enum_values,
         variants: nt.variants,
+        by_name: nt.by_name,
         ops: nt.ops,
         fn_sig: nt.fn_sig,
     }

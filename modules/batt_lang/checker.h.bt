@@ -2,6 +2,7 @@ use ast
 use util.diag
 use loader
 use token
+use util.text_hash_map(V = i64) as number_by_name
 
 // What a program has is known by its place in one of the tables of CheckedProgram. Each
 // table has ids of its own type, so an id of one cannot be used with another. They mean
@@ -131,6 +132,7 @@ struct NamedType {
     fields: FieldInfo[],
     enum_values: EnumValueInfo[],
     variants: VariantInfo[],
+    by_name: number_by_name.TextHashMap*, // the place of each field, enumerator or variant
     ops: OpInfo[],
     fn_sig: ResolvedSig,
 }

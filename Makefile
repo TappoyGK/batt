@@ -10,7 +10,7 @@ EFFECT_SRCS := effects/cli/impl/cli.c effects/fs/impl/fs.c effects/proc/impl/pro
 BOOTSTRAP_SRCS := $(wildcard bootstrap/*.c)
 BOOTSTRAP_HDRS := $(wildcard bootstrap/*.h bootstrap/embeds/*)
 
-.PHONY: all bootstrap selfhost test test-fast test-release test-asan test-e2e check-bootstrap test-combo test-rewrite test-rewrite-random lint loc update-bootstrap clean
+.PHONY: all bootstrap selfhost test test-fast test-release test-asan test-growth test-e2e check-bootstrap test-combo test-rewrite test-rewrite-random lint loc update-bootstrap clean
 
 all: $(BATT)
 
@@ -56,7 +56,7 @@ test-fast: test
 # Everything, before a release. The unit tests, the 3-stage self-host fixed point and the
 # checks of the generated C are in tests/e2e. With bootstrap/ the same as that C, they
 # hold for it too.
-test-release: check-bootstrap test-e2e test-combo test-rewrite test-rewrite-random test-asan
+test-release: check-bootstrap test-e2e test-combo test-rewrite test-rewrite-random test-asan test-growth
 	@echo "ALL TESTS OK"
 
 # The same programs, stopped by AddressSanitizer at a read or write of memory that is gone.
@@ -65,6 +65,10 @@ test-asan: $(BATT)
 	$(BATT) test --asan tests/lang
 	$(BATT) run tests/combo -- $(BATT) --asan
 	$(BATT) run tests/rewrite -- $(BATT) 0 1 500 --asan
+
+# Programs of one size and of twice that size: time and memory must not grow much faster
+test-growth: $(BATT)
+	$(BATT) run tests/growth -- $(BATT)
 
 test-e2e: $(BATT)
 	$(BATT) run tests/e2e -- $(BATT)

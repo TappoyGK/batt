@@ -1,6 +1,7 @@
 use ast
 use loader
 use util.diag
+use util.stack(T = Branch) as branch_list
 
 // Use analysis for '#' (issue #78 §3-§4).
 //
@@ -34,10 +35,42 @@ struct AVal {
     es: AEntry[],
 }
 
-struct AState {
+// What is known about one local or one region at the statement that is next
+struct Cell {
+    es: AEntry[],
+    // The place + 1 in the log of the last change
+    logged: i64,
+    // For #join: in which join it was changed last, by how many of the branches, and to what
+    joined: i64,
+    branch_cnt: i64,
+    all: AEntry[],
+    // For #reachable: the walk that saw it last
+    seen: i64,
+}
+
+struct CellValue {
+    at: i64, // which cell
+    es: AEntry[],
+}
+
+// What a cell was before a change
+struct LogEntry {
+    at: i64,
+    es: AEntry[],
+    logged: i64,
+}
+
+// Where the state may go back to
+struct Mark {
+    log_cnt: i64,
+    var_cnt: i64,
+    outer: i64, // the mark before
+}
+
+// What one way through the code changed since a mark, if it reaches the end
+struct Branch {
     reach: bool,
-    vars: AVal[],
-    contents: AProv[],
+    changes: CellValue[],
 }
 
 // A '#' declared in a generic module. It must be used in every case the declaration
@@ -55,10 +88,12 @@ struct ACase {
     binds: loader.TypeParamBind[],
     used: bool,
 }
-// The states in which a loop is left, and in which its next round begins early
+
+// The ways out of a loop, and to its next round, since the round began
 struct ALoop {
-    brk: AState,
-    cont: AState,
+    start: Mark,
+    brk: mut branch_list.Stack*,
+    cont: mut branch_list.Stack*,
 }
 
 // The analysis of one body
@@ -79,13 +114,19 @@ struct Uses {
     first: i64[], // by ExprId of what a statement uses: where the expressions inside it begin
     values: mut AVal[], // by ExprId
     regions: mut i64[], // by ExprId: the region of a 'new', -1 before it runs
-    slots: mut i64[], // by LocalId: the place in vars, -1 before it is declared
+    slots: mut i64[], // by LocalId: which of those in scope, -1 before it is declared
 
-    // The state at the statement that is next
+    // The state at the statement that is next. A branch changes it in place. The log has what
+    // to put back before the next branch, so only what changes takes time.
     reach: bool,
-    vars: mut AVal[], // of the locals in scope
+    cells: mut Cell[], // local i of those in scope at 2 * i, origin or region i at 2 * i + 1
     var_cnt: i64,
-    contents: mut AProv[], // by origin or region id
+    region_cnt: i64,
+    log: mut LogEntry[],
+    log_cnt: i64,
+    mark: i64, // the log at the last mark: a cell is logged once after it
+    join_cnt: i64,
+    walk_cnt: i64,
     loop: mut ALoop*, // the innermost one
 }
 
@@ -358,68 +399,126 @@ fn av_expand(types: Types, t: Type, prov: i64[], prefix: i64[]) -> AEntry[] {
     return out
 }
 
-fn join_contents(a: AProv[], b: AProv[]) -> AProv[] {
-    let mut n: i64 = a.len()
-    if b.len() > n {
-        n = b.len()
-    }
-    let out: mut AProv[] = new [; n]
-    for i in 0..<n {
-        let mut ids: i64[] = new []
-        if i < a.len() {
-            ids = a[i].ids
-        }
-        if i < b.len() {
-            ids = prov_union(ids, b[i].ids)
-        }
-        out.#push(AProv { ids: ids })
-    }
-    return out
+fn var_cell(slot: i64) -> i64 { return slot * 2 }
+
+fn region_cell(id: i64) -> i64 { return id * 2 + 1 }
+
+fn empty_cell() -> Cell {
+    return Cell { es: no_av(), logged: 0, joined: 0, branch_cnt: 0, all: no_av(), seen: 0 }
 }
 
-fn an_join(a: AState, b: AState) -> AState {
-    if !a.reach {
-        return b
-    }
-    if !b.reach {
-        return a
-    }
-    let mut n: i64 = a.vars.len()
-    if b.vars.len() < n {
-        n = b.vars.len()
-    }
-    let vs: mut AVal[] = new [; n]
-    for i in 0..<n {
-        vs.#push(AVal { es: av_join(a.vars[i].es, b.vars[i].es) })
-    }
-    return AState { reach: true, vars: vs, contents: join_contents(a.contents, b.contents) }
+fn Uses.#need_cell(at: i64) {
+    if at < self->cells.len() { return }
+    let mut n: i64 = self->cells.len() * 2
+    if n <= at { n = at + 1 }
+    let next: mut Cell[] = new [empty_cell(); n]
+    for i, c* in self->cells { next[i] = *c }
+    self->cells = next
 }
 
-fn an_state_eq(a: AState, b: AState) -> bool {
-    if a.reach != b.reach || a.vars.len() != b.vars.len() || a.contents.len() != b.contents.len() {
-        return false
-    }
-    for i, v in a.vars {
-        if !av_eq(v.es, b.vars[i].es) {
-            return false
+fn Uses.#set(at: i64, es: AEntry[]) {
+    let c: mut Cell* = &self->cells[at]
+    let last: i64 = c->logged - 1
+    if last < self->mark {
+        if self->log_cnt == self->log.len() {
+            let next: mut LogEntry[] = new [LogEntry { at: 0, es: no_av(), logged: 0 }; self->log.len() * 2]
+            for i, old in self->log { next[i] = old }
+            self->log = next
         }
+        self->log[self->log_cnt] = LogEntry { at: at, es: c->es, logged: c->logged }
+        self->log_cnt = self->log_cnt + 1
+        c->logged = self->log_cnt
     }
-    for i, c in a.contents {
-        if !prov_eq(c.ids, b.contents[i].ids) {
-            return false
-        }
-    }
-    return true
+    c->es = es
 }
 
-fn unreachable_state() -> AState {
-    return AState { reach: false, vars: new [], contents: new [] }
+fn Uses.#start_branch() -> Mark {
+    let m: Mark = Mark { log_cnt: self->log_cnt, var_cnt: self->var_cnt, outer: self->mark }
+    self->mark = self->log_cnt
+    return m
+}
+
+// What has changed since the mark. The locals declared after it are gone at the end.
+fn Uses.branch_since(m: Mark) -> Branch {
+    if !self->reach { return Branch { reach: false, changes: new [] } }
+    let out: mut CellValue[] = new [; self->log_cnt - m.log_cnt]
+    for i in m.log_cnt..<self->log_cnt {
+        let at: i64 = self->log[i].at
+        // A cell that is logged after more than one mark counts once.
+        if self->cells[at].logged != i + 1 || at % 2 == 0 && at >= var_cell(m.var_cnt) { continue }
+        out.#push(CellValue { at: at, es: self->cells[at].es })
+    }
+    return Branch { reach: true, changes: out }
+}
+
+// Goes back to the mark.
+fn Uses.#end_branch(m: Mark) -> Branch {
+    let done: Branch = self->branch_since(m)
+    let mut i: i64 = self->log_cnt - 1
+    while i >= m.log_cnt {
+        let old: LogEntry = self->log[i]
+        self->cells[old.at].es = old.es
+        self->cells[old.at].logged = old.logged
+        i = i - 1
+    }
+    self->log_cnt = m.log_cnt
+    self->var_cnt = m.var_cnt
+    self->mark = m.outer
+    self->reach = true
+    return done
+}
+
+// Goes on after the branches, of which exactly one was taken.
+fn Uses.#join(branches: Branch[]) {
+    self->join_cnt = self->join_cnt + 1
+    let mut reach_cnt: i64 = 0
+    for b in branches {
+        if !b.reach { continue }
+        reach_cnt = reach_cnt + 1
+        for ch in b.changes {
+            let c: mut Cell* = &self->cells[ch.at]
+            if c->joined != self->join_cnt {
+                c->joined = self->join_cnt
+                c->branch_cnt = 0
+                c->all = no_av()
+            }
+            c->branch_cnt = c->branch_cnt + 1
+            c->all = av_join(c->all, ch.es)
+        }
+    }
+    for b in branches {
+        for ch in b.changes {
+            let c: mut Cell* = &self->cells[ch.at]
+            if c->branch_cnt == 0 { continue }
+            // The other branches leave it as it was.
+            let mut es: AEntry[] = c->all
+            if c->branch_cnt < reach_cnt { es = av_join(c->es, es) }
+            c->branch_cnt = 0
+            self->#set(ch.at, es)
+        }
+    }
+    self->reach = reach_cnt > 0
+}
+
+// Adds what the branches change to what is there. False if that is nothing new.
+fn Uses.#widen(#branches: mut branch_list.Stack*) -> bool {
+    let mut is_new: bool = false
+    while true {
+        let b = branches->#pop() else { return is_new }
+        for ch in b.changes {
+            let es: AEntry[] = av_join(self->cells[ch.at].es, ch.es)
+            if av_eq(es, self->cells[ch.at].es) { continue }
+            self->#set(ch.at, es)
+            is_new = true
+        }
+    }
+    return is_new
 }
 
 // What is behind a reference with origins 'prov'
 fn Uses.contents_of(prov: i64[]) -> i64[] {
     let mut out: i64[] = new []
-    for id in prov { out = prov_union(out, self->contents[id].ids) }
+    for id in prov { out = prov_union(out, av_all(self->cells[region_cell(id)].es)) }
     return out
 }
 
@@ -431,17 +530,18 @@ fn Uses.read(prov: i64[]) -> AEntry[] {
 }
 
 // The ids in prov and everything reachable from the regions they stand for.
-fn Uses.reachable(prov: i64[]) -> i64[] {
-    let seen: mut bool[] = new [false; self->contents.len()]
+fn Uses.#reachable(prov: i64[]) -> i64[] {
+    self->walk_cnt = self->walk_cnt + 1
     let mut out: i64[] = new []
     let mut work: i64[] = prov
     while !work.is_empty() {
         let mut next: i64[] = new []
         for id in work {
-            if seen[id] { continue }
-            seen[id] = true
+            let c: mut Cell* = &self->cells[region_cell(id)]
+            if c->seen == self->walk_cnt { continue }
+            c->seen = self->walk_cnt
             out = prov_union(out, new [id])
-            next = prov_union(next, self->contents[id].ids)
+            next = prov_union(next, av_all(c->es))
         }
         work = next
     }
@@ -457,7 +557,7 @@ fn Uses.#write_through(prov: i64[]) {
 // The reference leaves the function in a writable form: its origins and everything
 // reachable from the regions it points to are used.
 fn Uses.#escape(prov: i64[]) {
-    if !prov.is_empty() { self->#write_through(self->reachable(prov)) }
+    if !prov.is_empty() { self->#write_through(self->#reachable(prov)) }
 }
 
 // A reference passed with '#' to a call. 'target' is the origin id of the receiving
@@ -466,7 +566,7 @@ fn Uses.#pass(prov: i64[], self_call: bool, target: i64) {
     if !self_call {
         self->#escape(prov)
     } else if target >= 0 {
-        self->self_pass[target] = AProv { ids: prov_union(self->self_pass[target].ids, self->reachable(prov)) }
+        self->self_pass[target] = AProv { ids: prov_union(self->self_pass[target].ids, self->#reachable(prov)) }
     }
 }
 
@@ -488,11 +588,16 @@ fn Uses.#settle_self_pass() {
     }
 }
 
+fn Uses.#add_to_region(id: i64, prov: i64[]) {
+    let held: i64[] = av_all(self->cells[region_cell(id)].es)
+    if !prov_has_all(held, prov) { self->#set(region_cell(id), av_of_ref(prov_union(held, prov))) }
+}
+
 fn Uses.#store(base: i64[], val: i64[]) {
     self->#write_through(base)
     if val.is_empty() { return }
     for id in base {
-        self->contents[id] = AProv { ids: prov_union(self->contents[id].ids, val) }
+        self->#add_to_region(id, val)
         if id < self->origin_cnt { self->#escape(val) }
     }
 }
@@ -502,16 +607,12 @@ fn Uses.#store(base: i64[], val: i64[]) {
 fn Uses.#alloc(k: i64, inner: AEntry[], t: Type) -> AEntry[] {
     if !type_contains_mut_ref(self->types, t) { return no_av() }
     if self->regions[k] < 0 {
-        self->regions[k] = self->contents.len()
-        if self->contents.len() == self->contents.cap() {
-            let next: mut AProv[] = new [; self->contents.cap() * 2]
-            for c in self->contents { next.#push(c) }
-            self->contents = next
-        }
-        self->contents.#push(AProv { ids: new [] })
+        self->regions[k] = self->region_cnt
+        self->#need_cell(region_cell(self->region_cnt))
+        self->region_cnt = self->region_cnt + 1
     }
     let id: i64 = self->regions[k]
-    self->contents[id] = AProv { ids: prov_union(self->contents[id].ids, av_all(av_strip(self->types, inner, t))) }
+    self->#add_to_region(id, av_all(av_strip(self->types, inner, t)))
     return av_of_ref(new [id])
 }
 
@@ -561,7 +662,7 @@ fn Uses.#value_of(k: i64) -> AEntry[] {
         IrNode.Param(p) => { return self->params[p.index].es }
         IrNode.Local(l) => {
             if self->slots[l.index] < 0 { return no_av() }
-            return self->vars[self->slots[l.index]].es
+            return self->cells[var_cell(self->slots[l.index])].es
         }
         IrNode.Paren(x) => { return self->values[x.index].es }
         IrNode.SliceSub(s) => { return self->values[s.x.index].es }
@@ -679,35 +780,12 @@ fn first_exprs(body: IrBody) -> i64[] {
     return out
 }
 
-fn Uses.snapshot() -> AState {
-    let vars: mut AVal[] = new [; self->var_cnt]
-    for v in self->vars[:self->var_cnt] { vars.#push(v) }
-    let contents: mut AProv[] = new [; self->contents.len()]
-    for c in self->contents { contents.#push(c) }
-    return AState { reach: self->reach, vars: vars, contents: contents }
-}
-
-fn Uses.#restore(st: AState) {
-    self->reach = st.reach
-    if !st.reach { return }
-    self->var_cnt = st.vars.len()
-    for i, v in st.vars { self->vars[i] = v }
-    // Regions allocated after the snapshot keep their ids (they start empty again).
-    for i in 0..<self->contents.len() {
-        if i < st.contents.len() { self->contents[i] = st.contents[i] } else { self->contents[i] = AProv { ids: new [] } }
-    }
-}
-
 // Declares a local with the parts of av that stay writable in it.
 fn Uses.#bind(id: LocalId, av: AEntry[]) {
     if id.is_none() { return }
-    if self->var_cnt == self->vars.len() {
-        let next: mut AVal[] = new [AVal { es: no_av() }; self->vars.len() * 2]
-        for i, v in self->vars { next[i] = v }
-        self->vars = next
-    }
+    self->#need_cell(var_cell(self->var_cnt))
     self->slots[id.index] = self->var_cnt
-    self->vars[self->var_cnt] = AVal { es: av_strip(self->types, av, self->body.local(id)->typ) }
+    self->#set(var_cell(self->var_cnt), av_strip(self->types, av, self->body.local(id)->typ))
     self->var_cnt = self->var_cnt + 1
 }
 
@@ -749,6 +827,13 @@ fn Uses.#run_else(other: IrElse) {
     }
 }
 
+// The way that does not go through 'then', which was done before
+fn Uses.#run_other(then: Branch, other: IrElse) {
+    let start: Mark = self->#start_branch()
+    self->#run_else(other)
+    self->#join(new [then, self->#end_branch(start)])
+}
+
 fn Uses.#return_value(av: AEntry[]) { self->#escape(av_all(av_strip(self->types, av, self->return_type))) }
 
 // The value of another enum that 'x?' returns. A variant that is not returned stands for the
@@ -775,10 +860,10 @@ fn Uses.#run_let_else(s: IrLetElse) {
         IrRest.ReturnNone | IrRest.ReturnSame => { self->#return_value(av) }
         IrRest.ReturnAs(r) => { self->#return_value(returned_as(av, r)) }
     }
-    let before: AState = self->snapshot()
     for arm in s.arms {
+        let start: Mark = self->#start_branch()
         self->#run_arm(s.x, arm)
-        self->#restore(before)
+        let _ = self->#end_branch(start)
     }
     self->#bind_pattern(s.x, s.pattern)
 }
@@ -803,7 +888,7 @@ fn Uses.#run_assign(s: IrAssign) {
             }
             IrNode.Local(l) => {
                 let slot: i64 = self->slots[l.index]
-                if slot >= 0 { self->vars[slot] = AVal { es: av_set_path(self->vars[slot].es, path, av) } }
+                if slot >= 0 { self->#set(var_cell(slot), av_set_path(self->cells[var_cell(slot)].es, path, av)) }
                 return
             }
             _ => { return }
@@ -840,21 +925,22 @@ fn Uses.is_all_used() -> bool {
     return true
 }
 
-// A loop runs its body zero or more times: iterate until the state at the loop head
-// stops growing, then leave with the head (zero iterations) joined with every 'break'.
+// A loop runs its body zero or more times: repeat until a round adds nothing to the state at
+// its start, then go on with that (zero rounds) and with what every 'break' changed.
 // It only grows, so this ends.
 fn Uses.#run_loop(st: IrStmtNode) {
     let outer: mut ALoop* = self->loop
-    let mut head: AState = self->snapshot()
     while true {
-        self->loop = new ALoop { brk: unreachable_state(), cont: unreachable_state() }
+        let start: Mark = self->#start_branch()
+        let round: mut ALoop* = new ALoop { start: start, brk: new branch_list.make(), cont: new branch_list.make() }
+        self->loop = round
         self->#run_round(st)
-        let next: AState = an_join(an_join(head, self->snapshot()), self->loop->cont)
-        if an_state_eq(next, head) || self->is_all_used() { break }
-        head = next
-        self->#restore(head)
+        round->cont->#push(self->#end_branch(start))
+        if !self->#widen(#round->cont) || self->is_all_used() {
+            let _ = self->#widen(#round->brk)
+            break
+        }
     }
-    self->#restore(an_join(head, self->loop->brk))
     self->loop = outer
 }
 
@@ -872,41 +958,33 @@ fn Uses.#run_stmt(id: StmtId) {
         IrStmtNode.While(_) | IrStmtNode.Range(_) | IrStmtNode.Each(_) => { self->#run_loop(st) }
         IrStmtNode.If(s) => {
             let _ = self->#run_expr(s.cond)
-            let before: AState = self->snapshot()
+            let start: Mark = self->#start_branch()
             self->#run_block(s.then, self->var_cnt)
-            let then: AState = self->snapshot()
-            self->#restore(before)
-            self->#run_else(s.other)
-            self->#restore(an_join(then, self->snapshot()))
+            self->#run_other(self->#end_branch(start), s.other)
         }
         IrStmtNode.IfLet(s) => {
             let _ = self->#run_expr(s.x)
-            let before: AState = self->snapshot()
-            let var_cnt: i64 = self->var_cnt
+            let start: Mark = self->#start_branch()
             self->#bind_pattern(s.x, s.pattern)
-            self->#run_block(s.then, var_cnt)
-            let then: AState = self->snapshot()
-            self->#restore(before)
-            self->#run_else(s.other)
-            self->#restore(an_join(then, self->snapshot()))
+            self->#run_block(s.then, start.var_cnt)
+            self->#run_other(self->#end_branch(start), s.other)
         }
         IrStmtNode.Match(s) => {
             let _ = self->#run_expr(s.x)
-            let before: AState = self->snapshot()
-            let mut after: AState = unreachable_state()
+            let branches: mut Branch[] = new [; s.arms.len()]
             for arm in s.arms {
-                self->#restore(before)
+                let start: Mark = self->#start_branch()
                 self->#run_arm(s.x, arm)
-                after = an_join(after, self->snapshot())
+                branches.#push(self->#end_branch(start))
             }
-            self->#restore(after)
+            self->#join(branches)
         }
         IrStmtNode.Break => {
-            self->loop->brk = an_join(self->loop->brk, self->snapshot())
+            self->loop->brk->#push(self->branch_since(self->loop->start))
             self->reach = false
         }
         IrStmtNode.Continue => {
-            self->loop->cont = an_join(self->loop->cont, self->snapshot())
+            self->loop->cont->#push(self->branch_since(self->loop->start))
             self->reach = false
         }
         IrStmtNode.Return(r) => {
@@ -1044,6 +1122,7 @@ fn Checker.#an_report_generic() {
         return
     }
 }
+
 // Use analysis of one body that type-checks. 'pps' are the parameters as they are written.
 fn Checker.#an_body(pps: ast.Param[], sig: ResolvedSig, body: IrBody, func_id: FuncId, self_mut: bool, self_name: text, self_pos: diag.Pos) {
     let max: i64 = pps.len() + 1
@@ -1079,8 +1158,8 @@ fn Checker.#an_body(pps: ast.Param[], sig: ResolvedSig, body: IrBody, func_id: F
     }
     if cnt == 0 { return }
 
-    let contents: mut AProv[] = new [; cnt * 2]
-    for i in 0..<cnt { contents.#push(AProv { ids: new [i] }) }
+    let cells: mut Cell[] = new [empty_cell(); region_cell(cnt) + 16]
+    for i in 0..<cnt { cells[region_cell(i)].es = av_of_ref(new [i]) }
     let u: mut Uses* = new Uses {
         types: self->types,
         funcs: self->funcs,
@@ -1098,10 +1177,15 @@ fn Checker.#an_body(pps: ast.Param[], sig: ResolvedSig, body: IrBody, func_id: F
         regions: new [-1; body.exprs.len()],
         slots: new [-1; body.locals.len()],
         reach: true,
-        vars: new [AVal { es: no_av() }; 16],
+        cells: cells,
         var_cnt: 0,
-        contents: contents,
-        loop: new ALoop { brk: unreachable_state(), cont: unreachable_state() },
+        region_cnt: cnt,
+        log: new [LogEntry { at: 0, es: no_av(), logged: 0 }; 16],
+        log_cnt: 0,
+        mark: 0,
+        join_cnt: 0,
+        walk_cnt: 0,
+        loop: new ALoop { start: Mark { log_cnt: 0, var_cnt: 0, outer: 0 }, brk: new branch_list.make(), cont: new branch_list.make() },
     }
     u->#run_block(body.root, 0)
     u->#settle_self_pass()
