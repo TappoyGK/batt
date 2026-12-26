@@ -218,13 +218,13 @@
 | エフェクト操作・メソッドの宣言 | メソッド本体および契約内では、レシーバを `self` で参照する | できる・できない | 3 | `combo:rules:self_outside`<br>`combo:rules:interpolate_ptr_values`<br>`combo:rules:self_in_contract`<br>`combo:rules:self_assigned_outside` |
 | エフェクト操作・メソッドの宣言 | 非更新メソッドでは `T*`、更新メソッドでは `mut T*` | できる・できない | 2 | checker.test.bt `unused_hash_self_write`<br>`combo:rules:write_in_plain_method` |
 | エフェクト操作・メソッドの宣言 | 宣言と呼び出しで `#` の有無は一致しなければならない | できない | 2 | `combo:rules:update_without_hash`<br>`combo:rules:hash_on_plain_method` |
-| エフェクト操作・メソッドの宣言 | レシーバの中を指すポインタを…残す可能性のあるメソッドは、アリーナ上にない値をレシーバにして呼び出せない | できる・できない | 2 | `combo:places:method_*:*`<br>`combo:places:methods_in_a_circle`<br>`combo:places:in_*` |
+| エフェクト操作・メソッドの宣言 | レシーバ内部を指すポインタを…保存し得るメソッドは、アリーナ上にない値をレシーバとして呼び出せない | できる・できない | 2 | `combo:places:method_*:*`<br>`combo:places:methods_in_a_circle`<br>`combo:places:in_*` |
 | 式 | 単項演算子は最も優先順位が高く、二項演算子は…左結合 | できる | 8 | `combo:rules:precedence`<br>`combo:rules:precedence_of_or` |
 | 式 | 演算子の表の「対象型」 | できる・できない | 15 | `combo:operators:*`<br>`combo:rules:unit_enum_equality_forms`<br>`combo:rules:payload_enum_equality`<br>`combo:rules:mixed_operands_{add,eq,lt}` |
-| 式 | 式の各部分は、書いた順に左から 1 回ずつ評価する（実引数・演算子・`new`・構造体リテラル・文字列テンプレート・添字・部分スライス） | できる | 26 | `combo:order:*:*` |
-| 式 | 先に評価した部分の値は、後の部分が…書き換えても変わらない | できる | 14 | `combo:order:changed_*` |
-| 式 | 代入文は、代入先の場所、値の順に評価する | できる | 5 | `combo:order:set_*:*` |
-| 式 | 構造体リテラルは、フィールドの宣言順ではなく、リテラルに書いた順とする | できる | 2 | `combo:order:{fields,checked_fields}_in_another_order:*` |
+| 式 | 式の各部分は記述順に左から 1 回ずつ評価する（実引数・演算子・`new`・構造体リテラル・文字列テンプレート・添字・部分スライス） | できる | 26 | `combo:order:*:*` |
+| 式 | 先に評価した部分の値は、後の部分が…書き換えても変化しない | できる | 14 | `combo:order:changed_*` |
+| 式 | 代入文は代入先・値の順に評価する | できる | 5 | `combo:order:set_*:*` |
+| 式 | 構造体リテラルはフィールド宣言順ではなくリテラルに記述した順とする | できる | 2 | `combo:order:{fields,checked_fields}_in_another_order:*` |
 | 式 | `&&`・`\|\|`（短絡評価） | できる | 2 | `combo:rules:and_or_stop_early` |
 | 式 | `or`（右結合、短絡評価） | できる | 2 | tests/lang/or_none.test.bt `or none: or fallback, chaining, short-circuit, while and &&` |
 | 式 | `/` および `%` の右辺は 0 であってはならない | できない | 2 | `combo:rules:division_by_zero`<br>`combo:rules:remainder_by_zero` |
