@@ -8,6 +8,11 @@ fn Raw~>overlap() -> Overlap
 // Whether the text starts inside the memory of the arena.
 fn Raw~>in_arena(s: text) -> bool
 
+// Mistakes in C, which '--asan' has to find. The first one leaves a child arena with an
+// object of this size and reads it, the second one reads a variable of a function that ended.
+fn Raw~>read_left_arena(size: i64) -> i64
+fn Raw~>read_ended_variable() -> i64
+
 extern C {
     batt_raw_Raw *batt_raw_create();
     void batt_raw_destroy(batt_raw_Raw *raw);

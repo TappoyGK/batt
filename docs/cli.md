@@ -42,6 +42,7 @@ batt <command> [options] [dir|batt.toml] [-- <args>...]
 | `-j <N>` | 分割 C ユニットの並列コンパイル数を指定する（省略時は CPU コア数） |
 | `--no-contracts` | 契約・精緻型（`requires` / `ensures` / `where`）の実行時検査のみを無効化する（`-DBATT_NO_CONTRACTS`）。境界・オーバーフロー・ゼロ除算の安全性検査は残る |
 | `--unchecked` | 契約・精緻型に加えて、境界・範囲・オーバーフロー・ゼロ除算の安全性検査もすべて無効化する（`-DBATT_UNCHECKED`） |
+| `--asan` | AddressSanitizer を付けてビルドする（`-DBATT_ASAN`）。消えた変数や、抜けた後のアリーナの領域を読み書きすると、実行時にその位置を出して停止する。実行は遅くなる |
 
 ### `run`
 
@@ -50,6 +51,7 @@ batt <command> [options] [dir|batt.toml] [-- <args>...]
 | `-j <N>` | 分割 C ユニットの並列コンパイル数を指定する（省略時は CPU コア数） |
 | `--no-contracts` | 契約・精緻型の実行時検査のみを無効化する（`-DBATT_NO_CONTRACTS`） |
 | `--unchecked` | 契約・精緻型および安全性検査をすべて無効化する（`-DBATT_UNCHECKED`） |
+| `--asan` | AddressSanitizer を付けてビルドする（`-DBATT_ASAN`）。消えた変数や、抜けた後のアリーナの領域を読み書きすると、実行時にその位置を出して停止する。実行は遅くなる |
 
 `build` と同様に一時バイナリを生成して実行する。`--` 以降の引数はそのままアプリケーションの実行バイナリへ渡される。終了コードは実行したアプリケーションの終了コードを返す。
 
@@ -58,6 +60,7 @@ batt <command> [options] [dir|batt.toml] [-- <args>...]
 | オプション | 説明 |
 | --- | --- |
 | `-j <N>` | 分割 C ユニットの並列コンパイル数を指定する（省略時は CPU コア数） |
+| `--asan` | AddressSanitizer を付けてビルドする（`-DBATT_ASAN`）。消えた変数や、抜けた後のアリーナの領域を読み書きすると、実行時にその位置を出して停止する。実行は遅くなる |
 
 パッケージ直下および `tests/` 配下の `*.test.bt` を収集し、テストごとに独立したアリーナ＋プロセス分離で実行する。`kind = "lib"` パッケージもプラットフォーム宣言なしでそのままテストできる。全件通過時は終了コード 0、1 件以上失敗時は終了コード 1 を返す。
 
@@ -88,6 +91,9 @@ batt test examples/loc
 batt build -o ./tmp/batt compiler
 batt build --no-contracts -o ./tmp/batt compiler
 batt build --unchecked -o ./tmp/batt compiler
+
+# 消えた場所を指すポインタを探す（エフェクトやプラットフォームの C を書いたときなど）
+batt test --asan modules/util
 
 # プラットフォーム・エフェクトパッケージから共通ヘッダを生成
 batt emit platforms/sys -o sys.h

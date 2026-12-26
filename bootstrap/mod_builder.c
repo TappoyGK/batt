@@ -44,6 +44,7 @@ static batt_opt_text batt_m_builder_fn_resolve_cache_dir(batt_arena *arena, batt
 static batt_m_builder_CompileQueue * batt_m_builder_fn_make_compile_queue(batt_arena *arena, int64_t pid);
 static void batt_m_builder_CompileQueue_push_unique(batt_arena *arena, batt_m_builder_CompileQueue *self, batt_text c_path, batt_text obj_path);
 static batt_opt_text batt_m_builder_fn_prepare_unit_cached(batt_arena *arena, batt_cli_Cli *cli, batt_fs_Fs *fs, batt_m_builder_CompileQueue *queue, batt_text cache_dir, batt_text tmp_dir, batt_text unit_name, batt_text c_code, batt_text existing_c_path, batt_m_builder_HashState base_hash);
+static batt_text batt_m_builder_fn_asan_flag(batt_arena *arena);
 static batt_slice_text batt_m_builder_fn_build_compile_argv(batt_arena *arena, batt_text tmp_dir, batt_m_builder_BuildOpts opts, batt_slice_text cflags, batt_m_builder_CompileJob job);
 static void batt_m_builder_fn_report_compile_failure(batt_arena *arena, batt_cli_Cli *cli, batt_proc_ProcOutput res);
 static void batt_m_builder_fn_remove_tmp_obj(batt_arena *arena, batt_fs_Fs *fs, batt_text path);
@@ -121,6 +122,7 @@ batt_m_builder_ParseBuildOptsResult batt_m_builder_parse_build_opts(batt_arena *
     batt_text output = BATT_TEXT("");
     bool no_contracts = false;
     bool unchecked = false;
+    bool asan = false;
     int64_t jobs = INT64_C(0);
     int64_t i = start_idx;
     while (i < argc) {
@@ -157,6 +159,9 @@ batt_m_builder_ParseBuildOptsResult batt_m_builder_parse_build_opts(batt_arena *
         } else if (batt_text_eq(a, BATT_TEXT("--unchecked"))) {
             unchecked = true;
             i = batt_add_i64(i, INT64_C(1));
+        } else if (batt_text_eq(a, BATT_TEXT("--asan"))) {
+            asan = true;
+            i = batt_add_i64(i, INT64_C(1));
         } else if (batt_text_is_empty(target)) {
             target = a;
             i = batt_add_i64(i, INT64_C(1));
@@ -173,6 +178,7 @@ batt_m_builder_ParseBuildOptsResult batt_m_builder_parse_build_opts(batt_arena *
                 .output = output,
                 .no_contracts = no_contracts,
                 .unchecked = unchecked,
+                .asan = asan,
                 .jobs = jobs,
                 .run_args = batt_m_util__chunk_chain__T_text_ChunkChain_to_slice(arena, &rargs),
             },
@@ -308,6 +314,9 @@ int64_t batt_m_builder_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
     if (opts.unchecked) {
         batt_m_builder_HashState_update_text(arena, &hdr_hash, BATT_TEXT("UC"));
     }
+    if (opts.asan) {
+        batt_m_builder_HashState_update_text(arena, &hdr_hash, BATT_TEXT("ASAN"));
+    }
     {
         batt_slice_text _batt_it_15 = flags.cflags;
         for (size_t _batt_i_15 = 0; _batt_i_15 < _batt_it_15->len; _batt_i_15++) {
@@ -437,6 +446,9 @@ int64_t batt_m_builder_compile_to_binary(batt_arena *arena, batt_cli_Cli *cli, b
     }
     batt_m_util__chunk_chain__T_text_ChunkChain argv = batt_m_util__chunk_chain__T_text_make(arena);
     batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &argv, BATT_TEXT("clang"));
+    if (opts.asan) {
+        batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &argv, batt_m_builder_fn_asan_flag(arena));
+    }
     {
         batt_slice_text _batt_it_31 = batt_m_util__chunk_chain__T_text_ChunkChain_to_slice(arena, &objs);
         for (size_t _batt_i_31 = 0; _batt_i_31 < _batt_it_31->len; _batt_i_31++) {
@@ -580,6 +592,9 @@ batt_m_builder_TestCompileResult batt_m_builder_compile_tests_to_binary(batt_are
     if (opts.unchecked) {
         batt_m_builder_HashState_update_text(arena, &hdr_hash, BATT_TEXT("UC"));
     }
+    if (opts.asan) {
+        batt_m_builder_HashState_update_text(arena, &hdr_hash, BATT_TEXT("ASAN"));
+    }
     {
         batt_slice_text _batt_it_13 = flags.cflags;
         for (size_t _batt_i_13 = 0; _batt_i_13 < _batt_it_13->len; _batt_i_13++) {
@@ -658,6 +673,9 @@ batt_m_builder_TestCompileResult batt_m_builder_compile_tests_to_binary(batt_are
     }
     batt_m_util__chunk_chain__T_text_ChunkChain argv = batt_m_util__chunk_chain__T_text_make(arena);
     batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &argv, BATT_TEXT("clang"));
+    if (opts.asan) {
+        batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &argv, batt_m_builder_fn_asan_flag(arena));
+    }
     {
         batt_slice_text _batt_it_21 = batt_m_util__chunk_chain__T_text_ChunkChain_to_slice(arena, &objs);
         for (size_t _batt_i_21 = 0; _batt_i_21 < _batt_it_21->len; _batt_i_21++) {
@@ -850,6 +868,10 @@ static batt_opt_text batt_m_builder_fn_prepare_unit_cached(batt_arena *arena, ba
     return (batt_opt_text){ .ok = true, .value = obj_path };
 }
 
+static batt_text batt_m_builder_fn_asan_flag(batt_arena *) {
+    return BATT_TEXT("-fsanitize=address");
+}
+
 static batt_slice_text batt_m_builder_fn_build_compile_argv(batt_arena *arena, batt_text tmp_dir, batt_m_builder_BuildOpts opts, batt_slice_text cflags, batt_m_builder_CompileJob job) {
     batt_m_util__chunk_chain__T_text_ChunkChain argv = batt_m_util__chunk_chain__T_text_make(arena);
     batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &argv, BATT_TEXT("clang"));
@@ -862,6 +884,12 @@ static batt_slice_text batt_m_builder_fn_build_compile_argv(batt_arena *arena, b
     }
     if (opts.unchecked) {
         batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &argv, BATT_TEXT("-DBATT_UNCHECKED"));
+    }
+    if (opts.asan) {
+        batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &argv, BATT_TEXT("-DBATT_ASAN"));
+        batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &argv, batt_m_builder_fn_asan_flag(arena));
+        batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &argv, BATT_TEXT("-fsanitize-address-use-after-return=always"));
+        batt_m_util__chunk_chain__T_text_ChunkChain_push(arena, &argv, BATT_TEXT("-gline-tables-only"));
     }
     {
         batt_slice_text _batt_it_0 = cflags;

@@ -12,6 +12,7 @@ struct batt_m_builder_BuildOpts {
     batt_text output;
     bool no_contracts;
     bool unchecked;
+    bool asan;
     int64_t jobs;
     batt_slice_text run_args;
 };

@@ -202,7 +202,7 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
 | --- | --- | --- |
 | 開発中・PR | `make test`（`make test-fast` も同じ） | `batt check compiler`、4 つのパッケージの単体テスト（`modules/util`・`modules/batt_lang`・`compiler`・`tests/lang`）、`tests/e2e` の 1〜4 節、`tests/combo` の短い実行、`tests/rewrite` の 38 件、`bootstrap/` の一致 |
 | 変更箇所の確認 | 下の「絞り込み」 | 変更に関係するものだけ |
-| リリース前 | `make test-release` | `bootstrap/` の一致、`tests/e2e`・`tests/combo`・`tests/rewrite` の全件、乱数シードを変えた `tests/rewrite` |
+| リリース前 | `make test-release` | `bootstrap/` の一致、`tests/e2e`・`tests/combo`・`tests/rewrite` の全件、乱数シードを変えた `tests/rewrite`、`make test-asan` |
 
 - **短い実行と全件の区別**: 各スイートは最後の `Summary` に、件数と対象（`2704 of all 4872 cases` など）を表示する。`make test` は `SHORT TESTS OK`、`make test-release` は `ALL TESTS OK` で終わる。1 件でも失敗すれば、どちらも 0 以外の終了コードで終わる。
 - **`tests/combo` の短い実行**（`--short`）: エラーになるケースの全件と、`build` して動かすケースの一部を実行する。`build` するのは、一定の間隔で選んだものと、`tables.bt` の `always_built` に名前を書いたものである。不具合を直したら、最も小さい再現例を `tests/lang` などの単体テストに置くか、`always_built` に加える。
@@ -216,6 +216,11 @@ OS のヘッダが独自に定義するマクロ（macOS の `SIGINT`、`BIG_END
   ```
 
 - **リリース前にだけ行う検査**: 3 世代のセルフホスト、生成した C の警告・`clang-tidy`・`cppcheck` は、`tests/e2e` の 6 節にある。`make check-bootstrap` で `bootstrap/` が同じ C であることを確かめるため、`make selfhost` と `make lint` を重ねて実行する必要はない。この 2 つは、単独で調べるときに使う。
+
+- **AddressSanitizer による検査**（`make test-asan`）: 検査を通ったプログラムが、消えた場所を指すポインタを使っていないかを調べる。`tests/lang`、`tests/combo` のうち動かすケースの全件、`tests/rewrite` の意味を保つ書き換え 500 件を、`batt build --asan` で動かす。でたらめな値がたまたま期待値と一致しても見つかる。見つかるのは、テストが実際に動かした所だけである。
+  - 関数を抜けた後の変数は、`-fsanitize-address-use-after-return=always` で見つける。macOS では、これがないと調べない。
+  - アリーナは、抜けた領域を C に返さずに使い回すので、AddressSanitizer だけでは見つからない。`--asan` のときだけ、`runtime.h` が使っていない領域に印を付け、確保するときに外す。
+  - 見つけられること自体は、`tests/e2e` の 5 節が、`tests/arena` の C にわざと書いた誤りで確かめる。
 
 テストスイートは次の 3 つである。いずれも batt で実装したアプリであり、テスト対象のコンパイラを引数に取る。
 
