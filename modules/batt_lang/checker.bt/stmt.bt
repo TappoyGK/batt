@@ -148,7 +148,6 @@ fn Checker.#check_func_body(fid: FuncId)
                 val_depth: 0,
                 write_depth: 0,
                 scope_level: 1,
-                av: no_av(),
             })
             self->#add_eff_param(p.name, p.pos)
         }
@@ -165,7 +164,6 @@ fn Checker.#check_func_body(fid: FuncId)
                 val_depth: 0,
                 write_depth: 0,
                 scope_level: 1,
-                av: no_av(),
             })
         }
     }
@@ -178,7 +176,8 @@ fn Checker.#check_func_body(fid: FuncId)
         self->eff_cnt = 0
         return
     }
-    self->#set_body(fid, FuncBody.Typed(self->rec->body(root)))
+    let body: IrBody = self->rec->body(root)
+    self->#set_body(fid, FuncBody.Typed(body))
     self->rec = make_recorder(false, new [])
 
     // Verify all named effect parameters were used
@@ -202,7 +201,7 @@ fn Checker.#check_func_body(fid: FuncId)
         if !fi.recv_type_id.is_none() {
             self_name = "#{self->types.at(fi.recv_type_id)->name}.\##{fi.name}"
         }
-        self->#an_body(fi.decl.sig.effect_params, fi.sig, fi.decl.sig.pure_params, !fi.recv_type_id.is_none() && fi.recv_mutate, self_name, fi.decl.pos, stmts)
+        self->#an_body(fi.decl.sig.pure_params, fi.sig, body, fid, !fi.recv_type_id.is_none() && fi.recv_mutate, self_name, fi.decl.pos)
     }
 
     self->var_cnt = 0
@@ -255,21 +254,9 @@ fn Checker.#check_if_stmt(s: ast.IfStmt) {
         self->#fail(ast.expr_pos(*s.cond), "if condition must be bool, got #{type_str(self->types, cond.typ)}")
         return
     }
-    let mut an_pre: AState = unreachable_state()
-    if self->an_on {
-        an_pre = self->an_snapshot()
-    }
     let then: BlockId = self->#check_block(s.then_block)
     if self->has_err { return }
-    let mut an_then: AState = unreachable_state()
-    if self->an_on {
-        an_then = self->an_snapshot()
-        self->#an_restore(an_pre)
-    }
     let other: IrElse = self->#check_else(s.else_branch)
-    if self->an_on && !self->has_err {
-        self->#an_restore(an_join(an_then, self->an_snapshot()))
-    }
     self->rec->#add_stmt(s.pos, IrStmtNode.If(IrIf { cond: cond.ir, then: then, other: other }))
 }
 
@@ -286,10 +273,6 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
             self->#fail(s.pos, "effect type #{type_str(self->types, target.typ)} cannot be bound to a local variable")
             return
         }
-        let mut an_pre: AState = unreachable_state()
-        if self->an_on {
-            an_pre = self->an_snapshot()
-        }
         self->#push_scope()
         let mut local: LocalId = no_local()
         if !s.pattern.bind_name.eq("_") {
@@ -299,7 +282,6 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                 bd = target.depth
                 wd = target.write_depth
             }
-            let av: AEntry[] = self->#an_eval(s.value)
             self->#declare_var(s.pattern.pos, VarInfo {
                 name: s.pattern.bind_name,
                 typ: target.typ,
@@ -310,10 +292,8 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                 val_depth: bd,
                 write_depth: wd,
                 scope_level: self->scope_level,
-                av: no_av(),
             })
             local = self->rec->last_local()
-            self->#an_bind(s.pattern.bind_name, av)
             if self->has_err {
                 self->#pop_scope()
                 return
@@ -325,15 +305,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
             return
         }
         self->#pop_scope()
-        let mut an_then: AState = unreachable_state()
-        if self->an_on {
-            an_then = self->an_snapshot()
-            self->#an_restore(an_pre)
-        }
         let other: IrElse = self->#check_else(s.else_branch)
-        if self->an_on && !self->has_err {
-            self->#an_restore(an_join(an_then, self->an_snapshot()))
-        }
         self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { x: target.ir, pattern: IrPattern.Some(IrSome { local: local, typ: target.typ, check: IrCheck.None }), then: then, other: other }))
         return
     }
@@ -358,10 +330,6 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
     if !pat_tid.eq(enum_id) {
         self->#fail(pat.pos, "if let pattern type does not match target enum")
         return
-    }
-    let mut an_pre_e: AState = unreachable_state()
-    if self->an_on {
-        an_pre_e = self->an_snapshot()
     }
     let mut item: i64 = 0
     let mut local: LocalId = no_local()
@@ -427,7 +395,6 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                     wd = target.write_depth
                 }
             }
-            let av: AEntry[] = self->#an_pat_av(s.value, pat.item_name, pat.bind_is_ptr)
             self->#declare_var(pat.pos, VarInfo {
                 name: pat.bind_name,
                 typ: bt,
@@ -438,10 +405,8 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
                 val_depth: bd,
                 write_depth: wd,
                 scope_level: self->scope_level,
-                av: no_av(),
             })
             local = self->rec->last_local()
-            self->#an_bind(pat.bind_name, av)
             if self->has_err {
                 self->#pop_scope()
                 return
@@ -458,15 +423,7 @@ fn Checker.#check_if_let_stmt(stmt: ast.IfLetStmt*) {
         return
     }
     self->#pop_scope()
-    let mut an_then_e: AState = unreachable_state()
-    if self->an_on {
-        an_then_e = self->an_snapshot()
-        self->#an_restore(an_pre_e)
-    }
     let other: IrElse = self->#check_else(s.else_branch)
-    if self->an_on && !self->has_err {
-        self->#an_restore(an_join(an_then_e, self->an_snapshot()))
-    }
     let taken: IrItem = IrItem { item: item, local: local, by_ptr: pat.bind_is_ptr }
     self->rec->#add_stmt(s.pos, IrStmtNode.IfLet(IrIfLet { x: target.ir, pattern: IrPattern.Item(taken), then: then, other: other }))
 }
@@ -614,13 +571,6 @@ fn Checker.#check_lvalue_base(e: ast.Expr*) -> ExprRes {
     }
 }
 
-// '?' can return the value as it is. This comes before the variable of the 'let', which
-// can hide one that the value reads.
-fn Checker.#an_propagate(value: ast.Expr*) {
-    if !self->an_on { return }
-    self->#an_return(self->#an_eval(value), self->an_ret_type())
-}
-
 fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
     let s: ast.LetElseStmt = *stmt
     let arms: mut IrArm[] = new [; s.else_arms.len() + 1]
@@ -634,7 +584,6 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
         if self->has_err { return }
         let target: ExprRes = self->#check_expr_expected_opt(s.value, exp, true)
         if self->has_err { return }
-        if s.propagate { self->#an_propagate(s.value) }
         if !target.is_opt {
             if s.propagate {
                 self->#fail(ast.expr_pos(*s.value), "'?' requires an optional ('... or none') expression")
@@ -678,7 +627,6 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                 vd = target.depth
                 wd = target.write_depth
             }
-            let av: AEntry[] = self->#an_eval(s.value)
             self->#declare_var(s.pattern.pos, VarInfo {
                 name: s.pattern.bind_name,
                 typ: final_t,
@@ -689,17 +637,14 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                 val_depth: vd,
                 write_depth: wd,
                 scope_level: self->scope_level,
-                av: no_av(),
             })
             local = self->rec->last_local()
-            self->#an_bind(s.pattern.bind_name, av)
         }
         self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { x: target.ir, pattern: IrPattern.Some(IrSome { local: local, typ: final_t, check: check_of(self->types, final_t) }), arms: arms, rest: rest }))
         return
     }
     let target: ExprRes = self->#look(s.value, Expected.Any, false)
     if self->has_err { return }
-    if s.propagate { self->#an_propagate(s.value) }
     if !target.typ.is_value() {
         self->#fail(ast.expr_pos(*s.value), "let ... else target must be an enum type")
         return
@@ -899,7 +844,6 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                             wd = target.write_depth
                         }
                     }
-                    let av: AEntry[] = self->#an_pat_av(s.value, ep0.item_name, ep0.bind_is_ptr)
                     self->#declare_var(ep0.pos, VarInfo {
                         name: ep0.bind_name,
                         typ: bt,
@@ -910,10 +854,8 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
                         val_depth: bd,
                         write_depth: wd,
                         scope_level: self->scope_level,
-                        av: no_av(),
                     })
                     items[0].local = self->rec->last_local()
-                    self->#an_bind(ep0.bind_name, av)
                 } else if ep0.bind_is_ptr {
                     self->#pop_scope()
                     self->#fail(ep0.pos, "cannot use pointer binding '*' with wildcard '_'")
@@ -1029,7 +971,6 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
             bd = target.depth
             wd = target.write_depth
         }
-        let av: AEntry[] = self->#an_pat_av(s.value, pat.item_name, pat.bind_is_ptr)
         self->#declare_var(pat.pos, VarInfo {
             name: pat.bind_name,
             typ: bind_typ,
@@ -1040,10 +981,8 @@ fn Checker.#check_let_else_stmt(stmt: ast.LetElseStmt*) {
             val_depth: bd,
             write_depth: wd,
             scope_level: self->scope_level,
-            av: no_av(),
         })
         local = self->rec->last_local()
-        self->#an_bind(pat.bind_name, av)
     }
     let taken: IrItem = IrItem { item: item, local: local, by_ptr: pat.bind_is_ptr }
     self->rec->#add_stmt(s.pos, IrStmtNode.LetElse(IrLetElse { x: target.ir, pattern: IrPattern.Item(taken), arms: arms, rest: rest }))
@@ -1056,9 +995,6 @@ fn Checker.#check_stmt(stmt: ast.Stmt*) -> StmtId {
 
 // Adds the statement to the IR when there is nothing wrong with it.
 fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
-    if self->an_on && !self->an_reach {
-        return
-    }
     match *stmt {
         ast.Stmt.Let(s) => {
             if s.name.eq("_") && s.is_mut {
@@ -1090,7 +1026,6 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                     vd = 0
                     wd = self->arena_depth
                 }
-                let av: AEntry[] = self->#an_eval(s.value)
                 self->#declare_var(s.pos, VarInfo {
                     name: s.name,
                     typ: final_t,
@@ -1101,28 +1036,16 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                     val_depth: vd,
                     write_depth: wd,
                     scope_level: self->scope_level,
-                    av: no_av(),
                 })
                 local = self->rec->last_local()
-                self->#an_bind(s.name, av)
             }
             self->rec->#add_stmt(s.pos, IrStmtNode.Let(IrLet { local: local, typ: final_t, value: val.ir, check: check_of(self->types, final_t) }))
         }
         ast.Stmt.Assign(s) => {
-            let place_t: Type = self->#check_assign_stmt(s)
-            if self->an_on && !self->has_err {
-                self->#an_assign(s, place_t)
-            }
+            self->#check_assign_stmt(s)
         }
         ast.Stmt.LetElse(s*) => {
-            let mut an_pre: AState = unreachable_state()
-            if self->an_on {
-                an_pre = self->an_snapshot()
-            }
             self->#check_let_else_stmt(s)
-            if self->an_on && !self->has_err {
-                self->#an_restore(an_pre)
-            }
         }
         ast.Stmt.If(s) => {
             self->#check_if_stmt(s)
@@ -1131,27 +1054,17 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
             self->#check_if_let_stmt(s)
         }
         ast.Stmt.While(_) | ast.Stmt.For(_) => {
-            if self->an_on {
-                self->#an_loop(stmt)
-            } else {
-                self->#check_loop_once(stmt)
-            }
+            self->#check_loop(stmt)
         }
         ast.Stmt.Break(pos) => {
             if self->loop_depth == 0 {
                 self->#fail(pos, "'break' is only allowed inside a while loop")
-            }
-            if self->an_on {
-                self->#an_jump(false)
             }
             self->rec->#add_stmt(pos, IrStmtNode.Break)
         }
         ast.Stmt.Continue(pos) => {
             if self->loop_depth == 0 {
                 self->#fail(pos, "'continue' is only allowed inside a while loop")
-            }
-            if self->an_on {
-                self->#an_jump(true)
             }
             self->rec->#add_stmt(pos, IrStmtNode.Continue)
         }
@@ -1182,16 +1095,7 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
             let mut seen_cnt: i64 = 0
             let mut has_wildcard: bool = false
 
-            let mut an_pre: AState = unreachable_state()
-            let mut an_acc: AState = unreachable_state()
-            if self->an_on {
-                an_pre = self->an_snapshot()
-            }
             for ai, arm in s.arms {
-                if self->an_on && ai > 0 {
-                    an_acc = an_join(an_acc, self->an_snapshot())
-                    self->#an_restore(an_pre)
-                }
                 if arm.is_wildcard {
                     if ai != s.arms.len() - 1 {
                         self->#fail(arm.pos, "wildcard '_' must be the last match arm")
@@ -1296,7 +1200,6 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                                 wd = target.write_depth
                             }
                         }
-                        let av: AEntry[] = self->#an_pat_av(s.target, pat0.item_name, pat0.bind_is_ptr)
                         self->#declare_var(pat0.pos, VarInfo {
                             name: pat0.bind_name,
                             typ: bt,
@@ -1307,10 +1210,8 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                             val_depth: bd,
                             write_depth: wd,
                             scope_level: self->scope_level,
-                            av: no_av(),
                         })
                         items[0].local = self->rec->last_local()
-                        self->#an_bind(pat0.bind_name, av)
                     } else if pat0.bind_is_ptr {
                         self->#pop_scope()
                         self->#fail(pat0.pos, "cannot use pointer binding '*' with wildcard '_'")
@@ -1330,9 +1231,6 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
 
             if !has_wildcard && seen_cnt != total {
                 self->#fail(s.pos, "non-exhaustive match on #{et.name}")
-            }
-            if self->an_on && !self->has_err && !s.arms.is_empty() {
-                self->#an_restore(an_join(an_acc, self->an_snapshot()))
             }
             self->rec->#add_stmt(s.pos, IrStmtNode.Match(IrMatch { x: target.ir, arms: arms }))
         }
@@ -1385,14 +1283,6 @@ fn Checker.#check_stmt_node(stmt: ast.Stmt*) {
                 cur_sig = self->anon_sig
             }
             self->#check_return_stmt(s, cur_sig)
-            if self->an_on && !self->has_err {
-                if let ast.OptExpr.Some(rv) = s.value {
-                    if cur_sig.has_return {
-                        self->#an_return(self->#an_eval(rv), cur_sig.return_type)
-                    }
-                }
-                self->an_reach = false
-            }
         }
     }
 }
@@ -1428,7 +1318,28 @@ fn Checker.#check_return_stmt(s: ast.ReturnStmt, cur_sig: ResolvedSig) {
     }
 }
 
-fn Checker.#check_loop_once(stmt: ast.Stmt*) {
+// In an 'arena fn', what a round assigns to a variable from outside of the loop is there in the
+// next one. If that changes where the variable may point, the loop is checked once more.
+// The depths only go one way, so this ends.
+fn Checker.#check_loop(stmt: ast.Stmt*) {
+    let outer_grown: i64 = self->grown_var
+    let var_cnt: i64 = self->var_cnt
+    let rec: mut Recorder* = self->rec
+    let mut grown: i64 = var_cnt
+    while true {
+        self->grown_var = var_cnt
+        self->#check_round(stmt)
+        if self->has_err || self->arena_depth == 0 || self->grown_var >= var_cnt { break }
+        if self->grown_var < grown { grown = self->grown_var }
+        // Only the first time is recorded.
+        self->rec = make_recorder(false, new [])
+    }
+    self->rec = rec
+    self->grown_var = outer_grown
+    if grown < outer_grown { self->grown_var = grown }
+}
+
+fn Checker.#check_round(stmt: ast.Stmt*) {
     match *stmt {
     ast.Stmt.While(s) => {
                 let bool_t: Type = value_type(self->bool_id)
@@ -1515,16 +1426,6 @@ fn Checker.#check_loop_once(stmt: ast.Stmt*) {
                         return
                     }
                 }
-                // Before the variables of the loop hide those that the expression reads
-                let mut item_av: AEntry[] = no_av()
-                if self->an_on && !s.is_range && !s.val_var.eq("_") {
-                    let iter_ref: i64[] = av_ref(self->#an_eval(s.iter_expr))
-                    if s.val_is_ptr {
-                        item_av = new [AEntry { path: new [], prov: iter_ref }]
-                    } else {
-                        item_av = self->an_read(iter_ref)
-                    }
-                }
                 let mut index: LocalId = no_local()
                 let mut item: LocalId = no_local()
                 self->#push_scope()
@@ -1539,7 +1440,6 @@ fn Checker.#check_loop_once(stmt: ast.Stmt*) {
                         val_depth: 0,
                         write_depth: 0,
                         scope_level: self->scope_level,
-                        av: no_av(),
                     })
                     index = self->rec->last_local()
                 }
@@ -1554,7 +1454,6 @@ fn Checker.#check_loop_once(stmt: ast.Stmt*) {
                         val_depth: val_depth,
                         write_depth: val_wdepth,
                         scope_level: self->scope_level,
-                        av: no_av(),
                     })
                     item = self->rec->last_local()
                 } else if s.val_is_ptr {
@@ -1562,7 +1461,6 @@ fn Checker.#check_loop_once(stmt: ast.Stmt*) {
                     self->#fail(s.pos, "cannot use pointer binding '*' with wildcard '_'")
                     return
                 }
-                self->#an_bind(s.val_var, item_av)
                 self->loop_depth = self->loop_depth + 1
                 let body: BlockId = self->#check_block(s.body)
                 self->loop_depth = self->loop_depth - 1
@@ -1581,8 +1479,7 @@ fn Checker.#add_assign(pos: diag.Pos, place: ExprId, typ: Type, value: ExprId) {
     self->rec->#add_stmt(pos, IrStmtNode.Assign(IrAssign { place: place, value: value, check: check_of(self->types, typ) }))
 }
 
-// Returns the type of the assigned place.
-fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
+fn Checker.#check_assign_stmt(s: ast.AssignStmt) {
             match s.target {
             ast.AssignTarget.PtrField(pf) => {
                 let mut pt: Type = self->cur_method_self
@@ -1591,16 +1488,16 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                 if pf.ptr_name.eq("self") {
                     if !self->has_method_self {
                         self->#fail(s.pos, "'self' can only be used inside a method")
-                        return Type.Void
+                        return
                     }
                 } else {
                     if pf.ptr_name.eq("_") {
                         self->#fail(s.pos, "cannot assign to '_'")
-                        return Type.Void
+                        return
                     }
                     let vi = self->lookup_var(pf.ptr_name) else {
                         self->#fail(s.pos, "undefined variable '#{pf.ptr_name}'")
-                        return Type.Void
+                        return
                     }
                     pt = self->var_at(vi)->typ
                     p_wdepth = self->var_at(vi)->write_depth
@@ -1608,21 +1505,21 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                 }
                 if !pt.is_ptr() || !pt.is_mut() {
                     self->#fail(s.pos, "cannot assign field through non-mutable pointer type #{type_str(self->types, pt)}")
-                    return Type.Void
+                    return
                 }
                 let u: TypeId = underlying_id(self->types, pt.id())
                 let nt: NamedType = *self->types.at(u)
                 if nt.kind != TypeKind.Struct {
                     self->#fail(s.pos, "pointer target is not a struct")
-                    return Type.Void
+                    return
                 }
                 if (nt.is_opaque || nt.is_sealed) && !self->is_internal_type(nt) {
                     self->#fail(s.pos, "cannot assign field '#{pf.field_name}' of opaque or sealed struct '#{nt.name}' outside module '#{nt.module_name}'")
-                    return Type.Void
+                    return
                 }
                 let fidx = find_field(nt, pf.field_name) else {
                     self->#fail(s.pos, "struct '#{nt.name}' has no field '#{pf.field_name}'")
-                    return Type.Void
+                    return
                 }
                 let ft: Type = nt.fields[fidx].typ
                 let field: ExprId = self->#add_ir(s.pos, ft, false, Place.Arena, IrNode.Field(IrField { x: self->#add_ir(s.pos, pt, false, Place.Variable, ptr), arrow: true, field: fidx }))
@@ -1630,124 +1527,120 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     ast.OptExpr.Some(idx_expr) => {
                         if !ft.is_slice() || !ft.is_mut() {
                             self->#fail(s.pos, "cannot assign element of non-mutable slice field")
-                            return Type.Void
+                            return
                         }
                         let i64_t: Type = value_type(self->i64_id)
                         let idx_r: ExprRes = self->#check_operand(idx_expr, Expected.Of(i64_t))
-                        if self->has_err { return Type.Void }
+                        if self->has_err { return }
                         if !type_underlying(self->types, idx_r.typ).eq(i64_t) {
                             self->#fail(ast.expr_pos(*idx_expr), "slice index must be i64")
-                            return Type.Void
+                            return
                         }
                         let elem_t: Type = value_type(ft.id())
                         let place: ExprId = self->#add_ir(s.pos, elem_t, false, Place.Arena, IrNode.Index(IrIndex { x: field, index: idx_r.ir }))
                         let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(elem_t))
-                        if self->has_err { return Type.Void }
+                        if self->has_err { return }
                         if !type_compatible(self->types, val_r.typ, elem_t) {
                             self->#fail(s.pos, "slice element assignment type mismatch")
-                            return Type.Void
+                            return
                         }
                         if self->judges_arena() && type_contains_arena_ref(self->types, elem_t) && val_r.depth > p_wdepth {
                             self->#fail(s.pos, "cannot store arena-local value into outer pointer field")
-                            return Type.Void
+                            return
                         }
                         self->#add_assign(s.pos, place, elem_t, val_r.ir)
-                        return elem_t
                     }
                     ast.OptExpr.None => {
                         let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(ft))
-                        if self->has_err { return Type.Void }
+                        if self->has_err { return }
                         if !type_compatible(self->types, val_r.typ, ft) {
                             self->#fail(s.pos, "field assignment type mismatch for '#{pf.field_name}': got #{type_str(self->types, val_r.typ)}, want #{type_str(self->types, ft)}")
-                            return Type.Void
+                            return
                         }
                         if self->judges_arena() && type_contains_arena_ref(self->types, ft) && val_r.depth > p_wdepth {
                             self->#fail(s.pos, "cannot store arena-local value into outer pointer field")
-                            return Type.Void
+                            return
                         }
                         self->#add_assign(s.pos, field, ft, val_r.ir)
-                        return ft
                     }
                 }
             }
             ast.AssignTarget.Index(ix) => {
                 if ix.name.eq("_") {
                     self->#fail(s.pos, "cannot assign to '_'")
-                    return Type.Void
+                    return
                 }
                 let vi = self->lookup_var(ix.name) else {
                     self->#fail(s.pos, "undefined variable '#{ix.name}'")
-                    return Type.Void
+                    return
                 }
                 let v: VarInfo = *self->var_at(vi)
                 if !v.typ.is_slice() || !v.typ.is_mut() {
                     self->#fail(s.pos, "cannot assign element of non-mutable slice")
-                    return Type.Void
+                    return
                 }
                 let x: ExprId = self->#add_ir_var(s.pos, vi)
                 let i64_t: Type = value_type(self->i64_id)
                 let idx_r: ExprRes = self->#check_operand(ix.index, Expected.Of(i64_t))
-                if self->has_err { return Type.Void }
+                if self->has_err { return }
                 if !type_underlying(self->types, idx_r.typ).eq(i64_t) {
                     self->#fail(ast.expr_pos(*ix.index), "slice index must be i64")
-                    return Type.Void
+                    return
                 }
                 let elem_t: Type = value_type(v.typ.id())
                 let place: ExprId = self->#add_ir(s.pos, elem_t, false, Place.Arena, IrNode.Index(IrIndex { x: x, index: idx_r.ir }))
                 let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(elem_t))
-                if self->has_err { return Type.Void }
+                if self->has_err { return }
                 if !type_compatible(self->types, val_r.typ, elem_t) {
                     self->#fail(s.pos, "slice element assignment type mismatch")
-                    return Type.Void
+                    return
                 }
                 if self->judges_arena() && type_contains_arena_ref(self->types, elem_t) && val_r.depth > v.write_depth {
                     self->#fail(s.pos, "cannot store arena-local value into outer slice")
-                    return Type.Void
+                    return
                 }
                 self->#add_assign(s.pos, place, elem_t, val_r.ir)
-                return elem_t
             }
             ast.AssignTarget.Deref(de) => {
                 let pt_r: ExprRes = self->#check_expr(de)
-                if self->has_err { return Type.Void }
+                if self->has_err { return }
                 if !pt_r.typ.is_ptr() || !pt_r.typ.is_mut() {
                     self->#fail(s.pos, "cannot assign through non-mutable pointer")
-                    return Type.Void
+                    return
                 }
                 let du: TypeId = underlying_id(self->types, pt_r.typ.id())
                 if self->types.at(du)->is_opaque && !self->is_internal_type(*self->types.at(du)) {
                     self->#fail(s.pos, "cannot dereference pointer to opaque type '#{self->types.at(du)->name}' outside module '#{self->types.at(du)->module_name}'")
-                    return Type.Void
+                    return
                 }
                 let target_t: Type = value_type(pt_r.typ.id())
                 let place: ExprId = self->#add_ir(s.pos, target_t, false, Place.Arena, IrNode.Deref(pt_r.ir))
                 let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(target_t))
-                if self->has_err { return Type.Void }
+                if self->has_err { return }
                 if !type_compatible(self->types, val_r.typ, target_t) {
                     self->#fail(s.pos, "assignment type mismatch")
-                    return Type.Void
+                    return
                 }
                 if self->judges_arena() && type_contains_arena_ref(self->types, target_t) && val_r.depth > pt_r.write_depth {
                     self->#fail(s.pos, "cannot store arena-local value into outer pointer")
-                    return Type.Void
+                    return
                 }
                 self->#add_assign(s.pos, place, target_t, val_r.ir)
-                return target_t
             }
             ast.AssignTarget.Var(parts) => {
                 let root: text = parts[0]
                 if root.eq("_") {
                     self->#fail(s.pos, "cannot assign to '_'")
-                    return Type.Void
+                    return
                 }
                 let vi = self->lookup_var(root) else {
                     self->#fail(s.pos, "undefined variable '#{root}'")
-                    return Type.Void
+                    return
                 }
                 let v: VarInfo = *self->var_at(vi)
                 if !v.is_mut {
                     self->#fail(s.pos, "cannot assign to immutable variable '#{root}'")
-                    return Type.Void
+                    return
                 }
                 let mut cur_t: Type = v.typ
                 let mut place: ExprId = self->#add_ir_var(s.pos, vi)
@@ -1756,24 +1649,24 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     let u: TypeId = underlying_id(self->types, cur_t.id())
                     if cur_t.is_ref() || self->types.at(u)->kind != TypeKind.Struct {
                         self->#fail(s.pos, "target has no field")
-                        return Type.Void
+                        return
                     }
                     if (self->types.at(u)->is_opaque || self->types.at(u)->is_sealed) && !self->is_internal_type(*self->types.at(u)) {
                         self->#fail(s.pos, "cannot assign field '#{fname}' of opaque or sealed struct '#{self->types.at(u)->name}' outside module '#{self->types.at(u)->module_name}'")
-                        return Type.Void
+                        return
                     }
                     let fidx = find_field(*self->types.at(u), fname) else {
                         self->#fail(s.pos, "struct has no such field")
-                        return Type.Void
+                        return
                     }
                     cur_t = self->types.at(u)->fields[fidx].typ
                     place = self->#add_ir(s.pos, cur_t, false, v.place, IrNode.Field(IrField { x: place, arrow: false, field: fidx }))
                 }
                 let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(cur_t))
-                if self->has_err { return Type.Void }
+                if self->has_err { return }
                 if !type_compatible(self->types, val_r.typ, cur_t) {
                     self->#fail(s.pos, "assignment type mismatch for '#{root}': got #{type_str(self->types, val_r.typ)}, want #{type_str(self->types, cur_t)}")
-                    return Type.Void
+                    return
                 }
                 let grows: bool = val_r.depth > v.val_depth || val_r.write_depth < v.write_depth
                 if grows && type_contains_arena_ref(self->types, cur_t) {
@@ -1781,30 +1674,28 @@ fn Checker.#check_assign_stmt(s: ast.AssignStmt) -> Type {
                     if val_r.depth > nvd { nvd = val_r.depth }
                     let mut nwd: i64 = v.write_depth
                     if val_r.write_depth < nwd { nwd = val_r.write_depth }
+                    if vi.index < self->grown_var { self->grown_var = vi.index }
                     self->vars[vi.index] = VarInfo {
                         name: v.name, typ: v.typ, is_mut: v.is_mut, is_param: v.is_param, place: v.place,
                         decl_depth: v.decl_depth, val_depth: nvd, write_depth: nwd, scope_level: v.scope_level,
-                        av: v.av,
                     }
                 }
                 self->#add_assign(s.pos, place, cur_t, val_r.ir)
-                return cur_t
             }
             ast.AssignTarget.Chain(lhs) => {
                 let lr: ExprRes = self->#check_lvalue_expr(lhs)
-                if self->has_err { return Type.Void }
+                if self->has_err { return }
                 let val_r: ExprRes = self->#check_expr_expected(s.value, Expected.Of(lr.typ))
-                if self->has_err { return Type.Void }
+                if self->has_err { return }
                 if !type_compatible(self->types, val_r.typ, lr.typ) {
                     self->#fail(s.pos, "assignment type mismatch: got #{type_str(self->types, val_r.typ)}, want #{type_str(self->types, lr.typ)}")
-                    return Type.Void
+                    return
                 }
                 if self->judges_arena() && type_contains_arena_ref(self->types, lr.typ) && val_r.depth > lr.depth {
                     self->#fail(s.pos, "cannot store arena-local value into outer target")
-                    return Type.Void
+                    return
                 }
                 self->#add_assign(s.pos, lr.ir, lr.typ, val_r.ir)
-                return lr.typ
             }
         }
 }
