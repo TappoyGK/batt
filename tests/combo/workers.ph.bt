@@ -31,3 +31,8 @@ fn write_files(fs: fs.Fs; dir: text, files: cases.File[]) -> bool
 fn make_work_dir(fs: fs.Fs, proc: proc.Proc; root: text, name: text) -> text or none
 // Removes it, unless something failed. Then the programs stay there to look at.
 fn close_work_dir(cli: cli.Cli, fs: fs.Fs; work: text, tally: Tally)
+
+// How to build the programs: "--asan" if that is the last argument, else ""
+fn last_mode(cli: cli.Cli;) -> text
+fn mode_note(mode: text) -> text
+fn build_argv(batt: text, mode: text, bin: text, dir: text) -> text[]

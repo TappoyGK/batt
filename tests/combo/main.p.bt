@@ -48,7 +48,7 @@ fn problem_of_run(proc: proc.Proc; bin: text, r: cases.Run) -> text or none {
 }
 
 // With 'loud', also prints the error of a case that is rejected as it should be.
-fn problem_of_case(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; batt: text, dir: text, c: cases.Case, loud: bool) -> text or none {
+fn problem_of_case(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; batt: text, mode: text, dir: text, c: cases.Case, loud: bool) -> text or none {
     if !workers.write_files(fs; dir, c.files) {
         return "cannot write the files"
     }
@@ -66,7 +66,7 @@ fn problem_of_case(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; batt: text, dir: te
         }
         cases.Want.Runs(runs) => {
             let bin: text = sb.path_join(dir, "case.out")
-            let res = proc~>exec_within(new [batt, "build", "-j", "1", "-o", bin, dir], time_limit()) else {
+            let res = proc~>exec_within(workers.build_argv(batt, mode, bin, dir), time_limit()) else {
                 return "'batt build' does not end"
             }
             if res.exit_code != 0 {
@@ -84,11 +84,20 @@ fn problem_of_case(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; batt: text, dir: te
 
 fn short_run() -> text { return "--short" }
 
-// Which cases to run: a part of their names, "" for all of them, or --short
-fn chosen(all: cases.Case[], what: text) -> bool[] {
-    if what.eq(short_run()) { return tables.in_short_run(all) }
+fn is_run(c: cases.Case) -> bool {
+    let cases.Want.Runs(_) = c.want else { return false }
+    return true
+}
+
+// Which cases to run: a part of their names, "" for all of them, or --short. With a mode,
+// only those that build a program: it changes nothing for the others.
+fn chosen(all: cases.Case[], what: text, mode: text) -> bool[] {
+    let is_short: bool[] = tables.in_short_run(all)
     let out: mut bool[] = new [; all.len()]
-    for c in all { out.#push(c.name.contains(what)) }
+    for i, c in all {
+        let is_named: bool = what.eq(short_run()) && is_short[i] || c.name.contains(what)
+        out.#push(is_named && (mode.is_empty() || is_run(c)))
+    }
     return out
 }
 
@@ -96,9 +105,10 @@ fn run_share(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; share: workers.Share) -> 
     let batt: text = cli~>arg(3)
     let work: text = cli~>arg(5)
     let what: text = cli~>arg(6)
+    let mode: text = cli~>arg(7)
     let mut tally: workers.Tally = workers.Tally { passed: 0, failed: 0, known: 0 }
     let all: cases.Case[] = tables.all(cli~>arg(4))
-    let is_chosen: bool[] = chosen(all, what)
+    let is_chosen: bool[] = chosen(all, what, mode)
     let is_loud: bool = !what.is_empty() && !what.eq(short_run())
     let mut n: i64 = -1
     for i, c in all {
@@ -107,7 +117,7 @@ fn run_share(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; share: workers.Share) -> 
         if !share.has(n) { continue }
         let dir: text = sb.path_join(work, "case_#{i}")
         let mut problem: text = ""
-        if let p = problem_of_case(cli, fs, proc; batt, dir, c, is_loud) {
+        if let p = problem_of_case(cli, fs, proc; batt, mode, dir, c, is_loud) {
             problem = p
         }
         if let k = tables.known_failure(c.name) {
@@ -182,7 +192,7 @@ fn check_tables(cli: cli.Cli, fs: fs.Fs; root: text, all: cases.Case[]) -> bool 
     return problems->len() == 0
 }
 
-// combo <batt> [part of the names to run, or --short]
+// combo <batt> [part of the names to run, or --short] [--asan]
 // With a part of the names, it also prints the errors that were expected.
 impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
     if let share = workers.worker_share(cli;) {
@@ -190,7 +200,7 @@ impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
         return 0
     }
     if cli~>arg_count() == 0 {
-        cli~>eprintln("usage: combo <batt> [part of the names to run, or --short]")
+        cli~>eprintln("usage: combo <batt> [part of the names to run, or --short] [--asan]")
         return 2
     }
     let fs.PathResult.Ok(batt) = fs~>abs_path(cli~>arg(0)) else {
@@ -210,16 +220,17 @@ impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
         return 1
     }
     let mut what: text = ""
-    if cli~>arg_count() > 1 {
+    let mode: text = workers.last_mode(cli;)
+    if cli~>arg_count() > 1 && !cli~>arg(1).eq(mode) {
         what = cli~>arg(1)
     }
-    let tally: workers.Tally = workers.run(cli, proc; new [batt, root, work, what], work)
+    let tally: workers.Tally = workers.run(cli, proc; new [batt, root, work, what, mode], work)
     workers.close_work_dir(cli, fs; work, tally)
     let mut count: i64 = 0
-    for is_in in chosen(all, what) {
+    for is_in in chosen(all, what, mode) {
         if is_in { count = count + 1 }
     }
-    cli~>println("Summary: #{tally} (#{count} of all #{all.len()} cases)")
+    cli~>println("Summary: #{tally} (#{count} of all #{all.len()} cases)#{workers.mode_note(mode)}")
     if tally.failed > 0 || tally.passed == 0 {
         return 1
     }

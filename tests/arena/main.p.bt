@@ -286,6 +286,18 @@ impl arena fn app_main(cli: cli.Cli, raw: raw.Raw;) -> i64 {
         }
         return 0
     }
+    if mode.starts_with("left") {
+        // More than one chunk of the growable arena, or a part of one
+        let mut size: i64 = 100
+        if mode.starts_with("left_chunks") { size = 9000 }
+        cli~>println("read #{raw~>read_left_arena(size, mode.ends_with("_again"))}")
+        return 0
+    }
+    if mode.eq("ended") {
+        let _ = raw~>read_ended_variable()
+        cli~>println("read")
+        return 0
+    }
     graph(raw;)
     cli~>println("graph ok")
     return 0

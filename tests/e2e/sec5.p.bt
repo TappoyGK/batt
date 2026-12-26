@@ -744,6 +744,33 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     let ar_fp: proc.ProcOutput = proc~>exec(new [ar_bin, "fixed", "part"])
     ctx->#assert_ok_eq(cli; "arena fixed: return a part twice", ar_fp, "call 1: 2\ncall 2: 2")
 
+    // The same with AddressSanitizer, which stops at memory that is gone. Without it, reading
+    // an arena that was left gives what is still there.
+    let as_bin: text = sb.path_join(ctx->work, "arena_asan")
+    let as_b: proc.ProcOutput = ctx->run_batt(proc; new ["build", "--asan", "-o", as_bin, sb.path_join(ctx->root, "tests/arena")])
+    if as_b.exit_code != 0 {
+        ctx->#fail(cli; "build --asan tests/arena", as_b.err)
+    }
+    for kind in new ["fixed", "growable"] {
+        let graph: proc.ProcOutput = proc~>exec(new [as_bin, kind, "graph"])
+        ctx->#assert_ok_eq(cli; "arena #{kind}: shared data in results, --asan", graph, "graph ok")
+        for size in new ["left", "left_chunks"] {
+            let plain: proc.ProcOutput = proc~>exec(new [ar_bin, kind, size])
+            ctx->#assert_ok_eq(cli; "arena #{kind}: #{size}", plain, "read 7")
+            let found: proc.ProcOutput = proc~>exec(new [as_bin, kind, size])
+            ctx->#assert_eq(cli; "arena #{kind}: #{size}, --asan", "#{found.exit_code != 0} #{found.err.contains("use-after-poison")}", "true true")
+        }
+    }
+    // A growable arena does not use its memory again with --asan. A fixed one has to.
+    for size in new ["left_again", "left_chunks_again"] {
+        let plain: proc.ProcOutput = proc~>exec(new [ar_bin, "growable", size])
+        ctx->#assert_ok_eq(cli; "arena growable: #{size}", plain, "read 9")
+        let found: proc.ProcOutput = proc~>exec(new [as_bin, "growable", size])
+        ctx->#assert_eq(cli; "arena growable: #{size}, --asan", "#{found.exit_code != 0} #{found.err.contains("use-after-poison")}", "true true")
+    }
+    let ended: proc.ProcOutput = proc~>exec(new [as_bin, "fixed", "ended"])
+    ctx->#assert_eq(cli; "a variable of a function that ended, --asan", "#{ended.exit_code != 0} #{ended.err.contains("stack-use-after-return")}", "true true")
+
     // A tree as deep as the limit does not run out of stack in any pass.
     let deep_dir: text = sb.path_join(ctx->work, "deep")
     ctx->#make_sys_pkg(cli, fs; deep_dir, "main.p.bt")

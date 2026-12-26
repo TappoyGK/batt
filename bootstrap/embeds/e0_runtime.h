@@ -219,6 +219,17 @@ static inline batt_text _batt_text_sub_at(batt_text s, int64_t lo, bool has_hi, 
 #define batt_text_sub(s, lo, has_hi, hi) _batt_text_sub_at((s), (lo), (has_hi), (hi), __FILE__, __LINE__)
 #endif
 
+// With AddressSanitizer ('--asan'), the memory of an arena that is not in use is marked, so
+// that reading it through an old pointer stops the program.
+#ifdef BATT_ASAN
+#include <sanitizer/asan_interface.h>
+#define _BATT_ARENA_UNUSED(ptr, size) ASAN_POISON_MEMORY_REGION((ptr), (size))
+#define _BATT_ARENA_USED(ptr, size) ASAN_UNPOISON_MEMORY_REGION((ptr), (size))
+#else
+#define _BATT_ARENA_UNUSED(ptr, size) do {} while (0)
+#define _BATT_ARENA_USED(ptr, size) do {} while (0)
+#endif
+
 typedef struct batt_arena_chunk {
     struct batt_arena_chunk *next;
     uint8_t *base;
@@ -273,7 +284,11 @@ static inline batt_arena batt_arena_init_growable(size_t initial_chunk_size) {
 }
 
 static inline void batt_arena_destroy(batt_arena *arena) {
-    if (!arena->growable) { return; }
+    if (!arena->growable) {
+        // The buffer belongs to the caller.
+        for (int i = 0; i < 2; i++) { _BATT_ARENA_USED(arena->lanes[i].fixed_base, arena->lanes[i].fixed_cap); }
+        return;
+    }
     for (int i = 0; i < 2; i++) {
         batt_arena_chunk *c = arena->lanes[i].head;
         while (c != nullptr) {
@@ -300,6 +315,7 @@ static inline void *_batt_arena_alloc_lane(batt_arena *arena, int lane_idx, size
 #endif
         void *p = lane->fixed_base + off;
         lane->fixed_pos = off + size;
+        _BATT_ARENA_USED(p, size);
         return p;
     }
     while (lane->cur != nullptr) {
@@ -307,6 +323,7 @@ static inline void *_batt_arena_alloc_lane(batt_arena *arena, int lane_idx, size
         if (off >= lane->cur->pos && size <= lane->cur->cap && off <= lane->cur->cap - size) {
             void *p = lane->cur->base + off;
             lane->cur->pos = off + size;
+            _BATT_ARENA_USED(p, size);
             return p;
         }
         if (lane->cur->next == nullptr) {
@@ -327,6 +344,7 @@ static inline void *_batt_arena_alloc_lane(batt_arena *arena, int lane_idx, size
     chunk->base = base;
     chunk->cap = cap;
     chunk->pos = size;
+    _BATT_ARENA_UNUSED(base + size, cap - size);
     if (lane->head == nullptr || lane->cur == nullptr) {
         lane->head = chunk;
     } else {
@@ -627,8 +645,24 @@ static inline batt_arena_mark batt_arena_enter(batt_arena *arena) {
 static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
     batt_arena_lane *lane = &arena->lanes[arena->active];
     if (!arena->growable) {
+        // To the end of the lane: marks are kept for 8 bytes at a time, so the last bytes in use
+        // get one only together with those after them.
+        _BATT_ARENA_UNUSED(lane->fixed_base + mark.pos, lane->fixed_cap - mark.pos);
         lane->fixed_pos = mark.pos;
     } else {
+#ifdef BATT_ASAN
+        // The memory is not used again: an old pointer into it would be right again then. The
+        // next object begins at a multiple of 8, because marks are kept for 8 bytes at a time.
+        batt_arena_chunk *c = mark.cur != nullptr ? mark.cur : lane->head;
+        size_t from = mark.pos;
+        while (c != nullptr) {
+            _BATT_ARENA_UNUSED(c->base + from, c->cap - from);
+            c->pos = (c->pos + 7) & ~(size_t)7;
+            if (c->pos > c->cap) { c->pos = c->cap; }
+            c = c->next;
+            from = 0;
+        }
+#else
         if (mark.cur != nullptr) {
             lane->cur = mark.cur;
             lane->cur->pos = mark.pos;
@@ -641,6 +675,7 @@ static inline void batt_arena_leave(batt_arena *arena, batt_arena_mark mark) {
             }
             lane->cur = lane->head;
         }
+#endif
     }
     arena->active = mark.prev_active;
     arena->active_start_cur = mark.prev_start_cur;

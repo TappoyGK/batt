@@ -5,6 +5,7 @@ struct BuildOpts {
     output: text,
     no_contracts: bool,
     unchecked: bool,
+    asan: bool, // AddressSanitizer: stop at a read or write of memory that is gone
     jobs: i64,
     run_args: text[],
 }
