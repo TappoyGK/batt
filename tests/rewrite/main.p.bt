@@ -340,7 +340,8 @@ fn run_same(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; share: workers.Share, path
         let state: mut i64* = new start_state(set.seed, i)
         let mut tries: i64 = 0
         let mut found: bool = false
-        while !found && tries < 2000 {
+        // Few programs have a place for some kinds. Looking for one is fast.
+        while !found && tries < 20000 {
             tries = tries + 1
             if let r = rewrite_combo(programs, kind, i / kinds.len() % 2 == 0, #state) {
                 tally = add(tally, try_same(cli, fs, proc; paths, r, name))
