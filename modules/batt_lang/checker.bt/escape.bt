@@ -1,6 +1,7 @@
 use util.diag
 use util.stack(T = i64) as int_stack
 use util.stack(T = ReceiverCall) as call_list
+use util.stack(T = Look) as look_list
 
 // Pointers into a receiver that is on the stack.
 //
@@ -41,6 +42,8 @@ struct Question {
     is_behind: bool, // the pointer is behind the parameter, and not in it
     returned: Hold, // what the function returns
     is_stored: bool, // it is put into memory, and may be found there afterwards
+    has_answer: bool, // the function has been looked at, or is just being looked at
+    is_waiting: bool, // an answer that it goes by has changed since then
     next: i64, // the next question about the same function, -1 for none
     first_user: i64, // in users: the questions that this one is an answer to, -1 for none
 }
@@ -57,6 +60,21 @@ struct ReceiverCall {
     question: i64,
 }
 
+// One look at the body of a function, for a question. It stops where it needs an answer that
+// is not there yet, and goes on from there afterwards, so that it is not made anew for each.
+struct Look {
+    question: i64, // -1 for none
+    at: i64, // the expression that is next
+    // How each expression and each variable holds the pointer, and the statement that uses
+    // the value of an expression, -1 for none
+    exprs: mut Hold[],
+    locals: mut Hold[],
+    stmt_of: mut i64[],
+    has_changed: bool, // since the first expression
+    before: Hold, // the answer when the look began
+    was_stored: bool,
+}
+
 struct Escapes {
     types: Types,
     funcs: Funcs,
@@ -64,14 +82,17 @@ struct Escapes {
     questions: mut Question[],
     first_question: mut i64[], // by function, -1 for none
     users: mut User[],
-    work: mut int_stack.Stack*, // the questions whose answer is not up to date
-    // Of the question that is being answered: how each expression and each variable holds
-    // the pointer, and the statement that uses the value of an expression, -1 for none.
-    exprs: mut Hold[],
-    locals: mut Hold[],
-    stmt_of: mut i64[],
-    has_changed: bool,
-    now: i64, // the question
+    now: mut Look*,
+    stopped: mut look_list.Stack*, // each needs the answer of the one after it, and the last that of now
+    needed: i64, // the question that now needs the answer to, -1 for none
+    // The questions to look at again. All of 'work' are done before those that come up
+    // meanwhile, so that one that uses many of them is not looked at after each.
+    work: mut int_stack.Stack*,
+    later: mut int_stack.Stack*,
+}
+
+fn no_look() -> mut Look* {
+    return new Look { question: -1, at: 0, exprs: new [], locals: new [], stmt_of: new [], has_changed: false, before: nothing(), was_stored: false }
 }
 
 fn Escapes.#add_question(q: Question) -> i64 {
@@ -85,15 +106,14 @@ fn Escapes.#add_question(q: Question) -> i64 {
 }
 
 fn Escapes.#add_user(asked: i64) {
-    if self->now < 0 { return }
     let first: i64 = self->questions[asked].first_user
-    if first >= 0 && self->users[first].question == self->now { return }
+    if first >= 0 && self->users[first].question == self->now->question { return }
     if self->users.len() == self->users.cap() {
         let next: mut User[] = new [; self->users.cap() * 2]
         for x in self->users { next.#push(x) }
         self->users = next
     }
-    self->users.#push(User { question: self->now, next: first })
+    self->users.#push(User { question: self->now->question, next: first })
     self->questions[asked].first_user = self->users.len() - 1
 }
 
@@ -110,9 +130,8 @@ fn Escapes.#ask(func: FuncId, arg: i64, is_behind: bool) -> i64
         if q.arg == arg && q.is_behind == is_behind { return i }
         i = q.next
     }
-    i = self->#add_question(Question { func: func, arg: arg, is_behind: is_behind, returned: nothing(), is_stored: false, next: first, first_user: -1 })
+    i = self->#add_question(Question { func: func, arg: arg, is_behind: is_behind, returned: nothing(), is_stored: false, has_answer: false, is_waiting: false, next: first, first_user: -1 })
     self->first_question[func.index] = i
-    self->work->#push(i)
     return i
 }
 
@@ -135,25 +154,25 @@ fn Escapes.can_store(sig: ResolvedSig) -> bool {
 }
 
 fn Escapes.#store(h: Hold) {
-    if h.has_any() && !self->questions[self->now].is_stored {
-        self->questions[self->now].is_stored = true
-        self->has_changed = true
+    if h.has_any() && !self->questions[self->now->question].is_stored {
+        self->questions[self->now->question].is_stored = true
+        self->now->has_changed = true
     }
 }
 
 fn Escapes.#return_value(h: Hold) {
-    let old: Hold = self->questions[self->now].returned
+    let old: Hold = self->questions[self->now->question].returned
     if old.with(h).eq(old) { return }
-    self->questions[self->now].returned = old.with(h)
-    self->has_changed = true
+    self->questions[self->now->question].returned = old.with(h)
+    self->now->has_changed = true
 }
 
 fn Escapes.#bind(id: LocalId, h: Hold) {
     if id.is_none() { return }
-    let old: Hold = self->locals[id.index]
+    let old: Hold = self->now->locals[id.index]
     if old.with(h).eq(old) { return }
-    self->locals[id.index] = old.with(h)
-    self->has_changed = true
+    self->now->locals[id.index] = old.with(h)
+    self->now->has_changed = true
 }
 
 // What comes back from a function of batt that gets h
@@ -166,6 +185,10 @@ fn Escapes.#given_to(func: FuncId, arg: i64, h: Hold) -> Hold
         if !is_behind && !h.direct { continue }
         let i: i64 = self->#ask(func, arg, is_behind)
         if i < 0 { continue }
+        if !self->questions[i].has_answer {
+            self->needed = i
+            continue
+        }
         self->#add_user(i)
         out = out.with(self->questions[i].returned)
         if self->questions[i].is_stored { self->#store(h) }
@@ -177,14 +200,14 @@ fn Escapes.#given_all(func: FuncId, args: ExprId[]) -> Hold
     requires self->funcs.has(func)
 {
     let mut out: Hold = nothing()
-    for i, a in args { out = out.with(self->#given_to(func, i, self->exprs[a.index])) }
+    for i, a in args { out = out.with(self->#given_to(func, i, self->now->exprs[a.index])) }
     return out
 }
 
 // The same for a function that is not known
 fn Escapes.#given_away(args: ExprId[], can_store: bool) -> Hold {
     let mut h: Hold = nothing()
-    for a in args { h = h.with(self->exprs[a.index]) }
+    for a in args { h = h.with(self->now->exprs[a.index]) }
     if can_store { self->#store(h) }
     return Hold { direct: h.has_any(), behind: h.has_any() }
 }
@@ -197,23 +220,23 @@ fn Escapes.pointer_to(exprs: IrExprs, id: ExprId) -> Hold
     while true {
         match exprs.at(cur)->node {
             IrNode.Paren(x) => { cur = x }
-            IrNode.Deref(x) => { return self->exprs[x.index] }
-            IrNode.Index(i) => { return self->exprs[i.x.index] }
+            IrNode.Deref(x) => { return self->now->exprs[x.index] }
+            IrNode.Index(i) => { return self->now->exprs[i.x.index] }
             IrNode.Field(f) => {
-                if f.arrow { return self->exprs[f.x.index] }
+                if f.arrow { return self->now->exprs[f.x.index] }
                 cur = f.x
             }
             _ => { break }
         }
     }
-    return self->exprs[cur.index].pointed_to()
+    return self->now->exprs[cur.index].pointed_to()
 }
 
 fn Escapes.#look_at(exprs: IrExprs, id: ExprId) -> Hold
     requires exprs.has(id)
 {
     let e: IrExpr* = exprs.at(id)
-    let q: Question = self->questions[self->now]
+    let q: Question = self->questions[self->now->question]
     match e->node {
         IrNode.Receiver => {
             if q.arg == -1 { return Hold { direct: !q.is_behind, behind: q.is_behind } }
@@ -223,46 +246,46 @@ fn Escapes.#look_at(exprs: IrExprs, id: ExprId) -> Hold
             if q.arg == p.index { return Hold { direct: !q.is_behind, behind: q.is_behind } }
             return nothing()
         }
-        IrNode.Local(l) => { return self->locals[l.index] }
-        IrNode.Paren(x) => { return self->exprs[x.index] }
+        IrNode.Local(l) => { return self->now->locals[l.index] }
+        IrNode.Paren(x) => { return self->now->exprs[x.index] }
         IrNode.AddrOf(x) => { return self->pointer_to(exprs, x) }
         IrNode.Deref(_) | IrNode.Index(_) => { return self->pointer_to(exprs, id).read_through() }
         IrNode.Field(f) => {
             if e->place == Place.Arena { return self->pointer_to(exprs, id).read_through() }
-            return self->exprs[f.x.index]
+            return self->now->exprs[f.x.index]
         }
-        IrNode.SliceSub(s) => { return self->exprs[s.x.index] }
+        IrNode.SliceSub(s) => { return self->now->exprs[s.x.index] }
         IrNode.OrElse(o) => {
-            let mut h: Hold = self->exprs[o.fallback.index]
-            for x in o.lefts { h = h.with(self->exprs[x.index]) }
+            let mut h: Hold = self->now->exprs[o.fallback.index]
+            for x in o.lefts { h = h.with(self->now->exprs[x.index]) }
             return h
         }
-        IrNode.Variant(v) => { return self->exprs[v.payload.index] }
+        IrNode.Variant(v) => { return self->now->exprs[v.payload.index] }
         IrNode.Struct(inits) => {
             let mut h: Hold = nothing()
-            for i in inits { h = h.with(self->exprs[i.value.index]) }
+            for i in inits { h = h.with(self->now->exprs[i.value.index]) }
             return h
         }
-        IrNode.New(n) => { return self->exprs[n.value.index].pointed_to() }
-        IrNode.SliceFill(f) => { return self->exprs[f.value.index].pointed_to() }
+        IrNode.New(n) => { return self->now->exprs[n.value.index].pointed_to() }
+        IrNode.SliceFill(f) => { return self->now->exprs[f.value.index].pointed_to() }
         IrNode.SliceOf(s) => {
             let mut h: Hold = nothing()
-            for x in s.elems { h = h.with(self->exprs[x.index]) }
+            for x in s.elems { h = h.with(self->now->exprs[x.index]) }
             return h.pointed_to()
         }
         IrNode.SliceOp(s) => {
             match s.op {
-                SliceOp.First | SliceOp.Last => { return self->exprs[s.x.index].read_through() }
+                SliceOp.First | SliceOp.Last => { return self->now->exprs[s.x.index].read_through() }
                 SliceOp.Len | SliceOp.Cap | SliceOp.IsEmpty | SliceOp.ToText | SliceOp.Inspect => { return nothing() }
             }
         }
         IrNode.Push(p) => {
-            self->#store(self->exprs[p.value.index])
+            self->#store(self->now->exprs[p.value.index])
             return nothing()
         }
         IrNode.DirectCall(c) => { return self->#given_all(c.func_id, c.args) }
         IrNode.Method(m) => {
-            let mut recv: Hold = self->exprs[m.recv.index]
+            let mut recv: Hold = self->now->exprs[m.recv.index]
             if !m.arrow { recv = self->pointer_to(exprs, m.recv) }
             return self->#given_all(m.func_id, m.args).with(self->#given_to(m.func_id, -1, recv))
         }
@@ -298,7 +321,7 @@ fn Escapes.#use_item(exprs: IrExprs, x: ExprId, it: IrItem)
     if it.by_ptr {
         self->#bind(it.local, self->pointer_to(exprs, x))
     } else {
-        self->#bind(it.local, self->exprs[x.index])
+        self->#bind(it.local, self->now->exprs[x.index])
     }
 }
 
@@ -306,7 +329,7 @@ fn Escapes.#use_pattern(exprs: IrExprs, x: ExprId, pattern: IrPattern)
     requires exprs.has(x)
 {
     match pattern {
-        IrPattern.Some(s) => { self->#bind(s.local, self->exprs[x.index]) }
+        IrPattern.Some(s) => { self->#bind(s.local, self->now->exprs[x.index]) }
         IrPattern.Item(it) => { self->#use_item(exprs, x, it) }
     }
 }
@@ -342,67 +365,107 @@ fn Escapes.#assign(exprs: IrExprs, place: ExprId, h: Hold)
 
 fn Escapes.#use_value(exprs: IrExprs, st: IrStmtNode) {
     match st {
-        IrStmtNode.Let(s) => { self->#bind(s.local, self->exprs[s.value.index]) }
-        IrStmtNode.Assign(s) => { self->#assign(exprs, s.place, self->exprs[s.value.index]) }
+        IrStmtNode.Let(s) => { self->#bind(s.local, self->now->exprs[s.value.index]) }
+        IrStmtNode.Assign(s) => { self->#assign(exprs, s.place, self->now->exprs[s.value.index]) }
         IrStmtNode.IfLet(s) => { self->#use_pattern(exprs, s.x, s.pattern) }
         IrStmtNode.LetElse(s) => {
             self->#use_pattern(exprs, s.x, s.pattern)
             self->#use_arms(exprs, s.x, s.arms)
             match s.rest {
-                IrRest.ReturnSame | IrRest.ReturnAs(_) => { self->#return_value(self->exprs[s.x.index]) }
+                IrRest.ReturnSame | IrRest.ReturnAs(_) => { self->#return_value(self->now->exprs[s.x.index]) }
                 IrRest.Covered | IrRest.ReturnNone => {}
             }
         }
         IrStmtNode.Match(s) => { self->#use_arms(exprs, s.x, s.arms) }
         IrStmtNode.Each(s) => {
-            let h: Hold = self->exprs[s.x.index]
+            let h: Hold = self->now->exprs[s.x.index]
             if s.by_ptr { self->#bind(s.item, h) } else { self->#bind(s.item, h.read_through()) }
         }
         IrStmtNode.Return(r) => {
-            if let IrReturn.Value(x) = r { self->#return_value(self->exprs[x.index]) }
+            if let IrReturn.Value(x) = r { self->#return_value(self->now->exprs[x.index]) }
         }
         _ => {}
     }
 }
 
-// Answers a question from the answers that there are so far. They only grow.
-fn Escapes.#answer(i: i64) {
+fn Escapes.#wait(i: i64) {
+    if self->questions[i].is_waiting { return }
+    self->questions[i].is_waiting = true
+    self->later->#push(i)
+}
+
+fn Escapes.#start(i: i64) {
+    self->questions[i].has_answer = true
+    self->questions[i].is_waiting = false
     let q: Question = self->questions[i]
-    let FuncBody.Typed(body) = self->bodies[q.func.index] else { return }
-    let n: i64 = body.exprs.len()
-    if self->exprs.len() < n {
-        self->exprs = new [nothing(); n * 2]
-        self->stmt_of = new [-1; n * 2]
+    let mut n: i64 = 0
+    let mut local_cnt: i64 = 0
+    if let FuncBody.Typed(body) = self->bodies[q.func.index] {
+        n = body.exprs.len()
+        local_cnt = body.locals.len()
     }
-    if self->locals.len() < body.locals.len() { self->locals = new [nothing(); body.locals.len() * 2] }
-    for k in 0..<n { self->stmt_of[k] = -1 }
-    for k in 0..<body.locals.len() { self->locals[k] = nothing() }
-    for k, st in body.stmts {
-        let x: ExprId = used_value(st.node)
-        if body.exprs.has(x) { self->stmt_of[x.index] = k }
-    }
-    self->now = i
-    self->has_changed = true
-    // The expressions are in the order in which they run. A loop can bring a value back to
-    // an earlier one.
-    while self->has_changed {
-        self->has_changed = false
-        for k in 0..<n {
-            let id: ExprId = ExprId { index: k }
-            let mut h: Hold = self->#look_at(body.exprs, id)
-            if h.has_any() && !self->can_point(body.exprs.at(id)->typ) { h = nothing() }
-            self->exprs[k] = h
-            if self->stmt_of[k] >= 0 { self->#use_value(body.exprs, body.stmts[self->stmt_of[k]].node) }
+    let stmt_of: mut i64[] = new [-1; n]
+    if let FuncBody.Typed(body) = self->bodies[q.func.index] {
+        for k, st in body.stmts {
+            let x: ExprId = used_value(st.node)
+            if body.exprs.has(x) { stmt_of[x.index] = k }
         }
     }
-    self->now = -1
-    let new_q: Question = self->questions[i]
-    if new_q.is_stored == q.is_stored && new_q.returned.eq(q.returned) { return }
-    let mut u: i64 = new_q.first_user
-    while u >= 0 {
-        self->work->#push(self->users[u].question)
-        u = self->users[u].next
+    self->now = new Look { question: i, at: 0, exprs: new [nothing(); n], locals: new [nothing(); local_cnt], stmt_of: stmt_of, has_changed: false, before: q.returned, was_stored: q.is_stored }
+}
+
+// Goes on with now until its end, or until it needs an answer. The expressions are in the
+// order in which they run. A loop can bring a value back to an earlier one.
+fn Escapes.#go_on() {
+    let FuncBody.Typed(body) = self->bodies[self->questions[self->now->question].func.index] else { return }
+    while self->now->at < body.exprs.len() {
+        let k: i64 = self->now->at
+        let id: ExprId = ExprId { index: k }
+        let mut h: Hold = self->#look_at(body.exprs, id)
+        if self->needed >= 0 { return }
+        if h.has_any() && !self->can_point(body.exprs.at(id)->typ) { h = nothing() }
+        self->now->exprs[k] = h
+        if self->now->stmt_of[k] >= 0 { self->#use_value(body.exprs, body.stmts[self->now->stmt_of[k]].node) }
+        self->now->at = k + 1
+        if k + 1 == body.exprs.len() && self->now->has_changed {
+            self->now->has_changed = false
+            self->now->at = 0
+        }
     }
+}
+
+// Answers a question from the answers that there are so far. They only grow.
+fn Escapes.#answer(i: i64) {
+    self->#start(i)
+    while true {
+        self->#go_on()
+        if self->needed >= 0 {
+            self->stopped->#push(#*self->now)
+            self->#start(self->needed)
+            self->needed = -1
+            continue
+        }
+        let q: Question = self->questions[self->now->question]
+        if q.is_stored != self->now->was_stored || !q.returned.eq(self->now->before) {
+            let mut u: i64 = q.first_user
+            while u >= 0 {
+                self->#wait(self->users[u].question)
+                u = self->users[u].next
+            }
+        }
+        let last = self->stopped->#pop() else { return }
+        self->now = new last
+    }
+}
+
+// The next question to look at again
+fn Escapes.#next_waiting() -> i64 or none {
+    if let i = self->work->#pop() { return i }
+    while true {
+        let i = self->later->#pop() else { break }
+        self->work->#push(i)
+    }
+    return self->work->#pop()
 }
 
 // Asks about the methods that are called on a value that is not on an arena.
@@ -413,7 +476,9 @@ fn Escapes.#find_calls(#calls: mut call_list.Stack*, exprs: IrExprs) {
         let place: Place = exprs.at(m.recv)->place
         if place == Place.Arena { continue }
         let i: i64 = self->#ask(m.func_id, -1, false)
-        if i >= 0 { calls->#push(ReceiverCall { pos: e.pos, place: place, question: i }) }
+        if i < 0 { continue }
+        self->#wait(i)
+        calls->#push(ReceiverCall { pos: e.pos, place: place, question: i })
     }
 }
 
@@ -436,12 +501,11 @@ fn Checker.#check_receivers() {
         questions: new [; 16],
         first_question: new [-1; self->funcs.len()],
         users: new [; 16],
+        now: no_look(),
+        stopped: new look_list.make(),
+        needed: -1,
         work: new int_stack.make(),
-        exprs: new [],
-        locals: new [],
-        stmt_of: new [],
-        has_changed: false,
-        now: -1,
+        later: new int_stack.make(),
     }
     let calls: mut call_list.Stack* = new call_list.make()
     esc->#find_in_conds(#calls, self->predicates)
@@ -456,8 +520,8 @@ fn Checker.#check_receivers() {
         for op in t.ops { esc->#find_in_conds(#calls, op.conds) }
     }
     while true {
-        let i = esc->work->#pop() else { break }
-        esc->#answer(i)
+        let i = esc->#next_waiting() else { break }
+        if esc->questions[i].is_waiting { esc->#answer(i) }
     }
     // From the last one, so the first one is what is reported.
     let mut wrong: ReceiverCall = ReceiverCall { pos: diag.make_pos("", 0, 0), place: Place.Temporary, question: -1 }
