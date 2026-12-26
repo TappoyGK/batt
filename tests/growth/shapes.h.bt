@@ -1,0 +1,14 @@
+// A way to write a program of any size: one thing repeated n times.
+struct Shape {
+    name: text,
+    // How often it is repeated in the smaller of the two programs that are compared
+    count: i64,
+    // How many times as much time and memory twice the count may take
+    limit: i64,
+    // The program. What is between '$[' and '$]' is written once for each i in 1..=n, with $i
+    // for i, $p for i - 1 and $x for i + 1. $n is n everywhere.
+    source: text,
+}
+
+fn all() -> Shape[]
+fn Shape.program(n: i64) -> text

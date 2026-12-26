@@ -118,3 +118,21 @@ impl fn write_files(fs: fs.Fs; dir: text, files: cases.File[]) -> bool {
     }
     return true
 }
+
+fn asan_mode() -> text { return "--asan" }
+
+impl fn last_mode(cli: cli.Cli;) -> text {
+    let n: i64 = cli~>arg_count()
+    if n > 0 && cli~>arg(n - 1).eq(asan_mode()) { return asan_mode() }
+    return ""
+}
+
+impl fn mode_note(mode: text) -> text {
+    if mode.is_empty() { return "" }
+    return " with AddressSanitizer"
+}
+
+impl fn build_argv(batt: text, mode: text, bin: text, dir: text) -> text[] {
+    if mode.is_empty() { return new [batt, "build", "-j", "1", "-o", bin, dir] }
+    return new [batt, "build", mode, "-j", "1", "-o", bin, dir]
+}

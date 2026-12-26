@@ -8,7 +8,7 @@ use util.chunk_chain(T = text) as text_list
 use util.strbuf as sb
 
 impl fn kinds() -> text[] {
-    return new ["name-local", "name-param", "blank-param", "name-use", "join-names"]
+    return new ["name-local", "name-param", "hide-param", "blank-param", "name-use", "join-names"]
 }
 
 fn has(names: text[], name: text) -> bool {
@@ -186,6 +186,40 @@ fn name_local(files: cases.File[], s: scopes.Scopes*, f: scopes.Func, focus: boo
     let edits: mut edit_list.ChunkChain* = new edit_list.make()
     rename_values(s, f.body, f.body_close, new [Renamed { from_name: old, to_name: name }], #edits)
     return one_file(files, s, edits, s->src->line(at), "the variable '#{old}' is now '#{name}'")
+}
+
+// Where the value of the variable declared at the token ends: after the 'let', or at the '{'
+// of an 'if let', a 'for' or an arm.
+fn value_end(s: scopes.Scopes*, at: i64, block: i64) -> i64 {
+    let is_let: bool = is_in_block(s, at)
+    for k in at + 1..<s->close[block] {
+        if s->outer[k] != block { continue }
+        if is_let && s->src->line(k) > s->src->line(at) { return k }
+        if !is_let && s->src->kind(k) == token.Kind.LBrace { return k }
+    }
+    return s->close[block]
+}
+
+// Gives a variable the name of a parameter that its own value reads, and that nothing reads
+// after that. With 'focus', of one that is declared with '#'.
+fn hide_param(files: cases.File[], s: scopes.Scopes*, f: scopes.Func, focus: bool, #state: mut i64*) -> Same or none {
+    let locals: i64[] = f.decls[f.param_cnt:]
+    if locals.is_empty() || f.param_cnt == 0 { return none }
+    let at: i64 = locals[change.next_rand(#state) % locals.len()]
+    let hidden: i64 = f.decls[change.next_rand(#state) % f.param_cnt]
+    let old: text = s->src->lit(at)
+    let name: text = s->src->lit(hidden)
+    if focus && s->src->kind(hidden - 1) != token.Kind.Hash { return none }
+    if old.eq("_") || name.eq("_") || s->declares(f, old) != 1 || s->declares(f, name) != 1 { return none }
+    if has(outer_names(s, files).all, old) || is_type(files, s, old) || is_type(files, s, name) { return none }
+    let mut block: i64 = s->outer[at]
+    while s->src->kind(block) != token.Kind.LBrace { block = s->outer[block] }
+    if block == f.body && is_in_block(s, at) { return none }
+    let end: i64 = value_end(s, at, block)
+    if !s->has_name(name, at, end) || s->has_name(name, end, s->close[block]) { return none }
+    let edits: mut edit_list.ChunkChain* = new edit_list.make()
+    rename_values(s, f.body, f.body_close, new [Renamed { from_name: old, to_name: name }], #edits)
+    return one_file(files, s, edits, s->src->line(at), "the variable '#{old}' now hides the parameter '#{name}' that its value reads")
 }
 
 fn name_param(files: cases.File[], s: scopes.Scopes*, f: scopes.Func, focus: bool, #state: mut i64*) -> Same or none {
@@ -415,6 +449,7 @@ impl fn make(kind: text, focus: bool, files: cases.File[], #state: mut i64*) -> 
     if s->funcs.is_empty() { return none }
     let func: scopes.Func = s->funcs[change.next_rand(#state) % s->funcs.len()]
     if kind.eq("name-local") { return name_local(files, s, func, focus, #state) }
+    if kind.eq("hide-param") { return hide_param(files, s, func, focus, #state) }
     if kind.eq("name-param") { return name_param(files, s, func, focus, #state) }
     return blank_param(files, s, func, focus, #state)
 }

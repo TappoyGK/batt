@@ -1,7 +1,7 @@
+use cir
 use batt_lang.ast
 use batt_lang.checker
 use util.diag
-use batt_lang.loader
 use util.strbuf as sb
 
 fn c_builtin_type_name(name: text) -> text or none {
@@ -223,138 +223,19 @@ fn is_c_reserved_prefix(name: text) -> bool {
     return name.starts_with("batt_") || name.starts_with("_batt_") || name.starts_with("BATT_") || name.starts_with("_BATT_")
 }
 
-fn c_eff_type_name(pkg_name: text, name: text) -> text {
-    return c_builtin_type_name(name) or "batt_#{pkg_name}_#{name}"
-}
-
-fn c_eff_slice_key(pkg_name: text, name: text) -> text {
-    if let _ = c_builtin_type_name(name) { return name }
-    return "e_#{pkg_name}_#{name}"
-}
-
-fn c_eff_ast_type(pkg_name: text, te: ast.TypeExpr) -> text {
-    if te.is_slice {
-        let sk: text = c_eff_slice_key(pkg_name, te.name)
-        if te.is_mut {
-            return "batt_mut_slice_#{sk}"
-        }
-        return "batt_slice_#{sk}"
-    }
-    let base: text = c_eff_type_name(pkg_name, te.name)
-    if te.is_ptr {
-        if te.is_mut {
-            return "#{base} *"
-        }
-        return "const #{base} *"
-    }
-    return base
-}
-
-fn c_eff_ast_type_key(pkg_name: text, te: ast.TypeExpr) -> text {
-    let sk: text = c_eff_slice_key(pkg_name, te.name)
-    if te.is_slice {
-        if te.is_mut { return "mslice_#{sk}" }
-        return "slice_#{sk}"
-    }
-    if te.is_ptr {
-        if te.is_mut { return "mptr_#{sk}" }
-        return "ptr_#{sk}"
-    }
-    return sk
-}
-
-fn c_eff_ast_return_type(pkg_name: text, sig: ast.Signature) -> text {
-    match sig.return_type {
-        ast.OptTypeExpr.None => { return "void" }
-        ast.OptTypeExpr.Some(te) => {
-            if sig.can_be_none {
-                return "batt_opt_#{c_eff_ast_type_key(pkg_name, te)}"
-            }
-            return c_eff_ast_type(pkg_name, te)
-        }
-    }
-}
-
-fn emit_eff_opt_typedef(#b: mut sb.StrBuf*, pkg_name: text, sig: ast.Signature) {
-    if !sig.can_be_none { return }
-    if let ast.OptTypeExpr.Some(te) = sig.return_type {
-        if !te.is_ptr && !te.is_slice { return }
-        let key: text = c_eff_ast_type_key(pkg_name, te)
-        let ct: text = c_eff_ast_type(pkg_name, te)
-        b->#push_line("""
-            #ifndef _BATT_OPT_#{key}
-            #define _BATT_OPT_#{key}
-            typedef struct batt_opt_#{key} { bool ok; #{fmt_param_decl(ct, "value")}; } batt_opt_#{key};
-            #endif
-            """)
-    }
-}
-
-fn find_eff_pkg_by_alias(effects: loader.LoadedEffect[], alias: text) -> text {
-    for eff in effects {
-        if eff.alias.eq(alias) {
-            return eff.pkg_name
-        }
-    }
-    return alias
-}
-
-fn c_plat_ast_type(effects: loader.LoadedEffect[], te: ast.TypeExpr) -> text {
-    let mut pkg_name: text = ""
-    if !te.module_name.is_empty() {
-        pkg_name = find_eff_pkg_by_alias(effects, te.module_name)
-    }
-    return c_eff_ast_type(pkg_name, te)
-}
-
-fn c_plat_ast_type_key(effects: loader.LoadedEffect[], te: ast.TypeExpr) -> text {
-    let mut pkg_name: text = ""
-    if !te.module_name.is_empty() {
-        pkg_name = find_eff_pkg_by_alias(effects, te.module_name)
-    }
-    return c_eff_ast_type_key(pkg_name, te)
-}
-
-fn c_plat_ast_return_type(effects: loader.LoadedEffect[], sig: ast.Signature) -> text {
-    match sig.return_type {
-        ast.OptTypeExpr.None => { return "void" }
-        ast.OptTypeExpr.Some(te) => {
-            if sig.can_be_none {
-                return "batt_opt_#{c_plat_ast_type_key(effects, te)}"
-            }
-            return c_plat_ast_type(effects, te)
-        }
-    }
-}
-
-fn emit_plat_opt_typedef(#b: mut sb.StrBuf*, effects: loader.LoadedEffect[], sig: ast.Signature) {
-    if !sig.can_be_none { return }
-    if let ast.OptTypeExpr.Some(te) = sig.return_type {
-        if !te.is_ptr && !te.is_slice { return }
-        let key: text = c_plat_ast_type_key(effects, te)
-        let ct: text = c_plat_ast_type(effects, te)
-        b->#push_line("""
-            #ifndef _BATT_OPT_#{key}
-            #define _BATT_OPT_#{key}
-            typedef struct batt_opt_#{key} { bool ok; #{fmt_param_decl(ct, "value")}; } batt_opt_#{key};
-            #endif
-            """)
-    }
-}
-
-fn c_resolved_type(types: checker.NamedType[], t: checker.Type) -> text {
-    if t.type_id < 0 {
+fn c_resolved_type(types: checker.Types, t: checker.Type) -> text {
+    if t.is_void() {
         return "void"
     }
-    let nt: checker.NamedType = types[t.type_id]
-    if t.is_slice {
-        if t.is_mut {
+    let nt: checker.NamedType = *types.at(t.id())
+    if t.is_slice() {
+        if t.is_mut() {
             return "batt_mut_slice_#{nt.slice_key}"
         }
         return "batt_slice_#{nt.slice_key}"
     }
-    if t.is_ptr {
-        if t.is_mut {
+    if t.is_ptr() {
+        if t.is_mut() {
             return "#{nt.cname} *"
         }
         return "const #{nt.cname} *"
@@ -362,23 +243,23 @@ fn c_resolved_type(types: checker.NamedType[], t: checker.Type) -> text {
     return nt.cname
 }
 
-fn c_opt_type(types: checker.NamedType[], t: checker.Type) -> text {
+fn c_opt_type(types: checker.Types, t: checker.Type) -> text {
     return "batt_opt_#{type_helper_key(types, t)}"
 }
 
-fn emit_opt_typedef(#b: mut sb.StrBuf*, types: checker.NamedType[], t: checker.Type) {
-    if !t.is_ptr && !t.is_slice { return }
+fn emit_opt_typedef(#b: mut sb.StrBuf*, types: checker.Types, t: checker.Type) {
+    if !t.is_ref() { return }
     let key: text = type_helper_key(types, t)
     let ct: text = c_resolved_type(types, t)
     b->#push_line("""
         #ifndef _BATT_OPT_#{key}
         #define _BATT_OPT_#{key}
-        typedef struct batt_opt_#{key} { bool ok; #{fmt_param_decl(ct, "value")}; } batt_opt_#{key};
+        typedef struct batt_opt_#{key} { bool ok; #{cir.fmt_decl(ct, "value")}; } batt_opt_#{key};
         #endif
         """)
 }
 
-fn c_resolved_return_type(types: checker.NamedType[], sig: checker.ResolvedSig) -> text {
+fn c_resolved_return_type(types: checker.Types, sig: checker.ResolvedSig) -> text {
     if !sig.has_return {
         return "void"
     }
@@ -388,92 +269,8 @@ fn c_resolved_return_type(types: checker.NamedType[], sig: checker.ResolvedSig) 
     return c_resolved_type(types, sig.return_type)
 }
 
-fn fmt_param_decl(ctype: text, name: text) -> text {
-    if ctype.is_empty() || ctype.byte(ctype.len() - 1) != '*' {
-        return "#{ctype} #{name}"
-    }
-    return "#{ctype}#{name}"
-}
-
 fn push_param_decl(#b: mut sb.StrBuf*, ctype: text, name: text) {
-    b->#push_text(fmt_param_decl(ctype, name))
-}
-
-fn format_eff_ast_params(pkg_name: text, sig: ast.Signature, leading: text) -> text {
-    let b: mut sb.StrBuf* = sb.make()
-    let mut count: i64 = 0
-    if !leading.is_empty() {
-        b->#push_text(leading)
-        count = 1
-    }
-    let mut unused_idx: i64 = 0
-    for p in sig.effect_params {
-        if count > 0 { b->#push_text(", ") }
-        let mut pname: text = c_name(p.name)
-        if p.name.eq("_") {
-            pname = "_batt_unused_#{unused_idx}"
-            unused_idx = unused_idx + 1
-        }
-        push_param_decl(#b, c_eff_ast_type(pkg_name, p.typ), pname)
-        count = count + 1
-    }
-    for p in sig.pure_params {
-        if count > 0 { b->#push_text(", ") }
-        let mut pname: text = c_name(p.name)
-        if p.name.eq("_") {
-            pname = "_batt_unused_#{unused_idx}"
-            unused_idx = unused_idx + 1
-        }
-        push_param_decl(#b, c_eff_ast_type(pkg_name, p.typ), pname)
-        count = count + 1
-    }
-    if count == 0 {
-        return "void"
-    }
-    return b->to_text()
-}
-
-fn format_plat_ast_params(effects: loader.LoadedEffect[], sig: ast.Signature, leading: text) -> text {
-    let b: mut sb.StrBuf* = sb.make()
-    let mut count: i64 = 0
-    if !leading.is_empty() {
-        b->#push_text(leading)
-        count = 1
-    }
-    let mut unused_idx: i64 = 0
-    for p in sig.effect_params {
-        if count > 0 { b->#push_text(", ") }
-        let mut pname: text = c_name(p.name)
-        if p.name.eq("_") {
-            pname = "_batt_unused_#{unused_idx}"
-            unused_idx = unused_idx + 1
-        }
-        push_param_decl(#b, c_plat_ast_type(effects, p.typ), pname)
-        count = count + 1
-    }
-    for p in sig.pure_params {
-        if count > 0 { b->#push_text(", ") }
-        let mut pname: text = c_name(p.name)
-        if p.name.eq("_") {
-            pname = "_batt_unused_#{unused_idx}"
-            unused_idx = unused_idx + 1
-        }
-        push_param_decl(#b, c_plat_ast_type(effects, p.typ), pname)
-        count = count + 1
-    }
-    if count == 0 {
-        return "void"
-    }
-    return b->to_text()
-}
-
-fn push_line_directive(#b: mut sb.StrBuf*, emit_lines: bool, file: text, line: i64) {
-    if !emit_lines || file.is_empty() || line <= 0 {
-        return
-    }
-    b->#push_text("#line #{line} \"")
-    b->#push_c_escaped(file)
-    b->#push_line("\"")
+    b->#push_text(cir.fmt_decl(ctype, name))
 }
 
 fn push_synthetic_line(#b: mut sb.StrBuf*, emit_lines: bool, tag: text) {
@@ -502,22 +299,19 @@ impl fn emit_effect_header(prog: checker.CheckedProgram, eff_idx: i64, emit_line
     push_synthetic_line(#b, emit_lines, "<batt effect #{pkg}>")
 
     for tid in eff.type_ids {
-        let nt: checker.NamedType = prog.types[tid]
+        let nt: checker.NamedType = *prog.types.at(tid)
         if nt.kind == checker.TypeKind.Effect {
             b->#push_line("typedef struct #{nt.cname} #{nt.cname};")
         }
     }
     emit_named_type_group(#b, prog.types, eff.type_ids, true)
 
+    let mut seen: i64 = 0
     for decl in eff.eff_ast.file.decls {
         match decl {
-            ast.EffectItem.Operation(d) => {
-                let mut recv: text = "batt_arena *arena, const batt_#{pkg}_#{d.type_name} *self"
-                if d.mutate {
-                    recv = "batt_arena *arena, batt_#{pkg}_#{d.type_name} *self"
-                }
-                emit_eff_opt_typedef(#b, pkg, d.sig)
-                b->#push_line("#{c_eff_ast_return_type(pkg, d.sig)} batt_#{pkg}_#{d.type_name}_#{d.name}(#{format_eff_ast_params(pkg, d.sig, recv)});")
+            ast.EffectItem.Operation(_) => {
+                emit_op_proto(#b, prog.types, eff.ops[seen])
+                seen = seen + 1
             }
             ast.EffectItem.ExternC(d) => {
                 b->#push_byte('\n')
@@ -529,20 +323,33 @@ impl fn emit_effect_header(prog: checker.CheckedProgram, eff_idx: i64, emit_line
     return b->to_text()
 }
 
-impl fn emit_header(pf: ast.PlatformFile, effects: loader.LoadedEffect[], emit_lines: bool) -> text {
+fn emit_op_proto(#b: mut sb.StrBuf*, types: checker.Types, id: checker.EffectOpId)
+    requires types.has(id.owner)
+{
+    let owner: checker.NamedType* = types.at(id.owner)
+    let op: checker.OpInfo = owner->ops[id.op]
+    let mut recv: text = "batt_arena *arena, const #{owner->cname} *self"
+    if op.mutate { recv = "batt_arena *arena, #{owner->cname} *self" }
+    if op.sig.can_be_none { emit_opt_typedef(#b, types, op.sig.return_type) }
+    let fp: FormattedParams = format_resolved_params(types, op.decl.sig, op.sig, recv, false, new [])
+    b->#push_line("#{c_resolved_return_type(types, op.sig)} #{owner->cname}_#{op.name}(#{fp.params_str});")
+}
+
+impl fn emit_header(prog: checker.CheckedProgram, emit_lines: bool) -> text {
     let b: mut sb.StrBuf* = sb.with_cap(4096)
     b->#push_line("""
         #pragma once
         #include "_batt_runtime.h"
         """)
-    for eff in effects {
+    for eff in prog.effects {
         b->#push_line("#include \"eff_#{eff.pkg_name}.h\"")
     }
     b->#push_byte('\n')
     push_synthetic_line(#b, emit_lines, "<batt platform>")
-    for d in pf.entries {
-        emit_plat_opt_typedef(#b, effects, d.sig)
-        b->#push_line("#{c_plat_ast_return_type(effects, d.sig)} batt_#{d.name}(#{format_plat_ast_params(effects, d.sig, "batt_arena *arena")});")
+    for e in prog.entries {
+        if e.sig.can_be_none { emit_opt_typedef(#b, prog.types, e.sig.return_type) }
+        let fp: FormattedParams = format_resolved_params(prog.types, e.decl.sig, e.sig, "batt_arena *arena", false, new [])
+        b->#push_line("#{c_resolved_return_type(prog.types, e.sig)} batt_#{e.decl.name}(#{fp.params_str});")
     }
     return b->to_text()
 }

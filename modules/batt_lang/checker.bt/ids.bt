@@ -1,0 +1,49 @@
+// The ids, and the tables that they are for
+
+impl fn no_type() -> TypeId { return TypeId { index: -1 } }
+impl fn no_func() -> FuncId { return FuncId { index: -1 } }
+impl fn no_module() -> ModuleId { return ModuleId { index: -1 } }
+impl fn no_expr() -> ExprId { return ExprId { index: -1 } }
+impl fn no_local() -> LocalId { return LocalId { index: -1 } }
+fn no_stmt() -> StmtId { return StmtId { index: -1 } }
+fn no_block() -> BlockId { return BlockId { index: -1 } }
+
+// The types of the language, which make_checker adds first
+impl fn bool_id() -> TypeId { return TypeId { index: 0 } }
+impl fn u8_id() -> TypeId { return TypeId { index: 1 } }
+impl fn i64_id() -> TypeId { return TypeId { index: 2 } }
+impl fn text_id() -> TypeId { return TypeId { index: 3 } }
+
+impl fn TypeId.eq(o: TypeId) -> bool { return self->index == o.index }
+impl fn FuncId.eq(o: FuncId) -> bool { return self->index == o.index }
+impl fn ModuleId.eq(o: ModuleId) -> bool { return self->index == o.index }
+
+impl fn TypeId.is_none() -> bool { return self->index < 0 }
+impl fn FuncId.is_none() -> bool { return self->index < 0 }
+impl fn ModuleId.is_none() -> bool { return self->index < 0 }
+impl fn LocalId.is_none() -> bool { return self->index < 0 }
+
+impl fn Types.len() -> i64 { return self->list.len() }
+impl fn Funcs.len() -> i64 { return self->list.len() }
+impl fn Modules.len() -> i64 { return self->list.len() }
+impl fn ModuleInfo.has_files() -> bool { return self->home.eq(self->id) }
+
+impl fn Types.has(id: TypeId) -> bool { return id.index >= 0 && id.index < self->list.len() }
+impl fn Funcs.has(id: FuncId) -> bool { return id.index >= 0 && id.index < self->list.len() }
+impl fn Modules.has(id: ModuleId) -> bool { return id.index >= 0 && id.index < self->list.len() }
+impl fn IrExprs.len() -> i64 { return self->list.len() }
+impl fn IrExprs.has(id: ExprId) -> bool { return id.index >= 0 && id.index < self->list.len() }
+impl fn IrBody.has_stmt(id: StmtId) -> bool { return id.index >= 0 && id.index < self->stmts.len() }
+impl fn IrBody.has_block(id: BlockId) -> bool { return id.index >= 0 && id.index < self->blocks.len() }
+impl fn IrBody.has_local(id: LocalId) -> bool { return id.index >= 0 && id.index < self->locals.len() }
+
+impl fn Types.at(id: TypeId) -> NamedType* { return &self->list[id.index] }
+impl fn Funcs.at(id: FuncId) -> FuncInfo* { return &self->list[id.index] }
+impl fn Modules.at(id: ModuleId) -> ModuleInfo* { return &self->list[id.index] }
+impl fn IrExprs.at(id: ExprId) -> IrExpr* { return &self->list[id.index] }
+impl fn IrBody.stmt(id: StmtId) -> IrStmt* { return &self->stmts[id.index] }
+impl fn IrBody.block(id: BlockId) -> StmtId[] { return self->blocks[id.index].stmts }
+impl fn IrBody.local(id: LocalId) -> IrLocal* { return &self->locals[id.index] }
+
+impl fn CheckedProgram.predicate(id: TypeId) -> Condition { return self->predicates[id.index] }
+impl fn CheckedProgram.body(id: FuncId) -> FuncBody* { return &self->bodies[id.index] }

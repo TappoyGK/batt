@@ -1,0 +1,314 @@
+use cir
+use batt_lang.ast
+use batt_lang.checker
+use util.chunk_chain(T = cir.Stmt) as cstmt_list
+use util.diag
+use util.strbuf as sb
+
+// What is around the statements of a function: its parameters, the checks on its paths,
+// and the way from the tree to the text.
+
+// Starts a C function with the parameters of the signature. 'receiver' is the type in C of
+// its 'self', "" if it has none.
+fn Emitter.#start_fun(decl: ast.Signature, sig: checker.ResolvedSig, receiver: text) {
+    self->fun = no_func_state()
+    self->fun.arena_var = self->#new_cvar("arena", "batt_arena *")
+    if !receiver.is_empty() { self->fun.receiver = self->#new_cvar("self", receiver) }
+    let named: ast.Signature = self->frame.contracts.decl
+    let n: i64 = sig.effect_params.len()
+    let params: mut cir.VarId[] = new [; n + sig.pure_params.len()]
+    for i, p in decl.effect_params {
+        let mut other: text = "_"
+        if i < named.effect_params.len() { other = named.effect_params[i].name }
+        params.#push(self->#new_cvar(cvar_name(p.name, other, i), c_resolved_type(self->prog.types, sig.effect_params[i])))
+    }
+    for i, p in decl.pure_params {
+        let mut other: text = "_"
+        if i < named.pure_params.len() { other = named.pure_params[i].name }
+        params.#push(self->#new_cvar(cvar_name(p.name, other, n + i), c_resolved_type(self->prog.types, sig.pure_params[i])))
+    }
+    self->fun.params = params
+}
+
+// The name for a parameter. One that the definition names '_' can have another name in the
+// declaration, and its contract uses it.
+fn cvar_name(name: text, declared: text, i: i64) -> text {
+    if !name.eq("_") { return c_name(name) }
+    if !declared.eq("_") { return "_batt_param_#{declared}" }
+    return "_batt_param_#{i}"
+}
+
+fn is_unnamed(decl: ast.Signature, i: i64) -> bool {
+    let n: i64 = decl.effect_params.len()
+    if i < n { return decl.effect_params[i].name.eq("_") }
+    return decl.pure_params[i - n].name.eq("_")
+}
+
+// A function whose statements are made and written
+struct WrittenFun {
+    body: text,
+    uses_arena: bool,
+    uses_self: bool,
+    uses_arena_unguarded: bool, // without the contracts
+    uses_self_unguarded: bool,
+    // The names of the parameters that the definition names '_', "" for one that nothing uses
+    names: text[],
+    names_unused: bool, // there is one of them that has a name
+}
+
+// Looks at the C of the function that was made, and writes it.
+fn Emitter.#finish_fun(decl: ast.Signature, pos: diag.Pos, stmts: cstmt_list.ChunkChain*) -> WrittenFun {
+    let names: mut text[] = new [""; self->fun.params.len()]
+    let starts: mut cir.VarId[] = new [; self->fun.params.len() + 2]
+    for id in self->fun.params { starts.#push(id) }
+    starts.#push(self->fun.arena_var)
+    let has_self: bool = !self->fun.receiver.is_none()
+    if has_self { starts.#push(self->fun.receiver) }
+    let f: cir.Fun = cir.Fun { vars: self->fun.vars->to_slice(), params: starts, block: cir.Block { stmts: stmts->to_slice() } }
+    let cir.CheckResult.Ok(uses) = cir.check(f) else {
+        cir.CheckResult.Err(problem) => {
+            self->#fail_ir(pos, problem)
+            return WrittenFun { body: "", uses_arena: false, uses_self: false, uses_arena_unguarded: false, uses_self_unguarded: false, names: names, names_unused: false }
+        }
+    }
+    let mut names_unused: bool = false
+    for i, id in self->fun.params {
+        if is_unnamed(decl, i) && uses.all[id.index] { names_unused = true }
+    }
+    if names_unused {
+        let written: text[] = cir.param_names(f)
+        for i, id in self->fun.params {
+            if is_unnamed(decl, i) && uses.all[id.index] { names[i] = written[i] }
+        }
+    }
+    return WrittenFun {
+        body: cir.write(f, self->emit_lines),
+        uses_arena: uses.all[self->fun.arena_var.index],
+        uses_self: has_self && uses.all[self->fun.receiver.index],
+        uses_arena_unguarded: uses.unguarded[self->fun.arena_var.index],
+        uses_self_unguarded: has_self && uses.unguarded[self->fun.receiver.index],
+        names: names,
+        names_unused: names_unused,
+    }
+}
+
+// The variables that a call can change: those that it gets a pointer to. Without one, only
+// an assignment changes a variable, and that is a statement of its own.
+fn lent_locals(body: checker.IrBody, prog: checker.CheckedProgram) -> mut bool[] {
+    let is_lent: mut bool[] = new [false; body.locals.len()]
+    for e in body.exprs.list {
+        match e.node {
+            checker.IrNode.AddrOf(x) => { mark_lent(#is_lent, body, x) }
+            checker.IrNode.Method(m) => {
+                if !m.arrow && prog.funcs.at(m.func_id)->recv_mutate { mark_lent(#is_lent, body, m.recv) }
+            }
+            checker.IrNode.EffectOp(c) => {
+                if !c.arrow { mark_lent(#is_lent, body, c.recv) }
+            }
+            _ => {}
+        }
+    }
+    return is_lent
+}
+
+// Marks the variable that the place is in, if it is in one.
+fn mark_lent(#is_lent: mut bool[], body: checker.IrBody, place: checker.ExprId) {
+    let mut cur: checker.ExprId = place
+    while true {
+        match body.exprs.at(cur)->node {
+            checker.IrNode.Local(id) => {
+                if body.local(id)->is_mut { is_lent[id.index] = true }
+                return
+            }
+            checker.IrNode.Paren(x) => { cur = x }
+            checker.IrNode.Field(f) => {
+                if f.arrow { return }
+                cur = f.x
+            }
+            _ => { return }
+        }
+    }
+}
+
+// The statements of the body that #start_body was given
+fn Emitter.#emit_body(#out: mut cstmt_list.ChunkChain*, pos: diag.Pos) {
+    self->fun.locals = new [cir.no_var(); self->body.locals.len()]
+    self->fun.is_lent = lent_locals(self->body, self->prog)
+    self->#emit_stmts(#out, self->body.root)
+    self->#emit_body_end(#out, pos)
+}
+
+// Steps of the function in self->frame, in their order. With is_caller they are in a
+// function of C that gets the place to report from its caller.
+fn Emitter.#emit_steps(#out: mut cstmt_list.ChunkChain*, steps: checker.IrStep[], is_caller: bool) {
+    for s in steps { self->#emit_step(#out, s, is_caller) }
+}
+
+fn Emitter.#emit_step(#out: mut cstmt_list.ChunkChain*, step: checker.IrStep, is_caller: bool) {
+    let pos: diag.Pos = self->fun.pos
+    match step {
+        checker.IrStep.CheckParam(id) => {
+            let i: i64 = id.index - self->frame.decl.effect_params.len()
+            self->fun.pos = self->frame.decl.pure_params[i].pos
+            self->#emit_value_check(#out, self->frame.sig.pure_checks[i], cir.fixed_var(self->fun.params[id.index]), is_caller)
+        }
+        checker.IrStep.Requires(i) => { self->#emit_contract(#out, i, "requires", is_caller) }
+        checker.IrStep.EnterArena => {
+            let v: cir.VarId = self->#new_cvar("_batt_am", "batt_arena_mark")
+            self->fun.mark = v
+            out->#push(self->decl(v, cir.call("batt_arena_enter", new [self->arena_x()])))
+        }
+        checker.IrStep.KeepResult => {} // a part of the value that is returned (#kept)
+        checker.IrStep.CheckResult => { self->#emit_value_check(#out, self->frame.sig.return_check, cir.fixed_var(self->fun.returned), is_caller) }
+        checker.IrStep.Ensures(i) => { self->#emit_contract(#out, i, "ensures", is_caller) }
+        checker.IrStep.LeaveArena => { out->#push(self->stmt(cir.StmtNode.Run(cir.call("batt_arena_leave", new [self->arena_x(), cir.fixed_var(self->fun.mark)])))) }
+    }
+    self->fun.pos = pos
+}
+
+fn Emitter.#emit_value_check(#out: mut cstmt_list.ChunkChain*, check: checker.IrCheck, x: cir.Expr, is_caller: bool) {
+    if !is_caller {
+        self->push_check(#out, check, x)
+        return
+    }
+    self->fun.pos = no_pos()
+    let s = self->check_stmt(check, x, true) else { return }
+    out->#push(s)
+}
+
+// The contract with the index i. 'kind' is the word that it is written with. An unmet one
+// reports the line of the caller in a function that gets it, and a check that fails inside
+// the contract reports the contract.
+fn Emitter.#emit_contract(#out: mut cstmt_list.ChunkChain*, i: i64, kind: text, is_caller: bool) {
+    let c: Contracts = self->frame.contracts
+    let pos: diag.Pos = self->fun.pos
+    self->fun.pos = c.clauses[i].pos
+    let mut checked: checker.Condition = checker.Condition.None
+    if i < c.conds.len() { checked = c.conds[i] }
+    let outer: CPre = self->#open_pre()
+    let cond: cir.Expr = self->#emit_condition(checked, self->fun.pos, "the contract")
+    let own: CPre = self->#close_pre(#outer)
+    own.stmts->#push(self->stmt(cir.StmtNode.Contract(cir.Contract { cond: cond, message: "#{kind} failed: #{c.label}", is_caller: is_caller })))
+    if is_caller {
+        move_stmts(own.stmts, #out)
+    } else {
+        out->#push(self->stmt(cir.StmtNode.Guarded(cir.Block { stmts: own.stmts->to_slice() })))
+    }
+    self->fun.pos = pos
+}
+
+// Makes the anonymous function f of the body that is being made, and returns its name.
+fn Emitter.#emit_anon_fn(f: checker.IrAnonFn) -> text {
+    let af: ast.AnonFnExpr = f.decl
+    let aname: text = "_batt_anon_#{self->anon_fn_seq}"
+    self->anon_fn_seq = self->anon_fn_seq + 1
+    if f.sig.can_be_none { let _ = self->#register_opt_helper(f.sig.return_type) }
+
+    let outer_body: checker.IrBody = self->body
+    let outer_frame: Frame = self->frame
+    let outer_fun: CFuncState = self->fun
+    self->frame = anon_frame(f)
+    self->#start_fun(af.sig, f.sig, "")
+    self->#need_paths(af.pos)
+    if self->has_err { return "" }
+    let out: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    self->fun.pos = af.pos
+    self->#emit_steps(#out, f.paths->enter, false)
+    self->#start_body(*f.body, af.pos)
+    if self->has_err { return "" }
+    self->#emit_body(#out, af.pos)
+    if self->has_err { return "" }
+    let w: WrittenFun = self->#finish_fun(af.sig, af.pos, out)
+    self->body = outer_body
+    self->frame = outer_frame
+    self->fun = outer_fun
+
+    cir.push_line_directive(#self->anon_fns, self->emit_lines, af.pos.file, af.pos.line)
+    self->push_fun(#self->anon_fns, "static #{c_resolved_return_type(self->prog.types, f.sig)} #{aname}", af.sig, f.sig, w, anon_lead(w.uses_arena), anon_lead(w.uses_arena_unguarded))
+    self->anon_fns->#push_byte('\n')
+    return aname
+}
+
+fn anon_lead(uses_arena: bool) -> text {
+    if uses_arena { return "batt_arena *arena" }
+    return "batt_arena *"
+}
+
+// Writes a function in C. 'lead' has the parameters before those of batt, and lead_nc the
+// same without the contracts.
+fn Emitter.push_fun(#b: mut sb.StrBuf*, head: text, decl: ast.Signature, sig: checker.ResolvedSig, w: WrittenFun, lead: text, lead_nc: text) {
+    let with_checks: text = format_resolved_params(self->prog.types, decl, sig, lead, true, w.names).params_str
+    if w.names_unused || !lead.eq(lead_nc) {
+        b->#push_line("""
+            #ifdef BATT_NO_CONTRACTS
+            #{head}(#{format_resolved_params(self->prog.types, decl, sig, lead_nc, true, new []).params_str}) {
+            #else
+            #{head}(#{with_checks}) {
+            #endif
+            """)
+    } else {
+        b->#push_line("#{head}(#{with_checks}) {")
+    }
+    b->#push_text(w.body)
+    b->#push_line("}")
+}
+
+fn Emitter.#emit_refined_pred(#b: mut sb.StrBuf*, nt: checker.NamedType) {
+    if !nt.has_refined_decl { return }
+    let base: checker.NamedType* = self->prog.types.at(nt.base_id)
+    let outer_fun: CFuncState = self->fun
+    self->fun = no_func_state()
+    self->fun.arena_var = self->#new_cvar("arena", "batt_arena *")
+    self->fun.receiver = self->#new_cvar("self", base->cname)
+    self->fun.pos = nt.refined_decl.pos
+    let out: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    if base->kind == checker.TypeKind.Refined {
+        let meets: cir.Expr = cir.call("_batt_pred_#{base->slice_key}", new [self->arena_x(), cir.fixed_var(self->fun.receiver)])
+        out->#push(self->if_stmt(cir.prefix(cir.PrefixOp.Not, meets), cir.Block { stmts: new [self->stmt(cir.StmtNode.Return(cir.Return.Value(cir.named("false"))))] }))
+    }
+    let cond: cir.Expr = self->#emit_predicate(nt)
+    self->#flush_pre(#out)
+    self->push_return(#out, cond)
+    let w: WrittenFun = self->#finish_fun(no_frame().decl, nt.refined_decl.pos, out)
+    self->fun = outer_fun
+
+    b->#push_line("#ifndef BATT_NO_CONTRACTS")
+    cir.push_line_directive(#b, self->emit_lines, nt.refined_decl.pos.file, nt.refined_decl.pos.line)
+    b->#push_line("static inline bool _batt_pred_#{nt.slice_key}(#{anon_lead(w.uses_arena)}, #{cir.fmt_decl(base->cname, "self")}) {")
+    b->#push_text(w.body)
+    b->#push_line("""
+        }
+        #endif
+        """)
+    b->#push_byte('\n')
+    emit_refined_checked(#b, nt.slice_key, nt.cname)
+}
+
+fn Emitter.emit_struct_ctor(#b: mut sb.StrBuf*, nt: checker.NamedType) {
+    let params_str: text = struct_ctor_params(self->prog.types, nt)
+    let inits: mut sb.StrBuf* = sb.with_cap(128)
+    let checks: mut sb.StrBuf* = sb.with_cap(128)
+    for i, f in nt.fields {
+        if i > 0 { inits->#push_text(", ") }
+        inits->#push_text(".#{c_name(f.name)} = #{c_name(f.name)}")
+        if let checker.IrCheck.Refined(tid) = f.check {
+            let rkey: text = self->prog.types.at(tid)->slice_key
+            checks->#push_line("    _BATT_CONTRACT_AT(_batt_pred_#{rkey}(arena, #{c_name(f.name)}), \"refinement failed: #{rkey}\", _batt_file, _batt_line);")
+        }
+    }
+    b->#push_line("""
+        #ifdef BATT_NO_CONTRACTS
+        static inline #{nt.cname} _batt_ctor_#{nt.slice_key}(batt_arena *, #{params_str}, const char *, int) {
+            return (#{nt.cname}){ #{inits->to_text()} };
+        }
+        #else
+        static inline #{nt.cname} _batt_ctor_#{nt.slice_key}(batt_arena *arena, #{params_str}, const char *_batt_file, int _batt_line) {
+        """)
+    b->#push_text(checks->to_text())
+    b->#push_line("""
+            return (#{nt.cname}){ #{inits->to_text()} };
+        }
+        #endif
+        """)
+    b->#push_byte('\n')
+}

@@ -12,3 +12,10 @@ struct Known {
 fn all(root: text) -> cases.Case[]
 fn known() -> Known[]
 fn known_failure(name: text) -> Known or none
+// The programs that a short run always builds, written as the names of Known. A bug that
+// is fixed leaves its smallest program here.
+fn always_built() -> text[]
+fn is_covered(names: text, name: text) -> bool
+// Which of the cases a short run has: every one that is rejected, because that is quick,
+// the ones above, and one in many of the other programs.
+fn in_short_run(all: cases.Case[]) -> bool[]

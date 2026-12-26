@@ -1,1257 +1,838 @@
-use batt_lang.ast
+use cir
 use batt_lang.checker
+use util.stack(T = Branch) as branch_list
+use util.chunk_chain(T = cir.Stmt) as cstmt_list
 use util.diag
-use util.strbuf as sb
 
-fn Emitter.emit_refinement_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, t: checker.Type, expr_code: text, indent: text) {
-    if !is_refined_type(self->prog.types, t) {
-        return
-    }
-    let rkey: text = self->prog.types[t.type_id].slice_key
-    b->#push_line("#ifndef BATT_NO_CONTRACTS")
-    push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-    b->#push_line("#{indent}_BATT_CONTRACT(_batt_pred_#{rkey}(arena, #{expr_code}), \"refinement failed: #{rkey}\");")
-    b->#push_line("#endif")
+// What stops the program when the value does not meet the check
+fn Emitter.check_stmt(check: checker.IrCheck, x: cir.Expr, is_caller: bool) -> cir.Stmt or none {
+    let checker.IrCheck.Refined(tid) = check else { return none }
+    let rkey: text = self->prog.types.at(tid)->slice_key
+    let pred: cir.Expr = cir.call("_batt_pred_#{rkey}", new [self->arena_x(), x])
+    return self->stmt(cir.StmtNode.Contract(cir.Contract { cond: pred, message: "refinement failed: #{rkey}", is_caller: is_caller }))
 }
 
-// An 'arena fn' works in an arena of its own, from here to emit_arena_leave.
-fn Emitter.emit_arena_enter(#b: mut sb.StrBuf*, indent: text) {
-    if self->in_arena_fn {
-        b->#push_line("#{indent}batt_arena_mark _batt_am = batt_arena_enter(arena);")
-    }
+// Checks a value. Without the contracts the check is not there, so the value must be one
+// that runs nothing of the program.
+fn Emitter.push_check(#out: mut cstmt_list.ChunkChain*, check: checker.IrCheck, x: cir.Expr) {
+    let s = self->check_stmt(check, x, false) else { return }
+    out->#push(self->stmt(cir.StmtNode.Guarded(cir.Block { stmts: new [s] })))
 }
 
-fn Emitter.emit_arena_leave(#b: mut sb.StrBuf*, indent: text) {
-    if self->in_arena_fn {
-        b->#push_line("#{indent}batt_arena_leave(arena, _batt_am);")
-    }
+fn Emitter.keeps_returned() -> bool {
+    if let checker.IrStep.KeepResult = self->frame.paths->value.first() or checker.IrStep.LeaveArena { return true }
+    return false
 }
 
-// The code of a value to return. An 'arena fn' first copies what the value holds in
-// its own arena to the arena of the caller.
-fn Emitter.#returned(t: checker.Type, code: text) -> text {
-    if self->in_arena_fn {
-        return self->#emit_keep(t, code)
-    }
-    return code
+// A value to return. An 'arena fn' first copies what the value holds in its own arena to
+// the arena of the caller.
+fn Emitter.#kept(t: checker.Type, x: cir.Expr) -> cir.Expr {
+    if self->keeps_returned() { return self->#emit_keep(t, x) }
+    return x
 }
 
-fn Emitter.#emit_block_stmts(#b: mut sb.StrBuf*, stmts: ast.Stmt[], indent: text) {
-    self->#push_scope()
-    for st in stmts {
-        self->#emit_stmt(#b, st, indent)
-    }
-    self->#pop_scope()
+// The end of the body, where a function that returns nothing can come without a 'return'
+fn Emitter.#emit_body_end(#out: mut cstmt_list.ChunkChain*, pos: diag.Pos) {
+    if self->frame.sig.has_return || body_leaves_block(self->body, self->body.root) { return }
+    self->fun.pos = pos
+    self->#emit_steps(#out, self->frame.paths->end, false)
 }
 
-fn stmts_end_with_return_or_continue(stmts: ast.Stmt[]) -> bool {
-    let last = stmts.last() else {
-        return false
-    }
-    match last {
-        ast.Stmt.Return(_) | ast.Stmt.Continue(_) => { return true }
+fn Emitter.#emit_stmts(#out: mut cstmt_list.ChunkChain*, block: checker.BlockId) {
+    for id in self->body.block(block) { self->#emit_stmt(#out, id) }
+}
+
+fn Emitter.#emit_block(block: checker.BlockId) -> cir.Block {
+    let out: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    self->#emit_stmts(#out, block)
+    return cir.Block { stmts: out->to_slice() }
+}
+
+// The body of a loop, for whose number the statements in it are made
+fn Emitter.#emit_loop_body(id: cir.LoopId, block: checker.BlockId) -> cir.Block {
+    let outer: cir.LoopId = self->fun.loop
+    self->fun.loop = id
+    let body: cir.Block = self->#emit_block(block)
+    self->fun.loop = outer
+    return body
+}
+
+fn Emitter.#new_loop() -> cir.LoopId {
+    let id: cir.LoopId = cir.LoopId { index: self->fun.loop_cnt }
+    self->fun.loop_cnt = id.index + 1
+    return id
+}
+
+// An expression of the body that is being made
+fn Emitter.#emit_value(id: checker.ExprId) -> EmittedExpr {
+    return self->#emit_ir(self->body.exprs, id)
+}
+
+// Whether the last statement of the block is a 'return', a 'break' or a 'continue'
+fn body_leaves_block(body: checker.IrBody, block: checker.BlockId) -> bool {
+    let last = body.block(block).last() else { return false }
+    match body.stmt(last)->node {
+        checker.IrStmtNode.Return(_) | checker.IrStmtNode.Break | checker.IrStmtNode.Continue => { return true }
         _ => { return false }
     }
 }
 
-fn strip_outer_parens(s: text) -> text
-    ensures result.len() <= s.len()
-{
-    if s.len() >= 2 && s.byte(0) == '(' && s.byte(s.len() - 1) == ')' {
-        return s[1:s.len() - 1]
-    }
-    return s
+// A new variable for a variable of the body
+fn Emitter.#new_local(id: checker.LocalId) -> cir.VarId {
+    let l: checker.IrLocal = *self->body.local(id)
+    let v: cir.VarId = self->#new_cvar(c_name(l.name), c_resolved_type(self->prog.types, l.typ))
+    self->fun.locals[id.index] = v
+    return v
 }
 
-fn Emitter.#emit_if_stmt(#b: mut sb.StrBuf*, s: ast.IfStmt, indent: text, is_else_if: bool) {
-    self->cur_pos = s.pos
-    if is_else_if {
-        self->cur_indent = "#{indent}    "
-        let cond: EmittedExpr = self->#emit_expr(s.cond)
-        if self->pre_stmts->len() > 0 {
-            b->#push_line("{")
-            let inner: text = "#{indent}    "
-            self->#flush_pre_stmts(#b)
-            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-            b->#push_line("#{inner}if (#{strip_outer_parens(cond.code)}) {")
-            self->#emit_block_stmts(#b, s.then_block->stmts, "#{inner}    ")
-            match s.else_branch {
-                ast.ElseBranch.None => {
-                    b->#push_line("#{inner}}")
-                }
-                ast.ElseBranch.ElseIf(ei) => {
-                    self->mark_pos(#b, ei->pos)
-                    b->#push_text("#{inner}} else ")
-                    self->#emit_if_stmt(#b, *ei, inner, true)
-                }
-                ast.ElseBranch.ElseIfLet(eil) => {
-                    b->#push_line("#{inner}} else {")
-                    self->#emit_if_let_stmt(#b, *eil, "#{inner}    ")
-                    b->#push_line("#{inner}}")
-                }
-                ast.ElseBranch.ElseBlock(eb) => {
-                    b->#push_line("#{inner}} else {")
-                    self->#emit_block_stmts(#b, eb->stmts, "#{inner}    ")
-                    b->#push_line("#{inner}}")
+// The value that a 'match', 'if let' or 'let ... else' looks at. One in memory is looked
+// at there, through a pointer.
+struct Matched {
+    typ: checker.NamedType, // the enum
+    x: cir.Expr, // the variable in C that has it
+    is_ptr: bool,
+}
+
+fn Emitter.#emit_matched(#out: mut cstmt_list.ChunkChain*, id: checker.ExprId) -> Matched
+    requires self->body.exprs.has(id)
+{
+    let enum_id: checker.TypeId = underlying_tid(self->prog.types, self->body.exprs.at(id)->typ.id())
+    let typ: checker.NamedType = *self->prog.types.at(enum_id)
+    if !is_ir_place(self->body.exprs, id) {
+        let val: cir.Expr = self->#emit_value(id).x
+        return Matched { typ: typ, x: self->#emit_matched_var(#out, typ.cname, val), is_ptr: false }
+    }
+    let pl: EmittedPlace = self->#emit_ir_place(self->body.exprs, id)
+    let ctype: text = c_resolved_type(self->prog.types, checker.ptr_type(enum_id, pl.is_mut))
+    return Matched { typ: typ, x: self->#emit_matched_var(#out, ctype, pl.ptr), is_ptr: true }
+}
+
+fn Emitter.#emit_matched_var(#out: mut cstmt_list.ChunkChain*, ctype: text, x: cir.Expr) -> cir.Expr {
+    self->#flush_pre(#out)
+    let v: cir.VarId = self->#new_cvar("_batt_m_#{self->#next_seq()}", ctype)
+    out->#push(self->decl(v, x))
+    return cir.fixed_var(v)
+}
+
+// The whole value
+fn Matched.value() -> cir.Expr {
+    if self->is_ptr { return cir.prefix(cir.PrefixOp.Deref, self->x) }
+    return self->x
+}
+
+// What tells which enumerator the value is
+fn Matched.tag() -> cir.Expr {
+    if self->typ.kind == checker.TypeKind.IntEnum { return self->value() }
+    return cir.member(self->x, self->is_ptr, "tag")
+}
+
+// The name of an enumerator in C, as tag() gives it
+fn Matched.item(i: i64) -> text {
+    if self->typ.kind == checker.TypeKind.IntEnum { return "#{self->typ.cname}_#{self->typ.enum_values[i].name}" }
+    return "#{self->typ.cname}_tag_#{self->typ.variants[i].name}"
+}
+
+fn Matched.payload(i: i64) -> cir.Expr {
+    return cir.member(cir.member(self->x, self->is_ptr, "data"), false, c_name(self->typ.variants[i].name))
+}
+
+fn Matched.is(i: i64) -> cir.Expr { return cir.infix("==", self->tag(), cir.named(self->item(i))) }
+
+fn Matched.is_not(i: i64) -> cir.Expr { return cir.infix("!=", self->tag(), cir.named(self->item(i))) }
+
+fn Matched.is_one_of(items: checker.IrItem[]) -> cir.Expr
+    requires items.len() > 0
+{
+    let mut cond: cir.Expr = self->is(items[0].item)
+    for it in items[1:] { cond = cir.infix("||", cond, self->is(it.item)) }
+    return cond
+}
+
+// The variable that the payload of the value becomes, if the pattern names one
+fn Emitter.#emit_payload(#out: mut cstmt_list.ChunkChain*, m: Matched, it: checker.IrItem) {
+    if it.local.is_none() { return }
+    let mut x: cir.Expr = m.payload(it.item)
+    if it.by_ptr { x = cir.addr(x) }
+    out->#push(self->decl(self->#new_local(it.local), x))
+}
+
+// What an arm does with a value that it takes
+fn Emitter.#emit_arm(m: Matched, arm: checker.IrArm) -> cir.Block {
+    let out: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    if arm.items.len() == 1 { self->#emit_payload(#out, m, arm.items[0]) }
+    self->#emit_stmts(#out, arm.body)
+    return cir.Block { stmts: out->to_slice() }
+}
+
+fn Emitter.if_stmt(cond: cir.Expr, then: cir.Block) -> cir.Stmt {
+    return self->stmt(cir.StmtNode.If(cir.If { cond: cond, then: then, other: cir.Else.None }))
+}
+
+// The variable in C that has a value or 'none'
+fn Emitter.#emit_opt_var(#out: mut cstmt_list.ChunkChain*, val: EmittedExpr) -> cir.Expr {
+    return self->#emit_matched_var(#out, self->#register_opt_helper(val.typ), val.x)
+}
+
+// One 'if' or 'if let' of those that 'else if' puts after each other
+struct Branch {
+    pos: diag.Pos,
+    before: mut cstmt_list.ChunkChain*, // what comes before the 'if' in C
+    cond: cir.Expr,
+    then: cir.Block,
+    is_let: bool, // is in a block with what comes before it
+}
+
+fn Emitter.#emit_if_branch(s: checker.IrIf) -> Branch {
+    let pos: diag.Pos = self->fun.pos
+    let before: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    let cond: cir.Expr = self->#emit_value(s.cond).x
+    self->#flush_pre(#before)
+    return Branch { pos: pos, before: before, cond: cond, then: self->#emit_block(s.then), is_let: false }
+}
+
+fn Emitter.#emit_if_let_branch(s: checker.IrIfLet) -> Branch {
+    let pos: diag.Pos = self->fun.pos
+    let before: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    let then: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    match s.pattern {
+        checker.IrPattern.Some(some) => {
+            let val: EmittedExpr = self->#emit_value(s.x)
+            let m: cir.Expr = self->#emit_opt_var(#before, val)
+            if !some.local.is_none() { then->#push(self->decl(self->#new_local(some.local), cir.member(m, false, "value"))) }
+            self->#emit_stmts(#then, s.then)
+            return Branch { pos: pos, before: before, cond: cir.member(m, false, "ok"), then: cir.Block { stmts: then->to_slice() }, is_let: true }
+        }
+        checker.IrPattern.Item(it) => {
+            let m: Matched = self->#emit_matched(#before, s.x)
+            self->#emit_payload(#then, m, it)
+            self->#emit_stmts(#then, s.then)
+            return Branch { pos: pos, before: before, cond: m.is(it.item), then: cir.Block { stmts: then->to_slice() }, is_let: true }
+        }
+    }
+}
+
+// An 'if' or 'if let' with all that its 'else' has. 'else if' goes deep in C, so it is made
+// in a loop.
+fn Emitter.#emit_ifs(#out: mut cstmt_list.ChunkChain*, first: checker.StmtId) {
+    let branches: mut branch_list.Stack* = new branch_list.make()
+    let mut other: cir.Else = cir.Else.None
+    let mut next: checker.IrElse = checker.IrElse.If(first)
+    while true {
+        match next {
+            checker.IrElse.None => { break }
+            checker.IrElse.Block(block) => {
+                other = cir.Else.Block(self->#emit_block(block))
+                break
+            }
+            checker.IrElse.If(id) => {
+                let st: checker.IrStmt = *self->body.stmt(id)
+                self->fun.pos = st.pos
+                next = checker.IrElse.None
+                if let checker.IrStmtNode.If(s) = st.node {
+                    branches->#push(#self->#emit_if_branch(s))
+                    next = s.other
+                } else if let checker.IrStmtNode.IfLet(s) = st.node {
+                    branches->#push(#self->#emit_if_let_branch(s))
+                    next = s.other
                 }
             }
-            b->#push_line("#{indent}}")
+        }
+    }
+    let mut made: cir.Stmt[] = new []
+    while true {
+        let b = branches->#pop() else { break }
+        self->fun.pos = b.pos
+        let own: cir.Stmt = self->stmt(cir.StmtNode.If(cir.If { cond: b.cond, then: b.then, other: other }))
+        if !b.is_let && b.before->len() == 0 {
+            other = cir.Else.If(new own)
+            made = new [own]
+            continue
+        }
+        let mut all: cir.Block = cir.Block { stmts: with_last(b.before, own) }
+        if b.is_let { all = cir.Block { stmts: new [self->stmt(cir.StmtNode.Block(all))] } }
+        other = cir.Else.Block(all)
+        made = all.stmts
+    }
+    for st in made { out->#push(st) }
+}
+
+fn with_last(list: cstmt_list.ChunkChain*, last: cir.Stmt) -> cir.Stmt[] {
+    let all: mut cir.Stmt[] = new [; list->len() + 1]
+    for s in list->to_slice() { all.#push(s) }
+    all.#push(last)
+    return all
+}
+
+// Whether a block has a 'break' for the loop that the block is in
+fn has_loop_break(body: checker.IrBody, block: checker.BlockId) -> bool {
+    for id in body.block(block) {
+        if stmt_has_loop_break(body, id) { return true }
+    }
+    return false
+}
+
+fn any_loop_break(body: checker.IrBody, arms: checker.IrArm[]) -> bool {
+    for arm in arms {
+        if has_loop_break(body, arm.body) { return true }
+    }
+    return false
+}
+
+fn else_has_loop_break(body: checker.IrBody, other: checker.IrElse) -> bool {
+    match other {
+        checker.IrElse.None => { return false }
+        checker.IrElse.If(id) => { return stmt_has_loop_break(body, id) }
+        checker.IrElse.Block(block) => { return has_loop_break(body, block) }
+    }
+}
+
+fn stmt_has_loop_break(body: checker.IrBody, id: checker.StmtId) -> bool {
+    match body.stmt(id)->node {
+        checker.IrStmtNode.Break => { return true }
+        checker.IrStmtNode.If(s) => { return has_loop_break(body, s.then) || else_has_loop_break(body, s.other) }
+        checker.IrStmtNode.IfLet(s) => { return has_loop_break(body, s.then) || else_has_loop_break(body, s.other) }
+        checker.IrStmtNode.LetElse(s) => { return any_loop_break(body, s.arms) }
+        checker.IrStmtNode.Match(s) => { return any_loop_break(body, s.arms) }
+        // A loop keeps a 'break' in its body to itself, and the others have no block.
+        checker.IrStmtNode.While(_) | checker.IrStmtNode.Range(_) | checker.IrStmtNode.Each(_) | checker.IrStmtNode.Let(_) | checker.IrStmtNode.Assign(_) | checker.IrStmtNode.Call(_) | checker.IrStmtNode.Assert(_) | checker.IrStmtNode.Return(_) | checker.IrStmtNode.Continue => { return false }
+    }
+}
+
+fn Emitter.push_return(#out: mut cstmt_list.ChunkChain*, x: cir.Expr) { out->#push(self->stmt(cir.StmtNode.Return(cir.Return.Value(x)))) }
+
+// Returns a value of the type that the function returns, or of that type 'or none'.
+fn Emitter.#emit_return_val(#out: mut cstmt_list.ChunkChain*, x: cir.Expr) {
+    let steps: checker.IrStep[] = self->frame.paths->value
+    let ret_t: checker.Type = self->frame.sig.return_type
+    let mut opt_ct: text = ""
+    if self->frame.sig.can_be_none { opt_ct = self->#register_opt_helper(ret_t) }
+    let mut val: cir.Expr = x
+    let mut inner: mut cstmt_list.ChunkChain* = out
+    if !steps.is_empty() {
+        inner = new cstmt_list.make()
+        let v: cir.VarId = self->#new_cvar("_batt_result", c_resolved_type(self->prog.types, ret_t))
+        inner->#push(self->decl(v, self->#kept(ret_t, x)))
+        self->fun.returned = v
+        self->#emit_steps(#inner, steps, false)
+        val = cir.fixed_var(v)
+    }
+    if !opt_ct.is_empty() { val = c_opt_some(opt_ct, val) }
+    self->push_return(#inner, val)
+    if !steps.is_empty() { out->#push(self->stmt(cir.StmtNode.Block(cir.Block { stmts: inner->to_slice() }))) }
+}
+
+// Returns a value or 'none' that comes from a call.
+fn Emitter.#emit_return_opt(#out: mut cstmt_list.ChunkChain*, r: EmittedExpr) {
+    let ret_t: checker.Type = self->frame.sig.return_type
+    let steps: checker.IrStep[] = self->frame.paths->value
+    let opt_ct: text = self->#register_opt_helper(ret_t)
+    let own_ct: text = self->#register_opt_helper(r.typ)
+    if own_ct.eq(opt_ct) && steps.is_empty() {
+        self->push_return(#out, r.x)
+        return
+    }
+    let inner: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    let v: cir.VarId = self->#new_cvar("_batt_opt", own_ct)
+    inner->#push(self->decl(v, r.x))
+    let opt: cir.Expr = cir.fixed_var(v)
+    let has_value: cir.Expr = cir.member(opt, false, "ok")
+    let value: cir.Expr = cir.member(opt, false, "value")
+    if self->keeps_returned() && !self->is_keep_plain(r.typ) {
+        inner->#push(self->if_stmt(has_value, cir.Block { stmts: new [self->stmt(cir.StmtNode.Assign(cir.Assign { place: value, value: self->#kept(r.typ, value) }))] }))
+    }
+    // The checks are only for a value. To leave is for both, so it comes after them.
+    let checks: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    let leave: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    let returned: cir.VarId = self->#new_cvar("_batt_result", c_resolved_type(self->prog.types, ret_t))
+    self->fun.returned = returned
+    for s in steps {
+        if let checker.IrStep.LeaveArena = s { self->#emit_step(#leave, s, false) } else { self->#emit_step(#checks, s, false) }
+    }
+    if checks->len() > 0 {
+        let looked_at: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+        if cir.uses_var(checks->to_slice(), returned) { looked_at->#push(self->decl(returned, self->#adapt_slice_ro(value, r.typ, ret_t))) }
+        move_stmts(checks, #looked_at)
+        inner->#push(self->stmt(cir.StmtNode.Guarded(cir.Block { stmts: new [self->if_stmt(has_value, cir.Block { stmts: looked_at->to_slice() })] })))
+    }
+    move_stmts(leave, #inner)
+    if own_ct.eq(opt_ct) {
+        self->push_return(#inner, opt)
+    } else {
+        self->push_return(#inner, cir.choice(has_value, c_opt_some(opt_ct, self->#adapt_slice_ro(value, r.typ, ret_t)), c_opt_none(opt_ct)))
+    }
+    out->#push(self->stmt(cir.StmtNode.Block(cir.Block { stmts: inner->to_slice() })))
+}
+
+fn Emitter.#emit_return_none(#out: mut cstmt_list.ChunkChain*) {
+    let opt_ct: text = self->#register_opt_helper(self->frame.sig.return_type)
+    self->#emit_steps(#out, self->frame.paths->no_value, false)
+    self->push_return(#out, c_opt_none(opt_ct))
+}
+
+// Returns the enumerator 'pair.to' of the enum 'ret', with the payload that the value has.
+fn Emitter.#emit_return_item(#out: mut cstmt_list.ChunkChain*, m: Matched, ret: checker.NamedType, pair: checker.IrItemPair) {
+    let has_payload: bool = ret.kind != checker.TypeKind.IntEnum && ret.variants[pair.to].has_payload
+    if !has_payload {
+        self->#emit_return_val(#out, c_enum_value(ret, pair.to))
+        return
+    }
+    let to: checker.VariantInfo = ret.variants[pair.to]
+    let x: cir.Expr = m.payload(pair.from)
+    self->push_check(#out, pair.check, x)
+    self->#emit_return_val(#out, c_variant(ret.cname, to.name, self->#adapt_slice_ro(x, m.typ.variants[pair.from].payload, to.payload)))
+}
+
+fn Emitter.#emit_let_else(#out: mut cstmt_list.ChunkChain*, s: checker.IrLetElse, it: checker.IrItem) {
+    let pos: diag.Pos = self->fun.pos
+    let m: Matched = self->#emit_matched(#out, s.x)
+    let rest: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    match s.rest {
+        checker.IrRest.Covered | checker.IrRest.ReturnNone => {
+            // What the other arms do not take is for the last one.
+            let last: i64 = s.arms.len() - 1
+            self->#emit_taken(#rest, m, s.arms[:last])
+            for st in self->#emit_arm(m, s.arms[last]).stmts { rest->#push(st) }
+        }
+        checker.IrRest.ReturnSame => {
+            self->#emit_taken(#rest, m, s.arms)
+            self->fun.pos = pos
+            self->#emit_return_val(#rest, m.value())
+        }
+        checker.IrRest.ReturnAs(r) => {
+            self->#emit_taken(#rest, m, s.arms)
+            self->fun.pos = pos
+            let ret: checker.NamedType = *self->prog.types.at(r.typ)
+            for i, pair in r.items {
+                if i == r.items.len() - 1 {
+                    self->#emit_return_item(#rest, m, ret, pair)
+                } else {
+                    let one: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+                    self->#emit_return_item(#one, m, ret, pair)
+                    rest->#push(self->if_stmt(m.is(pair.from), cir.Block { stmts: one->to_slice() }))
+                }
+            }
+        }
+    }
+    self->fun.pos = pos
+    out->#push(self->if_stmt(m.is_not(it.item), cir.Block { stmts: rest->to_slice() }))
+    self->#emit_payload(#out, m, it)
+}
+
+// The arms, each after an 'if' of its own. No arm lets the ones after it run.
+fn Emitter.#emit_taken(#out: mut cstmt_list.ChunkChain*, m: Matched, arms: checker.IrArm[]) {
+    for arm in arms { out->#push(self->if_stmt(m.is_one_of(arm.items), self->#emit_arm(m, arm))) }
+}
+
+fn Emitter.#emit_opt_let_else(#out: mut cstmt_list.ChunkChain*, s: checker.IrLetElse, some: checker.IrSome) {
+    let pos: diag.Pos = self->fun.pos
+    let val: EmittedExpr = self->#emit_value(s.x)
+    let m: cir.Expr = self->#emit_opt_var(#out, val)
+    let rest: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    if s.arms.is_empty() {
+        self->#emit_return_none(#rest)
+    } else {
+        self->#emit_stmts(#rest, s.arms[0].body)
+    }
+    self->fun.pos = pos
+    out->#push(self->if_stmt(cir.prefix(cir.PrefixOp.Not, cir.member(m, false, "ok")), cir.Block { stmts: rest->to_slice() }))
+    let x: cir.Expr = self->#adapt_slice_ro(cir.member(m, false, "value"), val.typ, some.typ)
+    if some.local.is_none() {
+        self->push_check(#out, some.check, x)
+        return
+    }
+    let v: cir.VarId = self->#new_local(some.local)
+    out->#push(self->decl(v, x))
+    self->push_check(#out, some.check, cir.fixed_var(v))
+}
+
+// Whether the expression only reads variables, and what they point to: nothing is lost when
+// it is not written.
+fn is_plain_read(exprs: checker.IrExprs, id: checker.ExprId) -> bool
+    requires exprs.has(id)
+{
+    let mut cur: checker.ExprId = id
+    while true {
+        match exprs.at(cur)->node {
+            checker.IrNode.Param(_) | checker.IrNode.Local(_) | checker.IrNode.Receiver => { return true }
+            checker.IrNode.Field(f) => { cur = f.x }
+            checker.IrNode.Paren(x) => { cur = x }
+            checker.IrNode.Deref(x) => { cur = x }
+            _ => { return false }
+        }
+    }
+    return false
+}
+
+// The arms of a 'match' that a 'break' leaves, which in a 'switch' would only leave that.
+// An arm can change the value that is matched, so once one has run no other is tried.
+fn Emitter.#emit_arms_in_turn(#out: mut cstmt_list.ChunkChain*, m: Matched, arms: checker.IrArm[]) {
+    let blocks: mut cir.Block[] = new [; arms.len()]
+    for arm in arms { blocks.#push(self->#emit_arm(m, arm)) }
+    // Nothing after an arm that leaves is reached once it has run, so the first ones that
+    // do need no 'else'.
+    let mut alone: i64 = 0
+    while alone < arms.len() && !arms[alone].items.is_empty() && body_leaves_block(self->body, arms[alone].body) {
+        out->#push(self->if_stmt(m.is_one_of(arms[alone].items), blocks[alone]))
+        alone = alone + 1
+    }
+    // The others are one 'if', made from the last arm up.
+    let mut rest: cir.Stmt[] = new []
+    let mut other: cir.Else = cir.Else.None
+    let mut i: i64 = arms.len()
+    while i > alone {
+        i = i - 1
+        if arms[i].items.is_empty() {
+            rest = new [self->stmt(cir.StmtNode.Block(blocks[i]))]
+            other = cir.Else.Block(blocks[i])
+            continue
+        }
+        let one: cir.Stmt = self->stmt(cir.StmtNode.If(cir.If { cond: m.is_one_of(arms[i].items), then: blocks[i], other: other }))
+        rest = new [one]
+        other = cir.Else.If(new one)
+    }
+    for s in rest { out->#push(s) }
+}
+
+fn Emitter.#emit_looked_at(id: checker.ExprId) -> cir.Expr {
+    if is_ir_place(self->body.exprs, id) { return self->#emit_ir_place(self->body.exprs, id).ptr }
+    return self->#emit_value(id).x
+}
+
+fn Emitter.#emit_match(#out: mut cstmt_list.ChunkChain*, s: checker.IrMatch) {
+    let pos: diag.Pos = self->fun.pos
+    let inner: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    if s.arms[0].items.is_empty() {
+        // Only '_': nothing looks at the value.
+        if !is_plain_read(self->body.exprs, s.x) {
+            let x: cir.Expr = self->#emit_looked_at(s.x)
+            self->#flush_pre(#inner)
+            inner->#push(self->stmt(cir.StmtNode.Run(x)))
+        }
+        self->#emit_stmts(#inner, s.arms[0].body)
+    } else {
+        let m: Matched = self->#emit_matched(#inner, s.x)
+        if s.arms.len() == 2 && s.arms[0].items.len() == 1 && s.arms[1].items.is_empty() {
+            let then: cir.Block = self->#emit_arm(m, s.arms[0])
+            let mut other: cir.Else = cir.Else.None
+            if !self->body.block(s.arms[1].body).is_empty() { other = cir.Else.Block(self->#emit_arm(m, s.arms[1])) }
+            self->fun.pos = pos
+            inner->#push(self->stmt(cir.StmtNode.If(cir.If { cond: m.is(s.arms[0].items[0].item), then: then, other: other })))
+        } else if any_loop_break(self->body, s.arms) {
+            self->#emit_arms_in_turn(#inner, m, s.arms)
+        } else {
+            inner->#push(self->#emit_switch(m, s.arms))
+        }
+    }
+    self->fun.pos = pos
+    out->#push(self->stmt(cir.StmtNode.Block(cir.Block { stmts: inner->to_slice() })))
+}
+
+fn Emitter.#emit_switch(m: Matched, arms: checker.IrArm[]) -> cir.Stmt {
+    let pos: diag.Pos = self->fun.pos
+    let cases: mut cir.Case[] = new [; arms.len()]
+    for arm in arms {
+        let items: mut text[] = new [; arm.items.len()]
+        for it in arm.items { items.#push(m.item(it.item)) }
+        let body: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+        for st in self->#emit_arm(m, arm).stmts { body->#push(st) }
+        self->fun.pos = pos
+        if !body_leaves_block(self->body, arm.body) { body->#push(cir.Stmt { pos: no_pos(), node: cir.StmtNode.EndCase }) }
+        cases.#push(cir.Case { items: items, body: cir.Block { stmts: body->to_slice() } })
+    }
+    return self->stmt(cir.StmtNode.Switch(cir.Switch { x: m.tag(), cases: cases }))
+}
+
+fn Emitter.#emit_let(#out: mut cstmt_list.ChunkChain*, s: checker.IrLet) {
+    let x: cir.Expr = self->#emit_ir_as(self->body.exprs, s.value, s.typ)
+    self->#flush_pre(#out)
+    if !s.local.is_none() {
+        let v: cir.VarId = self->#new_local(s.local)
+        out->#push(self->decl(v, x))
+        self->push_check(#out, s.check, cir.fixed_var(v))
+        return
+    }
+    if s.check.is_none() {
+        out->#push(self->stmt(cir.StmtNode.Run(x)))
+        return
+    }
+    let inner: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    let v: cir.VarId = self->#new_cvar("_batt_discard", c_resolved_type(self->prog.types, s.typ))
+    inner->#push(self->decl(v, x))
+    self->push_check(#inner, s.check, cir.fixed_var(v))
+    out->#push(self->stmt(cir.StmtNode.Block(cir.Block { stmts: inner->to_slice() })))
+}
+
+// A place that is assigned to: what C goes through to get there, if anything is run or
+// read for it, and the fields from there on
+struct AssignPlace {
+    base: Operand,
+    through: PlaceStep,
+    fields: text[], // from the outermost one
+}
+
+enum PlaceStep {
+    None = 0, // the base is the place
+    Deref = 1, // the base points to it
+    Arrow = 2, // the base points to what has the first field
+}
+
+fn AssignPlace.at(base: cir.Expr) -> cir.Expr {
+    let mut x: cir.Expr = base
+    if self->through == PlaceStep.Deref { x = cir.prefix(cir.PrefixOp.Deref, base) }
+    for i, f in self->fields { x = cir.member(x, self->through == PlaceStep.Arrow && i == 0, f) }
+    return x
+}
+
+// How many fields a place goes through at its end
+fn count_fields(exprs: checker.IrExprs, id: checker.ExprId) -> i64
+    requires exprs.has(id)
+{
+    let mut n: i64 = 0
+    let mut cur: checker.ExprId = id
+    while true {
+        match exprs.at(cur)->node {
+            checker.IrNode.Paren(x) => { cur = x }
+            checker.IrNode.Field(f) => {
+                n = n + 1
+                if f.arrow { return n }
+                cur = f.x
+            }
+            _ => { return n }
+        }
+    }
+    return n
+}
+
+fn Emitter.#emit_assign_place(id: checker.ExprId) -> AssignPlace
+    requires self->body.exprs.has(id)
+{
+    let exprs: checker.IrExprs = self->body.exprs
+    let from_end: mut text[] = new [; count_fields(exprs, id)]
+    let mut cur: checker.ExprId = id
+    while true {
+        match exprs.at(cur)->node {
+            checker.IrNode.Paren(x) => { cur = x }
+            checker.IrNode.Field(f) => {
+                from_end.#push(c_name(self->base_type(*exprs.at(f.x)).fields[f.field].name))
+                cur = f.x
+                if f.arrow { return AssignPlace { base: self->#emit_ir(exprs, cur).operand(), through: PlaceStep.Arrow, fields: reversed(from_end) } }
+            }
+            checker.IrNode.Index(_) => {
+                let mut through: PlaceStep = PlaceStep.Deref
+                if from_end.len() > 0 { through = PlaceStep.Arrow }
+                return AssignPlace { base: self->#emit_ir_place(exprs, cur).operand(), through: through, fields: reversed(from_end) }
+            }
+            checker.IrNode.Deref(x) => { return AssignPlace { base: self->#emit_ir(exprs, x).operand(), through: PlaceStep.Deref, fields: reversed(from_end) } }
+            _ => { break }
+        }
+    }
+    // A variable: where it is does not change.
+    let v: EmittedExpr = self->#emit_ir(exprs, cur)
+    let base: Operand = Operand { x: cir.Expr { node: v.x.node, timing: cir.Timing.Fixed }, typ: v.typ }
+    return AssignPlace { base: base, through: PlaceStep.None, fields: reversed(from_end) }
+}
+
+fn reversed(names: text[]) -> text[] {
+    let out: mut text[] = new [; names.len()]
+    let mut i: i64 = names.len()
+    while i > 0 {
+        i = i - 1
+        out.#push(names[i])
+    }
+    return out
+}
+
+fn Emitter.#emit_assign(#out: mut cstmt_list.ChunkChain*, s: checker.IrAssign) {
+    let exprs: checker.IrExprs = self->body.exprs
+    let t: checker.Type = exprs.at(s.place)->typ
+    if let checker.IrNode.Index(i) = exprs.at(s.place)->node {
+        let x: EmittedExpr = self->#emit_ir(exprs, i.x)
+        let ops: mut Operands* = operands(3, true)
+        ops->#add(x.operand())
+        self->#emit_operand(#ops, exprs, i.index)
+        self->#emit_operand_as(#ops, exprs, s.value, t, checker.IrCheck.None)
+        self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_SET", x.typ.id())
+        let name: text = "_batt_mut_slice_set_#{self->slice_key(x.typ)}"
+        self->#flush_pre(#out)
+        if s.check.is_none() {
+            out->#push(self->stmt(cir.StmtNode.Run(cir.checked_call(name, ops->exprs()))))
             return
         }
-        b->#push_line("if (#{strip_outer_parens(cond.code)}) {")
-    } else {
-        self->cur_indent = indent
-        let cond: EmittedExpr = self->#emit_expr(s.cond)
-        self->#flush_pre_stmts(#b)
-        push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-        b->#push_text(indent)
-        b->#push_line("if (#{strip_outer_parens(cond.code)}) {")
-    }
-    self->#emit_block_stmts(#b, s.then_block->stmts, "#{indent}    ")
-    match s.else_branch {
-        ast.ElseBranch.None => {
-            b->#push_line("#{indent}}")
-        }
-        ast.ElseBranch.ElseIf(ei) => {
-            self->mark_pos(#b, ei->pos)
-            b->#push_text("#{indent}} else ")
-            self->#emit_if_stmt(#b, *ei, indent, true)
-        }
-        ast.ElseBranch.ElseIfLet(eil) => {
-            b->#push_line("#{indent}} else {")
-            self->#emit_if_let_stmt(#b, *eil, "#{indent}    ")
-            b->#push_line("#{indent}}")
-        }
-        ast.ElseBranch.ElseBlock(eb) => {
-            b->#push_line("#{indent}} else {")
-            self->#emit_block_stmts(#b, eb->stmts, "#{indent}    ")
-            b->#push_line("#{indent}}")
-        }
-    }
-}
-
-fn Emitter.#emit_match_payload_bind(#b: mut sb.StrBuf*, et: checker.NamedType, pat: ast.MatchPattern, mvar: text, is_ptr_target: bool, is_mut_target: bool, ind: text) {
-    if et.kind != checker.TypeKind.TaggedEnum || pat.bind_name.is_empty() || pat.bind_name.eq("_") {
+        // The value is checked before it is put there.
+        let inner: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+        let v: cir.VarId = self->#new_cvar("_batt_v", c_resolved_type(self->prog.types, t))
+        inner->#push(self->decl(v, ops->at(2)))
+        self->push_check(#inner, s.check, cir.fixed_var(v))
+        inner->#push(self->stmt(cir.StmtNode.Run(cir.checked_call(name, new [ops->at(0), ops->at(1), cir.fixed_var(v)]))))
+        out->#push(self->stmt(cir.StmtNode.Block(cir.Block { stmts: inner->to_slice() })))
         return
     }
-    let vidx: i64 = find_variant_idx(et, pat.item_name) or 0
-    let raw_pt: checker.Type = et.variants[vidx].payload
-    let mut acc: text = "."
-    if is_ptr_target {
-        acc = "->"
-    }
-    if pat.bind_is_ptr {
-        let bt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut_target, type_id: raw_pt.type_id }
-        b->#push_text(ind)
-        push_param_decl(#b, c_resolved_type(self->prog.types, bt), c_name(pat.bind_name))
-        b->#push_line(" = &#{mvar}#{acc}data.#{c_name(pat.item_name)};")
-        self->#add_var(pat.bind_name, bt)
-    } else {
-        let mut bt: checker.Type = raw_pt
-        if is_ptr_target && !is_mut_target && (bt.is_ptr || bt.is_slice) && bt.is_mut {
-            bt = checker.Type { is_ptr: bt.is_ptr, is_slice: bt.is_slice, is_mut: false, type_id: bt.type_id }
-        }
-        b->#push_text(ind)
-        push_param_decl(#b, c_resolved_type(self->prog.types, bt), c_name(pat.bind_name))
-        b->#push_line(" = #{mvar}#{acc}data.#{c_name(pat.item_name)};")
-        self->#add_var(pat.bind_name, bt)
-    }
-}
-
-fn Emitter.#emit_if_let_stmt(#b: mut sb.StrBuf*, s: ast.IfLetStmt, indent: text) {
-    let inner: text = "#{indent}    "
-    self->cur_indent = inner
-    self->cur_pos = s.pos
-    if s.is_opt {
-        let tr: EmittedExpr = self->#emit_expr(s.value)
-        let opt_ct: text = self->#register_opt_helper(tr.typ)
-        let mvar: text = "_batt_m_#{self->match_seq}"
-        self->match_seq = self->match_seq + 1
-        push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-        b->#push_line("#{indent}{")
-        self->#flush_pre_stmts(#b)
-        self->mark_pos(#b, s.pos)
-        b->#push_text(inner)
-        push_param_decl(#b, opt_ct, mvar)
-        b->#push_line(" = #{tr.code};")
-        b->#push_line("#{inner}if (#{mvar}.ok) {")
-        let body_ind: text = "#{inner}    "
-        self->#push_scope()
-        if !s.pattern.bind_name.is_empty() && !s.pattern.bind_name.eq("_") {
-            b->#push_text(body_ind)
-            push_param_decl(#b, c_resolved_type(self->prog.types, tr.typ), c_name(s.pattern.bind_name))
-            b->#push_line(" = #{mvar}.value;")
-            self->#add_var(s.pattern.bind_name, tr.typ)
-        }
-        for st in s.then_block->stmts {
-            self->#emit_stmt(#b, st, body_ind)
-        }
-        self->#pop_scope()
-        match s.else_branch {
-            ast.ElseBranch.None => {
-                b->#push_line("#{inner}}")
-            }
-            ast.ElseBranch.ElseIf(ei) => {
-                self->mark_pos(#b, ei->pos)
-                b->#push_text("#{inner}} else ")
-                self->#emit_if_stmt(#b, *ei, inner, true)
-            }
-            ast.ElseBranch.ElseIfLet(eil) => {
-                b->#push_line("#{inner}} else {")
-                self->#emit_if_let_stmt(#b, *eil, body_ind)
-                b->#push_line("#{inner}}")
-            }
-            ast.ElseBranch.ElseBlock(eb) => {
-                b->#push_line("#{inner}} else {")
-                self->#emit_block_stmts(#b, eb->stmts, body_ind)
-                b->#push_line("#{inner}}")
-            }
-        }
-        b->#push_line("#{indent}}")
+    let place: AssignPlace = self->#emit_assign_place(s.place)
+    let ops: mut Operands* = operands(2, false)
+    ops->#add(place.base)
+    self->#emit_operand_as(#ops, exprs, s.value, t, checker.IrCheck.None)
+    // C runs the right side of a '=' first.
+    self->#keep_order(#ops, new [1, 0])
+    self->#flush_pre(#out)
+    let to: cir.Expr = place.at(ops->at(0))
+    if s.check.is_none() || ops->at(0).timing == cir.Timing.Fixed {
+        out->#push(self->stmt(cir.StmtNode.Assign(cir.Assign { place: to, value: ops->at(1) })))
+        self->push_check(#out, s.check, to)
         return
     }
-    let is_ptr_target: bool = is_arena_place_expr(s.value)
-    let mut is_mut_target: bool = false
-    let mut enum_tid: i64 = 0
-    let mut init_code: text = ""
-    if is_ptr_target {
-        let pl: EmittedPlace = self->#emit_arena_place_ptr(s.value)
-        is_mut_target = pl.is_mut
-        enum_tid = underlying_tid(self->prog.types, pl.typ.type_id)
-        init_code = pl.ptr_code
-    } else {
-        let tr: EmittedExpr = self->#emit_expr(s.value)
-        enum_tid = underlying_tid(self->prog.types, tr.typ.type_id)
-        init_code = tr.code
-    }
-    let et: checker.NamedType = self->prog.types[enum_tid]
-    let mvar: text = "_batt_m_#{self->match_seq}"
-    self->match_seq = self->match_seq + 1
-    push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-    b->#push_line("#{indent}{")
-    self->#flush_pre_stmts(#b)
-    self->mark_pos(#b, s.pos)
-    b->#push_text(inner)
-    if is_ptr_target {
-        let pt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut_target, type_id: enum_tid }
-        push_param_decl(#b, c_resolved_type(self->prog.types, pt), mvar)
-    } else {
-        push_param_decl(#b, et.cname, mvar)
-    }
-    b->#push_line(" = #{init_code};")
-    let pat: ast.MatchPattern = s.pattern
-    if et.kind == checker.TypeKind.IntEnum {
-        if is_ptr_target {
-            b->#push_line("#{inner}if (*#{mvar} == #{et.cname}_#{pat.item_name}) {")
-        } else {
-            b->#push_line("#{inner}if (#{mvar} == #{et.cname}_#{pat.item_name}) {")
-        }
-    } else {
-        if is_ptr_target {
-            b->#push_line("#{inner}if (#{mvar}->tag == #{et.cname}_tag_#{pat.item_name}) {")
-        } else {
-            b->#push_line("#{inner}if (#{mvar}.tag == #{et.cname}_tag_#{pat.item_name}) {")
-        }
-    }
-    let body_ind: text = "#{inner}    "
-    self->#push_scope()
-    self->#emit_match_payload_bind(#b, et, pat, mvar, is_ptr_target, is_mut_target, body_ind)
-    for st in s.then_block->stmts {
-        self->#emit_stmt(#b, st, body_ind)
-    }
-    self->#pop_scope()
-    match s.else_branch {
-        ast.ElseBranch.None => {
-            b->#push_line("#{inner}}")
-        }
-        ast.ElseBranch.ElseIf(ei) => {
-            self->mark_pos(#b, ei->pos)
-            b->#push_text("#{inner}} else ")
-            self->#emit_if_stmt(#b, *ei, inner, true)
-        }
-        ast.ElseBranch.ElseIfLet(eil) => {
-            b->#push_line("#{inner}} else {")
-            self->#emit_if_let_stmt(#b, *eil, body_ind)
-            b->#push_line("#{inner}}")
-        }
-        ast.ElseBranch.ElseBlock(eb) => {
-            b->#push_line("#{inner}} else {")
-            self->#emit_block_stmts(#b, eb->stmts, body_ind)
-            b->#push_line("#{inner}}")
-        }
-    }
-    b->#push_line("#{indent}}")
+    let inner: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    let v: cir.VarId = self->#new_cvar("_batt_v", c_resolved_type(self->prog.types, t))
+    inner->#push(self->decl(v, ops->at(1)))
+    self->push_check(#inner, s.check, cir.fixed_var(v))
+    inner->#push(self->stmt(cir.StmtNode.Assign(cir.Assign { place: to, value: cir.fixed_var(v) })))
+    out->#push(self->stmt(cir.StmtNode.Block(cir.Block { stmts: inner->to_slice() })))
 }
 
-fn Emitter.#emit_lvalue_expr(e: ast.Expr*) -> EmittedExpr {
-    // The fields of 'a.b.c' apply from the innermost one up; #emit_lvalue_base takes
-    // the one of 'a[i].b'.
-    let mut n: i64 = 0
-    let mut base: ast.Expr* = e
-    while true {
-        let x = ast.field_owner(base) else { break }
-        if let ast.Expr.Index(_) = *x { break }
-        base = x
-        n = n + 1
+fn Emitter.#emit_while(s: checker.IrWhile) -> cir.Stmt {
+    let pos: diag.Pos = self->fun.pos
+    let id: cir.LoopId = self->#new_loop()
+    let outer: CPre = self->#open_pre()
+    let cond: cir.Expr = self->#emit_value(s.cond).x
+    let own: CPre = self->#close_pre(#outer)
+    if own.stmts->len() == 0 {
+        let body: cir.Block = self->#emit_loop_body(id, s.body)
+        self->fun.pos = pos
+        return self->stmt(cir.StmtNode.While(cir.While { id: id, cond: cond, body: body }))
     }
-    let mut r: EmittedExpr = self->#emit_lvalue_base(base)
-    while n > 0 {
-        n = n - 1
-        let mut f: ast.Expr* = e
-        for _ in 0..<n {
-            f = ast.field_owner(f) or f
-        }
-        if let ast.Expr.Selector(sel) = *f {
-            let u: i64 = underlying_tid(self->prog.types, r.typ.type_id)
-            let nt: checker.NamedType = self->prog.types[u]
-            let fidx: i64 = find_field_idx(nt, sel.name) or 0
-            r = eexpr("#{r.code}.#{c_name(sel.name)}", nt.fields[fidx].typ)
-        }
-    }
-    return r
+    let done: cir.Expr = cir.prefix(cir.PrefixOp.Not, cir.paren(cond))
+    own.stmts->#push(self->if_stmt(done, cir.Block { stmts: new [self->stmt(cir.StmtNode.Break(id))] }))
+    for st in self->#emit_loop_body(id, s.body).stmts { own.stmts->#push(st) }
+    self->fun.pos = pos
+    return self->stmt(cir.StmtNode.While(cir.While { id: id, cond: cir.named("true"), body: cir.Block { stmts: own.stmts->to_slice() } }))
 }
 
-fn Emitter.#emit_lvalue_base(e: ast.Expr*) -> EmittedExpr {
-    match *e {
-        ast.Expr.Selector(sel) => {
-            if sel.arrow {
-                let xr: EmittedExpr = self->#emit_expr(sel.x)
-                let u: i64 = underlying_tid(self->prog.types, xr.typ.type_id)
-                let nt: checker.NamedType = self->prog.types[u]
-                let fidx: i64 = find_field_idx(nt, sel.name) or 0
-                return eexpr("#{xr.code}->#{c_name(sel.name)}", nt.fields[fidx].typ)
-            }
-            if let ast.Expr.Index(ix) = *sel.x {
-                let xr: EmittedExpr = self->#emit_expr(ix.x)
-                let ir: EmittedExpr = self->#emit_expr_expected(ix.index, true, val_t(2))
-                self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_PTR", xr.typ.type_id)
-                let sk: text = self->prog.types[xr.typ.type_id].slice_key
-                let u: i64 = underlying_tid(self->prog.types, xr.typ.type_id)
-                let nt: checker.NamedType = self->prog.types[u]
-                let fidx: i64 = find_field_idx(nt, sel.name) or 0
-                return eexpr("_batt_mut_slice_ptr_#{sk}(#{xr.code}, #{ir.code}, __FILE__, __LINE__)->#{c_name(sel.name)}", nt.fields[fidx].typ)
-            }
-            return self->#emit_expr(e)
-        }
-        ast.Expr.Index(ix) => {
-            let xr: EmittedExpr = self->#emit_expr(ix.x)
-            let ir: EmittedExpr = self->#emit_expr_expected(ix.index, true, val_t(2))
-            self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_PTR", xr.typ.type_id)
-            let sk: text = self->prog.types[xr.typ.type_id].slice_key
-            return eexpr("*_batt_mut_slice_ptr_#{sk}(#{xr.code}, #{ir.code}, __FILE__, __LINE__)", val_t(xr.typ.type_id))
-        }
-        ast.Expr.Paren(p) => {
-            let r: EmittedExpr = self->#emit_lvalue_expr(p.expr)
-            return eexpr("(#{r.code})", r.typ)
-        }
-        _ => {
-            return self->#emit_expr(e)
-        }
+fn Emitter.#emit_range(#out: mut cstmt_list.ChunkChain*, s: checker.IrRange) {
+    let pos: diag.Pos = self->fun.pos
+    let seq: i64 = self->#next_seq()
+    let id: cir.LoopId = self->#new_loop()
+    let inner: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    let low: EmittedExpr = self->#emit_value(s.low)
+    let ops: mut Operands* = operands(2, false)
+    ops->#add(low.operand())
+    self->#emit_operand(#ops, self->body.exprs, s.high)
+    self->#flush_pre(#inner)
+    let mut start: cir.Expr = ops->at(0)
+    if s.is_inclusive || cir.order_matters(start.timing, ops->at(1).timing) {
+        let v: cir.VarId = self->#new_cvar("_batt_s_#{seq}", "int64_t")
+        inner->#push(self->decl(v, start))
+        start = cir.fixed_var(v)
     }
-}
-
-fn else_branch_contains_loop_break(eb: ast.ElseBranch) -> bool {
-    match eb {
-        ast.ElseBranch.None => { return false }
-        ast.ElseBranch.ElseBlock(b) => { return stmts_contain_loop_break(b->stmts) }
-        ast.ElseBranch.ElseIf(s) => {
-            if stmts_contain_loop_break(s->then_block->stmts) { return true }
-            return else_branch_contains_loop_break(s->else_branch)
-        }
-        ast.ElseBranch.ElseIfLet(s) => {
-            if stmts_contain_loop_break(s->then_block->stmts) { return true }
-            return else_branch_contains_loop_break(s->else_branch)
-        }
-    }
-}
-
-fn arms_contain_loop_break(arms: ast.MatchArm[]) -> bool {
-    for arm in arms {
-        if stmts_contain_loop_break(arm.body->stmts) {
-            return true
-        }
-    }
-    return false
-}
-
-fn stmts_contain_loop_break(stmts: ast.Stmt[]) -> bool {
-    for st in stmts {
-        match st {
-            ast.Stmt.Break(_) => { return true }
-            ast.Stmt.If(s) => {
-                if stmts_contain_loop_break(s.then_block->stmts) { return true }
-                if else_branch_contains_loop_break(s.else_branch) { return true }
-            }
-            ast.Stmt.IfLet(s) => {
-                if stmts_contain_loop_break(s.then_block->stmts) { return true }
-                if else_branch_contains_loop_break(s.else_branch) { return true }
-            }
-            ast.Stmt.LetElse(s) => {
-                if s.has_arms {
-                    if arms_contain_loop_break(s.else_arms) { return true }
-                } else {
-                    if stmts_contain_loop_break(s.else_block->stmts) { return true }
-                }
-            }
-            ast.Stmt.Match(s) => {
-                if arms_contain_loop_break(s.arms) { return true }
-            }
-            _ => {}
-        }
-    }
-    return false
-}
-
-fn find_enum_val_idx(nt: checker.NamedType, name: text) -> i64 or none {
-    for i, ev in nt.enum_values {
-        if ev.name.eq(name) {
-            return i
-        }
-    }
-    return none
-}
-
-fn Emitter.#emit_return_val(#b: mut sb.StrBuf*, pos: diag.Pos, val_code: text, indent: text) {
-    let mut has_ens: bool = false
-    let mut ret_t: checker.Type = self->cur_ret_type
-    if !self->in_anon_fn && self->cur_func_id >= 0 {
-        let fi: checker.FuncInfo = self->prog.funcs[self->cur_func_id]
-        has_ens = func_has_ensures(self->prog, fi)
-        ret_t = fi.sig.return_type
-    }
-    let needs_tmp: bool = self->in_arena_fn || is_refined_type(self->prog.types, ret_t) || has_ens
-    if needs_tmp {
-        b->#push_line("#{indent}{")
-        let inner: text = "#{indent}    "
-        self->mark_pos(#b, pos)
-        b->#push_text(inner)
-        push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
-        b->#push_line(" = #{self->#returned(ret_t, indent_continuation(val_code, "    "))};")
-        self->emit_refinement_stmt(#b, pos, ret_t, "_batt_result", inner)
-        if has_ens {
-            self->#emit_func_contracts(#b, self->prog.funcs[self->cur_func_id], true, false, inner)
-        }
-        self->emit_arena_leave(#b, inner)
-        b->#push_line("#{inner}return _batt_result;")
-        b->#push_line("#{indent}}")
-    } else {
-        b->#push_line("#{indent}return #{val_code};")
-    }
-}
-
-fn Emitter.#emit_propagate_variant(#b: mut sb.StrBuf*, pos: diag.Pos, mvar: text, is_ptr_target: bool, enum_tid: i64, et: checker.NamedType, ret_enum_tid: i64, ret_et: checker.NamedType, idx: i64, indent: text) {
-    if enum_tid == ret_enum_tid {
-        if is_ptr_target {
-            self->#emit_return_val(#b, pos, "*#{mvar}", indent)
-        } else {
-            self->#emit_return_val(#b, pos, mvar, indent)
-        }
+    let end_v: cir.VarId = self->#new_cvar("_batt_e_#{seq}", "int64_t")
+    inner->#push(self->decl(end_v, ops->at(1)))
+    let end: cir.Expr = cir.fixed_var(end_v)
+    if !s.is_inclusive {
+        let counter: cir.VarId = self->#new_counter(s.local, seq)
+        let i: cir.Expr = cir.mut_var(counter)
+        let body: cir.Block = self->#emit_loop_body(id, s.body)
+        self->fun.pos = pos
+        inner->#push(self->stmt(cir.StmtNode.For(cir.For { id: id, counter: counter, start: start, cond: cir.infix("<", i, end), steps: new [cir.next(i)], body: body })))
+        out->#push(self->stmt(cir.StmtNode.Block(cir.Block { stmts: inner->to_slice() })))
         return
     }
-    if et.kind == checker.TypeKind.IntEnum {
-        let ev_name: text = et.enum_values[idx].name
-        self->#emit_return_val(#b, pos, "#{ret_et.cname}_#{ev_name}", indent)
-        return
-    }
-    let vi: checker.VariantInfo = et.variants[idx]
-    if vi.has_payload {
-        let rvidx: i64 = find_variant_idx(ret_et, vi.name) or 0
-        let rvi: checker.VariantInfo = ret_et.variants[rvidx]
-        let mut acc: text = "."
-        if is_ptr_target { acc = "->" }
-        let raw_payload: text = "#{mvar}#{acc}data.#{c_name(vi.name)}"
-        if is_refined_type(self->prog.types, rvi.payload) && vi.payload.type_id != rvi.payload.type_id {
-            self->emit_refinement_stmt(#b, pos, rvi.payload, raw_payload, indent)
-        }
-        let payload_code: text = self->#adapt_slice_ro(raw_payload, vi.payload, rvi.payload)
-        let val_code: text = self->variant_lit(ret_et.cname, vi.name, payload_code)
-        self->#emit_return_val(#b, pos, val_code, indent)
-    } else {
-        let val_code: text = "(#{ret_et.cname}){ .tag = #{ret_et.cname}_tag_#{vi.name} }"
-        self->#emit_return_val(#b, pos, val_code, indent)
-    }
+    let go_v: cir.VarId = self->#new_cvar("_batt_go_#{seq}", "bool")
+    let go: cir.Expr = cir.mut_var(go_v)
+    inner->#push(self->decl(go_v, cir.infix("<=", start, end)))
+    let counter: cir.VarId = self->#new_counter(s.local, seq)
+    let i: cir.Expr = cir.mut_var(counter)
+    let steps: cir.Expr[] = new [cir.infix("=", go, cir.infix("<", i, end)), cir.infix("=", i, cir.choice(go, cir.infix("+", i, cir.named("1")), i))]
+    let body: cir.Block = self->#emit_loop_body(id, s.body)
+    self->fun.pos = pos
+    inner->#push(self->stmt(cir.StmtNode.For(cir.For { id: id, counter: counter, start: start, cond: go, steps: steps, body: body })))
+    out->#push(self->stmt(cir.StmtNode.Block(cir.Block { stmts: inner->to_slice() })))
 }
 
-fn Emitter.#emit_opt_let_else_stmt(#b: mut sb.StrBuf*, s: ast.LetElseStmt, indent: text) {
-    let mut has_exp: bool = false
-    let mut target_t: checker.Type = void_t()
-    if let ast.OptTypeExpr.Some(te) = s.opt_typ {
-        target_t = self->resolve_type_expr(te)
-        has_exp = true
-    }
-    let tr: EmittedExpr = self->#emit_expr_expected(s.value, has_exp, target_t)
-    self->#flush_pre_stmts(#b)
-    let mut final_t: checker.Type = tr.typ
-    if has_exp {
-        final_t = target_t
-    }
-    let opt_ct: text = self->#register_opt_helper(tr.typ)
-    let mvar: text = "_batt_m_#{self->match_seq}"
-    self->match_seq = self->match_seq + 1
-    push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-    b->#push_text(indent)
-    push_param_decl(#b, opt_ct, mvar)
-    b->#push_line(" = #{tr.code};")
-    let arm_ind: text = "#{indent}    "
-    b->#push_line("#{indent}if (!#{mvar}.ok) {")
-    if s.propagate {
-        let ret_opt_ct: text = self->#register_opt_helper(self->cur_ret_type)
-        self->emit_arena_leave(#b, arm_ind)
-        b->#push_line("#{arm_ind}return (#{ret_opt_ct}){ .ok = false };")
-    } else {
-        self->#emit_block_stmts(#b, s.else_block->stmts, arm_ind)
-    }
-    b->#push_line("#{indent}}")
-    let raw_val: text = self->#adapt_slice_ro("#{mvar}.value", tr.typ, final_t)
-    if s.pattern.bind_name.eq("_") {
-        if is_refined_type(self->prog.types, final_t) {
-            self->emit_refinement_stmt(#b, s.pos, final_t, raw_val, indent)
-        }
-    } else {
-        b->#push_text(indent)
-        push_param_decl(#b, c_resolved_type(self->prog.types, final_t), c_name(s.pattern.bind_name))
-        b->#push_line(" = #{raw_val};")
-        self->emit_refinement_stmt(#b, s.pos, final_t, c_name(s.pattern.bind_name), indent)
-        self->#add_var(s.pattern.bind_name, final_t)
-    }
+fn Emitter.#new_counter(local: checker.LocalId, seq: i64) -> cir.VarId {
+    if local.is_none() { return self->#new_cvar("_batt_i_#{seq}", "int64_t") }
+    return self->#new_local(local)
 }
 
-fn Emitter.#emit_opt_return_stmt(#b: mut sb.StrBuf*, pos: diag.Pos, vr: EmittedExpr, ret_t: checker.Type, has_ens: bool, indent: text) {
-    let opt_ct: text = self->#register_opt_helper(ret_t)
-    if vr.is_opt {
-        let vr_opt_ct: text = self->#register_opt_helper(vr.typ)
-        let same_opt: bool = vr_opt_ct.eq(opt_ct)
-        let needs_tmp: bool = !same_opt || self->in_arena_fn || is_refined_type(self->prog.types, ret_t) || has_ens
-        if needs_tmp {
-            b->#push_line("#{indent}{")
-            let inner: text = "#{indent}    "
-            self->mark_pos(#b, pos)
-            b->#push_text(inner)
-            push_param_decl(#b, vr_opt_ct, "_batt_opt")
-            b->#push_line(" = #{vr.code};")
-            let returned: text = self->#returned(vr.typ, "_batt_opt.value")
-            if !returned.eq("_batt_opt.value") {
-                b->#push_line("#{inner}if (_batt_opt.ok) { _batt_opt.value = #{returned}; }")
-            }
-            if is_refined_type(self->prog.types, ret_t) || has_ens {
-                let chk_b: mut sb.StrBuf* = sb.make()
-                let sub: text = "#{inner}    "
-                if is_refined_type(self->prog.types, ret_t) {
-                    let rkey: text = self->prog.types[ret_t.type_id].slice_key
-                    push_line_directive(#chk_b, self->emit_lines, pos.file, pos.line)
-                    chk_b->#push_line("#{sub}_BATT_CONTRACT(_batt_pred_#{rkey}(arena, _batt_result), \"refinement failed: #{rkey}\");")
-                }
-                if has_ens {
-                    self->in_no_contracts_guard = true
-                    self->#emit_func_contracts(#chk_b, self->prog.funcs[self->cur_func_id], true, false, sub)
-                    self->in_no_contracts_guard = false
-                }
-                let chk_str: text = chk_b->to_text()
-                b->#push_line("#ifndef BATT_NO_CONTRACTS")
-                b->#push_line("#{inner}if (_batt_opt.ok) {")
-                if uses_c_ident(chk_str, "_batt_result") {
-                    b->#push_text(sub)
-                    push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
-                    b->#push_line(" = #{self->#adapt_slice_ro("_batt_opt.value", vr.typ, ret_t)};")
-                }
-                b->#push_text(chk_str)
-                b->#push_line("#{inner}}")
-                b->#push_line("#endif")
-            }
-            self->emit_arena_leave(#b, inner)
-            if same_opt {
-                b->#push_line("#{inner}return _batt_opt;")
-            } else {
-                let av: text = self->#adapt_slice_ro("_batt_opt.value", vr.typ, ret_t)
-                b->#push_line("#{inner}return _batt_opt.ok ? (#{opt_ct}){ .ok = true, .value = #{av} } : (#{opt_ct}){ .ok = false };")
-            }
-            b->#push_line("#{indent}}")
-        } else {
-            b->#push_line("#{indent}return #{vr.code};")
-        }
-        return
+fn Emitter.#emit_each(#out: mut cstmt_list.ChunkChain*, s: checker.IrEach) {
+    let pos: diag.Pos = self->fun.pos
+    let seq: i64 = self->#next_seq()
+    let id: cir.LoopId = self->#new_loop()
+    let inner: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    let x: EmittedExpr = self->#emit_value(s.x)
+    self->#flush_pre(#inner)
+    let all_v: cir.VarId = self->#new_cvar("_batt_it_#{seq}", c_resolved_type(self->prog.types, x.typ))
+    inner->#push(self->decl(all_v, x.x))
+    let all: cir.Expr = cir.fixed_var(all_v)
+    let counter: cir.VarId = self->#new_cvar("_batt_i_#{seq}", "size_t")
+    let i: cir.Expr = cir.mut_var(counter)
+    let body: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    if !s.index.is_none() { body->#push(self->decl(self->#new_local(s.index), cir.prefix(cir.PrefixOp.ToI64, i))) }
+    if !s.item.is_none() {
+        let mut item: cir.Expr = cir.elem(cir.member(all, x.typ.is_slice(), "ptr"), i)
+        if s.by_ptr { item = cir.addr(item) }
+        body->#push(self->decl(self->#new_local(s.item), item))
     }
-    let val_code: text = self->#adapt_slice_ro(vr.code, vr.typ, ret_t)
-    let needs_tmp: bool = self->in_arena_fn || is_refined_type(self->prog.types, ret_t) || has_ens
-    if needs_tmp {
-        b->#push_line("#{indent}{")
-        let inner: text = "#{indent}    "
-        self->mark_pos(#b, pos)
-        b->#push_text(inner)
-        push_param_decl(#b, c_resolved_type(self->prog.types, ret_t), "_batt_result")
-        b->#push_line(" = #{self->#returned(ret_t, indent_continuation(val_code, "    "))};")
-        self->emit_refinement_stmt(#b, pos, ret_t, "_batt_result", inner)
-        if has_ens {
-            self->#emit_func_contracts(#b, self->prog.funcs[self->cur_func_id], true, false, inner)
-        }
-        self->emit_arena_leave(#b, inner)
-        b->#push_line("#{inner}return (#{opt_ct}){ .ok = true, .value = _batt_result };")
-        b->#push_line("#{indent}}")
-    } else {
-        if val_code.contains("\n") {
-            b->#push_line("#{indent}return (#{opt_ct}){")
-            b->#push_line("#{indent}    .ok = true,")
-            b->#push_line("#{indent}    .value = #{indent_continuation(val_code, "    ")},")
-            b->#push_line("#{indent}};")
-        } else {
-            b->#push_line("#{indent}return (#{opt_ct}){ .ok = true, .value = #{val_code} };")
-        }
-    }
+    for st in self->#emit_loop_body(id, s.body).stmts { body->#push(st) }
+    self->fun.pos = pos
+    let cond: cir.Expr = cir.infix("<", i, cir.member(all, x.typ.is_slice(), "len"))
+    inner->#push(self->stmt(cir.StmtNode.For(cir.For { id: id, counter: counter, start: cir.named("0"), cond: cond, steps: new [cir.next(i)], body: cir.Block { stmts: body->to_slice() } })))
+    out->#push(self->stmt(cir.StmtNode.Block(cir.Block { stmts: inner->to_slice() })))
 }
 
-fn slice_acc(is_slice: bool) -> text {
-    if is_slice { return "->" }
-    return "."
+fn Emitter.#emit_assert(#out: mut cstmt_list.ChunkChain*, s: checker.IrAssert) {
+    let pos: diag.Pos = self->fun.pos
+    let cond: cir.Expr = self->#emit_value(s.cond).x
+    self->#flush_pre(#out)
+    let inner: mut cstmt_list.ChunkChain* = new cstmt_list.make()
+    let mut msg: cir.Expr = cir.named("\"\"")
+    let mut msg_len: cir.Expr = cir.named("0")
+    if let checker.IrBound.At(m) = s.message {
+        let x: cir.Expr = self->#emit_value(m).x
+        self->#flush_pre(#inner)
+        let v: cir.VarId = self->#new_cvar("_batt_amsg", "batt_text")
+        inner->#push(self->decl(v, x))
+        msg = cir.prefix(cir.PrefixOp.ToChars, cir.member(cir.fixed_var(v), false, "ptr"))
+        msg_len = cir.member(cir.fixed_var(v), false, "len")
+    }
+    let args: cir.Expr[] = new [cir.Expr { node: cir.Node.Chars(pos.file), timing: cir.Timing.Fixed }, cir.named("#{pos.line}"), msg, msg_len]
+    inner->#push(self->stmt(cir.StmtNode.Run(cir.call("batt_assert_fail", args))))
+    out->#push(self->if_stmt(cir.prefix(cir.PrefixOp.Not, cir.paren(cond)), cir.Block { stmts: inner->to_slice() }))
 }
 
-fn Emitter.#emit_stmt(#b: mut sb.StrBuf*, stmt: ast.Stmt, indent: text) {
-    self->cur_indent = indent
-    self->cur_pos = ast.stmt_pos(stmt)
-    match stmt {
-        ast.Stmt.Let(s) => {
-            let mut has_exp: bool = false
-            let mut target_t: checker.Type = void_t()
-            if let ast.OptTypeExpr.Some(te) = s.typ {
-                target_t = self->resolve_type_expr(te)
-                has_exp = true
-            }
-            let val: EmittedExpr = self->#emit_expr_expected(s.value, has_exp, target_t)
-            self->#flush_pre_stmts(#b)
-            let mut final_t: checker.Type = val.typ
-            let mut code: text = val.code
-            if has_exp {
-                final_t = target_t
-                code = self->#adapt_slice_ro(val.code, val.typ, target_t)
-            }
-            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-            if s.name.eq("_") {
-                if is_refined_type(self->prog.types, final_t) {
-                    b->#push_line("#{indent}{")
-                    let inner: text = "#{indent}    "
-                    self->mark_pos(#b, s.pos)
-                    b->#push_text(inner)
-                    push_param_decl(#b, c_resolved_type(self->prog.types, final_t), "_batt_discard")
-                    b->#push_line(" = #{code};")
-                    self->emit_refinement_stmt(#b, s.pos, final_t, "_batt_discard", inner)
-                    b->#push_line("#{indent}}")
-                } else {
-                    b->#push_line("#{indent}#{code};")
-                }
-            } else {
-                b->#push_text(indent)
-                push_param_decl(#b, c_resolved_type(self->prog.types, final_t), c_name(s.name))
-                b->#push_line(" = #{code};")
-                self->emit_refinement_stmt(#b, s.pos, final_t, c_name(s.name), indent)
-                self->#add_var(s.name, final_t)
+fn Emitter.#emit_stmt(#out: mut cstmt_list.ChunkChain*, id: checker.StmtId) {
+    let node: checker.IrStmtNode = self->body.stmt(id)->node
+    self->fun.pos = self->body.stmt(id)->pos
+    match node {
+        checker.IrStmtNode.Let(s) => { self->#emit_let(#out, s) }
+        checker.IrStmtNode.Assign(s) => { self->#emit_assign(#out, s) }
+        checker.IrStmtNode.LetElse(s) => {
+            match s.pattern {
+                checker.IrPattern.Some(some) => { self->#emit_opt_let_else(#out, s, some) }
+                checker.IrPattern.Item(it) => { self->#emit_let_else(#out, s, it) }
             }
         }
-        ast.Stmt.Assign(s) => {
-            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-            match s.target {
-                ast.AssignTarget.PtrField(pf) => {
-                    let fi: checker.FuncInfo = self->prog.funcs[self->cur_func_id]
-                    let mut pt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: fi.recv_mutate, type_id: fi.recv_type_id }
-                    if !pf.ptr_name.eq("self") {
-                        let vi: i64 = self->lookup_var(pf.ptr_name) or 0
-                        pt = self->vars[vi].typ
-                    }
-                    let u: i64 = underlying_tid(self->prog.types, pt.type_id)
-                    let fidx: i64 = find_field_idx(self->prog.types[u], pf.field_name) or 0
-                    let ft: checker.Type = self->prog.types[u].fields[fidx].typ
-                    match pf.index {
-                        ast.OptExpr.Some(idx_e) => {
-                            let idx_r: EmittedExpr = self->#emit_expr(idx_e)
-                            let elem_t: checker.Type = val_t(ft.type_id)
-                            let val_code: text = self->#emit_expr_as(s.value, elem_t)
-                            self->#flush_pre_stmts(#b)
-                            self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_SET", ft.type_id)
-                            let sk: text = self->prog.types[ft.type_id].slice_key
-                            if is_refined_type(self->prog.types, elem_t) {
-                                b->#push_line("#{indent}{")
-                                self->mark_pos(#b, s.pos)
-                                b->#push_text("#{indent}    ")
-                                push_param_decl(#b, c_resolved_type(self->prog.types, elem_t), "_batt_v")
-                                b->#push_line(" = #{val_code};")
-                                self->emit_refinement_stmt(#b, s.pos, elem_t, "_batt_v", "#{indent}    ")
-                                self->mark_pos(#b, s.pos)
-                                b->#push_line("#{indent}    _batt_mut_slice_set_#{sk}(#{c_name(pf.ptr_name)}->#{c_name(pf.field_name)}, #{idx_r.code}, _batt_v, __FILE__, __LINE__);")
-                                b->#push_line("#{indent}}")
-                            } else {
-                                b->#push_line("#{indent}_batt_mut_slice_set_#{sk}(#{c_name(pf.ptr_name)}->#{c_name(pf.field_name)}, #{idx_r.code}, #{val_code}, __FILE__, __LINE__);")
-                            }
-                        }
-                        ast.OptExpr.None => {
-                            let val_code: text = self->#emit_expr_as(s.value, ft)
-                            self->#flush_pre_stmts(#b)
-                            let lhs: text = "#{c_name(pf.ptr_name)}->#{c_name(pf.field_name)}"
-                            b->#push_line("#{indent}#{lhs} = #{val_code};")
-                            self->emit_refinement_stmt(#b, s.pos, ft, lhs, indent)
-                        }
-                    }
-                }
-                ast.AssignTarget.Index(ix) => {
-                    let vi: i64 = self->lookup_var(ix.name) or 0
-                    let st: checker.Type = self->vars[vi].typ
-                    let elem_t: checker.Type = val_t(st.type_id)
-                    let idx_r: EmittedExpr = self->#emit_expr(ix.index)
-                    let val_code: text = self->#emit_expr_as(s.value, elem_t)
-                    self->#flush_pre_stmts(#b)
-                    self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_SET", st.type_id)
-                    let sk: text = self->prog.types[st.type_id].slice_key
-                    if is_refined_type(self->prog.types, elem_t) {
-                        b->#push_line("#{indent}{")
-                        self->mark_pos(#b, s.pos)
-                        b->#push_text("#{indent}    ")
-                        push_param_decl(#b, c_resolved_type(self->prog.types, elem_t), "_batt_v")
-                        b->#push_line(" = #{val_code};")
-                        self->emit_refinement_stmt(#b, s.pos, elem_t, "_batt_v", "#{indent}    ")
-                        self->mark_pos(#b, s.pos)
-                        b->#push_line("#{indent}    _batt_mut_slice_set_#{sk}(#{c_name(ix.name)}, #{idx_r.code}, _batt_v, __FILE__, __LINE__);")
-                        b->#push_line("#{indent}}")
-                    } else {
-                        b->#push_line("#{indent}_batt_mut_slice_set_#{sk}(#{c_name(ix.name)}, #{idx_r.code}, #{val_code}, __FILE__, __LINE__);")
-                    }
-                }
-                ast.AssignTarget.Deref(de) => {
-                    let dr: EmittedExpr = self->#emit_expr(de)
-                    let target_t: checker.Type = val_t(dr.typ.type_id)
-                    let val_code: text = self->#emit_expr_as(s.value, target_t)
-                    self->#flush_pre_stmts(#b)
-                    let mut lhs: text = "*(#{dr.code})"
-                    match *de {
-                        ast.Expr.Ident(_) | ast.Expr.SelfExpr(_) | ast.Expr.Selector(_) => {
-                            lhs = "*#{dr.code}"
-                        }
-                        _ => {}
-                    }
-                    b->#push_line("#{indent}#{lhs} = #{val_code};")
-                    self->emit_refinement_stmt(#b, s.pos, target_t, lhs, indent)
-                }
-                ast.AssignTarget.Var(parts) => {
-                    let vi: i64 = self->lookup_var(parts[0]) or 0
-                    let mut cur_t: checker.Type = self->vars[vi].typ
-                    let lhs_b: mut sb.StrBuf* = sb.make()
-                    lhs_b->#push_text(c_name(parts[0]))
-                    for pi in 1..<parts.len() {
-                        let u: i64 = underlying_tid(self->prog.types, cur_t.type_id)
-                        let fidx: i64 = find_field_idx(self->prog.types[u], parts[pi]) or 0
-                        cur_t = self->prog.types[u].fields[fidx].typ
-                        lhs_b->#push_text(".#{c_name(parts[pi])}")
-                    }
-                    let lhs: text = lhs_b->to_text()
-                    let val_code: text = self->#emit_expr_as(s.value, cur_t)
-                    self->#flush_pre_stmts(#b)
-                    b->#push_line("#{indent}#{lhs} = #{val_code};")
-                    self->emit_refinement_stmt(#b, s.pos, cur_t, lhs, indent)
-                }
-                ast.AssignTarget.Chain(lhs_expr) => {
-                    if let ast.Expr.Index(ix) = *lhs_expr {
-                        let xr: EmittedExpr = self->#emit_expr(ix.x)
-                        let elem_t: checker.Type = val_t(xr.typ.type_id)
-                        let ir: EmittedExpr = self->#emit_expr_expected(ix.index, true, val_t(2))
-                        let val_code: text = self->#emit_expr_as(s.value, elem_t)
-                        self->#flush_pre_stmts(#b)
-                        self->#use_local_slice_op("BATT_DEFINE_MUT_SLICE_SET", xr.typ.type_id)
-                        let sk: text = self->prog.types[xr.typ.type_id].slice_key
-                        if is_refined_type(self->prog.types, elem_t) {
-                            b->#push_line("#{indent}{")
-                            self->mark_pos(#b, s.pos)
-                            b->#push_text("#{indent}    ")
-                            push_param_decl(#b, c_resolved_type(self->prog.types, elem_t), "_batt_v")
-                            b->#push_line(" = #{val_code};")
-                            self->emit_refinement_stmt(#b, s.pos, elem_t, "_batt_v", "#{indent}    ")
-                            self->mark_pos(#b, s.pos)
-                            b->#push_line("#{indent}    _batt_mut_slice_set_#{sk}(#{xr.code}, #{ir.code}, _batt_v, __FILE__, __LINE__);")
-                            b->#push_line("#{indent}}")
-                        } else {
-                            b->#push_line("#{indent}_batt_mut_slice_set_#{sk}(#{xr.code}, #{ir.code}, #{val_code}, __FILE__, __LINE__);")
-                        }
-                    } else {
-                        let lr: EmittedExpr = self->#emit_lvalue_expr(lhs_expr)
-                        let val_code: text = self->#emit_expr_as(s.value, lr.typ)
-                        self->#flush_pre_stmts(#b)
-                        b->#push_line("#{indent}#{lr.code} = #{val_code};")
-                        self->emit_refinement_stmt(#b, s.pos, lr.typ, lr.code, indent)
-                    }
-                }
-            }
+        checker.IrStmtNode.If(_) | checker.IrStmtNode.IfLet(_) => { self->#emit_ifs(#out, id) }
+        checker.IrStmtNode.While(s) => { out->#push(self->#emit_while(s)) }
+        checker.IrStmtNode.Range(s) => { self->#emit_range(#out, s) }
+        checker.IrStmtNode.Each(s) => { self->#emit_each(#out, s) }
+        checker.IrStmtNode.Break => { out->#push(self->stmt(cir.StmtNode.Break(self->fun.loop))) }
+        checker.IrStmtNode.Continue => { out->#push(self->stmt(cir.StmtNode.Continue(self->fun.loop))) }
+        checker.IrStmtNode.Match(s) => { self->#emit_match(#out, s) }
+        checker.IrStmtNode.Call(x) => {
+            let r: cir.Expr = self->#emit_value(x).x
+            self->#flush_pre(#out)
+            out->#push(self->stmt(cir.StmtNode.Run(r)))
         }
-        ast.Stmt.LetElse(s) => {
-            if s.is_opt {
-                self->#emit_opt_let_else_stmt(#b, s, indent)
-                return
-            }
-            let is_ptr_target: bool = is_arena_place_expr(s.value)
-            let mut is_mut_target: bool = false
-            let mut enum_tid: i64 = 0
-            let mut init_code: text = ""
-            if is_ptr_target {
-                let pl: EmittedPlace = self->#emit_arena_place_ptr(s.value)
-                is_mut_target = pl.is_mut
-                enum_tid = underlying_tid(self->prog.types, pl.typ.type_id)
-                init_code = pl.ptr_code
-            } else {
-                let tr: EmittedExpr = self->#emit_expr(s.value)
-                enum_tid = underlying_tid(self->prog.types, tr.typ.type_id)
-                init_code = tr.code
-            }
-            self->#flush_pre_stmts(#b)
-            let et: checker.NamedType = self->prog.types[enum_tid]
-            let mvar: text = "_batt_m_#{self->match_seq}"
-            self->match_seq = self->match_seq + 1
-            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-            b->#push_text(indent)
-            if is_ptr_target {
-                let pt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut_target, type_id: enum_tid }
-                push_param_decl(#b, c_resolved_type(self->prog.types, pt), mvar)
-            } else {
-                push_param_decl(#b, et.cname, mvar)
-            }
-            b->#push_line(" = #{init_code};")
-            let mut sep: text = "_tag_"
-            let mut tag_expr: text = "#{mvar}.tag"
-            if is_ptr_target {
-                tag_expr = "#{mvar}->tag"
-            }
-            if et.kind == checker.TypeKind.IntEnum {
-                sep = "_"
-                tag_expr = mvar
-                if is_ptr_target {
-                    tag_expr = "*#{mvar}"
+        checker.IrStmtNode.Assert(s) => { self->#emit_assert(#out, s) }
+        checker.IrStmtNode.Return(r) => {
+            match r {
+                checker.IrReturn.Nothing => {
+                    self->#emit_steps(#out, self->frame.paths->end, false)
+                    out->#push(self->stmt(cir.StmtNode.Return(cir.Return.Nothing)))
                 }
-            }
-            let pat: ast.MatchPattern = s.pattern
-            let arm_ind: text = "#{indent}    "
-            if s.propagate {
-                let mut ret_t: checker.Type = self->cur_ret_type
-                if !self->in_anon_fn && self->cur_func_id >= 0 {
-                    ret_t = self->prog.funcs[self->cur_func_id].sig.return_type
-                }
-                let ret_enum_tid: i64 = underlying_tid(self->prog.types, ret_t.type_id)
-                let ret_et: checker.NamedType = self->prog.types[ret_enum_tid]
-                let mut total: i64 = et.variants.len()
-                if et.kind == checker.TypeKind.IntEnum {
-                    total = et.enum_values.len()
-                }
-                let handled: mut bool[] = new [false; total]
-                let mut pat_idx: i64 = 0
-                if et.kind == checker.TypeKind.IntEnum {
-                    pat_idx = find_enum_val_idx(et, pat.item_name) or 0
-                } else {
-                    pat_idx = find_variant_idx(et, pat.item_name) or 0
-                }
-                handled[pat_idx] = true
-                for arm in s.else_arms {
-                    for ep in arm.patterns {
-                        if et.kind == checker.TypeKind.IntEnum {
-                            handled[find_enum_val_idx(et, ep.item_name) or 0] = true
-                        } else {
-                            handled[find_variant_idx(et, ep.item_name) or 0] = true
-                        }
-                    }
-                }
-                let mut rem_cnt: i64 = 0
-                let mut only_rem: i64 = -1
-                for idx in 0..<total {
-                    if !handled[idx] {
-                        rem_cnt = rem_cnt + 1
-                        only_rem = idx
-                    }
-                }
-                if s.else_arms.is_empty() && (enum_tid == ret_enum_tid || rem_cnt == 1) {
-                    b->#push_line("#{indent}if (#{tag_expr} != #{et.cname}#{sep}#{pat.item_name}) {")
-                    self->#emit_propagate_variant(#b, s.pos, mvar, is_ptr_target, enum_tid, et, ret_enum_tid, ret_et, only_rem, arm_ind)
-                    b->#push_line("#{indent}}")
-                } else {
-                    let sub_ind: text = "#{arm_ind}    "
-                    b->#push_line("#{indent}if (#{tag_expr} != #{et.cname}#{sep}#{pat.item_name}) {")
-                    for arm in s.else_arms {
-                        let cond_buf: mut sb.StrBuf* = sb.make()
-                        for pi, ep in arm.patterns {
-                            if pi > 0 {
-                                cond_buf->#push_text(" || ")
-                            }
-                            cond_buf->#push_text("#{tag_expr} == #{et.cname}#{sep}#{ep.item_name}")
-                        }
-                        b->#push_line("#{arm_ind}if (#{cond_buf->to_text()}) {")
-                        self->#push_scope()
-                        if et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
-                            self->#emit_match_payload_bind(#b, et, arm.patterns[0], mvar, is_ptr_target, is_mut_target, sub_ind)
-                        }
-                        for st in arm.body->stmts {
-                            self->#emit_stmt(#b, st, sub_ind)
-                        }
-                        self->#pop_scope()
-                        b->#push_line("#{arm_ind}}")
-                    }
-                    if enum_tid == ret_enum_tid || rem_cnt == 1 {
-                        self->#emit_propagate_variant(#b, s.pos, mvar, is_ptr_target, enum_tid, et, ret_enum_tid, ret_et, only_rem, arm_ind)
-                    } else {
-                        let mut rem_seen: i64 = 0
-                        for idx in 0..<total {
-                            if handled[idx] {
-                                continue
-                            }
-                            rem_seen = rem_seen + 1
-                            let mut vname: text = ""
-                            if et.kind == checker.TypeKind.IntEnum {
-                                vname = et.enum_values[idx].name
-                            } else {
-                                vname = et.variants[idx].name
-                            }
-                            if rem_seen == rem_cnt {
-                                self->#emit_propagate_variant(#b, s.pos, mvar, is_ptr_target, enum_tid, et, ret_enum_tid, ret_et, idx, arm_ind)
-                            } else {
-                                b->#push_line("#{arm_ind}if (#{tag_expr} == #{et.cname}#{sep}#{vname}) {")
-                                self->#emit_propagate_variant(#b, s.pos, mvar, is_ptr_target, enum_tid, et, ret_enum_tid, ret_et, idx, sub_ind)
-                                b->#push_line("#{arm_ind}}")
-                            }
-                        }
-                    }
-                    b->#push_line("#{indent}}")
-                }
-            } else if !s.has_arms {
-                b->#push_line("#{indent}if (#{tag_expr} != #{et.cname}#{sep}#{pat.item_name}) {")
-                self->#emit_block_stmts(#b, s.else_block->stmts, arm_ind)
-                b->#push_line("#{indent}}")
-            } else if s.else_arms.len() == 1 {
-                let arm: ast.MatchArm = s.else_arms[0]
-                b->#push_line("#{indent}if (#{tag_expr} != #{et.cname}#{sep}#{pat.item_name}) {")
-                self->#push_scope()
-                if !arm.is_wildcard && et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
-                    self->#emit_match_payload_bind(#b, et, arm.patterns[0], mvar, is_ptr_target, is_mut_target, arm_ind)
-                }
-                for st in arm.body->stmts {
-                    self->#emit_stmt(#b, st, arm_ind)
-                }
-                self->#pop_scope()
-                b->#push_line("#{indent}}")
-            } else {
-                let sub_ind: text = "#{arm_ind}    "
-                b->#push_line("#{indent}if (#{tag_expr} != #{et.cname}#{sep}#{pat.item_name}) {")
-                for ai, arm in s.else_arms {
-                    let is_last: bool = arm.is_wildcard || ai == s.else_arms.len() - 1
-                    let mut body_ind: text = sub_ind
-                    if is_last {
-                        body_ind = arm_ind
-                    } else {
-                        let cond_buf: mut sb.StrBuf* = sb.make()
-                        for pi, ep in arm.patterns {
-                            if pi > 0 {
-                                cond_buf->#push_text(" || ")
-                            }
-                            cond_buf->#push_text("#{tag_expr} == #{et.cname}#{sep}#{ep.item_name}")
-                        }
-                        b->#push_line("#{arm_ind}if (#{cond_buf->to_text()}) {")
-                    }
-                    self->#push_scope()
-                    if !arm.is_wildcard && et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
-                        self->#emit_match_payload_bind(#b, et, arm.patterns[0], mvar, is_ptr_target, is_mut_target, body_ind)
-                    }
-                    for st in arm.body->stmts {
-                        self->#emit_stmt(#b, st, body_ind)
-                    }
-                    self->#pop_scope()
-                    if !is_last {
-                        b->#push_line("#{arm_ind}}")
-                    }
-                }
-                b->#push_line("#{indent}}")
-            }
-            self->#emit_match_payload_bind(#b, et, pat, mvar, is_ptr_target, is_mut_target, indent)
-        }
-        ast.Stmt.If(s) => {
-            self->#emit_if_stmt(#b, s, indent, false)
-        }
-        ast.Stmt.IfLet(s) => {
-            self->#emit_if_let_stmt(#b, s, indent)
-        }
-        ast.Stmt.While(s) => {
-            self->cur_indent = "#{indent}    "
-            let cond: EmittedExpr = self->#emit_expr(s.cond)
-            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-            if self->pre_stmts->len() > 0 {
-                b->#push_line("#{indent}while (true) {")
-                self->#flush_pre_stmts(#b)
-                b->#push_line("#{indent}    if (!(#{strip_outer_parens(cond.code)})) { break; }")
-            } else {
-                b->#push_line("#{indent}while (#{strip_outer_parens(cond.code)}) {")
-            }
-            self->#emit_block_stmts(#b, s.body->stmts, "#{indent}    ")
-            b->#push_line("#{indent}}")
-        }
-        ast.Stmt.For(s) => {
-            let seq: i64 = self->match_seq
-            self->match_seq = self->match_seq + 1
-            let inner: text = "#{indent}    "
-            let body_ind: text = "#{inner}    "
-            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-            b->#push_line("#{indent}{")
-            self->#push_scope()
-            if s.is_range {
-                self->cur_indent = inner
-                let sr: EmittedExpr = self->#emit_expr_expected(s.iter_expr, true, val_t(2))
-                let er: EmittedExpr = self->#emit_expr_expected(s.end_expr, true, val_t(2))
-                self->#flush_pre_stmts(#b)
-                let mut vname: text = c_name(s.val_var)
-                if s.val_var.eq("_") {
-                    vname = "_batt_i_#{seq}"
-                } else {
-                    self->#add_var(s.val_var, val_t(2))
-                }
-                if s.is_inclusive {
-                    self->mark_pos(#b, s.pos)
-                    b->#push_line("#{inner}int64_t _batt_s_#{seq} = #{sr.code};")
-                    self->mark_pos(#b, s.pos)
-                    b->#push_line("#{inner}int64_t _batt_e_#{seq} = #{er.code};")
-                    b->#push_line("#{inner}bool _batt_go_#{seq} = (_batt_s_#{seq} <= _batt_e_#{seq});")
-                    b->#push_line("#{inner}for (int64_t #{vname} = _batt_s_#{seq}; _batt_go_#{seq}; _batt_go_#{seq} = (#{vname} < _batt_e_#{seq}), #{vname} = _batt_go_#{seq} ? (#{vname} + 1) : #{vname}) {")
-                } else {
-                    self->mark_pos(#b, s.pos)
-                    b->#push_line("#{inner}int64_t _batt_e_#{seq} = #{er.code};")
-                    self->mark_pos(#b, s.pos)
-                    b->#push_line("#{inner}for (int64_t #{vname} = #{sr.code}; #{vname} < _batt_e_#{seq}; #{vname}++) {")
-                }
-            } else {
-                self->cur_indent = inner
-                let ir: EmittedExpr = self->#emit_expr(s.iter_expr)
-                self->#flush_pre_stmts(#b)
-                let iter_ct: text = c_resolved_type(self->prog.types, ir.typ)
-                let it_var: text = "_batt_it_#{seq}"
-                let idx_c: text = "_batt_i_#{seq}"
-                let acc: text = slice_acc(ir.typ.is_slice)
-                self->mark_pos(#b, s.pos)
-                b->#push_line("#{inner}#{fmt_param_decl(iter_ct, it_var)} = #{ir.code};")
-                b->#push_line("#{inner}for (size_t #{idx_c} = 0; #{idx_c} < #{it_var}#{acc}len; #{idx_c}++) {")
-                if s.has_idx && !s.idx_var.eq("_") {
-                    b->#push_line("#{body_ind}int64_t #{c_name(s.idx_var)} = (int64_t)#{idx_c};")
-                    self->#add_var(s.idx_var, val_t(2))
-                }
-                if !s.val_var.eq("_") {
-                    if s.val_is_ptr {
-                        let mut elem_ptr_t: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: false, type_id: 1 }
-                        if ir.typ.is_slice {
-                            elem_ptr_t = checker.Type { is_ptr: true, is_slice: false, is_mut: ir.typ.is_mut, type_id: ir.typ.type_id }
-                        }
-                        let elem_ct: text = c_resolved_type(self->prog.types, elem_ptr_t)
-                        b->#push_line("#{body_ind}#{fmt_param_decl(elem_ct, c_name(s.val_var))} = &#{it_var}#{acc}ptr[#{idx_c}];")
-                        self->#add_var(s.val_var, elem_ptr_t)
-                    } else {
-                        let mut elem_t: checker.Type = val_t(1)
-                        if ir.typ.is_slice {
-                            elem_t = val_t(ir.typ.type_id)
-                        }
-                        let elem_ct: text = c_resolved_type(self->prog.types, elem_t)
-                        b->#push_line("#{body_ind}#{fmt_param_decl(elem_ct, c_name(s.val_var))} = #{it_var}#{acc}ptr[#{idx_c}];")
-                        self->#add_var(s.val_var, elem_t)
-                    }
-                }
-            }
-            self->#emit_block_stmts(#b, s.body->stmts, body_ind)
-            self->#pop_scope()
-            b->#push_line("#{inner}}")
-            b->#push_line("#{indent}}")
-        }
-        ast.Stmt.Break(pos) => {
-            push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-            b->#push_line("#{indent}break;")
-        }
-        ast.Stmt.Continue(pos) => {
-            push_line_directive(#b, self->emit_lines, pos.file, pos.line)
-            b->#push_line("#{indent}continue;")
-        }
-        ast.Stmt.Match(s) => {
-            let inner: text = "#{indent}    "
-            self->cur_indent = inner
-            let is_ptr_target: bool = is_arena_place_expr(s.target)
-            let mut is_mut_target: bool = false
-            let mut enum_tid: i64 = 0
-            let mut init_code: text = ""
-            if is_ptr_target {
-                let pl: EmittedPlace = self->#emit_arena_place_ptr(s.target)
-                is_mut_target = pl.is_mut
-                enum_tid = underlying_tid(self->prog.types, pl.typ.type_id)
-                init_code = pl.ptr_code
-            } else {
-                let tr: EmittedExpr = self->#emit_expr(s.target)
-                enum_tid = underlying_tid(self->prog.types, tr.typ.type_id)
-                init_code = tr.code
-            }
-            let et: checker.NamedType = self->prog.types[enum_tid]
-            let mvar: text = "_batt_m_#{self->match_seq}"
-            self->match_seq = self->match_seq + 1
-            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-            b->#push_line("#{indent}{")
-            self->#flush_pre_stmts(#b)
-            self->mark_pos(#b, s.pos)
-            b->#push_text(inner)
-            if is_ptr_target {
-                let pt: checker.Type = checker.Type { is_ptr: true, is_slice: false, is_mut: is_mut_target, type_id: enum_tid }
-                push_param_decl(#b, c_resolved_type(self->prog.types, pt), mvar)
-            } else {
-                push_param_decl(#b, et.cname, mvar)
-            }
-            b->#push_line(" = #{init_code};")
-            let mut tag_expr: text = "#{mvar}.tag"
-            if is_ptr_target {
-                tag_expr = "#{mvar}->tag"
-            }
-            let mut sep: text = "_tag_"
-            if et.kind == checker.TypeKind.IntEnum {
-                tag_expr = mvar
-                if is_ptr_target {
-                    tag_expr = "*#{mvar}"
-                }
-                sep = "_"
-            }
-            if s.arms.len() == 2 && !s.arms[0].is_wildcard && s.arms[0].patterns.len() == 1 && s.arms[1].is_wildcard {
-                let a0: ast.MatchArm = s.arms[0]
-                let a1: ast.MatchArm = s.arms[1]
-                let pat0: ast.MatchPattern = a0.patterns[0]
-                let body_ind: text = "#{inner}    "
-                b->#push_line("#{inner}if (#{tag_expr} == #{et.cname}#{sep}#{pat0.item_name}) {")
-                self->#push_scope()
-                self->#emit_match_payload_bind(#b, et, pat0, mvar, is_ptr_target, is_mut_target, body_ind)
-                for st in a0.body->stmts {
-                    self->#emit_stmt(#b, st, body_ind)
-                }
-                self->#pop_scope()
-                if !a1.body->stmts.is_empty() {
-                    b->#push_line("#{inner}} else {")
-                    self->#push_scope()
-                    for st in a1.body->stmts {
-                        self->#emit_stmt(#b, st, body_ind)
-                    }
-                    self->#pop_scope()
-                }
-                b->#push_line("#{inner}}")
-            } else if arms_contain_loop_break(s.arms) {
-                let body_ind: text = "#{inner}    "
-                for arm in s.arms {
-                    let cond_buf: mut sb.StrBuf* = sb.make()
-                    if arm.is_wildcard {
-                        let mut first_neg: bool = true
-                        for prev_arm in s.arms {
-                            if prev_arm.is_wildcard { continue }
-                            for ep in prev_arm.patterns {
-                                if !first_neg {
-                                    cond_buf->#push_text(" && ")
-                                }
-                                cond_buf->#push_text("#{tag_expr} != #{et.cname}#{sep}#{ep.item_name}")
-                                first_neg = false
-                            }
-                        }
-                    } else {
-                        for pi, pat in arm.patterns {
-                            if pi > 0 {
-                                cond_buf->#push_text(" || ")
-                            }
-                            cond_buf->#push_text("#{tag_expr} == #{et.cname}#{sep}#{pat.item_name}")
-                        }
-                    }
-                    b->#push_line("#{inner}if (#{cond_buf->to_text()}) {")
-                    self->#push_scope()
-                    if !arm.is_wildcard && et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
-                        self->#emit_match_payload_bind(#b, et, arm.patterns[0], mvar, is_ptr_target, is_mut_target, body_ind)
-                    }
-                    for st in arm.body->stmts {
-                        self->#emit_stmt(#b, st, body_ind)
-                    }
-                    self->#pop_scope()
-                    b->#push_line("#{inner}}")
-                }
-            } else {
-                b->#push_line("#{inner}switch (#{tag_expr}) {")
-                for arm in s.arms {
-                    if arm.is_wildcard {
-                        b->#push_line("#{inner}default: {")
-                    } else {
-                        for pi, pat in arm.patterns {
-                            if pi == arm.patterns.len() - 1 {
-                                b->#push_line("#{inner}case #{et.cname}#{sep}#{pat.item_name}: {")
-                            } else {
-                                b->#push_line("#{inner}case #{et.cname}#{sep}#{pat.item_name}:")
-                            }
-                        }
-                    }
-                    let body_ind: text = "#{inner}    "
-                    self->#push_scope()
-                    if !arm.is_wildcard && et.kind == checker.TypeKind.TaggedEnum && arm.patterns.len() == 1 {
-                        self->#emit_match_payload_bind(#b, et, arm.patterns[0], mvar, is_ptr_target, is_mut_target, body_ind)
-                    }
-                    for st in arm.body->stmts {
-                        self->#emit_stmt(#b, st, body_ind)
-                    }
-                    self->#pop_scope()
-                    if !stmts_end_with_return_or_continue(arm.body->stmts) {
-                        b->#push_line("#{body_ind}break;")
-                    }
-                    b->#push_line("#{inner}}")
-                }
-                b->#push_line("#{inner}}")
-            }
-            b->#push_line("#{indent}}")
-        }
-        ast.Stmt.Call(s) => {
-            let er: EmittedExpr = self->#emit_expr(s.expr)
-            self->#flush_pre_stmts(#b)
-            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-            b->#push_line("#{indent}#{er.code};")
-        }
-        ast.Stmt.Assert(s) => {
-            let cond: EmittedExpr = self->#emit_expr(s.cond)
-            self->#flush_pre_stmts(#b)
-            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-            b->#push_line("#{indent}if (!(#{strip_outer_parens(cond.code)})) {")
-            let inner: text = "#{indent}    "
-            if s.has_msg {
-                self->cur_indent = inner
-                let mr: EmittedExpr = self->#emit_expr(s.msg)
-                self->#flush_pre_stmts(#b)
-                self->mark_pos(#b, s.pos)
-                b->#push_line("#{inner}batt_text _batt_amsg = #{mr.code};")
-                b->#push_text("#{inner}batt_assert_fail(\"")
-                b->#push_c_escaped(s.pos.file)
-                b->#push_line("\", #{s.pos.line}, (const char *)_batt_amsg.ptr, _batt_amsg.len);")
-            } else {
-                b->#push_text("#{inner}batt_assert_fail(\"")
-                b->#push_c_escaped(s.pos.file)
-                b->#push_line("\", #{s.pos.line}, \"\", 0);")
-            }
-            b->#push_line("#{indent}}")
-        }
-        ast.Stmt.Return(s) => {
-            let mut has_ens: bool = false
-            let mut ret_t: checker.Type = self->cur_ret_type
-            if !self->in_anon_fn && self->cur_func_id >= 0 {
-                let fi: checker.FuncInfo = self->prog.funcs[self->cur_func_id]
-                has_ens = func_has_ensures(self->prog, fi)
-                ret_t = fi.sig.return_type
-            }
-            push_line_directive(#b, self->emit_lines, s.pos.file, s.pos.line)
-            match s.value {
-                ast.OptExpr.None => {
-                    if has_ens {
-                        self->#emit_func_contracts(#b, self->prog.funcs[self->cur_func_id], true, false, indent)
-                    }
-                    self->emit_arena_leave(#b, indent)
-                    b->#push_line("#{indent}return;")
-                }
-                ast.OptExpr.Some(val_expr) => {
-                    if let ast.Expr.NoneLit(_) = *val_expr {
-                        let opt_ct: text = self->#register_opt_helper(ret_t)
-                        self->emit_arena_leave(#b, indent)
-                        b->#push_line("#{indent}return (#{opt_ct}){ .ok = false };")
-                        return
-                    }
-                    let vr: EmittedExpr = self->#emit_expr_expected(val_expr, true, ret_t)
-                    self->#flush_pre_stmts(#b)
-                    if self->cur_ret_can_be_none {
-                        self->#emit_opt_return_stmt(#b, s.pos, vr, ret_t, has_ens, indent)
-                        return
-                    }
-                    let val_code: text = self->#adapt_slice_ro(vr.code, vr.typ, ret_t)
-                    self->#emit_return_val(#b, s.pos, val_code, indent)
+                checker.IrReturn.None => { self->#emit_return_none(#out) }
+                checker.IrReturn.Value(v) => {
+                    let x: EmittedExpr = self->#emit_value(v)
+                    self->#flush_pre(#out)
+                    if x.is_opt { self->#emit_return_opt(#out, x) } else { self->#emit_return_val(#out, self->#adapt_slice_ro(x.x, x.typ, self->frame.sig.return_type)) }
                 }
             }
         }

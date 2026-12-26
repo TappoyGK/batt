@@ -7,7 +7,7 @@
 - `checker.test.bt`・`parser.test.bt`・`loader.test.bt` は `modules/batt_lang/` 配下にある。
 - `(#番号)` は、未修正の失敗ケースがあり該当イシューで修正予定であることを示す。
 
-全 380 行のうち「なし」は 2 行である。
+全 385 行のうち「なし」は 2 行である。
 
 | 節 | 文 | 種類 | 数 | テスト |
 | --- | --- | --- | --- | --- |
@@ -103,6 +103,7 @@
 | ブロック・宣言とスコープ | 組み込み型が宣言される（ユニバースブロック） | できない | 4 | `combo:rules:type_named_as_builtin`<br>`combo:rules:type_named_as_{bool,u8,i64}` |
 | ブロック・宣言とスコープ | 仮引数のスコープはその関数の本体である | できない | 1 | `combo:rules:parameter_outside_its_function` |
 | ブロック・宣言とスコープ | ローカル変数のスコープは `let` 文の直後から…末尾までである | できない | 2 | `combo:rules:local_before_let`<br>`combo:rules:local_after_its_block` |
+| ブロック・宣言とスコープ | ローカル変数のスコープは `let` 文の直後から…末尾までである | できる | 27 | `combo:rules:hides_{param,local,loop_variable}_*` |
 | ブロック・宣言とスコープ | `match` アームおよび `if let` で束縛されたペイロード変数のスコープは… | できない | 2 | `combo:rules:arm_name_in_other_arm`<br>`combo:rules:if_let_name_in_else` |
 | ブロック・宣言とスコープ | 列挙子、構造体フィールドおよび操作の識別子は…型の名前空間に属する | できる | 3 | `combo:rules:members_have_their_own_names`<br>`combo:whole:operation_named_as_a_type` |
 | ブランク識別子 | 仮引数名、`let _`、`for`、`match` / `if let` / `let ... else` の束縛名として指定できる | できる・できない | 15 | `combo:rules:blank_everywhere`<br>`combo:rules:for_index_blank`<br>`combo:rules:blank_type_name`<br>`combo:rules:blank_field_name`<br>`combo:whole:blank_operation_name`<br>`combo:rules:blank_{function_name,method_name,variant_name,enumerator_name,module_alias,type_parameter_name}` |
@@ -115,7 +116,7 @@
 | エフェクト型・精緻型・関数型の宣言 | `fnshape` を精緻型のもとにできない | できない | 1 | `combo:rules:refined_fnshape` |
 | エフェクト型・精緻型・関数型の宣言 | （`Base` に）エフェクト型および `opaque` 型は不可 | できない | 2 | `combo:rules:refined_effect`<br>`combo:hidden:*:refined` |
 | エフェクト型・精緻型・関数型の宣言 | 基底型をたどって自身へ戻る循環定義は… | できない | 1 | checker.test.bt `a refined type is not based on itself` |
-| エフェクト型・精緻型・関数型の宣言 | `Cond` は `bool` 型の純粋式であり、…`self` で参照できる | できる・できない | 5 | `combo:contracts:where:*`<br>`combo:rules:where_calls_*` |
+| エフェクト型・精緻型・関数型の宣言 | `Cond` は `bool` 型の純粋式であり、…`self` で参照できる | できる・できない | 6 | `combo:contracts:where:*`<br>`combo:rules:where_calls_*` |
 | エフェクト型・精緻型・関数型の宣言 | `fnshape` 宣言は…で記述できる | できる | 5 | `combo:file_kinds:fnshape:*` |
 | エフェクト型・精緻型・関数型の宣言 | （`fnshape` の）仮引数名は必須であり… | できない | 1 | `combo:rules:fnshape_without_names` |
 | エフェクト型・精緻型・関数型の宣言 | （`fnshape` は）パラメータ化モジュールの型パラメータも参照できる | できる | 1 | tests/lang/fnshape.test.bt `fnshape: named/module/anon fns, structural compat, param module, inspect` |
@@ -152,7 +153,7 @@
 | 仮引数の `#` | 型が `mut T*` または `mut T[]` の仮引数は `#` を付けて宣言しなければならない | できない | 4 | `combo:rules:parameter_mut_pointer_without_hash`<br>`combo:rules:parameter_mut_slice_without_hash`<br>`combo:rules:blank_mut_pointer_parameter`<br>`combo:rules:blank_mut_slice_parameter` |
 | 仮引数の `#` | 型が unmut の仮引数に `#` を付けると… | できない | 1 | checker.test.bt `hash_on_unmut_param` |
 | 仮引数の `#` | 型引数に依存する `#` は、型引数が unmut のとき…除かれる | できる | 2 | tests/e2e `hash_dropped_forward`<br>tests/e2e `dropped_pass_value` |
-| 仮引数の `#` | `#` のない `v: T` で `T = mut X*` のときは `X*` として扱う | できる | 1 | `combo:rules:mut_type_argument_without_hash` |
+| 仮引数の `#` | `#` のない `v: T` で `T = mut X*` のときは `X*` として扱う | できる | 17 | `combo:rules:mut_type_argument_without_hash`<br>`combo:rules:anonymous_function_*`<br>`combo:rules:function_value_*` |
 | 仮引数の `#` | ブランク識別子 `_` およびエフェクト仮引数には `#` を付けられない | できない | 2 | `combo:rules:hash_on_blank`<br>`combo:rules:hash_on_effect_parameter` |
 | 仮引数の `#` | 呼び出し側と仮引数の `#` の有無は一致しなければならない | できない | 2 | checker.test.bt `hash_missing_at_call`<br>checker.test.bt `hash_extra_at_call` |
 | 仮引数の `#` | フィールドおよび列挙型のペイロードには `#` を付けない | できない | 2 | `combo:rules:hash_in_struct_literal`<br>`combo:rules:hash_in_payload` |
@@ -164,7 +165,7 @@
 | 仮引数の `#` | `for b* in items` は可 | できる | 1 | checker.test.bt `unmarked_ptr_bind` |
 | 仮引数の `#` | 未使用の `#` は…（`fnshape` の値として使う匿名関数にも適用する） | できない | 3 | checker.test.bt `unused_hash_read`<br>checker.test.bt `unused_hash_self`<br>checker.test.bt `unused_hash_anon` |
 | 仮引数の `#` | 到達できない所での使用は数えない | できない | 3 | checker.test.bt `unused_hash_after_return`<br>checker.test.bt `unused_hash_after_break`<br>checker.test.bt `unused_hash_after_continue` |
-| 仮引数の `#` | （使用）それを通して書き込む | できる | 2 | checker.test.bt `unused_hash_write`<br>checker.test.bt `overwrite`<br>`combo:rules:hash_used_by_element_write` |
+| 仮引数の `#` | （使用）それを通して書き込む | できる・できない | 17 | checker.test.bt `unused_hash_write`<br>checker.test.bt `overwrite`<br>`combo:rules:hash_used_by_element_write`<br>`combo:rules:hides_writable_*`<br>`combo:rules:binds_writable_*`<br>`combo:rules:hash_used_by_a_later_arm`<br>`combo:rules:hash_used_through_new_in_let_else` |
 | 仮引数の `#` | （使用）`#` を付けて渡す | できる | 3 | checker.test.bt `unused_hash_pass`<br>checker.test.bt `unused_hash_self_relay`<br>checker.test.bt `place_recv`<br>`combo:rules:hash_used_by_push` |
 | 仮引数の `#` | （使用）更新可能な参照として `return` または格納する | できる・できない | 5 | checker.test.bt `unused_hash_return_mut`<br>checker.test.bt `unused_hash_store`<br>checker.test.bt `unused_hash_return_ro`<br>checker.test.bt `direct`<br>checker.test.bt `new_cell` |
 | 仮引数の `#` | 総称コードで…`#` が除かれる受け渡しは、使用に含まない | できない | 1 | tests/e2e `hash_some_case_push`<br>tests/e2e `hash_some_case_push_elem` |
@@ -173,7 +174,7 @@
 | 仮引数の `#` | 束縛・破棄・読み取り・ローカルな複製への書き込みのみでは使用とみなさない | できない | 4 | checker.test.bt `unused_hash_read`<br>checker.test.bt `unused_hash_wild_payload`<br>checker.test.bt `temp`<br>`combo:rules:hash_unused_local_copy` |
 | 仮引数の `#` | ローカル変数はフィールドごと・ペイロードごとに由来を持つ… | できる・できない | 3 | checker.test.bt `unused_hash_field`<br>checker.test.bt `unused_hash_payload`<br>checker.test.bt `unused_hash_replaced`<br>checker.test.bt `unused_hash_field_replaced` |
 | 仮引数の `#` | スライスの要素とポインタの参照先は…領域にまとめる | できる | 2 | checker.test.bt `local_region`<br>checker.test.bt `slice_of_bags` |
-| 仮引数の `#` | 分岐の合流では…ループは不動点に達するまで繰り返す | できる・できない | 5 | checker.test.bt `unused_hash_branch`<br>checker.test.bt `unused_hash_loop_carried`<br>checker.test.bt `loop_break`<br>checker.test.bt `loop_continue`<br>checker.test.bt `match_return` |
+| 仮引数の `#` | 分岐の合流では…ループは不動点に達するまで繰り返す | できる・できない | 5 | checker.test.bt `unused_hash_branch`<br>checker.test.bt `unused_hash_loop_carried`<br>checker.test.bt `loop_break`<br>checker.test.bt `loop_continue`<br>checker.test.bt `match_return`<br>`combo:rules:hash_used_after_many_rounds` |
 | 仮引数の `#` | 条件式の値は評価しない | できる | 1 | checker.test.bt `if_false` |
 | 呼び出しごとのアリーナ（`arena fn`） | 戻り値に必要なデータのみを…退避し、子アリーナを解放する | できる | 2 | tests/e2e `arena #{kind}: shared data in results`<br>tests/lang/arena_fn.test.bt `arena fn: graph preservation (cycle, DAG, parent, nested)` |
 | 呼び出しごとのアリーナ（`arena fn`） | `arena` は関数・メソッド・匿名関数の定義にのみ記述できる | できる | 3 | tests/lang/arena_fn.test.bt `arena fn: methods, 'return' without a value, and one evaluation`<br>tests/lang/fnshape.test.bt `fnshape: edge cases (local requires, param T=FnShape, mut #, anon arena fn/embed, inferred/mut fn)` |
@@ -197,28 +198,33 @@
 | 契約 | 各条件式は `bool` 型でなければならず、純粋式のみ記述できる | できる・できない | 10 | `combo:contracts:{requires,ensures}:*`<br>`combo:rules:effectful_method_in_contract`<br>`combo:rules:inspect_in_header_contracts`<br>`combo:whole:operation_requires_inspect`<br>`combo:rules:inspect_in_requires`<br>`combo:rules:inspect_in_ensures`<br>`combo:rules:inspect_in_where` |
 | 契約 | 契約を持つ関数を契約内で関数値として渡せる。渡した関数の契約も検査する | できる | 10 | `combo:contracts:function_value:*` |
 | 契約 | `ensures` の式ではその宣言の仮引数に加え、…`result`…を参照できる（本体に同名のローカル変数があっても見えない。精緻型の `where` でも同様） | できる | 17 | `combo:contracts:local_names:*` |
-| 契約 | `ensures` の式ではその宣言の仮引数…を参照できる（定義側で `_` または別の仮引数名にしてもよい） | できる | 15 | `combo:contracts:unused_params:*` |
+| 契約 | `ensures` の式ではその宣言の仮引数…を参照できる（定義側で `_` または別の仮引数名にしてもよい） | できる | 35 | `combo:contracts:unused_params:*` |
 | 契約 | `requires` では仮引数を参照できる。`result` は参照できない | できる・できない | 2 | `combo:contracts:requires:*`<br>`combo:rules:result_in_requires` |
 | 契約 | `ensures` では仮引数に加え…`result` を参照できる | できる | 2 | `combo:rules:ensures_sees_params` |
 | 契約 | 戻り値のない宣言で `result` を参照すると… | できない | 1 | `combo:rules:result_without_value` |
-| 契約 | 契約検査は、既定で実行時に評価される（…`abort()` する） | できない | 2 | tests/lang/trap.test.bt `trap: requires contract violation`<br>tests/e2e `runtime default requires`<br>`combo:rules:requires_position`<br>`combo:rules:ensures_position` |
-| 契約 | `--no-contracts`（契約・精緻型のみ無効化）…で無効化でき | できる | 2 | tests/e2e `runtime --no-contracts skips requires`<br>tests/e2e `runtime --no-contracts skips refined types`<br>tests/e2e `runtime --no-contracts keeps bounds` |
+| 契約 | 契約検査は、既定で実行時に評価される（…`abort()` する） | できない | 2 | tests/lang/trap.test.bt `trap: requires contract violation`<br>tests/e2e `runtime default requires`<br>`combo:rules:requires_position`<br>`combo:rules:ensures_position`<br>`combo:contracts:leaving:*`<br>tests/e2e `ways out of a function: unmet checks` |
+| 契約 | `--no-contracts`（契約・精緻型のみ無効化）…で無効化でき | できる | 2 | tests/e2e `runtime --no-contracts skips requires`<br>tests/e2e `runtime --no-contracts skips refined types`<br>tests/e2e `runtime --no-contracts keeps bounds`<br>tests/e2e `ways out of a function: * --no-contracts` |
 | 契約 | `--unchecked`（境界・オーバーフロー・ゼロ除算を含む全検査を無効化） | できる | 3 | なし |
 | 入口関数の宣言 | 同じ名前とシグネチャを持つ関数をちょうど 1 個定義しなければならない | できない | 5 | `combo:rules:entry_missing`<br>`combo:rules:entry_without_impl`<br>`combo:rules:extra_entry`<br>`combo:rules:entry_other_result`<br>checker.test.bt `impl_on_non_entry`<br>`combo:rules:impl_on_method` |
 | 入口関数の宣言 | `impl` のあとに書けるのは `fn`・`arena fn`・`struct`・`enum` だけである | できない | 1 | `combo:rules:impl_before_type` |
 | 入口関数の宣言 | `impl fn ...` または `impl arena fn ...` | できる | 2 | `combo:whole:arena_entry`<br>`combo:whole:no_newline_at_the_end` |
-| 入口関数の宣言 | `entry` 宣言に記述された契約は…入口関数定義に適用される | できない | 1 | `combo:whole:entry_ensures` |
+| 入口関数の宣言 | `entry` 宣言に記述された契約は…入口関数定義に適用される | できない | 1 | `combo:whole:entry_ensures`<br>`combo:whole:entry_called_by_the_program` |
 | 入口関数の宣言 | シグネチャの一致に仮引数名は影響しない | できる | 1 | `combo:whole:other_parameter_names` |
 | エフェクト操作・メソッドの宣言 | 操作は、`effect` 型に対してのみ定義でき… | できない | 1 | `combo:whole:operation_of_a_struct`<br>`combo:whole:operation_of_an_undefined_type` |
 | エフェクト操作・メソッドの宣言 | `fn T.f` / `fn T.#f` の形では宣言できない | できない | 2 | parser.test.bt `parser: file kind, platform, header, effect, and syntax errors` |
 | エフェクト操作・メソッドの宣言 | 対象を `const` なしのポインタで受け取る | できる | 1 | tests/e2e `emit effect package header (op)` |
-| エフェクト操作・メソッドの宣言 | 同一モジュールで宣言された構造体型・列挙型に対してメソッドを定義・公開できる | できる・できない | 8 | `combo:file_kinds:method:*`<br>`combo:rules:module_types`<br>`combo:rules:method_on_builtin`<br>`combo:rules:module_private_method`<br>`combo:rules:enum_method`<br>`combo:rules:method_on_refined`<br>`combo:rules:method_on_fnshape`<br>`combo:rules:header_method_on_builtin`<br>`combo:rules:module_method_on_undefined` |
+| エフェクト操作・メソッドの宣言 | 同一モジュールで宣言された構造体型・列挙型に対してメソッドを定義・公開できる | できる・できない | 10 | `combo:file_kinds:method:*`<br>`combo:rules:module_types`<br>`combo:rules:method_on_builtin`<br>`combo:rules:module_private_method`<br>`combo:rules:enum_method`<br>`combo:rules:method_of_enum_value`<br>`combo:rules:method_of_enum_value_in_module`<br>`combo:rules:method_on_refined`<br>`combo:rules:method_on_fnshape`<br>`combo:rules:header_method_on_builtin`<br>`combo:rules:module_method_on_undefined` |
 | エフェクト操作・メソッドの宣言 | `#` の有無のみが異なる同名のメソッド、フィールド名と同名のメソッドは宣言できない | できない | 2 | `combo:rules:method_with_and_without_hash`<br>`combo:rules:method_named_as_field` |
 | エフェクト操作・メソッドの宣言 | メソッド本体および契約内では、レシーバを `self` で参照する | できる・できない | 3 | `combo:rules:self_outside`<br>`combo:rules:interpolate_ptr_values`<br>`combo:rules:self_in_contract`<br>`combo:rules:self_assigned_outside` |
 | エフェクト操作・メソッドの宣言 | 非更新メソッドでは `T*`、更新メソッドでは `mut T*` | できる・できない | 2 | checker.test.bt `unused_hash_self_write`<br>`combo:rules:write_in_plain_method` |
 | エフェクト操作・メソッドの宣言 | 宣言と呼び出しで `#` の有無は一致しなければならない | できない | 2 | `combo:rules:update_without_hash`<br>`combo:rules:hash_on_plain_method` |
+| エフェクト操作・メソッドの宣言 | レシーバ内部を指すポインタを…保存し得るメソッドは、アリーナ上にない値をレシーバとして呼び出せない | できる・できない | 2 | `combo:places:method_*:*`<br>`combo:places:methods_in_a_circle`<br>`combo:places:in_*` |
 | 式 | 単項演算子は最も優先順位が高く、二項演算子は…左結合 | できる | 8 | `combo:rules:precedence`<br>`combo:rules:precedence_of_or` |
 | 式 | 演算子の表の「対象型」 | できる・できない | 15 | `combo:operators:*`<br>`combo:rules:unit_enum_equality_forms`<br>`combo:rules:payload_enum_equality`<br>`combo:rules:mixed_operands_{add,eq,lt}` |
+| 式 | 式の各部分は記述順に左から 1 回ずつ評価する（実引数・演算子・`new`・構造体リテラル・文字列テンプレート・添字・部分スライス） | できる | 26 | `combo:order:*:*` |
+| 式 | 先に評価した部分の値は、後の部分が…書き換えても変化しない | できる | 14 | `combo:order:changed_*` |
+| 式 | 代入文は代入先・値の順に評価する | できる | 5 | `combo:order:set_*:*` |
+| 式 | 構造体リテラルはフィールド宣言順ではなくリテラルに記述した順とする | できる | 2 | `combo:order:{fields,checked_fields}_in_another_order:*` |
 | 式 | `&&`・`\|\|`（短絡評価） | できる | 2 | `combo:rules:and_or_stop_early` |
 | 式 | `or`（右結合、短絡評価） | できる | 2 | tests/lang/or_none.test.bt `or none: or fallback, chaining, short-circuit, while and &&` |
 | 式 | `/` および `%` の右辺は 0 であってはならない | できない | 2 | `combo:rules:division_by_zero`<br>`combo:rules:remainder_by_zero` |
@@ -265,7 +271,7 @@
 | 添字アクセスと部分スライス | スライスに対する部分スライスは契約内では使用できない（`text` は使用可能） | できる・できない | 6 | `combo:contracts:*:sub_slice`<br>`combo:contracts:*:text_sub` |
 | 単項演算子 | `*p`: …ポインタ型以外の式に `*` は適用できない | できる・できない | 2 | `combo:rules:deref_of_value`<br>`combo:writes:{deref,mut_deref}:*` |
 | 単項演算子 | `&e`: アリーナ上の参照先にのみ適用でき… | できる | 3 | tests/lang/arena_ref.test.bt `addr_of_arena_places_ro_and_mut`<br>`combo:rules:address_of_deref` |
-| 単項演算子 | （`&e`）ローカル変数や一時値には適用できず… | できない | 2 | checker.test.bt `addr_of_local_var_err`<br>`combo:rules:address_of_call` |
+| 単項演算子 | （`&e`）ローカル変数・仮引数や一時値には適用できず… | できない | 4 | checker.test.bt `addr_of_local_var_err`<br>`combo:rules:address_of_call`<br>`combo:rules:points_into_param_address_*` |
 | 単項演算子 | （`&e`）対象が…（ポインタ・スライス・エフェクト型を除く） | できない | 3 | `combo:rules:address_of_pointer`<br>`combo:rules:address_of_slice`<br>`combo:rules:address_of_effect` |
 | 単項演算子 | （`&e`）元の参照先のアリーナ深度を引き継ぐ | できない | 1 | checker.test.bt `arena_addr_of_escape_err` |
 | 単項演算子 | `-x`: `i64` でなければならない | できない | 1 | `combo:operators:neg:*` |
@@ -295,20 +301,21 @@
 | 文 | （`while` 文）条件式は `bool` 型でなければならない | できない | 1 | `combo:rules:while_not_bool` |
 | 文 | （`while` 文）条件が `true` のあいだ繰り返す | できる | 2 | `combo:rules:while_runs_while_true` |
 | `for`・`break`・`continue` | `..<` と `..=`: 両端は `i64` 型でなければならず | できる・できない | 4 | tests/lang/control_flow.test.bt `control_flow: for loop slice range text`<br>`combo:rules:range_not_i64`<br>`combo:rules:range_start_not_i64` |
-| `for`・`break`・`continue` | ループ開始前に 1 回だけ評価される | できる | 2 | `combo:rules:range_ends_once`<br>`combo:rules:range_start_once` |
+| `for`・`break`・`continue` | ループ開始前に `start`、`end` の順に 1 回だけ評価される | できる | 4 | `combo:rules:range_ends_once`<br>`combo:rules:range_start_once`<br>`combo:order:{range,closed_range}:*` |
 | `for`・`break`・`continue` | `start >= end` または `start > end` の場合は 0 回実行する | できる | 2 | tests/lang/control_flow.test.bt `control_flow: for loop slice range text` |
 | `for`・`break`・`continue` | レンジ走査では変数は 1 個のみ…`*` は指定できない | できない | 2 | checker.test.bt `for_range_two_vars`<br>checker.test.bt `for_range_ptr_bind_err` |
 | `for`・`break`・`continue` | `for x in xs` または…`for i, x in xs`（`_` を指定可） | できる | 3 | `combo:rules:for_index_blank`<br>tests/lang/control_flow.test.bt `control_flow: for loop slice range text` |
 | `for`・`break`・`continue` | 読み取り専用スライスには既存の深い不変性規則が適用される | できない | 1 | checker.test.bt `unmarked_for_copy` |
 | `for`・`break`・`continue` | ポインタ束縛（`T*`・`mut T*`・`u8*`） | できる | 3 | tests/lang/arena_ref.test.bt `for_ptr_binding_ro_mut_and_text` |
 | `for`・`break`・`continue` | ループ変数は不変であり、本体内で再代入できない | できない | 1 | checker.test.bt `for_immutable_var` |
-| `for`・`break`・`continue` | `break` は最も内側の…ループを終了し、`continue` は次の反復へ移る | できる | 4 | `combo:rules:break_and_continue_inner`<br>`combo:rules:break_and_continue_in_while` |
+| `for`・`break`・`continue` | `break` は最も内側の…ループを終了し、`continue` は次の反復へ移る | できる | 17 | `combo:rules:break_and_continue_inner`<br>`combo:rules:break_and_continue_in_while`<br>`combo:rules:break_in_an_arm_*`<br>`combo:rules:break_in_only_wildcard_*` |
 | `for`・`break`・`continue` | ループの外側に記述すると… | できない | 2 | `combo:rules:break_outside_loop`<br>`combo:rules:continue_outside_loop` |
 | `match`・呼び出し文・`return` | 対象式は列挙型 `E` でなければならない | できない | 4 | `combo:rules:match_on_i64`<br>`combo:rules:match_other_enum`<br>`combo:rules:{if_let,let_else}_other_enum` |
-| `match`・呼び出し文・`return` | 一致するアームのブロックを実行する | できる | 2 | `combo:rules:match_runs_the_arm` |
+| `match`・呼び出し文・`return` | 一致するアームのブロックを実行する | できる | 9 | `combo:rules:match_runs_the_arm`<br>`combo:rules:one_arm_runs_*`<br>`combo:rules:only_wildcard_without_break` |
 | `match`・呼び出し文・`return` | ペイロードを持つバリアントには `(identifier)` を指定しなければならない | できない | 1 | `combo:rules:pattern_without_its_payload` |
 | `match`・呼び出し文・`return` | ペイロードを持たないバリアントには `(identifier)` を指定できない | できない | 5 | `combo:rules:pattern_with_extra_payload`<br>`combo:rules:{match,if_let,let_else,let_else_arm}_payload_of_enumerator` |
 | `match`・呼び出し文・`return` | ポインタ束縛（`v*`）は `match`・`if let`・`let ... else` で共通である | できる・できない | 9 | `combo:patterns:*` |
+| `match`・呼び出し文・`return` | ローカル変数や仮引数などの非アリーナ値に `v*` を指定すると… | できない | 10 | checker.test.bt `match_non_arena_ptr_bind_err`<br>`combo:rules:points_into_param_{match,if_let,let_else,let_else_arm}_{itself,field}`<br>`combo:rules:points_into_param_propagated` |
 | `match`・呼び出し文・`return` | OR パターン: 複数のバリアントを 1 つのアームへまとめられる | できる | 1 | tests/lang/control_flow.test.bt `control_flow: match wildcard and OR patterns` |
 | `match`・呼び出し文・`return` | OR パターン内ではペイロード変数を束縛できない | できない | 1 | checker.test.bt `match_or_bind` |
 | `match`・呼び出し文・`return` | ワイルドカード: 最後のアームにのみ…到達不能になる場合は… | できない | 3 | checker.test.bt `match_wildcard_not_last`<br>checker.test.bt `match_wildcard_unreachable`<br>`combo:rules:let_else_needless_wildcard` |

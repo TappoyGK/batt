@@ -9,7 +9,7 @@ struct Expr {
 }
 
 fn exprs() -> Expr[] {
-    let all: mut Expr[] = new [; 18]
+    let all: mut Expr[] = new [; 20]
     all.#push(Expr { label: "compare", code: "$N > 0", error: "" })
     all.#push(Expr { label: "arithmetic", code: "$N * 2 - 1 > 0 && !($N == 0)", error: "" })
     all.#push(Expr { label: "function", code: "positive($N)", error: "" })
@@ -17,6 +17,8 @@ fn exprs() -> Expr[] {
     all.#push(Expr { label: "or_none", code: "(half($N) or 1) > 0", error: "" })
     all.#push(Expr { label: "field", code: "Cell { v: $N }.v > 0", error: "" })
     all.#push(Expr { label: "enum_value", code: "Color.Red == Color.Red && $N > 0", error: "" })
+    all.#push(Expr { label: "enum_method", code: "Color.Red.is_red() && $N > 0", error: "" })
+    all.#push(Expr { label: "function_field", code: "Test { ok: positive }.ok($N)", error: "" })
     all.#push(Expr { label: "to_text", code: "$N.to_text().len() > 0 && $N > 0", error: "" })
     all.#push(Expr { label: "embed", code: "(embed \"data.txt\" as text).len() > 0 && $N > 0", error: "" })
     all.#push(Expr { label: "effect_call", code: "cli~>arg_count() >= 0 && $N > 0", error: "contract" })
@@ -48,6 +50,9 @@ fn decls() -> text {
         struct Cell { v: i64 }
         struct Bytes { all: u8[] }
         enum Color { Red = 1, Green = 2 }
+        fnshape Judge(n: i64) -> bool
+        struct Test { ok: Judge }
+        fn Color.is_red() -> bool { return *self == Color.Red }
         fn positive(n: i64) -> bool { return n > 0 }
         fn Cell.positive() -> bool { return self->v > 0 }
         fn Cell.#next() -> i64 {
@@ -146,6 +151,70 @@ fn add_function_values(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     let k_impl: cases.File = cases.File { path: "k.bt", content: "use m\nimpl fn f(n: i64) -> i64 { return m.f(n) }\n" }
     let decls: text = "use m\nuse k\nfn f(n: i64) -> i64\n    requires m.ap(m.ok, n)\n{\n    return k.f(m.f(n))\n}\n"
     out->#push(cases.prints_or_traps("combo:contracts:function_value:requires:many_files", with_files(repo.program(decls, cases.fill(run, "$F", "f")), new [m, m_impl, k, k_impl]), "5", "requires failed: ok"))
+}
+
+// A way to leave a function. 'n' is what it returns or leaves in 'c'.
+struct Leaving {
+    label: text,
+    returns: text,
+    body: text,
+}
+
+fn leavings() -> Leaving[] {
+    let all: mut Leaving[] = new [; 13]
+    all.#push(Leaving { label: "value", returns: "i64", body: "return n" })
+    all.#push(Leaving { label: "value_first", returns: "i64", body: "if n < 100 { return n }\n    return 1" })
+    all.#push(Leaving { label: "value_last", returns: "i64", body: "if n > 100 { return 1 }\n    return n" })
+    all.#push(Leaving { label: "value_in_loop", returns: "i64", body: "for i in 0..<9 {\n        if i == 0 { continue }\n        if i == 2 { return n }\n    }\n    return 1" })
+    all.#push(Leaving { label: "opt_value", returns: "i64 or none", body: "if n > 100 { return none }\n    return n" })
+    all.#push(Leaving { label: "opt_call", returns: "i64 or none", body: "return some(n)" })
+    all.#push(Leaving { label: "same_enum", returns: "E", body: "let E.Ok = pack(n)?\n    return E.Got(1)" })
+    all.#push(Leaving { label: "other_enum", returns: "E", body: "let G.Ok = G.Got(n)?\n    return E.Got(1)" })
+    all.#push(Leaving { label: "nothing", returns: "", body: "c->n = n\n    return" })
+    all.#push(Leaving { label: "nothing_first", returns: "", body: "c->n = n\n    if n < 100 { return }\n    c->n = 1" })
+    all.#push(Leaving { label: "nothing_at_end", returns: "", body: "c->n = n" })
+    all.#push(Leaving { label: "nothing_after_break", returns: "", body: "while true {\n        c->n = n\n        break\n    }" })
+    all.#push(Leaving { label: "nothing_after_continue", returns: "", body: "for i in 0..<2 {\n        if i == 0 { continue }\n        c->n = n\n    }" })
+    return all
+}
+
+// 'ensures' and the 'where' of the result look at every value that leaves a function, and
+// at nothing for 'none'. "契約検査は、既定で実行時に評価される"
+fn add_leaving(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
+    let types: text = "struct C { n: i64 }\nenum E { Ok, Got(i64) }\nenum G { Ok, Got(i64) }\nfn E.good() -> bool {\n    if let E.Got(n) = *self { return n > 0 }\n    return false\n}\nfn some(n: i64) -> i64 or none {\n    if n == 0 { return none }\n    return n\n}\nfn pack(n: i64) -> E { return E.Got(n) }\ntype Pos = i64 where self > 0\n"
+    let set: text = "let c: mut C* = new C { n: 1 }\n    let mut n: i64 = 5\n    if bad { n = -5 }"
+    for prefix in new ["", "arena "] {
+        let mut kind: text = "fn"
+        if !prefix.is_empty() { kind = "arena_fn" }
+        for l in leavings() {
+            let mut cond: text = "result > 0"
+            let mut arrow: text = " -> #{l.returns}"
+            let mut params: text = "(n: i64)"
+            let mut call: text = "let _ = $F(n)"
+            if l.returns.eq("E") { cond = "result.good()" }
+            if l.returns.ends_with("none") { call = "if let _ = $F(n) {}" }
+            if l.returns.is_empty() {
+                cond = "c->n > 0"
+                arrow = ""
+                params = "(#c: mut C*, n: i64)"
+                call = "$F(#c, n)"
+            }
+            let name: text = "combo:contracts:leaving:#{l.label}:#{kind}"
+            let decls: text = "#{types}fnshape F#{params}#{arrow}\n#{prefix}fn f#{params}#{arrow}\n    ensures #{cond}\n{\n    #{l.body}\n}\n"
+            out->#push(cases.prints_or_traps("#{name}:called", repo.program(decls, "#{set}\n    #{cases.fill(call, "$F", "f")}\n    return \"ok\""), "ok", "ensures failed: f"))
+            out->#push(cases.prints_or_traps("#{name}:fn_value", repo.program(decls, "#{set}\n    let g: F = f\n    #{cases.fill(call, "$F", "g")}\n    return \"ok\""), "ok", "ensures failed: f"))
+            if l.returns.starts_with("i64") {
+                let refined: text = "#{types}#{prefix}fn f#{params}#{cases.fill(arrow, "i64", "Pos")} {\n    #{l.body}\n}\n"
+                out->#push(cases.prints_or_traps("#{name}:refined", repo.program(refined, "#{set}\n    #{cases.fill(call, "$F", "f")}\n    return \"ok\""), "ok", "refinement failed: Pos"))
+            }
+        }
+        for body in new ["if n < 0 { return none }\n    return n", "return some(n + 5)", "let m = some(n + 5)?\n    return m"] {
+            let mut label: text = "written"
+            if body.starts_with("return") { label = "from_call" } else if body.starts_with("let") { label = "passed_on" }
+            let decls: text = "#{types}#{prefix}fn f(n: i64) -> Pos or none\n    ensures result > 0\n{\n    #{body}\n}\n"
+            out->#push(cases.prints_both("combo:contracts:leaving:none:#{label}:#{kind}", repo.program(decls, "#{set}\n    if let _ = f(n) { return \"value\" }\n    return \"none\""), "value", "none"))
+        }
+    }
 }
 
 // "対応する定義…に書くと、宣言と同じ条件であってもコンパイル時エラーである"
@@ -264,8 +333,10 @@ fn add_local_names(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
 // definition does not use ('_') or names in another way.
 fn add_unused_params(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     for shape in new ["function", "method", "all_unused", "one_unused", "swapped", "hidden"] {
-        for clause in new ["requires a > 0", "ensures result == a"] {
+        for clause in new ["requires a > 0", "ensures result == a", "requires ok(a)", "requires ap(ok, a)", "ensures same(result, a)"] {
             let kind: text = clause[0:clause.index_of(" ") or 0]
+            let mut form: text = kind
+            if clause.contains("ap(") { form = "#{kind}_function_value" } else if clause.contains("(") { form = "#{kind}_call" }
             let mut decl: text = "fn f(a: i64) -> i64"
             let mut def: text = "impl fn f(_: i64) -> i64 { return 5 }"
             let mut call: text = "k.f(n)"
@@ -286,11 +357,20 @@ fn add_unused_params(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
                     def = "impl fn f(_: i64, a: i64) -> i64 {\n    for _, a in new [5] { return a }\n    return a\n}"
                 }
             }
-            let header: cases.File = cases.File { path: "k.h.bt", content: "struct X { v: i64 }\n#{decl}\n    #{clause}\n" }
-            let source: cases.File = cases.File { path: "k.bt", content: "#{def}\n" }
+            let header: cases.File = cases.File { path: "k.h.bt", content: "struct X { v: i64 }\nfnshape F(n: i64) -> bool\nfn ok(n: i64) -> bool\nfn ap(f: F, n: i64) -> bool\nfn same(n: i64, m: i64) -> bool\n#{decl}\n    #{clause}\n" }
+            let source: cases.File = cases.File { path: "k.bt", content: "impl fn ok(n: i64) -> bool { return n > 0 }\nimpl fn ap(f: F, n: i64) -> bool { return f(n) }\nimpl fn same(n: i64, m: i64) -> bool { return n == m }\n#{def}\n" }
             let run: text = "let mut n: i64 = 5\n    if bad { n = -10 }\n    let x = k.X { v: 1 }\n    return (#{call} + x.v).to_text()"
-            out->#push(cases.prints_or_traps("combo:contracts:unused_params:#{shape}:#{kind}", with_files(repo.program("use k\n", run), new [header, source]), "6", "#{kind} failed: f"))
+            out->#push(cases.prints_or_traps("combo:contracts:unused_params:#{shape}:#{form}", with_files(repo.program("use k\n", run), new [header, source]), "6", "#{kind} failed: f"))
         }
+    }
+
+    // An effect parameter comes before the others
+    for clause in new ["requires ok(a)", "ensures result == a"] {
+        let kind: text = clause[0:clause.index_of(" ") or 0]
+        let header: cases.File = cases.File { path: "k.ph.bt", content: "platform sys\nfn ok(n: i64) -> bool\nfn f(cli: cli.Cli; b: i64, a: i64) -> i64\n    #{clause}\n" }
+        let source: cases.File = cases.File { path: "k.p.bt", content: "platform sys\nimpl fn ok(n: i64) -> bool { return n > 0 }\nimpl fn f(a: cli.Cli; _: i64, b: i64) -> i64 {\n    let _ = a~>arg_count()\n    if b > 0 { return b }\n    return 7\n}\n" }
+        let main: cases.File = cases.File { path: "main.p.bt", content: "platform sys\nuse k\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    let mut n: i64 = 5\n    if cli~>arg_count() > 0 { n = -10 }\n    cli~>println(k.f(cli; 1, n).to_text())\n    return 0\n}\n" }
+        out->#push(cases.prints_or_traps("combo:contracts:unused_params:effect:#{kind}", repo.app(new [header, source, main]), "5", "#{kind} failed: f"))
     }
 
     // Both the type and a contract check the same parameter
@@ -328,6 +408,7 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
         }
     }
     add_function_values(repo, #out)
+    add_leaving(repo, #out)
     add_on_definitions(repo, #out)
     add_header_uses(repo, #out)
     add_local_names(repo, #out)

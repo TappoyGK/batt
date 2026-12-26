@@ -1,0 +1,114 @@
+impl fn no_var() -> VarId { return VarId { index: -1 } }
+
+impl fn VarId.is_none() -> bool { return self->index < 0 }
+
+fn Timing.rank() -> i64 {
+    if *self == Timing.Changes { return 3 }
+    if *self == Timing.Runs { return 2 }
+    if *self == Timing.Reads { return 1 }
+    return 0
+}
+
+impl fn later(a: Timing, b: Timing) -> Timing {
+    if a.rank() > b.rank() { return a }
+    return b
+}
+
+// Whether two expressions that are written in this order give something else when C runs
+// the second one first
+impl fn order_matters(first: Timing, second: Timing) -> bool {
+    if first == Timing.Fixed || second == Timing.Fixed { return false }
+    if first == Timing.Changes || second == Timing.Changes { return true }
+    return first == Timing.Runs && second == Timing.Runs
+}
+
+impl fn named(name: text) -> Expr {
+    return Expr { node: Node.Name(name), timing: Timing.Fixed }
+}
+
+impl fn text_of(s: text) -> Expr {
+    return Expr { node: Node.Text(s), timing: Timing.Fixed }
+}
+
+fn all_timing(xs: Expr[]) -> Timing {
+    let mut timing: Timing = Timing.Fixed
+    for x in xs { timing = later(timing, x.timing) }
+    return timing
+}
+
+// A call of what the runtime or this compiler has, which only makes a value
+impl fn call(name: text, args: Expr[]) -> Expr {
+    return Expr { node: Node.Call(Call { callee: new named(name), args: args, has_place: false }), timing: later(all_timing(args), Timing.Reads) }
+}
+
+// The same for one that can stop the program, and then reports the place
+impl fn checked_call(name: text, args: Expr[]) -> Expr {
+    return Expr { node: Node.Call(Call { callee: new named(name), args: args, has_place: true }), timing: later(all_timing(args), Timing.Reads) }
+}
+
+// A call of what the program has, or of what changes one of its arguments
+impl fn program_call(callee: Expr, args: Expr[], has_place: bool, changes: bool) -> Expr {
+    let mut timing: Timing = later(all_timing(args), Timing.Runs)
+    if changes { timing = Timing.Changes }
+    return Expr { node: Node.Call(Call { callee: new callee, args: args, has_place: has_place }), timing: timing }
+}
+
+impl fn prefix(op: PrefixOp, x: Expr) -> Expr {
+    let mut timing: Timing = x.timing
+    if op == PrefixOp.Deref { timing = later(timing, Timing.Reads) }
+    return Expr { node: Node.Prefix(Prefix { op: op, x: new x }), timing: timing }
+}
+
+impl fn next(x: Expr) -> Expr { return prefix(PrefixOp.Next, x) }
+
+impl fn infix(op: text, left: Expr, right: Expr) -> Expr {
+    return Expr { node: Node.Infix(Infix { op: op, left: new left, right: new right }), timing: later(left.timing, right.timing) }
+}
+
+impl fn choice(cond: Expr, yes: Expr, no: Expr) -> Expr {
+    return Expr { node: Node.Choice(Choice { cond: new cond, yes: new yes, no: new no }), timing: later(cond.timing, later(yes.timing, no.timing)) }
+}
+
+impl fn member(x: Expr, arrow: bool, name: text) -> Expr {
+    let mut timing: Timing = x.timing
+    if arrow { timing = later(timing, Timing.Reads) }
+    return Expr { node: Node.Member(Member { x: new x, arrow: arrow, name: name }), timing: timing }
+}
+
+impl fn elem(x: Expr, index: Expr) -> Expr {
+    return Expr { node: Node.Elem(Elem { x: new x, index: new index }), timing: later(Timing.Reads, later(x.timing, index.timing)) }
+}
+
+// The address of a place. What is there does not matter, only how to get to it.
+impl fn addr(x: Expr) -> Expr {
+    let mut timing: Timing = x.timing
+    match x.node {
+        Node.Var(_) => { timing = Timing.Fixed }
+        Node.Member(m) => {
+            if m.arrow { timing = m.x->timing }
+        }
+        _ => {}
+    }
+    return Expr { node: Node.Prefix(Prefix { op: PrefixOp.Addr, x: new x }), timing: timing }
+}
+
+impl fn paren(x: Expr) -> Expr {
+    match x.node {
+        Node.Paren(_) | Node.Infix(_) => { return x }
+        _ => { return Expr { node: Node.Paren(new x), timing: x.timing } }
+    }
+}
+
+impl fn struct_lit(ctype: text, inits: Init[], is_short: bool) -> Expr {
+    let mut timing: Timing = Timing.Fixed
+    for i in inits { timing = later(timing, i.value.timing) }
+    return Expr { node: Node.StructLit(StructLit { ctype: ctype, inits: inits, is_short: is_short }), timing: timing }
+}
+
+impl fn array_lit(ctype: text, items: Expr[]) -> Expr {
+    return Expr { node: Node.ArrayLit(ArrayLit { ctype: ctype, items: items }), timing: all_timing(items) }
+}
+
+impl fn fixed_var(id: VarId) -> Expr { return Expr { node: Node.Var(id), timing: Timing.Fixed } }
+
+impl fn mut_var(id: VarId) -> Expr { return Expr { node: Node.Var(id), timing: Timing.Reads } }

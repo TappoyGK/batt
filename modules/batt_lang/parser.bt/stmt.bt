@@ -107,6 +107,8 @@ fn Parser.is_assign_target() -> bool {
     return self->peek_at(off).kind == token.Kind.Assign
 }
 
+// Whether an arm is next, and not a statement: both may start with a name, as in 'E.B(m*) =>'
+// and 'e.b(m * n)'.
 fn Parser.is_match_arm_start() -> bool {
     let t0: token.Token = self->cur()
     if t0.kind == token.Kind.Ident && t0.lit.eq("_") && self->peek_at(1).kind == token.Kind.FatArrow {
@@ -118,11 +120,11 @@ fn Parser.is_match_arm_start() -> bool {
             off = off + 2
         }
         if self->peek_at(off).kind == token.Kind.LParen {
-            if self->peek_at(off + 1).kind == token.Kind.Ident && self->peek_at(off + 2).kind == token.Kind.RParen {
-                off = off + 3
-            } else {
-                return false
-            }
+            if self->peek_at(off + 1).kind != token.Kind.Ident { return false }
+            off = off + 2
+            if self->peek_at(off).kind == token.Kind.Star { off = off + 1 }
+            if self->peek_at(off).kind != token.Kind.RParen { return false }
+            off = off + 1
         }
         let nk: token.Kind = self->peek_at(off).kind
         return nk == token.Kind.FatArrow || nk == token.Kind.Pipe

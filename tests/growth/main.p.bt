@@ -1,0 +1,179 @@
+platform sys
+use shapes
+use util.strbuf as sb
+
+struct Cost {
+    // User time in hundredths of a second
+    time: i64,
+    // The largest memory in use, in KiB
+    memory: i64,
+}
+
+// The digits in the text, as one number
+fn digits(s: text) -> i64 {
+    let mut n: i64 = 0
+    for b in s {
+        if b >= '0' && b <= '9' { n = n * 10 + (b.to_i64() - '0'.to_i64()) }
+    }
+    return n
+}
+
+// The number written before this word.
+fn number_before(s: text, word: text) -> i64 or none {
+    let at = s.index_of(word)?
+    let mut end: i64 = at
+    while end > 0 && s.byte(end - 1) == ' ' { end = end - 1 }
+    let mut start: i64 = end
+    while start > 0 && s.byte(start - 1) != ' ' && s.byte(start - 1) != '\n' { start = start - 1 }
+    if start == end { return none }
+    return digits(s[start:end])
+}
+
+// 'batt check' or 'batt emit' of the program, by the 'time' of the system.
+fn cost_of(proc: proc.Proc, env: env.Env; argv: text[]) -> Cost or none {
+    let is_mac: bool = env~>os_name().eq("darwin")
+    let mut words: text[] = new ["/usr/bin/time", "-f", "%U user %M maximum"]
+    if is_mac { words = new ["/usr/bin/time", "-l"] }
+    let all: mut text[] = new [; words.len() + argv.len()]
+    for w in words { all.#push(w) }
+    for w in argv { all.#push(w) }
+    let res: proc.ProcOutput = proc~>exec(all)
+    if res.exit_code != 0 { return none }
+    let time = number_before(res.err, " user")?
+    let memory = number_before(res.err, " maximum")?
+    if is_mac { return Cost { time: time, memory: memory / 1024 } }
+    return Cost { time: time, memory: memory }
+}
+
+struct Growth {
+    small: Cost,
+    big: Cost,
+}
+
+// A short time says nothing.
+fn Growth.is_too_slow(limit: i64) -> bool {
+    return self->big.time > 10 && self->big.time > limit * self->small.time
+}
+
+fn Growth.is_too_large(limit: i64) -> bool { return self->big.memory > limit * self->small.memory }
+
+fn seconds(time: i64) -> text {
+    if time % 100 < 10 { return "#{time / 100}.0#{time % 100} s" }
+    return "#{time / 100}.#{time % 100} s"
+}
+
+fn Growth.to_text() -> text {
+    return "#{seconds(self->small.time)} -> #{seconds(self->big.time)}, #{self->small.memory / 1024} MB -> #{self->big.memory / 1024} MB"
+}
+
+struct Pair {
+    small: text[],
+    big: text[],
+}
+
+// Runs both 'times' times and takes the least time of each.
+fn growth_of(proc: proc.Proc, env: env.Env; p: Pair, times: i64) -> Growth or none {
+    let first_small = cost_of(proc, env; p.small)?
+    let first_big = cost_of(proc, env; p.big)?
+    let mut small: Cost = first_small
+    let mut big: Cost = first_big
+    for _ in 1..<times {
+        let s = cost_of(proc, env; p.small)?
+        let b = cost_of(proc, env; p.big)?
+        if s.time < small.time { small = s }
+        if b.time < big.time { big = b }
+    }
+    return Growth { small: small, big: big }
+}
+
+// Memory is always the same. The time depends on what else the machine does, so it is wrong
+// only if it stays wrong.
+fn steady_growth(proc: proc.Proc, env: env.Env; p: Pair, limit: i64) -> Growth or none {
+    let once = growth_of(proc, env; p, 1)?
+    let mut found: Growth = once
+    for _ in 0..<2 {
+        if !found.is_too_slow(limit) { break }
+        let again = growth_of(proc, env; p, 3)?
+        found = again
+    }
+    return found
+}
+
+fn write_app(fs: fs.Fs; root: text, dir: text, program: text) -> bool {
+    let toml: text = """
+        [package]
+        name = "growth_app"
+        version = "0.1.0"
+        kind = "app"
+
+        [app]
+        entry = "main.p.bt"
+        platform = "sys"
+
+        [dependencies.sys]
+        path = "#{root}/platforms/sys"
+        """
+    let fs.IoStatus.Ok = fs~>mkdir_all(dir) else { return false }
+    let fs.IoStatus.Ok = fs~>write_file(sb.path_join(dir, "batt.toml"), toml) else { return false }
+    let fs.IoStatus.Ok = fs~>write_file(sb.path_join(dir, "main.p.bt"), program) else { return false }
+    return true
+}
+
+// growth <batt> [part of the names to run]
+// With a part of the names, it also prints what was measured.
+impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, env: env.Env;) -> i64 {
+    if cli~>arg_count() == 0 {
+        cli~>eprintln("usage: growth <batt> [part of the names to run]")
+        return 2
+    }
+    let fs.PathResult.Ok(batt) = fs~>abs_path(cli~>arg(0)) else {
+        cli~>eprintln("error: no such compiler: #{cli~>arg(0)}")
+        return 1
+    }
+    let fs.PathResult.Ok(root) = fs~>cwd() else {
+        cli~>eprintln("error: cannot find the current directory")
+        return 1
+    }
+    let fs.PathResult.Ok(work) = fs~>mkdir_temp("batt_growth_") else {
+        cli~>eprintln("error: cannot make a work directory")
+        return 1
+    }
+    let mut part: text = ""
+    if cli~>arg_count() > 1 { part = cli~>arg(1) }
+    let small: text = sb.path_join(work, "small")
+    let big: text = sb.path_join(work, "big")
+    let mut passed: i64 = 0
+    let mut failed: i64 = 0
+    for s* in shapes.all() {
+        if !s->name.contains(part) { continue }
+        if !write_app(fs; root, small, s->program(s->count)) || !write_app(fs; root, big, s->program(s->count * 2)) {
+            cli~>eprintln("error: cannot write the programs")
+            return 1
+        }
+        for command in new ["check", "emit"] {
+            let mut p: Pair = Pair { small: new [batt, "check", small], big: new [batt, "check", big] }
+            if command.eq("emit") {
+                p = Pair { small: new [batt, "emit", "-o", "#{small}_c", small], big: new [batt, "emit", "-o", "#{big}_c", big] }
+            }
+            let name: text = "#{command}, #{s->name}, #{s->count} -> #{s->count * 2}"
+            let found = steady_growth(proc, env; p, s->limit) else {
+                cli~>println("  FAIL: #{name}: it does not end well: #{first_line(proc~>exec(p.small).err)}")
+                failed = failed + 1
+                continue
+            }
+            if found.is_too_slow(s->limit) || found.is_too_large(s->limit) {
+                cli~>println("  FAIL: #{name}: more than #{s->limit} times as much: #{found.to_text()}")
+                failed = failed + 1
+            } else {
+                if !part.is_empty() { cli~>println("  #{name}: #{found.to_text()}") }
+                passed = passed + 1
+            }
+        }
+    }
+    let _ = fs~>remove_all(work)
+    cli~>println("Summary: #{passed} passed, #{failed} failed")
+    if failed > 0 || passed == 0 { return 1 }
+    return 0
+}
+
+fn first_line(s: text) -> text { return s[:s.index_byte('\n') or s.len()] }

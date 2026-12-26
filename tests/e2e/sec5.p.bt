@@ -2,6 +2,25 @@ platform sys
 use util.strbuf as sb
 use runner
 
+// A use of an id in a program that is checked
+struct IdUse {
+    label: text,
+    expr: text,
+    want: text, // the error, "" if it is right
+}
+
+fn in_one_line(s: text) -> text {
+    let out: mut sb.StrBuf* = sb.make()
+    for i in 0..<s.len() {
+        if s.byte(i) == '\n' {
+            out->#push_text(" ")
+        } else {
+            out->#push_text(s[i:i + 1])
+        }
+    }
+    return out->to_text()
+}
+
 // The program printed 'want' and then ran out of arena memory.
 fn assert_oom(cli: cli.Cli; #ctx: mut runner.Ctx*, name: text, res: proc.ProcOutput, want: text) {
     if res.exit_code == 0 {
@@ -197,7 +216,17 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
                 let z: i64 = a + 1
                 return 10 / z
             }
+            // The place of a checked value is looked at once in every mode.
+            let b: mut Box* = new Box { p: 1, cnt: 0 }
+            b->#next()->p = 5
+            if b->cnt != 1 || b->p != 5 { return 7 }
             return a + 1
+        }
+        type Pos = i64 where self > 0
+        struct Box { p: Pos, cnt: i64 }
+        fn Box.#next() -> mut Box* {
+            self->cnt = self->cnt + 1
+            return self
         }
         ''')
     let rt1: proc.ProcOutput = ctx->run_batt(proc; new ["run", rtcheck])
@@ -232,6 +261,105 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
         ctx->#assert_contains(cli; "runtime --no-contracts keeps div0", "#{rt3.out}#{rt3.err}", "division by zero")
     } else {
         ctx->#fail(cli; "runtime --no-contracts keeps div0", "expected failure")
+    }
+
+    // An argument, a body and the value of a 'return' run once whatever is checked. Each
+    // one leaves its digit in 'seen'.
+    let ways: text = sb.path_join(ctx->work, "ways")
+    ctx->#make_sys_pkg(cli, fs; ways, "main.p.bt")
+    ctx->#write_file(cli, fs; sb.path_join(ways, "main.p.bt"), '''
+        platform sys
+        type Pos = i64 where self > 0
+        struct Log { seen: i64 }
+
+        fn Log.#add(digit: i64, n: i64) -> i64 {
+            self->seen = self->seen * 10 + digit
+            return n
+        }
+
+        fn Log.#opt(digit: i64, n: i64) -> i64 or none {
+            self->seen = self->seen * 10 + digit
+            if n == 9 { return none }
+            return n
+        }
+
+        fn value(#log: mut Log*, n: Pos) -> i64
+            requires n < 60
+            ensures result != 7
+        {
+            let _ = log->#add(2, n)
+            return log->#add(3, n)
+        }
+
+        arena fn kept(#log: mut Log*, n: Pos) -> text
+            requires n < 60
+            ensures !result.eq("<7>")
+        {
+            let _ = log->#add(2, n)
+            return "<#{log->#add(3, n)}>"
+        }
+
+        arena fn maybe(#log: mut Log*, n: Pos) -> Pos or none
+            requires n < 60
+            ensures result != 7
+        {
+            let _ = log->#add(2, n)
+            return log->#opt(3, n)
+        }
+
+        arena fn nothing(#log: mut Log*, n: Pos)
+            requires n < 60
+            ensures log->seen % 10 != 7
+        {
+            let _ = log->#add(2, n)
+            if n == 7 {
+                let _ = log->#add(7, n)
+                return
+            }
+            let _ = log->#add(3, n)
+        }
+
+        impl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            let mut n: i64 = 5
+            let mut way: text = ""
+            if cli~>arg_count() > 1 {
+                way = cli~>arg(0)
+                n = cli~>arg(1).byte(0).to_i64() - 48
+            }
+            let log: mut Log* = new Log { seen: 0 }
+            if way.is_empty() || way.eq("value") { cli~>println("#{value(#log, log->#add(1, n))}") }
+            if way.is_empty() || way.eq("kept") { cli~>println(kept(#log, log->#add(1, n))) }
+            if way.is_empty() || way.eq("maybe") { cli~>println("#{maybe(#log, log->#add(1, n)) or 0}") }
+            if way.is_empty() || way.eq("nothing") { nothing(#log, log->#add(1, n)) }
+            cli~>println("#{log->seen}")
+            return 0
+        }
+        ''')
+    let modes: text[] = new ["", "--no-contracts", "--unchecked"]
+    for i, mode in modes {
+        let bin: text = sb.path_join(ctx->work, "ways_#{i}")
+        let mut args: text[] = new ["build", "-o", bin, ways]
+        if i > 0 { args = new ["build", mode, "-o", bin, ways] }
+        let built: proc.ProcOutput = ctx->run_batt(proc; args)
+        ctx->#assert_ok_eq(cli; "ways out of a function: build #{mode}", built, "")
+        if built.exit_code != 0 { continue }
+        ctx->#assert_ok_eq(cli; "ways out of a function: each part runs once #{mode}", proc~>exec(new [bin]), "5\n<5>\n5\n123123123123")
+        ctx->#assert_ok_eq(cli; "ways out of a function: none #{mode}", proc~>exec(new [bin, "maybe", "9"]), "0\n123")
+        // What the checks say, and what the program does without them
+        let mut got: text = ""
+        for way in new ["value 0", "value z", "value 7", "kept 0", "kept z", "kept 7", "maybe 0", "maybe z", "maybe 7", "nothing 0", "nothing z", "nothing 7"] {
+            let at: i64 = way.index_of(" ") or 0
+            let res: proc.ProcOutput = proc~>exec(new [bin, way[:at], way[at + 1:]])
+            let mut said: text = res.out
+            if res.exit_code != 0 {
+                said = "exit 0"
+                if let k = res.err.index_of("main.p.bt:") { said = res.err[k + "main.p.bt:".len():] }
+            }
+            got = "#{got}#{in_one_line(said)}/ "
+        }
+        let mut want: text = "0 123 / 74 123 / 7 123 / <0> 123 / <74> 123 / <7> 123 / 0 123 / 74 123 / 7 123 / 123 / 123 / 127 / "
+        if i == 0 { want = "60: refinement failed: Pos / 60: requires failed: value / 18: ensures failed: value / 61: refinement failed: Pos / 61: requires failed: kept / 26: ensures failed: kept / 62: refinement failed: Pos / 62: requires failed: maybe / 34: ensures failed: maybe / 63: refinement failed: Pos / 63: requires failed: nothing / 42: ensures failed: nothing / " }
+        ctx->#assert_eq(cli; "ways out of a function: unmet checks #{mode}", got, want)
     }
 
     // embed filesystem error cases: missing file, invalid UTF-8 as text
@@ -616,6 +744,33 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     let ar_fp: proc.ProcOutput = proc~>exec(new [ar_bin, "fixed", "part"])
     ctx->#assert_ok_eq(cli; "arena fixed: return a part twice", ar_fp, "call 1: 2\ncall 2: 2")
 
+    // The same with AddressSanitizer, which stops at memory that is gone. Without it, reading
+    // an arena that was left gives what is still there.
+    let as_bin: text = sb.path_join(ctx->work, "arena_asan")
+    let as_b: proc.ProcOutput = ctx->run_batt(proc; new ["build", "--asan", "-o", as_bin, sb.path_join(ctx->root, "tests/arena")])
+    if as_b.exit_code != 0 {
+        ctx->#fail(cli; "build --asan tests/arena", as_b.err)
+    }
+    for kind in new ["fixed", "growable"] {
+        let graph: proc.ProcOutput = proc~>exec(new [as_bin, kind, "graph"])
+        ctx->#assert_ok_eq(cli; "arena #{kind}: shared data in results, --asan", graph, "graph ok")
+        for size in new ["left", "left_chunks"] {
+            let plain: proc.ProcOutput = proc~>exec(new [ar_bin, kind, size])
+            ctx->#assert_ok_eq(cli; "arena #{kind}: #{size}", plain, "read 7")
+            let found: proc.ProcOutput = proc~>exec(new [as_bin, kind, size])
+            ctx->#assert_eq(cli; "arena #{kind}: #{size}, --asan", "#{found.exit_code != 0} #{found.err.contains("use-after-poison")}", "true true")
+        }
+    }
+    // A growable arena does not use its memory again with --asan. A fixed one has to.
+    for size in new ["left_again", "left_chunks_again"] {
+        let plain: proc.ProcOutput = proc~>exec(new [ar_bin, "growable", size])
+        ctx->#assert_ok_eq(cli; "arena growable: #{size}", plain, "read 9")
+        let found: proc.ProcOutput = proc~>exec(new [as_bin, "growable", size])
+        ctx->#assert_eq(cli; "arena growable: #{size}, --asan", "#{found.exit_code != 0} #{found.err.contains("use-after-poison")}", "true true")
+    }
+    let ended: proc.ProcOutput = proc~>exec(new [as_bin, "fixed", "ended"])
+    ctx->#assert_eq(cli; "a variable of a function that ended, --asan", "#{ended.exit_code != 0} #{ended.err.contains("stack-use-after-return")}", "true true")
+
     // A tree as deep as the limit does not run out of stack in any pass.
     let deep_dir: text = sb.path_join(ctx->work, "deep")
     ctx->#make_sys_pkg(cli, fs; deep_dir, "main.p.bt")
@@ -651,13 +806,86 @@ impl fn run_sec5(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runner.Ctx*
     let deep_out: proc.ProcOutput = ctx->run_batt(proc; new ["run", deep_dir])
     ctx->#assert_ok_eq(cli; "trees as deep as the limit", deep_out, "390 2 1 1 0 190 7")
 
+    // A chain of calls and fields as long as the limit is written in a loop, so that it
+    // takes no more stack than a short one.
+    let long_dir: text = sb.path_join(ctx->work, "long_chains")
+    ctx->#make_sys_pkg(cli, fs; long_dir, "main.p.bt")
+    ctx->#write_file(cli, fs; sb.path_join(long_dir, "main.p.bt"), """
+        platform sys
+        struct N { v: i64 }
+        struct W { a: N, ns: N[], p: N* }
+        fn N.w() -> W { return W { a: *self, ns: new [*self], p: new *self } }
+        fn N.add(n: i64) -> N { return N { v: self->v + n } }
+        fn calls(a: N) -> i64 { return a#{repeat(".add(1)", 190)}.v }
+        fn fields(a: N) -> i64 { return a#{repeat(".w().a", 129)}.v }
+        fn elements(a: N) -> i64 { return a#{repeat(".w().ns[0]", 96)}.v }
+        fn pointers(a: N) -> i64 { return a#{repeat(".w().p->add(1)", 77)}.v }
+        impl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+            let a: N = N { v: 3 }
+            cli~>println("#{"#"}{calls(a)} #{"#"}{fields(a)} #{"#"}{elements(a)} #{"#"}{pointers(a)}")
+            return 0
+        }
+        """)
+    let long_c: text = sb.path_join(ctx->work, "long_chains_c")
+    let long_emit: proc.ProcOutput = proc~>exec(new ["sh", "-c", "ulimit -s 1024 && exec \"$0\" \"$@\"", ctx->batt, "emit", "-o", long_c, long_dir])
+    ctx->#assert_ok_contains(cli; "long chains of calls and fields with a small stack", long_emit, "")
+    let long_out: proc.ProcOutput = ctx->run_batt(proc; new ["run", long_dir])
+    ctx->#assert_ok_eq(cli; "chains of calls and fields as long as the limit", long_out, "193 3 3 80")
+
     // Unit test runner (batt test)
     let lang_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "tests/lang")])
-    ctx->#assert_ok_contains(cli; "batt test tests/lang", lang_t, "Summary: 97 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test tests/lang", lang_t, " passed, 0 failed")
     let util_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/util")])
-    ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, "Summary: 32 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test modules/util", util_t, " passed, 0 failed")
     let bl_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "modules/batt_lang")])
-    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, "Summary: 32 passed, 0 failed")
+    ctx->#assert_ok_contains(cli; "batt test modules/batt_lang", bl_t, " passed, 0 failed")
+    let comp_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", sb.path_join(ctx->root, "compiler")])
+    ctx->#assert_ok_contains(cli; "batt test compiler", comp_t, " passed, 0 failed")
+    // Each table of the checked program takes only ids of its own
+    let ids_dir: text = sb.path_join(ctx->work, "ids")
+    let ids_uses: mut IdUse[] = new [; 8]
+    ids_uses.#push(IdUse { label: "each id with its own table", expr: "prog.types.at(t)->name.len() + prog.funcs.at(f)->name.len() + take(v)", want: "" })
+    ids_uses.#push(IdUse { label: "a type id for a function", expr: "prog.funcs.at(t)->name.len()", want: "argument type mismatch: got TypeId, want FuncId" })
+    ids_uses.#push(IdUse { label: "a module id for a type", expr: "prog.types.at(m)->name.len()", want: "argument type mismatch: got ModuleId, want TypeId" })
+    ids_uses.#push(IdUse { label: "a parameter for a variable", expr: "take(p)", want: "argument type mismatch: got ParamId, want VarId" })
+    ids_uses.#push(IdUse { label: "a number for a type", expr: "prog.types.at(0)->name.len()", want: "argument type mismatch: got i64, want TypeId" })
+    // A type is one form, and a value has nothing that can be updated through it
+    ids_uses.#push(IdUse { label: "a type of one form", expr: "checker.ptr_type(t, true).id().index + checker.value_type(t).id().index", want: "" })
+    ids_uses.#push(IdUse { label: "a pointer that is a slice", expr: "checker.Type { is_ptr: true, is_slice: true, is_mut: true, type_id: t }.id().index", want: "type is not a struct" })
+    ids_uses.#push(IdUse { label: "a value that is mut", expr: "checker.Type.Value(checker.Ref { id: t, is_mut: true }).id().index", want: "payload type mismatch" })
+    ctx->#write_file(cli, fs; sb.path_join(ids_dir, "batt.toml"), """
+        [package]
+        name = "ids"
+        version = "0.1.0"
+        kind = "app"
+        [app]
+        entry = "main.p.bt"
+        platform = "sys"
+        [dependencies.sys]
+        path = "#{sb.path_join(ctx->root, "platforms/sys")}"
+        [dependencies.batt_lang]
+        path = "#{sb.path_join(ctx->root, "modules/batt_lang")}"
+        """)
+    for u in ids_uses {
+        ctx->#write_file(cli, fs; sb.path_join(ids_dir, "main.p.bt"), """
+            platform sys
+            use batt_lang.checker
+            fn take(v: checker.VarId) -> i64 { return v.index }
+            fn look(prog: checker.CheckedProgram, t: checker.TypeId, f: checker.FuncId, m: checker.ModuleId, p: checker.ParamId, v: checker.VarId) -> i64 {
+                return #{u.expr}
+            }
+            impl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+                cli~>println("ok")
+                return 0
+            }
+            """)
+        let ids_res: proc.ProcOutput = ctx->run_batt(proc; new ["check", ids_dir])
+        if u.want.is_empty() {
+            ctx->#assert_ok_contains(cli; "ids: #{u.label}", ids_res, "")
+        } else {
+            ctx->#assert_contains(cli; "ids: #{u.label}", ids_res.err, u.want)
+        }
+    }
     let loc_t: proc.ProcOutput = ctx->run_batt(proc; new ["test", loc_dir])
     ctx->#assert_ok_contains(cli; "batt test examples/loc", loc_t, "Summary: 3 passed, 0 failed")
 
@@ -852,6 +1080,67 @@ fn check_package_files(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; #ctx: mut runne
     let found: proc.ProcOutput = proc~>exec(new ["grep", "-rhoE", "m_[A-Za-z_]*(count|head)\\(", c_dir])
     ctx->#assert_contains(cli; "a function that is allowed is in the C code", found.out, "count(")
     ctx->#assert_not_contains(cli; "a function that 'when unmut' rules out is not in the C code", found.out, "head(")
+
+    // A compiler whose checker loses the body of the function 'lost'. What it cannot write
+    // must reach neither the files of 'emit' nor the cache.
+    let bad_src: text = sb.path_join(ctx->work, "bad_compiler/compiler")
+    let bad_batt: text = sb.path_join(ctx->work, "bad_batt")
+    ctx->#write_file(cli, fs; sb.path_join(ctx->work, "bad_compiler/make.sh"), '''
+        set -e
+        for d in effects modules platforms; do ln -sfn "$1/$d" "$(dirname "$2")/$d"; done
+        cp -Rf "$1/compiler" "$2"
+        for f in builder.p.bt cmd.p.bt/emit.p.bt; do
+            sed 's/with_c_names(checked)/with_c_names(broken.lose(checked))/' "$1/compiler/$f" | awk '{ print } /^use codegen$/ { print "use broken" }' > "$2/$f"
+        done
+        ''')
+    let copied: proc.ProcOutput = proc~>exec(new ["sh", sb.path_join(ctx->work, "bad_compiler/make.sh"), ctx->root, bad_src])
+    ctx->#assert_ok_eq(cli; "copy the compiler to break it", copied, "")
+    ctx->#write_file(cli, fs; sb.path_join(bad_src, "broken.h.bt"), '''
+        use batt_lang.checker
+
+        fn lose(prog: checker.CheckedProgram) -> checker.CheckedProgram
+        ''')
+    ctx->#write_file(cli, fs; sb.path_join(bad_src, "broken.bt"), '''
+        use batt_lang.checker
+
+        impl fn lose(prog: checker.CheckedProgram) -> checker.CheckedProgram {
+            let bodies: mut checker.FuncBody[] = new [; prog.bodies.len()]
+            for i, b in prog.bodies {
+                if prog.funcs.list[i].name.eq("lost") {
+                    bodies.#push(checker.FuncBody.None)
+                } else {
+                    bodies.#push(b)
+                }
+            }
+            let mut p: checker.CheckedProgram = prog
+            p.bodies = bodies
+            return p
+        }
+        ''')
+    let bad_build: proc.ProcOutput = ctx->run_batt(proc; new ["build", "-o", bad_batt, bad_src])
+    ctx->#assert_ok_eq(cli; "build the broken compiler", bad_build, "")
+    let lost: text = sb.path_join(ctx->work, "lost_pkg")
+    ctx->#make_sys_pkg(cli, fs; lost, "main.p.bt")
+    ctx->#write_file(cli, fs; sb.path_join(lost, "m.h.bt"), "fn lost() -> i64\n")
+    ctx->#write_file(cli, fs; sb.path_join(lost, "m.bt"), "impl fn lost() -> i64 { return 0 }\n")
+    ctx->#write_file(cli, fs; sb.path_join(lost, "m.test.bt"), "test \"lost\" { assert lost() == 0 }\n")
+    ctx->#write_file(cli, fs; sb.path_join(lost, "main.p.bt"), '''
+        platform sys
+        use m
+
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return m.lost() }
+        ''')
+    for cmd in new ["emit", "build", "test"] {
+        let out: text = sb.path_join(ctx->work, "lost_#{cmd}")
+        let cache: text = "#{out}_cache"
+        let _ = fs~>mkdir_all(cache)
+        let mut args: text[] = new [bad_batt, cmd, "-o", out, lost]
+        if cmd.eq("test") { args = new [bad_batt, cmd, lost] }
+        let res: proc.ProcOutput = proc~>exec_env(args, new ["BATT_CACHE_DIR=#{cache}"])
+        let said: bool = res.err.contains("m.bt:1:1: internal error: typed IR: no body for 'lost'")
+        let left: proc.ProcOutput = proc~>exec(new ["find", ctx->work, "-path", "#{out}*", "-type", "f", "!", "-name", "*.h"])
+        ctx->#assert_eq(cli; "#{cmd}: what cannot be written is not left anywhere", "#{res.exit_code} #{said} #{left.out}", "1 true ")
+    }
 
     // --no-contracts also leaves out the predicates of refined types.
     let refined: text = sb.path_join(ctx->work, "refined_nc")

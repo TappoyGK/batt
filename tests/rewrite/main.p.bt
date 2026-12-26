@@ -36,6 +36,7 @@ fn collect_sources(fs: fs.Fs; root: text, dir: text, #out: mut text_list.ChunkCh
 
 struct Paths {
     batt: text,
+    mode: text, // how to build the programs that are run
     root: text,
     work: text,
     // The copy of the compiler's own sources
@@ -220,11 +221,11 @@ enum Built {
     Failed(text),
 }
 
-fn build_and_run(fs: fs.Fs, proc: proc.Proc; batt: text, dir: text, files: cases.File[], runs: cases.Run[]) -> Built {
+fn build_and_run(fs: fs.Fs, proc: proc.Proc; batt: text, mode: text, dir: text, files: cases.File[], runs: cases.Run[]) -> Built {
     let _ = fs~>remove_all(dir)
     let _ = workers.write_files(fs; dir, files)
     let bin: text = sb.path_join(dir, "same.out")
-    let made = proc~>exec_within(new [batt, "build", "-j", "1", "-o", bin, dir], build_limit()) else {
+    let made = proc~>exec_within(workers.build_argv(batt, mode, bin, dir), build_limit()) else {
         return Built.Failed("'batt build' takes more than #{build_limit()} seconds")
     }
     if made.exit_code != 0 {
@@ -253,6 +254,8 @@ struct Programs {
     many_places: cases.Case[],
     contracts: cases.Case[],
     refined: cases.Case[],
+    // With a parameter declared with '#'
+    writable: cases.Case[],
 }
 
 fn has_refined(c: cases.Case) -> bool {
@@ -262,16 +265,25 @@ fn has_refined(c: cases.Case) -> bool {
     return false
 }
 
+fn has_writable(c: cases.Case) -> bool {
+    for f in c.files {
+        if f.content.contains("(#") { return true }
+    }
+    return false
+}
+
 fn sorted_programs(all: cases.Case[]) -> Programs {
     let mut many_places: case_list.ChunkChain = case_list.make()
     let mut contracts: case_list.ChunkChain = case_list.make()
     let mut refined: case_list.ChunkChain = case_list.make()
+    let mut writable: case_list.ChunkChain = case_list.make()
     for c in all {
+        if has_writable(c) { writable.#push(c) }
         if has_many_places(c) { many_places.#push(c) }
         if has_contract(c) { contracts.#push(c) }
         if has_refined(c) { refined.#push(c) }
     }
-    return Programs { all: all, many_places: many_places.to_slice(), contracts: contracts.to_slice(), refined: refined.to_slice() }
+    return Programs { all: all, many_places: many_places.to_slice(), contracts: contracts.to_slice(), refined: refined.to_slice(), writable: writable.to_slice() }
 }
 
 struct Rewritten {
@@ -281,7 +293,7 @@ struct Rewritten {
 
 fn rewrite_combo(p: Programs, kind: text, focus: bool, #state: mut i64*) -> Rewritten or none {
     let mut programs: cases.Case[] = p.many_places
-    if focus && kind.eq("blank-param") { programs = p.refined } else if focus { programs = p.contracts } else if change.next_rand(#state) % 4 == 0 { programs = p.all }
+    if focus && kind.eq("blank-param") { programs = p.refined } else if focus && kind.eq("hide-param") { programs = p.writable } else if focus { programs = p.contracts } else if change.next_rand(#state) % 4 == 0 { programs = p.all }
     let c: cases.Case = programs[change.next_rand(#state) % programs.len()]
     let s = same.make(kind, focus, c.files, #state)?
     return Rewritten { program: c, same: s }
@@ -292,7 +304,7 @@ fn try_same(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; paths: Paths, r: Rewritten
     let mut runs: cases.Run[] = new []
     if let cases.Want.Runs(all) = r.program.want { runs = all }
     let mut before: text = ""
-    match build_and_run(fs, proc; paths.batt, sb.path_join(paths.work, "before"), r.program.files, runs) {
+    match build_and_run(fs, proc; paths.batt, paths.mode, sb.path_join(paths.work, "before"), r.program.files, runs) {
         Built.Outcome(o) => { before = same.with_names(o, r.same.renamed) }
         Built.Failed(p) => {
             // Only with another compiler: tests/combo builds all of them.
@@ -301,7 +313,7 @@ fn try_same(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; paths: Paths, r: Rewritten
         }
     }
     let mut found: text = ""
-    match build_and_run(fs, proc; paths.batt, sb.path_join(paths.work, "after"), r.same.files, runs) {
+    match build_and_run(fs, proc; paths.batt, paths.mode, sb.path_join(paths.work, "after"), r.same.files, runs) {
         Built.Outcome(after) => {
             if !after.eq(before) { found = "before: #{before}\n        after:  #{after}" }
         }
@@ -329,7 +341,8 @@ fn run_same(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; share: workers.Share, path
         let state: mut i64* = new start_state(set.seed, i)
         let mut tries: i64 = 0
         let mut found: bool = false
-        while !found && tries < 2000 {
+        // Few programs have a place for some kinds. Looking for one is fast.
+        while !found && tries < 20000 {
             tries = tries + 1
             if let r = rewrite_combo(programs, kind, i / kinds.len() % 2 == 0, #state) {
                 tally = add(tally, try_same(cli, fs, proc; paths, r, name))
@@ -407,7 +420,7 @@ fn run_share(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; share: workers.Share, pat
 }
 
 fn arg_or(cli: cli.Cli; i: i64, default: text) -> text {
-    if i < cli~>arg_count() {
+    if i < cli~>arg_count() && !cli~>arg(i).starts_with("--") {
         return cli~>arg(i)
     }
     return default
@@ -423,17 +436,17 @@ fn parse_i64(s: text) -> i64 {
     return n
 }
 
-// rewrite <batt> [number of changes] [seed] [number of programs written in another way]
+// rewrite <batt> [number of changes] [seed] [number of programs written in another way] [--asan]
 impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
     if let share = workers.worker_share(cli;) {
         let work: text = sb.path_join(cli~>arg(5), "worker_#{share.index}")
-        let paths: Paths = Paths { batt: cli~>arg(3), root: cli~>arg(4), work: work, tree: sb.path_join(work, "tree") }
+        let paths: Paths = Paths { batt: cli~>arg(3), mode: cli~>arg(9), root: cli~>arg(4), work: work, tree: sb.path_join(work, "tree") }
         let set: Settings = Settings { count: parse_i64(cli~>arg(6)), seed: parse_i64(cli~>arg(7)), same_count: parse_i64(cli~>arg(8)) }
         workers.finish(cli; run_share(cli, fs, proc; share, paths, set))
         return 0
     }
     if cli~>arg_count() == 0 {
-        cli~>eprintln("usage: rewrite <batt> [number of changes] [seed] [number of programs written in another way]")
+        cli~>eprintln("usage: rewrite <batt> [number of changes] [seed] [number of programs written in another way] [--asan]")
         return 2
     }
     let fs.PathResult.Ok(batt) = fs~>abs_path(cli~>arg(0)) else {
@@ -448,14 +461,16 @@ impl fn app_main(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc, _: env.Env;) -> i64 {
         cli~>eprintln("error: cannot make a work directory")
         return 1
     }
-    let args: text[] = new [batt, root, work, arg_or(cli; 1, "3000"), arg_or(cli; 2, "1"), arg_or(cli; 3, "500")]
+    // Only the programs written in another way are run, and so built like this.
+    let mode: text = workers.last_mode(cli;)
+    let args: text[] = new [batt, root, work, arg_or(cli; 1, "3000"), arg_or(cli; 2, "1"), arg_or(cli; 3, "500"), mode]
     let tally: workers.Tally = workers.run(cli, proc; args, work)
     // A failure says what to change, so nothing here is worth keeping.
     let _ = fs~>remove_all(work)
     if tally.failed > 0 {
-        cli~>println("The same again: #{args[0]} run tests/rewrite -- #{args[0]} #{args[3]} #{args[4]} #{args[5]}")
+        cli~>println("The same again: #{args[0]} run tests/rewrite -- #{args[0]} #{args[3]} #{args[4]} #{args[5]} #{args[6]}")
     }
-    cli~>println("Summary: #{tally}")
+    cli~>println("Summary: #{tally} (#{args[3]} changes and #{args[5]} programs written in another way, seed #{args[4]})#{workers.mode_note(mode)}")
     if tally.failed > 0 || tally.passed == 0 {
         return 1
     }

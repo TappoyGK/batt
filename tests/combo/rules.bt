@@ -10,6 +10,49 @@ fn Table.#runs(label: text, decls: text, body: text, output: text) {
     self->list->#push(cases.prints("combo:rules:#{label}", self->repo.program(decls, body), output))
 }
 
+// A 'break' in the arm of a 'match' leaves the loop around it. 'leave' breaks when i is 2.
+fn Table.#breaks_in_an_arm(label: text, leave: text, output: text) {
+    let decls: text = "enum Way { Go, Stop }\nfn way(i: i64) -> Way {\n    if i == 2 { return Way.Stop }\n    return Way.Go\n}\nenum Part { Body, End }\nfn part(i: i64) -> Part {\n    if i < 3 { return Part.Body }\n    return Part.End\n}\n"
+    let body: text = "let mut n: i64 = 0\n    for i in 0..<4 {\n        match part(i) {\n            Part.Body => {\n                #{leave}\n                n = n + 10\n            }\n            Part.End => { n = n + 100 }\n        }\n    }\n    return n.to_text()"
+    self->#runs("break_in_an_arm_#{label}", decls, body, output)
+}
+
+// 'stmts' declares an 'x' whose first value reads the outer 'x', which is a parameter, a
+// variable or the variable of a loop.
+fn Table.#hides(label: text, typ: text, start: text, stmts: text, output: text) {
+    let decls: text = "struct C { n: i64 }\ntype Even = i64 where self % 2 == 0\nfnshape Op(n: i64) -> i64\nfn apply(op: Op, n: i64) -> i64 { return op(n) }\nfn all() -> C[] { return new [C { n: 4 }] }\n"
+    let block: text = "if 1 > 0 {\n        #{stmts}\n    }\n    return \"\""
+    self->#runs("hides_param_#{label}", "#{decls}fn f(x: #{typ}) -> text {\n    #{block}\n}\n", "return f(#{start})", output)
+    self->#runs("hides_local_#{label}", decls, "let x: #{typ} = #{start}\n    #{block}", output)
+    let mut item: text = "x in new [#{start}]"
+    if typ.eq("C*") { item = "x* in all()" }
+    self->#runs("hides_loop_variable_#{label}", decls, "for #{item} {\n    if 1 > 0 {\n        #{stmts}\n    }\n    }\n    return \"\"", output)
+}
+
+// 'stmts' takes a reference from the parameter 'x' as NEW, and 'write' adds 1 to what it
+// points to: that is a use of the '#' on the parameter, also when NEW is 'x' again. Without
+// the write there is none.
+fn Table.#binds_writable(label: text, typ: text, arg: text, stmts: text, write: text) {
+    let decls: text = "struct C { n: i64 }\nstruct H { c: mut C* }\nenum P { A(mut C*), B }\nfn maybe(#c: mut C*) -> mut C* or none { return c }\n"
+    let body: text = "let cs: mut C[] = new [; 1]\n    let one = C { n: 4 }\n    cs.#push(one)\n    let c: mut C* = &cs[0]\n    let h = H { c: c }\n    let hs: mut H[] = new [h]\n    f(##{arg})\n    return \"\#{c->n} \#{hs.len()}\""
+    let func: text = "#{decls}fn f(#x: #{typ}) {\n    #{stmts}\n}\n"
+    let writes: text = cases.fill(func, "WRITE", "#{write} = #{write} + 1")
+    self->#runs("hides_writable_#{label}", cases.fill(writes, "NEW", "x"), body, "5 1")
+    self->#runs("binds_writable_#{label}", cases.fill(writes, "NEW", "y"), body, "5 1")
+    // Passing it on with '#' is a use, whatever is done with the result.
+    if stmts.contains("maybe(#x)") { return }
+    let reads: text = cases.fill(func, "WRITE", "let _ = #{write}")
+    self->#fails("hides_writable_#{label}_to_read", cases.fill(reads, "NEW", "x"), body, "'#' on parameter 'x' is never used")
+    self->#fails("binds_writable_#{label}_to_read", cases.fill(reads, "NEW", "y"), body, "'#' on parameter 'x' is never used")
+}
+
+// The parameters hold mutable references, so they are read in place: that is still a
+// variable of the function, and no pointer may point into it.
+fn Table.#points_into_param(label: text, stmts: text, message: text) {
+    let decls: text = "struct Pair { a: i64 }\nenum E { Some(mut Pair*), Num(i64), None }\nstruct H { e: E, p: Pair }\n"
+    self->#fails("points_into_param_#{label}", "#{decls}fn f(e: E, h: H) -> i64* {\n    #{stmts}\n}\n", "return \"\"", message)
+}
+
 fn Table.#fails(label: text, decls: text, body: text, message: text) {
     self->list->#push(cases.rejected("combo:rules:#{label}", self->repo.program(decls, body), message))
 }
@@ -47,6 +90,22 @@ fn Table.#module_fails(label: text, m: Module, decls: text, body: text, message:
 
 fn Table.#main_fails(label: text, main: text, message: text) {
     self->list->#push(cases.rejected("combo:rules:#{label}", self->repo.app(new [cases.File { path: "main.p.bt", content: main }]), message))
+}
+
+// Functions as values in a module whose T is typ, with 'v: T' that only reads.
+fn Table.#function_values(label: text, typ: text, value: text) {
+    let header: text = "param T\nfnshape See(v: T) -> i64\nfn run(v: T) -> i64\n"
+    let source: text = "fn seen(_: T) -> i64 { return 3 }\nfn call(f: See, v: T) -> i64 { return f(v) }\n"
+    let decls: text = "use m(T = #{typ})\nstruct C { n: i64 }\n"
+    let body: text = "let v: #{typ} = #{value}\n    return m.run(v).to_text()"
+    let by_let: text = "impl fn run(v: T) -> i64 {\n    let f = fn(x: T) -> i64 { return seen(x) + 1 }\n    return f(v)\n}\n"
+    self->#module_runs("anonymous_function_by_let_#{label}", Module { header: header, source: "#{source}#{by_let}" }, decls, body, "4")
+    let unused: text = "impl fn run(v: T) -> i64 {\n    let f = fn(_: T) -> i64 { return 5 }\n    return f(v)\n}\n"
+    self->#module_runs("anonymous_function_unused_#{label}", Module { header: header, source: "#{source}#{unused}" }, decls, body, "5")
+    let direct: text = "impl fn run(v: T) -> i64 { return call(fn(x: T) -> i64 { return seen(x) + 1 }, v) }\n"
+    self->#module_runs("anonymous_function_direct_#{label}", Module { header: header, source: "#{source}#{direct}" }, decls, body, "4")
+    let named: text = "impl fn run(v: T) -> i64 {\n    let f = seen\n    return f(v) + call(seen, v)\n}\n"
+    self->#module_runs("function_value_#{label}", Module { header: header, source: "#{source}#{named}" }, decls, body, "6")
 }
 
 fn keywords() -> text[] {
@@ -105,6 +164,25 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#fails("cycle_through_refined", "struct S { r: R }\ntype R = S where true\n", "return \"\"", "cyclic")
     t->#fails("duplicate_field", "struct S { a: i64, a: i64 }\n", "return \"\"", "duplicate field 'a' in struct 'S'")
     t->#fails("duplicate_variant", "enum E { A, A }\n", "return \"\"", "duplicate variant 'A' in enum 'E'")
+    // More members than are looked through one by one
+    let mut fields: text = ""
+    let mut inits: text = ""
+    let mut variants: text = ""
+    let mut arms: text = ""
+    let mut values: text = ""
+    for i in 1..=12 {
+        fields = "#{fields}a#{i}: i64, "
+        inits = "#{inits}a#{i}: #{i}, "
+        variants = "#{variants}V#{i}(i64), "
+        arms = "#{arms}        E.V#{i}(x) => { return x * #{i} }\n"
+        values = "#{values}N#{i} = #{i}, "
+    }
+    let many: text = "struct S { #{fields}}\nenum E { #{variants}}\nenum N { #{values}}\nfn f(e: E) -> i64 {\n    match e {\n#{arms}    }\n}\n"
+    t->#runs("many_members", many, "let s = S { #{inits}}\n    let mut n: i64 = 0\n    if N.N11 == N.N11 { n = 1000 }\n    return (n + s.a1 + s.a12 + f(E.V12(10))).to_text()", "1133")
+    t->#fails("many_members_unknown_field", many, "let s = S { #{inits}}\n    return s.a13.to_text()", "has no field 'a13'")
+    t->#fails("many_members_unknown_variant", many, "return f(E.V13(1)).to_text()", "unknown enum variant")
+    t->#fails("many_members_unknown_enumerator", many, "let n = N.N13\n    return \"\"", "unknown")
+    t->#fails("duplicate_name_and_value", "enum E { A = 1, B = 2, B = 1 }\n", "return \"\"", "duplicate enum value 1 in enum 'E'")
     t->#fails("duplicate_int_value", "enum E { A = 1, B = 1 }\n", "return \"\"", "duplicate enum value 1 in enum 'E'")
     t->#fails("mixed_variants", "enum E { A = 1, B }\n", "return \"\"", "enumerator 'B' in integer enum 'E' requires an explicit integer value")
     t->#fails("mixed_payload_and_value", "enum E { A = 1, B(i64) }\n", "return \"\"", "enum 'E' cannot mix integer values and tagged payloads")
@@ -149,6 +227,48 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#module_fails("private_type_named_as_function", Module { header: "fn f() -> i64\n", source: "enum g { A }\nfn g() -> i64 { return 1 }\nimpl fn f() -> i64 { return g() }\n" }, "use m\n", "return \"\"", "duplicate declaration of 'g'")
     t->#module_runs("method_named_as_type", Module { header: "struct f { a: i64 }\nfn f.f() -> i64\n", source: "impl fn f.f() -> i64 { return self->a }\n" }, "use m\n", "return m.f { a: 3 }.f().to_text()", "3")
     t->#fails("type_named_as_builtin", "struct text { a: i64 }\n", "return \"\"", "cannot redeclare built-in type 'text'")
+    t->#hides("number", "i64", "4", "let x: i64 = x * 2\n        return x.to_text()", "8")
+    t->#hides("text", "text", "\"ab\"", "let x: text = \"\#{x}c\"\n        return x", "abc")
+    t->#hides("bool", "bool", "true", "let x: bool = x && 1 > 0\n        return \"\#{x}\"", "true")
+    t->#hides("pointer", "C*", "new C { n: 4 }", "let x = new C { n: x->n + 1 }\n        return x->n.to_text()", "5")
+    t->#hides("refined", "i64", "4", "let x: Even = x * 2\n        return x.to_text()", "8")
+    t->#hides("twice", "i64", "4", "let x: i64 = x * 2\n        if x > 0 {\n            let x: i64 = x + 1\n            return x.to_text()\n        }", "9")
+    t->#hides("beside_an_anonymous_function", "i64", "4", "let x: i64 = apply(fn(n: i64) -> i64 {\n            if n > 0 {\n                let n: i64 = n * 3\n                return n\n            }\n            return 0\n        }, 1) + x\n        return x.to_text()", "7")
+    t->#hides("range", "i64", "4", "let mut s: text = \"\"\n        for x in x..<6 { s = \"\#{s}\#{x}\" }\n        return s", "45")
+    t->#hides("range_with_end", "i64", "4", "let mut s: text = \"\"\n        for x in x..=x + 1 { s = \"\#{s}\#{x}\" }\n        return s", "45")
+    t->#hides("three_times", "i64", "4", "let x: i64 = x * 2\n        if x > 0 {\n            let x: i64 = x + 1\n            for x in x..<x + 2 { return x.to_text() }\n        }", "9")
+    t->#hides("assigned", "i64", "4", "let mut x: i64 = x * 2\n        x = x + x\n        return x.to_text()", "16")
+    t->#hides("beside_each_other", "i64", "4", "let mut s: text = \"\"\n        if x > 0 {\n            let x: i64 = x + 1\n            s = \"\#{s}\#{x}\"\n        }\n        if x > 0 {\n            let x: i64 = x + 2\n            s = \"\#{s}\#{x}\"\n        }\n        return \"\#{s}\#{x}\"", "564")
+    t->#runs("hides_param_of_a_contract", "fn f(x: i64) -> i64\n    requires x > 0\n    ensures result > x\n{\n    let y: i64 = x + 1\n    if y > 0 {\n        let x: i64 = y * 10\n        for y in x..<x + 1 { return y }\n        return x\n    }\n    return y\n}\n", "return f(1).to_text()", "20")
+    t->#binds_writable("let", "mut C*", "c", "if 1 > 0 {\n        let NEW: mut C* = x\n        WRITE\n    }", "NEW->n")
+    t->#binds_writable("match", "P", "P.A(c)", "match x {\n        P.A(NEW) => { WRITE }\n        P.B => {}\n    }", "NEW->n")
+    t->#binds_writable("if_let", "P", "P.A(c)", "if let P.A(NEW) = x { WRITE }", "NEW->n")
+    t->#binds_writable("if_let_some", "mut C*", "c", "if let NEW = maybe(#x) { WRITE }", "NEW->n")
+    t->#binds_writable("let_else", "P", "P.A(c)", "if 1 > 0 {\n        let P.A(NEW) = x else { return }\n        WRITE\n    }", "NEW->n")
+    t->#binds_writable("let_else_some", "mut C*", "c", "if 1 > 0 {\n        let NEW = maybe(#x) else { return }\n        WRITE\n    }", "NEW->n")
+    t->#binds_writable("let_else_arm", "P", "P.A(c)", "let P.B = x else {\n        P.A(NEW) => {\n            WRITE\n            return\n        }\n    }", "NEW->n")
+    t->#binds_writable("for_pointer", "mut C[]", "cs", "for NEW* in x { WRITE }", "NEW->n")
+    t->#binds_writable("for_index", "mut C[]", "cs", "for NEW, z* in x { WRITE + NEW }", "z->n")
+    t->#binds_writable("for_value", "mut H[]", "hs", "for NEW in x { WRITE }", "NEW.c->n")
+    t->#runs("hides_writable_propagated", "struct C { n: i64 }\nenum R { A(i64), B(mut C*) }\nenum Other { B(mut C*), Z }\nfn f(#x: R) -> R {\n    if 1 > 0 {\n        let R.A(x) = x?\n        return R.A(x + 1)\n    }\n    return R.A(0)\n}\n", "let c: mut C* = new C { n: 4 }\n    let R.B(d) = f(#R.B(c)) else { return \"\" }\n    d->n = 5\n    return c->n.to_text()", "5")
+    t->#runs("binds_writable_propagated", "struct C { n: i64 }\nenum R { A(i64), B(mut C*) }\nenum Other { B(mut C*), Z }\nfn f(#x: R) -> R {\n    if 1 > 0 {\n        let R.A(y) = x?\n        return R.A(y + 1)\n    }\n    return R.A(0)\n}\n", "let c: mut C* = new C { n: 4 }\n    let R.B(d) = f(#R.B(c)) else { return \"\" }\n    d->n = 5\n    return c->n.to_text()", "5")
+    t->#runs("hides_writable_propagated_to_another_enum", "struct C { n: i64 }\nenum R { A(i64), B(mut C*) }\nenum Other { B(mut C*), Z }\nfn f(#x: R) -> Other {\n    if 1 > 0 {\n        let R.A(x) = x?\n        if x > 0 { return Other.Z }\n    }\n    return Other.Z\n}\n", "let c: mut C* = new C { n: 4 }\n    let Other.B(d) = f(#R.B(c)) else { return \"\" }\n    d->n = 5\n    return c->n.to_text()", "5")
+    t->#runs("binds_writable_propagated_to_another_enum", "struct C { n: i64 }\nenum R { A(i64), B(mut C*) }\nenum Other { B(mut C*), Z }\nfn f(#x: R) -> Other {\n    if 1 > 0 {\n        let R.A(y) = x?\n        if y > 0 { return Other.Z }\n    }\n    return Other.Z\n}\n", "let c: mut C* = new C { n: 4 }\n    let Other.B(d) = f(#R.B(c)) else { return \"\" }\n    d->n = 5\n    return c->n.to_text()", "5")
+    t->#runs("hides_writable_propagated_past_an_arm", "struct C { n: i64 }\nenum R3 { A(i64), B(mut C*), D }\nfn f(#x: R3) -> R3 {\n    if 1 > 0 {\n        let R3.A(x) = x? else {\n            R3.D => { return R3.D }\n        }\n        return R3.A(x + 1)\n    }\n    return R3.D\n}\n", "let c: mut C* = new C { n: 4 }\n    let R3.B(d) = f(#R3.B(c)) else { return \"\" }\n    d->n = 5\n    return c->n.to_text()", "5")
+    t->#runs("binds_writable_propagated_past_an_arm", "struct C { n: i64 }\nenum R3 { A(i64), B(mut C*), D }\nfn f(#x: R3) -> R3 {\n    if 1 > 0 {\n        let R3.A(y) = x? else {\n            R3.D => { return R3.D }\n        }\n        return R3.A(y + 1)\n    }\n    return R3.D\n}\n", "let c: mut C* = new C { n: 4 }\n    let R3.B(d) = f(#R3.B(c)) else { return \"\" }\n    d->n = 5\n    return c->n.to_text()", "5")
+    t->#fails("hides_writable_not_propagated", "struct C { n: i64 }\nenum R { A(i64), B(mut C*) }\nfn f(#x: R) -> i64 {\n    if 1 > 0 {\n        let R.A(x) = x else { return 0 }\n        return x\n    }\n    return 0\n}\n", "return \"\"", "'#' on parameter 'x' is never used")
+    t->#fails("hides_writable_unrelated", "struct C { n: i64 }\nfn f(#x: mut C*) -> i64 {\n    if x->n > 0 {\n        let x: mut C* = new C { n: 1 }\n        x->n = 2\n    }\n    return x->n\n}\n", "return \"\"", "'#' on parameter 'x' is never used")
+    let w: text = "struct C { n: i64 }\nstruct H { c: mut C* }\nenum E { A(i64), X(i64), Y }\nenum W { V(mut H*), N }\n"
+    let one: text = "let c: mut C* = new C { n: 4 }\n    let _ = f(#c, E.Y)\n    return c->n.to_text()"
+    t->#runs("hash_used_by_a_later_arm", "#{w}fn f(#c: mut C*, e: E) -> i64 {\n    let E.A(a) = e else {\n        E.X(_) => { return 1 }\n        E.Y => {\n            c->n = 9\n            return 2\n        }\n    }\n    return a\n}\n", one, "9")
+    t->#runs("hash_used_through_new_in_let_else", "#{w}fn f(#c: mut C*, _: E) -> i64 {\n    let W.V(h) = W.V(new H { c: c }) else { return 1 }\n    h->c->n = 3\n    return 0\n}\n", one, "3")
+    let mut vars: text = ""
+    let mut moves: text = ""
+    for i in 0..<70 {
+        vars = "#{vars}    let mut x#{i}: mut C* = new C { n: 0 }\n"
+        moves = "#{moves}        x#{i} = x#{i + 1}\n"
+    }
+    t->#runs("hash_used_after_many_rounds", "#{w}fn f(#c: mut C*, _: E) -> i64 {\n#{vars}    let mut x70: mut C* = c\n    for _ in 0..<71 {\n        x0->n = 7\n#{moves}    }\n    return 0\n}\n", one, "7")
     t->#fails("local_after_its_block", "", "if true { let a = 1 }\n    return a.to_text()", "undefined variable")
     t->#fails("local_before_let", "", "let b = a\n    let a = 1\n    return \"\"", "undefined variable")
     t->#fails("if_let_name_in_else", "fn f() -> i64 or none { return none }\n", "if let x = f() { return \"\" } else { return x.to_text() }", "undefined variable")
@@ -209,6 +329,19 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#fails("dot_on_pointer", "struct S { a: i64 }\n", "let p: S* = new S { a: 1 }\n    return p.a.to_text()", "field access requires struct value or '->'")
     t->#fails("arrow_on_value", "struct S { a: i64 }\n", "let p = S { a: 1 }\n    return p->a.to_text()", "cannot use '->' on non-pointer type")
     t->#fails("deref_of_value", "", "let p = 1\n    return (*p).to_text()", "cannot dereference non-pointer type")
+    t->#points_into_param("match_itself", "match e {\n        E.Num(n*) => { return n }\n        _ => { return new 9 }\n    }", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("if_let_itself", "if let E.Num(n*) = e { return n }\n    return new 9", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("let_else_itself", "let E.Num(n*) = e else { return new 9 }\n    return n", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("let_else_first_arm_itself", "let E.None = e else {\n        E.Num(n*) => { return n }\n        E.Some(_) => { return new 8 }\n    }\n    return new 9", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("let_else_arm_itself", "let E.None = e else {\n        E.Some(_) => { return new 8 }\n        E.Num(n*) => { return n }\n    }\n    return new 9", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("match_field", "match h.e {\n        E.Num(n*) => { return n }\n        _ => { return new 9 }\n    }", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("if_let_field", "if let E.Num(n*) = h.e { return n }\n    return new 9", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("let_else_field", "let E.Num(n*) = h.e else { return new 9 }\n    return n", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("let_else_arm_field", "let E.None = h.e else {\n        E.Some(_) => { return new 8 }\n        E.Num(n*) => { return n }\n    }\n    return new 9", "cannot bind pointer pattern '*' to non-arena value")
+    t->#fails("points_into_param_propagated", "struct Pair { a: i64 }\nenum E { Some(mut Pair*), Num(i64), None }\nfn f(e: E) -> E {\n    let E.Num(n*) = e?\n    return E.Num(*n + 1)\n}\n", "return \"\"", "cannot bind pointer pattern '*' to non-arena value")
+    t->#points_into_param("address_of_field", "return &h.p.a", "cannot take address of local or temporary value")
+    t->#points_into_param("address_in_parentheses", "return &(h.p).a", "cannot take address of local or temporary value")
+    t->#runs("points_through_param", "struct Pair { a: i64 }\nenum E { Some(mut Pair*), Num(i64), None }\nstruct H { e: E, p: mut Pair* }\nfn f(h: H) -> i64* { return &h.p->a }\nfn g(h: H) -> i64 {\n    if let E.Some(p) = h.e { return p->a }\n    return 0\n}\n", "let h = H { e: E.Some(new Pair { a: 5 }), p: new Pair { a: 6 } }\n    return \"\#{*f(h)} \#{g(h)}\"", "6 5")
     t->#fails("address_of_call", "fn f() -> i64 { return 1 }\n", "let p = &f()\n    return \"\"", "cannot take address of local or temporary value; use 'new' to allocate on arena")
 
     // 文
@@ -345,6 +478,10 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#fails("hash_in_struct_literal", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\n", "let p: mut Cell* = new Cell { n: 1 }\n    let b = Bag { c: #p }\n    return \"\"", "expected expression, got #")
     t->#fails("hash_in_payload", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nenum E { A(mut Cell*) }\n", "let p: mut Cell* = new Cell { n: 1 }\n    let b = E.A(#p)\n    return \"\"", "'#' is not written on a variant payload")
     t->#module_runs("mut_type_argument_without_hash", Module { header: "param T\nstruct Box { v: T }\nfn f(b: Box*, v: T) -> i64\n", source: "impl fn f(b: Box*, v: T) -> i64 { return 7 }\n" }, "use m(T = mut i64*)\n", "let p: mut i64* = new 1\n    let b: m.Box* = new m.Box { v: p }\n    return m.f(b, p).to_text()", "7")
+    t->#function_values("mut_pointer", "mut C*", "new C { n: 1 }")
+    t->#function_values("mut_slice", "mut i64[]", "new [1]")
+    t->#function_values("pointer", "C*", "new C { n: 1 }")
+    t->#function_values("value", "i64", "1")
     t->#runs("unmarked_reads", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(b: Bag, xs: i64[]) -> text {\n    let mut n: i64 = b.c->n + 1\n    if b.c->n == 2 { n = n + 10 }\n    while b.c->n > n { n = n + 1 }\n    for i in 0..<b.c->n { n = n + 100 }\n    return \"\#{n} \#{xs[b.c->n]} \#{b.c->n}\"\n}\n", "return f(Bag { c: new Cell { n: 2 } }, new [4, 5, 6])", "213 6 2")
     t->#fails("copy_by_let", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(#out: mut Bag[], b: Bag, bs: Bag[]) {\n    out[0] = Bag { c: new Cell { n: 1 } }\n    let x = b\n}\n", "return \"\"", "'b' is declared without '#'")
     t->#fails("copy_by_return", "struct Cell { n: i64 }\nfn Cell.#up() { self->n = self->n + 1 }\nstruct Bag { c: mut Cell* }\nfn f(b: Bag) -> Bag { return b }\n", "return \"\"", "'b' is declared without '#'")
@@ -437,6 +574,8 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#runs("hash_used_by_push", "fn f(#xs: mut i64[]) { xs.#push(1) }\n", "let xs: mut i64[] = new [; 1]\n    f(#xs)\n    return xs[0].to_text()", "1")
     t->#fails("hash_unused_local_copy", "struct Cell { v: i64 }\nfn f(#p: mut Cell*) {\n    let mut c: Cell = *p\n    c.v = 1\n}\n", "return \"\"", "'#' on parameter 'p' is never used")
     t->#fails("impl_on_method", "struct S { a: i64 }\nimpl fn S.f() {}\n", "return \"\"", "private method 'S.f' cannot be marked with 'impl' (not a platform entry)")
+    t->#runs("method_of_enum_value", "enum Color { Red = 1, Green = 2 }\nenum E { None, Num(i64) }\nfn Color.warm() -> bool { return *self == Color.Red }\nfn E.size() -> i64 {\n    if let E.Num(n) = *self { return n }\n    return 0\n}\nfn shown(a: bool) -> text { return a.to_text() }\n", "let a = Color.Red.warm()\n    let mut s: text = \"\"\n    if Color.Green.warm() { s = \"bad \" }\n    if Color.Red.warm() { s = \"\#{s}ok \" }\n    return \"\#{s}\#{a} \#{shown(Color.Green.warm())} \#{E.None.size()} \#{E.Num(4).size()}\"", "ok true false 0 4")
+    t->#module_runs("method_of_enum_value_in_module", Module { header: "enum Color { Red = 1, Green = 2 }\nfn Color.warm() -> bool\n", source: "impl fn Color.warm() -> bool { return *self == Color.Red }\n" }, "use m\n", "if m.Color.Green.warm() { return \"bad\" }\n    return m.Color.Red.warm().to_text()", "true")
     t->#runs("enum_method", "enum E { A, B }\nfn E.next() -> E {\n    match *self {\n        E.A => { return E.B }\n        E.B => { return E.A }\n    }\n}\n", "let e = E.A\n    return e.next().inspect()", "E.B")
     t->#fails("method_on_refined", "type Pos = i64 where self > 0\nfn Pos.f() {}\n", "return \"\"", "cannot define method on type 'Pos'")
     t->#fails("method_on_fnshape", "fnshape H()\nfn H.f() {}\n", "return \"\"", "cannot define method on type 'H'")
@@ -487,7 +626,7 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#fails("bytes_to_text_with_argument", "", "let b: u8[] = new [65]\n    return b.to_text(1)", "u8[].to_text() takes no arguments")
     t->#fails("inspect_with_argument", "", "return 1.inspect(1)", "'.inspect()' takes no arguments")
     t->#fails("slice_inspect_with_argument", "", "let xs: mut i64[] = new [; 3]\n    return xs.inspect(1)", "'.inspect()' takes no arguments")
-    t->#fails("index_i64", "", "let x: i64 = 1\n    let y: i64 = x[0]\n    return \"\"", "indexing requires a slice type")
+    t->#fails("index_i64", "", "let x: i64 = 1\n    let y: i64 = x[0]\n    return \"\"", "cannot index non-slice type")
     t->#fails("part_of_i64", "", "let x: i64 = 1\n    let y = x[0:1]\n    return \"\"", "slicing requires a slice or text type")
     t->#runs("slice_part_contents", "", "let x: i64[] = new [1, 2, 3]\n    return \"\#{x[1:2].inspect()} \#{x[:2].inspect()} \#{x[1:].inspect()} \#{x[:].inspect()}\"", "[2] [1, 2] [2, 3] [1, 2, 3]")
     t->#runs("text_part_contents", "", "let x: text = \"abc\"\n    return \"\#{x[1:2]} \#{x[:2]} \#{x[1:]} \#{x[:]}\"", "b ab bc abc")
@@ -497,6 +636,11 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#runs("let_without_type", "struct S { a: i64 }\n", "let a = 1\n    let b = \"t\"\n    let c = S { a: 2 }\n    let d = new [true]\n    let n: i64 = a\n    let t: text = b\n    let s: S = c\n    let f: bool[] = d\n    return \"\#{n} \#{t} \#{s.a} \#{f[0]}\"", "1 t 2 true")
     t->#fails("let_else_arm_twice", "enum Res { Ok(i64), NotFound, Bad }\n", "let Res.Ok(x) = Res.Bad else {\n        Res.NotFound => { return \"\" }\n        Res.NotFound => { return \"\" }\n        Res.Bad => { return \"\" }\n    }\n    return x.to_text()", "duplicate match arm")
     t->#fails("let_else_needless_wildcard", "enum Res { Ok(i64), NotFound, Bad }\n", "let Res.Ok(x) = Res.Bad else {\n        Res.NotFound => { return \"\" }\n        Res.Bad => { return \"\" }\n        _ => { return \"\" }\n    }\n    return x.to_text()", "unreachable wildcard '_' in let ... else (all variants already covered)")
+    // What starts like an arm, and is a statement
+    let six: text = "enum E { A(i64), B }\nstruct S { n: i64 }\nstruct H { s: S }\nfn S.need(n: i64)\n    requires n == self->n\n{}\n"
+    t->#runs("let_else_statement_like_an_arm", six, "let s = S { n: 6 }\n    let x: i64 = 2\n    let E.A(v) = E.B else {\n        s.need(x * 3)\n        return \"else\"\n    }\n    return v.to_text()", "else")
+    t->#runs("let_else_name_like_an_arm", six, "let s = S { n: 6 }\n    let x: i64 = 6\n    let E.A(v) = E.B else {\n        s.need(x)\n        return \"else\"\n    }\n    return v.to_text()", "else")
+    t->#runs("let_else_longer_statement_like_an_arm", six, "let h = H { s: S { n: 6 } }\n    let x: i64 = 2\n    let E.A(v) = E.B else {\n        h.s.need(x * 3)\n        return \"else\"\n    }\n    return v.to_text()", "else")
     t->#fails("let_else_on_i64", "enum E { A(i64), B }\n", "let E.A(x) = 1 else { return \"\" }\n    return \"\"", "let ... else target must be an enum type")
     t->#fails("let_else_on_pointer", "enum E { A(i64), B }\n", "let p: E* = new E.B\n    let E.A(x) = p else { return \"\" }\n    return \"\"", "let ... else target must be an enum type")
     t->#fails("if_let_on_i64", "enum E { A(i64), B }\n", "if let E.A(x) = 1 { return \"\" }\n    return \"\"", "if let target must be an enum type")
@@ -533,6 +677,26 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#runs("while_runs_while_true", "", "let mut n: i64 = 0\n    while n < 3 { n = n + 1 }\n    let mut m: i64 = 0\n    while false { m = 1 }\n    return \"\#{n} \#{m}\"", "3 0")
     t->#runs("match_runs_the_arm", "enum Res { Ok(i64), NotFound, Bad }\nenum I { X = 1, Y = 2 }\nfn f(r: Res) -> text {\n    match r {\n        Res.Ok(x) => { return x.to_text() }\n        Res.NotFound => { return \"n\" }\n        Res.Bad => { return \"b\" }\n    }\n}\nfn g(i: I) -> text {\n    match i {\n        I.X => { return \"x\" }\n        I.Y => { return \"y\" }\n    }\n}\n", "return \"\#{f(Res.Ok(1))}\#{f(Res.NotFound)}\#{f(Res.Bad)}\#{g(I.X)}\#{g(I.Y)}\"", "1nbxy")
     t->#runs("break_and_continue_in_while", "", "let mut s: text = \"\"\n    let mut i: i64 = 0\n    while i < 3 {\n        i = i + 1\n        let mut j: i64 = 0\n        while j < 3 {\n            j = j + 1\n            if j == 1 { continue }\n            if i == 2 { break }\n            s = \"\#{s}\#{i}\#{j} \"\n        }\n    }\n    return \"\#{s}.\"", "12 13 32 33 .")
+    t->#runs("break_in_only_wildcard_call", "enum E { A, B }\nfn next(#n: mut i64*) -> E {\n    *n = *n + 1\n    return E.A\n}\n", "let n: mut i64* = new 0\n    for _ in 0..<5 {\n        match next(#n) {\n            _ => {\n                if *n == 2 { break }\n            }\n        }\n    }\n    return n->to_text()", "2")
+    t->#runs("only_wildcard_without_break", "enum E { A, B }\nfn next(#n: mut i64*) -> E {\n    *n = *n + 1\n    return E.A\n}\n", "let n: mut i64* = new 0\n    let e = E.B\n    for _ in 0..<5 {\n        match next(#n) {\n            _ => {\n                match e {\n                    _ => { *n = *n + 10 }\n                }\n            }\n        }\n    }\n    return n->to_text()", "55")
+    t->#runs("break_in_only_wildcard_int_enum_value", "enum E { A = 1, B = 2, C = 3 }\n", "let mut s: text = \"\"\n    let e: mut E* = new E.A\n    let v = *e\n    for i in 0..<3 {\n        match v {\n            _ => {\n                s = \"\#{s}\#{i}\"\n                if i == 1 { break }\n            }\n        }\n    }\n    return \"\#{s}.\"", "01.")
+    t->#runs("break_in_only_wildcard_int_enum_place", "enum E { A = 1, B = 2, C = 3 }\n", "let mut s: text = \"\"\n    let e: mut E* = new E.A\n    let v = *e\n    for i in 0..<3 {\n        match *e {\n            _ => {\n                s = \"\#{s}\#{i}\"\n                if i == 1 { break }\n            }\n        }\n    }\n    return \"\#{s}.\"", "01.")
+    t->#runs("one_arm_runs_int_enum_every_arm", "enum E { A = 1, B = 2, C = 3 }\n", "let mut s: text = \"\"\n    let e: mut E* = new E.A\n    for i in 0..<3 {\n        s = \"\#{s}\#{i}\"\n        match *e {\n            E.A => {\n                s = \"\#{s}a\"\n                *e = E.B\n            }\n            E.B => {\n                s = \"\#{s}b\"\n                *e = E.C\n            }\n            E.C => {\n                s = \"\#{s}c\"\n                break\n            }\n        }\n    }\n    return s", "0a1b2c")
+    t->#runs("one_arm_runs_int_enum_wildcard", "enum E { A = 1, B = 2, C = 3 }\n", "let mut s: text = \"\"\n    let e: mut E* = new E.A\n    for i in 0..<3 {\n        s = \"\#{s}\#{i}\"\n        match *e {\n            E.A => {\n                s = \"\#{s}a\"\n                *e = E.B\n            }\n            E.B => {\n                s = \"\#{s}b\"\n                *e = E.C\n            }\n            _ => {\n                s = \"\#{s}c\"\n                break\n            }\n        }\n    }\n    return s", "0a1b2c")
+    t->#runs("one_arm_runs_int_enum_after_arms_that_leave", "enum E { A = 1, B = 2, C = 3 }\n", "let mut s: text = \"\"\n    let e: mut E* = new E.A\n    for i in 0..<3 {\n        match *e {\n            E.B => {\n                s = \"\#{s}b\"\n                break\n            }\n            E.C => { continue }\n            E.A => {\n                s = \"\#{s}a\"\n                *e = E.B\n            }\n        }\n    }\n    return s", "ab")
+    t->#runs("break_in_only_wildcard_tagged_enum_value", "enum E { A(i64), B, C }\n", "let mut s: text = \"\"\n    let e: mut E* = new E.A(7)\n    let v = *e\n    for i in 0..<3 {\n        match v {\n            _ => {\n                s = \"\#{s}\#{i}\"\n                if i == 1 { break }\n            }\n        }\n    }\n    return \"\#{s}.\"", "01.")
+    t->#runs("break_in_only_wildcard_tagged_enum_place", "enum E { A(i64), B, C }\n", "let mut s: text = \"\"\n    let e: mut E* = new E.A(7)\n    let v = *e\n    for i in 0..<3 {\n        match *e {\n            _ => {\n                s = \"\#{s}\#{i}\"\n                if i == 1 { break }\n            }\n        }\n    }\n    return \"\#{s}.\"", "01.")
+    t->#runs("one_arm_runs_tagged_enum_every_arm", "enum E { A(i64), B, C }\n", "let mut s: text = \"\"\n    let e: mut E* = new E.A(7)\n    for i in 0..<3 {\n        s = \"\#{s}\#{i}\"\n        match *e {\n            E.A(_) => {\n                s = \"\#{s}a\"\n                *e = E.B\n            }\n            E.B => {\n                s = \"\#{s}b\"\n                *e = E.C\n            }\n            E.C => {\n                s = \"\#{s}c\"\n                break\n            }\n        }\n    }\n    return s", "0a1b2c")
+    t->#runs("one_arm_runs_tagged_enum_wildcard", "enum E { A(i64), B, C }\n", "let mut s: text = \"\"\n    let e: mut E* = new E.A(7)\n    for i in 0..<3 {\n        s = \"\#{s}\#{i}\"\n        match *e {\n            E.A(_) => {\n                s = \"\#{s}a\"\n                *e = E.B\n            }\n            E.B => {\n                s = \"\#{s}b\"\n                *e = E.C\n            }\n            _ => {\n                s = \"\#{s}c\"\n                break\n            }\n        }\n    }\n    return s", "0a1b2c")
+    t->#runs("one_arm_runs_tagged_enum_after_arms_that_leave", "enum E { A(i64), B, C }\n", "let mut s: text = \"\"\n    let e: mut E* = new E.A(7)\n    for i in 0..<3 {\n        match *e {\n            E.B => {\n                s = \"\#{s}b\"\n                break\n            }\n            E.C => { continue }\n            E.A(_) => {\n                s = \"\#{s}a\"\n                *e = E.B\n            }\n        }\n    }\n    return s", "ab")
+    t->#breaks_in_an_arm("if", "if i == 2 { break }", "20")
+    t->#breaks_in_an_arm("else", "if i != 2 { n = n + 1 } else { break }", "22")
+    t->#breaks_in_an_arm("else_if", "if i == 0 { n = n + 1 } else if i == 2 { break }", "21")
+    t->#breaks_in_an_arm("if_let", "if let Way.Stop = way(i) { break }", "20")
+    t->#breaks_in_an_arm("if_let_else", "if let Way.Go = way(i) { n = n + 1 } else { break }", "22")
+    t->#breaks_in_an_arm("let_else", "let Way.Go = way(i) else { break }", "20")
+    t->#breaks_in_an_arm("match", "match way(i) {\n                    Way.Go => { n = n + 1 }\n                    Way.Stop => { break }\n                }", "22")
+    t->#breaks_in_an_arm("after_a_statement", "if i == 2 {\n                    n = n + 1\n                    break\n                }", "21")
     t->#fails("range_start_not_i64", "", "for i in true..<3 {}\n    return \"\"", "for range start must be i64")
     t->#runs("range_start_once", "fn start(#n: mut i64*) -> i64 {\n    *n = *n + 1\n    return 0\n}\n", "let n: mut i64* = new 0\n    let mut s: i64 = 0\n    for i in start(#n)..<3 { s = s + i }\n    return \"\#{s} \#{*n}\"", "3 1")
 
@@ -580,6 +744,7 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     out->#push(cases.rejected("combo:rules:platform_module_in_pure_source", repo.app(new [cases.File { path: "m.ph.bt", content: "platform sys\nstruct S { x: i64 }\n" }, cases.File { path: "n.h.bt", content: "fn f() -> i64\n" }, cases.File { path: "n.bt", content: "use m\nimpl fn f() -> i64 { return m.S { x: 1 }.x }\n" }, cases.File { path: "main.p.bt", content: "platform sys\nuse n\nimpl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {\n    cli~>println(n.f().to_text())\n    return 0\n}\n" }]), "pure file cannot use platform module 'm'"))
 
     // 条件の中で、別の精緻型を持つ値を作る
+    t->#traps("where_calls_in_calls", "fn pair(n: i64) -> mut i64[] { return new [n, 1] }\nfn sum(xs: i64[]) -> i64 { return xs[0] + xs[1] }\nfn ok(n: i64) -> bool\n    requires n > -100\n{\n    return n > 0\n}\ntype Pos = i64 where ok(sum(pair(self)))\n", "let mut n: i64 = 5\n    if bad { n = -1 }\n    let p: Pos = n\n    return \"\#{p}\"", "5|refinement failed: Pos")
     t->#traps("where_builds_another_refined", "type W = i64 where H { e: E.Some(self), n: 1 }.n > 0\nstruct H { e: E, n: i64 }\nenum E { Some(Pos), None }\ntype Pos = i64 where self > 0\n", "let mut n: i64 = 1\n    if bad { n = -1 }\n    let w: W = n\n    return \"\#{w}\"", "1|refinement failed: Pos")
 
     // 条件と関数が、互いに呼び合う。ヘッダの条件は、ヘッダの関数だけを呼べる

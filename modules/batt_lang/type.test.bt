@@ -1,0 +1,48 @@
+use checker
+
+fn shown(t: checker.Type) -> text {
+    return "#{t.id().index} void=#{t.is_void()} value=#{t.is_value()} ptr=#{t.is_ptr()} slice=#{t.is_slice()} ref=#{t.is_ref()} mut=#{t.is_mut()}"
+}
+
+test "type: each form is exactly one of them" {
+    let nothing: checker.Type = checker.Type.Void
+    let value: checker.Type = checker.value_type(checker.i64_id())
+    let ptr: checker.Type = checker.ptr_type(checker.i64_id(), true)
+    let slice: checker.Type = checker.slice_type(checker.i64_id(), false)
+    assert shown(nothing).eq("-1 void=true value=false ptr=false slice=false ref=false mut=false")
+    assert shown(value).eq("2 void=false value=true ptr=false slice=false ref=false mut=false")
+    assert shown(ptr).eq("2 void=false value=false ptr=true slice=false ref=true mut=true")
+    assert shown(slice).eq("2 void=false value=false ptr=false slice=true ref=true mut=false")
+}
+
+test "type: only references lose the update, and another id keeps the form" {
+    let value: checker.Type = checker.value_type(checker.i64_id())
+    let ptr: checker.Type = checker.ptr_type(checker.i64_id(), true)
+    let slice: checker.Type = checker.slice_type(checker.i64_id(), true)
+    assert value.read_only().eq(value)
+    assert ptr.read_only().eq(checker.ptr_type(checker.i64_id(), false)) && !ptr.read_only().eq(ptr)
+    assert slice.read_only().eq(checker.slice_type(checker.i64_id(), false)) && !slice.eq(ptr)
+    assert ptr.with_id(checker.u8_id()).eq(checker.ptr_type(checker.u8_id(), true))
+    assert slice.with_id(checker.u8_id()).eq(checker.slice_type(checker.u8_id(), true))
+}
+
+test "type: asking for any type is not asking for no value" {
+    let value: checker.Type = checker.value_type(checker.i64_id())
+    let any: checker.Expected = checker.Expected.Any
+    let nothing: checker.Expected = checker.Expected.Of(checker.Type.Void)
+    assert any.or_else(value).eq(value)
+    assert nothing.or_else(value).is_void()
+    let ptr: checker.Expected = checker.Expected.Of(checker.ptr_type(checker.u8_id(), true))
+    if let r = ptr.pointee() {
+        assert r.id.eq(checker.u8_id()) && r.is_mut
+    } else {
+        assert false
+    }
+    if let _ = ptr.slice_of() {
+        assert false
+    }
+}
+
+trap "type: a value needs a type", "requires failed: value_type" {
+    let _ = checker.value_type(checker.no_type())
+}

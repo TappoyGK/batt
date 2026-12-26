@@ -554,4 +554,3 @@ fn field_owner(e: Expr*) -> Expr* or none
 // The parts 'a or b' and 'b or c' of 'a or b or c', the tree a or (b or c).
 fn or_chain(e: OrElseExpr) -> OrElseExpr[]
     ensures result.len() > 0
-fn stmt_pos(s: Stmt) -> diag.Pos

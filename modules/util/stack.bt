@@ -1,0 +1,22 @@
+impl fn make() -> Stack { return Stack { data: new [; 16], count: 0 } }
+
+impl fn Stack.#push(#v: T) {
+    if self->count < self->data.len() {
+        self->data[self->count] = v
+        self->count = self->count + 1
+        return
+    }
+    if self->data.len() == self->data.cap() {
+        let next: mut T[] = new [; self->data.cap() * 2]
+        for x in self->data { next.#push(#x) }
+        self->data = next
+    }
+    self->data.#push(#v)
+    self->count = self->count + 1
+}
+
+impl fn Stack.#pop() -> T or none {
+    if self->count == 0 { return none }
+    self->count = self->count - 1
+    return self->data[self->count]
+}

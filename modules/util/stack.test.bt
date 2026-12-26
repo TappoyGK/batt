@@ -1,0 +1,13 @@
+use stack(T = i64) as i64_stack
+
+test "stack: what is pushed last is popped first" {
+    let s: mut i64_stack.Stack* = new i64_stack.make()
+    for i in 0..<40 { s->#push(i) }
+    for i in 0..<30 { assert (s->#pop() or -1) == 39 - i }
+    s->#push(100)
+    assert (s->#pop() or -1) == 100
+    for i in 0..<10 { assert (s->#pop() or -1) == 9 - i }
+    assert (s->#pop() or -1) == -1
+    s->#push(7)
+    assert (s->#pop() or -1) == 7
+}

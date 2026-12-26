@@ -1,0 +1,204 @@
+use cases
+use util.chunk_chain(T = cases.Case) as case_list
+
+// A form of an i64 that writes more than one letter to the log, after the 'a' of the part
+// before it
+struct Second {
+    name: text,
+    code: text,
+    log: text,
+}
+
+// A place with an i64 before 'second'. 'stmts' has the statement and 'log' what it writes,
+// with '@' for the second part.
+struct Place {
+    name: text,
+    before: text,
+    after: text,
+    ends_with: text, // what the log has after the second part
+}
+
+fn decls() -> text {
+    return """
+        struct Log { s: text }
+        struct Two { a: i64, b: i64 }
+        type Small = i64 where self < 100
+        struct Checked { a: Small, b: Small }
+        struct Box { f: i64 }
+        fnshape Op(x: i64) -> i64
+        fn same(x: i64) -> i64 { return x }
+        fn t(#l: mut Log*, name: text, v: i64) -> i64 {
+            l->s = "#{"#"}{l->s}#{"#"}{name}"
+            return v
+        }
+        fn some(#l: mut Log*, name: text) -> i64 or none { return t(#l, name, 1) }
+        fn nothing(#l: mut Log*, name: text) -> i64 or none {
+            let _ = t(#l, name, 1)
+            return none
+        }
+        fn num(b: bool) -> i64 {
+            if b { return 1 }
+            return 0
+        }
+        fn list(#l: mut Log*, name: text) -> mut i64[] {
+            let _ = t(#l, name, 1)
+            return new [1, 2, 3]
+        }
+        fn room(#l: mut Log*, name: text) -> mut i64[] {
+            let _ = t(#l, name, 1)
+            return new [; 4]
+        }
+        fn small_room(#l: mut Log*, name: text) -> mut Small[] {
+            let _ = t(#l, name, 1)
+            return new [; 4]
+        }
+        fn box(#l: mut Log*, name: text) -> mut Box* {
+            let _ = t(#l, name, 1)
+            return new Box { f: 0 }
+        }
+        fn boxes(#l: mut Log*, name: text) -> mut Box[] {
+            let _ = t(#l, name, 1)
+            return new [Box { f: 0 }, Box { f: 0 }]
+        }
+        fn word(#l: mut Log*, name: text) -> text {
+            let _ = t(#l, name, 1)
+            return "word"
+        }
+        fn op(#l: mut Log*, name: text) -> Op {
+            let _ = t(#l, name, 1)
+            return same
+        }
+        fn two(x: i64, y: i64) -> i64 { return x + y }
+        fn three(x: i64, y: i64, z: i64) -> i64 { return x + y + z }
+        fn Box.plus(x: i64) -> i64 { return self->f + x }
+
+        """
+}
+
+fn seconds() -> Second[] {
+    let all: mut Second[] = new [; 40]
+    all.#push(Second { name: "call", code: "t(#l, \"b\", 1)", log: "b" })
+    all.#push(Second { name: "or", code: "(nothing(#l, \"b\") or t(#l, \"c\", 1))", log: "bc" })
+    all.#push(Second { name: "or_not_used", code: "(some(#l, \"b\") or t(#l, \"x\", 1))", log: "b" })
+    all.#push(Second { name: "or_constant", code: "(some(#l, \"b\") or 1)", log: "b" })
+    all.#push(Second { name: "or_or", code: "(nothing(#l, \"b\") or nothing(#l, \"c\") or t(#l, \"d\", 1))", log: "bcd" })
+    all.#push(Second { name: "and", code: "num(t(#l, \"b\", 1) == 1 && (nothing(#l, \"c\") or 1) == 1)", log: "bc" })
+    all.#push(Second { name: "or_bool", code: "num(t(#l, \"b\", 1) == 2 || (nothing(#l, \"c\") or 1) == 1)", log: "bc" })
+    all.#push(Second { name: "nested", code: "two(t(#l, \"b\", 0), nothing(#l, \"c\") or t(#l, \"d\", 1))", log: "bcd" })
+    return all
+}
+
+fn place(name: text, before: text, after: text, ends_with: text) -> Place {
+    return Place { name: name, before: before, after: after, ends_with: ends_with }
+}
+
+fn places() -> Place[] {
+    let a: text = "t(#l, \"a\", 1)"
+    let z: text = "t(#l, \"z\", 1)"
+    let all: mut Place[] = new [; 40]
+    all.#push(place("add", "let _ = #{a} + ", "", ""))
+    all.#push(place("add_three", "let _ = #{a} + ", " + #{z}", "z"))
+    all.#push(place("less", "let _ = #{a} < ", "", ""))
+    all.#push(place("equal", "let _ = #{a} == ", "", ""))
+    all.#push(place("and", "let _ = #{a} == 1 && ", " == 1", ""))
+    all.#push(place("argument", "let _ = two(#{a}, ", ")", ""))
+    all.#push(place("argument_of_three", "let _ = three(#{a}, ", ", #{z})", "z"))
+    all.#push(place("method", "let _ = box(#l, \"a\")->plus(", ")", ""))
+    all.#push(place("function_value", "let _ = op(#l, \"a\")(", ")", ""))
+    all.#push(place("elements", "let _ = new [#{a}, ", ", #{z}]", "z"))
+    all.#push(place("fill", "let _ = new [#{a}; ", "]", ""))
+    all.#push(place("fields", "let _ = Two { a: #{a}, b: ", " }", ""))
+    all.#push(place("fields_in_another_order", "let _ = Two { b: #{a}, a: ", " }", ""))
+    all.#push(place("checked_fields", "let _ = Checked { a: #{a}, b: ", " }", ""))
+    all.#push(place("checked_fields_in_another_order", "let _ = Checked { b: #{a}, a: ", " }", ""))
+    all.#push(place("text", "let _ = \"\#{#{a}} \#{", "}\"", ""))
+    all.#push(place("index", "let _ = list(#l, \"a\")[", "]", ""))
+    all.#push(place("part_from", "let _ = list(#l, \"a\")[", ":]", ""))
+    all.#push(place("part_to", "let _ = list(#l, \"a\")[0:", "]", ""))
+    all.#push(place("part_from_to", "let _ = list(#l, \"y\")[#{a}:", "]", ""))
+    all.#push(place("part_of_text", "let _ = word(#l, \"a\")[0:", "]", ""))
+    all.#push(place("byte", "let _ = word(#l, \"a\").byte(", ")", ""))
+    all.#push(place("set_field", "box(#l, \"a\")->f = ", "", ""))
+    all.#push(place("set_place", "*(&list(#l, \"a\")[0]) = ", "", ""))
+    all.#push(place("set_element", "list(#l, \"a\")[0] = ", "", ""))
+    all.#push(place("set_element_at", "list(#l, \"y\")[#{a}] = ", "", ""))
+    all.#push(place("set_field_of_element", "boxes(#l, \"y\")[#{a}].f = ", "", ""))
+    all.#push(place("push", "room(#l, \"a\").#push(", ")", ""))
+    all.#push(place("push_checked", "small_room(#l, \"a\").#push(", ")", ""))
+    all.#push(place("range", "for _ in #{a}..<", " {}", ""))
+    all.#push(place("closed_range", "for _ in #{a}..=", " {}", ""))
+    return all
+}
+
+// A value that is read first and changed after that, by a later part
+fn changed_decls() -> text {
+    return """
+        struct Pair { a: i64, b: i64 }
+        struct Item { n: i64 }
+        struct Box { name: text, pair: Pair, n: i64, item: mut Item* }
+        fn change(#b: mut Box*) -> i64 {
+            b->name = "new"
+            b->pair = Pair { a: 9, b: 9 }
+            b->n = 2
+            b->item = new Item { n: 9 }
+            return 1
+        }
+        fn maybe(#b: mut Box*) -> i64 or none { return change(#b) }
+        fn nums(x: i64, y: i64) -> text { return "#{"#"}{x} #{"#"}{y}" }
+        fn names(x: text, y: i64) -> text { return "#{"#"}{x} #{"#"}{y}" }
+        fn pairs(x: Pair, y: i64) -> text { return "#{"#"}{x.a} #{"#"}{y}" }
+        fn Pair.show(y: i64) -> text { return "#{"#"}{self->a} #{"#"}{y}" }
+        struct Named { x: text, y: i64 }
+        struct Count { n: i64 }
+        fn Count.#up() -> i64 {
+            self->n = self->n + 1
+            return self->n
+        }
+
+        """
+}
+
+struct Table {
+    list: mut case_list.ChunkChain*,
+    repo: cases.Repo,
+}
+
+fn Table.#runs(label: text, decls: text, body: text, output: text) {
+    self->list->#push(cases.prints("combo:order:#{label}", self->repo.program(decls, body), output))
+}
+
+// 'before' reads something that the call after it changes.
+fn Table.#changed(label: text, before: text, after: text, output: text) {
+    let start: text = "let b: mut Box* = new Box { name: \"old\", pair: Pair { a: 1, b: 1 }, n: 1, item: new Item { n: 1 } }\n    "
+    self->#runs("changed_#{label}", changed_decls(), "#{start}#{before}change(#b)#{after}", output)
+    self->#runs("changed_#{label}_or", changed_decls(), "#{start}#{before}(maybe(#b) or 0)#{after}", output)
+}
+
+impl fn add(#out: mut case_list.ChunkChain*, repo: cases.Repo) {
+    let t: mut Table* = new Table { list: out, repo: repo }
+    for p in places() {
+        for s in seconds() {
+            let mut start: text = "a"
+            if p.before.contains("\"y\"") { start = "ya" }
+            t->#runs("#{p.name}:#{s.name}", decls(), "let l: mut Log* = new Log { s: \"\" }\n    #{p.before}#{s.code}#{p.after}\n    return l->s", "#{start}#{s.log}#{p.ends_with}")
+        }
+    }
+    t->#changed("number", "return nums(b->n, ", ")", "1 1")
+    t->#changed("sum", "return (b->n + ", ").to_text()", "2")
+    t->#changed("comparison", "return \"\#{b->n < ", "}\"", "false")
+    t->#changed("text", "return names(b->name, ", ")", "old 1")
+    t->#changed("struct", "return pairs(b->pair, ", ")", "1 1")
+    t->#changed("struct_in_parentheses", "return pairs((b->pair), ", ")", "1 1")
+    t->#changed("struct_in_two_parentheses", "return pairs(((b->pair)), ", ")", "1 1")
+    t->#changed("text_in_parentheses", "return names((b->name), ", ")", "old 1")
+    t->#changed("deref_in_parentheses", "let p: mut Pair* = &b->pair\n    return pairs((*p), ", ")", "1 1")
+    t->#changed("element", "let ps: mut Pair[] = new [b->pair]\n    return nums(ps[0].a, ", ")", "1 1")
+    t->#changed("in_a_text", "return \"\#{b->name} \#{", "} \#{b->name}\"", "old 1 new")
+    t->#changed("field", "let v = Named { x: b->name, y: ", " }\n    return names(v.x, v.y)", "old 1")
+    t->#changed("elements", "let v = new [b->n, ", ", b->n]\n    return \"\#{v[0]} \#{v[1]} \#{v[2]}\"", "1 1 2")
+    t->#changed("start_of_range", "let mut s: text = \"\"\n    for i in b->n..<", " + 2 { s = \"\#{s}\#{i}\" }\n    return s", "12")
+    t->#changed("place", "let old = b->item\n    b->item->n = ", " + 6\n    return \"\#{old->n} \#{b->item->n}\"", "7 9")
+    t->#changed("index", "let xs: mut i64[] = new [0, 0, 0]\n    xs[b->n] = ", "\n    return \"\#{xs[1]} \#{xs[2]}\"", "1 0")
+    t->#runs("changed_variable", changed_decls(), "let mut c = Count { n: 1 }\n    return nums(c.n, c.#up())", "1 2")
+    t->#runs("changed_variable_as_a_whole", changed_decls(), "let mut c = Count { n: 1 }\n    let d = new [c, Count { n: c.#up() }, c]\n    return \"\#{d[0].n} \#{d[1].n} \#{d[2].n}\"", "1 2 2")
+}

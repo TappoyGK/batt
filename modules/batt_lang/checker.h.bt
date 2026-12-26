@@ -1,7 +1,21 @@
 use ast
 use util.diag
 use loader
-use util.text_hash_map(V = i64) as id_by_name
+use token
+use util.text_hash_map(V = i64) as number_by_name
+
+// What a program has is known by its place in one of the tables of CheckedProgram. Each
+// table has ids of its own type, so an id of one cannot be used with another. They mean
+// nothing outside of the program that they are from.
+struct TypeId { index: i64 } // in types
+struct FuncId { index: i64 } // in funcs
+struct ModuleId { index: i64 } // in modules; no_module() for the main file
+struct ExprId { index: i64 } // in the IrExprs of the condition or the body that uses it
+struct StmtId { index: i64 } // in the IrBody that uses it, as the next two
+struct BlockId { index: i64 }
+struct LocalId { index: i64 } // a variable that the body declares; no_local() for '_'
+struct ParamId { index: i64 } // the place of a parameter in the declaration, see IrNode.Param
+struct VarId { index: i64 } // a variable in scope, by its place among them
 
 enum TypeKind {
     Bool = 0,
@@ -16,16 +30,38 @@ enum TypeKind {
     FnShape = 10,
 }
 
-struct Type {
-    is_ptr: bool,
-    is_slice: bool,
+// The type of a value. Only a pointer and a slice say whether what they refer to can be
+// updated. Whether a variable can be assigned again belongs to the variable.
+enum Type {
+    Void, // there is no value
+    Value(TypeId),
+    Ptr(Ref),
+    Slice(Ref),
+}
+
+// What a pointer or a slice refers to
+struct Ref {
+    id: TypeId,
     is_mut: bool,
-    type_id: i64, // -1 for void / unset
+}
+
+// The type that the place of an expression asks for
+enum Expected {
+    Any, // it takes a value of any type
+    Of(Type),
+}
+
+// What a value has to meet where it is put into a place, when the program runs. It is
+// settled once, by the type that the place is declared with.
+enum IrCheck {
+    None,
+    Refined(TypeId), // the 'where' of this type, see CheckedProgram.predicate
 }
 
 struct FieldInfo {
     name: text,
     typ: Type,
+    check: IrCheck,
 }
 
 struct EnumValueInfo {
@@ -38,6 +74,7 @@ struct VariantInfo {
     tag: i64,
     has_payload: bool,
     payload: Type,
+    check: IrCheck, // of the payload
 }
 
 struct ResolvedSig {
@@ -49,6 +86,8 @@ struct ResolvedSig {
     has_return: bool,
     can_be_none: bool,
     return_type: Type,
+    pure_checks: IrCheck[], // of each pure parameter; empty for a builtin operation
+    return_check: IrCheck,
 }
 
 struct OpInfo {
@@ -56,11 +95,13 @@ struct OpInfo {
     needs_arena: bool,
     has_decl: bool,
     decl: ast.OperationDecl,
-    func_id: i64, // -1 if not a batt-defined method
-    owner_id: i64,
+    func_id: FuncId, // no_func() if not a batt-defined method
+    owner_id: TypeId,
     mutate: bool,
     name: text,
     sig: ResolvedSig,
+    conds: Condition[], // of decl.contracts, in the same order
+    paths: IrPaths*, // empty if !has_decl
 }
 
 // Set on the stand-in for a type argument in a generic check instance: a refined
@@ -75,34 +116,460 @@ enum TypeAssume {
 }
 
 struct NamedType {
-    id: i64,
+    id: TypeId,
     name: text,
     module_name: text,
+    module_id: ModuleId, // no_module() if no module declares it; for an effect as well
     cname: text,
     slice_key: text,
     kind: TypeKind,
     is_opaque: bool,
     is_sealed: bool,
-    base_id: i64, // -1 if not Refined
+    base_id: TypeId, // no_type() if not Refined
     assume: TypeAssume,
     has_refined_decl: bool,
     refined_decl: ast.RefinedTypeDecl,
     fields: FieldInfo[],
     enum_values: EnumValueInfo[],
     variants: VariantInfo[],
+    by_name: number_by_name.TextHashMap*, // the place of each field, enumerator or variant
     ops: OpInfo[],
+    op_by_name: number_by_name.TextHashMap*, // the place of each operation
     fn_sig: ResolvedSig,
+}
+
+// The typed IR: what the checker made of an expression. The names in it are settled, so
+// nothing has to be looked up again. An expression is known by its ExprId in its
+// IrExprs, and uses only ones that come before it. no_expr() stands for one that
+// the checker failed to record.
+struct IrExpr {
+    pos: diag.Pos,
+    typ: Type,
+    is_opt: bool, // the value may be 'none'
+    place: Place,
+    node: IrNode,
+}
+
+// Where the value of an expression is. A field is where the value that it is in is.
+enum Place {
+    Arena = 0, // behind a pointer or in a slice: a pointer can point to it
+    Viewed = 1, // in a parameter without '#' that holds mutable references: read there, and never copied
+    Variable = 2, // in any other variable of the function
+    Temporary = 3, // nowhere yet: the expression makes it
+}
+
+enum IrNode {
+    SelfValue, // 'self' in a 'where': the value that it is about
+    Receiver, // 'self' in a method and its contract
+    // A parameter by its place in the declaration, from 0. The effect parameters come
+    // first, and one named '_' has a place too, so it is the same in the definition.
+    Param(ParamId),
+    Local(LocalId),
+    Result, // the value that the function returns there
+    FuncValue(FuncId), // a function that is not called
+
+    Int(text), // of type i64 or u8, in decimal
+    Bool(bool),
+    Text(text),
+    Embed(i64), // index in CheckedProgram.embeds; u8[] or text
+    EnumValue(i64), // one without a payload: index in enum_values or variants of the type
+    Variant(IrVariant),
+    Struct(IrFieldInit[]), // in the order of the source
+    Interp(IrInterp),
+    AnonFn(i64), // index in anon_fns of the IrBody
+
+    // What 'new' puts in the arena. The type is that of the pointer or the slice to it.
+    New(IrNew),
+    SliceOf(IrSliceOf), // 'new [a, b]'
+    SliceFill(IrSliceFill), // 'new [value; len]'
+    SliceCap(ExprId), // 'new [; cap]'
+
+    Paren(ExprId),
+    Not(ExprId),
+    Neg(ExprId),
+    Deref(ExprId),
+    AddrOf(ExprId),
+    Binary(IrBinary),
+    OrElse(IrOrElse),
+    Index(IrIndex),
+    TextSub(IrSub),
+    SliceSub(IrSub),
+    Field(IrField),
+
+    DirectCall(IrCall),
+    ValueCall(IrValueCall),
+    Method(IrMethod),
+    Builtin(IrOpCall), // of bool, u8, i64 or text
+    EffectOp(IrOpCall),
+    SliceOp(IrSliceCall),
+    Push(IrPush),
+    Inspect(IrInspect),
+}
+
+struct IrVariant {
+    variant: i64, // index in variants of the type
+    payload: ExprId,
+}
+
+struct IrFieldInit {
+    field: i64, // index in fields of the type
+    value: ExprId,
+}
+
+// "a#{x}b": the parts are "a" and "b", one more than the values.
+struct IrInterp {
+    parts: text[],
+    values: IrInterpValue[],
+}
+
+struct IrInterpValue {
+    x: ExprId,
+    to_text: IrToText,
+}
+
+// What makes a text of a value
+enum IrToText {
+    Bytes, // of a u8[]
+    Op(i64), // index in ops of the type of the value
+}
+
+struct IrNew {
+    value: ExprId,
+    check: IrCheck,
+}
+
+struct IrSliceOf {
+    elems: ExprId[],
+    check: IrCheck, // of each element
+}
+
+struct IrSliceFill {
+    value: ExprId,
+    len: ExprId,
+    check: IrCheck,
+}
+
+// '&&' and '||' look at the right side only when the left one does not decide.
+struct IrBinary {
+    op: token.Kind,
+    left: ExprId,
+    right: ExprId,
+}
+
+// 'a or b or c': the first of the lefts that has a value, or else the fallback.
+struct IrOrElse {
+    lefts: ExprId[],
+    fallback: ExprId,
+}
+
+struct IrIndex {
+    x: ExprId,
+    index: ExprId,
+}
+
+enum IrBound {
+    None, // not written
+    At(ExprId),
+}
+
+struct IrSub {
+    x: ExprId,
+    low: IrBound,
+    high: IrBound,
+}
+
+// 'x.f', or 'x->f' with 'arrow'
+struct IrField {
+    x: ExprId,
+    arrow: bool,
+    field: i64, // index in fields of the type of x
+}
+
+// The arguments of a call are numbered as the parameters are (ParamId): first those for
+// the effect parameters. What the callee may change is in its signature.
+struct IrCall {
+    func_id: FuncId,
+    args: ExprId[],
+}
+
+struct IrValueCall {
+    callee: ExprId,
+    args: ExprId[],
+}
+
+// A method written in batt
+struct IrMethod {
+    func_id: FuncId,
+    recv: ExprId,
+    arrow: bool,
+    args: ExprId[],
+}
+
+// An operation that is not written in batt
+struct IrOpCall {
+    op: i64, // index in ops of the type of recv
+    recv: ExprId,
+    arrow: bool,
+    args: ExprId[],
+}
+
+struct IrSliceCall {
+    op: SliceOp,
+    x: ExprId,
+}
+
+// 'x.#push(value)' of a slice
+struct IrPush {
+    x: ExprId,
+    value: ExprId,
+    check: IrCheck,
+}
+
+// The operations of a slice that only look at it
+enum SliceOp {
+    Len = 0,
+    Cap = 1,
+    IsEmpty = 2,
+    First = 3,
+    Last = 4,
+    ToText = 5,
+    Inspect = 6,
+}
+
+// 'x.inspect()' of something that is no slice
+struct IrInspect {
+    x: ExprId,
+    arrow: bool,
+}
+
+struct IrCond {
+    exprs: IrExprs,
+    root: ExprId,
+}
+
+// What the checker made of a condition
+enum Condition {
+    None, // there is no condition
+    Typed(IrCond),
+}
+
+// What runs around the body of a function. The steps of a path run in order, and there is
+// nothing to do but these. 'break' and 'continue' stay in the body, so they have none.
+struct IrPaths {
+    // Before the call, once the arguments are known. The caller does these, and an unmet
+    // one is reported at the call. Those of an entry function and of an anonymous function
+    // are in 'enter': not all of their callers are written in batt.
+    call: IrStep[],
+    enter: IrStep[], // before the body
+    value: IrStep[], // once the value to return is known: IrReturn.Value, IrRest.ReturnSame and ReturnAs
+    no_value: IrStep[], // IrReturn.None and IrRest.ReturnNone
+    end: IrStep[], // IrReturn.Nothing, and the end of a body that returns nothing
+}
+
+// An operation of an effect has no body in batt, so its caller does 'value' and 'end' too.
+enum IrStep {
+    CheckParam(ParamId), // the 'where' of its type, see ResolvedSig.pure_checks
+    Requires(i64), // the condition with this index
+    EnterArena, // of an 'arena fn'
+    KeepResult, // copies the value to the arena of the caller; 'result' is the copy
+    CheckResult, // the 'where' of its type, see ResolvedSig.return_check
+    Ensures(i64), // the condition with this index
+    LeaveArena,
+}
+
+// The body of a function. A block has its statements in order. A statement uses only
+// blocks whose statements all come before it, so there is no way around in a circle.
+struct IrBody {
+    exprs: IrExprs,
+    stmts: IrStmt[],
+    blocks: IrBlock[],
+    locals: IrLocal[],
+    anon_fns: IrAnonFn[], // the anonymous functions right in this body
+    root: BlockId,
+}
+
+struct IrBlock { stmts: StmtId[] }
+
+struct IrLocal {
+    name: text,
+    typ: Type,
+    is_mut: bool, // declared with 'mut': it can be assigned to
+}
+
+struct IrAnonFn {
+    decl: ast.AnonFnExpr,
+    sig: ResolvedSig,
+    paths: IrPaths*,
+    body: IrBody*,
+}
+
+struct IrStmt {
+    pos: diag.Pos,
+    node: IrStmtNode,
+}
+
+enum IrStmtNode {
+    Let(IrLet),
+    Call(ExprId), // of no value
+    Assert(IrAssert),
+    If(IrIf),
+    While(IrWhile),
+    Range(IrRange),
+    Each(IrEach),
+    Break, // out of the nearest loop
+    Continue, // with the nearest loop
+    Return(IrReturn),
+
+    Assign(IrAssign),
+    IfLet(IrIfLet),
+    LetElse(IrLetElse),
+    Match(IrMatch),
+}
+
+struct IrLet {
+    local: LocalId,
+    typ: Type, // of the variable, or what '_' is written with
+    value: ExprId,
+    check: IrCheck,
+}
+
+// The place is a variable that can be assigned to, what a mutable pointer points to, an
+// element of a mutable slice, or a field of one of these.
+struct IrAssign {
+    place: ExprId,
+    value: ExprId,
+    check: IrCheck,
+}
+
+struct IrAssert {
+    cond: ExprId,
+    message: IrBound,
+}
+
+struct IrIf {
+    cond: ExprId,
+    then: BlockId,
+    other: IrElse,
+}
+
+enum IrElse {
+    None,
+    If(StmtId), // 'else if': an If or an IfLet that is in no block
+    Block(BlockId),
+}
+
+// The condition is looked at before each round.
+struct IrWhile {
+    cond: ExprId,
+    body: BlockId,
+}
+
+// 'for i in low..<high', or 'low..=high' when inclusive
+struct IrRange {
+    local: LocalId,
+    low: ExprId,
+    high: ExprId,
+    is_inclusive: bool,
+    body: BlockId,
+}
+
+// 'for index, item in x' for a slice or a text
+struct IrEach {
+    index: LocalId,
+    item: LocalId,
+    by_ptr: bool, // the item is a pointer to the one in x
+    x: ExprId,
+    body: BlockId,
+}
+
+enum IrReturn {
+    Nothing, // the function returns no value
+    None,
+    Value(ExprId),
+}
+
+// What a value must be for the pattern to take it
+enum IrPattern {
+    Some(IrSome), // of a call that may return none: it has a value
+    Item(IrItem),
+}
+
+struct IrSome {
+    local: LocalId,
+    typ: Type, // of the variable, or what '_' is written with
+    check: IrCheck, // None in 'if let', which takes the value with the type that it has
+}
+
+// One enumerator, and the variable for its payload
+struct IrItem {
+    item: i64, // index in enum_values or variants of the type of the value
+    local: LocalId, // no_local() when it has no payload, too
+    by_ptr: bool, // the variable points to the payload in the place of the value
+}
+
+// 'E.A | E.B => { ... }'
+struct IrArm {
+    items: IrItem[], // empty for '_', which only the last arm can be
+    body: BlockId,
+}
+
+struct IrIfLet {
+    x: ExprId,
+    pattern: IrPattern,
+    then: BlockId,
+    other: IrElse,
+}
+
+// 'let pattern = x else { ... }'
+struct IrLetElse {
+    x: ExprId,
+    pattern: IrPattern,
+    arms: IrArm[], // each goes out of the block; 'else { ... }' is one for '_'
+    rest: IrRest,
+}
+
+// What becomes of a value that neither the pattern nor an arm takes
+enum IrRest {
+    Covered, // there is no such value
+    ReturnNone, // 'f()?'
+    ReturnSame, // 'x?' in a function that returns the type of x
+    ReturnAs(IrReturnAs), // 'x?' in a function that returns another enum
+}
+
+struct IrReturnAs {
+    typ: TypeId, // the enum that is returned
+    items: IrItemPair[], // one for each enumerator that is left
+}
+
+// An enumerator of the value, and the one that is returned for it, with its payload
+struct IrItemPair {
+    from: i64,
+    to: i64,
+    check: IrCheck, // of the payload, when it is returned as one of another type
+}
+
+struct IrMatch {
+    x: ExprId,
+    arms: IrArm[], // they take every value
+}
+
+// What the checker made of the body of a function
+enum FuncBody {
+    None, // it was not checked
+    Typed(IrBody),
 }
 
 struct EntryInfo {
     decl: ast.EntryDecl,
     sig: ResolvedSig,
+    conds: Condition[], // of decl.contracts, in the same order
 }
 
 struct FuncInfo {
-    id: i64,
+    id: FuncId,
     module_name: text,
-    recv_type_id: i64, // -1 if not a method
+    module_id: ModuleId,
+    recv_type_id: TypeId, // no_type() if not a method
     recv_mutate: bool,
     name: text,
     cname: text,
@@ -116,38 +583,43 @@ struct FuncInfo {
     // Type parameter named by an unmet 'when unmut T' ("" when usable). Such a
     // function cannot be called or taken as a value, and is not emitted.
     blocked_by: text,
+    // Of the contracts of header_decl if there is one, else of decl; in the same order.
+    // Those of an entry function are in EntryInfo.
+    conds: Condition[],
+    paths: IrPaths*,
 }
 
 struct EffectInfo {
     pkg_name: text,
     alias: text,
     eff_ast: loader.LoadedEffect,
-    type_ids: i64[],
+    type_ids: TypeId[],
+    ops: EffectOpId[], // of the operations in eff_ast, in the same order
+}
+
+struct EffectOpId {
+    owner: TypeId,
+    op: i64, // in the operations of the type
 }
 
 struct ModuleInfo {
+    id: ModuleId,
     name: text,
     mod_ast: loader.Module,
-    pub_type_ids: i64[],
-    all_type_ids: i64[],
-    pub_func_ids: i64[],
-    all_func_ids: i64[],
-}
-
-// The ids of a module by name, next to the lists of the same names in ModuleInfo,
-// which keep the order of declaration. Methods are not in the function maps, and
-// a function type without a name has the name "<fn>" in the type maps.
-struct ModuleNames {
-    pub_types: id_by_name.TextHashMap,
-    all_types: id_by_name.TextHashMap,
-    pub_funcs: id_by_name.TextHashMap,
-    all_funcs: id_by_name.TextHashMap,
+    home: ModuleId, // whose pair of files has the C: often itself, no_module() for that of the main file
+    in_header: bool, // whether other files can use it too, and not only the source file
+    uses: ModuleId[], // in the header, after those of the type arguments
+    file_uses: ModuleId[], // in the source files
+    pub_type_ids: TypeId[],
+    all_type_ids: TypeId[],
+    pub_func_ids: FuncId[],
+    all_func_ids: FuncId[],
 }
 
 struct TestInfo {
     id: i64,
-    func_id: i64,
-    module_idx: i64,
+    func_id: FuncId,
+    module_idx: ModuleId,
     kind: ast.TestKind,
     name: text,
     expect_msg: text,
@@ -156,21 +628,26 @@ struct TestInfo {
     cname: text,
 }
 
+// The tables. What 'at' gives is in the table itself.
+struct Types { list: NamedType[] }
+struct Funcs { list: FuncInfo[] }
+struct Modules { list: ModuleInfo[] }
+struct IrExprs { list: IrExpr[] }
+
+// What a program is, without any table of names: whoever writes it out goes by the ids.
 struct CheckedProgram {
-    platform_file: ast.PlatformFile,
     effects: EffectInfo[],
-    source_file: ast.SourceFile,
-    types: NamedType[],
-    platform_type_ids: i64[],
-    main_type_ids: i64[],
-    platform_type_names: id_by_name.TextHashMap*,
-    main_type_names: id_by_name.TextHashMap*,
-    modules: ModuleInfo[],
-    module_names: ModuleNames[], // same index as modules
+    types: Types,
+    type_pos: diag.Pos[], // where each type is declared; no file for a built-in or unnamed one
+    predicates: Condition[], // of the refined types; same index as types
+    bodies: FuncBody[], // same index as funcs
+    platform_type_ids: TypeId[],
+    main_type_ids: TypeId[],
+    modules: Modules,
+    main_uses: ModuleId[], // in the main file
     entries: EntryInfo[],
-    funcs: FuncInfo[],
-    main_func_ids: i64[],
-    main_func_names: id_by_name.TextHashMap*,
+    funcs: Funcs,
+    main_func_ids: FuncId[],
     embeds: loader.EmbedAsset[],
     tests: TestInfo[],
 }
@@ -180,4 +657,77 @@ enum CheckResult {
     Err(diag.Diag),
 }
 
+fn no_type() -> TypeId
+fn bool_id() -> TypeId
+fn u8_id() -> TypeId
+fn i64_id() -> TypeId
+fn text_id() -> TypeId
+fn no_func() -> FuncId
+fn no_module() -> ModuleId
+fn no_expr() -> ExprId
+fn no_local() -> LocalId
+fn TypeId.eq(o: TypeId) -> bool
+fn FuncId.eq(o: FuncId) -> bool
+fn ModuleId.eq(o: ModuleId) -> bool
+fn TypeId.is_none() -> bool
+fn FuncId.is_none() -> bool
+fn ModuleId.is_none() -> bool
+fn LocalId.is_none() -> bool
+fn IrCheck.is_none() -> bool
+fn IrCheck.eq(o: IrCheck) -> bool
+fn Types.len() -> i64
+fn Funcs.len() -> i64
+fn Modules.len() -> i64
+// Whether the module has a pair of files in C
+fn ModuleInfo.has_files() -> bool
+fn Types.has(id: TypeId) -> bool
+fn Funcs.has(id: FuncId) -> bool
+fn Modules.has(id: ModuleId) -> bool
+fn IrExprs.len() -> i64
+fn IrExprs.has(id: ExprId) -> bool
+fn IrBody.has_stmt(id: StmtId) -> bool
+fn IrBody.has_block(id: BlockId) -> bool
+fn IrBody.has_local(id: LocalId) -> bool
+fn Types.at(id: TypeId) -> NamedType*
+    requires self->has(id)
+fn Funcs.at(id: FuncId) -> FuncInfo*
+    requires self->has(id)
+fn Modules.at(id: ModuleId) -> ModuleInfo*
+    requires self->has(id)
+fn IrExprs.at(id: ExprId) -> IrExpr*
+    requires self->has(id)
+fn value_type(id: TypeId) -> Type
+    requires !id.is_none()
+fn ptr_type(id: TypeId, is_mut: bool) -> Type
+    requires !id.is_none()
+fn slice_type(id: TypeId, is_mut: bool) -> Type
+    requires !id.is_none()
+fn written_type(te: ast.TypeExpr, id: TypeId) -> Type
+    requires !id.is_none()
+fn Type.id() -> TypeId
+fn Type.is_void() -> bool
+fn Type.is_value() -> bool
+fn Type.is_ptr() -> bool
+fn Type.is_slice() -> bool
+fn Type.is_ref() -> bool
+fn Type.is_mut() -> bool
+fn Type.read_only() -> Type
+fn Type.with_id(id: TypeId) -> Type
+    requires !id.is_none()
+fn Type.eq(o: Type) -> bool
+fn Expected.or_else(t: Type) -> Type
+fn Expected.pointee() -> Ref or none
+fn Expected.slice_of() -> Ref or none
+fn IrBody.stmt(id: StmtId) -> IrStmt*
+    requires self->has_stmt(id)
+fn IrBody.block(id: BlockId) -> StmtId[]
+    requires self->has_block(id)
+fn IrBody.local(id: LocalId) -> IrLocal*
+    requires self->has_local(id)
+fn CheckedProgram.body(id: FuncId) -> FuncBody*
+    requires self->funcs.has(id)
+fn CheckedProgram.predicate(id: TypeId) -> Condition
+    requires self->types.has(id)
+// Only what a platform and its effects declare
+fn check_platform(pf: ast.PlatformFile, effects: loader.LoadedEffect[]) -> CheckResult
 fn check_program(pf: ast.PlatformFile, effects: loader.LoadedEffect[], mods: loader.Module[], sf: ast.SourceFile, embeds: loader.EmbedAsset[]) -> CheckResult

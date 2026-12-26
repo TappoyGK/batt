@@ -772,7 +772,6 @@ extern int64_t batt_m_batt_lang__ast_chain_len(batt_arena *arena, const batt_m_b
 extern const batt_m_batt_lang__ast_Expr * batt_m_batt_lang__ast_chain_at(batt_arena *arena, const batt_m_batt_lang__ast_Expr *e, int64_t n);
 extern batt_opt_ptr_m_batt_lang__ast_Expr batt_m_batt_lang__ast_field_owner(batt_arena *arena, const batt_m_batt_lang__ast_Expr *e);
 extern batt_slice_m_batt_lang__ast_OrElseExpr batt_m_batt_lang__ast_or_chain(batt_arena *arena, batt_m_batt_lang__ast_OrElseExpr e);
-extern batt_m_util__diag_Pos batt_m_batt_lang__ast_stmt_pos(batt_arena *arena, batt_m_batt_lang__ast_Stmt s);
 
 #ifdef BATT_NO_CONTRACTS
 static inline const batt_m_batt_lang__ast_Expr * _batt_call_fn_batt_m_batt_lang__ast_chain_at(batt_arena *arena, const batt_m_batt_lang__ast_Expr *e, int64_t n, const char *, int) {

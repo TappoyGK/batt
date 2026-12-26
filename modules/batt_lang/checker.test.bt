@@ -1751,6 +1751,24 @@ test "checker: parameter '#' declarations and unused '#'" {
         impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
         """)
 
+    // A branch inside of a branch changes the same variable, and leaves the function.
+    expect_sys_ok("unused_hash_branch_in_branch", """
+        platform sys
+        struct Cell { v: i64 }
+        fn f(#p: mut Cell*, n: i64) {
+            let mut x: mut Cell* = new Cell { v: 0 }
+            if n > 0 {
+                x = p
+                if n > 1 {
+                    x = new Cell { v: n }
+                    return
+                }
+            }
+            x->v = 1
+        }
+        impl fn app_main(_: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 { return 0 }
+        """)
+
     expect_sys_ok("unused_hash_branch", """
         platform sys
         struct Cell { v: i64 }
@@ -2921,6 +2939,42 @@ test "checker: what an 'arena fn' may do with data from outside" {
             }
         }
         """), store)
+    expect_sys_err("arena_store_two_loops", arena_src("""
+        arena fn f(#dst: mut Box*, #c: mut Cell*) {
+            let mut p: mut Cell* = c
+            for i in 0..<2 {
+                for _ in 0..<2 {
+                    dst->cell = p
+                }
+                p = new Cell { v: i }
+            }
+        }
+        """), store)
+    expect_sys_ok("arena_new_in_each_round", arena_src("""
+        arena fn f(#dst: mut Box*, #c: mut Cell*) {
+            for i in 0..<2 {
+                let mut p: mut Cell* = c
+                dst->cell = p
+                p = new Cell { v: i }
+                p->v = 3
+            }
+        }
+        """))
+    expect_sys_ok("arena_anon_in_loop", arena_src("""
+        arena fn f(#c: mut Cell*) {
+            let mut n: i64 = 0
+            for i in 0..<2 {
+                let g = arena fn(#b: mut Box*) {
+                    let mut p: mut Cell* = b->cell
+                    p->v = 1
+                    p = new Cell { v: 2 }
+                }
+                g(#new Box { cell: new Cell { v: 0 } })
+                n = n + i
+                c->v = n
+            }
+        }
+        """))
     expect_sys_err("arena_store_anon", arena_src("""
         fn f() {
             let g = arena fn(#dst: mut Box*) { dst->cell = new Cell { v: 1 } }

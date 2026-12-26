@@ -1,18 +1,28 @@
-use batt_lang.ast
 use batt_lang.checker
-use batt_lang.loader
+use util.diag
 
-// The program with a different name in C for each type and function. The other
-// functions here take such a program.
-fn with_c_names(prog: checker.CheckedProgram) -> checker.CheckedProgram
+// A file in C, or what the program from the checker lacks to write it
+enum EmitResult {
+    Ok(text),
+    Err(diag.Diag),
+}
+
+enum NamedResult {
+    Ok(checker.CheckedProgram),
+    Err(diag.Diag),
+}
+
+// The program with a different name in C for each type and function, or what is wrong
+// with the ids in its declarations. The other functions here take such a program.
+fn with_c_names(prog: checker.CheckedProgram) -> NamedResult
 fn emit_runtime_only_header(emit_lines: bool) -> text
 fn emit_effect_header(prog: checker.CheckedProgram, eff_idx: i64, emit_lines: bool) -> text
     requires eff_idx >= 0 && eff_idx < prog.effects.len()
-fn emit_header(pf: ast.PlatformFile, effects: loader.LoadedEffect[], emit_lines: bool) -> text
-fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> text
-fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text
-    requires mod_idx >= 0 && mod_idx < prog.modules.len()
-fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: i64, emit_lines: bool) -> text
-    requires mod_idx >= 0 && mod_idx < prog.modules.len()
-fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> text
+fn emit_header(prog: checker.CheckedProgram, emit_lines: bool) -> text
+fn emit_platform_header(prog: checker.CheckedProgram, header_name: text, emit_lines: bool) -> EmitResult
+fn emit_module_header(prog: checker.CheckedProgram, plat_header: text, mod_idx: checker.ModuleId, emit_lines: bool) -> EmitResult
+    requires prog.modules.has(mod_idx)
+fn emit_module_source(prog: checker.CheckedProgram, plat_header: text, mod_idx: checker.ModuleId, emit_lines: bool) -> EmitResult
+    requires prog.modules.has(mod_idx)
+fn emit_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> EmitResult
 fn emit_test_main_source(prog: checker.CheckedProgram, plat_header: text, emit_lines: bool) -> text

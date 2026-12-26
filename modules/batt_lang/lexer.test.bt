@@ -53,3 +53,39 @@ test "lexer: keywords or and none" {
         }
     }
 }
+
+// The place of the first error of 'src', as "line:column"
+fn error_place(src: text) -> text {
+    match lex("c.bt", src) {
+        LexResult.Ok(_) => { return "no error" }
+        LexResult.Err(d) => { return "#{d.pos.line}:#{d.pos.col}" }
+    }
+}
+
+test "lexer: a column after extern C is one code point" {
+    for name in new ["ab", "éé", "日本", "🍎🍏"] {
+        assert error_place("extern C { /*#{name}*/ } @").eq("1:21"), name
+        assert error_place("extern C { //#{name}\n} @").eq("2:3"), name
+        assert error_place("extern C { //#{name}\r\n} @").eq("2:3"), name
+        assert error_place("extern C { /*#{name}\n#{name}*/ } @").eq("2:8"), name
+        assert error_place("extern C { /*#{name}\r\n#{name}*/ } @").eq("2:8"), name
+        assert error_place("extern C { const char *s = \"#{name}\"; } @").eq("1:36"), name
+        assert error_place("extern C { \"\\#{name}\" } @").eq("1:20"), name
+        assert error_place("extern C { \"#{name}\\\n#{name}\" } @").eq("2:7"), name
+        assert error_place("extern C { \"#{name}\\\r\n#{name}\" } @").eq("2:7"), name
+        assert error_place("extern C { /*#{name}*/ \r }").eq("1:19"), name
+        assert error_place("let s = \"#{name}\" @").eq("1:14"), name
+    }
+}
+
+test "lexer: extern C keeps the source as it is" {
+    let body: text = " /*日本 { */ \"é}\\\n🍎\" {\r\n} "
+    match lex("c.bt", "extern C {#{body}} x") {
+        LexResult.Ok(toks) => {
+            assert toks->at(0)->kind == token.Kind.ExternC
+            assert toks->at(0)->lit.eq(body)
+            assert toks->at(1)->pos.line == 3 && toks->at(1)->pos.col == 5
+        }
+        LexResult.Err(d) => { assert false, d.message }
+    }
+}

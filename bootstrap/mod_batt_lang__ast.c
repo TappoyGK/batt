@@ -192,66 +192,6 @@ batt_slice_m_batt_lang__ast_OrElseExpr batt_m_batt_lang__ast_or_chain(batt_arena
     }
 }
 
-batt_m_util__diag_Pos batt_m_batt_lang__ast_stmt_pos(batt_arena *, batt_m_batt_lang__ast_Stmt s) {
-    {
-        batt_m_batt_lang__ast_Stmt _batt_m_0 = s;
-        switch (_batt_m_0.tag) {
-        case batt_m_batt_lang__ast_Stmt_tag_Let: {
-            batt_m_batt_lang__ast_LetStmt x = _batt_m_0.data.Let;
-            return x.pos;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_LetElse: {
-            batt_m_batt_lang__ast_LetElseStmt x = _batt_m_0.data.LetElse;
-            return x.pos;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_Assign: {
-            batt_m_batt_lang__ast_AssignStmt x = _batt_m_0.data.Assign;
-            return x.pos;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_If: {
-            batt_m_batt_lang__ast_IfStmt x = _batt_m_0.data.If;
-            return x.pos;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_IfLet: {
-            batt_m_batt_lang__ast_IfLetStmt x = _batt_m_0.data.IfLet;
-            return x.pos;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_While: {
-            batt_m_batt_lang__ast_WhileStmt x = _batt_m_0.data.While;
-            return x.pos;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_For: {
-            batt_m_batt_lang__ast_ForStmt x = _batt_m_0.data.For;
-            return x.pos;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_Match: {
-            batt_m_batt_lang__ast_MatchStmt x = _batt_m_0.data.Match;
-            return x.pos;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_Break: {
-            batt_m_util__diag_Pos p = _batt_m_0.data.Break;
-            return p;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_Continue: {
-            batt_m_util__diag_Pos p = _batt_m_0.data.Continue;
-            return p;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_Call: {
-            batt_m_batt_lang__ast_CallStmt x = _batt_m_0.data.Call;
-            return x.pos;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_Return: {
-            batt_m_batt_lang__ast_ReturnStmt x = _batt_m_0.data.Return;
-            return x.pos;
-        }
-        case batt_m_batt_lang__ast_Stmt_tag_Assert: {
-            batt_m_batt_lang__ast_AssertStmt x = _batt_m_0.data.Assert;
-            return x.pos;
-        }
-        }
-    }
-}
-
 static bool batt_m_batt_lang__ast_fn_is_chain_part(batt_arena *, const batt_m_batt_lang__ast_Expr *e) {
     {
         const batt_m_batt_lang__ast_Expr *_batt_m_0 = e;

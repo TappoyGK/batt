@@ -1,0 +1,670 @@
+use cir
+use batt_lang.checker
+use util.diag
+use util.strbuf as sb
+use batt_lang.token
+
+// C from the typed IR. What a name stands for was settled by the checker, so nothing
+// here looks up a name. When something is missing from the IR, that is an error of
+// the compiler: the file being written must not be used.
+
+fn Emitter.#fail_ir(pos: diag.Pos, what: text) {
+    if self->has_err { return }
+    self->has_err = true
+    self->err = diag.make(pos, "internal error: typed IR: #{what}")
+}
+
+fn Emitter.finish(code: text) -> EmitResult {
+    if self->has_err { return EmitResult.Err(self->err) }
+    return EmitResult.Ok(code)
+}
+
+// The condition of the refined type nt
+fn Emitter.#emit_predicate(nt: checker.NamedType) -> cir.Expr {
+    let mut cond: checker.Condition = checker.Condition.None
+    if self->prog.types.has(nt.id) { cond = self->prog.predicate(nt.id) }
+    return self->#emit_condition(cond, nt.refined_decl.pos, "'#{nt.name}'")
+}
+
+// The condition of 'what', which is at 'pos'
+fn Emitter.#emit_condition(cond: checker.Condition, pos: diag.Pos, what: text) -> cir.Expr {
+    let checker.Condition.Typed(c) = cond else {
+        self->#fail_ir(pos, "no condition for #{what}")
+        return cir.named("")
+    }
+    let was_in: bool = self->in_condition
+    self->in_condition = true
+    self->#need_index(pos, "expression", c.root.index, c.exprs.len())
+    self->#check_ir(c.exprs)
+    let mut x: cir.Expr = cir.named("")
+    if !self->has_err { x = self->#emit_ir(c.exprs, c.root).x }
+    self->in_condition = was_in
+    return x
+}
+
+// Looks at all the expressions before any of them is written: that each one uses only
+// ones before it, and that each index is in its range. Writing goes by both.
+fn Emitter.#check_ir(exprs: checker.IrExprs) {
+    for i, e in exprs.list {
+        if self->has_err { return }
+        let mut has_type: bool = self->prog.types.has(e.typ.id())
+        if e.typ.is_void() { has_type = is_ir_call(e.node) }
+        if !has_type {
+            self->#fail_ir(e.pos, "expression #{i} has no type")
+            return
+        }
+        self->#check_ir_expr(exprs, checker.ExprId { index: i })
+    }
+}
+
+// Whether the expression can be a call that returns nothing
+fn is_ir_call(node: checker.IrNode) -> bool {
+    match node {
+        checker.IrNode.DirectCall(_) | checker.IrNode.ValueCall(_) | checker.IrNode.Method(_) | checker.IrNode.EffectOp(_) | checker.IrNode.Push(_) => { return true }
+        _ => { return false }
+    }
+}
+
+// Makes 'body' the one that is being written, after looking at all of it: that a
+// statement uses only blocks whose statements come before it, and that each index is in
+// its range. 'pos' is that of the function.
+fn Emitter.#start_body(body: checker.IrBody, pos: diag.Pos) {
+    self->body = body
+    self->#check_ir(body.exprs)
+    for l in body.locals {
+        if !self->prog.types.has(l.typ.id()) { self->#fail_ir(pos, "variable '#{l.name}' has no type") }
+    }
+    for i, st in body.stmts {
+        if self->has_err { return }
+        self->#check_ir_stmt(i, st)
+    }
+    self->#need_block(pos, body.root, body.stmts.len())
+}
+
+fn Emitter.#need_value(pos: diag.Pos, id: checker.ExprId) {
+    self->#need_index(pos, "expression", id.index, self->body.exprs.len())
+    if self->has_err { return }
+    if self->body.exprs.at(id)->typ.is_void() { self->#fail_ir(pos, "expression #{id.index} has no value") }
+}
+
+fn Emitter.#need_local(pos: diag.Pos, id: checker.LocalId) {
+    if !id.is_none() { self->#need_index(pos, "variable", id.index, self->body.locals.len()) }
+}
+
+// A block that is used by statement 'user', or by the function when that is the number
+// of the statements
+fn Emitter.#need_block(pos: diag.Pos, id: checker.BlockId, user: i64) {
+    self->#need_index(pos, "block", id.index, self->body.blocks.len())
+    if self->has_err { return }
+    for st in self->body.block(id) {
+        self->#need_index(pos, "statement", st.index, self->body.stmts.len())
+        if st.index >= user { self->#fail_ir(pos, "statement #{user} uses #{st.index}, which comes after it") }
+    }
+}
+
+// The pattern looks at 'x'.
+fn Emitter.#need_pattern(pos: diag.Pos, x: checker.ExprId, pattern: checker.IrPattern) {
+    self->#need_value(pos, x)
+    if self->has_err { return }
+    match pattern {
+        checker.IrPattern.Item(it) => { self->#need_item(pos, x, it) }
+        checker.IrPattern.Some(some) => {
+            self->#need_local(pos, some.local)
+            if !self->prog.types.has(some.typ.id()) { self->#fail_ir(pos, "a pattern has no type") }
+            if !self->body.exprs.at(x)->is_opt { self->#fail_ir(pos, "expression #{x.index} is never none") }
+        }
+    }
+}
+
+fn Emitter.#need_item(pos: diag.Pos, x: checker.ExprId, it: checker.IrItem)
+    requires self->body.exprs.has(x)
+{
+    let nt: checker.NamedType = self->base_type(*self->body.exprs.at(x))
+    self->#need_index(pos, "enumerator", it.item, item_count(nt))
+    self->#need_local(pos, it.local)
+    if self->has_err || it.local.is_none() { return }
+    if !item_payload(nt, it.item) { self->#fail_ir(pos, "enumerator #{it.item} has no payload") }
+    if it.by_ptr && !self->body.local(it.local)->typ.is_ptr() { self->#fail_ir(pos, "variable #{it.local.index} is no pointer") }
+}
+
+// How many enumerators a type has
+fn item_count(nt: checker.NamedType) -> i64 {
+    if nt.kind == checker.TypeKind.IntEnum { return nt.enum_values.len() }
+    return nt.variants.len()
+}
+
+fn item_payload(nt: checker.NamedType, i: i64) -> bool {
+    return nt.kind == checker.TypeKind.TaggedEnum && nt.variants[i].has_payload
+}
+
+fn Emitter.#need_arms(pos: diag.Pos, x: checker.ExprId, arms: checker.IrArm[], user: i64) {
+    for i, arm in arms {
+        if self->has_err { return }
+        for it in arm.items { self->#need_item(pos, x, it) }
+        if arm.items.is_empty() && i < arms.len() - 1 { self->#fail_ir(pos, "arm #{i} for '_' is not the last one") }
+        self->#need_block(pos, arm.body, user)
+    }
+}
+
+fn Emitter.#need_rest(pos: diag.Pos, s: checker.IrLetElse) {
+    if self->has_err { return }
+    match s.rest {
+        checker.IrRest.Covered => {
+            if s.arms.is_empty() { self->#fail_ir(pos, "no arm for what the pattern does not take") }
+        }
+        checker.IrRest.ReturnNone => {
+            if let checker.IrPattern.Item(_) = s.pattern { self->#fail_ir(pos, "'none' for an enumerator") }
+        }
+        checker.IrRest.ReturnSame => {
+            if let checker.IrPattern.Some(_) = s.pattern { self->#fail_ir(pos, "an enumerator for 'none'") }
+        }
+        checker.IrRest.ReturnAs(r) => {
+            self->#need_index(pos, "type", r.typ.index, self->prog.types.len())
+            if r.items.is_empty() { self->#fail_ir(pos, "no enumerator to return") }
+            for pair in r.items { self->#need_pair(pos, s.x, r.typ, pair) }
+        }
+    }
+}
+
+fn Emitter.#need_pair(pos: diag.Pos, x: checker.ExprId, ret_id: checker.TypeId, pair: checker.IrItemPair)
+    requires self->body.exprs.has(x)
+{
+    if self->has_err { return }
+    let from: checker.NamedType = self->base_type(*self->body.exprs.at(x))
+    let to: checker.NamedType = *self->prog.types.at(ret_id)
+    self->#need_index(pos, "enumerator", pair.from, item_count(from))
+    self->#need_index(pos, "enumerator", pair.to, item_count(to))
+    if self->has_err { return }
+    if from.kind != to.kind || item_payload(from, pair.from) != item_payload(to, pair.to) {
+        self->#fail_ir(pos, "enumerator #{pair.from} cannot be returned as #{pair.to}")
+    }
+    if self->has_err || !item_payload(to, pair.to) { return }
+    let payload: checker.Type = to.variants[pair.to].payload
+    if pair.check.is_none() && payload.id().eq(from.variants[pair.from].payload.id()) { return }
+    self->#need_check(pos, pair.check, payload)
+}
+
+fn Emitter.#need_else(pos: diag.Pos, other: checker.IrElse, user: i64) {
+    match other {
+        checker.IrElse.None => {}
+        checker.IrElse.Block(id) => { self->#need_block(pos, id, user) }
+        checker.IrElse.If(id) => {
+            self->#need_index(pos, "statement", id.index, user)
+            if self->has_err { return }
+            match self->body.stmt(id)->node {
+                checker.IrStmtNode.If(_) | checker.IrStmtNode.IfLet(_) => {}
+                _ => { self->#fail_ir(pos, "statement #{id.index} after 'else' is no 'if'") }
+            }
+        }
+    }
+}
+
+fn Emitter.#check_ir_stmt(user: i64, st: checker.IrStmt) {
+    let pos: diag.Pos = st.pos
+    match st.node {
+        checker.IrStmtNode.Break | checker.IrStmtNode.Continue => {}
+        checker.IrStmtNode.Assign(s) => {
+            self->#need_value(pos, s.place)
+            self->#need_value(pos, s.value)
+            if !self->has_err && !self->is_writable(s.place) { self->#fail_ir(pos, "expression #{s.place.index} cannot be assigned to") }
+            if !self->has_err { self->#need_check(pos, s.check, self->body.exprs.at(s.place)->typ) }
+        }
+        checker.IrStmtNode.Let(s) => {
+            self->#need_local(pos, s.local)
+            self->#need_value(pos, s.value)
+            if !self->prog.types.has(s.typ.id()) { self->#fail_ir(pos, "statement #{user} has no type") }
+            self->#need_check(pos, s.check, s.typ)
+        }
+        checker.IrStmtNode.Call(x) => { self->#need_index(pos, "expression", x.index, self->body.exprs.len()) }
+        checker.IrStmtNode.Assert(s) => {
+            self->#need_value(pos, s.cond)
+            if let checker.IrBound.At(m) = s.message { self->#need_value(pos, m) }
+        }
+        checker.IrStmtNode.Return(x) => {
+            if let checker.IrReturn.Value(id) = x { self->#need_value(pos, id) }
+        }
+        checker.IrStmtNode.If(s) => {
+            self->#need_value(pos, s.cond)
+            self->#need_block(pos, s.then, user)
+            self->#need_else(pos, s.other, user)
+        }
+        checker.IrStmtNode.While(s) => {
+            self->#need_value(pos, s.cond)
+            self->#need_block(pos, s.body, user)
+        }
+        checker.IrStmtNode.Range(s) => {
+            self->#need_local(pos, s.local)
+            self->#need_value(pos, s.low)
+            self->#need_value(pos, s.high)
+            self->#need_block(pos, s.body, user)
+        }
+        checker.IrStmtNode.Each(s) => {
+            self->#need_local(pos, s.index)
+            self->#need_local(pos, s.item)
+            self->#need_value(pos, s.x)
+            self->#need_block(pos, s.body, user)
+        }
+        checker.IrStmtNode.IfLet(s) => {
+            self->#need_pattern(pos, s.x, s.pattern)
+            self->#need_block(pos, s.then, user)
+            self->#need_else(pos, s.other, user)
+        }
+        checker.IrStmtNode.LetElse(s) => {
+            self->#need_pattern(pos, s.x, s.pattern)
+            if let checker.IrPattern.Some(some) = s.pattern { self->#need_check(pos, some.check, some.typ) }
+            self->#need_arms(pos, s.x, s.arms, user)
+            self->#need_rest(pos, s)
+        }
+        checker.IrStmtNode.Match(s) => {
+            self->#need_value(pos, s.x)
+            self->#need_arms(pos, s.x, s.arms, user)
+        }
+    }
+}
+
+// Whether a statement can write to the expression: the way to it goes through a mutable
+// pointer or slice, or starts at a variable declared with 'mut'.
+fn Emitter.is_writable(id: checker.ExprId) -> bool
+    requires self->body.exprs.has(id)
+{
+    let exprs: checker.IrExprs = self->body.exprs
+    let mut cur: checker.ExprId = id
+    while true {
+        match exprs.at(cur)->node {
+            checker.IrNode.Local(i) => { return self->body.local(i)->is_mut }
+            checker.IrNode.Deref(x) => { return exprs.at(x)->typ.is_ptr() && exprs.at(x)->typ.is_mut() }
+            checker.IrNode.Index(i) => { return exprs.at(i.x)->typ.is_slice() && exprs.at(i.x)->typ.is_mut() }
+            checker.IrNode.Field(f) => {
+                if f.arrow { return exprs.at(f.x)->typ.is_ptr() && exprs.at(f.x)->typ.is_mut() }
+                cur = f.x
+            }
+            checker.IrNode.Paren(x) => { cur = x }
+            _ => { break }
+        }
+    }
+    return false
+}
+
+// Looks at the paths of self->frame before any C is written: each argument, value and
+// contract that has to be checked is checked once, on the right side of the call and in
+// order, and an 'arena fn' enters its arena and leaves it.
+fn Emitter.#need_paths(pos: diag.Pos) {
+    let f: Frame = self->frame
+    let sig: checker.ResolvedSig = f.sig
+    if sig.pure_checks.len() != sig.pure_params.len() {
+        self->#fail_ir(pos, "#{sig.pure_checks.len()} checks for the #{sig.pure_params.len()} parameters")
+        return
+    }
+    for i, t in sig.pure_params { self->#need_check(pos, sig.pure_checks[i], t) }
+    self->#need_check(pos, sig.return_check, sig.return_type)
+
+    // How often each step comes: those of the parameters, then of the contracts
+    let first: i64 = sig.effect_params.len() + sig.pure_params.len()
+    let args: mut i64[] = new [0; first + f.contracts.clauses.len()]
+    let leave: mut i64[] = new [0; first + f.contracts.clauses.len()]
+    if self->#count_args(pos, #args, f.paths->call, first, !f.checks_args) > 0 { self->#fail_ir(pos, "the caller enters the arena") }
+    let enters: i64 = self->#count_args(pos, #args, f.paths->enter, first, f.checks_args)
+    let mut path: checker.IrStep[] = f.paths->end
+    let mut other: checker.IrStep[] = f.paths->value
+    if sig.has_return {
+        path = f.paths->value
+        other = f.paths->end
+    }
+    if !other.is_empty() { self->#fail_ir(pos, "steps for a path that the function does not have") }
+    let mut keeps: i64 = 0
+    let mut leaves: i64 = 0
+    let mut results: i64 = 0
+    for s in path {
+        match s {
+            checker.IrStep.KeepResult => { keeps = keeps + 1 }
+            checker.IrStep.CheckResult => { results = results + 1 }
+            checker.IrStep.Ensures(k) => { self->#count_step(pos, #leave, first + k) }
+            checker.IrStep.LeaveArena => { leaves = leaves + 1 }
+            _ => { self->#fail_ir(pos, "a step for the arguments after the body") }
+        }
+    }
+    let mut none_leaves: i64 = 0
+    for s in f.paths->no_value {
+        if let checker.IrStep.LeaveArena = s {
+            none_leaves = none_leaves + 1
+        } else {
+            self->#fail_ir(pos, "a check of 'none'")
+        }
+    }
+    if self->has_err { return }
+
+    self->#need_steps(pos, "copies of the result", keeps, sig.has_return && f.is_arena)
+    self->#need_steps(pos, "starts of the arena", enters, f.is_arena)
+    self->#need_steps(pos, "ends of the arena", leaves, f.is_arena)
+    self->#need_steps(pos, "ends of the arena for 'none'", none_leaves, sig.can_be_none && f.is_arena)
+    self->#need_steps(pos, "checks of the result", results, !sig.return_check.is_none())
+    for i, c in sig.pure_checks { self->#need_steps(pos, "checks of parameter #{i}", args[sig.effect_params.len() + i], !c.is_none()) }
+    for i, cl in f.contracts.clauses {
+        self->#need_steps(cl.pos, "checks before the body", args[first + i], !cl.is_ensures)
+        self->#need_steps(cl.pos, "checks after the body", leave[first + i], cl.is_ensures)
+    }
+    self->#need_order(pos, f.paths->call, args.len())
+    self->#need_order(pos, f.paths->enter, args.len())
+    self->#need_order(pos, path, args.len())
+}
+
+// The steps come in the order of IrStep, and those of one kind in the order of what they
+// check. 'limit' is more than any index in a step.
+fn Emitter.#need_order(pos: diag.Pos, steps: checker.IrStep[], limit: i64) {
+    let mut last: i64 = -1
+    for s in steps {
+        let mut at: i64 = 0
+        match s {
+            checker.IrStep.CheckParam(id) => { at = id.index }
+            checker.IrStep.Requires(i) => { at = limit + i }
+            checker.IrStep.EnterArena => { at = limit * 2 }
+            checker.IrStep.KeepResult => { at = limit * 2 + 1 }
+            checker.IrStep.CheckResult => { at = limit * 2 + 2 }
+            checker.IrStep.Ensures(i) => { at = limit * 2 + 3 + i }
+            checker.IrStep.LeaveArena => { at = limit * 3 + 3 }
+        }
+        if at <= last { self->#fail_ir(pos, "steps out of order") }
+        last = at
+    }
+}
+
+// Counts steps from before the body. 'is_here' tells that the arguments are checked in
+// this path. Returns how many steps enter an arena.
+fn Emitter.#count_args(pos: diag.Pos, #counts: mut i64[], steps: checker.IrStep[], first: i64, is_here: bool) -> i64 {
+    let mut enters: i64 = 0
+    let mut checks: i64 = 0
+    for s in steps {
+        match s {
+            checker.IrStep.CheckParam(id) => {
+                checks = checks + 1
+                self->#count_step(pos, #counts, id.index)
+            }
+            checker.IrStep.Requires(i) => {
+                checks = checks + 1
+                self->#count_step(pos, #counts, first + i)
+            }
+            checker.IrStep.EnterArena => { enters = enters + 1 }
+            _ => { self->#fail_ir(pos, "a step for leaving the function before its body") }
+        }
+    }
+    if checks > 0 && !is_here { self->#fail_ir(pos, "the arguments are checked on the wrong side of the call") }
+    return enters
+}
+
+fn Emitter.#count_step(pos: diag.Pos, #counts: mut i64[], i: i64) {
+    if i < 0 || i >= counts.len() {
+        self->#fail_ir(pos, "a step for something that the function does not have")
+        return
+    }
+    counts[i] = counts[i] + 1
+}
+
+fn Emitter.#need_steps(pos: diag.Pos, what: text, count: i64, is_needed: bool) {
+    let mut want: i64 = 0
+    if is_needed { want = 1 }
+    if count != want { self->#fail_ir(pos, "#{count} #{what}, want #{want}") }
+}
+
+// A value is put into a place of type 't' with 'check'. One that is left out would be
+// a program that goes on with a wrong value.
+fn Emitter.#need_check(pos: diag.Pos, check: checker.IrCheck, t: checker.Type) {
+    if self->has_err || !self->prog.types.has(t.id()) { return }
+    match check {
+        checker.IrCheck.None => {
+            if is_refined_type(self->prog.types, t) { self->#fail_ir(pos, "no check for '#{self->prog.types.at(t.id())->name}'") }
+        }
+        checker.IrCheck.Refined(tid) => {
+            if !t.is_value() || !tid.eq(t.id()) || !is_refined_type(self->prog.types, t) { self->#fail_ir(pos, "a check of type #{tid.index} for a place of type #{t.id().index}") }
+        }
+    }
+}
+
+fn Emitter.#need_index(pos: diag.Pos, what: text, i: i64, n: i64) {
+    if i < 0 || i >= n { self->#fail_ir(pos, "no #{what} #{i} (there are #{n})") }
+}
+
+// The expression 'id' uses 'x'.
+fn Emitter.#need_expr(exprs: checker.IrExprs, id: checker.ExprId, x: checker.ExprId) {
+    let pos: diag.Pos = exprs.at(id)->pos
+    self->#need_index(pos, "expression", x.index, exprs.len())
+    if x.index >= id.index { self->#fail_ir(pos, "expression #{id.index} uses #{x.index}, which comes after it") }
+    if self->has_err { return }
+    if exprs.at(x)->typ.is_void() { self->#fail_ir(pos, "expression #{x.index} has no value") }
+}
+
+fn Emitter.#need_args(exprs: checker.IrExprs, id: checker.ExprId, args: checker.ExprId[], sig: checker.ResolvedSig, callee: text) {
+    let want: i64 = sig.effect_params.len() + sig.pure_params.len()
+    if args.len() != want {
+        self->#fail_ir(exprs.at(id)->pos, "#{args.len()} arguments for the #{want} parameters of #{callee}")
+    }
+    for a in args { self->#need_expr(exprs, id, a) }
+}
+
+// The type of an expression without the names given to it by 'type'
+fn Emitter.base_type(e: checker.IrExpr) -> checker.NamedType {
+    return *self->prog.types.at(underlying_tid(self->prog.types, e.typ.id()))
+}
+
+fn Emitter.#check_ir_op(exprs: checker.IrExprs, id: checker.ExprId, c: checker.IrOpCall) {
+    self->#need_expr(exprs, id, c.recv)
+    if self->has_err { return }
+    let ops: checker.OpInfo[] = self->base_type(*exprs.at(c.recv)).ops
+    self->#need_index(exprs.at(id)->pos, "operation", c.op, ops.len())
+    if self->has_err { return }
+    self->#need_args(exprs, id, c.args, ops[c.op].sig, "'#{ops[c.op].name}'")
+}
+
+fn Emitter.#check_ir_sub(exprs: checker.IrExprs, id: checker.ExprId, s: checker.IrSub) {
+    self->#need_expr(exprs, id, s.x)
+    if let checker.IrBound.At(low) = s.low { self->#need_expr(exprs, id, low) }
+    if let checker.IrBound.At(high) = s.high { self->#need_expr(exprs, id, high) }
+}
+
+fn Emitter.#check_ir_interp(exprs: checker.IrExprs, id: checker.ExprId, v: checker.IrInterpValue) {
+    self->#need_expr(exprs, id, v.x)
+    if self->has_err { return }
+    match v.to_text {
+        checker.IrToText.Bytes => { self->#need_slice(exprs, id, v.x) }
+        checker.IrToText.Op(op) => { self->#need_index(exprs.at(id)->pos, "operation", op, self->base_type(*exprs.at(v.x)).ops.len()) }
+    }
+}
+
+// 'id' needs 'x' to be a slice.
+fn Emitter.#need_slice(exprs: checker.IrExprs, id: checker.ExprId, x: checker.ExprId) {
+    if self->has_err { return }
+    if !exprs.at(x)->typ.is_slice() { self->#fail_ir(exprs.at(id)->pos, "expression #{x.index} is no slice") }
+}
+
+// The declarations have been looked at (verify.bt), but not those in a body.
+fn Emitter.#need_anon_sig(f: checker.IrAnonFn) {
+    let mut v: Verifier = new_verifier(self->prog)
+    v.#need_params(f.decl.pos, "an anonymous function", f.decl.sig, f.sig)
+    if v.has_err && !self->has_err {
+        self->has_err = true
+        self->err = v.err
+    }
+}
+
+fn Emitter.#check_ir_expr(exprs: checker.IrExprs, id: checker.ExprId) {
+    let e: checker.IrExpr = *exprs.at(id)
+    match e.node {
+        checker.IrNode.SelfValue | checker.IrNode.Receiver | checker.IrNode.Result | checker.IrNode.Int(_) | checker.IrNode.Bool(_) | checker.IrNode.Text(_) => {}
+        checker.IrNode.Param(i) => { self->#need_index(e.pos, "parameter", i.index, self->fun.params.len()) }
+        checker.IrNode.Local(i) => {
+            let mut n: i64 = self->body.locals.len()
+            if self->in_condition { n = 0 }
+            self->#need_index(e.pos, "variable", i.index, n)
+        }
+        checker.IrNode.FuncValue(fid) => { self->#need_index(e.pos, "function", fid.index, self->prog.funcs.len()) }
+        checker.IrNode.Embed(i) => { self->#need_index(e.pos, "embedded file", i, self->prog.embeds.len()) }
+        checker.IrNode.EnumValue(i) => {
+            let nt: checker.NamedType = *self->prog.types.at(e.typ.id())
+            self->#need_index(e.pos, "enum value", i, nt.enum_values.len() + nt.variants.len())
+        }
+        checker.IrNode.Variant(v) => {
+            self->#need_index(e.pos, "variant", v.variant, self->prog.types.at(e.typ.id())->variants.len())
+            self->#need_expr(exprs, id, v.payload)
+            if self->has_err { return }
+            let info: checker.VariantInfo = self->prog.types.at(e.typ.id())->variants[v.variant]
+            self->#need_check(e.pos, info.check, info.payload)
+        }
+        checker.IrNode.Struct(inits) => {
+            let n: i64 = self->base_type(e).fields.len()
+            if inits.len() != n { self->#fail_ir(e.pos, "#{inits.len()} values for the #{n} fields") }
+            for f in self->base_type(e).fields { self->#need_check(e.pos, f.check, f.typ) }
+            for f in inits {
+                self->#need_index(e.pos, "field", f.field, n)
+                self->#need_expr(exprs, id, f.value)
+            }
+        }
+        checker.IrNode.Interp(p) => {
+            if p.parts.len() != p.values.len() + 1 { self->#fail_ir(e.pos, "#{p.parts.len()} parts of a text around #{p.values.len()} values") }
+            for v in p.values { self->#check_ir_interp(exprs, id, v) }
+        }
+        checker.IrNode.AnonFn(i) => {
+            let mut n: i64 = self->body.anon_fns.len()
+            if self->in_condition { n = 0 }
+            self->#need_index(e.pos, "anonymous function", i, n)
+            if !self->has_err { self->#need_anon_sig(self->body.anon_fns[i]) }
+        }
+        checker.IrNode.New(n) => {
+            self->#need_expr(exprs, id, n.value)
+            if !e.typ.is_ptr() { self->#fail_ir(e.pos, "expression #{id.index} makes no pointer") }
+            self->#need_check(e.pos, n.check, checker.value_type(e.typ.id()))
+        }
+        checker.IrNode.SliceOf(l) => {
+            for x in l.elems { self->#need_expr(exprs, id, x) }
+            self->#need_slice(exprs, id, id)
+            self->#need_check(e.pos, l.check, checker.value_type(e.typ.id()))
+        }
+        checker.IrNode.SliceFill(f) => {
+            self->#need_expr(exprs, id, f.value)
+            self->#need_expr(exprs, id, f.len)
+            self->#need_slice(exprs, id, id)
+            self->#need_check(e.pos, f.check, checker.value_type(e.typ.id()))
+        }
+        checker.IrNode.SliceCap(n) => {
+            self->#need_expr(exprs, id, n)
+            self->#need_slice(exprs, id, id)
+        }
+        checker.IrNode.Paren(x) => { self->#need_expr(exprs, id, x) }
+        checker.IrNode.Not(x) => { self->#need_expr(exprs, id, x) }
+        checker.IrNode.Neg(x) => { self->#need_expr(exprs, id, x) }
+        checker.IrNode.Deref(x) => { self->#need_expr(exprs, id, x) }
+        checker.IrNode.AddrOf(x) => { self->#need_expr(exprs, id, x) }
+        checker.IrNode.Binary(b) => {
+            self->#need_expr(exprs, id, b.left)
+            self->#need_expr(exprs, id, b.right)
+        }
+        checker.IrNode.OrElse(o) => {
+            for l in o.lefts { self->#need_expr(exprs, id, l) }
+            self->#need_expr(exprs, id, o.fallback)
+        }
+        checker.IrNode.Index(i) => {
+            self->#need_expr(exprs, id, i.x)
+            self->#need_expr(exprs, id, i.index)
+            self->#need_slice(exprs, id, i.x)
+        }
+        checker.IrNode.TextSub(s) => { self->#check_ir_sub(exprs, id, s) }
+        checker.IrNode.SliceSub(s) => {
+            self->#check_ir_sub(exprs, id, s)
+            self->#need_slice(exprs, id, s.x)
+        }
+        checker.IrNode.Field(f) => {
+            self->#need_expr(exprs, id, f.x)
+            if self->has_err { return }
+            self->#need_index(e.pos, "field", f.field, self->base_type(*exprs.at(f.x)).fields.len())
+        }
+        checker.IrNode.DirectCall(c) => {
+            self->#need_index(e.pos, "function", c.func_id.index, self->prog.funcs.len())
+            if self->has_err { return }
+            self->#need_args(exprs, id, c.args, self->prog.funcs.at(c.func_id)->sig, "function #{c.func_id.index}")
+        }
+        checker.IrNode.ValueCall(c) => {
+            self->#need_expr(exprs, id, c.callee)
+            if self->has_err { return }
+            let shape: checker.NamedType = self->base_type(*exprs.at(c.callee))
+            if shape.kind != checker.TypeKind.FnShape {
+                self->#fail_ir(e.pos, "expression #{c.callee.index} is no function")
+                return
+            }
+            self->#need_args(exprs, id, c.args, shape.fn_sig, "'#{shape.name}'")
+        }
+        checker.IrNode.Method(m) => {
+            self->#need_index(e.pos, "function", m.func_id.index, self->prog.funcs.len())
+            self->#need_expr(exprs, id, m.recv)
+            if self->has_err { return }
+            self->#need_args(exprs, id, m.args, self->prog.funcs.at(m.func_id)->sig, "function #{m.func_id.index}")
+        }
+        checker.IrNode.Builtin(c) => { self->#check_ir_op(exprs, id, c) }
+        checker.IrNode.EffectOp(c) => { self->#check_ir_op(exprs, id, c) }
+        checker.IrNode.SliceOp(s) => { self->#need_expr(exprs, id, s.x) }
+        checker.IrNode.Push(p) => {
+            self->#need_expr(exprs, id, p.x)
+            self->#need_expr(exprs, id, p.value)
+            self->#need_slice(exprs, id, p.x)
+            if !self->has_err { self->#need_check(e.pos, p.check, checker.value_type(exprs.at(p.x)->typ.id())) }
+        }
+        checker.IrNode.Inspect(i) => { self->#need_expr(exprs, id, i.x) }
+    }
+}
+
+// What the expression is applied to: the next one of a chain like 'a + b + c' or
+// 'x.f().g()', which goes deep on the left.
+fn ir_inner(exprs: checker.IrExprs, id: checker.ExprId) -> checker.ExprId or none
+    requires exprs.has(id)
+{
+    match exprs.at(id)->node {
+        checker.IrNode.SliceSub(s) => { return s.x }
+        checker.IrNode.Binary(b) => { return b.left }
+        checker.IrNode.Index(i) => { return i.x }
+        checker.IrNode.TextSub(t) => { return t.x }
+        checker.IrNode.Field(f) => { return f.x }
+        checker.IrNode.ValueCall(c) => { return c.callee }
+        checker.IrNode.Method(m) => { return m.recv }
+        checker.IrNode.Builtin(c) => { return c.recv }
+        checker.IrNode.EffectOp(c) => { return c.recv }
+        checker.IrNode.Push(p) => { return p.x }
+        checker.IrNode.SliceOp(s) => { return s.x }
+        checker.IrNode.Inspect(i) => { return i.x }
+        _ => { return none }
+    }
+}
+
+// Whether the expression is in memory that C can point to: read through a pointer or a
+// slice.
+fn is_ir_place(exprs: checker.IrExprs, id: checker.ExprId) -> bool
+    requires exprs.has(id)
+{
+    return exprs.at(id)->place == checker.Place.Arena
+}
+
+fn is_ir_lvalue(exprs: checker.IrExprs, id: checker.ExprId) -> bool
+    requires exprs.has(id)
+{
+    let mut cur: checker.ExprId = id
+    while true {
+        match exprs.at(cur)->node {
+            checker.IrNode.Param(_) | checker.IrNode.Local(_) | checker.IrNode.SelfValue | checker.IrNode.Receiver | checker.IrNode.Deref(_) => { return true }
+            checker.IrNode.Field(f) => {
+                if f.arrow { return true }
+                cur = f.x
+            }
+            _ => { break }
+        }
+    }
+    return false
+}
+
+// Whether the expression works on the place that it is applied to, when that is one
+fn ir_takes_place(node: checker.IrNode) -> bool {
+    match node {
+        checker.IrNode.Field(f) => { return !f.arrow }
+        checker.IrNode.Method(m) => { return !m.arrow }
+        checker.IrNode.Builtin(c) => { return !c.arrow }
+        checker.IrNode.EffectOp(c) => { return !c.arrow }
+        checker.IrNode.Inspect(i) => { return !i.arrow }
+        checker.IrNode.SliceOp(_) | checker.IrNode.Push(_) => { return true }
+        _ => { return false }
+    }
+}
