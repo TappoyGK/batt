@@ -10,20 +10,19 @@ struct ExprRes {
     write_depth: i64,
     is_opt: bool,
     place: Place,
-    av: AEntry[], // use analysis (flow.bt); empty outside the analysis pass
     ir: ExprId, // no_expr() if it has no form in the IR or is not recorded
 }
 
 fn empty_expr_res() -> ExprRes {
-    return ExprRes { typ: Type.Void, is_mut: false, depth: 0, write_depth: 0, is_opt: false, place: Place.Temporary, av: no_av(), ir: no_expr() }
+    return ExprRes { typ: Type.Void, is_mut: false, depth: 0, write_depth: 0, is_opt: false, place: Place.Temporary, ir: no_expr() }
 }
 
 fn expr_res(typ: Type, is_mut: bool, depth: i64) -> ExprRes {
-    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: depth, is_opt: false, place: Place.Temporary, av: no_av(), ir: no_expr() }
+    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: depth, is_opt: false, place: Place.Temporary, ir: no_expr() }
 }
 
 fn expr_res_wd(typ: Type, is_mut: bool, depth: i64, write_depth: i64) -> ExprRes {
-    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: write_depth, is_opt: false, place: Place.Temporary, av: no_av(), ir: no_expr() }
+    return ExprRes { typ: typ, is_mut: is_mut, depth: depth, write_depth: write_depth, is_opt: false, place: Place.Temporary, ir: no_expr() }
 }
 
 fn ExprRes.at(place: Place) -> ExprRes {
@@ -214,7 +213,7 @@ fn Checker.#or_result(pos: diag.Pos, lr: ExprRes, rr: ExprRes) -> ExprRes {
             wd = rr.write_depth
         }
     }
-    return ExprRes { typ: res_t, is_mut: false, depth: d, write_depth: wd, is_opt: rr.is_opt, place: Place.Temporary, av: no_av(), ir: no_expr() }
+    return ExprRes { typ: res_t, is_mut: false, depth: d, write_depth: wd, is_opt: rr.is_opt, place: Place.Temporary, ir: no_expr() }
 }
 
 // One that is in a place is not taken from there: see #look.
@@ -486,7 +485,6 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
             if type_contains_mut_ref(self->types, r.typ) && r.write_depth < wd {
                 wd = r.write_depth
             }
-            self->#an_note_alloc(e.pos, val_t)
             return self->#noted(e.pos, expr_res_wd(ptr_type(val_t.id(), is_mut), false, self->arena_depth, wd), IrNode.New(IrNew { value: r.ir, check: check_of(self->types, val_t) }))
         }
         ast.Expr.NewSlice(e) => {
@@ -529,7 +527,6 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                     if type_contains_mut_ref(self->types, ir.typ) && ir.write_depth < wd {
                         wd = ir.write_depth
                     }
-                    self->#an_note_alloc(e.pos, elem_t)
                     return self->#noted(e.pos, expr_res_wd(slice_type(elem_t.id(), is_mut), false, self->arena_depth, wd), IrNode.SliceFill(IrSliceFill { value: ir.ir, len: len, check: check_of(self->types, elem_t) }))
                 }
                 ast.OptExpr.None => {
@@ -591,7 +588,6 @@ fn Checker.#check_expr_node(expr: ast.Expr*, exp: Expected, allow_opt: bool) -> 
                             wd = er.write_depth
                         }
                     }
-                    self->#an_note_alloc(e.pos, value_type(elem_t.id()))
                     return self->#noted(e.pos, expr_res_wd(slice_type(elem_t.id(), is_mut), false, self->arena_depth, wd), IrNode.SliceOf(IrSliceOf { elems: elems, check: check_of(self->types, elem_t) }))
                 }
             }
@@ -738,12 +734,6 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
     }
     let rsig: ResolvedSig = self->#resolve_signature(af.sig)
     if self->has_err { return empty_expr_res() }
-    if self->an_on {
-        // The body was checked (and analysed) on its own in the first pass.
-        let aftid: TypeId = self->#intern_fn_type(rsig)
-        return expr_res(value_type(aftid), false, 0)
-    }
-
     let saved_vars: mut VarInfo[] = self->vars
     let saved_var_cnt: i64 = self->var_cnt
     let saved_scope_level: i64 = self->scope_level
@@ -752,6 +742,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
     let saved_loop_depth: i64 = self->loop_depth
     let saved_arena_depth: i64 = self->arena_depth
     let saved_has_method_self: bool = self->has_method_self
+    let saved_grown_var: i64 = self->grown_var
     let saved_in_anon_fn: bool = self->in_anon_fn
     let saved_anon_sig: ResolvedSig = self->anon_sig
     let outer: mut Recorder* = self->rec
@@ -764,6 +755,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
     self->eff_cnt = 0
     self->loop_depth = 0
     self->arena_depth = arena_fn_depth(af.is_arena)
+    self->grown_var = 0
     self->has_method_self = false
     self->in_anon_fn = true
     self->anon_sig = rsig
@@ -782,7 +774,6 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
                 val_depth: 0,
                 write_depth: 0,
                 scope_level: self->scope_level,
-                av: no_av(),
             })
             if !self->has_err {
                 self->#add_eff_param(ep.name, ep.pos)
@@ -802,13 +793,14 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
                 val_depth: 0,
                 write_depth: 0,
                 scope_level: self->scope_level,
-                av: no_av(),
             })
         }
     }
+    let mut body: IrBody = self->rec->body(no_block())
     if !self->has_err {
         let root: BlockId = self->#check_block(af.body)
-        outer->anon_fns->#push(IrAnonFn { decl: af, sig: rsig, paths: paths_of(af.sig, rsig, new [], true, af.is_arena), body: new self->rec->body(root) })
+        body = self->rec->body(root)
+        outer->anon_fns->#push(IrAnonFn { decl: af, sig: rsig, paths: paths_of(af.sig, rsig, new [], true, af.is_arena), body: new body })
     }
     self->rec = outer
     if !self->has_err && rsig.has_return && !ends_with_terminating(af.body->stmts) {
@@ -824,7 +816,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
     }
     self->#pop_scope()
     if !self->has_err {
-        self->#an_body(af.sig.effect_params, rsig, af.sig.pure_params, false, "", af.pos, af.body->stmts)
+        self->#an_body(af.sig.pure_params, rsig, body, no_func(), false, "", af.pos)
     }
 
     self->vars = saved_vars
@@ -834,6 +826,7 @@ fn Checker.#check_anon_fn(af: ast.AnonFnExpr) -> ExprRes {
     self->eff_cnt = saved_eff_cnt
     self->loop_depth = saved_loop_depth
     self->arena_depth = saved_arena_depth
+    self->grown_var = saved_grown_var
     self->has_method_self = saved_has_method_self
     self->in_anon_fn = saved_in_anon_fn
     self->anon_sig = saved_anon_sig
@@ -1062,10 +1055,8 @@ fn has_equality(nt: NamedType) -> bool {
     return nt.kind == TypeKind.Bool || nt.kind == TypeKind.U8 || nt.kind == TypeKind.I64 || nt.kind == TypeKind.IntEnum
 }
 
-// 'fid' is the called function, no_func() when it is not known (a function value).
 // Returns the arguments in ir_exprs, while the IR is recorded.
-fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: FuncId) -> ExprId[] {
-    let self_call: bool = self->an_is_self_call(fid)
+fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig) -> ExprId[] {
     if call.has_semi != sig.has_semi {
         if sig.has_semi {
             self->#fail(call.pos, "call requires ';' to separate effect arguments")
@@ -1141,15 +1132,6 @@ fn Checker.#check_call_args(call: ast.CallExpr, sig: ResolvedSig, fid: FuncId) -
             self->#fail(arg.pos, "argument type mismatch: got #{type_str(self->types, r.typ)}, want #{type_str(self->types, pt)}")
             return new []
         }
-        if self->an_on && arg.mutate {
-            // Where '#' is dropped (pt holds no mutable reference), nothing is used.
-            let av: AEntry[] = self->av_strip(self->#an_eval(arg.expr), pt)
-            let mut target: i64 = -1
-            if self_call {
-                target = self->an_param_origin[j]
-            }
-            self->#an_pass(av_all(av), self_call, target)
-        }
         if self->judges_arena() && self->arena_depth > 0 && needs_hash && r.write_depth < self->arena_depth && type_contains_arena_ref(self->types, value_type(pt.id())) {
             self->#fail(arg.pos, "cannot pass outer mutable argument containing references into a call inside an 'arena fn'")
             return new []
@@ -1208,7 +1190,7 @@ fn Checker.returned_by(sig: ResolvedSig) -> ExprRes {
     if type_contains_arena_ref(self->types, sig.return_type) {
         d = self->arena_depth
     }
-    return ExprRes { typ: sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: sig.can_be_none, place: Place.Temporary, av: no_av(), ir: no_expr() }
+    return ExprRes { typ: sig.return_type, is_mut: false, depth: d, write_depth: d, is_opt: sig.can_be_none, place: Place.Temporary, ir: no_expr() }
 }
 
 fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee_t: Type, callee: ExprId) -> ExprRes {
@@ -1226,7 +1208,7 @@ fn Checker.#check_fn_value_call(call: ast.CallExpr, callee_pos: diag.Pos, callee
         self->#fail(callee_pos, "effectful function cannot be called inside a contract")
         return empty_expr_res()
     }
-    let args: ExprId[] = self->#check_call_args(call, sig, no_func())
+    let args: ExprId[] = self->#check_call_args(call, sig)
     if self->has_err { return empty_expr_res() }
     return self->#noted(call.pos, self->returned_by(sig), IrNode.ValueCall(IrValueCall { callee: callee, args: args }))
 }
@@ -1240,7 +1222,7 @@ fn Checker.#check_direct_call(call: ast.CallExpr, pos: diag.Pos, fid: FuncId) ->
         self->#fail(pos, "effectful function cannot be called inside a contract")
         return empty_expr_res()
     }
-    let args: ExprId[] = self->#check_call_args(call, fi.sig, fid)
+    let args: ExprId[] = self->#check_call_args(call, fi.sig)
     if self->has_err { return empty_expr_res() }
     self->#check_func_usable(pos, fid)
     if self->has_err { return empty_expr_res() }
@@ -1324,9 +1306,6 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 return empty_expr_res()
             }
             if recv.typ.is_slice() {
-                if self->an_on && sel.mutate {
-                    self->#an_escape(av_all(self->#an_eval(sel.x)))
-                }
                 if sel.arrow {
                     self->#fail(sel.pos, "cannot use '->' on slice type")
                     return empty_expr_res()
@@ -1379,9 +1358,6 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                         self->#fail(call.pure_args[0].pos, "slice .#push() argument type mismatch: got #{type_str(self->types, vr.typ)}, want #{type_str(self->types, elem_t)}")
                         return empty_expr_res()
                     }
-                    if self->an_on && call.pure_args[0].mutate {
-                        self->#an_escape(av_all(self->av_strip(self->#an_eval(call.pure_args[0].expr), elem_t)))
-                    }
                     if self->judges_arena() && type_contains_arena_ref(self->types, elem_t) && vr.depth > recv.write_depth {
                         self->#fail(call.pure_args[0].pos, "cannot store arena-local value into outer slice")
                         return empty_expr_res()
@@ -1413,7 +1389,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                     }
                     let mut end: SliceOp = SliceOp.First
                     if sel.name.eq("last") { end = SliceOp.Last }
-                    return self->#noted(call.pos, ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: wd, is_opt: true, place: Place.Temporary, av: no_av(), ir: no_expr() }, IrNode.SliceOp(IrSliceCall { op: end, x: recv.ir }))
+                    return self->#noted(call.pos, ExprRes { typ: elem_t, is_mut: false, depth: d, write_depth: wd, is_opt: true, place: Place.Temporary, ir: no_expr() }, IrNode.SliceOp(IrSliceCall { op: end, x: recv.ir }))
                 }
                 if sel.name.eq("to_text") && !sel.mutate && self->types.at(underlying_id(self->types, recv.typ.id()))->kind == TypeKind.U8 {
                     if call.has_semi || !call.effect_args.is_empty() || !call.pure_args.is_empty() {
@@ -1539,10 +1515,7 @@ fn Checker.#check_call(call: ast.CallExpr) -> ExprRes {
                 self->#fail(sel.pos, "cannot call mutating method on outer receiver containing references inside an 'arena fn'")
                 return empty_expr_res()
             }
-            if self->an_on && sel.mutate && !sel.effect_op {
-                self->#an_pass(av_all(self->#an_eval(sel.x)), self->an_is_self_call(op.func_id), self->an_self_origin)
-            }
-            let args: ExprId[] = self->#check_call_args(call, op.sig, op.func_id)
+            let args: ExprId[] = self->#check_call_args(call, op.sig)
             if self->has_err { return empty_expr_res() }
             if !op.func_id.is_none() {
                 self->#check_func_usable(sel.pos, op.func_id)

@@ -253,6 +253,8 @@ struct Programs {
     many_places: cases.Case[],
     contracts: cases.Case[],
     refined: cases.Case[],
+    // With a parameter declared with '#'
+    writable: cases.Case[],
 }
 
 fn has_refined(c: cases.Case) -> bool {
@@ -262,16 +264,25 @@ fn has_refined(c: cases.Case) -> bool {
     return false
 }
 
+fn has_writable(c: cases.Case) -> bool {
+    for f in c.files {
+        if f.content.contains("(#") { return true }
+    }
+    return false
+}
+
 fn sorted_programs(all: cases.Case[]) -> Programs {
     let mut many_places: case_list.ChunkChain = case_list.make()
     let mut contracts: case_list.ChunkChain = case_list.make()
     let mut refined: case_list.ChunkChain = case_list.make()
+    let mut writable: case_list.ChunkChain = case_list.make()
     for c in all {
+        if has_writable(c) { writable.#push(c) }
         if has_many_places(c) { many_places.#push(c) }
         if has_contract(c) { contracts.#push(c) }
         if has_refined(c) { refined.#push(c) }
     }
-    return Programs { all: all, many_places: many_places.to_slice(), contracts: contracts.to_slice(), refined: refined.to_slice() }
+    return Programs { all: all, many_places: many_places.to_slice(), contracts: contracts.to_slice(), refined: refined.to_slice(), writable: writable.to_slice() }
 }
 
 struct Rewritten {
@@ -281,7 +292,7 @@ struct Rewritten {
 
 fn rewrite_combo(p: Programs, kind: text, focus: bool, #state: mut i64*) -> Rewritten or none {
     let mut programs: cases.Case[] = p.many_places
-    if focus && kind.eq("blank-param") { programs = p.refined } else if focus { programs = p.contracts } else if change.next_rand(#state) % 4 == 0 { programs = p.all }
+    if focus && kind.eq("blank-param") { programs = p.refined } else if focus && kind.eq("hide-param") { programs = p.writable } else if focus { programs = p.contracts } else if change.next_rand(#state) % 4 == 0 { programs = p.all }
     let c: cases.Case = programs[change.next_rand(#state) % programs.len()]
     let s = same.make(kind, focus, c.files, #state)?
     return Rewritten { program: c, same: s }
@@ -329,7 +340,8 @@ fn run_same(cli: cli.Cli, fs: fs.Fs, proc: proc.Proc; share: workers.Share, path
         let state: mut i64* = new start_state(set.seed, i)
         let mut tries: i64 = 0
         let mut found: bool = false
-        while !found && tries < 2000 {
+        // Few programs have a place for some kinds. Looking for one is fast.
+        while !found && tries < 20000 {
             tries = tries + 1
             if let r = rewrite_combo(programs, kind, i / kinds.len() % 2 == 0, #state) {
                 tally = add(tally, try_same(cli, fs, proc; paths, r, name))

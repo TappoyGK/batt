@@ -165,7 +165,7 @@
 | 仮引数の `#` | `for b* in items` は可 | できる | 1 | checker.test.bt `unmarked_ptr_bind` |
 | 仮引数の `#` | 未使用の `#` は…（`fnshape` の値として使う匿名関数にも適用する） | できない | 3 | checker.test.bt `unused_hash_read`<br>checker.test.bt `unused_hash_self`<br>checker.test.bt `unused_hash_anon` |
 | 仮引数の `#` | 到達できない所での使用は数えない | できない | 3 | checker.test.bt `unused_hash_after_return`<br>checker.test.bt `unused_hash_after_break`<br>checker.test.bt `unused_hash_after_continue` |
-| 仮引数の `#` | （使用）それを通して書き込む | できる・できない | 17 | checker.test.bt `unused_hash_write`<br>checker.test.bt `overwrite`<br>`combo:rules:hash_used_by_element_write`<br>`combo:rules:hides_writable_*` |
+| 仮引数の `#` | （使用）それを通して書き込む | できる・できない | 17 | checker.test.bt `unused_hash_write`<br>checker.test.bt `overwrite`<br>`combo:rules:hash_used_by_element_write`<br>`combo:rules:hides_writable_*`<br>`combo:rules:binds_writable_*`<br>`combo:rules:hash_used_by_a_later_arm`<br>`combo:rules:hash_used_through_new_in_let_else` |
 | 仮引数の `#` | （使用）`#` を付けて渡す | できる | 3 | checker.test.bt `unused_hash_pass`<br>checker.test.bt `unused_hash_self_relay`<br>checker.test.bt `place_recv`<br>`combo:rules:hash_used_by_push` |
 | 仮引数の `#` | （使用）更新可能な参照として `return` または格納する | できる・できない | 5 | checker.test.bt `unused_hash_return_mut`<br>checker.test.bt `unused_hash_store`<br>checker.test.bt `unused_hash_return_ro`<br>checker.test.bt `direct`<br>checker.test.bt `new_cell` |
 | 仮引数の `#` | 総称コードで…`#` が除かれる受け渡しは、使用に含まない | できない | 1 | tests/e2e `hash_some_case_push`<br>tests/e2e `hash_some_case_push_elem` |
@@ -174,7 +174,7 @@
 | 仮引数の `#` | 束縛・破棄・読み取り・ローカルな複製への書き込みのみでは使用とみなさない | できない | 4 | checker.test.bt `unused_hash_read`<br>checker.test.bt `unused_hash_wild_payload`<br>checker.test.bt `temp`<br>`combo:rules:hash_unused_local_copy` |
 | 仮引数の `#` | ローカル変数はフィールドごと・ペイロードごとに由来を持つ… | できる・できない | 3 | checker.test.bt `unused_hash_field`<br>checker.test.bt `unused_hash_payload`<br>checker.test.bt `unused_hash_replaced`<br>checker.test.bt `unused_hash_field_replaced` |
 | 仮引数の `#` | スライスの要素とポインタの参照先は…領域にまとめる | できる | 2 | checker.test.bt `local_region`<br>checker.test.bt `slice_of_bags` |
-| 仮引数の `#` | 分岐の合流では…ループは不動点に達するまで繰り返す | できる・できない | 5 | checker.test.bt `unused_hash_branch`<br>checker.test.bt `unused_hash_loop_carried`<br>checker.test.bt `loop_break`<br>checker.test.bt `loop_continue`<br>checker.test.bt `match_return` |
+| 仮引数の `#` | 分岐の合流では…ループは不動点に達するまで繰り返す | できる・できない | 5 | checker.test.bt `unused_hash_branch`<br>checker.test.bt `unused_hash_loop_carried`<br>checker.test.bt `loop_break`<br>checker.test.bt `loop_continue`<br>checker.test.bt `match_return`<br>`combo:rules:hash_used_after_many_rounds` |
 | 仮引数の `#` | 条件式の値は評価しない | できる | 1 | checker.test.bt `if_false` |
 | 呼び出しごとのアリーナ（`arena fn`） | 戻り値に必要なデータのみを…退避し、子アリーナを解放する | できる | 2 | tests/e2e `arena #{kind}: shared data in results`<br>tests/lang/arena_fn.test.bt `arena fn: graph preservation (cycle, DAG, parent, nested)` |
 | 呼び出しごとのアリーナ（`arena fn`） | `arena` は関数・メソッド・匿名関数の定義にのみ記述できる | できる | 3 | tests/lang/arena_fn.test.bt `arena fn: methods, 'return' without a value, and one evaluation`<br>tests/lang/fnshape.test.bt `fnshape: edge cases (local requires, param T=FnShape, mut #, anon arena fn/embed, inferred/mut fn)` |

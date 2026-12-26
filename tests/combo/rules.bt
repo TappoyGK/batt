@@ -29,11 +29,21 @@ fn Table.#hides(label: text, typ: text, start: text, stmts: text, output: text) 
     self->#runs("hides_loop_variable_#{label}", decls, "for #{item} {\n    if 1 > 0 {\n        #{stmts}\n    }\n    }\n    return \"\"", output)
 }
 
-// 'stmts' takes a reference from the parameter 'x' under the same name, and adds 1 to what
-// it points to: that is a use of the '#' on the parameter.
-fn Table.#hides_writable(label: text, typ: text, arg: text, stmts: text) {
+// 'stmts' takes a reference from the parameter 'x' as NEW, and 'write' adds 1 to what it
+// points to: that is a use of the '#' on the parameter, also when NEW is 'x' again. Without
+// the write there is none.
+fn Table.#binds_writable(label: text, typ: text, arg: text, stmts: text, write: text) {
     let decls: text = "struct C { n: i64 }\nstruct H { c: mut C* }\nenum P { A(mut C*), B }\nfn maybe(#c: mut C*) -> mut C* or none { return c }\n"
-    self->#runs("hides_writable_#{label}", "#{decls}fn f(#x: #{typ}) {\n    #{stmts}\n}\n", "let cs: mut C[] = new [; 1]\n    let one = C { n: 4 }\n    cs.#push(one)\n    let c: mut C* = &cs[0]\n    let h = H { c: c }\n    let hs: mut H[] = new [h]\n    f(##{arg})\n    return \"\#{c->n} \#{hs.len()}\"", "5 1")
+    let body: text = "let cs: mut C[] = new [; 1]\n    let one = C { n: 4 }\n    cs.#push(one)\n    let c: mut C* = &cs[0]\n    let h = H { c: c }\n    let hs: mut H[] = new [h]\n    f(##{arg})\n    return \"\#{c->n} \#{hs.len()}\""
+    let func: text = "#{decls}fn f(#x: #{typ}) {\n    #{stmts}\n}\n"
+    let writes: text = cases.fill(func, "WRITE", "#{write} = #{write} + 1")
+    self->#runs("hides_writable_#{label}", cases.fill(writes, "NEW", "x"), body, "5 1")
+    self->#runs("binds_writable_#{label}", cases.fill(writes, "NEW", "y"), body, "5 1")
+    // Passing it on with '#' is a use, whatever is done with the result.
+    if stmts.contains("maybe(#x)") { return }
+    let reads: text = cases.fill(func, "WRITE", "let _ = #{write}")
+    self->#fails("hides_writable_#{label}_to_read", cases.fill(reads, "NEW", "x"), body, "'#' on parameter 'x' is never used")
+    self->#fails("binds_writable_#{label}_to_read", cases.fill(reads, "NEW", "y"), body, "'#' on parameter 'x' is never used")
 }
 
 // The parameters hold mutable references, so they are read in place: that is still a
@@ -211,21 +221,35 @@ impl fn add(repo: cases.Repo, #out: mut case_list.ChunkChain*) {
     t->#hides("assigned", "i64", "4", "let mut x: i64 = x * 2\n        x = x + x\n        return x.to_text()", "16")
     t->#hides("beside_each_other", "i64", "4", "let mut s: text = \"\"\n        if x > 0 {\n            let x: i64 = x + 1\n            s = \"\#{s}\#{x}\"\n        }\n        if x > 0 {\n            let x: i64 = x + 2\n            s = \"\#{s}\#{x}\"\n        }\n        return \"\#{s}\#{x}\"", "564")
     t->#runs("hides_param_of_a_contract", "fn f(x: i64) -> i64\n    requires x > 0\n    ensures result > x\n{\n    let y: i64 = x + 1\n    if y > 0 {\n        let x: i64 = y * 10\n        for y in x..<x + 1 { return y }\n        return x\n    }\n    return y\n}\n", "return f(1).to_text()", "20")
-    t->#hides_writable("let", "mut C*", "c", "if 1 > 0 {\n        let x: mut C* = x\n        x->n = x->n + 1\n    }")
-    t->#hides_writable("match", "P", "P.A(c)", "match x {\n        P.A(x) => { x->n = x->n + 1 }\n        P.B => {}\n    }")
-    t->#hides_writable("if_let", "P", "P.A(c)", "if let P.A(x) = x { x->n = x->n + 1 }")
-    t->#hides_writable("if_let_some", "mut C*", "c", "if let x = maybe(#x) { x->n = x->n + 1 }")
-    t->#hides_writable("let_else", "P", "P.A(c)", "if 1 > 0 {\n        let P.A(x) = x else { return }\n        x->n = x->n + 1\n    }")
-    t->#hides_writable("let_else_some", "mut C*", "c", "if 1 > 0 {\n        let x = maybe(#x) else { return }\n        x->n = x->n + 1\n    }")
-    t->#hides_writable("let_else_arm", "P", "P.A(c)", "let P.B = x else {\n        P.A(x) => {\n            x->n = x->n + 1\n            return\n        }\n    }")
-    t->#hides_writable("for_pointer", "mut C[]", "cs", "for x* in x { x->n = x->n + 1 }")
-    t->#hides_writable("for_index", "mut C[]", "cs", "for x, y* in x { y->n = y->n + 1 + x }")
-    t->#hides_writable("for_value", "mut H[]", "hs", "for x in x { x.c->n = x.c->n + 1 }")
+    t->#binds_writable("let", "mut C*", "c", "if 1 > 0 {\n        let NEW: mut C* = x\n        WRITE\n    }", "NEW->n")
+    t->#binds_writable("match", "P", "P.A(c)", "match x {\n        P.A(NEW) => { WRITE }\n        P.B => {}\n    }", "NEW->n")
+    t->#binds_writable("if_let", "P", "P.A(c)", "if let P.A(NEW) = x { WRITE }", "NEW->n")
+    t->#binds_writable("if_let_some", "mut C*", "c", "if let NEW = maybe(#x) { WRITE }", "NEW->n")
+    t->#binds_writable("let_else", "P", "P.A(c)", "if 1 > 0 {\n        let P.A(NEW) = x else { return }\n        WRITE\n    }", "NEW->n")
+    t->#binds_writable("let_else_some", "mut C*", "c", "if 1 > 0 {\n        let NEW = maybe(#x) else { return }\n        WRITE\n    }", "NEW->n")
+    t->#binds_writable("let_else_arm", "P", "P.A(c)", "let P.B = x else {\n        P.A(NEW) => {\n            WRITE\n            return\n        }\n    }", "NEW->n")
+    t->#binds_writable("for_pointer", "mut C[]", "cs", "for NEW* in x { WRITE }", "NEW->n")
+    t->#binds_writable("for_index", "mut C[]", "cs", "for NEW, z* in x { WRITE + NEW }", "z->n")
+    t->#binds_writable("for_value", "mut H[]", "hs", "for NEW in x { WRITE }", "NEW.c->n")
     t->#runs("hides_writable_propagated", "struct C { n: i64 }\nenum R { A(i64), B(mut C*) }\nenum Other { B(mut C*), Z }\nfn f(#x: R) -> R {\n    if 1 > 0 {\n        let R.A(x) = x?\n        return R.A(x + 1)\n    }\n    return R.A(0)\n}\n", "let c: mut C* = new C { n: 4 }\n    let R.B(d) = f(#R.B(c)) else { return \"\" }\n    d->n = 5\n    return c->n.to_text()", "5")
+    t->#runs("binds_writable_propagated", "struct C { n: i64 }\nenum R { A(i64), B(mut C*) }\nenum Other { B(mut C*), Z }\nfn f(#x: R) -> R {\n    if 1 > 0 {\n        let R.A(y) = x?\n        return R.A(y + 1)\n    }\n    return R.A(0)\n}\n", "let c: mut C* = new C { n: 4 }\n    let R.B(d) = f(#R.B(c)) else { return \"\" }\n    d->n = 5\n    return c->n.to_text()", "5")
     t->#runs("hides_writable_propagated_to_another_enum", "struct C { n: i64 }\nenum R { A(i64), B(mut C*) }\nenum Other { B(mut C*), Z }\nfn f(#x: R) -> Other {\n    if 1 > 0 {\n        let R.A(x) = x?\n        if x > 0 { return Other.Z }\n    }\n    return Other.Z\n}\n", "let c: mut C* = new C { n: 4 }\n    let Other.B(d) = f(#R.B(c)) else { return \"\" }\n    d->n = 5\n    return c->n.to_text()", "5")
+    t->#runs("binds_writable_propagated_to_another_enum", "struct C { n: i64 }\nenum R { A(i64), B(mut C*) }\nenum Other { B(mut C*), Z }\nfn f(#x: R) -> Other {\n    if 1 > 0 {\n        let R.A(y) = x?\n        if y > 0 { return Other.Z }\n    }\n    return Other.Z\n}\n", "let c: mut C* = new C { n: 4 }\n    let Other.B(d) = f(#R.B(c)) else { return \"\" }\n    d->n = 5\n    return c->n.to_text()", "5")
     t->#runs("hides_writable_propagated_past_an_arm", "struct C { n: i64 }\nenum R3 { A(i64), B(mut C*), D }\nfn f(#x: R3) -> R3 {\n    if 1 > 0 {\n        let R3.A(x) = x? else {\n            R3.D => { return R3.D }\n        }\n        return R3.A(x + 1)\n    }\n    return R3.D\n}\n", "let c: mut C* = new C { n: 4 }\n    let R3.B(d) = f(#R3.B(c)) else { return \"\" }\n    d->n = 5\n    return c->n.to_text()", "5")
+    t->#runs("binds_writable_propagated_past_an_arm", "struct C { n: i64 }\nenum R3 { A(i64), B(mut C*), D }\nfn f(#x: R3) -> R3 {\n    if 1 > 0 {\n        let R3.A(y) = x? else {\n            R3.D => { return R3.D }\n        }\n        return R3.A(y + 1)\n    }\n    return R3.D\n}\n", "let c: mut C* = new C { n: 4 }\n    let R3.B(d) = f(#R3.B(c)) else { return \"\" }\n    d->n = 5\n    return c->n.to_text()", "5")
     t->#fails("hides_writable_not_propagated", "struct C { n: i64 }\nenum R { A(i64), B(mut C*) }\nfn f(#x: R) -> i64 {\n    if 1 > 0 {\n        let R.A(x) = x else { return 0 }\n        return x\n    }\n    return 0\n}\n", "return \"\"", "'#' on parameter 'x' is never used")
     t->#fails("hides_writable_unrelated", "struct C { n: i64 }\nfn f(#x: mut C*) -> i64 {\n    if x->n > 0 {\n        let x: mut C* = new C { n: 1 }\n        x->n = 2\n    }\n    return x->n\n}\n", "return \"\"", "'#' on parameter 'x' is never used")
+    let w: text = "struct C { n: i64 }\nstruct H { c: mut C* }\nenum E { A(i64), X(i64), Y }\nenum W { V(mut H*), N }\n"
+    let one: text = "let c: mut C* = new C { n: 4 }\n    let _ = f(#c, E.Y)\n    return c->n.to_text()"
+    t->#runs("hash_used_by_a_later_arm", "#{w}fn f(#c: mut C*, e: E) -> i64 {\n    let E.A(a) = e else {\n        E.X(_) => { return 1 }\n        E.Y => {\n            c->n = 9\n            return 2\n        }\n    }\n    return a\n}\n", one, "9")
+    t->#runs("hash_used_through_new_in_let_else", "#{w}fn f(#c: mut C*, _: E) -> i64 {\n    let W.V(h) = W.V(new H { c: c }) else { return 1 }\n    h->c->n = 3\n    return 0\n}\n", one, "3")
+    let mut vars: text = ""
+    let mut moves: text = ""
+    for i in 0..<70 {
+        vars = "#{vars}    let mut x#{i}: mut C* = new C { n: 0 }\n"
+        moves = "#{moves}        x#{i} = x#{i + 1}\n"
+    }
+    t->#runs("hash_used_after_many_rounds", "#{w}fn f(#c: mut C*, _: E) -> i64 {\n#{vars}    let mut x70: mut C* = c\n    for _ in 0..<71 {\n        x0->n = 7\n#{moves}    }\n    return 0\n}\n", one, "7")
     t->#fails("local_after_its_block", "", "if true { let a = 1 }\n    return a.to_text()", "undefined variable")
     t->#fails("local_before_let", "", "let b = a\n    let a = 1\n    return \"\"", "undefined variable")
     t->#fails("if_let_name_in_else", "fn f() -> i64 or none { return none }\n", "if let x = f() { return \"\" } else { return x.to_text() }", "undefined variable")
