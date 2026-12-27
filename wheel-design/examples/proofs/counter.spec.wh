@@ -1,0 +1,9 @@
+type Positive ≔ { n ∈ ℕ | n > 0 }
+
+fn dec(h: Positive): ℕ
+    failed ⇔ false
+    post result = h − 1
+
+proof decValue(h: Positive)
+    post dec(h)↓
+    post dec(h) = h − 1

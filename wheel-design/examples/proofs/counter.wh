@@ -1,0 +1,7 @@
+impl fn dec(h: Positive): ℕ {
+    h − 1
+}
+
+impl proof decValue(h: Positive) {
+    assert h ≥ 1
+}

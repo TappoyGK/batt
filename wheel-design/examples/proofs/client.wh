@@ -1,0 +1,5 @@
+use counter as c
+
+impl proof smaller(h: ℕ) {
+    c.decValue(h)
+}

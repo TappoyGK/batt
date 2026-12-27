@@ -92,7 +92,7 @@ class Signature:
 
 
 def read_declarations(source, *, header, ranges=None):
-    """本文の一行の関数宣言を読む。引数は単純な型と集合・写像を扱う。"""
+    """本文の一行の関数と証明の宣言を読む。引数は単純な型と集合・写像を扱う。"""
     if ranges is None:
         ranges = numeric_bases(source)
     imports = {}
@@ -108,16 +108,24 @@ def read_declarations(source, *, header, ranges=None):
             if public_body:
                 raise InvalidModule("contract on impl")
             continue
-        if not text.startswith(("fn ", "impl fn ")):
+        if header and text.startswith("{"):
+            raise InvalidModule("implementation in header")
+        if not text.startswith(("fn ", "impl fn ", "proof ", "impl proof ")):
             continue
         public_body = text.startswith("impl ")
-        if header and (public_body or text.endswith("{")):
+        head, brace, _ = text.partition(" {")
+        if header and (public_body or brace):
             raise InvalidModule("implementation in header")
-        signature = re.fullmatch(r"(?:impl )?fn (\w+)(?:\[(\w+)(: Eq)?\])?\((.*)\): (.+)",
-                                 text.split(" {", 1)[0])
+        signature = re.fullmatch(
+            r"(?:impl )?(fn|proof) (\w+)(?:\[(\w+)(: Eq)?\])?\((.*?)\)(?:: (.+))?", head)
         if not signature:
             raise InvalidModule("malformed signature")
-        name, generic, eq, args, result = signature.groups()
+        kind, name, generic, eq, args, result = signature.groups()
+        if (kind == "fn") != bool(result):
+            raise InvalidModule("malformed signature")
+        if kind == "proof":
+            name = "proof " + name
+            result = ""
         # このモデルで扱う型に停止の命題は置けない。
         if "↓" in args or "↓" in result:
             raise InvalidModule("termination predicate in type")

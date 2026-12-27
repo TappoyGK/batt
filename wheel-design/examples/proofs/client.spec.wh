@@ -1,0 +1,5 @@
+use counter as c
+
+proof smaller(h: ℕ)
+    pre h > 0
+    post c.dec(h) < h
