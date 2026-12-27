@@ -25,12 +25,15 @@ type Health ≔ Hp(ℕ)
 type Damage ≔ Power(ℕ)
 
 fn points(h: Health): ℕ
+    post ¬failed
     post h = Hp(result)
 
 fn loss(d: Damage): ℕ
+    post ¬failed
     post result = (match d { Power(n) ↦ max(0, n − 1) })
 
 fn remaining(h: Health, hits: Set[world.Bullet], power: hits → Damage): Health
+    post ¬failed
     post result = Hp(max(0, points(h) − ∑(b ∈ hits) loss(power[b])))
 ```
 
@@ -38,8 +41,11 @@ fn remaining(h: Health, hits: Set[world.Bullet], power: hits → Damage): Health
 | --- | --- | --- |
 | 0 発でも呼べるか | `remaining` の引数と事前条件 | 空集合と空写像で呼べる。`power` の定義域は `hits` と一致する |
 | 結果の受け取りに不在の処理が要るか | `: Health` | 要らない。正常に戻れば Health が得られる |
+| 取引内で `fail` が伝播し得るか | 3 関数の `post ¬failed` と戻り型 | どれも値を伴う出口しかなく、`fail` は許されない。停止性は別に調べる |
 | 0 発なら元の HP が保たれるか | `remaining` と `points` の事後条件 | 空の和は 0 なので元の HP が返る |
 | HP 10 に威力 3 と 4 が当たるとどうなるか | 上の二つと `loss` の事後条件 | 一発ずつ防御力 1 を引く。失う HP は 2 と 3、残りは 5 |
+
+値だけを指定すると、例えば `loss(Power(3))` が `fail 2` でも数値の条件には合う。[第3章の集計の反例](03-higher-order.md)があるため、ここでは `post ¬failed` も公開した。これで同じ数値を異常終了として返す実装への差し替えを検出できる。
 
 どの判断にも、弾の走査順、集計関数の実装、順序を交換できることの証明は要らない。`loss` が一発ごとに引く量を 2 に変更すれば、同じ入力で残りは 7 になる。この変更は `loss` の公開仕様に現れる。
 
@@ -130,7 +136,7 @@ combat.wh/
 ### 契約と証明
 
 - **公開関数の契約はヘッダーにだけ書く。** [batt の契約規則](../docs/spec.md#L498) を `pre`、`post` に適用し、wheel の `defined ⇔` と[第18章](18-transactions.md)で試す `failed ⇔` も同じ場所に置く。`impl fn` 側に書けば、ヘッダーと同じ条件でもエラーになる。非公開関数はその定義に契約を書く。
-- [第2章](02-functions.md) のように純粋な全域関数の結果を等式で公開する場合、ヘッダーに `post result = 式` と書ける。例えば上の `loss` は計算結果まで約束している。実装を読んで判明した追加の性質を、利用側の検査で仮定してはならない。
+- [第2章](02-functions.md) のように純粋な関数が渡す値を等式で公開する場合、ヘッダーに `post result = 式` と書ける。例えば上の `loss` は計算結果まで約束している。実装を読んで判明した追加の性質を、利用側の検査で仮定してはならない。
 - 宣言との一致を確認した後も、本体が契約を満たすかを検査する。通常の関数の事前条件、事後条件、実行時検査は [第2章](02-functions.md) に従う。シグネチャの一致だけで事後条件の証明を済ませることはできない。
 - [第13章の証明](13-proofs.md) を公開するときも、型、前提、結論をヘッダーに置き、手順を実装に置く。処理系が手順を静的に検査して初めて、他のモジュールはその結論を証明に使える。値を渡すときに満たす事後条件だけから、必ず値を渡して終了するとは言えない。
 
