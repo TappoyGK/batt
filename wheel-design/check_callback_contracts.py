@@ -128,14 +128,18 @@ def projections():
     def evaluate(order, table, wanted, build_map):
         stored = {}
         calls = []
+        pending = False
         for k in order:
             calls.append(k)
             outcome = table[k]
-            if outcome in (TRAP, LOOP):
-                return (outcome, k), calls, len(stored)
-            if build_map or k == wanted:
+            if outcome == TRAP:
+                return (TRAP, k), calls, len(stored)
+            if outcome == LOOP:
+                # この表では無限計算も一度は進める。別のキーの違反を隠さない。
+                pending = True
+            elif build_map or k == wanted:
                 stored[k] = outcome
-        return stored[wanted], calls, len(stored)
+        return (LOOP if pending else stored[wanted]), calls, len(stored)
 
     checked = reduced = 0
     for n in range(1, 4):
@@ -160,7 +164,8 @@ def projections():
     for event in (TRAP, LOOP):
         table = {1: normal(0), 2: event}
         assert evaluate((1, 2), table, 1, True)[0] != table[1]
-    assert (checked, reduced) == (1374, 516)
+    assert evaluate((1, 2), {1: LOOP, 2: TRAP}, 1, True)[0] == (TRAP, 2)
+    assert (checked, reduced) == (1374, 622)
     print(f"tabulate projection: {checked} cases, {reduced} with fewer calls")
 
 
