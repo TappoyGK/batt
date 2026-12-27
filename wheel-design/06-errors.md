@@ -86,7 +86,7 @@ batt の `T or none` は戻り値専用の形式。呼び出した場所で処�
 
 batt では `let saved = f()` で欠損ごと保管したり、`T or none` をフィールド、引数、列の要素の型にしたりはできない。`let _ = f()` による未処理の破棄も拒否する。`ensures` の `result` は値を返す場合の T で、`none` の経路では検査しない。
 
-一方、batt の列挙型にも `let Res.Ok(x) = f()?` がある。こちらは残りのケースを返し、条件を満たせば別の列挙型の同名ケースにも渡せる。`? else` で一部を手元で処理する形もある。列挙型の早期返却では通常の事後条件が適用される。二つの `?` の振る舞いを区別して比較する必要がある。
+一方、batt の列挙型にも `let Res.Ok(x) = f()?` がある。こちらは残りのケースを返し、条件を満たせば別の列挙型の同名ケースにも渡せる。`? else` で一部を手元で処理する形もある。列挙型の早期返却では通常の事後条件が適用される。[batt のテスト](../tests/lang/let_propagate.test.bt)は、一度だけ読み取り、一致したときだけ後続の更新を行うことも検査している。
 
 ### batt で確かめた境界
 
@@ -99,6 +99,16 @@ fn first(xs: i64[]) -> i64 or none
 ```
 
 batt の既存バイナリでは、上の関数に `[7]` を渡しても `first(xs) or -1` は −1 になる。値が返らなければ `ensures` の検査対象がないためで、batt の仕様どおり。第 1 節の契約なら、非空の入力で値を渡さず終了した時点で `defined ⇔` 違反を検出できる。
+
+呼び出す関数も呼び出される関数も `Res or none` を返し、`Res` が `Ok(i64)` と `Err(text)` を持つ例を batt 0.3.3 で試した。
+
+| batt で試した形 | 結果 |
+| --- | --- |
+| `let Res.Ok(d) = probe(x)?` | 不在を処理していないため拒否 |
+| `let r: Res = probe(x)?` の次に `let Res.Ok(d) = r?` | 伝播先が列挙型そのものを返さないため、二行目で拒否 |
+| `let r: Res = probe(x)?` の次に `match r` | 不在、一致、診断の 3 入力で期待どおり動作 |
+
+[第5節の `locate`](#宣言が一つなら位置を返す) は、最初の形で不在と別のケースの両方を扱えるようにする wheel の拡張案である。
 
 ## 3　呼び出しの規則
 
@@ -127,7 +137,41 @@ fn sumTwo(a: Seq[ℤ], b: Seq[ℤ]): Positive or none ≔
     x + y
 ```
 
-最初に正数がなければ、x を束縛せず、b も調べずに終わる。`?` の伝播先は今いる関数の戻り口。匿名関数の外へは飛ばない。値を必ず返す関数には、そのまま不在を伝播できない。伝播先に `defined ⇔` があれば、この出口も検査対象になる。
+最初に正数がなければ、x を束縛せず、b も調べずに終わる。伝播先に `defined ⇔` があれば、この出口も検査対象になる。
+
+### 左辺に合わなければそこで返す
+
+**初版案**　batt の二つの `?` を `let` の一つの規則で扱う。`let P ≔ e?` は e を一度だけ評価する。値があり、左辺 P の形に合えば束縛して続ける。不在または別のケースなら、`ret` と `fail` の区別を保ってその場で返す。
+
+| 左辺と右辺 | 続ける場合 | そこで返す場合 |
+| --- | --- | --- |
+| `let x: T ≔ find()?` | 値を受け取って x を束縛する | 不在 |
+| `let Parsed(e, rest) ≔ item(c)?` | `Parsed` の二つの値を束縛する | `Failed(d)` |
+| `let Ok(d) ≔ probe(s, x)?` | `Ok` の中の d を束縛する | `Err(e)` または不在 |
+
+- **左辺**　型を書いた名前、`_: T`、型を書いた組は値のある経路を受け取る。ケースを指定した場合はそのケースだけを受け取る。`let ledger.Ok ≔ …?` のように中身のないケースも値である。
+- **検査**　[第10章の束縛](10-inference.md#局所変数に型を書く範囲)と同じ型検査を行う。`let n: Positive ≔ first(xs)?` で 0 を受け取れば所属違反になる。0 を不在に変えたり、型の違いを別のケースとして返したりはしない。
+- **位置**　`?` は `let` の右辺全体に一つ付ける。`f(g()?)` のように引数の途中には置かない。右辺の戻り型に `or none` も左辺に合わないケースもなければ、`?` を拒否する。例えば `let ledger.Yen(n) ≔ t.amount` は一ケースだけの分解なので普通の `let` で足りる。`fail` する可能性だけでは `?` を付けられない。
+- **返す先**　その `let` を囲む最も内側の関数、匿名関数、`tx` 本体の出口へ返す。`if` や `match` の枝を抜けただけで続きを実行することはない。`tx` 内の関数が `ret none` で返っても、その関数を呼んだ側は同じ取引の中で不在を扱える。
+- **先に伝播する失敗**　実行中の取引で生じた `fail` と、呼び出しに [`fail { … }`](18-transactions.md#呼び出しごとの検査) を指定して伝播する `fail` は、左辺との照合に到達しない。契約違反も `?` では処理できない。
+
+### 返せるかをどこで検査するか
+
+`?` を付けられるかは右辺の戻り型と左辺の形で決まる。例えば [`debit`](examples/transfer/ledger.effect.wh) の `Reply` には `Ok` と `Err` があるので、`let ledger.Ok ≔ a!debit(p, n)?` は書ける。契約から `Err` は必ず `fail` で、取引中の照合まで届かないと分かっても、この判定は変えない。
+
+次に、右辺の公開契約とその場所の条件から、返す先に届き得る出口を調べる。右辺の実装を読んで経路を消さない。呼び出し先の契約の検査は左辺との照合に先立つ。`?` で返す側でも通常どおり戻り型と `defined`、`failed`、値がある場合の `post` を検査する。
+
+| 返すもの | 必要な条件 |
+| --- | --- |
+| `ret none`、`fail none` | そのまま伝播するには返す先にも `or none` が要る。渡す値がないので、両側で値の型が異なってもよい |
+| `ret` で届いた別のケース | 同じ直和型の宣言に属し、そのケースを返す先の型引数で構築できる。中身にも通常の型と所属の検査を適用する |
+| `fail` で伝播する値 | [第18章](18-transactions.md#呼び出しごとの検査)どおり、同じ型ならそのまま渡す。型引数を含めて型が違えば明示的な詰め替えが要る |
+
+例えば `Result[Decl, Diagnostic]` に対して左辺で `Ok` を指定すると、残る `Err(Diagnostic)` は、正常終了なら `Result[Span, Diagnostic]` にも返せる。返す先が `Result[Span, Text]` なら診断をそのまま渡せない。異常終了の詰め替えを指定しても `ret Err(e)` には適用されない。
+
+たとえば `probe` から `ret none` が届き得るのに、伝播先が不在を許さない場合は、`let` の位置で「`ret none` を返せません」と両方の戻り型を示す。通常の不在には `if let` や `or` を使える。`fail none` を値のある失敗に変えるときは `fail { none ↦ SaveUnavailable }` のように明示する。
+
+batt の [`cross_enum` と `handle_io`](../tests/lang/let_propagate.test.bt) は別の列挙型への同名ケースの伝播や `? else` を使っている。wheel の初版案では、別の宣言への対応付けや一部のケースの処理を `match` に書く。ケースごとの記述は増えるが、別々に定義された二つの `Err` を同じ意味で扱うと決めた箇所が分かる。
 
 ### 部分写像との関係
 
@@ -201,7 +245,14 @@ record Cache {
 ```wheel
 type Result[T, E] ≔ Ok(T) | Err(E)
 
-fn probe(s: Scope, x: Text): Result[Decl, Diagnostic] or none ≔
+fn probe(s: Scope, x: Text): Result[Decl, Diagnostic] or none
+    defined ⇔ x ∈ image(s.name)
+    failed ⇔ false
+    post (match result {
+        Ok(d) ↦ d ∈ s.decls ∧ lookup(s, x) = {d}
+        Err(_) ↦ count(lookup(s, x)) > 1
+    })
+≔
     let ds: Set[Decl] ≔ lookup(s, x)
     if empty(ds) then none
     else if count(ds) = 1 then Ok(only(ds))
@@ -211,20 +262,74 @@ fn resolve(inner: Scope, outer: Scope, x: Text): Result[Decl, Diagnostic] ≔
     probe(inner, x) or probe(outer, x) or Err(undefined(x))
 ```
 
+[第1章の `lookup`](README.md) を使う。`only` は要素が一つの集合からその値を取り出す。ここでは `only`、`duplicate`、`undefined` は純粋で `failed ⇔ false` を約束するとする。
+
 `none` が現れるのは `probe` の結果を決める末尾の枝。どの宣言も見つからなければ、次の探索へ進む。重複が見つかれば、`Err` は診断を持つ値なので `or` はそこで止まる。最終的に未定義と判断できるのは、探索範囲を決めた `resolve` である。
 
 `Result` は通常の直和型。失敗した式の位置や競合した宣言のような、相手に伝える内容がある。契約違反はこの経路に流さず、違反した箇所と条件を報告する。動的に呼び出し元を探す例外機構は初期案に加えない。
 
-## 6　構文解析での二つの分岐
-
-[草案 05](05-control.md) の `Read[A] ≔ Parsed(A, Tokens) | Failed(Diagnostic)` を使う。`nextOp(c, ops)` は演算子があれば演算子と残りの入力を返し、なければ何も渡さず完了する。
+### 宣言が一つなら位置を返す
 
 ```wheel
-fn chain(c, item, ops): Read[Expr] ≔
+fn locate(s: Scope, x: Text): Result[Span, Diagnostic] or none
+    defined ⇔ x ∈ image(s.name)
+    failed ⇔ false
+≔
+    let Ok(d) ≔ probe(s, x)?
+    Ok(s.span[d])
+```
+
+| x という名前の宣言 | `probe` が返すもの | `locate` が返すもの | `s.span` の読み取り |
+| --- | --- | --- | --- |
+| 0 件 | `ret none` | `ret none` | なし |
+| 1 件 | `ret Ok(d)` | `ret Ok(s.span[d])` | d の位置だけ |
+| 2 件以上 | `ret Err(e)` | `ret Err(e)` | なし |
+
+`probe` の公開契約から `Ok(d)` のとき `d ∈ s.decls` と分かる。[`Scope`](README.md) の `span: decls → Span` から添字の条件を満たす。`defined` の条件は `probe` と `locate` で同じであり、重複時も値がある。
+
+`Ok(d)` を受け取る一行を読むだけで、次の行で使えるものは分かる。そこで返すのが `Err` だけか、不在もあるかは `probe` の宣言を読む必要がある。`locate` から `or none` を消すと、0 件の経路を返せないため束縛の位置で拒否する。`probe` から `failed ⇔ false` を消せば、`fail Err(e)` も考慮する必要がある。型引数が `Decl` から `Span` に変わるので、異常終了をそのまま伝播できない。詰め替えだけを足しても `locate` の `failed ⇔ false` には合わない。
+
+### 二段に分けると出口を失う場合
+
+取引の外で `read()` が `Result[ℕ, Text] or none` を返し、呼び出し側も同じ戻り型を持つとする。次の二つの書き方を比べる。
+
+```wheel
+let Ok(n) ≔ read()?
+Ok(n + 1)
+```
+
+```wheel
+let r: Result[ℕ, Text] ≔ read()?
+let Ok(n) ≔ r?
+Ok(n + 1)
+```
+
+`read()` が `fail Err("missing")` を返した場合、一つ目は `Ok` に合わず、そのまま `fail Err("missing")` で返る。二つ目の最初の行は値を受け取れるので r を束縛する。r にあるのは `Err("missing")` という値だけで、二行目で返すのは `ret Err("missing")` になる。処理系が一つ目を機械的に二つ目に分けると、終了の仕方を変えてしまう。
+
+取引の外で `fail Ok(3)` を受け取れば、どちらも `Ok` に合って `ret Ok(4)` まで進む。`?` が調べるのは値の有無とケースである。取引の中で起きた `fail Ok(3)` は照合より先に伝播し、どちらも加算に進まない。
+
+## 6　構文解析での二つの分岐
+
+[草案 05](05-control.md) の `Read[A] ≔ Parsed(A, Tokens) | Failed(Diagnostic)` を使う。`nextOp(c, ops)` は演算子があれば演算子と残りの入力を返し、なければ何も渡さず完了する。戻り型は `(Token, Tokens) or none` で `failed ⇔ false` を約束する。
+
+```wheel
+fn chain(
+    c: Tokens,
+    item: fn(Tokens): Read[Expr] failed ⇔ false,
+    ops: Set[Kind]
+): Read[Expr]
+    failed ⇔ false
+≔
     let Parsed(left, rest) ≔ item(c)?
     more(left, rest, item, ops)
 
-fn more(left, c, item, ops): Read[Expr] ≔
+fn more(
+    left: Expr, c: Tokens,
+    item: fn(Tokens): Read[Expr] failed ⇔ false,
+    ops: Set[Kind]
+): Read[Expr]
+    failed ⇔ false
+≔
     if let (op: Token, rest: Tokens) ≔ nextOp(c, ops) then
         let Parsed(right, tail) ≔ item(rest)?
         more(Binary(op, left, right), tail, item, ops)
@@ -234,15 +339,13 @@ fn more(left, c, item, ops): Read[Expr] ≔
 - `1)` の場合、次の演算子がないので閉じ括弧を消費せず、式 1 と残りの入力を返す。
 - `1+` の場合、すでに演算子があったので右の項が必要。位置 2 を持つ `Failed` を伝える。入力を巻き戻して成功扱いにはしない。
 
-`let Parsed(…) ≔ item(c)?` は直和型のパターン照合を短く書く案。値を一度受け取り、一致すれば続きの式を評価し、一致しなければ残りのケースをその式の結果にする。伝播できるのは同じ直和型の宣言に属していて、結果型がその中身を受け取れる場合に限る。`Read` を返せない `drive` の一段では `Done(Failed(d))` などの明示が必要になる。
-
-`let x: Positive ≔ findPositive(a)?` では、値が渡されなかった経路を伝播する。両形式を同じ記号で書くかどうかは構文上の課題として残す。意味はそれぞれ束縛と分岐で説明できる。`?` 自身はどちらでも取り消しを指示しない。[第18章](18-transactions.md)では、`tx` の中で `fail` が起きたらその `tx` 全体の更新を取り消す。`?` や `or` でその失敗の結果を処理できるのは、取り消しを終えた後になる。正常に戻った場合は `tx` の中でも使える。
-
-[第18章の詰め替え](18-transactions.md) は `fail` が届いたときだけ、その出口で渡すものを決める。`ret none` は通常の不在なので、詰め替えの `none` の枝を使わない。`fail none` は伝播先が不在を許せばそのまま渡せる。値を要求する場合は `fail { none ↦ SaveUnavailable }` のように明示し、`fail SaveUnavailable` として伝播する。
+`let Parsed(…) ≔ item(c)?` の `Failed(d)` は直和型のケースで、`ret Failed(d)` として `chain` または `more` から返せる。第5章の `drive` の一段は匿名関数で `Step` を返す。この位置で同じ `?` を使って外側の `chain` へ飛ぶことはできない。`match` の枝で `Done(Failed(d))` と明示する。
 
 ## 7　検証範囲
 
-batt の比較には作業ディレクトリの既存の `tmp/batt`（表示バージョン 0.3.2）を使用した。`tests/lang` の `batt.toml` と上記の二つのテストファイルを一時ディレクトリへ複製し、`test` で 12 件の成功を確認した。追加の小さな例では `f() or 1` が通り、未処理の束縛、呼び出しの無視、フィールド型の `or none`、未処理の `let _` が拒否された。現在のソースからの再ビルドやリリース検査は行っていない。
+不在とケース不一致を組み合わせた第2節の例は、既存の `tmp/batt`（表示バージョン 0.3.3）で `test` した。同じバイナリで `tests/lang` の `or_none.test.bt` と `let_propagate.test.bt` だけを一時パッケージに複製し、12 件がすべて通った。
+
+以前の不在単独の比較には `tmp/batt`（表示バージョン 0.3.2）を使用した。`tests/lang` の `batt.toml` と上記の二つのテストファイルを一時ディレクトリへ複製し、`test` で 12 件の成功を確認した。追加の小さな例では `f() or 1` が通り、未処理の束縛、呼び出しの無視、フィールド型の `or none`、未処理の `let _` が拒否された。現在のソースからの再ビルドやリリース検査は行っていない。
 
 [wheel の照合用モデル](check_errors.py) は `python3 -B check_errors.py` で実行する。値が渡される経路は引数を一つ取る関数、渡されない経路は引数を取らない関数に制御を渡す。これは Python で挙動を確かめる手段であり、wheel のランタイム表現を指定するものではない。型検査器や一般の契約証明器の検証も含めない。
 
@@ -253,6 +356,14 @@ batt の比較には作業ディレクトリの既存の `tmp/batt`（表示バ�
 | `first` | 空列 1 件と非空 84 件。値の有無を誤ったとき、代替処理へ進む前に契約違反になる |
 | 名前解決 | 162 件。内側に重複、外側に同名 1 件がある 8 件を含む |
 | 構文解析 | 草案 05 で字句解析に成功した 37,449 入力。構文木 741 件と診断 36,708 件を二つの既存モデルに照合 |
+
+### 束縛と伝播の照合
+
+[check_early_return.py](check_early_return.py) を `python3 -B check_early_return.py` で実行する。
+
+- 不在、`Ok(3)`、`Err("missing")` のそれぞれに `ret` と `fail` を組み合わせた。取引の外、取引の中、`tx` の終了を確認した後の 3 か所で、値全体を受ける場合と `Ok` を指定する場合の計 36 通りを照合した。右辺の評価回数、後続への到達、出口、確定した更新を確認した。
+- 同じ 18 通りで、一つの `?` と二段の束縛を比べた。違いは `fail Err("missing")` を取引の外か `tx` の終了確認後に受け取る 2 通りに現れた。匿名関数、`tx` 本体、同じ取引内の補助関数のどこから返るかも照合した。
+- `locate` では宣言位置を三つに限り、各位置に宣言がないか名前が x か y の場合を作った。検索名 2 通りと合わせた 54 入力で、宣言が一件のときだけその位置を読むことを確認した。異常終了で値の型が変わる場合は[詰め替えのモデル](check_propagation.py)も使った。
 
 ### 比較できない要素の照合
 

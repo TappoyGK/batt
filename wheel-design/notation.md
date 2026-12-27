@@ -36,6 +36,8 @@ fn get[K, V](m: K ⇀ V, k: K): V or none
 | `let x: ℕ ≔ 3` | [局所変数](10-inference.md#局所変数に型を書く範囲) x が受け取る型を ℕ とし、値を 3 と定義する |
 | `let (word: Text, rest: Chars) ≔ e` | 組の各位置に型を書く。使わない位置も `_: T` と書く |
 | `let Yen(n) ≔ amount` | ケースの宣言から n の型を取る |
+| `let x: T ≔ f()?` | [不在ならその場で返す](06-errors.md#左辺に合わなければそこで返す)。値があれば T への所属を確かめて続ける |
+| `let Ok(d) ≔ probe(s, x)?` | `Ok` なら d を束縛する。別のケースか不在なら `ret` と `fail` の区別を保って返す |
 | `if let x: T ≔ f() then … else …` | 値があれば T として受け取る。不在なら `else` へ進む |
 | `w with { hp[p] ≔ 0 }` | 新しい状態で p の HP を 0 と定める |
 | `w.hp[p] = 0` | 今の状態で p の HP が 0 に等しい |

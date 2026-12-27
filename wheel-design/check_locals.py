@@ -23,8 +23,8 @@ def fields(pattern):
 
 
 def annotations(pattern):
-    # この照合で扱うケースは第6章と第18章の三つに限る。
-    if re.fullmatch(r"ledger\.(?:Ok|Yen\(\w+\))|Parsed\(\w+, \w+\)", pattern):
+    # 第6章と第18章の例で使っているケースの形だけを扱う。
+    if re.fullmatch(r"ledger\.(?:Ok|Yen\(\w+\))|Ok\(\w+\)|Parsed\(\w+, \w+\)", pattern):
         return "case", ()
     pair = pattern.startswith("(") and pattern.endswith(")")
     slots = list(fields(pattern[1:-1])) if pair else [pattern]

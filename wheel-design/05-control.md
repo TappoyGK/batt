@@ -7,8 +7,13 @@
 四則演算のうち、ここでは二項の加減算と乗算を扱う。加減算は左結合、乗算は加減算に優先する。
 
 ```wheel
-fn expr(c: Tokens): Read[Expr] ≔ chain(c, term, {Plus, Minus})
-fn term(c: Tokens): Read[Expr] ≔ chain(c, atom, {Star})
+fn expr(c: Tokens): Read[Expr]
+    failed ⇔ false
+≔ chain(c, term, {Plus, Minus})
+
+fn term(c: Tokens): Read[Expr]
+    failed ⇔ false
+≔ chain(c, atom, {Star})
 ```
 
 `chain` は項を一つ読み、指定された演算子が続く間だけ右の項を読む。左から木を組み立てる。どの項を読むかとどの演算子を許すかを引数にする。
@@ -291,7 +296,9 @@ fn chain(
 `ops` に EOF を含めない。項を読む関数には、成功したとき同じ入力源の 1 トークン以上先へ進んだ残りを返す契約を課す。項の途中で失敗したときは、その失敗を次の反復に持ち越さない。
 
 ```wheel
-fn atom(c: Tokens): Read[Expr] ≔
+fn atom(c: Tokens): Read[Expr]
+    failed ⇔ false
+≔
     match peek(c) {
         Name(x, _) ↦ Parsed(Var(x), advance(c))
         Num(x, _)  ↦ Parsed(Literal(x), advance(c))
@@ -306,7 +313,7 @@ fn atom(c: Tokens): Read[Expr] ≔
     }
 ```
 
-`expr` と `term` は第 1 節の二行で定義できる。表の `Add`、`Mul`、`Name` などは、ここでの `Binary`、`Var`、`Literal` を読みやすく表示したもの。
+`expr`、`term`、`atom` は診断を `Failed(d)` として正常に返す。`term` と `atom` は `chain` の `item` が要求する `failed ⇔ false` を満たす。表の `Add`、`Mul`、`Name` などは、ここでの `Binary`、`Var`、`Literal` を読みやすく表示したもの。
 
 ### どこで停止するか
 

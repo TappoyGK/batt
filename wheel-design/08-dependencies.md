@@ -24,6 +24,11 @@ a しか監視していなければ、b の追加を見落とす。a を選ぶ�
 ```wheel
 fn probe(s: Scope, x: Text): Result[Decl, Diagnostic] or none
     defined ⇔ x ∈ image(s.name)
+    failed ⇔ false
+    post (match result {
+        Ok(d) ↦ d ∈ s.decls ∧ lookup(s, x) = {d}
+        Err(_) ↦ count(lookup(s, x)) > 1
+    })
 ≔
     let ds: Set[Decl] ≔ lookup(s, x)
     if empty(ds) then none
@@ -31,7 +36,7 @@ fn probe(s: Scope, x: Text): Result[Decl, Diagnostic] or none
     else Err(duplicate(x, ds))
 ```
 
-`defined ⇔` は [草案 06 の式](06-errors.md) から導ける条件をここで明記したもの。宣言がなければ渡す値はない。宣言が重複していれば診断が渡る。
+[第6章の `probe`](06-errors.md#名前解決) の `defined ⇔` を使う。宣言がなければ渡す値はない。宣言が重複していれば診断が渡る。
 
 ```wheel
 let byName: image(inner.name) → Set[inner.decls] ≔ groups(inner.name)
