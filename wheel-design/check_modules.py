@@ -60,10 +60,15 @@ def numeric_bases(source):
 
 
 def selection_type(typ, ranges=None):
-    # 選択時に限り、直接の数値引数の範囲を取り除く。
-    if isinstance(typ, str) and re.fullmatch(r"indices\((?:@\d+|\w+)\)", typ):
-        return "ℤ"
-    return (NUMERIC_BASES if ranges is None else ranges).get(typ, typ)
+    """選択時だけ、列・集合・写像の中も含めて所属条件を外す。"""
+    if not isinstance(typ, str):
+        return typ
+    bases = NUMERIC_BASES if ranges is None else ranges
+    shape = re.sub(r"\bindices\((?:@\d+|\w+)\)", "ℤ", typ)
+    # 修飾名や型パラメータは、同じ綴りの数値型の別名で置き換えない。
+    shape = re.sub(r"(?<![\w.$@])\w+(?![\w.])", lambda m: bases.get(m[0], m[0]), shape)
+    # 候補のキーでは有限写像を一律に → で表す。実際の定義域は元の宣言で調べる。
+    return shape.replace(" ⇀ ", " → ")
 
 
 @dataclass(frozen=True)
@@ -75,10 +80,15 @@ class Signature:
 
     def selection_types(self, ranges=None):
         # 例にある有限集合への所属と写像の定義域を、選択時だけ要素の型で見る。
-        sets = {f"@{i}": typ[4:-1] for i, typ in enumerate(self.inputs)
-                if typ.startswith("Set[") and typ.endswith("]")}
-        inputs = (re.sub(r"@\d+", lambda m: sets.get(m[0], m[0]), typ) for typ in self.inputs)
-        return tuple(selection_type(typ, ranges) for typ in inputs)
+        sets = {}
+        inputs = []
+        for i, typ in enumerate(self.inputs):
+            # alive: Set[players] のように先行する集合を順にたどる。
+            shape = re.sub(r"@\d+", lambda m: sets.get(m[0], m[0]), typ)
+            if shape.startswith("Set[") and shape.endswith("]"):
+                sets[f"@{i}"] = shape[4:-1]
+            inputs.append(selection_type(shape, ranges))
+        return tuple(inputs)
 
 
 def read_declarations(source, *, header, ranges=None):
@@ -128,7 +138,7 @@ def read_declarations(source, *, header, ranges=None):
         for i, arg in enumerate(args.split(", ") if args else []):
             param, typ = arg.split(": ")
             # この例では indices の対象は先に宣言した列の仮引数。
-            if dep := re.fullmatch(r"indices\((\w+)\)", typ):
+            for dep in re.finditer(r"\bindices\((\w+)\)", typ):
                 ref = positions.get(dep[1], "")
                 seq = types[int(ref[1:])] if ref.startswith("@") else ""
                 if seq != "Text" and not seq.startswith("Seq["):
