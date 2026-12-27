@@ -1,0 +1,4 @@
+impl fn current(published: Seq[Levels]): Levels {
+    if len(published) = 0 then Levels { music ≔ 0, voice ≔ 0 }
+    else published[len(published) − 1]
+}

@@ -1,0 +1,12 @@
+on duet
+use sound
+
+impl fn frame(talking: Bool): sound.Levels {
+    if talking then sound.Levels { music ≔ 0, voice ≔ 1 }
+    else sound.Levels { music ≔ 1, voice ≔ 0 }
+}
+
+impl fn mix(levels: sound.Levels, block: Seq[sound.Sample]): (indices(block) → ℤ) {
+    { i ↦ levels.music × block[i].music + levels.voice × block[i].voice
+        | i ∈ indices(block) }
+}
