@@ -1,0 +1,14 @@
+type Button ≔ Idle | A | B | C
+
+record Input {
+    left: Button
+    right: Button
+}
+
+record Update[S, E] {
+    state: S
+    sounds: Seq[E]
+}
+
+type Ink ≔ Paper | Muted | Blue | Red | Gold | Slate | Indigo | Rose
+type Draw ≔ Box(ℕ, ℕ, ℕ, ℕ, Ink) | Label(ℕ, ℕ, Text, Ink)

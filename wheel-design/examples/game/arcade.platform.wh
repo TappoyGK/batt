@@ -1,0 +1,24 @@
+use port
+
+entry[S, E, I, U]
+
+// 起動ごとに init を一度呼ぶ。update は入力一件につき一度、記録順に呼ぶ。
+// 正常に戻った時点で公開する。公開と取得には実際の前後を保つ一つの順序がある。
+// 初回の state は init の結果。以降は前回の update が返した state。
+entry fn init(): S !I
+    failed ⇔ false
+
+// 正常に戻ると state と sounds を一緒に公開する。
+entry fn update(state: S, input: port.Input): port.Update[S, E] !U
+    failed ⇔ false
+
+// init 以降、draw と mix は開始時に一度だけ取得。処理中の引数は変わらない。
+// draw は最新の状態を受け取る。一回の更新に対する描画回数は 0 回以上。
+entry fn draw(state: S): Seq[port.Draw]
+    failed ⇔ false
+
+// state は取得時の最新値。events は前回取得後から同じ取得時点までの sounds の連結。
+// 初回は init から。mix 同士は直列。取得後の更新は次回に回す。
+entry fn mix(state: S, events: Seq[E], block: Seq[ℤ]): (indices(block) → ℤ)
+    pre len(block) > 0
+    failed ⇔ false

@@ -1,0 +1,84 @@
+on arcade
+use port
+use duel
+
+impl[duel.State, ℕ, !{fresh duel.Player}, !{fresh duel.Bullet}]
+
+impl fn init(): duel.State !{fresh duel.Player} {
+    duel.start!()
+}
+
+impl fn update(state: duel.State, input: port.Input): port.Update[duel.State, ℕ] !{fresh duel.Bullet} {
+    duel.step!(state, input)
+}
+
+impl fn draw(state: duel.State): Seq[port.Draw] {
+    let l: ℕ ≔ state.left.hp
+    let r: ℕ ≔ state.right.hp
+    let leftA: port.Ink ≔ if state.held.left = port.A then port.Indigo else port.Slate
+    let leftB: port.Ink ≔ if state.held.left = port.B then port.Indigo else port.Slate
+    let leftC: port.Ink ≔ if state.held.left = port.C then port.Indigo else port.Slate
+    let rightA: port.Ink ≔ if state.held.right = port.A then port.Rose else port.Slate
+    let rightB: port.Ink ≔ if state.held.right = port.B then port.Rose else port.Slate
+    let rightC: port.Ink ≔ if state.held.right = port.C then port.Rose else port.Slate
+    let banner: Text ≔
+        if ¬state.over then "HOLD A KEY"
+        else if l = r then "DOUBLE KO"
+        else if l > 0 then "BLUE WINS"
+        else "RED WINS"
+    [
+        port.Label(16, 16, "01 / BLUE", port.Blue),
+        port.Label(392, 16, "02 / RED", port.Red),
+        port.Box(16, 34, 180, 8, port.Muted),
+        port.Box(284, 34, 180, 8, port.Muted),
+        port.Box(16, 34, 6 × l, 8, port.Blue),
+        port.Box(284, 34, 6 × r, 8, port.Red),
+        port.Label(196, 16, "DOUBLE BEAT", port.Paper),
+        port.Label(208, 34, "/  VS  /", port.Gold),
+        port.Box(30, 55, 420, 2, port.Muted),
+        port.Box(30, 55, 7 × state.wait, 2, port.Gold),
+        port.Label(200, 112, banner, port.Gold),
+        port.Box(47, 119, 72, 3, port.Muted),
+        port.Box(60, 80, 42, 32, port.Blue),
+        port.Box(66, 74, 30, 6, port.Blue),
+        port.Box(52, 68, 8, 28, port.Blue),
+        port.Box(56, 82, 8, 20, port.Blue),
+        port.Box(72, 91, 34, 14, port.Slate),
+        port.Box(89, 94, 14, 5, port.Paper),
+        port.Box(68, 78, 15, 4, port.Paper),
+        port.Box(61, 112, 10, 6, port.Blue),
+        port.Box(87, 112, 10, 6, port.Blue),
+        port.Box(108, 104, 10, 8, port.Blue),
+        port.Box(16, 141, 162, 22, leftA),
+        port.Label(27, 148, "A   TWIN    4+4", port.Paper),
+        port.Box(16, 168, 162, 22, leftB),
+        port.Label(27, 175, "S   HEAVY     7", port.Paper),
+        port.Box(16, 195, 162, 22, leftC),
+        port.Label(27, 202, "D   GUARD   3/3", port.Paper),
+        port.Box(361, 119, 72, 3, port.Muted),
+        port.Box(378, 80, 42, 32, port.Red),
+        port.Box(384, 74, 30, 6, port.Red),
+        port.Box(420, 68, 8, 28, port.Red),
+        port.Box(416, 82, 8, 20, port.Red),
+        port.Box(374, 91, 34, 14, port.Slate),
+        port.Box(377, 94, 14, 5, port.Paper),
+        port.Box(397, 78, 15, 4, port.Paper),
+        port.Box(409, 112, 10, 6, port.Red),
+        port.Box(383, 112, 10, 6, port.Red),
+        port.Box(362, 104, 10, 8, port.Red),
+        port.Box(302, 141, 162, 22, rightA),
+        port.Label(314, 148, "TWIN    4+4   J", port.Paper),
+        port.Box(302, 168, 162, 22, rightB),
+        port.Label(314, 175, "HEAVY     7   K", port.Paper),
+        port.Box(302, 195, 162, 22, rightC),
+        port.Label(314, 202, "GUARD   3/3   L", port.Paper),
+        port.Label(187, 240, "ESC   /   QUIT", port.Paper)
+    ]
+}
+
+impl fn mix(state: duel.State, events: Seq[ℕ], block: Seq[ℤ]): (indices(block) → ℤ) {
+    let low: Bool ≔ state.left.hp ≤ 8 ∨ state.right.hp ≤ 8
+    let alarm: ℕ ≔ if low ∧ ¬state.over then 1 else 0
+    let gain: ℕ ≔ alarm + ∑(j ∈ indices(events)) events[j]
+    { i ↦ gain × block[i] | i ∈ indices(block) }
+}

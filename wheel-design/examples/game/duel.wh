@@ -1,0 +1,71 @@
+use port
+
+impl fn start(): State !{fresh Player} {
+    let p: Player ≔ fresh Player
+    let q: Player ≔ fresh Player
+    State {
+        left ≔ Fighter { who ≔ p, hp ≔ 30 }
+        right ≔ Fighter { who ≔ q, hp ≔ 30 }
+        wait ≔ 59
+        held ≔ port.Input { left ≔ port.Idle, right ≔ port.Idle }
+    }
+}
+
+impl fn remaining(hp: ℕ, loss: ℕ): ℕ {
+    if hp < loss then 0 else hp − loss
+}
+
+impl fn powers(button: port.Button): Seq[ℕ] {
+    match button {
+        port.Idle ↦ []
+        port.A ↦ [4, 4]
+        port.B ↦ [7]
+        port.C ↦ [3]
+    }
+}
+
+impl fn damage(attack: port.Button, defense: port.Button): ℕ {
+    let armor: ℕ ≔ if defense = port.C then 3 else 0
+    let shots: Seq[ℕ] ≔ powers(attack)
+    ∑(i ∈ indices(shots)) remaining(shots[i], armor)
+}
+
+fn fire(button: port.Button): (Bullet ⇀ ℕ) !{fresh Bullet}
+    failed ⇔ false
+    post ∀b ∈ dom(result). created(b)
+{
+    let ps: Seq[ℕ] ≔ powers(button)
+    if len(ps) = 0 then
+        let empty: Set[Bullet] ≔ ∅
+        { b ↦ 0 | b ∈ empty }
+    else
+        let b: Bullet ≔ fresh Bullet
+        if len(ps) = 1 then { b ↦ ps[0] }
+        else
+            let c: Bullet ≔ fresh Bullet
+            { b ↦ ps[0], c ↦ ps[1] }
+}
+
+fn hit(f: Fighter, shots: Bullet ⇀ ℕ, guard: port.Button): Fighter
+    failed ⇔ false
+{
+    let armor: ℕ ≔ if guard = port.C then 3 else 0
+    let loss: ℕ ≔ ∑(b ∈ dom(shots)) remaining(shots[b], armor)
+    f with { hp ≔ remaining(f.hp, loss) }
+}
+
+impl fn step(s: State, input: port.Input): port.Update[State, ℕ] !{fresh Bullet} {
+    if s.over then port.Update { state ≔ s, sounds ≔ [] }
+    else if s.wait > 0 then
+        port.Update { state ≔ s with { wait ≔ s.wait − 1, held ≔ input }, sounds ≔ [] }
+    else
+        let left: Bullet ⇀ ℕ ≔ fire!(input.left)
+        let right: Bullet ⇀ ℕ ≔ fire!(input.right)
+        let next: State ≔ s with {
+            left ≔ hit(s.left, right, input.left)
+            right ≔ hit(s.right, left, input.right)
+            wait ≔ 59
+            held ≔ input
+        }
+        port.Update { state ≔ next, sounds ≔ powers(input.left) ++ powers(input.right) }
+}

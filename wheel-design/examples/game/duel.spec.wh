@@ -1,0 +1,60 @@
+use port
+
+entity Player
+entity Bullet
+
+record Fighter {
+    who: Player
+    hp: ℕ
+}
+
+record State {
+    left: Fighter
+    right: Fighter
+    wait: ℕ
+    held: port.Input
+    over ≔ left.hp = 0 ∨ right.hp = 0
+}
+
+fn start(): State !{fresh Player}
+    failed ⇔ false
+    post created(result.left.who) ∧ created(result.right.who)
+    post result.left.who ≠ result.right.who
+    post result.held = port.Input { left ≔ port.Idle, right ≔ port.Idle }
+    post result.left.hp = 30 ∧ result.right.hp = 30 ∧ result.wait = 59
+
+fn damage(attack: port.Button, defense: port.Button): ℕ
+    failed ⇔ false
+    post result = (match attack {
+        port.Idle ↦ 0
+        port.A ↦ if defense = port.C then 2 else 8
+        port.B ↦ if defense = port.C then 4 else 7
+        port.C ↦ if defense = port.C then 0 else 3
+    })
+
+fn remaining(hp: ℕ, loss: ℕ): ℕ
+    failed ⇔ false
+    post result = (if hp < loss then 0 else hp − loss)
+
+fn powers(button: port.Button): Seq[ℕ]
+    failed ⇔ false
+    post result = (match button {
+        port.Idle ↦ []
+        port.A ↦ [4, 4]
+        port.B ↦ [7]
+        port.C ↦ [3]
+    })
+
+fn step(s: State, input: port.Input): port.Update[State, ℕ] !{fresh Bullet}
+    failed ⇔ false
+    post s.over ⇒ result = port.Update { state ≔ s, sounds ≔ [] }
+    post ¬s.over ∧ s.wait > 0 ⇒
+        result = port.Update { state ≔ s with { wait ≔ s.wait − 1, held ≔ input }, sounds ≔ [] }
+    post ¬s.over ∧ s.wait = 0 ⇒
+        result.state = s with {
+            left ≔ s.left with { hp ≔ remaining(s.left.hp, damage(input.right, input.left)) }
+            right ≔ s.right with { hp ≔ remaining(s.right.hp, damage(input.left, input.right)) }
+            wait ≔ 59
+            held ≔ input
+        }
+    post ¬s.over ∧ s.wait = 0 ⇒ result.sounds = powers(input.left) ++ powers(input.right)
