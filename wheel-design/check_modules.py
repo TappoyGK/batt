@@ -270,12 +270,18 @@ def check_signatures():
 
 
 def check_damage():
-    # 公開した事後条件と、各弾の威力を一発ずつ引く別実装を有限の範囲で比較する。
+    # 明示した条件分岐、数式での下限、各弾を一発ずつ引く別実装を比較する。
+    for source in examples():
+        assert "max(" not in source
+        assert "if n = 0 then 0 else n − 1" in source
+        assert "if n < total then 0 else n − total" in source
     checked = 0
     for count in range(4):
         for powers in product(range(5), repeat=count):
             for hp in range(11):
                 expected = max(0, hp - sum(max(0, d - 1) for d in powers))
+                total = sum(0 if d == 0 else d - 1 for d in powers)
+                assert (0 if hp < total else hp - total) == expected
                 remaining = hp
                 for d in powers:
                     remaining = max(0, remaining - max(0, d - 1))

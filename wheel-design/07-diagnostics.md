@@ -161,7 +161,7 @@ fn duplicateAt(x: declared): Problem or none
 
 ## 5　最初の失敗で止める場合
 
-前提が連鎖し、後続を実行すること自体に意味がない場合には順序を持つ列を使う。次の `tryTraverse` は草案 05 の `drive` を使ったライブラリ関数の案。
+前提が連鎖し、後続を実行すること自体に意味がない場合には順序を持つ列を使う。次の `tryTraverse` はこの例の作者が[第5章](05-control.md)の `drive` を使って定義する関数。
 
 ```wheel
 fn tryTraverse[A, B, D, E](

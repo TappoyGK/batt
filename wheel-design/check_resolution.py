@@ -1,9 +1,11 @@
 """第11章。刻みへの所属と、固定小数点で計算できる条件を有理数の式と照合する。"""
 
+import re
 from fractions import Fraction as Q
 from itertools import product
 
-from check_modules import check_module, numeric_bases, resolution_types
+from check_modules import (InvalidModule, check_module, numeric_bases, read_declarations,
+                           resolution_types)
 from check_notation import BLOCK
 from check_overloads import reject, select
 from check_precision import nearest, snap
@@ -11,15 +13,48 @@ from check_review import document
 from check_static import decision
 
 
+def rounding_calls(blocks, header, body):
+    """中点の例の二引数の呼び出しを、各ファイルから見える宣言だけで照合する。"""
+    spec, = (b for b in blocks if b.startswith("fn round("))
+    impl, = (b for b in blocks if b.startswith("impl fn snap("))
+    rounding = read_declarations(spec, header=True)
+    snap_key = ("snap", ("ℚ", "ℚ"))
+    assert rounding[snap_key][0] == read_declarations(impl, header=False)[snap_key][0]
+    local = read_declarations(header, header=True)
+
+    def resolve(source, name, modules):
+        scope = local
+        if "." in name:
+            alias, name = name.split(".")
+            uses = {a: m for m, a in re.findall(r"^use (\w+) as (\w+)$", source, re.M)}
+            if alias not in uses:
+                raise InvalidModule("unknown module " + alias)
+            if uses[alias] not in modules:
+                raise InvalidModule("missing header " + uses[alias])
+            scope = modules[uses[alias]]
+        return select(scope, name, ("ℚ", "ℚ"))
+
+    modules = {"rounding": rounding}
+    for source in (header, body):
+        call, = re.findall(r"(\w+\.snap)\(\(a \+ b\) ÷ 2, 0\.01\)", source)
+        assert resolve(source, call, modules) == snap_key
+        reject("unknown module r", resolve, source.replace("use rounding as r", ""), call, modules)
+        reject("missing header rounding", resolve, source, call, {})
+        reject("no match snap", resolve, source, call, {"rounding": {}})
+        reject("no match snap", resolve, source, "snap", modules)
+    print("midpoint: explicit rounding dependency in both files, 8 invalid references rejected")
+
+
 def declarations():
     chapter = document("11-operators")
     blocks = BLOCK.findall(chapter)
     types, = (b for b in blocks if b.startswith("type Position ≔"))
     spec, = (b for b in blocks if "fn midpoint(" in b and "impl fn" not in b)
-    impl, = (b for b in blocks if b.startswith("impl fn midpoint("))
+    impl, = (b for b in blocks if "impl fn midpoint(" in b)
+    spec = spec.replace("type Offset", types + "\ntype Offset")
+    rounding_calls(blocks, spec, impl)
     assert "−300.0 ≤ x ∧ x ≤ 300.0" in spec
-    assert "post result = snap((a + b) ÷ 2, 0.01)" in spec
-    assert "snap((a + b) ÷ 2, 0.01)" in impl
+    assert "post result = r.snap((a + b) ÷ 2, 0.01)" in spec
     steps = resolution_types(types)
     assert steps == {"Position": ("ℚ", Q(1, 100)), "Velocity": ("ℚ", Q(1, 1000)),
                      "Volume": ("ℚ", Q(1, 65536))}
@@ -30,13 +65,13 @@ def declarations():
         reject("nonpositive step Bad", resolution_types, f"type Bad ≔ {d} × ℤ")
     reject("zero divisor Bad", resolution_types, "type Bad ≔ (1 ÷ 0) × ℤ")
 
-    public = check_module(types + spec, impl)
-    bases = numeric_bases(types + spec)
+    public = check_module(spec, impl)
+    bases = numeric_bases(spec)
     key = select(public, "midpoint", ("Position", "Offset"), ranges=bases)
     assert key == ("midpoint", ("ℚ", "ℚ"))
     assert public[key].inputs == ("Offset", "Offset") and public[key].result == "Offset"
     for before, after in (("a: Offset", "a: Position"), ("): Offset", "): Position")):
-        reject("signature mismatch midpoint", check_module, types + spec, impl.replace(before, after))
+        reject("signature mismatch midpoint", check_module, spec, impl.replace(before, after))
     for a, b in product(steps, repeat=2):
         if a != b:
             reject("duplicate show", check_module,

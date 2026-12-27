@@ -3,7 +3,7 @@ type Damage ≔ Power(ℕ)
 type Recovery ≔ Heal(ℕ)
 
 fn apply(h: Health, d: Damage): Health
-    post result = (match (h, d) { (Hp(n), Power(x)) ↦ Hp(max(0, n − x)) })
+    post result = (match (h, d) { (Hp(n), Power(x)) ↦ Hp(if n < x then 0 else n − x) })
 
 fn apply(h: Health, r: Recovery): Health
     post result = (match (h, r) { (Hp(n), Heal(x)) ↦ Hp(n + x) })

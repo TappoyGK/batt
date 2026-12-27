@@ -56,6 +56,10 @@ def check_layout():
         assert check_module(header, *order) == public
         assert check_module(header, "\n".join(order)) == public
     damage = next(p for p in parts if "d: Damage" in p)
+    for source in (header, damage):
+        assert "if n < x then 0 else n − x" in source and "max(" not in source
+    for n, x in product(range(11), repeat=2):
+        assert (0 if n < x else n - x) == max(0, n - x)
     reject("duplicate apply", check_module, header, *parts, damage)
     reject("missing impl apply", check_module, header, *(p for p in parts if p != damage))
     reject("signature mismatch apply", check_module, header,
