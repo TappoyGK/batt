@@ -105,6 +105,8 @@ fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!read_file}
 | --- | --- |
 | `ret e`、`fail e` | 同じ戻り型の値を渡す。前者は正常終了、後者は異常終了 |
 | `ret none`、`fail none` | どちらも値を渡さない。終了の仕方は上と同じ |
+| `f() fail { Err(e) ↦ Declined(e) }` | `f()` の `fail Err(e)` を呼び出し側の `fail Declined(e)` に詰め替える。正常終了には適用しない |
+| `f() fail { none ↦ SaveUnavailable }` | `fail none` を値のある失敗として伝播する |
 | `defined ⇔ P`、`failed ⇔ Q` | 値を渡す条件と、異常終了する条件。値のない出口も検査する |
 | `post failed ⇔ result ≠ Ok` | 値を渡す出口で、異常終了と結果の関係を検査する |
 

@@ -37,6 +37,12 @@ def check_context(allowed, types, kinds, providers, inside):
         raise Rejected("no joint commit")
 
 
+def signature_of(source, operations):
+    lines = source.replace("\n    !{", " !{").splitlines()
+    line, = [line for line in lines if line.startswith(("fn ", "impl fn ", "entry fn "))]
+    return parse(line, operations, set())
+
+
 def declarations():
     ledger = LEDGER
     kinds = {"ledger." + name: kind for kind, name in
@@ -49,9 +55,7 @@ def declarations():
     assert "fn Journal!reject(t: Request, reason: Reason): Entry\n    post ¬failed" in ledger
 
     def signature(source):
-        lines = source.replace("\n    !{", " !{").splitlines()
-        line, = [line for line in lines if line.startswith(("fn ", "impl fn ", "entry fn "))]
-        return parse(line, operations, set())
+        return signature_of(source, operations)
 
     header, (body,) = module_sources(ROOT, "payment")
     check_total(ledger, header, body)
@@ -128,7 +132,9 @@ class Exit:
             raise Violation("defined")
         if failed_iff is not None and self.failed != failed_iff(bool(self.values)):
             raise Violation("failed")
-        if self.values and guarantee:
+        if callable(guarantee):
+            guarantee(self)
+        elif self.values and guarantee:
             value, = self.values
             if guarantee == NORMAL:
                 valid = not self.failed
@@ -158,8 +164,8 @@ class State:
     history: tuple = ()
 
 
-class Rollback(Exception):
-    """モデル内部で、実行中の tx の出口まで残りの評価を飛ばす。"""
+class Propagate(Exception):
+    """詰め替えた出口を次の関数境界へ渡す。取引中は tx に届くまで続く。"""
 
 
 class Store:
@@ -168,15 +174,17 @@ class Store:
         self.publications = []
         self.active = False
 
-    def call(self, body, guarantee=None, defined=True):
+    def call(self, body, guarantee=None, defined=True, *, repack=None):
         try:
             end = body()
-        except Rollback as signal:
-            signal.args[0].check(guarantee, defined)
-            raise
+        except Propagate as signal:
+            end = signal.args[0]
+        # 呼び出された関数の契約を先に調べる。詰め替え後は呼び出し側の出口。
         end.check(guarantee, defined)
+        if end.failed and repack is not None:
+            raise Propagate(fail(*repack(end.values)))
         if end.failed and self.active:
-            raise Rollback(end)
+            raise Propagate(end)
         return end
 
     def tx(self, body):
@@ -187,7 +195,7 @@ class Store:
         try:
             try:
                 end = self.call(body, defined=None)
-            except Rollback as signal:
+            except Propagate as signal:
                 return signal.args[0]
             self.visible = self.work
             self.publications.append(self.visible)
