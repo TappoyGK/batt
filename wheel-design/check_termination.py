@@ -8,15 +8,23 @@ import re
 from check_review import document
 
 
-def relation(expr, *, nonempty=(), members=(), rests=None):
+def shorter_functions(chapter):
+    """この例で検査済みとする、非空の列を一つ短くする公開宣言を読む。"""
+    return set(re.findall(
+        r"^fn (\w+)\[T\]\(xs: Seq\[T\]\): Seq\[T\]\n"
+        r"    pre len\(xs\) > 0\n    failed ⇔ false\n"
+        r"    post len\(result\) = len\(xs\) − 1$", chapter, re.M))
+
+
+def relation(expr, *, nonempty=(), shorter=(), members=(), rests=None):
     """(どの仮引数から来たか, 必ず減るか)。None は比較の根拠なし。"""
     if expr.isidentifier():
         if rests and expr in rests:
             return rests[expr], True
         return expr, False
-    if match := re.fullmatch(r"tail\((\w+)\)", expr):
-        seq = match[1]
-        return (seq, True) if seq in nonempty else None
+    if match := re.fullmatch(r"(\w+)\((\w+)\)", expr):
+        fn, seq = match.groups()
+        return (seq, True) if fn in shorter and seq in nonempty else None
     if match := re.fullmatch(r"(\w+) ∖ \{(\w+)\}", expr):
         keys, key = match.groups()
         return keys, (key, keys) in members
@@ -78,9 +86,16 @@ def sequences():
     assert len(args) == 2
     params = {"merge": ("a", "b")}
 
+    shorter = shorter_functions(chapter)
+    assert "tail" in shorter
+    renamed = shorter_functions(chapter.replace("fn tail[", "fn rest["))
+    assert relation("rest(a)", nonempty={"a"}, shorter=renamed) == ("a", True)
+    unchanged = shorter_functions(chapter.replace("len(result) = len(xs) − 1", "len(result) = len(xs)"))
+    assert relation("tail(a)", nonempty={"a"}, shorter=unchanged) is None
+
     def branch(left, right):
         return ("merge", "merge", {
-            name: relation(arg, nonempty={"a", "b"})
+            name: relation(arg, nonempty={"a", "b"}, shorter=shorter)
             for name, arg in zip(params["merge"], (left, right))
         })
 
@@ -89,7 +104,7 @@ def sequences():
     assert witness(params, calls[::-1]) == params
     assert witness(params, calls + [branch("a", "b")]) is None
     assert witness(params, [branch("tail(b)", "a")]) == params
-    assert relation("tail(a)") is None
+    assert relation("tail(a)", shorter=shorter) is None
     # 選ばなかった引数は増えてもよい。式の評価自体は停止するとする。
     assert witness(params, [branch("tail(a)", "b ++ [0]")]) == {"merge": ("a",)}
     assert witness(params, [branch("a ++ [0]", "b")]) is None
@@ -153,7 +168,8 @@ def mutual():
                      r"^    ¬evenCount\(([^\n]+)\)$", source, re.M | re.S).groups()
     params = {"even": ("xs",), "odd": ("xs",)}
     same = relation("xs")
-    calls = [("even", "odd", {"xs": relation(args[0], nonempty={"xs"})}),
+    shorter = shorter_functions(source)
+    calls = [("even", "odd", {"xs": relation(args[0], nonempty={"xs"}, shorter=shorter)}),
              ("odd", "even", {"xs": relation(args[1])})]
     assert witness(params, calls) == params
     assert witness(params, calls + [("even", "odd", {"xs": same})]) is None
