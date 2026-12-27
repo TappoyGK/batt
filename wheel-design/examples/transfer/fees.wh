@@ -1,0 +1,10 @@
+on bank
+
+impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
+    !{a!debit, a!credit, j!recordWithFee}
+{
+    let ledger.Yen(n) ≔ t.amount
+    let ledger.Ok ≔ a!debit(t.source, n)?
+    let ledger.Ok ≔ a!credit(t.target, n)?
+    j!recordWithFee(a; t)
+}

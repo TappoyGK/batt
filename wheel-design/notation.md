@@ -91,6 +91,7 @@ fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!read_file}
 | `!{tx(a!debit)}` | 関数の側で出金を含む取引を実行できる。既存の取引には参加できない |
 | `!{src!read_file}` | この関数に許した作用の上限 |
 | `src!read_file(path)` | src の操作を直接実行する |
+| `j!recordWithFee(a; t)` | 操作にもエフェクト引数を渡せる。この宣言例では `j!recordWithFee` と `a!debit` の許可が要る |
 | `source.load!(disk; path)` | 作用を伴う関数を呼び出す。区切りの左がエフェクト、右が通常の値 |
 
 [第16章](16-effects.md)の `!` は作用を示す。値を渡さずに終わる可能性は `or none` で宣言する。`f() or g()` は f から不在を受け取った場合にだけ g を呼ぶ。取引中の `fail none` は取引を終了するので、同じ取引の中の g は呼ばれない。[第6章](06-errors.md)のこの規則は論理和 `∨` と区別する。

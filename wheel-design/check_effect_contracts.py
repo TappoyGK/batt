@@ -78,37 +78,58 @@ def derive(source, name):
     return Change(limit, 1 if sign == "+" else -1)
 
 
+def recording_fee(ledger):
+    """利用側で使えるのは、許可の名前だけでなく、成功時の状態全体の等式。"""
+    declaration = operation(ledger, "Journal!recordWithFee")
+    update = re.search(
+        r"post result = Ok ⇒ after\.a = before\.a with \{ balance\[t\.source\] ≔ "
+        r"before\.a\.balance\[t\.source\] − (\d+) \}$", declaration)
+    if not update:
+        raise Rejected("missing account update")
+    return int(update[1])
+
+
 def check_total(ledger, spec, body):
     """この実装の成功経路で総和の増分を n の係数と定数項で計算する。"""
-    goal = ("post result = ledger.Ok ⇒ ∑(p ∈ dom(after.a.balance)) after.a.balance[p] = "
-            "∑(p ∈ dom(before.a.balance)) before.a.balance[p]")
+    goal = re.search(
+        r"post result = ledger\.Ok ⇒ ∑\(p ∈ dom\(after\.a\.balance\)\) after\.a\.balance\[p\]"
+        r"(?: \+ (\d+))? = ∑\(p ∈ dom\(before\.a\.balance\)\) before\.a\.balance\[p\]$",
+        compact(spec))
     if "type Amount ≔ Yen({ n ∈ ℕ | n > 0 })" not in ledger:
         raise Rejected("expected positive amount")
-    if goal not in compact(spec):
+    if not goal:
         raise Rejected("missing total")
     code = compact(body.split("\n{\n", 1)[1])
-    call = r"let ledger\.Ok ≔ a!(\w+)\(t\.(?:source|target), n(?: ([+−]) (\d+))?\)\? "
+    call = r"let ledger\.Ok ≔ a!(\w+)\(t\.(source|target), n(?: ([+−]) (\d+))?\)\? "
     prefix = "let ledger.Yen(n) ≔ t.amount "
-    suffix = ("match j!record(t) { ledger.Ok ↦ ret ledger.Ok "
-              "ledger.Err(e) ↦ fail ledger.Err(e) } }")
-    if not code.startswith(prefix) or not code.endswith(suffix):
+    if not code.startswith(prefix):
         raise Rejected("unsupported payment")
-    # 第16章のモデルの変更範囲により、別の Journal の操作は加算しない。
-    rest = code[len(prefix):-len(suffix)]
-    coefficient = constant = 0
-    while rest:
-        match = re.match(call, rest)
-        if not match:
-            raise Rejected("unsupported payment")
-        name, operator, number = match.groups()
+    rest = code[len(prefix):]
+    coefficient, constant = 0, int(goal[1] or 0)
+    opened = set()
+    while match := re.match(call, rest):
+        name, account, operator, number = match.groups()
         change = derive(ledger, "Accounts!" + name)
+        # 正常に戻った口座は存在し、閉鎖されていない。両操作ともこの条件を保つ。
+        opened.add(account)
         offset = int(number or 0) * (-1 if operator == "−" else 1)
-        # 振込額は正の整数。各呼び出しの n + offset は自然数でなければならない。
         if offset < -1:
             raise Rejected("amount may be negative")
         coefficient += change.sign
         constant += change.sign * offset
         rest = rest[match.end():]
+
+    if rest == "j!recordWithFee(a; t) }":
+        if "source" not in opened:
+            raise Rejected("unknown source account")
+        constant -= recording_fee(ledger)
+    elif rest == ("match j!record(t) { ledger.Ok ↦ ret ledger.Ok "
+                  "ledger.Err(e) ↦ fail ledger.Err(e) } }"):
+        # 通常の記録には Accounts を渡さない。
+        if not operation(ledger, "Journal!record").startswith("Journal!record(t: Request): Reply "):
+            raise Rejected("changed record signature")
+    else:
+        raise Rejected("unsupported payment")
     if (coefficient, constant) != (0, 0):
         raise Rejected(f"unbalanced: {coefficient}n{constant:+d}")
 

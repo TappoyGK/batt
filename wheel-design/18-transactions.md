@@ -90,7 +90,7 @@ type Reason ≔ Insufficient | Closed | Unavailable
 type Reply ≔ Ok | Err(Reason)
 type Entry ≔ Recorded
 
-// 取引中にこの残高と閉鎖口座の集合を変更できるのは、この Accounts の操作だけ。
+// 残高と閉鎖口座の集合は、この Accounts を通して変更する。
 tx effect Accounts {
     balance: Account ⇀ ℕ
     closed: Set[Account]
@@ -123,6 +123,15 @@ fn Journal!reject(t: Request, reason: Reason): Entry
     post ¬failed
 
 fn Numbers!issue(): Ticket
+
+fn Journal!recordWithFee(a: Accounts; t: Request): Reply
+    !{a!debit}
+    pre t.source ∈ dom(before.a.balance)
+    pre t.source ∉ before.a.closed
+    post failed ⇔ result ≠ Ok
+    post before.a.balance[t.source] = 0 ⇒ result = Err(Insufficient)
+    post before.a.balance[t.source] ≥ 1 ⇒ (result = Ok ∨ result = Err(Unavailable))
+    post result = Ok ⇒ after.a = before.a with { balance[t.source] ≔ before.a.balance[t.source] − 1 }
 ```
 
 - `tx effect` の操作は、実行中の取引に参加する。取引の外で直接呼ぶことはできない。
@@ -156,7 +165,7 @@ impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledg
 
 ### 振込の総額を検査する
 
-[第16章](16-effects.md) の規則で、提供者が公開した出金・入金の契約と、取引中に別の実体が口座の状態を変更しないという保証を仮定する。wheel 側で示すのは、これらから `transfer` の事後条件が導けることである。
+[第16章](16-effects.md) の規則で、提供者が公開した出金・入金の契約と、口座の実体を渡さない操作はその状態を変更しないという保証を仮定する。wheel 側で示すのは、これらから `transfer` の事後条件が導けることである。
 
 取引中に `transfer` に入った時点の残高の総和を S、指定額を n 円とする。`Yen` は `Amount` の唯一のケースなので、`let ledger.Yen(n) ≔ t.amount` で正の n を取り出せる。
 
@@ -164,13 +173,58 @@ impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledg
 | --- | --- | --- |
 | 出金直後 | S − n | `debit` の `with` が出金元の残高だけを変更する |
 | 入金直後 | (S − n) + n | `credit` の `before` が出金直後の状態。入金先だけを変更する |
-| 成立履歴の記録直後 | S | `Journal` の操作は `Accounts` の状態を変更しない |
+| 成立履歴の記録直後 | S | `j!record(t)` に `a` を渡していない |
 
 同一口座への振込でもこの計算は成り立つ。途中で `fail` になれば、取り消す基準は `transfer` の呼び出し直前ではなく `tx` の開始時点になる。処理系が総和を計算するために全口座を実際に読み出す必要はない。
 
 入金だけを `a!credit(t.target, n − 1)` に変えると、金額の型は合っていても総和が S − 1 になる。口座 A に 100 円、B に 10 円あり、30 円を送ると 70 円と 39 円になる。この差は外部実装を実行せずに分かる。
 
 総和だけでは、誤って出金元に入金した実装も、何も送金せず成功を返す実装も排除できない。どの口座の残高がいくらになるかは、別の契約や[独立したテスト](17-tests.md)で確認する。
+
+### 記録時に 1 円の手数料がかかる場合
+
+[第16章](16-effects.md) の `recordWithFee` を使う例を、手数料なしの `payment` と別のモジュールに置く。振込先への入金額は同じ。手数料はこれらの口座の外に支払うものとする。履歴の内容はこの例の公開モデルに含めていない。実際に一件記録したことは模擬環境で確かめ、残高の契約からは仮定しない。
+
+[fees.spec.wh](examples/transfer/fees.spec.wh)
+
+```wheel
+on bank
+
+fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
+    !{a!debit, a!credit, j!recordWithFee}
+    post failed ⇔ result ≠ ledger.Ok
+    post result = ledger.Ok ⇒
+        ∑(p ∈ dom(after.a.balance)) after.a.balance[p] + 1 =
+        ∑(p ∈ dom(before.a.balance)) before.a.balance[p]
+```
+
+[fees.wh](examples/transfer/fees.wh)
+
+```wheel
+on bank
+
+impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
+    !{a!debit, a!credit, j!recordWithFee}
+{
+    let ledger.Yen(n) ≔ t.amount
+    let ledger.Ok ≔ a!debit(t.source, n)?
+    let ledger.Ok ≔ a!credit(t.target, n)?
+    j!recordWithFee(a; t)
+}
+```
+
+`debit` が正常に戻ったので、振込元は存在し、閉鎖されていない。入金で口座の集合や閉鎖状態は変わらない。したがって、二つの `pre` を満たして `recordWithFee` を呼べる。この操作の `before.a` は入金直後の状態であり、振込開始時の残高から手数料の支払い可否を決めてはいけない。
+
+| 初期状態 | 3 円の振込 | 手数料の判定時 | 最終状態 |
+| --- | --- | --- | --- |
+| A が 10、B が 2 | A から B へ | A は 7。記録成功 | A は 6、B は 5。総額は 1 円減る |
+| A が 3、B が 2 | A から B へ | A は 0。手数料不足 | 取引全体を取り消し、A は 3、B は 2 |
+| A が 3、B が 2 | A から A へ | A は入金で 3 に戻る。記録成功 | A は 2、B は 2 |
+| A が 10、B が 2 | A から B へ | 手数料の引き落とし後に記録不能 | 取引全体を取り消し、A は 10、B は 2 |
+
+`a!debit` は振込と記録の両方で必要になるが、宣言の上限には一度だけ書く。成功したときの総額は S − n + n − 1 になる。手数料なしの総額の契約を残せば検査に失敗する。逆に、記録の契約が振込元の残高だけを規定し、他の口座の保存を約束しなければ、総額が 1 円減ることを導けない。
+
+`bank.platform.wh` の既存の `submit` は手数料なしの振込だけを許す。この別の例を使う入口には `!{tx(a!debit, a!credit, j!recordWithFee)}` の許可が必要になる。
 
 ## 4　出口と契約
 
@@ -314,6 +368,7 @@ impl fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcom
 | --- | --- |
 | [check_effect_contracts.py](check_effect_contracts.py) | 成功経路の総和の増減を式で比較。入金が 1 円少ない実装と、他の口座の残高が保たれる根拠を欠く宣言を区別 |
 | [check_transactions.py](check_transactions.py) | 振込の 5 ファイルで宣言と実装の対応、作用の上限、共同確定の可否を照合。生成した出金額 4 件で確定または取り消し後の残高を確認。振込と受付の計 1,760 通りで出口、残高、履歴、確定回数を比較。四つの出口と契約違反も検査 |
+| [check_shared_effects.py](check_shared_effects.py) | 手数料の有無による総額の差と、口座を渡す操作の許可を照合。手数料付きの振込 840 通りで 165 通りが確定、675 通りが取り消し。別の口座、同一口座、閉鎖、残高不足、記録不能を含む |
 | [check_propagation.py](check_propagation.py) | `checkout` の公開宣言と実装、`payment` の公開宣言を照合。決済 120 通り、二段階の詰め替え、同じ型での伝播、値のない出口、正常終了への置き換えの拒否、取引内外での `ret Err` と `fail Paid` を検査 |
 | [check_composition.py](check_composition.py) | パターンによる伝播、不在の伝播、不在時の代替について、1〜5 個の操作の各出口と、順序を保つ括り方の組み合わせを各 15,764 通り比較。読み取った状態、出口、確定した更新が一列に評価した結果と一致 |
 | [check_boundaries.py](check_boundaries.py) | 振込二件を一つの取引に含める場合と別々にする場合を 275 通りの入力で比較。対戦の入力列 22,621 通り、確定後の契約違反と表示の失敗を照合 |

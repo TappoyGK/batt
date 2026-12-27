@@ -11,7 +11,7 @@ type Reason ≔ Insufficient | Closed | Unavailable
 type Reply ≔ Ok | Err(Reason)
 type Entry ≔ Recorded
 
-// 取引中にこの残高と閉鎖口座の集合を変更できるのは、この Accounts の操作だけ。
+// 残高と閉鎖口座の集合は、この Accounts を通して変更する。
 tx effect Accounts {
     balance: Account ⇀ ℕ
     closed: Set[Account]
@@ -44,3 +44,12 @@ fn Journal!reject(t: Request, reason: Reason): Entry
     post ¬failed
 
 fn Numbers!issue(): Ticket
+
+fn Journal!recordWithFee(a: Accounts; t: Request): Reply
+    !{a!debit}
+    pre t.source ∈ dom(before.a.balance)
+    pre t.source ∉ before.a.closed
+    post failed ⇔ result ≠ Ok
+    post before.a.balance[t.source] = 0 ⇒ result = Err(Insufficient)
+    post before.a.balance[t.source] ≥ 1 ⇒ (result = Ok ∨ result = Err(Unavailable))
+    post result = Ok ⇒ after.a = before.a with { balance[t.source] ≔ before.a.balance[t.source] − 1 }
