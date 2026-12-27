@@ -5,7 +5,47 @@ from itertools import product
 
 from check_control import lex
 from check_fixed_points import closure, edit, reachable, subsets
+from check_modules import check_module
+from check_notation import BLOCK
+from check_overloads import reject, select
 from check_review import document
+from check_static import at, check_read
+
+
+def index_types():
+    header, = (b for b in BLOCK.findall(document("README")) if b.startswith("fn tokenAt("))
+    impl = "impl fn tokenAt(ts: Seq[Token], k: indices(ts)): Token { ts[k] }"
+    public = check_module(header, impl)
+    key = select(public, "tokenAt", ("Seq[Token]", "ℤ"))
+    assert public[key].inputs == ("Seq[Token]", "indices(@0)")
+    assert select(public, "tokenAt", ("Seq[Token]", "indices(ts)")) == key
+    plain = impl.replace("indices(ts)", "ℤ")
+    reject("signature mismatch tokenAt", check_module, header, plain)
+    reject("duplicate tokenAt", check_module, header + header.replace("indices(tokens)", "ℤ"))
+    reject("invalid index source tokens", check_module, header.replace("Seq[Token]", "ℕ"))
+    reject("invalid index source ts", check_module, header, impl.replace("ts: Seq", "other: Seq"))
+    two = header.replace("i: indices", "other: Seq[Token], i: indices")
+    both = impl.replace("k: indices", "ys: Seq[Token], k: indices")
+    check_module(two, both)
+    reject("signature mismatch tokenAt", check_module, two, both.replace("indices(ts)", "indices(ys)"))
+
+    # 既に確認した所属を、同じ束縛または等式が成立した枝だけで再利用する。
+    known = at("xs", "i")
+    assert check_read(known, known, []) == "proved"
+    assert check_read(at("ys", "j"), known, [("xs", "ys"), ("i", "j")]) == "proved"
+    assert check_read(at("xs2", "i"), known, []) == "unproved"
+    assert check_read(at("xs", "j"), known, []) == "unproved"
+
+    for n, m in product(range(9), repeat=2):
+        old, new = set(range(n)), set(range(m))
+        assert (old <= new) == (n <= m)
+        for i in range(-1, n + 2):
+            assert (i in old) == (0 <= i < n)
+            if i in old:
+                assert (i + 1 in old) == (i < n - 1)
+    xs, i = [10, 20], 1
+    assert xs[i] == 20 and ([30] + xs)[i] == 10 and i not in range(len(xs[1:]))
+    print("indices: declarations, renamed and mismatched sources, 81 length pairs OK")
 
 
 def token_sequences():
@@ -116,6 +156,7 @@ def intersections():
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so that assertions are checked.")
+    index_types()
     token_sequences()
     branching()
     delete_call()

@@ -61,6 +61,8 @@ def numeric_bases(source):
 
 def selection_type(typ, ranges=None):
     # 選択時に限り、直接の数値引数の範囲を取り除く。
+    if isinstance(typ, str) and re.fullmatch(r"indices\((?:@\d+|\w+)\)", typ):
+        return "ℤ"
     return (NUMERIC_BASES if ranges is None else ranges).get(typ, typ)
 
 
@@ -124,6 +126,12 @@ def read_declarations(source, *, header, ranges=None):
         types = []
         for i, arg in enumerate(args.split(", ") if args else []):
             param, typ = arg.split(": ")
+            # この例では indices の対象は先に宣言した列の仮引数。
+            if dep := re.fullmatch(r"indices\((\w+)\)", typ):
+                ref = positions.get(dep[1], "")
+                seq = types[int(ref[1:])] if ref.startswith("@") else ""
+                if seq != "Text" and not seq.startswith("Seq["):
+                    raise InvalidModule("invalid index source " + dep[1])
             types.append(resolve(typ))
             positions[param] = f"@{i}"
         sig = Signature(int(bool(generic)), tuple(types), resolve(result))

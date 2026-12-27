@@ -76,6 +76,8 @@ fn label(h: Health): Text
 
 `type Position ≔ 10⁻² × ℤ` と `type Velocity ≔ 10⁻³ × ℤ` の場合、`show(x: Position)` と `show(x: Velocity)` はともに `ℚ` を取る候補として重複する。実際、0.33 は両方の刻みに合う。公開宣言が `Position` を要求していれば、実装だけを `Velocity` に変えることもできない。候補を探した後は宣言した型名で照合する。
 
+[列の添字](README.md#列から添字の型を決める)も同じ規則に従う。`i: indices(xs)` と `i: ℤ` だけを変えた宣言は重複する。一方、ヘッダーの `indices(xs)` を実装だけで `ℤ` に変えたり、別の仮引数の添字に変えたりするとシグネチャの不一致になる。
+
 ## 4　関数を値として渡す
 
 ```wheel
