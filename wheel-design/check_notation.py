@@ -1,4 +1,4 @@
-"""草案と .wh の例で、旧表記が紛れ込んでいないか調べる。"""
+"""草案と .wh の例で、旧表記や記号の取り違えを調べる。"""
 from pathlib import Path
 import re
 
@@ -20,11 +20,31 @@ OLD = re.compile("|".join(SYMBOLS) + r"|\b(?:" + "|".join(WORDS)
                  + r")\b|\b(?:sum|product)(?=\s*\()")
 BINDING = re.compile(r"\b(?:let|type)\s+[^≔={}]*=(?!=)")
 
+INDEXED = {"∪": "⋃", "∩": "⋂"}
+BINARY = {v: k for k, v in INDEXED.items()}
+INDEX = re.compile(r"\s*\(\s*\w+\s*∈")
+
+
+def set_corrections(code):
+    """同じ行にある、単純な添字宣言と二項演算の例だけを扱う。"""
+    for match in re.finditer(r"[∪∩⋃⋂]", code):
+        symbol = match[0]
+        left = code[:match.start()].rstrip()
+        right = code[match.end():].lstrip()
+        prefix = not left or left[-1] in "(,≔↦=∪∩∖△" or re.search(
+            r"\b(?:ret|fail|then|else|pre|post|assert)$", left)
+        if symbol in INDEXED and prefix and INDEX.match(right):
+            yield symbol, INDEXED[symbol]
+        if symbol in BINARY and not prefix and right and not INDEX.match(right):
+            if re.search(r"[\w∅)\]}]$", left):
+                yield symbol, BINARY[symbol]
+
 
 def corrections(line):
     code = LITERAL.sub("", line)
     for token in OLD.findall(code):
         yield token, SPELLINGS[token]
+    yield from set_corrections(code)
     if BINDING.search(code):
         yield "=", "≔"
 
@@ -48,6 +68,15 @@ def main():
     assert not list(corrections("tx effect Accounts // transactional effect"))
     assert not list(corrections("post failed ⇔ result ≠ Ok"))
     assert list(corrections("transactional effect Log")) == [("transactional", "tx")]
+    for small, big in INDEXED.items():
+        assert list(corrections(f"a {big} b")) == [(big, small)]
+        assert list(corrections(f"{small}(x ∈ s) m[x]")) == [(small, big)]
+        assert list(corrections(f"a ∪ {small}(x ∈ s) m[x]")) == [(small, big)]
+        assert not list(corrections(f"a {small} {big}(x ∈ s) m[x]"))
+        assert not list(corrections(f"else {big}(x ∈ s) m[x]"))
+    assert not list(corrections("a ∪ (b ∩ c)"))
+    assert not list(corrections("⋃(x ∈ keys) ⋃(y ∈ m[x]) n[y]"))
+    assert not list(corrections('"a ⋃ b" // ∩(x ∈ s) m[x]'))
     blocks = files = 0
     errors = []
     for path, start, source in examples():
