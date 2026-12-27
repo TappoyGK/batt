@@ -74,7 +74,7 @@ fn label(h: Health): Text
 
 [第11章の数値の案](11-operators.md)では `show(x: ℤ)` と `show(x: ℚ)` は別の候補になる。`show(6 ÷ 3)` は商が整数でも後者を選ぶ。
 
-`type Position ≔ 0.01 × ℤ` と `type Velocity ≔ 0.001 × ℤ` の場合、`show(x: Position)` と `show(x: Velocity)` はともに `ℚ` を取る候補として重複する。実際、0.33 は両方の刻みに合う。公開宣言が `Position` を要求していれば、実装だけを `Velocity` に変えることもできない。候補を探した後は宣言した型名で照合する。
+`type Position ≔ 10⁻² × ℤ` と `type Velocity ≔ 10⁻³ × ℤ` の場合、`show(x: Position)` と `show(x: Velocity)` はともに `ℚ` を取る候補として重複する。実際、0.33 は両方の刻みに合う。公開宣言が `Position` を要求していれば、実装だけを `Velocity` に変えることもできない。候補を探した後は宣言した型名で照合する。
 
 ## 4　関数を値として渡す
 

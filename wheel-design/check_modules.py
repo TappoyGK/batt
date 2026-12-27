@@ -12,6 +12,8 @@ class InvalidModule(Exception):
 
 
 NUMERIC_BASES = {"ℤ": "ℤ", "ℕ": "ℤ", "ℚ": "ℚ"}
+SUPERSCRIPTS = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+TO_DIGITS = str.maketrans(SUPERSCRIPTS, "0123456789")
 
 
 def resolution_types(source):
@@ -20,7 +22,16 @@ def resolution_types(source):
     for name, expr in re.findall(r"^type (\w+) ≔ (.+) × ℤ$", source, re.M):
         literal = expr.replace("−", "-")
         ratio = re.fullmatch(r"\((-?[0-9]+) ÷ (-?[0-9]+)\)", literal)
-        if ratio:
+        power = re.fullmatch(rf"([0-9]+)⁻([{SUPERSCRIPTS}]+)", literal)
+        if power:
+            radix = int(power[1])
+            exponent = int(power[2].translate(TO_DIGITS))
+            if not radix:
+                raise InvalidModule("zero divisor " + name)
+            if not exponent:
+                raise InvalidModule("unsupported step " + name)
+            base, step = "ℚ", Fraction(1, radix ** exponent)
+        elif ratio:
             a, b = map(int, ratio.groups())
             if not b:
                 raise InvalidModule("zero divisor " + name)

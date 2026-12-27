@@ -46,6 +46,24 @@ def rounding_calls(blocks, header, body):
     print("midpoint: explicit rounding dependency in both files, 8 invalid references rejected")
 
 
+def power_steps():
+    examples = (
+        ("2⁻⁷", "0.0078125", 128),
+        ("10⁻²", "0.01", 100),
+        ("2⁻¹⁰", "0.0009765625", 1024),
+    )
+    for power, decimal, denominator in examples:
+        for expr in (power, decimal, f"(1 ÷ {denominator})"):
+            assert resolution_types(f"type Step ≔ {expr} × ℤ") == {
+                "Step": ("ℚ", Q(1, denominator))
+            }
+    assert resolution_types("type Thirds ≔ 3⁻¹ × ℤ") == {"Thirds": ("ℚ", Q(1, 3))}
+    reject("zero divisor Bad", resolution_types, "type Bad ≔ 0⁻² × ℤ")
+    for expr in ("2⁻", "2⁻⁰", "2⁻7", "2−⁷", "2^-7", "2⁻ⁿ"):
+        reject("unsupported step Bad", resolution_types, f"type Bad ≔ {expr} × ℤ")
+    print("steps: exact powers, decimals and ratios agree, invalid exponents rejected")
+
+
 def declarations():
     chapter = BLOCK.findall(document("11-operators"))
     types, = (b for b in chapter if b.startswith("type Position ≔"))
@@ -192,6 +210,7 @@ def midpoints(step):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so that assertions are checked.")
+    power_steps()
     position, velocity, volume = declarations()
     binding(position)
     transfers(position, velocity, volume)
