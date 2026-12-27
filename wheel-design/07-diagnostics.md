@@ -221,7 +221,7 @@ fn firstProblem(report: Report): Problem or none
 ≔ first(displayOrder(report.problems))
 ```
 
-ここで `Report` は診断集合と表示に必要な情報をまとめた例。`first` は草案 06 の列の先頭を読む関数。問題がなければ表示する診断もない。検査が完了したかどうかは別に判定する。
+ここで `Report` は診断集合と表示に必要な情報をまとめた例。`displayOrder` は純粋で `failed ⇔ false` を宣言し、診断の列を返すとする。`first` は草案 06 の列の先頭を読む関数。問題がなければ表示する診断もない。検査が完了したかどうかは別に判定する。
 
 ## 6　コンパイラに任せられること
 

@@ -59,9 +59,12 @@ record Actor[S] {
 fn frame[S](initial: S, order: Seq[Actor[S]], ctx: Context): (S, Seq[Draw]) ≔
     mapAccum(initial, order, (s, a) ↦
         let next: S ≔ a.update(s, ctx)
-        (next, a.draw(next))
+        let picture: Draw ≔ a.draw(next)
+        (next, picture)
     )
 ```
+
+`Actor` の関数型は `fail` を除いていないので、[第2章](02-functions.md#戻り値をいったん変数で受ける場合)に従い、更新結果と描画命令を一つずつ受け取る。
 
 `mapAccum` は列を先頭から処理し、状態を次へ渡しながら出力を一つずつ集める関数。状態の型を S、出力一つの型を D とし、通常の関数として次の等式で定義できる。空列での結果も決まる。
 
@@ -80,13 +83,17 @@ mapAccum(s, [a] ++ rest, f) ≔
 ### 個体を覚え、状態を引数で受け取る
 
 ```wheel
-fn player(p: start.players): Actor[S] ≔
+fn player(p: start.players): Actor[S]
+    failed ⇔ false
+≔
     Actor {
         update ≔ (s, ctx) ↦ s with { x[p] ≔ s.x[p] + ctx.dx }
         draw   ≔ s ↦ Dot(s.x[p])
     }
 
-fn enemy(e: start.enemies): Actor[S] ≔
+fn enemy(e: start.enemies): Actor[S]
+    failed ⇔ false
+≔
     Actor {
         update ≔ (s, ctx) ↦ s with { right[e] ≔ ¬s.right[e] }
         draw   ≔ s ↦ Arrow(s.right[e])
@@ -156,7 +163,8 @@ type Packed[S] ≔ ∃A. {
 ```wheel
 open packed as (A, x) in
     let t: S ≔ x.update(x.id, s, ctx)
-    (t, x.draw(x.id, t))
+    let picture: Draw ≔ x.draw(x.id, t)
+    (t, picture)
 ```
 
 `open` で導入された A はこの範囲だけで使える。結果に A が含まれるなら、外へ出す前に再び型を隠す必要がある。この例は `(S, Draw)` を返すため問題がない。

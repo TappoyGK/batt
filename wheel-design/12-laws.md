@@ -19,7 +19,9 @@
 HP 10 の相手に威力 3 と 4 の弾が当たった。一発ごとに防御力 1 を引く。命中順をゲームの仕様に持ち込まずに、次のように書きたい。
 
 ```wheel
-fn effective(d: Damage): Damage ≔
+fn effective(d: Damage): Damage
+    failed ⇔ false
+≔
     Power(max(0, amount(d) − 1))
 
 fn remaining(

@@ -315,7 +315,9 @@ let v: B ≔ get(m, k) or fallback()
 昇順の二列を併合する。ここで調べたいのは、二列がどんな順序でも計算が停止することだ。
 
 ```wheel
-fn merge(a: Seq[ℕ], b: Seq[ℕ]): Seq[ℕ] ≔
+fn merge(a: Seq[ℕ], b: Seq[ℕ]): Seq[ℕ]
+    failed ⇔ false
+≔
     if empty(a) then b
     else if empty(b) then a
     else if head(a) ≤ head(b) then
@@ -410,10 +412,14 @@ x ⊆ y  ∧  y ⊆ u  ∧  x ≠ y
 ### 相互再帰では一周で減ればよい
 
 ```wheel
-fn evenCount[A](xs: Seq[A]): Bool ≔
+fn evenCount[A](xs: Seq[A]): Bool
+    failed ⇔ false
+≔
     if empty(xs) then true else oddCount(tail(xs))
 
-fn oddCount[A](xs: Seq[A]): Bool ≔
+fn oddCount[A](xs: Seq[A]): Bool
+    failed ⇔ false
+≔
     ¬evenCount(xs)
 ```
 

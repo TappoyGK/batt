@@ -1,3 +1,5 @@
-fn points(h: Health): ℕ {
+fn points(h: Health): ℕ
+    failed ⇔ false
+{
     match h { Hp(n) ↦ n }
 }

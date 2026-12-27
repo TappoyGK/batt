@@ -2,7 +2,7 @@
 
 [草案 10](10-inference.md) で区別した Health と Damage を使う。**どの式が書けるかは型と演算の宣言で決める。どの式に置き換えられるかは、その演算が満たす等式で決める。**
 
-例の `max` は[第1章](README.md)で定義した関数を使う。利用者が定義した関数の性質は、参照先の契約や証明、処理系が利用できる実装から確かめる。
+例の `max` は[第1章](README.md)で定義した関数を使う。演算の中で呼び出し結果を直接使える条件は[第2章](02-functions.md#戻り値をいったん変数で受ける場合)に従う。式の意味を保つ最適化には、公開契約や証明に加え、処理系が利用できる実装の情報も使える。
 
 ## 1　HP 同士を足すと何になるか
 
@@ -24,7 +24,9 @@ type Health ≔ Hp(ℕ)
 type Damage ≔ Power(ℕ)
 type TeamHealth ≔ TotalHp(ℕ)
 
-fn points(h: Health): ℕ ≔
+fn points(h: Health): ℕ
+    failed ⇔ false
+≔
     match h { Hp(n) ↦ n }
 
 fn teamHealth(v: Volley): TeamHealth ≔
@@ -36,13 +38,19 @@ fn teamHealth(v: Volley): TeamHealth ≔
 ## 2　演算子は型を明示した純粋な関数として定義する
 
 ```wheel
-fn amount(d: Damage): ℕ ≔
+fn amount(d: Damage): ℕ
+    failed ⇔ false
+≔
     match d { Power(n) ↦ n }
 
-fn (+)(a: Damage, b: Damage): Damage ≔
+fn (+)(a: Damage, b: Damage): Damage
+    failed ⇔ false
+≔
     Power(amount(a) + amount(b))
 
-fn (−)(h: Health, d: Damage): Health ≔
+fn (−)(h: Health, d: Damage): Health
+    failed ⇔ false
+≔
     Hp(max(0, points(h) − amount(d)))
 ```
 
@@ -153,13 +161,17 @@ record Advance {
     tail: ℕ
 }
 
-fn (+)(s: Spot, d: Advance): Spot ≔
+fn (+)(s: Spot, d: Advance): Spot
+    failed ⇔ false
+≔
     Spot {
         line ≔ s.line + d.breaks,
         column ≔ if d.breaks = 0 then s.column + d.tail else 1 + d.tail
     }
 
-fn (+)(a: Advance, b: Advance): Advance ≔
+fn (+)(a: Advance, b: Advance): Advance
+    failed ⇔ false
+≔
     Advance {
         breaks ≔ a.breaks + b.breaks,
         tail ≔ if b.breaks = 0 then a.tail + b.tail else b.tail

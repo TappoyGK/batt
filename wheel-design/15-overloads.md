@@ -25,7 +25,7 @@ let afterHeal: c.Health ≔ c.apply(afterHit, c.Heal(2))
 
 ダメージを受けると HP は 7、回復すると 9 になる。両方とも戻り型は Health。`c.apply(start, 3)` は引数の型が一致しない。3 を Damage と Recovery のどちらかに暗黙に変換する規則はない。
 
-[ダメージの実装](examples/overload/health.wh/damage.wh) と [回復の実装](examples/overload/health.wh/recovery.wh) は [第14章](14-modules.md) の分割規則に従う。両方が同じモジュールの非公開関数 [points](examples/overload/health.wh/points.wh) を使う。利用者が `c.points(start)` を呼ぶとエラーになる。
+[ダメージの実装](examples/overload/health.wh/damage.wh) と [回復の実装](examples/overload/health.wh/recovery.wh) は [第14章](14-modules.md) の分割規則に従う。両方が同じモジュールの非公開関数 [points](examples/overload/health.wh/points.wh) を使う。`points` は `failed ⇔ false` を約束するので、回復量との和に[直接使える](02-functions.md#戻り値をいったん変数で受ける場合)。利用者が `c.points(start)` を呼ぶとエラーになる。
 
 ## 2　宣言を探す場所
 
