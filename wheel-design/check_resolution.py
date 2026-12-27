@@ -3,6 +3,7 @@
 import re
 from fractions import Fraction as Q
 from itertools import product
+from struct import Struct
 
 from check_modules import (InvalidModule, check_module, numeric_bases, read_declarations,
                            resolution_types)
@@ -137,6 +138,31 @@ def transfers(coarse, fine, binary):
     print(f"transfer: {passed}/{total} exact")
 
 
+def external_values(step):
+    """第16章。外部形式を経た値の所属と、元の値との等しさを別々に調べる。"""
+    binary32 = Struct("!f")
+
+    def read_back(x):
+        value, = binary32.unpack(binary32.pack(float(x)))
+        return Q.from_float(value)
+
+    assert read_back(Q("0.1")) == Q(13421773, 134217728)
+    assert read_back(Q("0.25")) == Q("0.25")
+    exact = 0
+    for k in range(-30000, 30001):
+        x = k * step
+        y = read_back(x)
+        assert (x == y) == (k % 25 == 0)
+        assert fits(y, step) == (x == y)
+        exact += x == y
+    assert exact == 2401
+
+    x = Q("262144.01")
+    y = read_back(x)
+    assert y == Q("262144.0") and x != y and fits(x, step) and fits(y, step)
+    print(f"binary32: {exact}/60001 exact in [-300, 300], distinct positions can coincide")
+
+
 def midpoints(step):
     limit = 30000
     assert limit * step == 300
@@ -169,4 +195,5 @@ if __name__ == "__main__":
     position, velocity, volume = declarations()
     binding(position)
     transfers(position, velocity, volume)
+    external_values(position)
     midpoints(position)
