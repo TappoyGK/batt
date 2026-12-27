@@ -72,7 +72,13 @@ let remaining: Health ≔ h − d
 `fn (+)(a: Damage, b: Damage): Damage` の宣言だけでは、弾が 0 発のときの答えも、足す順を変えてよいかも分からない。まずは [草案 01 の整数の和](README.md) を使い、威力の集計を通常の関数で定められる。
 
 ```wheel
-fn totalDamage[K](hits: Set[K], power: fn(b: hits): Damage): Damage ≔
+fn totalDamage[K](
+    hits: Set[K],
+    power: fn(b: hits): Damage
+        failed ⇔ false
+): Damage
+    failed ⇔ false
+≔
     Power(∑(b ∈ hits) amount(power(b)))
 
 fn impact(v: Volley): Volley ≔

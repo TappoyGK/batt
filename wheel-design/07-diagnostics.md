@@ -58,11 +58,12 @@ dom(values) ∪ dom(errors) = checked
 fn checkAll[K, V, D](
     keys: Set[K],
     check: fn(k: keys): Result[V, D]
+        failed ⇔ false
 ): Checks[K, V, D] ≔
     split(tabulate(keys, check))
 ```
 
-[草案 03](03-higher-order.md) の `tabulate` で各キーに結果を対応させる。`split` は次の等式を満たす通常の関数として定義できる。
+[草案 03](03-higher-order.md) の `tabulate` で各キーに結果を対応させる。`check` は診断を `ret Err(d)` で渡せる。`fail Err(d)` にすると取引中に最初の失敗で止まるため、この引数の契約には合わない。`split` は次の等式を満たす通常の関数として定義できる。
 
 ```text
 r ≔ split(m)
@@ -166,6 +167,7 @@ fn duplicateAt(x: declared): Problem or none
 fn tryTraverse[A, B, D, E](
     xs: Seq[A],
     check: fn(A): Result[B, D] !E
+        failed ⇔ false
 ): Result[Seq[B], D] !E ≔
     drive!((xs, []), state ↦
         let (rest, out) ≔ state

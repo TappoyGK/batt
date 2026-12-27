@@ -42,16 +42,23 @@ fn get[K, V](m: K ⇀ V, k: K): V or none
 ## 関数と写像
 
 ```wheel
-fn tabulate[A, B](s: Set[A], f: fn(x: s): B): (s → B) ≔
-    { x ↦ f(x) | x ∈ s }
+fn tabulate[A, B](
+    s: Set[A],
+    f: fn(x: s): B
+        failed ⇔ false
+): (s → B)
+    failed ⇔ false
 ```
 
-[第3章の例](03-higher-order.md)で、引数の `f` は呼び出せる関数。結果の写像は、ちょうど s の各要素に値を一つずつ持つ。関数の入力をすべて列挙できるという仮定は要らない。
+[第3章の例](03-higher-order.md)で、引数の `f` は呼び出せる関数。結果の写像は、ちょうど s の各要素に値を一つずつ持つ。内側の `failed` は f に要求する条件、外側は `tabulate` 自身の約束である。
 
 | 記法 | 読み方 |
 | --- | --- |
 | `fn f(x: A): B` | 関数 f は A を受け取り B を返す |
-| `fn(A): B` | 同じ入出力を持つ関数の型 |
+| `fn(A): B` | 同じ入出力を持つ関数の型。作用の省略だけでは `fail` を除けない |
+| `fn(A): B failed ⇔ false` | `fail` しない。停止する保証はない |
+| `fn(A): B ↓` | 入力条件のもとで必ず正常に B の値を返す。[静的な根拠](13-proofs.md)が要る |
+| `fn(A): B or none ↓` | 必ず正常終了する。値を渡さない `ret none` も許す |
 | `m: S → T` | 全域写像。`dom(m) = S` |
 | `m: S ⇀ T` | 部分写像。`dom(m) ⊆ S` |
 | `x ↦ e` | 入力 x に式 e の結果を対応させる。匿名関数、写像の要素、`match` の枝で使う |

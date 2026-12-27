@@ -46,8 +46,8 @@ fn remaining(
 fn outcomes[K, S](
     keys: Set[K],
     start: S,
-    step: fn(S, keys): S
-): Set[S] ≔
+    step: fn(S, keys): S ↓
+): Set[S] ↓ ≔
     if empty(keys) then {start}
     else ⋃(k ∈ keys)
         outcomes(keys ∖ {k}, step(start, k), step)
@@ -71,11 +71,11 @@ fn outcomes[K, S](
 
 ```wheel
 fn commuteAt[S, K](
-    step: fn(S, K): S,
+    step: fn(S, K): S ↓,
     s: S,
     a: K,
     b: K
-): Bool ≔
+): Bool ↓ ≔
     step(step(s, a), b) = step(step(s, b), a)
 ```
 
@@ -85,11 +85,15 @@ fn commuteAt[S, K](
 fn foldSet[K, S](
     keys: Set[K],
     start: S,
-    step: fn(S, keys): S
-): S
+    step: fn(S, keys): S ↓
+): S ↓
     pre ∀s ∈ S. ∀a, b ∈ keys. commuteAt(step, s, a, b)
 ≔ only(outcomes(keys, start, step))
 ```
+
+[第3章の関数型](03-higher-order.md)で二つの要求を分けた。`step` の `↓` は任意の s と今回の各キーで正常に S の値を返す保証。`pre` はその値についての交換条件である。順序で答えが変わる全域関数は前者を満たしても後者を満たさない。終了の根拠がない関数は、交換を調べる式の呼び出しにも使えない。
+
+`keys = ∅` なら `step` に渡せるキーが一つもない。型と作用が合えば、どの入力で終了するかも、どの更新が交換できるかも確認する対象がない。`foldSet` は `start` を返す。
 
 任意の二つの処理順を考える。一方の先頭に来るべきキーを、もう一方の中で隣と交換しながら先頭まで移す。残りも同じようにそろえられる。どの交換でも直前の状態 s は S に属する。この契約により交換した二つを処理した直後の状態は同じで、後ろの処理にも差が出ない。
 
@@ -122,12 +126,12 @@ c(s) ≔ s + 1
 
 ```wheel
 fn compatibleAt[S, D](
-    apply: fn(S, D): S,
-    join: fn(D, D): D,
+    apply: fn(S, D): S ↓,
+    join: fn(D, D): D ↓,
     s: S,
     x: D,
     y: D
-): Bool ≔
+): Bool ↓ ≔
     apply(apply(s, x), y) = apply(s, join(x, y))
 ```
 
@@ -147,7 +151,7 @@ fn compatibleAt[S, D](
 ```wheel
 record Merge[T] {
     unit: T
-    join: fn(T, T): T
+    join: fn(T, T): T ↓
 }
 
 type Monoid[T] ≔ { m ∈ Merge[T] |
@@ -183,13 +187,13 @@ let movement: Monoid[Advance] ≔ Merge[Advance] {
 ```wheel
 fn total[K, T](
     keys: Set[K],
-    value: fn(keys): T,
+    value: fn(keys): T ↓,
     m: CommutativeMonoid[T]
 ): T ≔
     foldSet(keys, m.unit, (s, k) ↦ m.join(s, value(k)))
 ```
 
-`total` の定義を検査するには、任意の途中の値 s と、二つのキーに対応する値 x、y について `foldSet` の事前条件を示せばよい。ここで + は説明のために m.join を略記したもの。
+`value` と `m.join` の `↓` から、渡す更新関数の `↓` が導ける。次に、任意の途中の値 s と、二つのキーに対応する値 x、y について `foldSet` の事前条件を示す。ここで + は説明のために m.join を略記したもの。
 
 ```text
 (s + x) + y
@@ -222,7 +226,8 @@ let remaining: Health ≔ h − dealt
 | 列を左から畳み込む。結合則を確認できない | そのまま左から実行する。括り方を変える最適化を見送る |
 | `outcomes` に複数の答えがある | 集合としては正しい結果。唯一の答えを要求する `only` の条件は満たさない |
 | `foldSet` の呼び出しで交換できない状態が見つかる | この関数の事前条件違反。反例を示す。今回の答えが複数あると主張するには、さらに実際の順序の反例が要る |
-| `foldSet` の事前条件が未確認 | 有限で実行可能な検査があれば [草案 02](02-functions.md) に従って残す。証明も検査方法もなければ、足りない条件を示して受理しない |
+| `step` の `↓` が未確認 | 型の要求を満たす根拠が足りない。試しに実行して終了を待つ検査には置き換えない |
+| `foldSet` の交換条件が未確認 | 有限で実行可能な検査があれば [草案 02](02-functions.md) に従って残す。証明も検査方法もなければ、足りない条件を示して受理しない |
 | 集計の答えは決まっているが、別のまとめ方との一致が未確認 | 根拠のある計算方法を維持する。防御前の威力を足す変換などは行わない |
 
 `∀s ∈ S` は契約の範囲を示す記法。自然数全体を実行時に走査する指示にはできない。有限の表なら全入力を調べられる。無限の型について小さな入力だけを試しても一般の証明にはならない。`commuteAt` を一度呼んで真だったことや、関数が値を渡すときにだけ検査する `post` から、全入力での正常終了を結論することもできない。

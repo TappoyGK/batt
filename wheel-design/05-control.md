@@ -42,7 +42,13 @@ fn term(c: Tokens): Read[Expr] ≔ chain(c, atom, {Star})
 ```wheel
 type Step[S, R] ≔ Next(S) | Done(R)
 
-fn drive[S, R](s: S, step: fn(S): Step[S, R]): R ≔
+fn drive[S, R](
+    s: S,
+    step: fn(S): Step[S, R]
+        failed ⇔ false
+): R
+    failed ⇔ false
+≔
     match step(s) {
         Next(t) ↦ drive(t, step)
         Done(r) ↦ r
@@ -54,8 +60,15 @@ fn drive[S, R](s: S, step: fn(S): Step[S, R]): R ≔
 これは純粋な場合の定義。草案 03 の作用変数 E を使えば、作用付きの型は次のようになる。
 
 ```wheel
-fn drive[S, R, E](s: S, step: fn(S): Step[S, R] !E): R !E
+fn drive[S, R, E](
+    s: S,
+    step: fn(S): Step[S, R] !E
+        failed ⇔ false
+): R !E
+    failed ⇔ false
 ```
+
+[第3章](03-higher-order.md)の `failed ⇔ false` で途中の失敗の伝播を除く。`step` が毎回 `Next(s)` を返すだけなら、一段は必ず正常に戻っても反復は終わらない。`drive` 自身には `↓` を付けられない。
 
 この型で `step` に渡すのは状態 S だけ。`!E` には個体の生成などを指定できる。[第16章](16-effects.md)の外部操作に必要な実体は S に格納できず、`step` に捕捉させることもできない。
 
@@ -163,7 +176,14 @@ type Read[A] ≔ Parsed(A, Tokens) | Failed(Diagnostic)
 `Tokens` は最後に EOF を一つ含む列の未読部分。`peek(c)` は現在のトークン、`advance(c)` は EOF 以外を一つ消費した残りを表す。失敗には診断位置を保持する。失敗した式の代わりにダミーの構文木を作る必要はない。
 
 ```wheel
-fn chain(c: Tokens, item: fn(Tokens): Read[Expr], ops: Set[Kind]): Read[Expr] ≔
+fn chain(
+    c: Tokens,
+    item: fn(Tokens): Read[Expr]
+        failed ⇔ false,
+    ops: Set[Kind]
+): Read[Expr]
+    failed ⇔ false
+≔
     match item(c) {
         Failed(d) ↦ Failed(d)
         Parsed(first, rest) ↦
@@ -220,7 +240,7 @@ fn atom(c: Tokens): Read[Expr] ≔
 
 **採用案**　上の四つのループ制御を独立の構文に加えない。繰り返しの意味は通常の関数として説明できる。よく使う読み方は `span` や `chain` のような名前を付けて再利用する。
 
-- **終了性**　有限の入力を進める処理は、残りの長さが毎回減ることで停止を説明できる。一般の再帰やイベント待ちには同じ条件を課さない。任意の `drive` が終了する保証はない。述語や契約の検査に使う場合、停止をどう保証するかは別の課題になる。
+- **終了性**　有限の入力を進める処理は、残りの長さが毎回減ることで停止を説明できる。一般の再帰やイベント待ちには同じ条件を課さない。任意の `drive` が終了する保証はない。[第9章の `least`](09-fixed-points.md) のように、特定の反復に `↓` を付けるなら、各段の正常終了と反復全体の停止を示す。
 - **実行資源**　`drive` の反復回数に比例して呼び出しスタックを増やさずに実行できる形を標準実装に求めたい。これは結果の列や構文木の記憶量まで一定になるという意味を含まない。深い括弧の処理には、呼び出し階層の保持、明示的な作業用の列、深さの診断などの検討が引き続き必要になる。
 - **失敗の伝播**　`chain` と `atom` の `Failed(d) ↦ Failed(d)` は、失敗をそのまま呼び出し側へ渡す。どの失敗を手元で処理し、どれを伝播するか、読み手がその場で判別できる記法を次に検討する。残りの入力を引き渡す規則と、失敗時に巻き戻してよいかは区別する。
 
