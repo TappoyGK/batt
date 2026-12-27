@@ -4,5 +4,18 @@ fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Re
     !{a!debit, a!credit, j!recordWithFee}
     post failed ⇔ result ≠ ledger.Ok
     post result = ledger.Ok ⇒
+        {t.source, t.target} ⊆ (dom(before.a.balance) ∖ before.a.closed)
+    post result = ledger.Ok ⇒ (match t.amount {
+        ledger.Yen(n) ↦
+            before.a.balance[t.source] ≥ n ∧
+            after.a = before.a with {
+                balance[p ∈ {t.source, t.target}] ≔
+                    before.a.balance[p] + (if p = t.target then n else 0)
+                        − (if p = t.source then n + 1 else 0)
+            }
+    })
+    post result = ledger.Ok ⇒
+        after.j = before.j with { history ≔ before.j.history ++ [ledger.Accepted(t)] }
+    post result = ledger.Ok ⇒
         ∑(p ∈ dom(after.a.balance)) after.a.balance[p] + 1 =
         ∑(p ∈ dom(before.a.balance)) before.a.balance[p]

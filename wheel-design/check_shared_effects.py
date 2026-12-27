@@ -3,11 +3,11 @@ from dataclasses import dataclass, replace
 from itertools import product
 import re
 
-from check_effect_contracts import Accounts, ROOT, check_total, operation, recording_fee
+from check_effect_contracts import Accounts, ROOT, check_success, check_total, operation, recording_fee
 from check_effects import Rejected, Tx, check_limit, effect_declarations, parse, reject, require_call
 from check_modules import module_sources
 from check_transactions import (
-    CREDIT, DEBIT, FAILED_IFF_ERR, LEDGER, Store, check_context, fail, normal, signature_of,
+    BANK_GROUPS, CREDIT, DEBIT, FAILED_IFF_ERR, LEDGER, Store, check_context, fail, normal, signature_of,
 )
 
 
@@ -52,8 +52,8 @@ def declarations():
     assert delegated == {(0, "debit"), (1, "recordWithFee")}
     assert direct == {(0, "debit"), (0, "credit")}
     assert impl.allowed == direct | delegated
-    check_context(impl.allowed, impl.effects, KINDS, ("bank", "bank"), True)
-    reject("no joint commit", check_context, delegated, impl.effects, KINDS, ("bank", "log"), True)
+    check_context(impl.allowed, impl.effects, KINDS, ("bank", "bank"), True, BANK_GROUPS)
+    reject("no joint commit", check_context, delegated, impl.effects, KINDS, ("bank", "log"), True, BANK_GROUPS)
     reject("cannot participate", check_context, delegated, impl.effects,
            {**KINDS, "ledger.Journal": "final"}, ("bank", "bank"), True)
     # 両方を別々の取引に許可しても、一つの操作で共同利用する許可にはならない。
@@ -77,7 +77,7 @@ def declarations():
     assert both.substitute((1, 0, 2)) == delegated | {(2, "debit")}
     print("recordWithFee: receiver, forwarded account, missing permission and tx groups OK")
 
-    check_total(LEDGER, header, body)
+    check_success(LEDGER, header, body)
     free, (free_body,) = module_sources(ROOT, "payment")
     check_total(LEDGER, free, free_body)
     reject("unbalanced: 0n-1", check_total, LEDGER, header.replace(" + 1 =", " ="), body)

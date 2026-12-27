@@ -1,8 +1,8 @@
 """第18章。同じ tx の中で呼び出しをまとめ直しても、更新と出口が変わらないことを照合する。"""
-from itertools import product
+from itertools import combinations, product
 from string import ascii_uppercase
 
-from check_effects import Rejected
+from check_effects import Rejected, Tx, reject
 from check_transactions import FAILED_IFF_ERR, Store, Violation, fail, normal, check_context
 
 
@@ -91,11 +91,12 @@ def check_effects():
     bounds = [frozenset(atom for atom, present in zip(atoms, bits) if present)
               for bits in product((False, True), repeat=len(atoms))]
     for shared in (True, False):
-        providers = ("bank", "bank" if shared else "other", "seq", "device")
+        instances = ("bank", "bank", "seq", "device")
+        groups = (frozenset({("Accounts", "bank"), ("Journal", "bank")}),) if shared else ()
         admissible = {}
         for bound in bounds:
             try:
-                check_context(bound, types, kinds, providers, True)
+                check_context(bound, types, kinds, instances, True, groups)
                 admissible[bound] = True
             except Rejected:
                 admissible[bound] = False
@@ -118,6 +119,24 @@ def check_effects():
         print(f"joint={shared}: {valid}/{len(bounds)**3} permitted, both groupings agree")
 
 
+def overlapping_groups():
+    types = ("Accounts", "Journal", "Journal")
+    kinds = {"Accounts": "tx", "Journal": "tx"}
+    instances = ("bank", "bank", "audit")
+    participants = frozenset(zip(types, instances))
+    pairs = tuple(map(frozenset, combinations(participants, 2)))
+    operations = frozenset({(0, "debit"), (1, "record"), (2, "record")})
+    separate = {Tx(frozenset(ops)) for ops in combinations(operations, 2)}
+    # 三つのどの二者で取引できても、三者をまとめてよいとは限らない。
+    check_context(separate, types, kinds, instances, False, pairs)
+    reject("no joint commit", check_context, {Tx(operations)}, types, kinds, instances, False, pairs)
+    check_context({Tx(operations)}, types, kinds, instances, False, (participants,))
+    check_context(separate, types, kinds, instances, False, (participants,))
+    # 二つの Journal が同じ実体なら二者の保証で足りる。
+    check_context({Tx(operations)}, types, kinds, ("bank", "bank", "bank"), False, pairs)
+    print("joint: pairwise guarantees do not cover a triple, aliases counted once")
+
+
 if __name__ == "__main__":
     replies = normal("Ok"), fail("Ok"), normal("Err"), fail("Err")
     check_regrouping("pattern", replies, lambda e: e.values == ("Ok",))
@@ -127,3 +146,4 @@ if __name__ == "__main__":
     check_regrouping("fallback", fallback, lambda e: not e.values)
     check_guarantees()
     check_effects()
+    overlapping_groups()

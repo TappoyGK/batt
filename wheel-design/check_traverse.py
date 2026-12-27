@@ -9,7 +9,7 @@ from check_notation import BLOCK
 from check_review import document
 from check_shared_effects import KINDS, OPS
 from check_transactions import (
-    FAILED_IFF_ERR, NORMAL, ROOT, State, Store, check_context, fail, normal, signature_of, transfer,
+    BANK_GROUPS, FAILED_IFF_ERR, NORMAL, ROOT, State, Store, check_context, fail, normal, signature_of, transfer,
 )
 
 
@@ -110,9 +110,9 @@ def bank():
     group, = required
     split = frozenset(Tx(frozenset({item})) for item in group.operations)
     reject("effect exceeds limit", check, attempt, args, replace(caller, allowed=split))
-    check_context(required, caller.effects, KINDS, ("bank", "bank"), False)
+    check_context(required, caller.effects, KINDS, ("bank", "bank"), False, BANK_GROUPS)
     reject("nested tx", check_context, required, caller.effects, KINDS, ("bank", "bank"), True)
-    reject("no joint commit", check_context, required, caller.effects, KINDS, ("log", "bank"), False)
+    reject("no joint commit", check_context, required, caller.effects, KINDS, ("log", "bank"), False, BANK_GROUPS)
     print("attempt: positional substitution under tx, grouping, context and provider OK")
 
 

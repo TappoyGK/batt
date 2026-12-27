@@ -10,13 +10,16 @@ record Request {
 type Reason ≔ Insufficient | Closed | Unavailable
 type Reply ≔ Ok | Err(Reason)
 type Entry ≔ Recorded
+type Event ≔ Accepted(Request) | Rejected(Request, Reason)
 
 // 残高と閉鎖口座の集合は、この Accounts を通して変更する。
 tx effect Accounts {
     balance: Account ⇀ ℕ
     closed: Set[Account]
 }
-tx effect Journal
+tx effect Journal {
+    history: Seq[Event]
+}
 final effect Numbers
 
 fn Accounts!debit(p: Account, n: ℕ): Reply
@@ -38,10 +41,12 @@ fn Accounts!credit(p: Account, n: ℕ): Reply
 
 fn Journal!record(t: Request): Reply
     post ¬failed
+    post result = Ok ⇒ after = before with { history ≔ before.history ++ [Accepted(t)] }
     post result = Ok ∨ result = Err(Unavailable)
 
 fn Journal!reject(t: Request, reason: Reason): Entry
     post ¬failed
+    post after = before with { history ≔ before.history ++ [Rejected(t, reason)] }
 
 fn Numbers!issue(): Ticket
 
@@ -52,4 +57,5 @@ fn Journal!recordWithFee(a: Accounts; t: Request): Reply
     post failed ⇔ result ≠ Ok
     post before.a.balance[t.source] = 0 ⇒ result = Err(Insufficient)
     post before.a.balance[t.source] ≥ 1 ⇒ (result = Ok ∨ result = Err(Unavailable))
+    post result = Ok ⇒ after = before with { history ≔ before.history ++ [Accepted(t)] }
     post result = Ok ⇒ after.a = before.a with { balance[t.source] ≔ before.a.balance[t.source] − 1 }

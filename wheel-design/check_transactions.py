@@ -3,7 +3,7 @@ from dataclasses import dataclass, replace
 from itertools import product
 import re
 
-from check_effect_contracts import Accounts, ROOT, check_total, derive
+from check_effect_contracts import Accounts, ROOT, check_success, derive, operation
 from check_effects import Rejected, Tx, check_limit, effect_declarations, parse, reject, require_call
 from check_modules import InvalidModule, module_sources, platform_name, read_declarations, read_entry
 
@@ -15,8 +15,12 @@ FAILED_IFF_ERR = "failed ⇔ result ≠ ledger.Ok"
 NORMAL = "¬failed"
 
 
-def check_context(allowed, types, kinds, providers, inside):
-    # 各位置には、共同で確定できる接続先の組をあらかじめ指定する。
+# 提供者が明示した一組。この組の任意の部分集合でも確定と取り消しを保証する。
+BANK_GROUPS = (frozenset({("ledger.Accounts", "bank"), ("ledger.Journal", "bank")}),)
+
+
+def check_context(allowed, types, kinds, instances, inside, groups=()):
+    # 実体は型とその型の中で一意な識別子で区別する。接続先の名前から組を補わない。
     if any(kinds.get(typ) not in ("tx", "final") for typ in types):
         raise Rejected("invalid effect classification")
     participants = set()
@@ -24,7 +28,7 @@ def check_context(allowed, types, kinds, providers, inside):
         if isinstance(item, Tx):
             if inside:
                 raise Rejected("nested tx")
-            check_context(item.operations, types, kinds, providers, True)
+            check_context(item.operations, types, kinds, instances, True, groups)
             continue
         i, _ = item
         if i is None:  # fresh は外部操作に含めない。
@@ -32,10 +36,10 @@ def check_context(allowed, types, kinds, providers, inside):
         if kinds[types[i]] == "tx":
             if not inside:
                 raise Rejected("tx required")
-            participants.add(providers[i])
+            participants.add((types[i], instances[i]))
         elif inside:
             raise Rejected("cannot participate")
-    if len(participants) > 1:
+    if len(participants) > 1 and not any(participants <= group for group in groups):
         raise Rejected("no joint commit")
 
 
@@ -50,26 +54,30 @@ def declarations():
     kinds, operations = effect_declarations(ledger, "ledger")
     assert kinds == {"ledger.Accounts": "tx", "ledger.Journal": "tx", "ledger.Numbers": "final"}
     reject("multiple results", derive, ledger, "Journal!record")
-    assert "fn Journal!reject(t: Request, reason: Reason): Entry\n    post ¬failed" in ledger
+    assert operation(ledger, "Journal!reject") == (
+        "Journal!reject(t: Request, reason: Reason): Entry post ¬failed "
+        "post after = before with { history ≔ before.history ++ [Rejected(t, reason)] }")
 
     def signature(source):
         return signature_of(source, operations)
 
     header, (body,) = module_sources(ROOT, "payment")
-    check_total(ledger, header, body)
+    check_success(ledger, header, body)
     platform, main = read_entry(ROOT / "main.entry.wh", "bank")
     assert platform_name(header) == platform_name(body) == "bank"
     assert "use ledger" in platform.splitlines() and "use payment" in main.splitlines()
     transfer, _, _ = signature(header)
     submit, _, _ = signature(platform)
-    joint = ("bank", "bank")
+    instances = ("bank", "bank")
     for decl, source, implementation, guarantee in (
         (transfer, header, body, FAILED_IFF_ERR), (submit, platform, main, NORMAL)
     ):
         impl, names, resolve = signature(implementation)
         assert impl == decl and impl.result == "ledger.Reply"
         clauses = re.findall(r"^    post (.*)$", source, re.M)
-        assert clauses == ([guarantee, "result = ledger.Ok ⇒"] if decl == transfer else [guarantee])
+        assert clauses[0] == guarantee
+        if decl == submit:
+            assert clauses == [NORMAL]
         assert "post " not in implementation
         code = implementation.split("\n{\n", 1)[1]
         if decl == transfer:
@@ -84,17 +92,20 @@ def declarations():
             op, = re.fullmatch(r"(\w+!reject)\(t, e\)", second).groups()
             required = {Tx(require_call(impl, names, transfer, args.split(", "))),
                         Tx(frozenset({resolve(op)}))}
-            assert code.index(first) < code.index("ledger.Err(e) ↦") < code.index(second)
+            assert " ".join(code.split()) == (
+                f"let reply: ledger.Reply ≔ tx {{ {first} }} match reply {{ "
+                "ledger.Ok ↦ ret ledger.Ok ledger.Err(e) ↦ "
+                f"let _: ledger.Entry ≔ tx {{ {second} }} ret ledger.Err(e) }} }}")
         check_limit(required, decl.allowed)
         assert required == decl.allowed
         inside = decl == transfer
-        check_context(decl.allowed, decl.effects, kinds, joint, inside)
-        reject("no joint commit", check_context, decl.allowed, decl.effects, kinds, ("a", "b"), inside)
+        check_context(decl.allowed, decl.effects, kinds, instances, inside, BANK_GROUPS)
+        reject("no joint commit", check_context, decl.allowed, decl.effects, kinds, instances, inside)
 
-    reject("tx required", check_context, transfer.allowed, transfer.effects, kinds, joint, False)
-    reject("nested tx", check_context, submit.allowed, submit.effects, kinds, joint, True)
+    reject("tx required", check_context, transfer.allowed, transfer.effects, kinds, instances, False)
+    reject("nested tx", check_context, submit.allowed, submit.effects, kinds, instances, True)
     reject("cannot participate", check_context, transfer.allowed, transfer.effects,
-           {**kinds, "ledger.Journal": "final"}, joint, True)
+           {**kinds, "ledger.Journal": "final"}, instances, True)
     reject("expected tx effect or final effect", effect_declarations,
            ledger.replace("tx effect Journal", "effect Journal"), "ledger")
     reject("effect exceeds limit", check_limit, transfer.allowed, submit.allowed)
@@ -113,11 +124,12 @@ def declarations():
     issuance = resolve("n!issue")
     required = grouped | {issuance}
     assert required == wrapper.allowed
-    check_context(required, wrapper.effects, kinds, joint + ("seq",), False)
-    reject("nested tx", check_context, grouped, wrapper.effects, kinds, joint, True)
+    ordered = ("bank", "bank", "seq")
+    check_context(required, wrapper.effects, kinds, ordered, False, BANK_GROUPS)
+    reject("nested tx", check_context, grouped, wrapper.effects, kinds, ordered, True)
     direct = require_call(wrapper, names, transfer, ("src", "log"))
     reject("cannot participate", check_context, {Tx(direct | {issuance})}, wrapper.effects,
-           kinds, joint + ("seq",), False)
+           kinds, ordered, False, BANK_GROUPS)
     print("headers: 2 pairs, tx groups, forwarding, provider and context checks OK")
 
 
@@ -354,6 +366,18 @@ def shared_exits():
         assert db.tx(outer) == child
         assert db.visible == db.work == (initial if child.failed else after)
         assert db.publications == ([] if child.failed else [after])
+    # 振込が Ok で戻った後でも、同じ取引の fail は残高と履歴を一緒に取り消す。
+    before = State(10, 2, ("prior",))
+    db = Store(before)
+
+    def cancel():
+        assert db.call(lambda: transfer(db, 3, False, False), FAILED_IFF_ERR) == normal("Ok")
+        assert db.work == State(7, 5, ("prior", "accepted"))
+        assert db.visible == before and not db.publications
+        return fail("Closed")
+
+    assert db.tx(cancel) == fail("Closed")
+    assert db.visible == db.work == before and not db.publications
     db = Store(initial)
     reject("tx required", transfer, db, 3, False, False)
     reject("nested tx", db.tx, lambda: db.tx(lambda: normal("Ok")))
@@ -365,7 +389,7 @@ def shared_exits():
 
     assert db.call(outside) == fail("Closed")
     assert db.visible == State(7, 5, ("accepted",)) and db.publications == [db.visible]
-    print("shared tx: 4 exits, nesting and failure after commit OK")
+    print("shared tx: 4 exits, nesting and failures before and after commit OK")
 
 
 def violations():

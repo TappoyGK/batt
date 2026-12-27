@@ -601,10 +601,11 @@ fn Journal!recordWithFee(a: Accounts; t: Request): Reply
     post failed ⇔ result ≠ Ok
     post before.a.balance[t.source] = 0 ⇒ result = Err(Insufficient)
     post before.a.balance[t.source] ≥ 1 ⇒ (result = Ok ∨ result = Err(Unavailable))
+    post result = Ok ⇒ after = before with { history ≔ before.history ++ [Accepted(t)] }
     post result = Ok ⇒ after.a = before.a with { balance[t.source] ≔ before.a.balance[t.source] − 1 }
 ```
 
-呼び出しは `j!recordWithFee(a; t)`。記録を行うのは `j`、引き落とす口座を管理するのは引数の `a` である。`before.a` と `after.a` はその口座の状態を指す。履歴側にもう一つ残高を定義しない。
+呼び出しは `j!recordWithFee(a; t)`。記録を行うのは `j`、引き落とす口座を管理するのは引数の `a` である。この操作の `before` と `after` は履歴の状態、`before.a` と `after.a` は口座の状態を指す。成功したら、同じ取引の中で `Accepted(t)` が一件増え、指定した口座から 1 円が引かれる。履歴側にもう一つ残高を定義しない。
 
 | 呼び出し | 必要な許可 | 正常終了時に分かること |
 | --- | --- | --- |
