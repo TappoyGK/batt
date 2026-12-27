@@ -15,6 +15,33 @@ class Rejected(Exception):
     pass
 
 
+def effect_declarations(source, module):
+    """例の .effect.wh の型と操作を読む。呼び出しの有無にかかわらず宣言を検査する。"""
+    kinds = {}
+    ops = {}
+    for line in source.splitlines():
+        code = line.partition("//")[0].strip()
+        if not re.match(r"(?:\w+\s+)*effect\b", code):
+            continue
+        match = re.fullmatch(r"(tx|final)\s+effect\s+(\w+)(?:\s*\{)?", code)
+        if not match:
+            raise Rejected("expected tx effect or final effect")
+        kind, name = match.groups()
+        typ = f"{module}.{name}"
+        if typ in kinds:
+            raise Rejected("duplicate effect " + typ)
+        kinds[typ] = kind
+        ops[typ] = set()
+    for name, op in re.findall(r"^fn (\w+)!(\w+)\(", source, re.M):
+        typ = f"{module}.{name}"
+        if typ not in kinds:
+            raise Rejected("unknown effect " + typ)
+        if op in ops[typ]:
+            raise Rejected("duplicate operation " + typ + "!" + op)
+        ops[typ].add(op)
+    return kinds, ops
+
+
 @dataclass(frozen=True)
 class Tx:
     """一つの tx で使える操作の上限。別の tx とは区別する。"""
@@ -161,12 +188,9 @@ def check_examples():
     assert "use fs" in platform.splitlines()
     assert platform_name(module) == platform_name(implementation) == "viewer"
     assert platform_name(players) is platform_name(player_body) is None
-    types = re.findall(r"^effect (\w+)$", effect, re.M)
-    operations = {"fs." + typ: set() for typ in types}
-    for typ, op in re.findall(r"^fn (\w+)!(\w+)\(", effect, re.M):
-        ops = operations["fs." + typ]
-        assert op not in ops
-        ops.add(op)
+    kinds, operations = effect_declarations(effect, "fs")
+    assert kinds == {"fs.Fs": "final"}
+    assert operations == {"fs.Fs": {"read_file", "write_file"}}
 
     def declared(src, prefix="fn "):
         line, = [s for s in src.splitlines() if s.startswith(prefix)]

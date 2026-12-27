@@ -4,18 +4,14 @@ from itertools import product
 import re
 
 from check_effect_contracts import Accounts, ROOT, check_total, operation, recording_fee
-from check_effects import Rejected, Tx, check_limit, parse, reject, require_call
+from check_effects import Rejected, Tx, check_limit, effect_declarations, parse, reject, require_call
 from check_modules import module_sources
 from check_transactions import (
     CREDIT, DEBIT, FAILED_IFF_ERR, LEDGER, Store, check_context, fail, normal, signature_of,
 )
 
 
-KINDS = {"ledger." + typ: kind for kind, typ in
-         re.findall(r"^(tx|final) effect (\w+)", LEDGER, re.M)}
-OPS = {typ: set() for typ in KINDS}
-for effect, op in re.findall(r"^fn (\w+)!(\w+)\(", LEDGER, re.M):
-    OPS["ledger." + effect].add(op)
+KINDS, OPS = effect_declarations(LEDGER, "ledger")
 
 
 def read_charge(ledger):

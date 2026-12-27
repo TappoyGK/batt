@@ -4,10 +4,10 @@ from itertools import product
 from pathlib import Path
 import re
 
-from check_effects import Tx, check_limit, parse
+from check_effects import Tx, check_limit, effect_declarations, parse
 from check_modules import read_entry
 from check_transactions import (
-    FAILED_IFF_ERR, NORMAL, State, Store, Violation, fail, normal, submit, transfer,
+    FAILED_IFF_ERR, NORMAL, State, Store, Violation, check_context, fail, normal, submit, transfer,
 )
 
 
@@ -18,7 +18,8 @@ def check_declarations():
     platform, main = read_entry(ROOT / "main.entry.wh", "matchday")
     effect = (ROOT / "game.effect.wh").read_text(encoding="utf-8")
     assert "use game" in platform.splitlines()
-    assert "tx effect Progress" in effect.splitlines()
+    kinds, ops = effect_declarations(effect, "game")
+    assert kinds == {"game.Progress": "tx"}
     assert "fn Progress!save(score: Score): Score or none" in effect.splitlines()
     assert "    failed ⇔ ¬defined" in effect.splitlines()
     assert "    failed ⇔ ¬defined" in platform.splitlines()
@@ -29,7 +30,7 @@ def check_declarations():
                  if s.startswith(("entry fn ", "impl fn "))]
         signature, optional, limit = line.partition(" or none ")
         assert optional and limit.startswith("!{")
-        return parse(signature + " " + limit, {"game.Progress": {"save"}}, set())
+        return parse(signature + " " + limit, ops, set())
 
     entry, _, _ = declaration(platform)
     implementation, _, resolve = declaration(main)
@@ -39,6 +40,7 @@ def check_declarations():
     required = {Tx(frozenset({resolve(op)}))}
     check_limit(required, entry.allowed)
     assert required == entry.allowed
+    check_context(required, entry.effects, kinds, ("game",), False)
     print("turn: platform and entry agree on signature, optional result and save operation")
 
 

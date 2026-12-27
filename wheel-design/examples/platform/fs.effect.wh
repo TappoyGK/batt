@@ -1,4 +1,4 @@
-effect Fs
+final effect Fs
 
 type Path ≔ File(Text)
 type ReadResult ≔ Data(Text) | NotFound | ReadError(Text)

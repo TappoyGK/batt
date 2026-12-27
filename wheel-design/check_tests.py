@@ -5,16 +5,18 @@ import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from check_effects import Rejected, check_limit, parse, require_call
+from check_effects import Rejected, check_limit, effect_declarations, parse, require_call
 from check_fixed_points import closure
 from check_functions import Player
 from check_modules import check_imports, load_module, platform_name
 from check_operators import Damage, Health, hurt
 from check_overloads import select
+from check_transactions import check_context
 
 EXAMPLES = Path(__file__).parent / "examples"
 GAME = EXAMPLES / "overload"
 APP = EXAMPLES / "platform"
+KINDS, OPS = effect_declarations((APP / "fs.effect.wh").read_text(encoding="utf-8"), "fs")
 CASES = re.compile(
     r'^(test|smoke|trap) "([^"\n]+)"(?: (\([^)]*\)))?( !\{[^}]+\})?'
     r'(?:, (pre|post|defined ⇔|failed ⇔) (\w+))? \{\n(.*?)^\}$', re.M | re.S)
@@ -73,7 +75,7 @@ def check_case(case, internal, text, read):
         clause, fn = case.target
         if not re.search(rf"^fn {fn}\([^\n]+\n    {clause} ", text, re.M):
             raise Rejected("unknown trap target")
-    ops = {"fs.Fs": {"read_file", "write_file"}} if platform_name(text) == "viewer" else {}
+    ops = OPS if platform_name(text) == "viewer" else {}
     entities = {"p.Player"} if "use players as p" in text.splitlines() else set()
     sig, names, _ = parse("fn run" + case.arguments + ": Unit" + case.limit, ops, entities)
     required = set()
@@ -86,6 +88,7 @@ def check_case(case, internal, text, read):
             raise Rejected("unknown module")
         required.update(require_call(sig, names, read, (disk,)))
     check_limit(required, sig.allowed)
+    check_context(sig.allowed, sig.effects, KINDS, ("disk",), False)
 
 
 class Violation(Exception):
@@ -176,7 +179,7 @@ def check_all():
     health = load_module(GAME, "health")
     header = (APP / "source.spec.wh").read_text()
     signature, = [line for line in header.splitlines() if line.startswith("fn load(")]
-    read, _, _ = parse(signature, {"fs.Fs": {"read_file", "write_file"}}, set())
+    read, _, _ = parse(signature, OPS, set())
     tests = []
     for root in (GAME, APP):
         for path in discover(root):

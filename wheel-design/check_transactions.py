@@ -4,7 +4,7 @@ from itertools import product
 import re
 
 from check_effect_contracts import Accounts, ROOT, check_total, derive
-from check_effects import Rejected, Tx, check_limit, parse, reject, require_call
+from check_effects import Rejected, Tx, check_limit, effect_declarations, parse, reject, require_call
 from check_modules import InvalidModule, module_sources, platform_name, read_declarations, read_entry
 
 
@@ -17,6 +17,8 @@ NORMAL = "¬failed"
 
 def check_context(allowed, types, kinds, providers, inside):
     # 各位置には、共同で確定できる接続先の組をあらかじめ指定する。
+    if any(kinds.get(typ) not in ("tx", "final") for typ in types):
+        raise Rejected("invalid effect classification")
     participants = set()
     for item in allowed:
         if isinstance(item, Tx):
@@ -45,11 +47,7 @@ def signature_of(source, operations):
 
 def declarations():
     ledger = LEDGER
-    kinds = {"ledger." + name: kind for kind, name in
-             re.findall(r"^(tx|final) effect (\w+)(?: \{)?$", ledger, re.M)}
-    operations = {key: set() for key in kinds}
-    for name, op in re.findall(r"^fn (\w+)!(\w+)\(", ledger, re.M):
-        operations["ledger." + name].add(op)
+    kinds, operations = effect_declarations(ledger, "ledger")
     assert kinds == {"ledger.Accounts": "tx", "ledger.Journal": "tx", "ledger.Numbers": "final"}
     reject("multiple results", derive, ledger, "Journal!record")
     assert "fn Journal!reject(t: Request, reason: Reason): Entry\n    post ¬failed" in ledger
@@ -96,7 +94,9 @@ def declarations():
     reject("tx required", check_context, transfer.allowed, transfer.effects, kinds, joint, False)
     reject("nested tx", check_context, submit.allowed, submit.effects, kinds, joint, True)
     reject("cannot participate", check_context, transfer.allowed, transfer.effects,
-           {**kinds, "ledger.Journal": "unspecified"}, joint, True)
+           {**kinds, "ledger.Journal": "final"}, joint, True)
+    reject("expected tx effect or final effect", effect_declarations,
+           ledger.replace("tx effect Journal", "effect Journal"), "ledger")
     reject("effect exceeds limit", check_limit, transfer.allowed, submit.allowed)
     reject("effect exceeds limit", check_limit, submit.allowed, transfer.allowed)
     split = {Tx(frozenset({op})) for op in transfer.allowed}

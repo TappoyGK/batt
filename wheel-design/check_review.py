@@ -3,8 +3,9 @@ from itertools import permutations, product
 from pathlib import Path
 import re
 
-from check_effects import ROOT, Rejected, check_limit, parse, reject, require_call
+from check_effects import ROOT, Tx, check_limit, effect_declarations, parse, reject, require_call
 from check_modules import examples, read_spec
+from check_propagation import Contract, plan
 from check_transactions import NORMAL, Store, Violation, check_context, fail, normal
 
 
@@ -87,25 +88,63 @@ def aggregation():
     print("unordered sum in tx: 5 of 12 pure implementations expose iteration order")
 
 
+def classifications():
+    declared = {}
+    missing = "expected tx effect or final effect"
+    for path in sorted(ROOT.parent.rglob("*.effect.wh")):
+        module = path.name.removesuffix(".effect.wh")
+        source = path.read_text(encoding="utf-8")
+        kinds, _ = effect_declarations(source, module)
+        for typ, kind in kinds.items():
+            name = typ.split(".")[1]
+            without = source.replace(f"{kind} effect {name}", f"effect {name}")
+            reject(missing, effect_declarations, without, module)
+            declared[typ] = kind
+    assert declared == {"fs.Fs": "final", "game.Progress": "tx", "ledger.Accounts": "tx",
+                        "ledger.Journal": "tx", "ledger.Numbers": "final"}
+    for prefix in ("", "tx tx ", "tx final ", "final tx ", "final final ", "other "):
+        reject(missing, effect_declarations, prefix + "effect Unused", "mock")
+    reject("duplicate effect mock.Disk", effect_declarations,
+           "tx effect Disk\nfinal effect Disk", "mock")
+    # 分類のないデータを既定の final として扱わない。操作がなくても同じ。
+    for kinds in ({}, {"fs.Fs": "unspecified"}):
+        reject("invalid effect classification", check_context, set(), ("fs.Fs",), kinds, ("disk",), False)
+    print("declarations: 5 types in 3 files, omissions, conflicts and unknown classifications rejected")
+
+
+def read_all_exits(read):
+    # 同じ ReadError を ret と fail で渡す。それぞれの後にもう一件読む。
+    result = f"Seq[{read.result}]"
+    assert f"): {result} !{{src!read_file}}\n    failed ⇔ false\n    trace result = [ read!" in document("16-effects")
+    error = ("ReadError", "offline")
+    responses = (error, "NotFound")
+    target = Contract(result, frozenset({normal(responses)}))
+    for first in (normal(error), fail(error)):
+        db = Store(0)
+        replies = (first, normal("NotFound"))
+
+        def read_all():
+            return normal(tuple(db.call(lambda: end).values[0] for end in replies))
+
+        # final の場合、通常の let でどちらの応答も受け取れる。
+        target.check(db.call(read_all, NORMAL))
+        # tx に変えたときは束縛前に伝播先を検査する。詰め替えても fail は残る。
+        source = Contract(read.result, frozenset(replies))
+        if first.failed:
+            reject("missing conversion", plan, source, target)
+            reject("caller forbids this failure", plan, source, target, {(error,): ((error,),)})
+        else:
+            plan(source, target)
+            target.check(db.tx(read_all))
+    print("readAll: final collects both replies, tx needs a non-failing callback")
+
+
 def effects():
-    # 同じ Fs 操作を、分類と位置だけを変えて第18章の検査に通す。
     fs = (ROOT / "fs.effect.wh").read_text(encoding="utf-8")
-    operations = {"fs.Fs": set(re.findall(r"^fn Fs!(\w+)\(", fs, re.M))}
+    assert fs in document("16-effects")
+    kinds, operations = effect_declarations(fs, "fs")
     signature, = [s for s in read_spec(ROOT, "source").splitlines() if s.startswith("fn load(")]
     load = parse(signature, operations, set())[0]
-    matrix = {}
-    for kind in ("effect", "final", "tx"):
-        legal = []
-        for inside in (False, True):
-            try:
-                check_context(load.allowed, load.effects, {"fs.Fs": kind}, ("disk",), inside)
-            except Rejected as error:
-                assert str(error) == ("cannot participate" if inside else "tx required")
-                legal.append(False)
-            else:
-                legal.append(True)
-        matrix[kind] = legal
-    assert matrix == {"effect": [True, False], "final": [True, False], "tx": [False, True]}
 
     # readAll の関数引数と source.load を照合する。実体は上限から補わない。
     callback, = re.findall(r"^    read: fn(\(f: .+)$", document("16-effects"), re.M)
@@ -118,7 +157,32 @@ def effects():
     required = require_call(read, names, load, ("f",))
     check_limit(required, read.allowed)
     reject("effect exceeds limit", check_limit, {(0, "write_file")}, read.allowed)
-    print("effects: 6 contexts, callback signature, missing instance and excess permission OK")
+    # 読み書き、load の公開上限、関数引数への置換後の許可を同じ規則で検査する。
+    assert kinds == {"fs.Fs": "final"}
+    bounds = [{(0, op)} for op in sorted(operations["fs.Fs"])] + [load.allowed, required]
+    cases = 0
+    for kind in ("tx", "final"):
+        revised = fs.replace("final effect Fs", f"{kind} effect Fs")
+        classification, ops = effect_declarations(revised, "fs")
+        assert ops == operations and classification == {"fs.Fs": kind}
+        context = (load.effects, classification, ("disk",))
+        for direct in bounds:
+            grouped = {Tx(frozenset(direct))}
+            if kind == "tx":
+                reject("tx required", check_context, direct, *context, False)
+                check_context(direct, *context, True)
+                check_context(grouped, *context, False)
+            else:
+                check_context(direct, *context, False)
+                reject("cannot participate", check_context, direct, *context, True)
+                reject("cannot participate", check_context, grouped, *context, False)
+            reject("nested tx", check_context, grouped, *context, True)
+            cases += 4
+        # 読み終えたデータを使うだけなら、その場所に新しい読み取りの許可は要らない。
+        check_context(set(), load.effects, classification, ("disk",), True)
+    assert cases == 32
+    read_all_exits(read)
+    print(f"effects: {cases} contexts, callback signature, missing instance and excess permission OK")
 
 
 if __name__ == "__main__":
@@ -126,4 +190,5 @@ if __name__ == "__main__":
         raise SystemExit("Run without -O so that assertions are checked.")
     searches()
     aggregation()
+    classifications()
     effects()

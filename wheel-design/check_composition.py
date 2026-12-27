@@ -86,7 +86,7 @@ def check_guarantees():
 def check_effects():
     # 第16章の実引数への置換を済ませた同じ環境で上限を合成する。
     types = ("Accounts", "Journal", "Numbers", "Device")
-    kinds = dict(zip(types, ("tx", "tx", "final", "unspecified")))
+    kinds = dict(zip(types, ("tx", "tx", "final", "final")))
     atoms = ((0, "debit"), (0, "credit"), (1, "record"), (2, "issue"), (3, "read"))
     bounds = [frozenset(atom for atom, present in zip(atoms, bits) if present)
               for bits in product((False, True), repeat=len(atoms))]
