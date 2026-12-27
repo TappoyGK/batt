@@ -1,0 +1,6 @@
+Int x = 1
+Int x = 2
+Bool flag = true
+Int main = x + missing
+Int other = x + flag
+Int ok = n + 1

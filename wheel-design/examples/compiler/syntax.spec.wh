@@ -1,0 +1,46 @@
+record Site {
+    row: ℕ
+    column: ℕ
+}
+
+record Use {
+    site: Site
+    name: Text
+}
+
+type Kind ≔ IntKind | BoolKind
+type Op ≔ Add | Sub | Mul
+type Expr ≔ Number(Text) | Truth(Bool) | Ref(Use) | Binary(Op, Expr, Expr)
+
+record Decl {
+    site: Site
+    name: Text
+    kind: Kind
+    body: Expr
+}
+
+type Error ≔ Character(Char) | Expected(Text)
+type Line ≔ Blank | Invalid(Site, Error) | Valid(Decl)
+
+// 一行に Int 名前 = 整数式、または Bool 名前 = true か false。空白は半角スペースとタブ。
+// 名前は英字か下線で始まり、以後は数字も許す。整数リテラルは十進の数字列。
+// 整数式は名前、整数、括弧と左結合の二項演算。* は + と - より強く結合する。
+// 行と列は 1 起点。行の字句エラーを優先し、構文エラーなら期待した字句を返す。
+fn read(row: ℕ, src: Text): Line
+    pre row > 0
+    failed ⇔ false
+    post match result {
+        Blank ↦ ∀i ∈ indices(src). src[i] ∈ {Code(9), Code(32)}
+        Invalid(p, _) ↦ p.row = row ∧ 1 ≤ p.column ∧ p.column ≤ len(src) + 1
+        Valid(d) ↦ d.site.row = row ∧ 1 ≤ d.site.column ∧ d.site.column ≤ len(src)
+            ∧ (∀u ∈ uses(d.body). u.site.row = row ∧ d.site.column < u.site.column
+                ∧ u.site.column ≤ len(src))
+    }
+
+fn uses(e: Expr): Set[Use]
+    failed ⇔ false
+    post result = (match e {
+        Ref(u) ↦ {u}
+        Binary(_, a, b) ↦ uses(a) ∪ uses(b)
+        _ ↦ ∅
+    })

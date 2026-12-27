@@ -134,6 +134,9 @@ def read_declarations(source, *, header, ranges=None):
         def resolve(expr):
             def qualify(match):
                 alias = match.group(1)
+                # dom(r.decls) の r は仮引数。フィールド名は改名の対象に含めない。
+                if alias in positions:
+                    return positions[alias] + "." + match.group(2)
                 if alias not in imports:
                     raise InvalidModule("unknown module " + alias)
                 return imports[alias] + "." + match.group(2)

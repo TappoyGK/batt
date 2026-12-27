@@ -1,0 +1,91 @@
+use syntax
+
+fn declarations(line: syntax.Line): Set[syntax.Decl]
+    failed ⇔ false
+{
+    match line {
+        syntax.Valid(d) ↦ {d}
+        _ ↦ ∅
+    }
+}
+
+fn errors(line: syntax.Line): Set[Problem]
+    failed ⇔ false
+{
+    match line {
+        syntax.Invalid(p, e) ↦ {Source(p, e)}
+        _ ↦ ∅
+    }
+}
+
+impl fn check(rows: Seq[Text]): Report {
+    let lines: indices(rows) → syntax.Line ≔
+        { i ↦ syntax.read(i + 1, rows[i]) | i ∈ indices(rows) }
+    let ds: Set[syntax.Decl] ≔ ⋃(i ∈ indices(rows)) declarations(lines[i])
+    let decls: syntax.Site ⇀ syntax.Decl ≔ { d.site ↦ d | d ∈ ds }
+    let names: Set[Text] ≔ { d.name | d ∈ ds }
+    let sites: names → Set[syntax.Site] ≔
+        { x ↦ { d.site | d ∈ ds ∧ d.name = x } | x ∈ names }
+    let uses: Set[syntax.Use] ≔ ⋃(d ∈ ds) syntax.uses(d.body)
+    let unique: Text ⇀ syntax.Site ≔
+        { d.name ↦ d.site | d ∈ ds ∧ count(sites[d.name]) = 1 }
+    let inputs: Set[Text] ≔ {"x", "n"} ∖ names
+    let resolved: Set[uses] ≔ { u ∈ uses | u.name ∈ (dom(unique) ∪ inputs) }
+    let bound: resolved → Target ≔
+        { u ↦ (if u.name ∈ inputs then Input(u.name) else Local(unique[u.name])) | u ∈ resolved }
+    let wrong: Set[resolved] ≔
+        { u ∈ resolved | u.name ∈ dom(unique) ∧ decls[unique[u.name]].kind ≠ syntax.IntKind }
+    let source: Set[Problem] ≔ ⋃(i ∈ indices(rows)) errors(lines[i])
+    let duplicates: Set[Problem] ≔
+        { Duplicate(x, sites[x], { u ∈ uses | u.name = x }) | x ∈ names ∧ count(sites[x]) > 1 }
+    let missing: Set[Problem] ≔ { Undefined(u) | u ∈ uses ∧ u.name ∉ (names ∪ inputs) }
+    let mismatch: Set[Problem] ≔ { WrongType(u, unique[u.name]) | u ∈ wrong }
+    let entry: Set[Problem] ≔
+        if "main" ∉ names then {MissingEntry}
+        else if "main" ∈ dom(unique) ∧ decls[unique["main"]].kind ≠ syntax.IntKind
+            then {EntryType(unique["main"])}
+        else ∅
+    Report {
+        decls ≔ decls
+        bound ≔ bound
+        typed ≔ resolved ∖ wrong
+        problems ≔ source ∪ duplicates ∪ missing ∪ mismatch ∪ entry
+    }
+}
+
+fn grow(edges: syntax.Site ⇀ Set[syntax.Site], known: Set[dom(edges)]): Set[dom(edges)]
+    pre ∀p ∈ dom(edges). edges[p] ⊆ dom(edges)
+    failed ⇔ false
+{
+    let next: Set[dom(edges)] ≔ known ∪ ⋃(p ∈ known) edges[p]
+    if next = known then known else grow(edges, next)
+}
+
+impl fn reachable(r: Report): Set[dom(r.decls)] {
+    let edges: dom(r.decls) → Set[dom(r.decls)] ≔
+        { p ↦ { q ∈ dom(r.decls) |
+            ∃u ∈ syntax.uses(r.decls[p].body). r.bound[u] = Local(q) } | p ∈ dom(r.decls) }
+    grow(edges, r.sites["main"])
+}
+
+impl fn emit(e: syntax.Expr, bound: syntax.Use ⇀ Target): Seq[Instruction] {
+    match e {
+        syntax.Number(s) ↦ [Push(s)]
+        syntax.Truth(b) ↦ [Push(if b then "1" else "0")]
+        syntax.Ref(u) ↦ match bound[u] {
+            Input(x) ↦ [Read(x)]
+            Local(p) ↦ [Call(p)]
+        }
+        syntax.Binary(op, a, b) ↦ emit(a, bound) ++ emit(b, bound) ++ [Apply(op)]
+    }
+}
+
+impl fn compile(rows: Seq[Text]): Build {
+    let r: Report ≔ check(rows)
+    if r.problems ≠ ∅ then Rejected(r)
+    else
+        let live: Set[dom(r.decls)] ≔ reachable(r)
+        let code: live → Seq[Instruction] ≔
+            { p ↦ emit(r.decls[p].body, r.bound) ++ [Ret] | p ∈ live }
+        Compiled(r, Image { live ≔ live, code ≔ code })
+}

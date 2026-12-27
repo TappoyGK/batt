@@ -1,0 +1,134 @@
+type Tag ≔ Name | Digits | Symbol | End
+
+record Token {
+    tag: Tag
+    text: Text
+    site: Site
+}
+
+type Scan ≔ Tokens(Seq[Token], Token) | Illegal(Site, Char)
+type Parse ≔ Parsed(Expr, ℕ) | ExpectedAt(Site, Text)
+
+fn digit(c: Char): Bool
+    failed ⇔ false
+{
+    let Code(n) ≔ c
+    48 ≤ n ∧ n ≤ 57
+}
+
+fn letter(c: Char): Bool
+    failed ⇔ false
+{
+    let Code(n) ≔ c
+    (65 ≤ n ∧ n ≤ 90) ∨ (97 ≤ n ∧ n ≤ 122) ∨ n = 95
+}
+
+fn word(src: Text, i: ℕ, tag: Tag): Text
+    failed ⇔ false
+{
+    if i ∉ indices(src) then []
+    else if digit(src[i]) ∨ (tag = Name ∧ letter(src[i]))
+        then [src[i]] ++ word(src, i + 1, tag)
+    else []
+}
+
+fn scan(row: ℕ, src: Text, i: ℕ, out: Seq[Token]): Scan
+    failed ⇔ false
+{
+    let p: Site ≔ Site { row ≔ row, column ≔ i + 1 }
+    if i ∉ indices(src) then Tokens(out, Token { tag ≔ End, text ≔ "", site ≔ p })
+    else if src[i] ∈ {Code(9), Code(32)} then scan(row, src, i + 1, out)
+    else
+        let c: Char ≔ src[i]
+        let tag: Tag ≔ if letter(c) then Name else if digit(c) then Digits else Symbol
+        let s: Text ≔ if tag = Symbol then [c] else word(src, i, tag)
+        if tag = Symbol ∧ s ∉ {"=", "(", ")", "+", "-", "*"} then Illegal(p, c)
+        else scan(row, src, i + len(s), out ++ [Token { tag ≔ tag, text ≔ s, site ≔ p }])
+}
+
+record Input {
+    tokens: Seq[Token]
+    end: Token
+}
+
+fn peek(t: Input, i: ℕ): Token
+    failed ⇔ false
+{
+    if i ∈ indices(t.tokens) then t.tokens[i] else t.end
+}
+
+fn atom(t: Input, i: ℕ): Parse
+    failed ⇔ false
+{
+    let x: Token ≔ peek(t, i)
+    if x.tag = Name then Parsed(Ref(Use { name ≔ x.text, site ≔ x.site }), i + 1)
+    else if x.tag = Digits then Parsed(Number(x.text), i + 1)
+    else if x.text ≠ "(" then ExpectedAt(x.site, "operand")
+    else
+        let Parsed(e, j) ≔ expr(t, i + 1, 1)?
+        let close: Token ≔ peek(t, j)
+        if close.text = ")" then Parsed(e, j + 1) else ExpectedAt(close.site, ")")
+}
+
+fn chain(t: Input, left: Expr, i: ℕ, minimum: ℕ): Parse
+    failed ⇔ false
+{
+    let s: Text ≔ peek(t, i).text
+    let level: ℕ ≔ if s = "*" then 2 else if s ∈ {"+", "-"} then 1 else 0
+    if level = 0 ∨ level < minimum then Parsed(left, i)
+    else
+        let op: Op ≔ if s = "*" then Mul else if s = "+" then Add else Sub
+        let Parsed(right, j) ≔ expr(t, i + 1, level + 1)?
+        chain(t, Binary(op, left, right), j, minimum)
+}
+
+fn expr(t: Input, i: ℕ, minimum: ℕ): Parse
+    failed ⇔ false
+{
+    let Parsed(left, j) ≔ atom(t, i)?
+    chain(t, left, j, minimum)
+}
+
+fn body(t: Input, kind: Kind): Parse
+    failed ⇔ false
+{
+    if kind = IntKind then expr(t, 3, 1)
+    else
+        let x: Token ≔ peek(t, 3)
+        if x.text ∈ {"true", "false"} then Parsed(Truth(x.text = "true"), 4)
+        else ExpectedAt(x.site, "boolean")
+}
+
+fn declaration(t: Input): Line
+    failed ⇔ false
+{
+    let first: Token ≔ peek(t, 0)
+    let name: Token ≔ peek(t, 1)
+    if first.tag = End then Blank
+    else if first.text ∉ {"Int", "Bool"} then Invalid(first.site, Expected("type"))
+    else if name.tag ≠ Name then Invalid(name.site, Expected("name"))
+    else if peek(t, 2).text ≠ "=" then Invalid(peek(t, 2).site, Expected("="))
+    else
+        let kind: Kind ≔ if first.text = "Int" then IntKind else BoolKind
+        match body(t, kind) {
+            ExpectedAt(p, s) ↦ Invalid(p, Expected(s))
+            Parsed(e, i) ↦
+                if peek(t, i).tag ≠ End then Invalid(peek(t, i).site, Expected("EOF"))
+                else Valid(Decl { site ≔ name.site, name ≔ name.text, kind ≔ kind, body ≔ e })
+        }
+}
+
+impl fn read(row: ℕ, src: Text): Line {
+    match scan(row, src, 0, []) {
+        Illegal(p, c) ↦ Invalid(p, Character(c))
+        Tokens(ts, end) ↦ declaration(Input { tokens ≔ ts, end ≔ end })
+    }
+}
+
+impl fn uses(e: Expr): Set[Use] {
+    match e {
+        Ref(u) ↦ {u}
+        Binary(_, a, b) ↦ uses(a) ∪ uses(b)
+        _ ↦ ∅
+    }
+}

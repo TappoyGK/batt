@@ -1,0 +1,101 @@
+use syntax
+
+type Target ≔ Input(Text) | Local(syntax.Site)
+type Problem ≔
+    Source(syntax.Site, syntax.Error)
+  | Duplicate(Text, Set[syntax.Site], Set[syntax.Use])
+  | Undefined(syntax.Use)
+  | WrongType(syntax.Use, syntax.Site)
+  | MissingEntry
+  | EntryType(syntax.Site)
+
+record Report {
+    decls: syntax.Site ⇀ syntax.Decl
+    names ≔ { decls[p].name | p ∈ dom(decls) }
+    sites ≔ { x ↦ { p ∈ dom(decls) | decls[p].name = x } | x ∈ names }
+    uses ≔ ⋃(p ∈ dom(decls)) syntax.uses(decls[p].body)
+    bound: uses ⇀ Target
+    typed: Set[dom(bound)]
+    problems: Set[Problem]
+}
+
+// 各行を syntax.read で読み、Valid だけを decls に、Invalid を Source にする。
+// 同名の宣言が二つ以上あれば、参照がなくてもその名前につき一件を報告する。
+fn check(rows: Seq[Text]): Report
+    failed ⇔ false
+    post ∀i ∈ indices(rows). match syntax.read(i + 1, rows[i]) {
+        syntax.Blank ↦ true
+        syntax.Invalid(p, e) ↦ Source(p, e) ∈ result.problems
+        syntax.Valid(d) ↦ d.site ∈ dom(result.decls) ∧ result.decls[d.site] = d
+    }
+    post ∀p ∈ dom(result.decls). result.decls[p].site = p ∧
+        (∃i ∈ indices(rows). syntax.read(i + 1, rows[i]) = syntax.Valid(result.decls[p]))
+    post "main" ∉ result.names ⇔ MissingEntry ∈ result.problems
+    post "main" ∈ result.names ∧ count(result.sites["main"]) = 1 ⇒
+        (∀p ∈ result.sites["main"]. (result.decls[p].kind ≠ syntax.IntKind ⇔ EntryType(p) ∈ result.problems))
+    post ∀x ∈ result.names. count(result.sites[x]) > 1 ⇒
+        Duplicate(x, result.sites[x], { u ∈ result.uses | u.name = x }) ∈ result.problems
+    post ∀u ∈ result.uses. u.name ∈ result.names ⇒
+        ((u ∈ dom(result.bound)) ⇔ count(result.sites[u.name]) = 1)
+    post ∀u ∈ result.uses. u.name ∉ result.names ⇒
+        (if u.name ∈ {"x", "n"} then u ∈ dom(result.bound) ∧ result.bound[u] = Input(u.name)
+         else u ∉ dom(result.bound) ∧ Undefined(u) ∈ result.problems)
+    post ∀u ∈ dom(result.bound). match result.bound[u] {
+        Input(x) ↦ x ∉ result.names ∧ x = u.name ∧ u ∈ result.typed
+        Local(p) ↦ p ∈ dom(result.decls) ∧ result.decls[p].name = u.name
+            ∧ ((u ∈ result.typed) ⇔ result.decls[p].kind = syntax.IntKind)
+            ∧ ((u ∉ result.typed) ⇔ WrongType(u, p) ∈ result.problems)
+    }
+    post ∀problem ∈ result.problems. match problem {
+        Source(p, e) ↦ ∃i ∈ indices(rows). syntax.read(i + 1, rows[i]) = syntax.Invalid(p, e)
+        Duplicate(x, ps, us) ↦ x ∈ result.names ∧ ps = result.sites[x] ∧ count(ps) > 1
+            ∧ us = { u ∈ result.uses | u.name = x }
+        Undefined(u) ↦ u ∈ result.uses ∧ u.name ∉ result.names ∧ u ∉ dom(result.bound)
+        WrongType(u, p) ↦ u ∈ dom(result.bound) ∧ result.bound[u] = Local(p) ∧ u ∉ result.typed
+        MissingEntry ↦ "main" ∉ result.names
+        EntryType(p) ↦ "main" ∈ result.names ∧ result.sites["main"] = {p}
+            ∧ result.decls[p].kind ≠ syntax.IntKind
+    }
+    post result.problems = ∅ ⇒ result.typed = result.uses ∧ "main" ∈ result.names
+        ∧ count(result.sites["main"]) = 1
+
+type Instruction ≔ Push(Text) | Read(Text) | Call(syntax.Site) | Apply(syntax.Op) | Ret
+
+record Image {
+    live: Set[syntax.Site]
+    code: live → Seq[Instruction]
+}
+
+type Build ≔ Rejected(Report) | Compiled(Report, Image)
+
+fn reachable(r: Report): Set[dom(r.decls)]
+    pre r.problems = ∅ ∧ r.uses = dom(r.bound) ∧ "main" ∈ r.names
+    failed ⇔ false
+    post r.sites["main"] ⊆ result
+    post ∀p ∈ result. ∀u ∈ syntax.uses(r.decls[p].body).
+        ∀q ∈ dom(r.decls). r.bound[u] = Local(q) ⇒ q ∈ result
+    post ∀s ⊆ dom(r.decls). r.sites["main"] ⊆ s ∧
+        (∀p ∈ s. ∀u ∈ syntax.uses(r.decls[p].body).
+            ∀q ∈ dom(r.decls). r.bound[u] = Local(q) ⇒ q ∈ s) ⇒ result ⊆ s
+
+// 命令は左の式、右の式、演算の順。同じ参照の出現ごとに一命令を置く。
+fn emit(e: syntax.Expr, bound: syntax.Use ⇀ Target): Seq[Instruction]
+    pre syntax.uses(e) ⊆ dom(bound)
+    failed ⇔ false
+    post result = (match e {
+        syntax.Number(s) ↦ [Push(s)]
+        syntax.Truth(b) ↦ [Push(if b then "1" else "0")]
+        syntax.Ref(u) ↦ match bound[u] {
+            Input(x) ↦ [Read(x)]
+            Local(p) ↦ [Call(p)]
+        }
+        syntax.Binary(op, a, b) ↦ emit(a, bound) ++ emit(b, bound) ++ [Apply(op)]
+    })
+
+fn compile(rows: Seq[Text]): Build
+    failed ⇔ false
+    post match result {
+        Rejected(r) ↦ r = check(rows) ∧ r.problems ≠ ∅
+        Compiled(r, out) ↦ r = check(rows) ∧ r.problems = ∅ ∧ out.live = reachable(r)
+            ∧ (∀p ∈ out.live. out.code[p] = emit(r.decls[p].body, r.bound) ++ [Ret])
+    }

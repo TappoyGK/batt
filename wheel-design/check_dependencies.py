@@ -89,12 +89,10 @@ def check_alive():
     print("impact:", cases, "inputs, target-based candidates OK")
 
 
-# 草案 07 の参照実装と同じ固定の外側。整数は例のソース位置を表す。
-OUTER_PROBES = {k: Ok(site) for k, site in OUTER.items()}
-
-
+# 外側の宣言は初期状態で固定する。第7章の例では整数でソース位置を表す。
 @dataclass(frozen=True)
 class State:
+    outer: dict
     decls: dict
     uses: dict
     groups: dict
@@ -116,7 +114,13 @@ class State:
         return Report(bound, blocked, typed, wrong, problems)
 
 
-EMPTY = State({}, {}, {}, {}, OUTER_PROBES, {}, {}, {})
+def initial_state(outer=OUTER):
+    # 版列の間は同じ外側の宣言を使い、内側の宣言が消えたときに再び参照する。
+    probes = {k: Ok(site) for k, site in outer.items()}
+    return State(probes, {}, {}, {}, {}, probes, {}, {}, {})
+
+
+EMPTY = initial_state()
 
 
 def update_groups(old, decls):
@@ -150,7 +154,7 @@ def advance(old, decls, uses):
 
     # 内側にある名前だけが probe の定義域。外側は固定。
     probes = refresh(old.probes, touched, groups, probe)
-    resolved = select(old.resolved, probes, OUTER_PROBES, touched, set())
+    resolved = select(old.resolved, probes, old.outer, touched, set())
     changed_names = changes(old.resolved, resolved)
     visits = changes(old.uses, uses) | {u for u, x in uses.items() if x in changed_names}
 
@@ -167,13 +171,13 @@ def advance(old, decls, uses):
 
     def read_type(u):
         d = bound[u]
-        return "Int" if d in OUTER.values() else decls[d][1]
+        return "Int" if Ok(d) in old.outer.values() else decls[d][1]
 
     actual = refresh(old.actual, reads, bound, read_type)
     checks = changes(old.actual, actual)
     accepted = refresh(old.accepted, checks, actual, lambda u: actual[u] == "Int")
     assert actual.keys() == accepted.keys() == bound.keys()
-    state = State(decls, uses, groups, probes, resolved, names, actual, accepted)
+    state = State(old.outer, decls, uses, groups, probes, resolved, names, actual, accepted)
     return state, (visits & uses.keys(), reads & bound.keys(), checks & actual.keys())
 
 
@@ -229,7 +233,7 @@ def check_history():
     assert initial == state
     # 選んだ宣言しか記録しない場合の反例。外側の宣言は一度も変更していない。
     inserted = {"x": Ok(2)}
-    stale = select(initial.resolved, inserted, OUTER_PROBES, set(), set())
+    stale = select(initial.resolved, inserted, initial.outer, set(), set())
     assert stale["x"] == Ok(0) and reference({2: ("x", "Int")}, uses).bound == {10: 2}
     print("history:", len(steps), "edits, rechecks and original state OK")
 

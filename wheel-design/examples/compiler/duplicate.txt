@@ -1,0 +1,5 @@
+Int main = a + x * 2
+Int a = b
+Int b = a
+Int x = n + 1
+Bool x = true

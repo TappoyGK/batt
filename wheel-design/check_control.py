@@ -45,7 +45,7 @@ SPACE = " \t"
 SYMBOLS = "+-*()"
 
 
-def lex(src):
+def lex(src, *, symbols=SYMBOLS):
     # 追加だけを行うローカルの出力バッファで、草案の列の連結を実現する。
     tokens = []
 
@@ -62,7 +62,7 @@ def lex(src):
         elif ch in DIGITS:
             word, j = span(src, i, lambda c: c in DIGITS)
             kind = "Num"
-        elif ch in SYMBOLS:
+        elif ch in symbols:
             kind, word, j = ch, ch, i + 1
         else:
             return Done(Error(i, "character"))

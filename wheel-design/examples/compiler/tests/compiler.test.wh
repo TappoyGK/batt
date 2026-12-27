@@ -1,0 +1,22 @@
+use compiler as c
+use syntax as s
+
+test "同じ名前の重複を外部入力で補わない" {
+    let r: c.Report ≔ c.check(["Int main = x", "Int x = 1", "Bool x = true"])
+    let u: s.Use ≔ s.Use { site ≔ s.Site { row ≔ 1, column ≔ 12 }, name ≔ "x" }
+    assert u ∉ dom(r.bound)
+    assert r.problems = {c.Duplicate("x", {
+        s.Site { row ≔ 2, column ≔ 5 }, s.Site { row ≔ 3, column ≔ 6 }
+    }, {u})}
+}
+
+test "呼び出し二回を残し、入口のない循環を除く" {
+    let main: s.Site ≔ s.Site { row ≔ 1, column ≔ 5 }
+    let x: s.Site ≔ s.Site { row ≔ 4, column ≔ 5 }
+    let build: c.Build ≔ c.compile(["Int main = x + x", "Int a = b", "Int b = a", "Int x = 1"])
+    assert match build {
+        c.Rejected(_) ↦ false
+        c.Compiled(_, out) ↦ out.live = {main, x} ∧
+            out.code[main] = [c.Call(x), c.Call(x), c.Apply(s.Add), c.Ret]
+    }
+}

@@ -1,0 +1,6 @@
+use compiler
+
+// 版ごとに全行を受け取る。診断はソース順に表示し、成功した版の命令だけを渡す。
+entry fn build(rows: Seq[Text]): compiler.Build
+    failed ⇔ false
+    post result = compiler.compile(rows)

@@ -1,0 +1,3 @@
+Int main = a + x * 2
+Int a = b
+Int b = a

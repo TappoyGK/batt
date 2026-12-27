@@ -23,8 +23,8 @@ def fields(pattern):
 
 
 def annotations(pattern):
-    # 第6章と第18章の例で使っているケースの形だけを扱う。
-    if re.fullmatch(r"ledger\.(?:Ok|Yen\(\w+\))|Ok\(\w+\)|Parsed\(\w+, \w+\)", pattern):
+    # 第1章の文字と、第6章・第18章の例で使っているケースの形だけを扱う。
+    if re.fullmatch(r"ledger\.(?:Ok|Yen\(\w+\))|(?:Code|Ok)\(\w+\)|Parsed\(\w+, \w+\)", pattern):
         return "case", ()
     pair = pattern.startswith("(") and pattern.endswith(")")
     slots = list(fields(pattern[1:-1])) if pair else [pattern]
@@ -48,6 +48,7 @@ def declarations():
                 except NeedAnnotation as exc:
                     raise AssertionError((path, line, source)) from exc
                 counts[kind] += 1
+    assert annotations("Code(n)") == ("case", ())
     for missing in ("x", "_", "(i, total: ℕ)", "(i: ℕ, total)", "(_: Text, rest)"):
         try:
             annotations(missing)

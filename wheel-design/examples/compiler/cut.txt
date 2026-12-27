@@ -1,0 +1,4 @@
+Int main = x * 2
+Int a = b
+Int b = a
+Int x = n + 1

@@ -1,0 +1,6 @@
+on batch
+use compiler
+
+impl fn build(rows: Seq[Text]): compiler.Build {
+    compiler.compile(rows)
+}

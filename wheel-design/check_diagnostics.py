@@ -10,7 +10,7 @@ from check_errors import Ok, Err, get
 @dataclass(frozen=True)
 class Problem:
     rule: str
-    position: int
+    position: int | tuple[int, int]
     name: str
     related: tuple = ()
 
@@ -111,7 +111,7 @@ def check(decls, uses, decl_order, use_order, fused):
     return Report(bound, blocked, set(passed), wrong, problems)
 
 
-def reference(decls, uses):
+def reference(decls, uses, *, outer=OUTER):
     # 宣言を毎回ソース順に探す。先に引いた名前表や split は使わない。
     def sites_for(x):
         return [p for p in sorted(decls) if decls[p][0] == x]
@@ -125,11 +125,11 @@ def reference(decls, uses):
         sites = sites_for(name)
         if len(sites) > 1:
             blocked[pos] = Problem("duplicate", sites[1], name, (sites[0], *sites[2:]))
-        elif not sites and name not in OUTER:
+        elif not sites and name not in outer:
             blocked[pos] = Problem("undefined", pos, name)
             problems.add(blocked[pos])
         else:
-            site = sites[0] if sites else OUTER[name]
+            site = sites[0] if sites else outer[name]
             bound[pos] = site
             if sites and decls[site][1] == "Bool":
                 wrong[pos] = Problem("wrong type", pos, name, (site,))
