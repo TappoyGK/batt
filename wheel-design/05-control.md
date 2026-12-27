@@ -133,6 +133,41 @@ proof driveStops[S, R](
 
 この補題を使えば、[第9章の `least`](09-fixed-points.md) のように状態の集合が増えていく反復でも、未発見の要素の数を使って停止を示せる。停止を要求しない反復や、外部からの入力を待つ反復にこの補題の前提を課さない。
 
+### 反復が渡す値をヘッダーから示す
+
+`driveStops` だけでは、常に `Done(0)` を返す一段と、契約違反で止まる一段を区別できない。さらに `Done(0)` と `Done(1)` のどちらが要求に合うかも利用者によって違う。
+
+**提案**　純粋な `drive` について、結果 r に求める条件を `accept(r)` として受け取る補題を併せて公開する。
+
+```wheel
+proof driveValue[S, R](
+    s: S,
+    inv: fn(S): Bool
+        failed ⇔ false,
+    rank: fn(S): ℕ
+        failed ⇔ false,
+    accept: fn(R): Bool
+        failed ⇔ false,
+    step: fn(S): Step[S, R]
+        failed ⇔ false
+)
+    pre inv(s)
+    pre ∀x ∈ S. inv(x) ⇒ (match step(x) {
+        Next(y) ↦ inv(y) ∧ rank(y) < rank(x)
+        Done(r) ↦ accept(r)
+    })
+    post accept(drive(s, step))
+```
+
+`match step(x)` を[証明の前提](13-proofs.md)で使うには、`inv(x)` が成立する各 x で一段が正常に値を渡す根拠が要る。`step(x)↓` と、一段が値を渡した場合に限る事後条件を合わせても、契約違反で止まる可能性が残る。ここが `driveStops` との違いである。
+
+提供側は `drive` の定義から次の二つを確認する。
+
+- `Done(r)` なら `drive` はその r を渡す。前提から `accept(r)` が成立する。
+- `Next(y)` なら、同じ `step` で `drive(y, step)` に進む。`inv(y)` が成立し、自然数の残りの量が減るので、より小さい場合について示した結論を使える。`accept` も同じなので、そのまま元の呼び出しの結論になる。
+
+この二つで、途中で契約違反を起こさず、最終的に条件を満たす値を渡すと分かる。`inv`、`rank`、`accept` は証明にだけ使う。[第9章](09-fixed-points.md)ではこの補題を使い、`drive` の本体を参照せずに不動点と最小性を示す。
+
 ## 3　字句解析での読み飛ばしと停止
 
 batt の `modules/batt_lang/lexer.bt` には、空白を読み飛ばす処理、識別子を構成する文字を読む処理、十進数を読む処理がある。その部分を小さくして試す。
@@ -288,5 +323,7 @@ fn atom(c: Tokens): Read[Expr] ≔
 | 長い演算子列 | `a` に `-1` を 20,000 回続けた入力で左結合の木を検査する |
 
 この Python モデルでは `drive` をループで実行し、構文木も長い左の枝を順にたどって確認する。検証範囲は例示した小さな文法の意味に限る。wheel や batt の処理系、任意の深さの括弧、一般の再帰の停止性、性能は検証対象外。
+
+[`driveStops` の照合](check_growth.py)と [`driveValue` の照合](check_minimality.py)では、契約違反で停止する一段と、値を伴って完了する一段を区別した。入力範囲と結果は[第9章の第7節](09-fixed-points.md)にまとめた。
 
 続きの [草案 06　不在、失敗と契約違反](06-errors.md) では、batt の `or none` と比較し、`chain` の停止と失敗の伝播を簡潔に表す方法を検討する。
