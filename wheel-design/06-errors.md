@@ -41,7 +41,7 @@ dom(first) = { xs ∈ Seq[T] | len(xs) > 0 }
 impl fn first[T](xs: Seq[T]): T or none {
     if empty(xs) then none
     else
-        let a ≔ xs[0]
+        let a: T ≔ xs[0]
         a
 }
 ```
@@ -140,7 +140,15 @@ fn get[K, V](m: K ⇀ V, k: K): V or none
     post result = m[k]
 ```
 
-キーがある枝で `m[k]` をそのまま返せば、`first` と同じ根拠で `post` が成立する。キーがない枝では `m[k]` を読まない。キー K は所属判定のために等値判定を要する。値 V には比較できない `Actor[S]` も使える。
+対応する実装では、所属を調べた枝の中でだけ読み取る。
+
+```wheel
+impl fn get[K, V](m: K ⇀ V, k: K): V or none {
+    if k ∈ dom(m) then m[k] else none
+}
+```
+
+キーがある枝で `m[k]` をそのまま返せば、`first` と同じ根拠で `post` が成立する。[第13章の規則案](13-proofs.md)では、どちらの実装にも証明の追記を要求しない。キーがない枝では `m[k]` を読まない。キー K は所属判定のために等値判定を要する。値 V には比較できない `Actor[S]` も使える。
 
 例えば取引中に自然数を引く `get(m, k) or 0` を考える。k が欠けていれば、`ret none` を受けて 0 を使う。`failed ⇔ false` を外すと、同じ入力で `fail none` を返す実装も残りの契約を満たす。その場合、伝播先がすべて不在を許せば 0 を使う前に取引が取り消される。値を要求する伝播先では[第18章](18-transactions.md)の詰め替えが必要になる。`post ¬failed` を足しても値のない経路は検査されない。そこで `first` と `get` は値の有無にかかわらず `fail` しないと明記した。この保証から停止性は導けない。
 
