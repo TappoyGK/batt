@@ -46,8 +46,12 @@ fn remaining(
 fn outcomes[K, S](
     keys: Set[K],
     start: S,
-    step: fn(S, keys): S ↓
-): Set[S] ↓ ≔
+    step: fn(S, keys): S
+        failed ⇔ false
+): Set[S]
+    pre ∀s ∈ S. ∀k ∈ keys. step(s, k)↓
+    failed ⇔ false
+≔
     if empty(keys) then {start}
     else ⋃(k ∈ keys)
         outcomes(keys ∖ {k}, step(start, k), step)
@@ -71,12 +75,14 @@ fn outcomes[K, S](
 
 ```wheel
 fn commuteAt[S, K](
-    step: fn(S, K): S ↓,
+    step: fn(S, K): S
+        failed ⇔ false,
     s: S,
     a: K,
     b: K
-): Bool ↓ ≔
-    step(step(s, a), b) = step(step(s, b), a)
+): Bool
+    failed ⇔ false
+≔ step(step(s, a), b) = step(step(s, b), a)
 ```
 
 この関数が答えるのは、与えられた s、a、b についての問い。どの範囲に成立を要求するかは、使う側で指定する。
@@ -85,13 +91,18 @@ fn commuteAt[S, K](
 fn foldSet[K, S](
     keys: Set[K],
     start: S,
-    step: fn(S, keys): S ↓
-): S ↓
+    step: fn(S, keys): S
+        failed ⇔ false
+): S
+    pre ∀s ∈ S. ∀k ∈ keys. step(s, k)↓
     pre ∀s ∈ S. ∀a, b ∈ keys. commuteAt(step, s, a, b)
+    failed ⇔ false
 ≔ only(outcomes(keys, start, step))
 ```
 
-[第3章の関数型](03-higher-order.md)で二つの要求を分けた。`step` の `↓` は任意の s と今回の各キーで正常に S の値を返す保証。`pre` はその値についての交換条件である。順序で答えが変わる全域関数は前者を満たしても後者を満たさない。終了の根拠がない関数は、交換を調べる式の呼び出しにも使えない。
+[第3章の関数型](03-higher-order.md)から、`step` が `fail` せず、値を渡すときは S を渡すことが分かる。最初の `pre` は今回の各入力で停止することを要求する。二つ目の `pre` は更新の交換条件である。
+
+`step(s, k)↓` だけでは契約違反による停止も残る。`commuteAt` の等式を[証明](13-proofs.md)に使うには、各更新で契約違反が起こらず正常に値を得られることも示す。有限の交換条件を実行時に検査する場合、途中の違反はその場で報告して停止する。違反を「交換可能」や「交換不能」という判定に含めない。
 
 `keys = ∅` なら `step` に渡せるキーが一つもない。型と作用が合えば、どの入力で終了するかも、どの更新が交換できるかも確認する対象がない。`foldSet` は `start` を返す。
 
@@ -126,13 +137,16 @@ c(s) ≔ s + 1
 
 ```wheel
 fn compatibleAt[S, D](
-    apply: fn(S, D): S ↓,
-    join: fn(D, D): D ↓,
+    apply: fn(S, D): S
+        failed ⇔ false,
+    join: fn(D, D): D
+        failed ⇔ false,
     s: S,
     x: D,
     y: D
-): Bool ↓ ≔
-    apply(apply(s, x), y) = apply(s, join(x, y))
+): Bool
+    failed ⇔ false
+≔ apply(apply(s, x), y) = apply(s, join(x, y))
 ```
 
 | 適用方法 | 二発を入れ替える | 生の威力を合計して一度だけ適用する |
@@ -151,10 +165,13 @@ fn compatibleAt[S, D](
 ```wheel
 record Merge[T] {
     unit: T
-    join: fn(T, T): T ↓
+    join: fn(T, T): T
+        failed ⇔ false
 }
 
 type Monoid[T] ≔ { m ∈ Merge[T] |
+    (∀x, y ∈ T. m.join(x, y)↓)
+    ∧
     (∀x ∈ T. m.join(m.unit, x) = x ∧ m.join(x, m.unit) = x)
     ∧
     (∀x, y, z ∈ T.
@@ -187,13 +204,20 @@ let movement: Monoid[Advance] ≔ Merge[Advance] {
 ```wheel
 fn total[K, T](
     keys: Set[K],
-    value: fn(keys): T ↓,
+    value: fn(keys): T
+        failed ⇔ false,
     m: CommutativeMonoid[T]
-): T ≔
-    foldSet(keys, m.unit, (s, k) ↦ m.join(s, value(k)))
+): T
+    pre ∀k ∈ keys. value(k)↓
+    failed ⇔ false
+≔
+    let values ≔ { k ↦ value(k) | k ∈ keys }
+    foldSet(keys, m.unit, (s, k) ↦ m.join(s, values[k]))
 ```
 
-`value` と `m.join` の `↓` から、渡す更新関数の `↓` が導ける。次に、任意の途中の値 s と、二つのキーに対応する値 x、y について `foldSet` の事前条件を示す。ここで + は説明のために m.join を略記したもの。
+`value(k)↓` だけからは、`value(k)` の値を使えると結論できない。そこで先に各キーの値を写像にまとめる。契約違反があればそこで止まる。`foldSet` に進んだ時点では、どの k でも `values[k]` が T の値として存在する。写像は仕様上の中間値で、検査の成否と結果を保てるなら、実装は写像の構築と集計を一度の走査にまとめられる。
+
+`m.join` の停止から更新の停止が分かる。次に、任意の途中の値 s と、二つのキーに対応する値 x、y について更新の交換条件を示す。ここで + は説明のために m.join を略記したもの。
 
 ```text
 (s + x) + y
@@ -202,7 +226,7 @@ fn total[K, T](
 = (s + y) + x     結合則
 ```
 
-この証明は Damage の宣言を読まずに完了する。利用するときは、渡した演算が条件を満たしていることと、引数の型が合うことを確認すればよい。
+この証明は Damage の宣言を読まずに完了する。利用するときは、引数の型、演算の法則、各キーについての `value` の停止を確認する。
 
 ```wheel
 let dealt: Damage ≔ total(hits, b ↦ effective(power[b]), damage)
@@ -226,7 +250,7 @@ let remaining: Health ≔ h − dealt
 | 列を左から畳み込む。結合則を確認できない | そのまま左から実行する。括り方を変える最適化を見送る |
 | `outcomes` に複数の答えがある | 集合としては正しい結果。唯一の答えを要求する `only` の条件は満たさない |
 | `foldSet` の呼び出しで交換できない状態が見つかる | この関数の事前条件違反。反例を示す。今回の答えが複数あると主張するには、さらに実際の順序の反例が要る |
-| `step` の `↓` が未確認 | 型の要求を満たす根拠が足りない。試しに実行して終了を待つ検査には置き換えない |
+| `step(s, k)↓` が未確認 | 最初の事前条件を満たす根拠が足りない。試しに実行して終了を待つ検査には置き換えない |
 | `foldSet` の交換条件が未確認 | 有限で実行可能な検査があれば [草案 02](02-functions.md) に従って残す。証明も検査方法もなければ、足りない条件を示して受理しない |
 | 集計の答えは決まっているが、別のまとめ方との一致が未確認 | 根拠のある計算方法を維持する。防御前の威力を足す変換などは行わない |
 

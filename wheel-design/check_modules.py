@@ -49,11 +49,9 @@ def read_declarations(source, *, header):
         if not signature:
             raise InvalidModule("malformed signature")
         name, generic, args, result = signature.groups()
-        # この一行宣言では末尾の ↓ は外側の関数の契約。型の照合には含めない。
-        if result.endswith(" ↓"):
-            if public_body:
-                raise InvalidModule("contract on impl")
-            result = result.removesuffix(" ↓")
+        # このモデルで扱う型に停止の命題は置けない。
+        if "↓" in args or "↓" in result:
+            raise InvalidModule("termination predicate in type")
         positions = {generic: "$T"} if generic else {}
 
         def resolve(expr):

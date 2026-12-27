@@ -68,7 +68,7 @@ fn hitUpToTwice(w: World, p: w.alive): World ≔
 | [`defined`、`failed`](18-transactions.md) | 値の有無と終了の仕方を区別できる | 値を渡さない場合も各条件を満たす |
 | 許された作用 | 呼び出し側でも扱う | 宣言した範囲に収める |
 
-純粋な関数にも `fail` は書ける。`post result = 式` は値の等しさを保証する。例えば `fail 3` も `post result = 3` を満たす。値を必ず伴う戻り型で `fail` を除くには `post ¬failed` を併記できる。値を渡さない経路も含める場合は[第6章の探索](06-errors.md)のように `failed ⇔ false` と書ける。いずれの契約も、それだけで計算が停止するとは言っていない。正常終了まで静的に保証するときは [第3章の `↓`](03-higher-order.md) を使う。
+純粋な関数にも `fail` は書ける。`post result = 式` は値の等しさを保証する。例えば `fail 3` も `post result = 3` を満たす。値を必ず伴う戻り型で `fail` を除くには `post ¬failed` を併記できる。値を渡さない経路も含める場合は[第6章の探索](06-errors.md)のように `failed ⇔ false` と書ける。いずれの契約も、それだけで計算が停止するとは言っていない。特定の計算が停止することは [第3章](03-higher-order.md) の `f(x)↓` で別に表す。
 
 ### 実装を公開しない場合
 
