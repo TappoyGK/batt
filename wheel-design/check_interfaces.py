@@ -227,12 +227,21 @@ class Team:
     swap: Callable
 
 
+@dataclass(frozen=True, eq=False)
+class Exchange:
+    positions: frozenset
+    swap_at: Callable
+
+
 def exchange(team):
+    positions = frozenset(range(len(team.members)))
+
     def swap_at(s, i, j):
-        if not (0 <= i < len(team.members) and 0 <= j < len(team.members)):
-            raise IndexError()
+        if i not in positions or j not in positions:
+            raise ValueError((i, j))  # Python の添字参照が投げる IndexError と区別する。
         return team.swap(s, team.members[i], team.members[j])
-    return swap_at
+
+    return Exchange(positions, swap_at)
 
 
 def check_pairs():
@@ -247,7 +256,7 @@ def check_pairs():
                 continue
             team = teams[type(a)]
             i, j = team.members.index(a), team.members.index(b)
-            swap_at = exchange(team)
+            swap_at = exchange(team).swap_at
             assert result == swap_at(s, i, j)
             assert swap_at(result, i, j) == s
             for key in ALL:
@@ -258,6 +267,38 @@ def check_pairs():
     print("pairs:", same, "same kind,", mixed, "different kinds")
 
 
+def check_positions():
+    valid = outside = 0
+    for s in stages():
+        for keys, swap in ((s.x, swap_players), (s.right, swap_enemies)):
+            for n in range(4):
+                for xs in product(keys, repeat=n):
+                    view = exchange(Team(xs, swap))
+                    assert view.positions == set(range(n))
+                    for i, j in product(range(-1, n + 1), repeat=2):
+                        if 0 <= i < n and 0 <= j < n:
+                            result = view.swap_at(s, i, j)
+                            assert result == by_tags(s, tagged(xs[i]), tagged(xs[j]))
+                            if xs[i] is xs[j]:
+                                assert result == s
+                            valid += 1
+                            continue
+                        try:
+                            view.swap_at(s, i, j)
+                        except ValueError:
+                            outside += 1
+                        else:
+                            raise AssertionError((xs, i, j))
+    # 同じ添字の組でも、捕捉した列によって交換の相手は変わる。
+    s = Stage({P: 0, Q: 1}, {})
+    a = exchange(Team((P, P, Q), swap_players))
+    b = exchange(Team((P, Q, P), swap_players))
+    assert a.positions == b.positions
+    assert a.swap_at(s, 0, 1) == s != b.swap_at(s, 0, 1)
+    assert (valid, outside) == (2880, 6272)
+    print("positions:", valid, "in range,", outside, "out of range")
+
+
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so that assertions are checked.")
@@ -265,3 +306,4 @@ if __name__ == "__main__":
     check_repeated()
     check_exit()
     check_pairs()
+    check_positions()

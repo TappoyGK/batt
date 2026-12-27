@@ -1,6 +1,8 @@
-"""第5・10・13章の Expr。構文木の走査と、子を取り出した枝の停止条件を照合する。"""
+"""第4・5・10・13章の Expr。解析結果の比較、走査、再帰の停止条件を照合する。"""
 
+from dataclasses import dataclass
 from itertools import product
+from typing import Callable
 import re
 
 from check_control import Error, lex, parse
@@ -70,9 +72,11 @@ def collect(tree):
     return out
 
 
+NAMES = (lambda x: [x], lambda s: [], lambda op, a, b: a + b)
+COUNT = (lambda x: 1, lambda s: 0, lambda op, a, b: a + b)
+
+
 def traversals():
-    names = (lambda x: [x], lambda s: [], lambda op, a, b: a + b)
-    count = (lambda x: 1, lambda s: 0, lambda op, a, b: a + b)
     total = parsed = 0
     for size in range(6):
         for chars in product("a1+-*() @", repeat=size):
@@ -84,21 +88,68 @@ def traversals():
             if isinstance(tree, Error):
                 continue
             expected = [s for kind, s, _ in tokens if kind == "Name"]
-            assert fold(tree, *names) == collect(tree) == expected
-            assert fold(tree, *count) == len(expected)
+            assert fold(tree, *NAMES) == collect(tree) == expected
+            assert fold(tree, *COUNT) == len(expected)
             parsed += 1
     assert (total, parsed) == (66430, 741)
     tree = parse(lex("x + x * y"))
-    assert fold(tree, *names) == collect(tree) == ["x", "x", "y"]
-    assert fold(tree, *names[:2], lambda op, a, b: b + a) == ["y", "x", "x"]
+    assert fold(tree, *NAMES) == collect(tree) == ["x", "x", "y"]
+    assert fold(tree, *NAMES[:2], lambda op, a, b: b + a) == ["y", "x", "x"]
     # 左の子だけを二度使うと高さは減るが結果は誤る。
     left_twice = (tree[0], tree[1], tree[1])
-    assert fold(left_twice, *names) == collect(left_twice) == ["x", "x"]
-    assert fold(tree, *names) != fold(left_twice, *names)
+    assert fold(left_twice, *NAMES) == collect(left_twice) == ["x", "x"]
+    assert fold(tree, *NAMES) != fold(left_twice, *NAMES)
     n = 20000
     deep = parse(lex("x" + "-y" * n))
     assert collect(deep) == ["x"] + ["y"] * n
     print(f"names: {parsed}/{total} parsed, order and duplicates OK, {n} subtractions iterative")
+
+
+@dataclass(frozen=True, eq=False)
+class Analysis:
+    cases: tuple
+    size: Callable
+
+
+@dataclass(frozen=True, eq=False)
+class Report:
+    display: Callable
+    same: Callable
+
+
+def agrees(analysis, x, y):
+    return fold(x, *analysis.cases) == fold(y, *analysis.cases)
+
+
+def report(analysis):
+    return Report(lambda e: analysis.size(fold(e, *analysis.cases)),
+                  lambda x, y: agrees(analysis, x, y))
+
+
+def comparisons():
+    # 葉は x, y, 1。子の順序と重複を残し、二項式の深さを 2 までにする。
+    leaves = [parse(lex(s)) for s in ("x", "y", "1")]
+    trees = leaves
+    for _ in range(2):
+        trees = leaves + [("+", a, b) for a, b in product(trees, repeat=2)]
+    assert len(set(trees)) == 147
+    by_count = report(Analysis(COUNT, lambda n: n))
+    by_names = report(Analysis(NAMES, len))
+    expected = {tree: collect(tree) for tree in trees}
+    for e in trees:
+        assert by_count.display(e) == by_names.display(e) == len(expected[e])
+    different = 0
+    for x, y in product(trees, repeat=2):
+        equal_count = len(expected[x]) == len(expected[y])
+        equal_names = expected[x] == expected[y]
+        assert by_count.same(x, y) == equal_count
+        assert by_names.same(x, y) == equal_names
+        different += equal_count != equal_names
+    x, y = parse(lex("x + x")), parse(lex("x + y"))
+    assert by_count.same(x, y) and not by_names.same(x, y)
+    assert by_names.display(x) == by_names.display(y) == 2
+    assert different == 4622
+    print("reports:", len(trees), "trees,", len(trees) ** 2, "pairs,", different, "disagreements")
 
 
 if __name__ == "__main__":
@@ -106,3 +157,4 @@ if __name__ == "__main__":
         raise SystemExit("Run without -O so that assertions are checked.")
     declarations()
     traversals()
+    comparisons()
