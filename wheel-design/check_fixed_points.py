@@ -69,9 +69,10 @@ def closure(edges, roots):
     return explore(roots, edges.__getitem__)
 
 
-def explore(roots, expand):
+def explore(roots, expand, *, processed=frozenset()):
     seen = set(roots)
-    todo = list(seen)
+    assert processed <= seen
+    todo = list(seen - processed) if processed else list(seen)
     while todo:
         for v in expand(todo.pop()):
             if v not in seen:
