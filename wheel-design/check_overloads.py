@@ -5,10 +5,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from check_modules import (InvalidModule, check_imports, check_module, examples,
-                           integer_ranges, load_module, read_declarations, read_entry, selection_type)
+                           load_module, numeric_bases, read_declarations, read_entry, selection_type)
 
 
-def select(public, name, inputs, *, ranges=()):
+def select(public, name, inputs, *, ranges=None):
     """一つのモジュールで、既知の入力型だけから候補を選ぶ。None は入力型が未確定。"""
     inputs = tuple(selection_type(typ, ranges) for typ in inputs)
     matches = []
@@ -146,7 +146,7 @@ def check_integer_inputs():
 type Small ≔ { n ∈ Positive | n < 256 }
 type Count ≔ Wrap(ℕ)
 """
-    names = integer_ranges(ranges)
+    names = numeric_bases(ranges)
     types = ("ℤ", "ℕ", "Positive", "Small")
     for declared in types:
         signature = f"fn show(x: {declared}): Text"
@@ -164,6 +164,24 @@ type Count ≔ Wrap(ℕ)
     distinct = "type Positive ≔ Pos(ℕ)\nfn show(x: Positive): Text\nfn show(x: ℤ): Text"
     assert len(read_declarations(distinct, header=True)) == 2
     print("integer ranges: 16 selections, 12 duplicate and 12 mismatch cases OK")
+
+
+def check_rational_inputs():
+    radius = "type Radius ≔ { r ∈ ℚ | r ≥ 0.0 }\n"
+    integer = "fn show(x: ℤ): Text"
+    rational = "fn show(x: ℚ): Text"
+    limited = "fn show(x: Radius): Text"
+    names = numeric_bases(radius)
+    public = check_module(radius + integer + "\n" + limited,
+                          "impl " + integer + " {\n}\n", "impl " + limited + " {\n}\n")
+    for actual, expected in (("ℤ", "ℤ"), ("ℕ", "ℤ"), ("ℚ", "Radius"), ("Radius", "Radius")):
+        key = select(public, "show", (actual,), ranges=names)
+        assert public[key].inputs == (expected,)
+    reject("duplicate show", check_module, radius + limited + "\n" + rational)
+    reject("signature mismatch show", check_module, radius + limited, "impl " + rational + " {\n}\n")
+    reject("no match show", select, read_declarations(integer, header=True), "show", ("ℚ",))
+    reject("no match show", select, read_declarations(rational, header=True), "show", ("ℤ",))
+    print("rational inputs: 4 selections, duplicate, mismatch and implicit conversions checked")
 
 
 def check_selection(public):
@@ -213,4 +231,5 @@ if __name__ == "__main__":
         raise SystemExit("Run without -O so that assertions are checked.")
     check_file_roles()
     check_integer_inputs()
+    check_rational_inputs()
     check_selection(check_layout())

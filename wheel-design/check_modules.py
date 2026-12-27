@@ -10,20 +10,23 @@ class InvalidModule(Exception):
     pass
 
 
-def integer_ranges(source):
-    """例で使う一行の整数の所属条件を宣言からたどる。名前付きの直和型は含めない。"""
+NUMERIC_BASES = {"ℤ": "ℤ", "ℕ": "ℤ", "ℚ": "ℚ"}
+
+
+def numeric_bases(source):
+    """一行の所属条件をたどり、数の名前を選択時の基底型に対応させる。"""
     bases = re.findall(r"^type (\w+) ≔ \{ \w+ ∈ (\w+) \| .+ \}$", source, re.M)
-    names = {"ℕ", "ℤ"}
+    known = NUMERIC_BASES.copy()
     while True:
-        more = {name for name, base in bases if base in names} - names
+        more = {name: known[base] for name, base in bases if base in known and name not in known}
         if not more:
-            return frozenset(names)
-        names.update(more)
+            return known
+        known.update(more)
 
 
-def selection_type(typ, ranges=()):
-    # 選択時に限り、直接の整数引数の範囲を取り除く。
-    return "ℤ" if typ == "ℕ" or typ in ranges else typ
+def selection_type(typ, ranges=None):
+    # 選択時に限り、直接の数値引数の範囲を取り除く。
+    return (NUMERIC_BASES if ranges is None else ranges).get(typ, typ)
 
 
 @dataclass(frozen=True)
@@ -32,7 +35,7 @@ class Signature:
     inputs: tuple
     result: str
 
-    def selection_types(self, ranges=()):
+    def selection_types(self, ranges=None):
         # 例にある有限集合への所属と写像の定義域を、選択時だけ要素の型で見る。
         sets = {f"@{i}": typ[4:-1] for i, typ in enumerate(self.inputs)
                 if typ.startswith("Set[") and typ.endswith("]")}
@@ -43,7 +46,7 @@ class Signature:
 def read_declarations(source, *, header, ranges=None):
     """本文の一行の関数宣言を読む。引数は単純な型と集合・写像を扱う。"""
     if ranges is None:
-        ranges = integer_ranges(source)
+        ranges = numeric_bases(source)
     imports = {}
     declarations = {}
     public_body = False
@@ -100,7 +103,7 @@ def check_module(header, *implementations):
     declarations = read_declarations(header, header=True)
     public = {key: sig for key, (sig, _) in declarations.items()}
     all_bodies = {}
-    ranges = integer_ranges("\n".join((header, *implementations)))
+    ranges = numeric_bases("\n".join((header, *implementations)))
     for source in implementations:
         for key, body in read_declarations(source, header=False, ranges=ranges).items():
             if key in all_bodies:
