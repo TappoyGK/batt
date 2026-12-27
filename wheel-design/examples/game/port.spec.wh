@@ -11,4 +11,4 @@ record Update[S, E] {
 }
 
 type Ink ≔ Paper | Muted | Blue | Red | Gold | Slate | Indigo | Rose
-type Draw ≔ Box(ℕ, ℕ, ℕ, ℕ, Ink) | Label(ℕ, ℕ, Text, Ink)
+type Draw ≔ Box(ℕ, ℕ, ℕ, ℕ, Ink) | Label(ℕ, ℕ, Text, Ink) | Restart(ℕ, ℕ, ℕ, ℕ, Text)

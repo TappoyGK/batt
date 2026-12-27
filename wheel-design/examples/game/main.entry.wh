@@ -73,7 +73,7 @@ impl fn draw(state: duel.State): Seq[port.Draw] {
         port.Box(302, 195, 162, 22, rightC),
         port.Label(314, 202, "GUARD   3/3   L", port.Paper),
         port.Label(187, 240, "ESC   /   QUIT", port.Paper)
-    ]
+    ] ++ (if state.over then [port.Restart(184, 154, 112, 32, "PLAY AGAIN")] else [])
 }
 
 impl fn mix(state: duel.State, events: Seq[ℕ], block: Seq[ℤ]): (indices(block) → ℤ) {

@@ -2,7 +2,7 @@ use port
 
 entry[S, E, I, U]
 
-// 起動ごとに init を一度呼ぶ。update は入力一件につき一度、記録順に呼ぶ。
+// 一試合ごとに init を一度呼ぶ。update は入力一件につき一度、記録順に呼ぶ。
 // 正常に戻った時点で公開する。公開と取得には実際の前後を保つ一つの順序がある。
 // 初回の state は init の結果。以降は前回の update が返した state。
 entry fn init(): S !I
@@ -14,6 +14,7 @@ entry fn update(state: S, input: port.Input): port.Update[S, E] !U
 
 // init 以降、draw と mix は開始時に一度だけ取得。処理中の引数は変わらない。
 // draw は最新の状態を受け取る。一回の更新に対する描画回数は 0 回以上。
+// Restart を選ぶと、前の試合の状態と未取得の発音を破棄して次の試合を始める。
 entry fn draw(state: S): Seq[port.Draw]
     failed ⇔ false
 

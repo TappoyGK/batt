@@ -26,6 +26,13 @@ class App(Protocol[S, E]):
     def mix(self, state: S, events: tuple[E, ...], block: Samples) -> Samples: ...
 
 
+RESTART = "restart"
+
+
+def restart_button(commands):
+    return next((cmd for cmd in commands if cmd[0] == "Restart"), None)
+
+
 class Arcade(Generic[S, E]):
     """公開と取得を直列化する。描画と合成の計算には取得時の値だけを渡す。"""
 
@@ -41,6 +48,14 @@ class Arcade(Generic[S, E]):
         self.pending.extend(result.sounds)
         if self.inputs is not None:
             self.inputs.append(buttons)
+
+    def restart(self):
+        if restart_button(self.draw()) is None:
+            raise ValueError("restart unavailable")
+        self.state = self.app.init()
+        self.pending.clear()
+        if self.inputs is not None:
+            self.inputs.append(RESTART)
 
     def draw(self):
         return self.app.draw(self.state)
@@ -59,7 +74,10 @@ class Arcade(Generic[S, E]):
 def replay(app, inputs):
     host = Arcade(app)
     for buttons in inputs:
-        host.update(buttons)
+        if buttons == RESTART:
+            host.restart()
+        else:
+            host.update(buttons)
     return host
 
 
@@ -103,6 +121,12 @@ class Duel:
         self.start_hp = int(re.search(r"who ≔ p, hp ≔ (\d+)", source)[1])
         self.wait = int(re.search(r"wait ≔ (\d+)", source)[1])
         main = (ROOT / "main.entry.wh").read_text()
+        restart = re.search(
+            r'if state\.over then \[port\.Restart\((\d+), (\d+), (\d+), (\d+), "([^"]+)"\)\] else \[\]',
+            main)
+        if not restart:
+            raise ValueError("expected end-of-match button")
+        self.restart_command = ("Restart", *map(int, restart.groups()[:4]), restart[5])
         self.commands = []
         for name, args in re.findall(r"^ +port\.(Box|Label)\((.+)\),?$", main, re.M):
             self.commands.append((name, *args.split(", ")))
@@ -145,7 +169,8 @@ class Duel:
                 return term[5:]
             return fields[term]
 
-        return tuple((name, *(value(term) for term in args)) for name, *args in self.commands)
+        commands = tuple((name, *(value(term) for term in args)) for name, *args in self.commands)
+        return commands + (self.restart_command,) if state.over else commands
 
     def mix(self, state, events, block):
         low = state.left.hp <= 8 or state.right.hp <= 8

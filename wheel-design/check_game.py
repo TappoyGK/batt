@@ -5,7 +5,7 @@ from itertools import product
 import re
 
 from check_modules import InvalidModule, check_imports, check_module, module_sources, read_entry
-from examples.game.model import Arcade, Duel, ROOT, Update, replay
+from examples.game.model import Arcade, Duel, RESTART, ROOT, Update, replay, restart_button
 
 
 def specialize(platform, app):
@@ -190,7 +190,39 @@ def schedule():
     print(f"replay: {count} schedules, fresh players, repeated sounds, low HP and delayed mix agree")
 
 
+def rematches():
+    host = Arcade(Duel(), record=True)
+    initial = host.draw()
+    for pair, banner in [(("A", "Idle"), "BLUE WINS"), (("Idle", "A"), "RED WINS"),
+                         (("A", "A"), "DOUBLE KO")]:
+        assert restart_button(host.draw()) is None
+        try:
+            host.restart()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("restart before KO")
+        for _ in range(240):
+            host.update(pair)
+        end = host.state
+        assert end.over and host.pending
+        assert ("Label", 200, 112, banner, "Gold") in host.draw()
+        assert restart_button(host.draw()) is not None
+        host.restart()
+        assert host.state.left.hp == host.state.right.hp == 30
+        assert host.state.wait == 59 and host.state.held == ("Idle", "Idle")
+        assert {host.state.left.who, host.state.right.who}.isdisjoint({end.left.who, end.right.who})
+        assert host.draw() == initial and not host.pending
+    assert host.inputs.count(RESTART) == 3
+    for _ in range(60):
+        host.update(("C", "A"))
+    restored = replay(Duel(), host.inputs)
+    assert restored.draw() == host.draw() and restored.pending == [3, 4, 4]
+    print("restart: both winners and draw, 3 restarts and replay into match 4 agree")
+
+
 if __name__ == "__main__":
     entries()
     combat()
     schedule()
+    rematches()
