@@ -96,6 +96,84 @@ def binary(ops, leaves):
         yield (symbol, left, right), {s: op(a[s], b[s]) for s in SETS}
 
 
+def subset_witness(left, right, given=()):
+    """第13章。各葉を束縛で区別した集合式で、一つの要素の所属を比較する。"""
+    names = set()
+
+    def atoms(expr):
+        if isinstance(expr, tuple):
+            op, a, b = expr
+            assert op in POINTWISE
+            atoms(a)
+            atoms(b)
+        elif expr != "∅":
+            names.add(expr)
+
+    def member(expr):
+        if expr == "∅":
+            return False
+        if not isinstance(expr, tuple):
+            return flags[expr]
+        op, a, b = expr
+        return POINTWISE[op](member(a), member(b))
+
+    for a, b in (*given, (left, right)):
+        atoms(a)
+        atoms(b)
+    ordered = sorted(names)
+    for values in product((False, True), repeat=len(ordered)):
+        flags = dict(zip(ordered, values))
+        if all(not member(a) or member(b) for a, b in given):
+            if member(left) and not member(right):
+                return flags
+    return None
+
+
+def shared_sets(shapes):
+    # 今度は FIXED の全出現を同じ一つの集合 b に束縛する。
+    def bind(expr, source):
+        if expr == KNOWN:
+            return source
+        if expr == FIXED:
+            return "b"
+        op, a, b = expr
+        return op, bind(a, source), bind(b, source)
+
+    def evaluate(expr, source, fixed):
+        if expr == KNOWN:
+            return source
+        if expr == FIXED:
+            return fixed
+        op, a, b = expr
+        combine = {"∪": operator.or_, "∩": operator.and_, "∖": operator.sub}[op]
+        return combine(evaluate(a, source, fixed), evaluate(b, source, fixed))
+
+    count = 0
+    for expr in shapes:
+        left, right = bind(expr, "s"), bind(expr, "t")
+        witness = subset_witness(left, right, (("s", "t"),))
+        valid = all(evaluate(expr, s, b) <= evaluate(expr, t, b)
+                    for (s, t), b in product(PAIRS, SETS))
+        assert valid == (witness is None)
+        if not valid:
+            # この例では {a} と空集合を自由に入力できるので、違反を再現できる。
+            def concrete(name):
+                return frozenset("a") if witness.get(name) else frozenset()
+
+            s, t, b = map(concrete, ("s", "t", "b"))
+            assert s <= t and not evaluate(expr, s, b) <= evaluate(expr, t, b)
+        count += valid
+    repeated = ("∖", "b", ("∪", "b", "known"))
+    distinct = ("∖", "b", ("∪", "c", "known"))
+    assert subset_witness(repeated, "∅") is None
+    assert subset_witness(distinct, "∅") == {"b": True, "c": False, "known": False}
+    assert subset_witness(distinct, "∅", (("b", "c"),)) is None
+    assert subset_witness(("∩", "players", "alive"), "alive") is None
+    assert subset_witness("alive", ("∩", "players", "alive"), (("alive", "players"),)) is None
+    assert count == 537
+    print(f"同じ固定集合を共有する {len(shapes)} 式、単調 {count}、反例 {len(shapes) - count}")
+
+
 def expressions():
     atoms = [(KNOWN, {s: s for s in SETS})]
     atoms.extend((FIXED, {s: c for s in SETS}) for c in SETS)
@@ -116,6 +194,7 @@ def expressions():
     assert directions(("∪", KNOWN, ("∖", FIXED, KNOWN))) == FORWARD
     assert directions(("∪", KNOWN, UNKNOWN)) == NEITHER
     assert directions(("⋃", FIXED, ("∖", KNOWN, KNOWN))) == BOTH
+    # 出現を区別する簡略な検査だけでは、同じ b の二つの出現を結び付けられない。
     same = ("∖", FIXED, ("∪", FIXED, KNOWN))
     for b in SETS:
         assert check(same, {s: b - (b | s) for s in SETS}) == (REVERSE, BOTH)
@@ -126,6 +205,8 @@ def expressions():
     assert all(proves(e, True) == expected for e, expected in shapes.items())
     print(f"集合式 {count} 件、形 {len(shapes)} 通り、全代入で単調 {sum(shapes.values())} 通り、"
           f"向きのみ {basic} 通り、所属も使うと {refined} 通り")
+
+    shared_sets(shapes)
 
     tests = list(binary([("⊆", operator.le)], atoms))
     tests.extend((("∈", FIXED, e), {s: x in a[s] for s in SETS})
