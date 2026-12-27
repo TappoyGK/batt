@@ -305,7 +305,7 @@ fn get[K, V](m: K ⇀ V, k: K): V or none
     post result = m[k]
 ```
 
-- `defined ⇔ P` と `failed ⇔ Q` は四つの出口すべてで検査する。Q には入力と `defined` を使える。値を渡さない場合もあるので `result` は使えない。`failed ⇔ ¬defined` と書くと、不在のときに限り異常終了する。
+- [第2章の順序](02-functions.md#条件を検査する場所)で、`defined ⇔ P` と `failed ⇔ Q` は四つの出口すべてで検査する。Q には入力と `defined` を使える。値を渡さない場合もあるので `result` は使えない。`failed ⇔ ¬defined` と書くと、不在のときに限り異常終了する。
 - `post` は値を渡す両方の出口で検査する。`fail e` で渡す値も対象になる。値がない出口に対して `post ¬failed` だけで正常終了は保証できない。
 - `Ok` と `Err` は利用者が定義するケース名で、値だけでは確定を決めない。契約が許せば `ret Err(e)` も `fail Ok` も書ける。
 - 契約違反は四つの出口に含めない。未確定の変更を破棄し、違反を報告して停止する。契約を満たす `fail` は [第17章の `trap`](17-tests.md) が期待する違反には当たらない。
