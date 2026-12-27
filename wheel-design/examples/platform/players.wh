@@ -1,0 +1,3 @@
+impl fn spawn(): Player !{fresh Player} {
+    fresh Player
+}

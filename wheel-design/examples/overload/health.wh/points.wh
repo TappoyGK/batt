@@ -1,0 +1,3 @@
+fn points(h: Health): ℕ {
+    match h { Hp(n) ↦ n }
+}

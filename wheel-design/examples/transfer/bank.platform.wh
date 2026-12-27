@@ -1,0 +1,5 @@
+use ledger
+
+entry fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
+    !{tx(a!debit, a!credit, j!record), tx(j!reject)}
+    post ¬failed

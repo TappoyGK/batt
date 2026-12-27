@@ -1,0 +1,4 @@
+entity Player
+
+fn spawn(): Player !{fresh Player}
+    post created(result)

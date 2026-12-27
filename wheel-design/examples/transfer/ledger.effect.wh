@@ -1,0 +1,46 @@
+entity Account
+type Ticket ≔ Receipt(ℕ)
+type Amount ≔ Yen({ n ∈ ℕ | n > 0 })
+record Request {
+    ticket: Ticket
+    source: Account
+    target: Account
+    amount: Amount
+}
+type Reason ≔ Insufficient | Closed | Unavailable
+type Reply ≔ Ok | Err(Reason)
+type Entry ≔ Recorded
+
+// 取引中にこの残高と閉鎖口座の集合を変更できるのは、この Accounts の操作だけ。
+tx effect Accounts {
+    balance: Account ⇀ ℕ
+    closed: Set[Account]
+}
+tx effect Journal
+final effect Numbers
+
+fn Accounts!debit(p: Account, n: ℕ): Reply
+    post result = (
+        if p ∉ dom(before.balance) ∨ p ∈ before.closed then Err(Closed)
+        else if n > before.balance[p] then Err(Insufficient)
+        else Ok
+    )
+    post failed ⇔ result ≠ Ok
+    post result = Ok ⇒ after = before with { balance[p] ≔ before.balance[p] − n }
+
+fn Accounts!credit(p: Account, n: ℕ): Reply
+    post result = (
+        if p ∉ dom(before.balance) ∨ p ∈ before.closed then Err(Closed)
+        else Ok
+    )
+    post failed ⇔ result ≠ Ok
+    post result = Ok ⇒ after = before with { balance[p] ≔ before.balance[p] + n }
+
+fn Journal!record(t: Request): Reply
+    post ¬failed
+    post result = Ok ∨ result = Err(Unavailable)
+
+fn Journal!reject(t: Request, reason: Reason): Entry
+    post ¬failed
+
+fn Numbers!issue(): Ticket

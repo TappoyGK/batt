@@ -1,0 +1,3 @@
+use fs
+
+entry fn open_file(input: fs.Fs; path: fs.Path): fs.ReadResult !{input!read_file}

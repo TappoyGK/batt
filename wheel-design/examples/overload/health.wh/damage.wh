@@ -1,0 +1,3 @@
+impl fn apply(h: Health, d: Damage): Health {
+    match d { Power(x) ↦ Hp(max(0, points(h) − x)) }
+}

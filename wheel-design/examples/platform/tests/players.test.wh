@@ -1,0 +1,7 @@
+use players as p
+
+test "二度の生成で別の個体を得る" !{fresh p.Player} {
+    let a: p.Player ≔ p.spawn!()
+    let b: p.Player ≔ p.spawn!()
+    assert a ≠ b
+}

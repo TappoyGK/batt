@@ -1,0 +1,12 @@
+on matchday
+
+impl fn turn(p: game.Progress; score: game.Score, move: game.Move): game.Step or none
+    !{tx(p!save)}
+{
+    let total: game.Score ≔ match (score, move.reward) {
+        (game.Points(s), game.Points(r)) ↦ game.Points(s + r)
+    }
+    let saved: game.Score ≔ tx { p!save(total) }?
+    if move.last then game.Done(saved)
+    else game.Next(saved)
+}

@@ -1,0 +1,13 @@
+use game
+
+// 同じ対戦では、一手の保存結果が確定してから次の手を受け付ける。
+// 最初は保存済みの得点を渡す。Next(s) なら s を表示用に渡し、次の手は s から始める。
+// Done(s) なら s を表示用に渡して終了する。不在なら新得点を表示せず停止する。
+entry fn turn(p: game.Progress; score: game.Score, move: game.Move): game.Step or none
+    !{tx(p!save)}
+    failed ⇔ ¬defined
+    post result = (match (score, move.reward) {
+        (game.Points(s), game.Points(r)) ↦
+            if move.last then game.Done(game.Points(s + r))
+            else game.Next(game.Points(s + r))
+    })

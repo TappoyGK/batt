@@ -1,0 +1,167 @@
+"""第16〜18章。振込例の公開契約の一部から、残高の模擬操作と検査を組み立てる。"""
+from dataclasses import dataclass
+from pathlib import Path
+import re
+
+from check_effects import Rejected, reject
+
+
+ROOT = Path(__file__).parent / "examples" / "transfer"
+
+
+def compact(text):
+    return " ".join(text.split())
+
+
+def operation(source, name):
+    for section in re.split(r"^fn ", source, flags=re.M)[1:]:
+        if section.startswith(name + "("):
+            return compact(section)
+    raise Rejected("missing operation")
+
+
+@dataclass(frozen=True)
+class Accounts:
+    balance: dict
+    closed: frozenset = frozenset()
+
+
+@dataclass(frozen=True)
+class Change:
+    """この例の条件式と、一点だけ更新する with に限る。"""
+    limit: str | None
+    sign: int
+
+    def run(self, before, p, n):
+        if type(n) is not int or n < 0:
+            raise Rejected("not a natural number")
+        if p not in before.balance or p in before.closed:
+            return "Closed", None
+        old = before.balance[p]
+        if (self.limit == ">" and n > old) or (self.limit == "≥" and n >= old):
+            return "Insufficient", None
+        value = old + self.sign * n
+        if value < 0:
+            raise Rejected("negative balance")
+        return "Ok", Accounts({**before.balance, p: value}, before.closed)
+
+    def boundaries(self, before, p):
+        # 自然数の下端と、残高との比較がある場合の等号およびその両側。
+        cases = {0}
+        if self.limit and p in before.balance and p not in before.closed:
+            b = before.balance[p]
+            cases.update(n for n in (b - 1, b, b + 1) if n >= 0)
+        return sorted(cases)
+
+
+def derive(source, name):
+    # 外部のコードを読まず、対応している形の契約だけを丸ごと照合する。
+    declaration = operation(source, name)
+    if re.search(r"post result = Ok ∨ result = Err\(\w+\)$", declaration):
+        raise Rejected("multiple results")
+    model = "tx effect Accounts { balance: Account ⇀ ℕ closed: Set[Account] }"
+    if model not in compact(source):
+        raise Rejected("unsupported model")
+    pattern = (
+        r"Accounts!\w+\(p: Account, n: ℕ\): Reply "
+        r"post result = \( if p ∉ dom\(before\.balance\) ∨ p ∈ before\.closed then Err\(Closed\) "
+        r"(?:else if n (>|≥) before\.balance\[p\] then Err\(Insufficient\) )?"
+        r"else Ok \) post failed ⇔ result ≠ Ok "
+        r"post result = Ok ⇒ after = before with \{ balance\[p\] ≔ before\.balance\[p\] ([+−]) n \}"
+    )
+    match = re.fullmatch(pattern, declaration)
+    if not match:
+        raise Rejected("unsupported or incomplete contract")
+    limit, sign = match.groups()
+    if sign == "−" and not limit:
+        raise Rejected("missing lower bound")
+    return Change(limit, 1 if sign == "+" else -1)
+
+
+def check_total(ledger, spec, body):
+    """この実装の成功経路で総和の増分を n の係数と定数項で計算する。"""
+    goal = ("post result = ledger.Ok ⇒ ∑(p ∈ dom(after.a.balance)) after.a.balance[p] = "
+            "∑(p ∈ dom(before.a.balance)) before.a.balance[p]")
+    if "type Amount ≔ Yen({ n ∈ ℕ | n > 0 })" not in ledger:
+        raise Rejected("expected positive amount")
+    if goal not in compact(spec):
+        raise Rejected("missing total")
+    code = compact(body.split("\n{\n", 1)[1])
+    call = r"let ledger\.Ok ≔ a!(\w+)\(t\.(?:source|target), n(?: ([+−]) (\d+))?\)\? "
+    prefix = "let ledger.Yen(n) ≔ t.amount "
+    suffix = ("match j!record(t) { ledger.Ok ↦ ret ledger.Ok "
+              "ledger.Err(e) ↦ fail ledger.Err(e) } }")
+    if not code.startswith(prefix) or not code.endswith(suffix):
+        raise Rejected("unsupported payment")
+    # 第16章のモデルの変更範囲により、別の Journal の操作は加算しない。
+    rest = code[len(prefix):-len(suffix)]
+    coefficient = constant = 0
+    while rest:
+        match = re.match(call, rest)
+        if not match:
+            raise Rejected("unsupported payment")
+        name, operator, number = match.groups()
+        change = derive(ledger, "Accounts!" + name)
+        offset = int(number or 0) * (-1 if operator == "−" else 1)
+        # 振込額は正の整数。各呼び出しの n + offset は自然数でなければならない。
+        if offset < -1:
+            raise Rejected("amount may be negative")
+        coefficient += change.sign
+        constant += change.sign * offset
+        rest = rest[match.end():]
+    if (coefficient, constant) != (0, 0):
+        raise Rejected(f"unbalanced: {coefficient}n{constant:+d}")
+
+
+def main():
+    ledger = (ROOT / "ledger.effect.wh").read_text(encoding="utf-8")
+    spec = (ROOT / "payment.spec.wh").read_text(encoding="utf-8")
+    body = (ROOT / "payment.wh").read_text(encoding="utf-8")
+    debit = derive(ledger, "Accounts!debit")
+    credit = derive(ledger, "Accounts!credit")
+    initial = Accounts({"A": 100, "B": 10, "C": 7}, frozenset({"C"}))
+    cases = debit.boundaries(initial, "A")
+    assert cases == [0, 99, 100, 101]
+    expected = [("Ok", 100), ("Ok", 1), ("Ok", 0), ("Insufficient", None)]
+    for value, (reason, balance) in zip(cases, expected):
+        result, after = debit.run(initial, "A", value)
+        assert result == reason
+        assert after == (None if balance is None else
+                         Accounts({"A": balance, "B": 10, "C": 7}, initial.closed))
+    assert debit.boundaries(Accounts({"A": 0}), "A") == [0, 1]
+    for change in (debit, credit):
+        for p in ("C", "unknown"):
+            assert change.run(initial, p, 1) == ("Closed", None)
+        reject("not a natural number", change.run, initial, "A", -1)
+    print(f"debit: generated {cases}; balances, closed and missing accounts OK")
+
+    check_total(ledger, spec, body)
+    bad = body.replace("credit(t.target, n)", "credit(t.target, n − 1)")
+    reject("unbalanced: 0n-1", check_total, ledger, spec, bad)
+    reject("unbalanced: 0n+2", check_total, ledger, spec, bad.replace("n − 1", "n + 2"))
+    reject("amount may be negative", check_total, ledger, spec, bad.replace("n − 1", "n − 2"))
+    # 総額の保存だけなら、誤って出金元に戻す実装も満たしてしまう。
+    check_total(ledger, spec, body.replace("t.target", "t.source"))
+    ok, mid = debit.run(initial, "A", 30)
+    assert ok == "Ok" and mid.balance["A"] == 70
+    ok, paid = credit.run(mid, "B", 30)
+    assert ok == "Ok" and paid.balance == {"A": 70, "B": 40, "C": 7}
+    assert credit.run(mid, "B", 29)[1].balance["B"] == 39
+    _, wrong_account = credit.run(mid, "A", 30)
+    assert wrong_account == initial and wrong_account != paid
+    assert initial.balance == {"A": 100, "B": 10, "C": 7}
+    print("total: −n + n = 0; −n + (n − 1) rejected, witness 70 + 39 ≠ 100 + 10")
+
+    # モックは宣言の違いに従う。生成したモック自身を期待値の根拠にしない。
+    strict = ledger.replace("n > before.balance[p]", "n ≥ before.balance[p]")
+    assert derive(strict, "Accounts!debit").run(initial, "A", 100) == ("Insufficient", None)
+    weak = ledger.replace("after = before with { balance[p] ≔ before.balance[p] − n }",
+                          "after.balance[p] = before.balance[p] − n")
+    reject("unsupported or incomplete contract", derive, weak, "Accounts!debit")
+    reject("unsupported or incomplete contract", check_total, weak, spec, body)
+    reject("multiple results", derive, ledger, "Journal!record")
+    print("changed threshold reflected; incomplete state and ambiguous result not generated")
+
+
+if __name__ == "__main__":
+    main()

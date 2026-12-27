@@ -1,0 +1,13 @@
+on bank
+
+impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
+    !{a!debit, a!credit, j!record}
+{
+    let ledger.Yen(n) ≔ t.amount
+    let ledger.Ok ≔ a!debit(t.source, n)?
+    let ledger.Ok ≔ a!credit(t.target, n)?
+    match j!record(t) {
+        ledger.Ok ↦ ret ledger.Ok
+        ledger.Err(e) ↦ fail ledger.Err(e)
+    }
+}
