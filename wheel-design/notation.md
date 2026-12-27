@@ -11,6 +11,7 @@
 | `on bank` | このファイルが依存するプラットフォームを指定する。宣言を読む先は `bank.platform.wh` |
 | `pre P` | 呼び出し側が満たす事前条件 |
 | `post Q` | 値を渡すときに実装側が満たす事後条件 |
+| `trace result = …` | [呼び出しの順序・回数と結果の対応](03-higher-order.md#呼び出しの順序と回数を契約にする)を静的に保証する |
 | `ret e`、`fail e` | 正常終了と異常終了。戻り型は共通 |
 | `tx effect Accounts` | 呼び出し側の取引に参加するエフェクト。宣言に項目を置くと契約で扱う状態を定義できる |
 | `final effect Mail` | 取り消しを保証できないエフェクト |
@@ -149,6 +150,12 @@ fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!read_file}
 | `source.load!(disk; path)` | 作用を伴う関数を呼び出す。区切りの左がエフェクト、右が通常の値 |
 
 [第16章](16-effects.md)の `!` は作用を示す。値を渡さずに終わる可能性は `or none` で宣言する。`f() or g()` は f から不在を受け取った場合にだけ g を呼ぶ。取引中の `fail none` は取引を終了するので、同じ取引の中の g は呼ばれない。[第6章の設定の例](06-errors.md#不在のときだけ外部操作を行う)では `false` も値なので `or` の右辺には進まない。論理和 `∨` なら右辺に進む。
+
+```wheel
+trace result = [ f!(x, y; xs[i]) | i ∈ indices(xs) ]
+```
+
+[`trace`](03-higher-order.md#呼び出しの順序と回数を契約にする) の角括弧内では i を 0 から昇順に取る。各位置で一度だけ f に x、y と `xs[i]` を渡し、応答を `result[i]` に置く。契約式の評価で f を実行することはない。
 
 [エフェクトの公開契約](16-effects.md) では、提供者が保証する状態の変化を記述できる。`before.balance` は操作直前の残高、`after.balance` は正常に戻った直後の残高を表す。同じ取引に参加する関数では、エフェクト引数 `a` の状態を `before.a.balance`、`after.a.balance` と書く。実装から残高を読み出すには操作が必要になる。
 

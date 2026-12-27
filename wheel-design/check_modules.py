@@ -104,7 +104,7 @@ def read_declarations(source, *, header, ranges=None):
             module, _, alias = text[4:].partition(" as ")
             imports[alias or module] = module
             continue
-        if text.startswith(("pre ", "post ", "defined ⇔ ", "failed ⇔ ")):
+        if text.startswith(("pre ", "post ", "defined ⇔ ", "failed ⇔ ", "trace ")):
             if public_body:
                 raise InvalidModule("contract on impl")
             continue
@@ -286,7 +286,7 @@ def check_signatures():
         (header, other, mismatch),
         (header, impl.replace("use world\n", ""), "unknown module world"),
     ]
-    for clause in ("    pre ¬empty(hits)", post, "    defined ⇔ ¬empty(hits)"):
+    for clause in ("    pre ¬empty(hits)", post, "    defined ⇔ ¬empty(hits)", "    trace result = []"):
         changed = impl.replace("): Health {", "): Health\n" + clause + "\n{")
         cases.append((header, changed, "contract on impl"))
     for number, (h, body, reason) in enumerate(cases, 1):

@@ -137,10 +137,13 @@ fn readAll(
     src: fs.Fs;
     paths: Seq[fs.Path],
     read: fn(f: fs.Fs; path: fs.Path): fs.ReadResult !{f!read_file}
-): Seq[fs.ReadResult] !{src!read_file} {
+): Seq[fs.ReadResult] !{src!read_file}
+    failed ⇔ false
+    trace result = [ read!(src; paths[i]) | i ∈ indices(paths) ]
+{
     if empty(paths) then []
     else
-        let r: fs.ReadResult ≔ read!(src; head(paths))
+        let r: fs.ReadResult ≔ read!(src; paths[0])
         let rest: Seq[fs.ReadResult] ≔ readAll!(src; tail(paths), read)
         [r] ++ rest
 }
@@ -148,7 +151,7 @@ fn readAll(
 
 `readAll!(disk; paths, source.load)` では、列の各位置で `read` の f に `disk` を渡す。同じパスが二度現れれば、両方の位置で関数を呼ぶ。`read` の宣言と `source.load` の公開仕様を照合すれば、読み取りを許した場所へ書き込みを持ち込めないことが分かる。関数を一度呼ぶたびに実際に何回ファイルを読むかまでは、許可の上限からは分からない。
 
-この `readAll` は `Fs` 一つと読み取りの許可を明記している。`read` に `failed ⇔ false` は要求していない。取引の外で値を受け取って続きを実行する場合と、取引にも参加できる[汎用の走査](#二つの実体を渡す走査)では、許せる出口が異なる。
+この `readAll` は `Fs` 一つと読み取りの許可を明記している。`read` に `failed ⇔ false` は要求していない。`Fs` は取引の外で使うため、`read` が `fail` で値を渡しても通常の `let` で受け取れる。`readAll` 自身は結果の列を正常に返す。[`trace`](03-higher-order.md#呼び出しの順序と回数を契約にする) が指定するのは `read` の呼び出しである。
 
 ### 作用の上限
 
@@ -204,7 +207,6 @@ load から save を呼ぶための許可が不足しています。
 [第3章の `traverse`](03-higher-order.md) にエフェクト引数を二つ持つ[オーバーロード](15-overloads.md)を加える。次は利用者が書く `walk.spec.wh` の例である。
 
 ```wheel
-// 先頭から各位置で一度ずつ f に x, y を渡し、同じ位置に結果を置く。
 fn traverse[X, Y, A, B, E](
     x: X, y: Y;
     xs: Seq[A],
@@ -213,7 +215,10 @@ fn traverse[X, Y, A, B, E](
 ): Seq[B] !E
     failed ⇔ false
     post len(result) = len(xs)
+    trace result = [ f!(x, y; xs[i]) | i ∈ indices(xs) ]
 ```
+
+[`trace`](03-higher-order.md#呼び出しの順序と回数を契約にする) により、各位置で x、y とその位置の入力を f に渡し、応答を同じ位置に置く。公開宣言から、入力順に一件ずつ処理することが分かる。
 
 例えば `on viewer` のモジュールで、[上の `copy`](#同じ型の引数を二つ受け取る場合) と同じ操作を許す `copyOne` を用意する。読み書きの失敗も `CopyResult` の一つとして正常に返すと宣言する。
 
@@ -259,7 +264,7 @@ impl fn traverse[X, Y, A, B, E](
 
 - 本体はすべての `X`、`Y`、`E` について検査する。`f!(y, x; xs[0])` では引数の型が合う保証がない。両方を同じ型 `X` にした走査でも、入れ替えた作用が `E` に収まる保証がない。例えば第一引数だけを読める `E` なら第二引数を読めてしまう。一般に、渡し先の位置を一つでも変えると、その位置だけで読み取りを許す `E` が反例になる。再帰に渡す実体にも同じ検査が要る。
 - `E` が未確定の本体では `f!` と書く。呼び出し元が取引中ならその取引の中で、外なら外で `E` を使える。`f!` を新しい `tx` で囲む変更は、`E` が取引に参加できる保証も、そこで新しい取引を始められる保証もないので拒否する。
-- `!E` が許すのは操作の上限まで。引数として渡した関数を必ず使うこと、順序、回数は上限と結果の長さからは証明できない。先頭から一度ずつというコメントは、この本体で確認し、テストで照合する。外部操作を契約式の中で再実行して確かめることはしない。
+- [`trace` の検査](13-proofs.md#呼び出しの列を証明する)では、最初に `f!(x, y; xs[0])` を一度呼ぶ。続く再帰は同じ x、y、f で残りの各位置を一度ずつ処理し、結果は `[b] ++ rest` になる。再帰を先に実行すると、`!E` と長さの条件は保てても、最初の呼び出しが契約に合わない。
 
 #### 一件ずつ確定する振込
 
@@ -290,7 +295,7 @@ let replies: Seq[ledger.Reply] ≔ walk.traverse!(accounts, journal; requests, a
 | 上の `attempt` で一件ずつ | 一件目は確定済み。結果は `[Ok, Err(Insufficient)]` | 4 |
 | 外側の一つの `tx` で `transfer` を順に呼ぶ | 一件目も取り消して `fail Err(Insufficient)` | 10 |
 
-前者で処理順だけを逆にして結果を元の位置に置けば、`[Err(Insufficient), Ok]` で残高は 5 になる。許可も結果の長さも同じなので、これらの一致を根拠に処理系が順序を変えることはできない。
+前者で処理順だけを逆にして結果を元の位置に置けば、`[Err(Insufficient), Ok]` で残高は 5 になる。許可と結果の長さは同じでも、`trace` が要求する最初の入力は 6 を送る要求である。5 を先に送る実装は静的に拒否する。二件目が残高不足でも `attempt` が `ret Err(Insufficient)` で戻るため、三件目があればそこへ進む。
 
 #### 共通化する範囲
 
@@ -546,7 +551,7 @@ fn Journal!recordWithFee(a: Accounts; t: Request): Reply
 - `copyOne` と `attempt` の宣言から必要な許可を求めた。同じ実体の共有、異なる型の取り違え、`fail` の可能性、`tx` の組を分割した許可、入れ子の取引、共同確定できない接続先を照合した。
 - 振込元 10、入金先 2 で、額を 2、5、6、11 から選んだ長さ 0〜4 の全 341 列を調べた。一件ずつ確定した結果と全件を一つの取引に入れた結果を、それぞれ残高から求めた予測と照合した。一件ずつの処理を逆順にして返答を元の位置に戻すと、204 列で返答か残高が変わった。閉鎖と記録の失敗はなく、取引の結果を直ちに確認できる場合に限った。
 
-このモデルは例の宣言と呼び出しの一部を読み、振込は第18章の Python モデルで実行する。任意の関数の検査や、呼び出しの順序を証明する処理は含まない。
+このモデルは例の宣言と呼び出しの一部を読み、振込は第18章の Python モデルで実行する。走査の `trace` と本体の対応は[第13章の検査](13-proofs.md#呼び出しの列の照合)で別に確かめる。
 
 [保存記録の照合](check_snapshot.py) は `python3 -B check_snapshot.py` で行う。本文の `snapshot` の宣言と実装の形を確認し、実装の引数だけを `Seq[ℕ]` に狭めた場合と、戻り型から `or none` を落とした場合を拒否した。
 

@@ -33,17 +33,14 @@ def forward(signature, body):
 
 
 def generic():
-    header, = (b for b in BLOCKS if "\nfn traverse[" in b)
+    header, = (b for b in BLOCKS if b.startswith("fn traverse["))
     impl, = (b for b in BLOCKS if b.startswith("impl fn traverse["))
     signature, body = impl.removeprefix("impl ").split(" {\n")
-    assert header.split("\n", 1)[1] == signature + "\n    failed ⇔ false\n    post len(result) = len(xs)\n"
+    assert header == (signature + "\n    failed ⇔ false\n    post len(result) = len(xs)\n"
+                      "    trace result = [ f!(x, y; xs[i]) | i ∈ indices(xs) ]\n")
     assert "x: X, y: Y;" in signature and "xs: Seq[A]" in signature
     assert "f: fn(u: X, v: Y; item: A): B !E\n        failed ⇔ false\n): Seq[B] !E" in signature
     forward(signature, body)
-    assert " ".join(body.split()) == (
-        "if empty(xs) then [] else let b: B ≔ f!(x, y; xs[0]) "
-        "let rest: Seq[B] ≔ traverse!(x, y; tail(xs), f) [b] ++ rest }"
-    )
     for call, pair in product(("f", "traverse"), ("x, x", "y, x", "y, y")):
         bad = body.replace(call + "!(x, y;", call + "!(" + pair + ";")
         reject("position mismatch " + call, forward, signature, bad)
