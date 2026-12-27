@@ -10,22 +10,40 @@ class InvalidModule(Exception):
     pass
 
 
+def integer_ranges(source):
+    """例で使う一行の整数の所属条件を宣言からたどる。名前付きの直和型は含めない。"""
+    bases = re.findall(r"^type (\w+) ≔ \{ \w+ ∈ (\w+) \| .+ \}$", source, re.M)
+    names = {"ℕ", "ℤ"}
+    while True:
+        more = {name for name, base in bases if base in names} - names
+        if not more:
+            return frozenset(names)
+        names.update(more)
+
+
+def selection_type(typ, ranges=()):
+    # 選択時に限り、直接の整数引数の範囲を取り除く。
+    return "ℤ" if typ == "ℕ" or typ in ranges else typ
+
+
 @dataclass(frozen=True)
 class Signature:
     parameters: int
     inputs: tuple
     result: str
 
-    def selection_types(self):
+    def selection_types(self, ranges=()):
         # 例にある有限集合への所属と写像の定義域を、選択時だけ要素の型で見る。
         sets = {f"@{i}": typ[4:-1] for i, typ in enumerate(self.inputs)
                 if typ.startswith("Set[") and typ.endswith("]")}
-        return tuple(re.sub(r"@\d+", lambda m: sets.get(m[0], m[0]), typ)
-                     for typ in self.inputs)
+        inputs = (re.sub(r"@\d+", lambda m: sets.get(m[0], m[0]), typ) for typ in self.inputs)
+        return tuple(selection_type(typ, ranges) for typ in inputs)
 
 
-def read_declarations(source, *, header):
+def read_declarations(source, *, header, ranges=None):
     """本文の一行の関数宣言を読む。引数は単純な型と集合・写像を扱う。"""
+    if ranges is None:
+        ranges = integer_ranges(source)
     imports = {}
     declarations = {}
     public_body = False
@@ -71,7 +89,7 @@ def read_declarations(source, *, header):
             types.append(resolve(typ))
             positions[param] = f"@{i}"
         sig = Signature(int(bool(generic)), tuple(types), resolve(result))
-        key = name, sig.selection_types()
+        key = name, sig.selection_types(ranges)
         if key in declarations:
             raise InvalidModule("duplicate " + name)
         declarations[key] = sig, public_body
@@ -82,8 +100,9 @@ def check_module(header, *implementations):
     declarations = read_declarations(header, header=True)
     public = {key: sig for key, (sig, _) in declarations.items()}
     all_bodies = {}
+    ranges = integer_ranges("\n".join((header, *implementations)))
     for source in implementations:
-        for key, body in read_declarations(source, header=False).items():
+        for key, body in read_declarations(source, header=False, ranges=ranges).items():
             if key in all_bodies:
                 raise InvalidModule("duplicate " + key[0])
             all_bodies[key] = body

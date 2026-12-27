@@ -5,11 +5,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from check_modules import (InvalidModule, check_imports, check_module, examples,
-                           load_module, read_declarations, read_entry)
+                           integer_ranges, load_module, read_declarations, read_entry, selection_type)
 
 
-def select(public, name, inputs):
+def select(public, name, inputs, *, ranges=()):
     """一つのモジュールで、既知の入力型だけから候補を選ぶ。None は入力型が未確定。"""
+    inputs = tuple(selection_type(typ, ranges) for typ in inputs)
     matches = []
     for key in public:
         candidate, params = key
@@ -140,6 +141,31 @@ def check_file_roles():
     print("roles: entry and module resolution separated, 9 platform pairs checked")
 
 
+def check_integer_inputs():
+    ranges = """type Positive ≔ { n ∈ ℕ | n > 0 }
+type Small ≔ { n ∈ Positive | n < 256 }
+type Count ≔ Wrap(ℕ)
+"""
+    names = integer_ranges(ranges)
+    types = ("ℤ", "ℕ", "Positive", "Small")
+    for declared in types:
+        signature = f"fn show(x: {declared}): Text"
+        spec = ranges + signature
+        public = check_module(spec, "impl " + signature + " {\n}\n")
+        for actual in types:
+            key = select(public, "show", (actual,), ranges=names)
+            assert key == ("show", ("ℤ",)) and public[key].inputs == (declared,)
+            if actual != declared:
+                other = f"fn show(x: {actual}): Text"
+                reject("duplicate show", check_module, spec + "\n" + other)
+                reject("signature mismatch show", check_module, spec, "impl " + other + " {\n}\n")
+        reject("no match show", select, public, "show", ("Count",))
+    # Positive の綴りだけから整数の範囲とは判定しない。
+    distinct = "type Positive ≔ Pos(ℕ)\nfn show(x: Positive): Text\nfn show(x: ℤ): Text"
+    assert len(read_declarations(distinct, header=True)) == 2
+    print("integer ranges: 16 selections, 12 duplicate and 12 mismatch cases OK")
+
+
 def check_selection(public):
     types = ("Health", "Damage", "Recovery", "ℕ")
     accepted = 0
@@ -186,4 +212,5 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so that assertions are checked.")
     check_file_roles()
+    check_integer_inputs()
     check_selection(check_layout())
