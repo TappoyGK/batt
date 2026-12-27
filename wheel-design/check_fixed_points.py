@@ -66,10 +66,14 @@ def check_rules():
 
 def closure(edges, roots):
     # 辺の向きは事実が伝わる向き。到達は呼び出し先へ、作用は呼び出し元へ。
+    return explore(roots, edges.__getitem__)
+
+
+def explore(roots, expand):
     seen = set(roots)
-    todo = list(roots)
+    todo = list(seen)
     while todo:
-        for v in edges[todo.pop()]:
+        for v in expand(todo.pop()):
             if v not in seen:
                 seen.add(v)
                 todo.append(v)
