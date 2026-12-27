@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from fractions import Fraction
 from itertools import product
 from pathlib import Path
 
@@ -13,10 +14,33 @@ class InvalidModule(Exception):
 NUMERIC_BASES = {"ℤ": "ℤ", "ℕ": "ℤ", "ℚ": "ℚ"}
 
 
+def resolution_types(source):
+    """草案の「刻み × ℤ」を読む。基底型の選択と、値の所属に使う刻みを分ける。"""
+    result = {}
+    for name, expr in re.findall(r"^type (\w+) ≔ (.+) × ℤ$", source, re.M):
+        literal = expr.replace("−", "-")
+        ratio = re.fullmatch(r"\((-?[0-9]+) ÷ (-?[0-9]+)\)", literal)
+        if ratio:
+            a, b = map(int, ratio.groups())
+            if not b:
+                raise InvalidModule("zero divisor " + name)
+            base, step = "ℚ", Fraction(a, b)
+        elif re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", literal):
+            base = "ℚ" if "." in literal else "ℤ"
+            step = Fraction(literal)
+        else:
+            raise InvalidModule("unsupported step " + name)
+        if step <= 0:
+            raise InvalidModule("nonpositive step " + name)
+        result[name] = (base, step)
+    return result
+
+
 def numeric_bases(source):
     """一行の所属条件をたどり、数の名前を選択時の基底型に対応させる。"""
     bases = re.findall(r"^type (\w+) ≔ \{ \w+ ∈ (\w+) \| .+ \}$", source, re.M)
     known = NUMERIC_BASES.copy()
+    known.update({name: base for name, (base, _) in resolution_types(source).items()})
     while True:
         more = {name: known[base] for name, base in bases if base in known and name not in known}
         if not more:

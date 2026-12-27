@@ -1,0 +1,137 @@
+"""第11章。刻みへの所属と、固定小数点で計算できる条件を有理数の式と照合する。"""
+
+from fractions import Fraction as Q
+from itertools import product
+
+from check_modules import check_module, numeric_bases, resolution_types
+from check_notation import BLOCK
+from check_overloads import reject, select
+from check_precision import nearest, snap
+from check_review import document
+from check_static import decision
+
+
+def declarations():
+    chapter = document("11-operators")
+    blocks = BLOCK.findall(chapter)
+    types, = (b for b in blocks if b.startswith("type Position ≔"))
+    spec, = (b for b in blocks if "fn midpoint(" in b and "impl fn" not in b)
+    impl, = (b for b in blocks if b.startswith("impl fn midpoint("))
+    assert "−300.0 ≤ x ∧ x ≤ 300.0" in spec
+    assert "post result = snap((a + b) ÷ 2, 0.01)" in spec
+    assert "snap((a + b) ÷ 2, 0.01)" in impl
+    steps = resolution_types(types)
+    assert steps == {"Position": ("ℚ", Q(1, 100)), "Velocity": ("ℚ", Q(1, 1000)),
+                     "Volume": ("ℚ", Q(1, 65536))}
+    assert resolution_types("type Even ≔ 2 × ℤ\ntype Doubled ≔ (2 ÷ 1) × ℤ") == {
+        "Even": ("ℤ", Q(2)), "Doubled": ("ℚ", Q(2))
+    }
+    for d in ("0.0", "−0.01", "(0 ÷ 3)"):
+        reject("nonpositive step Bad", resolution_types, f"type Bad ≔ {d} × ℤ")
+    reject("zero divisor Bad", resolution_types, "type Bad ≔ (1 ÷ 0) × ℤ")
+
+    public = check_module(types + spec, impl)
+    bases = numeric_bases(types + spec)
+    key = select(public, "midpoint", ("Position", "Offset"), ranges=bases)
+    assert key == ("midpoint", ("ℚ", "ℚ"))
+    assert public[key].inputs == ("Offset", "Offset") and public[key].result == "Offset"
+    for before, after in (("a: Offset", "a: Position"), ("): Offset", "): Position")):
+        reject("signature mismatch midpoint", check_module, types + spec, impl.replace(before, after))
+    for a, b in product(steps, repeat=2):
+        if a != b:
+            reject("duplicate show", check_module,
+                   types + f"fn show(x: {a}): Text\nfn show(x: {b}): Text")
+    reject("signature mismatch show", check_module, types + "fn show(x: Position): Text",
+           "impl fn show(x: Velocity): Text {\n}\n")
+    nominal = types + "type Location ≔ At(Position)\ntype Speed ≔ Rate(Velocity)\n"
+    header = nominal + "fn show(x: Location): Text\nfn show(x: Speed): Text"
+    names = check_module(header, "impl fn show(x: Location): Text {\n}\n",
+                         "impl fn show(x: Speed): Text {\n}\n")
+    assert len(names) == 2
+    reject("no match show", select, names, "show", ("ℚ",))
+    print("steps: declarations, invalid steps, selection, signatures and wrappers OK")
+    return steps["Position"][1], steps["Velocity"][1], steps["Volume"][1]
+
+
+def fits(x, step):
+    return (x / step).denominator == 1
+
+
+def binding(step):
+    x = Q("0.33")
+    half = x / 2
+    assert fits(x, step) and x * 100 == 33 and fits(x * 100, step)
+    assert half == Q("0.165") and not fits(half, step)
+    assert half * 2 == x
+    assert snap(half, step) == Q("0.16")
+    assert snap(half, step) * 2 == Q("0.32")
+    third = Q(1, 3)
+    assert not fits(third, step)
+    assert snap(third, step) * 100 == 33
+    assert snap(third * 100, step) == Q("33.33")
+
+
+def transfer(source, target, *, witness=None, static=False):
+    """witness はその場所に到達する入力の係数。包含が示せないだけでは拒否しない。"""
+    divisor = (source / target).denominator
+    violation = witness is not None and witness % divisor != 0
+    return decision(divisor == 1, violation=violation, executable=True, static=static)
+
+
+def transfers(coarse, fine, binary):
+    assert transfer(coarse, fine) == "proved"
+    assert transfer(fine, coarse) == "runtime"
+    assert transfer(fine, coarse, static=True) == "unproved"
+    assert transfer(fine, coarse, witness=331) == "counterexample"
+    assert not fits(coarse, binary) and fits(25 * coarse, binary)
+    steps = (coarse, fine, binary, Q(1, 3))
+    passed = total = 0
+    for source, target in product(steps, repeat=2):
+        ratio = source / target
+        for k in range(-256, 257):
+            x = k * source
+            converted, remainder = divmod(k * ratio.numerator, ratio.denominator)
+            assert (remainder == 0) == fits(x, target)
+            if remainder == 0:
+                assert converted * target == x
+                passed += 1
+            else:
+                assert transfer(source, target, witness=k) == "counterexample"
+            total += 1
+    assert (passed, total) == (3164, 8208)
+    print(f"transfer: {passed}/{total} exact")
+
+
+def midpoints(step):
+    limit = 30000
+    assert limit * step == 300
+    # どの和にも、指定範囲の二つの係数を選べる。中点は和だけで決まる。
+    count = ties = overflow = 0
+    for total in range(-2 * limit, 2 * limit + 1):
+        i = total // 2
+        j = total - i
+        assert -limit <= i <= limit and -limit <= j <= limit
+        mean = (step * i + step * j) / 2
+        assert fits(mean, step) == (total % 2 == 0)
+        rounded = nearest(total, 2)
+        assert -limit <= rounded <= limit
+        assert rounded * step == snap(mean, step)
+        if total % 2:
+            assert rounded % 2 == 0
+            ties += 1
+        if not -(2**15) <= total < 2**15:
+            overflow += 1
+        count += 1
+    assert (count, ties, overflow) == (120001, 60000, 54465)
+    wrapped = 2 * limit - 2**16
+    assert nearest(wrapped, 2) * step == Q("-27.68")
+    print(f"midpoint: {count} sums, {ties} ties, {overflow} outside signed 16-bit range")
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Run without -O so that assertions are checked.")
+    position, velocity, volume = declarations()
+    binding(position)
+    transfers(position, velocity, volume)
+    midpoints(position)
