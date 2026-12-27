@@ -50,7 +50,7 @@ hitTwice の 2 回目の hit で p ∈ hit(w, p).alive が必要です。
 
 ```wheel
 fn hitUpToTwice(w: World, p: w.alive): World ≔
-    let r ≔ hit(w, p)
+    let r: World ≔ hit(w, p)
     if p ∈ r.alive then hit(r, p) else r
 ```
 
@@ -156,14 +156,14 @@ fn apply(w: World, e: Joined): World
 `apply` の二つの変更は同時に成立する。事前条件から HP の写像のキーが重複しないことが分かる。ここでの写像の和は定義域が交わらない場合に使う。
 
 ```wheel
-let e ≔ issue!(5)
-let left  ≔ apply(w, e)
-let right ≔ apply(w, e)
+let e: Joined ≔ issue!(5)
+let left: World ≔ apply(w, e)
+let right: World ≔ apply(w, e)
 
 assert left = right
 assert left.hp[e.player] = 5
 
-let another ≔ issue!(5)
+let another: Joined ≔ issue!(5)
 assert another.player ≠ e.player
 ```
 

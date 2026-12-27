@@ -153,8 +153,8 @@ def callbacks():
 
     source = document("04-interfaces")
     rest, passed = re.search(
-        r"mapAccum\(s, \[a\] \+\+ (\w+), f\) ≔\n +let \(t, d\) ≔ f\(s, a\)\n"
-        r" +let \(u, ds\) ≔ mapAccum\(t, (\w+), f\)", source).groups()
+        r"mapAccum\(s, \[a\] \+\+ (\w+), f\) ≔\n +let \(t: S, d: D\) ≔ f\(s, a\)\n"
+        r" +let \(u: S, ds: Seq\[D\]\) ≔ mapAccum\(t, (\w+), f\)", source).groups()
     call = ("mapAccum", "mapAccum", {"xs": relation(passed, rests={rest: "xs"})})
     params = {"mapAccum": ("xs",)}
     assert witness(params, [call], needed={"f"}) is None

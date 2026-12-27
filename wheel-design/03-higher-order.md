@@ -25,8 +25,9 @@ fn damage(
 `p ↦ 式` は引数を一つ取る関数の値を作る。受け取る側の型から p の範囲が分かるときは省略できる。式は草案 02 の公開した等式と同様に、入力と結果の関係を表す。
 
 ```wheel
-let strong ≔ { p ∈ w.alive | w.hp[p] ≥ 2 }
-let two ≔ (p: strong) ↦ w.hp[p] − 2
+let strong: Set[w.alive] ≔ { p ∈ w.alive | w.hp[p] ≥ 2 }
+let two: fn(p: strong): { n ∈ ℕ | n < w.hp[p] } failed ⇔ false ≔
+    p ↦ w.hp[p] − 2
 
 damage(w, strong, two)
 damage(w, w.alive, p ↦ max(0, w.hp[p] − 2))
@@ -39,8 +40,9 @@ damage(w, w.alive, p ↦ max(0, w.hp[p] − 2))
 ### 関数が覚えている値
 
 ```wheel
-let one ≔ (p: w.alive) ↦ w.hp[p] − 1
-let r ≔ damage(w, w.alive, one)
+let one: fn(p: w.alive): { n ∈ ℕ | n < w.hp[p] } failed ⇔ false ≔
+    p ↦ w.hp[p] − 1
+let r: World ≔ damage(w, w.alive, one)
 damage(r, r.alive, one)
 ```
 
@@ -51,8 +53,8 @@ damage(r, r.alive, one)
 ```wheel
 fn dec(h: Positive): ℕ ≔ h − 1
 
-let r ≔ damage(w, w.alive, p ↦ dec(w.hp[p]))
-let s ≔ damage(r, r.alive, p ↦ dec(r.hp[p]))
+let r: World ≔ damage(w, w.alive, p ↦ dec(w.hp[p]))
+let s: World ≔ damage(r, r.alive, p ↦ dec(r.hp[p]))
 ```
 
 これなら HP は 3、2、1 と変化する。捕捉した値の保存方法やクロージャを実際に構築するかはコンパイラが選べる。
@@ -174,7 +176,7 @@ fn keep(n: ℕ): ℕ
 
 ```wheel
 damage(w, targets, p ↦
-    let n ≔ candidate(p)
+    let n: ℕ ≔ candidate(p)
     assert n < w.hp[p]
     n
 )
@@ -186,7 +188,7 @@ damage(w, targets, p ↦
 
 ここでは f が正常に値を渡す場合に限る。`or none` を含むときは[第6章](06-errors.md)の分岐が必要になる。取引中に f が `fail` すれば、[第18章](18-transactions.md)の伝播が先に起こり、g は呼ばれない。第2節で比較した出口のうち、次の式で y に入るのは g に渡せる値だけである。
 
-`f` を呼んだ結果を `g` に渡す。合成の本体は `let y ≔ f(x)` に続く `g(y)` と同じ。以下は契約を考えるための式で、特別な演算子は必要ない。
+`f` を呼んだ結果を `g` に渡す。中間の値の型を B とする。合成の本体は `let y: B ≔ f(x)` に続く `g(y)` と同じ。以下は契約を考えるための式で、特別な演算子は必要ない。
 
 ```text
 入力   P_f(x) ∧ ∀y. (Q_f(x, y) ⇒ P_g(y))
@@ -231,8 +233,10 @@ impl fn tabulate[A, B](
 
 ### 結果を一か所だけ読む場合
 
+ここでも `f` の戻り型を B とする。
+
 ```wheel
-let v ≔ tabulate({1, 2, 3}, f)[1]
+let v: B ≔ tabulate({1, 2, 3}, f)[1]
 ```
 
 第2節のヘッダーから、v を得たらその値が `f(1)` に等しいと分かる。ここで呼び出し全体を `f(1)` に置き換えるには、さらに根拠が要る。例えば本体が同じ入力で `tabulate(s, f)` を呼び続ければ、f が全入力で正常に値を返せても v は得られない。値を渡したときの事後条件だけでは、この実装を排除できない。
@@ -284,19 +288,19 @@ fn groups[A, K](key: A ⇀ K): (image(key) → Set[dom(key)]) ≔
 
 `key` は A の一部、または全部をキーに持つ有限写像。結果の各集合は空でなく、互いに交わらず、すべてを合わせると `dom(key)` になる。入力が空なら結果の定義域も空。式からは、各 x が `key[x]` のグループにちょうど一度属することまで分かる。
 
-**コンパイラ**　宣言を名前ごとにまとめる。宣言の位置や型を名前から独立に保持できる。
+**コンパイラ**　[第1章の `Scope`](README.md) の宣言を名前ごとにまとめる。宣言の位置や型を名前から独立に保持できる。
 
 ```wheel
-let byName ≔ groups(s.name)
-let duplicates ≔ { k ∈ dom(byName) | count(byName[k]) > 1 }
+let byName: image(s.name) → Set[s.decls] ≔ groups(s.name)
+let duplicates: Set[dom(byName)] ≔ { k ∈ dom(byName) | count(byName[k]) > 1 }
 ```
 
 **ゲーム**　命中した弾を相手ごとにまとめる。草案 01 の `impact` で使った `target` と `power` をそのまま使える。
 
 ```wheel
-let byPlayer ≔ groups(target)
-let damageByPlayer ≔ tabulate(dom(byPlayer),
-    p ↦ ∑(b ∈ byPlayer[p]) power[b])
+let byPlayer: image(target) → Set[hits] ≔ groups(target)
+let damageByPlayer: dom(byPlayer) → ℕ ≔
+    tabulate(dom(byPlayer), p ↦ ∑(b ∈ byPlayer[p]) power[b])
 ```
 
 どちらもすでにある写像を渡すだけでよい。分類の規則が関数で与えられた場合は `groups(tabulate(items, keyOf))` と合成できる。二つの中間写像を物理的に確保する義務はない。
@@ -320,8 +324,8 @@ fn traverse[A, B, E](
 
 ```wheel
 let initial: Seq[Positive] ≔ [5, 5]
-let remaining ≔ traverse(initial, dec)
-let joined ≔ traverse!(initial, issue)
+let remaining: Seq[ℕ] ≔ traverse(initial, dec)
+let joined: Seq[Joined] ≔ traverse!(initial, issue)
 
 assert remaining = [4, 4]
 assert joined[0].player ≠ joined[1].player

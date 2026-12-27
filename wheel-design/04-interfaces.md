@@ -58,18 +58,18 @@ record Actor[S] {
 
 fn frame[S](initial: S, order: Seq[Actor[S]], ctx: Context): (S, Seq[Draw]) ≔
     mapAccum(initial, order, (s, a) ↦
-        let next ≔ a.update(s, ctx)
+        let next: S ≔ a.update(s, ctx)
         (next, a.draw(next))
     )
 ```
 
-`mapAccum` は列を先頭から処理し、状態を次へ渡しながら出力を一つずつ集める関数。通常の関数として次の等式で定義できる。空列での結果も決まる。
+`mapAccum` は列を先頭から処理し、状態を次へ渡しながら出力を一つずつ集める関数。状態の型を S、出力一つの型を D とし、通常の関数として次の等式で定義できる。空列での結果も決まる。
 
 ```wheel
 mapAccum(s, [], f) ≔ (s, [])
 mapAccum(s, [a] ++ rest, f) ≔
-    let (t, d) ≔ f(s, a)
-    let (u, ds) ≔ mapAccum(t, rest, f)
+    let (t: S, d: D) ≔ f(s, a)
+    let (u: S, ds: Seq[D]) ≔ mapAccum(t, rest, f)
     (u, [d] ++ ds)
 ```
 
@@ -92,8 +92,9 @@ fn enemy(e: start.enemies): Actor[S] ≔
         draw   ≔ s ↦ Arrow(s.right[e])
     }
 
-let a ≔ player(p)
-let (end, pictures) ≔ frame(start, [a, enemy(e), a], Context { dx ≔ 1 })
+let a: Actor[S] ≔ player(p)
+let (end: S, pictures: Seq[Draw]) ≔
+    frame(start, [a, enemy(e), a], Context { dx ≔ 1 })
 ```
 
 `start` と S はこの例の外側で束縛している。p は `start.players` に属し、どの `s: S` でも `s.players = start.players`。したがって `s.x[p]` は毎回読める。敵についても同様。二つの `a` が同じ記憶領域を共有する必要はない。`player(p)` を別々に二度評価して並べても結果は等しい。
@@ -127,7 +128,7 @@ fn actor(k: Key): Actor[S] ≔
         E(e) ↦ enemy(e)
     }
 
-let order ≔ [P(p), E(e), P(p)]
+let order: Seq[Key] ≔ [P(p), E(e), P(p)]
 ```
 
 列には種類と個体を残す。必要な操作は `match` で定義できる。全ケースを扱ったか検査でき、種類を比較する処理や、新しい操作の追加が容易。種類を追加するときは、全ケースの処理を約束した箇所を見直す。種類が決まっている命令列、構文木、入力イベントに向く。
@@ -138,7 +139,7 @@ let order ≔ [P(p), E(e), P(p)]
 
 一方で、関数の値そのものに等値比較は定義していない。`a = b` で個体の一致を調べたり、クロージャをゲームの保存形式として使ったりはしない。順序を保存する必要があれば、例えば A のキー列を保存し、実行時に B へ変換できる。永続化する個体の復元規則は別途必要になる。
 
-例えば `let order ≔ [player(p), enemy(e)]` で作った列を[第6章の `first`](06-errors.md) に渡し、a を受け取ったとする。ヘッダーの `post result = xs[0]` から、`a.draw(s)` に使うのは先頭の `player(p)` が持つ描画関数だと分かる。二つの `Actor[S]` を渡して `if a = b then …` と分岐するには実行時の等値判定が必要なので、この型では書けない。
+例えば `let order: Seq[Actor[S]] ≔ [player(p), enemy(e)]` で作った列を[第6章の `first`](06-errors.md) に渡し、a を受け取ったとする。ヘッダーの `post result = xs[0]` から、`a.draw(s)` に使うのは先頭の `player(p)` が持つ描画関数だと分かる。二つの `Actor[S]` を渡して `if a = b then …` と分岐するには実行時の等値判定が必要なので、この型では書けない。
 
 ### C　存在型
 
@@ -154,7 +155,7 @@ type Packed[S] ≔ ∃A. {
 
 ```wheel
 open packed as (A, x) in
-    let t ≔ x.update(x.id, s, ctx)
+    let t: S ≔ x.update(x.id, s, ctx)
     (t, x.draw(x.id, t))
 ```
 
@@ -260,7 +261,7 @@ record Exchange[S] {
 fn turn(p: Player, s: Stage, ctx: Context): (Stage, Seq[Draw]) ≔
     if p ∉ s.players then (s, [])
     else
-        let t ≔ s with { x[p] ≔ s.x[p] + ctx.dx }
+        let t: Stage ≔ s with { x[p] ≔ s.x[p] + ctx.dx }
         (t, [Dot(t.x[p])])
 ```
 

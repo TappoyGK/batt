@@ -26,7 +26,7 @@ fn share(total: ℕ, people: ℕ): (ℕ, ℕ) or none
 impl fn share(total: ℕ, people: ℕ): (ℕ, ℕ) or none {
     if people = 0 then none
     else
-        let (q, r) ≔ divRem(total, people)
+        let (q: ℤ, r: ℕ) ≔ divRem(total, people)
         (q, r)
 }
 ```

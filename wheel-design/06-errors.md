@@ -105,25 +105,25 @@ batt の既存バイナリでは、上の関数に `[7]` を渡しても `first(
 wheel でも `T or none` は関数の返し方だけを表す。`none` は値を渡さず完了する経路を指定する記法とする。関数自体は引数に渡したり格納したりでき、そのシグネチャには値を返さない場合があることが残る。
 
 ```wheel
-let x ≔ first(xs) or fallback()
-if let x ≔ first(xs) then use(x) else onEmpty()
+let x: T ≔ first(xs) or fallback()
+if let x: T ≔ first(xs) then use(x) else onEmpty()
 ```
 
-`first(xs)` は一度だけ実行する。`or` の右辺と `if let` の `else` 側は、値を受け取らなかったときだけ実行する。右辺にも同じ返し方の関数を置ける。どちらからも値が得られなければ、呼び出した場所でさらに処理するか、同じ返し方を許す関数に委譲する。
+各例で `xs: Seq[T]` とし、`first(xs)` は一度だけ実行する。[束縛する型](10-inference.md#局所変数に型を書く範囲)への所属違反では `else` に進めない。`or` の右辺と `if let` の `else` 側は、値を受け取らなかったときだけ実行する。右辺にも同じ返し方の関数を置ける。どちらからも値が得られなければ、呼び出した場所でさらに処理するか、同じ返し方を許す関数に委譲する。
 
 | 例 | 受け付けない理由 |
 | --- | --- |
-| `let saved ≔ first(xs)` | 値がない経路の扱いが決まっていない |
-| `let _ ≔ first(xs)`、未処理の呼び出し文 | どちらの経路も処理せずに捨てている |
-| `let x ≔ none`、`[none]`、`first(xs) = none` | 束縛、格納、比較の対象になる値がない |
+| `let saved: T ≔ first(xs)` | 値がない経路の扱いが決まっていない |
+| `let _: T ≔ first(xs)`、未処理の呼び出し文 | どちらの経路も処理せずに捨てている |
+| `let x: T ≔ none`、`[none]`、`first(xs) = none` | 束縛、格納、比較の対象になる値がない |
 | `field: T or none`、`Seq[T or none]` | 値の型が必要な位置に戻り値形式を書いている |
 
 ### 値があるときだけ先へ進む
 
 ```wheel
 fn sumTwo(a: Seq[ℤ], b: Seq[ℤ]): Positive or none ≔
-    let x ≔ findPositive(a)?
-    let y ≔ findPositive(b)?
+    let x: Positive ≔ findPositive(a)?
+    let y: Positive ≔ findPositive(b)?
     x + y
 ```
 
@@ -202,7 +202,7 @@ record Cache {
 type Result[T, E] ≔ Ok(T) | Err(E)
 
 fn probe(s: Scope, x: Text): Result[Decl, Diagnostic] or none ≔
-    let ds ≔ lookup(s, x)
+    let ds: Set[Decl] ≔ lookup(s, x)
     if empty(ds) then none
     else if count(ds) = 1 then Ok(only(ds))
     else Err(duplicate(x, ds))
@@ -225,7 +225,7 @@ fn chain(c, item, ops): Read[Expr] ≔
     more(left, rest, item, ops)
 
 fn more(left, c, item, ops): Read[Expr] ≔
-    if let (op, rest) ≔ nextOp(c, ops) then
+    if let (op: Token, rest: Tokens) ≔ nextOp(c, ops) then
         let Parsed(right, tail) ≔ item(rest)?
         more(Binary(op, left, right), tail, item, ops)
     else Parsed(left, c)
@@ -236,7 +236,7 @@ fn more(left, c, item, ops): Read[Expr] ≔
 
 `let Parsed(…) ≔ item(c)?` は直和型のパターン照合を短く書く案。値を一度受け取り、一致すれば続きの式を評価し、一致しなければ残りのケースをその式の結果にする。伝播できるのは同じ直和型の宣言に属していて、結果型がその中身を受け取れる場合に限る。`Read` を返せない `drive` の一段では `Done(Failed(d))` などの明示が必要になる。
 
-`let x ≔ findPositive(a)?` では、値が渡されなかった経路を伝播する。両形式を同じ記号で書くかどうかは構文上の課題として残す。意味はそれぞれ束縛と分岐で説明できる。`?` 自身はどちらでも取り消しを指示しない。[第18章](18-transactions.md)では、`tx` の中で `fail` が起きたらその `tx` 全体の更新を取り消す。`?` や `or` でその失敗の結果を処理できるのは、取り消しを終えた後になる。正常に戻った場合は `tx` の中でも使える。
+`let x: Positive ≔ findPositive(a)?` では、値が渡されなかった経路を伝播する。両形式を同じ記号で書くかどうかは構文上の課題として残す。意味はそれぞれ束縛と分岐で説明できる。`?` 自身はどちらでも取り消しを指示しない。[第18章](18-transactions.md)では、`tx` の中で `fail` が起きたらその `tx` 全体の更新を取り消す。`?` や `or` でその失敗の結果を処理できるのは、取り消しを終えた後になる。正常に戻った場合は `tx` の中でも使える。
 
 [第18章の詰め替え](18-transactions.md) は `fail` が届いたときだけ、その出口で渡すものを決める。`ret none` は通常の不在なので、詰め替えの `none` の枝を使わない。`fail none` は伝播先が不在を許せばそのまま渡せる。値を要求する場合は `fail { none ↦ SaveUnavailable }` のように明示し、`fail SaveUnavailable` として伝播する。
 

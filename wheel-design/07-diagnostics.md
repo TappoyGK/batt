@@ -78,20 +78,21 @@ m[k] = Err(d)  ⇔   k ∈ dom(r.errors) ∧ r.errors[k] = d
 
 ## 3　入力の依存関係をそのまま書く
 
-第 1 節の例で、名前の出現箇所を個体 `Use` とする。同じ文字列の `x` が二度現れれば、出現箇所は二つある。使用位置ごとに期待する型が決まっているものとする。
+第 1 節の例で、名前の出現箇所を個体 `Use` とする。同じ文字列の `x` が二度現れれば、出現箇所は二つある。使用位置ごとに期待する型が決まっているものとする。名前解決は対応する宣言 `Decl`、引数の型検査は確認した型 `Type` を返す。失敗の理由は第4節の `Problem` で表す。
 
 ```wheel
-let names ≔ checkAll(uses, u ↦ resolveAt(u))
-let types ≔ checkAll(dom(names.values),
-    u ↦ checkArgument(names.values[u], expected[u]))
+let names: Checks[Use, Decl, Problem] ≔ checkAll(uses, u ↦ resolveAt(u))
+let types: Checks[Use, Type, Problem] ≔
+    checkAll(dom(names.values),
+        u ↦ checkArgument(names.values[u], expected[u]))
 ```
 
 `resolveAt` は草案 06 のスコープ探索に使用位置を付ける。内側に何もないときだけ外側を探す。内側に重複があれば、有効な宣言が一つも選べなくても、その名前について外側を探してはならない。
 
 ```wheel
-let byName ≔ groups(inner.name)
-let declared ≔ dom(byName)
-let unique ≔ { x ∈ declared | count(byName[x]) = 1 }
+let byName: image(inner.name) → Set[inner.decls] ≔ groups(inner.name)
+let declared: Set[Text] ≔ dom(byName)
+let unique: Set[declared] ≔ { x ∈ declared | count(byName[x]) = 1 }
 ```
 
 外側に進む条件は `x ∉ declared`。誤って `x ∉ unique` と書くと、重複した名前が外側の宣言を指してしまう。
@@ -136,10 +137,10 @@ type Problem ≔
 - 未定義と型不一致は出現箇所を含める。同じ文面でも別の位置なら別々の問題として扱う。この粒度はコンパイラの方針である。
 
 ```wheel
-let problems ≔ declarationProblems
-             ∪ image(names.errors)
-             ∪ image(types.errors)
-let affected ≔ groups(names.errors)
+let problems: Set[Problem] ≔
+    declarationProblems ∪ image(names.errors) ∪ image(types.errors)
+let affected: image(names.errors) → Set[dom(names.errors)] ≔
+    groups(names.errors)
 ```
 
 `declarationProblems` は宣言の検査で得た重複の集合。`groups` は草案 03 の逆引き。例の `Duplicate` には二つの参照が集まる。参照のない重複は `dom(affected)` の外にあるので、関連箇所の表示を省く。
@@ -185,8 +186,9 @@ fn tryTraverse[A, B, D, E](
     check: fn(A): Result[B, D] !E
         failed ⇔ false
 ): Result[Seq[B], D] !E ≔
-    drive!((xs, []), state ↦
-        let (rest, out) ≔ state
+    let initial: (Seq[A], Seq[B]) ≔ (xs, [])
+    drive!(initial, state ↦
+        let (rest: Seq[A], out: Seq[B]) ≔ state
         if empty(rest) then Done(Ok(out))
         else match check!(head(rest)) {
             Ok(v)  ↦ Next((tail(rest), out ++ [v]))

@@ -213,7 +213,7 @@ fn total[K, T: Eq](
     pre ∀k ∈ keys. value(k)↓
     failed ⇔ false
 ≔
-    let values ≔ { k ↦ value(k) | k ∈ keys }
+    let values: keys → T ≔ { k ↦ value(k) | k ∈ keys }
     foldSet(keys, m.unit, (s, k) ↦ m.join(s, values[k]))
 ```
 

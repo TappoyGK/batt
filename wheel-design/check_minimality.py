@@ -19,7 +19,7 @@ def declarations():
 
     chapter = document("09-fixed-points")
     signature, = re.findall(r"^fn least\[T\]\(.*?^\): Set\[u\]", chapter, re.M | re.S)
-    assert f"impl {signature} {{\n    drive(∅, known ↦" in chapter
+    assert f"impl {signature} {{\n    drive(∅, (known: Set[u]) ↦" in chapter
     assert """    failed ⇔ false
     post rule(result) = result
     post ∀c ⊆ u. rule(c) ⊆ c ⇒ result ⊆ c""" in chapter

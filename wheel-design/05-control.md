@@ -76,11 +76,12 @@ fn drive[S, R, E](
 
 ```wheel
 fn prefixSum(xs: Seq[ℤ]): (ℕ, ℕ) ≔
-    drive((0, 0), state ↦
-        let (i, total) ≔ state
+    let initial: (ℕ, ℕ) ≔ (0, 0)
+    drive(initial, state ↦
+        let (i: ℕ, total: ℕ) ≔ state
         if i = len(xs) then Done((i, total))
         else
-            let x ≔ xs[i]
+            let x: ℤ ≔ xs[i]
             if x < 0 then Done((i, total))
             else if x = 0 then Next((i + 1, total))
             else Next((i + 1, total + x))
@@ -93,7 +94,7 @@ fn prefixSum(xs: Seq[ℤ]): (ℕ, ℕ) ≔
 
 ```wheel
 fn prefixSum(xs: Seq[ℤ]): (ℕ, ℕ) ≔
-    let (ys, _) ≔ span(xs, x ↦ x ≥ 0)
+    let (ys: Seq[ℤ], _: Seq[ℤ]) ≔ span(xs, x ↦ x ≥ 0)
     (len(ys), ∑(i ∈ indices(ys)) ys[i])
 ```
 
@@ -179,7 +180,7 @@ Space = 空白または水平タブの連続
 記号  = + - * ( )
 ```
 
-この例での `Chars` は同じ入力とその読み取り位置を持つ値。`Tokens` も同様。文字位置とトークンの添字は区別する。診断はトークンが持つ元の文字位置を使う。EOF の位置は末尾の空白も含めた元の入力長。この例の字句は ASCII に限定する。
+この例での `Chars` は同じ入力とその読み取り位置を持つ値。`Tokens` も同様。文字位置とトークンの添字は区別する。診断はトークンが持つ元の文字位置を使う。EOF の位置は末尾の空白も含めた元の入力長。この例の字句は ASCII に限定する。`Chars` に対する `span` は、読み取った文字列を `Text`、続きの入力を `Chars` で返す。
 
 ### バイト列から文字列を得る境界
 
@@ -209,19 +210,20 @@ span("+34",    isNamePart) = ("",    "+34")
 
 ```wheel
 fn lex(src: Chars): Result[Seq[Token], Diagnostic] ≔
-    drive((src, []), state ↦
-        let (c, out) ≔ state
+    let initial: (Chars, Seq[Token]) ≔ (src, [])
+    drive(initial, state ↦
+        let (c: Chars, out: Seq[Token]) ≔ state
         if empty(c) then Done(Ok(out ++ [eof(pos(c))]))
         else
-            let ch ≔ head(c)
+            let ch: Char ≔ head(c)
             if isSpace(ch) then
-                let (_, rest) ≔ span(c, isSpace)
+                let (_: Text, rest: Chars) ≔ span(c, isSpace)
                 Next((rest, out))
             else if isNameStart(ch) then
-                let (word, rest) ≔ span(c, isNamePart)
+                let (word: Text, rest: Chars) ≔ span(c, isNamePart)
                 Next((rest, out ++ [Name(word, pos(c))]))
             else if isDigit(ch) then
-                let (digits, rest) ≔ span(c, isDigit)
+                let (digits: Text, rest: Chars) ≔ span(c, isDigit)
                 Next((rest, out ++ [Num(digits, pos(c))]))
             else if isSymbol(ch) then
                 Next((tail(c), out ++ [symbol(ch, pos(c))]))
@@ -270,8 +272,8 @@ fn chain(
         Failed(d) ↦ Failed(d)
         Parsed(first, rest) ↦
             drive((first, rest), state ↦
-                let (left, r) ≔ state
-                let op ≔ peek(r)
+                let (left: Expr, r: Tokens) ≔ state
+                let op: Token ≔ peek(r)
                 if op.kind ∉ ops then Done(Parsed(left, r))
                 else match item(advance(r)) {
                     Failed(d) ↦ Done(Failed(d))

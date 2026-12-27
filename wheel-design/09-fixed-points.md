@@ -176,8 +176,8 @@ impl fn least[T](
     rule: fn(Set[u]): Set[u]
         failed ⇔ false
 ): Set[u] {
-    drive(∅, known ↦
-        let next ≔ rule(known)
+    drive(∅, (known: Set[u]) ↦
+        let next: Set[u] ≔ rule(known)
         if next = known then Done(known) else Next(next))
 }
 ```
@@ -221,7 +221,7 @@ s を渡した結果の要素 y を一つ取る。y が入口なら、t でも�
 
 `⋃` は添字を増やせば行き先を追加できる。`⋂` は添字を増やせば満たすべき条件が増える。どちらも本体の集合を広げること自体は結果を狭めない。比較に使う x は両方の添字集合に入る範囲でだけ固定する。片方にしかない x を他方で読む根拠にはしない。
 
-[第13章](13-proofs.md)と同じく、束縛と演算の宣言を決めてから調べる。`let a ≔ known` の a への要求は定義式に戻す。式が同じ値を渡すことは、束縛を区別して `known` に依存しないことや、確認済みの等式から示す。同じ記号を使う[利用者定義の演算](11-operators.md)に表の法則を仮定しない。
+[第13章](13-proofs.md)と同じく、束縛と演算の宣言を決めてから調べる。`let a: Set[u] ≔ known` の a への要求は定義式に戻す。式が同じ値を渡すことは、束縛を区別して `known` に依存しないことや、確認済みの等式から示す。同じ記号を使う[利用者定義の演算](11-operators.md)に表の法則を仮定しない。
 
 - **レシピ**　`r.needs ⊆ known` の左辺は同じ r で固定され、右辺には順方向を求める。s で材料のそろったレシピは t でも使え、`r.output` も変わらない。よって `makeable` の規則は単調。
 - **差集合**　`known ∖ blocked` では、`blocked` が固定なら右辺への逆方向の要求を満たし、式全体は順方向になる。`u ∖ (u ∖ known)` では方向を二度反転するので、最後に `known` に必要なのは順方向になる。
@@ -333,11 +333,11 @@ main → A ⇄ B
 まず、互いの本体から作用を一緒に推論する範囲だけを考える。`base[f]` は f の直接の操作などからすでに必要と分かっている作用、`depends[f]` は必要な作用を f に伝える呼び出し先の集合。
 
 ```wheel
-let callers ≔ tabulate(functions, g ↦
-    { f ∈ functions | g ∈ depends[f] })
+let callers: functions → Set[functions] ≔
+    tabulate(functions, g ↦ { f ∈ functions | g ∈ depends[f] })
 
-let needsClock ≔ closure(callers,
-    { f ∈ functions | Clock ∈ base[f] })
+let needsClock: Set[functions] ≔
+    closure(callers, { f ∈ functions | Clock ∈ base[f] })
 ```
 
 ここでの Clock は処理系が扱う作用の種類を表す。解析中に実際の時計は読まない。作用 e ごとに同じ式で求めた集合に f が入っていれば、f の必要な作用に e が入る。これは次の連立方程式の最小解に等しい。

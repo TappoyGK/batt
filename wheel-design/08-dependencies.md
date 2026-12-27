@@ -25,7 +25,7 @@ a しか監視していなければ、b の追加を見落とす。a を選ぶ�
 fn probe(s: Scope, x: Text): Result[Decl, Diagnostic] or none
     defined ⇔ x ∈ image(s.name)
 ≔
-    let ds ≔ lookup(s, x)
+    let ds: Set[Decl] ≔ lookup(s, x)
     if empty(ds) then none
     else if count(ds) = 1 then Ok(only(ds))
     else Err(duplicate(x, ds))
@@ -34,7 +34,7 @@ fn probe(s: Scope, x: Text): Result[Decl, Diagnostic] or none
 `defined ⇔` は [草案 06 の式](06-errors.md) から導ける条件をここで明記したもの。宣言がなければ渡す値はない。宣言が重複していれば診断が渡る。
 
 ```wheel
-let byName ≔ groups(inner.name)
+let byName: image(inner.name) → Set[inner.decls] ≔ groups(inner.name)
 ```
 
 このとき `x ∈ image(inner.name)` と `x ∈ dom(byName)` は同じ条件。内側に x がなかったことは `x ∉ dom(byName)` と書ける。処理系は「内側の x を調べた」という依存を残せる。写像には x の項目を作らずに済む。未検査と検査済みの区別が必要なら、調べたキーの集合を別に持てる。
@@ -94,9 +94,10 @@ C は余分なキーを含んでよい。C のうち変更後の定義域から�
 [草案 07](07-diagnostics.md) の例で、型判定に必要な情報を分ける。ここでは参照先の型は必ず得られ、期待する型も使用位置ごとに決まっている。
 
 ```wheel
-let names ≔ checkAll(uses, u ↦ resolveAt(u))
-let actual ≔ tabulate(dom(names.values), u ↦ declaredType[names.values[u]])
-let fits ≔ tabulate(dom(actual), u ↦ actual[u] = expected[u])
+let names: Checks[Use, Decl, Problem] ≔ checkAll(uses, u ↦ resolveAt(u))
+let actual: dom(names.values) → Type ≔
+    tabulate(dom(names.values), u ↦ declaredType[names.values[u]])
+let fits: dom(actual) → Bool ≔ tabulate(dom(actual), u ↦ actual[u] = expected[u])
 ```
 
 1. 使用位置の追加、削除、綴りの変更と、その位置で探す名前の ΔR を拾う。参照先と名前解決の診断を更新する。

@@ -153,8 +153,8 @@ record Scene {
 
 ```wheel
 fn leave(s: Scene, p: s.players): Scene {
-    let keep ≔ s.players ∖ {p}
-    let remain ≔ { b ∈ s.bullets | s.owner[b] ∈ keep }
+    let keep: Set[s.players] ≔ s.players ∖ {p}
+    let remain: Set[s.bullets] ≔ { b ∈ s.bullets | s.owner[b] ∈ keep }
     s with {
         players ≔ keep
         hp ≔ restrict(s.hp, keep)
@@ -350,6 +350,7 @@ fn lookup(s: Scope, x: Text): Set[Decl] {
 | [個体の同一性](02-functions.md)と[数値の用途](10-inference.md)を区別する | 個体の生成と一ケースの直和型を使い分けられる。属性のない個体も、等しい値を別々の人が持つ場合も表せる。記録をまたぐ同一性は別途必要 |
 | 異なる動作を同じ列に入れ、型ごとの操作を呼ぶ | [関数を持つレコード](04-interfaces.md)と[オーバーロード](15-overloads.md)で既出の例は書ける。専用のインターフェースやメソッドの追加は見送る。関数の等値比較や暗黙の実装探索はできない |
 | 処理系が違っても同じ契約を検査できるようにする | [第13章の規則案](13-proofs.md)で受理を決める根拠を固定する。追加で分かった性質は最適化や診断に使える。まず探索と写像の構築に必要な範囲を定めた |
+| 局所変数が受け取る型をその場で確認する | [`let` と `if let`](10-inference.md#局所変数に型を書く範囲) は組の各位置を含めて型を書く。ケースの中の名前には、照合したケースの引数型を使う |
 | 汎用関数に必要な演算を宣言する | [`T: Eq`](10-inference.md#型引数に必要な演算) は二つの値の等しさを判定できることを要求する。加算は関数で渡し、[括り方や順序を変える根拠](12-laws.md)は別に示す |
 | 比較できない要素でも結果を指定する | [`first`、`get`](06-errors.md) と [`tabulate`](03-higher-order.md) は返した値の等式を公開する。等しさを静的に示せれば要素の比較は要らない。証明も実行時の検査もできない実装は受理しない |
 | [構文木](05-control.md#有限の構文木をたどる)を走査する | `Expr` の二項式は二つの `Expr` を子に持つ有限の木。`match` で取り出した子へ進むと高さが減る。[停止の証明](13-proofs.md#構文木の子へ進むとき)には走査中に呼ぶ関数の停止も要る |
