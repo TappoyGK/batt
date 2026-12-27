@@ -1,5 +1,6 @@
 """第13章の停止の規則。本文の決まった形から呼び出しごとの大きさを取り出す。"""
 
+from collections import Counter
 from graphlib import CycleError, TopologicalSorter
 from itertools import combinations, permutations, product
 import re
@@ -36,7 +37,7 @@ def decreases(chosen, calls):
             origins.append(origin)
             strict |= smaller
         # 同じ元の引数を二度使うと和の上限が崩れる。
-        if sorted(origins) != sorted(chosen[caller]):
+        if Counter(origins) != Counter(chosen[caller]):
             return False
         if not strict:
             weak.add(callee, caller)
@@ -47,13 +48,20 @@ def decreases(chosen, calls):
     return True
 
 
-def witness(params, calls, *, needed=(), known=()):
+def witness(params, calls, *, needed=(), known=(), bounds=None):
     """再帰する一組の関数を受け取る。検査済みの外側の停止条件だけを仮定する。"""
     if not set(needed) <= set(known):
         return None
+
+    def measures(fn, width):
+        # Set[u] の x では、要素数 x と残りの数 (u, x) から一方だけを選ぶ。
+        upper = (bounds or {}).get(fn, {})
+        for names in combinations(params[fn], width):
+            yield from product(*[(x, (upper[x], x)) if x in upper else (x,) for x in names])
+
     # 一対一の対応を求めるので、組の中で選ぶ引数の個数は共通。
     for width in range(1, min(map(len, params.values())) + 1):
-        choices = [combinations(names, width) for names in params.values()]
+        choices = [measures(fn, width) for fn in params]
         for selected in product(*choices):
             chosen = dict(zip(params, selected))
             if decreases(chosen, calls):
