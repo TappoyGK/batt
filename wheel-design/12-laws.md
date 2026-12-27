@@ -59,7 +59,7 @@ fn outcomes[K, S](
 
 最初にどの k を使うかを全部試し、残りの集合で同じことを繰り返す。再帰のたびにキーは一つ減る。`step` は元の集合のどのキーにも使えるので、残りの集合にも使える。`k ∈ keys` と `step` の停止の前提から、[第13章の規則案](13-proofs.md)で `outcomes` の停止を示せる。集合に含まれるか不明な要素を一つ除くだけでは、要素数が変わらない可能性がある。
 
-この例では S の等値判定ができ、`step` は与えられた状態とキーの範囲で必ず正常に値を返す純粋な関数とする。途中で契約違反を起こす順序や停止しない順序を、結果集合から黙って外すことはできない。
+戻り型 `Set[S]` が S の[等値判定](10-inference.md#型引数に必要な演算)を要求する。この例では `step` は与えられた状態とキーの範囲で必ず正常に値を返す純粋な関数とする。途中で契約違反を起こす順序や停止しない順序を、結果集合から黙って外すことはできない。
 
 | 得られる集合 | 意味 |
 | --- | --- |
@@ -74,7 +74,7 @@ fn outcomes[K, S](
 二つの更新を入れ替えてよいかを、普通の関数で書く。
 
 ```wheel
-fn commuteAt[S, K](
+fn commuteAt[S: Eq, K](
     step: fn(S, K): S
         failed ⇔ false,
     s: S,
@@ -85,10 +85,10 @@ fn commuteAt[S, K](
 ≔ step(step(s, a), b) = step(step(s, b), a)
 ```
 
-この関数が答えるのは、与えられた s、a、b についての問い。どの範囲に成立を要求するかは、使う側で指定する。
+`commuteAt` は二つの更新結果を比較して真偽を返すので `S: Eq` を要求する。a と b 自体は比較しない。どの範囲に成立を要求するかは、使う側で指定する。
 
 ```wheel
-fn foldSet[K, S](
+fn foldSet[K, S: Eq](
     keys: Set[K],
     start: S,
     step: fn(S, keys): S
@@ -99,6 +99,8 @@ fn foldSet[K, S](
     failed ⇔ false
 ≔ only(outcomes(keys, start, step))
 ```
+
+`foldSet` は `commuteAt` と `outcomes` の両方で S の比較が必要になる。結果は集合から一つ取り出した S なので、`foldSet` 自身の戻り型にはこの要求が現れない。そこで `S: Eq` を明記する。K の条件は `Set[K]` から分かる。
 
 [第3章の関数型](03-higher-order.md)から、`step` が `fail` せず、値を渡すときは S を渡すことが分かる。最初の `pre` は今回の各入力で停止することを要求する。二つ目の `pre` は更新の交換条件である。
 
@@ -136,7 +138,7 @@ c(s) ≔ s + 1
 [草案 11 の Damage](11-operators.md) で、二つの更新をまとめて実行してよいかを調べる。
 
 ```wheel
-fn compatibleAt[S, D](
+fn compatibleAt[S: Eq, D](
     apply: fn(S, D): S
         failed ⇔ false,
     join: fn(D, D): D
@@ -183,7 +185,7 @@ type CommutativeMonoid[T] ≔ { m ∈ Monoid[T] |
 }
 ```
 
-単位元と結合則を備えたものをモノイドと呼ぶ。さらに交換則を備えたものが可換モノイド。これらはライブラリの作者が付けた型名で、処理系が予約する名前はない。ここでも T は等値を判定でき、演算は必要な範囲で純粋かつ全域とする。
+単位元と結合則を備えたものをモノイドと呼ぶ。さらに交換則を備えたものが可換モノイド。これらはライブラリの作者が付けた型名で、処理系が予約する名前はない。以下の具体例ではいずれも T の等値を判定でき、演算は必要な範囲で純粋かつ全域とする。`Merge[T]` は単位元と演算を保持するだけなので、T の比較を要求しない。`Monoid[T]` の法則も静的に証明できれば、等式の検査に比較演算を使わずに済む。
 
 ```wheel
 let damage: CommutativeMonoid[Damage] ≔ Merge[Damage] {
@@ -202,7 +204,7 @@ let movement: Monoid[Advance] ≔ Merge[Advance] {
 ### 集合についての集計をライブラリで作る
 
 ```wheel
-fn total[K, T](
+fn total[K, T: Eq](
     keys: Set[K],
     value: fn(keys): T
         failed ⇔ false,
@@ -214,6 +216,8 @@ fn total[K, T](
     let values ≔ { k ↦ value(k) | k ∈ keys }
     foldSet(keys, m.unit, (s, k) ↦ m.join(s, values[k]))
 ```
+
+`total` は `foldSet` の状態 S に T を使うので `T: Eq` を引き継ぐ。`CommutativeMonoid[T]` の法則だけでは、T の任意の二つの値を比較する手順は得られない。
 
 `value(k)↓` だけからは、`value(k)` の値を使えると結論できない。そこで先に各キーの値を写像にまとめる。契約違反があればそこで止まる。`foldSet` に進んだ時点では、どの k でも `values[k]` が T の値として存在する。写像は仕様上の中間値で、検査の成否と結果を保てるなら、実装は写像の構築と集計を一度の走査にまとめられる。
 

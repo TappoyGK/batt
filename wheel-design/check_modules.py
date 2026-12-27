@@ -71,6 +71,7 @@ class Signature:
     parameters: int
     inputs: tuple
     result: str
+    explicit_eq: bool = False  # このモデルの型パラメータは高々一つ。候補選択には使わない。
 
     def selection_types(self, ranges=None):
         # 例にある有限集合への所属と写像の定義域を、選択時だけ要素の型で見る。
@@ -102,11 +103,11 @@ def read_declarations(source, *, header, ranges=None):
         public_body = text.startswith("impl ")
         if header and (public_body or text.endswith("{")):
             raise InvalidModule("implementation in header")
-        signature = re.fullmatch(r"(?:impl )?fn (\w+)(?:\[(\w+)\])?\((.*)\): (.+)",
+        signature = re.fullmatch(r"(?:impl )?fn (\w+)(?:\[(\w+)(: Eq)?\])?\((.*)\): (.+)",
                                  text.split(" {", 1)[0])
         if not signature:
             raise InvalidModule("malformed signature")
-        name, generic, args, result = signature.groups()
+        name, generic, eq, args, result = signature.groups()
         # このモデルで扱う型に停止の命題は置けない。
         if "↓" in args or "↓" in result:
             raise InvalidModule("termination predicate in type")
@@ -134,7 +135,7 @@ def read_declarations(source, *, header, ranges=None):
                     raise InvalidModule("invalid index source " + dep[1])
             types.append(resolve(typ))
             positions[param] = f"@{i}"
-        sig = Signature(int(bool(generic)), tuple(types), resolve(result))
+        sig = Signature(int(bool(generic)), tuple(types), resolve(result), bool(eq))
         key = name, sig.selection_types(ranges)
         if key in declarations:
             raise InvalidModule("duplicate " + name)
