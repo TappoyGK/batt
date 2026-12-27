@@ -127,7 +127,8 @@ def declarations():
     impl, = re.findall(r"^impl fn tabulate\[.*?^}", chapter, re.M | re.S)
     assert "f: fn(x: s): B\n        failed ⇔ false" in header
     # この例の型は同じ名前で書かれている。外側の契約だけを取り除く。
-    signature, _ = header.split("\n    failed ⇔ false\n", 1)
+    signature, post = header.split("\n    failed ⇔ false\n", 1)
+    assert post == "    post ∀x ∈ s. result[x] = f(x)\n"
 
     def matches(body):
         return body.split(" {\n", 1)[0] == "impl " + signature

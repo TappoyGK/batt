@@ -107,7 +107,12 @@ class Violation(Exception):
     pass
 
 
+def first(xs, yes, no):
+    return yes(xs[0]) if xs else no()
+
+
 def checked_first(xs, body, present, absent):
+    # 比較できる整数列で、実行時に事後条件を検査する場合。
     def deliver(x):
         if not xs:
             raise Violation("defined ⇔")
@@ -124,9 +129,6 @@ def checked_first(xs, body, present, absent):
 
 
 def check_first(inputs):
-    def first(xs, yes, no):
-        return yes(xs[0]) if xs else no()
-
     def reject(xs, body, reason):
         try:
             checked_first(xs, body, impossible, impossible)
