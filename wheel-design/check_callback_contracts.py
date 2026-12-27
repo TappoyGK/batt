@@ -1,5 +1,5 @@
 """第3章の関数型。有限な契約の含意と、本文の宣言の一部を照合する。"""
-from itertools import product
+from itertools import permutations, product
 import re
 
 from check_laws import commutes
@@ -120,6 +120,50 @@ def aggregations():
     print("foldSet: loop, violation, fail, noncommuting, accepted:", counts)
 
 
+def projections():
+    # 第3章の内包表記を確認済みとする。計画を決める時点では実行結果を使わない。
+    def plan(order, wanted, proven):
+        return tuple(k for k in order if k == wanted or k not in proven)
+
+    def evaluate(order, table, wanted, build_map):
+        stored = {}
+        calls = []
+        for k in order:
+            calls.append(k)
+            outcome = table[k]
+            if outcome in (TRAP, LOOP):
+                return (outcome, k), calls, len(stored)
+            if build_map or k == wanted:
+                stored[k] = outcome
+        return stored[wanted], calls, len(stored)
+
+    checked = reduced = 0
+    for n in range(1, 4):
+        keys = tuple(range(1, n + 1))
+        for order in permutations(keys):
+            for bits in product((False, True), repeat=n):
+                proven = {k for k, bit in zip(keys, bits) if bit}
+                selected = plan(order, 1, proven)
+                assert 1 in selected
+                # 証明済みなら正常な値。未確認なら停止や契約違反について仮定しない。
+                possible = [VALUES if k in proven else (*VALUES, TRAP, LOOP) for k in keys]
+                for behavior in product(*possible):
+                    table = dict(zip(keys, behavior))
+                    ref, calls, _ = evaluate(order, table, 1, True)
+                    result, kept, size = evaluate(selected, table, 1, False)
+                    assert result == ref and size <= 1
+                    assert kept == [k for k in calls if k == 1 or k not in proven]
+                    checked += 1
+                    reduced += len(kept) < len(calls)
+
+    assert plan((1, 2, 3), 1, {2}) == (1, 3)
+    for event in (TRAP, LOOP):
+        table = {1: normal(0), 2: event}
+        assert evaluate((1, 2), table, 1, True)[0] != table[1]
+    assert (checked, reduced) == (1374, 516)
+    print(f"tabulate projection: {checked} cases, {reduced} with fewer calls")
+
+
 def declarations():
     chapter = document("03-higher-order")
     header, = re.findall(r"^fn tabulate\[.*?(?=^\x60{3})", chapter, re.M | re.S)
@@ -134,6 +178,10 @@ def declarations():
         return body.split(" {\n", 1)[0] == "impl " + signature
 
     assert matches(impl)
+    # 宣言の照合だけでは、同じ入力で再帰し続ける実装も区別できない。
+    expression = "{ x ↦ f(x) | x ∈ s }"
+    assert expression in impl
+    assert matches(impl.replace(expression, "tabulate(s, f)"))
     assert not matches(impl.replace("\n        failed ⇔ false", ""))
     assert not matches(impl.replace("failed ⇔ false", "failed ⇔ true"))
     assert not matches(impl.replace(" {\n", "\n    failed ⇔ false {\n"))
@@ -163,3 +211,4 @@ if __name__ == "__main__":
     substitution()
     finite_calls()
     aggregations()
+    projections()

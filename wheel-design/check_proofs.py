@@ -70,6 +70,10 @@ def match_swap(x, y):
 
 
 def check_hits():
+    # 同じ正規形になる二式は、途中の式も swapHits の指定も要らない。
+    direct = ((X, Y), (Y, X))
+    check_hit_chain(direct, NATURAL)
+    must_reject("unjustified equality", check_hit_chain, direct, NATURAL - {2})
     chain = ((X, Y), (add(X, Y),), (add(Y, X),), (Y, X))
     check_hit_chain(chain, NATURAL)
     assert hp_form((X, Y), NATURAL) == {ZERO, (1, -1, -1)}
@@ -84,7 +88,7 @@ def check_hits():
     def hit(h, d):
         return max(0, h - d)
     assert hit(hit(1, 3), -2) == 2 and hit(hit(1, -2), 3) == 0
-    print("HP: symbolic max of linear forms and proof application OK, four invalid arguments rejected")
+    print("HP: direct and explicit proofs OK, five invalid arguments rejected")
 
 
 # 記号列 p は、任意の残り集合 R と区別した a, b のうち、すでに適用した順序。
@@ -141,6 +145,7 @@ def check_concrete():
     for bad in ("a", "aa", "aac", "abc"):
         must_reject("not a permutation", scan, PAIR, bad, 0, lambda s, k: s)
     accepted = scans = refused = unique_but_refused = 0
+    calls = 0
     for count in range(4):
         keys = frozenset(range(count))
         orders = tuple(permutations(keys))
@@ -157,11 +162,20 @@ def check_concrete():
             for start in states:
                 expected = outcomes(keys, start, step)
                 for order in orders:
-                    assert expected == {scan(keys, order, start, step)}
+                    seen = []
+
+                    def counted_step(s, k):
+                        seen.append(k)
+                        return step(s, k)
+
+                    assert expected == {scan(keys, order, start, counted_step)}
+                    assert tuple(seen) == order
+                    calls += len(seen)
                     scans += 1
     assert (accepted, scans, refused, unique_but_refused) == (742, 11244, 19698, 1920)
     print("finite:", accepted, "tables accepted,", scans, "scans OK,", refused,
-          "tables rejected,", unique_but_refused, "of those unique at start 0")
+          "tables rejected,", unique_but_refused, "of those unique at start 0,",
+          calls, "steps in scans")
 
 
 if __name__ == "__main__":
