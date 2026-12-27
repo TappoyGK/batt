@@ -1,5 +1,7 @@
 use ledger
 
+// 振込と拒否記録は同じ受付番号でも別々に照会する。
+// 確認を打ち切ったら受付番号と対象の取引を報告し、submit を再実行しない。
 entry fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
     !{tx(a!debit, a!credit, j!record), tx(j!reject)}
     post ¬failed

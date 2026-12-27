@@ -196,13 +196,18 @@ class Store:
             try:
                 end = self.call(body, defined=None)
             except Propagate as signal:
-                return signal.args[0]
-            self.visible = self.work
-            self.publications.append(self.visible)
-            return end
+                end = signal.args[0]
+            return self.finish(end)
         finally:
             self.work = self.visible
             self.active = False
+
+    def finish(self, end):
+        # このモデルでは確定と取り消しを直ちに確認できる。
+        if not end.failed:
+            self.visible = self.work
+            self.publications.append(self.visible)
+        return end
 
 
 def transfer(db, amount, closed, unavailable):

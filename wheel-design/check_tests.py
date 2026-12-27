@@ -232,6 +232,9 @@ def check_all():
     for event in (("assertion",), ("fault",), ("timeout",), ("static error",),
                   ("contract", "post", "requireFound"), ("contract", "pre", "other")):
         assert not outcome(trap[0], 0, event)
+    for case in (external[0], smoke[0], trap[0]):
+        assert not outcome(case, 1 if case.kind == "test" else 0, ("unconfirmed",))
+    print("unconfirmed transaction: test, smoke and trap cannot pass")
     print(f"{len(tests)} example cases passed, {len(invalid)} invalid cases rejected")
     print("wrong value, missing trap, zero assertions and 6 unrelated failures cannot pass")
 
