@@ -1,4 +1,4 @@
-"""第11章。分数の参照計算と、整数で丸め・判定を行う手順を照合する。"""
+"""テスト用の丸め方について、分数の参照計算と整数による手順を照合する。"""
 
 import re
 from fractions import Fraction as Q
@@ -11,7 +11,7 @@ from check_review import document
 
 
 def declarations():
-    text = document("11-operators")
+    text = document("fixtures/numeric")
     for name in ("decay", "position"):
         pattern = rf"```wheel\n((?:impl )?fn {name}\(.*?\n)```"
         spec, impl = re.findall(pattern, text, re.S)

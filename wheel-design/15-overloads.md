@@ -72,7 +72,7 @@ fn label(h: Health): Text
 | ヘッダーに `show(x: ℕ)`、実装に `show(x: ℤ)` と書く | 対応する宣言は見つかるが、[シグネチャの照合](14-modules.md)で不一致になる |
 | `type Count ≔ Wrap(ℕ)` を宣言し `show(x: Count)` を追加 | `Count` は別の型。`show(3)` で `Wrap` を暗黙に補わない |
 
-[第11章の数値の案](11-operators.md)では `show(x: ℤ)` と `show(x: ℚ)` は別の候補になる。`show(6 ÷ 3)` は商が整数でも後者を選ぶ。`Radius` を非負の有理数と定義した場合、`show(x: Radius)` と `show(x: ℚ)` は重複する。
+[第11章の数値の案](11-operators.md)では `show(x: ℤ)` と `show(x: ℚ)` は別の候補になる。`show(6 ÷ 3)` は商が整数でも後者を選ぶ。
 
 `type Position ≔ 0.01 × ℤ` と `type Velocity ≔ 0.001 × ℤ` の場合、`show(x: Position)` と `show(x: Velocity)` はともに `ℚ` を取る候補として重複する。実際、0.33 は両方の刻みに合う。公開宣言が `Position` を要求していれば、実装だけを `Velocity` に変えることもできない。候補を探した後は宣言した型名で照合する。
 

@@ -50,7 +50,7 @@ def corrections(line):
 
 
 def examples():
-    for path in sorted(ROOT.glob("*.md")):
+    for path in sorted(ROOT.rglob("*.md")):
         document = path.read_text(encoding="utf-8")
         for block in BLOCK.finditer(document):
             yield path, document.count("\n", 0, block.start(1)) + 1, block[1]

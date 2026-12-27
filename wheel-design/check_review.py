@@ -9,7 +9,7 @@ from check_transactions import NORMAL, Store, Violation, check_context, fail, no
 
 
 def document(name):
-    return Path(__file__).with_name(name + ".md").read_text(encoding="utf-8")
+    return (Path(__file__).parent / (name + ".md")).read_text(encoding="utf-8")
 
 
 def search_contract(chapter, name):

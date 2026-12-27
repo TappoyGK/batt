@@ -1,4 +1,4 @@
-"""第11章。数学的な整数の演算、所属の検査、商と余りを有限例で照合する。"""
+"""第11章の整数と所属、およびテスト用の分配関数を有限例で照合する。"""
 
 import re
 from itertools import product
@@ -97,10 +97,10 @@ def share(total, people, present, absent):
 
 
 def division():
-    chapter = document("11-operators")
-    assert "fn divRem(a: ℤ, b: ℤ): (ℤ, ℕ)\n    pre b ≠ 0" in chapter
-    assert "(q, r) ↦ a = b × q + r ∧ r < max(b, −b)" in chapter
-    spec, impl = re.findall(r"```wheel\n((?:impl )?fn share\(.*?\n)```", chapter, re.S)
+    fixture = document("fixtures/numeric")
+    assert "fn divRem(a: ℤ, b: ℤ): (ℤ, ℕ)\n    pre b ≠ 0" in fixture
+    assert "(q, r) ↦ a = b × q + r ∧ r < max(b, −b)" in fixture
+    spec, impl = re.findall(r"```wheel\n((?:impl )?fn share\(.*?\n)```", fixture, re.S)
     assert "defined ⇔ people > 0" in spec
     public = check_module(spec, impl)
     signature = public["share", ("ℤ", "ℤ")]

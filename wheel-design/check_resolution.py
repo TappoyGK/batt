@@ -46,9 +46,9 @@ def rounding_calls(blocks, header, body):
 
 
 def declarations():
-    chapter = document("11-operators")
-    blocks = BLOCK.findall(chapter)
-    types, = (b for b in blocks if b.startswith("type Position ≔"))
+    chapter = BLOCK.findall(document("11-operators"))
+    types, = (b for b in chapter if b.startswith("type Position ≔"))
+    blocks = BLOCK.findall(document("fixtures/numeric"))
     spec, = (b for b in blocks if "fn midpoint(" in b and "impl fn" not in b)
     impl, = (b for b in blocks if "impl fn midpoint(" in b)
     spec = spec.replace("type Offset", types + "\ntype Offset")
