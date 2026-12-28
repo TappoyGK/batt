@@ -4,6 +4,7 @@ from dataclasses import replace as annotate
 from fractions import Fraction
 
 from check_inference import Var, apply, free, unify, Conflict
+from evaluation import natural
 from check_resolution import fits
 from check_static import decision
 from names import Scope, Signature, inputs, require
@@ -189,7 +190,7 @@ class Check:
             if tree.startswith('"'):
                 return string(tree)
             if tree[0].isdigit():
-                return Value("ℚ", Fraction(tree)) if "." in tree else Value("ℤ", int(tree))
+                return Value("ℚ", Fraction(tree)) if "." in tree else Value("ℤ", natural(tree))
             if tree in ("true", "false"):
                 return Value("Bool", tree == "true")
             if tree == "∅":
@@ -225,12 +226,24 @@ class Check:
     def block(self, body, env=None, result=None):
         env = dict(env or {})
         for op, *parts in body[1:]:
-            if op == "tail":
-                if parts[0] == "none":
-                    require(result[0] == "or", "no result permitted only with or none")
+            if op in ("tail", "ret", "fail"):
+                term, = parts
+                optional = result[0] == "or"
+                if term == "none":
+                    require(optional, "no result permitted only with or none")
+                elif op == "tail" and term[0] == "if":
+                    _, condition, yes, no = term
+                    self.accept(self.expr(condition, env), "Bool", "if")
+                    before = self.facts.copy()
+                    for branch in (yes, no):
+                        self.facts = before.copy()
+                        self.block(branch, env, result)
+                    self.facts = before
                 else:
-                    typ = result[1] if result[0] == "or" else result
-                    self.accept(self.expr(parts[0], env), typ, "tail", tuple(env.values()))
+                    # 末尾呼び出しだけが不在を含めて委譲できる。ret e と fail e は値が要る。
+                    typ = result[1] if optional else result
+                    value = self.expr(term, env, optional=optional and op == "tail")
+                    self.accept(value, typ, op, tuple(env.values()))
             else:
                 assert op in ("let", "let?")
                 if op == "let?":
@@ -251,19 +264,23 @@ class Check:
             self.finish()
         return env
 
-    def guarded(self, declaration):
-        """if x ∈ T then … else … の二枝。仮引数を任意の入力のまま扱う。"""
+    def function(self, declaration):
+        """仮引数を任意の入力のまま扱い、公開仕様から使える所属を記録する。"""
         sig, local = self.scope.routine(declaration)
         env = locals_of(Value(self.shape(t), declared=t) for t in sig.values)
         for value, typ in zip(env.values(), sig.values):
             self.facts.add((value, replace(typ, env)))
-        body = self.scope.term(declaration.body, local)
+        return self.scope.term(declaration.body, local), env, sig.returns[0]
+
+    def guarded(self, declaration):
+        """if x ∈ T then … else … の二枝。"""
+        body, env, result = self.function(declaration)
         _, (tail, (op, (relation, x, typ), yes, no)) = body
         assert (tail, op, relation) == ("tail", "if", "∈")
         value = self.expr(x, env)
         self.same(value.shape, self.shape(typ), "∈")
         before = self.facts.copy()
         self.facts.add((value, replace(typ, env)))
-        self.block(yes, env, sig.returns[0])
+        self.block(yes, env, result)
         self.facts = before
-        self.block(no, env, sig.returns[0])
+        self.block(no, env, result)

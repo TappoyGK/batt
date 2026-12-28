@@ -1,0 +1,4 @@
+fn read(n: ℤ, present: Bool, broken: Bool): ℤ or none
+    defined ⇔ present
+    failed ⇔ broken
+    post result = n

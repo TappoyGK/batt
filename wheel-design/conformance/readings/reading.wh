@@ -1,0 +1,8 @@
+impl fn read(n: ℤ, present: Bool, broken: Bool): ℤ or none {
+    if present then
+        if broken then fail n else keep(n)
+    else
+        if broken then fail none else none
+}
+
+fn keep(n: ℤ): ℤ { n }

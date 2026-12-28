@@ -1,0 +1,16 @@
+use reading as r
+
+impl fn forward(n: ℤ, present: Bool, broken: Bool): ℤ or none {
+    r.read(n, present, broken)
+}
+
+impl fn receive(n: ℤ, present: Bool, broken: Bool): ℤ or none {
+    let value: ℤ ≔ r.read(n, present, broken)?
+    value
+}
+
+impl fn narrow(n: ℤ, present: Bool, broken: Bool): ℤ or none {
+    let value: ℕ ≔ r.read(n, present, broken)?
+    let _: ℕ ≔ value
+    value
+}

@@ -250,11 +250,13 @@ def snapshot(files):
 
 
 class Search:
-    def __init__(self, name, budget=Budget(), changes=None, *, package=None):
+    def __init__(self, name, budget=Budget(), changes=None, *, package=None, sources=None):
         self.name, self.budget = name, budget
         folder, module = package or TARGETS[name]
         self.target = f"{folder}/{module}.{name}"
-        self.files = {k: p.read_text() for k, p in source_files(EXAMPLES / folder).items()}
+        if sources is None:
+            sources = source_files(EXAMPLES / folder)
+        self.files = {k: p.read_text() if isinstance(p, Path) else p for k, p in sources.items()}
         self.files.update(changes or {})
         self.program = Program(provide(self.files))
         self.root = self.program.select(("value", module + ".spec.wh", name))

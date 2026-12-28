@@ -93,6 +93,8 @@ class Program:
                      for args in product(*(self.domain(t, texts) for t in fields)))
 
     def member(self, value, typ):
+        if typ == "ℤ":
+            return type(value) is int
         if typ == "ℕ":
             return type(value) is int and value >= 0
         if typ == "Bool":
@@ -116,7 +118,7 @@ class Identity:
 
 BINARY = {"=": operator.eq, "≠": operator.ne, "⇔": operator.eq, "≥": operator.ge,
           "<": operator.lt, ">": operator.gt, "≤": operator.le, "+": operator.add,
-          "−": operator.sub, "++": operator.add, "⊆": operator.le, "∖": operator.sub,
+          "−": operator.sub, "×": operator.mul, "++": operator.add, "⊆": operator.le, "∖": operator.sub,
           "∈": lambda x, s: x in s, "∉": lambda x, s: x not in s}
 
 
@@ -276,9 +278,13 @@ class Run(Evaluation):
         for name, typ in zip(args, routine.signature.effects):
             require(self.types.setdefault(name, typ) == typ, "effect type")
 
+        result = routine.signature.returns[0]
+        optional = result[0] == "or"
+        value_type = result[1] if optional else result
+
         def check(end):
             self.frame["after"] = self.store.work
-            if end.values and not self.program.member(receive(end), routine.signature.returns[0]):
+            if end.values and not self.program.member(receive(end), value_type):
                 raise Violation("return type", routine.where)
             error = self.conditions(routine, args, end)
             if error:
@@ -296,6 +302,6 @@ class Run(Evaluation):
                 body = lambda: self.body(routine.body, args)
             else:
                 body = lambda: self.operation(routine, args)
-            return self.store.call(body, check, repack=repack)
+            return self.store.call(body, check, defined=None if optional else True, repack=repack)
         finally:
             self.frame = saved

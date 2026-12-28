@@ -1,0 +1,3 @@
+impl fn read(n: ℤ, present: Bool, broken: Bool): ℕ or none {
+    none
+}

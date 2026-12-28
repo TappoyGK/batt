@@ -1,0 +1,4 @@
+impl fn forward(n: ℤ, present: Bool, broken: Bool): ℤ or none {
+    let value: ℕ ≔ −1
+    value
+}

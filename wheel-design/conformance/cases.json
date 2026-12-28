@@ -1,0 +1,155 @@
+{
+  "nameCharacter": {
+    "files": ["readings/reading.spec.wh", "badName/reading.wh"],
+    "inspect": "functions",
+    "expect": {"status": "reject", "rule": "character", "file": "reading.wh", "byte": 23, "line": 1, "column": 22}
+  },
+  "ordinaryAssert": {
+    "files": ["readings/reading.spec.wh", "badBody/reading.wh"],
+    "inspect": "functions",
+    "expect": {"status": "reject", "rule": "expression", "file": "reading.wh", "byte": 69, "line": 2, "column": 5}
+  },
+  "arithmetic": {
+    "files": ["calculation/calc.spec.wh", "calculation/calc.wh"],
+    "inspect": "functions",
+    "calls": [["calc.adjust", 10], ["calc.adjust", 0]],
+    "expect": {"status": "accept", "checks": [], "exits": ["ret 3", "ret -7"]}
+  },
+  "signature": {
+    "files": ["readings/reading.spec.wh", "mismatch/reading.wh"],
+    "inspect": "functions",
+    "expect": {"status": "reject", "rule": "signature"}
+  },
+  "privateName": {
+    "files": ["readings/reading.spec.wh", "readings/reading.wh", "optional/client.spec.wh", "hidden/client.wh"],
+    "inspect": "functions",
+    "expect": {"status": "reject", "rule": "visibility"}
+  },
+  "optionalRet": {
+    "files": ["readings/reading.spec.wh", "optional/client.spec.wh", "optional/client.wh"],
+    "inspect": "functions",
+    "roots": ["client.wh"],
+    "expect": {"status": "reject", "rule": "valueRequired"}
+  },
+  "negativeConstant": {
+    "files": ["optional/client.spec.wh", "negative/client.wh"],
+    "inspect": "functions",
+    "expect": {"status": "reject", "rule": "membership"}
+  },
+  "integerHeader": {
+    "files": ["readings/reading.spec.wh", "readings/client.spec.wh", "readings/client.wh"],
+    "inspect": "functions",
+    "roots": ["client.wh"],
+    "expect": {"status": "accept", "checks": [["client.narrow", "let", "ℕ"]]}
+  },
+  "naturalHeader": {
+    "files": ["natural/reading.spec.wh", "readings/client.spec.wh", "readings/client.wh"],
+    "inspect": "functions",
+    "roots": ["client.wh"],
+    "expect": {"status": "accept", "checks": []}
+  },
+  "fourExits": {
+    "files": ["readings/reading.spec.wh", "readings/reading.wh", "readings/client.spec.wh", "readings/client.wh"],
+    "inspect": "functions",
+    "calls": [
+      ["client.forward", 3, true, false],
+      ["client.forward", 3, true, true],
+      ["client.forward", 3, false, false],
+      ["client.forward", 3, false, true],
+      ["client.receive", 3, true, false],
+      ["client.receive", 3, true, true],
+      ["client.receive", 3, false, false],
+      ["client.receive", 3, false, true],
+      ["client.narrow", 3, true, false],
+      ["client.narrow", 3, true, true],
+      ["client.narrow", 3, false, false],
+      ["client.narrow", 3, false, true],
+      ["client.narrow", -1, true, false],
+      ["client.narrow", -1, true, true],
+      ["client.narrow", -1, false, true]
+    ],
+    "expect": {
+      "status": "accept",
+      "checks": [["client.narrow", "let", "ℕ"]],
+      "exits": [
+        "ret 3",
+        "fail 3",
+        "ret none",
+        "fail none",
+        "ret 3",
+        "ret 3",
+        "ret none",
+        "fail none",
+        "ret 3",
+        "ret 3",
+        "ret none",
+        "fail none",
+        "violation ℕ",
+        "violation ℕ",
+        "fail none"
+      ]
+    }
+  },
+  "length": {
+    "files": ["size/size.spec.wh", "size/size.wh"],
+    "inspect": "proofs",
+    "expect": {"status": "accept", "verified": ["size.lenValue"]}
+  },
+  "emptySequence": {
+    "files": ["size/size.spec.wh", "empty/size.wh"],
+    "inspect": "proofs",
+    "expect": {"status": "reject", "rule": "assert", "length": 0}
+  },
+  "allowedRead": {
+    "files": [
+      "../examples/platform/viewer.platform.wh",
+      "../examples/platform/fs.effect.wh",
+      "../examples/platform/source.spec.wh",
+      "../examples/platform/source.wh"
+    ],
+    "inspect": "effects",
+    "expect": {"status": "accept", "required": ["source.load(0)!readFile"]}
+  },
+  "missingPermission": {
+    "files": [
+      "../examples/platform/viewer.platform.wh",
+      "../examples/platform/fs.effect.wh",
+      "effect/source.spec.wh",
+      "effect/source.wh"
+    ],
+    "inspect": "effects",
+    "expect": {"status": "reject", "rule": "permission"}
+  },
+  "allButtons": {
+    "files": ["../examples/game/port.spec.wh", "../examples/game/duel.spec.wh", "../examples/game/duel.wh"],
+    "inspect": "enumerate",
+    "target": "duel.damage",
+    "cases": 16,
+    "expect": {"status": "exhaustive", "checked": 16}
+  },
+  "someButtons": {
+    "files": ["../examples/game/port.spec.wh", "../examples/game/duel.spec.wh", "../examples/game/duel.wh"],
+    "inspect": "enumerate",
+    "target": "duel.damage",
+    "cases": 15,
+    "expect": {"status": "incomplete", "checked": 15}
+  },
+  "transaction": {
+    "files": [
+      "../examples/database/bank.platform.wh",
+      "../examples/database/main.entry.wh",
+      "../examples/transfer/fees.spec.wh",
+      "../examples/transfer/fees.wh",
+      "../examples/transfer/ledger.effect.wh"
+    ],
+    "inspect": "transfer",
+    "input": [[0, 0, 1, 2], [[0, 4], [1, 1]], [], []],
+    "expect": {
+      "status": "accept",
+      "outcomes": [
+        {"exit": "fail Err(Unavailable)", "balances": [[0, 4], [1, 1]], "events": [], "commits": 0},
+        {"exit": "ret Ok", "balances": [[0, 1], [1, 3]], "events": ["Accepted"], "commits": 1}
+      ]
+    }
+  }
+}

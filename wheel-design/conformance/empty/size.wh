@@ -1,0 +1,7 @@
+impl fn len[T](xs: Seq[T]): ℕ {
+    ∑(i ∈ indices(xs)) 1
+}
+
+impl proof lenValue[T](xs: Seq[T]) {
+    assert (∑(i ∈ indices(xs)) 1) > 0
+}

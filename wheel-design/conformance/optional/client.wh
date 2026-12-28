@@ -1,0 +1,5 @@
+use reading as r
+
+impl fn forward(n: ℤ, present: Bool, broken: Bool): ℤ or none {
+    ret r.read(n, present, broken)
+}

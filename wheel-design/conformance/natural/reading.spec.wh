@@ -1,0 +1,3 @@
+fn read(n: ℤ, present: Bool, broken: Bool): ℕ or none
+    defined ⇔ present
+    failed ⇔ broken

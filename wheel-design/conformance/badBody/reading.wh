@@ -1,0 +1,4 @@
+impl fn read(n: ℤ, present: Bool, broken: Bool): ℤ or none {
+    assert present
+    n
+}

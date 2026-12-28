@@ -1,0 +1,7 @@
+fn len[T](xs: Seq[T]): ℕ
+    failed ⇔ false
+    post result = ∑(i ∈ indices(xs)) 1
+
+proof lenValue[T](xs: Seq[T])
+    post len(xs)↓
+    post len(xs) = ∑(i ∈ indices(xs)) 1

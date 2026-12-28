@@ -1,0 +1,1 @@
+fn forward(n: ℤ, present: Bool, broken: Bool): ℤ or none
