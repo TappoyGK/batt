@@ -418,7 +418,7 @@ class Reader:
                 return ("fresh", self.path())
             if self.eat("tx"):
                 self.take("(")
-                ops = self.series(operation)
+                ops = [] if self.at() == ")" else self.series(operation)
                 self.take(")")
                 return ("tx", *ops)
             return operation()

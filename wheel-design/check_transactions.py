@@ -4,7 +4,7 @@ from itertools import product
 import re
 
 from check_effect_contracts import Accounts, ROOT, check_success, derive, operation
-from check_effects import Rejected, Tx, check_limit, effect_declarations, parse, reject, require_call
+from check_effects import Rejected, Tx, check_context, check_limit, effect_declarations, parse, reject, require_call
 from check_modules import InvalidModule, module_sources, platform_name, read_declarations, read_entry
 
 
@@ -17,30 +17,6 @@ NORMAL = "¬failed"
 
 # 提供者が明示した一組。この組の任意の部分集合でも確定と取り消しを保証する。
 BANK_GROUPS = (frozenset({("ledger.Accounts", "bank"), ("ledger.Journal", "bank")}),)
-
-
-def check_context(allowed, types, kinds, instances, inside, groups=()):
-    # 実体は型とその型の中で一意な識別子で区別する。接続先の名前から組を補わない。
-    if any(kinds.get(typ) not in ("tx", "final") for typ in types):
-        raise Rejected("invalid effect classification")
-    participants = set()
-    for item in allowed:
-        if isinstance(item, Tx):
-            if inside:
-                raise Rejected("nested tx")
-            check_context(item.operations, types, kinds, instances, True, groups)
-            continue
-        i, _ = item
-        if i is None:  # fresh は外部操作に含めない。
-            continue
-        if kinds[types[i]] == "tx":
-            if not inside:
-                raise Rejected("tx required")
-            participants.add((types[i], instances[i]))
-        elif inside:
-            raise Rejected("cannot participate")
-    if len(participants) > 1 and not any(participants <= group for group in groups):
-        raise Rejected("no joint commit")
 
 
 def signature_of(source, operations):

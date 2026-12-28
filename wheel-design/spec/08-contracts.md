@@ -1,6 +1,6 @@
 # wheel 言語仕様 08　契約と証明
 
-[07　式の評価と出口](07-evaluation.md)　[設計と実装の計画](../roadmap.md)　[照合モデル](../contracts.py)　[適合例](../check_contracts.py)
+[07　式の評価と出口](07-evaluation.md)　[09　作用とエフェクト](09-effects.md)　[設計と実装の計画](../roadmap.md)　[照合モデル](../contracts.py)　[適合例](../check_contracts.py)
 
 ## 1　呼び出しの前に分かること
 

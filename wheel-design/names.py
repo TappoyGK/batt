@@ -182,6 +182,7 @@ class Package:
                 if d.body:
                     bodies.append((scope, d, bindings))
                 if d.kind == "operation":
+                    self.signatures[f"{file}:{d.line}"] = sig
                     continue
                 kind = "proof" if d.kind.endswith("proof") else "fn"
                 module = owner(file, unit)
@@ -444,7 +445,7 @@ class Scope:
             typ = env.get(("type", ref[1])) if ref[0] == "local" else None
             require((typ, parts[1]) in self.pkg.operations, f"unknown operation {parts[1]}")
             return ("!", ref, parts[1])
-        if tag == "limit" or (tag == "tx" and parts[0][0] == "!"):
+        if tag == "limit" or (tag == "tx" and (not parts or parts[0][0] == "!")):
             return (tag, frozenset(self.term(p, env) for p in parts))
         if tag == "fn":
             effects, values, local = self.params(parts[0], env)

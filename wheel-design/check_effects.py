@@ -53,7 +53,7 @@ class Declaration:
     name: str
     effects: tuple
     values: tuple
-    result: str
+    result: str | tuple
     allowed: frozenset
 
     def substitute(self, arguments):
@@ -78,13 +78,41 @@ def check_limit(required, allowed):
         raise Rejected("effect exceeds limit")
 
 
+def check_context(allowed, types, kinds, instances, inside, groups=()):
+    # 実体は型とその型の中で一意な識別子で区別する。接続先の名前から組を補わない。
+    if any(kinds.get(typ) not in ("tx", "final") for typ in types):
+        raise Rejected("invalid effect classification")
+    participants = set()
+    for item in allowed:
+        if isinstance(item, Tx):
+            if inside:
+                raise Rejected("nested tx")
+            check_context(item.operations, types, kinds, instances, True, groups)
+            continue
+        i, _ = item
+        if i is None:  # fresh は外部操作に含めない。
+            continue
+        if kinds[types[i]] == "tx":
+            if not inside:
+                raise Rejected("tx required")
+            # 実体の割り当てが決まるのはプラットフォームとの接続時。
+            if instances is not None:
+                participants.add((types[i], instances[i]))
+        elif inside:
+            raise Rejected("cannot participate")
+    if len(participants) > 1 and not any(participants <= group for group in groups):
+        raise Rejected("no joint commit")
+
+
 def parse_bound(bound, resolve):
     """直接の許可と tx(…) を最上位のコンマで区切る。tx の入れ子は許さない。"""
     if not bound:
         return frozenset()
     items = set()
     for item in re.split(r",\s*(?![^()]*\))", bound):
-        if item.startswith("tx("):
+        if item == "tx()":
+            items.add(Tx(frozenset()))
+        elif item.startswith("tx("):
             group = re.fullmatch(r"tx\(([^()]+)\)", item)
             if not group:
                 raise Rejected("invalid tx group")
