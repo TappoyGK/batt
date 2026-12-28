@@ -103,7 +103,7 @@ record Asked {
 
 type Step ≔ One(Got, Path) | Many(Seq[Got], Path) | Next(Path) | Holds(facts.Formula, Path) | Called(Asked, Path)
     | Opened(Seq[Got], Path) | Done(code.Block, Path) | Blocks(Seq[code.Block], Path) | Took(Got, Seq[Asked], Path)
-    | Typed(names.Term, Path) | Proven(Bool, Path) | Deriveds(Seq[code.Derived]) | Assembled(Program)
+    | Typed(names.Term, Path) | Proven(Bool, Path) | Deriveds(Seq[code.Derived]) | Claimed(Seq[code.Claim], Path) | Assembled(Program)
     | Subsets(Seq[code.Subset]) | Functions(Seq[code.Function], Seq[Check], Seq[Kept], Seq[Instance]) | Wrong(names.Problem)
 
 fn wrong(c: Context, reason: names.Reason, what: Text, at: source.Pos): Step
@@ -1899,7 +1899,8 @@ fn gather(c: Context, kind: Text, s: Got, exprs: Seq[typed.Expr], ty: names.Term
     let One(w, r) ≔ describe(c, Described { value ≔ 0, kind ≔ kind, range ≔ s.value, item ≔ item, exprs ≔ exprs, inner ≔ c }, ty, q)?
     let values: Seq[code.Value] ≔ if kind = "→" then [x.term] ++ codesOf(ys, 0, []) else codesOf(ys, 0, [])
     let slot: code.Slot ≔ code.Slot { id ≔ q.numbers, ty ≔ ty }
-    let t: Path ≔ does(knowing(r, gatheredFacts(r.known, kind, w.value, s.value, natural)),
+    let here: Path ≔ if 0 ∈ indices(exprs) then does(r, code.Here(q.numbers, names.Place { file ≔ c.file, at ≔ exprs[0].at })) else r
+    let t: Path ≔ does(knowing(here, gatheredFacts(r.known, kind, w.value, s.value, natural)),
         code.Loop(slot, kind, s.ty, s.term, code.Slot { id ≔ a.numbers, ty ≔ item }, inner.steps, values))
     if kind ∈ {"∀", "∃"} then condition(t, quantified(inner, kind, ys, w.value), code.Variable(q.numbers))
     else One(plainGot(ty, w.value, code.Variable(q.numbers)), t)
@@ -2806,7 +2807,7 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
             module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ public, args ≔ args
             params ≔ slots(inputs, 0, []), returns ≔ shapeOf(c, returns)
             accepts ≔ if 0 ∈ indices(public) then acceptsOf(acceptsFrom(inner, r.about.signature.values, inputs, 0, code.Truth(true), p)) else []
-            body ≔ b
+            known ≔ claimsOf(claimsFrom(inner, r.about.signature.values, inputs, 0, [], p)), body ≔ b, owned ≔ []
         }], q.checks, q.kept, q.wanted)
 }
 
@@ -2823,6 +2824,61 @@ fn acceptsOf(x: Step): Seq[code.Side]
         One(y, p) ↦ [code.Side { steps ≔ p.steps, value ≔ y.term }]
         _ ↦ []
     }
+}
+
+fn claimsOf(x: Step): Seq[code.Claim]
+    failed ⇔ false
+{
+    match x {
+        Claimed(out, _) ↦ out
+        _ ↦ []
+    }
+}
+
+// 引数の型から分かることのうち、後の段階が実行の仕方を選ぶ根拠に使うもの
+fn claimsFrom(c: Context, types: Seq[names.Term], xs: Seq[Got], i: ℕ, out: Seq[code.Claim], p: Path): Step
+    failed ⇔ false
+{
+    if i ∉ indices(types) ∨ i ∉ indices(xs) then Claimed(out, p)
+    else
+        let Typed(t, q) ≔ settle(c, types[i], xs, [], p)?
+        let Claimed(more, r) ≔ fieldClaims(c, xs[i], fieldNames(definitions(c), xs[i].ty, 0, []), 0, out ++ claims(c, xs[i], t, q), q)?
+        claimsFrom(c, types, xs, i + 1, more, r)
+}
+
+fn fieldClaims(c: Context, x: Got, fields: Seq[Text], i: ℕ, out: Seq[code.Claim], p: Path): Step
+    failed ⇔ false
+{
+    if i ∉ indices(fields) then Claimed(out, p)
+    else
+        let Typed(t, q) ≔ settle(c, fieldType(c, x.ty, fields[i]), [], [x], p)?
+        let y: Got ≔ plainGot(shapeOf(c, t), 0, code.FieldAt(x.ty, x.term, fields[i]))
+        fieldClaims(c, x, fields, i + 1, out ++ claims(c, y, t, q), q)
+}
+
+fn claims(c: Context, x: Got, t: names.Term, p: Path): Seq[code.Claim]
+    failed ⇔ false
+{
+    let xs: Seq[names.Term] ≔ shape.partsOf(t)
+    if holdsNaturals(c, t) then [code.Natural(x.term)]
+    else if ¬isMap(t) ∨ 0 ∉ indices(xs) ∨ 1 ∉ indices(xs) then []
+    else (if isNode(t, "→") then keyed(x, xs[0], p) else []) ++ (if holdsNaturals(c, xs[1]) then [code.Counted(x.term)] else [])
+}
+
+fn keyed(x: Got, t: names.Term, p: Path): Seq[code.Claim]
+    failed ⇔ false
+{
+    if let s: code.Value ≔ regionTerm(p, regionOf(t), 0) then [code.Keyed(x.term, s)] else []
+}
+
+// 非負の数だけの型
+fn holdsNaturals(c: Context, t: names.Term): Bool
+    failed ⇔ false
+{
+    if t = names.Word("ℕ") then true
+    else if let y: names.Term ≔ aliasOf(c, t) then holdsNaturals(c, y)
+    else if let base: names.Term ≔ baseOf(c, t) then holdsNaturals(c, base)
+    else false
 }
 
 fn acceptsFrom(c: Context, types: Seq[names.Term], xs: Seq[Got], i: ℕ, out: code.Value, p: Path): Step

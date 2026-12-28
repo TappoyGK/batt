@@ -26,6 +26,7 @@ type Value ≔
     | KeysOf(names.Term, Value)                   // 写像の型
     | IndicesOf(names.Term, Value)                // 列の型
     | Replaced(names.Term, Value, Value)          // 写像の型、元の写像、置き換える対応
+    | Given(Value)                                // 呼び出し先に渡し切る実引数。この後では使わない
     | NumberOf(Value)
     | CharOf(Value)
     | ExitValue(ℕ)
@@ -57,12 +58,28 @@ type Step ≔
     | Require(names.Term, Value, names.Place, Seq[ℕ])   // 型、属する条件。最後は値が属する出口。値がなければ調べない
     | Loop(Slot, Text, names.Term, Value, Slot, Seq[Step], Seq[Value])   // 結果、集め方、範囲の型と値、要素、要素ごとの計算
     | Keep(ℕ, Text, Value, names.Place)           // 出口に対する契約の節
+    | Here(ℕ, names.Place)                        // 次に作る変数の、ソースでの位置
+    | Tally(Slot, Rows)                           // キー別の和の写像
+    | Spread(Slot, Value, Bool, Text, Rows)       // 元の写像、上書きするか、値と量の演算。行ごとに量を反映した写像
 
 type End ≔
     Return(ℕ)
     | Again(Seq[Value])                           // 後に処理の残らない自分の呼び出し
     | Branch(Value, Block, Block)
 
+// 範囲の要素を一つずつ読む行。steps の後で test を調べ、真の行だけが inner の後で key に amount を届ける。
+record Rows {
+    ty: names.Term
+    range: Value
+    item: Slot
+    steps: Seq[Step]
+    test: Value
+    inner: Seq[Step]
+    key: Value
+    amount: Value
+}
+
+// Operation の "∸" は、下限を 0 とする引き算。最適化だけが作る。
 // Loop の集め方は次のどれか。
 //   filter  値が真の要素の集合      Set  値の集合      Seq  範囲の順の値の列      →  要素から値への写像
 //   ∑ ∏  総和と総積      ∀ ∃  条件の全部、どれか
@@ -82,6 +99,17 @@ record Derived {
     value: Side
 }
 
+// 引数について、型から分かっていること。最適化の根拠に使う。
+type Claim ≔ Keyed(Value, Value)                  // 写像と、その定義域
+    | Counted(Value)                              // 値がすべて非負の写像
+    | Natural(Value)
+
+// 引数を渡し切る呼び出しのための、別の本体。params は渡し切る引数の番号。
+record Owned {
+    params: Seq[ℕ]
+    body: Block
+}
+
 // public は公開宣言の位置。非公開なら空。args は型引数。
 // accepts は、外から受け取った引数がすべて仮引数の型に属する条件。調べられなければ空。
 record Function {
@@ -93,5 +121,7 @@ record Function {
     params: Seq[Slot]
     returns: names.Term
     accepts: Seq[Side]
+    known: Seq[Claim]
     body: Block
+    owned: Seq[Owned]
 }

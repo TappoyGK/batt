@@ -3,6 +3,7 @@ use meaning
 use names
 use package
 use pairing
+use plan
 use report
 use source
 use typing
@@ -23,7 +24,27 @@ impl fn emit(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Se
     let some: Seq[Text] ≔ lines(roots)?
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
     match meaning.program(files, some) {
+        meaning.Sound(p) ↦
+            let x: plan.Improved ≔ plan.improve(p)
+            written(emit.program(x.program))
+        meaning.Unsound(problem) ↦ stopped(problem)
+    }
+}
+
+impl fn direct(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
+    let some: Seq[Text] ≔ lines(roots)?
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    match meaning.program(files, some) {
         meaning.Sound(p) ↦ written(emit.program(p))
+        meaning.Unsound(problem) ↦ stopped(problem)
+    }
+}
+
+impl fn explain(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
+    let some: Seq[Text] ≔ lines(roots)?
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    match meaning.program(files, some) {
+        meaning.Sound(p) ↦ Answer { status ≔ 0, out ≔ plan.report(plan.improve(p)), err ≔ "" }
         meaning.Unsound(problem) ↦ stopped(problem)
     }
 }

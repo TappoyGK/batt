@@ -15,7 +15,9 @@ static const char usage[] =
     "usage: wheel1 <command>\n\n"
     "commands:\n"
     "  check [--root <file>]... <dir>  check the package in <dir>, or only these files of it\n"
-    "  emit <dir>                      print the package as a C23 program that calls a public function\n"
+    "  emit [--direct] <dir>           print the package as a C23 program that calls a public function;\n"
+    "                                  with --direct, as it is written, without optimization\n"
+    "  explain <dir>                   print the way of computing that emit chooses, and the reasons\n"
     "  help                            print this help\n\n"
     "The output and the exit codes are those of wheel0: 0 accept, 1 reject, 2 usage, 3 unsupported,\n"
     "4 for a file that cannot be read.\n";
@@ -120,10 +122,13 @@ int main(int argc, char **argv) {
     if (argc < 2) return fputs(usage, stderr), 2;
     if (strcmp(argv[1], "help") == 0) return fputs(usage, stdout), 0;
     bool emits = strcmp(argv[1], "emit") == 0;
-    if (!emits && strcmp(argv[1], "check") != 0) return wrong("unknown command", argv[1]);
+    bool explains = strcmp(argv[1], "explain") == 0, checks = strcmp(argv[1], "check") == 0;
+    if (!emits && !explains && !checks) return wrong("unknown command", argv[1]);
     list roots = {}, files = {};
     int i = 2;
-    for (; !emits && i + 1 < argc && strcmp(argv[i], "--root") == 0; i += 2) {
+    bool direct = emits && i < argc && strcmp(argv[i], "--direct") == 0;
+    i += direct;
+    for (; checks && i + 1 < argc && strcmp(argv[i], "--root") == 0; i += 2) {
         if (!ends_with(argv[i + 1], ".wh") || contains(&roots, argv[i + 1])) return wrong("bad or repeated file", argv[i + 1]);
         add(&roots, argv[i + 1]);
     }
@@ -141,7 +146,8 @@ int main(int argc, char **argv) {
         if (!load(path, &b)) return unreadable(path);
         contents = wh_files_and(contents, wh_bytes_from(b.at, b.len));
     }
-    auto e = emits ? wheel_host_emit(lines(&files), contents, lines(&roots)) : wheel_host_report(lines(&files), contents, lines(&roots));
+    auto run = direct ? wheel_host_direct : emits ? wheel_host_emit : explains ? wheel_host_explain : wheel_host_report;
+    auto e = run(lines(&files), contents, lines(&roots));
     if (!e.defined) return fprintf(stderr, "error: the name of a file in %s is not UTF-8\n", dir), 4;
     // host.Answer の項目は宣言した順に status、out、err。
     if (emits && e.value.p0.small == 0) fwrite(runtime, 1, sizeof runtime, stdout);

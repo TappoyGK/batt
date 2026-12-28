@@ -1,0 +1,29 @@
+use code
+use meaning
+use names
+
+// 受理したプログラムの集計を、式の変形と費用の比較から選んだ手順に置き換える。
+// 示せない変形は行わず、元の命令列を残す。
+
+type Layer ≔ Meaning | Algebra | Plan | Layout | Code
+
+// function は関数の番号で、生成する C の名前 f… に付く。own なら、引数を引き継ぐ別の本体 f…own の記録。
+record Note {
+    layer: Layer
+    function: ℕ
+    own: Bool
+    at: names.Place
+    what: Text
+}
+
+record Improved {
+    program: meaning.Program
+    notes: Seq[Note]
+}
+
+fn improve(p: meaning.Program): Improved
+    failed ⇔ false
+
+// 一行に一つの記録。生成する C には、同じ印の注釈が付く。
+fn report(x: Improved): Text
+    failed ⇔ false

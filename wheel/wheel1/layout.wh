@@ -95,6 +95,19 @@ impl fn kindOf(l: Layout, ty: names.Term): Kind {
     if i ∈ indices(l.kinds) then l.kinds[i] else Kind { ty ≔ ty, key ≔ "missing", form ≔ Missing, own ≔ false }
 }
 
+impl fn ownerOf(l: Layout, ty: names.Term): Kind {
+    let x: Kind ≔ kindOf(l, ty)
+    if x.own then x else ownerFrom(l.kinds, x, 0)
+}
+
+fn ownerFrom(xs: Seq[Kind], x: Kind, i: ℕ): Kind
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then x
+    else if xs[i].own ∧ xs[i].key = x.key then xs[i]
+    else ownerFrom(xs, x, i + 1)
+}
+
 fn withKind(l: Layout, x: Kind): Layout
     failed ⇔ false
 {
@@ -338,6 +351,7 @@ fn visit(l: Layout, x: code.Value): Layout
         code.KeysOf(ty, a) ↦ visit(add(l, ty), a)
         code.IndicesOf(ty, a) ↦ visit(add(add(l, ty), setOf(names.Word("ℤ"))), a)
         code.Replaced(ty, a, b) ↦ visit(visit(add(l, ty), a), b)
+        code.Given(a) ↦ visit(l, a)
         code.NumberOf(a) ↦ visit(l, a)
         code.CharOf(a) ↦ visit(l, a)
         _ ↦ l
@@ -393,7 +407,17 @@ fn step(l: Layout, x: code.Step): Layout
         code.Loop(slot, _, ty, a, item, inner, xs) ↦
             visitAll(stepsFrom(add(add(visit(add(l, ty), a), slot.ty), item.ty), inner, 0), xs, 0)
         code.Keep(_, _, a, _) ↦ visit(l, a)
+        code.Here(_, _) ↦ l
+        code.Tally(slot, r) ↦ rows(add(l, slot.ty), r)
+        code.Spread(slot, a, _, _, r) ↦ rows(visit(add(l, slot.ty), a), r)
     }
+}
+
+fn rows(l: Layout, r: code.Rows): Layout
+    failed ⇔ false
+{
+    let more: Layout ≔ stepsFrom(add(visit(add(l, r.ty), r.range), r.item.ty), r.steps, 0)
+    visitAll(stepsFrom(more, r.inner, 0), [r.test, r.key, r.amount], 0)
 }
 
 fn side(l: Layout, x: code.Side): Layout

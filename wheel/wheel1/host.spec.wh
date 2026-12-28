@@ -19,6 +19,14 @@ fn report(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[s
 fn emit(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
     failed ⇔ false
 
+// 最適化しない C。意味の比較に使う。
+fn direct(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
+    failed ⇔ false
+
+// emit が選んだ手順と、その根拠
+fn explain(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
+    failed ⇔ false
+
 // 次の四つは、途中の段階の結果を調べるためにある。
 fn check(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): pairing.Checked or none
     failed ⇔ false

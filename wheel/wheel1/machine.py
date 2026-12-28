@@ -228,6 +228,8 @@ class Machine:
                 case ("Keep", n, kind, a, place):
                     test = {"post": f"e{n}[1] and not {v(a)}", "defined": f"e{n}[1] != {v(a)}", "failed": f"e{n}[0] != {v(a)}"}[kind]
                     self.put(depth, f"if {test}: raise Stopped(({kind!r}, {key(place)!r}))")
+                case ("Here", _, _):
+                    pass
                 case ("Loop", slot, kind, _, a, item, inner, xs):
                     to, start, line = f"v{slot['id']}", *LOOPS[kind]
                     self.put(depth, f"{to} = {start}")

@@ -48,6 +48,10 @@ fn arrange(definitions: Seq[scope.Definition], subsets: Seq[code.Subset], derive
 fn kindOf(l: Layout, ty: names.Term): Kind
     failed ⇔ false
 
+// 同じ C の型を使う種類のうち、その型を宣言するもの
+fn ownerOf(l: Layout, ty: names.Term): Kind
+    failed ⇔ false
+
 fn literalAt(l: Layout, word: Text): ℕ
     failed ⇔ false
 

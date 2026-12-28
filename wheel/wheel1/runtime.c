@@ -41,6 +41,10 @@ typedef struct { bool failed, defined; wh_entity value; } wh_exit_entity;
 // one that uses all that is in use can grow in place, unseen by the others.
 typedef struct { size_t used, size; } wh_room;
 
+// That of a set or a map, which finds its items by 'slots', a table of the first 'indexed' items
+// that is made when it is first needed. A slot is a position from 1, or 0. All of the items differ.
+typedef struct { wh_room room; size_t indexed, mask; uint32_t *slots; } wh_table;
+
 [[noreturn]] static void wh_stop(const char *message) {
     fflush(stdout);
     fprintf(stderr, "%s\n", message);
@@ -53,11 +57,36 @@ typedef struct { size_t used, size; } wh_room;
     exit(1);
 }
 
+// With WH_COUNT, a program prints what each phase of it did, to stderr: a line for every kind of
+// work, with the number of times and the sum of the sizes. Otherwise nothing of this is there.
+#ifdef WH_COUNT
+static struct { const char *what; unsigned long long times, size; } wh_seen[1024];
+static void wh_see(const char *what, size_t size) {
+    size_t i = 0;
+    while (wh_seen[i].what != nullptr && strcmp(wh_seen[i].what, what) != 0)
+        if (++i == 1024) wh_stop("too many kinds of work");
+    wh_seen[i].what = what;
+    wh_seen[i].times++;
+    wh_seen[i].size += size;
+}
+[[maybe_unused]] static void wh_phase(const char *name) {
+    for (size_t i = 0; i < 1024 && wh_seen[i].what != nullptr; i++)
+        fprintf(stderr, "%s\t%s\t%llu\t%llu\n", name, wh_seen[i].what, wh_seen[i].times, wh_seen[i].size);
+    memset(wh_seen, 0, sizeof wh_seen);
+}
+#define WH_SEE(what, size) wh_see(what, size)
+#define WH_PHASE(name) wh_phase(name)
+#else
+#define WH_SEE(what, size) ((void)0)
+#define WH_PHASE(name) ((void)0)
+#endif
+
 // Zeroed. Small pieces come from a larger one.
 static void *wh_alloc(size_t size) {
     static char *next;
     static size_t left;
     enum { PIECE = 1 << 20, ALIGN = 16 };
+    WH_SEE("allocate", size);
     if (size > PIECE / 4) {
         void *p = calloc(1, size);
         if (p == nullptr) wh_stop("out of memory");
@@ -187,6 +216,23 @@ static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
 [[maybe_unused]] static bool wh_equal_int(wh_int a, wh_int b) { return wh_compare(a, b) == 0; }
 [[maybe_unused]] static bool wh_equal_bool(bool a, bool b) { return a == b; }
 [[maybe_unused]] static bool wh_equal_entity(wh_entity a, wh_entity b) { return a.id == b.id; }
+// At least 0: the difference, or 0. It is not taken when it would be less.
+[[maybe_unused]] static wh_int wh_less(wh_int a, wh_int b) { return wh_compare(b, a) >= 0 ? wh_small(0) : wh_sub(a, b); }
+
+static inline uint64_t wh_mix(uint64_t h, uint64_t x) {
+    h = (h ^ x) * 0x9E3779B97F4A7C15u;
+    return h ^ h >> 32;
+}
+[[maybe_unused]] static uint64_t wh_hash_int(wh_int a) {
+    uint64_t h = wh_mix(0, (uint64_t)a.small);
+    if (a.big != nullptr)
+        for (size_t i = 0; i < a.big->len; i++) h = wh_mix(h, a.big->limb[i]);
+    return h;
+}
+[[maybe_unused]] static uint64_t wh_hash_bool(bool a) { return a; }
+[[maybe_unused]] static uint64_t wh_hash_char(wh_char a) { return wh_mix(0, a); }
+[[maybe_unused]] static uint64_t wh_hash_entity(wh_entity a) { return wh_mix(0, (uint64_t)a.id); }
+
 [[maybe_unused]] static bool wh_equal_char(wh_char a, wh_char b) { return a == b; }
 
 // "-" and digits. Returns false for anything else.
@@ -291,12 +337,13 @@ static void wh_put_char(FILE *f, wh_char c) {
     return true;
 }
 
-// Room for the items of the type wh_t##N, which are of type T. wh_push adds one.
-#define WH_ITEMS(N, T) \
+// Room for the items of the type wh_t##N, which are of type T. wh_push adds one. ROOM is wh_room,
+// or wh_table, which starts with one.
+#define WH_ITEMS(N, T, ROOM) \
     static T *wh_items_##N(size_t used, size_t size, wh_room **room) { \
         size_t bytes; \
         if (ckd_mul(&bytes, size, sizeof(T))) wh_stop("out of memory"); \
-        *room = wh_alloc(sizeof(wh_room)); \
+        *room = wh_alloc(sizeof(ROOM)); \
         **room = (wh_room){ used, size }; \
         return wh_alloc(bytes); \
     } \
@@ -314,7 +361,7 @@ static void wh_put_char(FILE *f, wh_char c) {
 
 // The functions of a sequence type. Those of its items end in K.
 #define WH_SEQ(N, T, K) \
-    WH_ITEMS(N, T) \
+    WH_ITEMS(N, T, wh_room) \
     [[maybe_unused]] static wh_t##N wh_seq_##N(size_t len, const T *from) { \
         wh_room *room; \
         T *items = wh_items_##N(len, len, &room); \
@@ -351,14 +398,68 @@ static void wh_put_char(FILE *f, wh_char c) {
         printf("]"); \
     }
 
+// The hash of a sequence, and that of a set or a map, whose items are in any order.
+#define WH_HASH_SEQ(N, K) \
+    [[maybe_unused]] static uint64_t wh_hash_##N(wh_t##N a) { \
+        uint64_t h = wh_mix(0, a.len); \
+        for (size_t i = 0; i < a.len; i++) h = wh_mix(h, wh_hash_##K(a.items[i])); \
+        return h; \
+    }
+#define WH_HASH_SET(N, K) \
+    [[maybe_unused]] static uint64_t wh_hash_##N(wh_t##N a) { \
+        uint64_t h = a.len; \
+        for (size_t i = 0; i < a.len; i++) h += wh_mix(1, wh_hash_##K(a.items[i])); \
+        return h; \
+    }
+#define WH_HASH_MAP(N, KK, VK) \
+    [[maybe_unused]] static uint64_t wh_hash_##N(wh_t##N a) { \
+        uint64_t h = a.len; \
+        for (size_t i = 0; i < a.len; i++) h += wh_mix(wh_hash_##KK(a.items[i].key), wh_hash_##VK(a.items[i].value)); \
+        return h; \
+    }
+
+// The position of the item of the set or the map a whose key is x, or a.len. KEY takes the key
+// from an item. A few items are compared one by one.
+#define WH_ROW(N, KT, KK, KEY) \
+    static void wh_index_##N(wh_t##N a) { \
+        wh_table *r = (wh_table *)a.room; \
+        if (r->slots == nullptr || r->mask + 1 < 2 * a.len) { \
+            size_t size = 32, bytes; \
+            while (size < 4 * a.len) size *= 2; \
+            if (a.len >= UINT32_MAX || ckd_mul(&bytes, size, sizeof(uint32_t))) wh_stop("out of memory"); \
+            r->slots = wh_alloc(bytes); \
+            r->mask = size - 1; \
+            r->indexed = 0; \
+        } \
+        WH_SEE("index", a.len - r->indexed); \
+        for (; r->indexed < a.len; r->indexed++) { \
+            size_t h = wh_hash_##KK(a.items[r->indexed]KEY) & r->mask; \
+            while (r->slots[h] != 0) h = (h + 1) & r->mask; \
+            r->slots[h] = (uint32_t)r->indexed + 1; \
+        } \
+    } \
+    [[maybe_unused]] static size_t wh_row_##N(wh_t##N a, KT x) { \
+        if (a.len <= 8) { \
+            size_t i = 0; \
+            while (i < a.len && !wh_equal_##KK(a.items[i]KEY, x)) i++; \
+            return i; \
+        } \
+        const wh_table *r = (const wh_table *)a.room; \
+        if (r->indexed < a.len) wh_index_##N(a); \
+        for (size_t h = wh_hash_##KK(x);; h++) { \
+            size_t at = r->slots[h & r->mask]; \
+            if (at == 0) return a.len; \
+            if (wh_equal_##KK(a.items[at - 1]KEY, x)) return at <= a.len ? at - 1 : a.len; \
+        } \
+    }
+#define WH_ITSELF
+#define WH_KEY .key
+
 // A set holds each item once, in an order that has no meaning.
 #define WH_SET(N, T, K) \
-    WH_ITEMS(N, T) \
-    [[maybe_unused]] static bool wh_has_##N(wh_t##N a, T x) { \
-        for (size_t i = 0; i < a.len; i++) \
-            if (wh_equal_##K(a.items[i], x)) return true; \
-        return false; \
-    } \
+    WH_ITEMS(N, T, wh_table) \
+    WH_ROW(N, T, K, WH_ITSELF) \
+    [[maybe_unused]] static bool wh_has_##N(wh_t##N a, T x) { return wh_row_##N(a, x) < a.len; } \
     [[maybe_unused]] static wh_t##N wh_and_##N(wh_t##N a, T x) { return wh_has_##N(a, x) ? a : wh_push_##N(a, x); } \
     [[maybe_unused]] static wh_t##N wh_set_##N(size_t len, const T *from) { \
         wh_t##N a = { .len = 0 }; \
@@ -404,11 +505,25 @@ static void wh_put_char(FILE *f, wh_char c) {
 
 // A map from KT to VT is its pairs, with each key once. Its keys are the set wh_t##S.
 #define WH_MAP(N, KT, KK, VT, VK, S) \
-    WH_ITEMS(N, wh_p##N) \
+    WH_ITEMS(N, wh_p##N, wh_table) \
+    WH_ROW(N, KT, KK, WH_KEY) \
     [[maybe_unused]] static const wh_p##N *wh_find_##N(wh_t##N a, KT key) { \
-        for (size_t i = 0; i < a.len; i++) \
-            if (wh_equal_##KK(a.items[i].key, key)) return &a.items[i]; \
-        return nullptr; \
+        size_t i = wh_row_##N(a, key); \
+        return i < a.len ? &a.items[i] : nullptr; \
+    } \
+    /* The place of the value of a key that is there. The storage of a is not used by any other value. */ \
+    [[maybe_unused]] static VT *wh_place_##N(wh_t##N a, wh_t##N rows, KT key) { \
+        size_t i = wh_row_##N(rows, key); \
+        if (i == rows.len) wh_stop("a key that was proved to be in a map is not there"); \
+        return &((wh_p##N *)a.items)[i].value; \
+    } \
+    [[maybe_unused]] static wh_t##N wh_copy_##N(wh_t##N a) { \
+        if (a.len == 0) return a; \
+        WH_SEE("copy", a.len * sizeof(wh_p##N)); \
+        wh_room *room; \
+        wh_p##N *items = wh_items_##N(a.len, a.len, &room); \
+        memcpy(items, a.items, a.len * sizeof(wh_p##N)); \
+        return (wh_t##N){ a.len, items, room }; \
     } \
     [[maybe_unused]] static VT wh_at_##N(wh_t##N a, KT key) { \
         const wh_p##N *p = wh_find_##N(a, key); \
@@ -419,6 +534,7 @@ static void wh_put_char(FILE *f, wh_char c) {
     [[maybe_unused]] static wh_t##N wh_put_##N(wh_t##N a, KT key, VT value) { return wh_push_##N(a, (wh_p##N){ key, value }); } \
     [[maybe_unused]] static wh_t##N wh_over_##N(wh_t##N a, wh_t##N b) { \
         wh_t##N c = { .len = 0 }; \
+        WH_SEE("copy", a.len * sizeof(wh_p##N)); \
         for (size_t i = 0; i < a.len; i++) { \
             const wh_p##N *p = wh_find_##N(b, a.items[i].key); \
             c = wh_push_##N(c, p != nullptr ? *p : a.items[i]); \
@@ -427,6 +543,7 @@ static void wh_put_char(FILE *f, wh_char c) {
     } \
     [[maybe_unused]] static wh_t##S wh_keys_##N(wh_t##N a) { \
         wh_t##S keys = { .len = 0 }; \
+        WH_SEE("keys", a.len); \
         for (size_t i = 0; i < a.len; i++) keys = wh_push_##S(keys, a.items[i].key); \
         return keys; \
     } \
@@ -447,6 +564,16 @@ static void wh_put_char(FILE *f, wh_char c) {
             wh_print_##VK(a.items[i].value); \
         } \
         printf("}"); \
+    }
+
+// One row of the sums by key.
+#define WH_TALLY(N) \
+    [[maybe_unused]] static wh_t##N wh_tally_##N(wh_t##N a, wh_p##N x) { \
+        size_t i = wh_row_##N(a, x.key); \
+        if (i == a.len) return wh_push_##N(a, x); \
+        wh_int *value = &((wh_p##N *)a.items)[i].value; \
+        *value = wh_add(*value, x.value); \
+        return a; \
     }
 
 // As they are printed. An item or a key that is there twice is an error.

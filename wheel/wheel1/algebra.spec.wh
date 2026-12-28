@@ -1,0 +1,111 @@
+use code
+use names
+use scope
+
+// 命令列が計算する値を、式に戻して書き換える。値を決める順序や格納の仕方はここにはない。
+
+type Term ≔
+    Leaf(code.Value)                              // 引数、定数、式の外で決まる値、集めるときの要素
+    | Made(code.Value, Seq[Term])                 // 部分を Truth(false) にした値と、その部分
+    | Choose(names.Term, Term, Term, Term)
+    | Each(Gathering)
+
+// 範囲の要素のうち test が真のものについて、values を計算して集める。kind は code.Loop と同じ。
+record Gathering {
+    kind: Text
+    ty: names.Term
+    out: names.Term
+    item: code.Slot
+    range: Term
+    test: Term
+    values: Seq[Term]
+}
+
+// 式に戻すときに使う宣言と、引数について分かっていること
+record Base {
+    definitions: Seq[scope.Definition]
+    functions: Seq[code.Function]
+    keyed: Seq[Domain]
+    counted: Seq[Term]
+    natural: Seq[Term]
+}
+
+record Domain {
+    map: Term
+    keys: Term
+}
+
+record Bound {
+    id: ℕ
+    term: Term
+}
+
+// next は、式の中の要素に付ける次の番号
+record Env {
+    all: Seq[Bound]
+    next: ℕ
+}
+
+fn baseOf(definitions: Seq[scope.Definition], functions: Seq[code.Function], claims: Seq[code.Claim]): Base
+    failed ⇔ false
+
+fn termOf(b: Base, env: Env, x: code.Value): Term
+    failed ⇔ false
+
+// 命令が決める値を加える。式に戻せない命令なら何も加えない。
+fn following(b: Base, env: Env, x: code.Step): Env
+    failed ⇔ false
+
+fn bound(env: Env, id: ℕ, t: Term): Env
+    failed ⇔ false
+
+fn known(env: Env, id: ℕ): Term or none
+    failed ⇔ false
+
+// 呼び出し先の番号。なければ列の長さ。
+fn functionAt(xs: Seq[code.Function], target: names.Place, types: Seq[names.Term], i: ℕ): ℕ
+    failed ⇔ false
+
+// 呼び出しが必ず終わり、違反せず、値を一つ返すと、本体から分かる。
+fn isPlain(b: Base, target: names.Place, types: Seq[names.Term]): Bool
+    failed ⇔ false
+
+fn isNatural(b: Base, t: Term): Bool
+    failed ⇔ false
+
+// 行から届く量に直した集計。sum は元の値の中の総和、amount は一行の量。
+record Grouping {
+    ty: names.Term
+    range: Term
+    item: code.Slot
+    test: Term
+    key: Term
+    amount: Term
+    sum: Term
+}
+
+type Grouped ≔ Agreed(Grouping) | Refused(Text)
+
+// { p ↦ … ∑(b ∈ B | K(b) = p) v(b) … | p ∈ { K(b) | b ∈ B } } を、行ごとの量に直す。
+fn grouped(b: Base, g: Gathering): Grouped
+    failed ⇔ false
+
+type Acting ≔ Acts(Text) | Stays(Text)
+
+// 値が map[p] と総和の一つの演算で、総和を一行ずつの適用に分けられるか
+fn acting(b: Base, g: Gathering, x: Grouping, map: Term): Acting
+    failed ⇔ false
+
+// 束縛した要素の番号だけが違う式も、同じとみなす。
+fn alike(a: Term, b: Term): Bool
+    failed ⇔ false
+
+fn swapped(t: Term, old: Term, new: Term): Term
+    failed ⇔ false
+
+fn mentions(t: Term, id: ℕ): Bool
+    failed ⇔ false
+
+// 記録に書く綴り
+fn shown(t: Term): Text
+    failed ⇔ false

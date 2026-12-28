@@ -6,7 +6,7 @@
 - 無作為な関数: 集合と写像の式を、このファイルの evaluate で計算する。受理したものは、契約と結果の所属が検査なしで
   約束されていれば、すべての入力で成り立つこと。残した検査は、破られる入力でだけ止まること。拒否したものは、
   破られる入力があること。
-- どちらも、命令列を machine.py で動かした結果と、生成した C の結果を、同じ答えに比べる。
+- どちらも、命令列を machine.py で動かした結果と、最適化した C と最適化しない C の結果を、同じ答えに比べる。
 
 wheel0 はこれらの式を読まないので、比べる相手にしない。環境変数 SEED で無作為な入力を、SHOW で表示する食い違いの数を変える。
 """
@@ -697,13 +697,13 @@ def guess(x):
 
 
 def run_group(x):
-    compiler, folder, index, group, flags = x
-    base = Path(folder, f"group{index}")
+    compiler, folder, index, group, flags, *way = x
+    base = Path(folder, f"group{index}{''.join(way)}")
     base.mkdir()
     write(base, {f"m{i}.{p.split('.', 1)[1]}": source for i, (files, _) in enumerate(group) for p, source in files.items()}, ())
-    source, built = Path(folder, f"group{index}.c"), Path(folder, f"group{index}.x")
+    source, built = base.with_suffix(".c"), base.with_suffix(".x")
     with open(source, "wb") as out:
-        subprocess.run([compiler, "emit", base], stdout=out, check=True)
+        subprocess.run([compiler, "emit", *way, base], stdout=out, check=True)
     subprocess.run([*CC, *flags, "-o", built, source], check=True)
     problems, count = [], 0
     for i, (files, calls) in enumerate(group):
@@ -714,7 +714,7 @@ def run_group(x):
                 answer(out) if done.returncode == 0 else f"exit {done.returncode}: {done.stderr.decode()[:500]}"
             got = got.removeprefix("m.probe.") if isinstance(got, str) else got
             if got != want:
-                problems.append(f"C: {name}({' | '.join(args)}) is {got}, and should be {want}\n{files['m.spec.wh']}{files['m.wh']}")
+                problems.append(f"C {way}: {name}({' | '.join(args)}) is {got}, and should be {want}\n{files['m.spec.wh']}{files['m.wh']}")
     return count, problems
 
 
@@ -736,7 +736,7 @@ def main():
         problems = [p for _, found in hands for p in found] + [p for *_, found in guesses for p in found]
         ready = [(files, calls) for (files, want, _, calls), (_, found) in zip(every, hands) if want == "accept" and not found]
         ready += [(files, calls) for _, files, calls, found in guesses if calls and not found]
-        groups = [(compiler, folder, i // GROUP, ready[i:i + GROUP], flags) for i in range(0, len(ready), GROUP)]
+        groups = [(compiler, folder, i // GROUP, ready[i:i + GROUP], flags, *way) for i in range(0, len(ready), GROUP) for way in ([], ["--direct"])]
         with ThreadPoolExecutor(6) as pool:
             done = list(pool.map(run_group, groups))
         problems += [p for _, found in done for p in found]
