@@ -90,8 +90,9 @@ impl fn remaining(h: Health, hits: Set[world.Bullet], power: hits → Damage): H
 | `.wh` | モジュールの実装。分割時は同名のディレクトリを使う | [source.wh](examples/platform/source.wh) |
 | `.spec.wh` | `use` で参照するモジュールの公開仕様 | [source.spec.wh](examples/platform/source.spec.wh) |
 | `.entry.wh` | プラットフォームが宣言した入口関数の実装 | [main.entry.wh](examples/platform/main.entry.wh) |
-| `.platform.wh` | 利用するエフェクトと入口関数の宣言 | [viewer.platform.wh](examples/platform/viewer.platform.wh) |
+| `.platform.wh` | 利用するエフェクト・取引の選択と入口関数の宣言 | [viewer.platform.wh](examples/platform/viewer.platform.wh) |
 | `.effect.wh` | エフェクト型、補助型、外界に対する操作の宣言 | [fs.effect.wh](examples/platform/fs.effect.wh) |
+| `.tx.wh` | 取引型、補助型、同じ作業状態を使うメソッドと契約 | [ledger.tx.wh](examples/transfer/ledger.tx.wh) |
 
 複合拡張子を先に判定する。`main.entry.wh` は入口の実装であり、`main` というモジュールを公開しない。入口の仕様は [第16章](16-effects.md) の `entry fn` に書く。`main.spec.wh` は不要で、`use main` が `main.entry.wh` を読むこともない。逆に、対応する公開仕様が見つからない `main.wh` を入口と推定してはならない。
 

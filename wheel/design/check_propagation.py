@@ -46,9 +46,8 @@ def checkout():
     payment = read_spec(ROOT, "payment")
     header, (body,) = module_sources(ROOT, "checkout")
     assert "use payment" in body.splitlines()
-    operations = {}
-    for name, op in re.findall(r"^fn (\w+)!(\w+)\(", LEDGER, re.M):
-        operations.setdefault("ledger." + name, set()).add(op)
+    from check_effects import effect_declarations
+    _, operations = effect_declarations(LEDGER, "ledger")
     callee, _, _ = signature_of(payment, operations)
     caller, names, _ = signature_of(body, operations)
     assert caller == signature_of(header, operations)[0]
@@ -80,8 +79,8 @@ def checkout():
             case ("convert", callee_node, ("↦", ("case", (".", "ledger", "Err"), "e"), value)):
                 call, expr = callee_node, value
         match call:
-            case ("call!", (".", "payment", "transfer"), ("effects", a, j), "t"):
-                check_limit(require_call(caller, names, callee, (a, j)), caller.allowed)
+            case ("call!", (".", "payment", "transfer"), ("effects", s), "t"):
+                check_limit(require_call(caller, names, callee, (s,)), caller.allowed)
             case _:
                 raise Rejected("unsupported call")
         if expr is None:
@@ -101,7 +100,7 @@ def checkout():
     reject("invalid syntax", compile_body, body.replace(") fail {", ")\n        fail {"))
     for expr in ("ret Paid", "fail Paid", "convert(e)?", "if p then ret Paid else Declined(e)"):
         reject("invalid syntax", compile_body, body.replace("Declined(e)", expr))
-    reject("not a pure result expression", compile_body, body.replace("Declined(e)", "j!reject(t, e)"))
+    reject("not a pure result expression", compile_body, body.replace("Declined(e)", "s!reject(t, e)"))
     reject("caller forbids this failure", compile_body, body.replace("Declined(e)", "Paid"))
     reject("wrong result type", compile_body, body.replace("Declined(e)", "ledger.Err(e)"))
     # 仮に Ok も失敗として届くなら、Err だけでは網羅できない。

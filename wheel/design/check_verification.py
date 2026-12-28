@@ -86,8 +86,8 @@ def full_space():
     assert len(outcomes) == 2
     for end, run in outcomes:
         visible = run.store.visible
-        assert visible["accounts"]["balance"][8] == (2000 if end.failed else 2002)
-        assert len(visible["journal"]["history"]) == (1 if end.failed else 2)
+        assert visible["ledger"]["balance"][8] == (2000 if end.failed else 2002)
+        assert len(visible["ledger"]["history"]) == (1 if end.failed else 2)
     # 旧上限の直後だけを誤る関数と、ホストの標準の十進変換桁数を超えた値。
     points = Search("points")
     for digits in ("1001", "1" + "0" * 5000):
@@ -140,11 +140,11 @@ def resume():
         assert search.run(fresh).checked == 1
         money = Search("transfer")
         money.run(cache)
-        stricter = change(money, "ledger.effect.wh", "n > before.balance", "n ≥ before.balance")
+        stricter = change(money, "ledger.tx.wh", "n > before.balance", "n ≥ before.balance")
         changed = Search("transfer", changes=stricter).run(cache)
         assert changed.status == "counterexample" and changed.reused == 0
         assert changed.detail.startswith("post[2] fees.spec.wh:")
-        assert changed.operations == (("Accounts!debit", "fail Err(Insufficient)"),)
+        assert changed.operations == (("Ledger!debit", "fail Err(Insufficient)"),)
         assert changed.observed == "fail Err(Insufficient)"
     print("cache: 8 + 8 distinct, witness first after repair, no stale results on effect change or cut")
 
@@ -160,9 +160,9 @@ def environment():
     run = Run(spawn.program)
     a, b = (run.call_routine(spawn.root, ()).values[0] for _ in range(2))
     assert a != b
-    # 共有する二実体を一緒に確定できない環境は、最初の操作より前に拒否する。
+    # 一つの Ledger を要求する関数に二実体を渡す環境を拒否する。
     transfer = Search("transfer")
-    reject("no joint commit", connect, transfer.program, transfer.root, ("accounts", "journal"), ())
+    reject("effect arity", connect, transfer.program, transfer.root, ("a", "b"))
     outcomes = list(transfer.paths(payment(4, 2, "open")))
     assert len(outcomes) == 2
     for end, run in outcomes:
@@ -171,19 +171,19 @@ def environment():
             assert run.store.visible == instance("transfer", payment(4, 2, "open"))[0]
             assert not run.store.publications
         else:
-            assert run.store.visible["accounts"]["balance"] == {0: 1, 1: 3}
-            assert len(run.store.publications) == len(run.store.visible["journal"]["history"]) == 1
+            assert run.store.visible["ledger"]["balance"] == {0: 1, 1: 3}
+            assert len(run.store.publications) == len(run.store.visible["ledger"]["history"]) == 1
     wrong = change(transfer, "fees.wh", "credit(t.target, n)", "credit(t.target, n + 1)")
     result = Search("transfer", changes=wrong).run()
     assert result.status == "counterexample" and result.witness[0] == payment(1, 1, "self")
     assert result.detail.startswith("post[4] fees.spec.wh:") and result.observed == "ret Ok"
-    assert [op for op, _ in result.operations] == ["Accounts!debit", "Accounts!credit", "Journal!recordWithFee"]
+    assert [op for op, _ in result.operations] == ["Ledger!debit", "Ledger!credit", "Ledger!recordWithFee"]
     # accept の正常な Err(Unavailable) 経路は履歴が未指定。暗黙の保存を仮定しない。
     state, args = instance("transfer", payment(4, 2, "open"))
-    accept = transfer.program.operations[("type", "ledger.effect.wh", "Journal"), "accept"]
+    accept = transfer.program.operations[("type", "ledger.tx.wh", "Ledger"), "accept"]
     run = Run(transfer.program, state)
     try:
-        run.store.tx(lambda: run.call_routine(accept, args[2:], "journal"))
+        run.store.tx(lambda: run.call_routine(accept, args[1:], "ledger"))
     except Incomplete as error:
         assert "unspecified after" in str(error)
     else:

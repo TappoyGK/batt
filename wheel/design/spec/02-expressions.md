@@ -83,7 +83,7 @@ atom       = name | integer | decimal | step | text | "true" | "false" | "∅"
            | "ℕ" | "ℤ" | "ℚ" | "result" | "before" | "after" | "failed" | "defined"
            | "created" "(" expr ")" | "fresh" path
            | "(" expr { "," expr } ")" | collection | path fields
-           | "match" expr "{" arm { NL arm } "}" | "tx" "{" body "}" .
+           | "match" expr "{" arm { NL arm } "}" | "tx" name "as" name "{" body "}" .
 path       = name { select name } .
 arm        = pattern "↦" body .
 failure    = "fail" "{" conversion { NL conversion } "}" .
@@ -91,7 +91,7 @@ conversion = (pattern | "none") "↦" (expr | "none") .
 ```
 
 - `operation` の分割は第2節の表に従う。`prefix` は単項の `−`、`¬` または添字宣言までを含む添字付き演算の先頭部分。前置の右辺はその演算以上の強さを取る。`binary` は表の二項演算子。`if`、匿名関数、量化で始まる式を二項演算の一方に置くなら括弧で囲む。`else` は対応する最も内側の `if` に属し、省略できない。
-- `(x)` は囲んだ式、`(x, y)` は組。`f(a)[i].hp` は呼び出し、添字、選択の順である。`f!(a, j; t)` は作用を伴う関数、`j!accept(t)` は操作の呼び出し。`;` の左がエフェクト実体、右が値である。`;` がなければ実引数はすべて値として読む。`by` は直前の呼び出しに付ける証明で、右は一式を取る。
+- `(x)` は囲んだ式、`(x, y)` は組。`f(a)[i].hp` は呼び出し、添字、選択の順である。`f!(s; t)` は作用を伴う関数、`s!accept(t)` はメソッドの呼び出し。`;` の左がエフェクト実体、右が値である。`;` がなければ実引数はすべて値として読む。`by` は直前の呼び出しに付ける証明で、右は一式を取る。
 - `match` の対象に続く `{` は、先頭の項目が `name ≔` なら直前のパスとレコードを作り、`pattern ↦` なら枝を始める。`match x { A ↦ a … }` の判定に x の型を使わない。枝の区切りは `NL`。
 - `f() fail { Err(e) ↦ Rejected(e) }` は f の失敗を詰め替え、呼び出し元からも異常終了する。詰め替えの右辺から `ret`、`fail`、`?`、別の詰め替えでこの出口を抜けることはできない。`if` や `match` の中でも同じで、`E ↦ if p then ret Ok else Bad` は拒否する。匿名関数と `tx` の内側にはそれぞれ独自の出口がある。後ろの `or` より先に働く。[失敗時に許される値と作用](../18-transactions.md)を別に検査する。例えば `let _: T ≔ f()` の次の行に `fail { k ↦ v }` と書けば、写像を渡して異常終了する。改行がないときの `fail` は詰め替えで、`let` の後に本体の出口がまだ必要である。
 
@@ -141,4 +141,4 @@ pattern    = "_" | case | "(" pattern "," pattern { "," pattern } ")" .
 | `∀x ∈ r.items. x.ok ⇒ p(x)` | `(∀ (∈ x (. r items)) (⇒ (. x ok) (call p x)))` |
 | `if p then f() else g()` | `(if p (body (tail (call f))) (body (tail (call g))))` |
 
-[照合用モデル](../check_expressions.py)は `python3 -B wheel/design/check_expressions.py` で実行する。`--expr 'a + b × c'` または `--body 'tx { f!() }'` を付けると、その入力の木を表示する。照合するのは式、本体と出口の読み方である。型注釈は [03　ファイルと宣言](03-declarations.md)の文法で読む。ファイル全体からの照合には [宣言の検査](../check_declarations.py)を使う。型の一致、契約の成立や実行結果の検査は含まない。
+[照合用モデル](../check_expressions.py)は `python3 -B wheel/design/check_expressions.py` で実行する。`--expr 'a + b × c'` または `--body 'tx db as s { f!(s;) }'` を付けると、その入力の木を表示する。照合するのは式、本体と出口の読み方である。型注釈は [03　ファイルと宣言](03-declarations.md)の文法で読む。ファイル全体からの照合には [宣言の検査](../check_declarations.py)を使う。型の一致、契約の成立や実行結果の検査は含まない。

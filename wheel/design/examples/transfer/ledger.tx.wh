@@ -1,0 +1,56 @@
+entity Account
+type Ticket ≔ Receipt(ℕ)
+type Amount ≔ Yen({ n ∈ ℕ | n > 0 })
+record Request {
+    ticket: Ticket
+    source: Account
+    target: Account
+    amount: Amount
+}
+type Reason ≔ Insufficient | Closed | Unavailable
+type Reply ≔ Ok | Err(Reason)
+type Entry ≔ Recorded
+type Event ≔ Accepted(Request) | Rejected(Request, Reason)
+
+tx Ledger {
+    balance: Account ⇀ ℕ
+    closed: Set[Account]
+    history: Seq[Event]
+
+    fn debit(p: Account, n: ℕ): Reply
+        post result = (
+            if p ∉ dom(before.balance) ∨ p ∈ before.closed then Err(Closed)
+            else if n > before.balance[p] then Err(Insufficient)
+            else Ok
+        )
+        post failed ⇔ result ≠ Ok
+        post result = Ok ⇒ after = before with { balance[p] ≔ before.balance[p] − n }
+
+    fn credit(p: Account, n: ℕ): Reply
+        post result = (
+            if p ∉ dom(before.balance) ∨ p ∈ before.closed then Err(Closed)
+            else Ok
+        )
+        post failed ⇔ result ≠ Ok
+        post result = Ok ⇒ after = before with { balance[p] ≔ before.balance[p] + n }
+
+    fn accept(t: Request): Reply
+        post ¬failed
+        post result = Ok ⇒ after = before with { history ≔ before.history ++ [Accepted(t)] }
+        post result = Ok ∨ result = Err(Unavailable)
+
+    fn reject(t: Request, reason: Reason): Entry
+        post ¬failed
+        post after = before with { history ≔ before.history ++ [Rejected(t, reason)] }
+
+    fn recordWithFee(t: Request): Reply
+        pre t.source ∈ dom(before.balance)
+        pre t.source ∉ before.closed
+        post failed ⇔ result ≠ Ok
+        post before.balance[t.source] = 0 ⇒ result = Err(Insufficient)
+        post before.balance[t.source] ≥ 1 ⇒ (result = Ok ∨ result = Err(Unavailable))
+        post result = Ok ⇒ after = before with {
+            history ≔ before.history ++ [Accepted(t)],
+            balance[t.source] ≔ before.balance[t.source] − 1
+        }
+}

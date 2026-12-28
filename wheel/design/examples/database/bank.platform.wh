@@ -5,6 +5,6 @@ use ledger
 // Ok の通知には振込の確定、Err(e) の通知には振込の取り消しと
 // その後の Rejected(t, e) の確定が要る。再送には保存済みの応答だけを返す。
 // 確認待ちと打ち切りは受付番号と対象の実行を示し、Reply を渡さない。
-entry fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{tx(a!debit, a!credit, j!recordWithFee), tx(j!reject)}
+entry fn submit(db: ledger.Ledger; t: ledger.Request): ledger.Reply
+    !{tx(db!debit, db!credit, db!recordWithFee), tx(db!reject)}
     failed ⇔ false

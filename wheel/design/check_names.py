@@ -14,7 +14,7 @@ def source_files(directory, *, headers_only=False):
     # パッケージ直下と、モジュールの実装ディレクトリ直下を調べる。
     sources = {}
     for path in directory.glob("*.wh"):
-        if headers_only and not path.name.endswith((".spec.wh", ".effect.wh", ".platform.wh")):
+        if headers_only and not path.name.endswith((".spec.wh", ".effect.wh", ".tx.wh", ".platform.wh")):
             continue
         if path.is_file():
             sources[path.name] = path
@@ -24,7 +24,7 @@ def source_files(directory, *, headers_only=False):
                     sources[f"{path.name}/{child.name}"] = child
     if directory == EXAMPLES / "database":
         # database の例が指定している三つの依存ファイル。bank は DB 用のものを使う。
-        for name in ("fees.spec.wh", "fees.wh", "ledger.effect.wh"):
+        for name in ("fees.spec.wh", "fees.wh", "ledger.tx.wh"):
             if not headers_only or name != "fees.wh":
                 sources[name] = EXAMPLES / "transfer" / name
     return sources
@@ -150,7 +150,7 @@ def check_signatures():
 
 def check_platforms():
     files = {
-        "fs.effect.wh": "final effect Fs\nfn Fs!read(): Text\nfn Fs!write(): Text",
+        "fs.effect.wh": "effect Fs\nfn Fs!read(): Text\nfn Fs!write(): Text",
         "viewer.platform.wh": "use fs as io\nentry fn start(): Text",
         "m.spec.wh": "on viewer\nfn copy(a: io.Fs, b: io.Fs;): Text !{a!read, b!write}",
         "m.wh": "on viewer\nimpl fn copy(x: io.Fs, y: io.Fs;): Text !{y!write, x!read} ≔ x!read()",
@@ -161,6 +161,9 @@ def check_platforms():
     reject("platform mismatch", provide, {**files, "m.spec.wh": "fn copy(): Text"})
     reject("platform mismatch", public, {**files, "caller.spec.wh": "use m"}, "caller.spec.wh")
     reject("ambiguous use fs", public, {**files, "fs.spec.wh": "type X ≔ A"})
+    reject("ambiguous use fs", public, {**files, "fs.tx.wh": "tx Disk { fn get(): ℕ }"})
+    reject("unknown type Slot", public, {"m.spec.wh": "fn f(x: tx Slot;): ℕ"})
+    reject("expected tx type", public, {**files, "m.spec.wh": "on viewer\nfn load(d: tx io.Fs;): Text"})
     reject("duplicate io", public, {**files, "m.spec.wh": "on viewer\nuse help as io",
                                     "help.spec.wh": "entity Player"})
     split = {**files, "m.wh/read.wh": files["m.wh"], "m.wh/extra.wh": "fn helper(): io.Fs ≔ 0"}
@@ -168,7 +171,7 @@ def check_platforms():
     reject("unknown value io", provide, split)
     bank = source_files(EXAMPLES / "transfer")
     app = bank["main.entry.wh"].read_text()
-    changed = app.replace("tx(a!debit, a!credit, j!accept)", "tx(a!debit, a!credit), tx(j!accept)")
+    changed = app.replace("tx(db!debit, db!credit, db!accept)", "tx(db!debit, db!credit), tx(db!accept)")
     reject("signature mismatch submit", provide, {**bank, "main.entry.wh": changed})
     game = source_files(EXAMPLES / "game")
     app = game["main.entry.wh"].read_text()

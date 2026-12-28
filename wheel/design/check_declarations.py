@@ -77,13 +77,16 @@ class FileReader(Reader):
             self.take("\n")
         declarations = []
         while self.at():
-            declarations.append(self.declaration(role))
+            if role == ".tx.wh" and self.at() == "tx":
+                declarations.extend(self.transaction())
+            else:
+                declarations.append(self.declaration(role))
             self.take("\n")
         return Unit(role, platform, tuple(imports), shared, tuple(declarations))
 
     def declaration(self, role):
         line, word = self.token.line, self.at()
-        if role in (".wh", ".spec.wh", ".effect.wh") and word in ("entity", "record", "type"):
+        if role in (".wh", ".spec.wh", ".effect.wh", ".tx.wh") and word in ("entity", "record", "type"):
             self.take()
             name = self.name()
             if word == "entity":
@@ -96,16 +99,16 @@ class FileReader(Reader):
                 shape = self.definition()
             return Declaration(line, word, name, (generic, shape))
         if role == ".effect.wh":
-            if word in ("tx", "final"):
-                self.take()
-                self.take("effect")
+            if self.eat("effect"):
                 name = self.name()
                 model = self.members(computed=False) if self.next_part({"{"}) else ()
-                return Declaration(line, word + " effect", name, model)
+                return Declaration(line, "effect", name, model)
             self.take("fn")
             name = self.name()
             self.take("!")
             return self.routine(line, "operation", name + "!" + self.name(), header=True)
+        if role == ".tx.wh":
+            self.error("transaction or data declaration")
         if role == ".platform.wh":
             self.take("entry")
             self.take("fn")
@@ -126,6 +129,35 @@ class FileReader(Reader):
         else:
             name = self.name()
         return self.routine(line, ("impl " if impl else "") + kind, name, header=role == ".spec.wh")
+
+    def transaction(self):
+        line = self.token.line
+        self.take("tx")
+        name = self.name()
+        self.eat("\n")
+        self.take("{")
+        fields, methods = [], []
+        while self.at() != "}":
+            if self.at() == "fn":
+                pos = self.token.line
+                self.take()
+                method = self.name()
+                params = self.parameters(values_only=True)
+                signature = ((), params, self.returns(allow_limit=False))
+                methods.append(Declaration(pos, "operation", name + "!" + method,
+                                           signature, self.contracts()))
+            elif not methods:
+                if self.at() == "_":
+                    self.error("state field")
+                fields.append(self.typed())
+            else:
+                self.error("tx method")
+            if self.at() != "}":
+                self.take("\n")
+        if not methods:
+            self.error("tx method")
+        self.take("}")
+        return [Declaration(line, "tx", name, tuple(fields)), *methods]
 
     def definition(self):
         def variant():
@@ -165,7 +197,7 @@ class FileReader(Reader):
         proof = kind.endswith("proof")
         impl = kind.startswith("impl ")
         generic = () if entry or kind in ("entry fn", "operation") else self.generics()
-        params = self.parameters(proof=proof)
+        params = self.parameters(values_only=proof)
         returns = () if proof else self.returns()
         clauses = () if impl else self.contracts(proof=proof)
         if proof and not impl and not any(tag == "post" for tag, _ in clauses):
@@ -248,11 +280,11 @@ def reject(role, text, *, line=None):
 
 def check_roles():
     spec, impl, entry = ".spec.wh", ".wh", ".entry.wh"
-    platform, effect = ".platform.wh", ".effect.wh"
+    platform, effect, tx = ".platform.wh", ".effect.wh", ".tx.wh"
     samples = (
-        ("entity Player", {spec, impl, effect}),
-        ("record Stats { hp: ℕ, alive ≔ hp > 0 }", {spec, impl, effect}),
-        ("type Coin ≔ Yen(ℕ) | Dollar(ℕ)", {spec, impl, effect}),
+        ("entity Player", {spec, impl, effect, tx}),
+        ("record Stats { hp: ℕ, alive ≔ hp > 0 }", {spec, impl, effect, tx}),
+        ("type Coin ≔ Yen(ℕ) | Dollar(ℕ)", {spec, impl, effect, tx}),
         ("fn f(x: T): T", {spec}),
         ("fn (+)(x: T, y: T): T", {spec}),
         ("fn f(x: T): T ≔ x", {impl}),
@@ -262,8 +294,10 @@ def check_roles():
         ("proof p(x: ℕ)\npost x ≥ 0\n{ assert x ≥ 0 }", {impl}),
         ("impl proof p(x: ℕ) { q(x) }", {impl}),
         ("entry fn start(): State", {platform}),
-        ("tx effect Store { count: ℕ }", {effect}),
-        ("final effect Audio", {effect}),
+        ("tx Store { fn get(): ℕ }", {tx}),
+        ("effect Audio", {effect}),
+        ("final effect Audio", set()),
+        ("tx effect Store", set()),
         ("fn Store!get(k: K): V or none", {effect}),
         ('test "value" { assert f(1) = 1 }', set()),
         ('smoke "load" { let _: T ≔ load() }', set()),
@@ -273,7 +307,7 @@ def check_roles():
         for role in (impl, *SPECIAL):
             source = ("on viewer\n" if role == entry else "") + text
             if role in accepted:
-                item, = example(role, source).declarations
+                item = example(role, source).declarations[0]
                 assert item.name
             else:
                 reject(role, source)
@@ -345,8 +379,14 @@ def check_boundaries():
             "on viewer", "entry[]", "entry[T]\nentry[U]", "entry fn f(): T\nentry[T]",
             "entry fn f[T](): T", "entry fn f(): T { x }",
         ),
+        ".tx.wh": (
+            "on viewer", "effect Store", "tx Store {}", "tx Store { items: ℕ }",
+            "fn Store!get(): ℕ", "tx Store { fn read(): ℕ { 1 } }",
+            "tx Store { fn read(): ℕ\nitems: ℕ }", "tx Store { fn get(): ℕ !{} }",
+            "tx Store { fn get(d: Disk;): ℕ }", "tx Store { fn get(): tx Store }",
+        ),
         ".effect.wh": (
-            "on viewer", "effect Store", "tx effect Store { state ≔ 0 }",
+            "on viewer", "tx Store { fn get(): ℕ }", "effect Store { state ≔ 0 }",
             "fn Store!get(k: K): V { x }", "fn Store!get(): T\npost result = t\n{ t }",
         ),
     }
@@ -363,6 +403,10 @@ def check_boundaries():
                    "pre x ≥ 0\n≔\n    x")
     example(".wh", "fn test(smoke: ℕ): ℕ { smoke }")
     reject(".wh", "fn f(x: ℕ): ℕ {\n    assert x ≥ 0\n    x\n}", line=2)
+    example(".spec.wh", "fn final(s: tx Store;): ℕ !{s!read}")
+    for old in ("fn leak(): tx Store", "fn leak(t: tx Store): ℕ", "fn leak(d: Disk; t: tx Store): ℕ",
+                "record Leak { key: tx Store }", "fn f(): Seq[tx Store]"):
+        reject(".spec.wh", old)
     example(".spec.wh", "fn twice(f: fn(ℕ): ℕ): Seq[ℕ]\ntrace result = [f(1)] ++ [f(2)]")
     example(".spec.wh", "on viewer\nuse domain as d\nfn pick[T: Eq](s: Set[T], x: s): d.Item")
     example(".wh", "impl proof valid(x: X) { match x { A ↦ checkA()\nB(y) ↦ assert ok(y) } }")
@@ -393,7 +437,7 @@ def check_sources():
     _, lhs, rhs = fee[2]
     assert lhs[0] == "+" and lhs[1][0] == rhs[0] == "∑" and lhs[2] == "1"
     assert find("transfer/fees.wh", "transfer").body[-1] == (
-        "tail", ("call!", ("!", "j", "recordWithFee"), ("effects", "a"), "t"))
+        "tail", ("call!", ("!", "s", "recordWithFee"), "t"))
     assert find("transfer/checkout.wh", "settle").body[1][2][0] == "convert"
     assert find("game/main.entry.wh", "draw").body[-1][1][0] == "++"
     assert find("compiler/compiler.wh", "grow").body[-1][1][0] == "if"

@@ -2,6 +2,6 @@ on bank
 
 type Outcome ≔ Paid | Declined(ledger.Reason)
 
-fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcome
-    !{a!debit, a!credit, j!accept}
+fn settle(s: tx ledger.Ledger; t: ledger.Request): Outcome
+    !{s!debit, s!credit, s!accept}
     post failed ⇔ result ≠ Paid

@@ -1,14 +1,14 @@
 on bank
 use fees
 
-impl fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{tx(a!debit, a!credit, j!recordWithFee), tx(j!reject)}
+impl fn submit(db: ledger.Ledger; t: ledger.Request): ledger.Reply
+    !{tx(db!debit, db!credit, db!recordWithFee), tx(db!reject)}
 {
-    let reply: ledger.Reply ≔ tx { fees.transfer!(a, j; t) }
+    let reply: ledger.Reply ≔ tx db as s { fees.transfer!(s; t) }
     match reply {
         ledger.Ok ↦ ledger.Ok
         ledger.Err(e) ↦
-            let _: ledger.Entry ≔ tx { j!reject(t, e) }
+            let _: ledger.Entry ≔ tx db as s { s!reject(t, e) }
             ledger.Err(e)
     }
 }

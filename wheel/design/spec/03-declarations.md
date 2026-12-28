@@ -61,7 +61,8 @@ fn make(ready: Bool): (fn(x: ℕ): ℕ failed ⇔ false) or none
 | `.wh` | 任意 | なし | 非公開のデータ宣言、非公開 `fn`・`proof`、公開宣言に対応する `impl fn`・`impl proof`。関数と証明は本体必須 |
 | `.entry.wh` | 必須 | `impl[…]` | 入口の `impl fn`。本体必須 |
 | `.platform.wh` | 不可 | `entry[…]` | `entry fn`。本体なし |
-| `.effect.wh` | 不可 | なし | データ宣言、`tx effect`、`final effect`、操作の `fn`。本体なし |
+| `.effect.wh` | 不可 | なし | データ宣言、`effect`、操作の `fn`。本体なし |
+| `.tx.wh` | 不可 | なし | データ宣言、状態とメソッドをまとめた `tx`。本体なし |
 
 ```ebnf
 file       = [ "on" name NL ] { import NL } [ shared NL ] { declaration NL } EOF .
@@ -71,7 +72,7 @@ actual     = annotation | concreteLimit .
 ```
 
 - `on` は置くなら先頭の一つだけ。`use` はその後にまとめる。別名と `on` はファイル単位で有効で、ヘッダーや隣の実装から引き継がない。`use combat.damage` のような分割先の指定はできない。
-- 通常の `use combat` が参照するのは `combat.spec.wh`。`combat.wh` が単一ファイルでも同名ディレクトリでも変わらない。分割時は[直下の通常の `.wh`](../14-modules.md#モジュールの実装を分割する)をそれぞれ独立に読む。`.platform.wh` の `use` は[外界の操作を宣言する `.effect.wh`](../16-effects.md)も選べる。
+- 通常の `use combat` が参照するのは `combat.spec.wh`。`combat.wh` が単一ファイルでも同名ディレクトリでも変わらない。分割時は[直下の通常の `.wh`](../14-modules.md#モジュールの実装を分割する)をそれぞれ独立に読む。`.platform.wh` の `use` は[外界の操作を宣言する `.effect.wh`](../16-effects.md) と [取引を宣言する `.tx.wh`](09-effects.md) も選べる。
 - `.entry.wh` の `impl fn` の照合先は `on` で選んだプラットフォームの `entry fn`。`main.entry.wh` から `main.spec.wh` を要求したり、`main.wh` を入口と推定したりしない。今回の案では入口ファイルを入口の実装に限る。入口の一覧をそのまま追える一方、補助関数を切り出すときには通常のモジュールが必要になる。
 - 複数の入口に共通する型と作用は[プラットフォームの `entry[…]`](../examples/game/arcade.platform.wh)で束縛し、[アプリの `impl[…]`](../examples/game/main.entry.wh)で具体化する。各入口の関数には個別の型パラメータを書けない。ファイル内の指定の順序と重複は構文で、入口を分割したアプリ全体での指定の過不足と対応は[入口の照合](../16-effects.md#複数の入口で同じ型を使う)で検査する。
 
@@ -87,14 +88,16 @@ proof      = "proof" name [ generics ] "(" [ named { "," named } ] ")" .
 entry      = "entry" "fn" name parameters returns .
 entryImpl  = "impl" "fn" name parameters returns .
 operation  = "fn" name "!" name parameters returns .
-parameters = "(" [ names [ ";" [ names ] ] ] ")" .
+parameters = "(" [ names | resources ";" [ names ] ] ")" .
+resources  = resource { "," resource } .
+resource   = name ":" (path | active) .
 names      = named { "," named } .
 named      = name ":" annotation .
 returns    = ":" resultType [ "or" "none" ] [ [ NL ] limit ] .
 fnBody     = "≔" body | "{" body "}" .
 ```
 
-`(+)` と `(−)` はそれぞれ三つのトークンからなる。`fn (+)(a: T, b: T): T` と書く。演算子は[モジュールの関数](../11-operators.md)に限り、入口、操作、証明には使えない。操作名の `!` の左はエフェクト型、右は操作名である。`;` があれば左はエフェクト実体、右は値の仮引数。なければすべて値の仮引数である。
+`(+)` と `(−)` はそれぞれ三つのトークンからなる。`fn (+)(a: T, b: T): T` と書く。演算子は[モジュールの関数](../11-operators.md)に限り、入口、操作、証明には使えない。操作名の `!` の左はエフェクト型、右は操作名である。`;` があれば左は通常のエフェクト、取引実体、開始中の取引の仮引数、右は値の仮引数。なければすべて値の仮引数である。
 
 | 宣言 | 先頭 | 外側の契約 | 終わり |
 | --- | --- | --- | --- |
@@ -120,7 +123,7 @@ atomType     = "ℕ" | "ℤ" | "ℚ" | subset | grid
 functionType = "fn" "(" [ inputs [ ";" [ inputs ] ] ] ")" returns
                [ [ NL ] clause { NL clause } ] .
 inputs       = input { "," input } .
-input        = [ name ":" ] annotation .
+input        = [ name ":" ] (annotation | active) .
 subset       = "{" name "∈" annotation "|" expr "}" .
 grid         = (step | [ "−" ] (integer | decimal) | "(" signed "÷" signed ")") "×" "ℤ" .
 signed       = [ "−" ] integer .
@@ -139,7 +142,7 @@ clause        = ("pre" | "post") expr | ("defined" | "failed") "⇔" expr
               | "trace" "result" "=" traceExpr .
 ```
 
-- `!E` は作用変数。`!{}` と上限の省略は空の上限を表す。`!{a!debit, j!accept}` と `!{tx(a!debit, j!accept)}` は異なる。後者はその組で取引を開始する許可である。組には一つ以上の外部操作を書く。[作用と取引の制限](09-effects.md)に従う。
+- `!E` は作用変数。`!{}` と上限の省略は空の上限を表す。`!{s!debit, s!accept}` は借りた取引の操作、`!{tx(db!debit, db!accept)}` はその組で取引を始める許可である。一組に同じ実体の操作を一つ以上書く。[作用と取引の制限](09-effects.md)に従う。
 - `traceExpr` は `[]`、一件の呼び出し `[f!(x)]`、添字を取る `[f!(xs[i]) | i ∈ indices(xs)]` とそれらの `++` による連結に限る。純粋な呼び出しには `f(x)` の形を使える。`trace` は関数ごとに高々一つ。f がその関数の仮引数か、順序と応答が実装で保証されるかは[第3章](../03-higher-order.md#呼び出しの順序と回数を契約にする)で扱う。
 
 ## 5　データと外界の宣言
@@ -150,11 +153,13 @@ data       = "entity" name
            | "type" name [ generics ] "≔" (subset | grid | variant { "|" variant }) .
 member     = named | name "≔" expr .
 variant    = name [ "(" annotation { "," annotation } ")" ] .
-effect     = ("tx" | "final") "effect" name
-             [ [ NL ] "{" named { (NL | ",") named } "}" ] .
+effect     = "effect" name [ [ NL ] "{" named { (NL | ",") named } "}" ] .
+transaction = "tx" name [ NL ] "{" { named NL } method { NL method } "}" .
+method     = "fn" name "(" [ names ] ")" ":" resultType [ "or" "none" ] { NL clause } .
+active     = "tx" path .
 ```
 
-`type Amount ≔ Yen(ℕ)` は一つのケースを持つ直和型。`type Entry ≔ Recorded` の `Recorded` は中身を持たないケース名である。レコードでは `hp: ℕ` の値は構築時に与え、`over ≔ hp = 0` の値は hp から計算する。エフェクトに置く項目は契約で使う状態の宣言に限る。分類を省いた `effect Store` は拒否する。
+`type Amount ≔ Yen(ℕ)` は一つのケースを持つ直和型。`type Entry ≔ Recorded` の `Recorded` は中身を持たないケース名である。レコードでは `hp: ℕ` の値は構築時に与え、`over ≔ hp = 0` の値は hp から計算する。エフェクトに置く項目は契約で使う状態の宣言に限る。`tx` の状態項目にも同じ制約を課す。メソッドは一つ以上必要で、状態項目の後に並べる。同名のメソッドと追加の実体引数を拒否する。`active` は関数または関数型の `;` より左で取引を借りる型に限る。`clause` は関数と同じ契約節である。
 
 ## 6　証明の手順
 

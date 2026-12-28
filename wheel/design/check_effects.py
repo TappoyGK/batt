@@ -16,30 +16,31 @@ class Rejected(Exception):
 
 
 def effect_declarations(source, module):
-    """例の .effect.wh の型と操作を読む。呼び出しの有無にかかわらず宣言を検査する。"""
-    kinds = {}
-    ops = {}
-    for line in source.splitlines():
-        code = line.partition("//")[0].strip()
-        if not re.match(r"(?:\w+\s+)*effect\b", code):
-            continue
-        match = re.fullmatch(r"(tx|final)\s+effect\s+(\w+)(?:\s*\{)?", code)
-        if not match:
-            raise Rejected("expected tx effect or final effect")
-        kind, name = match.groups()
-        typ = f"{module}.{name}"
-        if typ in kinds:
-            raise Rejected("duplicate effect " + typ)
-        kinds[typ] = kind
-        ops[typ] = set()
-    for name, op in re.findall(r"^fn (\w+)!(\w+)\(", source, re.M):
-        typ = f"{module}.{name}"
-        if typ not in kinds:
-            raise Rejected("unknown effect " + typ)
-        if op in ops[typ]:
-            raise Rejected("duplicate operation " + typ + "!" + op)
-        ops[typ].add(op)
-    return kinds, ops
+    """単独の外部宣言例を構文解析する。取引の操作には開始中の型も登録する。"""
+    from check_declarations import parse_file
+    from check_lexical import Invalid
+    suffix = ".tx.wh" if re.search(r"^tx\s", source, re.M) else ".effect.wh"
+    try:
+        unit = parse_file(Path(module + suffix), (source.rstrip() + "\n").encode())
+    except Invalid as exc:
+        raise Rejected("invalid external declaration") from exc
+    kinds, operations = {}, {}
+    for d in unit.declarations:
+        if d.kind in ("effect", "tx"):
+            key = module + "." + d.name
+            if key in kinds:
+                raise Rejected("duplicate effect " + key)
+            kinds[key], operations[key] = d.kind, set()
+            if d.kind == "tx":
+                kinds["tx " + key], operations["tx " + key] = "active", operations[key]
+    for d in unit.declarations:
+        if d.kind == "operation":
+            name, op = d.name.split("!")
+            key = module + "." + name
+            if key not in kinds or op in operations[key]:
+                raise Rejected("unknown receiver or duplicate operation")
+            operations[key].add(op)
+    return kinds, operations
 
 
 @dataclass(frozen=True)
@@ -82,30 +83,31 @@ def check_limit(required, allowed):
         raise Rejected("effect exceeds limit")
 
 
-def check_context(allowed, types, kinds, instances, inside, groups=()):
-    # 実体は型とその型の中で一意な識別子で区別する。接続先の名前から組を補わない。
-    if any(kinds.get(typ) not in ("tx", "final") for typ in types):
+def check_context(allowed, types, kinds, instances, inside):
+    if instances is not None and len(instances) != len(types):
+        raise Rejected("effect arity")
+    if any(kinds.get(typ) not in ("tx", "active", "effect") for typ in types):
         raise Rejected("invalid effect classification")
-    participants = set()
     for item in allowed:
         if isinstance(item, Tx):
             if inside:
                 raise Rejected("nested tx")
-            check_context(item.operations, types, kinds, instances, True, groups)
+            owners = {i for i, _ in item.operations}
+            if len(owners) != 1:
+                raise Rejected("multiple tx owners")
+            if kinds[types[next(iter(owners))]] != "tx":
+                raise Rejected("expected tx owner")
             continue
         i, _ = item
-        if i is None:  # fresh は外部操作に含めない。
+        if i is None:
             continue
-        if kinds[types[i]] == "tx":
-            if not inside:
-                raise Rejected("tx required")
-            # 実体の割り当てが決まるのはプラットフォームとの接続時。
-            if instances is not None:
-                participants.add((types[i], instances[i]))
-        elif inside:
+        kind = kinds[types[i]]
+        if kind == "tx":
+            raise Rejected("active tx required")
+        if inside and kind != "active":
             raise Rejected("cannot participate")
-    if len(participants) > 1 and not any(participants <= group for group in groups):
-        raise Rejected("no joint commit")
+        if not inside and kind == "active":
+            raise Rejected("tx required")
 
 
 def parse_bound(bound, resolve):
@@ -219,7 +221,7 @@ def check_examples():
     assert platform_name(module) == platform_name(implementation) == "viewer"
     assert platform_name(players) is platform_name(player_body) is None
     kinds, operations = effect_declarations(effect, "fs")
-    assert kinds == {"fs.Fs": "final"}
+    assert kinds == {"fs.Fs": "effect"}
     assert operations == {"fs.Fs": {"readFile", "writeFile"}}
 
     def declared(src, prefix="fn "):

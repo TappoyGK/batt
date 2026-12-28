@@ -1,10 +1,10 @@
 on arcade
 
-impl fn turn(p: game.Progress, r: game.Replay; score: ℕ, move: game.Move): game.Reply
-    !{tx(p!save, r!append)}
+impl fn turn(g: game.Game; score: ℕ, move: game.Move): game.Reply
+    !{tx(g!save, g!append)}
 {
-    tx {
-        let _: ℕ ≔ p!save(score)
-        r!append(move)
+    tx g as s {
+        let _: ℕ ≔ s!save(score)
+        s!append(move)
     }
 }

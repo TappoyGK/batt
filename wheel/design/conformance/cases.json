@@ -137,13 +137,27 @@
     "cases": 15,
     "expect": {"status": "incomplete", "checked": 15}
   },
+  "transactionBounds": {
+    "files": [
+      "../examples/database/bank.platform.wh",
+      "../examples/database/main.entry.wh",
+      "../examples/transfer/fees.spec.wh",
+      "../examples/transfer/ledger.tx.wh"
+    ],
+    "roots": ["main.entry.wh"],
+    "inspect": "effects",
+    "expect": {
+      "status": "accept",
+      "required": ["main.entry.submit(0)!tx(credit,debit,recordWithFee)", "main.entry.submit(0)!tx(reject)"]
+    }
+  },
   "transaction": {
     "files": [
       "../examples/database/bank.platform.wh",
       "../examples/database/main.entry.wh",
       "../examples/transfer/fees.spec.wh",
       "../examples/transfer/fees.wh",
-      "../examples/transfer/ledger.effect.wh"
+      "../examples/transfer/ledger.tx.wh"
     ],
     "inspect": "transfer",
     "input": [[0, 0, 1, 2], [[0, 4], [1, 1]], [], []],

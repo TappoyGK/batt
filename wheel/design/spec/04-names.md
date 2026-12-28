@@ -33,12 +33,12 @@ let healed: c.Health ≔ c.apply(hurt, c.Heal(2))
 | --- | --- | --- |
 | `use world` | `world.spec.wh` | 修飾名の先頭 `world` |
 | `use world as w` | 同じ公開ヘッダー | `w` だけ。`world` は同時に導入しない |
-| `on viewer` | `viewer.platform.wh` | プラットフォームが選んだエフェクトの修飾名 |
-| プラットフォーム内の `use fs` | `fs.effect.wh` または `fs.spec.wh` | 前者だけが `on viewer` のファイルにも提供される |
+| `on viewer` | `viewer.platform.wh` | プラットフォームが選んだエフェクトと取引の修飾名 |
+| プラットフォーム内の `use fs` | `fs.effect.wh`、`fs.tx.wh`、`fs.spec.wh` の一つ | 外部宣言の二種類だけが `on viewer` のファイルにも提供される |
 | `impl fn`、`impl proof` | 自モジュールの `.spec.wh` | 宣言済みの関数・証明に実装を対応付ける |
 | 入口の `impl fn` | `on` で指定した `.platform.wh` | そのプラットフォームの `entry fn` に対応付ける |
 
-今回の案では、プラットフォームの `use fs` に対して両方のファイルがあるときは曖昧として拒否する。優先順位で一方を選ぶと、ファイルの追加だけで既存の `use` の参照先が変わり得る。この場合は宣言元の一方を改名する必要がある。`as` は参照先を選んだ後の名前だけを変える。
+今回の案では、プラットフォームの `use fs` に対して候補が複数あるときは曖昧として拒否する。優先順位で一方を選ぶと、ファイルの追加だけで既存の `use` の参照先が変わり得る。この場合は重複する宣言元を改名する必要がある。`as` は参照先を選んだ後の名前だけを変える。
 
 - `use` は公開した各名前を無修飾で導入しない。別ファイルの `use` とその別名を引き継がない。同じファイルで同一の修飾名を二度導入することは、`on` から得た名前との衝突を含めて拒否する。依存先の `use` はその公開仕様を読むために解決し、利用側へ転送しない。
 - `on` のないファイルが使えるモジュールは `on` のないものだけ。`on p` のあるファイルは、これに加えて同じ `on p` のモジュールを使える。実装ファイルの `on` は、対応する公開仕様と同じものだけを許す。省略した実装ファイルからプラットフォームに依存する宣言は参照できない。分割先の各ファイルについて判定する。
@@ -107,7 +107,7 @@ let healed: c.Health ≔ c.apply(hurt, c.Heal(2))
 | `s: Text, i: indices(s)` | `t: Text, k: ℤ` | 不一致。所属条件が消えた |
 | `a: Text, b: Text, i: indices(a)` | `x: Text, y: Text, j: indices(y)` | 不一致。添字の対象が第2引数に変わった |
 | `!{a!read, b!write}` | `!{y!write, x!read}` | a と x、b と y が同じ引数位置なら一致 |
-| `!{tx(a!debit, j!accept)}` | `!{tx(a!debit), tx(j!accept)}` | 不一致。許した取引の組が違う |
+| `!{tx(db!debit, db!accept)}` | `!{tx(db!debit), tx(db!accept)}` | 不一致。許した取引の組が違う |
 
 ### 入口全体の照合
 
@@ -125,6 +125,6 @@ python3 -B wheel/design/check_names.py wheel/design/examples/overload
 python3 -B wheel/design/check_names.py
 ```
 
-順に、利用側の公開宣言だけ、提供側の照合、全適合例の検査である。最初の二つは読んだファイルと宣言位置を表示する。[DB の例](../database.md)では `fees.spec.wh`、`fees.wh`、`ledger.effect.wh` を振込の例から明示的に与え、`bank.platform.wh` は DB の例のものを使う。
+順に、利用側の公開宣言だけ、提供側の照合、全適合例の検査である。最初の二つは読んだファイルと宣言位置を表示する。[DB の例](../database.md)では `fees.spec.wh`、`fees.wh`、`ledger.tx.wh` を振込の例から明示的に与え、`bank.platform.wh` は DB の例のものを使う。
 
 [モデル](../names.py)は公開宣言の参照先、局所束縛、シグネチャ、作用の上限に書いた操作、入口の具体化と実装の対応を検査する。呼び出し先の選択には[適合例](../check_names.py)で既知の入力型を渡す。[05　型と所属の検査](05-types.md)では、式から分かる入力型を渡し、選択した宣言の所属条件を検査する。値の項目の存在と型、呼び出しごとの作用、契約の証明はこの名前の照合には含めない。

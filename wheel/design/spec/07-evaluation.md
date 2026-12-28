@@ -64,16 +64,16 @@ fn leave(p: Bool): ℕ {
 4. **明示した出口**　`ret e` と `fail e` は、e を一度評価して値 v を受け取り、最も内側の区切りをそれぞれ `ret v` と `fail v` で終える。そこまでの途中の枝、束縛、外側の式の残りには戻らない。e には値が要る。不在もあり得る呼び出しをそのまま委譲するなら末尾式を使う。`ret none` と `fail none` は直接その出口を選ぶ。
 5. **先に抜けた場合**　e の途中で同じ区切りへの明示した出口、`?` による返却、または第4節の失敗伝播が決まれば、e の値を待っていた処理も行わない。`ret (if p then fail 1 else 2)` は p が真なら `fail 1`。外側の `ret` には達しない。
 
-例えば `s` を `tx effect` の実体、`s!read()` を自然数を渡す操作とする。次の関数には[読み取りを含む取引の許可](09-effects.md)がある。
+例えば `s` を 取引実体、`r!read()` を自然数を渡す操作とする。次の関数には[読み取りを含む取引の許可](09-effects.md)がある。
 
 ```wheel
 fn choose(s: store.Source; p: Bool): ℕ !{tx(s!read)} {
-    let n: ℕ ≔ tx { if p then ret s!read() else 0 }
+    let n: ℕ ≔ tx s as r { if p then ret r!read() else 0 }
     next(n)
 }
 ```
 
-`ret` の行き先は `tx` である。`s!read()` が `ret 3` なら確定の確認後に n は 3。`fail 3` なら `ret` の実行前に伝播し、取り消しの確認後に外側の n は 3 になる。どちらも `next(3)` へ進む。p が偽なら読み取らず `next(0)` へ進む。
+`ret` の行き先は `tx` である。`r!read()` が `ret 3` なら確定の確認後に n は 3。`fail 3` なら `ret` の実行前に伝播し、取り消しの確認後に外側の n は 3 になる。どちらも `next(3)` へ進む。p が偽なら読み取らず `next(0)` へ進む。
 
 ## 3　順に評価する式
 
@@ -137,7 +137,7 @@ fn choose(s: store.Source; p: Bool): ℕ !{tx(s!read)} {
 - `?` には不在または別のケースが必要であり、失敗だけを理由に付けられない。返す経路にも[伝播先の条件](../06-errors.md#返せるかをどこで検査するか)を適用する。`ret Err(e)` のような正常な別ケースは、同じ直和型の宣言に属し、その中身から返す先の型引数で構築できればよい。`fail` を渡すときは前項の失敗の型規則を適用する。
 - `or` の左辺は `T or none`、右辺は `T` または `T or none`。右辺が不在を許すときだけ全体も不在を許す。`a or b or c` は a から順に値が届くまで進む。作用を伴う式も置ける。`or` 自体を別の関数の引数にすれば両辺に第3節の制約がかかる。
 
-例えば `a!read(key)` が `fail none` を渡したとする。`tx { a!read(key) or b!read(key) }` は b を読まず取り消す。`tx { a!read(key) } or tx { b!read(key) }` は取り消しの確認後に b を読む。[設定の探索](../06-errors.md#取引の境界をまたぐ場合)の二式で `or` に届く出口が異なる。
+例えば `r!read(key)` が `fail none` を渡したとする。`tx s as r { r!read(key) or r!fallback(key) }` は `fallback` を呼ばず取り消す。`tx s as r { r!read(key) } or tx s as r { r!fallback(key) }` は取り消しの確認後に `fallback` を呼ぶ。[設定の探索](../06-errors.md#取引の境界をまたぐ場合)の二式で `or` に届く出口が異なる。
 
 ## 5　順序のない計算
 

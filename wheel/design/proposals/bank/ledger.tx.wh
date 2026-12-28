@@ -1,0 +1,11 @@
+// 二口座と履歴へのアクセスを一つの取引にまとめる。
+type Request ≔ Send | Refund | Refuse
+type Reply ≔ Ok | Unavailable
+
+tx Ledger {
+    fn debit(t: Request): Reply
+    fn credit(t: Request): Reply
+    fn accept(t: Request): Reply
+    fn refund(t: Request): Reply
+    fn reject(t: Request): Reply
+}

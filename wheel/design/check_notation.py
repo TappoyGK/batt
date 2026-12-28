@@ -11,7 +11,7 @@ SPELLINGS = {
     "==": "=", "!=": "≠", ">=": "≥", "<=": "≤", ":=": "≔",
     "&&": "∧", "||": "∨", "not": "¬", "-": "−", "*": "×", "/": "÷",
     "Integer": "ℤ", "Natural": "ℕ", "sum": "∑", "product": "∏",
-    "transaction": "tx", "transactional": "tx", "irreversible": "final",
+    "transaction": "tx", "transactional": "tx",
     "requires": "pre", "ensures": "post", "platform": "on", "return": "ret",
 }
 SYMBOLS = (re.escape(s) for s in SPELLINGS if not s.isalpha())
@@ -65,7 +65,7 @@ def main():
     assert list(corrections("let x: ℕ = 1")) == [("=", "≔")]
     assert not list(corrections('let x: Bool ≔ a = b // x == y'))
     assert not list(corrections('let x: Text ≔ "-> == /"'))
-    assert not list(corrections("tx effect Accounts // transactional effect"))
+    assert not list(corrections("tx Ledger { // transactional effect"))
     assert not list(corrections("post failed ⇔ result ≠ Ok"))
     assert list(corrections("transactional effect Log")) == [("transactional", "tx")]
     for small, big in INDEXED.items():

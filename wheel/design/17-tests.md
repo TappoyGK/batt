@@ -27,7 +27,7 @@ fn points(h: Health): ℕ
 
 ## 3　外界から受け取れる応答を生成する
 
-[振込の実装](examples/transfer/fees.wh)を、[振込自身の契約](examples/transfer/fees.spec.wh)と[各操作の契約](examples/transfer/ledger.effect.wh)で検査する。操作ごとに戻り型 `Reply` の 4 値と正常・異常を組み合わせ、操作の契約に合う候補を残す。
+[振込の実装](examples/transfer/fees.wh)を、[振込自身の契約](examples/transfer/fees.spec.wh)と[各操作の契約](examples/transfer/ledger.tx.wh)で検査する。操作ごとに戻り型 `Reply` の 4 値と正常・異常を組み合わせ、操作の契約に合う候補を残す。
 
 振込元 4 円、振込先 1 円、振込額 2 円、手数料 1 円、どちらも有効な別口座とする。表は生成された経路の例である。
 
@@ -45,7 +45,7 @@ fn points(h: Health): ℕ
 | 入金額を 1 円増やす | 出金、入金、記録がすべて `ret Ok` | `post[4]`。成功後の振込元に 0 円のはずが 1 円残る |
 | 出金条件を `≥` に変える | 最初の出金で `fail Err(Insufficient)` | `post[2]`。同一口座への入金で残高が戻り、手数料を払える場合に残高不足を返した |
 
-一方、手数料を伴わない `Journal!accept` の `Err(Unavailable)` は正常な出口で、この場合の履歴を宣言が規定していない。例の評価器は未確認と報告する。取り消しが保証する最終状態と、操作直後の未指定の状態を区別する。
+一方、手数料を伴わない `Ledger!accept` の `Err(Unavailable)` は正常な出口で、この場合の履歴を宣言が規定していない。例の評価器は未確認と報告する。取り消しが保証する最終状態と、操作直後の未指定の状態を区別する。
 
 [`Fs!readFile`](examples/platform/fs.effect.wh) はパスと内容の関係を約束していない。パスと応答の文字列 `s` を独立に生成する。この組ごとに `Data(s)`、`NotFound`、`ReadError(s)` の正常・異常を合わせた 6 通りを [`load`](examples/platform/source.wh) に渡す。`load` にだけ `failed ⇔ false` を追加すると、異常終了をそのまま渡す実装に反例が出る。正しいパスを読んだことや、実際のファイルの内容まではこの宣言から判断できない。
 

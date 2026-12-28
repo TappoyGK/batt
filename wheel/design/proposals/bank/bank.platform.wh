@@ -1,13 +1,10 @@
 use ledger
 
-entry fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{tx(a!debit, a!credit, j!accept)}
-    tx(a, j) by banking
+entry fn transfer(db: ledger.Ledger; t: ledger.Request): ledger.Reply
+    !{tx(db!debit, db!credit, db!accept)}
 
-entry fn refund(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{tx(a!credit, j!refund)}
-    tx(a, j) by banking
+entry fn refund(db: ledger.Ledger; t: ledger.Request): ledger.Reply
+    !{tx(db!debit, db!credit, db!refund)}
 
-entry fn reject(j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{tx(j!reject)}
-    tx(j) by logging
+entry fn reject(db: ledger.Ledger; t: ledger.Request): ledger.Reply
+    !{tx(db!reject)}

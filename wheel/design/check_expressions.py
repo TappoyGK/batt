@@ -244,8 +244,11 @@ class Reader:
         if self.eat("match"):
             return ("match", self.expr(), *self.arms(converting=False))
         if self.eat("tx"):
+            owner = self.name()
+            self.take("as")
+            session = self.name()
             self.take("{")
-            node = ("tx", self.local_body())
+            node = ("transaction", owner, session, self.local_body())
             self.take("}")
             return node
         self.error("expression")
@@ -397,21 +400,32 @@ class Reader:
             return ("call", name, *args)
         return name
 
-    def parameters(self, *, anonymous=False, proof=False):
+    def parameters(self, *, anonymous=False, values_only=False):
+        def argument_type():
+            if self.eat("tx"):
+                return ("active", self.path())
+            return self.annotation()
+
         def parameter():
             if anonymous and self.at(1) != ":":
-                return self.annotation()
+                return argument_type()
             name = self.name()
             self.take(":")
-            return (":", name, self.annotation())
+            return (":", name, argument_type())
 
         self.take("(")
         if self.eat(")"):
             return ("parameters",)
         args = self.series(parameter)
-        if not proof and self.eat(";"):
+        if not values_only and self.eat(";"):
             values = [] if self.at() == ")" else self.series(parameter)
             args = [("effects", *args), *values]
+        else:
+            values = args
+        for item in values:
+            typ = item[2] if item[0] == ":" else item
+            if typ[0] == "active":
+                self.error("tx parameter before ;")
         self.take(")")
         return ("parameters", *args)
 
@@ -439,13 +453,13 @@ class Reader:
         self.take("}")
         return ("limit", *items)
 
-    def returns(self):
+    def returns(self, *, allow_limit=True):
         self.take(":")
         typ = self.annotation(result=True)
         if self.eat("or"):
             self.take("none")
             typ = ("or", typ, "none")
-        limit = self.limit() if self.next_part({"!"}) else ("limit",)
+        limit = self.limit() if allow_limit and self.next_part({"!"}) else ("limit",)
         return ("returns", typ, limit)
 
     def contracts(self, *, in_type=False, proof=False):
@@ -563,7 +577,7 @@ def check_boundaries():
     assert body("let x: T ≔ f()\nx")[-1] == ("tail", "x")
     reject("assert n > 0\nn", body=True)
     reject("p ↦ assert n < w.hp[p]\nn")
-    reject("tx { assert ok()\nx }")
+    reject("tx db as s { assert ok()\nx }")
     reject("if ok() then assert ready()\nx else y")
     reject("match x { A ↦ assert ok()\nx }")
     examples = (ROOT / "03-higher-order.md").read_text(encoding="utf-8")
@@ -589,8 +603,8 @@ def check_boundaries():
     assert parse("match x { A ↦ a }")[1] == "x"
     assert parse("match C { v ≔ x } { A ↦ a }")[1][0] == "record"
     assert parse("{ x ↦ x }")[0] == "map" and parse("{ (x ↦ x) }")[0] == "set"
-    assert parse("tx { a!read(k) or b!read(k) }")[0] == "tx"
-    assert parse("tx { a!read(k) } or tx { b!read(k) }")[0] == "or"
+    assert parse("tx db as s { s!read(k) or s!fallback(k) }")[0] == "transaction"
+    assert parse("tx a as s { s!read(k) } or tx b as s { s!read(k) }")[0] == "or"
     assert parse("∀x ∈ s. p(x) ⇒ q") != parse("(∀x ∈ s. p(x)) ⇒ q")
     assert parse("max(0, w.hp[p] − ∑(b ∈ hits | target[b] = p) power[b])")[3][2][1][-1][0] == "="
     for expr in ("f\n(a)", "f\n[i]", "a\n− b", "x = ¬p", "a +", "if p then a",
@@ -601,7 +615,7 @@ def check_boundaries():
                  "f() fail { E ↦ if p then let a: T ≔ g()?\na else B }",
                  "f() fail { E ↦ g() fail { C ↦ D } }",
                  "record(x)", "use(x)", "none = x", "[none]", "{a, b ↦ c}", "(x,)",
-                 "match x { A ↦ a B ↦ b }", "tx { let x: T ≔ 1 }", "tx { }", "f(_)"):
+                 "match x { A ↦ a B ↦ b }", "tx db as s { let x: T ≔ 1 }", "tx db as s { }", "tx { 0 }", "f(_)"):
         reject(expr)
     for source in ("let x: T ≔ f()", "let x: T ≔ f()? or g()\nx", "let x: T ≔ f()??\nx",
                    "let x: T ≔ f()\n?\nx", "let x: T ≔ a x", "g()\nf()", "ret\nx",

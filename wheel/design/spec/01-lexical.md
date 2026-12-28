@@ -2,7 +2,7 @@
 
 [設計と実装の計画](../roadmap.md)　[記法一覧](../notation.md)　[適合例の照合](../check_lexical.py)
 
-第3段階の仕様案。対象は [5 種類の wheel ソース](../14-modules.md)。ここでは入力のバイト列から、文法が受け取るトークン列と各トークンの位置を定める。式の優先順位と改行の扱いは [02　式と末尾式](02-expressions.md)で定める。
+第3段階の仕様案。対象は [6 種類の wheel ソース](../14-modules.md)。ここでは入力のバイト列から、文法が受け取るトークン列と各トークンの位置を定める。式の優先順位と改行の扱いは [02　式と末尾式](02-expressions.md)で定める。
 
 ```wheel
 post ∀p ∈ result.players. result.hp[p] ≥ 0
@@ -35,7 +35,7 @@ word   = letter { letter | digit } .
 `word` 全体が次の表のいずれかなら予約語、それ以外は識別子になる。**どの位置でも同じ綴りを同じ種類のトークンとして読む。** 予約語はファイル内の宣言、局所変数、仮引数、項目、操作、モジュール、別名を含め、識別子を要求する位置には使えない。`.` や `!` の直後にも例外を設けない。
 
 ```text
-as      effect  entity  entry   final   fn      impl    on      record  type    use
+as      effect  entity  entry   fn      impl    on      record  type    use
 else    fail    false   fresh   if      let     match   none    or      ret     then    true    tx    with
 after   before  by      created defined failed  post    pre     proof   result  trace
 assert

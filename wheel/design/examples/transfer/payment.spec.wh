@@ -1,21 +1,20 @@
 on bank
 
-fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{a!debit, a!credit, j!accept}
+fn transfer(s: tx ledger.Ledger; t: ledger.Request): ledger.Reply
+    !{s!debit, s!credit, s!accept}
     post failed ⇔ result ≠ ledger.Ok
     post result = ledger.Ok ⇒
-        {t.source, t.target} ⊆ (dom(before.a.balance) ∖ before.a.closed)
+        {t.source, t.target} ⊆ (dom(before.s.balance) ∖ before.s.closed)
     post result = ledger.Ok ⇒ (match t.amount {
         ledger.Yen(n) ↦
-            before.a.balance[t.source] ≥ n ∧
-            after.a = before.a with {
+            before.s.balance[t.source] ≥ n ∧
+            after.s = before.s with {
                 balance[p ∈ {t.source, t.target}] ≔
-                    before.a.balance[p] + (if p = t.target then n else 0) −
-                        (if p = t.source then n else 0)
+                    before.s.balance[p] + (if p = t.target then n else 0) −
+                        (if p = t.source then n else 0),
+                history ≔ before.s.history ++ [ledger.Accepted(t)]
             }
     })
     post result = ledger.Ok ⇒
-        after.j = before.j with { history ≔ before.j.history ++ [ledger.Accepted(t)] }
-    post result = ledger.Ok ⇒
-        ∑(p ∈ dom(after.a.balance)) after.a.balance[p] =
-        ∑(p ∈ dom(before.a.balance)) before.a.balance[p]
+        ∑(p ∈ dom(after.s.balance)) after.s.balance[p] =
+        ∑(p ∈ dom(before.s.balance)) before.s.balance[p]

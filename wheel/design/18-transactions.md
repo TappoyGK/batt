@@ -2,7 +2,7 @@
 
 [草案の目次](README.md) · [記法一覧](notation.md) · [振込の全ファイル](examples/transfer)
 
-**一つの `tx { … }` に含めた操作を、まとめて確定するか、まとめて取り消す。** その中で呼ぶ関数は同じ取引に参加する。途中の関数が正常に戻っても確定しない。どこかで `fail` に到達したら、残りを実行せずに取引全体を取り消す。`tx` の外で続きを実行できるのは、取引全体の確定または取り消しを確認した後に限る。
+**一つの `tx db as s { … }` に含めた操作を、まとめて確定するか、まとめて取り消す。** その中で呼ぶ関数は同じ取引に参加する。途中の関数が正常に戻っても確定しない。どこかで `fail` に到達したら、残りを実行せずに取引全体を取り消す。`tx` の外で続きを実行できるのは、取引全体の確定または取り消しを確認した後に限る。
 
 ## 1　振込と拒否記録
 
@@ -14,14 +14,14 @@
 on bank
 use payment
 
-impl fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{tx(a!debit, a!credit, j!accept), tx(j!reject)}
+impl fn submit(db: ledger.Ledger; t: ledger.Request): ledger.Reply
+    !{tx(db!debit, db!credit, db!accept), tx(db!reject)}
 {
-    let reply: ledger.Reply ≔ tx { payment.transfer!(a, j; t) }
+    let reply: ledger.Reply ≔ tx db as s { payment.transfer!(s; t) }
     match reply {
         ledger.Ok ↦ ret ledger.Ok
         ledger.Err(e) ↦
-            let _: ledger.Entry ≔ tx { j!reject(t, e) }
+            let _: ledger.Entry ≔ tx db as s { s!reject(t, e) }
             ret ledger.Err(e)
     }
 }
@@ -42,25 +42,24 @@ impl fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger
 ```wheel
 on bank
 
-fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{a!debit, a!credit, j!accept}
+fn transfer(s: tx ledger.Ledger; t: ledger.Request): ledger.Reply
+    !{s!debit, s!credit, s!accept}
     post failed ⇔ result ≠ ledger.Ok
     post result = ledger.Ok ⇒
-        {t.source, t.target} ⊆ (dom(before.a.balance) ∖ before.a.closed)
+        {t.source, t.target} ⊆ (dom(before.s.balance) ∖ before.s.closed)
     post result = ledger.Ok ⇒ (match t.amount {
         ledger.Yen(n) ↦
-            before.a.balance[t.source] ≥ n ∧
-            after.a = before.a with {
+            before.s.balance[t.source] ≥ n ∧
+            after.s = before.s with {
                 balance[p ∈ {t.source, t.target}] ≔
-                    before.a.balance[p] + (if p = t.target then n else 0) −
-                        (if p = t.source then n else 0)
+                    before.s.balance[p] + (if p = t.target then n else 0) −
+                        (if p = t.source then n else 0),
+                history ≔ before.s.history ++ [ledger.Accepted(t)]
             }
     })
     post result = ledger.Ok ⇒
-        after.j = before.j with { history ≔ before.j.history ++ [ledger.Accepted(t)] }
-    post result = ledger.Ok ⇒
-        ∑(p ∈ dom(after.a.balance)) after.a.balance[p] =
-        ∑(p ∈ dom(before.a.balance)) before.a.balance[p]
+        ∑(p ∈ dom(after.s.balance)) after.s.balance[p] =
+        ∑(p ∈ dom(before.s.balance)) before.s.balance[p]
 ```
 
 `transfer` は呼び出し側の取引に参加する。公開契約から、次のことが分かる。
@@ -82,8 +81,8 @@ use ledger
 // Ok を通知するには、この依頼の振込の確定が要る。
 // Err(e) を通知するには、振込の取り消しと、この依頼の理由 e の拒否記録の確定が要る。
 // 確認を打ち切ったら受付番号と対象の実行を報告する。
-entry fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{tx(a!debit, a!credit, j!accept), tx(j!reject)}
+entry fn submit(db: ledger.Ledger; t: ledger.Request): ledger.Reply
+    !{tx(db!debit, db!credit, db!accept), tx(db!reject)}
     post ¬failed
 ```
 
@@ -91,15 +90,15 @@ entry fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledge
 
 | [第16章](16-effects.md) の作用の上限 | この宣言で許されること |
 | --- | --- |
-| `!{a!debit, a!credit}` | 呼び出し側が始めた取引の中で、出金と入金を行う |
-| `!{tx(a!debit, a!credit)}` | 出金と入金の両方を含められる取引を始める |
-| `!{tx(a!debit), tx(a!credit)}` | 出金だけの取引と入金だけの取引を始める。両方を一つの取引に含める許可はない |
+| `!{s!debit, s!credit}` | 呼び出し側が始めた取引の中で、出金と入金を行う |
+| `!{tx(db!debit, db!credit)}` | 出金と入金の両方を含められる取引を始める |
+| `!{tx(db!debit), tx(db!credit)}` | 出金だけの取引と入金だけの取引を始める。両方を一つの取引に含める許可はない |
 
 `tx(…)` 一つが、一度の取引に含められる操作の上限を表す。より少ない操作でもよい。回数、順序、実行する義務は表さない。例えば、何もしないで `ret ledger.Ok` と書いても、`submit` の上限と `post ¬failed` だけは満たす。これを振込成立として通知すれば、[受付の規則](#受付で結果を通知する条件)に違反する。
 
-### エフェクトの保証
+### 取引の保証
 
-[ledger.effect.wh](examples/transfer/ledger.effect.wh)
+[ledger.tx.wh](examples/transfer/ledger.tx.wh)
 
 ```wheel
 entity Account
@@ -116,58 +115,52 @@ type Reply ≔ Ok | Err(Reason)
 type Entry ≔ Recorded
 type Event ≔ Accepted(Request) | Rejected(Request, Reason)
 
-// 残高と閉鎖口座の集合は、この Accounts を通して変更する。
-tx effect Accounts {
+tx Ledger {
     balance: Account ⇀ ℕ
     closed: Set[Account]
-}
-tx effect Journal {
     history: Seq[Event]
+
+    fn debit(p: Account, n: ℕ): Reply
+        post result = (
+            if p ∉ dom(before.balance) ∨ p ∈ before.closed then Err(Closed)
+            else if n > before.balance[p] then Err(Insufficient)
+            else Ok
+        )
+        post failed ⇔ result ≠ Ok
+        post result = Ok ⇒ after = before with { balance[p] ≔ before.balance[p] − n }
+
+    fn credit(p: Account, n: ℕ): Reply
+        post result = (
+            if p ∉ dom(before.balance) ∨ p ∈ before.closed then Err(Closed)
+            else Ok
+        )
+        post failed ⇔ result ≠ Ok
+        post result = Ok ⇒ after = before with { balance[p] ≔ before.balance[p] + n }
+
+    fn accept(t: Request): Reply
+        post ¬failed
+        post result = Ok ⇒ after = before with { history ≔ before.history ++ [Accepted(t)] }
+        post result = Ok ∨ result = Err(Unavailable)
+
+    fn reject(t: Request, reason: Reason): Entry
+        post ¬failed
+        post after = before with { history ≔ before.history ++ [Rejected(t, reason)] }
+
+    fn recordWithFee(t: Request): Reply
+        pre t.source ∈ dom(before.balance)
+        pre t.source ∉ before.closed
+        post failed ⇔ result ≠ Ok
+        post before.balance[t.source] = 0 ⇒ result = Err(Insufficient)
+        post before.balance[t.source] ≥ 1 ⇒ (result = Ok ∨ result = Err(Unavailable))
+        post result = Ok ⇒ after = before with {
+            history ≔ before.history ++ [Accepted(t)],
+            balance[t.source] ≔ before.balance[t.source] − 1
+        }
 }
-final effect Numbers
-
-fn Accounts!debit(p: Account, n: ℕ): Reply
-    post result = (
-        if p ∉ dom(before.balance) ∨ p ∈ before.closed then Err(Closed)
-        else if n > before.balance[p] then Err(Insufficient)
-        else Ok
-    )
-    post failed ⇔ result ≠ Ok
-    post result = Ok ⇒ after = before with { balance[p] ≔ before.balance[p] − n }
-
-fn Accounts!credit(p: Account, n: ℕ): Reply
-    post result = (
-        if p ∉ dom(before.balance) ∨ p ∈ before.closed then Err(Closed)
-        else Ok
-    )
-    post failed ⇔ result ≠ Ok
-    post result = Ok ⇒ after = before with { balance[p] ≔ before.balance[p] + n }
-
-fn Journal!accept(t: Request): Reply
-    post ¬failed
-    post result = Ok ⇒ after = before with { history ≔ before.history ++ [Accepted(t)] }
-    post result = Ok ∨ result = Err(Unavailable)
-
-fn Journal!reject(t: Request, reason: Reason): Entry
-    post ¬failed
-    post after = before with { history ≔ before.history ++ [Rejected(t, reason)] }
-
-fn Numbers!issue(): Ticket
-
-fn Journal!recordWithFee(a: Accounts; t: Request): Reply
-    !{a!debit}
-    pre t.source ∈ dom(before.a.balance)
-    pre t.source ∉ before.a.closed
-    post failed ⇔ result ≠ Ok
-    post before.a.balance[t.source] = 0 ⇒ result = Err(Insufficient)
-    post before.a.balance[t.source] ≥ 1 ⇒ (result = Ok ∨ result = Err(Unavailable))
-    post result = Ok ⇒ after = before with { history ≔ before.history ++ [Accepted(t)] }
-    post result = Ok ⇒ after.a = before.a with { balance[t.source] ≔ before.a.balance[t.source] − 1 }
 ```
 
-- `tx effect` の操作は、実行中の取引に参加する。取引の外で直接呼ぶことはできない。
-- `final effect` の操作は取引の外でだけ呼べる。ここでは受付番号を振込の前に発行する。後の振込の取り消しは番号の発行に及ばない。番号を再利用しないことは発行側が保証する。
-- エフェクト型には[第16章の分類](16-effects.md#取引に参加するかを型に明記する)を必ず一つ書く。操作を許す `!{…}` だけでは参加の保証を補えない。
+- `tx Ledger` のメソッドは開始中の取引を通して呼ぶ。`db: ledger.Ledger` が開始前の実体、`s: tx ledger.Ledger` がその取引を借りる引数である。
+- 受付番号は入口に来る時点で依頼に含まれている。取引の外で行った通常のエフェクトの結果は取り消せない。
 - `fresh` は第16章の個体生成で、外部操作の組には含めない。失敗の理由に含めて渡された新しい個体も、将来作る個体と区別できる。
 
 ## 3　参加する関数の実装
@@ -177,13 +170,13 @@ fn Journal!recordWithFee(a: Accounts; t: Request): Reply
 ```wheel
 on bank
 
-impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{a!debit, a!credit, j!accept}
+impl fn transfer(s: tx ledger.Ledger; t: ledger.Request): ledger.Reply
+    !{s!debit, s!credit, s!accept}
 {
     let ledger.Yen(n) ≔ t.amount
-    let ledger.Ok ≔ a!debit(t.source, n)?
-    let ledger.Ok ≔ a!credit(t.target, n)?
-    match j!accept(t) {
+    let ledger.Ok ≔ s!debit(t.source, n)?
+    let ledger.Ok ≔ s!credit(t.target, n)?
+    match s!accept(t) {
         ledger.Ok ↦ ret ledger.Ok
         ledger.Err(e) ↦ fail ledger.Err(e)
     }
@@ -207,11 +200,11 @@ impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledg
 | 両方に該当 | 0 | −1 |
 | どちらにも該当しない | 0 | 0 |
 
-成立を記録する操作の `before` と `after` は履歴の実体を指す。入出金にはこの実体を渡していない。従って `accept` の直前の履歴は `transfer` に入ったときの履歴に等しい。`Ok` なら末尾に依頼全体を一件追加した等式をそのまま使える。`Err(Unavailable)` のときの履歴にこの等式は使えないが、`transfer` が取引全体を取り消す。
+入出金の `after = before with { … }` は履歴を保存する。従って `accept` の直前の履歴は `transfer` の開始時の履歴に等しい。`accept` の成功条件がそこへの一件の追加と残高の保存を保証する。
 
 ### 振込の総額を検査する
 
-[第16章](16-effects.md) の規則で、提供者が公開した出金・入金の契約と、口座の実体を渡さない操作はその状態を変更しないという保証を仮定する。wheel 側で示すのは、これらから `transfer` の事後条件が導けることである。
+[第16章](16-effects.md) の規則に従い、提供者が公開した契約を仮定する。操作が変更しない項目も、取引の状態全体に対する等式から判断する。
 
 取引中に `transfer` に入った時点の残高の総和を S、指定額を n 円とする。`Yen` は `Amount` の唯一のケースなので、`let ledger.Yen(n) ≔ t.amount` で正の n を取り出せる。
 
@@ -219,11 +212,11 @@ impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledg
 | --- | --- | --- |
 | 出金直後 | S − n | `debit` の `with` が出金元の残高だけを変更する |
 | 入金直後 | (S − n) + n | `credit` の `before` が出金直後の状態。入金先だけを変更する |
-| 成立履歴の記録直後 | S | `j!accept(t)` に `a` を渡していない |
+| 成立履歴の記録直後 | S | `s!accept(t)` の正常な成功時には履歴だけを更新する |
 
 同一口座への振込でもこの計算は成り立つ。途中で `fail` になれば、取り消す基準は `transfer` の呼び出し直前ではなく `tx` の開始時点になる。処理系が総和を計算するために全口座を実際に読み出す必要はない。
 
-入金だけを `a!credit(t.target, n − 1)` に変えると、金額の型は合っていても総和が S − 1 になる。口座 A に 100 円、B に 10 円あり、30 円を送ると 70 円と 39 円になる。この差は外部実装を実行せずに分かる。
+入金だけを `s!credit(t.target, n − 1)` に変えると、金額の型は合っていても総和が S − 1 になる。口座 A に 100 円、B に 10 円あり、30 円を送ると 70 円と 39 円になる。この差は外部実装を実行せずに分かる。
 
 旧案の総和だけなら、A から出金した 30 円を誤って A に戻しても、何も更新せず `Ok` を返しても条件を満たす。新しい契約では、A は 70 円、B は 40 円になり、履歴にその依頼が一件増える必要がある。宣言は長くなるが、呼び出し側は入出金や記録の手順を読まずに結果を判断できる。総和の等式も残す。合計だけを使う側が口座ごとの式から証明し直さずに済む。
 
@@ -236,34 +229,33 @@ impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledg
 ```wheel
 on bank
 
-fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{a!debit, a!credit, j!recordWithFee}
+fn transfer(s: tx ledger.Ledger; t: ledger.Request): ledger.Reply
+    !{s!debit, s!credit, s!recordWithFee}
     post failed ⇔ result ≠ ledger.Ok
     post match t.amount {
         ledger.Yen(n) ↦
-            if t.source ∉ (dom(before.a.balance) ∖ before.a.closed) then result = ledger.Err(ledger.Closed)
-            else if before.a.balance[t.source] < n then result = ledger.Err(ledger.Insufficient)
-            else if t.target ∉ (dom(before.a.balance) ∖ before.a.closed) then result = ledger.Err(ledger.Closed)
-            else if before.a.balance[t.source] < (if t.source = t.target then 0 else n) + 1
+            if t.source ∉ (dom(before.s.balance) ∖ before.s.closed) then result = ledger.Err(ledger.Closed)
+            else if before.s.balance[t.source] < n then result = ledger.Err(ledger.Insufficient)
+            else if t.target ∉ (dom(before.s.balance) ∖ before.s.closed) then result = ledger.Err(ledger.Closed)
+            else if before.s.balance[t.source] < (if t.source = t.target then 0 else n) + 1
                 then result = ledger.Err(ledger.Insufficient)
             else result = ledger.Ok ∨ result = ledger.Err(ledger.Unavailable)
     }
     post result = ledger.Ok ⇒
-        {t.source, t.target} ⊆ (dom(before.a.balance) ∖ before.a.closed)
+        {t.source, t.target} ⊆ (dom(before.s.balance) ∖ before.s.closed)
     post result = ledger.Ok ⇒ (match t.amount {
         ledger.Yen(n) ↦
-            before.a.balance[t.source] ≥ n ∧
-            after.a = before.a with {
+            before.s.balance[t.source] ≥ n ∧
+            after.s = before.s with {
                 balance[p ∈ {t.source, t.target}] ≔
-                    before.a.balance[p] + (if p = t.target then n else 0) −
-                        (if p = t.source then n + 1 else 0)
+                    before.s.balance[p] + (if p = t.target then n else 0) −
+                        (if p = t.source then n + 1 else 0),
+                history ≔ before.s.history ++ [ledger.Accepted(t)]
             }
     })
     post result = ledger.Ok ⇒
-        after.j = before.j with { history ≔ before.j.history ++ [ledger.Accepted(t)] }
-    post result = ledger.Ok ⇒
-        ∑(p ∈ dom(after.a.balance)) after.a.balance[p] + 1 =
-        ∑(p ∈ dom(before.a.balance)) before.a.balance[p]
+        ∑(p ∈ dom(after.s.balance)) after.s.balance[p] + 1 =
+        ∑(p ∈ dom(before.s.balance)) before.s.balance[p]
 ```
 
 [DB アプリケーション](database.md)で拒否理由を記録するので、手数料付きの `transfer` には失敗時の理由も明記した。振込元が使えること、元金の残高、振込先が使えること、手数料の残高の順で判定する。したがって振込元の残高が 2 円、依頼が 3 円で振込先が閉鎖中なら `Insufficient`、残高が 3 円なら `Closed`。元金が足りても、同一口座かどうかで手数料を判定する時点の残高は異なる。記録可能かどうかは履歴の提供者が決める。
@@ -273,17 +265,17 @@ fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Re
 ```wheel
 on bank
 
-impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{a!debit, a!credit, j!recordWithFee}
+impl fn transfer(s: tx ledger.Ledger; t: ledger.Request): ledger.Reply
+    !{s!debit, s!credit, s!recordWithFee}
 {
     let ledger.Yen(n) ≔ t.amount
-    let ledger.Ok ≔ a!debit(t.source, n)?
-    let ledger.Ok ≔ a!credit(t.target, n)?
-    j!recordWithFee(a; t)
+    let ledger.Ok ≔ s!debit(t.source, n)?
+    let ledger.Ok ≔ s!credit(t.target, n)?
+    s!recordWithFee(t)
 }
 ```
 
-`debit` が正常に戻ったので、振込元は存在し、閉鎖されていない。入金で口座の集合や閉鎖状態は変わらない。したがって、二つの `pre` を満たして `recordWithFee` を呼べる。この操作の `before.a` は入金直後の状態であり、振込開始時の残高から手数料の支払い可否を決めてはいけない。
+`debit` が正常に戻ったので、振込元は存在し、閉鎖されていない。入金で口座の集合や閉鎖状態は変わらない。したがって、二つの `pre` を満たして `recordWithFee` を呼べる。この操作の `before` は入金直後の状態であり、振込開始時の残高から手数料の支払い可否を決めてはいけない。
 
 | 初期状態 | 3 円の振込 | 手数料の判定時 | 最終状態 |
 | --- | --- | --- | --- |
@@ -292,9 +284,9 @@ impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledg
 | A が 3、B が 2 | A から A へ | A は入金で 3 に戻る。記録成功 | A は 2、B は 2 |
 | A が 10、B が 2 | A から B へ | 手数料の引き落とし後に記録不能 | 取引全体を取り消し、A は 10、B は 2 |
 
-`a!debit` は振込と記録の両方で必要になるが、宣言の上限には一度だけ書く。成功したときの総額は S − n + n − 1 になる。手数料なしの総額の契約を残せば検査に失敗する。逆に、記録の契約が振込元の残高だけを規定し、他の口座の保存を約束しなければ、総額が 1 円減ることを導けない。
+手数料は `s!recordWithFee` の成功時の契約で計上する。総額は S − n + n − 1 になる。手数料なしの総額の契約を残すと検査に失敗する。操作が振込元の残高しか規定していなければ、他の口座が保存される根拠も失う。
 
-`bank.platform.wh` の既存の `submit` は手数料なしの振込だけを許す。[手数料付きの受付](examples/database/bank.platform.wh)では、振込に `tx(a!debit, a!credit, j!recordWithFee)`、拒否記録に `tx(j!reject)` を許可する。
+[DB の入口](examples/database/bank.platform.wh) では `tx(db!debit, db!credit, db!recordWithFee)` が必要になる。手数料なしの入口で許す `db!accept` では足りない。
 
 ## 4　出口と契約
 
@@ -329,17 +321,17 @@ fn get[K, V](m: K ⇀ V, k: K): V or none
 
 | 結果を受け取る形 | 振る舞い |
 | --- | --- |
-| 末尾の呼び出し、末尾の `tx { … }` | 受け取った出口をそのまま渡す |
+| 末尾の呼び出し、末尾の `tx db as s { … }` | 受け取った出口をそのまま渡す |
 | `let Ok(x) ≔ f()?` | `Ok` があれば続行する。別のケースと不在は終了の仕方を保って返す |
 | `let x: T ≔ f()?` | 値があれば続行する。不在なら `ret none` と `fail none` を区別して伝播する |
 | `match`、通常の値の束縛 | 渡された値を使い、呼び出し側が自分の出口を決める |
 | [`f() or g()`](06-errors.md#取引の境界をまたぐ場合) | 不在なら g を呼ぶ。選んだ側の出口を使う。`fail false` は値を伴うので g を呼ばない |
 
-[第6章の `?`](06-errors.md#左辺に合わなければそこで返す) は、`let` を囲む最も内側の関数、匿名関数、`tx` 本体から返す。`tx { let Ok(x) ≔ f()? … }` の中で `ret Err(e)` が届くと、その `tx` 本体が `ret Err(e)` で終わり、先行する更新も含めて確定を求める。`fail Err(e)` なら `?` を通る前に取り消しが決まる。第3節では `transfer` の契約が `ret Err(e)` を禁止している。そこで `accept` の正常な `Err` を `match` で受け取り、明示的に `fail` を選んでいる。`?` だけでそのまま返せば `transfer` の契約に違反する。
+[第6章の `?`](06-errors.md#左辺に合わなければそこで返す) は、`let` を囲む最も内側の関数、匿名関数、`tx` 本体から返す。`tx db as s { let Ok(x) ≔ f()? … }` の中で `ret Err(e)` が届くと、その `tx` 本体が `ret Err(e)` で終わり、先行する更新も含めて確定を求める。`fail Err(e)` なら `?` を通る前に取り消しが決まる。第3節では `transfer` の契約が `ret Err(e)` を禁止している。そこで `accept` の正常な `Err` を `match` で受け取り、明示的に `fail` を選んでいる。`?` だけでそのまま返せば `transfer` の契約に違反する。
 
 この表の通常の束縛は [`let` で受けてから引数に渡す場合](02-functions.md#戻り値をいったん変数で受ける場合)にも適用する。取引の外で `let x: T ≔ g()` が受け取った値に `failed` は付かない。取引中に `g` が異常終了すれば x を束縛する前に伝播する。
 
-例えば [得点を保存する例](examples/turns/main.entry.wh) の `tx { p!save(total) }?` は、保存の確定または取り消しを終えた後に `?` を適用する。それ以降の `fail` や契約違反で、すでに確定した変更は取り消せない。
+例えば [得点を保存する例](examples/turns/main.entry.wh) の `tx p as s { s!save(total) }?` は、保存の確定または取り消しを終えた後に `?` を適用する。それ以降の `fail` や契約違反で、すでに確定した変更は取り消せない。
 
 ## 5　異なる戻り型をまたぐ `fail`
 
@@ -356,8 +348,8 @@ on bank
 
 type Outcome ≔ Paid | Declined(ledger.Reason)
 
-fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcome
-    !{a!debit, a!credit, j!accept}
+fn settle(s: tx ledger.Ledger; t: ledger.Request): Outcome
+    !{s!debit, s!credit, s!accept}
     post failed ⇔ result ≠ Paid
 ```
 
@@ -367,10 +359,10 @@ fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcome
 on bank
 use payment
 
-impl fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcome
-    !{a!debit, a!credit, j!accept}
+impl fn settle(s: tx ledger.Ledger; t: ledger.Request): Outcome
+    !{s!debit, s!credit, s!accept}
 {
-    let _: ledger.Reply ≔ payment.transfer!(a, j; t) fail {
+    let _: ledger.Reply ≔ payment.transfer!(s; t) fail {
         ledger.Err(e) ↦ Declined(e)
     }
     ret Paid
@@ -384,7 +376,7 @@ impl fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcom
 | `ret ledger.Ok` | 束縛を終え、次の行の `ret Paid` を実行 | 続行できる |
 | `fail ledger.Err(ledger.Closed)` | `fail Declined(ledger.Closed)` | `ret Paid` に進まない。取引全体を取り消す |
 
-出金、入金、振込の間は同じ `ledger.Reply` なので、詰め替えを書く必要はない。上の `_` が捨てるのは正常に戻った値だけである。例えば `tx { checkout.settle!(a, j; t) }` が取り消しを終えると、外側は `Declined(ledger.Closed)` を受け取れる。
+出金、入金、振込の間は同じ `ledger.Reply` なので、詰め替えを書く必要はない。上の `_` が捨てるのは正常に戻った値だけである。例えば `tx db as s { checkout.settle!(s; t) }` が取り消しを終えると、外側は `Declined(ledger.Closed)` を受け取れる。
 
 ### 呼び出しごとの検査
 
@@ -427,24 +419,13 @@ impl fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcom
 
 ## 6　合成と確定
 
-[仕様09](spec/09-effects.md)に、上限の包含、接続時の共同確定の保証、実行時の確認を分けて定めた。
-
-1. `tx { … }` が一つの取引を開始する。関数の呼び出し、`entry` への出入り、`on` 宣言で暗黙に取引は始まらない。取引の内側から別の `tx` を始めることは、間接呼び出しも含めて禁止する。
-2. 参加するすべての呼び出しが一つの状態を共有する。後続の操作は先行する更新を読める。関数を切り出しても、独立した確定や部分的な取り消しは生じない。
-3. 関数を呼ぶたびに、公開宣言の作用を実引数に置き換える。同じ取引内の操作を合併し、外側ではその全体を一つの `tx(…)` として検査する。宣言にある一つの組に収まらなければ拒否する。異なる組の許可を足し合わせてはならない。
-4. プラットフォームとの接続時に、組全体について共同確定と取り消しの保証が宣言されているかを検査する。保証は提供者の責任であり、実装による達成を wheel が検証することはない。A と B、B と C がそれぞれ共同確定できても、A、B、C 全体の保証にはならない。接続先の名前だけでは判定しない。
-5. wheel 側に必要な契約検査を終え、本体が正常終了したときだけ全体の確定を求める。同じ取引の更新を二度反映してはならない。`fail` なら全体の取り消しを求める。外からは確定した取引を一件ずつ実行した場合と同じ結果に見えることを要求する。ロックの粒度や更新の保持方法は処理系が選ぶ。
-
-例えば、残高 10 の口座から 6 と 5 を順に送る。同じ `tx` なら二件目の残高不足で一件目も取り消され、残高は 10 になる。別々の `tx` なら一件目は確定済みで、残高は 4 のままになる。どちらにも同じ `transfer` を使える。[第16章の走査](16-effects.md#一件ずつ確定する振込)では、各回の `tx` が終わってから結果を受け取る関数を渡し、後者の処理を行う。
+[仕様09](spec/09-effects.md) に従い、`tx db as s { … }` が開始と終了を決める。`payment.transfer!(s; t)` を二度呼べば二件とも同じ取引に入る。二件目の `fail` で一件目も取り消す。一件ずつ確定するなら二度開始する。
 
 ### 複数の実体を一緒に確定できる条件
 
-`bank` の接続時には、`submit` の宣言にある `tx(a!debit, a!credit, j!accept)` から、渡す口座と履歴の実体を同じ取引に入れられる保証が要る。`tx(j!reject)` の方は履歴一つで足りる。入口の作用の上限は必要な保証を決める。保証を実際に供給するのは、プラットフォームが選んだ提供者である。
+開始の対象は常に一つ。口座と履歴を一括確定するには、両方へのアクセスを取得して隔離できる提供者が `Ledger` を実装する。別々に開いた実体をあとから合成する記法はない。ロックだけでは既に外へ出た変更を戻せない。作業状態に変更を保留するか、保存先の取引機能を利用する必要がある。
 
-提供者が保証する組は、その任意の部分集合でも一緒に確定または取り消しができる実体の集合とする。`tx effect` の実体は単独で参加できる。同じ実体を二度渡せば一つと数え、異なる可能性が残るなら、許される各組み合わせを満たす必要がある。接続時に根拠がなければ、その接続を拒否する。
-
-例えば口座、成立履歴、監査履歴のどの二つにも保証があっても、三つをまとめる根拠にはならない。三つのうち二つだけを確定できたという通知でも、取引全体を確定済みとして扱えない。
-
+以前の設計で扱えた、独立に宣言された複数の実体をプラットフォームごとに組み合わせる使い方はできなくなる。代わりに、どの資源を一緒に確定できるかが取引の宣言と提供者ごとに決まり、関数の実装を集めずに接続できる。[C の接続例](proposals/transactions.md)を参照。
 ## 7　取引の結果を確認できないとき
 
 振込が成立し、残高が 7 と 5 になった直後に確定の通知が途切れたとする。ここで `Err(Unavailable)` を返すと、`submit` は成立した振込に対して拒否を記録する。振込をやり直すと、残高を 4 と 8 にしてしまうおそれがある。
@@ -500,10 +481,10 @@ impl fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcom
 | モデル | 照合内容 |
 | --- | --- |
 | [check_effect_contracts.py](check_effect_contracts.py) | 成功経路の各口座と総和の増減を、金額の係数と定数項で照合。入金額、入金先、他の口座の保存、成立履歴の欠落・二重追加・依頼の取り違えを検査 |
-| [check_transactions.py](check_transactions.py) | 振込の 5 ファイルで宣言と実装の対応、作用の上限、共同確定の可否を照合。生成した出金額 4 件で確定または取り消し後の残高を確認。振込と受付の計 1,760 通りで出口、残高、履歴、確定回数を比較。四つの出口、契約違反、振込成功後の `fail` が取引の内外で残高と履歴に与える影響を検査 |
-| [check_shared_effects.py](check_shared_effects.py) | 手数料の有無による総額の差と、口座を渡す操作の許可を照合。手数料付きの振込 840 通りで 165 通りが確定、675 通りが取り消し。別の口座、同一口座、閉鎖、残高不足、記録不能を含む |
+| [check_transactions.py](check_transactions.py) | 開始前と開始中の引数、操作の上限、出金額に応じた確定と取り消しを検査する |
+| [check_shared_effects.py](check_shared_effects.py) | 手数料の有無による総額の差と、同じ取引のメソッドの許可を照合。手数料付きの振込 840 通りで 165 通りが確定、675 通りが取り消し。別の口座、同一口座、閉鎖、残高不足、記録不能を含む |
 | [check_propagation.py](check_propagation.py) | `checkout` の公開宣言と実装、`payment` の公開宣言を照合。決済 120 通り、二段階の詰め替え、同じ型での伝播、値のない出口、正常終了への置き換えの拒否、取引内外での `ret Err` と `fail Paid` を検査 |
-| [check_composition.py](check_composition.py) | パターンによる伝播、不在の伝播、不在時の代替について、1〜5 個の操作の各出口と、順序を保つ括り方の組み合わせを各 15,764 通り比較。読み取った状態、出口、確定した更新が一列に評価した結果と一致。三者の共同確定に二者ずつの保証では足りない例と、同じ実体を二度渡す例を検査 |
+| [check_composition.py](check_composition.py) | 出口を保つ括り方、同じ取引内での許可の和、複数の実体を一組にした宣言の拒否を検査する |
 | [check_boundaries.py](check_boundaries.py) | 振込二件を一つの取引に含める場合と別々にする場合を 275 通りの入力で比較。対戦の入力列 22,621 通り、確定後の契約違反と表示の失敗を照合 |
 | [check_confirmation.py](check_confirmation.py) | 四つの出口について、通知の欠落、一部だけの応答、別の実行の通知、重複を含む 340 通りを照合。振込と受付の 11 ケースで、確認の打ち切り、戻り値、実行回数、残高、履歴を比較。さらに再送時の応答を検査 |
 

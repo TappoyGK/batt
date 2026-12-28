@@ -1,5 +1,3 @@
-tx effect Progress
-
 type Score ≔ Points(ℕ)
 record Move {
     reward: Score
@@ -8,6 +6,8 @@ record Move {
 type Step ≔ Next(Score) | Done(Score)
 
 // この対戦の再開時に読む得点を更新する。tx の確定前に外から見えるのは直前の得点。
-fn Progress!save(score: Score): Score or none
-    failed ⇔ ¬defined
-    post result = score
+tx Progress {
+    fn save(score: Score): Score or none
+        failed ⇔ ¬defined
+        post result = score
+}

@@ -135,8 +135,8 @@ class Evaluation:
                 return normal(lambda *args: self.body(body, env + args))
             case ("body", *_):
                 return self.body(node, env)
-            case ("tx", body):
-                return self.store.tx(lambda: self.body(body, env))
+            case ("transaction", ("local", i), _, body):
+                return self.store.tx(lambda: self.body(body, env + (env[i],)))
             case ("if", ("let", pattern, source), yes, no):
                 end = self.expr(source, env)
                 if not end.values:

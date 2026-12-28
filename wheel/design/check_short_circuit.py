@@ -45,29 +45,31 @@ def conditions():
 
 def permissions():
     chapter = document("06-errors")
-    assert "tx effect Settings\n\nfn Settings!read(key: Text): Bool or none" in chapter
+    assert "tx Settings {\n    fn read(key: Text): Bool or none\n    fn fallback(key: Text): Bool or none\n}" in chapter
     assert "post key ∈ dom(local) ⇒ (¬failed ∧ result = local[key])" in chapter
-    assert "tx { a!read(key) or b!read(key) }" in chapter
-    assert "tx { a!read(key) } or tx { b!read(key) }" in chapter
+    assert "tx s as r { r!read(key) or r!fallback(key) }" in chapter
+    assert "tx s as r { r!read(key) } or tx s as r { r!fallback(key) }" in chapter
     operations = {"Settings": {"read"}}
     header, body = re.findall(r"^(?:impl )?fn enabled\(.*$", chapter, re.M)
     spec, _, _ = parse(header, operations, set())
     impl, _, resolve = parse(body, operations, set())
     assert spec == impl and impl.result == "Bool"
-    branch, = re.findall(r"^    get\(local, key\) or tx \{ (\w+!\w+)\(key\) \} or false$", chapter, re.M)
-    need = {Tx(frozenset({resolve(branch)}))}
+    branch, = re.findall(r"^    get\(local, key\) or tx s as r \{ r!(\w+)\(key\) \} or false$", chapter, re.M)
+    need = {Tx(frozenset({resolve("s!" + branch)}))}
     check_limit(need, spec.allowed)
     reject("effect exceeds limit", check_limit, need, set())
     reject("nested tx", check_context, need, spec.effects, {"Settings": "tx"}, ("db",), True)
 
-    a, b = (0, "read"), (1, "read")
+    a, b = (0, "read"), (0, "fallback")
     together = {Tx(frozenset({a, b}))}
     separate = {Tx(frozenset({a})), Tx(frozenset({b}))}
     check_limit(separate, together)
     reject("effect exceeds limit", check_limit, together, separate)
     context = (("Settings", "Settings"), {"Settings": "tx"}, ("db1", "db2"), False)
     check_context(separate, *context)
-    reject("no joint commit", check_context, together, *context)
+    check_context(together, *context)
+    other = Tx(frozenset({a, (1, "fallback")}))
+    reject("multiple tx owners", check_context, {other}, *context)
     print("enabled: signatures and limits match, missing permission, nesting and joint commit checked")
 
 

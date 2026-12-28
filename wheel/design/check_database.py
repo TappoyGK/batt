@@ -37,16 +37,16 @@ def interfaces():
     assert app.record_rejection and app.fee == 1
     free = (ROOT / "bank.platform.wh").read_text()
     expect_error(Rejected, "signature mismatch", load, platform=free)
-    split = "tx(a!debit), tx(a!credit, j!recordWithFee)"
-    old = "tx(a!debit, a!credit, j!recordWithFee)"
+    split = "tx(db!debit), tx(db!credit, db!recordWithFee)"
+    old = "tx(db!debit, db!credit, db!recordWithFee)"
     expect_error(Rejected, "effect exceeds limit", load, platform=PLATFORM.replace(old, split),
                  entry=ENTRY.replace(old, split))
     expect_error(Rejected, "wrong account update", load, body=BODY.replace("t.target", "t.source"))
     expect_error(Rejected, "unsupported submit", load,
-                 entry=ENTRY.replace("tx { j!reject(t, e) }", "j!reject(t, e)"))
+                 entry=ENTRY.replace("tx db as s { s!reject(t, e) }", "db!reject(t, e)"))
 
     # 作用の上限と戻り型だけなら記録を消しても通る。受付の通知条件には反する。
-    omitted = ENTRY.replace("            let _: ledger.Entry ≔ tx { j!reject(t, e) }\n", "")
+    omitted = ENTRY.replace("            let _: ledger.Entry ≔ tx db as s { s!reject(t, e) }\n", "")
     with Bank(program=load(entry=omitted)) as bank:
         bank.seed(CLOSED)
         bank.submit(T)

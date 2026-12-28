@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 
 from check_declarations import parse_file
-from check_effects import Rejected
+from check_effects import Rejected, Tx
 from check_lexical import Invalid
 from check_modules import InvalidModule
 from check_names import provide, public
@@ -110,8 +110,8 @@ def inspect(request):
         for end, run in model.paths(request["input"]):
             state = run.store.visible
             outcomes.append(dict(exit=display(end), commits=len(run.store.publications),
-                                 balances=[list(pair) for pair in sorted(state["accounts"]["balance"].items())],
-                                 events=[entry.ref[-1] for entry in state["journal"]["history"]]))
+                                 balances=[list(pair) for pair in sorted(state["ledger"]["balance"].items())],
+                                 events=[entry.ref[-1] for entry in state["ledger"]["history"]]))
         return dict(status="accept", outcomes=sorted(outcomes, key=lambda outcome: outcome["exit"]))
 
     pkg = public(files, *request["roots"]) if "roots" in request else provide(files)
@@ -132,7 +132,14 @@ def inspect(request):
             for d in unit.declarations:
                 if d.kind == "impl fn":
                     name = file.removesuffix(".wh") + "." + d.name
-                    required.extend(f"{name}({i})!{op}" for i, op in model.body(file, d))
+                    for item in model.body(file, d):
+                        if isinstance(item, Tx):
+                            owner, = {i for i, _ in item.operations}
+                            methods = ",".join(sorted(op for _, op in item.operations))
+                            required.append(f"{name}({owner})!tx({methods})")
+                        else:
+                            i, op = item
+                            required.append(f"{name}({i})!{op}")
         return dict(status="accept", required=sorted(required))
     raise ValueError(f"unknown inspection {mode}")
 

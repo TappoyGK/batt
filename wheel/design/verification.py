@@ -177,16 +177,25 @@ class Run(Evaluation):
             case ("seq" | "set" as kind, *items):
                 values = tuple(self.value(x, env) for x in items)
                 return normal(values if kind == "seq" else frozenset(values))
-            case ("with", base, (key, source)):
+            case ("with", base, *items):
                 old = self.value(base, env)
-                if isinstance(key, str):
-                    return normal({**old, key: self.value(source, env)})
-                _, field, index = key
-                if index[0] == "∈":
-                    updates = {p: self.value(source, env + (p,)) for p in self.value(index[1], env)}
-                else:
-                    updates = {self.value(index, env): self.value(source, env)}
-                return normal({**old, field: {**old[field], **updates}})
+                result = dict(old)
+                changed = set()
+                for key, source in items:
+                    field = key if isinstance(key, str) else key[1]
+                    if field in changed:
+                        raise Incomplete("multiple updates to one field")
+                    changed.add(field)
+                    if isinstance(key, str):
+                        result[key] = self.value(source, env)
+                    else:
+                        _, _, index = key
+                        if index[0] == "∈":
+                            updates = {p: self.value(source, env + (p,)) for p in self.value(index[1], env)}
+                        else:
+                            updates = {self.value(index, env): self.value(source, env)}
+                        result[field] = {**old[field], **updates}
+                return normal(result)
             case ("fresh", typ):
                 self.fresh.append(Identity(typ, len(self.fresh)))
                 return normal(self.fresh[-1])
@@ -276,6 +285,8 @@ class Run(Evaluation):
         names = dict(zip(routine.names, args))
         self.frame = {"before": self.store.work, "receiver": receiver, "names": names, "start": len(self.fresh)}
         for name, typ in zip(args, routine.signature.effects):
+            if typ[0] == "active":
+                typ = typ[1]
             require(self.types.setdefault(name, typ) == typ, "effect type")
 
         result = routine.signature.returns[0]

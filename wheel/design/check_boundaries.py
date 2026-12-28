@@ -16,12 +16,12 @@ ROOT = Path(__file__).parent / "examples" / "turns"
 
 def check_declarations():
     platform, main = read_entry(ROOT / "main.entry.wh", "matchday")
-    effect = (ROOT / "game.effect.wh").read_text(encoding="utf-8")
+    effect = (ROOT / "game.tx.wh").read_text(encoding="utf-8")
     assert "use game" in platform.splitlines()
     kinds, ops = effect_declarations(effect, "game")
-    assert kinds == {"game.Progress": "tx"}
-    assert "fn Progress!save(score: Score): Score or none" in effect.splitlines()
-    assert "    failed ⇔ ¬defined" in effect.splitlines()
+    assert kinds == {"game.Progress": "tx", "tx game.Progress": "active"}
+    assert "    fn save(score: Score): Score or none" in effect.splitlines()
+    assert "        failed ⇔ ¬defined" in effect.splitlines()
     assert "    failed ⇔ ¬defined" in platform.splitlines()
 
     def declaration(source):
@@ -36,8 +36,8 @@ def check_declarations():
     implementation, _, resolve = declaration(main)
     assert entry == implementation and entry.result == "game.Step"
     body = main.split("\n{\n", 1)[1]
-    op, = re.findall(r"tx \{ (\w+!save)\(total\) \}\?", body)
-    required = {Tx(frozenset({resolve(op)}))}
+    owner, = re.findall(r"tx (\w+) as s \{ s!save\(total\) \}\?", body)
+    required = {Tx(frozenset({resolve(owner + "!save")}))}
     check_limit(required, entry.allowed)
     assert required == entry.allowed
     check_context(required, entry.effects, kinds, ("game",), False)

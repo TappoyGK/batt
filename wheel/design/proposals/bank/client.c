@@ -1,5 +1,6 @@
-// C の呼び出し側から、別にコンパイルしたホストの取引を検査する。
+// C で手書きした利用例。取引の実装は別の翻訳単位に置く。
 #include "ledger.h"
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -7,49 +8,42 @@ static void check(bool ok) {
     if (!ok) abort();
 }
 
-// 通常関数には取引用の実体だけが必要。提供者や他の実体には依存しない。
-static Reply deposit(AccountsTx *a, Request t) {
-    return credit(a, t);
+static void move(Ledger *db, Request t, bool cancel) {
+    LedgerTx *s = Ledger_begin(db);
+    check(s != NULL);
+    check(!LedgerTx_debit(s, t).failed);
+    check(!LedgerTx_credit(s, t).failed);
+    if (t == Send) check(!LedgerTx_accept(s, t).failed);
+    else check(!LedgerTx_refund(s, t).failed);
+    if (cancel) check(Ledger_rollback(s) == RolledBack);
+    else check(Ledger_commit(s) == Committed);
+}
+
+static void *repeat(void *owner) {
+    for (int i = 0; i < 1000; ++i) {
+        move(owner, Send, false);
+        move(owner, Refund, false);
+        move(owner, Send, true);
+    }
+    return NULL;
 }
 
 int main(void) {
-    Accounts a = {10, 2};
-    Journal j = {}, other = {};
-    const BankingRow pair = {&a, &j};
-    const LoggingRow single = {&j};
-    const Bank bank = {.banking = {&pair, 1}, .logging = {&single, 1}};
-    check(banking_connected(bank.banking, &a, &j));
-    check(logging_connected(bank.logging, &j));
-    check(!banking_connected(bank.banking, &a, &other));
-
-    BankingTx *send = banking_begin(&a, &j);
-    check(send != nullptr);
-    check(debit(send->arg1, Send) == Ok);
-    check(deposit(send->arg1, Send) == Ok);
-    check(accept(send->arg2, Send) == Ok);
-    check(a.source == 10 && a.target == 2 && j.accepted == 0);
-    check(banking_end(send, Commit) == Committed);
-    check(a.source == 9 && a.target == 3 && j.accepted == 1);
-
-    BankingTx *back = banking_begin(&a, &j);
-    check(back != nullptr);
-    check(deposit(back->arg1, Refund) == Ok);
-    check(refund(back->arg2, Refund) == Ok);
-    check(banking_end(back, Commit) == Committed);
-    check(a.source == 10 && j.refunded == 1);
-
-    // 同じ提供者で開始し直し、確定済みの振込と返金を残して今回の分だけ取り消す。
-    BankingTx *cancel = banking_begin(&a, &j);
-    check(cancel != nullptr);
-    check(debit(cancel->arg1, Send) == Ok);
-    check(accept(cancel->arg2, Send) == Ok);
-    check(banking_end(cancel, Rollback) == RolledBack);
-    check(a.source == 10 && j.accepted == 1 && j.refunded == 1);
-
-    LoggingTx *log = logging_begin(&j);
-    check(log != nullptr);
-    check(reject(log->arg1, Refuse) == Ok);
-    check(logging_end(log, Commit) == Committed);
-    check(j.accepted == 1 && j.refunded == 1 && j.rejected == 1);
-    puts("bank: shared provider, typed arguments, rollback, separate rejection OK");
+    Ledger *db = openLedger((Books){.source=10, .target=2});
+    check(db != NULL);
+    move(db, Send, false);
+    Books a = snapshot(db);
+    check(a.source == 9 && a.target == 3 && a.accepted == 1);
+    move(db, Refund, false);
+    move(db, Send, true);
+    LedgerTx *log = Ledger_begin(db);
+    check(log && !LedgerTx_reject(log, Refuse).failed);
+    check(Ledger_commit(log) == Committed);
+    pthread_t workers[2];
+    for (int i = 0; i < 2; ++i) check(!pthread_create(&workers[i], NULL, repeat, db));
+    for (int i = 0; i < 2; ++i) check(!pthread_join(workers[i], NULL));
+    Books b = snapshot(db);
+    check(b.source == 10 && b.target == 2 && b.accepted == 2001 && b.refunded == 2001 && b.rejected == 1);
+    closeLedger(db);
+    puts("bank: two writers, refund, rollback and separate rejection OK");
 }

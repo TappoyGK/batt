@@ -49,7 +49,8 @@
 | [05](../spec/05-types.md)・[07](../spec/07-evaluation.md)・[08](../spec/08-contracts.md) | `integerHeader`、`naturalHeader`、`fourExits` | 上の三例。実行時に残る所属検査と、出口を別々に照合する |
 | [08](../spec/08-contracts.md) | `length`、`emptySequence` | 任意長の列の長さについて公開証明を検査する。非負を正に強めた証明は空列で破れる |
 | [09](../spec/09-effects.md) | `allowedRead`、`missingPermission` | 本体の読み取りに必要な許可を求める。宣言と実装の上限を両方空にしても、読み取りが残れば拒否する |
-| [09](../spec/09-effects.md)・[10](../spec/10-tests.md) | `transaction` | 振込元 4 円、振込先 1 円、振込額 2 円。手数料付き記録が成功したときの共同確定と、記録不能で取り消す場合の両方を要求する |
+| [09](../spec/09-effects.md)・[10](../spec/10-tests.md) | `transactionBounds` | `fees.wh` を渡さず、入口から振込と拒否記録の二つの組を得る。`main.entry.submit(0)!tx(credit,debit,recordWithFee)` の 0 は開始前の仮引数の位置。組の中のメソッド名は昇順で並べる |
+| [09](../spec/09-effects.md)・[10](../spec/10-tests.md) | `transaction` | 振込元 4 円、振込先 1 円、振込額 2 円。手数料付き記録が成功したときの残高と履歴の確定と、記録不能で取り消す場合の両方を要求する |
 | [10](../spec/10-tests.md) | `allButtons`、`someButtons` | 同じ `duel.damage` を空のキャッシュから全数検査する。16 組の完了と 15 組での打ち切りを区別する |
 
 ## 使い方
@@ -85,10 +86,10 @@ python3 -B wheel/design/check_conformance.py --compare results.json
 - `inspect` が `functions` なら、型検査までに判断できる受理・拒否と、値の受け渡しで残す所属検査を求める。`checks` は最適化前の論理上の検査の列。各要素は `{"function":"client.narrow","kind":"let","type":"ℕ","file":"client.wh","byte":323}` の形。論理ファイル名と 0 起算の UTF-8 バイト位置で元の `let` の先頭を指定する。
 - `calls` があれば各行の先頭を関数名、続く値を引数として取引外で独立に実行し、同じ順序で `exits` を返す。`ret none` と `fail none` は出口を表す文字列である。負号は結果の JSON で ASCII の `-` に揃える。所属違反は実行中の検査位置から `{"violation":"ℕ","file":"client.wh","byte":323}` を返す。二つ目の `let` は 374 なので、検査数が同じでも違反をそこへ移すと一致しない。
 - `proofs` は確認できた証明名を `verified` に、`effects` は本体が必要とする操作を `required` に返す。`source.load(0)!readFile` は最初のエフェクト引数への操作を表す。`enumerate` は `target` に対し `cases` 件を上限に列挙し、完了した件数を `checked` に返す。
-- `transfer` は[振込の入力形式](../17-tests.md#5照合モデルの範囲)で口座と履歴を復元する。二実体を一緒に確定でき、直ちに結果を確認できる環境で `fees.transfer` を一つの取引として実行する。操作の契約が許す各経路について、出口、外から見える残高、履歴のケース名の列、確定回数を `outcomes` に返す。
+- `transfer` は[振込の入力形式](../17-tests.md#5照合モデルの範囲)で口座と履歴を復元する。同じ Ledger の残高と履歴を一緒に確定でき、直ちに結果を確認できる環境で `fees.transfer` を一つの取引として実行する。操作の契約が許す各経路について、出口、外から見える残高、履歴のケース名の列、確定回数を `outcomes` に返す。
 - 拒否時には `status` と `rule` を返す。診断文の翻訳や書式を照合しない。字句と構文の二例ではファイル名、0 起算のバイト位置、1 起算の行と列も求める。空列の反例では `length` を返す。
 - `checks`、`required`、`verified`、`outcomes`、`balances` は並び順を問わない。重複は保持する。呼び出し結果や履歴の順序は照合する。ケースの不足・余分なケース・キーの重複・結果の不一致で照合コマンドが失敗する。
 
 ### 今回の範囲
 
-17 件は仕様 01〜10 から選んだ判定例である。各 `inspect` が求める観測に範囲を限定している。例えば `length` の成功は列の長さの証明を扱えたことを示す。任意の証明やすべての関数本体を検査できたことまでは示さない。[wheel/wheel0/implementation.md](../../wheel0/implementation.md) の案では試作で先頭に説明した三例、次の処理系の起動確認では `signature` を加えた四例を使う。セルフホスト後に 17 件すべてを最適化の有無を変えて処理し、それぞれを同じ期待結果と照合する。
+18 件は仕様 01〜10 から選んだ判定例である。各 `inspect` が求める観測に範囲を限定している。例えば `length` の成功は列の長さの証明を扱えたことを示す。任意の証明やすべての関数本体を検査できたことまでは示さない。[wheel/wheel0/implementation.md](../../wheel0/implementation.md) の案では試作で先頭に説明した三例、次の処理系の起動確認では `signature` を加えた四例を使う。セルフホスト後に 17 件すべてを最適化の有無を変えて処理し、それぞれを同じ期待結果と照合する。

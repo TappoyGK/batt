@@ -1,10 +1,10 @@
 on bank
 use payment
 
-impl fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcome
-    !{a!debit, a!credit, j!accept}
+impl fn settle(s: tx ledger.Ledger; t: ledger.Request): Outcome
+    !{s!debit, s!credit, s!accept}
 {
-    let _: ledger.Reply ≔ payment.transfer!(a, j; t) fail {
+    let _: ledger.Reply ≔ payment.transfer!(s; t) fail {
         ledger.Err(e) ↦ Declined(e)
     }
     ret Paid

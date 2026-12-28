@@ -11,7 +11,7 @@ from check_expressions import ATOMS
 TEXT = ("apply", "Seq", "Char")
 BUILTINS = {"type": {"ℕ", "ℤ", "ℚ", "Text", "Char", "Bool", "Seq", "Set"},
             "value": {"indices", "dom", "Code"}}
-DATA = {"type", "entity", "record", "tx effect", "final effect"}
+DATA = {"type", "entity", "record", "tx", "effect"}
 ROUTINES = {"fn", "proof", "entry fn", "impl fn", "impl proof", "operation"}
 
 
@@ -90,13 +90,13 @@ class Package:
             if unit.platform:
                 bindings = self.namespaces[file]
                 for alias, target in self.namespaces[unit.platform + ".platform.wh"].items():
-                    if target.endswith(".effect.wh"):
+                    if target.endswith((".effect.wh", ".tx.wh")):
                         add(bindings, alias, target, alias)
             for d in unit.declarations:
                 if d.kind == "operation":
                     receiver, op = d.name.split("!")
                     ref = ("type", file, receiver)
-                    require(self.kinds.get(ref) in ("tx effect", "final effect"), f"unknown effect {receiver}")
+                    require(self.kinds.get(ref) in ("tx", "effect"), f"unknown effect {receiver}")
                     add(self.operations, (ref, op), f"{file}:{d.line}", d.name)
 
     def read(self, file):
@@ -114,10 +114,12 @@ class Package:
             check_dependency(header.platform, unit.platform or None)
         for original, alias in unit.imports:
             target = original + ".spec.wh"
-            effect = original + ".effect.wh"
-            if unit.role == ".platform.wh" and effect in self.sources:
-                require(target not in self.sources, f"ambiguous use {original}")
-                target = effect
+            if unit.role == ".platform.wh":
+                options = [original + suffix for suffix in (".spec.wh", ".effect.wh", ".tx.wh")
+                           if original + suffix in self.sources]
+                require(len(options) <= 1, f"ambiguous use {original}")
+                if options:
+                    target = options[0]
             add(bindings, alias, target, alias)
             check_dependency(unit.platform, self.read(target).platform or None)
         return unit
@@ -416,6 +418,18 @@ class Scope:
             if left in self.aliases and left not in env:
                 return self.lookup(name, space, self.aliases[left])
             return (".", self.term(left, env), name)
+        if tag == "active":
+            owner = self.term(parts[0], env, "type")
+            require(self.pkg.kinds.get(owner) == "tx", "expected tx type")
+            return ("active", owner)
+        if tag == "transaction":
+            source, name, body = parts
+            ref = self.term(source, env)
+            typ = env.get(("type", ref[1])) if ref[0] == "local" else None
+            require(self.pkg.kinds.get(typ) == "tx", "expected tx owner")
+            local = declare(env, [name])
+            local["type", local[name][1]] = ("active", typ)
+            return (tag, ref, local[name], self.term(body, local))
         if tag == "variable":
             if parts[0] in self.shared:
                 limit = self.shared[parts[0]]
@@ -426,6 +440,8 @@ class Scope:
         if tag == "!":
             ref = self.term(parts[0], env)
             typ = env.get(("type", ref[1])) if ref[0] == "local" else None
+            if typ and typ[0] == "active":
+                typ = typ[1]
             require((typ, parts[1]) in self.pkg.operations, f"unknown operation {parts[1]}")
             return ("!", ref, parts[1])
         if tag == "limit" or (tag == "tx" and parts[0][0] == "!"):
@@ -577,7 +593,7 @@ def inputs(signature, data):
             assigned.clear()
             assigned.update(outer)
             return resolved
-        if t[0] in ("generic", "shared"):
+        if t[0] in ("generic", "shared", "active"):
             return t
         return ("→" if t[0] == "⇀" else t[0], *(shape(x, seen) for x in t[1:]))
 

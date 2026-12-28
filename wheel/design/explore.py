@@ -58,11 +58,11 @@ def display(end):
     return ("fail " if end.failed else "ret ") + (show(end.values[0]) if end.values else "none")
 
 
-def connect(program, routine, instances, groups):
+def connect(program, routine, instances):
     effects = Effects(program.pkg)
     declaration = effects.declarations[routine.where]
     active = effects.inside[routine.where]
-    check_context(declaration.allowed, declaration.effects, effects.kinds, instances, active, groups)
+    check_context(declaration.allowed, declaration.effects, effects.kinds, instances, active)
     return active
 
 
@@ -138,12 +138,12 @@ def registered(inputs, index):
 
 
 def instance(name, inputs):
-    """入力から実体を毎回作り直す。振込では同じ Store が二実体を一緒に確定する。"""
+    """入力から実体を毎回作り直す。振込では一つの Ledger が残高と履歴を持つ。"""
     if name == "transfer":
         current, balances, closed, history = inputs
 
         def ledger(kind, *values):
-            return Case(("value", "ledger.effect.wh", kind), values)
+            return Case(("value", "ledger.tx.wh", kind), values)
 
         def request(row):
             ticket, source, target, amount = row
@@ -156,9 +156,9 @@ def instance(name, inputs):
             reason = ("Insufficient", "Closed", "Unavailable")[code - 1]
             return ledger("Rejected", request(row), ledger(reason))
 
-        state = {"accounts": {"balance": dict(balances), "closed": frozenset(closed)},
-                 "journal": {"history": tuple(event(*item) for item in history)}}
-        return state, ("accounts", "journal", request(current))
+        state = {"ledger": {"balance": dict(balances), "closed": frozenset(closed),
+                            "history": tuple(event(*item) for item in history)}}
+        return state, ("ledger", request(current))
     if name == "load":
         return {}, ("disk", Case(("value", "fs.effect.wh", "File"), (inputs[0],)))
     return {}, inputs
@@ -267,9 +267,8 @@ class Search:
         if name in ("transfer", "load"):
             self.target += "/2"  # 保存する入力に初期状態や応答の文字列を含めた。
         if self.root.signature.effects:
-            ids = ("accounts", "journal") if name == "transfer" else ("disk",)
-            group = frozenset(zip(self.root.signature.effects, ids))
-            self.active = connect(self.program, self.root, ids, (group,))
+            ids = ("ledger",) if name == "transfer" else ("disk",)
+            self.active = connect(self.program, self.root, ids)
 
     def finite(self):
         # この評価器で全域を閉じられる、作用のない列挙型の関数に限る。

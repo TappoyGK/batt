@@ -1,0 +1,16 @@
+type Move ≔ Left | Right
+type Reply ≔ Saved | Full
+
+tx Game {
+    score: ℕ
+    moves: Seq[Move]
+
+    fn save(score: ℕ): ℕ
+        failed ⇔ false
+        post result = score
+        post after = before with { score ≔ score }
+
+    fn append(move: Move): Reply
+        post failed ⇔ result = Full
+        post result = Saved ⇒ after = before with { moves ≔ before.moves ++ [move] }
+}

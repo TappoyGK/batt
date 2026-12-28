@@ -158,7 +158,7 @@ def check_tokens():
         assert token.spelling == word and nl.kind == "NL" and end.kind == "EOF"
         return token.kind
 
-    assert len(KEYWORDS) == len(WORDS.split()) == 37
+    assert len(KEYWORDS) == len(WORDS.split()) == 36
     assert len(SYMBOLS) == len(SIGNS.split()) == 51
     assert ESCAPES == {'"': "0022", "\\": "005C", "0": "0000", "n": "000A", "r": "000D", "t": "0009"}
     assert single("_") == "discard"

@@ -6,7 +6,7 @@ impl fn turn(p: game.Progress; score: game.Score, move: game.Move): game.Step or
     let total: game.Score ≔ match (score, move.reward) {
         (game.Points(s), game.Points(r)) ↦ game.Points(s + r)
     }
-    let saved: game.Score ≔ tx { p!save(total) }?
+    let saved: game.Score ≔ tx p as s { s!save(total) }?
     if move.last then game.Done(saved)
     else game.Next(saved)
 }

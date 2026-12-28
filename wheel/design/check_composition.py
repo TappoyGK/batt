@@ -85,56 +85,42 @@ def check_guarantees():
 
 def check_effects():
     # 第16章の実引数への置換を済ませた同じ環境で上限を合成する。
-    types = ("Accounts", "Journal", "Numbers", "Device")
-    kinds = dict(zip(types, ("tx", "tx", "final", "final")))
-    atoms = ((0, "debit"), (0, "credit"), (1, "accept"), (2, "issue"), (3, "read"))
+    types = ("tx Ledger", "Numbers", "Device")
+    kinds = dict(zip(types, ("active", "effect", "effect")))
+    atoms = ((0, "debit"), (0, "credit"), (0, "accept"), (1, "issue"), (2, "read"))
     bounds = [frozenset(atom for atom, present in zip(atoms, bits) if present)
               for bits in product((False, True), repeat=len(atoms))]
-    for shared in (True, False):
-        instances = ("bank", "bank", "seq", "device")
-        groups = (frozenset({("Accounts", "bank"), ("Journal", "bank")}),) if shared else ()
-        admissible = {}
-        for bound in bounds:
-            try:
-                check_context(bound, types, kinds, instances, True, groups)
-                admissible[bound] = True
-            except Rejected:
-                admissible[bound] = False
+    admissible = {}
+    for bound in bounds:
+        try:
+            check_context(bound, types, kinds, None, True)
+            admissible[bound] = True
+        except Rejected:
+            admissible[bound] = False
 
-        def combine(a, b):
-            if a is None or b is None or not admissible[a | b]:
-                return None
-            return a | b
+    def combine(a, b):
+        if a is None or b is None or not admissible[a | b]:
+            return None
+        return a | b
 
-        valid = 0
-        for a, b, c in product(bounds, repeat=3):
-            total = a | b | c
-            caps = {i for i, _ in total}
-            allowed = not caps & {2, 3}
-            if not shared and {0, 1} <= caps:
-                allowed = False
-            expected = total if allowed else None
-            assert combine(combine(a, b), c) == combine(a, combine(b, c)) == expected
-            valid += expected is not None
-        print(f"joint={shared}: {valid}/{len(bounds)**3} permitted, both groupings agree")
+    for a, b, c in product(bounds, repeat=3):
+        total = a | b | c
+        expected = total if all(i == 0 for i, _ in total) else None
+        assert combine(combine(a, b), c) == combine(a, combine(b, c)) == expected
+    print(f"one transaction: {len(bounds)**3} combinations, both groupings agree")
 
 
 def overlapping_groups():
-    types = ("Accounts", "Journal", "Journal")
-    kinds = {"Accounts": "tx", "Journal": "tx"}
-    instances = ("bank", "bank", "audit")
-    participants = frozenset(zip(types, instances))
-    pairs = tuple(map(frozenset, combinations(participants, 2)))
+    types = ("Ledger",) * 3
+    kinds = {"Ledger": "tx"}
     operations = frozenset({(0, "debit"), (1, "accept"), (2, "accept")})
-    separate = {Tx(frozenset(ops)) for ops in combinations(operations, 2)}
-    # 三つのどの二者で取引できても、三者をまとめてよいとは限らない。
-    check_context(separate, types, kinds, instances, False, pairs)
-    reject("no joint commit", check_context, {Tx(operations)}, types, kinds, instances, False, pairs)
-    check_context({Tx(operations)}, types, kinds, instances, False, (participants,))
-    check_context(separate, types, kinds, instances, False, (participants,))
-    # 二つの Journal が同じ実体なら二者の保証で足りる。
-    check_context({Tx(operations)}, types, kinds, ("bank", "bank", "bank"), False, pairs)
-    print("joint: pairwise guarantees do not cover a triple, aliases counted once")
+    separate = {Tx(frozenset({op})) for op in operations}
+    for instances in (("bank", "log", "audit"), ("bank",) * 3):
+        check_context(separate, types, kinds, instances, False)
+        for n in (2, 3):
+            for ops in combinations(operations, n):
+                reject("multiple tx owners", check_context, {Tx(frozenset(ops))}, types, kinds, instances, False)
+    print("different parameters cannot form a transaction even if the provider aliases them")
 
 
 if __name__ == "__main__":

@@ -7,8 +7,9 @@ from names import Scope
 class Effects:
     def __init__(self, pkg):
         self.pkg = pkg
-        self.kinds = {ref: kind.split()[0] for ref, kind in pkg.kinds.items()
-                      if kind in ("tx effect", "final effect")}
+        self.kinds = {ref: kind for ref, kind in pkg.kinds.items() if kind in ("tx", "effect")}
+        self.kinds.update({("active", ref): "active" for ref, kind in pkg.kinds.items() if kind == "tx"})
+        self.session = None
         self.declarations = {}
         self.entries = set()
         self.inside = {}
@@ -29,21 +30,23 @@ class Effects:
                 if any(t in self.kinds for t in (*sig.values, sig.returns[0])):
                     raise Rejected("effect used as a value")
                 self.declarations[where] = Declaration(d.name, sig.effects, sig.values, sig.returns[0], allowed)
-                # 実体を受け取っただけでは取引に参加しない。上限にある操作で判定する。
-                if d.kind == "operation":
-                    receiver = ("type", file, d.name.split("!")[0])
-                    inside = self.kinds[receiver] == "tx"
-                elif unit.role in (".platform.wh", ".entry.wh"):
-                    inside = False
-                else:
-                    inside = any(not isinstance(atom, Tx) and atom[0] is not None
-                                 and self.kinds[sig.effects[atom[0]]] == "tx" for atom in allowed)
+                active = sum(self.kinds[t] == "active" for t in sig.effects)
+                if active > 1:
+                    raise Rejected("multiple active transactions")
+                if active and unit.role in (".platform.wh", ".entry.wh", ".effect.wh"):
+                    raise Rejected("unexpected active tx")
+                inside = bool(active)
+                if d.kind == "operation" and unit.role == ".tx.wh":
+                    if sig.effects or allowed:
+                        raise Rejected("tx method has external effects")
+                    inside = True
                 check_context(allowed, sig.effects, self.kinds, None, inside)
                 self.inside[where] = inside
 
-    @staticmethod
-    def position(ref, types):
-        if ref[:1] != ("local",) or ref[1] >= len(types):
+    def position(self, ref, types):
+        if self.session == ref:
+            return len(types) - 1
+        if ref[:1] != ("local",) or ref[1] >= len(types) - int(self.session is not None):
             raise Rejected("expected effect argument")
         return ref[1]
 
@@ -59,14 +62,14 @@ class Effects:
                 return Tx(frozenset(self.permission(atom, types) for atom in group))
         raise Rejected("unsupported permission")
 
-    def connect(self, where, instances, groups=()):
+    def connect(self, where, instances):
         """入口の公開上限を使う。実装の中で使われなかった許可も検査する。"""
         if where not in self.entries:
             raise Rejected("expected platform entry")
         entry = self.declarations[where]
         if len(instances) != len(entry.effects):
             raise Rejected("effect arity")
-        check_context(entry.allowed, entry.effects, self.kinds, instances, False, groups)
+        check_context(entry.allowed, entry.effects, self.kinds, instances, False)
 
     def body(self, file, d):
         where = f"{file}:{d.line}"
@@ -94,7 +97,8 @@ class Effects:
         match head:
             case ("!", receiver, op):
                 i = self.position(receiver, types)
-                where = self.pkg.operations[types[i], op]
+                typ = types[i]
+                where = self.pkg.operations[typ[1] if typ[0] == "active" else typ, op]
                 direct.add((i, op))
             case ("value", _, _) if self.pkg.kinds[head] == "fn":
                 where = self.resolve(scope, node, effect_types, len(args))
@@ -114,13 +118,18 @@ class Effects:
         if not isinstance(node, tuple) or not node:
             return set()
         tag, *parts = node
-        if tag == "tx":
+        if tag == "transaction":
             if inside:
                 raise Rejected("nested tx")
-            needed = self.collect(scope, types, parts[0], True)
-            # その tx の本体から集める。囲む関数の上限や fresh は参加の根拠にならない。
-            operations = frozenset(op for op in needed if op[0] is not None)
-            return (needed - operations) | {Tx(operations)}
+            owner, session, body = parts
+            i = self.position(owner, types)
+            self.session = session
+            try:
+                needed = self.collect(scope, types + (("active", types[i]),), body, True)
+            finally:
+                self.session = None
+            operations = frozenset((i, op) for pos, op in needed if pos is not None)
+            return {atom for atom in needed if atom[0] is None} | {Tx(operations)}
         if tag in ("call", "call!"):
             needed, args = self.call(scope, types, node)
             check_context(needed, types, self.kinds, None, inside)
@@ -130,7 +139,7 @@ class Effects:
             return needed
         if tag == "fresh":
             return {self.permission(node, types)}
-        if tag == "local" and parts[0] < len(types):
+        if tag == "local" and (node == self.session or parts[0] < len(types) - int(self.session is not None)):
             raise Rejected("effect used as a value")
         if tag in ("lambda", "by", "fn", "proof"):
             raise Rejected("unsupported higher-order or proof term")

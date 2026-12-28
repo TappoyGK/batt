@@ -138,9 +138,10 @@ if let x: T ≔ first(xs) then onValue(x) else onEmpty()
 例えば、手元の設定を優先し、キーがなければ外部の設定を調べる。両方とも不在なら無効とする。操作の宣言は次のとおり。
 
 ```wheel
-tx effect Settings
-
-fn Settings!read(key: Text): Bool or none
+tx Settings {
+    fn read(key: Text): Bool or none
+    fn fallback(key: Text): Bool or none
+}
 ```
 
 この操作を使う関数の公開宣言と実装を示す。`get` は[この節の部分写像の探索](#部分写像との関係)を使う。
@@ -152,7 +153,7 @@ fn enabled(s: Settings; local: Text ⇀ Bool, key: Text): Bool !{tx(s!read)}
 
 ```wheel
 impl fn enabled(s: Settings; local: Text ⇀ Bool, key: Text): Bool !{tx(s!read)} {
-    get(local, key) or tx { s!read(key) } or false
+    get(local, key) or tx s as r { r!read(key) } or false
 }
 ```
 
@@ -167,15 +168,15 @@ impl fn enabled(s: Settings; local: Text ⇀ Bool, key: Text): Bool !{tx(s!read)
 
 この例では取り消しを確認した後の不在にも既定値を使う。`or` はエラーの種類を判別しない。失敗を必ず伝えたい場合は、次の例のように取引の中で代替を選ぶ。伝播する `fail none` には、不在を許す出口か[明示的な詰め替え](18-transactions.md#呼び出しごとの検査)が要る。
 
-**公開宣言で読める範囲**　手元に設定があれば、戻るときにはその真偽を正常に渡す。[`!{tx(s!read)}`](16-effects.md#作用の上限) は読み取りを許す上限で、読み取らなかったことまでは保証しない。例えば手元が `false` のときに外部の `true` を読んで捨て、`ret false` で返してもこの契約を満たす。読み取りを省く判断を呼び出し側だけで確認したいなら、そこで `get(local, key) or tx { s!read(key) } or false` と書ける。`get` の公開契約と短絡の規則だけで、手元に値があれば取引を始めないと分かる。
+**公開宣言で読める範囲**　手元に設定があれば、戻るときにはその真偽を正常に渡す。[`!{tx(s!read)}`](16-effects.md#作用の上限) は読み取りを許す上限で、読み取らなかったことまでは保証しない。例えば手元が `false` のときに外部の `true` を読んで捨て、`ret false` で返してもこの契約を満たす。読み取りを省く判断を呼び出し側だけで確認したいなら、そこで `get(local, key) or tx s as r { r!read(key) } or false` と書ける。`get` の公開契約と短絡の規則だけで、手元に値があれば取引を始めないと分かる。
 
 #### 取引の境界をまたぐ場合
 
-`a` と `b` は `Settings` の実体で、同じキーについて a の設定を優先する。次の二式は、どちらも `Bool or none` を返す。どちらの操作にも `fail` を除く契約はない。
+同じ `Settings` の実体で、主設定の `read` を a、予備の `fallback` を b とする。次の二式は、どちらも `Bool or none` を返す。どちらの操作にも `fail` を除く契約はない。
 
 ```wheel
-tx { a!read(key) or b!read(key) }
-tx { a!read(key) } or tx { b!read(key) }
+tx s as r { r!read(key) or r!fallback(key) }
+tx s as r { r!read(key) } or tx s as r { r!fallback(key) }
 ```
 
 | a の出口 | 一つの取引 | 別々の取引 |
@@ -215,7 +216,7 @@ fn sumTwo(a: Seq[ℤ], b: Seq[ℤ]): Positive or none ≔
 
 ### 返せるかをどこで検査するか
 
-`?` を付けられるかは右辺の戻り型と左辺の形で決まる。例えば [`debit`](examples/transfer/ledger.effect.wh) の `Reply` には `Ok` と `Err` があるので、`let ledger.Ok ≔ a!debit(p, n)?` は書ける。契約から `Err` は必ず `fail` で、取引中の照合まで届かないと分かっても、この判定は変えない。
+`?` を付けられるかは右辺の戻り型と左辺の形で決まる。例えば [`debit`](examples/transfer/ledger.tx.wh) の `Reply` には `Ok` と `Err` があるので、`let ledger.Ok ≔ s!debit(p, n)?` は書ける。契約から `Err` は必ず `fail` で、取引中の照合まで届かないと分かっても、この判定は変えない。
 
 次に、右辺の公開契約とその場所の条件から、返す先に届き得る出口を調べる。右辺の実装を読んで経路を消さない。呼び出し先の契約の検査は左辺との照合に先立つ。`?` で返す側でも通常どおり戻り型と `defined`、`failed`、値がある場合の `post` を検査する。
 
@@ -428,7 +429,7 @@ fn more(
 [check_short_circuit.py](check_short_circuit.py) を `python3 -B check_short_circuit.py` で実行する。
 
 - `enabled` の公開宣言と実装のシグネチャを照合した。手元の設定が真、偽、不在の各場合に、外部の真、偽、不在を正常終了と異常終了で返し、確認の有無を変えた 36 通りで、取引の開始、既定値の使用、出口を確認した。別に、外部を読んで結果を捨てても同じ事後条件を満たす例と、wheel 関数の `defined` 違反で右辺に進まない例を確認した。
-- a、b の出口をそれぞれ 6 通りとし、同じ取引と別々の取引で、すべての確認が届く場合と実行した取引の一つで届かない場合を作った。156 通りで、操作の順序、取引の区切り、出口を照合した。許可の欠落、取引の入れ子、別々の許可での共同確定、共同確定の保証の欠落も拒否した。
+- a、b の出口をそれぞれ 6 通りとし、同じ取引と別々の取引で、すべての確認が届く場合と実行した取引の一つで届かない場合を作った。156 通りで、操作の順序、取引の区切り、出口を照合した。許可の欠落、取引の入れ子、別々の許可の合併、異なる実体を一組にする宣言も拒否した。
 - batt の比較には `tmp/batt` 0.3.3 を使った。[制御構造](../../tests/lang/control_flow.test.bt)と[欠損](../../tests/lang/or_none.test.bt)の二つのファイルを `tests/lang/batt.toml` と一緒に一時ディレクトリに複製し、`test` で 14 件が成功した。wheel の検査は Python の有限モデルであり、実際の外部操作や処理系の検査は含まない。
 
 ### 比較できない要素の照合

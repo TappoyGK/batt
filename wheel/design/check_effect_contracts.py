@@ -14,9 +14,12 @@ def compact(text):
 
 
 def operation(source, name):
-    for section in re.split(r"^fn ", source, flags=re.M)[1:]:
-        if section.startswith(name + "("):
-            return compact(section)
+    receiver, op = name.split("!")
+    model = re.search(r"^tx " + re.escape(receiver) + r" \{\n(.*?)^\}", source, re.M | re.S)
+    if model:
+        for part in re.split(r"^    fn ", model[1], flags=re.M)[1:]:
+            if part.startswith(op + "("):
+                return receiver + "!" + compact(part)
     raise Rejected("missing operation")
 
 
@@ -59,11 +62,11 @@ def derive(source, name):
     declaration = operation(source, name)
     if re.search(r"post result = Ok ∨ result = Err\(\w+\)$", declaration):
         raise Rejected("multiple results")
-    model = "tx effect Accounts { balance: Account ⇀ ℕ closed: Set[Account] }"
+    model = "tx Ledger { balance: Account ⇀ ℕ closed: Set[Account] history: Seq[Event]"
     if model not in compact(source):
         raise Rejected("unsupported model")
     pattern = (
-        r"Accounts!\w+\(p: Account, n: ℕ\): Reply "
+        r"Ledger!\w+\(p: Account, n: ℕ\): Reply "
         r"post result = \( if p ∉ dom\(before\.balance\) ∨ p ∈ before\.closed then Err\(Closed\) "
         r"(?:else if n (>|≥) before\.balance\[p\] then Err\(Insufficient\) )?"
         r"else Ok \) post failed ⇔ result ≠ Ok "
@@ -80,10 +83,10 @@ def derive(source, name):
 
 def recording_fee(ledger):
     """利用側で使えるのは、許可の名前だけでなく、成功時の状態全体の等式。"""
-    declaration = operation(ledger, "Journal!recordWithFee")
+    declaration = operation(ledger, "Ledger!recordWithFee")
     update = re.search(
-        r"post result = Ok ⇒ after\.a = before\.a with \{ balance\[t\.source\] ≔ "
-        r"before\.a\.balance\[t\.source\] − (\d+) \}$", declaration)
+        r"history ≔ before\.history \+\+ \[Accepted\(t\)\], balance\[t\.source\] ≔ "
+        r"before\.balance\[t\.source\] − (\d+) \}$", declaration)
     if not update:
         raise Rejected("missing account update")
     return int(update[1])
@@ -94,7 +97,7 @@ def payment_path(ledger, body):
     if "type Amount ≔ Yen({ n ∈ ℕ | n > 0 })" not in ledger:
         raise Rejected("expected positive amount")
     code = compact(body.split("\n{\n", 1)[1])
-    call = r"let ledger\.Ok ≔ a!(\w+)\(t\.(source|target), n(?: ([+−]) (\d+))?\)\? "
+    call = r"let ledger\.Ok ≔ s!(\w+)\(t\.(source|target), n(?: ([+−]) (\d+))?\)\? "
     prefix = "let ledger.Yen(n) ≔ t.amount "
     if not code.startswith(prefix):
         raise Rejected("unsupported payment")
@@ -102,21 +105,21 @@ def payment_path(ledger, body):
     changes = []
     while match := re.match(call, rest):
         name, account, operator, number = match.groups()
-        change = derive(ledger, "Accounts!" + name)
+        change = derive(ledger, "Ledger!" + name)
         offset = int(number or 0) * (-1 if operator == "−" else 1)
         if offset < -1:
             raise Rejected("amount may be negative")
         changes.append((account, change, offset))
         rest = rest[match.end():]
 
-    if rest == "j!recordWithFee(a; t) }":
+    if rest == "s!recordWithFee(t) }":
         if not any(account == "source" for account, _, _ in changes):
             raise Rejected("unknown source account")
         return changes, "recordWithFee", recording_fee(ledger)
-    if rest == ("match j!accept(t) { ledger.Ok ↦ ret ledger.Ok "
+    if rest == ("match s!accept(t) { ledger.Ok ↦ ret ledger.Ok "
                 "ledger.Err(e) ↦ fail ledger.Err(e) } }"):
-        # 通常の記録には Accounts を渡さない。
-        if not operation(ledger, "Journal!accept").startswith("Journal!accept(t: Request): Reply "):
+        # 通常の記録は履歴だけを変更する。
+        if not operation(ledger, "Ledger!accept").startswith("Ledger!accept(t: Request): Reply "):
             raise Rejected("changed record signature")
         return changes, "accept", 0
     raise Rejected("unsupported payment")
@@ -125,8 +128,8 @@ def payment_path(ledger, body):
 def check_total(ledger, spec, body):
     """この実装の成功経路で総和の増分を n の係数と定数項で計算する。"""
     goal = re.search(
-        r"post result = ledger\.Ok ⇒ ∑\(p ∈ dom\(after\.a\.balance\)\) after\.a\.balance\[p\]"
-        r"(?: \+ (\d+))? = ∑\(p ∈ dom\(before\.a\.balance\)\) before\.a\.balance\[p\]$",
+        r"post result = ledger\.Ok ⇒ ∑\(p ∈ dom\(after\.s\.balance\)\) after\.s\.balance\[p\]"
+        r"(?: \+ (\d+))? = ∑\(p ∈ dom\(before\.s\.balance\)\) before\.s\.balance\[p\]$",
         compact(spec))
     if not goal:
         raise Rejected("missing total")
@@ -142,13 +145,12 @@ def check_success(ledger, spec, body):
     """総和に加え、同じ口座も含めて各キーの差分と履歴の末尾を確認する。"""
     changes, writer, fee = check_total(ledger, spec, body)
     goal = re.search(
-        r"post result = ledger\.Ok ⇒ \{t\.source, t\.target\} ⊆ \(dom\(before\.a\.balance\) ∖ before\.a\.closed\) "
+        r"post result = ledger\.Ok ⇒ \{t\.source, t\.target\} ⊆ \(dom\(before\.s\.balance\) ∖ before\.s\.closed\) "
         r"post result = ledger\.Ok ⇒ \(match t\.amount \{ ledger\.Yen\(n\) ↦ "
-        r"before\.a\.balance\[t\.source\] ≥ n ∧ after\.a = before\.a with \{ "
-        r"balance\[p ∈ \{t\.source, t\.target\}\] ≔ before\.a\.balance\[p\] "
-        r"\+ \(if p = t\.target then n else 0\) − \(if p = t\.source then n(?: \+ (\d+))? else 0\) \} \}\) "
-        r"post result = ledger\.Ok ⇒ after\.j = before\.j with \{ history ≔ before\.j\.history "
-        r"\+\+ \[ledger\.Accepted\(t\)\] \}", compact(spec))
+        r"before\.s\.balance\[t\.source\] ≥ n ∧ after\.s = before\.s with \{ "
+        r"balance\[p ∈ \{t\.source, t\.target\}\] ≔ before\.s\.balance\[p\] "
+        r"\+ \(if p = t\.target then n else 0\) − \(if p = t\.source then n(?: \+ (\d+))? else 0\), "
+        r"history ≔ before\.s\.history \+\+ \[ledger\.Accepted\(t\)\] \} \}\)", compact(spec))
     if not goal:
         raise Rejected("missing transfer guarantee")
     # 最初の出金成功から開始時の資金を、両操作の成功から二口座の存在と未閉鎖を得る。
@@ -164,18 +166,20 @@ def check_success(ledger, spec, body):
                         -int(goal[1] or 0) if "source" in keys else 0)
             if (coefficient, constant) != expected:
                 raise Rejected("wrong account update")
-    if ("tx effect Journal { history: Seq[Event] }" not in compact(ledger)
-            or "post result = Ok ⇒ after = before with { history ≔ before.history ++ [Accepted(t)] }"
-            not in operation(ledger, "Journal!" + writer)):
+    expected_update = "post result = Ok ⇒ after = before with { history ≔ before.history ++ [Accepted(t)]"
+    if writer == "recordWithFee":
+        expected_update += f", balance[t.source] ≔ before.balance[t.source] − {fee}"
+    if ("history: Seq[Event]" not in compact(ledger)
+            or expected_update + " }" not in operation(ledger, "Ledger!" + writer)):
         raise Rejected("missing accepted entry")
 
 
 def main():
-    ledger = (ROOT / "ledger.effect.wh").read_text(encoding="utf-8")
+    ledger = (ROOT / "ledger.tx.wh").read_text(encoding="utf-8")
     spec = (ROOT / "payment.spec.wh").read_text(encoding="utf-8")
     body = (ROOT / "payment.wh").read_text(encoding="utf-8")
-    debit = derive(ledger, "Accounts!debit")
-    credit = derive(ledger, "Accounts!credit")
+    debit = derive(ledger, "Ledger!debit")
+    credit = derive(ledger, "Ledger!credit")
     initial = Accounts({"A": 100, "B": 10, "C": 7}, frozenset({"C"}))
     cases = debit.boundaries(initial, "A")
     assert cases == [0, 99, 100, 101]
@@ -204,6 +208,9 @@ def main():
     for change in ("before.history", "before.history ++ [Accepted(t), Accepted(t)]"):
         altered = ledger.replace("before.history ++ [Accepted(t)]", change)
         reject("missing accepted entry", check_success, altered, spec, body)
+    # 履歴の追加だけが一致しても、別の項目も変える契約から残高の保存は導けない。
+    altered = ledger.replace("[Accepted(t)] }", "[Accepted(t)], balance ≔ other }")
+    reject("missing accepted entry", check_success, altered, spec, body)
     reject("missing transfer guarantee", check_success, ledger,
            spec.replace("ledger.Accepted(t)", "ledger.Accepted(other)"), body)
     print("success: wrong destination, missing, duplicate and unrelated journal entries rejected")
@@ -219,12 +226,12 @@ def main():
 
     # モックは宣言の違いに従う。生成したモック自身を期待値の根拠にしない。
     strict = ledger.replace("n > before.balance[p]", "n ≥ before.balance[p]")
-    assert derive(strict, "Accounts!debit").run(initial, "A", 100) == ("Insufficient", None)
+    assert derive(strict, "Ledger!debit").run(initial, "A", 100) == ("Insufficient", None)
     weak = ledger.replace("after = before with { balance[p] ≔ before.balance[p] − n }",
                           "after.balance[p] = before.balance[p] − n")
-    reject("unsupported or incomplete contract", derive, weak, "Accounts!debit")
+    reject("unsupported or incomplete contract", derive, weak, "Ledger!debit")
     reject("unsupported or incomplete contract", check_total, weak, spec, body)
-    reject("multiple results", derive, ledger, "Journal!accept")
+    reject("multiple results", derive, ledger, "Ledger!accept")
     print("changed threshold reflected; incomplete state and ambiguous result not generated")
 
 

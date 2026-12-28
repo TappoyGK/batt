@@ -28,28 +28,28 @@ C の残高は全行で 19 円。確認待ちの間、`tx` はまだ呼び出し
 
 ## 二つの取引と末尾式
 
-このアプリは第18章の [ledger.effect.wh](examples/transfer/ledger.effect.wh)、[fees.spec.wh](examples/transfer/fees.spec.wh)、[fees.wh](examples/transfer/fees.wh) と、ここで用意した [bank.platform.wh](examples/database/bank.platform.wh)、[main.entry.wh](examples/database/main.entry.wh) の 5 ファイルで構成する。第18章の手数料なしの入口とプラットフォームは含めない。どのファイルを組み合わせるかは[この例の読み取り処理](examples/database/program.py)で明示する。
+このアプリは第18章の [ledger.tx.wh](examples/transfer/ledger.tx.wh)、[fees.spec.wh](examples/transfer/fees.spec.wh)、[fees.wh](examples/transfer/fees.wh) と、ここで用意した [bank.platform.wh](examples/database/bank.platform.wh)、[main.entry.wh](examples/database/main.entry.wh) の 5 ファイルで構成する。第18章の手数料なしの入口とプラットフォームは含めない。どのファイルを組み合わせるかは[この例の読み取り処理](examples/database/program.py)で明示する。
 
 ```wheel
 on bank
 use fees
 
-impl fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{tx(a!debit, a!credit, j!recordWithFee), tx(j!reject)}
+impl fn submit(db: ledger.Ledger; t: ledger.Request): ledger.Reply
+    !{tx(db!debit, db!credit, db!recordWithFee), tx(db!reject)}
 {
-    let reply: ledger.Reply ≔ tx { fees.transfer!(a, j; t) }
+    let reply: ledger.Reply ≔ tx db as s { fees.transfer!(s; t) }
     match reply {
         ledger.Ok ↦ ledger.Ok
         ledger.Err(e) ↦
-            let _: ledger.Entry ≔ tx { j!reject(t, e) }
+            let _: ledger.Entry ≔ tx db as s { s!reject(t, e) }
             ledger.Err(e)
     }
 }
 ```
 
-1. `fees.transfer!` は元金を出金し、振込先に入金し、末尾で `j!recordWithFee(a; t)` を呼ぶ。入金失敗なら記録まで進まない。記録が `fail ledger.Err(e)` で終われば末尾の呼び出しがその出口を伝える。同じ `tx` の出金、入金、手数料、成立履歴はすべて取り消される。
+1. `fees.transfer!` は元金を出金し、振込先に入金し、末尾で `s!recordWithFee(t)` を呼ぶ。入金失敗なら記録まで進まない。記録が `fail ledger.Err(e)` で終われば末尾の呼び出しがその出口を伝える。同じ `tx` の出金、入金、手数料、成立履歴はすべて取り消される。
 2. 最初の `tx` の末尾も呼び出しである。外側の `let reply` が値を受け取れるのは、全体の確定または取り消しを確認できた後だけ。これで失敗時にも受付自身が続行できる。
-3. `Err(e)` の枝では `j!reject(t, e)` を別の `tx` で一度実行する。確定を確認できたら、枝の末尾で値 `ledger.Err(e)` を構築し、受付は正常に戻る。`submit` の `failed ⇔ false` と両立する。
+3. `Err(e)` の枝では `s!reject(t, e)` を別の `tx` で一度実行する。確定を確認できたら、枝の末尾で値 `ledger.Err(e)` を構築し、受付は正常に戻る。`submit` の `failed ⇔ false` と両立する。
 
 最初の `tx` をそのまま `submit` の末尾に置くと、失敗も入口の外へ伝わり、拒否を記録する機会も失う。逆に、拒否記録を削って単に `ledger.Err(e)` と書いた場合、戻り型も作用の上限も `failed ⇔ false` も満たす。そこで[プラットフォームの通知条件](18-transactions.md#受付で結果を通知する条件)も検査し、拒否を記録できていない場合は応答を保存しない。
 
@@ -69,9 +69,9 @@ impl fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger
 
 | 作業 | 読む範囲 | 確認したこと |
 | --- | --- | --- |
-| 入口を接続する | `bank.platform.wh`、`main.entry.wh`、`fees.spec.wh`、`ledger.effect.wh` の型と `reject` の契約 | 振込が使う作用と拒否理由は `fees.wh` を開かずに分かる。手数料なしの入口の許可は使えない。入出金と記録を別の `tx(…)` に分けた上限でも不足する |
+| 入口を接続する | `bank.platform.wh`、`main.entry.wh`、`fees.spec.wh`、`ledger.tx.wh` の型と `reject` の契約 | 振込が使う作用と拒否理由は `fees.wh` を開かずに分かる。手数料なしの入口の許可は使えない。入出金と記録を別の `tx(…)` に分けた上限でも不足する |
 | 実装だけ変更 | `fees.wh` の入金先を振込元に変え、`fees.spec.wh` の各残高と照合 | 総額は手数料分だけ減るが、振込先が受け取る金額の保証に違反する |
-| 仕様も変更 | `ledger.effect.wh` の徴収額と判定境界、`fees.spec.wh` の各残高、総和、拒否条件 | 2 円にそろえると同じ受付と振込本体を使える。A に 4 円あり B へ 3 円送るとき、1 円の版で成立する振込が 2 円の版では手数料不足になる |
+| 仕様も変更 | `ledger.tx.wh` の徴収額と判定境界、`fees.spec.wh` の各残高、総和、拒否条件 | 2 円にそろえると同じ受付と振込本体を使える。A に 4 円あり B へ 3 円送るとき、1 円の版で成立する振込が 2 円の版では手数料不足になる |
 | 拒否の記録を省く | `main.entry.wh` と入口宣言に併記した通知条件 | 型と作用の上限では記録の実行を強制できない。模擬した受付で未記録の応答を拒否する |
 
 変更例はテスト中のメモリ上だけで作る。保存した手数料は 1 円。今回の `fees.spec.wh` は 30 行、`fees.wh` は 10 行。実装が公開仕様の 100 倍に増えた場合の読解時間は測っていない。

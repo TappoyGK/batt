@@ -9,7 +9,7 @@ from check_notation import BLOCK
 from check_review import document
 from check_shared_effects import KINDS, OPS
 from check_transactions import (
-    BANK_GROUPS, FAILED_IFF_ERR, NORMAL, ROOT, State, Store, check_context, fail, normal, signature_of, transfer,
+    FAILED_IFF_ERR, NORMAL, ROOT, State, Store, check_context, fail, normal, signature_of, transfer,
 )
 
 
@@ -95,24 +95,23 @@ def files():
 def bank():
     attempt = example("attempt")
     payment = (ROOT / "payment.spec.wh").read_text()
-    caller, names, _ = parse("fn run(journal: ledger.Journal, accounts: ledger.Accounts;): Replies "
-                             "!{tx(accounts!debit, accounts!credit, journal!accept)}", OPS, set())
-    args = ("accounts", "journal")
+    caller, names, _ = parse("fn run(db: ledger.Ledger;): Replies "
+                             "!{tx(db!debit, db!credit, db!accept)}", OPS, set())
+    args = ("db",)
 
     def check(target, actual=args, outer=caller):
         return instantiate(outer, names, actual, target, OPS, "ledger.Request", "ledger.Reply")
 
-    assert "let reply: ledger.Reply ≔ tx { payment.transfer!(a, j; t) }\n    ret reply" in attempt
+    assert "let reply: ledger.Reply ≔ tx db as s { payment.transfer!(s; t) }\n    ret reply" in attempt
     required = check(attempt)
-    assert required == caller.allowed == {Tx(signature_of(payment, OPS)[0].substitute((1, 0)))}
-    reject("effect argument mismatch", check, attempt, args[::-1])
-    reject("may fail", check, payment)
+    assert required == caller.allowed == {Tx(signature_of(payment, OPS)[0].substitute((0,)))}
+    reject("effect argument mismatch", check, attempt, ())
+    reject("may fail", check, attempt.replace("failed ⇔ false","failed ⇔ true"))
     group, = required
     split = frozenset(Tx(frozenset({item})) for item in group.operations)
     reject("effect exceeds limit", check, attempt, args, replace(caller, allowed=split))
-    check_context(required, caller.effects, KINDS, ("bank", "bank"), False, BANK_GROUPS)
-    reject("nested tx", check_context, required, caller.effects, KINDS, ("bank", "bank"), True)
-    reject("no joint commit", check_context, required, caller.effects, KINDS, ("log", "bank"), False, BANK_GROUPS)
+    check_context(required, caller.effects, KINDS, ("bank",), False)
+    reject("nested tx", check_context, required, caller.effects, KINDS, ("bank",), True)
     print("attempt: positional substitution under tx, grouping, context and provider OK")
 
 

@@ -21,7 +21,7 @@ HEADER, BRANCHES, CHOICE = BLOCK.findall(document("spec/07-evaluation"))
 
 def choice_body():
     files = {
-        "store.effect.wh": "tx effect Source\nfn Source!read(): ℕ",
+        "store.tx.wh": "tx Source { fn read(): ℕ }",
         "sample.platform.wh": "use store",
         "m.spec.wh": "on sample",
         "m.wh": "on sample\n" + CHOICE + "\nfn next(n: ℕ): ℕ\n    failed ⇔ false\n{ n + 1 }",
@@ -201,7 +201,7 @@ def bank(program, db, amount, closed, unavailable, entry, *, trace=None):
     calls = [] if trace is None else trace
 
     def ledger(name):
-        return ("value", "ledger.effect.wh", name)
+        return ("value", "ledger.tx.wh", name)
 
     def checkout(name):
         return ("value", "checkout.spec.wh", name)
@@ -210,7 +210,7 @@ def bank(program, db, amount, closed, unavailable, entry, *, trace=None):
     paid = Case(checkout("Paid"))
     ev.constructors.update((ok.ref, ledger("Err"), paid.ref, checkout("Declined")))
     request = {"source": "A", "target": "B", "amount": Case(ledger("Yen"), (amount,))}
-    args = ("accounts", "journal", request)
+    args = ("ledger", request)
 
     def change(op, account, n):
         assert db.active
@@ -237,10 +237,10 @@ def bank(program, db, amount, closed, unavailable, entry, *, trace=None):
         db.work = replace(db.work, history=db.work.history + (("rejected", reason),))
         return normal(Case(ledger("Recorded")))
 
-    ev.register(("!", "accounts", "debit"), partial(change, DEBIT), check=partial(check_outcome, "debit", ok))
-    ev.register(("!", "accounts", "credit"), partial(change, CREDIT), check=partial(check_outcome, "credit", ok))
-    ev.register(("!", "journal", "accept"), accept, check=NORMAL)
-    ev.register(("!", "journal", "reject"), reject, check=NORMAL)
+    ev.register(("!", "ledger", "debit"), partial(change, DEBIT), check=partial(check_outcome, "debit", ok))
+    ev.register(("!", "ledger", "credit"), partial(change, CREDIT), check=partial(check_outcome, "credit", ok))
+    ev.register(("!", "ledger", "accept"), accept, check=NORMAL)
+    ev.register(("!", "ledger", "reject"), reject, check=NORMAL)
     ev.register(("value", "payment.spec.wh", "transfer"),
                 lambda *values: ev.body(bodies["transfer"], values), check=checks["transfer"])
 
@@ -267,7 +267,7 @@ def payments():
             db = Store(initial)
             end, calls = bank(program, db, amount, closed, unavailable, entry)
             settlement = entry == "settle"
-            module = "checkout.spec.wh" if settlement else "ledger.effect.wh"
+            module = "checkout.spec.wh" if settlement else "ledger.tx.wh"
             case = ("Declined" if reason else "Paid") if settlement else ("Err" if reason else "Ok")
             value = Case(("value", module, case), (reason,) if reason else ())
             abort = reason is not None and entry != "submit"

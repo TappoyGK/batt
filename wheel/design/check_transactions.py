@@ -4,19 +4,15 @@ from itertools import product
 import re
 
 from check_effect_contracts import Accounts, ROOT, check_success, derive, operation
-from check_effects import Rejected, Tx, check_context, check_limit, effect_declarations, parse, reject, require_call
-from check_modules import InvalidModule, module_sources, platform_name, read_declarations, read_entry
+from check_effects import Rejected, Tx, check_context, check_limit, effect_declarations, parse, reject
+from check_modules import InvalidModule, module_sources, read_declarations
 
 
-LEDGER = (ROOT / "ledger.effect.wh").read_text(encoding="utf-8")
-DEBIT = derive(LEDGER, "Accounts!debit")
-CREDIT = derive(LEDGER, "Accounts!credit")
+LEDGER = (ROOT / "ledger.tx.wh").read_text(encoding="utf-8")
+DEBIT = derive(LEDGER, "Ledger!debit")
+CREDIT = derive(LEDGER, "Ledger!credit")
 FAILED_IFF_ERR = "failed ⇔ result ≠ ledger.Ok"
 NORMAL = "¬failed"
-
-
-# 提供者が明示した一組。この組の任意の部分集合でも確定と取り消しを保証する。
-BANK_GROUPS = (frozenset({("ledger.Accounts", "bank"), ("ledger.Journal", "bank")}),)
 
 
 def signature_of(source, operations):
@@ -28,85 +24,24 @@ def signature_of(source, operations):
 def declarations():
     ledger = LEDGER
     kinds, operations = effect_declarations(ledger, "ledger")
-    assert kinds == {"ledger.Accounts": "tx", "ledger.Journal": "tx", "ledger.Numbers": "final"}
-    reject("multiple results", derive, ledger, "Journal!accept")
-    assert operation(ledger, "Journal!reject") == (
-        "Journal!reject(t: Request, reason: Reason): Entry post ¬failed "
+    assert kinds == {"ledger.Ledger": "tx", "tx ledger.Ledger": "active"}
+    reject("multiple results", derive, ledger, "Ledger!accept")
+    assert operation(ledger, "Ledger!reject") == (
+        "Ledger!reject(t: Request, reason: Reason): Entry post ¬failed "
         "post after = before with { history ≔ before.history ++ [Rejected(t, reason)] }")
-
-    def signature(source):
-        return signature_of(source, operations)
-
-    header, (body,) = module_sources(ROOT, "payment")
-    check_success(ledger, header, body)
-    platform, main = read_entry(ROOT / "main.entry.wh", "bank")
-    assert platform_name(header) == platform_name(body) == "bank"
-    assert "use ledger" in platform.splitlines() and "use payment" in main.splitlines()
-    transfer, _, _ = signature(header)
-    submit, _, _ = signature(platform)
-    instances = ("bank", "bank")
-    for decl, source, implementation, guarantee in (
-        (transfer, header, body, FAILED_IFF_ERR), (submit, platform, main, NORMAL)
-    ):
-        impl, names, resolve = signature(implementation)
-        assert impl == decl and impl.result == "ledger.Reply"
-        clauses = re.findall(r"^    post (.*)$", source, re.M)
-        assert clauses[0] == guarantee
-        if decl == submit:
-            assert clauses == [NORMAL]
-        assert "post " not in implementation
-        code = implementation.split("\n{\n", 1)[1]
-        if decl == transfer:
-            assert "tx {" not in code
-            required = {resolve(op) for op in re.findall(r"(\w+!\w+)\(", code)}
-            assert "ledger.Err(e) ↦ fail ledger.Err(e)" in code
-        else:
-            # この例の各 tx は一つの呼び出しのみを含む。
-            first, second = re.findall(r"tx \{ (.*?) \}", code)
-            assert "!" not in re.sub(r"tx \{ .*? \}", "", code)
-            args, = re.fullmatch(r"payment\.transfer!\(([^;]+); t\)", first).groups()
-            op, = re.fullmatch(r"(\w+!reject)\(t, e\)", second).groups()
-            required = {Tx(require_call(impl, names, transfer, args.split(", "))),
-                        Tx(frozenset({resolve(op)}))}
-            assert " ".join(code.split()) == (
-                f"let reply: ledger.Reply ≔ tx {{ {first} }} match reply {{ "
-                "ledger.Ok ↦ ret ledger.Ok ledger.Err(e) ↦ "
-                f"let _: ledger.Entry ≔ tx {{ {second} }} ret ledger.Err(e) }} }}")
-        check_limit(required, decl.allowed)
-        assert required == decl.allowed
-        inside = decl == transfer
-        check_context(decl.allowed, decl.effects, kinds, instances, inside, BANK_GROUPS)
-        reject("no joint commit", check_context, decl.allowed, decl.effects, kinds, instances, inside)
-
-    reject("tx required", check_context, transfer.allowed, transfer.effects, kinds, instances, False)
-    reject("nested tx", check_context, submit.allowed, submit.effects, kinds, instances, True)
-    reject("cannot participate", check_context, transfer.allowed, transfer.effects,
-           {**kinds, "ledger.Journal": "final"}, instances, True)
-    reject("expected tx effect or final effect", effect_declarations,
-           ledger.replace("tx effect Journal", "effect Journal"), "ledger")
-    reject("effect exceeds limit", check_limit, transfer.allowed, submit.allowed)
-    reject("effect exceeds limit", check_limit, submit.allowed, transfer.allowed)
-    split = {Tx(frozenset({op})) for op in transfer.allowed}
-    check_context(split, transfer.effects, kinds, ("a", "b"), False)
-    reject("effect exceeds limit", check_limit, {Tx(transfer.allowed)}, split)
-    check_limit(split, {Tx(transfer.allowed)})
-    reject("invalid tx group", signature, platform.replace("tx(j!reject)", "tx(tx(j!reject))"))
-
-    # 実引数を入れ替えた呼び出しでも、取引の境界とその内側の操作を保存する。
-    wrapper, names, resolve = signature(
-        "fn run(log: ledger.Journal, src: ledger.Accounts, n: ledger.Numbers; t: ledger.Request): "
-        "ledger.Reply !{tx(src!debit, src!credit, log!accept), tx(log!reject), n!issue}")
-    grouped = require_call(wrapper, names, submit, ("src", "log"))
-    issuance = resolve("n!issue")
-    required = grouped | {issuance}
-    assert required == wrapper.allowed
-    ordered = ("bank", "bank", "seq")
-    check_context(required, wrapper.effects, kinds, ordered, False, BANK_GROUPS)
-    reject("nested tx", check_context, grouped, wrapper.effects, kinds, ordered, True)
-    direct = require_call(wrapper, names, transfer, ("src", "log"))
-    reject("cannot participate", check_context, {Tx(direct | {issuance})}, wrapper.effects,
-           kinds, ordered, False, BANK_GROUPS)
-    print("headers: 2 pairs, tx groups, forwarding, provider and context checks OK")
+    spec, (body,) = module_sources(ROOT, "payment")
+    transfer, _, _ = signature_of(spec, operations)
+    assert transfer == signature_of(body, operations)[0]
+    check_success(ledger, spec, body)
+    assert transfer.effects == ("tx ledger.Ledger",)
+    check_context(transfer.allowed, transfer.effects, kinds, ("bank",), True)
+    reject("tx required", check_context, transfer.allowed, transfer.effects, kinds, ("bank",), False)
+    entry = signature_of((ROOT / "bank.platform.wh").read_text(), operations)[0]
+    check_context(entry.allowed, entry.effects, kinds, ("bank",), False)
+    check_limit({Tx(transfer.allowed)}, entry.allowed)
+    reject("active tx required", check_context, transfer.allowed, entry.effects, kinds, None, True)
+    reject("nested tx", check_context, entry.allowed, entry.effects, kinds, None, True)
+    print("headers: Ledger owner, active parameter, methods and separate boundaries OK")
 
 
 @dataclass(frozen=True)
