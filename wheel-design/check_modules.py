@@ -16,34 +16,38 @@ SUPERSCRIPTS = "⁰¹²³⁴⁵⁶⁷⁸⁹"
 TO_DIGITS = str.maketrans(SUPERSCRIPTS, "0123456789")
 
 
+def resolution_step(expr, name):
+    literal = expr.replace("−", "-")
+    ratio = re.fullmatch(r"\((-?[0-9]+) ÷ (-?[0-9]+)\)", literal)
+    power = re.fullmatch(rf"([0-9]+)⁻([{SUPERSCRIPTS}]+)", literal)
+    if power:
+        radix = int(power[1])
+        exponent = int(power[2].translate(TO_DIGITS))
+        if not radix:
+            raise InvalidModule("zero divisor " + name)
+        if not exponent:
+            raise InvalidModule("unsupported step " + name)
+        base, step = "ℚ", Fraction(1, radix ** exponent)
+    elif ratio:
+        a, b = map(int, ratio.groups())
+        if not b:
+            raise InvalidModule("zero divisor " + name)
+        base, step = "ℚ", Fraction(a, b)
+    elif re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", literal):
+        base = "ℚ" if "." in literal else "ℤ"
+        step = Fraction(literal)
+    else:
+        raise InvalidModule("unsupported step " + name)
+    if step <= 0:
+        raise InvalidModule("nonpositive step " + name)
+    return base, step
+
+
 def resolution_types(source):
     """草案の「刻み × ℤ」を読む。基底型の選択と、値の所属に使う刻みを分ける。"""
     result = {}
     for name, expr in re.findall(r"^type (\w+) ≔ (.+) × ℤ$", source, re.M):
-        literal = expr.replace("−", "-")
-        ratio = re.fullmatch(r"\((-?[0-9]+) ÷ (-?[0-9]+)\)", literal)
-        power = re.fullmatch(rf"([0-9]+)⁻([{SUPERSCRIPTS}]+)", literal)
-        if power:
-            radix = int(power[1])
-            exponent = int(power[2].translate(TO_DIGITS))
-            if not radix:
-                raise InvalidModule("zero divisor " + name)
-            if not exponent:
-                raise InvalidModule("unsupported step " + name)
-            base, step = "ℚ", Fraction(1, radix ** exponent)
-        elif ratio:
-            a, b = map(int, ratio.groups())
-            if not b:
-                raise InvalidModule("zero divisor " + name)
-            base, step = "ℚ", Fraction(a, b)
-        elif re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", literal):
-            base = "ℚ" if "." in literal else "ℤ"
-            step = Fraction(literal)
-        else:
-            raise InvalidModule("unsupported step " + name)
-        if step <= 0:
-            raise InvalidModule("nonpositive step " + name)
-        result[name] = (base, step)
+        result[name] = resolution_step(expr, name)
     return result
 
 

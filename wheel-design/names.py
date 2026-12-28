@@ -4,13 +4,13 @@ from pathlib import Path
 
 from check_declarations import parse_file
 from check_inference import Conflict, Var, unify
-from check_modules import InvalidModule, check_dependency
+from check_modules import InvalidModule, check_dependency, resolution_step
 from check_expressions import ATOMS
 
 
 TEXT = ("apply", "Seq", "Char")
 BUILTINS = {"type": {"ℕ", "ℤ", "ℚ", "Text", "Char", "Bool", "Seq", "Set"},
-            "value": {"len", "indices", "count", "dom", "image", "Code", "empty"}}
+            "value": {"len", "indices", "count", "dom", "Code"}}
 DATA = {"type", "entity", "record", "tx effect", "final effect"}
 ROUTINES = {"fn", "proof", "entry fn", "impl fn", "impl proof", "operation"}
 
@@ -24,6 +24,13 @@ def add(table, key, value, label):
     if key in table:
         raise InvalidModule(f"duplicate {label}: {table[key]} / {value}")
     table[key] = value
+
+
+def operator_owner(typ):
+    """所属を外した左の型を宣言したモジュール。組み込みには定義元がない。"""
+    if isinstance(typ, tuple) and typ[0] == "apply":
+        typ = typ[1]
+    return typ[1] if isinstance(typ, tuple) and typ[0] == "type" else None
 
 
 def owner(file, unit):
@@ -178,7 +185,17 @@ class Package:
                     continue
                 kind = "proof" if d.kind.endswith("proof") else "fn"
                 module = owner(file, unit)
-                key = (module, kind, d.name, inputs(sig, self.data))
+                shape = inputs(sig, self.data)
+                if d.name in ("(+)", "(−)"):
+                    require(not sig.effects and len(sig.values) == 2, f"operator inputs {d.name}")
+                    require(operator_owner(shape[1][0]) == module, f"operator owner {d.name}")
+                    result, limit = sig.returns
+                    require(result[0] != "or" and limit == ("limit", frozenset()),
+                            f"operator result or effect {d.name}")
+                    if d.kind != "impl fn":
+                        require(("failed", "false") in d.contracts or ("post", ("¬", "failed")) in d.contracts,
+                                f"operator failure {d.name}")
+                key = (module, kind, d.name, shape)
                 where = f"{file}:{d.line}"
                 impl = d.kind.startswith("impl ")
                 table = supplied if impl else helpers if d.body else declared
@@ -202,13 +219,14 @@ class Package:
             require(key in declared, f"undeclared impl {key[2]} at {actual}")
         # 本体のエラーで公開宣言との不一致を隠さない。
         self.declared = declared
+        self.helpers = helpers
         for scope, d, bindings in bodies:
             scope.term(d.body, bindings)
         for scope, d in tests:
             scope.test(d)
         return self
 
-    def select(self, module, name, values, effects=()):
+    def select(self, module, name, values, effects=(), *, internal=False):
         """None はそれぞれ独立した未知の型。共通する未知の型には同じ Var を使う。"""
         def term(t, params=None):
             if t is None:
@@ -222,7 +240,8 @@ class Package:
 
         actual = term(inputs(Signature((), effects, values, ()), self.data))
         found = []
-        for (source, kind, candidate, expected), where in self.declared.items():
+        visible = self.declared | self.helpers if internal else self.declared
+        for (source, kind, candidate, expected), where in visible.items():
             if (source, kind, candidate) != (module, "fn", name):
                 continue
             try:
@@ -376,7 +395,7 @@ class Scope:
             is_type = (head[0] == "." and head[1] in self.aliases and head[1] not in env
                        and ("type", self.aliases[head[1]], head[2]) in self.pkg.exports)
         if is_type:
-            typ = self.term(head, env, "type")
+            typ = self.term(head, env, "type", arity=int(head != node))
             return typ if head == node else ("apply", typ, self.domain(node[2], env))
         return self.term(node, env)
 
@@ -388,7 +407,7 @@ class Scope:
         require(part[0] == "∈" and isinstance(part[1], str), "expected a comprehension binder")
         return ("∈", self.term(part[2], env)), declare(env, [part[1]])
 
-    def term(self, node, env, space="value"):
+    def term(self, node, env, space="value", *, arity=0):
         """束縛名を位置に置き換え、別名を宣言元に戻す。項目名はそのまま残す。"""
         if isinstance(node, str):
             if node in env:
@@ -399,8 +418,15 @@ class Scope:
                 return actual
             if node in ATOMS or node == "none" or node[0] == '"' or node[0].isdigit():
                 return node
-            return self.lookup(node, space)
+            resolved = self.lookup(node, space)
+            if space == "type" and node in BUILTINS["type"] and (resolved == node or resolved == TEXT):
+                expected = 1 if node in ("Seq", "Set") else 0
+                require(arity == expected, f"type arity {node}: expected {expected}, got {arity}")
+            return resolved
         tag, *parts = node
+        if tag == "apply":
+            head = self.term(parts[0], env, "type", arity=len(parts) - 1)
+            return ("apply", head, *(self.term(p, env, "type") for p in parts[1:]))
         if tag == ".":
             left, name = parts
             if left in self.aliases and left not in env:
@@ -424,6 +450,14 @@ class Scope:
             effects, values, local = self.params(parts[0], env)
             return ("fn", effects, values, self.result(parts[1], local),
                     tuple((k, self.term(e, local)) for k, e in parts[2]))
+        if tag == "×" and space == "type":
+            # 型の照合には刻みの表記によらず、基底型と正確な数値を残す。
+            def literal(x):
+                return x if isinstance(x, str) else "−" + x[1]
+
+            d = parts[0]
+            step = (f"({literal(d[1])} ÷ {literal(d[2])})" if d[0] == "÷" else literal(d))
+            return ("grid", *resolution_step(step, step))
         if tag == "subset":
             name, base, predicate = parts
             return ("subset", self.term(base, env, "type"), self.term(predicate, declare(env, [name])))
@@ -521,11 +555,8 @@ def inputs(signature, data):
             return shape(definition, (*seen, t))
         if t[0] == "subset":
             return shape(t[1], seen)
-        if t[0] == "×":
-            step = t[1]
-            if step[0] == "−":
-                step = step[1]
-            return "ℤ" if isinstance(step, str) and step.isascii() and step.isdigit() else "ℚ"
+        if t[0] == "grid":
+            return t[1]
         if t[0] == "call" and t[1] == "indices":
             return "ℤ"
         if t[0] == "call" and t[1] == "dom":

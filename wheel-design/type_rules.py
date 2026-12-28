@@ -1,22 +1,13 @@
-"""仕様 05 の適合例用。解決済みの式から型を求め、値を受け渡す位置に条件を置く。"""
+"""仕様 05、06 の適合例用。解決済みの式から型を求め、値を受け渡す位置に条件を置く。"""
 
-from dataclasses import dataclass, field, replace as annotate
+from dataclasses import replace as annotate
 from fractions import Fraction
 
 from check_inference import Var, apply, free, unify, Conflict
-from check_modules import resolution_types
 from check_resolution import fits
 from check_static import decision
-from names import TEXT, Scope, Signature, inputs, require
-
-
-@dataclass(frozen=True)
-class Value:
-    # 別の注釈で受け直しても同じ値。data がないときも値そのものはある。
-    shape: object = field(compare=False)
-    data: object = field(default=None, compare=False)
-    declared: object = field(default=None, compare=False)
-    identity: object = field(default_factory=object, repr=False)
+from names import Scope, Signature, inputs, require
+from operations import Value, named, operation, string
 
 
 def replace(t, env):
@@ -44,6 +35,7 @@ def locals_of(values):
 class Check:
     def __init__(self, scope):
         self.scope = scope
+        self.active = True
         self.pkg = scope.pkg
         self.subst = {}
         self.facts = set()
@@ -79,7 +71,7 @@ class Check:
             return True
         if t[0] == "apply":
             return self.comparable(t[2], seen)
-        if t[0] == "tuple":
+        if t[0] in ("tuple", "→"):
             return all(self.comparable(part, seen) for part in t[1:])
         if t[0] == "type":
             return all(field[0] != "fn" and self.comparable(self.shape(field), (*seen, t))
@@ -101,11 +93,11 @@ class Check:
             return isinstance(definition, tuple) and self.constrained(definition)
         if typ[0] in ("apply", "tuple"):
             return any(self.constrained(x) for x in typ[1:])
-        return typ == "ℕ" or typ[0] in ("subset", "×", "call")
+        return typ == "ℕ" or typ[0] in ("subset", "grid", "call")
 
     def require_member(self, value, typ, place, *, static=False):
         """既知の条件を先に使い、未確認なら反例と実行可能性を区別する。"""
-        if (value, typ) in self.facts or not self.constrained(typ):
+        if not self.active or (value, typ) in self.facts or not self.constrained(typ):
             return
         if typ[0] == "type" and typ in self.pkg.data:
             definition = self.pkg.data[typ]
@@ -116,14 +108,14 @@ class Check:
         if typ == "ℕ":
             if data is not None:
                 ok = data >= 0
-        elif typ[0] == "subset" and typ[2] == (">", ("local", 0), "0"):
+        elif typ[0] == "subset":
             self.require_member(value, typ[1], place, static=static)
+            predicate = self.expr(typ[2], locals_of([value]))
+            self.same(predicate.shape, "Bool", "subset")
+            ok = predicate.data
+        elif typ[0] == "grid":
             if data is not None:
-                ok = data > 0
-        elif typ[0] == "×" and isinstance(typ[1], str):
-            step = resolution_types(f"type D ≔ {typ[1]} × ℤ")["D"][1]
-            if data is not None:
-                ok = fits(data, step)
+                ok = fits(Fraction(data), typ[2])
         elif typ[:2] == ("call", "indices"):
             if data is not None and typ[2].data is not None:
                 ok = 0 <= data < len(typ[2].data)
@@ -156,8 +148,10 @@ class Check:
         return self.shape(first)
 
     def call(self, ref, args):
+        if isinstance(ref, str):
+            return named(self, ref, args), False
         _, module, name = ref
-        if self.pkg.kinds[ref] == "case":
+        if self.pkg.kinds.get(ref) == "case":
             (file, decl), = self.pkg.exports[ref]
             payload, = [parts for _, case, *parts in decl.signature[1][1:] if case == name]
             require(len(payload) == len(args), f"arity {name}")
@@ -167,7 +161,8 @@ class Check:
 
         # ここには呼び出しの期待結果型がまだ届いていない。
         known = tuple(apply(arg.shape, self.subst) for arg in args)
-        where = self.pkg.select(module, name, known)
+        internal = self.scope.internal and module == self.scope.module
+        where = self.pkg.select(module, name, known, internal=internal)
         self.calls.append(where)
         sig = self.pkg.signatures[where]
         variables = {("generic", i): self.variable(where) for i in range(len(sig.requirements))}
@@ -191,8 +186,8 @@ class Check:
 
     def expr(self, tree, env, *, optional=False):
         if isinstance(tree, str):
-            if tree.startswith('"') and "\\" not in tree:
-                return Value(TEXT, tree[1:-1])
+            if tree.startswith('"'):
+                return string(tree)
             if tree[0].isdigit():
                 return Value("ℚ", Fraction(tree)) if "." in tree else Value("ℤ", int(tree))
             if tree in ("true", "false"):
@@ -214,37 +209,16 @@ class Check:
             value, may_omit = self.call(parts[0], [self.expr(p, env) for p in parts[1:]])
             require(optional or not may_omit, f"value required at {parts[0][-1]}")
             return value
-        values = tuple(self.expr(p, env) for p in parts)
         if op == "tuple":
+            values = tuple(self.expr(p, env) for p in parts)
             return Value(("tuple", *(v.shape for v in values)), values)
-        if op == "seq":
+        if op == "seq" and (not parts or parts[0] not in ("build", "filter")):
+            values = tuple(self.expr(p, env) for p in parts)
             item = self.variable("[]")
             for v in values:
                 self.same(item, v.shape, "sequence")
             return Value(("apply", "Seq", item), values)
-        if op == "=":
-            self.same(values[0].shape, values[1].shape, "=")
-            self.equality.append((values[0].shape, "="))
-            return Value("Bool")
-        if op == "−" and len(values) == 1:
-            self.same(values[0].shape, "ℤ", op)
-            x = values[0].data
-            return Value("ℤ", -x if x is not None else None)
-        if op == "index":
-            base, i = values
-            shape = apply(base.shape, self.subst)
-            require(isinstance(shape, tuple) and shape[:2] == ("apply", "Seq"),
-                    "expected sequence")
-            self.same(i.shape, "ℤ", "index")
-            self.require_member(i, ("call", "indices", base), "index")
-            if base.data is not None and i.data is not None:
-                return Value("Char", base.data[i.data]) if isinstance(base.data, str) else base.data[i.data]
-            item = Value(shape[2])
-            for x, typ in list(self.facts):
-                if x == base and typ[:2] == ("apply", "Seq"):
-                    self.facts.add((item, typ[2]))
-            return item
-        raise NotImplementedError(tree)
+        return operation(self, op, parts, env)
 
     def block(self, body, env=None, result=None):
         env = dict(env or {})
