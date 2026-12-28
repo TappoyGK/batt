@@ -1,0 +1,177 @@
+# wheel 言語仕様 03　ファイルと宣言
+
+[設計と実装の計画](../roadmap.md)　[01　ソースと字句](01-lexical.md)　[02　式と末尾式](02-expressions.md)　[ファイルの照合](../check_declarations.py)
+
+第3段階の仕様案。拡張子と一つのファイルのトークン列から、依存先、宣言、シグネチャ、契約、本体を区別する。[名前の解決と実装の照合](04-names.md)や契約の成立は別に検査する。
+
+[第14章の決定](../14-modules.md)に従い、作者が公開ヘッダーを書き、実装にもシグネチャを書く。公開仕様の読解に実装ファイルを必要としない。今回の案で定めるのは、契約がどの関数に属するかを読み分ける括弧と改行、各ファイルに置ける宣言の範囲である。
+
+## 1　契約が属する場所
+
+`table.spec.wh` の公開宣言
+
+```wheel
+fn tabulate[A, B](
+    s: Set[A],
+    f: fn(x: s): B
+        failed ⇔ false
+): (s → B)
+    failed ⇔ false
+    post ∀x ∈ s. result[x] = f(x)
+```
+
+`table.wh` の実装
+
+```wheel
+impl fn tabulate[A, B](
+    s: Set[A],
+    f: fn(x: s): B
+        failed ⇔ false
+): (s → B) {
+    { x ↦ f(x) | x ∈ s }
+}
+```
+
+| 読む位置 | 対象 | 実装側の規則 |
+| --- | --- | --- |
+| 引数リストの内側の `failed ⇔ false` | 受け取る f が負う条件 | f の型に含め、再掲する。消すとシグネチャが変わる |
+| 引数リストを閉じ、戻り型を書いた後の `failed ⇔ false` | `tabulate` 自身の保証 | ヘッダーだけに置く。同じ内容でも `impl fn` に置けば拒否 |
+| `post ∀x …` | 返す写像の各要素についての保証 | ヘッダーだけに置く。提供側で本体が満たすかを検査する |
+
+引数の閉じ括弧までで f の契約が終わる。インデントを変えても所属先は変わらない。公開契約だけを直す場合はヘッダーを変更する。引数の関数型を変える場合は実装側も変更し、片側の直し忘れを照合で検出する。
+
+**関数を直接返す場合は、返す関数型を括弧で囲む。** 例えば次の宣言で、内側の `failed` は返された関数、`defined` と `post` は `make` に属する。`make` が関数を返した場合、その関数を 1 に適用すると 2 を得る。
+
+```wheel
+fn make(ready: Bool): (fn(x: ℕ): ℕ failed ⇔ false) or none
+    defined ⇔ ready
+    post result(1)↓
+    post result(1) = 2
+```
+
+`fn make(): fn(x: ℕ): ℕ` の形は許さない。括弧一組が増えるが、関数を返す処理と、返された関数を呼ぶ処理のどちらに `or none`、作用、契約を付けたかをその場で判別できる。
+
+## 2　拡張子と先頭の宣言
+
+複合拡張子を先に判定する。各行の「以降」にある宣言は同じファイル内に順に並べられる。表にない組み合わせは拒否する。
+
+| 拡張子 | `on` | `use` の直後に一度だけ置ける指定 | 以降に置ける宣言 |
+| --- | --- | --- | --- |
+| `.spec.wh` | 任意 | なし | データ宣言、公開 `fn`、公開 `proof`。本体なし |
+| `.wh` | 任意 | なし | 非公開のデータ宣言、非公開 `fn`・`proof`、公開宣言に対応する `impl fn`・`impl proof`。関数と証明は本体必須 |
+| `.entry.wh` | 必須 | `impl[…]` | 入口の `impl fn`。本体必須 |
+| `.platform.wh` | 不可 | `entry[…]` | `entry fn`。本体なし |
+| `.effect.wh` | 不可 | なし | データ宣言、`tx effect`、`final effect`、操作の `fn`。本体なし |
+
+```ebnf
+file       = [ "on" name NL ] { import NL } [ shared NL ] { declaration NL } EOF .
+import     = "use" name [ "as" name ] .
+shared     = "entry" generics | "impl" "[" actual { "," actual } "]" .
+actual     = annotation | concreteLimit .
+```
+
+- `on` は置くなら先頭の一つだけ。`use` はその後にまとめる。別名と `on` はファイル単位で有効で、ヘッダーや隣の実装から引き継がない。`use combat.damage` のような分割先の指定はできない。
+- 通常の `use combat` が参照するのは `combat.spec.wh`。`combat.wh` が単一ファイルでも同名ディレクトリでも変わらない。分割時は[直下の通常の `.wh`](../14-modules.md#モジュールの実装を分割する)をそれぞれ独立に読む。`.platform.wh` の `use` は[外界の操作を宣言する `.effect.wh`](../16-effects.md)も選べる。
+- `.entry.wh` の `impl fn` の照合先は `on` で選んだプラットフォームの `entry fn`。`main.entry.wh` から `main.spec.wh` を要求したり、`main.wh` を入口と推定したりしない。今回の案では入口ファイルを入口の実装に限る。入口の一覧をそのまま追える一方、補助関数を切り出すときには通常のモジュールが必要になる。
+- 複数の入口に共通する型と作用は[プラットフォームの `entry[…]`](../examples/game/arcade.platform.wh)で束縛し、[アプリの `impl[…]`](../examples/game/main.entry.wh)で具体化する。各入口の関数には個別の型パラメータを書けない。ファイル内の指定の順序と重複は構文で、入口を分割したアプリ全体での指定の過不足と対応は[入口の照合](../16-effects.md#複数の入口で同じ型を使う)で検査する。
+
+## 3　宣言と本体の境界
+
+以下で `name` は識別子。`path`、`expr`、`body`、`binding`、`pattern` は[式の文法](02-expressions.md)による。`NL` には同じ改行の規則を適用する。ファイル末尾に改行がなくても、最終行に字句があれば `NL` はある。
+
+```ebnf
+generics   = "[" generic { "," generic } "]" .
+generic    = name [ ":" "Eq" ] .
+function   = "fn" (name | "(" ("+" | "−") ")") [ generics ] parameters returns .
+proof      = "proof" name [ generics ] "(" [ named { "," named } ] ")" .
+entry      = "entry" "fn" name parameters returns .
+entryImpl  = "impl" "fn" name parameters returns .
+operation  = "fn" name "!" name parameters returns .
+parameters = "(" [ names [ ";" [ names ] ] ] ")" .
+names      = named { "," named } .
+named      = name ":" annotation .
+returns    = ":" resultType [ "or" "none" ] [ [ NL ] limit ] .
+fnBody     = "≔" body | "{" body "}" .
+```
+
+`(+)` と `(−)` はそれぞれ三つのトークンからなる。`fn (+)(a: T, b: T): T` と書く。演算子は[モジュールの関数](../11-operators.md)に限り、入口、操作、証明には使えない。操作名の `!` の左はエフェクト型、右は操作名である。`;` があれば左はエフェクト実体、右は値の仮引数。なければすべて値の仮引数である。
+
+| 宣言 | 先頭 | 外側の契約 | 終わり |
+| --- | --- | --- | --- |
+| 公開関数、入口、操作 | `function`、`entry`、`operation` | 任意 | 最終節またはシグネチャの末尾 |
+| 公開証明 | `proof` | `pre` と `post` だけ。`post` 必須 | 最終節の末尾 |
+| 公開関数の実装、入口の実装 | `impl` と `function`、または `entryImpl` | 不可 | `fnBody` |
+| 公開証明の実装 | `impl` と `proof` | 不可 | `steps` |
+| 非公開関数 | `function` | 任意 | `fnBody` |
+| 非公開証明 | `proof` | 公開証明と同じ | `steps` |
+
+1. 外側の契約節は一節ずつ改行して始める。`!{…}` や `!E` はシグネチャの一部で、戻り型の行にも次の行にも置ける。
+2. 外側の契約がなければ本体はシグネチャと同じ行か次の行で始める。契約があれば最後の節の次の行で始める。`post result = Point { x ≔ 0 }` の波括弧はレコードを作る式に属し、本体の開始にならない。
+3. `≔` の後は `body` の最後の式が終わるところまで、波括弧なら対応する `}` までが本体。どちらも出口の規則は同じ。`impl fn` に外側の契約を置けないことは、照合先のヘッダーを開く前に分かる。
+
+## 4　型注釈、作用、契約節
+
+```ebnf
+annotation   = resultType | functionType .
+resultType   = atomType [ ("→" | "⇀") atomType ] .
+atomType     = "ℕ" | "ℤ" | "ℚ" | subset | grid
+             | path [ "[" annotation { "," annotation } "]" | "(" expr { "," expr } ")" ]
+             | "(" annotation { "," annotation } ")" .
+functionType = "fn" "(" [ inputs [ ";" [ inputs ] ] ] ")" returns
+               [ [ NL ] clause { NL clause } ] .
+inputs       = input { "," input } .
+input        = [ name ":" ] annotation .
+subset       = "{" name "∈" annotation "|" expr "}" .
+grid         = (step | [ "−" ] (integer | decimal) | "(" signed "÷" signed ")") "×" "ℤ" .
+signed       = [ "−" ] integer .
+```
+
+- `fn(T): U` のように関数型の仮引数名を省ける。関数の宣言では名前が要る。関数型の最初の契約節は `fn(T): U failed ⇔ false` のように同じ行にも書ける。続く節は一節ずつ改行する。外側の `,`、`;`、閉じ括弧、項目の境界、局所束縛の `≔` で関数型が終わる。
+- `hits → Damage`、`Set[dom(m)]`、`indices(xs)` のように型の位置から値を参照できる。ある名前が型か、所属先の集合か、どの宣言の引数かは名前解決と型検査で決める。`A → B ⇀ C` は拒否する。`A → (B ⇀ C)` のように括る。
+- `step`、`integer`、`decimal` は[数の字句](01-lexical.md)。`2⁻⁷ × ℤ`、`0.0078125 × ℤ`、`(1 ÷ 128) × ℤ` の刻みの値は等しい。分母が 0 でないことや刻みが正であることは[数の規則](../11-operators.md)で検査する。
+
+```ebnf
+limit         = "!" name | concreteLimit .
+concreteLimit = "!" "{" [ permission { "," permission } ] "}" .
+permission    = "fresh" path | access | "tx" "(" access { "," access } ")" .
+access        = name "!" name .
+clause        = ("pre" | "post") expr | ("defined" | "failed") "⇔" expr
+              | "trace" "result" "=" traceExpr .
+```
+
+- `!E` は作用変数。`!{}` と上限の省略は空の上限を表す。`!{a!debit, j!accept}` と `!{tx(a!debit, j!accept)}` は異なる。後者はその組で取引を開始する許可である。組には一つ以上の外部操作を書く。[作用と取引の制限](09-effects.md)に従う。
+- `traceExpr` は `[]`、一件の呼び出し `[f!(x)]`、添字を取る `[f!(xs[i]) | i ∈ indices(xs)]` とそれらの `++` による連結に限る。純粋な呼び出しには `f(x)` の形を使える。`trace` は関数ごとに高々一つ。f がその関数の仮引数か、順序と応答が実装で保証されるかは[第3章](../03-higher-order.md#呼び出しの順序と回数を契約にする)で扱う。
+
+## 5　データと外界の宣言
+
+```ebnf
+data       = "entity" name
+           | "record" name [ generics ] [ NL ] "{" member { (NL | ",") member } "}"
+           | "type" name [ generics ] "≔" (subset | grid | variant { "|" variant }) .
+member     = named | name "≔" expr .
+variant    = name [ "(" annotation { "," annotation } ")" ] .
+effect     = ("tx" | "final") "effect" name
+             [ [ NL ] "{" named { (NL | ",") named } "}" ] .
+```
+
+`type Amount ≔ Yen(ℕ)` は一つのケースを持つ直和型。`type Entry ≔ Recorded` の `Recorded` は中身を持たないケース名である。レコードでは `hp: ℕ` の値は構築時に与え、`over ≔ hp = 0` の値は hp から計算する。エフェクトに置く項目は契約で使う状態の宣言に限る。分類を省いた `effect Store` は拒否する。
+
+## 6　証明の手順
+
+```ebnf
+steps      = "{" instruction { NL instruction } "}" .
+instruction = "let" binding "≔" expr | action .
+action     = "assert" expr | proofCall
+           | "if" expr "then" action "else" action
+           | "match" expr "{" branch { NL branch } "}" .
+branch     = pattern "↦" action .
+proofCall  = path "(" [ expr { "," expr } ] ")" .
+```
+
+`assert` はその位置に至る根拠を使って静的に示す。`proofCall` は別の証明を適用する。どちらも実行時に値を渡さない。手順に末尾式はなく、各経路で証明の結論を検査する。[契約から入力を生成する検査](10-tests.md)のために宣言や手順を追加する必要はない。
+
+## 7　照合範囲
+
+`python3 -B wheel/design/check_declarations.py` は各ファイルの先頭から `EOF` までを読み、[ゲーム](../examples/game/arcade.platform.wh)の入口全体の型と作用、[コンパイラ](../examples/compiler/compiler.spec.wh)の計算で決まる項目、[振込](../examples/transfer/fees.spec.wh)の契約などを構文木で照合する。宣言の開始列、字下げ幅、本文の行数を使って切り出さない。
+
+引数に `wheel/design/examples/game/arcade.platform.wh` などを一つ渡すと、そのファイルだけを読み、宣言の行、種類、名前、シグネチャ、契約、本体の有無を表示する。別名の解決、対応する実装の過不足、型や作用の一致、契約の証明はこの構文検査の対象に含まない。

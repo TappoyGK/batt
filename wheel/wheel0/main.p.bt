@@ -1,0 +1,30 @@
+platform sys
+
+fn usage() -> text {
+    return """
+        usage: wheel0 <command>
+
+        commands:
+          help     print this help
+          version  print wheel0 version
+        """
+}
+
+impl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+    if cli~>arg_count() == 0 {
+        cli~>eprintln(usage())
+        return 2
+    }
+    let name: text = cli~>arg(0)
+    if name.eq("version") || name.eq("--version") || name.eq("-v") {
+        cli~>println("wheel0 0.1.0")
+        return 0
+    }
+    if name.eq("help") || name.eq("--help") || name.eq("-h") {
+        cli~>println(usage())
+        return 0
+    }
+    cli~>eprintln("error: unknown command '#{name}'")
+    cli~>eprintln(usage())
+    return 2
+}
