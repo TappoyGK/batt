@@ -1,15 +1,18 @@
 """公開宣言の読取範囲、作用の上限、別々にコンパイルした C の接続を検査する。"""
 import argparse
 from pathlib import Path
+from shutil import copyfile
 from subprocess import run
 from tempfile import TemporaryDirectory
 
-from generate import APPLICATION, EXAMPLES, FILES, HERE, emit, emit_headers, generate
-from check_effects import reject
-from check_names import reject as reject_module
+HERE = Path(__file__).resolve().parent
 
 
 def check_sources(files):
+    from generate import FILES, generate
+    from check_effects import reject
+    from check_names import reject as reject_module
+
     for n, needed in (("fs.effect.wh", 1), ("viewer.platform.wh", 2), ("main.entry.wh", 3)):
         subset = {k: files[k] for k in (*FILES[:needed], n)}
         assert generate(subset, n) == generate(files, n)
@@ -19,6 +22,10 @@ def check_sources(files):
     wrong = files["source.wh"].replace("f!readFile(path)", "f!readFile(42)")
     reject_module("type mismatch at Fs!readFile argument 1: ℤ", generate,
                   {**files, "source.wh": wrong}, "source.wh")
+    wrong_receiver = second_files(files)
+    entry = "main.entry.wh"
+    wrong_receiver[entry] = wrong_receiver[entry].replace("load!(b;", "load!(a;")
+    reject("effect exceeds limit", generate, wrong_receiver, entry)
 
 
 def compile_objects(dst, sources, flags):
@@ -27,25 +34,36 @@ def compile_objects(dst, sources, flags):
 
 
 def link(dst, objects, flags):
-    run(["clang", *flags, *objects, "wheel.o", "source.o", "main.entry.o", "-o", "app"],
-        cwd=dst, check=True)
+    run(["clang", *flags, *objects, "-o", "app"], cwd=dst, check=True)
 
 
-def build(dst, files, sources, flags):
-    # 作者の C を、アプリの中間ファイルがまだ存在しない状態でコンパイルする。
+def build(dst, files, sources, flags, compiled):
     headers = dst / "include"
-    emit_headers(headers, files)
+    if compiled is None:
+        from generate import APPLICATION, emit, emit_headers
+        emit_headers(headers, files)
+    else:
+        # 実装の検査時は指定された生成物だけを使う。欠けたファイルを試作で補わない。
+        headers.mkdir(parents=True)
+        for name in ("fs.effect.h", "viewer.platform.h"):
+            copyfile(compiled / "include" / name, headers / name)
     assert {p.name for p in headers.iterdir()} == {"fs.effect.h", "viewer.platform.h"}
     compile_objects(dst, sources, flags)
 
-    internal = dst / "internal"
-    emit(internal, files, APPLICATION)
-    compile_objects(dst, [HERE / "wheel.c", internal / "source.c", internal / "main.entry.c"], flags)
-    link(dst, [p.with_suffix(".o").name for p in sources], flags)
+    if compiled is None:
+        internal = dst / "internal"
+        emit(internal, files, APPLICATION)
+        compile_objects(dst, [HERE / "wheel.c", internal / "source.c", internal / "main.entry.c"], flags)
+        objects = ["wheel.o", "source.o", "main.entry.o"]
+    else:
+        objects = sorted(compiled.glob("*.o"))
+        if not objects:
+            raise SystemExit(f"no application objects in {compiled}")
+    link(dst, [*(p.with_suffix(".o").name for p in sources), *objects], flags)
+    return objects
 
 
-def check_disk(dst, files, flags):
-    build(dst, files, [HERE / "disk.c", HERE / "viewer.c"], flags)
+def check_disk(dst, objects, flags):
     def open_file(name, expected):
         r = run([dst / "app", dst, name], capture_output=True)
         assert (r.returncode, r.stdout, r.stderr) == expected, r
@@ -71,41 +89,91 @@ Wheel_fs_ReadResult_Exit Wheel_fs_Fs_readFile(Wheel_Allocator *allocator, Wheel_
 }
 """)
     compile_objects(dst, [mock], flags)
-    link(dst, ["mock.o", "viewer.o"], flags)
+    link(dst, ["mock.o", "viewer.o", *objects], flags)
     open_file("absent", (1, b"", b"not found\n"))
 
 
-def check_write(dst, files, flags):
+def write_files(files):
     changed = {n: s.replace("fs.ReadResult", "fs.WriteResult").replace("readFile", "writeFile")
                .replace("openFile", "saveFile").replace("path: fs.Path", "path: fs.Path, data: Text")
                .replace("path)", "path, data)") for n, s in files.items() if n != "fs.effect.wh"}
     changed["fs.effect.wh"] = files["fs.effect.wh"]
-    build(dst, changed, [HERE / "disk.c", HERE / "writer.c"], flags)
-    run([dst / "app", dst], cwd=dst, check=True)
-    assert (dst / "copy").read_bytes() == b"a\0b"
+    return changed
 
 
-def check_exits(dst, files, flags):
+def exit_files(files):
     changed = {n: s.replace("fs.ReadResult", "Seq[Text] or none")
                .replace("fs.Path", "Seq[Text]").replace("readFile", "readMany") for n, s in files.items()}
     changed["fs.effect.wh"] = "effect Fs\nfn Fs!readMany(paths: Seq[Text]): Seq[Text] or none\n"
-    build(dst, changed, [HERE / "probe.c"], flags)
-    run([dst / "app"], cwd=dst, check=True)
+    return changed
+
+
+def second_files(files):
+    sig = "fn openFile(a: fs.Fs, b: fs.Fs; path: fs.Path): fs.ReadResult !{b!readFile}"
+    return files | {
+        "viewer.platform.wh": f"use fs\n\nentry {sig}\n",
+        "main.entry.wh": f"on viewer\nuse source\n\nimpl {sig} {{\n    source.load!(b; path)\n}}\n",
+    }
+
+
+CASES = {
+    "read": (dict, ["disk.c", "viewer.c"]),
+    "second": (second_files, ["second.c"]),
+    "write": (write_files, ["disk.c", "writer.c"]),
+    "exits": (exit_files, ["probe.c"]),
+}
+
+
+def prepare(directory, cases):
+    # 各フォルダをそのまま wheel1 の入力にできる。ローカルの変更を上書きしない。
+    for name, files in cases.items():
+        dst = directory / name
+        dst.mkdir(parents=True, exist_ok=True)
+        if any(dst.iterdir()):
+            if {p.name for p in dst.iterdir()} != set(files) or any(
+                    (dst / n).read_text() != s for n, s in files.items()):
+                raise SystemExit(f"unexpected contents in {dst}, choose a fresh directory")
+        else:
+            for filename, body in files.items():
+                (dst / filename).write_text(body)
+        print(dst)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare", type=Path, help="各例の Wheel 入力だけを書き出す")
+    mode.add_argument("--compiled", type=Path, help="指定されたヘッダーとオブジェクトを使い、試作で補わない")
+    parser.add_argument("--case", choices=CASES, help="一例だけを扱う")
     parser.add_argument("--sanitize", action="store_true")
     args = parser.parse_args()
     flags = (["-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
              if args.sanitize else ["-O2"])
-    files = {n: (EXAMPLES / "platform" / n).read_text() for n in FILES}
-    check_sources(files)
+    selected = [args.case] if args.case else list(CASES)
+    if args.compiled:
+        # wheel1 の成果物は Python の試作や Wheel のソースを読まずに照合する。
+        cases = dict.fromkeys(selected)
+    else:
+        from generate import EXAMPLES, FILES
+        files = {n: (EXAMPLES / "platform" / n).read_text() for n in FILES}
+        cases = {n: CASES[n][0](files) for n in selected}
+        if args.prepare:
+            prepare(args.prepare, cases)
+            return
+        check_sources(files)
     with TemporaryDirectory() as tmp:
-        check_disk(Path(tmp) / "disk", files, flags)
-        check_write(Path(tmp) / "write", files, flags)
-        check_exits(Path(tmp) / "exits", files, flags)
-    print("OK: public headers, permissions, read, write, replacement, four exits, result lifetime")
+        for name, inputs in cases.items():
+            dst = Path(tmp) / name
+            compiled = args.compiled.resolve() / name if args.compiled else None
+            objects = build(dst, inputs, [HERE / f for f in CASES[name][1]], flags, compiled)
+            if name == "read":
+                check_disk(dst, objects, flags)
+            elif name == "write":
+                run([dst / "app", dst], cwd=dst, check=True)
+                assert (dst / "copy").read_bytes() == b"a\0b"
+            else:
+                run([dst / "app"], cwd=dst, check=True)
+            print(f"OK: {name} ({compiled or 'Python prototype'})")
 
 
 if __name__ == "__main__":

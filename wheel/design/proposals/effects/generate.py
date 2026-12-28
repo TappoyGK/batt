@@ -68,18 +68,18 @@ def prototype(file, decl, sig):
 
 
 def forward(pkg, effects, file, decl, declarations):
-    """値の型まで同じ仮引数列を同じ順で一度だけ末尾転送する例に限る。"""
+    """実体を仮引数から選び、値引数を同じ順で一度だけ末尾転送する例に限る。"""
     effects.body(file, decl)
     scope = Scope(pkg, file)
     sig, env = scope.routine(decl)
     body = scope.term(decl.body, env)
     match body:
-        case ("body", ("tail", ("call!", ("!", ("local", 0), op), *args))) if len(sig.effects) == 1:
-            target = pkg.operations[sig.effects[0], op]
+        case ("body", ("tail", ("call!", ("!", ("local", i), op), *args))) if len(sig.effects) == 1:
+            passed = [i]
+            target = pkg.operations[sig.effects[i], op]
         case ("body", ("tail", ("call!", ("value", module, name), ("effects", *actual), *args))):
-            if actual != [("local", i) for i in range(len(sig.effects))]:
-                raise NotImplementedError(body)
-            target = pkg.select(module, name, sig.values, sig.effects)
+            passed = [effects.position(ref, sig.effects) for ref in actual]
+            target = pkg.select(module, name, sig.values, tuple(sig.effects[i] for i in passed))
         case _:
             raise NotImplementedError(body)
     other = pkg.signatures[target]
@@ -94,11 +94,12 @@ def forward(pkg, effects, file, decl, declarations):
     if (args != [("local", len(sig.effects) + i) for i in range(len(sig.values))]
             or sig.values != other.values or sig.returns[0] != other.returns[0]):
         raise NotImplementedError("not a type-preserving forward")
-    actuals = ["allocator", *(f"e{i}" for i in range(len(sig.effects))), *(f"v{i}" for i in range(len(args)))]
+    actuals = ["allocator", *(f"e{i}" for i in passed), *(f"v{i}" for i in range(len(args)))]
+    unused = [f"    (void)e{i};" for i in range(len(sig.effects)) if i not in passed]
     head = owner(file, pkg.units[file])
     public_decl = declarations[next(k for k, v in pkg.pairs.items() if v == f"{file}:{decl.line}")]
     call = symbol(target.split(":")[0], declarations[target])
-    return [prototype(head, public_decl, sig) + " {", f"    return {call}({', '.join(actuals)});", "}"]
+    return [prototype(head, public_decl, sig) + " {", *unused, f"    return {call}({', '.join(actuals)});", "}"]
 
 
 def generate(files, file):

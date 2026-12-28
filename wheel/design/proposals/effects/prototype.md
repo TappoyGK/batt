@@ -2,6 +2,50 @@
 
 [wheel/design/proposals/effects/README.md](README.md) の分担を検証するための記録。ここで使う Python の生成器は、例の実行に必要な Wheel の一部を処理する。以下の出力ファイル名と翻訳手順は試作での選択であり、wheel1 の出力形式を規定しない。
 
+## wheel1 の成果物を照合する
+
+実装の順序と判定は [wheel/wheel0/implementation.md の手順 7](../../../wheel0/implementation.md#7-通常の-effect-を-c-に接続する) を参照。以下ではリポジトリのルートから、[check.py](check.py) を入力の準備と実行結果の照合に使う。
+
+1. 次のコマンドで `read`、`second`、`write`、`exits` の四つの入力を作る。各ディレクトリに入るのは Wheel の五ファイルだけである。手元で変更した入力があるときは新しい出力先を使う。
+
+   ```sh
+   python3.12 -B wheel/design/proposals/effects/check.py --prepare tmp/wheel-effects/inputs
+   ```
+
+2. まず `inputs/read` を対象に **wheel1 自身**で公開ヘッダーを生成し、アプリをコンパイルする。下の配置は検査への渡し方で、wheel1 の CLI や内部ファイル名は実装者が決める。
+
+   ```text
+   tmp/wheel-effects/compiled/read/
+       include/fs.effect.h
+       include/viewer.platform.h
+       *.o
+   ```
+
+   `*.o` はアプリとランタイムのオブジェクト一式。検査側でプラットフォームと提供者をコンパイルするため、それらのオブジェクトとコマンド用の `main` は含めない。[wheel.h](wheel.h) と [platform.h](platform.h) に宣言した関数をリンクできるようにする。試作のアロケーターを使う場合は [wheel.c](wheel.c) を一度だけコンパイルしてここに加える。
+
+3. 一例を実行する。提供者とプラットフォームは指定した二枚のヘッダーを使ってコンパイルし、指定先直下の全 `.o` とリンクする。失敗したらその場で止まり、試作のヘッダーやアプリで穴埋めしない。
+
+   ```sh
+   python3.12 -B wheel/design/proposals/effects/check.py --compiled tmp/wheel-effects/compiled --case read
+   ```
+
+4. 残る三例も同じ配置で用意し、`--case read` を外して照合する。最適化を切った版は別ディレクトリで同じ検査を行う。ファイルの出所は検査から判別できないため、wheel1 のビルドと照合に使ったコマンドを対にして記録する。
+
+### 同じ型の実体の取り違えを検出する
+
+`second` の入口は次のとおり。読み取り先を選ぶのはここである。
+
+```wheel
+on viewer
+use source
+
+impl fn openFile(a: fs.Fs, b: fs.Fs; path: fs.Path): fs.ReadResult !{b!readFile} {
+    source.load!(b; path)
+}
+```
+
+[second.c](second.c) は別々の呼び出し回数を持つ二つの実体を渡す。入口の b は 1 番で、転送先の `load` では 0 番になる。常に先頭の実体を渡す実装も、同じ操作を二度呼ぶ実装も失敗する。静的検査と実行結果の両方を確認する。
+
 ## 作者に渡すファイルと試作内部のファイル
 
 | 用途 | 入力 | 試作での出力 |
@@ -61,7 +105,7 @@ fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!readFile}
 
 [wheel1 の現行ランタイム](../../../wheel1/runtime.c) は内部で文字を `wh_char` として扱う。C 境界の UTF-8 はファイル入出力で利用しやすい一方、添え字で文字を扱う計算には復号や別表現への変換が必要になる。この例では本文をそのまま返すため復号した列を作っていない。変換を含む時間・メモリの比較は未実施である。
 
-## 試作の検査方法
+## Python の試作だけを検査する
 
 リポジトリのルートから実行する。最初の二つは一時ディレクトリで上の手順を検査する。
 
@@ -91,4 +135,4 @@ python3.12 -B wheel/design/proposals/effects/generate.py --out tmp/effect-exampl
 - [probe.c](probe.c) は別の宣言 `fn Fs!readMany(paths: Seq[Text]): Seq[Text] or none` を使う。二つの実体の呼び出し回数が独立していること、入力の寿命を越えて結果を保持できること、別のアロケーターで確保と破棄を 1,000 回行った後も最初の結果を読めること、四つの出口を検査する。
 - [作用の検査](../../check_permissions.py) と [契約からの探索](../../check_verification.py) では実体の格納、契約内の作用、操作結果についての保証のない仮定を検出する。作用上限の検査だけでは `f!readFile(42)` を検出できない。生成器は [型の検査](../../type_rules.py) も使い、第 1 引数の `ℤ` と `fs.Path` の不一致として拒否する。
 
-この生成器は具体的な `Text`、`Seq[Text]`、上記形式の選択型、引数を同じ順序で末尾転送する関数に限定している。一般の型検査や契約の C 出力、任意の列や再帰型、数値の外部表現、非末尾呼び出しの寿命解析は扱わない。初版でこの範囲を越える接続が必要になった場合は、対応する外部表現とその実行例を追加してから受理する。
+この生成器は具体的な `Text`、`Seq[Text]`、上記形式の選択型、実体を仮引数から選んで値引数を同じ順序で末尾転送する関数に限定している。一般の型検査や契約の C 出力、任意の列や再帰型、数値の外部表現、非末尾呼び出しの寿命解析は扱わない。初版でこの範囲を越える接続が必要になった場合は、対応する外部表現とその実行例を追加してから受理する。
