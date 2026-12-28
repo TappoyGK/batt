@@ -12,7 +12,6 @@ from threading import Barrier
 from check_confirmation import Stopped
 from check_effect_contracts import Accounts, ROOT
 from check_effects import Rejected
-from check_modules import check_imports
 from check_transactions import fail, normal
 from examples.database.bank import Bank, Request, Status
 from examples.database.program import APP, BODY, ENTRY, HEADER, LEDGER, PLATFORM, fee_in_contract, load
@@ -34,7 +33,6 @@ def expect_error(exception, message, fn, *args, **kwargs):
 
 
 def interfaces():
-    check_imports(ROOT, (APP / "tests" / "fees.test.wh").read_text())
     app = load()
     assert app.record_rejection and app.fee == 1
     free = (ROOT / "bank.platform.wh").read_text()
@@ -118,7 +116,7 @@ def payments(program, fee):
 
 
 def boundaries():
-    # 外部テストの未登録口座、拒否理由が競合する境界、同一口座と大きな金額を区別する。
+    # 未登録口座、拒否理由が競合する境界、同一口座と大きな金額を区別する。
     big = 2**80
     for before, request, value, balances in (
         (Accounts({}), T, "Closed", {}),

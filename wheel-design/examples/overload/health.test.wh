@@ -1,3 +1,0 @@
-test "HP の値を取り出せる" {
-    assert points(Hp(7)) = 7
-}

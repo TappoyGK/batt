@@ -10,13 +10,11 @@ from names import Package, Scope
 EXAMPLES = ROOT / "examples"
 
 
-def source_files(directory, *, headers_only=False, tests=False):
-    # パッケージ直下、実装ディレクトリ直下、tests/ 以下だけを対象にする。
+def source_files(directory, *, headers_only=False):
+    # パッケージ直下と、モジュールの実装ディレクトリ直下を調べる。
     sources = {}
     for path in directory.glob("*.wh"):
         if headers_only and not path.name.endswith((".spec.wh", ".effect.wh", ".platform.wh")):
-            continue
-        if not tests and path.name.endswith(".test.wh"):
             continue
         if path.is_file():
             sources[path.name] = path
@@ -24,10 +22,6 @@ def source_files(directory, *, headers_only=False, tests=False):
             for child in path.glob("*.wh"):
                 if child.is_file() and not child.name.endswith(SPECIAL):
                     sources[f"{path.name}/{child.name}"] = child
-    if tests and not headers_only:
-        for child in (directory / "tests").rglob("*.test.wh"):
-            if child.is_file():
-                sources[child.relative_to(directory).as_posix()] = child
     if directory == EXAMPLES / "database":
         # database の例が指定している三つの依存ファイル。bank は DB 用のものを使う。
         for name in ("fees.spec.wh", "fees.wh", "ledger.effect.wh"):
@@ -88,7 +82,6 @@ def check_visibility():
 def check_overloads():
     files = source_files(EXAMPLES / "overload")
     name = "health.spec.wh"
-    assert not any(f.endswith(".test.wh") for f in files)
     view = public(files, name)
     assert set(view.units) == {name}
     full = provide(files)
@@ -98,8 +91,8 @@ def check_overloads():
     reject("no match apply", view.select, name, "apply", (("type", name, "Health"), "ℕ"))
     reject("ambiguous apply", view.select, name, "apply", (("type", name, "Health"), None))
     reject("no match points", view.select, name, "points", (("type", name, "Health"),))
-    bad = 'use health as c\ntest "private" { assert c.points(c.Hp(1)) = 1 }'
-    reject("unknown value points", provide, {**files, "tests/private.test.wh": bad})
+    bad = "use health as c\nfn private(): ℕ ≔ c.points(c.Hp(1))"
+    reject("unknown value points", provide, {**files, "client.spec.wh": "", "client.wh": bad})
     parts = {"health.wh/a.wh": files["health.wh/damage.wh"], "health.wh/b.wh": files["health.wh/recovery.wh"]}
     moved = {p: v for p, v in files.items() if p not in ("health.wh/damage.wh", "health.wh/recovery.wh")}
     assert provide({**moved, **parts}).declared == full.declared
@@ -205,7 +198,7 @@ def check_examples():
     for directory in sorted(EXAMPLES.iterdir()):
         if not directory.is_dir():
             continue
-        sources = source_files(directory, tests=True)
+        sources = source_files(directory)
         if sources:
             package = provide(sources)
             total += len(package.pairs)
@@ -218,12 +211,10 @@ def check_examples():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path, nargs="?", help="例のパッケージディレクトリ")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--header", help="この公開仕様とその依存先の宣言だけを読む")
-    mode.add_argument("--tests", action="store_true", help="提供側の照合にテストを含める")
+    parser.add_argument("--header", help="この公開仕様とその依存先の宣言だけを読む")
     args = parser.parse_args()
     if args.package is None:
-        if args.header or args.tests:
+        if args.header:
             parser.error("specify a package directory")
         check_visibility()
         check_overloads()
@@ -234,7 +225,7 @@ if __name__ == "__main__":
     else:
         if not args.package.is_dir():
             parser.error("expected a package directory")
-        sources = source_files(args.package.resolve(), headers_only=bool(args.header), tests=args.tests)
+        sources = source_files(args.package.resolve(), headers_only=bool(args.header))
         if not sources:
             parser.error("no wheel sources")
         if args.header and not args.header.endswith(".spec.wh"):

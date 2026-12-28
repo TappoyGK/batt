@@ -705,4 +705,4 @@ fn Journal!recordWithFee(a: Accounts; t: Request): Reply
 
 [check_shared_effects.py](check_shared_effects.py) は追加の引数を別の口座に変えた場合、どちらかの許可を欠く場合、別々の取引でしか許可されない場合を照合する。振込の結果は[第18章](18-transactions.md)の二つの契約と比較する。
 
-続きの [第17章](17-tests.md) では、この `viewer` にテスト用の `Fs` を渡し、正常な読み取り、ファイルが存在しない場合、契約違反を区別する。
+続きの [第17章](17-tests.md) では、`Fs!readFile` に許された応答から `load` の出口を調べる。口座と履歴には取引の開始時の状態を与え、各操作の事後条件から次の状態を作る。

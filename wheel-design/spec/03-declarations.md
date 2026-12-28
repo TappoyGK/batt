@@ -60,7 +60,6 @@ fn make(ready: Bool): (fn(x: ℕ): ℕ failed ⇔ false) or none
 | `.spec.wh` | 任意 | なし | データ宣言、公開 `fn`、公開 `proof`。本体なし |
 | `.wh` | 任意 | なし | 非公開のデータ宣言、非公開 `fn`・`proof`、公開宣言に対応する `impl fn`・`impl proof`。関数と証明は本体必須 |
 | `.entry.wh` | 必須 | `impl[…]` | 入口の `impl fn`。本体必須 |
-| `.test.wh` | 任意 | なし | ファイル内の補助関数 `fn` とその本体、`test`、`smoke`、`trap` |
 | `.platform.wh` | 不可 | `entry[…]` | `entry fn`。本体なし |
 | `.effect.wh` | 不可 | なし | データ宣言、`tx effect`、`final effect`、操作の `fn`。本体なし |
 
@@ -78,7 +77,7 @@ actual     = annotation | concreteLimit .
 
 ## 3　宣言と本体の境界
 
-以下で `name` は識別子、`text` は文字列。`path`、`expr`、`body`、`binding`、`pattern` は[式の文法](02-expressions.md)による。`NL` には同じ改行の規則を適用する。ファイル末尾に改行がなくても、最終行に字句があれば `NL` はある。
+以下で `name` は識別子。`path`、`expr`、`body`、`binding`、`pattern` は[式の文法](02-expressions.md)による。`NL` には同じ改行の規則を適用する。ファイル末尾に改行がなくても、最終行に字句があれば `NL` はある。
 
 ```ebnf
 generics   = "[" generic { "," generic } "]" .
@@ -95,7 +94,7 @@ returns    = ":" resultType [ "or" "none" ] [ [ NL ] limit ] .
 fnBody     = "≔" body | "{" body "}" .
 ```
 
-`(+)` と `(−)` はそれぞれ三つのトークンからなる。`fn (+)(a: T, b: T): T` と書く。演算子は[モジュールの関数](../11-operators.md)に限り、入口、操作、証明、テストの補助関数には使えない。操作名の `!` の左はエフェクト型、右は操作名である。`;` があれば左はエフェクト実体、右は値の仮引数。なければすべて値の仮引数である。
+`(+)` と `(−)` はそれぞれ三つのトークンからなる。`fn (+)(a: T, b: T): T` と書く。演算子は[モジュールの関数](../11-operators.md)に限り、入口、操作、証明には使えない。操作名の `!` の左はエフェクト型、右は操作名である。`;` があれば左はエフェクト実体、右は値の仮引数。なければすべて値の仮引数である。
 
 | 宣言 | 先頭 | 外側の契約 | 終わり |
 | --- | --- | --- | --- |
@@ -104,7 +103,6 @@ fnBody     = "≔" body | "{" body "}" .
 | 公開関数の実装、入口の実装 | `impl` と `function`、または `entryImpl` | 不可 | `fnBody` |
 | 公開証明の実装 | `impl` と `proof` | 不可 | `steps` |
 | 非公開関数 | `function` | 任意 | `fnBody` |
-| テストの補助関数 | `function` | 任意 | `helperBody` |
 | 非公開証明 | `proof` | 公開証明と同じ | `steps` |
 
 1. 外側の契約節は一節ずつ改行して始める。`!{…}` や `!E` はシグネチャの一部で、戻り型の行にも次の行にも置ける。
@@ -158,13 +156,9 @@ effect     = ("tx" | "final") "effect" name
 
 `type Amount ≔ Yen(ℕ)` は一つのケースを持つ直和型。`type Entry ≔ Recorded` の `Recorded` は中身を持たないケース名である。レコードでは `hp: ℕ` の値は構築時に与え、`over ≔ hp = 0` の値は hp から計算する。エフェクトに置く項目は契約で使う状態の宣言に限る。分類を省いた `effect Store` は拒否する。
 
-## 6　証明とテストの手順
+## 6　証明の手順
 
 ```ebnf
-testDecl   = ("test" | "smoke") testHead [ NL ] steps
-           | "trap" testHead "," violation path [ NL ] steps .
-testHead   = text [ parameters ] [ [ NL ] concreteLimit ] .
-violation  = "pre" | "post" | "defined" "⇔" | "failed" "⇔" .
 steps      = "{" instruction { NL instruction } "}" .
 instruction = "let" binding "≔" expr | action .
 action     = "assert" expr | proofCall
@@ -172,13 +166,9 @@ action     = "assert" expr | proofCall
            | "match" expr "{" branch { NL branch } "}" .
 branch     = pattern "↦" action .
 proofCall  = path "(" [ expr { "," expr } ] ")" .
-helperBody = "≔" helperCode | "{" helperCode "}" .
-helperCode = { ("let" binding "≔" expr [ "?" ] | "assert" expr) NL } exit .
 ```
 
-- `.test.wh` の補助関数の本体では、入れ子の式に現れる `body` にも `helperCode` を使う。例えば [`inspect`](10-tests.md#3確認に到達すること) の `then` の枝では `assert` の後に末尾式が要る。引数の型や契約節にはこの拡張を適用しない。
-- `proofCall` は証明の手順でだけ使える。証明は `assert` と結論を静的に示す。テストでは[実行と判定の規則](10-tests.md)に従い、補助関数を含めて `assert` を調べる。`test` では実際に一度以上実行し、`smoke` と `trap` では呼び出し得る補助関数を含めて `assert` を禁止する。
-- 手順そのものに戻り型や末尾式を要求しない。`let` で値を受け取ることと、関数の本体で最後に値を返すことを区別する。`trap` の期待する違反は対象の宣言と節の種類で指定する。式中の呼び出しや比較は[02](02-expressions.md)と同じ木になる。
+`assert` はその位置に至る根拠を使って静的に示す。`proofCall` は別の証明を適用する。どちらも実行時に値を渡さない。手順に末尾式はなく、各経路で証明の結論を検査する。[契約から入力を生成する検査](10-tests.md)のために宣言や手順を追加する必要はない。
 
 ## 7　照合範囲
 

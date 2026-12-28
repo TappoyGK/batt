@@ -56,7 +56,7 @@ class FileReader(Reader):
 
     def unit(self, role):
         platform = ""
-        if role == ".entry.wh" or (role in (".wh", ".spec.wh", ".test.wh") and self.at() == "on"):
+        if role == ".entry.wh" or (role in (".wh", ".spec.wh") and self.at() == "on"):
             self.take("on")
             platform = self.name()
             self.take("\n")
@@ -114,11 +114,6 @@ class FileReader(Reader):
             self.take("impl")
             self.take("fn")
             return self.routine(line, "impl fn", self.name(), header=False, entry=True)
-        if role == ".test.wh":
-            if word in ("test", "smoke", "trap"):
-                return self.test(line)
-            self.take("fn")
-            return self.routine(line, "fn", self.name(), header=False, test_helper=True)
         impl = role == ".wh" and self.eat("impl")
         if self.at() not in ("fn", "proof"):
             self.error("declaration allowed in " + role)
@@ -166,7 +161,7 @@ class FileReader(Reader):
         self.take("}")
         return tuple(members)
 
-    def routine(self, line, kind, name, *, header, entry=False, test_helper=False):
+    def routine(self, line, kind, name, *, header, entry=False):
         proof = kind.endswith("proof")
         impl = kind.startswith("impl ")
         generic = () if entry or kind in ("entry fn", "operation") else self.generics()
@@ -182,59 +177,37 @@ class FileReader(Reader):
             else:
                 self.eat("\n")
             if proof:
-                body = self.steps(proof=True)
-            else:
-                braced = not self.eat("≔")
-                if braced:
-                    self.take("{")
-                self.test_helper = test_helper
+                body = self.steps()
+            elif self.eat("≔"):
                 body = self.body()
-                self.test_helper = False
-                if braced:
-                    self.take("}")
+            else:
+                self.take("{")
+                body = self.body()
+                self.take("}")
         return Declaration(line, kind, name, (generic, params, returns), clauses, body)
 
-    def test(self, line):
-        kind = self.take()
-        if self.token.kind != "text":
-            self.error("test title")
-        name = self.take()
-        params = self.parameters() if self.at() == "(" else ()
-        limit = self.limit(concrete=True) if self.next_part({"!"}) else ("limit",)
-        target = ()
-        if kind == "trap":
-            self.take(",")
-            if self.at() not in ("pre", "post", "defined", "failed"):
-                self.error("contract kind")
-            condition = self.take()
-            if condition in ("defined", "failed"):
-                self.take("⇔")
-            target = (condition, self.path())
-        self.eat("\n")
-        return Declaration(line, kind, name, (params, limit, target), body=self.steps(proof=False))
-
-    def steps(self, *, proof):
+    def steps(self):
         self.take("{")
         items = []
         while True:
             if self.eat("let"):
                 items.append(self.binding(allow_propagation=False))
             else:
-                items.append(self.step(proof))
+                items.append(self.step())
             if not self.eat("\n"):
                 break
         self.take("}")
         return ("steps", *items)
 
-    def step(self, proof):
+    def step(self):
         if self.eat("assert"):
             return ("assert", self.expr())
         if self.eat("if"):
             condition = self.expr()
             self.take("then")
-            yes = self.step(proof)
+            yes = self.step()
             self.take("else")
-            return ("if", condition, yes, self.step(proof))
+            return ("if", condition, yes, self.step())
         if self.eat("match"):
             subject = self.expr()
             self.take("{")
@@ -242,18 +215,16 @@ class FileReader(Reader):
             while True:
                 pattern = self.pattern()
                 self.take("↦")
-                arms.append(("↦", pattern, self.step(proof)))
+                arms.append(("↦", pattern, self.step()))
                 if not self.eat("\n"):
                     break
             self.take("}")
             return ("match", subject, *arms)
-        if proof:
-            name = self.path()
-            self.take("(")
-            args = [] if self.at() == ")" else self.series(self.expr)
-            self.take(")")
-            return ("proof", name, *args)
-        self.error("test step")
+        name = self.path()
+        self.take("(")
+        args = [] if self.at() == ")" else self.series(self.expr)
+        self.take(")")
+        return ("proof", name, *args)
 
 
 def parse_file(path, raw=None):
@@ -277,14 +248,14 @@ def reject(role, text, *, line=None):
 
 def check_roles():
     spec, impl, entry = ".spec.wh", ".wh", ".entry.wh"
-    tests, platform, effect = ".test.wh", ".platform.wh", ".effect.wh"
+    platform, effect = ".platform.wh", ".effect.wh"
     samples = (
         ("entity Player", {spec, impl, effect}),
         ("record Stats { hp: ℕ, alive ≔ hp > 0 }", {spec, impl, effect}),
         ("type Coin ≔ Yen(ℕ) | Dollar(ℕ)", {spec, impl, effect}),
         ("fn f(x: T): T", {spec}),
         ("fn (+)(x: T, y: T): T", {spec}),
-        ("fn f(x: T): T ≔ x", {impl, tests}),
+        ("fn f(x: T): T ≔ x", {impl}),
         ("impl fn f(x: T): T { x }", {impl, entry}),
         ("impl fn (+)(x: T, y: T): T ≔ x", {impl}),
         ("proof p(x: ℕ)\npost x ≥ 0", {spec}),
@@ -294,9 +265,9 @@ def check_roles():
         ("tx effect Store { count: ℕ }", {effect}),
         ("final effect Audio", {effect}),
         ("fn Store!get(k: K): V or none", {effect}),
-        ('test "value" { assert f(1) = 1 }', {tests}),
-        ('smoke "load" { let _: T ≔ load() }', {tests}),
-        ('trap "input", pre check { let _: T ≔ check(0) }', {tests}),
+        ('test "value" { assert f(1) = 1 }', set()),
+        ('smoke "load" { let _: T ≔ load() }', set()),
+        ('trap "input", pre check { let _: T ≔ check(0) }', set()),
     )
     for text, accepted in samples:
         for role in (impl, *SPECIAL):
@@ -378,10 +349,6 @@ def check_boundaries():
             "on viewer", "effect Store", "tx effect Store { state ≔ 0 }",
             "fn Store!get(k: K): V { x }", "fn Store!get(): T\npost result = t\n{ t }",
         ),
-        ".test.wh": (
-            'trap "no target" { assert x }', 'test "unexpected", pre f { assert x }',
-            'test "tail" { 1 }', 'smoke "bad" { let x: T ≔ }', 'test "bad" { assert x = }',
-        ),
     }
     for role, sources in invalid.items():
         for text in sources:
@@ -394,11 +361,10 @@ def check_boundaries():
     assert origin.contracts[0][1][2] == origin.body[-1][1]
     example(".wh", "type Position ≔ 2⁻¹⁶ × ℤ\nfn f(x: Position): Position\n"
                    "pre x ≥ 0\n≔\n    x")
-    example(".test.wh", "fn check(x: ℕ): ℕ ≔\n    assert x ≥ 0\n    x")
+    example(".wh", "fn test(smoke: ℕ): ℕ { smoke }")
     reject(".wh", "fn f(x: ℕ): ℕ {\n    assert x ≥ 0\n    x\n}", line=2)
     example(".spec.wh", "fn twice(f: fn(ℕ): ℕ): Seq[ℕ]\ntrace result = [f(1)] ++ [f(2)]")
     example(".spec.wh", "on viewer\nuse domain as d\nfn pick[T: Eq](s: Set[T], x: s): d.Item")
-    example(".test.wh", 'test "property" { if p then assert a else assert b }')
     example(".wh", "impl proof valid(x: X) { match x { A ↦ checkA()\nB(y) ↦ assert ok(y) } }")
     print(f"boundaries: {sum(map(len, invalid.values()))} invalid files rejected")
 

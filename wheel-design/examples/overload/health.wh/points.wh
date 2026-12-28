@@ -1,5 +1,6 @@
 fn points(h: Health): ℕ
     failed ⇔ false
+    post h = Hp(result)
 {
     match h { Hp(n) ↦ n }
 }

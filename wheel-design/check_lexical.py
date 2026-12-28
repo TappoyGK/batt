@@ -44,7 +44,7 @@ class Invalid(ValueError):
 
 
 def text_value(spelling):
-    """字句検査済みの文字列の値。テスト名も同じ規則で比較する。"""
+    """字句検査済みの文字列の値。"""
     return re.sub(r"\\(.)", lambda m: chr(int(ESCAPES[m[1]], 16)), spelling[1:-1])
 
 
@@ -158,7 +158,7 @@ def check_tokens():
         assert token.spelling == word and nl.kind == "NL" and end.kind == "EOF"
         return token.kind
 
-    assert len(KEYWORDS) == len(WORDS.split()) == 40
+    assert len(KEYWORDS) == len(WORDS.split()) == 37
     assert len(SYMBOLS) == len(SIGNS.split()) == 51
     assert ESCAPES == {'"': "0022", "\\": "005C", "0": "0000", "n": "000A", "r": "000D", "t": "0009"}
     assert single("_") == "discard"
@@ -176,7 +176,7 @@ def check_tokens():
         expect_error("let " + word + ": T ≔ x", "reserved word", 4, names=True)
         for prefix in ("obj.", "j!", "fn ", "use ", "as "):
             expect_error(prefix + word, "expected name", len(prefix), names=True)
-    for word in ("readFile", "x10", "Position", "recordWithFee", "Entry", "result2"):
+    for word in ("readFile", "x10", "Position", "recordWithFee", "Entry", "result2", "test", "smoke", "trap"):
         assert single(word) == "name"
     for word in SYMBOLS:
         assert single(word) == ("separator" if word == "." else "symbol")

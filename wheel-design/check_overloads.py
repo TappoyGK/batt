@@ -82,7 +82,7 @@ def check_layout():
         folder.mkdir(parents=True)
         (split / "health.spec.wh").write_text(header)
         reject("missing impl apply", load_module, split, "health")
-        for role in ("spec", "entry", "test", "platform", "effect"):
+        for role in ("spec", "entry", "platform", "effect"):
             (folder / f"other.{role}.wh").write_text(damage)
         nested = folder / "deep"
         nested.mkdir()

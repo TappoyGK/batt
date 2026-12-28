@@ -193,7 +193,7 @@ def check_module(header, *implementations):
     return public
 
 
-SPECIAL = (".spec.wh", ".entry.wh", ".test.wh", ".platform.wh", ".effect.wh")
+SPECIAL = (".spec.wh", ".entry.wh", ".platform.wh", ".effect.wh")
 
 
 def platform_name(source):

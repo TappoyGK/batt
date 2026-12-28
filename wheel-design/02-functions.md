@@ -198,19 +198,16 @@ fn apply(w: World, e: Joined): World
 
 `apply` の二つの変更は同時に成立する。事前条件から HP の写像のキーが重複しないことが分かる。ここでの写像の和は定義域が交わらない場合に使う。
 
-同じ加入を二度適用した場合と、別の加入を生成した場合を比べるテストの本体を抜粋する。
+同じ加入を二度適用した場合と、別の加入を生成した場合を比べる。
 
 ```wheel
 let e: Joined ≔ issue!(5)
 let left: World ≔ apply(w, e)
 let right: World ≔ apply(w, e)
-
-assert left = right
-assert left.hp[e.player] = 5
-
 let another: Joined ≔ issue!(5)
-assert another.player ≠ e.player
 ```
+
+`left = right` かつ `left.hp[e.player] = 5` が成り立つ。二度目の生成は `another.player ≠ e.player` を保証する。
 
 最初の `w` は `issue!` より前に存在している。発行した `e` を二つの世界で共有すれば、どちらにも同じ人が現れる。発行そのものを二度行えば、初期 HP が同じでも別人になる。
 
@@ -497,7 +494,7 @@ g と h は、呼べば契約に従って戻るとする。[第18章の出口](1
 | すべて直接渡せるようにし、左から評価する | 純粋な計算も操作も合成の形で読める | 入れ子のまま普通の束縛と同じ扱いをすると、取引の外で `fail` の値を使って続行する箇所が引数の中に埋もれる |
 | 初版案 | 直接渡した箇所では作用と `fail` を除外できる。受け方を決める箇所には型や分岐が残る | 純粋な関数も契約が弱ければ分けて受ける。直接渡した中間値の型は呼び出しの宣言から読む |
 
-[HP の実例](examples/overload/health.spec.wh)では `apply` は HP の値だけを約束する。[テスト](examples/overload/tests/health.test.wh)の `let hurt: c.Health ≔ c.apply(start, c.Power(3))` はそのまま使える。`c.apply(c.apply(start, c.Power(3)), c.Heal(2))` は内側のダメージ用の宣言に `post ¬failed` を加えれば書ける。回復用の宣言だけを強めても足りない。第1節の `hit` は初めから保証を書いたので二度の攻撃を直接つなげられる。
+[HP の実例](examples/overload/health.spec.wh)では `apply` は HP の値だけを約束する。[呼び出し例](10-inference.md)の `let hurt: c.Health ≔ c.apply(start, c.Power(3))` はそのまま使える。`c.apply(c.apply(start, c.Power(3)), c.Heal(2))` は内側のダメージ用の宣言に `post ¬failed` を加えれば書ける。回復用の宣言だけを強めても足りない。第1節の `hit` は初めから保証を書いたので二度の攻撃を直接つなげられる。
 
 ### 引数の評価順と回数
 

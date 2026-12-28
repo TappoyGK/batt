@@ -179,8 +179,7 @@ def check_sources():
     platform, entry = read_entry(ROOT / "main.entry.wh", "batch")
     check_imports(ROOT, platform)
     check_module(platform.replace("entry fn ", "fn "), entry)
-    check_imports(ROOT, (ROOT / "tests" / "compiler.test.wh").read_text())
-    print("wheel: module and entry signatures, test imports OK")
+    print("wheel: module and entry signatures, platform imports OK")
 
 
 def position(site):

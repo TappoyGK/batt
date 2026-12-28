@@ -75,7 +75,7 @@ fn underlying_id(types: Types, tid: TypeId) -> TypeId
 
 ### 同じコードで読む範囲を比べる
 
-[HP のテスト](examples/overload/tests/health.test.wh)から最初の三つの `let` を抜き出す。
+[HP の公開仕様](examples/overload/health.spec.wh)を `c`、[個体生成の公開仕様](examples/platform/players.spec.wh)を `p` として使う二つの呼び出し例を比べる。
 
 ```wheel
 let start: c.Health ≔ c.Hp(10)
@@ -83,12 +83,17 @@ let hurt: c.Health ≔ c.apply(start, c.Power(3))
 let healed: c.Health ≔ c.apply(hurt, c.Heal(2))
 ```
 
-**この断片で束縛する各局所変数の型を答える**場合を比べた。`use` とモジュールの対応は既知とし、型を省いた版では、構成子と使う関数の宣言行を各一回だけ加える。行の前後の空白を除き、行間の改行を一文字とする。
+```wheel
+let a: p.Player ≔ p.spawn!()
+let b: p.Player ≔ p.spawn!()
+```
+
+**各断片で束縛する各局所変数の型を答える**場合を比べた。`use` とモジュールの対応は既知とし、型を省いた版では、構成子と使う関数の宣言行を各一回だけ加える。行の前後の空白を除き、行間の改行を一文字とする。
 
 | 断片 | 型を明記 | 型を省略し、宣言を既に読んだ場合 | 型を省略し、宣言を初めて読む場合 |
 | --- | ---: | ---: | ---: |
 | HP の三行 | 126 文字 | 96 文字 | [三つの型と二つの `apply`](examples/overload/health.spec.wh) を含め 243 文字 |
-| [個体生成のテスト](examples/platform/tests/players.test.wh)の `a` と `b` | 57 文字 | 37 文字 | [`spawn`](examples/platform/players.spec.wh) を含め 72 文字 |
+| 個体生成の例の `a` と `b` | 57 文字 | 37 文字 | [`spawn`](examples/platform/players.spec.wh) を含め 72 文字 |
 
 宣言をすでに読んだ人には型の明記が読む量を増やす。呼び出しの正当性までレビューするなら、明記した側でも宣言や契約は必要になる。一方、呼び出しごとに同じ名前のどの関数を使ったか調べずに、利用側が期待する型を読める。表の文字数はこの読み方に限る。読み方によって必要な宣言は変わり、AI のトークン数もこの表からは分からない。
 
@@ -321,7 +326,7 @@ fn tryGather(s: Text, order: Seq[ℤ]): Text or none ≔
 [局所変数の照合](check_locals.py) は `python3 -B check_locals.py` で行う。草案の wheel コードブロックと `.wh` の例にある `let` と `if let` を読み、単独の名前か `_` が 149 か所、組が 13 か所、ケースを指定した分解が 17 か所だった。同じ例の再掲も別に数えた。
 
 - 注釈を抜いた 5 例と、`span` の結果型を逆順にした例を拒否した。同じ型の二つの位置を交換しても検出できなかった。`if let` については空列、先頭が 0、先頭が 1 の場合を不在、所属違反、正の値の受け取りとして区別した。
-- 第2節の二つのテストと公開宣言から文字数を再計算した。注釈を読む処理はこの草案に現れる一行の束縛部分に限り、右辺の型や関数の契約をすべて検査したものではない。
+- 第2節の二つの断片と公開宣言から文字数を再計算した。注釈を読む処理はこの草案に現れる一行の束縛部分に限り、右辺の型や関数の契約をすべて検査したものではない。
 
 [型引数の照合](check_type_arguments.py) は `python3 -B check_type_arguments.py` で行う。本文の `positions` からヘッダーと実装を読み、改名を受理し、片側だけの `: Eq` の省略を両方向で拒否した。`Eq` だけが違う宣言は重複になり、`Eq` の検査で候補の曖昧さを解消しないことも確かめた。
 

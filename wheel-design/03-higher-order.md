@@ -374,16 +374,15 @@ fn traverse[A, B, E](
 
 `traverse` は先頭から順に、各**位置**について 1 回 `f` を呼び、同じ位置に結果を置く。正常に戻れば長さは変わらない。空列なら一度も呼ばない。引数が純粋なら E は空集合で、呼び出し側も純粋に保てる。
 
-次のテストでは同じ初期値を二つ並べ、値の計算と個体の生成を比較する。本体を抜粋する。
+同じ初期値を二つ並べ、値の計算と個体の生成を比較する。
 
 ```wheel
 let initial: Seq[Positive] ≔ [5, 5]
 let remaining: Seq[ℕ] ≔ traverse(initial, dec)
 let joined: Seq[Joined] ≔ traverse!(initial, issue)
-
-assert remaining = [4, 4]
-assert joined[0].player ≠ joined[1].player
 ```
+
+`remaining = [4, 4]` となる。同じ入力でも個体は二度生成されるので `joined[0].player ≠ joined[1].player` が成り立つ。
 
 `issue` は草案 02 の生成関数。戻り型 `Joined` と `post ¬failed` が f の要求を満たす。`fail` を許すと取引中に B を `Seq[B]` に詰め替える必要があり、渡すべき列はこの宣言からは決まらない。関数名を渡す時点では生成されず、列の各位置を処理するときに生成される。この `traverse` が f に渡せるのは通常の値一つだけで、`!E` によってファイルシステムの実体を渡すことはできない。失敗が通常の値で返るなら、その結果も列の一要素となる。失敗時にそこで打ち切る処理には別の契約が要る。
 

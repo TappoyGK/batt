@@ -90,7 +90,6 @@ impl fn remaining(h: Health, hits: Set[world.Bullet], power: hits → Damage): H
 | `.wh` | モジュールの実装。分割時は同名のディレクトリを使う | [source.wh](examples/platform/source.wh) |
 | `.spec.wh` | `use` で参照するモジュールの公開仕様 | [source.spec.wh](examples/platform/source.spec.wh) |
 | `.entry.wh` | プラットフォームが宣言した入口関数の実装 | [main.entry.wh](examples/platform/main.entry.wh) |
-| `.test.wh` | [テスト時だけ読み込む検査用のコード](17-tests.md) | [health.test.wh](examples/overload/health.test.wh) |
 | `.platform.wh` | 利用するエフェクトと入口関数の宣言 | [viewer.platform.wh](examples/platform/viewer.platform.wh) |
 | `.effect.wh` | エフェクト型、補助型、外界に対する操作の宣言 | [fs.effect.wh](examples/platform/fs.effect.wh) |
 

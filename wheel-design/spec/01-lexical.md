@@ -2,7 +2,7 @@
 
 [設計と実装の計画](../roadmap.md)　[記法一覧](../notation.md)　[適合例の照合](../check_lexical.py)
 
-第3段階の仕様案。対象は [6 種類の wheel ソース](../14-modules.md)。ここでは入力のバイト列から、文法が受け取るトークン列と各トークンの位置を定める。式の優先順位と改行の扱いは [02　式と末尾式](02-expressions.md)で定める。
+第3段階の仕様案。対象は [5 種類の wheel ソース](../14-modules.md)。ここでは入力のバイト列から、文法が受け取るトークン列と各トークンの位置を定める。式の優先順位と改行の扱いは [02　式と末尾式](02-expressions.md)で定める。
 
 ```wheel
 post ∀p ∈ result.players. result.hp[p] ≥ 0
@@ -38,7 +38,7 @@ word   = letter { letter | digit } .
 as      effect  entity  entry   final   fn      impl    on      record  type    use
 else    fail    false   fresh   if      let     match   none    or      ret     then    true    tx    with
 after   before  by      created defined failed  post    pre     proof   result  trace
-assert  smoke   test    trap
+assert
 ```
 
 - 予約語は構文を作る語と、言語が意味を定めるリテラル・契約の語に限る。例えば `result` は事後条件の結果、`before` と `after` は作用の前後の状態を指す。利用者の宣言で意味は変わらない。`result2`、`recordWithFee`、`Entry` は識別子である。

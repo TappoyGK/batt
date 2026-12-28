@@ -106,15 +106,9 @@ let (end: S, pictures: Seq[Draw]) ≔
 
 `start` と S はこの例の外側で束縛している。p は `start.players` に属し、どの `s: S` でも `s.players = start.players`。したがって `s.x[p]` は毎回読める。敵についても同様。二つの `a` が同じ記憶領域を共有する必要はない。`player(p)` を別々に二度評価して並べても結果は等しい。
 
-次は上の呼び出しを含むテストの確認部分である。
+`start.x[p] = 0` なら `end.x[p] = 2` となり、`pictures = [Dot(1), Arrow(true), Dot(2)]` を得る。
 
-```wheel
-assert start.x[p] = 0
-assert end.x[p] = 2
-assert pictures = [Dot(1), Arrow(true), Dot(2)]
-```
-
-上の初期値を仮定した例。batt の例で元の参照を通じて見えていた結果は、wheel では `end.x[p]` から読む。以降の状態を切り替えたい場合は呼び出し側で再代入する。保管している `start` は過去の状態として利用できる。
+batt の例で元の参照を通じて見えていた結果は、wheel では `end.x[p]` から読む。以降の状態を切り替えたい場合は呼び出し側で再代入する。保管している `start` は過去の状態として利用できる。
 
 ### 描画権限と外部出力
 

@@ -18,26 +18,24 @@ def example(chapter, prefix):
 
 def health():
     sources = source_files(EXAMPLES / "overload", headers_only=True)
-    file = "tests/health.test.wh"
-    sources[file] = EXAMPLES / "overload" / file
+    file = "client.spec.wh"
+    sources[file] = "use health as c"
     package = public(sources, file)
     assert set(package.units) == {file, "health.spec.wh"}
     scope = Scope(package, file)
-    check = Check(scope)
-    for test in scope.unit.declarations:
-        check.block(scope.term(test.body, {}))
+    original = example("10-inference", "let start:") + "\nhealed"
+    result = ("type", "health.spec.wh", "Health")
+    check = run(scope, original, result)
     assert not check.residual
     chosen = [package.signatures[where].values[1][2] for where in check.calls]
-    assert chosen == ["Damage", "Recovery", "Damage"]
-    original = sources[file].read_text()
+    assert chosen == ["Damage", "Recovery"]
     for old, new, error in [
         ("hurt: c.Health", "hurt: c.Damage", "type mismatch at let"),
         ("c.Power(3)", "c.Hp(3)", "no match apply"),
         ("c.Heal(2)", "c.Heal(−2)", "counterexample at Heal(0)"),
     ]:
-        changed = parse_file(Path(file), original.replace(old, new, 1).encode())
-        reject(error, Check(scope).block, scope.term(changed.declarations[0].body, {}))
-    print("health: tests + public header, apply", chosen, "and 3 rejected changes")
+        reject(error, run, scope, original.replace(old, new, 1), result)
+    print("health: caller + public header, apply", chosen, "and 3 rejected changes")
 
 
 def header():

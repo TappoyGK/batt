@@ -225,10 +225,7 @@ class Check:
     def block(self, body, env=None, result=None):
         env = dict(env or {})
         for op, *parts in body[1:]:
-            if op == "assert":
-                require(self.scope.unit.role == ".test.wh", "assert outside test")
-                self.accept(self.expr(parts[0], env), "Bool", op)
-            elif op == "tail":
+            if op == "tail":
                 if parts[0] == "none":
                     require(result[0] == "or", "no result permitted only with or none")
                 else:

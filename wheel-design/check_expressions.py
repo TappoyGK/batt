@@ -51,7 +51,6 @@ class Reader:
         self.tokens = list(layout(raw))
         self.i = 0
         self.converting = False
-        self.test_helper = False
 
     @property
     def token(self):
@@ -486,12 +485,8 @@ class Reader:
 
     def body(self):
         bindings = []
-        while self.at() == "let" or (self.test_helper and self.at() == "assert"):
-            if self.eat("let"):
-                bindings.append(self.binding())
-            else:
-                self.take("assert")
-                bindings.append(("assert", self.expr()))
+        while self.eat("let"):
+            bindings.append(self.binding())
             self.take("\n")
         if self.converting and self.at() in ("ret", "fail"):
             self.error("no explicit exit in a failure conversion")

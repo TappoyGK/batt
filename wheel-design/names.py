@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from check_declarations import parse_file
-from check_lexical import text_value
 from check_inference import Conflict, Var, unify
 from check_modules import InvalidModule, check_dependency, resolution_step
 from check_expressions import ATOMS
@@ -69,18 +68,6 @@ class Signature:
     returns: tuple
 
 
-@dataclass(frozen=True)
-class TestCase:
-    file: str
-    line: int
-    kind: str
-    effects: tuple
-    values: tuple
-    limit: tuple
-    target: tuple
-    steps: tuple
-
-
 class Package:
     """キーはパッケージ内の論理パス。値は Path または検査用のソース文字列。"""
     def __init__(self, sources, roots=None):
@@ -94,7 +81,6 @@ class Package:
         self.data = {}
         self.signatures = {}
         self.pairs = {}
-        self.tests = {}
         self.kinds = {}
         for file in sorted(sources if roots is None else roots):
             self.read(file)
@@ -126,10 +112,6 @@ class Package:
         if unit.role == ".wh":
             header = self.read(owner(file, unit))
             check_dependency(header.platform, unit.platform or None)
-        if unit.role == ".test.wh" and "/" not in file:
-            header = file.removesuffix(".test.wh") + ".spec.wh"
-            if header in self.sources:
-                self.read(header)
         for original, alias in unit.imports:
             target = original + ".spec.wh"
             effect = original + ".effect.wh"
@@ -183,15 +165,13 @@ class Package:
                     scope.data(d)
 
         declared, supplied, helpers = {}, {}, {}
-        bodies, tests = [], []
+        bodies = []
         for file, unit in self.units.items():
             scope = scopes[file]
             for d in unit.declarations:
                 if d.kind in DATA:
                     continue
-                if d.kind not in ROUTINES:
-                    tests.append((scope, d))
-                    continue
+                require(d.kind in ROUTINES, f"unknown declaration {d.kind}")
                 sig, bindings = scope.routine(d)
                 if d.body:
                     bodies.append((scope, d, bindings))
@@ -237,11 +217,6 @@ class Package:
         self.helpers = helpers
         for scope, d, bindings in bodies:
             scope.term(d.body, bindings)
-        for scope, d in tests:
-            key = scope.file, text_value(d.name)
-            if key in self.tests:
-                raise InvalidModule(f"duplicate test {key}: {self.tests[key].line} / {d.line}")
-            self.tests[key] = scope.test(d)
         return self
 
     def select(self, module, name, values, effects=(), *, internal=False, category="fn"):
@@ -283,28 +258,20 @@ class Scope:
         self.aliases = package.namespaces[file]
         self.shared = {}
         self.internal = self.unit.role == ".wh"
-        self.tested = ""
-        if self.unit.role == ".test.wh" and "/" not in file:
-            name = file.removesuffix(".test.wh") + ".spec.wh"
-            if name in package.units:
-                self.tested = name
 
     def internal_candidates(self, module):
-        return module == self.tested or (module == self.module and self.unit.role in (".wh", ".test.wh"))
+        return self.internal and module == self.module
 
     def lookup(self, name, space, module=None):
-        for target in ([module] if module else [self.module, self.tested]):
-            if not target:
-                continue
-            ref = (space, target, name)
-            visible = self.pkg.exports.get(ref, [])
-            if not module and (self.internal or target == self.tested):
-                visible = visible + self.pkg.private.get(ref, [])
-            if visible:
-                require(any(not self.pkg.units[f].platform or self.pkg.units[f].platform == self.unit.platform
-                            or self.unit.role == ".platform.wh" for f, _ in visible),
-                        f"platform required for {name} in {self.file}")
-                return ref
+        ref = (space, module or self.module, name)
+        visible = self.pkg.exports.get(ref, [])
+        if not module and self.internal:
+            visible = visible + self.pkg.private.get(ref, [])
+        if visible:
+            require(any(not self.pkg.units[f].platform or self.pkg.units[f].platform == self.unit.platform
+                        or self.unit.role == ".platform.wh" for f, _ in visible),
+                    f"platform required for {name} in {self.file}")
+            return ref
         if not module and name in BUILTINS.get(space, ()):
             return TEXT if space == "type" and name == "Text" else name
         raise InvalidModule(f"unknown {space} {name} in {module or self.file}")
@@ -373,24 +340,6 @@ class Scope:
             else:
                 self.term(expr, local)
         self.pkg.data[identity] = fields
-
-    def test(self, d):
-        params, limit, target = d.signature
-        effects, values, env = self.params(params, {}) if params else ((), (), {})
-        if target:
-            clause, path = target
-            ref = self.term(path, {})
-            require(self.pkg.kinds.get(ref) == "fn", f"expected function for trap {path}")
-            candidates = self.pkg.exports.get(ref, [])
-            if isinstance(path, str) and self.tested == ref[1]:
-                candidates = candidates + self.pkg.private.get(ref, [])
-            # 期待する契約の種類や本体の呼び出しから同名の宣言を選び直さない。
-            require(len(candidates) == 1, f"ambiguous trap target {path}")
-            file, fn = candidates[0]
-            require(any(tag == clause for tag, _ in fn.contracts), f"missing {clause} for trap {path}")
-            target = (clause, f"{file}:{fn.line}")
-        return TestCase(self.file, d.line, d.kind, effects, values, self.term(limit, env),
-                        target, self.term(d.body, env))
 
     def pattern(self, pat, env, names, *, root=True):
         if pat in ("_", "none"):

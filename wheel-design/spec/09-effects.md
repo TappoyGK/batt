@@ -1,6 +1,6 @@
 # wheel 言語仕様 09　作用とエフェクト
 
-[08　契約と証明](08-contracts.md)　[10　テストの実行と判定](10-tests.md)　[設計と実装の計画](../roadmap.md)　[照合モデル](../effects.py)　[適合例](../check_permissions.py)
+[08　契約と証明](08-contracts.md)　[10　全数検査と反例の探索](10-tests.md)　[設計と実装の計画](../roadmap.md)　[照合モデル](../effects.py)　[適合例](../check_permissions.py)
 
 ## 1　取引の範囲を公開宣言から読む
 

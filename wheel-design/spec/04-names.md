@@ -44,7 +44,7 @@ let healed: c.Health ≔ c.apply(hurt, c.Heal(2))
 - `on` のないファイルが使えるモジュールは `on` のないものだけ。`on p` のあるファイルは、これに加えて同じ `on p` のモジュールを使える。実装ファイルの `on` は、対応する公開仕様と同じものだけを許す。省略した実装ファイルからプラットフォームに依存する宣言は参照できない。分割先の各ファイルについて判定する。
 - 利用側は対象ヘッダーから必要な公開仕様だけをたどる。各ファイルの宣言名を先に登録し、参照の解決に同じファイルを読み直さない。ファイル間に参照の循環があっても、名前の登録順で参照先を変えない。型の展開、値の定義、証明の循環が成立するかはそれぞれの規則で調べる。
 - 提供側は単一実装か、[分割先の直下の通常の `.wh`](../14-modules.md#モジュールの実装を分割する)をすべて集める。非公開の宣言は同じモジュールの全実装から参照できる。公開仕様の参照先には非公開宣言を加えない。データ宣言だけのモジュールはヘッダーだけで成立する。
-- 通常の検査で `.test.wh` は読まない。テスト時に限り、直下の `a.test.wh` は同じ場所に `a.spec.wh` があれば非公開宣言も参照できる。`tests/` 内とヘッダーのないテストは外部テスト。補助関数の範囲はそのテストファイル内に閉じる。
+- [非公開関数を直接検査する](10-tests.md)ときも、その定義を含むモジュールの名前解決を使う。別モジュールから参照できる宣言は増えない。
 
 ## 3　式の中の名前
 
@@ -122,10 +122,9 @@ let healed: c.Health ≔ c.apply(hurt, c.Heal(2))
 ```sh
 python3 -B wheel-design/check_names.py wheel-design/examples/overload --header health.spec.wh
 python3 -B wheel-design/check_names.py wheel-design/examples/overload
-python3 -B wheel-design/check_names.py wheel-design/examples/overload --tests
 python3 -B wheel-design/check_names.py
 ```
 
-順に、利用側の公開宣言だけ、提供側の照合、内部・外部テストの名前を含む照合、全適合例の検査である。最初の三つは読んだファイルと宣言位置を表示する。テストコードの実行は行わない。[DB の例](../database.md)では `fees.spec.wh`、`fees.wh`、`ledger.effect.wh` を振込の例から明示的に与え、`bank.platform.wh` は DB の例のものを使う。
+順に、利用側の公開宣言だけ、提供側の照合、全適合例の検査である。最初の二つは読んだファイルと宣言位置を表示する。[DB の例](../database.md)では `fees.spec.wh`、`fees.wh`、`ledger.effect.wh` を振込の例から明示的に与え、`bank.platform.wh` は DB の例のものを使う。
 
 [モデル](../names.py)は公開宣言の参照先、局所束縛、シグネチャ、作用の上限に書いた操作、入口の具体化と実装の対応を検査する。呼び出し先の選択には[適合例](../check_names.py)で既知の入力型を渡す。[05　型と所属の検査](05-types.md)では、式から分かる入力型を渡し、選択した宣言の所属条件を検査する。値の項目の存在と型、呼び出しごとの作用、契約の証明はこの名前の照合には含めない。

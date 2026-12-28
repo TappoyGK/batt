@@ -91,13 +91,11 @@ def if_let():
 def reading():
     def measure(module, name, annotation, count, expected):
         root = ROOT / "examples" / module
-        test = (root / "tests" / (name + ".test.wh")).read_text(encoding="utf-8")
+        prefix = "let start:" if name == "health" else "let a: p.Player"
+        block, = (b for b in BLOCK.findall(document("10-inference")) if b.startswith(prefix))
         spec = (root / (name + ".spec.wh")).read_text(encoding="utf-8")
-        lines = [s.strip() for s in test.splitlines() if s.strip().startswith("let ")][:count]
+        lines = block.splitlines()
         assert len(lines) == count and all(annotation in s for s in lines)
-        if name == "health":
-            block, = (b for b in BLOCK.findall(document("10-inference")) if b.startswith("let start:"))
-            assert block.splitlines() == lines
         decls = [s.strip() for s in spec.splitlines() if s.startswith(("type ", "fn "))]
         plain = [s.replace(annotation, "", 1) for s in lines]
         sizes = tuple(len("\n".join(group)) for group in (lines, plain, plain + decls))
