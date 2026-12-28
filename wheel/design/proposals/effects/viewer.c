@@ -7,15 +7,15 @@
 int main(int argc, char **argv) {
     if (argc != 3) return 64;
     Wheel_fs_Fs *disk = Disk_create(argv[1]);
-    Wheel_Arena *arena = Wheel_Arena_create();
+    Wheel_Allocator *allocator = Wheel_Allocator_create();
     Wheel_fs_Path path = {Wheel_fs_Path_Case_File,
         .as_File = {strlen(argv[2]), (const unsigned char *)argv[2]}};
-    Wheel_fs_ReadResult_Exit result = Wheel_viewer_Entry_openFile(arena, disk, path);
+    Wheel_fs_ReadResult_Exit result = Wheel_viewer_Entry_openFile(allocator, disk, path);
     Disk_destroy(disk);
 
     // この入口の戻り型に or none はない。failed と値は独立に扱う。
     if (!result.defined) {
-        Wheel_Arena_destroy(arena);
+        Wheel_Allocator_destroy(allocator);
         return 70;
     }
     int status = result.failed ? 1 : 0;
@@ -34,6 +34,6 @@ int main(int argc, char **argv) {
             break;
         }
     }
-    Wheel_Arena_destroy(arena);
+    Wheel_Allocator_destroy(allocator);
     return status;
 }

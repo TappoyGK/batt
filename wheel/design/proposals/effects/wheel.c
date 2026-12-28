@@ -3,42 +3,42 @@
 #include <stdlib.h>
 #include <string.h>
 
-// 試作では個々に確保し、同じ寿命の結果をまとめて返す。
+// 一つの Block が一回の malloc に対応する。解放時に next をたどる。
 typedef struct Block {
     struct Block *next;
     max_align_t alignment;
     unsigned char data[];
 } Block;
 
-struct Wheel_Arena { Block *first; };
+struct Wheel_Allocator { Block *first; };
 
-Wheel_Arena *Wheel_Arena_create(void) {
-    Wheel_Arena *arena = calloc(1, sizeof *arena);
-    if (!arena) abort();
-    return arena;
+Wheel_Allocator *Wheel_Allocator_create(void) {
+    Wheel_Allocator *allocator = calloc(1, sizeof *allocator);
+    if (!allocator) abort();
+    return allocator;
 }
 
-void *Wheel_Arena_alloc(Wheel_Arena *arena, size_t count, size_t size) {
+void *Wheel_Allocator_alloc(Wheel_Allocator *allocator, size_t count, size_t size) {
     if (!count || !size) return NULL;
     if (count > (SIZE_MAX - sizeof(Block)) / size) abort();
     Block *block = malloc(sizeof *block + count * size);
     if (!block) abort();
-    block->next = arena->first;
-    arena->first = block;
+    block->next = allocator->first;
+    allocator->first = block;
     return block->data;
 }
 
-Wheel_Text Wheel_Arena_copyText(Wheel_Arena *arena, Wheel_Text text) {
-    unsigned char *data = Wheel_Arena_alloc(arena, text.bytes, 1);
+Wheel_Text Wheel_Allocator_copyText(Wheel_Allocator *allocator, Wheel_Text text) {
+    unsigned char *data = Wheel_Allocator_alloc(allocator, text.bytes, 1);
     if (text.bytes) memcpy(data, text.data, text.bytes);
     return (Wheel_Text){text.bytes, data};
 }
 
-void Wheel_Arena_destroy(Wheel_Arena *arena) {
-    while (arena->first) {
-        Block *block = arena->first;
-        arena->first = block->next;
+void Wheel_Allocator_destroy(Wheel_Allocator *allocator) {
+    while (allocator->first) {
+        Block *block = allocator->first;
+        allocator->first = block->next;
         free(block);
     }
-    free(arena);
+    free(allocator);
 }

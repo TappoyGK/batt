@@ -49,8 +49,8 @@ struct Wheel_fs_Fs { int state; };
 static Wheel_fs_Fs instance;
 Wheel_fs_Fs *Disk_create(const char *dir) { (void)dir; return &instance; }
 void Disk_destroy(Wheel_fs_Fs *disk) { (void)disk; }
-Wheel_fs_ReadResult_Exit Wheel_fs_Fs_readFile(Wheel_Arena *arena, Wheel_fs_Fs *disk, Wheel_fs_Path p) {
-    (void)arena; (void)disk; (void)p;
+Wheel_fs_ReadResult_Exit Wheel_fs_Fs_readFile(Wheel_Allocator *allocator, Wheel_fs_Fs *disk, Wheel_fs_Path p) {
+    (void)allocator; (void)disk; (void)p;
     return (Wheel_fs_ReadResult_Exit){true, true, {.tag = Wheel_fs_ReadResult_Case_NotFound}};
 }
 """)

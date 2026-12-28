@@ -58,7 +58,7 @@ def prototype(file, decl, sig):
     result = sig.returns[0]
     if result[0] == "or":
         result = result[1]
-    args = ["Wheel_Arena *arena"]
+    args = ["Wheel_Allocator *allocator"]
     if decl.kind == "operation":
         receiver, _ = decl.name.split("!")
         args.append(f"Wheel_{stem(file)}_{receiver} *self")
@@ -94,7 +94,7 @@ def forward(pkg, effects, file, decl, declarations):
     if (args != [("local", len(sig.effects) + i) for i in range(len(sig.values))]
             or sig.values != other.values or sig.returns[0] != other.returns[0]):
         raise NotImplementedError("not a type-preserving forward")
-    actuals = ["arena", *(f"e{i}" for i in range(len(sig.effects))), *(f"v{i}" for i in range(len(args)))]
+    actuals = ["allocator", *(f"e{i}" for i in range(len(sig.effects))), *(f"v{i}" for i in range(len(args)))]
     head = owner(file, pkg.units[file])
     public_decl = declarations[next(k for k, v in pkg.pairs.items() if v == f"{file}:{decl.line}")]
     call = symbol(target.split(":")[0], declarations[target])

@@ -1,5 +1,5 @@
 #pragma once
 #include "wheel.h"
 
-Wheel_Arena *Wheel_Arena_create(void);
-void Wheel_Arena_destroy(Wheel_Arena *arena);
+Wheel_Allocator *Wheel_Allocator_create(void);
+void Wheel_Allocator_destroy(Wheel_Allocator *allocator);
