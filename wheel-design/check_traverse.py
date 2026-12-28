@@ -36,7 +36,7 @@ def generic():
     header, = (b for b in BLOCKS if b.startswith("fn traverse["))
     impl, = (b for b in BLOCKS if b.startswith("impl fn traverse["))
     signature, body = impl.removeprefix("impl ").split(" {\n")
-    assert header == (signature + "\n    failed ⇔ false\n    post len(result) = len(xs)\n"
+    assert header == (signature + "\n    failed ⇔ false\n    post indices(result) = indices(xs)\n"
                       "    trace result = [ f!(x, y; xs[i]) | i ∈ indices(xs) ]\n")
     assert "x: X, y: Y;" in signature and "xs: Seq[A]" in signature
     assert "f: fn(u: X, v: Y; item: A): B !E\n        failed ⇔ false\n): Seq[B] !E" in signature

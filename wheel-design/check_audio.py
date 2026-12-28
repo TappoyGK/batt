@@ -22,7 +22,8 @@ def declarations():
     assert "failed ⇔ false" in spec
     rule = spec.split("post result = (\n")[1].split("\n    )")[0]
     expression = " ".join(rule.split())
-    assert expression == " ".join(body.split(" {\n", 1)[1].rsplit("}", 1)[0].split())
+    current = body.split("impl fn current(published: Seq[Levels]): Levels {", 1)[1]
+    assert expression == " ".join(current.rsplit("}", 1)[0].split())
     assert expression == ("if len(published) = 0 then Levels { music ≔ 0, voice ≔ 0 } "
                           "else published[len(published) − 1]")
 

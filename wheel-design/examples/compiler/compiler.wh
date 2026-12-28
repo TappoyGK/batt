@@ -1,5 +1,13 @@
 use syntax
 
+impl fn count[T](s: Set[T]): ℕ {
+    ∑(x ∈ s) 1
+}
+
+impl proof countValue[T](s: Set[T]) {
+    assert (∑(x ∈ s) 1) ≥ 0
+}
+
 fn declarations(line: syntax.Line): Set[syntax.Decl]
     failed ⇔ false
 {

@@ -141,6 +141,14 @@ record Sample {
     voice: ℤ
 }
 
+fn len[T](xs: Seq[T]): ℕ
+    failed ⇔ false
+    post result = ∑(i ∈ indices(xs)) 1
+
+proof lenValue[T](xs: Seq[T])
+    post len(xs)↓
+    post len(xs) = ∑(i ∈ indices(xs)) 1
+
 fn current(published: Seq[Levels]): Levels
     failed ⇔ false
     post result = (
@@ -149,7 +157,7 @@ fn current(published: Seq[Levels]): Levels
     )
 ```
 
-[`current`](examples/audio/sound.wh) はこの例の提供者が定義した純粋関数である。最初の公開までは無音になる。公開のたびに最新の値を一つ置き換えるだけで、この等式を保てる。実行時にすべての結果を保存する必要はない。
+[`len` と `current`](examples/audio/sound.wh) はこの例の提供者が定義した純粋関数である。`lenValue` から、公開列の長さを有限の計算で取得できる。最初の公開までは無音になる。公開のたびに最新の値を一つ置き換えるだけで、この等式を保てる。実行時にすべての結果を保存する必要はない。
 
 #### 二つの入口が重なるとき
 
@@ -317,7 +325,7 @@ fn traverse[X, Y, A, B, E](
         failed ⇔ false
 ): Seq[B] !E
     failed ⇔ false
-    post len(result) = len(xs)
+    post indices(result) = indices(xs)
     trace result = [ f!(x, y; xs[i]) | i ∈ indices(xs) ]
 ```
 

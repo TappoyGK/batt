@@ -22,6 +22,14 @@ record Decl {
 type Error ≔ Character(Char) | Expected(Text)
 type Line ≔ Blank | Invalid(Site, Error) | Valid(Decl)
 
+fn len[T](xs: Seq[T]): ℕ
+    failed ⇔ false
+    post result = ∑(i ∈ indices(xs)) 1
+
+proof lenValue[T](xs: Seq[T])
+    post len(xs)↓
+    post len(xs) = ∑(i ∈ indices(xs)) 1
+
 // 一行に Int 名前 = 整数式、または Bool 名前 = true か false。空白は半角スペースとタブ。
 // 名前は英字か下線で始まり、以後は数字も許す。整数リテラルは十進の数字列。
 // 整数式は名前、整数、括弧と左結合の二項演算。* は + と - より強く結合する。

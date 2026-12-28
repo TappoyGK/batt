@@ -5,7 +5,7 @@ import re
 from check_effects import Rejected, reject
 from check_notation import BLOCK
 from check_review import document
-from check_termination import relation, shorter_functions
+from check_termination import LENGTHS, relation, shorter_functions
 
 
 def examples():
@@ -25,7 +25,8 @@ def tail_facts(chapter):
     shorter = shorter_functions(chapter)
     properties = set()
     for block in BLOCK.findall(chapter):
-        if block.startswith("proof tailValue[T]") and "post len(tail(xs)) = len(xs) − 1" in block:
+        if block.startswith("proof tailValue[T]") and any(
+                f"post {size}(tail(xs)) = {size}(xs) − 1" in block for size in LENGTHS):
             properties.add("value")
         if block.startswith("fn tail[T]") and "post ∀i ∈ indices(result). result[i] = xs[i + 1]" in block:
             properties.add("positions")

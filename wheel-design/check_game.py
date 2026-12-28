@@ -47,7 +47,7 @@ def entries():
     assert "duel" not in platform
     assert "record Update[S, E]" in (ROOT / "port.spec.wh").read_text()
     assert platform.count("failed ⇔ false") == 4
-    assert "pre len(block) > 0" in platform
+    assert "pre 0 ∈ indices(block)" in platform
     assert "alarm + ∑(j ∈ indices(events)) events[j]" in app
     assert "{ i ↦ gain × block[i] | i ∈ indices(block) }" in app
     assert len(specialize(platform, app)) == 4

@@ -71,7 +71,7 @@ def run(scope, source, result="ℤ"):
 def text_alias(scope):
     header = "fn length(xs: Seq[Char]): ℕ"
     reject("duplicate length", public, {"m.spec.wh": header + "\nfn length(s: Text): ℕ"})
-    provide({"m.spec.wh": header, "m.wh": "impl fn length(s: Text): ℕ ≔ len(s)"})
+    provide({"m.spec.wh": header, "m.wh": "impl fn length(s: Text): ℕ ≔ ∑(i ∈ indices(s)) 1"})
     assert not run(scope, 'let xs: Seq[Char] ≔ "車輪"\nlet s: Text ≔ xs\ncountItems(s)').residual
     assert not run(scope, 'let emptyText: Text ≔ []\ncountItems(emptyText)').residual
     print("Text = Seq[Char]: duplicate rejected, impl, bindings and generic call OK")

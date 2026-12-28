@@ -10,7 +10,7 @@ from check_expressions import ATOMS
 
 TEXT = ("apply", "Seq", "Char")
 BUILTINS = {"type": {"ℕ", "ℤ", "ℚ", "Text", "Char", "Bool", "Seq", "Set"},
-            "value": {"len", "indices", "count", "dom", "Code"}}
+            "value": {"indices", "dom", "Code"}}
 DATA = {"type", "entity", "record", "tx effect", "final effect"}
 ROUTINES = {"fn", "proof", "entry fn", "impl fn", "impl proof", "operation"}
 

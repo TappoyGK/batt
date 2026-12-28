@@ -21,5 +21,5 @@ entry fn draw(state: S): Seq[port.Draw]
 // state は取得時の最新値。events は前回取得後から同じ取得時点までの sounds の連結。
 // 初回は init から。mix 同士は直列。取得後の更新は次回に回す。
 entry fn mix(state: S, events: Seq[E], block: Seq[ℤ]): (indices(block) → ℤ)
-    pre len(block) > 0
+    pre 0 ∈ indices(block)
     failed ⇔ false

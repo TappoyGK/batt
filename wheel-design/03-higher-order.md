@@ -369,7 +369,7 @@ fn traverse[A, B, E](
         failed ⇔ false
 ): Seq[B] !E
     failed ⇔ false
-    post len(result) = len(xs)
+    post indices(result) = indices(xs)
     trace result = [ f!(xs[i]) | i ∈ indices(xs) ]
 ```
 

@@ -65,15 +65,10 @@ def named(check, name, args):
         valid = data is not None and (0 <= data < 55296 or 57344 <= data < 1114112)
         condition(check, valid if data is not None else None, name, args)
         return Value("Char", chr(data) if valid else None)
-    if name in ("len", "count", "indices"):
-        prefix = SET if name == "count" else SEQ
-        require(isinstance(typ, tuple) and typ[:2] == prefix, f"input type {name}")
-        n = len(data) if data is not None else None
-        if name == "indices":
-            return Value((*SET, "ℤ"), None if n is None else tuple(Value("ℤ", i) for i in range(n)))
-        out = Value("ℤ", n, "ℕ")
-        check.facts.add((out, "ℕ"))
-        return out
+    if name == "indices":
+        require(isinstance(typ, tuple) and typ[:2] == SEQ, "input type indices")
+        positions = None if data is None else tuple(Value("ℤ", i) for i in range(len(data)))
+        return Value((*SET, "ℤ"), positions)
     if name == "dom":
         require(isinstance(typ, tuple) and typ[0] == "→", "input type dom")
         return Value((*SET, typ[1]), None if data is None else tuple(k for k, _ in data))

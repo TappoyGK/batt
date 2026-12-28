@@ -23,7 +23,7 @@ def searches():
     assert get == search_contract("18-transactions", "get") == search_contract("notation", "get")
     first = search_contract("06-errors", "first")
     assert get[1:] == ["    defined ⇔ k ∈ dom(m)", "    failed ⇔ false", "    post result = m[k]"]
-    assert first[1:] == ["    defined ⇔ len(xs) > 0", "    failed ⇔ false", "    post result = xs[0]"]
+    assert first[1:] == ["    defined ⇔ 0 ∈ indices(xs)", "    failed ⇔ false", "    post result = xs[0]"]
 
     # 定義域と、渡すなら 7 という値の条件だけはすべての候補で満たす。
     for values in ((), (7,)):

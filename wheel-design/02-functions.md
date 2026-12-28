@@ -127,7 +127,7 @@ fn leave(s: Scene, p: s.players): Scene
 ```wheel
 fn firstLine(files: Text ⇀ Seq[Text], path: Text): Text
     pre path ∈ dom(files)
-    pre len(files[path]) > 0
+    pre 0 ∈ indices(files[path])
     failed ⇔ false
     post result = files[path][0]
 {
@@ -143,7 +143,7 @@ fn firstLine(files: Text ⇀ Seq[Text], path: Text): Text
 | キーがあり、行数が 0 | 二つの `pre` | 二つ目の `pre` の違反。先頭を読まない |
 | キーがあり、先頭行が空文字列 | 二つの `pre` | 空文字列を渡す。先頭の読み取りと `post` のために範囲を検査し直す必要はない |
 
-一つ目の `pre` を通った後なので、二つ目で `files[path]` を読める。本体では両方の条件を使え、`post` は本体が渡した値との一致から示せる。呼び出し側が `path ∈ dom(files) ∧ len(files[path]) > 0` の真の枝で呼ぶなら、二つの `pre` も省ける。偽のときに別の処理をする分岐まで消す根拠にはならない。
+一つ目の `pre` を通った後なので、二つ目で `files[path]` を読める。本体では両方の条件を使え、`post` は本体が渡した値との一致から示せる。呼び出し側が `path ∈ dom(files) ∧ 0 ∈ indices(files[path])` の真の枝で呼ぶなら、二つの `pre` も省ける。偽のときに別の処理をする分岐まで消す根拠にはならない。
 
 - **合流**　呼び出しまでの全経路で必要な事実が成立するときに使える。片方だけで確認して合流したら、確認しなかった側には検査が要る。両方が別々の根拠で同じ条件を示していてもよい。
 - **値の対応**　同じ値を別名で受けても根拠は残る。同じ名前に見えても、再読み込み後の写像に古い事実を移せない。更新後もそのキーの行が同じと示せた場合は移せる。

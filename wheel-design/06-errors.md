@@ -8,7 +8,7 @@
 
 ```wheel
 fn first[T](xs: Seq[T]): T or none
-    defined ⇔ len(xs) > 0
+    defined ⇔ 0 ∈ indices(xs)
     failed ⇔ false
     post result = xs[0]
 ```
@@ -25,11 +25,11 @@ fn first[T](xs: Seq[T]): T or none
 `defined` は値を渡す場合に真となる。`⇔` は左右の条件が必要十分の関係にあることを表す。すべての入力で `first` が正常に完了すると示せたとき、値の有無と内容は次の二式で表せる。
 
 ```text
-dom(first) = { xs ∈ Seq[T] | len(xs) > 0 }
+dom(first) = { xs ∈ Seq[T] | 0 ∈ indices(xs) }
 ∀xs ∈ dom(first). first(xs) = xs[0]
 ```
 
-普通の `pre len(xs) > 0` に置き換えると、空列での呼び出しが契約違反になり、仕様が変わる。先頭の値が 0、偽、空文字列でも値は存在する。
+普通の `pre 0 ∈ indices(xs)` に置き換えると、空列での呼び出しが契約違反になり、仕様が変わる。先頭の値が 0、偽、空文字列でも値は存在する。
 
 `defined ⇔` の検査を実行時に残す場合は、値を渡す出口で右辺が真であること、渡さない出口で偽であることを検査する。後者には `result` がなく、`post` の `xs[0]` も実行しない。契約違反を代替処理で隠してはならない。検査のために本体を再実行する必要もない。終了しない計算にはどちらの出口もなく、停止性の保証は別に必要になる。
 

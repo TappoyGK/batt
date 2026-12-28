@@ -250,7 +250,7 @@ A や B がさらに列、集合、写像なら同じ規則を繰り返す。例
 ```wheel
 fn gather(s: Text, order: Seq[indices(s)]): Text
     failed ⇔ false
-    post len(result) = len(order)
+    post indices(result) = indices(order)
     post ∀j ∈ indices(order). result[j] = s[order[j]]
 ```
 

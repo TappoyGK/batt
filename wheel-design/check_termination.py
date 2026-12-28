@@ -5,15 +5,51 @@ from graphlib import CycleError, TopologicalSorter
 from itertools import combinations, permutations, product
 import re
 
+from check_names import public
+from check_notation import BLOCK
 from check_review import document
+from names import Scope
 
 
-def shorter_functions(chapter):
+def size_names(header):
+    """仕様06の形の公開証明に限る。証明の提供側は検査済みとする。"""
+    scope = Scope(public({"m.spec.wh": header}), "m.spec.wh")
+    sizes = {"Seq": set(), "Set": set()}
+    arg = ("local", 0)
+    domains = {"Seq": ("call", "indices", arg), "Set": arg}
+    for d in scope.unit.declarations:
+        if d.kind != "proof":
+            continue
+        sig, local = scope.routine(d)
+        if sig.effects or sig.requirements != (False,):
+            continue
+        match sig.values:
+            case (("apply", kind, ("generic", 0)),) if kind in domains:
+                domain = domains[kind]
+            case _:
+                continue
+        # 同名の indices を定義すると、総和の範囲は組み込みと別の参照になる。
+        clauses = tuple((tag, scope.term(expr, local)) for tag, expr in d.contracts)
+        for fn in scope.unit.declarations:
+            if fn.kind != "fn":
+                continue
+            call = ("call", ("value", scope.module, fn.name), arg)
+            if clauses == (("post", ("↓", call)), ("post", ("=", call, ("∑", domain, "1")))):
+                sizes[kind].add(fn.name)
+    return sizes
+
+
+SIZE_HEADER, = (s for s in BLOCK.findall(document("spec/06-operations")) if s.startswith("fn ") and "\nproof " in s)
+LENGTHS = size_names(SIZE_HEADER)["Seq"]
+
+
+def shorter_functions(chapter, lengths=LENGTHS):
     """この例で検査済みとする、非空の列を一つ短くする公開宣言を読む。"""
-    return set(re.findall(
+    matches = re.findall(
         r"^fn (\w+)\[T\]\(xs: Seq\[T\]\): Seq\[T\]\n"
-        r"    pre len\(xs\) > 0\n    failed ⇔ false\n"
-        r"    post len\(result\) = len\(xs\) − 1$", chapter, re.M))
+        r"    pre (\w+)\(xs\) > 0\n    failed ⇔ false\n"
+        r"    post \2\(result\) = \2\(xs\) − 1$", chapter, re.M)
+    return {fn for fn, size in matches if size in lengths}
 
 
 def relation(expr, *, nonempty=(), shorter=(), members=(), rests=None):
@@ -88,6 +124,18 @@ def sequences():
 
     shorter = shorter_functions(chapter)
     assert "tail" in shorter
+    assert size_names(SIZE_HEADER) == {"Seq": {"len"}, "Set": {"count"}}
+    renamed_sizes = size_names(SIZE_HEADER.replace("len", "length").replace("count", "size"))
+    assert renamed_sizes == {"Seq": {"length"}, "Set": {"size"}}
+    assert size_names(SIZE_HEADER.replace("xs", "items"))["Seq"] == LENGTHS
+    assert shorter_functions(chapter.replace("len(", "length("), renamed_sizes["Seq"]) == shorter
+    for header in (SIZE_HEADER.replace("    post len(xs)↓\n", ""),
+                   SIZE_HEADER.replace("∑(i ∈ indices(xs)) 1", "0"),
+                   SIZE_HEADER.replace("∑(i ∈ indices(xs)) 1", "∑(i ∈ indices(xs) | i > 0) 1"),
+                   "fn indices[T](xs: Seq[T]): Set[ℕ]\n" + SIZE_HEADER):
+        assert not shorter_functions(chapter, size_names(header)["Seq"])
+    assert not size_names(SIZE_HEADER.replace("∑(x ∈ s) 1", "∑(x ∈ s) 2"))["Set"]
+    print("sizes: public conclusions survive renaming, missing or altered evidence excluded")
     renamed = shorter_functions(chapter.replace("fn tail[", "fn rest["))
     assert relation("rest(a)", nonempty={"a"}, shorter=renamed) == ("a", True)
     unchanged = shorter_functions(chapter.replace("len(result) = len(xs) − 1", "len(result) = len(xs)"))

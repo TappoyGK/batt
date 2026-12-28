@@ -15,7 +15,7 @@ from type_rules import Check, locals_of
 
 
 SPEC = document("spec/06-operations")
-MIX, HELPERS, HEALTH = BLOCK.findall(SPEC)
+MIX, SIZES, HELPERS, HEALTH = BLOCK.findall(SPEC)
 SCOPE = Scope(public({"m.spec.wh": ""}), "m.spec.wh")
 
 
@@ -83,21 +83,21 @@ def logic_and_text():
         reject("type mismatch", evaluate, left + " 1")
     reject("counterexample at ÷", evaluate, "false ⇔ (1 ÷ 0 = 0.0)")
     expect("¬false", True)
-    expect('len("車輪")', 2)
+    expect('indices("車輪") = {0, 1}', True)
     expect('"日"[0] = Code(26085)', True)
     expect('"が" ≠ "か" ++ [Code(12441)]', True)
-    expect('len("\\0\\t\\n\\r\\\\\\"")', 6)
+    expect('indices("\\0\\t\\n\\r\\\\\\"") = {0, 1, 2, 3, 4, 5}', True)
     for n in (0, 55295, 57344, 1114111):
         expect(f"Code({n})", chr(n))
     for n in ("−1", "55296", "57343", "1114112"):
         reject("counterexample at Code", evaluate, f"Code({n})")
-    reject("input type count", evaluate, "count([1])")
-    reject("input type len", evaluate, "len({1})")
+    reject("input type indices", evaluate, "indices({1})")
+    reject("input type dom", evaluate, "dom([1])")
     print("logic and text: truth tables, skipped expressions, scalar boundaries and escapes OK")
 
 
 def containers():
-    expect("count({1, 1, 2})", 2)
+    expect("∑(x ∈ {1, 1, 2}) 1", 2)
     expect("indices([4, 4]) = {1, 0}", True)
     expect("∑(j ∈ indices([4, 4])) [4, 4][j]", 8)
     expect("∑(j ∈ {1, 2} | j > 2) (1 ÷ 0) = 0.0", True)
@@ -106,7 +106,7 @@ def containers():
     expect("⋃(j ∈ {1, 2}) {j, 0}", {0, 1, 2})
     expect("⋂(j ∈ {1, 2}) {j, 0}", {0})
     reject("counterexample at ⋂", evaluate, "⋂(x ∈ {1} | x > 1) {x}")
-    expect("∀x ⊆ {1, 2}. count(x) ≤ 2", True)
+    expect("∀x ⊆ {1, 2}. (∑(i ∈ x) 1) ≤ 2", True)
     expect('∃x ∈ indices(""). true', False)
     expect('∀x ∈ indices(""). false', True)
     expect("{1, 2} ∩ {2, 3} ⊆ {2}", True)
@@ -123,13 +123,64 @@ def containers():
     print("containers: set algebra, disjoint maps, quantifiers, sequence order and aggregates OK")
 
 
-def builtin_boundary():
-    # 要素の重複があっても添字の個数は変わらない。空のときも同じ等式を使う。
-    for xs in ('""', '"日日"', "[4, 4, 7]"):
-        expect(f"len({xs}) = count(indices({xs}))", True)
-    for s in ('indices("")', "{4, 4, 7}", "dom({1 ↦ 7, 2 ↦ 7})"):
-        expect(f"count({s}) = ∑(x ∈ {s}) 1", True)
+def size_functions():
+    # 宣言がなければ名前解決で止まる。公開宣言だけで呼び先と結果の型が決まる。
+    for name, arg in (("len", '"車輪"'), ("count", "{1, 2}")):
+        reject(f"unknown value {name} ", evaluate, f"{name}({arg})")
+    scope = Scope(public({"m.spec.wh": SIZES}), "m.spec.wh")
+    reject("no match count", evaluate, "count([1])", scope)
+    reject("no match len", evaluate, "len({1})", scope)
+    actor = "record Actor { act: fn(ℤ): Bool }\nfn actor(): Actor\n    failed ⇔ false"
+    actors = Scope(public({"m.spec.wh": SIZES + actor}), "m.spec.wh")
+    reject("Eq required", evaluate, "[actor()] = [actor(), actor()]", actors)
+    assert evaluate("1 ∈ indices([actor()])", actors) == ("Bool", False)
+    assert evaluate("1 ∈ indices([actor(), actor()])", actors) == ("Bool", True)
+    assert not run(actors, "let a: Actor ≔ actor()\nlet n: ℕ ≔ len([a, a])\nn").residual
 
+    # 結果が常に 0 でも同じ型を持てる。名前だけで計算したり添字を保証したりしない。
+    other = "fn len[T](xs: Seq[T]): ℕ\n    failed ⇔ false\n    post result = 0"
+    different = Scope(public({"m.spec.wh": other}), "m.spec.wh")
+    check = run(different, "let n: ℕ ≔ len([4, 4])\nn")
+    assert check.calls == ["m.spec.wh:1"] and not check.residual
+    assert evaluate("len([4, 4])", different) == ("ℤ", None)
+    reject("counterexample at index", evaluate, "[4, 4][2]", different)
+
+    # 実際の例の本体に具体的な入力を与える。宣言に対応した総和かも比較する。
+    cases = {
+        "len": (('""', 0), ('"車輪"', 2), ("[4, 4, 7]", 3)),
+        "count": (('indices("")', 0), ("{4, 4, 7}", 2), ("dom({1 ↦ 7, 2 ↦ 7})", 2)),
+    }
+    compiler = provide(source_files(EXAMPLES / "compiler"))
+    audio = provide(source_files(EXAMPLES / "audio"))
+    for package, module, name in ((compiler, "syntax", "len"), (compiler, "compiler", "count"),
+                                  (audio, "sound", "len")):
+        header = Scope(package, module + ".spec.wh")
+        impl = Scope(package, module + ".wh")
+        declarations = {d.name: d for d in header.unit.declarations}
+        implementations = {d.name: d for d in impl.unit.declarations}
+        for example in scope.unit.declarations:
+            if example.name in (name, name + "Value"):
+                d = declarations[example.name]
+                assert (d.signature, d.contracts) == (example.signature, example.contracts)
+        fn, body = declarations[name], implementations[name]
+        _, (_, term) = impl.term(body.body, impl.routine(body)[1])
+        assert term == header.term(fn.contracts[-1][1][2], header.routine(fn)[1])
+        proof = implementations[name + "Value"]
+        steps = impl.term(proof.body, impl.routine(proof)[1])
+        assert steps == ("steps", ("assert", ("≥", term, "0")))
+        for source, expected in cases[name]:
+            call = run(header, f"let n: ℕ ≔ {name}({source})\nn")
+            assert call.calls == [f"{header.file}:{fn.line}"] and not call.residual
+            check = Check(impl)
+            arg = check.expr(impl.term(parse(source), {}), {})
+            result = check.expr(term, locals_of([arg]))
+            check.accept(result, "ℕ", "tail")
+            check.finish()
+            assert plain(result) == expected and not check.residual
+    print("sizes: explicit declarations, ordinary calls, compiler and audio sums OK")
+
+
+def builtin_boundary():
     # 同じ名前と型でも、空集合を返す宣言に全添字の保証はない。
     header = """fn indices[T](xs: Seq[T]): Set[ℕ]
     failed ⇔ false
@@ -140,7 +191,7 @@ def builtin_boundary():
     reject("order required", evaluate, "[i | i ∈ indices([4, 4])]", scope)
     assert evaluate("[4, 4][1]", scope) == ("ℤ", 4)
     reject("counterexample at index", evaluate, "[4, 4][2]", scope)
-    print("builtin boundary: size equations and same-signature shadowing of indices OK")
+    print("builtin boundary: same-signature shadowing of indices OK")
 
 
 def names():
@@ -151,8 +202,8 @@ def names():
         reject("type arity", public, {"m.spec.wh": f"fn f(x: {typ}): Bool"})
     for name in ("max", "empty", "only", "image", "first", "restrict", "round", "divRem", "foldSet"):
         reject(f"unknown value {name} ", evaluate, name + "(0)")
-    shadow = Scope(public({"m.spec.wh": "fn len(x: ℕ): ℕ"}), "m.spec.wh")
-    reject("no match len", evaluate, 'len("車輪")', shadow)
+    shadow = Scope(public({"m.spec.wh": "fn indices(x: ℕ): ℕ"}), "m.spec.wh")
+    reject("no match indices", evaluate, 'indices("車輪")', shadow)
 
     # 説明用の関数は実装ファイルの非公開関数として読む。
     package = provide({"m.spec.wh": "", "m.wh": HELPERS})
@@ -235,6 +286,7 @@ def game():
 
 if __name__ == "__main__":
     names()
+    size_functions()
     builtin_boundary()
     numbers()
     logic_and_text()

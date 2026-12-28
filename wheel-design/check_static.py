@@ -101,7 +101,7 @@ def access(expr):
 
 def condition(expr):
     # 読み取る項と条件の極性。empty のときは偽の枝で読める。
-    sequence = re.fullmatch(r"empty\((\w+)\)|len\((\w+)\) > 0", expr)
+    sequence = re.fullmatch(r"empty\((\w+)\)|0 ∈ indices\((\w+)\)", expr)
     if sequence:
         empty, nonempty = sequence.groups()
         return at(empty or nonempty, "0"), bool(nonempty)
@@ -183,7 +183,7 @@ def examples():
     get = body("06-errors", "get")
     table = body("03-higher-order", "tabulate")
     assert search("first", first) == search("get", get) == mapping(table) == "proved"
-    assert search("first", "if len(xs) > 0 then xs[0] else none") == "proved"
+    assert search("first", "if 0 ∈ indices(xs) then xs[0] else none") == "proved"
     indirect = first.replace("xs[0]", "xs[i]").replace("let a:", "let i: ℕ ≔ 0 let a:")
     assert search("first", indirect) == "proved"
     assert search("first", indirect.replace("ℕ ≔ 0", "ℕ ≔ 1")) == "counterexample"

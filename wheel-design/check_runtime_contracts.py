@@ -9,7 +9,7 @@ from check_transactions import Store, Violation, fail, normal
 
 
 KEY = "path ∈ dom(files)"
-LINE = "len(files[path]) > 0"
+LINE = "0 ∈ indices(files[path])"
 
 
 def first_line():

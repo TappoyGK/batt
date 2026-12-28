@@ -35,12 +35,12 @@ fn fire(button: port.Button): (Bullet ⇀ ℕ) !{fresh Bullet}
     post ∀b ∈ dom(result). created(b)
 {
     let ps: Seq[ℕ] ≔ powers(button)
-    if len(ps) = 0 then
+    if 0 ∉ indices(ps) then
         let empty: Set[Bullet] ≔ ∅
         { b ↦ 0 | b ∈ empty }
     else
         let b: Bullet ≔ fresh Bullet
-        if len(ps) = 1 then { b ↦ ps[0] }
+        if 1 ∉ indices(ps) then { b ↦ ps[0] }
         else
             let c: Bullet ≔ fresh Bullet
             { b ↦ ps[0], c ↦ ps[1] }

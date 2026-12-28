@@ -19,6 +19,14 @@ record Report {
     problems: Set[Problem]
 }
 
+fn count[T](s: Set[T]): ℕ
+    failed ⇔ false
+    post result = ∑(x ∈ s) 1
+
+proof countValue[T](s: Set[T])
+    post count(s)↓
+    post count(s) = ∑(x ∈ s) 1
+
 // 各行を syntax.read で読み、Valid だけを decls に、Invalid を Source にする。
 // 同名の宣言が二つ以上あれば、参照がなくてもその名前につき一件を報告する。
 fn check(rows: Seq[Text]): Report

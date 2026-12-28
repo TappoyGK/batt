@@ -1,3 +1,11 @@
+impl fn len[T](xs: Seq[T]): ℕ {
+    ∑(i ∈ indices(xs)) 1
+}
+
+impl proof lenValue[T](xs: Seq[T]) {
+    assert (∑(i ∈ indices(xs)) 1) ≥ 0
+}
+
 impl fn current(published: Seq[Levels]): Levels {
     if len(published) = 0 then Levels { music ≔ 0, voice ≔ 0 }
     else published[len(published) − 1]
