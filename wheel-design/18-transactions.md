@@ -52,8 +52,8 @@ fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Re
             before.a.balance[t.source] ≥ n ∧
             after.a = before.a with {
                 balance[p ∈ {t.source, t.target}] ≔
-                    before.a.balance[p] + (if p = t.target then n else 0)
-                        − (if p = t.source then n else 0)
+                    before.a.balance[p] + (if p = t.target then n else 0) −
+                        (if p = t.source then n else 0)
             }
     })
     post result = ledger.Ok ⇒
@@ -255,8 +255,8 @@ fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Re
             before.a.balance[t.source] ≥ n ∧
             after.a = before.a with {
                 balance[p ∈ {t.source, t.target}] ≔
-                    before.a.balance[p] + (if p = t.target then n else 0)
-                        − (if p = t.source then n + 1 else 0)
+                    before.a.balance[p] + (if p = t.target then n else 0) −
+                        (if p = t.source then n + 1 else 0)
             }
     })
     post result = ledger.Ok ⇒
@@ -370,13 +370,14 @@ use payment
 impl fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcome
     !{a!debit, a!credit, j!accept}
 {
-    let _: ledger.Reply ≔ payment.transfer!(a, j; t)
-        fail { ledger.Err(e) ↦ Declined(e) }
+    let _: ledger.Reply ≔ payment.transfer!(a, j; t) fail {
+        ledger.Err(e) ↦ Declined(e)
+    }
     ret Paid
 }
 ```
 
-呼び出しに付けた `fail { … }` は、その呼び出しが異常終了したときに限り使う。各枝の右辺は呼び出し側が `fail` で渡すものを指定する。`settle` の実装と `transfer` の公開契約から、振込の実装を開かずに次の経路を読める。
+呼び出しに付けた `fail { … }` は、その呼び出しが異常終了したときに限り使う。[式の文法案](spec/02-expressions.md)では、詰め替えの `fail` を呼び出しの閉じ括弧と同じ行に置く。改行後の `fail { k ↦ v }` は写像を渡して異常終了する別の出口になる。各枝の右辺は呼び出し側が `fail` で渡すものを指定する。`settle` の実装と `transfer` の公開契約から、振込の実装を開かずに次の経路を読める。
 
 | `transfer` の出口 | `settle` の出口 | 同じ取引の続き |
 | --- | --- | --- |

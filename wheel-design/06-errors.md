@@ -116,7 +116,7 @@ wheel でも `T or none` は関数の返し方だけを表す。`none` は値を
 
 ```wheel
 let x: T ≔ first(xs) or fallback()
-if let x: T ≔ first(xs) then use(x) else onEmpty()
+if let x: T ≔ first(xs) then onValue(x) else onEmpty()
 ```
 
 各例で `xs: Seq[T]` とし、`first(xs)` は一度だけ実行する。[束縛する型](10-inference.md#局所変数に型を書く範囲)への所属違反では `else` に進めない。`or` の右辺と `if let` の `else` 側は、値を受け取らなかったときだけ実行する。右辺にも同じ返し方の関数を置ける。どちらからも値が得られなければ、呼び出した場所でさらに処理するか、同じ返し方を許す関数に委譲する。

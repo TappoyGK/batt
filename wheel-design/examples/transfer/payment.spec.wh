@@ -10,8 +10,8 @@ fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Re
             before.a.balance[t.source] ≥ n ∧
             after.a = before.a with {
                 balance[p ∈ {t.source, t.target}] ≔
-                    before.a.balance[p] + (if p = t.target then n else 0)
-                        − (if p = t.source then n else 0)
+                    before.a.balance[p] + (if p = t.target then n else 0) −
+                        (if p = t.source then n else 0)
             }
     })
     post result = ledger.Ok ⇒

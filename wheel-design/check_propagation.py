@@ -4,6 +4,8 @@ from itertools import product
 import re
 
 from check_effects import Rejected, check_limit, reject, require_call
+from check_expressions import parse
+from check_lexical import Invalid
 from check_modules import module_sources, read_spec
 from check_transactions import (
     LEDGER, ROOT, State, Store, Violation, fail, normal, signature_of, transfer,
@@ -63,28 +65,41 @@ def checkout():
         [normal("Paid"), *(fail(("Declined", e)) for e in reasons)]))
 
     def compile_body(source):
-        code = " ".join(source.split("\n{\n", 1)[1].split())
-        match = re.fullmatch(
-            r"let _: ledger\.Reply ≔ payment\.transfer!\((\w+), (\w+); t\)"
-            r"(?: fail \{ ledger\.Err\(e\) ↦ ([^{}]+) \})? ret Paid \}", code)
-        if not match:
-            raise Rejected("unsupported body")
-        a, j, expr = match.groups()
-        check_limit(require_call(caller, names, callee, (a, j)), caller.allowed)
+        # 改行を消すと、末尾の fail と詰め替えの fail の区別を失う。
+        code = source.split("\n{\n", 1)[1].rsplit("}", 1)[0]
+        try:
+            tree = parse(code, body=True)
+        except Invalid as error:
+            raise Rejected("invalid syntax") from error
+        match tree:
+            case ("body", ("let", (":", "_", "ledger.Reply"), node), ("ret", "Paid")):
+                call, expr = node, None
+            case _:
+                raise Rejected("unsupported body")
+        match node:
+            case ("convert", callee_node, ("↦", ("case", (".", "ledger", "Err"), "e"), value)):
+                call, expr = callee_node, value
+        match call:
+            case ("call!", (".", "payment", "transfer"), ("effects", a, j), "t"):
+                check_limit(require_call(caller, names, callee, (a, j)), caller.allowed)
+            case _:
+                raise Rejected("unsupported call")
         if expr is None:
             return plan(reply, outcome)
-        if expr.startswith(("ret ", "fail ")) or "!" in expr or "?" in expr:
+        if expr[0] == "call!":
             raise Rejected("not a pure result expression")
-        if expr not in ("Declined(e)", "Paid"):
+        if expr not in (("call", "Declined", "e"), "Paid"):
             raise Rejected("wrong result type")
-        rules = {(e,): (("Declined", e),) if expr == "Declined(e)" else ("Paid",)
+        rules = {(e,): ("Paid",) if expr == "Paid" else (("Declined", e),)
                  for e in reasons}
         return plan(reply, outcome, rules)
 
     repack = compile_body(body)
-    reject("missing conversion", compile_body, re.sub(r"\s+fail \{.*?\}", "", body))
-    for expr in ("ret Paid", "fail Paid", "j!reject(t, e)", "convert(e)?"):
-        reject("not a pure result expression", compile_body, body.replace("Declined(e)", expr))
+    reject("missing conversion", compile_body, re.sub(r"\s+fail \{[^{}]*\}", "", body))
+    reject("invalid syntax", compile_body, body.replace(") fail {", ")\n        fail {"))
+    for expr in ("ret Paid", "fail Paid", "convert(e)?", "if p then ret Paid else Declined(e)"):
+        reject("invalid syntax", compile_body, body.replace("Declined(e)", expr))
+    reject("not a pure result expression", compile_body, body.replace("Declined(e)", "j!reject(t, e)"))
     reject("caller forbids this failure", compile_body, body.replace("Declined(e)", "Paid"))
     reject("wrong result type", compile_body, body.replace("Declined(e)", "ledger.Err(e)"))
     # 仮に Ok も失敗として届くなら、Err だけでは網羅できない。
