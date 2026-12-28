@@ -1,0 +1,42 @@
+use code
+use names
+use package
+use scope
+
+// 実行時に残す所属の検査。kind は値を受け取る場所で、let、argument、field、tail、ret、fail のどれか。
+record Check {
+    module: Text
+    name: Text
+    kind: Text
+    ty: names.Term
+    at: names.Place
+}
+
+// 実行時に出口で調べる契約の節。at は宣言した節の位置。
+record Kept {
+    module: Text
+    name: Text
+    kind: Text
+    at: names.Place
+}
+
+// definitions は型の中身。項目とケースは宣言した順に並ぶ。
+record Program {
+    definitions: Seq[scope.Definition]
+    functions: Seq[code.Function]
+    subsets: Seq[code.Subset]
+    checks: Seq[Check]
+    kept: Seq[Kept]
+}
+
+type Meaning ≔ Sound(Program) | Unsound(names.Problem)
+
+type Verdict ≔ Accepted(Seq[Check], Seq[Kept]) | Rejected(names.Problem) | Unsupported(names.Problem)
+
+// 型の条件、契約、出口が守られるかを経路ごとに調べ、示せないものを実行時の検査として残す。
+// 呼び出し先は公開宣言だけを使い、反例になる入力が必ず届く違反は拒否する。
+fn program(files: Seq[package.File], roots: Seq[Text]): Meaning
+    failed ⇔ false
+
+fn check(files: Seq[package.File], roots: Seq[Text]): Verdict
+    failed ⇔ false

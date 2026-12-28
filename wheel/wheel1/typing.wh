@@ -268,7 +268,7 @@ fn conditionsIn(c: Context, x: tree.Tree, l: Locals, out: Seq[Condition]): Step
             let Shape(t) ≔ resolved(c, scope.term(c.within, base, l.env, names.TypeName))?
             let Shape(s) ≔ shapeOf(c, l, t, name.start)?
             let Finished(z) ≔ truth(c, y, introduce(l, name.spelling, [s], []))?
-            Conditions(more ++ [Condition { at ≔ names.Place { file ≔ c.within.file.path, at ≔ name.start }, condition ≔ z }])
+            Conditions(more ++ [Condition { at ≔ names.Place { file ≔ c.within.file.path, at ≔ name.start }, of ≔ word(""), condition ≔ z }])
         tree.Apply(_, xs) ↦ conditionsFrom(c, xs, 0, l, out)
         tree.Tuple(xs) ↦ conditionsFrom(c, xs, 0, l, out)
         tree.Binary(op, a, b) ↦ if op.spelling = "×" then Conditions(out) else conditionsFrom(c, [a, b], 0, l, out)
@@ -1631,7 +1631,8 @@ fn data(linked: pairing.Linked, s: scope.Scope, d: tree.Tree, out: Seq[Condition
             if ¬isVariants(x) then
                 let Shape(t) ≔ resolved(c, scope.term(c.within, x, l.env, names.TypeName))?
                 let Shape(_) ≔ shapeOf(c, l, t, name.start)?
-                conditionsIn(c, x, l, out)
+                let Conditions(more) ≔ conditionsIn(c, x, l, [])?
+                Conditions(out ++ owned(more, names.Named(names.TypeName, s.file.module, name.spelling), isSubset(x), 0, []))
             else
                 let Shape(_) ≔ partsFrom(c, name.spelling, 0)?
                 payloadsFrom(c, variantsOf(x), 0, l, out)
@@ -1644,6 +1645,25 @@ fn data(linked: pairing.Linked, s: scope.Scope, d: tree.Tree, out: Seq[Condition
         tree.Effect(_, name, _) ↦ unsupported(plain(linked, s, name.start), "an effect", name.start)
         _ ↦ Conditions(out)
     }
+}
+
+fn isSubset(x: tree.Tree): Bool
+    failed ⇔ false
+{
+    match x {
+        tree.Subset(_, _, _) ↦ true
+        _ ↦ false
+    }
+}
+
+// 一番外の条件は最後に来る。
+fn owned(xs: Seq[Condition], ty: names.Term, subset: Bool, i: ℕ, out: Seq[Condition]): Seq[Condition]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else owned(xs, ty, subset, i + 1, out ++ [Condition {
+        at ≔ xs[i].at, of ≔ if subset ∧ i + 1 ∉ indices(xs) then ty else word(""), condition ≔ xs[i].condition
+    }])
 }
 
 fn genericNames(xs: Seq[tree.Tree], i: ℕ, out: Seq[scope.Binding]): Seq[scope.Binding]
@@ -1844,7 +1864,7 @@ fn clause(c: Context, x: tree.Tree, l: Locals, out: Seq[Clause]): Step
             if name.spelling = "trace" then unsupported(c, "trace", name.start)
             else
                 let Finished(z) ≔ truth(inClause(c, name.spelling), y, l)?
-                Clauses(out ++ [Clause { kind ≔ name.spelling, condition ≔ z }])
+                Clauses(out ++ [Clause { at ≔ name.start, kind ≔ name.spelling, condition ≔ z }])
         _ ↦ wrong(c, names.WrongKind, "", place(c, x))
     }
 }

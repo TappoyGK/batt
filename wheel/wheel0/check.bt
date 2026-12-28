@@ -1128,7 +1128,21 @@ fn Checker.#membership(t: Typed, ty: text) -> values.Formula* {
     if self->known->compare(self->#length(t.value), self->#zero()) == values.Relation.Same {
         return new values.Formula.Truth(true)
     }
-    // Items with a condition
+    // Items with a condition: each of them, or those of both sides
+    if let item = types.element(ty) {
+        let term: code.Term* = new code.Term.Bool(false)
+        if let items = self->known->parts_of(t.value, "[]") {
+            let mut f: values.Formula* = new values.Formula.Truth(true)
+            for v in items {
+                f = values.both(f, self->#membership(typed(self->table.shape(item), v, term), item))
+            }
+            return f
+        }
+        if let sides = self->known->parts_of(t.value, "++") {
+            let left: values.Formula* = self->#membership(typed(t.ty, sides[0], term), ty)
+            return values.both(left, self->#membership(typed(t.ty, sides[1], term), ty))
+        }
+    }
     return true_of(self->known->#computed())
 }
 
@@ -1707,6 +1721,10 @@ fn Checker.#block(b: ast.Body, outer: binding_list.ChunkChain) -> code.Block {
         }
         let mut ty: text = "ℕ"
         if l.of_code {
+            let named: ast.NameExpr = ast.NameExpr { pos: l.pos, path: new ["Code"] }
+            if !self->is_builtin(named, names, "Code") {
+                self->#reject("type", l.pos, "'Code' is declared here, and this one takes nothing apart")
+            }
             self->#need(v.ty, "Char", l.pos)
             v = self->#code_of(v)
         } else {

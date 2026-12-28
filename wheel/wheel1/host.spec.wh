@@ -1,3 +1,4 @@
+use meaning
 use pairing
 use source
 use typing
@@ -8,4 +9,10 @@ fn check(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[so
     failed ⇔ false
 
 fn typing(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): typing.Verdict or none
+    failed ⇔ false
+
+fn program(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): meaning.Meaning or none
+    failed ⇔ false
+
+fn meaning(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): meaning.Verdict or none
     failed ⇔ false

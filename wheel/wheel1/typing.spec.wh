@@ -1,9 +1,11 @@
 use names
 use package
 use pairing
+use source
 use typed
 
 record Clause {
+    at: source.Pos
     kind: Text
     condition: typed.Expr
 }
@@ -15,9 +17,10 @@ record Routine {
     body: Seq[typed.Expr]
 }
 
-// 部分型の条件。Local(0) がその値。
+// 部分型の条件。Local(0) がその値。of は条件の付いた型の宣言で、型の中に書いた条件なら Word("")。
 record Condition {
     at: names.Place
+    of: names.Term
     condition: typed.Expr
 }
 

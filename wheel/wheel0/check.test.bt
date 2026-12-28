@@ -286,6 +286,7 @@ test "check: records and cases" {
     assert with_types("fn f(s: Shape): Shape", "Row([Dot, s])").eq("accept")
     assert with_types("fn f(c: Char): Char", "let Code(n) ≔ c\nCode(n)").eq("accept")
     assert with_types("fn f(n: ℕ): Char", "Code(n)").starts_with("unsupported")
+    assert outcome("", "", "fn Code(n: ℤ): ℤ ≔ n\nfn f(c: Char): ℤ {\nlet Code(n) ≔ c\nn\n}").starts_with("type")
     assert outcome("", "record R { r: R }", "").starts_with("type")
 }
 
@@ -339,4 +340,13 @@ test "check: '?' needs a value that may be absent" {
     let two: text = "fn g(n: ℤ): ℤ ≔ n\nfn f(n: ℤ): ℤ or none {\nlet x: ℤ ≔"
     assert outcome("", "", "#{two} n?\nx\n}").starts_with("absence")
     assert outcome("", "", "#{two} g(n)?\nx\n}").starts_with("absence")
+}
+
+test "check: the items of a sequence that is put together" {
+    let sig: text = "fn f(xs: Seq[ℕ], n: ℕ, z: ℤ): Seq[ℕ]"
+    assert outcome("", "", "#{sig} ≔ xs ++ [n, n + 1]").eq("accept")
+    assert outcome("", "", "#{sig} ≔ [n] ++ xs ++ xs").eq("accept")
+    assert outcome("", "", "#{sig} ≔ xs ++ [z]").starts_with("unsupported")
+    assert outcome("", "", "#{sig} ≔ [0, −1]").starts_with("membership")
+    assert outcome("", "", "#{sig} { if z > 0 then [z] else xs }").eq("accept")
 }

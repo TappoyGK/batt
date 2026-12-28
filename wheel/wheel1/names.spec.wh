@@ -34,6 +34,7 @@ type Reason ≔
     | Domain | EntryArguments | Operator
     | NoMatch | Ambiguous | TypeMismatch | NeedType | NeedEq | NeedValue | NoAbsence
     | Arguments | BadPattern | LeavesOut | Unsupported
+    | Membership | Contract
     | MissingImpl | MissingMarker | UndeclaredImpl | Mismatch
 
 // what は問題の名前。other は比べた相手の位置で、なければ空。

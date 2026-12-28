@@ -1,3 +1,4 @@
+use meaning
 use package
 use pairing
 use source
@@ -15,6 +16,18 @@ impl fn typing(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: 
     let some: Seq[Text] ≔ lines(roots)?
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
     typing.check(files, some)
+}
+
+impl fn program(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): meaning.Meaning or none {
+    let some: Seq[Text] ≔ lines(roots)?
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    meaning.program(files, some)
+}
+
+impl fn meaning(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): meaning.Verdict or none {
+    let some: Seq[Text] ≔ lines(roots)?
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    meaning.check(files, some)
 }
 
 fn filesOf(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]]): Seq[package.File] or none
