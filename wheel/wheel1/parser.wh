@@ -1,0 +1,416 @@
+use lexer
+use phrase
+use source
+use tree
+
+impl fn parse(role: Role, bytes: Seq[source.Byte]): Parsed {
+    match lexer.lex(bytes) {
+        lexer.Invalid(reason, at) ↦ Unreadable(reason, at)
+        lexer.Tokens(tokens) ↦ arranged(role, tokens)
+    }
+}
+
+fn arranged(role: Role, tokens: Seq[lexer.Token]): Parsed
+    failed ⇔ false
+{
+    let start: source.Pos ≔ source.start()
+    let nothing: lexer.Token ≔ lexer.Token { kind ≔ lexer.End, spelling ≔ "", start ≔ start, end ≔ 0 }
+    let joined: phrase.Input ≔ phrase.input(joinLines(tokens, 0, []), lastFrom(tokens, 0, nothing))
+    let all: phrase.Input ≔ phrase.input(tokens, nothing)
+    let bad: ℕ ≔ badDot(all, 0)
+    if bad ∈ indices(tokens) then Unexpected("a dot next to its name, or a space after it", tokens[bad])
+    else top(role, joined)
+}
+
+fn lastFrom(tokens: Seq[lexer.Token], i: ℕ, last: lexer.Token): lexer.Token
+    failed ⇔ false
+{
+    if i ∈ indices(tokens) then lastFrom(tokens, i + 1, tokens[i]) else last
+}
+
+// 選択の点は左の対象に接し、区切りの点の後には空白を置く。違反がなければ End の添字を越える。
+fn badDot(p: phrase.Input, i: ℕ): ℕ
+    failed ⇔ false
+{
+    let t: lexer.Token ≔ phrase.at(p, i)
+    let next: lexer.Token ≔ phrase.at(p, i + 1)
+    if i ∉ indices(p.tokens) then i
+    else if t.kind = lexer.Separator ∧ next.start.byte = t.end ∧ next.kind ≠ lexer.Newline then i
+    else if next.kind = lexer.Select ∧ (next.start.byte ≠ t.end ∨ t.kind = lexer.Newline) then i + 1
+    else if i = 0 ∧ t.kind = lexer.Select then 0
+    else badDot(p, i + 1)
+}
+
+// 仕様 02 第1節。式が続く改行を除く。
+fn joinLines(tokens: Seq[lexer.Token], i: ℕ, out: Seq[lexer.Token]): Seq[lexer.Token]
+    failed ⇔ false
+{
+    if i ∉ indices(tokens) then out
+    else if tokens[i].kind = lexer.Newline ∧ goesOn(tokens, i) then joinLines(tokens, i + 1, out)
+    else joinLines(tokens, i + 1, out ++ [tokens[i]])
+}
+
+fn goesOn(tokens: Seq[lexer.Token], i: ℕ): Bool
+    failed ⇔ false
+{
+    (i − 1 ∈ indices(tokens) ∧ opens(tokens[i − 1])) ∨ (i + 1 ∈ indices(tokens) ∧ closes(tokens[i + 1]))
+}
+
+fn opens(t: lexer.Token): Bool
+    failed ⇔ false
+{
+    t.kind = lexer.Separator ∨ t.spelling = "−" ∨ onlyBinary(t.spelling)
+        ∨ t.spelling ∈ {"(", "[", "{", ",", ";", "|", "≔", "↦", "then", "else", "by", "¬"}
+}
+
+fn closes(t: lexer.Token): Bool
+    failed ⇔ false
+{
+    onlyBinary(t.spelling) ∨ t.spelling ∈ {")", "]", "}", ",", ";", "|", "then", "else", "by"}
+}
+
+fn onlyBinary(word: Text): Bool
+    failed ⇔ false
+{
+    word ∈ {
+        "×", "÷", "+", "++", "∩", "∪", "∖", "△", "=", "≠", "<", "≤", ">", "≥", "∈", "∉", "⊆",
+        "∧", "∨", "⇒", "⇔", "or"
+    }
+}
+
+// ファイルの先頭
+
+fn unexpected(p: phrase.Input, i: ℕ, expected: Text): Parsed
+    failed ⇔ false
+{
+    Unexpected(expected, phrase.at(p, i))
+}
+
+fn top(role: Role, p: phrase.Input): Parsed
+    failed ⇔ false
+{
+    let placed: Bool ≔ role = Entry ∨ (role ∈ {Header, Implementation} ∧ phrase.is(p, 0, "on"))
+    if ¬placed then imports(role, p, 0, [], [])
+    else if ¬phrase.is(p, 0, "on") then unexpected(p, 0, "on")
+    else if ¬phrase.isName(p, 1) then unexpected(p, 1, "name")
+    else if ¬phrase.is(p, 2, "\n") then unexpected(p, 2, "the end of the line")
+    else imports(role, p, 3, [phrase.at(p, 1)], [])
+}
+
+fn imports(role: Role, p: phrase.Input, i: ℕ, platform: Seq[lexer.Token], out: Seq[Import]): Parsed
+    failed ⇔ false
+{
+    if ¬phrase.is(p, i, "use") then sharedPart(role, p, i, platform, out)
+    else if ¬phrase.isName(p, i + 1) then unexpected(p, i + 1, "name")
+    else
+        let renamed: Bool ≔ phrase.is(p, i + 2, "as")
+        let j: ℕ ≔ if renamed then i + 3 else i + 1
+        let x: Import ≔ Import { module ≔ phrase.at(p, i + 1), alias ≔ phrase.at(p, j) }
+        if ¬phrase.isName(p, j) then unexpected(p, j, "name")
+        else if ¬phrase.is(p, j + 1, "\n") then unexpected(p, j + 1, "the end of the line")
+        else imports(role, p, j + 2, platform, out ++ [x])
+}
+
+// プラットフォームの entry[…] と入口の impl[…]
+fn sharedPart(role: Role, p: phrase.Input, i: ℕ, platform: Seq[lexer.Token], uses: Seq[Import]): Parsed
+    failed ⇔ false
+{
+    let unit: Unit ≔ Unit { platform ≔ platform, imports ≔ uses, shared ≔ [], declarations ≔ [] }
+    let generic: Bool ≔ role = Platform ∧ phrase.is(p, i, "entry")
+    let actual: Bool ≔ role = Entry ∧ phrase.is(p, i, "impl")
+    if ¬(generic ∨ actual) ∨ ¬phrase.is(p, i + 1, "[") then declarations(role, p, i, unit, [])
+    else match bracketed(p, if generic then phrase.GenericItem else phrase.ActualItem, i + 2) {
+        phrase.Many(xs, j) ↦
+            if phrase.is(p, j, "\n") then declarations(role, p, j + 1, Unit {
+                platform ≔ platform, imports ≔ uses, shared ≔ xs, declarations ≔ []
+            }, [])
+            else unexpected(p, j, "the end of the line")
+        phrase.Failed(expected, t) ↦ Unexpected(expected, t)
+        phrase.One(_, j) ↦ unexpected(p, j, "]")
+    }
+}
+
+// 一つ以上の並びと ]
+fn bracketed(p: phrase.Input, item: phrase.Item, i: ℕ): phrase.Parse
+    failed ⇔ false
+{
+    let phrase.Many(xs, j) ≔ phrase.series(p, item, i)?
+    if phrase.is(p, j, "]") then phrase.Many(xs, j + 1) else phrase.missing(p, j, "]")
+}
+
+fn declarations(role: Role, p: phrase.Input, i: ℕ, unit: Unit, out: Seq[tree.Tree]): Parsed
+    failed ⇔ false
+{
+    if phrase.is(p, i, "") then File(Unit {
+        platform ≔ unit.platform, imports ≔ unit.imports, shared ≔ unit.shared, declarations ≔ out
+    })
+    else match declaration(role, p, i) {
+        phrase.One(x, j) ↦
+            if phrase.is(p, j, "\n") then declarations(role, p, j + 1, unit, out ++ [x])
+            else unexpected(p, j, "the end of the line")
+        phrase.Failed(expected, t) ↦ Unexpected(expected, t)
+        phrase.Many(_, j) ↦ unexpected(p, j, "declaration")
+    }
+}
+
+// 宣言
+
+fn declaration(role: Role, p: phrase.Input, i: ℕ): phrase.Parse
+    failed ⇔ false
+{
+    let word: Text ≔ phrase.at(p, i).spelling
+    if role ∈ {Header, Implementation, EffectFile} ∧ word ∈ {"entity", "record", "type"} then data(p, i)
+    else if role = EffectFile then
+        if word ∈ {"tx", "final"} then effectType(p, i) else operationDeclaration(p, i)
+    else if role = Platform then
+        if word ≠ "entry" then phrase.missing(p, i, "entry") else entryPoint(p, i, tree.EntryFn, true)
+    else if role = Entry then
+        if word ≠ "impl" then phrase.missing(p, i, "impl") else entryPoint(p, i, tree.ImplFn, false)
+    else if role = Implementation ∧ word = "impl" then function(p, i + 1, true, false)
+    else function(p, i, false, role = Header)
+}
+
+fn data(p: phrase.Input, i: ℕ): phrase.Parse
+    failed ⇔ false
+{
+    let name: lexer.Token ≔ phrase.at(p, i + 1)
+    if ¬phrase.isName(p, i + 1) then phrase.missing(p, i + 1, "name")
+    else if phrase.is(p, i, "entity") then phrase.One(tree.Entity(name), i + 2)
+    else
+        let phrase.Many(generics, j) ≔ genericList(p, i + 2)?
+        if phrase.is(p, i, "record") then
+            let phrase.Many(members, k) ≔ memberList(p, j, true)?
+            phrase.One(tree.RecordType(name, generics, members), k)
+        else if ¬phrase.is(p, j, "≔") then phrase.missing(p, j, "≔")
+        else
+            let phrase.One(x, k) ≔ definition(p, j + 1)?
+            phrase.One(tree.DataType(name, generics, x), k)
+}
+
+fn genericList(p: phrase.Input, i: ℕ): phrase.Parse
+    failed ⇔ false
+{
+    if phrase.is(p, i, "[") then bracketed(p, phrase.GenericItem, i + 1) else phrase.Many([], i)
+}
+
+fn definition(p: phrase.Input, i: ℕ): phrase.Parse
+    failed ⇔ false
+{
+    if phrase.is(p, i, "{") then phrase.typeAtom(p, i)
+    else if phrase.isName(p, i) then variants(p, i, [])
+    else phrase.grid(p, i)
+}
+
+fn variants(p: phrase.Input, i: ℕ, out: Seq[tree.Tree]): phrase.Parse
+    failed ⇔ false
+{
+    let phrase.One(x, j) ≔ variant(p, i)?
+    if phrase.is(p, j, "|") then variants(p, j + 1, out ++ [x]) else phrase.One(tree.Variants(out ++ [x]), j)
+}
+
+fn variant(p: phrase.Input, i: ℕ): phrase.Parse
+    failed ⇔ false
+{
+    if ¬phrase.isName(p, i) then phrase.missing(p, i, "name")
+    else if ¬phrase.is(p, i + 1, "(") then phrase.One(tree.Leaf(phrase.at(p, i)), i + 1)
+    else
+        let phrase.Many(xs, j) ≔ phrase.series(p, phrase.Annotation, i + 2)?
+        if phrase.is(p, j, ")") then phrase.One(tree.Case(tree.Leaf(phrase.at(p, i)), xs), j + 1)
+        else phrase.missing(p, j, ")")
+}
+
+// レコードの項目とエフェクトの状態。レコードには計算で決まる項目も置ける。
+fn memberList(p: phrase.Input, i: ℕ, computed: Bool): phrase.Parse
+    failed ⇔ false
+{
+    let j: ℕ ≔ if phrase.is(p, i, "\n") then i + 1 else i
+    if phrase.is(p, j, "{") then members(p, j + 1, computed, []) else phrase.missing(p, j, "{")
+}
+
+fn members(p: phrase.Input, i: ℕ, computed: Bool, out: Seq[tree.Tree]): phrase.Parse
+    failed ⇔ false
+{
+    let phrase.One(x, j) ≔ member(p, i, computed)?
+    if phrase.is(p, j, "\n") ∨ phrase.is(p, j, ",") then members(p, j + 1, computed, out ++ [x])
+    else if phrase.is(p, j, "}") then phrase.Many(out ++ [x], j + 1)
+    else phrase.missing(p, j, "}")
+}
+
+fn member(p: phrase.Input, i: ℕ, computed: Bool): phrase.Parse
+    failed ⇔ false
+{
+    let name: tree.Tree ≔ tree.Leaf(phrase.at(p, i))
+    if ¬phrase.isName(p, i) then phrase.missing(p, i, "name")
+    else if computed ∧ phrase.is(p, i + 1, "≔") then
+        let phrase.One(x, j) ≔ phrase.expr(p, i + 2)?
+        phrase.One(tree.Field(name, x), j)
+    else if phrase.is(p, i + 1, ":") then
+        let phrase.One(x, j) ≔ phrase.annotation(p, i + 2)?
+        phrase.One(tree.Typed(name, x), j)
+    else phrase.missing(p, i + 1, ":")
+}
+
+fn effectType(p: phrase.Input, i: ℕ): phrase.Parse
+    failed ⇔ false
+{
+    if ¬phrase.is(p, i + 1, "effect") then phrase.missing(p, i + 1, "effect")
+    else if ¬phrase.isName(p, i + 2) then phrase.missing(p, i + 2, "name")
+    else if phrase.is(p, i + 3, "{") ∨ (phrase.is(p, i + 3, "\n") ∧ phrase.is(p, i + 4, "{")) then
+        let phrase.Many(states, j) ≔ memberList(p, i + 3, false)?
+        phrase.One(tree.Effect(phrase.at(p, i), phrase.at(p, i + 2), states), j)
+    else phrase.One(tree.Effect(phrase.at(p, i), phrase.at(p, i + 2), []), i + 3)
+}
+
+fn operationDeclaration(p: phrase.Input, i: ℕ): phrase.Parse
+    failed ⇔ false
+{
+    if ¬phrase.is(p, i, "fn") then phrase.missing(p, i, "fn")
+    else if ¬phrase.isName(p, i + 1) then phrase.missing(p, i + 1, "name")
+    else if ¬phrase.is(p, i + 2, "!") then phrase.missing(p, i + 2, "!")
+    else if ¬phrase.isName(p, i + 3) then phrase.missing(p, i + 3, "name")
+    else
+        let name: tree.Tree ≔ tree.Operation(tree.Leaf(phrase.at(p, i + 1)), phrase.at(p, i + 3))
+        routine(p, i + 4, tree.OperationFn, name, [], true)
+}
+
+// entry fn と、入口の impl fn。型引数を書けない。
+fn entryPoint(p: phrase.Input, i: ℕ, head: tree.Head, header: Bool): phrase.Parse
+    failed ⇔ false
+{
+    if ¬phrase.is(p, i + 1, "fn") then phrase.missing(p, i + 1, "fn")
+    else if ¬phrase.isName(p, i + 2) then phrase.missing(p, i + 2, "name")
+    else routine(p, i + 3, head, tree.Leaf(phrase.at(p, i + 2)), [], header)
+}
+
+fn function(p: phrase.Input, i: ℕ, implements: Bool, header: Bool): phrase.Parse
+    failed ⇔ false
+{
+    if phrase.is(p, i, "proof") then
+        if ¬phrase.isName(p, i + 1) then phrase.missing(p, i + 1, "name")
+        else
+            let phrase.Many(generics, j) ≔ genericList(p, i + 2)?
+            let head: tree.Head ≔ if implements then tree.ImplProof else tree.Proof
+            routine(p, j, head, tree.Leaf(phrase.at(p, i + 1)), generics, header)
+    else if ¬phrase.is(p, i, "fn") then phrase.missing(p, i, "declaration")
+    else
+        let operator: Bool ≔ phrase.is(p, i + 1, "(")
+        let at: ℕ ≔ if operator then i + 2 else i + 1
+        let head: tree.Head ≔ if implements then tree.ImplFn else tree.Fn
+        if operator ∧ ¬phrase.is(p, at, "+") ∧ ¬phrase.is(p, at, "−") then phrase.missing(p, at, "+ or −")
+        else if operator ∧ ¬phrase.is(p, at + 1, ")") then phrase.missing(p, at + 1, ")")
+        else if ¬operator ∧ ¬phrase.isName(p, at) then phrase.missing(p, at, "name")
+        else
+            let phrase.Many(generics, j) ≔ genericList(p, if operator then at + 2 else at + 1)?
+            routine(p, j, head, tree.Leaf(phrase.at(p, at)), generics, header)
+}
+
+// i は仮引数の開き括弧。impl の契約は公開宣言にだけ書く。
+fn routine(p: phrase.Input, i: ℕ, head: tree.Head, name: tree.Tree, generics: Seq[tree.Tree], header: Bool): phrase.Parse
+    failed ⇔ false
+{
+    let proves: Bool ≔ head ∈ {tree.Proof, tree.ImplProof}
+    let form: phrase.Form ≔ if proves then phrase.Conclusion else phrase.Declared
+    let phrase.One(s, j) ≔ phrase.signature(p, i, form, generics)?
+    let phrase.Many(cs, k) ≔ contract(p, j, form, head)?
+    if head = tree.Proof ∧ ¬concludes(cs, 0) then phrase.missing(p, k, "post")
+    else if header then phrase.One(tree.Routine(head, name, s, cs, []), k)
+    else if 0 ∈ indices(cs) ∧ ¬phrase.is(p, k, "\n") then phrase.missing(p, k, "the end of the line")
+    else
+        let phrase.One(b, m) ≔ routineBody(p, if phrase.is(p, k, "\n") then k + 1 else k, proves)?
+        phrase.One(tree.Routine(head, name, s, cs, [b]), m)
+}
+
+fn contract(p: phrase.Input, i: ℕ, form: phrase.Form, head: tree.Head): phrase.Parse
+    failed ⇔ false
+{
+    if head ∈ {tree.ImplFn, tree.ImplProof} then phrase.Many([], i) else phrase.clauses(p, i, form)
+}
+
+fn concludes(cs: Seq[tree.Tree], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(cs) then false else isPost(cs[i]) ∨ concludes(cs, i + 1)
+}
+
+fn isPost(c: tree.Tree): Bool
+    failed ⇔ false
+{
+    match c {
+        tree.Clause(word, _) ↦ word.spelling = "post"
+        _ ↦ false
+    }
+}
+
+fn routineBody(p: phrase.Input, i: ℕ, proves: Bool): phrase.Parse
+    failed ⇔ false
+{
+    if proves then steps(p, i)
+    else if phrase.is(p, i, "≔") then phrase.body(p, i + 1)
+    else if ¬phrase.is(p, i, "{") then phrase.missing(p, i, "{")
+    else
+        let phrase.One(b, j) ≔ phrase.body(p, i + 1)?
+        if phrase.is(p, j, "}") then phrase.One(b, j + 1) else phrase.missing(p, j, "}")
+}
+
+// 証明の手順
+
+fn steps(p: phrase.Input, i: ℕ): phrase.Parse
+    failed ⇔ false
+{
+    if ¬phrase.is(p, i, "{") then phrase.missing(p, i, "{")
+    else
+        let phrase.Many(xs, j) ≔ stepsFrom(p, i + 1, false, [])?
+        phrase.One(tree.Steps(xs), j)
+}
+
+// 改行で区切った手順か枝と }
+fn stepsFrom(p: phrase.Input, i: ℕ, arms: Bool, out: Seq[tree.Tree]): phrase.Parse
+    failed ⇔ false
+{
+    let phrase.One(x, j) ≔ stepOrArm(p, i, arms)?
+    if phrase.is(p, j, "\n") then stepsFrom(p, j + 1, arms, out ++ [x])
+    else if phrase.is(p, j, "}") then phrase.Many(out ++ [x], j + 1)
+    else phrase.missing(p, j, "}")
+}
+
+fn stepOrArm(p: phrase.Input, i: ℕ, arms: Bool): phrase.Parse
+    failed ⇔ false
+{
+    if arms then
+        let phrase.One(x, j) ≔ phrase.pattern(p, i)?
+        if ¬phrase.is(p, j, "↦") then phrase.missing(p, j, "↦")
+        else
+            let phrase.One(y, k) ≔ step(p, j + 1)?
+            phrase.One(tree.Arm(x, y), k)
+    else if phrase.is(p, i, "let") then phrase.binding(p, i, false)
+    else step(p, i)
+}
+
+fn step(p: phrase.Input, i: ℕ): phrase.Parse
+    failed ⇔ false
+{
+    if phrase.is(p, i, "assert") then
+        let phrase.One(x, j) ≔ phrase.expr(p, i + 1)?
+        phrase.One(tree.Assert(x), j)
+    else if phrase.is(p, i, "if") then
+        let phrase.One(c, j) ≔ phrase.expr(p, i + 1)?
+        if ¬phrase.is(p, j, "then") then phrase.missing(p, j, "then")
+        else
+            let phrase.One(yes, k) ≔ step(p, j + 1)?
+            if ¬phrase.is(p, k, "else") then phrase.missing(p, k, "else")
+            else
+                let phrase.One(no, m) ≔ step(p, k + 1)?
+                phrase.One(tree.If(c, yes, no), m)
+    else if phrase.is(p, i, "match") then
+        let phrase.One(x, j) ≔ phrase.expr(p, i + 1)?
+        if ¬phrase.is(p, j, "{") then phrase.missing(p, j, "{")
+        else
+            let phrase.Many(arms, k) ≔ stepsFrom(p, j + 1, true, [])?
+            phrase.One(tree.Match(x, arms), k)
+    else
+        let phrase.One(x, j) ≔ phrase.path(p, i)?
+        if ¬phrase.is(p, j, "(") then phrase.missing(p, j, "(")
+        else
+            let phrase.Many(args, k) ≔ phrase.listed(p, phrase.Expression, j + 1, ")")?
+            phrase.One(tree.Call(x, args), k)
+}

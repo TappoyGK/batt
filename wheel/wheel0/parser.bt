@@ -536,6 +536,9 @@ fn Parser.#let_binding() -> ast.Let {
         self->#unsupported("a tuple in 'let'")
     }
     let of_code: bool = self->at("Code") && self->peek(1).spelling.eq("(")
+    let of_case: bool = !of_code && self->is_kind(token.Kind.Name) && !self->peek(1).spelling.eq(":")
+    let mut pattern: ast.NameExpr = ast.NameExpr { pos: pos, path: new ["_"] }
+    let mut binds: text[] = new []
     let mut name: text = ""
     let mut ty: text = ""
     if of_code {
@@ -543,8 +546,11 @@ fn Parser.#let_binding() -> ast.Let {
         self->#take("(")
         name = self->#bound_name()
         self->#take(")")
-    } else if self->is_kind(token.Kind.Name) && !self->peek(1).spelling.eq(":") {
-        self->#unsupported("a case in 'let'")
+    } else if of_case {
+        pattern = self->#path()
+        if self->at("(") {
+            binds = self->#payload_names()
+        }
     } else {
         name = self->#bound_name()
         self->#take(":")
@@ -561,6 +567,9 @@ fn Parser.#let_binding() -> ast.Let {
         value: value,
         propagates: propagates,
         of_code: of_code,
+        of_case: of_case,
+        pattern: pattern,
+        binds: binds,
     }
 }
 
@@ -625,22 +634,29 @@ fn Parser.#arm() -> ast.Arm {
     let pos: report.Pos = self->cur().pos
     let any: bool = self->#eat("_")
     let mut name: ast.NameExpr = ast.NameExpr { pos: pos, path: new ["_"] }
-    let mut binds: text_list.ChunkChain = text_list.make()
+    let mut binds: text[] = new []
     if !any {
         if !self->is_kind(token.Kind.Name) {
             self->#unsupported("this pattern")
         }
         name = self->#path()
-        if self->#eat("(") {
-            binds.#push(self->#payload_name())
-            while self->#eat(",") {
-                binds.#push(self->#payload_name())
-            }
-            self->#take(")")
+        if self->at("(") {
+            binds = self->#payload_names()
         }
     }
     self->#take("↦")
-    return ast.Arm { pos: pos, any: any, name: name, binds: binds.to_slice(), body: new self->#body() }
+    return ast.Arm { pos: pos, any: any, name: name, binds: binds, body: new self->#body() }
+}
+
+fn Parser.#payload_names() -> text[] {
+    let mut names: text_list.ChunkChain = text_list.make()
+    self->#take("(")
+    names.#push(self->#payload_name())
+    while self->#eat(",") {
+        names.#push(self->#payload_name())
+    }
+    self->#take(")")
+    return names.to_slice()
 }
 
 fn Parser.#payload_name() -> text {

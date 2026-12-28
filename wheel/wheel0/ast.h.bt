@@ -65,6 +65,9 @@ struct Let {
     value: Expr*,
     propagates: bool, // '?'
     of_code: bool, // 'let Code(name) ≔ value', which has no type
+    of_case: bool, // 'let' with a pattern: it has no name and no type
+    pattern: NameExpr,
+    binds: text[], // "" for '_'
 }
 
 enum ExitKind {

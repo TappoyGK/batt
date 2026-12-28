@@ -1,0 +1,24 @@
+use lexer
+use source
+use tree
+
+// ファイルの役割。拡張子の .spec.wh、.wh、.entry.wh、.platform.wh、.effect.wh に対応する。
+type Role ≔ Header | Implementation | Entry | Platform | EffectFile
+
+record Import {
+    module: lexer.Token
+    alias: lexer.Token
+}
+
+record Unit {
+    platform: Seq[lexer.Token]    // on の右。なければ空
+    imports: Seq[Import]
+    shared: Seq[tree.Tree]        // entry[…] と impl[…]
+    declarations: Seq[tree.Tree]
+}
+
+type Parsed ≔ File(Unit) | Unreadable(lexer.Reason, source.Pos) | Unexpected(Text, lexer.Token)
+
+// 仕様 03 のファイル一つ。誤りは最初に見つけた一件を返す。
+fn parse(role: Role, bytes: Seq[source.Byte]): Parsed
+    failed ⇔ false

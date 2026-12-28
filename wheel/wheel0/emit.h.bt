@@ -10,5 +10,6 @@ enum EmitResult {
 // One C23 program made of all the functions of a package. It takes the name of a public
 // function and its arguments, and prints how the call ended: 'ret 3', 'fail none', or
 // 'violation ℕ client.wh 323' for a test that failed, which ends it with 1. A sequence of
-// integers is given as '@' and the name of a file, for its bytes.
+// integers is given as '@' and the name of a file, for its bytes; a case
+// without a payload by its name.
 fn emit(functions: code.Function[], table: types.Table, subsets: code.Subset[]) -> EmitResult

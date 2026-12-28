@@ -295,3 +295,24 @@ test "check: calls inside an expression" {
     assert with_types("fn f(s: Text): ℕ", "f(s) + 1").starts_with("unsupported")
     assert with_types("fn f(s: Text): Bool", "len(s) > 1 ∧ len(s) − 2 ∈ {0, 1}").eq("accept")
 }
+
+test "check: 'let' with a case" {
+    let shape: text = "fn f(s: Shape): Shape"
+    assert with_types(shape, "let Box(n, _) ≔ s?\nBox(n, 0)").eq("accept")
+    assert with_types(shape, "let Box(_, n) ≔ s?\nBox(n, n)").eq("accept")
+    assert with_types(shape, "let Box(n, _) ≔ s?\nBox(n, n)").starts_with("unsupported")
+    assert with_types(shape, "let Dot ≔ s?\nDot").eq("accept")
+    assert with_types(shape, "let Box(n, _) ≔ s\nDot").starts_with("type")
+    assert with_types(shape, "let Box(n) ≔ s?\nDot").starts_with("type")
+    assert with_types(shape, "let Ring(n) ≔ s?\nDot").starts_with("name")
+    assert with_types("fn f(s: Shape): ℕ", "let Box(n, _) ≔ s?\nn").starts_with("type")
+    // the shape that is passed on belongs to the returned type too
+    let own: text = "type Dots ≔ { s ∈ Shape | s = Dot }\n"
+    assert with_types("#{own}fn f(s: Shape): Dots", "let Box(n, _) ≔ s?\nDot").starts_with("unsupported")
+}
+
+test "check: a number that 'if' chooses" {
+    assert with_types("fn f(n: ℕ, p: Bool): ℕ", "let m: ℕ ≔ if p then n + 3 else n + 1\nm").eq("accept")
+    assert with_types("fn f(n: ℤ): ℕ", "let m: ℕ ≔ if n > 2 then n − 2 else 0\nm").eq("accept")
+    assert with_types("fn f(n: ℤ): ℕ", "let m: ℕ ≔ if n > 2 then n − 4 else 0\nm").starts_with("unsupported")
+}

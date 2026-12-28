@@ -239,6 +239,11 @@ fn Emitter.#step(s: code.Step, depth: i64) {
             self->#side(p.no, p.to.id, depth + 1)
             self->#line(depth, "}")
         }
+        code.Step.Leave(l) => {
+            self->#line(depth, "if (!#{self->#term(l.unless)}) {")
+            self->#block(l.block, depth + 1)
+            self->#line(depth, "}")
+        }
         code.Step.Take(t) => {
             if let code.OptBlock.Some(b) = t.absent {
                 self->#line(depth, "if (!e#{t.exit}.defined) {")
@@ -461,6 +466,14 @@ fn Emitter.#define_types() {
                 print.#push("}")
             }
         }
+        if self->is_choice(ty) {
+            self->#line(0, "[[maybe_unused]] static bool wh_read_#{i}(const char *s, wh_t#{i} *out) {")
+            for k, c in self->table.cases(ty) or new [] {
+                self->#line(1, "if (strcmp(s, \"#{c.name}\") == 0) return *out = (wh_t#{i}){ .which = #{k} }, true;")
+            }
+            self->#line(1, "return false;")
+            self->#line(0, "}")
+        }
         self->#line(0, "[[maybe_unused]] static bool wh_equal_#{i}([[maybe_unused]] wh_t#{i} a, [[maybe_unused]] wh_t#{i} b) {")
         for l in equal.to_slice() {
             self->#line(1, l)
@@ -556,11 +569,24 @@ fn escaped(b: u8) -> i64 {
     return b.to_i64()
 }
 
+// Whether the cases of the type are all without a payload.
+fn Emitter.is_choice(ty: text) -> bool {
+    let cases = self->table.cases(ty) else {
+        return false
+    }
+    for c in cases {
+        if !c.payload.is_empty() {
+            return false
+        }
+    }
+    return true
+}
+
 // Whether an argument of the type can be read from the command line. A sequence of
 // integers is the bytes of a file.
 fn Emitter.is_readable(ty: text) -> bool {
     let shape: text = self->table.shape(ty)
-    return shape.eq("ℤ") || shape.eq("Bool") || shape.eq("Seq[ℤ]")
+    return shape.eq("ℤ") || shape.eq("Bool") || shape.eq("Seq[ℤ]") || self->is_choice(shape)
 }
 
 // A call from the command line, when the name and the arguments are those of f.

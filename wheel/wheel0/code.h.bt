@@ -98,6 +98,12 @@ struct Side {
     value: Term*,
 }
 
+// The function ends as the block says unless the condition holds.
+struct LeaveStep {
+    unless: Term*,
+    block: Block*,
+}
+
 // Receives the value of an exit. When there is none, the function ends as 'absent' says.
 struct TakeStep {
     exit: i64,
@@ -146,6 +152,7 @@ enum Step {
     Call(CallStep),
     Set(SetStep),
     Pick(PickStep),
+    Leave(LeaveStep),
     Take(TakeStep),
     Make(MakeStep),
     Require(RequireStep),

@@ -604,16 +604,24 @@ fn Checker.#leave(#a: Aside) -> code.Step[] {
     return steps
 }
 
+// Whether this is known to be a natural number here.
+fn Checker.#is_natural(t: Typed) -> bool {
+    if self->failed || t.value < 0 || !t.ty.eq("ℤ") {
+        return false
+    }
+    return self->known->is_natural(t.value) || self->known->proves(self->known->at_least(t.value, self->#zero(), 0))
+}
+
 fn Checker.#infer_if(x: ast.IfExpr, names: binding_list.ChunkChain) -> Typed {
     let cond: Typed = self->#infer(x.cond, names)
     self->#need(cond.ty, "Bool", ast.expr_pos(x.cond))
     let aside: Aside = self->#enter(cond.formula)
     let mut yes: Typed = self->#infer(x.yes, names)
-    let mut natural: bool = yes.value >= 0 && self->known->is_natural(yes.value)
+    let mut natural: bool = self->#is_natural(yes)
     let yes_steps: code.Step[] = self->#leave(#aside)
     let other: Aside = self->#enter(values.negation(cond.formula))
     let mut no: Typed = self->#infer(x.no, names)
-    natural = natural && no.value >= 0 && self->known->is_natural(no.value)
+    natural = self->#is_natural(no) && natural
     let no_steps: code.Step[] = self->#leave(#other)
     yes = self->coerced(yes, no.ty)
     no = self->coerced(no, yes.ty)
@@ -1649,6 +1657,15 @@ fn Checker.#block(b: ast.Body, outer: binding_list.ChunkChain) -> code.Block {
         names.#push(n)
     }
     for l in b.lets {
+        if l.of_case {
+            for n in self->#open_let(l, names) {
+                names.#push(n)
+            }
+            if self->failed {
+                break
+            }
+            continue
+        }
         if l.propagates && !sig.optional {
             self->#reject("absence", l.pos, "'?' needs 'or none' in the declaration of '#{self->routine.name}'")
         }
@@ -1880,7 +1897,7 @@ fn Checker.#match_cases(m: ast.Match, names: binding_list.ChunkChain) -> code.En
             }
             taken[c.which] = true
             which.#push(c.which)
-            for n in self->#open_case(c, v, a) {
+            for n in self->#open_case(c, v, a.binds) {
                 inner.#push(n)
             }
         }
@@ -1914,8 +1931,77 @@ fn Checker.#match_cases(m: ast.Match, names: binding_list.ChunkChain) -> code.En
     return out.end
 }
 
+// 'let' with a case. With '?', a value of another case ends the function the way that the
+// call ended, and so does the absence of one.
+fn Checker.#open_let(l: ast.Let, names: binding_list.ChunkChain) -> Binding[] {
+    let sig: ast.Signature = self->routine.sig
+    let mut failed_term: code.Term* = new code.Term.Bool(false)
+    let mut failed: i64 = self->#bool(false)
+    let mut optional: bool = false
+    let mut v: Typed = self->#nothing()
+    let mut called_one: bool = false
+    if let ast.Expr.Call(call) = *l.value {
+        if self->calls_function(call, names) {
+            let called = self->#call(call, names, l.propagates) else {
+                return new []
+            }
+            optional = called.optional
+            if optional && !sig.optional {
+                self->#reject("absence", l.pos, "'?' needs 'or none' in the declaration of '#{self->routine.name}'")
+            }
+            failed_term = new code.Term.ExitFailed(called.exit)
+            failed = called.failed
+            v = self->#take(called)
+            called_one = true
+        }
+    }
+    if !called_one {
+        v = self->#infer(l.value, names)
+    }
+    if self->failed {
+        return new []
+    }
+    let c = self->find_case(l.pattern) else {
+        self->#reject("name", l.pattern.pos, "no case here is named '#{dotted(l.pattern.path)}'")
+        return new []
+    }
+    if !c.ty.eq(v.ty) || c.payload.len() != l.binds.len() {
+        self->#reject("type", l.pattern.pos, "this is no pattern for #{types.show(v.ty)}")
+        return new []
+    }
+    v = self->#bind(v, l.pos)
+    let cases: ast.Case[] = self->table.cases(v.ty) or new []
+    if cases.len() == 1 {
+        if l.propagates && !optional {
+            self->#reject("type", l.pos, "'?' has nothing to pass on: '#{c.name}' is the only case")
+        }
+        return self->#open_case(c, v, l.binds)
+    }
+    if !l.propagates {
+        self->#reject("type", l.pos, "this leaves out the other cases of #{types.show(v.ty)}")
+        return new []
+    }
+    self->reached = false
+    let outer: step_list.ChunkChain = self->steps
+    let known: mut values.Values* = self->known
+    self->steps = step_list.make()
+    self->known = known->copy()
+    self->#receive(v, sig.returns, "let", l.pos, code.OptExit.None)
+    let exit: i64 = self->#number()
+    self->#make_exit(exit, failed_term, code.OptTerm.Some(v.term))
+    let ended: Ended = Ended { exit: exit, defined: self->#bool(true), failed: failed, value: v.value, formula: v.formula }
+    self->#keep_contract(ended, false)
+    self->#keep_contract(ended, true)
+    let block: code.Block* = new code.Block { steps: self->steps.to_slice(), end: code.End.Return(exit) }
+    self->steps = outer
+    self->known = known
+    let is_case: code.Term* = new code.Term.IsCase(code.PartTerm { ty: v.ty, whole: v.term, which: c.which, part: 0 })
+    self->#push_step(code.Step.Leave(code.LeaveStep { unless: is_case, block: block }), l.pos)
+    return self->#open_case(c, v, l.binds)
+}
+
 // Gives the parts of the value their names.
-fn Checker.#open_case(c: CaseRef, v: Typed, a: ast.Arm) -> Binding[] {
+fn Checker.#open_case(c: CaseRef, v: Typed, binds: text[]) -> Binding[] {
     let mut names: binding_list.ChunkChain = binding_list.make()
     let mut ids: value_list.ChunkChain = value_list.make()
     let known: i64[] = self->known->parts_of(v.value, case_key(c)) or new []
@@ -1928,10 +2014,10 @@ fn Checker.#open_case(c: CaseRef, v: Typed, a: ast.Arm) -> Binding[] {
         }
         self->#learn(id, ty)
         ids.#push(id)
-        if !a.binds[i].is_empty() {
+        if !binds[i].is_empty() {
             let term: code.Term* = new code.Term.Payload(code.PartTerm { ty: v.ty, whole: v.term, which: c.which, part: i })
             let got: Typed = typed(self->table.shape(ty), id, term)
-            names.#push(Binding { name: a.binds[i], ty: ty, got: got })
+            names.#push(Binding { name: binds[i], ty: ty, got: got })
         }
     }
     if known.is_empty() {
