@@ -123,6 +123,26 @@ def containers():
     print("containers: set algebra, disjoint maps, quantifiers, sequence order and aggregates OK")
 
 
+def builtin_boundary():
+    # 要素の重複があっても添字の個数は変わらない。空のときも同じ等式を使う。
+    for xs in ('""', '"日日"', "[4, 4, 7]"):
+        expect(f"len({xs}) = count(indices({xs}))", True)
+    for s in ('indices("")', "{4, 4, 7}", "dom({1 ↦ 7, 2 ↦ 7})"):
+        expect(f"count({s}) = ∑(x ∈ {s}) 1", True)
+
+    # 同じ名前と型でも、空集合を返す宣言に全添字の保証はない。
+    header = """fn indices[T](xs: Seq[T]): Set[ℕ]
+    failed ⇔ false
+    post result = ∅"""
+    scope = Scope(public({"m.spec.wh": header}), "m.spec.wh")
+    check = run(scope, "let positions: Set[ℕ] ≔ indices([4, 4])\n0")
+    assert check.calls == ["m.spec.wh:1"]
+    reject("order required", evaluate, "[i | i ∈ indices([4, 4])]", scope)
+    assert evaluate("[4, 4][1]", scope) == ("ℤ", 4)
+    reject("counterexample at index", evaluate, "[4, 4][2]", scope)
+    print("builtin boundary: size equations and same-signature shadowing of indices OK")
+
+
 def names():
     for label, space in (("型", "type"), ("構成子と演算", "value")):
         line, = (l for l in SPEC.splitlines() if l.startswith(f"| {label} |"))
@@ -215,6 +235,7 @@ def game():
 
 if __name__ == "__main__":
     names()
+    builtin_boundary()
     numbers()
     logic_and_text()
     containers()
