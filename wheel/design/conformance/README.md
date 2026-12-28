@@ -22,6 +22,22 @@
 - `naturalHeader` は同じ呼び出し側に [`ℕ or none` の宣言](natural/reading.spec.wh)を渡す。最初から所属を保証できる。どちらの入力にも `reading.wh` は含めない。
 - `fourExits` は提供側の実装を加える。先の三関数について `n = 3` の全四経路を照合し、`narrow` では負の値での正常・異常と、負の引数でも値を受け取らない `fail none` を加えた計 15 呼び出しを調べる。
 
+### 所属検査と契約の検査
+
+`checks` で照合するのは、値を受け渡す位置に残る所属検査である。提供側が `read` の出口で検査する `defined`、`failed`、`post` の節数は含めない。契約そのものは[wheel/design/spec/08-contracts.md](../spec/08-contracts.md) 第2節の順序で守る必要がある。
+
+例えば `present` が真、`broken` が偽の枝は非公開の `keep(n)` に末尾委譲する。`keep` の戻り型 `ℤ` により、出口に達すれば値がある。正常か異常か、その値が n と等しいかは分からない。提供側で本体から示せれば検査を省ける。未確認なら `failed ⇔ broken` と `post result = n` をその出口で検査する。利用側が `keep` の本体を読む必要はない。
+
+元の 15 呼び出しではこの二つの節は破れない。検査の有効性は [reading.wh](readings/reading.wh) を一箇所ずつ変え、`read(3, true, false)` で別に確かめられる。
+
+| 変更 | 判定と [reading.spec.wh](readings/reading.spec.wh) での位置 |
+| --- | --- |
+| `read` の `else keep(n)` を `else fail n` に替える | 入力と枝の条件だけで反例が成立する。静的に `contract` で拒否する（`failed`、86 バイト目） |
+| `keep` の本体を `fail n` に替える | 実行時に `failed` 違反（86 バイト目） |
+| `keep` の本体を `n + 1` に替える | 実行時に `post` 違反（108 バイト目） |
+
+`contract` は契約の反例による拒否、`membership` は所属の反例による拒否を表す。非公開関数の本体を[追加で解析](../13-proofs.md#規則の外で証明や反例が見つかった場合)して違反を予告できても、受理判定と実行時の違反位置は変えない。
+
 ## 一覧
 
 | 仕様 | ケース | 一致を求める点 |

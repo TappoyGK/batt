@@ -36,10 +36,12 @@ def rejection(exc):
     # 既存モデルの診断文をここで吸収する。未対応のエラーを期待した拒否に含めない。
     message = str(exc)
     for prefix, rule in (("signature mismatch ", "signature"), ("unknown value ", "visibility"),
-                         ("value required at ", "valueRequired"), ("counterexample at let:", "membership"),
+                         ("value required at ", "valueRequired"),
                          ("effect exceeds limit", "permission")):
         if message.startswith(prefix):
             return dict(status="reject", rule=rule)
+    if message.startswith("counterexample at ") and " ∉ " in message:
+        return dict(status="reject", rule="membership")
     if match := re.fullmatch(r"assert: n = ([0-9]+)", message):
         return dict(status="reject", rule="assert", length=int(match[1]))
     raise exc

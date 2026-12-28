@@ -44,6 +44,8 @@ class Check:
         self.calls = []
         self.targets = {}
         self.residual = []
+        self.independent = {}
+        self.pure_results = {}
         self.variables = []
         self.equality = []
 
@@ -111,6 +113,10 @@ class Check:
         if typ == "ℕ":
             if data is not None:
                 ok = data >= 0
+            elif value in self.independent and not self.residual:
+                # この位置に到達する入力を実際に選べる。戻り型が ℤ というだけでは不可。
+                name = self.independent[value]
+                require(False, f"counterexample at {place}: {name} = −1 ∉ ℕ")
         elif typ[0] == "subset":
             self.require_member(value, typ[1], place, static=static)
             predicate = self.expr(typ[2], locals_of([value]))
@@ -183,6 +189,10 @@ class Check:
         shape = replace(self.shape(typ), variables)
         declared = replace(typ, {**locals_of(args), **variables, **full})
         out = Value(shape, declared=declared)
+        if not sig.effects and not sig.requirements and sig.returns[1] == ("limit", frozenset()):
+            # 型引数のない純粋な直接呼び出し。評価は省かず、有値経路の同じ項を識別する。
+            keys = tuple((v.shape, v.data) if type(v.data) in (int, bool, Fraction) else v for v in args)
+            out = self.pure_results.setdefault((where, keys), out)
         self.facts.add((out, declared))
         return out, optional
 
@@ -202,6 +212,10 @@ class Check:
         op, *parts = tree
         if op == "local":
             return env[tree]
+        # 短絡・条件付き列挙の内側では、元の入力をそのまま反例にできない。
+        if op in ("or", "∧", "∨", "⇒", "∀", "∃", "∑", "∏", "⋃", "⋂") or (
+                op in ("seq", "set", "map") and parts and parts[0] in ("build", "filter")):
+            self.independent.clear()
         if op == "or":
             a = self.expr(parts[0], env, optional=True)
             b = self.expr(parts[1], env)
@@ -209,6 +223,8 @@ class Check:
             return Value(a.shape)
         if op == "call":
             value, may_omit = self.call(parts[0], [self.expr(p, env) for p in parts[1:]])
+            # 実引数の検査後、その入力で呼び出しが戻るとは限らない。
+            self.independent.clear()
             if self.pkg.kinds.get(parts[0]) == "fn":
                 self.targets[tree] = self.calls[-1]
             require(optional or not may_omit, f"value required at {parts[0][-1]}")
@@ -235,6 +251,7 @@ class Check:
                 elif op == "tail" and term[0] == "if":
                     _, condition, yes, no = term
                     self.accept(self.expr(condition, env), "Bool", "if")
+                    self.independent.clear()
                     before = self.facts.copy()
                     for branch in (yes, no):
                         self.facts = before.copy()
@@ -260,9 +277,9 @@ class Check:
                 if items is None:  # 公開宣言から組の型だけが分かる場合
                     items = tuple(Value(self.shape(t)) for t in types)
                 for (_, name, _), x, typ in zip(bindings, items, types):
+                    self.facts.add((x, typ))
                     if name != "_":
                         env["local", len(env)] = annotate(x, declared=typ)
-                        self.facts.add((x, typ))
             self.finish()
         return env
 
@@ -270,6 +287,18 @@ class Check:
         """仮引数を任意の入力のまま扱い、公開仕様から使える所属を記録する。"""
         sig, local = self.scope.routine(declaration)
         env = locals_of(Value(self.shape(t), declared=t) for t in sig.values)
+        # 自由に選べる整数入力だけを反例に使う。impl の pre は対応する公開宣言にある。
+        contract = declaration
+        if declaration.kind == "impl fn":
+            source = f"{self.scope.file}:{declaration.line}"
+            module = self.scope.module
+            contract, = (d for d in self.pkg.units[module].declarations
+                         if self.pkg.pairs.get(f"{module}:{d.line}") == source)
+        if (not sig.effects and all(t in ("ℤ", "ℕ", "Bool") for t in sig.values)
+                and not any(kind == "pre" for kind, _ in contract.contracts)):
+            for i, (_, name, _) in enumerate(declaration.signature[1][1:]):
+                if sig.values[i] == "ℤ":
+                    self.independent[env["local", i]] = name
         for value, typ in zip(env.values(), sig.values):
             self.facts.add((value, replace(typ, env)))
         return self.scope.term(declaration.body, local), env, sig.returns[0]
@@ -280,6 +309,7 @@ class Check:
         _, (tail, (op, (relation, x, typ), yes, no)) = body
         assert (tail, op, relation) == ("tail", "if", "∈")
         value = self.expr(x, env)
+        self.independent.clear()
         self.same(value.shape, self.shape(typ), "∈")
         before = self.facts.copy()
         self.facts.add((value, replace(typ, env)))

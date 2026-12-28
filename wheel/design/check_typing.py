@@ -126,6 +126,39 @@ def membership(scope):
     print("membership: tuple discard, positive elements, exact grid and residual vs proof OK")
 
 
+def input_and_result():
+    def check(source, *, pre=""):
+        files = {
+            "m.spec.wh": "fn f(x: ℤ): ℕ" + pre,
+            "m.wh": "use other\nimpl fn f(n: ℤ): ℕ {\n" + source + "\n}",
+            "other.spec.wh": "fn read(n: ℤ): ℤ\nfn take(n: ℕ): ℕ",
+        }
+        scope = Scope(public(files, "m.wh"), "m.wh")
+        test = Check(scope)
+        test.block(*test.function(scope.unit.declarations[0]))
+        return test
+
+    for body, place in (("let v: ℕ ≔ n\nv", "let"), ("let _: ℕ ≔ n\n0", "let"),
+                        ("let v: ℤ ≔ n\nv", "tail"), ("ret n", "ret"), ("fail n", "fail"),
+                        ("other.take(n)", "take(0)")):
+        reject(f"counterexample at {place}: n = −1", check, body)
+
+    # 公開宣言の pre、分岐、先行する呼び出しを無視した −1 は反例にならない。
+    check("n", pre="\n    pre x ≥ 0")
+    check("if n = 3 then n else 0")
+    check("let _: ℤ ≔ other.read(n)\nn")
+
+    same = check("let a: ℕ ≔ other.read(n)\nlet b: ℕ ≔ other.read(n)\nb")
+    assert len(same.calls) == 2 and len(same.residual) == 1
+    other = check("let a: ℕ ≔ other.read(n)\nlet b: ℕ ≔ other.read(0)\nb")
+    assert len(other.residual) == 2
+    discard = check("let v: ℤ ≔ other.read(n)\nlet _: ℕ ≔ v\nlet x: ℕ ≔ v\nx")
+    assert len(discard.residual) == 1
+    branches = check("let v: ℤ ≔ other.read(n)\nif n = 0 then let _: ℕ ≔ v\n0 else v")
+    assert [place for place, _, _ in branches.residual] == ["let", "tail"]
+    print("membership: free integer witnesses, opaque calls, discard and branch isolation OK")
+
+
 def indices(scope):
     guarded = example("10-inference", "fn tryGather(")
 
@@ -170,4 +203,5 @@ if __name__ == "__main__":
     text_alias(scope)
     inference(scope)
     membership(scope)
+    input_and_result()
     indices(scope)
