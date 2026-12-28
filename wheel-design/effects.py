@@ -114,7 +114,7 @@ class Effects:
             if inside:
                 raise Rejected("nested tx")
             needed = self.collect(scope, types, parts[0], True)
-            # fresh は取り消しの対象に含めない。空でも開始の許可は必要。
+            # その tx の本体から集める。囲む関数の上限や fresh は参加の根拠にならない。
             operations = frozenset(op for op in needed if op[0] is not None)
             return (needed - operations) | {Tx(operations)}
         if tag in ("call", "call!"):

@@ -47,6 +47,10 @@ class Tx:
     """一つの tx で使える操作の上限。別の tx とは区別する。"""
     operations: frozenset
 
+    def __post_init__(self):
+        if not self.operations or any(i is None for i, _ in self.operations):
+            raise Rejected("invalid tx group")
+
 
 @dataclass(frozen=True)
 class Declaration:
@@ -110,9 +114,7 @@ def parse_bound(bound, resolve):
         return frozenset()
     items = set()
     for item in re.split(r",\s*(?![^()]*\))", bound):
-        if item == "tx()":
-            items.add(Tx(frozenset()))
-        elif item.startswith("tx("):
+        if item.startswith("tx("):
             group = re.fullmatch(r"tx\(([^()]+)\)", item)
             if not group:
                 raise Rejected("invalid tx group")

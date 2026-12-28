@@ -343,8 +343,6 @@ def check_contracts():
 
 
 def check_boundaries():
-    boundary, = example(".spec.wh", "fn f(): ℕ !{tx()}").declarations
-    assert boundary.signature[2][2] == ("limit", ("tx",))
     invalid = {
         ".spec.wh": (
             "use target\non viewer", "use f.g", "use m as entry", "on a\non b",
@@ -352,7 +350,7 @@ def check_boundaries():
             "fn f(): T\nuse other", "fn f(): T fn g(): T", "fn f(): T\npost result =",
             "fn f(): fn(x: ℕ): ℕ\nfailed ⇔ false", "fn (+)(x, y: T): T", "fn (=)(x: T, y: T): Bool",
             "proof p(x: T): Bool\npost ok(x)", "proof p(x: T)\npre x > 0", "proof p() !E\npost q()",
-            "fn f[T: Other](x: T): T", "fn f(x: Seq[]): T", "fn f(): ℕ !{tx(,)}",
+            "fn f[T: Other](x: T): T", "fn f(x: Seq[]): T", "fn f(): ℕ !{tx()}", "fn f(): ℕ !{tx(,)}",
             "fn f(): Seq[T]\ntrace result = []\ntrace result = []",
             "fn f(): Seq[T]\ntrace result = [f!(x), f!(y)]",
             "fn f(): Seq[T]\ntrace result = [f!(x) | x ∈ s]",

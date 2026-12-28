@@ -134,13 +134,13 @@ signed       = [ "−" ] integer .
 ```ebnf
 limit         = "!" name | concreteLimit .
 concreteLimit = "!" "{" [ permission { "," permission } ] "}" .
-permission    = "fresh" path | access | "tx" "(" [ access { "," access } ] ")" .
+permission    = "fresh" path | access | "tx" "(" access { "," access } ")" .
 access        = name "!" name .
 clause        = ("pre" | "post") expr | ("defined" | "failed") "⇔" expr
               | "trace" "result" "=" traceExpr .
 ```
 
-- `!E` は作用変数。`!{}` と上限の省略は空の上限を表す。`!{a!debit, j!accept}` と `!{tx(a!debit, j!accept)}` は異なる。後者はその組で取引を開始する許可である。`!{tx()}` は外部操作を伴わない取引を始められる。[作用と取引の制限](09-effects.md)に従う。
+- `!E` は作用変数。`!{}` と上限の省略は空の上限を表す。`!{a!debit, j!accept}` と `!{tx(a!debit, j!accept)}` は異なる。後者はその組で取引を開始する許可である。組には一つ以上の外部操作を書く。[作用と取引の制限](09-effects.md)に従う。
 - `traceExpr` は `[]`、一件の呼び出し `[f!(x)]`、添字を取る `[f!(xs[i]) | i ∈ indices(xs)]` とそれらの `++` による連結に限る。純粋な呼び出しには `f(x)` の形を使える。`trace` は関数ごとに高々一つ。f がその関数の仮引数か、順序と応答が実装で保証されるかは[第3章](../03-higher-order.md#呼び出しの順序と回数を契約にする)で扱う。
 
 ## 5　データと外界の宣言

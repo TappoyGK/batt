@@ -1,13 +1,10 @@
 """仕様09。呼び出し側、実装、提供者との接続を個別に照合する。"""
 
-from check_effects import Tx, reject
+from check_effects import Tx, parse_bound, reject
 from check_names import EXAMPLES, provide, public, reject as reject_module, source_files
 from check_notation import BLOCK
 from check_review import document
-from check_transactions import fail, normal
 from effects import Effects
-from evaluation import Evaluation
-from names import Scope
 
 
 def implementation(model, file, name):
@@ -130,7 +127,7 @@ def final():
     files = source_files(EXAMPLES / "platform", headers_only=True)
 
     def caller(body):
-        code = "on viewer\nuse source\nfn f(d: fs.Fs; p: fs.Path): fs.ReadResult !{tx()} { " + body + " }"
+        code = "on viewer\nuse source\nfn f(d: fs.Fs; p: fs.Path): fs.ReadResult { " + body + " }"
         pkg = public({**files, "m.spec.wh": "on viewer", "m.wh": code}, "m.wh")
         implementation(Effects(pkg), "m.wh", "f")
 
@@ -140,40 +137,41 @@ def final():
 
 
 def boundaries():
-    example, = (code for code in BLOCK.findall(document("spec/09-effects")) if code.startswith("fn read("))
-    pkg = provide({"m.spec.wh": "", "m.wh": example})
-    model = Effects(pkg)
-    scope = Scope(pkg, "m.wh")
-    ev = Evaluation()
-    for d in scope.unit.declarations:
-        required = model.body("m.wh", d)
-        assert required == ({Tx(frozenset())} if d.name == "run" else set())
-        tree = scope.term(d.body, scope.routine(d)[1])
-        ev.register(("value", scope.module, d.name), lambda tree=tree: ev.body(tree))
-    for name, expected in (("plain", normal(4)), ("run", fail(3))):
-        assert ev.expr(("call!" if name == "run" else "call", ("value", scope.module, name)), ()) == expected
+    reject("invalid tx group", parse_bound, "tx()", lambda _: None)
+    files = {
+        "kv.effect.wh": "tx effect Store\nfn Store!get(): ℕ",
+        "demo.platform.wh": "use kv",
+        "m.spec.wh": "on demo\nfn run(s: kv.Store;): ℕ !{tx(s!get)}",
+    }
+    impl = "impl fn run(s: kv.Store;): ℕ !{tx(s!get)} { tx { s!get() } }"
+    prefix = f"""on demo
+entity Player
+fn read(): ℕ {{ fail 3 }}
+fn spawn(): Player !{{fresh Player}} {{ fresh Player }}
+{impl}
+"""
 
     def body(limit, expr):
-        source = f"""entity Player
-{example}
-fn testCall(): ℕ {limit} {{ {expr} }}"""
-        model = Effects(provide({"m.spec.wh": "", "m.wh": source}))
+        code = prefix + f"fn testCall(s: kv.Store;): ℕ {limit} {{ {expr} }}"
+        model = Effects(provide({**files, "m.wh": code}))
         return implementation(model, "m.wh", "testCall")
 
-    for public_limit, impl_limit in (("!{tx()}", "!{}"), ("!{}", "!{tx()}")):
-        reject_module("signature mismatch run", provide, {
-            "m.spec.wh": f"fn run(): ℕ {public_limit}",
-            "m.wh": f"impl fn run(): ℕ {impl_limit} {{ 1 }}",
-        })
-    assert body("!{tx()}", "run!()") == {Tx(frozenset())}
-    reject("effect exceeds limit", body, "!{}", "tx { read() }")
-    reject("effect exceeds limit", body, "", "run!()")
-    reject("nested tx", body, "!{tx()}", "tx { run!() }")
-    reject("missing !", body, "!{tx()}", "run()")
-    generated = "tx { let _: Player ≔ fresh Player\n    1 }"
-    assert body("!{tx(), fresh Player}", generated) == {Tx(frozenset()), (None, ("type", "m.spec.wh", "Player"))}
-    reject("effect exceeds limit", body, "!{tx()}", generated)
-    print("empty group: plain returns 4, run fails with 3, signature mismatch, indirect nesting and fresh checked")
+    group = Tx(frozenset({(0, "get")}))
+    limit = "!{tx(s!get)}"
+    reject_module("signature mismatch run", provide, {**files, "m.wh": prefix.replace(limit, "!{}")})
+    assert body(limit, "run!(s;)") == {group}
+    reject("effect exceeds limit", body, "", "run!(s;)")
+    reject("nested tx", body, limit, "tx { run!(s;) }")
+    reject("missing !", body, "!{fresh Player}", "let _: Player ≔ spawn()\n1")
+    # 宣言に使える許可が残っていても、個々の取引に外部操作が要る。
+    for expr in ("tx { 0 }", "tx { read() }", "tx { let _: Player ≔ spawn!()\n1 }", "tx { let _: Player ≔ fresh Player\n    1 }",
+                 "let _: ℕ ≔ tx { s!get() }\ntx { 0 }"):
+        reject("invalid tx group", body, "!{tx(s!get), fresh Player}", expr)
+    reject("invalid tx group", body, "", "tx { read() }")
+    generated = "tx { let _: Player ≔ fresh Player\n    s!get() }"
+    assert body("!{tx(s!get), fresh Player}", generated) == {group, (None, ("type", "m.spec.wh", "Player"))}
+    reject("effect exceeds limit", body, limit, generated)
+    print("transactions require an external operation in each group, fresh checked separately")
 
 
 if __name__ == "__main__":

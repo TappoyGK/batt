@@ -11,11 +11,26 @@ from check_names import EXAMPLES, provide, public, source_files
 from check_notation import BLOCK
 from check_review import document
 from check_transactions import CREDIT, DEBIT, NORMAL, Accounts, State, Store, Violation, fail, normal
+from effects import Effects
 from evaluation import Case, Evaluation, receive
 from names import Scope
 
 
-HEADER, BRANCHES = BLOCK.findall(document("spec/07-evaluation"))
+HEADER, BRANCHES, CHOICE = BLOCK.findall(document("spec/07-evaluation"))
+
+
+def choice_body():
+    files = {
+        "store.effect.wh": "tx effect Source\nfn Source!read(): ℕ",
+        "sample.platform.wh": "use store",
+        "m.spec.wh": "on sample",
+        "m.wh": "on sample\n" + CHOICE + "\nfn next(n: ℕ): ℕ\n    failed ⇔ false\n{ n + 1 }",
+    }
+    pkg = provide(files)
+    scope = Scope(pkg, "m.wh")
+    d, = (d for d in scope.unit.declarations if d.name == "choose")
+    Effects(pkg).body("m.wh", d)
+    return scope.term(d.body, scope.routine(d)[1])
 
 
 def branches():
@@ -29,7 +44,7 @@ def branches():
     bodies["tail"] = tree("if p then read() else 0")
     bodies["abort"] = tree("let n: ℕ ≔ if p then fail read() else 0\nnext(n)")
     bodies["lambda"] = tree("let n: ℕ ≔ (x ↦ if p then ret x else 0)(3)\nnext(n)")
-    bodies["inner"] = tree("let n: ℕ ≔ tx { if p then ret read() else 0 }\nnext(n)")
+    bodies["inner"] = choice_body()
     count = 0
     for p, source, active in product((True, False), (normal(3), fail(3)), (False, True)):
         for name, body in bodies.items():
@@ -47,10 +62,13 @@ def branches():
                 return normal(n + 1)
 
             ev.register(("value", "m.spec.wh", "read"), read)
+            ev.register(("!", "source", "read"), read)
             ev.register(("value", "m.spec.wh", "next"), advance, check=NORMAL)
 
+            args = ("source", p) if name == "inner" else (p,)
+
             def invoke():
-                return ev.store.call(lambda: ev.body(body, (p,)))
+                return ev.store.call(lambda: ev.body(body, args))
 
             end = ev.store.tx(invoke) if active else invoke()
             if name == "lambda":
