@@ -1,0 +1,10 @@
+on arcade
+
+impl fn turn(p: game.Progress, r: game.Replay; score: ℕ, move: game.Move): game.Reply
+    !{tx(p!save, r!append)}
+{
+    tx {
+        let _: ℕ ≔ p!save(score)
+        r!append(move)
+    }
+}

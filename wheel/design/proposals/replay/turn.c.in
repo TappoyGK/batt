@@ -1,0 +1,15 @@
+// この例に限った取引の制御。提供者・入口・操作列を .wh から埋める。
+#include "turn.h"
+
+$signature {
+    if (!arcade || !${provider}_connected(arcade->$provider, $args)) return NotConnected;
+
+    ${handle}Tx *tx = ${provider}_begin($args);
+    if (!tx) return StartFailed;
+    $operations
+    Outcome outcome = ${provider}_end(tx, result.failed ? Rollback : Commit);
+    if (outcome == Unknown) return Unconfirmed;
+    if (outcome != (result.failed ? RolledBack : Committed)) return Conflict;
+    *out = result;
+    return Returned;
+}

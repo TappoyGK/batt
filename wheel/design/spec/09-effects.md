@@ -76,6 +76,8 @@ entry fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledge
 
 ## 5　実体の接続と取引の完了
 
+プラットフォーム作者が共同確定の保証を宣言し、ホストの開始・終了関数に結び付ける[実装案と動作例](../proposals/transactions.md)がある。`tx(…) by …` はこの案で試している構文である。
+
 ### 接続時の検査
 
 入口の公開上限の各組について、操作の対象を実体に置き換え、重複を除く。入口が複数の割り当てを許すなら、すべての割り当てを調べる。

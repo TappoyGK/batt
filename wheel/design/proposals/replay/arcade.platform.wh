@@ -1,0 +1,5 @@
+use game
+
+entry fn turn(p: game.Progress, r: game.Replay; score: ℕ, move: game.Move): game.Reply
+    !{tx(p!save, r!append)}
+    tx(p, r) by saveTurn

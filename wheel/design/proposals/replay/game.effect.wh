@@ -1,0 +1,18 @@
+type Move ≔ Left | Right
+type Reply ≔ Saved | Full
+
+tx effect Progress {
+    score: ℕ
+}
+tx effect Replay {
+    moves: Seq[Move]
+}
+
+fn Progress!save(score: ℕ): ℕ
+    failed ⇔ false
+    post result = score
+    post after.score = score
+
+fn Replay!append(move: Move): Reply
+    post failed ⇔ result = Full
+    post result = Saved ⇒ after.moves = before.moves ++ [move]
