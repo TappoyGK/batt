@@ -4,10 +4,9 @@ from fractions import Fraction
 from itertools import combinations
 from math import prod
 import operator
-import re
 
 from check_inference import apply
-from check_lexical import ESCAPES
+from check_lexical import text_value
 from names import TEXT, operator_owner, require
 
 
@@ -30,7 +29,7 @@ SETS = {"∪": operator.or_, "∩": operator.and_, "∖": operator.sub, "△": o
 
 
 def string(text):
-    decoded = re.sub(r"\\(.)", lambda m: chr(int(ESCAPES[m[1]], 16)), text[1:-1])
+    decoded = text_value(text)
     return Value(TEXT, tuple(Value("Char", ch) for ch in decoded))
 
 

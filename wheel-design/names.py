@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from check_declarations import parse_file
+from check_lexical import text_value
 from check_inference import Conflict, Var, unify
 from check_modules import InvalidModule, check_dependency, resolution_step
 from check_expressions import ATOMS
@@ -68,6 +69,18 @@ class Signature:
     returns: tuple
 
 
+@dataclass(frozen=True)
+class TestCase:
+    file: str
+    line: int
+    kind: str
+    effects: tuple
+    values: tuple
+    limit: tuple
+    target: tuple
+    steps: tuple
+
+
 class Package:
     """キーはパッケージ内の論理パス。値は Path または検査用のソース文字列。"""
     def __init__(self, sources, roots=None):
@@ -81,6 +94,7 @@ class Package:
         self.data = {}
         self.signatures = {}
         self.pairs = {}
+        self.tests = {}
         self.kinds = {}
         for file in sorted(sources if roots is None else roots):
             self.read(file)
@@ -224,7 +238,10 @@ class Package:
         for scope, d, bindings in bodies:
             scope.term(d.body, bindings)
         for scope, d in tests:
-            scope.test(d)
+            key = scope.file, text_value(d.name)
+            if key in self.tests:
+                raise InvalidModule(f"duplicate test {key}: {self.tests[key].line} / {d.line}")
+            self.tests[key] = scope.test(d)
         return self
 
     def select(self, module, name, values, effects=(), *, internal=False, category="fn"):
@@ -271,6 +288,9 @@ class Scope:
             name = file.removesuffix(".test.wh") + ".spec.wh"
             if name in package.units:
                 self.tested = name
+
+    def internal_candidates(self, module):
+        return module == self.tested or (module == self.module and self.unit.role in (".wh", ".test.wh"))
 
     def lookup(self, name, space, module=None):
         for target in ([module] if module else [self.module, self.tested]):
@@ -356,11 +376,21 @@ class Scope:
 
     def test(self, d):
         params, limit, target = d.signature
-        env = self.params(params, {})[-1] if params else {}
-        self.term(limit, env)
+        effects, values, env = self.params(params, {}) if params else ((), (), {})
         if target:
-            self.term(target[1], {})
-        self.term(d.body, env)
+            clause, path = target
+            ref = self.term(path, {})
+            require(self.pkg.kinds.get(ref) == "fn", f"expected function for trap {path}")
+            candidates = self.pkg.exports.get(ref, [])
+            if isinstance(path, str) and self.tested == ref[1]:
+                candidates = candidates + self.pkg.private.get(ref, [])
+            # 期待する契約の種類や本体の呼び出しから同名の宣言を選び直さない。
+            require(len(candidates) == 1, f"ambiguous trap target {path}")
+            file, fn = candidates[0]
+            require(any(tag == clause for tag, _ in fn.contracts), f"missing {clause} for trap {path}")
+            target = (clause, f"{file}:{fn.line}")
+        return TestCase(self.file, d.line, d.kind, effects, values, self.term(limit, env),
+                        target, self.term(d.body, env))
 
     def pattern(self, pat, env, names, *, root=True):
         if pat in ("_", "none"):

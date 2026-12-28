@@ -12,6 +12,7 @@ from check_modules import check_imports, load_module, platform_name
 from check_operators import Damage, Health, hurt
 from check_overloads import select
 from check_transactions import check_context
+from testing import outcome
 
 EXAMPLES = Path(__file__).parent / "examples"
 GAME = EXAMPLES / "overload"
@@ -93,12 +94,6 @@ def check_case(case, internal, text, read):
 
 class Violation(Exception):
     pass
-
-
-def outcome(case, assertions, event):
-    if case.kind == "trap":
-        return event == ("contract", *case.target)
-    return event == ("returned",) and (case.kind == "smoke" or assertions > 0)
 
 
 def execute(case, health, disk):

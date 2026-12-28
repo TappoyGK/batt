@@ -40,6 +40,7 @@ class Check:
         self.subst = {}
         self.facts = set()
         self.calls = []
+        self.targets = {}
         self.residual = []
         self.variables = []
         self.equality = []
@@ -161,8 +162,7 @@ class Check:
 
         # ここには呼び出しの期待結果型がまだ届いていない。
         known = tuple(apply(arg.shape, self.subst) for arg in args)
-        internal = self.scope.internal and module == self.scope.module
-        where = self.pkg.select(module, name, known, internal=internal)
+        where = self.pkg.select(module, name, known, internal=self.scope.internal_candidates(module))
         self.calls.append(where)
         sig = self.pkg.signatures[where]
         variables = {("generic", i): self.variable(where) for i in range(len(sig.requirements))}
@@ -207,6 +207,8 @@ class Check:
             return Value(a.shape)
         if op == "call":
             value, may_omit = self.call(parts[0], [self.expr(p, env) for p in parts[1:]])
+            if self.pkg.kinds.get(parts[0]) == "fn":
+                self.targets[tree] = self.calls[-1]
             require(optional or not may_omit, f"value required at {parts[0][-1]}")
             return value
         if op == "tuple":

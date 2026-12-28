@@ -78,7 +78,13 @@ class Effects:
         check_limit(required, decl.allowed)
         return required
 
-    def call(self, scope, types, tag, head, args):
+    def resolve(self, scope, node, effect_types, arity):
+        _, module, name = node[1]
+        return self.pkg.select(module, name, (None,) * arity, effect_types,
+                               internal=scope.internal_candidates(module))
+
+    def call(self, scope, types, node):
+        tag, head, *args = node
         actual = ()
         if args and args[0][0] == "effects":
             actual = tuple(self.position(ref, types) for ref in args[0][1:])
@@ -90,10 +96,8 @@ class Effects:
                 i = self.position(receiver, types)
                 where = self.pkg.operations[types[i], op]
                 direct.add((i, op))
-            case ("value", module, name) if self.pkg.kinds[head] == "fn":
-                # 例では実体の型と値引数の個数で一意に選べる。曖昧なら選ばない。
-                where = self.pkg.select(module, name, (None,) * len(args), effect_types,
-                                        internal=module == scope.module)
+            case ("value", _, _) if self.pkg.kinds[head] == "fn":
+                where = self.resolve(scope, node, effect_types, len(args))
             case _ if tag == "call" and not actual and (
                     isinstance(head, str) or self.pkg.kinds.get(head) == "case"):
                 return set(), args
@@ -118,7 +122,7 @@ class Effects:
             operations = frozenset(op for op in needed if op[0] is not None)
             return (needed - operations) | {Tx(operations)}
         if tag in ("call", "call!"):
-            needed, args = self.call(scope, types, tag, parts[0], parts[1:])
+            needed, args = self.call(scope, types, node)
             check_context(needed, types, self.kinds, None, inside)
             for arg in args:
                 if self.collect(scope, types, arg, inside):

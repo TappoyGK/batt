@@ -64,6 +64,9 @@ class Evaluation:
             effects, *parts = parts
             parts = [*effects[1:], *parts]
         args = [receive(self.expr(term, env)) for term in parts]
+        return self.invoke(ref, args, repack)
+
+    def invoke(self, ref, args, repack):
         if ref in self.constructors:
             return normal(Case(ref, tuple(args)))
         if callable(ref):
@@ -80,13 +83,14 @@ class Evaluation:
             return end  # この例で未指定の経路は同じ型のまま渡せる。
         raise InvalidModule("missing branch")
 
-    def body(self, body, env=()):
-        # 枝は出口を作らない。Propagate を受け取るのは関数と tx だけ。
-        _, *steps, (exit_kind, last) = body
+    def assertion(self, term, env):
+        if not receive(self.expr(term, env)):
+            raise Violation("assert")
+
+    def statements(self, steps, env):
         for step in steps:
             if step[0] == "assert":
-                if not receive(self.expr(step[1], env)):
-                    raise Violation("assert")
+                self.assertion(step[1], env)
                 continue
             tag, target, source = step
             end = self.expr(source, env)
@@ -96,7 +100,12 @@ class Evaluation:
                     raise Propagate(end)
                 raise InvalidModule("unhandled alternative")
             env += additions
+        return env
 
+    def body(self, body, env=()):
+        # 枝は出口を作らない。Propagate を受け取るのは関数と tx だけ。
+        _, *steps, (exit_kind, last) = body
+        env = self.statements(steps, env)
         end = self.expr(last, env)
         if exit_kind == "tail":
             return end

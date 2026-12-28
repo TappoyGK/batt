@@ -43,6 +43,11 @@ class Invalid(ValueError):
         super().__init__(f"{here}byte {offset} {reason}")
 
 
+def text_value(spelling):
+    """字句検査済みの文字列の値。テスト名も同じ規則で比較する。"""
+    return re.sub(r"\\(.)", lambda m: chr(int(ESCAPES[m[1]], 16)), spelling[1:-1])
+
+
 def quoted(line, start, error):
     i = start + 1
     while i < len(line):
