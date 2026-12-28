@@ -1,3 +1,4 @@
+use border
 use emit
 use meaning
 use names
@@ -36,6 +37,47 @@ impl fn direct(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: 
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
     match meaning.program(files, some) {
         meaning.Sound(p) ↦ written(emit.program(p))
+        meaning.Unsound(problem) ↦ stopped(problem)
+    }
+}
+
+impl fn app(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
+    let some: Seq[Text] ≔ lines(roots)?
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    match meaning.program(files, some) {
+        meaning.Sound(p) ↦
+            let x: plan.Improved ≔ plan.improve(p)
+            linked(x.program)
+        meaning.Unsound(problem) ↦ stopped(problem)
+    }
+}
+
+impl fn appDirect(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
+    let some: Seq[Text] ≔ lines(roots)?
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    match meaning.program(files, some) {
+        meaning.Sound(p) ↦ linked(p)
+        meaning.Unsound(problem) ↦ stopped(problem)
+    }
+}
+
+fn linked(p: meaning.Program): Answer
+    failed ⇔ false
+{
+    if border.hasEntry(p) then written(emit.app(p))
+    else Answer { status ≔ 2, out ≔ "", err ≔ "error: no entry for a platform\n" }
+}
+
+impl fn header(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
+    let some: Seq[Text] ≔ lines(roots)?
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    if 0 ∉ indices(some) then Answer { status ≔ 2, out ≔ "", err ≔ "error: no file\n" }
+    else match meaning.program(files, some) {
+        meaning.Sound(p) ↦
+            match border.header(p, some[0]) {
+                border.Made(out) ↦ Answer { status ≔ 0, out ≔ out, err ≔ "" }
+                border.Unmade(problem) ↦ stopped(problem)
+            }
         meaning.Unsound(problem) ↦ stopped(problem)
     }
 }

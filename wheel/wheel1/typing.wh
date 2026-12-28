@@ -739,9 +739,10 @@ fn orElse(c: Context, at: source.Pos, a: tree.Tree, b: tree.Tree, l: Locals, st:
     failed ⇔ false
 {
     let One(x, st1) ≔ infer(c, a, l, st, true)?
-    let One(y, st2) ≔ value(c, b, l, st1)?
+    let One(y, st2) ≔ infer(c, b, l, st1, true)?
     let Next(st3) ≔ meet(c, st2, y.ty, x.ty, y.at)?
-    simple(at, typed.OrElse, x.ty, [x, y], st3)
+    if y.absent then wrong(c, names.Unsupported, "or whose right side may give no value", y.at)
+    else simple(at, typed.OrElse, x.ty, [x, y], st3)
 }
 
 fn operate(c: Context, at: source.Pos, op: lexer.Token, x: typed.Expr, y: typed.Expr, st: State): Step

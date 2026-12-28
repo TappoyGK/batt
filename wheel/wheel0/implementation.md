@@ -503,7 +503,7 @@ python3 -B wheel/wheel1/check_search.py tmp/wheel/wheel
 
 **証明**　手順は経路ごとに調べ、結論を各経路の終わりで示す。示せなければ、整数は −1 から 2、列は長さ 0 から 2 の入力（最大 63 組）でやり直す。その入力が必ず届き、条件が偽だと示せたときだけ反例として拒否する。小さい入力で成り立っても受理の根拠にはせず、未対応と答える。証明の中の呼び出しは、同じモジュールなら本体を計算し、別のモジュールなら `f(x)↓` を結論に持つ公開の証明から値を得る。結果を保存しないので、依存先を変えたときに古い成功は使われない。
 
-**通常の effect**　必要な操作を本体の全部の枝から集め、宣言した上限と比べる。呼び出し先は宣言の上限だけを見る。実体は仮引数の名前でだけ渡せ、値としては使えない。C への接続は手順 7 で行うので、作用のある関数を含むパッケージの `emit` は未対応と答える。
+**通常の effect**　必要な操作を本体の全部の枝から集め、宣言した上限と比べる。呼び出し先は宣言の上限だけを見る。実体は仮引数の名前でだけ渡せ、値としては使えない。C への接続は[手順 7](#接続の結果) で行い、作用のある関数を含むパッケージの `emit` は未対応と答える。
 
 **全数検査**　`search <モジュール.関数> <フォルダ>` は、その関数と依存先だけを調べ、入力に番号を付けて一つずつ実行する C を出す。非公開の関数も指定できる。どの値にも番号が一つだけ付き、有限の型は番号が尽きる。
 
@@ -563,7 +563,7 @@ python3.12 -B wheel/design/check_conformance.py --case allowedRead --case missin
 1. **公開ヘッダー生成**　`fs.effect.wh` だけから `fs.effect.h` を作り、`viewer.platform.wh` とそれが参照する `fs.effect.wh` から `viewer.platform.h` を作る。アプリの三ファイルを渡さずに、[disk.c](../design/proposals/effects/disk.c) と [viewer.c](../design/proposals/effects/viewer.c) をそれぞれコンパイルできればよい。使っていない `writeFile` の宣言も残す。
 2. **実体の引き渡し**　[typed.spec.wh](../wheel1/typed.spec.wh) の `Performs` は呼び出し先と渡す実体の番号列を持つ。手順 6 の [meaning.wh](../wheel1/meaning.wh) は `typed.Performs(target, _)` で番号列を捨て、`afterReceivers` で関数の引数と呼び出しから実体を除いている。この対応を [code.spec.wh](../wheel1/code.spec.wh) の関数と呼び出しに残し、末尾呼び出し、分岐、値の束縛でも保つ。`Program.outside` は必要な許可の報告用で、各呼び出しの順序や回数を復元できない。
 3. **アプリの C へのトランスパイル**　[emit.wh](../wheel1/emit.wh) の `arranged` は作用があると一律に未対応を返す。対応した範囲で入口を公開し、`openFile → source.load → Fs!readFile` を実行する。ホストは入口を呼び、実際に読み取るかをアプリが決める。入力の名前や例の構文で処理を決めない。外部操作を消去、重複、共通化しない。未対応の型や呼び出しは明示して止める。
-4. **値と寿命**　この例の C 境界では `Wheel_Text` は UTF-8 のバイト列で、[runtime.c](../wheel1/runtime.c) の内部の `wh_char` 列は文字単位。変換は処理系が担う。`_Exit` は正常・異常、値の有無、値を運ぶ C の構造体。末尾式では三つをまとめて返す。外部操作には `Wheel_Allocator` を渡し、入口を抜けても参照する本文や列の各要素は、呼び出し側が破棄するまで保持する。実体の破棄や次の呼び出しで以前の結果を無効にしない。
+4. **値と寿命**　この例の C 境界では `Wheel_Text` は UTF-8 のバイト列で、[runtime.c](../wheel1/runtime.c) の内部の `wh_char` 列は文字単位。変換は処理系が担う。`__Exit` は正常・異常、値の有無、値を運ぶ C の構造体。末尾式では三つをまとめて返す。外部操作には `Wheel_Allocator` を渡し、入口を抜けても参照する本文や列の各要素は、呼び出し側が破棄するまで保持する。実体の破棄や次の呼び出しで以前の結果を無効にしない。
 
 ### 完了の判定
 
@@ -575,6 +575,57 @@ python3.12 -B wheel/design/check_conformance.py --case allowedRead --case missin
 | `exits` | [probe.c](../design/proposals/effects/probe.c) が `Seq[Text] or none` の四つの出口を区別し、別の結果を繰り返し解放した後も最初の結果を読める |
 
 [wheel/design/proposals/effects/prototype.md の照合手順](../design/proposals/effects/prototype.md#wheel1-の成果物を照合する) に従い、まず `read` 一例を `--compiled` で照合する。最後に四例で最適化の有無による違いがないことを確かめ、実際のヘッダー生成、トランスパイル、照合のコマンドと未対応範囲をここに追記する。Python の試作が通っただけで、この手順を完了にしない。
+
+### 接続の結果
+
+四例とも、wheel1 が作ったヘッダーとアプリで照合を通った。最適化した版と `--direct` の版で結果は同じである。
+
+```sh
+make -C wheel
+python3 -B wheel/wheel1/check_effects.py tmp/wheel/wheel
+```
+
+一例を手でビルドする手順は次のとおり。`read` を残る三つに替えても同じである。
+
+```sh
+python3 -B wheel/design/proposals/effects/check.py --prepare tmp/wheel-effects/inputs
+in=tmp/wheel-effects/inputs/read out=tmp/wheel-effects/compiled/read
+mkdir -p $out/include
+tmp/wheel/wheel header fs.effect.wh $in > $out/include/fs.effect.h
+tmp/wheel/wheel header viewer.platform.wh $in > $out/include/viewer.platform.h
+tmp/wheel/wheel app $in > $out/app.c
+clang -std=c23 -O2 -I $out/include -I wheel/wheel1/include -c $out/app.c -o $out/app.o
+clang -std=c23 -O2 -I wheel/wheel1/include -c wheel/wheel1/allocator.c -o $out/allocator.o
+python3 -B wheel/design/proposals/effects/check.py --compiled tmp/wheel-effects/compiled --case read
+```
+
+| コマンドとファイル | 役割 |
+| --- | --- |
+| `header <ファイル> <フォルダ>` | `.effect.wh` か `.platform.wh` 一枚の C ヘッダー。その宣言と参照先だけを読むので、アプリがなくても作れる |
+| `app [--direct] <フォルダ>` | プラットフォームから入口を呼ぶ C。`main` は含まない |
+| [include/](../wheel1/include/) と [allocator.c](../wheel1/allocator.c) | 処理系に付属する `wheel.h`、`platform.h` と、その関数の本体 |
+| `emit` | これまでどおり、コマンドの引数で関数を呼ぶ C を出す。外部の操作があれば未対応で止まる |
+
+- **実体**　命令列の呼び出しと自己末尾呼び出しに、渡す実体の番号を残した。実体は値ではなく、変数に入らない。
+- **外部の操作**　本体のない関数として加えた。中身が分からない呼び出しなので、最適化で除くことも一つにまとめることもない。
+- **出口**　`failed`、`defined`、値をまとめて返す。`or none` のない操作が値を渡さなければ、提供者の違反として止まる。
+- **寿命**　入口を呼ぶたびに一時のアロケーターを作り、計算と操作の結果をそこに置く。渡す値だけを呼び出し側のアロケーターに写し、一時の分は戻る前に捨てる。複数のスレッドから同時に呼べ、操作の途中で別の入口を呼んでもよい。
+- **停止**　契約違反、提供者の違反、C から受け取った不正な UTF-8 では、標準エラーに理由を書いて `abort` する。C の側に戻り値では伝えない。この扱いは仮のもので、設計側の決定を待つ。
+
+| 照合 | 結果 |
+| --- | --- |
+| 設計側の四例 | 最適化した版と `-O2`、`--direct` と `-O0`、最適化した版とサニタイザの三通りで一致 |
+| 無作為な入口 180 個 | 操作の順序、回数、実体、引数、出口が、独立に計算した答えと一致。一回の実行で入口を 6,480 回呼ぶ |
+| 手で決めた例 | 操作を置ける位置と置けない位置、ヘッダーで断る型、付属の名前との重なり、実体を入れ替える繰り返し、六つの出口と停止、4 スレッド、入れ子の呼び出しで期待どおり |
+| メモリ | 1 MiB の本文を 60 回渡しても、使用量は 200 MB 未満 |
+| わざと壊した 15 通り | すべて検査が見つけた |
+
+まだ扱わないもの:
+
+- C との境目を越える型は、`Text`、`Seq[Text]`、それらを一つまで持つ選択型に限る。`ℤ`、`Bool`、レコード、集合、写像などは、C での形を決めてから加える。
+- 同じ名前で重ねた入口。
+- 作用を伴う `or` と `fail { … }`。枝の中で `let` を使う式と、`?` の前の枝で異常終了し得る呼び出し。
+- 本文は入口と操作の前後で文字の列に変換する。そのまま返すだけの本文でも変換するので、一時に本文の 20 倍ほどのメモリを使う。
 
 ### 初版後に扱う実用例
 

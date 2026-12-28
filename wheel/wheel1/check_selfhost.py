@@ -97,7 +97,7 @@ class Copy:
         (self.wheel / "wheel1").mkdir(parents=True)
         shutil.copytree(WHEEL / "bootstrap", self.wheel / "bootstrap")
         shutil.copy(WHEEL / "Makefile", self.wheel)
-        for path in [*HERE.glob("*.wh"), HERE / "host.c", HERE / "runtime.c", HERE / "search.c"]:
+        for path in [*HERE.glob("*.wh"), HERE / "host.c", HERE / "runtime.c", HERE / "search.c", HERE / "app.c"]:
             shutil.copy(path, self.wheel / "wheel1")
 
     def make(self, *targets):
@@ -131,7 +131,7 @@ def is_current():
     """種が今のソースから作られたか"""
     known = dict(reversed(line.split()) for line in (WHEEL / "bootstrap" / "sources.txt").read_text().splitlines())
     now = {f"wheel1/{p.name}": hashlib.sha256(p.read_bytes()).hexdigest()
-           for p in [*HERE.glob("*.wh"), HERE / "host.c", HERE / "runtime.c", HERE / "search.c"]}
+           for p in [*HERE.glob("*.wh"), HERE / "host.c", HERE / "runtime.c", HERE / "search.c", HERE / "app.c"]}
     return known == now
 
 

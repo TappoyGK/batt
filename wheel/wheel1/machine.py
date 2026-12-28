@@ -190,7 +190,7 @@ class Machine:
         match b["end"]:
             case ("Return", n):
                 self.put(depth, f"return e{n}")
-            case ("Again", xs):
+            case ("Again", _, xs):
                 if xs:
                     self.put(depth, f"{self.params}, = {''.join(self.value(x) + ', ' for x in xs)}")
                 self.put(depth, "continue")
@@ -203,7 +203,7 @@ class Machine:
         v = self.value
         for s in steps:
             match s:
-                case ("Call", slot, target, types, args):
+                case ("Call", slot, target, types, _, args):
                     self.put(depth, f"e{slot['id']} = {self.names[key(target), str(types)]}({', '.join(map(v, args))})")
                 case ("Set", slot, a):
                     self.put(depth, f"v{slot['id']} = {v(a)}")

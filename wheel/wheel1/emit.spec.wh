@@ -8,6 +8,11 @@ type Emitted ≔ Written(Text) | Unwritten(names.Problem)
 fn program(p: meaning.Program): Emitted
     failed ⇔ false
 
+// 検査したプログラムの入口を、C で書いたプラットフォームから呼べるようにする。main は作らない。
+// runtime.c と app.c の後に続ける部分を返す。
+fn app(p: meaning.Program): Emitted
+    failed ⇔ false
+
 // at にある関数の入力を番号順に作り、一つずつ実行するプログラム。引数は最初の番号、完了させる件数、試す候補の数。
 //
 //   <結果> <次の番号> <完了した件数> <型か条件に合わず除いた候補の数>

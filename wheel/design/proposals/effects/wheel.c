@@ -12,13 +12,13 @@ typedef struct Block {
 
 struct Wheel_Allocator { Block *first; };
 
-Wheel_Allocator *Wheel_Allocator_create(void) {
+Wheel_Allocator *Wheel_Allocator__create(void) {
     Wheel_Allocator *allocator = calloc(1, sizeof *allocator);
     if (!allocator) abort();
     return allocator;
 }
 
-void *Wheel_Allocator_alloc(Wheel_Allocator *allocator, size_t count, size_t size) {
+void *Wheel_Allocator__alloc(Wheel_Allocator *allocator, size_t count, size_t size) {
     if (!count || !size) return NULL;
     if (count > (SIZE_MAX - sizeof(Block)) / size) abort();
     Block *block = malloc(sizeof *block + count * size);
@@ -28,13 +28,13 @@ void *Wheel_Allocator_alloc(Wheel_Allocator *allocator, size_t count, size_t siz
     return block->data;
 }
 
-Wheel_Text Wheel_Allocator_copyText(Wheel_Allocator *allocator, Wheel_Text text) {
-    unsigned char *data = Wheel_Allocator_alloc(allocator, text.bytes, 1);
+Wheel_Text Wheel_Allocator__copyText(Wheel_Allocator *allocator, Wheel_Text text) {
+    unsigned char *data = Wheel_Allocator__alloc(allocator, text.bytes, 1);
     if (text.bytes) memcpy(data, text.data, text.bytes);
     return (Wheel_Text){text.bytes, data};
 }
 
-void Wheel_Allocator_destroy(Wheel_Allocator *allocator) {
+void Wheel_Allocator__destroy(Wheel_Allocator *allocator) {
     while (allocator->first) {
         Block *block = allocator->first;
         allocator->first = block->next;

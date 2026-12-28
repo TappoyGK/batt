@@ -32,7 +32,7 @@ def variant(scope, decl):
         raise NotImplementedError(desc)
     tags, fields = [], []
     for _, case, *payload in desc[1:]:
-        tags.append(f"{name}_Case_{case}")
+        tags.append(f"{name}__Case_{case}")
         if payload:
             (typ,) = scope.pkg.payloads[("type", scope.file, decl.name), case]
             if ctype(typ) not in ("Wheel_Text", "Wheel_Texts"):
@@ -40,16 +40,16 @@ def variant(scope, decl):
             fields.append(f"{ctype(typ)} as_{case};")
     data = " union { " + " ".join(fields) + " };" if fields else ""
     return [
-        f"typedef enum {{ {', '.join(tags)} }} {name}_Tag;",
-        f"typedef struct {{ {name}_Tag tag;{data} }} {name};",
-        f"typedef struct {{ bool failed, defined; {name} value; }} {name}_Exit;",
+        f"typedef enum {{ {', '.join(tags)} }} {name}__Tag;",
+        f"typedef struct {{ {name}__Tag tag;{data} }} {name};",
+        f"typedef struct {{ bool failed, defined; {name} value; }} {name}__Exit;",
     ]
 
 
 def symbol(file, decl):
     role = {"entry fn": "Entry", "fn": "Fn"}.get(decl.kind)
-    suffix = f"{role}_{decl.name}" if role else decl.name.replace("!", "_")
-    return f"Wheel_{stem(file)}_{suffix}"
+    suffix = f"__{role}_{decl.name}" if role else "_" + decl.name.replace("!", "_")
+    return f"Wheel_{stem(file)}{suffix}"
 
 
 def prototype(file, decl, sig):
@@ -64,7 +64,7 @@ def prototype(file, decl, sig):
         args.append(f"Wheel_{stem(file)}_{receiver} *self")
     args.extend(f"{ctype(t)} *e{i}" for i, t in enumerate(sig.effects))
     args.extend(f"{ctype(t)} v{i}" for i, t in enumerate(sig.values))
-    return f"{ctype(result)}_Exit {symbol(file, decl)}({', '.join(args)})"
+    return f"{ctype(result)}__Exit {symbol(file, decl)}({', '.join(args)})"
 
 
 def forward(pkg, effects, file, decl, declarations):

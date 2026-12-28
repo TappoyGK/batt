@@ -25,7 +25,7 @@ fn withFunctions(p: meaning.Program, xs: Seq[code.Function]): meaning.Program
 {
     meaning.Program {
         definitions ≔ p.definitions, functions ≔ xs, subsets ≔ p.subsets, derived ≔ p.derived, checks ≔ p.checks, kept ≔ p.kept
-        proofs ≔ p.proofs, outside ≔ p.outside
+        proofs ≔ p.proofs, outside ≔ p.outside, boundary ≔ p.boundary, resources ≔ p.resources
     }
 }
 
@@ -70,7 +70,7 @@ fn withBody(f: code.Function, accepts: Seq[code.Side], b: code.Block, owned: Seq
     failed ⇔ false
 {
     code.Function {
-        module ≔ f.module, name ≔ f.name, at ≔ f.at, public ≔ f.public, args ≔ f.args, params ≔ f.params, returns ≔ f.returns
+        module ≔ f.module, name ≔ f.name, at ≔ f.at, public ≔ f.public, args ≔ f.args, entities ≔ f.entities, params ≔ f.params, returns ≔ f.returns
         accepts ≔ accepts, known ≔ f.known, body ≔ b, owned ≔ owned
     }
 }
@@ -578,7 +578,7 @@ fn prunedInside(b: algebra.Base, x: code.Step): code.Step
 {
     match x {
         code.Loop(slot, kind, ty, a, item, inner, xs) ↦
-            let y: code.Block ≔ pruned(b, code.Block { steps ≔ inner, end ≔ code.Again(xs) }, stepCount(inner, 0))
+            let y: code.Block ≔ pruned(b, code.Block { steps ≔ inner, end ≔ code.Again([], xs) }, stepCount(inner, 0))
             code.Loop(slot, kind, ty, a, item, y.steps, xs)
         _ ↦ x
     }
@@ -588,7 +588,7 @@ fn isRemovable(b: algebra.Base, x: code.Step): Bool
     failed ⇔ false
 {
     match x {
-        code.Call(_, target, types, _) ↦ algebra.isPlain(b, target, types)
+        code.Call(_, target, types, _, _) ↦ algebra.isPlain(b, target, types)
         code.Set(_, _) ↦ true
         code.Pick(_, _, yes, no) ↦ areRemovable(b, yes.steps, 0) ∧ areRemovable(b, no.steps, 0)
         code.Take(_, _, absent) ↦ 0 ∉ indices(absent)
@@ -798,7 +798,7 @@ fn repeats(b: code.Block): Bool
 {
     match b.end {
         code.Return(_) ↦ false
-        code.Again(_) ↦ true
+        code.Again(_, _) ↦ true
         code.Branch(_, yes, no) ↦ repeats(yes) ∨ repeats(no)
     }
 }
@@ -887,7 +887,7 @@ fn placedStep(x: Placing, past: Seq[code.Step], i: ℕ): Placing
         code.Tally(slot, _) ↦
             withNote(x, Code, placeOf(b.steps, 0, slot.id), "\"plan " ++ mark(x, slot.id)
                 ++ "\" in the C: one loop over the rows makes the table of sums; a key finds its entry by its hash")
-        code.Call(slot, target, types, xs) ↦
+        code.Call(slot, target, types, entities, xs) ↦
             let k: ℕ ≔ algebra.functionAt(x.functions, target, types, 0)
             if k ∉ indices(x.functions) then x
             else if 0 ∉ indices(x.functions[k].owned) then x
@@ -898,7 +898,7 @@ fn placedStep(x: Placing, past: Seq[code.Step], i: ℕ): Placing
                 if why ≠ "" then withNote(x, Layout, target, "lends the arguments of this " ++ name ++ ", which copies: " ++ why)
                 else
                     let y: Placing ≔ usedFrom(x, xs, wanted, 0)
-                    withNote(withBlock(y, replacedAt(b, i, [code.Call(slot, target, types, handed(xs, wanted, 0, []))])), Layout, target,
+                    withNote(withBlock(y, replacedAt(b, i, [code.Call(slot, target, types, entities, handed(xs, wanted, 0, []))])), Layout, target,
                         "hands over the arguments of this " ++ name ++ ": this is their last use, and no other value holds their maps")
         _ ↦ x
     }
@@ -935,7 +935,7 @@ fn obstacles(x: Placing, xs: Seq[code.Value], wanted: Seq[ℕ], past: Seq[code.S
     if k ∉ indices(wanted) then ""
     else if wanted[k] ∉ indices(xs) then "an argument is missing"
     else
-        let others: code.Step ≔ code.Call(code.Slot { id ≔ 0, ty ≔ names.Word("ℤ") }, names.Place { file ≔ "", at ≔ source.start() }, [], without(xs, wanted[k], 0, []))
+        let others: code.Step ≔ code.Call(code.Slot { id ≔ 0, ty ≔ names.Word("ℤ") }, names.Place { file ≔ "", at ≔ source.start() }, [], [], without(xs, wanted[k], 0, []))
         let why: Text ≔ obstacle(x, xs[wanted[k]], [others], past, i)
         if why ≠ "" then why else obstacles(x, xs, wanted, past, i, k + 1)
 }
@@ -957,7 +957,7 @@ fn obstacle(x: Placing, a: code.Value, same: Seq[code.Step], past: Seq[code.Step
         let hidden: Seq[code.Value] ≔ separate(x, a, 0, [])
         let ids: Seq[ℕ] ≔ aliases(past, hidden, 0, [root])
         let tail: code.Block ≔ code.Block { steps ≔ part(x.block.steps, i + 1, stepCount(x.block.steps, 0), []), end ≔ x.block.end }
-        if usesAny(code.Block { steps ≔ same, end ≔ code.Again([]) }, hidden, ids, 0) then "the same step also reads " ++ name
+        if usesAny(code.Block { steps ≔ same, end ≔ code.Again([], []) }, hidden, ids, 0) then "the same step also reads " ++ name
         else if usesAny(tail, hidden, ids, 0) then name ++ " is used later"
         else if ¬isIn(x.owned, root, 0) ∧ ¬isFresh(past, root, 0) then name ++ " may be held by the caller or by another value"
         else ""
@@ -1056,7 +1056,7 @@ fn aliases(xs: Seq[code.Step], hidden: Seq[code.Value], i: ℕ, out: Seq[ℕ]): 
     if i ∉ indices(xs) then out
     else
         let id: ℕ ≔ walk.definedBy(xs[i])
-        let one: code.Block ≔ code.Block { steps ≔ [xs[i]], end ≔ code.Again([]) }
+        let one: code.Block ≔ code.Block { steps ≔ [xs[i]], end ≔ code.Again([], []) }
         if id ≠ 0 ∧ ¬isIn(out, id, 0) ∧ ¬isNumber(xs[i]) ∧ usesAny(one, hidden, out, 0) then aliases(xs, hidden, i + 1, out ++ [id])
         else aliases(xs, hidden, i + 1, out)
 }

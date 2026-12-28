@@ -1,0 +1,46 @@
+use meaning
+use names
+
+// C で書いたプラットフォームと外部の操作との境目。C での名前と型を決め、ヘッダーを作る。
+// 名前の _ は利用者の名前どうしをつなぎ、__ の後ろはこの処理系が付けた役割を表す。
+
+// 境目を越えられる値。Foreign は、C での形を決めていない型。
+type Carried ≔ PlainText | Texts | Cases(Seq[Case]) | Foreign
+
+record Case {
+    label: Text
+    parts: Seq[names.Term]
+}
+
+type Header ≔ Made(Text) | Unmade(names.Problem)
+
+fn carried(p: meaning.Program, ty: names.Term): Carried
+    failed ⇔ false
+
+fn typeName(ty: names.Term): Text
+    failed ⇔ false
+
+fn exitName(ty: names.Term): Text
+    failed ⇔ false
+
+fn functionName(b: meaning.Boundary): Text
+    failed ⇔ false
+
+// 引数の名前は e と v に、宣言での番号を続けたもの。操作の受け手は self。
+fn prototype(p: meaning.Program, b: meaning.Boundary): Text
+    failed ⇔ false
+
+fn hasEntry(p: meaning.Program): Bool
+    failed ⇔ false
+
+// 境目の宣言のうち、C での形を決められないもの。file が空なら全部を調べる。
+fn obstacles(p: meaning.Program, file: Text): Seq[names.Problem]
+    failed ⇔ false
+
+// 境目の宣言を持つファイルの、C ヘッダーの #include の行
+fn includes(p: meaning.Program): Text
+    failed ⇔ false
+
+// .effect.wh か .platform.wh の公開宣言一枚に対する C ヘッダー
+fn header(p: meaning.Program, file: Text): Header
+    failed ⇔ false

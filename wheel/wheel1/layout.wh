@@ -376,7 +376,7 @@ fn block(l: Layout, b: code.Block): Layout
     let more: Layout ≔ stepsFrom(l, b.steps, 0)
     match b.end {
         code.Return(_) ↦ more
-        code.Again(xs) ↦ visitAll(more, xs, 0)
+        code.Again(_, xs) ↦ visitAll(more, xs, 0)
         code.Branch(x, yes, no) ↦ block(block(visit(more, x), yes), no)
     }
 }
@@ -397,7 +397,7 @@ fn step(l: Layout, x: code.Step): Layout
     failed ⇔ false
 {
     match x {
-        code.Call(slot, _, _, xs) ↦ visitAll(add(l, slot.ty), xs, 0)
+        code.Call(slot, _, _, _, xs) ↦ visitAll(add(l, slot.ty), xs, 0)
         code.Set(slot, a) ↦ visit(add(l, slot.ty), a)
         code.Pick(slot, a, yes, no) ↦ side(side(visit(add(l, slot.ty), a), yes), no)
         code.Leave(a, b) ↦ block(visit(l, a), b)

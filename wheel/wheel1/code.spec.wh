@@ -1,6 +1,7 @@
 use names
 
 // 検査した関数がすること。順に並べる。実行時に残す検査もここに置くので、報告する検査と実行する検査は同じになる。
+// 実体は、囲む関数の実体の仮引数の番号で指す。値ではないので、変数には入らない。
 // 変数と出口の番号は、関数の中で重ならない。出口は、正常か異常かと、値の有無を持つ。
 
 type Value ≔
@@ -49,7 +50,7 @@ record Block {
 }
 
 type Step ≔
-    Call(Slot, names.Place, Seq[names.Term], Seq[Value])   // 出口、選んだ宣言、型引数、実引数
+    Call(Slot, names.Place, Seq[names.Term], Seq[ℕ], Seq[Value])   // 出口、選んだ宣言、型引数、渡す実体、実引数
     | Set(Slot, Value)
     | Pick(Slot, Value, Side, Side)               // どちらか一方を実行して続ける
     | Leave(Value, Block)                         // 条件が偽ならここで終わる
@@ -64,7 +65,7 @@ type Step ≔
 
 type End ≔
     Return(ℕ)
-    | Again(Seq[Value])                           // 後に処理の残らない自分の呼び出し
+    | Again(Seq[ℕ], Seq[Value])                   // 後に処理の残らない自分の呼び出し。渡す実体、実引数
     | Branch(Value, Block, Block)
 
 // 範囲の要素を一つずつ読む行。steps の後で test を調べ、真の行だけが inner の後で key に amount を届ける。
@@ -110,7 +111,7 @@ record Owned {
     body: Block
 }
 
-// public は公開宣言の位置。非公開なら空。args は型引数。
+// public は公開宣言の位置。非公開なら空。args は型引数、entities は実体の仮引数の型。
 // accepts は、外から受け取った引数がすべて仮引数の型に属する条件。調べられなければ空。
 record Function {
     module: Text
@@ -118,6 +119,7 @@ record Function {
     at: names.Place
     public: Seq[names.Place]
     args: Seq[names.Term]
+    entities: Seq[names.Term]
     params: Seq[Slot]
     returns: names.Term
     accepts: Seq[Side]

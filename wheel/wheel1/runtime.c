@@ -45,6 +45,19 @@ typedef struct { size_t used, size; } wh_room;
 // that is made when it is first needed. A slot is a position from 1, or 0. All of the items differ.
 typedef struct { wh_room room; size_t indexed, mask; uint32_t *slots; } wh_table;
 
+// With WHEEL_APP, the program is called by a platform written in C: what it has to say goes to stderr,
+// and its memory is that of the call.
+#ifdef WHEEL_APP
+#include "platform.h"
+[[noreturn]] static void wh_stop(const char *message) {
+    fprintf(stderr, "%s\n", message);
+    abort();
+}
+[[noreturn, maybe_unused]] static void wh_violation(const char *what, const char *file, long long byte) {
+    fprintf(stderr, "violation %s %s %lld\n", what, file, byte);
+    abort();
+}
+#else
 [[noreturn]] static void wh_stop(const char *message) {
     fflush(stdout);
     fprintf(stderr, "%s\n", message);
@@ -60,6 +73,7 @@ static void (*wh_broken)(void);
     fflush(stdout);
     exit(1);
 }
+#endif
 
 // With WH_COUNT, a program prints what each phase of it did, to stderr: a line for every kind of
 // work, with the number of times and the sum of the sizes. Otherwise nothing of this is there.
@@ -86,6 +100,26 @@ static void wh_see(const char *what, size_t size) {
 #endif
 
 // Zeroed. Small pieces come from a larger one.
+#ifdef WHEEL_APP
+typedef struct { Wheel_Allocator *from; char *next; size_t left, piece; } wh_memory;
+static thread_local wh_memory wh_here;
+static void *wh_alloc(size_t size) {
+    enum { FIRST = 1 << 12, PIECE = 1 << 20, ALIGN = 16 };
+    WH_SEE("allocate", size);
+    if (size > PIECE / 4) return memset(Wheel_Allocator__alloc(wh_here.from, 1, size), 0, size);
+    size = (size + ALIGN - 1) / ALIGN * ALIGN;
+    if (size > wh_here.left) {
+        size_t piece = wh_here.piece == 0 ? FIRST : wh_here.piece < PIECE ? 2 * wh_here.piece : PIECE;
+        while (piece < size) piece *= 2;
+        wh_here.next = memset(Wheel_Allocator__alloc(wh_here.from, 1, piece), 0, piece);
+        wh_here.left = wh_here.piece = piece;
+    }
+    void *p = wh_here.next;
+    wh_here.next += size;
+    wh_here.left -= size;
+    return p;
+}
+#else
 static void *wh_alloc(size_t size) {
     static char *next;
     static size_t left;
@@ -107,6 +141,7 @@ static void *wh_alloc(size_t size) {
     left -= size;
     return p;
 }
+#endif
 
 static wh_big *wh_new(size_t len) {
     size_t size;

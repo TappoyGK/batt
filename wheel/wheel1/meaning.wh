@@ -5,6 +5,7 @@ use lexer
 use names
 use package
 use pairing
+use parser
 use scope
 use shape
 use source
@@ -102,6 +103,7 @@ record Asked {
     never: Bool
     target: names.Place
     types: Seq[names.Term]
+    entities: Seq[ℕ]
     args: Seq[code.Value]
     absent: Path
 }
@@ -643,14 +645,14 @@ fn eval(c: Context, x: typed.Expr, p: Path): Step
             let v: facts.Valued ≔ facts.build(q.known, facts.ListOf, valuesOf(xs, 0, []))
             let n: facts.Valued ≔ facts.constant(v.facts, facts.Number(count(x.parts, 0)))
             One(plainGot(x.ty, v.value, code.Items(x.ty, codesOf(xs, 0, []))), knowing(q, withLength(n.facts, v.value, n.value)))
-        typed.Choose ↦ pick(c, x, p)
+        typed.Choose ↦ pick(c, x, Pure, p)
         typed.Returns ↦ if isStatic(c) then endsIn(c, part(x, 0), p) else unsupported(c, "↓", x.at)
         typed.OrElse ↦ unsupported(c, "or in an expression", x.at)
         typed.ChooseValue(_) ↦ unsupported(c, "if let in an expression", x.at)
         typed.MatchOf(patterns) ↦
             let One(y, q) ≔ eval(c, part(x, 0), p)?
             let One(z, r) ≔ stored(c, y, q)?
-            chooseCase(c, x, z, patterns, 0, r)
+            chooseCase(c, x, z, patterns, 0, Pure, r)
         typed.TupleOf ↦
             let Many(xs, q) ≔ evals(c, x.parts, 0, p, [])?
             made(q, facts.build(q.known, facts.RecordOf("", "tuple"), valuesOf(xs, 0, [])), x.ty, code.Fields(x.ty, codesOf(xs, 0, [])))
@@ -1046,21 +1048,51 @@ fn isValue(x: Got): Bool
     }
 }
 
-// 値を選ぶ if。枝は一つの式に限る。
-fn pick(c: Context, x: typed.Expr, p: Path): Step
+// 枝の中の呼び出しが、どう終わってよいか。Pure は値を直接使う位置で、正常に値を渡す純粋な呼び出しに限る。
+// Passing は別のケースのまま返すことがある位置で、作用があってもよいが異常終了は扱えない。Receiving は出口を受け取る位置。
+type Reach ≔ Pure | Passing | Receiving
+
+// 出口を受け取る位置の式。値がないことのある呼び出しは、型検査で除いてある。
+fn reached(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
     failed ⇔ false
 {
-    let One(d, q) ≔ eval(c, part(x, 0), p)?
+    if reach = Pure then eval(c, x, p)
+    else match x.kind {
+        typed.CallOf(target) ↦ reachedCall(c, x, target, reach, p)
+        typed.Performs(target, _) ↦ reachedCall(c, x, target, reach, p)
+        typed.Choose ↦ pick(c, x, reach, p)
+        typed.MatchOf(patterns) ↦
+            let One(y, q) ≔ reached(c, part(x, 0), Receiving, p)?
+            let One(z, r) ≔ stored(c, y, q)?
+            chooseCase(c, x, z, patterns, 0, reach, r)
+        _ ↦ eval(c, x, p)
+    }
+}
+
+fn reachedCall(c: Context, x: typed.Expr, target: names.Place, reach: Reach, p: Path): Step
+    failed ⇔ false
+{
+    let Called(y, q) ≔ call(c, x, target, p)?
+    if y.optional then unsupported(c, "a call without a value in a branch of an expression", x.at)
+    else if reach = Passing ∧ ¬y.never then unsupported(c, "a call that may fail in a branch before ?", x.at)
+    else take(c, y, q)
+}
+
+// 値を選ぶ if。枝は一つの式に限る。
+fn pick(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
+    failed ⇔ false
+{
+    let One(d, q) ≔ reached(c, part(x, 0), if reach = Pure then Pure else Receiving, p)?
     let not: facts.Formula ≔ facts.negation(d.formula)
     // 条件の中では、この経路で使う枝が決まっていればその値を使う。
-    if c.plain ∧ shows(q, d.formula) then branchValue(c, part(x, 1), q)
-    else if c.plain ∧ shows(q, not) then branchValue(c, part(x, 2), q)
+    if c.plain ∧ shows(q, d.formula) then branchValue(c, part(x, 1), reach, q)
+    else if c.plain ∧ shows(q, not) then branchValue(c, part(x, 2), reach, q)
     else
         let Next(start) ≔ follow(c, d.formula, enter(q, d.formula))?
-        let One(a, first) ≔ branchValue(c, part(x, 1), start)?
+        let One(a, first) ≔ branchValue(c, part(x, 1), reach, start)?
         let r: Path ≔ left(q, first)
         let Next(again) ≔ follow(c, not, enter(r, not))?
-        let One(b, second) ≔ branchValue(c, part(x, 2), again)?
+        let One(b, second) ≔ branchValue(c, part(x, 2), reach, again)?
         let One(v, s) ≔ picked(x.ty, d.term, a, first, b, second, r)?
         if ¬isStatic(c) ∨ x.ty ≠ names.Word("ℤ") then One(v, s)
         else
@@ -1083,27 +1115,27 @@ fn picked(ty: names.Term, test: code.Value, a: Got, first: Path, b: Got, second:
 }
 
 // 式の中の match。i 番の枝から後を調べる。最後の枝は、残ったものすべてを受け取る。
-fn chooseCase(c: Context, x: typed.Expr, z: Got, patterns: Seq[typed.Pattern], i: ℕ, p: Path): Step
+fn chooseCase(c: Context, x: typed.Expr, z: Got, patterns: Seq[typed.Pattern], i: ℕ, reach: Reach, p: Path): Step
     failed ⇔ false
 {
     if i ∉ indices(patterns) then unsupported(c, "match on this type", x.at)
     else if i + 1 ∉ indices(patterns) ∨ (c.plain ∧ isKnownCase(p.known, z.value, patterns[i])) then
         let Opened(more, q) ≔ armValue(c, z, patterns[i], x.at, p)?
-        branchValue(withLocals(c, more), part(x, i + 1), q)
+        branchValue(withLocals(c, more), part(x, i + 1), reach, q)
     else
         let Opened(more, start) ≔ armValue(c, z, patterns[i], x.at, enter(p, facts.Always(true)))?
-        if c.plain ∧ start.known.impossible ∧ ¬p.known.impossible then chooseCase(c, x, z, patterns, i + 1, p)
-        else pickedCase(c, x, z, patterns, i, more, start, p)
+        if c.plain ∧ start.known.impossible ∧ ¬p.known.impossible then chooseCase(c, x, z, patterns, i + 1, reach, p)
+        else pickedCase(c, x, z, patterns, i, reach, more, start, p)
 }
 
-fn pickedCase(c: Context, x: typed.Expr, z: Got, patterns: Seq[typed.Pattern], i: ℕ, more: Seq[Got], start: Path, p: Path): Step
+fn pickedCase(c: Context, x: typed.Expr, z: Got, patterns: Seq[typed.Pattern], i: ℕ, reach: Reach, more: Seq[Got], start: Path, p: Path): Step
     failed ⇔ false
 {
     if i ∉ indices(patterns) then unsupported(c, "match on this type", x.at)
     else
-        let One(a, first) ≔ branchValue(withLocals(c, more), part(x, i + 1), start)?
+        let One(a, first) ≔ branchValue(withLocals(c, more), part(x, i + 1), reach, start)?
         let r: Path ≔ left(p, first)
-        let One(b, second) ≔ chooseCase(c, x, z, patterns, i + 1, enter(r, facts.Always(true)))?
+        let One(b, second) ≔ chooseCase(c, x, z, patterns, i + 1, reach, enter(r, facts.Always(true)))?
         picked(x.ty, code.IsCase(z.ty, z.term, caseIn(patterns[i])), a, first, b, second, r)
 }
 
@@ -1130,12 +1162,12 @@ fn isNatural(p: Path, v: ℕ): Bool
     k.natural ∨ facts.proves(zero.facts, facts.atLeast(zero.facts, v, zero.value, 0))
 }
 
-fn branchValue(c: Context, x: typed.Expr, p: Path): Step
+fn branchValue(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
     failed ⇔ false
 {
     let exit: typed.Expr ≔ part(x, 0)
     if x.kind = typed.BodyOf ∧ 1 ∉ indices(x.parts) ∧ exit.kind = typed.ExitOf(tree.Tail) ∧ 0 ∈ indices(exit.parts)
-        then eval(c, exit.parts[0], p)
+        then reached(c, exit.parts[0], reach, p)
     else unsupported(c, "a branch in an expression with more than a value", x.at)
 }
 
@@ -2337,10 +2369,11 @@ fn callWith(c: Context, x: typed.Expr, d: pairing.Declared, contract: Contract, 
     let acts: Bool ≔ isActing(d) ∨ x.kind ≠ typed.CallOf(d.at)
     let v: facts.Valued ≔ if acts then facts.any(q.known) else returned(q.known, how, args)
     let given: Seq[code.Value] ≔ codesOf(afterReceivers(xs, d.signature.effects, 0, []), 0, [])
+    let passed: Seq[ℕ] ≔ passedBy(x.kind)
     let has: facts.Valued ≔ facts.any(v.facts)
     let fails: facts.Valued ≔ facts.any(has.facts)
     let e: Exit ≔ Exit { id ≔ q.numbers, has ≔ has.value, fails ≔ fails.value, given ≔ plainGot(x.ty, v.value, code.ExitValue(q.numbers)) }
-    let r: Path ≔ does(knowing(q, fails.facts), code.Call(code.Slot { id ≔ q.numbers, ty ≔ x.ty }, d.at, types, given))
+    let r: Path ≔ does(knowing(q, fails.facts), code.Call(code.Slot { id ≔ q.numbers, ty ≔ x.ty }, d.at, types, passed, given))
     let Next(absent) ≔ useContract(c, contract, xs, e, false, 0, r)?
     let yes: facts.Valued ≔ facts.constant(absent.known, facts.Truth(true))
     let present: facts.Facts ≔ facts.unite(yes.facts, e.has, yes.value)
@@ -2349,8 +2382,18 @@ fn callWith(c: Context, x: typed.Expr, d: pairing.Declared, contract: Contract, 
     let Next(s) ≔ learn(c, v.value, returns, s0)?
     let Next(t) ≔ useContract(c, contract, xs, e, true, 0, s)?
     Called(Asked {
-        exit ≔ e, optional ≔ isOptional(d), never ≔ neverFails(contract.clauses, 0), target ≔ d.at, types ≔ types, args ≔ given, absent ≔ absent
+        exit ≔ e, optional ≔ isOptional(d), never ≔ neverFails(contract.clauses, 0), target ≔ d.at, types ≔ types, entities ≔ passed, args ≔ given, absent ≔ absent
     }, t)
+}
+
+// 渡す実体。操作なら受け手が先頭
+fn passedBy(x: typed.Kind): Seq[ℕ]
+    failed ⇔ false
+{
+    match x {
+        typed.Performs(_, given) ↦ given
+        _ ↦ []
+    }
 }
 
 fn neverFails(xs: Seq[typing.Clause], i: ℕ): Bool
@@ -2519,6 +2562,12 @@ fn blockFrom(c: Context, xs: Seq[typed.Expr], i: ℕ, p: Path): Step
 fn valueOf(c: Context, x: typed.Expr, p: Path): Step
     failed ⇔ false
 {
+    valueIn(c, x, Receiving, p)
+}
+
+fn valueIn(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
+    failed ⇔ false
+{
     if isStatic(c) then
         let One(z, r) ≔ eval(c, x, p)?
         Took(z, [], r)
@@ -2526,7 +2575,7 @@ fn valueOf(c: Context, x: typed.Expr, p: Path): Step
         typed.CallOf(target) ↦ takenCall(c, x, target, p)
         typed.Performs(target, _) ↦ takenCall(c, x, target, p)
         _ ↦
-            let One(z, r) ≔ eval(c, x, p)?
+            let One(z, r) ≔ reached(c, x, reach, p)?
             Took(z, [], r)
     }
 }
@@ -2542,7 +2591,7 @@ fn takenCall(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
 fn binding(c: Context, x: typed.Expr, pattern: typed.Pattern, passes: Bool, p: Path): Step
     failed ⇔ false
 {
-    let Took(y, asked, q) ≔ valueOf(c, part(x, 0), p)?
+    let Took(y, asked, q) ≔ valueIn(c, part(x, 0), if passes then Passing else Receiving, p)?
     match pattern {
         typed.Declared(types, flags) ↦
             if 1 ∈ indices(types) ∨ 0 ∉ indices(types) ∨ 0 ∉ indices(flags) then unsupported(c, "a tuple", x.at)
@@ -2730,7 +2779,7 @@ fn handOn(c: Context, x: typed.Expr, target: names.Place, at: source.Pos, p: Pat
     let Next(s) ≔ keepContract(c, y.exit, false, 0, start)?
     let Next(t) ≔ keepContract(c, y.exit, true, 0, knowing(s, if y.optional then r.known else s.known))?
     if y.target = c.routine.own ∧ y.types = c.routine.args ∧ steps(t.steps, 0) = steps(q.steps, 0) then
-        done(withSteps(t, dropped(t.steps, 0, [])), code.Again(y.args))
+        done(withSteps(t, dropped(t.steps, 0, [])), code.Again(y.entities, y.args))
     else done(t, code.Return(y.exit.id))
 }
 
@@ -2938,7 +2987,7 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
         }
         let Done(b, q) ≔ block(inner, body, p)?
         Functions([code.Function {
-            module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ public, args ≔ args
+            module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ public, args ≔ args, entities ≔ effects
             params ≔ slots(afterReceivers(inputs, effects, 0, []), 0, []), returns ≔ shapeOf(c, returns)
             // 実体はコマンドの引数から渡せない。
             accepts ≔ if (0 ∈ indices(public) ∨ isOpenIn(whole.sought, r.about.at, 0)) ∧ 0 ∉ indices(effects) then acceptsOf(acceptsFrom(inner, r.about.signature.values, inputs, 0, code.Truth(true), p)) else []
@@ -3104,6 +3153,7 @@ fn subsets(whole: typing.Program): Meaning
 {
     let empty: Program ≔ Program {
         definitions ≔ whole.linked.definitions, functions ≔ [], subsets ≔ [], derived ≔ [], checks ≔ [], kept ≔ [], proofs ≔ [], outside ≔ []
+        boundary ≔ boundaryFrom(whole.linked.routines, 0, []), resources ≔ if 0 ∈ indices(whole.linked.scopes) then resourcesFrom(whole.linked.scopes[0].whole.symbols, 0, []) else []
     }
     if 0 ∉ indices(whole.routines) then Sound(empty)
     else match functions(whole, nowhere(whole, whole.routines[0].about), empty) {
@@ -3122,7 +3172,7 @@ fn functions(whole: typing.Program, c: Context, empty: Program): Step
     let Checked(proofs) ≔ proofsFrom(whole, 0, [], [])?
     Assembled(Program {
         definitions ≔ empty.definitions, functions ≔ all, subsets ≔ xs, derived ≔ ys, checks ≔ checks, kept ≔ kept
-        proofs ≔ proofs, outside ≔ outsideFrom(whole.routines, 0, [])
+        proofs ≔ proofs, outside ≔ outsideFrom(whole.routines, 0, []), boundary ≔ empty.boundary, resources ≔ empty.resources
     })
 }
 
@@ -3131,6 +3181,37 @@ impl fn check(files: Seq[package.File], roots: Seq[Text]): Verdict {
         Sound(p) ↦ Accepted(p)
         Unsound(problem) ↦ if problem.reason = names.Unsupported then Unsupported(problem) else Rejected(problem)
     }
+}
+
+fn boundaryFrom(xs: Seq[pairing.Routine], i: ℕ, out: Seq[Boundary]): Seq[Boundary]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else
+        let d: pairing.Declared ≔ xs[i].about
+        let operates: Bool ≔ xs[i].way = pairing.OperationWay
+        if ¬operates ∧ (xs[i].proves ∨ xs[i].way ≠ pairing.Declaration ∨ xs[i].within.file.role ≠ parser.Platform) then boundaryFrom(xs, i + 1, out)
+        else boundaryFrom(xs, i + 1, out ++ [Boundary {
+            operates ≔ operates, module ≔ d.module, name ≔ d.name, at ≔ d.at
+            entities ≔ (if operates then [names.Named(names.TypeName, d.module, receiverOf(d.name, 0, ""))] else []) ++ d.signature.effects, values ≔ d.signature.values
+            returns ≔ returnsOf(d), optional ≔ isOptional(d)
+        }])
+}
+
+// 操作の名前 Fs!readFile の、! の前
+fn receiverOf(name: Text, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(name) then out
+    else if name[i] = "!"[0] then out
+    else receiverOf(name, i + 1, out ++ [name[i]])
+}
+
+fn resourcesFrom(xs: Seq[package.Symbol], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else resourcesFrom(xs, i + 1, if xs[i].category = package.EffectType then out ++ [names.Named(names.TypeName, xs[i].module, xs[i].name)] else out)
 }
 
 fn outsideFrom(xs: Seq[typing.Routine], i: ℕ, out: Seq[Outside]): Seq[Outside]

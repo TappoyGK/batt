@@ -61,38 +61,38 @@ static bool validText(const unsigned char *s, size_t n) {
 }
 
 static Wheel_Text message(Wheel_Allocator *allocator, const char *s) {
-    return Wheel_Allocator_copyText(allocator, (Wheel_Text){strlen(s), (const unsigned char *)s});
+    return Wheel_Allocator__copyText(allocator, (Wheel_Text){strlen(s), (const unsigned char *)s});
 }
 
-Wheel_fs_ReadResult_Exit Wheel_fs_Fs_readFile(Wheel_Allocator *allocator, Wheel_fs_Fs *self, Wheel_fs_Path path) {
+Wheel_fs_ReadResult__Exit Wheel_fs_Fs_readFile(Wheel_Allocator *allocator, Wheel_fs_Fs *self, Wheel_fs_Path path) {
     FILE *file = openFile(self, path, "rb");
     if (!file && errno == ENOENT)
-        return (Wheel_fs_ReadResult_Exit){false, true, {.tag = Wheel_fs_ReadResult_Case_NotFound}};
+        return (Wheel_fs_ReadResult__Exit){false, true, {.tag = Wheel_fs_ReadResult__Case_NotFound}};
     if (file) {
         long length = fseek(file, 0, SEEK_END) ? -1 : ftell(file);
         if (length >= 0 && !fseek(file, 0, SEEK_SET)) {
             size_t n = (size_t)length;
-            unsigned char *data = Wheel_Allocator_alloc(allocator, n, 1);
+            unsigned char *data = Wheel_Allocator__alloc(allocator, n, 1);
             bool ok = (!n || fread(data, 1, n, file) == n) && getc(file) == EOF && !ferror(file);
             if (!fclose(file) && ok && validText(data, n))
-                return (Wheel_fs_ReadResult_Exit){false, true,
-                    {Wheel_fs_ReadResult_Case_Data, .as_Data = {n, data}}};
+                return (Wheel_fs_ReadResult__Exit){false, true,
+                    {Wheel_fs_ReadResult__Case_Data, .as_Data = {n, data}}};
         } else {
             fclose(file);
         }
     }
-    return (Wheel_fs_ReadResult_Exit){true, true,
-        {Wheel_fs_ReadResult_Case_ReadError, .as_ReadError = message(allocator, "read failed")}};
+    return (Wheel_fs_ReadResult__Exit){true, true,
+        {Wheel_fs_ReadResult__Case_ReadError, .as_ReadError = message(allocator, "read failed")}};
 }
 
-Wheel_fs_WriteResult_Exit Wheel_fs_Fs_writeFile(Wheel_Allocator *allocator, Wheel_fs_Fs *self,
+Wheel_fs_WriteResult__Exit Wheel_fs_Fs_writeFile(Wheel_Allocator *allocator, Wheel_fs_Fs *self,
                                                  Wheel_fs_Path path, Wheel_Text text) {
     FILE *file = openFile(self, path, "wb");
     if (file) {
         bool ok = !text.bytes || fwrite(text.data, 1, text.bytes, file) == text.bytes;
         if (!fclose(file) && ok)
-            return (Wheel_fs_WriteResult_Exit){false, true, {.tag = Wheel_fs_WriteResult_Case_Saved}};
+            return (Wheel_fs_WriteResult__Exit){false, true, {.tag = Wheel_fs_WriteResult__Case_Saved}};
     }
-    return (Wheel_fs_WriteResult_Exit){true, true,
-        {Wheel_fs_WriteResult_Case_WriteError, .as_WriteError = message(allocator, "write failed")}};
+    return (Wheel_fs_WriteResult__Exit){true, true,
+        {Wheel_fs_WriteResult__Case_WriteError, .as_WriteError = message(allocator, "write failed")}};
 }

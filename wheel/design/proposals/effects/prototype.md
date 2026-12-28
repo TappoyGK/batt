@@ -62,18 +62,18 @@ impl fn openFile(a: fs.Fs, b: fs.Fs; path: fs.Path): fs.ReadResult !{b!readFile}
 以下は `main.entry.wh` と `source.wh` に書かれた二つの関数を試作が翻訳した結果である。どちらも実装の末尾で受け取った出口をそのまま返す。二つの引数 `e0` と `v0` はそれぞれ最初の実体引数と値引数を指す。
 
 ```c
-Wheel_fs_ReadResult_Exit Wheel_viewer_Entry_openFile(Wheel_Allocator *allocator, Wheel_fs_Fs *e0, Wheel_fs_Path v0) {
-    return Wheel_source_Fn_load(allocator, e0, v0);
+Wheel_fs_ReadResult__Exit Wheel_viewer__Entry_openFile(Wheel_Allocator *allocator, Wheel_fs_Fs *e0, Wheel_fs_Path v0) {
+    return Wheel_source__Fn_load(allocator, e0, v0);
 }
 
-Wheel_fs_ReadResult_Exit Wheel_source_Fn_load(Wheel_Allocator *allocator, Wheel_fs_Fs *e0, Wheel_fs_Path v0) {
+Wheel_fs_ReadResult__Exit Wheel_source__Fn_load(Wheel_Allocator *allocator, Wheel_fs_Fs *e0, Wheel_fs_Path v0) {
     return Wheel_fs_Fs_readFile(allocator, e0, v0);
 }
 ```
 
-呼び先の [disk.c](disk.c) は `self` が持つディレクトリを使ってファイルを開く。`Wheel_Allocator_alloc(allocator, n, 1)` が返した場所に直接読み、UTF-8 を検査して `Data` を返す。空ファイルなら長さ 0 の `Data` を返す。書き込みの操作はこの経路に現れない。
+呼び先の [disk.c](disk.c) は `self` が持つディレクトリを使ってファイルを開く。`Wheel_Allocator__alloc(allocator, n, 1)` が返した場所に直接読み、UTF-8 を検査して `Data` を返す。空ファイルなら長さ 0 の `Data` を返す。書き込みの操作はこの経路に現れない。
 
-この例の提供者は指定したディレクトリ直下の通常ファイルを想定する。ディレクトリの隔離や書き込みの原子性は保証しない。`ReadError` を返すまでに出力用に確保した領域も `Wheel_Allocator_destroy` まで残る。プラットフォームは正しい UTF-8 の名前を渡す。
+この例の提供者は指定したディレクトリ直下の通常ファイルを想定する。ディレクトリの隔離や書き込みの原子性は保証しない。`ReadError` を返すまでに出力用に確保した領域も `Wheel_Allocator__destroy` まで残る。プラットフォームは正しい UTF-8 の名前を渡す。
 
 二つの末尾式は出口全体を転送する。[wheel/design/spec/07-evaluation.md の途中で値を束縛する規則](../../spec/07-evaluation.md)まで C の `return` に置き換えてはいけない。使わない結果でも外部操作は消去できない。同じ引数で再度呼んでも、最初の結果で代用できない。
 

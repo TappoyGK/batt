@@ -36,7 +36,20 @@ record Outside {
     at: names.Place
 }
 
-// definitions は型の中身。項目とケースは宣言した順に並ぶ。
+// C で書いた側と呼び合う宣言。operates なら外部の操作で、entities の先頭が受け手。そうでなければ入口。
+// 型は宣言に書いたままで、returns は or none を除く。
+record Boundary {
+    operates: Bool
+    module: Text
+    name: Text
+    at: names.Place
+    entities: Seq[names.Term]
+    values: Seq[names.Term]
+    returns: names.Term
+    optional: Bool
+}
+
+// definitions は型の中身。項目とケースは宣言した順に並ぶ。resources は実体の型。
 record Program {
     definitions: Seq[scope.Definition]
     functions: Seq[code.Function]
@@ -46,6 +59,8 @@ record Program {
     kept: Seq[Kept]
     proofs: Seq[Proof]
     outside: Seq[Outside]
+    boundary: Seq[Boundary]
+    resources: Seq[names.Term]
 }
 
 // Unnamed は、本体のある関数がその名前にないこと

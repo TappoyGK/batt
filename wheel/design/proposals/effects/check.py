@@ -28,6 +28,17 @@ def check_sources(files):
     reject("effect exceeds limit", generate, wrong_receiver, entry)
 
 
+def check_names_in_c(dst):
+    """利用者の名前が、付属の型や関数と重ならない。"""
+    from generate import generate
+    for module, name in (("Text", "Exit"), ("Texts", "Exit"), ("Allocator", "alloc"), ("Allocator", "create")):
+        file = f"{module}.effect.wh"
+        source = f"type {name} ≔ A | B(Text)\neffect Fs\nfn Fs!get(p: Text): {name}\nfn Fs!put(p: Seq[Text]): Text\n"
+        path = dst / f"{module}{name}.c"
+        path.write_text('#include "platform.h"\n' + generate({file: source}, file).replace("#pragma once\n", ""))
+        run(["clang", "-std=c23", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", "-I", HERE, path], check=True)
+
+
 def compile_objects(dst, sources, flags):
     run(["clang", "-std=c23", "-Wall", "-Wextra", "-Werror", *flags,
          "-I", dst / "include", "-I", HERE, "-c", *sources], cwd=dst, check=True)
@@ -83,9 +94,9 @@ struct Wheel_fs_Fs { int state; };
 static Wheel_fs_Fs instance;
 Wheel_fs_Fs *Disk_create(const char *dir) { (void)dir; return &instance; }
 void Disk_destroy(Wheel_fs_Fs *disk) { (void)disk; }
-Wheel_fs_ReadResult_Exit Wheel_fs_Fs_readFile(Wheel_Allocator *allocator, Wheel_fs_Fs *disk, Wheel_fs_Path p) {
+Wheel_fs_ReadResult__Exit Wheel_fs_Fs_readFile(Wheel_Allocator *allocator, Wheel_fs_Fs *disk, Wheel_fs_Path p) {
     (void)allocator; (void)disk; (void)p;
-    return (Wheel_fs_ReadResult_Exit){true, true, {.tag = Wheel_fs_ReadResult_Case_NotFound}};
+    return (Wheel_fs_ReadResult__Exit){true, true, {.tag = Wheel_fs_ReadResult__Case_NotFound}};
 }
 """)
     compile_objects(dst, [mock], flags)
@@ -162,6 +173,8 @@ def main():
             return
         check_sources(files)
     with TemporaryDirectory() as tmp:
+        if not args.compiled:
+            check_names_in_c(Path(tmp))
         for name, inputs in cases.items():
             dst = Path(tmp) / name
             compiled = args.compiled.resolve() / name if args.compiled else None

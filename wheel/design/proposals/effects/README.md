@@ -60,7 +60,7 @@ fn Fs!writeFile(path: Path, data: Text): WriteResult
 
 `fs.effect.h` を取り込んで [disk.c](disk.c) に `Fs` の内部構造と読み書きの関数本体を書く。プラットフォームが実体を作って破棄できるように、`Disk_create` と `Disk_destroy` を [disk.h](disk.h) に宣言し、`disk.c` に実装する。
 
-読み取り結果の本文は、操作に渡された `allocator` を使って `Wheel_Allocator_alloc(allocator, n, 1)` で確保する。このアロケーターは借りているので破棄しない。一時的に作ったファイル名の文字列や、開いたファイルは自分で片付ける。
+読み取り結果の本文は、操作に渡された `allocator` を使って `Wheel_Allocator__alloc(allocator, n, 1)` で確保する。このアロケーターは借りているので破棄しない。一時的に作ったファイル名の文字列や、開いたファイルは自分で片付ける。
 
 ### プラットフォーム作者
 
@@ -77,14 +77,14 @@ entry fn openFile(input: fs.Fs; path: fs.Path): fs.ReadResult !{input!readFile}
 
 ```c
 Wheel_fs_Fs *disk = Disk_create(argv[1]);
-Wheel_Allocator *allocator = Wheel_Allocator_create();
-Wheel_fs_Path path = {Wheel_fs_Path_Case_File,
+Wheel_Allocator *allocator = Wheel_Allocator__create();
+Wheel_fs_Path path = {Wheel_fs_Path__Case_File,
     .as_File = {strlen(argv[2]), (const unsigned char *)argv[2]}};
-Wheel_fs_ReadResult_Exit result = Wheel_viewer_Entry_openFile(allocator, disk, path);
+Wheel_fs_ReadResult__Exit result = Wheel_viewer__Entry_openFile(allocator, disk, path);
 Disk_destroy(disk);
 
 // result の出口を調べ、値を使い終える。ここで disk は既に存在しない。
-Wheel_Allocator_destroy(allocator);
+Wheel_Allocator__destroy(allocator);
 ```
 
 ## コンパイラが行うこと
@@ -103,15 +103,15 @@ Wheel_Allocator_destroy(allocator);
 ```c
 // fs.effect.h から抜粋。実体の中身は disk.c だけが知る。
 typedef struct Wheel_fs_Fs Wheel_fs_Fs;
-typedef struct { bool failed, defined; Wheel_fs_ReadResult value; } Wheel_fs_ReadResult_Exit;
+typedef struct { bool failed, defined; Wheel_fs_ReadResult value; } Wheel_fs_ReadResult__Exit;
 
-Wheel_fs_ReadResult_Exit Wheel_fs_Fs_readFile(
+Wheel_fs_ReadResult__Exit Wheel_fs_Fs_readFile(
     Wheel_Allocator *allocator, Wheel_fs_Fs *self, Wheel_fs_Path v0);
-Wheel_fs_WriteResult_Exit Wheel_fs_Fs_writeFile(
+Wheel_fs_WriteResult__Exit Wheel_fs_Fs_writeFile(
     Wheel_Allocator *allocator, Wheel_fs_Fs *self, Wheel_fs_Path v0, Wheel_Text v1);
 
 // viewer.platform.h から抜粋
-Wheel_fs_ReadResult_Exit Wheel_viewer_Entry_openFile(
+Wheel_fs_ReadResult__Exit Wheel_viewer__Entry_openFile(
     Wheel_Allocator *allocator, Wheel_fs_Fs *e0, Wheel_fs_Path v0);
 ```
 
@@ -124,18 +124,18 @@ Wheel_fs_ReadResult_Exit Wheel_viewer_Entry_openFile(
 
 ## ランタイムが提供するもの
 
-[wheel.h](wheel.h) は `Wheel_Text` などの共通型と `Wheel_Allocator_alloc`、[platform.h](platform.h) は `Wheel_Allocator_create` と `Wheel_Allocator_destroy` を提供する。これらは処理系に付属し、各アプリで共通に使う。`fs.effect.wh` や `viewer.platform.wh` から生成する対象には含めない。
+[wheel.h](wheel.h) は `Wheel_Text` などの共通型と `Wheel_Allocator__alloc`、[platform.h](platform.h) は `Wheel_Allocator__create` と `Wheel_Allocator__destroy` を提供する。これらは処理系に付属し、各アプリで共通に使う。`fs.effect.wh` や `viewer.platform.wh` から生成する対象には含めない。
 
 ## C との受け渡し規則
 
-操作にはアロケーター、受け手、追加の実体引数、値引数を順に渡す。入口と通常の関数には暗黙の受け手がない。実体と値の各列は宣言順とする。名前の `_` は [wheel/design/spec/04-names.md の処理系生成識別子](../../spec/04-names.md#処理系生成識別子)の区切りに使う。公開する C の名前は仮引数名に依存しない。
+操作にはアロケーター、受け手、追加の実体引数、値引数を順に渡す。入口と通常の関数には暗黙の受け手がない。実体と値の各列は宣言順とする。公開する C の名前は仮引数名に依存しない。
 
 | 対象 | 表現と責任 |
 | --- | --- |
 | `fs.Fs` | 提供者の不完全型へのポインタ。プラットフォームが呼び出し中の生存を保証する。同じ型の実体を二つ渡せる。Wheel の値として保存したり返したりできない |
 | `Text` | `Wheel_Text` は `bytes` と `const unsigned char *data`。正しい UTF-8 のバイト数。終端文字は不要で、本文に U+0000 を含められる。Wheel の `len` は Unicode スカラー値の個数 |
 | `Seq[Text]` | `Wheel_Texts` は要素数 `len` と `const Wheel_Text *items`。外側と各要素で寿命の規則を守る。長さ 0 ならポインタは NULL でもよい |
-| 選択型 | 宣言順のタグと、そのケースだけに対応するデータ。`Data(t)` は `tag = Wheel_fs_ReadResult_Case_Data` と `as_Data = t`。引数のない `NotFound` はタグだけを読む |
+| 選択型 | 宣言順のタグと、そのケースだけに対応するデータ。`Data(t)` は `tag = Wheel_fs_ReadResult__Case_Data` と `as_Data = t`。引数のない `NotFound` はタグだけを読む |
 | 出口 | `failed`、`defined`、結果型の `value`。`defined` が偽のとき `value` を読まない。`or none` のない宣言で不在を渡すのは提供者の違反 |
 
 | Wheel の出口 | failed | defined | 値 |
@@ -147,11 +147,26 @@ Wheel_fs_ReadResult_Exit Wheel_viewer_Entry_openFile(
 
 `readFile` は `or none` を宣言していない。三つのケースについてそれぞれ正常と異常があり、六通りの組合せを許す。今回の `disk.c` はファイルが存在しなければ `ret NotFound`、不正な UTF-8 なら `fail ReadError("read failed")` を選ぶ。別の提供者が `fail NotFound` を返すこともできる。ケース名と終了方法を結びつけるには、提供者が `post` にその関係を明記する必要がある。外部実装が契約を守ることは引き続き信用する。
 
+### C の名前
+
+`_` は利用者が宣言した名前どうしをつなぐ。`__` の後ろは処理系が付けた役割を表す。役割の後にさらに利用者の名前が続くときは `_` でつなぐ。
+
+| 対象 | 名前 |
+| --- | --- |
+| モジュール `fs` の型と実体 | `Wheel_fs_ReadResult`、`Wheel_fs_Fs` |
+| 実体 `Fs` の操作 | `Wheel_fs_Fs_readFile` |
+| 選択型のタグの型と各ケース | `Wheel_fs_ReadResult__Tag`、`Wheel_fs_ReadResult__Case_Data` |
+| 出口 | `Wheel_fs_ReadResult__Exit`、`Wheel_Text__Exit` |
+| 入口と通常の関数 | `Wheel_viewer__Entry_openFile`、`Wheel_source__Fn_load` |
+| 処理系に付属する型と関数 | `Wheel_Text`、`Wheel_Allocator`、`Wheel_Allocator__alloc` |
+
+[wheel の名前には `_` を使えない](../../spec/01-lexical.md)ので、利用者の宣言から `__` を含む名前は生じない。`Text.effect.wh` の `type Exit` や `Allocator.effect.wh` の `type alloc` も、付属の名前と重ならない。対象は C とする。C++ は `__` を含む名前を処理系用に予約している。
+
 ### いつまで保持できるか
 
 1. 値引数は呼び出しが戻るまで読み取り専用で借りる。提供者が後から参照するなら自分の管理下に複製する。ファイルを開くために一時的に作る終端付き文字列などは提供者自身が解放する。
 2. 返す値の可変長部分は、渡された `allocator` を使って確保する。引数をそのまま返す操作でも、引数の寿命が結果より短い場合に備えて複製する。スタック、一時領域、実体の内部を指す結果を返さない。提供者は戻った後に結果を書き換えず、`allocator` 自体も保持・破棄しない。失敗で渡す値も同じである。
-3. 入口の `allocator` はプラットフォームが所有する。結果は次の呼び出しや実体の破棄を越えて使える。最後の利用が終わったら所有者が `Wheel_Allocator_destroy` で一括して解放する。実体と結果に破棄の順序制約はない。同じアロケーターで確保したメモリはすべてこの時点で失効する。
+3. 入口の `allocator` はプラットフォームが所有する。結果は次の呼び出しや実体の破棄を越えて使える。最後の利用が終わったら所有者が `Wheel_Allocator__destroy` で一括して解放する。実体と結果に破棄の順序制約はない。同じアロケーターで確保したメモリはすべてこの時点で失効する。
 
 ## 検証の記録
 

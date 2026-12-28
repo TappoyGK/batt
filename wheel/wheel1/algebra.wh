@@ -217,7 +217,7 @@ fn stepped(b: Base, env: Env, x: code.Step, depth: ℕ): Env or none
             let start: Env ≔ bound(atNext(env, env.next + 1), item.id, leafOf(own.id))
             let y: Env ≔ steppedFrom(b, start, inner, 0, depth)?
             bound(atNext(env, y.next), slot.id, gathered(b, kind, ty, slot.ty, own, termOf(b, env, a), termsOf(b, y, xs, 0, [])))
-        code.Call(slot, target, types, xs) ↦
+        code.Call(slot, target, types, _, xs) ↦
             let i: ℕ ≔ functionAt(b.functions, target, types, 0)
             if depth > 6 ∨ i ∉ indices(b.functions) then ret none
             else called(b, env, slot.id, b.functions[i], termsOf(b, env, xs, 0, []), depth + 1)
@@ -254,7 +254,7 @@ fn ended(b: Base, env: Env, x: code.Block, ty: names.Term, depth: ℕ): Ended or
     let y: Env ≔ steppedFrom(b, env, x.steps, 0, depth)?
     match x.end {
         code.Return(n) ↦ if let t: Term ≔ known(y, n) then Ended { term ≔ t, next ≔ y.next } else ret none
-        code.Again(_) ↦ ret none
+        code.Again(_, _) ↦ ret none
         code.Branch(c, yes, no) ↦
             let p: Ended ≔ ended(b, y, yes, ty, depth)?
             let q: Ended ≔ ended(b, atNext(y, p.next), no, ty, depth)?
