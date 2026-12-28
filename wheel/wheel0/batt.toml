@@ -9,3 +9,6 @@ platform = "sys"
 
 [dependencies.sys]
 path = "../../platforms/sys"
+
+[dependencies.util]
+path = "../../modules/util"

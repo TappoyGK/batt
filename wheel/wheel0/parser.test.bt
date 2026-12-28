@@ -1,0 +1,146 @@
+use ast
+use report
+
+fn show(e: ast.Expr*) -> text {
+    match *e {
+        ast.Expr.Name(n) => { return n.path[n.path.len() - 1] }
+        ast.Expr.Integer(w) => { return w.word }
+        ast.Expr.Word(w) => { return w.word }
+        ast.Expr.Unary(u) => { return "(#{u.op} #{show(u.operand)})" }
+        ast.Expr.Binary(b) => { return "(#{b.op} #{show(b.left)} #{show(b.right)})" }
+        ast.Expr.Call(c) => {
+            let mut out: text = "(call #{show(new ast.Expr.Name(c.callee))}"
+            for a* in c.args {
+                out = "#{out} #{show(a)}"
+            }
+            return "#{out})"
+        }
+    }
+}
+
+fn failure(p: report.Problem) -> text {
+    if p.verdict == report.Verdict.Unsupported {
+        return "unsupported #{p.pos.byte}"
+    }
+    return "#{p.rule} #{p.pos.byte}"
+}
+
+// The tree of the last expression in a body, or the problem: its byte counts from the
+// start of the body.
+fn tree(body: text) -> text {
+    let head: text = "fn f(): ℤ {"
+    match parse("a.wh", "#{head}#{body}}") {
+        ParseResult.Err(p) => {
+            return failure(report.Problem {
+                verdict: p.verdict,
+                rule: p.rule,
+                file: p.file,
+                pos: report.Pos { byte: p.pos.byte - head.len(), line: 1, column: 1 },
+                message: p.message,
+            })
+        }
+        ParseResult.Ok(unit) => {
+            if let ast.ExitValue.Given(e) = unit.routines[0].body.exit.value {
+                return show(e)
+            }
+            return "none"
+        }
+    }
+}
+
+fn header(src: text) -> text {
+    match parse("a.spec.wh", src) {
+        ParseResult.Err(p) => { return failure(p) }
+        ParseResult.Ok(unit) => { return "#{unit.routines.len()}" }
+    }
+}
+
+test "parser: how tightly operators bind" {
+    assert tree("a − b − c × d").eq("(− (− a b) (× c d))")
+    assert tree("a ∪ b ∩ c").eq("(∪ a (∩ b c))")
+    assert tree("¬x ∈ s ∧ p ∨ q").eq("(∨ (∧ (¬ (∈ x s)) p) q)")
+    assert tree("a ⇒ b ⇒ c").eq("(⇒ a (⇒ b c))")
+    assert tree("a or b or c").eq("(or a (or b c))")
+    assert tree("−a × b").eq("(× (− a) b)")
+    assert tree("f(a, (b + 1))").eq("(call f a (+ b 1))")
+    assert tree("0 ≤ i < n").eq("syntax 8")
+    assert tree("x = ¬p").eq("syntax 4")
+}
+
+test "parser: where a line goes on" {
+    assert tree("let x: ℤ ≔ a\n−b").eq("(− b)")
+    assert tree("let x: ℤ ≔ a −\n  b\nx").eq("x")
+    assert tree("a // more\n\n ∧ b").eq("(∧ a b)")
+    assert tree("f(\na,\r\nb\n)").eq("(call f a b)")
+    assert tree("f\n(a)").eq("syntax 1")
+}
+
+test "parser: what is wrong, and what wheel0 cannot read yet" {
+    assert tree("\n    assert present\n    n\n").eq("expression 5")
+    assert tree("let x: ℤ ≔ none\nx").eq("expression 15")
+    assert tree("f(a?)").eq("syntax 3")
+    assert tree("a.5").eq("syntax 1")
+    assert tree("a + (if p then a else b)").eq("unsupported 5")
+    assert tree("ret if p then a else b").eq("unsupported 4")
+    assert tree("f!(a)").eq("unsupported 1")
+    assert tree("[a]").eq("unsupported 0")
+    assert tree("fail none").eq("none")
+}
+
+test "parser: declarations of a header" {
+    assert header("use a as b\nfn f(n: ℕ): ℕ or none\n    defined ⇔ n > 0\n    post result = n\nfn g(): Bool\n").eq("2")
+    assert header("fn f(): ℕ { 1 }").eq("syntax 12")
+    assert header("fn f(): ℕ\nuse a\n").eq("syntax 12")
+    assert header("fn f(): ℕ post result = 1").eq("syntax 12")
+    assert header("fn f(a: Bool(b)): ℕ").eq("unsupported 12")
+    assert header("record R { a: ℕ }").eq("unsupported 0")
+}
+
+test "parser: an 'impl fn' has no contract of its own" {
+    match parse("a.wh", "impl fn f(): ℕ\n    post result = 1\n{ 1 }") {
+        ParseResult.Ok(_) => { assert false }
+        ParseResult.Err(p) => { assert p.rule.eq("syntax") && p.pos.line == 2 }
+    }
+}
+
+fn outline(b: ast.Body) -> text {
+    let mut out: text = ""
+    for l in b.lets {
+        out = "#{out}let #{l.name} "
+    }
+    match b.exit.value {
+        ast.ExitValue.Absent => { return "#{out}none" }
+        ast.ExitValue.Given(e) => { return "#{out}#{show(e)}" }
+        ast.ExitValue.Choice(c) => { return "#{out}(if #{show(c.cond)} #{outline(*c.yes)} #{outline(*c.no)})" }
+    }
+}
+
+fn body_of(src: text) -> text {
+    match parse("a.wh", "fn f(): ℤ {\n#{src}\n}") {
+        ParseResult.Err(p) => { return failure(p) }
+        ParseResult.Ok(unit) => { return outline(unit.routines[0].body) }
+    }
+}
+
+test "parser: the branches of 'if' are bodies" {
+    assert body_of("if p then\n  if q then fail n else g(n)\nelse\n  if q then fail none else none").eq("(if p (if q n (call g n)) (if q none none))")
+    assert body_of("if p then let a: ℤ ≔ 1\na else if q then b else c").eq("(if p let a a (if q b c))")
+    assert body_of("if p then a").starts_with("syntax")
+    assert body_of("if let a: ℤ ≔ f() then a else 1").starts_with("unsupported")
+    assert body_of("#{repeated("if p then a else ", 150)}b").starts_with("(if")
+    assert body_of("#{repeated("if p then a else ", 250)}b").starts_with("unsupported")
+}
+
+fn repeated(part: text, times: i64) -> text {
+    let mut out: text = ""
+    for _ in 0..<times {
+        out = "#{out}#{part}"
+    }
+    return out
+}
+
+test "parser: an expression too large to go through" {
+    assert tree("#{repeated("a + ", 900)}a").starts_with("(+")
+    assert tree("#{repeated("a + ", 1100)}a").starts_with("unsupported")
+    assert tree("#{repeated("(", 1100)}a#{repeated(")", 1100)}").starts_with("unsupported")
+}

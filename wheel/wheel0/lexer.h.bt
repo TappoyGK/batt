@@ -1,0 +1,10 @@
+use report
+use token
+
+enum LexResult {
+    Ok(token.Token[]),
+    Err(report.Problem),
+}
+
+// The tokens of a file, always ending in Eof. See wheel/design/spec/01-lexical.md.
+fn lex(file: text, src: text) -> LexResult

@@ -1,21 +1,324 @@
 platform sys
 
+use ast
+use check
+use code
+use emit
+use parser
+use report
+use util.strbuf as sb
+use util.chunk_chain(T = ast.Unit) as unit_list
+use util.chunk_chain(T = text) as text_list
+use util.chunk_chain(T = check.Checked) as checked_list
+use util.chunk_chain(T = code.Function) as function_list
+
 fn usage() -> text {
     return """
         usage: wheel0 <command>
 
         commands:
+          check [--root <file>]... <dir>
+                   check the package in <dir>, or with --root only these implementation
+                   files of it, against public declarations
+          emit <dir>
+                   check the package in <dir> and print a C23 program that calls one of
+                   its public functions: <program> <function> <argument>...
           help     print this help
           version  print wheel0 version
+
+        The result of 'check' goes to the standard output, one item a line:
+          accept
+          check <function> <kind> <type> <file> <byte>    a test left for run time
+          contract <function> <clause> <file> <byte>      the same, for a clause of a contract
+          reject <rule> <file> <byte> <line> <column>
+          unsupported <file> <byte> <line> <column>       not decided: wheel0 cannot yet
+        The exit code is 0 for accept, 1 for reject, 3 for unsupported, 2 for a wrong
+        command line and 4 for a file that cannot be read.
         """
 }
 
-impl fn app_main(cli: cli.Cli, _: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
+enum Loaded {
+    Ok(ast.Unit),
+    Missing,
+    Unreadable,
+    Bad(report.Problem),
+}
+
+fn load(fs: fs.Fs; dir: text, file: text) -> Loaded {
+    match fs~>read_file(sb.path_join(dir, file)) {
+        fs.ReadResult.NotFound => { return Loaded.Missing }
+        fs.ReadResult.IoError => { return Loaded.Unreadable }
+        fs.ReadResult.Ok(src) => {
+            match parser.parse(file, src) {
+                parser.ParseResult.Err(p) => { return Loaded.Bad(p) }
+                parser.ParseResult.Ok(unit) => { return Loaded.Ok(unit) }
+            }
+        }
+    }
+}
+
+fn cannot_read(cli: cli.Cli; dir: text, file: text) -> i64 {
+    cli~>eprintln("error: cannot read #{sb.path_join(dir, file)}")
+    return 4
+}
+
+fn show(cli: cli.Cli; p: report.Problem) -> i64 {
+    let place: text = "#{p.file} #{p.pos.byte} #{p.pos.line} #{p.pos.column}"
+    cli~>eprintln("#{p.file}:#{p.pos.line}:#{p.pos.column}: #{p.message}")
+    if p.verdict == report.Verdict.Unsupported {
+        cli~>println("unsupported #{place}")
+        return 3
+    }
+    cli~>println("reject #{p.rule} #{place}")
+    return 1
+}
+
+// Only names of a file in <dir> itself: wheel0 does not read split modules yet.
+fn is_root(file: text) -> bool {
+    return file.eq("#{parser.module_of(file)}.wh") && file.len() > 3 && !file.contains("/")
+}
+
+fn has_unit(units: unit_list.ChunkChain, file: text) -> bool {
+    for u in units.to_slice() {
+        if u.file.eq(file) {
+            return true
+        }
+    }
+    return false
+}
+
+struct Package {
+    units: ast.Unit[], // the implementations to check
+    headers: ast.Unit[],
+}
+
+enum Loading {
+    Ok(Package),
+    Stopped(i64), // reported already; the exit code
+}
+
+// Headers are read for what they use too, but never the implementation behind one: only
+// the files named here.
+fn load_package(cli: cli.Cli, fs: fs.Fs; dir: text, files: text[]) -> Loading {
+    let mut units: unit_list.ChunkChain = unit_list.make()
+    let mut headers: unit_list.ChunkChain = unit_list.make()
+    let mut waiting: unit_list.ChunkChain = unit_list.make()
+    for file in files {
+        if has_unit(headers, file) {
+            continue
+        }
+        match load(fs; dir, file) {
+            Loaded.Missing | Loaded.Unreadable => { return Loading.Stopped(cannot_read(cli; dir, file)) }
+            Loaded.Bad(p) => { return Loading.Stopped(show(cli; p)) }
+            Loaded.Ok(unit) => {
+                waiting.#push(unit)
+                if parser.is_header(file) {
+                    headers.#push(unit)
+                    continue
+                }
+                units.#push(unit)
+            }
+        }
+        let own: text = "#{parser.module_of(file)}.spec.wh"
+        if has_unit(headers, own) {
+            continue
+        }
+        match load(fs; dir, own) {
+            Loaded.Missing => {}
+            Loaded.Unreadable => { return Loading.Stopped(cannot_read(cli; dir, own)) }
+            Loaded.Bad(p) => { return Loading.Stopped(show(cli; p)) }
+            Loaded.Ok(unit) => {
+                headers.#push(unit)
+                waiting.#push(unit)
+            }
+        }
+    }
+    while waiting.len() > 0 {
+        let user: ast.Unit = waiting.#pop()
+        for u in user.uses {
+            let file: text = "#{u.module}.spec.wh"
+            if has_unit(headers, file) {
+                continue
+            }
+            match load(fs; dir, file) {
+                Loaded.Missing => {
+                    return Loading.Stopped(show(cli; report.rejected("module", user.file, u.pos, "there is no #{file}")))
+                }
+                Loaded.Unreadable => { return Loading.Stopped(cannot_read(cli; dir, file)) }
+                Loaded.Bad(p) => { return Loading.Stopped(show(cli; p)) }
+                Loaded.Ok(unit) => {
+                    headers.#push(unit)
+                    waiting.#push(unit)
+                }
+            }
+        }
+    }
+    return Loading.Ok(Package { units: units.to_slice(), headers: headers.to_slice() })
+}
+
+// The .wh files of <dir>, in the order of their names.
+fn wh_files(cli: cli.Cli, fs: fs.Fs; dir: text) -> text[] or none {
+    let fs.DirListResult.Ok(names) = fs~>list_dir(dir) else {
+        cli~>eprintln("error: cannot read #{dir}")
+        return none
+    }
+    let files: mut text[] = new [; names.len()]
+    for name in names {
+        if name.ends_with(".wh") {
+            files.#push(name)
+            let mut i: i64 = files.len() - 1
+            while i > 0 && comes_before(name, files[i - 1]) {
+                files[i] = files[i - 1]
+                i = i - 1
+            }
+            files[i] = name
+        }
+    }
+    return files
+}
+
+fn comes_before(a: text, b: text) -> bool {
+    for i, x in a {
+        if i >= b.len() {
+            return false
+        }
+        if x != b.byte(i) {
+            return x < b.byte(i)
+        }
+    }
+    return a.len() < b.len()
+}
+
+// All of a package, so every public function has to have its implementation.
+fn load_whole(cli: cli.Cli, fs: fs.Fs; dir: text) -> Loading {
+    let files = wh_files(cli, fs; dir) else {
+        return Loading.Stopped(4)
+    }
+    for file in files {
+        if !parser.is_header(file) && !is_root(file) {
+            return Loading.Stopped(show(cli; report.unsupported(file, report.start(), "this kind of file")))
+        }
+        if fs~>stat(sb.path_join(dir, file)) != fs.PathKind.File {
+            return Loading.Stopped(show(cli; report.unsupported(file, report.start(), "a split module")))
+        }
+    }
+    let Loading.Ok(p) = load_package(cli, fs; dir, files)?
+    for h in p.headers {
+        let mut found: bool = h.routines.is_empty()
+        for u in p.units {
+            found = found || u.module.eq(h.module)
+        }
+        if !found {
+            let r: ast.Routine = h.routines[0]
+            return Loading.Stopped(show(cli; report.rejected("implementation", h.file, r.pos, "nothing implements '#{r.name}'")))
+        }
+    }
+    return Loading.Ok(p)
+}
+
+enum Checking {
+    Ok(check.Checked[]),
+    Stopped(i64),
+}
+
+fn check_package(cli: cli.Cli; p: Package) -> Checking {
+    let mut out: checked_list.ChunkChain = checked_list.make()
+    for unit in p.units {
+        match check.check(unit, p.headers) {
+            check.CheckResult.Err(problem) => { return Checking.Stopped(show(cli; problem)) }
+            check.CheckResult.Ok(checked) => { out.#push(checked) }
+        }
+    }
+    return Checking.Ok(out.to_slice())
+}
+
+fn print_checks(cli: cli.Cli; all: check.Checked[]) {
+    cli~>println("accept")
+    for checked in all {
+        for c in checked.checks {
+            cli~>println("check #{c.function} #{c.kind} #{ast.ty_name(c.ty)} #{c.file} #{c.pos.byte}")
+        }
+        for c in checked.clauses {
+            cli~>println("contract #{c.function} #{check.clause_name(c.kind)} #{c.file} #{c.pos.byte}")
+        }
+    }
+}
+
+fn emit_package(cli: cli.Cli; all: check.Checked[]) -> i64 {
+    let mut functions: function_list.ChunkChain = function_list.make()
+    for checked in all {
+        for f in checked.functions {
+            functions.#push(f)
+        }
+    }
+    match emit.emit(functions.to_slice()) {
+        emit.EmitResult.Err(p) => { return show(cli; p) }
+        emit.EmitResult.Ok(c) => {
+            cli~>print(c)
+            return 0
+        }
+    }
+}
+
+fn wrong_usage(cli: cli.Cli; message: text) -> i64 {
+    cli~>eprintln("error: #{message}")
+    cli~>eprintln(usage())
+    return 2
+}
+
+fn package_command(cli: cli.Cli, fs: fs.Fs;) -> i64 {
+    let emits: bool = cli~>arg(0).eq("emit")
+    let mut roots: text_list.ChunkChain = text_list.make()
+    let mut i: i64 = 1
+    while !emits && i + 1 < cli~>arg_count() && cli~>arg(i).eq("--root") {
+        let root: text = cli~>arg(i + 1)
+        if !is_root(root) {
+            return wrong_usage(cli; "'#{root}' is not the name of a .wh implementation file in <dir>")
+        }
+        for r in roots.to_slice() {
+            if r.eq(root) {
+                return wrong_usage(cli; "'#{root}' is given twice")
+            }
+        }
+        roots.#push(root)
+        i = i + 2
+    }
+    if i + 1 != cli~>arg_count() {
+        return wrong_usage(cli; "'#{cli~>arg(0)}' needs one <dir>")
+    }
+    let dir: text = cli~>arg(i)
+    let mut loading: Loading = Loading.Stopped(0)
+    if roots.len() == 0 {
+        loading = load_whole(cli, fs; dir)
+    } else {
+        loading = load_package(cli, fs; dir, roots.to_slice())
+    }
+    match loading {
+        Loading.Stopped(exit) => { return exit }
+        Loading.Ok(p) => {
+            match check_package(cli; p) {
+                Checking.Stopped(exit) => { return exit }
+                Checking.Ok(all) => {
+                    if emits {
+                        return emit_package(cli; all)
+                    }
+                    print_checks(cli; all)
+                    return 0
+                }
+            }
+        }
+    }
+}
+
+impl fn app_main(cli: cli.Cli, fs: fs.Fs, _: proc.Proc, _: env.Env;) -> i64 {
     if cli~>arg_count() == 0 {
         cli~>eprintln(usage())
         return 2
     }
     let name: text = cli~>arg(0)
+    if name.eq("check") || name.eq("emit") {
+        return package_command(cli, fs;)
+    }
     if name.eq("version") || name.eq("--version") || name.eq("-v") {
         cli~>println("wheel0 0.1.0")
         return 0

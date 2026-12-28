@@ -1,0 +1,44 @@
+// What is known about the values on one path through a body: which are the same, and which
+// are natural numbers. Knowledge is only added, and only as the path goes on.
+//
+// Values are named by numbers from add(). Two that turn out to be the same value share
+// everything known about either.
+opaque struct Values
+
+fn make() -> mut Values*
+// For another path that starts from the same knowledge.
+fn Values.copy() -> mut Values*
+fn Values.#add() -> i64
+    ensures result >= 0
+// The value of a literal: the digits, "-" and the digits, "true" or "false". The same
+// literal is always the same value.
+fn Values.#literal(spelling: text) -> i64
+    ensures result >= 0
+// A value that comes from an operation wheel0 does not reason about.
+fn Values.#computed() -> i64
+    ensures result >= 0
+fn Values.#set_natural(v: i64)
+    requires v >= 0
+fn Values.#unite(a: i64, b: i64)
+    requires a >= 0 && b >= 0
+// The value of calling a pure function with these arguments, none for the first such call.
+fn Values.known_call(callee: text, args: i64[]) -> i64 or none
+fn Values.#remember_call(callee: text, args: i64[], v: i64)
+    requires v >= 0
+
+enum Relation {
+    Same = 0,
+    Different = 1,
+    Open = 2,
+}
+
+fn Values.compare(a: i64, b: i64) -> Relation
+    requires a >= 0 && b >= 0
+fn Values.is_natural(v: i64) -> bool
+    requires v >= 0
+fn Values.is_negative(v: i64) -> bool
+    requires v >= 0
+fn Values.is_computed(v: i64) -> bool
+    requires v >= 0
+// Whether what is known contradicts itself: no input leads here.
+fn Values.is_contradictory() -> bool

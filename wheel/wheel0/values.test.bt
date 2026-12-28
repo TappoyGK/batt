@@ -1,0 +1,65 @@
+test "values: the same literal is one value" {
+    let v: mut Values* = make()
+    assert v->#literal("7") == v->#literal("007")
+    assert v->is_natural(v->#literal("-0"))
+    assert v->is_negative(v->#literal("-1"))
+    assert !v->is_natural(v->#literal("-1"))
+}
+
+test "values: equal values share what is known" {
+    let v: mut Values* = make()
+    let a: i64 = v->#add()
+    let b: i64 = v->#add()
+    v->#unite(a, b)
+    assert !v->is_natural(a)
+    v->#set_natural(b)
+    assert v->is_natural(a)
+    assert !v->is_contradictory()
+    v->#unite(a, v->#literal("-1"))
+    assert v->is_contradictory()
+}
+
+test "values: equal arguments give equal results" {
+    let v: mut Values* = make()
+    let a: i64 = v->#add()
+    let b: i64 = v->#add()
+    let x: i64 = v->#add()
+    let y: i64 = v->#add()
+    v->#remember_call("f", new [a], x)
+    v->#remember_call("f", new [b], y)
+    v->#set_natural(x)
+    assert !v->is_natural(y)
+    v->#unite(a, b)
+    assert v->is_natural(y)
+    if let _ = v->known_call("g", new [a]) {
+        assert false, "another function"
+    }
+}
+
+test "values: more of them than there was room for" {
+    let v: mut Values* = make()
+    let first: i64 = v->#add()
+    v->#set_natural(first)
+    for _ in 0..<100 {
+        v->#unite(first, v->#add())
+    }
+    assert v->is_natural(100)
+}
+
+test "values: comparing" {
+    let v: mut Values* = make()
+    let a: i64 = v->#add()
+    assert v->compare(a, a) == Relation.Same
+    assert v->compare(a, v->#add()) == Relation.Open
+    assert v->compare(v->#literal("1"), v->#literal("2")) == Relation.Different
+    v->#set_natural(a)
+    assert v->compare(a, v->#literal("-1")) == Relation.Different
+}
+
+test "values: a copy goes its own way" {
+    let v: mut Values* = make()
+    let a: i64 = v->#add()
+    let w: mut Values* = v->copy()
+    w->#set_natural(a)
+    assert w->is_natural(a) && !v->is_natural(a)
+}

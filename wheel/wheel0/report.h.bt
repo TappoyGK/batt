@@ -1,0 +1,26 @@
+// A place in a source: the byte from 0, the line and the column from 1. A column is one
+// Unicode scalar value.
+struct Pos {
+    byte: i64,
+    line: i64,
+    column: i64,
+}
+
+// Rejected is a decision of the language. Unsupported says only that wheel0 cannot decide
+// yet, so it is never reported as a rejection or an acceptance.
+enum Verdict {
+    Rejected = 0,
+    Unsupported = 1,
+}
+
+struct Problem {
+    verdict: Verdict,
+    rule: text, // "" when unsupported
+    file: text,
+    pos: Pos,
+    message: text,
+}
+
+fn start() -> Pos
+fn rejected(rule: text, file: text, pos: Pos, message: text) -> Problem
+fn unsupported(file: text, pos: Pos, what: text) -> Problem

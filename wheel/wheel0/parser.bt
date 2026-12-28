@@ -1,0 +1,633 @@
+use ast
+use lexer
+use report
+use token
+use util.chunk_chain(T = token.Token) as token_list
+use util.chunk_chain(T = text) as text_list
+use util.chunk_chain(T = ast.Use) as use_list
+use util.chunk_chain(T = ast.Param) as param_list
+use util.chunk_chain(T = ast.Clause) as clause_list
+use util.chunk_chain(T = ast.Let) as let_list
+use util.chunk_chain(T = ast.Routine) as routine_list
+use util.chunk_chain(T = ast.Expr) as expr_list
+
+struct Parser {
+    file: text,
+    tokens: token.Token[], // ends in Eof
+    pos: i64,
+    // Operands read in the current expression. The limit keeps the passes over the
+    // tree, which recurse, from running out of stack.
+    operands: i64,
+    branches: i64, // how many 'if' the parser is inside of, limited for the same reason
+    failed: bool,
+    problem: report.Problem, // when failed, the first one
+}
+
+fn max_operands() -> i64 { return 1000 }
+
+fn max_branches() -> i64 { return 200 }
+
+impl fn is_header(file: text) -> bool {
+    return file.ends_with(".spec.wh")
+}
+
+impl fn module_of(file: text) -> text {
+    if let dot = file.index_byte('.') {
+        return file[0:dot]
+    }
+    return file
+}
+
+enum Side {
+    Left = 0,
+    Right = 1,
+    Alone = 2, // a second one of the same strength needs parentheses
+}
+
+struct Strength {
+    level: i64, // the higher, the tighter. 0 for what is no binary operator
+    side: Side,
+}
+
+fn has(words: text[], word: text) -> bool {
+    for w in words {
+        if w.eq(word) {
+            return true
+        }
+    }
+    return false
+}
+
+fn strength(op: text) -> Strength {
+    let mut level: i64 = 0
+    let mut side: Side = Side.Left
+    if has(new ["×", "÷"], op) {
+        level = 100
+    } else if has(new ["+", "−", "++"], op) {
+        level = 90
+    } else if op.eq("∩") {
+        level = 80
+    } else if has(new ["∪", "∖", "△"], op) {
+        level = 70
+    } else if has(new ["=", "≠", "<", "≤", ">", "≥", "∈", "∉", "⊆"], op) {
+        level = 60
+        side = Side.Alone
+    } else if op.eq("∧") {
+        level = 50
+    } else if op.eq("∨") {
+        level = 40
+    } else if op.eq("⇒") {
+        level = 30
+        side = Side.Right
+    } else if op.eq("⇔") {
+        level = 20
+        side = Side.Alone
+    } else if op.eq("or") {
+        level = 10
+        side = Side.Right
+    }
+    return Strength { level: level, side: side }
+}
+
+// Whether the line goes on after, or before, a token.
+fn goes_on_after(t: token.Token) -> bool {
+    if t.kind == token.Kind.Separator || strength(t.spelling).level > 0 {
+        return true
+    }
+    return has(new ["(", "[", "{", ",", ";", "|", "≔", "↦", "then", "else", "by", "¬"], t.spelling)
+}
+
+fn goes_on_before(t: token.Token) -> bool {
+    if strength(t.spelling).level > 0 {
+        return !t.spelling.eq("−")
+    }
+    return has(new [")", "]", "}", ",", ";", "|", "then", "else", "by"], t.spelling)
+}
+
+// Without the line ends that an expression goes over.
+fn join_lines(all: token.Token[]) -> token.Token[] {
+    let mut kept: token_list.ChunkChain = token_list.make()
+    for i, t in all {
+        if t.kind == token.Kind.Newline && i > 0 && i + 1 < all.len() {
+            if goes_on_after(all[i - 1]) || goes_on_before(all[i + 1]) {
+                continue
+            }
+        }
+        kept.#push(t)
+    }
+    return kept.to_slice()
+}
+
+fn Parser.peek(ahead: i64) -> token.Token
+    requires ahead >= 0
+{
+    let i: i64 = self->pos + ahead
+    if i < self->tokens.len() {
+        return self->tokens[i]
+    }
+    return self->tokens[self->tokens.len() - 1]
+}
+
+fn Parser.cur() -> token.Token {
+    return self->peek(0)
+}
+
+// After a failure every token looks like Eof, so that all the loops end.
+fn Parser.at(word: text) -> bool {
+    return !self->failed && self->cur().spelling.eq(word)
+}
+
+fn Parser.is_kind(kind: token.Kind) -> bool {
+    return !self->failed && self->cur().kind == kind
+}
+
+fn Parser.#stop(p: report.Problem) {
+    if !self->failed {
+        self->failed = true
+        self->problem = p
+    }
+}
+
+fn Parser.#reject(rule: text, expected: text) {
+    let t: token.Token = self->cur()
+    let mut got: text = "'#{t.spelling}'"
+    if t.kind == token.Kind.Newline {
+        got = "the end of the line"
+    } else if t.kind == token.Kind.Eof {
+        got = "the end of the file"
+    }
+    self->#stop(report.rejected(rule, self->file, t.pos, "expected #{expected}, got #{got}"))
+}
+
+fn Parser.#unsupported(what: text) {
+    self->#stop(report.unsupported(self->file, self->cur().pos, what))
+}
+
+fn Parser.#next() -> token.Token {
+    let t: token.Token = self->cur()
+    if !self->failed && self->pos + 1 < self->tokens.len() {
+        self->pos = self->pos + 1
+    }
+    return t
+}
+
+fn Parser.#eat(word: text) -> bool {
+    if !self->at(word) {
+        return false
+    }
+    let _ = self->#next()
+    return true
+}
+
+fn Parser.#take(word: text) {
+    if self->failed || self->#eat(word) {
+        return
+    }
+    if word.eq("\n") {
+        self->#reject("syntax", "the end of the line")
+    } else {
+        self->#reject("syntax", "'#{word}'")
+    }
+}
+
+fn Parser.#name() -> text {
+    if !self->is_kind(token.Kind.Name) {
+        self->#reject("syntax", "a name")
+        return ""
+    }
+    return self->#next().spelling
+}
+
+// Expressions
+
+fn Parser.dummy() -> ast.Expr* {
+    return new ast.Expr.Word(ast.WordExpr { pos: self->cur().pos, word: "true" })
+}
+
+fn Parser.#whole_expr() -> ast.Expr* {
+    self->operands = 0
+    return self->#expr()
+}
+
+fn Parser.#expr() -> ast.Expr* {
+    if self->at("if") {
+        self->#unsupported("'if' inside an expression")
+    } else if self->at("∀") || self->at("∃") {
+        self->#unsupported("a quantified condition")
+    } else if self->is_kind(token.Kind.Name) && self->peek(1).spelling.eq("↦") {
+        self->#unsupported("an anonymous function")
+    }
+    return self->#operation(0)
+}
+
+fn Parser.#operation(minimum: i64) -> ast.Expr* {
+    self->operands = self->operands + 1
+    if self->operands > max_operands() {
+        self->#unsupported("an expression of more than #{max_operands()} operands")
+    }
+    if self->failed {
+        return self->dummy()
+    }
+    let mut left: ast.Expr* = self->dummy()
+    if self->at("¬") || self->at("−") {
+        let mut level: i64 = 110
+        if self->at("¬") {
+            level = 55
+        }
+        if level < minimum {
+            self->#reject("syntax", "parentheses around this operand")
+            return left
+        }
+        let op: token.Token = self->#next()
+        left = new ast.Expr.Unary(ast.UnaryExpr { pos: op.pos, op: op.spelling, operand: self->#operation(level) })
+    } else {
+        left = self->#postfix()
+    }
+    let mut last: i64 = 0
+    while !self->failed {
+        let s: Strength = strength(self->cur().spelling)
+        if s.level == 0 || s.level < minimum {
+            break
+        }
+        if s.side == Side.Alone && s.level == last {
+            self->#reject("syntax", "parentheses between these operators")
+            break
+        }
+        let op: token.Token = self->#next()
+        let mut right_minimum: i64 = s.level + 1
+        if s.side == Side.Right {
+            right_minimum = s.level
+        }
+        let right: ast.Expr* = self->#operation(right_minimum)
+        left = new ast.Expr.Binary(ast.BinaryExpr { pos: op.pos, op: op.spelling, left: left, right: right })
+        last = s.level
+    }
+    return left
+}
+
+fn Parser.#postfix() -> ast.Expr* {
+    let e: ast.Expr* = self->#atom()
+    if self->at("(") {
+        let ast.Expr.Name(callee) = *e else {
+            self->#unsupported("a call of a computed function")
+            return e
+        }
+        let args: ast.Expr[] = self->#args()
+        if self->at("fail") {
+            self->#unsupported("a failure conversion")
+        } else if self->at("by") {
+            self->#unsupported("'by'")
+        }
+        self->#no_more_postfix()
+        return new ast.Expr.Call(ast.CallExpr { pos: callee.pos, callee: callee, args: args })
+    }
+    self->#no_more_postfix()
+    return e
+}
+
+fn Parser.#no_more_postfix() {
+    if self->at("[") {
+        self->#unsupported("an index")
+    } else if self->at("!") {
+        self->#unsupported("an effect")
+    } else if self->at("with") {
+        self->#unsupported("'with'")
+    } else if self->at("↓") {
+        self->#unsupported("'↓'")
+    } else if self->at("(") {
+        self->#unsupported("a call of a computed function")
+    } else if self->is_kind(token.Kind.Select) {
+        self->#unsupported("a field of a computed value")
+    }
+}
+
+fn Parser.#args() -> ast.Expr[] {
+    let mut args: expr_list.ChunkChain = expr_list.make()
+    self->#take("(")
+    if !self->at(")") {
+        args.#push(*self->#expr())
+        while self->#eat(",") {
+            args.#push(*self->#expr())
+        }
+    }
+    self->#take(")")
+    return args.to_slice()
+}
+
+fn Parser.#path() -> ast.NameExpr {
+    let pos: report.Pos = self->cur().pos
+    let mut path: text_list.ChunkChain = text_list.make()
+    path.#push(self->#name())
+    while self->is_kind(token.Kind.Select) {
+        let _ = self->#next()
+        path.#push(self->#name())
+    }
+    return ast.NameExpr { pos: pos, path: path.to_slice() }
+}
+
+fn Parser.#atom() -> ast.Expr* {
+    let t: token.Token = self->cur()
+    if t.kind == token.Kind.Name {
+        let name: ast.NameExpr = self->#path()
+        if self->at("{") && self->peek(2).spelling.eq("≔") {
+            self->#unsupported("a record")
+        }
+        return new ast.Expr.Name(name)
+    }
+    if t.kind == token.Kind.Integer {
+        let _ = self->#next()
+        return new ast.Expr.Integer(ast.WordExpr { pos: t.pos, word: t.spelling })
+    }
+    if has(new ["true", "false", "result", "defined", "failed"], t.spelling) {
+        let _ = self->#next()
+        return new ast.Expr.Word(ast.WordExpr { pos: t.pos, word: t.spelling })
+    }
+    if self->#eat("(") {
+        let e: ast.Expr* = self->#expr()
+        if self->at(",") {
+            self->#unsupported("a tuple")
+        }
+        self->#take(")")
+        return e
+    }
+    if t.kind == token.Kind.Decimal || t.kind == token.Kind.Step || t.kind == token.Kind.String {
+        self->#unsupported("this literal")
+    } else if has(new ["[", "{", "∅", "ℕ", "ℤ", "ℚ", "∑", "∏", "⋃", "⋂", "before", "after", "created", "fresh", "match", "tx"], t.spelling) {
+        self->#unsupported("'#{t.spelling}' in an expression")
+    } else {
+        self->#reject("expression", "an expression")
+    }
+    return self->dummy()
+}
+
+// Declarations
+
+fn Parser.#ty() -> ast.Ty {
+    let t: token.Token = self->cur()
+    let mut ty: ast.Ty = ast.Ty.Integer
+    if self->#eat("ℕ") {
+        ty = ast.Ty.Natural
+    } else if self->#eat("ℤ") {
+        ty = ast.Ty.Integer
+    } else if self->#eat("ℚ") {
+        ty = ast.Ty.Rational
+    } else if self->#eat("Bool") {
+        ty = ast.Ty.Bool
+    } else if self->#eat("Text") {
+        ty = ast.Ty.Text
+    } else if t.kind == token.Kind.Name || t.kind == token.Kind.Integer || t.kind == token.Kind.Decimal || t.kind == token.Kind.Step || has(new ["(", "{", "−", "fn"], t.spelling) {
+        self->#unsupported("this type")
+    } else {
+        self->#reject("syntax", "a type")
+    }
+    if self->at("→") || self->at("⇀") {
+        self->#unsupported("the type of a map")
+    } else if self->is_kind(token.Kind.Select) || self->at("[") || t.kind == token.Kind.Name && self->at("(") {
+        self->#unsupported("this type")
+    }
+    return ty
+}
+
+fn Parser.#parameter() -> ast.Param {
+    let pos: report.Pos = self->cur().pos
+    let name: text = self->#name()
+    self->#take(":")
+    return ast.Param { pos: pos, name: name, ty: self->#ty() }
+}
+
+fn Parser.#signature() -> ast.Signature {
+    if self->at("[") {
+        self->#unsupported("a type parameter")
+    }
+    let mut params: param_list.ChunkChain = param_list.make()
+    self->#take("(")
+    if !self->at(")") && !self->at(";") {
+        params.#push(self->#parameter())
+        while self->#eat(",") {
+            params.#push(self->#parameter())
+        }
+    }
+    if self->at(";") {
+        self->#unsupported("an effect parameter")
+    }
+    self->#take(")")
+    self->#take(":")
+    let returns: ast.Ty = self->#ty()
+    let optional: bool = self->#eat("or")
+    if optional {
+        self->#take("none")
+    }
+    if self->at("!") || self->at("\n") && self->peek(1).spelling.eq("!") {
+        self->#unsupported("an effect limit")
+    }
+    return ast.Signature { params: params.to_slice(), returns: returns, optional: optional }
+}
+
+fn is_clause(word: text) -> bool {
+    return has(new ["pre", "post", "defined", "failed", "trace"], word)
+}
+
+fn Parser.#clauses() -> ast.Clause[] {
+    let mut out: clause_list.ChunkChain = clause_list.make()
+    while self->at("\n") && is_clause(self->peek(1).spelling) {
+        let _ = self->#next()
+        let t: token.Token = self->#next()
+        let mut kind: ast.ClauseKind = ast.ClauseKind.Pre
+        if t.spelling.eq("post") {
+            kind = ast.ClauseKind.Post
+        } else if t.spelling.eq("trace") {
+            self->#unsupported("'trace'")
+        } else if !t.spelling.eq("pre") {
+            kind = ast.ClauseKind.Defined
+            if t.spelling.eq("failed") {
+                kind = ast.ClauseKind.Failed
+            }
+            self->#take("⇔")
+        }
+        out.#push(ast.Clause { pos: t.pos, kind: kind, cond: self->#whole_expr() })
+    }
+    return out.to_slice()
+}
+
+fn Parser.#let_binding() -> ast.Let {
+    let pos: report.Pos = self->#next().pos
+    let mut name: text = ""
+    if !self->#eat("_") {
+        if self->at("(") {
+            self->#unsupported("a tuple in 'let'")
+        } else if self->is_kind(token.Kind.Name) && !self->peek(1).spelling.eq(":") {
+            self->#unsupported("a case in 'let'")
+        }
+        name = self->#name()
+    }
+    self->#take(":")
+    let ty: ast.Ty = self->#ty()
+    self->#take("≔")
+    let value: ast.Expr* = self->#whole_expr()
+    let propagates: bool = self->#eat("?")
+    self->#take("\n")
+    return ast.Let { pos: pos, name: name, ty: ty, value: value, propagates: propagates }
+}
+
+fn Parser.#choice() -> ast.If {
+    let pos: report.Pos = self->cur().pos
+    self->#take("if")
+    if self->at("let") {
+        self->#unsupported("'if let'")
+    }
+    self->branches = self->branches + 1
+    if self->branches > max_branches() {
+        self->#unsupported("'if' inside more than #{max_branches()} others")
+    }
+    let cond: ast.Expr* = self->#whole_expr()
+    self->#take("then")
+    let yes: ast.Body* = new self->#body()
+    self->#take("else")
+    let no: ast.Body* = new self->#body()
+    self->branches = self->branches - 1
+    return ast.If { pos: pos, cond: cond, yes: yes, no: no }
+}
+
+fn Parser.#body() -> ast.Body {
+    if self->failed {
+        return ast.no_body()
+    }
+    let mut lets: let_list.ChunkChain = let_list.make()
+    while self->at("let") {
+        lets.#push(self->#let_binding())
+    }
+    return ast.Body { lets: lets.to_slice(), exit: self->#exit() }
+}
+
+fn Parser.#exit() -> ast.Exit {
+    let pos: report.Pos = self->cur().pos
+    if self->at("if") {
+        return ast.Exit { pos: pos, kind: ast.ExitKind.Tail, value: ast.ExitValue.Choice(self->#choice()) }
+    }
+    let mut kind: ast.ExitKind = ast.ExitKind.Tail
+    if self->#eat("ret") {
+        kind = ast.ExitKind.Ret
+    } else if self->#eat("fail") {
+        kind = ast.ExitKind.Fail
+    }
+    if self->#eat("none") {
+        return ast.Exit { pos: pos, kind: kind, value: ast.ExitValue.Absent }
+    }
+    return ast.Exit { pos: pos, kind: kind, value: ast.ExitValue.Given(self->#whole_expr()) }
+}
+
+fn Parser.#routine(header: bool) -> ast.Routine {
+    let pos: report.Pos = self->cur().pos
+    let mut kind: ast.RoutineKind = ast.RoutineKind.Private
+    if header {
+        kind = ast.RoutineKind.Public
+    } else if self->#eat("impl") {
+        kind = ast.RoutineKind.Impl
+    }
+    if self->at("proof") {
+        self->#unsupported("'proof'")
+    } else if kind != ast.RoutineKind.Impl && (self->at("entity") || self->at("record") || self->at("type")) {
+        self->#unsupported("a data declaration")
+    }
+    self->#take("fn")
+    if self->at("(") {
+        self->#unsupported("the declaration of an operator")
+    }
+    let name: text = self->#name()
+    let sig: ast.Signature = self->#signature()
+    let mut clauses: ast.Clause[] = new []
+    if kind != ast.RoutineKind.Impl {
+        clauses = self->#clauses()
+    }
+    let mut body: ast.Body = ast.no_body()
+    if !header {
+        if clauses.is_empty() {
+            let _ = self->#eat("\n")
+        } else {
+            self->#take("\n")
+        }
+        let braces: bool = !self->#eat("≔")
+        if braces {
+            self->#take("{")
+        }
+        body = self->#body()
+        if braces {
+            self->#take("}")
+        }
+    }
+    self->#take("\n")
+    return ast.Routine {
+        pos: pos,
+        kind: kind,
+        name: name,
+        sig: sig,
+        clauses: clauses,
+        body: body,
+    }
+}
+
+fn Parser.#unit() -> ast.Unit {
+    if self->at("on") {
+        self->#unsupported("'on'")
+    }
+    let mut uses: use_list.ChunkChain = use_list.make()
+    while self->#eat("use") {
+        let pos: report.Pos = self->cur().pos
+        let module: text = self->#name()
+        let mut alias: text = module
+        if self->#eat("as") {
+            alias = self->#name()
+        }
+        self->#take("\n")
+        uses.#push(ast.Use { pos: pos, module: module, alias: alias })
+    }
+    let mut routines: routine_list.ChunkChain = routine_list.make()
+    while !self->failed && !self->is_kind(token.Kind.Eof) {
+        routines.#push(self->#routine(is_header(self->file)))
+    }
+    return ast.Unit {
+        file: self->file,
+        module: module_of(self->file),
+        uses: uses.to_slice(),
+        routines: routines.to_slice(),
+    }
+}
+
+// A dot that selects touches what is on its left; one that separates has a space, or the
+// end of the line, on its right.
+fn Parser.#check_dots(all: token.Token[]) {
+    for i, t in all {
+        if t.kind == token.Kind.Select && (i == 0 || all[i - 1].end != t.pos.byte || all[i - 1].kind == token.Kind.Newline) {
+            self->#stop(report.rejected("syntax", self->file, t.pos, "a selecting '.' must touch the value on its left"))
+        }
+        if t.kind == token.Kind.Separator && i + 1 < all.len() {
+            let after: token.Token = all[i + 1]
+            if after.pos.byte == t.end && after.kind != token.Kind.Newline {
+                self->#stop(report.rejected("syntax", self->file, t.pos, "a separating '.' needs a space after it"))
+            }
+        }
+    }
+}
+
+impl fn parse(file: text, src: text) -> ParseResult {
+    match lexer.lex(file, src) {
+        lexer.LexResult.Err(p) => { return ParseResult.Err(p) }
+        lexer.LexResult.Ok(all) => {
+            let mut p: Parser = Parser {
+                file: file,
+                tokens: join_lines(all),
+                pos: 0,
+                operands: 0,
+                branches: 0,
+                failed: false,
+                problem: report.unsupported(file, report.start(), ""),
+            }
+            p.#check_dots(all)
+            let unit: ast.Unit = p.#unit()
+            if p.failed {
+                return ParseResult.Err(p.problem)
+            }
+            return ParseResult.Ok(unit)
+        }
+    }
+}

@@ -1,0 +1,36 @@
+use report
+
+impl fn ty_name(ty: Ty) -> text {
+    match ty {
+        Ty.Natural => { return "ℕ" }
+        Ty.Integer => { return "ℤ" }
+        Ty.Rational => { return "ℚ" }
+        Ty.Bool => { return "Bool" }
+        Ty.Text => { return "Text" }
+    }
+}
+
+impl fn no_body() -> Body {
+    return Body {
+        lets: new [],
+        exit: Exit { pos: report.start(), kind: ExitKind.Tail, value: ExitValue.Absent },
+    }
+}
+
+impl fn shape(ty: Ty) -> Ty {
+    if ty == Ty.Natural {
+        return Ty.Integer
+    }
+    return ty
+}
+
+impl fn expr_pos(e: Expr*) -> report.Pos {
+    match *e {
+        Expr.Name(n) => { return n.pos }
+        Expr.Integer(w) => { return w.pos }
+        Expr.Word(w) => { return w.pos }
+        Expr.Unary(u) => { return u.pos }
+        Expr.Binary(b) => { return b.pos }
+        Expr.Call(c) => { return c.pos }
+    }
+}

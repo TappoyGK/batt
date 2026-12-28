@@ -1,0 +1,150 @@
+use report
+
+// The part of the wheel syntax that wheel0 reads so far. The parser reports the rest as
+// unsupported.
+
+enum Ty {
+    Natural = 0,
+    Integer = 1,
+    Rational = 2,
+    Bool = 3,
+    Text = 4,
+}
+
+fn ty_name(ty: Ty) -> text
+// The type without its membership condition: calls are chosen by it. ℕ has the shape ℤ.
+fn shape(ty: Ty) -> Ty
+
+struct Use {
+    pos: report.Pos,
+    module: text,
+    alias: text,
+}
+
+struct Param {
+    pos: report.Pos,
+    name: text,
+    ty: Ty,
+}
+
+struct Signature {
+    params: Param[],
+    returns: Ty,
+    optional: bool, // 'or none'
+}
+
+enum ClauseKind {
+    Pre = 0,
+    Post = 1,
+    Defined = 2,
+    Failed = 3,
+}
+
+struct Clause {
+    pos: report.Pos,
+    kind: ClauseKind,
+    cond: Expr*,
+}
+
+enum RoutineKind {
+    Public = 0, // in a header, without a body
+    Private = 1,
+    Impl = 2,
+}
+
+struct Routine {
+    pos: report.Pos,
+    kind: RoutineKind,
+    name: text,
+    sig: Signature,
+    clauses: Clause[],
+    body: Body, // empty for a Public routine
+}
+
+struct Body {
+    lets: Let[],
+    exit: Exit,
+}
+
+struct Let {
+    pos: report.Pos, // the 'let'
+    name: text, // "" for '_'
+    ty: Ty,
+    value: Expr*,
+    propagates: bool, // '?'
+}
+
+enum ExitKind {
+    Tail = 0,
+    Ret = 1,
+    Fail = 2,
+}
+
+struct Exit {
+    pos: report.Pos,
+    kind: ExitKind,
+    value: ExitValue,
+}
+
+enum ExitValue {
+    Absent, // 'none'
+    Given(Expr*),
+    Choice(If), // only for a Tail: the branch then ends the function
+}
+
+struct If {
+    pos: report.Pos,
+    cond: Expr*,
+    yes: Body*,
+    no: Body*,
+}
+
+fn no_body() -> Body
+
+struct Unit {
+    file: text,
+    module: text,
+    uses: Use[],
+    routines: Routine[],
+}
+
+struct NameExpr {
+    pos: report.Pos,
+    path: text[], // never empty
+}
+
+struct WordExpr {
+    pos: report.Pos,
+    word: text,
+}
+
+struct UnaryExpr {
+    pos: report.Pos,
+    op: text,
+    operand: Expr*,
+}
+
+struct BinaryExpr {
+    pos: report.Pos, // the operator
+    op: text,
+    left: Expr*,
+    right: Expr*,
+}
+
+struct CallExpr {
+    pos: report.Pos,
+    callee: NameExpr,
+    args: Expr[],
+}
+
+enum Expr {
+    Name(NameExpr),
+    Integer(WordExpr), // the digits
+    Word(WordExpr), // true, false, result, defined, failed
+    Unary(UnaryExpr),
+    Binary(BinaryExpr),
+    Call(CallExpr),
+}
+
+// Where the expression starts in the source, but the operator for a Binary.
+fn expr_pos(e: Expr*) -> report.Pos

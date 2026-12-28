@@ -16,6 +16,35 @@
 
 この時点で [wheel/design/conformance/README.md](../design/conformance/README.md#入力と出力) の JSON を読み書きするアダプターを用意する。既存の `--adapter` に渡すコマンドは実装者が決め、ここに実行例を追記する。アダプターは入出力の変換と起動を担当する。判断は batt で書いた wheel0 がソースから行う。ケース名は結果を返すキーとしてだけ使う。
 
+### 照合の実行例
+
+[adapter.py](adapter.py) がソースを一時フォルダに書き出し、引数に渡したコンパイラの `check` を起動して、行単位の出力を JSON に詰め替える。
+
+```sh
+tmp/batt test wheel/wheel0
+tmp/batt build -o tmp/wheel0 wheel/wheel0
+python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --adapter python3 -B wheel/wheel0/adapter.py tmp/wheel0
+```
+
+`check` は単独でも使える。`--root` を省くと、フォルダの全ファイルをパッケージとして検査し、公開関数の実装がそろっていることも求める。
+
+```text
+$ tmp/wheel0 check --root client.wh <client.wh、client.spec.wh、reading.spec.wh を置いたフォルダ>
+accept
+check client.narrow let ℕ client.wh 323
+```
+
+拒否は `reject <理由> <ファイル> <バイト> <行> <列>`、未対応は `unsupported <ファイル> <バイト> <行> <列>` の一行になり、説明は標準エラーに出る。終了コードは受理 0、拒否 1、未対応 3。アダプターは未対応を結果に数えず、照合を失敗させる。
+
+### 判定できる範囲
+
+- 型は `ℕ`、`ℤ`、`ℚ`、`Bool`、`Text`。式は名前、整数、真偽値、02 の二項演算と前置の `−`・`¬`、本体の `let` の右辺と出口に直接置いた呼び出しを読む。集合の演算、`++`、`÷`、式の中の `or` は構文だけを読み、検査では未対応とする。
+- 呼び出しより前の値は定数か任意の入力である。検査に反する入力があれば、`impl fn f(n: ℤ): ℕ { n }` のように静的に拒否する。呼び出しの結果や、呼び出しの後では、公開宣言だけから実際に反する値が届くとは言えないので検査を残す。
+- 所属の根拠に使うのは、宣言した型、通過した検査、整数の定数、公開契約の `post a = b` と `defined ⇔ P`、同じ純粋な関数を等しい引数で呼んだ結果の一致。計算した値やほかの形の契約から決まるかもしれない所属は、検査を残さず未対応と報告する。
+- `if` は本体と枝の末尾に置ける。枝では、条件の名前、`¬`、`∧`、`∨`、`=`、`≠` から分かる等しさを使う。大小比較や `n ≠ 3` から分かることは使わない。
+- 自分の契約は経路ごとに調べる。示せれば検査を省き、入力だけで反例があれば `contract` として拒否する。呼び出しの後で決まらない節は出口の検査として残す。`check` は残した節を `contract <関数> <節> <ファイル> <バイト>` と表示する。
+- 式の中や `let` の右辺の `if`、`if let`、データ宣言、作用、証明、型引数、`pre` を持つ関数、分割したモジュールは未対応である。
+
 ## 2 四つの出口を生成した C で確かめる
 
 [reading.wh](../design/conformance/readings/reading.wh) を追加した `fourExits` を使う。[wheel/design/spec/07-evaluation.md](../design/spec/07-evaluation.md) 第2〜4節と [wheel/design/ir.md](../design/ir.md#検査と実行の順序) に従い、分岐、非公開関数、末尾委譲、値の受け取り、違反を実行できるところまでつなぐ。
@@ -23,6 +52,27 @@
 - 生成した C を Clang でビルドする。各呼び出しに独立した引数を渡し、生成物の出口か違反を記録する。違反で一回の実行を止めても残りの呼び出しを調べる。事前計算した観測値をドライバーに埋め込まない。
 - C 側では正常・異常と値の有無を独立に表現できるようにする。不在経路で値を読まない。違反には元のファイルと位置が必要で、`fail` に変換できない。
 - **合格条件**　最初の 3 件を wheel0 で照合する。論理上の検査は手順 1 と一致する。15 呼び出しでは `fail 3` の委譲と受け取りが区別され、負の値は正常でも異常でも最初の束縛で違反する。負の引数だけで不在の経路を拒まない。最適化を追加するたびに、無効・有効の両方で同じ結果を確認する。
+
+### C の生成と実行例
+
+`emit` はパッケージを検査し、公開関数を一つ呼び出す C23 のプログラムを標準出力に書く。アダプターはこれを Clang でビルドし、呼び出しごとに起動する。実行ファイルの後の引数は Clang に渡す。
+
+```sh
+python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --case fourExits --adapter python3 -B wheel/wheel0/adapter.py tmp/wheel0 -O2
+```
+
+```text
+$ tmp/wheel0 emit <fourExits の 4 ファイルを置いたフォルダ> > program.c
+$ clang -std=c23 -o program program.c
+$ ./program client.forward 3 true true
+fail 3
+$ ./program client.narrow -1 true true
+violation ℕ client.wh 323
+```
+
+- [check.bt](check.bt) は残す検査を [code.h.bt](code.h.bt) の命令列に置き、[emit.bt](emit.bt) はその命令列だけから C を作る。`check` が表示する検査と実行する検査は同じものになる。最適化はまだない。
+- `ℤ` は `int64_t` に収まる間はその値で持ち、溢れたら多倍長に切り替える（[runtime.c](runtime.c)）。確保したメモリは解放しない。
+- `ℚ` と `Text` を持つ関数の生成は未対応である。末尾の呼び出しも C の呼び出しになるので、深い再帰ではスタックを使い切ることがある。
 
 ## 3 初版で次の処理系をビルドする
 

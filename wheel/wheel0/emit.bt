@@ -1,0 +1,272 @@
+use ast
+use check
+use code
+use report
+use util.strbuf as sb
+use util.text_hash_map(V = i64) as index_map
+
+struct Emitter {
+    out: mut sb.StrBuf*,
+    index: index_map.TextHashMap, // the number of a function, by both of its ids
+}
+
+fn is_int(ty: ast.Ty) -> bool {
+    return ast.shape(ty) == ast.Ty.Integer
+}
+
+fn c_type(ty: ast.Ty) -> text {
+    if is_int(ty) {
+        return "wh_int"
+    }
+    return "bool"
+}
+
+fn exit_type(ty: ast.Ty) -> text {
+    if is_int(ty) {
+        return "wh_exit_int"
+    }
+    return "wh_exit_bool"
+}
+
+fn can_hold(ty: ast.Ty) -> bool {
+    return is_int(ty) || ty == ast.Ty.Bool
+}
+
+fn Emitter.#line(depth: i64, s: text) {
+    for _ in 0..<depth {
+        self->out->#push_text("    ")
+    }
+    self->out->#push_line(s)
+}
+
+fn integer(digits: text) -> text {
+    // What surely fits in int64_t.
+    if digits.len() <= 18 {
+        return "wh_small(#{digits})"
+    }
+    return "wh_literal(\"#{digits}\")"
+}
+
+fn term(t: code.Term*) -> text {
+    match *t {
+        code.Term.Var(id) => { return "v#{id}" }
+        code.Term.Integer(digits) => { return integer(strip_zeros(digits)) }
+        code.Term.Bool(b) => {
+            if b {
+                return "true"
+            }
+            return "false"
+        }
+        code.Term.ExitValue(id) => { return "e#{id}.value" }
+        code.Term.ExitDefined(id) => { return "e#{id}.defined" }
+        code.Term.ExitFailed(id) => { return "e#{id}.failed" }
+        code.Term.Unary(u) => {
+            if u.op.eq("¬") {
+                return "(!#{term(u.operand)})"
+            }
+            return "wh_sub(wh_small(0), #{term(u.operand)})"
+        }
+        code.Term.Binary(b) => { return binary(b) }
+    }
+}
+
+// C reads a literal that starts with 0 as octal.
+fn strip_zeros(digits: text) -> text {
+    if digits.starts_with("-") {
+        return "-#{strip_zeros(digits[1:])}"
+    }
+    let mut s: text = digits
+    while s.len() > 1 && s.starts_with("0") {
+        s = s[1:]
+    }
+    return s
+}
+
+fn binary(b: code.BinaryTerm) -> text {
+    let x: text = term(b.left)
+    let y: text = term(b.right)
+    if b.op.eq("+") {
+        return "wh_add(#{x}, #{y})"
+    }
+    if b.op.eq("−") {
+        return "wh_sub(#{x}, #{y})"
+    }
+    if b.op.eq("×") {
+        return "wh_mul(#{x}, #{y})"
+    }
+    if b.op.eq("∧") {
+        return "(#{x} && #{y})"
+    }
+    if b.op.eq("∨") {
+        return "(#{x} || #{y})"
+    }
+    if b.op.eq("⇒") {
+        return "(!#{x} || #{y})"
+    }
+    let mut op: text = b.op
+    if op.eq("=") || op.eq("⇔") {
+        op = "=="
+    } else if op.eq("≠") {
+        op = "!="
+    } else if op.eq("≤") {
+        op = "<="
+    } else if op.eq("≥") {
+        op = ">="
+    }
+    if is_int(b.operands) {
+        return "(wh_compare(#{x}, #{y}) #{op} 0)"
+    }
+    return "(#{x} #{op} #{y})"
+}
+
+fn violation(what: text, place: code.Place) -> text {
+    return "wh_violation(\"#{what}\", \"#{place.file}\", #{place.pos.byte});"
+}
+
+fn Emitter.#step(s: code.Step, depth: i64) {
+    match s {
+        code.Step.Call(c) => {
+            let mut args: text = ""
+            for i, a* in c.args {
+                if i > 0 {
+                    args = "#{args}, "
+                }
+                args = "#{args}#{term(a)}"
+            }
+            let callee: i64 = self->index.get(c.callee) or -1
+            self->#line(depth, "#{exit_type(c.exit.ty)} e#{c.exit.id} = f#{callee}(#{args});")
+        }
+        code.Step.Take(t) => {
+            if let code.OptBlock.Some(b) = t.absent {
+                self->#line(depth, "if (!e#{t.exit}.defined) {")
+                self->#block(b, depth + 1)
+                self->#line(depth, "}")
+            }
+            self->#line(depth, "[[maybe_unused]] #{c_type(t.to.ty)} v#{t.to.id} = e#{t.exit}.value;")
+        }
+        code.Step.Make(m) => {
+            let mut value: text = ""
+            if let code.OptTerm.Some(v) = m.value {
+                value = ", .defined = true, .value = #{term(v)}"
+            }
+            self->#line(depth, "#{exit_type(m.exit.ty)} e#{m.exit.id} = { .failed = #{term(m.failed)}#{value} };")
+        }
+        code.Step.Require(r) => {
+            // ℕ is the only type with a condition so far.
+            let mut cond: text = "wh_is_negative(#{term(r.term)})"
+            if let code.OptExit.Some(e) = r.of_exit {
+                cond = "e#{e}.defined && #{cond}"
+            }
+            self->#line(depth, "if (#{cond}) #{violation(ast.ty_name(r.ty), r.place)}")
+        }
+        code.Step.Keep(k) => {
+            let mut broken: text = "e#{k.exit}.defined && !#{term(k.cond)}"
+            if k.kind != ast.ClauseKind.Post {
+                broken = "e#{k.exit}.#{check.clause_name(k.kind)} != #{term(k.cond)}"
+            }
+            self->#line(depth, "if (#{broken}) #{violation(check.clause_name(k.kind), k.place)}")
+        }
+    }
+}
+
+fn Emitter.#block(b: code.Block*, depth: i64) {
+    for s in b->steps {
+        self->#step(s, depth)
+    }
+    match b->end {
+        code.End.Return(exit) => { self->#line(depth, "return e#{exit};") }
+        code.End.If(c) => {
+            self->#line(depth, "if (#{term(c.cond)}) {")
+            self->#block(c.yes, depth + 1)
+            self->#line(depth, "} else {")
+            self->#block(c.no, depth + 1)
+            self->#line(depth, "}")
+        }
+    }
+}
+
+fn signature(f: code.Function, i: i64) -> text {
+    let mut params: text = ""
+    for k, p in f.params {
+        if k > 0 {
+            params = "#{params}, "
+        }
+        params = "#{params}[[maybe_unused]] #{c_type(p.ty)} v#{p.id}"
+    }
+    return "[[maybe_unused]] static #{exit_type(f.returns)} f#{i}(#{params})"
+}
+
+// A call from the command line, when the name and the arguments are those of f.
+fn Emitter.#dispatch(f: code.Function, i: i64) {
+    self->#line(1, "if (strcmp(argv[1], \"#{f.name}\") == 0 && argc == #{f.params.len() + 2}) {")
+    let mut args: text = ""
+    let mut readable: text = "true"
+    for k, p in f.params {
+        self->#line(2, "#{c_type(p.ty)} a#{k};")
+        if k > 0 {
+            args = "#{args}, "
+        }
+        args = "#{args}a#{k}"
+        if is_int(p.ty) {
+            readable = "#{readable} && wh_read_int(argv[#{k + 2}], &a#{k})"
+        } else {
+            readable = "#{readable} && wh_read_bool(argv[#{k + 2}], &a#{k})"
+        }
+        if p.ty == ast.Ty.Natural {
+            readable = "#{readable} && !wh_is_negative(a#{k})"
+        }
+    }
+    let mut show: text = "wh_print_bool"
+    if is_int(f.returns) {
+        show = "wh_print_int"
+    }
+    self->#line(2, "if (#{readable}) {")
+    self->#line(3, "#{exit_type(f.returns)} e = f#{i}(#{args});")
+    self->#line(3, "printf(e.failed ? \"fail \" : \"ret \");")
+    self->#line(3, "if (e.defined) #{show}(e.value);")
+    self->#line(3, "else printf(\"none\");")
+    self->#line(3, "printf(\"\\n\");")
+    self->#line(3, "return 0;")
+    self->#line(2, "}")
+    self->#line(1, "}")
+}
+
+impl fn emit(functions: code.Function[]) -> EmitResult {
+    let mut index: index_map.TextHashMap = index_map.make()
+    for i, f in functions {
+        let mut held: bool = can_hold(f.returns)
+        for p in f.params {
+            held = held && can_hold(p.ty)
+        }
+        if !held {
+            return EmitResult.Err(report.unsupported(f.place.file, f.place.pos, "ℚ or Text in a generated program"))
+        }
+        let _ = index.#insert(f.id, i)
+        if !f.public_id.is_empty() {
+            let _ = index.#insert(f.public_id, i)
+        }
+    }
+    let mut e: Emitter = Emitter { out: sb.make(), index: index }
+    e.out->#push_text(embed "runtime.c" as text)
+    e.#line(0, "")
+    for i, f in functions {
+        e.#line(0, "#{signature(f, i)}; // #{f.name}")
+    }
+    for i, f in functions {
+        e.#line(0, "")
+        e.#line(0, "#{signature(f, i)} {")
+        e.#block(f.body, 1)
+        e.#line(0, "}")
+    }
+    e.#line(0, "")
+    e.#line(0, "int main(int argc, char **argv) {")
+    e.#line(1, "if (argc < 2) wh_stop(\"usage: <function> <argument>...\");")
+    for i, f in functions {
+        if !f.public_id.is_empty() {
+            e.#dispatch(f, i)
+        }
+    }
+    e.#line(1, "wh_stop(\"no public function takes these arguments\");")
+    e.#line(0, "}")
+    return EmitResult.Ok(e.out->to_text())
+}

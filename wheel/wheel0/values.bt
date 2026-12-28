@@ -1,0 +1,217 @@
+use util.chunk_chain(T = Call) as call_list
+
+struct Value {
+    parent: i64, // itself for the one that stands for all the same values
+    // Known of all the same values; only right in the one that stands for them.
+    natural: bool,
+    negative: bool,
+    computed: bool,
+    literal: text, // "" when there is none
+}
+
+struct Call {
+    callee: text,
+    args: i64[],
+    value: i64,
+}
+
+impl struct Values {
+    // The first 'count' are used.
+    items: mut Value[],
+    calls: call_list.ChunkChain,
+    contradictory: bool,
+}
+
+impl fn make() -> mut Values* {
+    return new Values { items: new [; 16], calls: call_list.make(), contradictory: false }
+}
+
+impl fn Values.copy() -> mut Values* {
+    let items: mut Value[] = new [; self->items.cap()]
+    for v in self->items {
+        items.#push(v)
+    }
+    let mut calls: call_list.ChunkChain = call_list.make()
+    for c in self->calls.to_slice() {
+        calls.#push(c)
+    }
+    return new Values { items: items, calls: calls, contradictory: self->contradictory }
+}
+
+fn Values.#push(natural: bool, negative: bool, computed: bool, literal: text) -> i64
+    ensures result >= 0
+{
+    let n: i64 = self->items.len()
+    if n == self->items.cap() {
+        let more: mut Value[] = new [; n * 2]
+        for v in self->items {
+            more.#push(v)
+        }
+        self->items = more
+    }
+    self->items.#push(Value { parent: n, natural: natural, negative: negative, computed: computed, literal: literal })
+    return n
+}
+
+impl fn Values.#add() -> i64 {
+    return self->#push(false, false, false, "")
+}
+
+impl fn Values.#computed() -> i64 {
+    return self->#push(false, false, true, "")
+}
+
+// "007" is the number 7, and "-0" is 0.
+fn normal(spelling: text) -> text {
+    let negative: bool = spelling.starts_with("-")
+    let mut digits: text = spelling
+    if negative {
+        digits = spelling[1:]
+    }
+    while digits.len() > 1 && digits.starts_with("0") {
+        digits = digits[1:]
+    }
+    if negative && !digits.eq("0") {
+        return "-#{digits}"
+    }
+    return digits
+}
+
+impl fn Values.#literal(spelling: text) -> i64 {
+    let literal: text = normal(spelling)
+    for i, v in self->items {
+        if v.literal.eq(literal) {
+            return i
+        }
+    }
+    let negative: bool = literal.starts_with("-")
+    let number: bool = !negative && !literal.eq("true") && !literal.eq("false")
+    return self->#push(number, negative, false, literal)
+}
+
+fn Values.find(v: i64) -> i64
+    requires v >= 0
+    ensures result >= 0
+{
+    let mut i: i64 = v
+    while self->items[i].parent != i {
+        i = self->items[i].parent
+    }
+    return i
+}
+
+impl fn Values.#set_natural(v: i64) {
+    let i: i64 = self->find(v)
+    self->items[i].natural = true
+    if self->items[i].negative {
+        self->contradictory = true
+    }
+}
+
+// Returns false when they were the same already.
+fn Values.#join(a: i64, b: i64) -> bool
+    requires a >= 0 && b >= 0
+{
+    let i: i64 = self->find(a)
+    let j: i64 = self->find(b)
+    if i == j {
+        return false
+    }
+    let x: Value = self->items[i]
+    let y: Value = self->items[j]
+    let mut literal: text = x.literal
+    if literal.is_empty() {
+        literal = y.literal
+    } else if !y.literal.is_empty() {
+        self->contradictory = true
+    }
+    let natural: bool = x.natural || y.natural
+    let negative: bool = x.negative || y.negative
+    if natural && negative {
+        self->contradictory = true
+    }
+    self->items[j].parent = i
+    self->items[i] = Value {
+        parent: i,
+        natural: natural,
+        negative: negative,
+        computed: x.computed || y.computed,
+        literal: literal,
+    }
+    return true
+}
+
+fn Values.same_args(a: i64[], b: i64[]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i, v in a {
+        if self->find(v) != self->find(b[i]) {
+            return false
+        }
+    }
+    return true
+}
+
+// The same arguments give the same result, so one new equality can lead to more.
+impl fn Values.#unite(a: i64, b: i64) {
+    let mut changed: bool = self->#join(a, b)
+    while changed {
+        changed = false
+        let calls: Call[] = self->calls.to_slice()
+        for i, x in calls {
+            for j in 0..<i {
+                let y: Call = calls[j]
+                if x.callee.eq(y.callee) && self->same_args(x.args, y.args) && self->#join(x.value, y.value) {
+                    changed = true
+                }
+            }
+        }
+    }
+}
+
+impl fn Values.known_call(callee: text, args: i64[]) -> i64 or none {
+    for c in self->calls.to_slice() {
+        if c.callee.eq(callee) && self->same_args(c.args, args) {
+            return c.value
+        }
+    }
+    return none
+}
+
+impl fn Values.#remember_call(callee: text, args: i64[], v: i64) {
+    self->calls.#push(Call { callee: callee, args: args, value: v })
+}
+
+impl fn Values.compare(a: i64, b: i64) -> Relation {
+    let i: i64 = self->find(a)
+    let j: i64 = self->find(b)
+    if i == j {
+        return Relation.Same
+    }
+    let x: Value = self->items[i]
+    let y: Value = self->items[j]
+    if !x.literal.is_empty() && !y.literal.is_empty() {
+        return Relation.Different
+    }
+    if x.natural && y.negative || x.negative && y.natural {
+        return Relation.Different
+    }
+    return Relation.Open
+}
+
+impl fn Values.is_natural(v: i64) -> bool {
+    return self->items[self->find(v)].natural
+}
+
+impl fn Values.is_negative(v: i64) -> bool {
+    return self->items[self->find(v)].negative
+}
+
+impl fn Values.is_computed(v: i64) -> bool {
+    return self->items[self->find(v)].computed
+}
+
+impl fn Values.is_contradictory() -> bool {
+    return self->contradictory
+}

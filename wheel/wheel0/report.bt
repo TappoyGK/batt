@@ -1,0 +1,17 @@
+impl fn start() -> Pos {
+    return Pos { byte: 0, line: 1, column: 1 }
+}
+
+impl fn rejected(rule: text, file: text, pos: Pos, message: text) -> Problem {
+    return Problem { verdict: Verdict.Rejected, rule: rule, file: file, pos: pos, message: message }
+}
+
+impl fn unsupported(file: text, pos: Pos, what: text) -> Problem {
+    return Problem {
+        verdict: Verdict.Unsupported,
+        rule: "",
+        file: file,
+        pos: pos,
+        message: "wheel0 does not support #{what} yet",
+    }
+}

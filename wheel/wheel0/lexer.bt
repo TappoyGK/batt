@@ -1,0 +1,292 @@
+use report
+use token
+use util.chunk_chain(T = token.Token) as token_list
+
+fn is_letter(b: u8) -> bool {
+    return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+}
+
+fn is_digit(b: u8) -> bool {
+    return b >= '0' && b <= '9'
+}
+
+fn is_word(b: u8) -> bool {
+    return is_letter(b) || is_digit(b)
+}
+
+fn is_between(src: text, i: i64, low: i64, high: i64) -> bool
+    requires i >= 0
+{
+    if i >= src.len() {
+        return false
+    }
+    let v: i64 = src.byte(i).to_i64()
+    return v >= low && v <= high
+}
+
+// The bytes of the UTF-8 sequence at i, 0 when it is not a valid one.
+fn sequence_len(src: text, i: i64) -> i64
+    requires i >= 0 && i < src.len()
+{
+    let b: i64 = src.byte(i).to_i64()
+    if b < 128 {
+        return 1
+    }
+    if b >= 194 && b <= 223 {
+        if is_between(src, i + 1, 128, 191) {
+            return 2
+        }
+        return 0
+    }
+    // The second byte keeps out overlong forms, surrogates and what is above U+10FFFF.
+    let mut low: i64 = 128
+    let mut high: i64 = 191
+    if b == 224 {
+        low = 160
+    } else if b == 237 {
+        high = 159
+    } else if b == 240 {
+        low = 144
+    } else if b == 244 {
+        high = 143
+    }
+    if b < 224 || b > 244 || !is_between(src, i + 1, low, high) || !is_between(src, i + 2, 128, 191) {
+        return 0
+    }
+    if b < 240 {
+        return 3
+    }
+    if is_between(src, i + 3, 128, 191) {
+        return 4
+    }
+    return 0
+}
+
+// The place where the source goes on after 'part', which is valid UTF-8.
+fn after(pos: report.Pos, part: text) -> report.Pos {
+    let mut line: i64 = pos.line
+    let mut column: i64 = pos.column
+    for b in part {
+        let v: i64 = b.to_i64()
+        if b == '\n' {
+            line = line + 1
+            column = 1
+        } else if v < 128 || v > 191 {
+            column = column + 1
+        }
+    }
+    return report.Pos { byte: pos.byte + part.len(), line: line, column: column }
+}
+
+fn valid_prefix_len(src: text) -> i64 {
+    let mut i: i64 = 0
+    while i < src.len() {
+        let n: i64 = sequence_len(src, i)
+        if n == 0 {
+            return i
+        }
+        i = i + n
+    }
+    return i
+}
+
+fn superscript_len(src: text) -> i64 {
+    let digits: text[] = new ["⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"]
+    for d in digits {
+        if src.starts_with(d) {
+            return d.len()
+        }
+    }
+    return 0
+}
+
+fn digits_len(src: text) -> i64 {
+    let mut n: i64 = 0
+    while n < src.len() && is_digit(src.byte(n)) {
+        n = n + 1
+    }
+    return n
+}
+
+struct Piece {
+    kind: token.Kind,
+    len: i64,
+}
+
+fn read_number(src: text) -> Piece {
+    let n: i64 = digits_len(src)
+    let rest: text = src[n:]
+    let minus: text = "⁻"
+    if rest.starts_with(minus) {
+        let mut end: i64 = minus.len()
+        while superscript_len(rest[end:]) > 0 {
+            end = end + superscript_len(rest[end:])
+        }
+        if end > minus.len() {
+            return Piece { kind: token.Kind.Step, len: n + end }
+        }
+    }
+    if rest.starts_with(".") && digits_len(rest[1:]) > 0 {
+        return Piece { kind: token.Kind.Decimal, len: n + 1 + digits_len(rest[1:]) }
+    }
+    return Piece { kind: token.Kind.Integer, len: n }
+}
+
+struct Fault {
+    rule: text,
+    offset: i64,
+    message: text,
+}
+
+enum Scan {
+    Found(Piece),
+    Bad(Fault),
+}
+
+fn read_string(src: text) -> Scan
+    requires src.starts_with("\"")
+{
+    let mut i: i64 = 1
+    while i < src.len() {
+        let b: u8 = src.byte(i)
+        if b == '"' {
+            return Scan.Found(Piece { kind: token.Kind.String, len: i + 1 })
+        }
+        if b == '\n' || b == '\r' {
+            break
+        }
+        if b == '\\' {
+            if i + 1 >= src.len() || !is_escape(src.byte(i + 1)) {
+                return Scan.Bad(Fault { rule: "escape", offset: i, message: "invalid escape in a string" })
+            }
+            i = i + 1
+        }
+        i = i + 1
+    }
+    return Scan.Bad(Fault { rule: "unterminated", offset: 0, message: "unterminated string" })
+}
+
+fn is_escape(b: u8) -> bool {
+    return b == '"' || b == '\\' || b == 'n' || b == 'r' || b == 't' || b == '0'
+}
+
+// The longest token at the start of src. 'before' is the byte in front of it.
+fn read_piece(src: text, before: u8, symbols: text[]) -> Scan
+    requires src.len() > 0
+{
+    let b: u8 = src.byte(0)
+    if is_letter(b) {
+        let mut n: i64 = 1
+        while n < src.len() && is_word(src.byte(n)) {
+            n = n + 1
+        }
+        if token.is_keyword(src[0:n]) {
+            return Scan.Found(Piece { kind: token.Kind.Keyword, len: n })
+        }
+        return Scan.Found(Piece { kind: token.Kind.Name, len: n })
+    }
+    if is_digit(b) {
+        return Scan.Found(read_number(src))
+    }
+    if b == '"' {
+        return read_string(src)
+    }
+    if b == '_' && !is_word(before) && before != '_' {
+        if src.len() == 1 || !is_word(src.byte(1)) && src.byte(1) != '_' {
+            return Scan.Found(Piece { kind: token.Kind.Discard, len: 1 })
+        }
+    }
+    if b == '.' {
+        if src.len() > 1 && is_letter(src.byte(1)) {
+            return Scan.Found(Piece { kind: token.Kind.Select, len: 1 })
+        }
+        return Scan.Found(Piece { kind: token.Kind.Separator, len: 1 })
+    }
+    for s in symbols {
+        if src.starts_with(s) {
+            return Scan.Found(Piece { kind: token.Kind.Symbol, len: s.len() })
+        }
+    }
+    return Scan.Bad(Fault { rule: "character", offset: 0, message: "this character starts no token" })
+}
+
+// The bytes of a line ending at the start of src, 0 when there is none.
+fn newline_len(src: text) -> i64 {
+    if src.starts_with("\n") {
+        return 1
+    }
+    if src.starts_with("\r\n") {
+        return 2
+    }
+    return 0
+}
+
+fn comment_len(src: text) -> i64 {
+    let mut n: i64 = 0
+    while n < src.len() && src.byte(n) != '\n' && src.byte(n) != '\r' {
+        n = n + 1
+    }
+    return n
+}
+
+impl fn lex(file: text, src: text) -> LexResult {
+    let valid: i64 = valid_prefix_len(src)
+    if valid < src.len() {
+        let bad: report.Pos = after(report.start(), src[0:valid])
+        return LexResult.Err(report.rejected("encoding", file, bad, "invalid UTF-8"))
+    }
+    let symbols: text[] = token.symbols()
+    let mut out: token_list.ChunkChain = token_list.make()
+    let mut pos: report.Pos = report.start()
+    let mut line_has_token: bool = false
+    while pos.byte < src.len() {
+        let rest: text = src[pos.byte:]
+        let newline: i64 = newline_len(rest)
+        if newline > 0 {
+            if line_has_token {
+                out.#push(token.Token { kind: token.Kind.Newline, spelling: "\n", pos: pos, end: pos.byte + newline })
+                line_has_token = false
+            }
+            pos = report.Pos { byte: pos.byte + newline, line: pos.line + 1, column: 1 }
+            continue
+        }
+        if rest.starts_with(" ") || rest.starts_with("\t") {
+            pos = after(pos, rest[0:1])
+            continue
+        }
+        if rest.starts_with("//") {
+            pos = after(pos, rest[0:comment_len(rest)])
+            continue
+        }
+        let mut before: u8 = ' '
+        if pos.byte > 0 {
+            before = src.byte(pos.byte - 1)
+        }
+        match read_piece(rest, before, symbols) {
+            Scan.Bad(f) => {
+                let mut rule: text = f.rule
+                let mut message: text = f.message
+                if rest.starts_with("\r") {
+                    rule = "newline"
+                    message = "CR without LF"
+                }
+                return LexResult.Err(report.rejected(rule, file, after(pos, rest[0:f.offset]), message))
+            }
+            Scan.Found(piece) => {
+                out.#push(token.Token {
+                    kind: piece.kind,
+                    spelling: rest[0:piece.len],
+                    pos: pos,
+                    end: pos.byte + piece.len,
+                })
+                pos = after(pos, rest[0:piece.len])
+                line_has_token = true
+            }
+        }
+    }
+    if line_has_token {
+        out.#push(token.Token { kind: token.Kind.Newline, spelling: "\n", pos: pos, end: pos.byte })
+    }
+    out.#push(token.Token { kind: token.Kind.Eof, spelling: "", pos: pos, end: pos.byte })
+    return LexResult.Ok(out.to_slice())
+}
