@@ -1,0 +1,10 @@
+use ledger
+
+// 同じ受付番号で submit を二度開始しない。依頼内容が違う再送は拒む。
+// 振込と拒否記録の実行を区別する。どちらも取引全体の結果を確認してから続行する。
+// Ok の通知には振込の確定、Err(e) の通知には振込の取り消しと
+// その後の Rejected(t, e) の確定が要る。再送には保存済みの応答だけを返す。
+// 確認待ちと打ち切りは受付番号と対象の実行を示し、Reply を渡さない。
+entry fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
+    !{tx(a!debit, a!credit, j!recordWithFee), tx(j!reject)}
+    failed ⇔ false

@@ -3,6 +3,15 @@ on bank
 fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
     !{a!debit, a!credit, j!recordWithFee}
     post failed ⇔ result ≠ ledger.Ok
+    post match t.amount {
+        ledger.Yen(n) ↦
+            if t.source ∉ (dom(before.a.balance) ∖ before.a.closed) then result = ledger.Err(ledger.Closed)
+            else if before.a.balance[t.source] < n then result = ledger.Err(ledger.Insufficient)
+            else if t.target ∉ (dom(before.a.balance) ∖ before.a.closed) then result = ledger.Err(ledger.Closed)
+            else if before.a.balance[t.source] < (if t.source = t.target then 0 else n) + 1
+                then result = ledger.Err(ledger.Insufficient)
+            else result = ledger.Ok ∨ result = ledger.Err(ledger.Unavailable)
+    }
     post result = ledger.Ok ⇒
         {t.source, t.target} ⊆ (dom(before.a.balance) ∖ before.a.closed)
     post result = ledger.Ok ⇒ (match t.amount {

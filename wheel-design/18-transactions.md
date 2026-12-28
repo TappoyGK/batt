@@ -239,6 +239,15 @@ on bank
 fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
     !{a!debit, a!credit, j!recordWithFee}
     post failed ⇔ result ≠ ledger.Ok
+    post match t.amount {
+        ledger.Yen(n) ↦
+            if t.source ∉ (dom(before.a.balance) ∖ before.a.closed) then result = ledger.Err(ledger.Closed)
+            else if before.a.balance[t.source] < n then result = ledger.Err(ledger.Insufficient)
+            else if t.target ∉ (dom(before.a.balance) ∖ before.a.closed) then result = ledger.Err(ledger.Closed)
+            else if before.a.balance[t.source] < (if t.source = t.target then 0 else n) + 1
+                then result = ledger.Err(ledger.Insufficient)
+            else result = ledger.Ok ∨ result = ledger.Err(ledger.Unavailable)
+    }
     post result = ledger.Ok ⇒
         {t.source, t.target} ⊆ (dom(before.a.balance) ∖ before.a.closed)
     post result = ledger.Ok ⇒ (match t.amount {
@@ -256,6 +265,8 @@ fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Re
         ∑(p ∈ dom(after.a.balance)) after.a.balance[p] + 1 =
         ∑(p ∈ dom(before.a.balance)) before.a.balance[p]
 ```
+
+[DB アプリケーション](database.md)で拒否理由を記録するので、手数料付きの `transfer` には失敗時の理由も明記した。振込元が使えること、元金の残高、振込先が使えること、手数料の残高の順で判定する。したがって振込元の残高が 2 円、依頼が 3 円で振込先が閉鎖中なら `Insufficient`、残高が 3 円なら `Closed`。元金が足りても、同一口座かどうかで手数料を判定する時点の残高は異なる。記録可能かどうかは履歴の提供者が決める。
 
 [fees.wh](examples/transfer/fees.wh)
 
@@ -283,7 +294,7 @@ impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledg
 
 `a!debit` は振込と記録の両方で必要になるが、宣言の上限には一度だけ書く。成功したときの総額は S − n + n − 1 になる。手数料なしの総額の契約を残せば検査に失敗する。逆に、記録の契約が振込元の残高だけを規定し、他の口座の保存を約束しなければ、総額が 1 円減ることを導けない。
 
-`bank.platform.wh` の既存の `submit` は手数料なしの振込だけを許す。この別の例を使う入口には `!{tx(a!debit, a!credit, j!recordWithFee)}` の許可が必要になる。
+`bank.platform.wh` の既存の `submit` は手数料なしの振込だけを許す。[手数料付きの受付](examples/database/bank.platform.wh)では、振込に `tx(a!debit, a!credit, j!recordWithFee)`、拒否記録に `tx(j!reject)` を許可する。
 
 ## 4　出口と契約
 

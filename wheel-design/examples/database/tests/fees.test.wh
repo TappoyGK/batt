@@ -1,0 +1,17 @@
+on bank
+use fees
+
+test "口座に登録されていない振込元" (a: ledger.Accounts, j: ledger.Journal;)
+    !{fresh ledger.Account, tx(a!debit, a!credit, j!recordWithFee)}
+{
+    let p: ledger.Account ≔ fresh ledger.Account
+    let q: ledger.Account ≔ fresh ledger.Account
+    let t: ledger.Request ≔ ledger.Request {
+        ticket ≔ ledger.Receipt(42)
+        source ≔ p
+        target ≔ q
+        amount ≔ ledger.Yen(3)
+    }
+    let reply: ledger.Reply ≔ tx { fees.transfer!(a, j; t) }
+    assert reply = ledger.Err(ledger.Closed)
+}

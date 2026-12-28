@@ -167,6 +167,7 @@ trace result = [ f!(x, y; xs[i]) | i ∈ indices(xs) ]
 
 | 記法 | 読み方 |
 | --- | --- |
+| [末尾式](05-control.md) | 評価した枝の最後の式を結果とする。末尾が呼び出しや `tx { … }` なら値の有無と終了の仕方も渡す |
 | `ret e`、`fail e` | 同じ戻り型の値を渡す。前者は正常終了、後者は異常終了 |
 | `ret none`、`fail none` | どちらも値を渡さない。終了の仕方は上と同じ |
 | `f() fail { Err(e) ↦ Declined(e) }` | `f()` の `fail Err(e)` を呼び出し側の `fail Declined(e)` に詰め替える。正常終了には適用しない |

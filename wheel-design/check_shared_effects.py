@@ -14,7 +14,7 @@ from check_transactions import (
 KINDS, OPS = effect_declarations(LEDGER, "ledger")
 
 
-def read_charge(ledger):
+def read_charge(ledger, *, fee=1):
     text = operation(ledger, "Journal!recordWithFee")
     signature, _, contract = text.partition(" pre ")
     # 通常の関数と同じ位置対応で、操作に追加したエフェクト引数を解決する。
@@ -23,8 +23,11 @@ def read_charge(ledger):
     check_limit({resolve("a!debit")}, decl.allowed)
     assert contract.startswith("t.source ∈ dom(before.a.balance) pre t.source ∉ before.a.closed ")
     assert "post failed ⇔ result ≠ Ok" in contract
-    assert "post before.a.balance[t.source] = 0 ⇒ result = Err(Insufficient)" in contract
-    assert "post before.a.balance[t.source] ≥ 1 ⇒ (result = Ok ∨ result = Err(Unavailable))" in contract
+    # 他の口座を保存する保証は、総額を調べるときだけ必要になる。
+    short = "= 0" if fee == 1 else f"< {fee}"
+    if (f"post before.a.balance[t.source] {short} ⇒ result = Err(Insufficient)" not in contract or
+            f"post before.a.balance[t.source] ≥ {fee} ⇒ (result = Ok ∨ result = Err(Unavailable))" not in contract):
+        raise Rejected("inconsistent fee threshold")
     return decl
 
 
@@ -86,7 +89,8 @@ def declarations():
     changed = changed.replace("balance[t.source] = 0", "balance[t.source] < 2")
     changed = changed.replace("balance[t.source] ≥ 1", "balance[t.source] ≥ 2")
     reject("unbalanced: 0n-1", check_total, changed, header, body)
-    check_total(changed, header.replace(" + 1 =", " + 2 ="), body)
+    assert read_charge(changed, fee=2) == charge
+    check_success(changed, header.replace(" + 1", " + 2"), body)
     reject("unknown source account", check_total, LEDGER, header, body.replace("t.source", "t.target"))
     # 保証を弱めても操作の許可は残る。これだけでは総和を証明できない。
     weak = LEDGER.replace("after.a = before.a with { balance[t.source] ≔ before.a.balance[t.source] − 1 }",
