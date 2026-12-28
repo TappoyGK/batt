@@ -74,48 +74,50 @@ typedef struct Wheel_fs_Fs Wheel_fs_Fs;
 typedef struct { bool failed, defined; Wheel_fs_ReadResult value; } Wheel_fs_ReadResult_Exit;
 
 Wheel_fs_ReadResult_Exit Wheel_fs_Fs_readFile(
-    Wheel_Output *out, Wheel_fs_Fs *self, Wheel_fs_Path v0);
+    Wheel_Arena *arena, Wheel_fs_Fs *self, Wheel_fs_Path v0);
 Wheel_fs_WriteResult_Exit Wheel_fs_Fs_writeFile(
-    Wheel_Output *out, Wheel_fs_Fs *self, Wheel_fs_Path v0, Wheel_Text v1);
+    Wheel_Arena *arena, Wheel_fs_Fs *self, Wheel_fs_Path v0, Wheel_Text v1);
 
 // viewer.platform.h から抜粋
 Wheel_fs_ReadResult_Exit Wheel_viewer_Entry_openFile(
-    Wheel_Output *out, Wheel_fs_Fs *e0, Wheel_fs_Path v0);
+    Wheel_Arena *arena, Wheel_fs_Fs *e0, Wheel_fs_Path v0);
 ```
 
 プラットフォームが次の順で呼ぶ。[viewer.c](viewer.c) は終了コードの決定と本文の出力までを含む。
 
 ```c
 Wheel_fs_Fs *disk = Disk_create(argv[1]);
-Wheel_Output *out = Wheel_open();
+Wheel_Arena *arena = Wheel_Arena_create();
 Wheel_fs_Path path = {Wheel_fs_Path_Case_File,
     .as_File = {strlen(argv[2]), (const unsigned char *)argv[2]}};
-Wheel_fs_ReadResult_Exit result = Wheel_viewer_Entry_openFile(out, disk, path);
+Wheel_fs_ReadResult_Exit result = Wheel_viewer_Entry_openFile(arena, disk, path);
 Disk_destroy(disk);
 
 // result の出口を調べ、値を使い終える。ここで disk は既に存在しない。
-Wheel_drop(out);
+Wheel_Arena_destroy(arena);
 ```
 
 入口の呼び出しの中で実行される、二つのファイルから生成した関数を示す。
 
 ```c
-Wheel_fs_ReadResult_Exit Wheel_viewer_Entry_openFile(Wheel_Output *out, Wheel_fs_Fs *e0, Wheel_fs_Path v0) {
-    return Wheel_source_Fn_load(out, e0, v0);
+Wheel_fs_ReadResult_Exit Wheel_viewer_Entry_openFile(Wheel_Arena *arena, Wheel_fs_Fs *e0, Wheel_fs_Path v0) {
+    return Wheel_source_Fn_load(arena, e0, v0);
 }
 
-Wheel_fs_ReadResult_Exit Wheel_source_Fn_load(Wheel_Output *out, Wheel_fs_Fs *e0, Wheel_fs_Path v0) {
-    return Wheel_fs_Fs_readFile(out, e0, v0);
+Wheel_fs_ReadResult_Exit Wheel_source_Fn_load(Wheel_Arena *arena, Wheel_fs_Fs *e0, Wheel_fs_Path v0) {
+    return Wheel_fs_Fs_readFile(arena, e0, v0);
 }
 ```
 
-呼び先の [disk.c](disk.c) は `self` が持つディレクトリを使ってファイルを開く。`Wheel_allocate(out, n, 1)` が返した場所に直接読み、UTF-8 を検査して `Data` を返す。空ファイルなら長さ 0 の `Data` を返す。書き込みの操作はこの経路に現れない。
+呼び先の [disk.c](disk.c) は `self` が持つディレクトリを使ってファイルを開く。`Wheel_Arena_alloc(arena, n, 1)` が返した場所に直接読み、UTF-8 を検査して `Data` を返す。空ファイルなら長さ 0 の `Data` を返す。書き込みの操作はこの経路に現れない。
 
-この例の提供者は指定したディレクトリ直下の通常ファイルを想定する。ディレクトリの隔離や書き込みの原子性は保証しない。`ReadError` を返すまでに出力用に確保した領域も `Wheel_drop` まで残る。プラットフォームは正しい UTF-8 の名前を渡す。
+この例の提供者は指定したディレクトリ直下の通常ファイルを想定する。ディレクトリの隔離や書き込みの原子性は保証しない。`ReadError` を返すまでに出力用に確保した領域も `Wheel_Arena_destroy` まで残る。プラットフォームは正しい UTF-8 の名前を渡す。
 
 ## C との受け渡し規則
 
-操作には結果領域、受け手、追加の実体引数、値引数を順に渡す。入口と通常の関数には暗黙の受け手がない。実体と値の各列は宣言順とする。名前の `_` は [wheel/design/spec/04-names.md の処理系生成識別子](../../spec/04-names.md#処理系生成識別子)の区切りに使う。公開する C の名前は仮引数名に依存しない。
+`Wheel_Arena` は、同じ時点でまとめて解放するメモリを管理する。プラットフォームは `Wheel_Arena_create()` で一つ作り、入口の第 1 引数 `arena` に渡す。ファイルの本文を読む提供者は `Wheel_Arena_alloc(arena, n, 1)` で n バイトを確保する。入口の戻り値 `result` はその本文を参照する。プラットフォームが `Wheel_Arena_destroy(arena)` を呼ぶと本文も解放される。
+
+操作にはアリーナ、受け手、追加の実体引数、値引数を順に渡す。入口と通常の関数には暗黙の受け手がない。実体と値の各列は宣言順とする。名前の `_` は [wheel/design/spec/04-names.md の処理系生成識別子](../../spec/04-names.md#処理系生成識別子)の区切りに使う。公開する C の名前は仮引数名に依存しない。
 
 | 対象 | 表現と責任 |
 | --- | --- |
@@ -151,9 +153,9 @@ fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!readFile}
 ### いつまで保持できるか
 
 1. 値引数は呼び出しが戻るまで読み取り専用で借りる。提供者が後から参照するなら自分の管理下に複製する。ファイルを開くために一時的に作る終端付き文字列などは提供者自身が解放する。
-2. 返す値の可変長部分は、渡された `out` から確保する。引数をそのまま返す操作でも、引数の寿命が結果より短い場合に備えて複製する。スタック、一時領域、実体の内部を指す結果を返さない。提供者は戻った後に結果を書き換えず、`out` 自体も保持・破棄しない。失敗で渡す値も同じである。
-3. 入口の `out` はプラットフォームが所有する。結果は次の呼び出しや実体の破棄を越えて使える。最後の利用が終わったら所有者が `Wheel_drop` で一括して解放する。実体と結果に破棄の順序制約はない。領域を共有した結果はまとめて失効する。
-4. 内部の操作にどの領域を渡すかは処理系が選ぶ。上の例では結果をそのまま入口から返すので、同じ `out` を渡せる。例えば読み取った本文の長さだけを返すなら、本文を参照する最後の計算が済み次第、一時領域を破棄できる。部分列やエラーメッセージが生き残る場合は、その参照も数える。判断できない場合は入口の領域に残せばよい。この場合、一回の長い入口の中では不要になった結果が蓄積する。
+2. 返す値の可変長部分は、渡された `arena` から確保する。引数をそのまま返す操作でも、引数の寿命が結果より短い場合に備えて複製する。スタック、一時領域、実体の内部を指す結果を返さない。提供者は戻った後に結果を書き換えず、`arena` 自体も保持・破棄しない。失敗で渡す値も同じである。
+3. 入口の `arena` はプラットフォームが所有する。結果は次の呼び出しや実体の破棄を越えて使える。最後の利用が終わったら所有者が `Wheel_Arena_destroy` で一括して解放する。実体と結果に破棄の順序制約はない。領域を共有した結果はまとめて失効する。
+4. 内部の操作にどの領域を渡すかは処理系が選ぶ。上の例では結果をそのまま入口から返すので、同じ `arena` を渡せる。例えば読み取った本文の長さだけを返すなら、本文を参照する最後の計算が済み次第、一時領域を破棄できる。部分列やエラーメッセージが生き残る場合は、その参照も数える。判断できない場合は入口の領域に残せばよい。この場合、一回の長い入口の中では不要になった結果が蓄積する。
 
 [試作ランタイム](wheel.c) は確保したブロックを領域ごとに記録する。長さが C の表現範囲を超える場合や確保に失敗した場合は打ち切る。操作の `fail` や `none` を捏造しない。短命な領域の自動選択、並行呼び出しの安全性、任意の処理のメモリ上限は今回確認していない。
 

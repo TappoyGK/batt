@@ -10,35 +10,35 @@ typedef struct Block {
     unsigned char data[];
 } Block;
 
-struct Wheel_Output { Block *first; };
+struct Wheel_Arena { Block *first; };
 
-Wheel_Output *Wheel_open(void) {
-    Wheel_Output *out = calloc(1, sizeof *out);
-    if (!out) abort();
-    return out;
+Wheel_Arena *Wheel_Arena_create(void) {
+    Wheel_Arena *arena = calloc(1, sizeof *arena);
+    if (!arena) abort();
+    return arena;
 }
 
-void *Wheel_allocate(Wheel_Output *out, size_t count, size_t size) {
+void *Wheel_Arena_alloc(Wheel_Arena *arena, size_t count, size_t size) {
     if (!count || !size) return NULL;
     if (count > (SIZE_MAX - sizeof(Block)) / size) abort();
     Block *block = malloc(sizeof *block + count * size);
     if (!block) abort();
-    block->next = out->first;
-    out->first = block;
+    block->next = arena->first;
+    arena->first = block;
     return block->data;
 }
 
-Wheel_Text Wheel_copyText(Wheel_Output *out, Wheel_Text text) {
-    unsigned char *data = Wheel_allocate(out, text.bytes, 1);
+Wheel_Text Wheel_Arena_copyText(Wheel_Arena *arena, Wheel_Text text) {
+    unsigned char *data = Wheel_Arena_alloc(arena, text.bytes, 1);
     if (text.bytes) memcpy(data, text.data, text.bytes);
     return (Wheel_Text){text.bytes, data};
 }
 
-void Wheel_drop(Wheel_Output *out) {
-    while (out->first) {
-        Block *block = out->first;
-        out->first = block->next;
+void Wheel_Arena_destroy(Wheel_Arena *arena) {
+    while (arena->first) {
+        Block *block = arena->first;
+        arena->first = block->next;
         free(block);
     }
-    free(out);
+    free(arena);
 }
