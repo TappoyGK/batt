@@ -28,6 +28,8 @@ type Kind ≔
     | Operator(Text)
     | Belongs(Text, names.Term)           // ∈ か ∉ と、右の型
     | Returns                             // f(x)↓
+    | Bears                               // fresh T。ty は個体の種類
+    | IsNew                               // created(x)
     | TupleOf | SequenceOf | SetOf
     | MapOf                               // キーと値が交互に並ぶ
     | OrElse

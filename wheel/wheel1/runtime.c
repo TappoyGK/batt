@@ -34,7 +34,12 @@ typedef struct { bool failed, defined; wh_char value; } wh_exit_char;
 
 // An individual of a kind declared with 'entity'. The number only tells them apart.
 typedef struct { int64_t id; } wh_entity;
+
+// Numbers go up, so an individual is born after a point in time if its number is higher than the last one then.
+// All threads take their numbers from here.
+[[maybe_unused]] static _Atomic int64_t wh_last_born = 0;
 typedef struct { bool failed, defined; wh_entity value; } wh_exit_entity;
+[[maybe_unused]] static wh_entity wh_bear(void) { return (wh_entity){ ++wh_last_born }; }
 
 // Room for the items of a sequence. Sequences that start with the same items share it: the
 // one that uses all that is in use can grow in place, unseen by the others.
@@ -365,6 +370,7 @@ static inline uint64_t wh_mix(uint64_t h, uint64_t x) {
     wh_int n;
     if (!wh_token(s, "#") || !wh_parse_int(s, &n) || wh_is_big(n)) return false;
     *out = (wh_entity){ n.small };
+    if (n.small > wh_last_born) wh_last_born = n.small;
     return true;
 }
 

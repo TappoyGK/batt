@@ -8,6 +8,7 @@ use pairing
 use parser
 use scope
 use shape
+use solve
 use source
 use spelling
 use tree
@@ -22,9 +23,16 @@ record Got {
     formula: facts.Formula
 }
 
-// 呼び出しか本体の出口。値があるかは defined が決める。
+// 個体の生まれた時期。facts.BornIn と同じ番号。
+record Period {
+    id: ℕ
+    since: ℕ
+}
+
+// 呼び出しか本体の出口。値があるかは defined が決める。period は、終わった呼び出しの時期。
 record Exit {
     id: ℕ
+    period: Period
     has: ℕ
     fails: ℕ
     given: Got
@@ -36,7 +44,7 @@ record Contract {
     clauses: Seq[typing.Clause]
 }
 
-// 調べている関数。own は呼び出しがこの関数を選んだときの宣言、inputs は仮引数の値。
+// 調べている関数。own は呼び出しがこの関数を選んだときの宣言、inputs は仮引数の値。since は、始まる前からある値の番号の限り。
 record Routine {
     about: pairing.Declared
     own: names.Place
@@ -45,6 +53,7 @@ record Routine {
     returns: names.Term
     optional: Bool
     args: Seq[names.Term]
+    since: ℕ
 }
 
 // Proving は証明の中。呼び出しは停止して値を渡すと示せるものだけを使う。中身は、展開している関数。
@@ -389,7 +398,7 @@ fn isBare(c: Context, t: names.Term): Bool
 fn moduleOf(t: names.Term): Text
     failed ⇔ false
 {
-    match t {
+    match shape.headOf(t) {
         names.Named(_, module, _) ↦ module
         _ ↦ ""
     }
@@ -398,7 +407,7 @@ fn moduleOf(t: names.Term): Text
 fn nameOf(t: names.Term): Text
     failed ⇔ false
 {
-    match t {
+    match shape.headOf(t) {
         names.Named(_, _, name) ↦ name
         _ ↦ ""
     }
@@ -528,6 +537,10 @@ fn membership(c: Context, x: Got, t: names.Term, p: Path): Step
         decided(yes, q)
     else if isMap(t) then mapMembership(c, x, shape.partsOf(t), isNode(t, "→"), p)
     else if isNode(t, "tuple") then tupleMembership(c, x, shape.partsOf(t), 0, facts.Always(true), p)
+    else if 0 ∈ indices(shape.argumentsOf(t)) then
+        let fields: Seq[Text] ≔ fieldNames(definitions(c), t, 0, [])
+        if 0 ∈ indices(fields) then fieldsMembership(c, x, t, fields, 0, facts.Always(true), p)
+        else casesMembership(c, x, t, 0, p)
     else unsupported(c, "a condition of this type", c.routine.about.at.at)
 }
 
@@ -609,9 +622,11 @@ fn eval(c: Context, x: typed.Expr, p: Path): Step
         typed.LocalValue(i) ↦ if i ∈ indices(c.locals) then One(c.locals[i], p) else unsupported(c, "this name", x.at)
         typed.ResultValue ↦ if 0 ∈ indices(c.ended) then One(c.ended[0].given, p) else unsupported(c, "result", x.at)
         typed.Performs(_, _) ↦ wrong(c, names.Effects, "!", x.at)
+        typed.Bears ↦ wrong(c, names.Effects, "fresh", x.at)
+        typed.IsNew ↦ newness(c, x, p)
         typed.CallOf(target) ↦
             if isStatic(c) then callIn(c, x, target, p)
-            else if c.plain then unsupported(c, "a call in a condition of a contract or a type", x.at)
+            else if c.plain then calledPlainly(c, x, target, p)
             else
                 let Called(y, q) ≔ call(c, x, target, p)?
                 if ¬y.never then unsupported(c, "a call in an expression, of a function not declared with failed ⇔ false", x.at)
@@ -622,7 +637,7 @@ fn eval(c: Context, x: typed.Expr, p: Path): Step
                 let One(y, q) ≔ eval(c, part(x, 0), p)?
                 One(if name = "dom" then domainOf(y, q) else indicesOf(y, q), collected(y, name, q))
         typed.Construct(module, ty, name) ↦
-            let Many(xs, q) ≔ received(c, x.parts, payload(c, module, ty, name), "argument", 0, p, [])?
+            let Many(xs, q) ≔ received(c, x.parts, payload(c, x.ty, module, ty, name), "argument", 0, p, [])?
             made(q, facts.build(q.known, facts.CaseOf(module, ty, name), valuesOf(xs, 0, [])), x.ty, code.CaseValue(x.ty, name, codesOf(xs, 0, [])))
         typed.RecordOf(written) ↦ recordOf(c, x, written, p)
         typed.FieldOf(name) ↦
@@ -687,6 +702,114 @@ fn eval(c: Context, x: typed.Expr, p: Path): Step
     }
 }
 
+// 個体の生成
+
+fn bear(x: typed.Expr, p: Path): Step
+    failed ⇔ false
+{
+    let q: Path ≔ numbered(p)
+    let v: facts.Valued ≔ facts.build(q.known, facts.Gathered(q.known.count), [])
+    let known: facts.Facts ≔ bornIn(v.facts, v.value, Period { id ≔ q.numbers, since ≔ v.value })
+    One(plainGot(x.ty, v.value, code.Variable(q.numbers)), does(knowing(q, known), code.Bear(code.Slot { id ≔ q.numbers, ty ≔ x.ty })))
+}
+
+// 時期 0 の条件も同時に分かる。
+fn bornIn(f: facts.Facts, v: ℕ, x: Period): facts.Facts
+    failed ⇔ false
+{
+    let a: facts.Valued ≔ facts.build(f, facts.BornIn(x.id, x.since), [v])
+    let b: facts.Valued ≔ facts.build(a.facts, facts.BornIn(0, 0), [v])
+    facts.assume(b.facts, facts.both(facts.Is(a.value, true), facts.Is(b.value, true)))
+}
+
+// 呼び出し先が生んだ個体は、この関数も生んだことになる。
+fn newness(c: Context, x: typed.Expr, p: Path): Step
+    failed ⇔ false
+{
+    let One(y, q) ≔ eval(c, part(x, 0), p)?
+    if 0 ∉ indices(c.ended) then unsupported(c, "created", x.at)
+    else
+        let t: Period ≔ c.ended[0].period
+        let k: facts.Constant ≔ facts.born(q.known, y.value, t.id, t.since)
+        if k ≠ facts.Unknown then condition(q, facts.Always(k = facts.Truth(true)), code.IsNew(y.term))
+        else
+            let a: facts.Valued ≔ facts.build(q.known, facts.BornIn(t.id, if t.id = 0 then 0 else t.since), [y.value])
+            let b: facts.Valued ≔ facts.build(a.facts, facts.BornIn(0, 0), [y.value])
+            condition(knowing(q, b.facts), if t.id = 0 then facts.Is(a.value, true) else facts.both(facts.Is(a.value, true), facts.Is(b.value, true)),
+                code.IsNew(y.term))
+}
+
+// 契約の中の呼び出し
+
+// 必ず停止し、正常に値を渡すと分かる呼び出しだけを使う。
+fn calledPlainly(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
+    failed ⇔ false
+{
+    if 0 ∉ indices(c.ended) then unsupported(c, "a call in a condition of a type", x.at)
+    else if isEnding(c, target, []) then valueCalled(c, x, target, p)
+    else match callIn(inMode(c, Proving([])), x, target, p) {
+        One(_, q) ↦ valueCalled(c, x, target, withWanted(quiet(p, q), p.wanted))
+        Wrong(problem) ↦ if problem.reason = names.Unsupported then unsupported(c, "a call in a contract that is not known to end", x.at) else Wrong(problem)
+        _ ↦ unsupported(c, "a call in a contract that is not known to end", x.at)
+    }
+}
+
+fn valueCalled(c: Context, x: typed.Expr, target: names.Place, p: Path): Step
+    failed ⇔ false
+{
+    let Called(y, q) ≔ call(c, x, target, p)?
+    if y.optional ∨ ¬y.never then unsupported(c, "a call in a contract, of a function not declared with failed ⇔ false", x.at)
+    else take(c, y, q)
+}
+
+// 同じモジュールの本体をたどって、自分に戻る呼び出しがないこと。要素ごとの計算は必ず終わる。
+fn isEnding(c: Context, target: names.Place, open: Seq[names.Place]): Bool
+    failed ⇔ false
+{
+    let k: ℕ ≔ implementationOf(c.whole, target, 0)
+    if k ∉ indices(c.whole.routines) then false
+    else
+        let r: typing.Routine ≔ c.whole.routines[k]
+        r.about.module = c.routine.about.module ∧ ¬isOpenIn(open, r.about.at, 0) ∧ areEnding(c, r.body, 0, open ++ [r.about.at])
+}
+
+fn areEnding(c: Context, xs: Seq[typed.Expr], i: ℕ, open: Seq[names.Place]): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then true
+    else if ¬isEndingHere(c, xs[i].kind, open) then false
+    else if areEnding(c, xs[i].parts, 0, open) then areEnding(c, xs, i + 1, open)
+    else false
+}
+
+fn isEndingHere(c: Context, x: typed.Kind, open: Seq[names.Place]): Bool
+    failed ⇔ false
+{
+    match x {
+        typed.CallOf(target) ↦ isEnding(c, target, open)
+        typed.Performs(_, _) ↦ false
+        _ ↦ true
+    }
+}
+
+fn hasCall(xs: Seq[typed.Expr], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if isCalling(xs[i].kind) then true
+    else if hasCall(xs[i].parts, 0) then true
+    else hasCall(xs, i + 1)
+}
+
+fn isCalling(x: typed.Kind): Bool
+    failed ⇔ false
+{
+    match x {
+        typed.CallOf(_) ↦ true
+        _ ↦ false
+    }
+}
+
 fn count(xs: Seq[typed.Expr], i: ℕ): ℕ
     failed ⇔ false
 {
@@ -739,16 +862,20 @@ fn received(c: Context, xs: Seq[typed.Expr], types: Seq[names.Term], kind: Text,
         received(c, xs, types, kind, i + 1, r, out ++ [x])
 }
 
-fn payload(c: Context, module: Text, ty: Text, name: Text): Seq[names.Term]
+// whole は型引数を付けた型
+fn payload(c: Context, whole: names.Term, module: Text, ty: Text, name: Text): Seq[names.Term]
     failed ⇔ false
 {
-    if let x: names.Term ≔ shape.definitionOf(definitions(c), module, ty, name, scope.CaseOf, 0) then shape.partsOf(x) else []
+    if let x: names.Term ≔ shape.definitionOf(definitions(c), module, ty, name, scope.CaseOf, 0) then
+        shape.partsOf(solve.instantiate(x, shape.argumentsOf(whole)))
+    else []
 }
 
 fn fieldType(c: Context, ty: names.Term, name: Text): names.Term
     failed ⇔ false
 {
-    if let x: names.Term ≔ shape.definitionOf(definitions(c), moduleOf(ty), nameOf(ty), name, scope.Stored, 0) then x
+    if let x: names.Term ≔ shape.definitionOf(definitions(c), moduleOf(ty), nameOf(ty), name, scope.Stored, 0) then
+        solve.instantiate(x, shape.argumentsOf(ty))
     else names.Word("")
 }
 
@@ -821,7 +948,20 @@ fn field(c: Context, ty: names.Term, y: Got, name: Text, p: Path): Step
         let v: facts.Valued ≔ fieldValue(c, y, name, p)
         let Typed(s, q) ≔ settle(c, t, [], [y], knowing(p, v.facts))?
         let Next(r) ≔ learn(c, v.value, s, q)?
-        One(plainGot(ty, v.value, code.FieldAt(y.ty, y.term, name)), r)
+        let k: facts.Class ≔ facts.classOf(r.known, y.value)
+        let Next(u) ≔ learnField(c, v.value, name, k.types, 0, r)?
+        One(plainGot(ty, v.value, code.FieldAt(y.ty, y.term, name)), u)
+}
+
+// 値の型の形からは消えている、型引数の条件
+fn learnField(c: Context, v: ℕ, name: Text, types: Seq[names.Term], i: ℕ, p: Path): Step
+    failed ⇔ false
+{
+    if i ∉ indices(types) then Next(p)
+    else if 0 ∉ indices(shape.argumentsOf(types[i])) ∨ depends(fieldType(c, types[i], name)) then learnField(c, v, name, types, i + 1, p)
+    else
+        let Next(q) ≔ learn(c, v, fieldType(c, types[i], name), p)?
+        learnField(c, v, name, types, i + 1, q)
 }
 
 fn derivedAt(all: Seq[typing.Derived], ty: names.Term, name: Text, i: ℕ): ℕ
@@ -837,7 +977,7 @@ fn computedField(c: Context, ty: names.Term, y: Got, name: Text, p: Path): Step
     failed ⇔ false
 {
     let i: ℕ ≔ derivedAt(c.whole.derived, y.ty, name, 0)
-    if i ∉ indices(c.whole.derived) then unsupported(c, "this field", c.routine.about.at.at)
+    if i ∉ indices(c.whole.derived) ∨ 0 ∈ indices(shape.argumentsOf(y.ty)) then unsupported(c, "this field", c.routine.about.at.at)
     else
         let d: typing.Derived ≔ c.whole.derived[i]
         let One(z, q) ≔ eval(inside(c, d.at.file, [y], []), d.value, marked(p, false, p.asked, p.unclear))?
@@ -1060,6 +1200,7 @@ fn reached(c: Context, x: typed.Expr, reach: Reach, p: Path): Step
     else match x.kind {
         typed.CallOf(target) ↦ reachedCall(c, x, target, reach, p)
         typed.Performs(target, _) ↦ reachedCall(c, x, target, reach, p)
+        typed.Bears ↦ bear(x, p)
         typed.Choose ↦ pick(c, x, reach, p)
         typed.MatchOf(patterns) ↦
             let One(y, q) ≔ reached(c, part(x, 0), Receiving, p)?
@@ -1372,7 +1513,7 @@ fn memberValue(c: Context, y: Got, name: Text, p: Path): Step
     failed ⇔ false
 {
     match shape.ofField(definitions(c), moduleOf(y.ty), nameOf(y.ty), name) {
-        shape.One(ty) ↦ field(c, ty, y, name, p)
+        shape.One(ty) ↦ field(c, solve.instantiate(ty, shape.argumentsOf(y.ty)), y, name, p)
         _ ↦ unsupported(c, "this type", c.routine.about.at.at)
     }
 }
@@ -1822,6 +1963,40 @@ fn allListed(c: Context, xs: Seq[ℕ], i: ℕ, step: ℕ, t: names.Term, p: Path
         if yes then allListed(c, xs, i + step, step, t, q) else Proven(false, q)
 }
 
+// 型引数を付けた型では、どの項目も、型引数を入れた型に属する。
+fn fieldsMembership(c: Context, x: Got, t: names.Term, fields: Seq[Text], i: ℕ, out: facts.Formula, p: Path): Step
+    failed ⇔ false
+{
+    if i ∉ indices(fields) then Holds(out, p)
+    else if depends(fieldType(c, t, fields[i])) then unsupported(c, "a condition of this type", c.routine.about.at.at)
+    else
+        let part: names.Term ≔ fieldType(c, t, fields[i])
+        let v: facts.Valued ≔ fieldValue(c, x, fields[i], p)
+        let Holds(y, q) ≔ membership(c, plainGot(shapeOf(c, part), v.value, code.Variable(0)), part, knowing(p, v.facts))?
+        fieldsMembership(c, x, t, fields, i + 1, facts.both(out, y), q)
+}
+
+// どのケースか分かっている値の中身。分からなければ決められない。
+fn casesMembership(c: Context, x: Got, t: names.Term, i: ℕ, p: Path): Step
+    failed ⇔ false
+{
+    let all: Seq[scope.Definition] ≔ definitions(c)
+    if i ∉ indices(all) then decided(false, p)
+    else if all[i].meaning ≠ scope.CaseOf ∨ all[i].name ≠ nameOf(t) ∨ all[i].module ≠ moduleOf(t) then casesMembership(c, x, t, i + 1, p)
+    else if let xs: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, facts.CaseOf(moduleOf(t), nameOf(t), all[i].field)) then
+        partsMembership(c, xs, payload(c, t, moduleOf(t), nameOf(t), all[i].field), 0, facts.Always(true), p)
+    else casesMembership(c, x, t, i + 1, p)
+}
+
+fn partsMembership(c: Context, xs: Seq[ℕ], types: Seq[names.Term], i: ℕ, out: facts.Formula, p: Path): Step
+    failed ⇔ false
+{
+    if i ∉ indices(xs) ∨ i ∉ indices(types) then Holds(out, p)
+    else
+        let Holds(y, q) ≔ membership(c, plainGot(shapeOf(c, types[i]), xs[i], code.Variable(0)), types[i], p)?
+        partsMembership(c, xs, types, i + 1, facts.both(out, y), q)
+}
+
 fn tupleMembership(c: Context, x: Got, types: Seq[names.Term], i: ℕ, out: facts.Formula, p: Path): Step
     failed ⇔ false
 {
@@ -1875,11 +2050,18 @@ fn testOf(c: Context, x: Got, t: names.Term, within: Seq[names.Term], p: Path): 
     else if isNode(t, "tuple") then testTuple(c, x, shape.partsOf(t), 0, within, code.Truth(true), p)
     else match t {
         names.Grid(_, _, _) ↦ unsupported(c, "a check of this type", c.routine.about.at.at)
-        names.Named(_, _, _) ↦
-            if isAmong(within, t, 0) then unsupported(c, "a check of a type that contains itself", c.routine.about.at.at)
-            else testFields(c, x, fieldNames(definitions(c), t, 0, []), 0, within ++ [t], code.Truth(true), p)
-        _ ↦ One(truthOf(code.Truth(true)), p)
+        names.Named(_, _, _) ↦ testRecord(c, x, t, within, p)
+        _ ↦ if 0 ∈ indices(shape.argumentsOf(t)) then testRecord(c, x, t, within, p) else One(truthOf(code.Truth(true)), p)
     }
+}
+
+fn testRecord(c: Context, x: Got, t: names.Term, within: Seq[names.Term], p: Path): Step
+    failed ⇔ false
+{
+    let fields: Seq[Text] ≔ fieldNames(definitions(c), t, 0, [])
+    if isAmong(within, t, 0) then unsupported(c, "a check of a type that contains itself", c.routine.about.at.at)
+    else if 0 ∉ indices(fields) ∧ ¬isBare(c, t) then unsupported(c, "a check of this type", c.routine.about.at.at)
+    else testFields(c, x, t, fields, 0, within ++ [t], code.Truth(true), p)
 }
 
 // 列か集合の全要素
@@ -1946,17 +2128,17 @@ fn isAmong(types: Seq[names.Term], t: names.Term, i: ℕ): Bool
     else isAmong(types, t, i + 1)
 }
 
-fn testFields(c: Context, x: Got, fields: Seq[Text], i: ℕ, within: Seq[names.Term], out: code.Value, p: Path): Step
+fn testFields(c: Context, x: Got, whole: names.Term, fields: Seq[Text], i: ℕ, within: Seq[names.Term], out: code.Value, p: Path): Step
     failed ⇔ false
 {
     if i ∉ indices(fields) then One(truthOf(out), p)
     else
-        let t: names.Term ≔ fieldType(c, x.ty, fields[i])
+        let t: names.Term ≔ fieldType(c, whole, fields[i])
         let Typed(s, q) ≔ settle(c, t, [], [x], p)?
         let v: facts.Valued ≔ fieldValue(c, x, fields[i], q)
         let y: Got ≔ plainGot(shapeOf(c, s), v.value, code.FieldAt(x.ty, x.term, fields[i]))
         let One(z, r) ≔ testOf(c, y, s, within, knowing(q, v.facts))?
-        testFields(c, x, fields, i + 1, within, bothOf(out, z.term), r)
+        testFields(c, x, whole, fields, i + 1, within, bothOf(out, z.term), r)
 }
 
 // 要素ごとの計算
@@ -2363,16 +2545,17 @@ fn returned(f: facts.Facts, how: facts.How, args: Seq[ℕ]): facts.Valued
 fn callWith(c: Context, x: typed.Expr, d: pairing.Declared, contract: Contract, types: Seq[names.Term], xs: Seq[Got], p: Path): Step
     failed ⇔ false
 {
-    let q: Path ≔ wanting(numbered(marked(p, false, true, p.unclear ∨ anyComputed(p.known, xs, 0))), d.at, types)
+    let Next(ready) ≔ keepPremises(c, contract, xs, x.at, 0, p)?
+    let q: Path ≔ wanting(numbered(marked(ready, false, true, p.unclear ∨ anyComputed(p.known, xs, 0))), d.at, types)
     let args: Seq[ℕ] ≔ valuesOf(xs, 0, [])
     let how: facts.How ≔ facts.Called(d.at)
     let acts: Bool ≔ isActing(d) ∨ x.kind ≠ typed.CallOf(d.at)
-    let v: facts.Valued ≔ if acts then facts.any(q.known) else returned(q.known, how, args)
+    let has: facts.Valued ≔ facts.any(q.known)
+    let v: facts.Valued ≔ if acts then facts.any(has.facts) else returned(has.facts, how, args)
     let given: Seq[code.Value] ≔ codesOf(afterReceivers(xs, d.signature.effects, 0, []), 0, [])
     let passed: Seq[ℕ] ≔ passedBy(x.kind)
-    let has: facts.Valued ≔ facts.any(v.facts)
-    let fails: facts.Valued ≔ facts.any(has.facts)
-    let e: Exit ≔ Exit { id ≔ q.numbers, has ≔ has.value, fails ≔ fails.value, given ≔ plainGot(x.ty, v.value, code.ExitValue(q.numbers)) }
+    let fails: facts.Valued ≔ facts.any(v.facts)
+    let e: Exit ≔ Exit { id ≔ q.numbers, period ≔ Period { id ≔ q.numbers, since ≔ has.value }, has ≔ has.value, fails ≔ fails.value, given ≔ plainGot(x.ty, v.value, code.ExitValue(q.numbers)) }
     let r: Path ≔ does(knowing(q, fails.facts), code.Call(code.Slot { id ≔ q.numbers, ty ≔ x.ty }, d.at, types, passed, given))
     let Next(absent) ≔ useContract(c, contract, xs, e, false, 0, r)?
     let yes: facts.Valued ≔ facts.constant(absent.known, facts.Truth(true))
@@ -2419,23 +2602,56 @@ fn useContract(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Boo
     if i ∉ indices(contract.clauses) then Next(p)
     else
         let k: typing.Clause ≔ contract.clauses[i]
-        let inner: Context ≔ inside(c, contract.file, xs, [e])
-        if k.kind = "pre" then unsupported(inner, "a call of a function with pre", k.at)
+        let calls: Bool ≔ hasCall([k.condition], 0)
+        let plain: Context ≔ inside(c, contract.file, xs, [e])
+        let inner: Context ≔ if calls then atDepth(inMode(plain, Assuming), c.depth + 1) else plain
+        // pre は、呼び出す前に調べた。呼び出しを含む節から導けないことは、使わないでおく。
+        if k.kind = "pre" ∨ (calls ∧ c.depth ≥ 2) then useContract(c, contract, xs, e, given, i + 1, p)
         else
-            let One(y, evaluated) ≔ eval(inner, k.condition, p)?
-            let q: Path ≔ withSteps(evaluated, p.steps)
-            let r: Path ≔ if given ∧ k.kind ≠ "failed" then assume(q, y.formula)
-                else if ¬given ∧ k.kind ≠ "post" ∧ ¬isComputed(q.known, y.value) then
-                    knowing(q, facts.unite(q.known, if k.kind = "defined" then e.has else e.fails, y.value))
-                else q
-            useContract(c, contract, xs, e, given, i + 1, r)
+            let y0: Step ≔ eval(inner, k.condition, p)
+            if calls ∧ isUnsupported(y0) then useContract(c, contract, xs, e, given, i + 1, p)
+            else useClause(c, contract, xs, e, given, i, k.kind, y0, p)
+}
+
+fn isUnsupported(x: Step): Bool
+    failed ⇔ false
+{
+    match x {
+        Wrong(problem) ↦ problem.reason = names.Unsupported
+        _ ↦ false
+    }
+}
+
+fn useClause(c: Context, contract: Contract, xs: Seq[Got], e: Exit, given: Bool, i: ℕ, kind: Text, clause: Step, p: Path): Step
+    failed ⇔ false
+{
+    let One(y, evaluated) ≔ clause?
+    let q: Path ≔ withWanted(quiet(p, evaluated), p.wanted)
+    let r: Path ≔ if given ∧ kind ≠ "failed" then assume(q, y.formula)
+        else if ¬given ∧ kind ≠ "post" ∧ ¬isComputed(q.known, y.value) then
+            knowing(q, facts.unite(q.known, if kind = "defined" then e.has else e.fails, y.value))
+        else q
+    useContract(c, contract, xs, e, given, i + 1, r)
+}
+
+fn ownPeriod(c: Context): Period
+    failed ⇔ false
+{
+    Period { id ≔ 0, since ≔ c.routine.since }
+}
+
+// 呼び出しの出口を、この関数の出口として見る。
+fn ownExit(c: Context, e: Exit): Exit
+    failed ⇔ false
+{
+    Exit { id ≔ e.id, period ≔ ownPeriod(c), has ≔ e.has, fails ≔ e.fails, given ≔ e.given }
 }
 
 // 出口の番号と、値がないときの組
-fn withoutValue(id: ℕ, has: ℕ, fails: ℕ): Exit
+fn withoutValue(c: Context, id: ℕ, has: ℕ, fails: ℕ): Exit
     failed ⇔ false
 {
-    Exit { id ≔ id, has ≔ has, fails ≔ fails, given ≔ plainGot(names.Word(""), 0, code.ExitValue(id)) }
+    Exit { id ≔ id, period ≔ ownPeriod(c), has ≔ has, fails ≔ fails, given ≔ plainGot(names.Word(""), 0, code.ExitValue(id)) }
 }
 
 // 呼び出しの値を受け取る。なければ、この関数も同じ仕方で終わる。
@@ -2447,7 +2663,7 @@ fn take(c: Context, x: Asked, p: Path): Step
         let q: Path ≔ numbered(resumed(withSteps(x.absent, []), p))
         let no: facts.Valued ≔ facts.constant(q.known, facts.Truth(false))
         let r: Path ≔ does(knowing(q, facts.unite(no.facts, x.exit.has, no.value)), makeExit(c, q.numbers, code.ExitFailed(x.exit.id), []))
-        let Next(s) ≔ keepContract(c, withoutValue(q.numbers, x.exit.has, x.exit.fails), false, 0, r)?
+        let Next(s) ≔ keepContract(c, withoutValue(c, q.numbers, x.exit.has, x.exit.fails), false, 0, r)?
         taking(x, [code.Block { steps ≔ s.steps, end ≔ code.Return(q.numbers) }], resumed(p, s))
 }
 
@@ -2466,6 +2682,46 @@ fn makeExit(c: Context, id: ℕ, fails: code.Value, given: Seq[code.Value]): cod
 }
 
 // 契約
+
+// pre の中で使う、まだない出口
+fn notYet(): Exit
+    failed ⇔ false
+{
+    Exit { id ≔ 0, period ≔ Period { id ≔ 0, since ≔ 0 }, has ≔ 0, fails ≔ 0, given ≔ plainGot(names.Word(""), 0, code.Truth(false)) }
+}
+
+// 呼び出し先の pre を示すか、呼び出す前の検査として残す。
+fn keepPremises(c: Context, contract: Contract, xs: Seq[Got], at: source.Pos, i: ℕ, p: Path): Step
+    failed ⇔ false
+{
+    if i ∉ indices(contract.clauses) then Next(p)
+    else if contract.clauses[i].kind ≠ "pre" then keepPremises(c, contract, xs, at, i + 1, p)
+    else
+        let k: typing.Clause ≔ contract.clauses[i]
+        let One(y, q) ≔ eval(inside(c, contract.file, xs, [notYet()]), k.condition, p)?
+        if shows(q, y.formula) then keepPremises(c, contract, xs, at, i + 1, withSteps(q, p.steps))
+        else if p.reached ∧ facts.proves(q.known, facts.negation(y.formula)) then wrong(c, names.Contract, "pre", at)
+        else if c.plain ∨ ¬q.asked then unsupported(c, "deciding whether a call keeps the pre of the function", at)
+        else
+            let place: names.Place ≔ names.Place { file ≔ contract.file, at ≔ k.at }
+            let r: Path ≔ does(q, code.Keep(0, "pre", y.term, place))
+            let note: Kept ≔ Kept { module ≔ c.routine.about.module, name ≔ c.routine.about.name, kind ≔ "pre", at ≔ place }
+            let Next(s) ≔ follow(c, y.formula, assume(if isNoted(r.kept, note, 0) then r else noted(r, note), y.formula))?
+            keepPremises(c, contract, xs, at, i + 1, s)
+}
+
+// この関数の pre は成り立っている。
+fn assumePremises(c: Context, i: ℕ, p: Path): Step
+    failed ⇔ false
+{
+    let contract: Contract ≔ c.routine.contract
+    if i ∉ indices(contract.clauses) then Next(p)
+    else if contract.clauses[i].kind ≠ "pre" then assumePremises(c, i + 1, p)
+    else
+        let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [notYet()]), contract.clauses[i].condition, p)?
+        let Next(r) ≔ granted(c, y.formula, withSteps(q, p.steps))?
+        assumePremises(c, i + 1, r)
+}
 
 // 関数がこの出口で終わる。given なら post、そうでなければ defined と failed を示すか、検査として残す。
 fn keepContract(c: Context, e: Exit, given: Bool, i: ℕ, p: Path): Step
@@ -2641,7 +2897,7 @@ fn passOn(c: Context, x: Got, name: Text, asked: Seq[Asked], at: source.Pos, p: 
     let s: Path ≔ numbered(r)
     let fails: code.Value ≔ if 0 ∈ indices(asked) then code.ExitFailed(asked[0].exit.id) else code.Truth(false)
     let e: Exit ≔ Exit {
-        id ≔ s.numbers, has ≔ yes.value, fails ≔ if 0 ∈ indices(asked) then asked[0].exit.fails else no.value, given ≔ x
+        id ≔ s.numbers, period ≔ ownPeriod(c), has ≔ yes.value, fails ≔ if 0 ∈ indices(asked) then asked[0].exit.fails else no.value, given ≔ x
     }
     let t: Path ≔ does(s, makeExit(c, s.numbers, fails, [x.term]))
     let Next(u) ≔ keepContract(c, e, false, 0, t)?
@@ -2655,7 +2911,7 @@ fn openCase(c: Context, x: Got, module: Text, ty: Text, name: Text, flags: Seq[B
     failed ⇔ false
 {
     let how: facts.How ≔ facts.CaseOf(module, ty, name)
-    let types: Seq[names.Term] ≔ payload(c, module, ty, name)
+    let types: Seq[names.Term] ≔ payload(c, x.ty, module, ty, name)
     if let known: Seq[ℕ] ≔ facts.partsOf(p.known, x.value, how) then openParts(c, x, name, types, known, flags, 0, p, [])
     else
         let news: Fresh ≔ freshFrom(types, 0, Fresh { values ≔ [], known ≔ p.known })
@@ -2702,7 +2958,7 @@ fn leaving(c: Context, x: typed.Expr, way: tree.Way, p: Path): Step
         let no: facts.Valued ≔ facts.constant(q.known, facts.Truth(false))
         let fails: facts.Valued ≔ facts.constant(no.facts, facts.Truth(way = tree.Fail))
         let r: Path ≔ does(knowing(q, fails.facts), makeExit(c, q.numbers, code.Truth(way = tree.Fail), []))
-        let Next(s) ≔ keepContract(c, withoutValue(q.numbers, no.value, fails.value), false, 0, r)?
+        let Next(s) ≔ keepContract(c, withoutValue(c, q.numbers, no.value, fails.value), false, 0, r)?
         done(s, code.Return(q.numbers))
     else if way = tree.Tail then tail(c, x.parts[0], x.at, p)
     else give(c, x.parts[0], way, x.at, p)
@@ -2746,9 +3002,9 @@ fn give(c: Context, x: typed.Expr, way: tree.Way, at: source.Pos, p: Path): Step
     let yes: facts.Valued ≔ facts.constant(r.known, facts.Truth(true))
     let fails: facts.Valued ≔ facts.constant(yes.facts, facts.Truth(way = tree.Fail))
     let s: Path ≔ numbered(knowing(r, fails.facts))
-    let e: Exit ≔ Exit { id ≔ s.numbers, has ≔ yes.value, fails ≔ fails.value, given ≔ y }
+    let e: Exit ≔ Exit { id ≔ s.numbers, period ≔ ownPeriod(c), has ≔ yes.value, fails ≔ fails.value, given ≔ y }
     let ended: Exit ≔ Exit {
-        id ≔ e.id, has ≔ e.has, fails ≔ e.fails
+        id ≔ e.id, period ≔ e.period, has ≔ e.has, fails ≔ e.fails
         given ≔ Got { ty ≔ y.ty, value ≔ y.value, term ≔ code.ExitValue(e.id), formula ≔ y.formula }
     }
     let Next(t) ≔ keepContract(c, ended, false, 0, does(s, makeExit(c, e.id, code.Truth(way = tree.Fail), [y.term])))?
@@ -2776,8 +3032,8 @@ fn handOn(c: Context, x: typed.Expr, target: names.Place, at: source.Pos, p: Pat
     let Next(r) ≔ receive(c, y.exit.given, c.routine.returns, "tail", at, [y.exit.id], q)?
     // defined と failed の節は、値がない出口でも守る。
     let start: Path ≔ if y.optional then knowing(r, y.absent.known) else r
-    let Next(s) ≔ keepContract(c, y.exit, false, 0, start)?
-    let Next(t) ≔ keepContract(c, y.exit, true, 0, knowing(s, if y.optional then r.known else s.known))?
+    let Next(s) ≔ keepContract(c, ownExit(c, y.exit), false, 0, start)?
+    let Next(t) ≔ keepContract(c, ownExit(c, y.exit), true, 0, knowing(s, if y.optional then r.known else s.known))?
     if y.target = c.routine.own ∧ y.types = c.routine.args ∧ steps(t.steps, 0) = steps(q.steps, 0) then
         done(withSteps(t, dropped(t.steps, 0, [])), code.Again(y.entities, y.args))
     else done(t, code.Return(y.exit.id))
@@ -2901,7 +3157,7 @@ fn nowhere(whole: typing.Program, about: pairing.Declared): Context
         whole ≔ whole, file ≔ about.at.file, plain ≔ false, locals ≔ [], ended ≔ [], depth ≔ 0, mode ≔ Running
         routine ≔ Routine {
             about ≔ about, own ≔ about.at, contract ≔ Contract { file ≔ about.at.file, clauses ≔ [] }, inputs ≔ []
-            returns ≔ returnsOf(about), optional ≔ isOptional(about), args ≔ []
+            returns ≔ returnsOf(about), optional ≔ isOptional(about), args ≔ [], since ≔ 0
         }
     }
 }
@@ -2973,26 +3229,25 @@ fn function(whole: typing.Program, r: typing.Routine, body: typed.Expr, args: Se
     let clauses: Seq[typing.Clause] ≔ if k ∉ indices(whole.routines) then []
         else if 0 ∈ indices(args) then clausesOf(generic.routineWith(whole.routines[k], args)) else whole.routines[k].clauses
     let c: Context ≔ nowhere(whole, r.about)
-    if hasPre(clauses, 0) then unsupported(c, "a function with pre", r.about.at.at)
-    else
-        let effects: Seq[names.Term] ≔ r.about.signature.effects
-        let Opened(inputs, p0) ≔ inputsFrom(c, r.about.signature.values, 0, reserved(begin(), r.about.signature.values, 0), receivers(effects, 0, []))?
-        let Typed(returns, p) ≔ settle(c, c.routine.returns, inputs, [], p0)?
-        let inner: Context ≔ Context {
-            whole ≔ whole, file ≔ c.file, plain ≔ false, locals ≔ inputs, ended ≔ [], depth ≔ 0, mode ≔ Running
-            routine ≔ Routine {
-                about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ clauses }, inputs ≔ inputs
-                returns ≔ returns, optional ≔ c.routine.optional, args ≔ args
-            }
+    let effects: Seq[names.Term] ≔ r.about.signature.effects
+    let Opened(inputs, p0) ≔ inputsFrom(c, r.about.signature.values, 0, reserved(begin(), r.about.signature.values, 0), receivers(effects, 0, []))?
+    let Typed(returns, p) ≔ settle(c, c.routine.returns, inputs, [], p0)?
+    let inner: Context ≔ Context {
+        whole ≔ whole, file ≔ c.file, plain ≔ false, locals ≔ inputs, ended ≔ [], depth ≔ 0, mode ≔ Running
+        routine ≔ Routine {
+            about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ clauses }, inputs ≔ inputs
+            returns ≔ returns, optional ≔ c.routine.optional, args ≔ args, since ≔ p.known.count
         }
-        let Done(b, q) ≔ block(inner, body, p)?
-        Functions([code.Function {
-            module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ public, args ≔ args, entities ≔ effects
-            params ≔ slots(afterReceivers(inputs, effects, 0, []), 0, []), returns ≔ shapeOf(c, returns)
-            // 実体はコマンドの引数から渡せない。
-            accepts ≔ if (0 ∈ indices(public) ∨ isOpenIn(whole.sought, r.about.at, 0)) ∧ 0 ∉ indices(effects) then acceptsOf(acceptsFrom(inner, r.about.signature.values, inputs, 0, code.Truth(true), p)) else []
-            known ≔ if 0 ∈ indices(effects) then [] else claimsOf(claimsFrom(inner, r.about.signature.values, inputs, 0, [], p)), body ≔ b, owned ≔ [], outset ≔ []
-        }], q.checks, q.kept, q.wanted)
+    }
+    let Next(start) ≔ assumePremises(inner, 0, p)?
+    let Done(b, q) ≔ block(inner, body, start)?
+    let types: Seq[names.Term] ≔ r.about.signature.values
+    Functions([code.Function {
+        module ≔ r.about.module, name ≔ r.about.name, at ≔ r.about.at, public ≔ public, args ≔ args, entities ≔ effects
+        params ≔ slots(afterReceivers(inputs, effects, 0, []), 0, []), returns ≔ shapeOf(c, returns)
+        accepts ≔ if (0 ∈ indices(public) ∨ isOpenIn(whole.sought, r.about.at, 0)) then acceptsOf(acceptedAll(inner, 0, acceptsFrom(inner, types, afterReceivers(inputs, effects, 0, []), 0, code.Truth(true), p))) else []
+        known ≔ if 0 ∈ indices(effects) then [] else claimsOf(claimsFrom(inner, types, inputs, 0, [], p)), body ≔ b, owned ≔ [], outset ≔ []
+    }], q.checks, q.kept, q.wanted)
 }
 
 fn clausesOf(r: typing.Routine): Seq[typing.Clause]
@@ -3075,12 +3330,20 @@ fn acceptsFrom(c: Context, types: Seq[names.Term], xs: Seq[Got], i: ℕ, out: co
         acceptsFrom(c, types, xs, i + 1, bothOf(out, y.term), r)
 }
 
-fn hasPre(xs: Seq[typing.Clause], i: ℕ): Bool
+// 型の条件が成り立つときに限り、pre も順に調べる。
+fn acceptedAll(c: Context, i: ℕ, x: Step): Step
     failed ⇔ false
 {
-    if i ∉ indices(xs) then false
-    else if xs[i].kind = "pre" then true
-    else hasPre(xs, i + 1)
+    let contract: Contract ≔ c.routine.contract
+    if i ∉ indices(contract.clauses) then x
+    else if contract.clauses[i].kind ≠ "pre" then acceptedAll(c, i + 1, x)
+    else
+        let One(first, p) ≔ x?
+        let One(y, q) ≔ eval(inside(c, contract.file, c.routine.inputs, [notYet()]), contract.clauses[i].condition, withSteps(p, []))?
+        let r: Path ≔ numbered(q)
+        let slot: code.Slot ≔ code.Slot { id ≔ r.numbers, ty ≔ names.Word("Bool") }
+        let next: code.Step ≔ code.Pick(slot, first.term, code.Side { steps ≔ q.steps, value ≔ y.term }, code.Side { steps ≔ [], value ≔ code.Truth(false) })
+        acceptedAll(c, i + 1, One(truthOf(code.Variable(r.numbers)), withSteps(r, p.steps ++ [next])))
 }
 
 fn slots(xs: Seq[Got], i: ℕ, out: Seq[code.Slot]): Seq[code.Slot]
@@ -3152,8 +3415,8 @@ fn subsets(whole: typing.Program): Meaning
     failed ⇔ false
 {
     let empty: Program ≔ Program {
-        definitions ≔ whole.linked.definitions, functions ≔ [], subsets ≔ [], derived ≔ [], checks ≔ [], kept ≔ [], proofs ≔ [], outside ≔ []
-        boundary ≔ boundaryFrom(whole.linked.routines, 0, []), resources ≔ if 0 ∈ indices(whole.linked.scopes) then resourcesFrom(whole.linked.scopes[0].whole.symbols, 0, []) else []
+        definitions ≔ whole.linked.definitions, functions ≔ [], subsets ≔ [], derived ≔ [], checks ≔ [], kept ≔ [], proofs ≔ [], outside ≔ [], births ≔ []
+        boundary ≔ boundaryFrom(whole.linked, whole.linked.routines, 0, []), hidden ≔ hiddenFrom(whole.linked.shared, 0, []), resources ≔ if 0 ∈ indices(whole.linked.scopes) then resourcesFrom(whole.linked.scopes[0].whole.symbols, 0, []) else []
     }
     if 0 ∉ indices(whole.routines) then Sound(empty)
     else match functions(whole, nowhere(whole, whole.routines[0].about), empty) {
@@ -3172,7 +3435,7 @@ fn functions(whole: typing.Program, c: Context, empty: Program): Step
     let Checked(proofs) ≔ proofsFrom(whole, 0, [], [])?
     Assembled(Program {
         definitions ≔ empty.definitions, functions ≔ all, subsets ≔ xs, derived ≔ ys, checks ≔ checks, kept ≔ kept
-        proofs ≔ proofs, outside ≔ outsideFrom(whole.routines, 0, []), boundary ≔ empty.boundary, resources ≔ empty.resources
+        proofs ≔ proofs, outside ≔ outsideFrom(whole.routines, 0, []), births ≔ birthsFrom(whole.routines, 0, []), boundary ≔ empty.boundary, hidden ≔ empty.hidden, resources ≔ empty.resources
     })
 }
 
@@ -3183,18 +3446,61 @@ impl fn check(files: Seq[package.File], roots: Seq[Text]): Verdict {
     }
 }
 
-fn boundaryFrom(xs: Seq[pairing.Routine], i: ℕ, out: Seq[Boundary]): Seq[Boundary]
+fn hiddenFrom(xs: Seq[pairing.Shared], i: ℕ, out: Seq[Hidden]): Seq[Hidden]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else hiddenFrom(xs, i + 1, out ++ [Hidden { module ≔ xs[i].module, name ≔ xs[i].name, chosen ≔ xs[i].chosen }])
+}
+
+// entry[…] の名前を、モジュールの型の名前にする。
+fn namedIn(all: Seq[pairing.Shared], module: Text, t: names.Term): names.Term
+    failed ⇔ false
+{
+    match t {
+        names.Shared(n) ↦ sharedName(all, module, n, 0, t)
+        names.Node(tag, xs) ↦ names.Node(tag, namedAll(all, module, xs, 0, []))
+        _ ↦ t
+    }
+}
+
+fn namedAll(all: Seq[pairing.Shared], module: Text, xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else namedAll(all, module, xs, i + 1, out ++ [namedIn(all, module, xs[i])])
+}
+
+fn sharedName(all: Seq[pairing.Shared], module: Text, n: ℕ, i: ℕ, t: names.Term): names.Term
+    failed ⇔ false
+{
+    if i ∉ indices(all) then t
+    else if all[i].module ≠ module then sharedName(all, module, n, i + 1, t)
+    else if n = 0 then names.Named(names.TypeName, module, all[i].name)
+    else sharedName(all, module, n − 1, i + 1, t)
+}
+
+// 選ぶ前の宣言
+fn openedAt(xs: Seq[pairing.Routine], d: pairing.Declared, i: ℕ): pairing.Declared
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then d
+    else if xs[i].about.at = d.at then xs[i].about
+    else openedAt(xs, d, i + 1)
+}
+
+fn boundaryFrom(all: pairing.Linked, xs: Seq[pairing.Routine], i: ℕ, out: Seq[Boundary]): Seq[Boundary]
     failed ⇔ false
 {
     if i ∉ indices(xs) then out
     else
         let d: pairing.Declared ≔ xs[i].about
         let operates: Bool ≔ xs[i].way = pairing.OperationWay
-        if ¬operates ∧ (xs[i].proves ∨ xs[i].way ≠ pairing.Declaration ∨ xs[i].within.file.role ≠ parser.Platform) then boundaryFrom(xs, i + 1, out)
-        else boundaryFrom(xs, i + 1, out ++ [Boundary {
+        if ¬operates ∧ (xs[i].proves ∨ xs[i].way ≠ pairing.Declaration ∨ xs[i].within.file.role ≠ parser.Platform) then boundaryFrom(all, xs, i + 1, out)
+        else boundaryFrom(all, xs, i + 1, out ++ [Boundary {
             operates ≔ operates, module ≔ d.module, name ≔ d.name, at ≔ d.at
             entities ≔ (if operates then [names.Named(names.TypeName, d.module, receiverOf(d.name, 0, ""))] else []) ++ d.signature.effects, values ≔ d.signature.values
-            returns ≔ returnsOf(d), optional ≔ isOptional(d)
+            returns ≔ returnsOf(d), optional ≔ isOptional(d), outer ≔ namedAll(all.shared, d.module, openedAt(all.opened, d, 0).signature.values, 0, [])
+            gives ≔ namedIn(all.shared, d.module, returnsOf(openedAt(all.opened, d, 0)))
         }])
 }
 
@@ -3214,6 +3520,22 @@ fn resourcesFrom(xs: Seq[package.Symbol], i: ℕ, out: Seq[names.Term]): Seq[nam
     else resourcesFrom(xs, i + 1, if xs[i].category = package.EffectType then out ++ [names.Named(names.TypeName, xs[i].module, xs[i].name)] else out)
 }
 
+fn birthsFrom(xs: Seq[typing.Routine], i: ℕ, out: Seq[Birth]): Seq[Birth]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else birthsFrom(xs, i + 1, birthsOf(xs[i], 0, out))
+}
+
+fn birthsOf(r: typing.Routine, i: ℕ, out: Seq[Birth]): Seq[Birth]
+    failed ⇔ false
+{
+    if i ∉ indices(r.needs) then out
+    else if r.needs[i].operation ≠ "" then birthsOf(r, i + 1, out)
+    else birthsOf(r, i + 1, out ++ [Birth {
+        module ≔ r.about.module, name ≔ r.about.name, ty ≔ r.needs[i].bears, at ≔ names.Place { file ≔ r.about.at.file, at ≔ r.needs[i].at }
+    }])
+}
+
 fn outsideFrom(xs: Seq[typing.Routine], i: ℕ, out: Seq[Outside]): Seq[Outside]
     failed ⇔ false
 {
@@ -3224,6 +3546,7 @@ fn outsideOf(r: typing.Routine, i: ℕ, out: Seq[Outside]): Seq[Outside]
     failed ⇔ false
 {
     if i ∉ indices(r.needs) then out
+    else if r.needs[i].operation = "" then outsideOf(r, i + 1, out)
     else outsideOf(r, i + 1, out ++ [Outside {
         module ≔ r.about.module, name ≔ r.about.name, receiver ≔ r.needs[i].receiver, operation ≔ r.needs[i].operation
         at ≔ names.Place { file ≔ r.about.at.file, at ≔ r.needs[i].at }
@@ -3486,7 +3809,7 @@ fn proving(whole: typing.Program, r: typing.Routine, own: names.Place, samples: 
         whole ≔ whole, file ≔ c.file, plain ≔ true, locals ≔ inputs, ended ≔ [], depth ≔ 0, mode ≔ Proving([])
         routine ≔ Routine {
             about ≔ r.about, own ≔ own, contract ≔ Contract { file ≔ own.file, clauses ≔ clauses }, inputs ≔ inputs
-            returns ≔ names.Word(""), optional ≔ false, args ≔ []
+            returns ≔ names.Word(""), optional ≔ false, args ≔ [], since ≔ 0
         }
     }
     let Next(q) ≔ premises(inner, 0, p)?
@@ -3725,7 +4048,7 @@ fn ending(p: Path, target: names.Place, args: Seq[ℕ]): Path
 fn returning(y: Got, yes: ℕ, no: ℕ): Exit
     failed ⇔ false
 {
-    Exit { id ≔ 0, has ≔ yes, fails ≔ no, given ≔ y }
+    Exit { id ≔ 0, period ≔ Period { id ≔ 0, since ≔ 0 }, has ≔ yes, fails ≔ no, given ≔ y }
 }
 
 // 確かめた結論に現れる呼び出し。本体を計算できれば、その値を使う。

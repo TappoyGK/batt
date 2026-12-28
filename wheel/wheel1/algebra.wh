@@ -151,7 +151,7 @@ fn positionIn(b: Base, x: code.Value, label: Text): ℕ
 fn labelAt(all: Seq[scope.Definition], ty: names.Term, label: Text, i: ℕ, n: ℕ): ℕ
     failed ⇔ false
 {
-    match ty {
+    match shape.headOf(ty) {
         names.Named(_, module, name) ↦
             if i ∉ indices(all) then 1000000
             else if all[i].module = module ∧ all[i].name = name ∧ all[i].meaning = scope.Stored then

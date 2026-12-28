@@ -31,11 +31,21 @@ record Routine {
     about: Declared
 }
 
+// entry[…] の名前。chosen は、アプリが選んだ実体。まだなければ空。
+record Shared {
+    module: Text
+    name: Text
+    chosen: Seq[names.Term]
+}
+
+// opened は、アプリが選ぶ前の形で読んだ platform の宣言
 record Linked {
     scopes: Seq[scope.Scope]
     definitions: Seq[scope.Definition]
     routines: Seq[Routine]
     pairs: Seq[Pair]
+    shared: Seq[Shared]
+    opened: Seq[Routine]
 }
 
 type Resolution ≔ Resolved(Linked) | Unresolved(names.Problem)

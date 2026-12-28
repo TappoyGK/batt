@@ -36,6 +36,14 @@ record Outside {
     at: names.Place
 }
 
+// 関数の本体が必要とする個体の生成
+record Birth {
+    module: Text
+    name: Text
+    ty: names.Term
+    at: names.Place
+}
+
 // C で書いた側と呼び合う宣言。operates なら外部の操作で、entities の先頭が受け手。そうでなければ入口。
 // 型は宣言に書いたままで、returns は or none を除く。
 record Boundary {
@@ -47,6 +55,15 @@ record Boundary {
     values: Seq[names.Term]
     returns: names.Term
     optional: Bool
+    outer: Seq[names.Term]
+    gives: names.Term
+}
+
+// アプリが選ぶ型。C からは中身が見えない。outer と gives では、選ぶ前の名前で書く。
+record Hidden {
+    module: Text
+    name: Text
+    chosen: Seq[names.Term]
 }
 
 // definitions は型の中身。項目とケースは宣言した順に並ぶ。resources は実体の型。
@@ -59,7 +76,9 @@ record Program {
     kept: Seq[Kept]
     proofs: Seq[Proof]
     outside: Seq[Outside]
+    births: Seq[Birth]
     boundary: Seq[Boundary]
+    hidden: Seq[Hidden]
     resources: Seq[names.Term]
 }
 

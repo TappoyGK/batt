@@ -10,10 +10,12 @@ record Clause {
     condition: typed.Expr
 }
 
-// 本体が必要とする外部の操作。receiver は実体の仮引数の位置。
+// 本体が必要とする作用。外部の操作なら receiver は実体の仮引数の位置。
+// 個体の生成なら operation は空で、bears はその種類。操作なら bears は Word("")。
 record Access {
     receiver: ℕ
     operation: Text
+    bears: names.Term
     at: source.Pos
 }
 

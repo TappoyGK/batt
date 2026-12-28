@@ -31,6 +31,7 @@ type Value ≔
     | Given(Value)                                // 呼び出し先に渡し切る実引数。この後では使わない
     | NumberOf(Value)
     | CharOf(Value)
+    | IsNew(Value)                                // この関数が始まった後に生まれた個体か
     | ExitValue(ℕ)
     | ExitDefined(ℕ)
     | ExitFailed(ℕ)
@@ -53,6 +54,7 @@ record Block {
 type Step ≔
     Call(Slot, names.Place, Seq[names.Term], Seq[ℕ], Seq[Value])   // 出口、選んだ宣言、型引数、渡す実体、実引数
     | Set(Slot, Value)
+    | Bear(Slot)                                  // 新しい個体。まとめても、除いても、動かしてもならない
     | Pick(Slot, Value, Side, Side)               // どちらか一方を実行して続ける
     | Leave(Value, Block)                         // 条件が偽ならここで終わる
     | Take(ℕ, Slot, Seq[Block])                   // 出口の値を受け取る。値がなければここで終わる
@@ -60,7 +62,7 @@ type Step ≔
     | Require(names.Term, Value, names.Place, Seq[ℕ])   // 型、属する条件。最後は値が属する出口。値がなければ調べない
     | Loop(Slot, Text, names.Term, Value, Slot, Seq[Step], Seq[Value])   // 結果、集め方、範囲の型と値、要素、要素ごとの計算
     | Refuse(Value)                               // 外から受け取った引数が、条件に合わなければ断る。outset の中だけで使う
-    | Keep(ℕ, Text, Value, names.Place)           // 出口に対する契約の節
+    | Keep(ℕ, Text, Value, names.Place)           // 出口に対する契約の節。pre なら呼び出す前の条件で、出口は 0
     | Here(ℕ, names.Place)                        // 次に作る変数の、ソースでの位置
     | Tally(Slot, Rows)                           // キー別の和の写像
     | Spread(Slot, Value, Bool, Text, Rows)       // 元の写像、上書きするか、値と量の演算。行ごとに量を反映した写像

@@ -5,6 +5,7 @@ use layout
 use meaning
 use names
 use report
+use shape
 use spelling
 use walk
 
@@ -54,8 +55,13 @@ impl fn app(p: meaning.Program): Emitted {
         match layout.arrange(p.definitions, p.subsets, p.derived, all) {
             layout.Ready(l) ↦
                 let c: Context ≔ contextOf(l, all, [])
-                let start: Text ≔ whole(c, all, p.functions, border.includes(p) ++ resourceTypes(p.resources, 0, "\n"))
-                Written(boundaryFrom(c, p, 0, carriersFrom(c, p, crossing(p, p.boundary, 0, []), 0, textCarriers(c, start))))
+                let lost: Seq[names.Place] ≔ unentered(p, 0)
+                let start: Text ≔ whole(c, all, p.functions, entered(p, 0, []), border.includes(p) ++ resourceTypes(p.resources, 0, "\n"))
+                let xs: Seq[names.Term] ≔ crossing(p, p.boundary, 0, [])
+                let clones: Seq[names.Term] ≔ clonedFrom(c, p, xs, 0, [])
+                let copying: Text ≔ clonesFrom(c, clones, 0, cloneHeads(c, clones, 0, textCarrier(c, start)))
+                if 0 ∈ indices(lost) then unwritten("deciding which arguments of this entry are allowed", lost[0])
+                else Written(boundaryFrom(c, p, xs, 0, carriersFrom(c, p, xs, 0, carrierHeads(c, p, xs, 0, copying))))
             layout.Impossible(f, ty) ↦ impossible(f, ty)
         }
 }
@@ -88,7 +94,7 @@ fn arranged(p: meaning.Program, sought: Seq[names.Place]): Emitted
     else match layout.arrange(p.definitions, p.subsets, p.derived, p.functions) {
         layout.Ready(l) ↦
             let c: Context ≔ contextOf(l, p.functions, sought)
-            let start: Text ≔ whole(c, p.functions, p.functions, resourceTypes(p.resources, 0, "\n"))
+            let start: Text ≔ whole(c, p.functions, p.functions, [], resourceTypes(p.resources, 0, "\n"))
             if 0 ∉ indices(sought) then Written(dispatch(c, p.functions, start)) else searched(c, p.functions, sought[0], start)
         layout.Impossible(f, ty) ↦ impossible(f, ty)
     }
@@ -118,14 +124,14 @@ fn targetOf(xs: Seq[Target], at: names.Place, args: Seq[names.Term], i: ℕ): Te
     else targetOf(xs, at, args, i + 1)
 }
 
-// all は functions の後に、本体のない外部の操作を並べたもの
-fn whole(c: Context, all: Seq[code.Function], functions: Seq[code.Function], out: Text): Text
+// all は functions の後に、本体のない外部の操作を並べたもの。entries は、C から呼ぶ入口の宣言の位置
+fn whole(c: Context, all: Seq[code.Function], functions: Seq[code.Function], entries: Seq[names.Place], out: Text): Text
     failed ⇔ false
 {
     let types: Text ≔ defineTypes(c, declareTypes(c, out))
     let tests: Text ≔ readers(c, defineTests(c, defineLiterals(c, types)))
     let heads: Text ≔ headsFrom(c, all, 0, tests)
-    let bodies: Text ≔ entriesFrom(c, functions, 0, derivedFrom(c, subsetsFrom(c, functionsFrom(c, functions, 0, heads), 0), 0))
+    let bodies: Text ≔ entriesFrom(c, functions, entries, 0, derivedFrom(c, subsetsFrom(c, functionsFrom(c, functions, 0, heads), 0), 0))
     aliasesFrom(functions, 0, bodies)
 }
 
@@ -272,6 +278,7 @@ fn value(c: Context, x: code.Value): Text
         code.Given(a) ↦ value(c, a)
         code.NumberOf(a) ↦ "wh_small(" ++ value(c, a) ++ ")"
         code.CharOf(a) ↦ "(wh_char)" ++ value(c, a) ++ ".small"
+        code.IsNew(a) ↦ "(" ++ value(c, a) ++ ".id > born)"
         code.ExitValue(n) ↦ exit(n) ++ ".value"
         code.ExitDefined(n) ↦ exit(n) ++ ".defined"
         code.ExitFailed(n) ↦ exit(n) ++ ".failed"
@@ -518,6 +525,7 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
             line(out, d, "[[maybe_unused]] " ++ exitOf(c, slot.ty) ++ " " ++ exit(slot.id) ++ " = " ++ targetOf(c.targets, target, types, 0) ++ (if isHanded(args, 0) then "own(" else "(")
                 ++ valuesFrom(c, args, 0, entitiesFrom(entities, 0, "")) ++ ");")
         code.Set(slot, a) ↦ line(out, d, declared(c, slot) ++ " = " ++ value(c, a) ++ ";")
+        code.Bear(slot) ↦ line(out, d, declared(c, slot) ++ " = wh_bear();")
         code.Pick(slot, a, yes, no) ↦
             let head: Text ≔ line(line(out, d, declared(c, slot) ++ ";"), d, "if (" ++ value(c, a) ++ ") {")
             let first: Text ≔ line(side(c, yes, slot.id, d + 1, head), d, "} else {")
@@ -552,7 +560,7 @@ fn step(c: Context, x: code.Step, d: ℕ, out: Text): Text
             let run: Text ≔ line(ready, d, "const wh_run s" ++ n ++ " = wh_run_" ++ key ++ "(b" ++ n ++ ");")
             spread(c, slot, op, r, d, run)
         code.Keep(n, kind, a, at) ↦
-            let broken: Text ≔ if kind = "post" then exit(n) ++ ".defined && !" ++ value(c, a)
+            let broken: Text ≔ if kind = "pre" then "!" ++ value(c, a) else if kind = "post" then exit(n) ++ ".defined && !" ++ value(c, a)
                 else exit(n) ++ "." ++ kind ++ " != " ++ value(c, a)
             line(out, d, "if (" ++ broken ++ ") " ++ violation(kind, at))
     }
@@ -1217,12 +1225,76 @@ fn quickly(c: Context, tested: Seq[code.Value], flat: Bool): Context
     }
 }
 
+fn tellsNew(b: code.Block): Bool
+    failed ⇔ false
+{
+    if anyTells(b.steps, 0) then true
+    else match b.end {
+        code.Branch(_, yes, no) ↦ tellsNew(yes) ∨ tellsNew(no)
+        _ ↦ false
+    }
+}
+
+fn anyTells(xs: Seq[code.Step], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if stepTells(xs[i]) then true
+    else anyTells(xs, i + 1)
+}
+
+fn anyBlockTells(xs: Seq[code.Block], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if tellsNew(xs[i]) then true
+    else anyBlockTells(xs, i + 1)
+}
+
+// created は出口の条件にだけ現れる。
+fn stepTells(x: code.Step): Bool
+    failed ⇔ false
+{
+    match x {
+        code.Keep(_, _, a, _) ↦ valueTells(a)
+        code.Loop(_, _, _, _, _, inner, xs) ↦ anyTells(inner, 0) ∨ anyValueTells(xs, 0)
+        code.Pick(_, _, yes, no) ↦ anyTells(yes.steps, 0) ∨ anyTells(no.steps, 0) ∨ anyValueTells([yes.value, no.value], 0)
+        code.Leave(_, b) ↦ tellsNew(b)
+        code.Take(_, _, absent) ↦ anyBlockTells(absent, 0)
+        _ ↦ false
+    }
+}
+
+fn anyValueTells(xs: Seq[code.Value], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if valueTells(xs[i]) then true
+    else anyValueTells(xs, i + 1)
+}
+
+fn valueTells(x: code.Value): Bool
+    failed ⇔ false
+{
+    match x {
+        code.IsNew(_) ↦ true
+        _ ↦ anyValueTells(walk.childrenOf(x), 0)
+    }
+}
+
+// 関数が始まる前に生まれた最後の個体。created を実行時に調べるときだけ使う。
+fn marked(b: code.Block, d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if tellsNew(b) then line(out, d, "const int64_t born = wh_last_born;") else out
+}
+
 fn bodyOf(whole: Context, f: code.Function, b: code.Block, i: ℕ, own: Text, out: Text): Text
     failed ⇔ false
 {
     let c: Context ≔ labelled(whole, "f" ++ spelling.decimal(i) ++ own)
     let start: Text ≔ line(out ++ "\n", 0, head(c, f, i, own) ++ " {")
-    let body: Text ≔ if repeats(b) then line(block(c, b, 2, line(start, 1, "for (;;) {")), 1, "}") else block(c, b, 1, start)
+    let body: Text ≔ if repeats(b) then line(block(c, b, 2, marked(b, 2, line(start, 1, "for (;;) {"))), 1, "}") else block(c, b, 1, marked(b, 1, start))
     line(body, 0, "}")
 }
 
@@ -1411,17 +1483,39 @@ fn given(c: Context, x: code.Side, out: Text): Text
 
 // 外から受け取った引数で始める本体。引数が仮引数の型に属さなければ false を返す。引数は引き渡される。
 // raw なら、数はどれも int64_t のまま渡されている。
-fn entriesFrom(c: Context, xs: Seq[code.Function], i: ℕ, out: Text): Text
+fn entriesFrom(c: Context, xs: Seq[code.Function], entries: Seq[names.Place], i: ℕ, out: Text): Text
     failed ⇔ false
 {
     if i ∉ indices(xs) then out
-    else if (¬isCallable(c, xs[i]) ∧ ¬isSought(c, xs[i])) ∨ 0 ∉ indices(xs[i].accepts) then entriesFrom(c, xs, i + 1, out)
+    else if (¬isCallable(c, xs[i]) ∧ ¬isSought(c, xs[i]) ∧ ¬isEntered(xs[i].public, entries, 0)) ∨ 0 ∉ indices(xs[i].accepts) then entriesFrom(c, xs, entries, i + 1, out)
     else
         let b: code.Block ≔ if 0 ∈ indices(xs[i].outset) then xs[i].outset[0] else outset.plain(xs[i])
         let start: Text ≔ line(out ++ "\n", 0, "[[maybe_unused]] static inline bool h" ++ spelling.decimal(i) ++ "([[maybe_unused]] bool raw"
-            ++ (if 0 ∈ indices(xs[i].params) then ", " else "") ++ paramsFrom(c, xs[i].params, 0, "") ++ ", " ++ exitOf(c, xs[i].returns) ++ " *out) {")
+            ++ holdersAfter(xs[i].entities) ++ (if 0 ∈ indices(xs[i].params) then ", " else "") ++ paramsFrom(c, xs[i].params, 0, "") ++ ", " ++ exitOf(c, xs[i].returns) ++ " *out) {")
         let body: Text ≔ stepsFrom(fromOutside(labelled(c, "h" ++ spelling.decimal(i))), b.steps, 1, 0, start)
-        entriesFrom(c, xs, i + 1, line(line(line(body, 1, "*out = " ++ exit(returnedBy(b.end)) ++ ";"), 1, "return true;"), 0, "}"))
+        entriesFrom(c, xs, entries, i + 1, line(line(line(body, 1, "*out = " ++ exit(returnedBy(b.end)) ++ ";"), 1, "return true;"), 0, "}"))
+}
+
+fn holdersAfter(xs: Seq[names.Term]): Text
+    failed ⇔ false
+{
+    if 0 ∈ indices(xs) then ", " ++ holdersFrom(xs, 0, "") else ""
+}
+
+fn isEntered(public: Seq[names.Place], entries: Seq[names.Place], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(entries) then false
+    else if 0 ∈ indices(public) ∧ isPlaced(public, entries[i], 0) then true
+    else isEntered(public, entries, i + 1)
+}
+
+fn isPlaced(xs: Seq[names.Place], at: names.Place, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if xs[i] = at then true
+    else isPlaced(xs, at, i + 1)
 }
 
 // 正常に終わる出口。なければ 0。
@@ -1590,7 +1684,7 @@ fn closed(out: Text): Text
 fn shortName(ty: names.Term): Text
     failed ⇔ false
 {
-    match ty {
+    match shape.headOf(ty) {
         names.Named(_, _, name) ↦ name
         _ ↦ "?"
     }
@@ -1920,7 +2014,8 @@ fn parseFields(c: Context, xs: Seq[layout.Member], tuple: Bool, i: ℕ, out: Tex
 fn isCallable(c: Context, f: code.Function): Bool
     failed ⇔ false
 {
-    0 ∈ indices(f.public) ∧ 0 ∉ indices(f.args) ∧ 0 ∈ indices(f.accepts) ∧ isReadable(c, f.params, 0)
+    // 実体はコマンドの引数から渡せない。
+    0 ∈ indices(f.public) ∧ 0 ∉ indices(f.args) ∧ 0 ∉ indices(f.entities) ∧ 0 ∈ indices(f.accepts) ∧ isReadable(c, f.params, 0)
 }
 
 // ホストの C から公開関数を呼ぶ名前。重ねた関数には付けない。
@@ -2386,96 +2481,336 @@ fn slotsOf(xs: Seq[names.Term], i: ℕ, out: Seq[code.Slot]): Seq[code.Slot]
     if i ∉ indices(xs) then out else slotsOf(xs, i + 1, out ++ [code.Slot { id ≔ i + 1, ty ≔ xs[i] }])
 }
 
-// 境目を越える選択型
+// 入口を実装する関数の番号
+fn entryAt(xs: Seq[code.Function], at: names.Place, i: ℕ): ℕ
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then i
+    else if isPlaced(xs[i].public, at, 0) then i
+    else entryAt(xs, at, i + 1)
+}
+
+fn entered(p: meaning.Program, i: ℕ, out: Seq[names.Place]): Seq[names.Place]
+    failed ⇔ false
+{
+    if i ∉ indices(p.boundary) then out
+    else entered(p, i + 1, if p.boundary[i].operates then out else out ++ [p.boundary[i].at])
+}
+
+// 受け入れる引数を決められない入口
+fn unentered(p: meaning.Program, i: ℕ): Seq[names.Place]
+    failed ⇔ false
+{
+    if i ∉ indices(p.boundary) then []
+    else if p.boundary[i].operates then unentered(p, i + 1)
+    else
+        let k: ℕ ≔ entryAt(p.functions, p.boundary[i].at, 0)
+        if k ∈ indices(p.functions) ∧ 0 ∉ indices(p.functions[k].accepts) then [p.boundary[i].at] else unentered(p, i + 1)
+}
+
+// 境目を越える型のうち、変換の関数を作るもの。番号が関数の名前になる。
 fn crossing(p: meaning.Program, xs: Seq[meaning.Boundary], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out else crossing(p, xs, i + 1, crossingIn(p, xs[i].values ++ [xs[i].returns], 0, out))
+    if i ∉ indices(xs) then out else crossing(p, xs, i + 1, crossingIn(p, border.outerOf(p, xs[i]) ++ [border.givenBy(p, xs[i])], 0, out))
 }
 
 fn crossingIn(p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
     failed ⇔ false
 {
     if i ∉ indices(xs) then out
-    else
-        let ty: names.Term ≔ xs[i]
-        match border.carried(p, ty) {
-            border.Cases(_) ↦ crossingIn(p, xs, i + 1, if isAmong(out, ty, 0) then out else out ++ [ty])
-            _ ↦ crossingIn(p, xs, i + 1, out)
-        }
+    else if isAmong(out, xs[i], 0) then crossingIn(p, xs, i + 1, out)
+    else match border.carried(p, xs[i]) {
+        border.Listed(item) ↦ crossingIn(p, xs, i + 1, crossingIn(p, [item], 0, out ++ [xs[i]]))
+        border.Placed(item) ↦ crossingIn(p, xs, i + 1, crossingIn(p, [item], 0, out ++ [xs[i]]))
+        border.Fields(ys) ↦ crossingIn(p, xs, i + 1, crossingIn(p, fieldTypes(ys, 0, []), 0, out ++ [xs[i]]))
+        border.Cases(ys) ↦ crossingIn(p, xs, i + 1, crossingIn(p, partTypes(ys, 0, []), 0, out ++ [xs[i]]))
+        border.Hidden ↦ crossingIn(p, xs, i + 1, out ++ [xs[i]])
+        _ ↦ crossingIn(p, xs, i + 1, out)
+    }
 }
 
-fn textCarriers(c: Context, out: Text): Text
+fn fieldTypes(xs: Seq[border.Field], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else fieldTypes(xs, i + 1, out ++ [xs[i].ty])
+}
+
+fn partTypes(xs: Seq[border.Case], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else partTypes(xs, i + 1, out ++ xs[i].parts)
+}
+
+// アプリが選んだ型を入れた、内部での型
+fn insideOf(p: meaning.Program, ty: names.Term): names.Term
+    failed ⇔ false
+{
+    match ty {
+        names.Named(_, module, name) ↦ chosenFor(p.hidden, module, name, 0, ty)
+        names.Node(tag, xs) ↦ names.Node(tag, insideAll(p, xs, 0, []))
+        _ ↦ ty
+    }
+}
+
+fn insideAll(p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else insideAll(p, xs, i + 1, out ++ [insideOf(p, xs[i])])
+}
+
+fn chosenFor(xs: Seq[meaning.Hidden], module: Text, name: Text, i: ℕ, ty: names.Term): names.Term
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then ty
+    else if xs[i].module = module ∧ xs[i].name = name then if 0 ∈ indices(xs[i].chosen) then xs[i].chosen[0] else ty
+    else chosenFor(xs, module, name, i + 1, ty)
+}
+
+fn insideKind(c: Context, p: meaning.Program, ty: names.Term): layout.Kind
+    failed ⇔ false
+{
+    match shape.of(p.definitions, [], insideOf(p, ty)) {
+        shape.One(x) ↦ layout.kindOf(c.plan, x)
+        _ ↦ layout.kindOf(c.plan, ty)
+    }
+}
+
+fn textCarrier(c: Context, out: Text): Text
     failed ⇔ false
 {
     let one: layout.Kind ≔ layout.kindOf(c.plan, textType())
-    let many: layout.Kind ≔ layout.kindOf(c.plan, sequenceOf(textType()))
-    let first: Text ≔ if one.form = layout.Missing then out ++ "\n" else line(out ++ "\n", 0, "WH_CARRY_TEXT(" ++ one.key ++ ")")
-    if many.form = layout.Missing then first else line(first, 0, "WH_CARRY_TEXTS(" ++ many.key ++ ", " ++ one.key ++ ")")
+    if one.form = layout.Missing then out ++ "\n" else line(out ++ "\n", 0, "WH_CARRY_TEXT(" ++ one.key ++ ")")
 }
 
-// 選択型を C から受け取る関数と、C に渡す関数
-fn carriersFrom(c: Context, p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Text): Text
+// 入口を越えて残る値は、部分まで写す。C が持つ値を、入口の中の計算が書き換えることはない。
+
+fn clonedFrom(c: Context, p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else clonedFrom(c, p, xs, i + 1, if border.carried(p, xs[i]) = border.Hidden then hashedWith(c.plan, insideKind(c, p, xs[i]).ty, out) else out)
+}
+
+fn cloneHead(key: Text): Text
+    failed ⇔ false
+{
+    "[[maybe_unused]] static wh_t" ++ key ++ " wh_clone_" ++ key ++ "(wh_t" ++ key ++ " a)"
+}
+
+fn cloneHeads(c: Context, xs: Seq[names.Term], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else cloneHeads(c, xs, i + 1, line(out, 0, cloneHead(keyOf(c, xs[i])) ++ ";"))
+}
+
+fn clonesFrom(c: Context, xs: Seq[names.Term], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else clonesFrom(c, xs, i + 1, clone(c, layout.kindOf(c.plan, xs[i]), out))
+}
+
+fn clone(c: Context, k: layout.Kind, out: Text): Text
+    failed ⇔ false
+{
+    match k.form {
+        layout.Items(item) ↦ line(out, 0, "WH_CLONE(" ++ k.key ++ ", " ++ typeOf(c, item) ++ ", " ++ keyOf(c, item) ++ ")")
+        layout.Elements(item) ↦ line(out, 0, "WH_CLONE(" ++ k.key ++ ", " ++ typeOf(c, item) ++ ", " ++ keyOf(c, item) ++ ")")
+        layout.Pairs(key, item) ↦ line(out, 0, "WH_CLONE_MAP(" ++ k.key ++ ", " ++ keyOf(c, key) ++ ", " ++ keyOf(c, item) ++ ")")
+        layout.Members(xs) ↦
+            let made: Text ≔ clonedParts(c, typesOf(xs, 0, []), "a.", 0, "")
+            line(line(line(out, 0, cloneHead(k.key) ++ " {"), 1, "return (wh_t" ++ k.key ++ "){ " ++ made ++ " };"), 0, "}")
+        layout.Variants(xs) ↦ line(line(cloneCases(c, k.key, xs, 0, line(out, 0, cloneHead(k.key) ++ " {")), 1, "return a;"), 0, "}")
+        _ ↦ out
+    }
+}
+
+fn clonedParts(c: Context, xs: Seq[names.Term], a: Text, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else clonedParts(c, xs, a, i + 1, out ++ (if i = 0 then "" else ", ") ++ "wh_clone_" ++ keyOf(c, xs[i]) ++ "(" ++ a ++ "p" ++ spelling.decimal(i) ++ ")")
+}
+
+fn cloneCases(c: Context, key: Text, xs: Seq[layout.Variant], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else if 0 ∉ indices(xs[i].parts) then cloneCases(c, key, xs, i + 1, out)
+    else
+        let n: Text ≔ spelling.decimal(i)
+        let open: Text ≔ line(line(out, 1, "if (a.which == " ++ n ++ ") {"), 2, "const wh_t" ++ key ++ "_" ++ n ++ " *x = a.parts;")
+        let made: Text ≔ line(open, 2, "return wh_case_" ++ key ++ "_" ++ n ++ "(" ++ clonedParts(c, xs[i].parts, "x->", 0, "") ++ ");")
+        cloneCases(c, key, xs, i + 1, line(made, 1, "}"))
+}
+
+// 値を C から受け取る関数 wh_in と、C に渡す関数 wh_out
+
+fn carrier(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Term, way: Text): Text
+    failed ⇔ false
+{
+    match border.carried(p, ty) {
+        border.PlainText ↦ way ++ keyOf(c, textType())
+        border.Truth ↦ ""
+        border.Whole(natural) ↦ if natural ∧ way = "wh_in_" then "wh_in_natural" else way ++ "int"
+        _ ↦ way ++ "b" ++ spelling.decimal(numberOf(xs, ty, 0))
+    }
+}
+
+fn numberOf(xs: Seq[names.Term], ty: names.Term, i: ℕ): ℕ
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then i
+    else if names.same(xs[i], ty) then i
+    else numberOf(xs, ty, i + 1)
+}
+
+fn inHead(c: Context, p: meaning.Program, ty: names.Term, i: ℕ): Text
+    failed ⇔ false
+{
+    "[[maybe_unused]] static " ++ typeNamed(insideKind(c, p, ty).key) ++ " wh_in_b" ++ spelling.decimal(i) ++ "(" ++ border.typeName(ty) ++ " a)"
+}
+
+fn outHead(c: Context, p: meaning.Program, ty: names.Term, i: ℕ): Text
+    failed ⇔ false
+{
+    "[[maybe_unused]] static " ++ border.typeName(ty) ++ " wh_out_b" ++ spelling.decimal(i) ++ "(" ++ typeNamed(insideKind(c, p, ty).key) ++ " a)"
+}
+
+fn carrierHeads(c: Context, p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Text): Text
     failed ⇔ false
 {
     if i ∉ indices(xs) then out
     else match border.carried(p, xs[i]) {
-        border.Cases(cases) ↦
-            let key: Text ≔ keyOf(c, xs[i])
+        border.Placed(_) ↦ carrierHeads(c, p, xs, i + 1, line(out, 0, outHead(c, p, xs[i], i) ++ ";"))
+        border.Hidden ↦
             let name: Text ≔ border.typeName(xs[i])
-            let start: Text ≔ line(line(out ++ "\n", 0, "[[maybe_unused]] static wh_t" ++ key ++ " wh_in_" ++ key ++ "(" ++ name ++ " a) {"), 1, "switch (a.tag) {")
-            let taking: Text ≔ line(line(takenCases(c, p, xs[i], cases, 0, start), 1, "}"), 1, "wh_stop(" ++ spelling.quoted("a value from C has no case of " ++ report.shown(xs[i])) ++ ");")
-            let middle: Text ≔ line(line(taking, 0, "}") ++ "\n", 0, "[[maybe_unused]] static " ++ name ++ " wh_out_" ++ key ++ "([[maybe_unused]] Wheel_Allocator *to, wh_t" ++ key ++ " a) {")
-            let giving: Text ≔ line(line(givenCases(c, p, xs[i], cases, 0, line(middle, 1, "switch (a.which) {")), 1, "}"), 1, "wh_stop(\"a value has no case\");")
-            carriersFrom(c, p, xs, i + 1, line(giving, 0, "}"))
-        _ ↦ carriersFrom(c, p, xs, i + 1, out)
+            let held: Text ≔ line(out, 0, "struct " ++ name ++ "__Value { " ++ typeNamed(insideKind(c, p, xs[i]).key) ++ " value; };")
+            carrierHeads(c, p, xs, i + 1, line(line(held, 0, inHead(c, p, xs[i], i) ++ ";"), 0, outHead(c, p, xs[i], i) ++ ";"))
+        _ ↦ carrierHeads(c, p, xs, i + 1, line(line(out, 0, inHead(c, p, xs[i], i) ++ ";"), 0, outHead(c, p, xs[i], i) ++ ";"))
     }
 }
 
-fn takenCases(c: Context, p: meaning.Program, ty: names.Term, xs: Seq[border.Case], i: ℕ, out: Text): Text
+fn carriersFrom(c: Context, p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Text): Text
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else
-        let key: Text ≔ keyOf(c, ty)
-        let which: Text ≔ whichOf(c, ty, xs[i].label)
-        let made: Text ≔ if 0 ∉ indices(xs[i].parts) then "(wh_t" ++ key ++ "){ .which = " ++ which ++ " }"
-            else "wh_case_" ++ key ++ "_" ++ which ++ "(wh_in_" ++ keyOf(c, xs[i].parts[0]) ++ "(a.as_" ++ xs[i].label ++ "))"
-        takenCases(c, p, ty, xs, i + 1, line(out, 2, "case " ++ border.typeName(ty) ++ "__Case_" ++ xs[i].label ++ ": return " ++ made ++ ";"))
+    if i ∉ indices(xs) then out else carriersFrom(c, p, xs, i + 1, carriersOf(c, p, xs, xs[i], i, out))
 }
 
-fn givenCases(c: Context, p: meaning.Program, ty: names.Term, xs: Seq[border.Case], i: ℕ, out: Text): Text
+fn carriersOf(c: Context, p: meaning.Program, xs: Seq[names.Term], ty: names.Term, i: ℕ, out: Text): Text
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else
-        let which: Text ≔ whichOf(c, ty, xs[i].label)
-        let part: Text ≔ if 0 ∉ indices(xs[i].parts) then ""
-            else ", .as_" ++ xs[i].label ++ " = wh_out_" ++ keyOf(c, xs[i].parts[0]) ++ "(to, ((const wh_t" ++ keyOf(c, ty) ++ "_" ++ which ++ " *)a.parts)->p0)"
-        givenCases(c, p, ty, xs, i + 1, line(out, 2, "case " ++ which ++ ": return (" ++ border.typeName(ty) ++ "){ .tag = "
-            ++ border.typeName(ty) ++ "__Case_" ++ xs[i].label ++ part ++ " };"))
+    let key: Text ≔ insideKind(c, p, ty).key
+    let name: Text ≔ border.typeName(ty)
+    let taking: Text ≔ line(out ++ "\n", 0, inHead(c, p, ty, i) ++ " {")
+    let giving: Text ≔ outHead(c, p, ty, i) ++ " {"
+    match border.carried(p, ty) {
+        border.Listed(item) ↦
+            let room: Text ≔ line(line(taking, 1, "wh_room *room;"), 1, typeNamed(insideKind(c, p, item).key) ++ " *items = wh_items_" ++ key ++ "(a.len, a.len, &room);")
+            let each: Text ≔ line(room, 1, "for (size_t i = 0; i < a.len; i++) items[i] = " ++ carrier(c, p, xs, item, "wh_in_") ++ "(a.items[i]);")
+            let start: Text ≔ line(line(line(each, 1, "return (wh_t" ++ key ++ "){ a.len, items, room };"), 0, "}"), 0, giving)
+            let given: Text ≔ line(itemsOf(item, start), 1, "for (size_t i = 0; i < a.len; i++) items[i] = " ++ carrier(c, p, xs, item, "wh_out_") ++ "(a.items[i]);")
+            line(line(given, 1, "return (" ++ name ++ "){ a.len, items };"), 0, "}")
+        border.Placed(item) ↦
+            // キーは、引数の列の位置のすべて
+            let start: Text ≔ line(itemsOf(item, line(out ++ "\n", 0, giving)), 1, "for (size_t i = 0; i < a.len; i++) {")
+            let test: Text ≔ line(start, 2, "if (!wh_is_index(a.items[i].key, a.len)) wh_stop(\"a result for C has a key that is no position\");")
+            let given: Text ≔ line(line(test, 2, "items[a.items[i].key.small] = " ++ carrier(c, p, xs, item, "wh_out_") ++ "(a.items[i].value);"), 1, "}")
+            line(line(given, 1, "return (" ++ name ++ "){ a.len, items };"), 0, "}")
+        border.Fields(ys) ↦
+            let start: Text ≔ line(line(line(taking, 1, "return (wh_t" ++ key ++ "){ " ++ takenFields(c, p, xs, ys, 0, "") ++ " };"), 0, "}"), 0, giving)
+            line(line(start, 1, "return (" ++ name ++ "){ " ++ givenFields(c, p, xs, ys, 0, "") ++ " };"), 0, "}")
+        border.Cases(ys) ↦
+            let cases: Text ≔ line(takenCases(c, p, xs, name, key, ys, 0, line(taking, 1, "switch (a.tag) {")), 1, "}")
+            let start: Text ≔ line(line(line(cases, 1, "wh_stop(" ++ spelling.quoted("a value from C has no case of " ++ report.shown(ty)) ++ ");"), 0, "}"), 0, giving)
+            line(line(line(givenCases(c, p, xs, name, key, ys, 0, line(start, 1, "switch (a.which) {")), 1, "}"), 1, "wh_stop(\"a value has no case\");") , 0, "}")
+        border.Hidden ↦
+            let start: Text ≔ line(line(line(taking, 1, "if (a == nullptr) wh_stop(" ++ spelling.quoted("no value of " ++ name ++ " from C") ++ ");"), 1, "return wh_clone_" ++ key ++ "(a->value);"), 0, "}")
+            let made: Text ≔ line(line(start, 0, giving), 1, "struct " ++ name ++ "__Value *held = wh_raw(sizeof *held);")
+            line(line(line(made, 1, "held->value = wh_clone_" ++ key ++ "(a);"), 1, "return held;"), 0, "}")
+        _ ↦ out
+    }
 }
 
-fn boundaryFrom(c: Context, p: meaning.Program, i: ℕ, out: Text): Text
+fn itemsOf(item: names.Term, out: Text): Text
+    failed ⇔ false
+{
+    line(out, 1, border.typeName(item) ++ " *items = wh_many(a.len, sizeof *items);")
+}
+
+fn takenFields(c: Context, p: meaning.Program, xs: Seq[names.Term], ys: Seq[border.Field], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(ys) then out
+    else takenFields(c, p, xs, ys, i + 1, out ++ (if i = 0 then "" else ", ") ++ ".p" ++ spelling.decimal(i) ++ " = "
+        ++ carrier(c, p, xs, ys[i].ty, "wh_in_") ++ "(a." ++ border.fieldName(ys[i].label) ++ ")")
+}
+
+fn givenFields(c: Context, p: meaning.Program, xs: Seq[names.Term], ys: Seq[border.Field], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(ys) then out
+    else givenFields(c, p, xs, ys, i + 1, out ++ (if i = 0 then "" else ", ") ++ "." ++ border.fieldName(ys[i].label) ++ " = "
+        ++ carrier(c, p, xs, ys[i].ty, "wh_out_") ++ "(a.p" ++ spelling.decimal(i) ++ ")")
+}
+
+fn takenCases(c: Context, p: meaning.Program, xs: Seq[names.Term], name: Text, key: Text, ys: Seq[border.Case], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(ys) then out
+    else
+        let made: Text ≔ if 0 ∉ indices(ys[i].parts) then "(wh_t" ++ key ++ "){ .which = " ++ spelling.decimal(i) ++ " }"
+            else "wh_case_" ++ key ++ "_" ++ spelling.decimal(i) ++ "(" ++ takenParts(c, p, xs, ys[i], 0, "") ++ ")"
+        takenCases(c, p, xs, name, key, ys, i + 1, line(out, 2, "case " ++ name ++ "__Case_" ++ ys[i].label ++ ": return " ++ made ++ ";"))
+}
+
+fn takenParts(c: Context, p: meaning.Program, xs: Seq[names.Term], y: border.Case, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(y.parts) then out
+    else
+        let part: Text ≔ "a.as_" ++ y.label ++ (if 1 ∈ indices(y.parts) then ".p" ++ spelling.decimal(i) else "")
+        takenParts(c, p, xs, y, i + 1, out ++ (if i = 0 then "" else ", ") ++ carrier(c, p, xs, y.parts[i], "wh_in_") ++ "(" ++ part ++ ")")
+}
+
+fn givenCases(c: Context, p: meaning.Program, xs: Seq[names.Term], name: Text, key: Text, ys: Seq[border.Case], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(ys) then out
+    else
+        let from: Text ≔ "((const wh_t" ++ key ++ "_" ++ spelling.decimal(i) ++ " *)a.parts)->p"
+        let inner: Text ≔ givenParts(c, p, xs, ys[i].parts, from, 0, "")
+        let part: Text ≔ if 0 ∉ indices(ys[i].parts) then "" else ", .as_" ++ ys[i].label ++ " = " ++ (if 1 ∈ indices(ys[i].parts) then "{ " ++ inner ++ " }" else inner)
+        givenCases(c, p, xs, name, key, ys, i + 1, line(out, 2, "case " ++ spelling.decimal(i) ++ ": return (" ++ name ++ "){ .tag = " ++ name ++ "__Case_" ++ ys[i].label ++ part ++ " };"))
+}
+
+fn givenParts(c: Context, p: meaning.Program, xs: Seq[names.Term], parts: Seq[names.Term], from: Text, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(parts) then out
+    else givenParts(c, p, xs, parts, from, i + 1, out ++ (if i = 0 then "" else ", ") ++ carrier(c, p, xs, parts[i], "wh_out_") ++ "(" ++ from ++ spelling.decimal(i) ++ ")")
+}
+
+fn boundaryFrom(c: Context, p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Text): Text
     failed ⇔ false
 {
     if i ∉ indices(p.boundary) then out
-    else boundaryFrom(c, p, i + 1, if p.boundary[i].operates then operationOf(c, p, p.boundary[i], out ++ "\n") else entryOf(c, p, p.boundary[i], out ++ "\n"))
+    else boundaryFrom(c, p, xs, i + 1, if p.boundary[i].operates then operationOf(c, p, xs, p.boundary[i], out ++ "\n") else entryOf(c, p, xs, p.boundary[i], out ++ "\n"))
 }
 
 // 値を C の形で渡し、出口をそのまま受け取る。
-fn operationOf(c: Context, p: meaning.Program, b: meaning.Boundary, out: Text): Text
+fn operationOf(c: Context, p: meaning.Program, xs: Seq[names.Term], b: meaning.Boundary, out: Text): Text
     failed ⇔ false
 {
-    let returns: names.Term ≔ b.returns
-    let head: Text ≔ "[[maybe_unused]] static " ++ exitOf(c, returns) ++ " " ++ targetOf(c.targets, b.at, [], 0) ++ "("
+    let gives: names.Term ≔ border.givenBy(p, b)
+    let head: Text ≔ "[[maybe_unused]] static " ++ exitOf(c, b.returns) ++ " " ++ targetOf(c.targets, b.at, [], 0) ++ "("
         ++ paramsFrom(c, slotsOf(b.values, 0, []), 0, holdersFrom(b.entities, 0, "")) ++ ") {"
-    let start: Text ≔ line(line(out, 0, head), 1, border.exitName(returns) ++ " r = " ++ border.functionName(b) ++ "("
-        ++ outward(c, p, b.values, 0, ownFrom(b.entities, 0, "wh_here.from")) ++ ");")
+    let start: Text ≔ line(line(out, 0, head), 1, border.exitName(gives) ++ " r = " ++ border.functionName(b) ++ "("
+        ++ outward(c, p, xs, border.outerOf(p, b), 0, ownFrom(b.entities, 0, "wh_here.from")) ++ ");")
     let absent: Text ≔ if b.optional then start
         else line(start, 1, "if (!r.defined) wh_stop(" ++ spelling.quoted(spelling.moduleOf(b.module) ++ "." ++ b.name ++ " gave no value, but its declaration has no 'or none'") ++ ");")
-    let taking: Text ≔ line(absent, 1, exitOf(c, returns) ++ " e = { .failed = r.failed, .defined = r.defined };")
-    line(line(line(taking, 1, "if (r.defined) e.value = wh_in_" ++ keyOf(c, returns) ++ "(r.value);"), 1, "return e;"), 0, "}")
+    let taking: Text ≔ line(absent, 1, exitOf(c, b.returns) ++ " e = { .failed = r.failed, .defined = r.defined };")
+    line(line(line(taking, 1, "if (r.defined) e.value = " ++ carrier(c, p, xs, gives, "wh_in_") ++ "(r.value);"), 1, "return e;"), 0, "}")
 }
 
 fn ownFrom(xs: Seq[names.Term], i: ℕ, out: Text): Text
@@ -2484,35 +2819,36 @@ fn ownFrom(xs: Seq[names.Term], i: ℕ, out: Text): Text
     if i ∉ indices(xs) then out else ownFrom(xs, i + 1, out ++ ", " ++ held(i))
 }
 
-fn outward(c: Context, p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Text): Text
+fn outward(c: Context, p: meaning.Program, xs: Seq[names.Term], types: Seq[names.Term], i: ℕ, out: Text): Text
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else outward(c, p, xs, i + 1, out ++ ", wh_out_" ++ keyOf(c, xs[i]) ++ "(wh_here.from, " ++ variable(i + 1) ++ ")")
+    if i ∉ indices(types) then out
+    else outward(c, p, xs, types, i + 1, out ++ ", " ++ carrier(c, p, xs, types[i], "wh_out_") ++ "(" ++ variable(i + 1) ++ ")")
 }
 
-// 計算は一時の領域で行い、渡す値だけを呼び出し側の領域に写す。
-fn entryOf(c: Context, p: meaning.Program, b: meaning.Boundary, out: Text): Text
+// 計算は一時の領域で行い、渡す値だけを呼び出し側の領域に写す。引数が宣言に合わなければ止まる。
+fn entryOf(c: Context, p: meaning.Program, xs: Seq[names.Term], b: meaning.Boundary, out: Text): Text
     failed ⇔ false
 {
-    let returns: names.Term ≔ b.returns
-    let name: Text ≔ border.exitName(returns)
+    let gives: names.Term ≔ border.givenBy(p, b)
     let start: Text ≔ line(line(out, 0, border.prototype(p, b) ++ " {"), 1, "wh_memory before = wh_enter();")
-    let called: Text ≔ line(start, 1, exitOf(c, returns) ++ " e = " ++ targetOf(c.targets, b.at, [], 0) ++ "("
-        ++ inward(c, p, b.values, 0, outerFrom(b.entities, 0, "")) ++ ");")
-    let made: Text ≔ line(line(called, 1, name ++ " r = { .failed = e.failed, .defined = e.defined };"), 1, "if (e.defined) r.value = wh_out_" ++ keyOf(c, returns) ++ "(allocator, e.value);")
-    line(line(line(made, 1, "wh_leave(before);"), 1, "return r;"), 0, "}")
+    let test: Text ≔ line(line(start, 1, "wh_exit_" ++ insideKind(c, p, gives).key ++ " e;"), 1, "if (!h" ++ spelling.decimal(entryAt(p.functions, b.at, 0)) ++ "("
+        ++ inward(c, p, xs, border.outerOf(p, b), 0, outerFrom(b.entities, 0, "false")) ++ ", &e)) wh_violation(\"pre\", "
+        ++ spelling.quoted(b.at.file) ++ ", " ++ spelling.decimal(b.at.at.byte) ++ ");")
+    let made: Text ≔ line(line(test, 1, border.exitName(gives) ++ " r = { .failed = e.failed, .defined = e.defined };"), 1, "wh_memory own = wh_give(allocator);")
+    let given: Text ≔ line(made, 1, "if (e.defined) r.value = " ++ carrier(c, p, xs, gives, "wh_out_") ++ "(e.value);")
+    line(line(line(line(given, 1, "wh_here = own;"), 1, "wh_leave(before);"), 1, "return r;"), 0, "}")
 }
 
 fn outerFrom(xs: Seq[names.Term], i: ℕ, out: Text): Text
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out else outerFrom(xs, i + 1, out ++ (if i = 0 then "" else ", ") ++ "e" ++ spelling.decimal(i))
+    if i ∉ indices(xs) then out else outerFrom(xs, i + 1, out ++ ", e" ++ spelling.decimal(i))
 }
 
-fn inward(c: Context, p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Text): Text
+fn inward(c: Context, p: meaning.Program, xs: Seq[names.Term], types: Seq[names.Term], i: ℕ, out: Text): Text
     failed ⇔ false
 {
-    if i ∉ indices(xs) then out
-    else inward(c, p, xs, i + 1, out ++ (if out = "" then "" else ", ") ++ "wh_in_" ++ keyOf(c, xs[i]) ++ "(v" ++ spelling.decimal(i) ++ ")")
+    if i ∉ indices(types) then out
+    else inward(c, p, xs, types, i + 1, out ++ ", " ++ carrier(c, p, xs, types[i], "wh_in_") ++ "(v" ++ spelling.decimal(i) ++ ")")
 }

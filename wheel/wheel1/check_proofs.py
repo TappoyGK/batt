@@ -59,7 +59,8 @@ PROOFS = """
 (n: ℤ) | pre n > 1; post n > 0 | assert n ≥ 2 | accept
 (n: ℤ) | pre n > 0; post n > 0 | assert n ≥ 2 | assert | n value 1
 (n: ℕ) | post n < 9 | assert true | unsupported
-(n: ℤ) | post n × n ≥ 0 | assert true | unsupported
+(n: ℤ) | post n × n ≥ 0 | assert true | accept
+(n: ℤ) | post n × n ≠ 2 | assert true | unsupported
 (n: ℤ) | post n ≥ 0 ∨ n < 0 | if n ≥ 0 then assert n + 1 > 0 else assert n < 0 | accept
 (n: ℤ) | post n ≥ 0 | if n ≥ 0 then assert true else assert n < 0 | contract | n value −1
 (n: ℤ) | post true | if n > 1 then assert n > 2 else assert true | assert | n value 2

@@ -27,8 +27,8 @@ static const char usage[] =
     "                                  with --direct, as it is written, without optimization\n"
     "  app [--direct] <dir>            print the package as C23 to compile and link with a platform and\n"
     "                                  the effects it selects, which are written in C\n"
-    "  header <file> <dir>             print the C header of a .effect.wh or .platform.wh, from it and the\n"
-    "                                  public files it uses\n"
+    "  header <file> <dir>             print the C header of a .effect.wh, .platform.wh or .spec.wh, from it and\n"
+    "                                  the public files it uses\n"
     "  search [--direct] <function> <dir>\n"
     "                                  print a C23 program that tries the inputs of one function,\n"
     "                                  given as <module>.<name>, one after another\n"
@@ -152,7 +152,7 @@ int main(int argc, char **argv) {
     else if (searches) return wrong("a <function> and one <dir> are needed after", argv[1]);
     if (heads) {
         if (i + 2 != argc) return wrong("one <file> and one <dir> are needed after", argv[1]);
-        if (!ends_with(argv[i], ".effect.wh") && !ends_with(argv[i], ".platform.wh")) return wrong("only a .effect.wh or a .platform.wh has a header, not", argv[i]);
+        if (!ends_with(argv[i], ".effect.wh") && !ends_with(argv[i], ".platform.wh") && !ends_with(argv[i], ".spec.wh")) return wrong("only a .effect.wh, a .platform.wh or a .spec.wh has a header, not", argv[i]);
         add(&roots, argv[i++]);
     }
     if (i + 1 != argc) return wrong("one <dir> is needed after", argv[1]);

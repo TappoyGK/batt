@@ -24,6 +24,7 @@ impl fn childrenOf(x: code.Value): Seq[code.Value] {
         code.Given(a) ↦ [a]
         code.NumberOf(a) ↦ [a]
         code.CharOf(a) ↦ [a]
+        code.IsNew(a) ↦ [a]
         _ ↦ []
     }
 }
@@ -60,6 +61,7 @@ impl fn rebuilt(x: code.Value, parts: Seq[code.Value]): code.Value {
         code.Given(_) ↦ code.Given(a)
         code.NumberOf(_) ↦ code.NumberOf(a)
         code.CharOf(_) ↦ code.CharOf(a)
+        code.IsNew(_) ↦ code.IsNew(a)
         _ ↦ x
     }
 }
@@ -94,6 +96,7 @@ impl fn stepUses(x: code.Step, id: ℕ): Bool {
     match x {
         code.Call(_, _, _, _, xs) ↦ anyValue(xs, 0, id)
         code.Set(_, a) ↦ valueUses(a, id)
+        code.Bear(_) ↦ false
         code.Pick(_, a, yes, no) ↦ valueUses(a, id) ∨ sideUses(yes, id) ∨ sideUses(no, id)
         code.Leave(a, b) ↦ valueUses(a, id) ∨ laterUses(b, 0, id)
         code.Take(n, _, absent) ↦ n = id ∨ anyBlock(absent, 0, id)
@@ -157,6 +160,7 @@ impl fn definedBy(x: code.Step): ℕ {
     match x {
         code.Call(slot, _, _, _, _) ↦ slot.id
         code.Set(slot, _) ↦ slot.id
+        code.Bear(slot) ↦ slot.id
         code.Pick(slot, _, _, _) ↦ slot.id
         code.Take(_, slot, _) ↦ slot.id
         code.Make(slot, _, _) ↦ slot.id
@@ -201,6 +205,7 @@ fn swapStep(x: code.Step, old: code.Value, new: code.Value): code.Step
     match x {
         code.Call(slot, target, types, entities, xs) ↦ code.Call(slot, target, types, entities, swapValues(xs, old, new, 0, []))
         code.Set(slot, a) ↦ code.Set(slot, swap(a, old, new))
+        code.Bear(_) ↦ x
         code.Pick(slot, a, yes, no) ↦ code.Pick(slot, swap(a, old, new), swapSide(yes, old, new), swapSide(no, old, new))
         code.Leave(a, b) ↦ code.Leave(swap(a, old, new), swapBlock(b, old, new))
         code.Take(n, slot, absent) ↦ code.Take(n, slot, swapBlocks(absent, old, new, 0, []))
@@ -397,6 +402,7 @@ fn stepOf(r: Renaming, x: code.Step): code.Step
     match x {
         code.Call(slot, target, types, entities, xs) ↦ code.Call(slotOf(r, slot), target, types, entities, valuesFrom(r, xs, 0, []))
         code.Set(slot, a) ↦ code.Set(slotOf(r, slot), valueOf(r, a))
+        code.Bear(slot) ↦ code.Bear(slotOf(r, slot))
         code.Pick(slot, a, yes, no) ↦ code.Pick(slotOf(r, slot), valueOf(r, a), sideOf(r, yes), sideOf(r, no))
         code.Leave(a, b) ↦ code.Leave(valueOf(r, a), renamed(b, r))
         code.Take(n, slot, absent) ↦ code.Take(moved(r, n), slotOf(r, slot), blocksFrom(r, absent, 0, []))

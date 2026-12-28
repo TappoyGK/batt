@@ -3,6 +3,8 @@ use meaning
 use names
 use report
 use scope
+use shape
+use solve
 use spelling
 
 fn isText(ty: names.Term): Bool
@@ -11,39 +13,167 @@ fn isText(ty: names.Term): Bool
     if let item: names.Term ≔ layout.itemOf(ty) then item = names.Word("Char") else false
 }
 
-fn isTexts(ty: names.Term): Bool
+// 別名を開く。以下の関数に渡す型は、どれも開いてある。
+fn expanded(p: meaning.Program, ty: names.Term): names.Term
     failed ⇔ false
 {
-    if let item: names.Term ≔ layout.itemOf(ty) then isText(item) else false
+    match shape.headOf(ty) {
+        names.Named(_, module, name) ↦
+            if let x: names.Term ≔ shape.definitionOf(p.definitions, module, name, "", scope.Alias, 0) then
+                expanded(p, solve.instantiate(x, shape.argumentsOf(ty)))
+            else partsExpanded(p, ty)
+        _ ↦ partsExpanded(p, ty)
+    }
+}
+
+fn partsExpanded(p: meaning.Program, ty: names.Term): names.Term
+    failed ⇔ false
+{
+    match ty {
+        names.Node(tag, xs) ↦ names.Node(tag, allExpanded(p, xs, 0, []))
+        _ ↦ ty
+    }
+}
+
+fn allExpanded(p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else allExpanded(p, xs, i + 1, out ++ [expanded(p, xs[i])])
+}
+
+impl fn outerOf(p: meaning.Program, b: meaning.Boundary): Seq[names.Term] {
+    allExpanded(p, b.outer, 0, [])
+}
+
+impl fn givenBy(p: meaning.Program, b: meaning.Boundary): names.Term {
+    expanded(p, b.gives)
 }
 
 impl fn carried(p: meaning.Program, ty: names.Term): Carried {
+    if isCarried(p, ty, []) then formOf(p, ty) else Foreign
+}
+
+// within は、囲んでいる型。自分を含む型は、C の構造体の中に置けない。
+fn isCarried(p: meaning.Program, ty: names.Term, within: Seq[names.Term]): Bool
+    failed ⇔ false
+{
+    if isHeld(within, ty, 0) then false
+    else match formOf(p, ty) {
+        Listed(item) ↦ isPart(p, item, within ++ [ty])
+        Placed(item) ↦ isPart(p, item, within ++ [ty])
+        Fields(xs) ↦ areFields(p, xs, 0, within ++ [ty])
+        Cases(xs) ↦ areCases(p, xs, 0, within ++ [ty])
+        Foreign ↦ false
+        _ ↦ true
+    }
+}
+
+fn isHeld(xs: Seq[names.Term], ty: names.Term, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if names.same(xs[i], ty) then true
+    else isHeld(xs, ty, i + 1)
+}
+
+fn isPlaced(p: meaning.Program, ty: names.Term): Bool
+    failed ⇔ false
+{
+    match formOf(p, ty) {
+        Placed(_) ↦ true
+        _ ↦ false
+    }
+}
+
+fn isPart(p: meaning.Program, ty: names.Term, within: Seq[names.Term]): Bool
+    failed ⇔ false
+{
+    if isPlaced(p, ty) then false else isCarried(p, ty, within)
+}
+
+fn areFields(p: meaning.Program, xs: Seq[Field], i: ℕ, within: Seq[names.Term]): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then true
+    else if isPart(p, xs[i].ty, within) then areFields(p, xs, i + 1, within)
+    else false
+}
+
+fn areCases(p: meaning.Program, xs: Seq[Case], i: ℕ, within: Seq[names.Term]): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then true
+    else if areParts(p, xs[i].parts, 0, within) then areCases(p, xs, i + 1, within)
+    else false
+}
+
+fn areParts(p: meaning.Program, xs: Seq[names.Term], i: ℕ, within: Seq[names.Term]): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then true
+    else if isPart(p, xs[i], within) then areParts(p, xs, i + 1, within)
+    else false
+}
+
+// 一段だけの形。中身が C に渡せるかは調べない。
+fn formOf(p: meaning.Program, ty: names.Term): Carried
+    failed ⇔ false
+{
     if isText(ty) then PlainText
-    else if isTexts(ty) then Texts
-    else match ty {
+    else if let item: names.Term ≔ layout.itemOf(ty) then Listed(item)
+    else match shape.headOf(ty) {
+        names.Word(w) ↦ if w = "ℕ" then Whole(true) else if w = "ℤ" then Whole(false) else if w = "Bool" then Truth else Foreign
         names.Named(_, module, name) ↦
-            let xs: Seq[Case] ≔ casesFrom(p.definitions, module, name, 0, [])
-            if 0 ∈ indices(xs) ∧ isInterface(module) ∧ ¬hasParameters(p.definitions, module, name, 0) ∧ areCarried(p, xs, 0) then Cases(xs) else Foreign
+            if isHidden(p.hidden, module, name, 0) then Hidden
+            else if isInterface(module) then declaredFrom(p, shape.argumentsOf(ty), module, name, 0, [], [])
+            else Foreign
+        names.Node(tag, xs) ↦ if tag = "→" ∧ 1 ∈ indices(xs) ∧ isPositions(xs[0]) then Placed(xs[1]) else Foreign
         _ ↦ Foreign
     }
 }
 
-fn casesFrom(all: Seq[scope.Definition], module: Text, name: Text, i: ℕ, out: Seq[Case]): Seq[Case]
+fn isHidden(xs: Seq[meaning.Hidden], module: Text, name: Text, i: ℕ): Bool
     failed ⇔ false
 {
-    if i ∉ indices(all) then out
-    else if all[i].module = module ∧ all[i].name = name ∧ all[i].meaning = scope.CaseOf then
-        casesFrom(all, module, name, i + 1, out ++ [Case { label ≔ all[i].field, parts ≔ partsOf(all[i].body) }])
-    else casesFrom(all, module, name, i + 1, out)
+    if i ∉ indices(xs) then false
+    else if xs[i].module = module ∧ xs[i].name = name then true
+    else isHidden(xs, module, name, i + 1)
 }
 
-fn partsOf(x: names.Term): Seq[names.Term]
+// indices(引数)
+fn isPositions(t: names.Term): Bool
     failed ⇔ false
 {
-    match x {
-        names.Node(_, xs) ↦ xs
-        _ ↦ []
+    match t {
+        names.Node(tag, xs) ↦ tag = "call" ∧ 1 ∈ indices(xs) ∧ xs[0] = names.Word("indices") ∧ isArgument(xs[1])
+        _ ↦ false
     }
+}
+
+fn isArgument(t: names.Term): Bool
+    failed ⇔ false
+{
+    match t {
+        names.Local(_) ↦ true
+        _ ↦ false
+    }
+}
+
+fn declaredFrom(p: meaning.Program, args: Seq[names.Term], module: Text, name: Text, i: ℕ, fields: Seq[Field], cases: Seq[Case]): Carried
+    failed ⇔ false
+{
+    if i ∉ indices(p.definitions) then
+        if 0 ∈ indices(fields) then Fields(fields) else if 0 ∈ indices(cases) then Cases(cases) else Foreign
+    else
+        let d: scope.Definition ≔ p.definitions[i]
+        if d.module ≠ module ∨ d.name ≠ name then declaredFrom(p, args, module, name, i + 1, fields, cases)
+        else if d.meaning = scope.Stored then
+            let ty: names.Term ≔ expanded(p, solve.instantiate(d.body, args))
+            declaredFrom(p, args, module, name, i + 1, fields ++ [Field { label ≔ d.field, ty ≔ ty }], cases)
+        else if d.meaning = scope.CaseOf then
+            let parts: Seq[names.Term] ≔ allExpanded(p, shape.partsOf(solve.instantiate(d.body, args)), 0, [])
+            declaredFrom(p, args, module, name, i + 1, fields, cases ++ [Case { label ≔ d.field, parts ≔ parts }])
+        else declaredFrom(p, args, module, name, i + 1, fields, cases)
 }
 
 fn hasParameters(all: Seq[scope.Definition], module: Text, name: Text, i: ℕ): Bool
@@ -54,18 +184,6 @@ fn hasParameters(all: Seq[scope.Definition], module: Text, name: Text, i: ℕ): 
     else hasParameters(all, module, name, i + 1)
 }
 
-// 中身は、文字列か文字列の列を一つまで。
-fn areCarried(p: meaning.Program, xs: Seq[Case], i: ℕ): Bool
-    failed ⇔ false
-{
-    if i ∉ indices(xs) then true
-    else if 0 ∉ indices(xs[i].parts) then areCarried(p, xs, i + 1)
-    else if 1 ∈ indices(xs[i].parts) then false
-    else
-        let part: names.Term ≔ xs[i].parts[0]
-        if isText(part) ∨ isTexts(part) then areCarried(p, xs, i + 1) else false
-}
-
 // 名前
 
 fn stem(file: Text): Text
@@ -74,17 +192,63 @@ fn stem(file: Text): Text
     "Wheel_" ++ spelling.moduleOf(file)
 }
 
+// 型引数や要素の型は、名前の後ろに続ける。どの型も引数の個数が決まっているので、違う型の名前は重ならない。
 impl fn typeName(ty: names.Term): Text {
     if isText(ty) then "Wheel_Text"
-    else if isTexts(ty) then "Wheel_Texts"
+    else if let item: names.Term ≔ sequenceItem(ty) then if isText(item) then "Wheel_Texts" else "Wheel__Seq" ++ within(item)
+    else match shape.headOf(ty) {
+        names.Word(w) ↦ if w = "Bool" then "bool" else "Wheel_Int"
+        names.Named(_, module, name) ↦ stem(module) ++ "_" ++ name ++ argumentNames(shape.argumentsOf(ty))
+        _ ↦ "missing"
+    }
+}
+
+// 列と、列の位置からの写像。C ではどちらも、位置の順に並べた値
+fn sequenceItem(ty: names.Term): names.Term or none
+    failed ⇔ false
+{
+    if let item: names.Term ≔ layout.itemOf(ty) then item
     else match ty {
-        names.Named(_, module, name) ↦ stem(module) ++ "_" ++ name
+        names.Node(tag, xs) ↦ if tag = "→" ∧ 1 ∈ indices(xs) then xs[1] else ret none
+        _ ↦ ret none
+    }
+}
+
+fn argumentNames(xs: Seq[names.Term]): Text
+    failed ⇔ false
+{
+    if 0 ∈ indices(xs) then "__Of" ++ withinAll(xs, 0, "") else ""
+}
+
+fn withinAll(xs: Seq[names.Term], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else withinAll(xs, i + 1, out ++ within(xs[i]))
+}
+
+fn within(ty: names.Term): Text
+    failed ⇔ false
+{
+    if isText(ty) then "__Text"
+    else if let item: names.Term ≔ sequenceItem(ty) then "__Seq" ++ within(item)
+    else match shape.headOf(ty) {
+        names.Word(w) ↦ if w = "Bool" then "__Bool" else "__Int"
+        names.Named(_, module, name) ↦ "_" ++ spelling.moduleOf(module) ++ "_" ++ name ++ argumentNames(shape.argumentsOf(ty))
         _ ↦ "missing"
     }
 }
 
 impl fn exitName(ty: names.Term): Text {
-    typeName(ty) ++ "__Exit"
+    if ty = names.Word("Bool") then "Wheel_Bool__Exit" else typeName(ty) ++ "__Exit"
+}
+
+// C の予約語と、標準のヘッダーが置き換える名前には _ を付ける。wheel の名前に _ はない。
+impl fn fieldName(label: Text): Text {
+    if label ∈ {
+        "NULL", "alignas", "alignof", "asm", "auto", "bool", "break", "case", "char", "const", "constexpr", "continue", "default", "do", "double", "else",
+        "enum", "extern", "false", "float", "for", "goto", "if", "inline", "int", "long", "nullptr", "offsetof", "register", "restrict", "return", "short",
+        "signed", "sizeof", "static", "struct", "switch", "true", "typedef", "typeof", "union", "unreachable", "unsigned", "void", "volatile", "while"
+    } then label ++ "_" else label
 }
 
 impl fn functionName(b: meaning.Boundary): Text {
@@ -100,7 +264,7 @@ fn joined(s: Text, i: ℕ, out: Text): Text
 
 impl fn prototype(p: meaning.Program, b: meaning.Boundary): Text {
     let entities: Text ≔ entitiesFrom(b, 0, "Wheel_Allocator *allocator")
-    exitName(b.returns) ++ " " ++ functionName(b) ++ "(" ++ valuesFrom(p, b.values, 0, entities) ++ ")"
+    exitName(givenBy(p, b)) ++ " " ++ functionName(b) ++ "(" ++ valuesFrom(outerOf(p, b), 0, entities) ++ ")"
 }
 
 fn entitiesFrom(b: meaning.Boundary, i: ℕ, out: Text): Text
@@ -116,11 +280,11 @@ fn entityName(operates: Bool, i: ℕ): Text
     if ¬operates then "e" ++ spelling.decimal(i) else if i = 0 then "self" else "e" ++ spelling.decimal(i − 1)
 }
 
-fn valuesFrom(p: meaning.Program, xs: Seq[names.Term], i: ℕ, out: Text): Text
+fn valuesFrom(xs: Seq[names.Term], i: ℕ, out: Text): Text
     failed ⇔ false
 {
     if i ∉ indices(xs) then out
-    else valuesFrom(p, xs, i + 1, out ++ ", " ++ typeName(xs[i]) ++ " v" ++ spelling.decimal(i))
+    else valuesFrom(xs, i + 1, out ++ ", " ++ typeName(xs[i]) ++ " v" ++ spelling.decimal(i))
 }
 
 // 境目の宣言
@@ -147,7 +311,7 @@ fn obstaclesFrom(p: meaning.Program, file: Text, i: ℕ): Seq[names.Problem]
     if i ∉ indices(p.boundary) then []
     else
         let b: meaning.Boundary ≔ p.boundary[i]
-        let foreign: Seq[names.Term] ≔ foreignIn(p, b.values ++ [b.returns], 0)
+        let foreign: Seq[names.Term] ≔ foreignIn(p, outerOf(p, b), 0) ++ foreignResult(p, b)
         if file ≠ "" ∧ b.module ≠ file then obstaclesFrom(p, file, i + 1)
         else if 0 ∈ indices(foreign) then [unsupported(report.shown(foreign[0]) ++ " in a function shared with C", b.at)]
         else if isRepeated(p.boundary, b, 0, 0) then [unsupported("two functions with one name shared with C", b.at)]
@@ -164,8 +328,16 @@ fn foreignIn(p: meaning.Program, xs: Seq[names.Term], i: ℕ): Seq[names.Term]
     failed ⇔ false
 {
     if i ∉ indices(xs) then []
-    else if carried(p, xs[i]) = Foreign then [xs[i]]
-    else foreignIn(p, xs, i + 1)
+    else if isPart(p, xs[i], []) then foreignIn(p, xs, i + 1)
+    else [xs[i]]
+}
+
+// 位置からの写像を渡せるのは、入口の結果だけ
+fn foreignResult(p: meaning.Program, b: meaning.Boundary): Seq[names.Term]
+    failed ⇔ false
+{
+    let ty: names.Term ≔ givenBy(p, b)
+    if ¬isCarried(p, ty, []) ∨ (b.operates ∧ isPlaced(p, ty)) then [ty] else []
 }
 
 fn isRepeated(xs: Seq[meaning.Boundary], b: meaning.Boundary, i: ℕ, count: ℕ): Bool
@@ -230,17 +402,6 @@ fn isAmong(xs: Seq[Text], x: Text, i: ℕ): Bool
     else isAmong(xs, x, i + 1)
 }
 
-// 宣言が使う型を持つ、ほかのファイル
-fn usedFrom(p: meaning.Program, file: Text, i: ℕ, out: Seq[Text]): Seq[Text]
-    failed ⇔ false
-{
-    if i ∉ indices(p.boundary) then out
-    else if p.boundary[i].module ≠ file then usedFrom(p, file, i + 1, out)
-    else
-        let b: meaning.Boundary ≔ p.boundary[i]
-        usedFrom(p, file, i + 1, modulesFrom(b.entities, 0, modulesFrom(b.values ++ [b.returns], 0, out)))
-}
-
 fn othersFrom(xs: Seq[Text], file: Text, i: ℕ, out: Text): Text
     failed ⇔ false
 {
@@ -252,7 +413,7 @@ fn othersFrom(xs: Seq[Text], file: Text, i: ℕ, out: Text): Text
 fn isInterface(file: Text): Bool
     failed ⇔ false
 {
-    endsAt(file, ".effect.wh", 0) ∨ endsAt(file, ".platform.wh", 0)
+    endsAt(file, ".effect.wh", 0) ∨ endsAt(file, ".platform.wh", 0) ∨ endsAt(file, ".spec.wh", 0)
 }
 
 fn endsAt(s: Text, end: Text, i: ℕ): Bool
@@ -270,13 +431,149 @@ fn isSame(s: Text, i: ℕ, end: Text, k: ℕ): Bool
     else i ∉ indices(s) ∧ k ∉ indices(end)
 }
 
+// done は書いた型の名前、others は使う型を持つほかのファイル。numbers は整数か真偽値を使うこと
+record Writing {
+    file: Text
+    done: Seq[Text]
+    others: Seq[Text]
+    numbers: Bool
+    out: Text
+}
+
 impl fn header(p: meaning.Program, file: Text): Header {
     let problems: Seq[names.Problem] ≔ obstacles(p, file)
     if 0 ∈ indices(problems) then Unmade(problems[0])
     else
         let start: Text ≔ "// Made by wheel1 from " ++ file ++ ".\n#pragma once\n#include \"wheel.h\"\n"
-        let entities: Text ≔ resourceTypes(p.resources, file, 0, othersFrom(usedFrom(p, file, 0, []), file, 0, start) ++ "\n")
-        Made(prototypesFrom(p, file, 0, typesFrom(p, file, 0, entities)))
+        let own: Writing ≔ ownFrom(p, 0, Writing { file ≔ file, done ≔ [], others ≔ holdersOf(p, file, 0, []), numbers ≔ false, out ≔ "" })
+        let all: Writing ≔ usedFrom(p, 0, own)
+        let entities: Text ≔ resourceTypes(p.resources, file, 0, othersFrom(all.others, file, 0, if all.numbers then start ++ "#include \"numbers.h\"\n" else start) ++ "\n")
+        Made(prototypesFrom(p, file, 0, entities ++ all.out))
+}
+
+fn holdersOf(p: meaning.Program, file: Text, i: ℕ, out: Seq[Text]): Seq[Text]
+    failed ⇔ false
+{
+    if i ∉ indices(p.boundary) then out
+    else holdersOf(p, file, i + 1, if p.boundary[i].module = file then modulesFrom(p.boundary[i].entities, 0, out) else out)
+}
+
+// このファイルで宣言した型。C に渡せない型は、使う関数がなければ書かない。
+fn ownFrom(p: meaning.Program, i: ℕ, w: Writing): Writing
+    failed ⇔ false
+{
+    if i ∉ indices(p.definitions) then w
+    else
+        let d: scope.Definition ≔ p.definitions[i]
+        if d.module ≠ w.file ∨ d.meaning ∉ {scope.CaseOf, scope.Stored} ∨ hasParameters(p.definitions, d.module, d.name, 0) then ownFrom(p, i + 1, w)
+        else ownFrom(p, i + 1, provided(p, names.Named(names.TypeName, d.module, d.name), w))
+}
+
+fn usedFrom(p: meaning.Program, i: ℕ, w: Writing): Writing
+    failed ⇔ false
+{
+    if i ∉ indices(p.boundary) then w
+    else if p.boundary[i].module ≠ w.file then usedFrom(p, i + 1, w)
+    else usedFrom(p, i + 1, providedAll(p, outerOf(p, p.boundary[i]) ++ [givenBy(p, p.boundary[i])], 0, w))
+}
+
+fn providedAll(p: meaning.Program, xs: Seq[names.Term], i: ℕ, w: Writing): Writing
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then w else providedAll(p, xs, i + 1, provided(p, xs[i], w))
+}
+
+// 型とその中身の宣言を、中身を先にして書く。
+fn provided(p: meaning.Program, ty: names.Term, w: Writing): Writing
+    failed ⇔ false
+{
+    let name: Text ≔ typeName(ty)
+    if isAmong(w.done, name, 0) then w
+    else match carried(p, ty) {
+        Hidden ↦ written(w, name, "\n" ++ ended(name, "typedef const struct " ++ name ++ "__Value *"))
+        Listed(item) ↦ if name = "Wheel_Texts" then w else listed(name, item, provided(p, item, w))
+        Placed(item) ↦ if name = "Wheel_Texts" then w else listed(name, item, provided(p, item, w))
+        Whole(_) ↦ numbered(w)
+        Truth ↦ numbered(w)
+        Fields(xs) ↦
+            if isElsewhere(ty, w.file) then fromOther(ty, w)
+            else declaring(ty, name, "typedef struct {" ++ fieldsFrom(xs, 0, "") ++ " } ", providedFields(p, xs, 0, w))
+        Cases(xs) ↦
+            if isElsewhere(ty, w.file) then fromOther(ty, w)
+            else
+                let fields: Text ≔ caseFields(xs, 0, "")
+                let tags: Text ≔ "typedef enum { " ++ tagsFrom(name, xs, 0, "") ++ " } " ++ name ++ "__Tag;\n"
+                let whole: Text ≔ tags ++ "typedef struct { " ++ name ++ "__Tag tag;" ++ (if fields = "" then "" else " union {" ++ fields ++ " };") ++ " } "
+                declaring(ty, name, whole, providedCases(p, xs, 0, w))
+        _ ↦ w
+    }
+}
+
+fn numbered(w: Writing): Writing
+    failed ⇔ false
+{
+    Writing { file ≔ w.file, done ≔ w.done, others ≔ w.others, numbers ≔ true, out ≔ w.out }
+}
+
+fn written(w: Writing, name: Text, text: Text): Writing
+    failed ⇔ false
+{
+    Writing { file ≔ w.file, done ≔ w.done ++ [name], others ≔ w.others, numbers ≔ w.numbers, out ≔ w.out ++ text }
+}
+
+fn ended(name: Text, start: Text): Text
+    failed ⇔ false
+{
+    start ++ name ++ ";\ntypedef struct { bool failed, defined; " ++ name ++ " value; } " ++ name ++ "__Exit;\n"
+}
+
+// 型引数や要素の型を入れた型は、使うヘッダーのどれにも書く。
+fn guarded(name: Text, start: Text): Text
+    failed ⇔ false
+{
+    "\n#ifndef " ++ name ++ "__Defined\n#define " ++ name ++ "__Defined\n" ++ ended(name, start) ++ "#endif\n"
+}
+
+fn listed(name: Text, item: names.Term, w: Writing): Writing
+    failed ⇔ false
+{
+    written(w, name, guarded(name, "typedef struct { size_t len; const " ++ typeName(item) ++ " *items; } "))
+}
+
+fn declaring(ty: names.Term, name: Text, start: Text, w: Writing): Writing
+    failed ⇔ false
+{
+    written(w, name, if 0 ∈ indices(shape.argumentsOf(ty)) then guarded(name, start) else "\n" ++ ended(name, start))
+}
+
+fn isElsewhere(ty: names.Term, file: Text): Bool
+    failed ⇔ false
+{
+    0 ∉ indices(shape.argumentsOf(ty)) ∧ ¬isOf(ty, file)
+}
+
+fn fromOther(ty: names.Term, w: Writing): Writing
+    failed ⇔ false
+{
+    Writing { file ≔ w.file, done ≔ w.done, others ≔ modulesFrom([ty], 0, w.others), numbers ≔ w.numbers, out ≔ w.out }
+}
+
+fn providedFields(p: meaning.Program, xs: Seq[Field], i: ℕ, w: Writing): Writing
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then w else providedFields(p, xs, i + 1, provided(p, xs[i].ty, w))
+}
+
+fn providedCases(p: meaning.Program, xs: Seq[Case], i: ℕ, w: Writing): Writing
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then w else providedCases(p, xs, i + 1, providedAll(p, xs[i].parts, 0, w))
+}
+
+fn fieldsFrom(xs: Seq[Field], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else fieldsFrom(xs, i + 1, out ++ " " ++ typeName(xs[i].ty) ++ " " ++ fieldName(xs[i].label) ++ ";")
 }
 
 fn resourceTypes(xs: Seq[names.Term], file: Text, i: ℕ, out: Text): Text
@@ -295,39 +592,6 @@ fn isOf(ty: names.Term, file: Text): Bool
     }
 }
 
-// 宣言した順。C に渡せない型は、使う関数がなければ書かない。
-fn typesFrom(p: meaning.Program, file: Text, i: ℕ, out: Text): Text
-    failed ⇔ false
-{
-    if i ∉ indices(p.definitions) then out
-    else
-        let d: scope.Definition ≔ p.definitions[i]
-        if d.module ≠ file ∨ d.meaning ≠ scope.CaseOf ∨ isEarlier(p.definitions, d, 0, i) then typesFrom(p, file, i + 1, out)
-        else typesFrom(p, file, i + 1, typeOf(p, names.Named(names.TypeName, d.module, d.name), out))
-}
-
-fn isEarlier(all: Seq[scope.Definition], d: scope.Definition, i: ℕ, end: ℕ): Bool
-    failed ⇔ false
-{
-    if i ≥ end ∨ i ∉ indices(all) then false
-    else if all[i].module = d.module ∧ all[i].name = d.name ∧ all[i].meaning = scope.CaseOf then true
-    else isEarlier(all, d, i + 1, end)
-}
-
-fn typeOf(p: meaning.Program, ty: names.Term, out: Text): Text
-    failed ⇔ false
-{
-    match carried(p, ty) {
-        Cases(xs) ↦
-            let name: Text ≔ typeName(ty)
-            let fields: Text ≔ fieldsFrom(p, xs, 0, "")
-            let tags: Text ≔ out ++ "\ntypedef enum { " ++ tagsFrom(name, xs, 0, "") ++ " } " ++ name ++ "__Tag;\n"
-            let whole: Text ≔ tags ++ "typedef struct { " ++ name ++ "__Tag tag;" ++ (if fields = "" then "" else " union {" ++ fields ++ " };") ++ " } " ++ name ++ ";\n"
-            whole ++ "typedef struct { bool failed, defined; " ++ name ++ " value; } " ++ name ++ "__Exit;\n"
-        _ ↦ out
-    }
-}
-
 fn tagsFrom(name: Text, xs: Seq[Case], i: ℕ, out: Text): Text
     failed ⇔ false
 {
@@ -335,12 +599,19 @@ fn tagsFrom(name: Text, xs: Seq[Case], i: ℕ, out: Text): Text
     else tagsFrom(name, xs, i + 1, out ++ (if i = 0 then "" else ", ") ++ name ++ "__Case_" ++ xs[i].label)
 }
 
-fn fieldsFrom(p: meaning.Program, xs: Seq[Case], i: ℕ, out: Text): Text
+fn caseFields(xs: Seq[Case], i: ℕ, out: Text): Text
     failed ⇔ false
 {
     if i ∉ indices(xs) then out
-    else if 0 ∉ indices(xs[i].parts) then fieldsFrom(p, xs, i + 1, out)
-    else fieldsFrom(p, xs, i + 1, out ++ " " ++ typeName(xs[i].parts[0]) ++ " as_" ++ xs[i].label ++ ";")
+    else if 0 ∉ indices(xs[i].parts) then caseFields(xs, i + 1, out)
+    else if 1 ∉ indices(xs[i].parts) then caseFields(xs, i + 1, out ++ " " ++ typeName(xs[i].parts[0]) ++ " as_" ++ xs[i].label ++ ";")
+    else caseFields(xs, i + 1, out ++ " struct {" ++ partFields(xs[i].parts, 0, "") ++ " } as_" ++ xs[i].label ++ ";")
+}
+
+fn partFields(xs: Seq[names.Term], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else partFields(xs, i + 1, out ++ " " ++ typeName(xs[i]) ++ " p" ++ spelling.decimal(i) ++ ";")
 }
 
 fn prototypesFrom(p: meaning.Program, file: Text, i: ℕ, out: Text): Text

@@ -8,9 +8,15 @@ impl fn plain(f: code.Function): code.Block {
     let s: code.Side ≔ acceptOf(f)
     let id: ℕ ≔ higher(walk.topOf(s.steps), topOfSlots(f.params, 0, 0)) + 1
     code.Block {
-        steps ≔ stagesOf(s) ++ [code.Call(code.Slot { id ≔ id, ty ≔ f.returns }, f.at, f.args, [], argumentsFrom(f.params, givenOf(f), 0, []))]
+        steps ≔ stagesOf(s) ++ [code.Call(code.Slot { id ≔ id, ty ≔ f.returns }, f.at, f.args, positions(f.entities, 0, []), argumentsFrom(f.params, givenOf(f), 0, []))]
         end ≔ code.Return(id)
     }
+}
+
+fn positions(xs: Seq[names.Term], i: ℕ, out: Seq[ℕ]): Seq[ℕ]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else positions(xs, i + 1, out ++ [i])
 }
 
 fn givenOf(f: code.Function): Seq[ℕ]

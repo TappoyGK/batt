@@ -164,7 +164,7 @@ fn join(f: Facts, a: ℕ, b: ℕ): Facts
         computed ≔ (x.computed ∨ y.computed) ∧ c = Unknown, derived ≔ (x.derived ∨ y.derived) ∧ c = Unknown
         constant ≔ c, types ≔ x.types ++ y.types
     }
-    let clash: Bool ≔ (x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ areOtherCases(f, i, find(f, b))
+    let clash: Bool ≔ (x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ areOtherCases(f, i, find(f, b)) ∨ areBornApart(f, i, find(f, b))
     Facts {
         count ≔ f.count, origins ≔ f.origins, forms ≔ f.forms, roots ≔ redirected(f.roots, find(f, b), i, 0, [])
         classes ≔ replaced(f.classes, i, merged, 0, []), made ≔ f.made, rows ≔ more.rows, choices ≔ f.choices, apart ≔ f.apart
@@ -296,8 +296,126 @@ impl fn compare(f: Facts, a: ℕ, b: ℕ): Relation {
     else if hasForm(f, a) ∨ hasForm(f, b) then
         let d: Linear ≔ combined(formOf(f, a), 1, formOf(f, b), −1)
         if 0 ∈ indices(d.parts) then Open else if d.plus = 0 then Equal else Different
-    else if areOtherCases(f, find(f, a), find(f, b)) then Different
+    else if areOtherCases(f, find(f, a), find(f, b)) ∨ areBornApart(f, find(f, a), find(f, b)) then Different
     else Open
+}
+
+// 個体の生まれた時期
+
+record Birth {
+    id: ℕ
+    since: ℕ
+}
+
+fn areBornApart(f: Facts, a: ℕ, b: ℕ): Bool
+    failed ⇔ false
+{
+    let x: Birth ≔ birthOf(f, a, 0)
+    let y: Birth ≔ birthOf(f, b, 0)
+    if x.id > 0 ∧ y.id > 0 then x.id ≠ y.id
+    else if x.id > 0 then isOlder(f, b, x.since, 4)
+    else if y.id > 0 then isOlder(f, a, y.since, 4)
+    else false
+}
+
+// 関数の中の、どの時期に生まれたか。分からなければ番号は 0。
+fn birthOf(f: Facts, root: ℕ, i: ℕ): Birth
+    failed ⇔ false
+{
+    if i ∉ indices(f.made) then Birth { id ≔ 0, since ≔ 0 }
+    else match f.made[i].how {
+        BornIn(id, since) ↦
+            if id > 0 ∧ touches(f, f.made[i].args, root, 0) ∧ isKnownTrue(f, f.made[i].value) then Birth { id ≔ id, since ≔ since }
+            else birthOf(f, root, i + 1)
+        _ ↦ birthOf(f, root, i + 1)
+    }
+}
+
+fn isKnownTrue(f: Facts, v: ℕ): Bool
+    failed ⇔ false
+{
+    let x: Class ≔ classOf(f, v)
+    x.constant = Truth(true)
+}
+
+// 番号が since より前の値か、そのような値だけから取り出した値。その時期より前からある。
+fn isOlder(f: Facts, v: ℕ, since: ℕ, depth: ℕ): Bool
+    failed ⇔ false
+{
+    if hasEarlier(f, find(f, v), since, 0) then true
+    else if depth = 0 then false
+    else isTakenFrom(f, find(f, v), since, depth − 1, 0)
+}
+
+fn hasEarlier(f: Facts, root: ℕ, since: ℕ, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ≥ since ∨ i ∉ indices(f.roots) then false
+    else if f.roots[i] = root then true
+    else hasEarlier(f, root, since, i + 1)
+}
+
+fn isTakenFrom(f: Facts, root: ℕ, since: ℕ, depth: ℕ, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(f.made) then false
+    else if isTakenBy(f, f.made[i], root, since, depth) then true
+    else isTakenFrom(f, root, since, depth, i + 1)
+}
+
+fn isTakenBy(f: Facts, x: Made, root: ℕ, since: ℕ, depth: ℕ): Bool
+    failed ⇔ false
+{
+    match x.how {
+        CaseOf(_, _, _) ↦ if touches(f, x.args, root, 0) then isOlder(f, x.value, since, depth) else false
+        MemberOf ↦
+            if 0 ∉ indices(x.args) ∨ 1 ∉ indices(x.args) then false
+            else if find(f, x.args[0]) = root ∧ isKnownTrue(f, x.value) then isOlder(f, x.args[1], since, depth)
+            else false
+        _ ↦ if takes(x.how) ∧ find(f, x.value) = root ∧ 0 ∈ indices(x.args) then areOlder(f, x.args, since, depth, 0) else false
+    }
+}
+
+fn areOlder(f: Facts, xs: Seq[ℕ], since: ℕ, depth: ℕ, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then true
+    else if isOlder(f, xs[i], since, depth) then areOlder(f, xs, since, depth, i + 1)
+    else false
+}
+
+// 部分から個体を増やさずに作る値
+fn takes(how: How): Bool
+    failed ⇔ false
+{
+    match how {
+        FieldOf(_) ↦ true
+        ItemAt ↦ true
+        ValueAt ↦ true
+        DomainOf ↦ true
+        SetJoin(_) ↦ true
+        JoinOf ↦ true
+        Called(_) ↦ true
+        _ ↦ false
+    }
+}
+
+impl fn born(f: Facts, v: ℕ, id: ℕ, since: ℕ): Constant {
+    if isBorn(f, find(f, v), id, 0) then Truth(true)
+    else if isOlder(f, v, since, 4) then Truth(false)
+    else Unknown
+}
+
+fn isBorn(f: Facts, root: ℕ, id: ℕ, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(f.made) then false
+    else match f.made[i].how {
+        BornIn(other, _) ↦
+            if (id = 0 ∨ other = id) ∧ touches(f, f.made[i].args, root, 0) ∧ isKnownTrue(f, f.made[i].value) then true
+            else isBorn(f, root, id, i + 1)
+        _ ↦ isBorn(f, root, id, i + 1)
+    }
 }
 
 // 直和の別のケースとして作った二つの値
@@ -438,11 +556,36 @@ fn ofForm(f: Facts, x: Linear): Valued
 {
     if 0 ∉ indices(x.parts) then constant(f, Number(x.plus))
     else if 1 ∉ indices(x.parts) ∧ x.plus = 0 ∧ x.parts[0].times = 1 then Valued { value ≔ x.parts[0].value, facts ≔ f }
+    // 同じ形の値を共有すれば、それを部分に持つ値も同じになる。
+    else if let v: ℕ ≔ valueWithForm(f, x, 0) then Valued { value ≔ v, facts ≔ f }
     else derived(f, x)
+}
+
+fn valueWithForm(f: Facts, x: Linear, i: ℕ): ℕ or none
+    failed ⇔ false
+{
+    if i ∉ indices(f.forms) then ret none
+    else if f.forms[i] = x then i
+    else valueWithForm(f, x, i + 1)
 }
 
 impl fn sum(f: Facts, a: ℕ, b: ℕ, times: ℤ): Valued {
     ofForm(f, combined(formOf(f, a), 1, formOf(f, b), times))
+}
+
+fn product(f: Facts, args: Seq[ℕ]): Valued
+    failed ⇔ false
+{
+    if let v: ℕ ≔ knownAs(f, ProductOf, args) then Valued { value ≔ v, facts ≔ f }
+    else
+        let x: Valued ≔ opaque(f)
+        Valued { value ≔ x.value, facts ≔ remember(x.facts, ProductOf, args, x.value) }
+}
+
+fn inOrder(a: ℕ, b: ℕ): Seq[ℕ]
+    failed ⇔ false
+{
+    if a ≤ b then [a, b] else [b, a]
 }
 
 impl fn multiplied(f: Facts, a: ℕ, b: ℕ): Valued {
@@ -450,7 +593,12 @@ impl fn multiplied(f: Facts, a: ℕ, b: ℕ): Valued {
     let y: Linear ≔ formOf(f, b)
     if 0 ∉ indices(x.parts) then ofForm(f, combined(y, x.plus, noForm(), 0))
     else if 0 ∉ indices(y.parts) then ofForm(f, combined(x, y.plus, noForm(), 0))
-    else opaque(f)
+    else
+        let args: Seq[ℕ] ≔ inOrder(find(f, a), find(f, b))
+        let v: Valued ≔ product(f, args)
+        // 二乗と、負でない数どうしの積は、負でない。
+        let natural: Bool ≔ if find(f, a) = find(f, b) then true else proves(f, AtLeast(x)) ∧ proves(f, AtLeast(y))
+        if natural then Valued { value ≔ v.value, facts ≔ asNatural(v.facts, v.value) } else v
 }
 
 fn withRow(f: Facts, x: Linear): Facts

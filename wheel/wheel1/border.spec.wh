@@ -4,8 +4,14 @@ use names
 // C で書いたプラットフォームと外部の操作との境目。C での名前と型を決め、ヘッダーを作る。
 // 名前の _ は利用者の名前どうしをつなぎ、__ の後ろはこの処理系が付けた役割を表す。
 
-// 境目を越えられる値。Foreign は、C での形を決めていない型。
-type Carried ≔ PlainText | Texts | Cases(Seq[Case]) | Foreign
+// 境目を越えられる値。Whole は整数で、ℕ なら true。Placed は、引数の列の位置から値への写像。
+// Hidden は、アプリが選び、C からは中身が見えない型。Foreign は、C での形を決めていない型。
+type Carried ≔ PlainText | Whole(Bool) | Truth | Listed(names.Term) | Placed(names.Term) | Fields(Seq[Field]) | Cases(Seq[Case]) | Hidden | Foreign
+
+record Field {
+    label: Text
+    ty: names.Term
+}
 
 record Case {
     label: Text
@@ -14,6 +20,13 @@ record Case {
 
 type Header ≔ Made(Text) | Unmade(names.Problem)
 
+// 引数と結果の、C から見た型。別名は開いてある。
+fn outerOf(p: meaning.Program, b: meaning.Boundary): Seq[names.Term]
+    failed ⇔ false
+
+fn givenBy(p: meaning.Program, b: meaning.Boundary): names.Term
+    failed ⇔ false
+
 fn carried(p: meaning.Program, ty: names.Term): Carried
     failed ⇔ false
 
@@ -21,6 +34,10 @@ fn typeName(ty: names.Term): Text
     failed ⇔ false
 
 fn exitName(ty: names.Term): Text
+    failed ⇔ false
+
+// レコードの項目の、C での名前
+fn fieldName(label: Text): Text
     failed ⇔ false
 
 fn functionName(b: meaning.Boundary): Text
@@ -41,6 +58,6 @@ fn obstacles(p: meaning.Program, file: Text): Seq[names.Problem]
 fn includes(p: meaning.Program): Text
     failed ⇔ false
 
-// .effect.wh か .platform.wh の公開宣言一枚に対する C ヘッダー
+// .effect.wh、.platform.wh、.spec.wh の公開宣言一枚に対する C ヘッダー
 fn header(p: meaning.Program, file: Text): Header
     failed ⇔ false

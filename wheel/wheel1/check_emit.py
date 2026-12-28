@@ -93,7 +93,15 @@ def run_group(compilers, folder, index, group, flags):
     return count, problems
 
 
-def verdicts(old, new, folder, index, files):
+def witnessed(seed, verdict):
+    """無作為なプログラムが、拒否した位置で本当に違反する引数があるか。モデルは、呼び出しの引数の違反に位置を付けない。"""
+    kind, (_, byte) = verdict
+    p = random_programs.Program(seed)
+    found = (p.outcome(f, args) for f in p.functions for args in p.inputs(f))
+    return any(len(x) == 2 and (x[1] == byte or kind == "membership" and x == ("ℕ", None)) for x in found)
+
+
+def verdicts(old, new, folder, index, files, seed):
     base = Path(folder, f"check{index}")
     write(base, files, ())
     for extra in ("paths", "roots"):
@@ -103,7 +111,12 @@ def verdicts(old, new, folder, index, files):
     # wheel0 が読まない刻みの型と ∈ ℕ は、wheel1 だけが判定する。
     if not same and b[0] == "unsupported" and "does not support" in b[1] and ("this type" in b[1] or "in an expression" in b[1]):
         same = True
-    return a[0], None if same else f"wheel1: {a}\nwheel0: {b}\n{files['m.spec.wh'][-600:]}{files['m.wh'][:900]}"
+    # 積の符号と、同じ積が等しいことは、wheel1 だけが使う。受理なら、wheel1 の C を動かした結果をモデルと比べる。
+    # その先の誤りまで進んで拒否したなら、モデルで違反する引数を探す。
+    if not same and b[0] == "unsupported" and "×" in files["m.spec.wh"] + files["m.wh"] and \
+            "deciding whether" in b[1] and ("this value is in ℕ" in b[1] or "keeps this" in b[1]):
+        same = a[0] == "accept" or isinstance(seed, int) and witnessed(seed, a)
+    return a[0], b[0] == "accept", None if same else f"wheel1: {a}\nwheel0: {b}\n{files['m.spec.wh'][-600:]}{files['m.wh'][:900]}"
 
 
 def main():
@@ -148,12 +161,16 @@ def main():
         inputs = [(random_programs.Program(i).files, i) for i in range(seed, seed + PROGRAMS)]
         inputs += [(files, calls) for files, _, calls in runs()]
         inputs += [(files, None) for files, _, _ in written()]
-        results = list(pool.map(lambda x: verdicts(old, two, folder, *x), [(i, f) for i, (f, _) in enumerate(inputs)]))
-        problems += [p for _, p in results if p]
-        accepted = [(files, list(random_calls(extra) if isinstance(extra, int) else hand_calls(extra)))
-                    for (files, extra), (kind, _) in zip(inputs, results) if kind == "accept" and extra is not None]
-        groups = [accepted[i:i + GROUP] for i in range(0, len(accepted), GROUP)]
-        done = list(pool.map(lambda x: run_group({"wheel0": old, "wheel1": two}, folder, *x, flags), enumerate(groups)))
+        results = list(pool.map(lambda x: verdicts(old, two, folder, *x), [(i, f, e) for i, (f, e) in enumerate(inputs)]))
+        problems += [p for *_, p in results if p]
+        def grouped(both):
+            some = [(files, list(random_calls(extra) if isinstance(extra, int) else hand_calls(extra)))
+                    for (files, extra), (kind, too, _) in zip(inputs, results) if kind == "accept" and too == both and extra is not None]
+            return [({"wheel0": old, "wheel1": two} if both else {"wheel1": two}, some[i:i + GROUP]) for i in range(0, len(some), GROUP)]
+        groups = grouped(True) + grouped(False)
+        accepted = sum(len(group) for _, group in groups)
+        alone = sum(len(group) for compilers, group in groups if len(compilers) == 1)
+        done = list(pool.map(lambda x: run_group(x[1][0], folder, x[0], x[1][1], flags), enumerate(groups)))
         problems += [p for _, found in done for p in found]
         size = second.stat().st_size
     for p in problems[:int(os.environ.get("SHOW", "5"))]:
@@ -161,7 +178,7 @@ def main():
     if problems:
         sys.exit(f"{len(problems)} problems")
     print(f"wheel1 emit: C of itself is a fixed point ({size} bytes), {len(cases)} conformance cases twice, {len(inputs)} verdicts, "
-          f"{len(accepted)} programs in C, {sum(n for n, _ in done)} calls")
+          f"{accepted} programs in C, {alone} of them only by wheel1, {sum(n for n, _ in done)} calls")
 
 
 if __name__ == "__main__":

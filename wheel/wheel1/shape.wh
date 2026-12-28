@@ -27,6 +27,39 @@ impl fn partsOf(x: names.Term): Seq[names.Term] {
     }
 }
 
+impl fn headOf(t: names.Term): names.Term {
+    let xs: Seq[names.Term] ≔ partsOf(t)
+    if isApplied(t) ∧ 0 ∈ indices(xs) then xs[0] else t
+}
+
+impl fn argumentsOf(t: names.Term): Seq[names.Term] {
+    if isApplied(t) then restOf(partsOf(t), 1, []) else []
+}
+
+fn restOf(xs: Seq[names.Term], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else restOf(xs, i + 1, out ++ [xs[i]])
+}
+
+fn isApplied(t: names.Term): Bool
+    failed ⇔ false
+{
+    match t {
+        names.Node(tag, xs) ↦ tag = "apply" ∧ 0 ∈ indices(xs) ∧ isNamed(xs[0])
+        _ ↦ false
+    }
+}
+
+fn isNamed(t: names.Term): Bool
+    failed ⇔ false
+{
+    match t {
+        names.Named(_, _, _) ↦ true
+        _ ↦ false
+    }
+}
+
 // 作用の列と値の列を分けて返す。
 fn arguments(k: Known, effects: Seq[names.Term], values: Seq[names.Term]): Shaped
     failed ⇔ false

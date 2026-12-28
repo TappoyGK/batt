@@ -2,6 +2,7 @@ use code
 use names
 use scope
 use shape
+use solve
 use spelling
 
 impl fn arrange(definitions: Seq[scope.Definition], subsets: Seq[code.Subset], derived: Seq[code.Derived], functions: Seq[code.Function]): Arranged {
@@ -178,10 +179,10 @@ fn formOf(l: Layout, ty: names.Term): Form
     failed ⇔ false
 {
     if let item: names.Term ≔ itemOf(ty) then Items(item)
-    else match ty {
+    else match shape.headOf(ty) {
         names.Named(_, module, name) ↦
             // 定義のない型は個体の種類
-            if isDefined(l.definitions, module, name, 0) then declared(l.definitions, module, name, 0, [], []) else Plain
+            if isDefined(l.definitions, module, name, 0) then declared(l.definitions, shape.argumentsOf(ty), module, name, 0, [], []) else Plain
         names.Node(tag, xs) ↦
             if tag = "tuple" then Members(positioned(xs, 0, []))
             else if tag = "→" ∧ 0 ∈ indices(xs) ∧ 1 ∈ indices(xs) then Pairs(xs[0], xs[1])
@@ -226,18 +227,19 @@ impl fn itemOf(ty: names.Term): names.Term or none {
     }
 }
 
-fn declared(all: Seq[scope.Definition], module: Text, name: Text, i: ℕ, fields: Seq[Member], cases: Seq[Variant]): Form
+// args は型に付けた型引数
+fn declared(all: Seq[scope.Definition], args: Seq[names.Term], module: Text, name: Text, i: ℕ, fields: Seq[Member], cases: Seq[Variant]): Form
     failed ⇔ false
 {
     if i ∉ indices(all) then
         if 0 ∈ indices(fields) then Members(fields) else if 0 ∈ indices(cases) then Variants(cases) else Missing
-    else if all[i].name ≠ name ∨ all[i].module ≠ module then declared(all, module, name, i + 1, fields, cases)
-    else if all[i].meaning = scope.Parameters ∧ all[i].body = names.Count(0) then declared(all, module, name, i + 1, fields, cases)
+    else if all[i].name ≠ name ∨ all[i].module ≠ module then declared(all, args, module, name, i + 1, fields, cases)
+    else if all[i].meaning = scope.Parameters then declared(all, args, module, name, i + 1, fields, cases)
     else if all[i].meaning = scope.Stored then
-        declared(all, module, name, i + 1, fields ++ [Member { label ≔ all[i].field, ty ≔ fieldShape(all, all[i]) }], cases)
-    else if all[i].meaning = scope.Computed then declared(all, module, name, i + 1, fields, cases)
+        declared(all, args, module, name, i + 1, fields ++ [Member { label ≔ all[i].field, ty ≔ solve.instantiate(fieldShape(all, all[i]), args) }], cases)
+    else if all[i].meaning = scope.Computed then declared(all, args, module, name, i + 1, fields, cases)
     else if all[i].meaning = scope.CaseOf then
-        declared(all, module, name, i + 1, fields, cases ++ [Variant { label ≔ all[i].field, parts ≔ shape.partsOf(all[i].body) }])
+        declared(all, args, module, name, i + 1, fields, cases ++ [Variant { label ≔ all[i].field, parts ≔ shape.partsOf(solve.instantiate(all[i].body, args)) }])
     else Missing
 }
 
@@ -355,6 +357,7 @@ fn visit(l: Layout, x: code.Value): Layout
         code.Given(a) ↦ visit(l, a)
         code.NumberOf(a) ↦ visit(l, a)
         code.CharOf(a) ↦ visit(l, a)
+        code.IsNew(a) ↦ visit(l, a)
         _ ↦ l
     }
 }
@@ -400,6 +403,7 @@ fn step(l: Layout, x: code.Step): Layout
     match x {
         code.Call(slot, _, _, _, xs) ↦ visitAll(add(l, slot.ty), xs, 0)
         code.Set(slot, a) ↦ visit(add(l, slot.ty), a)
+        code.Bear(slot) ↦ add(l, slot.ty)
         code.Pick(slot, a, yes, no) ↦ side(side(visit(add(l, slot.ty), a), yes), no)
         code.Leave(a, b) ↦ block(visit(l, a), b)
         code.Take(_, slot, absent) ↦ blocksFrom(add(l, slot.ty), absent, 0)

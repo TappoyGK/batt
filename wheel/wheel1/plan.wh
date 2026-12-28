@@ -55,7 +55,7 @@ fn withFunctions(p: meaning.Program, xs: Seq[code.Function]): meaning.Program
 {
     meaning.Program {
         definitions ≔ p.definitions, functions ≔ xs, subsets ≔ p.subsets, derived ≔ p.derived, checks ≔ p.checks, kept ≔ p.kept
-        proofs ≔ p.proofs, outside ≔ p.outside, boundary ≔ p.boundary, resources ≔ p.resources
+        proofs ≔ p.proofs, outside ≔ p.outside, births ≔ p.births, boundary ≔ p.boundary, hidden ≔ p.hidden, resources ≔ p.resources
     }
 }
 
@@ -1021,7 +1021,7 @@ fn rootOf(x: Placing, a: code.Value): ℕ
 fn isStored(all: Seq[scope.Definition], ty: names.Term, label: Text, i: ℕ): Bool
     failed ⇔ false
 {
-    match ty {
+    match shape.headOf(ty) {
         names.Named(_, module, name) ↦
             if i ∉ indices(all) then false
             else if all[i].module = module ∧ all[i].name = name ∧ all[i].meaning = scope.Stored ∧ all[i].field = label then true
@@ -1069,7 +1069,7 @@ fn separate(x: Placing, a: code.Value, i: ℕ, out: Seq[code.Value]): Seq[code.V
 fn separateFrom(all: Seq[scope.Definition], ty: names.Term, root: code.Value, label: Text, i: ℕ, out: Seq[code.Value]): Seq[code.Value]
     failed ⇔ false
 {
-    match ty {
+    match shape.headOf(ty) {
         names.Named(_, module, name) ↦
             if i ∉ indices(all) then out
             else if all[i].module = module ∧ all[i].name = name ∧ all[i].meaning = scope.Stored ∧ all[i].field ≠ label then

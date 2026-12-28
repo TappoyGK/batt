@@ -35,6 +35,8 @@ type How ≔
     | CaseOf(Text, Text, Text)
     | Called(names.Place)
     | Ends(names.Place)            // 停止すると分かっている呼び出し
+    | BornIn(ℕ, ℕ)                 // その時期に生まれた個体。真偽値。時期の番号と、始まる前にあった値の番号の限り
+    | ProductOf                    // 二つの整数の積。小さい番号の値が先
     | SizeOf                       // 集合の要素の数
     | MemberOf                     // 要素と集合。真偽値
     | DomainOf | ValueAt | IndicesOf
@@ -136,6 +138,11 @@ fn unite(f: Facts, a: ℕ, b: ℕ): Facts
     failed ⇔ false
 
 fn compare(f: Facts, a: ℕ, b: ℕ): Relation
+    failed ⇔ false
+
+// 個体が、時期 id に生まれたかどうか。since は時期が始まる前にあった値の番号の限り。
+// 時期 0 は調べている関数全体で、ほかの時期はその中の一つの生成か呼び出し。互いに重ならない。
+fn born(f: Facts, v: ℕ, id: ℕ, since: ℕ): Constant
     failed ⇔ false
 
 // 値の等しさのほかに条件がない。

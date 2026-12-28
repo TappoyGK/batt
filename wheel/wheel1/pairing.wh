@@ -13,7 +13,7 @@ record Choice {
     terms: Seq[names.Term]
 }
 
-type Stage ≔ Scopes(Seq[scope.Scope]) | Shared(Seq[scope.Binding]) | Choices(Seq[Choice]) | Definitions(Seq[scope.Definition])
+type Stage ≔ Scopes(Seq[scope.Scope]) | Bindings(Seq[scope.Binding]) | Choices(Seq[Choice]) | Definitions(Seq[scope.Definition])
     | Routines(Seq[Routine]) | Pairs(Seq[Pair]) | Whole(Linked) | Done | Failed(names.Problem)
 
 fn failure(reason: names.Reason, what: Text, at: names.Place, other: Seq[names.Place]): Stage
@@ -34,7 +34,7 @@ impl fn resolve(files: Seq[package.File], roots: Seq[Text]): Resolution {
     match package.open(files, if all then paths(files, 0, []) else roots) {
         package.Ready(p) ↦ resolved(linked(p, all))
         package.Wrong(x) ↦ Unresolved(x)
-        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ [], routines ≔ [], pairs ≔ [] })
+        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ [], routines ≔ [], pairs ≔ [], shared ≔ [], opened ≔ [] })
     }
 }
 
@@ -44,7 +44,7 @@ fn resolved(x: Stage): Resolution
     match x {
         Whole(y) ↦ Resolved(y)
         Failed(problem) ↦ Unresolved(problem)
-        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ [], routines ≔ [], pairs ≔ [] })
+        _ ↦ Resolved(Linked { scopes ≔ [], definitions ≔ [], routines ≔ [], pairs ≔ [], shared ≔ [], opened ≔ [] })
     }
 }
 
@@ -56,7 +56,41 @@ fn linked(p: package.Package, all: Bool): Stage
     let Definitions(definitions) ≔ definitionsFrom(scopes, 0, [])?
     let Routines(routines) ≔ routinesFrom(scopes, definitions, 0, [])?
     let Pairs(pairs) ≔ paired(p, all, routines)?
-    Whole(Linked { scopes ≔ scopes, definitions ≔ definitions, routines ≔ routines, pairs ≔ pairs })
+    let Routines(opened) ≔ openedFrom(p, definitions, 0, [])?
+    Whole(Linked {
+        scopes ≔ scopes, definitions ≔ definitions, routines ≔ routines, pairs ≔ pairs, shared ≔ sharedNames(p, choices, 0, []), opened ≔ opened
+    })
+}
+
+fn openedFrom(p: package.Package, definitions: Seq[scope.Definition], i: ℕ, out: Seq[Routine]): Stage
+    failed ⇔ false
+{
+    if i ∉ indices(p.files) then Routines(out)
+    else if p.files[i].role ≠ parser.Platform then openedFrom(p, definitions, i + 1, out)
+    else
+        let f: package.Loaded ≔ p.files[i]
+        let Bindings(names) ≔ sharedFrom(f, f.unit.shared, false, [], 0, [])?
+        let Routines(more) ≔ routinesIn(scope.Scope { whole ≔ p, file ≔ f, shared ≔ names, about ≔ source.start() }, definitions, 0, out)?
+        openedFrom(p, definitions, i + 1, more)
+}
+
+fn sharedNames(p: package.Package, choices: Seq[Choice], i: ℕ, out: Seq[Shared]): Seq[Shared]
+    failed ⇔ false
+{
+    if i ∉ indices(p.files) then out
+    else if p.files[i].role ≠ parser.Platform then sharedNames(p, choices, i + 1, out)
+    else
+        let given: Seq[names.Term] ≔ if 0 ∈ indices(choices) ∧ hasEntry(p.files, p.files[i].module, 0) then choices[0].terms else []
+        sharedNames(p, choices, i + 1, namesFrom(p.files[i], given, 0, out))
+}
+
+fn namesFrom(f: package.Loaded, given: Seq[names.Term], i: ℕ, out: Seq[Shared]): Seq[Shared]
+    failed ⇔ false
+{
+    if i ∉ indices(f.unit.shared) then out
+    else namesFrom(f, given, i + 1, out ++ [Shared {
+        module ≔ f.module, name ≔ nameOf(f.unit.shared[i]), chosen ≔ if i ∈ indices(given) then [given[i]] else []
+    }])
 }
 
 fn paths(files: Seq[package.File], i: ℕ, out: Seq[Text]): Seq[Text]
@@ -117,7 +151,7 @@ fn scopesFrom(p: package.Package, choices: Seq[Choice], i: ℕ, out: Seq[scope.S
 {
     if i ∉ indices(p.files) then Scopes(out)
     else
-        let Shared(shared) ≔ sharedIn(p, choices, p.files[i])?
+        let Bindings(shared) ≔ sharedIn(p, choices, p.files[i])?
         scopesFrom(p, choices, i + 1, out ++ [scope.Scope {
             whole ≔ p, file ≔ p.files[i], shared ≔ shared, about ≔ source.start()
         }])
@@ -129,14 +163,14 @@ fn sharedIn(p: package.Package, choices: Seq[Choice], f: package.Loaded): Stage
 {
     let used: Bool ≔ hasEntry(p.files, f.module, 0)
     let given: Seq[names.Term] ≔ if 0 ∈ indices(choices) then choices[0].terms else []
-    if f.role ≠ parser.Platform then Shared([]) else sharedFrom(f, f.unit.shared, used, given, 0, [])
+    if f.role ≠ parser.Platform then Bindings([]) else sharedFrom(f, f.unit.shared, used, given, 0, [])
 }
 
 fn sharedFrom(f: package.Loaded, xs: Seq[tree.Tree], used: Bool, given: Seq[names.Term], i: ℕ, out: Seq[scope.Binding]): Stage
     failed ⇔ false
 {
     if i ∉ indices(xs) then
-        if used ∧ i ∈ indices(given) then failure(names.EntryArguments, f.platform, first(f.path), []) else Shared(out)
+        if used ∧ i ∈ indices(given) then failure(names.EntryArguments, f.platform, first(f.path), []) else Bindings(out)
     else if used ∧ i ∉ indices(given) then failure(names.EntryArguments, f.platform, first(f.path), [])
     else
         let name: Text ≔ nameOf(xs[i])
