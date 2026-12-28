@@ -42,6 +42,8 @@ def bind(pattern, end):
             return () if slot == "_" else (value,)
         case ("value", _, _):
             return () if value == Case(pattern) else None
+        case ("case", ref, "_"):
+            return () if isinstance(value, Case) and value.ref == ref and len(value.fields) == 1 else None
         case ("case", ref, ("bind", 0)):
             return value.fields if isinstance(value, Case) and value.ref == ref else None
         case "_":

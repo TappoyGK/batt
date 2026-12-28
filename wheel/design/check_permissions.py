@@ -54,6 +54,24 @@ def database():
     print("database: two boundaries, split limit and changed public callee checked")
 
 
+def ordinary():
+    files = source_files(EXAMPLES / "platform", headers_only=True)
+    def interface(text):
+        return Effects(public({**files, "m.spec.wh": "on viewer\n" + text}))
+
+    for text in ("fn test(xs: Seq[fs.Fs]): ℕ", "fn test(): fs.Fs or none",
+                 "type Box ≔ Packed(fs.Fs)", "record Box { file: fs.Fs }"):
+        reject("effect used as a value", interface, text)
+    decl = "fn test(f: fs.Fs; p: fs.Path): fs.ReadResult !{f!readFile}"
+    reject("effect in contract", interface, decl + "\n    pre f!readFile(p) = fs.NotFound")
+    reject("effect in contract", interface, decl + "\n    post result = load!(f; p)\n"
+           "fn load(d: fs.Fs; p: fs.Path): fs.ReadResult !{d!readFile}")
+    interface(decl + "\n    post result = fs.NotFound ⇒ ¬failed")
+    # 関数型には実体引数を宣言できる。実体を受け取るのはその関数を呼ぶとき。
+    interface("fn test(k: (fn(d: fs.Fs; p: fs.Path): fs.ReadResult !{d!readFile})): ℕ")
+    print("ordinary effects: no stored instances or direct/indirect operations in contracts")
+
+
 def groups():
     def entry(limit, expr, owner="kv.Store"):
         sig = f"fn find(a: {owner}, b: kv.Store, d: fs.Disk; k: ℕ): ℕ !{{{limit}}}"
@@ -138,6 +156,7 @@ if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O so that assertions are checked.")
     examples()
+    ordinary()
     database()
     groups()
     boundaries()

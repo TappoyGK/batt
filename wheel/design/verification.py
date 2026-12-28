@@ -38,9 +38,7 @@ def routines(pkg):
         if d.kind not in ("fn", "operation"):
             continue
         where = f"{file}:{line}"
-        scope = Scope(pkg, file)
-        sig, env = scope.routine(d)
-        clauses = tuple((k, scope.term(x, env)) for k, x in d.contracts)
+        sig, clauses = pkg.signatures[where], pkg.contracts[where]
         names = tuple(p[1] for p in d.signature[1][1][1:]) if sig.effects else ()
         tree = ()
         if d.kind == "fn":
@@ -76,12 +74,12 @@ class Program:
     def variants(self, typ):
         if self.pkg.kinds.get(typ) != "type":
             raise Incomplete(f"unsupported type {typ}")
-        (path, d), = self.pkg.exports.get(typ, []) + self.pkg.private.get(typ, [])
+        (_, d), = self.pkg.exports.get(typ, []) + self.pkg.private.get(typ, [])
         tag, *items = d.signature[1]
         if tag != "variants":
             raise Incomplete(f"unsupported type {typ}")
-        for _, name, *fields in items:
-            yield ("value", typ[1], name), tuple(Scope(self.pkg, path).term(t, {}, "type") for t in fields)
+        for _, name, *_ in items:
+            yield ("value", typ[1], name), self.pkg.payloads[typ, name]
 
     def domain(self, typ, texts=None):
         """texts を与えた場合だけ文字列の有限標本を使う。無限型を勝手に切らない。"""
@@ -230,7 +228,7 @@ class Run(Evaluation):
         frame["exit"] = end
         updates = {}
         for kind, term in routine.conditions:
-            if kind != "post":
+            if kind != "post" or not end.values:
                 continue
             if term[0] == "⇒":
                 if not self.value(term[1], args):
@@ -262,11 +260,15 @@ class Run(Evaluation):
 
     def operation(self, routine, args):
         # 戻り型の各値と終了区分を組にして、契約に合わないものを除く。
-        results = self.program.domain(routine.signature.returns[0], self.texts)
+        typ = routine.signature.returns[0]
+        optional = typ[0] == "or"
+        results = [(v,) for v in self.program.domain(typ[1] if optional else typ, self.texts)]
+        if optional:
+            results.append(())  # 不在は値域に加えず、値を渡さない出口を試す。
         allowed = []
-        for value in results:
+        for values in results:
             for failed in (False, True):
-                end = Exit(failed, (value,))
+                end = Exit(failed, values)
                 state = self.transition(routine, args, end)
                 if state is not None:
                     allowed.append((end, state))

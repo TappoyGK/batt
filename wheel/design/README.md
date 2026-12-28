@@ -12,9 +12,11 @@
 
 以下の草案には、説明する部分だけを抜き出した式やシグネチャもある。断片で定義や `use` が省略されていることを、組み込みである根拠にしない。[仕様06　組み込みの型と演算](spec/06-operations.md#名前の一覧)に名前の一覧を示す。
 
-[設計と実装の計画](roadmap.md) に、5 段階の進め方と、初版の範囲を判断するための課題をまとめた。全18章を横断して第1段階の初版案をまとめた。[第2段階の三つの題材](roadmap.md#第2段階の三つの題材)として、[対戦ゲーム Double Beat](game.md)、[整数式のコンパイラ](compiler.md)、[手数料付き振込の受付](database.md)で評価を行った。第3段階では[01　ソースと字句](spec/01-lexical.md)、[02　式と末尾式](spec/02-expressions.md)、[03　ファイルと宣言](spec/03-declarations.md)、[04　名前解決と宣言の照合](spec/04-names.md)、[05　型と所属の検査](spec/05-types.md)、[06　組み込みの型と演算](spec/06-operations.md)、[07　式の評価と出口](spec/07-evaluation.md)、[08　契約と証明](spec/08-contracts.md)、[09　作用とエフェクト](spec/09-effects.md)、[10　全数検査と反例の探索](spec/10-tests.md)の仕様案を作成した。[処理系共通の適合例](conformance/README.md)では、17 組の入力と期待結果を使って受理・拒否、所属検査、出口、証明、作用を照合できる。
+[設計と実装の計画](roadmap.md) に、5 段階の進め方と、初版の範囲を判断するための課題をまとめた。全18章を横断して第1段階の初版案をまとめた。[第2段階の三つの題材](roadmap.md#第2段階の三つの題材)として、[対戦ゲーム Double Beat](game.md)、[整数式のコンパイラ](compiler.md)、[手数料付き振込の受付](database.md)で評価を行った。第3段階では[01　ソースと字句](spec/01-lexical.md)、[02　式と末尾式](spec/02-expressions.md)、[03　ファイルと宣言](spec/03-declarations.md)、[04　名前解決と宣言の照合](spec/04-names.md)、[05　型と所属の検査](spec/05-types.md)、[06　組み込みの型と演算](spec/06-operations.md)、[07　式の評価と出口](spec/07-evaluation.md)、[08　契約と証明](spec/08-contracts.md)、[09　作用とエフェクト](spec/09-effects.md)、[10　全数検査と反例の探索](spec/10-tests.md)の仕様案を作成した。[処理系共通の適合例](conformance/README.md)では、18 組の入力と期待結果を使って受理・拒否、所属検査、出口、証明、作用を照合できる。
 
 [第4段階の最初の対象](roadmap.md#第4段階の最初の対象)として、[中間言語と最適化の設計案](ir.md)をまとめた。下の `impact` から弾を一度ずつ読むループを導き、手書き C と比較する。公開宣言に基づく所属検査と四つの出口についても、最適化で意味が変わらないことを調べる。**実装は [wheel/wheel0/README.md](../wheel0/README.md) から始める。**
+
+初版の通常の `effect` は [wheel/design/proposals/effects/README.md](proposals/effects/README.md) で検討する。ファイルを開く入口から実際の読み取りまでを示し、操作の許可、実体と結果の寿命、出口を区別して調べる。
 
 [記法一覧](notation.md) に、草案、公開仕様、実装、証明で共通に使う記号をまとめた。定義には `≔`、等しさには `=`、必要十分条件には `⇔` を使う。
 

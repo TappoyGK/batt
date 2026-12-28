@@ -156,6 +156,30 @@ def environment():
     assert {end.values[0].fields for end in exits} == {(), ("空でない応答",)}
     strong = change(load, "source.spec.wh", "!{src!readFile}", "!{src!readFile}\n    failed ⇔ false")
     assert Search("load", changes=strong).run().status == "counterexample"
+    # 現行の fs.effect.wh ではエラーという名前でも正常終了を許す。
+    assumption = change(load, "source.spec.wh", "!{src!readFile}", """!{src!readFile}
+    post match result {
+        fs.ReadError(_) ↦ failed
+        _ ↦ true
+    }""")
+    counter = Search("load", changes=assumption).run()
+    assert counter.status == "counterexample" and counter.observed.startswith("ret ReadError(")
+    # 提供者が同じ条件を保証すると、応答の候補から ret ReadError だけが消える。
+    promised = change(load, "fs.effect.wh", "): ReadResult", """): ReadResult
+    post match result {
+        ReadError(_) ↦ failed
+        _ ↦ true
+    }""")
+    model = Search("load", changes=assumption | promised)
+    assert len(list(model.paths(("path", "text")))) == 5
+    # 別の宣言で四つの出口を確認する。値を伴わない出口では post を評価しない。
+    optional = {name: src.replace(": fs.ReadResult", ": Text or none")
+                .replace("): ReadResult", '): Text or none\n    post result ≠ ""')
+                for name, src in load.files.items()}
+    model = Search("load", changes=optional)
+    for text, expected in (("", {()}), ("a", {(), ("a",)})):
+        ends = {(e.failed, e.values) for e, _ in model.paths(("path", text))}
+        assert ends == {(failed, values) for failed in (False, True) for values in expected}
     spawn = Search("spawn")
     run = Run(spawn.program)
     a, b = (run.call_routine(spawn.root, ()).values[0] for _ in range(2))
@@ -189,7 +213,7 @@ def environment():
     else:
         raise AssertionError("unspecified state")
     assert run.store.visible == state and not run.store.publications
-    print("effects: readFile 6 exits per text, fresh IDs, commit/rollback, unspecified history incomplete")
+    print("effects: readFile 6 exits, 5 with post, optional 4 exits, fresh IDs, commit/rollback, unspecified history incomplete")
 
 
 if __name__ == "__main__":

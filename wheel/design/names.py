@@ -91,7 +91,9 @@ class Package:
         self.namespaces = {}
         self.operations = {}
         self.data = {}
+        self.payloads = {}
         self.signatures = {}
+        self.contracts = {}
         self.pairs = {}
         self.kinds = {}
         for file in sorted(sources if roots is None else roots):
@@ -186,7 +188,8 @@ class Package:
                 if d.kind in DATA:
                     continue
                 require(d.kind in ROUTINES, f"unknown declaration {d.kind}")
-                sig, bindings = scope.routine(d)
+                sig, bindings, clauses = scope.declaration(d)
+                self.contracts[f"{file}:{d.line}"] = clauses
                 if d.body:
                     bodies.append((scope, d, bindings))
                 if d.kind == "operation":
@@ -317,6 +320,10 @@ class Scope:
         return self.term(returns[1], env, "type"), self.term(returns[2], env)
 
     def routine(self, decl):
+        sig, env, _ = self.declaration(decl)
+        return sig, env
+
+    def declaration(self, decl):
         generic, params, returns = decl.signature
         env = declare({}, map(simple, generic))
         for i, parameter in enumerate(generic):
@@ -324,10 +331,9 @@ class Scope:
         env[None] = 0
         effects, values, local = self.params(params, env)
         result = self.result(returns, local)
-        for _, expr in decl.contracts:
-            self.term(expr, local)
+        clauses = tuple((k, self.term(expr, local)) for k, expr in decl.contracts)
         eq = tuple(not isinstance(g, str) for g in generic)
-        return Signature(eq, effects, values, result), local
+        return Signature(eq, effects, values, result), local, clauses
 
     def data(self, d):
         identity = ("type", self.module, d.name)
@@ -337,9 +343,8 @@ class Scope:
             generic, desc = d.signature
             env = declare({}, map(simple, generic))
             if desc[0] == "variants":
-                for _, _, *payload in desc[1:]:
-                    for typ in payload:
-                        self.term(typ, env, "type")
+                for _, case, *payload in desc[1:]:
+                    self.pkg.payloads[identity, case] = tuple(self.term(t, env, "type") for t in payload)
             else:
                 self.pkg.data[identity] = self.term(desc, env, "type")
             return

@@ -13,6 +13,14 @@ class Effects:
         self.declarations = {}
         self.entries = set()
         self.inside = {}
+        for key, data in pkg.data.items():
+            if isinstance(key, tuple) and key[0] == "field":
+                continue
+            for typ in data.values() if isinstance(data, dict) else (data,):
+                self.value_type(typ)
+        for payload in pkg.payloads.values():
+            for typ in payload:
+                self.value_type(typ)
         for file, unit in pkg.units.items():
             for d in unit.declarations:
                 where = f"{file}:{d.line}"
@@ -27,8 +35,8 @@ class Effects:
                 allowed = frozenset(self.permission(item, sig.effects) for item in limit[1])
                 if any(t not in self.kinds for t in sig.effects):
                     raise Rejected("expected effect type")
-                if any(t in self.kinds for t in (*sig.values, sig.returns[0])):
-                    raise Rejected("effect used as a value")
+                for typ in (*sig.values, sig.returns[0]):
+                    self.value_type(typ)
                 self.declarations[where] = Declaration(d.name, sig.effects, sig.values, sig.returns[0], allowed)
                 active = sum(self.kinds[t] == "active" for t in sig.effects)
                 if active > 1:
@@ -42,6 +50,31 @@ class Effects:
                     inside = True
                 check_context(allowed, sig.effects, self.kinds, None, inside)
                 self.inside[where] = inside
+
+        # 後ろで宣言された関数を契約が呼ぶ場合も、公開上限が必要になる。
+        for where, clauses in pkg.contracts.items():
+            if not clauses or where not in self.declarations:
+                continue
+            scope = Scope(pkg, where.rsplit(":", 1)[0])
+            for _, expr in clauses:
+                if self.collect(scope, pkg.signatures[where].effects, expr, self.inside[where]):
+                    raise Rejected("effect in contract")
+
+    def value_type(self, typ):
+        if typ in self.kinds:
+            raise Rejected("effect used as a value")
+        if not isinstance(typ, tuple) or not typ:
+            return
+        if typ[0] == "fn":
+            # 関数値の実体引数は呼び出し時に渡す。関数値への格納ではない。
+            _, _, values, result, _ = typ
+            for t in (*values, result[0]):
+                self.value_type(t)
+        elif typ[0] == "subset":
+            self.value_type(typ[1])
+        else:
+            for t in typ[1:]:
+                self.value_type(t)
 
     def position(self, ref, types):
         if self.session == ref:

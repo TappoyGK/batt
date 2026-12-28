@@ -1,0 +1,39 @@
+#include "disk.h"
+#include "platform.h"
+#include "viewer.platform.h"
+#include <stdio.h>
+#include <string.h>
+
+int main(int argc, char **argv) {
+    if (argc != 3) return 64;
+    Wheel_fs_Fs *disk = Disk_create(argv[1]);
+    Wheel_Output *out = Wheel_open();
+    Wheel_fs_Path path = {Wheel_fs_Path_Case_File,
+        .as_File = {strlen(argv[2]), (const unsigned char *)argv[2]}};
+    Wheel_fs_ReadResult_Exit result = Wheel_viewer_Entry_openFile(out, disk, path);
+    Disk_destroy(disk);
+
+    // この入口の戻り型に or none はない。failed と値は独立に扱う。
+    if (!result.defined) {
+        Wheel_drop(out);
+        return 70;
+    }
+    int status = result.failed ? 1 : 0;
+    switch (result.value.tag) {
+        case Wheel_fs_ReadResult_Case_Data: {
+            Wheel_Text text = result.value.as_Data;
+            if (text.bytes) fwrite(text.data, 1, text.bytes, stdout);
+            break;
+        }
+        case Wheel_fs_ReadResult_Case_NotFound:
+            fputs("not found\n", stderr);
+            break;
+        case Wheel_fs_ReadResult_Case_ReadError: {
+            Wheel_Text text = result.value.as_ReadError;
+            if (text.bytes) fwrite(text.data, 1, text.bytes, stderr);
+            break;
+        }
+    }
+    Wheel_drop(out);
+    return status;
+}

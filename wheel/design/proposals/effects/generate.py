@@ -1,0 +1,152 @@
+"""通常の effect の C 接続案。例に使う型と末尾転送だけを生成する。"""
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1]))
+from check_names import EXAMPLES, public, source_files
+from effects import Effects
+from names import Scope, owner
+from type_rules import Check, Value
+
+
+def stem(file):
+    return file.split(".")[0]
+
+
+def ctype(t):
+    match t:
+        case ("apply", "Seq", "Char"):
+            return "Wheel_Text"
+        case ("apply", "Seq", ("apply", "Seq", "Char")):
+            return "Wheel_Texts"
+        case ("type", file, name) if file.endswith(".effect.wh"):
+            return f"Wheel_{stem(file)}_{name}"
+    raise NotImplementedError(t)
+
+
+def variant(scope, decl):
+    name = ctype(("type", scope.file, decl.name))
+    generic, desc = decl.signature
+    if generic or desc[0] != "variants":
+        raise NotImplementedError(desc)
+    tags, fields = [], []
+    for _, case, *payload in desc[1:]:
+        tags.append(f"{name}_Case_{case}")
+        if payload:
+            (typ,) = scope.pkg.payloads[("type", scope.file, decl.name), case]
+            if ctype(typ) not in ("Wheel_Text", "Wheel_Texts"):
+                raise NotImplementedError(typ)
+            fields.append(f"{ctype(typ)} as_{case};")
+    data = " union { " + " ".join(fields) + " };" if fields else ""
+    return [
+        f"typedef enum {{ {', '.join(tags)} }} {name}_Tag;",
+        f"typedef struct {{ {name}_Tag tag;{data} }} {name};",
+        f"typedef struct {{ bool failed, defined; {name} value; }} {name}_Exit;",
+    ]
+
+
+def symbol(file, decl):
+    role = {"entry fn": "Entry", "fn": "Fn"}.get(decl.kind)
+    suffix = f"{role}_{decl.name}" if role else decl.name.replace("!", "_")
+    return f"Wheel_{stem(file)}_{suffix}"
+
+
+def prototype(file, decl, sig):
+    if sig.requirements or decl.contracts:
+        raise NotImplementedError(decl)
+    result = sig.returns[0]
+    if result[0] == "or":
+        result = result[1]
+    args = ["Wheel_Output *out"]
+    if decl.kind == "operation":
+        receiver, _ = decl.name.split("!")
+        args.append(f"Wheel_{stem(file)}_{receiver} *self")
+    args.extend(f"{ctype(t)} *e{i}" for i, t in enumerate(sig.effects))
+    args.extend(f"{ctype(t)} v{i}" for i, t in enumerate(sig.values))
+    return f"{ctype(result)}_Exit {symbol(file, decl)}({', '.join(args)})"
+
+
+def forward(pkg, effects, file, decl, declarations):
+    """値の型まで同じ仮引数列を同じ順で一度だけ末尾転送する例に限る。"""
+    effects.body(file, decl)
+    scope = Scope(pkg, file)
+    sig, env = scope.routine(decl)
+    body = scope.term(decl.body, env)
+    match body:
+        case ("body", ("tail", ("call!", ("!", ("local", 0), op), *args))) if len(sig.effects) == 1:
+            target = pkg.operations[sig.effects[0], op]
+        case ("body", ("tail", ("call!", ("value", module, name), ("effects", *actual), *args))):
+            if actual != [("local", i) for i in range(len(sig.effects))]:
+                raise NotImplementedError(body)
+            target = pkg.select(module, name, sig.values, sig.effects)
+        case _:
+            raise NotImplementedError(body)
+    other = pkg.signatures[target]
+    check = Check(scope)
+    values = {("local", i): Value(check.shape(t), declared=t)
+              for i, t in enumerate(sig.values, start=len(sig.effects))}
+    for i, (arg, typ) in enumerate(zip(args, other.values, strict=True), start=1):
+        check.accept(check.expr(arg, values), typ, f"{declarations[target].name} argument {i}")
+    check.finish()
+    if check.residual:
+        raise NotImplementedError("argument checks")
+    if (args != [("local", len(sig.effects) + i) for i in range(len(sig.values))]
+            or sig.values != other.values or sig.returns[0] != other.returns[0]):
+        raise NotImplementedError("not a type-preserving forward")
+    actuals = ["out", *(f"e{i}" for i in range(len(sig.effects))), *(f"v{i}" for i in range(len(args)))]
+    head = owner(file, pkg.units[file])
+    public_decl = declarations[next(k for k, v in pkg.pairs.items() if v == f"{file}:{decl.line}")]
+    call = symbol(target.split(":")[0], declarations[target])
+    return [prototype(head, public_decl, sig) + " {", f"    return {call}({', '.join(actuals)});", "}"]
+
+
+def generate(files, file):
+    pkg = public(files, file)
+    effects = Effects(pkg)
+    unit = pkg.units[file]
+    header = unit.role in (".effect.wh", ".platform.wh", ".spec.wh")
+    if not header and unit.role not in (".entry.wh", ".wh"):
+        raise NotImplementedError(file)
+    lines = ["#pragma once", '#include "wheel.h"'] if header else []
+    for dep in sorted(pkg.units):
+        if dep != file and dep.endswith((".spec.wh", ".effect.wh", ".platform.wh")):
+            lines.append(f'#include "{Path(dep).with_suffix(".h")}"')
+    decls = {f"{f}:{d.line}": d for f, u in pkg.units.items() for d in u.declarations}
+    for d in unit.declarations:
+        lines.append("")
+        if d.kind == "effect" and not d.signature:
+            name = ctype(("type", file, d.name))
+            lines.append(f"typedef struct {name} {name};")
+        elif d.kind == "type":
+            lines.extend(variant(Scope(pkg, file), d))
+        elif d.kind in ("entry fn", "fn", "operation"):
+            lines.append(prototype(file, d, pkg.signatures[f"{file}:{d.line}"]) + ";")
+        elif d.kind == "impl fn":
+            lines.extend(forward(pkg, effects, file, d, decls))
+        else:
+            raise NotImplementedError(d)
+    return "\n".join(lines) + "\n"
+
+
+FILES = ("fs.effect.wh", "viewer.platform.wh", "source.spec.wh", "source.wh", "main.entry.wh")
+
+
+def emit(directory, files):
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in FILES:
+        extension = ".c" if name in ("main.entry.wh", "source.wh") else ".h"
+        (directory / Path(name).with_suffix(extension)).write_text(generate(files, name))
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--out", type=Path, help="ファイル表示の例の生成先")
+    mode.add_argument("--unit", type=Path, help="この一ファイルの生成結果を表示")
+    args = parser.parse_args()
+    if args.unit:
+        print(generate(source_files(args.unit.parent), args.unit.name), end="")
+    else:
+        emit(args.out, source_files(EXAMPLES / "platform"))
