@@ -113,12 +113,12 @@ def payment_path(ledger, body):
         if not any(account == "source" for account, _, _ in changes):
             raise Rejected("unknown source account")
         return changes, "recordWithFee", recording_fee(ledger)
-    if rest == ("match j!record(t) { ledger.Ok ↦ ret ledger.Ok "
+    if rest == ("match j!accept(t) { ledger.Ok ↦ ret ledger.Ok "
                 "ledger.Err(e) ↦ fail ledger.Err(e) } }"):
         # 通常の記録には Accounts を渡さない。
-        if not operation(ledger, "Journal!record").startswith("Journal!record(t: Request): Reply "):
+        if not operation(ledger, "Journal!accept").startswith("Journal!accept(t: Request): Reply "):
             raise Rejected("changed record signature")
-        return changes, "record", 0
+        return changes, "accept", 0
     raise Rejected("unsupported payment")
 
 
@@ -224,7 +224,7 @@ def main():
                           "after.balance[p] = before.balance[p] − n")
     reject("unsupported or incomplete contract", derive, weak, "Accounts!debit")
     reject("unsupported or incomplete contract", check_total, weak, spec, body)
-    reject("multiple results", derive, ledger, "Journal!record")
+    reject("multiple results", derive, ledger, "Journal!accept")
     print("changed threshold reflected; incomplete state and ambiguous result not generated")
 
 

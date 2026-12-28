@@ -15,7 +15,7 @@ on bank
 use payment
 
 impl fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{tx(a!debit, a!credit, j!record), tx(j!reject)}
+    !{tx(a!debit, a!credit, j!accept), tx(j!reject)}
 {
     let reply: ledger.Reply ≔ tx { payment.transfer!(a, j; t) }
     match reply {
@@ -43,7 +43,7 @@ impl fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger
 on bank
 
 fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{a!debit, a!credit, j!record}
+    !{a!debit, a!credit, j!accept}
     post failed ⇔ result ≠ ledger.Ok
     post result = ledger.Ok ⇒
         {t.source, t.target} ⊆ (dom(before.a.balance) ∖ before.a.closed)
@@ -83,7 +83,7 @@ use ledger
 // Err(e) を通知するには、振込の取り消しと、この依頼の理由 e の拒否記録の確定が要る。
 // 確認を打ち切ったら受付番号と対象の実行を報告する。
 entry fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{tx(a!debit, a!credit, j!record), tx(j!reject)}
+    !{tx(a!debit, a!credit, j!accept), tx(j!reject)}
     post ¬failed
 ```
 
@@ -143,7 +143,7 @@ fn Accounts!credit(p: Account, n: ℕ): Reply
     post failed ⇔ result ≠ Ok
     post result = Ok ⇒ after = before with { balance[p] ≔ before.balance[p] + n }
 
-fn Journal!record(t: Request): Reply
+fn Journal!accept(t: Request): Reply
     post ¬failed
     post result = Ok ⇒ after = before with { history ≔ before.history ++ [Accepted(t)] }
     post result = Ok ∨ result = Err(Unavailable)
@@ -178,12 +178,12 @@ fn Journal!recordWithFee(a: Accounts; t: Request): Reply
 on bank
 
 impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{a!debit, a!credit, j!record}
+    !{a!debit, a!credit, j!accept}
 {
     let ledger.Yen(n) ≔ t.amount
     let ledger.Ok ≔ a!debit(t.source, n)?
     let ledger.Ok ≔ a!credit(t.target, n)?
-    match j!record(t) {
+    match j!accept(t) {
         ledger.Ok ↦ ret ledger.Ok
         ledger.Err(e) ↦ fail ledger.Err(e)
     }
@@ -192,7 +192,7 @@ impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledg
 
 出金時の残高不足なら `Insufficient`、入金時の口座閉鎖なら `Closed` が返る。どちらも操作の契約によって `fail Err(…)` になる。取引がそこで終わるので、`?` がその失敗を受け取って次の処理を選ぶことはない。
 
-成立履歴を記録できなかった場合、`record` は `Err(Unavailable)` で**正常に**戻る。そこで `transfer` が `match` で値を調べ、`fail` を選ぶ。これで先の出金と入金も消える。ここを `ret ledger.Err(e)` に変えると、型は合っていても `transfer` の公開契約に違反する。
+成立履歴を記録できなかった場合、`accept` は `Err(Unavailable)` で**正常に**戻る。そこで `transfer` が `match` で値を調べ、`fail` を選ぶ。これで先の出金と入金も消える。ここを `ret ledger.Err(e)` に変えると、型は合っていても `transfer` の公開契約に違反する。
 
 ### 振込先と成立履歴を検査する
 
@@ -207,7 +207,7 @@ impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledg
 | 両方に該当 | 0 | −1 |
 | どちらにも該当しない | 0 | 0 |
 
-成立を記録する操作の `before` と `after` は履歴の実体を指す。入出金にはこの実体を渡していない。従って `record` の直前の履歴は `transfer` に入ったときの履歴に等しい。`Ok` なら末尾に依頼全体を一件追加した等式をそのまま使える。`Err(Unavailable)` のときの履歴にこの等式は使えないが、`transfer` が取引全体を取り消す。
+成立を記録する操作の `before` と `after` は履歴の実体を指す。入出金にはこの実体を渡していない。従って `accept` の直前の履歴は `transfer` に入ったときの履歴に等しい。`Ok` なら末尾に依頼全体を一件追加した等式をそのまま使える。`Err(Unavailable)` のときの履歴にこの等式は使えないが、`transfer` が取引全体を取り消す。
 
 ### 振込の総額を検査する
 
@@ -219,7 +219,7 @@ impl fn transfer(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledg
 | --- | --- | --- |
 | 出金直後 | S − n | `debit` の `with` が出金元の残高だけを変更する |
 | 入金直後 | (S − n) + n | `credit` の `before` が出金直後の状態。入金先だけを変更する |
-| 成立履歴の記録直後 | S | `j!record(t)` に `a` を渡していない |
+| 成立履歴の記録直後 | S | `j!accept(t)` に `a` を渡していない |
 
 同一口座への振込でもこの計算は成り立つ。途中で `fail` になれば、取り消す基準は `transfer` の呼び出し直前ではなく `tx` の開始時点になる。処理系が総和を計算するために全口座を実際に読み出す必要はない。
 
@@ -335,7 +335,7 @@ fn get[K, V](m: K ⇀ V, k: K): V or none
 | `match`、通常の値の束縛 | 渡された値を使い、呼び出し側が自分の出口を決める |
 | [`f() or g()`](06-errors.md#取引の境界をまたぐ場合) | 不在なら g を呼ぶ。選んだ側の出口を使う。`fail false` は値を伴うので g を呼ばない |
 
-[第6章の `?`](06-errors.md#左辺に合わなければそこで返す) は、`let` を囲む最も内側の関数、匿名関数、`tx` 本体から返す。`tx { let Ok(x) ≔ f()? … }` の中で `ret Err(e)` が届くと、その `tx` 本体が `ret Err(e)` で終わり、先行する更新も含めて確定を求める。`fail Err(e)` なら `?` を通る前に取り消しが決まる。第3節では `transfer` の契約が `ret Err(e)` を禁止している。そこで `record` の正常な `Err` を `match` で受け取り、明示的に `fail` を選んでいる。`?` だけでそのまま返せば `transfer` の契約に違反する。
+[第6章の `?`](06-errors.md#左辺に合わなければそこで返す) は、`let` を囲む最も内側の関数、匿名関数、`tx` 本体から返す。`tx { let Ok(x) ≔ f()? … }` の中で `ret Err(e)` が届くと、その `tx` 本体が `ret Err(e)` で終わり、先行する更新も含めて確定を求める。`fail Err(e)` なら `?` を通る前に取り消しが決まる。第3節では `transfer` の契約が `ret Err(e)` を禁止している。そこで `accept` の正常な `Err` を `match` で受け取り、明示的に `fail` を選んでいる。`?` だけでそのまま返せば `transfer` の契約に違反する。
 
 この表の通常の束縛は [`let` で受けてから引数に渡す場合](02-functions.md#戻り値をいったん変数で受ける場合)にも適用する。取引の外で `let x: T ≔ g()` が受け取った値に `failed` は付かない。取引中に `g` が異常終了すれば x を束縛する前に伝播する。
 
@@ -357,7 +357,7 @@ on bank
 type Outcome ≔ Paid | Declined(ledger.Reason)
 
 fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcome
-    !{a!debit, a!credit, j!record}
+    !{a!debit, a!credit, j!accept}
     post failed ⇔ result ≠ Paid
 ```
 
@@ -368,7 +368,7 @@ on bank
 use payment
 
 impl fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcome
-    !{a!debit, a!credit, j!record}
+    !{a!debit, a!credit, j!accept}
 {
     let _: ledger.Reply ≔ payment.transfer!(a, j; t)
         fail { ledger.Err(e) ↦ Declined(e) }
@@ -436,7 +436,7 @@ impl fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcom
 
 ### 複数の実体を一緒に確定できる条件
 
-`bank` の接続時には、`submit` の宣言にある `tx(a!debit, a!credit, j!record)` から、渡す口座と履歴の実体を同じ取引に入れられる保証が要る。`tx(j!reject)` の方は履歴一つで足りる。入口の作用の上限は必要な保証を決める。保証を実際に供給するのは、プラットフォームが選んだ提供者である。
+`bank` の接続時には、`submit` の宣言にある `tx(a!debit, a!credit, j!accept)` から、渡す口座と履歴の実体を同じ取引に入れられる保証が要る。`tx(j!reject)` の方は履歴一つで足りる。入口の作用の上限は必要な保証を決める。保証を実際に供給するのは、プラットフォームが選んだ提供者である。
 
 提供者が保証する組は、その任意の部分集合でも一緒に確定または取り消しができる実体の集合とする。`tx effect` の実体は単独で参加できる。同じ実体を二度渡せば一つと数え、異なる可能性が残るなら、許される各組み合わせを満たす必要がある。接続時に根拠がなければ、その接続を拒否する。
 
@@ -456,7 +456,7 @@ impl fn settle(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): Outcom
 | 正常終了 | 取り消しが判明 | 確定できなかったことを報告し、呼び出しを打ち切る。代わりの `fail` は作らない |
 | 異常終了 | 確定が判明 | 提供者の保証に反する。呼び出しを打ち切り、矛盾を報告する |
 
-`ret none` と `fail none` は値を渡さずに**終了した**ことを表す。確認を待つ間は `tx` が終了していないので、`or` の代替処理も `?` による伝播も始まらない。第3節の `Err(Unavailable)` は、取引中に `record` が実際に返した値である。確定時の応答がないことからこの値を作ってはならない。
+`ret none` と `fail none` は値を渡さずに**終了した**ことを表す。確認を待つ間は `tx` が終了していないので、`or` の代替処理も `?` による伝播も始まらない。第3節の `Err(Unavailable)` は、取引中に `accept` が実際に返した値である。確定時の応答がないことからこの値を作ってはならない。
 
 ### 確認と打ち切りの責任
 

@@ -115,7 +115,7 @@ def classifications():
 def read_all_exits(read):
     # 同じ ReadError を ret と fail で渡す。それぞれの後にもう一件読む。
     result = f"Seq[{read.result}]"
-    assert f"): {result} !{{src!read_file}}\n    failed ⇔ false\n    trace result = [ read!" in document("16-effects")
+    assert f"): {result} !{{src!readFile}}\n    failed ⇔ false\n    trace result = [ read!" in document("16-effects")
     error = ("ReadError", "offline")
     responses = (error, "NotFound")
     target = Contract(result, frozenset({normal(responses)}))
@@ -151,12 +151,12 @@ def effects():
     read, names, _ = parse("fn read" + callback, operations, set())
     assert (read.effects, read.values, read.result, read.allowed) == (
         load.effects, load.values, load.result, load.allowed)
-    assert read.effects == ("fs.Fs",) and read.allowed == {(0, "read_file")}
+    assert read.effects == ("fs.Fs",) and read.allowed == {(0, "readFile")}
     assert "f: fn(A): B !E" in document("03-higher-order")
     reject("effect argument mismatch", require_call, read, names, load, ())
     required = require_call(read, names, load, ("f",))
     check_limit(required, read.allowed)
-    reject("effect exceeds limit", check_limit, {(0, "write_file")}, read.allowed)
+    reject("effect exceeds limit", check_limit, {(0, "writeFile")}, read.allowed)
     # 読み書き、load の公開上限、関数引数への置換後の許可を同じ規則で検査する。
     assert kinds == {"fs.Fs": "final"}
     bounds = [{(0, op)} for op in sorted(operations["fs.Fs"])] + [load.allowed, required]

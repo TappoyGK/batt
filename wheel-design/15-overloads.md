@@ -40,7 +40,7 @@ let afterHeal: c.Health ≔ c.apply(afterHit, c.Heal(2))
 
 メソッド宣言 `fn Health.apply(...)` や、`h.apply(d)` を `apply(h, d)` に読み替える規則は設けない。型名から操作を一覧するにはヘッダーの引数型を調べる必要がある。一方、`c.apply` と書けば読むモジュールはその場で分かり、複数の値のどれをレシーバーにするか決める必要もない。
 
-[第16章](16-effects.md) の外界への操作 `f!read_file(path)` は、明示したエフェクトの型から操作の宣言を探す。通常の関数にエフェクト引数がある場合は、その個数と型も入力の一部として区別する。作用の上限だけでは同名の関数を選び分けられない。
+[第16章](16-effects.md) の外界への操作 `f!readFile(path)` は、明示したエフェクトの型から操作の宣言を探す。通常の関数にエフェクト引数がある場合は、その個数と型も入力の一部として区別する。作用の上限だけでは同名の関数を選び分けられない。
 
 ## 3　宣言と呼び出しの検査
 
@@ -97,7 +97,7 @@ fn label(h: Health): Text
 
 ```wheel
 let takeHit: fn(c.Health, c.Damage): c.Health ≔ c.apply
-let after: c.Health ≔ takeHit(start, c.Power(3))
+let remaining: c.Health ≔ takeHit(start, c.Power(3))
 ```
 
 関数値を受け取る場所では、期待する関数型の入力部分を使う。この例では `(c.Health, c.Damage)` が決め手になる。どちらの `apply` か分からないまま実行時まで選択を持ち越すことはできない。選んだ後に、結果、契約、作用を含めて [第3章の代入規則](03-higher-order.md) を適用する。

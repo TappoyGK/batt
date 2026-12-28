@@ -6,9 +6,9 @@
 
 ```wheel
 fn healthChanged(a: Status, b: Status): Bool ≔
-    let before: Health ≔ reading(a)
-    let after: Health ≔ reading(b)
-    before ≠ after
+    let previous: Health ≔ reading(a)
+    let current: Health ≔ reading(b)
+    previous ≠ current
 ```
 
 ここでは `reading` は純粋で `failed ⇔ false` を宣言しており、[演算の中で直接呼べる](02-functions.md#戻り値をいったん変数で受ける場合)。`reading` の戻り型を Health から Damage に変更したとする。どちらも同じ種類の値どうしで等値を判定できる。
@@ -16,8 +16,8 @@ fn healthChanged(a: Status, b: Status): Bool ≔
 | 書いたこと | 変更後に検査できること |
 | --- | --- |
 | `reading(a) ≠ reading(b)` | 両方とも Damage なので比較が通る |
-| `let before ≔ reading(a)` と `let after ≔ reading(b)` | 両方とも Damage と推論され、比較が通る |
-| `let before: Health ≔ reading(a)` | 最初の束縛で Health を期待した場所に Damage が来たと分かる |
+| `let previous ≔ reading(a)` と `let current ≔ reading(b)` | 両方とも Damage と推論され、比較が通る |
+| `let previous: Health ≔ reading(a)` | 最初の束縛で Health を期待した場所に Damage が来たと分かる |
 
 「両方が同じ型」という制約はいくら正確に解いても、「ここで比べたいのは HP」という作者の意図は出てこない。関数の戻り型 Bool からも分からない。
 
@@ -78,14 +78,14 @@ fn underlying_id(types: Types, tid: TypeId) -> TypeId
 ```wheel
 let start: c.Health ≔ c.Hp(10)
 let hurt: c.Health ≔ c.apply(start, c.Power(3))
-let after: c.Health ≔ c.apply(hurt, c.Heal(2))
+let healed: c.Health ≔ c.apply(hurt, c.Heal(2))
 ```
 
 **この断片で束縛する各局所変数の型を答える**場合を比べた。`use` とモジュールの対応は既知とし、型を省いた版では、構成子と使う関数の宣言行を各一回だけ加える。行の前後の空白を除き、行間の改行を一文字とする。
 
 | 断片 | 型を明記 | 型を省略し、宣言を既に読んだ場合 | 型を省略し、宣言を初めて読む場合 |
 | --- | ---: | ---: | ---: |
-| HP の三行 | 125 文字 | 95 文字 | [三つの型と二つの `apply`](examples/overload/health.spec.wh) を含め 242 文字 |
+| HP の三行 | 126 文字 | 96 文字 | [三つの型と二つの `apply`](examples/overload/health.spec.wh) を含め 243 文字 |
 | [個体生成のテスト](examples/platform/tests/players.test.wh)の `a` と `b` | 57 文字 | 37 文字 | [`spawn`](examples/platform/players.spec.wh) を含め 72 文字 |
 
 宣言をすでに読んだ人には型の明記が読む量を増やす。呼び出しの正当性までレビューするなら、明記した側でも宣言や契約は必要になる。一方、呼び出しごとに同じ名前のどの関数を使ったか調べずに、利用側が期待する型を読める。表の文字数はこの読み方に限る。読み方によって必要な宣言は変わり、AI のトークン数もこの表からは分からない。

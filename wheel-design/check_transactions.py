@@ -53,7 +53,7 @@ def declarations():
     ledger = LEDGER
     kinds, operations = effect_declarations(ledger, "ledger")
     assert kinds == {"ledger.Accounts": "tx", "ledger.Journal": "tx", "ledger.Numbers": "final"}
-    reject("multiple results", derive, ledger, "Journal!record")
+    reject("multiple results", derive, ledger, "Journal!accept")
     assert operation(ledger, "Journal!reject") == (
         "Journal!reject(t: Request, reason: Reason): Entry post ¬failed "
         "post after = before with { history ≔ before.history ++ [Rejected(t, reason)] }")
@@ -119,7 +119,7 @@ def declarations():
     # 実引数を入れ替えた呼び出しでも、取引の境界とその内側の操作を保存する。
     wrapper, names, resolve = signature(
         "fn run(log: ledger.Journal, src: ledger.Accounts, n: ledger.Numbers; t: ledger.Request): "
-        "ledger.Reply !{tx(src!debit, src!credit, log!record), tx(log!reject), n!issue}")
+        "ledger.Reply !{tx(src!debit, src!credit, log!accept), tx(log!reject), n!issue}")
     grouped = require_call(wrapper, names, submit, ("src", "log"))
     issuance = resolve("n!issue")
     required = grouped | {issuance}

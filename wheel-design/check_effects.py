@@ -190,7 +190,7 @@ def check_examples():
     assert platform_name(players) is platform_name(player_body) is None
     kinds, operations = effect_declarations(effect, "fs")
     assert kinds == {"fs.Fs": "final"}
-    assert operations == {"fs.Fs": {"read_file", "write_file"}}
+    assert operations == {"fs.Fs": {"readFile", "writeFile"}}
 
     def declared(src, prefix="fn "):
         line, = [s for s in src.splitlines() if s.startswith(prefix)]
@@ -199,36 +199,36 @@ def check_examples():
     entry = declared(platform, "entry fn ")
     load = declared(module)
     spawn = declared(players)
-    assert entry.allowed == load.allowed == {(0, "read_file")}
+    assert entry.allowed == load.allowed == {(0, "readFile")}
     assert verify(main, entry, operations, entities, {"source": load}) == load.allowed
     assert verify(implementation, load, operations, entities, {}) == load.allowed
     assert verify(player_body, spawn, {}, entities, {}) == {FRESH}
-    reject("implementation mismatch", verify, main.replace("open_file", "other"),
+    reject("implementation mismatch", verify, main.replace("openFile", "other"),
            entry, operations, entities, {"source": load})
 
     # 呼び出し側は依存先の公開宣言だけで検査し、その実装の正しさは別に検査する。
     direct = implementation.replace(
-        "    f!read_file(path)",
-        '    let _: fs.WriteResult ≔ f!write_file(path, "data")\n    f!read_file(path)')
+        "    f!readFile(path)",
+        '    let _: fs.WriteResult ≔ f!writeFile(path, "data")\n    f!readFile(path)')
     reject("effect exceeds limit", verify, direct, load, operations, entities, {})
-    save = declared("fn save(dst: fs.Fs; path: fs.Path, data: Text): fs.WriteResult !{dst!write_file}")
+    save = declared("fn save(dst: fs.Fs; path: fs.Path, data: Text): fs.WriteResult !{dst!writeFile}")
     indirect = direct.replace("on viewer", "on viewer\nuse storage").replace(
-        "f!write_file(", "storage.save!(f; ")
+        "f!writeFile(", "storage.save!(f; ")
     reject("effect exceeds limit", verify, indirect, load, operations, entities, {"storage": save})
     # 書き込みの上限を隠した場合は、save の実装自身で検査に失敗する。
     hidden = declared("fn save(dst: fs.Fs; path: fs.Path, data: Text): fs.WriteResult")
     body = ("on viewer\nimpl fn save(dst: fs.Fs; path: fs.Path, data: Text)"
-            ": fs.WriteResult {\n    dst!write_file(path, data)\n}\n")
+            ": fs.WriteResult {\n    dst!writeFile(path, data)\n}\n")
     reject("effect exceeds limit", verify, body, hidden, operations, entities, {})
-    broad = declared(module.replace("src!read_file", "src!read_file, src!write_file"))
+    broad = declared(module.replace("src!readFile", "src!readFile, src!writeFile"))
     # 呼び出し側では現在の本体を参照せず、宣言から余分な許可を見つける。
     reject("effect exceeds limit", verify, main, entry, operations, entities, {"source": broad})
-    wider = implementation.replace("!{f!read_file}", "!{f!read_file, f!write_file}")
+    wider = implementation.replace("!{f!readFile}", "!{f!readFile, f!writeFile}")
     reject("implementation mismatch", verify, wider, load, operations, entities, {})
-    assert verify(wider, broad, operations, entities, {}) == {(0, "read_file")}
-    assert verify(indirect.replace("!{f!read_file}", "!{f!read_file, f!write_file}"),
+    assert verify(wider, broad, operations, entities, {}) == {(0, "readFile")}
+    assert verify(indirect.replace("!{f!readFile}", "!{f!readFile, f!writeFile}"),
                   broad, operations, entities, {"storage": save}) == broad.allowed
-    reject("unknown operation", declared, module.replace("read_file", "delete_file"))
+    reject("unknown operation", declared, module.replace("readFile", "deleteFile"))
     reject("unknown effect argument", declared, module.replace("src!", "other!"))
     reject("effect used as a value", declared, "fn leak(x: fs.Fs;): fs.Fs")
     reject("effect used as a value", declared, "fn keep(x: fs.Fs): Text")
@@ -240,20 +240,20 @@ def check_examples():
     print("viewer: entry, load, spawn pass; direct, delegated and hidden writes rejected")
 
     copy, _, _ = parse("fn copy(src: fs.Fs, dst: fs.Fs; path: fs.Path): CopyResult "
-                       "!{src!read_file, dst!write_file}", operations, entities)
+                       "!{src!readFile, dst!writeFile}", operations, entities)
     caller, names, _ = parse("fn run(input: fs.Fs, output: fs.Fs; path: fs.Path): CopyResult "
-                             "!{input!read_file, output!write_file}", operations, entities)
+                             "!{input!readFile, output!writeFile}", operations, entities)
     assert require_call(caller, names, copy, ("input", "output")) == caller.allowed
     for args in (("output", "input"), ("input", "input"), ("output", "output")):
         reject("effect exceeds limit", check_limit, require_call(caller, names, copy, args),
                caller.allowed)
-    assert copy.substitute((0, 0)) == {(0, "read_file"), (0, "write_file")}
+    assert copy.substitute((0, 0)) == {(0, "readFile"), (0, "writeFile")}
     print("copy: order and shared arguments checked")
 
 
 def check_all_bindings():
     # 二つの Fs と個体生成。呼び出し側の許可を仮引数へ逆に写した結果と比較する。
-    atoms = (*product(range(2), ("read_file", "write_file")), FRESH)
+    atoms = (*product(range(2), ("readFile", "writeFile")), FRESH)
     bounds = [frozenset(xs) for n in range(len(atoms) + 1) for xs in combinations(atoms, n)]
     accepted = rejected = 0
     for callee, caller, actual in product(bounds, bounds, product(range(2), repeat=2)):

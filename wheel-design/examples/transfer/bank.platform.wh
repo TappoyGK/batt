@@ -7,5 +7,5 @@ use ledger
 // Err(e) を通知するには、振込の取り消しと、この依頼の理由 e の拒否記録の確定が要る。
 // 確認を打ち切ったら受付番号と対象の実行を報告する。
 entry fn submit(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{tx(a!debit, a!credit, j!record), tx(j!reject)}
+    !{tx(a!debit, a!credit, j!accept), tx(j!reject)}
     post ¬failed

@@ -14,7 +14,7 @@ from check_transactions import (
 
 
 BLOCKS = BLOCK.findall(document("16-effects"))
-FS = {"fs.Fs": {"read_file", "write_file"}}
+FS = {"fs.Fs": {"readFile", "writeFile"}}
 
 
 def example(name):
@@ -47,7 +47,7 @@ def generic():
 
     # X と Y がともに Fs でも、位置を変えた呼び出しには反例となる上限がある。
     copy = signature_of(example("copyOne"), FS)[0]
-    atoms = (*product(range(2), ("read_file", "write_file")), FRESH)
+    atoms = (*product(range(2), ("readFile", "writeFile")), FRESH)
     failures = {}
     for route in product(range(2), repeat=2):
         failures[route] = 0
@@ -74,7 +74,7 @@ def instantiate(caller, names, actual, callback, ops, item, result):
 def files():
     copy = example("copyOne")
     runner, names, _ = parse("fn run(input: fs.Fs, output: fs.Fs;): Results "
-                             "!{input!read_file, output!write_file}", FS, set())
+                             "!{input!readFile, output!writeFile}", FS, set())
     args = ("input", "output")
 
     def check(target, actual=args, caller=runner):
@@ -87,7 +87,7 @@ def files():
     reject("value signature", check, copy.replace("CopyResult", "Text"))
     reject("effect exceeds limit", check, copy, args[::-1])
     reject("effect exceeds limit", check, copy, ("input", "input"))
-    both = frozenset({(0, "read_file"), (0, "write_file")})
+    both = frozenset({(0, "readFile"), (0, "writeFile")})
     assert check(copy, ("input", "input"), replace(runner, allowed=both)) == both
     print("copy: order, shared instance, arity, input, output and exits OK")
 
@@ -96,7 +96,7 @@ def bank():
     attempt = example("attempt")
     payment = (ROOT / "payment.spec.wh").read_text()
     caller, names, _ = parse("fn run(journal: ledger.Journal, accounts: ledger.Accounts;): Replies "
-                             "!{tx(accounts!debit, accounts!credit, journal!record)}", OPS, set())
+                             "!{tx(accounts!debit, accounts!credit, journal!accept)}", OPS, set())
     args = ("accounts", "journal")
 
     def check(target, actual=args, outer=caller):

@@ -39,7 +39,7 @@ fn Accounts!credit(p: Account, n: ℕ): Reply
     post failed ⇔ result ≠ Ok
     post result = Ok ⇒ after = before with { balance[p] ≔ before.balance[p] + n }
 
-fn Journal!record(t: Request): Reply
+fn Journal!accept(t: Request): Reply
     post ¬failed
     post result = Ok ⇒ after = before with { history ≔ before.history ++ [Accepted(t)] }
     post result = Ok ∨ result = Err(Unavailable)

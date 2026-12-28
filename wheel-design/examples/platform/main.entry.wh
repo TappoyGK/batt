@@ -1,6 +1,6 @@
 on viewer
 use source
 
-impl fn open_file(disk: fs.Fs; path: fs.Path): fs.ReadResult !{disk!read_file} {
+impl fn openFile(disk: fs.Fs; path: fs.Path): fs.ReadResult !{disk!readFile} {
     source.load!(disk; path)
 }

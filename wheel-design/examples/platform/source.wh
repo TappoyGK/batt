@@ -1,5 +1,5 @@
 on viewer
 
-impl fn load(f: fs.Fs; path: fs.Path): fs.ReadResult !{f!read_file} {
-    f!read_file(path)
+impl fn load(f: fs.Fs; path: fs.Path): fs.ReadResult !{f!readFile} {
+    f!readFile(path)
 }

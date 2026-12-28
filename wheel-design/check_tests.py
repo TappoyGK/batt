@@ -140,7 +140,7 @@ def execute(case, health, disk):
                 return args[0]
             if name == "source.load":
                 storage, path = args
-                operations.append(("read_file", path))
+                operations.append(("readFile", path))
                 return storage.get(path, env["fs.NotFound"])
             if name == "requireFound":
                 if args[0] == env["fs.NotFound"]:
@@ -193,7 +193,7 @@ def check_all():
         success, calls = execute(case, health, disk.copy())
         assert success, case.name
         if "source.load!" in case.body:
-            assert calls == [("read_file", "empty" if case.kind == "smoke" else "missing")]
+            assert calls == [("readFile", "empty" if case.kind == "smoke" else "missing")]
         else:
             assert not calls
 

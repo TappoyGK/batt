@@ -6,6 +6,8 @@
 
 ## 宣言と制御のキーワード
 
+[字句仕様案](spec/01-lexical.md)に予約語の全一覧を載せた。`record` は予約語、`recordWithFee` は一つの名前である。`_` は単独の捨て位置に限り、`let _: T ≔ e` や `Err(_)` に使える。複数の語からなる名前は `readFile` のように書く。
+
 | 記法 | 意味 |
 | --- | --- |
 | `on bank` | このファイルが依存するプラットフォームを指定する。宣言を読む先は `bank.platform.wh` |
@@ -139,15 +141,15 @@ allowed ∩ ⋂(x ∈ group) permissions[x]
 ## 呼び出しと作用
 
 ```wheel
-fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!read_file}
+fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!readFile}
 ```
 
 | 記法 | 読み方 |
 | --- | --- |
 | `!{a!debit}` | a が `tx effect` なら、呼び出し側の取引に参加して出金できる |
 | `!{tx(a!debit)}` | 関数の側で出金を含む取引を実行できる。既存の取引には参加できない |
-| `!{src!read_file}` | この関数に許した作用の上限 |
-| `src!read_file(path)` | src の操作を直接実行する |
+| `!{src!readFile}` | この関数に許した作用の上限 |
+| `src!readFile(path)` | src の操作を直接実行する |
 | `j!recordWithFee(a; t)` | 操作にもエフェクト引数を渡せる。この宣言例では `j!recordWithFee` と `a!debit` の許可が要る |
 | `source.load!(disk; path)` | 作用を伴う関数を呼び出す。区切りの左がエフェクト、右が通常の値 |
 

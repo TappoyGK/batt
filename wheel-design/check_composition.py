@@ -87,7 +87,7 @@ def check_effects():
     # 第16章の実引数への置換を済ませた同じ環境で上限を合成する。
     types = ("Accounts", "Journal", "Numbers", "Device")
     kinds = dict(zip(types, ("tx", "tx", "final", "final")))
-    atoms = ((0, "debit"), (0, "credit"), (1, "record"), (2, "issue"), (3, "read"))
+    atoms = ((0, "debit"), (0, "credit"), (1, "accept"), (2, "issue"), (3, "read"))
     bounds = [frozenset(atom for atom, present in zip(atoms, bits) if present)
               for bits in product((False, True), repeat=len(atoms))]
     for shared in (True, False):
@@ -125,7 +125,7 @@ def overlapping_groups():
     instances = ("bank", "bank", "audit")
     participants = frozenset(zip(types, instances))
     pairs = tuple(map(frozenset, combinations(participants, 2)))
-    operations = frozenset({(0, "debit"), (1, "record"), (2, "record")})
+    operations = frozenset({(0, "debit"), (1, "accept"), (2, "accept")})
     separate = {Tx(frozenset(ops)) for ops in combinations(operations, 2)}
     # 三つのどの二者で取引できても、三者をまとめてよいとは限らない。
     check_context(separate, types, kinds, instances, False, pairs)

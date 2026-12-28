@@ -7,16 +7,16 @@ fn requireFound(r: fs.ReadResult): fs.ReadResult
     r
 }
 
-test "存在しないパスの読み取り結果" (disk: fs.Fs;) !{disk!read_file} {
-    let result: fs.ReadResult ≔ source.load!(disk; fs.File("missing"))
-    assert result = fs.NotFound
+test "存在しないパスの読み取り結果" (disk: fs.Fs;) !{disk!readFile} {
+    let readResult: fs.ReadResult ≔ source.load!(disk; fs.File("missing"))
+    assert readResult = fs.NotFound
 }
 
-smoke "空ファイルの読み取りが完了する" (disk: fs.Fs;) !{disk!read_file} {
+smoke "空ファイルの読み取りが完了する" (disk: fs.Fs;) !{disk!readFile} {
     let _: fs.ReadResult ≔ source.load!(disk; fs.File("empty"))
 }
 
-trap "見つからない結果を requireFound に渡す" (disk: fs.Fs;) !{disk!read_file}, pre requireFound {
-    let result: fs.ReadResult ≔ source.load!(disk; fs.File("missing"))
-    let _: fs.ReadResult ≔ requireFound(result)
+trap "見つからない結果を requireFound に渡す" (disk: fs.Fs;) !{disk!readFile}, pre requireFound {
+    let readResult: fs.ReadResult ≔ source.load!(disk; fs.File("missing"))
+    let _: fs.ReadResult ≔ requireFound(readResult)
 }

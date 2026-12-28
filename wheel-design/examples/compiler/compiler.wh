@@ -40,7 +40,7 @@ impl fn check(rows: Seq[Text]): Report {
         { Duplicate(x, sites[x], { u ∈ uses | u.name = x }) | x ∈ names ∧ count(sites[x]) > 1 }
     let missing: Set[Problem] ≔ { Undefined(u) | u ∈ uses ∧ u.name ∉ (names ∪ inputs) }
     let mismatch: Set[Problem] ≔ { WrongType(u, unique[u.name]) | u ∈ wrong }
-    let entry: Set[Problem] ≔
+    let entryProblems: Set[Problem] ≔
         if "main" ∉ names then {MissingEntry}
         else if "main" ∈ dom(unique) ∧ decls[unique["main"]].kind ≠ syntax.IntKind
             then {EntryType(unique["main"])}
@@ -49,7 +49,7 @@ impl fn check(rows: Seq[Text]): Report {
         decls ≔ decls
         bound ≔ bound
         typed ≔ resolved ∖ wrong
-        problems ≔ source ∪ duplicates ∪ missing ∪ mismatch ∪ entry
+        problems ≔ source ∪ duplicates ∪ missing ∪ mismatch ∪ entryProblems
     }
 }
 

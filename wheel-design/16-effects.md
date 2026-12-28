@@ -7,7 +7,7 @@
 例えばファイルの読み書きができる `Fs` を受け取っても、次の関数からは `src` を通じて読み取りだけができる。書き込みを別の関数に頼むこともできない。
 
 ```wheel
-fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!read_file}
+fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!readFile}
 ```
 
 この許可の判断に必要なのは [公開ヘッダー](examples/platform/source.spec.wh) と [操作の宣言](examples/platform/fs.effect.wh) だけである。利用側の検査は `load` の本体をたどらない。
@@ -19,7 +19,7 @@ fn load(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!read_file}
 | 入力の World から次の World を計算する | しない | 空 | はい |
 | [新しい Player を生成する](examples/platform/players.spec.wh) | しない | `!{fresh Player}` | いいえ |
 | 渡された `fs.ReadResult` が `NotFound` か調べる | する。外部パッケージの型を使う | 空 | はい |
-| `src` からファイルを読む | する | `!{src!read_file}` | いいえ |
+| `src` からファイルを読む | する | `!{src!readFile}` | いいえ |
 
 [拡張子](14-modules.md) はファイルの役割を示す。ファイルが参照できるプラットフォームは冒頭の `on` 宣言で、関数が起こせる作用はシグネチャで制限する。プラットフォームに依存するファイルの中にも純粋な関数を書ける。
 
@@ -47,15 +47,15 @@ type Path ≔ File(Text)
 type ReadResult ≔ Data(Text) | NotFound | ReadError(Text)
 type WriteResult ≔ Saved | WriteError(Text)
 
-fn Fs!read_file(path: Path): ReadResult
-fn Fs!write_file(path: Path, data: Text): WriteResult
+fn Fs!readFile(path: Path): ReadResult
+fn Fs!writeFile(path: Path, data: Text): WriteResult
 ```
 
 `Fs` は外界への操作を行うために渡される。対して `Path` や `ReadResult` は通常の値として保存したり照合したりできる。ファイルが存在しないことを報告する `NotFound` は、この API が返す診断の一つである。
 
 `Data(Text)` なら、利用側は[文字の列](README.md#文字列とバイト列)を受け取れる。元のファイルの符号化や復号できない場合の扱いは、この宣言だけでは分からない。例えば「UTF-8 として読み、不正な入力には `ReadError` を返す」という保証が必要な場合は、提供者の公開契約に含める。
 
-操作は、エフェクト型と操作名で一意に決める。同じエフェクト型に同名の操作を二つ宣言するとエラーにする。これで `src!read_file` が指す操作が引数を書かなくても決まる。操作を通常のメソッドや関数として呼んだり、操作だけを関数値として取り出したりはできない。
+操作は、エフェクト型と操作名で一意に決める。同じエフェクト型に同名の操作を二つ宣言するとエラーにする。これで `src!readFile` が指す操作が引数を書かなくても決まる。操作を通常のメソッドや関数として呼んだり、操作だけを関数値として取り出したりはできない。
 
 ### プラットフォームが入口を宣言する
 
@@ -64,22 +64,22 @@ fn Fs!write_file(path: Path, data: Text): WriteResult
 ```wheel
 use fs
 
-entry fn open_file(input: fs.Fs; path: fs.Path): fs.ReadResult !{input!read_file}
+entry fn openFile(input: fs.Fs; path: fs.Path): fs.ReadResult !{input!readFile}
 ```
 
-プラットフォームが `Fs` の実体を用意し、開くファイルが指定されたときに `open_file` を呼ぶ。呼び出す回数、渡す実体と値、戻り値の扱いはプラットフォームの責任とする。CLI なら起動時に 1 回、ゲームならフレームごとに別の入口を呼ぶ構成も取れる。言語共通の主ループは要求しない。
+プラットフォームが `Fs` の実体を用意し、開くファイルが指定されたときに `openFile` を呼ぶ。呼び出す回数、渡す実体と値、戻り値の扱いはプラットフォームの責任とする。CLI なら起動時に 1 回、ゲームならフレームごとに別の入口を呼ぶ構成も取れる。言語共通の主ループは要求しない。
 
 `use fs` は型と操作を参照できるようにする。これだけでアプリに `Fs` の実体は渡らない。
 
 ### アプリが入口を実装する
 
-[main.entry.wh](examples/platform/main.entry.wh) に、`viewer.platform.wh` の `entry fn open_file` に対応する実装を書く。ファイルの役割は `.entry.wh`、対応するプラットフォームは `on viewer` で分かる。
+[main.entry.wh](examples/platform/main.entry.wh) に、`viewer.platform.wh` の `entry fn openFile` に対応する実装を書く。ファイルの役割は `.entry.wh`、対応するプラットフォームは `on viewer` で分かる。
 
 ```wheel
 on viewer
 use source
 
-impl fn open_file(disk: fs.Fs; path: fs.Path): fs.ReadResult !{disk!read_file} {
+impl fn openFile(disk: fs.Fs; path: fs.Path): fs.ReadResult !{disk!readFile} {
     source.load!(disk; path)
 }
 ```
@@ -93,17 +93,17 @@ impl fn open_file(disk: fs.Fs; path: fs.Path): fs.ReadResult !{disk!read_file} {
 ```wheel
 on viewer
 
-impl fn load(f: fs.Fs; path: fs.Path): fs.ReadResult !{f!read_file} {
-    f!read_file(path)
+impl fn load(f: fs.Fs; path: fs.Path): fs.ReadResult !{f!readFile} {
+    f!readFile(path)
 }
 ```
 
 | 書き方 | 意味 |
 | --- | --- |
 | `f: fs.Fs; path: fs.Path` | 区切りの左はエフェクト、右は通常の値。呼び出しでも同じ位置に区切りを置く |
-| `!{f!read_file}` | 関数が直接または間接に使える操作の上限。ここでは操作を実行しない |
+| `!{f!readFile}` | 関数が直接または間接に使える操作の上限。ここでは操作を実行しない |
 | `source.load!(disk; path)` | `!` の直後が `(` なら作用を伴う関数の呼び出し。ここで `disk` を渡す |
-| `f!read_file(path)` | `!` の左がエフェクトの実体、右が操作名。`f` に対して直接読み取りを行う |
+| `f!readFile(path)` | `!` の左がエフェクトの実体、右が操作名。`f` に対して直接読み取りを行う |
 
 ### メイン処理から音声処理へ設定を渡す
 
@@ -220,8 +220,8 @@ impl[duel.State, ℕ, !{fresh duel.Player}, !{fresh duel.Bullet}]
 例えば、読み取りに使う関数そのものは値として渡せる。ファイルシステムの実体は、呼び出すときに選ぶ。
 
 ```wheel
-let read: fn(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!read_file} ≔ source.load
-let result: fs.ReadResult ≔ read!(disk; path)
+let read: fn(src: fs.Fs; path: fs.Path): fs.ReadResult !{src!readFile} ≔ source.load
+let readResult: fs.ReadResult ≔ read!(disk; path)
 ```
 
 一方、`p ↦ source.load!(disk; p)` は外側の `disk` を捕捉するため拒否する。ファイルシステムを使える関数を返したり保存したりしても、その関数を受け取っただけでファイルを読めるようにはならない。
@@ -239,8 +239,8 @@ use source
 fn readAll(
     src: fs.Fs;
     paths: Seq[fs.Path],
-    read: fn(f: fs.Fs; path: fs.Path): fs.ReadResult !{f!read_file}
-): Seq[fs.ReadResult] !{src!read_file}
+    read: fn(f: fs.Fs; path: fs.Path): fs.ReadResult !{f!readFile}
+): Seq[fs.ReadResult] !{src!readFile}
     failed ⇔ false
     trace result = [ read!(src; paths[i]) | i ∈ indices(paths) ]
 {
@@ -265,7 +265,7 @@ fn readAll(
 3. 関数値を呼ぶ場合も、その関数型の上限を使う。[第3章の作用変数 E](03-higher-order.md) は関数型から具体化する。関数値を渡しただけでは、その関数の作用を実行したことにはならない。
 4. `tx { … }` については[第18章](18-transactions.md)の規則で、その中の操作をまとめて一つの `tx(…)` として外側へ渡す。それ以外の式と分岐で必要になる作用の和集合が、呼び出し側の上限に含まれることを検査する。上限の省略は空集合。許可されていない操作があれば、その呼び出し位置、必要な操作、宣言された上限を示す。実行時に分岐で回避できることを根拠に許可を増やさない。
 
-`source.load!(disk; path)` で必要なのは、`src!read_file` の `src` を `disk` に置き換えた `disk!read_file` である。宣言の範囲で実装が変わっても、呼び出し側の検査結果は変わらない。再帰を含む場合も各呼び出しで宣言を使い、各本体は自分の宣言に対して検査する。
+`source.load!(disk; path)` で必要なのは、`src!readFile` の `src` を `disk` に置き換えた `disk!readFile` である。宣言の範囲で実装が変わっても、呼び出し側の検査結果は変わらない。再帰を含む場合も各呼び出しで宣言を使い、各本体は自分の宣言に対して検査する。
 
 [短絡する `or`](06-errors.md#取引の境界をまたぐ場合) でも両辺の型、作用の許可、取引に参加できるかを検査する。`tx { a!read(key) or b!read(key) }` には `!{tx(a!read, b!read)}` と共同確定の保証が要る。`!{tx(a!read), tx(b!read)}` なら別々の取引で読める。右辺を実行しないと証明できても、必要な許可は減らさない。実行時の引数の評価や `pre` の検査は、その操作を呼ぶ場合にだけ行う。
 
@@ -273,16 +273,16 @@ fn readAll(
 
 ```wheel
 fn copy(src: fs.Fs, dst: fs.Fs; path: fs.Path): CopyResult
-    !{src!read_file, dst!write_file}
+    !{src!readFile, dst!writeFile}
 ```
 
 `CopyResult` はコピーの結果を表す通常の型とする。次の表は `copy` の利用側に必要な作用を示す。
 
 | 呼び出し | 必要な作用 |
 | --- | --- |
-| `copy!(input, output; p)` | `input!read_file` と `output!write_file` |
-| `copy!(output, input; p)` | `output!read_file` と `input!write_file` |
-| `copy!(disk, disk; p)` | `disk!read_file` と `disk!write_file` |
+| `copy!(input, output; p)` | `input!readFile` と `output!writeFile` |
+| `copy!(output, input; p)` | `output!readFile` と `input!writeFile` |
+| `copy!(disk, disk; p)` | `disk!readFile` と `disk!writeFile` |
 
 上限を引数ごとに書くことで、同じ型の引数を入れ替える誤りを検査できる。異なる仮引数が指す実体やパスが別々であるという保証はない。同じ実体を二つの位置に渡すときは、その実体について両方の許可が要る。
 
@@ -290,15 +290,15 @@ fn copy(src: fs.Fs, dst: fs.Fs; path: fs.Path): CopyResult
 
 ```wheel
 fn save(dst: fs.Fs; path: fs.Path, data: Text): fs.WriteResult
-    !{dst!write_file}
+    !{dst!writeFile}
 ```
 
 `load` の実装に `save!(f; path, data)` を足すと、次の違反になる。
 
 ```text
 load から save を呼ぶための許可が不足しています。
-必要な操作   f!write_file    （save の dst に f を渡したため）
-許可した操作 f!read_file     （load の宣言）
+必要な操作   f!writeFile    （save の dst に f を渡したため）
+許可した操作 f!readFile     （load の宣言）
 ```
 
 `save` の本体が今回たまたま書き込まなくても拒否する。逆に `save` の宣言から書き込みを消して本体だけで書き込めば、`save` の定義が違反になる。どちらも外部操作を試しに実行する必要はない。
@@ -327,7 +327,7 @@ fn traverse[X, Y, A, B, E](
 
 ```wheel
 fn copyOne(src: fs.Fs, dst: fs.Fs; path: fs.Path): CopyResult
-    !{src!read_file, dst!write_file}
+    !{src!readFile, dst!writeFile}
     failed ⇔ false
 ```
 
@@ -363,7 +363,7 @@ impl fn traverse[X, Y, A, B, E](
 }
 ```
 
-[ヘッダーと実装](14-modules.md#契約と証明)の両方に `f` の契約を書く。両方のファイルで `X`、`Y` として実体を受け渡すだけなら、特定のプラットフォームを選ぶ `on` は要らない。`x!read_file` と直接書けば、`X` がその操作を持つ保証がないため拒否する。具体的な型を指定する側には従来どおり `on` が要る。
+[ヘッダーと実装](14-modules.md#契約と証明)の両方に `f` の契約を書く。両方のファイルで `X`、`Y` として実体を受け渡すだけなら、特定のプラットフォームを選ぶ `on` は要らない。`x!readFile` と直接書けば、`X` がその操作を持つ保証がないため拒否する。具体的な型を指定する側には従来どおり `on` が要る。
 
 - 本体はすべての `X`、`Y`、`E` について検査する。`f!(y, x; xs[0])` では引数の型が合う保証がない。両方を同じ型 `X` にした走査でも、入れ替えた作用が `E` に収まる保証がない。例えば第一引数だけを読める `E` なら第二引数を読めてしまう。一般に、渡し先の位置を一つでも変えると、その位置だけで読み取りを許す `E` が反例になる。再帰に渡す実体にも同じ検査が要る。
 - `E` が未確定の本体では `f!` と書く。呼び出し元が取引中ならその取引の中で、外なら外で `E` を使える。`f!` を新しい `tx` で囲む変更は、`E` が取引に参加できる保証も、そこで新しい取引を始められる保証もないので拒否する。
@@ -377,7 +377,7 @@ impl fn traverse[X, Y, A, B, E](
 
 ```wheel
 fn attempt(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Reply
-    !{tx(a!debit, a!credit, j!record)}
+    !{tx(a!debit, a!credit, j!accept)}
     failed ⇔ false
 {
     let reply: ledger.Reply ≔ tx { payment.transfer!(a, j; t) }
@@ -389,7 +389,7 @@ fn attempt(a: ledger.Accounts, j: ledger.Journal; t: ledger.Request): ledger.Rep
 let replies: Seq[ledger.Reply] ≔ walk.traverse!(accounts, journal; requests, attempt)
 ```
 
-`attempt` は[確定または取り消しを確認した後](18-transactions.md#どこで結果を使えるか)で結果を受け取り、`Err` も正常に返す。末尾を単に `tx { … }` に変えると `fail` まで渡すので契約に合わない。確認できない間は次に進まない。走査には `!{tx(accounts!debit, accounts!credit, journal!record)}` が必要になる。これを別々の `tx(…)` に分けた許可では足りず、取引の内側から呼ぶこともできない。
+`attempt` は[確定または取り消しを確認した後](18-transactions.md#どこで結果を使えるか)で結果を受け取り、`Err` も正常に返す。末尾を単に `tx { … }` に変えると `fail` まで渡すので契約に合わない。確認できない間は次に進まない。走査には `!{tx(accounts!debit, accounts!credit, journal!accept)}` が必要になる。これを別々の `tx(…)` に分けた許可では足りず、取引の内側から呼ぶこともできない。
 
 [第18章の例](18-transactions.md)と同じく、残高 10 の口座から 6、5 の順で送る。入金先は開いており、記録は成功するとする。
 
@@ -413,7 +413,7 @@ let replies: Seq[ledger.Reply] ≔ walk.traverse!(accounts, journal; requests, a
 | 対象 | 仕様を書く場所 | 実装を書く場所 |
 | --- | --- | --- |
 | モジュールの公開関数 | `source.spec.wh` の `fn load` | `source.wh` または `source.wh/` 内の `impl fn load` |
-| アプリの入口関数 | `viewer.platform.wh` の `entry fn open_file` | `main.entry.wh` の `impl fn open_file` |
+| アプリの入口関数 | `viewer.platform.wh` の `entry fn openFile` | `main.entry.wh` の `impl fn openFile` |
 
 アプリは一つのプラットフォームを選ぶ。入口の実装ファイルには `.entry.wh` を使い、先頭に選んだプラットフォームを明記する。`main` は例のファイル名で、入口の関数名は `entry fn` が決める。入口だけのために `.spec.wh` を追加しない。入口ファイルから他のモジュールを `use` できるが、入口ファイル自体は `use` の対象にならない。
 
@@ -443,7 +443,7 @@ let replies: Seq[ledger.Reply] ≔ walk.traverse!(accounts, journal; requests, a
 
 [batt の Fs](../effects/fs/fs.effect.bt) は読み取り、書き込み、削除などを一つの型に持つ。wheel では、同じ型を渡しながら操作ごとの上限を表現できる。代わりに、公開関数が使う操作を増やすにはヘッダーと実装を更新し、呼び出し側でも許可を確認する必要がある。
 
-`!{src!read_file}` は呼べる操作の上限を表す。操作名だけから「読み取りで元のファイルは変化しない」とは判断できない。そうした性質を利用するには、提供者が公開契約で保証する必要がある。外部実装との接続方法やバイナリ形式はこの章で固定しない。
+`!{src!readFile}` は呼べる操作の上限を表す。操作名だけから「読み取りで元のファイルは変化しない」とは判断できない。そうした性質を利用するには、提供者が公開契約で保証する必要がある。外部実装との接続方法やバイナリ形式はこの章で固定しない。
 
 ### 取引に参加するかを型に明記する
 
@@ -454,7 +454,7 @@ let replies: Seq[ledger.Reply] ≔ walk.traverse!(accounts, journal; requests, a
 | `tx effect Accounts` | 不可 | 参加する組全体に保証があれば可 | その取引の状態を共有し、全体の確定と取り消しに従う |
 | `final effect Fs` | 可 | 不可 | 呼び出し側の取引には参加しない。後で別の取引を取り消しても、この操作はその対象に入らない |
 
-`final` は操作が必ず成功することや、変更が物理的に元に戻せないことを意味しない。例えば `write_file` の後で以前の内容を書き戻せる場合でも、その書き込みは別の操作になる。`read_file` と `write_file` のどちらを呼べるかは引き続き関数の作用の上限で決まる。
+`final` は操作が必ず成功することや、変更が物理的に元に戻せないことを意味しない。例えば `writeFile` の後で以前の内容を書き戻せる場合でも、その書き込みは別の操作になる。`readFile` と `writeFile` のどちらを呼べるかは引き続き関数の作用の上限で決まる。
 
 #### 読み取りにも分類が要る理由
 
@@ -462,7 +462,7 @@ let replies: Seq[ledger.Reply] ≔ walk.traverse!(accounts, journal; requests, a
 
 | 呼び出し | 判定と根拠 |
 | --- | --- |
-| `source.load!(disk; path)` | 取引の外で呼べる。`load` の上限にある `disk!read_file` は `final effect Fs` の操作 |
+| `source.load!(disk; path)` | 取引の外で呼べる。`load` の上限にある `disk!readFile` は `final effect Fs` の操作 |
 | `tx { source.load!(disk; path) }` | 拒否。関数を経由しても読み取りは取引に参加できない |
 | `tx { settings!read(key) }` | 取引の外で開始できる。`tx effect Settings` の読み取りがこの取引に参加する |
 | `settings!read(key)` | 既に取引の中なら呼べる。外から直接呼ぶと拒否する |
@@ -613,7 +613,7 @@ fn Accounts!debit(p: Account, n: ℕ): Reply
 
 ### 操作をつなぐときの前提
 
-**一つの取引の中で、宣言した状態はそのエフェクトの実体を通じてのみ変化する。** モデル付きの `tx effect` の提供者がこの性質を保証する。例えば `Journal!record(t)` に口座の実体は渡らない。その操作で口座から手数料を引く実装は保証に違反する。複数の操作が残高を変更するなら、どの操作にも同じ `Accounts` の実体を渡す。
+**一つの取引の中で、宣言した状態はそのエフェクトの実体を通じてのみ変化する。** モデル付きの `tx effect` の提供者がこの性質を保証する。例えば `Journal!accept(t)` に口座の実体は渡らない。その操作で口座から手数料を引く実装は保証に違反する。複数の操作が残高を変更するなら、どの操作にも同じ `Accounts` の実体を渡す。
 
 同じ実体を二つの引数に渡した場合は、どちらの操作も同じ状態を更新する。仮引数名が違うだけで、もう一方の状態が保たれるとは言えない。取引の外や別の取引との間には、直前の `after` が次の `before` と等しいという保証はない。
 
@@ -623,7 +623,7 @@ fn Accounts!debit(p: Account, n: ℕ): Reply
 
 **状態の定義は一か所に置き、それを使う操作に実体を渡す。** 同じ DB に口座と履歴があっても、どの操作が残高を変更できるかは公開宣言から判断する。接続先の名前やテーブルの配置は使わない。
 
-例えば、振込の記録時に振込元から手数料を 1 円引く。出金と記録を別々に呼べるなら、通常の関数が `a!debit` と `j!record` を同じ `tx` で使えばよい。外部サービスが二つを一度の操作として提供する場合には、次の記法を試す。
+例えば、振込の記録時に振込元から手数料を 1 円引く。出金と記録を別々に呼べるなら、通常の関数が `a!debit` と `j!accept` を同じ `tx` で使えばよい。外部サービスが二つを一度の操作として提供する場合には、次の記法を試す。
 
 [ledger.effect.wh](examples/transfer/ledger.effect.wh) の手数料付き記録
 
@@ -643,7 +643,7 @@ fn Journal!recordWithFee(a: Accounts; t: Request): Reply
 
 | 呼び出し | 必要な許可 | 正常終了時に分かること |
 | --- | --- | --- |
-| `j!record(t)` | `j!record` | 口座を渡さないので残高は変わらない。記録不能を返す場合もある |
+| `j!accept(t)` | `j!accept` | 口座を渡さないので残高は変わらない。記録不能を返す場合もある |
 | `j!recordWithFee(a; t)` | `j!recordWithFee`、`a!debit` | `a` の振込元だけが 1 円減る |
 | `j!recordWithFee(b; t)` | `j!recordWithFee`、`b!debit` | 引き落とし先は `b`。引数名の違いだけで `a` の残高が保たれるとは言えない |
 

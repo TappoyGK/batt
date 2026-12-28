@@ -14,8 +14,8 @@ use health as c
 test "HP 10 にダメージ 3 と回復 2 を適用すると 9 になる" {
     let start: c.Health ≔ c.Hp(10)
     let hurt: c.Health ≔ c.apply(start, c.Power(3))
-    let after: c.Health ≔ c.apply(hurt, c.Heal(2))
-    assert after = c.Hp(9)
+    let healed: c.Health ≔ c.apply(hurt, c.Heal(2))
+    assert healed = c.Hp(9)
 }
 ```
 
@@ -109,12 +109,12 @@ batt の `.test.bt` は純粋ファイルに限られる。wheel では **テス
 on viewer
 use source
 
-test "存在しないパスの読み取り結果" (disk: fs.Fs;) !{disk!read_file} {
-    let result: fs.ReadResult ≔ source.load!(disk; fs.File("missing"))
-    assert result = fs.NotFound
+test "存在しないパスの読み取り結果" (disk: fs.Fs;) !{disk!readFile} {
+    let readResult: fs.ReadResult ≔ source.load!(disk; fs.File("missing"))
+    assert readResult = fs.NotFound
 }
 
-smoke "空ファイルの読み取りが完了する" (disk: fs.Fs;) !{disk!read_file} {
+smoke "空ファイルの読み取りが完了する" (disk: fs.Fs;) !{disk!readFile} {
     let _: fs.ReadResult ≔ source.load!(disk; fs.File("empty"))
 }
 ```
@@ -142,7 +142,7 @@ smoke "空ファイルの読み取りが完了する" (disk: fs.Fs;) !{disk!read
 
 0 円は出金操作に直接渡せる。[振込の例](18-transactions.md) の `Request.amount` は正の金額に限るため、振込のテスト入力には含めない。
 
-`Journal!record` の契約は `Ok` と `Err(Unavailable)` の両方を許す。ツールが一方を選んで、それを唯一の正解と扱ってはならない。この例ではテスト環境で成功と記録不能をそれぞれ指定し、両方の経路を試す。`Ok` の場合は[履歴の契約](18-transactions.md#振込先と成立履歴を検査する)に従い、依頼を一件だけ末尾に加える。`Err(Unavailable)` のときの履歴は指定されていない。自動で「変化なし」と補わない。
+`Journal!accept` の契約は `Ok` と `Err(Unavailable)` の両方を許す。ツールが一方を選んで、それを唯一の正解と扱ってはならない。この例ではテスト環境で成功と記録不能をそれぞれ指定し、両方の経路を試す。`Ok` の場合は[履歴の契約](18-transactions.md#振込先と成立履歴を検査する)に従い、依頼を一件だけ末尾に加える。`Err(Unavailable)` のときの履歴は指定されていない。自動で「変化なし」と補わない。
 
 **生成した操作の出力をそのまま期待値にすると、契約自体の誤りを見落とす。** 上の表の期待値を独立に残しておけば、出金の条件を `>` から `≥` に変えたとき、100 円のテストが変化を捉える。別の検査として、振込側の「総額が保存される」という契約も利用できる。いずれも実 DB の検査ではない。
 
@@ -157,9 +157,9 @@ fn requireFound(r: fs.ReadResult): fs.ReadResult
     r
 }
 
-trap "見つからない結果を requireFound に渡す" (disk: fs.Fs;) !{disk!read_file}, pre requireFound {
-    let result: fs.ReadResult ≔ source.load!(disk; fs.File("missing"))
-    let _: fs.ReadResult ≔ requireFound(result)
+trap "見つからない結果を requireFound に渡す" (disk: fs.Fs;) !{disk!readFile}, pre requireFound {
+    let readResult: fs.ReadResult ≔ source.load!(disk; fs.File("missing"))
+    let _: fs.ReadResult ≔ requireFound(readResult)
 }
 ```
 

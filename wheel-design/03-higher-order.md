@@ -12,14 +12,14 @@
 fn damage(
     w: World,
     targets: Set[w.alive],
-    after: fn(p: targets): { n ∈ ℕ | n < w.hp[p] }
+    nextHP: fn(p: targets): { n ∈ ℕ | n < w.hp[p] }
         failed ⇔ false
 ): World ≔
-    w with { hp[p ∈ targets] ≔ after(p) }
+    w with { hp[p ∈ targets] ≔ nextHP(p) }
 ```
 
 - `Set[w.alive]` は有限のプレイヤー集合で、`targets ⊆ w.alive` を満たす。
-- `after` に渡すのは今回選んだ人だけ。戻り値は、その人の現在の HP より小さい自然数。作用の指定がないので純粋。`failed ⇔ false` は `after` に対する要求で、[同時更新](README.md)の途中で `fail` を伝播させない。
+- `nextHP` に渡すのは今回選んだ人だけ。戻り値は、その人の現在の HP より小さい自然数。作用の指定がないので純粋。`failed ⇔ false` は `nextHP` に対する要求で、[同時更新](README.md)の途中で `fail` を伝播させない。
 - 対象外の人の HP は変わらない。対象が空なら何も呼ばない。
 
 `p ↦ 式` は引数を一つ取る関数の値を作る。受け取る側の型から p の範囲が分かるときは省略できる。式は草案 02 の公開した等式と同様に、入力と結果の関係を表す。

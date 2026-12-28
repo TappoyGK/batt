@@ -104,7 +104,7 @@ def reading():
         assert sizes == expected, (name, sizes)
         print(name, "characters (explicit, inferred, inferred with declarations):", sizes)
 
-    measure("overload", "health", ": c.Health", 3, (125, 95, 242))
+    measure("overload", "health", ": c.Health", 3, (126, 96, 243))
     measure("platform", "players", ": p.Player", 2, (57, 37, 72))
 
 
