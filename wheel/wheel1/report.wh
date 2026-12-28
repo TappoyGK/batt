@@ -1,0 +1,81 @@
+use layout
+use meaning
+use names
+use spelling
+
+impl fn accepted(checks: Seq[meaning.Check], kept: Seq[meaning.Kept]): Text {
+    keptFrom(kept, 0, checksFrom(checks, 0, "accept\n"))
+}
+
+fn checksFrom(xs: Seq[meaning.Check], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else checksFrom(xs, i + 1, out ++ "check " ++ spelling.moduleOf(xs[i].module) ++ "." ++ xs[i].name ++ " " ++ xs[i].kind ++ " "
+        ++ shown(xs[i].ty) ++ " " ++ xs[i].at.file ++ " " ++ spelling.decimal(xs[i].at.at.byte) ++ "\n")
+}
+
+fn keptFrom(xs: Seq[meaning.Kept], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else keptFrom(xs, i + 1, out ++ "contract " ++ spelling.moduleOf(xs[i].module) ++ "." ++ xs[i].name ++ " " ++ xs[i].kind ++ " "
+        ++ xs[i].at.file ++ " " ++ spelling.decimal(xs[i].at.at.byte) ++ "\n")
+}
+
+impl fn shown(ty: names.Term): Text {
+    if let item: names.Term ≔ layout.itemOf(ty) then (if item = names.Word("Char") then "Text" else "Seq[" ++ shown(item) ++ "]")
+    else match ty {
+        names.Word(w) ↦ w
+        names.Named(_, module, name) ↦ spelling.moduleOf(module) ++ "." ++ name
+        _ ↦ "?"
+    }
+}
+
+impl fn problem(x: names.Problem): Text {
+    let place: Text ≔ x.at.file ++ " " ++ spelling.decimal(x.at.at.byte) ++ " " ++ spelling.decimal(x.at.at.line) ++ " "
+        ++ spelling.decimal(x.at.at.column) ++ "\n"
+    if x.reason = names.Unsupported then "unsupported " ++ place else "reject " ++ ruleOf(x) ++ " " ++ place
+}
+
+impl fn explanation(x: names.Problem): Text {
+    x.at.file ++ ":" ++ spelling.decimal(x.at.at.line) ++ ":" ++ spelling.decimal(x.at.at.column) ++ ": " ++ detailOf(x) ++ "\n"
+}
+
+fn detailOf(x: names.Problem): Text
+    failed ⇔ false
+{
+    if x.reason = names.Unsupported then "wheel1 does not support " ++ (if x.what = "" then "this" else x.what) ++ " yet"
+    else if x.what = "" ∨ x.what = ruleOf(x) then ruleOf(x)
+    else ruleOf(x) ++ ": " ++ x.what
+}
+
+fn ruleOf(x: names.Problem): Text
+    failed ⇔ false
+{
+    match x.reason {
+        names.Syntax ↦ if x.what ∈ {"character", "expression", "encoding"} then x.what else "syntax"
+        names.MissingFile ↦ "module"
+        names.Duplicate ↦ "duplicate"
+        names.AmbiguousUse ↦ "duplicate"
+        names.Unknown ↦ "name"
+        names.WrongKind ↦ "name"
+        names.Binder ↦ "name"
+        names.NotPublic ↦ "visibility"
+        names.PlatformMismatch ↦ "platform"
+        names.PlatformRequired ↦ "platform"
+        names.MissingImpl ↦ "implementation"
+        names.MissingMarker ↦ "implementation"
+        names.UndeclaredImpl ↦ "implementation"
+        names.Mismatch ↦ "signature"
+        names.NoMatch ↦ "arguments"
+        names.Ambiguous ↦ "arguments"
+        names.Arguments ↦ "arguments"
+        names.EntryArguments ↦ "arguments"
+        names.NeedValue ↦ "valueRequired"
+        names.NoAbsence ↦ "absence"
+        names.Membership ↦ "membership"
+        names.Contract ↦ "contract"
+        _ ↦ "type"
+    }
+}

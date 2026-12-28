@@ -287,6 +287,8 @@ def compare(item):
     done = subprocess.run([program, "host.check", "@paths", "@paths", "@roots"], cwd=base, stdout=subprocess.PIPE)
     text = done.stdout.decode()
     a, b = got(text) if text else ("crash", done.returncode), expected(files, roots)
+    if a == ("reject", "NotPublic"):
+        a = ("reject", "Unknown")  # モデルは、公開されていない名前と、どこにもない名前を区別しない。
     return a == b, *((x[0], x[1] if x[0] == "reject" else str(x[1:])) for x in (a, b))
 
 

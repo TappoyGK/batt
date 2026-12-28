@@ -122,13 +122,25 @@ fn load(files: Seq[File], queue: Seq[Need], i: ℕ, out: Seq[Loaded]): Opened
     else wrong(names.MissingFile, queue[i].path, queue[i].source)
 }
 
+fn unreadable(reason: lexer.Reason): Text
+    failed ⇔ false
+{
+    match reason {
+        lexer.Encoding ↦ "encoding"
+        lexer.Character ↦ "character"
+        lexer.CarriageReturn ↦ "newline"
+        lexer.Escape ↦ "escape"
+        lexer.Unterminated ↦ "unterminated"
+    }
+}
+
 fn read(files: Seq[File], f: File): Opened
     failed ⇔ false
 {
     match parser.parse(roleOf(f.path), f.bytes) {
         parser.File(unit) ↦ arranged(files, f.path, unit)
         parser.Unexpected(expected, t) ↦ wrong(names.Syntax, expected, place(f.path, t.start))
-        parser.Unreadable(_, at) ↦ wrong(names.Syntax, "token", place(f.path, at))
+        parser.Unreadable(reason, at) ↦ wrong(names.Syntax, unreadable(reason), place(f.path, at))
     }
 }
 

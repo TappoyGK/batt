@@ -1,10 +1,47 @@
+use emit
 use meaning
+use names
 use package
 use pairing
+use report
 use source
 use typing
 
 // パスが UTF-8 でないか、中身と数が合わなければ none。
+
+impl fn report(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
+    let some: Seq[Text] ≔ lines(roots)?
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    match meaning.check(files, some) {
+        meaning.Accepted(checks, kept) ↦ Answer { status ≔ 0, out ≔ report.accepted(checks, kept), err ≔ "" }
+        meaning.Rejected(problem) ↦ stopped(problem)
+        meaning.Unsupported(problem) ↦ stopped(problem)
+    }
+}
+
+impl fn emit(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none {
+    let some: Seq[Text] ≔ lines(roots)?
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    match meaning.program(files, some) {
+        meaning.Sound(p) ↦ written(emit.program(p))
+        meaning.Unsound(problem) ↦ stopped(problem)
+    }
+}
+
+fn written(x: emit.Emitted): Answer
+    failed ⇔ false
+{
+    match x {
+        emit.Written(out) ↦ Answer { status ≔ 0, out ≔ out, err ≔ "" }
+        emit.Unwritten(problem) ↦ stopped(problem)
+    }
+}
+
+fn stopped(x: names.Problem): Answer
+    failed ⇔ false
+{
+    Answer { status ≔ if x.reason = names.Unsupported then 3 else 1, out ≔ report.problem(x), err ≔ report.explanation(x) }
+}
 
 impl fn check(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): pairing.Checked or none {
     let some: Seq[Text] ≔ lines(roots)?

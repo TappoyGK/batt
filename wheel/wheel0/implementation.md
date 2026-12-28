@@ -277,7 +277,49 @@ wheel1 自身の全ソースは、残る検査なしで受理する。`-O0` で�
 
 `tx` は、プラットフォームとの開始、確定、取り消しの受け渡しが仕様で決まっていない。作用とともに未対応のままにする。
 
-次は C 出力と入口を wheel で書く。
+### C 出力と入口
+
+命令列から C23 のプログラムを作り、wheel1 をコマンドとして使えるようにする。
+
+| ファイル | 担当 |
+| --- | --- |
+| [spelling](../wheel1/spelling.wh) | 十進数、C の文字列、モジュール名 |
+| [layout](../wheel1/layout.wh) | 使う型、文字列、列の所属の検査を集め、番号を振る |
+| [emit](../wheel1/emit.wh) | 型、関数、検査、公開関数を呼ぶ `main` の C |
+| [report](../wheel1/report.wh) | `check` の出力行、拒否の規則名、説明 |
+| [host](../wheel1/host.wh) | `host.report` と `host.emit`。終了コードと、標準出力と標準エラーに書く文字列を返す |
+| [host.c](../wheel1/host.c) | フォルダを読み、上の二つを呼び、答えを書く |
+| [runtime.c](runtime.c) | どのプログラムにも共通の C。wheel0 と wheel1 が同じものを使う |
+
+`host.c` は字句解析、検査、コード生成を行わない。`emit` の出力は `runtime.c` の後に `host.emit` の答えを続けたものである。生成した C を `-DWHEEL_HOST` で読むと `main` が外れ、公開関数を `wheel_<モジュール>_<関数>` の名前で呼べる。これはコンパイラを動かすための接続で、アプリのプラットフォームとの接続は手順 7 で決める。
+
+```sh
+tmp/wheel0 emit wheel/wheel1 > tmp/wheel1.c
+clang -std=c23 -O2 -DWHEEL_HOST -include tmp/wheel1.c -o tmp/wheel1 wheel/wheel1/host.c
+tmp/wheel1 check wheel/wheel1
+python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --case fourExits --case signature --adapter python3 -B wheel/wheel0/adapter.py tmp/wheel1
+```
+
+コマンド、出力行、終了コードは wheel0 と同じなので、同じ `adapter.py` をつなげる。**手順 3 の合格条件である上の四例は、`-O0`、`-O2`、サニタイザのどれでも一致する。** 本体を調べるほかの六例も一致する。
+
+```sh
+python3 -B wheel/wheel1/check_emit.py tmp/wheel0 -O0
+```
+
+| 確かめること | 方法 |
+| --- | --- |
+| 自己再ビルド | wheel1 が自分のソースから出した C で作り直した wheel1 が、同じ C を出す |
+| 生成した C の動作 | 無作為なプログラムと手で決めた例、約 480 個を wheel0 と wheel1 で C にし、約 8,400 回の呼び出しの出口と違反を[独立な解釈器](../wheel1/random_programs.py)や手で決めた答えと比べる |
+| 判定行 | 約 1,300 件で、`check` の判定と残る検査を wheel0 と比べる |
+
+- 分割したモジュールは wheel1 だけが読む。
+- `ℚ`、型引数のある型など、C での表し方がない型を使う関数があれば、`check` が受理しても `emit` は `unsupported` を返す。
+- 刻みの型を引数に持つ関数は生成するが、コマンドからは呼べない。
+- 生成したプログラムはメモリを解放しない。wheel1 自身のソース約 10,800 行の `emit` は `-O2` で約 0.4 秒、`-O0` で約 1.8 秒、最大メモリは約 650 MB である。
+
+この照合の準備で wheel0 の誤りが一つ見つかった。`[any(n)]` を `Seq[ℕ]` で受け取るとき、検査が残ると報告しながら、生成した C は要素を調べていなかった。全要素を調べる関数を生成するように直した。
+
+手順 3 はここまでである。次は手順 4 の合格条件を確かめる。
 
 ## 4 セルフホストして開発を移す
 

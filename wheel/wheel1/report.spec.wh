@@ -1,0 +1,18 @@
+use meaning
+use names
+
+// コマンドの出力に書く行。wheel0 の check と同じ形にする。
+
+fn accepted(checks: Seq[meaning.Check], kept: Seq[meaning.Kept]): Text
+    failed ⇔ false
+
+// reject <規則> <ファイル> <バイト> <行> <列>。未対応なら unsupported から始め、規則を書かない。
+fn problem(x: names.Problem): Text
+    failed ⇔ false
+
+// 人が読む説明
+fn explanation(x: names.Problem): Text
+    failed ⇔ false
+
+fn shown(ty: names.Term): Text
+    failed ⇔ false

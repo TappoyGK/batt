@@ -223,6 +223,18 @@ static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
 [[maybe_unused]] static void wh_print_bool(bool b) { printf("%s", b ? "true" : "false"); }
 [[maybe_unused]] static void wh_print_char(wh_char c) { printf("Code(%u)", (unsigned)c); }
 
+static void wh_put_char(FILE *f, wh_char c) {
+    if (c < 0x80) fputc((int)c, f);
+    else if (c < 0x800) fprintf(f, "%c%c", (int)(0xC0 | c >> 6), (int)(0x80 | (c & 63)));
+    else if (c < 0x10000) fprintf(f, "%c%c%c", (int)(0xE0 | c >> 12), (int)(0x80 | (c >> 6 & 63)), (int)(0x80 | (c & 63)));
+    else fprintf(f, "%c%c%c%c", (int)(0xF0 | c >> 18), (int)(0x80 | (c >> 12 & 63)), (int)(0x80 | (c >> 6 & 63)), (int)(0x80 | (c & 63)));
+}
+
+// As it is, for a host.
+[[maybe_unused]] static void wh_write_text(FILE *f, const wh_char *s, size_t len) {
+    for (size_t i = 0; i < len; i++) wh_put_char(f, s[i]);
+}
+
 [[maybe_unused]] static bool wh_print_text(const wh_char *s, size_t len) {
     putchar('"');
     for (size_t i = 0; i < len; i++) {
@@ -230,10 +242,7 @@ static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
         const char *plain = "\n\r\t\"\\", *at = c != 0 && c < 128 ? strchr(plain, (int)c) : nullptr;
         if (c == 0) printf("\\0");
         else if (at != nullptr) printf("\\%c", "nrt\"\\"[at - plain]);
-        else if (c < 0x80) putchar((int)c);
-        else if (c < 0x800) printf("%c%c", (int)(0xC0 | c >> 6), (int)(0x80 | (c & 63)));
-        else if (c < 0x10000) printf("%c%c%c", (int)(0xE0 | c >> 12), (int)(0x80 | (c >> 6 & 63)), (int)(0x80 | (c & 63)));
-        else printf("%c%c%c%c", (int)(0xF0 | c >> 18), (int)(0x80 | (c >> 12 & 63)), (int)(0x80 | (c >> 6 & 63)), (int)(0x80 | (c & 63)));
+        else wh_put_char(stdout, c);
     }
     putchar('"');
     return true;
@@ -285,8 +294,15 @@ static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
         printf("]"); \
     }
 
-// The bytes of the file that is named after a '@'.
+// The bytes of the file that is named after a '@'. A host makes the same from memory.
 #define WH_BYTES(N) \
+    typedef wh_t##N wh_bytes; \
+    [[maybe_unused]] static wh_bytes wh_bytes_from(const unsigned char *s, size_t len) { \
+        wh_room *room; \
+        wh_int *items = wh_items_##N(len, len, &room); \
+        for (size_t i = 0; i < len; i++) items[i] = wh_small(s[i]); \
+        return (wh_bytes){ len, items, room }; \
+    } \
     [[maybe_unused]] static bool wh_read_##N(const char *s, wh_t##N *out) { \
         *out = (wh_t##N){ .len = 0 }; \
         FILE *f = *s == '@' ? fopen(s + 1, "rb") : nullptr; \
@@ -299,6 +315,10 @@ static wh_int wh_add_big(const wh_big *x, const wh_big *y, bool flip) {
 
 // Several files, named by the lines of the file s.
 #define WH_FILES(N, M) \
+    typedef wh_t##N wh_files; \
+    [[maybe_unused]] static wh_files wh_files_and(wh_files all, wh_bytes one) { \
+        return wh_join_##N(all, wh_seq_##N(1, &one)); \
+    } \
     [[maybe_unused]] static bool wh_read_##N(const char *s, wh_t##N *out) { \
         *out = (wh_t##N){ .len = 0 }; \
         FILE *f = *s == '@' ? fopen(s + 1, "rb") : nullptr; \

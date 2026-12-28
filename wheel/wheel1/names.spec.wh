@@ -30,13 +30,14 @@ record Place {
 
 type Reason ≔
     Syntax | MissingFile | AmbiguousUse | PlatformMismatch | PlatformRequired
-    | Duplicate | Unknown | Arity | WrongKind | Binder | ZeroDivisor | BadStep
+    | Duplicate | Unknown | NotPublic | Arity | WrongKind | Binder | ZeroDivisor | BadStep
     | Domain | EntryArguments | Operator
     | NoMatch | Ambiguous | TypeMismatch | NeedType | NeedEq | NeedValue | NoAbsence
     | Arguments | BadPattern | LeavesOut | Unsupported
     | Membership | Contract
     | MissingImpl | MissingMarker | UndeclaredImpl | Mismatch
 
+// NotPublic は、修飾したファイルがその名前を公開していないこと。
 // what は問題の名前。other は比べた相手の位置で、なければ空。
 record Problem {
     reason: Reason

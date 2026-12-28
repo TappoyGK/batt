@@ -1,0 +1,87 @@
+impl fn decimal(n: ℕ): Text {
+    digitsFrom(n, unitOf(n, 1), "")
+}
+
+// n 以下で最大の 10 の冪
+fn unitOf(n: ℕ, unit: ℕ): ℕ
+    failed ⇔ false
+{
+    if unit × 10 > n then unit else unitOf(n, unit × 10)
+}
+
+// unit の桁から順に書く。next は次の桁の単位を、小さい冪から数え直して求める。
+fn digitsFrom(n: ℕ, unit: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    let d: ℕ ≔ timesIn(n, unit, 0)
+    let next: ℕ ≔ below(unit, 1)
+    let rest: ℤ ≔ n − unit × d
+    let more: Text ≔ out ++ digit(d)
+    if unit ≤ 1 ∨ rest < 0 then more else digitsFrom(rest, next, more)
+}
+
+fn timesIn(n: ℕ, unit: ℕ, d: ℕ): ℕ
+    failed ⇔ false
+{
+    if d ≥ 9 ∨ unit × (d + 1) > n then d else timesIn(n, unit, d + 1)
+}
+
+fn below(unit: ℕ, x: ℕ): ℕ
+    failed ⇔ false
+{
+    if x × 10 ≥ unit then x else below(unit, x × 10)
+}
+
+fn digit(d: ℕ): Text
+    failed ⇔ false
+{
+    let all: Text ≔ "0123456789"
+    if d ∈ indices(all) then [all[d]] else ""
+}
+
+impl fn quoted(s: Text): Text {
+    quotedFrom(s, 0, "\"")
+}
+
+fn quotedFrom(s: Text, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(s) then out ++ "\""
+    else if s[i] = "\""[0] ∨ s[i] = "\\"[0] then quotedFrom(s, i + 1, out ++ "\\" ++ [s[i]])
+    else quotedFrom(s, i + 1, out ++ [s[i]])
+}
+
+impl fn moduleOf(path: Text): Text {
+    stemFrom(path, 0, "")
+}
+
+fn stemFrom(path: Text, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(path) then out
+    else if path[i] = "."[0] then out
+    else stemFrom(path, i + 1, out ++ [path[i]])
+}
+
+impl fn isPlain(s: Text): Bool {
+    plainFrom(s, 0)
+}
+
+fn plainFrom(s: Text, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(s) then true
+    else if isPlainCode(codeOf(s[i])) then plainFrom(s, i + 1)
+    else false
+}
+
+fn isPlainCode(n: ℕ): Bool
+    failed ⇔ false
+{
+    (n ≥ 48 ∧ n ≤ 57) ∨ (n ≥ 65 ∧ n ≤ 90) ∨ n = 95 ∨ (n ≥ 97 ∧ n ≤ 122)
+}
+
+impl fn codeOf(c: Char): ℕ {
+    let Code(n) ≔ c
+    n
+}

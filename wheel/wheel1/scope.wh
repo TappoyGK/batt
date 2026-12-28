@@ -155,7 +155,7 @@ fn select(s: Scope, x: tree.Tree, t: lexer.Token, e: Env, space: names.Space): F
     if let module: Text ≔ qualified(s, x, e) then
         let hit: package.Hit ≔ package.search(s.whole, s.file, space, module, t.spelling, false)
         if hit = package.Visible then One(names.Named(space, module, t.spelling))
-        else wrong(s, if hit = package.Absent then names.Unknown else names.PlatformRequired, t)
+        else wrong(s, if hit = package.Absent then names.NotPublic else names.PlatformRequired, t)
     else
         let One(y) ≔ value(s, x, e)?
         One(names.Node(".", [y, names.Word(t.spelling)]))

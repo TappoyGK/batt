@@ -1,0 +1,19 @@
+// 出力に書く文字列
+
+fn decimal(n: ℕ): Text
+    failed ⇔ false
+
+// C の文字列リテラル。引用符を含む。
+fn quoted(s: Text): Text
+    failed ⇔ false
+
+// 論理パスから、宣言を指すときに使うモジュールの名前
+fn moduleOf(path: Text): Text
+    failed ⇔ false
+
+// ASCII の英数字と下線だけからなる。
+fn isPlain(s: Text): Bool
+    failed ⇔ false
+
+fn codeOf(c: Char): ℕ
+    failed ⇔ false

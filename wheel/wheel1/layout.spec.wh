@@ -1,0 +1,62 @@
+use code
+use names
+use scope
+
+// 生成する C で使う型と文字列。使うものだけを先に集め、番号を振る。
+
+record Member {
+    label: Text
+    ty: names.Term
+}
+
+record Variant {
+    label: Text
+    parts: Seq[names.Term]
+}
+
+// Missing は、C での表し方がまだない型
+type Form ≔ Plain | Items(names.Term) | Members(Seq[Member]) | Variants(Seq[Variant]) | Missing
+
+// key は C の型と補助の関数の名前に付ける。所属条件だけが違う型は、同じ key を持つ。
+// own なら、この型のために C の型を宣言する。
+record Kind {
+    ty: names.Term
+    key: Text
+    form: Form
+    own: Bool
+}
+
+// tests は、全要素の所属を調べる関数が要る列の型。要素の型が先に来る。
+record Layout {
+    definitions: Seq[scope.Definition]
+    subsets: Seq[code.Subset]
+    kinds: Seq[Kind]
+    count: ℕ
+    literals: Seq[Text]
+    tests: Seq[names.Term]
+}
+
+type Arranged ≔ Ready(Layout) | Impossible(code.Function, names.Term)
+
+fn arrange(definitions: Seq[scope.Definition], subsets: Seq[code.Subset], functions: Seq[code.Function]): Arranged
+    failed ⇔ false
+
+// 集めた型の中から探す。
+fn kindOf(l: Layout, ty: names.Term): Kind
+    failed ⇔ false
+
+fn literalAt(l: Layout, word: Text): ℕ
+    failed ⇔ false
+
+fn testAt(l: Layout, ty: names.Term): ℕ
+    failed ⇔ false
+
+fn subsetAt(l: Layout, ty: names.Term): ℕ
+    failed ⇔ false
+
+// 形のほかに、実行時に調べる条件がある。
+fn isTested(l: Layout, ty: names.Term): Bool
+    failed ⇔ false
+
+fn itemOf(ty: names.Term): names.Term or none
+    failed ⇔ false

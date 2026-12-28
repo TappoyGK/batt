@@ -1,0 +1,9 @@
+use meaning
+use names
+
+type Emitted ≔ Written(Text) | Unwritten(names.Problem)
+
+// 検査したプログラムから、公開関数を一つ呼び出す C23 のプログラムを作る。
+// どのプログラムにも共通の runtime.c の後に続ける部分を返す。
+fn program(p: meaning.Program): Emitted
+    failed ⇔ false

@@ -1,0 +1,151 @@
+// wheel1 のコマンド。フォルダのファイルを読み、wheel で書いた host.report か host.emit に渡し、答えを書く。
+// 字句解析、検査、コード生成はここで行わない。
+//
+//   clang -std=c23 -D_DARWIN_C_SOURCE -DWHEEL_HOST -include wheel1.c -o wheel1 wheel/wheel1/host.c
+//
+// wheel1.c は、このフォルダを emit した C である。
+#include <dirent.h>
+#include <sys/stat.h>
+
+static const unsigned char runtime[] = {
+#embed "../wheel0/runtime.c"
+};
+
+static const char usage[] =
+    "usage: wheel1 <command>\n\n"
+    "commands:\n"
+    "  check [--root <file>]... <dir>  check the package in <dir>, or only these files of it\n"
+    "  emit <dir>                      print the package as a C23 program that calls a public function\n"
+    "  help                            print this help\n\n"
+    "The output and the exit codes are those of wheel0: 0 accept, 1 reject, 2 usage, 3 unsupported,\n"
+    "4 for a file that cannot be read.\n";
+
+typedef struct {
+    size_t len, size;
+    unsigned char *at;
+} buffer;
+
+typedef struct {
+    size_t len, size;
+    char **at;
+} list;
+
+static void *grown(void *p, size_t size) {
+    p = realloc(p, size);
+    if (p == nullptr) wh_stop("out of memory");
+    return p;
+}
+
+static void put(buffer *b, const void *from, size_t len) {
+    if (len == 0) return;
+    if (b->size - b->len < len) b->at = grown(b->at, b->size = 2 * (b->len + len));
+    memcpy(b->at + b->len, from, len);
+    b->len += len;
+}
+
+static char *joined(const char *a, const char *b, const char *c) {
+    size_t size = strlen(a) + strlen(b) + strlen(c) + 1;
+    char *s = grown(nullptr, size);
+    snprintf(s, size, "%s%s%s", a, b, c);
+    return s;
+}
+
+static int unreadable(const char *path) {
+    fprintf(stderr, "error: cannot read %s\n", path);
+    return 4;
+}
+
+static int wrong(const char *what, const char *name) {
+    fprintf(stderr, "error: %s '%s'\n%s", what, name, usage);
+    return 2;
+}
+
+static bool ends_with(const char *s, const char *end) {
+    size_t n = strlen(s), m = strlen(end);
+    return n > m && strcmp(s + n - m, end) == 0;
+}
+
+static bool contains(const list *all, const char *s) {
+    for (size_t i = 0; i < all->len; i++)
+        if (strcmp(all->at[i], s) == 0) return true;
+    return false;
+}
+
+static void add(list *all, char *s) {
+    if (all->len == all->size) all->at = grown(all->at, (all->size = 2 * all->size + 16) * sizeof *all->at);
+    all->at[all->len++] = s;
+}
+
+// 名前が .wh で終わるファイル。同じ終わり方のフォルダは、分割したモジュールとして中も読む。
+static int find(const char *dir, const char *inside, list *files) {
+    char *place = joined(dir, "/", inside);
+    DIR *d = opendir(place);
+    if (d == nullptr) return unreadable(place);
+    int status = 0;
+    for (struct dirent *e; status == 0 && (e = readdir(d)) != nullptr;) {
+        if (e->d_name[0] == '.' || !ends_with(e->d_name, ".wh")) continue;
+        char *path = joined(inside, e->d_name, "");
+        char *full = joined(dir, "/", path);
+        struct stat s;
+        if (strchr(path, '\n') != nullptr || stat(full, &s) != 0) status = unreadable(full);
+        else if (S_ISDIR(s.st_mode)) status = find(dir, joined(path, "/", ""), files);
+        else add(files, path);
+    }
+    closedir(d);
+    return status;
+}
+
+static int by_bytes(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+
+static bool load(const char *path, buffer *out) {
+    FILE *f = fopen(path, "rb");
+    if (f == nullptr) return false;
+    unsigned char part[1 << 16];
+    for (size_t n; (n = fread(part, 1, sizeof part, f)) > 0;) put(out, part, n);
+    bool ok = !ferror(f);
+    fclose(f);
+    return ok;
+}
+
+static wh_bytes lines(const list *all) {
+    buffer b = {};
+    for (size_t i = 0; i < all->len; i++) {
+        put(&b, all->at[i], strlen(all->at[i]));
+        put(&b, "\n", 1);
+    }
+    return wh_bytes_from(b.at, b.len);
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) return fputs(usage, stderr), 2;
+    if (strcmp(argv[1], "help") == 0) return fputs(usage, stdout), 0;
+    bool emits = strcmp(argv[1], "emit") == 0;
+    if (!emits && strcmp(argv[1], "check") != 0) return wrong("unknown command", argv[1]);
+    list roots = {}, files = {};
+    int i = 2;
+    for (; !emits && i + 1 < argc && strcmp(argv[i], "--root") == 0; i += 2) {
+        if (!ends_with(argv[i + 1], ".wh") || contains(&roots, argv[i + 1])) return wrong("bad or repeated file", argv[i + 1]);
+        add(&roots, argv[i + 1]);
+    }
+    if (i + 1 != argc) return wrong("one <dir> is needed after", argv[1]);
+    const char *dir = argv[i];
+    int status = find(dir, "", &files);
+    if (status != 0) return status;
+    if (files.len > 0) qsort(files.at, files.len, sizeof *files.at, by_bytes);
+    for (size_t k = 0; k < roots.len; k++)
+        if (!contains(&files, roots.at[k])) return unreadable(joined(dir, "/", roots.at[k]));
+    wh_files contents = {};
+    for (size_t k = 0; k < files.len; k++) {
+        buffer b = {};
+        char *path = joined(dir, "/", files.at[k]);
+        if (!load(path, &b)) return unreadable(path);
+        contents = wh_files_and(contents, wh_bytes_from(b.at, b.len));
+    }
+    auto e = emits ? wheel_host_emit(lines(&files), contents, lines(&roots)) : wheel_host_report(lines(&files), contents, lines(&roots));
+    if (!e.defined) return fprintf(stderr, "error: the name of a file in %s is not UTF-8\n", dir), 4;
+    // host.Answer の項目は宣言した順に status、out、err。
+    if (emits && e.value.p0.small == 0) fwrite(runtime, 1, sizeof runtime, stdout);
+    wh_write_text(stdout, e.value.p1.items, e.value.p1.len);
+    wh_write_text(stderr, e.value.p2.items, e.value.p2.len);
+    return fflush(stdout) == 0 && !ferror(stdout) ? (int)e.value.p0.small : 4;
+}

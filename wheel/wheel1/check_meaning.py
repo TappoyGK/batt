@@ -161,6 +161,13 @@ RUNS = """
 (n: ℤ): R | | let r: R ≔ R { size ≔ 3, x ≔ n }; R { x ≔ r.size, size ≔ up(r.x) } | 4: ret R { x ≔ 3, size ≔ 4 }
 (n: ℤ): R | | R { size ≔ any(n), x ≔ n } | 1: ret R { x ≔ 1, size ≔ 0 }; 0: ℕ
 (n: ℤ): Tiny | | any(n) | 1: Tiny; 2: ret 1; 10: ret 9; 11: Tiny
+(n: ℤ): Seq[ℕ] | | [any(n), 1] ++ [up(n)] | 1: ret [0, 1, 1]; 0: Seq[ℕ]
+(n: ℤ): ℤ | | n × 123456789012345678901 − 0007 | 1: ret 123456789012345678894; -2: ret -246913578024691357809
+(n: ℤ): ℤ | | n × n × n × n | 100000: ret 100000000000000000000; -3: ret 81
+(n: ℤ): Text | | if n = 0 then "" else "日\\"\\\\\\n" ++ (if n > 1 then "é\\0😀" else "%d") | 1: ret "日\\"\\\\\\n%d"; 2: ret "日\\"\\\\\\né\\0😀"
+(n: ℤ): Text | | if "a\\t" = "a" ++ [Code(9)] ∧ "ab" ≠ "ac" then "same" else "other" | 0: ret "same"
+(n: ℤ): Bool | | [Box(0, n), Row([Dot])] = [make(n)] ++ [Row([Dot])] | 4: ret true
+(n: ℤ): Q | | Q { few ≔ 3, r ≔ R { x ≔ n, size ≔ 1 } } | 2: ret Q { r ≔ R { x ≔ 2, size ≔ 1 }, few ≔ 3 }
 """
 
 def text_of(signature, clauses, body):

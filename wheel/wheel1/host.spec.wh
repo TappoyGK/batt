@@ -5,6 +5,21 @@ use typing
 
 // ホストがファイルから読んだバイト列を渡す入口。paths は論理パスを一行に一つ、contents はその順の中身。
 // roots は調べるファイルを同じ形で書いたもので、空なら全ファイル。
+// コマンドの終了コードと、標準出力と標準エラーに書くもの
+record Answer {
+    status: ℕ
+    out: Text
+    err: Text
+}
+
+fn report(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
+    failed ⇔ false
+
+// out は、runtime.c の後に続ける C
+fn emit(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
+    failed ⇔ false
+
+// 次の四つは、途中の段階の結果を調べるためにある。
 fn check(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): pairing.Checked or none
     failed ⇔ false
 
