@@ -107,6 +107,16 @@ def check_overloads():
 
 
 def check_signatures():
+    # 絞り込んだ集合と元の集合では、候補選択に使う型が一致しても所属条件は違う。
+    prefix = ("entity Player\nrecord World { alive ≔ { p ∈ players | hp[p] > 0 }, "
+              "hp: players → ℕ, players: Set[Player] }\n")
+    narrowed = "fn pick(w: World, p: w.alive): ℕ"
+    wide = "fn pick(w: World, p: w.players): ℕ"
+    reject("duplicate pick", public, {"m.spec.wh": prefix + narrowed + "\n" + wide})
+    reject("signature mismatch pick", provide, {"m.spec.wh": prefix + narrowed,
+                                                "m.wh": "impl " + wide + " ≔ 0"})
+    cyclic = "record World { alive ≔ { p ∈ alive | true } }\n"
+    reject("cyclic domain", public, {"m.spec.wh": cyclic + narrowed})
     for left, right in (
         ("(n: ℕ): ℕ", "(x: ℤ): Text"),
         ("(x: Seq[Positive]): ℕ", "(y: Seq[ℤ]): ℕ"),

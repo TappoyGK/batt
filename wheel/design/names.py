@@ -338,7 +338,11 @@ class Scope:
             if kind == ":":
                 fields[name] = self.term(expr, local, "type")
             else:
-                self.term(expr, local)
+                # 計算で決まる項目は格納項目に加えない。候補の照合では
+                # { p ∈ players | … } の要素型を元の集合から取得できる。
+                derived = self.term(expr, local)
+                if derived[:2] == ("set", "filter"):
+                    self.pkg.data["field", identity, name] = derived
         self.pkg.data[identity] = fields
 
     def pattern(self, pat, env, names, *, root=True):
@@ -526,6 +530,10 @@ def inputs(signature, data):
         if ref[0] in (".", "field"):
             owner_type = ref[1] if ref[0] == "field" else value_type(ref[1], seen)
             fields = data.get(owner_type)
+            derived = data.get(("field", owner_type, ref[2]))
+            match derived:
+                case ("set", "filter", ("∈", ("field", *_) as base), _):
+                    return value_type(base, (*seen, ref))
             require(isinstance(fields, dict) and ref[2] in fields, f"unknown field {ref[2]}")
             return shape(fields[ref[2]], (*seen, ref))
         raise InvalidModule(f"unknown domain {ref}")
