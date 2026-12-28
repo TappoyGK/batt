@@ -29,6 +29,8 @@ let afterHeal: c.Health ≔ c.apply(afterHit, c.Heal(2))
 
 ## 2　宣言を探す場所
 
+[名前解決と宣言の照合](spec/04-names.md)に、候補選択と `impl` の照合に共通する規則をまとめた。
+
 | 式 | 探す場所 |
 | --- | --- |
 | `c.apply(h, d)` | そのファイルの `use health as c` が指すヘッダーにある `apply` |
