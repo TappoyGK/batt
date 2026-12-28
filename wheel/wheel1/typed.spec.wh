@@ -17,6 +17,7 @@ type Kind ≔
     | LocalValue(ℕ)
     | ResultValue
     | CallOf(names.Place)                 // 選んだ公開宣言か、モジュール内の関数
+    | Performs(names.Place, Seq[ℕ])       // 作用を伴う呼び出し。関数か操作の宣言と、渡す実体の束縛。操作なら受け手が先頭
     | BuiltIn(Text)                       // indices、dom、Code
     | Construct(Text, Text, Text)         // ファイル、型、ケース
     | RecordOf(Seq[Text])                 // parts の順の項目名
@@ -41,6 +42,11 @@ type Kind ≔
     | BodyOf                              // LetOf の並びと ExitOf
     | LetOf(Pattern, Bool)                // Bool は ? の有無
     | ExitOf(tree.Way)                    // none なら parts は空
+
+    // 証明の手順。Choose と MatchOf の枝は手順一つになる。
+    | StepsOf                             // LetOf か手順の並び
+    | AssertOf
+    | Applies(names.Place)                // 選んだ証明の宣言
 
 type Way ≔ Whole | OneKey | EachKey
 

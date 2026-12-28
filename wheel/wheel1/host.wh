@@ -14,7 +14,7 @@ impl fn report(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: 
     let some: Seq[Text] ≔ lines(roots)?
     let files: Seq[package.File] ≔ filesOf(paths, contents)?
     match meaning.check(files, some) {
-        meaning.Accepted(checks, kept) ↦ Answer { status ≔ 0, out ≔ report.accepted(checks, kept), err ≔ "" }
+        meaning.Accepted(p) ↦ Answer { status ≔ 0, out ≔ report.accepted(p), err ≔ "" }
         meaning.Rejected(problem) ↦ stopped(problem)
         meaning.Unsupported(problem) ↦ stopped(problem)
     }
@@ -47,6 +47,36 @@ impl fn explain(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots:
         meaning.Sound(p) ↦ Answer { status ≔ 0, out ≔ plan.report(plan.improve(p)), err ≔ "" }
         meaning.Unsound(problem) ↦ stopped(problem)
     }
+}
+
+impl fn search(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], target: Seq[source.Byte]): Answer or none {
+    let some: Seq[Text] ≔ lines(target)?
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    if 0 ∉ indices(some) then unnamed("")
+    else match meaning.seek(files, some[0]) {
+        meaning.Found(p, at) ↦
+            let x: plan.Improved ≔ plan.improve(p)
+            written(emit.search(x.program, at))
+        meaning.Lost(problem) ↦ stopped(problem)
+        meaning.Unnamed ↦ unnamed(some[0])
+    }
+}
+
+impl fn searchDirect(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], target: Seq[source.Byte]): Answer or none {
+    let some: Seq[Text] ≔ lines(target)?
+    let files: Seq[package.File] ≔ filesOf(paths, contents)?
+    if 0 ∉ indices(some) then unnamed("")
+    else match meaning.seek(files, some[0]) {
+        meaning.Found(p, at) ↦ written(emit.search(p, at))
+        meaning.Lost(problem) ↦ stopped(problem)
+        meaning.Unnamed ↦ unnamed(some[0])
+    }
+}
+
+fn unnamed(target: Text): Answer
+    failed ⇔ false
+{
+    Answer { status ≔ 2, out ≔ "", err ≔ "error: no function '" ++ target ++ "' with a body\n" }
 }
 
 fn written(x: emit.Emitted): Answer

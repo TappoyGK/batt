@@ -164,7 +164,7 @@ fn join(f: Facts, a: ℕ, b: ℕ): Facts
         computed ≔ (x.computed ∨ y.computed) ∧ c = Unknown, derived ≔ (x.derived ∨ y.derived) ∧ c = Unknown
         constant ≔ c, types ≔ x.types ++ y.types
     }
-    let clash: Bool ≔ x.constant ≠ Unknown ∧ y.constant ≠ Unknown
+    let clash: Bool ≔ (x.constant ≠ Unknown ∧ y.constant ≠ Unknown) ∨ areOtherCases(f, i, find(f, b))
     Facts {
         count ≔ f.count, origins ≔ f.origins, forms ≔ f.forms, roots ≔ redirected(f.roots, find(f, b), i, 0, [])
         classes ≔ replaced(f.classes, i, merged, 0, []), made ≔ f.made, rows ≔ more.rows, choices ≔ f.choices, apart ≔ f.apart
@@ -296,7 +296,29 @@ impl fn compare(f: Facts, a: ℕ, b: ℕ): Relation {
     else if hasForm(f, a) ∨ hasForm(f, b) then
         let d: Linear ≔ combined(formOf(f, a), 1, formOf(f, b), −1)
         if 0 ∈ indices(d.parts) then Open else if d.plus = 0 then Equal else Different
+    else if areOtherCases(f, find(f, a), find(f, b)) then Different
     else Open
+}
+
+// 直和の別のケースとして作った二つの値
+fn areOtherCases(f: Facts, a: ℕ, b: ℕ): Bool
+    failed ⇔ false
+{
+    let x: Text ≔ caseOf(f, a, 0)
+    if x = "" then false
+    else
+        let y: Text ≔ caseOf(f, b, 0)
+        y ≠ "" ∧ y ≠ x
+}
+
+fn caseOf(f: Facts, root: ℕ, i: ℕ): Text
+    failed ⇔ false
+{
+    if i ∉ indices(f.made) then ""
+    else match f.made[i].how {
+        CaseOf(_, _, name) ↦ if find(f, f.made[i].value) = root then name else caseOf(f, root, i + 1)
+        _ ↦ caseOf(f, root, i + 1)
+    }
 }
 
 impl fn isFree(f: Facts): Bool {
@@ -328,6 +350,7 @@ fn isCall(how: How): Bool
 {
     match how {
         Called(_) ↦ true
+        Ends(_) ↦ true
         _ ↦ false
     }
 }

@@ -2,7 +2,8 @@ use names
 use scope
 
 // 所属条件を外した入力型。同じ形の宣言は、同じ名前で重ねられない。
-type Shaped ≔ One(names.Term) | Many(Seq[names.Term]) | Unclear(Text)
+// Unclear はソースの誤り。Undecided は、処理系が型を求められない、計算で決まる項目。
+type Shaped ≔ One(names.Term) | Many(Seq[names.Term]) | Unclear(Text) | Undecided(Text)
 
 fn inputs(all: Seq[scope.Definition], signature: scope.Signature): Shaped
     failed ⇔ false

@@ -9,7 +9,7 @@ CC = clang
 CFLAGS = -std=c23 -O2
 OUT = ../tmp/wheel
 SOURCES := $(sort $(wildcard wheel1/*.wh wheel1/*.wh/*.wh))
-HOST = wheel1/host.c wheel1/runtime.c
+HOST = wheel1/host.c wheel1/runtime.c wheel1/search.c
 
 .PHONY: all selfhost update-bootstrap clean
 .DELETE_ON_ERROR:

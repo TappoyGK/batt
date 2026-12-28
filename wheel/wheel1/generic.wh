@@ -42,7 +42,7 @@ impl fn routineWith(r: typing.Routine, args: Seq[names.Term]): typing.Routine {
             }
             inputs ≔ solve.instantiate(r.about.inputs, args)
         }
-        clauses ≔ clausesWith(r.clauses, args, 0, []), body ≔ exprsWith(r.body, args, 0, [])
+        proves ≔ r.proves, clauses ≔ clausesWith(r.clauses, args, 0, []), body ≔ exprsWith(r.body, args, 0, []), needs ≔ r.needs, gaps ≔ r.gaps
     }
 }
 

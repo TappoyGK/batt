@@ -20,6 +20,22 @@ record Kept {
     at: names.Place
 }
 
+// 検査した証明。at は公開宣言の位置で、非公開なら証明自身の位置。
+record Proof {
+    module: Text
+    name: Text
+    at: names.Place
+}
+
+// 関数の本体が必要とする外部の操作。receiver は実体の仮引数の位置。
+record Outside {
+    module: Text
+    name: Text
+    receiver: ℕ
+    operation: Text
+    at: names.Place
+}
+
 // definitions は型の中身。項目とケースは宣言した順に並ぶ。
 record Program {
     definitions: Seq[scope.Definition]
@@ -28,16 +44,26 @@ record Program {
     derived: Seq[code.Derived]
     checks: Seq[Check]
     kept: Seq[Kept]
+    proofs: Seq[Proof]
+    outside: Seq[Outside]
 }
+
+// Unnamed は、本体のある関数がその名前にないこと
+type Sought ≔ Found(Program, names.Place) | Lost(names.Problem) | Unnamed
 
 type Meaning ≔ Sound(Program) | Unsound(names.Problem)
 
-type Verdict ≔ Accepted(Seq[Check], Seq[Kept]) | Rejected(names.Problem) | Unsupported(names.Problem)
+type Verdict ≔ Accepted(Program) | Rejected(names.Problem) | Unsupported(names.Problem)
 
-// 型の条件、契約、出口が守られるかを経路ごとに調べ、示せないものを実行時の検査として残す。
+// 証明の手順と結論をすべて静的に示し、型の条件、契約、出口が守られるかを経路ごとに調べ、示せないものを実行時の検査として残す。
 // 呼び出し先は公開宣言だけを使い、反例になる入力が必ず届く違反は拒否する。
 fn program(files: Seq[package.File], roots: Seq[Text]): Meaning
     failed ⇔ false
 
 fn check(files: Seq[package.File], roots: Seq[Text]): Verdict
+    failed ⇔ false
+
+// target は「モジュール.名前」。その関数と、そこから呼ぶ関数だけを調べる。非公開の関数も指定できる。
+// Place は関数の本体の位置
+fn seek(files: Seq[package.File], target: Text): Sought
     failed ⇔ false

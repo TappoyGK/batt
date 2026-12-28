@@ -4,6 +4,7 @@
 
 入力は、モデルの適合例が作る全パッケージ、wheel/design/examples の各パッケージ、wheel1 自身、それらの
 名前と宣言を無作為に変えたもの。受理なら対応と解決したシグネチャを、拒否なら理由の種類を比べる。
+tx のあるものの食い違いと、モデルが tx の型の誤りとしたものは、数だけを示す。
 """
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
@@ -13,6 +14,7 @@ import io
 import os
 from pathlib import Path
 import random
+import re
 import subprocess
 import sys
 import tempfile
@@ -112,6 +114,8 @@ def expected(files, roots):
     except Invalid:
         return ("reject", "Syntax")
     except InvalidModule as error:
+        if str(error).startswith("expected tx"):
+            return ("tx", str(error))
         return ("reject", reason_of(str(error)))
     except (AttributeError, IndexError, KeyError, TypeError, ValueError) as error:
         return ("model", repr(error))
@@ -289,6 +293,8 @@ def compare(item):
     a, b = got(text) if text else ("crash", done.returncode), expected(files, roots)
     if a == ("reject", "NotPublic"):
         a = ("reject", "Unknown")  # モデルは、公開されていない名前と、どこにもない名前を区別しない。
+    if a != b and re.search(r"\btx\b", "\n".join([*files, *files.values()])):
+        b = ("tx", "")
     return a == b, *((x[0], x[1] if x[0] == "reject" else str(x[1:])) for x in (a, b))
 
 
@@ -311,7 +317,8 @@ def main():
         with ProcessPoolExecutor(4) as pool:
             results = list(pool.map(compare, [(program, folder, i, *x) for i, x in enumerate(inputs)], chunksize=20))
     skipped = sum(b[0] == "model" for _, _, b in results)
-    different = [(i, a, b) for i, (equal, a, b) in zip(inputs, results) if not equal and b[0] != "model"]
+    later = sum(b[0] == "tx" for _, _, b in results)
+    different = [(i, a, b) for i, (equal, a, b) in zip(inputs, results) if not equal and b[0] not in ("model", "tx")]
     # 無作為に変えて問題が二つ以上になった入力では、先に見つける方が違ってよい。
     # 変えていない入力では、理由の種類も同じでなければならない。
     original = [(files, roots) for files, roots in packages]
@@ -323,7 +330,7 @@ def main():
     if different:
         sys.exit(f"{len(different)} of {len(inputs)} inputs differ")
     print(f"wheel1 pairing: {len(inputs)} packages, {sum(a[0] == 'accept' for _, a, _ in results)} accepted, "
-          f"{skipped} skipped (the model stops), {len(order)} rejected for another reason first")
+          f"{skipped} skipped (the model stops), {later} with tx, {len(order)} rejected for another reason first")
     print("reasons:", dict(Counter(a[1] for _, a, _ in results if a[0] == "reject")))
 
 

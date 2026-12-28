@@ -18,13 +18,35 @@ record Context {
     params: Seq[code.Slot]
     label: Text                    // 計数と注釈に書く、囲む関数の名前
     hashed: Seq[names.Term]        // 集合の要素か写像のキーになる型
+    sought: Seq[names.Place]       // 入力を列挙する関数
 }
 
 impl fn program(p: meaning.Program): Emitted {
-    match layout.arrange(p.definitions, p.subsets, p.derived, p.functions) {
-        layout.Ready(l) ↦ Written(whole(Context { plan ≔ l, targets ≔ targetsFrom(p.functions, 0, []), params ≔ [], label ≔ "", hashed ≔ hashedFrom(l, l.kinds, 0, []) }, p.functions))
+    arranged(p, [])
+}
+
+impl fn search(p: meaning.Program, at: names.Place): Emitted {
+    arranged(p, [at])
+}
+
+fn unwritten(what: Text, at: names.Place): Emitted
+    failed ⇔ false
+{
+    Unwritten(names.Problem { reason ≔ names.Unsupported, what ≔ what, at ≔ at, other ≔ [], given ≔ [] })
+}
+
+fn arranged(p: meaning.Program, sought: Seq[names.Place]): Emitted
+    failed ⇔ false
+{
+    if 0 ∈ indices(p.outside) then unwritten("an operation with effects in a generated program", p.outside[0].at)
+    else match layout.arrange(p.definitions, p.subsets, p.derived, p.functions) {
+        layout.Ready(l) ↦
+            let c: Context ≔ Context {
+                plan ≔ l, targets ≔ targetsFrom(p.functions, 0, []), params ≔ [], label ≔ "", hashed ≔ hashedFrom(l, l.kinds, 0, []), sought ≔ sought
+            }
+            if 0 ∉ indices(sought) then Written(dispatch(c, p.functions, whole(c, p.functions))) else searched(c, p.functions, sought[0])
         layout.Impossible(f, ty) ↦ Unwritten(names.Problem {
-            reason ≔ names.Unsupported, what ≔ report.shown(ty) ++ " in a generated program", at ≔ f.at, other ≔ []
+            reason ≔ names.Unsupported, what ≔ report.shown(ty) ++ " in a generated program", at ≔ f.at, other ≔ [], given ≔ []
         })
     }
 }
@@ -60,7 +82,7 @@ fn whole(c: Context, functions: Seq[code.Function]): Text
     let tests: Text ≔ readers(c, defineTests(c, defineLiterals(c, types)))
     let heads: Text ≔ headsFrom(c, functions, 0, tests)
     let bodies: Text ≔ acceptsFrom(c, functions, 0, derivedFrom(c, subsetsFrom(c, functionsFrom(c, functions, 0, heads), 0), 0))
-    dispatch(c, functions, aliasesFrom(functions, 0, bodies))
+    aliasesFrom(functions, 0, bodies)
 }
 
 // 行
@@ -582,7 +604,7 @@ fn functionsFrom(c: Context, xs: Seq[code.Function], i: ℕ, out: Text): Text
     if i ∉ indices(xs) then out
     else
         let inner: Context ≔ Context {
-            plan ≔ c.plan, targets ≔ c.targets, params ≔ xs[i].params, label ≔ "", hashed ≔ c.hashed
+            plan ≔ c.plan, targets ≔ c.targets, params ≔ xs[i].params, label ≔ "", hashed ≔ c.hashed, sought ≔ c.sought
         }
         let first: Text ≔ bodyOf(inner, xs[i], xs[i].body, i, "", out)
         functionsFrom(c, xs, i + 1, if 0 ∈ indices(xs[i].owned) then bodyOf(inner, xs[i], xs[i].owned[0].body, i, "own", first) else first)
@@ -591,7 +613,7 @@ fn functionsFrom(c: Context, xs: Seq[code.Function], i: ℕ, out: Text): Text
 fn labelled(c: Context, label: Text): Context
     failed ⇔ false
 {
-    Context { plan ≔ c.plan, targets ≔ c.targets, params ≔ c.params, label ≔ label, hashed ≔ c.hashed }
+    Context { plan ≔ c.plan, targets ≔ c.targets, params ≔ c.params, label ≔ label, hashed ≔ c.hashed, sought ≔ c.sought }
 }
 
 fn bodyOf(whole: Context, f: code.Function, b: code.Block, i: ℕ, own: Text, out: Text): Text
@@ -791,7 +813,7 @@ fn acceptsFrom(c: Context, xs: Seq[code.Function], i: ℕ, out: Text): Text
     failed ⇔ false
 {
     if i ∉ indices(xs) then out
-    else if ¬isCallable(c, xs[i]) ∨ 0 ∉ indices(xs[i].accepts) then acceptsFrom(c, xs, i + 1, out)
+    else if (¬isCallable(c, xs[i]) ∧ ¬isSought(c, xs[i])) ∨ 0 ∉ indices(xs[i].accepts) then acceptsFrom(c, xs, i + 1, out)
     else
         let start: Text ≔ line(out ++ "\n", 0, "[[maybe_unused]] static bool g" ++ spelling.decimal(i) ++ "("
             ++ (if 0 ∈ indices(xs[i].params) then paramsFrom(c, xs[i].params, 0, "") else "void") ++ ") {")
@@ -1384,4 +1406,343 @@ fn argumentsFrom(xs: Seq[code.Slot], i: ℕ, out: Text): Text
 {
     if i ∉ indices(xs) then out
     else argumentsFrom(xs, i + 1, out ++ (if i = 0 then "" else ", ") ++ "a" ++ spelling.decimal(i))
+}
+
+// 入力の列挙
+
+fn isSought(c: Context, f: code.Function): Bool
+    failed ⇔ false
+{
+    0 ∈ indices(c.sought) ∧ c.sought[0] = f.at
+}
+
+fn searched(c: Context, functions: Seq[code.Function], at: names.Place): Emitted
+    failed ⇔ false
+{
+    let i: ℕ ≔ soughtFrom(c, functions, 0)
+    if i ∉ indices(functions) then unwritten("a search of this function", at)
+    else
+        let f: code.Function ≔ functions[i]
+        let other: Seq[names.Term] ≔ uncountedIn(c, f.params, 0)
+        if 0 ∈ indices(other) then unwritten("trying every value of " ++ report.shown(other[0]), at)
+        else if 0 ∉ indices(f.accepts) then unwritten("deciding which inputs of this function are allowed", at)
+        else Written(trying(c, f, i, ranksFrom(c, c.plan.kinds, 0, line(rankHeads(c, c.plan.kinds, 0, whole(c, functions) ++ "\n"), 0, ""))))
+}
+
+fn soughtFrom(c: Context, xs: Seq[code.Function], i: ℕ): ℕ
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then i
+    else if isSought(c, xs[i]) then i
+    else soughtFrom(c, xs, i + 1)
+}
+
+// 値の個数。Uncounted は列挙できない型。
+type Extent ≔ Finite(ℕ) | Endless | Uncounted
+
+fn extentOf(c: Context, ty: names.Term, within: Seq[names.Term]): Extent
+    failed ⇔ false
+{
+    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
+    if isAmong(within, ty, 0) then Endless
+    else match x.form {
+        layout.Plain ↦ if x.key = "bool" then Finite(2) else if x.key = "char" then Finite(1112064) else Endless
+        layout.Items(item) ↦ if extentOf(c, item, within ++ [ty]) = Uncounted then Uncounted else Endless
+        layout.Members(xs) ↦ productOf(c, membersIn(xs, 0, []), 0, within ++ [ty], Finite(1))
+        layout.Variants(xs) ↦ sumOf(c, xs, 0, within ++ [ty], Finite(0))
+        _ ↦ Uncounted
+    }
+}
+
+fn membersIn(xs: Seq[layout.Member], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else membersIn(xs, i + 1, out ++ [xs[i].ty])
+}
+
+fn productOf(c: Context, xs: Seq[names.Term], i: ℕ, within: Seq[names.Term], out: Extent): Extent
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else match extentOf(c, xs[i], within) {
+        Finite(n) ↦
+            match out {
+                Finite(m) ↦ productOf(c, xs, i + 1, within, Finite(times(m, n)))
+                _ ↦ productOf(c, xs, i + 1, within, out)
+            }
+        Endless ↦ productOf(c, xs, i + 1, within, if out = Uncounted then out else Endless)
+        Uncounted ↦ Uncounted
+    }
+}
+
+fn times(m: ℕ, n: ℕ): ℕ
+    failed ⇔ false
+{
+    let x: ℤ ≔ m × n
+    if x ≥ 0 then x else 0
+}
+
+fn sumOf(c: Context, xs: Seq[layout.Variant], i: ℕ, within: Seq[names.Term], out: Extent): Extent
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else match productOf(c, xs[i].parts, 0, within, Finite(1)) {
+        Finite(n) ↦
+            match out {
+                Finite(m) ↦ sumOf(c, xs, i + 1, within, Finite(m + n))
+                _ ↦ sumOf(c, xs, i + 1, within, out)
+            }
+        Endless ↦ sumOf(c, xs, i + 1, within, if out = Uncounted then out else Endless)
+        Uncounted ↦ Uncounted
+    }
+}
+
+// 列挙できない型の引数。番号が減らずに自分自身へ戻る型も列挙できない。
+fn uncountedIn(c: Context, xs: Seq[code.Slot], i: ℕ): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then []
+    else if extentOf(c, xs[i].ty, []) = Uncounted ∨ isCircular(c, xs[i].ty, []) then [xs[i].ty]
+    else uncountedIn(c, xs, i + 1)
+}
+
+// 列は番号から 1 を引き、有限のケースがある直和はその個数を引くので、そこで止まる。
+fn isCircular(c: Context, ty: names.Term, within: Seq[names.Term]): Bool
+    failed ⇔ false
+{
+    let x: layout.Kind ≔ layout.kindOf(c.plan, ty)
+    if isAmong(within, ty, 0) then true
+    else match x.form {
+        layout.Members(xs) ↦ anyCircular(c, membersIn(xs, 0, []), 0, within ++ [ty])
+        layout.Variants(xs) ↦ if finiteIn(c, ty, xs, 0) then false else anyCase(c, xs, 0, within ++ [ty])
+        _ ↦ false
+    }
+}
+
+fn anyCircular(c: Context, xs: Seq[names.Term], i: ℕ, within: Seq[names.Term]): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if isCircular(c, xs[i], within) then true
+    else anyCircular(c, xs, i + 1, within)
+}
+
+fn anyCase(c: Context, xs: Seq[layout.Variant], i: ℕ, within: Seq[names.Term]): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if anyCircular(c, xs[i].parts, 0, within) then true
+    else anyCase(c, xs, i + 1, within)
+}
+
+fn finiteIn(c: Context, ty: names.Term, xs: Seq[layout.Variant], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then false
+    else if countOf(productOf(c, xs[i].parts, 0, [ty], Finite(1))) > 0 then true
+    else finiteIn(c, ty, xs, i + 1)
+}
+
+// 無限なら 0
+fn countOf(x: Extent): ℕ
+    failed ⇔ false
+{
+    match x {
+        Finite(n) ↦ n
+        _ ↦ 0
+    }
+}
+
+fn isEndless(x: Extent): Bool
+    failed ⇔ false
+{
+    match x {
+        Finite(_) ↦ false
+        _ ↦ true
+    }
+}
+
+fn rankHead(c: Context, ty: names.Term): Text
+    failed ⇔ false
+{
+    "[[maybe_unused]] static " ++ typeOf(c, ty) ++ " wh_rank_" ++ keyOf(c, ty) ++ "(uint64_t n)"
+}
+
+fn isRanked(c: Context, k: layout.Kind): Bool
+    failed ⇔ false
+{
+    k.own ∧ extentOf(c, k.ty, []) ≠ Uncounted ∧ ¬isCircular(c, k.ty, [])
+}
+
+fn rankHeads(c: Context, xs: Seq[layout.Kind], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else rankHeads(c, xs, i + 1, if isRanked(c, xs[i]) then line(out, 0, rankHead(c, xs[i].ty) ++ ";") else out)
+}
+
+fn ranksFrom(c: Context, xs: Seq[layout.Kind], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else if ¬isRanked(c, xs[i]) then ranksFrom(c, xs, i + 1, out)
+    else
+        let start: Text ≔ line(out, 0, rankHead(c, xs[i].ty) ++ " {")
+        ranksFrom(c, xs, i + 1, line(rankBody(c, xs[i], start), 0, "}"))
+}
+
+fn rankBody(c: Context, k: layout.Kind, out: Text): Text
+    failed ⇔ false
+{
+    match k.form {
+        layout.Items(item) ↦
+            let head: Text ≔ line(line(out, 1, typeNamed(k.key) ++ " all = { .len = 0 };"), 1, "while (n > 0) {")
+            let start: Text ≔ line(head, 2, "n--;")
+            let one: Text ≔ if ¬isEndless(extentOf(c, item, [])) then taken(c, item, "one", 2, start)
+                else line(line(start, 2, ranked(c, item, "one") ++ share(2, 0) ++ ");"), 2, "n = " ++ share(2, 1) ++ ";")
+            let read: Text ≔ line(one, 2,
+                "all = wh_join_" ++ k.key ++ "(all, wh_seq_" ++ k.key ++ "(1, &one));")
+            line(line(read, 1, "}"), 1, "return all;")
+        layout.Members(xs) ↦
+            let types: Seq[names.Term] ≔ membersIn(xs, 0, [])
+            line(fieldsOf(c, types, 1, out), 1, "return (" ++ typeNamed(k.key) ++ "){ " ++ fieldNames(types, 0, "") ++ " };")
+        layout.Variants(xs) ↦
+            let finite: Text ≔ finiteCases(c, k, xs, 0, out)
+            let n: ℕ ≔ endlessCount(c, k.ty, xs, 0, 0)
+            if n = 0 then line(finite, 1, "wh_stop(\"no such value\");")
+            else
+                let split: Text ≔ line(line(finite, 1, "uint64_t which = n % " ++ spelling.decimal(n) ++ ";"), 1, "n /= " ++ spelling.decimal(n) ++ ";")
+                line(endlessCases(c, k, xs, 0, 0, split), 1, "wh_stop(\"no such value\");")
+        _ ↦ line(out, 1, "wh_stop(\"no such value\");")
+    }
+}
+
+fn fieldNames(xs: Seq[names.Term], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else fieldNames(xs, i + 1, out ++ (if i = 0 then "" else ", ") ++ "a" ++ spelling.decimal(i))
+}
+
+// n から有限の型 ty の値を一つ取り出し、n を残りの番号にする。
+fn taken(c: Context, ty: names.Term, name: Text, d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    let n: ℕ ≔ countOf(extentOf(c, ty, []))
+    let size: Text ≔ spelling.decimal(n) ++ "u"
+    if n ≥ 18446744073709551616 then line(line(out, d, ranked(c, ty, name) ++ "n);"), d, "n = 0;")
+    else line(line(out, d, ranked(c, ty, name) ++ "n % " ++ size ++ ");"), d, "n /= " ++ size ++ ";")
+}
+
+fn ranked(c: Context, ty: names.Term, name: Text): Text
+    failed ⇔ false
+{
+    typeOf(c, ty) ++ " " ++ name ++ " = wh_rank_" ++ keyOf(c, ty) ++ "("
+}
+
+fn share(count: ℕ, k: ℕ): Text
+    failed ⇔ false
+{
+    if count = 1 then "n" else "wh_share(n, " ++ spelling.decimal(count) ++ ", " ++ spelling.decimal(k) ++ ")"
+}
+
+// 有限の型を先に取り出し、残りの番号の桁を無限の型に順に配る。
+fn fieldsOf(c: Context, xs: Seq[names.Term], d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    endlessFields(c, xs, endlessOf(c, xs, 0, 0), 0, d, 0, finiteFields(c, xs, d, 0, out))
+}
+
+fn finiteFields(c: Context, xs: Seq[names.Term], d: ℕ, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else if isEndless(extentOf(c, xs[i], [])) then finiteFields(c, xs, d, i + 1, out)
+    else finiteFields(c, xs, d, i + 1, taken(c, xs[i], "a" ++ spelling.decimal(i), d, out))
+}
+
+fn endlessFields(c: Context, xs: Seq[names.Term], count: ℕ, k: ℕ, d: ℕ, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else if ¬isEndless(extentOf(c, xs[i], [])) then endlessFields(c, xs, count, k, d, i + 1, out)
+    else endlessFields(c, xs, count, k + 1, d, i + 1, line(out, d, ranked(c, xs[i], "a" ++ spelling.decimal(i)) ++ share(count, k) ++ ");"))
+}
+
+fn endlessOf(c: Context, xs: Seq[names.Term], i: ℕ, count: ℕ): ℕ
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then count
+    else if isEndless(extentOf(c, xs[i], [])) then endlessOf(c, xs, i + 1, count + 1)
+    else endlessOf(c, xs, i + 1, count)
+}
+
+fn caseWith(c: Context, k: layout.Kind, x: layout.Variant, i: ℕ, d: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if 0 ∉ indices(x.parts) then line(out, d, "return (" ++ typeNamed(k.key) ++ "){ .which = " ++ spelling.decimal(i) ++ " };")
+    else line(fieldsOf(c, x.parts, d, out), d, "return wh_case_" ++ k.key ++ "_" ++ spelling.decimal(i) ++ "(" ++ fieldNames(x.parts, 0, "") ++ ");")
+}
+
+fn finiteCases(c: Context, k: layout.Kind, xs: Seq[layout.Variant], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else
+        let x: Extent ≔ productOf(c, xs[i].parts, 0, [k.ty], Finite(1))
+        if isEndless(x) then finiteCases(c, k, xs, i + 1, out)
+        else if countOf(x) ≥ 18446744073709551616 then line(caseWith(c, k, xs[i], i, 2, line(out, 1, "{")), 1, "}")
+        else
+            let size: Text ≔ spelling.decimal(countOf(x)) ++ "u"
+            let body: Text ≔ line(caseWith(c, k, xs[i], i, 2, line(out, 1, "if (n < " ++ size ++ ") {")), 1, "}")
+            finiteCases(c, k, xs, i + 1, line(body, 1, "n -= " ++ size ++ ";"))
+}
+
+fn endlessCount(c: Context, ty: names.Term, xs: Seq[layout.Variant], i: ℕ, count: ℕ): ℕ
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then count
+    else if isEndless(productOf(c, xs[i].parts, 0, [ty], Finite(1))) then endlessCount(c, ty, xs, i + 1, count + 1)
+    else endlessCount(c, ty, xs, i + 1, count)
+}
+
+fn endlessCases(c: Context, k: layout.Kind, xs: Seq[layout.Variant], i: ℕ, count: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else if ¬isEndless(productOf(c, xs[i].parts, 0, [k.ty], Finite(1))) then endlessCases(c, k, xs, i + 1, count, out)
+    else
+        let head: Text ≔ line(out, 1, "if (which == " ++ spelling.decimal(count) ++ ") {")
+        endlessCases(c, k, xs, i + 1, count + 1, line(caseWith(c, k, xs[i], i, 2, head), 1, "}"))
+}
+
+fn slotTypes(xs: Seq[code.Slot], i: ℕ, out: Seq[names.Term]): Seq[names.Term]
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out else slotTypes(xs, i + 1, out ++ [xs[i].ty])
+}
+
+fn trying(c: Context, f: code.Function, i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    let types: Seq[names.Term] ≔ slotTypes(f.params, 0, [])
+    let whole: Extent ≔ productOf(c, types, 0, [], Finite(1))
+    let given: Text ≔ argumentsFrom(f.params, 0, "")
+    let size: Text ≔ if isEndless(whole) then "WH_ENDLESS" else if countOf(whole) ≥ 18446744073709551615 then "WH_LARGE"
+        else "WH_FINITE(" ++ spelling.decimal(countOf(whole)) ++ "u)"
+    let show: Text ≔ shownFrom(c, types, 0, fieldsOf(c, types, 1, line(out ++ "\n", 0, "static void wh_show([[maybe_unused]] uint64_t n) {")))
+    let try: Text ≔ fieldsOf(c, types, 1, line(line(show, 0, "}"), 0, "static bool wh_try([[maybe_unused]] uint64_t n) {"))
+    let test: Text ≔ line(try, 1, "if (!g" ++ spelling.decimal(i) ++ "(" ++ given ++ ")) return false;")
+    let run: Text ≔ line(line(test, 1, "wh_trying = true;"), 1, "f" ++ spelling.decimal(i)
+        ++ (if 0 ∈ indices(f.owned) then "own(" else "(") ++ given ++ ");")
+    line(line(line(line(run, 1, "wh_trying = false;"), 1, "return true;"), 0, "}"), 0, "WH_SEARCH(" ++ size ++ ")")
+}
+
+fn shownFrom(c: Context, xs: Seq[names.Term], i: ℕ, out: Text): Text
+    failed ⇔ false
+{
+    if i ∉ indices(xs) then out
+    else
+        let head: Text ≔ line(out, 1, "printf(\"argument " ++ spelling.decimal(i) ++ " \");")
+        let value: Text ≔ line(head, 1, "wh_print_" ++ keyOf(c, xs[i]) ++ "(a" ++ spelling.decimal(i) ++ ");")
+        shownFrom(c, xs, i + 1, line(value, 1, "printf(\"\\n\");"))
 }

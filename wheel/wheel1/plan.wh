@@ -23,7 +23,10 @@ record Rewriting {
 fn withFunctions(p: meaning.Program, xs: Seq[code.Function]): meaning.Program
     failed ⇔ false
 {
-    meaning.Program { definitions ≔ p.definitions, functions ≔ xs, subsets ≔ p.subsets, derived ≔ p.derived, checks ≔ p.checks, kept ≔ p.kept }
+    meaning.Program {
+        definitions ≔ p.definitions, functions ≔ xs, subsets ≔ p.subsets, derived ≔ p.derived, checks ≔ p.checks, kept ≔ p.kept
+        proofs ≔ p.proofs, outside ≔ p.outside
+    }
 }
 
 fn functionsFrom(p: meaning.Program, i: ℕ, out: Rewriting): Rewriting

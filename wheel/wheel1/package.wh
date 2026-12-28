@@ -7,13 +7,13 @@ use tree
 fn wrong(reason: names.Reason, what: Text, at: names.Place): Opened
     failed ⇔ false
 {
-    Wrong(names.Problem { reason ≔ reason, what ≔ what, at ≔ at, other ≔ [] })
+    Wrong(names.Problem { reason ≔ reason, what ≔ what, at ≔ at, other ≔ [], given ≔ [] })
 }
 
 fn clash(what: Text, at: names.Place, other: names.Place): Opened
     failed ⇔ false
 {
-    Wrong(names.Problem { reason ≔ names.Duplicate, what ≔ what, at ≔ at, other ≔ [other] })
+    Wrong(names.Problem { reason ≔ names.Duplicate, what ≔ what, at ≔ at, other ≔ [other], given ≔ [] })
 }
 
 fn place(path: Text, at: source.Pos): names.Place
@@ -137,11 +137,31 @@ fn unreadable(reason: lexer.Reason): Text
 fn read(files: Seq[File], f: File): Opened
     failed ⇔ false
 {
-    match parser.parse(roleOf(f.path), f.bytes) {
+    if ends(f.path, ".tx.wh", 0) then wrong(names.Unsupported, "tx", place(f.path, source.start()))
+    else match parser.parse(roleOf(f.path), f.bytes) {
         parser.File(unit) ↦ arranged(files, f.path, unit)
-        parser.Unexpected(expected, t) ↦ wrong(names.Syntax, expected, place(f.path, t.start))
+        parser.Unexpected(expected, t) ↦
+            // tx の構文はまだ読まないので、使っているファイルの誤りとは言えない。
+            if usesTx(f.bytes) then wrong(names.Unsupported, "tx", place(f.path, t.start)) else wrong(names.Syntax, expected, place(f.path, t.start))
         parser.Unreadable(reason, at) ↦ wrong(names.Syntax, unreadable(reason), place(f.path, at))
     }
+}
+
+fn usesTx(bytes: Seq[source.Byte]): Bool
+    failed ⇔ false
+{
+    match lexer.lex(bytes) {
+        lexer.Tokens(ts) ↦ hasTx(ts, 0)
+        lexer.Invalid(_, _) ↦ false
+    }
+}
+
+fn hasTx(ts: Seq[lexer.Token], i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(ts) then false
+    else if ts[i].kind = lexer.Keyword ∧ ts[i].spelling = "tx" then true
+    else hasTx(ts, i + 1)
 }
 
 fn arranged(files: Seq[File], path: Text, unit: parser.Unit): Opened
@@ -168,8 +188,9 @@ fn imports(files: Seq[File], path: Text, role: parser.Role, uses: Seq[parser.Imp
         let alias: Text ≔ uses[i].alias.spelling
         let at: names.Place ≔ place(path, uses[i].module.start)
         let effectful: Bool ≔ role = parser.Platform ∧ hasFile(files, name ++ ".effect.wh")
-        let target: Text ≔ name ++ (if effectful then ".effect.wh" else ".spec.wh")
-        if effectful ∧ hasFile(files, name ++ ".spec.wh") then wrong(names.AmbiguousUse, name, at)
+        let lasting: Bool ≔ role = parser.Platform ∧ hasFile(files, name ++ ".tx.wh")
+        let target: Text ≔ name ++ (if effectful then ".effect.wh" else if lasting then ".tx.wh" else ".spec.wh")
+        if (effectful ∧ lasting) ∨ ((effectful ∨ lasting) ∧ hasFile(files, name ++ ".spec.wh")) then wrong(names.AmbiguousUse, name, at)
         else if let _: Text ≔ targetIn(out, alias, 0) then wrong(names.Duplicate, alias, place(path, uses[i].alias.start))
         else imports(files, path, role, uses, i + 1, out ++ [Alias { name ≔ alias, target ≔ target }], more ++ [Need {
             path ≔ target, source ≔ at
@@ -264,7 +285,7 @@ fn introduced(f: Loaded, d: tree.Tree, out: Seq[Symbol]): Opened
     match d {
         tree.Entity(name) ↦ joined(out, symbol(f, names.TypeName, name, Data))
         tree.RecordType(name, _, _) ↦ joined(out, symbol(f, names.TypeName, name, Data))
-        tree.Effect(_, name, _) ↦ joined(out, symbol(f, names.TypeName, name, EffectType))
+        tree.Effect(name, _) ↦ joined(out, symbol(f, names.TypeName, name, EffectType))
         tree.DataType(name, _, x) ↦ withCases(f, x, joined(out, symbol(f, names.TypeName, name, Data)))
         tree.Routine(head, name, _, _, _) ↦ routine(f, head, name, out)
         _ ↦ Symbols(out)

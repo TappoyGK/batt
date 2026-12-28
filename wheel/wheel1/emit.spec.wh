@@ -7,3 +7,12 @@ type Emitted ≔ Written(Text) | Unwritten(names.Problem)
 // どのプログラムにも共通の runtime.c の後に続ける部分を返す。
 fn program(p: meaning.Program): Emitted
     failed ⇔ false
+
+// at にある関数の入力を番号順に作り、一つずつ実行するプログラム。引数は最初の番号、完了させる件数、試す候補の数。
+//
+//   <結果> <次の番号> <完了した件数> <型か条件に合わず除いた候補の数>
+//
+// 結果は、入力の番号を最後まで試した exhaustive、入力が有限で途中までの incomplete、無限で途中までの sampled、
+// 違反した入力がある counterexample。最後の場合は次の番号がその入力で、violation の行の後に続け、argument の行で値を示す。
+fn search(p: meaning.Program, at: names.Place): Emitted
+    failed ⇔ false

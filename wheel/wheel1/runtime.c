@@ -51,8 +51,12 @@ typedef struct { wh_room room; size_t indexed, mask; uint32_t *slots; } wh_table
     exit(4);
 }
 
+// What else to print about a violation. Only a search sets it.
+static void (*wh_broken)(void);
+
 [[noreturn, maybe_unused]] static void wh_violation(const char *what, const char *file, long long byte) {
     printf("violation %s %s %lld\n", what, file, byte);
+    if (wh_broken != nullptr) wh_broken();
     fflush(stdout);
     exit(1);
 }

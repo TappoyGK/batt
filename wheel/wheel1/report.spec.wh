@@ -1,12 +1,14 @@
 use meaning
 use names
 
-// コマンドの出力に書く行。wheel0 の check と同じ形にする。
+// コマンドの出力に書く行。
 
-fn accepted(checks: Seq[meaning.Check], kept: Seq[meaning.Kept]): Text
+// 残した検査と契約、確かめた証明、本体が必要とする外部の操作を一行ずつ続ける。
+fn accepted(p: meaning.Program): Text
     failed ⇔ false
 
 // reject <規則> <ファイル> <バイト> <行> <列>。未対応なら unsupported から始め、規則を書かない。
+// 反例があれば、given <仮引数> <value か length> <値> の行を続ける。
 fn problem(x: names.Problem): Text
     failed ⇔ false
 

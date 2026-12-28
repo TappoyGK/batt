@@ -1,4 +1,4 @@
-// wheel1 のコマンド。フォルダのファイルを読み、wheel で書いた host.report か host.emit に渡し、答えを書く。
+// wheel1 のコマンド。フォルダのファイルを読み、wheel で書いた host の関数に渡し、答えを書く。
 // 字句解析、検査、コード生成はここで行わない。
 //
 //   clang -std=c23 -DWHEEL_HOST -include wheel1.c -o wheel1 host.c
@@ -11,12 +11,19 @@ static const unsigned char runtime[] = {
 #embed "runtime.c"
 };
 
+static const unsigned char searching[] = {
+#embed "search.c"
+};
+
 static const char usage[] =
     "usage: wheel1 <command>\n\n"
     "commands:\n"
     "  check [--root <file>]... <dir>  check the package in <dir>, or only these files of it\n"
     "  emit [--direct] <dir>           print the package as a C23 program that calls a public function;\n"
     "                                  with --direct, as it is written, without optimization\n"
+    "  search [--direct] <function> <dir>\n"
+    "                                  print a C23 program that tries the inputs of one function,\n"
+    "                                  given as <module>.<name>, one after another\n"
     "  explain <dir>                   print the way of computing that emit chooses, and the reasons\n"
     "  help                            print this help\n\n"
     "The output and the exit codes are those of wheel0: 0 accept, 1 reject, 2 usage, 3 unsupported,\n"
@@ -123,21 +130,24 @@ int main(int argc, char **argv) {
     if (strcmp(argv[1], "help") == 0) return fputs(usage, stdout), 0;
     bool emits = strcmp(argv[1], "emit") == 0;
     bool explains = strcmp(argv[1], "explain") == 0, checks = strcmp(argv[1], "check") == 0;
-    if (!emits && !explains && !checks) return wrong("unknown command", argv[1]);
+    bool searches = strcmp(argv[1], "search") == 0;
+    if (!emits && !explains && !checks && !searches) return wrong("unknown command", argv[1]);
     list roots = {}, files = {};
     int i = 2;
-    bool direct = emits && i < argc && strcmp(argv[i], "--direct") == 0;
+    bool direct = (emits || searches) && i < argc && strcmp(argv[i], "--direct") == 0;
     i += direct;
     for (; checks && i + 1 < argc && strcmp(argv[i], "--root") == 0; i += 2) {
         if (!ends_with(argv[i + 1], ".wh") || contains(&roots, argv[i + 1])) return wrong("bad or repeated file", argv[i + 1]);
         add(&roots, argv[i + 1]);
     }
+    if (searches && i + 2 == argc && strchr(argv[i], '\n') == nullptr) add(&roots, argv[i++]);
+    else if (searches) return wrong("a <function> and one <dir> are needed after", argv[1]);
     if (i + 1 != argc) return wrong("one <dir> is needed after", argv[1]);
     const char *dir = argv[i];
     int status = find(dir, "", &files);
     if (status != 0) return status;
     if (files.len > 0) qsort(files.at, files.len, sizeof *files.at, by_bytes);
-    for (size_t k = 0; k < roots.len; k++)
+    for (size_t k = 0; checks && k < roots.len; k++)
         if (!contains(&files, roots.at[k])) return unreadable(joined(dir, "/", roots.at[k]));
     wh_files contents = {};
     for (size_t k = 0; k < files.len; k++) {
@@ -146,11 +156,12 @@ int main(int argc, char **argv) {
         if (!load(path, &b)) return unreadable(path);
         contents = wh_files_and(contents, wh_bytes_from(b.at, b.len));
     }
-    auto run = direct ? wheel_host_direct : emits ? wheel_host_emit : explains ? wheel_host_explain : wheel_host_report;
+    auto run = searches ? (direct ? wheel_host_searchDirect : wheel_host_search) : direct ? wheel_host_direct : emits ? wheel_host_emit : explains ? wheel_host_explain : wheel_host_report;
     auto e = run(lines(&files), contents, lines(&roots));
     if (!e.defined) return fprintf(stderr, "error: the name of a file in %s is not UTF-8\n", dir), 4;
     // host.Answer の項目は宣言した順に status、out、err。
-    if (emits && e.value.p0.small == 0) fwrite(runtime, 1, sizeof runtime, stdout);
+    if ((emits || searches) && e.value.p0.small == 0) fwrite(runtime, 1, sizeof runtime, stdout);
+    if (searches && e.value.p0.small == 0) fwrite(searching, 1, sizeof searching, stdout);
     wh_write_text(stdout, e.value.p1.items, e.value.p1.len);
     wh_write_text(stderr, e.value.p2.items, e.value.p2.len);
     return fflush(stdout) == 0 && !ferror(stdout) ? (int)e.value.p0.small : 4;

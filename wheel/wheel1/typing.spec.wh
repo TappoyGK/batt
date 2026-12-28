@@ -10,11 +10,22 @@ record Clause {
     condition: typed.Expr
 }
 
-// 関数一つ。公開宣言なら契約だけ、実装なら本体だけを持つ。
+// 本体が必要とする外部の操作。receiver は実体の仮引数の位置。
+record Access {
+    receiver: ℕ
+    operation: Text
+    at: source.Pos
+}
+
+// 関数か証明一つ。公開宣言なら契約だけ、実装なら本体だけを持つ。needs は同じ操作を一度だけ並べる。
+// gaps は、partial で調べられなかった理由。その場合は契約も本体も持たない。
 record Routine {
     about: pairing.Declared
+    proves: Bool
     clauses: Seq[Clause]
     body: Seq[typed.Expr]
+    needs: Seq[Access]
+    gaps: Seq[names.Problem]
 }
 
 // 部分型の条件。Local(0) がその値。of は条件の付いた型の宣言で、型の中に書いた条件なら Word("")。
@@ -33,11 +44,13 @@ record Derived {
     value: typed.Expr
 }
 
+// sought は、入力を列挙する関数の本体の位置。全数検査のときだけ持つ。
 record Program {
     linked: pairing.Linked
     routines: Seq[Routine]
     derived: Seq[Derived]
     conditions: Seq[Condition]
+    sought: Seq[names.Place]
 }
 
 record Selection {
@@ -56,4 +69,8 @@ fn check(files: Seq[package.File], roots: Seq[Text]): Verdict
     failed ⇔ false
 
 fn program(files: Seq[package.File], roots: Seq[Text]): Typed
+    failed ⇔ false
+
+// 未対応の関数があっても続け、理由を gaps に残す。誤りのある関数があれば Unfit。
+fn partial(files: Seq[package.File]): Typed
     failed ⇔ false

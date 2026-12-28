@@ -19,7 +19,7 @@ type Stage ≔ Scopes(Seq[scope.Scope]) | Shared(Seq[scope.Binding]) | Choices(S
 fn failure(reason: names.Reason, what: Text, at: names.Place, other: Seq[names.Place]): Stage
     failed ⇔ false
 {
-    Failed(names.Problem { reason ≔ reason, what ≔ what, at ≔ at, other ≔ other })
+    Failed(names.Problem { reason ≔ reason, what ≔ what, at ≔ at, other ≔ other, given ≔ [] })
 }
 
 impl fn check(files: Seq[package.File], roots: Seq[Text]): Checked {
@@ -204,7 +204,7 @@ fn dataPos(d: tree.Tree): source.Pos
     match d {
         tree.DataType(name, _, _) ↦ name.start
         tree.RecordType(name, _, _) ↦ name.start
-        tree.Effect(_, name, _) ↦ name.start
+        tree.Effect(name, _) ↦ name.start
         _ ↦ source.start()
     }
 }
@@ -274,13 +274,16 @@ fn shaped(definitions: Seq[scope.Definition], r: Routine, out: Seq[Routine]): St
     failed ⇔ false
 {
     let d: Declared ≔ r.about
-    if r.way = OperationWay then Routines(out ++ [r])
-    else match shape.inputs(definitions, d.signature) {
-        shape.One(x) ↦ added(Routine {
-            way ≔ r.way, proves ≔ r.proves, within ≔ r.within, env ≔ r.env, clauses ≔ r.clauses, body ≔ r.body, source ≔ r.source
-            about ≔ Declared { module ≔ d.module, name ≔ d.name, at ≔ d.at, signature ≔ d.signature, inputs ≔ x }
-        }, out)
+    match shape.inputs(definitions, d.signature) {
+        shape.One(x) ↦
+            let known: Routine ≔ Routine {
+                way ≔ r.way, proves ≔ r.proves, within ≔ r.within, env ≔ r.env, clauses ≔ r.clauses, body ≔ r.body, source ≔ r.source
+                about ≔ Declared { module ≔ d.module, name ≔ d.name, at ≔ d.at, signature ≔ d.signature, inputs ≔ x }
+            }
+            // 操作の重なりは、パッケージを開くときに調べてある。
+            if r.way = OperationWay then Routines(out ++ [known]) else added(known, out)
         shape.Unclear(what) ↦ failure(names.Domain, what, d.at, [])
+        shape.Undecided(_) ↦ failure(names.Unsupported, "a computed field of this kind as a type", d.at, [])
         shape.Many(_) ↦ Done
     }
 }

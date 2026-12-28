@@ -161,7 +161,7 @@ fn declaration(role: Role, p: phrase.Input, i: ℕ): phrase.Parse
     let word: Text ≔ phrase.at(p, i).spelling
     if role ∈ {Header, Implementation, EffectFile} ∧ word ∈ {"entity", "record", "type"} then data(p, i)
     else if role = EffectFile then
-        if word ∈ {"tx", "final"} then effectType(p, i) else operationDeclaration(p, i)
+        if word = "effect" then effectType(p, i) else operationDeclaration(p, i)
     else if role = Platform then
         if word ≠ "entry" then phrase.missing(p, i, "entry") else entryPoint(p, i, tree.EntryFn, true)
     else if role = Entry then
@@ -253,12 +253,11 @@ fn member(p: phrase.Input, i: ℕ, computed: Bool): phrase.Parse
 fn effectType(p: phrase.Input, i: ℕ): phrase.Parse
     failed ⇔ false
 {
-    if ¬phrase.is(p, i + 1, "effect") then phrase.missing(p, i + 1, "effect")
-    else if ¬phrase.isName(p, i + 2) then phrase.missing(p, i + 2, "name")
-    else if phrase.is(p, i + 3, "{") ∨ (phrase.is(p, i + 3, "\n") ∧ phrase.is(p, i + 4, "{")) then
-        let phrase.Many(states, j) ≔ memberList(p, i + 3, false)?
-        phrase.One(tree.Effect(phrase.at(p, i), phrase.at(p, i + 2), states), j)
-    else phrase.One(tree.Effect(phrase.at(p, i), phrase.at(p, i + 2), []), i + 3)
+    if ¬phrase.isName(p, i + 1) then phrase.missing(p, i + 1, "name")
+    else if phrase.is(p, i + 2, "{") ∨ (phrase.is(p, i + 2, "\n") ∧ phrase.is(p, i + 3, "{")) then
+        let phrase.Many(states, j) ≔ memberList(p, i + 2, false)?
+        phrase.One(tree.Effect(phrase.at(p, i + 1), states), j)
+    else phrase.One(tree.Effect(phrase.at(p, i + 1), []), i + 2)
 }
 
 fn operationDeclaration(p: phrase.Input, i: ℕ): phrase.Parse

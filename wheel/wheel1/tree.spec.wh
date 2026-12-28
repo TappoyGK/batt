@@ -61,7 +61,7 @@ type Tree ≔
     | RecordType(lexer.Token, Seq[Tree], Seq[Tree])    // 型引数、Typed か Field の並び
     | DataType(lexer.Token, Seq[Tree], Tree)
     | Variants(Seq[Tree])
-    | Effect(lexer.Token, lexer.Token, Seq[Tree])      // tx か final、名前、状態
+    | Effect(lexer.Token, Seq[Tree])                   // 名前、状態
     | Routine(Head, Tree, Tree, Seq[Tree], Seq[Tree])  // 名前、Signature、契約、本体
     | Steps(Seq[Tree])
     | Assert(Tree)

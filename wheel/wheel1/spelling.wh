@@ -85,3 +85,24 @@ impl fn codeOf(c: Char): ℕ {
     let Code(n) ≔ c
     n
 }
+
+impl fn bodyOf(module: Text, file: Text): Text {
+    if isEntry(file, 0) then moduleOf(file) ++ ".entry" else moduleOf(module)
+}
+
+fn isEntry(path: Text, i: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(path) then false
+    else if path[i] = "."[0] then sameFrom(path, ".entry.wh", i, 0)
+    else isEntry(path, i + 1)
+}
+
+fn sameFrom(path: Text, end: Text, i: ℕ, k: ℕ): Bool
+    failed ⇔ false
+{
+    if i ∉ indices(path) then k ∉ indices(end)
+    else if k ∉ indices(end) then false
+    else if path[i] ≠ end[k] then false
+    else sameFrom(path, end, i + 1, k + 1)
+}

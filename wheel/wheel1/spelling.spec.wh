@@ -17,3 +17,7 @@ fn isPlain(s: Text): Bool
 
 fn codeOf(c: Char): ℕ
     failed ⇔ false
+
+// 本体を持つファイルから見たモジュールの名前。入口は公開ヘッダーを持たないので、ファイル名から作る。
+fn bodyOf(module: Text, file: Text): Text
+    failed ⇔ false

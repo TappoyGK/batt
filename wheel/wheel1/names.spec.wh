@@ -34,14 +34,16 @@ type Reason ≔
     | Domain | EntryArguments | Operator
     | NoMatch | Ambiguous | TypeMismatch | NeedType | NeedEq | NeedValue | NoAbsence
     | Arguments | BadPattern | LeavesOut | Unsupported
-    | Membership | Contract
+    | Membership | Contract | Assertion | Circular
+    | Permission | Effects
     | MissingImpl | MissingMarker | UndeclaredImpl | Mismatch
 
 // NotPublic は、修飾したファイルがその名前を公開していないこと。
-// what は問題の名前。other は比べた相手の位置で、なければ空。
+// what は問題の名前。other は比べた相手の位置で、なければ空。given は反例の入力を一つずつ書いたもの。
 record Problem {
     reason: Reason
     what: Text
     at: Place
     other: Seq[Place]
+    given: Seq[Text]
 }

@@ -193,13 +193,24 @@ fn fieldType(k: Known, x: names.Term, owner: names.Term, field: Text, seen: Seq[
     }
 }
 
-// 計算で決まる項目のうち、同じレコードの項目から選んだ集合は、元の集合と同じ型
+// 計算で決まる項目のうち、真偽を求める式と、同じレコードの項目から選んだ集合。後者は元の集合と同じ型
 fn derivedType(k: Known, x: names.Term, field: Text, seen: Seq[names.Term]): Shaped
     failed ⇔ false
 {
     let xs: Seq[names.Term] ≔ partsOf(x)
     let range: Seq[names.Term] ≔ if 1 ∈ indices(xs) ∧ xs[0] = names.Word("filter") then partsOf(xs[1]) else []
-    if 0 ∈ indices(range) ∧ 1 ∉ indices(range) ∧ isMember(range[0]) then valueType(k, range[0], seen) else Unclear(field)
+    if 0 ∈ indices(range) ∧ 1 ∉ indices(range) ∧ isMember(range[0]) then valueType(k, range[0], seen)
+    else if isQuestion(x) then One(names.Word("Bool"))
+    else Undecided(field)
+}
+
+fn isQuestion(x: names.Term): Bool
+    failed ⇔ false
+{
+    match x {
+        names.Node(tag, _) ↦ tag ∈ {"=", "≠", "<", "≤", ">", "≥", "∈", "∉", "⊆", "∧", "∨", "⇒", "⇔", "¬"}
+        _ ↦ false
+    }
 }
 
 fn isMember(x: names.Term): Bool

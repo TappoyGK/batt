@@ -21,7 +21,7 @@ fn problem(s: Scope, reason: names.Reason, what: Text, at: source.Pos): Found
     failed ⇔ false
 {
     Wrong(names.Problem {
-        reason ≔ reason, what ≔ what, at ≔ names.Place { file ≔ s.file.path, at ≔ at }, other ≔ []
+        reason ≔ reason, what ≔ what, at ≔ names.Place { file ≔ s.file.path, at ≔ at }, other ≔ [], given ≔ []
     })
 }
 
@@ -901,7 +901,7 @@ impl fn define(s: Scope, d: tree.Tree): Found {
         tree.RecordType(name, generics, members) ↦
             let Opened(e) ≔ withGenerics(s, spellings(generics, 0, []), 0, [], [])?
             membersOf(s, name.spelling, members, e, parametersOf(s, name.spelling, generics))
-        tree.Effect(_, name, states) ↦ membersOf(s, name.spelling, states, empty(), [])
+        tree.Effect(name, states) ↦ membersOf(s, name.spelling, states, empty(), [])
         _ ↦ Defined([])
     }
 }

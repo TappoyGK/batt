@@ -27,6 +27,13 @@ fn direct(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[s
 fn explain(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): Answer or none
     failed ⇔ false
 
+// roots の代わりに「モジュール.名前」を渡す。その関数の入力を順に調べる C
+fn search(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], target: Seq[source.Byte]): Answer or none
+    failed ⇔ false
+
+fn searchDirect(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], target: Seq[source.Byte]): Answer or none
+    failed ⇔ false
+
 // 次の四つは、途中の段階の結果を調べるためにある。
 fn check(paths: Seq[source.Byte], contents: Seq[Seq[source.Byte]], roots: Seq[source.Byte]): pairing.Checked or none
     failed ⇔ false

@@ -17,7 +17,7 @@ tmp/batt run wheel/wheel0 -- help
 python3 -B wheel/design/check_conformance.py --case integerHeader --case naturalHeader --requests
 ```
 
-[batt.toml](batt.toml) が sys プラットフォームを選び、[main.p.bt](main.p.bt) がコマンドの入口になる。実装済みの範囲は[手順 2](implementation.md#2-四つの出口を生成した-c-で確かめる)まで。手順 3 では wheel で書いた [wheel1](../wheel1/) をビルドし、[C 出力と入口](implementation.md#c-出力と入口)までつながった。[手順 4](implementation.md#結果) でセルフホストし、以後は [wheel/Makefile](../Makefile) が保存した種からコンパイラを作る。最後のコマンドは期待値を含まない入力を表示する。初回は次の三つを読めば、実装範囲と合否が分かる。
+[batt.toml](batt.toml) が sys プラットフォームを選び、[main.p.bt](main.p.bt) がコマンドの入口になる。実装済みの範囲は[手順 2](implementation.md#2-四つの出口を生成した-c-で確かめる)まで。手順 3 では wheel で書いた [wheel1](../wheel1/) をビルドし、[C 出力と入口](implementation.md#c-出力と入口)までつながった。[手順 4](implementation.md#結果) でセルフホストし、以後は [wheel/Makefile](../Makefile) が保存した種からコンパイラを作る。[手順 5](implementation.md#五層と最適化の結果) の命中処理と、`tx` を除く[手順 6](implementation.md#適合例の結果) まで通っている。最後のコマンドは期待値を含まない入力を表示する。初回は次の三つを読めば、実装範囲と合否が分かる。
 
 1. [wheel/wheel0/implementation.md](implementation.md#1-公開宣言から検査を決める) の手順 1 で、読む仕様と作業の区切りを確認する。
 2. [wheel/design/conformance/README.md](../design/conformance/README.md#最初に比較する三つの書き方) で、二つの公開宣言と呼び出し側を比べる。
