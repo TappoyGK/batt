@@ -11,6 +11,15 @@ class Case:
     fields: tuple = ()
 
 
+def natural(token):
+    # 一度に十進変換するのは短い断片だけ。数値そのものの桁数は制限しない。
+    value = 0
+    for start in range(0, len(token), 500):
+        part = token[start:start + 500]
+        value = value * 10 ** len(part) + int(part)
+    return value
+
+
 def receive(end):
     """値を使う位置。取引中の fail は Store.call が先に伝播する。"""
     if not end.values:
@@ -111,7 +120,7 @@ class Evaluation:
             case "true" | "false":
                 return normal(node == "true")
             case str(token) if token.isdigit():
-                return normal(int(token))
+                return normal(natural(token))
             case ("local", index):
                 return normal(env[index])
             case ("value", _, _) if node in self.constructors:

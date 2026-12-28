@@ -122,7 +122,7 @@ BINARY = {"=": operator.eq, "≠": operator.ne, "⇔": operator.eq, "≥": opera
 
 class Run(Evaluation):
     """評価順、fail の伝播、取引の確定・取り消しは仕様07のモデルと共有する。"""
-    def __init__(self, program, state=None, choices=(), steps=10000, texts=("", "a")):
+    def __init__(self, program, state=None, choices=(), steps=10000, texts=None):
         super().__init__(Store(state or {}))
         self.program = program
         self.constructors = program.constructors
